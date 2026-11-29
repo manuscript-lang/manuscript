@@ -214,8 +214,8 @@ fn inner_close(log String, cause Error) Int! {
 	return error(cause.clone())
 }
 
-fn consume(value Failing) Int {
-	_values := [value.clone()]
+fn consume(move value Failing) Int {
+	_values := [value]
 	return 1
 }
 

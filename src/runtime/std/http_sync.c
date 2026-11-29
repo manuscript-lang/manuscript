@@ -49,13 +49,18 @@ static uint64_t plain_begin(void) {
 
 static MsHttpWake plain_wait(uint64_t waiter, int64_t timeout_ns) {
   Plain *plain = (Plain *)(uintptr_t)waiter;
+  const uint64_t start = timeout_ns >= 0 ? uv_hrtime() : 0;
   uv_mutex_lock(&plain->mutex);
   MsHttpWake result = MS_HTTP_WOKEN;
   while (!plain->woken && result == MS_HTTP_WOKEN) {
     if (timeout_ns < 0) {
       uv_cond_wait(&plain->cond, &plain->mutex);
-    } else if (uv_cond_timedwait(&plain->cond, &plain->mutex, (uint64_t)timeout_ns) != 0) {
-      result = MS_HTTP_WAIT_TIMED_OUT;
+    } else {
+      const uint64_t elapsed = uv_hrtime() - start;
+      if (elapsed >= (uint64_t)timeout_ns ||
+          uv_cond_timedwait(&plain->cond, &plain->mutex, (uint64_t)timeout_ns - elapsed) != 0) {
+        result = MS_HTTP_WAIT_TIMED_OUT;
+      }
     }
   }
   uv_mutex_unlock(&plain->mutex);

@@ -189,7 +189,9 @@ static bool wait_to_retry(bool can_park) {
 static bool write_buffer(MsTerminal *terminal, MsSpan data, bool can_park) {
   size_t written = 0;
   while (written < data.len) {
-    uv_buf_t buffer = uv_buf_init((char *)(uintptr_t)(data.ptr + written), (unsigned int)(data.len - written));
+    const size_t remaining = data.len - written;
+    const unsigned int chunk = remaining > (size_t)INT32_MAX ? (unsigned int)INT32_MAX : (unsigned int)remaining;
+    uv_buf_t buffer = uv_buf_init((char *)(uintptr_t)(data.ptr + written), chunk);
     const int count = uv_try_write((uv_stream_t *)&terminal->output, &buffer, 1);
     if (count > 0) {
       written += (size_t)count;

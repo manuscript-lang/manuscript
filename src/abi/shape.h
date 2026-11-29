@@ -108,8 +108,7 @@ typedef struct MsShapeMember {
 } MsShapeMember;
 
 enum {
-  MS_SHAPE_MEMBER_DEFAULT = 1u << 0, /* a field with a default; MsShapeTable.defaults[member] builds it */
-  MS_SHAPE_MEMBER_LABELED = 1u << 1  /* a case's payload field written with a label */
+  MS_SHAPE_MEMBER_DEFAULT = 1u << 0 /* a field with a default; MsShapeTable.defaults[member] builds it */
 };
 
 _Static_assert(sizeof(MsShapeImage) == 32, "shape image header is ABI");

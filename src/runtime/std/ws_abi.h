@@ -21,8 +21,6 @@ MsWsSession *ms_ws_connection_session(MsObj *connection, MsWsConfig *config, MsS
 /* A handle (a new reference) on `session`. */
 MsObj *ms_ws_handle_new(MsWsSession *session);
 
-/* ms-sig: msstd_websocket_close(handle s: *const ObjCell<SocketH>) @domain=WebSocket */
-void msstd_websocket_close(const MsObj *s);
 /* ms-sig: msstd_websocket_share(handle s: *const ObjCell<SocketH>) -> *mut ObjCell<SocketH>
  * @domain=WebSocket @end */
 MsObj *msstd_websocket_share(const MsObj *s);
@@ -32,9 +30,6 @@ void msstd_websocket_close_if_last(const MsObj *s);
 /* ms-sig: msstd_websocket_subprotocol(handle s: *const ObjCell<SocketH>, out: *mut StrVal) @domain=WebSocket
  */
 void msstd_websocket_subprotocol(const MsObj *s, MsString *out);
-/* ms-sig: msstd_websocket_ping(handle s: *const ObjCell<SocketH>, data: *const StrVal, err: ErrSlot) -> u8
- * @domain=WebSocket */
-uint8_t msstd_websocket_ping(const MsObj *s, const MsString *data, MsString *err);
 /* ms-sig: msstd_websocket_ping_bytes(handle s: *const ObjCell<SocketH>, data: *const VecVal, err: ErrSlot) ->
  * u8 @domain=WebSocket */
 uint8_t msstd_websocket_ping_bytes(const MsObj *s, const MsBytes *data, MsString *err);

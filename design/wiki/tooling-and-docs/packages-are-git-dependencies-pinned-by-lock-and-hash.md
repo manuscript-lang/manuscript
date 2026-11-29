@@ -12,9 +12,9 @@ Why: copying source with an alias had no pin, origin or check.
 
 Apply when: changing manifest parsing, import resolution, the loader's path confinement or logical file names, or `ms install`.
 
-Verified: package files live outside the project root, so confinement and the logical name (`@name/path` instead of a path from the root) come from `Project::confinement_root` and `Project::logical`; code that does `rel(project.root, file)` on a package file gets a `..` path. A package's imports resolve through its own manifest, so its dependency names stay private. Hash input (an index of per-file hashes, checked per file as the loader reads) excludes `.git`, and `git` runs with `core.autocrlf=false`, or Windows hashes differ.
+Verified: package files live outside the project root, so confinement and logical names (`@name/path`) come from the project loader's package root mapping rather than `rel(project.root, file)`. Each package's imports resolve through its own manifest (`ms.toml`), keeping dependency names private. Hash inputs exclude `.git` and normalize git checkouts with `core.autocrlf=false` so Windows hashes match.
 
-Editor: package files live in the cache, not under the project root, so a logical module name (`@pg/conn.ms`) maps to a path through `Analysis::package_roots`, and import completion reads `Project::deps` as well as `aliases`. A new place that turns a module name into a path must do the same.
+Editor: package files live in the cache, so logical module names (`@pg/conn.ms`) map through resolved package roots and import completion reads both declared dependencies and aliases.
 
 Evidence: [proposal](../../proposals/packages.md), `src/cli/package_validate.c`, `src/compiler/project/solve*.c`.
 Verify: `ctest --preset ci` (package tests) and the `install` command fixtures under `tests/commands/install`.

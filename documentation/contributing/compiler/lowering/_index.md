@@ -5,15 +5,15 @@ weight = 2
 
 # Lowering
 
-Lowering translates checked Manuscript into MIR, which `compiler/mir` and `compiler/opt` optimize and verify and `compiler/emit` turns into LLVM IR that the pinned LLVM tools compile to native code. It preserves evaluation order, closure captures, and block-level cleanup.
+Lowering translates checked Manuscript into MIR, which `compiler/mir` and `compiler/opt` optimize and verify and `compiler/emit` (in-process LLVM, Release) or `compiler/emit_cl` (Cranelift, Debug) compiles to native object files before `compiler/link` links with `lld`. It preserves evaluation order, closure captures, and block-level cleanup.
 
 ## Typed values
 
-Every Manuscript type has one word-level representation: `Int` is `i64`, `Float` is `f64`, `Bool` is `i8`, ordinary records flatten their fields, `Error` uses a pointer to its fields, and alternatives use a tag and payload (boxed when recursive), and `List[T]` is an owned `{ ptr, len, cap }` value with inline elements. There is no universal boxed value type; generics are monomorphized. The layouts are stated in `src/abi/layout.h`, and the [ownership rules](../../ownership-rules.md) state when a value moves, borrows, or copies.
+Every Manuscript type has one word-level representation: `Int` is `i64`, `Float` is `f64`, `Bool` is `i8`, ordinary `type` values flatten their fields, `Error` uses a pointer to its fields, and `enum` values use a tag and payload (boxed when recursive), and `List[T]` is an owned `{ ptr, len, cap }` value with inline elements. There is no universal boxed value type; generics are monomorphized. The layouts are stated in `src/abi/layout.h`, and the [ownership rules](../../ownership-rules.md) state when a value moves, borrows, or copies.
 
 - `compiler/lower` consumes the checked HIR and ownership facts and builds MIR; native standard calls use the `msrt_` and `msstd_` symbols in `src/abi/README.md`.
 - `compiler/mir` verifies every module it produces and has a text format.
-- `compiler/emit` and `compiler/link` are the only stages that know the target machine.
+- `compiler/emit`, `compiler/emit_cl`, and `compiler/link` are the only stages that know the target machine.
 
 ## Source locations and fault frames
 

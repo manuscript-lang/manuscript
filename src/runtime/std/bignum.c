@@ -92,13 +92,17 @@ void ms_big_release_bn(BIGNUM *bn) {
 }
 
 /* The thread's context for one operation's temporaries. */
-static BN_CTX *new_ctx(void) {
+BN_CTX *ms_big_ctx(void) {
   Pool *const p = pool();
   if (p->ctx == NULL) {
     p->ctx = BN_CTX_new();
     ms_big_must(p->ctx != NULL);
   }
   return p->ctx;
+}
+
+static BN_CTX *new_ctx(void) {
+  return ms_big_ctx();
 }
 
 /* The shared read-only zero that stands in for an operand with no BIGNUM. */
@@ -156,17 +160,6 @@ static void result_end_shrinking(MsBig *out, BIGNUM *result, bool wide) {
     ms_big_release_bn(out->bn);
   }
   out->bn = final;
-}
-
-/* Runs `op` into a fresh result for binary operations that BN_* permits to
- * share no storage with an operand. */
-typedef int (*BinaryOp)(BIGNUM *r, const BIGNUM *a, const BIGNUM *b, BN_CTX *ctx);
-
-static void binary(MsBig *out, const MsBig *a, const MsBig *b, BinaryOp op) {
-  BIGNUM *const result = result_begin(out, a, b);
-  BN_CTX *const ctx = new_ctx();
-  ms_big_must(op(result, ms_big_value_of(a), ms_big_value_of(b), ctx));
-  ms_big_result_end(out, result);
 }
 
 /* ---- construction and inspection ---- */
@@ -286,21 +279,165 @@ static bool use_transform(const BIGNUM *a, const BIGNUM *b) {
   return BN_num_bits(a) >= NTT_MIN_BITS && BN_num_bits(b) >= NTT_MIN_BITS;
 }
 
+void ms_big_bn_mul(BIGNUM *r, const BIGNUM *a, const BIGNUM *b, BN_CTX *ctx) {
+  if (use_transform(a, b)) {
+    BIGNUM *const dst = (r == a || r == b) ? ms_big_new_bn() : r;
+    if (ms_ntt_multiply(dst, a, b)) {
+      BN_set_negative(dst, BN_is_negative(a) != BN_is_negative(b));
+      if (dst != r) {
+        ms_big_must(BN_copy(r, dst) != NULL);
+        ms_big_release_bn(dst);
+      }
+      return;
+    }
+    if (dst != r) {
+      ms_big_release_bn(dst);
+    }
+  }
+  ms_big_must(BN_mul(r, a, b, ctx));
+}
+
 void ms_big_mul(MsBig *out, const MsBig *a, const MsBig *b) {
   const BIGNUM *const x = ms_big_value_of(a);
   const BIGNUM *const y = ms_big_value_of(b);
-  if (use_transform(x, y)) {
-    BIGNUM *const result = result_begin(out, a, b);
-    if (ms_ntt_multiply(result, x, y)) {
-      BN_set_negative(result, BN_is_negative(x) != BN_is_negative(y));
-      ms_big_result_end(out, result);
-      return;
+  BIGNUM *const result = result_begin(out, a, b);
+  ms_big_bn_mul(result, x, y, new_ctx());
+  ms_big_result_end(out, result);
+}
+
+enum {
+  DIV_NEWTON_MIN_BITS = 4096,
+  DIV_NEWTON_MIN_DIFF = 2048,
+  DIV_NEWTON_SEED_BITS = 256,
+};
+
+/* Approximates floor(2^(n + s) / B) for positive B with n = BN_num_bits(B) and 1 <= s <= n + 4
+ * via Newton iteration: x_{i+1} = 2*x_i - B * x_i^2. */
+static void approx_reciprocal(BIGNUM *x, const BIGNUM *b, int n, int s, BN_CTX *ctx) {
+  BIGNUM *const b_top = ms_big_new_bn();
+  BIGNUM *const num = ms_big_new_bn();
+  BIGNUM *const x2 = ms_big_new_bn();
+  BIGNUM *const prod = ms_big_new_bn();
+  BIGNUM *const t1 = ms_big_new_bn();
+
+  int k = s < DIV_NEWTON_SEED_BITS ? s : DIV_NEWTON_SEED_BITS;
+  int d = k + 2 < n ? k + 2 : n;
+  ms_big_must(BN_rshift(b_top, b, n - d));
+  BN_zero(num);
+  ms_big_must(BN_set_bit(num, d + k));
+  ms_big_must(BN_div(x, NULL, num, b_top, ctx));
+
+  while (k < s) {
+    const int step = k > 2 ? k - 2 : 1;
+    const int next_k = k + step < s ? k + step : s;
+    d = next_k + 4 < n ? next_k + 4 : n;
+    ms_big_must(BN_rshift(b_top, b, n - d));
+    ms_big_bn_mul(x2, x, x, ctx);
+    ms_big_bn_mul(prod, x2, b_top, ctx);
+    ms_big_must(BN_lshift(t1, x, next_k - k + 1));
+    const int rshift = 2 * k + d - next_k;
+    if (rshift > 0) {
+      ms_big_must(BN_rshift(prod, prod, rshift));
+    } else if (rshift < 0) {
+      ms_big_must(BN_lshift(prod, prod, -rshift));
     }
-    if (result != out->bn) {
-      ms_big_release_bn(result);
-    }
+    ms_big_must(BN_sub(x, t1, prod));
+    k = next_k;
   }
-  binary(out, a, b, BN_mul);
+
+  ms_big_release_bn(t1);
+  ms_big_release_bn(prod);
+  ms_big_release_bn(x2);
+  ms_big_release_bn(num);
+  ms_big_release_bn(b_top);
+}
+
+/* Divides non-negative u (at most n + s - 2 bits) by positive b (n bits) using precomputed
+ * x ~= floor(2^(n + s) / b), writing exact quotient q and remainder r (0 <= r < b). */
+static void divmod_with_recip(BIGNUM *q, BIGNUM *r, const BIGNUM *u, const BIGNUM *b, const BIGNUM *x, int n, int s,
+                              BN_CTX *ctx) {
+  if (BN_ucmp(u, b) < 0) {
+    BN_zero(q);
+    ms_big_must(BN_copy(r, u) != NULL);
+    return;
+  }
+  BIGNUM *const prod = ms_big_new_bn();
+  ms_big_bn_mul(prod, u, x, ctx);
+  ms_big_must(BN_rshift(q, prod, n + s));
+  ms_big_bn_mul(prod, q, b, ctx);
+  ms_big_must(BN_sub(r, u, prod));
+  while (BN_is_negative(r)) {
+    ms_big_must(BN_sub_word(q, 1));
+    ms_big_must(BN_add(r, r, b));
+  }
+  while (BN_ucmp(r, b) >= 0) {
+    ms_big_must(BN_add_word(q, 1));
+    ms_big_must(BN_sub(r, r, b));
+  }
+  ms_big_release_bn(prod);
+}
+
+void ms_big_bn_divmod(BIGNUM *q, BIGNUM *r, const BIGNUM *a, const BIGNUM *b, BN_CTX *ctx) {
+  const int m = BN_num_bits(a);
+  const int n = BN_num_bits(b);
+  if (n < DIV_NEWTON_MIN_BITS || m - n < DIV_NEWTON_MIN_DIFF) {
+    ms_big_must(BN_div(q, r, a, b, ctx));
+    return;
+  }
+  const int neg_a = BN_is_negative(a);
+  const int neg_b = BN_is_negative(b);
+  BIGNUM *const abs_a = BN_dup(a);
+  BIGNUM *const abs_b = BN_dup(b);
+  ms_big_must(abs_a != NULL && abs_b != NULL);
+  BN_set_negative(abs_a, 0);
+  BN_set_negative(abs_b, 0);
+
+  BIGNUM *const q_out = ms_big_new_bn();
+  BIGNUM *const r_out = ms_big_new_bn();
+  const int diff = m - n;
+  const int chunk_s = (diff <= n ? diff : n) + 2;
+  BIGNUM *const x = ms_big_new_bn();
+  approx_reciprocal(x, abs_b, n, chunk_s, ctx);
+
+  if (diff <= n) {
+    divmod_with_recip(q_out, r_out, abs_a, abs_b, x, n, chunk_s, ctx);
+  } else {
+    /* Long division in base 2^n, reusing the single reciprocal `x` for every n-bit slice. */
+    const int chunks = (m + n - 1) / n;
+    BIGNUM *const slice = ms_big_new_bn();
+    BIGNUM *const cur = ms_big_new_bn();
+    BIGNUM *const cq = ms_big_new_bn();
+    BN_zero(q_out);
+    BN_zero(r_out);
+    for (int c = chunks - 1; c >= 0; c--) {
+      ms_big_must(BN_rshift(slice, abs_a, c * n));
+      if (BN_num_bits(slice) > n) {
+        ms_big_must(BN_mask_bits(slice, n));
+      }
+      ms_big_must(BN_lshift(cur, r_out, n));
+      ms_big_must(BN_add(cur, cur, slice));
+      divmod_with_recip(cq, r_out, cur, abs_b, x, n, chunk_s, ctx);
+      ms_big_must(BN_lshift(q_out, q_out, n));
+      ms_big_must(BN_add(q_out, q_out, cq));
+    }
+    ms_big_release_bn(cq);
+    ms_big_release_bn(cur);
+    ms_big_release_bn(slice);
+  }
+
+  BN_set_negative(q_out, (neg_a != neg_b) && !BN_is_zero(q_out));
+  BN_set_negative(r_out, neg_a && !BN_is_zero(r_out));
+  if (q != NULL) {
+    ms_big_must(BN_copy(q, q_out) != NULL);
+  }
+  if (r != NULL) {
+    ms_big_must(BN_copy(r, r_out) != NULL);
+  }
+  ms_big_release_bn(x);
+  ms_big_release_bn(r_out);
+  ms_big_release_bn(q_out);
+  ms_big_release_bn(abs_b);
+  ms_big_release_bn(abs_a);
 }
 
 void ms_big_divmod(MsBig *quotient, MsBig *remainder, const MsBig *a, const MsBig *b) {
@@ -308,7 +445,7 @@ void ms_big_divmod(MsBig *quotient, MsBig *remainder, const MsBig *a, const MsBi
   BIGNUM *const q = ms_big_new_bn();
   BIGNUM *const r = ms_big_new_bn();
   BN_CTX *const ctx = new_ctx();
-  ms_big_must(BN_div(q, r, ms_big_value_of(a), ms_big_value_of(b), ctx));
+  ms_big_bn_divmod(q, r, ms_big_value_of(a), ms_big_value_of(b), ctx);
   if (quotient != NULL) {
     result_end_shrinking(quotient, q, wide);
   } else {

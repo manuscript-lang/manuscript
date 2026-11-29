@@ -16,8 +16,6 @@ static void put_list_sep(MsStrBuild *out, size_t index) {
 static const char *std_name(uint8_t std) {
   switch (std) {
   case MSTD_RESULT: return "result";
-  case MSTD_COMPARABLE: return "comparable";
-  case MSTD_EQUAL: return "equal";
   case MSTD_JSON_VALUE: return "json_value";
   default: return NULL;
   }
@@ -126,7 +124,6 @@ static void print_extern_flags(const MirExtern *external, MsStrBuild *out) {
   put_text(out, external->fresh ? " fresh" : "");
   put_text(out, external->leaf ? " leaf" : "");
   put_text(out, external->reads ? " reads" : "");
-  put_text(out, external->retains ? " retains" : "");
   const MsSpan role = mir_role_name((MirRole)external->role);
   if (role.len != 0) {
     ms_strbuild_append_byte(out, ' ');
@@ -153,13 +150,6 @@ static void print_externs(const MirModule *module, MsStrBuild *out) {
 }
 
 static void print_data(const MirModule *module, MsStrBuild *out) {
-  for (size_t index = 0; index < module->globals.len; index++) {
-    put_text(out, "global @");
-    put_name(module, out, module->globals.ptr[index].name);
-    put_text(out, ": ");
-    mir_print_ty(module, module->globals.ptr[index].ty, out);
-    ms_strbuild_append_byte(out, '\n');
-  }
   for (size_t index = 0; index < module->vtables.len; index++) {
     const MirVtable *vtable = &module->vtables.ptr[index];
     put_text(out, "vtable @");

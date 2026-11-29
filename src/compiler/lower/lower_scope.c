@@ -307,14 +307,14 @@ MirValue fn_implicit_clone_at(LowerFn *fn, MirValue value, bool own, const char 
   /* A function value never changes, so copying one is how it is shared. */
   if (mir_ty_data(fn->cx->module, ty)->kind != MK_FN) {
     const MsSpan file = fn->b.loc.file < fn->cx->module->files.len ? fn->cx->module->files.ptr[fn->b.loc.file] : ms_span_of_text("?");
+    if (fn->cx->copy_probe) {
+      const char *base = strrchr(site, '/') != NULL ? strrchr(site, '/') + 1 : site; /* the lowering site that copied, by file name */
+      (void)fprintf(stderr, "copy-probe\t%.*s:%u:%u\t%s:%d\n", (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col, base, line);
+    }
     if (implicit_clone_is_error) {
       (void)fn_user_fail(fn, "%.*s:%u:%u: this value would be copied implicitly, but `.clone()` is the only copy; write `.clone()`, move it, or borrow it",
                     (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col);
       return MIR_NONE;
-    }
-    if (fn->cx->copy_probe) {
-      const char *base = strrchr(site, '/') != NULL ? strrchr(site, '/') + 1 : site; /* the lowering site that copied, by file name */
-      (void)fprintf(stderr, "copy-probe\t%.*s:%u:%u\t%s:%d\n", (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col, base, line);
     }
   }
   return own ? fn_emit(fn, MOP_Clone, &value, 1, (MirImm){0}, ty) : mir_b_emit(&fn->b, MOP_Clone, &value, 1, (MirImm){0}, ty);

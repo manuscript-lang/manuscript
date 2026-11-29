@@ -261,9 +261,8 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (ms_builtin_primitive(text) != MS_BUILTIN_NONE) { /* a primitive type's name alone builds nothing */
     if (!body->quiet && body_reports(body)) {
       MsStrBuild message = ms_strbuild_new();
-      ms_strbuild_append_text(&message, "type name requires a constructor call; write ");
       ms_strbuild_append(&message, text);
-      ms_strbuild_append_text(&message, "(field: value, ...) to build a value");
+      ms_strbuild_append_text(&message, " is a type name, not a value; write a value of the type instead");
       ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&message));
     }
     return MS_TY_NONE;
@@ -291,93 +290,6 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     (void)ms_check_release(body->program, body->module, expr->pos.offset, ms_span_of_text("unknown binding "));
   }
   return MS_TY_NONE;
-}
-
-/* `Type.name` or `Type.name(...)` where the type cannot have the case written: an interface, Optional, or a type with no
- * cases (the call form says it has no static members). Reports and returns true; false leaves the name to the caller. */
-bool body_report_type_member(Body *body, MsPos pos, MsTy owner, MsName name, bool call) {
-  const MsTyTable *types = &body->program->types;
-  const MsDef *def = body_def(body, owner);
-  const bool optional = ms_ty_is(types, owner, MS_BUILTIN_Optional);
-  const bool contract = ms_ty_kind(types, owner) == MS_TY_CONTRACT;
-  const bool bare = call && def != NULL && def->cases.len == 0 && !contract && !optional;
-  if (!optional && !contract && !bare) {
-    return false;
-  }
-  if (!body_reports(body) || body->quiet) {
-    return true;
-  }
-  MsStrBuild text = ms_strbuild_new();
-  const MsSpan member = ms_names_span(body->program->names, name);
-  if (optional) {
-    ms_strbuild_append_text(&text, "Optional has no qualified cases; write null or the plain value where a T? is expected, and put the type on the binding, e.g. x Int? := null");
-  } else if (contract) {
-    ms_ty_show(&text, body->program->names, types, owner);
-    ms_strbuild_append_text(&text, " is an interface, not an alternative; declare a concrete type with the methods ");
-    ms_ty_show(&text, body->program->names, types, owner);
-    ms_strbuild_append_text(&text, " lists, then construct that concrete type");
-  } else {
-    ms_ty_show(&text, body->program->names, types, owner);
-    ms_strbuild_append_text(&text, " has no cases or static members, so `");
-    ms_ty_show(&text, body->program->names, types, owner);
-    ms_strbuild_append_text(&text, ".");
-    ms_strbuild_append(&text, member);
-    ms_strbuild_append_text(&text, "(...)` does not exist; if ");
-    ms_strbuild_append(&text, member);
-    ms_strbuild_append_text(&text, " is a module function, import it and call ");
-    ms_strbuild_append(&text, member);
-    ms_strbuild_append_text(&text, "(...); if it is a method, call it on a value");
-  }
-  ms_check_report(body->program, body->module, pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
-  return true;
-}
-
-/* `Type.Case` or `Type.member` where the left side names a type; false when it does not. */
-/* `Type.name` where the type has no such case: an enum lists its cases, any other type has none to name. */
-static void report_unknown_case(Body *body, const MsExpr *expr, MsTy owner) {
-  const MsDef *def = body_def(body, owner);
-  if (!body_reports(body) || body->quiet) {
-    return;
-  }
-  if (def == NULL || def->cases.len == 0) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append(&text, ms_names_span(body->program->names, ms_ty_row(&body->program->types, owner)->name));
-    ms_strbuild_append_text(&text, " has no member ");
-    ms_strbuild_append(&text, ms_names_span(body->program->names, expr->u.member.name));
-    ms_strbuild_append_text(&text, "; a type name is followed only by an enum case");
-    ms_check_report(body->program, body->module, expr->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
-    return;
-  }
-  MsSpanList names = {0};
-  for (size_t index = 0; index < def->cases.len; index++) {
-    ms_span_list_push(&names, ms_names_span(body->program->names, def->cases.ptr[index].name));
-  }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "unknown or non-nullary alternative case ");
-  ms_strbuild_append(&text, ms_names_span(body->program->names, expr->u.member.name));
-  ms_strbuild_append_text(&text, " of ");
-  ms_ty_show(&text, body->program->names, &body->program->types, owner);
-  ms_strbuild_append_text(&text, "; cases: ");
-  ms_suggest_list(&text, &names, 12);
-  ms_strbuild_append_text(&text, " (cases with payloads need call syntax)");
-  ms_check_report(body->program, body->module, expr->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
-  ms_span_list_free(&names);
-}
-
-/* An unapplied case whose type arguments nothing fixes: reported where the statement ends without them. */
-void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner) {
-  if (!body_reports(body) || body->quiet) {
-    return;
-  }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "cannot infer the type arguments of ");
-  const MsSpan type = ms_names_span(body->program->names, ms_ty_row(&body->program->types, owner)->name);
-  ms_strbuild_append(&text, type);
-  ms_strbuild_append_text(&text, " for this case; annotate the binding or write them, e.g. ");
-  ms_strbuild_append(&text, type);
-  ms_strbuild_append_text(&text, "[Int].");
-  ms_strbuild_append(&text, ms_names_span(body->program->names, expr->u.member.name));
-  ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
 
 /* An unapplied case of a generic type (`Opt.None`) takes its arguments from the expected type: an open slot of the
@@ -409,6 +321,10 @@ static bool type_member(Body *body, const MsExpr *expr, MsTy expected, MsTy *ty)
     return false;
   }
   const MsSymbol *symbol = body_find_symbol(body, named->u.sym);
+  if (symbol == NULL && body_report_primitive_member(body, named, expr->pos, expr->u.member.name, false)) {
+    *ty = MS_TY_NONE;
+    return true;
+  }
   if (symbol == NULL || symbol->kind != MS_SYMBOL_TYPE) {
     return false;
   }
@@ -444,7 +360,7 @@ static bool type_member(Body *body, const MsExpr *expr, MsTy expected, MsTy *ty)
     *ty = inferred;
   } else {
     *ty = MS_TY_NONE;
-    report_unknown_case(body, expr, owner);
+    body_report_unknown_case(body, expr->pos, expr->u.member.name, owner, false);
   }
   return true;
 }
@@ -616,12 +532,14 @@ static MsTy list_expr(Body *body, const MsExpr *expr, MsTy expected) {
   }
   bool unknown = false;
   /* An entry whose type only its siblings can fix (`[Opt.None, Opt.Has(1)]`) waits for them. */
-  uint32_t waiting[32] = {0};
+  uint32_t waiting_stack[32];
+  uint32_t *waiting = expr->u.list.len <= 32 ? waiting_stack
+                                             : MS_ARENA_NEW_ARRAY(&body->program->arena, uint32_t, expr->u.list.len);
   uint32_t waits = 0;
   for (uint32_t index = 0; index < expr->u.list.len; index++) {
     const uint32_t before = body->uninferred;
-    const MsTy item = list_entry(body, expr, index, element, element == MS_TY_NONE && waits < 32);
-    if (item == MS_TY_NONE && body->uninferred != before && waits < 32) {
+    const MsTy item = list_entry(body, expr, index, element, element == MS_TY_NONE);
+    if (item == MS_TY_NONE && body->uninferred != before) {
       waiting[waits++] = index;
       continue;
     }
@@ -913,8 +831,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsTy saved_returned = body->returned;
   const MsExpr *const saved_returned_expr = body->returned_expr;
   const bool saved_saw = body->saw_return;
-  const MsExpr *const saved_try = body->pending_try;
-  body->pending_try = NULL;
+  const size_t saved_tries = body->pending_tries.len;
   body->result = result;
   body->returned = MS_TY_NONE;
   body->returned_expr = NULL;
@@ -922,8 +839,9 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   body_block(body, expr->u.lambda.body);
   const bool unknown_return = result == MS_TY_NONE && body->saw_return && body->returned == MS_TY_NONE;
   result = result == MS_TY_NONE ? body->returned : result;
-  body_check_pending_try(body, result);
-  body->pending_try = saved_try;
+  const MsTy final_result = result != MS_TY_NONE || unknown_return ? result : body_primitive(body, MS_BUILTIN_Void);
+  body_check_pending_try(body, saved_tries, final_result);
+  body->pending_tries.len = saved_tries;
   body->saw_return = saved_saw;
   body->result = saved_result;
   body->hint = saved_hint;
@@ -932,8 +850,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   body_scope_reset(body, mark);
   const MsName fn = intern(body, "fn");
   const MsTyDesc desc = {.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = params.ptr,
-                         .param_count = (uint32_t)params.len,
-                         .result = result != MS_TY_NONE || unknown_return ? result : body_primitive(body, MS_BUILTIN_Void)};
+                         .param_count = (uint32_t)params.len, .result = final_result};
   const MsTy ty = ms_ty_intern(&body->program->types, &desc);
   ms_ty_param_list_free(&params);
   return ty;

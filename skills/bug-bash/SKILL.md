@@ -25,7 +25,7 @@ Scope is one area (type checker, formatter, a stdlib module, a backend). Read [m
 
 ## Standing rules
 
-Fix root causes with general algorithms. Every fix gets a regression test. Never gate or drop a test without the owner's okay; make a flaky test deterministic. Stack PRs with auto-merge and do not idle on CI. Keep platform parity, add no CI shards, add no dependencies without asking, and keep stdlib work in Manuscript. Say "borrow", never "lend". Add the `in progress` label before fixing an issue and verify every fixed issue closes. Keep going until a round finds nothing new.
+Follow [standing project rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md) and [AGENTS.md](../../AGENTS.md#shared-guidance-and-checks) (root-cause fixes with regression tests, platform parity, auto-merged stacked PRs, `in progress` issue hygiene). Keep going until nothing new is found.
 
 ## Areas
 

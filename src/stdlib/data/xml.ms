@@ -178,7 +178,8 @@ type Reader {
 	// scalar.
 	text String
 	ascii Bool
-	at, max_depth Int
+	at Int
+	max_depth Int?
 }
 
 fn Reader.peek(offset Int = 0) String {
@@ -556,12 +557,11 @@ fn var Reader.skip_misc(declaration_allowed, doctype_allowed Bool = false) Void!
 			break
 		}
 	}
-
-	return ok()
 }
 
 fn var Reader.element(depth Int) XmlNode! {
-	if depth > self.max_depth {
+	limit := self.max_depth
+	if limit != null and depth > limit {
 		return error(Error("XML: limit exceeded", kind: "EOVERFLOW"))
 	}
 
@@ -911,16 +911,19 @@ fn scalar(chars List[String], at Int, value Int?) String! {
 
 /*
 Parses a document with a single root element and returns that element.
-`max_depth` bounds element nesting (default 1000); deeper input returns `EOVERFLOW`, and a
-`max_depth` of zero or less returns `EINVAL`.
+When `max_depth` is set, it bounds element nesting; deeper input returns `EOVERFLOW`, and a
+`max_depth` of zero or less returns `EINVAL`. `null` imposes no depth limit.
 A document with several roots, text outside the root, or any syntax error returns `EBADMSG`.
 Its message reads `XML <line>:<column>: <reason>`, and `details` holds `line`, `column` and
 `reason`, counted in scalars after line ends are normalized.
 An XML declaration is allowed only at the start, after an optional BOM. Its encoding
 name is checked for valid syntax; the String input has already been decoded.
 */
-export fn parse(text String, max_depth Int = 1000) XmlNode! {
-	if max_depth <= 0 { return error(Error("XML: invalid input", kind: "EINVAL")) }
+export fn parse(text String, max_depth Int? = null) XmlNode! {
+	limit := max_depth
+	if limit != null and limit <= 0 {
+		return error(Error("XML: invalid input", kind: "EINVAL"))
+	}
 
 	// XML 1.0 section 2.11: `\r\n` and a lone `\r` reach the parser as `\n`; `&#13;` is
 	// unaffected.

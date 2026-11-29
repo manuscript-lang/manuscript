@@ -22,17 +22,11 @@ int64_t msrt_start_nanos(void);
 /* ms-sig: msrt_args(out: *mut VecVal) */
 void msrt_args(MsList *out);
 
-/* ms-sig: msrt_args_consume() */
-void msrt_args_consume(void);
-
 /* ms-sig: msrt_exit_frees() -> u8 @domain=unwind @end */
 uint8_t msrt_exit_frees(void);
 
 /* ms-sig: msrt_process_on_exit(hook: extern "C" fn()) */
 void msrt_process_on_exit(MsExitHook hook);
-
-/* ms-sig: msrt_process_exit(code: i64) -> ! */
-MS_NORETURN void msrt_process_exit(int64_t code);
 
 /* The worker-thread limit the program asks for and the one in force. */
 /* ms-sig: msrt_runtime_set_threads(n: i64) */

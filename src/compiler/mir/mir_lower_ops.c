@@ -125,11 +125,6 @@ static bool lower_inst(LowerCx *cx, MirFunc *func, MirInst *inst) {
   case MOP_Clone: return lower_clone(cx, func, inst);
   case MOP_Drop: return lower_drop(cx, func, inst);
   case MOP_ListRelease: lower_list_release(cx, func, inst); return false;
-  case MOP_StrLen: {
-    const MirTy str = MIR_STR;
-    mirlo_to_call_rt(inst, mirlo_rt(cx, &cx->string_length, "msrt_string_scalar_length", &str, 1, MIR_INT));
-    return false;
-  }
   default: return false;
   }
 }
@@ -204,7 +199,6 @@ static void drop_empty_framed_closures(LowerCx *cx, MirFunc *func) {
 
 static void lower_function(LowerCx *cx, MirFunc *func) {
   mirlo_list_drops(cx, func);
-  mirlo_str_eq_lits(cx, func);
   mirlo_str_drops(cx, func);
   mirlo_block_clones(cx, func);
   mirlo_expand_sets(cx, func);
@@ -224,8 +218,7 @@ static void lower_function(LowerCx *cx, MirFunc *func) {
 
 void mir_lower_ops(MirModule *module, const MirGlue *glue) {
   LowerCx cx = {.module = module, .glue = glue, .string_clone = MIR_NONE, .string_free = MIR_NONE,
-                .obj_clone = MIR_NONE, .obj_drop = MIR_NONE, .string_length = MIR_NONE,
-                .string_eq = MIR_NONE};
+                .obj_clone = MIR_NONE, .obj_drop = MIR_NONE};
   const size_t nfuncs = module->funcs.len;
   make_releases(&cx, nfuncs);
   mir_layouts_init(&cx.layouts, module);

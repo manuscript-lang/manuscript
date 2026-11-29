@@ -1299,7 +1299,7 @@ fn cond_true(v Val) Bool! {
 }
 
 fn sort_cmp(a, b Val) Int {
-	if a.k != b.k { return if a.k < b.k { - 1 } else { 1 } }
+	if a.k != b.k { return if a.k < b.k { -1 } else { 1 } }
 
 	if a.k == 1 or a.k == 3 {
 		if a.n < b.n { return -1 }

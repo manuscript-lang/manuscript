@@ -580,36 +580,28 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) St
 	limit := budget(max_bytes)
 	if limit < 0 { return error(Error("encoding: invalid input", kind: "EINVAL")) }
 
-	bytes := data.values()
-	if bytes.length() % 2 != 0 { return error(encoding_invalid_data()) }
+	total_bytes := data.length()
+	if total_bytes % 2 != 0 { return error(encoding_invalid_data()) }
 
-	var units = List[Int]()
-
-	for pair in 0..(bytes.length() / 2) {
-		low := bytes[pair * 2].to_int()
-		high := bytes[pair * 2 + 1].to_int()
-
-		if little_endian {
-			units.append(low + high * 256)
-		} else {
-			units.append(low * 256 + high)
-		}
-	}
-
+	unit_count := total_bytes / 2
 	var scalars = List[Int]()
 	var size = 0
 	var index = 0
 
-	while index < units.length() {
-		code := units[index]
+	while index < unit_count {
+		low := data.get(index * 2).to_int()
+		high := data.get(index * 2 + 1).to_int()
+		code := if little_endian { low + high * 256 } else { low * 256 + high }
 		var scalar = code
 		index += 1
 		if code >= 56320 and code < 57344 { return error(encoding_invalid_data()) }
 
 		if code >= 55296 and code < 56320 {
-			if index >= units.length() { return error(encoding_invalid_data()) }
+			if index >= unit_count { return error(encoding_invalid_data()) }
 
-			next := units[index]
+			nlow := data.get(index * 2).to_int()
+			nhigh := data.get(index * 2 + 1).to_int()
+			next := if little_endian { nlow + nhigh * 256 } else { nlow * 256 + nhigh }
 			if next < 56320 or next >= 57344 { return error(encoding_invalid_data()) }
 
 			scalar = 65536 + (code - 55296) * 1024 + (next - 56320)
@@ -647,7 +639,20 @@ fn narrow(text String, maximum Int) Bytes! {
 
 // Decodes ISO-8859-1 bytes, mapping every byte to the scalar of the same value.
 export fn latin1_decode(data Bytes) String {
-	return text_of(data.values().map(b => b.to_int()))
+	var out = BytesBuilder()
+
+	for i in 0..data.length() {
+		b := data.get(i).to_int()
+
+		if b < 128 {
+			out.append(byte_of(b))
+		} else {
+			out.append(byte_of(192 + b / 64))
+			out.append(byte_of(128 + b % 64))
+		}
+	}
+
+	return out.build().decode_utf8() or ""
 }
 
 // Encodes text as 7-bit ASCII. A scalar above U+007F returns `EBADMSG`.
@@ -657,9 +662,8 @@ export fn ascii_encode(text String) Bytes! {
 
 // Decodes 7-bit ASCII bytes. A byte above 0x7F returns `EBADMSG`.
 export fn ascii_decode(data Bytes) String! {
-	bytes := data.values()
-	for byte in bytes {
-		if byte > 127 { return error(encoding_invalid_data()) }
+	for i in 0..data.length() {
+		if data.get(i) > 127 { return error(encoding_invalid_data()) }
 	}
 	return ok(data.decode_utf8() or "")
 }
@@ -668,11 +672,6 @@ export fn ascii_decode(data Bytes) String! {
 // arithmetic.
 fn masked(digit Int) Int {
 	return msrt_bits_bit_and(digit, 127)
-}
-
-fn min_of(a, b Int) Int {
-	if a < b { return a }
-	return b
 }
 
 fn is_negative(max_bytes Int?) Bool {

@@ -5,7 +5,7 @@ weight = 88
 
 # Compilation pipeline
 
-The compiler turns Manuscript source into native code through LLVM IR and the pinned LLVM tools. It checks Manuscript's own rules first.
+The compiler turns Manuscript source into native code through in-process LLVM (Release) or Cranelift (Debug) and the pinned `lld` linker. It checks Manuscript's own rules first.
 
 1. **Load the project.** Read `ms.toml`, find the entry `.ms` file, follow imports, and map paths and aliases to canonical file identities.
 2. **Parse.** Read declarations, expressions, and braced blocks. Each file is a module and needs no `module` declaration.

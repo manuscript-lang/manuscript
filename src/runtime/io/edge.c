@@ -41,6 +41,13 @@ static void on_ready(uv_poll_t *handle, int status, int events) {
   (void)ms_edge_drain(edge, edge->ring);
 }
 
+static void on_edge_closed(uv_handle_t *handle) {
+  MsEdge *edge = uv_handle_get_data(handle);
+  (void)close(edge->epoll);
+  row_list_free(&edge->rows);
+  ms_free(edge);
+}
+
 MsEdge *ms_edge_open(uv_loop_t *loop, MsIoRing *ring) {
   const int epoll = epoll_create1(EPOLL_CLOEXEC);
   if (epoll < 0) {
@@ -56,9 +63,7 @@ MsEdge *ms_edge_open(uv_loop_t *loop, MsIoRing *ring) {
   }
   uv_handle_set_data((uv_handle_t *)&edge->watch, edge);
   if (uv_poll_start(&edge->watch, UV_READABLE, on_ready) != 0) {
-    uv_close((uv_handle_t *)&edge->watch, NULL);
-    (void)close(epoll);
-    ms_free(edge);
+    uv_close((uv_handle_t *)&edge->watch, on_edge_closed);
     return NULL;
   }
   return edge;
@@ -66,10 +71,7 @@ MsEdge *ms_edge_open(uv_loop_t *loop, MsIoRing *ring) {
 
 void ms_edge_close(MsEdge *edge) {
   uv_poll_stop(&edge->watch);
-  uv_close((uv_handle_t *)&edge->watch, NULL);
-  (void)close(edge->epoll);
-  row_list_free(&edge->rows);
-  ms_free(edge);
+  uv_close((uv_handle_t *)&edge->watch, on_edge_closed);
 }
 
 static EdgeRow *row_at(MsEdge *edge, int fd) {

@@ -149,9 +149,9 @@ static void test_list_and_optional(void) {
   MsList list = {.ptr = (uint8_t *)(void *)items, .len = 2, .cap = 2};
   MsString out;
   ms_shape_text_of(&table, &list, false, &out);
-  expect("list plain", &out, "[some(a), none]");
+  expect("list plain", &out, "[some(a), null]");
   ms_shape_text_of(&table, &list, true, &out);
-  expect("list repr", &out, "[some(\"a\"), none]");
+  expect("list repr", &out, "[some(\"a\"), null]");
   json("list json", &table, &list, "[\"a\",null]");
   free(b.image);
 }

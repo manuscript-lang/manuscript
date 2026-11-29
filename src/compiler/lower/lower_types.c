@@ -268,7 +268,6 @@ static MirTy lower_by_kind(Lower *cx, MsTy ty) {
     return lower_standard(cx, ty, builtin);
   case MS_TY_VARIABLE:
   case MS_TY_INVALID:
-  case MS_TY_INFERRED:
     break;
   }
   MsStrBuild shown = ms_strbuild_new();

@@ -50,6 +50,10 @@
     |
  64 |     print("x")
     |     ^
+<DIR>/main.ms:65:5: MSL128: Drop the final return: the end of the function already returns it
+    |
+ 65 |     return ok()
+    |     ^
 <DIR>/main.ms:69:14: warning MSL135: `to_string()` on Bytes gives `Bytes(104, 105)`, not the text; `decode_utf8()` returns the text as a `String?`, so write `ok_or(x.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))?`
     |
  69 |     return b.to_string()
@@ -73,5 +77,9 @@
 <DIR>/main.ms:88:5: warning MSL131: `print` of a Result shows the `ok(...)` wrapper; write `call()?` in a function that returns a Result, or `if value := call() { ... }` to read the success
     |
  88 |     print(parse("2"))
+    |     ^
+<DIR>/main.ms:90:5: MSL128: Drop the final return: the end of the function already returns it
+    |
+ 90 |     return ok()
     |     ^
 13 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

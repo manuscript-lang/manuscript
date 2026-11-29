@@ -16,7 +16,6 @@
 
 enum {
   MS_HTTP_DEFAULT_MAX_HEADER_BYTES = 1 << 20,
-  MS_HTTP_MAX_FIELDS = 256,
   MS_HTTP_STAGE_HIGH = 256 * 1024, /* staged body bytes at which curl is paused */
   MS_HTTP_SLURP = 2048             /* a redirect's body read so its connection can be reused */
 };

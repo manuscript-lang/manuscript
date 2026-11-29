@@ -15,7 +15,7 @@
 #include "runtime/sys/sys.h"
 
 enum {
-  MAX_SAMPLES = 32768,
+  MAX_SAMPLES = 131072,
   MAX_FRAMES = 128,
   SAMPLE_WORDS = MAX_FRAMES + 1, /* the frame count, then the pcs innermost first */
   DEFAULT_HZ = 1000,

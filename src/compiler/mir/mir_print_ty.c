@@ -121,8 +121,8 @@ static const char *const role_names[] = {
     [MR_STRING_JOIN] = "string_join", [MR_STRING_JOIN_GROW] = "string_join_grow", [MR_STRING_APPEND] = "string_append",
     [MR_INT_TO_STRING] = "int_to_string", [MR_LIST_SORTED] = "list_sorted", [MR_RAW_SLOTS] = "raw_slots",
     [MR_RAW_FREE] = "raw_free", [MR_LIST_SORT_INTS] = "list_sort_ints",
-    [MR_LIST_SORTED_BY_DIFFERENCE] = "list_sorted_by_difference", [MR_LIST_NEW] = "list_new",
-    [MR_MAP_NEW] = "map_new", [MR_BYTES_VALUES] = "bytes_values", [MR_STRING_EQ] = "string_eq",
+    [MR_LIST_SORTED_BY_DIFFERENCE] = "list_sorted_by_difference",
+    [MR_STRING_EQ] = "string_eq",
     [MR_BYTES_APPEND] = "bytes_append",
     [MR_BYTES_CONCAT] = "bytes_concat", [MR_BYTES_CONCAT_GROW] = "bytes_concat_grow",
     [MR_VIEW_RESULT] = "view_result", [MR_TAKES_DYING] = "takes_dying", [MR_KEEPS_SLOT] = "keeps_slot",
@@ -134,7 +134,8 @@ static const char *const role_names[] = {
     [MR_STRING_STARTS_WITH] = "string_starts_with", [MR_STRING_ENDS_WITH] = "string_ends_with",
     [MR_STRING_COMPARE] = "string_compare",
     [MR_STRING_SCALAR_AT] = "string_scalar_at",
-    [MR_STRING_SCALAR_TEXT] = "string_scalar_text", [MR_STRING_TO_BYTES] = "string_to_bytes"};
+    [MR_STRING_SCALAR_TEXT] = "string_scalar_text", [MR_STRING_TO_BYTES] = "string_to_bytes",
+    [MR_LIST_SORT_IN_PLACE] = "list_sort_in_place"};
 
 MsSpan mir_role_name(MirRole role) {
   const char *name = (size_t)role < MS_COUNT_OF(role_names) ? role_names[role] : NULL;

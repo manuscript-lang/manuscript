@@ -64,7 +64,7 @@ export type Flag {
 	name String
 	// What the flag accepts, and so the type of the record field; defaults to String.
 	kind FlagKind = FlagKind.String
-	// One-letter alias used as `-p`; empty for null. A value follows as `-p 8080` or
+	// One-letter alias used as `-p`; empty for none. A value follows as `-p 8080` or
 	// `-p=8080`; short flags do not combine (`-vd`) or attach a value (`-p8080`).
 	short String = ""
 	// Text used when the flag is absent; null for no default. A Bool defaults to false.
@@ -603,7 +603,6 @@ fn store(var values Map[String, List[String]], flag Flag, value String) Result[
 	}
 
 	values[flag.name.clone()] = [value.clone()]
-	return ok()
 }
 
 // Resolves subcommands, flags and positionals from `argv`.
@@ -786,8 +785,6 @@ fn bind(
 		}
 		return error(cli_too_many_arguments(words[next].clone()))
 	}
-
-	return ok()
 }
 
 // Applies the default of an absent flag or reports a missing required one.

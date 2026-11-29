@@ -26,7 +26,7 @@
 #include "cli/watch.h"
 #include "tooling/lint.h"
 
-enum { STATUS_FAILED = 1, STATUS_USAGE = 2, STATUS_NOT_IMPLEMENTED = 70 };
+enum { STATUS_FAILED = 1, STATUS_USAGE = 2 };
 
 MS_LIST_DEFINE(TargetList, target_list, MsSpan)
 

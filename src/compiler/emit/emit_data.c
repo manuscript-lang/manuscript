@@ -66,27 +66,6 @@ static bool string_literal(EmitCx *cx, const MirInst *inst) {
   return true;
 }
 
-/* `global.get`, `global.set`: the leaves of the value at the global's address. */
-static bool global(EmitCx *cx, const MirInst *inst) {
-  if (cx->data == NULL) {
-    cx->why = "no static data";
-    return false;
-  }
-  uint32_t number = cx->next++;
-  ms_strbuild_printf(cx->out, "  %%g%u = getelementptr i8, ptr ", number);
-  emit_symbol(cx->out, cx->data->syms.ptr[cx->data->globals.ptr[inst->imm.a]].name);
-  ms_strbuild_append_text(cx->out, ", i64 0\n");
-  char base[24];
-  emit_register_name(base, sizeof base, "g", number);
-  bool get = inst->op == MOP_GlobalGet;
-  if (get) {
-    emit_load_value(cx, inst->res, base);
-  } else {
-    emit_store_value(cx, inst->args[0], base);
-  }
-  return true;
-}
-
 bool emit_data_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
   (void)site;
   *handled = true;
@@ -97,9 +76,6 @@ bool emit_data_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *h
     return shape_table(cx, inst);
   case MOP_StrLit:
     return string_literal(cx, inst);
-  case MOP_GlobalGet:
-  case MOP_GlobalSet:
-    return global(cx, inst);
   default:
     *handled = false;
     return true;

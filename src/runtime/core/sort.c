@@ -1,23 +1,17 @@
 /* runtime/core/sort.c: sorting lists by a comparator closure: a stable merge sort. A comparator is program
- * code and can fault or be cancelled, which leaves by a jump and skips this code. So the sort works on a copy
- * of the slots and writes them back only when it is done: a comparator that leaves early finds the list as it
- * was, and at worst the copy is not freed. */
+ * code and can fault or be cancelled, setting ms_unwinding() and returning. ms_sort_checked stops on the
+ * first unwind while preserving every element in `v->ptr` exactly once, so unwinding drops each element once. */
 #include "runtime/core/list.h"
 
-#include "base/alloc.h"
 #include "base/sort.h"
 #include "runtime/core/list_support.h"
+#include "runtime/core/unwind.h"
 
 void msrt_list_sort_in_place(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env) {
   if (v->len < 2) {
     return;
   }
-  const size_t bytes = v->len * d->size; /* the list exists, so its bytes fit */
-  uint8_t *work = ms_alloc(bytes);
-  __builtin_memcpy(work, v->ptr, bytes);
-  ms_sort(work, v->len, d->size, cmp, env);
-  __builtin_memcpy(v->ptr, work, bytes);
-  ms_free(work);
+  ms_sort_checked(v->ptr, v->len, d->size, cmp, env, ms_unwinding);
 }
 
 void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, MsList *out) {

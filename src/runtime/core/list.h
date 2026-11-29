@@ -37,6 +37,11 @@ void msrt_list_windows(const MsList *v, const MsTypeDesc *d, int64_t size, MsLis
 void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out);
 /* ms-sig: msrt_list_free_raw(v: *mut VecVal) @domain=collection @end */
 void msrt_list_free_raw(MsList *v);
+/* Ends an in-place sort done on a shadow `items` of `v`: when the sort finished, the sorted slots (the same owners
+ * in a new order) are copied over `v`'s; when a comparator exited early (unwinding), `v` keeps its slots. Either
+ * way the shadow's buffer is freed. */
+/* ms-sig: msrt_list_sort_commit(v: *mut VecVal, items: *mut VecVal, d: ElemDesc) @domain=collection @end */
+void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d);
 /* ms-sig: msrt_list_push(v: *mut VecVal, d: ElemDesc, e: *const u8) @domain=collection @end */
 void msrt_list_push(MsList *v, const MsTypeDesc *d, const uint8_t *e);
 /* ms-sig: msrt_list_reserve(v: *mut VecVal, d: ElemDesc, extra: i64) @domain=collection @end */

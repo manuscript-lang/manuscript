@@ -62,35 +62,6 @@ void mirlo_list_drops(LowerCx *cx, MirFunc *func) {
   }
 }
 
-/* ---- string literal compares ---- */
-
-/* `str.eq_lit s` with literal L becomes `msrt_string_eq(s, str L)`. */
-void mirlo_str_eq_lits(LowerCx *cx, MirFunc *func) {
-  const MirTy strs[2] = {MIR_STR, MIR_STR};
-  for (size_t bi = 0; bi < func->blocks.len; bi++) {
-    MirInstList out = {0};
-    bool changed = false;
-    for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len; ii++) {
-      const MirInst held = func->blocks.ptr[bi].insts.ptr[ii];
-      if (held.op != MOP_StrEqLit) {
-        mir_inst_list_push(&out, held);
-        continue;
-      }
-      changed = true;
-      const MirValue lit = add(cx, func, &out, MOP_StrLit, NULL, 0, held.imm, MIR_STR, held.loc);
-      const MirValue args[2] = {held.args[0], lit};
-      const uint32_t eq = mirlo_rt(cx, &cx->string_eq, "msrt_string_eq", strs, 2, MIR_BOOL);
-      mir_inst_list_push(&out, mir_inst(MOP_CallRt, mir_imm_ext(eq), held.res, held.loc,
-                                        mir_args_copy(cx->module, args, 2), 2));
-    }
-    if (changed) {
-      mir_block_set_insts(&func->blocks.ptr[bi], &out);
-    } else {
-      mir_inst_list_free(&out);
-    }
-  }
-}
-
 /* ---- string drops ---- */
 
 /* A string owns heap memory only when its tag is zero, and most strings built by a program are inline or

@@ -16,7 +16,7 @@ void ms_own_taken_report(MsCheckProgram *program);
 
 /* The mask of the function or method declared by `node` of `module`: bit i is the i-th parameter, the receiver
  * not counted. */
-uint32_t ms_own_taken_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
+uint64_t ms_own_taken_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
 
 /* Whether argument `index` of `call` (receiver first for a method) is a parameter its callee takes. */
 bool ms_own_call_takes(const MsCheckProgram *program, const MsCall *call, uint32_t index);

@@ -17,7 +17,7 @@
 /* Largest callee copied by closure-argument specialisation, and the instructions the whole module
  * may gain from it. */
 #define OPT_INLINE_SPECIALIZE_MAX_SIZE 400u
-#define OPT_INLINE_SPECIALIZE_BUDGET 2000u
+#define OPT_INLINE_SPECIALIZE_BUDGET 16384u
 
 /* A directed graph over `n` nodes in compressed rows. A node flagged `indirect` also has an edge
  * to every one of `itargets`, after its own. */
@@ -38,7 +38,6 @@ OptInlineGraph opt_inline_direct_graph(MsArena *arena, const MirModule *m);
 bool *opt_inline_cyclic(MsArena *arena, const OptInlineGraph *g);
 
 /* Whether inlining `callee` into `caller` would mix explicit-cancel states unsoundly. */
-bool opt_inline_cancel_mismatch(const MirFunc *caller, const MirFunc *callee);
 /* Replaces the call at instruction `ii` of block `bi` with a copy of `callee`; returns the
  * continuation block holding everything after the call. */
 uint32_t opt_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, const MirFunc *callee,

@@ -392,6 +392,10 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
     return result;
   }
   const MsSpan operation = ms_names_span(fn->cx->program->names, callee->u.member.name);
+  /* A copy is the language's own `clone`, which the optimizer sees through (matching `fn_native_call`). */
+  if (call->arg_count == 1 && ret == mir_b_ty(&fn->b, args[0]) && ms_span_is_text(operation, "clone")) {
+    return mir_needs_drop(fn->cx->module, ret) ? fn_emit(fn, MOP_Clone, args, 1, (MirImm){0}, ret) : args[0];
+  }
   const MsTyTable *table = &fn->cx->program->types;
   MirValue native;
   if ((ms_ty_kind(table, receiver) == MS_TY_NATIVE || ms_builtin_name(ms_ty_builtin(table, receiver))[0] != 0) &&

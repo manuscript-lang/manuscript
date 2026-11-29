@@ -180,14 +180,6 @@ static const char *mvt_mem_copy(const MvtCx *c) {
                   "mem.copy takes a destination, a source and a length");
 }
 
-static const char *mvt_str_len(const MvtCx *c) {
-  return mvt_str_to_int(c, "str.len takes a string and yields int");
-}
-
-static const char *mvt_str_ascii_len(const MvtCx *c) {
-  return mvt_str_to_int(c, "str.ascii_len takes a string and yields int");
-}
-
 static const char *mvt_str_bytes(const MvtCx *c) {
   return mvt_str_to_int(c, "str.bytes takes a string and yields its byte length");
 }
@@ -196,32 +188,6 @@ static const char *mvt_str_byte(const MvtCx *c) {
   MVT_TRY(mvt_arity(c, 2));
   return mvt_want(mvt_t(c, 0) == MIR_STR && mvt_t(c, 1) == MIR_INT && mvt_res_is(c, MIR_INT),
           "str.byte takes a string and a byte offset and yields int");
-}
-
-/* The literal of str.eq_lit is 1 to 8 bytes with no NUL. */
-static bool mvt_eq_lit_ok(const MvtCx *c, const MirImm *im) {
-  if (im->tag != MI_STR || im->a >= ms_names_count(&c->m->strings)) {
-    return false;
-  }
-  MsSpan s = ms_names_span(&c->m->strings, im->a);
-  for (size_t at = 0; at < s.len; at++) {
-    if (s.ptr[at] == 0) {
-      return false;
-    }
-  }
-  return s.len >= 1 && s.len <= 8;
-}
-
-static const char *mvt_str_eq_lit(const MvtCx *c) {
-  MVT_TRY(mvt_arity(c, 1));
-  return mvt_want(mvt_t(c, 0) == MIR_STR && mvt_res_is(c, MIR_BOOL) && mvt_eq_lit_ok(c, &c->in->imm),
-          "str.eq_lit takes a string and a literal of 1 to 8 bytes without NUL and yields bool");
-}
-
-static const char *mvt_str_ascii(const MvtCx *c) {
-  MVT_TRY(mvt_arity(c, 1));
-  return mvt_want(mvt_t(c, 0) == MIR_INT && mvt_res_is(c, MIR_STR),
-          "str.ascii takes an ASCII byte and yields the shared one-character string");
 }
 
 static const char *mvt_bytes_push(const MvtCx *c) {
@@ -334,12 +300,6 @@ static const char *mvt_iface_wrap(const MvtCx *c) {
           "iface.new and iface.borrow wrap the vtable's data type");
 }
 
-static const char *mvt_iface_view(const MvtCx *c) {
-  MVT_TRY(mvt_arity(c, 1));
-  return mvt_want(mvt_is_iface(c, mvt_t(c, 0)) && mvt_res_is(c, mvt_t(c, 0)),
-          "iface.view takes an interface value and yields the same type");
-}
-
 static const char *mvt_iface_own(const MvtCx *c) {
   MVT_TRY(mvt_arity(c, 1));
   return mvt_want(mvt_is_iface(c, mvt_t(c, 0)) && mvt_res_is(c, mvt_t(c, 0)),
@@ -388,10 +348,10 @@ const MvtRule mvt_rules_data[MOP_COUNT] = {
   [MOP_OptView] = mvt_opt_wrap, [MOP_OptViewAt] = mvt_opt_view_at, [MOP_OptNone] = mvt_opt_none,
   [MOP_OptNoneOwned] = mvt_opt_none, [MOP_OptIsSome] = mvt_opt_is_some, [MOP_OptGet] = mvt_opt_payload,
   [MOP_OptUnwrap] = mvt_opt_payload, [MOP_OptUnbox] = mvt_opt_payload, [MOP_OptAddr] = mvt_opt_addr,
-  [MOP_StrLen] = mvt_str_len, [MOP_StrData] = mvt_str_data, [MOP_MemCopy] = mvt_mem_copy, [MOP_StrByte] = mvt_str_byte, [MOP_StrAscii] = mvt_str_ascii,
-  [MOP_StrAsciiLen] = mvt_str_ascii_len, [MOP_StrEqLit] = mvt_str_eq_lit, [MOP_StrBytes] = mvt_str_bytes,
+  [MOP_StrData] = mvt_str_data, [MOP_MemCopy] = mvt_mem_copy, [MOP_StrByte] = mvt_str_byte,
+  [MOP_StrBytes] = mvt_str_bytes,
   [MOP_BytesPush] = mvt_bytes_push, [MOP_ClosureNew] = mvt_closure_new, [MOP_ClosureCap] = mvt_closure_cap,
   [MOP_ClosureCapAddr] = mvt_closure_cap_addr, [MOP_IfaceNew] = mvt_iface_wrap,
-  [MOP_IfaceBorrow] = mvt_iface_wrap, [MOP_IfaceView] = mvt_iface_view, [MOP_IfaceOwn] = mvt_iface_own, [MOP_IfaceIs] = mvt_iface_is,
+  [MOP_IfaceBorrow] = mvt_iface_wrap, [MOP_IfaceOwn] = mvt_iface_own, [MOP_IfaceIs] = mvt_iface_is,
   [MOP_IfaceTag] = mvt_iface_tag, [MOP_IfaceDestroy] = mvt_iface_destroy, [MOP_IfaceData] = mvt_iface_data,
 };

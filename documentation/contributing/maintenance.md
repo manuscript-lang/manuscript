@@ -18,11 +18,11 @@ These changes modify tracked inputs; `make verify` only checks them.
 | Extension dependencies | Edit `extensions/vscode/package.json`, run `npm install --package-lock-only --ignore-scripts`, then `npm ci` and `npm run package -- --allow-missing-repository` |
 | License inventory | `make licenses` records each vendored C library's name, version and license file (from `src/third_party/c-libs.lock`) with the notice's SHA-256; `make licenses-check` detects drift. It is not a legal assessment |
 
-Dependabot groups weekly updates (npm, GitHub Actions) into PRs with normal verification and no auto-merge; run `make verify-full` before merging.
+Dependabot PRs are closed per owner policy (keep pins explicit via the commands above).
 
 ## Public compatibility
 
-The public contracts are syntax, standard signatures, CLI flags and statuses, diagnostic codes and JSON schemas, project configuration, and artifact metadata. Diagnostic wording may change if the code keeps its meaning. Crate structure and generated symbol names are internal.
+The public contracts are syntax, standard signatures, CLI flags and statuses, diagnostic codes and JSON schemas, project configuration, and artifact metadata. Diagnostic wording may change if the code keeps its meaning. Internal module structure and generated symbol names are internal.
 
 - Versions are dates, `YYYY.MM.PATCH` with no leading zero on the month.
 - State the affected source or command and its migration in the PR.

@@ -542,14 +542,21 @@ type TerminalEvents {
 	handle RawHandle
 	decoder TerminalDecoder
 	queue List[TerminalEvent]
+	head Int = 0
 	size TerminalSize?
 }
 
 fn var TerminalEvents.next() TerminalEvent?! {
 	while true {
-		if not self.queue.is_empty() {
-			event := self.queue[0].clone()
-			self.queue.remove(0)
+		if self.head < self.queue.length() {
+			event := self.queue[self.head].clone()
+			self.head += 1
+
+			if self.head == self.queue.length() {
+				self.queue = List[TerminalEvent]()
+				self.head = 0
+			}
+
 			return ok(event)
 		}
 
@@ -617,6 +624,7 @@ fn RawTerminal.events() ReadStream[TerminalEvent] {
 			),
 			terminal_decoder(),
 			List[TerminalEvent](),
+			0,
 			read_size(self.handle.native),
 		)
 	)

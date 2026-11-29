@@ -73,14 +73,6 @@ static MirValue *ic_split_param(MirModule *m, MirFunc *f, const MirFunc *g, uint
     params[n] = f->params[j];
     bparams[n++] = entry->params.ptr[j];
   }
-  /* Parameters after the split one move by the captures that replace it. */
-  uint32_t kept = 0;
-  for (uint32_t k = 0; k < f->nnoalias; k++) {
-    if (f->noalias[k] != i) {
-      f->noalias[kept++] = f->noalias[k] > i ? f->noalias[k] - 1 + nc : f->noalias[k];
-    }
-  }
-  f->nnoalias = kept;
   f->params = params;
   f->nparams = n;
   opt_block_set_params(entry, bparams, n);
@@ -186,6 +178,7 @@ static uint32_t ic_specialized(IcSpecialize *s, uint32_t c, uint32_t g, uint32_t
   ic_specialized_callee(s->m, c, g, i, &copy);
   const uint32_t size = mir_inst_count(&copy);
   if (s->spent + size > OPT_INLINE_SPECIALIZE_BUDGET) {
+    mir_func_release(&copy);
     return MIR_NONE;
   }
   s->spent += size;
@@ -277,9 +270,6 @@ static bool ic_specialized_thunk(MirModule *m, uint32_t thunk, uint32_t g, MirFu
     return false;
   }
   opt_func_deep_clone(m, &m->funcs.ptr[thunk], t);
-  if (opt_inline_cancel_mismatch(t, code)) {
-    return false;
-  }
   const MsSpan name = ms_names_span(&m->names, code->name);
   MsStrBuild full = ms_strbuild_new();
   ms_strbuild_append_text(&full, "sort.cmp.");

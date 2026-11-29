@@ -377,7 +377,7 @@ static MsString diagnostics_of(LspDoc *doc, const LspDocList *docs) {
     if (!ms_cstr_equal(finding->phase, "parse") && in_recovered(&analysis, file, finding->diag.pos.offset)) continue;
     append_diagnostic(&out, &first, source, finding);
   }
-    FindingList entry_findings = {0};
+  FindingList entry_findings = {0};
   if (analysis.resolved && analysis.checked.findings.len == 0) {
     /* As `ms check` and `ms build` do once nothing else is wrong: a `main` that is declared must be usable in any file, and
      * the project's entry must declare one. */
@@ -385,6 +385,7 @@ static MsString diagnostics_of(LspDoc *doc, const LspDocList *docs) {
                     !is_project_entry(&analysis, doc), &entry_findings);
   }
   for (size_t i = 0; i < entry_findings.len; i++) append_diagnostic(&out, &first, source, &entry_findings.ptr[i]);
+  finding_list_free(&entry_findings);
   /* The advisories: the lint rules over the checked program, or the lexical ones alone when it did not load. */
   MsLintFindingList lint = {0};
   if (analysis.resolved) {

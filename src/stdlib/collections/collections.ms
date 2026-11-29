@@ -214,7 +214,7 @@ fn List[T Clonable].clone() List[T] { ... }
 // unchangeable until its last use, and nothing is copied. Use `.clone()` to keep it.
 // Negative bounds are relative to the end; bounds outside 0 <= start <= end <=
 // length() return an `Error` of kind `ERANGE`.
-fn hold List[T Clonable].slice(start, end Int) &List[T]! { ... }
+fn hold List[T].slice(start, end Int) &List[T]! { ... }
 
 // Returns a new list with copies of the first `count` elements, or of all of them
 // when `count` exceeds the length. The receiver is unchanged; a count of zero or
@@ -745,7 +745,7 @@ fn var Map[T, U].add(move key T, move value U) Void { ... }
 
 // Removes an equal key in place; the remaining entries keep their insertion order.
 // An absent key changes nothing.
-fn var Map[T, U].remove(move key T) Void { ... }
+fn var Map[T, U].remove(key T) Void { ... }
 
 // Returns a deep copy with independent map and nested value storage.
 fn Map[T Hashable & Clonable, U Clonable].clone() Map[T, U] {
@@ -1036,7 +1036,7 @@ fn Set[T].length() Int { ... }
 fn var Set[T].add(move value T) Void { ... }
 
 // Removes an equal value in place; an absent value changes nothing.
-fn var Set[T].remove(move value T) Void { ... }
+fn var Set[T].remove(value T) Void { ... }
 
 // Keeps only the values for which `keep` is true, in place, like `List.retain`. The
 // rest keep their insertion order. Example: `seen.retain(n => n >= 0)`.

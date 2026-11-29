@@ -27,7 +27,6 @@ fn move Forwarder[T].close() Void! {
 	// closing is not a second failure.
 	_closed := self.inbox.close()
 	_copied := self.task.wait()
-	return ok()
 }
 
 // Internal: moves every item of `mail` to `out`, then flushes it.

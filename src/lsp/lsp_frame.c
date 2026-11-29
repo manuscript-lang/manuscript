@@ -88,13 +88,18 @@ LspFrameStatus lsp_read_frame(FILE *input, MsStrBuild *body, const char **error)
     return LSP_FRAME_FAILED;
   }
   ms_strbuild_clear(body);
-  for (size_t i = 0; i < length; i++) {
-    const int c = fgetc(input);
-    if (c == EOF) {
-      *error = "unexpected EOF";
-      return LSP_FRAME_FAILED;
+  if (length > 0) {
+    uint8_t *dst = ms_list_extend(&body->bytes, 1, length);
+    size_t got = 0;
+    while (got < length) {
+      const size_t n = fread(dst + got, 1, length - got, input);
+      if (n == 0) {
+        body->bytes.len = got;
+        *error = "unexpected EOF";
+        return LSP_FRAME_FAILED;
+      }
+      got += n;
     }
-    ms_strbuild_append_byte(body, (uint8_t)c);
   }
   return LSP_FRAME_OK;
 }

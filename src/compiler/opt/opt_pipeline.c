@@ -104,11 +104,7 @@ static void function_passes(MirModule *m) {
   ms_arena_free(&arena);
 }
 
-/* One step of the pipeline: a pass or a short sequence. */
-typedef struct Step {
-  const char *name;
-  bool (*run)(MirModule *m);
-} Step;
+typedef bool (*OptStep)(MirModule *m);
 
 /* The in-place append becomes an inlinable fast path, so the inliner runs again for it. */
 static bool strfuse_step(MirModule *m) {
@@ -141,36 +137,37 @@ static bool opt_fuse_step(MirModule *m) {
   return changed;
 }
 
-static const Step early_steps[] = {
-    {"unwind sites", opt_unwind_sites},
-    {"simplify", opt_simplify},
-    {"copyelim", opt_copyelim},
-    {"probe", opt_probe},
-    {"inline", opt_inline},
-    {"splitview", opt_splitview},
-    {"unwind sites", opt_unwind_sites}, /* again: an inlined call that never parked leaves its test dead */
-    {"unwind thread", opt_unwind_thread},
-    {"strfuse", strfuse_step},
+static const OptStep early_steps[] = {
+    opt_unwind_sites,
+    opt_simplify,
+    opt_copyelim,
+    opt_probe,
+    opt_inline,
+    opt_splitview,
+    opt_unwind_sites, /* again: an inlined call that never parked leaves its test dead */
+    opt_unwind_thread,
+    strfuse_step,
 };
 
-static const Step late_steps[] = {
-    {"fieldload", opt_fieldload},
-    {"strfuse", strfuse_step}, /* the simplified bodies hold `take`/`drop` of a variable's slot, which the early run does not see */
-    {"fuse", opt_fuse_step},
-    {"lastuse", opt_lastuse}, /* before exit_drops: a drop it has not moved yet would be gated, and lastuse leaves a conditional drop alone */
-    {"exit_drops", opt_exit_drops},
-    {"unwind pairs", opt_unwind_pairs},
-    {"thread", opt_thread},
-    {"bytetake", opt_bytetake},
-    {"copyelim takes", opt_copyelim_takes},
-    {"simplify", opt_simplify},
-    {"fastpaths", fastpaths_step}, /* with no cleanup: LLVM cleans the expansion, and the passes above never walk it */
-    {"unwind tails", opt_unwind_tails}, /* after the passes that inline an exit's closing work into each branch; LLVM cleans up the forwarding blocks it leaves */
+static const OptStep late_steps[] = {
+    opt_fieldload,
+    strfuse_step, /* the simplified bodies hold `take`/`drop` of a variable's slot, which the early run does not see */
+    opt_fuse_step,
+    opt_lastuse, /* before exit_drops: a drop it has not moved yet would be gated, and lastuse leaves a conditional drop alone */
+    opt_copyelim, /* drops hoisted into the same block as their clone (e.g. after fusion) can now be elided */
+    opt_exit_drops,
+    opt_unwind_pairs,
+    opt_thread,
+    opt_bytetake,
+    opt_copyelim_takes,
+    opt_simplify,
+    fastpaths_step, /* with no cleanup: LLVM cleans the expansion, and the passes above never walk it */
+    opt_unwind_tails, /* after the passes that inline an exit's closing work into each branch; LLVM cleans up the forwarding blocks it leaves */
 };
 
-static void run_steps(MirModule *m, const Step *steps, size_t count) {
+static void run_steps(MirModule *m, const OptStep *steps, size_t count) {
   for (size_t i = 0; i < count; i++) {
-    (void)steps[i].run(m);
+    (void)steps[i](m);
   }
 }
 

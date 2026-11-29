@@ -7,7 +7,7 @@ description: Find, measure, and fix performance gaps in Manuscript with before/a
 
 Read [benchmarks and performance](../../design/wiki/benchmarks-and-performance/index.md) and `bench/perf/README.md` first. Benchmarks are a profiling guide, not a gate.
 
-1. **Pick the gap.** Start from the latest `bench/perf/baseline-*.md` or an open perf issue. Reproduce it with the matching suite's run script on a Release build (`cmake --preset release && cmake --build --preset release`, then `MS=.artifacts/build/release/src/cli/ms`; `make build` produces the `ci` preset, which is not a speed baseline).
+1. **Pick the gap.** Start from `bench/perf/results.md` (and groups in `bench/perf/groups.txt`) or an open perf issue. Reproduce it with the matching suite's run script on a Release build (`cmake --preset release && cmake --build --preset release`, then `MS=.artifacts/build/release/src/cli/ms`; `make build` produces the `ci` preset, which is not a speed baseline).
 2. **Measure before changing.** Compare instruction counts and page faults before tuning ([wiki](../../design/wiki/benchmarks-and-performance/index.md)). Rerun a flagged case alone with many samples; single cases in full runs vary about 40%.
 3. **Fix in the right layer.** Prefer a general language or stdlib change in `.ms` over a C special case in the runtime. Add a control benchmark for the neighboring case the fast path must not slow (invalid input, small sizes, unions).
 4. **Show before/after.** Same machine, same suite, medians. A change that slows another suite is revised or closed.
@@ -29,7 +29,7 @@ Do not fall back to C to make a program fast: make Manuscript fast enough, with 
 
 ## Standing rules
 
-Fix root causes with general algorithms and no benchmark hacks. Design data-oriented (flat arrays, indices) and compare against checked C (overflow and bounds checks on), reading the generated machine code. Never gate or drop a test without the owner's okay. Stack PRs with auto-merge and do not idle on CI. Keep platform parity, add no CI shards, add no dependencies without asking, and keep stdlib work in Manuscript. Say "borrow", never "lend". Add the `in progress` label before fixing an issue and verify every fixed issue closes. Keep going until nothing new is found.
+Follow [standing project rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md) and [AGENTS.md](../../AGENTS.md#shared-guidance-and-checks) (checked-C baselines, general data-oriented passes, platform parity, auto-merged stacked PRs, `in progress` issue hygiene). Keep going until nothing new is found.
 
 ## Areas
 

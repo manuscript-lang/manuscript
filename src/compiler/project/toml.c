@@ -10,22 +10,32 @@ typedef struct Scanner {
   size_t bom;
   size_t at;     /* offset of the line being read */
   size_t resume; /* where the next line starts; a value that spans lines moves it */
+  size_t pos_offset;
+  uint32_t pos_line;
+  size_t pos_line_start;
   TomlDocument *document;
   int64_t open; /* the entry a `[dependencies.name]` header started, or -1 */
   MsPos error_at;
   MsSpan error_text;
 } Scanner;
 
-static MsPos position_at(const Scanner *s, size_t offset) {
-  uint32_t line = 1;
-  size_t line_start = 0;
-  for (size_t i = 0; i < offset && i < s->text.len; i++) {
+static MsPos position_at(Scanner *s, size_t offset) {
+  if (s->pos_line == 0 || offset < s->pos_offset) {
+    s->pos_offset = 0;
+    s->pos_line = 1;
+    s->pos_line_start = 0;
+  }
+  const size_t limit = offset < s->text.len ? offset : s->text.len;
+  for (size_t i = s->pos_offset; i < limit; i++) {
     if (s->text.ptr[i] == '\n') {
-      line++;
-      line_start = i + 1;
+      s->pos_line++;
+      s->pos_line_start = i + 1;
     }
   }
-  return (MsPos){.offset = (uint32_t)(offset + s->bom), .line = line, .column = (uint32_t)(offset - line_start + 1)};
+  s->pos_offset = limit;
+  return (MsPos){.offset = (uint32_t)(offset + s->bom),
+                 .line = s->pos_line,
+                 .column = (uint32_t)(offset - s->pos_line_start + 1)};
 }
 
 /* The offset of the newline ending the line that holds `at`, or the end of the text. */

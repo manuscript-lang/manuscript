@@ -286,7 +286,6 @@ bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled) {
   case MOP_F2IOpt:
     opt_convert(cx, inst);
     return true;
-  case MOP_StackLow:
   case MOP_StackNear:
     stack_check(cx, inst);
     return true;

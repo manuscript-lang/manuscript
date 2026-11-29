@@ -141,7 +141,6 @@ typedef struct RgFa {
   uint32_t *widen;
   MirValue *lenof;   /* length origin of a `list.len` result, MIR_NONE for other values */
   MirValue *lengths; /* length origin of each value */
-  uint8_t *byte_lists;
   uint32_t *last_read; /* by class: the last block position that reads it */
   MsArena arena;       /* the function's analysis */
   MsArena gen[2];      /* the environments of this round and the last */
@@ -172,7 +171,6 @@ void rg_fa_free(RgFa *fa);
 /* ---- length origins (opt_range_len.c) ---- */
 
 MirValue *rg_length_origins(MsArena *arena, const MirModule *m, const MirFunc *f);
-uint8_t *rg_byte_lists(MsArena *arena, const MirModule *m, const MirFunc *f);
 void rg_alias_loop_lists(MsArena *scratch, const MirModule *m, const MirFunc *f, MirValue *lengths);
 void rg_counted_lists(const RgFa *fa, MirValue *lenof);
 

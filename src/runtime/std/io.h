@@ -12,8 +12,6 @@
 /* One read of up to `max` bytes; MS_STATUS_NONE at the end of the stream. */
 /* ms-sig: msstd_io_read(handle h: *mut ObjCell<Stream>, has_max: HasRaw, max: i64, out: *mut VecVal, err: ErrSlot) -> u8 @domain=I/O */
 uint8_t msstd_io_read(MsObj *handle, uint8_t has_max, int64_t max, MsBytes *out, MsString *err);
-/* ms-sig: msstd_io_write(handle h: *mut ObjCell<Stream>, data: *const StrVal, err: ErrSlot) -> u8 @domain=I/O */
-uint8_t msstd_io_write(MsObj *handle, const MsString *data, MsString *err);
 /* ms-sig: msstd_io_write_bytes(handle h: *mut ObjCell<Stream>, data: *const VecVal, err: ErrSlot) -> u8 @domain=I/O */
 uint8_t msstd_io_write_bytes(MsObj *handle, const MsBytes *data, MsString *err);
 /* ms-sig: msstd_io_close(handle h: *mut ObjCell<Stream>, err: ErrSlot) -> u8 @domain=I/O */

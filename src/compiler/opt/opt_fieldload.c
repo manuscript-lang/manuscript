@@ -13,21 +13,36 @@ static bool may_change_memory(const MirInst *inst) {
   return mir_op_is_call((MirOp)inst->op) || (mir_op_info[inst->op].effects & (MIR_E_WRITES | MIR_E_IO)) != 0;
 }
 
-/* Whether field `field` of record `type_id` lies in the record's memory image as it lies alone. */
+/* Whether field `field` of inline record `type_id` lies in the record's memory image as it lies alone. */
 static bool field_lies_alone(MirLayouts *layouts, uint32_t type_id, uint32_t field) {
-  const MirRecordBlock block = mir_record_block(layouts, type_id);
-  if (block.boxed[field]) {
+  const MirTypeDef *def = &layouts->module->type_defs.ptr[type_id];
+  const MsSpan field_leaves = mir_leaves(layouts, def->fields[field].ty);
+  if (field_leaves.len == 0) {
     return false;
   }
-  const MsSpan leaves = mir_leaves(layouts, block.def->fields[field].ty);
-  if (leaves.len == 0) {
-    return false;
+  size_t total = 0;
+  uint32_t start = 0;
+  for (uint32_t i = 0; i < def->nfields; i++) {
+    if (i == field) {
+      start = (uint32_t)total;
+    }
+    total += mir_leaves(layouts, def->fields[i].ty).len;
   }
-  uint32_t *alone = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, leaves.len + 1);
-  (void)mir_mem_layout(leaves, alone);
-  const uint32_t start = block.starts[field];
-  for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-    if (block.offsets[start + leaf] - block.offsets[start] != alone[leaf]) {
+  uint8_t *all = MS_ARENA_NEW_ARRAY(&layouts->arena, uint8_t, total + 1);
+  size_t pos = 0;
+  for (uint32_t i = 0; i < def->nfields; i++) {
+    const MsSpan fl = mir_leaves(layouts, def->fields[i].ty);
+    if (fl.len > 0) {
+      __builtin_memcpy(all + pos, fl.ptr, fl.len);
+      pos += fl.len;
+    }
+  }
+  uint32_t *offsets = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, total + 1);
+  uint32_t *alone = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, field_leaves.len + 1);
+  (void)mir_mem_layout(ms_span_of(all, total), offsets);
+  (void)mir_mem_layout(field_leaves, alone);
+  for (uint32_t leaf = 0; leaf < field_leaves.len; leaf++) {
+    if (offsets[start + leaf] - offsets[start] != alone[leaf]) {
       return false;
     }
   }

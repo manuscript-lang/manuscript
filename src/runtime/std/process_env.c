@@ -106,29 +106,6 @@ static MsString text_of(const char *text) {
   return ms_string_from_span(ms_span_of_text(text));
 }
 
-uint8_t msstd_process_environment(MsBytes *names, MsBytes *values, MsString *err) {
-  *names = (MsBytes){0};
-  *values = (MsBytes){0};
-  uv_env_item_t *items = NULL;
-  int count = 0;
-  const int code = uv_os_environ(&items, &count);
-  if (code != 0) {
-    return fail_uv(code, "environ", ms_span_of(NULL, 0), err);
-  }
-  ms_list_reserve(names, sizeof(MsString), (size_t)count);
-  ms_list_reserve(values, sizeof(MsString), (size_t)count);
-  for (int i = 0; i < count; i++) {
-    if (usable(&items[i])) {
-      const MsString name = text_of(items[i].name);
-      const MsString value = text_of(items[i].value);
-      ms_list_push(names, sizeof name, &name);
-      ms_list_push(values, sizeof value, &value);
-    }
-  }
-  uv_os_free_environ(items, count);
-  return finish(MS_STATUS_OK, err);
-}
-
 uint8_t msstd_process_environment_map(MsMap *out, MsString *err) {
   *out = (MsMap){0};
   uv_env_item_t *items = NULL;

@@ -83,7 +83,7 @@ static void classify_file(StdFile *file) {
   for (uint32_t d = 0; d < file->tree.ndecls; d++) {
     const MsDecl *decl = file->tree.decls[d];
     body = body || ms_decl_has_body(decl);
-    if (decl->kind == MS_D_IMPL && decl->u.impl.contract == NULL) {
+    if (decl->kind == MS_D_IMPL) {
       for (uint32_t i = 0; i < decl->u.impl.methods.len; i++) {
         native = native || decl->u.impl.methods.ptr[i]->func.body.len == 0;
         file->inherent_body = file->inherent_body || decl->u.impl.methods.ptr[i]->func.body.len > 0;
@@ -430,10 +430,8 @@ static void collect_methods(Guide *g) {
       }
       for (uint32_t m = 0; m < decl->u.impl.methods.len; m++) {
         const MsMethod *method = decl->u.impl.methods.ptr[m];
-        const bool inherent = decl->u.impl.contract == NULL;
         const bool bodiless = method->func.body.len == 0;
-        const bool folds = inherent && receiver->file == file &&
-                           (file->mixed ? bodiless : !file->inherent_body);
+        const bool folds = receiver->file == file && (file->mixed ? bodiless : !file->inherent_body);
         method_refs_push(g->arena, folds ? &receiver->folded : &receiver->implemented,
                          (MethodRef){.impl = decl, .method = method, .file = file});
       }
@@ -586,13 +584,7 @@ static void implementation_members(Guide *g, Symbol *symbol, MsApiMembers *membe
   for (size_t i = 0; i < symbol->implemented.len; i++) {
     const MethodRef *m = &symbol->implemented.ptr[i];
     StdFile *file = (StdFile *)(uintptr_t)m->file;
-    const MsDecl *impl = m->impl;
-    MsSpan contract = ms_span_of_text("");
-    if (impl->u.impl.contract != NULL) {
-      MsStrBuild text = ms_strbuild_new();
-      type_text(g, &text, impl->u.impl.contract);
-      contract = keep(g, &text);
-    }
+    const MsSpan contract = ms_span_of_text("");
     const MsSpan context = receiver_context(g, symbol, m);
     MsStrBuild sig = ms_strbuild_new();
     ms_strbuild_append(&sig, context);

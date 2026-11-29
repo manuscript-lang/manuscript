@@ -90,7 +90,9 @@ static bool inproc_finish(const ObjectOptions *options, MsSpan triple, MsSpan ob
   LlvmBuffer second = {0};
   if (ok) {
     wrap_assembly(triple, ms_strbuild_span(&text), &wrapped);
-    LlvmSettings plain = {.library = options->llvm, .triple = triple};
+    LlvmSettings plain = {.library = options->llvm, .triple = triple,
+                          .codegen_level = options->speed ? (options->debug ? 1 : 3) : 0,
+                          .fast_codegen = options->debug};
     ok = llvm_compile(&plain, ms_strbuild_span(&wrapped), &second, why) && write_object(object, &second, why);
   }
   llvm_buffer_free(&second);

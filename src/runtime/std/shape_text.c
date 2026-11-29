@@ -148,7 +148,7 @@ static void emit_map(Text *text, const MsShape *shape, const uint8_t *slot, int 
 static void emit_optional(Text *text, const MsShape *shape, const uint8_t *slot, int depth) {
   const uint8_t *payload = ms_shape_some(shape, slot);
   if (payload == NULL) {
-    ms_strbuild_append_text(&text->out, "none");
+    ms_strbuild_append_text(&text->out, "null");
     return;
   }
   ms_strbuild_append_text(&text->out, "some(");

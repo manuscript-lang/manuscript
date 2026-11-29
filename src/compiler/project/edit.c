@@ -17,10 +17,10 @@ typedef struct Lines {
 
 /* `table`: the entries of one table of the document, with the line ranges that belong to each item. */
 typedef struct Items {
-  size_t header;     /* line of the header */
-  size_t keys;       /* entries */
-  size_t bound[64];  /* bound[0]: start of the header item; bound[i]: start of entry i - 1's item; the last is the end */
-  size_t entry[63];  /* index in the document's entries */
+  size_t header;  /* line of the header */
+  size_t keys;    /* entries */
+  size_t *bound;  /* keys + 2 entries: bound[0] is header start, bound[i] is entry i - 1 start, last is end */
+  size_t *entry;  /* keys entries: index in the document's entries */
 } Items;
 
 static bool blank_or_comment(const Lines *lines, size_t line) {
@@ -113,17 +113,19 @@ static int32_t find_table(const TomlDocument *document, const char *name) {
   return -1;
 }
 
-/* The line ranges of table `index`. False when it holds more entries than an edit handles. */
-static bool table_items(const Lines *lines, const TomlDocument *document, int32_t index, Items *items) {
+/* The line ranges of table `index`. */
+static bool table_items(MsArena *arena, const Lines *lines, const TomlDocument *document, int32_t index, Items *items) {
   *items = (Items){.header = document->tables.ptr[index].at.line - 1};
+  size_t count = 0;
   for (size_t i = 0; i < document->entries.len; i++) {
-    if (document->entries.ptr[i].table != index) {
-      continue;
+    count += document->entries.ptr[i].table == index ? 1 : 0;
+  }
+  items->entry = MS_ARENA_NEW_ARRAY(arena, size_t, count + 1);
+  items->bound = MS_ARENA_NEW_ARRAY(arena, size_t, count + 2);
+  for (size_t i = 0; i < document->entries.len; i++) {
+    if (document->entries.ptr[i].table == index) {
+      items->entry[items->keys++] = i;
     }
-    if (items->keys == 62) {
-      return false;
-    }
-    items->entry[items->keys++] = i;
   }
   size_t end = lines->count;
   if ((size_t)index + 1 < document->tables.len) {
@@ -204,11 +206,11 @@ static void append_table(const Lines *lines, MsStrBuild *out, const char *name, 
 }
 
 /* Adds the entry text `entry` to table `name`, creating the table when it is missing. */
-static void add_entry(const Lines *lines, const TomlDocument *document, const char *name, MsSpan entry,
+static void add_entry(MsArena *arena, const Lines *lines, const TomlDocument *document, const char *name, MsSpan entry,
                       MsStrBuild *out) {
   const int32_t index = find_table(document, name);
   Items items;
-  if (index < 0 || !table_items(lines, document, index, &items)) {
+  if (index < 0 || !table_items(arena, lines, document, index, &items)) {
     append_table(lines, out, name, entry);
     return;
   }
@@ -291,7 +293,7 @@ bool ms_edit_add_dependency(MsArena *arena, MsSpan text, const MsDependencyEdit 
   }
   const int32_t index = find_table(&document, "dependencies");
   Items items;
-  if (index >= 0 && table_items(&lines, &document, index, &items) &&
+  if (index >= 0 && table_items(arena, &lines, &document, index, &items) &&
       find_key(&document, &items, dependency->name) != 0) {
     *error = error_text(arena, "%N is already in [dependencies]; run `ms remove %N` first, or edit its entry",
                         dependency->name);
@@ -299,8 +301,8 @@ bool ms_edit_add_dependency(MsArena *arena, MsSpan text, const MsDependencyEdit 
     return false;
   }
   MsStrBuild edited = ms_strbuild_new();
-  add_entry(&lines, &document, "dependencies", entry_text(arena, dependency->name, dependency_value(arena, dependency)),
-            &edited);
+  add_entry(arena, &lines, &document, "dependencies",
+            entry_text(arena, dependency->name, dependency_value(arena, dependency)), &edited);
   *out = restored(arena, &edited, lines.crlf);
   ms_strbuild_free(&edited);
   toml_free(&document);
@@ -326,12 +328,12 @@ bool ms_edit_allow_effects(MsArena *arena, MsSpan text, MsSpan name, const MsSpa
   MsStrBuild edited = ms_strbuild_new();
   const int32_t index = find_table(&document, "effects");
   Items items;
-  const size_t existing = index >= 0 && table_items(&lines, &document, index, &items) ? find_key(&document, &items, name) : 0;
+  const size_t existing = index >= 0 && table_items(arena, &lines, &document, index, &items) ? find_key(&document, &items, name) : 0;
   if (existing != 0) {
     const size_t line = document.entries.ptr[items.entry[existing - 1]].key_at.line - 1;
     replace_lines(&lines, &edited, line, items.bound[existing + 1], entry);
   } else {
-    add_entry(&lines, &document, "effects", entry, &edited);
+    add_entry(arena, &lines, &document, "effects", entry, &edited);
   }
   *out = restored(arena, &edited, lines.crlf);
   ms_strbuild_free(&edited);
@@ -341,11 +343,11 @@ bool ms_edit_allow_effects(MsArena *arena, MsSpan text, MsSpan name, const MsSpa
 
 /* Removes `name` from table `table_name` when it is there; the table goes too when that empties it. Marks the line
  * ranges to drop in `drop` (a per-line flag). */
-static bool mark_removal(const Lines *lines, const TomlDocument *document, const char *table_name, MsSpan name,
-                         bool *drop) {
+static bool mark_removal(MsArena *arena, const Lines *lines, const TomlDocument *document, const char *table_name,
+                         MsSpan name, bool *drop) {
   const int32_t index = find_table(document, table_name);
   Items items;
-  if (index < 0 || !table_items(lines, document, index, &items)) {
+  if (index < 0 || !table_items(arena, lines, document, index, &items)) {
     return false;
   }
   const size_t key = find_key(document, &items, name);
@@ -367,12 +369,12 @@ bool ms_edit_remove_dependency(MsArena *arena, MsSpan text, MsSpan name, MsSpan 
     return false;
   }
   bool *drop = MS_ARENA_NEW_ARRAY(arena, bool, lines.count + 1);
-  if (!mark_removal(&lines, &document, "dependencies", name, drop)) {
+  if (!mark_removal(arena, &lines, &document, "dependencies", name, drop)) {
     *error = error_text(arena, "%N is not in [dependencies]", name);
     toml_free(&document);
     return false;
   }
-  (void)mark_removal(&lines, &document, "effects", name, drop);
+  (void)mark_removal(arena, &lines, &document, "effects", name, drop);
   MsStrBuild edited = ms_strbuild_new();
   for (size_t line = 0; line < lines.count; line++) {
     if (!drop[line]) {

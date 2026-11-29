@@ -7,7 +7,7 @@
 // so a change that adds copies must say why and raise the budget. Usage: ms run
 // tools/memcpy-check.ms
 import (
-	change_directory, working_directory from "@std/os/env.ms",
+	working_directory from "@std/os/env.ms",
 	read_file from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
 	seconds from "@std/time.ms",
@@ -52,8 +52,17 @@ fn main() Int {
 			["build", "--emit", "ir", f"{root}/{program}", "--opt"],
 			RunOptions(timeout: seconds(120)),
 		).wait().get()
-		found := copies(out.stdout.decode_utf8() or "")
 		checked += 1
+
+		if out.exit_code != 0 {
+			failing += 1
+
+			err := (out.stderr.decode_utf8() or "").trim()
+			print(f"{program}: build failed (exit {out.exit_code}): {err}")
+			continue
+		}
+
+		found := copies(out.stdout.decode_utf8() or "")
 
 		if found > allowed {
 			failing += 1
@@ -69,7 +78,6 @@ fn main() Int {
 	}
 
 	print(f"checked {checked} programs, {failing} over budget")
-	void change_directory(root).get()
 	if failing != 0 { return 1 }
 
 	return 0

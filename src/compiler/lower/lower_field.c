@@ -6,7 +6,7 @@
 /* A field of an owning local or parameter, taken without a copy for a native that changes it in place: `record` is the
  * record, taken out of its variable, and `field` the field's value, which shares its storage with the record until
  * `fn_put_field` stores the changed one. False when `place` is not such a field. */
-enum { FIELD_PATH_MAX = 6 };
+enum { FIELD_PATH_MAX = 64 };
 
 /* The record fields from the owning root to `place`, outermost first (`holder.reader.names` is `reader`, `names`),
  * and the root's place. False when `place` is not a field path rooted in an owning local, parameter or element. */
@@ -370,7 +370,8 @@ bool fn_late_field(LowerFn *fn, const MsExpr *expr, MsRef *out) {
 bool fn_move_field(LowerFn *fn, const MsExpr *expr, uint32_t index) {
   MirVar owner = 0;
   const MsExpr *left = expr->u.member.left;
-  if (fn_owned_local(fn, left, &owner) && fn->b.vars.ptr[owner].mode == MM_MOVE) {
+  if (fn_owned_local(fn, left, &owner) && fn->b.vars.ptr[owner].mode == MM_MOVE &&
+      mir_ty_data(fn->cx->module, fn->b.vars.ptr[owner].ty)->kind == MK_TYPE) {
     fn_scope_var_moved(fn, owner, index, ms_facts_type(fn->facts, left->id));
     return true;
   }
@@ -378,6 +379,7 @@ bool fn_move_field(LowerFn *fn, const MsExpr *expr, uint32_t index) {
   const MsRef *outer = left->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, left->id) : NULL;
   return outer != NULL && outer->kind == MS_REF_FIELD && fn_owned_local(fn, left->u.member.left, &owner) &&
          fn->b.vars.ptr[owner].mode == MM_MOVE &&
+         mir_ty_data(fn->cx->module, fn->b.vars.ptr[owner].ty)->kind == MK_TYPE &&
          fn_scope_var_moved_part(fn, owner, outer->index, index, ms_facts_type(fn->facts, left->u.member.left->id),
                                  ms_facts_type(fn->facts, left->id));
 }

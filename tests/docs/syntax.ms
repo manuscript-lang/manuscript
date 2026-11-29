@@ -96,7 +96,7 @@ fn syntax(var items List[Int], doc Document, state State) Int {
 	result := match state {
 		Ready => 0
 		Data(value) => value
-		_ => - 1
+		_ => -1
 	}
 
 	parsed := "42" | parse? | normalize

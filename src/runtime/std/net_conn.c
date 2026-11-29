@@ -22,7 +22,7 @@
 #include "runtime/std/net_filter.h"
 #include "runtime/std/net_ip.h"
 
-enum { READ_DEFAULT = 64 * 1024, READ_LIMIT = 1024 * 1024, CIPHER_BYTES = 16 * 1024 };
+enum { READ_DEFAULT = 64 * 1024, CIPHER_BYTES = 16 * 1024 };
 
 /* ---- dial ---- */
 
@@ -743,7 +743,7 @@ uint8_t msstd_net_connection_read(const MsObj *handle, uint8_t has_max, int64_t 
   }
   size_t capacity = READ_DEFAULT;
   if (has_max != 0) {
-    capacity = max > READ_LIMIT ? READ_LIMIT : (size_t)max;
+    capacity = (size_t)max;
   }
   if (capacity == 0) {
     return MS_STATUS_OK;

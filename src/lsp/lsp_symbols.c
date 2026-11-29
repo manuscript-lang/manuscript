@@ -110,10 +110,6 @@ static void write_declaration(const Outline *outline, MsStrBuild *out, uint32_t 
   case MS_D_INTERFACE: kind = KIND_INTERFACE; break;
   case MS_D_IMPL:
     kind = KIND_CLASS;
-    if (decl->u.impl.contract != NULL && !decl->synthetic) {
-      ms_strbuild_append(&name, name_text(outline, decl->u.impl.contract->name));
-      ms_strbuild_append_text(&name, " for ");
-    }
     ms_strbuild_append(&name, name_text(outline, decl->u.impl.receiver->name));
     break;
   case MS_D_TEST:
@@ -194,7 +190,6 @@ void lsp_document_symbols(const LspDocList *docs, const LspDoc *doc, MsStrBuild 
     bool first = true;
     for (uint32_t i = 0; i < tree->ndecls; i++) {
       const MsDecl *decl = tree->decls[i];
-      if (decl->synthetic && decl->kind == MS_D_INTERFACE) continue;
       size_t next = i + 1 < tree->ndecls ? tree->decls[i + 1]->pos.offset : outline.source.len;
       /* A declaration that did not parse is not in the tree, but it still ends this one. */
       for (uint32_t k = 0; k < tree->nomitted; k++) {

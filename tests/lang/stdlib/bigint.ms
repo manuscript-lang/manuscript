@@ -86,5 +86,47 @@ test "power radix parsing keeps digit order leading zeros and strict budgets" {
 	expect_equal(parse_big_int("+0_1", 16, 2), limited)?
 	expect_equal(parse_big_int("+0_1", 16, 3), malformed)?
 }
+
+test "large division and divide-and-conquer text conversion stay exact across radices and signs" {
+	one := big_int_of_int(1)
+	ten := big_int_of_int(10)
+	p2000 := ten.pow(2000)?
+	sparse := ten.pow(2500)? + ten.pow(500)? + big_int_of_int(7)
+	cases := [p2000 - one, p2000.clone(), p2000 + one, sparse.clone()]
+
+	for value in cases {
+		for radix in [2, 3, 7, 10, 16, 36] {
+			text := value.to_string_radix(radix) or ""
+			parsed := parse_big_int(text, radix, max_digits: 20000)?
+			expect_equal(parsed, value)?
+		}
+	}
+
+	expect_equal(p2000.to_string(), "1" + "0".repeat(2000))?
+	expect_equal((p2000 - one).to_string(), "9".repeat(2000))?
+
+	// Exercise both single-reciprocal (m <= 2n) and multi-chunk (m > 3n) Newton division.
+	divisor := one.shift_left(5000)? + big_int_of_int(123456789)
+	dividends := [
+		divisor * divisor - one,
+		divisor * divisor,
+		divisor * divisor + one,
+		divisor.shift_left(12000)? + (divisor * big_int_of_int(98765)) + big_int_of_int(42),
+	]
+
+	for num in dividends {
+		for sa in [1, -1] {
+			for sb in [1, -1] {
+				a := if sa < 0 { -num } else { num.clone() }
+				b := if sb < 0 { -divisor } else { divisor.clone() }
+				q := a / b
+				r := a % b
+				expect_equal(q * b + r, a)?
+				expect_equal(r.abs() < b.abs(), true)?
+				if r.sign() != 0 { expect_equal(r.sign(), a.sign())? }
+			}
+		}
+	}
+}
 // expect-exit: 0
-// expect-tests: passed=5 failed=0
+// expect-tests: passed=6 failed=0

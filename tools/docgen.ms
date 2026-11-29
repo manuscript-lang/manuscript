@@ -9,15 +9,14 @@
 //   - the book's reference pages under `<artifacts>/documentation/standard-library/reference/`,
 //   - the downloads `<static>/stdlib.md` and `<static>/stdlib.json`,
 //   - with `--coverage <file>`, the description inventory as JSON.
-// Every declaration and member needs a description that passes the structural checks,
-// except the keys listed in tools/description-backlog.json; a problem prints as
-// `API description: ...`. MS names the ms to run. Usage:
+// Every declaration and member needs a description that passes the structural checks;
+// a problem prints as `API description: ...`. MS names the ms to run. Usage:
 //   ms run tools/docgen.ms [-- --check] [--downloads] [--coverage FILE] [--artifacts DIR] [--static DIR]
 // `--check` validates without writing; `--downloads` writes only the two downloads.
 import (
 	parse, stringify from "@std/data/json.ms",
 	arguments, working_directory from "@std/os/env.ms",
-	create_directory, exists, read_file, remove, write_file from "@std/os/fs.ms",
+	create_directory, exists, remove, write_file from "@std/os/fs.ms",
 	run from "@std/os/process.ms",
 
 	note, tool_ms from "./lib.ms",
@@ -43,11 +42,6 @@ type Module {
 type Snapshot {
 	format Int
 	modules List[Module]
-}
-
-type Policy {
-	format Int
-	backlog List[String] = []
 }
 
 // ---- rendering ----
@@ -427,43 +421,20 @@ fn description_key(e Entry) String {
 	].join("|")
 }
 
-// Problems of the entries against the recorded backlog: a new gap fails, a described or
-// removed entry must leave the backlog.
-fn check_descriptions(entries List[Entry], backlog List[String]) List[String] {
+// Problems of the entries: every declaration and member must have a description passing
+// structural checks.
+fn check_descriptions(entries List[Entry]) List[String] {
 	var problems = List[String]()
-	var listed = Set[String]()
-
-	for key in backlog {
-		if listed.contains(
-			key
-		) { problems.append(f"{key}: duplicate description backlog entry") }
-		listed.add(key.clone())
-	}
-
-	var seen = Set[String]()
 
 	for e in entries {
-		key := description_key(e.clone())
-		seen.add(key.clone())
-		if listed.contains(key) and e.described {
-			problems.append(
-				f"{key}: description exists; remove the stale backlog entry"
-			)
-		}
-		if e.qualified or (not e.described and listed.contains(key)) { continue }
+		if e.qualified { continue }
 
+		key := description_key(e.clone())
 		problems.append(
 			f"{key}: {e.problem}; describe observable behavior, units, defaults, errors or ownership"
 		)
 	}
 
-	for key in backlog {
-		if not seen.contains(key) {
-			problems.append(
-				f"{key}: API no longer exists; remove the stale backlog entry"
-			)
-		}
-	}
 	problems.sort()
 	return problems
 }
@@ -522,7 +493,6 @@ fn write_text(path, text String) Void! {
 	folder := parent_of(path.clone())
 	if folder != "" { create_directory(folder, recursive: true)? }
 	write_file(path, text, replace: true).wait()?
-	return ok(void)
 }
 
 type Options {
@@ -566,10 +536,6 @@ fn options_of(words List[String]) Options! {
 	return ok(o)
 }
 
-fn text_of(path String) String! {
-	return ok((read_file(path).wait()?.decode_utf8() or "").clone())
-}
-
 fn generate(ms String, o Options) Void! {
 	ran := run(ms.clone(), ["dev", "doc"]).wait()?
 	if ran.exit_code != 0 { return error(Error(f"{ms} doc failed")) }
@@ -605,12 +571,7 @@ fn generate(ms String, o Options) Void! {
 	)
 	if o.coverage != "" { write_text(o.coverage.clone(), coverage_json(entries.clone()))? }
 
-	policy := parse[Policy](text_of("tools/description-backlog.json")?)?
-	if policy.format != 1 {
-		return error(Error(f"unsupported description policy format {policy.format}"))
-	}
-
-	problems := check_descriptions(entries.clone(), policy.backlog.clone())
+	problems := check_descriptions(entries.clone())
 
 	if not problems.is_empty() {
 		for problem in problems {
@@ -640,7 +601,6 @@ fn generate(ms String, o Options) Void! {
 
 	write_text(f"{o.static_dir}/stdlib.md", full_markdown(modules.clone()))?
 	write_text(f"{o.static_dir}/stdlib.json", snapshot_text)?
-	return ok(void)
 }
 
 fn main() Int {

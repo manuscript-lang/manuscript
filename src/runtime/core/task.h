@@ -42,10 +42,6 @@ typedef void (*MsTaskEntry)(void *);
 #define MS_WAIT_EDGE 256u
 /* Internal: marks a descriptor waiter that is a promise, not a task. */
 #define MS_WAIT_PROMISE 128u
-/* Internal: marks a descriptor waiter that is a notify function (ms_sched_fd_notify); its kind is in the bits at
- * MS_WAIT_KIND_SHIFT. */
-#define MS_WAIT_NOTIFY 512u
-#define MS_WAIT_KIND_SHIFT 16
 
 /* ms_task_spawn flags. */
 #define MS_SPAWN_DETACHED 1u /* nobody joins; a fault in the task ends the process */
@@ -180,15 +176,9 @@ static inline int64_t ms_sched_deadline_after(int64_t timeout_ns) {
  * MS_POLL_FAILED. The hooks' fd_ready is called with the ready bits. */
 int ms_sched_fd_wait_begin(uint64_t id, int fd, uint32_t events);
 void ms_sched_fd_wait_end(uint64_t id, int fd);
-/* A descriptor waiter that is neither a task nor a promise: a function called on the scheduler's thread, inside its
- * poll, with the ready bits (MS_WAIT_READ, WRITE, HUP). It must not park. True ends the wait, false keeps it. It
- * costs one waiter node: no promise row, no allocation. */
+/* Called on the scheduler's thread, inside its poll, with the ready bits (MS_WAIT_READ, WRITE, HUP). It must not park.
+ * True ends the wait, false keeps it. */
 typedef bool (*MsFdNotify)(uint64_t id, uint32_t bits);
-enum { MS_FD_NOTIFY_KINDS = 8 };
-/* Waits for `fd` on behalf of (`kind`, `id`): MS_POLL_ARMED, MS_POLL_ALWAYS (ready at once, nothing registered) or
- * MS_POLL_FAILED. `events` are MS_WAIT_READ and MS_WAIT_WRITE, with MS_WAIT_KEEP or MS_WAIT_EDGE passed on to the
- * poller. */
-int ms_sched_fd_notify(int kind, uint64_t id, int fd, uint32_t events);
 /* Arms an entry for the timer_live and timer_fire hooks; wakes the scheduler's idle wait in time. */
 void ms_sched_arm(uint64_t id, int64_t at_ns);
 
@@ -299,10 +289,6 @@ MsTokenStatus ms_token_park(uint64_t id, int64_t timeout_ns, uint64_t *value, ui
 /* Posts from the scheduler's own thread: wakes the waiter, or keeps the post for the next park. A post to a freed
  * token, or to one that holds an untaken post, is dropped. */
 void ms_token_post(uint64_t id, uint64_t value);
-/* The completion sink of the libuv reactor (ms_io_set_completion_sink in src/runtime/io/reactor.h): posts a finished
- * operation's result to the token its caller parked on. The park's value is the result, an int32_t sign-extended to
- * 64 bits. Runs on the scheduler's thread, inside the poller's wait. */
-void ms_sched_post_completion(uint64_t id, int32_t result, uint32_t kind);
 /* Ends `id`; later posts are dropped. MS_TOKEN_WAITED_ON when a task waits on it (nothing changes). */
 MsTokenStatus ms_token_free(uint64_t id);
 

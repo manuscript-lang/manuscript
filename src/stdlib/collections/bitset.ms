@@ -37,7 +37,13 @@ fn var BitSet.add(index Int) Void! {
 		self.words.append(0)
 	}
 	self.words.set(word, bit_or(self.words[word], shift_left(1, index % 64)))
-	return ok()
+}
+
+// Internal: drops trailing zero words so equal sets have identical word lists.
+fn var BitSet.trim() Void {
+	while not self.words.is_empty() and self.words[self.words.length() - 1] == 0 {
+		void self.words.pop()
+	}
 }
 
 // Removes an index; absent and out-of-range indexes change nothing.
@@ -46,6 +52,7 @@ fn var BitSet.remove(index Int) Void {
 
 	word := index / 64
 	self.words.set(word, bit_and(self.words[word], bit_not(shift_left(1, index % 64))))
+	self.trim()
 }
 
 // Reports whether the index is a member; out-of-range indexes are not members.
@@ -154,7 +161,9 @@ fn BitSet.combine(other BitSet, mode Int) BitSet {
 		out.append(merged)
 	}
 
-	return BitSet(words: out)
+	var result = BitSet(words: out)
+	result.trim()
+	return result
 }
 
 // Reports whether every member of this set is in `other`.

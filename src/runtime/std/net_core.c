@@ -245,8 +245,16 @@ void ms_net_address_text(const struct sockaddr *address, MsString *out) {
 static void pipe_name(MsNetCore *core, bool peer, MsString *out) {
   char buffer[1024];
   size_t size = sizeof buffer;
-  const int code = peer ? uv_pipe_getpeername(&core->h.pipe, buffer, &size)
-                        : uv_pipe_getsockname(&core->h.pipe, buffer, &size);
+  int code = peer ? uv_pipe_getpeername(&core->h.pipe, buffer, &size)
+                  : uv_pipe_getsockname(&core->h.pipe, buffer, &size);
+  if (code == UV_ENOBUFS) {
+    char *grown = ms_alloc(size);
+    code = peer ? uv_pipe_getpeername(&core->h.pipe, grown, &size)
+                : uv_pipe_getsockname(&core->h.pipe, grown, &size);
+    *out = code == 0 ? ms_string_from_span(ms_span_of((const uint8_t *)grown, size)) : ms_string_empty();
+    ms_free(grown);
+    return;
+  }
   *out = code == 0 ? ms_string_from_span(ms_span_of((const uint8_t *)buffer, size)) : ms_string_empty();
 }
 

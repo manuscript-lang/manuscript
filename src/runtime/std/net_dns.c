@@ -10,7 +10,7 @@
 #include "runtime/std/fs_job.h"
 #include "runtime/std/net_ip.h"
 
-enum { HEADER = 12, MAX_HOPS = 32, NAME_LIMIT = 253, LABEL_LIMIT = 63, MAX_RECORDS = 256 };
+enum { HEADER = 12, MAX_HOPS = 32, NAME_LIMIT = 253, LABEL_LIMIT = 63 };
 
 uint16_t ms_dns_type_of_kind(int64_t kind) {
   static const uint16_t types[] = {MS_DNS_A,  MS_DNS_AAAA, MS_DNS_CNAME, MS_DNS_MX,
@@ -213,7 +213,7 @@ bool ms_dns_parse(MsSpan message, uint16_t type, int64_t kind, MsDnsAnswer *out)
       ms_dns_answer_free(out);
       return false;
     }
-    if (!keep || out->records.len >= MAX_RECORDS) {
+    if (!keep) {
       ms_string_release(&record.value);
     } else {
       ms_list_push(&out->records, sizeof record, &record);

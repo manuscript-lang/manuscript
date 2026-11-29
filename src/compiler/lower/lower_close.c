@@ -727,9 +727,8 @@ bool fn_closing_take(LowerFn *fn, const MsRef *ref, MirValue view, MirValue *tak
   }
   if (fn->cell_old_at == at + 1) {
     /* `x = f(x)` already took the value out of the cell: the consumer takes that. */
-    if (fn->nmoved_names < 8) {
-      fn->moved_names[fn->nmoved_names++] = fn->cell_old;
-    }
+    fn->moved_names = fn_grow(fn, fn->moved_names, &fn->moved_names_cap, fn->nmoved_names, sizeof(MirValue));
+    fn->moved_names[fn->nmoved_names++] = fn->cell_old;
     *taken = fn->cell_old;
     return true;
   }

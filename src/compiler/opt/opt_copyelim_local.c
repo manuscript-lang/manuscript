@@ -109,8 +109,8 @@ static CpeLocal cpe_local(MsArena *arena, const MirModule *m, const MirFunc *f) 
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
       const uint8_t e = mir_op_info[inst->op].effects;
-      if (((e & MIR_E_WRITES) != 0 && inst->op != MOP_StrLen) ||
-        ((e & MIR_E_OWNERSHIP) != 0 && inst->op != MOP_Clone)) {
+      if ((e & MIR_E_WRITES) != 0 ||
+          ((e & MIR_E_OWNERSHIP) != 0 && inst->op != MOP_Clone)) {
         n++;
       }
       l.unstable[l.unstable_base[b] + i + 1] = n;

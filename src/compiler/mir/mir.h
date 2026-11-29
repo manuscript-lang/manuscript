@@ -85,7 +85,7 @@ typedef struct MirTyTable {
 
 typedef enum MirImmKind {
   MIR_K_NONE, MIR_K_INT, MIR_K_FLOAT, MIR_K_BOOL, MIR_K_STR, MIR_K_FUNC, MIR_K_EXT, MIR_K_TY, MIR_K_TYPE,
-  MIR_K_FIELD, MIR_K_CASE, MIR_K_ALTFIELD, MIR_K_ALTMASK, MIR_K_TYPEMASK, MIR_K_VTABLE, MIR_K_GLOBAL,
+  MIR_K_FIELD, MIR_K_CASE, MIR_K_ALTFIELD, MIR_K_ALTMASK, MIR_K_TYPEMASK, MIR_K_VTABLE,
   MIR_K_METHOD, MIR_K_CC, MIR_K_IDX, MIR_K_SCOPE
 } MirImmKind;
 
@@ -172,7 +172,7 @@ static inline MirCc mir_cc_swapped(MirCc cc) {
 
 typedef enum MirImmTag {
   MI_NONE, MI_INT, MI_FLOAT, MI_BOOL, MI_STR, MI_FUNC, MI_EXT, MI_TY, MI_TYPE, MI_FIELD, MI_CASE, MI_ALTFIELD,
-  MI_ALTMASK, MI_TYPEMASK, MI_VTABLE, MI_GLOBAL, MI_METHOD, MI_CC, MI_IDX, MI_SCOPE
+  MI_ALTMASK, MI_TYPEMASK, MI_VTABLE, MI_METHOD, MI_CC, MI_IDX, MI_SCOPE
 } MirImmTag;
 
 /* An immediate: `i` holds an integer or the bits of a float; `a`, `b`, `c` hold ids as the tag says
@@ -185,8 +185,7 @@ typedef struct MirImm {
 } MirImm;
 
 typedef enum MirFault {
-  MF_POSTED, /* a fault already posted that nothing can leave by: the program ends with its report */
-  MF_UNREACHABLE
+  MF_POSTED /* a fault already posted that nothing can leave by: the program ends with its report */
 } MirFault;
 
 typedef struct MirLoc {
@@ -306,13 +305,8 @@ typedef struct MirFunc {
    * copies (they own no elements). */
   bool raw_scratch;
   bool closer; /* a consuming `close` method: its callers run it shielded, so it runs to its end and has no exit sites */
-  /* A function that leaves a cancel by its own explicit exits; the indexes of its pointer parameters no
-   * other memory overlaps (`var` parameters); on a `slot_close` thunk, the function running the same close
-   * for its result; on a function with fallible closing owners, the (plain, pending) functions that turn a
-   * close error into its result. */
-  bool explicit_cancel;
-  uint32_t *noalias; /* in the module arena */
-  uint32_t nnoalias;
+  /* On a `slot_close` thunk, the function running the same close for its result; on a function with fallible
+   * closing owners, the (plain, pending) functions that turn a close error into its result. */
   bool has_slot_result;
   uint32_t slot_result;
   bool has_close_exit;
@@ -371,7 +365,7 @@ typedef struct MirTypeDef {
 
 MS_LIST_DEFINE(MirTypeDefList, mir_type_def_list, MirTypeDef)
 
-typedef enum MirStd { MSTD_NONE, MSTD_RESULT, MSTD_COMPARABLE, MSTD_EQUAL, MSTD_JSON_VALUE } MirStd;
+typedef enum MirStd { MSTD_NONE, MSTD_RESULT, MSTD_JSON_VALUE } MirStd;
 
 typedef struct MirCaseDef {
   MsName name;
@@ -424,13 +418,13 @@ MS_LIST_DEFINE(MirIfaceDefList, mir_iface_def_list, MirIfaceDef)
 typedef enum MirRole {
   MR_NONE, MR_BORROWS_ARGUMENT, MR_STRING_CONCAT,
   MR_STRING_JOIN, MR_STRING_JOIN_GROW, MR_STRING_APPEND, MR_INT_TO_STRING, MR_LIST_SORTED, MR_RAW_SLOTS, MR_RAW_FREE,
-  MR_LIST_SORT_INTS, MR_LIST_SORTED_BY_DIFFERENCE, MR_LIST_NEW, MR_MAP_NEW, MR_BYTES_VALUES, MR_STRING_EQ,
+  MR_LIST_SORT_INTS, MR_LIST_SORTED_BY_DIFFERENCE, MR_STRING_EQ,
   MR_BYTES_APPEND, MR_BYTES_CONCAT, MR_BYTES_CONCAT_GROW, MR_VIEW_RESULT, MR_TAKES_DYING, MR_SHIELD_ENTER,
   MR_SHIELD_EXIT, MR_UNWINDING, MR_MAP_PROBE_INT, MR_MAP_PROBE_STR, MR_SET_PROBE_INT, MR_STRING_SLICE,
   MR_BYTES_READ_WORD, MR_BYTES_INDEX_OF_BYTE, MR_STRING_PARSE_INT, MR_STRING_CONTAINS,
   MR_STRING_STARTS_WITH, MR_STRING_ENDS_WITH, MR_STRING_COMPARE,
   MR_STRING_SCALAR_AT, MR_SET_PROBE_STR, MR_STRING_SCALAR_TEXT, MR_STRING_TO_BYTES,
-  MR_KEEPS_SLOT,
+  MR_KEEPS_SLOT, MR_LIST_SORT_IN_PLACE,
   MR_POSTS_FAULT /* posts a fault: the block then leaves by its exit, and each post keeps its own location */
 } MirRole;
 
@@ -443,7 +437,7 @@ typedef struct MirExtern {
   MirParam *params; /* in the module arena */
   uint32_t nparams;
   MirTy ret;
-  bool noreturn, pure, fresh, leaf, reads, retains;
+  bool noreturn, pure, fresh, leaf, reads;
   bool views; /* `@borrows`: a result of its first argument's type is a view of it and owns nothing */
   uint8_t role; /* a MirRole */
   uint8_t twin; /* a MirTwin */
@@ -457,13 +451,6 @@ typedef struct MirListConst {
 } MirListConst;
 
 MS_LIST_DEFINE(MirListConstList, mir_list_const_list, MirListConst)
-
-typedef struct MirGlobal {
-  MsName name;
-  MirTy ty;
-} MirGlobal;
-
-MS_LIST_DEFINE(MirGlobalList, mir_global_list, MirGlobal)
 
 /* The equality and hash functions (`fn(ptr, ptr) -> bool`, `fn(ptr) -> int`) the descriptor of an aggregate
  * type points to. */
@@ -502,13 +489,12 @@ typedef struct MirModule {
   MirListConstList list_consts;    /* constant lists, by id */
   MirInt64List list_const_values;  /* the elements of every constant list */
   MirExternList externs;
-  MirGlobalList globals;
   MirFuncList funcs;
   uint32_t entry; /* function id or MIR_NONE */
   uint32_t inline_base; /* instruction count up to which the optimiser inlines a callee; set by mir_optimize; 0 for the default */
   uint32_t close; /* the `fn(move T) -> int` that kind-1 `scope.own` owners close with, or MIR_NONE */
   /* Declaration index by name id, MIR_NONE where the name declares nothing; the first declaration wins. */
-  MirIdList by_func, by_type, by_alt, by_iface, by_vtable, by_global, by_extern;
+  MirIdList by_func, by_type, by_extern;
 } MirModule;
 
 void mir_module_init(MirModule *module);

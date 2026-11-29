@@ -1,7 +1,4 @@
-/* Driver: the `ms` entry point.
- *
- * For every command it walks all phases and names each one that is not implemented, so a
- * run shows exactly what is missing. Exit status 70 means "not implemented". */
+/* Driver: the `ms` entry point. */
 #include <stdbool.h>
 #include <stdio.h>
 
@@ -18,12 +15,11 @@
 #include "cli/init_command.h"
 #include "lsp/lsp_command.h"
 #include "cli/package_commands.h"
-#include "cli/phases.h"
 #include "cli/search_symbol_command.h"
 #include "cli/bench_command.h"
 #include "cli/test_command.h"
 
-enum { EXIT_NOT_IMPLEMENTED = 70, EXIT_USAGE = 2 };
+enum { EXIT_USAGE = 2 };
 
 /* Commands the `ms` command line accepts. Borrowed static strings. */
 static const char *const COMMANDS[] = {
@@ -90,15 +86,5 @@ static int dispatch(int argc, char **argv) {
   if (ms_cstr_equal(argv[1], "init")) return ms_init_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "install")) return ms_install_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "add")) return ms_add_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "remove")) return ms_remove_command(argc - 2, argv + 2);
-  size_t count = 0;
-  const MsPhase *phases = ms_phases(&count);
-  size_t missing = 0;
-  for (size_t index = 0; index < count; index++) {
-    if (phases[index].run()) continue;
-    (void)fprintf(stderr, "ms: not implemented: phase %s (%s), needed by `%s`\n",
-                  phases[index].name, phases[index].layer, argv[1]);
-    missing++;
-  }
-  return missing == 0 ? 0 : EXIT_NOT_IMPLEMENTED;
+  return ms_remove_command(argc - 2, argv + 2);
 }

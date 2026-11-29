@@ -52,9 +52,9 @@ export type JwtCheck {
 	// The Unix time in seconds to judge `exp` and `nbf` against; null uses the current
 	// time.
 	at Int? = null
-	// The largest token in bytes accepted before any decoding; larger tokens return an
-	// Error with kind `EBADMSG`.
-	max_bytes Int = 16384
+	// Optional maximum token length in bytes accepted before any decoding; when set,
+	// larger tokens return an Error with kind `EBADMSG`. `null` imposes no limit.
+	max_bytes Int? = null
 }
 
 type JwtHeader {
@@ -65,7 +65,7 @@ type JwtHeader {
 Creates a signed token from `claims`, a record or `JsonValue` object such as `Session(sub: "42", exp: 1900000000)`.
 The result is the compact `header.claims.signature` form, ready for an `Authorization: Bearer` header or a cookie.
 `key` is the secret for the HMAC algorithms and the private key for the others, in the form `JwtAlgorithm` describes.
-Registered claims (`exp`, `iat`, `iss`, `aud`) are ordinary fields; the library adds null, so set `exp` yourself.
+Registered claims (`exp`, `iat`, `iss`, `aud`) are ordinary fields; the library adds none, so set `exp` yourself.
 A key that does not suit the algorithm, or claims that cannot be encoded as JSON (a `NumberValue` whose text is not a JSON number, say), return an `Error` with kind `EINVAL`; the message says which.
 
 <!-- manuscript-example: {"mode":"fragment","given":["secret Bytes"]} -->
@@ -119,7 +119,8 @@ export fn verify_token[T Data = JsonValue](
 	key Bytes,
 	check JwtCheck = JwtCheck(),
 ) T! {
-	if token.length() > check.max_bytes {
+	limit := check.max_bytes
+	if limit != null and token.length() > limit {
 		return error(Error("jwt: malformed token", kind: "EBADMSG"))
 	}
 
@@ -188,7 +189,7 @@ fn algorithm_name(algorithm JwtAlgorithm) String {
 	}
 }
 
-fn decode_json[T Data](part String, limit Int) T! {
+fn decode_json[T Data](part String, limit Int?) T! {
 	raw := base64_decode(part, url_safe: true, max_bytes: limit, padded: false)
 	if raw.is_error() { return error(Error("jwt: malformed token", kind: "EBADMSG")) }
 
@@ -392,9 +393,9 @@ fn date_compare(text, boundary String) Int {
 	zero := first == end
 	target_zero := boundary == "0"
 	if zero and target_zero { return 0 }
-	if zero { return if target_negative { 1 } else { - 1 } }
-	if target_zero { return if negative { - 1 } else { 1 } }
-	if negative != target_negative { return if negative { - 1 } else { 1 } }
+	if zero { return if target_negative { 1 } else { -1 } }
+	if target_zero { return if negative { -1 } else { 1 } }
+	if negative != target_negative { return if negative { -1 } else { 1 } }
 
 	// Saturation is only a comparison shortcut, not a limit on accepted dates.
 	// An exponent beyond token length + 21 dominates any coefficient offset
@@ -418,10 +419,10 @@ fn date_compare(text, boundary String) Int {
 	order := (
 		before_point
 		- leading_zeros
-		+ (if exponent_negative { - exponent } else { exponent })
+		+ (if exponent_negative { -exponent } else { exponent })
 	)
 	target_order := target.length() - target_first
-	var comparison = if order < target_order { - 1 } else if order > target_order { 1 } else { 0 }
+	var comparison = if order < target_order { -1 } else if order > target_order { 1 } else { 0 }
 
 	if comparison == 0 {
 		var digit_at = target_first
@@ -439,7 +440,7 @@ fn date_compare(text, boundary String) Int {
 			}
 
 			if byte != other {
-				comparison = if byte < other { - 1 } else { 1 }
+				comparison = if byte < other { -1 } else { 1 }
 				break
 			}
 
@@ -452,7 +453,7 @@ fn date_compare(text, boundary String) Int {
 		}
 	}
 
-	return if negative { - comparison } else { comparison }
+	return if negative { -comparison } else { comparison }
 }
 
 fn includes_audience(claim JsonValue, audience String) Bool {

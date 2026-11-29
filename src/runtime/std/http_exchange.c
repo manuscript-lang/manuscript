@@ -175,10 +175,6 @@ static size_t header_line(MsHttpResponse *response, MsSpan line, size_t whole) {
   if (colon == line.len || colon == 0) {
     return whole; /* a folded or malformed line: dropped */
   }
-  if (response->fields.len >= MS_HTTP_MAX_FIELDS) {
-    abort_with(response, MS_STATUS_FAILED, "http: server response has more than 256 header fields; aborted");
-    return 0;
-  }
   const HeadField field = {
       .name = ms_string_from_span(ms_span_of(line.ptr, colon)),
       .value = ms_bytes_from_span(trim_blanks(ms_span_of(line.ptr + colon + 1, line.len - colon - 1)))};

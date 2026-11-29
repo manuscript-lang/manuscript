@@ -11,12 +11,26 @@
 /* A checked operation on a sized integer also faults when its result leaves the type's range. */
 /* MS_POISON_SLOTS: a volatile fill of 0xDD over each shared cell whose occupant `index` of `block` reads last. */
 static void emit_poison_fills(EmitCx *cx, uint32_t block, uint32_t index) {
-  for (uint32_t at = 0; at < cx->npoison; at++) {
-    const EmitPoison *fill = &cx->poison[at];
-    if (fill->block == block && fill->index == index) {
-      ms_strbuild_printf(cx->out, "  call void @llvm.memset.p0.i64(ptr %%cell%u, i8 -35, i64 %u, i1 true)\n", fill->cell,
-                         fill->bytes);
+  if (cx->npoison == 0) {
+    return;
+  }
+  uint32_t lo = 0, hi = cx->npoison;
+  while (lo < hi) {
+    const uint32_t mid = lo + (hi - lo) / 2;
+    const EmitPoison *fill = &cx->poison[mid];
+    if (fill->block < block || (fill->block == block && fill->index < index)) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
     }
+  }
+  for (uint32_t at = lo; at < cx->npoison; at++) {
+    const EmitPoison *fill = &cx->poison[at];
+    if (fill->block != block || fill->index != index) {
+      break;
+    }
+    ms_strbuild_printf(cx->out, "  call void @llvm.memset.p0.i64(ptr %%cell%u, i8 -35, i64 %u, i1 true)\n", fill->cell,
+                       fill->bytes);
   }
 }
 

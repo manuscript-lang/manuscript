@@ -276,8 +276,6 @@ fn move DescriptorSink.close() Void! {
 fn descriptor_write_result(id Int) Void! {
 	message := msrt_streams_error(id)
 	if not message.is_empty() { return error(Error(message.clone(), kind: "EIO")) }
-
-	return ok()
 }
 
 fn flush_descriptor(id Int) Void! {

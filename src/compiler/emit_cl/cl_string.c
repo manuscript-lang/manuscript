@@ -29,29 +29,6 @@ static void string_bytes(ClCx *cx, const MirInst *inst) {
   clx_set(cx, inst->res, 0, cl_select(cx->fb, kind_is_inline(cx, text), inline_length(cx, text), long_length(cx, text)));
 }
 
-/* `str.ascii_len`: the byte length when the string is known to be ASCII (an inline string with no byte of 0x80 or
- * more, or one flagged ASCII), else -1. */
-static void string_ascii_len(ClCx *cx, const MirInst *inst) {
-  cl_fn *f = cx->fb;
-  const MirValue text = inst->args[0];
-  cl_val high = cl_bor(f, cl_band(f, clx_get(cx, text, 0), clx_const(cx, (int64_t)0x8080808080808080ULL)),
-                             cl_band(f, clx_get(cx, text, 1), clx_const(cx, 0x0080808080808080LL)));
-  cl_val clean = cl_icmp(f, CL_EQ, high, clx_const(cx, 0));
-  cl_val inline_len = cl_select(f, clean, inline_length(cx, text), clx_const(cx, -1));
-  cl_val flags = cl_band(f, cl_ushr(f, clx_get(cx, text, 1), clx_const(cx, 61)), clx_const(cx, 3));
-  cl_val flagged = cl_icmp(f, CL_EQ, flags, clx_const(cx, 1));
-  cl_val other = cl_select(f, flagged, long_length(cx, text), clx_const(cx, -1));
-  clx_set(cx, inst->res, 0, cl_select(f, kind_is_inline(cx, text), inline_len, other));
-}
-
-/* `str.ascii`: the shared one-byte string of byte `b` (a table of two bytes each). */
-static void string_ascii(ClCx *cx, const MirInst *inst) {
-  cl_fn *f = cx->fb;
-  const MirRef table = {.kind = MREF_RUNTIME, .runtime = ms_span_of_text("msrt_ascii_chars")};
-  clx_set(cx, inst->res, 0, cl_iadd(f, clx_ref_address(cx, table), cl_imul(f, clx_arg(cx, inst, 0), clx_const(cx, 2))));
-  clx_set(cx, inst->res, 1, clx_const(cx, (int64_t)(STRING_STATIC_WORD | 1)));
-}
-
 /* The address of the bytes of `text`: an inline string's bytes are its two words, written to the 16 bytes at `cell`
  * first; any other string is read at its address. */
 static cl_val text_address(ClCx *cx, MirValue text, cl_val cell) {
@@ -140,12 +117,6 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
   switch ((MirOp)inst->op) {
   case MOP_StrBytes:
     string_bytes(cx, inst);
-    return true;
-  case MOP_StrAsciiLen:
-    string_ascii_len(cx, inst);
-    return true;
-  case MOP_StrAscii:
-    string_ascii(cx, inst);
     return true;
   case MOP_StrByte:
     string_byte(cx, inst);

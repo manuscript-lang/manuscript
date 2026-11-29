@@ -4,10 +4,7 @@ bench/perf/sort-shapes/run.sh
 bench/perf/suite/run.sh
 bench/perf/web/multicpu.sh
 bench/perf/workloads/validation-2026-10-29/measure-controls.py
-tests/lang/stdlib/support/image-jpeg-vectors.gen.py
-tests/lang/stdlib/support/image-png-vectors.gen.py
 cmake/toolchain/check-glibc-floor.sh
-cmake/toolchain/fetch-mingw.sh
 cmake/toolchain/glibc/generate.sh
 cmake/toolchain/package-skill.sh
 tools/debugger/manuscript_gdb.py
