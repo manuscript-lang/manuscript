@@ -107,6 +107,21 @@ static bool has_any(const MsSpans *have, const MsSpans *want) {
   return false;
 }
 
+/* Whether the ", "-joined `list` names any of `wanted`. */
+static bool lists_any(MsSpan list, const MsSpans *wanted) {
+  size_t start = 0;
+  for (size_t i = 0; i <= list.len; i++) {
+    if (i == list.len || list.ptr[i] == ',') {
+      const MsSpan name = ms_span_of(list.ptr + start, i - start);
+      if (ms_spans_contains(wanted, name)) {
+        return true;
+      }
+      start = i + 2;
+    }
+  }
+  return false;
+}
+
 /* Follows callees that carry a gained effect down to where it enters, choosing the first name at each step. */
 static MsSpan effect_path(MsArena *arena, const MsFact *start, const MsSpans *gained, const MsFactModel *head) {
   MsSpans path = {0};
@@ -129,8 +144,11 @@ static MsSpan effect_path(MsArena *arena, const MsFact *start, const MsSpans *ga
     ms_spans_push(arena, &path, next->name);
     current = next;
   }
-  if (current->external.len > 0) {
-    ms_spans_push(arena, &path, current->external.ptr[0]);
+  for (size_t i = 0; i < current->external.len; i++) {
+    if (lists_any(ms_library_effects(head, current->external.ptr[i]), gained)) {
+      ms_spans_push(arena, &path, ms_readable_id(arena, current->external.ptr[i]));
+      break;
+    }
   }
   return ms_message_format(arena, "path: %S", ms_spans_joined(arena, &path, " -> "));
 }
@@ -167,11 +185,9 @@ static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *
     *out = s.finding;
     return false;
   }
-  if (b != NULL) {
-    const MsSpans reach = added(arena, &h->reach, &b->reach);
-    if (reach.len > 0) {
-      ms_spans_push(arena, &s.finding.evidence, effect_path(arena, h, &reach, head));
-    }
+  const MsSpans reach = b != NULL ? added(arena, &h->reach, &b->reach) : h->reach;
+  if (reach.len > 0 && (b != NULL || base_checked)) {
+    ms_spans_push(arena, &s.finding.evidence, effect_path(arena, h, &reach, head));
   }
   const bool scored = s.finding.changes.len > 0 && s.finding.score > 1;
   s.finding.tier = tier_of(&s);

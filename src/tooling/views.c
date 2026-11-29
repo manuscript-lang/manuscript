@@ -183,16 +183,19 @@ static MsViewNode *expand(Expander *x, const MsFact *f, int64_t level, MsSpans *
   }
   if (is(x->view, "effects") || is(x->view, "calls")) {
     for (size_t i = 0; i < f->external.len; i++) {
-      if (is(x->view, "effects") && f->effects.len == 0) {
-        break;
+      /* The effects view keeps the standard functions where an effect enters. */
+      const MsSpan effects = ms_library_effects(x->model, f->external.ptr[i]);
+      if (is(x->view, "effects") && effects.len == 0) {
+        continue;
       }
       if (x->count >= MS_NODE_CAP) {
         x->skipped++;
         continue;
       }
       x->count++;
-      MsViewNode *external = leaf(x->arena, ms_readable_id(x->arena, f->external.ptr[i]));
-      external->kind = text("external");
+      const MsSpan name = ms_readable_id(x->arena, f->external.ptr[i]);
+      MsViewNode *external = leaf(x->arena, effects.len == 0 ? name : ms_message_format(x->arena, "%S  effects: %S", name, effects));
+      external->kind = text(effects.len == 0 ? "external" : "effect");
       external->reference = f->external.ptr[i];
       kid(x->arena, node, external);
     }
@@ -883,59 +886,6 @@ bool ms_build_view(MsArena *arena, const MsFactModel *model, MsSpan view, MsSpan
     return flow_view(arena, model, view, entity, depth, out, error);
   }
   return call_view(arena, model, view, entity, depth, out, error);
-}
-
-/* ---- renderings of the tree ---- */
-
-static void write_children(const MsViewNodes *kids, MsStrBuild *out, MsSpan prefix) {
-  for (size_t i = 0; i < kids->len; i++) {
-    const bool last = i + 1 == kids->len;
-    ms_strbuild_append(out, prefix);
-    ms_strbuild_append_text(out, last ? "`- " : "|- ");
-    ms_strbuild_append(out, kids->ptr[i]->label);
-    ms_strbuild_append_text(out, "\n");
-    MsStrBuild next = ms_strbuild_new();
-    ms_strbuild_append(&next, prefix);
-    ms_strbuild_append_text(&next, last ? "   " : "|  ");
-    write_children(&kids->ptr[i]->kids, out, ms_strbuild_span(&next));
-    ms_strbuild_free(&next);
-  }
-}
-
-void ms_view_ascii(const MsViewNode *root, MsStrBuild *out) {
-  ms_strbuild_append(out, root->label);
-  ms_strbuild_append_text(out, "\n");
-  write_children(&root->kids, out, (MsSpan){0});
-}
-
-static void escape_label(MsStrBuild *out, MsSpan label) {
-  for (size_t i = 0; i < label.len; i++) {
-    const uint8_t b = label.ptr[i];
-    const char *t = b == '&' ? "&amp;" : b == '"' ? "&quot;" : b == '<' ? "&lt;" : b == '>' ? "&gt;" : NULL;
-    if (t != NULL) {
-      ms_strbuild_append_text(out, t);
-    } else {
-      ms_strbuild_append_byte(out, b);
-    }
-  }
-}
-
-static size_t mermaid_into(const MsViewNode *node, MsStrBuild *out, size_t *count) {
-  const size_t id = (*count)++;
-  ms_strbuild_printf(out, "    n%zu[\"", id);
-  escape_label(out, node->label);
-  ms_strbuild_append_text(out, "\"]\n");
-  for (size_t i = 0; i < node->kids.len; i++) {
-    const size_t child = mermaid_into(node->kids.ptr[i], out, count);
-    ms_strbuild_printf(out, "    n%zu --> n%zu\n", id, child);
-  }
-  return id;
-}
-
-void ms_view_mermaid(const MsViewNode *root, MsStrBuild *out) {
-  size_t count = 0;
-  ms_strbuild_append_text(out, "flowchart TD\n");
-  (void)mermaid_into(root, out, &count);
 }
 
 /* ---- the views' own renderings ---- */

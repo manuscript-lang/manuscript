@@ -1,0 +1,33 @@
+# Manuscript review report (format 2)
+
+- input: diff (1 file, 1 source, +6 -1)
+- result: 2 need attention (2 effect), 0 internal
+
+## 1. LOOK HERE FIRST
+
+| # | TIER | ENTITY | REACH | WHERE | SCORE | CHANGE |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | EFFECT+ | parse_total | 2 | src/shapes.ms:20 | 13 | reaches: + std.console.write |
+| 2 | EFFECT+ | perimeter | 3 | src/shapes.ms:28 | 11 | added; reaches: + std.console.write |
+
+## 2. EVIDENCE
+
+| # | DETAIL |
+| --- | --- |
+| 1 | path: parse_total -> perimeter -> @std/core.ms::print \| score: effect_reach +6, reach(2) +4, exported +3 |
+| 2 | path: perimeter -> @std/core.ms::print \| score: added +1, effect_reach +6, reach(3) +4 |
+
+## 3. EFFECTS
+
+- parse_total reaches: + std.console.write
+- perimeter reaches: + std.console.write
+
+Nothing to report in ERROR FLOW, RESOURCES, DEPENDENCIES, INTERNAL.
+
+## 4. READING THIS REPORT
+
+- Static analysis of checked source; tests are not run.
+- INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.
+- Use --explain <number|id> for one finding's evidence, callers and diagram.
+
+digest sha256:8a9992c07a06273eedbdca16706554f31e12a6344605eed3f4dfe593c4aa8258

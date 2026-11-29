@@ -92,8 +92,8 @@ ms map ms.toml --view flow --entity save --diff change.patch
 | `--view` | Shows |
 | --- | --- |
 | `overview` | The system level: each module with its function and type counts, `[entry]` for `main`, the effects it reaches, and call counts to other modules (`--format mermaid` colors entry, pure and effectful modules) |
-| `calls` | Who is called; native boundaries are leaves |
-| `effects` | Callees that carry an effect, down to the native operation |
+| `calls` | Who is called; standard and built-in calls are leaves, which text and Mermaid join into one `uses:` line per caller |
+| `effects` | Callees that carry an effect, down to the standard function where each effect enters |
 | `errors` | Functions with a `Result` error type or `try` sites |
 | `modules` | Imports per module |
 | `flow` | One function's ordered steps: calls, `?`, branches, loops, `match` arms, resource scopes, exits (needs `--entity`) |
@@ -104,7 +104,7 @@ ms map ms.toml --view flow --entity save --diff change.patch
 
 - `--entity name`, `file::name`, or a full entity ID `file#kind#name` roots the tree at one declaration (a project-relative path for `modules`). An exact entity ID takes precedence over declaration names and qualified names. A missing or ambiguous name fails with a selection remedy. A type and its methods share the same `file::name`; use the distinct IDs offered by the diagnostic, such as `--entity 'src/main.ms#type#Box'` and `--entity 'src/main.ms#impl#Box'`. Without `--entity`, roots are entities nothing relevant calls, plus roots for otherwise unreachable recursive groups. Tests are entry points too.
 - `--depth n` bounds expansion (default 3; 1 for `flow`, `scope`, `tasks` and `ownership`). Repeats print `(cycle)`. A view stops at 200 nodes and counts the rest.
-- `--diff <file|->` reads a unified diff like `ms map --view review` and marks changed entities with `<- TIER #n` or `<- INTERNAL`, and changed flow lines with `<- changed`. ASCII and Mermaid overlays need `--view` or `--entity`; HTML includes the whole map.
+- `--diff <file|->` reads a unified diff like `ms map --view review` and marks changed entities with `<- TIER #n` or `<- INTERNAL`, and changed flow lines with `<- changed`. HTML includes the whole map.
 - `--format html` includes all views in one page and accepts `--diff`; omit `--view` and `--entity`. Type hints are capped at 200,000 identifiers. Individual views bound their display (about 40 overview nodes, 60 call nodes and 14 sequence lifelines); the map shows omitted counts and lets you navigate to a different part of the program.
 - `--json` emits a versioned document with `view`, `entity` and `tree` (the default view is `calls`).
   - Each tree node has `label`, `kind`, `reference` (a stable entity ID or external call target when available), `file`, `line`, `omitted` and `children`. Source positions are one-based; line zero means no precise source position. The root's `omitted` counts direct nodes skipped by the output cap.
@@ -120,7 +120,7 @@ ms map --view review ms.toml --diff change.patch --format markdown
 ms map --view review ms.toml --diff change.patch --explain 1
 ```
 
-`ms map --view review` prints where a reader should look. Every line is a fixed template filled with facts from the checked program, so equal inputs print equal bytes (no timestamps, absolute paths, or width dependence). An empty section prints `null`.
+`ms map --view review` prints where a reader should look. Every line is a fixed template filled with facts from the checked program, so equal inputs print equal bytes (no timestamps, absolute paths, or width dependence). Text output folds the summary counts into the `result` line, prints wide columns last, and names empty sections on one line instead of printing them; `--json` keeps every section, including `SUMMARY`, in its fixed order.
 
 - Without `--diff`: the project map of public surface, entry points with effects, error types in signatures, resource scopes, and imports.
 - With `--diff`: compares the checked program before and after. Pass a unified diff from a file or stdin (`git diff --no-renames` or `diff -u`); `ms` does not run git. The working tree must be the diff's after state. A diff that does not match is rejected with status 2. Renames are unsupported.

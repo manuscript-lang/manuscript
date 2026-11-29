@@ -111,8 +111,19 @@ static MsSpan type_text(MsArena *arena, const MsCheckProgram *program, const MsT
     return (MsSpan){0};
   }
   MsStrBuild text = ms_strbuild_new();
-  if (ref->kind == MS_TYPE_NAMED) {
-    ms_strbuild_append(&text, ms_names_span(program->names, ref->name));
+  const MsSpan name = ref->kind == MS_TYPE_NAMED ? ms_names_span(program->names, ref->name) : (MsSpan){0};
+  /* `T!` and `T?` as source and the checker spell them */
+  const bool error_result = ms_span_is_text(name, "Result") && ref->args.len == 2 && ref->args.ptr[1]->kind == MS_TYPE_NAMED &&
+                            ref->args.ptr[1]->args.len == 0 &&
+                            ms_span_is_text(ms_names_span(program->names, ref->args.ptr[1]->name), "Error");
+  if (error_result || (ms_span_is_text(name, "Optional") && ref->args.len == 1)) {
+    const bool wrap = ref->args.ptr[0]->kind != MS_TYPE_NAMED;
+    ms_strbuild_append_text(&text, wrap ? "(" : "");
+    ms_strbuild_append(&text, type_text(arena, program, ref->args.ptr[0]));
+    ms_strbuild_append_text(&text, wrap ? ")" : "");
+    ms_strbuild_append_text(&text, error_result ? "!" : "?");
+  } else if (ref->kind == MS_TYPE_NAMED) {
+    ms_strbuild_append(&text, name);
     if (ref->args.len > 0) {
       ms_strbuild_append_text(&text, "[");
       for (uint32_t i = 0; i < ref->args.len; i++) {
@@ -330,6 +341,10 @@ static void add_edges(Builder *b) {
       append_unique(b->arena, &owner->calls, target_key);
     } else {
       append_unique(b->arena, &owner->external, call->target);
+      if (call->effects.len > 0 && ms_library_effects(b->model, call->target).len == 0) {
+        ms_spans_push(b->arena, &b->model->library_calls, call->target);
+        ms_spans_push(b->arena, &b->model->library_effects, call->effects);
+      }
     }
   }
 }
@@ -703,6 +718,15 @@ MsSpan ms_spans_joined(MsArena *arena, const MsSpans *list, const char *separato
   return ms_message_take_builder(arena, &out);
 }
 
+MsSpan ms_library_effects(const MsFactModel *model, MsSpan target) {
+  for (size_t i = 0; i < model->library_calls.len; i++) {
+    if (ms_span_equal(model->library_calls.ptr[i], target)) {
+      return model->library_effects.ptr[i];
+    }
+  }
+  return (MsSpan){0};
+}
+
 MsSpan ms_effects_joined(MsArena *arena, const MsSpans *effects) {
-  return effects->len == 0 ? ms_span_of_text("none") : ms_spans_joined(arena, effects, "+");
+  return effects->len == 0 ? ms_span_of_text("none") : ms_spans_joined(arena, effects, ", ");
 }

@@ -2,7 +2,7 @@
   "format": 2,
   "mode": "project",
   "input": "project (no diff)",
-  "result": "2 modules, 7 entities",
+  "result": "2 modules, 7 entities, 1 exported, 1 test, 0 resource scopes",
   "base_checked": null,
   "sections": [
     {
@@ -41,6 +41,12 @@
         "WHERE"
       ],
       "rows": [
+        [
+          "main",
+          "fn",
+          "std.console.write",
+          "src/main.ms:7"
+        ],
         [
           "main total",
           "test",
@@ -81,11 +87,10 @@
       "title": "READING THIS REPORT",
       "lines": [
         "Static analysis of checked source; tests are not run.",
-        "INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.",
-        "Use --explain \u003cnumber|id\u003e with --diff for evidence and a focused diagram."
+        "Pass a unified diff with --diff to rank what a change affects."
       ]
     }
   ],
   "findings": [],
-  "digest": "sha256:ebc96c8a2ad753c9c2aeeac6608e434fec658bb69ff1586001f53ce14514f1c6"
+  "digest": "sha256:43b4c0980a16e27a2c28468526a235b91556838b1d05e2b93cef18868e960732"
 }

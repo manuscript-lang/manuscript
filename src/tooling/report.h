@@ -13,6 +13,8 @@ typedef struct MsSection {
   MsSpans cells; /* rows of headers.len cells, flat */
   MsSpans lines;
   size_t more;
+  size_t wide;    /* 1 + a wide column that text tables print last, so it does not push the others right; 0 for none */
+  bool json_only; /* text folds the section into the result line */
 } MsSection;
 MS_AVEC(MsSections, ms_sections, MsSection)
 

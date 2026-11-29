@@ -33,13 +33,17 @@ static MsSection lines_section(const char *title, MsSpans lines) {
   return (MsSection){.title = text(title), .lines = lines};
 }
 
-static MsSection limits_section(MsArena *arena) {
+static MsSection limits_section(MsArena *arena, bool diff) {
   MsSpans lines = {0};
   ms_spans_push(arena, &lines, text("Static analysis of checked source; tests are not run."));
-  ms_spans_push(arena, &lines,
-                text("INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still "
-                     "change."));
-  ms_spans_push(arena, &lines, text("Use --explain <number|id> with --diff for evidence and a focused diagram."));
+  if (diff) {
+    ms_spans_push(arena, &lines,
+                  text("INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can "
+                       "still change."));
+    ms_spans_push(arena, &lines, text("Use --explain <number|id> for one finding's evidence, callers and diagram."));
+  } else {
+    ms_spans_push(arena, &lines, text("Pass a unified diff with --diff to rank what a change affects."));
+  }
   return lines_section("READING THIS REPORT", lines);
 }
 
@@ -59,12 +63,23 @@ static MsSection import_map(MsArena *arena, const MsFactModel *head) {
   return lines_section("DEPENDENCIES", lines);
 }
 
-static MsSpan number(MsArena *arena, size_t n) {
-  return ms_message_format(arena, "%z", n);
-}
-
 static void push_row_line(MsArena *arena, MsSpans *lines, const char *label, size_t n) {
   ms_spans_push(arena, lines, ms_message_format(arena, "%s%z", label, n));
+}
+
+static MsSection summary_section(MsSpans lines) {
+  MsSection section = lines_section("SUMMARY", lines);
+  section.json_only = true;
+  return section;
+}
+
+/* `n` and the noun, singular when `n` is 1. */
+static MsSpan counted(MsArena *arena, size_t n, const char *one, const char *many) {
+  return ms_message_format(arena, "%z %s", n, n == 1 ? one : many);
+}
+
+static MsSpan number(MsArena *arena, size_t n) {
+  return ms_message_format(arena, "%z", n);
 }
 
 /* The digest is the SHA-256 of the ascii body, so equal digests mean equal reports. */
@@ -90,7 +105,9 @@ MsReport ms_project_report(MsArena *arena, const MsFactModel *head, MsReviewOpti
       ms_spans_push(arena, &files, head->imports.ptr[i].file);
     }
   }
-  r.result = ms_message_format(arena, "%z modules, %z entities", files.len, head->entities.len);
+  r.result = ms_message_format(arena, "%S, %S, %z exported, %S, %S", counted(arena, files.len, "module", "modules"),
+                               counted(arena, head->entities.len, "entity", "entities"), exported,
+                               counted(arena, tests, "test", "tests"), counted(arena, scopes, "resource scope", "resource scopes"));
   MsSpans summary = {0};
   push_row_line(arena, &summary, "modules               ", files.len);
   push_row_line(arena, &summary, "entities              ", head->entities.len);
@@ -111,7 +128,7 @@ MsReport ms_project_report(MsArena *arena, const MsFactModel *head, MsReviewOpti
       ms_spans_push(arena, &surface, f->ty);
       ms_spans_push(arena, &surface, at);
     }
-    if ((ms_span_is_text(f->name, "main") && f->exported) || ms_span_is_text(f->kind, "test")) {
+    if ((ms_span_is_text(f->name, "main") && ms_span_is_text(f->kind, "fn")) || ms_span_is_text(f->kind, "test")) {
       ms_spans_push(arena, &entries, f->name);
       ms_spans_push(arena, &entries, f->kind);
       ms_spans_push(arena, &entries, ms_effects_joined(arena, &f->effects));
@@ -156,13 +173,17 @@ MsReport ms_project_report(MsArena *arena, const MsFactModel *head, MsReviewOpti
   static const char *const ENTRIES[] = {"ENTITY", "KIND", "EFFECTS", "WHERE"};
   static const char *const ERRORS[] = {"TYPE", "FUNCTIONS"};
   static const char *const RESOURCES[] = {"ENTITY", "WITH", "WHERE"};
-  ms_sections_push(arena, &r.sections, lines_section("SUMMARY", summary));
-  ms_sections_push(arena, &r.sections, table(arena, "PUBLIC SURFACE", SURFACE, 4, &surface, options));
-  ms_sections_push(arena, &r.sections, table(arena, "ENTRY POINTS", ENTRIES, 4, &entries, options));
+  ms_sections_push(arena, &r.sections, summary_section(summary));
+  MsSection public_surface = table(arena, "PUBLIC SURFACE", SURFACE, 4, &surface, options);
+  public_surface.wide = 3;
+  ms_sections_push(arena, &r.sections, public_surface);
+  MsSection entry_points = table(arena, "ENTRY POINTS", ENTRIES, 4, &entries, options);
+  entry_points.wide = 3;
+  ms_sections_push(arena, &r.sections, entry_points);
   ms_sections_push(arena, &r.sections, table(arena, "ERROR TYPES", ERRORS, 2, &errors, options));
   ms_sections_push(arena, &r.sections, table(arena, "RESOURCES", RESOURCES, 3, &resources, options));
   ms_sections_push(arena, &r.sections, import_map(arena, head));
-  ms_sections_push(arena, &r.sections, limits_section(arena));
+  ms_sections_push(arena, &r.sections, limits_section(arena, false));
   MsStrBuild ascii = ms_strbuild_new();
   body(arena, &r, false, &ascii);
   uint8_t hex[MS_SHA256_HEX_LEN];
@@ -212,15 +233,6 @@ static MsSection capped_lines(MsArena *arena, const char *title, const MsSpans *
 
 static bool is_internal(const MsFinding *f);
 static void json_finding(MsStrBuild *out, const MsFinding *f, size_t number, size_t depth, bool with_number);
-
-static bool starts_any(MsSpan change, const char *const *prefixes, size_t count) {
-  for (size_t i = 0; i < count; i++) {
-    if (ms_span_starts_with(change, text(prefixes[i]))) {
-      return true;
-    }
-  }
-  return false;
-}
 
 /* Entities whose reasons include the tier's prefixes, including those ranked into other tiers. */
 static MsSection tier_section(MsArena *arena, const char *title, const char *const *prefixes, size_t count,
@@ -325,14 +337,23 @@ MsReport ms_diff_report(MsArena *arena, const MsFactModel *base, const MsFactMod
     attention += is_internal(&findings.ptr[i]) ? 0 : 1;
   }
   MsReport r = {.mode = text("diff"), .has_base = true, .base_checked = input->base_checked};
-  r.input = ms_message_format(arena, "diff (%z files, %z source, +%z -%z)", input->files, input->sources, input->insertions,
-                              input->deletions);
+  r.input = ms_message_format(arena, "diff (%S, %z source, +%z -%z)", counted(arena, input->files, "file", "files"),
+                              input->sources, input->insertions, input->deletions);
   if (!input->base_checked) {
     r.result = text("base did not check; semantic comparison unavailable");
   } else if (findings.len == 0) {
     r.result = text("no tracked semantic changes");
   } else {
-    r.result = ms_message_format(arena, "%z need attention, %z internal", attention, counts[4]);
+    const char *const names[] = {"contract", "effect", "error flow", "resource"};
+    MsSpans parts = {0};
+    for (size_t t = 0; t < 4; t++) {
+      if (counts[t] > 0) {
+        ms_spans_push(arena, &parts, ms_message_format(arena, "%z %s", counts[t], names[t]));
+      }
+    }
+    r.result = parts.len == 0 ? ms_message_format(arena, "0 need attention, %z internal", counts[4])
+                              : ms_message_format(arena, "%z need attention (%S), %z internal", attention,
+                                                  ms_spans_joined(arena, &parts, ", "), counts[4]);
   }
   MsSpans summary = {0};
   push_row_line(arena, &summary, "changed entities      ", findings.len);
@@ -358,7 +379,6 @@ MsReport ms_diff_report(MsArena *arena, const MsFactModel *base, const MsFactMod
     ms_spans_push(arena, &rows, f->location);
     ms_spans_push(arena, &rows, ms_message_format(arena, "%z", (size_t)f->score));
     MsSpans detail = {0};
-    ms_spans_push(arena, &detail, ms_message_format(arena, "id: %S", f->id));
     for (size_t e = 0; e < f->evidence.len; e++) {
       ms_spans_push(arena, &detail, f->evidence.ptr[e]);
     }
@@ -368,20 +388,22 @@ MsReport ms_diff_report(MsArena *arena, const MsFactModel *base, const MsFactMod
   }
   static const char *const LOOK[] = {"#", "TIER", "ENTITY", "CHANGE", "REACH", "WHERE", "SCORE"};
   static const char *const EVIDENCE[] = {"#", "DETAIL"};
-  static const char *const EFFECTS[] = {"effects:"};
+  static const char *const EFFECTS[] = {"permits:", "reaches:"};
   static const char *const ERRORS[] = {"error type:", "try sites:"};
   static const char *const RESOURCES[] = {"resource scopes:"};
-  ms_sections_push(arena, &r.sections, lines_section("SUMMARY", summary));
-  ms_sections_push(arena, &r.sections, table(arena, "LOOK HERE FIRST", LOOK, 7, &rows, options));
+  ms_sections_push(arena, &r.sections, summary_section(summary));
+  MsSection look = table(arena, "LOOK HERE FIRST", LOOK, 7, &rows, options);
+  look.wide = 4;
+  ms_sections_push(arena, &r.sections, look);
   MsSection ev = table(arena, "EVIDENCE", EVIDENCE, 2, &evidence, options);
   ev.more = 0;
   ms_sections_push(arena, &r.sections, ev);
-  ms_sections_push(arena, &r.sections, tier_section(arena, "EFFECTS", EFFECTS, 1, &findings, options));
+  ms_sections_push(arena, &r.sections, tier_section(arena, "EFFECTS", EFFECTS, 2, &findings, options));
   ms_sections_push(arena, &r.sections, tier_section(arena, "ERROR FLOW", ERRORS, 2, &findings, options));
   ms_sections_push(arena, &r.sections, tier_section(arena, "RESOURCES", RESOURCES, 1, &findings, options));
   ms_sections_push(arena, &r.sections, import_section(arena, base, head));
   ms_sections_push(arena, &r.sections, internal_section(arena, &findings, options));
-  ms_sections_push(arena, &r.sections, limits_section(arena));
+  ms_sections_push(arena, &r.sections, limits_section(arena, true));
   r.findings = findings;
   MsStrBuild ascii = ms_strbuild_new();
   body(arena, &r, false, &ascii);
@@ -389,7 +411,6 @@ MsReport ms_diff_report(MsArena *arena, const MsFactModel *base, const MsFactMod
   ms_sha256_hex(ms_strbuild_span(&ascii), hex);
   r.digest = ms_message_format(arena, "sha256:%S", ms_span_of(hex, MS_SHA256_HEX_LEN));
   ms_strbuild_free(&ascii);
-  (void)starts_any;
   return r;
 }
 
@@ -617,6 +638,15 @@ bool ms_review_explain_json(MsArena *arena, const MsFindings *findings, const Ms
 
 /* ---- rendering ---- */
 
+/* The source column of text column `c`: the wide column moves to the end. */
+static size_t text_column(const MsSection *s, size_t c) {
+  if (s->wide == 0) {
+    return c;
+  }
+  const size_t wide = s->wide - 1;
+  return c + 1 == s->headers.len ? wide : c < wide ? c : c + 1;
+}
+
 static void write_table(MsStrBuild *out, const MsSection *s, bool markdown) {
   const size_t columns = s->headers.len;
   const size_t rows = s->cells.len / columns;
@@ -624,7 +654,7 @@ static void write_table(MsStrBuild *out, const MsSection *s, bool markdown) {
     ms_strbuild_append_text(out, "| ");
     for (size_t c = 0; c < columns; c++) {
       ms_strbuild_append_text(out, c == 0 ? "" : " | ");
-      ms_strbuild_append(out, s->headers.ptr[c]);
+      ms_strbuild_append(out, s->headers.ptr[text_column(s, c)]);
     }
     ms_strbuild_append_text(out, " |\n|");
     for (size_t c = 0; c < columns; c++) {
@@ -635,7 +665,7 @@ static void write_table(MsStrBuild *out, const MsSection *s, bool markdown) {
       ms_strbuild_append_text(out, "| ");
       for (size_t c = 0; c < columns; c++) {
         ms_strbuild_append_text(out, c == 0 ? "" : " | ");
-        const MsSpan cell = s->cells.ptr[r * columns + c];
+        const MsSpan cell = s->cells.ptr[r * columns + text_column(s, c)];
         for (size_t k = 0; k < cell.len; k++) {
           if (cell.ptr[k] == '|') {
             ms_strbuild_append_byte(out, '\\');
@@ -659,10 +689,11 @@ static void write_table(MsStrBuild *out, const MsSection *s, bool markdown) {
   for (size_t r = 0; r <= rows; r++) {
     ms_strbuild_append_text(out, "   ");
     for (size_t c = 0; c < columns; c++) {
-      const MsSpan cell = r == 0 ? s->headers.ptr[c] : s->cells.ptr[(r - 1) * columns + c];
+      const size_t from = text_column(s, c);
+      const MsSpan cell = r == 0 ? s->headers.ptr[from] : s->cells.ptr[(r - 1) * columns + from];
       ms_strbuild_append(out, cell);
       if (c + 1 < columns) {
-        for (size_t k = cell.len; k < widths[c] + 2; k++) {
+        for (size_t k = cell.len; k < widths[from] + 2; k++) {
           ms_strbuild_append_byte(out, ' ');
         }
       }
@@ -673,11 +704,6 @@ static void write_table(MsStrBuild *out, const MsSection *s, bool markdown) {
 
 static void write_section(MsArena *arena, MsStrBuild *out, const MsSection *s, bool markdown) {
   const char *indent = markdown ? "- " : "   ";
-  if (s->cells.len == 0 && s->lines.len == 0) {
-    ms_strbuild_append_text(out, indent);
-    ms_strbuild_append_text(out, "none\n");
-    return;
-  }
   if (s->cells.len > 0) {
     write_table(out, s, markdown);
   }
@@ -687,10 +713,16 @@ static void write_section(MsArena *arena, MsStrBuild *out, const MsSection *s, b
     ms_strbuild_append_text(out, "\n");
   }
   if (s->more > 0) {
-    ms_strbuild_append(out, ms_message_format(arena, "%s+%z more (use --all)\n", indent, s->more));
+    const MsSpan more = ms_message_format(arena, "+%z more (use --all)", s->more);
+    ms_strbuild_append(out, ms_message_format(arena, markdown ? "\n_%S_\n" : "   %S\n", more));
   }
 }
 
+static bool is_empty(const MsSection *s) {
+  return s->cells.len == 0 && s->lines.len == 0;
+}
+
+/* Sections with rows print in order, numbered; empty ones are named together at the end. */
 static void body(MsArena *arena, const MsReport *report, bool markdown, MsStrBuild *out) {
   MsStrBuild b = ms_strbuild_new();
   if (markdown) {
@@ -700,9 +732,22 @@ static void body(MsArena *arena, const MsReport *report, bool markdown, MsStrBui
     ms_strbuild_append(&b, ms_message_format(arena, "MANUSCRIPT REVIEW REPORT  format %z\ninput   %S\nresult  %S\n",
                                              (size_t)MS_REPORT_FORMAT, report->input, report->result));
   }
+  size_t shown = 0;
+  MsSpans empty = {0};
   for (size_t i = 0; i < report->sections.len; i++) {
     const MsSection *s = &report->sections.ptr[i];
-    ms_strbuild_append(&b, ms_message_format(arena, markdown ? "\n## %z. %S\n\n" : "\n%z. %S\n", i + 1, s->title));
+    if (s->json_only) {
+      continue;
+    }
+    if (is_empty(s)) {
+      ms_spans_push(arena, &empty, s->title);
+      continue;
+    }
+    if (i + 1 == report->sections.len && empty.len > 0) { /* before the closing READING THIS REPORT */
+      ms_strbuild_append(&b, ms_message_format(arena, "\nNothing to report in %S.\n", ms_spans_joined(arena, &empty, ", ")));
+      empty.len = 0;
+    }
+    ms_strbuild_append(&b, ms_message_format(arena, markdown ? "\n## %z. %S\n\n" : "\n%z. %S\n", ++shown, s->title));
     write_section(arena, &b, s, markdown);
   }
   MsSpan done = ms_strbuild_span(&b);

@@ -62,12 +62,16 @@ MS_AVEC(MsImportList, ms_import_list, MsImports)
 typedef struct MsFactModel {
   MsFactList entities; /* sorted by key */
   MsImportList imports; /* sorted by file */
+  MsSpans library_calls, library_effects; /* standard functions called that declare effects, and those effects */
 } MsFactModel;
 
 MsFactModel ms_facts_collect(MsArena *arena, MsCheckProgram *program);
 
 /* The fact with `key`, or NULL. */
 const MsFact *ms_fact_find(const MsFactModel *model, MsSpan key);
+
+/* The declared effects of the standard function `target` that a fact calls, joined; empty when it declares none. */
+MsSpan ms_library_effects(const MsFactModel *model, MsSpan target);
 
 /* A node with a label. */
 MsViewNode *ms_view_node(MsArena *arena, MsSpan label);

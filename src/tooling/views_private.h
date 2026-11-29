@@ -1,4 +1,4 @@
-/* Owns views_private.h: the helpers views.c shares with views_custom.c. */
+/* Owns views_private.h: the helpers views.c shares with views_custom.c and views_render.c. */
 #ifndef MS_TOOLING_VIEWS_PRIVATE_H
 #define MS_TOOLING_VIEWS_PRIVATE_H
 
