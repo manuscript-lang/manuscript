@@ -403,6 +403,14 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     check_or_left(pass, stmt->u.bind.value);
   }
   if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && !stmt->u.assign.has_compound) {
+    /* The target owns what it is given: an element or a borrowed name would be copied behind its owner's back. A
+     * field may leave an owned record piece by piece, which the lowering moves. */
+    bool element = false;
+    (void)path_root(stmt->u.assign.value, &element);
+    check_handed_on(pass, stmt->u.assign.value, true);
+    if (element) {
+      check_place_handed_on(pass, stmt->u.assign.value);
+    }
     check_or_left(pass, stmt->u.assign.value);
   }
 }
