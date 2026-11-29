@@ -12,7 +12,7 @@ Refinement (same day): `x or default` read in place (a receiver, an operand, a b
 
 Left out on purpose, so a later change does not widen it by accident:
 - Function values, interfaces and opaque native handles: no `.clone()` exists to write, and wrapping an interface with a clone fails in lowering.
-- Generic bodies: checked once with the type still a variable, and an instance only reports resources.
+- Generic bodies: checked once with the type still a variable, and an instance only reports resources. Exception (Chinmay, 2026-11-29, "lets go with clone"): a borrowed name of type `T` (a loop element, a view) handed to a new owner is reported in the generic body, unless every member of a type-set bound is a plain value (`variable_may_own`); the instance would otherwise fail in lowering (#7306).
 
 Cause found on the way: `ms_own_call_borrows` ignored a declared `move` result on an `extern fn`, so the result of `msstd_net_connection_share(...)` counted as a view of its argument. It now reads the declaration.
 
