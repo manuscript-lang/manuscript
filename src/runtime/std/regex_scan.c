@@ -39,7 +39,7 @@ uint8_t ms_regex_each_match(const MsRegex *re, MsSpan text, MsRegexVisitFn visit
       break;
     }
   }
-  ms_re_iter_done(&iterator);
+  ms_re_iter_done(re, &iterator);
   if (slots != inline_slots) {
     ms_free(slots);
   }

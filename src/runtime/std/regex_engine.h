@@ -50,8 +50,8 @@ typedef struct MsRegexIter {
 } MsRegexIter;
 
 void ms_re_iter_init(MsRegexIter *it);
-/* Releases the iterator's scratch memory; call it once, whatever ms_re_next returned. */
-void ms_re_iter_done(MsRegexIter *it);
+/* Releases or returns the iterator's scratch memory; call it once, whatever ms_re_next returned. */
+void ms_re_iter_done(const MsRegex *re, MsRegexIter *it);
 int ms_re_next(const MsRegex *re, MsSpan text, MsRegexIter *it, int64_t *slots);
 
 #endif
