@@ -118,16 +118,45 @@ static bool slot_untouched(MsArena *arena, const MirFunc *f, const MirPreds *pre
          !blocks_disturb(&f->blocks.ptr[to], 0, call_at, s);
 }
 
-/* One slot update `s = s + piece` in block `b`, rewritten so the string it replaces is owned when the concat runs:
+/* Whether `inst` could write through a field pointer, preventing a field load from moving past it. */
+static bool may_write_field(const MirModule *m, const MirFunc *f, const MirInst *inst) {
+  switch ((MirOp)inst->op) {
+  case MOP_Put:
+  case MOP_Store:
+  case MOP_Take:
+  case MOP_Call:
+  case MOP_CallInd:
+  case MOP_CallMethod:
+  case MOP_ListPush:
+  case MOP_BytesPush:
+    return true;
+  case MOP_CallRt:
+    if (inst->imm.tag != MI_EXT || !m->externs.ptr[inst->imm.a].leaf) {
+      return true;
+    }
+    for (uint32_t i = 0; i < inst->nargs; i++) {
+      if (mir_value_ty(f, inst->args[i]) == MIR_PTR) {
+        return true;
+      }
+    }
+    return false;
+  default:
+    return false;
+  }
+}
+
+/* One slot or field update `s = s + piece` in block `b`, rewritten so the string it replaces is owned when the
+ * concat runs:
  *
  *     a = load str S; ...; r = concat(a, piece); drops; y = take str S; drop y; put S, r
  *  => ...; y = take str S; r = concat(y, piece); drops; drop y; put S, r
  *
- * which is the shape the fusion below grows in place. A variable that lives in a slot (because a call may fault
- * while it is live) otherwise copies the whole string on every append, so a loop that builds a string is quadratic.
- * The load may be in an earlier block than the concat (the piece came out of an inlined call); the slot must be
- * left alone on every path between them. The drops between the call and the old `take` only release other values.
- * False when no site is left in the block. */
+ * and for a struct field (`self.out += piece`):
+ *
+ *     a = load str P; ...; r = concat(a, piece); drops; old = load str P; y = move.out old; drop y; put P, r
+ *  => ...; old = load str P; y = move.out old; r = concat(y, piece); drops; drop y; put P, r
+ *
+ * which is the shape the fusion below grows in place. False when no site is left in the block. */
 static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirBlock b, const uint32_t *uses, MsArena *arena) {
   MirBlockData *blk = &f->blocks.ptr[b];
   for (uint32_t j = 0; j < blk->insts.len; j++) {
@@ -157,10 +186,31 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
     if (mentions(&blk->insts.ptr[j], slot)) {
       continue;
     }
+    uint32_t k = j + 1;
+    while (k < blk->insts.len && blk->insts.ptr[k].op == MOP_Drop) {
+      k++;
+    }
+    const bool slot_take =
+        k + 1 < blk->insts.len && blk->insts.ptr[k].op == MOP_Take && blk->insts.ptr[k].nargs == 1 &&
+        blk->insts.ptr[k].args[0] == slot && blk->insts.ptr[k + 1].op == MOP_Drop &&
+        blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res;
+    const bool field_take =
+        !slot_take && lb == b && k + 3 < blk->insts.len && blk->insts.ptr[k].op == MOP_Load &&
+        blk->insts.ptr[k].nargs == 1 && blk->insts.ptr[k].args[0] == slot &&
+        mir_value_ty(f, blk->insts.ptr[k].res) == MIR_STR && uses[blk->insts.ptr[k].res] == 1 &&
+        blk->insts.ptr[k + 1].op == MOP_MoveOut && blk->insts.ptr[k + 1].nargs == 1 &&
+        blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res && uses[blk->insts.ptr[k + 1].res] == 1 &&
+        blk->insts.ptr[k + 2].op == MOP_Drop && blk->insts.ptr[k + 2].args[0] == blk->insts.ptr[k + 1].res &&
+        blk->insts.ptr[k + 3].op == MOP_Put && blk->insts.ptr[k + 3].nargs == 2 &&
+        blk->insts.ptr[k + 3].args[0] == slot && blk->insts.ptr[k + 3].args[1] == blk->insts.ptr[j].res;
+    if (!slot_take && !field_take) {
+      continue;
+    }
     if (lb == b) {
       bool clear = true;
       for (uint32_t x = li + 1; x < j; x++) {
-        clear &= !mentions(&blk->insts.ptr[x], a) && !mentions(&blk->insts.ptr[x], slot);
+        clear &= !mentions(&blk->insts.ptr[x], a) && !mentions(&blk->insts.ptr[x], slot) &&
+                 (!field_take || !may_write_field(m, f, &blk->insts.ptr[x]));
       }
       if (!clear) {
         continue;
@@ -168,26 +218,22 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
     } else if (!slot_untouched(arena, f, preds, lb, li, b, j, slot)) {
       continue;
     }
-    uint32_t k = j + 1;
-    while (k < blk->insts.len && blk->insts.ptr[k].op == MOP_Drop) {
-      k++;
-    }
-    if (k + 1 >= blk->insts.len || blk->insts.ptr[k].op != MOP_Take || blk->insts.ptr[k].nargs != 1 ||
-        blk->insts.ptr[k].args[0] != slot || blk->insts.ptr[k + 1].op != MOP_Drop ||
-        blk->insts.ptr[k + 1].args[0] != blk->insts.ptr[k].res) {
-      continue;
-    }
-    const MirInst take = blk->insts.ptr[k];
+    const MirInst first = blk->insts.ptr[k];
+    const MirInst second = field_take ? blk->insts.ptr[k + 1] : (MirInst){0};
+    const MirValue owned = field_take ? second.res : first.res;
     MirInst *out = MS_ARENA_NEW_ARRAY(&m->arena, MirInst, (size_t)blk->insts.len + 1);
     uint32_t n = 0;
     for (uint32_t x = 0; x < blk->insts.len; x++) {
-      if (x == k || (lb == b && x == li)) {
+      if (x == k || (field_take && x == k + 1) || (lb == b && x == li)) {
         continue;
       }
       if (x == j) {
-        out[n++] = take;
+        out[n++] = first;
+        if (field_take) {
+          out[n++] = second;
+        }
         out[n] = blk->insts.ptr[x];
-        out[n++].args[0] = take.res;
+        out[n++].args[0] = owned;
         continue;
       }
       out[n++] = blk->insts.ptr[x];
