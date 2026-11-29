@@ -189,6 +189,17 @@ static bool sg_step(SgEnv *env, const MirInst *inst) {
       return false;
     }
     return sg_set(env, inst->res, x.n != 0 ? y : z);
+  /* `Int.compare` is `b2i(a > b) - b2i(a < b)`: arithmetic on comparison results still depends only on the
+   * ordering. */
+  case MOP_B2I:
+    return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_NUM &&
+       sg_set(env, inst->res, (SgVal){SGK_NUM, x.n != 0 ? 1 : 0});
+  case MOP_IAdd: case MOP_ISub:
+    if (inst->nargs < 2 || !sg_get(env, inst->args[0], &x) || !sg_get(env, inst->args[1], &y) ||
+      x.kind != SGK_NUM || y.kind != SGK_NUM || x.n < -1 || x.n > 1 || y.n < -1 || y.n > 1) {
+      return false;
+    }
+    return sg_set(env, inst->res, (SgVal){SGK_NUM, inst->op == MOP_IAdd ? x.n + y.n : x.n - y.n});
   /* `a.compare(b)` on a generic element passes `b` as a boxed `Comparable`. */
   case MOP_IfaceNew:
     return inst->nargs >= 1 && sg_get(env, inst->args[0], &x) && x.kind == SGK_ARG &&
@@ -225,8 +236,8 @@ static bool sg_enter(SgEnv *env, const MirFunc *g, const MirTarget *target) {
 }
 
 /* Runs the comparator on arguments `x` and `y`; `*negative` is whether the result is below 0. The
- * body may only compare the two arguments with each other, branch or select on those comparisons
- * and return constants. */
+ * body may only compare the two arguments with each other, branch, select, add or subtract on those
+ * comparisons and return constants. */
 static bool sg_negative(MsArena *arena, const MirFunc *g, MirValue a, MirValue b, int64_t x,
             int64_t y, bool *negative) {
   SgEnv env = {MS_ARENA_NEW_ARRAY(arena, SgVal, g->values.len + 1), (uint32_t)g->values.len, arena};
