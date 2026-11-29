@@ -240,7 +240,8 @@ uint8_t msrt_string_index_any(const MsString *s, const MsString *set, int64_t *o
   const MsSpan text = msrt_text(s);
   const ScalarSet members = scalar_set(msrt_text(set));
   for (size_t at = 0; at < text.len;) {
-    const MsRune scalar = ms_utf8_decode(text.ptr + at, text.len - at);
+    /* An ASCII set needs no decode: no byte of a wider scalar is below 0x80. */
+    const MsRune scalar = members.wide.len == 0 ? (MsRune){text.ptr[at], 1} : ms_utf8_decode(text.ptr + at, text.len - at);
     if (set_contains(&members, scalar.rune)) {
       *out = (int64_t)at;
       return 1;

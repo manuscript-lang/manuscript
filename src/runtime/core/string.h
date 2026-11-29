@@ -97,7 +97,7 @@ void msrt_string_to_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_view_bytes(s: *const StrVal, out: *mut VecVal) @borrows @domain=string @end */
 void msrt_string_view_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_index_any(s: *const StrVal, set: *const StrVal, out: *mut i64) -> u8 @domain=string
- * */
+ * @leaf @end */
 uint8_t msrt_string_index_any(const MsString *s, const MsString *set, int64_t *out);
 /* ms-sig: msrt_string_trim_chars(s: *const StrVal, set: *const StrVal, from_start: u8, from_end: u8, out:
  * *mut StrVal) @domain=string @end */
