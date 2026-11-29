@@ -5,7 +5,7 @@ type Box {
 }
 
 fn hold Box.pick(i Int) &String! {
-	if i >= self.names.length() { return error(Error("out of range")) }
+	if i >= self.names.length() { return error(Error(f"out of range at {i}")) }
 	return ok(self.names[i])
 }
 
@@ -46,9 +46,9 @@ fn main() Void {
 // expect-stdout: ok(abc)
 // expect-stdout: ok(de)
 // expect-stdout: ok(de)
-// expect-stdout: error(Error(details: Map(), kind: null, message: out of range))
+// expect-stdout: error(Error(details: Map(), kind: null, message: out of range at 9))
 // expect-stdout: true
 // expect-stdout: de
 // expect-stdout: ok(3)
-// expect-stdout: error(Error(details: Map(), kind: null, message: out of range))
+// expect-stdout: error(Error(details: Map(), kind: null, message: out of range at 5))
 // expect-stdout: abc
