@@ -87,3 +87,9 @@ Evidence: `start_tls upgrades a plain connection in place on both sides` in [tls
 `http-request-deadline` failed on Windows runners with an empty answer (a clean close, no read error) in its first case only (#4492). It does not reproduce on Linux: the same fixture passes 40 of 40 on one pinned core under 24 busy loops, and even a 2 ms server timeout passes, so lazy start-up on Linux costs under 2 ms. The Windows cause is unproven; the fixture's failure output now carries connect, send and end times so the next failure shows where the 200 ms went. Do not paper over it with a warm-up request or a longer timeout: if a real server drops a first connection with no answer, that is a product bug.
 
 A heap check over cancelled calls compares rounds and fails only when every round grows (`http-fault-leak`, one Windows run grew 8976 bytes with no leak).
+
+## The request head parser is in-house and checked against llhttp
+
+Verified (2026-11-29): `ms_h1_parse_request` (`http_h1.c`) replaced llhttp, which cost about 1.1k instructions of a 10k-instruction `/health` request. Before the switch, a harness fed 210k mutated heads to both parsers: the only accepted-versus-refused differences were extension methods (now accepted, owner decision 2026-11-29) and `*x` targets (now refused). Statuses on garbage differ between 400 and 505, and llhttp refused some bad bytes before the line ended where ours waits for the line.
+
+Apply when: changing request-head parsing. Keep the rules of the header comment in `http_h1.h`; a lenient case needs the same evidence. Content-Length and Transfer-Encoding values are checked in `http_h1_framing.c`, not in the parser.
