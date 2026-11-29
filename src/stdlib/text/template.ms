@@ -1078,7 +1078,7 @@ fn unsigned_digits(text String) String {
 }
 
 fn magnitude_compare(a, b String) Int {
-	if a.length() != b.length() { return if a.length() < b.length() { - 1 } else { 1 } }
+	if a.length() != b.length() { return if a.length() < b.length() { -1 } else { 1 } }
 	return a.compare(b)
 }
 
@@ -1094,7 +1094,7 @@ fn magnitude_sum(a, b String, subtract Bool) String {
 	while i >= 0 or j >= 0 {
 		x := if i >= 0 { (left[i].parse_int() or 0) } else { 0 }
 		y := if j >= 0 { (right[j].parse_int() or 0) } else { 0 }
-		var digit = x + (if subtract { - y } else { y }) + carry
+		var digit = x + (if subtract { -y } else { y }) + carry
 		carry = 0
 
 		if digit < 0 {
@@ -1149,13 +1149,13 @@ fn decimal_order(exponent String, offset Int) String {
 fn order_compare(a, b String) Int {
 	an := a.starts_with("-")
 	bn := b.starts_with("-")
-	if an != bn { return if an { - 1 } else { 1 } }
+	if an != bn { return if an { -1 } else { 1 } }
 
 	comparison := magnitude_compare(
 		if an { a.view(1, a.length()).clone() } else { a.clone() },
 		if bn { b.view(1, b.length()).clone() } else { b.clone() },
 	)
-	return if an { - comparison } else { comparison }
+	return if an { -comparison } else { comparison }
 }
 
 fn number_digit(byte UInt8) Bool {
@@ -1236,16 +1236,16 @@ fn exact_number(text String) ExactNumber? {
 }
 
 fn number_compare(a, b ExactNumber) Int {
-	if a.negative != b.negative { return if a.negative { - 1 } else { 1 } }
+	if a.negative != b.negative { return if a.negative { -1 } else { 1 } }
 
 	az := a.first == a.end
 	bz := b.first == b.end
-	if az or bz { return if az == bz { 0 } else if az { - 1 } else { 1 } }
+	if az or bz { return if az == bz { 0 } else if az { -1 } else { 1 } }
 
 	var order = 0
 
 	if a.exponent == "0" and b.exponent == "0" {
-		order = if a.offset < b.offset { - 1 } else if a.offset > b.offset { 1 } else { 0 }
+		order = if a.offset < b.offset { -1 } else if a.offset > b.offset { 1 } else { 0 }
 	} else {
 		order = order_compare(
 			decimal_order(a.exponent, a.offset),
@@ -1254,7 +1254,7 @@ fn number_compare(a, b ExactNumber) Int {
 	}
 
 	if order == 0 { order = coefficient_compare(a, b) }
-	return if a.negative { - order } else { order }
+	return if a.negative { -order } else { order }
 }
 
 // Most unequal coefficients differ immediately. For a shared prefix, use the
@@ -1262,7 +1262,7 @@ fn number_compare(a, b ExactNumber) Int {
 fn coefficient_compare(a, b ExactNumber) Int {
 	x := a.coefficient.get(a.first)
 	y := b.coefficient.get(b.first)
-	if x != y { return if x < y { - 1 } else { 1 } }
+	if x != y { return if x < y { -1 } else { 1 } }
 
 	return coefficient_text(a).compare(coefficient_text(b))
 }
@@ -1377,7 +1377,7 @@ fn compare_values(left, right JsonValue) Int {
 		if integer != null {
 			other_integer := exact_integer(right_text)
 			if other_integer != null {
-				return if integer < other_integer { - 1 } else if integer > other_integer { 1 } else { 0 }
+				return if integer < other_integer { -1 } else if integer > other_integer { 1 } else { 0 }
 			}
 		}
 

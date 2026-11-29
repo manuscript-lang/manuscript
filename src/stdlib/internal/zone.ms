@@ -589,7 +589,7 @@ fn fixed_offset(text String) Int? {
 	if hours > 23 or minutes > 59 { return null }
 
 	seconds := hours * 3600 + minutes * 60
-	return if sign == 45 { - seconds } else { seconds }
+	return if sign == 45 { -seconds } else { seconds }
 }
 
 // An IANA zone from the bundled database; `windows/` entries are not zones.

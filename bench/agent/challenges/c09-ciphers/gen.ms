@@ -58,7 +58,7 @@ fn solve_line(line String) String {
 	if cipher != "caesar" and cipher != "vigenere" { return "error: bad cipher" }
 	if mode != "enc" and mode != "dec" { return "error: bad mode" }
 
-	sign := if mode == "enc" { 1 } else { - 1 }
+	sign := if mode == "enc" { 1 } else { -1 }
 
 	if cipher == "caesar" {
 		if not caesar_key(key) { return "error: bad key" }

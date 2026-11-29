@@ -26,8 +26,8 @@ export fn main() Int {
 			for x in 0..128 {
 				var neighbors = 0
 
-				for dy in - 1..2 {
-					for dx in - 1..2 {
+				for dy in -1..2 {
+					for dx in -1..2 {
 						if dx != 0 or dy != 0 {
 							index := ((y + dy + 128) % 128 * 128 + (x + dx + 128) % 128)
 							neighbors += cells[index]
