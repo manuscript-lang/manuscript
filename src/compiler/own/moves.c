@@ -611,15 +611,12 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
         ms_ty_kind(&pass->program->types, held) != MS_TY_FUNCTION) {
       MsStrBuild text = ms_strbuild_new();
       const MsSpan name = ms_names_span(pass->program->names, expr->u.sym);
-      ms_strbuild_append_text(&text, "cannot move `");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, "` out of the function: the caller keeps ownership of a var parameter");
+      ms_strbuild_printf(&text, "cannot move `%.*s` out of the function: the caller keeps ownership of a var parameter",
+                         (int)name.len, name.ptr);
       if (resource) {
         ms_strbuild_append_text(&text, " and closes it; a resource cannot be cloned, so change it in place");
       } else {
-        ms_strbuild_append_text(&text, "; return `");
-        ms_strbuild_append(&text, name);
-        ms_strbuild_append_text(&text, ".clone()` or change the value in place");
+        ms_strbuild_printf(&text, "; return `%.*s.clone()` or change the value in place", (int)name.len, name.ptr);
       }
       ms_check_report(pass->program, pass->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
       return;
@@ -884,8 +881,10 @@ static void note_var(void *ctx, const MsStmt *stmt) {
     } else if (stmt->u.branch.is_mutable && stmt->u.branch.binding->kind == MS_P_NAME &&
                ms_own_probe_parts(pass->program, pass->facts, stmt, &probe, &probe_key)) {
       ms_binding_list_push(&pass->borrowed, stmt->u.branch.binding->id);
-    } else if (!stmt->u.branch.is_mutable && c->kind == MS_E_NAME && mark_last_use(pass, c) && stmt->u.branch.binding->kind == MS_P_NAME) {
-      ms_binding_list_push(&pass->owners, stmt->u.branch.binding->id); /* the payload leaves the name whole */
+    } else if (!stmt->u.branch.is_mutable && c->kind == MS_E_NAME && mark_last_use(pass, c)) {
+      if (stmt->u.branch.binding->kind == MS_P_NAME) { ms_binding_list_push(&pass->owners, stmt->u.branch.binding->id); } /* the payload leaves the name whole */
+    } else if (!stmt->u.branch.is_mutable && (call_borrows_place(pass, c, true) || c->kind == MS_E_NAME || c->kind == MS_E_MEMBER || c->kind == MS_E_INDEX)) {
+      note_pattern_view(pass, stmt->u.branch.binding);
     }
     if (c->kind == MS_E_NAME && !ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, c->id))) { ms_binding_list_push(&pass->reads, c->id); }
   }

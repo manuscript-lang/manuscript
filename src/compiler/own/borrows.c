@@ -605,6 +605,24 @@ static void note_call_keeps(Borrows *pass, const MsExpr *call) {
   }
 }
 
+static bool match_names_places(const Borrows *pass, const MsExpr *expr) {
+  bool yields = false;
+  for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
+    const MsArm *arm = expr->u.match.arms.ptr[i];
+    if (arm->value == NULL) {
+      if (arm->body.len == 0 || arm->body.ptr[arm->body.len - 1]->kind != MS_S_RETURN) { return false; }
+      continue;
+    }
+    const MsExprKind k = (MsExprKind)arm->value->kind;
+    const bool lit = k == MS_E_TEXT && (arm->value->u.text.len == 0 || (arm->value->u.text.len == 1 && arm->value->u.text.ptr[0].expr == NULL));
+    if (arm->body.len != 0 || (k != MS_E_NAME && k != MS_E_MEMBER && !lit) || ms_facts_use(pass->facts, arm->value->id) == MS_USE_MOVE) {
+      return false;
+    }
+    yields = true;
+  }
+  return yields;
+}
+
 static void note_keeps(Borrows *pass, const MsExpr *expr) {
   if (expr->kind == MS_E_CALL) {
     note_call_keeps(pass, expr);
@@ -616,6 +634,10 @@ static void note_keeps(Borrows *pass, const MsExpr *expr) {
     for (uint32_t index = 0; index < expr->u.map.len; index++) {
       note_keep(pass, expr->u.map.ptr[index].key);
       note_keep(pass, expr->u.map.ptr[index].value);
+    }
+  } else if (expr->kind == MS_E_MATCH && ms_facts_type(pass->facts, expr->id) != MS_TY_NONE && !match_names_places(pass, expr)) {
+    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
+      if (expr->u.match.arms.ptr[i]->value != NULL) { note_keep(pass, expr->u.match.arms.ptr[i]->value); }
     }
   }
 }
@@ -655,13 +677,10 @@ bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild
   const MsTy ty = ms_facts_type(pass->facts, value->id);
   const MsNativeGet get = ty == MS_TY_NONE ? MS_NATIVE_GET_NONE : ms_own_native_get(pass->program, pass->facts, value);
   if (!pass->ref_result && returned_view(pass, value, &local)) { /* a `&` result may be a view: result borrows check it */
-    ms_strbuild_append_text(text, "cannot return a view of `");
-    ms_strbuild_append(text, ms_names_span(names, local));
-    ms_strbuild_append_text(text, "`: a returned `");
-    ms_strbuild_append_text(text, ms_ty_is(&pass->program->types, ty, MS_BUILTIN_Bytes) ? "Bytes" : "String");
-    ms_strbuild_append_text(text, "` is owned and a view only borrows `");
-    ms_strbuild_append(text, ms_names_span(names, local));
-    ms_strbuild_append_text(text, "`; copy it with `.clone()` after the view");
+    const MsSpan name = ms_names_span(names, local);
+    const char *kind = ms_ty_is(&pass->program->types, ty, MS_BUILTIN_Bytes) ? "Bytes" : "String";
+    ms_strbuild_printf(text, "cannot return a view of `%.*s`: a returned `%s` is owned and a view only borrows `%.*s`; copy it with `.clone()` after the view",
+                       (int)name.len, name.ptr, kind, (int)name.len, name.ptr);
     return true;
   }
   if (!pass->ref_result && value->kind == MS_E_CALL && value->u.call.callee->kind == MS_E_MEMBER &&
@@ -739,15 +758,9 @@ static void note_loop(Borrows *pass, const MsStmt *stmt) {
   if (stmt->u.each.body.len == 0 || ref == NULL || ref->kind != MS_REF_LOCAL || !origin_of_arg(pass, iter, &source)) {
     return;
   }
-  Borrow borrow = {.binding = ref->local, .name = stmt->u.each.name, .at = stmt->pos, .after = iter->end.offset,
-                   .root = source.root, .place = source.place, .parts = source.parts, .loop = true};
-  push_borrow(pass, borrow, false);
-  for (size_t index = 0; index < pass->extra.len; index++) {
-    borrow.root = pass->extra.ptr[index].root;
-    borrow.place = pass->extra.ptr[index].place;
-    borrow.parts = pass->extra.ptr[index].parts;
-    push_borrow(pass, borrow, false);
-  }
+  const Borrow borrow = {.binding = ref->local, .name = stmt->u.each.name, .at = stmt->pos, .after = iter->end.offset,
+                         .root = source.root, .place = source.place, .parts = source.parts, .loop = true};
+  push_source_borrows(pass, borrow, &source);
   /* the next round reads the source again: the loop uses its variable's borrow until the body's end */
   use_list_push(&pass->uses, (Use){.binding = ref->local, .offset = body_end(pass, stmt->u.each.body), .loop = stmt->pos.offset + 1});
 }
