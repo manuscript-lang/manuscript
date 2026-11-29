@@ -1,4 +1,4 @@
-// conform: tags=collections,tier-core
+// conform: tags=lists,tier-core
 // conform: phase=check
 // An empty `[]` or `{}` is a list or a map whatever the annotation says; an empty Set is `Set[T]()`.
 fn main() Void {
