@@ -4,7 +4,9 @@
  * comparator from being inlined. When the comparator is a closure the module already knows, the
  * call to `msrt_list_sorted` is replaced by a copy of the list and a call to a generated
  * driftsort (opt_sortgen_drift.c) that calls the closure's code directly, so the backend can
- * inline it into the sort loops. A comparator that is plainly `a < b` or `b < a` on `Int`s becomes
+ * inline it into the sort loops. `msrt_list_sort_in_place` (`xs.sort()`) becomes the same
+ * driftsort of the list in its slot (plain data) or of a shadow committed back when the sort
+ * finishes (elements that own memory). A comparator that is plainly `a < b` or `b < a` on `Int`s becomes
  * the runtime's integer sort, and `a - b` the runtime's sort by difference.
  *
  * The generated sort is stable, like the runtime's, which is its whole contract: equal elements
@@ -358,7 +360,7 @@ static void sg_rewrite_plain(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii,
 
 /* The runtime functions that copy a list's slots bitwise and free that copy, declared from the sort
  * call's extern `sort_ext`. */
-static void sg_shadow_externs(MirModule *m, uint32_t sort_ext, uint32_t *shadow, uint32_t *free) {
+static void sg_shadow_externs(MirModule *m, uint32_t sort_ext, MirTy list, uint32_t *shadow, uint32_t *free) {
   MirExtern def = m->externs.ptr[sort_ext];
   def.name = mir_name(m, ms_span_of_text("msrt_list_shadow"));
   def.role = MR_RAW_SLOTS;
@@ -366,7 +368,11 @@ static void sg_shadow_externs(MirModule *m, uint32_t sort_ext, uint32_t *shadow,
   def.leaf = true;
   /* The copy holds the list's elements by address: the list must outlive every use of it (`lastuse`). */
   def.fresh = false;
-  const MirTy list = def.params[0].ty;
+  MirParam *params = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, 2);
+  params[0] = (MirParam){list, MM_BORROW};
+  params[1] = def.params[1];
+  def.params = params;
+  def.ret = list;
   MirParam moved = {list, MM_MOVE};
   /* The runtime releases the scratch buffer, so the call consumes the owned list value. */
   MirExtern release = {0};
@@ -468,13 +474,72 @@ static void sg_rewrite(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, uint3
   }
 }
 
+/* Rewrites the runtime in-place sort of plain-data elements: the list is read from its slot and its
+ * slots are sorted where they are, by the integer sort (`int_ext`, when not MIR_NONE) or by the
+ * generated `sort` with a scratch copy. */
+static void sg_rewrite_in_place(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, uint32_t sort, uint32_t int_ext,
+               bool desc, MirTy elem, bool captures) {
+  const MirInst call = f->blocks.ptr[bi].insts.ptr[ii];
+  const MirTy list_ty = mir_ty_list(m, elem);
+  SgEmit s = {m, f, NULL, 0, 0, call.loc};
+  const MirValue list = sg_push(&s, MOP_Load, &call.args[0], 1, (MirImm){.tag = MI_TY, .a = list_ty}, list_ty);
+  if (int_ext != MIR_NONE) {
+    const MirValue flag = sg_push(&s, MOP_IConst, NULL, 0, sg_int_imm(desc ? 1 : 0), MIR_INT);
+    const MirValue run_args[2] = {list, flag};
+    (void)sg_push_to(&s, MOP_CallRt, run_args, 2, sg_ext(int_ext), call.res);
+  } else {
+    const MirValue buf = sg_push(&s, MOP_Clone, &list, 1, (MirImm){0}, list_ty);
+    const MirValue len = sg_push(&s, MOP_ListLen, &list, 1, (MirImm){0}, MIR_INT);
+    const MirValue zero = sg_push(&s, MOP_IConst, NULL, 0, sg_int_imm(0), MIR_INT);
+    const MirValue env = sg_comparator_env(&s, call.args[3], elem, captures);
+    const MirValue run_args[5] = {buf, list, zero, len, env};
+    (void)sg_push_to(&s, MOP_Call, run_args, 5, (MirImm){.tag = MI_FUNC, .a = sort}, call.res);
+    (void)sg_push(&s, MOP_Drop, &buf, 1, (MirImm){0}, MIR_NONE);
+  }
+  sg_splice(&f->blocks.ptr[bi], ii, s.insts, s.n);
+}
+
+/* Rewrites the runtime in-place sort of elements that own memory: the generated sort permutes a
+ * shadow of the list (bitwise copies that own nothing), and `msrt_list_sort_commit` copies the sorted
+ * slots over the list's only when no comparator exited early, so an owner is never duplicated. */
+static void sg_rewrite_in_place_owned(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, uint32_t sort, MirTy elem,
+                                      bool captures) {
+  const MirInst call = f->blocks.ptr[bi].insts.ptr[ii];
+  const MirTy list_ty = mir_ty_list(m, elem);
+  uint32_t shadow = 0, free = 0;
+  sg_shadow_externs(m, call.imm.a, list_ty, &shadow, &free);
+  MirParam commit_params[3] = {{MIR_PTR, MM_BORROW}, {list_ty, MM_MOVE}, {MIR_PTR, MM_BORROW}};
+  MirExtern commit = {0};
+  commit.name = mir_name(m, ms_span_of_text("msrt_list_sort_commit"));
+  commit.params = commit_params;
+  commit.nparams = 3;
+  commit.ret = MIR_VOID;
+  commit.leaf = true;
+  const uint32_t commit_ext = mir_extern_intern(m, &commit);
+  SgEmit s = {m, f, NULL, 0, 0, call.loc};
+  const MirValue slot = call.args[0], desc = call.args[1];
+  const MirValue list = sg_push(&s, MOP_Load, &slot, 1, (MirImm){.tag = MI_TY, .a = list_ty}, list_ty);
+  const MirValue shadow_args[2] = {list, desc};
+  const MirValue items = sg_push(&s, MOP_CallRt, shadow_args, 2, sg_ext(shadow), list_ty);
+  const MirValue buf = sg_push(&s, MOP_CallRt, shadow_args, 2, sg_ext(shadow), list_ty);
+  const MirValue len = sg_push(&s, MOP_ListLen, &items, 1, (MirImm){0}, MIR_INT);
+  const MirValue zero = sg_push(&s, MOP_IConst, NULL, 0, sg_int_imm(0), MIR_INT);
+  const MirValue env = sg_comparator_env(&s, call.args[3], elem, captures);
+  const MirValue sort_args[5] = {buf, items, zero, len, env};
+  (void)sg_push(&s, MOP_Call, sort_args, 5, (MirImm){.tag = MI_FUNC, .a = sort}, MIR_VOID);
+  (void)sg_push(&s, MOP_CallRt, &buf, 1, sg_ext(free), MIR_VOID);
+  const MirValue commit_args[3] = {slot, items, desc};
+  (void)sg_push_to(&s, MOP_CallRt, commit_args, 3, sg_ext(commit_ext), call.res);
+  sg_splice(&f->blocks.ptr[bi], ii, s.insts, s.n);
+}
+
 /* ---- the pass ---- */
 
 /* A sort call to rewrite: where it is, its comparator closure code `g`, and its element type. */
 typedef struct SgSite {
   uint32_t block, index, g;
   MirTy elem;
-  bool captures;
+  bool captures, in_place; /* in place: the first operand is the address of the list's slot */
 } SgSite;
 
 /* What a function's values stand for: closures the module knows and specialised sort thunks. */
@@ -523,8 +588,8 @@ static uint32_t sg_find_sites(MsArena *arena, const MirModule *m, const MirFunc 
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
-      if (inst->op != MOP_CallRt || inst->nargs != 4 || inst->imm.tag != MI_EXT ||
-        m->externs.ptr[inst->imm.a].role != MR_LIST_SORTED) {
+      const MirRole role = inst->op == MOP_CallRt && inst->imm.tag == MI_EXT ? m->externs.ptr[inst->imm.a].role : MR_NONE;
+      if (inst->nargs != 4 || (role != MR_LIST_SORTED && role != MR_LIST_SORT_IN_PLACE)) {
         continue;
       }
       const uint32_t t = known->thunk[inst->args[2]], g = known->closure[inst->args[3]];
@@ -532,6 +597,7 @@ static uint32_t sg_find_sites(MsArena *arena, const MirModule *m, const MirFunc 
       if (t == MIR_NONE || g == MIR_NONE || !sg_word_elem(m, t, g, &elem)) {
         continue;
       }
+      const bool in_place = role == MR_LIST_SORT_IN_PLACE;
       if (n == cap) {
         const uint32_t next = cap ? cap * 2 : 8;
         SgSite *grown = MS_ARENA_NEW_ARRAY(arena, SgSite, next);
@@ -541,7 +607,7 @@ static uint32_t sg_find_sites(MsArena *arena, const MirModule *m, const MirFunc 
         sites = grown;
         cap = next;
       }
-      sites[n++] = (SgSite){b, i, g, elem, known->captures[inst->args[3]]};
+      sites[n++] = (SgSite){b, i, g, elem, known->captures[inst->args[3]], in_place};
     }
   }
   *out = sites;
@@ -549,9 +615,8 @@ static uint32_t sg_find_sites(MsArena *arena, const MirModule *m, const MirFunc 
 }
 
 /* Replaces the sort with the runtime's in-place integer sort. */
-static void sg_use_int_sort(MirModule *m, uint32_t fi, const SgSite *s, bool desc) {
-  const MirInst *call = &m->funcs.ptr[fi].blocks.ptr[s->block].insts.ptr[s->index];
-  MirParam params[2] = {{mir_value_ty(&m->funcs.ptr[fi], call->args[0]), MM_BORROW}, {MIR_INT, MM_BORROW}};
+static uint32_t sg_int_sort_ext(MirModule *m) {
+  MirParam params[2] = {{mir_ty_list(m, MIR_INT), MM_BORROW}, {MIR_INT, MM_BORROW}};
   MirExtern def = {0};
   def.name = mir_name(m, ms_span_of_text("msrt_list_sort_ints"));
   def.params = params;
@@ -559,8 +624,11 @@ static void sg_use_int_sort(MirModule *m, uint32_t fi, const SgSite *s, bool des
   def.ret = MIR_VOID;
   def.role = MR_LIST_SORT_INTS;
   def.leaf = true;
-  const uint32_t ext = mir_extern_intern(m, &def);
-  sg_rewrite_plain(m, &m->funcs.ptr[fi], s->block, s->index, ext, desc);
+  return mir_extern_intern(m, &def);
+}
+
+static void sg_use_int_sort(MirModule *m, uint32_t fi, const SgSite *s, bool desc) {
+  sg_rewrite_plain(m, &m->funcs.ptr[fi], s->block, s->index, sg_int_sort_ext(m), desc);
 }
 
 /* Replaces the sort with the runtime's sort by difference, which takes the direction as a flag. */
@@ -620,6 +688,18 @@ static uint32_t sg_drift_for(MsArena *arena, SgMade *made, MirModule *m, uint32_
 static void sg_rewrite_site(MsArena *arena, SgMade *made, MirModule *m, uint32_t fi,
               const SgSite *s) {
   bool desc = false;
+  if (s->in_place && mir_needs_drop(m, s->elem)) {
+    const uint32_t sort = sg_drift_for(arena, made, m, s->g, s->elem); /* adds functions: take `f` after */
+    sg_rewrite_in_place_owned(m, &m->funcs.ptr[fi], s->block, s->index, sort, s->elem, s->captures);
+    return;
+  }
+  if (s->in_place) {
+    const bool ints = s->elem == MIR_INT && sg_plain_int_order(arena, m, s->g, &desc);
+    const uint32_t sort = ints ? MIR_NONE : sg_drift_for(arena, made, m, s->g, s->elem);
+    sg_rewrite_in_place(m, &m->funcs.ptr[fi], s->block, s->index, sort, ints ? sg_int_sort_ext(m) : MIR_NONE, desc,
+                        s->elem, s->captures);
+    return;
+  }
   if (s->elem == MIR_INT && sg_plain_int_order(arena, m, s->g, &desc)) {
     sg_use_int_sort(m, fi, s, desc);
     return;
@@ -631,7 +711,8 @@ static void sg_rewrite_site(MsArena *arena, SgMade *made, MirModule *m, uint32_t
   const uint32_t sort = sg_drift_for(arena, made, m, s->g, s->elem);
   if (mir_needs_drop(m, s->elem)) {
     uint32_t shadow = 0, free = 0;
-    sg_shadow_externs(m, m->funcs.ptr[fi].blocks.ptr[s->block].insts.ptr[s->index].imm.a, &shadow, &free);
+    const MirInst *call = &m->funcs.ptr[fi].blocks.ptr[s->block].insts.ptr[s->index];
+    sg_shadow_externs(m, call->imm.a, mir_value_ty(&m->funcs.ptr[fi], call->res), &shadow, &free);
     sg_rewrite_owned(m, &m->funcs.ptr[fi], s->block, s->index, sort, s->elem, s->captures, shadow,
             free);
     return;
