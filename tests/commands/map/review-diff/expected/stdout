@@ -4,14 +4,14 @@ REVIEW OF A CHANGE
 Look here first
 
   1. parse_total  (new effect)  src/shapes.ms:20
-     Can now reach std.console.write, through parse_total -> perimeter -> @std/core.ms::print.
+     Can now reach std.console.write, through parse_total -> perimeter -> core.print.
      2 functions call it, directly or through other calls.
 
   2. perimeter  (new effect)  src/shapes.ms:28
      New.
-     Can now reach std.console.write, through perimeter -> @std/core.ms::print.
+     Can now reach std.console.write, through perimeter -> core.print.
      3 functions call it, directly or through other calls.
 
 Static analysis of checked source; tests were not run. Add --explain <n> for the evidence and callers behind change n.
 
-digest sha256:3bc7cb91ac6fa22eed16b6bafec76051ca348f9428d35ac97bcd7edf735508be
+digest sha256:e97476f34093fc65627e5e857394401cfc37acb61c4fd9c14eb350d0f1ab02e4

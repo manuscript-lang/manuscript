@@ -1,9 +1,9 @@
 flowchart TD
     n0["CALLS VIEW"]
     n1["main  [fn] src/main.ms:3"]
-    n2["@std/core.ms::print  effects: std.console.write"]
+    n2["core.print  effects: std.console.write"]
     n1 --> n2
-    n3["@std/os/env.ms::arguments  effects: std.env.read"]
+    n3["env.arguments  effects: std.env.read"]
     n1 --> n3
     n4["List[String].length"]
     n1 --> n4

@@ -11,7 +11,7 @@ flowchart TD
     n6["uses: Result[Int, Failure].get_or, Shape"]
     n2 --> n6
     n1 --> n2
-    n7["@std/core.ms::print  effects: std.console.write"]
+    n7["core.print  effects: std.console.write"]
     n1 --> n7
     n0 --> n1
     n8["main total  [test] src/main.ms:13"]
@@ -25,6 +25,6 @@ flowchart TD
     n13["uses: Result[Int, Failure].get_or, Shape"]
     n9 --> n13
     n8 --> n9
-    n14["@std/test/test.ms::expect_equal"]
+    n14["test.expect_equal"]
     n8 --> n14
     n0 --> n8

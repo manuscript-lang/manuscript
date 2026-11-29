@@ -5,11 +5,11 @@ CALLS VIEW: who each function calls; uses: lists standard and built-in calls
 |  |  |- read_number  [fn] src/shapes.ms:13
 |  |  |  `- uses: Failure, Result[Int, Failure], String.clone, String.parse_int
 |  |  `- uses: Result[Int, Failure].get_or, Shape
-|  `- @std/core.ms::print  effects: std.console.write
+|  `- core.print  effects: std.console.write
 `- main total  [test] src/main.ms:13
    |- parse_total  [fn] src/shapes.ms:20
    |  |- area  [fn] src/shapes.ms:9
    |  |- read_number  [fn] src/shapes.ms:13
    |  |  `- uses: Failure, Result[Int, Failure], String.clone, String.parse_int
    |  `- uses: Result[Int, Failure].get_or, Shape
-   `- @std/test/test.ms::expect_equal
+   `- test.expect_equal

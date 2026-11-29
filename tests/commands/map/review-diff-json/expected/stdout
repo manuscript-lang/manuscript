@@ -57,11 +57,11 @@
       "rows": [
         [
           "1",
-          "path: parse_total -\u003e perimeter -\u003e @std/core.ms::print | score: effect_reach +6, reach(2) +4, exported +3"
+          "path: parse_total -\u003e perimeter -\u003e core.print | score: effect_reach +6, reach(2) +4, exported +3"
         ],
         [
           "2",
-          "path: perimeter -\u003e @std/core.ms::print | score: added +1, effect_reach +6, reach(3) +4"
+          "path: perimeter -\u003e core.print | score: added +1, effect_reach +6, reach(3) +4"
         ]
       ]
     },
@@ -110,7 +110,7 @@
         "exported +3"
       ],
       "evidence": [
-        "path: parse_total -\u003e perimeter -\u003e @std/core.ms::print"
+        "path: parse_total -\u003e perimeter -\u003e core.print"
       ],
       "number": 1
     },
@@ -131,10 +131,10 @@
         "reach(3) +4"
       ],
       "evidence": [
-        "path: perimeter -\u003e @std/core.ms::print"
+        "path: perimeter -\u003e core.print"
       ],
       "number": 2
     }
   ],
-  "digest": "sha256:3bc7cb91ac6fa22eed16b6bafec76051ca348f9428d35ac97bcd7edf735508be"
+  "digest": "sha256:e97476f34093fc65627e5e857394401cfc37acb61c4fd9c14eb350d0f1ab02e4"
 }

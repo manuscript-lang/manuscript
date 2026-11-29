@@ -421,5 +421,15 @@ MsSpan ms_readable_id(MsArena *arena, MsSpan id) {
   if (ms_span_ends_with_text(file, "+source")) {
     file.len -= 7;
   }
-  return ms_message_format(arena, "%S::%S", file, ms_span_of(rest.ptr + second + 1, rest.len - second - 1));
+  /* "@std/os/fs.ms" reads as "fs": the module's file name, as code that imports it refers to it */
+  for (size_t i = file.len; i > 0; i--) {
+    if (file.ptr[i - 1] == '/') {
+      file = ms_span_of(file.ptr + i, file.len - i);
+      break;
+    }
+  }
+  if (ms_span_ends_with_text(file, ".ms")) {
+    file.len -= 3;
+  }
+  return ms_message_format(arena, "%S.%S", file, ms_span_of(rest.ptr + second + 1, rest.len - second - 1));
 }

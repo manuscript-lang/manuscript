@@ -274,7 +274,7 @@ static void data(MsArena *arena, const MsFactModel *model, const MsFindings *cha
   ms_strbuild_append_text(out, "],\"t\":");
   hints_json(arena, &ix, hints, out);
   if (changes != NULL) {
-    /* [entity index or -1 when removed, name, tier, what changed] */
+    /* [entity index or -1 when removed, name, tier, each change as a sentence, callers reached], ranked */
     ms_strbuild_append_text(out, ",\"x\":[");
     for (size_t i = 0; i < changes->len; i++) {
       const MsFinding *f = &changes->ptr[i];
@@ -285,7 +285,9 @@ static void data(MsArena *arena, const MsFactModel *model, const MsFindings *cha
       ms_strbuild_append_byte(out, ',');
       ms_json_string(out, f->tier);
       ms_strbuild_append_byte(out, ',');
-      strings(out, &f->changes);
+      strings(out, &f->said);
+      ms_strbuild_append_byte(out, ',');
+      number(out, f->reach);
       ms_strbuild_append_byte(out, ']');
     }
     ms_strbuild_append_byte(out, ']');

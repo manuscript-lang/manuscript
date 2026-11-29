@@ -198,7 +198,7 @@ static void finding_block(MsArena *arena, MsStrBuild *out, bool markdown, const 
   }
   if (f->reach > 0) {
     said_line(arena, out, markdown,
-              ms_message_format(arena, "%S call it, directly or through other calls.", counted(arena, f->reach, "function", "functions")));
+              ms_message_format(arena, "%S it, directly or through other calls.", counted(arena, f->reach, "function calls", "functions call")));
   }
 }
 

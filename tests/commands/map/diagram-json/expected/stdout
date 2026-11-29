@@ -102,7 +102,7 @@
             ]
           },
           {
-            "label": "@std/core.ms::print  effects: std.console.write",
+            "label": "core.print  effects: std.console.write",
             "kind": "effect",
             "reference": "@std/core.ms#fn#print",
             "file": "",
@@ -204,7 +204,7 @@
             ]
           },
           {
-            "label": "@std/test/test.ms::expect_equal",
+            "label": "test.expect_equal",
             "kind": "external",
             "reference": "@std/test/test.ms#fn#expect_equal",
             "file": "",
