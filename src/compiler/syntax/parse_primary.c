@@ -383,7 +383,15 @@ MS_NODISCARD static bool lambda_expression(Parser *p, MsToken t, LambdaForm form
   if (form == LAMBDA_ARROW) {
     /* `x => e`, `(a, b) => e`, `() => e`: the parameters have no `fn` and no types. */
     if (parse_take(p, MS_T_LParen)) {
-      ok = bare_lambda_parameters(p, &params, &destructured) && parse_need(p, MS_T_RParen);
+      ok = bare_lambda_parameters(p, &params, &destructured);
+      if (ok && parse_kind(p) == MS_T_Name) { /* `(x Int) => ...`: a type after a parameter name */
+        parse_fail(p, parse_peek(p),
+                   ms_span_of_text("a closure with parameter types is written with 'fn' and its result type: "
+                                   "fn(x Int) Int => x + 1; without 'fn', (x) => ... takes the types its context "
+                                   "gives"));
+        return false;
+      }
+      ok = ok && parse_need(p, MS_T_RParen);
     } else {
       ok = bare_lambda_parameters(p, &params, &destructured);
     }
