@@ -1,10 +1,9 @@
-/* runtime/std/http_h1.h: the HTTP/1.1 wire format of the server: request heads, body framing,
+/* runtime/std/http_h1.h: the HTTP/1.1 wire format of the server: request heads (on llhttp), body framing,
  * the incremental body decoder and the writers of status lines, fields and chunks. Everything works on byte
  * buffers and never touches a socket (http_h1.c, http_h1_body.c, http_h1_write.c).
  *
- * The head parser is strict (RFC 9112): line ends must be CRLF, no obsolete line folding, no control byte in a
- * field value, an ASCII target in one of the four forms. Any token is a method; empty lines before the request
- * line and repeated spaces between its parts are accepted, as most servers do. */
+ * The head parser is llhttp's strict one: line ends must be CRLF, no obsolete line folding, no invalid field
+ * bytes. Methods are llhttp's table, so an extension method is a 400. */
 #ifndef MS_RUNTIME_STD_HTTP_H1_H
 #define MS_RUNTIME_STD_HTTP_H1_H
 

@@ -37,6 +37,19 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_link_libraries(mimalloc-static PUBLIC rt)
 endif()
 
+# llhttp builds with its own CMakeLists.txt: the static library only. Its configure step writes libllhttp.pc into
+# the source tree; that file is ignored by git.
+set(LLHTTP_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(LLHTTP_BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
+add_subdirectory(${MS_TP}/llhttp EXCLUDE_FROM_ALL)
+set_target_properties(llhttp_static PROPERTIES SYSTEM ON)
+add_library(llhttp ALIAS llhttp_static)
+# llhttp scans header names and values with SSE4.2 when the compiler targets it (NEON on arm64 is always on): about 6%
+# of an eight-field request. x86-64 builds therefore need SSE4.2 (Nehalem, 2008, or later).
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+  target_compile_options(llhttp_static PRIVATE -msse4.2)
+endif()
+
 # PCRE2 builds with its own CMakeLists.txt: the 8-bit static library with Unicode properties and no JIT, no
 # pcre2grep or tests. Consumers define the code unit width themselves, which the target also exports.
 set(BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
