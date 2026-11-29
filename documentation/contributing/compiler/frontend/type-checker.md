@@ -27,13 +27,13 @@ Accept source per the [normative grammar](../../../core-language/basics/grammar.
 | Generic bounds | Check arity, invariant arguments, inference, nested application bounds, and generic bodies under declared assumptions |
 | Recursive types and specialization | Permit direct and mutual recursive data; reject expanding specialization of types, functions, and function values |
 | Equality and hashing | Derive only specified properties; reject Float or collection keys and ineligible components |
-| Explicit implementations | Match substituted names, labels, order, types exactly; check generic bodies; reject overlap ignoring bounds; enforce module-local extension visibility; require explicit contract views |
+| Interface implementations | Match substituted names, labels, parameter/receiver modes, and types by own methods; allow implicit contract views where shapes match |
 | Standard bindings | Resolve the intrinsic prelude and `@std` imports by canonical identity; check signatures and contract views. Passing values needs no sharing bound |
 | Public signatures | Reject internal nominal types leaking through exports |
 | Iteration | Lists, sets, maps and values implementing Iterator; iterable evaluated once; loop control only inside the current function's loops |
 | Result propagation | Recognize the canonical `Result`; `?` needs the same exact error type as the current function; never infer missing operand arguments backward |
 | String literals | Validate escapes and scalars, allow universal conversion, keep left-to-right evaluation |
 
-Rules derive from the [core language guide](../../../core-language/_index.md); fixtures are `tests/lang/cl-*.ms`. They fix observable inference and compatibility, not checker internals. A module-level `test` body follows `Result[Void, Error]` return rules, with normal completion succeeding; discovery and running are separate tooling contracts.
+Rules derive from the [core language guide](../../../core-language/_index.md); fixtures live under `tests/lang/` and `tests/diagnostics/`. They fix observable inference and compatibility, not checker internals. A module-level `test` body follows `Result[Void, Error]` return rules, with normal completion succeeding; discovery and running are separate tooling contracts.
 
 Type information feeds [typed IR](typed-ir.md) and [generated representations](../lowering/value-representations.md).

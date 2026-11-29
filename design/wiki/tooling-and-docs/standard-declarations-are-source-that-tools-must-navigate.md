@@ -4,7 +4,7 @@
 
 Decision: the user asked to keep standard type definitions in Manuscript so editor tooling can use them. `src/stdlib/*.ms` supplies public schemas and signatures; `extern fn` and `extern type` declarations name the native symbols and types. Generated documentation and navigation consume this source-backed contract.
 
-Verified: mixed modules keep checked source methods under `<module>+source`, which public module enumeration hides. API extraction must include those methods and preserve their receiver constraints; discovery regressions cover bounded methods, overloads and repeated implementation records.
+Verified: doc/API extraction (`src/tooling/guide.c`, `tools/docgen.ms`) reads receiver methods and declarations directly from `src/stdlib/*.ms` and preserves receiver type constraints and overloads alongside `extern fn` / `extern type` declarations.
 
 Apply when: adding standard APIs, changing their signatures, or extending hover/navigation/documentation.
 Evidence: [declaration ownership](../../../src/stdlib/core/intrinsics.ms); standard checking; documentation generator; [client](../../../extensions/vscode/extension.js); [client tests](../../../extensions/vscode/tests/extension.test.js).

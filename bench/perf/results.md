@@ -261,11 +261,11 @@ Median of 7 runs with alternating order; linux/amd64, four cores, Go 1.24.7, rus
 | builtin_length | 100000000 | 0.00 | 0.32 | 0.35 | 0.33 | 0.00x | 0.00x | 0.00x |
 | for_list | 100000000 | 0.52 | 1.06 | 0.30 | 0.51 | 0.49x | 1.75x | 1.02x |
 
-Release builds use LLVM (bundled `opt`/`llc`, `-O3`). Manuscript is faster than Go on 7 of 10 rows (method_call and builtin_length fold to constants), ties on map_put_get and is slower on string_append (1.4x) and read_line (1.2x). Against Rust with overflow checks it is slower on string_append (3.8x: a call per append against an inlined push), read_line (1.9x) and generic_call (1.2x), and level or ahead elsewhere; for_list is level with checks on. Whole-program kernels: see [`../kernels/README.md`](../kernels/README.md) and [`../competence/README.md`](../competence/README.md).
+Release builds use LLVM (bundled `opt`/`llc`, `-O3`). Manuscript is faster than Go on 7 of 10 rows (method_call and builtin_length fold to constants), ties on map_put_get and is slower on string_append (1.4x) and read_line (1.2x). Against Rust with overflow checks it is slower on string_append (3.8x: a call per append against an inlined push), read_line (1.9x) and generic_call (1.2x), and level or ahead elsewhere; for_list is level with checks on. Whole-program kernels: historical `kernels/README.md` and `competence/README.md` in git history.
 
 ### 2026-11-03, refcount removal
 
-`bench_read_line` now reads `lines(stdin())`. Min of three 15-run passes per binary, `d34af765` against `d6052382`: every row within 1.13x, including `int_eq`, which touches no object, so the spread is the VM's noise. Table in [refcount-removal-2026-11-03.md](../refcount-removal-2026-11-03.md).
+`bench_read_line` now reads `lines(stdin())`. Min of three 15-run passes per binary, `d34af765` against `d6052382`: every row within 1.13x, including `int_eq`, which touches no object, so the spread is the VM's noise. Table in `refcount-removal-2026-11-03.md` (in git history).
 
 ## workloads
 
@@ -283,7 +283,7 @@ expected output and `samples.json` (raw nanoseconds and input/output/binary hash
 A failed suite leaves no final `table.txt`; a pending table is incomplete evidence.
 Run the regression tests with
 `python3 -m unittest discover -s bench/perf/workloads -p test_measure.py`.
-The [2026-10-29 validation controls](validation-2026-10-29.md) record the failure
+The historical `validation-2026-10-29.md` notes (in git history) record the failure
 reproductions, release settings and paired native samples. Historical results
 below retain their original measurement method; this validation fix makes no
 generated-program speedup claim.
@@ -330,7 +330,7 @@ Manuscript is faster than Go on 8 of 10 programs and level on the ciphers; Go is
 
 ### 2026-11-03, refcount removal
 
-The reference solutions were ported from the removed `read_line`/`flush` API to `lines(stdin())` and `flush().wait()`. Min of two rounds of 5 on `d34af765` (refcounts, streams redesign) against `d6052382` (no refcounts): the ten programs read 0.94x to 1.09x with the Go and Rust columns moving as much, so no regression beyond noise. Table in [refcount-removal-2026-11-03.md](../refcount-removal-2026-11-03.md).
+The reference solutions were ported from the removed `read_line`/`flush` API to `lines(stdin())` and `flush().wait()`. Min of two rounds of 5 on `d34af765` (refcounts, streams redesign) against `d6052382` (no refcounts): the ten programs read 0.94x to 1.09x with the Go and Rust columns moving as much, so no regression beyond noise. Table in `refcount-removal-2026-11-03.md` (in git history).
 
 ### 2026-11-07, suite rebuilt after the streams change
 
@@ -611,7 +611,7 @@ What bounds the remaining gaps (callgrind, instruction counts):
 
 ### 2026-11-03, refcount removal
 
-`632c42ba` (refcounts) against `d6052382` (no refcounts), min of 5 rotating trials: `bytes_append` 1.6 to 1.1 ns (0.69x), `list_sort_int` 0.89x, `string_build_split_join_replace` 1.12x, the rest within 5%. Table in [refcount-removal-2026-11-03.md](../refcount-removal-2026-11-03.md).
+`632c42ba` (refcounts) against `d6052382` (no refcounts), min of 5 rotating trials: `bytes_append` 1.6 to 1.1 ns (0.69x), `list_sort_int` 0.89x, `string_build_split_join_replace` 1.12x, the rest within 5%. Table in `refcount-removal-2026-11-03.md` (in git history).
 
 ## json
 
@@ -971,7 +971,7 @@ Worker threads on tiny bodies (#1539): with free cores, two threads match or bea
 
 ### 2026-10-27: Rust baseline, equal cores
 
-`sh bench/perf/web/run.sh 4` on `90e401c4`, shared 4-CPU Linux VM, servers on 2 CPUs, load on the other 2. The earlier tables ran Manuscript on one worker against servers using both cores, which understated it by about 2x. Manuscript now runs two workers (`MS_THREADS`), and the hyper server in [`rust/`](rust) (two tokio workers, release with LTO) joins the comparison. Ranges cover both rounds.
+`sh bench/perf/web/run.sh 4` on `90e401c4`, shared 4-CPU Linux VM, servers on 2 CPUs, load on the other 2. The earlier tables ran Manuscript on one worker against servers using both cores, which understated it by about 2x. Manuscript now runs two workers (`MS_THREADS`), and the hyper server in [`web/rust/`](web/rust) (two tokio workers, release with LTO) joins the comparison. Ranges cover both rounds.
 
 | Measurement | Manuscript | hyper |
 | --- | ---: | ---: |
@@ -1029,7 +1029,7 @@ Two and four threads are at parity. One thread is about 10% slower on `/health` 
 
 ### 2026-11-03, refcount removal
 
-Same server source on the pre-change integration head `d34af765` and the no-refcount head `d6052382`, 5 s rounds: `/health` 157.6k/155.3k against 168.0k/174.2k req/s, `/io` 1,577/1,455 against 1,570/1,504, resident memory after load 93.5 MB against 89.4 MB, 2.54 system calls per request on both. No change beyond noise; the full tables, including the older `632c42ba` run, are in [refcount-removal-2026-11-03.md](../refcount-removal-2026-11-03.md).
+Same server source on the pre-change integration head `d34af765` and the no-refcount head `d6052382`, 5 s rounds: `/health` 157.6k/155.3k against 168.0k/174.2k req/s, `/io` 1,577/1,455 against 1,570/1,504, resident memory after load 93.5 MB against 89.4 MB, 2.54 system calls per request on both. No change beyond noise; the full tables, including the older `632c42ba` run, are in `refcount-removal-2026-11-03.md` (in git history).
 
 ### 2026-11-03, memory on the integration branch
 
@@ -1048,7 +1048,7 @@ Same server source on the pre-change integration head `d34af765` and the no-refc
 
 Revision `a460b7ef`, shared 4-CPU Linux VM, `/health` with 64 connections, 4 s, servers unpinned. Server CPU per request (user + system from `/proc/<pid>/stat`): Manuscript with 2 threads 15.1 µs (93k–104k req/s over two runs), hyper 12.3 µs (105k–114k req/s). System time is equal (about 8.5 µs); user time is 5.7 µs against 3.8 µs. The earlier 89k against 124k–143k came from a run where the servers shared cores with the load generator, and is not a stable gap.
 
-Resident memory after 64 `/io` connections, one serving thread: 8 MB after `/health`, 111 MB after `/io`, flat afterwards. Cause and rejected allocator changes: [wiki](../../../design/wiki/benchmarks-and-performance/freed-large-blocks-stay-resident-after-an-io-burst.md).
+Resident memory after 64 `/io` connections, one serving thread: 8 MB after `/health`, 111 MB after `/io`, flat afterwards (Rust-era large-block allocator cache and glibc `M_MMAP_THRESHOLD` notes at commit `48b25d38`).
 
 ### 2026-11-03, handler sweep and many connections
 
@@ -1106,7 +1106,7 @@ Still 2x behind Go: what remains is miniz_oxide's inflate (a raw, non-wrapping `
 
 Changes: `switch_away` called a non-blocking `epoll_wait` on every task switch while any task waited on a descriptor, so a batch of requests cost one `epoll_wait` each (`strace -c`: 16.9k `epoll_wait` for 16.2k requests; C: 393 for 25k). It now polls every 32 switches, and an empty queue still blocks in `reactor_wait`, which polls (1.5k for 23k requests). The request target's common case (no escapes, dot segments or doubled slashes) takes one pass and two allocations instead of eight. `Headers` shares its entries until written, so `HttpExchange.headers()` no longer copies every request header. `parse_request` starts with 32 header slots and retries with 256 only on a 431, instead of initializing 8 KiB per request.
 
-Still 1.4x behind C, all of it user time (3.1–3.7 µs against 0.5 µs). Callgrind with a small allocator reservation (the [wiki note](../../../design/wiki/benchmarks-and-performance/callgrind-needs-a-smaller-allocator-reservation.md)): 16k instructions per request, about 30 allocations (14% of instructions in `__rust_alloc` and `__rust_dealloc`), 18 `msrt_cleanup_push` calls per request (6%), one promise and one task per request, and three `String` clones for method, path and query. Those are the next cuts.
+Still 1.4x behind C, all of it user time (3.1–3.7 µs against 0.5 µs). Callgrind with a small allocator reservation: 16k instructions per request, about 30 allocations (14% of instructions in `__rust_alloc` and `__rust_dealloc`), 18 `msrt_cleanup_push` calls per request (6%), one promise and one task per request, and three `String` clones for method, path and query. Those are the next cuts.
 
 ### 2026-11-12, serving workers on every thread
 

@@ -10,24 +10,31 @@ domains:
       - "tests/diagnostics/**"
   - id: compiler
     file: compiler/index.md
-    topics: [checking, lowering, MIR, Cranelift, build, module loading, fault sites, compile-time scaling]
+    topics: [checking, lowering, MIR, LLVM, Cranelift, build, module loading, fault sites, compile-time scaling]
     paths:
+      - "src/base/**"
+      - "src/compiler/project/**"
+      - "src/compiler/natives/**"
       - "src/compiler/check/**"
-      - "src/compiler/mir/**"
-      - "src/compiler/lower/**"
-      - "src/compiler/emit/**"
-      - "src/cli/**"
-      - "src/compiler/link/**"
       - "src/compiler/own/**"
+      - "src/compiler/lower/**"
+      - "src/compiler/mir/**"
       - "src/compiler/opt/**"
+      - "src/compiler/emit/**"
+      - "src/compiler/emit_cl/**"
+      - "src/compiler/link/**"
+      - "src/cli/**"
       - "documentation/contributing/compiler/**"
   - id: runtime
     file: runtime/index.md
     topics: [cancellation, cleanup, resources, networking, native APIs, standard library]
     paths:
       - "src/runtime/core/**"
-      - "src/abi/**"
+      - "src/runtime/io/**"
+      - "src/runtime/sys/**"
       - "src/runtime/std/**"
+      - "src/runtime/entry/**"
+      - "src/abi/**"
       - "src/stdlib/**"
       - "documentation/core-language/cleanup/**"
       - "documentation/core-language/types/references.md"
@@ -49,16 +56,17 @@ domains:
     topics: [repository cleanup, publication, CI, releases, repo checks]
     paths:
       - "tools/**"
-      - "toolchain/**"
+      - "cmake/**"
+      - "src/lint/**"
+      - "design/proposals/**"
       - ".github/workflows/**"
       - "documentation/developer-tooling/implementation.md"
       - "documentation/contributing/**"
-      - "tools/repo-check.ms"
       - "CMakeLists.txt"
       - "Makefile"
   - id: stdlib-design
     file: stdlib-design/index.md
-    topics: [stdlib API shape, failure modes, Result and Error, write and write_bytes, Set construction, module consolidation]
+    topics: [stdlib API shape, failure modes, naming, ownership, module design]
     paths:
       - "src/stdlib/**"
       - "tests/lang/stdlib/**"
@@ -70,13 +78,6 @@ domains:
       - "tools/conform-run.ms"
   - id: benchmarks-and-performance
     file: benchmarks-and-performance/index.md
-    topics: [performance benchmarks, ns/op, profiling guide]
+    topics: [performance benchmarks, methodology, profiling guide]
     paths:
-      - "bench/perf/**"
-      - "bench/agent/**"
       - "bench/**"
-  - id: llvm-langref
-    file: llvm-langref/index.md
-    topics: [LLVM IR, language reference, instructions, intrinsics, attributes, metadata, direct LLVM emission]
-    paths:
-      - "src/compiler/emit/**"

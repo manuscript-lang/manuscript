@@ -2,8 +2,8 @@
 
 # Module-level constants are use-site evaluations, not stored values
 
-Decision: Chinmay approved top-level `NAME := <constant expression>` (originally spelled `let NAME[: T] = ...`) in the #332 thread after the ban was found to have no recorded rationale; the gains of the ban were no module initialization order, no startup side effects, and no shared module state. Constants keep those gains: a use evaluates the initializer, so list and map constants are fresh per use.
+Decision: Chinmay approved top-level `NAME := <constant expression>` (or `NAME T := <constant expression>`) so modules have no initialization order, no startup side effects, and no shared module state. Each use evaluates the initializer, so list and map constants produce fresh instances per use.
 
-Apply when: changing top-level declarations, name resolution of module symbols, or the formatter's blank-line rules.
-Evidence: [constants rules](../../../documentation/core-language/modules/declarations.md#constants), constant checking, and [constants fixture](../../../tests/lang/lists/constants.ms).
-Verify: `ms run` on a module using an exported constant from another module, a local `:=` shadowing a constant, and `A()` on a constant rejected.
+Apply when: changing top-level declarations, module symbol resolution, or formatter blank-line rules.
+Evidence: [constants rules](../../../documentation/core-language/modules/declarations.md#constants), [constants fixture](../../../tests/lang/lists/constants.ms).
+Verify: `ms run` on a module importing an exported constant from another module, local `:=` shadowing, and `A()` on a constant rejected.

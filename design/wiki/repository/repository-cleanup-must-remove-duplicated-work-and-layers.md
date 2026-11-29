@@ -2,8 +2,8 @@
 
 # Repository cleanup must remove duplicated work and layers
 
-Decision: codebase cleanup should make the implementation easy to follow, with clear layer boundaries and one implementation of each shared behavior. Reorganizing files alone does not satisfy it: remove duplicated behavior and avoidable work before adding abstractions. Use the [simplify workflow](../../../skills/simplify/SKILL.md) to apply this preference while preserving behavior unless a change is requested.
+Decision: codebase cleanup should make the implementation easy to follow, with clear layer boundaries (`src/layers.txt`) and one implementation of each shared behavior. Reorganizing files alone does not satisfy it: remove duplicated behavior and avoidable work before adding abstractions. Use [simplify](../../../skills/simplify/SKILL.md) while preserving behavior unless a change is requested.
 
-Apply when: organizing crates, extracting helpers, or adding another frontend/tooling pass.
-Evidence: shared traversal, lint passes, [architecture](../../../documentation/contributing/architecture.md). The user message in "Organize repository layers" (chat `01a13b64-d01d-73d8-b318-7438b9ab402d`) establishes the preference.
-Verify: identify the duplicate traversal, query, serialization, or forwarding path that disappears. Preserve source-level checking, default evaluation, module identity, and conformance; a smaller file tree alone is not evidence of simplification.
+Apply when: reorganizing layers, extracting helpers, or adding another frontend/tooling pass.
+Evidence: shared traversal, `ms_lint`, [architecture](../../../documentation/contributing/architecture.md).
+Verify: identify the duplicate traversal, query, serialization, or forwarding path that disappears; preserve checking, default evaluation, module identity, and conformance.

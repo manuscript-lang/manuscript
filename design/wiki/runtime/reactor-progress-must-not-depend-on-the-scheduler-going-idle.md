@@ -2,7 +2,7 @@
 
 # Reactor progress must not depend on the scheduler going idle
 
-Verified: tasks that keep each other ready through channels or yields can prevent `reactor_wait`
+Verified: tasks that keep each other ready through pipes or yields can prevent `reactor_wait`
 from running indefinitely. Checking only task kill deadlines at switches still starves sleep and
 park timers, readable descriptors, remote completion posts, and pending isolate cancellation.
 Service those events at switches too, without blocking; skip clock and poll calls when there

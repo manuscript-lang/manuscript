@@ -10,7 +10,7 @@ cmake --build --preset debug
 ctest --preset debug
 ```
 
-Presets: `debug` (-O0), `ci` (-O2 with frame pointers; CI builds and replays the corpus with it, about 4x faster per `ms` process than `debug`), `release`, `sanitize`. Ninja on every platform; clang is the compiler.
+Presets: `debug` (-O0), `ci` (-O2 with frame pointers; CI builds and replays the corpus with it, about 4x faster per `ms` process than `debug`), `stats` (`ci` plus `MS_STATS` runtime counters), `release`, `sanitize`. Ninja on every platform; clang is the compiler.
 
 Build output goes to `.artifacts/build/<preset>`. Generated files never go into `src/`.
 
@@ -20,14 +20,15 @@ Build output goes to `.artifacts/build/<preset>`. Generated files never go into 
 | --- | --- | --- |
 | `base/` | L1 | Safe wrappers, values, arena, status, file, path, json. libc only. |
 | `abi/` | L1 | Layouts, symbol names, fault kinds. Read by compiler and runtime. |
-| `runtime/` | L1 | `sys`, `core`, `io`, `net`, `std`. |
-| `compiler/` | L2 to L4 | `syntax project check own lower mir opt emit link`. Depends on `base` and `abi` only. |
+| `runtime/` | L1 | `sys`, `core`, `io`, `net`, `std`, `entry`. |
+| `compiler/` | L2 to L4 | `syntax project natives check own lower mir opt emit emit_cl link`. Depends on `base` and `abi` only. |
+| `tooling/` | L5 | Lint, review, diagram, `ms search`, docgen input, guide pages. |
 | `lsp/` | L5 | The language server behind `ms lsp`. |
 | `cli/` | L5 | The thin `ms` entry point. |
-| `lint/` | L0 | `ms_lint`. |
+| `lint/` | L0 | `ms_lint` (enforces `src/layers.txt`). |
 | `third_party/` | L1 | Vendored libraries and `c-libs.lock`. |
 
-`OWNERS` names the owner of each layer. Nobody edits another layer.
+`src/OWNERS` lists layer ownership and `src/layers.txt` defines allowed downward includes.
 
 ## Adding a module
 
