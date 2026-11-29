@@ -119,6 +119,11 @@ static void report_vc(VerifyCtx *ctx, const MsVerifyVc *vc, MsSpan verdict, cons
     return;
   }
   ctx->unverified_count++;
+  ms_verify_add(ctx, "MSV009", vc->file, vc->pos,
+                ms_message_format(ctx->arena,
+                                  "%S could not be verified (solver returned `%S`); simplify the property or split into smaller lemmas",
+                                  vc->label, verdict),
+                true);
 }
 
 static bool has_path_sep(MsSpan path) {
@@ -139,6 +144,11 @@ void ms_verify_execute_z3(VerifyCtx *ctx, MsSpan script, const MsVerifyVc *vcs, 
   if (!found) {
     ctx->solver_available = false;
     ctx->unverified_count += vc_count;
+    ms_verify_add(ctx, "MSV009", vcs[0].file, vcs[0].pos,
+                  ms_message_format(ctx->arena,
+                                    "static verification requires `z3`, but `%S` was not found; reinstall ms or set MS_Z3",
+                                    z3),
+                  true);
     return;
   }
   ctx->solver_available = true;
@@ -147,6 +157,8 @@ void ms_verify_execute_z3(VerifyCtx *ctx, MsSpan script, const MsVerifyVc *vcs, 
   if (!ms_dir_make_temp(ms_string_span(&tmp_root), ms_span_of_text("ms-verify-"), &dir)) {
     ms_string_release(&tmp_root);
     ctx->unverified_count += vc_count;
+    ms_verify_add(ctx, "MSV009", vcs[0].file, vcs[0].pos,
+                  ms_span_of_text("static verification could not create a temporary directory for z3"), true);
     return;
   }
   ms_string_release(&tmp_root);
@@ -200,14 +212,15 @@ void ms_verify_execute_z3(VerifyCtx *ctx, MsSpan script, const MsVerifyVc *vcs, 
         }
         ms_bytes_free(&out_bytes);
       }
-      if (answered < vc_count) {
-        ctx->unverified_count += (vc_count - answered);
-      }
-      if (solver_error && answered == 0) {
-        ctx->unverified_count += vc_count;
+      if (answered < vc_count || (solver_error && answered == 0)) {
+        ctx->unverified_count += (answered < vc_count ? vc_count - answered : vc_count);
+        ms_verify_add(ctx, "MSV009", vcs[0].file, vcs[0].pos,
+                      ms_span_of_text("z3 exited without answering all verification conditions"), true);
       }
     } else {
       ctx->unverified_count += vc_count;
+      ms_verify_add(ctx, "MSV009", vcs[0].file, vcs[0].pos,
+                    ms_message_format(ctx->arena, "failed to launch `%S` for static verification", z3), true);
     }
   }
 

@@ -11,6 +11,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 include(MsTarget)
 include(MsSysroot)
 include(MsLld)
+include(MsZ3)
 
 # Program links use lld without libgcc or compiler-rt, so no archive may call the out-of-line atomic helpers
 # (`__aarch64_swp8_relax` and friends) that clang uses on Linux arm64 by default.

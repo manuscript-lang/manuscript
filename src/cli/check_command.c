@@ -255,7 +255,7 @@ static void check_input(MsArena *arena, const CheckSelection *selection, const C
     MsStrBuild z3_root = ms_strbuild_new();
     MsStrBuild z3_installed = ms_strbuild_new();
     MsString z3_env = ms_string_empty();
-    MsSpan z3_path = ms_span_of_text("z3");
+    MsSpan z3_path = ms_span_of_text(MS_BUILD_Z3);
     if (ms_install_root(&z3_root)) {
       ms_install_tool(ms_strbuild_span(&z3_root), "z3", &z3_installed);
       z3_path = ms_strbuild_span(&z3_installed);

@@ -1,0 +1,37 @@
+<DIR>/main.ms:45:5: verify: `prove(...)` in verify "unsupported constructs fail loudly" could not be verified (uses an unsupported construct such as loops, floats, or collections); simplify or test it with `test`
+    |
+ 45 |     prove(loopy(3) == 99)
+    |     ^
+<DIR>/main.ms:46:5: verify: `prove(...)` in verify "unsupported constructs fail loudly" could not be verified (uses an unsupported construct such as loops, floats, or collections); simplify or test it with `test`
+    |
+ 46 |     prove(1.5 > 2.0)
+    |     ^
+<DIR>/main.ms:48:5: verify: `prove(...)` in verify "unsupported constructs fail loudly" could not be verified (uses an unsupported construct such as loops, floats, or collections); simplify or test it with `test`
+    |
+ 48 |     prove(xs.length() == 7)
+    |     ^
+<DIR>/main.ms:15:16: verify: `Counter.invariant()` on exit of `Counter.dec` can fail (counterexample: self.n = 0); strengthen guards or fix the logic
+    |
+ 15 | fn var Counter.dec() Void {
+    |                ^
+<DIR>/main.ms:27:1: verify: verify "vacuous assumptions" is vacuously unsatisfiable (contradictory assumptions); relax `require` or `invariant`
+    |
+ 27 | verify "vacuous assumptions" {
+    | ^
+<DIR>/main.ms:36:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0); strengthen guards or fix the logic
+    |
+ 36 |     prove(c.n == 1)
+    |     ^
+<DIR>/main.ms:39:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
+    |
+ 39 |     prove(s + "x" == s)
+    |     ^
+<DIR>/main.ms:40:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
+    |
+ 40 |     prove("a" + "b" == "b")
+    |     ^
+<DIR>/main.ms:41:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
+    |
+ 41 |     prove("zzz" < "aaa")
+    |     ^
+9 errors; fix them and re-run

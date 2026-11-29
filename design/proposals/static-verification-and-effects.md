@@ -1,15 +1,15 @@
 # Complete Effects and Static Verification
 
-* Status: **Accepted** (2026-11-29, checked at `21434234`; Stages 1–3 core and `ms map --view spec` implemented; skeptical review flagged soundness bugs in `require` inlining, `?` returns, silent skips, `MSV005` non-`self` writes, Z3 error handling, and doc drift — all fixed before merge)
+* Status: **Proposed** (2026-11-29, PR #7257; Stages 1–3 core, pinned `z3-bundle` via `cmake/toolchain/z3.lock`, and `ms map --view spec` implemented)
 * Authors: Manuscript contributors
-* Implementation: Stages 1–3 core (`src/compiler/check/`, `src/compiler/verify/`, `src/stdlib/test/verify.ms`, `src/tooling/`, `src/cli/`)
-* Direction: Owner-approved (2026-11-28/29): minimize new syntax by reusing existing constructs; parameterless `verify "name" { ... }` blocks (mirroring `test`) with `given`, `require`, `prove` in `@std/test/verify.ms`; zero runtime cost for `verify`/`invariant`/`transition`; defer VC caching and bundled Z3 pinning to follow-up efforts.
+* Implementation: PR #7257 (`src/compiler/check/`, `src/compiler/verify/`, `src/stdlib/test/verify.ms`, `cmake/MsZ3.cmake`, `cmake/toolchain/z3.lock`, `src/tooling/`, `src/cli/`)
+* Direction: Owner-approved (2026-11-28/29): minimize new syntax by reusing existing constructs; parameterless `verify "name" { ... }` blocks (mirroring `test`) with `given`, `require`, `prove` in `@std/test/verify.ms`; self-contained pinned Z3 binary (`manuscript-lang/z3-bundle`) adhering to glibc 2.28 / macOS 12.0 / static MSVC CRT floors; defer VC caching to its own effort.
 
 ## Summary
 
 - Problem: Manuscript's effects check (`MSL116`) misses package caps, caller defaults, generic methods, implicit trait dispatch, user `extern fn` calls, and directive validation, and Manuscript has no static verification for data invariants, state-machine transitions, or symbolic properties.
-- Change: Complete and harden effects + 3-tier purity (Stage 1), add parameterless `verify "name" { ... }` blocks, `@std/test/verify.ms` (`given`, `require`, `prove`), `fn T.invariant() Bool`, `fn T.transition(next T) Bool`, static structural/purity rules (`MSV001`–`MSV006`), child Z3 SMT verification (`MSV007`–`MSV008`), and `ms map --view spec`. Follow-up PRs cover pinned Z3 bundling (`cmake/toolchain/z3.lock`), a fast C pre-solver, constructor invariant checks, `VERIFY` review diffs, and VC caching.
-- Decision requested: None for this PR (follow-up PR will request approval for `cmake/toolchain/z3.lock`).
+- Change: Complete and harden effects + 3-tier purity (Stage 1), add parameterless `verify "name" { ... }` blocks, `@std/test/verify.ms` (`given`, `require`, `prove`), `fn T.invariant() Bool`, `fn T.transition(next T) Bool`, static structural/purity rules (`MSV001`–`MSV006`), pinned child Z3 SMT verification (`MSV007`–`MSV009`, `cmake/toolchain/z3.lock`, `cmake/MsZ3.cmake`, `MsPackage.cmake`), and `ms map --view spec`. Follow-up PRs cover a fast C pre-solver, constructor invariant checks, `VERIFY` review diffs, and VC caching.
+- Decision requested: Review and merge PR #7257.
 
 ## Motivation
 

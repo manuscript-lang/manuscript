@@ -9,7 +9,7 @@ ms_executable(ms cli
     explain_command.c
   LINK ms_base ms_syntax ms_project ms_check ms_verify ms_own ms_lower ms_mir ms_opt ms_emit ms_link ms_tooling ms_lsp ms_std_text)
 file(STRINGS ${CMAKE_SOURCE_DIR}/.msversion MS_VERSION_TEXT LIMIT_COUNT 1)
-target_compile_definitions(ms PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
+target_compile_definitions(ms PRIVATE MS_VERSION="${MS_VERSION_TEXT}" MS_BUILD_Z3="${MS_Z3_BIN}")
 
 set(MS_MINGW_DIR "" CACHE PATH "llvm-mingw root for Windows links (default: the compiler's own prefix)")
 include(MsRuntimePackage)

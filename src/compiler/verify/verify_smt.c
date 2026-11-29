@@ -23,7 +23,6 @@ typedef struct Binding {
 MS_LIST_DEFINE(BindingList, binding_list, Binding)
 MS_LIST_DEFINE(ModelList, model_list, MsVerifyModelVar)
 MS_LIST_DEFINE(VcList, vc_list, MsVerifyVc)
-MS_LIST_DEFINE(StrLitList, str_lit_list, MsSpan)
 
 typedef struct SmtEnv {
   VerifyCtx *ctx;
@@ -31,7 +30,6 @@ typedef struct SmtEnv {
   VcList vcs;
   ModelList models; /* symbolic variables in current scope for counterexamples */
   BindingList locals;
-  StrLitList str_lits;
   uint32_t module;
   uint32_t sym_id;
   uint32_t call_depth;
@@ -48,6 +46,49 @@ typedef struct SmtEnv {
 
 static MsSpan smt_lit(const char *s) {
   return ms_span_of_text(s);
+}
+
+static void report_unverified(SmtEnv *e, MsName file, MsPos pos, MsSpan label) {
+  e->ctx->unverified_count++;
+  ms_verify_add(e->ctx, "MSV009", file, pos,
+                ms_message_format(e->ctx->arena,
+                                  "%S could not be verified (uses an unsupported construct such as loops, floats, or collections); simplify or test it with `test`",
+                                  label),
+                true);
+}
+
+static bool int_bounds(MsBuiltin b, const char **lo, const char **hi) {
+  switch (b) {
+  case MS_BUILTIN_Int8: *lo = "(- 128)"; *hi = "127"; return true;
+  case MS_BUILTIN_Int16: *lo = "(- 32768)"; *hi = "32767"; return true;
+  case MS_BUILTIN_Int32: *lo = "(- 2147483648)"; *hi = "2147483647"; return true;
+  case MS_BUILTIN_Int:
+  case MS_BUILTIN_Int64: *lo = "(- 9223372036854775808)"; *hi = "9223372036854775807"; return true;
+  case MS_BUILTIN_UInt8: *lo = "0"; *hi = "255"; return true;
+  case MS_BUILTIN_UInt16: *lo = "0"; *hi = "65535"; return true;
+  case MS_BUILTIN_UInt32: *lo = "0"; *hi = "4294967295"; return true;
+  case MS_BUILTIN_UInt64: *lo = "0"; *hi = "18446744073709551615"; return true;
+  default: return false;
+  }
+}
+
+static MsSpan smt_escape_string(SmtEnv *e, MsSpan text) {
+  MsStrBuild b = ms_strbuild_new();
+  ms_strbuild_append_byte(&b, '"');
+  for (size_t i = 0; i < text.len; i++) {
+    const uint8_t c = text.ptr[i];
+    if (c == '"') {
+      ms_strbuild_append_text(&b, "\"\"");
+    } else if (c >= 32 && c <= 126) {
+      ms_strbuild_append_byte(&b, c);
+    } else {
+      ms_strbuild_printf(&b, "\\u{%02x}", (unsigned)c);
+    }
+  }
+  ms_strbuild_append_byte(&b, '"');
+  const MsSpan out = ms_arena_copy(e->ctx->arena, ms_strbuild_span(&b));
+  ms_strbuild_free(&b);
+  return out;
 }
 
 static MsSpan smt_trunc_div(SmtEnv *e, MsSpan a, MsSpan b) {
@@ -84,15 +125,6 @@ static bool smt_parse_int_lit(SmtEnv *e, MsSpan raw, MsSpan *out) {
   if (!any) return false;
   *out = ms_message_format(e->ctx->arena, "%z", (size_t)val);
   return true;
-}
-
-static MsSpan smt_intern_str_lit(SmtEnv *e, MsSpan text) {
-  for (size_t i = 0; i < e->str_lits.len; i++) {
-    if (ms_span_equal(e->str_lits.ptr[i], text)) return ms_message_format(e->ctx->arena, "%z", i);
-  }
-  const size_t id = e->str_lits.len;
-  str_lit_list_push(&e->str_lits, text);
-  return ms_message_format(e->ctx->arena, "%z", id);
 }
 
 static MsSpan smt_and(SmtEnv *e, MsSpan a, MsSpan b) {
@@ -146,9 +178,19 @@ static SVal sval_fresh(SmtEnv *e, MsTy ty, MsSpan prefix, bool track, uint32_t d
     out.atom = smt_fresh_sym(e, "Bool", prefix, ty, track);
     return out;
   }
-  if (ms_builtin_is_int((MsBuiltin)row->builtin) || row->builtin == MS_BUILTIN_String) {
+  if (ms_builtin_is_int((MsBuiltin)row->builtin)) {
     out.valid = true;
     out.atom = smt_fresh_sym(e, "Int", prefix, ty, track);
+    const char *lo = NULL, *hi = NULL;
+    if (int_bounds((MsBuiltin)row->builtin, &lo, &hi)) {
+      ms_strbuild_printf(&e->script, "(assert (and (>= %.*s %s) (<= %.*s %s)))\n", (int)out.atom.len, out.atom.ptr, lo,
+                         (int)out.atom.len, out.atom.ptr, hi);
+    }
+    return out;
+  }
+  if (row->builtin == MS_BUILTIN_String) {
+    out.valid = true;
+    out.atom = smt_fresh_sym(e, "String", prefix, ty, track);
     return out;
   }
   if (row->kind == MS_TY_ALTERNATIVE && row->def != 0) {
@@ -446,30 +488,31 @@ static SVal eval_call(SmtEnv *e, const MsExpr *expr, MsTy res_ty) {
   }
   if (vi == MS_VI_REQUIRE && expr->u.call.args.len == 1) {
     const SVal cond = eval_expr(e, expr->u.call.args.ptr[0].value);
+    const MsName file = e->ctx->program->modules.ptr[e->module].file;
     if (cond.valid && cond.atom.len > 0) {
       const MsSpan act = smt_active(e);
       if (e->check_requires && !e->incomplete) {
-        const MsSpan neg = smt_and(e, act, smt_not(e, cond.atom));
-        emit_vc(e, e->ctx->program->modules.ptr[e->module].file, expr->pos, smt_lit("callee `require(...)` precondition"),
-                neg, false);
+        emit_vc(e, file, expr->pos, smt_lit("callee `require(...)` precondition"),
+                smt_and(e, act, smt_not(e, cond.atom)), false);
       } else if (e->check_requires) {
-        e->ctx->unverified_count++;
+        report_unverified(e, file, expr->pos, smt_lit("callee `require(...)` precondition"));
       }
       ms_strbuild_printf(&e->script, "(assert (=> %.*s %.*s))\n", (int)act.len, act.ptr, (int)cond.atom.len,
                          cond.atom.ptr);
     } else {
       e->incomplete = true;
+      if (e->check_requires) report_unverified(e, file, expr->pos, smt_lit("callee `require(...)` precondition"));
     }
     return (SVal){.valid = true, .ty = res_ty, .atom = smt_lit("0")};
   }
   if (vi == MS_VI_PROVE && expr->u.call.args.len == 1) {
     const SVal cond = eval_expr(e, expr->u.call.args.ptr[0].value);
+    const MsName file = e->ctx->program->modules.ptr[e->module].file;
+    const MsSpan label = ms_message_format(e->ctx->arena, "`prove(...)` in verify \"%S\"", e->verify_name);
     if (!e->incomplete && cond.valid && cond.atom.len > 0) {
-      const MsSpan neg = smt_and(e, smt_active(e), smt_not(e, cond.atom));
-      const MsSpan label = ms_message_format(e->ctx->arena, "`prove(...)` in verify \"%S\"", e->verify_name);
-      emit_vc(e, e->ctx->program->modules.ptr[e->module].file, expr->pos, label, neg, false);
+      emit_vc(e, file, expr->pos, label, smt_and(e, smt_active(e), smt_not(e, cond.atom)), false);
     } else {
-      e->ctx->unverified_count++;
+      report_unverified(e, file, expr->pos, label);
     }
     return (SVal){.valid = true, .ty = res_ty, .atom = smt_lit("0")};
   }
@@ -597,11 +640,11 @@ static SVal eval_expr(SmtEnv *e, const MsExpr *expr) {
     break;
   case MS_E_TEXT:
     if (expr->u.text.len == 0) {
-      out = (SVal){.valid = true, .ty = ty, .atom = smt_intern_str_lit(e, (MsSpan){0})};
+      out = (SVal){.valid = true, .ty = ty, .atom = smt_lit("\"\"")};
     } else if (expr->u.text.len == 1 && expr->u.text.ptr[0].expr == NULL) {
-      out = (SVal){.valid = true, .ty = ty, .atom = smt_intern_str_lit(e, expr->u.text.ptr[0].lit)};
+      out = (SVal){.valid = true, .ty = ty, .atom = smt_escape_string(e, expr->u.text.ptr[0].lit)};
     } else {
-      out = (SVal){.valid = true, .ty = ty, .atom = smt_fresh_sym(e, "Int", (MsSpan){0}, ty, false)};
+      e->incomplete = true;
     }
     break;
   case MS_E_NAME: {
@@ -618,9 +661,7 @@ static SVal eval_expr(SmtEnv *e, const MsExpr *expr) {
       break;
     }
     Binding *b = find_local(e, expr->u.sym);
-    if (b != NULL) {
-      out = b->val;
-    }
+    if (b != NULL) out = b->val;
     break;
   }
   case MS_E_MEMBER: {
@@ -632,9 +673,7 @@ static SVal eval_expr(SmtEnv *e, const MsExpr *expr) {
     const SVal left = eval_expr(e, expr->u.member.left);
     if (left.valid && left.field_count > 0) {
       const int32_t fi = field_index(e->ctx->program, left.ty, expr->u.member.name);
-      if (fi >= 0 && (uint32_t)fi < left.field_count) {
-        out = left.fields[fi];
-      }
+      if (fi >= 0 && (uint32_t)fi < left.field_count) out = left.fields[fi];
     }
     break;
   }
@@ -665,20 +704,21 @@ static SVal eval_expr(SmtEnv *e, const MsExpr *expr) {
     if (!l.valid || !r.valid) break;
     if (expr->op == MS_B_EQ || expr->op == MS_B_NE) {
       const MsSpan eq = sval_eq(e, l, r);
-      if (eq.len > 0) {
-        out = (SVal){.valid = true, .ty = ty, .atom = expr->op == MS_B_EQ ? eq : smt_not(e, eq)};
-      }
+      if (eq.len > 0) out = (SVal){.valid = true, .ty = ty, .atom = expr->op == MS_B_EQ ? eq : smt_not(e, eq)};
       break;
     }
     if (l.atom.len == 0 || r.atom.len == 0) break;
-    if (expr->op == MS_B_DIV) {
-      out = (SVal){.valid = true, .ty = ty, .atom = smt_trunc_div(e, l.atom, r.atom)};
+    if (l.ty != MS_TY_NONE && ms_ty_is(&e->ctx->program->types, l.ty, MS_BUILTIN_String)) {
+      if (expr->op == MS_B_ADD) out = (SVal){.valid = true, .ty = ty, .atom = ms_message_format(e->ctx->arena, "(str.++ %S %S)", l.atom, r.atom)};
+      else if (expr->op == MS_B_LT) out = (SVal){.valid = true, .ty = ty, .atom = ms_message_format(e->ctx->arena, "(str.< %S %S)", l.atom, r.atom)};
+      else if (expr->op == MS_B_LE) out = (SVal){.valid = true, .ty = ty, .atom = ms_message_format(e->ctx->arena, "(str.<= %S %S)", l.atom, r.atom)};
+      else if (expr->op == MS_B_GT) out = (SVal){.valid = true, .ty = ty, .atom = ms_message_format(e->ctx->arena, "(str.< %S %S)", r.atom, l.atom)};
+      else if (expr->op == MS_B_GE) out = (SVal){.valid = true, .ty = ty, .atom = ms_message_format(e->ctx->arena, "(str.<= %S %S)", r.atom, l.atom)};
+      else e->incomplete = true;
       break;
     }
-    if (expr->op == MS_B_REM) {
-      out = (SVal){.valid = true, .ty = ty, .atom = smt_trunc_rem(e, l.atom, r.atom)};
-      break;
-    }
+    if (expr->op == MS_B_DIV) { out = (SVal){.valid = true, .ty = ty, .atom = smt_trunc_div(e, l.atom, r.atom)}; break; }
+    if (expr->op == MS_B_REM) { out = (SVal){.valid = true, .ty = ty, .atom = smt_trunc_rem(e, l.atom, r.atom)}; break; }
     const char *op = expr->op == MS_B_AND ? "and" : expr->op == MS_B_OR ? "or"
                      : expr->op == MS_B_LT ? "<" : expr->op == MS_B_LE ? "<="
                      : expr->op == MS_B_GT ? ">" : expr->op == MS_B_GE ? ">="
@@ -733,36 +773,17 @@ static SVal eval_expr(SmtEnv *e, const MsExpr *expr) {
   return out;
 }
 
-static SVal apply_compound(SmtEnv *e, MsBinaryOp op, SVal cur, SVal rhs) {
-  if (cur.atom.len == 0 || rhs.atom.len == 0) {
-    e->incomplete = true;
-    return (SVal){0};
-  }
-  if (op == MS_B_DIV) return (SVal){.valid = true, .ty = cur.ty, .atom = smt_trunc_div(e, cur.atom, rhs.atom)};
-  if (op == MS_B_REM) return (SVal){.valid = true, .ty = cur.ty, .atom = smt_trunc_rem(e, cur.atom, rhs.atom)};
-  const char *sym = op == MS_B_ADD ? "+" : op == MS_B_SUB ? "-" : op == MS_B_MUL ? "*" : NULL;
-  if (sym == NULL) {
-    e->incomplete = true;
-    return (SVal){0};
-  }
-  return (SVal){.valid = true, .ty = cur.ty, .atom = ms_message_format(e->ctx->arena, "(%s %S %S)", sym, cur.atom, rhs.atom)};
-}
-
 static void exec_stmt(SmtEnv *e, const MsStmt *stmt) {
   const MsFacts *facts = &e->ctx->program->modules.ptr[e->module].facts;
   switch ((MsStmtKind)stmt->kind) {
   case MS_S_BIND: {
-    if (stmt->u.bind.pattern->kind != MS_P_NAME) {
-      e->incomplete = true;
-      break;
-    }
+    if (stmt->u.bind.pattern->kind != MS_P_NAME) { e->incomplete = true; break; }
     const MsName bname = stmt->u.bind.pattern->u.name;
     const MsSpan label = ms_names_span(e->ctx->program->names, bname);
     if (stmt->u.bind.value->kind == MS_E_CALL && stmt->u.bind.value->id < facts->node_count) {
       const MsCall *call = ms_facts_call(facts, stmt->u.bind.value->id);
       if (call != NULL && ms_verify_intrinsic(e->ctx->program, &call->callee) == MS_VI_GIVEN) {
-        const MsTy ty = ms_facts_type(facts, stmt->u.bind.value->id);
-        bind_local(e, bname, sval_fresh(e, ty, label, true, 0));
+        bind_local(e, bname, sval_fresh(e, ms_facts_type(facts, stmt->u.bind.value->id), label, true, 0));
         break;
       }
     }
@@ -770,35 +791,22 @@ static void exec_stmt(SmtEnv *e, const MsStmt *stmt) {
     break;
   }
   case MS_S_ASSIGN: {
+    /* Note: parse_bind.c already desugars `x op= e` so `stmt->u.assign.value` IS `x op e`. */
     const SVal rhs = eval_expr(e, stmt->u.assign.value);
-    if (!rhs.valid) {
-      e->incomplete = true;
-      break;
-    }
+    if (!rhs.valid) { e->incomplete = true; break; }
     const MsSpan act = smt_active(e);
     if (!stmt->u.assign.member_target) {
       Binding *b = find_local(e, stmt->u.assign.name);
-      if (b == NULL || !b->val.valid) {
-        e->incomplete = true;
-        break;
-      }
-      const SVal next = stmt->u.assign.has_compound ? apply_compound(e, (MsBinaryOp)stmt->u.assign.compound, b->val, rhs) : rhs;
-      if (next.valid) b->val = sval_ite(e, act, next, b->val);
+      if (b == NULL || !b->val.valid) { e->incomplete = true; break; }
+      b->val = sval_ite(e, act, rhs, b->val);
     } else if (stmt->u.assign.target->kind == MS_E_MEMBER && stmt->u.assign.target->u.member.left->kind == MS_E_NAME) {
       Binding *b = find_local(e, stmt->u.assign.target->u.member.left->u.sym);
       const int32_t fi = (b != NULL && b->val.valid) ? field_index(e->ctx->program, b->val.ty, stmt->u.assign.target->u.member.name) : -1;
-      if (fi < 0 || (uint32_t)fi >= b->val.field_count) {
-        e->incomplete = true;
-        break;
-      }
-      SVal cur = b->val.fields[fi];
-      const SVal next = stmt->u.assign.has_compound ? apply_compound(e, (MsBinaryOp)stmt->u.assign.compound, cur, rhs) : rhs;
-      if (next.valid) {
-        SVal *copy = MS_ARENA_NEW_ARRAY(e->ctx->arena, SVal, b->val.field_count);
-        for (uint32_t i = 0; i < b->val.field_count; i++) copy[i] = b->val.fields[i];
-        copy[fi] = sval_ite(e, act, next, cur);
-        b->val.fields = copy;
-      }
+      if (fi < 0 || (uint32_t)fi >= b->val.field_count) { e->incomplete = true; break; }
+      SVal *copy = MS_ARENA_NEW_ARRAY(e->ctx->arena, SVal, b->val.field_count);
+      for (uint32_t i = 0; i < b->val.field_count; i++) copy[i] = b->val.fields[i];
+      copy[fi] = sval_ite(e, act, rhs, b->val.fields[fi]);
+      b->val.fields = copy;
     } else {
       e->incomplete = true;
     }
@@ -814,19 +822,14 @@ static void exec_stmt(SmtEnv *e, const MsStmt *stmt) {
       if (val.valid) {
         e->ret_val = e->has_ret ? sval_ite(e, act, val, e->ret_val) : val;
         e->has_ret = true;
-      } else {
-        e->incomplete = true;
-      }
+      } else { e->incomplete = true; }
     }
     e->returned = smt_or(e, e->returned, act);
     break;
   }
   case MS_S_IF: {
     const SVal cond = eval_expr(e, stmt->u.branch.cond);
-    if (!cond.valid || cond.atom.len == 0) {
-      e->incomplete = true;
-      break;
-    }
+    if (!cond.valid || cond.atom.len == 0) { e->incomplete = true; break; }
     const MsSpan saved_pc = e->pc;
     const size_t saved_locals = e->locals.len;
     e->pc = smt_and(e, saved_pc, cond.atom);
@@ -847,9 +850,7 @@ static void exec_stmt(SmtEnv *e, const MsStmt *stmt) {
 }
 
 static void exec_stmts(SmtEnv *e, MsStmts stmts) {
-  for (uint32_t i = 0; i < stmts.len; i++) {
-    exec_stmt(e, stmts.ptr[i]);
-  }
+  for (uint32_t i = 0; i < stmts.len; i++) exec_stmt(e, stmts.ptr[i]);
 }
 
 static void reset_scope(SmtEnv *e, uint32_t module) {
@@ -889,35 +890,33 @@ static void encode_type_laws(SmtEnv *e, const MsTypeLaw *law) {
     ms_strbuild_append_text(&e->script, "(push 1)\n");
     reset_scope(e, law->invariant->module);
     SVal s = sval_fresh(e, law->ty, smt_lit("self"), false, 0);
+    const MsName inv_file = p->modules.ptr[law->invariant->module].file;
+    const MsSpan inv_lbl = ms_message_format(e->ctx->arena, "`%S.invariant()`", tname);
     if (s.valid) {
       const SVal inv = invoke_inline(e, law->invariant->module, &law->invariant->source->func, &s, false, false, NULL,
                                      0, ms_ty_result(&p->types, law->invariant->ty));
       if (!e->incomplete && inv.valid && inv.atom.len > 0) {
         ms_strbuild_printf(&e->script, "(assert %.*s)\n", (int)inv.atom.len, inv.atom.ptr);
-        emit_vc(e, p->modules.ptr[law->invariant->module].file, law->invariant->source->pos,
-                ms_message_format(e->ctx->arena, "`%S.invariant()`", tname), smt_lit("true"), true);
-      } else {
-        e->ctx->unverified_count++;
-      }
-    }
+        emit_vc(e, inv_file, law->invariant->source->pos, inv_lbl, smt_lit("true"), true);
+      } else { report_unverified(e, inv_file, law->invariant->source->pos, inv_lbl); }
+    } else { report_unverified(e, inv_file, law->invariant->source->pos, inv_lbl); }
     ms_strbuild_append_text(&e->script, "(pop 1)\n");
   }
 
   /* For every `fn var T.*` method, verify invariant preservation and transition law on exit. */
   for (size_t i = 0; i < p->methods.len; i++) {
     const MsMethodEntry *m = &p->methods.ptr[i];
-    if (m->module >= p->user_modules || m->source == NULL || !m->source->mutating || m->source->func.external) {
-      continue;
-    }
+    if (m->module >= p->user_modules || m->source == NULL || !m->source->mutating || m->source->func.external) continue;
     const MsTyRow *recv = ms_ty_row(&p->types, m->receiver);
-    if (recv->kind != MS_TY_TYPE || recv->def != law->def) {
-      continue;
-    }
+    if (recv->kind != MS_TY_TYPE || recv->def != law->def) continue;
     ms_strbuild_append_text(&e->script, "(push 1)\n");
     reset_scope(e, m->module);
+    const MsName mfile = p->modules.ptr[m->module].file;
+    const MsSpan mname = ms_names_span(p->names, m->name);
+    const MsSpan m_lbl = ms_message_format(e->ctx->arena, "`%S.%S`", tname, mname);
     SVal self_in = sval_fresh(e, law->ty, smt_lit("self"), true, 0);
     if (!self_in.valid) {
-      e->ctx->unverified_count++;
+      report_unverified(e, mfile, m->source->pos, m_lbl);
       ms_strbuild_append_text(&e->script, "(pop 1)\n");
       continue;
     }
@@ -939,35 +938,30 @@ static void encode_type_laws(SmtEnv *e, const MsTypeLaw *law) {
       if (!args[k].valid) args_ok = false;
     }
     if (!args_ok) {
-      e->ctx->unverified_count++;
+      report_unverified(e, mfile, m->source->pos, m_lbl);
       ms_strbuild_append_text(&e->script, "(pop 1)\n");
       continue;
     }
     SVal self_out = self_in;
     (void)invoke_inline(e, m->module, &m->source->func, &self_out, true, false, args, np, ms_ty_result(&p->types, m->ty));
     if (!e->incomplete) {
-      const MsSpan mname = ms_names_span(p->names, m->name);
       if (law->invariant != NULL) {
         SVal tmp = self_out;
+        const MsSpan lbl = ms_message_format(e->ctx->arena, "`%S.invariant()` on exit of `%S.%S`", tname, tname, mname);
         const SVal inv_out = invoke_inline(e, law->invariant->module, &law->invariant->source->func, &tmp, false, false, NULL, 0,
                                            ms_ty_result(&p->types, law->invariant->ty));
-        if (!e->incomplete && inv_out.valid && inv_out.atom.len > 0) {
-          emit_vc(e, p->modules.ptr[m->module].file, m->source->pos,
-                  ms_message_format(e->ctx->arena, "`%S.invariant()` on exit of `%S.%S`", tname, tname, mname),
-                  smt_not(e, inv_out.atom), false);
-        } else { e->ctx->unverified_count++; }
+        if (!e->incomplete && inv_out.valid && inv_out.atom.len > 0) emit_vc(e, mfile, m->source->pos, lbl, smt_not(e, inv_out.atom), false);
+        else report_unverified(e, mfile, m->source->pos, lbl);
       }
       if (law->transition != NULL) {
         SVal tmp_in = self_in;
+        const MsSpan lbl = ms_message_format(e->ctx->arena, "`%S.transition(next)` on exit of `%S.%S`", tname, tname, mname);
         const SVal trans = invoke_inline(e, law->transition->module, &law->transition->source->func, &tmp_in, false, false,
                                          &self_out, 1, ms_ty_result(&p->types, law->transition->ty));
-        if (!e->incomplete && trans.valid && trans.atom.len > 0) {
-          emit_vc(e, p->modules.ptr[m->module].file, m->source->pos,
-                  ms_message_format(e->ctx->arena, "`%S.transition(next)` on exit of `%S.%S`", tname, tname, mname),
-                  smt_not(e, trans.atom), false);
-        } else { e->ctx->unverified_count++; }
+        if (!e->incomplete && trans.valid && trans.atom.len > 0) emit_vc(e, mfile, m->source->pos, lbl, smt_not(e, trans.atom), false);
+        else report_unverified(e, mfile, m->source->pos, lbl);
       }
-    } else { e->ctx->unverified_count++; }
+    } else { report_unverified(e, mfile, m->source->pos, m_lbl); }
     ms_strbuild_append_text(&e->script, "(pop 1)\n");
   }
 }
@@ -975,15 +969,11 @@ static void encode_type_laws(SmtEnv *e, const MsTypeLaw *law) {
 void ms_verify_run_smt(VerifyCtx *ctx) {
   SmtEnv e = {.ctx = ctx, .script = ms_strbuild_new()};
   ms_strbuild_append_text(&e.script, "(set-option :rlimit 2000000)\n");
-  for (size_t i = 0; i < ctx->laws.len; i++) {
-    encode_type_laws(&e, &ctx->laws.ptr[i]);
-  }
+  for (size_t i = 0; i < ctx->laws.len; i++) encode_type_laws(&e, &ctx->laws.ptr[i]);
   for (uint32_t m = 0; m < ctx->program->user_modules; m++) {
     const MsModule *tree = ctx->program->modules.ptr[m].tree;
     for (uint32_t d = 0; d < tree->ndecls; d++) {
-      if (tree->decls[d]->kind == MS_D_TEST && tree->decls[d]->u.test.verify) {
-        encode_verify_block(&e, m, tree->decls[d]);
-      }
+      if (tree->decls[d]->kind == MS_D_TEST && tree->decls[d]->u.test.verify) encode_verify_block(&e, m, tree->decls[d]);
     }
   }
   ms_verify_execute_z3(ctx, ms_strbuild_span(&e.script), e.vcs.ptr, (uint32_t)e.vcs.len);
@@ -991,5 +981,4 @@ void ms_verify_run_smt(VerifyCtx *ctx) {
   binding_list_free(&e.locals);
   model_list_free(&e.models);
   vc_list_free(&e.vcs);
-  str_lit_list_free(&e.str_lits);
 }
