@@ -255,6 +255,28 @@ static size_t find_long(const uint8_t *hay, size_t n, const uint8_t *nd, size_t 
   return SIZE_MAX;
 }
 
+/* Short-needle equality without a libc memcmp call for lengths up to 16 bytes. */
+static MS_ALWAYS_INLINE bool bytes_eq(const uint8_t *a, const uint8_t *b, size_t m) {
+  if (m <= 16) {
+    if (m >= 8) {
+      return ms_load64(a) == ms_load64(b) && ms_load64(a + m - 8) == ms_load64(b + m - 8);
+    }
+    if (m >= 4) {
+      return ms_load32(a) == ms_load32(b) && ms_load32(a + m - 4) == ms_load32(b + m - 4);
+    }
+    if (m >= 2) {
+      uint16_t x0, y0, x1, y1;
+      __builtin_memcpy(&x0, a, 2);
+      __builtin_memcpy(&y0, b, 2);
+      __builtin_memcpy(&x1, a + m - 2, 2);
+      __builtin_memcpy(&y1, b + m - 2, 2);
+      return x0 == y0 && x1 == y1;
+    }
+    return m == 0 || a[0] == b[0];
+  }
+  return __builtin_memcmp(a, b, m) == 0;
+}
+
 /* The offset of the byte to scan for: the last one that is not a space or common punctuation, which text is
  * full of, or the last byte when it is all of those. */
 static inline size_t rare_offset(const uint8_t *needle, size_t m) {
@@ -267,12 +289,12 @@ static inline size_t rare_offset(const uint8_t *needle, size_t m) {
   return m - 1;
 }
 
-/* find for a short haystack and a non-empty needle (m >= 1). */
-static size_t find_short(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
+/* find for a short haystack and a non-empty needle (m >= 1) with a chosen pivot offset `k`. */
+static MS_ALWAYS_INLINE size_t find_short_at(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m, size_t k) {
   if (m > n) {
     return SIZE_MAX;
   }
-  size_t last = n - m, k = rare_offset(needle, m), i = 0;
+  size_t last = n - m, i = 0;
   uint8_t pivot = needle[k];
   while (i <= last) {
     /* hay[i + k] is the pivot byte of the candidate start i. */
@@ -281,7 +303,7 @@ static size_t find_short(const uint8_t *hay, size_t n, const uint8_t *needle, si
       return SIZE_MAX;
     }
     i += step;
-    if (__builtin_memcmp(hay + i, needle, m) == 0) {
+    if (bytes_eq(hay + i, needle, m)) {
       return i;
     }
     i++;
@@ -291,7 +313,7 @@ static size_t find_short(const uint8_t *hay, size_t n, const uint8_t *needle, si
 
 /* find_short for any needle: the entry the inline dispatch in base/search.h calls. */
 size_t ms_find_short(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
-  return find_short(hay, n, needle, m);
+  return find_short_at(hay, n, needle, m, rare_offset(needle, m));
 }
 
 /* The search of a long text, or of a one-byte needle in text of MS_SHORT_HAY bytes or more (m <= n, m >= 1).
@@ -344,11 +366,11 @@ size_t ms_needle_find(const MsNeedle *needle, MsSpan haystack) {
     return SIZE_MAX;
   }
   if (n < MS_SHORT_HAY) {
-    return find_short(hay, n, pattern, m);
+    return find_short_at(hay, n, pattern, m, needle->rare_index);
   }
   /* A match starting before NEAR ends inside this window. */
   const size_t window = NEAR + m - 1 < n ? NEAR + m - 1 : n;
-  size_t found = find_short(hay, window, pattern, m);
+  size_t found = find_short_at(hay, window, pattern, m, needle->rare_index);
   if (found == SIZE_MAX && n - NEAR >= m) {
     found = find_long(hay + NEAR, n - NEAR, pattern, m, needle->rare_index);
     found = found == SIZE_MAX ? SIZE_MAX : found + NEAR;

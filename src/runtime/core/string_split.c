@@ -206,11 +206,26 @@ static bool replaced_length(size_t text_len, size_t count, size_t old_len, size_
   return true;
 }
 
-static uint8_t *write_bytes(uint8_t *destination, MsSpan source) {
-  if (source.len != 0) {
-    __builtin_memcpy(destination, source.ptr, source.len);
+static MS_ALWAYS_INLINE uint8_t *write_bytes(uint8_t *destination, MsSpan source) {
+  const size_t n = source.len;
+  const uint8_t *src = source.ptr;
+  if (n <= 16) {
+    if (n >= 8) {
+      __builtin_memcpy(destination, src, 8);
+      __builtin_memcpy(destination + n - 8, src + n - 8, 8);
+    } else if (n >= 4) {
+      __builtin_memcpy(destination, src, 4);
+      __builtin_memcpy(destination + n - 4, src + n - 4, 4);
+    } else if (n >= 2) {
+      __builtin_memcpy(destination, src, 2);
+      destination[n - 1] = src[n - 1];
+    } else if (n == 1) {
+      destination[0] = src[0];
+    }
+  } else {
+    __builtin_memcpy(destination, src, n);
   }
-  return destination + source.len;
+  return destination + n;
 }
 
 /* Writes the text with `matches` occurrences of the non-empty `old_text` replaced. */
