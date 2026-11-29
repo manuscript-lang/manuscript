@@ -512,6 +512,8 @@ MirValue fn_take_field_of_old(LowerFn *fn, const MsStmt *stmt, MirVar var);
 bool fn_take_field_into_slot(LowerFn *fn, const MsStmt *stmt, const MsRef *ref, MsName name, bool *done);
 /* `x or d` over a nullable `x` (lower_or.c). */
 MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want);
+/* Whether a call's result is a part of one of its arguments (`xs.first()`), which the caller's owner keeps. */
+bool fn_call_views_argument(const LowerFn *fn, const MsExpr *call);
 MirValue fn_lower_logical(LowerFn *fn, const MsExpr *expr); /* `a && b`, `a || b` */
 /* A call recorded with a bodiless standard operation as its callee. */
 MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);

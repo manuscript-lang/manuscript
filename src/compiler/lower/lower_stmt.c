@@ -237,8 +237,11 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   const MsExpr *bound = stmt->u.bind.value;
   const bool or_never = kind == MS_E_BINARY && bound->op == MS_B_OR && fn_call_never(fn, bound->u.bin.right) &&
                         ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, bound->u.bin.left->id), MS_BUILTIN_Optional);
+  /* `xs.first() or d` views the part of `xs` or the default, which a holder the scope owns keeps */
+  const bool or_view = kind == MS_E_BINARY && bound->op == MS_B_OR && bound->u.bin.left->kind == MS_E_CALL &&
+                       fn_call_views_argument(fn, bound->u.bin.left);
   bool borrow = !stmt->u.bind.is_mutable && !of_temporary &&
-                (kind == MS_E_NAME || kind == MS_E_MEMBER || or_never || (kind == MS_E_MATCH && fn_match_names_places(fn, stmt->u.bind.value)) || ms_expr_index(stmt->u.bind.value, &index_container, &index_key)) &&
+                (kind == MS_E_NAME || kind == MS_E_MEMBER || or_never || or_view || (kind == MS_E_MATCH && fn_match_names_places(fn, stmt->u.bind.value)) || ms_expr_index(stmt->u.bind.value, &index_container, &index_key)) &&
                 ms_facts_use(fn->facts, stmt->u.bind.value->id) != MS_USE_MOVE;
   /* A `var` bound to a declared function's view result holds the view: it owns nothing, so a later assignment only
    * replaces the reference. */

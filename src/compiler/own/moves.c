@@ -700,6 +700,9 @@ static bool last_use_receiver(Moves *pass, const MsExpr *call) {
 /* A name bound to a call result that borrows (`secure := outcome.get()`) holds a view, not an owner. */
 static void note_view(Moves *pass, const MsStmt *stmt) {
   const MsExpr *value = stmt->u.bind.value;
+  if (value != NULL && value->kind == MS_E_BINARY && value->op == MS_B_OR) {
+    value = value->u.bin.left; /* `xs.first() or d` views the part of `xs` or a default its scope keeps */
+  }
   const MsCall *call = value != NULL && value->kind == MS_E_CALL ? ms_facts_call(pass->facts, value->id) : NULL;
   for (uint32_t position = 0; call != NULL && position < call->arg_count; position++) {
     if (ms_own_call_borrows(pass->program, call, position)) {

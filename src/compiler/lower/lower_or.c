@@ -5,8 +5,7 @@
 
 /* `x or d` over a nullable `x`: the payload when `x` holds one, else `d`, which runs only then. The result owns what it
  * holds: a payload view is copied, a fresh `x` gives its payload up. */
-/* Whether a call's result is a part of one of its arguments (`xs.first()`), which the caller's owner keeps. */
-static bool call_views_argument(const LowerFn *fn, const MsExpr *call) {
+bool fn_call_views_argument(const LowerFn *fn, const MsExpr *call) {
   const MsCall *fact = ms_facts_call(fn->facts, call->id);
   if (fact == NULL) {
     return false;
@@ -101,7 +100,7 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     return MIR_NONE;
   }
   const MirTy opt_ty = mir_b_ty(&fn->b, left);
-  const bool fresh_left = entry == MIR_NONE && (fn_fresh_owner(fn, left) || (named->kind == MS_E_CALL && !call_views_argument(fn, named) && fn_owns_result(fn, left))); /* asked where `left` was made, before the branch */
+  const bool fresh_left = entry == MIR_NONE && (fn_fresh_owner(fn, left) || (named->kind == MS_E_CALL && !fn_call_views_argument(fn, named) && fn_owns_result(fn, left))); /* asked where `left` was made, before the branch */
   const MirVar result = mir_b_declare_var(&fn->b, result_ty, MM_MOVE);
   const MirValue present = mir_b_emit(&fn->b, MOP_OptIsSome, &left, 1, (MirImm){0}, MIR_BOOL);
   const MirBlock some_block = mir_b_new_block(&fn->b);
