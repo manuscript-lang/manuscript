@@ -160,8 +160,8 @@ const chgOf=n=>n.kind==='mod'?chFiles.has(n.id):n.kind==='dir'?chDirs.has(n.id):
 /* flows decode on first use, so a large program loads fast */
 for(const e of D.entities)Object.defineProperty(e,'flow',{get(){const v=fl(e._flow);Object.defineProperty(e,'flow',{value:v});return v},configurable:true});
 const callers={};for(const e of D.entities)for(const c of e.calls)(callers[c]=callers[c]||[]).push(e.key);
-const TABS=['Overview','Calls','Sequence','Types','Route'];
-const TABL={Sequence:'Call order',Types:'Data',Route:'Path'};
+const TABS=['Overview','Calls','Sequence','Types','World','Route'];
+const TABL={Sequence:'Call order',Types:'Data',World:'Outside world',Route:'Path'};
 const S={tab:'Overview',sel:null,mod:null,scope:'',cap:14,from:null,to:null,dir:'both'};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -217,10 +217,10 @@ const LAND={},LANDN={},LANDALL=new Set();{
   take('Exported, not called here',fns.filter(e=>e.exported&&e.name!=='main'&&!calledBy(e)),4);
 }
 /* what a selection can show: a function has calls, a type has shape, a module only has its place on the map */
-function tabsFor(){const e=S.sel&&E[S.sel];
-  if(!e)return ['Overview','Types'];
-  if(isCheck(e))return ['Overview','Sequence','Calls'];
-  if(isFn(e))return ['Overview','Calls','Sequence','Types','Route'];
+function tabsFor(){const e=S.sel&&E[S.sel],path=S.tab==='Route'?['Route']:[];
+  if(!e)return ['Overview','Types','World'];
+  if(isCheck(e))return ['Overview','Sequence'];
+  if(isFn(e))return ['Overview','Sequence','Types','World'].concat(path);
   if(isType(e))return ['Overview','Types'];
   return ['Overview']}
 function setTabs(){$('onlywrap').hidden=!HAS;$('tabs').innerHTML=tabsFor().map(t=>'<button role="tab" aria-selected="'+(t===S.tab)+'" class="'+(t===S.tab?'on':'')+'" data-tab="'+t+'">'+(TABL[t]||t)+'</button>').join('');const on=$('tabs').querySelector('.on');if(on&&on.scrollIntoView)on.scrollIntoView({inline:'center',block:'nearest'})}
@@ -385,6 +385,7 @@ const fcls=x=>x.name==='main'?'entry':fx(x).length?'effect':'pure';
 /* overview: the current folder's modules and subfolders, or one module's functions; capped and ranked */
 const LEGEND='green border: no side effects · olive border: reads or changes files, the network, the clock …';
 function overview(){
+  if(S.sel&&E[S.sel]&&isFn(E[S.sel]))return calls();
   normScope();
   const open=S.mod,scope=S.scope,agg=Object.create(null),cnt=Object.create(null),weight=Object.create(null);
   /* A folder that holds nearly every module (src/) is a single box that says nothing, so its own folders and modules are shown instead. */
@@ -436,10 +437,31 @@ function calls(){
   if(hidden>0){nodes['more']={id:'more',title:'+'+hidden+' more',sub:'use Path or search',cls:'more',kind:'more'};edges.push({from:e.key,to:'more'})}
   return '<div class="tools"><select id="dir"><option value="both">callers and what it calls</option><option value="up">only its callers</option><option value="down">only what it calls</option></select></div>'+graph(Object.values(nodes),edges,LEGEND);
 }
+/* methods by the name of their type, for the class diagram */
+const METHODS={};for(const e of D.entities)if(e.kind==='method'){const t=e.name.split('.')[0];(METHODS[t]=METHODS[t]||[]).push(e)}
+/* the outside world: what each function does itself to files, the network, other programs and so on */
+const WORLD={fs:'Files',net:'Network',process:'Other programs',console:'Terminal',clock:'Clock',env:'Environment',random:'Randomness',system:'Host machine'};
+const VERB={read:'reads',write:'writes',delete:'deletes',run:'runs',connect:'connects',listen:'listens',sleep:'waits',signal:'signals'};
+const ownFx=e=>e.effects.filter(x=>e.calls.every(c=>!E[c]||!E[c].effects.includes(x)));
+function world(){
+  const e=S.sel&&E[S.sel];let pool=fns.filter(f=>!isCheck(f));
+  if(e&&isFn(e)){const seen=new Set([e.key]),q=[e.key];while(q.length){const k=q.pop();for(const c of E[k].calls)if(E[c]&&!seen.has(c)){seen.add(c);q.push(c)}}pool=pool.filter(f=>seen.has(f.key))}
+  else if(S.mod)pool=pool.filter(f=>f.file===S.mod);else if(S.scope)pool=pool.filter(f=>f.file.startsWith(S.scope));
+  /* group -> verb -> function names */
+  const G={};
+  for(const f of pool)for(const x of ownFx(f)){const p=x.split('.'),g=p[1]||x,v=VERB[p[2]]||p[2]||'uses';((G[g]=G[g]||{})[v]=G[g][v]||[]).push(f.name)}
+  const gs=Object.keys(G).sort((a,b)=>(WORLD[a]||a).localeCompare(WORLD[b]||b));
+  if(!gs.length)return empty('Nothing here touches the outside world','These functions only compute: no files, network, programs, terminal or clock.');
+  const me=e&&isFn(e)?e.name:S.mod?base(S.mod):S.scope||'This program';
+  const wrapL=(head,names)=>{const out=[];let cur=head+' ';names.forEach((n,i)=>{const t=n+(i<names.length-1?', ':'');if(cur.length+t.length>30&&cur.trim()!==head){out.push(cur.trimEnd());cur='   '}cur+=t});out.push(cur.trimEnd());return out};
+  const nodes=[{id:'w:me',title:me,sub:plural(pool.length,'function'),cls:'entry',kind:'me'}],edges=[];
+  gs.forEach(g=>{const vs=Object.keys(G[g]);nodes.push({id:'w:'+g,title:WORLD[g]||g,cls:'ext',kind:'ext',tip:'std.'+g+'.*',lines:vs.flatMap(v=>wrapL(v+':',[...new Set(G[g][v])].sort()).slice(0,4))});edges.push({from:'w:me',to:'w:'+g})});
+  return graph(nodes,edges,'');
+}
 function types(){
   const nodes={},edges=[];let n=0;const roots=S.sel&&E[S.sel]?[E[S.sel]]:D.entities.filter(e=>isType(e)&&(!S.mod||e.file===S.mod)).slice(0,30);
   const seen={};const add=x=>{if(seen[x.key]||n>=40)return;seen[x.key]=1;n++;if(!nodes[x.key])nodes[x.key]={code:1,id:x.key,title:(x.kind==='interface'?'interface ':x.kind==='type'?'type ':x.kind==='alternative'?'enum ':'')+x.name,cls:'cls',kind:'type',
-    lines:x.slots.map(s=>x.kind==='type'?s.name+' '+s.ty:x.kind==='alternative'?s.name+s.ty:'fn '+s.name+s.ty).slice(0,8)};
+    lines:x.slots.map(s=>x.kind==='type'?s.name+' '+s.ty:x.kind==='alternative'?s.name+s.ty:'fn '+s.name+s.ty).slice(0,8).concat((METHODS[x.name]||[]).slice(0,6).map(m=>'fn '+m.name.slice(x.name.length+1)+'()'))};
     x.slots.forEach(s=>s.refs.forEach(r=>{const t=E[r];if(t){add(t);if(nodes[r])edges.push({from:x.key,to:r,label:s.name})}}));
     if(x.result)x.result.refs.forEach(r=>{const t=E[r];if(t){add(t);if(nodes[r])edges.push({from:x.key,to:r,label:'returns'})}})};
   roots.forEach(r=>{if(isFn(r)){nodes[r.key]={code:1,id:r.key,title:'fn '+r.name,cls:'cls',lines:r.slots.map(s=>(s.var?'var ':'')+s.name+' '+s.ty)}}add(r)});
@@ -538,7 +560,7 @@ function route(){
   }else h+=empty('Find a route',from?'Type the function to reach in the second box.':'Type a function name in each box.');
   return h;
 }
-const VIEWS={Overview:overview,Calls:calls,Sequence:sequence,Types:types,Route:route};
+const VIEWS={Overview:overview,Calls:calls,Sequence:sequence,Types:types,World:world,Route:route};
 const snap=()=>JSON.stringify({t:S.tab,s:S.sel,m:S.mod,c:S.scope,f:S.from,o:S.to});
 const HIST=[];let hi=-1,navigating=false;const VISIT=[];
 function save(){const x=snap(),fresh=!navigating&&HIST[hi]!==x;try{history[fresh&&HIST.length?'pushState':'replaceState'](null,'','#'+encodeURIComponent(x))}catch(_){}
@@ -556,9 +578,10 @@ function setStatus(){const e=S.sel&&E[S.sel];
   $('status').innerHTML='<span>'+plural(NMOD,'module')+' · '+plural(NFN,'function')+' · '+plural(NTY,'type')+(NCK?' · '+plural(NCK,'test')+'/bench':'')+'</span><span class="sp"></span>'+(e?'<span>'+esc(e.file)+':'+e.line+'</span>':S.mod?'<span>'+esc(S.mod)+'</span>':'')+(HAS?'<span>diff: '+plural(Object.keys(CH).length,'change')+'</span>':'')}
 /* one plain sentence on what the open tab answers */
 function about(){const e=S.sel&&E[S.sel],n=e?'<b>'+esc(e.name)+'</b>':'';
+  if(S.tab==='Overview'&&e&&isFn(e))return 'Who calls '+n+' and what '+n+' calls. Arrows point from caller to callee. Click a box to open it.';
+  if(S.tab==='World')return (e&&isFn(e)?'What '+n+', and everything it calls,':S.mod?'What <b>'+esc(base(S.mod))+'</b>':'What the program')+' does outside itself: files, network, other programs, the terminal, the clock. Each box names the functions that do it.';
   if(S.tab==='Overview')return S.mod?'The functions in <b>'+esc(base(S.mod))+'</b> and which ones call each other. Click a box to open it.':'How the parts of the program call each other. An arrow points from caller to callee. Click a box to look inside.';
   if(!e)return '';
-  if(S.tab==='Calls')return 'Who calls '+n+' (left of it) and what '+n+' calls (right of it).';
   if(S.tab==='Sequence')return 'The calls '+n+' makes, in the order they run, from top to bottom. A dotted arrow is the call returning. Click a line number to see that line.';
   if(S.tab==='Types')return isFn(e)?'The data '+n+' takes in and gives back.':'What '+n+' holds, and the types it refers to.';
   if(S.tab==='Route')return 'The chain of calls that leads from one function to another.';
@@ -668,7 +691,7 @@ document.addEventListener('click',ev=>{
   else if(t.dataset.mod){S.mod=t.dataset.mod;S.scope=dirOf(S.mod);S.sel=null;S.tab='Overview'}
   else if(t.dataset.id){const id=t.dataset.id,k=t.dataset.kind;
     if(k==='more'){S.cap+=14;render();return}
-    if(k==='mod'){S.mod=id;S.sel=null}else if(E[id]){S.sel=id;S.mod=null;if(fitTab()){render();return}}
+    if(k==='mod'){S.mod=id;S.sel=null}else if(E[id]){S.sel=id;S.mod=null;if(fitTab()||S.tab==='Overview'||S.tab==='World'){render();return}}
     document.querySelectorAll('.node.sel').forEach(n=>n.classList.remove('sel'));t.closest('.node').classList.add('sel');setList();setInfo();srcPanel();setStatus();save();return}
   render()});
 document.addEventListener('dblclick',ev=>{const n=ev.target.closest('.node');if(!n)return;const id=n.dataset.id,k=n.dataset.kind;
