@@ -475,7 +475,7 @@ fn var Parser.read_script() Void {
 			self.raw_end -= 1
 
 			var mismatch = false
-			script := "script".to_bytes()
+			script := "script".view_bytes()
 
 			for i in 0..6 {
 				c := self.read_byte()
@@ -694,7 +694,7 @@ fn var Parser.read_markup_declaration() Int {
 }
 
 fn var Parser.read_doctype() Bool {
-	word := "DOCTYPE".to_bytes()
+	word := "DOCTYPE".view_bytes()
 
 	for i in 0..7 {
 		c := self.read_byte()
@@ -725,7 +725,7 @@ fn var Parser.read_doctype() Bool {
 }
 
 fn var Parser.read_cdata() Bool {
-	word := "[CDATA[".to_bytes()
+	word := "[CDATA[".view_bytes()
 
 	for i in 0..7 {
 		c := self.read_byte()
@@ -834,7 +834,7 @@ fn Parser.raw_text_tag() Int {
 // case.
 fn Parser.name_is(start, length Int, word String) Bool {
 	if length != word.length() { return false }
-	return bytes_equal_fold(self.src, start, word.to_bytes())
+	return bytes_equal_fold(self.src, start, word.view_bytes())
 }
 
 fn var Parser.read_start_tag() Int {
@@ -3810,7 +3810,7 @@ fn var Parser.run() Void {
 // Parses the contents of a doctype token into a doctype node under the document,
 // returning whether it puts the document in quirks mode.
 fn var Parser.add_doctype(text String) Bool {
-	b := text.to_bytes()
+	b := text.view_bytes()
 	size := b.length()
 	var quirks = false
 	var space = 0
@@ -4017,7 +4017,7 @@ fn atom_of_range(src Bytes, start, end Int) Int {
 	candidate := atom_long(hash)
 	if candidate == 0 { return 0 }
 	if (
-		bytes_equal_fold(src, start, atom_name(candidate).to_bytes())
+		bytes_equal_fold(src, start, atom_name(candidate).view_bytes())
 		and length == atom_name(candidate).length()
 	) {
 		return candidate
@@ -4052,8 +4052,8 @@ fn tag_matches(a, m1, m2, m3 Int) Bool {
 
 // Equality ignoring ASCII case.
 fn ascii_equal_fold(a, b String) Bool {
-	ab := a.to_bytes()
-	bb := b.to_bytes()
+	ab := a.view_bytes()
+	bb := b.view_bytes()
 	if ab.length() != bb.length() { return false }
 
 	for i in 0..ab.length() {
@@ -4064,7 +4064,7 @@ fn ascii_equal_fold(a, b String) Bool {
 
 // The first byte that is not HTML whitespace, or the length of the text.
 fn trim_left_len(text String) Int {
-	b := text.to_bytes()
+	b := text.view_bytes()
 	var i = 0
 	while i < b.length() and is_space(b.get(i).to_int()) {
 		i += 1
@@ -5581,7 +5581,8 @@ export fn parse(text String, options HtmlOptions = HtmlOptions()) HtmlNode! {
 
 	max_open := if max_depth < 9000000000000000000 { max_depth + 64 } else { max_depth }
 	src := text.to_bytes()
-	var p = Parser(src: src.clone(), size: src.length(), max_open: max_open)
+	size := src.length()
+	var p = Parser(src: src, size: size, max_open: max_open)
 	p.run()
 	if p.exceeded { return error(limit_error()) }
 	if not within_limits(p, max_depth, max_nodes) { return error(limit_error()) }

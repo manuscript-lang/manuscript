@@ -22,8 +22,8 @@ print(quote("a\tb"))           // a double-quoted literal with the escape writte
 // else is `null`.
 export fn parse_bool(text String) Bool? {
 	word := text.trim().lower()
-	if ["true", "t", "1", "yes", "on"].contains(word) { return true }
-	if ["false", "f", "0", "no", "off"].contains(word) { return false }
+	if word == "true" or word == "t" or word == "1" or word == "yes" or word == "on" { return true }
+	if word == "false" or word == "f" or word == "0" or word == "no" or word == "off" { return false }
 
 	return null
 }
