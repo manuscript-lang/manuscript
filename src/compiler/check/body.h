@@ -179,6 +179,7 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected);
 bool body_has_foreign_variable(const Body *body, MsTy ty);
 void body_report_empty_literal(Body *body, const MsExpr *expr);
 void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner);
+void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bool call);
 
 /* ---- calls.c ---- */
 
@@ -209,6 +210,7 @@ bool holds_invalid(const MsTyTable *types, MsTy ty, int depth);
 
 /* members.c: a member the receiver does not have. */
 bool body_report_type_member(Body *body, MsPos pos, MsTy owner, MsName name, bool call);
+bool body_report_primitive_member(Body *body, const MsExpr *left, MsPos pos, MsName name, bool call);
 void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver);
 
 /* externs.c: the signature of a user `extern fn`. */
