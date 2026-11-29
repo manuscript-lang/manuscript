@@ -314,7 +314,8 @@ static const char *keyword_template(const char *word) {
       {"if", "if ${1:condition} {\n    $0\n}"},
       {"for", "for ${1:item} in ${2:items} {\n    $0\n}"},
       {"test", "test \"${1:name}\" {\n    ${0:return}\n}"},
-      {"bench", "bench \"${1:name}\" {\n    ${0:return}\n}"}};
+      {"bench", "bench \"${1:name}\" {\n    ${0:return}\n}"},
+      {"verify", "verify \"${1:name}\" {\n    ${0:prove(true)}\n}"}};
   for (size_t i = 0; i < sizeof TEMPLATES / sizeof TEMPLATES[0]; i++) {
     if (ms_cstr_equal(TEMPLATES[i][0], word)) return TEMPLATES[i][1];
   }
@@ -328,7 +329,7 @@ static void keyword_items(Completer *c) {
   for (size_t i = line_start; i < c->start; i++) blank &= c->source.ptr[i] == ' ' || c->source.ptr[i] == '\t' || c->source.ptr[i] == '\r';
   if (blank) {
     static const char *const STATEMENT[] = {"var", "if", "else", "for", "while", "match", "return", "break", "continue"};
-    static const char *const TOP[] = {"fn", "type", "enum", "interface", "import", "export", "extern", "test", "bench"};
+    static const char *const TOP[] = {"fn", "type", "enum", "interface", "import", "export", "extern", "test", "bench", "verify"};
     const bool top = line_start == c->start;
     const char *const *words = top ? TOP : STATEMENT;
     const size_t count = top ? sizeof TOP / sizeof TOP[0] : sizeof STATEMENT / sizeof STATEMENT[0];

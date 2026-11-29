@@ -70,6 +70,8 @@ const MsLintRule MS_LINT_RULES[] = {
      "call `xs.sort()` or `xs.reverse()` as a statement, or use `sorted()` or `reversed()` for a new list"},
     {"MSL135", "`to_string()` on Bytes", MS_LINT_WARNING,
      "`bytes.to_string()` renders `Bytes(104, 105)`; write `ok_or(bytes.decode_utf8(), Error(\"not UTF-8\", kind: \"EBADMSG\"))?` for the text"},
+    {"MSL136", "Invalid effect directive", MS_LINT_ERROR,
+     "use `// ms: allow_effect <pattern>` or `// ms: effect <name>` (user declarations may not use the reserved `std.*` prefix)"},
 };
 
 const size_t MS_LINT_RULE_COUNT = sizeof MS_LINT_RULES / sizeof MS_LINT_RULES[0];

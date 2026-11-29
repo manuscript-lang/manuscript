@@ -748,7 +748,7 @@ static Module *overview(MsArena *arena, const MsFactModel *model, size_t *count)
       m->entry = m->entry || is(f->name, "main");
     } else if (ms_views_is_data_type(f)) {
       m->types++;
-    } else if (one_of(f->kind, "test", "bench", NULL)) {
+    } else if (one_of(f->kind, "test", "bench", "verify")) {
       m->tests++;
     }
     for (size_t i = 0; i < f->effects.len; i++) {

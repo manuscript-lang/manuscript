@@ -1,0 +1,29 @@
+<DIR>/main.ms:12:5: verify: an `invariant` or `transition` method must be pure, but this call reaches host or custom effects; remove the impure call
+    |
+ 12 |     print("impure")
+    |     ^
+<DIR>/main.ms:21:10: verify: `given[T]()` is only valid inside a `verify` block; move it into `verify "..." { ... }`
+    |
+ 21 |     a := given[Int]()
+    |          ^
+<DIR>/main.ms:23:5: verify: `require(...)` in a function must appear at the top as a precondition before other statements; move it to the top of the function or into a `verify` block
+    |
+ 23 |     require(y > 0)
+    |     ^
+<DIR>/main.ms:24:5: verify: `prove(...)` is only valid inside a `verify` block; move it into `verify "..." { ... }`
+    |
+ 24 |     prove(a >= 0)
+    |     ^
+<DIR>/main.ms:26:5: verify: cannot assign a field of `Counter` directly because `Counter` defines `transition`; mutate it through a `fn var Counter.*` method instead
+    |
+ 26 |     c.n = 2
+    |     ^
+<DIR>/main.ms:31:15: verify: `given[fn() Int]()` cannot synthesize non-data type `fn() Int`; use Int, Bool, String, plain enums, Optionals, Results, or data structs
+    |
+ 31 |     fn_val := given[fn() Int]()
+    |               ^
+<DIR>/main.ms:32:11: verify: a `verify` block cannot call a dynamic interface method or function value; use a pure function or generic bound instead
+    |
+ 32 |     prove(fn_val() >= 0)
+    |           ^
+7 errors; fix them and re-run

@@ -34,6 +34,25 @@ static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *
       program->modules.ptr[added].id = ms_names_intern(names, ms_strbuild_span(&id));
       ms_strbuild_free(&id);
     }
+    for (size_t p = 0; p < graph->package_count; p++) {
+      const MsGraphPackage *pkg = &graph->packages[p];
+      const bool prefix_match =
+          pkg->prefix.len > 0 && ms_span_starts_with(module->name, pkg->prefix) &&
+          (module->name.len == pkg->prefix.len || pkg->prefix.ptr[pkg->prefix.len - 1] == '/' ||
+           module->name.ptr[pkg->prefix.len] == '/');
+      if (!pkg->member && prefix_match) {
+        program->modules.ptr[added].from_package = true;
+        program->modules.ptr[added].package_effect_count = pkg->effect_count;
+        if (pkg->effect_count > 0) {
+          MsSpan *copy = MS_ARENA_NEW_ARRAY(&program->arena, MsSpan, pkg->effect_count);
+          for (size_t e = 0; e < pkg->effect_count; e++) {
+            copy[e] = ms_arena_copy(&program->arena, pkg->effects[e]);
+          }
+          program->modules.ptr[added].package_effects = copy;
+        }
+        break;
+      }
+    }
   }
   program->user_modules = (uint32_t)program->modules.len;
   program->check_std = true; /* an error in the bundled standard library fails every build that loads it */

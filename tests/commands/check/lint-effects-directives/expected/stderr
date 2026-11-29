@@ -1,0 +1,8 @@
+<DIR>/main.ms:1:1: MSL136: unknown or incomplete `// ms:` directive `allow_efect std.console.write`; use `// ms: allow_effect <pattern>` or `// ms: effect <name>`
+   |
+ 1 | // ms: allow_efect std.console.write
+   | ^
+<DIR>/main.ms:7:1: MSL136: effect `std.fake` uses the reserved `std.` prefix; choose a project-specific name such as `db.write`
+   |
+ 7 | fn reserved() Void {
+   | ^

@@ -108,7 +108,7 @@ bool partial_root_start(MsSpan source) {
   if (constant_start(source) || function_start(source) || opaque_start(source)) {
     return true;
   }
-  if (after_keyword(source, "bench", &rest)) {
+  if (after_keyword(source, "bench", &rest) || after_keyword(source, "verify", &rest)) {
     rest = partial_trim_start(rest);
     return rest.len != 0 && rest.ptr[0] == '"';
   }

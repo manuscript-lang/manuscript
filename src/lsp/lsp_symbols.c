@@ -117,7 +117,7 @@ static void write_declaration(const Outline *outline, MsStrBuild *out, uint32_t 
     ms_strbuild_append(&name, name_text(outline, decl->u.impl.receiver->name));
     break;
   case MS_D_TEST:
-    ms_strbuild_append_text(&name, decl->u.test.bench ? "bench " : "test ");
+    ms_strbuild_append_text(&name, decl->u.test.verify ? "verify " : decl->u.test.bench ? "bench " : "test ");
     ms_strbuild_append(&name, decl->u.test.name);
     break;
   default: break;

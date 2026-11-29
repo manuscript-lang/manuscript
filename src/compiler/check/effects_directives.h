@@ -11,12 +11,21 @@
 #define MS_COMPILER_CHECK_EFFECTS_DIRECTIVES_H
 
 #include "base/intern.h"
+#include "compiler/syntax/pos.h"
+
+typedef struct MsDirectiveBad {
+  MsPos pos;
+  MsSpan text;
+} MsDirectiveBad;
+
+MS_LIST_DEFINE(MsDirectiveBadList, ms_directive_bad_list, MsDirectiveBad)
 
 typedef struct MsDirectives {
-  MsSpanList declared; /* `effect NAME` lines */
-  MsSpanList allow;    /* `allow_effect PATTERN` lines */
-  MsSpanList words;    /* `words NUMBER TEXT` lines: how this file words a runtime status */
-  bool has_allow;      /* at least one allow line: an absent scope is distinct from an empty one */
+  MsSpanList declared;      /* `effect NAME` lines */
+  MsSpanList allow;         /* `allow_effect PATTERN` lines */
+  MsSpanList words;         /* `words NUMBER TEXT` lines: how this file words a runtime status */
+  MsDirectiveBadList bad;   /* malformed or unknown `// ms:` lines */
+  bool has_allow;           /* at least one allow line: an absent scope is distinct from an empty one */
 } MsDirectives;
 
 void ms_directives_free(MsDirectives *directives);

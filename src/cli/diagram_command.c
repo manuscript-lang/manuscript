@@ -5,8 +5,10 @@
 #include <stdio.h>
 
 #include "base/file.h"
-#include "tooling/checked_input.h"
+#include "compiler/check/effects_scan.h"
 #include "compiler/syntax/diag_json.h"
+#include "compiler/verify/verify.h"
+#include "tooling/checked_input.h"
 #include "cli/invocation.h"
 #include "cli/review_command.h"
 #include "tooling/html.h"
@@ -81,6 +83,14 @@ static int html_command(MsArena *arena, MsCheckedInput *checked, const MsInvocat
 
 static int view_command(MsArena *arena, MsCheckedInput *checked, const MsInvocation *invocation) {
   const MsSpan view = invocation->view.len == 0 ? ms_span_of_text("calls") : invocation->view;
+  if (ms_span_is_text(view, "spec")) {
+    const MsReach reach = ms_check_effects(&checked->program, arena);
+    MsStrBuild text = ms_strbuild_new();
+    ms_verify_spec_summary(&checked->program, &reach, arena, &text);
+    const int status = ms_cli_write_output(invocation->output, ms_strbuild_span(&text));
+    ms_strbuild_free(&text);
+    return status;
+  }
   const MsFactModel model = ms_facts_collect(arena, &checked->program);
   if (ms_span_is_text(invocation->format, "html")) {
     return html_command(arena, checked, invocation, &model);

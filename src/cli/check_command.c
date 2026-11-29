@@ -12,11 +12,13 @@
 #include "base/message.h"
 #include "base/path.h"
 #include "base/sort.h"
+#include "compiler/check/effects_scan.h"
 #include "compiler/check/program.h"
 #include "compiler/own/own.h"
 #include "compiler/project/project.h"
 #include "compiler/syntax/diag.h"
 #include "compiler/syntax/diag_json.h"
+#include "compiler/verify/verify.h"
 #include "cli/check_fix.h"
 #include "cli/check_selection.h"
 #include "tooling/checked_input.h"
@@ -246,6 +248,18 @@ static void check_input(MsArena *arena, const CheckSelection *selection, const C
     }
   }
   const bool checked = found.len == 0;
+  if (checked && !lint_findings) {
+    const MsReach reach = ms_check_effects(&program, arena);
+    const MsVerifyResult vr = ms_verify_program(&program, &reach, arena);
+    for (uint32_t i = 0; i < vr.finding_count; i++) {
+      const MsVerifyFinding *vf = &vr.findings[i];
+      finding_list_push(&found, (Finding){.file = vf->file,
+                                          .phase = "verify",
+                                          .diag = {.pos = vf->pos, .message = vf->message},
+                                          .lint_code = vf->code,
+                                          .warning = !vf->is_error});
+    }
+  }
   MsLintFindingList lint = {0};
   if (lint_findings && checked) {
     ms_lint_modules(arena, &program, &lint);
@@ -264,7 +278,7 @@ static void check_input(MsArena *arena, const CheckSelection *selection, const C
     finding_list_push(&analysis->findings,
                       kept(arena, found.ptr[i], shown(arena, selection, graph.source_root, found.ptr[i].file)));
   }
-  if (checked && !lint_findings) {
+  if (found.len == 0 && !lint_findings) {
     const size_t modules = program.names == NULL ? 0 : project_modules(&program, &names);
     ms_strbuild_printf(&analysis->summaries, "Checked %.*s", (int)input->display.len, (const char *)input->display.ptr);
     if (graph.project_root.len != 0) {

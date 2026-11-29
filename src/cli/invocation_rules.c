@@ -266,7 +266,7 @@ static int build_type_rule(MsArena *arena, MsInvocation *invocation, const MsRaw
 }
 
 static const char *const VIEWS[] = {"overview", "calls", "effects", "errors", "modules",
-                                    "flow",     "scope", "tasks",   "types",  "ownership"};
+                                    "flow",     "scope", "tasks",   "types",  "ownership", "spec"};
 
 /* The rules of `ms map --view review` options, in the order the Rust CLI checks them. */
 static int review_rules(MsArena *arena, MsInvocation *invocation) {

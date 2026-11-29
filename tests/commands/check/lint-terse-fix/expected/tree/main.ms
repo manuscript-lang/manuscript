@@ -14,6 +14,7 @@ fn first(xs List[Int]) Int {
 	return xs[0]
 }
 
+// ms: allow_effect std.console.write
 fn counts(var m Map[String, Int], k String) Void {
 	var total = 0
 	total = m.get(k) or 0
@@ -49,12 +50,14 @@ fn loop(xs List[Int]) Int {
 	return sum
 }
 
+// ms: allow_effect std.console.write
 fn sorted(var xs List[Int]) Void {
 	ys := xs.sort()
 	print(xs.reverse())
 	print(ys)
 }
 
+// ms: allow_effect std.console.write
 fn nothing() Void! {
 	print("x")
 	return ok()
@@ -76,6 +79,7 @@ fn slices(xs List[Int]) List[Int] {
 	return xs.clone().slice(1, 3).get_or([])
 }
 
+// ms: allow_effect std.console.write
 fn run() Void! {
 	r := parse("1")
 	r.get()

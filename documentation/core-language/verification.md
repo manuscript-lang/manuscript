@@ -1,0 +1,101 @@
++++
+title = "Static verification"
+weight = 9
++++
+
+# Static verification
+
+Manuscript verifies data invariants, state-machine transition laws, and symbolic properties at compile time during `ms check`. `verify "name" { ... }` blocks are stripped before code generation (zero runtime cost), and `invariant()` / `transition(next)` are ordinary pure Manuscript methods checked statically rather than invoked at runtime, with helpers imported from `@std/test/verify.ms`.
+
+## Type invariants and transition laws
+
+Declare `fn T.invariant() Bool` beside a `type` to state a condition every valid value of `T` satisfies. Declare `fn T.transition(next T) Bool` (`self` is the pre-state and `next` is the post-state) to state legal state changes across every `fn var T.*` method.
+
+<!-- manuscript-example: {"mode":"check"} -->
+```manuscript
+import given, require, prove from "@std/test/verify.ms"
+
+enum HoldStatus {
+	Authorized
+	Captured
+	Voided
+}
+
+type PaymentHold {
+	authorized_cents Int
+	captured_cents Int = 0
+	refunded_cents Int = 0
+	status HoldStatus = HoldStatus.Authorized
+}
+
+fn PaymentHold.invariant() Bool {
+	return (
+		self.authorized_cents > 0
+		and self.captured_cents >= 0
+		and self.captured_cents <= self.authorized_cents
+		and self.refunded_cents >= 0
+		and self.refunded_cents <= self.captured_cents
+		and (self.status != HoldStatus.Authorized or self.captured_cents == 0)
+		and (self.status != HoldStatus.Voided or self.captured_cents == 0)
+		and (self.status != HoldStatus.Authorized or self.refunded_cents == 0)
+	)
+}
+
+fn PaymentHold.transition(next PaymentHold) Bool {
+	return (
+		next.authorized_cents == self.authorized_cents
+		and next.captured_cents >= self.captured_cents
+		and next.refunded_cents >= self.refunded_cents
+		and (
+			self.status == next.status
+			or (self.status == HoldStatus.Authorized and next.status == HoldStatus.Captured)
+			or (self.status == HoldStatus.Authorized and next.status == HoldStatus.Voided)
+		)
+	)
+}
+
+fn var PaymentHold.capture(amount_cents Int) Void! {
+	if self.status != HoldStatus.Authorized {
+		return error(Error("hold is not authorized"))
+	}
+	if amount_cents <= 0 or amount_cents > self.authorized_cents {
+		return error(Error("invalid capture amount"))
+	}
+	self.captured_cents = amount_cents
+	self.status = HoldStatus.Captured
+}
+
+verify "capture preserves hold invariants" {
+	var hold = given[PaymentHold]()
+	amount := given[Int]()
+	require(hold.invariant() and amount > 0)
+
+	if hold.capture(amount).is_ok() {
+		prove(hold.captured_cents == amount)
+		prove(hold.captured_cents <= hold.authorized_cents)
+	}
+}
+
+fn main() Void {
+	return
+}
+```
+
+- Every `fn var T.*` method assumes `self.invariant()` on entry and must prove `self.invariant()` and `self.transition(next)` on every exit, including early `?` error returns.
+- A type that defines `transition` rejects direct field assignment (`x.field = ...`) outside `fn var T.*` methods (`MSV005`), so external callers cannot bypass state-machine transitions. Use `export opaque type` to also hide field reads and construction across module boundaries.
+
+## `verify` blocks and `@std/test/verify.ms`
+
+A `verify "name" { ... }` block has the same header form as `test "name" { ... }` and is stripped before code generation (zero runtime cost). Import its three helpers from `@std/test/verify.ms`:
+
+- `given[T]()` introduces a fresh symbolic owned value of static type `T` (`Int`, sized integers, `Bool`, `String`, plain `enum`, `T?`, `T!`, or a data `type` of those). Calling `given[T]()` outside a `verify` block is error `MSV001`; calling it on a handle or non-data type is error `MSV006`.
+- `require(condition)` filters symbolic inputs inside a `verify` block, or declares a precondition when placed at the top of an ordinary function (before other statements): callers inside verified code must prove it, and unverified callers still hit the runtime guard. Writing `require(...)` mid-function is error `MSV003`.
+- `prove(condition)` asserts that `condition` holds on every reachable execution path (`MSV002` if used outside a `verify` block).
+
+## Purity, vacuity, and counterexamples
+
+- **Pure only (`MSV004`):** `invariant()`, `transition(next)`, and `verify` blocks must call only pure functions (no ambient or custom effects, no dynamic interface methods or function values, and no direct recursion inside `invariant()` or `transition()`).
+- **Vacuity check (`MSV007`):** `ms check` rejects unsatisfiable `invariant()` methods or contradictory `require(...)` assumptions so a proof cannot pass vacuously.
+- **Counterexamples (`MSV008`):** When `z3` is available on `PATH`, `ms check` discharges straight-line and branching integer/boolean/enum/struct/Optional/Result verification conditions via a child `z3` process with a deterministic `rlimit` and prints concrete failing inputs when a proof fails. Unsupported constructs (such as loops or non-integer floats) are marked unverified rather than silently proved; without `z3`, structural and purity rules (`MSV001`–`MSV006`) still run.
+- **Interfaces and generics:** Generic functions and methods monomorphize and verify concretely per instantiation. Dynamic interface calls are modeled as opaque (exploring all return and error outcomes) while preserving ownership and concrete implementor invariants.
+- **Specification summary:** Run `ms map <file or ms.toml> --view spec` to print a compact audit view of every `invariant()`, `transition(next)`, `verify` block, and effectful declaration in the project.

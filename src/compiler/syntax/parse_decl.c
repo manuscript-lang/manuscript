@@ -247,13 +247,14 @@ MS_NODISCARD static bool constant_declaration(Parser *p, MsToken token, MsDecl *
   return true;
 }
 
-MS_NODISCARD static bool test_declaration(Parser *p, MsToken token, bool bench, MsDecl **out) {
+MS_NODISCARD static bool test_declaration(Parser *p, MsToken token, bool bench, bool verify, MsDecl **out) {
   p->at++;
   MsDecl block = {0};
   if (!parse_test_block(p, bench, &block))
     return false;
   MsDecl *d = parse_new_decl(p, token.pos, MS_D_TEST);
   d->u = block.u;
+  d->u.test.verify = verify;
   *out = d;
   return true;
 }
@@ -355,10 +356,13 @@ MS_NODISCARD bool parse_declaration(Parser *p, MsDecl **out) {
                                   : extern_fn_declaration(p, token, out);
   }
   if (k == MS_T_Test) {
-    return test_declaration(p, token, false, out);
+    return test_declaration(p, token, false, false, out);
   }
   if (k == MS_T_Name && parse_text_is(p, token, "bench") && next_kind == MS_T_String) {
-    return test_declaration(p, token, true, out);
+    return test_declaration(p, token, true, false, out);
+  }
+  if (k == MS_T_Name && parse_text_is(p, token, "verify") && next_kind == MS_T_String) {
+    return test_declaration(p, token, false, true, out);
   }
   if (k == MS_T_Type || k == MS_T_Enum || k == MS_T_Interface) {
     return type_declaration(p, token, out);

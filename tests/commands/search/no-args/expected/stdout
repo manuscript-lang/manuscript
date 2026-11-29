@@ -84,6 +84,7 @@ golden       expect_golden +1
 iotest       check_reader, fail_after +2
 property     Drawn, Gen +17
 test         TestHooks, caller_site +15
+verify       given, prove, require
 text         parse_bool, quote +3
 template     RenderOptions, Template +7
 time         Date, Deadline, Duration +18

@@ -59,7 +59,7 @@ static const char *entity_kind(const MsDecl *decl) {
   case MS_D_ALIAS: return "alias";
   case MS_D_INTERFACE: return "interface";
   case MS_D_IMPL: return "impl";
-  case MS_D_TEST: return decl->u.test.bench ? "bench" : "test";
+  case MS_D_TEST: return decl->u.test.verify ? "verify" : decl->u.test.bench ? "bench" : "test";
   }
   return "fn";
 }
@@ -276,9 +276,9 @@ static void walk_declaration(Collect *c, const MsDecl *decl) {
 /* ---- entities ---- */
 
 static void add_entity(Collect *c, MsSpan id, MsSpan checker_id, const char *kind, MsSpan name, MsSpan ty, MsPos pos,
-                       bool exported, const MsEffectNames *effects, const MsEffectNames *permits) {
-  MsEntity entity = {.id = id, .checker_id = checker_id, .kind = ms_span_of_text(kind), .name = name, .ty = ty, .file = c->file, .pos = pos,
-                     .exported = exported};
+                       bool exported, MsPurity purity, const MsEffectNames *effects, const MsEffectNames *permits) {
+  MsEntity entity = {.id = id, .checker_id = checker_id, .kind = ms_span_of_text(kind), .name = name, .ty = ty,
+                     .file = c->file, .pos = pos, .exported = exported, .purity = purity};
   for (uint32_t i = 0; effects != NULL && i < effects->count; i++) {
     ms_span_list_push(&entity.effects, effects->names[i]);
   }
@@ -299,45 +299,30 @@ static const MsSymbol *symbol_of(const Collect *c, const MsDecl *decl) {
   return symbol != NULL && symbol->decl == decl ? symbol : NULL;
 }
 
-/* The index of `decl` among the callables the effects scan numbers: module order, then functions with a body. */
-static uint32_t callable_index(const Collect *c, const MsDecl *decl, bool *found) {
-  uint32_t index = 0;
-  for (uint32_t m = 0; m < c->program->modules.len; m++) {
-    const MsModule *tree = c->program->modules.ptr[m].tree;
-    for (uint32_t d = 0; d < tree->ndecls; d++) {
-      if (tree->decls[d]->kind == MS_D_FN && !tree->decls[d]->u.fn.external) {
-        if (tree->decls[d] == decl) {
-          *found = true;
-          return index;
-        }
-        index++;
-      }
-    }
-  }
-  *found = false;
-  return 0;
-}
-
 static void collect_decl(Collect *c, const MsDecl *decl) {
   if (decl->synthetic && decl->kind == MS_D_INTERFACE) {
     return;
   }
   const MsSymbol *symbol = symbol_of(c, decl);
   MsSpan ty = {0};
+  MsPurity purity = MS_PURITY_PURE;
   const MsEffectNames *effects = NULL;
   const MsEffectNames *permits = NULL;
-  bool found = false;
-  const uint32_t index = decl->kind == MS_D_FN ? callable_index(c, decl, &found) : 0;
-  if (decl->kind == MS_D_FN && found) {
-    effects = &c->reach->declared[index];
-    permits = &c->reach->permits[index];
+  if (decl->kind == MS_D_FN) {
+    const uint32_t index = ms_reach_find(c->reach, c->module, decl->id);
+    if (index != UINT32_MAX) {
+      effects = &c->reach->declared[index];
+      permits = &c->reach->permits[index];
+      purity = c->reach->purity[index];
+    }
   }
   if (symbol != NULL && decl->kind == MS_D_FN && symbol->ty != MS_TY_NONE) {
     ty = show_type(c, symbol->ty);
   }
   const MsSpan id = decl_id(c, c->file, decl);
   const MsSpan checker_id = symbol != NULL ? name_text(c, symbol->id) : (MsSpan){0};
-  add_entity(c, id, checker_id, entity_kind(decl), decl_name(c, decl), ty, decl->pos, decl->is_exported, effects, permits);
+  add_entity(c, id, checker_id, entity_kind(decl), decl_name(c, decl), ty, decl->pos, decl->is_exported, purity,
+             effects, permits);
   c->owner = id;
   walk_declaration(c, decl);
 }
@@ -353,8 +338,17 @@ static void collect_methods(Collect *c) {
     const MsSpan id = method_id(c, entry);
     const MsSpan name = ms_message_format(c->arena, "%S.%S", ms_strbuild_span(&receiver), name_text(c, entry->source->func.name));
     ms_strbuild_free(&receiver);
-    add_entity(c, id, ms_message_format(c->arena, "method%z", i), "method", name, show_type(c, entry->ty), entry->source->pos, false,
-               NULL, NULL);
+    MsPurity purity = MS_PURITY_PURE;
+    const MsEffectNames *effects = NULL;
+    const MsEffectNames *permits = NULL;
+    const uint32_t index = ms_reach_find(c->reach, c->module, entry->source->id);
+    if (index != UINT32_MAX) {
+      effects = &c->reach->declared[index];
+      permits = &c->reach->permits[index];
+      purity = c->reach->purity[index];
+    }
+    add_entity(c, id, ms_message_format(c->arena, "method%z", i), "method", name, show_type(c, entry->ty),
+               entry->source->pos, false, purity, effects, permits);
     c->owner = id;
     walk_body(c, entry->source->func.params, entry->source->func.body);
   }

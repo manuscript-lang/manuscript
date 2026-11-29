@@ -314,7 +314,8 @@ static bool lower_file_tests(TestRun *run, uint32_t module_index, uint32_t *runn
   const MsDecl **decls = MS_ARENA_NEW_ARRAY(&run->cx->module->arena, const MsDecl *, (size_t)tree->ndecls + 1);
   uint32_t count = 0;
   for (uint32_t index = 0; index < tree->ndecls; index++) {
-    if (tree->decls[index]->kind == MS_D_TEST && tree->decls[index]->u.test.bench == run->bench) {
+    if (tree->decls[index]->kind == MS_D_TEST && !tree->decls[index]->u.test.verify &&
+        tree->decls[index]->u.test.bench == run->bench) {
       decls[count++] = tree->decls[index];
     }
   }

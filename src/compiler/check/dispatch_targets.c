@@ -85,15 +85,30 @@ static void closes(const MsCheckProgram *program, MsTy ty, uint32_t depth, MsTar
 }
 
 void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx) {
-  if (call->callee.kind != MS_REF_FUNCTION || call->type_arg_count == 0) {
+  if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->type_arg_count == 0) {
     return;
   }
   for (uint32_t index = 0; index < call->type_arg_count; index++) {
     closes(program, call->type_args[index], 0, visit, ctx);
   }
-  const MsSymbol *symbol = function_symbol(program, &call->callee);
-  for (uint32_t index = 0; symbol != NULL && index < call->type_arg_count && index < symbol->var_count; index++) {
-    const MsTyRow *row = ms_ty_row(&program->types, program->symbol_vars.ptr[symbol->var_at + index]);
+  if (call->callee.kind == MS_REF_FUNCTION) {
+    const MsSymbol *symbol = function_symbol(program, &call->callee);
+    for (uint32_t index = 0; symbol != NULL && index < call->type_arg_count && index < symbol->var_count; index++) {
+      const MsTyRow *row = ms_ty_row(&program->types, program->symbol_vars.ptr[symbol->var_at + index]);
+      const MsTy concrete = call->type_args[index];
+      if (row->kind != MS_TY_VARIABLE || concrete == MS_TY_NONE) {
+        continue;
+      }
+      const MsTyList *bounds = &program->types.variables.ptr[row->def].bounds;
+      for (size_t bound = 0; bound < bounds->len; bound++) {
+        implementors(program, contract_def(program, bounds->ptr[bound]), concrete, visit, ctx);
+      }
+    }
+    return;
+  }
+  const MsMethodEntry *method = ms_check_method_at(program, call->callee.decl.module, call->callee.decl.node);
+  for (uint32_t index = 0; method != NULL && index < call->type_arg_count && index < method->variables.len; index++) {
+    const MsTyRow *row = ms_ty_row(&program->types, method->variables.ptr[index]);
     const MsTy concrete = call->type_args[index];
     if (row->kind != MS_TY_VARIABLE || concrete == MS_TY_NONE) {
       continue;

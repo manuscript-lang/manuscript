@@ -413,6 +413,7 @@ typedef struct MsDecl {
       MsSpan name;
       MsStmts body;
       bool bench;
+      bool verify;
       int64_t per;
     } test;
   } u;

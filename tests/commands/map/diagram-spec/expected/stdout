@@ -1,0 +1,12 @@
+SPECIFICATION SUMMARY
+
+TYPE LAWS
+  Counter.invariant()  (main.ms:11)
+  Counter.transition(next)  (main.ms:15)
+
+VERIFY BLOCKS
+  verify "counter monotonic"  (main.ms:30)
+
+EFFECTS
+  emit  (main.ms:26): audit.log
+  main  (main.ms:39): audit.log

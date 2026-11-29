@@ -94,6 +94,11 @@ ms_library(ms_check compiler/check
     try_check.c opaque.c externs.c
   LINK ms_base ms_syntax ms_project)
 
+ms_library(ms_verify compiler/verify
+  SOURCES
+    verify.c verify_rules.c verify_smt.c verify_z3.c
+  LINK ms_base ms_syntax ms_project ms_check)
+
 ms_library(ms_own compiler/own
   SOURCES
     class.c own.c unused.c changes.c borrows.c borrows_judge.c look_stores.c uses.c escapes.c moves.c closers.c taken.c result_borrows.c look_fields.c bind.c

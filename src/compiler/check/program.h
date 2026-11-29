@@ -63,6 +63,9 @@ typedef struct MsModuleInfo {
   MsFacts constant_scratch; /* node-indexed storage for typing module constants before the bodies run; allocated on first use, one per module */
   MsSpan source; /* the text the tree was parsed from; borrowed */
   bool missing;  /* a stand-in for a file that does not exist: its import is already reported */
+  const MsSpan *package_effects; /* program-arena copy of a fetched package's manifest effects */
+  size_t package_effect_count;
+  bool from_package; /* true for a fetched external package module (not a workspace member) */
 } MsModuleInfo;
 
 MS_LIST_DEFINE(MsModuleList, ms_module_list, MsModuleInfo)

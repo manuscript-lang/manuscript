@@ -7,26 +7,44 @@ void ms_directives_free(MsDirectives *directives) {
   ms_span_list_free(&directives->declared);
   ms_span_list_free(&directives->allow);
   ms_span_list_free(&directives->words);
+  ms_directive_bad_list_free(&directives->bad);
 }
 
 static MsSpan after(MsSpan text, const char *prefix) {
   return ms_span_of(text.ptr + ms_span_of_text(prefix).len, text.len - ms_span_of_text(prefix).len);
 }
 
+static bool is_known_internal_directive(MsSpan rest) {
+  return ms_span_is_text(rest, "data") || ms_span_is_text(rest, "clonable") ||
+         ms_span_starts_with_text(rest, "status ") || ms_span_starts_with_text(rest, "words ");
+}
+
 /* Records the directive on one comment line, if it is one. */
-static void read_line(MsDirectives *directives, MsSpan line) {
+static void read_line(MsDirectives *directives, MsSpan line, size_t offset, uint32_t line_no) {
   const MsSpan text = ms_span_trim(line);
   if (!ms_span_starts_with_text(text, "// ms:")) {
     return;
   }
   const MsSpan rest = ms_span_trim(after(text, "// ms:"));
   if (ms_span_starts_with_text(rest, "allow_effect ")) {
-    ms_span_list_push(&directives->allow, ms_span_trim(after(rest, "allow_effect ")));
+    const MsSpan arg = ms_span_trim(after(rest, "allow_effect "));
+    if (arg.len == 0) {
+      ms_directive_bad_list_push(&directives->bad, (MsDirectiveBad){.pos = {(uint32_t)offset, line_no, 1}, .text = rest});
+      return;
+    }
+    ms_span_list_push(&directives->allow, arg);
     directives->has_allow = true;
   } else if (ms_span_starts_with_text(rest, "words ")) {
     ms_span_list_push(&directives->words, ms_span_trim(after(rest, "words ")));
   } else if (ms_span_starts_with_text(rest, "effect ")) {
-    ms_span_list_push(&directives->declared, ms_span_trim(after(rest, "effect ")));
+    const MsSpan arg = ms_span_trim(after(rest, "effect "));
+    if (arg.len == 0) {
+      ms_directive_bad_list_push(&directives->bad, (MsDirectiveBad){.pos = {(uint32_t)offset, line_no, 1}, .text = rest});
+      return;
+    }
+    ms_span_list_push(&directives->declared, arg);
+  } else if (!is_known_internal_directive(rest)) {
+    ms_directive_bad_list_push(&directives->bad, (MsDirectiveBad){.pos = {(uint32_t)offset, line_no, 1}, .text = rest});
   }
 }
 
@@ -65,8 +83,9 @@ MsDirectives ms_directives_header(MsSpan source) {
   if (end == 0 || end > source.len || ms_span_trim(line_at(source, end, &next)).len != 0) {
     return found;
   }
-  for (size_t cursor = 0; cursor < end;) {
-    read_line(&found, line_at(source, cursor, &next));
+  uint32_t line_no = 1;
+  for (size_t cursor = 0; cursor < end; line_no++) {
+    read_line(&found, line_at(source, cursor, &next), cursor, line_no);
     cursor = next;
   }
   return found;
@@ -95,6 +114,7 @@ MsDirectives ms_directives_above(MsSpan source, const uint32_t *line_starts, uin
   if (above == 0) {
     return found;
   }
+  uint32_t cur_line = (uint32_t)above;
   size_t start = above - 1 < line_count ? line_starts[above - 1] : SIZE_MAX;
   while (start != SIZE_MAX) {
     size_t next = 0;
@@ -102,13 +122,16 @@ MsDirectives ms_directives_above(MsSpan source, const uint32_t *line_starts, uin
     if (!ms_span_starts_with_text(ms_span_trim(text), "//")) {
       break;
     }
-    read_line(&found, text);
+    read_line(&found, text, start, cur_line);
     if (start == 0) {
       break;
     }
     start--; /* the newline that ends the line above */
     while (start > 0 && source.ptr[start - 1] != '\n') {
       start--;
+    }
+    if (cur_line > 1) {
+      cur_line--;
     }
   }
   return found;

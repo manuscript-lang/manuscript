@@ -149,7 +149,7 @@ void ms_checked_input_test_names(MsArena *arena, const MsCheckedInput *checked, 
     const MsSpan file = ms_names_span(program->names, module->file);
     for (uint32_t d = 0; d < module->tree->ndecls; d++) {
       const MsDecl *decl = module->tree->decls[d];
-      if (decl->kind == MS_D_TEST && decl->u.test.bench == benches) {
+      if (decl->kind == MS_D_TEST && !decl->u.test.verify && decl->u.test.bench == benches) {
         ms_span_list_push(names, ms_message_format(arena, "%S::%S", file, decl->u.test.name));
       }
     }
