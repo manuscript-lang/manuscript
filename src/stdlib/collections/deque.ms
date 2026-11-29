@@ -33,16 +33,22 @@ fn var Deque[T].grow() Void {
 		self.slots.append(null)
 	}
 
-	// Growth moves every value, including resource owners; slices would copy.
-	var at = capacity - 1
+	// Growth moves the shorter side of the wrapped ring into the newly appended null
+	// slots via swap (moving at most half the buffer, and nothing when `start == 0`).
+	if self.start == 0 { return }
 
-	while at >= self.start {
-		moved := self.slots.replace(at, null)
-		self.slots.set(at + shift, moved)
-		at -= 1
-	}
+	if self.start <= capacity - self.start {
+		for at in 0..self.start {
+			self.slots.swap(at, capacity + at)
+		}
+	} else {
+		var at = capacity - 1
 
-	if capacity > 0 {
+		while at >= self.start {
+			self.slots.swap(at, at + shift)
+			at -= 1
+		}
+
 		self.start += shift
 	}
 }
