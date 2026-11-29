@@ -99,8 +99,19 @@ Every MIR-generated drop/clone glue function (`ms.glue.mir.*`) was emitted with 
 | sort-records | 61,202 | 55,725 | 78,959 | 245.0 M | 225.5 M (-8.0%) |
 | deque-records | 79,350 | 76,926 | 48,036 | 213.5 M | 204.2 M (-4.4%) |
 
+### Change: `msrt_string_clone` checks the inline/static tag inline
+
+`emit_call.c` now emits an inline tag check before calling `msrt_string_clone`: inline (tag 1) and static (tag 2) strings copy their two words directly in registers without touching the stack or calling the runtime, while owned (tag 0) and view (tag 3) strings take the slow `msrt_string_clone` path. Min of 5 runs on `edef6499`, microseconds, against `rustc -O`, plus Callgrind total instructions (`4,083.7 M` to `3,963.8 M`, -2.9%):
+
+| case | before | after | rust | callgrind before | callgrind after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| optional-records | 25,116 | 12,584 | 8,725 | 222.6 M | 130.1 M (-41.6%) |
+| nested-generics | 32,665 | 28,152 | 143,051 | 153.3 M | 144.3 M (-5.9%) |
+| sort-records | 55,325 | 53,373 | 78,688 | 225.5 M | 211.5 M (-6.2%) |
+
 ### Open gaps
 
-- `optional-records` (2.87x) still calls `msrt_string_clone` 3.75M times (86.25M of 222.6M instructions) on a static string literal inside `Event`; an inline tag check for inline/static strings would avoid the runtime call.
-- `deque-records` (1.60x) and `pq-records` (1.40x).
+- `optional-records` (1.44x) and `result-records` (1.26x) are now back near the 2026-11-12 baseline (1.50x / 1.53x).
+- `deque-records` (1.73x) and `pq-records` (1.37x).
+
 
