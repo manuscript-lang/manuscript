@@ -87,7 +87,7 @@ void ms_require_main(MsArena *arena, const MsCheckProgram *program, uint32_t ent
     return;
   }
   MsPos pos = {.line = 1, .column = 1};
-  MsSpan problem = ms_span_of_text("no main function is declared, so add 'fn main() Void { ... }' with an indented body");
+  MsSpan problem = ms_span_of_text("no main function is declared, so add 'fn main() Void { ... }'");
   if (found != NULL) {
     problem = main_problem(arena, program, &program->symbols.ptr[*found], &pos);
     if (problem.len == 0) {

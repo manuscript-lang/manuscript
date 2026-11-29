@@ -211,8 +211,7 @@ static void add_secondary(Loader *loader, MsSpan file, MsSpan text, const MsDiag
 
 static bool parse_source(Loader *loader, MsSpan file, MsSpan text, MsModule *module, Failure *failure) {
   MsDiag diag = {.pos = start_position()};
-  if (!ms_utf8_is_valid(text.ptr, text.len)) {
-    diag.message = ms_span_of_text("source must be valid UTF-8; re-save the file with UTF-8 encoding");
+  if (!ms_lex_source_ok(text, 0, 0, &diag)) { /* the whole file is unreadable: no recovery to report past it */
     *failure = parse_failure(file, &diag);
     return false;
   }
