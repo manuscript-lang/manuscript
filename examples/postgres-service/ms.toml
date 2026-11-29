@@ -4,7 +4,7 @@ source = "./src"
 entry = "./src/main.ms"
 
 [dependencies]
-"@pg" = { url = "https://github.com/manuscript-lang/ms-pg.git", sha = "d4f8837f17d103223799c3fa9573a52cbed62886" }
+"@pg" = { url = "https://github.com/manuscript-lang/ms-pg.git", sha = "73d660f461ca8163384c1f9d05aa98a949d80ae5" }
 
 [effects]
 "@pg" = ["std.net.*", "std.clock.read", "std.random.read"]
