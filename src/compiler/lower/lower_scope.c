@@ -381,8 +381,9 @@ bool fn_fresh_owner(LowerFn *fn, MirValue value) {
     }
     const MirInstList *list = &fn->b.func.blocks.ptr[block].insts;
     for (size_t at = 0; at < list->len; at++) {
-      if (list->ptr[at].op == MOP_ScopeOwn && list->ptr[at].nargs == 1 && list->ptr[at].args[0] == value) {
-        return true;
+      if ((list->ptr[at].op == MOP_ScopeOwn && list->ptr[at].nargs == 1 && list->ptr[at].args[0] == value) ||
+          (list->ptr[at].op == MOP_OptNone && list->ptr[at].res == value)) {
+        return true; /* `none` holds nothing, as in fresh_in */
       }
     }
   }
