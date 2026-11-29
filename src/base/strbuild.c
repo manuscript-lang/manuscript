@@ -4,15 +4,9 @@
 #include "base/fatal.h"
 
 void ms_strbuild_append(MsStrBuild *builder, MsSpan text) {
-  if (text.len == 0) {
-    return;
+  if (text.len != 0) {
+    __builtin_memcpy(ms_list_extend(&builder->bytes, 1, text.len), text.ptr, text.len);
   }
-  uint8_t *destination = ms_list_extend(&builder->bytes, 1, text.len);
-  __builtin_memcpy(destination, text.ptr, text.len);
-}
-
-void ms_strbuild_append_text(MsStrBuild *builder, const char *text) {
-  ms_strbuild_append(builder, ms_span_of_text(text));
 }
 
 void ms_strbuild_append_byte(MsStrBuild *builder, uint8_t byte) {
