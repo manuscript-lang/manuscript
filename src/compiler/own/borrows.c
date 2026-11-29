@@ -615,30 +615,20 @@ static bool match_names_places(const Borrows *pass, const MsExpr *expr) {
     }
     const MsExprKind k = (MsExprKind)arm->value->kind;
     const bool lit = k == MS_E_TEXT && (arm->value->u.text.len == 0 || (arm->value->u.text.len == 1 && arm->value->u.text.ptr[0].expr == NULL));
-    if (arm->body.len != 0 || (k != MS_E_NAME && k != MS_E_MEMBER && !lit) || ms_facts_use(pass->facts, arm->value->id) == MS_USE_MOVE) {
-      return false;
-    }
+    if (arm->body.len != 0 || (k != MS_E_NAME && k != MS_E_MEMBER && !lit) || ms_facts_use(pass->facts, arm->value->id) == MS_USE_MOVE) { return false; }
     yields = true;
   }
   return yields;
 }
 
 static void note_keeps(Borrows *pass, const MsExpr *expr) {
-  if (expr->kind == MS_E_CALL) {
-    note_call_keeps(pass, expr);
-  } else if (expr->kind == MS_E_LIST) {
-    for (uint32_t index = 0; index < expr->u.list.len; index++) {
-      note_keep(pass, expr->u.list.ptr[index]);
-    }
+  if (expr->kind == MS_E_CALL) { note_call_keeps(pass, expr); }
+  else if (expr->kind == MS_E_LIST) {
+    for (uint32_t i = 0; i < expr->u.list.len; i++) { note_keep(pass, expr->u.list.ptr[i]); }
   } else if (expr->kind == MS_E_MAP) {
-    for (uint32_t index = 0; index < expr->u.map.len; index++) {
-      note_keep(pass, expr->u.map.ptr[index].key);
-      note_keep(pass, expr->u.map.ptr[index].value);
-    }
+    for (uint32_t i = 0; i < expr->u.map.len; i++) { note_keep(pass, expr->u.map.ptr[i].key); note_keep(pass, expr->u.map.ptr[i].value); }
   } else if (expr->kind == MS_E_MATCH && ms_facts_type(pass->facts, expr->id) != MS_TY_NONE && !match_names_places(pass, expr)) {
-    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
-      if (expr->u.match.arms.ptr[i]->value != NULL) { note_keep(pass, expr->u.match.arms.ptr[i]->value); }
-    }
+    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) { if (expr->u.match.arms.ptr[i]->value != NULL) { note_keep(pass, expr->u.match.arms.ptr[i]->value); } }
   }
 }
 

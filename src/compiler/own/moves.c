@@ -630,7 +630,6 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       return;
     }
     report(pass, expr, use->next);
-    return;
   }
 }
 
@@ -872,6 +871,10 @@ static void note_var(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL) {
     const MsExpr *c = stmt->u.branch.cond;
     MsExpr *probe = NULL, *probe_key = NULL;
+    uint32_t cb = 0;
+    const bool name_view = c->kind == MS_E_NAME && ms_bind_of(pass->facts, c->id, &cb) &&
+                           (ms_binding_list_contains(&pass->borrowed, cb) || ms_binding_list_contains(&pass->plainparams, cb) ||
+                            ms_binding_list_contains(&pass->varparams, cb) || (!pass->instance && ms_facts_use(pass->facts, c->id) != MS_USE_MOVE));
     if (stmt->u.branch.is_mutable && c->kind == MS_E_NAME && !pass->instance && !mark_last_use(pass, c)) {
       MsStrBuild text = ms_strbuild_new();
       ms_strbuild_append_text(&text, "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `");
@@ -883,7 +886,7 @@ static void note_var(void *ctx, const MsStmt *stmt) {
       ms_binding_list_push(&pass->borrowed, stmt->u.branch.binding->id);
     } else if (!stmt->u.branch.is_mutable && c->kind == MS_E_NAME && mark_last_use(pass, c)) {
       if (stmt->u.branch.binding->kind == MS_P_NAME) { ms_binding_list_push(&pass->owners, stmt->u.branch.binding->id); } /* the payload leaves the name whole */
-    } else if (!stmt->u.branch.is_mutable && (call_borrows_place(pass, c, true) || c->kind == MS_E_NAME || c->kind == MS_E_MEMBER || c->kind == MS_E_INDEX)) {
+    } else if (!stmt->u.branch.is_mutable && (call_borrows_place(pass, c, true) || name_view || c->kind == MS_E_MEMBER || c->kind == MS_E_INDEX)) {
       note_pattern_view(pass, stmt->u.branch.binding);
     }
     if (c->kind == MS_E_NAME && !ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, c->id))) { ms_binding_list_push(&pass->reads, c->id); }
