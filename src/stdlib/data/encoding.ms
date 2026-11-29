@@ -4,7 +4,7 @@ import (
 
 	msstd_encoding_base64_decode,
 	msstd_encoding_base64_decode_unpadded,
-	msstd_encoding_base64_encode_unpadded from "@std/internal/encoding.ms",
+	msstd_encoding_base64_encode from "@std/internal/encoding.ms",
 	msrt_bits_bit_and,
 	msrt_bits_bit_or,
 	msrt_bits_shift_left,
@@ -478,15 +478,7 @@ fn budget(max_bytes Int?) Int {
 // and `padded: false` to omit `=`. Example:
 // `base64_encode("f".to_bytes(), padded: false)` returns `"Zg"`.
 export fn base64_encode(data Bytes, url_safe Bool = false, padded Bool = true) String {
-	if not padded { return msstd_encoding_base64_encode_unpadded(data, url_safe) }
-	if data.is_empty() { return "" }
-
-	text := msstd_encoding_base64_encode_unpadded(data, url_safe)
-	tail := data.length() % 3
-	if tail == 1 { return text + "==" }
-	if tail == 2 { return text + "=" }
-
-	return text
+	return msstd_encoding_base64_encode(data, url_safe, padded)
 }
 
 // Decodes hexadecimal text, upper or lower case. Odd length or a non-hex character
