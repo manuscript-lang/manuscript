@@ -40,6 +40,8 @@ jobs:
         run: |
           cmake --preset release
           cmake --build --preset release
+          # ms compiles through the pinned LLVM library; the toolchain step fetches it on Linux and macOS only.
+          cmake --build --preset release --target llvm-lib
       - name: Fetch the package and run the service
         run: |
           if [ "$RUNNER_OS" = Windows ] && ! ls -d "/c/Program Files/PostgreSQL/"*/bin > /dev/null 2>&1; then
