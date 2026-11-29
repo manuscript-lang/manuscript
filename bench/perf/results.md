@@ -6,6 +6,17 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-11-29, a clone of a string literal is the literal (on `4aa39017`)
+
+Release `ms` from `4aa39017` with and without the change, same 4 vCPU VM. A literal's bytes are static, so `msrt_string_clone` of one returned the same two words after a call and a copy count; lower-ops now uses the literal directly. Callgrind instructions on 4 MB inputs, wall time of 21 alternating runs (min / median, ms):
+
+| program | instructions before | after | wall before | after |
+|---|---:|---:|---:|---:|
+| exprparse | 7,947 M | 7,415 M (-6.7%) | 684 / 801 | 633 / 693 |
+| element-types `result-records` (5M calls) | | | 56.3 ms | 41.1 ms (Rust 4.7) |
+
+The other 22 programs move by less than 1% except wordfreq (+5.4% instructions, wall 174 / 222 both): LLVM spills the word start in the scan loop, a register-allocation shift with no wall change.
+
 ### 2026-11-29, stack cells keep register slots apart from address-taken ones (on `70e3de58`)
 
 Release `ms` from `70e3de58` with and without the change, same 4 vCPU VM. Slots that never live together share one stack cell; a slot only read and written at fixed offsets (which LLVM keeps in registers) could share a cell with one whose address is data (an inline string's bytes), and then every store to it stayed. The inlined `==` of two strings stored both strings' words on every compare. Callgrind instructions on 4 MB inputs (whole run for programs without input), and wall time of 21 alternating runs (min / median, ms):
