@@ -222,24 +222,26 @@ static int test_input(MsArena *arena, const MsInvocation *invocation, MsSpan inp
     TestJob job = {.arena = arena, .names = &names, .options = &options, .source_root = ms_checked_input_source_root(arena, &checked, input)};
     status = run_plan(arena, &job, &plan);
   } else {
-    const MsString temp = ms_temp_dir();
+    MsString temp = ms_temp_dir();
     MsString directory = ms_string_empty();
     MsSpan error = {0};
     if (!ms_dir_make_temp(ms_string_span(&temp), ms_span_of_text("manuscript-test-"), &directory)) {
-      return test_fail_early(arena, ms_checked_input_source_root(arena, &checked, input), input, false, "execution",
-                        ms_span_of_text("cannot create a temporary directory"));
-    }
-    const MsSpan folder = ms_arena_copy(arena, ms_string_span(&directory));
-    const MsSpan executable = ms_message_format(arena, MS_TEMP_PROGRAM, folder, (MsSpan){0});
-    if (!build_tests(&checked, invocation, executable, &error)) {
-      status = test_fail_early(arena, ms_checked_input_source_root(arena, &checked, input), input, false, "build", error);
+      status = test_fail_early(arena, ms_checked_input_source_root(arena, &checked, input), input, false, "execution",
+                               ms_span_of_text("cannot create a temporary directory"));
     } else {
-      TestJob job = {.arena = arena, .executable = executable, .working = ms_checked_input_working_directory(arena, &checked, input),
-                     .names = &names, .options = &options, .source_root = ms_checked_input_source_root(arena, &checked, input)};
-      status = run_plan(arena, &job, &plan);
+      const MsSpan folder = ms_arena_copy(arena, ms_string_span(&directory));
+      const MsSpan executable = ms_message_format(arena, MS_TEMP_PROGRAM, folder, (MsSpan){0});
+      if (!build_tests(&checked, invocation, executable, &error)) {
+        status = test_fail_early(arena, ms_checked_input_source_root(arena, &checked, input), input, false, "build", error);
+      } else {
+        TestJob job = {.arena = arena, .executable = executable, .working = ms_checked_input_working_directory(arena, &checked, input),
+                       .names = &names, .options = &options, .source_root = ms_checked_input_source_root(arena, &checked, input)};
+        status = run_plan(arena, &job, &plan);
+      }
+      ms_path_remove_tree(folder);
+      ms_string_release(&directory);
     }
-    ms_path_remove_tree(folder);
-    ms_string_release(&directory);
+    ms_string_release(&temp);
   }
   ms_span_list_free(&names);
   ms_test_options_free(&options);

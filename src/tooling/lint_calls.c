@@ -23,7 +23,7 @@ static void optional_get(Scan *scan, const MsExpr *call) {
   if (ty != MS_TY_NONE && ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Optional)) {
     ms_lint_add(scan->findings, "MSL110", scan->file, call->pos,
                 ms_span_of_text("Optional.get() without a default faults when the value is absent; use 'if value := "
-                                "...:', use get_or(default), or get_or_else"));
+                                "...', use get_or(default), or get_or_else"));
   }
 }
 

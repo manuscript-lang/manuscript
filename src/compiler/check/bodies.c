@@ -745,6 +745,7 @@ MsTy body_constant_type(const Body *body, const MsSymbol *symbol) {
   resolver_free(&inner.resolver);
   body_free_locals(&inner);
   ms_node_journal_free(&inner.typed);
+  ms_pending_try_list_free(&inner.pending_tries);
   own->ty = ty;
   return ty;
 }
@@ -775,6 +776,7 @@ void ms_check_bodies(MsCheckProgram *program, uint32_t module, MsSpan source) {
   resolver_free(&body.resolver);
   body_free_locals(&body);
   ms_node_journal_free(&body.typed);
+  ms_pending_try_list_free(&body.pending_tries);
 }
 
 void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDecl *decl, const MsMethod *method) {
@@ -793,4 +795,5 @@ void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDe
   resolver_free(&body.resolver);
   body_free_locals(&body);
   ms_node_journal_free(&body.typed);
+  ms_pending_try_list_free(&body.pending_tries);
 }

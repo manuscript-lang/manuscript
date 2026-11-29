@@ -10,8 +10,12 @@ typedef struct Constants {
 } Constants;
 
 static const MsSymbol *find_symbol(const Constants *pass, MsName name) {
-  const MsSymbolId *id = ms_scope_get(&pass->program->modules.ptr[pass->module].scope, name);
-  return id == NULL ? NULL : &pass->program->symbols.ptr[*id];
+  const MsModuleInfo *mod = &pass->program->modules.ptr[pass->module];
+  const MsSymbolId *id = ms_scope_get(&mod->scope, name);
+  if (id == NULL) {
+    id = ms_scope_get(&mod->imports, name);
+  }
+  return id == NULL || *id == 0 ? NULL : &pass->program->symbols.ptr[*id];
 }
 
 static void reject(Constants *pass, MsPos pos) {

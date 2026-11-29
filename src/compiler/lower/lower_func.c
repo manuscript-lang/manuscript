@@ -175,10 +175,10 @@ static uint32_t target_params(const Lower *cx, const LowerTarget *target, MsTyPa
     out[count++] = (MsTyParam){0, target->receiver, target->receiver_flags};
   }
   const uint32_t declared = (uint32_t)ms_ty_param_count(types, target->ty);
-  const uint32_t taken = ms_own_taken_mask(cx->program, target->module, target->node);
+  const uint64_t taken = ms_own_taken_mask(cx->program, target->module, target->node);
   for (uint32_t index = 0; index < declared && count < LOWER_MAX_PARAMS; index++) {
     out[count] = ms_ty_params(types, target->ty)[index];
-    out[count++].flags |= index < 32 && (taken >> index & 1u) != 0 ? MS_PARAM_MOVE : 0; /* the body owns it */
+    out[count++].flags |= index < 64 && (taken >> index & UINT64_C(1)) != 0 ? MS_PARAM_MOVE : 0; /* the body owns it */
   }
   return count;
 }
@@ -462,10 +462,10 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   }
   /* A function that takes a closure and keeps it (a promise's entry) holds what a closure into its maker's frame
    * borrows until the result is dropped. */
-  const uint32_t taken = ms_own_taken_mask(cx->program, target->module, target->node);
+  const uint64_t taken = ms_own_taken_mask(cx->program, target->module, target->node);
   const uint32_t offset = target->receiver != MS_TY_NONE ? 1 : 0;
   for (uint32_t index = 0; index < count && taken != 0; index++) {
-    func.keeps_scoped |= index >= offset && index - offset < 32 && (taken >> (index - offset) & 1u) != 0 &&
+    func.keeps_scoped |= index >= offset && index - offset < 64 && (taken >> (index - offset) & UINT64_C(1)) != 0 &&
                          mir_ty_data(cx->module, mir_params[index].ty)->kind == MK_FN;
   }
   return mir_add_func(cx->module, &func);

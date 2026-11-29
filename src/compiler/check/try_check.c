@@ -27,10 +27,7 @@ void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
   }
   if (enclosing == MS_TY_NONE) {
     ms_strbuild_free(&text);
-    if (body->pending_try == NULL) {
-      body->pending_try = expr; /* the lambda reports it once its result is known */
-      body->pending_try_optional = optional;
-    }
+    ms_pending_try_list_push(&body->pending_tries, (MsPendingTry){expr, operand});
     return;
   }
   if (optional) {
@@ -64,23 +61,51 @@ void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
   report(body, expr, &text);
 }
 
-/* A lambda's `?` was typed before the lambda's result was known: the result must be able to carry the failure. */
-void body_check_pending_try(Body *body, MsTy result) {
+/* A lambda's `?` was typed before the lambda's result was known: the result must be able to carry each failure. */
+void body_check_pending_try(Body *body, size_t start, MsTy result) {
   const MsTyTable *types = &body->program->types;
-  if (body->pending_try == NULL || result == MS_TY_NONE) {
+  if (result == MS_TY_NONE || start >= body->pending_tries.len) {
     return;
   }
-  const bool carries = ms_ty_is(types, result, MS_BUILTIN_Result) || ms_ty_is(types, result, MS_BUILTIN_Optional) ||
-                       (body->pending_try_optional && ms_ty_is(types, result, MS_BUILTIN_Void));
-  if (carries) {
-    return;
+  const bool returns_result = ms_ty_is(types, result, MS_BUILTIN_Result) && ms_ty_arg_count(types, result) == 2;
+  const bool returns_optional = ms_ty_is(types, result, MS_BUILTIN_Optional);
+  const bool returns_void = ms_ty_is(types, result, MS_BUILTIN_Void);
+  for (size_t i = start; i < body->pending_tries.len; i++) {
+    const MsPendingTry entry = body->pending_tries.ptr[i];
+    const bool optional = ms_ty_is(types, entry.operand, MS_BUILTIN_Optional) && ms_ty_arg_count(types, entry.operand) == 1;
+    if (optional) {
+      if (returns_optional || returns_void) {
+        continue;
+      }
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "'?' on an Optional leaves the function when the value is absent, so the "
+                                     "function must return an Optional or Void; declare it to return T?, or use "
+                                     "'if x != null', or 'x or default'");
+      report(body, entry.expr, &text);
+      continue;
+    }
+    if (!returns_result) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "'?' inside a lambda returns from the lambda, whose result is ");
+      show(body, &text, result);
+      ms_strbuild_append_text(&text, "; write the lambda's result as a Result, as in `fn(x T) Result[U, E] => ...`, or "
+                                     "handle the failure with 'if value := x', 'match' or a loop");
+      report(body, entry.expr, &text);
+      continue;
+    }
+    const MsTy returned = ms_ty_args(types, result)[1];
+    const MsTy failed = ms_ty_args(types, entry.operand)[1];
+    if (returned == failed || ms_ty_is_invalid(types, returned) || ms_ty_is_invalid(types, failed)) {
+      continue;
+    }
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append_text(&text, "'?' requires the same error type; this function returns ");
+    show(body, &text, result);
+    ms_strbuild_append_text(&text, " but the operand fails with ");
+    show(body, &text, failed);
+    ms_strbuild_append_text(&text, ", so change the return error type or translate the error with map_error");
+    report(body, entry.expr, &text);
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "'?' inside a lambda returns from the lambda, whose result is ");
-  show(body, &text, result);
-  ms_strbuild_append_text(&text, "; write the lambda's result as a Result, as in `fn(x T) Result[U, E] => ...`, or "
-                                 "handle the failure with 'if value := x', 'match' or a loop");
-  report(body, body->pending_try, &text);
 }
 
 /* An expression statement discards its value: a `?` must leave Void, and a Result must not be dropped silently. */

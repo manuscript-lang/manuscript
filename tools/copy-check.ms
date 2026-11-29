@@ -65,6 +65,8 @@ fn main() Int {
 			continue
 		}
 
+		var build_failed = 0
+
 		if out := run(
 			ms.clone(),
 			command,
@@ -72,12 +74,23 @@ fn main() Int {
 		).wait() {
 			swept += 1
 
-			sites := copies(out.stderr.decode_utf8() or "")
-			if sites.is_empty() { continue }
+			if out.exit_code != 0 {
+				build_failed = 1
+				print(f"build failed: {f} (exit {out.exit_code})")
+			}
 
+			sites := copies(out.stderr.decode_utf8() or "")
+
+			if not sites.is_empty() {
+				failing += 1
+				total += sites.length()
+				for site in sites { print(f"copy: {f}\t{site}") }
+			} else if build_failed != 0 {
+				failing += 1
+			}
+		} else {
 			failing += 1
-			total += sites.length()
-			for site in sites { print(f"copy: {f}\t{site}") }
+			print(f"spawn failed: {f}")
 		}
 	}
 
@@ -88,7 +101,7 @@ fn main() Int {
 		return 1
 	}
 
-	if total != 0 { return 1 }
+	if total != 0 or failing != 0 { return 1 }
 
 	return 0
 }

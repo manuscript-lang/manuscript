@@ -844,7 +844,8 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   if (want != LW_MOVE || !place || value == MIR_NONE || !mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
     /* A resource with nothing to drop still leaves its field when a bind takes it: the refill must not close it again. */
     if (want == LW_MOVE && place && value != MIR_NONE && expr->kind == MS_E_MEMBER && fn->moving_field == expr &&
-        fn->nmoved_fields < 4 && fn_temp_closes(fn, ms_facts_type(fn->facts, expr->id))) {
+        fn_temp_closes(fn, ms_facts_type(fn->facts, expr->id))) {
+      fn->moved_fields = fn_grow(fn, fn->moved_fields, &fn->moved_fields_cap, fn->nmoved_fields, sizeof(const MsExpr *));
       fn->moved_fields[fn->nmoved_fields++] = expr;
     }
     return value;
@@ -880,8 +881,9 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   if (var_param) {
     return fn_implicit_clone(fn, value, true);
   }
-  if (in_var_record && fn->moving_field == expr && fn->nmoved_fields < 4 && !borrowed_param) {
+  if (in_var_record && fn->moving_field == expr && !borrowed_param) {
     /* `old := self.f` followed by `self.f = g`: the field leaves the record and the assignment drops nothing. */
+    fn->moved_fields = fn_grow(fn, fn->moved_fields, &fn->moved_fields_cap, fn->nmoved_fields, sizeof(const MsExpr *));
     fn->moved_fields[fn->nmoved_fields++] = expr;
     const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
     for (size_t at = insts->len; at-- > 0;) {
@@ -895,7 +897,8 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
     return fn_emit(fn, MOP_MoveOut, &value, 1, (MirImm){0}, mir_b_ty(&fn->b, value));
   }
   if (!borrowed_param && !borrowed_root && !in_var_record && !view_local && !var_param && fn_leaves_binding(fn, expr)) {
-    if (expr->kind == MS_E_NAME && fn->nmoved_names < 8) {
+    if (expr->kind == MS_E_NAME) {
+      fn->moved_names = fn_grow(fn, fn->moved_names, &fn->moved_names_cap, fn->nmoved_names, sizeof(MirValue));
       fn->moved_names[fn->nmoved_names++] = value;
     }
     return value;

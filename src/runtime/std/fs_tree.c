@@ -3,15 +3,33 @@
 
 #include "runtime/std/fs_tree.h"
 
+#include "base/alloc.h"
+
 void ms_fs_absolute(MsSpan path, MsStrBuild *out) {
-  char buffer[1024];
-  size_t size = sizeof buffer;
-  if (ms_path_is_absolute(path) || uv_cwd(buffer, &size) != 0) {
+  if (ms_path_is_absolute(path)) {
     ms_strbuild_append(out, path);
     return;
   }
-  ms_path_from_os(buffer, size);
-  ms_path_join(ms_span_of((const uint8_t *)buffer, size), path, out);
+  char buffer[1024];
+  size_t size = sizeof buffer;
+  int code = uv_cwd(buffer, &size);
+  if (code == 0) {
+    ms_path_from_os(buffer, size);
+    ms_path_join(ms_span_of((const uint8_t *)buffer, size), path, out);
+    return;
+  }
+  if (code != UV_ENOBUFS) {
+    ms_strbuild_append(out, path);
+    return;
+  }
+  char *grown = ms_alloc(size);
+  if (uv_cwd(grown, &size) == 0) {
+    ms_path_from_os(grown, size);
+    ms_path_join(ms_span_of((const uint8_t *)grown, size), path, out);
+  } else {
+    ms_strbuild_append(out, path);
+  }
+  ms_free(grown);
 }
 
 bool ms_fs_within_path(MsSpan source, MsSpan target) {

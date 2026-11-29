@@ -127,26 +127,45 @@ static bool message_failure(char *message, const char *what, MsStrBuild *why) {
 bool llvm_load(MsSpan path, MsStrBuild *why) { return load(path, why); }
 
 /* LLVM's code generator reads its choices from process-wide options, and compiles of several modules may run at once:
- * the options a compile needs are set under a lock, and only when they differ from the ones set last. */
-static void apply_options(const LlvmSettings *settings) {
-  static atomic_flag lock = ATOMIC_FLAG_INIT;
-  static int applied = -1;
+ * active compiles share the current option set concurrently, and a change waits until no compile is in flight. */
+static atomic_flag options_lock = ATOMIC_FLAG_INIT;
+static int options_applied = -1;
+static uint32_t options_active = 0;
+
+static void acquire_options(const LlvmSettings *settings) {
   const int wanted = settings->codegen_level * 2 + (settings->fast_codegen ? 1 : 0);
-  while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire)) {
+  for (;;) {
+    while (atomic_flag_test_and_set_explicit(&options_lock, memory_order_acquire)) {
+    }
+    if (options_applied == wanted) {
+      options_active++;
+      atomic_flag_clear_explicit(&options_lock, memory_order_release);
+      return;
+    }
+    if (options_active == 0) {
+      const char *options[4] = {"ms"};
+      int count = 1;
+      /* Level 0 takes only the fast register allocator. */
+      options[count++] = settings->codegen_level == 0 ? "-regalloc=fast"
+                         : settings->fast_codegen     ? "-regalloc=basic"
+                                                      : "-regalloc=greedy";
+      options[count++] = settings->fast_codegen ? "-enable-misched=0" : "-enable-misched=1";
+      options[count++] = "-dse-memoryssa-walklimit=10"; /* DSE's default memory-walk limit makes one huge generated function (60k lines in the YAML parser) cost 4 s of a 15 s optimizer run; 10 takes 15% off the module's optimizer time and leaves the suite's binaries unchanged */
+      api.LLVMParseCommandLineOptions(count, options, NULL);
+      options_applied = wanted;
+      options_active = 1;
+      atomic_flag_clear_explicit(&options_lock, memory_order_release);
+      return;
+    }
+    atomic_flag_clear_explicit(&options_lock, memory_order_release);
   }
-  if (applied != wanted) {
-    const char *options[4] = {"ms"};
-    int count = 1;
-    /* Level 0 takes only the fast register allocator. */
-    options[count++] = settings->codegen_level == 0 ? "-regalloc=fast"
-                       : settings->fast_codegen     ? "-regalloc=basic"
-                                                    : "-regalloc=greedy";
-    options[count++] = settings->fast_codegen ? "-enable-misched=0" : "-enable-misched=1";
-    options[count++] = "-dse-memoryssa-walklimit=10"; /* DSE's default memory-walk limit makes one huge generated function (60k lines in the YAML parser) cost 4 s of a 15 s optimizer run; 10 takes 15% off the module's optimizer time and leaves the suite's binaries unchanged */
-    api.LLVMParseCommandLineOptions(count, options, NULL);
-    applied = wanted;
+}
+
+static void release_options(void) {
+  while (atomic_flag_test_and_set_explicit(&options_lock, memory_order_acquire)) {
   }
-  atomic_flag_clear_explicit(&lock, memory_order_release);
+  options_active--;
+  atomic_flag_clear_explicit(&options_lock, memory_order_release);
 }
 
 /* Reads a module from IR text. The text parser consumes the buffer. */
@@ -170,7 +189,7 @@ bool llvm_compile(const LlvmSettings *settings, MsSpan ir, LlvmBuffer *out, MsSt
   if (!load(settings->library, why)) {
     return false;
   }
-  apply_options(settings);
+  acquire_options(settings);
   MsOsText triple = ms_os_text_new(settings->triple);
   char *triple_text = triple.ptr;
   char *message = NULL;
@@ -222,6 +241,7 @@ bool llvm_compile(const LlvmSettings *settings, MsSpan ir, LlvmBuffer *out, MsSt
   }
   api.LLVMContextDispose(context);
   ms_os_text_free(&triple);
+  release_options();
   return ok;
 }
 

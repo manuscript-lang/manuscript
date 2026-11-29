@@ -631,8 +631,11 @@ static bool il_inline_sites(MirModule *m, MsArena *arena, uint32_t fi, const boo
   for (uint32_t bi = (uint32_t)m->funcs.ptr[fi].blocks.len; bi > 0; bi--) {
     changed |= il_inline_block(&r, bi - 1);
   }
-  if (r.has_unroll && changed) {
-    m->funcs.ptr[fi].inline_hint = MINL_NEVER;
+  if (r.has_unroll) {
+    if (changed) {
+      m->funcs.ptr[fi].inline_hint = MINL_NEVER;
+    }
+    mir_func_release(&r.unroll);
   }
   return changed;
 }

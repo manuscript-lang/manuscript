@@ -31,6 +31,10 @@ static void walk(MsArena *arena, MsSpan dir, MsSpanList *out) {
   for (size_t i = 0; i < entries.len && out->len < MAX_FILES; i++) {
     const MsSpan name = ms_string_span(&entries.ptr[i].name);
     if (name.len == 0 || name.ptr[0] == '.') continue;
+    if (entries.ptr[i].kind == MS_PATH_DIRECTORY &&
+        (ms_span_is_text(name, "node_modules") || ms_span_is_text(name, "vendor"))) {
+      continue;
+    }
     const MsSpan path = ms_message_format(arena, "%S/%S", dir, name);
     if (entries.ptr[i].kind == MS_PATH_DIRECTORY) {
       walk(arena, path, out);
@@ -93,10 +97,11 @@ static int declaration_kind(const MsDecl *decl) {
   switch (decl->kind) {
     case MS_D_TYPE:
     case MS_D_ALIAS:
-    case MS_D_INTERFACE:
       return 5;
     case MS_D_ENUM:
       return 10;
+    case MS_D_INTERFACE:
+      return 11;
     case MS_D_CONST:
       return 14;
     default:
@@ -123,7 +128,7 @@ static void add_symbol(FileSymbols *file, MsSpan name, int kind, size_t offset) 
 
 static void add_methods(FileSymbols *file, const MsNames *names, MsMethod *const *methods, uint32_t count) {
   for (uint32_t i = 0; i < count; i++) {
-    add_symbol(file, ms_names_span(names, methods[i]->func.name), 12, methods[i]->pos.offset);
+    add_symbol(file, ms_names_span(names, methods[i]->func.name), 6, methods[i]->pos.offset);
   }
 }
 

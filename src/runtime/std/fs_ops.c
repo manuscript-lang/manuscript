@@ -485,13 +485,23 @@ uint8_t msstd_fs_canonicalize(const MsString *path, MsString *out, MsString *err
 static bool temporary_root(MsStrBuild *out) {
   char buffer[1024];
   size_t size = sizeof buffer;
-  if (uv_os_tmpdir(buffer, &size) != 0) {
+  char *grown = NULL;
+  char *ptr = buffer;
+  int code = uv_os_tmpdir(buffer, &size);
+  if (code == UV_ENOBUFS) {
+    grown = ms_alloc(size);
+    ptr = grown;
+    code = uv_os_tmpdir(grown, &size);
+  }
+  if (code != 0) {
+    ms_free(grown);
     return false;
   }
-  ms_path_from_os(buffer, size);
-  const MsSpan root = ms_span_of((const uint8_t *)buffer, size);
+  ms_path_from_os(ptr, size);
+  const MsSpan root = ms_span_of((const uint8_t *)ptr, size);
   if (ms_path_is_absolute(root)) {
     ms_strbuild_append(out, root);
+    ms_free(grown);
     return true;
   }
   MsStrBuild cwd = ms_strbuild_new();
@@ -501,6 +511,7 @@ static bool temporary_root(MsStrBuild *out) {
     ms_strbuild_append(out, root);
   }
   ms_strbuild_free(&cwd);
+  ms_free(grown);
   return true;
 }
 

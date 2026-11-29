@@ -305,7 +305,7 @@ static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuil
         if (ms_ty_kind(types, actual) == MS_TY_VARIABLE) {
           ms_strbuild_append_text(out, "declare ");
           show(body, out, actual);
-          ms_strbuild_append_text(out, ": ");
+          ms_strbuild_append_byte(out, ' ');
           show(body, out, wanted);
           ms_strbuild_append_text(out, " on the enclosing function");
         } else {

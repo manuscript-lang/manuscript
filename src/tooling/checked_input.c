@@ -120,7 +120,7 @@ bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan 
     ms_names_init(&checked->names);
   }
   MsLoadOptions load = *extra;
-  load.tests = target == MS_INPUT_TESTS;
+  load.tests = load.tests || target == MS_INPUT_TESTS;
   ms_project_load(arena, &checked->names, filename, &load, &checked->graph);
   const MsGraph *graph = &checked->graph;
   if (target == MS_INPUT_PROGRAM && graph->project_root.len > 0 && graph->library && graph->diagnostic_count == 0) {

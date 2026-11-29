@@ -3,10 +3,13 @@
 
 #include "compiler/syntax/diag_json.h"
 
+enum { JSON_MAX_DEPTH = 1024 };
+
 typedef struct Reader {
   MsArena *arena;
   MsSpan text;
   size_t at;
+  size_t depth;
   bool failed;
 } Reader;
 
@@ -111,12 +114,18 @@ static bool word(Reader *r, const char *text) {
 
 static MsJson *container(Reader *r, bool object) {
   MsJson *json = node(r, object ? MS_JSON_OBJECT : MS_JSON_ARRAY);
+  if (r->depth >= JSON_MAX_DEPTH) {
+    r->failed = true;
+    return json;
+  }
+  r->depth++;
   const uint8_t close = object ? '}' : ']';
   size_t capacity = 0;
   r->at++;
   skip(r);
   if (r->at < r->text.len && r->text.ptr[r->at] == close) {
     r->at++;
+    r->depth--;
     return json;
   }
   while (!r->failed) {
@@ -160,6 +169,7 @@ static MsJson *container(Reader *r, bool object) {
       r->failed = true;
     }
   }
+  r->depth--;
   return json;
 }
 
