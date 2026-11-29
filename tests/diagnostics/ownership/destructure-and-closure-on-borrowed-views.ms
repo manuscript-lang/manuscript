@@ -1,3 +1,5 @@
+// conform: tags=ownership,diagnostics
+// conform: phase=check
 // Destructuring a borrowed view or non-move parameter yields views, and a
 // last-use collection borrow (`xs.first()`) still yields a view rather than
 // taking ownership of the collection.
@@ -47,3 +49,9 @@ fn rebind_view_at_last_use() Int {
 	}
 	return 0
 }
+// expect-error: MS3000 19:25 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `a.clone()`
+// expect-error: MS3000 26:21 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `a.clone()`
+// expect-error: MS3000 30:15 cannot move `p` out of the function: the caller keeps ownership of a var parameter; return `p.clone()` or change the value in place
+// expect-error: MS3000 31:21 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `a.clone()`
+// expect-error: MS3000 38:16 this closure outlives the statement but captures `v`, which is borrowed, not owned; bind `own := v.clone()` before the closure and capture `own` instead
+// expect-error: MS3000 48:25 `q` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `q.clone()`

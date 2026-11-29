@@ -861,6 +861,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     note_bind(pass, stmt);
     note_part_of_closing_temporary(pass, stmt);
   } else if (stmt->kind == MS_S_ASSIGN) {
+    const size_t first = pass->changes.len;
     note_change(pass, stmt->u.assign.target, true, false);
     uint32_t root = 0;
     if (!stmt->u.assign.has_compound && declared_view_call(pass, stmt->u.assign.value, false) &&
@@ -871,6 +872,9 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
       const uint32_t length = (uint32_t)ms_names_span(pass->program->names, stmt->u.assign.name).len;
       change_list_push(&pass->changes, (Change){.root = root, .pos = stmt->pos, .end = stmt->pos.offset + length,
                                                 .assign = true, .at = stmt->pos});
+    }
+    for (size_t at = first; stmt->u.assign.value != NULL && at < pass->changes.len; at++) {
+      pass->changes.ptr[at].stored = stmt->u.assign.value->end.offset;
     }
   }
 }
