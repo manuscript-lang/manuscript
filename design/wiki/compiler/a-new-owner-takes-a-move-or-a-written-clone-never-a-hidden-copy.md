@@ -31,3 +31,5 @@ Update (2026-11-26, #7178 part 7, the flip): `implicit_clone_is_error` is `true`
 - `Map[K, V?].get_or` is a view: an Optional value is stored as it is and `V??` is `V?`, so the entry is the answer (`fn_map_entry_view`), and `x or d` with a nullable result and a name default picks one of two views (`lower_or_nullable_view`).
 - A bound method value (`" a ".trim`) is a function value that answers an owned result, so its thunk copies a view with `fn_relay_clone`, like `?` does.
 - `xs.slice(a, b).get_or([])` moves its receiver into `get_or`: write `xs.slice(a, b).clone().get_or([])` (the stdlib already does).
+
+`y := x or d`, and `x or d` handed to any owner, takes the payload of the local `x`: `own/uses.c` marks both the `or` and `x` as moves, so a later read of `x` is reported as a use after move (write `x.clone() or d`) instead of reaching lowering as a hidden copy.

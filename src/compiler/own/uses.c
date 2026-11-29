@@ -225,6 +225,7 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
     if (named->kind == MS_E_NAME && place_root(pass, named) && ty != MS_TY_NONE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY &&
         ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, named->id), MS_BUILTIN_Optional)) {
       pass->facts->uses[expr->id] = MS_USE_MOVE; /* the expression carries the move, as `x.get()` does */
+      pass->facts->uses[named->id] = MS_USE_MOVE; /* and `x` is moved, so a later read of it is a use after move */
     }
     return;
   }
@@ -420,8 +421,9 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     /* `{a: x, b: y} := record` hands the parts to the names; `var` does too when a part is a resource, and copies a
      * record that holds none. */
     mark_move(pass, stmt->u.bind.value);
-  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value->kind == MS_E_MATCH) {
-    mark_move(pass, stmt->u.bind.value); /* `x := if c: a else: b` owns the arm it picks */
+  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME &&
+             (stmt->u.bind.value->kind == MS_E_MATCH || (stmt->u.bind.value->kind == MS_E_BINARY && stmt->u.bind.value->op == MS_B_OR))) {
+    mark_move(pass, stmt->u.bind.value); /* `x := if c: a else: b` owns the arm it picks; `y := x or d` the payload of `x` */
   } else if (stmt->kind == MS_S_ASSIGN && !stmt->u.assign.has_compound) {
     const MsRef *target = stmt->u.assign.member_target ? NULL : ms_facts_ref(pass->facts, stmt->id);
     pass->assigned = target != NULL && target->kind == MS_REF_LOCAL ? target->local : UINT32_MAX;

@@ -1,0 +1,19 @@
+// conform: tags=ownership,optional,tier-core
+// conform: phase=check
+// `y := x or d` and `Box(x or d)` take the payload of `x`: a later read of `x` is a use after move.
+type Box {
+	s String
+}
+
+fn main() Void {
+	x String? := f"s{1}"
+	y := x or "d"
+	print(y)
+	print(x or "")
+	z String? := f"t{2}"
+	b := Box(z or "d")
+	print(b.s)
+	print(z or "")
+}
+// expect-error: MS3000 10:10 `x` is moved here but used again at 12:11; a value has one owner, so move it only at its last use, or pass `x.clone()` if the original is still needed
+// expect-error: MS3000 14:14 `z` is moved here but used again at 16:11; a value has one owner, so move it only at its last use, or pass `z.clone()` if the original is still needed
