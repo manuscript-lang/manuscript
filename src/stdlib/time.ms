@@ -542,7 +542,7 @@ Whitespace, exponents, missing units and other syntax return `EBADMSG`, even aft
 A well-formed span outside -9223372036854775808 through 9223372036854775807 nanoseconds returns `ERANGE`.
 */
 export fn parse_duration(text String) Duration! {
-	data := text.to_bytes()
+	data := text.view_bytes()
 	size := data.length()
 	if size == 0 { return error(Error("time: invalid data", kind: "EBADMSG")) }
 
