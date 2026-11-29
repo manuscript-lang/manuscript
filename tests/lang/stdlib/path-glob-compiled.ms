@@ -45,5 +45,26 @@ test "dialects choose the separator and bad input is EINVAL" {
 		Error("path: invalid input", kind: "EINVAL"),
 	)?
 }
+
+test "brace expansion respects escapes and character classes" {
+	g1 := compile_glob("{a,\\},b}")?
+	expect_true(g1.matches("a")?)?
+	expect_true(g1.matches("}")?)?
+	expect_true(g1.matches("b")?)?
+	expect_false(g1.matches("c")?)?
+
+	g2 := compile_glob("{a,[}],b}")?
+	expect_true(g2.matches("}")?)?
+	expect_true(g2.matches("b")?)?
+
+	g3 := compile_glob("{a\\,b,c}")?
+	expect_true(g3.matches("a,b")?)?
+	expect_true(g3.matches("c")?)?
+	expect_false(g3.matches("a")?)?
+
+	g4 := compile_glob("{a,[,],b}")?
+	expect_true(g4.matches(",")?)?
+	expect_true(g4.matches("b")?)?
+}
 // expect-exit: 0
-// expect-tests: passed=3 failed=0
+// expect-tests: passed=4 failed=0
