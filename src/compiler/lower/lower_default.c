@@ -83,8 +83,8 @@ bool lower_default_bodies(Lower *cx, bool *progressed) {
     if (!cx->defaults.ptr[index].lowered) {
       *progressed = true;
       if (!lower_default(cx, (uint32_t)index)) {
-        return lower_fail(cx, "  while lowering a field default at %u:%u", cx->defaults.ptr[index].expr->pos.line,
-                          cx->defaults.ptr[index].expr->pos.column);
+        return lower_user_fail(cx, "  while lowering a field default at %u:%u", cx->defaults.ptr[index].expr->pos.line,
+                               cx->defaults.ptr[index].expr->pos.column);
       }
     }
   }

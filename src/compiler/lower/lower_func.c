@@ -740,7 +740,7 @@ bool lower_pending(Lower *cx) {
         progressed = true;
         if (!lower_body(cx, (uint32_t)index) || cx->failed) {
           const MsSpan name = ms_names_span(cx->program->names, cx->instances.ptr[index].target.name);
-          return lower_fail(cx, "  while lowering `%.*s`", (int)name.len, (const char *)name.ptr);
+          return lower_user_fail(cx, "  while lowering `%.*s`", (int)name.len, (const char *)name.ptr);
         }
       }
     }

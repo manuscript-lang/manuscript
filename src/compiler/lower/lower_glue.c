@@ -213,7 +213,7 @@ bool lower_glue_bodies(Lower *cx, bool *progressed) {
     if (!cx->glues.ptr[index].lowered) {
       *progressed = true;
       if (!lower_glue(cx, (uint32_t)index)) {
-        return lower_fail(cx, "  while building the comparison of a type used through its descriptor");
+        return lower_user_fail(cx, "  while building the comparison of a type used through its descriptor");
       }
     }
   }
