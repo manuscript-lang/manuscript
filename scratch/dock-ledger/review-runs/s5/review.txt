@@ -1,0 +1,41 @@
+MANUSCRIPT REVIEW REPORT  format 2
+input   diff (2 files, 2 source, +3 -3)
+result  1 need attention, 1 internal
+
+1. SUMMARY
+   changed entities      2
+   contract              0
+   effect                0
+   error flow            1
+   resource              0
+   internal only         1
+
+2. LOOK HERE FIRST
+   #  TIER   ENTITY                       CHANGE             REACH  WHERE             SCORE
+   1  ERROR  a bad line names its number  try sites: 2 -> 1  0      src/parse.ms:107  5
+
+3. EVIDENCE
+   #  DETAIL
+   1  id: src/parse.ms#test#a bad line names its number | score: error_flow +5
+
+4. EFFECTS
+   none
+
+5. ERROR FLOW
+   a bad line names its number try sites: 2 -> 1
+
+6. RESOURCES
+   none
+
+7. DEPENDENCIES
+   none
+
+8. INTERNAL
+   three nights are taxed and not discounted (body changed)
+
+9. READING THIS REPORT
+   Static analysis of checked source; tests are not run.
+   INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.
+   Use --explain <number|id> with --diff for evidence and a focused diagram.
+
+digest sha256:dfd98dc954e74a05abc80e056c7b2b9448ebb45c14a4563787f176623233be35

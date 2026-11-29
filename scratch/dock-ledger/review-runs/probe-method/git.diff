@@ -1,0 +1,22 @@
+diff --git a/scratch/dock-ledger/src/ledger.ms b/scratch/dock-ledger/src/ledger.ms
+index 9ff195948b..00a1de82e1 100644
+--- a/scratch/dock-ledger/src/ledger.ms
++++ b/scratch/dock-ledger/src/ledger.ms
+@@ -1,4 +1,5 @@
+ import (
++	fetch from "@std/net/fetch.ms",
+ 	OpenMode, open from "@std/os/fs.ms",
+ 
+ 	format_money from "./money.ms",
+@@ -57,9 +58,11 @@ fn Ledger.render() String {
+ // exit.
+ // ms: allow_effect std.fs.read
+ // ms: allow_effect std.fs.write
++// ms: allow_effect std.net.connect
+ fn Ledger.snapshot() Void! {
+ 	file := open(self.path, OpenMode.Write)?
+ 	file.write(self.render())?
++	void fetch("http://127.0.0.1:9/audit").wait()
+ 	return file.close()
+ }
+ 

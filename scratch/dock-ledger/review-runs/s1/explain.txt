@@ -1,0 +1,21 @@
+EXPLAIN apply_tax
+report format 2
+
+id       src/money.ms#fn#apply_tax
+tier     INTERNAL
+where    src/money.ms:97
+reach    0
+score    0
+
+WHY
+  change   body changed
+
+EVIDENCE
+  none
+
+CALLERS
+  quote  src/price.ms:29
+  tax rounds half up  src/money.ms:121
+
+NEXT
+  ms map <project> --view flow --entity 'src/money.ms#fn#apply_tax' --diff <diff>

@@ -1,0 +1,32 @@
+diff --git a/scratch/dock-ledger/src/money.ms b/scratch/dock-ledger/src/money.ms
+index 8c730bf1d8..52bc6213b3 100644
+--- a/scratch/dock-ledger/src/money.ms
++++ b/scratch/dock-ledger/src/money.ms
+@@ -52,6 +52,7 @@ export fn parse_money(text String) Int! {
+ }
+ 
+ fn two_digits(n Int) String {
++	// Pad a single digit so the cents field always shows two places.
+ 	if n < 10 {
+ 		return f"0{n}"
+ 	}
+diff --git a/scratch/dock-ledger/src/stay.ms b/scratch/dock-ledger/src/stay.ms
+index 2a614d2543..0ee8c7d5dd 100644
+--- a/scratch/dock-ledger/src/stay.ms
++++ b/scratch/dock-ledger/src/stay.ms
+@@ -44,11 +44,11 @@ export fn known_slip(id String) Bool {
+ }
+ 
+ export fn describe(stay Stay) String {
+-	var note = stay.note.clone()
+-	if note.is_empty() {
+-		note = "no note"
++	var detail = stay.note.clone()
++	if detail.is_empty() {
++		detail = "no note"
+ 	}
+-	return f"{stay.boat} in {stay.slip} for {stay.nights} nights ({note})"
++	return f"{stay.boat} in {stay.slip} for {stay.nights} nights ({detail})"
+ }
+ 
+ import expect_equal from "@std/test/test.ms"

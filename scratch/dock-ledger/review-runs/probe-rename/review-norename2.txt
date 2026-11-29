@@ -1,0 +1,59 @@
+MANUSCRIPT REVIEW REPORT  format 2
+input   diff (5 files, 5 source, +65 -65)
+result  16 need attention, 4 internal
+
+1. SUMMARY
+   changed entities      20
+   contract              16
+   effect                0
+   error flow            0
+   resource              0
+   internal only         4
+
+2. LOOK HERE FIRST
+   #  TIER      ENTITY            CHANGE                          REACH  WHERE            SCORE
+   1  CONTRACT  max_nights        added; added exported constant  32     src/berth.ms:9   24
+   2  CONTRACT  max_rate_cents    added; added exported constant  32     src/berth.ms:10  24
+   3  CONTRACT  known_slip        added; added exported fn        32     src/berth.ms:42  24
+   4  CONTRACT  stay_error        added; added exported fn        32     src/berth.ms:13  24
+   5  CONTRACT  long_stay_nights  added; added exported constant  24     src/berth.ms:11  22
+   +11 more (use --all)
+
+3. EVIDENCE
+   #  DETAIL
+   1  id: src/berth.ms#constant#max_nights | score: added +1, contract +8, reach(32) +12, exported +3
+   2  id: src/berth.ms#constant#max_rate_cents | score: added +1, contract +8, reach(32) +12, exported +3
+   3  id: src/berth.ms#fn#known_slip | score: added +1, contract +8, reach(32) +12, exported +3
+   4  id: src/berth.ms#fn#stay_error | score: added +1, contract +8, reach(32) +12, exported +3
+   5  id: src/berth.ms#constant#long_stay_nights | score: added +1, contract +8, reach(24) +10, exported +3
+
+4. EFFECTS
+   none
+
+5. ERROR FLOW
+   none
+
+6. RESOURCES
+   none
+
+7. DEPENDENCIES
+   + src/ledger.ms imports ./berth.ms
+   - src/ledger.ms imports ./stay.ms
+   + src/parse.ms imports ./berth.ms
+   - src/parse.ms imports ./stay.ms
+   + src/price.ms imports ./berth.ms
+   - src/price.ms imports ./stay.ms
+   - src/stay.ms imports @std/test/test.ms
+
+8. INTERNAL
+   a known slip passes and an unknown slip fails (added)
+   a known slip passes and an unknown slip fails (removed)
+   slips (added)
+   slips (removed)
+
+9. READING THIS REPORT
+   Static analysis of checked source; tests are not run.
+   INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.
+   Use --explain <number|id> with --diff for evidence and a focused diagram.
+
+digest sha256:644008418c809f880316baf8077ac071e0e92f8067cf8e4a864f6221b92509ae

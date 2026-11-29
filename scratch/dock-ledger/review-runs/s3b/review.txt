@@ -1,0 +1,39 @@
+MANUSCRIPT REVIEW REPORT  format 2
+input   diff (1 files, 1 source, +3 -0)
+result  0 need attention, 1 internal
+
+1. SUMMARY
+   changed entities      1
+   contract              0
+   effect                0
+   error flow            0
+   resource              0
+   internal only         1
+
+2. LOOK HERE FIRST
+   none
+
+3. EVIDENCE
+   none
+
+4. EFFECTS
+   none
+
+5. ERROR FLOW
+   none
+
+6. RESOURCES
+   none
+
+7. DEPENDENCIES
+   none
+
+8. INTERNAL
+   quote (body changed)
+
+9. READING THIS REPORT
+   Static analysis of checked source; tests are not run.
+   INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.
+   Use --explain <number|id> with --diff for evidence and a focused diagram.
+
+digest sha256:d657631f82f732a98a07bbeb994ecadd29d5ea837fc3343e207a238fb07177ef

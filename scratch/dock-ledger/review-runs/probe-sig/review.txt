@@ -1,0 +1,41 @@
+MANUSCRIPT REVIEW REPORT  format 2
+input   diff (2 files, 2 source, +3 -3)
+result  1 need attention, 1 internal
+
+1. SUMMARY
+   changed entities      2
+   contract              1
+   effect                0
+   error flow            0
+   resource              0
+   internal only         1
+
+2. LOOK HERE FIRST
+   #  TIER      ENTITY      CHANGE                                                  REACH  WHERE           SCORE
+   1  CONTRACT  quote_text  type: fn(String) String! -> fn(String, String) String!  2      src/http.ms:98  15
+
+3. EVIDENCE
+   #  DETAIL
+   1  id: src/http.ms#fn#quote_text | score: contract +8, reach(2) +4, exported +3
+
+4. EFFECTS
+   none
+
+5. ERROR FLOW
+   none
+
+6. RESOURCES
+   none
+
+7. DEPENDENCIES
+   none
+
+8. INTERNAL
+   run_quote (body changed)
+
+9. READING THIS REPORT
+   Static analysis of checked source; tests are not run.
+   INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.
+   Use --explain <number|id> with --diff for evidence and a focused diagram.
+
+digest sha256:85f4731e8bc430c3105d6ecacdc4da5374f6a5cbc4b49bc33af8c0c16962f67d

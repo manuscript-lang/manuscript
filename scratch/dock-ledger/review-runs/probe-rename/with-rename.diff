@@ -1,0 +1,42 @@
+diff --git a/scratch/dock-ledger/src/stay.ms b/scratch/dock-ledger/src/berth.ms
+similarity index 100%
+rename from scratch/dock-ledger/src/stay.ms
+rename to scratch/dock-ledger/src/berth.ms
+diff --git a/scratch/dock-ledger/src/ledger.ms b/scratch/dock-ledger/src/ledger.ms
+index 9ff195948b..1c490df69a 100644
+--- a/scratch/dock-ledger/src/ledger.ms
++++ b/scratch/dock-ledger/src/ledger.ms
+@@ -4,7 +4,7 @@ import (
+ 	format_money from "./money.ms",
+ 	parse_ledger, render_ledger from "./parse.ms",
+ 	quote_batch from "./price.ms",
+-	Stay from "./stay.ms",
++	Stay from "./berth.ms",
+ )
+ 
+ // The ledger owns the stays and the path it last normalized to disk.
+diff --git a/scratch/dock-ledger/src/parse.ms b/scratch/dock-ledger/src/parse.ms
+index b43f454e2c..455b925039 100644
+--- a/scratch/dock-ledger/src/parse.ms
++++ b/scratch/dock-ledger/src/parse.ms
+@@ -1,6 +1,6 @@
+ import (
+ 	format_rate, parse_money from "./money.ms",
+-	Stay, describe, validate_stay from "./stay.ms",
++	Stay, describe, validate_stay from "./berth.ms",
+ )
+ 
+ // A ledger line is `boat,slip,nights,rate[,note]`. `rate` is dollars (`45` or `45.50`).
+diff --git a/scratch/dock-ledger/src/price.ms b/scratch/dock-ledger/src/price.ms
+index 83354ec63f..513b11f5d8 100644
+--- a/scratch/dock-ledger/src/price.ms
++++ b/scratch/dock-ledger/src/price.ms
+@@ -2,7 +2,7 @@ import (
+ 	promise, wait_all from "@std/concurrency/promise.ms",
+ 
+ 	add_cents, apply_tax from "./money.ms",
+-	Stay, long_stay_nights, validate_stay from "./stay.ms",
++	Stay, long_stay_nights, validate_stay from "./berth.ms",
+ )
+ 
+ // Ten percent off the pretax subtotal once the stay is longer than `long_stay_nights`.

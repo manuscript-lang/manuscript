@@ -1,0 +1,29 @@
+diff --git a/scratch/dock-ledger/src/http.ms b/scratch/dock-ledger/src/http.ms
+index 4fc254a8b3..2a53e8b531 100644
+--- a/scratch/dock-ledger/src/http.ms
++++ b/scratch/dock-ledger/src/http.ms
+@@ -95,9 +95,9 @@ export fn handle(request HttpRequest) HttpResponse {
+ 	return text(404, "not found\n")
+ }
+ 
+-export fn quote_text(line String) String! {
++export fn quote_text(line String, suffix String) String! {
+ 	parsed := parse_line(line)?
+-	return ok(format_money(quote(parsed)?))
++	return ok(format_money(quote(parsed)?).concat(suffix))
+ }
+ 
+ test "health and a quote do not need a stored ledger" {
+diff --git a/scratch/dock-ledger/src/main.ms b/scratch/dock-ledger/src/main.ms
+index a153cd4761..7805b3f563 100644
+--- a/scratch/dock-ledger/src/main.ms
++++ b/scratch/dock-ledger/src/main.ms
+@@ -31,7 +31,7 @@ fn run_quote(args List[String]) Void! {
+ 		return error(usage())
+ 	}
+ 
+-	print(quote_text(args[1])?)
++	print(quote_text(args[1], "")?)
+ 	return ok()
+ }
+ 

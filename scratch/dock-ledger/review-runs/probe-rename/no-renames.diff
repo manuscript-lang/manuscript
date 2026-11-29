@@ -1,0 +1,174 @@
+diff --git a/scratch/dock-ledger/src/berth.ms b/scratch/dock-ledger/src/berth.ms
+new file mode 100644
+index 0000000000..2a614d2543
+--- /dev/null
++++ b/scratch/dock-ledger/src/berth.ms
+@@ -0,0 +1,62 @@
++// One boat's stay. `rate_cents` is the nightly rate before discount and tax.
++
++export type Stay {
++	boat, slip String
++	nights, rate_cents Int
++	note String
++}
++
++export max_nights Int := 28
++export max_rate_cents Int := 50000
++export long_stay_nights Int := 7
++
++export fn stay_error(message String) Error {
++	return Error(message.clone(), kind: "EINVAL")
++}
++
++export fn validate_stay(stay Stay) Void! {
++	if stay.boat.is_empty() or stay.boat.contains(",") or stay.boat.contains("\n") {
++		return error(stay_error("boat name is empty or contains a comma"))
++	}
++	if not known_slip(stay.slip) {
++		return error(stay_error(f"unknown slip {stay.slip}"))
++	}
++	if stay.nights < 1 or stay.nights > max_nights {
++		return error(stay_error(f"nights must be 1..{max_nights}"))
++	}
++	if stay.rate_cents <= 0 or stay.rate_cents > max_rate_cents {
++		return error(stay_error("nightly rate is out of range"))
++	}
++	if stay.note.contains(",") or stay.note.contains("\n") {
++		return error(stay_error("note contains a comma or a newline"))
++	}
++
++	return ok()
++}
++
++// The marina's slips. A line that names anything else is a data error, not a new berth.
++fn slips() List[String] {
++	return ["A1", "A2", "B1", "B2", "C4"]
++}
++
++export fn known_slip(id String) Bool {
++	return slips().any(slip => slip == id)
++}
++
++export fn describe(stay Stay) String {
++	var note = stay.note.clone()
++	if note.is_empty() {
++		note = "no note"
++	}
++	return f"{stay.boat} in {stay.slip} for {stay.nights} nights ({note})"
++}
++
++import expect_equal from "@std/test/test.ms"
++
++test "a known slip passes and an unknown slip fails" {
++	ok_stay := Stay(boat: "Ada", slip: "A1", nights: 2, rate_cents: 4500, note: "")
++	expect_equal(validate_stay(ok_stay).is_error(), false)?
++
++	bad := Stay(boat: "Ada", slip: "Z9", nights: 2, rate_cents: 4500, note: "")
++	expect_equal(validate_stay(bad).is_error(), true)?
++}
+diff --git a/scratch/dock-ledger/src/ledger.ms b/scratch/dock-ledger/src/ledger.ms
+index 9ff195948b..1c490df69a 100644
+--- a/scratch/dock-ledger/src/ledger.ms
++++ b/scratch/dock-ledger/src/ledger.ms
+@@ -4,7 +4,7 @@ import (
+ 	format_money from "./money.ms",
+ 	parse_ledger, render_ledger from "./parse.ms",
+ 	quote_batch from "./price.ms",
+-	Stay from "./stay.ms",
++	Stay from "./berth.ms",
+ )
+ 
+ // The ledger owns the stays and the path it last normalized to disk.
+diff --git a/scratch/dock-ledger/src/parse.ms b/scratch/dock-ledger/src/parse.ms
+index b43f454e2c..455b925039 100644
+--- a/scratch/dock-ledger/src/parse.ms
++++ b/scratch/dock-ledger/src/parse.ms
+@@ -1,6 +1,6 @@
+ import (
+ 	format_rate, parse_money from "./money.ms",
+-	Stay, describe, validate_stay from "./stay.ms",
++	Stay, describe, validate_stay from "./berth.ms",
+ )
+ 
+ // A ledger line is `boat,slip,nights,rate[,note]`. `rate` is dollars (`45` or `45.50`).
+diff --git a/scratch/dock-ledger/src/price.ms b/scratch/dock-ledger/src/price.ms
+index 83354ec63f..513b11f5d8 100644
+--- a/scratch/dock-ledger/src/price.ms
++++ b/scratch/dock-ledger/src/price.ms
+@@ -2,7 +2,7 @@ import (
+ 	promise, wait_all from "@std/concurrency/promise.ms",
+ 
+ 	add_cents, apply_tax from "./money.ms",
+-	Stay, long_stay_nights, validate_stay from "./stay.ms",
++	Stay, long_stay_nights, validate_stay from "./berth.ms",
+ )
+ 
+ // Ten percent off the pretax subtotal once the stay is longer than `long_stay_nights`.
+diff --git a/scratch/dock-ledger/src/stay.ms b/scratch/dock-ledger/src/stay.ms
+deleted file mode 100644
+index 2a614d2543..0000000000
+--- a/scratch/dock-ledger/src/stay.ms
++++ /dev/null
+@@ -1,62 +0,0 @@
+-// One boat's stay. `rate_cents` is the nightly rate before discount and tax.
+-
+-export type Stay {
+-	boat, slip String
+-	nights, rate_cents Int
+-	note String
+-}
+-
+-export max_nights Int := 28
+-export max_rate_cents Int := 50000
+-export long_stay_nights Int := 7
+-
+-export fn stay_error(message String) Error {
+-	return Error(message.clone(), kind: "EINVAL")
+-}
+-
+-export fn validate_stay(stay Stay) Void! {
+-	if stay.boat.is_empty() or stay.boat.contains(",") or stay.boat.contains("\n") {
+-		return error(stay_error("boat name is empty or contains a comma"))
+-	}
+-	if not known_slip(stay.slip) {
+-		return error(stay_error(f"unknown slip {stay.slip}"))
+-	}
+-	if stay.nights < 1 or stay.nights > max_nights {
+-		return error(stay_error(f"nights must be 1..{max_nights}"))
+-	}
+-	if stay.rate_cents <= 0 or stay.rate_cents > max_rate_cents {
+-		return error(stay_error("nightly rate is out of range"))
+-	}
+-	if stay.note.contains(",") or stay.note.contains("\n") {
+-		return error(stay_error("note contains a comma or a newline"))
+-	}
+-
+-	return ok()
+-}
+-
+-// The marina's slips. A line that names anything else is a data error, not a new berth.
+-fn slips() List[String] {
+-	return ["A1", "A2", "B1", "B2", "C4"]
+-}
+-
+-export fn known_slip(id String) Bool {
+-	return slips().any(slip => slip == id)
+-}
+-
+-export fn describe(stay Stay) String {
+-	var note = stay.note.clone()
+-	if note.is_empty() {
+-		note = "no note"
+-	}
+-	return f"{stay.boat} in {stay.slip} for {stay.nights} nights ({note})"
+-}
+-
+-import expect_equal from "@std/test/test.ms"
+-
+-test "a known slip passes and an unknown slip fails" {
+-	ok_stay := Stay(boat: "Ada", slip: "A1", nights: 2, rate_cents: 4500, note: "")
+-	expect_equal(validate_stay(ok_stay).is_error(), false)?
+-
+-	bad := Stay(boat: "Ada", slip: "Z9", nights: 2, rate_cents: 4500, note: "")
+-	expect_equal(validate_stay(bad).is_error(), true)?
+-}

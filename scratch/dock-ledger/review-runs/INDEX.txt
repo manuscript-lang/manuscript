@@ -1,0 +1,16 @@
+Captured outputs from the review-flow evaluation. The sample under src/ is the baseline.
+Each scenario directory holds git.diff (git diff --no-renames against that baseline) and review.txt
+(ms map ms.toml --view review --diff). The working tree was the after state when the review ran.
+
+s1   large refactor; tax rounding half-up dropped inside apply_tax
+s2   format_money reads currency.suffix (std.fs.read)
+s3   parse_line turns a bad night count into 1 (a ? removed)
+s3b  quote rejects one-night stays with return error (no ? added or removed)
+s4   parse_money treats a bare integer as cents, same signature
+s5   tests weakened: numeric quote check replaced; line-number assertion deleted
+s6   tax_per_mille 88 -> 80
+s7   comment plus a local rename, behavior unchanged
+probe-sig      quote_text gained a parameter
+probe-method   Ledger.snapshot calls fetch
+probe-rename   stay.ms moved to berth.ms
+project.txt    ms map --view review with no diff

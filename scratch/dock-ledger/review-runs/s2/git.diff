@@ -1,0 +1,46 @@
+diff --git a/scratch/dock-ledger/src/money.ms b/scratch/dock-ledger/src/money.ms
+index 8c730bf1d8..73c0523e7d 100644
+--- a/scratch/dock-ledger/src/money.ms
++++ b/scratch/dock-ledger/src/money.ms
+@@ -59,16 +59,28 @@ fn two_digits(n Int) String {
+ }
+ 
+ // `$12.50`. Negative amounts keep the sign in front of the dollar mark.
++// A currency.suffix file, when present, is appended so statements can say "USD".
++// ms: allow_effect std.fs.read
+ export fn format_money(cents Int) String {
+ 	var sign = ""
+ 	var amount = cents
++	var suffix = ""
+ 
+ 	if amount < 0 {
+ 		sign = "-"
+ 		amount = 0 - amount
+ 	}
+ 
+-	return f"{sign}${amount / 100}.{two_digits(amount % 100)}"
++	loaded := read_file("currency.suffix").wait()
++
++	if not loaded.is_error() {
++		text := loaded.get().decode_utf8()
++		if text != null {
++			suffix = text.trim().clone()
++		}
++	}
++
++	return f"{sign}${amount / 100}.{two_digits(amount % 100)}{suffix}"
+ }
+ 
+ // `12.50`, the ledger's on-disk rate. No dollar sign, so a line stays comma-separated.
+@@ -102,7 +114,10 @@ export fn apply_tax(cents Int) Int {
+ 	return cents + tax
+ }
+ 
+-import expect_equal from "@std/test/test.ms"
++import (
++	read_file from "@std/os/fs.ms",
++	expect_equal from "@std/test/test.ms",
++)
+ 
+ test "parse and format a dollar amount" {
+ 	expect_equal(parse_money("45.00")?, 4500)?

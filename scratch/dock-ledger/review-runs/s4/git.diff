@@ -1,0 +1,17 @@
+diff --git a/scratch/dock-ledger/src/money.ms b/scratch/dock-ledger/src/money.ms
+index 8c730bf1d8..36969e8dd8 100644
+--- a/scratch/dock-ledger/src/money.ms
++++ b/scratch/dock-ledger/src/money.ms
+@@ -48,6 +48,12 @@ export fn parse_money(text String) Int! {
+ 		return error(Error("money overflowed", kind: "EOVERFLOW"))
+ 	}
+ 
++	// A bare integer is already cents. "45.00" is still dollars, so existing
++	// ledger lines keep working. Callers that passed "45" for $45 now store $0.45.
++	if cut == null {
++		return ok(dollars)
++	}
++
+ 	return ok(dollars * 100 + cents)
+ }
+ 

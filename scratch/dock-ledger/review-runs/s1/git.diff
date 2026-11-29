@@ -1,0 +1,243 @@
+diff --git a/scratch/dock-ledger/src/http.ms b/scratch/dock-ledger/src/http.ms
+index 4fc254a8b3..b83f52288a 100644
+--- a/scratch/dock-ledger/src/http.ms
++++ b/scratch/dock-ledger/src/http.ms
+@@ -24,13 +24,13 @@ import (
+ //   POST /ledger   body is a ledger document; the response is the amount due
+ 
+ fn query_value(query, name String) String? {
+-	for part in query.split("&") {
+-		cut := part.split_once("=")
+-		if cut == null {
++	for piece in query.split("&") {
++		pair := piece.split_once("=")
++		if pair == null {
+ 			continue
+ 		}
+-		if cut.before == name {
+-			return cut.after.clone()
++		if pair.before == name {
++			return pair.after.clone()
+ 		}
+ 	}
+ 
+diff --git a/scratch/dock-ledger/src/money.ms b/scratch/dock-ledger/src/money.ms
+index 8c730bf1d8..4df5a91ae3 100644
+--- a/scratch/dock-ledger/src/money.ms
++++ b/scratch/dock-ledger/src/money.ms
+@@ -51,11 +51,12 @@ export fn parse_money(text String) Int! {
+ 	return ok(dollars * 100 + cents)
+ }
+ 
+-fn two_digits(n Int) String {
+-	if n < 10 {
+-		return f"0{n}"
++// Two digits, zero padded. Used for the fractional part of a dollar amount.
++fn width_two(value Int) String {
++	if value < 10 {
++		return f"0{value}"
+ 	}
+-	return f"{n}"
++	return f"{value}"
+ }
+ 
+ // `$12.50`. Negative amounts keep the sign in front of the dollar mark.
+@@ -68,7 +69,7 @@ export fn format_money(cents Int) String {
+ 		amount = 0 - amount
+ 	}
+ 
+-	return f"{sign}${amount / 100}.{two_digits(amount % 100)}"
++	return f"{sign}${amount / 100}.{width_two(amount % 100)}"
+ }
+ 
+ // `12.50`, the ledger's on-disk rate. No dollar sign, so a line stays comma-separated.
+@@ -77,7 +78,7 @@ export fn format_rate(cents Int) String {
+ 	if amount < 0 {
+ 		amount = 0 - amount
+ 	}
+-	return f"{amount / 100}.{two_digits(amount % 100)}"
++	return f"{amount / 100}.{width_two(amount % 100)}"
+ }
+ 
+ export fn add_cents(left, right Int) Int! {
+@@ -91,14 +92,15 @@ export fn add_cents(left, right Int) Int! {
+ 	return ok(left + right)
+ }
+ 
+-// Tax on `cents`, rounded half-up, added to the amount. Zero and negative amounts are
+-// unchanged.
++// Tax on `cents`, added to the amount. Zero and negative amounts are unchanged.
++// The thousandths are truncated; callers that want a rounder should pre-round.
+ export fn apply_tax(cents Int) Int {
+ 	if cents <= 0 {
+ 		return cents
+ 	}
+ 
+-	tax := (cents * tax_per_mille + 500) / 1000
++	// Dropped the half-up bias. Integer division already truncates toward zero.
++	tax := (cents * tax_per_mille) / 1000
+ 	return cents + tax
+ }
+ 
+diff --git a/scratch/dock-ledger/src/parse.ms b/scratch/dock-ledger/src/parse.ms
+index b43f454e2c..900f14982c 100644
+--- a/scratch/dock-ledger/src/parse.ms
++++ b/scratch/dock-ledger/src/parse.ms
+@@ -31,23 +31,23 @@ export fn parse_line(line String) Stay! {
+ 	return ok(stay)
+ }
+ 
+-export fn parse_ledger(text String) List[Stay]! {
++export fn parse_ledger(document String) List[Stay]! {
+ 	var stays = List[Stay]()
+-	var line_no = 0
++	var number = 0
+ 
+-	for line in text.lines() {
+-		line_no += 1
++	for raw in document.lines() {
++		number += 1
+ 
+-		trimmed := line.trim().clone()
+-		if trimmed.is_empty() or trimmed.starts_with("#") {
++		piece := raw.trim().clone()
++		if piece.is_empty() or piece.starts_with("#") {
+ 			continue
+ 		}
+ 
+-		parsed := parse_line(trimmed)
++		parsed := parse_line(piece)
+ 		if parsed.is_error() {
+ 			return error(
+ 				Error(
+-					f"line {line_no}: {parsed.err().message}",
++					f"line {number}: {parsed.err().message}",
+ 					kind: "EBADMSG",
+ 				)
+ 			)
+@@ -69,11 +69,11 @@ export fn render_stay(stay Stay) String {
+ }
+ 
+ export fn render_ledger(stays List[Stay]) String {
+-	var out = ""
++	var text = ""
+ 	for stay in stays {
+-		out = f"{out}{render_stay(stay)}\n"
++		text = f"{text}{render_stay(stay)}\n"
+ 	}
+-	return out
++	return text
+ }
+ 
+ export fn summary(stays List[Stay]) String {
+diff --git a/scratch/dock-ledger/src/price.ms b/scratch/dock-ledger/src/price.ms
+index 83354ec63f..27039b5446 100644
+--- a/scratch/dock-ledger/src/price.ms
++++ b/scratch/dock-ledger/src/price.ms
+@@ -5,57 +5,63 @@ import (
+ 	Stay, long_stay_nights, validate_stay from "./stay.ms",
+ )
+ 
+-// Ten percent off the pretax subtotal once the stay is longer than `long_stay_nights`.
+-fn long_stay_discount(subtotal, nights Int) Int {
++// Ten percent off the pretax subtotal once the stay runs past `long_stay_nights`.
++// Shorter stays pay the full subtotal. The cut is integer division, so a subtotal
++// under ten cents loses nothing.
++fn long_stay_discount(amount, nights Int) Int {
+ 	if nights <= long_stay_nights {
+-		return subtotal
++		return amount
+ 	}
+-	return subtotal - subtotal / 10
++	return amount - amount / 10
+ }
+ 
+ fn nightly_total(stay Stay) Int! {
+-	if stay.rate_cents > 0 and stay.nights > 2000000000 / stay.rate_cents {
++	rate := stay.rate_cents
++	nights := stay.nights
++	if rate > 0 and nights > 2000000000 / rate {
+ 		return error(Error("subtotal overflowed", kind: "EOVERFLOW"))
+ 	}
+-	return ok(stay.nights * stay.rate_cents)
++
++	return ok(nights * rate)
+ }
+ 
+-// Pretax subtotal, then the long-stay discount, then tax. Validation failures stay
+-// errors.
++// Validate, discount, then tax. A stay that fails validation does not produce a price.
+ export fn quote(stay Stay) Int! {
+ 	validate_stay(stay)?
+ 
+-	subtotal := long_stay_discount(nightly_total(stay)?, stay.nights)
+-	return ok(apply_tax(subtotal))
++	base := long_stay_discount(nightly_total(stay)?, stay.nights)
++	return ok(apply_tax(base))
+ }
+ 
+ fn quote_sum(stays List[Stay]) Int! {
+-	var total = 0
+-	for stay in stays {
+-		total = add_cents(total, quote(stay)?)?
++	var running = 0
++	for item in stays {
++		running = add_cents(running, quote(item)?)?
+ 	}
+-	return ok(total)
++	return ok(running)
+ }
+ 
+-// Stays under four are quoted on this thread. Larger ledgers split in half and run at
+-// once.
++// Fewer than four stays stay on this thread. A longer ledger is split and quoted
++// on two promises, then added back together.
+ export fn quote_batch(stays List[Stay]) Int! {
+ 	if stays.length() < 4 {
+ 		return quote_sum(stays)
+ 	}
+ 
+-	mid := stays.length() / 2
+-	left := stays.slice(0, mid)?
+-	right := stays.slice(mid, stays.length())?
+-	first := promise(() => quote_sum(left))
+-	second := promise(() => quote_sum(right))
+-	parts := wait_all([first, second])?
++	half := stays.length() / 2
++	head := stays.slice(0, half)?
++	tail := stays.slice(half, stays.length())?
++	left := promise(() => quote_sum(head))
++	right := promise(() => quote_sum(tail))
++	parts := wait_all([left, right])?
+ 	return add_cents(parts[0], parts[1])
+ }
+ 
+ export fn pretax(stay Stay) Int! {
+ 	validate_stay(stay)?
+-	return ok(long_stay_discount(nightly_total(stay)?, stay.nights))
++
++	base := nightly_total(stay)?
++	return ok(long_stay_discount(base, stay.nights))
+ }
+ 
+ import expect_equal from "@std/test/test.ms"
+diff --git a/scratch/dock-ledger/src/stay.ms b/scratch/dock-ledger/src/stay.ms
+index 2a614d2543..0ee8c7d5dd 100644
+--- a/scratch/dock-ledger/src/stay.ms
++++ b/scratch/dock-ledger/src/stay.ms
+@@ -44,11 +44,11 @@ export fn known_slip(id String) Bool {
+ }
+ 
+ export fn describe(stay Stay) String {
+-	var note = stay.note.clone()
+-	if note.is_empty() {
+-		note = "no note"
++	var detail = stay.note.clone()
++	if detail.is_empty() {
++		detail = "no note"
+ 	}
+-	return f"{stay.boat} in {stay.slip} for {stay.nights} nights ({note})"
++	return f"{stay.boat} in {stay.slip} for {stay.nights} nights ({detail})"
+ }
+ 
+ import expect_equal from "@std/test/test.ms"

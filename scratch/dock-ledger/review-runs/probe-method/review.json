@@ -1,0 +1,249 @@
+{
+  "format": 2,
+  "mode": "diff",
+  "input": "diff (1 files, 1 source, +3 -0)",
+  "result": "2 need attention, 8 internal",
+  "base_checked": true,
+  "sections": [
+    {
+      "title": "SUMMARY",
+      "lines": [
+        "changed entities      10",
+        "contract              0",
+        "effect                2",
+        "error flow            0",
+        "resource              0",
+        "internal only         8"
+      ]
+    },
+    {
+      "title": "LOOK HERE FIRST",
+      "headers": [
+        "#",
+        "TIER",
+        "ENTITY",
+        "CHANGE",
+        "REACH",
+        "WHERE",
+        "SCORE"
+      ],
+      "rows": [
+        [
+          "1",
+          "EFFECT+",
+          "run_total",
+          "reaches: + std.net.connect",
+          "1",
+          "src/main.ms:41",
+          "8"
+        ],
+        [
+          "2",
+          "EFFECT+",
+          "main",
+          "reaches: + std.net.connect",
+          "0",
+          "src/main.ms:61",
+          "6"
+        ]
+      ]
+    },
+    {
+      "title": "EVIDENCE",
+      "headers": [
+        "#",
+        "DETAIL"
+      ],
+      "rows": [
+        [
+          "1",
+          "id: src/main.ms#fn#run_total | path: run_total -\u003e @std/core.ms#fn#print | score: effect_reach +6, reach(1) +2"
+        ],
+        [
+          "2",
+          "id: src/main.ms#fn#main | path: main -\u003e run_total -\u003e @std/core.ms#fn#print | score: effect_reach +6"
+        ]
+      ]
+    },
+    {
+      "title": "EFFECTS"
+    },
+    {
+      "title": "ERROR FLOW"
+    },
+    {
+      "title": "RESOURCES"
+    },
+    {
+      "title": "DEPENDENCIES",
+      "lines": [
+        "+ src/ledger.ms imports @std/net/fetch.ms"
+      ]
+    },
+    {
+      "title": "INTERNAL",
+      "lines": [
+        "Ledger (body changed)",
+        "Ledger (body changed)",
+        "Ledger (body changed)",
+        "Ledger (body changed)",
+        "Ledger (body changed)",
+        "Ledger (body changed)",
+        "Ledger (body changed)",
+        "Ledger.render (body changed)"
+      ]
+    },
+    {
+      "title": "READING THIS REPORT",
+      "lines": [
+        "Static analysis of checked source; tests are not run.",
+        "INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.",
+        "Use --explain \u003cnumber|id\u003e with --diff for evidence and a focused diagram."
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "src/main.ms#fn#run_total",
+      "tier": "EFFECT+",
+      "entity": "run_total",
+      "where": "src/main.ms:41",
+      "changes": [
+        "reaches: + std.net.connect"
+      ],
+      "reach": 1,
+      "score": 8,
+      "terms": [
+        "effect_reach +6",
+        "reach(1) +2"
+      ],
+      "evidence": [
+        "path: run_total -\u003e @std/core.ms#fn#print"
+      ],
+      "number": 1
+    },
+    {
+      "id": "src/main.ms#fn#main",
+      "tier": "EFFECT+",
+      "entity": "main",
+      "where": "src/main.ms:61",
+      "changes": [
+        "reaches: + std.net.connect"
+      ],
+      "reach": 0,
+      "score": 6,
+      "terms": [
+        "effect_reach +6"
+      ],
+      "evidence": [
+        "path: main -\u003e run_total -\u003e @std/core.ms#fn#print"
+      ],
+      "number": 2
+    },
+    {
+      "id": "src/ledger.ms#impl#Ledger",
+      "tier": "INTERNAL",
+      "entity": "Ledger",
+      "where": "src/ledger.ms:26",
+      "changes": [
+        "body changed"
+      ],
+      "reach": 0,
+      "score": 0,
+      "terms": null,
+      "number": null
+    },
+    {
+      "id": "src/ledger.ms#impl#Ledger",
+      "tier": "INTERNAL",
+      "entity": "Ledger",
+      "where": "src/ledger.ms:26",
+      "changes": [
+        "body changed"
+      ],
+      "reach": 0,
+      "score": 0,
+      "terms": null,
+      "number": null
+    },
+    {
+      "id": "src/ledger.ms#impl#Ledger",
+      "tier": "INTERNAL",
+      "entity": "Ledger",
+      "where": "src/ledger.ms:26",
+      "changes": [
+        "body changed"
+      ],
+      "reach": 0,
+      "score": 0,
+      "terms": null,
+      "number": null
+    },
+    {
+      "id": "src/ledger.ms#impl#Ledger",
+      "tier": "INTERNAL",
+      "entity": "Ledger",
+      "where": "src/ledger.ms:26",
+      "changes": [
+        "body changed"
+      ],
+      "reach": 0,
+      "score": 0,
+      "terms": null,
+      "number": null
+    },
+    {
+      "id": "src/ledger.ms#impl#Ledger",
+      "tier": "INTERNAL",
+      "entity": "Ledger",
+      "where": "src/ledger.ms:26",
+      "changes": [
+        "body changed"
+      ],
+      "reach": 0,
+      "score": 0,
+      "terms": null,
+      "number": null
+    },
+    {
+      "id": "src/ledger.ms#impl#Ledger",
+      "tier": "INTERNAL",
+      "entity": "Ledger",
+      "where": "src/ledger.ms:26",
+      "changes": [
+        "body changed"
+      ],
+      "reach": 0,
+      "score": 0,
+      "terms": null,
+      "number": null
+    },
+    {
+      "id": "src/ledger.ms#impl#Ledger",
+      "tier": "INTERNAL",
+      "entity": "Ledger",
+      "where": "src/ledger.ms:26",
+      "changes": [
+        "body changed"
+      ],
+      "reach": 0,
+      "score": 0,
+      "terms": null,
+      "number": null
+    },
+    {
+      "id": "src/ledger.ms#method#Ledger.render",
+      "tier": "INTERNAL",
+      "entity": "Ledger.render",
+      "where": "src/ledger.ms:53",
+      "changes": [
+        "body changed"
+      ],
+      "reach": 0,
+      "score": 0,
+      "terms": null,
+      "number": null
+    }
+  ],
+  "digest": "sha256:a06c79a26406318a275b9cd4bd1bbae0784af74f5b27110d0dba5c9e51a2c67f"
+}

@@ -1,0 +1,14 @@
+diff --git a/scratch/dock-ledger/src/price.ms b/scratch/dock-ledger/src/price.ms
+index 83354ec63f..eecd31d953 100644
+--- a/scratch/dock-ledger/src/price.ms
++++ b/scratch/dock-ledger/src/price.ms
+@@ -24,6 +24,9 @@ fn nightly_total(stay Stay) Int! {
+ // errors.
+ export fn quote(stay Stay) Int! {
+ 	validate_stay(stay)?
++	if stay.nights == 1 {
++		return error(Error("one-night stays are not booked here", kind: "EINVAL"))
++	}
+ 
+ 	subtotal := long_stay_discount(nightly_total(stay)?, stay.nights)
+ 	return ok(apply_tax(subtotal))

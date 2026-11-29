@@ -1,0 +1,54 @@
+MANUSCRIPT REVIEW REPORT  format 2
+input   project (no diff)
+result  7 modules, 80 entities
+
+1. SUMMARY
+   modules               7
+   entities              80
+   exported              30
+   tests                 17
+   resource scopes       4
+
+2. PUBLIC SURFACE
+   ENTITY        KIND  TYPE                          WHERE
+   handle        fn    fn(HttpRequest) HttpResponse  src/http.ms:72
+   quote_text    fn    fn(String) String!            src/http.ms:98
+   due_by_boat   fn    fn(Ledger) List[String]!      src/ledger.ms:66
+   empty_ledger  fn    fn(String) Ledger             src/ledger.ms:16
+   load_ledger   fn    fn(String, String) Ledger!    src/ledger.ms:20
+   +25 more (use --all)
+
+3. ENTRY POINTS
+   ENTITY                                          KIND  EFFECTS  WHERE
+   a missing slip is a 400, not a 500              test  none     src/http.ms:111
+   health and a quote do not need a stored ledger  test  none     src/http.ms:103
+   posting a ledger returns the amount due         test  none     src/http.ms:116
+   serve quotes one line on a free port            test  none     src/http.ms:148
+   adding a stay increases what is due             test  none     src/ledger.ms:82
+   +12 more (use --all)
+
+4. ERROR TYPES
+   none
+
+5. RESOURCES
+   ENTITY                                WITH  WHERE
+   serve quotes one line on a free port  1     src/http.ms:148
+   Ledger.snapshot                       1     src/ledger.ms:60
+   run_serve                             1     src/main.ms:21
+   quote_batch                           2     src/price.ms:42
+
+6. DEPENDENCIES
+   src/http.ms imports ./money.ms, ./parse.ms, ./price.ms, @std/bytes.ms, @std/net/fetch.ms, @std/net/http.ms, @std/net/net.ms, @std/test/test.ms
+   src/ledger.ms imports ./money.ms, ./parse.ms, ./price.ms, ./stay.ms, @std/os/fs.ms, @std/test/test.ms
+   src/main.ms imports ./http.ms, ./ledger.ms, ./money.ms, @std/net/http.ms, @std/net/net.ms, @std/os/env.ms, @std/os/fs.ms
+   src/money.ms imports @std/test/test.ms
+   src/parse.ms imports ./money.ms, ./stay.ms, @std/test/test.ms
+   src/price.ms imports ./money.ms, ./stay.ms, @std/concurrency/promise.ms, @std/test/test.ms
+   src/stay.ms imports @std/test/test.ms
+
+7. READING THIS REPORT
+   Static analysis of checked source; tests are not run.
+   INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.
+   Use --explain <number|id> with --diff for evidence and a focused diagram.
+
+digest sha256:e07383230d93d252a8771e128fb5b64626eeae13d9cbd5debf1356e18381ba34

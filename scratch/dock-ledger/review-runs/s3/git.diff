@@ -1,0 +1,18 @@
+diff --git a/scratch/dock-ledger/src/parse.ms b/scratch/dock-ledger/src/parse.ms
+index b43f454e2c..2db94c4672 100644
+--- a/scratch/dock-ledger/src/parse.ms
++++ b/scratch/dock-ledger/src/parse.ms
+@@ -20,10 +20,9 @@ export fn parse_line(line String) Stay! {
+ 
+ 	boat := parts[0].trim().clone()
+ 	slip := parts[1].trim().clone()
+-	nights := ok_or(
+-		parts[2].trim().parse_int(),
+-		Error(f"nights are not an integer: {text}", kind: "EBADMSG"),
+-	)?
++
++	// A non-integer night count is a one-night stay; the caller still gets a price.
++	nights := parts[2].trim().parse_int() or 1
+ 	rate := parse_money(parts[3].trim().clone())?
+ 	note := if parts.length() == 5 { parts[4].trim().clone() } else { "" }
+ 	stay := Stay(boat: boat, slip: slip, nights: nights, rate_cents: rate, note: note)

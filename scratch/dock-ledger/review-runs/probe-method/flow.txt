@@ -1,0 +1,21 @@
+FLOW VIEW
+`- run_total  [fn] src/main.ms:41  <- EFFECT+ #1
+   |- native List[String].length
+   |- if args.length() < 2 {
+   |  |- call usage
+   |  `- return error(usage())
+   |- native String.clone
+   |- native @std/os/fs.ms::read_file
+   |- try native Promise[Bytes].wait
+   |- native Bytes.decode_utf8
+   |- if document == null {
+   |  `- return error(Error(f"{path} is not utf-8", kind: "EBADMSG"))
+   |- try call load_ledger
+   |- try call Ledger.due
+   |- call format_money
+   |- native @std/core.ms::print
+   |- try call due_by_boat
+   |- for line in due_by_boat(ledger)? {
+   |  `- native @std/core.ms::print
+   |- call Ledger.snapshot
+   `- return ledger.snapshot()

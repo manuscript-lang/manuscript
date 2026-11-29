@@ -1,0 +1,56 @@
+MANUSCRIPT REVIEW REPORT  format 2
+input   diff (1 files, 1 source, +17 -2)
+result  8 need attention, 2 internal
+
+1. SUMMARY
+   changed entities      10
+   contract              0
+   effect                8
+   error flow            0
+   resource              0
+   internal only         2
+
+2. LOOK HERE FIRST
+   #  TIER     ENTITY          CHANGE                  REACH  WHERE             SCORE
+   1  EFFECT+  format_money    reaches: + std.fs.read  12     src/money.ms:64   17
+   2  EFFECT+  handle          reaches: + std.fs.read  3      src/http.ms:72    13
+   3  EFFECT+  quote_text      reaches: + std.fs.read  2      src/http.ms:98    13
+   4  EFFECT+  due_by_boat     reaches: + std.fs.read  2      src/ledger.ms:66  13
+   5  EFFECT+  quote_document  reaches: + std.fs.read  4      src/http.ms:58    12
+   6  EFFECT+  quote_line      reaches: + std.fs.read  4      src/http.ms:44    12
+   7  EFFECT+  run_quote       reaches: + std.fs.read  1      src/main.ms:29    8
+   8  EFFECT+  run_serve       reaches: + std.fs.read  1      src/main.ms:21    8
+
+3. EVIDENCE
+   #  DETAIL
+   1  id: src/money.ms#fn#format_money | path: format_money -> @std/os/fs.ms#fn#read_file | score: effect_reach +6, reach(12) +8, exported +3
+   2  id: src/http.ms#fn#handle | path: handle -> quote_document -> format_money -> @std/os/fs.ms#fn#read_file | score: effect_reach +6, reach(3) +4, exported +3
+   3  id: src/http.ms#fn#quote_text | path: quote_text -> format_money -> @std/os/fs.ms#fn#read_file | score: effect_reach +6, reach(2) +4, exported +3
+   4  id: src/ledger.ms#fn#due_by_boat | path: due_by_boat -> format_money -> @std/os/fs.ms#fn#read_file | score: effect_reach +6, reach(2) +4, exported +3
+   5  id: src/http.ms#fn#quote_document | path: quote_document -> format_money -> @std/os/fs.ms#fn#read_file | score: effect_reach +6, reach(4) +6
+   6  id: src/http.ms#fn#quote_line | path: quote_line -> format_money -> @std/os/fs.ms#fn#read_file | score: effect_reach +6, reach(4) +6
+   7  id: src/main.ms#fn#run_quote | path: run_quote -> quote_text -> format_money -> @std/os/fs.ms#fn#read_file | score: effect_reach +6, reach(1) +2
+   8  id: src/main.ms#fn#run_serve | path: run_serve -> @std/core.ms#fn#print | score: effect_reach +6, reach(1) +2
+
+4. EFFECTS
+   none
+
+5. ERROR FLOW
+   none
+
+6. RESOURCES
+   none
+
+7. DEPENDENCIES
+   + src/money.ms imports @std/os/fs.ms
+
+8. INTERNAL
+   apply_tax (body changed)
+   two_digits (body changed)
+
+9. READING THIS REPORT
+   Static analysis of checked source; tests are not run.
+   INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.
+   Use --explain <number|id> with --diff for evidence and a focused diagram.
+
+digest sha256:c410695f89764276fc976b3771ad63aeca5d91bd3a6c1ed794603633c4a1746c

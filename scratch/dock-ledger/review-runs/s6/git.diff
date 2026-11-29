@@ -1,0 +1,13 @@
+diff --git a/scratch/dock-ledger/src/money.ms b/scratch/dock-ledger/src/money.ms
+index 8c730bf1d8..639b68bd68 100644
+--- a/scratch/dock-ledger/src/money.ms
++++ b/scratch/dock-ledger/src/money.ms
+@@ -3,7 +3,7 @@
+ export max_cents Int := 2000000000
+ // 8.8 percent, in thousandths of the amount. Half-up: 500 thousandths rounds away from
+ // zero.
+-export tax_per_mille Int := 88
++export tax_per_mille Int := 80
+ 
+ export fn invalid_money(text String) Error {
+ 	return Error(f"invalid money {text}", kind: "EINVAL")

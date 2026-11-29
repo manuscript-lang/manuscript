@@ -1,0 +1,28 @@
+EXPLAIN #1 format_money
+report format 2
+
+id       src/money.ms#fn#format_money
+tier     EFFECT+
+where    src/money.ms:64
+reach    12
+score    17
+
+WHY
+  change   reaches: + std.fs.read
+  term     effect_reach +6
+  term     reach(12) +8
+  term     exported +3
+
+EVIDENCE
+  path: format_money -> @std/os/fs.ms#fn#read_file
+
+CALLERS
+  due_by_boat  src/ledger.ms:66
+  parse and format a dollar amount  src/money.ms:122
+  quote_document  src/http.ms:58
+  quote_line  src/http.ms:44
+  quote_text  src/http.ms:98
+  run_total  src/main.ms:41
+
+NEXT
+  ms map <project> --view flow --entity 'src/money.ms#fn#format_money' --diff <diff>
