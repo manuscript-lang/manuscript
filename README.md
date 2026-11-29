@@ -2,125 +2,50 @@
 
 # Manuscript
 
-**Read the part of the diff that can change what the program does.**
+**The language for the agentic era.**
 
 [Get started](documentation/learn/getting-started.md) · [Guide](documentation/guide/_index.md) · [Performance](bench/perf/README.md) · [Vision](VISION.md)
 
-<img src="website/static/images/screencast.gif" width="720" alt="A screencast of Manuscript: failure as values, ownership errors, promises, ms check --test, the call graph and a native build, each with a short caption.">
-
 </div>
 
-An agent can write a large diff faster than you can read it. `ms map --view review --diff` checks the program on both sides of a unified diff and ranks what changed, so an exported signature, a newly reached effect, and a new `?` come first.
+Manuscript is a statically typed language that compiles to a native executable, with one owner per value and no garbage collector. It exists so an agent and a person share one `ms` binary: the agent gets a diagnostic it can apply, and the person can see who owns a value and which effects a function reaches.
 
-Manuscript is a statically typed language that compiles to a native executable. Every value has one owner. This file is what the compiler, the tools, and the standard library in this repository do today. Each command block is output from a run of this tree's `ms` (`Manuscript 2026.11.0`).
-
-## Review a diff before you read it
-
-`ms` does not run git. You pass a unified diff. The working tree must be the diff's after state. The tool rebuilds the before state from the diff, checks both, and prints a fixed report. Equal inputs print equal bytes, including a SHA-256 digest. There are no timestamps and no generated sentences.
-
-This after state is the program that was reviewed. Before the diff, `total` was private, `load` returned the string `"2,3"`, and `main` only printed `total([2, 3])`. The diff exports `total`, deletes `load`, and adds `save`, `note`, a file write, and a `?`.
-
-<!-- manuscript-example: {"mode":"check"} -->
+<!-- manuscript-example: {"mode":"run","stdout":"{\"name\":\"ada\",\"enabled\":true}\n"} -->
 ```manuscript
-import write_file from "@std/os/fs.ms"
+import parse, stringify, StringifyOptions from "@std/data/json.ms"
 
-export fn total(prices List[Int]) Int {
-    var sum = 0
-    for price in prices {
-        sum += price
-    }
-    return sum
+type Config {
+    name String
+    enabled Bool = true
 }
 
-fn save(order String) Void! {
-    return write_file("orders.log", order).wait()
-}
-
-fn note(n Int) Void {
-    print(n)
+fn roundtrip(text String) Result[String, Error] {
+    config := parse[Config](text)?
+    return stringify(config, StringifyOptions(strict: true))
 }
 
 fn main() Void! {
-    print(total([2, 3]))
-    save(f"n {total([1])}")?
-    note(1)
+    print(roundtrip("{\"name\":\"ada\"}")?)
 }
 ```
 
-```sh
-git diff --no-renames | ms map ms.toml --view review --diff -
-```
-
 ```text
-MANUSCRIPT REVIEW REPORT  format 2
-input   diff (1 files, 1 source, +12 -4)
-result  4 need attention, 1 internal
-
-1. SUMMARY
-   changed entities      5
-   contract              1
-   effect                3
-   error flow            0
-   resource              0
-   internal only         1
-
-2. LOOK HERE FIRST
-   #  TIER      ENTITY  CHANGE                                                                             REACH  WHERE           SCORE
-   1  CONTRACT  total   visibility: private -> exported                                                    1      src/main.ms:3   13
-   2  EFFECT+   main    private type: fn() Void -> fn() Void!; reaches: + std.fs.write; try sites: 0 -> 1  0      src/main.ms:19  12
-   3  EFFECT+   note    added; reaches: + std.console.write                                                1      src/main.ms:15  9
-   4  EFFECT+   save    added; reaches: + std.fs.write                                                     1      src/main.ms:11  9
-
-3. EVIDENCE
-   #  DETAIL
-   1  id: src/main.ms#fn#total | score: contract +8, reach(1) +2, exported +3
-   2  id: src/main.ms#fn#main | path: main -> save -> @std/os/fs.ms#fn#write_file | score: signature +1, effect_reach +6, error_flow +5
-   3  id: src/main.ms#fn#note | score: added +1, effect_reach +6, reach(1) +2
-   4  id: src/main.ms#fn#save | score: added +1, effect_reach +6, reach(1) +2
-
-4. EFFECTS
-   none
-
-5. ERROR FLOW
-   main try sites: 0 -> 1
-
-6. RESOURCES
-   none
-
-7. DEPENDENCIES
-   + src/main.ms imports @std/os/fs.ms
-
-8. INTERNAL
-   load (removed)
-
-9. READING THIS REPORT
-   Static analysis of checked source; tests are not run.
-   INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.
-   Use --explain <number|id> with --diff for evidence and a focused diagram.
-
-digest sha256:baf7072af95f49dafcffdbbb78aaafe145c8bc762a239f03673aebb1d36b2829
+{"name":"ada","enabled":true}
 ```
 
-How to read the rows:
+`parse[Config]` is rejected at compile time unless `Config` is `Data`. There is no reflection API. The run above is `ms run` on this tree (`Manuscript 2026.11.0`).
 
-- **CONTRACT** is an exported signature or a visibility change, or an exported declaration added or removed. In this diff it is `total` becoming exported. It is not a design-by-contract assertion. Those are not implemented.
-- **EFFECT+** is a newly reached or newly permitted effect, with the call path to where it enters. `save` reaches `std.fs.write`. `note` reaches `std.console.write`. Effects are declared in comments and checked by lint. They are not enforced while the program runs.
-- **ERROR** is a different `Result` error type, or a different number of `?` sites. `main` gained one `?`. That fact is in the ERROR FLOW section and in `main`'s score (`error_flow +5`). `main`'s tier is still EFFECT+, because a new effect outranks a new `?`.
-- **RESOURCE** is a change in how many bindings the function closes at scope end. This diff did not change that count.
-- **INTERNAL** is a body change with none of the above. `load` was removed and had no tracked effect, so it is listed there. The report says an INTERNAL edit can still change runtime behavior.
-- **REACH** is how many other declarations call the changed one. `--explain 1` prints one finding in full. `--json` prints the same report as data. `--all` prints every row. The text form shows five rows per section.
+On the [2026-11-14 suite](bench/perf/results.md) (revision `d4006e73`, 4 vCPU, minimum of 5 runs), Manuscript was faster than Rust on 11 of 21 programs and within 1.1× on 4 more. The slow outliers on that run were string append (`concat`, 43.9× Rust), many tiny tasks (`workers`, 3.2×), and a directory walk (`treegrep`, 3.6×). Method and later runs: [bench/perf/README.md](bench/perf/README.md).
 
-`ms map` also draws the checked program without a diff. Views, from `ms help map`: `calls`, `overview`, `effects`, `errors`, `modules`, `flow`, `scope`, `tasks`, `types`, `ownership`, `review`, and `inspect`. This calls view is `hello.ms` below:
+## Fast feedback
 
-```text
-CALL GRAPH
-hello.ms::main [fn]
-  -> @std/core.ms::print (function)
-```
+`ms check` typechecks, and stops before LLVM. `ms run` and `ms test` default to a Debug build (a light LLVM pipeline). `ms build` defaults to Release.
 
-`ms map hello.ms --format html -o code-map.html` writes one offline file (76,676 bytes for that one-function program) with the views, the source, and checked types. It exits silently on success.
+A generated 122,957-line project (1,001 files, about 12,000 functions), 4 cores, Linux, one run, 2026-11-16, revision `9f09fd55`: cold Debug 5.94 s, of which check and lower was 2.3 s; cold Release 41.07 s. Differences under half a second are noise on that page. [bench/perf/compile-time/results.md](bench/perf/compile-time/results.md).
 
-## A name the library does not have fails the check
+## A compiler an agent can apply
+
+An unknown name fails the check and names the spelling to use. `ms check --only types` exits 1:
 
 <!-- manuscript-example: {"mode":"error","contains":"unknown binding println"} -->
 ```manuscript
@@ -133,99 +58,17 @@ fn main() Void {
 unknown.ms:2:5: resolution: unknown binding println; there is no println: use print(value), which writes any value and a newline; for write errors or bytes import stdout from "@std/io/io.ms" and call stdout().write("text\n")
 ```
 
-`ms check --only types` exits 1. The message names the cause and the spelling to use. The same shape is used for habits from other languages (`len`, `&&`, `None`, `unwrap`): the diagnostic names the Manuscript spelling.
+When the repair is mechanical, `--json` carries a byte range and a replacement. For `count := 2` followed by `count += 1`, the diagnostic is `MS3060` and `"replacement": "var count ="`. `ms check --only types count.ms --fix` prints `ms: applied 1 fix in 1 file` and the file typechecks. An ownership error has no `fix` field. `ms help MS3060` prints the mutation repair.
 
-## A mechanical repair is data the tool can apply
+`ms search` returns 5 matches by default and at most 10. `ms search read file` (run outside this repository) stopped at five standard-library signatures. `ms search parse --limit 20` inside this repository still printed 10 matches and `+434 more project matches`. A declaration page stops on its own (`ms search prelude.List` ended with `... 12 more`). Output past 3,500 bytes is cut; these queries did not hit that cut. The caps are `DEFAULT_LIMIT`, `MAX_LIMIT`, and `OUTPUT_BUDGET` in `src/cli/search_symbol_command.c`.
 
-<!-- manuscript-example: {"mode":"error","contains":"cannot assign immutable binding count"} -->
-```manuscript
-fn main() Void {
-    count := 2
-    count += 1
-    print(count)
-}
-```
+## Small enough to read
 
-`ms check --only types count.ms --json` exits 1 and prints:
+A program is functions, `type` records, `enum`s, and interfaces. `T?` is a missing value. `T!` is `Result[T, Error]`. `?` returns the error. `f"..."` interpolates. `"..."` does not. Blocks are braces. The sample at the top is the whole pattern: import what you call, name the types, and let `?` leave on failure.
 
-```text
-{
-  "format": 1,
-  "diagnostics": [
-    {
-      "code": "MS3060",
-      "phase": "type",
-      "message": "cannot assign immutable binding count; declare it with 'var count = ...' instead of 'count := ...'",
-      "position": {
-        "file": "count.ms",
-        "line": 3,
-        "column": 5,
-        "offset": 36
-      },
-      "fix": {
-        "position": {
-          "file": "count.ms",
-          "line": 2,
-          "column": 5,
-          "offset": 21
-        },
-        "end": {
-          "file": "count.ms",
-          "line": 2,
-          "column": 13,
-          "offset": 29
-        },
-        "replacement": "var count ="
-      }
-    }
-  ]
-}
-```
+## Where the program reaches
 
-`fix` is a byte range and a replacement. `ms check --only types count.ms --fix` applies it:
-
-```text
-ms: applied 1 fix in 1 file
-Checked count.ms
-```
-
-The binding is then `var count = 2`. `ms help MS3060` prints `MS3060: Mutation` and `repair: declare the binding with var`. Fixes that are mechanical include a misspelling with one candidate, a missing standard import, `:=` changed to `var`, and a handful of other rewrites. An ownership error has no `fix` field: applying `.clone()` would hide a decision. `ms check`, `ms test`, `ms run`, `ms build`, and `ms map` accept `--json`. A runtime fault is a `fault` object in that JSON, not a line you have to scrape.
-
-## Search stays short
-
-`ms search` looks up a project or standard-library name. The default is 5 matches. `--limit` above 10 is capped at 10. A long description is clipped, a declaration page stops and tells you the rest of the count, and output past 3,500 bytes is cut with `[... output cut; use a longer name ...]`.
-
-`ms search read file`, run outside this repository so the matches are the standard library:
-
-```text
-fs.FileHandle.read_file  operation  std:@std/os/fs.ms
-  fn read_file(max_bytes Int? = null) Result[Bytes, Error]
-  // Reads the remaining bytes from the current position; at the end of the file it
-  details: ms search fs.FileHandle.read_file
-fs.read_file  fn  std:@std/os/fs.ms
-  fn read_file(path String, max_bytes Int? = null) Promise[Bytes] { ... }
-  // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`
-  effects: std.fs.read
-  details: ms search fs.read_file
-fs.FileHandle.read_lines  operation  std:@std/os/fs.ms
-  fn read_lines(max_bytes Int? = null, max_lines Int? = null) Result[List[String], Error]
-  // Reads from the current position to the end and returns the lines with their `\n`
-  details: ms search fs.FileHandle.read_lines
-fs.FileHandle.read  operation  std:@std/os/fs.ms
-  fn read(max_bytes Int? = null) Result[Bytes?, Error]
-  // Returns the next chunk of at most `max_bytes` (and never more than 64 KiB), or null
-  details: ms search fs.FileHandle.read
-tree.FileTree.read  operation  std:@std/os/tree.ms
-  fn read(path String, max_bytes Int? = null) Result[Bytes, Error]
-  // Reads a whole file; more than `max_bytes` bytes returns `EOVERFLOW`. A missing
-  details: ms search tree.FileTree.read
-```
-
-`ms search prelude.List` prints the type and then `... 12 more; use ms search prelude.List.<member>`. Inside this repository, `ms search parse --limit 20` still printed 10 matches and `+434 more project matches; use a longer name or --limit`.
-
-## One owner, checked at compile time
-
-A value has one owner. A parameter is borrowed. `var` is what a callee may change. The last use moves the value. `.clone()` is the copy. There is no garbage collector and no lifetime annotation to write.
+A value has one owner. The last use moves it. `.clone()` is the copy. This is a compile error:
 
 <!-- manuscript-example: {"mode":"error","contains":"is moved here"} -->
 ```manuscript
@@ -241,11 +84,7 @@ fn main() Void {
 own.ms:4:18: type: `first` is moved here but used again at 5:11; a value has one owner, so move it only at its last use, or pass `first.clone()` if the original is still needed
 ```
 
-`List`, `Map`, and `Set` are owned values. `xs[i]` borrows an element. Records (`type`) and tagged unions (`enum`) are nominal. An interface is a set of method signatures, and a type meets it by its own methods. Generics are written `List[T]` and `fn id[T](value T) T`. There is no `any` and no reflection API. Typed JSON is rejected at compile time unless the type is `Data`.
-
-## Effects are a lint
-
-A function is pure unless a comment above it, or a header comment on the file, permits what it reaches. `// ms: effect NAME` names an effect and hides the body from callers. `ms check --only lint` warns, and names the call chain. `main`, `test`, and `fixture` are not checked. A warning does not fail the command unless you pass `--deny-warnings`. Nothing at run time refuses a call the lint would have warned about.
+Effects are comments. A function is pure unless a comment permits what it reaches. `ms check --only lint` warns and names the call chain. It does not enforce anything at run time. `main`, `test`, and `fixture` are not checked. A warning does not fail the command unless you pass `--deny-warnings`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -268,67 +107,17 @@ fn main() Void {
 
 ```text
 effect.ms:10:12: warning MSL116: `audit` reaches db.write: audit -> save; permit it with `// ms: allow_effect db.write`, move the call to the caller, or take a capability parameter
-1 warning; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
 ```
 
-The command exits 0.
+That command exited 0.
 
-## Failure is a value, and overflow is a fault
+`ms map hello.ms` prints the checked call graph (`main` to `print` for a one-line program). `--format html` writes one offline file (76,676 bytes for that program). Other views, from `ms help map`: overview, effects, errors, modules, flow, scope, tasks, types, ownership, inspect.
 
-`T?` is a value or `null`. `T!` is `Result[T, Error]`. `?` returns the error. `Error` carries a message and a kind such as `ENOENT` or `EINVAL`. A programming fault is different: the runtime prints it and exits 134.
+`ms map --view review --diff` ranks exported signature changes and newly reached effects. It does not run tests. A body edit can still change what the program does.
 
-A constant that always overflows is a compile error:
+## Concurrency without async
 
-<!-- manuscript-example: {"mode":"error","contains":"overflows Int"} -->
-```manuscript
-fn main() Void {
-    print(9223372036854775807 + 1)
-}
-```
-
-```text
-overflow.ms:2:31: type: 9223372036854775807 + 1 overflows Int and always faults; use a smaller value or a wider type such as BigInt
-```
-
-A computed overflow runs and then faults:
-
-<!-- manuscript-example: {"mode":"check"} -->
-```manuscript
-fn add(a Int, b Int) Int {
-    return a + b
-}
-
-fn main() Void {
-    print(add(9223372036854775807, 1))
-}
-```
-
-```text
-Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt
-  at rt-overflow.ms:2 in add
-  at rt-overflow.ms:6 in main
-```
-
-The process exits 134.
-
-## A scope closes what it owns
-
-`open` returns a file. The binding closes it when the scope ends, including when `?` returns. This program printed `true`:
-
-<!-- manuscript-example: {"mode":"run","stdout":"true\n"} -->
-```manuscript
-import open from "@std/os/fs.ms"
-
-fn main() Void! {
-    file := open("hello.ms")?
-    chunk := file.reader()?.next()?
-    print(chunk != null)
-}
-```
-
-## Concurrency is an ordinary call
-
-There is no `async` and no `await`. `promise` starts work on a thread the runtime picks. `wait` takes the result. The lambda borrows what it captures.
+There is no `async` and no `await`. `promise` starts the work. `wait` takes the result. The closure borrows what it captures.
 
 <!-- manuscript-example: {"mode":"run","stdout":"4\n"} -->
 ```manuscript
@@ -344,156 +133,57 @@ fn main() Void! {
 4
 ```
 
-The same module exports `wait_all`, `wait_first`, and `cancel_switch`. `pipe` in `@std/io/io.ms` connects two sides of a buffer. Streams pull with `next`. Dropping a promise cancels it. A parked promise's resident memory is recorded in [bench/perf/tasks/README.md](bench/perf/tasks/README.md): on 2026-11-04, revision `1e1b2d4a`, a Linux sandbox with 4 vCPUs, a sleep task was 5.0 KB resident while parked and 3.8 KB after idle hibernation, at both 100,000 and 1,000,000 tasks. That page was not re-run for this file.
+`wait_all`, `wait_first`, and `cancel_switch` are in the same module. Dropping an unfinished promise cancels it and waits (`src/stdlib/concurrency/promise.ms`). `pipe` is in `@std/io/io.ms`. Those three were not run for this file. A parked sleep task was 5.0 KB resident, and 3.8 KB after idle hibernation, at 100,000 and at 1,000,000 tasks (Linux, 4 vCPUs, 2026-11-04, revision `1e1b2d4a`, [bench/perf/tasks/README.md](bench/perf/tasks/README.md)).
 
-## Tests, properties, benchmarks, profiles
+An HTTP listener without `TlsOptions` serves HTTP/1.1. With `TlsOptions` it serves HTTPS and negotiates HTTP/2 or HTTP/1.1 (`src/stdlib/net/http.ms`). The `cores` option defaults to every core. A small `serve` program typechecks; it was not started here.
 
-`test` blocks sit next to the code. `ms test` prints a count:
+## The toolchain
 
-<!-- manuscript-example: {"mode":"test"} -->
-```manuscript
-import expect_equal from "@std/test/test.ms"
-import check, ints, lists from "@std/test/property.ms"
+`ms --help` lists `check`, `fmt`, `build`, `run`, `test`, `bench`, `map`, `init`, `add`, `install`, `remove`, `search`, `lsp`, `help`, and `dev`. Linking uses the bundled `lld`. A user program does not need a C compiler.
 
-test "reverse twice" {
-    check("reverse twice", lists(ints(-5, 5)), xs => expect_equal(xs.reversed().reversed(), xs))?
-}
-```
+- `ms test` on a property test printed `1 tests, 0 failed`. `ms test --fuzz 2s` printed `fuzzing property 'reverse twice' from seed 6109998425865410677` and then the same summary. That is a time budget and a shrinker, not a coverage-guided fuzzer.
+- `ms bench` prints a median and allocation counts (`0 allocs` on a constant loop). Speed numbers belong to [bench/perf](bench/perf/README.md), not to that loop.
+- `ms run --profile` writes `profile.folded`, `profile.pb`, `top.txt`, and the binary. A one-line program produced 0 samples and the tool said so. Builds keep frame pointers and DWARF line tables.
+- `ms build hello.ms -o hello-bin` printed `Built hello-bin`. The binary printed `ready`. `ms build --emit mir` printed the lowered `fn @main`.
+- `ms init` writes `ms.toml`, `src/main.ms`, `test.ms`, `.gitignore`, and `.gitattributes`.
+- `ms fmt` rewrites source in place. `ms check` also fails when formatting has drifted.
 
-```text
-1 tests, 0 failed
-```
+## Standard library
 
-`check` draws values and shrinks a failure. `ms test prop.ms --fuzz 2s` keeps drawing until the budget:
+Shipped in `src/stdlib/`, compiled into `ms`. The program at the top is `@std/data/json.ms`. The same tree includes YAML, TOML, CSV, XML, and HTML; SHA-2, SHA-3, HMAC, AES-GCM, Ed25519, ECDSA, ECDH, and RSA (`src/stdlib/crypto/crypto.ms`); PNG, JPEG, BMP, and PPM; files, processes, archives, HTTP, TLS, WebSocket, and server-sent events; `log`, CLI parsing, decimal and big integers, regex, and `retry`.
 
-```text
-fuzzing property 'reverse twice' from seed 6109998425865410677 (rerun with --seed 6109998425865410677)
-1 tests, 0 failed
-```
+## Native speed, one owner
 
-That is a time budget and a shrinker. It is not a coverage-guided fuzzer.
+There is no garbage collector. Scope end frees what the scope still owns. The marks you write are:
 
-`ms bench` times a `bench` block and counts allocations. This body is a constant loop, so the time is not a language claim. The line is what the tool prints, including the counts:
-
-<!-- manuscript-example: {"mode":"check"} -->
-```manuscript
-fn sum_to(n Int) Int {
-    var total = 0
-    for i in 0..n {
-        total += i
-    }
-    return total
-}
-
-bench "sum to one hundred" {
-    sum_to(100)
-}
-```
-
-```text
-BENCH bench.ms::sum to one hundred: 4.008 ns/op median (min 3.903 ns, mean 3.974 ns, max 4.009 ns, stddev 0.050 ns; 14733276 iterations x 3 samples; cpu 3.974 ns/op; 0 allocs, 0 bytes, 0 list copies, 0 string clones per op)
-1 benches, 0 failed
-```
-
-`--json` adds those counts. `--baseline` can fail the command when a count rises. `--ops` counts MIR operations.
-
-`ms run --profile --out-dir <new directory>` writes `profile.folded`, `profile.pb` (pprof), `top.txt`, `program`, and `manifest.json`. A one-line program produced 0 samples and the tool said to run longer. Builds keep frame pointers and DWARF line tables. `MS_PERF_MAP=1` writes a perf map.
-
-## One toolchain
-
-`ms --help` lists the commands:
-
-| Command | What it does |
+| Spelling | What it does |
 | --- | --- |
-| `check` | Types, formatting, and lint. `--only types`, `--only lint`, or `--only fmt` runs one. `--test` also runs tests. `--json` reports each step. `--watch` rechecks on save. `--fix` applies the `fix` field. |
-| `fmt` | Formats in place. `--check` reports drift. Zero configuration. |
-| `build` | A native executable. `--build-type` is `Debug`, `Release`, or `MinSizeRel`. `build` defaults to Release. `--emit mir` or `--emit ir` prints the lowered program instead of linking. `--static` on Linux links musl. |
-| `run` | Builds and runs. Defaults to Debug, which is a light LLVM pipeline. `--profile` samples. `--json` captures stdout and a fault. `--` passes arguments through. |
-| `test` | Runs `test` blocks. `--filter`, `--timeout`, `--json`, `--fuzz`. |
-| `bench` | Times `bench` blocks and counts allocations. |
-| `map` | Call graph, review report, or `--view inspect` JSON. |
-| `init` | Writes `ms.toml`, `src/main.ms`, `test.ms`, `.gitignore`, and `.gitattributes`. `--lib` makes a library. `--workspace` makes an app and a library. `ms init /tmp/init-demo` printed `Created project in /tmp/init-demo` and wrote those files. |
-| `add`, `install`, `remove` | Git dependencies. `install` pins the commit and a content hash in `ms.lock` and fails if the bytes differ. |
-| `search` | Bounded lookup, above. |
-| `lsp` | Language server on stdin and stdout. `extensions/vscode` launches it. |
-| `help` | Command help, or `ms help MS3060` for a diagnostic code. |
-| `dev` | Tools for working on the compiler. |
+| `var` | Mutation. A keyword. On a binding, an exclusive borrow. On a parameter, the callee may change the argument. The call site still writes `f(a)`. |
+| `move` | The parameter takes the value. Not a general keyword. The call site does not write it. |
+| `hold` | The result keeps using this argument. Paired with `&` on the result. |
+| `&` | A borrowed result (`fn hold Box.list() &List[Int]`) or a field that points at another owner. |
+| `.clone()` | The only copy. A method. |
 
-Linking uses the `lld` bundled with the build. A user program does not need a C compiler. On Linux the default link is glibc 2.28 or newer. `ms build hello.ms -o hello-bin` printed `Built hello-bin`, and the binary printed `ready`. `ms build hello.ms --emit mir` printed the lowered `fn @main`.
+Borrowing is the default and has no spelling. `Int`, `Float`, `Bool`, and enums without payloads copy by themselves. There are no lifetime parameters. A constant that always overflows `Int` is a type error. A computed overflow prints `Int overflow; the result does not fit in signed 64 bits` and exits 134.
 
-Debug, Release, and MinSizeRel do not change language rules. Release keeps symbols so a profile can name functions. MinSizeRel strips them.
+The speed claim is the suite linked above, not a blanket. On that 2026-11-14 run, against the C programs that were in the table, Manuscript was faster on `sortrecords`, `jsonsum`, and `dedupe`, about level on `wordfreq` and `report`, and slower on the file walks (`treegrep` 94 ms against C 28 ms). Quote a figure only from the dated page that recorded it. Later sections on that page change individual programs. They do not replace the 21-program table.
 
-## The standard library
+## Also
 
-These modules are source in `src/stdlib/`. Decoders for JSON and the other structured formats are generated for a `Data` type at compile time.
+- `ms lsp` is the language server. `extensions/vscode` starts it. Not launched for this file.
+- `ms add` and `ms install` pin a git dependency by commit and content hash in `ms.lock`. Not run here.
+- Linux links glibc 2.28 or newer. `--static` links musl. `--static` was not run here.
+- `--build-type` is `Debug`, `Release`, or `MinSizeRel`. Release keeps symbols. MinSizeRel strips them.
+- `ms check --watch` rechecks on save. `ms run --json` reports a fault as data.
+- Opening a file and reading one chunk printed `true`. The binding closes when the scope ends, including through `?`.
 
-Data and text: `json`, `yaml`, `toml`, `csv`, `xml`, `html`, `encoding`, `utf8`, `uuid`, `jwt`, `pem`, `semver`, `diff`, `quote`, `config`, `histogram`, `checksum`, `regex`, `text`, `unicode`.
+## Not in this release
 
-This program printed `{"name":"ada","enabled":true}`:
-
-<!-- manuscript-example: {"mode":"run","stdout":"{\"name\":\"ada\",\"enabled\":true}\n"} -->
-```manuscript
-import parse, stringify, StringifyOptions from "@std/data/json.ms"
-
-type Config {
-    name String
-    enabled Bool = true
-}
-
-fn roundtrip(text String) Result[String, Error] {
-    config := parse[Config](text)?
-    return stringify(config, StringifyOptions(strict: true))
-}
-
-fn main() Void! {
-    print(roundtrip("{\"name\":\"ada\"}")?)
-}
-```
-
-Network: `http`, `tls`, `fetch`, `websocket`, `sse`, `url`, `router`, `mail`, `mime`, `ip`. A listener without `TlsOptions` serves HTTP/1.1. With `TlsOptions` it serves HTTPS and negotiates HTTP/2 or HTTP/1.1. This listener typechecks; it was not started:
-
-<!-- manuscript-example: {"mode":"check"} -->
-```manuscript
-import HttpRequest, HttpResponse, buffered from "@std/net/http.ms"
-import serve from "@std/net/net.ms"
-
-fn handle(request HttpRequest) HttpResponse {
-    return HttpResponse(200, f"hello {request.path}".to_bytes())
-}
-
-fn main() Void! {
-    server := serve("127.0.0.1:0", buffered(handle))?
-    print(f"{server.address()}")
-    server.wait()?
-}
-```
-
-Files, processes, and bytes: `os/fs`, `os/path`, `os/process`, `os/env`, `os/system`, `os/tree`, `io`, `streams`, `archive`. `archive` packs and unpacks archives and compresses bytes.
-
-Crypto, in `crypto/crypto.ms`: SHA-2 and SHA-3, HMAC, PBKDF2, HKDF, AES-GCM, AES-CTR, AES-CBC, Ed25519, ECDSA and ECDH (P-256, P-384, P-521, X25519), and RSA. `hash.ms` is the non-cryptographic hashes and CRCs. `blake2.ms` and `chacha20poly1305.ms` are separate modules.
-
-Numbers and collections: `math`, `big`, `decimal`, `complex`, `statistics`, and the prelude `List`, `Map`, and `Set`. Also `deque`, `queue`, `bitset`, `sorted`, and `itertools`.
-
-Images: PNG, JPEG, BMP, and PPM under `image/`.
-
-Programs: `log` (levels, JSON records, a rotating file), `cli/command` (subcommands and flags), `cli/table`, `cli/terminal`, `random` (OS entropy and a seeded generator), `time`, and `concurrency/resilience` (`retry` with a delay cap).
-
-Tests: `expect_equal` and the other assertions, property generators, golden files, and `bench`.
-
-## Speed, measured
-
-The compiler emits native code through LLVM. Numbers below are Manuscript's own, from a dated page that names the revision and the machine. They were not re-run for this file. Same-machine comparisons with C, Rust, and Go live on those pages. A number from one machine is not a number from another.
-
-- Compile a generated 122,957-line project (1,001 files, about 12,000 functions), 4 cores, Linux, one run, 2026-11-16, revision `9f09fd55`: cold Debug 5.94 s, cold Release 41.07 s. [bench/perf/compile-time/results.md](bench/perf/compile-time/results.md). That page says differences under 0.5 s are noise.
-- Parked promise memory: the 5.0 KB / 3.8 KB figures in the concurrency section, from [bench/perf/tasks/README.md](bench/perf/tasks/README.md).
-
-The suite index is [bench/perf/README.md](bench/perf/README.md). It covers kernels, whole programs, JSON, HTTP, and the standard library. Quote a figure from the page that records it.
+Not implemented: design-by-contract assertions, runtime enforcement of effects, mutation testing, tamper locks, a coverage-guided fuzzer, and a sanitizer flag on your program. The review report's CONTRACT row is an exported signature or a visibility change. The `sanitize` CMake preset builds this compiler with ASan and UBSan. It is not an `ms` option.
 
 ## Install
 
-Build from source. That is the path that works in this tree today.
-
-Prerequisites are clang, CMake 3.25 or newer, and Ninja. From the repository root:
+Build from source. That is the path that works today. You need clang, CMake 3.25 or newer, and Ninja.
 
 ```sh
 cmake --preset ci
@@ -501,14 +191,9 @@ cmake --build --preset ci
 cmake --build --preset ci --target llvm-lib
 ```
 
-`ms` is `.artifacts/build/ci/src/cli/ms`. `make build` is the same configure and build, and it fetches the LLVM library. Linking uses the pinned `lld` at `.artifacts/build/ci/lld/ld.lld`. If `lld` is not on `PATH`, set `MS_LLD` to that file. This machine needed that. `MS_LLVM` overrides the library path. The build tree's `ms` finds the fetched library without it.
+`ms` is `.artifacts/build/ci/src/cli/ms`. `make build` does the same build and fetches LLVM. Linking uses `.artifacts/build/ci/lld/ld.lld`. If `lld` is not on `PATH`, set `MS_LLD` to that file. This machine needed that.
 
-The install scripts download a GitHub release archive. They are the path after a release exists. They do not work today. On 2026-11-29 both of these URLs returned HTTP 404, and `https://github.com/manuscript-lang/manuscript/releases` itself returned 200 with no release to download:
-
-- `https://github.com/manuscript-lang/manuscript/releases/latest/download/manuscript-linux-amd64.tar.gz`
-- `https://github.com/manuscript-lang/manuscript/releases/download/v2026.11.0/manuscript-linux-amd64.tar.gz`
-
-After that release is published, the scripts are:
+The install scripts download a GitHub release. They 404 until a release exists. On 2026-11-29 both `releases/latest/download/manuscript-linux-amd64.tar.gz` and `releases/download/v2026.11.0/manuscript-linux-amd64.tar.gz` returned HTTP 404. The release page itself returned 200. After tag `v2026.11.0` is published (it must match `.msversion`), the scripts request `manuscript-{linux,darwin}-{amd64,arm64}.tar.gz`, `manuscript-windows-{amd64,arm64}.zip`, each with a `.sha256`, plus `manuscript-skill.tar.gz` and its `.sha256`.
 
 ```sh
 curl -fsSL https://manuscript-lang.github.io/manuscript/install.sh | sh
@@ -518,24 +203,18 @@ curl -fsSL https://manuscript-lang.github.io/manuscript/install.sh | sh
 irm https://manuscript-lang.github.io/manuscript/install.ps1 | iex
 ```
 
-`MS_VERSION=2026.11.0` selects the tag `v2026.11.0`. The default is `releases/latest`. The script checks SHA-256 and installs `ms` under `~/.local` (`%USERPROFILE%\.ms` on Windows). The archive names it requests are `manuscript-linux-amd64.tar.gz`, `manuscript-linux-arm64.tar.gz`, `manuscript-darwin-amd64.tar.gz`, `manuscript-darwin-arm64.tar.gz`, and `manuscript-windows-amd64.zip`, `manuscript-windows-arm64.zip`, each with a `.sha256` beside it.
+`MS_VERSION=2026.11.0` selects that tag. The default is `releases/latest`. `ms --version` on this build prints `Manuscript 2026.11.0`.
 
-The agent skill installer (`install-skill.sh`, `install-skill.ps1`) downloads `manuscript-skill.tar.gz` and its `.sha256` from the same release. That URL 404s until the asset is uploaded. The script is in the repository at `website/static/` and does not need a compiler once the archive exists.
+## FAQ
 
-`.msversion` in this tree is `2026.11.0`. `ms --version` prints `Manuscript 2026.11.0`.
+**Why a new language, instead of Rust, Go, or Zig?**
+Rust makes lifetimes part of the source. Go collects garbage. Zig asks you to pass allocators. Manuscript checks a single owner: a use after a move is an error, and the spellings in the table above are the whole memory surface. The trade is a beta library and a smaller ecosystem. Packages are git repositories pinned in `ms.lock`, and that mechanism is not frozen. On the 2026-11-14 suite, some programs are slower than Rust and C. Those rows are in the table, not hidden.
 
-## Not in this release
+**How is memory safe without a garbage collector or lifetime annotations?**
+Every non-primitive value has one owner. Borrowing is the default, so a call reads the value in place. The checker rejects a use after the move. Scope end frees what is still owned there. The compiler does not accept a lifetime parameter because the language has none. This is a check on the source, not a proof I re-derived for this file. The move error above is the check running.
 
-These are not implemented. The review report and the checker do not do them.
+**What do agents actually get?**
+A failing check that names the replacement (`println` to `print`), a `fix` field when the edit is mechanical, and `ms check --only types --fix` to apply it. `ms search` stops after a handful of signatures instead of dumping the library. Effects and ownership failures are separate diagnostics, so a wrong API and a moved value do not look like the same error. This repository does not publish a result that agents pass tasks as often in Manuscript as in another language.
 
-- Design-by-contract assertions. The review report's CONTRACT row is an exported signature or a visibility change.
-- Runtime enforcement of effects. Effects are the MSL116 lint.
-- Mutation testing.
-- Tamper locks on checks or on the review digest. The digest detects a changed report. It does not lock the tool.
-- A coverage-guided fuzzer, or a sanitizer flag on user programs. `ms test --fuzz` is the property-test budget above. The `sanitize` CMake preset builds this compiler with ASan and UBSan. It is not an `ms` option.
-
-## Where the language stands
-
-Manuscript is in beta. From 2026.11.0 the frozen parts are the block and function syntax, `:=` and `var`, text literals, records, enums, `match`, `Optional`, `Result`, `?`, the one-owner rules, `promise` and `wait`, `import` and `export`, the keys of `ms.toml`, the `--json` shapes, and the diagnostic code numbers. Standard-library names outside that core may still change. The list is [what is frozen](documentation/core-language/stability.md).
-
-`ms init hello` is a first program once `ms` is on your `PATH`. The guide and the language reference are linked at the top.
+**How mature is it? Where does it run? What is the license?**
+Beta. From 2026.11.0 the frozen list is the syntax, `:=` and `var`, records, enums, `match`, `Optional`, `Result`, `?`, the one-owner rules, `promise` and `wait`, imports, `ms.toml` keys, `--json` shapes, and diagnostic code numbers. Other standard-library names can still change. [what is frozen](documentation/core-language/stability.md). Release builds are Linux, macOS, and Windows, each on amd64 and arm64 (`.github/workflows/dist.yml`). The commands in this file were run on Linux amd64. The license is MIT (`LICENSE`).
