@@ -37,7 +37,6 @@ fn var BitSet.add(index Int) Void! {
 		self.words.append(0)
 	}
 	self.words.set(word, bit_or(self.words[word], shift_left(1, index % 64)))
-	return ok()
 }
 
 // Removes an index; absent and out-of-range indexes change nothing.

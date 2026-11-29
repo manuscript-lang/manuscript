@@ -144,8 +144,9 @@ fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) Stri
 		frames: frames,
 		partials: options.partials.clone(),
 		strict: options.strict,
-		limit: options.max_output,
 		html: self.html,
+		limit: options.max_output,
+		max_depth: options.max_depth,
 	)
 	run.nodes(self.nodes, 0)?
 	return ok(run.out.join(""))
@@ -210,8 +211,10 @@ export type RenderOptions {
 	// When true, a missing printed path fails the render; when false, it prints as
 	// empty.
 	strict Bool = true
-	// Maximum text length in bytes (default 16 MiB).
-	max_output Int = 16777216
+	// Optional maximum text length in bytes; `null` imposes no limit.
+	max_output Int? = null
+	// Optional maximum partial include depth; `null` imposes no limit.
+	max_depth Int? = 64
 }
 
 // Renders `template` as its `render` method does and writes the text to `output`. The
@@ -783,14 +786,15 @@ type Run {
 	written Int
 	frames List[Map[String, JsonValue]]
 	partials Map[String, Template]
-	strict Bool
-	limit Int
-	html Bool
+	strict, html Bool
+	limit, max_depth Int?
 }
 
 fn var Run.write(text String) Void! {
 	self.written += text.length()
-	if self.written > self.limit {
+
+	limit := self.limit
+	if limit != null and self.written > limit {
 		return error(Error("template: output limit exceeded", kind: "EOVERFLOW"))
 	}
 
@@ -944,13 +948,14 @@ fn var Run.each(
 		_frame := self.frames.remove(self.frames.length() - 1)
 		if result.is_error() { return result }
 	}
-
-	return ok()
 }
 
 fn var Run.include(name TemplateExpr, depth Int) Void! {
 	key := to_text(self.eval(name, true)?)
-	if depth > MAX_DEPTH { return error(partial_depth_error(name: key)) }
+	limit := self.max_depth
+	if limit != null and depth > limit {
+		return error(partial_depth_error(name: key, limit: limit))
+	}
 
 	partial := self.partials.get(key).clone()
 	if partial == null { return error(unknown_partial_error(name: key)) }
@@ -1572,9 +1577,9 @@ fn invalid_filter_error(name, reason String) Error {
 	)
 }
 
-fn partial_depth_error(name String) Error {
+fn partial_depth_error(name String, limit Int) Error {
 	return Error(
-		f"template: partial {name} is nested more than {MAX_DEPTH} deep; a partial may include itself",
+		f"template: partial {name} is nested more than {limit} deep; a partial may include itself",
 		kind: "EOVERFLOW",
 		details: {"partial": name.clone()},
 	)

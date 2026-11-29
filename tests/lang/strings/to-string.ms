@@ -86,12 +86,12 @@ test "records alternatives and collections convert" {
 	absent Int? := null
 	present Int? := 3
 	result Int!Error := error(Error("failed"))
-	(check(value: absent.to_string(), expected: "none")?)
+	(check(value: absent.to_string(), expected: "null")?)
 	(check(value: present.to_string(), expected: "some(3)")?)
 	(
 		check(
 			value: result.to_string(),
-			expected: "error(Error(details: Map(), kind: none, message: failed))",
+			expected: "error(Error(details: Map(), kind: null, message: failed))",
 		)?
 	)
 	(check(value: [1, 2, 3].to_string(), expected: "[1, 2, 3]")?)

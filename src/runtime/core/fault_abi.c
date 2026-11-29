@@ -53,7 +53,7 @@ void msrt_post_div_overflow(int64_t a, int64_t b) {
 }
 
 void msrt_post_unwrap_none(void) {
-  ms_fault_post_text(MS_FAULT_KIND_FAULT, "called Optional.get() on none; check is_some first, or use get_or(default)");
+  ms_fault_post_text(MS_FAULT_KIND_FAULT, "called Optional.get() on null; check != null first, or use 'x or default'");
 }
 
 /* A posted fault that nothing can leave by (a check inside an exit, or in a function that only unwinds): the program

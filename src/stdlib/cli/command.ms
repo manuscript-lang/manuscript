@@ -603,7 +603,6 @@ fn store(var values Map[String, List[String]], flag Flag, value String) Result[
 	}
 
 	values[flag.name.clone()] = [value.clone()]
-	return ok()
 }
 
 // Resolves subcommands, flags and positionals from `argv`.
@@ -786,8 +785,6 @@ fn bind(
 		}
 		return error(cli_too_many_arguments(words[next].clone()))
 	}
-
-	return ok()
 }
 
 // Applies the default of an absent flag or reports a missing required one.

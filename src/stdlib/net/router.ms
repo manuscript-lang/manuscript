@@ -55,7 +55,6 @@ type SlotOwner {
 
 fn move SlotOwner.close() Void! {
 	release_slot(self.slot)
-	return ok()
 }
 
 // The values a matched pattern captured, by name.

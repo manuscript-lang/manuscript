@@ -57,7 +57,6 @@ fn sorted(var xs List[Int]) Void {
 
 fn nothing() Void! {
 	print("x")
-	return ok()
 }
 
 fn bytes_text(b Bytes) String {
@@ -82,7 +81,6 @@ fn run() Void! {
 	void unit()
 	print(parse("2"))
 	print(parse("3").get())
-	return ok()
 }
 
 fn main() Void {

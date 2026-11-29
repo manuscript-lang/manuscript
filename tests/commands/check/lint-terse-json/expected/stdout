@@ -220,6 +220,32 @@
       }
     },
     {
+      "code": "MSL128",
+      "severity": "error",
+      "message": "Drop the final return: the end of the function already returns it",
+      "position": {
+        "file": "main.ms",
+        "line": 65,
+        "column": 5,
+        "offset": 920
+      },
+      "fix": {
+        "position": {
+          "file": "main.ms",
+          "line": 65,
+          "column": 1,
+          "offset": 919
+        },
+        "end": {
+          "file": "main.ms",
+          "line": 66,
+          "column": 1,
+          "offset": 932
+        },
+        "replacement": ""
+      }
+    },
+    {
       "code": "MSL135",
       "severity": "warning",
       "message": "`to_string()` on Bytes gives `Bytes(104, 105)`, not the text; `decode_utf8()` returns the text as a `String?`, so write `ok_or(x.decode_utf8(), Error(\"not UTF-8\", kind: \"EBADMSG\"))?`",
@@ -298,6 +324,32 @@
         "line": 88,
         "column": 5,
         "offset": 1218
+      }
+    },
+    {
+      "code": "MSL128",
+      "severity": "error",
+      "message": "Drop the final return: the end of the function already returns it",
+      "position": {
+        "file": "main.ms",
+        "line": 90,
+        "column": 5,
+        "offset": 1262
+      },
+      "fix": {
+        "position": {
+          "file": "main.ms",
+          "line": 90,
+          "column": 1,
+          "offset": 1261
+        },
+        "end": {
+          "file": "main.ms",
+          "line": 91,
+          "column": 1,
+          "offset": 1274
+        },
+        "replacement": ""
       }
     }
   ]

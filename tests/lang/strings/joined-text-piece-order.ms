@@ -55,7 +55,7 @@ fn main() Int {
 // expect-stdout: ok([a1|b2|ok|c3])
 // expect-stdout: eval a
 // expect-stdout: eval b
-// expect-stdout: error(Error(details: Map(), kind: none, message: bad 1))
+// expect-stdout: error(Error(details: Map(), kind: null, message: bad 1))
 // expect-stdout: eval p
 // expect-stdout: eval p
 // expect-stdout: eval p
@@ -66,4 +66,4 @@ fn main() Int {
 // expect-stdout: eval d
 // expect-stdout: ok(start;[a1|ok|b2|0]c3-d4)
 // expect-stdout: eval a
-// expect-stdout: error(Error(details: Map(), kind: none, message: bad 1))
+// expect-stdout: error(Error(details: Map(), kind: null, message: bad 1))

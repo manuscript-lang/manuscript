@@ -35,6 +35,4 @@ fn main() Void! {
 		print("ms dev doc exited 0 after its standard output was closed")
 		return error(Error("a write failure on standard output was not reported"))
 	}
-
-	return ok(void)
 }
