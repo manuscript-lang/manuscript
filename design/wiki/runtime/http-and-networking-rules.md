@@ -88,11 +88,11 @@ Evidence: `start_tls upgrades a plain connection in place on both sides` in [tls
 
 A heap check over cancelled calls compares rounds and fails only when every round grows (`http-fault-leak`, one Windows run grew 8976 bytes with no leak).
 
-## The request head parser is in-house and checked against llhttp
+## Request heads are parsed by llhttp
 
-Verified (2026-11-29): `ms_h1_parse_request` (`http_h1.c`) replaced llhttp, which cost about 1.1k instructions of a 10k-instruction `/health` request. Before the switch, a harness fed 210k mutated heads to both parsers: the only accepted-versus-refused differences were extension methods (now accepted, owner decision 2026-11-29) and `*x` targets (now refused). Statuses on garbage differ between 400 and 505, and llhttp refused some bad bytes before the line ended where ours waits for the line.
+Owner decision (2026-11-29): the server parses request heads with llhttp, a hardened and widely fuzzed parser. Do not replace it with an in-house parser, because that is another parser to maintain and harden. An in-house parser was merged (#7340) and then reverted. For the record: with eight browser fields, llhttp costs about 5.2k instructions on a 450-byte head, against 3.1k for the strict in-house one. Our glue around it is small. Fields go into an inline array, and the settings are static.
 
-Apply when: changing request-head parsing. Keep the rules of the header comment in `http_h1.h`; a lenient case needs the same evidence. Content-Length and Transfer-Encoding values are checked in `http_h1_framing.c`, not in the parser.
+Apply when: tuning request parsing. Cut cost around llhttp (field collection, header building), not by swapping the parser.
 
 ## Measure server heads with realistic fields
 
