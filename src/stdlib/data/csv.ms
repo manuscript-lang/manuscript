@@ -459,7 +459,7 @@ fn var CsvRows.step(move value Bytes, var out List[List[String]]) Void! {
 	self.pending = []
 	self.pending_size = rest
 	if rest > 0 {
-		self.pending.append(data.slice(end, data.length())?.clone())
+		self.pending.append(data.slice(end, data.length())?)
 	}
 	self.check_size(self.longest)?
 	self.check_size(size)?
