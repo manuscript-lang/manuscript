@@ -3163,20 +3163,24 @@ fn is_block(value YamlValue) Bool {
 	}
 }
 
-fn emit_block(var out String, value YamlValue, indent String) Result[Void, Error] {
+fn emit_block(
+	var out List[String],
+	value YamlValue,
+	indent String,
+) Result[Void, Error] {
 	match value {
 		ArrayValue(values) => {
 			for item in values {
-				out += indent
+				out.append(indent.clone())
 
 				if is_block(item) {
-					out += "-\n"
+					out.append("-\n")
 					emit_block(out, item, indent.concat("  "))?
 				} else {
 					text := scalar_text(item.clone())?
-					out += "- "
-					out += text
-					out += "\n"
+					out.append("- ")
+					out.append(text)
+					out.append("\n")
 				}
 			}
 
@@ -3184,17 +3188,17 @@ fn emit_block(var out String, value YamlValue, indent String) Result[Void, Error
 		}
 		ObjectValue(values) => {
 			for entry in values.entries() {
-				out += indent
-				out += format_key(entry.key.clone())
+				out.append(indent.clone())
+				out.append(format_key(entry.key.clone()))
 
 				if is_block(entry.value) {
-					out += ":\n"
+					out.append(":\n")
 					emit_block(out, entry.value, indent.concat("  "))?
 				} else {
 					text := scalar_text(entry.value.clone())?
-					out += ": "
-					out += text
-					out += "\n"
+					out.append(": ")
+					out.append(text)
+					out.append("\n")
 				}
 			}
 
@@ -3212,16 +3216,17 @@ export fn stringify(value YamlValue, max_bytes Int? = null) String! {
 		if limit < 0 { return error(Error("invalid YAML input", kind: "EINVAL")) }
 	}
 
-	var out = ""
+	var out List[String] = []
 
 	if is_block(value.clone()) {
 		emit_block(out, value, "")?
 	} else {
 		text := scalar_text(value.clone())?
-		out += text.concat("\n")
+		out.append(text)
+		out.append("\n")
 	}
 
-	text := out
+	text := out.join("")
 	if not within(text.length(), max_bytes) {
 		return error(Error("YAML limit exceeded", kind: "EOVERFLOW"))
 	}

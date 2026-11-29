@@ -616,12 +616,14 @@ static MsTy list_expr(Body *body, const MsExpr *expr, MsTy expected) {
   }
   bool unknown = false;
   /* An entry whose type only its siblings can fix (`[Opt.None, Opt.Has(1)]`) waits for them. */
-  uint32_t waiting[32] = {0};
+  uint32_t waiting_stack[32];
+  uint32_t *waiting = expr->u.list.len <= 32 ? waiting_stack
+                                             : MS_ARENA_NEW_ARRAY(&body->program->arena, uint32_t, expr->u.list.len);
   uint32_t waits = 0;
   for (uint32_t index = 0; index < expr->u.list.len; index++) {
     const uint32_t before = body->uninferred;
-    const MsTy item = list_entry(body, expr, index, element, element == MS_TY_NONE && waits < 32);
-    if (item == MS_TY_NONE && body->uninferred != before && waits < 32) {
+    const MsTy item = list_entry(body, expr, index, element, element == MS_TY_NONE);
+    if (item == MS_TY_NONE && body->uninferred != before) {
       waiting[waits++] = index;
       continue;
     }

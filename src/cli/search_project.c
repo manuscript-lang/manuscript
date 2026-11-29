@@ -70,7 +70,7 @@ static MsSpan shown_path(MsSpan path, MsSpan cwd) {
 
 /* Loads `filename` into `analysis` (in `arena`); false when it has errors. */
 static bool load_with(MsArena *arena, const MsStdCache *std, MsSpan filename, const MsSpan *more, size_t more_count,
-                      Analysis *analysis) {
+                      bool inspect, Analysis *analysis) {
   *analysis = (Analysis){0};
   analysis->checked.std_cache = std;
   const MsLoadOptions options = {.tests = true, .project_sources = true, .recover = true, .extra_files = more,
@@ -81,12 +81,14 @@ static bool load_with(MsArena *arena, const MsStdCache *std, MsSpan filename, co
     return false;
   }
   analysis->index = ms_occurrence_index(arena, &analysis->checked.program);
-  ms_inspect_collect(arena, &analysis->checked.program, false, &analysis->inspection);
+  if (inspect) {
+    ms_inspect_collect(arena, &analysis->checked.program, false, &analysis->inspection);
+  }
   return true;
 }
 
 static bool load(MsArena *arena, const MsStdCache *std, MsSpan filename, Analysis *analysis) {
-  return load_with(arena, std, filename, NULL, 0, analysis);
+  return load_with(arena, std, filename, NULL, 0, true, analysis);
 }
 
 static void collect(MsArena *arena, Scan *scan, MsSpan root, Analysis *a, const MsSpan *roots);
@@ -97,7 +99,7 @@ static MsSpan *batch_roots(MsArena *arena, const Analysis *a, MsSpan first, cons
 static void analyze_files(MsArena *arena, MsSpan filename, const MsSpan *more, size_t more_count, Scan *scan) {
   MsArena scratch = ms_arena_new();
   Analysis analysis;
-  if (load_with(&scratch, scan->std, filename, more, more_count, &analysis)) {
+  if (load_with(&scratch, scan->std, filename, more, more_count, false, &analysis)) {
     for (size_t m = 0; m < analysis.checked.graph.count; m++) {
       path_set_add(&scan->covered, ms_arena_copy(arena, analysis.checked.graph.modules[m].path));
     }

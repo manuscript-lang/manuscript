@@ -10,23 +10,8 @@
 
 /* Whether `ty` is, or holds, an invalid type. */
 bool holds_invalid(const MsTyTable *types, MsTy ty, int depth) {
-  if (ty == MS_TY_NONE || ms_ty_is_invalid(types, ty)) {
-    return true;
-  }
-  if (depth == 0) {
-    return false;
-  }
-  for (size_t index = 0; index < ms_ty_arg_count(types, ty); index++) {
-    if (holds_invalid(types, ms_ty_args(types, ty)[index], depth - 1)) {
-      return true;
-    }
-  }
-  for (size_t index = 0; index < ms_ty_param_count(types, ty); index++) {
-    if (holds_invalid(types, ms_ty_params(types, ty)[index].ty, depth - 1)) {
-      return true;
-    }
-  }
-  return ms_ty_kind(types, ty) == MS_TY_FUNCTION && holds_invalid(types, ms_ty_result(types, ty), depth - 1);
+  (void)depth;
+  return ty == MS_TY_NONE || ms_ty_row(types, ty)->has_invalid;
 }
 
 static bool has_generic_operation(const Body *body, MsTy contract) {

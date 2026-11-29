@@ -41,11 +41,12 @@ typedef struct MsPendingTry {
 
 MS_LIST_DEFINE(MsPendingTryList, ms_pending_try_list, MsPendingTry)
 
-#define MS_NARROW_MAX 32
 typedef struct BodyNarrow {
   size_t local; /* index in the body's locals */
   MsTy previous;
 } BodyNarrow;
+
+MS_LIST_DEFINE(BodyNarrowList, body_narrow_list, BodyNarrow)
 
 typedef struct Body {
   MsCheckProgram *program;
@@ -53,8 +54,7 @@ typedef struct Body {
   MsFacts *facts;
   Resolver resolver;  /* the type variables and `Self` in scope */
   MsLocalList locals; /* owned */
-  BodyNarrow narrowed[MS_NARROW_MAX]; /* narrowings in force, innermost last */
-  size_t narrow_len;
+  BodyNarrowList narrowed; /* owned: narrowings in force, innermost last */
   uint32_t *local_latest; /* owned: per name, the position + 1 of its innermost local, 0 for none */
   size_t nlocal_latest;
   MsSymbolId *decl_symbol; /* owned, built on first use: per node of a declaration of this module, its symbol (0 for none) */

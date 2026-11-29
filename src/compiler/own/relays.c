@@ -7,6 +7,13 @@
 #include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
 
+typedef struct ErrorMemoEntry {
+  uint64_t key;
+  uint8_t state; /* 1 = visiting, 2 = false, 3 = true */
+} ErrorMemoEntry;
+
+MS_LIST_DEFINE(ErrorMemoList, error_memo_list, ErrorMemoEntry)
+
 typedef struct Relays {
   MsCheckProgram *program;
   MsClassifier *classes;
@@ -15,6 +22,7 @@ typedef struct Relays {
   const MsExpr *callee; /* the name of the call just entered: written as a callee, not used as a value */
   const MsExpr *applied; /* the name of the type application just entered, which checks as a whole */
   MsBindingList views;   /* locals bound to a borrowed part of a parameter: they borrow it too */
+  ErrorMemoList *memo;   /* shared across modules: memoized callee_may_hold_error results */
   bool ref_result;       /* the callable being walked answers a `&` result: a borrowed error leaves as a borrow */
 } Relays;
 
@@ -60,11 +68,20 @@ typedef struct ErrorScan {
   const MsCheckProgram *program;
   const MsFacts *facts;
   MsParams params;
-  uint32_t depth;
+  ErrorMemoList *memo;
   bool found;
 } ErrorScan;
 
-static bool callee_may_hold_error(const MsCheckProgram *program, const MsCall *call, uint32_t depth);
+static bool callee_may_hold_error(const MsCheckProgram *program, ErrorMemoList *memo, const MsCall *call);
+
+static ErrorMemoEntry *memo_find(ErrorMemoList *memo, uint64_t key) {
+  for (size_t i = 0; i < memo->len; i++) {
+    if (memo->ptr[i].key == key) {
+      return &memo->ptr[i];
+    }
+  }
+  return NULL;
+}
 
 static bool is_unmoved_place(const ErrorScan *scan, const MsExpr *expr) {
   MsExpr *left = NULL;
@@ -85,8 +102,11 @@ static bool is_result_value(const ErrorScan *scan, const MsExpr *expr) {
 }
 
 static void scan_call_error(ErrorScan *scan, const MsExpr *call_expr) {
+  if (scan->found) {
+    return;
+  }
   const MsCall *call = ms_facts_call(scan->facts, call_expr->id);
-  if (call != NULL && callee_may_hold_error(scan->program, call, scan->depth + 1)) {
+  if (call != NULL && callee_may_hold_error(scan->program, scan->memo, call)) {
     scan->found = true;
   }
 }
@@ -94,7 +114,7 @@ static void scan_call_error(ErrorScan *scan, const MsExpr *call_expr) {
 static void scan_stmt(void *ctx, const MsStmt *stmt) {
   ErrorScan *scan = ctx;
   const MsExpr *value = stmt->kind == MS_S_RETURN ? stmt->u.expr : NULL;
-  if (value == NULL || !is_result_value(scan, value)) {
+  if (scan->found || value == NULL || !is_result_value(scan, value)) {
     return;
   }
   if (is_unmoved_place(scan, value)) {
@@ -106,6 +126,9 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
 
 static void scan_expr(void *ctx, const MsExpr *expr) {
   ErrorScan *scan = ctx;
+  if (scan->found) {
+    return;
+  }
   if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY && expr->u.bin.left->kind == MS_E_CALL) {
     scan_call_error(scan, expr->u.bin.left); /* the relay hands the callee's error on */
     return;
@@ -118,17 +141,23 @@ static void scan_expr(void *ctx, const MsExpr *expr) {
   }
 }
 
-static bool callee_may_hold_error(const MsCheckProgram *program, const MsCall *call, uint32_t depth) {
-  if (depth > 6) {
-    return true; /* too deep to follow: assume the worst */
-  }
+static bool callee_may_hold_error(const MsCheckProgram *program, ErrorMemoList *memo, const MsCall *call) {
   const MsFunc *func = call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_METHOD ? ms_own_find_func(program, &call->callee) : NULL;
   if (func == NULL || func->external || func->bodiless || call->callee.decl.module >= program->modules.len) {
     return false; /* a native builds its errors */
   }
-  ErrorScan scan = {.program = program, .facts = &program->modules.ptr[call->callee.decl.module].facts, .params = func->params, .depth = depth, .found = false};
+  const uint64_t key = ((uint64_t)call->callee.decl.module << 32) | call->callee.decl.node;
+  ErrorMemoEntry *entry = memo_find(memo, key);
+  if (entry != NULL) {
+    return entry->state == 3; /* a cycle adds no error origin of its own */
+  }
+  const size_t slot = memo->len;
+  error_memo_list_push(memo, (ErrorMemoEntry){.key = key, .state = 1});
+  ErrorScan scan = {.program = program, .facts = &program->modules.ptr[call->callee.decl.module].facts,
+                    .params = func->params, .memo = memo, .found = false};
   const MsVisitor visitor = {.ctx = &scan, .stmt = scan_stmt, .expr = scan_expr};
   ms_walk_callable(&visitor, func->params, func->body);
+  memo->ptr[slot].state = scan.found ? 3 : 2;
   return scan.found;
 }
 
@@ -138,7 +167,7 @@ static bool borrows_a_place(const Relays *pass, const MsExpr *call_expr) {
   const MsCall *call = ms_facts_call(pass->facts, call_expr->id);
   if (call == NULL || call->callee.kind != MS_REF_FUNCTION ||
       !ms_own_result_is_borrowed(pass->program, call->callee.decl.module, call->callee.decl.node) ||
-      !callee_may_hold_error(pass->program, call, 0)) {
+      !callee_may_hold_error(pass->program, pass->memo, call)) {
     return false;
   }
   const uint64_t mask = ms_own_result_borrow_mask(pass->program, call->callee.decl.module, call->callee.decl.node);
@@ -230,11 +259,13 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
 
 void ms_own_relays(MsCheckProgram *program) {
   MsClassifier classes = ms_class_new(program);
+  ErrorMemoList memo = {0};
   for (uint32_t module = 0; module < program->user_modules && module < (uint32_t)program->modules.len; module++) {
     if (!ms_check_is_user_module(program, module)) {
       continue;
     }
-    Relays pass = {.program = program, .classes = &classes, .module = module, .facts = &program->modules.ptr[module].facts};
+    Relays pass = {.program = program, .classes = &classes, .module = module,
+                   .facts = &program->modules.ptr[module].facts, .memo = &memo};
     const MsModule *tree = program->modules.ptr[module].tree;
     const MsVisitor visitor = {.ctx = &pass, .expr = visit_expr, .stmt = visit_stmt};
     for (uint32_t index = 0; index < tree->ndecls; index++) {
@@ -261,5 +292,6 @@ void ms_own_relays(MsCheckProgram *program) {
     }
     ms_binding_list_free(&pass.views);
   }
+  error_memo_list_free(&memo);
   ms_class_free(&classes);
 }

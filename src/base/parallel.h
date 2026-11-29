@@ -5,7 +5,7 @@
 #include "base/safe.h"
 
 /* The most workers a loop uses. */
-enum { MS_PARALLEL_MAX_WORKERS = 16 };
+enum { MS_PARALLEL_MAX_WORKERS = 64 };
 
 /* Runs `step(context, worker, index)` once for each index below `count`, on up to as many threads as there are cores
  * (the caller is one of them), at most one per `grain` indexes. `worker` is the same on one thread for the whole call

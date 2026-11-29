@@ -6,7 +6,7 @@
 /* A field of an owning local or parameter, taken without a copy for a native that changes it in place: `record` is the
  * record, taken out of its variable, and `field` the field's value, which shares its storage with the record until
  * `fn_put_field` stores the changed one. False when `place` is not such a field. */
-enum { FIELD_PATH_MAX = 6 };
+enum { FIELD_PATH_MAX = 64 };
 
 /* The record fields from the owning root to `place`, outermost first (`holder.reader.names` is `reader`, `names`),
  * and the root's place. False when `place` is not a field path rooted in an owning local, parameter or element. */

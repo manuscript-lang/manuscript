@@ -155,10 +155,17 @@ static void index_hook_targets(Reach *reach) {
   const MsCheckProgram *program = reach->program;
   const MsMethodKeyList *named = &program->method_index.by_name;
   for (size_t hook = 0; hook < reach->hook_count; hook++) {
-    for (size_t at = 0; at < named->len; at++) {
-      if (named->ptr[at].key != reach->hooks[hook]) {
-        continue;
+    const uint64_t key = reach->hooks[hook];
+    size_t low = 0, high = named->len;
+    while (low < high) {
+      const size_t mid = low + (high - low) / 2;
+      if (named->ptr[mid].key < key) {
+        low = mid + 1;
+      } else {
+        high = mid;
       }
+    }
+    for (size_t at = low; at < named->len && named->ptr[at].key == key; at++) {
       const MsMethodEntry *entry = &program->methods.ptr[named->ptr[at].entry];
       if (entry->source == NULL) {
         continue;

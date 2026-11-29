@@ -1,6 +1,8 @@
 /* Owns the purity hint (see emit_hints.h). */
 #include "compiler/emit/emit_hints.h"
 
+#include "compiler/mir/mir_analysis.h"
+
 void emit_hints_init(EmitHints *hints, const MirModule *module) {
   size_t count = module->funcs.len;
   hints->arena = ms_arena_new();
@@ -18,19 +20,18 @@ static bool acyclic_from(const MirFunc *func, uint8_t *color, MirBlock block) {
   }
   color[block] = 1;
   const MirTerm *term = &func->blocks.ptr[block].term;
-  bool branch = term->kind == MT_BR || term->kind == MT_CONDBR;
-  if (branch && !acyclic_from(func, color, term->a.block)) {
-    return false;
-  }
-  if (term->kind == MT_CONDBR && !acyclic_from(func, color, term->b.block)) {
-    return false;
+  for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
+    if (!acyclic_from(func, color, mir_term_target_const(term, k)->block)) {
+      return false;
+    }
   }
   color[block] = 2;
   return true;
 }
 
 static bool pure_block(EmitCx *cx, EmitHints *hints, const MirBlockData *block) {
-  if (block->term.kind != MT_BR && block->term.kind != MT_CONDBR && block->term.kind != MT_RET) {
+  if (block->term.kind != MT_BR && block->term.kind != MT_CONDBR && block->term.kind != MT_SWITCH &&
+      block->term.kind != MT_RET) {
     return false;
   }
   for (uint32_t index = 0; index < block->insts.len; index++) {

@@ -140,28 +140,38 @@ static bool is_instruction(MsSpan line) {
 
 /* Adds `, !dbg !<node>` to every instruction written since `from`. */
 static void tag_text(MsStrBuild *out, size_t from, uint32_t node) {
-  MsStrBuild tail = ms_strbuild_new();
   MsSpan written = ms_strbuild_span(out);
-  ms_strbuild_append(&tail, ms_span_of(written.ptr + from, written.len - from));
+  const size_t len = written.len - from;
+  uint8_t stack[512];
+  MsStrBuild heap = {0};
+  const uint8_t *buf = stack;
+  if (len <= sizeof stack) {
+    __builtin_memcpy(stack, written.ptr + from, len);
+  } else {
+    heap = ms_strbuild_new();
+    ms_strbuild_append(&heap, ms_span_of(written.ptr + from, len));
+    buf = ms_strbuild_span(&heap).ptr;
+  }
   out->bytes.len = from;
-  MsSpan text = ms_strbuild_span(&tail);
   size_t start = 0;
-  while (start < text.len) {
+  while (start < len) {
     size_t end = start;
-    while (end < text.len && text.ptr[end] != '\n') {
+    while (end < len && buf[end] != '\n') {
       end++;
     }
-    MsSpan line = ms_span_of(text.ptr + start, end - start);
+    MsSpan line = ms_span_of(buf + start, end - start);
     ms_strbuild_append(out, line);
     if (is_instruction(line)) {
       ms_strbuild_printf(out, ", !dbg !%u", node);
     }
-    if (end < text.len) {
+    if (end < len) {
       ms_strbuild_append_byte(out, '\n');
     }
     start = end + 1;
   }
-  ms_strbuild_free(&tail);
+  if (len > sizeof stack) {
+    ms_strbuild_free(&heap);
+  }
 }
 
 void emit_debug_place(EmitCx *cx, size_t from, MirLoc loc) {

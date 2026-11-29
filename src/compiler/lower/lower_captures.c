@@ -18,12 +18,11 @@ typedef struct Scan {
   const MsRef **refs; /* parallel to names: the ref a call fact holds for a callee, else NULL */
   MsName *syms;       /* parallel to names: the name written, which an assignment's bare-name target has no expression for */
   uint32_t nnames, cnames;
-  const MsExpr *inner[16]; /* lambdas written inside the root: their parameters are bound there */
-  uint32_t ninner;
+  const MsExpr **inner; /* lambdas written inside the root: their parameters are bound there */
+  uint32_t ninner, cinner;
   const LowerCapture *captures;
   uint32_t ncaptures;
   bool *changed; /* parallel to captures: the lambda changes it */
-  bool nested;
 } Scan;
 
 static void declare(Scan *scan, uint32_t local) {
@@ -116,11 +115,15 @@ static void push_name(Scan *scan, const MsExpr *name, const MsRef *ref) {
 static void scan_expr(void *ctx, const MsExpr *expr) {
   Scan *scan = ctx;
   if (expr->kind == MS_E_LAMBDA && expr != scan->root) {
-    if (scan->ninner == 16) {
-      scan->nested = true; /* too many to track */
-    } else {
-      scan->inner[scan->ninner++] = expr;
+    if (scan->ninner == scan->cinner) {
+      scan->cinner = scan->cinner == 0 ? 16 : scan->cinner * 2;
+      const MsExpr **grown = MS_ARENA_NEW_ARRAY(&scan->fn->cx->module->arena, const MsExpr *, scan->cinner);
+      for (uint32_t index = 0; index < scan->ninner; index++) {
+        grown[index] = scan->inner[index];
+      }
+      scan->inner = grown;
     }
+    scan->inner[scan->ninner++] = expr;
   } else if (expr->kind == MS_E_MATCH) {
     for (uint32_t index = 0; index < expr->u.match.arms.len; index++) {
       const MsArm *arm = expr->u.match.arms.ptr[index];
@@ -165,9 +168,6 @@ bool find_captures(LowerFn *fn, const MsExpr *lambda, LowerCapture **out, uint32
     }
   }
   ms_walk_block(&visitor, lambda->u.lambda.body);
-  if (scan.nested) {
-    return fn_fail(fn, "a lambda holds too many lambdas to lower");
-  }
   LowerCapture *captures = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, LowerCapture, (size_t)scan.nnames + 1);
   uint32_t used = 0;
   for (uint32_t index = 0; index < scan.nnames; index++) {

@@ -298,7 +298,7 @@ static bool rg_eval_other(const RgFa *fa, const MirInst *inst, const RgEnv *env,
     *out = rg_list_length(fa, inst->args[0], &n) ? rg_point(n) : len;
     return true;
   case MOP_ListGet: case MOP_ListGetNn: case MOP_ListGetU:
-    *out = fa->byte_lists[inst->args[0]] != 0 ? (RgItv){0, 255} : top;
+    *out = top;
     return true;
   case MOP_Conv:
     *out = rg_eval_conv(fa, inst, ty, top);

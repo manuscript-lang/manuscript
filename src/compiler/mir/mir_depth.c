@@ -62,14 +62,12 @@ static MirValue dp_call(DpEmit *e, uint32_t ext, const MirValue *args, uint32_t 
 static MirImm dp_imm_ty(MirTy ty) { return (MirImm){.tag = MI_TY, .a = ty}; }
 static MirImm dp_imm_func(uint32_t g) { return (MirImm){.tag = MI_FUNC, .a = g}; }
 
-static DpCells dp_cells(MirModule *m, const MirFunc *f) {
-  MirLayouts lay;
-  mir_layouts_init(&lay, m);
+static DpCells dp_cells(MirModule *m, MirLayouts *lay, const MirFunc *f) {
   DpCells c = {.params = MS_ARENA_NEW_ARRAY(&m->arena, int64_t, f->nparams ? f->nparams : 1)};
   int64_t off = 0;
   for (uint32_t i = 0; i <= f->nparams; i++) {
     const MirTy ty = i < f->nparams ? f->params[i].ty : f->ret;
-    const MirMemLayout mem = mir_type_mem(&lay, ty);
+    const MirMemLayout mem = mir_type_mem(lay, ty);
     const int64_t align = mem.align;
     off = (off + align - 1) / align * align;
     if (i < f->nparams) {
@@ -80,7 +78,6 @@ static DpCells dp_cells(MirModule *m, const MirFunc *f) {
     off += mem.size;
   }
   c.size = (off + 7) / 8 * 8;
-  mir_layouts_free(&lay);
   return c;
 }
 
@@ -170,33 +167,30 @@ static int64_t dp_by_address(MirLayouts *lay, MirTy ty) {
 /* A bound on the frame of `f` once compiled: its slots, and a word for every value, since the fast register
  * allocator spills each value that lives across a block. The check leaves this much room below the limit, so a frame
  * that does not fit grows a segment instead of running into the guard page. */
-static int64_t dp_frame_bound(MirModule *m, const MirFunc *f) {
-  MirLayouts lay;
-  mir_layouts_init(&lay, m);
+static int64_t dp_frame_bound(MirLayouts *lay, const MirFunc *f) {
   int64_t bytes = 8 * (int64_t)f->values.len;
   for (size_t block = 0; block < f->blocks.len; block++) {
     const MirInstList *insts = &f->blocks.ptr[block].insts;
     for (size_t index = 0; index < insts->len; index++) {
       const MirInst *inst = &insts->ptr[index];
       if (inst->op == MOP_Slot) {
-        bytes += (int64_t)mir_type_mem(&lay, inst->imm.a).size;
+        bytes += (int64_t)mir_type_mem(lay, inst->imm.a).size;
       } else if (inst->op == MOP_Call || inst->op == MOP_CallInd || inst->op == MOP_CallMethod || inst->op == MOP_CallRt) {
         /* A value of more than two words crosses a call by address: the emitter keeps a copy of each argument and an
          * area for the result in the frame. */
         for (uint32_t arg = 0; arg < inst->nargs; arg++) {
-          bytes += dp_by_address(&lay, mir_value_ty(f, inst->args[arg]));
+          bytes += dp_by_address(lay, mir_value_ty(f, inst->args[arg]));
         }
-        bytes += inst->res != MIR_NONE ? dp_by_address(&lay, mir_value_ty(f, inst->res)) : 0;
+        bytes += inst->res != MIR_NONE ? dp_by_address(lay, mir_value_ty(f, inst->res)) : 0;
       }
     }
   }
-  mir_layouts_free(&lay);
   return bytes;
 }
 
 /* The check, then the grow path out of line. */
-static void dp_expand(MirModule *m, uint32_t fi, const DpRuntime *rt) {
-  const DpCells cells = dp_cells(m, &m->funcs.ptr[fi]);
+static void dp_expand(MirModule *m, MirLayouts *lay, uint32_t fi, int64_t bound, const DpRuntime *rt) {
+  const DpCells cells = dp_cells(m, lay, &m->funcs.ptr[fi]);
   const uint32_t shim_id = dp_shim(m, fi, &cells);
   MirFunc *f = &m->funcs.ptr[fi];
   MirBlockData entry = f->blocks.ptr[0];
@@ -212,7 +206,7 @@ static void dp_expand(MirModule *m, uint32_t fi, const DpRuntime *rt) {
   mir_inst_list_free(&entry.insts);
   f->blocks.ptr[0].params = entry.params;
   DpEmit e = {.m = m, .f = f, .block = 0};
-  const MirValue low = dp_op(&e, MOP_StackNear, NULL, 0, mir_imm_int(dp_frame_bound(m, f)), true, MIR_BOOL);
+  const MirValue low = dp_op(&e, MOP_StackNear, NULL, 0, mir_imm_int(bound), true, MIR_BOOL);
   f->blocks.ptr[0].term = (MirTerm){.kind = MT_CONDBR, .value = low, .a = {.block = grow}, .b = {.block = cont}};
   f->blocks.ptr[0].term_loc = MIR_LOC_NONE;
   /* The rare path: the backends lay it out of line. */
@@ -227,9 +221,8 @@ static void dp_expand(MirModule *m, uint32_t fi, const DpRuntime *rt) {
 
 /* `f` becomes the check and the grow path; its code, minus `depth.enter`, is the new function `<name>.body` that the
  * check calls when the stack has room. */
-static void dp_split(MirModule *m, uint32_t fi, const DpRuntime *rt) {
-  const DpCells cells = dp_cells(m, &m->funcs.ptr[fi]);
-  const int64_t bound = dp_frame_bound(m, &m->funcs.ptr[fi]);
+static void dp_split(MirModule *m, MirLayouts *lay, uint32_t fi, int64_t bound, const DpRuntime *rt) {
+  const DpCells cells = dp_cells(m, lay, &m->funcs.ptr[fi]);
   const uint32_t shim_id = dp_shim(m, fi, &cells);
   MirFunc body = m->funcs.ptr[fi];
   MirInstList *insts = &body.blocks.ptr[0].insts;
@@ -288,20 +281,26 @@ static uint32_t dp_extern(MirModule *m, const char *name, const MirTy *params, u
 }
 
 bool mir_depth_lower(MirModule *m) {
+  MirLayouts lay;
+  mir_layouts_init(&lay, m);
   uint32_t ntodo = 0;
   uint32_t *todo = MS_ARENA_NEW_ARRAY(&m->arena, uint32_t, m->funcs.len ? m->funcs.len : 1);
+  int64_t *bounds = MS_ARENA_NEW_ARRAY(&m->arena, int64_t, m->funcs.len ? m->funcs.len : 1);
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
     MirFunc *f = &m->funcs.ptr[fi];
     /* A function with a large frame checks too, recursive or not: the check of the recursive function above it leaves
      * only the headroom, and a callee whose frame is larger would step over the guard page. */
-    if (f->blocks.len > 0 && dp_frame_bound(m, f) > DP_LARGE_FRAME) {
+    const int64_t bound = f->blocks.len > 0 ? dp_frame_bound(&lay, f) : 0;
+    if (f->blocks.len > 0 && bound > DP_LARGE_FRAME) {
       (void)dp_insert_enter(f);
     }
     if (f->blocks.len > 0 && f->blocks.ptr[0].insts.len > 0 && f->blocks.ptr[0].insts.ptr[0].op == MOP_DepthEnter) {
-      todo[ntodo++] = fi;
+      todo[ntodo] = fi;
+      bounds[ntodo++] = bound;
     }
   }
   if (ntodo == 0) {
+    mir_layouts_free(&lay);
     return false;
   }
   const MirTy int_param = MIR_INT, ptr_param = MIR_PTR, two_ptrs[2] = {MIR_PTR, MIR_PTR};
@@ -311,12 +310,13 @@ bool mir_depth_lower(MirModule *m) {
     .grow = dp_extern(m, "msrt_task_grow", two_ptrs, 2, MIR_VOID, false),
   };
   for (uint32_t k = 0; k < ntodo; k++) {
-    if (m->funcs.ptr[todo[k]].kind == MFK_NORMAL && dp_frame_bound(m, &m->funcs.ptr[todo[k]]) > DP_STUB_FRAME) {
-      dp_split(m, todo[k], &rt);
+    if (m->funcs.ptr[todo[k]].kind == MFK_NORMAL && bounds[k] > DP_STUB_FRAME) {
+      dp_split(m, &lay, todo[k], bounds[k], &rt);
     } else {
-      dp_expand(m, todo[k], &rt);
+      dp_expand(m, &lay, todo[k], bounds[k], &rt);
     }
   }
+  mir_layouts_free(&lay);
   return true;
 }
 

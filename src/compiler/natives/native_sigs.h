@@ -53,6 +53,14 @@ typedef struct MsNativeSig {
 extern const MsNativeSig ms_native_sigs[];
 extern const unsigned ms_native_sig_count;
 
+typedef struct MsNativeMethod {
+  const char *method;
+  unsigned index;
+} MsNativeMethod;
+
+extern const MsNativeMethod ms_native_methods[];
+extern const unsigned ms_native_method_count;
+
 /* The signature of the native called `name`, or NULL. */
 const MsNativeSig *ms_native_sig_find(MsSpan name);
 
@@ -64,6 +72,7 @@ typedef struct MsNativeOp {
 } MsNativeOp;
 
 extern const MsNativeOp ms_native_ops[];
+extern const unsigned ms_native_op_count;
 
 /* The operation of the native called `name`, or NULL. */
 const char *ms_native_op_find(MsSpan name);
@@ -76,6 +85,7 @@ typedef struct MsNativeRepr {
 } MsNativeRepr;
 
 extern const MsNativeRepr ms_native_reprs[];
+extern const unsigned ms_native_repr_count;
 
 const char *ms_native_repr_find(MsSpan type);
 
