@@ -81,21 +81,21 @@ fn main() Void {
 }
 ```
 
-- Every `fn var T.*` method assumes `self.invariant()` on entry and must prove `self.invariant()` and `self.transition(next)` on every exit, including early `?` error returns.
+- Every `fn var T.*` method assumes `self.invariant()` on entry and must prove `self.invariant()` and `self.transition(next)` on every exit, including early `?` error returns. Constructing `T(...)` in verified code also proves `T.invariant()` on the constructed value.
 - A type that defines `transition` rejects direct field assignment (`x.field = ...`) outside `fn var T.*` methods (`MSV005`), so external callers cannot bypass state-machine transitions. Use `export opaque type` to also hide field reads and construction across module boundaries.
 
 ## `verify` blocks and `@std/test/verify.ms`
 
 A `verify "name" { ... }` block has the same header form as `test "name" { ... }` and is stripped before code generation (zero runtime cost). Import its three helpers from `@std/test/verify.ms`:
 
-- `given[T]()` introduces a fresh symbolic owned value of static type `T` (`Int`, sized integers, `Bool`, `String`, plain `enum`, `T?`, `T!`, or a data `type` of those). Calling `given[T]()` outside a `verify` block is error `MSV001`; calling it on a handle or non-data type is error `MSV006`.
+- `given[T]()` introduces a fresh symbolic owned value of static type `T` (`Int`, sized integers, `Float`/`Float32`/`Float64`, `Bool`, `String`, plain `enum`, `T?`, `T!`, `List[T]`, `Set[T]`, `Map[K, V]`, or a data `type` of those). Calling `given[T]()` outside a `verify` block is error `MSV001`; calling it on a handle or non-data type is error `MSV006`.
 - `require(condition)` filters symbolic inputs inside a `verify` block, or declares a precondition when placed at the top of an ordinary function (before other statements): callers inside verified code must prove it, and unverified callers still hit the runtime guard. Writing `require(...)` mid-function is error `MSV003`.
 - `prove(condition)` asserts that `condition` holds on every reachable execution path (`MSV002` if used outside a `verify` block).
 
 ## Purity, vacuity, and counterexamples
 
-- **Pure only (`MSV004`):** `invariant()`, `transition(next)`, and `verify` blocks must call only pure functions (no ambient or custom effects, no dynamic interface methods or function values, and no direct recursion inside `invariant()` or `transition()`).
+- **Pure only (`MSV004`):** `invariant()`, `transition(next)`, and `verify` blocks must call only pure functions (no ambient or custom effects, no dynamic interface methods or user function values, and no direct recursion inside `invariant()` or `transition()`).
 - **Vacuity check (`MSV007`):** `ms check` rejects unsatisfiable `invariant()` methods or contradictory `require(...)` assumptions so a proof cannot pass vacuously.
-- **Counterexamples (`MSV008`) and unverified obligations (`MSV009`):** `ms check` discharges straight-line and branching integer (bounded to each sized integer type's range, assuming no overflow), boolean, `String`, enum, struct, `Optional`, and `Result` verification conditions via the bundled `z3` binary (`<prefix>/lib/ms/bin/z3`, overridable via `MS_Z3`) with a deterministic `rlimit` and prints concrete failing inputs when a proof fails (`MSV008`). Unsupported constructs (such as loops, floats, or collections), solver timeouts (`unknown`), or a missing `z3` binary fail loudly with `MSV009` rather than passing silently.
-- **Interfaces and generics:** Generic functions and methods monomorphize and verify concretely per instantiation. Dynamic interface calls are modeled as opaque (exploring all return and error outcomes) while preserving ownership and concrete implementor invariants.
+- **Counterexamples (`MSV008`) and unverified obligations (`MSV009`):** `ms check` discharges verification conditions via the bundled `z3` binary (`<prefix>/lib/ms/bin/z3`, overridable via `MS_Z3`) with a deterministic `rlimit` and prints concrete failing inputs when a proof fails (`MSV008`). The verifier models bounded integers (each sized integer type's range, truncating `/` and `%`, and division-by-zero checks), IEEE-754 `Float`/`Float32`/`Float64`, `Bool`, `String` (including `f"..."` interpolation and string methods), plain `enum`, `Optional`, `Result`, data `type` structs (including constructor `invariant()` checks and nested field updates), `List[T]` (with index bounds checks), `Map[K, V]`, `Set[T]`, `match` expressions and statements, binding `if v := res`, destructuring, and `while`/`for` loops (bounded unrolling up to 16 iterations with an unwinding check). Any unmodeled stdlib method, solver timeout (`unknown`), or missing `z3` binary fails loudly with `MSV009` rather than passing silently.
+- **Interfaces and generics:** Generic functions and methods monomorphize and verify concretely per instantiation. Dynamic interface calls are rejected in verified code (`MSV004`).
 - **Specification summary:** Run `ms map <file or ms.toml> --view spec` to print a compact audit view of every `invariant()`, `transition(next)`, `verify` block, and effectful declaration in the project.

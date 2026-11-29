@@ -8,7 +8,7 @@
 ## Summary
 
 - Problem: Manuscript's effects check (`MSL116`) misses package caps, caller defaults, generic methods, implicit trait dispatch, user `extern fn` calls, and directive validation, and Manuscript has no static verification for data invariants, state-machine transitions, or symbolic properties.
-- Change: Complete and harden effects + 3-tier purity (Stage 1), add parameterless `verify "name" { ... }` blocks, `@std/test/verify.ms` (`given`, `require`, `prove`), `fn T.invariant() Bool`, `fn T.transition(next T) Bool`, static structural/purity rules (`MSV001`–`MSV006`), pinned child Z3 SMT verification (`MSV007`–`MSV009`, `cmake/toolchain/z3.lock`, `cmake/MsZ3.cmake`, `MsPackage.cmake`), and `ms map --view spec`. Follow-up PRs cover a fast C pre-solver, constructor invariant checks, `VERIFY` review diffs, and VC caching.
+- Change: Complete and harden effects + 3-tier purity (Stage 1), add parameterless `verify "name" { ... }` blocks, `@std/test/verify.ms` (`given`, `require`, `prove`), `fn T.invariant() Bool`, `fn T.transition(next T) Bool`, static structural/purity rules (`MSV001`–`MSV006`), full-language pinned child Z3 SMT verification (`MSV007`–`MSV009`, covering bounded ints with truncating `/` and `%` + div-by-zero, IEEE-754 floats, `String`/`f"..."`/methods, `List`/`Map`/`Set`, `match`, `if v := res`, destructuring, constructor `invariant()` checks, and bounded `while`/`for` loop unrolling; `cmake/toolchain/z3.lock`, `cmake/MsZ3.cmake`, `MsPackage.cmake`), and `ms map --view spec`. Follow-up PRs cover a fast C pre-solver, `VERIFY` review diffs, and VC caching.
 - Decision requested: Review and merge PR #7257.
 
 ## Motivation

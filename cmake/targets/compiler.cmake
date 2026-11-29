@@ -96,7 +96,7 @@ ms_library(ms_check compiler/check
 
 ms_library(ms_verify compiler/verify
   SOURCES
-    verify.c verify_rules.c verify_smt.c verify_z3.c
+    verify.c verify_rules.c verify_smt.c verify_smt_val.c verify_smt_expr.c verify_z3.c
   LINK ms_base ms_syntax ms_project ms_check)
 
 ms_library(ms_own compiler/own

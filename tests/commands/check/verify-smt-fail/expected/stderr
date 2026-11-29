@@ -1,37 +1,57 @@
-<DIR>/main.ms:45:5: verify: `prove(...)` in verify "unsupported constructs fail loudly" could not be verified (uses an unsupported construct such as loops, floats, or collections); simplify or test it with `test`
+<DIR>/main.ms:65:5: verify: `prove(...)` in verify "unsupported constructs fail loudly" could not be verified (unsupported construct or loop bound exceeded); simplify or test with `test`
     |
- 45 |     prove(loopy(3) == 99)
+ 65 |     prove(ks.length() == 1)
     |     ^
-<DIR>/main.ms:46:5: verify: `prove(...)` in verify "unsupported constructs fail loudly" could not be verified (uses an unsupported construct such as loops, floats, or collections); simplify or test it with `test`
+<DIR>/main.ms:11:16: verify: `Counter.invariant()` on exit of `Counter.dec` can fail (counterexample: self.n = 0); strengthen guards or fix the logic
     |
- 46 |     prove(1.5 > 2.0)
-    |     ^
-<DIR>/main.ms:48:5: verify: `prove(...)` in verify "unsupported constructs fail loudly" could not be verified (uses an unsupported construct such as loops, floats, or collections); simplify or test it with `test`
-    |
- 48 |     prove(xs.length() == 7)
-    |     ^
-<DIR>/main.ms:15:16: verify: `Counter.invariant()` on exit of `Counter.dec` can fail (counterexample: self.n = 0); strengthen guards or fix the logic
-    |
- 15 | fn var Counter.dec() Void {
+ 11 | fn var Counter.dec() Void {
     |                ^
-<DIR>/main.ms:27:1: verify: verify "vacuous assumptions" is vacuously unsatisfiable (contradictory assumptions); relax `require` or `invariant`
+<DIR>/main.ms:23:1: verify: verify "vacuous assumptions" is vacuously unsatisfiable (contradictory assumptions); relax `require` or `invariant`
     |
- 27 | verify "vacuous assumptions" {
+ 23 | verify "vacuous assumptions" {
     | ^
-<DIR>/main.ms:36:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0); strengthen guards or fix the logic
+<DIR>/main.ms:32:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0); strengthen guards or fix the logic
     |
- 36 |     prove(c.n == 1)
+ 32 |     prove(c.n == 1)
     |     ^
-<DIR>/main.ms:39:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
+<DIR>/main.ms:35:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
     |
- 39 |     prove(s + "x" == s)
+ 35 |     prove(s + "x" == s)
     |     ^
-<DIR>/main.ms:40:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
+<DIR>/main.ms:36:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
     |
- 40 |     prove("a" + "b" == "b")
+ 36 |     prove("a" + "b" == "b")
     |     ^
-<DIR>/main.ms:41:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
+<DIR>/main.ms:37:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
     |
- 41 |     prove("zzz" < "aaa")
+ 37 |     prove("zzz" < "aaa")
     |     ^
-9 errors; fix them and re-run
+<DIR>/main.ms:41:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail; strengthen guards or fix the logic
+    |
+ 41 |     prove(loopy(3) == 99)
+    |     ^
+<DIR>/main.ms:42:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail; strengthen guards or fix the logic
+    |
+ 42 |     prove(1.5 > 2.0)
+    |     ^
+<DIR>/main.ms:45:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail; strengthen guards or fix the logic
+    |
+ 45 |     prove(xs.length() == 7)
+    |     ^
+<DIR>/main.ms:47:12: verify: `Counter.invariant()` on construction can fail; strengthen guards or fix the logic
+    |
+ 47 |     bad := Counter(n: -1)
+    |            ^
+<DIR>/main.ms:52:12: verify: division by zero can fail (counterexample: a = 0, b = 0); strengthen guards or fix the logic
+    |
+ 52 |     q := a / b
+    |            ^
+<DIR>/main.ms:56:5: verify: for-range bound (exceeds 16 iterations) can fail (counterexample: a = 0, b = 0); strengthen guards or fix the logic
+    |
+ 56 |     for i in 0..20 {
+    |     ^
+<DIR>/main.ms:59:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail (counterexample: a = 0, b = 0); strengthen guards or fix the logic
+    |
+ 59 |     prove(total == 20)
+    |     ^
+14 errors; fix them and re-run

@@ -53,11 +53,18 @@ bool ms_verify_is_symbolic_ty(const MsCheckProgram *program, MsTy ty, uint32_t d
   const MsTyTable *t = &program->types;
   const MsTyRow *row = ms_ty_row(t, ty);
   if (ms_builtin_is_int((MsBuiltin)row->builtin) || row->builtin == MS_BUILTIN_Bool ||
-      row->builtin == MS_BUILTIN_String) {
+      row->builtin == MS_BUILTIN_String || row->builtin == MS_BUILTIN_Float ||
+      row->builtin == MS_BUILTIN_Float32 || row->builtin == MS_BUILTIN_Float64) {
     return true;
   }
-  if (row->builtin == MS_BUILTIN_Optional && row->arg_count == 1) {
+  if ((row->builtin == MS_BUILTIN_Optional || row->builtin == MS_BUILTIN_List ||
+       row->builtin == MS_BUILTIN_Set) &&
+      row->arg_count == 1) {
     return ms_verify_is_symbolic_ty(program, ms_ty_args(t, ty)[0], depth + 1);
+  }
+  if (row->builtin == MS_BUILTIN_Map && row->arg_count == 2) {
+    return ms_verify_is_symbolic_ty(program, ms_ty_args(t, ty)[0], depth + 1) &&
+           ms_verify_is_symbolic_ty(program, ms_ty_args(t, ty)[1], depth + 1);
   }
   if (row->builtin == MS_BUILTIN_Result && row->arg_count == 2) {
     return ms_verify_is_symbolic_ty(program, ms_ty_args(t, ty)[0], depth + 1);
@@ -166,13 +173,17 @@ static void check_pure_call(RuleWalk *w, const MsCall *call, MsPos pos, const ch
     return;
   }
   const uint32_t idx = ms_reach_find(w->ctx->reach, call->callee.decl.module, call->callee.decl.node);
-  if (idx != UINT32_MAX && w->ctx->reach->purity[idx] != MS_PURITY_PURE) {
-    const char *reason = w->ctx->reach->purity[idx] == MS_PURITY_EFFECTFUL ? "reaches host or custom effects"
-                                                                           : "invokes a capability interface or function value";
-    ms_verify_add(w->ctx, "MSV004", w->file, pos,
-                  ms_message_format(w->ctx->arena, "%s must be pure, but this call %s; remove the impure call",
-                                    where, reason),
-                  true);
+  if (idx != UINT32_MAX) {
+    const MsPurity pur = w->ctx->reach->purity[idx];
+    const bool user_callee = ms_check_is_user_module(w->ctx->program, call->callee.decl.module);
+    if (pur == MS_PURITY_EFFECTFUL || (pur == MS_PURITY_AMBIENT_PURE && user_callee)) {
+      const char *reason =
+          pur == MS_PURITY_EFFECTFUL ? "reaches host or custom effects" : "invokes a capability interface or function value";
+      ms_verify_add(w->ctx, "MSV004", w->file, pos,
+                    ms_message_format(w->ctx->arena, "%s must be pure, but this call %s; remove the impure call",
+                                      where, reason),
+                    true);
+    }
   }
 }
 

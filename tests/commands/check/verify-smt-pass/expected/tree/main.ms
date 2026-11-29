@@ -1,8 +1,4 @@
-import (
-	given,
-	prove,
-	require,
-) from "@std/test/verify.ms"
+import given, prove, require from "@std/test/verify.ms"
 
 type Counter {
 	n Int
@@ -21,17 +17,118 @@ fn var Counter.inc(delta Int) Void {
 	self.n += delta
 }
 
-verify "compound assignment, strings, and integer bounds" {
+enum Color {
+	Red
+	Green
+	Blue
+}
+
+fn color_score(c Color) Int {
+	var out = 0
+
+	match c {
+		Color.Red => {
+			out = 10
+		}
+		Color.Green => {
+			out = 20
+		}
+		Color.Blue => {
+			out = 30
+		}
+	}
+
+	return out
+}
+
+fn safe_div(a, b Int) Int! {
+	if b == 0 {
+		return error(Error("div0"))
+	}
+	return ok(a / b)
+}
+
+fn sum_up_to(n Int) Int {
+	var i = 0
+	var total = 0
+
+	while i < n {
+		total += i
+		i += 1
+	}
+
+	return total
+}
+
+verify "scalars, strings, floats, and constructors" {
 	x := given[Int]()
 	var y = x
 	y += 1
 	prove(y == x + 1)
-
-	prove("a" + "b" == "ab")
-	prove("aaa" < "zzz")
+	prove(-7 / 2 == -3)
+	prove(-7 % 2 == -1)
 
 	u := given[UInt8]()
 	prove(u >= 0 and u <= 255)
+	prove("a" + "b" == "ab")
+	prove("aaa" < "zzz")
+
+	msg := f"n={42}"
+	prove(msg == "n=42")
+	prove(msg.starts_with("n="))
+	prove(msg.contains("42"))
+	prove(msg.length() == 4)
+	prove(1.5 + 2.5 == 4.0)
+
+	c := Counter(n: 5)
+	prove(c.n == 5)
+}
+
+verify "loops, collections, match, and results" {
+	prove(sum_up_to(4) == 6)
+
+	var rsum = 0
+	for i in 0..4 {
+		rsum += i
+	}
+	prove(rsum == 6)
+
+	var xs = [1, 2]
+	xs.append(3)
+	prove(xs.length() == 3)
+	prove(xs[2] == 3)
+	prove(xs.contains(2))
+
+	var lsum = 0
+	for item in xs {
+		lsum += item
+	}
+	prove(lsum == 6)
+
+	var m = {"a": 1}
+	m["b"] = 2
+	prove(m.contains("a"))
+	prove(m.contains("b"))
+	prove(m.get_or("b", 0) == 2)
+	prove(m.length() == 2)
+
+	var s = Set[Int]()
+	s.add(10)
+	s.add(20)
+	prove(s.contains(10))
+	prove(s.length() == 2)
+
+	col := given[Color]()
+	score := color_score(col)
+	prove(score >= 10 and score <= 30)
+
+	res := safe_div(10, 2)
+
+	if v := res {
+		prove(v == 5)
+	} else {
+		prove(false)
+	}
 }
 
 fn main() Void {

@@ -1,8 +1,4 @@
-import (
-	given,
-	prove,
-	require,
-) from "@std/test/verify.ms"
+import given, prove, require from "@std/test/verify.ms"
 
 type Counter {
 	n Int
@@ -41,11 +37,32 @@ verify "compound and string counterexamples" {
 	prove("zzz" < "aaa")
 }
 
-verify "unsupported constructs fail loudly" {
+verify "loops, floats, lists, constructors, and division refutations" {
 	prove(loopy(3) == 99)
 	prove(1.5 > 2.0)
+
 	xs := [1, 2]
 	prove(xs.length() == 7)
+
+	bad := Counter(n: -1)
+	prove(bad.n == -1)
+
+	a := given[Int]()
+	b := given[Int]()
+	q := a / b
+	prove(q == q)
+
+	var total = 0
+	for i in 0..20 {
+		total += 1
+	}
+	prove(total == 20)
+}
+
+verify "unsupported constructs fail loudly" {
+	m := {"a": 1}
+	ks := m.keys()
+	prove(ks.length() == 1)
 }
 
 fn main() Void {
