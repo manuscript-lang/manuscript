@@ -33,6 +33,10 @@ typedef struct MsLexed {
  * `arena`. */
 bool ms_lex(MsArena *arena, MsSpan source, MsLexed *out, MsDiag *diag);
 
+/* Whether the source is UTF-8 without a byte-order mark; false fills *diag at the first invalid byte (or the
+ * mark). Positions count from `base_offset` on line `base_line + 1`, as ms_lex_at reports them. */
+bool ms_lex_source_ok(MsSpan source, uint32_t base_offset, uint32_t base_line, MsDiag *diag);
+
 /* Lexes a slice of a larger file: its first byte is at original offset `base_offset` and it starts on line
  * `base_line + 1`. Positions are reported in the larger file. */
 bool ms_lex_at(MsArena *arena, MsSpan source, uint32_t base_offset, uint32_t base_line, MsLexed *out,

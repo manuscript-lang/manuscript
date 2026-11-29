@@ -253,17 +253,31 @@ bool ms_lex(MsArena *arena, MsSpan source, MsLexed *out, MsDiag *diag) {
   return ms_lex_at(arena, source, 0, 0, out, diag);
 }
 
+bool ms_lex_source_ok(MsSpan source, uint32_t base_offset, uint32_t base_line, MsDiag *diag) {
+  if (ms_span_starts_with_text(source, "\xEF\xBB\xBF")) {
+    return fail_source(diag, (MsPos){base_offset, base_line + 1, 1},
+                       "a byte-order mark is not allowed; save the file as UTF-8 without BOM");
+  }
+  const size_t bad = ms_utf8_invalid_at(source.ptr, source.len);
+  if (bad == source.len) {
+    return true;
+  }
+  MsPos at = {base_offset + (uint32_t)bad, base_line + 1, 1};
+  bool leading = true; /* a tab in a line's leading blanks counts four columns, as the scanner counts it */
+  for (size_t index = 0; index < bad; index++) {
+    const uint8_t byte = source.ptr[index];
+    leading = byte == '\n' || (leading && (byte == ' ' || byte == '\t'));
+    at.line += byte == '\n' ? 1u : 0u;
+    at.column = byte == '\n' ? 1u : at.column + (leading && byte == '\t' ? 4u : 1u);
+  }
+  return fail_source(diag, at, "source must be valid UTF-8; re-save the file with UTF-8 encoding");
+}
+
 bool ms_lex_at(MsArena *arena, MsSpan source, uint32_t base_offset, uint32_t base_line, MsLexed *out,
                MsDiag *diag) {
   *out = (MsLexed){0};
-  MsPos origin = {base_offset, base_line + 1, 1};
-  if (!ms_utf8_is_valid(source.ptr, source.len)) {
-    return fail_source(diag, origin,
-                       "source must be valid UTF-8; re-save the file with UTF-8 encoding");
-  }
-  if (ms_span_starts_with_text(source, "\xEF\xBB\xBF")) {
-    return fail_source(diag, origin,
-                       "a byte-order mark is not allowed; save the file as UTF-8 without BOM");
+  if (!ms_lex_source_ok(source, base_offset, base_line, diag)) {
+    return false;
   }
   const uint32_t *offsets = NULL;
   MsSpan text = lex_normalize(arena, source, &offsets);
