@@ -18,7 +18,7 @@ Garbage collection adds pause latency and unpredictable memory use; manual lifet
 - Parameters borrow by default. Storing into a collection, returning, or passing to a `move` parameter transfers ownership; `.clone()` is the only copy.
 - Functions that return a borrowed part of an input mark the source parameter with `hold` and the return type with `&` (for example `fn hold Box.list() &List[Int]`).
 
-**The tradeoff:** you cannot build cyclic pointer graphs with `&` fields. Graphs and trees with parent pointers use integer indices into a owning `List` (see [graphs and cycles](../core-language/types/graphs-and-cycles.md)). In return, signatures stay short, use-after-move is caught at compile time with both line numbers, and every `Closeable` closes on every exit (`return`, `?`, a fault, or cancellation).
+**The tradeoff:** you cannot build cyclic pointer graphs with `&` fields. Graphs and trees with parent pointers use integer indices into an owning `List` (see [graphs and cycles](../core-language/types/graphs-and-cycles.md)). In return, signatures stay short, use-after-move is caught at compile time with both line numbers, and every `Closeable` closes on every exit (`return`, `?`, a fault, or cancellation).
 
 ## 2. Stackful promises instead of `async`
 

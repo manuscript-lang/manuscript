@@ -9,7 +9,7 @@ flat = true
 paths = ["guide"]
 
 [[groups]]
-label = "Cookbook"
+label = "Recipes"
 paths = ["cookbook"]
 
 [[groups]]
