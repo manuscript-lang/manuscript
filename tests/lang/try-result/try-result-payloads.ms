@@ -10,7 +10,7 @@ type Failure {
 	detail String
 }
 
-fn relay[T, E](result T!E, var visits List[Int]) T!E {
+fn relay[T Clonable, E Clonable](result T!E, var visits List[Int]) T!E {
 	value := result.clone()?
 	visits.append(1)
 	return ok(value)
@@ -49,7 +49,7 @@ fn visit[T, E](hold result T!E, var visits List[Int]) &T!E {
 	return result
 }
 
-fn tail[T, E](result T!E, var visits List[Int]) T!E {
+fn tail[T Clonable, E Clonable](result T!E, var visits List[Int]) T!E {
 	value := visit(result, visits).clone()?
 	return ok(value)
 }
