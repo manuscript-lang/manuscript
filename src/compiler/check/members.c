@@ -271,6 +271,26 @@ static void append_available(MsStrBuild *out, const MsSpanList *names, MsSpan na
 
 /* A method of the receiver's type constructor whose implementation needs a bound the receiver's arguments lack:
  * "max requires Plain to be Comparable; ...". Appends the reason and returns true when it finds one. */
+/* The name of an interface in scope that declares the operation `name` (`Clonable` for `clone`), or `Contract` as a
+ * placeholder when none does. An interface the type variable's own name hides (`Box[Named Named]`) is out of scope. */
+static MsSpan declaring_interface(const Body *body, MsTy variable, MsName name) {
+  const MsCheckProgram *program = body->program;
+  for (size_t index = 1; index < program->symbols.len; index++) {
+    const MsSymbol *symbol = &program->symbols.ptr[index];
+    const MsDef *def = symbol->kind == MS_SYMBOL_TYPE && symbol->def != 0 ? ms_defs_get(&program->defs, symbol->def) : NULL;
+    if (def == NULL || def->kind != MS_TY_CONTRACT || body_find_symbol(body, symbol->name) != symbol ||
+        symbol->name == ms_ty_row(&program->types, variable)->name) {
+      continue;
+    }
+    for (size_t at = 0; at < def->operations.len; at++) {
+      if (def->operations.ptr[at].name == name) {
+        return ms_names_span(program->names, symbol->name);
+      }
+    }
+  }
+  return ms_span_of_text("Contract");
+}
+
 static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuild *out) {
   MsCheckProgram *program = body->program;
   MsTyTable *types = &program->types;
@@ -375,14 +395,19 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
         show(body, &text, receiver);
         ms_strbuild_append_text(&text, " declares it: add an interface that does to its bounds, or call it on a concrete type");
       } else if (variable != NULL) {
+        const MsSpan bound = declaring_interface(body, receiver, member->u.member.name);
         ms_strbuild_append_text(&text, "; ");
         show(body, &text, receiver);
         ms_strbuild_append_text(&text, " has no bound, so it has no operations: bound it where it is declared, as in "
                                        "`fn f[");
         show(body, &text, receiver);
-        ms_strbuild_append_text(&text, " Contract]` for a function or `fn var Repository[");
+        ms_strbuild_append_byte(&text, ' ');
+        ms_strbuild_append(&text, bound);
+        ms_strbuild_append_text(&text, "]` for a function or `fn var Repository[");
         show(body, &text, receiver);
-        ms_strbuild_append_text(&text, " Contract].add` for a method of a generic type");
+        ms_strbuild_append_byte(&text, ' ');
+        ms_strbuild_append(&text, bound);
+        ms_strbuild_append_text(&text, "].add` for a method of a generic type");
       } else {
         ms_strbuild_append_text(&text, "; this type has no fields or operations");
       }
