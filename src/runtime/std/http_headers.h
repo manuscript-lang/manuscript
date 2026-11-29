@@ -12,7 +12,13 @@
 
 typedef struct MsHeaders MsHeaders;
 
-/* RFC 9110 token bytes; a name must be a non-empty token. */
+/* RFC 9110 tchar: digits, letters and !#$%&'*+-.^_`|~, as a bit per byte. */
+static inline bool ms_header_token_byte(uint8_t b) {
+  static const uint64_t TCHAR[4] = {0x03ff6cfa00000000u, 0x57ffffffc7fffffeu, 0, 0};
+  return ((TCHAR[b >> 6] >> (b & 63)) & 1) != 0;
+}
+
+/* A name must be a non-empty token. */
 bool ms_header_valid_name(MsSpan name);
 /* Outgoing values are UTF-8 with no control byte besides tab, and no DEL. */
 bool ms_header_valid_value(MsSpan value);
@@ -41,7 +47,7 @@ bool ms_headers_values(const MsHeaders *headers, MsSpan name, MsList *out /* own
 /* Frees a list of MsBytes elements or of MsString elements. */
 void ms_bytes_list_free(MsList *list);
 
-/* Groups in order: one per name. */
+/* Groups in order: one per name. A span these return is valid until the next change to the headers. */
 size_t ms_headers_group_count(const MsHeaders *headers);
 MsSpan ms_headers_group_name(const MsHeaders *headers, size_t group);
 size_t ms_headers_group_size(const MsHeaders *headers, size_t group);
