@@ -155,13 +155,6 @@ static void narrow_chk(ClCx *cx, const MirInst *inst) {
   clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
 }
 
-/* `iadd.overflow`: whether the signed add overflows. */
-static void overflow_flag(ClCx *cx, const MirInst *inst) {
-  cl_ovf_result r = cl_ovf(cx->fb, CL_SADD_OVF,
-                                 clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
-  clx_set(cx, inst->res, 0, r.flag);
-}
-
 /* `inarrow.opt`, `f2i.opt`: the optional is [fits, value]. The value leaf is the integer register itself (or
  * the saturating conversion of the float), which only means something when it fits. */
 static void opt_convert(ClCx *cx, const MirInst *inst) {
@@ -271,12 +264,6 @@ bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   case MOP_NarrowChk:
     narrow_chk(cx, inst);
-    return true;
-  case MOP_IAddOverflow:
-    overflow_flag(cx, inst);
-    return true;
-  case MOP_IntOverflowIf:
-    clx_fault_if(cx, clx_arg(cx, inst, 0), CLX_POST_INT_OVERFLOW, NULL, 0);
     return true;
   case MOP_FaultSite: /* the checked instruction before it reaches this block's exit by its cold path; this test is false */
     clx_set(cx, inst->res, 0, cl_iconst(cx->fb, CL_I8, 0));

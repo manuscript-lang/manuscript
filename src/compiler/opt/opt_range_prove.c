@@ -507,7 +507,7 @@ static bool rg_site_args(const RgSite *s, RgItv *x, RgItv *y) {
 }
 
 static void rg_sum_range(MirOp op, RgItv x, RgItv y, RgWide *lo, RgWide *hi) {
-  if (op == MOP_IAddChk || op == MOP_UAddChk || op == MOP_IAddOverflow) {
+  if (op == MOP_IAddChk || op == MOP_UAddChk) {
     *lo = (RgWide)x.lo + y.lo;
     *hi = (RgWide)x.hi + y.hi;
   } else if (op == MOP_ISubChk) {
@@ -561,19 +561,6 @@ static void rg_edit_unsigned_arith(const RgSite *s) {
   }
 }
 
-static void rg_edit_overflow_flag(const RgSite *s) {
-  RgItv x, y;
-  RgWide lo, hi;
-  if (!rg_site_args(s, &x, &y)) {
-    return;
-  }
-  rg_sum_range((MirOp)s->inst->op, x, y, &lo, &hi);
-  if (rg_fits(lo, hi)) {
-    rg_push_edit(s->fa, s->out,
-         (RgEdit){.kind = RG_EDIT_BOOL, .op = 0, .block = s->bi, .index = s->ii});
-  }
-}
-
 static void rg_edit_div(const RgSite *s) {
   RgItv x, y;
   if (!rg_site_args(s, &x, &y)) {
@@ -623,9 +610,6 @@ static void rg_edit_inst(const RgSite *s) {
     break;
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
     rg_edit_unsigned_arith(s);
-    break;
-  case MOP_IAddOverflow:
-    rg_edit_overflow_flag(s);
     break;
   case MOP_INegChk: {
     RgItv x;
