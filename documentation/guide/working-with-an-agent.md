@@ -5,7 +5,7 @@ weight = 9
 
 # Working with an agent
 
-An agent writes the code and you read and steer it. This chapter sets the agent up, shows the loop it runs, and shows how you review what it did.
+Install the standalone skill, let the agent iterate on `ms check --test`, and review its diff with `ms map`.
 
 ## Give the agent the skill
 
@@ -59,4 +59,4 @@ The code map is one offline file with source, types, calls and ownership side by
 
 See [the interactive code map](../developer-tooling/implementation.md#interactive-code-map).
 
-**Next:** [Standard library reference](../standard-library/reference/_index.md). **Exact rules:** [Commands for agents](../developer-tooling/implementation.md#commands-for-agents), [Diagnostics](../developer-tooling/source/diagnostics.md).
+**Next:** [Cookbook](../cookbook/_index.md). **Exact rules:** [Commands for agents](../developer-tooling/implementation.md#commands-for-agents), [Diagnostics](../developer-tooling/source/diagnostics.md).

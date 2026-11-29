@@ -1,77 +1,109 @@
-<div align="center">
-
 # Manuscript
 
-**The language for the agentic era.**
+**Simple like Go. Safe and fast like Rust.**
 
-[Get started](documentation/learn/getting-started.md) · [Why Manuscript](documentation/learn/why-manuscript.md) · [Guide](documentation/guide/_index.md) · [Performance](bench/perf/README.md) · [Vision](VISION.md)
+A compiled language for code written by agents. No GC, no lifetimes, no `async`, one tool.
 
-<img src="website/static/images/screencast.gif" width="720" alt="A screencast of Manuscript: failure as values, ownership errors, promises, ms check --test, the call graph and a native build, each with a short caption.">
+[Docs](https://manuscript-lang.github.io/manuscript/) · [Get started](documentation/learn/getting-started.md) · [Why Manuscript](documentation/learn/why-manuscript.md) · [Benchmarks](bench/perf/results.md) · [Vision](VISION.md)
 
-</div>
-
-Manuscript is a statically typed, natively compiled language for engineers, human and AI agents alike. Every value has one owner, so there is no garbage collector and no lifetime annotations. The syntax is token-efficient, the common footguns are gone, and programs run close to C speed across all cores.
-
-What sets it apart is a toolchain built for both kinds of reader. Every diagnostic names its cause and fix, so an agent can correct itself. Built-in commands verify, test, fuzz, benchmark and profile, and built-in diagrams and an interactive code map let a person review the result.
-
-A simple HTTP server:
-
-<!-- manuscript-example: {"mode":"check"} -->
+<!-- manuscript-example: {"mode":"run","stdout":"hello /orders\n"} -->
 ```manuscript
-import buffered, headers, HttpRequest, HttpResponse from "@std/net/http.ms"
-import serve from "@std/net/net.ms"
-
-fn handle(request HttpRequest) HttpResponse {
-    return HttpResponse(200, f"hello {request.path}".to_bytes())
-}
+import (
+    fetch from "@std/net/fetch.ms",
+    buffered, text from "@std/net/http.ms",
+    serve from "@std/net/net.ms",
+)
 
 fn main() Void! {
-    server := serve("127.0.0.1:0", buffered(handle))?
-    print(f"{server.address()}")
-    server.wait()?
-}
-```
-
-HTTP/1.1, HTTP/2 and TLS work too, and each connection runs as its own promise across all cores. Here is what makes programs like this easy to hand to an agent.
-
-## Ownership without annotations
-
-<!-- manuscript-example: {"mode":"error","contains":"is moved here"} -->
-```manuscript
-fn main() Void {
-    var names = List[String]()
-    first := "ada"
-    names.append(first)
-    print(first)
+    handler := buffered(request => text(200, f"hello {request.path}"))
+    server := serve("127.0.0.1:0", handler)?
+    response := fetch(f"http://{server.address()}/orders").wait()?
+    print(response.text()?)
+    return server.close()
 }
 ```
 
 ```text
-$ ms run own.ms
-own.ms:4:18: type: `first` is moved here but used again at 5:11 …
+hello /orders
 ```
 
-Use-after-move is a compile error, and there are no lifetime annotations to write. Every value has one owner and borrows are the default. Memory is freed deterministically when its owner ends, with no GC and no reference counts on values. `.clone()` is the only copy.
+## Ownership without GC or lifetimes
 
-## All cores, regular functions
+- **One owner per value, no refcounting, no GC.** Parameters borrow by default, `.clone()` is the only copy, scalars copy, and `var` marks exclusive mutation. Returning a borrowed part marks the source with `hold` and `&` instead of named lifetime parameters.
+- **Use-after-move is a compile error** naming both lines.
+- **Deterministic cleanup.** Any `Closeable` closes on every exit: `return`, `?`, a fault, or cancellation.
+- **Checked arithmetic and isolated faults.** Integer overflow traps instead of wrapping. A fault inside a `promise` ends only that promise (`wait` returns `EIO` and the fault report); the process keeps running.
 
-<!-- manuscript-example: {"mode":"check"} -->
+<!-- manuscript-example: {"mode":"error","contains":"is moved here but used again"} -->
+```manuscript
+fn main() Void {
+    name := "ada"
+    var names = List[String]()
+    names.append(name)
+    print(name)
+}
+```
+
+```text
+move.ms:4:18: type: `name` is moved here but used again at 5:11; a value has one owner, so move it only at its last use, or pass `name.clone()` if the original is still needed
+   |
+ 4 |     names.append(name)
+   |                  ^
+1 error; fix them and re-run
+```
+
+## Fast to compile, fast to run
+
+- **Written in C** with one shared MIR and two in-process backends: **Cranelift** for Debug, **LLVM** for Release.
+- **Checks and lowers 123k lines in 2.3 s**; a cold Cranelift Debug build, binary included, takes **5.9 s** ([measured](bench/perf/compile-time/results.md)).
+- **MIR optimization passes** before codegen: in-place string append, zero-allocation `split` loops, inlined map lookups, specialized sorts, and register-promotable stack slots.
+- **0.90× Rust's runtime** (geometric mean across [21 whole-program benchmarks](bench/perf/results.md)), **0.43× Go** across 23, **1.06× C (`gcc -O2`)** across 10.
+- **Standalone native binaries**: glibc 2.28 floor on Linux (`libc` + `libm`), or `--static` for static musl.
+
+## Concurrency without colored functions
+
+- **`promise(() => ...)` and `.wait()`**: ordinary functions, no `async`/`await`.
+- **One work-stealing thread per core** (63 max); **~5 KB per parked task** with idle stack hibernation ([measured](bench/perf/tasks/README.md)).
+- **No data races**: promise lambdas borrow captures read-only; values cross threads over typed `pipe`s.
+- **Structured cancellation**: dropping a promise or losing an HTTP client cancels its work and closes its resources.
+
+<!-- manuscript-example: {"mode":"run","stdout":"[one, two]\n"} -->
 ```manuscript
 import promise, wait_all from "@std/concurrency/promise.ms"
 
-fn fib(n Int) Int {
-    return if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
-}
-
-fn main() Void {
-    tasks := [36, 36, 36, 36].map(n => promise(() => ok(fib(n))))
-    print(wait_all(tasks).get_or(List[Int]()).length())
+fn main() Void! {
+    first := promise(() => ok("one"))
+    second := promise(() => ok("two"))
+    print(wait_all([first, second])?)
 }
 ```
 
-No async, no await, no function coloring: wrap a call in `promise(() => ...)` and it runs on another core. The lambda borrows its captures read-only, so the checker rules out data races. A parked promise costs about 5 KB on Linux, and idle stacks hibernate, so millions fit in memory.
+```text
+[one, two]
+```
 
-## Effects the compiler checks
+## Built for agents and review
+
+- **No `any`, no runtime reflection.** Every type is statically visible; `@std/data/json.ms` generates typed codecs per type at compile time.
+- **Actionable diagnostics (`<cause>; <fix>`)**: catches typos and habits from other languages, emits `--json`, and applies mechanical repairs with `ms check --only types --fix` and `ms check --only lint --fix`.
+- **Bounded API lookup**: `ms search` returns only matching signatures, not a full manual.
+- **Comment-based effects**: mark `// ms: effect db.write` once; `ms check --only lint` flags every unapproved caller with its call chain. Git dependencies declare their allowed effects in `ms.toml` and fail the build if a newer version requests more.
+- **Visual and ranked review**: `ms map --format html` emits one offline HTML explorer (source, types, calls, ownership, `--diff` overlay); `ms map --view review --diff` ranks changed contracts, error flow, effects, and resource scopes.
+
+<!-- manuscript-example: {"mode":"error","contains":"did you mean 'print'?"} -->
+```manuscript
+fn main() Void {
+    prnt("hi")
+}
+```
+
+```text
+typo.ms:2:5: resolution: unknown binding prnt; did you mean 'print'?
+   |
+ 2 |     prnt("hi")
+   |     ^
+1 error; fix them and re-run
+```
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -82,97 +114,43 @@ import write_file from "@std/os/fs.ms"
 fn save(order String) Void! {
     return write_file("orders.log", order).wait()
 }
-
 fn audit(total Int) Void! {
-    return save(f"audit {total}")
+    return save(f"{total}")
 }
 ```
-
-Declare an effect once, and `ms check --only lint` flags every caller that did not allow it, naming the call chain that brings it in. Effects are comments, so the language gains no extra syntax.
-
-## Errors that name the fix
 
 ```text
-$ ms check fixme.ms
-fixme.ms:3:5: resolution: unknown binding println; there is no println: use print(value),
-which writes any value and a newline; for write errors or bytes import stdout from
-"@std/io/io.ms" and call stdout().write("text\n")
+effect.ms:9:12: warning MSL116: `audit` reaches db.write: audit -> save; permit it with `// ms: allow_effect db.write`, move the call to the caller, or take a capability parameter
+   |
+ 9 |     return save(f"{total}")
+   |            ^
+1 warning; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
 ```
 
-Every diagnostic gives the cause and the remedy, `ms check --only types --fix` applies the mechanical ones, and `--json` is there for agents. Failure is a value (`T!`), and `Error` is one pointer wide, so a fallible function uses no more stack than an infallible one.
+## One tool, batteries included
 
-## Batteries included
+- **Toolchain**: `ms check` · `ms fmt` · `ms test` (property tests & `--fuzz`) · `ms bench` · `ms run --profile` (source-attributed pprof & folded stacks) · `ms map` · `ms search` · `ms lsp` · `ms build`
+- **Standard library**: HTTP/1.1, HTTP/2, WebSockets, TLS · typed JSON plus YAML, TOML, CSV, XML · crypto · regex · big integers & decimals · PNG/JPEG images · files, processes, git-pinned packages
 
-<!-- manuscript-example: {"mode":"check"} -->
-```manuscript
-import parse, stringify, StringifyOptions from "@std/data/json.ms"
-
-type Config {
-    name String
-    enabled Bool = true
-}
-
-fn roundtrip(text String) Result[String, Error] {
-    config := parse[Config](text)?
-    return stringify(config, StringifyOptions(strict: true))
-}
-```
-
-HTTP, WebSocket and TLS, JSON, YAML, TOML, CSV and XML, crypto, big and decimal math, files, processes, images and testing ship with the compiler. Decoders are generated per type at compile time, with no reflection.
-
-## Review without reading every line
-
-```sh
-ms map ms.toml --format html -o code-map.html
-git diff main... | ms map --view review ms.toml --diff -
-```
-
-The code map shows source, types, calls and ownership side by side, with the declarations a change touched highlighted. `ms map --view review` ranks what deserves your attention first: changed contracts, error flow and resource scopes. See [working with an agent](documentation/guide/working-with-an-agent.md).
-
-## Test, fuzz, benchmark, profile
-
-```sh
-ms test ms.toml --fuzz 30s
-ms bench ms.toml
-ms run --profile ms.toml
-```
-
-Property tests double as a fuzzer, benchmarks time each change, and the profiler gives source attribution, pprof and folded stacks.
-
-## Install
-
-On Linux and macOS:
+## Get started
 
 ```sh
 curl -fsSL https://manuscript-lang.github.io/manuscript/install.sh | sh
+ms init hello && ms run hello
 ```
-
-On Windows:
 
 ```powershell
 irm https://manuscript-lang.github.io/manuscript/install.ps1 | iex
 ```
 
-Or take an archive from the [releases page](https://github.com/manuscript-lang/manuscript/releases). Then try it:
-
-```sh
-ms init hello
-```
-
-## Agent skill
-
-A short guide that teaches a coding agent to write Manuscript. It installs on its own, without the compiler. On Linux and macOS:
+Agent skill (installs standalone, no compiler required):
 
 ```sh
 curl -fsSL https://manuscript-lang.github.io/manuscript/install-skill.sh | sh
 ```
 
-On Windows:
+[Build from source](documentation/contributing/development.md).
 
-```powershell
-irm https://manuscript-lang.github.io/manuscript/install-skill.ps1 | iex
-```
+## Status
 
-Each release also attaches `manuscript-skill.tar.gz`, stamped with that release's version, so the skill matches its language version.
-
-Everything here works today and is hardened with each release. The core syntax, ownership rules, `ms.toml` keys, `--json` shapes and diagnostic codes are frozen; other standard library names may change; see [what is frozen](documentation/core-language/stability.md).
+Beta 2026.11.0, [core language frozen](documentation/core-language/stability.md). Linux, macOS, Windows (amd64 & arm64). MIT.

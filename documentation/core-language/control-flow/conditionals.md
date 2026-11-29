@@ -35,11 +35,8 @@ A short branch can be one simple statement on the same line:
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 fn status(active Bool) String {
-    if active {
-        return "Active"
-    } else {
-        return "Inactive"
-    }
+    if active { return "Active" }
+    return "Inactive"
 }
 ```
 
@@ -48,7 +45,7 @@ See the [block rules](../basics/grammar.md#blocks-and-line-ends) for one-line bl
 - Conditions must be `Bool`; numbers and text have no truth values.
 - `if` is a statement here; the expression form is [below](#if-as-an-expression).
 - The condition is evaluated once; at most one branch runs.
-- `else if` and `else` start on their own line, aligned with `if`.
+- `else if` and `else` follow the closing brace on its line: `} else if c {`, `} else {`.
 - Each branch has its own scope; assignments to an outer `var` persist.
 - An `else if` chain tests in order and stops at the first match.
 
@@ -148,4 +145,4 @@ fn nonnegative(value Int) Bool {
 
 ## Bindings after a branch
 
-To select a value for use after the conditional, initialize an outer `var` and assign it in the branches. See [bindings](../basics/bindings.md). Use [pattern matching](pattern-matching.md) to branch on the case of an enum.
+To select a value for use after the conditional, use an `if` expression (`label := if active { "Active" } else { "Inactive" }`), or declare an outer `var` when branches perform multiple statements before assigning. See [bindings](../basics/bindings.md). Use [pattern matching](pattern-matching.md) to branch on the case of an enum.

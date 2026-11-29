@@ -86,7 +86,7 @@ pre, code { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospac
 .nav-overview span { font-size: 1.15rem; }
 .nav-label { display: block; margin: 1.65rem .75rem .5rem; font-size: .75rem; letter-spacing: 0; font-weight: 600; color: var(--docs-heading); }
 .nav-section { margin: 3px 0; }
-.nav-group > a { margin: 3px 0; padding: .45rem .75rem; border-radius: 6px; }
+.nav-group > a { margin: 3px 0; padding: .45rem .75rem; border-radius: 6px; color: var(--docs-muted); }
 .nav-section summary { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .45rem .75rem; cursor: pointer; list-style: none; color: var(--docs-heading); font-weight: 500; border-radius: 6px; }
 .nav-section summary::-webkit-details-marker { display: none; }
 .nav-section summary:hover { background: var(--gray-200); }
@@ -95,7 +95,7 @@ pre, code { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospac
 .nav-section ul { margin: .15rem 0 .4rem .8rem; padding: 0 0 0 .5rem; border-left: 1px solid var(--gray-200); }
 .book-menu .nav-section a { padding: .45rem .65rem; line-height: 1.45; border-radius: 5px; color: var(--docs-muted); }
 .book-menu a.active { background: var(--docs-accent-bg); color: var(--color-link); font-weight: 600; }
-.book-menu nav ul a[href]:hover { opacity: 1; background: var(--gray-100); color: var(--color-link); }
+.book-menu nav ul a[href]:hover, .book-menu .nav-group > a[href]:hover { opacity: 1; background: var(--gray-100); color: var(--color-link); }
 .nav-section .nav-section summary { padding: .45rem .65rem; font-size: .79rem; }
 .nav-resources { margin-top: 1.8rem; padding-top: .2rem; border-top: 1px solid var(--gray-200); }
 .nav-resources .nav-label { margin-top: 1rem; }

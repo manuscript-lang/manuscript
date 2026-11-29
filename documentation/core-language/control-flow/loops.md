@@ -85,7 +85,7 @@ test "sum even indexes" {
 }
 ```
 
-`?` unwraps the range in a function or test whose error type is compatible; `get([])` supplies a fallback. Use `range_by` for steps; `..` has no step form. See the [`range_by` declaration](../../standard-library/reference/collections/collections.ms.md#range_by).
+`?` unwraps the range in a function or test whose error type is compatible; `get_or([])` supplies a fallback. Use `range_by` for steps; `..` has no step form. See the [`range_by` declaration](../../standard-library/reference/collections/collections.ms.md#range_by).
 
 ## Iterable types and binding
 
@@ -98,7 +98,7 @@ The iterable is evaluated once. Traversal borrows the collection for the loop bo
 | `Map[K, V]` | `MapEntry[K, V]` | Key insertion order |
 | `Iterator[T]` implementation | `T` | Order of `next()` results |
 
-`MapEntry[K, V]` is a record with `key K` and `value V`. Iterating needs no import; only constructing one does (`@std/collections/collections.ms`). It is not a positional pair, so destructure it in the body. The entry is borrowed from the map, not copied.
+`MapEntry[K, V]` is a record with `key K` and `value V`. Iterating needs no import; only constructing one does (`@std/collections/collections.ms`). It is a record rather than a positional pair, so destructure it with `{key, value}` rather than `[key, value]`. The entry is borrowed from the map, not copied.
 
 `for e in m.entries()`, `m.values()` and `m.keys()` visit the map directly, without building a list, when the body does not change the map. When the body does change the map, the list is built first, so the loop sees the entries as they were.
 

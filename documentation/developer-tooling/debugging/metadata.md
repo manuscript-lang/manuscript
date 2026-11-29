@@ -1,11 +1,11 @@
 +++
 title = "Inspect checked source"
-weight = 118
+weight = 2
 +++
 
 # Inspect checked source
 
-Use `ms map --view inspect` when you want a script or agent to work with declarations, types and call sites from checked code. For reading the same program visually, use an [interactive code map](../implementation.md#interactive-code-map).
+Use `ms map --view inspect` when you want a script or agent to work with declarations, types, and call sites from checked code. For reading the same program visually, use an [interactive code map](../implementation.md#interactive-code-map).
 
 ## Save a snapshot
 
@@ -22,23 +22,24 @@ The command succeeds silently and writes a format-2 JSON document. It checks sou
   "id": "hello.ms#fn#main",
   "kind": "fn",
   "name": "main",
-  "type": "fn() Int",
-  "exported": true,
-  "effects": ["read", "unknown"]
+  "type": "fn() Void",
+  "exported": false,
+  "effects": ["std.console.write"],
+  "reach": ["std.console.write"]
 }
 ```
 
-Use the entity ID to follow `calls`: the call owned by `hello.ms#fn#main` targets `print` in the standard library. The snapshot also includes library entities; the diagram and review tools keep those implementations behind boundary leaves so a project view stays focused.
+Use the entity ID to follow `calls`: the call owned by `hello.ms#fn#main` targets `@std/core.ms#fn#print`. The JSON includes user-module entities only; standard-library targets appear as call targets so project snapshots stay focused.
 
 ## Read positions and identities
 
-- `sources` lists source paths and hashes; `build_id` identifies the checked source set. Keep the source snapshot with an inspection if you plan to revisit its positions later.
-- Entities have deterministic IDs, checked types, visibility and conservative effects. Local bindings also carry generated checker identities and types.
+- `sources` lists source paths and SHA-256 hashes; `build_id` identifies the checked source set. Keep the source snapshot with an inspection if you plan to revisit its positions later.
+- Entities have deterministic IDs, checked types, visibility, direct `effects`, and transitive `reach`. Local bindings also carry checker identities and types.
 - `calls` includes explicit calls and implicit cleanup. `statements` gives statement-header spans for navigation.
 - Spans use half-open `start`/`end` byte offsets in the original source, with one-based line and UTF-8 byte column. Statement-header ranges exclude line terminators. These are source positions, not machine-code addresses; CRLF files retain their original byte offsets.
 
-Treat [effect summaries](../source/effects.md) as conservative descriptions of reachable behavior. Inspection does not execute branches, tests or external operations.
+Treat [effect summaries](../source/effects.md) as conservative descriptions of reachable behavior. Inspection does not execute branches, tests, or external operations.
 
 ## Follow a running program instead
 
-Build with `--build-type Debug` when you want unoptimized code for stepping. Native builds keep frame pointers and DWARF line tables that map machine addresses back to `.ms` lines. See [profiling and native debugging](debugger-integration.md) to capture a profile or stop at a source line.
+Build with `--build-type Debug` when you want unoptimized code for stepping. Native builds keep frame pointers and DWARF metadata that map machine addresses back to `.ms` lines. See [profiling and native debugging](debugger-integration.md) to capture a profile or stop at a source line.

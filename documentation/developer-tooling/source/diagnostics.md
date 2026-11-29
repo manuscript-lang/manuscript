@@ -49,7 +49,7 @@ Each diagnostic also has a stable rule code and source position for editor and a
 
 Messages read `<cause>; <fix>`. The cause uses stable wording and names the offending name, type, or count.
 
-The fix says what to write, such as `did you mean 'count'?`, `add: import panic from "@std/core.ms"`, `declare it with 'var x = ...' instead of 'count := ...'`, or the valid arguments, members, cases, or exports. Codes classify only the text before the first `; `, and follow-on errors that restate an earlier one are not reported.
+The fix says what to write, such as `did you mean 'count'?`, `add: import panic from "@std/core.ms"`, `declare it with 'var count = ...' instead of 'count := ...'`, or the valid arguments, members, cases, or exports. Codes classify only the text before the first `; `, and follow-on errors that restate an earlier one are not reported.
 
 ## Explaining a violated rule
 
@@ -81,7 +81,7 @@ Each diagnostic's `position`, `end`, and `fix` boundaries use the same source-pa
 | MS2001, MS2002, MS2003 | Names/members, modules, redundant canonical prelude imports |
 | MS3000, MS3001 | General typing, exact types/operators |
 | MS3002-3004 | Duplicate, missing, unknown arguments |
-| MS3010-3012 | Implementations |
+| MS3010, MS3012 | Implementations |
 | MS3021 | Hashing |
 | MS3030, MS3040, MS3050, MS3060 | Captures, recursion, exhaustiveness, mutation |
 | MS3070, MS3080 | Numeric literals, generic inference |

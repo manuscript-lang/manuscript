@@ -47,6 +47,38 @@ Release `ms` from `b972aa20` with and without the change, same 4 vCPU VM, min of
 |---|---:|---:|---:|
 | objgraph | 430 ms, 34.6k faults | 349 ms, 13.1k faults | 419 ms, 11.0k faults |
 
+### 2026-11-29, full suite on `2143423445`
+
+Release `ms` from `2143423445`, `sh bench/perf/suite/run.sh 5`. 4 vCPU Intel Xeon, Linux 6.12.113. `rustc 1.100.1 -O`, Go 1.22.2, `gcc -O2`, Node 22.23.4. Minimum wall time in ms. Process start and output included, compilation excluded. Every sample matched the Rust output, or Go where Rust has no standard-library equivalent (`regex`, `jsonrt`). Ratios are Manuscript time over the other language, so below 1.00× is faster. Geometric mean of ms/rust over the 21 programs with a Rust version: 0.90×. Of ms/go over 23 programs: 0.43×. Of ms/c over 10 programs: 1.06×.
+
+| program | ms | rust | go | node | c | ms/rust | ms/go | ms/c |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| interp | 190 | 170 | 160 | 566 | - | 1.12× | 1.19× | - |
+| graph | 177 | 174 | 265 | 731 | - | 1.02× | 0.67× | - |
+| objgraph | 246 | 256 | 252 | 477 | - | 0.96× | 0.98× | - |
+| sim | 133 | 133 | 174 | 227 | - | 1.00× | 0.76× | - |
+| dispatch | 223 | 227 | 506 | 842 | - | 0.98× | 0.44× | - |
+| hashing | 111 | 101 | 122 | 206 | - | 1.10× | 0.91× | - |
+| lz | 105 | 114 | 288 | 485 | - | 0.92× | 0.36× | - |
+| exprparse | 633 | 690 | 816 | 969 | - | 0.92× | 0.78× | - |
+| logstats | 44 | 67 | 115 | 262 | 46 | 0.66× | 0.38× | 0.96× |
+| csvgroup | 91 | 262 | 284 | 743 | 44 | 0.35× | 0.32× | 2.07× |
+| wordfreq | 191 | 159 | 596 | 1043 | 183 | 1.20× | 0.32× | 1.04× |
+| sortrecords | 188 | 185 | 393 | 921 | 270 | 1.02× | 0.48× | 0.70× |
+| grep | 23 | 17 | 68 | 103 | 19 | 1.35× | 0.34× | 1.21× |
+| treegrep | 20 | 16 | 31 | 55 | 18 | 1.25× | 0.65× | 1.11× |
+| pargroup | 10 | 18 | 21 | 86 | 12 | 0.56× | 0.48× | 0.83× |
+| jsonsum | 153 | 218 | 545 | 211 | 172 | 0.70× | 0.28× | 0.89× |
+| dedupe | 190 | 255 | 356 | 585 | 181 | 0.75× | 0.53× | 1.05× |
+| report | 156 | 120 | 267 | 772 | 132 | 1.30× | 0.58× | 1.18× |
+| jsonrt | 901 | - | 1370 | 555 | - | - | 0.66× | - |
+| regex | 386 | - | 1247 | 321 | - | - | 0.31× | - |
+| workers | 26 | 24 | 25 | 199 | - | 1.08× | 1.04× | - |
+| strings | 103 | 150 | 195 | 598 | - | 0.69× | 0.53× | - |
+| concat | 6 | 7 | 2711 | 37 | - | 0.86× | 0.00× | - |
+
+Slower than Rust by more than 5%: grep 1.35×, report 1.30×, treegrep 1.25×, wordfreq 1.20×, interp 1.12×, hashing 1.10×, workers 1.08×. `concat` is 6 ms against Rust 7 ms (it was 43.9× on 2026-11-14). Against C, csvgroup is 2.07×. Times under about 30 ms are one millisecond apart, so those ratios are coarse.
+
 ### 2026-11-26, per-function MIR passes on every core (on `98dcbd11`)
 
 Release `ms` with and without the change, same 4 vCPU VM, wall time of `ms build`. The generated 123k-line project of `bench/perf/tools/compile_time_project.ms` (40 packages, 25 files, 10 functions) and `tools/conform-run.ms` (384 lines plus the standard library it reaches). `ms build --emit mir --opt` of the project, pinned to one core with `taskset`, against four cores: 4.8 s against 3.9 s; the optimized MIR is byte-identical on one and four cores.

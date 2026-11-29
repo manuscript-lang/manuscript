@@ -62,7 +62,7 @@ git diff --no-renames > change.patch
 ms map ms.toml --format html --diff change.patch -o review.html
 ```
 
-These commands write `change.patch` and `review.html` without terminal output. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the sequence and behavior views are static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](../learn/testing.md) to check its outcomes.
+These commands write `change.patch` and `review.html` without terminal output. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the sequence and behavior views are static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](testing.md) to check its outcomes.
 
 ## Source inspection
 
@@ -276,13 +276,13 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL103 | warning | Unreachable statement |
 | MSL106 | error | Capitalized match payload name that creates a fresh binding instead of matching a case. Use a helper or rename. See [payload patterns](../core-language/control-flow/pattern-matching.md#payload-patterns) |
 | MSL107 | error | `match` nested inside another `match`, including inline callbacks. Use an early-exit binding, a trailing `?`, or a helper. See [flat match flow](../core-language/control-flow/pattern-matching.md#keep-match-flow-flat) |
-| MSL108 | warning | `match` on an Optional with only `some` and `null` arms; use `if v := x` or an Optional method |
-| MSL109 | warning | `match` on a Result with only `ok` and `error` arms; use a trailing `?`, `if v := x` or a Result method |
-| MSL110 | warning | `Optional.get()` without a default, which faults when the value is absent; use `if v := x`, `get_or(default)`, or `get_or_else`. See [Optionals](../core-language/types/optionals.md) |
+| MSL108 | warning | `match` on an Optional with only a payload arm and `null`; narrow with `if x != null` or `x or fallback` |
+| MSL109 | warning | `match` on a Result with only `ok` and `error` arms; use a trailing `?`, `if v := x`, or a Result method |
+| MSL110 | warning | Unchecked `.get()` without a default; narrow with `if x != null` or `x or fallback` for Optionals, or `?` / `get_or` for Results. See [Optionals](../core-language/types/optionals.md) |
 | MSL111 | error | `while true` loop in a module that imports `@std/concurrency/promise.ms` whose body neither waits nor exits; other promises cannot run and cancellation or a timeout cannot stop it. See [loops](../core-language/control-flow/loops.md#cancellation) |
 | MSL112 | error | A function that calls itself on every path: no `return`, `?`, or fault leaves it before the recursive call, so it cannot finish. Add a base case. Only direct self-calls of module-level functions are found |
 | MSL114 | error | A resource closed when its scope ends whose type has a zero-argument `flush` or `commit` returning a `Result` that nothing calls. Call the separate fallible operation, such as `x.flush()?`, before the scope ends so its result is handled. See [scopes](../core-language/cleanup/scopes.md) |
-| MSL115 | warning | A promise dropped as soon as it is made, which cancels its work. Bind it and call `wait()`, or pass it to `wait_all` |
+| MSL115 | warning | A promise dropped as soon as it is made, which cancels its work. Bind it and call `wait()`, or pass it to `wait_all`. `ms check --only lint --fix` appends `.wait()` where appropriate |
 | MSL116 | warning | A function reaches an effect no `// ms: allow_effect` line permits. A function is pure unless a line above it, or in the file's header comment, permits what it reaches (`std.fs.read`, `std.fs.*`, `*.read`, `*`). A function's own lines can only tighten the header. `// ms: effect NAME` declares an effect and hides the body from callers. `main`, `test` and `fixture` are unrestricted. Converting a record to an interface, naming a function as a value and writing a closure charge the enclosing function. The message names the call path |
 | MSL117 | warning | An integer literal interpolated into text, such as the `{4}` of `f"\\d{4}"`, which interpolates the number 4 instead of writing a regex quantifier. Drop the `f` so braces are plain, or write `\{4\}` |
 | MSL118 | error | A `length()` of a string, list, map or set compared with zero, such as `xs.length() == 0`. Write `xs.is_empty()`, or `not xs.is_empty()` for `!= 0` and `> 0` in a condition. `ms check --only lint --fix` rewrites it |
@@ -307,32 +307,7 @@ Whitespace warnings exclude text-literal payloads. Whitespace deletion fixes are
 
 Implicit imports (such as `List` for list literals) count as uses. Unused-import and whitespace fixes are editor actions; initializers with possible effects are never silently removed.
 
-`fmt` takes files, directories, and manifests (see [formatting](source/formatting.md)).
-
-- `--check` reports every unformatted file and fails if any needs formatting or cannot be processed.
-- `--drop-labels` removes redundant labels (`key: key` where the parameter binds by position anyway) using the checked program. It leaves the file untouched and reports the first diagnostic if it does not check; with `--check` it reports files that would change.
-- It preserves comments and token spellings, validates input and output, and writes atomically. Import sorting keeps comment and blank-line group boundaries.
-
-Format code as paragraphs: keep related steps together and put space between new sections. Blank lines come only from these structural rules; authored ones are discarded. Rules also apply inside anonymous functions.
-
-- Separate top-level declarations from each other and from imports, and implementation methods from each other. Interface signatures, fields, and alternative cases stay compact.
-- Separate substantial conditionals, loops, resource scopes, and matches from neighbors. A single-step branch or loop without `else` stays with adjacent work.
-- Keep local bindings with the actions, checks, or simple return that follow them. Start a new paragraph when another binding follows completed work.
-- Start a paragraph before a leading comment between statements; keep the comment attached to the code it introduces.
-- Give multi-statement callback definitions and calls their own paragraphs, like other substantial blocks. A short callback stays with adjacent work.
-- A guard (`if` without `else` and one `return`, `break`, or `continue`) stays with preceding setup and other guards, then a blank line follows.
-- Keep each `if`/`else if`/`else` family and all match arms together. Inserted breaks go before leading comments.
-
-Expression layout uses a soft limit of 88 columns:
-
-- Calls and signatures stay on one line when they fit (including the return type, excluding callback bodies). An anonymous function with a multi-statement block always expands its call.
-- A callback containing one explicit `return` joins its header when it has no nested blocks or intervening comments, so short calls such as `queue.enqueue(() => return 7)` stay compact. A bare call body remains indented because making it inline would implicitly return its value.
-- Lists, grouped imports, and maps stay compact when they fit. Wrapped lists pack simple elements into rows; nested groups, expressions, and commented items get their own lines.
-- When a group expands, each item goes on its own line, indented one level, closing delimiter aligned with the opening line. An authored multiline group collapses if it fits and has no comment or block.
-- Long conditions break at the lowest-precedence logical operator, keeping comparison operands together. Long arithmetic and member chains gain continuation lines, with grouping parentheses where needed.
-- Inside calls, collections, and parameter lists, use the existing delimiters for continuation; do not add grouping parentheses just to wrap an item.
-- Comments force expansion and stay with their opener, argument, or item.
-- String literals, interpolations, and comment text are never split or rewritten.
+`ms fmt` formats files, directories, and manifests (`--check` reports drift without rewriting, `--drop-labels` removes redundant call labels). See [formatting](source/formatting.md) for the complete formatter contract.
 
 ## Debugging and profiling
 

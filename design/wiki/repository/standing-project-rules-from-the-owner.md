@@ -11,7 +11,7 @@ Decision (Chinmay): these rules apply to every PR and thread. Each line points t
 - Workarounds: each gets an issue naming its removal condition, and is deleted once the real fix is on `main`.
 - Manuscript first: behavior goes in stdlib `.ms`; C keeps small, general runtime primitives.
 - Dependencies: never add a third-party library or package without asking the owner. Prefer the C standard library, and replace a low-value dependency with in-house code. Never link an LGPL or GPL library: programs link statically (libidn2 was rejected, 2026-11). curl stays.
-- Toolchain: in-process LLVM is the default Release backend (`src/compiler/emit/`) and Cranelift (`src/compiler/emit_cl/`) is the default Debug backend when `libcranelift` is present. `lld` stays a child process; the owner declined bundling it in-process (2026-11).
+- Toolchain: in-process LLVM is the Release backend (`src/compiler/emit/`) and Cranelift (`src/compiler/emit_cl/`) is always available as the Debug backend (not a fallback). `lld` stays a child process; the owner declined bundling it in-process (2026-11).
 - Memory model: one owner per value, no refcounting, no implicit copies, borrow by default, `.clone()` the only copy, scalars always copy ([references](../../../documentation/core-language/types/references.md), [signature modes](../language/a-signature-states-how-each-parameter-is-treated.md)). Rebase on `main` before merging and update old reference usages.
 - Issues: add the `in progress` label before fixing one, remove it when the fixing PR merges, and close every issue it fixes, verifying each ([fix-issue](../../../skills/fix-issue/SKILL.md)).
 - No hacky fixes: [fix the root cause](fixes-address-the-root-cause-not-a-name-or-shape.md).

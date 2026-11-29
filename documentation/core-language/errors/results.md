@@ -58,7 +58,7 @@ fn parse_port(text String) Int! {
 }
 ```
 
-Suffixes apply left to right: `Int?!` is `Result[Int?, Error]` and `Int!?` is `Optional[Result[Int, Error]]`. A function type needs parentheses first, as with `?`: `(fn() Int)!`.
+Suffixes apply left to right: `Int?!` is `Result[Int?, Error]` and `Int!?` is an optional `Result[Int, Error]`. A function type needs parentheses first, as with `?`: `(fn() Int)!`.
 
 ## The Error type
 
@@ -157,7 +157,7 @@ This caller discards the cause. To use it, call `err()` after `is_error()`, or [
 | `map[U](transform fn(move T) U) Result[U, E]` | Take the Result and hand a success to `transform` once; preserve an error unchanged |
 | `and_then[U](transform fn(move T) Result[U, E]) Result[U, E]` | Take the Result; on success, return the callback's Result; preserve an existing error |
 
-`map` wraps the callback's value in `ok`, even if it is a Result or Optional. `and_then` requires the same `E`; translate unrelated errors with ordinary functions. The four combinators take their receiver like the [Optional ones](../types/optionals.md): `.clone()` a Result you still need.
+`map` wraps the callback's value in `ok`, even if it is a Result or Optional. `and_then` requires the same `E`; translate unrelated errors with ordinary functions. The four combinators move their receiver: `.clone()` a Result you still need.
 
 This fragment uses `discount` above:
 
@@ -182,7 +182,7 @@ fn successful_price(outcome Result[Decimal, Error]) Decimal? {
 }
 ```
 
-To turn absence into an error, use [Optional.ok_or or ok_or_else](../types/optionals.md#converting-absence-to-a-result).
+To turn absence into an error, use [`ok_or`](../types/optionals.md#converting-absence-to-a-result).
 
 ## Discarding a result
 

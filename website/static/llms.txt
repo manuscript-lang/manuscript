@@ -1,6 +1,6 @@
 # Manuscript
 
-> Manuscript is a statically typed language for native programs, with named arguments, mutable data, explicit errors and scoped resources.
+> Manuscript is a statically typed, natively compiled language (no GC, no lifetimes, no async) with single ownership, explicit errors, color-free promises, comment-based effects, and one `ms` toolchain.
 
 Links are relative to this file so GitHub Pages project paths and custom domains work alike.
 

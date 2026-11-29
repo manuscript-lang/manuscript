@@ -26,7 +26,7 @@ Hello, Ada!
 Hello, guest!
 ```
 
-`get_or("guest")` supplies a fallback only when the value is absent. An empty string is still present. There is no `some(...)` constructor.
+`name or "guest"` supplies a fallback only when the value is absent. An empty string is still present. There is no `some(...)` constructor.
 
 `T?` is the only spelling; `Optional[T]` is rejected. It applies to the type before it, so a function type needs parentheses: `fn(Int) Int?` returns an optional, `(fn(Int) Int)?` is an optional function.
 
@@ -171,8 +171,7 @@ Through a `:=` binding or a parameter not declared `var`, `counter?.bump()` is r
 
 ## Converting absence to a Result
 
-- `ok_or[E](cause E) Result[T, E]`: `ok` with the payload, or `error` with `cause` when absent. `cause` is evaluated eagerly; `E` may be any value type.
-- `ok_or_else[E](create fn() E) Result[T, E]`: calls `create` once, only on absence.
+- `ok_or[T, E](value T?, cause E) Result[T, E]`: prelude function returning `ok` with the payload, or `error(cause)` when `value` is `null`. `cause` is evaluated eagerly; `E` may be any value type.
 
 Pass the error explicitly. Any function whose error type is `Error` can `?` the result:
 

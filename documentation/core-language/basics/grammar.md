@@ -177,7 +177,7 @@ IfStatement   = "if", [ Name, ":=" | "var", Name, "=" ], Expression, Block,
                 { "else", "if", [ Name, ":=" | "var", Name, "=" ], Expression, Block },
                 [ "else", Block ] ;
 WhileStatement = "while", Expression, Block ;
-ForStatement  = "for", Name, "in", Expression, Block ;
+ForStatement  = "for", BindingPattern, "in", Expression, Block ;
 MatchExpression = "match", Expression, "{", MatchArm, { MatchArm }, "}" ;
 MatchArm      = (CasePattern | LiteralPattern | "_"), ArmSuite ;
 LiteralPattern = [ "-" ], Number | String | "true" | "false" ;
@@ -213,16 +213,16 @@ fn positive(value Int) Bool {
 
 - `else if` and `else` follow the closing brace on its line: `} else if c {`, `} else {`. One-line and multi-line blocks may mix; `ms fmt` writes every block of a chain the same way.
 - A match arm is `pattern => value` (or one statement) on one line, or `pattern => { ... }` with statements and then a value.
-- Match patterns use positional payloads, not labels. On a contract view, a pattern names a complete concrete type and one receiver binding, with a final wildcard ([pattern matching](../control-flow/pattern-matching.md)).
+- Match patterns use positional payloads, not labels. On an interface value, a pattern names a complete concrete type and one receiver binding, with a final wildcard ([pattern matching](../control-flow/pattern-matching.md)).
 - `match` is an expression even when discarded; loops are statements, and `if` is a statement. The conditional expression is `if c { a } else { b }`; the `else` is required and chains continue with `else if`. An arrow body may be one: `x => if x > 0 { 1 } else { 0 }`.
 - Local type, implementation, import, test, and bench declarations are rejected; a local function is a `fn` statement, sugar for binding a `fn` (it cannot call itself).
-- Resources follow the [scope-end cleanup](../cleanup/scopes.md) contract. There is no borrow, spawn, or deferred-call syntax. The only ownership keyword is `move`, which marks a parameter or receiver the callee takes ([moving into a function](../types/references.md#moving-into-a-function)); the EBNF above omits it.
+- Resources follow the [scope-end cleanup](../cleanup/scopes.md) contract. There is no spawn or deferred-call syntax. Ownership markers in signatures are `move` (callee takes the argument), `hold` (result borrows from the argument), and `&` (borrowed result or field); see [mutation and references](../types/references.md).
 
 ## Rejected forms
 
 <!-- manuscript-example: {"mode":"error"} -->
 ```manuscript
-count := 3                       // Not a complete module item.
+var count = 3                    // Module-level var is rejected (use := for constants).
 fn wrong() Int:
     return 1                        // A block opens with a brace, not a colon.
 fn wrong() Int {

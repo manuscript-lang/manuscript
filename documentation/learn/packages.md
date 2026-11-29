@@ -1,11 +1,11 @@
 +++
 title = "Use a package"
-weight = 7
+weight = 3
 +++
 
 # Use a package
 
-A package is another project's source, fetched by name and version. `ms` pins it, checks it on every build, and never touches the network except when you run `ms install`. This page adds the [Postgres client](https://github.com/manuscript-lang/ms-pg) to a project.
+A package is another project's source, fetched by name and version. `ms` pins it, checks it on every build, and only touches the network when you run `ms add` or `ms install`. This page adds the [Postgres client](https://github.com/manuscript-lang/ms-pg) to a project.
 
 ## Add the package
 

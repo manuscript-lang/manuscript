@@ -1,6 +1,6 @@
 +++
 title = "Cleanup failures"
-weight = 5
+weight = 3
 +++
 
 # Cleanup failures

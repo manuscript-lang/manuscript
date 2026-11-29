@@ -103,7 +103,7 @@ An unknown path answers 404 and a known path with another method answers 405 wit
 
 ## Serve the API
 
-Pass the router to `serve` in a function returning `Void!`, with `main` handing it an address. `wait()` returns when the server stops; SIGINT and SIGTERM stop it gracefully.
+Pass `api().handler()` to `serve` in `main()`. `wait()` returns when the server stops; SIGINT and SIGTERM stop it gracefully.
 
 <!-- manuscript-example: {"mode":"fragment"} -->
 ```manuscript

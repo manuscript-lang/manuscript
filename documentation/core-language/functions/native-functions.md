@@ -22,6 +22,6 @@ test "an extern calls the native symbol" {
 }
 ```
 
-An extern has no body and no trailing `:`. It may be exported. It cannot be generic, take defaults or `var` parameters, or be a method.
+An extern has no body. It may be exported. It cannot be generic, take defaults or `var` parameters, or be a method.
 
-How a program supplies its own native code is not documented yet.
+Pass `--link <file>` (repeatable) to `ms build`, `ms run`, `ms test`, or `ms bench` to link an object file or static library that defines `extern fn` symbols.

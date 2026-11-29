@@ -43,7 +43,3 @@ Effects combine along calls: a function reaches the union of the declared effect
 | Standard-library function with a declared effect | Include that effect (`std.fs.read`, `std.console.write`). |
 
 Summaries describe reachable behavior. To restrict what a function may reach, use [effects and permissions](../../core-language/functions/effects.md); this view does not enforce anything.
-
-## Effects and cancellation
-
-Cancellation cannot undo an external write that has already completed. Before retrying an operation, check both the errors it returned and the external effects it may already have had.

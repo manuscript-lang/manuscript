@@ -1,12 +1,12 @@
 +++
 title = "Source tools"
-weight = 4
+weight = 5
 +++
 
 # Source tools
 
-These tools work on source without running your application. Format a change, repair a compiler error, then inspect how code reaches data and external calls.
+These tools work on source without linking or running an executable:
 
-1. [Formatting](formatting.md)
-2. [Diagnostics](diagnostics.md)
-3. [Understanding effects](effects.md)
+- [Formatting](formatting.md): canonical layout with `ms fmt`.
+- [Diagnostics](diagnostics.md): error codes, `<cause>; <fix>` messages, `--json`, and `--fix`.
+- [Understanding effects](effects.md): declare effects in comments and audit call chains.

@@ -1,19 +1,38 @@
 +++
 title = "Why Manuscript"
-weight = 6
+weight = 1
+description = "Design rationale and tradeoffs behind Manuscript: single ownership without lifetime parameters, stackful promises, static effects, and Cranelift plus LLVM."
 +++
 
 # Why Manuscript
 
-**The language for the agentic era.**
+**Simple like Go. Safe and fast like Rust.** A compiled language for code written by agents.
 
-Soon most code will be written by agents. You will still own it. You won't read every line, but you will need to understand what a program does, what can fail, and who owns what, and you will need to trust it enough to ship it.
+This page covers the design choices behind Manuscript and the tradeoffs they make. If you want to run code first, jump to [Run your first program](getting-started.md).
 
-Manuscript is a language and a toolchain designed for that arrangement. Here is what it looks like to build something with an agent.
+## 1. Single ownership without lifetime parameters
 
-## A language that is simple to read and cheap to write
+Garbage collection adds pause latency and unpredictable memory use; manual lifetimes add notation that permeates every generic signature and closure. Manuscript takes a middle point:
 
-A model writes Manuscript well because there is little to get wrong. The concepts are the ones you already know: functions, types, interfaces, enums and generics. Types are simple (`Int`, `String`, `List[T]`, `Map[K, V]`), generics read as they look (`fn sum_by[T](...)`), and most code is easy to follow top to bottom. Here is a small program an agent might write for a shop.
+- Every heap value has one owner, with no GC and no reference counting.
+- Parameters borrow by default. Storing into a collection, returning, or passing to a `move` parameter transfers ownership; `.clone()` is the only copy.
+- Functions that return a borrowed part of an input mark the source parameter with `hold` and the return type with `&` (for example `fn hold Box.list() &List[Int]`).
+
+**The tradeoff:** you cannot build cyclic pointer graphs with `&` fields. Graphs and trees with parent pointers use integer indices into an owning `List` (see [graphs and cycles](../core-language/types/graphs-and-cycles.md)). In return, signatures stay short, use-after-move is caught at compile time with both line numbers, and every `Closeable` closes on every exit (`return`, `?`, a fault, or cancellation).
+
+## 2. Stackful promises instead of `async`
+
+Colored functions split libraries in two and push state-machine plumbing into signatures. Manuscript keeps ordinary functions and moves concurrency into `promise(() => ...)` and `.wait()`:
+
+- The work-stealing scheduler runs one OS thread per core (capped at 63).
+- Parked tasks hibernate to roughly 5 KB of resident memory on Linux ([measured](https://github.com/manuscript-lang/manuscript/blob/main/bench/perf/tasks/README.md)), so servers can hold hundreds of thousands of idle connections without OS-thread bloat.
+- Promise lambdas borrow captures read-only, ruling out data races; values cross threads over typed `pipe`s.
+- Dropping a promise or losing an HTTP client cancels its work at the next wait and runs scope cleanup.
+- A fault inside a promise (such as integer overflow or division by zero) ends only that promise: `.wait()` returns `EIO` with the fault report, and the process stays up.
+
+## 3. Small static core, no `any`, no reflection
+
+Every value has a concrete static type: `Int`, `String`, `List[T]`, `Map[K, V]`, nominal `type` records, tagged `enum`s, structural interfaces, generics, `T?`, and `T!`.
 
 <!-- manuscript-example: {"mode":"run","stdout":"1650 cents\n"} -->
 ```manuscript {filename="shop.ms"}
@@ -52,78 +71,30 @@ fn main() Void {
 1650 cents
 ```
 
-The syntax is also cheap for a model to produce. Manuscript spells logic with plain English words, `and`, `or`, `not`, `fn`, `var`, `else if`, `null`, where other languages use symbols and punctuation. Plain words are common in a model's training text and tend to cost fewer tokens than strings of operators, so the same program takes less to write and less to read back.
+Omitting `any` and runtime reflection is deliberate. The compiler sees every type and call edge, which makes three things work without runtime overhead:
 
-## A compiler that helps the agent
+- Compile-time typed JSON codecs (`parse[Config](text)?`, `stringify(config)`) generated per type.
+- Whole-program MIR specialization (in-place string append, zero-allocation `split` loops, inlined map probes, specialized sorts).
+- Deterministic static analysis for `ms map` (offline HTML call, type, ownership, and `--diff` explorer) and `ms map --view review --diff` (ranked contract, error-flow, effect, and resource-scope changes).
 
-Every diagnostic is written for an agent and tuned against agents' real mistakes, so each one names the cause and the fix. Checks are fast enough to run after every edit.
+## 4. Effects in comments and capability-gated packages
 
-Agents also arrive with habits from other languages, and the compiler meets them where they are. It recognizes code that looks like it came from somewhere else and says how to write it here:
+Effect type systems often add annotation noise to every generic callback. Manuscript puts effects in checked comments (`// ms: effect db.write`) so the language syntax stays small while `ms check --only lint` still flags every unapproved caller and prints the call chain (`audit -> save`).
 
-```text
-resolution: unknown binding len; there is no len() function: call the length member, e.g. xs.length()
-parse: '&&' is not an operator; write 'and' for logical and
-resolution: unknown binding none; Manuscript writes absence as null
-```
+Third-party packages follow the same rule. Git dependencies are pinned by commit and content hash in `ms.lock`, run no install scripts, and declare the effects they reach in `ms.toml` (`[effects]`). If a newer version of a dependency starts touching the network or filesystem, the build fails until you explicitly allow it.
 
-When the fix is mechanical, `ms check --only types --fix` applies it.
+## 5. One MIR, two backends, and honest status
 
-## Easy to review and understand
-
-Reading the diff line by line does not scale when an agent writes the code. Manuscript is simple enough that the code is easy to follow, and the tooling shows what a program does before you read any of it. You run:
-
-```sh
-ms map ms.toml --format html -o code-map.html
-```
-
-You get one offline file that shows source, types, calls and ownership side by side, with the declarations the change touched highlighted. A Behavior view lays out the control flow of the selected function, and the actual code is one click away from any box in the picture. `ms map --view review --diff` ranks what deserves your attention first: changed contracts, error flow and resource scopes.
-
-A file or connection opened in a scope closes when the scope exits, even on an early return, a fault or a cancellation, so there is less to check by eye.
-
-The language and the tools are shaped to keep the cognitive load low: you see the structure first and open the code only where it matters. See [working with an agent](../guide/working-with-an-agent.md) for the full review workflow.
-
-## Test, benchmark and profile in one toolchain
-
-Agents are good at improving what they can measure. Manuscript puts the measuring tools in the same package as the compiler, so an agent can write code, prove it works and make it faster without leaving the toolchain.
-
-- **Test.** `test` blocks sit beside the code and run with `ms test`. Property tests draw inputs nobody thought of and shrink any failure to a small case, and `ms test --fuzz 30s` turns the same tests into a fuzzer.
-- **Benchmark.** `bench` blocks run under `ms bench`, which times each one over repeated samples, so a change is a number, not a feeling.
-- **Profile.** `ms run --profile` samples a running program and reports where the time goes, so the agent optimizes the hotspot instead of guessing.
-
-The loop is the one a person would follow: measure, change one thing, measure again. The toolchain is designed for an agent to run that loop on its own.
-
-## Hardened with frontier models
-
-Manuscript is young, and the project is hardened with frontier models. We use them to find edge cases, bugs, memory leaks and performance regressions, and to fix them.
-
-The method is simple. For correctness, a model probes one area at a time: it writes programs against new features and their edges, compares what happens with the documented rule, and fixes real bugs with regression tests. For performance, it starts from a measured gap, reproduces it, changes one thing, and shows before and after on the same machine. A fix that costs more than it earns is dropped.
-
-## Fast to iterate, fast to ship
-
-The compiler is a pipeline in which each step costs more time and optimizes more:
+The compiler is written in C and lowers every program through one shared intermediate representation:
 
 ```text
-Manuscript source -> HIR -> MIR -> CLIF -> LLVM
+Manuscript source -> HIR -> MIR -> Cranelift (Debug) | LLVM (Release)
 ```
 
-The early stages are far cheaper than the late ones, so you stop as early as the task allows. Check while you write, run a quick debug build to try it, and pay for LLVM only when you ship. As a program matures you can spend more of the pipeline on it, and the optimizations that earn their cost are the ones you keep. An agent that runs the compiler dozens of times per task lives in the cheap stages; the binary you deploy comes out of the expensive ones.
+- **Debug (`ms run`, `ms test`)** always uses Cranelift. On a generated 123k-line project (1,001 files, ~12k functions, 4 cores), check and lowering take 2.3 s and a cold Debug build takes 5.9 s ([compile-time results](https://github.com/manuscript-lang/manuscript/blob/main/bench/perf/compile-time/results.md)).
+- **Release (`ms build`, `ms bench`)** uses LLVM. Across the whole-program suite, Release binaries average **0.90× Rust** (21 programs), **0.43× Go** (23 programs), and **1.06× C (`gcc -O2`)** (10 programs), with every output verified ([full results](https://github.com/manuscript-lang/manuscript/blob/main/bench/perf/results.md)).
+- **Standalone executables** link only `libc` and `libm` on Linux (glibc 2.28 floor), or `--static` produces a static musl binary.
 
-On a generated 122,000-line project (40 packages, cold build, 4 vCPUs), the same program in three languages:
+**What is still rough:** builds currently recompile the whole program (no incremental backend cache yet), a handful of text-heavy benchmarks (`grep`, `report`, `treegrep`) still sit at 1.2–1.35× Rust, and non-core standard-library APIs may still change.
 
-| step | Manuscript | Go | Rust |
-|---|---:|---:|---:|
-| check only | 1.6 s | 11.6 s (`go vet`) | 16.8 s (`cargo check`) |
-| debug build | 4.8 s | 10.5 s (`go build`) | 18.0 s (`cargo build`) |
-| release build | 43.8 s (LLVM) | 10.5 s | 30.5 s (`cargo build --release`) |
-
-The numbers come from the [compile-time benchmark](https://github.com/manuscript-lang/manuscript/blob/main/bench/perf/compile-time/README.md), which generates the same program in each language and names the machine and command. The Rust version is one crate with 40 modules, the closest match for Go's 40 packages.
-
-## Agents pass as often
-
-On the same hidden-test challenges, agents write passing Manuscript programs as often as they write Go, Rust and TypeScript. What goes wrong in their runs decides what we build next.
-
-## Where it stands
-
-The language core, the `ms` toolchain and the standard library work today. The syntax is mostly stable and will not change much; APIs and the standard library may change, and each release hardens them further. The [vision](https://github.com/manuscript-lang/manuscript/blob/main/VISION.md) describes where this is heading.
-
-**Next:** [Run your first program](getting-started.md)
+Beta `2026.11.0`, [core language frozen](../core-language/stability.md). Linux, macOS, and Windows (amd64 & arm64). MIT. See the [vision](https://github.com/manuscript-lang/manuscript/blob/main/VISION.md) for long-term direction.

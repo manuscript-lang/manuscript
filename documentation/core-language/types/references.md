@@ -5,6 +5,8 @@ weight = 5
 
 # Mutation and references
 
+Manuscript manages heap values through single ownership and lexical borrows, with no garbage collector and no named lifetime parameters.
+
 ## How memory works
 
 Numbers, booleans and other primitives (`Int`, `Float`, `Bool`, `Void`, enums without payloads) copy freely, and `.clone()` on one returns the same value.
@@ -31,7 +33,7 @@ A borrow is a handle to a value that another binding owns. Until the borrow's la
 - A place that is changed in place (a `var` argument, a `var` receiver, a `var` borrow, a closure that assigns) may not overlap any other operand or live borrow in the same call or scope.
   - Distinct fields (`var p.left`, `var p.right`) and distinct non-negative literal list indexes (`var xs[0]`, `var xs[1]`) are disjoint. Every other pair of element accesses (`xs[i]`, `xs[0]` with `xs[-1]`, map entries) may be the same element and is rejected, as is any change to the list itself while an element borrow is live.
   - A read that finishes before the change starts, such as an `Int` argument `f(xs, xs[0])` where `f` takes `var xs`, stays valid.
-  - A method's receiver and a function value held in a variable are read in place while the arguments run, so no argument (a `match` arm included) may reassign that variable. `f(match m: _: f = g; 1)` and `r.m(match m: _: r = other; 1)` are rejected; reassign before the call instead.
+  - A method's receiver and a function value held in a variable are read in place while the arguments run, so no argument (a `match` arm included) may reassign that variable; reassign before the call instead.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -51,11 +53,11 @@ fn grow(var b Box) Int {
 ```
 `grow` returns the new length: `xs` borrows `b.items` through `list`, so `append` reaches `b`. `var xs = b.list().clone()` gives `xs` its own list.
 
-The standard library writes the same marks: `List.first`, `List.last` and `Map.get` borrow their element.
+The standard library writes the same marks: `List.first`, `List.last`, and `Map.get` borrow their element.
 
-- `x := m.get(k)` keeps `m` unchangeable until `x` is last used, and `x := m.get(k).get()` borrows the entry the same way.
-- `if var x = m.get(k)` and `var x = m.get(k).get()` change the entry in place. The second faults when the key is missing.
-- Bind a borrowed resource or function value with `v := x` and test `if v != null` to read it without moving it out of its container.
+- `x := m.get(k)` keeps `m` unchangeable until `x` is last used, and `x := m[k]` borrows the entry directly (faulting when the key is missing).
+- `var x = m[k]` borrows the entry exclusively so you can change it in place.
+- Bind a borrowed optional resource or function value with `v := x` and test `if v != null` to read it without moving it out of its container.
 
 ## Moving into a function
 

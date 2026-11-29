@@ -67,7 +67,7 @@ fn main() Void! {
 ```
 
 - The queue holds up to `capacity` jobs; `write` waits when it is full, so a fast producer cannot outrun a slow worker without bound.
-- Start several workers with their own readers by giving each producer its own `writer()`; one reader reads one pipe.
+- One reader consumes each pipe; multiple producers can share a pipe by taking their own `writer()` handles. For several independent workers, give each worker its own pipe.
 - Dropping the `worker` promise before it finishes cancels it, so work never outlives the code that started it.
 
 ## Repeat work on an interval

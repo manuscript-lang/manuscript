@@ -65,7 +65,7 @@ print(explicit_remaining)
 print(mixed)
 ```
 
-All five results are `7`. Arguments resolve left to right and labels do not reserve parameters for later arguments:
+All four results are `7`. Arguments resolve left to right and labels do not reserve parameters for later arguments:
 
 - `reduce(10, amount: 3)` supplies `amount` twice and fails.
 - `reduce(amount: 10, 3)` supplies `deduction` positionally.
@@ -77,7 +77,7 @@ All five results are `7`. Arguments resolve left to right and labels do not rese
 
 The rule covers functions, generics, methods, library APIs, and constructors. A call through a function value, including a copy of a named function in a variable, is positional ([function values](function-values-and-closures.md)). A method's receiver is evaluated before its arguments and takes no positional slot. Constructor slots follow field declaration order. A zero-parameter function uses `()`. Function-type identity depends on ordered parameter types with their `var` markers and the result type; parameter names are not part of [type identity](function-values-and-closures.md).
 
-A parameter with a default may be omitted; others are required, except `T?`, which defaults to `null`. A supplied `T` is wrapped once as the present case ([optional arguments](../types/optionals.md#passing-optional-arguments)). Variadics and spreading are unsupported. Match bindings such as `value:` beside `null:` are [patterns](../control-flow/pattern-matching.md), not calls.
+A parameter with a default may be omitted; others are required, except `T?`, which defaults to `null`. A supplied `T` is wrapped once as the present case ([optional arguments](../types/optionals.md#passing-optional-arguments)). Variadics and spreading are unsupported. Match bindings such as `value =>` beside `null =>` are [patterns](../control-flow/pattern-matching.md), not calls.
 
 ## Default arguments
 
@@ -105,7 +105,6 @@ fn example() Int {
 - Named functions, closures, and methods may declare defaults; function types and enum payloads cannot. Interface signatures permit only `= null` on Optional parameters. A concrete default wins; an interface view uses the interface's.
 - Fields have their own [defaults](../types/named-types.md#construction). Omitted arguments give no generic type evidence.
 - Defaults are callable permissions of known callables. Inferred immutable copies preserve them; explicit function types, mutable callable bindings, and generic inference require every parameter. Defaults are not part of function-type identity.
-- Native standard-library slice: expression defaults work on nongeneric functions and ordinary fields. Standard interface defaults must be closed literals. Native generic defaults, defaults on opaque native constructors, and recursive native default expansion are unsupported.
 
 ## Collections as arguments
 
