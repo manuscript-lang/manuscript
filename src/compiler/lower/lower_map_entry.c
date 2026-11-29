@@ -17,8 +17,9 @@ void fn_fault_missing_key(LowerFn *fn, MirValue key, MirTy key_ty) {
   fn_unwind_exit(fn);
 }
 
-/* `map[key]`: an owned copy of the value; a missing key faults with the key's text. */
-MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key_expr, MirTy ty) {
+/* `map[key]`: the value, viewed where the map holds it when borrowed, else an owned copy; a missing key faults with the
+ * key's text. */
+MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key_expr, MirTy ty, LowerWant want) {
   const MirTyData *data = mir_ty_data(fn->cx->module, ty);
   const MirValue key = fn_operand_slot(fn, key_expr, true);
   if (key == MIR_NONE) {
@@ -28,6 +29,20 @@ MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key_expr, MirTy t
   const MirImm value_ty = {.tag = MI_TY, .a = data->args[1]};
   const MirValue key_desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, key_ty, MIR_PTR);
   const MirValue value_desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, value_ty, MIR_PTR);
+  if (want == LW_BORROW) {
+    const MirValue probe[4] = {map, key_desc, value_desc, key};
+    const MirValue address = fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text("msrt_map_get_ptr")), probe, 4, MIR_PTR);
+    const MirValue absent = mir_b_emit(&fn->b, MOP_PtrIsNull, &address, 1, (MirImm){0}, MIR_BOOL);
+    const MirBlock found = mir_b_new_block(&fn->b);
+    const MirBlock missing = mir_b_new_block(&fn->b);
+    mir_b_br_if(&fn->b, absent, missing, NULL, 0, found, NULL, 0);
+    mir_b_seal_block(&fn->b, found);
+    mir_b_seal_block(&fn->b, missing);
+    mir_b_switch_to(&fn->b, missing);
+    fn_fault_missing_key(fn, key, data->args[0]);
+    mir_b_switch_to(&fn->b, found);
+    return mir_b_emit(&fn->b, MOP_Load, &address, 1, value_ty, data->args[1]);
+  }
   const MirValue out = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, value_ty, MIR_PTR);
   const MirValue operands[5] = {map, key_desc, value_desc, key, out};
   const MirValue found = fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text("msrt_map_get")), operands, 5, MIR_BOOL);

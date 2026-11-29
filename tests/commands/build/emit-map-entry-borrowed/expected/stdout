@@ -1,0 +1,258 @@
+module "main"
+file 0 "src/main.ms"
+file 1 "@std/core.ms"
+extern @msrt_map_new() -> Map<int, list<int>> pure fresh
+extern @msrt_map_add(ptr, ptr, ptr, ptr, move list<int>) -> void
+extern @msrt_unwinding() -> bool leaf unwinding
+extern @msrt_unwinding_pause() -> void
+extern @msrt_unwinding_resume() -> void
+extern @msrt_map_get_ptr(Map<int, list<int>>, ptr, ptr, ptr) -> ptr map_probe_int
+extern @msstd_test_repr(ptr, ptr) -> str fresh
+extern @msrt_string_concat(str, str) -> str fresh
+extern @msrt_panic(str) -> void
+extern @msrt_int_to_string(int) -> str fresh
+extern @msrt_io_write_stdout_end(str, str) -> void
+extern @msrt_exit_frees() -> bool leaf
+entry @main.entry
+
+fn @main() -> void !0:0:0 {
+b0:
+  %0: Map<int, list<int>> = call.rt @msrt_map_new () !0:3:5
+  %1: int = iconst 1 !0:4:5
+  %2: int = iconst 0 !0:4:5
+  %3: list<int> = list.new %2 !0:4:5
+  %4: ptr = typedesc int !0:4:5
+  %5: ptr = typedesc list<int> !0:4:5
+  %6: ptr = slot int !0:4:5
+  store %6, %1 !0:4:5
+  %7: ptr = slot Map<int, list<int>> !0:4:5
+  put %7, %0 !0:4:5
+  %8: void = call.rt @msrt_map_add (%7, %4, %5, %6, %3) !0:4:5
+  %9: Map<int, list<int>> = take Map<int, list<int>> %7 !0:4:5
+  %10: bool = call.rt @msrt_unwinding () !0:4:5
+  br_if %10, b1(), b2() !0:4:5
+b1():
+  br b28() !0:4:5
+b2():
+  %11: ptr = slot int !0:5:5
+  store %11, %1 !0:5:5
+  %12: ptr = slot Map<int, list<int>> !0:5:5
+  store %12, %9 !0:5:5
+  %13: ptr = ptr.null !0:5:5
+  %14: int = iconst 16 !0:5:5
+  %15: ptr = ptr.add %12, %14 !0:5:5
+  %16: int = load int %15 !0:5:5
+  %17: bool = icmp.eq %16, %2 !0:5:5
+  br_if %17, b8(%13), b3() !0:5:5
+b3():
+  %18: int = load int %11 !0:5:5
+  %19: int = iconst -7046029254386353131 !0:5:5
+  %20: int = xor %18, %19 !0:5:5
+  %21: int = iconst -49064778989728563 !0:5:5
+  %22: int = imul %20, %21 !0:5:5
+  %23: int = umulhi %20, %21 !0:5:5
+  %24: int = xor %22, %23 !0:5:5
+  %25: int = iconst -9223372036854775808 !0:5:5
+  %26: int = or %24, %25 !0:5:5
+  %27: int = iconst 8 !0:5:5
+  %28: ptr = ptr.add %12, %27 !0:5:5
+  %29: ptr = load ptr %28 !0:5:5
+  %30: ptr = load ptr %12 !0:5:5
+  %31: int = iconst 40 !0:5:5
+  %32: ptr = ptr.add %12, %31 !0:5:5
+  %33: int = load int %32 !0:5:5
+  %34: int = iconst 32 !0:5:5
+  %35: int = ushr %26, %34 !0:5:5
+  %36: int = xor %26, %35 !0:5:5
+  %37: int = and %36, %33 !0:5:5
+  br b4(%37) !0:5:5
+b4(%38: int):
+  %39: int = iconst 3 !0:5:5
+  %40: int = shl %38, %39 !0:5:5
+  %41: ptr = ptr.add %29, %40 !0:5:5
+  %42: int = load int %41 !0:5:5
+  %43: bool = icmp.eq %42, %2 !0:5:5
+  br_if %43, b8(%13), b5() !0:5:5
+b5():
+  %44: int = xor %42, %26 !0:5:5
+  %45: int = ushr %44, %34 !0:5:5
+  %46: bool = icmp.eq %45, %2 !0:5:5
+  br_if %46, b6(), b27() !0:5:5
+b6():
+  %47: int = iconst 4294967295 !0:5:5
+  %48: int = and %42, %47 !0:5:5
+  %49: int = isub %48, %1 !0:5:5
+  %50: int = imul %49, %31 !0:5:5
+  %51: ptr = ptr.add %30, %50 !0:5:5
+  %52: ptr = ptr.add %51, %27 !0:5:5
+  %53: int = load int %52 !0:5:5
+  %54: bool = icmp.eq %53, %18 !0:5:5
+  br_if %54, b7(), b27() !0:5:5
+b7():
+  %55: ptr = ptr.add %51, %14 !0:5:5
+  br b8(%55) !0:5:5
+b8(%56: ptr):
+  %57: bool = ptr.is_null %56 !0:5:5
+  br_if %57, b9(), b10() !0:5:5
+b9():
+  %58: int = load int %11 !0:5:5
+  %59: ptr = slot int !0:5:5
+  store %59, %58 !0:5:5
+  %60: ptr = shape int !0:5:5
+  %61: str = call.rt @msstd_test_repr (%60, %59) !0:5:5
+  %62: str = str "map key not found: " !0:5:5
+  %63: str = call.rt @msrt_string_concat (%62, %61) !0:5:5
+  drop %61 !0:5:5
+  %64: void = call.rt @msrt_panic (%63) !0:5:5
+  drop %63 !0:5:5
+  %65: void = call.rt @msrt_unwinding_pause () !0:5:5
+  drop %9
+  %66: void = call.rt @msrt_unwinding_resume () !0:5:5
+  ret !0:5:5
+b10():
+  %67: int = iconst 5 !0:5:5
+  br_if %57, b11(), b12() !0:5:15
+b11():
+  %68: ptr = slot int !0:5:15
+  store %68, %1 !0:5:15
+  %69: int = load int %68 !0:5:15
+  %70: ptr = slot int !0:5:15
+  store %70, %69 !0:5:15
+  %71: ptr = shape int !0:5:15
+  %72: str = call.rt @msstd_test_repr (%71, %70) !0:5:15
+  %73: str = str "map key not found: " !0:5:15
+  %74: str = call.rt @msrt_string_concat (%73, %72) !0:5:15
+  drop %72 !0:5:15
+  %75: void = call.rt @msrt_panic (%74) !0:5:15
+  drop %74 !0:5:15
+  %76: void = call.rt @msrt_unwinding_pause () !0:5:15
+  drop %9
+  %77: void = call.rt @msrt_unwinding_resume () !0:5:15
+  ret !0:5:15
+b12():
+  %78: list<int> = take list<int> %56 !0:5:15
+  %79: list<int> = list.push %78, %67 !0:5:15
+  put %56, %79 !0:5:15
+  %80: ptr = slot int !0:6:11
+  store %80, %1 !0:6:11
+  %81: ptr = slot Map<int, list<int>> !0:6:11
+  store %81, %9 !0:6:11
+  %82: ptr = ptr.add %81, %14 !0:6:11
+  %83: int = load int %82 !0:6:11
+  %84: bool = icmp.eq %83, %2 !0:6:11
+  br_if %84, b18(%13), b13() !0:6:11
+b13():
+  %85: int = load int %80 !0:6:11
+  %86: int = iconst -7046029254386353131 !0:6:11
+  %87: int = xor %85, %86 !0:6:11
+  %88: int = iconst -49064778989728563 !0:6:11
+  %89: int = imul %87, %88 !0:6:11
+  %90: int = umulhi %87, %88 !0:6:11
+  %91: int = xor %89, %90 !0:6:11
+  %92: int = iconst -9223372036854775808 !0:6:11
+  %93: int = or %91, %92 !0:6:11
+  %94: int = iconst 8 !0:6:11
+  %95: ptr = ptr.add %81, %94 !0:6:11
+  %96: ptr = load ptr %95 !0:6:11
+  %97: ptr = load ptr %81 !0:6:11
+  %98: int = iconst 40 !0:6:11
+  %99: ptr = ptr.add %81, %98 !0:6:11
+  %100: int = load int %99 !0:6:11
+  %101: int = iconst 32 !0:6:11
+  %102: int = ushr %93, %101 !0:6:11
+  %103: int = xor %93, %102 !0:6:11
+  %104: int = and %103, %100 !0:6:11
+  br b14(%104) !0:6:11
+b14(%105: int):
+  %106: int = iconst 3 !0:6:11
+  %107: int = shl %105, %106 !0:6:11
+  %108: ptr = ptr.add %96, %107 !0:6:11
+  %109: int = load int %108 !0:6:11
+  %110: bool = icmp.eq %109, %2 !0:6:11
+  br_if %110, b18(%13), b15() !0:6:11
+b15():
+  %111: int = xor %109, %93 !0:6:11
+  %112: int = ushr %111, %101 !0:6:11
+  %113: bool = icmp.eq %112, %2 !0:6:11
+  br_if %113, b16(), b26() !0:6:11
+b16():
+  %114: int = iconst 4294967295 !0:6:11
+  %115: int = and %109, %114 !0:6:11
+  %116: int = isub %115, %1 !0:6:11
+  %117: int = imul %116, %98 !0:6:11
+  %118: ptr = ptr.add %97, %117 !0:6:11
+  %119: ptr = ptr.add %118, %94 !0:6:11
+  %120: int = load int %119 !0:6:11
+  %121: bool = icmp.eq %120, %85 !0:6:11
+  br_if %121, b17(), b26() !0:6:11
+b17():
+  %122: ptr = ptr.add %118, %14 !0:6:11
+  br b18(%122) !0:6:11
+b18(%123: ptr):
+  %124: bool = ptr.is_null %123 !0:6:11
+  br_if %124, b19(), b20() !0:6:11
+b19():
+  %125: int = load int %80 !0:6:11
+  %126: ptr = slot int !0:6:11
+  store %126, %125 !0:6:11
+  %127: ptr = shape int !0:6:11
+  %128: str = call.rt @msstd_test_repr (%127, %126) !0:6:11
+  %129: str = str "map key not found: " !0:6:11
+  %130: str = call.rt @msrt_string_concat (%129, %128) !0:6:11
+  drop %128 !0:6:11
+  %131: void = call.rt @msrt_panic (%130) !0:6:11
+  drop %130 !0:6:11
+  %132: void = call.rt @msrt_unwinding_pause () !0:6:11
+  drop %9
+  %133: void = call.rt @msrt_unwinding_resume () !0:6:11
+  ret !0:6:11
+b20():
+  %134: list<int> = load list<int> %123 !0:6:11
+  %135: int = list.len %134 !0:6:21
+  %136: str = str "\n" !0:6:21:1
+  %137: str = call.rt @msrt_int_to_string (%135) !1:206:36:2
+  %138: bool = call.rt @msrt_unwinding () !1:206:36:2
+  br_if %138, b21(), b22() !1:206:36:2
+b21():
+  forget %137 !1:206:36:2
+  br b23() !1:206:36:2
+b22():
+  %139: void = call.rt @msrt_io_write_stdout_end (%137, %136) !1:206:5:2
+  drop %137 !1:206:5:2
+  %140: bool = call.rt @msrt_unwinding () !1:206:5:2
+  br_if %140, b23(), b25() !1:206:5:2
+b23():
+  br b28() !0:6:5
+b24():
+  drop %9 !0:4:5
+  %141: void = call.rt @msrt_unwinding_resume () !0:4:5
+  ret !0:4:5
+b25():
+  %142: bool = call.rt @msrt_exit_frees ()
+  drop.if %142, %9
+  ret !0:6:5
+b26():
+  %143: int = iadd %105, %1 !0:6:11
+  %144: int = and %143, %100 !0:6:11
+  br b14(%144) !0:6:11
+b27():
+  %145: int = iadd %38, %1 !0:5:5
+  %146: int = and %145, %33 !0:5:5
+  br b4(%146) !0:5:5
+b28():
+  %147: void = call.rt @msrt_unwinding_pause () !0:4:5
+  br b24() !0:4:5
+  scope "print" 1 0 6
+  scope "print" 1 0 6
+  scope "map_probe.3" 4294967295 0 6
+  scope "map_probe.3" 4294967295 0 5
+  name %135 "value" param 2
+  name %136 "end" param 2
+}
+
+fn @main.entry() -> int export {
+b0:
+  %0: void = call @main ()
+  %1: int = iconst 0
+  ret %1
+}

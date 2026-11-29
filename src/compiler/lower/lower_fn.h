@@ -503,7 +503,7 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
 bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirCc cc, MirValue *answer);
 MirValue fn_set_from_list(LowerFn *fn, MirValue values, MirTy ty);
 MirValue fn_map_literal(LowerFn *fn, const MsExpr *expr);
-MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key, MirTy ty);
+MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key, MirTy ty, LowerWant want);
 bool fn_set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, MirValue value);
 MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key, MirTy *entry_ty);
 void fn_fault_missing_key(LowerFn *fn, MirValue key, MirTy key_ty);
