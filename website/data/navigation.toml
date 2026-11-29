@@ -1,9 +1,11 @@
 [[groups]]
-label = "Learn Manuscript"
+label = "Start here"
+flat = true
 paths = ["learn"]
 
 [[groups]]
 label = "Guide"
+flat = true
 paths = ["guide"]
 
 [[groups]]
@@ -11,7 +13,8 @@ label = "Cookbook"
 paths = ["cookbook"]
 
 [[groups]]
-label = "Build with Manuscript"
+label = "Developer tools"
+flat = true
 paths = ["developer-tooling"]
 
 [[groups]]

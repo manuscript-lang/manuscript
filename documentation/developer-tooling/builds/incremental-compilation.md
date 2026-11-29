@@ -1,19 +1,30 @@
 +++
-title = "Build caches"
+title = "Install layout and build tools"
 weight = 4
 +++
 
-# Build caches
+# Install layout and build tools
 
-`ms build` always recompiles the whole program, and so do `run`, `test`, and `profile`. All of them reuse cached build tools and the embedded runtime archive, so you never need to clean caches by hand.
+`ms build`, `run`, `test`, `bench`, and `ms run --profile` recompile the whole program on each invocation. There is no incremental object cache between builds.
 
-The runtime and native standard library are already compiled into a static archive embedded in `ms`. The first link extracts `libms_native.a` into a cache keyed by the embedded runtime's identity, and later links reuse it. The archive is the same for every build level.
+Release archives place `ms` in `bin/` and its supporting files under `lib/ms/`:
 
-- The runtime cache is under `$XDG_CACHE_HOME/ms/native/`, falling back to `$HOME/.cache/ms/native/` or the OS temporary directory when neither variable is set.
-- Downloaded linking tools are cached under `<cache>/ms/lld/`. Complete caches are reused; explicitly configured local tools take precedence. These tool caches use `%LOCALAPPDATA%` on Windows, otherwise `$XDG_CACHE_HOME`, `$HOME/.cache`, or the OS temporary directory. `MS_LLD` selects a local linker and `MS_LLVM` a local LLVM library; see [build tools and local setup](../how-it-works.md#build-tools-and-local-setup).
-- `build` writes the output you name and an adjacent `.ms-build.json` metadata file. `run`, `test`, and `profile` build in temporary directories; `profile` copies the executable into its capture directory.
-- `run --watch` and `test --watch` keep the watcher alive and build fresh after changes.
-- There is no build cache for compiled programs. You can delete a leftover `.ms-cache` directory from an older `ms`.
-- `MANUSCRIPT_CACHE_DIR` does not override the native runtime cache or temporary build directories.
+- `lib/ms/bin/lld` (`lld.exe` on Windows): the linker used for every native build.
+- `lib/ms/lib/libcranelift.*` (`lib/ms/bin/cranelift.dll` on Windows): the in-process Cranelift backend used for `Debug` builds.
+- `lib/ms/lib/libLLVM.*` (`lib/ms/bin/LLVM-C.dll` on Windows): the in-process LLVM backend used for `Release` and `MinSizeRel` builds.
+- `lib/ms/runtime/`: precompiled static runtime archives (dynamic glibc and static musl on Linux) and startup files.
+
+Environment overrides take precedence over the installed layout:
+
+- `MS_LLD`: path to a compatible `lld` executable.
+- `MS_CRANELIFT`: path to a shared Cranelift library, or `off` to emit `Debug` builds through LLVM instead.
+- `MS_LLVM`: path to a compatible shared LLVM library.
+- `MS_RUNTIME` and `MS_FILES`: `:`-separated (`;` on Windows) list of runtime archives and directory of startup files.
+
+Output and temporary files:
+
+- `ms build` writes the executable you name and an adjacent `.ms-build.json` metadata file.
+- `ms run`, `ms test`, and `ms bench` link in temporary directories; `ms run --profile` copies the executable into its output directory.
+- `ms add` and `ms install` cache fetched git packages so subsequent builds work offline.
 
 See [project configuration](project-configuration.md), [build levels](build-levels.md), and [build and share a program](../how-it-works.md).

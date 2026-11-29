@@ -117,7 +117,7 @@ line one
 last line
 ```
 
-An empty line is `""`, and the loop ends at end of input. Line endings (`\n` or `\r\n`) are stripped, and a read failure is returned by `wait()`.
+An empty line is `""`, and the loop ends at end of input. Line endings (`\n` or `\r\n`) are stripped, and a read failure is returned by `next()`.
 
 ## Find files by pattern
 

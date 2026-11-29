@@ -59,43 +59,14 @@ A type satisfies an interface when it has one own method for each operation, wit
 - **Changing the receiver.** An operation that changes its receiver is `var fn` in the interface and `fn var Type.name` on the type. A method that does not change `self` also meets it.
 - **`var` parameters.** An operation that changes a caller's value declares the parameter `var` in both places; the call writes the argument plainly, as for any [function](../functions/function-values-and-closures.md).
 - **`move` parameters and receivers.** An operation that takes its argument declares it `move` in both places. A method that only reads the argument still writes `move` ([moving into a function](references.md#moving-into-a-function)).
-- **Returning a part.** A method that returns a part of its receiver or arguments does not meet an operation, because a call through an interface gets a new value. Return `.clone()` of the part.
+- **Returning a part.** An interface operation that returns a borrowed part of its receiver or arguments declares `hold` and `&` in both the interface and implementing methods (see [borrowing](references.md#borrowing)).
 - **Labels.** An implementation keeps the interface's argument labels, even though labels are not part of [function-value type identity](../functions/function-values-and-closures.md#function-type-compatibility).
-
-<!-- manuscript-example: {"mode":"run","stdout":"3\n"} -->
-```manuscript
-interface Increment {
-    fn apply(value Int) Int
-}
-
-type Offset {
-    delta Int
-}
-
-fn Offset.apply(value Int) Int {
-    return value + self.delta
-}
-
-fn adjusted(value Int, operation Increment) Int {
-    return operation.apply(value)
-}
-
-fn main() Void {
-    print(adjusted(1, Offset(2)))
-}
-```
-
-```text
-3
-```
-
 - A mismatch is not an error until the type is used as the interface; the diagnostic lists the first operation that is missing or differs.
 - A type with `fn move close() Void!` satisfies `Closeable` and is closed at scope end, so a type that is also a `Source` and a `Sink` closes once.
-- `Comparable`, `Equal`, `Hashable`, `Stringable` and `JsonEncode` are met by an own `compare`, `equals`, `hash`, `to_string` or `to_json` of the exact signature.
+- `Comparable`, `Equal`, `Hashable`, `Stringable`, and `JsonEncode` are met by an own `compare`, `equals`, `hash`, `to_string`, or `to_json` of the exact signature.
   - A type or enum that meets `Stringable` uses that `to_string` as its text form in interpolation, `print`, and containers. A `to_string()` that does not return `String`, or a `to_string(prefix)` with parameters, is an ordinary method, and the type prints structurally.
   - The language calls these methods on values it only borrows, so such a method may not keep its receiver or argument by passing it on with `move`, storing it, or returning it. Keep a copy instead, such as `keep(self.clone())`.
   - `Clonable` and `Data` are properties the compiler derives from a type's fields; they are not declared.
-  - `Decimal` is a plain value like the numeric primitives, so using one never moves it.
 - Operations with type parameters of their own are met by a method that repeats them with the same bounds ([generic operations](#generic-operations)).
 
 ```text

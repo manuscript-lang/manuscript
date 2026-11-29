@@ -29,7 +29,7 @@ hello /orders
 
 ## Ownership without GC or lifetimes
 
-- **One owner per value, no refcounting, no GC.** Parameters borrow by default; `move`, returning, or storing transfers ownership; `.clone()` is the only copy; scalars copy; `var` marks exclusive mutation. Returning a borrowed part marks the source with `hold` and `&` — no named lifetime parameters.
+- **One owner per value, no refcounting, no GC.** Parameters borrow by default, `.clone()` is the only copy, scalars copy, and `var` marks exclusive mutation. Returning a borrowed part marks the source with `hold` and `&` instead of named lifetime parameters.
 - **Use-after-move is a compile error** naming both lines.
 - **Deterministic cleanup.** Any `Closeable` closes on every exit: `return`, `?`, a fault, or cancellation.
 - **Checked arithmetic and isolated faults.** Integer overflow traps instead of wrapping. A fault inside a `promise` ends only that promise (`wait` returns `EIO` and the fault report); the process keeps running.
@@ -56,13 +56,13 @@ move.ms:4:18: type: `name` is moved here but used again at 5:11; a value has one
 
 - **Written in C** with one shared MIR and two in-process backends: **Cranelift** for Debug, **LLVM** for Release.
 - **Checks and lowers 123k lines in 2.3 s**; a cold Cranelift Debug build, binary included, takes **5.9 s** ([measured](bench/perf/compile-time/results.md)).
-- **MIR optimization passes** before codegen: in-place string append, zero-allocation `split` loops, inlined map lookups, specialized sorts, register-promotable stack slots.
+- **MIR optimization passes** before codegen: in-place string append, zero-allocation `split` loops, inlined map lookups, specialized sorts, and register-promotable stack slots.
 - **0.90× Rust's runtime** (geometric mean across [21 whole-program benchmarks](bench/perf/results.md)), **0.43× Go** across 23, **1.06× C (`gcc -O2`)** across 10.
 - **Standalone native binaries**: glibc 2.28 floor on Linux (`libc` + `libm`), or `--static` for static musl.
 
 ## Concurrency without colored functions
 
-- **`promise(() => ...)` and `.wait()`** — ordinary functions, no `async`/`await`.
+- **`promise(() => ...)` and `.wait()`**: ordinary functions, no `async`/`await`.
 - **One work-stealing thread per core** (63 max); **~5 KB per parked task** with idle stack hibernation ([measured](bench/perf/tasks/README.md)).
 - **No data races**: promise lambdas borrow captures read-only; values cross threads over typed `pipe`s.
 - **Structured cancellation**: dropping a promise or losing an HTTP client cancels its work and closes its resources.
@@ -84,11 +84,11 @@ fn main() Void! {
 
 ## Built for agents and review
 
-- **No `any`, no runtime reflection.** Every type is statically visible; JSON, YAML, TOML, CSV and XML codecs are generated per type at compile time.
+- **No `any`, no runtime reflection.** Every type is statically visible; `@std/data/json.ms` generates typed codecs per type at compile time.
 - **Actionable diagnostics (`<cause>; <fix>`)**: catches typos and habits from other languages, emits `--json`, and applies mechanical repairs with `ms check --only types --fix` and `ms check --only lint --fix`.
-- **Bounded API discovery**: `ms search` returns only matching signatures, not a full manual.
+- **Bounded API lookup**: `ms search` returns only matching signatures, not a full manual.
 - **Comment-based effects**: mark `// ms: effect db.write` once; `ms check --only lint` flags every unapproved caller with its call chain. Git dependencies declare their allowed effects in `ms.toml` and fail the build if a newer version requests more.
-- **Review without reading every line**: `ms map --format html` emits one offline HTML explorer (source, types, calls, ownership, `--diff` overlay); `ms map --view review --diff` ranks changed contracts, error flow, effects, and resource scopes.
+- **Visual and ranked review**: `ms map --format html` emits one offline HTML explorer (source, types, calls, ownership, `--diff` overlay); `ms map --view review --diff` ranks changed contracts, error flow, effects, and resource scopes.
 
 <!-- manuscript-example: {"mode":"error","contains":"did you mean 'print'?"} -->
 ```manuscript
@@ -130,7 +130,7 @@ effect.ms:9:12: warning MSL116: `audit` reaches db.write: audit -> save; permit 
 ## One tool, batteries included
 
 - **Toolchain**: `ms check` · `ms fmt` · `ms test` (property tests & `--fuzz`) · `ms bench` · `ms run --profile` (source-attributed pprof & folded stacks) · `ms map` · `ms search` · `ms lsp` · `ms build`
-- **Standard library**: HTTP/1.1, HTTP/2, WebSockets, TLS · typed JSON, YAML, TOML, CSV, XML · crypto · regex · big integers & decimals · PNG/JPEG images · files, processes, git-pinned packages
+- **Standard library**: HTTP/1.1, HTTP/2, WebSockets, TLS · typed JSON plus YAML, TOML, CSV, XML · crypto · regex · big integers & decimals · PNG/JPEG images · files, processes, git-pinned packages
 
 ## Get started
 

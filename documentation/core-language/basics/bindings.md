@@ -25,7 +25,7 @@ fn main() Void {
 
 ## Grouping bindings
 
-`var (` declares several mutable bindings, one per line, indented four spaces, with the closing `)` aligned with `var`. Each entry works like a single `var` binding, including an optional annotation or a destructuring pattern, and later entries see earlier ones.
+`var (` declares several mutable bindings, one per line, indented inside the parentheses. Each entry works like a single `var` binding, including an optional annotation or a destructuring pattern, and later entries see earlier ones.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript

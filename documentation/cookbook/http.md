@@ -48,10 +48,8 @@ The program prints the contents served from `notes.txt`:
 hello from a file
 ```
 
-The server needs Python 3 and a `notes.txt` (from the file-reading recipe). Transport failures, non-success statuses and invalid UTF-8 exit 1; the body is capped at one mebibyte (1,048,576 bytes). Other `FetchOptions` fields keep their defaults, including the 30-second deadline.
+The server needs Python 3 and a `notes.txt` (from the file-reading recipe). Transport failures, non-success statuses, and invalid UTF-8 exit 1; the body is capped at 1 MiB. Other `FetchOptions` fields keep their defaults, including the 30-second deadline.
 
 For a JSON response, `response.json[Config]()?` decodes the body into a type you define, here a `Config` of your own. Call `check_status()` first when an error status should fail the operation: `fetch` itself returns error statuses as ordinary responses. For repeated requests, bind a pooled `Fetcher` with `client := fetcher()?`; see the [fetch API](../standard-library/reference/net/fetch.ms.md).
 
 To answer requests instead, see [serving HTTP](../core-language/concurrency/http-server.md).
-
-Next: the [cookbook](_index.md), [testing](../learn/testing.md) and [counting loops](../core-language/control-flow/loops.md#counting-loops).

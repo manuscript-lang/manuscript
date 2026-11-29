@@ -1,6 +1,6 @@
 +++
 title = "Run your first program"
-weight = 1
+weight = 2
 aliases = ["/getting-started/"]
 +++
 
@@ -62,7 +62,7 @@ fn main() Void {
 - `import … from "…"` selects the APIs the file uses.
 - `main` starts the program. It returns `Void`, `Void!` (an error prints `error: <message>` and exits 1), `Int?!` (also an exit status), or `Int`; `export` is optional.
 - `print` writes a line and needs no import; `f"...{value}..."` interpolates into text; plain `"..."` text never does.
-- Braces open and close a block; statements need no terminator.
+- Statements need no semicolons.
 
 `print` never fails. See [print a line](../cookbook/command-line.md#print-a-line) for output and error handling.
 
@@ -85,8 +85,6 @@ ms run ms.toml -- first second
 Hello! You passed 2 arguments.
 ```
 
-`ms run` rebuilds from your saved source every time.
-
 ## 4. Build something you can share {#build-and-test}
 
 ```sh
@@ -98,7 +96,7 @@ ms build ms.toml -o hello
 Hello! You passed 2 arguments.
 ```
 
-On Windows, use `ms build ms.toml -o hello.exe`, then `.\hello.exe first second`. It prints the same greeting and runs without `ms` installed. See [build levels](../developer-tooling/builds/build-levels.md) for debug builds.
+On Windows, use `ms build ms.toml -o hello.exe`, then `.\hello.exe first second`. It prints the same greeting and runs without `ms` installed. `ms build` emits an optimized Release executable via LLVM; `ms run` and `ms test` use fast Cranelift Debug builds (see [build levels](../developer-tooling/builds/build-levels.md)).
 
 ## 5. Check and test your project {#create-your-own-project}
 
@@ -127,12 +125,8 @@ lint   passed
 ms map ms.toml --format html -o code-map.html
 ```
 
-The command succeeds silently and writes `code-map.html`. Open it in a browser to follow calls, read the source and inspect checked types. The interactive file works offline and grows with your project. See [the interactive code map](../developer-tooling/implementation.md#interactive-code-map) for navigation and change overlays.
+The command succeeds silently and writes `code-map.html`. Open it in a browser to follow calls, read the source, and inspect checked types offline. Re-run `ms map` after edits to refresh it, or pass `--diff` for a change overlay (see [interactive code map](../developer-tooling/implementation.md#interactive-code-map)).
 
 ## Compiler versions and setup
 
-Manuscript is in beta. These guides follow `main`; for a published release, use the documentation in its source tag. [Build current source](../contributing/development.md) to try the latest features. For a preconfigured or disconnected build environment, see [build tools and local setup](../developer-tooling/how-it-works.md#build-tools-and-local-setup).
-
-## Keep going
-
-Next: the [guide](../guide/_index.md), then [testing](testing.md) and [cookbook](../cookbook/_index.md). For editors, see [developer tools](../developer-tooling/implementation.md).
+Manuscript is in beta (`2026.11.0`, [core language frozen](../core-language/stability.md)). These guides follow `main`; [build from source](../contributing/development.md) to try the latest development version, or see [build tools and local setup](../developer-tooling/how-it-works.md#build-tools-and-local-setup) for custom tool paths.

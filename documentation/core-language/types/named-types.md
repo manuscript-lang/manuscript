@@ -30,18 +30,6 @@ type Rect {
 fn area(width, height Int) Int => width * height
 ```
 
-Names that share a type are written together: `width, height Int` declares two fields of type `Int`, and a default (`x, y Float = 0.0`) applies to each. Function parameters and enum payloads group the same way (`fn area(width, height Int) Int`, `Box(width, height Int)`).
-
-<!-- manuscript-example: {"mode":"check"} -->
-```manuscript
-type Rect {
-    width, height Int
-    x, y Float = 0.0
-}
-
-fn area(width, height Int) Int => width * height
-```
-
 ## Construction
 
 Supply each required field exactly once, by position or label; fields with defaults may be omitted. Missing, duplicate, and unknown fields are compile errors.
@@ -342,7 +330,7 @@ sum := total(numbers)
 
 ## Growing a tree
 
-A tree grows through a `fn var` method that calls itself on the child with `?.`, which does nothing while the child is absent. An `if var` on an `Optional` parameter or a move out of a field is rejected, so a mutating walk is written as a method. A function that only reads walks with `if node != null { ... }`. A `T?` parameter has no default: write `= null` to make it omittable.
+A tree grows through a `fn var` method that calls itself on the child with `?.`, which does nothing while the child is absent. An `if var` on an `Optional` parameter or a move out of a field is rejected, so a mutating walk is written as a method. A function that only reads walks with `if node != null { ... }`. A `T?` parameter or field with no default is `null` when omitted.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript

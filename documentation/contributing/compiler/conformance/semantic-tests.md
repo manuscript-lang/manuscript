@@ -31,7 +31,7 @@ Run it with the compiler built from your checkout:
 1 tests, 0 failed
 ```
 
-A test follows `Result[Void, Error]` return rules; normal completion succeeds. `ms test` runs every test file at once, each in its own promise in one process. See [testing](../../../learn/testing.md) for fixtures, selection and reporting.
+A test follows `Result[Void, Error]` return rules; normal completion succeeds. `ms test` runs every test file at once, each in its own promise in one process. See [testing](../../../developer-tooling/testing.md) for fixtures, selection and reporting.
 
 ## Required coverage
 

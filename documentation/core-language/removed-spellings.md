@@ -10,7 +10,7 @@ When Manuscript removes or renames something, the old spelling does not fail qui
 | Old | New |
 | --- | --- |
 | `let x = 1` | `x := 1` |
-| `if let v = opt` | `if v := opt { ... }` |
+| `if let v = expr` | `if expr != null { ... }` for an `Optional`, or `if v := expr { ... }` for a `Result` |
 | `name: Type` in a parameter, field, enum payload, type parameter or binding, such as `fn f(a: Int)` or `x: Int := 1` | `name Type`: `fn f(a Int)`, `x Int := 1`, `[T Comparable]` |
 | `fn f(a Int) Int: a` (an inline body after `:`) | `fn f(a Int) Int => a`; a longer body goes in braces |
 | `fn x: x + 1`, `fn a, b: a + b`, `fn: 1` | `x => x + 1`, `(a, b) => a + b`, `() => 1`; typed closures keep `fn(a Int) Int => a + 1` |

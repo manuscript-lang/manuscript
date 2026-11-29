@@ -1,6 +1,6 @@
 +++
 title = "Profiling and native debugging"
-weight = 120
+weight = 1
 +++
 
 # Profiling and native debugging
@@ -157,4 +157,4 @@ On Windows, GDB and LLDB read the DWARF in the `.exe` and use the same helpers. 
 
 On macOS, keep the adjacent `words.dSYM` bundle with the executable. `ms build` creates it when `dsymutil` is available; without it the executable runs but source line lookup is unavailable. On Windows, name the output `words.exe` and use a debugger that can read DWARF. Linux keeps the line information in the executable itself.
 
-To investigate which functions can call each other before running, open an [interactive code map](../implementation.md#interactive-code-map). To compare an optimization with repeatable measurements, use [benchmarks](../../learn/testing.md#benchmark-your-code).
+To investigate which functions can call each other before running, open an [interactive code map](../implementation.md#interactive-code-map). To compare an optimization with repeatable measurements, use [benchmarks](../testing.md#benchmark-your-code).

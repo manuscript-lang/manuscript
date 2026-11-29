@@ -1,9 +1,10 @@
 +++
-title = "Test your code"
+title = "Testing and benchmarking"
 weight = 3
+aliases = ["/learn/testing/"]
 +++
 
-# Test your code
+# Testing and benchmarking
 
 A `test "name" { ... }` block runs under `ms test` and passes when it finishes normally. For timing, see [Benchmark your code](#benchmark-your-code). Assertions in `@std/test/test.ms` return `Result`s; `?` turns a failed check into the test's error. Faults (including `panic`) and timeouts also fail a test.
 
@@ -59,15 +60,15 @@ ms test ms.toml --filter addition --timeout 10s
 ms test ms.toml --json
 ```
 
-- A manifest run discovers `test.ms` and `*_test.ms` files below the project root, plus tests in imports ([discovery rules](../developer-tooling/builds/project-configuration.md#commands-and-module-discovery)).
+- A manifest run discovers `test.ms` and `*_test.ms` files below the project root, plus tests in imports ([discovery rules](builds/project-configuration.md#commands-and-module-discovery)).
 - `ms test file.ms` runs that module and its imports only. `ms test a.ms b.ms` builds both into one executable and runs every test in one invocation.
-- Tests run from the manifest's directory (or the file's, for a single file), so relative fixture paths are stable; see [build and test](getting-started.md#build-and-test).
+- Tests run from the manifest's directory (or the file's, for a single file), so relative fixture paths are stable; see [build and test](../learn/getting-started.md#build-and-test).
 - Import app code with a relative path, e.g. `import add from "./src/math.ms"` ([modules](../core-language/modules/declarations.md)).
 - `--filter` matches `module::name` substrings; `--timeout` bounds each test (default 60s, `0` disables).
 - A bare `expect_equal(...)` statement is a check error, because a discarded `Result` checks nothing: write `expect_equal(...)?`, or `void ...` to drop a returned value.
-- `--json` emits versioned per-test results, counts, diagnostics, and stdout; it cannot combine with `--watch` ([JSON contract](../developer-tooling/implementation.md#machine-readable-checks-and-tests)).
+- `--json` emits versioned per-test results, counts, diagnostics, and stdout; it cannot combine with `--watch` ([JSON contract](implementation.md#machine-readable-checks-and-tests)).
 
-For each standalone test example below, replace the contents of `test.ms` and run `ms test test.ms`. `expect_ok?` checks success and keeps the payload:
+For each standalone test example below, replace the contents of `test.ms` and run `ms test test.ms`. `expect_ok(...)?` checks success and keeps the payload:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
@@ -223,7 +224,7 @@ ms bench ms.toml --filter "sum" --json
 - `--json` adds `stats` to each entry of `benches`: `iterations`, `operations`, `samples`, and `min_ns`, `median_ns`, `mean_ns`, `max_ns`, `stddev_ns` in nanoseconds per operation (per iteration when `operations` is 1), and `cpu_ns`, the process CPU time (user plus kernel) per operation, which ignores time spent waiting for a CPU.
 - `--json` also reports the runtime's work per operation from one extra counted run: `allocations`, `allocated_bytes`, `list_copies`, `list_copy_bytes`, `string_clones` and `string_clone_bytes`. Unlike times, these do not depend on machine load or on the host, so they can gate a build.
   - Save a run with `ms bench ms.toml --json > baseline.json`. Then `ms bench ms.toml --baseline baseline.json --fail-over 3` exits 1 and names each count that rose more than 3% (times are never compared).
-  - Allocations count the calling thread and finished threads. Copies count the calling thread. Work done inside the Rust runtime (crypto, regex, image decoding) shows only as allocations and bytes, so also watch the time for those.
+  - Allocations count the calling thread and finished threads. Copies count the calling thread. Work done inside native runtime calls (such as crypto and regex) shows only as allocations and bytes, so also watch the time for those.
   - `ms bench --ops` also counts the MIR operations your own code executes (`mir_ops` in `--json`, `MIR ops` in the text). The build carries a counter and runs each bench once. The count is the same on every platform and backend, so a project such as a database driver can gate on its own code without depending on the runtime.
   - Times of an `--ops` run are not meaningful; run without `--ops` for times. `--baseline` compares `mir_ops` like the other counts.
 - Put the measured work in the body and the setup in the fixture. `ms bench` builds `Release` by default, which is what you want to measure.
@@ -236,7 +237,7 @@ Use `ms run --profile` on a runnable project with an exported `main`:
 ms run --profile ms.toml --out-dir capture --top 10
 ```
 
-This runs the application entry point, not its test blocks. Put the workload you want to measure in the application's execution path. `capture` must be a new directory; the sampling profile includes folded stacks, pprof data, and a text report. The default build type is `Release`. See [profiling and native debugging](../developer-tooling/debugging/debugger-integration.md) for output files and source-attribution limits.
+This runs the application entry point, not its test blocks. Put the workload you want to measure in the application's execution path. `capture` must be a new directory; the sampling profile includes folded stacks, pprof data, and a text report. The default build type is `Release`. See [profiling and native debugging](debugging/debugger-integration.md) for output files and source-attribution limits.
 
 ## Shared setup and teardown
 

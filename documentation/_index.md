@@ -1,8 +1,8 @@
 +++
-title = "Manuscript — Simple like Go. Safe and fast like Rust."
+title = "Manuscript: Simple like Go. Safe and fast like Rust."
 weight = 1
 bookToC = false
-description = "A compiled language for code written by agents. One owner per value — no GC, no lifetimes, no async, one tool."
+description = "A compiled language for code written by agents. One owner per value with no GC, no lifetimes, no async, and one tool."
 +++
 
 {{< docs-home part="hero" >}}

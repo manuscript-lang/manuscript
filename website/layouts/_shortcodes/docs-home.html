@@ -5,7 +5,7 @@
   <div class="home-pitch">
     <p class="home-eyebrow"><span aria-hidden="true"></span>Manuscript</p>
     <h1 id="home-title">Simple like Go.<br> <span>Safe and fast like Rust.</span></h1>
-    <p class="home-description">A compiled language for code written by agents. One owner per value — no GC, no lifetimes, no <code>async</code>. Written in C with Cranelift debug builds, LLVM release code, static effects, and one tool to check, fuzz, profile, and review changes.</p>
+    <p class="home-description">A compiled language for code written by agents. One owner per value with no GC, no lifetimes, and no <code>async</code>. Cranelift debug builds, LLVM release code, and static review tools in one toolchain.</p>
     <pre class="home-install"><code>curl -fsSL https://manuscript-lang.github.io/manuscript/install.sh | sh</code></pre>
     <div class="home-actions">
       <a class="home-button home-button-primary" href="{{ $start }}">Get started <span aria-hidden="true">→</span></a>
@@ -21,17 +21,17 @@
     <li><a href="{{ $start }}"><strong>Run your first program</strong><span>Install <code>ms</code>, run a project, and build a standalone native executable.</span></a></li>
     <li><a href="{{ with .Site.GetPage "guide" }}{{ .RelPermalink }}{{ end }}"><strong>Learn the language</strong><span>Types, single ownership, errors, and promises, one program per chapter.</span></a></li>
     <li><a href="{{ with .Site.GetPage "cookbook" }}{{ .RelPermalink }}{{ end }}"><strong>Build something</strong><span>HTTP/2, TLS, typed JSON, files, processes, and tests, ready to copy.</span></a></li>
-    <li><a href="{{ with .Site.GetPage "developer-tooling/implementation" }}{{ .RelPermalink }}{{ end }}#commands-for-agents"><strong>Use it with an agent</strong><span><code>ms check --test</code>, <code>--fix</code>, <code>ms search</code>, and the standalone agent skill.</span></a></li>
+    <li><a href="{{ with .Site.GetPage "guide/working-with-an-agent" }}{{ .RelPermalink }}{{ end }}"><strong>Use it with an agent</strong><span>Install the standalone skill, run <code>ms check --test</code>, and review diffs visually.</span></a></li>
   </ul>
 </section>
 {{- else if eq $part "proof" -}}
 <section class="home-proof" aria-labelledby="proof-title">
   <h2 id="proof-title">Under the hood</h2>
   <ul class="home-proof-list">
-    <li><strong>One owner, no GC, no lifetimes.</strong> Parameters borrow by default, <code>.clone()</code> is the only copy, <code>hold</code> and <code>&amp;</code> return borrowed parts without lifetime parameters, <code>Closeable</code> values close on every exit, overflow traps, and use-after-move is a compile error. <a href="{{ with .Site.GetPage "core-language/types/references" }}{{ .RelPermalink }}{{ end }}">Ownership rules</a></li>
+    <li><strong>One owner, no GC, no lifetimes.</strong> Parameters borrow by default, <code>.clone()</code> is the only copy, and <code>hold</code> with <code>&amp;</code> returns borrowed parts without lifetime parameters. <code>Closeable</code> resources close on every exit, overflow traps, and use-after-move is a compile error. <a href="{{ with .Site.GetPage "core-language/types/references" }}{{ .RelPermalink }}{{ end }}">Ownership rules</a></li>
     <li><strong>Fast to compile, fast to run.</strong> Written in C with shared MIR passes, Cranelift for Debug (2.3 s check and lower, 5.9 s cold build on 123k lines), and LLVM for Release averaging 0.90× Rust across 21 benchmarks and 0.43× Go across 23 (<a href="https://github.com/manuscript-lang/manuscript/blob/main/bench/perf/results.md">benchmarks</a>).</li>
     <li><strong>Color-free concurrency.</strong> <code>promise</code> and <code>.wait()</code> on a work-stealing scheduler (1 thread per core, up to 63), ~5 KB per parked task with idle hibernation, cancellation on drop, and per-promise fault isolation. <a href="{{ with .Site.GetPage "core-language/concurrency" }}{{ .RelPermalink }}{{ end }}">Concurrency</a></li>
-    <li><strong>Static types and effects.</strong> No <code>any</code> and no runtime reflection; compile-time codecs for JSON, YAML, TOML, CSV and XML; comment-based effects (<code>// ms: effect</code>) checked across every caller. <a href="{{ with .Site.GetPage "developer-tooling/source/effects" }}{{ .RelPermalink }}{{ end }}">Effects</a></li>
+    <li><strong>Static types and effects.</strong> No <code>any</code> and no runtime reflection, compile-time typed JSON codecs, and comment-based effects (<code>// ms: effect</code>) checked across every caller and package boundary. <a href="{{ with .Site.GetPage "developer-tooling/source/effects" }}{{ .RelPermalink }}{{ end }}">Effects</a></li>
     <li class="home-proof-map"><strong>Agent diagnostics and visual review.</strong> Every diagnostic names <code>&lt;cause&gt;; &lt;fix&gt;</code> with <code>--json</code> and <code>ms check --only types --fix</code>. <code>ms map</code> emits an offline HTML code map of source, types, calls, and ownership with a <code>--diff</code> overlay; <code>ms map --view review --diff</code> ranks what changed. <a href="{{ with .Site.GetPage "developer-tooling/implementation" }}{{ .RelPermalink }}{{ end }}#interactive-code-map">Code map</a>
       {{ .Page.RenderString "![The code map's Calls tab: the callers and callees of a function beside its source, with the changed declarations listed on the left.](/images/code-map-calls.png \"The code map, Calls tab, with a diff overlay.\")" }}
     </li>
@@ -39,6 +39,6 @@
 </section>
 {{- else if eq $part "status" -}}
 <section class="home-proof-status">
-  <p class="home-status">Written in C with the standard library in Manuscript. Beta 2026.11.0 — <a href="{{ with .Site.GetPage "core-language/stability" }}{{ .RelPermalink }}{{ end }}">core language frozen</a>. Linux, macOS, and Windows (amd64 &amp; arm64). MIT.</p>
+  <p class="home-status">Written in C with the standard library in Manuscript. Beta 2026.11.0, <a href="{{ with .Site.GetPage "core-language/stability" }}{{ .RelPermalink }}{{ end }}">core language frozen</a>. Linux, macOS, and Windows (amd64 &amp; arm64). MIT.</p>
 </section>
 {{- end -}}

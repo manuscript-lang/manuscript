@@ -11,11 +11,10 @@ Let `ms fmt` handle spacing and line wrapping so you can focus on the program. U
 
 Save this valid but unevenly spaced program as `format.ms`:
 
-<!-- manuscript-example: {"mode":"run","stdout":"5\n"} -->
-```manuscript
+```text
 fn main() Void {
-    total := 2 + 3
-    print(total)
+  total:=2+3
+  print(total)
 }
 ```
 
@@ -65,6 +64,6 @@ Formatting preserves meaning and comments, indents with one tab per level and al
 - Keep match arms together.
 - Neighbouring fields, parameters and enum payload names with the same type (and default) are joined: `width, height Int`; a comment or blank line between them keeps them apart.
 - One space around operators and after colons and commas; blocks are braced and indented by nesting depth, so a one-line block is expanded; none next to delimiters; two before inline comments.
-- Keep comment text, drop trailing whitespace, round comment-only indentation down to a multiple of four.
+- Drop trailing whitespace and round comment-only indentation down to a multiple of four.
 
-See the [complete layout rules](../implementation.md#linting-and-formatting). Rewrites are atomic renames in the same directory.
+Rewrites are atomic renames in the same directory. Pass `--drop-labels` to remove redundant call labels (`key: key` where the parameter binds by position) using the checked program.

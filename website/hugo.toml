@@ -8,7 +8,7 @@ resourceDir = '.hugo-resources'
 disableKinds = ['taxonomy', 'term', 'RSS']
 
 [params]
-  description = 'Simple like Go. Safe and fast like Rust. A compiled language for code written by agents — no GC, no lifetimes, no async, one tool.'
+  description = 'Simple like Go. Safe and fast like Rust. A compiled language for code written by agents, with no GC, no lifetimes, no async, and one tool.'
   BookSection = '/'
   BookToC = true
   BookSearch = true
