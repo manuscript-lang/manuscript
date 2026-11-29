@@ -27,11 +27,11 @@ hello /orders
 
 ## Fast
 
-- **Fast checks.** Check and lowering of a 123k-line project took 2.3 s, one phase of a timed Debug build ([bench/perf/compile-time/results.md](bench/perf/compile-time/results.md), 2026-11-16).
-- **Cranelift debug builds.** A cold Debug build of that project took 5.94 s, including Cranelift codegen and link.
-- **LLVM release builds.** Native, optimized code.
-- **No garbage collector.** Memory is freed when its owner goes out of scope.
-- **One MIR, two backends.** Source lowers to MIR. Passes there append a string in place, keep a `split` that never escapes off the heap, inline map probes, and generate a sort for a known comparator. Debug emits Cranelift when that library is present, otherwise LLVM. Release emits LLVM.
+- **Checks a 123k-line project in 2.3 s** (check and lowering, [measured](bench/perf/compile-time/results.md)).
+- **Debug builds use Cranelift.** A cold build of the same project, binary included, takes 5.9 s.
+- **Release builds use LLVM.**
+- **Optimization passes run on MIR,** a shared intermediate form: in-place append, `split` with no allocation, inlined map lookups and generated sorts.
+- **No garbage collector.**
 
 **0.90× Rust's runtime** on average across [21 benchmarks](bench/perf/results.md).
 
