@@ -656,9 +656,9 @@ static bool call_string_clone(EmitCx *cx, const MirInst *inst, const EmitSite *s
                      "  %%sc%ua = getelementptr i8, ptr %s, i64 8\n"
                      "  store i64 %%v%u.1, ptr %%sc%ua\n"
                      "  call void @\"msrt_string_clone\"(ptr %s, ptr %%R)\n"
-                     "  %%sc%u0 = load i64, ptr %%R\n"
+                     "  %%sc%uw = load i64, ptr %%R\n"
                      "  %%sc%ur = getelementptr i8, ptr %%R, i64 8\n"
-                     "  %%sc%u1 = load i64, ptr %%sc%ur\n"
+                     "  %%sc%uh = load i64, ptr %%sc%ur\n"
                      "  br label %%",
                      n, n, arg, area, n, area, arg, n, area, n, n, n, n);
   emit_label(out, site->block, next_part);
@@ -666,9 +666,9 @@ static bool call_string_clone(EmitCx *cx, const MirInst *inst, const EmitSite *s
   emit_label(out, site->block, next_part);
   ms_strbuild_printf(out, ":\n  %%v%u = phi i64 [ %%v%u, %%", res, arg);
   emit_label(out, site->block, prev_part);
-  ms_strbuild_printf(out, " ], [ %%sc%u0, %%sc%u ]\n  %%v%u.1 = phi i64 [ %%v%u.1, %%", n, n, res, arg);
+  ms_strbuild_printf(out, " ], [ %%sc%uw, %%sc%u ]\n  %%v%u.1 = phi i64 [ %%v%u.1, %%", n, n, res, arg);
   emit_label(out, site->block, prev_part);
-  ms_strbuild_printf(out, " ], [ %%sc%u1, %%sc%u ]\n", n, n);
+  ms_strbuild_printf(out, " ], [ %%sc%uh, %%sc%u ]\n", n, n);
   return true;
 }
 
