@@ -171,7 +171,7 @@ test "Optional composition keeps nesting identity and lazy callback counts" {
 	edited.calls = 2
 	expect_equal((mapped or panic("called Optional.get() on null")).calls, 1)?
 
-	chained := then_optional(fn(value Counter) Counter? => value, present.clone())
+	chained := then_optional(fn(value Counter) Counter? => value.clone(), present.clone())
 	expect_equal((chained or panic("called Optional.get() on null")).calls, 0)?
 
 	absent := then_optional(fn(unused Counter) Int? => null, present.clone())

@@ -61,6 +61,7 @@ typedef struct Pass {
   bool call_views; /* the function answers a `&` result: a name bound from a call is a view of what the call borrows */
   bool look_receiver; /* the method's receiver is a look record: a `&` result keeps its sources, not the receiver */
   MsName self_name;
+  const MsExpr *lambda; /* the closure being judged: only its own parameters are positions, a captured one is not */
   const MsTy *written; /* by node of this module: the type a written type resolved to (MS_TY_NONE, which is 0, if none) */
 } Pass;
 
@@ -81,6 +82,10 @@ static int position_of(const Pass *pass, const MsExpr *name) {
   }
   if (pass->method && name->u.sym == pass->self_name) {
     return 0;
+  }
+  const MsParams *own = pass->lambda != NULL ? &pass->lambda->u.lambda.params : NULL;
+  if (own != NULL && (ref->local >= own->len || own->ptr[ref->local]->name != name->u.sym)) {
+    return -1;
   }
   const uint32_t position = ref->local + (pass->method ? 1u : 0u);
   return position < 63 ? (int)position : -1;
@@ -564,6 +569,51 @@ static bool report_mixed(Pass *pass, uint32_t module, MsNode node, MsParams para
   return true;
 }
 
+/* A closure's result is a new value: its function type has no `hold` or `&`, so it may return a part of a parameter
+ * only when the parameter is handed over (`move`). Returning `p.name` from `p => p.name` would copy without a
+ * `.clone()`. */
+static void report_lambda(void *ctx, const MsExpr *expr) {
+  Pass *pass = ctx;
+  const MsTyTable *types = &pass->program->types;
+  const MsTy ty = expr->kind == MS_E_LAMBDA ? ms_facts_type(pass->facts, expr->id) : MS_TY_NONE;
+  if (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION) {
+    return;
+  }
+  const MsParams params = expr->u.lambda.params;
+  const MsExpr *outer = pass->lambda;
+  pass->lambda = expr;
+  pass->views.len = 0;
+  pass->depth = 0;
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = view_stmt, .expr = view_expr}, params, expr->u.lambda.body);
+  Returns returns = {0};
+  ms_walk_block(&(MsVisitor){.ctx = &returns, .stmt = collect_return, .expr = enter_lambda, .leave_expr = leave_lambda},
+                expr->u.lambda.body);
+  uint64_t used = 0;
+  for (size_t index = 0; index < returns.values.len; index++) {
+    const MsExpr *value = returns.values.ptr[index];
+    /* a call's borrowed result (`line.trim()`) has its own report, which names the view */
+    used |= value->kind == MS_E_CALL ? 0 : classify(pass, value).mask;
+  }
+  expr_ptr_list_free(&returns.values);
+  pass->lambda = outer;
+  uint64_t handed = function_positions(pass, params);
+  for (uint32_t index = 0; index < params.len && index < ms_ty_param_count(types, ty) && index < 63; index++) {
+    handed |= (ms_ty_params(types, ty)[index].flags & MS_PARAM_MOVE) != 0 ? UINT64_C(1) << index : 0;
+  }
+  used &= ~handed & ~MS_RESULT_BORROWED;
+  for (uint32_t index = 0; index < params.len && index < 63; index++) {
+    if ((used & (UINT64_C(1) << index)) == 0) {
+      continue;
+    }
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append_text(&text, "the closure's result is a part of `");
+    ms_strbuild_append(&text, ms_names_span(pass->program->names, params.ptr[index]->name));
+    ms_strbuild_append_text(&text, "`, but a closure returns a new value; return a `.clone()` of the part");
+    ms_check_report(pass->program, pass->self_module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    return;
+  }
+}
+
 void ms_own_mixed_returns(MsCheckProgram *program) {
   MsClassifier classes = ms_class_new(program);
   for (uint32_t module = 0; module < program->user_modules && module < program->modules.len; module++) {
@@ -577,6 +627,9 @@ void ms_own_mixed_returns(MsCheckProgram *program) {
                  .self_name = ms_names_intern(program->names, ms_span_of_text("self")), .written = written};
     for (uint32_t index = 0; facts->result_borrows != NULL && index < tree->ndecls; index++) {
       const MsDecl *decl = tree->decls[index];
+      pass.method = false;
+      pass.call_views = true;
+      ms_walk_decl(&(MsVisitor){.ctx = &pass, .expr = report_lambda}, decl);
       if (decl->kind == MS_D_FN) {
         pass.method = false;
         pass.call_views = true;
