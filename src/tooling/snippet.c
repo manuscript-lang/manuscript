@@ -53,8 +53,8 @@ static size_t text_width(MsSpan text) {
   return width;
 }
 
-/* The line as printed: tabs become spaces and a control character becomes its one-cell picture, so a source
- * line cannot drive the terminal. */
+/* The line as printed: tabs become spaces, a control character becomes its one-cell picture and a byte that is
+ * not UTF-8 becomes U+FFFD, so a source line cannot drive the terminal or break a UTF-8 reader. */
 static void append_expanded(MsStrBuild *out, MsSpan line) {
   for (size_t at = 0; at < line.len;) {
     const MsRune rune = ms_utf8_decode(line.ptr + at, line.len - at);
@@ -65,7 +65,7 @@ static void append_expanded(MsStrBuild *out, MsSpan line) {
       ms_strbuild_append_utf8(out, 0x2400 + c);
     } else if (c == 0x7f) {
       ms_strbuild_append_utf8(out, 0x2421);
-    } else if (c >= 0x80 && c <= 0x9f) {
+    } else if ((c >= 0x80 && c <= 0x9f) || c == MS_RUNE_ERROR) {
       ms_strbuild_append_utf8(out, MS_RUNE_ERROR);
     } else {
       ms_strbuild_append(out, ms_span_of(line.ptr + at, rune.width));

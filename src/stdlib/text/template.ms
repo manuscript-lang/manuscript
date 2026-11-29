@@ -144,8 +144,9 @@ fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) Stri
 		frames: frames,
 		partials: options.partials.clone(),
 		strict: options.strict,
-		limit: options.max_output,
 		html: self.html,
+		limit: options.max_output,
+		max_depth: options.max_depth,
 	)
 	run.nodes(self.nodes, 0)?
 	return ok(run.out.clone())
@@ -210,8 +211,10 @@ export type RenderOptions {
 	// When true, a missing printed path fails the render; when false, it prints as
 	// empty.
 	strict Bool = true
-	// Maximum text length in bytes (default 16 MiB).
-	max_output Int = 16777216
+	// Optional maximum text length in bytes; `null` imposes no limit.
+	max_output Int? = null
+	// Optional maximum partial include depth; `null` imposes no limit.
+	max_depth Int? = 64
 }
 
 // Renders `template` as its `render` method does and writes the text to `output`. The
@@ -783,14 +786,15 @@ type Run {
 	written Int
 	frames List[Map[String, JsonValue]]
 	partials Map[String, Template]
-	strict Bool
-	limit Int
-	html Bool
+	strict, html Bool
+	limit, max_depth Int?
 }
 
 fn var Run.write(text String) Void! {
 	self.written += text.length()
-	if self.written > self.limit {
+
+	limit := self.limit
+	if limit != null and self.written > limit {
 		return error(Error("template: output limit exceeded", kind: "EOVERFLOW"))
 	}
 
@@ -944,13 +948,14 @@ fn var Run.each(
 		_frame := self.frames.remove(self.frames.length() - 1)
 		if result.is_error() { return result }
 	}
-
-	return ok()
 }
 
 fn var Run.include(name TemplateExpr, depth Int) Void! {
 	key := to_text(self.eval(name, true)?)
-	if depth > MAX_DEPTH { return error(partial_depth_error(name: key)) }
+	limit := self.max_depth
+	if limit != null and depth > limit {
+		return error(partial_depth_error(name: key, limit: limit))
+	}
 
 	partial := self.partials.get(key).clone()
 	if partial == null { return error(unknown_partial_error(name: key)) }
@@ -1073,7 +1078,7 @@ fn unsigned_digits(text String) String {
 }
 
 fn magnitude_compare(a, b String) Int {
-	if a.length() != b.length() { return if a.length() < b.length() { - 1 } else { 1 } }
+	if a.length() != b.length() { return if a.length() < b.length() { -1 } else { 1 } }
 	return a.compare(b)
 }
 
@@ -1089,7 +1094,7 @@ fn magnitude_sum(a, b String, subtract Bool) String {
 	while i >= 0 or j >= 0 {
 		x := if i >= 0 { (left[i].parse_int() or 0) } else { 0 }
 		y := if j >= 0 { (right[j].parse_int() or 0) } else { 0 }
-		var digit = x + (if subtract { - y } else { y }) + carry
+		var digit = x + (if subtract { -y } else { y }) + carry
 		carry = 0
 
 		if digit < 0 {
@@ -1144,13 +1149,13 @@ fn decimal_order(exponent String, offset Int) String {
 fn order_compare(a, b String) Int {
 	an := a.starts_with("-")
 	bn := b.starts_with("-")
-	if an != bn { return if an { - 1 } else { 1 } }
+	if an != bn { return if an { -1 } else { 1 } }
 
 	comparison := magnitude_compare(
 		if an { a.view(1, a.length()).clone() } else { a.clone() },
 		if bn { b.view(1, b.length()).clone() } else { b.clone() },
 	)
-	return if an { - comparison } else { comparison }
+	return if an { -comparison } else { comparison }
 }
 
 fn number_digit(byte UInt8) Bool {
@@ -1231,16 +1236,16 @@ fn exact_number(text String) ExactNumber? {
 }
 
 fn number_compare(a, b ExactNumber) Int {
-	if a.negative != b.negative { return if a.negative { - 1 } else { 1 } }
+	if a.negative != b.negative { return if a.negative { -1 } else { 1 } }
 
 	az := a.first == a.end
 	bz := b.first == b.end
-	if az or bz { return if az == bz { 0 } else if az { - 1 } else { 1 } }
+	if az or bz { return if az == bz { 0 } else if az { -1 } else { 1 } }
 
 	var order = 0
 
 	if a.exponent == "0" and b.exponent == "0" {
-		order = if a.offset < b.offset { - 1 } else if a.offset > b.offset { 1 } else { 0 }
+		order = if a.offset < b.offset { -1 } else if a.offset > b.offset { 1 } else { 0 }
 	} else {
 		order = order_compare(
 			decimal_order(a.exponent, a.offset),
@@ -1249,7 +1254,7 @@ fn number_compare(a, b ExactNumber) Int {
 	}
 
 	if order == 0 { order = coefficient_compare(a, b) }
-	return if a.negative { - order } else { order }
+	return if a.negative { -order } else { order }
 }
 
 // Most unequal coefficients differ immediately. For a shared prefix, use the
@@ -1257,7 +1262,7 @@ fn number_compare(a, b ExactNumber) Int {
 fn coefficient_compare(a, b ExactNumber) Int {
 	x := a.coefficient.get(a.first)
 	y := b.coefficient.get(b.first)
-	if x != y { return if x < y { - 1 } else { 1 } }
+	if x != y { return if x < y { -1 } else { 1 } }
 
 	return coefficient_text(a).compare(coefficient_text(b))
 }
@@ -1372,7 +1377,7 @@ fn compare_values(left, right JsonValue) Int {
 		if integer != null {
 			other_integer := exact_integer(right_text)
 			if other_integer != null {
-				return if integer < other_integer { - 1 } else if integer > other_integer { 1 } else { 0 }
+				return if integer < other_integer { -1 } else if integer > other_integer { 1 } else { 0 }
 			}
 		}
 
@@ -1572,9 +1577,9 @@ fn invalid_filter_error(name, reason String) Error {
 	)
 }
 
-fn partial_depth_error(name String) Error {
+fn partial_depth_error(name String, limit Int) Error {
 	return Error(
-		f"template: partial {name} is nested more than {MAX_DEPTH} deep; a partial may include itself",
+		f"template: partial {name} is nested more than {limit} deep; a partial may include itself",
 		kind: "EOVERFLOW",
 		details: {"partial": name.clone()},
 	)

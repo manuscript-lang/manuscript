@@ -19,7 +19,7 @@ typedef struct BackendOptions {
   bool poison_slots;    /* EmitOptions.poison_slots */
   uint32_t units;       /* EmitOptions.units: the most modules ms_backend_compile writes; 0 for one */
   size_t unit_bytes;    /* EmitOptions.unit_bytes */
-  MsSpan cranelift;     /* the Cranelift library to write the object with (Debug), or empty for the LLVM route */
+  MsSpan cranelift;     /* the Cranelift library to write the object with (Debug), empty when LLVM writes it (Release) */
 } BackendOptions;
 
 /* A compiled program kept for the fault tables: the renamed module and what the tables need to know of it. */

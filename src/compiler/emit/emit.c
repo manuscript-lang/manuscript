@@ -116,7 +116,7 @@ bool emit_module(const MirModule *module, const MirData *data, const MirGlue *gl
     cx.debug = &debug;
   }
   EmitHints hints;
-  emit_hints_init(&hints, module, glue);
+  emit_hints_init(&hints, module);
   uint32_t scope_base = 0;
   bool ok = true;
   for (uint32_t index = 0; index < module->funcs.len; index++) {
@@ -126,7 +126,6 @@ bool emit_module(const MirModule *module, const MirData *data, const MirGlue *gl
     cx.body_line = 0;
     cx.scope_base = scope_base;
     cx.body_scope = total_scopes + index + 1;
-    cx.noinline = emit_hint_deep_glue(&cx, &hints, index);
     cx.pure = emit_hint_pure(&cx, &hints, index);
     scope_base += (uint32_t)cx.func->scopes.len;
     spans[index].from = ms_strbuild_length(out);

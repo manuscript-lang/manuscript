@@ -1,19 +1,15 @@
 # Manuscript skills
 
-[AGENTS.md](../AGENTS.md#workflow-skills) routes future sessions to repository-specific workflows. `skills/` is the shared source; `.agents/skills/` and `.claude/skills/` hold discovery symlinks. The imported general-purpose collection, installer, lockfile, and license were removed with that collection.
+[AGENTS.md](../AGENTS.md#workflow-skills) routes sessions to repository workflows. `skills/` is the shared source; `.agents/skills/` and `.claude/skills/` hold discovery symlinks.
 
-[Simplify](simplify/SKILL.md) turns simplification requests into concrete removal
-of duplicated behavior, unnecessary work, special cases, and confusing layers.
-It uses the affected wiki checklists for contract checks.
-
-[Author proposal](author-proposal/SKILL.md) sets the structure, technical style,
-grounding in the language, `ms check`-verified examples, component tables, and
-a simplification pass for design proposals.
-
-[Bug bash](bug-bash/SKILL.md) and [perf bash](perf-bash/SKILL.md) are the repeated
-probe-fix-file and measure-fix-record workflows.
-
-[Add benchmark](add-benchmark/SKILL.md), [CI time](ci-time/SKILL.md) and [fix issue](fix-issue/SKILL.md) are the repeated benchmark-with-ports, CI-time investigation and issue-to-close workflows.
+- [manuscript-change](manuscript-change/SKILL.md): common contract trace, checks, and wiki-update workflow.
+- [language-design](language-design/SKILL.md): syntax, types, semantics, and Chinmay's design taste.
+- [simplify](simplify/SKILL.md): remove duplicated behavior, unnecessary work, special cases, and layers.
+- [author-proposal](author-proposal/SKILL.md): structure, checked examples, and review flow for `design/proposals/`.
+- [documentation](documentation/SKILL.md): guides, generated API reference, Hugo book, and landing-page revamps.
+- [repository-maintenance](repository-maintenance/SKILL.md): packages, pins, CI, releases, and catalog upkeep.
+- [create-pr](create-pr/SKILL.md) / [create-issue](create-issue/SKILL.md) / [fix-issue](fix-issue/SKILL.md): PR, issue, and issue-to-close workflows.
+- [bug-bash](bug-bash/SKILL.md) / [perf-bash](perf-bash/SKILL.md) / [add-benchmark](add-benchmark/SKILL.md) / [ci-time](ci-time/SKILL.md): bug-bash, perf-bash, benchmarks, and 10-minute CI budget workflows.
 
 ## Maintain the catalog
 
@@ -21,4 +17,3 @@ probe-fix-file and measure-fix-record workflows.
 - Keep common tracing in `manuscript-change`, design taste in `language-design`, and durable lessons in `design/wiki/` through its "Record durable lessons" section. Link to specifications instead of copying them.
 - Keep `agents/openai.yaml`, both discovery links, and the AGENTS.md routing table aligned.
 - Check Markdown targets, frontmatter, metadata, and symlinks after catalog edits. Search for removed names. Regenerate changed third-party notices with `make licenses`; verify with `make licenses-check`.
-

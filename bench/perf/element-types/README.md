@@ -71,3 +71,21 @@ Callgrind, 200k records with a `String` field, 1000 distinct keys, `sorted` incl
 
 - `Deque` of records (1.0 to 1.3x between runs): `grow` is 25M of 84M instructions per 1M pushes and nothing runs in the runtime; a list range-move primitive would save about 10% wall at most.
 - A runtime merge sort that alternates between the list and its scratch buffer, with no copy back per level: instructions 225M to 161M at 200k records but wall time at 1M stayed within noise; the generated sort is the real fix.
+
+## 2026-11-29: Linux x86_64
+
+### Change: a borrowed map entry is read where the map holds it
+
+`m[k]` lowered to `msrt_map_get`, which clones the value into a slot, whatever the use. A receiver (`m[k].append(x)`, `m[k].length()`) or a field read (`m[k].total`) paid a full copy of the entry each time, so appending to a `Map[K, List[V]]` group was quadratic. A borrowed read now probes the entry's address (`msrt_map_get_ptr`) and views it; an owned read still copies. Min of 7 runs, microseconds, against the same Rust binary:
+
+| case | before | after | rust |
+| --- | ---: | ---: | ---: |
+| map-records | 61,154 | 27,315 | 33,988 |
+| map-groups | 190,639 | 79,887 | 107,349 |
+| nested-generics | 1,613,849 | 28,942 | 55,918 |
+
+The suite under callgrind: no program slower; `objgraph` 9.5% fewer instructions.
+
+### Open gaps
+
+- `optional-records` (12x), `result-records` (12x), `generic-stack` (1.7x) and `deque-records` (2.6x) are slower than the 2026-11-12 table; under investigation.

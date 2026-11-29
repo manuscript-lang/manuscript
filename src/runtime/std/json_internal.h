@@ -32,6 +32,9 @@ MS_NODISCARD bool json_buffer_append(JsonBuffer *buffer, MsSpan bytes);
 MS_NODISCARD bool json_buffer_push(JsonBuffer *buffer, uint8_t byte);
 MS_NODISCARD bool json_buffer_fill(JsonBuffer *buffer, uint8_t byte, size_t count);
 void json_buffer_free(JsonBuffer *buffer);
+/* The first index at or after `from` of a quote, a backslash or a control character, eight bytes per step; false
+ * when there is none. */
+bool json_find_special(MsSpan text, size_t from, size_t *at);
 
 /* ---- parse events ---- */
 
@@ -85,14 +88,5 @@ void json_explain(MsSpan text, JsonStop stop, MsString *out);
 
 /* Whether `text` is exactly one JSON number. */
 bool json_number_valid(MsSpan text);
-
-/* ---- the writer ---- */
-
-typedef struct JsonWriter JsonWriter;
-
-void json_writer_item(JsonWriter *writer);
-void json_writer_key(JsonWriter *writer, MsSpan name);
-void json_writer_begin(JsonWriter *writer, bool is_array);
-void json_writer_end(JsonWriter *writer, bool is_array);
 
 #endif

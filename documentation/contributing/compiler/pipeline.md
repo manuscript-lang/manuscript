@@ -9,15 +9,16 @@ Use this map to locate the stage responsible for a compiler bug. A rejected vali
 
 ## Passes
 
-| Pass | Crate | Decides | Writes |
+| Pass | Layer | Decides | Writes |
 | --- | --- | --- | --- |
 | Resolve modules | `compiler/project` | Module identity, cycles, overlays | Module graph in dependency order |
 | Parse | `compiler/syntax` | Layout, structure, positions | Syntax tree, strict or recovered |
-| Check | `compiler/check` | Symbols, types, bounds, implementations, flow, captures, cleanup, effects, ownership | Typed HIR and diagnostics |
+| Native signatures | `compiler/natives` | Embedded `@borrows`/`@keeps`/`@leaf`/`@checks` native metadata | Native roles and signatures |
+| Check | `compiler/check` | Symbols, types, bounds, implementations, flow, captures, cleanup, effects | Typed HIR and diagnostics |
 | Ownership | `compiler/own` | Moves, borrows, `var` modes, drops | Facts lowering reads |
 | Lower | `compiler/lower` | Evaluation order, exit cleanup, defaults, call shape | MIR |
 | Optimize and verify | `compiler/mir`, `compiler/opt` | Inlining, copy elimination, range facts, verification | Optimized MIR |
-| Generate code | `compiler/emit` | LLVM IR, line tables | Object file |
+| Generate code | `compiler/emit`, `compiler/emit_cl` | LLVM IR (Release) or Cranelift (Debug), line tables | Object file |
 | Link | `compiler/link` | Runtime archive and C library stubs | Native executable |
 
 Consumers go through the checker's public API (the HIR and its ownership facts), so storage can change freely. The [architecture guide](../architecture.md) records the layers and their order.

@@ -487,7 +487,7 @@ fn normalize_core(windows Bool, text String) String {
 }
 
 // The final extension of a basename that holds no slash: a leading dot alone and `..`
-// have null.
+// have none.
 fn extension_of_base(base String) String {
 	dot := base.last_index_of(".")
 	if dot == null { return "" }
@@ -961,7 +961,7 @@ export fn basename_without(path, suffix String) String {
 	return basename_without_in(host_windows(), path, suffix)
 }
 
-// Returns the directory portion of a path, or `.` when it has null.
+// Returns the directory portion of a path, or `.` when it has none.
 export fn dirname(path String) String {
 	return dirname_in(host_windows(), path)
 }

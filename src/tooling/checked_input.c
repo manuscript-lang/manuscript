@@ -87,7 +87,7 @@ void ms_require_main(MsArena *arena, const MsCheckProgram *program, uint32_t ent
     return;
   }
   MsPos pos = {.line = 1, .column = 1};
-  MsSpan problem = ms_span_of_text("no main function is declared, so add 'fn main() Void { ... }' with an indented body");
+  MsSpan problem = ms_span_of_text("no main function is declared, so add 'fn main() Void { ... }'");
   if (found != NULL) {
     problem = main_problem(arena, program, &program->symbols.ptr[*found], &pos);
     if (problem.len == 0) {
@@ -120,7 +120,7 @@ bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan 
     ms_names_init(&checked->names);
   }
   MsLoadOptions load = *extra;
-  load.tests = target == MS_INPUT_TESTS;
+  load.tests = load.tests || target == MS_INPUT_TESTS;
   ms_project_load(arena, &checked->names, filename, &load, &checked->graph);
   const MsGraph *graph = &checked->graph;
   if (target == MS_INPUT_PROGRAM && graph->project_root.len > 0 && graph->library && graph->diagnostic_count == 0) {

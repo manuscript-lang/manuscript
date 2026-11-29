@@ -7,7 +7,7 @@
 * Authors: [name](https://github.com/login)
 * Implementation: PR links, or "not yet implemented"
 * Issue: *if applicable* #NNNN
-* Supersedes / Extracted from: *if applicable* [other-proposal](other-proposal.md)
+* Supersedes / Extracted from: *if applicable* `<other-proposal.md>`
 * Direction: *if applicable* quote the owner decision that constrains this design, with its date
 
 ## Summary

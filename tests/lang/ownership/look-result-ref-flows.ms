@@ -46,9 +46,9 @@ fn main() Void {
 // expect-stdout: ok(abc)
 // expect-stdout: ok(de)
 // expect-stdout: ok(de)
-// expect-stdout: error(Error(details: Map(), kind: none, message: out of range))
+// expect-stdout: error(Error(details: Map(), kind: null, message: out of range))
 // expect-stdout: true
 // expect-stdout: de
 // expect-stdout: ok(3)
-// expect-stdout: error(Error(details: Map(), kind: none, message: out of range))
+// expect-stdout: error(Error(details: Map(), kind: null, message: out of range))
 // expect-stdout: abc

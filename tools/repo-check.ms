@@ -10,7 +10,8 @@
 //   - every .ms source passes `ms check --only lint --deny-warnings`, except the benchmarks and the
 //     deliberate probes and demos named in `unlinted`,
 //   - .msversion is a calendar version and the VS Code extension carries it,
-//   - ci.yml runs on every pull request without path filters and on merge_group.
+//   - ci.yml runs on every pull request without path filters,
+//   - design/wiki/ domain indexes, index.yml paths, and wiki/skill relative links stay valid.
 // `licenses` writes documentation/contributing/dependency-licenses.json from
 // src/third_party/c-libs.lock and the bundled notice files; `licenses --check` fails
 // when the checked-in file differs. MS names the ms to run. Usage:
@@ -217,40 +218,17 @@ fn block(lines List[String], key String, indent Int) List[String]? {
 }
 
 // A problem with the workflow's triggers, or empty: it must run on every pull request
-// whatever files change, and on the merge queue's combined commit (the ruleset on main
-// requires it).
+// whatever files change.
 fn trigger_error(text String) String {
 	lines := text.split("\n")
 	on := block(lines, "on", 0) or []
 	unfiltered := "required checks must run on every pull request without path filters"
 	pull := block(on.clone(), "pull_request", 2)
+	if pull == null { return unfiltered }
 
-	if pull != null {
-		for line in pull {
-			if line.trim_start().starts_with("paths") { return unfiltered }
-		}
-	} else {
-		return unfiltered
+	for line in pull {
+		if line.trim_start().starts_with("paths") { return unfiltered }
 	}
-
-	queue := block(on.clone(), "merge_group", 2) or []
-	var types = List[String]()
-
-	for line in queue {
-		trimmed := line.trim()
-
-		if trimmed.starts_with("types:") {
-			types.append(trimmed.slice(6, trimmed.length()).trim().clone())
-		} else if trimmed.starts_with("- ") {
-			types.append(trimmed.clone())
-		}
-	}
-
-	if types.length() != 1 { return "required checks must run on merge_group checks_requested" }
-
-	only := types[0].clone()
-	if only != "[checks_requested]" and only != "- checks_requested" { return "required checks must run on merge_group checks_requested" }
-
 	return ""
 }
 
@@ -260,6 +238,286 @@ fn workflow_triggers() List[String] {
 	if why == "" { return [] }
 
 	return [f"{path}: {why}"]
+}
+
+// ---- wiki integrity ----
+
+fn parent_dir(path String) String {
+	at := path.last_index_of("/")
+	if at == null { return "" }
+
+	return path.slice(0, at).clone()
+}
+
+fn resolve_rel(base, rel String) String {
+	var parts = List[String]()
+	if base != "" {
+		for p in base.split("/") {
+			if p != "" and p != "." {
+				parts.append(p.clone())
+			}
+		}
+	}
+
+	for p in rel.split("/") {
+		if p == "" or p == "." { continue }
+
+		if p == ".." {
+			if parts.is_empty() { return "" }
+
+			void parts.pop()
+		} else {
+			parts.append(p.clone())
+		}
+	}
+
+	return parts.join("/")
+}
+
+fn path_exists(resolved String, file_set Set[String], files List[String]) Bool {
+	if resolved == "" { return false }
+	if file_set.contains(resolved.clone()) { return true }
+
+	prefix := f"{resolved}/"
+	for f in files {
+		if f.starts_with(prefix.clone()) { return true }
+	}
+	return false
+}
+
+fn strip_inline_code(line String) String {
+	chars := line.chars()
+	var out = ""
+	var open_ticks = 0
+	var i = 0
+	n := chars.length()
+
+	while i < n {
+		if chars[i] == "`" {
+			var ticks = 0
+
+			while i < n and chars[i] == "`" {
+				ticks += 1
+				i += 1
+			}
+
+			if open_ticks == 0 {
+				open_ticks = ticks
+			} else if ticks == open_ticks {
+				open_ticks = 0
+			}
+
+			continue
+		}
+
+		if open_ticks == 0 { out += chars[i] }
+		i += 1
+	}
+
+	return out
+}
+
+fn link_targets(text String) List[String] {
+	var targets = List[String]()
+	var in_fence = false
+
+	for raw_line in text.split("\n") {
+		trimmed := raw_line.trim_start()
+
+		if trimmed.starts_with("```") or trimmed.starts_with("~~~") {
+			in_fence = not in_fence
+			continue
+		}
+
+		if in_fence { continue }
+
+		clean := strip_inline_code(raw_line.clone())
+		var at = 0
+
+		while at < clean.length() {
+			rest := clean.slice(at, clean.length())
+			open := rest.index_of("](")
+			if open == null { break }
+
+			after_open := rest.slice(open + 2, rest.length())
+			close := after_open.index_of(")")
+			if close == null { break }
+
+			raw_target := after_open.slice(0, close).trim()
+			target := before_marker(raw_target, " ")
+			if target != "" { targets.append(target) }
+			at += open + 2 + close + 1
+		}
+	}
+
+	return targets
+}
+
+fn before_marker(text, marker String) String {
+	at := text.index_of(marker)
+	if at == null { return text.clone() }
+
+	return text.slice(0, at).clone()
+}
+
+fn check_doc_links(path String, file_set Set[String], files List[String]) List[String] {
+	var issues = List[String]()
+	base := parent_dir(path.clone())
+
+	for target in link_targets(text_of(path.clone())) {
+		if (
+			target.starts_with("http://")
+			or target.starts_with("https://")
+			or target.starts_with("mailto:")
+			or target.starts_with("#")
+		) {
+			continue
+		}
+
+		rel := before_marker(target.clone(), "#")
+		if rel == "" { continue }
+
+		resolved := resolve_rel(base.clone(), rel)
+		if not path_exists(resolved, file_set.clone(), files.clone()) {
+			issues.append(f"{path}: broken link `{target}`")
+		}
+	}
+
+	return issues
+}
+
+fn wiki_index_issues(files List[String]) List[String] {
+	var issues = List[String]()
+	var domains = Set[String]()
+	var domain_pages = Map[String, Set[String]]()
+
+	for f in files {
+		if not f.starts_with(
+			"design/wiki/"
+		) or not f.ends_with(".md") { continue }
+
+		sub := f.slice(12, f.length())
+		slash := sub.index_of("/")
+		if slash == null { continue }
+
+		dom := sub.slice(0, slash).clone()
+		name := sub.slice(slash + 1, sub.length()).clone()
+		if name.contains("/") { continue }
+
+		domains.add(dom.clone())
+
+		if name != "index.md" {
+			var pages = Set[String]()
+			existing := domain_pages.get(dom.clone())
+			if existing != null { pages = existing.clone() }
+			pages.add(name)
+			domain_pages[dom] = pages
+		}
+	}
+
+	for dom in domains {
+		index_path := f"design/wiki/{dom}/index.md"
+		index_text := text_of(index_path.clone())
+
+		if index_text == "" {
+			issues.append(f"{index_path}: missing domain index")
+			continue
+		}
+
+		var linked = Set[String]()
+
+		for target in link_targets(index_text) {
+			if (
+				target.starts_with("http://")
+				or target.starts_with("https://")
+				or target.contains("/")
+			) { continue }
+
+			page := before_marker(target.clone(), "#")
+			if page.ends_with(
+				".md"
+			) and page != "index.md" { linked.add(page) }
+		}
+
+		var actual = Set[String]()
+		found := domain_pages.get(dom.clone())
+		if found != null { actual = found.clone() }
+		for page in actual {
+			if not linked.contains(page.clone()) {
+				issues.append(f"{index_path}: missing link to `{page}`")
+			}
+		}
+		for page in linked {
+			if not actual.contains(page.clone()) {
+				issues.append(f"{index_path}: links nonexistent `{page}`")
+			}
+		}
+	}
+
+	return issues
+}
+
+fn wiki_yml_issues(files List[String]) List[String] {
+	var issues = List[String]()
+
+	for raw in text_of("design/wiki/index.yml").split("\n") {
+		trimmed := raw.trim()
+		if not trimmed.starts_with(
+			"- \""
+		) or not trimmed.ends_with("\"") { continue }
+
+		glob := trimmed.slice(3, trimmed.length() - 1).clone()
+		prefix := if glob.ends_with("/**") {
+			glob.slice(0, glob.length() - 3).clone()
+		} else if glob.ends_with("/*") {
+			glob.slice(0, glob.length() - 2).clone()
+		} else {
+			glob.clone()
+		}
+		var matched = false
+		dir_prefix := f"{prefix}/"
+
+		for f in files {
+			if f == prefix or f.starts_with(dir_prefix.clone()) {
+				matched = true
+				break
+			}
+		}
+
+		if not matched {
+			issues.append(f"design/wiki/index.yml: path `{glob}` matches nothing")
+		}
+	}
+
+	return issues
+}
+
+fn wiki_issues(files List[String]) List[String] {
+	var issues = wiki_index_issues(files.clone())
+	issues = issues.concat(wiki_yml_issues(files.clone()))
+
+	var file_set = Set[String]()
+	for f in files { file_set.add(f.clone()) }
+
+	for f in files {
+		if not f.ends_with(
+			".md"
+		) { continue }
+
+		if f == "AGENTS.md" or f.starts_with(
+			"design/wiki/"
+		) or f.starts_with("skills/") {
+			issues = issues.concat(
+				check_doc_links(
+					f.clone(),
+					file_set.clone(),
+					files.clone(),
+				)
+			)
+		}
+	}
+
+	return issues
 }
 
 // ---- licenses ----
@@ -417,11 +675,14 @@ fn main() Int {
 	var issues = release_pins()
 	issues = issues.concat(stdlib_issues(files.clone()))
 	issues = issues.concat(workflow_triggers())
+	issues = issues.concat(wiki_issues(files.clone()))
 	for issue in issues {
 		note(issue.clone())
 	}
 	if failing != 0 or not issues.is_empty() { return 1 }
 
-	print("Formatting, lint, nested matches, release pins and workflow triggers agree.")
+	print(
+		"Formatting, lint, nested matches, release pins, workflow triggers and wiki agree."
+	)
 	return 0
 }

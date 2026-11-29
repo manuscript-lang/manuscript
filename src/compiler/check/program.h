@@ -27,10 +27,9 @@ typedef enum MsSymbolKind { MS_SYMBOL_TYPE, MS_SYMBOL_FN, MS_SYMBOL_ALIAS } MsSy
 
 /* What a declaration binds to. */
 typedef enum MsNativeKind {
-  MS_NATIVE_SOURCE,   /* a source body */
-  MS_NATIVE_CONTRACT, /* an interface operation */
-  MS_NATIVE_EXTERN,   /* an `extern fn`: a runtime symbol */
-  MS_NATIVE_BUILTIN   /* a bodiless standard declaration the compiler lowers */
+  MS_NATIVE_SOURCE,  /* a source body */
+  MS_NATIVE_EXTERN,  /* an `extern fn`: a runtime symbol */
+  MS_NATIVE_BUILTIN  /* a bodiless standard declaration the compiler lowers */
 } MsNativeKind;
 
 typedef struct MsSymbol {
@@ -170,7 +169,6 @@ typedef struct MsCheckProgram {
   MsPendingDefaultList pending_defaults;
   uint8_t stage;       /* the MsCheckStage the driver is in; stamps what is reported next */
   uint32_t serial; /* counter behind unique symbol ids */
-  bool check_std; /* the bundled standard modules report their diagnostics too */
   const struct MsStdCache *std_cache; /* parsed bundled modules to reuse, or NULL: names then layer over its names */
   bool all_std;   /* load every bundled standard module, not only the imported ones (`ms check --std`) */
   bool lazy_std;  /* standard bodies are checked only once reached (lazy_std.c) */

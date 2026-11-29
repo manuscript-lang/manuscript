@@ -38,9 +38,7 @@ tree or line count alone does not establish simpler behavior.
 - Compare language/API alternatives with small source examples and fewer rules
   to remember. Use [language-design](../language-design/SKILL.md)
   for current choices, flat control flow, and generated-code performance goals.
-- Simplify an example's scenario before adding helpers or types. Follow
-  [documentation](../documentation/SKILL.md) for authoring and
-  [documentation](../documentation/SKILL.md) for a broad redesign.
+- Simplify an example's scenario before adding helpers or types. Follow [documentation](../documentation/SKILL.md).
 
 For a broad restructure, new representation, layer, or pass, follow the proposal
 and independent skeptical review requirement in

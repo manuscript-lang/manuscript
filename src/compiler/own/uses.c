@@ -13,9 +13,16 @@
 #include "compiler/own/taken.h"
 #include "compiler/syntax/walk.h"
 
+typedef struct PlaceCand {
+  const MsExpr *expr;
+  uint32_t key;
+} PlaceCand;
+
+MS_LIST_DEFINE(PlaceCandList, place_cand_list, PlaceCand)
+
 typedef struct SeenModule {
   uint8_t *uses;
-  uint32_t *taken;
+  uint64_t *taken;
   size_t count;
 } SeenModule;
 
@@ -36,15 +43,11 @@ typedef struct Uses {
   const MsNames *names;
   MsParams params; /* the callable being marked */
   MsStmts body;
-  uint32_t moving; /* the parameters of the callable being marked that it owns, by index */
+  uint64_t moving; /* the parameters of the callable being marked that it owns, by index */
   MsBindingList cand_locals, cand_nodes; /* `x := y` binds of a local `y` that nothing has read or assigned since */
   MsBindingList swapped; /* the reads that bind a local assigned while the binding lives (`old := a; a = b`) */
-  const MsExpr *cand_places[16]; /* `x := a.f` binds of a field place that nothing has read or assigned since */
-  uint32_t cand_keys[16]; /* the local each candidate place's bind names */
-  uint32_t ncand_places;
-  const MsExpr *pending_places[16]; /* binds whose place was assigned: swapped once the bound name is read again */
-  uint32_t pending_keys[16];
-  uint32_t npending;
+  PlaceCandList cand_places; /* `x := a.f` binds of a field place that nothing has read or assigned since */
+  PlaceCandList pending_places; /* binds whose place was assigned: swapped once the bound name is read again */
   MsBindingList moved; /* the locals a name moves in the callable being marked */
   MsBindingList arms; /* the arms of the module's matches: what an arm binds is a view of the scrutinee */
   uint32_t assigned; /* the local the statement being marked assigns, or UINT32_MAX: its old value dies with the assignment */
@@ -72,8 +75,8 @@ static bool owned_name(const Uses *pass, const MsExpr *scrutinee) {
     return true;
   }
   const MsRef *ref = scrutinee->kind == MS_E_NAME ? ms_facts_ref(pass->facts, scrutinee->id) : NULL;
-  return ref != NULL && (ref->kind == MS_REF_LOCAL || (ref->kind == MS_REF_PARAM && ref->local < 32 &&
-                                                       (pass->moving >> ref->local & 1u) != 0));
+  return ref != NULL && (ref->kind == MS_REF_LOCAL || (ref->kind == MS_REF_PARAM && ref->local < 64 &&
+                                                       (pass->moving >> ref->local & UINT64_C(1)) != 0));
 }
 
 /* Whether `expr` reads a name an arm of a match binds: it views the scrutinee, which stays its owner. */
@@ -545,10 +548,9 @@ static uint32_t swap_key(const MsRef *ref) {
 static void note_swap_stmt(void *ctx, const MsStmt *stmt) {
   Uses *pass = ctx;
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
-    if (stmt->u.bind.value->kind == MS_E_MEMBER && place_root(pass, stmt->u.bind.value) &&
-        pass->ncand_places < sizeof pass->cand_places / sizeof pass->cand_places[0]) {
-      pass->cand_keys[pass->ncand_places] = swap_key(ms_facts_ref(pass->facts, stmt->u.bind.pattern->id));
-      pass->cand_places[pass->ncand_places++] = stmt->u.bind.value; /* `old := self.f; self.f = g` */
+    if (stmt->u.bind.value->kind == MS_E_MEMBER && place_root(pass, stmt->u.bind.value)) {
+      const uint32_t key = swap_key(ms_facts_ref(pass->facts, stmt->u.bind.pattern->id));
+      place_cand_list_push(&pass->cand_places, (PlaceCand){stmt->u.bind.value, key}); /* `old := self.f; self.f = g` */
       return;
     }
     const MsExpr *source_name = bound_local_source(pass, stmt->u.bind.value);
@@ -560,16 +562,11 @@ static void note_swap_stmt(void *ctx, const MsStmt *stmt) {
     return;
   }
   if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.member_target && !stmt->u.assign.has_compound) {
-    for (uint32_t at = 0; at < pass->ncand_places; at++) {
-      if (pass->cand_places[at] != NULL && same_place(pass, pass->cand_places[at], stmt->u.assign.target)) {
+    for (size_t at = 0; at < pass->cand_places.len; at++) {
+      if (pass->cand_places.ptr[at].expr != NULL && same_place(pass, pass->cand_places.ptr[at].expr, stmt->u.assign.target)) {
         /* The binding owns the value only if it is read after the assignment; a name dead by then keeps the borrow. */
-        if (pass->npending < sizeof pass->pending_places / sizeof pass->pending_places[0]) {
-          pass->pending_places[pass->npending] = pass->cand_places[at];
-          pass->pending_keys[pass->npending++] = pass->cand_keys[at];
-        } else {
-          ms_binding_list_push(&pass->swapped, pass->cand_places[at]->id);
-        }
-        pass->cand_places[at] = NULL;
+        place_cand_list_push(&pass->pending_places, pass->cand_places.ptr[at]);
+        pass->cand_places.ptr[at].expr = NULL;
       }
     }
     return;
@@ -588,16 +585,17 @@ static void note_swap_stmt(void *ctx, const MsStmt *stmt) {
 
 static void note_swap_expr(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
-  for (uint32_t at = 0; expr->kind == MS_E_MEMBER && at < pass->ncand_places; at++) {
-    if (pass->cand_places[at] != NULL && pass->cand_places[at] != expr && same_place(pass, pass->cand_places[at], expr)) {
-      pass->cand_places[at] = NULL; /* read again before any assignment */
+  for (size_t at = 0; expr->kind == MS_E_MEMBER && at < pass->cand_places.len; at++) {
+    if (pass->cand_places.ptr[at].expr != NULL && pass->cand_places.ptr[at].expr != expr &&
+        same_place(pass, pass->cand_places.ptr[at].expr, expr)) {
+      pass->cand_places.ptr[at].expr = NULL; /* read again before any assignment */
     }
   }
   const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(pass->facts, expr->id) : NULL;
-  for (uint32_t at = 0; swap_key(ref) != UINT32_MAX && at < pass->npending; at++) {
-    if (pass->pending_places[at] != NULL && pass->pending_keys[at] == swap_key(ref)) {
-      ms_binding_list_push(&pass->swapped, pass->pending_places[at]->id);
-      pass->pending_places[at] = NULL;
+  for (size_t at = 0; swap_key(ref) != UINT32_MAX && at < pass->pending_places.len; at++) {
+    if (pass->pending_places.ptr[at].expr != NULL && pass->pending_places.ptr[at].key == swap_key(ref)) {
+      ms_binding_list_push(&pass->swapped, pass->pending_places.ptr[at].expr->id);
+      pass->pending_places.ptr[at].expr = NULL;
     }
   }
   for (size_t index = 0; swap_key(ref) != UINT32_MAX && index < pass->cand_locals.len; index++) {
@@ -719,7 +717,7 @@ static void note_changed_input(void *ctx, const MsExpr *expr) {
     if (fact != NULL && (fact->callee.kind == MS_REF_FUNCTION || fact->callee.kind == MS_REF_METHOD)) {
       const uint32_t module = fact->callee.decl.module;
       const uint32_t node = fact->callee.decl.node;
-      const uint32_t before = module < seen->count && node < seen->modules[module].count ? seen->modules[module].taken[node] : 0;
+      const uint64_t before = module < seen->count && node < seen->modules[module].count ? seen->modules[module].taken[node] : 0;
       changed = before != ms_own_taken_mask(pass->program, module, node);
     }
   }
@@ -747,13 +745,13 @@ static void mark_callable(Uses *pass, MsParams params, MsStmts body, bool consum
   pass->cand_locals.len = 0;
   pass->cand_nodes.len = 0;
   pass->swapped.len = 0;
-  pass->ncand_places = 0;
-  pass->npending = 0;
-  pass->moving = consuming ? 1u : 0u; /* the receiver of a consuming method is parameter 0 */
+  pass->cand_places.len = 0;
+  pass->pending_places.len = 0;
+  pass->moving = consuming ? UINT64_C(1) : 0; /* the receiver of a consuming method is parameter 0 */
   for (uint32_t at = 0; at < params.len; at++) {
     const MsRef *ref = ms_facts_ref(pass->facts, params.ptr[at]->id);
-    if (params.ptr[at]->moving && ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 32) {
-      pass->moving |= UINT32_C(1) << ref->local;
+    if (params.ptr[at]->moving && ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 64) {
+      pass->moving |= UINT64_C(1) << ref->local;
     }
   }
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = collect_views, .expr = borrow_expr}, params, body);
@@ -802,6 +800,8 @@ static void run_uses(MsCheckProgram *program, bool report, const MsUsesSeen *see
     ms_binding_list_free(&pass.cand_locals);
     ms_binding_list_free(&pass.cand_nodes);
     ms_binding_list_free(&pass.swapped);
+    place_cand_list_free(&pass.cand_places);
+    place_cand_list_free(&pass.pending_places);
   }
   ms_class_free(&classes);
 }

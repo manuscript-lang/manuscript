@@ -6,6 +6,43 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-11-29, a clone of a string literal is the literal (on `4aa39017`)
+
+Release `ms` from `4aa39017` with and without the change, same 4 vCPU VM. A literal's bytes are static, so `msrt_string_clone` of one returned the same two words after a call and a copy count; lower-ops now uses the literal directly. Callgrind instructions on 4 MB inputs, wall time of 21 alternating runs (min / median, ms):
+
+| program | instructions before | after | wall before | after |
+|---|---:|---:|---:|---:|
+| exprparse | 7,947 M | 7,415 M (-6.7%) | 684 / 801 | 633 / 693 |
+| element-types `result-records` (5M calls) | | | 56.3 ms | 41.1 ms (Rust 4.7) |
+
+The other 22 programs move by less than 1% except wordfreq (+5.4% instructions, wall 174 / 222 both): LLVM spills the word start in the scan loop, a register-allocation shift with no wall change.
+
+### 2026-11-29, `List.replace` of a plain value runs in line (on `4aa39017`)
+
+`replace` always called `msrt_list_replace`, while `set` and `swap` of plain values already ran in line. `Deque` and `Queue` move every value with `replace` (`pop_front`, `grow`). It now checks the index with the runtime's fault, reads the old element and stores the new one in line for elements that own nothing. Callgrind: a 300k-push `Deque[Job]` loop 34.0 M to 24.9 M instructions; element-types `deque-records` 58.7 to 48.7 ms (Rust 23.6, min of 7). Suite: graph -1.5%, the other 22 programs within 0.1%.
+
+### 2026-11-29, stack cells keep register slots apart from address-taken ones (on `70e3de58`)
+
+Release `ms` from `70e3de58` with and without the change, same 4 vCPU VM. Slots that never live together share one stack cell; a slot only read and written at fixed offsets (which LLVM keeps in registers) could share a cell with one whose address is data (an inline string's bytes), and then every store to it stayed. The inlined `==` of two strings stored both strings' words on every compare. Callgrind instructions on 4 MB inputs (whole run for programs without input), and wall time of 21 alternating runs (min / median, ms):
+
+| program | instructions before | after | wall before | after | Rust |
+|---|---:|---:|---:|---:|---:|
+| wordfreq | 249.7 M | 185.3 M (-25.8%) | 201 / 249 | 167 / 201 | 185 / 198 |
+| lz | 632.5 M | 610.4 M (-3.5%) | 131 / 151 | 125 / 153 | |
+| concat | 44.4 M | 42.6 M (-4.0%) | | | |
+| hashing | 1,094 M | 1,078 M (-1.5%) | 149 / 175 | 148 / 169 | |
+| exprparse | 8,047 M | 7,947 M (-1.2%) | | | |
+
+The other 18 programs move by less than 1% (largest rise pargroup +0.8%, a threaded program whose wall time is unchanged at 19 ms).
+
+### 2026-11-29, `main` skips freeing every plain local at exit, not only the last (on `b972aa20`)
+
+Release `ms` from `b972aa20` with and without the change, same 4 vCPU VM, min of 5, wall time in ms with page faults. The exit pass gated only the last drop on `main`'s return path: a `take` out of a local's slot stopped its scan, so with two locals the first one (objgraph's million-node list) was still freed recursively before the process exited.
+
+| program | before | after | Rust |
+|---|---:|---:|---:|
+| objgraph | 430 ms, 34.6k faults | 349 ms, 13.1k faults | 419 ms, 11.0k faults |
+
 ### 2026-11-26, per-function MIR passes on every core (on `98dcbd11`)
 
 Release `ms` with and without the change, same 4 vCPU VM, wall time of `ms build`. The generated 123k-line project of `bench/perf/tools/compile_time_project.ms` (40 packages, 25 files, 10 functions) and `tools/conform-run.ms` (384 lines plus the standard library it reaches). `ms build --emit mir --opt` of the project, pinned to one core with `taskset`, against four cores: 4.8 s against 3.9 s; the optimized MIR is byte-identical on one and four cores.
@@ -261,11 +298,11 @@ Median of 7 runs with alternating order; linux/amd64, four cores, Go 1.24.7, rus
 | builtin_length | 100000000 | 0.00 | 0.32 | 0.35 | 0.33 | 0.00x | 0.00x | 0.00x |
 | for_list | 100000000 | 0.52 | 1.06 | 0.30 | 0.51 | 0.49x | 1.75x | 1.02x |
 
-Release builds use LLVM (bundled `opt`/`llc`, `-O3`). Manuscript is faster than Go on 7 of 10 rows (method_call and builtin_length fold to constants), ties on map_put_get and is slower on string_append (1.4x) and read_line (1.2x). Against Rust with overflow checks it is slower on string_append (3.8x: a call per append against an inlined push), read_line (1.9x) and generic_call (1.2x), and level or ahead elsewhere; for_list is level with checks on. Whole-program kernels: see [`../kernels/README.md`](../kernels/README.md) and [`../competence/README.md`](../competence/README.md).
+Release builds use LLVM (bundled `opt`/`llc`, `-O3`). Manuscript is faster than Go on 7 of 10 rows (method_call and builtin_length fold to constants), ties on map_put_get and is slower on string_append (1.4x) and read_line (1.2x). Against Rust with overflow checks it is slower on string_append (3.8x: a call per append against an inlined push), read_line (1.9x) and generic_call (1.2x), and level or ahead elsewhere; for_list is level with checks on. Whole-program kernels: historical `kernels/README.md` and `competence/README.md` in git history.
 
 ### 2026-11-03, refcount removal
 
-`bench_read_line` now reads `lines(stdin())`. Min of three 15-run passes per binary, `d34af765` against `d6052382`: every row within 1.13x, including `int_eq`, which touches no object, so the spread is the VM's noise. Table in [refcount-removal-2026-11-03.md](../refcount-removal-2026-11-03.md).
+`bench_read_line` now reads `lines(stdin())`. Min of three 15-run passes per binary, `d34af765` against `d6052382`: every row within 1.13x, including `int_eq`, which touches no object, so the spread is the VM's noise. Table in `refcount-removal-2026-11-03.md` (in git history).
 
 ## workloads
 
@@ -283,7 +320,7 @@ expected output and `samples.json` (raw nanoseconds and input/output/binary hash
 A failed suite leaves no final `table.txt`; a pending table is incomplete evidence.
 Run the regression tests with
 `python3 -m unittest discover -s bench/perf/workloads -p test_measure.py`.
-The [2026-10-29 validation controls](validation-2026-10-29.md) record the failure
+The historical `validation-2026-10-29.md` notes (in git history) record the failure
 reproductions, release settings and paired native samples. Historical results
 below retain their original measurement method; this validation fix makes no
 generated-program speedup claim.
@@ -330,7 +367,7 @@ Manuscript is faster than Go on 8 of 10 programs and level on the ciphers; Go is
 
 ### 2026-11-03, refcount removal
 
-The reference solutions were ported from the removed `read_line`/`flush` API to `lines(stdin())` and `flush().wait()`. Min of two rounds of 5 on `d34af765` (refcounts, streams redesign) against `d6052382` (no refcounts): the ten programs read 0.94x to 1.09x with the Go and Rust columns moving as much, so no regression beyond noise. Table in [refcount-removal-2026-11-03.md](../refcount-removal-2026-11-03.md).
+The reference solutions were ported from the removed `read_line`/`flush` API to `lines(stdin())` and `flush().wait()`. Min of two rounds of 5 on `d34af765` (refcounts, streams redesign) against `d6052382` (no refcounts): the ten programs read 0.94x to 1.09x with the Go and Rust columns moving as much, so no regression beyond noise. Table in `refcount-removal-2026-11-03.md` (in git history).
 
 ### 2026-11-07, suite rebuilt after the streams change
 
@@ -468,6 +505,23 @@ remain visible but do not produce ratios. These checks validate measurement
 accounting: the producers retain their existing nonzero-total observability
 guards, but do not emit per-operation checksums to prove equivalent results.
 The dated measurements below predate this accounting validation.
+
+### 2026-11-29 (`sort` in place of plain elements is compiled)
+
+Same machine and base as the entry below. `xs.sort(...)` called the runtime's merge sort, which calls the comparator through a pointer and checks for unwinding on every comparison; only `sorted(...)` went through `sortgen`. Now an in-place sort is the integer sort for an Int order and the generated driftsort otherwise; elements that own memory are sorted in a shadow that `msrt_list_sort_commit` copies back only when no comparator exited early (owned in-place case in [sort-shapes](sort-shapes/README.md)). Programs in the shape of `bench/perf/datastructures`, whole-process wall time in ms (min / median of 11 alternating runs) and callgrind instructions:
+
+| program | before | after |
+|---|---:|---:|
+| 1M random Ints, `xs.sort()` | 136 / 178 ms, 1,733 M | 27 / 34 ms, 91 M |
+| 300k records, `xs.sort((a, b) => a.key - b.key)` | 41 / 53 ms, 470 M | 25 / 29 ms, 145 M |
+
+### 2026-11-29 (`sorted()` of Ints is the integer sort)
+
+Revision `109651a9` with and without the change, Release build, same 4-CPU shared VM, best of 5 rotating trials. `List[Int].sorted()` compares with `Int.compare`, which lowers to `b2i(a > b) - b2i(a < b)`; `sortgen` could not evaluate the `b2i` and `isub`, so it compiled a comparator driftsort instead of the runtime's radix sort that `a < b` already got. Callgrind on 1M random Ints: 531 M instructions before, 91 M after.
+
+| operation | before | after | Go | Rust |
+|---|---:|---:|---:|---:|
+| list_sort_int | 46.8 | 12.2 | 331.2 | 28.6 |
 
 ### 2026-11-23 (List.swap of plain elements in line)
 
@@ -611,13 +665,27 @@ What bounds the remaining gaps (callgrind, instruction counts):
 
 ### 2026-11-03, refcount removal
 
-`632c42ba` (refcounts) against `d6052382` (no refcounts), min of 5 rotating trials: `bytes_append` 1.6 to 1.1 ns (0.69x), `list_sort_int` 0.89x, `string_build_split_join_replace` 1.12x, the rest within 5%. Table in [refcount-removal-2026-11-03.md](../refcount-removal-2026-11-03.md).
+`632c42ba` (refcounts) against `d6052382` (no refcounts), min of 5 rotating trials: `bytes_append` 1.6 to 1.1 ns (0.69x), `list_sort_int` 0.89x, `string_build_split_join_replace` 1.12x, the rest within 5%. Table in `refcount-removal-2026-11-03.md` (in git history).
 
 ## json
 
 _Json parse and stringify against node. Run: `make perf GROUP=json`._
 
 `@std/json` `parse` and `stringify` against Node's `JSON.parse` and `JSON.stringify` on the standard documents (`twitter.json`, `canada.json`, `citm_catalog.json`) and a small RPC message. Both sides warm up, then take the median of at least five runs over one second. Throughput is MB of document per second; the last column is Node time over Manuscript time, so above 1.00x Manuscript is faster. Reproduce with `sh bench/perf/json/run.sh` (needs `node`); compare only runs from one machine.
+
+### 2026-11-29: the C writer scans eight bytes at a time and appends in line (on `742dee1d`)
+
+linux/amd64, four shared cores, Node v22.23.5, serde_json 1.x, `ms run bench/perf/tools/json_bench.ms`, MB/s. The C writer tested every byte of a string for an escape and sent every piece, a separator or a quote included, through a call into another file that reserved room. It now finds escapes with the scanner's own eight-byte search (`json_find_special`), appends in line while the reserved room lasts, and the shape walker checks the stack once per sixteen levels instead of at every value. Twitter stringify, 20 runs under callgrind: 368 M to 200 M instructions.
+
+| document | stringify before | after | serde_json | Node |
+|---|---:|---:|---:|---:|
+| small | 162 | 305 | 616 | 361 |
+| twitter | 435 | 964 | 1132 | 336 |
+| canada | 227 | 461 | 702 | 154 |
+| citm_catalog | 599 | 1338 | 2192 | 963 |
+| records | 155 | 328 | 801 | 279 |
+
+Parse rows are unchanged. What remains is the generic shape walker (`encode_here`) and float formatting on `records` and `canada`.
 
 ### main at c1b81215 (2026-10-25)
 
@@ -971,7 +1039,7 @@ Worker threads on tiny bodies (#1539): with free cores, two threads match or bea
 
 ### 2026-10-27: Rust baseline, equal cores
 
-`sh bench/perf/web/run.sh 4` on `90e401c4`, shared 4-CPU Linux VM, servers on 2 CPUs, load on the other 2. The earlier tables ran Manuscript on one worker against servers using both cores, which understated it by about 2x. Manuscript now runs two workers (`MS_THREADS`), and the hyper server in [`rust/`](rust) (two tokio workers, release with LTO) joins the comparison. Ranges cover both rounds.
+`sh bench/perf/web/run.sh 4` on `90e401c4`, shared 4-CPU Linux VM, servers on 2 CPUs, load on the other 2. The earlier tables ran Manuscript on one worker against servers using both cores, which understated it by about 2x. Manuscript now runs two workers (`MS_THREADS`), and the hyper server in [`web/rust/`](web/rust) (two tokio workers, release with LTO) joins the comparison. Ranges cover both rounds.
 
 | Measurement | Manuscript | hyper |
 | --- | ---: | ---: |
@@ -1029,7 +1097,7 @@ Two and four threads are at parity. One thread is about 10% slower on `/health` 
 
 ### 2026-11-03, refcount removal
 
-Same server source on the pre-change integration head `d34af765` and the no-refcount head `d6052382`, 5 s rounds: `/health` 157.6k/155.3k against 168.0k/174.2k req/s, `/io` 1,577/1,455 against 1,570/1,504, resident memory after load 93.5 MB against 89.4 MB, 2.54 system calls per request on both. No change beyond noise; the full tables, including the older `632c42ba` run, are in [refcount-removal-2026-11-03.md](../refcount-removal-2026-11-03.md).
+Same server source on the pre-change integration head `d34af765` and the no-refcount head `d6052382`, 5 s rounds: `/health` 157.6k/155.3k against 168.0k/174.2k req/s, `/io` 1,577/1,455 against 1,570/1,504, resident memory after load 93.5 MB against 89.4 MB, 2.54 system calls per request on both. No change beyond noise; the full tables, including the older `632c42ba` run, are in `refcount-removal-2026-11-03.md` (in git history).
 
 ### 2026-11-03, memory on the integration branch
 
@@ -1048,7 +1116,7 @@ Same server source on the pre-change integration head `d34af765` and the no-refc
 
 Revision `a460b7ef`, shared 4-CPU Linux VM, `/health` with 64 connections, 4 s, servers unpinned. Server CPU per request (user + system from `/proc/<pid>/stat`): Manuscript with 2 threads 15.1 µs (93k–104k req/s over two runs), hyper 12.3 µs (105k–114k req/s). System time is equal (about 8.5 µs); user time is 5.7 µs against 3.8 µs. The earlier 89k against 124k–143k came from a run where the servers shared cores with the load generator, and is not a stable gap.
 
-Resident memory after 64 `/io` connections, one serving thread: 8 MB after `/health`, 111 MB after `/io`, flat afterwards. Cause and rejected allocator changes: [wiki](../../../design/wiki/benchmarks-and-performance/freed-large-blocks-stay-resident-after-an-io-burst.md).
+Resident memory after 64 `/io` connections, one serving thread: 8 MB after `/health`, 111 MB after `/io`, flat afterwards (Rust-era large-block allocator cache and glibc `M_MMAP_THRESHOLD` notes at commit `48b25d38`).
 
 ### 2026-11-03, handler sweep and many connections
 
@@ -1106,7 +1174,7 @@ Still 2x behind Go: what remains is miniz_oxide's inflate (a raw, non-wrapping `
 
 Changes: `switch_away` called a non-blocking `epoll_wait` on every task switch while any task waited on a descriptor, so a batch of requests cost one `epoll_wait` each (`strace -c`: 16.9k `epoll_wait` for 16.2k requests; C: 393 for 25k). It now polls every 32 switches, and an empty queue still blocks in `reactor_wait`, which polls (1.5k for 23k requests). The request target's common case (no escapes, dot segments or doubled slashes) takes one pass and two allocations instead of eight. `Headers` shares its entries until written, so `HttpExchange.headers()` no longer copies every request header. `parse_request` starts with 32 header slots and retries with 256 only on a 431, instead of initializing 8 KiB per request.
 
-Still 1.4x behind C, all of it user time (3.1–3.7 µs against 0.5 µs). Callgrind with a small allocator reservation (the [wiki note](../../../design/wiki/benchmarks-and-performance/callgrind-needs-a-smaller-allocator-reservation.md)): 16k instructions per request, about 30 allocations (14% of instructions in `__rust_alloc` and `__rust_dealloc`), 18 `msrt_cleanup_push` calls per request (6%), one promise and one task per request, and three `String` clones for method, path and query. Those are the next cuts.
+Still 1.4x behind C, all of it user time (3.1–3.7 µs against 0.5 µs). Callgrind with a small allocator reservation: 16k instructions per request, about 30 allocations (14% of instructions in `__rust_alloc` and `__rust_dealloc`), 18 `msrt_cleanup_push` calls per request (6%), one promise and one task per request, and three `String` clones for method, path and query. Those are the next cuts.
 
 ### 2026-11-12, serving workers on every thread
 

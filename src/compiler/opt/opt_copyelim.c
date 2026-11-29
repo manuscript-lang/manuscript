@@ -408,11 +408,7 @@ static bool cpe_literal_copies(MsArena *arena, const MirModule *m, MirFunc *f) {
       }
     }
   }
-  for (uint32_t v = 1; v <= f->values.len; v++) {
-    if (copy_of[v] != MIR_NONE) {
-      mir_func_replace_uses(f, v, copy_of[v]);
-    }
-  }
+  cpe_apply_rename(f, copy_of, true);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     MirInstList *insts = &f->blocks.ptr[b].insts;
     size_t out = 0;

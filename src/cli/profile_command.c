@@ -234,9 +234,8 @@ static MsSpan read_text(MsArena *arena, MsSpan path, bool *found) {
 
 /* The bundle directory must not exist yet; it is created here. On failure `*why` says why. */
 static bool make_bundle_directory(Profile *profile, MsSpan *why) {
-  const MsSpan parent_of = ms_path_file_name(profile->output).len > 0 ? profile->output : profile->output;
   MsStrBuild parent = ms_strbuild_new();
-  ms_path_dir(parent_of, &parent);
+  ms_path_dir(profile->output, &parent);
   const bool parent_exists = ms_dir_exists(ms_strbuild_span(&parent));
   ms_strbuild_free(&parent);
   const char *cause = NULL;

@@ -14,8 +14,6 @@
 
 /* Reserves len bytes of zeroed address space; ms_sys_commit makes ranges of it usable. NULL on failure. */
 MS_NODISCARD void *ms_sys_map_anon(size_t len);
-/* Asks the OS to back a reservation with huge pages where it can (Linux only; a no-op elsewhere, #3710). */
-void ms_sys_prefer_huge_pages(void *p, size_t len);
 /* Reserves len bytes aligned to len (a power of two) for task stacks, without huge pages. NULL on failure. */
 MS_NODISCARD void *ms_sys_map_region(size_t len);
 /* Makes len bytes at p (inside a reservation) usable and zeroed. */
@@ -31,11 +29,7 @@ void ms_sys_unmap(void *p, size_t len);
 
 /* sys/{posix,windows}/heap.c: the C library's allocator, for blocks the size classes do not serve. */
 
-MS_NODISCARD void *ms_sys_malloc(size_t size);
 MS_NODISCARD void *ms_sys_realloc(void *ptr, size_t size);
-void ms_sys_free(void *ptr);
-/* The usable size of a block from ms_sys_malloc or ms_sys_realloc, which may exceed what was asked for. */
-size_t ms_sys_malloc_size(void *ptr);
 
 /* sys/{posix,windows}/clock.c */
 

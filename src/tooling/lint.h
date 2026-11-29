@@ -31,10 +31,13 @@ void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, MsLintFindin
 void ms_lint_nested_matches(const MsModule *tree, MsSpan file, MsLintFindingList *findings);
 
 /* The syntax-only findings of `source`, which need parsing and nothing else: nested matches. A `.md` source is
- * its ```ms, ```manuscript and ```text fences, each a module, or, when it declares nothing, the statements of a
+ * its ```ms and ```manuscript fences, each a module, or, when it declares nothing, the statements of a
  * function; code that does not parse is left to the checks that own it. A line `// manuscript:allow-nested-match
  * <reason>` before a match allows it. Positions are those of `source`. */
 void ms_lint_syntax(MsArena *arena, MsSpan file, MsSpan source, MsLintFindingList *findings);
+
+/* Whether the line before `line` (1-based) of `source` carries `// manuscript:allow-nested-match <reason>`. */
+bool ms_lint_nested_match_allowed(MsSpan source, size_t line);
 
 /* The position of byte `offset` in `source`: its line and column, both counted from 1. */
 MsPos ms_lint_pos_at(MsSpan source, size_t offset);

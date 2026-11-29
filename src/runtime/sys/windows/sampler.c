@@ -76,6 +76,9 @@ static void sampler_main(void *argument) {
 }
 
 bool ms_sys_sampler_start(uint32_t hz, MsSysSampleFn on_sample) {
+  if (hz == 0) {
+    return false;
+  }
   const uintptr_t process = GetCurrentProcess();
   if (DuplicateHandle(process, GetCurrentThread(), process, &target, 0, 0, DUPLICATE_SAME_ACCESS) == 0) {
     return false;

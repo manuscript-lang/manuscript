@@ -67,8 +67,7 @@ test "swap exchanges scalars, counting negative indexes from the end" {
 }
 
 type Point {
-	x Int
-	y Int
+	x, y Int
 }
 
 test "swap exchanges plain records and optional scalars in line" {
@@ -91,5 +90,19 @@ test "swap faults on an index outside the list and leaves the list unchanged" {
 	void expect_fault(() => numbers.swap(5, 0))?
 	expect_equal(numbers, [1, 2, 3])?
 }
+
+test "replace stores plain records and scalars in line, counting negative indexes from the end" {
+	var points = [Point(x: 1, y: 2), Point(x: 3, y: 4)]
+	expect_equal(points.replace(-1, Point(x: 5, y: 6)), Point(x: 3, y: 4))?
+	expect_equal(points.replace(0, Point(x: 7, y: 8)), Point(x: 1, y: 2))?
+	expect_equal(points, [Point(x: 7, y: 8), Point(x: 5, y: 6)])?
+}
+
+test "replace of a plain value faults on an index outside the list and leaves the list unchanged" {
+	var numbers = [1, 2, 3]
+	void expect_fault(() => void numbers.replace(3, 9))?
+	void expect_fault(() => void numbers.replace(-4, 9))?
+	expect_equal(numbers, [1, 2, 3])?
+}
 // expect-exit: 0
-// expect-tests: passed=9 failed=0
+// expect-tests: passed=11 failed=0

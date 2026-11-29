@@ -148,7 +148,14 @@ int64_t msstd_system_os(void) {
 uint8_t msstd_system_hostname(MsString *out, MsString *err) {
   char name[UV_MAXHOSTNAMESIZE];
   size_t size = sizeof name;
-  const int code = uv_os_gethostname(name, &size);
+  int code = uv_os_gethostname(name, &size);
+  if (code == UV_ENOBUFS) {
+    char *grown = ms_alloc(size);
+    code = uv_os_gethostname(grown, &size);
+    const uint8_t status = code < 0 ? fail_uv(code, err) : text_result(grown, out, err);
+    ms_free(grown);
+    return status;
+  }
   return code < 0 ? fail_uv(code, err) : text_result(name, out, err);
 }
 
@@ -193,7 +200,14 @@ uint8_t msstd_system_machine(MsString *out, MsString *err) {
 uint8_t msstd_system_home_directory(MsString *out, MsString *err) {
   char home[HOST_TEXT_CAPACITY];
   size_t size = sizeof home;
-  const int code = uv_os_homedir(home, &size);
+  int code = uv_os_homedir(home, &size);
+  if (code == UV_ENOBUFS) {
+    char *grown = ms_alloc(size);
+    code = uv_os_homedir(grown, &size);
+    const uint8_t status = code < 0 ? fail_uv(code, err) : text_result(grown, out, err);
+    ms_free(grown);
+    return status;
+  }
   return code < 0 ? fail_uv(code, err) : text_result(home, out, err);
 }
 

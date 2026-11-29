@@ -109,8 +109,6 @@ uint8_t msstd_math_remainder_wide(uint64_t high, uint64_t low, uint64_t divisor,
 double msstd_math_round(double v);
 /* ms-sig: msstd_math_round_to_even(v: f64) -> f64 @domain=number @end */
 double msstd_math_round_to_even(double v);
-/* ms-sig: msstd_math_sign(v: f64) -> f64 @domain=number @end */
-double msstd_math_sign(double v);
 /* ms-sig: msstd_math_sign_bit(value: f64) -> u8 @domain=number @end */
 uint8_t msstd_math_sign_bit(double value);
 /* ms-sig: msstd_math_sin(v: f64) -> f64 @domain=number @end */

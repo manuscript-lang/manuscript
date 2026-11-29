@@ -51,7 +51,6 @@ MS_MAP_DEFINE(MirDescMap, mir_desc_map, MirTy, MirRef, ms_hash_u32_key, ms_equal
 
 typedef struct MirData {
   MirDataSymList syms;
-  MirIdList globals;      /* symbol of each module global */
   MirIdList vtables;      /* symbol of each module vtable */
   MirUnitList units;      /* the unit blocks some function builds */
   MirIdList blobs;        /* by blob id: the symbol of the constant bytes, MIR_NONE when no function uses it */

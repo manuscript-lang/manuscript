@@ -63,6 +63,8 @@ fn count(program, out_file String, own_path Bool, shape String) Int {
 	if shape != "" { command.append(shape.clone()) }
 
 	if out := run("valgrind", command, RunOptions(timeout: seconds(600))).wait() {
+		if out.exit_code != 0 { return -1 }
+
 		// Valgrind prefixes each line with `==pid==`. A program that forks a child (the
 		// http-request guards) also reports the child's count, and the child exits
 		// first: the count wanted is the one of the process valgrind started, the first
@@ -146,7 +148,7 @@ fn main() Int {
 			RunOptions(timeout: seconds(600)),
 		).wait()
 
-		if built.is_error() {
+		if built.is_error() or built.get().exit_code != 0 {
 			say(f"fail: {name} did not build\n")
 			failures += 1
 			continue

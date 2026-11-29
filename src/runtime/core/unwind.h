@@ -38,7 +38,7 @@ _Static_assert(offsetof(MsTaskHdr, unwinding) == MS_HDR_UNWINDING, "ISOLATE_HDR_
 /* Everything of the unwind machinery that belongs to one task. */
 typedef struct MsUnwind {
   MsTaskHdr hdr;
-  uint64_t started;      /* promises this task has started: each takes the next number (ms_started_mark) */
+  uint64_t started;      /* promises this task has started: each takes the next number (ms_started_next) */
   uintptr_t stack_low;   /* bounds of the running stack segment, for frame walking (0: unknown) */
   uintptr_t stack_high;
   uintptr_t stack_chain; /* chain cell of the segment below, or 0 on the home segment */
@@ -67,8 +67,6 @@ bool ms_unwinding(void);
 
 /* ---- guards ---- */
 
-/* The number of promises the running task has started so far. A guard ends the promises numbered above the mark it took. */
-uint64_t ms_started_mark(void);
 /* The number for a promise starting now. */
 uint64_t ms_started_next(void);
 

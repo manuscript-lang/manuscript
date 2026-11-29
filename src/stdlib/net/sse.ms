@@ -17,7 +17,7 @@ export type SseEvent {
 	// never set one.
 	id String?
 	// The latest valid `retry:` reconnection time in milliseconds sent up to this
-	// event, or null if the stream sent null.
+	// event, or null if the stream sent none.
 	retry Int?
 }
 
@@ -55,7 +55,7 @@ type Decoder {
 	data List[String]
 	// Internal: True after `finish`.
 	closed Bool
-	// The latest valid `retry:` value in milliseconds, or null if the stream sent null.
+	// The latest valid `retry:` value in milliseconds, or null if the stream sent none.
 	retry_ms Int?
 	// Internal: the last event ID, which persists across events.
 	last_id String?
@@ -196,7 +196,6 @@ event ends cleanly; otherwise the final read fails with `EBADMSG` and the unfini
 dispatched. A malformed line or an exceeded limit fails the read, and the failure is final. Supplied limits
 must be positive, otherwise the first read fails with `EINVAL`. Closing the result closes `input`.
 */
-// ms: effect std.net.connect
 export fn sse_events(
 	move input ReadStream[Bytes],
 	limits SseLimits = SseLimits(),
@@ -296,7 +295,6 @@ fn end_line(
 
 	decoder.open_block = true
 	decoder.apply(line)
-	return ok()
 }
 
 // The value after the colon, skipping one leading space when `spaced`.

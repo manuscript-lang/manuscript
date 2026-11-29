@@ -13,8 +13,6 @@ const char *ms_ty_kind_name(MsTyKind kind) {
     return "primitive";
   case MS_TY_INVALID:
     return "invalid";
-  case MS_TY_INFERRED:
-    return "inferred";
   case MS_TY_VARIABLE:
     return "variable";
   case MS_TY_TYPE:
@@ -34,7 +32,7 @@ const char *ms_ty_kind_name(MsTyKind kind) {
 void ms_tys_init(MsTyTable *table) {
   *table = (MsTyTable){0};
   ms_names_init(&table->keys);
-  ms_ty_row_list_push(&table->rows, (MsTyRow){.kind = MS_TY_INVALID, .open = false});
+  ms_ty_row_list_push(&table->rows, (MsTyRow){.kind = MS_TY_INVALID, .open = false, .has_invalid = true});
   ms_ty_variable_list_push(&table->variables, (MsTyVariable){0});
 }
 
@@ -92,9 +90,27 @@ static bool is_open(const MsTyTable *table, const MsTyDesc *desc) {
   return false;
 }
 
+static bool has_invalid_ty(const MsTyTable *table, const MsTyDesc *desc) {
+  if (desc->kind == MS_TY_INVALID || (desc->kind == MS_TY_FUNCTION && ms_ty_row(table, desc->result)->has_invalid)) {
+    return true;
+  }
+  for (uint32_t index = 0; index < desc->arg_count; index++) {
+    if (ms_ty_row(table, desc->args[index])->has_invalid) {
+      return true;
+    }
+  }
+  for (uint32_t index = 0; index < desc->param_count; index++) {
+    if (ms_ty_row(table, desc->params[index].ty)->has_invalid) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static void add_row(MsTyTable *table, const MsTyDesc *desc) {
   MsTyRow row = {.name = desc->name, .id = desc->id, .kind = (uint8_t)desc->kind,
-                 .builtin = (uint8_t)desc->builtin, .open = is_open(table, desc), .def = desc->def,
+                 .builtin = (uint8_t)desc->builtin, .open = is_open(table, desc),
+                 .has_invalid = has_invalid_ty(table, desc), .def = desc->def,
                  .result = desc->result, .arg_count = desc->arg_count, .param_count = desc->param_count};
   row.args_at = (uint32_t)table->args_pool.len;
   row.params_at = (uint32_t)table->params_pool.len;

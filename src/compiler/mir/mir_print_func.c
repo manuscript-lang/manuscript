@@ -183,10 +183,6 @@ static void put_imm_declared(PrintCx *cx, const MirImm *imm) {
     put(cx, "@");
     put_name(cx, module->vtables.ptr[imm->a].name);
     return;
-  case MI_GLOBAL:
-    put(cx, "@");
-    put_name(cx, module->globals.ptr[imm->a].name);
-    return;
   case MI_METHOD:
     put_pair(cx, module->ifaces.ptr[imm->a].name, module->ifaces.ptr[imm->a].methods[imm->b].name);
     return;
@@ -298,18 +294,9 @@ static void put_kind(PrintCx *cx, const MirFunc *func) {
   }
   put(cx, func->sort == MSORT_GENERIC ? " sort_cmp" : "");
   put(cx, func->sort == MSORT_SPECIALIZED ? " sort_cmp_for" : "");
-  put(cx, func->explicit_cancel ? " explicit_cancel" : "");
 }
 
 static void put_list_attrs(PrintCx *cx, const MirFunc *func) {
-  if (func->nnoalias > 0) {
-    put(cx, " noalias(");
-    for (uint32_t i = 0; i < func->nnoalias; i++) {
-      put_sep(cx, i);
-      put_uint(cx, func->noalias[i]);
-    }
-    put(cx, ")");
-  }
   if (func->ncapture_closers > 0) {
     put(cx, " capture_closers(");
     for (uint32_t i = 0; i < func->ncapture_closers; i++) {

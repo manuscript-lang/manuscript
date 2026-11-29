@@ -37,9 +37,6 @@ static cl_reloc reloc_of(ClModule *mod, const MirReloc *reloc) {
 
 void clx_define_data(ClModule *mod) {
   const MirData *data = mod->data;
-  if (data == NULL) {
-    return;
-  }
   MsStrBuild text = ms_strbuild_new();
   mod->syms = ms_alloc((data->syms.len + 1) * sizeof(cl_data));
   for (uint32_t index = 0; index < data->syms.len; index++) {
@@ -83,10 +80,6 @@ cl_val clx_ref_address(ClCx *cx, MirRef ref) {
 }
 
 static bool typedesc(ClCx *cx, const MirInst *inst) {
-  if (cx->mod->data == NULL) {
-    cx->why = "no static data";
-    return false;
-  }
   const MirRef ref = mir_data_desc(cx->mod->data, (MirTy)inst->imm.a);
   if (ref.kind == MREF_RUNTIME && ref.runtime.len == 0) {
     cx->why = "typedesc of a type the data table did not see";
@@ -97,8 +90,7 @@ static bool typedesc(ClCx *cx, const MirInst *inst) {
 }
 
 static bool shape_table(ClCx *cx, const MirInst *inst) {
-  const MirRef ref = cx->mod->data != NULL ? mir_data_shape(cx->mod->data, (MirTy)inst->imm.a)
-                                           : (MirRef){.kind = MREF_RUNTIME};
+  const MirRef ref = mir_data_shape(cx->mod->data, (MirTy)inst->imm.a);
   if (ref.kind == MREF_RUNTIME) {
     cx->why = "shape of a type the data table did not see";
     return false;
@@ -116,24 +108,13 @@ static bool string_literal(ClCx *cx, const MirInst *inst) {
   mir_str_lit_words(ms_names_span(&cx->module->strings, id), &is_static, &lo, &hi);
   if (!is_static) {
     clx_set(cx, inst->res, 0, clx_const(cx, (int64_t)lo));
-  } else if (cx->mod->data == NULL || cx->mod->data->strings.ptr[id] == MIR_NONE) {
+  } else if (cx->mod->data->strings.ptr[id] == MIR_NONE) {
     cx->why = "str without static data";
     return false;
   } else {
     clx_set(cx, inst->res, 0, cl_data_addr(cx->fb, cx->mod->syms[cx->mod->data->strings.ptr[id]]));
   }
   clx_set(cx, inst->res, 1, clx_const(cx, (int64_t)hi));
-  return true;
-}
-
-static bool global(ClCx *cx, const MirInst *inst) {
-  if (cx->mod->data == NULL) {
-    cx->why = "no static data";
-    return false;
-  }
-  const cl_val base = cl_data_addr(cx->fb, cx->mod->syms[cx->mod->data->globals.ptr[inst->imm.a]]);
-  const bool get = inst->op == MOP_GlobalGet;
-  clx_leaves_at(cx, get ? inst->res : inst->args[0], base, get);
   return true;
 }
 
@@ -146,9 +127,6 @@ bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return shape_table(cx, inst);
   case MOP_StrLit:
     return string_literal(cx, inst);
-  case MOP_GlobalGet:
-  case MOP_GlobalSet:
-    return global(cx, inst);
   default:
     *handled = false;
     return true;

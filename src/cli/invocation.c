@@ -30,10 +30,10 @@ int ms_usage_error(MsArena *arena, MsSpan message) {
 }
 
 static const char *const VALUE_OPTIONS[] = {
-    "-o",      "--output",     "--out-dir", "--build-type", "--timeout",   "--filter", "--test", "--bench",
-    "--match", "--exclude",    "--repeat",  "--shuffle",    "--runs",      "--seed",   "--fuzz", "--time",
-    "--samples", "--iterations", "--baseline", "--fail-over", "--format",  "--view",   "--entity", "--depth",
-    "--diff",  "--top",        "--link"};
+    "-o",        "--output",    "--out-dir", "--build-type", "--timeout",  "--filter",  "--test",  "--bench",
+    "--match",   "--exclude",   "--repeat",  "--shuffle",    "--runs",     "--seed",    "--fuzz",  "--time",
+    "--samples", "--iterations", "--baseline", "--fail-over", "--format",  "--view",    "--entity", "--depth",
+    "--diff",    "--top",       "--link",    "--explain",    "--effect"};
 
 /* Whether `flag` is an option that consumes the next argument as its value. */
 static bool ms_invocation_takes_value(MsSpan flag) {
@@ -46,8 +46,7 @@ static bool ms_invocation_takes_value(MsSpan flag) {
 }
 
 bool ms_invocation_skips_value(MsSpan flag) {
-  return ms_invocation_takes_value(flag) || ms_span_is_text(flag, "--limit") || ms_span_is_text(flag, "--explain") ||
-         ms_span_is_text(flag, "--effect");
+  return ms_invocation_takes_value(flag) || ms_span_is_text(flag, "--limit");
 }
 
 /* `--name=value` for a long option that takes a value; any other token stays whole. */

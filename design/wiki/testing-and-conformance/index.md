@@ -2,23 +2,23 @@
 
 # Testing and conformance
 
-Test layers, conformance corpus, fuzzing, fixtures.
+Test layers, conformance corpus, fuzzing, and fixtures.
 
-- [Choose the layer that can fail for the right reason](choose-the-layer-that-can-fail-for-the-right-reason.md): C tests, the conformance corpus (`make conform`) and its e2e fixtures; `tools/conform-run.ms` is the only runner for `.ms` behavior.
-- [Expectations live in the test file, after the program](expectations-live-in-the-test-file-after-the-program.md): check fixtures state diagnostics as trailing `// expect-error:` lines; a line above the program would shift every position.
-- [Conformance expectations are frozen contracts](conformance-expectations-are-frozen-contracts.md): the corpus expectations were first recorded from the Go `ms` and are now the contract; the Go implementation is gone and is not needed to extend them.
-- [Corpus time is standard-library loads per process](corpus-time-is-standard-library-loads-per-process.md): every `ms check` of a file that parses loads the standard library first, about 55 of its 60 ms.
-- [Do not accept an empty run](do-not-accept-an-empty-run.md): a runner that reports `0 tests, 0 failed` is a failure.
-- [Group e2e tests by the standard-library module they compile](group-e2e-tests-by-the-stdlib-module-they-compile.md): e2e compiles each fixture in Release, and LLVM spends about 6 s on a large module such as yaml once per fixture.
-- [Fixtures follow current idiom, except where they test the old form](fixtures-follow-current-idiom-except-where-they-test-the-old.md): after sweeping renames (`to_string`, positional arguments, `--drop-labels`, `get(default)`, `write_bytes`, no `->`), fixtures a…
-- [Format parsers run the published suites](format-parsers-run-the-published-suites.md): each format has a conformance project that embeds its official suite and an expect-fail list that only shrinks.
-- [Fuzz regressions become observable tests](fuzz-regressions-become-observable-tests.md): a fuzz-found failure gets a regression test with the minimized input kept.
-- [Source tests return Result and run through `ms test`](source-tests-return-result-and-run-through-ms-test.md): the user asked to replace panic assertions with the standard testing API, to use pipe chains where they clarify the flow, and to remove host…
-- [Numeric tests use boundary values and an exact reference](numeric-tests-use-boundary-values-and-an-exact-reference.md): `@std/test/boundary.ms` lists extreme Int and Float inputs, and the numeric fixture compares the stdlib with BigInt/BigRat references.
-- [Scaling gate compares growth ratios, not wall time](scaling-gate-compares-growth-ratios-not-wall-time.md): `make scaling-check` generates 1k/10k/100k inputs and fails when the 100k/10k ratio exceeds 30; passes use index-anchored side tables, not rescans.
-- [The resource matrix generates every operation, call form and argument form](resource-matrix-generates-every-operation-and-call-form.md): `make resource-matrix` runs each accepted (operation, call form, argument form) against a made/closed oracle; passthrough is read from declarations.
-- [The close matrix generates every resource shape and construct](close-matrix-generates-every-shape-and-construct.md): `make close-matrix` runs each accepted (resource shape, language construct) against the made/closed oracle; found two argument-conversion leaks.
-- [Conformance is the golden suite](conformance-is-the-golden-suite.md): one runner, no duplicate C tests for behavior `.ms` fixtures already cover, regression test per fix.
-- [Poisoned slots make a stale view fail in every build](poisoned-slots-make-stale-views-fail-in-every-build.md): `MS_POISON_SLOTS=1` fills each shared stack cell with `0xDD` after its last read (C emitter: `emit_poison_fills`), since valgrind and ASan cannot see stack-slot reuse.
-- [Random programs with a Python model find ownership bugs the corpus misses](random-programs-with-a-python-model-find-ownership-bugs.md): generate a program and its expected output from a grammar; found use-after-free and internal errors in minutes.
-- [The counting runtime is the stats preset](the-counting-runtime-is-the-stats-preset.md): leak, cancel and count gates run against `cmake --preset stats`; a nonzero count for an empty `main` is a runtime bug, and the corpus leaks left are compiler ownership bugs (#6648).
+- [Choose the layer that can fail for the right reason](choose-the-layer-that-can-fail-for-the-right-reason.md): C tests, conformance corpus (`make conform`), and `tools/conform-run.ms`.
+- [Expectations live in the test file, after the program](expectations-live-in-the-test-file-after-the-program.md): fixtures state expectations as trailing `// expect-` lines.
+- [Conformance expectations are frozen contracts](conformance-expectations-are-frozen-contracts.md): recorded corpus expectations in `tests/` (`tests/expect-fail.txt` empty).
+- [Corpus time is standard-library loads per process](corpus-time-is-standard-library-loads-per-process.md): stdlib load cost dominates single-file checks.
+- [Do not accept an empty run](do-not-accept-an-empty-run.md): fail if a runner reports 0 tests run.
+- [Group e2e tests by the standard-library module they compile](group-e2e-tests-by-the-stdlib-module-they-compile.md): group stdlib regressions to cut redundant Release compilation.
+- [Fixtures follow current idiom, except where they test the old form](fixtures-follow-current-idiom-except-where-they-test-the-old.md): keep fixtures idiomatic unless testing removed spellings.
+- [Format parsers run the published suites](format-parsers-run-the-published-suites.md): embed official format suites with shrinking expect-fail lists.
+- [Fuzz regressions become observable tests](fuzz-regressions-become-observable-tests.md): `tools/conform.ms` (`fuzz-gen`/`fuzz`) and `tools/ownership-fuzz.ms`; keep minimized repros as regression tests.
+- [Source tests return Result and run through `ms test`](source-tests-return-result-and-run-through-ms-test.md): use `@std/test/test.ms` Result assertions and pipes.
+- [Numeric tests use boundary values and an exact reference](numeric-tests-use-boundary-values-and-an-exact-reference.md): boundary values and `BigInt`/`BigRat` references.
+- [Scaling gate compares growth ratios, not wall time](scaling-gate-compares-growth-ratios-not-wall-time.md): `make scaling-check` checks algorithmic scaling at 1k/10k/100k.
+- [The resource matrix generates every operation, call form and argument form](resource-matrix-generates-every-operation-and-call-form.md): `make resource-matrix` (`nightly-safety.yml`) checks `made-N`/`closed-N` parity.
+- [The close matrix generates every resource shape and construct](close-matrix-generates-every-shape-and-construct.md): `make close-matrix` (`nightly-safety.yml`) checks `close` across shapes/constructs.
+- [Conformance is the golden suite](conformance-is-the-golden-suite.md): avoid duplicating corpus coverage in C tests.
+- [Poisoned slots make a stale view fail in every build](poisoned-slots-make-stale-views-fail-in-every-build.md): `MS_POISON_SLOTS=1` (`make poison-check`) catches dead-slot reads deterministically.
+- [Random programs with a Python model find ownership bugs the corpus misses](random-programs-with-a-python-model-find-ownership-bugs.md): differential grammar fuzzing against a reference model.
+- [The counting runtime is the stats preset](the-counting-runtime-is-the-stats-preset.md): `cmake --preset stats` drives leak, cancel, and count gates (0 corpus leaks).

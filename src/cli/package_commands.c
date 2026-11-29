@@ -278,17 +278,44 @@ typedef struct AddOptions {
   bool usage; /* the error is an unknown option */
 } AddOptions;
 
-static bool take_value(MsArena *arena, int argc, char **argv, int *i, const char *what, MsSpan *value, MsSpan *error) {
+static bool split_flag(MsSpan arg, MsSpan *flag, MsSpan *inline_value, bool *has_inline) {
+  *flag = arg;
+  *inline_value = (MsSpan){0};
+  *has_inline = false;
+  if (arg.len < 2 || arg.ptr[0] != '-' || arg.ptr[1] != '-') {
+    return false;
+  }
+  for (size_t i = 2; i < arg.len; i++) {
+    if (arg.ptr[i] == '=') {
+      *flag = ms_span_of(arg.ptr, i);
+      *inline_value = ms_span_of(arg.ptr + i + 1, arg.len - i - 1);
+      *has_inline = true;
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool take_value(MsArena *arena, int argc, char **argv, int *i, MsSpan flag, bool has_inline, MsSpan inline_value,
+                       const char *what, MsSpan *value, MsSpan *error) {
+  if (has_inline) {
+    if (inline_value.len == 0) {
+      *error = ms_message_format(arena, "%S needs %s", flag, what);
+      return false;
+    }
+    *value = inline_value;
+    return true;
+  }
   if (*i + 1 >= argc) {
-    *error = ms_message_format(arena, "%s needs %s", argv[*i], what);
+    *error = ms_message_format(arena, "%S needs %s", flag, what);
     return false;
   }
   *value = ms_span_of_text(argv[++*i]);
   return true;
 }
 
-static bool set_pin(MsArena *arena, int argc, char **argv, int *i, AddOptions *o, MsSpan *error) {
-  const MsSpan flag = ms_span_of_text(argv[*i]);
+static bool set_pin(MsArena *arena, int argc, char **argv, int *i, MsSpan flag, bool has_inline, MsSpan inline_value,
+                    AddOptions *o, MsSpan *error) {
   if (o->has_pin) {
     *error = ms_span_of_text("name exactly one of --version, --tag and --sha");
     return false;
@@ -297,19 +324,23 @@ static bool set_pin(MsArena *arena, int argc, char **argv, int *i, AddOptions *o
   const bool tag = ms_span_is_text(flag, "--tag");
   const char *what = version ? "a requirement such as 1.2" : tag ? "a tag" : "a full commit";
   o->kind = version ? MS_SOURCE_VERSION : tag ? MS_SOURCE_TAG : MS_SOURCE_SHA;
-  o->has_pin = take_value(arena, argc, argv, i, what, &o->pin, error);
+  o->has_pin = take_value(arena, argc, argv, i, flag, has_inline, inline_value, what, &o->pin, error);
   return o->has_pin;
 }
 
 static bool parse_add(MsArena *arena, int argc, char **argv, AddOptions *o, MsSpan *error) {
   for (int i = 0; i < argc; i++) {
     const MsSpan arg = ms_span_of_text(argv[i]);
+    MsSpan flag = arg;
+    MsSpan inline_value = {0};
+    bool has_inline = false;
+    (void)split_flag(arg, &flag, &inline_value, &has_inline);
     bool ok = true;
-    if (ms_span_is_text(arg, "--version") || ms_span_is_text(arg, "--tag") || ms_span_is_text(arg, "--sha")) {
-      ok = set_pin(arena, argc, argv, &i, o, error);
-    } else if (ms_span_is_text(arg, "--as")) {
-      ok = take_value(arena, argc, argv, &i, "a package name such as @pg", &o->name, error);
-    } else if (ms_span_is_text(arg, "--allow")) {
+    if (ms_span_is_text(flag, "--version") || ms_span_is_text(flag, "--tag") || ms_span_is_text(flag, "--sha")) {
+      ok = set_pin(arena, argc, argv, &i, flag, has_inline, inline_value, o, error);
+    } else if (ms_span_is_text(flag, "--as")) {
+      ok = take_value(arena, argc, argv, &i, flag, has_inline, inline_value, "a package name such as @pg", &o->name, error);
+    } else if (!has_inline && ms_span_is_text(flag, "--allow")) {
       o->allow = true;
     } else if (arg.len > 0 && arg.ptr[0] == '-') {
       *error = ms_message_format(arena, "unknown option %S; run 'ms help add' for its options", arg);

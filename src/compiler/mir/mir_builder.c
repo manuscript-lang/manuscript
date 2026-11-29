@@ -464,15 +464,30 @@ void mir_b_seal_block(MirBuilder *builder, MirBlock block) {
   const size_t count = links_of(builder, block)->waiting_var.len;
   for (size_t index = 0; index < count; index++) {
     const MirBlockLinks *links = links_of(builder, block);
-    add_phi_operands(builder, links->waiting_var.ptr[index], block, links->waiting_param.ptr[index]);
+    const MirVar var = links->waiting_var.ptr[index];
+    const MirValue param = links->waiting_param.ptr[index];
+    add_phi_operands(builder, var, block, param);
+    /* A loop that never redefines the variable hands its entry value round unchanged: keep that value live */
+    (void)without_trivial_param(builder, var, block, param);
   }
 }
 
 /* ---- finishing ---- */
 
+/* Points every operand at the value a removed trivial parameter stood for: instructions, terminators, edges. */
 static void resolve_edges(MirBuilder *builder) {
   for (size_t block = 0; block < builder->func.blocks.len; block++) {
+    MirInstList *insts = &builder->func.blocks.ptr[block].insts;
+    for (size_t at = 0; at < insts->len; at++) {
+      for (uint32_t arg = 0; arg < insts->ptr[at].nargs; arg++) {
+        insts->ptr[at].args[arg] = resolve(builder, insts->ptr[at].args[arg]);
+      }
+    }
     MirTerm *term = &builder->func.blocks.ptr[block].term;
+    const bool valued = term->kind == MT_CONDBR || term->kind == MT_SWITCH || term->kind == MT_RET;
+    if (valued && term->value != MIR_NONE) {
+      term->value = resolve(builder, term->value);
+    }
     for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
       MirTarget *target = mir_term_target(term, t);
       for (uint32_t arg = 0; arg < target->nargs; arg++) {

@@ -142,8 +142,6 @@ export fn each_cell(
 		cells += count
 		rows += 1
 	}
-
-	return ok()
 }
 
 // The budget as a count: no budget is the largest `Int`, and a negative budget stays

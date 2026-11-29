@@ -6,6 +6,16 @@
 MS=./target/release/ms sh bench/perf/sort-shapes/run.sh 7
 ```
 
+## 2026-11-29: Linux x86_64, in-place sort compiled again
+
+Release LLVM `ms` on `19035387` with and without the change, shared 4 vCPU VM, min of 3 (before) and 5 (after), microseconds, checksums equal. In-place `sort` had become a call to the runtime merge sort (`msrt_list_sort_in_place`, comparator through a pointer), which `sortgen` did not rewrite: 201,913 against Rust's 116,168 in the before run. It now sorts a shadow with the generated driftsort and `msrt_list_sort_commit` copies the sorted slots back only when no comparator exited early (no clone of the slots, unlike the 2026-11-12 design).
+
+| case | before | after | rust (after run) | ms / rust |
+| --- | ---: | ---: | ---: | ---: |
+| owned-dups-inplace | 201,913 | 100,101 | 93,061 | 1.08 |
+
+The other five cases use `sorted` and are unchanged by this (within this VM's noise).
+
 ## 2026-11-12: Linux x86_64, driftsort
 
 Release LLVM `ms`, shared 4 vCPU VM, min of 9, microseconds, checksums equal. The generated sort was a merge sort before this run (see [element-types](../element-types/README.md#change-driftsort-replaces-the-generated-merge-sort)).

@@ -352,7 +352,7 @@ fn Complex.asin() Complex {
 	// real parts and cancel for large |im|, so evaluate through the lower half
 	// plane, where they add. A +0 imaginary part is on the upper side of the cut,
 	// a -0 part on the lower side.
-	sign := if sign_bit(self.im) { 1.0 } else { - 1.0 }
+	sign := if sign_bit(self.im) { 1.0 } else { -1.0 }
 	z := Complex(re: sign * self.re, im: sign * self.im)
 
 	// Past this magnitude z*z overflows. There the root is -iz to within rounding,
@@ -491,10 +491,6 @@ fn integer_power(base Complex, count Int, invert Bool) Complex {
 // a zero unspecified, the result matches CPython's `cmath`.
 fn is_infinite_part(value Float) Bool {
 	return not value.is_finite() and not value.is_nan()
-}
-
-fn is_zero_or_nan_part(value Float) Bool {
-	return value == 0.0 or value.is_nan()
 }
 
 fn exp_special(z Complex) Complex? {

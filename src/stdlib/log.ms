@@ -166,16 +166,12 @@ type StdoutTransport {
 
 fn StdoutTransport.write(move data String) Void! {
 	if self.closed { return error(log_closed()) }
-
-	var out = stdout()
-	return out.write(data)
+	return stdout().write(data)
 }
 
 fn StdoutTransport.write_bytes(move data Bytes) Void! {
 	if self.closed { return error(log_closed()) }
-
-	var out = stdout_bytes()
-	return out.write(data)
+	return stdout_bytes().write(data)
 }
 
 fn StdoutTransport.flush() Void! {

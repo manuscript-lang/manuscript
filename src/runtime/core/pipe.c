@@ -240,18 +240,38 @@ static PipeCell *chunk_new(size_t first_index) {
 
 /* The index of a cell no pipe uses: a retired one, or the next of the table. SIZE_MAX when the table is full. */
 static size_t registry_take(void) {
-  ms_spin_lock(&registry.lock);
-  size_t index = SIZE_MAX;
-  if (registry.free_count > 0) {
-    index = registry.free_list[--registry.free_count];
-  } else if (registry.count / PIPE_CHUNK < PIPE_CHUNKS) {
-    if (registry.count % PIPE_CHUNK == 0) {
-      atomic_store_explicit(&pipe_table[registry.count / PIPE_CHUNK], chunk_new(registry.count), memory_order_release);
+  PipeCell *fresh = NULL;
+  for (;;) {
+    ms_spin_lock(&registry.lock);
+    if (registry.free_count > 0) {
+      const size_t index = registry.free_list[--registry.free_count];
+      ms_spin_unlock(&registry.lock);
+      ms_free(fresh);
+      return index;
     }
-    index = registry.count++;
+    if (registry.count / PIPE_CHUNK >= PIPE_CHUNKS) {
+      ms_spin_unlock(&registry.lock);
+      ms_free(fresh);
+      return SIZE_MAX;
+    }
+    if (registry.count % PIPE_CHUNK == 0) {
+      if (fresh == NULL) {
+        const size_t first_index = registry.count;
+        ms_spin_unlock(&registry.lock);
+        fresh = chunk_new(first_index);
+        continue;
+      }
+      for (size_t i = 0; i < PIPE_CHUNK; i++) {
+        fresh[i].index = registry.count + i;
+      }
+      atomic_store_explicit(&pipe_table[registry.count / PIPE_CHUNK], fresh, memory_order_release);
+      fresh = NULL;
+    }
+    const size_t index = registry.count++;
+    ms_spin_unlock(&registry.lock);
+    ms_free(fresh);
+    return index;
   }
-  ms_spin_unlock(&registry.lock);
-  return index;
 }
 
 /* Frees the tables of retired pipes (rings, chunks without a live pipe, the free list) that a process keeps for reuse, at

@@ -82,10 +82,13 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const MsExpr *named = expr->u.bin.left;
   /* `(f()?) or d` that an owner takes: the payload leaves the Result `?` unwraps, and the Optional it is gives it up. */
   const bool unwrapped = want == LW_MOVE && named->kind == MS_E_UNARY && named->op == MS_U_TRY;
-  const bool moving = unwrapped || (named->kind == MS_E_CALL && ms_facts_use(fn->facts, named->id) == MS_USE_MOVE) ||
+  /* `a or b` over two nullables read in place views whichever holds a value without moving or copying either side. */
+  const bool nullable_view = want == LW_BORROW && expr->u.bin.right->kind == MS_E_NAME &&
+                             ms_facts_type(fn->facts, expr->id) == ms_facts_type(fn->facts, named->id);
+  const bool moving = !nullable_view && (unwrapped || (named->kind == MS_E_CALL && ms_facts_use(fn->facts, named->id) == MS_USE_MOVE) ||
                       (named->kind == MS_E_NAME && (fn->narrow_take == expr || ms_facts_use(fn->facts, named->id) == MS_USE_MOVE ||
                                                    ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE ||
-                                                   (fn->facts->last != NULL && fn->facts->last[named->id] != 0)));
+                                                   (fn->facts->last != NULL && fn->facts->last[named->id] != 0))));
   /* `m.get(k) or d` read in place views the entry `m` keeps, whatever its type, instead of copying it */
   const bool entry_read = want == LW_BORROW && !moving && named->kind == MS_E_CALL &&
                           ms_own_native_get(fn->cx->program, fn->facts, named) == MS_NATIVE_GET_MAP;
@@ -122,7 +125,7 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
       mir_needs_drop(fn->cx->module, result_ty) && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, expr->id))) {
     return lower_or_view(fn, expr, left, present, opt_ty, result_ty, some_block, null_block, join);
   }
-  if (!owns && !view_only && want == LW_BORROW && !never_rhs && result_ty == opt_ty && mir_needs_drop(fn->cx->module, opt_ty) &&
+  if (!view_only && want == LW_BORROW && !never_rhs && result_ty == opt_ty && mir_needs_drop(fn->cx->module, opt_ty) &&
       expr->u.bin.right->kind == MS_E_NAME) {
     return lower_or_nullable_view(fn, expr, left, opt_ty, null_block, join);
   }

@@ -72,11 +72,3 @@ int64_t msrt_slot_hash(const MsTypeDesc *d, const uint8_t *slot) {
 int64_t msrt_hash_combine(int64_t a, int64_t b) {
   return (int64_t)ms_hash_combine((uint64_t)a, (uint64_t)b);
 }
-
-int64_t msrt_hash_bytes(const uint8_t *p, size_t len) {
-  return (int64_t)ms_hash_span(ms_span_of(p, len));
-}
-
-int64_t msrt_hash_int(int64_t v) {
-  return (int64_t)ms_hash_int((uint64_t)v);
-}

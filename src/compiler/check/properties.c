@@ -421,7 +421,7 @@ static bool declares_clone(MsCheckProgram *program, MsTy ty) {
   }
   MsMethodMatchList found = {0};
   bool any = false;
-  ms_check_find_method(program, ty, clone, &found);
+  ms_check_find_source_method(program, ty, clone, &found);
   for (size_t index = 0; index < found.len && !any; index++) {
     any = found.ptr[index].entry != NULL && ms_ty_result(&program->types, found.ptr[index].ty) == ty;
   }
@@ -482,7 +482,7 @@ static bool clonable(MsCheckProgram *program, MsTy ty) {
     break;
   }
   const MsDef *def = def_of(program, ty);
-  if (def != NULL && has_marker(program, def, "clonable")) {
+  if (def != NULL && (has_marker(program, def, "clonable") || has_marker(program, def, "data"))) {
     return true;
   }
   if (ms_check_closeable(program, ty) || ms_check_look_record(program, ty)) {

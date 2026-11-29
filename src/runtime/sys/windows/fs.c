@@ -107,13 +107,25 @@ const char *ms_sys_fs_watch_ready_prefix(void) {
   return "";
 }
 
+static int crt_error(int err) {
+  switch (err) {
+  case EACCES: return UV_EACCES;
+  case EBADF: return UV_EBADF;
+  case EMFILE: return UV_EMFILE;
+  case ENOENT: return UV_ENOENT;
+  case EINVAL: return UV_EINVAL;
+  case ENOMEM: return UV_ENOMEM;
+  default: return UV_EIO;
+  }
+}
+
 int ms_sys_fs_redirect_null(int which) {
   const int null = _open("NUL", _O_RDWR);
   if (null < 0) {
-    return uv_translate_sys_error((int)GetLastError());
+    return crt_error(errno);
   }
   const int moved = _dup2(null, which);
-  const int code = moved < 0 ? uv_translate_sys_error((int)GetLastError()) : 0;
+  const int code = moved < 0 ? crt_error(errno) : 0;
   (void)_close(null);
   return code;
 }

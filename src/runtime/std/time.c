@@ -74,14 +74,6 @@ int64_t msstd_time_duration_add(int64_t left, int64_t other) {
   return checked_add((Operation){"Duration.add", "value", "other"}, left, other);
 }
 
-int64_t msstd_time_duration_plus(int64_t left, int64_t right) {
-  return checked_add((Operation){"Duration.+", "left", "right"}, left, right);
-}
-
-int64_t msstd_time_duration_minus(int64_t left, int64_t right) {
-  return checked_subtract((Operation){"Duration.-", "left", "right"}, left, right);
-}
-
 int64_t msstd_time_duration_subtract(int64_t left, int64_t other) {
   return checked_subtract((Operation){"Duration.subtract", "value", "other"}, left, other);
 }
@@ -121,10 +113,6 @@ int64_t msstd_time_duration_abs(int64_t value) {
     return 0;
   }
   return value < 0 ? -value : value;
-}
-
-int64_t msstd_time_duration_compare(int64_t left, int64_t other) {
-  return (left > other) - (left < other);
 }
 
 int64_t msstd_time_duration_to_microseconds(int64_t value) {
@@ -167,15 +155,6 @@ void msstd_time_instant_shift(const MsInstant *value, int64_t duration, MsInstan
   *out = (MsInstant){.domain = value->domain, .tick = tick};
 }
 
-void msstd_time_instant_unshift(const MsInstant *value, int64_t duration, MsInstant *out) {
-  const int64_t tick = checked_subtract((Operation){"Instant.-", "value", "duration"}, value->tick, duration);
-  if (ms_unwinding()) {
-    *out = (MsInstant){0};
-    return;
-  }
-  *out = (MsInstant){.domain = value->domain, .tick = tick};
-}
-
 int64_t msstd_time_instant_difference(const MsInstant *left, const MsInstant *other) {
   if (!same_clock(left, other)) {
     return 0;
@@ -190,37 +169,10 @@ int64_t msstd_time_instant_compare(const MsInstant *left, const MsInstant *other
   return (left->tick > other->tick) - (left->tick < other->tick);
 }
 
-uint8_t msstd_time_instant_equal(const MsInstant *left, const MsInstant *other) {
-  if (!same_clock(left, other)) {
-    return 0;
-  }
-  return left->tick == other->tick;
-}
-
 void msstd_time_clock_now(MsInstant *out) {
   *out = (MsInstant){.domain = MONOTONIC_DOMAIN, .tick = ms_clock_monotonic_since_start()};
 }
 
 void msstd_time_wall_clock_now(MsTimestamp *out) {
   *out = ms_clock_realtime();
-}
-
-/* ---- errors ---- */
-
-void msstd_time_error_message(uint8_t status, MsString *out) {
-  const char *text = "time: operation failed";
-  switch (status) {
-  case MS_STATUS_INVALID_INPUT:
-    text = "time: invalid input";
-    break;
-  case MS_STATUS_INVALID_DATA:
-    text = "time: invalid data";
-    break;
-  case MS_STATUS_OUT_OF_RANGE:
-    text = "time: value out of range";
-    break;
-  default:
-    break;
-  }
-  *(out) = ms_string_from_span(ms_span_of_text(text));
 }

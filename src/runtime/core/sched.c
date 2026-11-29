@@ -40,11 +40,6 @@ void ms_sched_note_queued(void) { ms_sched()->starts_queued = true; }
 
 int64_t ms_sched_now(void) { return ms_sys_monotonic_ns(); }
 
-void ms_sched_post_completion(uint64_t id, int32_t result, uint32_t kind) {
-  (void)kind;
-  ms_token_post(id, (uint64_t)(int64_t)result); /* the result sign-extends; the taker casts it back to int32_t */
-}
-
 /* A sequentially consistent read (a plain load on x86): a task that just opened its shield orders it against a
  * concurrent stop, see shield_lower. */
 uint8_t ms_sched_stop_request(void) {

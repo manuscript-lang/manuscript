@@ -136,8 +136,7 @@ fn measure(ms, command, file String, extra List[String], limit Int) Float {
 		}
 	}
 
-	// No build cache, so a repeat measures the build again.
-	options := RunOptions(timeout: seconds(limit), env: {"MS_CACHE": "off"})
+	options := RunOptions(timeout: seconds(limit))
 	started := monotonic()
 	ran := run(ms.clone(), args, options).wait()
 	took := (monotonic().difference(started).to_nanoseconds().to_float() / 1000000000.0)

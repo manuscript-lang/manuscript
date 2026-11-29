@@ -108,7 +108,6 @@ fn run_captured(
 ) Void! {
 	msrt_test_capture_set(capture)
 	files[position](selected, results)
-	return ok()
 }
 
 // The fault report (message and the test's frames, without the runner's) on one record

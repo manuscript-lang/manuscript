@@ -80,11 +80,7 @@ static MsSpan decl_name(Collect *c, const MsDecl *decl) {
     return decl->u.test.name;
   }
   if (decl->kind == MS_D_IMPL) {
-    const MsSpan receiver = type_ref_name(c, decl->u.impl.receiver);
-    if (decl->u.impl.contract != NULL && !decl->synthetic) {
-      return ms_message_format(c->arena, "%S for %S", type_ref_name(c, decl->u.impl.contract), receiver);
-    }
-    return receiver;
+    return type_ref_name(c, decl->u.impl.receiver);
   }
   return bound_name(c, decl);
 }
@@ -96,15 +92,13 @@ static MsSpan decl_id(Collect *c, MsSpan file, const MsDecl *decl) {
   return join_id(c, file, entity_kind(decl), decl->kind == MS_D_TEST ? decl->u.test.name : bound_name(c, decl));
 }
 
-/* Whether a file declares native operations (a bodiless inherent `impl`) and also has bodies: the Rust loader splits
- * it into a native half and a `+source` half, and ids name the half. */
 static bool is_mixed(const MsModule *tree) {
   bool native = false;
   bool body = false;
   for (uint32_t d = 0; d < tree->ndecls; d++) {
     const MsDecl *decl = tree->decls[d];
     body = body || ms_decl_has_body(decl);
-    if (decl->kind == MS_D_IMPL && decl->u.impl.contract == NULL) {
+    if (decl->kind == MS_D_IMPL) {
       for (uint32_t i = 0; i < decl->u.impl.methods.len; i++) {
         native = native || !ms_func_has_body(&decl->u.impl.methods.ptr[i]->func);
       }
@@ -300,9 +294,6 @@ static const MsSymbol *symbol_of(const Collect *c, const MsDecl *decl) {
 }
 
 static void collect_decl(Collect *c, const MsDecl *decl) {
-  if (decl->synthetic && decl->kind == MS_D_INTERFACE) {
-    return;
-  }
   const MsSymbol *symbol = symbol_of(c, decl);
   MsSpan ty = {0};
   MsPurity purity = MS_PURITY_PURE;

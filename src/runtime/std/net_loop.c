@@ -65,15 +65,18 @@ static void drain(uv_async_t *handle) {
   for (;;) {
     uv_mutex_lock(&net.lock);
     MsNetOp *op = net.head;
-    if (op != NULL) {
-      net.head = op->next;
-      net.tail = net.head == NULL ? NULL : net.tail;
-    }
+    net.head = NULL;
+    net.tail = NULL;
     uv_mutex_unlock(&net.lock);
     if (op == NULL) {
       return;
     }
-    op->start(op);
+    while (op != NULL) {
+      MsNetOp *next = op->next;
+      op->next = NULL;
+      op->start(op);
+      op = next;
+    }
   }
 }
 

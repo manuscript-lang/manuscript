@@ -56,7 +56,7 @@ fn main() Void {
 	print("")
 	print("const uint64_t ms_float_g[617][2] = {")
 
-	for k in - 324..293 {
+	for k in -324..293 {
 		g := entry(k)
 		print(f"    \{{hex16(g.shift_right(63).get())}, {hex16(g.bit_and(mask))}\},")
 	}

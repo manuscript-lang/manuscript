@@ -65,6 +65,11 @@ static bool lower_clone(LowerCx *cx, MirFunc *func, MirInst *inst) {
     mir_func_replace_uses(func, inst->res, inst->args[0]);
     return true;
   }
+  if (kind == LK_STR && cx->str_literal[inst->args[0]]) {
+    /* a literal's bytes live forever, so its clone is the same two words: nothing to copy, and its drop frees nothing */
+    mir_func_replace_uses(func, inst->res, inst->args[0]);
+    return true;
+  }
   if (kind == LK_STR) {
     const MirTy str = MIR_STR;
     mirlo_to_call_rt(inst, mirlo_rt(cx, &cx->string_clone, "msrt_string_clone", &str, 1, MIR_STR));
@@ -125,11 +130,6 @@ static bool lower_inst(LowerCx *cx, MirFunc *func, MirInst *inst) {
   case MOP_Clone: return lower_clone(cx, func, inst);
   case MOP_Drop: return lower_drop(cx, func, inst);
   case MOP_ListRelease: lower_list_release(cx, func, inst); return false;
-  case MOP_StrLen: {
-    const MirTy str = MIR_STR;
-    mirlo_to_call_rt(inst, mirlo_rt(cx, &cx->string_length, "msrt_string_scalar_length", &str, 1, MIR_INT));
-    return false;
-  }
   default: return false;
   }
 }
@@ -204,12 +204,23 @@ static void drop_empty_framed_closures(LowerCx *cx, MirFunc *func) {
 
 static void lower_function(LowerCx *cx, MirFunc *func) {
   mirlo_list_drops(cx, func);
-  mirlo_str_eq_lits(cx, func);
   mirlo_str_drops(cx, func);
   mirlo_block_clones(cx, func);
   mirlo_expand_sets(cx, func);
   mirlo_split_drop_ifs(cx->module, func);
   drop_empty_framed_closures(cx, func);
+  MsArena scratch = ms_arena_new();
+  bool *literal = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
+  __builtin_memset(literal, 0, func->values.len + 1);
+  for (size_t bi = 0; bi < func->blocks.len; bi++) {
+    for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len; ii++) {
+      const MirInst *inst = &func->blocks.ptr[bi].insts.ptr[ii];
+      if (inst->op == MOP_StrLit && inst->res != MIR_NONE) {
+        literal[inst->res] = true;
+      }
+    }
+  }
+  cx->str_literal = literal;
   for (size_t bi = 0; bi < func->blocks.len; bi++) {
     MirInstList *insts = &func->blocks.ptr[bi].insts;
     size_t kept = 0;
@@ -220,12 +231,13 @@ static void lower_function(LowerCx *cx, MirFunc *func) {
     }
     insts->len = kept;
   }
+  cx->str_literal = NULL;
+  ms_arena_free(&scratch);
 }
 
 void mir_lower_ops(MirModule *module, const MirGlue *glue) {
   LowerCx cx = {.module = module, .glue = glue, .string_clone = MIR_NONE, .string_free = MIR_NONE,
-                .obj_clone = MIR_NONE, .obj_drop = MIR_NONE, .string_length = MIR_NONE,
-                .string_eq = MIR_NONE};
+                .obj_clone = MIR_NONE, .obj_drop = MIR_NONE};
   const size_t nfuncs = module->funcs.len;
   make_releases(&cx, nfuncs);
   mir_layouts_init(&cx.layouts, module);

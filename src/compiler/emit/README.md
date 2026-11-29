@@ -1,7 +1,7 @@
 # src/compiler/emit
 
 MIR to LLVM IR text (`emit.h`). The emitter reads the in-memory `MirModule` and writes one LLVM module; the
-object step in `compiler/link/object.c` hands it to the loaded LLVM library.
+object step in `compiler/link/object.c` hands it to the loaded LLVM library. See the pinned [LLVM Language Reference](../../../design/references/llvm-langref/index.md) for IR semantics.
 
 - `emit_leaf.c`, `emit_memory.c`: leaves, names, loads and stores. A MIR value is a run of SSA registers.
 - `emit_scalar.c`, `emit_checked.c`: arithmetic, compares, checked operations that split a block into pieces.

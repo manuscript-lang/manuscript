@@ -374,13 +374,8 @@ static SVal eval_inst(SmtCtx *c, const MirFunc *fn, const MirInst *inst, const S
     return smt_ptr_index(c, a0, a1.expr);
 
   /* ---- Strings ---- */
-  case MOP_StrLen: case MOP_StrAsciiLen: case MOP_StrBytes:
+  case MOP_StrBytes:
     return sval_int(rty, smt_fmt(a, "(str.len %.*s)", (int)a0.expr.len, (const char *)a0.expr.ptr));
-  case MOP_StrEqLit: {
-    MsSpan lit = smt_str_lit(a, ms_names_span(&c->mod->strings, inst->imm.a));
-    return sval_bool(smt_fmt(a, "(= %.*s %.*s)", (int)a0.expr.len, (const char *)a0.expr.ptr,
-                             (int)lit.len, (const char *)lit.ptr));
-  }
 
   /* ---- Closures & Function Values ---- */
   case MOP_ClosureNew: {

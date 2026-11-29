@@ -638,5 +638,26 @@ test "JSON Decimal fields out of range or inexact are InvalidData" {
 	wide := "{\"amount\":0.1234567890123456789012345678901234567890,\"cents\":1}"
 	expect_invalid_data(parse[Price](wide))?
 }
+
+test "stringify escapes a special byte at every position of short and long strings" {
+	specials := ["\"", "\\", "\n", "\u{1}", "\u{1f}"]
+	escaped := ["\\\"", "\\\\", "\\n", "\\u0001", "\\u001f"]
+
+	for length in 1..20 {
+		for at in 0..length {
+			for which in 0..specials.length() {
+				before := "é".repeat(at % 2) + "a".repeat(at - at % 2)
+				after := "z".repeat(length - at - 1)
+				text := before + specials[which] + after
+				expect_equal(
+					stringify(text)?,
+					"\"" + before + escaped[which] + after + "\"",
+				)?
+			}
+		}
+	}
+
+	expect_equal(stringify("ab\"cdefghijklmnop\\")?, "\"ab\\\"cdefghijklmnop\\\\\"")?
+}
 // expect-exit: 0
-// expect-tests: passed=34 failed=0
+// expect-tests: passed=35 failed=0

@@ -7,7 +7,6 @@
 #include "base/path.h"
 #include "base/process.h"
 
-enum { kMaxArguments = 24 };
 
 bool ms_git_open(MsGit *git, MsArena *arena, MsSpan *error) {
   git->arena = arena;
@@ -97,12 +96,12 @@ bool ms_git_run(MsGit *git, MsSpan directory, const char *protocols, const char 
                                       "advice.detachedHead=false", "-c", "http.lowSpeedLimit=1000", "-c",
                                       "http.lowSpeedTime=30"};
   const size_t fixed_count = sizeof fixed / sizeof fixed[0];
-  MsSpan argv[kMaxArguments + 16];
+  MsSpan *argv = MS_ARENA_NEW_ARRAY(git->arena, MsSpan, fixed_count + count);
   size_t argc = 0;
   for (size_t i = 0; i < fixed_count; i++) {
     argv[argc++] = ms_span_of_text(fixed[i]);
   }
-  for (size_t i = 0; i < count && argc < kMaxArguments + 14; i++) {
+  for (size_t i = 0; i < count; i++) {
     argv[argc++] = ms_span_of_text(args[i]);
   }
   const MsSpan env[3] = {ms_span_of_text("GIT_TERMINAL_PROMPT=0"), ms_span_of_text("LC_ALL=C"),

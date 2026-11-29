@@ -1,0 +1,1011 @@
+module "main"
+file 0 "src/main.ms"
+file 1 "@std/core.ms"
+file 2 "@std/collections/collections.ms"
+extern @msrt_unwinding() -> bool leaf unwinding
+extern @msrt_unwinding_pause() -> void
+extern @msrt_unwinding_resume() -> void
+extern @msrt_list_sort_in_place(ptr, ptr, ptr, fn(float, float) -> int) -> void list_sort_in_place
+extern @msrt_list_sort_in_place(ptr, ptr, ptr, fn(int, int) -> int) -> void list_sort_in_place
+extern @msrt_int_to_string(int) -> str fresh
+extern @msrt_io_write_stdout_end(str, str) -> void
+extern @msrt_float_to_string(float) -> str fresh
+extern @msrt_list_sort_ints(list<int>, int) -> void leaf list_sort_ints
+entry @main.entry
+
+fn @main() -> void !0:0:0 {
+b0:
+  %0: int = iconst 3 !0:4:5
+  %1: int = iconst 1 !0:4:5
+  %2: int = iconst 2 !0:4:5
+  %3: list<int> = list.lit %0, %1, %2 !0:4:14
+  %4: ptr = slot list<int> !2:438:10:8
+  put %4, %3 !2:438:10:8
+  %5: list<int> = load list<int> %4 !2:438:10:8
+  %6: int = iconst 0 !2:438:10:8
+  %7: void = call.rt @msrt_list_sort_ints (%5, %6) !2:438:10:8
+  %8: list<int> = take list<int> %4 !2:438:10:8
+  %9: float = fconst 2.5 !0:6:5
+  %10: float = fconst 1.5 !0:6:5
+  %11: list<float> = list.lit %9, %10 !0:6:14
+  %12: ptr = slot list<float> !0:7:8
+  put %12, %11 !0:7:8
+  %13: list<float> = load list<float> %12 !0:7:8
+  %14: list<float> = clone %13 !0:7:8
+  %15: int = list.len %13 !0:7:8
+  %16: ptr = slot float !0:7:8
+  %17: int = iconst 20 !0:7:8
+  %18: bool = icmp.le %15, %17 !0:7:8
+  br_if %18, b1(), b2() !0:7:8
+b1():
+  %19: void = call @sort.ins.closure.2 (%13, %6, %15, %16) !0:7:8
+  drop %14 !0:7:8
+  br b12() !0:7:8
+b2():
+  %20: int = iconst 64 !0:7:8
+  %21: int = iconst 4096 !0:7:8
+  %22: bool = icmp.gt %15, %21 !0:7:8
+  %23: int = sshr %15, %1 !0:7:8
+  %24: int = isub %15, %23 !0:7:8
+  %25: bool = icmp.lt %24, %20 !0:7:8
+  %26: int = select %25, %24, %20 !0:7:8
+  br_if %22, b3(%20), b5(%20) !0:7:8
+b3(%27: int):
+  %28: int = imul %27, %27 !0:7:8
+  %29: bool = icmp.ge %28, %15 !0:7:8
+  br_if %29, b5(%27), b4() !0:7:8
+b4():
+  %30: int = shl %27, %1 !0:7:8
+  br b3(%30) !0:7:8
+b5(%31: int):
+  %32: int = select %22, %31, %26 !0:7:8
+  br b6(%15, %6) !0:7:8
+b6(%33: int, %34: int):
+  %35: bool = icmp.le %33, %1 !0:7:8
+  br_if %35, b7(), b39() !0:7:8
+b7():
+  %36: int = iadd %34, %34 !0:7:8
+  %37: int = sdiv %15, %32 !0:7:8
+  %38: int = iadd %37, %2 !0:7:8
+  %39: list<int> = list.new %38 !0:7:8
+  br b8(%6, %6) !0:7:8
+b8(%40: int, %41: int):
+  %42: bool = icmp.ge %40, %15 !0:7:8
+  br_if %42, b9(), b27() !0:7:8
+b9():
+  %43: int = call @sort.runs.closure.2 (%13, %14, %39, %6, %41, %36, %16) !0:7:8
+  %44: ptr = list.addr.u %13, %6 !0:7:8
+  %45: float = load float %44 !0:7:8
+  %46: bool = icmp.ne %43, %6 !0:7:8
+  br_if %46, b10(), b11() !0:7:8
+b10():
+  %47: void = call @sort.quick.closure.2 (%13, %14, %6, %15, %6, %45, %36, %16) !0:7:8
+  drop %14 !0:7:8
+  drop %39 !0:7:8
+  br b12() !0:7:8
+b11():
+  drop %14 !0:7:8
+  drop %39 !0:7:8
+  br b12() !0:7:8
+b12():
+  %48: list<float> = take list<float> %12 !0:7:8
+  %49: int = list.get.nn %8, %6 !0:8:11
+  drop %8 !0:8:11
+  %50: bool = fault.site %49 !0:8:11
+  br_if %50, b13(), b14() !0:8:11
+b13():
+  drop %48 !0:8:11
+  %51: void = call.rt @msrt_unwinding_pause () !0:8:11
+  br b25() !0:8:11
+b14():
+  %52: str = str "\n" !0:8:11:1
+  %53: str = call.rt @msrt_int_to_string (%49) !1:206:36:4
+  %54: bool = call.rt @msrt_unwinding () !1:206:36:4
+  br_if %54, b15(), b16() !1:206:36:4
+b15():
+  drop %48 !1:206:36:4
+  forget %53 !1:206:36:4
+  br b18() !1:206:36:4
+b16():
+  %55: void = call.rt @msrt_io_write_stdout_end (%53, %52) !1:206:5:4
+  drop %53 !1:206:5:4
+  %56: bool = call.rt @msrt_unwinding () !1:206:5:4
+  br_if %56, b17(), b19() !1:206:5:4
+b17():
+  drop %48 !1:206:5:4
+  br b18() !1:206:5:4
+b18():
+  br b40() !0:8:5
+b19():
+  %57: float = list.get.nn %48, %6 !0:9:11
+  drop %48 !0:9:11
+  %58: bool = fault.site %57 !0:9:11
+  br_if %58, b20(), b21() !0:9:11
+b20():
+  br b40() !0:9:11
+b21():
+  %59: str = str "\n" !0:9:11:2
+  %60: str = call.rt @msrt_float_to_string (%57) !1:206:36:3
+  %61: bool = call.rt @msrt_unwinding () !1:206:36:3
+  br_if %61, b22(), b23() !1:206:36:3
+b22():
+  forget %60 !1:206:36:3
+  br b24() !1:206:36:3
+b23():
+  %62: void = call.rt @msrt_io_write_stdout_end (%60, %59) !1:206:5:3
+  drop %60 !1:206:5:3
+  %63: bool = call.rt @msrt_unwinding () !1:206:5:3
+  br_if %63, b24(), b26() !1:206:5:3
+b24():
+  br b40() !0:9:5
+b25():
+  %64: void = call.rt @msrt_unwinding_resume () !0:5:8
+  ret !0:5:8
+b26():
+  ret !0:9:5
+b27():
+  %65: int = isub %15, %40 !0:7:8
+  %66: bool = icmp.ge %65, %2 !0:7:8
+  br_if %66, b28(), b32(%1, %6) !0:7:8
+b28():
+  %67: int = iadd %40, %1 !0:7:8
+  %68: ptr = list.addr.u %13, %67 !0:7:8
+  %69: float = load float %68 !0:7:8
+  %70: ptr = list.addr.u %13, %40 !0:7:8
+  %71: float = load float %70 !0:7:8
+  %72: bool = fcmp.gt %71, %69 !0:7:25:7
+  %73: bool = fcmp.lt %71, %69 !0:7:25:7
+  %74: int = b2i %72 !0:7:25:7
+  %75: int = b2i %73 !0:7:25:7
+  %76: int = isub %74, %75 !0:7:25:7
+  %77: bool = fcmp.ne %71, %71 !0:7:25:7
+  %78: bool = fcmp.ne %69, %69 !0:7:25:7
+  %79: int = b2i %77 !0:7:25:7
+  %80: int = b2i %78 !0:7:25:7
+  %81: int = isub %79, %80 !0:7:25:7
+  %82: int = iadd %76, %81 !0:7:25:7
+  %83: bool = icmp.lt %82, %6 !0:7:8
+  %84: int = b2i %83 !0:7:8
+  br b29(%2) !0:7:8
+b29(%85: int):
+  %86: int = iadd %40, %85 !0:7:8
+  %87: bool = icmp.ge %86, %15 !0:7:8
+  br_if %87, b32(%85, %84), b30() !0:7:8
+b30():
+  %88: int = iconst -1 !0:7:8
+  %89: int = iadd %86, %88 !0:7:8
+  %90: ptr = list.addr.u %13, %86 !0:7:8
+  %91: float = load float %90 !0:7:8
+  %92: ptr = list.addr.u %13, %89 !0:7:8
+  %93: float = load float %92 !0:7:8
+  %94: bool = fcmp.gt %93, %91 !0:7:25:6
+  %95: bool = fcmp.lt %93, %91 !0:7:25:6
+  %96: int = b2i %94 !0:7:25:6
+  %97: int = b2i %95 !0:7:25:6
+  %98: int = isub %96, %97 !0:7:25:6
+  %99: bool = fcmp.ne %93, %93 !0:7:25:6
+  %100: bool = fcmp.ne %91, %91 !0:7:25:6
+  %101: int = b2i %99 !0:7:25:6
+  %102: int = b2i %100 !0:7:25:6
+  %103: int = isub %101, %102 !0:7:25:6
+  %104: int = iadd %98, %103 !0:7:25:6
+  %105: bool = icmp.lt %104, %6 !0:7:8
+  %106: int = b2i %105 !0:7:8
+  %107: bool = icmp.ne %106, %84 !0:7:8
+  br_if %107, b32(%85, %84), b31() !0:7:8
+b31():
+  %108: int = iadd %85, %1 !0:7:8
+  br b29(%108) !0:7:8
+b32(%109: int, %110: int):
+  %111: bool = icmp.ge %109, %32 !0:7:8
+  br_if %111, b33(), b37() !0:7:8
+b33():
+  %112: bool = icmp.ne %110, %6 !0:7:8
+  %113: int = iadd %40, %109 !0:7:8
+  br_if %112, b34(%40, %113), b36() !0:7:8
+b34(%114: int, %115: int):
+  %116: int = iconst -1 !0:7:8
+  %117: int = iadd %115, %116 !0:7:8
+  %118: bool = icmp.ge %114, %117 !0:7:8
+  br_if %118, b36(), b35() !0:7:8
+b35():
+  %119: ptr = list.addr.u %13, %114 !0:7:8
+  %120: float = load float %119 !0:7:8
+  %121: ptr = list.addr.u %13, %117 !0:7:8
+  %122: float = load float %121 !0:7:8
+  store %119, %122 !0:7:8
+  store %121, %120 !0:7:8
+  %123: int = iadd %114, %1 !0:7:8
+  br b34(%123, %117) !0:7:8
+b36():
+  %124: int = shl %113, %1 !0:7:8
+  %125: int = or %124, %1 !0:7:8
+  br b38(%125) !0:7:8
+b37():
+  %126: bool = icmp.lt %65, %32 !0:7:8
+  %127: int = select %126, %65, %32 !0:7:8
+  %128: int = iadd %40, %127 !0:7:8
+  %129: int = shl %128, %1 !0:7:8
+  br b38(%129) !0:7:8
+b38(%130: int):
+  %131: int = sshr %130, %1 !0:7:8
+  %132: ptr = list.addr.u %39, %41 !0:7:8
+  store %132, %130 !0:7:8
+  %133: int = iadd %41, %1 !0:7:8
+  br b8(%131, %133) !0:7:8
+b39():
+  %134: int = sshr %33, %1 !0:7:8
+  %135: int = iadd %34, %1 !0:7:8
+  br b6(%134, %135) !0:7:8
+b40():
+  %136: void = call.rt @msrt_unwinding_pause () !0:8:5
+  br b25() !0:8:5
+  scope "print" 1 0 8
+  scope "print" 1 0 9
+  scope "print" 1 0 9
+  scope "print" 1 0 8
+  scope "sort.drift.closure.2" 4294967295 0 7
+  scope "main.closure" 0 5 0
+  scope "main.closure" 0 5 0
+  scope "List.sort" 2 0 5
+  name %57 "value" param 3
+  name %59 "end" param 3
+  name %49 "value" param 4
+  name %52 "end" param 4
+}
+
+fn @main.entry() -> int export {
+b0:
+  %0: void = call @main ()
+  %1: int = iconst 0
+  ret %1
+}
+
+fn @sort.cmp.closure.2(%0: ptr, %1: ptr, %2: ptr) -> int sort_cmp_for {
+b0:
+  %3: float = load float %1
+  %4: float = load float %2
+  %5: bool = fcmp.gt %4, %3 !0:7:25:1
+  %6: bool = fcmp.lt %4, %3 !0:7:25:1
+  %7: int = b2i %5 !0:7:25:1
+  %8: int = b2i %6 !0:7:25:1
+  %9: int = isub %7, %8 !0:7:25:1
+  %10: bool = fcmp.ne %4, %4 !0:7:25:1
+  %11: bool = fcmp.ne %3, %3 !0:7:25:1
+  %12: int = b2i %10 !0:7:25:1
+  %13: int = b2i %11 !0:7:25:1
+  %14: int = isub %12, %13 !0:7:25:1
+  %15: int = iadd %9, %14 !0:7:25:1
+  ret %15
+  scope "main.closure" 0 0 0
+}
+
+fn @sort.cmp.closure.6(%0: ptr, %1: ptr, %2: ptr) -> int sort_cmp_for {
+b0:
+  %3: int = load int %1
+  %4: int = load int %2
+  %5: bool = icmp.gt %3, %4 !2:438:27:1
+  %6: bool = icmp.lt %3, %4 !2:438:27:1
+  %7: int = b2i %5 !2:438:27:1
+  %8: int = b2i %6 !2:438:27:1
+  %9: int = isub %7, %8 !2:438:27:1
+  ret %9
+  scope "sort[Int].closure" 2 0 0
+}
+
+fn @sort.mergesort.closure.2(%0: list<float>, %1: list<float>, %2: int, %3: int, %4: ptr) -> void raw_scratch {
+b0:
+  %5: int = iconst 1
+  %6: int = isub %3, %2
+  %7: int = iconst 12
+  %8: bool = icmp.le %6, %7
+  br_if %8, b1(), b9()
+b1():
+  %9: int = iadd %2, %5
+  br b2(%9)
+b2(%10: int):
+  %11: bool = icmp.lt %10, %3
+  br_if %11, b3(), b8()
+b3():
+  %12: ptr = list.addr.u %1, %10
+  %13: float = load float %12
+  br b4(%10)
+b4(%14: int):
+  %15: bool = icmp.gt %14, %2
+  br_if %15, b5(), b7()
+b5():
+  %16: int = isub %14, %5
+  %17: ptr = list.addr.u %1, %16
+  %18: float = load float %17
+  %19: bool = fcmp.gt %18, %13 !0:7:25:3
+  %20: bool = fcmp.lt %18, %13 !0:7:25:3
+  %21: int = b2i %19 !0:7:25:3
+  %22: int = b2i %20 !0:7:25:3
+  %23: int = isub %21, %22 !0:7:25:3
+  %24: bool = fcmp.ne %18, %18 !0:7:25:3
+  %25: bool = fcmp.ne %13, %13 !0:7:25:3
+  %26: int = b2i %24 !0:7:25:3
+  %27: int = b2i %25 !0:7:25:3
+  %28: int = isub %26, %27 !0:7:25:3
+  %29: int = iadd %23, %28 !0:7:25:3
+  %30: int = iconst 0
+  %31: bool = icmp.lt %29, %30
+  br_if %31, b6(), b7()
+b6():
+  %32: ptr = list.addr.u %1, %14
+  store %32, %18
+  br b4(%16)
+b7():
+  %33: ptr = list.addr.u %1, %14
+  store %33, %13
+  %34: int = iadd %10, %5
+  br b2(%34)
+b8():
+  %35: void = void
+  ret %35
+b9():
+  %36: int = sshr %6, %5
+  %37: int = iadd %2, %36
+  %38: void = call @sort.mergesort.closure.2 (%1, %0, %2, %37, %4)
+  %39: void = call @sort.mergesort.closure.2 (%1, %0, %37, %3, %4)
+  %40: ptr = list.addr.u %0, %37
+  %41: float = load float %40
+  %42: int = isub %37, %5
+  %43: ptr = list.addr.u %0, %42
+  %44: float = load float %43
+  %45: bool = fcmp.gt %44, %41 !0:7:25:4
+  %46: bool = fcmp.lt %44, %41 !0:7:25:4
+  %47: int = b2i %45 !0:7:25:4
+  %48: int = b2i %46 !0:7:25:4
+  %49: int = isub %47, %48 !0:7:25:4
+  %50: bool = fcmp.ne %44, %44 !0:7:25:4
+  %51: bool = fcmp.ne %41, %41 !0:7:25:4
+  %52: int = b2i %50 !0:7:25:4
+  %53: int = b2i %51 !0:7:25:4
+  %54: int = isub %52, %53 !0:7:25:4
+  %55: int = iadd %49, %54 !0:7:25:4
+  %56: int = iconst 0
+  %57: bool = icmp.lt %55, %56
+  br_if %57, b10(%56, %2, %37, %37, %3), b23(%2)
+b10(%58: int, %59: int, %60: int, %61: int, %62: int):
+  %63: bool = icmp.lt %58, %36
+  br_if %63, b11(), b20()
+b11():
+  %64: bool = icmp.eq %59, %60
+  br_if %64, b12(), b13()
+b12():
+  %65: bool = bconst true
+  br b15(%65)
+b13():
+  %66: bool = icmp.lt %61, %62
+  %67: bool = bconst false
+  br_if %66, b14(), b15(%67)
+b14():
+  %68: ptr = list.addr.u %0, %61
+  %69: float = load float %68
+  %70: ptr = list.addr.u %0, %59
+  %71: float = load float %70
+  %72: bool = fcmp.gt %71, %69 !0:7:25:2
+  %73: bool = fcmp.lt %71, %69 !0:7:25:2
+  %74: int = b2i %72 !0:7:25:2
+  %75: int = b2i %73 !0:7:25:2
+  %76: int = isub %74, %75 !0:7:25:2
+  %77: bool = fcmp.ne %71, %71 !0:7:25:2
+  %78: bool = fcmp.ne %69, %69 !0:7:25:2
+  %79: int = b2i %77 !0:7:25:2
+  %80: int = b2i %78 !0:7:25:2
+  %81: int = isub %79, %80 !0:7:25:2
+  %82: int = iadd %76, %81 !0:7:25:2
+  %83: bool = icmp.lt %82, %56
+  br b15(%83)
+b15(%84: bool):
+  %85: int = select %84, %61, %59
+  %86: ptr = list.addr.u %0, %85
+  %87: float = load float %86
+  %88: int = iadd %2, %58
+  %89: ptr = list.addr.u %1, %88
+  store %89, %87
+  %90: int = b2i %84
+  %91: int = iadd %61, %90
+  %92: int = isub %5, %90
+  %93: int = iadd %59, %92
+  %94: bool = icmp.eq %62, %91
+  br_if %94, b16(), b17()
+b16():
+  %95: bool = bconst true
+  br b19(%95)
+b17():
+  %96: bool = icmp.lt %93, %60
+  %97: bool = bconst false
+  br_if %96, b18(), b19(%97)
+b18():
+  %98: int = isub %62, %5
+  %99: int = isub %60, %5
+  %100: ptr = list.addr.u %0, %98
+  %101: float = load float %100
+  %102: ptr = list.addr.u %0, %99
+  %103: float = load float %102
+  %104: bool = fcmp.gt %103, %101 !0:7:25:1
+  %105: bool = fcmp.lt %103, %101 !0:7:25:1
+  %106: int = b2i %104 !0:7:25:1
+  %107: int = b2i %105 !0:7:25:1
+  %108: int = isub %106, %107 !0:7:25:1
+  %109: bool = fcmp.ne %103, %103 !0:7:25:1
+  %110: bool = fcmp.ne %101, %101 !0:7:25:1
+  %111: int = b2i %109 !0:7:25:1
+  %112: int = b2i %110 !0:7:25:1
+  %113: int = isub %111, %112 !0:7:25:1
+  %114: int = iadd %108, %113 !0:7:25:1
+  %115: bool = icmp.lt %114, %56
+  br b19(%115)
+b19(%116: bool):
+  %117: int = isub %62, %5
+  %118: int = isub %60, %5
+  %119: int = select %116, %118, %117
+  %120: ptr = list.addr.u %0, %119
+  %121: float = load float %120
+  %122: int = isub %3, %5
+  %123: int = isub %122, %58
+  %124: ptr = list.addr.u %1, %123
+  store %124, %121
+  %125: int = b2i %116
+  %126: int = isub %60, %125
+  %127: int = isub %5, %125
+  %128: int = isub %62, %127
+  %129: int = iadd %58, %5
+  br b10(%129, %93, %126, %91, %128)
+b20():
+  %130: int = and %6, %5
+  %131: bool = icmp.ne %130, %56
+  br_if %131, b21(), b22()
+b21():
+  %132: bool = icmp.lt %59, %60
+  %133: int = select %132, %59, %61
+  %134: ptr = list.addr.u %0, %133
+  %135: float = load float %134
+  %136: ptr = list.addr.u %1, %37
+  store %136, %135
+  br b22()
+b22():
+  %137: void = void
+  ret %137
+b23(%138: int):
+  %139: bool = icmp.lt %138, %3
+  br_if %139, b24(), b25()
+b24():
+  %140: ptr = list.addr.u %0, %138
+  %141: float = load float %140
+  %142: ptr = list.addr.u %1, %138
+  store %142, %141
+  %143: int = iadd %138, %5
+  br b23(%143)
+b25():
+  %144: void = void
+  ret %144
+  scope "main.closure" 0 0 0
+  scope "main.closure" 0 0 0
+  scope "main.closure" 0 0 0
+  scope "main.closure" 0 0 0
+}
+
+fn @sort.ins.closure.2(%0: list<float>, %1: int, %2: int, %3: ptr) -> void raw_scratch {
+b0:
+  %4: int = iconst 1
+  %5: int = iadd %1, %4
+  br b1(%5)
+b1(%6: int):
+  %7: bool = icmp.ge %6, %2
+  br_if %7, b2(), b3()
+b2():
+  %8: void = void
+  ret %8
+b3():
+  %9: ptr = list.addr.u %0, %6
+  %10: float = load float %9
+  br b4(%6)
+b4(%11: int):
+  %12: bool = icmp.le %11, %1
+  br_if %12, b6(), b5()
+b5():
+  %13: int = iconst -1
+  %14: int = iadd %11, %13
+  %15: ptr = list.addr.u %0, %14
+  %16: float = load float %15
+  %17: bool = fcmp.gt %16, %10 !0:7:25:1
+  %18: bool = fcmp.lt %16, %10 !0:7:25:1
+  %19: int = b2i %17 !0:7:25:1
+  %20: int = b2i %18 !0:7:25:1
+  %21: int = isub %19, %20 !0:7:25:1
+  %22: bool = fcmp.ne %16, %16 !0:7:25:1
+  %23: bool = fcmp.ne %10, %10 !0:7:25:1
+  %24: int = b2i %22 !0:7:25:1
+  %25: int = b2i %23 !0:7:25:1
+  %26: int = isub %24, %25 !0:7:25:1
+  %27: int = iadd %21, %26 !0:7:25:1
+  %28: int = iconst 0
+  %29: bool = icmp.lt %27, %28
+  %30: int = b2i %29
+  %31: bool = icmp.eq %30, %28
+  br_if %31, b6(), b7()
+b6():
+  %32: ptr = list.addr.u %0, %11
+  store %32, %10
+  %33: int = iadd %6, %4
+  br b1(%33)
+b7():
+  %34: ptr = list.addr.u %0, %11
+  store %34, %16
+  br b4(%14)
+  scope "main.closure" 0 0 0
+}
+
+fn @sort.part.closure.2(%0: list<float>, %1: list<float>, %2: int, %3: int, %4: float, %5: int, %6: ptr) -> int raw_scratch {
+b0:
+  %7: int = iconst 0
+  %8: bool = icmp.ne %5, %7
+  br b1(%2, %7, %7)
+b1(%9: int, %10: int, %11: int):
+  %12: bool = icmp.ge %9, %3
+  br_if %12, b2(), b6()
+b2():
+  %13: int = iadd %2, %10
+  br b3(%7)
+b3(%14: int):
+  %15: bool = icmp.ge %14, %11
+  br_if %15, b4(), b5()
+b4():
+  ret %10
+b5():
+  %16: int = iadd %2, %14
+  %17: ptr = list.addr.u %1, %16
+  %18: float = load float %17
+  %19: int = iadd %13, %14
+  %20: ptr = list.addr.u %0, %19
+  store %20, %18
+  %21: int = iconst 1
+  %22: int = iadd %14, %21
+  br b3(%22)
+b6():
+  %23: ptr = list.addr.u %0, %9
+  %24: float = load float %23
+  br_if %8, b7(), b8()
+b7():
+  %25: bool = fcmp.gt %24, %4 !0:7:25:2
+  %26: bool = fcmp.lt %24, %4 !0:7:25:2
+  %27: int = b2i %25 !0:7:25:2
+  %28: int = b2i %26 !0:7:25:2
+  %29: int = isub %27, %28 !0:7:25:2
+  %30: bool = fcmp.ne %24, %24 !0:7:25:2
+  %31: bool = fcmp.ne %4, %4 !0:7:25:2
+  %32: int = b2i %30 !0:7:25:2
+  %33: int = b2i %31 !0:7:25:2
+  %34: int = isub %32, %33 !0:7:25:2
+  %35: int = iadd %29, %34 !0:7:25:2
+  %36: bool = icmp.lt %35, %7
+  %37: int = b2i %36
+  %38: bool = icmp.eq %37, %7
+  br b9(%38)
+b8():
+  %39: bool = fcmp.gt %4, %24 !0:7:25:1
+  %40: bool = fcmp.lt %4, %24 !0:7:25:1
+  %41: int = b2i %39 !0:7:25:1
+  %42: int = b2i %40 !0:7:25:1
+  %43: int = isub %41, %42 !0:7:25:1
+  %44: bool = fcmp.ne %4, %4 !0:7:25:1
+  %45: bool = fcmp.ne %24, %24 !0:7:25:1
+  %46: int = b2i %44 !0:7:25:1
+  %47: int = b2i %45 !0:7:25:1
+  %48: int = isub %46, %47 !0:7:25:1
+  %49: int = iadd %43, %48 !0:7:25:1
+  %50: bool = icmp.lt %49, %7
+  br b9(%50)
+b9(%51: bool):
+  %52: int = iadd %2, %10
+  %53: int = iadd %2, %11
+  %54: ptr = list.addr.u %0, %52
+  %55: ptr = list.addr.u %1, %53
+  %56: ptr = select %51, %54, %55
+  store %56, %24
+  %57: int = b2i %51
+  %58: int = iconst 1
+  %59: int = isub %58, %57
+  %60: int = iadd %10, %57
+  %61: int = iadd %11, %59
+  %62: int = iadd %9, %58
+  br b1(%62, %60, %61)
+  scope "main.closure" 0 0 0
+  scope "main.closure" 0 0 0
+}
+
+fn @sort.pivot.closure.2(%0: list<float>, %1: int, %2: int, %3: int, %4: int, %5: ptr) -> int raw_scratch {
+b0:
+  %6: int = iconst 8
+  %7: bool = icmp.ge %4, %6
+  %8: int = iconst 3
+  %9: int = sshr %4, %8
+  %10: int = iconst 7
+  %11: int = iconst 2
+  %12: int = shl %9, %11
+  %13: int = imul %9, %10
+  br_if %7, b1(), b2(%1)
+b1():
+  %14: int = iadd %1, %12
+  %15: int = iadd %1, %13
+  %16: int = call @sort.pivot.closure.2 (%0, %1, %14, %15, %9, %5)
+  br b2(%16)
+b2(%17: int):
+  br_if %7, b3(), b4(%2)
+b3():
+  %18: int = iadd %2, %12
+  %19: int = iadd %2, %13
+  %20: int = call @sort.pivot.closure.2 (%0, %2, %18, %19, %9, %5)
+  br b4(%20)
+b4(%21: int):
+  br_if %7, b5(), b6(%3)
+b5():
+  %22: int = iadd %3, %12
+  %23: int = iadd %3, %13
+  %24: int = call @sort.pivot.closure.2 (%0, %3, %22, %23, %9, %5)
+  br b6(%24)
+b6(%25: int):
+  %26: ptr = list.addr.u %0, %17
+  %27: float = load float %26
+  %28: ptr = list.addr.u %0, %21
+  %29: float = load float %28
+  %30: ptr = list.addr.u %0, %25
+  %31: float = load float %30
+  %32: bool = fcmp.gt %29, %27 !0:7:25:3
+  %33: bool = fcmp.lt %29, %27 !0:7:25:3
+  %34: int = b2i %32 !0:7:25:3
+  %35: int = b2i %33 !0:7:25:3
+  %36: int = isub %34, %35 !0:7:25:3
+  %37: bool = fcmp.ne %29, %29 !0:7:25:3
+  %38: bool = fcmp.ne %27, %27 !0:7:25:3
+  %39: int = b2i %37 !0:7:25:3
+  %40: int = b2i %38 !0:7:25:3
+  %41: int = isub %39, %40 !0:7:25:3
+  %42: int = iadd %36, %41 !0:7:25:3
+  %43: int = iconst 0
+  %44: bool = icmp.lt %42, %43
+  %45: bool = fcmp.gt %31, %27 !0:7:25:2
+  %46: bool = fcmp.lt %31, %27 !0:7:25:2
+  %47: int = b2i %45 !0:7:25:2
+  %48: int = b2i %46 !0:7:25:2
+  %49: int = isub %47, %48 !0:7:25:2
+  %50: bool = fcmp.ne %31, %31 !0:7:25:2
+  %51: int = b2i %50 !0:7:25:2
+  %52: int = isub %51, %40 !0:7:25:2
+  %53: int = iadd %49, %52 !0:7:25:2
+  %54: bool = icmp.lt %53, %43
+  %55: bool = fcmp.gt %31, %29 !0:7:25:1
+  %56: bool = fcmp.lt %31, %29 !0:7:25:1
+  %57: int = b2i %55 !0:7:25:1
+  %58: int = b2i %56 !0:7:25:1
+  %59: int = isub %57, %58 !0:7:25:1
+  %60: int = isub %51, %39 !0:7:25:1
+  %61: int = iadd %59, %60 !0:7:25:1
+  %62: bool = icmp.lt %61, %43
+  %63: int = b2i %44
+  %64: int = b2i %54
+  %65: int = b2i %62
+  %66: bool = icmp.eq %63, %64
+  %67: int = xor %65, %63
+  %68: bool = icmp.ne %67, %43
+  %69: int = select %68, %25, %21
+  %70: int = select %66, %69, %17
+  ret %70
+  scope "main.closure" 0 0 0
+  scope "main.closure" 0 0 0
+  scope "main.closure" 0 0 0
+}
+
+fn @sort.quick.closure.2(%0: list<float>, %1: list<float>, %2: int, %3: int, %4: int, %5: float, %6: int, %7: ptr) -> void raw_scratch {
+b0:
+  %8: int = isub %3, %2
+  %9: int = iconst 20
+  %10: bool = icmp.le %8, %9
+  br_if %10, b1(), b2()
+b1():
+  %11: void = call @sort.ins.closure.2 (%0, %2, %3, %7)
+  %12: void = void
+  ret %12
+b2():
+  %13: int = iconst 0
+  %14: bool = icmp.le %6, %13
+  br_if %14, b3(%2), b6()
+b3(%15: int):
+  %16: bool = icmp.ge %15, %3
+  br_if %16, b4(), b5()
+b4():
+  %17: void = call @sort.mergesort.closure.2 (%1, %0, %2, %3, %7)
+  %18: void = void
+  ret %18
+b5():
+  %19: ptr = list.addr.u %0, %15
+  %20: float = load float %19
+  %21: ptr = list.addr.u %1, %15
+  store %21, %20
+  %22: int = iconst 1
+  %23: int = iadd %15, %22
+  br b3(%23)
+b6():
+  %24: int = iconst 3
+  %25: int = sshr %8, %24
+  %26: int = iconst 7
+  %27: int = iconst 2
+  %28: int = shl %25, %27
+  %29: int = imul %25, %26
+  %30: int = iadd %2, %28
+  %31: int = iadd %2, %29
+  %32: int = iconst 64
+  %33: bool = icmp.ge %8, %32
+  %34: int = select %33, %25, %13
+  %35: int = call @sort.pivot.closure.2 (%0, %2, %30, %31, %34, %7)
+  %36: ptr = list.addr.u %0, %35
+  %37: float = load float %36
+  %38: int = iconst -1
+  %39: int = iadd %6, %38
+  %40: bool = icmp.ne %4, %13
+  br_if %40, b7(), b8()
+b7():
+  %41: bool = fcmp.gt %37, %5 !0:7:25:1
+  %42: bool = fcmp.lt %37, %5 !0:7:25:1
+  %43: int = b2i %41 !0:7:25:1
+  %44: int = b2i %42 !0:7:25:1
+  %45: int = isub %43, %44 !0:7:25:1
+  %46: bool = fcmp.ne %37, %37 !0:7:25:1
+  %47: bool = fcmp.ne %5, %5 !0:7:25:1
+  %48: int = b2i %46 !0:7:25:1
+  %49: int = b2i %47 !0:7:25:1
+  %50: int = isub %48, %49 !0:7:25:1
+  %51: int = iadd %45, %50 !0:7:25:1
+  %52: bool = icmp.lt %51, %13
+  %53: int = b2i %52
+  %54: bool = icmp.eq %53, %13
+  br b9(%54)
+b8():
+  %55: bool = bconst false
+  br b9(%55)
+b9(%56: bool):
+  %57: int = iconst 1
+  br_if %56, b10(), b11()
+b10():
+  %58: int = call @sort.part.closure.2 (%0, %1, %2, %3, %37, %57, %7)
+  %59: int = iadd %2, %58
+  %60: void = call @sort.quick.closure.2 (%0, %1, %59, %3, %13, %37, %39, %7)
+  %61: void = void
+  ret %61
+b11():
+  %62: int = call @sort.part.closure.2 (%0, %1, %2, %3, %37, %13, %7)
+  %63: bool = icmp.eq %62, %13
+  br_if %63, b12(), b13()
+b12():
+  %64: int = call @sort.part.closure.2 (%0, %1, %2, %3, %37, %57, %7)
+  %65: int = iadd %2, %64
+  %66: void = call @sort.quick.closure.2 (%0, %1, %65, %3, %13, %37, %39, %7)
+  %67: void = void
+  ret %67
+b13():
+  %68: int = iadd %2, %62
+  %69: void = call @sort.quick.closure.2 (%0, %1, %2, %68, %4, %5, %39, %7)
+  %70: void = call @sort.quick.closure.2 (%0, %1, %68, %3, %57, %37, %39, %7)
+  %71: void = void
+  ret %71
+  scope "main.closure" 0 0 0
+}
+
+fn @sort.runs.closure.2(%0: list<float>, %1: list<float>, %2: list<int>, %3: int, %4: int, %5: int, %6: ptr) -> int raw_scratch {
+b0:
+  %7: int = iconst 0
+  %8: int = iconst 1
+  %9: int = isub %4, %3
+  %10: bool = icmp.eq %9, %8
+  br_if %10, b1(), b2()
+b1():
+  %11: ptr = list.addr.u %2, %3
+  %12: int = load int %11
+  %13: int = and %12, %8
+  %14: int = isub %8, %13
+  ret %14
+b2():
+  %15: bool = icmp.gt %3, %7
+  br_if %15, b3(), b4(%7)
+b3():
+  %16: int = iconst -1
+  %17: int = iadd %3, %16
+  %18: ptr = list.addr.u %2, %17
+  %19: int = load int %18
+  %20: int = sshr %19, %8
+  br b4(%20)
+b4(%21: int):
+  %22: int = iconst -1
+  %23: int = iadd %4, %22
+  %24: ptr = list.addr.u %2, %23
+  %25: int = load int %24
+  %26: int = sshr %25, %8
+  %27: int = isub %26, %21
+  %28: int = sshr %27, %8
+  %29: int = iadd %21, %28
+  %30: int = iadd %3, %8
+  br b5(%30)
+b5(%31: int):
+  %32: bool = icmp.ge %31, %23
+  br_if %32, b7(), b6()
+b6():
+  %33: int = iadd %31, %22
+  %34: ptr = list.addr.u %2, %33
+  %35: int = load int %34
+  %36: int = sshr %35, %8
+  %37: bool = icmp.ge %36, %29
+  br_if %37, b7(), b30()
+b7():
+  %38: int = iadd %31, %22
+  %39: ptr = list.addr.u %2, %38
+  %40: int = load int %39
+  %41: int = sshr %40, %8
+  %42: int = call @sort.runs.closure.2 (%0, %1, %2, %3, %31, %5, %6)
+  %43: int = call @sort.runs.closure.2 (%0, %1, %2, %31, %4, %5, %6)
+  %44: int = and %42, %43
+  %45: bool = icmp.ne %44, %7
+  br_if %45, b8(), b9()
+b8():
+  ret %8
+b9():
+  %46: ptr = list.addr.u %0, %21
+  %47: float = load float %46
+  %48: bool = icmp.ne %42, %7
+  br_if %48, b10(), b11()
+b10():
+  %49: void = call @sort.quick.closure.2 (%0, %1, %21, %41, %7, %47, %5, %6)
+  br b11()
+b11():
+  %50: bool = icmp.ne %43, %7
+  br_if %50, b12(), b13()
+b12():
+  %51: void = call @sort.quick.closure.2 (%0, %1, %41, %26, %7, %47, %5, %6)
+  br b13()
+b13():
+  %52: ptr = list.addr.u %0, %41
+  %53: float = load float %52
+  %54: int = iadd %41, %22
+  %55: ptr = list.addr.u %0, %54
+  %56: float = load float %55
+  %57: bool = fcmp.gt %56, %53 !0:7:25:4
+  %58: bool = fcmp.lt %56, %53 !0:7:25:4
+  %59: int = b2i %57 !0:7:25:4
+  %60: int = b2i %58 !0:7:25:4
+  %61: int = isub %59, %60 !0:7:25:4
+  %62: bool = fcmp.ne %56, %56 !0:7:25:4
+  %63: bool = fcmp.ne %53, %53 !0:7:25:4
+  %64: int = b2i %62 !0:7:25:4
+  %65: int = b2i %63 !0:7:25:4
+  %66: int = isub %64, %65 !0:7:25:4
+  %67: int = iadd %61, %66 !0:7:25:4
+  %68: bool = icmp.lt %67, %7
+  %69: int = b2i %68
+  %70: bool = icmp.eq %69, %7
+  br_if %70, b26(), b14()
+b14():
+  %71: int = isub %41, %21
+  %72: int = isub %26, %41
+  %73: bool = icmp.le %71, %72
+  br_if %73, b15(%21), b22(%41)
+b15(%74: int):
+  %75: bool = icmp.ge %74, %41
+  br_if %75, b16(%21, %41, %21), b21()
+b16(%76: int, %77: int, %78: int):
+  %79: bool = icmp.ge %76, %41
+  br_if %79, b18(%76, %78), b17()
+b17():
+  %80: bool = icmp.ge %77, %26
+  br_if %80, b18(%76, %78), b20()
+b18(%81: int, %82: int):
+  %83: bool = icmp.ge %81, %41
+  br_if %83, b26(), b19()
+b19():
+  %84: ptr = list.addr.u %1, %81
+  %85: float = load float %84
+  %86: ptr = list.addr.u %0, %82
+  store %86, %85
+  %87: int = iadd %81, %8
+  %88: int = iadd %82, %8
+  br b18(%87, %88)
+b20():
+  %89: ptr = list.addr.u %0, %77
+  %90: ptr = list.addr.u %1, %76
+  %91: float = load float %89
+  %92: float = load float %90
+  %93: bool = fcmp.gt %92, %91 !0:7:25:3
+  %94: bool = fcmp.lt %92, %91 !0:7:25:3
+  %95: int = b2i %93 !0:7:25:3
+  %96: int = b2i %94 !0:7:25:3
+  %97: int = isub %95, %96 !0:7:25:3
+  %98: bool = fcmp.ne %92, %92 !0:7:25:3
+  %99: bool = fcmp.ne %91, %91 !0:7:25:3
+  %100: int = b2i %98 !0:7:25:3
+  %101: int = b2i %99 !0:7:25:3
+  %102: int = isub %100, %101 !0:7:25:3
+  %103: int = iadd %97, %102 !0:7:25:3
+  %104: bool = icmp.lt %103, %7
+  %105: ptr = select %104, %89, %90
+  %106: float = load float %105
+  %107: ptr = list.addr.u %0, %78
+  store %107, %106
+  %108: int = b2i %104
+  %109: int = iadd %77, %108
+  %110: int = isub %8, %108
+  %111: int = iadd %76, %110
+  %112: int = iadd %78, %8
+  br b16(%111, %109, %112)
+b21():
+  %113: ptr = list.addr.u %0, %74
+  %114: float = load float %113
+  %115: ptr = list.addr.u %1, %74
+  store %115, %114
+  %116: int = iadd %74, %8
+  br b15(%116)
+b22(%117: int):
+  %118: bool = icmp.ge %117, %26
+  br_if %118, b23(%54, %26, %26), b29()
+b23(%119: int, %120: int, %121: int):
+  %122: bool = icmp.lt %119, %21
+  br_if %122, b25(%120, %121), b24()
+b24():
+  %123: bool = icmp.le %120, %41
+  br_if %123, b25(%120, %121), b28()
+b25(%124: int, %125: int):
+  %126: bool = icmp.le %124, %41
+  br_if %126, b26(), b27()
+b26():
+  ret %7
+b27():
+  %127: int = iadd %124, %22
+  %128: int = iadd %125, %22
+  %129: ptr = list.addr.u %1, %127
+  %130: float = load float %129
+  %131: ptr = list.addr.u %0, %128
+  store %131, %130
+  br b25(%127, %128)
+b28():
+  %132: int = iadd %120, %22
+  %133: ptr = list.addr.u %1, %132
+  %134: ptr = list.addr.u %0, %119
+  %135: float = load float %133
+  %136: float = load float %134
+  %137: bool = fcmp.gt %136, %135 !0:7:25:2
+  %138: bool = fcmp.lt %136, %135 !0:7:25:2
+  %139: int = b2i %137 !0:7:25:2
+  %140: int = b2i %138 !0:7:25:2
+  %141: int = isub %139, %140 !0:7:25:2
+  %142: bool = fcmp.ne %136, %136 !0:7:25:2
+  %143: bool = fcmp.ne %135, %135 !0:7:25:2
+  %144: int = b2i %142 !0:7:25:2
+  %145: int = b2i %143 !0:7:25:2
+  %146: int = isub %144, %145 !0:7:25:2
+  %147: int = iadd %141, %146 !0:7:25:2
+  %148: bool = icmp.lt %147, %7
+  %149: int = iadd %121, %22
+  %150: ptr = select %148, %134, %133
+  %151: float = load float %150
+  %152: ptr = list.addr.u %0, %149
+  store %152, %151
+  %153: int = b2i %148
+  %154: int = isub %8, %153
+  %155: int = isub %119, %153
+  %156: int = isub %120, %154
+  br b23(%155, %156, %149)
+b29():
+  %157: ptr = list.addr.u %0, %117
+  %158: float = load float %157
+  %159: ptr = list.addr.u %1, %117
+  store %159, %158
+  %160: int = iadd %117, %8
+  br b22(%160)
+b30():
+  %161: int = iadd %31, %8
+  br b5(%161)
+  scope "sort.run_merge.closure.2" 4294967295 0 0
+  scope "main.closure" 0 1 0
+  scope "main.closure" 0 1 0
+  scope "main.closure" 0 1 0
+}

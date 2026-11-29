@@ -186,15 +186,7 @@ static void fmt_paragraph_breaks(Fmt *f, const MsModule *module, const MsSpan *l
   para_import_clauses(&p, module);
   const MsVisitor visitor = {.ctx = &p, .block = para_visit_block};
   for (uint32_t i = 0; i < module->ndecls; i++) {
-    const MsDecl *d = module->decls[i];
-    // Implementation bodies are separate reading units. Interface signatures remain a compact
-    // list of the contract's operations.
-    if (d->kind == MS_D_IMPL) {
-      for (uint32_t m = 1; m < d->u.impl.methods.len; m++) {
-        para_before(&p, d->u.impl.methods.ptr[m]->pos.line);
-      }
-    }
-    ms_walk_decl(&visitor, d);
+    ms_walk_decl(&visitor, module->decls[i]);
   }
 }
 

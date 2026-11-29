@@ -85,7 +85,7 @@ static void publish(size_t slot, uint32_t state) {
   if (made == NULL) {
     made = ms_sys_realloc(NULL, sizeof *made);
     if (made == NULL) {
-      ms_fault_text(MS_FAULT_KIND_FAULT, "cancel: out of memory");
+      ms_fault_text(MS_FAULT_KIND_OUT_OF_MEMORY, "cancel: out of memory");
       return; /* the fault hook does not return; this keeps `made` non-null below */
     }
     memset((void *)made, 0, sizeof *made);

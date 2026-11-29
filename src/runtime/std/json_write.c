@@ -20,7 +20,7 @@ typedef struct Level {
   uint32_t undo_count;
 } Level;
 
-struct JsonWriter {
+typedef struct JsonWriter {
   MsObj header;
   JsonBuffer out;
   size_t width;   /* spaces per indent level, 0 for compact text */
@@ -29,7 +29,7 @@ struct JsonWriter {
   size_t depth;
   size_t level_capacity;
   bool lost; /* a value without a JSON form was left out */
-};
+} JsonWriter;
 
 static void writer_drop(MsObj *object) {
   JsonWriter *writer = (JsonWriter *)object;
@@ -47,7 +47,12 @@ static void fail(JsonWriter *writer, uint8_t status) {
 /* Appends bytes unless the writer already failed; passing the byte budget or the string limit is a failure.
  */
 static void put(JsonWriter *writer, MsSpan bytes) {
-  if (writer->status == MS_STATUS_OK && !json_buffer_append(&writer->out, bytes)) {
+  MsList *out = &writer->out.bytes;
+  if (writer->status == MS_STATUS_OK && out->cap != 0 && bytes.len <= out->cap - out->len &&
+      out->len + bytes.len <= writer->out.limit) {
+    __builtin_memcpy(out->ptr + out->len, bytes.ptr, bytes.len); /* fits the room already reserved */
+    out->len += bytes.len;
+  } else if (writer->status == MS_STATUS_OK && !json_buffer_append(&writer->out, bytes)) {
     fail(writer, MS_STATUS_LIMIT_EXCEEDED);
   }
 }
@@ -98,11 +103,9 @@ static const uint8_t hex_digits[] = "0123456789abcdef";
 static void put_quoted(JsonWriter *writer, MsSpan text) {
   put_byte(writer, '"');
   size_t run = 0;
-  for (size_t i = 0; i < text.len; i++) {
+  size_t i = 0;
+  while (json_find_special(text, run, &i)) {
     const uint8_t c = text.ptr[i];
-    if (c != '"' && c != '\\' && c >= 0x20) {
-      continue;
-    }
     put(writer, ms_span_of(text.ptr + run, i - run));
     run = i + 1;
     switch (c) {
@@ -137,31 +140,23 @@ static void put_quoted(JsonWriter *writer, MsSpan text) {
   put_byte(writer, '"');
 }
 
-void json_writer_item(JsonWriter *writer) {
+static void json_writer_item(JsonWriter *writer) {
   if (writer->status == MS_STATUS_OK) {
     separate(writer);
   }
 }
 
-/* Starts member `name` of the open object, with the name's text already quoted when `quoted`. */
-static void start_member(JsonWriter *writer, MsSpan name, bool quoted) {
+/* Starts member `name` of the open object. */
+static void json_writer_key(JsonWriter *writer, MsSpan name) {
   if (writer->status != MS_STATUS_OK) {
     return;
   }
   separate(writer);
-  if (quoted) {
-    put(writer, name);
-  } else {
-    put_quoted(writer, name);
-  }
+  put_quoted(writer, name);
   put_byte(writer, ':');
   if (writer->width > 0) {
     put_byte(writer, ' ');
   }
-}
-
-void json_writer_key(JsonWriter *writer, MsSpan name) {
-  start_member(writer, name, false);
 }
 
 static void open_container(JsonWriter *writer, uint8_t opener) {
@@ -197,11 +192,11 @@ static void close_container(JsonWriter *writer, uint8_t closer) {
   put_byte(writer, closer);
 }
 
-void json_writer_begin(JsonWriter *writer, bool is_array) {
+static void json_writer_begin(JsonWriter *writer, bool is_array) {
   open_container(writer, is_array ? '[' : '{');
 }
 
-void json_writer_end(JsonWriter *writer, bool is_array) {
+static void json_writer_end(JsonWriter *writer, bool is_array) {
   close_container(writer, is_array ? ']' : '}');
 }
 
@@ -274,10 +269,6 @@ void msstd_json_w_item(void *w) {
 
 void msstd_json_w_key(void *w, const MsString *key) {
   json_writer_key(w, ms_string_span(key));
-}
-
-void msstd_json_w_key_quoted(void *w, const MsString *quoted_name) {
-  start_member(w, ms_string_span(quoted_name), true);
 }
 
 /* Removes the last item or key and whatever followed it. */

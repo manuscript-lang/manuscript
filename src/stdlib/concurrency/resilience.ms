@@ -37,13 +37,17 @@ export type RetryPolicy {
 // Internal: the wait after failed attempt number `attempt` (1 for the first), before
 // jitter.
 fn RetryPolicy.wait_after(attempt Int) Duration {
+	if self.delay.nanos <= 0 or self.max_delay.nanos <= 0 {
+		return Duration(nanos: 0)
+	}
+
 	var wait = Duration(nanos: self.delay.nanos)
 
 	for round in 1..attempt {
 		if wait.compare(self.max_delay) >= 0 { break }
 
 		// Doubling would reach the cap: stop before the product can overflow.
-		if self.max_delay.nanos > 0 and wait.nanos > self.max_delay.nanos / 2 {
+		if wait.nanos > self.max_delay.nanos / 2 {
 			wait = Duration(nanos: self.max_delay.nanos)
 			break
 		}
@@ -226,22 +230,22 @@ fn CircuitBreaker.is_open() Bool {
 // Runs `operation` unless the circuit is open, and records the outcome. An open
 // circuit returns `CircuitError.Open` without calling it; a failed call returns
 // `CircuitError.Failed` with the error.
-fn var CircuitBreaker.call[T, E Clonable](operation fn() T!E) T!CircuitError[E] {
+fn var CircuitBreaker.call[T, E](operation fn() T!E) T!CircuitError[E] {
 	if self.is_open() { return error(CircuitError.Open) }
 
 	result := operation()
 
-	if value := result {
+	if result.is_ok() {
 		self.failures = 0
 		self.opened = null
-		return ok(value)
+	} else {
+		self.failures += 1
+		if self.failures >= self.threshold or (self.opened != null) {
+			self.opened = monotonic()
+		}
 	}
 
-	self.failures += 1
-	if self.failures >= self.threshold or (self.opened != null) {
-		self.opened = monotonic()
-	}
-	return error(CircuitError.Failed(result.err().clone()))
+	return result.map_error(err => CircuitError.Failed(err))
 }
 
 // Applies `work` to every item with at most `limit` running at once and returns the

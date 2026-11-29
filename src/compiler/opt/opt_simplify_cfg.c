@@ -49,6 +49,7 @@ static bool sb_merge_blocks(MirFunc *f) {
       for (uint32_t k = 0; k < bd.params.len && k < t.nargs; k++) {
         opt_subst_set(&subst, bd.params.ptr[k].value, t.args[k]);
       }
+      mir_block_param_list_free(&bd.params);
     }
   }
   if (merged) {

@@ -6,16 +6,15 @@ Durable lessons for agents working on Manuscript. Read this page before implemen
 2. Open the domain index, read the pages whose titles apply.
 3. When a page is wrong or you learn a new lesson, fix the wiki in the same change.
 
-> The implementation is C in `src/`; the Rust implementation was deleted (last commit `660429d4`, still in git history). Pages that name crates (`ms-check`, `ms-lower`, `ms-clif`, ...) record lessons from the Rust period: map them to the C layers in `src/layers.txt` and verify against `src/` before relying on them.
+> Manuscript is implemented in C under `src/`. The earlier Rust implementation was deleted (last commit `660429d4` in git history). Keep wiki pages grounded in `src/` and current canonical rules.
 
 | Domain | Covers |
 | --- | --- |
 | [Language](language/index.md) | Syntax, types, imports, removals, language decisions |
-| [Compiler and build](compiler/index.md) | Checking, lowering, MIR, Cranelift, build, fault sites |
+| [Compiler and build](compiler/index.md) | Checking, lowering, MIR, LLVM, Cranelift (`emit_cl`), build, fault sites |
 | [Runtime](runtime/index.md) | Cancellation, cleanup, resources, networking, promises, test helpers |
 | [Tooling and docs](tooling-and-docs/index.md) | Formatter, LSP, CLI, diagnostics, documentation, site |
 | [Repository maintenance](repository/index.md) | Cleanup, CI, releases, Pages, Windows targets |
-| [Standard-library design](stdlib-design/index.md) | Stdlib API shape, failure modes, naming, construction |
+| [Standard-library design](stdlib-design/index.md) | Stdlib API shape, failure modes, naming, ownership |
 | [Testing and conformance](testing-and-conformance/index.md) | Test layers, conformance corpus, fuzzing, fixtures |
-| [Benchmarks and performance](benchmarks-and-performance/index.md) | Perf benchmarks, profiling |
-| [LLVM Language Reference](llvm-langref/index.md) | Pinned copy of the LLVM LangRef (IR syntax, types, instructions, attributes, metadata, intrinsics) for direct LLVM emission |
+| [Benchmarks and performance](benchmarks-and-performance/index.md) | Perf methodology, profiling, benchmark drivers |

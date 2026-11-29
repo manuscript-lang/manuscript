@@ -61,6 +61,7 @@ const MsMethodEntry *ms_check_method_at(const MsCheckProgram *program, uint32_t 
 
 /* Appends the methods named `name` that apply to `receiver` to `out`: its own methods whose receiver form
  * matches, the operation of an interface-typed receiver, and the operations of a type variable's bounds. */
+void ms_check_find_source_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out);
 void ms_check_find_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out);
 MS_NODISCARD bool ms_check_bounds_satisfied(MsCheckProgram *program, const MsTy *variables, size_t count, const MsTy *bound);
 

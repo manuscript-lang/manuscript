@@ -19,9 +19,6 @@ void ms_core_heap_report(void);
 /* ms-sig: msrt_alloc(size: usize) -> *mut u8 */
 void *msrt_alloc(size_t size);
 
-/* ms-sig: msrt_alloc_zeroed(size: usize) -> *mut u8 */
-void *msrt_alloc_zeroed(size_t size);
-
 /* ms-sig: msrt_realloc(p: *mut u8, size: usize) -> *mut u8 */
 void *msrt_realloc(void *block, size_t size);
 

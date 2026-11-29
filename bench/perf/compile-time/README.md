@@ -59,7 +59,7 @@ Base `a460b7ef`, 4-core Linux VM, `ms build --build-type Release`, cold `.ms-cac
 | 122k lines | 350 s | 60 s (user 157 s) |
 | 18.6k lines | 16.9 s | 6.4 s |
 
-Same program output. `opt -time-trace` on the 122k-line IR (142 s of `opt`) showed `ms_entry`, a 33k-line generated `main`, taking 60 s alone, so the serial part now bounds the large case. Programs under 2 MiB of function text per unit are unchanged. See `design/wiki/benchmarks-and-performance/release-llvm-builds-split-into-parallel-units.md`.
+Same program output. `opt -time-trace` on the 122k-line IR (142 s of `opt`) showed `ms_entry`, a 33k-line generated `main`, taking 60 s alone, so the serial part now bounds the large case. Programs under 2 MiB of function text per unit are unchanged. See [parallel LLVM modules](../../../design/wiki/compiler/large-programs-compile-as-parallel-llvm-modules.md).
 
 ## Pipelined Cranelift codegen (2026-11-03)
 

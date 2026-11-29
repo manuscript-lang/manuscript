@@ -26,42 +26,6 @@ static void string_bytes(EmitCx *cx, const MirInst *inst) {
                      (unsigned long long)MS_STRING_LENGTH_MASK, inst->res, number, number, number);
 }
 
-/* `str.ascii_len`: the byte length when the string is known to be ASCII (an inline string with no byte of 0x80
- * or more, or one flagged ASCII), else -1. */
-static void string_ascii_len(EmitCx *cx, const MirInst *inst) {
-  MsStrBuild *out = cx->out;
-  uint32_t number = cx->next++;
-  MirValue text = inst->args[0];
-  string_is_inline(cx, number, text);
-  ms_strbuild_printf(out,
-                     "  %%o%uh0 = and i64 %%v%u, %lld\n  %%o%uh1 = and i64 %%v%u.1, %lld\n"
-                     "  %%o%uh = or i64 %%o%uh0, %%o%uh1\n",
-                     number, text, (long long)0x8080808080808080ULL, number, text, 0x0080808080808080LL, number,
-                     number, number);
-  ms_strbuild_printf(out,
-                     "  %%o%ulow = icmp eq i64 %%o%uh, 0\n  %%o%us = lshr i64 %%v%u.1, %d\n"
-                     "  %%o%ush = and i64 %%o%us, %d\n",
-                     number, number, number, text, MS_STRING_INLINE_SHIFT, number, number, MS_STRING_INLINE_MAX);
-  ms_strbuild_printf(out, "  %%o%uil = select i1 %%o%ulow, i64 %%o%ush, i64 -1\n", number, number, number);
-  ms_strbuild_printf(out,
-                     "  %%o%uf = lshr i64 %%v%u.1, 61\n  %%o%uf3 = and i64 %%o%uf, 3\n"
-                     "  %%o%ufl = icmp eq i64 %%o%uf3, 1\n",
-                     number, text, number, number, number, number);
-  ms_strbuild_printf(out, "  %%o%ulen = and i64 %%v%u.1, %llu\n  %%o%uot = select i1 %%o%ufl, i64 %%o%ulen, i64 -1\n",
-                     number, text, (unsigned long long)MS_STRING_LENGTH_MASK, number, number, number);
-  ms_strbuild_printf(out, "  %%v%u = select i1 %%o%ui, i64 %%o%uil, i64 %%o%uot\n", inst->res, number, number, number);
-}
-
-/* `str.ascii`: the shared one-byte string of byte `b` (a table of two bytes each). */
-static void string_ascii(EmitCx *cx, const MirInst *inst) {
-  uint32_t number = cx->next++;
-  ms_strbuild_printf(cx->out,
-                     "  %%o%ud = mul i64 %%v%u, 2\n  %%o%ub = ptrtoint ptr @msrt_ascii_chars to i64\n"
-                     "  %%v%u = add i64 %%o%ub, %%o%ud\n  %%v%u.1 = add i64 0, %lld\n",
-                     number, inst->args[0], number, inst->res, number, number, inst->res,
-                     (long long)(STRING_STATIC_WORD | 1));
-}
-
 /* `str.byte`: byte `i`. An inline string's bytes are its two words, so they are first written to a frame slot
  * and read from there; any other string is read at its address. */
 static void string_byte(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
@@ -196,12 +160,6 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool 
   switch ((MirOp)inst->op) {
   case MOP_StrBytes:
     string_bytes(cx, inst);
-    return true;
-  case MOP_StrAsciiLen:
-    string_ascii_len(cx, inst);
-    return true;
-  case MOP_StrAscii:
-    string_ascii(cx, inst);
     return true;
   case MOP_StrByte:
     string_byte(cx, inst, site);

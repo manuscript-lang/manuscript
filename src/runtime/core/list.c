@@ -11,6 +11,7 @@
 #include "runtime/core/index_fault.h"
 #include "runtime/core/list_support.h"
 #include "runtime/core/scratch.h"
+#include "runtime/core/unwind.h"
 
 #define INLINE_COPY_BYTES 64
 
@@ -96,6 +97,13 @@ void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out) {
 void msrt_list_free_raw(MsList *v) {
   ms_free(v->ptr);
   *v = empty_list;
+}
+
+void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d) {
+  if (!ms_unwinding() && items->len == v->len && v->len != 0) {
+    __builtin_memcpy(v->ptr, items->ptr, v->len * d->size);
+  }
+  msrt_list_free_raw(items);
 }
 
 void msrt_list_push(MsList *v, const MsTypeDesc *d, const uint8_t *e) {

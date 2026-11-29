@@ -589,7 +589,7 @@ fn fixed_offset(text String) Int? {
 	if hours > 23 or minutes > 59 { return null }
 
 	seconds := hours * 3600 + minutes * 60
-	return if sign == 45 { - seconds } else { seconds }
+	return if sign == 45 { -seconds } else { seconds }
 }
 
 // An IANA zone from the bundled database; `windows/` entries are not zones.
@@ -657,7 +657,7 @@ export fn load(name String) Zone! {
 	return named(name)
 }
 
-// The IANA name of the host's zone, `UTC` when it has null.
+// The IANA name of the host's zone, `UTC` when it has none.
 export fn local_name() String {
 	name := host_zone().name
 	if name.is_empty() { return "UTC" }

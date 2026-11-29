@@ -95,28 +95,6 @@ static bool is_name(const MsCheckProgram *program, MsName name, const char *text
   return ms_span_is_text(ms_names_span(program->names, name), text);
 }
 
-/* Whether a type parameter has a bound that makes it clonable: `Clonable`, `Data` or `Hashable`. */
-static bool variable_clonable(MsCheckProgram *program, MsTy receiver) {
-  const MsTyVariable *variable = ms_ty_variable(&program->types, receiver);
-  for (size_t index = 0; variable != NULL && index < variable->bounds.len; index++) {
-    const MsBuiltin bound = ms_ty_builtin(&program->types, variable->bounds.ptr[index]);
-    if (bound == MS_BUILTIN_Clonable || bound == MS_BUILTIN_Data || bound == MS_BUILTIN_Hashable) {
-      return true;
-    }
-  }
-  return false;
-}
-
-static bool clonable(MsCheckProgram *program, MsTy receiver) {
-  const MsTyKind kind = ms_ty_kind(&program->types, receiver);
-  if (kind == MS_TY_VARIABLE) {
-    return variable_clonable(program, receiver);
-  }
-  const MsBuiltin builtin = (MsBuiltin)program->types.rows.ptr[receiver].builtin;
-  return kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE || kind == MS_TY_PRIMITIVE || builtin == MS_BUILTIN_List ||
-         builtin == MS_BUILTIN_Map || builtin == MS_BUILTIN_Set || builtin == MS_BUILTIN_Bytes;
-}
-
 static void add_primitive(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
   const char *text = ms_builtin_name((MsBuiltin)program->types.rows.ptr[receiver].builtin);
   char own[48];
@@ -144,7 +122,7 @@ void ms_check_find_native(MsCheckProgram *program, MsTy receiver, MsName name, M
     }
     (void)add_operation(program, "ValueOperations", receiver, name, out);
   } else if (is_name(program, name, "clone")) {
-    if (out->len == 0 && clonable(program, receiver)) {
+    if (out->len == 0 && (ms_check_property(program, receiver, MS_PROPERTY_CLONABLE) || ms_check_look_record(program, receiver))) {
       (void)add_operation(program, "CloneOperations", receiver, name, out);
     }
   } else if (kind == MS_TY_PRIMITIVE && out->len == 0) {

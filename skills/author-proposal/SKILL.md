@@ -5,7 +5,7 @@ description: Write a Manuscript design proposal grounded in the existing languag
 
 # Author a proposal
 
-Use whenever you write or revise a design proposal. Start from [TEMPLATE.md](../../design/proposals/TEMPLATE.md) (when a proposal is required: [README](../../design/proposals/README.md)). Store it in the repo as `design/proposals/<kebab-name>.md` (in the change's PR or its own); update it in place and record the decision in Status. This includes the short proposal AGENTS.md requires before a cross-package change. Follow [manuscript-change](../manuscript-change/SKILL.md) and [language-design](../language-design/SKILL.md).
+Use whenever you write or revise a design proposal. Start from [TEMPLATE.md](../../design/proposals/TEMPLATE.md) (when a proposal is required: [README](../../design/proposals/README.md)). Store it in the repo as `design/proposals/<kebab-name>.md` (shipped in its implementing PR, never as a proposal-only PR per [AGENTS.md](../../AGENTS.md)); update it in place and record the decision in Status. This includes the short proposal AGENTS.md requires before a cross-package change. Follow [manuscript-change](../manuscript-change/SKILL.md) and [language-design](../language-design/SKILL.md).
 
 The default design is no new syntax, no new type, and no new keyword. Earn each addition.
 
@@ -25,26 +25,23 @@ Do this before writing any section. A proposal that invents syntax or names with
 
 Target 80 to 150 lines, most of it the Design section; past 180, split or cut. Every line must change the decision or tell the implementer what to build. Technical and scannable: one fact per bullet, bullets of one or two lines, no paragraph over two sentences. Name files, functions, and types exactly. Label claims as measured (command, commit, number), verified (`file:line`), or hypothesis.
 
-Sections, in order. A small change uses Summary, Problem, Design, Components, Alternatives.
+Sections, matching [TEMPLATE.md](../../design/proposals/TEMPLATE.md). A small change uses Metadata (`Status`, `Authors`, `Implementation`), `Summary`, `Motivation`, `Detailed design`, `Components touched`, and `Alternatives considered`.
 
-1. **Summary**: 3 bullets: problem, change, decision requested.
-2. **Status**: one line: proposal, approved, or implemented; date; commit checked. Quote the user's direction only when it constrains the design. No review logs, changelogs, or progress notes; the review outcome is one line.
-3. **Problem**: the observable failure or cost, with one minimal repro (at most 10 lines) or one measurement. Further cases get one bullet each, with a pointer to the test or fixture. Non-goals only if a reader would assume them.
-4. **Design**: the rule, stated once, in enough detail that someone who is not the author can implement it without asking (the template's Detailed design lists what to cover).
-   - Syntax and API as short `.ms` examples (accepted and rejected, with the exact diagnostic) and before/after only for programs that change.
-   - Semantics for ownership, errors, cancellation, and edge cases, one bullet each.
-   - A diagram only where data flow, lifetimes, layout, or stage order matter. Never restate a bullet list.
-5. **Components touched**: a table of components that change, with the test for each. Add "unchanged" only for a component a reader would expect to change.
+1. **Metadata**: `Status` (Proposed, Approved, Implemented, Rejected, or Withdrawn; date; commit checked; one-line skeptical review verdict), `Authors`, `Implementation` (PR link or "not yet implemented"), plus `Direction` when quoting an owner constraint.
+2. **Summary**: 3 bullets (≤ 50 words total): problem, change, decision requested.
+3. **Motivation** (or **Problem**): the observable failure or cost, with one minimal repro (≤ 10 lines) or measurement. Further cases get one bullet each, with a pointer to the test or fixture. Non-goals only if a reader would assume them.
+4. **Proposed solution & Detailed design**: the rule, stated once, in enough detail that someone who is not the author can implement it without asking (syntax/API `.ms` examples, ownership/error/cancellation/edge-case semantics, lowering/runtime, diagnostics/tooling, and a diagram only where lifetimes/layout/order matter).
+5. **Components touched**: a table of components that change, with the test for each.
 
    | Component | Change | Test |
    | --- | --- | --- |
    | `src/compiler/check` | new rule, diagnostic | conformance reject case |
 
-6. **Alternatives**: do nothing, the smallest version, and the real runner-up, one or two lines each with the evidence it lost. Drawbacks of the chosen design only if they change the decision.
+6. **Alternatives considered**: do nothing, the smallest version, and the real runner-up, one or two lines each with the evidence it lost.
 7. **Stages**: one line per stage with its check; each lands green. Omit when there is one stage.
 8. **Open questions**: only where the language or user-visible behavior changes, each with a recommendation.
 
-Omit a section by leaving it out. The template adds optional sections (Fit with the language, Measured benefit, Compatibility, Future directions); use them only when they change the decision, and keep the template and this list in step.
+Omit optional sections (`Fit with the language`, `Measured benefit`, `Compatibility`, `Future directions`) by leaving them out when they do not change the decision.
 
 Cut on sight:
 - history of how the idea evolved, rejected syntax that nobody proposed, and restated context from other proposals (link instead);

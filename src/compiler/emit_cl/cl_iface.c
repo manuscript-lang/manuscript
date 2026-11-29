@@ -10,8 +10,8 @@ static cl_val untag(ClCx *cx, MirValue iface) {
 }
 
 static bool vtable_word(ClCx *cx, uint32_t vtable, cl_val *out) {
-  if (cx->mod->data == NULL || vtable >= cx->module->vtables.len) {
-    cx->why = "vtable without static data";
+  if (vtable >= cx->module->vtables.len) {
+    cx->why = "vtable out of range";
     return false;
   }
   *out = cl_data_addr(cx->fb, cx->mod->syms[cx->mod->data->vtables.ptr[vtable]]);
@@ -101,10 +101,6 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   case MOP_IfaceTag:
     clx_set(cx, inst->res, 0, cl_band(cx->fb, clx_get(cx, inst->args[0], 1), clx_const(cx, TAG_MASK)));
-    return true;
-  case MOP_IfaceView:
-    clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-    clx_set(cx, inst->res, 1, cl_bor(cx->fb, untag(cx, inst->args[0]), clx_const(cx, TAG_VIEW)));
     return true;
   case MOP_Clone:
     if (iface_clone(cx, inst)) {

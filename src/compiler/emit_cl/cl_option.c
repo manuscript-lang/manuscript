@@ -36,7 +36,7 @@ static void alt_inline(ClCx *cx, const MirInst *inst, const MirAltFields *fields
 
 /* The shared unit block of a case without payload: the address of its data symbol. */
 static bool alt_unit(ClCx *cx, const MirInst *inst) {
-  const uint32_t symbol = cx->mod->data == NULL ? MIR_NONE : mir_data_unit(cx->mod->data, inst->imm.a, inst->imm.b);
+  const uint32_t symbol = mir_data_unit(cx->mod->data, inst->imm.a, inst->imm.b);
   if (symbol == MIR_NONE) {
     cx->why = "alt.new without a unit block";
     return false;

@@ -183,8 +183,6 @@ export fn panic(message String) Never { ... }
 
 // The process-wide output buffer; standard output is flushed at exit
 // (`msrt_io_*` natives).
-extern fn msrt_io_write_stdout(text String) Void
-
 extern fn msrt_io_write_stdout_end(text, end String) Void
 
 // Ends the calling task as cancelled when `status` is a cancelled wait or the task was
@@ -395,7 +393,7 @@ export interface Comparable {
 // A type whose values can be duplicated. Plain data is Clonable; resource handles,
 // natives without a `clone` of their own (a `Regex`, a `Pipe`), function values, and
 // any record, alternative or collection holding one of those are not. There is nothing
-// to implement: the bound `T: Clonable` makes `value.clone()` available on a type
+// to implement: the bound `T Clonable` makes `value.clone()` available on a type
 // parameter.
 export interface Clonable {
 	// Returns an independent deep copy of this value.
@@ -405,7 +403,7 @@ export interface Clonable {
 /*
 A type whose values are plain data: no resource, function, interface value or runtime handle
 anywhere inside. Bytes cross a boundary only as data, so `json.parse`, `json.stringify` and the
-typed JSON stream codecs require `T: Data`. Promises and pipes do not require this bound.
+typed JSON stream codecs require `T Data`. Promises and pipes do not require this bound.
 
 There is nothing to implement. Records and alternatives are `Data` when every field is.
 Among the collections, a `List` is `Data` when its element is, and a `Map[String, T]` is `Data` when `T` is (it is a JSON object).
@@ -414,7 +412,7 @@ A `Set`, a `Map` with another key type, a `Closeable` type and an `opaque type` 
 */
 export interface Data { ... }
 
-// A type with its own text form. `"{value}"`, `print` and a container's text use
+// A type with its own text form. `f"{value}"`, `print` and a container's text use
 // `to_string` when a record or alternative has one; the operation must return a
 // `String`. Every standard type with a text form meets this interface the same way, by
 // declaring `to_string`.

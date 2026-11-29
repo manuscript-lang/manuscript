@@ -1,0 +1,125 @@
+module "main"
+file 0 "src/main.ms"
+file 1 "@std/core.ms"
+type Link { value: int, next: opt<Link> }
+extern @msrt_unwinding() -> bool leaf unwinding
+extern @msrt_unwinding_pause() -> void
+extern @msrt_unwinding_resume() -> void
+extern @msrt_int_to_string(int) -> str fresh
+extern @msrt_io_write_stdout_end(str, str) -> void
+extern @msrt_shield_enter() -> void leaf shield_enter
+extern @msrt_shield_exit() -> void leaf shield_exit
+extern @msrt_exit_frees() -> bool leaf
+entry @main.entry
+
+fn @main() -> void !0:0:0 {
+b0:
+  %0: opt<Link> = opt.none !0:15:5
+  %1: ptr = slot opt<Link> !0:15:5
+  put %1, %0 !0:15:5
+  %2: opt<Link> = opt.none !0:16:5
+  %3: ptr = slot opt<Link> !0:16:5
+  put %3, %2 !0:16:5
+  %4: int = iconst 0 !0:17:5
+  %5: int = iconst 3 !0:17:5
+  %6: int = iconst 1 !0:17:5
+  br b1(%4) !0:17:5
+b1(%7: int):
+  %8: bool = icmp.lt %7, %5 !0:17:5
+  br_if %8, b2(), b3() !0:17:5
+b2():
+  %9: opt<Link> = take opt<Link> %1 !0:18:9
+  %10: Link = type.new Link %7, %9 !0:18:13
+  %11: opt<Link> = opt.some %10 !0:18:13
+  put %1, %11 !0:18:13
+  %12: opt<Link> = take opt<Link> %3 !0:19:9
+  %13: Link = type.new Link %7, %12 !0:19:13
+  %14: opt<Link> = opt.some %13 !0:19:13
+  put %3, %14 !0:19:13
+  %15: int = iadd %7, %6 !0:17:5
+  br b1(%15) !0:17:5
+b3():
+  %16: opt<Link> = load opt<Link> %1 !0:21:5
+  %17: bool = opt.is_some %16 !0:8:5:10
+  br_if %17, b4(), b5(%4) !0:8:5:10
+b4():
+  %18: Link = opt.get %16 !0:8:20:10
+  %19: int = type.get Link.value %18 !0:8:20:10
+  br b5(%19) !0:8:20:10
+b5(%20: int):
+  %21: opt<Link> = load opt<Link> %3 !0:21:11
+  %22: bool = opt.is_some %21 !0:8:5:9
+  br_if %22, b6(), b7(%4) !0:8:5:9
+b6():
+  %23: Link = opt.get %21 !0:8:20:9
+  %24: int = type.get Link.value %23 !0:8:20:9
+  br b7(%24) !0:8:20:9
+b7(%25: int):
+  %26: int = iadd.chk %20, %25 !0:21:22
+  %27: bool = fault.site %26 !0:21:22
+  br_if %27, b8(), b9() !0:21:22
+b8():
+  %28: void = call.rt @msrt_unwinding_pause () !0:21:22
+  %29: opt<Link> = take opt<Link> %3
+  drop %29
+  %30: opt<Link> = take opt<Link> %1
+  drop %30
+  %31: void = call.rt @msrt_unwinding_resume () !0:21:22
+  ret !0:21:22
+b9():
+  %32: str = str "\n" !0:21:22:1
+  %33: str = call.rt @msrt_int_to_string (%26) !1:206:36:6
+  %34: bool = call.rt @msrt_unwinding () !1:206:36:6
+  br_if %34, b10(), b11() !1:206:36:6
+b10():
+  forget %33 !1:206:36:6
+  br b12() !1:206:36:6
+b11():
+  %35: void = call.rt @msrt_io_write_stdout_end (%33, %32) !1:206:5:6
+  drop %33 !1:206:5:6
+  %36: bool = call.rt @msrt_unwinding () !1:206:5:6
+  br_if %36, b12(), b13() !1:206:5:6
+b12():
+  %37: void = call.rt @msrt_unwinding_pause () !0:21:5
+  %38: opt<Link> = take opt<Link> %3
+  drop %38
+  %39: opt<Link> = take opt<Link> %1
+  drop %39
+  %40: void = call.rt @msrt_unwinding_resume () !0:21:5
+  ret !0:21:5
+b13():
+  %41: bool = call.rt @msrt_exit_frees ()
+  %42: opt<Link> = take opt<Link> %3
+  drop.if %41, %42
+  %43: opt<Link> = take opt<Link> %1
+  drop.if %41, %43
+  ret !0:21:5
+  scope "print" 1 0 21
+  scope "close.drop.16" 4294967295 0 0
+  scope "close.drop.16" 4294967295 0 0
+  scope "close.drop.16" 4294967295 0 0
+  scope "close.drop.16" 4294967295 0 0
+  scope "print" 1 0 21
+  scope "close.drop.16" 4294967295 0 0
+  scope "close.drop.16" 4294967295 0 0
+  scope "first" 0 0 21
+  scope "first" 0 0 21
+  name %26 "value" param 6
+  name %32 "end" param 6
+  name %21 "l" param 9
+  name %16 "l" param 10
+}
+
+fn @default.1(%0: ptr, %1: ptr) -> void !0:0:0 {
+b0:
+  %2: opt<Link> = opt.none !0:3:10
+  put %0, %2 !0:3:10
+  ret !0:3:10
+}
+
+fn @main.entry() -> int export {
+b0:
+  %0: void = call @main ()
+  %1: int = iconst 0
+  ret %1
+}

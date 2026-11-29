@@ -125,7 +125,7 @@ const MsMethod *ms_check_operation_declaration(const MsCheckProgram *program, Ms
   return def == NULL ? NULL : operation_method(program, def, operation);
 }
 
-/* `(name: Type, ...) Result`, with `T!` for a Result over Error. */
+/* `(name Type, ...) Result`, with `T!` for a Result over Error. */
 static void append_signature(const MsCheckProgram *program, MsTy ty, MsStrBuild *out) {
   const MsTyTable *types = &program->types;
   ms_strbuild_append_byte(out, '(');
@@ -135,7 +135,7 @@ static void append_signature(const MsCheckProgram *program, MsTy ty, MsStrBuild 
     ms_strbuild_append_text(out, (param->flags & MS_PARAM_MOVE) != 0 ? "move " : "");
     ms_strbuild_append_text(out, (param->flags & MS_PARAM_VAR) != 0 ? "var " : "");
     ms_strbuild_append(out, ms_names_span(program->names, param->name));
-    ms_strbuild_append_text(out, ": ");
+    ms_strbuild_append_byte(out, ' ');
     ms_ty_show(out, program->names, types, param->ty);
   }
   ms_strbuild_append_text(out, ") ");
@@ -190,7 +190,7 @@ static bool matches_declaration(const MsCheckProgram *program, MsName name, cons
     return false;
   }
   if (own->mutating && !want->mutating) {
-    say(why, name, program, " must not be `var fn`");
+    say(why, name, program, " must not be `fn var`");
     return false;
   }
   return true;

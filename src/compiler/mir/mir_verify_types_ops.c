@@ -243,40 +243,10 @@ static const char *mvt_type_desc(const MvtCx *c) {
 
 static const char *mvt_no_operands(const MvtCx *c) { return mvt_arity(c, 0); }
 
-static const char *mvt_stack_low(const MvtCx *c) {
-  MVT_TRY(mvt_arity(c, 0));
-  return mvt_want(mvt_res_is(c, MIR_BOOL),
-          "stack.low yields whether the stack pointer is below the stack segment's limit");
-}
-
 static const char *mvt_stack_near(const MvtCx *c) {
   MVT_TRY(mvt_arity(c, 0));
   return mvt_want(c->in->imm.tag == MI_INT && c->in->imm.i >= 0 && mvt_res_is(c, MIR_BOOL),
           "stack.near N yields whether the stack pointer is within N bytes of the stack segment's limit");
-}
-
-static const char *mvt_global_get(const MvtCx *c) {
-  if (c->in->imm.tag != MI_GLOBAL) {
-    return "missing global";
-  }
-  if (c->in->imm.a >= c->m->globals.len) {
-    return "bad global";
-  }
-  MVT_TRY(mvt_arity(c, 0));
-  return mvt_want(mvt_res_is(c, c->m->globals.ptr[c->in->imm.a].ty),
-          "global.get yields the global's type");
-}
-
-static const char *mvt_global_set(const MvtCx *c) {
-  if (c->in->imm.tag != MI_GLOBAL) {
-    return "missing global";
-  }
-  if (c->in->imm.a >= c->m->globals.len) {
-    return "bad global";
-  }
-  MVT_TRY(mvt_arity(c, 1));
-  return mvt_want(mvt_t(c, 0) == c->m->globals.ptr[c->in->imm.a].ty,
-          "stored value must have the global's type");
 }
 
 /* ---- scope markers: `begin S P`, `own v S K`, `end S` ---- */
@@ -316,9 +286,8 @@ const MvtRule mvt_rules_ops[MOP_COUNT] = {
   [MOP_PtrStoreU] = mvt_ptr_store_u, [MOP_PtrField] = mvt_ptr_field, [MOP_Load] = mvt_load,
   [MOP_Take] = mvt_take, [MOP_Put] = mvt_put, [MOP_Store] = mvt_store, [MOP_FuncAddr] = mvt_func_addr,
   [MOP_TypeDesc] = mvt_type_desc, [MOP_Shape] = mvt_type_desc, [MOP_DepthEnter] = mvt_no_operands,
-  [MOP_DepthLeave] = mvt_no_operands, [MOP_StackLow] = mvt_stack_low, [MOP_StackNear] = mvt_stack_near,
- 
-  [MOP_GlobalGet] = mvt_global_get, [MOP_GlobalSet] = mvt_global_set, [MOP_ScopeBegin] = mvt_scope_marker,
+  [MOP_DepthLeave] = mvt_no_operands, [MOP_StackNear] = mvt_stack_near,
+  [MOP_ScopeBegin] = mvt_scope_marker,
   [MOP_ScopeOwn] = mvt_scope_marker, [MOP_ScopeEnd] = mvt_scope_marker,
   [MOP_ScopeDisown] = mvt_scope_disown, [MOP_ScopeUnpin] = mvt_scope_disown, [MOP_ScopeMark] = mvt_scope_mark,
 };

@@ -1,18 +1,14 @@
+[Wiki](../index.md) › [Language](index.md)
+
 # A signature states how each parameter is treated
 
 Rule (owner, 2026-11-24): a signature states everything a caller needs; bodies are checked against signatures, never read by callers.
 
-- A parameter borrows its argument unless the signature says `move`. A body that returns, binds or stores a resource or generic parameter without `move` is an error (`ms_own_taken_report`, `src/compiler/own/taken.c`). Before this the compiler inferred the mode from the body, and about 100 stdlib and test signatures had to gain `move`.
-- Not yet removed, still read from bodies: whether a function-typed parameter is kept or held by the result (`escapes.c`), which parameters a result is part of (`result_borrows.c`; choice for the owner, see the measured counts in the thread: 949 stdlib functions return owned without `move`, 46 return a borrow), closer facts and effect reach (lint only).
-- Reject fixture: `e2e/reject/signature-must-say-move-for-a-kept-parameter`. The report skips `var` and function-typed parameters on purpose.
-- Once the report is clean, the inferred `taken` mask only duplicates the declared `move` flags, so the pass can be deleted.
+- A parameter borrows its argument unless the signature says `move`. A body that returns, binds, or stores a resource or generic parameter without `move` is an error (`ms_own_taken_report`, `src/compiler/own/taken.c`; skips `var` and function-typed parameters).
+- Decision (owner, 2026-11-24, `design/proposals/argument-modes-in-signatures.md`): `hold` on an argument says the result keeps using it (frozen until the result's last use); `&T` in a type says a value references something owned elsewhere. An unmarked result is a new owned value; result `move` is gone.
+- Decision (owner, 2026-11-25): a function is not an owned value. A function-typed parameter takes no `move` or `hold`, and `&fn` does not exist; closure ownership (`escapes.c`) comes from what the callee does with the function. `&T` has no space.
+- `SortedMap`/`SortedSet`: `SortedMap.keys`/`values` return `List[SortedItem[K]]` / `List[SortedItem[V]]` (look `type`, `src/stdlib/collections/sorted.ms:326,343`), while `SortedMap.get`/`get_or` and `SortedSet.ceiling`/`floor`/`range`/`values` borrow without requiring `Clonable`.
 
-Decision (owner, 2026-11-24, `design/proposals/argument-modes-in-signatures.md`): two marks answer two questions. `hold` on an argument says the result keeps using it (frozen until the result's last use); `&T` in a type says a value is a reference to something owned elsewhere. An unmarked result is a new owned value, so result `move` is deleted. Rejected after discussion: consume by default with `&` on parameters (93% of parameters are plain reads, so nearly every one would carry it), `hold` on record fields (the `&` type says it), always-owned results, lifetime labels (add only if a real case needs two sources). Stage 2a parses `hold`; it has no checker meaning until the stacked stages land.
-
-Decision (owner, 2026-11-25): a function is not an owned value. A function-typed parameter takes no `move` or `hold`, and `&fn` does not exist; both are errors. The compiler decides closure ownership from what the callee does with the function (`escapes.c`: kept, held, and a name handed to a callee that holds it in a kept result), and an extern function keeps what it is handed. `&T` is written with no space. Result `move` is deleted; a bodied function's mask is only what its signature states.
-
-Lesson (dropping `Clonable`, 2026-11-25): a bound that exists only to return a copy goes away with `hold` and a `&` result: `List.find`/`min`/`max`, `Map.get_or`, `random.choice`. Callers that kept the owned result now write `.clone()`, most often `var x = m.get_or(k, []).clone()` before changing and re-adding it. `T Clonable` stays where the function builds a new collection (`filter`, `take`, `chunks`, itertools, `sample`). `Result.err()` only borrows, so `CircuitBreaker.call` keeps `E Clonable`. `Set.find` and `find_last` stay `Clonable`: `Set.values()` returns a fresh copy, so a borrow of its elements would outlive the list (a view of the set needs a `@borrows` native first).
-
-`SortedMap` and `SortedSet` (2026-11-25): the types carry no `Clonable` bound; only the methods that hand out copies do (`ceiling`, `floor`, `range`, `keys`, `values`, `entries`, `for_each`). `get` and `get_or` borrow, `add` moves, the chunk `maxes` copies are gone (the last key of a chunk is read in place) and a split moves its tail.
-
-Sorted views (2026-11-25): `SortedMap.ceiling`/`floor` return a `SortedRef` look record (`key &K`, `value &V`), `range` and `entries` return `List[SortedRef]` (a record with `&` fields can sit in an owned list since #6969; the function needs `hold` on the map), `keys`/`values` return `List[&K]`/`List[&V]`, and the set's `ceiling`/`floor`/`range`/`values` return `&T?`/`List[&T]`. `for_each` keeps its copying snapshot so the callback may change the map. `Map[String, Regex]` works since a handle is passed to a map by slot address (#6957).
+Apply when: changing parameter/result ownership, `hold`/`&T`, or stdlib signatures.
+Evidence: `src/compiler/own/taken.c`, `src/compiler/own/result_borrows.c`, `design/proposals/argument-modes-in-signatures.md`, `design/proposals/borrowed-fields-and-looks.md`.
+Verify: a body keeping a borrowed generic or resource parameter without `move` fails `ms check`; a `fn` parameter with `move`/`hold`/`&` fails `ms check`.

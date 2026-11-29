@@ -37,6 +37,11 @@ void msrt_list_windows(const MsList *v, const MsTypeDesc *d, int64_t size, MsLis
 void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out);
 /* ms-sig: msrt_list_free_raw(v: *mut VecVal) @domain=collection @end */
 void msrt_list_free_raw(MsList *v);
+/* Ends an in-place sort done on a shadow `items` of `v`: when the sort finished, the sorted slots (the same owners
+ * in a new order) are copied over `v`'s; when a comparator exited early (unwinding), `v` keeps its slots. Either
+ * way the shadow's buffer is freed. */
+/* ms-sig: msrt_list_sort_commit(v: *mut VecVal, items: *mut VecVal, d: ElemDesc) @domain=collection @end */
+void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d);
 /* ms-sig: msrt_list_push(v: *mut VecVal, d: ElemDesc, e: *const u8) @domain=collection @end */
 void msrt_list_push(MsList *v, const MsTypeDesc *d, const uint8_t *e);
 /* ms-sig: msrt_list_reserve(v: *mut VecVal, d: ElemDesc, extra: i64) @domain=collection @end */
@@ -74,7 +79,7 @@ uint8_t msrt_list_pop(MsList *v, const MsTypeDesc *d, uint8_t *out);
 /* ms-sig: msrt_list_set(v: *mut VecVal, d: ElemDesc, index: i64, e: *const u8) @domain=collection @keeps @checks=msrt_list_check_set @inline=list_set */
 void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e);
 /* ms-sig: msrt_list_replace(v: *mut VecVal, d: ElemDesc, index: i64, e: *mut u8, out: *mut u8)
- * @domain=collection @keeps @checks=msrt_list_check_replace @end */
+ * @domain=collection @keeps @checks=msrt_list_check_replace @inline=list_set @end */
 void msrt_list_replace(MsList *v, const MsTypeDesc *d, int64_t index, uint8_t *e, uint8_t *out);
 /* ms-sig: msrt_list_remove_take(v: *mut VecVal, d: ElemDesc, index: i64, out: *mut VecVal) @domain=collection @keeps */
 void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList *taken);

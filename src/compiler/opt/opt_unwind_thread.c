@@ -132,27 +132,38 @@ static void replace_in(MirBlockData *b, UtReplace r) {
   mir_term_each_use(&b->term, replace_use, &r);
 }
 
-typedef struct UtFind {
-  MirValue value;
-  bool found;
-} UtFind;
+/* CSR index of the blocks that read each tracked block parameter, built once per round so `params_local` and
+ * `side_of` touch only the blocks that actually use a parameter instead of scanning the entire function. */
+typedef struct UtUses {
+  uint32_t nv;
+  uint32_t *off;
+  MirBlock *blocks;
+} UtUses;
 
-static void find_use(void *context, MirValue v) {
-  UtFind *find = context;
-  find->found = find->found || v == find->value;
+typedef struct UtCountCx {
+  const bool *tracked;
+  uint32_t nv;
+  MirBlock cur;
+  MirBlock *last;
+  uint32_t *counts;
+  MirBlock *blocks;
+  bool fill;
+} UtCountCx;
+
+static void note_val(UtCountCx *cx, MirValue v) {
+  if (v > cx->nv || !cx->tracked[v] || cx->last[v] == cx->cur) {
+    return;
+  }
+  cx->last[v] = cx->cur;
+  if (cx->fill) {
+    cx->blocks[cx->counts[v]++] = cx->cur;
+  } else {
+    cx->counts[v + 1]++;
+  }
 }
 
-static bool uses_value(const MirBlockData *b, MirValue v) {
-  for (size_t i = 0; i < b->insts.len; i++) {
-    for (uint32_t k = 0; k < b->insts.ptr[i].nargs; k++) {
-      if (b->insts.ptr[i].args[k] == v) {
-        return true;
-      }
-    }
-  }
-  UtFind find = {.value = v};
-  mir_term_each_value(&b->term, find_use, &find);
-  return find.found;
+static void note_term_val(void *context, MirValue v) {
+  note_val((UtCountCx *)context, v);
 }
 
 /* Whether `c` is `[t = unwinding ; br_if t, T(..), F(..)]` whose targets have no other predecessor. */
@@ -166,6 +177,59 @@ static bool candidate(const Ut *t, MirBlock c) {
   return yes != no && yes != c && no != c;
 }
 
+static UtUses build_param_uses(MsArena *arena, const Ut *t, const MirBlock *order, uint32_t reachable) {
+  const MirFunc *f = t->f;
+  const uint32_t nv = (uint32_t)f->values.len;
+  UtUses u = {.nv = nv};
+  bool *tracked = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)nv + 1);
+  bool any = false;
+  for (uint32_t i = 0; i < reachable; i++) {
+    const MirBlock c = order[i];
+    if (!candidate(t, c)) {
+      continue;
+    }
+    const MirBlockData *cb = &f->blocks.ptr[c];
+    for (uint32_t p = 0; p < cb->params.len; p++) {
+      tracked[cb->params.ptr[p].value] = true;
+      any = true;
+    }
+  }
+  if (!any) {
+    return u;
+  }
+  u.off = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nv + 2);
+  MirBlock *last = MS_ARENA_NEW_ARRAY(arena, MirBlock, (size_t)nv + 1);
+  for (uint32_t pass = 0; pass < 2; pass++) {
+    for (uint32_t v = 0; v <= nv; v++) {
+      last[v] = MIR_NONE;
+    }
+    uint32_t *cursor = pass == 0 ? u.off : MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nv + 2);
+    if (pass == 1) {
+      __builtin_memcpy(cursor, u.off, sizeof(uint32_t) * ((size_t)nv + 2));
+    }
+    UtCountCx cx = {.tracked = tracked, .nv = nv, .last = last, .counts = cursor, .blocks = u.blocks, .fill = pass == 1};
+    for (uint32_t i = 0; i < reachable; i++) {
+      const MirBlock b = order[i];
+      cx.cur = b;
+      const MirBlockData *blk = &f->blocks.ptr[b];
+      for (size_t k = 0; k < blk->insts.len; k++) {
+        const MirInst *in = &blk->insts.ptr[k];
+        for (uint32_t a = 0; a < in->nargs; a++) {
+          note_val(&cx, in->args[a]);
+        }
+      }
+      mir_term_each_value(&blk->term, note_term_val, &cx);
+    }
+    if (pass == 0) {
+      for (uint32_t v = 0; v <= nv; v++) {
+        u.off[v + 1] += u.off[v];
+      }
+      u.blocks = MS_ARENA_NEW_ARRAY(arena, MirBlock, (size_t)u.off[nv + 1] + 1);
+    }
+  }
+  return u;
+}
+
 /* The target's region: what a parameter of `c` may be replaced in. A target with other predecessors has none, since the
  * other edges could not fill a parameter added to it. */
 static bool in_region(const MirPreds *preds, const MirDomTree *dom, MirBlock target, MirBlock b) {
@@ -173,13 +237,17 @@ static bool in_region(const MirPreds *preds, const MirDomTree *dom, MirBlock tar
 }
 
 /* Whether every use of a parameter of `c` outside it is in the region of one target. */
-static bool params_local(const Ut *t, const MirPreds *preds, const MirDomTree *dom, MirBlock c) {
+static bool params_local(const Ut *t, const MirPreds *preds, const MirDomTree *dom, const UtUses *uses, MirBlock c) {
   const MirBlockData *cb = &t->f->blocks.ptr[c];
+  if (cb->params.len == 0 || uses->off == NULL) {
+    return true;
+  }
   const MirBlock yes = cb->term.a.block, no = cb->term.b.block;
   for (uint32_t i = 0; i < cb->params.len; i++) {
-    for (uint32_t b = 0; b < t->f->blocks.len; b++) {
-      if (b != c && dom->idom[b] != MIR_NONE && !in_region(preds, dom, yes, b) && !in_region(preds, dom, no, b) &&
-        uses_value(&t->f->blocks.ptr[b], cb->params.ptr[i].value)) {
+    const MirValue q = cb->params.ptr[i].value;
+    for (uint32_t k = uses->off[q]; k < uses->off[q + 1]; k++) {
+      const MirBlock b = uses->blocks[k];
+      if (b != c && dom->idom[b] != MIR_NONE && !in_region(preds, dom, yes, b) && !in_region(preds, dom, no, b)) {
         return false;
       }
     }
@@ -195,17 +263,21 @@ typedef struct UtSide {
   MirValue *fresh; /* the new parameter of the target */
 } UtSide;
 
-static UtSide side_of(Ut *t, const MirPreds *preds, const MirDomTree *dom, MirBlock c, MirBlock target) {
+static UtSide side_of(Ut *t, const MirPreds *preds, const MirDomTree *dom, const UtUses *uses, MirBlock c, MirBlock target) {
   MirFunc *f = t->f;
   const MirBlockData *cb = &f->blocks.ptr[c];
   UtSide side = {.target = target};
+  if (cb->params.len == 0 || uses->off == NULL || mir_preds_count(preds, target) != 1) {
+    return side;
+  }
   side.index = MS_ARENA_NEW_ARRAY(&t->m->arena, uint32_t, (size_t)cb->params.len + 1);
   side.fresh = MS_ARENA_NEW_ARRAY(&t->m->arena, MirValue, (size_t)cb->params.len + 1);
   for (uint32_t i = 0; i < cb->params.len; i++) {
     const MirValue q = cb->params.ptr[i].value;
     bool used = false;
-    for (uint32_t b = 0; b < f->blocks.len && !used; b++) {
-      used = b != c && dom->idom[b] != MIR_NONE && in_region(preds, dom, target, b) && uses_value(&f->blocks.ptr[b], q);
+    for (uint32_t k = uses->off[q]; k < uses->off[q + 1] && !used; k++) {
+      const MirBlock b = uses->blocks[k];
+      used = b != c && dom->idom[b] != MIR_NONE && in_region(preds, dom, target, b);
     }
     if (!used) {
       continue;
@@ -214,13 +286,11 @@ static UtSide side_of(Ut *t, const MirPreds *preds, const MirDomTree *dom, MirBl
     mir_block_param_list_push(&f->blocks.ptr[target].params, (MirBlockParam){.value = v, .mode = cb->params.ptr[i].mode});
     side.index[side.n] = i;
     side.fresh[side.n++] = v;
-  }
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    if (b == c || dom->idom[b] == MIR_NONE || !in_region(preds, dom, target, b)) {
-      continue;
-    }
-    for (uint32_t k = 0; k < side.n; k++) {
-      replace_in(&f->blocks.ptr[b], (UtReplace){.from = cb->params.ptr[side.index[k]].value, .to = side.fresh[k]});
+    for (uint32_t k = uses->off[q]; k < uses->off[q + 1]; k++) {
+      const MirBlock b = uses->blocks[k];
+      if (b != c && dom->idom[b] != MIR_NONE && in_region(preds, dom, target, b)) {
+        replace_in(&f->blocks.ptr[b], (UtReplace){.from = q, .to = v});
+      }
     }
   }
   return side;
@@ -245,7 +315,7 @@ static MirTarget target_args(Ut *t, const MirBlockData *cb, const MirTarget *bas
 }
 
 /* Retargets every edge into `c` whose byte state is known; returns whether one was. */
-static bool thread_into(Ut *t, const MirPreds *preds, const MirDomTree *dom, MirBlock c) {
+static bool thread_into(Ut *t, const MirPreds *preds, const MirDomTree *dom, const UtUses *uses, MirBlock c) {
   MirFunc *f = t->f;
   bool any = false;
   /* The edges first: nothing changes unless one is known. */
@@ -256,12 +326,12 @@ static bool thread_into(Ut *t, const MirPreds *preds, const MirDomTree *dom, Mir
       any = any || (mir_term_target_const(pt, s)->block == c && edge_state(t, preds, p, s) != UT_UNKNOWN);
     }
   }
-  if (!any || !params_local(t, preds, dom, c)) {
+  if (!any || !params_local(t, preds, dom, uses, c)) {
     return false;
   }
   const MirBlockData cb = f->blocks.ptr[c];
   const MirTarget base_yes = cb.term.a, base_no = cb.term.b;
-  const UtSide yes = side_of(t, preds, dom, c, base_yes.block), no = side_of(t, preds, dom, c, base_no.block);
+  const UtSide yes = side_of(t, preds, dom, uses, c, base_yes.block), no = side_of(t, preds, dom, uses, c, base_no.block);
   /* The edges are read from the predecessors as they were: the states are decided before any edge moves. */
   for (uint32_t pi = 0; pi < mir_preds_count(preds, c); pi++) {
     const MirBlock p = mir_pred(preds, c, pi);
@@ -289,17 +359,38 @@ static bool thread_into(Ut *t, const MirPreds *preds, const MirDomTree *dom, Mir
 
 static bool thread_func(Ut *t) {
   bool changed = false;
-  for (uint32_t round = 0; round < UT_ROUNDS; round++) {
+  const uint32_t max_rounds = (uint32_t)t->f->blocks.len + 16u;
+  for (uint32_t round = 0; round < max_rounds; round++) {
     MsArena arena = ms_arena_new();
     MirBlock *order = NULL;
     const uint32_t reachable = mir_rpo(&arena, t->f, &order);
     const MirPreds preds = mir_preds(&arena, t->f);
     const MirBlock *idom = mir_dominators(&arena, t->f, order, reachable, &preds);
     const MirDomTree dom = mir_dom_tree(&arena, t->f, order, reachable, idom);
+    const UtUses uses = build_param_uses(&arena, t, order, reachable);
+    bool *touched = MS_ARENA_NEW_ARRAY(&arena, bool, t->f->blocks.len + 1);
     bool did = false;
-    for (uint32_t i = 0; i < reachable && !did; i++) {
+    for (uint32_t i = 0; i < reachable; i++) {
       const MirBlock c = order[i];
-      did = candidate(t, c) && thread_into(t, &preds, &dom, c);
+      if (touched[c] || !candidate(t, c)) {
+        continue;
+      }
+      const MirBlock yes = t->f->blocks.ptr[c].term.a.block;
+      const MirBlock no = t->f->blocks.ptr[c].term.b.block;
+      bool conflict = touched[yes] || touched[no];
+      for (uint32_t pi = 0; pi < mir_preds_count(&preds, c) && !conflict; pi++) {
+        conflict = touched[mir_pred(&preds, c, pi)];
+      }
+      if (conflict || !thread_into(t, &preds, &dom, &uses, c)) {
+        continue;
+      }
+      did = true;
+      touched[c] = true;
+      touched[yes] = true;
+      touched[no] = true;
+      for (uint32_t pi = 0; pi < mir_preds_count(&preds, c); pi++) {
+        touched[mir_pred(&preds, c, pi)] = true;
+      }
     }
     ms_arena_free(&arena);
     if (!did) {

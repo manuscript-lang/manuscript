@@ -670,6 +670,10 @@ static MirValue bound_native(LowerFn *fn, const MsExpr *callee, const MsCall *ca
   if (call->arg_count == 2 && ret == MIR_BOOL && ms_span_is_text(operation, "equals")) { /* structural equality */
     return fn_compare_values(fn, MS_B_EQ, args[0], args[1]);
   }
+  const MirValue structural = fn_value_operation(fn, operation, args, call->arg_count, ret);
+  if (structural != MIR_NONE) {
+    return structural;
+  }
   MirValue standard;
   if (standard_form(fn, args, call->arg_count, ret, &standard)) {
     return standard;
@@ -709,7 +713,7 @@ MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const 
 /* The runtime signature of `operation` on `owner`, and the runtime function's name. */
 static const MsNativeSig *native_sig_of(LowerFn *fn, MsTy owner, MsSpan operation, MsName *name) {
   const MsTyTable *types = &fn->cx->program->types;
-  /* A standard type with no builtin id (an extern type such as StringBuilder) is named by its declaration. */
+  /* A standard type with no builtin id (an extern type such as BytesBuilder) is named by its declaration. */
   const char *builtin_name = ms_builtin_name(ms_ty_builtin(types, owner));
   const MsSpan type_name = builtin_name[0] != '\0' ? ms_span_of_text(builtin_name)
                                                    : ms_names_span(fn->cx->program->names, ms_ty_row(types, owner)->name);
@@ -771,8 +775,8 @@ bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSp
     return *out != MIR_NONE;
   }
   if (sig->inline_op != NULL && ms_span_is_text(ms_span_of_text(sig->inline_op), "list_set") && argc == 3 &&
-      fn_list_set(fn, place, slot, args, out)) {
-    return true;
+      fn_list_set(fn, place, slot, args, ret, out)) {
+    return true; /* `set`, or `replace` when the result is the element */
   }
   if (sig->inline_op != NULL && ms_span_is_text(ms_span_of_text(sig->inline_op), "list_swap") && argc == 3 &&
       fn_list_swap(fn, place, slot, args, out)) {

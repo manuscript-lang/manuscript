@@ -365,15 +365,6 @@ bool ic_closure_body(MirModule *m, const MirFunc *f, MirFunc *out) {
   for (uint32_t j = 1; j < f->nparams; j++) {
     signature[f->ncaptures + j - 1] = f->params[j];
   }
-  uint32_t *noalias = MS_ARENA_NEW_ARRAY(&m->arena, uint32_t, (size_t)f->nnoalias + 1);
-  uint32_t kept = 0;
-  for (uint32_t k = 0; k < f->nnoalias; k++) {
-    if (f->noalias[k] != 0) {
-      noalias[kept++] = f->noalias[k] - 1 + f->ncaptures;
-    }
-  }
-  out->noalias = noalias;
-  out->nnoalias = kept;
   out->params = signature;
   out->nparams = f->nparams - 1 + f->ncaptures;
   ms_arena_free(&arena);
@@ -543,7 +534,7 @@ static bool ic_inline_call(IcInline *w, const IcKnown *known, uint32_t bi, uint3
    * can inline: an indirect call hides it from every optimiser. */
   const bool big = size > OPT_INLINE_BASE_THRESHOLD;
   if (gi == w->fi || callee->inline_hint == MINL_NEVER || size > OPT_INLINE_SPECIALIZE_MAX_SIZE ||
-    opt_inline_cancel_mismatch(f, callee) || w->grown + size > w->budget) {
+      w->grown + size > w->budget) {
     return false;
   }
   MirFunc body;

@@ -137,7 +137,7 @@ fn Duration.to_string() String {
 
 	// Work on magnitudes of the truncated parts so the minimum Duration, which has
 	// no positive counterpart, formats too.
-	step := if total < 0 { - 1 } else { 1 }
+	step := if total < 0 { -1 } else { 1 }
 	sign := if total < 0 { "-" } else { "" }
 	whole := total / 1000000000 * step
 	sub := total % 1000000000 * step
@@ -389,8 +389,8 @@ fn Timestamp.difference(other Timestamp) Duration! {
 // Returns -1 when this timestamp is earlier than `other`, 0 when equal and 1 when
 // later, across the full calendar range.
 fn Timestamp.compare(other Timestamp) Int {
-	if self.seconds != other.seconds { return if self.seconds > other.seconds { 1 } else { - 1 } }
-	if self.nanos != other.nanos { return if self.nanos > other.nanos { 1 } else { - 1 } }
+	if self.seconds != other.seconds { return if self.seconds > other.seconds { 1 } else { -1 } }
+	if self.nanos != other.nanos { return if self.nanos > other.nanos { 1 } else { -1 } }
 
 	return 0
 }
@@ -555,7 +555,7 @@ export fn parse_duration(text String) Duration! {
 	if size - pos == 1 and data.get(pos).to_int() == 48 { return ok(nanoseconds(0)) }
 
 	// Accumulate negatively: the minimum Duration has no positive counterpart.
-	limit := if negative { - 9223372036854775807 - 1 } else { - 9223372036854775807 }
+	limit := if negative { -9223372036854775807 - 1 } else { -9223372036854775807 }
 	var total = 0
 	var overflow = false
 
@@ -676,7 +676,7 @@ export fn parse_duration(text String) Duration! {
 
 	if overflow { return error(Error("time: value out of range", kind: "ERANGE")) }
 
-	return ok(nanoseconds(if negative { total } else { - total }))
+	return ok(nanoseconds(if negative { total } else { -total }))
 }
 
 // Parses an RFC 3339 timestamp with an explicit time zone.

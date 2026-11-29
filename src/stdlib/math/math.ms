@@ -558,7 +558,7 @@ export fn shift_left(value, count Int) Int {
 // `count` faults.
 export fn shift_right(value, count Int) Int {
 	check_shift_count("shift_right", count)
-	if count > 63 { return if value < 0 { - 1 } else { 0 } }
+	if count > 63 { return if value < 0 { -1 } else { 0 } }
 
 	return msrt_bits_shift_right(value, count)
 }

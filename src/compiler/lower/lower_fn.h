@@ -143,16 +143,16 @@ typedef struct LowerFn {
   uint32_t nopen, open_cap;
   LowerOwnedVar *owned_vars;
   uint32_t nowned_vars, owned_vars_cap;
-  MirValue moved_names[8]; /* values a name read handed on, in the statement being lowered: an assignment does not drop them */
-  uint32_t nmoved_names;
+  MirValue *moved_names; /* values a name read handed on, in the statement being lowered: an assignment does not drop them */
+  uint32_t nmoved_names, moved_names_cap;
   const MsExpr *placing_member; /* the receiver a native takes out of its place itself: reading it leaves it there */
   const MsExpr *taking_member; /* the member read whose value the consumer takes (LW_MOVE) */
   bool read_moves;             /* the expression being read hands its value to a consumer (LW_MOVE) */
   const MsExpr *narrow_take;   /* the narrowed local whose payload the reader takes, as a field moves out of it */
   const MsExpr *or_view;        /* the `x or d` a field read looks through: its payload may stay a view of `x` */
   const MsExpr *moving_field; /* the field read of a `name := record.field` bind whose field the callable assigns next */
-  const MsExpr *moved_fields[4]; /* fields moved out of a `var` record and not yet assigned: the assignment drops nothing */
-  uint32_t nmoved_fields;
+  const MsExpr **moved_fields; /* fields moved out of a `var` record and not yet assigned: the assignment drops nothing */
+  uint32_t nmoved_fields, moved_fields_cap;
   LowerVarParam *var_params;
   uint32_t nvar_params, var_params_cap;
   MirVar refilling_var; /* plus one: the `var` parameter an assignment to it is refilling, whose value the right side may take */
@@ -207,7 +207,7 @@ void fn_locals_restore(LowerFn *fn, const LowerFnLocals *saved);
 LowerOuterEnv fn_env_capture(const LowerFn *fn);
 void fn_env_install(LowerFn *fn, const LowerOuterEnv *env);
 
-#define fn_fail(fn, ...) ((fn)->failed = true, lower_fail((fn)->cx, __VA_ARGS__))
+#define fn_fail(fn, ...) ((fn)->failed ? false : ((fn)->failed = true, lower_fail((fn)->cx, __VA_ARGS__)))
 #define fn_user_fail(fn, ...) ((fn)->failed = true, lower_user_fail((fn)->cx, __VA_ARGS__))
 
 /* ---- scopes (lower_scope.c) ---- */
@@ -493,7 +493,7 @@ bool fn_list_pop(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue
 bool fn_list_swap(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirValue *out);
 struct MsNativeSig;
 void fn_native_precheck(LowerFn *fn, const struct MsNativeSig *sig, MsTy owner, uint32_t argc, const MirValue *args);
-bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirValue *out);
+bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirTy ret, MirValue *out);
 bool fn_list_set_closing(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, uint32_t argc,
                          const MirValue *args, MirValue *out);
 bool fn_native_closing_take(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
@@ -503,7 +503,7 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
 bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirCc cc, MirValue *answer);
 MirValue fn_set_from_list(LowerFn *fn, MirValue values, MirTy ty);
 MirValue fn_map_literal(LowerFn *fn, const MsExpr *expr);
-MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key, MirTy ty);
+MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key, MirTy ty, LowerWant want);
 bool fn_set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, MirValue value);
 MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key, MirTy *entry_ty);
 void fn_fault_missing_key(LowerFn *fn, MirValue key, MirTy key_ty);
@@ -653,7 +653,6 @@ bool fn_match_names_places(const LowerFn *fn, const MsExpr *expr);
 
 /* The value of a variable, and a new one for local `local` of the function. */
 MirVar fn_local(LowerFn *fn, uint32_t local, MirTy ty);
-bool fn_cond_branch(LowerFn *fn, const MsExpr *cond, MirBlock then, MirBlock otherwise);
 
 /* The MIR type of the checker's type `ty` in this function (its variables replaced). */
 static inline MirTy fn_type(LowerFn *fn, MsTy ty) {

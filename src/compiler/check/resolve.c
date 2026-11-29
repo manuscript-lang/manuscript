@@ -14,7 +14,7 @@
 static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms"};
 
 void resolver_init(Resolver *resolver, MsCheckProgram *program, uint32_t module) {
-  *resolver = (Resolver){.program = program, .module = module, .report = ms_check_is_user_module(program, module) || program->check_std};
+  *resolver = (Resolver){.program = program, .module = module, .report = true};
 }
 
 void resolver_free(Resolver *resolver) {

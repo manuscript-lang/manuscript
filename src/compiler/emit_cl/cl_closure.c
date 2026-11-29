@@ -15,10 +15,6 @@ static bool closure_new(ClCx *cx, const MirInst *inst) {
   const uint32_t code = inst->imm.a;
   const bool framed = cx->framed != NULL && cx->framed[inst->res];
   const MirClosureLayout layout = mir_closure_layout(cx->layouts, &cx->module->funcs.ptr[code]);
-  if (cx->mod->glue == NULL) {
-    cx->why = "closure without glue";
-    return false;
-  }
   const uint32_t clone = mir_glue_find(cx->mod->glue, MG_CLOSURE_CLONE, MIR_VOID, code, 0);
   const uint32_t drop = mir_glue_find(cx->mod->glue, framed ? MG_CLOSURE_DROP_FRAMED : MG_CLOSURE_DROP, MIR_VOID, code, 0);
   if (clone == MIR_NONE || drop == MIR_NONE) {

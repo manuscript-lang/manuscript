@@ -19,7 +19,7 @@ fn checked(value Int) Int!ValidationError {
 	return ok(value)
 }
 
-fn relay[T, E](outcome T!E) T!E {
+fn relay[T Clonable, E Clonable](outcome T!E) T!E {
 	value := outcome.clone()?
 	return ok(value)
 }
