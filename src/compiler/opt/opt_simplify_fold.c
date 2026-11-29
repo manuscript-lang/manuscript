@@ -710,14 +710,6 @@ static bool sf_apply(SfFold *fold, const SfAct *act, MirInst *inst) {
 static bool sf_fold_inst(SfFold *fold, OptInstVec *out, MirInst *inst) {
   SfEnv *e = fold->env;
   fold->changed |= sf_canonical_order(e, inst);
-  /* A fault guard whose condition is known false never fires. */
-  if (inst->op == MOP_IntOverflowIf) {
-    const SfK k = sf_const(e, inst->args[0]);
-    if (k.kind == SFK_BOOL && k.bits == 0) {
-      fold->changed = true;
-      return false;
-    }
-  }
   const SfAct act = inst->op == MOP_FaultSite ? sf_fault_site_rule(e, inst) : sf_rule(e, out, inst);
   if (!sf_apply(fold, &act, inst)) {
     return false;
