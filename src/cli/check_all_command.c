@@ -1,5 +1,6 @@
-/* Driver: `ms check` with no `--only` (see check_all_command.h). Each step (types, fmt --check, lint, and test with `--test`) is
- * this program run on the target with `--json`; it embeds each result in one document or summarizes them as text. Status 0 is every step passed or skipped, 1 a failed step, 2 a usage error. */
+/* Driver: `ms check` with no `--only` (see check_all_command.h). Each step (types, fmt --check, lint, and test with `--test`)
+ * runs in-process with JSON output captured; it embeds each result in one document or summarizes them as text. Status 0
+ * is every step passed or skipped, 1 a failed step, 2 a usage error. */
 #include "cli/check_all_command.h"
 
 #include <stdio.h>
@@ -9,18 +10,14 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
-#include "base/process.h"
 #include "base/strbuild.h"
+#include "cli/check_command.h"
+#include "cli/fmt_command.h"
+#include "cli/test_command.h"
 #include "compiler/syntax/diag_json.h"
 #include "tooling/json_value.h"
 
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2, FINDING_LIMIT = 8, MAX_STEPS = 4 };
-
-static const char *self_program = "ms";
-
-void ms_check_all_set_program(const char *program) {
-  self_program = program;
-}
 
 typedef struct VerifyOptions {
   bool json, with_test, deny_warnings;
@@ -103,40 +100,14 @@ static MsSpan trimmed(MsSpan text) {
   return ms_span_of(text.ptr + start, text.len - start);
 }
 
-static MsSpan read_text(MsArena *arena, MsSpan path) {
-  MsBytes bytes = {0};
-  MsSpan text = {0};
-  if (ms_file_read(path, &bytes)) {
-    text = ms_arena_copy(arena, ms_span_of(bytes.ptr, bytes.len));
-  }
-  ms_bytes_free(&bytes);
-  return text;
-}
-
-/* Runs this program with `args` and reads what it printed. */
-static Step run_step(MsArena *arena, MsSpan directory, const char *name, const MsSpan *args, size_t count) {
-  Step step = {.name = name, .status = "failed"};
-  MsSpan argv[8] = {ms_span_of_text(self_program)};
-  for (size_t i = 0; i < count; i++) {
-    argv[i + 1] = args[i];
-  }
-  const MsSpan out_path = ms_message_format(arena, "%S/%s.out", directory, name);
-  const MsSpan err_path = ms_message_format(arena, "%S/%s.err", directory, name);
-  const MsProcessSpec spec = {.argv = argv, .argc = count + 1, .log_path = out_path, .error_path = err_path};
-  MsStrBuild why = ms_strbuild_new();
-  int code = STATUS_FAILED;
-  const int64_t start = now_ns();
-  if (!ms_process_run(&spec, &code, &why)) {
-    step.error = ms_arena_copy(arena, ms_strbuild_span(&why));
-  }
-  ms_strbuild_free(&why);
-  step.exit_code = code;
-  step.duration_ns = now_ns() - start;
-  step.result = ms_json_parse(arena, trimmed(read_text(arena, out_path)));
+/* Turns a step's captured status, JSON stdout and stderr into a report entry. */
+static Step step_from_capture(MsArena *arena, const char *name, int code, int64_t duration_ns, MsSpan out, MsSpan err) {
+  Step step = {.name = name, .status = "failed", .exit_code = code, .duration_ns = duration_ns};
+  step.result = ms_json_parse(arena, trimmed(out));
   if (code == 0) {
     step.status = "passed";
-  } else if (step.result == NULL && step.error.len == 0) {
-    step.error = trimmed(read_text(arena, err_path));
+  } else if (step.result == NULL) {
+    step.error = trimmed(err);
   }
   return step;
 }
@@ -296,26 +267,28 @@ int ms_check_all_command(int argc, char **argv) {
     return STATUS_USAGE;
   }
   const MsSpan input = target.len > 0 && target.ptr[0] == '-' ? ms_message_format(&arena, "./%S", target, (MsSpan){0}) : target;
-  const MsString temp = ms_temp_dir();
-  MsString directory = ms_string_empty();
-  if (!ms_dir_make_temp(ms_string_span(&temp), ms_span_of_text("manuscript-check-"), &directory)) {
-    ms_arena_free(&arena);
-    return refuse("cannot create a temporary directory", STATUS_FAILED);
-  }
-  const MsSpan folder = ms_arena_copy(&arena, ms_string_span(&directory));
   Step steps[MAX_STEPS];
-  const MsSpan json = ms_span_of_text("--json");
-  const MsSpan check_args[] = {ms_span_of_text("check"), ms_span_of_text("--only"), ms_span_of_text("types"), input, json};
-  const MsSpan fmt_args[] = {ms_span_of_text("fmt"), input, ms_span_of_text("--check"), json};
-  const MsSpan lint_args[] = {ms_span_of_text("check"), ms_span_of_text("--only"), ms_span_of_text("lint"), input, json, ms_span_of_text("--deny-warnings")};
-  const MsSpan test_args[] = {ms_span_of_text("test"), input, json};
-  steps[0] = run_step(&arena, folder, "types", check_args, 5);
+  MsCheckCaptured types_res = {0};
+  MsCheckCaptured lint_res = {0};
+  ms_check_run_types_and_lint(&arena, input, options.deny_warnings, &types_res, &lint_res);
+  steps[0] = step_from_capture(&arena, "types", types_res.status, types_res.duration_ns, types_res.out, types_res.err);
   const bool check_passed = ms_span_is_text(ms_span_of_text(steps[0].status), "passed");
-  steps[1] = run_step(&arena, folder, "fmt", fmt_args, 4);
-  steps[2] = check_passed ? run_step(&arena, folder, "lint", lint_args, options.deny_warnings ? 6 : 5)
-                          : skipped("lint", "types failed");
+  MsSpan fmt_out = {0}, fmt_err = {0};
+  const int64_t fmt_start = now_ns();
+  const int fmt_code = ms_fmt_run_check_json(&arena, input, &fmt_out, &fmt_err);
+  steps[1] = step_from_capture(&arena, "fmt", fmt_code, now_ns() - fmt_start, fmt_out, fmt_err);
+  steps[2] = check_passed
+                 ? step_from_capture(&arena, "lint", lint_res.status, lint_res.duration_ns, lint_res.out, lint_res.err)
+                 : skipped("lint", "types failed");
   if (options.with_test) {
-    steps[3] = check_passed ? run_step(&arena, folder, "test", test_args, 3) : skipped("test", "types failed");
+    if (check_passed) {
+      MsSpan test_out = {0}, test_err = {0};
+      const int64_t test_start = now_ns();
+      const int test_code = ms_test_run_json(&arena, input, &test_out, &test_err);
+      steps[3] = step_from_capture(&arena, "test", test_code, now_ns() - test_start, test_out, test_err);
+    } else {
+      steps[3] = skipped("test", "types failed");
+    }
   }
   const size_t count = options.with_test ? MAX_STEPS : MAX_STEPS - 1;
   bool ok = true;
@@ -330,8 +303,6 @@ int ms_check_all_command(int argc, char **argv) {
   } else {
     print_summary(target, steps, count);
   }
-  ms_path_remove_tree(folder);
-  ms_string_release(&directory);
   ms_arena_free(&arena);
   return ok ? 0 : STATUS_FAILED;
 }

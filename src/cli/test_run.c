@@ -9,6 +9,7 @@
 #include "base/message.h"
 #include "base/path.h"
 #include "base/process.h"
+#include "cli/test_document.h"
 #include "cli/test_records.h"
 #include "cli/watch.h"
 
@@ -110,7 +111,7 @@ static void run_together(const TestJob *job, const size_t *indices, size_t count
   }
   run->crashed = !supervision.killed;
   const MsSpan output = ms_cli_read_text(arena, printed);
-  (void)fwrite(output.ptr, 1, output.len, stdout);
+  test_print(stdout, output);
   test_records_read(&run->records, ms_cli_read_text(arena, results));
   ms_path_remove_tree(folder);
   ms_string_release(&directory);

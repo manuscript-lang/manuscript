@@ -9,6 +9,7 @@
 #include "base/message.h"
 #include "base/path.h"
 #include "tooling/checked_input.h"
+#include "compiler/project/project.h"
 #include "compiler/syntax/diag_json.h"
 #include "cli/invocation.h"
 #include "cli/pipeline.h"
@@ -318,5 +319,50 @@ int ms_test_command(int argc, char **argv) {
   ms_test_options_free(&options);
   ms_invocation_free(&invocation);
   ms_arena_free(&arena);
+  return status;
+}
+
+int ms_test_run_json(MsArena *arena, MsSpan target, MsSpan *out_json, MsSpan *err_text) {
+  MsArena scratch = ms_arena_new();
+  const MsSpan resolved = ms_arena_copy(&scratch, target);
+  MsInvocation invocation = {.command = ms_span_of_text("test"), .filename = resolved, .json = true};
+  MsSpanList members = {0};
+  MsProjectError error = {0};
+  bool root = false;
+  int status = 0;
+  MsStrBuild doc = ms_strbuild_new();
+  MsStrBuild err = ms_strbuild_new();
+  MsStrBuild captured = ms_strbuild_new();
+  if (!ms_project_workspace_members(&scratch, resolved, &members, &root, &error)) {
+    const MsSpan msg = ms_project_error_text(&scratch, &error);
+    ms_strbuild_printf(&err, "ms test: %.*s\n", (int)msg.len, (const char *)msg.ptr);
+    status = STATUS_FAILED;
+  } else {
+    if (root) {
+      for (size_t i = 0; i < members.len; i++) {
+        ms_span_list_push(&invocation.targets, members.ptr[i]);
+      }
+      if (members.len > 0) {
+        invocation.filename = members.ptr[0];
+      }
+    } else {
+      ms_span_list_push(&invocation.targets, resolved);
+    }
+    test_output_capture(&captured);
+    test_document_capture(&doc);
+    test_error_capture(&err);
+    status = test_targets(&scratch, &invocation, NULL);
+    test_error_capture(NULL);
+    test_document_capture(NULL);
+    test_output_capture(NULL);
+  }
+  *out_json = ms_arena_copy(arena, ms_strbuild_span(&doc));
+  *err_text = ms_arena_copy(arena, ms_strbuild_span(&err));
+  ms_span_list_free(&members);
+  ms_strbuild_free(&captured);
+  ms_strbuild_free(&err);
+  ms_strbuild_free(&doc);
+  ms_invocation_free(&invocation);
+  ms_arena_free(&scratch);
   return status;
 }
