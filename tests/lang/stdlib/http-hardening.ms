@@ -187,7 +187,7 @@ test "serve answers 500 when a whole response exceeds max_response_bytes" {
 	) { return error(Error(f"expected a 500 reply, got: {head}")) }
 }
 
-fn raw_status(address String, request String) String! {
+fn raw_status(address, request String) String! {
 	var client = connect(address, timeout: 2.seconds()).wait() | expect_ok?
 	send(client, request) | expect_ok?
 
@@ -206,5 +206,14 @@ test "asterisk-form target is accepted only for OPTIONS" {
 		return error(Error(f"OPTIONS * answered: {options}"))
 	}
 }
+
+test "chunked body rejects bare CR in chunk size line" {
+	server := serve(address: "127.0.0.1:0", handler: buffered(ok_route)) | expect_ok?
+	req := "POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n5;a\rb\r\nhello\r\n0\r\n\r\n"
+	status := raw_status(server.address(), req) | expect_ok?
+	if status != "HTTP/1.1 400 Bad Request" {
+		return error(Error(f"bare CR in chunk size line answered: {status}"))
+	}
+}
 // expect-exit: 0
-// expect-tests: passed=6 failed=0
+// expect-tests: passed=7 failed=0
