@@ -133,7 +133,12 @@ MsSpan smt_str_lit(MsArena *arena, MsSpan raw) {
     } else if (ch >= 32 && ch < 127) {
       ms_strbuild_append_byte(&sb, ch);
     } else {
-      ms_strbuild_printf(&sb, "\\u{%x}", (unsigned)ch);
+      /* One SMT character per byte, so `length()` and `<` match the runtime's byte semantics. */
+      static const char hex[] = "0123456789abcdef";
+      ms_strbuild_append_text(&sb, "\\u{");
+      ms_strbuild_append_byte(&sb, (uint8_t)hex[ch >> 4]);
+      ms_strbuild_append_byte(&sb, (uint8_t)hex[ch & 15]);
+      ms_strbuild_append_byte(&sb, '}');
     }
   }
   ms_strbuild_append_byte(&sb, '"');
@@ -168,6 +173,44 @@ bool mir_ty_int_bounds(MirTyKind k, MsSpan *lo, MsSpan *hi) {
   case MK_UINT64: *lo = ms_span_of_text("0"); *hi = ms_span_of_text("18446744073709551615"); return true;
   default: return false;
   }
+}
+
+/* `lo <= e <= hi` for a sized integer type, or "true" when `ty` has no bounds. */
+MsSpan smt_int_in_range(SmtCtx *c, MirTy ty, MsSpan e) {
+  MsSpan lo, hi;
+  const MirTyData *td = mir_ty_data(c->mod, mir_ty_unscoped(ty));
+  if (!mir_ty_int_bounds((MirTyKind)td->kind, &lo, &hi)) {
+    return ms_span_of_text("true");
+  }
+  return smt_fmt(c->vctx->arena, "(and (<= %.*s %.*s) (<= %.*s %.*s))", (int)lo.len, (const char *)lo.ptr,
+                 (int)e.len, (const char *)e.ptr, (int)e.len, (const char *)e.ptr, (int)hi.len, (const char *)hi.ptr);
+}
+
+/* `e` wrapped two's-complement style into the range of `ty`: what an unchecked operation or a reinterpreting
+ * conversion yields at runtime. */
+MsSpan smt_int_wrap(SmtCtx *c, MirTy ty, MsSpan e) {
+  MsSpan lo, hi;
+  const MirTyData *td = mir_ty_data(c->mod, mir_ty_unscoped(ty));
+  if (!mir_ty_int_bounds((MirTyKind)td->kind, &lo, &hi)) {
+    return e;
+  }
+  return smt_share_span(c, "Int",
+                        smt_fmt(c->vctx->arena, "(+ %.*s (mod (- %.*s %.*s) (+ (- %.*s %.*s) 1)))", (int)lo.len,
+                                (const char *)lo.ptr, (int)e.len, (const char *)e.ptr, (int)lo.len, (const char *)lo.ptr,
+                                (int)hi.len, (const char *)hi.ptr, (int)lo.len, (const char *)lo.ptr));
+}
+
+/* The result of a checked integer operation: proves it fits `ty` on this path (the runtime faults otherwise), then
+ * assumes it does for the rest of the path. */
+SVal smt_int_checked(SmtCtx *c, MirTy ty, MsSpan e, MsSpan path_cond, MsPos pos) {
+  e = smt_share_span(c, "Int", e);
+  const MsSpan fits = smt_int_in_range(c, ty, e);
+  if (!ms_span_is_text(fits, "true")) {
+    const MsSpan guarded = smt_implies(c, path_cond, fits);
+    smt_emit_vc(c, c->cur_module, pos, ms_span_of_text("integer overflow"), guarded, false);
+    smt_assert(c, guarded);
+  }
+  return sval_int(ty, e);
 }
 
 bool mir_ty_is_map(const MirModule *mod, MirTy ty, MirTy *k_out, MirTy *v_out) {
@@ -304,6 +347,9 @@ SVal sval_fresh(SmtCtx *c, MirTy ty, const char *hint, MsSpan track_name) {
   if (td->kind == MK_STR) {
     MsSpan n = smt_fresh_name(c, hint);
     smt_declare(c, n, ms_span_of_text("String"));
+    /* A runtime string is bytes, and the encoding gives each byte one character. */
+    smt_assert(c, smt_fmt(c->vctx->arena, "(str.in_re %.*s (re.* (re.range \"\\u{0}\" \"\\u{ff}\")))", (int)n.len,
+                          (const char *)n.ptr));
     if (track_name.len > 0) tracked_sym_list_push(&c->syms, (TrackedSym){n, track_name, false, true});
     return sval_str(n);
   }

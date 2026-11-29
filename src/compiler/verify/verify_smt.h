@@ -75,7 +75,8 @@ typedef struct SmtCtx {
   MsSpan cur_context;
   bool in_verify_block;
   bool require_as_vc; /* inside a callee called from verified code: require() becomes a VC */
-  bool unsupported;
+  bool unsupported;          /* sticky within a context: something was not modeled */
+  bool unsupported_reported; /* this context already reported MSV009 */
 } SmtCtx;
 
 /* ---- verify_smt_val.c ---- */
@@ -93,6 +94,9 @@ MsSpan smt_str_lit(MsArena *arena, MsSpan raw);
 bool mir_ty_is_int(MirTyKind k);
 bool mir_ty_is_unsigned(MirTyKind k);
 bool mir_ty_int_bounds(MirTyKind k, MsSpan *lo, MsSpan *hi);
+MsSpan smt_int_in_range(SmtCtx *c, MirTy ty, MsSpan e);
+MsSpan smt_int_wrap(SmtCtx *c, MirTy ty, MsSpan e);
+SVal smt_int_checked(SmtCtx *c, MirTy ty, MsSpan e, MsSpan path_cond, MsPos pos);
 bool mir_ty_is_map(const MirModule *mod, MirTy ty, MirTy *k_out, MirTy *v_out);
 bool mir_ty_is_set(const MirModule *mod, MirTy ty, MirTy *e_out);
 MsSpan mir_smt_sort(SmtCtx *c, MirTy ty);

@@ -65,6 +65,11 @@ fn var PaymentHold.capture(amount_cents Int) Void! {
 	self.status = HoldStatus.Captured
 }
 
+fn new_hold(authorized_cents Int) PaymentHold {
+	require(authorized_cents > 0)
+	return PaymentHold(authorized_cents: authorized_cents)
+}
+
 verify "capture preserves hold invariants" {
 	var hold = given[PaymentHold]()
 	amount := given[Int]()
@@ -81,8 +86,12 @@ fn main() Void {
 }
 ```
 
-- Every `fn var T.*` method assumes `self.invariant()` on entry and must prove `self.invariant()` and `self.transition(next)` on every exit, including early `?` error returns. Constructing `T(...)` in verified code also proves `T.invariant()` on the constructed value.
-- A type that defines `transition` rejects direct field assignment (`x.field = ...`) outside `fn var T.*` methods (`MSV005`), so external callers cannot bypass state-machine transitions. Use `export opaque type` to also hide field reads and construction across module boundaries.
+`ms check` proves that every value of a type with laws satisfies them, wherever the value comes from:
+
+- **Building (`MSV010`):** a value whose type defines `invariant()` is built only in a `verify` block, a method of its type, or a function that returns it (`T`, `T?` or `T!`), like `new_hold` above. The verifier proves `invariant()` for every value such a function builds, assuming its `require(...)` lines; verified callers prove those lines, and other callers hit the runtime check. A `Data` generic that returns the type (`parse[PaymentHold](text)`) is refused, since it builds values without the constructor: decode a plain type, then call the constructor function.
+- **Changing (`MSV005`):** a part of a value with laws (a field, or anything reached through one) changes only inside `fn var T.*` through `self`, including writes through nested types and `var` borrows such as `hold.items.append(x)`. Changing the whole value through its own methods is always allowed. A `verify` block may change parts directly, since it follows every call on the state it actually has.
+- **Methods:** every `fn var T.*` method assumes `self.invariant()` on entry and proves `self.invariant()` and `self.transition(next)` on every exit, including early `?` error returns.
+- Use `export opaque type` to also hide field reads and construction across module boundaries.
 
 ## `verify` blocks and `@std/test/verify.ms`
 
@@ -96,6 +105,6 @@ A `verify "name" { ... }` block has the same header form as `test "name" { ... }
 
 - **Pure only (`MSV004`):** `invariant()`, `transition(next)`, and `verify` blocks must call only pure functions (no ambient or custom effects, no dynamic interface methods or user function values, and no direct recursion inside `invariant()` or `transition()`).
 - **Vacuity check (`MSV007`):** `ms check` rejects unsatisfiable `invariant()` methods or contradictory `require(...)` assumptions so a proof cannot pass vacuously.
-- **Counterexamples (`MSV008`) and unverified obligations (`MSV009`):** `ms check` lowers `verify` blocks, `invariant()` / `transition(next)`, `fn var T.*` methods, and their transitive callees (including generic instantiations, closures, and pure `@std` methods) to MIR and discharges verification conditions via the bundled `z3` binary (`<prefix>/lib/ms/bin/z3`, overridable via `MS_Z3`) with a deterministic `rlimit`, printing concrete failing inputs when a proof fails (`MSV008`). The MIR verifier shares `compiler/lower` with codegen and models bounded integers (each sized integer type's range, truncating `/` and `%`, and division-by-zero checks), IEEE-754 `Float`/`Float32`/`Float64`, `Bool`, `String` (including `f"..."` interpolation and string methods), plain `enum`, `Optional`, `Result`, data `type` structs (including constructor `invariant()` checks and nested field updates), `List[T]` (with index bounds checks and higher-order methods like `contains`, `all`, `any`), insertion-ordered `Map[K, V]` (including `keys()` and `values()`) and `Set[T]`, `match`, `if v := res`, destructuring, and `while`/`for` loops (bounded unrolling up to 16 iterations with an unwinding check). Any unmodeled C runtime primitive, solver timeout (`unknown`), or missing `z3` binary fails loudly with `MSV009` rather than passing silently.
+- **Counterexamples (`MSV008`) and unverified obligations (`MSV009`):** `ms check` lowers `verify` blocks, `invariant()` / `transition(next)`, `fn var T.*` methods, and their transitive callees (including generic instantiations, closures, and pure `@std` methods) to MIR and discharges verification conditions via the bundled `z3` binary (`<prefix>/lib/ms/bin/z3`, overridable via `MS_Z3`) with a deterministic `rlimit`, printing concrete failing inputs when a proof fails (`MSV008`). The MIR verifier shares `compiler/lower` with codegen and models bounded integers (each sized integer type's range; overflow of a checked operation, division by zero and `Int.MIN / -1` are proof obligations, as they fault at runtime; truncating `/` and `%`; unchecked operations wrap), IEEE-754 `Float`/`Float32`/`Float64`, `Bool`, `String` (as bytes, so `length()` and `<` match the runtime; including `f"..."` interpolation and string methods), plain `enum`, `Optional`, `Result`, data `type` structs (including constructor `invariant()` checks and nested field updates), `List[T]` (with index bounds checks and higher-order methods like `contains`, `all`, `any`), insertion-ordered `Map[K, V]` (including `keys()` and `values()`) and `Set[T]`, `match`, `if v := res`, destructuring, and `while`/`for` loops (bounded unrolling up to 16 iterations with an unwinding check). Any unmodeled C runtime primitive or branch, law on a generic type, solver timeout (`unknown`), or missing `z3` binary fails the whole method, function or `verify` block loudly with `MSV009` rather than passing silently.
 - **Interfaces and generics:** Generic functions and methods monomorphize and verify concretely per instantiation. Dynamic interface calls are rejected in verified code (`MSV004`).
 - **Specification summary:** Run `ms map <file or ms.toml> --view spec` to print a compact audit view of every `invariant()`, `transition(next)`, `verify` block, and effectful declaration in the project.

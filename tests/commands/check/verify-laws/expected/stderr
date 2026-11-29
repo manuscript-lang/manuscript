@@ -1,0 +1,25 @@
+<DIR>/main.ms:40:5: verify: cannot change part of a `Slot` here because `Slot` defines `invariant`; change it through a `fn var Slot.*` method, where the verifier proves the laws on exit
+    |
+ 40 |     self.slot.i = 7
+    |     ^
+<DIR>/main.ms:44:5: verify: cannot change part of a `Slot` here because `Slot` defines `invariant`; change it through a `fn var Slot.*` method, where the verifier proves the laws on exit
+    |
+ 44 |     s.i = 7
+    |     ^
+<DIR>/main.ms:48:7: verify: cannot change part of a `Holder` here because `Holder` defines `invariant`; change it through a `fn var Holder.*` method, where the verifier proves the laws on exit
+    |
+ 48 |     h.items.append(1)
+    |       ^
+<DIR>/main.ms:52:12: verify: cannot decode a `Slot` directly because `Slot` defines `invariant`; decode a plain type, then build `Slot` with a function that returns it
+    |
+ 52 |     return parse[Slot]("{\"i\": 7}")
+    |            ^
+<DIR>/main.ms:56:13: verify: cannot build a `Slot` here because `Slot` defines `invariant`; build it in a function that returns `Slot`, with `require(...)` lines for what the invariant needs, so the verifier proves every value it returns
+    |
+ 56 |     var s = Slot(i: 7)
+    |             ^
+<DIR>/main.ms:59:13: verify: cannot build a `Holder` here because `Holder` defines `invariant`; build it in a function that returns `Holder`, with `require(...)` lines for what the invariant needs, so the verifier proves every value it returns
+    |
+ 59 |     var h = Holder(slot: new_slot(1), items: [])
+    |             ^
+6 errors; fix them and re-run

@@ -3,6 +3,8 @@
  * SSA const-sharing, ordered Map/Set Seq encodings, and batched child Z3 solving. */
 #include "compiler/verify/verify_smt.h"
 
+#include "base/message.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -51,6 +53,8 @@ void smt_emit_vc(SmtCtx *c, uint32_t mod_idx, MsPos pos, MsSpan label, MsSpan go
 }
 
 void smt_emit_unsupported(SmtCtx *c, uint32_t mod_idx, MsPos pos, MsSpan label) {
+  c->unsupported_reported = true;
+  c->vctx->unverified_count++;
   MsSpan msg = smt_fmt(c->vctx->arena,
                        "%.*s could not be verified (unsupported runtime call or construct); simplify or test it with `test`",
                        (int)label.len, (const char *)label.ptr);
@@ -68,6 +72,7 @@ void smt_reset_context(SmtCtx *c, uint32_t mod_idx, MsSpan ctx_name) {
   c->in_verify_block = false;
   c->require_as_vc = false;
   c->unsupported = false;
+  c->unsupported_reported = false;
 }
 
 /* ---- Integer truncating division / remainder matching C / LLVM runtime ---- */
@@ -94,6 +99,14 @@ static MsSpan smt_trunc_rem(SmtCtx *c, MsSpan a, MsSpan b) {
   return smt_share_span(c, "Int", smt_fmt(c->vctx->arena, "(- %.*s (* %.*s %.*s))",
                                           (int)a.len, (const char *)a.ptr,
                                           (int)b.len, (const char *)b.ptr, (int)q.len, (const char *)q.ptr));
+}
+
+/* Proves a checked division's divisor is not zero on this path (the runtime faults otherwise), then assumes it. */
+static void check_divisor(SmtCtx *c, SVal divisor, MsSpan path_cond, MsPos pos) {
+  const MsSpan nonzero = smt_implies(c, path_cond, smt_fmt(c->vctx->arena, "(distinct %.*s 0)", (int)divisor.expr.len,
+                                                           (const char *)divisor.expr.ptr));
+  smt_emit_vc(c, c->cur_module, pos, ms_span_of_text("division by zero"), nonzero, false);
+  ms_strbuild_printf(&c->asserts, "(assert %.*s)\n", (int)nonzero.len, (const char *)nonzero.ptr);
 }
 
 static const char *cc_to_smt(MirCc cc, bool is_fp) {
@@ -146,31 +159,34 @@ static SVal eval_inst(SmtCtx *c, const MirFunc *fn, const MirInst *inst, const S
   }
   case MOP_StrLit: return sval_str(smt_str_lit(a, ms_names_span(&c->mod->strings, inst->imm.a)));
 
-  case MOP_IAdd: case MOP_IAddChk: case MOP_UAddChk:
-    return sval_int(rty, smt_share_span(c, "Int", smt_fmt(a, "(+ %.*s %.*s)",
-                                                          (int)a0.expr.len, (const char *)a0.expr.ptr,
-                                                          (int)a1.expr.len, (const char *)a1.expr.ptr)));
-  case MOP_ISub: case MOP_ISubChk: case MOP_USubChk:
-    return sval_int(rty, smt_share_span(c, "Int", smt_fmt(a, "(- %.*s %.*s)",
-                                                          (int)a0.expr.len, (const char *)a0.expr.ptr,
-                                                          (int)a1.expr.len, (const char *)a1.expr.ptr)));
-  case MOP_IMul: case MOP_IMulChk: case MOP_UMulChk:
-    return sval_int(rty, smt_share_span(c, "Int", smt_fmt(a, "(* %.*s %.*s)",
-                                                          (int)a0.expr.len, (const char *)a0.expr.ptr,
-                                                          (int)a1.expr.len, (const char *)a1.expr.ptr)));
-  case MOP_INeg: case MOP_INegChk:
-    return sval_int(rty, smt_share_span(c, "Int", smt_fmt(a, "(- %.*s)", (int)a0.expr.len, (const char *)a0.expr.ptr)));
+  case MOP_IAdd: case MOP_ISub: case MOP_IMul: case MOP_INeg:
+  case MOP_IAddChk: case MOP_UAddChk: case MOP_ISubChk: case MOP_USubChk:
+  case MOP_IMulChk: case MOP_UMulChk: case MOP_INegChk: {
+    if (!a0.valid || (inst->nargs > 1 && !a1.valid)) { c->unsupported = true; return sval_invalid(); }
+    const MirOp op = (MirOp)inst->op;
+    MsSpan e;
+    if (op == MOP_INeg || op == MOP_INegChk) {
+      e = smt_fmt(a, "(- %.*s)", (int)a0.expr.len, (const char *)a0.expr.ptr);
+    } else {
+      const char *sym = (op == MOP_IAdd || op == MOP_IAddChk || op == MOP_UAddChk) ? "+"
+                        : (op == MOP_ISub || op == MOP_ISubChk || op == MOP_USubChk) ? "-" : "*";
+      e = smt_fmt(a, "(%s %.*s %.*s)", sym, (int)a0.expr.len, (const char *)a0.expr.ptr,
+                  (int)a1.expr.len, (const char *)a1.expr.ptr);
+    }
+    if (op == MOP_IAdd || op == MOP_ISub || op == MOP_IMul || op == MOP_INeg) {
+      return sval_int(rty, smt_int_wrap(c, rty, smt_share_span(c, "Int", e)));
+    }
+    return smt_int_checked(c, rty, e, path_cond, pos);
+  }
 
   case MOP_SDivChk: case MOP_UDivChk:
-    smt_emit_vc(c, c->cur_module, pos, ms_span_of_text("division by zero"),
-                smt_implies(c, path_cond, smt_fmt(a, "(distinct %.*s 0)", (int)a1.expr.len, (const char *)a1.expr.ptr)), false);
-    /* fallthrough */
+    check_divisor(c, a1, path_cond, pos);
+    return smt_int_checked(c, rty, smt_trunc_div(c, a0.expr, a1.expr), path_cond, pos);
   case MOP_SDiv:
-    return sval_int(rty, smt_trunc_div(c, a0.expr, a1.expr));
+    return sval_int(rty, smt_int_wrap(c, rty, smt_trunc_div(c, a0.expr, a1.expr)));
 
   case MOP_SRemChk: case MOP_URemChk:
-    smt_emit_vc(c, c->cur_module, pos, ms_span_of_text("division by zero"),
-                smt_implies(c, path_cond, smt_fmt(a, "(distinct %.*s 0)", (int)a1.expr.len, (const char *)a1.expr.ptr)), false);
+    check_divisor(c, a1, path_cond, pos);
     /* fallthrough */
   case MOP_SRem:
     return sval_int(rty, smt_trunc_rem(c, a0.expr, a1.expr));
@@ -198,7 +214,13 @@ static SVal eval_inst(SmtCtx *c, const MirFunc *fn, const MirInst *inst, const S
   }
   case MOP_B2I:
     return sval_int(rty, smt_fmt(a, "(ite %.*s 1 0)", (int)a0.expr.len, (const char *)a0.expr.ptr));
-  case MOP_Conv: case MOP_NarrowChk: case MOP_F32Round:
+  case MOP_NarrowChk:
+    if (!a0.valid) { c->unsupported = true; return sval_invalid(); }
+    return smt_int_checked(c, rty, a0.expr, path_cond, pos);
+  case MOP_Conv:
+    if (a0.valid && mir_ty_is_int((MirTyKind)rtd->kind)) return sval_int(rty, smt_int_wrap(c, rty, a0.expr));
+    /* fallthrough */
+  case MOP_F32Round:
     return (SVal){.ty = rty, .expr = a0.expr, .ptr_slot = UINT32_MAX, .valid = a0.valid};
 
   case MOP_Not:
@@ -244,11 +266,15 @@ static SVal eval_inst(SmtCtx *c, const MirFunc *fn, const MirInst *inst, const S
     for (uint32_t i = 0; i < inst->nargs; i++) fs[i] = vals[inst->args[i]];
     SVal out = {.ty = rty, .fields = fs, .nfields = inst->nargs, .ptr_slot = UINT32_MAX, .valid = true};
     const MsVerifyTypeMir *vt = find_verified_type(c->vl, rty);
-    if (vt != NULL && vt->inv_fn != MIR_NONE && c->call_depth < VERIFY_MAX_CALL_DEPTH) {
+    if (vt != NULL && vt->inv_fn != MIR_NONE && c->call_depth >= VERIFY_MAX_CALL_DEPTH) {
+      c->unsupported = true;
+    } else if (vt != NULL && vt->inv_fn != MIR_NONE) {
       SVal ok = mir_exec_func(c, vt->inv_fn, &out, 1, path_cond);
       if (ok.valid) {
         MsSpan lbl = smt_fmt(a, "`%.*s.invariant()` on construction", (int)vt->type_name.len, (const char *)vt->type_name.ptr);
         smt_emit_vc(c, c->cur_module, pos, lbl, smt_implies(c, path_cond, ok.expr), false);
+      } else {
+        c->unsupported = true;
       }
     }
     return out;
@@ -324,8 +350,13 @@ static SVal eval_inst(SmtCtx *c, const MirFunc *fn, const MirInst *inst, const S
     }
     return out;
   }
-  case MOP_ListLen:
-    return sval_int(rty, smt_fmt(a, "(seq.len %.*s)", (int)a0.expr.len, (const char *)a0.expr.ptr));
+  case MOP_ListLen: {
+    /* A length is a non-negative Int; saying so keeps the solver off unbounded sequence lengths. */
+    MsSpan len = smt_share_span(c, "Int", smt_fmt(a, "(seq.len %.*s)", (int)a0.expr.len, (const char *)a0.expr.ptr));
+    ms_strbuild_printf(&c->asserts, "(assert %.*s)\n", (int)smt_int_in_range(c, rty, len).len,
+                       (const char *)smt_int_in_range(c, rty, len).ptr);
+    return sval_int(rty, len);
+  }
   case MOP_ListGet: case MOP_ListGetNn:
     smt_emit_vc(c, c->cur_module, pos, ms_span_of_text("list index out of bounds"),
                 smt_implies(c, path_cond, smt_fmt(a, "(and (>= %.*s 0) (< %.*s (seq.len %.*s)))",
@@ -479,8 +510,8 @@ static SVal eval_inst(SmtCtx *c, const MirFunc *fn, const MirInst *inst, const S
       MsSpan lbl = smt_fmt(a, "`prove(...)` in verify \"%.*s\"",
                            (int)c->cur_context.len, (const char *)c->cur_context.ptr);
       if (!a0.valid || c->unsupported) {
+        c->unsupported = true;
         smt_emit_unsupported(c, c->cur_module, pos, lbl);
-        c->unsupported = false;
       } else {
         smt_emit_vc(c, c->cur_module, pos, lbl, smt_implies(c, path_cond, a0.expr), false);
       }
@@ -721,19 +752,65 @@ SVal mir_exec_func(SmtCtx *c, uint32_t func_id, const SVal *args, uint32_t nargs
 
 /* ---- Top-level MIR SMT verification driver ---- */
 
+/* Ends one verification context: anything it could not model makes the whole context unverified (MSV009), since a
+ * branch or call it could not follow may hide a failing obligation. */
+static void finish_context(SmtCtx *c, uint32_t mod_idx, MsPos pos, MsSpan label) {
+  if (c->unsupported && !c->unsupported_reported) {
+    smt_emit_unsupported(c, mod_idx, pos, label);
+  }
+}
+
+/* Fresh symbolic arguments for a verified function's parameters; a law-bearing argument satisfies its invariant. */
+static SVal *fresh_params(SmtCtx *c, const MirFunc *mfn, uint32_t first, SVal *args) {
+  for (uint32_t p = first; p < mfn->nparams; p++) {
+    MirValue pv = p < mfn->blocks.ptr[0].params.len ? mfn->blocks.ptr[0].params.ptr[p].value : MIR_NONE;
+    args[p] = sval_fresh(c, mfn->params[p].ty, "arg", find_val_name(c->mod, mfn, pv));
+    const MsVerifyTypeMir *vt = find_verified_type(c->vl, mfn->params[p].ty);
+    if (args[p].valid && vt != NULL && vt->inv_fn != MIR_NONE) {
+      SVal ok = mir_exec_func(c, vt->inv_fn, &args[p], 1, ms_span_of_text("true"));
+      if (ok.valid) {
+        ms_strbuild_printf(&c->asserts, "(assert %.*s)\n", (int)ok.expr.len, (const char *)ok.expr.ptr);
+      }
+    }
+  }
+  return args;
+}
+
+static MsSpan method_label(MsArena *a, MsSpan type_name, MsSpan name) {
+  return smt_fmt(a, "`%.*s.%.*s`", (int)type_name.len, (const char *)type_name.ptr, (int)name.len, (const char *)name.ptr);
+}
+
+/* A law the lowering left out (on a generic type) is reported, never silently skipped. */
+static void report_unlowered_laws(VerifyCtx *vctx) {
+  for (size_t i = 0; i < vctx->laws.len; i++) {
+    const MsTypeLaw *law = &vctx->laws.ptr[i];
+    const MsMethodEntry *m = law->invariant != NULL ? law->invariant : law->transition;
+    if (m->variables.len == 0) continue;
+    ms_verify_add(vctx, "MSV009", vctx->program->modules.ptr[m->module].file, m->source->pos,
+                  ms_span_of_text("laws on a generic type are not verified yet; declare them on a concrete type"), true);
+    vctx->unverified_count++;
+  }
+}
+
 void ms_verify_run_smt(VerifyCtx *vctx) {
   MirModule mod;
   mir_module_init(&mod);
   MsStrBuild err = ms_strbuild_new();
   MsVerifyLowered vl = {0};
+  report_unlowered_laws(vctx);
 
-  /* Quick skip if there are no verify blocks and no verified types in user modules. */
-  if (!ms_lower_verify(vctx->program, &mod, &vl, &err)) {
+  if (!ms_lower_verify(vctx->program, &mod, vctx->builders.ptr, (uint32_t)vctx->builders.len, &vl, &err)) {
+    const MsModuleInfo *first = &vctx->program->modules.ptr[0];
+    ms_verify_add(vctx, "MSV009", first->file, (MsPos){.line = 1, .column = 1},
+                  ms_message_format(vctx->arena, "static verification could not lower the program: %S",
+                                    ms_strbuild_span(&err)),
+                  true);
+    vctx->unverified_count++;
     ms_strbuild_free(&err);
     mir_module_free(&mod);
     return;
   }
-  if (vl.nblocks == 0 && vl.ntypes == 0) {
+  if (vl.nblocks == 0 && vl.ntypes == 0 && vl.nbuilders == 0) {
     ms_strbuild_free(&err);
     mir_module_free(&mod);
     return;
@@ -742,6 +819,7 @@ void ms_verify_run_smt(VerifyCtx *vctx) {
   SmtCtx ctx = {.vctx = vctx, .mod = &mod, .vl = &vl,
                 .decls = ms_strbuild_new(), .asserts = ms_strbuild_new()};
   MsArena *a = vctx->arena;
+  const MsSpan yes = ms_span_of_text("true");
 
   /* 1. Check vacuity of every T.invariant(). */
   for (uint32_t i = 0; i < vl.ntypes; i++) {
@@ -749,12 +827,14 @@ void ms_verify_run_smt(VerifyCtx *vctx) {
     if (vt->inv_fn == MIR_NONE) continue;
     smt_reset_context(&ctx, vt->module_index, vt->type_name);
     SVal self = sval_fresh(&ctx, vt->mir_ty, "self", ms_span_of_text("self"));
-    SVal ok = mir_exec_func(&ctx, vt->inv_fn, &self, 1, ms_span_of_text("true"));
+    SVal ok = mir_exec_func(&ctx, vt->inv_fn, &self, 1, yes);
+    MsSpan lbl = smt_fmt(a, "`%.*s.invariant()`", (int)vt->type_name.len, (const char *)vt->type_name.ptr);
     if (ok.valid && !ctx.unsupported) {
       ms_strbuild_printf(&ctx.asserts, "(assert %.*s)\n", (int)ok.expr.len, (const char *)ok.expr.ptr);
-      MsSpan lbl = smt_fmt(a, "`%.*s.invariant()`", (int)vt->type_name.len, (const char *)vt->type_name.ptr);
-      smt_emit_vc(&ctx, vt->module_index, vt->inv_pos, lbl, ms_span_of_text("true"), true);
+      smt_emit_vc(&ctx, vt->module_index, vt->inv_pos, lbl, yes, true);
     }
+    if (!ok.valid) ctx.unsupported = true;
+    finish_context(&ctx, vt->module_index, vt->inv_pos, lbl);
   }
 
   /* 2. Check every fn var T.* method preserves invariant() and transition(next). */
@@ -762,10 +842,11 @@ void ms_verify_run_smt(VerifyCtx *vctx) {
     const MsVerifyMutMethodMir *mm = &vl.mut_methods[i];
     const MsVerifyTypeMir *vt = &vl.types[mm->type_idx];
     const MirFunc *mfn = &mod.funcs.ptr[mm->func_id];
+    const MsSpan lbl = method_label(a, vt->type_name, mm->name);
     smt_reset_context(&ctx, mm->module_index, mm->name);
     SVal pre_self = sval_fresh(&ctx, vt->mir_ty, "self", ms_span_of_text("self"));
     if (vt->inv_fn != MIR_NONE) {
-      SVal pre_ok = mir_exec_func(&ctx, vt->inv_fn, &pre_self, 1, ms_span_of_text("true"));
+      SVal pre_ok = mir_exec_func(&ctx, vt->inv_fn, &pre_self, 1, yes);
       if (pre_ok.valid) {
         ms_strbuild_printf(&ctx.asserts, "(assert %.*s)\n", (int)pre_ok.expr.len, (const char *)pre_ok.expr.ptr);
       }
@@ -773,51 +854,60 @@ void ms_verify_run_smt(VerifyCtx *vctx) {
     uint32_t self_slot = smt_slot_alloc(&ctx, vt->mir_ty, pre_self);
     SVal *margs = MS_ARENA_NEW_ARRAY(a, SVal, (size_t)mfn->nparams + 1);
     margs[0] = smt_ptr_of_slot(self_slot);
-    for (uint32_t p = 1; p < mfn->nparams; p++) {
-      MsSpan pn = find_val_name(&mod, mfn, p < mfn->blocks.ptr[0].params.len ? mfn->blocks.ptr[0].params.ptr[p].value : MIR_NONE);
-      margs[p] = sval_fresh(&ctx, mfn->params[p].ty, "arg", pn);
-    }
-    (void)mir_exec_func(&ctx, mm->func_id, margs, mfn->nparams, ms_span_of_text("true"));
+    fresh_params(&ctx, mfn, 1, margs);
+    (void)mir_exec_func(&ctx, mm->func_id, margs, mfn->nparams, yes);
     SVal post_self = ctx.slots[self_slot].val;
-    if (ctx.unsupported) {
-      MsSpan lbl = smt_fmt(a, "`%.*s.%.*s`", (int)vt->type_name.len, (const char *)vt->type_name.ptr,
-                           (int)mm->name.len, (const char *)mm->name.ptr);
-      smt_emit_unsupported(&ctx, mm->module_index, mm->pos, lbl);
-      continue;
-    }
-    if (vt->inv_fn != MIR_NONE) {
-      SVal post_ok = mir_exec_func(&ctx, vt->inv_fn, &post_self, 1, ms_span_of_text("true"));
+    if (vt->inv_fn != MIR_NONE && !ctx.unsupported) {
+      SVal post_ok = mir_exec_func(&ctx, vt->inv_fn, &post_self, 1, yes);
       if (post_ok.valid) {
-        MsSpan lbl = smt_fmt(a, "`%.*s.invariant()` on exit of `%.*s.%.*s`",
-                             (int)vt->type_name.len, (const char *)vt->type_name.ptr,
-                             (int)vt->type_name.len, (const char *)vt->type_name.ptr,
-                             (int)mm->name.len, (const char *)mm->name.ptr);
-        smt_emit_vc(&ctx, mm->module_index, mm->pos, lbl, post_ok.expr, false);
+        MsSpan l = smt_fmt(a, "`%.*s.invariant()` on exit of %.*s", (int)vt->type_name.len,
+                           (const char *)vt->type_name.ptr, (int)lbl.len, (const char *)lbl.ptr);
+        smt_emit_vc(&ctx, mm->module_index, mm->pos, l, post_ok.expr, false);
+      } else {
+        ctx.unsupported = true;
       }
     }
-    if (vt->trans_fn != MIR_NONE) {
+    if (vt->trans_fn != MIR_NONE && !ctx.unsupported) {
       SVal targs[2] = {pre_self, post_self};
-      SVal tr_ok = mir_exec_func(&ctx, vt->trans_fn, targs, 2, ms_span_of_text("true"));
+      SVal tr_ok = mir_exec_func(&ctx, vt->trans_fn, targs, 2, yes);
       if (tr_ok.valid) {
-        MsSpan lbl = smt_fmt(a, "`%.*s.transition(next)` on exit of `%.*s.%.*s`",
-                             (int)vt->type_name.len, (const char *)vt->type_name.ptr,
-                             (int)vt->type_name.len, (const char *)vt->type_name.ptr,
-                             (int)mm->name.len, (const char *)mm->name.ptr);
-        smt_emit_vc(&ctx, mm->module_index, mm->pos, lbl, tr_ok.expr, false);
+        MsSpan l = smt_fmt(a, "`%.*s.transition(next)` on exit of %.*s", (int)vt->type_name.len,
+                           (const char *)vt->type_name.ptr, (int)lbl.len, (const char *)lbl.ptr);
+        smt_emit_vc(&ctx, mm->module_index, mm->pos, l, tr_ok.expr, false);
+      } else {
+        ctx.unsupported = true;
       }
     }
+    finish_context(&ctx, mm->module_index, mm->pos, lbl);
   }
 
-  /* 3. Execute every user `verify "name" { ... }` block. */
+  /* 3. Prove the invariant of every value a constructor function builds, under its `require(...)` preconditions. */
+  for (uint32_t i = 0; i < vl.nbuilders; i++) {
+    const MsVerifyMutMethodMir *bm = &vl.builders[i];
+    const MsSpan lbl = smt_fmt(a, "`%.*s`, which builds a value whose type has an `invariant()`,", (int)bm->name.len, (const char *)bm->name.ptr);
+    smt_reset_context(&ctx, bm->module_index, bm->name);
+    if (bm->func_id == MIR_NONE) {
+      smt_emit_unsupported(&ctx, bm->module_index, bm->pos, lbl);
+      continue;
+    }
+    const MirFunc *bfn = &mod.funcs.ptr[bm->func_id];
+    SVal *bargs = MS_ARENA_NEW_ARRAY(a, SVal, (size_t)bfn->nparams + 1);
+    fresh_params(&ctx, bfn, 0, bargs);
+    (void)mir_exec_func(&ctx, bm->func_id, bargs, bfn->nparams, yes);
+    finish_context(&ctx, bm->module_index, bm->pos, lbl);
+  }
+
+  /* 4. Execute every user `verify "name" { ... }` block. */
   for (uint32_t i = 0; i < vl.nblocks; i++) {
     const MsVerifyBlockMir *vb = &vl.blocks[i];
+    MsSpan lbl = smt_fmt(a, "verify \"%.*s\"", (int)vb->name.len, (const char *)vb->name.ptr);
     smt_reset_context(&ctx, vb->module_index, vb->name);
     ctx.in_verify_block = true;
-    (void)mir_exec_func(&ctx, vb->func_id, NULL, 0, ms_span_of_text("true"));
+    (void)mir_exec_func(&ctx, vb->func_id, NULL, 0, yes);
     if (ms_strbuild_span(&ctx.asserts).len > 0) {
-      MsSpan lbl = smt_fmt(a, "verify \"%.*s\"", (int)vb->name.len, (const char *)vb->name.ptr);
-      smt_emit_vc(&ctx, vb->module_index, vb->pos, lbl, ms_span_of_text("true"), true);
+      smt_emit_vc(&ctx, vb->module_index, vb->pos, lbl, yes, true);
     }
+    finish_context(&ctx, vb->module_index, vb->pos, lbl);
   }
 
   if (ctx.obs.len > 0) {

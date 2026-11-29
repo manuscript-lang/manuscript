@@ -79,6 +79,14 @@ static void report_vc(VerifyCtx *ctx, const VCObligation *ob, MsSpan verdict, co
     return;
   }
   if (ms_span_is_text(verdict, "sat")) {
+    const MsSpan file_text = ms_names_span(ctx->program->names, file);
+    for (size_t i = 0; i < ctx->findings.len; i++) {
+      const MsVerifyFinding *f = &ctx->findings.ptr[i];
+      if (f->pos.line == ob->pos.line && f->pos.column == ob->pos.column && ms_span_equal(f->file, file_text) &&
+          ms_span_starts_with(f->message, ob->label)) {
+        return; /* one report per obligation, however many paths or loop turns reach it */
+      }
+    }
     MsStrBuild msg = ms_strbuild_new();
     ms_strbuild_append(&msg, ob->label);
     ms_strbuild_append_text(&msg, " can fail");

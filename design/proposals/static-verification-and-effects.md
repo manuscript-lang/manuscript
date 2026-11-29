@@ -38,11 +38,12 @@
 
 - **Syntax & stdlib:** One new top-level block `verify "name" { ... }` (same header grammar as `test "name" { ... }`, stripped before codegen). Helpers live in `@std/test/verify.ms`: `given[T]()` (fresh symbolic owned `T`, valid only inside `verify` blocks), `require(cond Bool) Void`, and `prove(cond Bool) Void`.
 - **Type invariants & transition laws (existing method syntax):**
-  - `fn T.invariant() Bool` (exact signature, borrows `self`) is proved at constructors, `fn var T.*` exits (including `?` error paths), and re-pack points after direct `var` field edits.
-  - `fn T.transition(next T) Bool` (`self` = pre-state, `next` = post-state) is proved at every exit of every `fn var T.*` method; types declaring `transition` allow direct field writes only inside `fn var T.*` (or `export opaque type`).
+  - `fn T.invariant() Bool` (exact signature, borrows `self`) is proved at every exit of `fn var T.*` (including `?` error paths) and for every value a constructor function builds. A value whose type has an invariant is built only in `verify` blocks, methods of `T`, or functions returning `T`/`T?`/`T!`, which are verified under their `require(...)` lines (`MSV010`); `Data` decoding into `T` is refused. This replaces a runtime guard at unverified edges: the existing `require` check is that guard.
+  - `fn T.transition(next T) Bool` (`self` = pre-state, `next` = post-state) is proved at every exit of every `fn var T.*` method. For any law-bearing type, a part (field, nested field, `var` borrow of a field) changes only through `self` inside `fn var T.*` (`MSV005`); whole values change through their methods.
   - `require(cond)` is allowed inside `verify` blocks (filtering `given[T]()`, vacuity-checked) and at the top of ordinary functions (caller-checked precondition; mid-body `require` is a compile error).
   - Helpers called in `invariant`/`transition`/`require`/`prove` must be `MS_PURITY_PURE` and non-recursive (or proved terminating). Interfaces remain strictly bodyless; dynamic interface calls are opaque in SMT while generic bounds monomorphize concretely.
 - **Engine & runtime cost:**
+  - Checked integer overflow, division by zero, `Int.MIN / -1`, list bounds and reachable faults are proof obligations, assumed after they are checked; unchecked operations and conversions wrap. Strings are bytes (one SMT character per byte). Anything unmodeled makes its whole context `MSV009`.
   - Fast C pre-solver (`compiler/verify/fast.c`, extending `opt_range.c` without its `2^40` counter heuristic) discharges trivial bounds/null/enum VCs.
   - Persistent child Z3 process (MIT, pinned in `cmake/toolchain/z3.lock`, deterministic `rlimit`) solves remaining `QF_LIA`/`QF_DT`/array/`QF_BV` VCs and decodes counterexamples to `.ms` variable names.
   - Zero runtime cost inside verified modules (`fault_free` feeds proven facts into `opt_range.c` to delete checks); one runtime guard only at unverified-to-verified edges.
