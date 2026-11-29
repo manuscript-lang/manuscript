@@ -114,8 +114,7 @@ static void bytes_push(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
   ms_strbuild_append_text(out, ":\n");
 }
 
-/* `bytes`, `list.const`, `list.const.view`: constant data. The view and the bytes borrow it (capacity 0,
- * nothing frees them); `list.const` copies it into a fresh block. */
+/* `bytes`, `list.const.view`: constant data, borrowed (capacity 0, nothing frees it). */
 static bool const_data(EmitCx *cx, const MirInst *inst) {
   MsStrBuild *out = cx->out;
   uint32_t id = (uint32_t)inst->imm.i;
@@ -138,18 +137,6 @@ static bool const_data(EmitCx *cx, const MirInst *inst) {
   ms_strbuild_printf(out, "  %%t%u = ptrtoint ptr ", number);
   emit_symbol(out, cx->data->syms.ptr[symbol].name);
   ms_strbuild_append_text(out, " to i64\n");
-  if (inst->op == MOP_ListConst) {
-    uint32_t size = count * mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->res));
-    ms_strbuild_printf(out,
-                       "  %%v%u = call i64 @msrt_alloc(i64 %u)\n  %%d%u = inttoptr i64 %%v%u to ptr\n"
-                       "  %%cs%u = inttoptr i64 %%t%u to ptr\n",
-                       inst->res, size, number, inst->res, number, number);
-    ms_strbuild_printf(out, "  call void @llvm.memcpy.p0.p0.i64(ptr %%d%u, ptr %%cs%u, i64 %u, i1 false)\n", number,
-                       number, size);
-    ms_strbuild_printf(out, "  %%v%u.1 = add i64 0, %u\n  %%v%u.2 = add i64 0, %u\n", inst->res, count, inst->res,
-                       count);
-    return true;
-  }
   ms_strbuild_printf(out, "  %%v%u = add i64 %%t%u, 0\n  %%v%u.1 = add i64 0, %u\n  %%v%u.2 = add i64 0, 0\n", inst->res,
                      number, inst->res, count, inst->res);
   return true;
@@ -171,7 +158,6 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool 
     memory_copy(cx, inst);
     return true;
   case MOP_BytesLit:
-  case MOP_ListConst:
   case MOP_ListConstView:
     return const_data(cx, inst);
   case MOP_OptViewAt:

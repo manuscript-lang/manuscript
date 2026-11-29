@@ -25,13 +25,13 @@ static bool is_join(const MirModule *module, const MirInst *inst) {
 
 static bool expands(const MirModule *module, const MirInst *inst) {
   const MirOp op = (MirOp)inst->op;
-  return is_join(module, inst) || op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListSet || op == MOP_ListSetNn ||
-         op == MOP_ListAddr || op == MOP_ListPush;
+  return is_join(module, inst) || op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListAddr ||
+         op == MOP_ListPush;
 }
 
 /* The accesses that count a negative index from the end. */
 static bool wraps_index(MirOp op) {
-  return op == MOP_ListGet || op == MOP_ListSet || op == MOP_ListAddr;
+  return op == MOP_ListGet || op == MOP_ListAddr;
 }
 
 /* How many blocks `op` adds after the one it is in, apart from fault blocks. */
@@ -39,8 +39,8 @@ static uint32_t continuations(MirOp op, bool checks) {
   if (op == MOP_ListPush) {
     return 2;
   }
-  return (op == MOP_CallRt || !checks) ? 0 : (op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListSet ||
-                                              op == MOP_ListSetNn || op == MOP_ListAddr) ? 1 : 0;
+  return (op == MOP_CallRt || !checks) ? 0 : (op == MOP_ListGet || op == MOP_ListGetNn ||
+                                              op == MOP_ListAddr) ? 1 : 0;
 }
 
 /* Rewrites one function. Blocks keep their order: a block that is split is followed by its continuations, and
@@ -181,8 +181,6 @@ static MirOp unchecked_op(MirOp op) {
   switch (op) {
   case MOP_ListGet:
   case MOP_ListGetNn: return MOP_ListGetU;
-  case MOP_ListSet:
-  case MOP_ListSetNn: return MOP_ListSetU;
   default: return MOP_ListAddrU;
   }
 }
@@ -288,8 +286,8 @@ static void expand_wrapping_access(Expander *e, const MirInst *inst, const MirIn
   *cur = ready;
 }
 
-/* A list access: `list.get`, `list.set`, `list.fill` and `list.addr` count a negative index from the end; the
- * `.nn` forms know it is not negative. */
+/* A list access: `list.get` and `list.addr` count a negative index from the end; `list.get.nn` knows it is not
+ * negative. */
 static void expand_access(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const MirOp op = (MirOp)inst->op;
   const MirLoc loc = inst->loc;

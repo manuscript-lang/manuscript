@@ -27,8 +27,6 @@ static void want_inst(const MirModule *module, const MirFunc *func, const MirIns
   case MOP_AltTake:
   case MOP_TypeRelease:
   case MOP_OptUnbox: want(drops, first); break;
-  case MOP_ListSet:
-  case MOP_ListSetNn:
   case MOP_ListSetU:
   case MOP_ListDropLast:
   case MOP_ListRelease:

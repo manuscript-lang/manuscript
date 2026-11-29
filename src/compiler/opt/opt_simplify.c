@@ -13,65 +13,9 @@
 
 /* ---- helpers for the rewrites below ---- */
 
-/* Removes the instructions flagged in `dead[bi][ii]` from every block. */
-static void sm_term_use_state(void *ctx, MirValue v) {
-  uint8_t *state = ctx;
-  if (state[v] != 0) {
-    state[v] = 2;
-  }
-}
-
 static void sm_term_use_add2(void *ctx, MirValue v) {
   uint32_t *uses = ctx;
   uses[v] += 2;
-}
-
-/* An `opt.none_owned` whose every use is a drop owns nothing: the `none` and its drops go. */
-static bool sm_dropped_nones(MirFunc *f) {
-  MsArena arena = ms_arena_new();
-  uint8_t *state = MS_ARENA_NEW_ARRAY(&arena, uint8_t, f->values.len); /* 0 not a none, 1 only dropped, 2 used */
-  bool any = false;
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
-      const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
-      if (i->op == MOP_OptNoneOwned && i->res != MIR_NONE) {
-        state[i->res] = 1;
-        any = true;
-      }
-    }
-  }
-  bool changed = false;
-  for (uint32_t bi = 0; any && bi < f->blocks.len; bi++) {
-    const MirBlockData *b = &f->blocks.ptr[bi];
-    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
-      for (uint32_t k = 0; k < b->insts.ptr[ii].nargs; k++) {
-        const MirValue a = b->insts.ptr[ii].args[k];
-        if (state[a] != 0 && !(b->insts.ptr[ii].op == MOP_Drop && k == 0)) {
-          state[a] = 2;
-        }
-      }
-    }
-    mir_term_each_value(&b->term, sm_term_use_state, state);
-  }
-  for (uint32_t bi = 0; any && bi < f->blocks.len; bi++) {
-    MirBlockData *b = &f->blocks.ptr[bi];
-    uint32_t *list = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)b->insts.len + 1);
-    uint32_t n = 0;
-    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
-      const MirInst *i = &b->insts.ptr[ii];
-      const bool none = i->op == MOP_OptNoneOwned && i->res != MIR_NONE && state[i->res] == 1;
-      const bool drop = i->op == MOP_Drop && i->nargs > 0 && state[i->args[0]] == 1;
-      if (none || drop) {
-        list[n++] = ii;
-      }
-    }
-    if (n > 0) {
-      mir_block_remove(b, list, n);
-      changed = true;
-    }
-  }
-  ms_arena_free(&arena);
-  return changed;
 }
 
 /* An `opt.some` whose only use is its drop never needed the box: drop the payload instead. */
@@ -623,13 +567,11 @@ typedef struct SmPattern {
 } SmPattern;
 
 static bool sm_run_dropped_somes(MirModule *m, MirFunc *f) { (void)m; return sm_dropped_somes(f); }
-static bool sm_run_dropped_nones(MirModule *m, MirFunc *f) { (void)m; return sm_dropped_nones(f); }
 static bool sm_run_roundtrips(MirModule *m, MirFunc *f) { (void)m; return opt_simplify_roundtrips(f); }
 static bool sm_run_put_takes(MirModule *m, MirFunc *f) { (void)m; return opt_simplify_put_takes(f); }
 
 static bool sm_want_alts(const SmPresent *p) { return sm_has(p, MOP_AltNew); }
 static bool sm_want_somes(const SmPresent *p) { return sm_has(p, MOP_OptSome); }
-static bool sm_want_nones(const SmPresent *p) { return sm_has(p, MOP_OptNoneOwned); }
 static bool sm_want_ifaces(const SmPresent *p) { return sm_has(p, MOP_IfaceNew); }
 static bool sm_want_lists(const SmPresent *p) { return sm_has(p, MOP_ListLit); }
 static bool sm_want_roundtrips(const SmPresent *p) { return sm_has(p, MOP_Take); }
@@ -644,7 +586,6 @@ static bool sm_want_dead_owned(const SmPresent *p) {
 static const SmPattern sm_patterns[] = {
     {sm_known_alts, sm_want_alts},
     {sm_run_dropped_somes, sm_want_somes},
-    {sm_run_dropped_nones, sm_want_nones},
     {sm_known_ifaces, sm_want_ifaces},
     {sm_known_lists, sm_want_lists},
     {sm_run_roundtrips, sm_want_roundtrips},

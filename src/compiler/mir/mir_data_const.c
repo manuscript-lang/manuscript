@@ -107,7 +107,7 @@ static void visit_constant(DataCx *cx, const MirFunc *func, const MirInst *inst)
     visit_string(cx, func, inst);
   } else if (inst->op == MOP_BytesLit) {
     visit_blob(cx, inst);
-  } else if (inst->op == MOP_ListConst || inst->op == MOP_ListConstView) {
+  } else if (inst->op == MOP_ListConstView) {
     visit_list(cx, func, inst);
   }
 }

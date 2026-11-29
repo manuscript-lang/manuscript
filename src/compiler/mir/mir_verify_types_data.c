@@ -33,12 +33,12 @@ static const char *mvt_list_const(const MvtCx *c) {
   MVT_TRY(mvt_arity(c, 0));
   MirTy elem = 0;
   if (!c->has_res || !mvt_list_elem(c, c->res, &elem)) {
-    return "list.const yields a list";
+    return "list.const.view yields a list";
   }
   const MirImm *im = &c->in->imm;
   bool ok = im->tag == MI_INT && mvt_is_scalar_elem(c, elem) &&
        (uint64_t)im->i < c->m->list_consts.len;
-  return mvt_want(ok, "list.const names constant data of a scalar element type");
+  return mvt_want(ok, "list.const.view names constant data of a scalar element type");
 }
 
 static const char *mvt_list_len(const MvtCx *c) {
@@ -338,15 +338,15 @@ static const char *mvt_iface_destroy(const MvtCx *c) {
 }
 
 const MvtRule mvt_rules_data[MOP_COUNT] = {
-  [MOP_ListNew] = mvt_list_new, [MOP_ListLit] = mvt_list_lit, [MOP_ListConst] = mvt_list_const,
+  [MOP_ListNew] = mvt_list_new, [MOP_ListLit] = mvt_list_lit,
   [MOP_ListConstView] = mvt_list_const, [MOP_ListLen] = mvt_list_len, [MOP_ListGet] = mvt_list_get,
   [MOP_ListGetNn] = mvt_list_get, [MOP_ListGetU] = mvt_list_get, [MOP_ListTake] = mvt_list_get,
-  [MOP_ListRelease] = mvt_list_release, [MOP_ListSet] = mvt_list_store, [MOP_ListSetNn] = mvt_list_store,
+  [MOP_ListRelease] = mvt_list_release,
   [MOP_ListSetU] = mvt_list_store, [MOP_ListFillU] = mvt_list_store,
   [MOP_ListPush] = mvt_list_push, [MOP_ListPushU] = mvt_list_push, [MOP_ListCap] = mvt_list_cap,
   [MOP_ListGrow] = mvt_list_grow, [MOP_ListDropLast] = mvt_list_drop_last, [MOP_OptSome] = mvt_opt_wrap,
   [MOP_OptView] = mvt_opt_wrap, [MOP_OptViewAt] = mvt_opt_view_at, [MOP_OptNone] = mvt_opt_none,
-  [MOP_OptNoneOwned] = mvt_opt_none, [MOP_OptIsSome] = mvt_opt_is_some, [MOP_OptGet] = mvt_opt_payload,
+  [MOP_OptIsSome] = mvt_opt_is_some, [MOP_OptGet] = mvt_opt_payload,
   [MOP_OptUnbox] = mvt_opt_payload, [MOP_OptAddr] = mvt_opt_addr,
   [MOP_StrData] = mvt_str_data, [MOP_MemCopy] = mvt_mem_copy, [MOP_StrByte] = mvt_str_byte,
   [MOP_StrBytes] = mvt_str_bytes,

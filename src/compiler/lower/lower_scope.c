@@ -351,7 +351,7 @@ static int fresh_in(const LowerFn *fn, const MirInstList *insts, MirValue value)
       return 1;
     }
     if (inst->res == value) {
-      if (inst->op == MOP_OptNone || inst->op == MOP_OptNoneOwned) {
+      if (inst->op == MOP_OptNone) {
         return 1; /* `none` holds nothing: whoever takes it owns an empty value, so no copy is made */
       }
       MirMode mode = MM_BORROW;
