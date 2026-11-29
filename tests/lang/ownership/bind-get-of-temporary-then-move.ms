@@ -1,4 +1,4 @@
-// conform: tags=ownership,result,tier-stdlib
+// conform: tags=ownership,try-result,tier-stdlib
 // conform: phase=run
 // A name bound to `.get()` of a temporary Result owns the payload, so returning or moving it needs no copy.
 import compile, Regex from "@std/regex.ms"
