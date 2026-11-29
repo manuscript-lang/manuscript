@@ -499,10 +499,6 @@ static bool error_result(ElEm *em, uint32_t at, MirValue outcome, bool by_result
   if (!by_result) {
     return true;
   }
-  /* The function leaves here: undo its recursion guard like any return. */
-  if (em->counts_depth) {
-    em_push(em, at, MOP_DepthLeave, NULL, 0, mir_imm_none(), EM_NO_RESULT);
-  }
   if (!em->f->has_close_exit) {
     return el_fail(em->cx, "a fallible close needs the function's close exit");
   }

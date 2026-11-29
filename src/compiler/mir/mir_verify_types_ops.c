@@ -274,7 +274,7 @@ const MvtRule mvt_rules_ops[MOP_COUNT] = {
   [MOP_PtrStoreU] = mvt_ptr_store_u, [MOP_PtrField] = mvt_ptr_field, [MOP_Load] = mvt_load,
   [MOP_Take] = mvt_take, [MOP_Put] = mvt_put, [MOP_Store] = mvt_store, [MOP_FuncAddr] = mvt_func_addr,
   [MOP_TypeDesc] = mvt_type_desc, [MOP_Shape] = mvt_type_desc, [MOP_DepthEnter] = mvt_no_operands,
-  [MOP_DepthLeave] = mvt_no_operands, [MOP_StackNear] = mvt_stack_near,
+  [MOP_StackNear] = mvt_stack_near,
   [MOP_ScopeBegin] = mvt_scope_marker,
   [MOP_ScopeOwn] = mvt_scope_marker, [MOP_ScopeEnd] = mvt_scope_marker,
   [MOP_ScopeDisown] = mvt_scope_disown, [MOP_ScopeUnpin] = mvt_scope_disown, [MOP_ScopeMark] = mvt_scope_mark,

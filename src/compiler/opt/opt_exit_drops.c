@@ -7,7 +7,7 @@
 
 /* Instructions that may sit between the exit drops and the return. */
 static bool is_exit_tail(uint8_t op) {
-  return op == MOP_Drop || op == MOP_DropIf || op == MOP_Take || op == MOP_DepthLeave || op == MOP_IConst || op == MOP_BConst ||
+  return op == MOP_Drop || op == MOP_DropIf || op == MOP_Take || op == MOP_IConst || op == MOP_BConst ||
          op == MOP_VoidConst;
 }
 

@@ -291,7 +291,6 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool 
     conversion_inst(cx, inst);
     return true;
   case MOP_VoidConst:
-  case MOP_DepthLeave:
     return true; /* nothing to write */
   default:
     *handled = false;

@@ -1,5 +1,5 @@
 /* The `inline` pass: bottom-up inlining of direct calls, removal of functions that became
- * unreferenced, and removal of `depth.enter`/`depth.leave` from functions that cannot take part in
+ * unreferenced, and removal of `depth.enter` from functions that cannot take part in
  * recursion. A callee is inlined when it is a plain function outside every direct-call cycle (or
  * on one that another function checks) and either carries `inline(always)` or is small enough and,
  * if it has a loop, called from inside one. Callees are processed before callers, so a caller sees
@@ -324,7 +324,7 @@ static void il_fill_block(MirModule *m, MirFunc *f, const IlMap *map, const MirB
    * entry. */
   for (uint32_t i = 0; i < cb->insts.len; i++) {
     const MirInst *in = &cb->insts.ptr[i];
-    if (in->op != MOP_DepthEnter && in->op != MOP_DepthLeave) {
+    if (in->op != MOP_DepthEnter) {
       mir_inst_list_push(&blk.insts, il_map_inst(m, map, in, call->loc));
     }
   }
@@ -692,7 +692,7 @@ static bool il_strip_checks(MirFunc *f) {
     MirBlockData *blk = &f->blocks.ptr[b];
     uint32_t kept = 0;
     for (uint32_t i = 0; i < blk->insts.len; i++) {
-      if (blk->insts.ptr[i].op != MOP_DepthEnter && blk->insts.ptr[i].op != MOP_DepthLeave) {
+      if (blk->insts.ptr[i].op != MOP_DepthEnter) {
         blk->insts.ptr[kept++] = blk->insts.ptr[i];
       }
     }

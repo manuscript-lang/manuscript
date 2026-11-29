@@ -174,18 +174,6 @@ static bool block_states(ElCx *cx, const MirBlock *order, uint32_t norder, ElSta
   return true;
 }
 
-static bool counts_depth(const MirFunc *func) {
-  for (size_t b = 0; b < func->blocks.len; b++) {
-    const MirInstList *insts = &func->blocks.ptr[b].insts;
-    for (size_t i = 0; i < insts->len; i++) {
-      if (insts->ptr[i].op == MOP_DepthEnter) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 static void free_fparams(ElFparams *fparams, size_t count) {
   for (size_t i = 0; i < count; i++) {
     mir_idlist_free(&fparams[i].key);
@@ -205,7 +193,6 @@ static bool function_blocks(ElCx *cx, MirFunc *func, ElEm *em) {
   em->ckeys = closed_keys(cx, func, entry, has);
   ElFparams *fparams = MS_ARENA_NEW_ARRAY(cx->ma, ElFparams, nblocks + 1);
   flag_params(cx, func, em, order, norder, entry, has, fparams);
-  em->counts_depth = counts_depth(func);
   bool ok = true;
   for (uint32_t k = 0; k < norder && ok; k++) {
     ok = !has[order[k]] || el_emit_block(em, order[k], &entry[order[k]], fparams);
