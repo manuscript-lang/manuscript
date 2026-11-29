@@ -288,9 +288,6 @@ static void type_parameter_sites(Builder *b, uint32_t module, ParamSites *out) {
   const MsModule *tree = b->program->modules.ptr[module].tree;
   for (uint32_t at = 0; at < tree->ndecls; at++) {
     const MsDecl *decl = tree->decls[at];
-    if (decl->synthetic && decl->kind == MS_D_INTERFACE) {
-      continue;
-    }
     ParamScope scope = {0};
     TypeSites sites = {0};
     b->sink = &sites;

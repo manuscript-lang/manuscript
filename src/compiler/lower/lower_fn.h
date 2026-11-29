@@ -653,7 +653,6 @@ bool fn_match_names_places(const LowerFn *fn, const MsExpr *expr);
 
 /* The value of a variable, and a new one for local `local` of the function. */
 MirVar fn_local(LowerFn *fn, uint32_t local, MirTy ty);
-bool fn_cond_branch(LowerFn *fn, const MsExpr *cond, MirBlock then, MirBlock otherwise);
 
 /* The MIR type of the checker's type `ty` in this function (its variables replaced). */
 static inline MirTy fn_type(LowerFn *fn, MsTy ty) {

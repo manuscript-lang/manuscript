@@ -3,10 +3,9 @@
  * document and a writer are handle objects the program owns; node ids are only valid for the document that
  * issued them. Symbols are listed in src/runtime/symbols/json.txt.
  *
- * The untyped `JsonValue` has a layout the compiler chooses, so it passes two thunks with the value's
- * descriptor: a constructor `ctor(case, payload, out)` that moves a payload (a Bool byte, a String, a list or
- * a String-keyed map of the alternative) into a new value of the case (null 0, bool 1, number 2, string 3,
- * array 4, object 5), and a view `view(value, sink, walk)` that writes a value's case itself. */
+ * The untyped `JsonValue` has a layout the compiler chooses, so it passes a constructor `ctor(case, payload, out)`
+ * with the value's descriptor that moves a payload (a Bool byte, a String, a list or a String-keyed map of the
+ * alternative) into a new value of the case (null 0, bool 1, number 2, string 3, array 4, object 5). */
 #ifndef MS_RUNTIME_STD_JSON_H
 #define MS_RUNTIME_STD_JSON_H
 
@@ -18,9 +17,7 @@
 
 /* ms: domain JSON */
 
-typedef struct JsonWalk JsonWalk;
 typedef int64_t (*JsonCtorFn)(int64_t kind, uint8_t *payload, uint8_t *out);
-typedef void (*JsonViewFn)(const uint8_t *value, uint8_t *sink, uint8_t *walk);
 
 /* Parses `text` into a document: on success *out is a new handle object the caller owns and *root the root
  * node id. A syntax error is InvalidData and, when `err` is not null, sets it to `line L, column C:
@@ -106,8 +103,6 @@ void *msstd_json_writer_new(uint8_t has_max_bytes, int64_t max_bytes, uint8_t ha
 void msstd_json_w_item(void *w);
 /* ms-sig: msstd_json_w_key(handle w: *mut ObjCell<Writer>, key: *const StrVal) @end */
 void msstd_json_w_key(void *w, const MsString *key);
-/* ms-sig: msstd_json_w_key_quoted(handle w: *mut ObjCell<Writer>, quoted_name: *const StrVal) @end */
-void msstd_json_w_key_quoted(void *w, const MsString *quoted_name);
 /* ms-sig: msstd_json_w_undo(handle w: *mut ObjCell<Writer>) @end */
 void msstd_json_w_undo(void *w);
 /* ms-sig: msstd_json_w_begin_array(handle w: *mut ObjCell<Writer>) @end */
@@ -138,13 +133,6 @@ void msstd_json_w_float(void *w, double value);
 void msstd_json_w_number(void *w, const MsString *text);
 /* ms-sig: msstd_json_w_string(handle w: *mut ObjCell<Writer>, text: *const StrVal) @end */
 void msstd_json_w_string(void *w, const MsString *text);
-/* ms-sig: msstd_json_w_tree(handle w: *mut ObjCell<Writer>, desc: *const TypeDesc, view: unsafe extern
- * "C-unwind" fn(*const u8, *mut u8, *mut u8), root: *const u8) @end */
-void msstd_json_w_tree(void *w, const MsTypeDesc *desc, JsonViewFn view, const uint8_t *root);
-/* ms-sig: msstd_json_tree_array(walk: *mut Walk<Writer>, list: *const VecVal) @end */
-void msstd_json_tree_array(JsonWalk *walk, const MsList *list);
-/* ms-sig: msstd_json_tree_object(walk: *mut Walk<Writer>, map: *const MapVal) @end */
-void msstd_json_tree_object(JsonWalk *walk, const MsMap *map);
 /* ms-sig: msstd_json_w_finish(handle w: *mut ObjCell<Writer>, out: *mut StrVal) -> u8 @end */
 uint8_t msstd_json_w_finish(void *w, MsString *out);
 

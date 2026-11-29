@@ -99,10 +99,8 @@ static void collect_declaration(Pass *pass, MsSymbolId id) {
  * exactly those. */
 static void mark_recursive(Pass *pass) {
   const size_t count = pass->program->symbols.len;
-  size_t *degree = MS_ARENA_NEW_ARRAY(&pass->program->arena, size_t, count);
   bool changed = true;
   for (size_t id = 1; id < count; id++) {
-    degree[id] = pass->nodes[id].edges.len;
     pass->nodes[id].recursive = pass->nodes[id].present;
   }
   while (changed) {
@@ -116,7 +114,6 @@ static void mark_recursive(Pass *pass) {
         pass->nodes[id].recursive = false;
         changed = true;
       }
-      degree[id] = live;
     }
   }
 }

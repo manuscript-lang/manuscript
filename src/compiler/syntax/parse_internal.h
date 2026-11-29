@@ -75,7 +75,6 @@ typedef struct Args {
 /* ---- shared by the parser files (each is defined in the file named by its group) ---- */
 
 /* parse_core.c */
-void *parse_zalloc(MsArena *a, size_t n, size_t align);
 MsDiag *parse_diag(Parser *p, MsPos pos, MsSpan message);
 Checkpoint parse_checkpoint_take(const Parser *p);
 void parse_checkpoint_restore(Parser *p, const Checkpoint *c);

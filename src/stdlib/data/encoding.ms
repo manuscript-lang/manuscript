@@ -670,11 +670,6 @@ fn masked(digit Int) Int {
 	return msrt_bits_bit_and(digit, 127)
 }
 
-fn min_of(a, b Int) Int {
-	if a < b { return a }
-	return b
-}
-
 fn is_negative(max_bytes Int?) Bool {
 	limit := max_bytes
 	return limit != null and limit < 0

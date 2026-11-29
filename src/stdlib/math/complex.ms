@@ -493,10 +493,6 @@ fn is_infinite_part(value Float) Bool {
 	return not value.is_finite() and not value.is_nan()
 }
 
-fn is_zero_or_nan_part(value Float) Bool {
-	return value == 0.0 or value.is_nan()
-}
-
 fn exp_special(z Complex) Complex? {
 	// exp(-inf + yi) is a zero, whatever the infinite or NaN phase.
 	if z.re == -infinity and not z.im.is_finite() { return Complex(re: 0.0, im: 0.0) }

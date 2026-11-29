@@ -102,10 +102,6 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
   case MOP_IfaceTag:
     clx_set(cx, inst->res, 0, cl_band(cx->fb, clx_get(cx, inst->args[0], 1), clx_const(cx, TAG_MASK)));
     return true;
-  case MOP_IfaceView:
-    clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-    clx_set(cx, inst->res, 1, cl_bor(cx->fb, untag(cx, inst->args[0]), clx_const(cx, TAG_VIEW)));
-    return true;
   case MOP_Clone:
     if (iface_clone(cx, inst)) {
       return true;

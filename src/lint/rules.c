@@ -131,7 +131,7 @@ static bool in_block_comment_line(const char *line) {
 }
 
 static void check_source(Lint *lint, const char *path, FILE *file) {
-  bool exempt = lint_text_equal(path, "src/base/cstr.c") || lint_text_equal(path, "src/lint/text.c");
+  bool exempt = lint_text_equal(path, "src/base/cstr.c");
   char line[LINE_LENGTH];
   char function[FUNCTION_NAME] = "";
   bool unwind_rule = false;

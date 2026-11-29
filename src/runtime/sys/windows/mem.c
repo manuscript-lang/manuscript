@@ -12,13 +12,6 @@
 
 void *ms_sys_map_anon(size_t len) { return VirtualAlloc(NULL, len, MEM_RESERVE, PAGE_NOACCESS); }
 
-/* No usable huge-page advice for a lazily committed reservation: MEM_LARGE_PAGES needs SeLockMemoryPrivilege
- * and cannot be demand-committed (error 1314 even for an administrator, #3710, #3646). */
-void ms_sys_prefer_huge_pages(void *p, size_t len) { // NOLINT(readability-non-const-parameter): the posix version writes through p
-    (void)p;
-    (void)len;
-}
-
 /* The window stack regions are placed in: 64 TiB from 32 TiB, above the heap and images and inside the user
  * address space of both x86-64 and Arm64 Windows. */
 #define REGION_BASE ((uintptr_t)0x200000000000)

@@ -49,7 +49,7 @@ interface IntegerOperations[T IntegerTypes] {
 
 // Operations shared by the signed integer types (`Int`, `Int8`, `Int16`, `Int32`).
 interface SignedIntegerOperations[T SignedIntegerTypes] {
-	// Returns the absolute value; the most negative value has null and faults like any
+	// Returns the absolute value; the most negative value has none and faults like any
 	// overflow.
 	fn abs() T
 	// Returns -1, 0 or 1 as this value is negative, zero or positive.

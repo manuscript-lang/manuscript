@@ -15,7 +15,7 @@ typedef enum MsBindingOrigin { MS_BIND_OTHER, MS_BIND_LOCAL, MS_BIND_NARROWED, M
 
 /* What kind of name a binding is, for diagnostics that name it: a parameter the callee only borrows, a parameter it
  * owns (`move`), a `:=`/`var` local, a loop variable, `self` of a method, or anything else. */
-typedef enum MsBindingKind { MS_BK_OTHER, MS_BK_PARAM, MS_BK_OWNED_PARAM, MS_BK_LOCAL, MS_BK_LOOP, MS_BK_SELF } MsBindingKind;
+typedef enum MsBindingKind { MS_BK_OTHER, MS_BK_PARAM, MS_BK_OWNED_PARAM, MS_BK_LOOP, MS_BK_SELF } MsBindingKind;
 
 typedef struct MsBinding {
   MsName name;

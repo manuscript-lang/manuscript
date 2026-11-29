@@ -572,14 +572,6 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     }
     return;
   }
-  if (expr->kind == MS_E_MATCH && expr->u.match.scrutinee->kind == MS_E_NAME &&
-      ms_bind_of(pass->facts, expr->u.match.scrutinee->id, &binding) && ms_binding_list_contains(&pass->borrowed, binding)) {
-    /* The payloads of a borrowed value are borrowed too. */
-    for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
-      const MsArm *one = expr->u.match.arms.ptr[arm];
-      ms_binding_list_push(&pass->borrowed, one->id);
-    }
-  }
   if (expr->kind == MS_E_NAME && ms_facts_use(pass->facts, expr->id) == MS_USE_BORROW) {
     (void)mark_last_use(pass, expr); /* an owner read for the last time is consumed by whatever takes it */
   }

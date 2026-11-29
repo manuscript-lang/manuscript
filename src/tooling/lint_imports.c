@@ -115,7 +115,6 @@ static void scan_decl_types(Scan *scan, const MsDecl *decl) {
     }
     break;
   case MS_D_IMPL:
-    scan_type(scan, decl->u.impl.contract);
     scan_type(scan, decl->u.impl.receiver);
     scan_type_params(scan, decl->u.impl.bounds);
     for (uint32_t i = 0; i < decl->u.impl.methods.len; i++) {

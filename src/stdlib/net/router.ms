@@ -382,7 +382,7 @@ fn parse_pattern(pattern String) List[Segment]! {
 	return ok(segments)
 }
 
-// The segments of an absolute path; "/" has null.
+// The segments of an absolute path; "/" has none.
 fn split_path(path String) List[String] {
 	if path == "/" { return [] }
 	return path.view(1, path.length()).split("/").clone()

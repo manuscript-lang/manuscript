@@ -1,4 +1,4 @@
-/* The program's arguments and exit hooks: msrt_argv, msrt_args, msrt_args_consume, msrt_process_on_exit. */
+/* The program's arguments and exit hooks: msrt_argv, msrt_args, msrt_process_on_exit. */
 #include "base/alloc.h"
 #include "base/string.h"
 #include "runtime/entry/entry.h"
@@ -9,14 +9,12 @@ MS_LIST_DEFINE(StringList, string_list, MsString)
 
 static int argument_count;
 static const char *const *argument_values; /* borrowed from main's caller, valid for the whole run */
-static int arguments_skipped;              /* leading program arguments msrt_args hides: the test selector */
 
 static MsExitHook exit_hooks[MAX_EXIT_HOOKS];
 
 void ms_entry_set_arguments(int argc, const char *const *argv) {
   argument_count = argc;
   argument_values = argv;
-  arguments_skipped = 0;
 }
 
 /* A list of the strings argv[first..argc), or an empty list. */
@@ -34,10 +32,8 @@ static void list_of_arguments(int first, MsList *out) {
 /* The whole native argv, argv[0] included (`process.control().info().arguments`). */
 void msrt_argv(MsList *out) { list_of_arguments(0, out); }
 
-/* argv[1..], less the test selector once the test runner consumed it. */
-void msrt_args(MsList *out) { list_of_arguments(1 + arguments_skipped, out); }
-
-void msrt_args_consume(void) { arguments_skipped = 1; }
+/* argv[1..]. */
+void msrt_args(MsList *out) { list_of_arguments(1, out); }
 
 /* Hooks run after output is flushed and before the process ends, whether main returns or the program exits. Past the
  * table, later registrations are ignored. */

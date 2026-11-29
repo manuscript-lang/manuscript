@@ -224,20 +224,3 @@ uint8_t msstd_tls_verify_certificates(const MsString *chain_pem, const MsString 
   ms_bytes_list_free(&roots);
   return status;
 }
-
-static MsString message_of(uint8_t status) {
-  switch (status) {
-  case MS_STATUS_INVALID_INPUT:
-    return ms_string_from_span(ms_span_of_text("TLS: invalid input"));
-  case MS_STATUS_INVALID_DATA:
-    return ms_string_from_span(ms_span_of_text("TLS: invalid data"));
-  case MS_STATUS_LIMIT_EXCEEDED:
-    return ms_string_from_span(ms_span_of_text("TLS: limit exceeded"));
-  default:
-    return ms_string_from_span(ms_span_of_text("TLS: authentication failed"));
-  }
-}
-
-void msstd_tls_error_message(uint8_t status, MsString *out) {
-  *out = message_of(status);
-}

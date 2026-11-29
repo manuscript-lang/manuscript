@@ -14,8 +14,8 @@ static uint32_t block_count(const MirFunc *func) {
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
   case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetNn: case MOP_ListGetU:
-  case MOP_OptGet: case MOP_ClosureCap: case MOP_GlobalGet: case MOP_Load: case MOP_StrLit:
-  case MOP_BytesLit: case MOP_ListConstView: case MOP_StrAscii: case MOP_OptView: case MOP_OptViewAt:
+  case MOP_OptGet: case MOP_ClosureCap: case MOP_Load: case MOP_StrLit:
+  case MOP_BytesLit: case MOP_ListConstView: case MOP_OptView: case MOP_OptViewAt:
   case MOP_AltPlain: case MOP_OptNone:
     return true;
   case MOP_Undef:
@@ -138,7 +138,7 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
     one_moved(out, count, 0);
     return;
   case MOP_OptSome: case MOP_Drop: case MOP_Forget: case MOP_ListRelease:
-  case MOP_GlobalSet: case MOP_AltUnbox: case MOP_AltRelease: case MOP_TypeRelease: case MOP_OptUnbox:
+  case MOP_AltUnbox: case MOP_AltRelease: case MOP_TypeRelease: case MOP_OptUnbox:
   case MOP_ListGrow:
     one_moved(out, count, 0);
     return;
@@ -172,7 +172,7 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
 
 bool mir_result_views(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_IfaceBorrow: case MOP_IfaceView:
+  case MOP_IfaceBorrow:
     return true;
   case MOP_Call:
     if (inst->imm.tag == MI_FUNC && module->funcs.ptr[inst->imm.a].ret_view) {

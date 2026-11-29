@@ -13,8 +13,6 @@ const char *ms_ty_kind_name(MsTyKind kind) {
     return "primitive";
   case MS_TY_INVALID:
     return "invalid";
-  case MS_TY_INFERRED:
-    return "inferred";
   case MS_TY_VARIABLE:
     return "variable";
   case MS_TY_TYPE:

@@ -9,7 +9,6 @@
 #define MS_PROJECT_H
 
 #include "base/arena.h"
-#include "compiler/syntax/ast.h"
 #include "base/intern.h"
 #include "base/safe.h"
 #include "compiler/syntax/ast.h"
@@ -33,7 +32,7 @@ typedef struct MsProjectError {
   MsPos position;  /* MS_PERR_MANIFEST */
 } MsProjectError;
 
-/* The text of the error as the Rust driver's `Display` printed it, in the arena. */
+/* The text of the error, in the arena. */
 MsSpan ms_project_error_text(MsArena *arena, const MsProjectError *error);
 
 /* ---- sources ---- */
@@ -64,13 +63,11 @@ const MsStdSource *ms_std_sources(size_t *count);
 /* The bundled file named `name` (without the `@std/` prefix), or false. */
 MS_NODISCARD bool ms_std_source_find(MsSpan name, MsStdSource *out);
 
-/* ---- imports ---- */
-
 /* ---- the module graph ---- */
 
 enum { MS_NO_MODULE = -1 };
 
-typedef enum MsGraphPhase { MS_GRAPH_PARSE, MS_GRAPH_RESOLUTION, MS_GRAPH_TYPE } MsGraphPhase;
+typedef enum MsGraphPhase { MS_GRAPH_PARSE, MS_GRAPH_RESOLUTION } MsGraphPhase;
 
 /* A problem found while loading, named by the file it is in (the module's logical path, or the manifest). */
 typedef struct MsGraphDiag {

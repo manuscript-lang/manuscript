@@ -9,7 +9,6 @@ import Bytes, BytesBuilder from "@std/bytes.ms"
 // second code point as five hex digits each (the second is 00000 for a single code
 // point).
 ENTITY_NAME_WIDTH := 32
-ENTITY_COUNT := 2231
 // The first 8 bytes of each row name as a big-endian integer, in table order.
 ENTITY_KEYS := [
 	4703284585816796718, 4703284585817648686, 4705505344945532462, 4705505400780107310,

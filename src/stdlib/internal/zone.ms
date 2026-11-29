@@ -657,7 +657,7 @@ export fn load(name String) Zone! {
 	return named(name)
 }
 
-// The IANA name of the host's zone, `UTC` when it has null.
+// The IANA name of the host's zone, `UTC` when it has none.
 export fn local_name() String {
 	name := host_zone().name
 	if name.is_empty() { return "UTC" }

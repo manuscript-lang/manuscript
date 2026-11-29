@@ -106,10 +106,6 @@ fn lookup(hold reader Reader, id Int, hold key String) &Node? {
 	return reader.entries[id].get(key)
 }
 
-fn contains_key(reader Reader, id Int, key String) Bool {
-	return reader.entries[id].contains(key)
-}
-
 // Adds an entry to the table's map in place.
 fn put(var reader Reader, id Int, move key String, move node Node) Void {
 	reader.entries[id].add(key, node)

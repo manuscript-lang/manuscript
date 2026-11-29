@@ -186,8 +186,8 @@ fn Signal.cancelled() Bool {
 	return msrt_cancel_fired(self.id)
 }
 
-// Internal: a limit in nanoseconds, or -1 for null. A negative duration means no time
-// at all, not "null".
+// Internal: a limit in nanoseconds, or -1 for none. A negative duration means no time
+// at all, not "none".
 fn nanos(limit Duration?) Int {
 	own := limit
 

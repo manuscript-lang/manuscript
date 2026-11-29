@@ -135,7 +135,6 @@ static MsClass compute(MsClassifier *classifier, MsTy ty) {
   case MS_TY_PRIMITIVE:
     return ms_ty_is(table, ty, MS_BUILTIN_String) ? MS_CLASS_MOVE : MS_CLASS_COPY;
   case MS_TY_INVALID:
-  case MS_TY_INFERRED:
     return MS_CLASS_COPY;
   case MS_TY_VARIABLE:
     return variable_class(classifier, ty);

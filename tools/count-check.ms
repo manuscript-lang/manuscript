@@ -34,10 +34,6 @@ fn main() Int {
 	code := use_stats_runtime()
 	if code != 0 { return code }
 
-	// LLVM would delete blocks nothing reads; the gate counts every block the compiler
-	// asks for.
-	void set_environment("MS_HEAP_FACTS", "off").get()
-
 	// The runtime keeps per-worker tables, and a worker starts only when no isolate is
 	// idle, so with more than one isolate the block count depends on thread timing (30
 	// or 32 for promise_wrapper_closure on 4 cores). One isolate runs every promise on

@@ -103,8 +103,6 @@ bool ms_unwinding(void) { return atomic_load_explicit(&running()->hdr.unwinding,
 
 /* ---- guards ---- */
 
-uint64_t ms_started_mark(void) { return running()->started; }
-
 uint64_t ms_started_next(void) { return ++running()->started; }
 
 static void end_started(uint64_t mark) {

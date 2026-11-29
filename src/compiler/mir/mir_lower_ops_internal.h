@@ -14,8 +14,7 @@ typedef struct LowerCx {
   const MirGlue *glue;
   MirLayouts layouts;
   /* Runtime functions the pass declares on first use; MIR_NONE until then. */
-  uint32_t string_clone, string_free, obj_clone, obj_drop, string_length;
-  uint32_t string_eq;
+  uint32_t string_clone, string_free, obj_clone, obj_drop;
   MirTyList release_tys;  /* the list types `list.release` is applied to */
   MirIdList release_fns;  /* and the function made for each */
 } LowerCx;
@@ -28,7 +27,6 @@ void mirlo_to_call_rt(MirInst *inst, uint32_t external);
 
 /* The block-level rewrites; each walks every block of `func`. */
 void mirlo_list_drops(LowerCx *cx, MirFunc *func);
-void mirlo_str_eq_lits(LowerCx *cx, MirFunc *func);
 void mirlo_str_drops(LowerCx *cx, MirFunc *func);
 void mirlo_block_clones(LowerCx *cx, MirFunc *func);
 void mirlo_expand_sets(LowerCx *cx, MirFunc *func);

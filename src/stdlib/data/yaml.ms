@@ -74,7 +74,7 @@ type Context {
     leading `?`, so its comment-free text, indentation and mapping colon need no
     character-by-character scan. `blank` marks lines of spaces only, `dash` marks simple
     lines that start a sequence entry, `ind` is the indentation, and `col` is the offset of
-    the mapping colon (-1 for null).
+    the mapping colon (-1 for none).
     */
 	simple List[Bool]
 	blank List[Bool]

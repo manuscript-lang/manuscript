@@ -31,7 +31,6 @@ typedef uint32_t MsTy;
 typedef enum MsTyKind {
   MS_TY_PRIMITIVE,   /* `Int`, `Bool`, ... */
   MS_TY_INVALID,     /* the `<invalid>` marker of an unresolved or erroneous type */
-  MS_TY_INFERRED,    /* the `<inferred>` placeholder of a result not yet known */
   MS_TY_VARIABLE,    /* a type parameter */
   MS_TY_TYPE,        /* `type T { ... }` with fields */
   MS_TY_ALTERNATIVE, /* `enum T { ... }` with cases */

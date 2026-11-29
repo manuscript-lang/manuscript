@@ -55,12 +55,11 @@ static void declared(void *context, const MsBinding *binding, const MsBindingLis
   candidate_list_push(&pass->candidates, (Candidate){.name = binding->name, .pos = binding->decl});
 }
 
-static Candidate *candidate_of(Unused *pass, const MsBinding *binding, uint32_t *index) {
+static Candidate *candidate_of(Unused *pass, const MsBinding *binding) {
   const uint32_t *found = offset_map_get(&pass->by_offset, binding->decl.offset);
   if (found == NULL) {
     return NULL;
   }
-  *index = *found;
   return &pass->candidates.ptr[*found];
 }
 
@@ -68,8 +67,7 @@ static void read_name(void *context, const MsExpr *expr, const MsBindingList *sc
   (void)site;
   Unused *pass = context;
   const MsBinding *binding = ms_scope_lookup(scope, expr->u.sym);
-  uint32_t index = 0;
-  Candidate *candidate = binding == NULL ? NULL : candidate_of(pass, binding, &index);
+  Candidate *candidate = binding == NULL ? NULL : candidate_of(pass, binding);
   if (candidate == NULL) {
     return;
   }
@@ -89,8 +87,7 @@ static void assign_name(void *context, const MsStmt *stmt, const MsBindingList *
   (void)site;
   Unused *pass = context;
   const MsBinding *binding = ms_scope_lookup(scope, stmt->u.assign.name);
-  uint32_t index = 0;
-  Candidate *candidate = binding == NULL ? NULL : candidate_of(pass, binding, &index);
+  Candidate *candidate = binding == NULL ? NULL : candidate_of(pass, binding);
   if (candidate != NULL) {
     feed_list_push(&pass->feeds, (Feed){.end = stmt->u.assign.value->end.offset,
                                         .below = candidate->open_feed});

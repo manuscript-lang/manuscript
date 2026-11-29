@@ -709,7 +709,7 @@ MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const 
 /* The runtime signature of `operation` on `owner`, and the runtime function's name. */
 static const MsNativeSig *native_sig_of(LowerFn *fn, MsTy owner, MsSpan operation, MsName *name) {
   const MsTyTable *types = &fn->cx->program->types;
-  /* A standard type with no builtin id (an extern type such as StringBuilder) is named by its declaration. */
+  /* A standard type with no builtin id (an extern type such as BytesBuilder) is named by its declaration. */
   const char *builtin_name = ms_builtin_name(ms_ty_builtin(types, owner));
   const MsSpan type_name = builtin_name[0] != '\0' ? ms_span_of_text(builtin_name)
                                                    : ms_names_span(fn->cx->program->names, ms_ty_row(types, owner)->name);

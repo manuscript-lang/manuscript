@@ -63,7 +63,7 @@ An include crosses layers only downward (`src/layers.txt`, enforced by `ms_lint`
 | `src/` | The C implementation; `src/abi/README.md` records layouts and symbols |
 | `extensions/agent-skill/` | The agent skill (`SKILL.md` and references) packed into `manuscript-skill.tar.gz` by `cmake/toolchain/package-skill.sh` |
 | `tools/` | Repository tools written in Manuscript (`ms run tools/<name>.ms`): conform, leak and count checks, repo-check, doctor |
-| `cmake/toolchain/` | Pinned lld, LLVM and llvm-mingw downloads (`lld.lock`, `fetch-mingw.sh`) and the glibc 2.28 symbol tables, read by the build before `ms` exists |
+| `cmake/toolchain/` | Pinned lld, LLVM and Cranelift lockfiles (`lld.lock`, `llvm-lib.lock`, `cranelift-lib.lock`) and the glibc 2.28 symbol tables, read by the build before `ms` exists |
 | `tests/` | `conformance/` (the corpus), `docs/` (book checks), and fixtures for the language server, ownership counts and scaling |
 | `bench/` | `perf/` (kernels, workloads, JSON, web, workers, stdlib, each with a run script and a dated result page) and `agent/` (the agent benchmark and its results) |
 | `examples/` | Hello project and tooling demo |

@@ -5,7 +5,6 @@
 
 void mir_data_free(MirData *data) {
   mir_data_sym_list_free(&data->syms);
-  mir_idlist_free(&data->globals);
   mir_idlist_free(&data->vtables);
   mir_unit_list_free(&data->units);
   mir_idlist_free(&data->blobs);
@@ -162,18 +161,6 @@ static void build_vtables(DataCx *cx) {
   }
 }
 
-static void build_globals(DataCx *cx) {
-  const MirModule *module = cx->module;
-  for (size_t index = 0; index < module->globals.len; index++) {
-    const uint32_t size = mir_type_mem(cx->layouts, module->globals.ptr[index].ty).size;
-    const MirDataSym sym = {.name = mird_name(cx, "global", (uint32_t)index),
-                            .size = size < 8 ? 8 : size,
-                            .align = 8,
-                            .writable = true};
-    mir_idlist_push(&cx->data->globals, mird_add_sym(cx, &sym));
-  }
-}
-
 /* ---- unit blocks ---- */
 
 uint32_t mir_data_unit(const MirData *data, uint32_t alt, uint32_t case_index) {
@@ -219,7 +206,6 @@ void mir_data_build(MirModule *module, const MirGlue *glue, MirData *out) {
   mir_layouts_init(&layouts, module);
   *out = (MirData){0};
   DataCx cx = {.module = module, .glue = glue, .layouts = &layouts, .data = out};
-  build_globals(&cx);
   build_vtables(&cx);
   mird_constants(&cx);
   mird_each_inst(&cx, visit_unit);

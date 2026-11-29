@@ -17,7 +17,7 @@ enum {
 };
 
 /* The bits of a waiter's events that say what the waiter is; the poller never sees them. */
-#define WAITER_PRIVATE ((uint32_t)MS_WAIT_PROMISE | MS_WAIT_NOTIFY | ((uint32_t)(MS_FD_NOTIFY_KINDS - 1) << MS_WAIT_KIND_SHIFT))
+#define WAITER_PRIVATE ((uint32_t)MS_WAIT_PROMISE)
 
 static const char deadlock_message[] =
   "deadlock: every task is waiting and nothing can wake them; a wait has no matching completion, timer, "
@@ -146,8 +146,8 @@ static void leave_descriptor(MsSched *sched, MsTask *task) {
   task->wait_fd = -1;
 }
 
-/* Registers a waiter of `fd` that is not a task: `tag` (MS_WAIT_PROMISE, or MS_WAIT_NOTIFY with a kind) says whose. */
-static int wait_begin(uint64_t id, int fd, uint32_t events, uint32_t tag) {
+/* Registers a promise waiter of `fd`. */
+int ms_sched_fd_wait_begin(uint64_t id, int fd, uint32_t events) {
   MsSched *const sched = ms_sched();
   MsFdQueue *const queue = queue_of(sched, fd);
   const int armed = sched->poll.watch(fd, combined_events(sched, queue, events));
@@ -155,37 +155,24 @@ static int wait_begin(uint64_t id, int fd, uint32_t events, uint32_t tag) {
     return armed;
   }
   const MsNode node = node_alloc(sched);
-  sched->waiters.ptr[node - 1] = (MsWaiter){.owner = id, .events = events | tag, .fd = fd};
+  sched->waiters.ptr[node - 1] = (MsWaiter){.owner = id, .events = events | MS_WAIT_PROMISE, .fd = fd};
   append_node(sched, queue, node);
   sched->fd_waiting++;
   return MS_POLL_ARMED;
 }
 
-static void wait_end(uint64_t id, int fd, uint32_t tag) {
+void ms_sched_fd_wait_end(uint64_t id, int fd) {
   MsSched *const sched = ms_sched();
   if (fd < 0 || (size_t)fd >= sched->fd_queues.len) {
     return;
   }
   for (MsNode node = sched->fd_queues.ptr[fd].oldest; node != 0; node = sched->waiters.ptr[node - 1].next) {
     const MsWaiter *const waiter = &sched->waiters.ptr[node - 1];
-    if (waiter->owner == id && (waiter->events & WAITER_PRIVATE) == tag) {
+    if (waiter->owner == id && (waiter->events & MS_WAIT_PROMISE) != 0) {
       leave_node(sched, fd, node);
       return;
     }
   }
-}
-
-int ms_sched_fd_wait_begin(uint64_t id, int fd, uint32_t events) { return wait_begin(id, fd, events, MS_WAIT_PROMISE); }
-
-void ms_sched_fd_wait_end(uint64_t id, int fd) { wait_end(id, fd, MS_WAIT_PROMISE); }
-
-static uint32_t notify_tag(int kind) { return MS_WAIT_NOTIFY | (uint32_t)kind << MS_WAIT_KIND_SHIFT; }
-
-int ms_sched_fd_notify(int kind, uint64_t id, int fd, uint32_t events) {
-  if (kind < 0 || kind >= MS_FD_NOTIFY_KINDS || fd < 0) {
-    return MS_POLL_FAILED;
-  }
-  return wait_begin(id, fd, events & ~WAITER_PRIVATE, notify_tag(kind));
 }
 
 void ms_park_wake(MsSched *sched, MsTask *task, uint32_t result) {
@@ -332,12 +319,10 @@ static void deliver(MsSched *sched, int fd, uint32_t bits) {
     const MsWaiter waiter = sched->waiters.ptr[node - 1];
     const MsNode this_node = node;
     node = waiter.next;
-    if ((waiter.events & (MS_WAIT_PROMISE | MS_WAIT_NOTIFY)) != 0) {
-      /* A promise or a notify function: it answers whether it is done with the descriptor. */
+    if ((waiter.events & MS_WAIT_PROMISE) != 0) {
+      /* A promise: it answers whether it is done with the descriptor. */
       const uint32_t wanted = bits & (waiter.events | MS_WAIT_HUP) & (MS_WAIT_READ | MS_WAIT_WRITE | MS_WAIT_HUP);
-      const MsFdNotify notify = (waiter.events & MS_WAIT_PROMISE) != 0
-                                  ? sched->hooks.fd_ready
-                                  : sched->notify[waiter.events >> MS_WAIT_KIND_SHIFT & (MS_FD_NOTIFY_KINDS - 1)];
+      const MsFdNotify notify = sched->hooks.fd_ready;
       if (wanted != 0 && notify != NULL && notify(waiter.owner, wanted)) {
         leave_node(sched, fd, this_node);
       }
