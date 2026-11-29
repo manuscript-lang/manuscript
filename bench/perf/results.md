@@ -491,6 +491,14 @@ accounting: the producers retain their existing nonzero-total observability
 guards, but do not emit per-operation checksums to prove equivalent results.
 The dated measurements below predate this accounting validation.
 
+### 2026-11-29 (`sorted()` of Ints is the integer sort)
+
+Revision `109651a9` with and without the change, Release build, same 4-CPU shared VM, best of 5 rotating trials. `List[Int].sorted()` compares with `Int.compare`, which lowers to `b2i(a > b) - b2i(a < b)`; `sortgen` could not evaluate the `b2i` and `isub`, so it compiled a comparator driftsort instead of the runtime's radix sort that `a < b` already got. Callgrind on 1M random Ints: 531 M instructions before, 91 M after.
+
+| operation | before | after | Go | Rust |
+|---|---:|---:|---:|---:|
+| list_sort_int | 46.8 | 12.2 | 331.2 | 28.6 |
+
 ### 2026-11-23 (List.swap of plain elements in line)
 
 Revision: this branch on top of `1d810acacb`, Release build of the C port, 4-CPU shared VM; callgrind on 100k `PriorityQueue[Int]` enqueues and 100k dequeues (`bench/perf/datastructures/ms/src/main.ms` shape).
