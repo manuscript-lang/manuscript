@@ -278,6 +278,22 @@ static bool copy_is_written(Moves *pass, MsTy ty) {
   return kind != MS_TY_FUNCTION && kind != MS_TY_CONTRACT && kind != MS_TY_NATIVE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY;
 }
 
+/* Whether some type a variable stands for owns memory: a type set of plain values (`T Number`) owns none. */
+static bool variable_may_own(Moves *pass, MsTy ty) {
+  const MsTyList bounds = ms_ty_variable(&pass->program->types, ty)->bounds;
+  for (size_t at = 0; at < bounds.len; at++) {
+    const MsTy set = bounds.ptr[at];
+    bool owns = false;
+    for (size_t member = 0; ms_ty_is(&pass->program->types, set, MS_BUILTIN_TypeSet) && member < ms_ty_arg_count(&pass->program->types, set); member++) {
+      owns = owns || copy_is_written(pass, ms_ty_args(&pass->program->types, set)[member]);
+    }
+    if (ms_ty_is(&pass->program->types, set, MS_BUILTIN_TypeSet) && !owns) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /* A borrowed parameter, or a payload of one, written where a new owner is made: a constructor argument, a `move`
  * parameter's argument, or the returned value. */
 static void check_handed_on(Moves *pass, const MsExpr *value, bool any_data) {
@@ -289,7 +305,9 @@ static void check_handed_on(Moves *pass, const MsExpr *value, bool any_data) {
   if (pass->depth == 0 && value->kind == MS_E_NAME && ms_bind_of(pass->facts, value->id, &binding) &&
       (ms_binding_list_contains(&pass->borrowed, binding) || (any_data && !pass->instance && ms_binding_list_contains(&pass->plainparams, binding))) &&
       concrete != MS_TY_NONE && (ms_check_holds_resource(pass->program, concrete) ||
-       (any_data && !pass->instance && !ms_ty_has_variable(&pass->program->types, concrete) && copy_is_written(pass, concrete)))) {
+       (any_data && !pass->instance && !ms_ty_has_variable(&pass->program->types, concrete) && copy_is_written(pass, concrete)) ||
+       (any_data && !pass->instance && ms_ty_kind(&pass->program->types, concrete) == MS_TY_VARIABLE &&
+        ms_binding_list_contains(&pass->borrowed, binding) && variable_may_own(pass, concrete)))) {
     report_borrowed(pass, value);
   }
 }
