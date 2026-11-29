@@ -198,6 +198,7 @@ static void bind_concrete(LowerFn *fn, const Match *match, const MsArm *arm) {
   const MirValue data = mir_b_emit(&fn->b, MOP_IfaceData, &match->scrutinee, 1, (MirImm){0}, MIR_PTR);
   const MirValue value = mir_b_emit(&fn->b, MOP_Load, &data, 1, (MirImm){.tag = MI_TY, .a = ty}, ty);
   mir_b_def_var(&fn->b, fn_local(fn, ref->local, ty), value);
+  view_binding(fn, ref->local, ty);
 }
 
 static bool lower_arm(LowerFn *fn, Match *match, const MsArm *arm) {

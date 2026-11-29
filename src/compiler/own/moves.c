@@ -498,17 +498,12 @@ static void check_move_receiver(Moves *pass, const MsExpr *call) {
     return;
   }
   const MsExpr *receiver = callee->u.member.left;
-  MsExpr *indexed_left = NULL;
-  MsExpr *indexed_at = NULL;
+  MsExpr *indexed_left = NULL, *indexed_at = NULL;
   if (receiver->kind == MS_E_MEMBER || ms_expr_index(receiver, &indexed_left, &indexed_at)) {
     /* `pair.first.close()` on a `var` holder: the field would leave a record that stays in use with a hole in it.
      * An element never leaves its collection, whatever the binding. */
     bool element = false;
-    const MsExpr *root = receiver;
-    while (root->kind == MS_E_MEMBER || ms_expr_index(root, &indexed_left, &indexed_at)) {
-      element = element || root->kind != MS_E_MEMBER;
-      root = root->kind == MS_E_MEMBER ? root->u.member.left : indexed_left;
-    }
+    const MsExpr *root = path_root(receiver, &element);
     const MsTy field = ms_facts_type(pass->facts, receiver->id);
     if (root->kind == MS_E_NAME && ms_bind_of(pass->facts, root->id, &binding) &&
         (element || ms_binding_list_contains(&pass->vars, binding) || ms_binding_list_contains(&pass->varparams, binding)) && field != MS_TY_NONE &&
@@ -582,15 +577,17 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   }
   bool element = false;
   const MsExpr *subject = expr->kind == MS_E_MATCH ? path_root(expr->u.match.scrutinee, &element) : NULL;
-  if (subject != NULL && subject->kind == MS_E_NAME && ms_bind_of(pass->facts, subject->id, &binding) &&
-      (ms_binding_list_contains(&pass->borrowed, binding) ||
-       ((ms_binding_list_contains(&pass->plainparams, binding) || ms_binding_list_contains(&pass->varparams, binding)) &&
-        !ms_binding_list_contains(&pass->taking, binding)))) {
-    /* The payloads of a borrowed value or a parameter, or of a part of one, are borrowed too. */
+  const MsTy subject_ty = expr->kind == MS_E_MATCH ? ms_facts_type(pass->facts, expr->u.match.scrutinee->id) : MS_TY_NONE;
+  if (subject != NULL &&
+      ((subject_ty != MS_TY_NONE && ms_ty_kind(&pass->program->types, subject_ty) == MS_TY_CONTRACT) ||
+       (subject->kind == MS_E_NAME && ms_bind_of(pass->facts, subject->id, &binding) &&
+        (ms_binding_list_contains(&pass->borrowed, binding) ||
+         ((ms_binding_list_contains(&pass->plainparams, binding) || ms_binding_list_contains(&pass->varparams, binding)) &&
+          !ms_binding_list_contains(&pass->taking, binding)))))) {
+    /* Payloads of an interface, a borrowed value, or a parameter (or a part of one) are views. */
     for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
-      const MsArm *one = expr->u.match.arms.ptr[arm];
-      ms_binding_list_push(&pass->borrowed, one->id);
-      ms_binding_list_push(&pass->parts, one->id);
+      ms_binding_list_push(&pass->borrowed, expr->u.match.arms.ptr[arm]->id);
+      ms_binding_list_push(&pass->parts, expr->u.match.arms.ptr[arm]->id);
     }
   }
   /* A list or map literal makes a new owner of every element it is given. */
@@ -735,22 +732,25 @@ static void note_pattern_view(Moves *pass, const MsPattern *pattern) {
 }
 
 static void note_place_view(Moves *pass, const MsStmt *stmt) {
-  MsExpr *left = NULL;
-  MsExpr *at = NULL;
+  MsExpr *left = NULL, *at = NULL;
   const MsExpr *value = stmt->u.bind.value;
+  const MsTy ty = ms_facts_type(pass->facts, value->id);
+  if (pass->depth != 0 || ty == MS_TY_NONE || ms_ty_has_variable(&pass->program->types, ty)) {
+    return;
+  }
+  if (stmt->u.bind.pattern->kind == MS_P_LIST) {
+    note_pattern_view(pass, stmt->u.bind.pattern);
+    return; /* `[a, b] := expr` reads list elements in place regardless of how `expr` was built */
+  }
   const MsRef *member = value->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, value->id) : NULL;
-  /* `[a, b] := xs` destructures a name it does not take into views of its parts. */
   const bool parts = stmt->u.bind.pattern->kind != MS_P_NAME && value->kind == MS_E_NAME && ms_facts_use(pass->facts, value->id) != MS_USE_MOVE;
-  if (pass->depth != 0 || (!parts && value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at)) ||
-      (member != NULL && member->kind == MS_REF_CASE)) {
+  if ((!parts && value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at)) || (member != NULL && member->kind == MS_REF_CASE)) {
     return;
   }
   bool element = false;
   uint32_t binding = 0;
   const MsExpr *root = path_root(value, &element);
-  const MsTy ty = ms_facts_type(pass->facts, value->id);
-  if (root->kind == MS_E_NAME && ms_bind_of(pass->facts, root->id, &binding) && ty != MS_TY_NONE &&
-      !ms_ty_has_variable(&pass->program->types, ty)) { /* a generic body is checked loosely */
+  if (root->kind == MS_E_NAME && ms_bind_of(pass->facts, root->id, &binding)) {
     note_pattern_view(pass, stmt->u.bind.pattern);
   }
 }
