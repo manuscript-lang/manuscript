@@ -62,14 +62,10 @@ uint8_t ms_serve_fill(MsServeConn *conn, int64_t deadline, MsString *err) {
   if (conn->eof) {
     return MS_STATUS_NONE;
   }
-  MsBytes chunk = {0};
-  const uint8_t status = conn->io.read(conn->io.context, ms_serve_left(deadline), &chunk, err);
-  if (status == MS_STATUS_OK) {
-    __builtin_memcpy(ms_list_extend(&conn->in, 1, chunk.len), chunk.ptr, chunk.len);
-  } else if (status == MS_STATUS_NONE) {
+  const uint8_t status = conn->io.read(conn->io.context, ms_serve_left(deadline), &conn->in, err);
+  if (status == MS_STATUS_NONE) {
     conn->eof = true;
   }
-  ms_bytes_free(&chunk);
   return status;
 }
 
