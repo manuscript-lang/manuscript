@@ -33,7 +33,7 @@ Measured with the emitter (same program, same machine): Debug wall 1.33 s to 0.5
 
 **Consuming it.** Same as the LLVM library:
 
-- `cmake/toolchain/cranelift-lib.lock` pins the tag and the digest of each archive; `cmake/FetchCraneliftLib.cmake` downloads and checks it into `.artifacts/cranelift-lib` and prints the path, which `MS_CRANELIFT` overrides.
+- `cmake/toolchain/cranelift-lib.lock` pins the tag and the digest of each archive; `cmake/FetchBundle.cmake` downloads and checks it into `.artifacts/cranelift-lib` and prints the path, which `MS_CRANELIFT` overrides.
 - `compiler/link/cranelift_inproc.c` loads it by path with the dynamic form of `cranelift.h` (a function table filled by `cl_bind`); the header is vendored with its digest in the lock. No link-time dependency.
 
 **Emitter.** `compiler/emit_cl` mirrors `compiler/emit` file for file (leaf, memory, scalar, checked, call, term, record, option, list, string, data, closure, iface), reading the same `MirModule`, `MirLayouts` and `MirData`, so a MIR rule is decided once:
@@ -64,7 +64,7 @@ Debug build CPU is about 5x lower on the YAML program (Motivation). 157 fixtures
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `cmake/FetchCraneliftLib.cmake`, `cranelift-lib.lock` | fetch and pin the library | fetch on both Linux arches in CI |
+| `cmake/FetchBundle.cmake`, `cranelift-lib.lock` | fetch and pin the library | fetch on both Linux arches in CI |
 | `compiler/link/cranelift_inproc.c` | load by path, bind the table | load and compile a one-function module |
 | `compiler/emit_cl` | MIR to Cranelift IR | conformance corpus on the Cranelift route, op by op |
 | `compiler/link/object.c`, `cli/pipeline.c` | choose the route; write the object directly | `ms run` and `ms build` on both routes |
