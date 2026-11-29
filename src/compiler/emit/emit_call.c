@@ -208,6 +208,7 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
   }
   uint32_t *cell_bytes = NULL;
   bool *cell_escape = NULL;
+  bool *cell_promotable = NULL; /* by cell: its occupants are promotable (a cell never mixes the two kinds) */
   uint64_t *cell_rows = NULL; /* by cell: the objects some occupant conflicts with */
   uint32_t ncells = 0;
   for (uint32_t at = 0; at < norder; at++) {
@@ -219,19 +220,22 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
      * result's cell (`emit_wide_alias`) and the block copy that would shift it past the tag is never written. */
     for (uint32_t cell = 0; cell < ncells && chosen == UINT32_MAX; cell++) {
       const uint64_t *row = cell_rows + (size_t)cell * map.words;
-      if ((row[object / 64] >> (object % 64) & 1) == 0 && (cell_bytes[cell] == bytes[object] || (held != NULL && held[map.value[object]]))) {
+      if ((row[object / 64] >> (object % 64) & 1) == 0 && cell_promotable[cell] == map.promotable[object] &&
+          (cell_bytes[cell] == bytes[object] || (held != NULL && held[map.value[object]]))) {
         chosen = cell;
       }
     }
     if (chosen == UINT32_MAX) {
       cell_bytes = ms_realloc(cell_bytes, (ncells + 1) * sizeof(uint32_t));
       cell_escape = ms_realloc(cell_escape, (ncells + 1) * sizeof(bool));
+      cell_promotable = ms_realloc(cell_promotable, (ncells + 1) * sizeof(bool));
       cell_rows = ms_realloc(cell_rows, ((size_t)ncells + 1) * map.words * sizeof(uint64_t));
       for (uint32_t word = 0; word < map.words; word++) {
         cell_rows[(size_t)ncells * map.words + word] = 0;
       }
       cell_bytes[ncells] = 0;
       cell_escape[ncells] = false;
+      cell_promotable[ncells] = map.promotable[object];
       chosen = ncells++;
     }
     const uint64_t *conflict = map.conflict + (size_t)object * map.words;
@@ -250,6 +254,7 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
   }
   ms_free(cell_bytes);
   ms_free(cell_escape);
+  ms_free(cell_promotable);
   ms_free(cell_rows);
   if (cx->poison_slots && map.ndeaths != 0) {
     EmitPoison *fills = MS_ARENA_NEW_ARRAY(arena, EmitPoison, (size_t)map.ndeaths + 1);

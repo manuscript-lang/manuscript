@@ -6,6 +6,20 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-11-29, stack cells keep register slots apart from address-taken ones (on `70e3de58`)
+
+Release `ms` from `70e3de58` with and without the change, same 4 vCPU VM. Slots that never live together share one stack cell; a slot only read and written at fixed offsets (which LLVM keeps in registers) could share a cell with one whose address is data (an inline string's bytes), and then every store to it stayed. The inlined `==` of two strings stored both strings' words on every compare. Callgrind instructions on 4 MB inputs (whole run for programs without input), and wall time of 21 alternating runs (min / median, ms):
+
+| program | instructions before | after | wall before | after | Rust |
+|---|---:|---:|---:|---:|---:|
+| wordfreq | 249.7 M | 185.3 M (-25.8%) | 201 / 249 | 167 / 201 | 185 / 198 |
+| lz | 632.5 M | 610.4 M (-3.5%) | 131 / 151 | 125 / 153 | |
+| concat | 44.4 M | 42.6 M (-4.0%) | | | |
+| hashing | 1,094 M | 1,078 M (-1.5%) | 149 / 175 | 148 / 169 | |
+| exprparse | 8,047 M | 7,947 M (-1.2%) | | | |
+
+The other 18 programs move by less than 1% (largest rise pargroup +0.8%, a threaded program whose wall time is unchanged at 19 ms).
+
 ### 2026-11-29, `main` skips freeing every plain local at exit, not only the last (on `b972aa20`)
 
 Release `ms` from `b972aa20` with and without the change, same 4 vCPU VM, min of 5, wall time in ms with page faults. The exit pass gated only the last drop on `main`'s return path: a `take` out of a local's slot stopped its scan, so with two locals the first one (objgraph's million-node list) was still freed recursively before the process exited.

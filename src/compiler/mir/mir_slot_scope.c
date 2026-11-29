@@ -43,8 +43,9 @@ static Access access_of(const MirModule *module, const MirInst *inst, uint32_t a
 typedef struct Scan {
   uint32_t *owner;     /* by value: the slot an address derives from, or the value itself, or MIR_NONE */
   bool *bad;           /* by slot value: the slot may not share storage */
-  bool *wide;          /* by slot value: an instruction other than a plain load, store or copy touches it */
+  bool *wide;          /* by slot value: an instruction other than a plain load, store, copy or fixed offset touches it */
   const bool *values;  /* by value: kept in a cell, not a slot; NULL for none */
+  const bool *fixed;   /* by value: an integer constant (a fixed offset) */
 } Scan;
 
 static bool is_cell_value(const Scan *scan, uint32_t object) {
@@ -121,11 +122,18 @@ static void scan_inst(const MirModule *module, const Scan *scan, const MirInst *
       continue;
     }
     if (select && index > 0) {
-      continue; /* the result is an address of the slot as well, and is scanned itself */
+      scan->wide[slot] = true; /* an address picked at run time is data: the slot stays in memory */
+      continue;                /* the result is an address of the slot as well, and is scanned itself */
     }
     Access how = access_of(module, inst, index);
     switch ((MirOp)inst->op) {
     case MOP_Load: case MOP_Take: case MOP_Store: case MOP_Put: case MOP_PtrField: case MOP_MemCopy: break;
+    case MOP_PtrAdd: /* a fixed offset is a field access; any other is an indexed one */
+      if (index == 0 && inst->nargs == 2 && scan->fixed[inst->args[1]]) {
+        break;
+      }
+      scan->wide[slot] = true;
+      break;
     default: scan->wide[slot] = true; /* a call or an indexed access keeps it in memory */
     }
     if ((how == ACCESS_DERIVE && index > 0) || how == ACCESS_ESCAPE) {
@@ -295,7 +303,19 @@ bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *
   for (size_t value = 0; value < count; value++) {
     wide[value] = false;
   }
-  Scan scan = {owner, bad, wide, values};
+  bool *fixed = MS_ARENA_NEW_ARRAY(arena, bool, count);
+  for (size_t value = 0; value < count; value++) {
+    fixed[value] = false;
+  }
+  for (size_t block = 0; block < func->blocks.len; block++) {
+    const MirInstList *insts = &func->blocks.ptr[block].insts;
+    for (size_t index = 0; index < insts->len; index++) {
+      if (insts->ptr[index].op == MOP_IConst && insts->ptr[index].res != MIR_NONE) {
+        fixed[insts->ptr[index].res] = true;
+      }
+    }
+  }
+  Scan scan = {owner, bad, wide, values, fixed};
   derive_owners(module, func, &scan);
   uint32_t *ordinal = MS_ARENA_NEW_ARRAY(arena, uint32_t, count);
   uint32_t *object_value = MS_ARENA_NEW_ARRAY(arena, uint32_t, count);
