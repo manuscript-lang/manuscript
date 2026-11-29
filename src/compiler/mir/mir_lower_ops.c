@@ -124,9 +124,6 @@ static bool lower_inst(LowerCx *cx, MirFunc *func, MirInst *inst) {
     mir_func_replace_uses(func, inst->res, inst->args[0]);
     return true;
   case MOP_Forget: return true;
-  case MOP_OptNoneOwned: /* an ownership-only distinction (the optimizer reads it); emitters see opt.none */
-    inst->op = MOP_OptNone;
-    return false;
   case MOP_Clone: return lower_clone(cx, func, inst);
   case MOP_Drop: return lower_drop(cx, func, inst);
   case MOP_ListRelease: lower_list_release(cx, func, inst); return false;

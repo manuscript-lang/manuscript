@@ -555,7 +555,7 @@ static SfAct sf_optional_rule(const SfEnv *e, const MirInst *inst) {
     if (d != NULL && (d->op == MOP_OptSome || d->op == MOP_OptView)) {
       return sf_const_bool(true);
     }
-    if (d != NULL && (d->op == MOP_OptNone || d->op == MOP_OptNoneOwned)) {
+    if (d != NULL && d->op == MOP_OptNone) {
       return sf_const_bool(false);
     }
     return sf_keep();

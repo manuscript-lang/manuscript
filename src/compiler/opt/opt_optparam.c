@@ -61,8 +61,7 @@ static bool scalar_inner(const MirModule *m, const MirFunc *f, MirValue v, MirTy
 }
 
 static bool is_constructor(const MirInst *inst) {
-  return inst != NULL && (inst->op == MOP_OptNone || inst->op == MOP_OptNoneOwned ||
-              inst->op == MOP_OptSome);
+  return inst != NULL && (inst->op == MOP_OptNone || inst->op == MOP_OptSome);
 }
 
 typedef struct Edges {

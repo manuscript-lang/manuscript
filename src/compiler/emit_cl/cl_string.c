@@ -77,8 +77,7 @@ static void bytes_push(ClCx *cx, const MirInst *inst) {
   clx_if_end(cx, &branch, NULL, joined);
 }
 
-/* `bytes`, `list.const`, `list.const.view`: constant data. The view and the bytes borrow it (capacity 0, nothing
- * frees them); `list.const` copies it into a fresh block. */
+/* `bytes`, `list.const.view`: constant data, borrowed (capacity 0, nothing frees it). */
 static bool const_data(ClCx *cx, const MirInst *inst) {
   const uint32_t id = (uint32_t)inst->imm.i;
   const bool is_bytes = inst->op == MOP_BytesLit;
@@ -95,16 +94,8 @@ static bool const_data(ClCx *cx, const MirInst *inst) {
     return false;
   }
   const cl_val source = cl_data_addr(cx->fb, cx->mod->syms[symbol]);
-  if (inst->op == MOP_ListConst) {
-    const uint32_t size = count * mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->res));
-    const cl_val block = clx_alloc(cx, size);
-    cl_copy(cx->fb, block, source, size);
-    clx_set(cx, inst->res, 0, block);
-    clx_set(cx, inst->res, 2, clx_const(cx, count));
-  } else {
-    clx_set(cx, inst->res, 0, source);
-    clx_set(cx, inst->res, 2, clx_const(cx, 0));
-  }
+  clx_set(cx, inst->res, 0, source);
+  clx_set(cx, inst->res, 2, clx_const(cx, 0));
   clx_set(cx, inst->res, 1, clx_const(cx, count));
   return true;
 }
@@ -125,7 +116,6 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
     cl_copy_dyn(cx->fb, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2));
     return true;
   case MOP_BytesLit:
-  case MOP_ListConst:
   case MOP_ListConstView:
     return const_data(cx, inst);
   case MOP_OptViewAt:
