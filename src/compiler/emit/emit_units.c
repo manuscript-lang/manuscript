@@ -59,6 +59,31 @@ static void append_declaration(MsStrBuild *out, MsSpan header) {
   ms_strbuild_append_byte(out, '\n');
 }
 
+/* Appends `define available_externally` of an inlinable `internal` glue function so other codegen units can
+ * inline it without emitting duplicate object code. */
+static void append_available_externally(MsStrBuild *out, MsSpan header, MsSpan rest) {
+  const MsSpan keyword = ms_span_of_text(define_prefix);
+  const MsSpan internal = ms_span_of_text(internal_prefix);
+  MsSpan after = ms_span_of(header.ptr + keyword.len, header.len - keyword.len);
+  if (ms_span_starts_with(after, internal)) {
+    after = ms_span_of(after.ptr + internal.len, after.len - internal.len);
+  }
+  ms_strbuild_append_text(out, "define available_externally ");
+  ms_strbuild_append(out, after);
+  ms_strbuild_append(out, rest);
+}
+
+static bool header_is_inlinable_internal(MsSpan header) {
+  const MsSpan keyword = ms_span_of_text(define_prefix);
+  const MsSpan internal = ms_span_of_text(internal_prefix);
+  if (!ms_span_starts_with(header, keyword)) {
+    return false;
+  }
+  const MsSpan after = ms_span_of(header.ptr + keyword.len, header.len - keyword.len);
+  size_t at = 0;
+  return ms_span_starts_with(after, internal) && !ms_span_find(after, ms_span_of_text(" noinline"), &at);
+}
+
 uint32_t emit_split_functions(MsSpan whole, size_t first, const EmitFuncSpan *spans, uint32_t nfuncs, uint32_t wanted,
                               MsStrBuild *outs) {
   size_t total = 0;
@@ -95,9 +120,13 @@ uint32_t emit_split_functions(MsSpan whole, size_t first, const EmitFuncSpan *sp
       continue;
     }
     const MsSpan header = header_of(text);
+    const MsSpan rest = ms_span_of(text.ptr + header.len, text.len - header.len);
+    const bool share_body = header_is_inlinable_internal(header);
     for (uint32_t unit = 0; unit < count; unit++) {
       if (unit == unit_of[index]) {
-        append_definition(&outs[unit], header, ms_span_of(text.ptr + header.len, text.len - header.len));
+        append_definition(&outs[unit], header, rest);
+      } else if (share_body) {
+        append_available_externally(&outs[unit], header, rest);
       } else {
         append_declaration(&outs[unit], header);
       }

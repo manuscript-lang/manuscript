@@ -86,6 +86,21 @@ Callgrind, 200k records with a `String` field, 1000 distinct keys, `sorted` incl
 
 The suite under callgrind: no program slower; `objgraph` 9.5% fewer instructions.
 
+### Change: small acyclic drop and clone glue is inlinable across codegen units
+
+Every MIR-generated drop/clone glue function (`ms.glue.mir.*`) was emitted with `noinline`, and `emit_units.c` placed all glue functions in the last codegen unit so earlier units only saw `declare` stubs. Small acyclic glue functions (`blocks <= 12`, `insts <= 64`, no self-call or cycle) now omit `noinline` and are emitted as `available_externally` in other codegen units. Min of 5 runs on `9b448940`, microseconds, against `rustc -O`, plus Callgrind total instructions across the 16 cases (`4,615.0 M` to `4,083.7 M`, -11.5%):
+
+| case | before | after | rust | callgrind before | callgrind after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| result-records | 69,062 | 12,217 | 9,781 | 364.0 M | 125.0 M (-65.7%) |
+| optional-records | 78,521 | 25,136 | 8,748 | 406.3 M | 222.6 M (-45.2%) |
+| nested-generics | 39,833 | 32,563 | 143,162 | 168.9 M | 153.3 M (-9.2%) |
+| generic-stack | 111,155 | 100,999 | 79,057 | 136.4 M | 108.3 M (-20.6%) |
+| sort-records | 61,202 | 55,725 | 78,959 | 245.0 M | 225.5 M (-8.0%) |
+| deque-records | 79,350 | 76,926 | 48,036 | 213.5 M | 204.2 M (-4.4%) |
+
 ### Open gaps
 
-- `optional-records` (12x), `result-records` (12x), `generic-stack` (1.7x) and `deque-records` (2.6x) are slower than the 2026-11-12 table; under investigation.
+- `optional-records` (2.87x) still calls `msrt_string_clone` 3.75M times (86.25M of 222.6M instructions) on a static string literal inside `Event`; an inline tag check for inline/static strings would avoid the runtime call.
+- `deque-records` (1.60x) and `pq-records` (1.40x).
+
