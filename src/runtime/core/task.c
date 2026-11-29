@@ -480,7 +480,7 @@ bool ms_task_read_limit_passed(void) { return ms_task_running()->read_limit <= m
 void ms_task_limit_current_at(int64_t at_ns) {
   MsTask *const task = ms_task_running();
   task->kill_at = MS_NO_DEADLINE;
-  if (at_ns >= 0) {
+  if (at_ns >= 0 && at_ns != MS_NO_DEADLINE) { /* a limit at the end of time never fires: no timer */
     ms_park_arm_kill(ms_sched(), task, at_ns);
   }
 }
