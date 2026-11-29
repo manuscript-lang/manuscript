@@ -7,6 +7,7 @@
 typedef struct MsFinding {
   MsSpan id, tier, entity, location;
   MsSpans changes;
+  MsSpans said; /* each change as a plain sentence for text reports; a line break separates was/now lines */
   size_t reach;
   int64_t score;
   MsSpans terms, evidence;

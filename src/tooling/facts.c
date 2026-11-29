@@ -65,7 +65,7 @@ static void sort_spans(MsSpans *list) {
   ms_sort((uint8_t *)list->ptr, list->len, sizeof(MsSpan), ms_sort_compare_spans, NULL);
 }
 
-/* `E` of a function type whose result is `Result[T, E]`, or empty. */
+/* `E` of a function type whose result is `Result[T, E]` (`Error` for `T!`), or empty. */
 static MsSpan error_type(MsSpan signature) {
   if (!ms_span_starts_with_text(signature, "fn(")) {
     return (MsSpan){0};
@@ -81,6 +81,9 @@ static MsSpan error_type(MsSpan signature) {
   MsSpan result = ms_span_of(params + end, length - end);
   while (result.len > 0 && result.ptr[0] == ' ') {
     result = ms_span_of(result.ptr + 1, result.len - 1);
+  }
+  if (depth == 0 && result.len > 0 && result.ptr[result.len - 1] == '!') {
+    return ms_span_of_text("Error"); /* `T!` is how the checker shows `Result[T, Error]` */
   }
   if (depth != 0 || !ms_span_starts_with_text(result, "Result[")) {
     return (MsSpan){0};

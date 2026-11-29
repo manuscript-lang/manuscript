@@ -53,6 +53,29 @@ static void write_children(const MsViewNodes *kids, MsStrBuild *out, MsSpan pref
   }
 }
 
+const char *ms_view_guide(MsSpan view) {
+  static const char *const guides[][2] = {
+      {"calls", "who each function calls; uses: lists standard and built-in calls"},
+      {"effects", "where each function's effects come from"},
+      {"errors", "functions that can fail, and where ? passes errors up"},
+      {"modules", "what each module imports"},
+      {"flow", "the steps of one function, in order"},
+      {"scope", "where one function closes its resources, and its exits"},
+      {"tasks", "the tasks one function starts, and the work each does"},
+      {"overview", "modules, their effects, and how many calls cross between them"},
+      {"types", "types, with the project types their fields and cases hold"},
+      {"class", "types, with the project types their fields and cases hold"},
+      {"ownership", "how each function takes its parameters (borrow, copy, move or var) and returns its result"},
+      {"mutability", "how each function takes its parameters (borrow, copy, move or var) and returns its result"},
+  };
+  for (size_t i = 0; i < sizeof guides / sizeof guides[0]; i++) {
+    if (is(view, guides[i][0])) {
+      return guides[i][1];
+    }
+  }
+  return NULL;
+}
+
 void ms_view_ascii(const MsViewNode *root, MsStrBuild *out) {
   ms_strbuild_append(out, root->label);
   ms_strbuild_append_text(out, "\n");

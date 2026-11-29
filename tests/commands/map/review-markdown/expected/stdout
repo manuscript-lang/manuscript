@@ -1,37 +1,34 @@
-# Manuscript review report (format 2)
+# Project map
 
-- input: project (no diff)
-- result: 2 modules, 7 entities, 1 exported, 1 test, 0 resource scopes
+2 modules, 7 declarations, 1 exported, 1 test, 0 resource scopes.
 
-## 1. PUBLIC SURFACE
+## Public surface
 
-| ENTITY | KIND | WHERE | TYPE |
+| NAME | KIND | WHERE | TYPE |
 | --- | --- | --- | --- |
 | parse_total | fn | src/shapes.ms:20 | fn(List[String]) Int |
 
-## 2. ENTRY POINTS
+## Entry points
 
-| ENTITY | KIND | WHERE | EFFECTS |
+| NAME | KIND | WHERE | EFFECTS |
 | --- | --- | --- | --- |
 | main | fn | src/main.ms:7 | std.console.write |
 | main total | test | src/main.ms:13 | none |
 
-## 3. ERROR TYPES
+## Error types
 
 | TYPE | FUNCTIONS |
 | --- | --- |
 | Failure | 1 |
 
-## 4. DEPENDENCIES
+## Dependencies
 
 - src/main.ms imports ./shapes.ms, @std/test/test.ms
-- src/shapes.ms imports none
+- src/shapes.ms imports nothing
 
-Nothing to report in RESOURCES.
+None found: resources.
 
-## 5. READING THIS REPORT
+Static analysis of checked source; tests were not run. To review a change, pipe a diff in:
+`git diff --no-renames | ms map <project> --view review --diff -`
 
-- Static analysis of checked source; tests are not run.
-- Pass a unified diff with --diff to rank what a change affects.
-
-digest sha256:43b4c0980a16e27a2c28468526a235b91556838b1d05e2b93cef18868e960732
+digest sha256:4b69205a252b8a0967130d3c2e3cbd3dd662b1135fe1f50525b369855fe09e23

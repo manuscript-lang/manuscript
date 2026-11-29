@@ -1,1 +1,2 @@
+OWNERSHIP VIEW: how each function takes its parameters (borrow, copy, move or var) and returns its result
 none: no function takes a var parameter or closes a resource; --entity <name> shows one function

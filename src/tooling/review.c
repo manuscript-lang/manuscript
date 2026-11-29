@@ -30,8 +30,9 @@ typedef struct Scorer {
   int64_t by_tier[5];
 } Scorer;
 
-static void add(Scorer *s, const char *tier, MsSpan change, const char *term, int64_t weight) {
+static void add(Scorer *s, const char *tier, MsSpan change, MsSpan said, const char *term, int64_t weight) {
   ms_spans_push(s->arena, &s->finding.changes, change);
+  ms_spans_push(s->arena, &s->finding.said, said);
   ms_spans_push(s->arena, &s->finding.terms, ms_message_format(s->arena, "%s +%z", term, (size_t)weight));
   s->by_tier[tier_rank(text(tier))] += weight;
   s->finding.score += weight;
@@ -67,34 +68,58 @@ static MsSpan visibility(bool exported) {
   return text(exported ? "exported" : "private");
 }
 
+static MsSpan was_now(MsArena *arena, const char *what, MsSpan before, MsSpan after) {
+  return ms_message_format(arena, "%s\nwas  %S\nnow  %S", what, before, after);
+}
+
+static MsSpan permits_said(MsArena *arena, const MsSpans *permits) {
+  return ms_message_format(arena, "Now allowed to use %S (a new allow_effect line).", ms_spans_joined(arena, permits, ", "));
+}
+
+static MsSpan reaches_said(MsArena *arena, const MsSpans *reach) {
+  return ms_message_format(arena, "Can now reach %S.", ms_spans_joined(arena, reach, ", "));
+}
+
 static void compare(Scorer *s, const MsFact *h, const MsFact *b) {
   MsArena *arena = s->arena;
   if (h->exported != b->exported) {
-    add(s, "CONTRACT", ms_message_format(arena, "visibility: %S -> %S", visibility(b->exported), visibility(h->exported)), "contract", 8);
+    add(s, "CONTRACT", ms_message_format(arena, "visibility: %S -> %S", visibility(b->exported), visibility(h->exported)),
+        text(h->exported ? "Now exported: other modules can call it." : "No longer exported: other modules lose it."), "contract", 8);
   }
   if (!ms_span_equal(h->ty, b->ty)) {
     if (h->exported) {
-      add(s, "CONTRACT", ms_message_format(arena, "type: %S -> %S", b->ty, h->ty), "contract", 8);
+      add(s, "CONTRACT", ms_message_format(arena, "type: %S -> %S", b->ty, h->ty), was_now(arena, "Public signature changed:", b->ty, h->ty),
+          "contract", 8);
     } else {
-      add(s, "INTERNAL", ms_message_format(arena, "private type: %S -> %S", b->ty, h->ty), "signature", 1);
+      add(s, "INTERNAL", ms_message_format(arena, "private type: %S -> %S", b->ty, h->ty),
+          was_now(arena, "Private signature changed:", b->ty, h->ty), "signature", 1);
     }
   }
   const MsSpans permits = added(arena, &h->permits, &b->permits);
   if (permits.len > 0) {
-    add(s, "EFFECT+", ms_message_format(arena, "permits: + %S", ms_spans_joined(arena, &permits, ", ")), "effect_permit", 7);
+    add(s, "EFFECT+", ms_message_format(arena, "permits: + %S", ms_spans_joined(arena, &permits, ", ")), permits_said(arena, &permits),
+        "effect_permit", 7);
   }
   const MsSpans reach = added(arena, &h->reach, &b->reach);
   if (reach.len > 0) {
-    add(s, "EFFECT+", ms_message_format(arena, "reaches: + %S", ms_spans_joined(arena, &reach, ", ")), "effect_reach", 6);
+    add(s, "EFFECT+", ms_message_format(arena, "reaches: + %S", ms_spans_joined(arena, &reach, ", ")), reaches_said(arena, &reach),
+        "effect_reach", 6);
   }
   if (!ms_span_equal(h->error, b->error)) {
-    add(s, "ERROR", ms_message_format(arena, "error type: %S -> %S", or_none(b->error), or_none(h->error)), "error_flow", 5);
+    add(s, "ERROR", ms_message_format(arena, "error type: %S -> %S", or_none(b->error), or_none(h->error)),
+        b->error.len == 0   ? ms_message_format(arena, "Can now fail with %S.", h->error)
+        : h->error.len == 0 ? ms_message_format(arena, "Can no longer fail (it failed with %S).", b->error)
+                            : ms_message_format(arena, "Now fails with %S instead of %S.", h->error, b->error),
+        "error_flow", 5);
   }
   if (h->tries != b->tries) {
-    add(s, "ERROR", ms_message_format(arena, "try sites: %z -> %z", b->tries, h->tries), "error_flow", 5);
+    add(s, "ERROR", ms_message_format(arena, "try sites: %z -> %z", b->tries, h->tries),
+        ms_message_format(arena, "Passes errors up with ? in %z %s (was %z).", h->tries, h->tries == 1 ? "place" : "places", b->tries),
+        "error_flow", 5);
   }
   if (h->scopes != b->scopes) {
-    add(s, "RESOURCE", ms_message_format(arena, "resource scopes: %z -> %z", b->scopes, h->scopes), "resource", 4);
+    add(s, "RESOURCE", ms_message_format(arena, "resource scopes: %z -> %z", b->scopes, h->scopes),
+        ms_message_format(arena, "Resources it closes: %z, was %z.", h->scopes, b->scopes), "resource", 4);
   }
 }
 
@@ -150,7 +175,7 @@ static MsSpan effect_path(MsArena *arena, const MsFact *start, const MsSpans *ga
       break;
     }
   }
-  return ms_message_format(arena, "path: %S", ms_spans_joined(arena, &path, " -> "));
+  return ms_spans_joined(arena, &path, " -> ");
 }
 
 /* Returns whether the change is scored (it has changes and a score above the `added` or `removed` base of 1). */
@@ -162,20 +187,24 @@ static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *
   s.finding.entity = subject->name;
   s.finding.location = ms_message_format(arena, "%S:%z", subject->file, subject->line);
   if (h != NULL && b == NULL && base_checked) {
-    add(&s, "INTERNAL", text("added"), "added", 1);
+    add(&s, "INTERNAL", text("added"), text("New."), "added", 1);
     if (h->permits.len > 0) {
-      add(&s, "EFFECT+", ms_message_format(arena, "permits: + %S", ms_spans_joined(arena, &h->permits, ", ")), "effect_permit", 7);
+      add(&s, "EFFECT+", ms_message_format(arena, "permits: + %S", ms_spans_joined(arena, &h->permits, ", ")),
+          permits_said(arena, &h->permits), "effect_permit", 7);
     }
     if (h->reach.len > 0) {
-      add(&s, "EFFECT+", ms_message_format(arena, "reaches: + %S", ms_spans_joined(arena, &h->reach, ", ")), "effect_reach", 6);
+      add(&s, "EFFECT+", ms_message_format(arena, "reaches: + %S", ms_spans_joined(arena, &h->reach, ", ")),
+          reaches_said(arena, &h->reach), "effect_reach", 6);
     }
     if (h->exported) {
-      add(&s, "CONTRACT", ms_message_format(arena, "added exported %S", h->kind), "contract", 8);
+      add(&s, "CONTRACT", ms_message_format(arena, "added exported %S", h->kind), text("It is exported, so other modules can call it."),
+          "contract", 8);
     }
   } else if (h == NULL && b != NULL) {
-    add(&s, "INTERNAL", text("removed"), "removed", 1);
+    add(&s, "INTERNAL", text("removed"), text("Removed."), "removed", 1);
     if (b->exported) {
-      add(&s, "CONTRACT", ms_message_format(arena, "removed exported %S", b->kind), "contract", 8);
+      add(&s, "CONTRACT", ms_message_format(arena, "removed exported %S", b->kind), text("It was exported, so callers in other modules break."),
+          "contract", 8);
     }
   } else if (h != NULL && b != NULL) {
     compare(&s, h, b);
@@ -187,7 +216,14 @@ static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *
   }
   const MsSpans reach = b != NULL ? added(arena, &h->reach, &b->reach) : h->reach;
   if (reach.len > 0 && (b != NULL || base_checked)) {
-    ms_spans_push(arena, &s.finding.evidence, effect_path(arena, h, &reach, head));
+    const MsSpan path = effect_path(arena, h, &reach, head);
+    ms_spans_push(arena, &s.finding.evidence, ms_message_format(arena, "path: %S", path));
+    for (size_t i = 0; i < s.finding.changes.len; i++) {
+      if (ms_span_starts_with_text(s.finding.changes.ptr[i], "reaches: ")) {
+        s.finding.said.ptr[i] = ms_message_format(arena, "Can now reach %S, through %S.",
+                                                  ms_spans_joined(arena, &reach, ", "), path);
+      }
+    }
   }
   const bool scored = s.finding.changes.len > 0 && s.finding.score > 1;
   s.finding.tier = tier_of(&s);
@@ -289,6 +325,7 @@ MsFindings ms_compare_facts(MsArena *arena, const MsFactModel *base, const MsFac
     }
     if (f.changes.len == 0 && ms_spans_contains(&touched, key)) {
       ms_spans_push(arena, &f.changes, text("body changed"));
+      ms_spans_push(arena, &f.said, text("Only its body changed."));
     }
     if (f.changes.len == 0) {
       continue;

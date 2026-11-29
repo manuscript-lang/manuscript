@@ -2,7 +2,7 @@
   "format": 2,
   "mode": "project",
   "input": "project (no diff)",
-  "result": "2 modules, 7 entities, 1 exported, 1 test, 0 resource scopes",
+  "result": "2 modules, 7 declarations, 1 exported, 1 test, 0 resource scopes",
   "base_checked": null,
   "sections": [
     {
@@ -80,7 +80,7 @@
       "title": "DEPENDENCIES",
       "lines": [
         "src/main.ms imports ./shapes.ms, @std/test/test.ms",
-        "src/shapes.ms imports none"
+        "src/shapes.ms imports nothing"
       ]
     },
     {
@@ -92,5 +92,5 @@
     }
   ],
   "findings": [],
-  "digest": "sha256:43b4c0980a16e27a2c28468526a235b91556838b1d05e2b93cef18868e960732"
+  "digest": "sha256:4b69205a252b8a0967130d3c2e3cbd3dd662b1135fe1f50525b369855fe09e23"
 }

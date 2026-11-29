@@ -1,33 +1,24 @@
-# Manuscript review report (format 2)
+# Review of a change
 
-- input: diff (1 file, 1 source, +6 -1)
-- result: 2 need attention (2 effect), 0 internal
+1 file changed (+6 -1 lines). 2 changes need a look; 0 are only internal.
 
-## 1. LOOK HERE FIRST
+## Look here first
 
-| # | TIER | ENTITY | REACH | WHERE | SCORE | CHANGE |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | EFFECT+ | parse_total | 2 | src/shapes.ms:20 | 13 | reaches: + std.console.write |
-| 2 | EFFECT+ | perimeter | 3 | src/shapes.ms:28 | 11 | added; reaches: + std.console.write |
+### 1. `parse_total` (new effect)
 
-## 2. EVIDENCE
+src/shapes.ms:20
 
-| # | DETAIL |
-| --- | --- |
-| 1 | path: parse_total -> perimeter -> @std/core.ms::print \| score: effect_reach +6, reach(2) +4, exported +3 |
-| 2 | path: perimeter -> @std/core.ms::print \| score: added +1, effect_reach +6, reach(3) +4 |
+- Can now reach std.console.write, through parse_total -> perimeter -> @std/core.ms::print.
+- 2 functions call it, directly or through other calls.
 
-## 3. EFFECTS
+### 2. `perimeter` (new effect)
 
-- parse_total reaches: + std.console.write
-- perimeter reaches: + std.console.write
+src/shapes.ms:28
 
-Nothing to report in ERROR FLOW, RESOURCES, DEPENDENCIES, INTERNAL.
+- New.
+- Can now reach std.console.write, through perimeter -> @std/core.ms::print.
+- 3 functions call it, directly or through other calls.
 
-## 4. READING THIS REPORT
+Static analysis of checked source; tests were not run. Add `--explain <n>` for the evidence and callers behind change n.
 
-- Static analysis of checked source; tests are not run.
-- INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.
-- Use --explain <number|id> for one finding's evidence, callers and diagram.
-
-digest sha256:8a9992c07a06273eedbdca16706554f31e12a6344605eed3f4dfe593c4aa8258
+digest sha256:3bc7cb91ac6fa22eed16b6bafec76051ca348f9428d35ac97bcd7edf735508be

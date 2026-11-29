@@ -120,25 +120,25 @@ ms map --view review ms.toml --diff change.patch --format markdown
 ms map --view review ms.toml --diff change.patch --explain 1
 ```
 
-`ms map --view review` prints where a reader should look. Every line is a fixed template filled with facts from the checked program, so equal inputs print equal bytes (no timestamps, absolute paths, or width dependence). Text output folds the summary counts into the `result` line, prints wide columns last, and names empty sections on one line instead of printing them; `--json` keeps every section, including `SUMMARY`, in its fixed order.
+`ms map --view review` prints where a reader should look. Every line is a fixed template filled with facts from the checked program, so equal inputs print equal bytes (no timestamps, absolute paths, or width dependence). Text output is written for people: a review of a change lists each finding with a sentence per change (a changed signature shows `was` and `now` lines) and how many functions call it, and the project map prints its sections as tables, naming empty ones on one line. `--json` keeps every section, including `SUMMARY`, in its fixed order.
 
 - Without `--diff`: the project map of public surface, entry points with effects, error types in signatures, resource scopes, and imports.
 - With `--diff`: compares the checked program before and after. Pass a unified diff from a file or stdin (`git diff --no-renames` or `diff -u`); `ms` does not run git. The working tree must be the diff's after state. A diff that does not match is rejected with status 2. Renames are unsupported.
 - `--effect <name|pattern>` (with `--diff`) keeps only findings that newly reach or newly permit a matching effect (`std.net.*`, `*.write`). A finding that adds an `allow_effect` line prints `permits: + NAME` and ranks above `reaches: + NAME`, because a widened permission lets later code reach more without another review row.
-- `--explain <n|id>` (with `--diff`) prints one finding: id, tier, location, score terms, evidence, direct callers, and the diagram command for its flow. `n` is the number under LOOK HERE FIRST; a full id or unambiguous entity name also works. Removed entities and declarations without a callable body have no current flow.
+- `--explain <n|id>` (with `--diff`) prints one finding: id, tier, location, score terms, evidence, direct callers, and the diagram command for its flow. `n` is the number under Look here first; a full id or unambiguous entity name also works. Removed entities and declarations without a callable body have no current flow.
 - `--format ascii|markdown` picks the rendering. Text tables show five rows per section unless `--all`; `--json` includes every row and finding. Report format 2 includes `base_checked` (`null` for a project map) and a `number` on each finding (`null` for INTERNAL).
 - `--explain <n|id> --json` emits `finding`, structured `callers`, and a `diagram` request with `view` and `entity`, or `null` when no current flow exists. Pass that entity ID directly to `ms map --entity`.
 - If the before state does not check, the report says so and lists only touched entities. If the current tree fails checking, it prints diagnostics and exits 1.
 
-Entities match by file, kind, and name, so formatting and in-file moves are not changes. Tiers:
+Entities match by file, kind, and name, so formatting and in-file moves are not changes. Tiers (JSON name, then the words text uses):
 
-| Tier | Meaning |
-| --- | --- |
-| `CONTRACT` | Exported signature or visibility change, exported entity added or removed |
-| `EFFECT+` | A newly reached declared effect, with the call path to where it enters |
-| `ERROR` | Different `Result` error type or number of `try` sites |
-| `RESOURCE` | Different number of resource scopes |
-| `INTERNAL` | Body changed without affecting any tier |
+| Tier | Text | Meaning |
+| --- | --- | --- |
+| `CONTRACT` | contract change | Exported signature or visibility change, exported entity added or removed |
+| `EFFECT+` | new effect | A newly reached declared effect, with the call path to where it enters |
+| `ERROR` | error handling | Different `Result` error type or number of `?` sites |
+| `RESOURCE` | resources | Different number of resource scopes |
+| `INTERNAL` | internal only | Body changed without affecting any tier |
 
 Reach is the number of entities that transitively call the changed one; the score is the sum of the listed terms. Only newly reached declared effects rank.
 

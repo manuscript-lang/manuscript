@@ -1,22 +1,11 @@
-EXPLAIN #1 parse_total
-report format 2
+  1. parse_total  (new effect)  src/shapes.ms:20
+     Can now reach std.console.write, through parse_total -> perimeter -> @std/core.ms::print.
+     2 functions call it, directly or through other calls.
 
-id       src/shapes.ms#fn#parse_total
-tier     EFFECT+
-where    src/shapes.ms:20
-reach    2
-score    13
+WHY IT RANKS HERE
+  score 13: effect_reach +6, reach(2) +4, exported +3
 
-WHY
-  change   reaches: + std.console.write
-  term     effect_reach +6
-  term     reach(2) +4
-  term     exported +3
-
-EVIDENCE
-  path: parse_total -> perimeter -> @std/core.ms::print
-
-CALLERS
+CALLED BY
   main  src/main.ms:7
   main total  src/main.ms:13
 

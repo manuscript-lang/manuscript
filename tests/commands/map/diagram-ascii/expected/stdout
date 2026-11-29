@@ -1,4 +1,4 @@
-CALLS VIEW
+CALLS VIEW: who each function calls; uses: lists standard and built-in calls
 |- main  [fn] src/main.ms:7
 |  |- parse_total  [fn] src/shapes.ms:20
 |  |  |- area  [fn] src/shapes.ms:9

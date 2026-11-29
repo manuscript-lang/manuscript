@@ -32,8 +32,24 @@ static void render_view(MsArena *arena, const MsFactModel *model, const MsInvoca
     if (generic || !ms_view_mermaid_custom(arena, model, view, invocation->entity, depth, text)) {
       ms_view_mermaid(tree, text);
     }
-  } else if (generic || !ms_view_ascii_custom(arena, model, view, invocation->entity, depth, text)) {
-    ms_view_ascii(tree, text);
+  } else {
+    /* The header names the view and says what it shows; it replaces the generic tree's root line. */
+    const char *guide = ms_view_guide(view);
+    ms_strbuild_append(text, ms_message_format(arena, "%S%s%s\n", tree->label, guide == NULL ? "" : ": ", guide == NULL ? "" : guide));
+    MsStrBuild body = ms_strbuild_new();
+    MsSpan rest = {0};
+    if (generic || !ms_view_ascii_custom(arena, model, view, invocation->entity, depth, &body)) {
+      ms_view_ascii(tree, &body);
+      rest = ms_strbuild_span(&body);
+      while (rest.len > 0 && rest.ptr[0] != '\n') {
+        rest = ms_span_of(rest.ptr + 1, rest.len - 1);
+      }
+      rest = rest.len > 0 ? ms_span_of(rest.ptr + 1, rest.len - 1) : rest;
+    } else {
+      rest = ms_strbuild_span(&body);
+    }
+    ms_strbuild_append(text, rest);
+    ms_strbuild_free(&body);
   }
 }
 

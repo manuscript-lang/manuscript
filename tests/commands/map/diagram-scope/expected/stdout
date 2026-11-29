@@ -1,3 +1,3 @@
-SCOPE VIEW
+SCOPE VIEW: where one function closes its resources, and its exits
 `- parse_total  [fn] src/shapes.ms:20
    `- none

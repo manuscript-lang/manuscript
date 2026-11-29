@@ -15,10 +15,6 @@ static MsSpan upper(MsArena *arena, MsSpan word) {
   return ms_span_of(copy, word.len);
 }
 
-static MsSpan or_none(MsSpan value) {
-  return value.len == 0 ? text("none") : value;
-}
-
 static MsViewNode *kid(MsArena *arena, MsViewNode *parent, MsViewNode *child) {
   ms_view_nodes_push(arena, &parent->kids, child);
   return child;
@@ -139,7 +135,9 @@ static MsSpan expander_label(Expander *x, const MsFact *f) {
     return ms_message_format(x->arena, "%S  effects: %S", f->name, ms_effects_joined(x->arena, &f->effects));
   }
   if (is(x->view, "errors")) {
-    return ms_message_format(x->arena, "%S  error: %S, try sites: %z", f->name, or_none(f->error), f->tries);
+    const MsSpan fails = f->error.len == 0 ? text("") : ms_message_format(x->arena, "  can fail with %S", f->error);
+    return ms_message_format(x->arena, "%S%S%S", f->name, fails,
+                             f->tries == 0 ? text("") : ms_message_format(x->arena, "  passes errors up with ? in %z %s", f->tries, f->tries == 1 ? "place" : "places"));
   }
   return ms_message_format(x->arena, "%S  [%S] %S:%z", f->name, f->kind, f->file, f->line);
 }

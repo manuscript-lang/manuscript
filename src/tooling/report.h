@@ -18,6 +18,11 @@ typedef struct MsSection {
 } MsSection;
 MS_AVEC(MsSections, ms_sections, MsSection)
 
+typedef struct MsReviewOptions {
+  bool all;
+  MsSpan effect;
+} MsReviewOptions;
+
 typedef struct MsReport {
   MsSpan mode, input, result;
   MsSections sections;
@@ -25,18 +30,21 @@ typedef struct MsReport {
   MsFindings findings;
   bool has_base; /* diff mode: `base_checked` is present */
   bool base_checked;
+  MsReviewOptions options;
+  MsDiffInput diff; /* diff mode: the counts of the change */
 } MsReport;
-
-typedef struct MsReviewOptions {
-  bool all;
-  MsSpan effect;
-} MsReviewOptions;
 
 MsReport ms_project_report(MsArena *arena, const MsFactModel *head, MsReviewOptions options);
 
 /* The report of a change: head facts, base facts and the input. */
 MsReport ms_diff_report(MsArena *arena, const MsFactModel *base, const MsFactModel *head, const MsDiffInput *input,
                         MsReviewOptions options);
+
+/* The text report people read, as plain text or Markdown; the digest is the SHA-256 of the plain text. */
+void ms_report_text(MsArena *arena, const MsReport *report, bool markdown, MsStrBuild *out);
+
+/* One finding as the text report prints it: name, kind of change, location, a sentence per change, and its callers' count. */
+void ms_report_finding_text(MsArena *arena, MsStrBuild *out, const MsFinding *f, size_t number);
 
 /* One finding in full, or its JSON document. False leaves the reason in `error`. */
 bool ms_review_explain(MsArena *arena, const MsFindings *findings, const MsFactModel *head, MsSpan selector, MsStrBuild *out,
