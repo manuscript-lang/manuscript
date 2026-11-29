@@ -119,6 +119,8 @@ static void flow(const Index *ix, MsStrBuild *out, const MsViewNodes *nodes) {
     ms_strbuild_append_i64(out, entity_index(ix, n->reference));
     ms_strbuild_append_byte(out, ',');
     flow(ix, out, &n->kids);
+    ms_strbuild_append_byte(out, ',');
+    ms_strbuild_append_i64(out, (int64_t)n->line);
     ms_strbuild_append_byte(out, ']');
   }
   ms_strbuild_append_byte(out, ']');
