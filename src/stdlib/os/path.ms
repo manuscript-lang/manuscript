@@ -191,7 +191,7 @@ fn trim_end_slashes(text String) String {
 		return text.view(0, text.length() - 1).clone()
 	}
 
-	data := text.to_bytes()
+	data := text.view_bytes()
 	var end = data.length()
 	while end > 0 and data.get_or(
 		end - 1,
@@ -207,7 +207,7 @@ fn trim_start_slashes(text String) String {
 		return text.view(1, text.length()).clone()
 	}
 
-	data := text.to_bytes()
+	data := text.view_bytes()
 	var start = 0
 	count := data.length()
 	while start < count and data.get_or(
@@ -263,7 +263,7 @@ fn is_device(text String) Bool {
 // The `//server/share` root of a slash-normalized UNC path, or empty when the text is
 // not one.
 fn unc_root(text String) String {
-	data := text.to_bytes()
+	data := text.view_bytes()
 	count := data.length()
 	var start = 2
 
@@ -507,8 +507,8 @@ fn parse_in(windows Bool, original String) PathParts {
 // `original` with backslashes read as slashes (the same positions).
 fn parse_core(windows Bool, text, original String) PathParts {
 	root_len := root_of(windows, text).length()
-	data := text.to_bytes()
-	source := original.to_bytes()
+	data := text.view_bytes()
+	source := original.view_bytes()
 	var end = data.length()
 	while end > 0 and data.get_or(
 		end - 1,

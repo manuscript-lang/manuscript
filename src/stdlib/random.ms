@@ -55,7 +55,7 @@ export fn ulid() String! {
 	raw.append_bytes(noise)
 
 	// 128 bits behind two zero bits make exactly 26 five-bit digits.
-	alphabet := "0123456789ABCDEFGHJKMNPQRSTVWXYZ".to_bytes()
+	alphabet := "0123456789ABCDEFGHJKMNPQRSTVWXYZ".view_bytes()
 	packed := raw.build()
 	var out = BytesBuilder()
 	var pending = 0

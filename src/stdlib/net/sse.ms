@@ -173,9 +173,7 @@ fn var Decoder.apply_other(line String) Void {
 
 // An ID containing NUL is ignored, so it neither replaces nor clears the last ID.
 fn var Decoder.identify(value String) Void {
-	if value.to_bytes().contains(
-		"\u{0}".to_bytes()
-	) { return }
+	if value.contains("\u{0}") { return }
 
 	self.last_id = value.clone()
 }

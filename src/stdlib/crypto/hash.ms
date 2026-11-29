@@ -250,7 +250,7 @@ fn MapHash.hash(data Bytes) UInt64 {
 
 // Hashes a string's UTF-8 bytes with this seed.
 fn MapHash.hash_string(text String) UInt64 {
-	return self.hash(text.to_bytes())
+	return self.hash(text.view_bytes())
 }
 
 // Returns an unpredictable seed from the operating system.
