@@ -426,6 +426,21 @@ MS_NODISCARD static bool value_arm_inner(Parser *p, MsArm *a) {
                                "body in braces, 'pattern => { ... }'"));
     return false;
   }
+  if (parse_kind(p) == MS_T_If) {
+    /* `pattern => if c { a } else { b }`: the value is the conditional expression; an `if` without `else` is a
+     * statement, parsed below. */
+    const size_t start = p->at;
+    Checkpoint checkpoint = parse_checkpoint_take(p);
+    p->inline_statement = true;
+    MsExpr *value = NULL;
+    if (parse_expression(p, 0, &value) && parse_end(p)) {
+      p->inline_statement = false;
+      a->value = value;
+      return true;
+    }
+    parse_checkpoint_restore(p, &checkpoint);
+    p->at = start;
+  }
   bool indented = parse_take(p, MS_T_BlockOpen);
   if (indented) {
     parse_newlines(p);
