@@ -207,7 +207,7 @@ void fn_locals_restore(LowerFn *fn, const LowerFnLocals *saved);
 LowerOuterEnv fn_env_capture(const LowerFn *fn);
 void fn_env_install(LowerFn *fn, const LowerOuterEnv *env);
 
-#define fn_fail(fn, ...) ((fn)->failed = true, lower_fail((fn)->cx, __VA_ARGS__))
+#define fn_fail(fn, ...) ((fn)->failed ? false : ((fn)->failed = true, lower_fail((fn)->cx, __VA_ARGS__)))
 #define fn_user_fail(fn, ...) ((fn)->failed = true, lower_user_fail((fn)->cx, __VA_ARGS__))
 
 /* ---- scopes (lower_scope.c) ---- */
