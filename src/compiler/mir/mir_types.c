@@ -165,6 +165,9 @@ static bool needs_drop_in(const MirModule *module, MirTy type, MirTyList *seen);
 static bool fields_need_drop(const MirModule *module, const MirField *fields, uint32_t count,
                              MirTyList *seen) {
   for (uint32_t index = 0; index < count; index++) {
+    if (fields[index].borrowed) {
+      continue;
+    }
     if (needs_drop_in(module, fields[index].ty, seen)) {
       return true;
     }
