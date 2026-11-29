@@ -393,9 +393,9 @@ fn date_compare(text, boundary String) Int {
 	zero := first == end
 	target_zero := boundary == "0"
 	if zero and target_zero { return 0 }
-	if zero { return if target_negative { 1 } else { - 1 } }
-	if target_zero { return if negative { - 1 } else { 1 } }
-	if negative != target_negative { return if negative { - 1 } else { 1 } }
+	if zero { return if target_negative { 1 } else { -1 } }
+	if target_zero { return if negative { -1 } else { 1 } }
+	if negative != target_negative { return if negative { -1 } else { 1 } }
 
 	// Saturation is only a comparison shortcut, not a limit on accepted dates.
 	// An exponent beyond token length + 21 dominates any coefficient offset
@@ -419,10 +419,10 @@ fn date_compare(text, boundary String) Int {
 	order := (
 		before_point
 		- leading_zeros
-		+ (if exponent_negative { - exponent } else { exponent })
+		+ (if exponent_negative { -exponent } else { exponent })
 	)
 	target_order := target.length() - target_first
-	var comparison = if order < target_order { - 1 } else if order > target_order { 1 } else { 0 }
+	var comparison = if order < target_order { -1 } else if order > target_order { 1 } else { 0 }
 
 	if comparison == 0 {
 		var digit_at = target_first
@@ -440,7 +440,7 @@ fn date_compare(text, boundary String) Int {
 			}
 
 			if byte != other {
-				comparison = if byte < other { - 1 } else { 1 }
+				comparison = if byte < other { -1 } else { 1 }
 				break
 			}
 
@@ -453,7 +453,7 @@ fn date_compare(text, boundary String) Int {
 		}
 	}
 
-	return if negative { - comparison } else { comparison }
+	return if negative { -comparison } else { comparison }
 }
 
 fn includes_audience(claim JsonValue, audience String) Bool {

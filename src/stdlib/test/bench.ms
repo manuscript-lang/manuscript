@@ -85,7 +85,7 @@ fn measure[F](operations Int, work fn(var F) Void!, var state F) Void! {
 		/ (count * config.samples * operations).to_float()
 	)
 	sorted := times.sorted(
-		(a, b) => (if a < b { - 1 } else { (if a > b { 1 } else { 0 }) })
+		(a, b) => (if a < b { -1 } else { (if a > b { 1 } else { 0 }) })
 	)
 	n := sorted.length().to_float()
 	mean := sorted.fold(0.0, (total, t) => total + t) / n

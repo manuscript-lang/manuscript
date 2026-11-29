@@ -121,7 +121,7 @@ fn decode(before, after, out String, pairs Int) Result[Void, Error] {
 		samples.add("before", List[Float]())
 		samples.add("after", List[Float]())
 
-		for pair in - 1..pairs {
+		for pair in -1..pairs {
 			for name in (
 				if pair % 2 == 0 {
 					["before", "after"]
@@ -208,7 +208,7 @@ fn json_failure(before, after, out String, pairs Int) Result[Void, Error] {
 			cpu.add(name.clone(), List[Float]())
 		}
 
-		for repeat in - 1..pairs {
+		for repeat in -1..pairs {
 			for name in (
 				if repeat % 2 == 0 {
 					["before", "after"]

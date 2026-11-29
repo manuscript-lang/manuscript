@@ -397,7 +397,7 @@ fn str_expr(var g Gen, depth Int) StrExpr {
 
 	if which <= 2 {
 		b := str_expr(g, depth - 1)
-		chars := if a.chars >= 0 and b.chars >= 0 { a.chars + b.chars } else { - 1 }
+		chars := if a.chars >= 0 and b.chars >= 0 { a.chars + b.chars } else { -1 }
 		return StrExpr(code: f"({a.code} + {b.code})", chars: chars)
 	}
 

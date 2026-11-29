@@ -378,11 +378,11 @@ fn table(title String, rs List[Trial], key fn(Trial) String, label String) Strin
 // Higher pass rate first, then lower cost; trials without a passing run sort last, then
 // input order.
 fn order(a, b Row, ai, bi Int) Int {
-	if a.stats.pass != b.stats.pass { return if a.stats.pass > b.stats.pass { - 1 } else { 1 } }
+	if a.stats.pass != b.stats.pass { return if a.stats.pass > b.stats.pass { -1 } else { 1 } }
 
 	ac := a.stats.cost or 1000000000.0
 	bc := b.stats.cost or 1000000000.0
-	if ac != bc { return if ac < bc { - 1 } else { 1 } }
+	if ac != bc { return if ac < bc { -1 } else { 1 } }
 
 	return ai - bi
 }

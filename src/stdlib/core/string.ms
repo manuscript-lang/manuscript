@@ -490,7 +490,7 @@ fn String.replace_each(pairs Map[String, String]) String {
 
 	// -1 marks a key whose first byte is not located yet; an empty key never is.
 	for key in keys {
-		nexts.append(if key.is_empty() { n } else { - 1 })
+		nexts.append(if key.is_empty() { n } else { -1 })
 	}
 
 	var out = ""

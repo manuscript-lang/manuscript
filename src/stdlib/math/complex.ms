@@ -352,7 +352,7 @@ fn Complex.asin() Complex {
 	// real parts and cancel for large |im|, so evaluate through the lower half
 	// plane, where they add. A +0 imaginary part is on the upper side of the cut,
 	// a -0 part on the lower side.
-	sign := if sign_bit(self.im) { 1.0 } else { - 1.0 }
+	sign := if sign_bit(self.im) { 1.0 } else { -1.0 }
 	z := Complex(re: sign * self.re, im: sign * self.im)
 
 	// Past this magnitude z*z overflows. There the root is -iz to within rounding,

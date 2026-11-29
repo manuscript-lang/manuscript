@@ -161,7 +161,7 @@ export fn use_stats_runtime() Int {
 
 		for archive in list.split(separator) {
 			name := archive.slice(
-				(archive.last_index_of("/") or - 1) + 1,
+				(archive.last_index_of("/") or -1) + 1,
 				archive.length(),
 			)
 

@@ -2860,7 +2860,7 @@ fn digit_value(c, radix Int) Int {
 		value = c - 55
 	}
 
-	return if value < radix { value } else { - 1 }
+	return if value < radix { value } else { -1 }
 }
 
 // The first 8 bytes of `data[at..stop]`, padded with `.` (which sorts before every name
@@ -2888,12 +2888,12 @@ fn compare_tail(table Bytes, row Int, data Bytes, at, size Int) Int {
 	for j in 8..size {
 		left := data.get(at + j).to_int()
 		right := table.get(base + j).to_int()
-		if left != right { return if left < right { - 1 } else { 1 } }
+		if left != right { return if left < right { -1 } else { 1 } }
 	}
 
 	return if size < ENTITY_NAME_WIDTH and table.get(
 		base + size
-	).to_int() != 46 { - 1 } else { 0 }
+	).to_int() != 46 { -1 } else { 0 }
 }
 
 // The table row of the entity called `data[at..stop]`, or -1.
@@ -2902,7 +2902,7 @@ fn find_entity(table, data Bytes, at, stop Int) Int {
 	if size > ENTITY_NAME_WIDTH or size <= 0 { return -1 }
 
 	lead := data.get(at).to_int()
-	letter := if lead >= 97 and lead <= 122 { lead - 71 } else if lead >= 65 and lead <= 90 { lead - 65 } else { - 1 }
+	letter := if lead >= 97 and lead <= 122 { lead - 71 } else if lead >= 65 and lead <= 90 { lead - 65 } else { -1 }
 	if letter < 0 { return -1 }
 
 	key := name_key(data, at, stop)

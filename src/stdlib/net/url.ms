@@ -342,7 +342,7 @@ fn scheme_length(raw Bytes) Int {
 			continue
 		}
 
-		if c == 58 { return if i == 0 { - 1 } else { i } }
+		if c == 58 { return if i == 0 { -1 } else { i } }
 
 		return 0
 	}
@@ -756,7 +756,7 @@ fn resolve_path(base, reference Bytes) Bytes {
 		slash := remaining.index_of_byte(47, 0)
 		more = slash != null
 		element = sub(remaining, 0, slash or remaining.length())
-		remaining = sub(remaining, (slash or - 1) + 1, remaining.length())
+		remaining = sub(remaining, (slash or -1) + 1, remaining.length())
 
 		if dot_count(element) == 1 {
 			first = false
