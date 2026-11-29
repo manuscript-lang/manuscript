@@ -503,7 +503,17 @@ fn var ExprParser.not_expr() TemplateExpr! {
 fn var ExprParser.compare() TemplateExpr! {
 	left := self.filtered()?
 	t := self.peek().clone()
-	is_cmp := (t.kind == "sym" and ["==", "!=", "<", "<=", ">", ">="].contains(t.text))
+	is_cmp := (
+		t.kind == "sym"
+		and (
+			t.text == "=="
+			or t.text == "!="
+			or t.text == "<"
+			or t.text == "<="
+			or t.text == ">"
+			or t.text == ">="
+		)
+	)
 	if not is_cmp { return ok(left) }
 
 	self.at += 1
