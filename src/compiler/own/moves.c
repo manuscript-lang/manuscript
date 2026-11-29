@@ -686,6 +686,9 @@ static bool call_borrows_place(Moves *pass, const MsExpr *value, bool consume_la
         borrowed = value->u.call.args.ptr[arg].value;
       }
     }
+    while (borrowed != NULL && borrowed->kind == MS_E_UNARY && borrowed->op == MS_U_TRY) {
+      borrowed = borrowed->u.bin.left; /* a call's result unwrapped is a temporary too */
+    }
     if (borrowed != NULL && borrowed->kind == MS_E_CALL) {
       return false; /* what the call borrows from is a temporary, which moves into the result (`ok(Token(..))`) */
     }
@@ -734,6 +737,9 @@ static void note_place_view(Moves *pass, const MsStmt *stmt) {
     ms_binding_list_push(&pass->borrowed, stmt->u.bind.pattern->id);
     ms_binding_list_push(&pass->parts, stmt->u.bind.pattern->id);
     return;
+  }
+  if (value->kind == MS_E_MEMBER && ms_facts_use(pass->facts, value->id) == MS_USE_MOVE) {
+    return; /* a field read the lowering moves (`old := self.f; self.f = g`) leaves its record: the name owns it */
   }
   const MsRef *member = value->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, value->id) : NULL;
   const bool parts = stmt->u.bind.pattern->kind != MS_P_NAME && value->kind == MS_E_NAME && ms_facts_use(pass->facts, value->id) != MS_USE_MOVE;
