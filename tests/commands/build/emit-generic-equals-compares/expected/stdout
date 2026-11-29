@@ -1,0 +1,57 @@
+module "main"
+file 0 "src/main.ms"
+file 1 "@std/core.ms"
+extern @msrt_unwinding() -> bool leaf unwinding
+extern @msrt_unwinding_pause() -> void
+extern @msrt_unwinding_resume() -> void
+extern @msrt_io_write_stdout_end(str, str) -> void
+extern @msrt_exit_frees() -> bool leaf
+entry @main.entry
+
+fn @main() -> void !0:0:0 {
+b0:
+  %0: int = iconst 1 !0:10:5
+  %1: int = iconst 2 !0:10:5
+  %2: list<int> = list.lit %0, %1 !0:10:12
+  %3: int = iconst 0 !0:3:5:3
+  br b1(%3) !0:3:5:3
+b1(%4: int):
+  %5: bool = icmp.lt %4, %1 !0:3:5:3
+  br_if %5, b2(), b6() !0:3:5:3
+b2():
+  %6: int = list.get.u %2, %4 !0:3:5:3
+  %7: bool = icmp.eq %6, %1 !0:4:14:3
+  br_if %7, b3(), b5() !0:4:14:3
+b3():
+  drop %2 !0:4:14:3
+  %8: str = str "found" !0:10:25
+  %9: str = str "\n" !0:10:25:1
+  %10: void = call.rt @msrt_io_write_stdout_end (%8, %9) !1:206:5:2
+  %11: bool = call.rt @msrt_unwinding () !1:206:5:2
+  br_if %11, b4(), b7() !1:206:5:2
+b4():
+  ret !0:10:8
+b5():
+  %12: int = iadd %4, %0 !0:3:5:3
+  br b1(%12) !0:3:5:3
+b6():
+  %13: bool = call.rt @msrt_exit_frees () !0:3:5:3
+  drop.if %13, %2 !0:3:5:3
+  br b7() !0:3:5:3
+b7():
+  ret !0:10:25
+  scope "print" 1 0 10
+  scope "print" 1 0 10
+  scope "has" 0 0 10
+  name %8 "value" param 2
+  name %9 "end" param 2
+  name %2 "xs" param 3
+  name %1 "v" param 3
+}
+
+fn @main.entry() -> int export {
+b0:
+  %0: void = call @main ()
+  %1: int = iconst 0
+  ret %1
+}
