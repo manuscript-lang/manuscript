@@ -404,7 +404,7 @@ fn make_part(section Bytes) Part! {
 		padding += 1
 	}
 
-	framed := section.slice(padding, section.length())?
+	framed := section.view(padding, section.length())
 
 	// The next delimiter right after this one's line: a part with no headers and no
 	// body.
@@ -413,7 +413,7 @@ fn make_part(section Bytes) Part! {
 		crlf
 	) { return error(Error("MIME: invalid multipart body", kind: "EBADMSG")) }
 
-	inner := framed.slice(2, framed.length())?
+	inner := framed.view(2, framed.length())
 	blank := if inner.starts_with(crlf) {
 		0
 	} else {
@@ -432,9 +432,7 @@ fn make_part(section Bytes) Part! {
 	headers := parse_headers(header_text)?
 	var part = Part(
 		headers: headers,
-		data: inner.slice(data_start, inner.length()).clone().get_or(
-			"".to_bytes()
-		),
+		data: inner.view(data_start, inner.length()).clone(),
 	)
 	disposition := part.headers.get("Content-Disposition")
 
