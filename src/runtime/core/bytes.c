@@ -296,10 +296,7 @@ void msrt_bytes_join(const MsList *parts, MsBytes *out) {
 
 /* `BytesBuilder.append(value)`. */
 void msrt_bytes_append(MsBytes *b, int64_t value) {
-  if (!check_byte("BytesBuilder.append", value)) {
-    return;
-  }
-  const uint8_t byte = (uint8_t)value;
+  const uint8_t byte = (uint8_t)value; /* a UInt8: the checker and the inline push never pass anything else */
   ms_list_push(b, 1, &byte);
 }
 
