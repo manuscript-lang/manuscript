@@ -158,10 +158,14 @@ MirValue fn_text(LowerFn *fn, const MsExpr *expr) {
 
 /* An interface operation the type has no method for, done by the runtime's walker over the type's shape
  * (`msstd_value_<operation>`, when the runtime has one): the operands go into stack slots, borrowed, and the
- * walker reads them through the shape table of the first. MIR_NONE when there is no such walker. */
+ * walker reads them through the shape table of the first. MIR_NONE when there is no such walker. `equals` is the
+ * comparison `==` makes. */
 MirValue fn_value_operation(LowerFn *fn, MsSpan operation, const MirValue *args, uint32_t nargs, MirTy ret) {
   if (nargs == 0 || nargs > 4) {
     return MIR_NONE;
+  }
+  if (nargs == 2 && ret == MIR_BOOL && ms_span_is_text(operation, "equals")) {
+    return fn_compare_values(fn, MS_B_EQ, args[0], args[1]);
   }
   const MirTy receiver = mir_b_ty(&fn->b, args[0]);
   if (nargs == 1 && ms_span_is_text(operation, "to_string") && mir_ty_data(fn->cx->module, receiver)->kind == MK_IFACE) {
