@@ -53,7 +53,7 @@ Create a map of your project and open the resulting file in a browser:
 ms map ms.toml --format html -o code-map.html
 ```
 
-The command succeeds silently and writes `code-map.html`. The single HTML file includes the source and works offline. Start at a module or function, follow callers and callees, and click source identifiers to see their checked types. Switch between the Overview, Calls, Call order, Steps, Data and Path tabs; each opens with one sentence saying what it shows, and line numbers in Call order and Steps jump to the source. Function signatures show parameter borrow modes and returned values, connecting ownership to the code you are reading.
+The command succeeds silently and writes `code-map.html`. The single HTML file includes the source and works offline. Start at a module or function, follow callers and callees, and click source identifiers to see their checked types. Switch between the Overview, Calls, Call order, Data and Path tabs; each opens with one sentence saying what it shows, and line numbers in Call order jump to the source. Function signatures show parameter borrow modes and returned values, connecting ownership to the code you are reading.
 
 For a review, add a unified diff to highlight changed declarations and filter the map to changed code:
 

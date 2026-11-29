@@ -71,12 +71,6 @@ svg .life{stroke:var(--line);stroke-dasharray:4}svg .note rect{fill:var(--pan);s
 .stage{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;background-color:var(--bg)}
 .cue{position:absolute;right:8px;bottom:8px;padding:2px 9px;border-radius:10px;background:var(--fg);color:var(--bg);font-size:12px;pointer-events:none;opacity:.85}
 .stage svg{touch-action:none;display:block;width:100%;height:calc(100vh - 215px);min-height:200px;cursor:grab}
-.flow ul{list-style:none;margin:0;padding-left:18px;border-left:1px solid var(--line)}.flow>ul{border:0;padding:0}
-.flow li{margin:3px 0}.flow summary{cursor:pointer;list-style:none}.flow summary::-webkit-details-marker{display:none}
-.flow summary::before{content:'▾';display:inline-block;width:14px;color:var(--mut)}.flow details:not([open])>summary::before{content:'▸'}
-.flow .kind{display:inline-block;min-width:44px;text-align:center;font-size:11px;padding:0 6px;border-radius:4px;margin-right:6px;background:var(--pan);border:1px solid var(--line);color:var(--mut)}
-.kind.try{background:var(--var);color:var(--badgefg);border-color:var(--var)}.kind.spawn{background:var(--spawn);color:var(--badgefg)}.kind.scope{background:var(--effs);color:var(--badgefg)}.kind.exit{background:var(--mut);color:var(--badgefg)}.kind.native{background:none;border-style:dashed}.kind.call{background:var(--pan);color:var(--fg);border-color:var(--fg);font-weight:600}.kind.loop{background:var(--pan);color:var(--fg)}
-.flow code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}.flow button{border:0;background:none;color:var(--acc);cursor:pointer;font-size:12px}
 .hint{color:var(--mut)}.empty{display:grid;place-items:center;height:60%;color:var(--mut);text-align:center;gap:6px}.empty b{color:var(--fg);font-size:14px}
 .linkb{border:0;background:none;color:var(--mut);text-decoration:underline;cursor:pointer;font:inherit;padding:0 0 0 4px}.chips{display:flex;flex-wrap:wrap;gap:4px;margin:2px 6px}.chip{color:inherit;font-family:inherit;padding:0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:12px;line-height:20px}
 .chip:hover{border-color:var(--acc)}.chip.chg{border-color:var(--var);color:var(--var)}
@@ -89,7 +83,6 @@ svg .life{stroke:var(--line);stroke-dasharray:4}svg .note rect{fill:var(--pan);s
 #tip{pointer-events:none}#tip .go{pointer-events:auto}#tip[hidden]{display:none}#tip .nm{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,monospace}#tip .ty{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:3px;overflow-wrap:anywhere}#tip .no{color:var(--mut)}#tip .go{display:block;margin-top:6px;color:var(--acc);text-decoration:none;font-size:12px}
 #src{grid-row:2;grid-column:5;width:var(--w2,430px);border-left:1px solid var(--line);overflow:auto;background:var(--bg)}#src[hidden],.split[hidden]{display:none}#src .r.hit{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .about{margin:4px 0 8px;color:var(--mut);font-size:13px}.about b{color:var(--fg);font-weight:600}
-.flow .ln{display:inline-block;width:3.2em;text-align:right;margin-right:8px;font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut)}.flow a.ln{cursor:pointer;text-decoration:none}.flow a.ln:hover{color:var(--acc);text-decoration:underline}
 svg text.ln{fill:var(--mut);font:11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}svg text.ln:hover{fill:var(--acc);text-decoration:underline}.badge.pure{border-color:color-mix(in srgb,var(--pures) 55%,var(--line))}
 #src .hd{position:sticky;top:0;display:flex;gap:6px;align-items:center;padding:6px 10px;background:var(--bg);border-bottom:1px solid var(--line);z-index:1}
 #src .hd .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut);font-size:12px}#src .hd b{color:var(--fg);font-size:13px;margin-right:6px}
@@ -167,9 +160,9 @@ const chgOf=n=>n.kind==='mod'?chFiles.has(n.id):n.kind==='dir'?chDirs.has(n.id):
 /* flows decode on first use, so a large program loads fast */
 for(const e of D.entities)Object.defineProperty(e,'flow',{get(){const v=fl(e._flow);Object.defineProperty(e,'flow',{value:v});return v},configurable:true});
 const callers={};for(const e of D.entities)for(const c of e.calls)(callers[c]=callers[c]||[]).push(e.key);
-const TABS=['Overview','Calls','Sequence','Types','Behavior','Route'];
-const TABL={Sequence:'Call order',Behavior:'Steps',Types:'Data',Route:'Path'};
-const S={tab:'Overview',sel:null,mod:null,scope:'',cap:14,from:null,to:null,dir:'both',plumb:false};
+const TABS=['Overview','Calls','Sequence','Types','Route'];
+const TABL={Sequence:'Call order',Types:'Data',Route:'Path'};
+const S={tab:'Overview',sel:null,mod:null,scope:'',cap:14,from:null,to:null,dir:'both'};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isType=e=>['type','alternative','interface'].includes(e.kind);
@@ -223,11 +216,11 @@ const LAND={},LANDN={},LANDALL=new Set();{
   take('Changes the outside world',fns.filter(e=>direct(e).length).sort((a,b)=>direct(b).length-direct(a).length||a.name.localeCompare(b.name,undefined,{numeric:true})),6);
   take('Exported, not called here',fns.filter(e=>e.exported&&e.name!=='main'&&!calledBy(e)),4);
 }
-/* what a selection can show: a function has behavior, a type has shape, a module only has its place on the map */
+/* what a selection can show: a function has calls, a type has shape, a module only has its place on the map */
 function tabsFor(){const e=S.sel&&E[S.sel];
   if(!e)return ['Overview','Types'];
-  if(isCheck(e))return ['Overview','Sequence','Behavior','Calls'];
-  if(isFn(e))return ['Overview','Calls','Sequence','Behavior','Types','Route'];
+  if(isCheck(e))return ['Overview','Sequence','Calls'];
+  if(isFn(e))return ['Overview','Calls','Sequence','Types','Route'];
   if(isType(e))return ['Overview','Types'];
   return ['Overview']}
 function setTabs(){$('onlywrap').hidden=!HAS;$('tabs').innerHTML=tabsFor().map(t=>'<button role="tab" aria-selected="'+(t===S.tab)+'" class="'+(t===S.tab?'on':'')+'" data-tab="'+t+'">'+(TABL[t]||t)+'</button>').join('');const on=$('tabs').querySelector('.on');if(on&&on.scrollIntoView)on.scrollIntoView({inline:'center',block:'nearest'})}
@@ -452,7 +445,7 @@ function types(){
   roots.forEach(r=>{if(isFn(r)){nodes[r.key]={code:1,id:r.key,title:'fn '+r.name,cls:'cls',lines:r.slots.map(s=>(s.var?'var ':'')+s.name+' '+s.ty)}}add(r)});
   const list=Object.values(nodes);if(!list.length)return empty('No types','Nothing to show for this selection.');
   const cur=S.sel&&E[S.sel];
-  if(cur&&isFn(cur)&&!edges.length)return empty(cur.name+"'s signature uses only built-in types",'Parameter and result types are shown here. Open Steps to see what the body does.');
+  if(cur&&isFn(cur)&&!edges.length)return empty(cur.name+"'s signature uses only built-in types",'Parameter and result types are shown here. Open Call order to see what the body does.');
   const users=cur&&isType(cur)?D.entities.filter(f=>(f.kind==='fn'||f.kind==='method')&&(f.slots.some(x=>x.refs.includes(cur.key))||(f.result&&f.result.refs.includes(cur.key)))).slice(0,12):[];
   const usedBy=users.length?'<div class="tools"><span class="hint">In the signatures of</span>'+users.map(f=>'<button data-key="'+esc(f.key)+'">'+esc(f.name)+'</button>').join('')+'</div>':'';
   return usedBy+graph(list,edges);
@@ -514,25 +507,6 @@ function sequence(){
   const {ev,parts,dropped,droppedNames}=sequenceEvents(e,+$('depth').value+1,$('all').checked);
   return sequenceDiagram(ev,parts,dropped,droppedNames);
 }
-/* trivial standard-library steps (copies, unwraps, appends) hide behind a toggle so the calls that do work stand out */
-const PLUMB=/^(native|call) [\w\[\], ?]*\.(clone|get|get_or|append|length|is_error|is_ok)$/;
-const plumbing=n=>n.kind==='native'&&PLUMB.test(n.label);
-const STEPW={call:['calls','a call to a function in this program'],native:['uses','a call into the standard library or a built-in'],loop:['repeat','a loop'],branch:['if','runs only when the condition holds'],match:['match','picks one case by the value'],arm:['case','one case of a match'],exit:['leave','leaves the loop or the function'],closure:['inline fn','a function written inline'],try:['can fail','passes an error up to the caller'],scope:['cleanup','closes a resource when it ends'],spawn:['parallel','runs at the same time as the rest']};
-/* "List[String].sorted" reads as "sorted" on "List[String]"; "fs.read_file" stays as written */
-const callText=t=>{const m=/^(.+)\.(\w+)$/.exec(t);return m&&/[\[\]!?]|^[A-Z]/.test(m[1])?'<code>'+esc(m[2])+'</code> <span class="hint">on '+esc(m[1])+'</span>':'<code>'+hl(t)+'</code>'};
-const lineLink=n=>n.line?'<a class="ln" data-line="'+n.line+'" title="Show line '+n.line+'">'+n.line+'</a>':'<span class="ln"></span>';
-function flowHTML(nodes,level){
-  return '<ul>'+nodes.filter(n=>S.plumb||!plumbing(n)).map(n=>{const ref=n.reference&&E[n.reference],kids=n.children&&n.children.length;
-    const text=n.label.replace(new RegExp('^('+n.kind+'|call) '),''),w=STEPW[n.kind]||[n.kind||'step',''];
-    const head=(level===0?lineLink(n):'')+'<span class="kind '+esc(n.kind)+'" title="'+esc(w[1])+'">'+esc(w[0])+'</span>'+(n.kind==='call'||n.kind==='native'?callText(text):'<code>'+hl(text)+'</code>')+(ref&&ref._flow.length&&level<6?' <button data-expand="'+esc(n.reference)+'">open its steps ▸</button>':'');
-    return '<li>'+(kids?'<details open><summary>'+head+'</summary>'+flowHTML(n.children,level)+'</details>':head)+'<span class="callee"></span></li>'}).join('')+'</ul>'}
-const empty=(t,d)=>'<div class="empty"><b>'+t+'</b><span>'+d+'</span></div>';
-const countPlumbing=ns=>ns.reduce((a,n)=>a+(plumbing(n)?1:0)+(n.children?countPlumbing(n.children):0),0);
-function behavior(){
-  const e=S.sel&&E[S.sel];if(!e||!isFn(e))return empty('Pick a function','Choose one in the explorer, or press Ctrl K.');
-  const hidden=countPlumbing(e.flow);
-  return '<div class="tools"><button data-flow="collapse">Collapse all</button><button data-flow="expand">Expand all</button>'+(hidden?'<label class="hint"><input type="checkbox" data-plumb="1"'+(S.plumb?' checked':'')+'> show '+plural(hidden,'small step')+' too (copies, lookups, appends)</label>':'')+'</div><div class="flow">'+(e.flow.length?flowHTML(e.flow,0):'<span class="hint">It calls nothing and has no conditions or loops.</span>')+'</div>';
-}
 let curCm={},wrap=store.get('wrap',true),srcOpen=store.get('srcOpen',innerWidth>900),curSrc='';
 function srcPanel(){
   const box=$('src'),e=S.sel&&E[S.sel];
@@ -564,7 +538,7 @@ function route(){
   }else h+=empty('Find a route',from?'Type the function to reach in the second box.':'Type a function name in each box.');
   return h;
 }
-const VIEWS={Overview:overview,Calls:calls,Sequence:sequence,Types:types,Behavior:behavior,Route:route};
+const VIEWS={Overview:overview,Calls:calls,Sequence:sequence,Types:types,Route:route};
 const snap=()=>JSON.stringify({t:S.tab,s:S.sel,m:S.mod,c:S.scope,f:S.from,o:S.to});
 const HIST=[];let hi=-1,navigating=false;const VISIT=[];
 function save(){const x=snap(),fresh=!navigating&&HIST[hi]!==x;try{history[fresh&&HIST.length?'pushState':'replaceState'](null,'','#'+encodeURIComponent(x))}catch(_){}
@@ -586,7 +560,6 @@ function about(){const e=S.sel&&E[S.sel],n=e?'<b>'+esc(e.name)+'</b>':'';
   if(!e)return '';
   if(S.tab==='Calls')return 'Who calls '+n+' (left of it) and what '+n+' calls (right of it).';
   if(S.tab==='Sequence')return 'The calls '+n+' makes, in the order they run, from top to bottom. A dotted arrow is the call returning. Click a line number to see that line.';
-  if(S.tab==='Behavior')return 'What '+n+' does, step by step. Click a line number to see that line.';
   if(S.tab==='Types')return isFn(e)?'The data '+n+' takes in and gives back.':'What '+n+' holds, and the types it refers to.';
   if(S.tab==='Route')return 'The chain of calls that leads from one function to another.';
   return ''}
@@ -677,7 +650,7 @@ document.addEventListener('click',ev=>{
   const idEl=ev.target.closest('#src .id');if(idEl){ev.preventDefault();showTip(idEl);return}
   if(!ev.target.closest('#tip'))hideTip();
   const lnEl=ev.target.closest('[data-line]');if(lnEl){ev.preventDefault();goLine(+lnEl.dataset.line);return}
-  const t=ev.target.closest('[data-tg],[data-copy],[data-close],[data-src],[data-tab],[data-key],[data-mod],[data-scope],[data-id],[data-expand],[data-routefrom],[data-star],[data-link],[data-wrap],[data-export],[data-flow],[data-kf],[data-landall]');if(!t)return;ev.preventDefault();
+  const t=ev.target.closest('[data-tg],[data-copy],[data-close],[data-src],[data-tab],[data-key],[data-mod],[data-scope],[data-id],[data-routefrom],[data-star],[data-link],[data-wrap],[data-export],[data-kf],[data-landall]');if(!t)return;ev.preventDefault();
   if(t.dataset.tg!==undefined){const k=t.dataset.tg;if(OPEN.has(k))OPEN.delete(k);else OPEN.add(k);setList();return}
   if(t.dataset.landall){const k=t.dataset.landall;if(LANDALL.has(k))LANDALL.delete(k);else LANDALL.add(k);setList();return}
   if(t.dataset.kf){KF[t.dataset.kf]=!KF[t.dataset.kf];setKinds();setList();return}
@@ -686,12 +659,9 @@ document.addEventListener('click',ev=>{
   if(t.dataset.link){try{navigator.clipboard.writeText(location.href)}catch(_){}t.textContent='✓';setTimeout(()=>{t.textContent='⧉'},900);return}
   if(t.dataset.wrap){wrap=!wrap;store.set('wrap',wrap);srcPanel();return}
   if(t.dataset.export){exportSvg();return}
-  if(t.dataset.flow){document.querySelectorAll('.flow details').forEach(d=>{d.open=t.dataset.flow==='expand'});return}
   if(t.dataset.copy){try{navigator.clipboard.writeText(curSrc)}catch(_){}t.classList.add('on');setTimeout(()=>t.classList.remove('on'),700);return}
   if(t.closest('#list'))document.body.classList.remove('nav-open');
   if(t.dataset.tab)S.tab=t.dataset.tab;
-  else if(t.dataset.expand){const li=t.closest('li');const e=E[t.dataset.expand];const slot=li.querySelector(':scope > .callee');
-    if(slot.innerHTML){slot.innerHTML='';t.textContent='open its steps ▸'}else{slot.innerHTML=flowHTML(e.flow,1);t.textContent='hide its steps ▾'}return}
   else if(t.dataset.routefrom){S.from=S.sel;S.to=null;S.missF=S.missT='';S.tab='Route'}
   else if(t.dataset.scope!==undefined){S.scope=t.dataset.scope;S.mod=null;S.sel=null;S.cap=14;S.tab='Overview'}
   else if(t.dataset.key){S.sel=t.dataset.key;S.mod=null;if(S.tab==='Overview')S.tab='Sequence';if(S.tab==='Route'){if(!S.from)S.from=S.sel;else S.to=S.sel}}
@@ -707,7 +677,7 @@ document.addEventListener('dblclick',ev=>{const n=ev.target.closest('.node');if(
   else if(E[id]){S.sel=id;S.mod=null;S.tab='Sequence'}else return;render()});
 $('q').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(setList,120)});
 $('q').addEventListener('keydown',ev=>{if(ev.key==='Escape'){$('q').value='';setList();$('q').blur()}else if(ev.key==='ArrowDown'){ev.preventDefault();const r=$('list').querySelector('[tabindex]');if(r)r.focus()}});
-document.addEventListener('change',ev=>{if(ev.target.dataset&&ev.target.dataset.plumb){S.plumb=ev.target.checked;render()}});
+
 $('all').addEventListener('change',render);$('only').addEventListener('change',render);$('depth').addEventListener('input',()=>{$('depthv').textContent=$('depth').value;render()});
 $('back').addEventListener('click',()=>go(-1));$('fwd').addEventListener('click',()=>go(1));
 $('collapse').addEventListener('click',collapseAll);$('expand').addEventListener('click',expandAll);$('locate').addEventListener('click',locate);
