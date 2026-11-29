@@ -441,10 +441,20 @@ static bool look_record_within(const MsCheckProgram *program, MsTy ty, int depth
     }
   }
   const MsTyRow *row = ms_ty_row(&program->types, ty);
-  if (row->kind != MS_TY_TYPE || row->def == 0) {
+  if ((row->kind != MS_TY_TYPE && row->kind != MS_TY_ALTERNATIVE) || row->def == 0) {
     return false;
   }
   const MsDef *def = ms_defs_get(&program->defs, row->def);
+  if (row->kind == MS_TY_ALTERNATIVE) {
+    for (size_t kase = 0; kase < def->cases.len; kase++) {
+      for (size_t field = 0; field < def->cases.ptr[kase].fields.len; field++) {
+        if (look_record_within(program, def->cases.ptr[kase].fields.ptr[field].ty, depth + 1)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
   const MsDecl *decl = program->symbols.ptr[def->symbol].decl;
   for (uint32_t index = 0; decl != NULL && decl->kind == MS_D_TYPE && index < decl->u.type.fields.len; index++) {
     const MsTypeRef *written = decl->u.type.fields.ptr[index]->ty;
