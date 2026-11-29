@@ -1,31 +1,30 @@
 +++
-title = "Manuscript — The language for the agentic era."
+title = "Manuscript — Simple like Go. Safe and fast like Rust."
 weight = 1
 bookToC = false
-description = "A statically typed, natively compiled language with single ownership: no garbage collector and no lifetime annotations. Diagnostics name the cause and the fix."
+description = "A compiled language for code written by agents. One owner per value — no GC, no lifetimes, no async, one tool."
 +++
 
 {{< docs-home part="hero" >}}
 
 ## A taste
 
-A web server in a dozen lines. Each connection runs as its own promise across all cores.
+An HTTP server and client in 12 lines. Each connection runs as its own promise across cores, and `server.close()` shuts it down cleanly.
 
-<!-- manuscript-example: {"mode":"check"} -->
+<!-- manuscript-example: {"mode":"run","stdout":"hello /orders\n"} -->
 ```manuscript
 import (
-    HttpRequest, HttpResponse, buffered, headers from "@std/net/http.ms",
+    fetch from "@std/net/fetch.ms",
+    buffered, text from "@std/net/http.ms",
     serve from "@std/net/net.ms",
 )
 
-fn handle(request HttpRequest) HttpResponse {
-    return HttpResponse(200, f"hello {request.path}".to_bytes())
-}
-
 fn main() Void! {
-    server := serve("127.0.0.1:0", buffered(handle))?
-    print(f"{server.address()}")
-    server.wait()?
+    handler := buffered(request => text(200, f"hello {request.path}"))
+    server := serve("127.0.0.1:0", handler)?
+    response := fetch(f"http://{server.address()}/orders").wait()?
+    print(response.text()?)
+    return server.close()
 }
 ```
 
@@ -33,20 +32,20 @@ fn main() Void! {
 
 <div class="home-taste">
 
-Using a value after it moved is a compile error:
+Use-after-move names both lines at compile time:
 
-<!-- manuscript-example: {"mode":"error","contains":"is moved here"} -->
+<!-- manuscript-example: {"mode":"error","contains":"is moved here but used again"} -->
 ```manuscript
 fn main() Void {
+    name := "ada"
     var names = List[String]()
-    first := "ada"
-    names.append(first)
-    print(first)
-    // type: `first` is moved here but used again at 5:11
+    names.append(name)
+    print(name)
+    // move.ms:4:18: type: `name` is moved here but used again at 5:11
 }
 ```
 
-An effect must be allowed by every caller that reaches it:
+An effect must be permitted by every caller that reaches it:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -57,16 +56,15 @@ import write_file from "@std/os/fs.ms"
 fn save(order String) Void! {
     return write_file("orders.log", order).wait()
 }
-
 fn audit(total Int) Void! {
-    return save(f"audit {total}")
-    // ms check --only lint: `audit` reaches db.write: audit -> save
+    return save(f"{total}")
+    // warning MSL116: `audit` reaches db.write: audit -> save
 }
 ```
 
 </div>
 
-Read on: [ownership and references](core-language/types/references.md), [errors as values](core-language/errors/_index.md), [effects](developer-tooling/source/effects.md), [diagnostics](developer-tooling/source/diagnostics.md) and [concurrency](core-language/concurrency/_index.md).
+Read on: [ownership](core-language/types/references.md), [errors as values](core-language/errors/_index.md), [effects](developer-tooling/source/effects.md), [diagnostics](developer-tooling/source/diagnostics.md), and [concurrency](core-language/concurrency/_index.md).
 
 {{< docs-home part="proof" >}}
 

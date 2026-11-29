@@ -9,7 +9,7 @@ Run a program, learn the language, then build something useful. The same `ms` co
 
 ## New to Manuscript?
 
-[Why Manuscript](why-manuscript.md) follows an agent building a program, from first mistake to shipped executable.
+[Why Manuscript](why-manuscript.md) covers the design: single ownership without lifetimes, color-free promises, Cranelift/LLVM architecture, benchmarks, and review tools.
 
 1. **[Run your first program](getting-started.md).** Install `ms` and build an executable.
 2. **[Read the guide](../guide/_index.md).** Small order-processing programs, chapter by chapter: values, data, errors, ownership, cleanup, concurrency, modules, tests, working with an agent.

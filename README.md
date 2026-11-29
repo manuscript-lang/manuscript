@@ -2,7 +2,9 @@
 
 **Simple like Go. Safe and fast like Rust.**
 
-A compiled language for code written by agents. No GC, no lifetimes, no `async`, one tool for everything.
+A compiled language for code written by agents. No GC, no lifetimes, no `async`, one tool.
+
+[Docs](https://manuscript-lang.github.io/manuscript/) · [Get started](documentation/learn/getting-started.md) · [Why Manuscript](documentation/learn/why-manuscript.md) · [Benchmarks](bench/perf/results.md) · [Vision](VISION.md)
 
 <!-- manuscript-example: {"mode":"run","stdout":"hello /orders\n"} -->
 ```manuscript
@@ -25,22 +27,12 @@ fn main() Void! {
 hello /orders
 ```
 
-## Fast
+## Ownership without GC or lifetimes
 
-- **Checks a 123k-line project in 2.3 s** (check and lowering, [measured](bench/perf/compile-time/results.md)).
-- **Debug builds use Cranelift.** A cold build of the same project, binary included, takes 5.9 s.
-- **Release builds use LLVM.**
-- **Optimization passes run on MIR,** a shared intermediate form: in-place append, `split` with no allocation, inlined map lookups and generated sorts.
-- **No garbage collector.**
-
-**0.90× Rust's runtime** on average across [21 benchmarks](bench/perf/results.md).
-
-## Safe
-
-- **Use-after-move is a compile error** that names both lines.
-- **A `Closeable` closes on every exit** from its scope: `return`, `?`, a fault, or cancellation.
-- **Integer overflow stops the program** instead of wrapping.
-- **A fault inside a promise ends that promise.** `wait` returns `EIO` and the fault report. The process keeps running.
+- **One owner per value, no refcounting, no GC.** Parameters borrow by default; `move`, returning, or storing transfers ownership; `.clone()` is the only copy; scalars copy; `var` marks exclusive mutation. Returning a borrowed part marks the source with `hold` and `&` — no named lifetime parameters.
+- **Use-after-move is a compile error** naming both lines.
+- **Deterministic cleanup.** Any `Closeable` closes on every exit: `return`, `?`, a fault, or cancellation.
+- **Checked arithmetic and isolated faults.** Integer overflow traps instead of wrapping. A fault inside a `promise` ends only that promise (`wait` returns `EIO` and the fault report); the process keeps running.
 
 <!-- manuscript-example: {"mode":"error","contains":"is moved here but used again"} -->
 ```manuscript
@@ -60,33 +52,20 @@ move.ms:4:18: type: `name` is moved here but used again at 5:11; a value has one
 1 error; fix them and re-run
 ```
 
-## Built for agents
+## Fast to compile, fast to run
 
-- **Errors say exactly what to change:** `prnt` → *did you mean 'print'?*
-- **Machine-readable fixes** in `--json`; `ms check --fix` applies them.
-- **`ms search`** returns a few signatures, not the whole library.
+- **Written in C** with one shared MIR and two in-process backends: **Cranelift** for Debug, **LLVM** for Release.
+- **Checks and lowers 123k lines in 2.3 s**; a cold Cranelift Debug build, binary included, takes **5.9 s** ([measured](bench/perf/compile-time/results.md)).
+- **MIR optimization passes** before codegen: in-place string append, zero-allocation `split` loops, inlined map lookups, specialized sorts, register-promotable stack slots.
+- **0.90× Rust's runtime** (geometric mean across [21 whole-program benchmarks](bench/perf/results.md)), **0.43× Go** across 23, **1.06× C (`gcc -O2`)** across 10.
+- **Standalone native binaries**: glibc 2.28 floor on Linux (`libc` + `libm`), or `--static` for static musl.
 
-<!-- manuscript-example: {"mode":"error","contains":"did you mean 'print'?"} -->
-```manuscript
-fn main() Void {
-    prnt("hi")
-}
-```
+## Concurrency without colored functions
 
-```text
-typo.ms:2:5: resolution: unknown binding prnt; did you mean 'print'?
-   |
- 2 |     prnt("hi")
-   |     ^
-1 error; fix them and re-run
-```
-
-## Concurrency
-
-- **`promise` and `.wait()`**, no colored functions.
-- **The scheduler uses one thread per core,** 63 at most.
-- **Dropping a promise cancels it,** so does a client disconnecting.
-- **~5 KB per parked task.**
+- **`promise(() => ...)` and `.wait()`** — ordinary functions, no `async`/`await`.
+- **One work-stealing thread per core** (63 max); **~5 KB per parked task** with idle stack hibernation ([measured](bench/perf/tasks/README.md)).
+- **No data races**: promise lambdas borrow captures read-only; values cross threads over typed `pipe`s.
+- **Structured cancellation**: dropping a promise or losing an HTTP client cancels its work and closes its resources.
 
 <!-- manuscript-example: {"mode":"run","stdout":"[one, two]\n"} -->
 ```manuscript
@@ -103,11 +82,28 @@ fn main() Void! {
 [one, two]
 ```
 
-## Understand code you didn't write
+## Built for agents and review
 
-- **Mark effects** with `// ms: effect db.write`; every unapproved path to it gets flagged.
-- **`ms map`** draws calls and ownership as one HTML page.
-- **`ms map --view review --diff`** surfaces API changes and new effects.
+- **No `any`, no runtime reflection.** Every type is statically visible; JSON, YAML, TOML, CSV and XML codecs are generated per type at compile time.
+- **Actionable diagnostics (`<cause>; <fix>`)**: catches typos and habits from other languages, emits `--json`, and applies mechanical repairs with `ms check --only types --fix` and `ms check --only lint --fix`.
+- **Bounded API discovery**: `ms search` returns only matching signatures, not a full manual.
+- **Comment-based effects**: mark `// ms: effect db.write` once; `ms check --only lint` flags every unapproved caller with its call chain. Git dependencies declare their allowed effects in `ms.toml` and fail the build if a newer version requests more.
+- **Review without reading every line**: `ms map --format html` emits one offline HTML explorer (source, types, calls, ownership, `--diff` overlay); `ms map --view review --diff` ranks changed contracts, error flow, effects, and resource scopes.
+
+<!-- manuscript-example: {"mode":"error","contains":"did you mean 'print'?"} -->
+```manuscript
+fn main() Void {
+    prnt("hi")
+}
+```
+
+```text
+typo.ms:2:5: resolution: unknown binding prnt; did you mean 'print'?
+   |
+ 2 |     prnt("hi")
+   |     ^
+1 error; fix them and re-run
+```
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -131,13 +127,10 @@ effect.ms:9:12: warning MSL116: `audit` reaches db.write: audit -> save; permit 
 1 warning; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
 ```
 
-## One tool
+## One tool, batteries included
 
-`ms fmt` · `ms test` (property tests, fuzzing) · `ms bench` · `ms run --profile` · `ms lsp`
-
-## Batteries included
-
-HTTP, TLS, WebSockets · JSON, YAML, TOML, CSV, XML into your types · crypto · regex · big decimals · images
+- **Toolchain**: `ms check` · `ms fmt` · `ms test` (property tests & `--fuzz`) · `ms bench` · `ms run --profile` (source-attributed pprof & folded stacks) · `ms map` · `ms search` · `ms lsp` · `ms build`
+- **Standard library**: HTTP/1.1, HTTP/2, WebSockets, TLS · typed JSON, YAML, TOML, CSV, XML · crypto · regex · big integers & decimals · PNG/JPEG images · files, processes, git-pinned packages
 
 ## Get started
 
@@ -150,8 +143,14 @@ ms init hello && ms run hello
 irm https://manuscript-lang.github.io/manuscript/install.ps1 | iex
 ```
 
+Agent skill (installs standalone, no compiler required):
+
+```sh
+curl -fsSL https://manuscript-lang.github.io/manuscript/install-skill.sh | sh
+```
+
 [Build from source](documentation/contributing/development.md).
 
 ## Status
 
-Beta 2026.11.0, [core language frozen](documentation/core-language/stability.md). Linux, macOS, Windows. MIT.
+Beta 2026.11.0, [core language frozen](documentation/core-language/stability.md). Linux, macOS, Windows (amd64 & arm64). MIT.
