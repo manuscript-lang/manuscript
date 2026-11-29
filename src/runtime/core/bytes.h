@@ -60,7 +60,7 @@ void msrt_bytes_join(const MsList *parts, MsList *out);
 void msrt_bytes_from_values(const MsList *values, MsList *out);
 /* ms-sig: msrt_bytes_from_ints(values: *const VecVal, out: *mut VecVal) @domain=binary @end */
 void msrt_bytes_from_ints(const MsList *values, MsList *out);
-/* ms-sig: msrt_bytes_append(b: *mut VecVal, value: i64) @domain=binary @method=BytesBuilder.append */
+/* ms-sig: msrt_bytes_append(b: *mut VecVal, value: i64) @domain=binary @method=BytesBuilder.append @leaf @end */
 void msrt_bytes_append(MsList *b, int64_t value);
 /* ms-sig: msrt_bytes_extend(b: *mut VecVal, values: *const VecVal) @domain=binary
  * @method=BytesBuilder.append_bytes */
