@@ -24,13 +24,26 @@ fn kept() Void {
 	print(other)
 }
 
+fn nested_branch() Void {
+	for i in 0..2 {
+		s := make().get()
+		if i == 1 {
+			for item in [s] {
+				print(item)
+			}
+		}
+	}
+}
+
 fn main() Void {
 	print(text())
 	print(pattern().matches("aa"))
 	kept()
+	nested_branch()
 }
 // expect-exit: 0
 // expect-stdout: ABC
 // expect-stdout: true
+// expect-stdout: ABC
 // expect-stdout: ABC
 // expect-stdout: ABC

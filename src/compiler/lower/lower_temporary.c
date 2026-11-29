@@ -123,5 +123,9 @@ MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *expr, MirValue value)
     }
   }
   MirTy ty = MIR_VOID;
-  return fn_take_payload(fn, temporary, &ty);
+  const MirValue taken = fn_take_payload(fn, temporary, &ty);
+  if (taken != MIR_NONE && mir_needs_drop(fn->cx->module, ty)) {
+    fn_own(fn, fn_scope(fn), taken);
+  }
+  return taken;
 }
