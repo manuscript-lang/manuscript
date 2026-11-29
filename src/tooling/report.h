@@ -45,6 +45,8 @@ void ms_report_text(MsArena *arena, const MsReport *report, bool markdown, MsStr
 
 /* One finding as the text report prints it: name, kind of change, location, a sentence per change, and its callers' count. */
 void ms_report_finding_text(MsArena *arena, MsStrBuild *out, const MsFinding *f, size_t number);
+/* The change in one line, "In short: 1 change to what other modules see; 6 functions can now print.", or empty. */
+MsSpan ms_review_gist(MsArena *arena, const MsFindings *findings);
 
 /* One finding in full, or its JSON document. False leaves the reason in `error`. */
 bool ms_review_explain(MsArena *arena, const MsFindings *findings, const MsFactModel *head, MsSpan selector, MsStrBuild *out,

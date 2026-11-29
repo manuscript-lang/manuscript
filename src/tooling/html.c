@@ -1,6 +1,7 @@
 /* Owns html.h. The data is compact: files are interned, entities are arrays that refer to each other by index, and flows
  * are arrays of `[kind, label, callee, children]`. It is escaped for a script element, so no program text can close it. */
 #include "tooling/html.h"
+#include "tooling/report.h"
 
 #include "base/message.h"
 #include "base/sort.h"
@@ -312,6 +313,8 @@ static void data(MsArena *arena, const MsFactModel *model, const MsFindings *cha
   }
   ms_strbuild_append_byte(out, '}');
   if (changes != NULL) {
+    ms_strbuild_append_text(out, ",\"g\":");
+    ms_json_string(out, ms_review_gist(arena, changes));
     /* [entity index or -1 when removed, name, tier, each change as a sentence, callers reached, changes], ranked */
     ms_strbuild_append_text(out, ",\"x\":[");
     for (size_t i = 0; i < changes->len; i++) {

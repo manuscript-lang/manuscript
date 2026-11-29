@@ -139,7 +139,9 @@ Entities match by file, kind, and name, so formatting and in-file moves are not 
 | `EFFECT+` | new effect | A newly reached declared effect, with the call path to where it enters |
 | `ERROR` | error handling | Different `Result` error type or number of `?` sites |
 | `RESOURCE` | resources | Different number of resource scopes |
-| `INTERNAL` | internal only | Body changed without affecting any tier |
+| `INTERNAL` | lower risk | Body changed without affecting any tier, or an effect the function caused itself is no longer reached ("Can no longer print.") |
+
+Text and HTML reports open with an "In short:" line counting contract changes, functions that can now fail, and functions that can now cause each new effect.
 
 Reach is the number of entities that transitively call the changed one; the score is the sum of the listed terms. Only newly reached declared effects rank.
 

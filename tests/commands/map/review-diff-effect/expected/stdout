@@ -1,5 +1,6 @@
 REVIEW OF A CHANGE
 1 file changed (+6 -1 lines). 2 changes need a look.
+In short: 2 functions can now print.
 Showing only changes that reach or permit std.*.
 
 Look here first
@@ -15,4 +16,4 @@ Look here first
 
 Static analysis of checked source; tests were not run. Add --explain <n> for the evidence and callers behind change n.
 
-digest sha256:dcc604bbc75a336c6746727aea1e982b4e85b4ad3313045cdfef3e42359556fe
+digest sha256:6cf840f381e21196081e58d5543450c0f14181a2734e53662d8503407709e5ee

@@ -185,8 +185,8 @@ static MsSpan effect_path(MsArena *arena, const MsFact *start, const MsSpans *ga
 }
 
 /* Returns whether the change is scored (it has changes and a score above the `added` or `removed` base of 1). */
-static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *b, bool base_checked, const MsFactModel *head,
-                     MsFinding *out) {
+static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *b, bool base_checked, const MsFactModel *base,
+                     const MsFactModel *head, MsFinding *out) {
   const MsFact *subject = h != NULL ? h : b;
   Scorer s = {.arena = arena};
   s.finding.id = key;
@@ -214,6 +214,17 @@ static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *
     }
   } else if (h != NULL && b != NULL) {
     compare(&s, h, b);
+    /* an effect the function used to cause itself and no longer reaches: less risk, still worth a line */
+    MsSpans dropped = {0};
+    for (size_t i = 0; i < b->reach.len; i++) {
+      if (!ms_spans_contains(&h->reach, b->reach.ptr[i]) && ms_effect_is_own(base, b, b->reach.ptr[i])) {
+        ms_spans_push(arena, &dropped, b->reach.ptr[i]);
+      }
+    }
+    if (dropped.len > 0) {
+      add(&s, "INTERNAL", ms_message_format(arena, "reaches: - %S", ms_spans_joined(arena, &dropped, ", ")),
+          ms_message_format(arena, "Can no longer %S.", ms_effects_said(arena, &dropped)), "effect_drop", 2);
+    }
   }
   if (h == NULL) {
     s.finding.tier = tier_of(&s);
@@ -226,7 +237,7 @@ static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *
     const MsSpan path = effect_path(arena, h, &reach, head, &how);
     ms_spans_push(arena, &s.finding.evidence, ms_message_format(arena, "path: %S", path));
     for (size_t i = 0; i < s.finding.changes.len; i++) {
-      if (ms_span_starts_with_text(s.finding.changes.ptr[i], "reaches: ")) {
+      if (ms_span_starts_with_text(s.finding.changes.ptr[i], "reaches: + ")) {
         s.finding.said.ptr[i] = ms_message_format(arena, "Can now %S %S.", ms_effects_said(arena, &reach), how);
       }
     }
@@ -318,7 +329,7 @@ MsFindings ms_compare_facts(MsArena *arena, const MsFactModel *base, const MsFac
       b = NULL;
     }
     MsFinding f = {0};
-    const bool scored = classify(arena, key, h, b, input->base_checked, head, &f);
+    const bool scored = classify(arena, key, h, b, input->base_checked, base, head, &f);
     bool has_callers = false;
     for (size_t i = 0; i < head->entities.len && !has_callers; i++) {
       has_callers = ms_spans_contains(&head->entities.ptr[i].calls, key);

@@ -164,6 +164,61 @@ static MsSpan counted(MsArena *arena, size_t n, const char *one, const char *man
   return ms_message_format(arena, "%z %s", n, n == 1 ? one : many);
 }
 
+static bool any_change(const MsFinding *f, const char *prefix) {
+  for (size_t i = 0; i < f->changes.len; i++) {
+    if (ms_span_starts_with_text(f->changes.ptr[i], prefix)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+MsSpan ms_review_gist(MsArena *arena, const MsFindings *findings) {
+  size_t contract = 0;
+  size_t fail = 0;
+  MsSpans effects = {0};
+  size_t counts[64] = {0};
+  for (size_t i = 0; i < findings->len; i++) {
+    const MsFinding *f = &findings->ptr[i];
+    contract += ms_span_is_text(f->tier, "CONTRACT") ? 1 : 0;
+    fail += any_change(f, "error type: none") ? 1 : 0;
+    for (size_t c = 0; c < f->changes.len; c++) {
+      MsSpan rest = f->changes.ptr[c];
+      if (!ms_span_starts_with_text(rest, "reaches: + ")) {
+        continue;
+      }
+      rest = ms_span_of(rest.ptr + 11, rest.len - 11);
+      while (rest.len > 0) { /* "std.console.write, std.fs.read" */
+        size_t comma = rest.len;
+        (void)ms_span_find(rest, ms_span_of_text(", "), &comma);
+        const MsSpan effect = ms_span_of(rest.ptr, comma);
+        size_t e = 0;
+        while (e < effects.len && !ms_span_equal(effects.ptr[e], effect)) {
+          e++;
+        }
+        if (e == effects.len && e < 64) {
+          ms_spans_push(arena, &effects, effect);
+        }
+        counts[e < 64 ? e : 63]++;
+        rest = comma + 2 <= rest.len ? ms_span_of(rest.ptr + comma + 2, rest.len - comma - 2) : (MsSpan){0};
+      }
+    }
+  }
+  MsSpans parts = {0};
+  if (contract > 0) {
+    ms_spans_push(arena, &parts, counted(arena, contract, "change to what other modules see", "changes to what other modules see"));
+  }
+  if (fail > 0) {
+    ms_spans_push(arena, &parts, ms_message_format(arena, "%S now fail", counted(arena, fail, "function can", "functions can")));
+  }
+  for (size_t e = 0; e < effects.len; e++) {
+    const char *words = ms_effect_words(effects.ptr[e]);
+    ms_spans_push(arena, &parts, ms_message_format(arena, "%S now %S", counted(arena, counts[e], "function can", "functions can"),
+                                                   words != NULL ? ms_span_of_text(words) : effects.ptr[e]));
+  }
+  return parts.len == 0 ? (MsSpan){0} : ms_message_format(arena, "In short: %S.", ms_spans_joined(arena, &parts, "; "));
+}
+
 /* One sentence of a finding; a was/now sentence continues on indented lines. */
 static void said_line(MsArena *arena, MsStrBuild *out, bool markdown, MsSpan said) {
   size_t start = 0;
@@ -238,9 +293,13 @@ static void diff_text(MsArena *arena, const MsReport *report, bool markdown, MsS
     ms_strbuild_append_text(out, "No change to any contract, effect, error flow or resource.\n");
   } else {
     ms_strbuild_append(out, internal == 0 ? ms_message_format(arena, "%S a look.\n", counted(arena, attention, "change needs", "changes need"))
-                                          : ms_message_format(arena, "%S a look; %S only internal.\n",
+                                          : ms_message_format(arena, "%S a look; %S lower risk.\n",
                                                               counted(arena, attention, "change needs", "changes need"),
                                                               counted(arena, internal, "is", "are")));
+  }
+  const MsSpan gist = ms_review_gist(arena, &report->findings);
+  if (gist.len > 0) {
+    ms_strbuild_append(out, ms_message_format(arena, "%S\n", gist));
   }
   if (report->options.effect.len > 0) {
     ms_strbuild_append(out, ms_message_format(arena, "Showing only changes that reach or permit %S.\n", report->options.effect));
@@ -260,7 +319,7 @@ static void diff_text(MsArena *arena, const MsReport *report, bool markdown, MsS
     more_line(arena, out, markdown, report->options.all || attention <= SHOWN ? 0 : attention - SHOWN);
   }
   if (internal > 0) {
-    heading(arena, out, markdown, ms_span_of_text("Internal only: no contract, effect, error or resource change"));
+    heading(arena, out, markdown, ms_span_of_text("Lower risk: nothing new for callers or the outside world"));
     size_t shown = 0;
     for (size_t i = 0; i < report->findings.len; i++) {
       const MsFinding *f = &report->findings.ptr[i];

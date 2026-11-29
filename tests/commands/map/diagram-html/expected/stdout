@@ -75,7 +75,7 @@ svg .life{stroke:var(--line);stroke-dasharray:4}svg .note rect{fill:var(--pan);s
 .linkb{border:0;background:none;color:var(--mut);text-decoration:underline;cursor:pointer;font:inherit;padding:0 0 0 4px}.chips{display:flex;flex-wrap:wrap;gap:4px;margin:2px 6px}.chip{color:inherit;font-family:inherit;padding:0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:12px;line-height:20px}
 .chip:hover{border-color:var(--acc)}.chip.chg{border-color:var(--var);color:var(--var)}
 .chrow{display:flex;gap:6px;align-items:baseline;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:3px 8px;font:inherit;color:inherit;cursor:pointer}.chrow:hover,.chrow.on{background:var(--hov,color-mix(in srgb,var(--acc) 10%,transparent))}.chrow .n{color:var(--mut);min-width:2.2ch;text-align:right}.chrow .nm{font-family:var(--mono,monospace);overflow-wrap:anywhere;min-width:0}.chrow .tw{margin-left:auto;color:var(--var);font-size:11px;white-space:nowrap}
-.chbox{margin-top:6px;padding:6px 10px;border-left:3px solid var(--var);background:color-mix(in srgb,var(--var) 6%,transparent);border-radius:4px;font-size:13px}.chbox b{color:var(--var);font-weight:600}.said{margin:4px 0 0;padding-left:18px}.said li{margin:2px 0}.said .wn{display:flex;gap:8px;margin-left:4px}.said .wn span{color:var(--mut);min-width:3ch}.said code{overflow-wrap:anywhere}.gone{text-decoration:line-through;color:var(--mut)}
+.gist{margin:6px 8px 2px;font-size:12.5px;line-height:1.45}.chbox{margin-top:6px;padding:6px 10px;border-left:3px solid var(--var);background:color-mix(in srgb,var(--var) 6%,transparent);border-radius:4px;font-size:13px}.chbox b{color:var(--var);font-weight:600}.said{margin:4px 0 0;padding-left:18px}.said li{margin:2px 0}.said .wn{display:flex;gap:8px;margin-left:4px}.said .wn span{color:var(--mut);min-width:3ch}.said code{overflow-wrap:anywhere}.gone{text-decoration:line-through;color:var(--mut)}
 .route{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}.route .step{padding:6px 12px;border-radius:8px;border:1px solid var(--effs);background:var(--eff);cursor:pointer}.route .arrow{color:var(--mut)}
 .tk-kw{color:var(--kw);font-weight:600}.tk-ty{color:var(--ty)}.tk-st{color:var(--st)}.tk-nu{color:var(--nu)}.tk-cm{color:var(--cm);font-style:italic}.tk-fn{color:var(--fnc)}
 .id{cursor:pointer;border-radius:3px}.id:hover,.id.on{background:var(--sel);box-shadow:0 0 0 1px var(--acc) inset}
@@ -149,7 +149,7 @@ D.entities=R.e.map((a,i)=>({key:KEYS[i],file:R.f[a[0]],kind:a[1],name:a[15],line
   result:a[11]?{ty:a[11][0],refs:a[11][1].map(j=>KEYS[j]),ownership:a[11][2]}:null,_flow:a[12],fi:a[0],first:a[13],last:a[14],own:a[16]||[]}));
 const E=Object.fromEntries(D.entities.map(e=>[e.key,e]));
 const CH={},GONE=[],chFiles=new Set(),chDirs=new Set();
-const TIERW={CONTRACT:'contract change','EFFECT+':'new effect',ERROR:'error handling',RESOURCE:'resources',INTERNAL:'internal only'};
+const TIERW={CONTRACT:'contract change','EFFECT+':'new effect',ERROR:'error handling',RESOURCE:'resources',INTERNAL:'lower risk'};
 let chN=0;
 for(const x of (R.x||[])){if(x[2]!=='INTERNAL')x.n=++chN}
 for(const x of (R.x||[])){if(x[0]>=0){CH[KEYS[x[0]]]={tier:x[2],said:x[3],reach:x[4]||0,n:x.n||0,name:x[1],gained:(x[5]||[]).filter(c=>/^(reaches|permits): \+ /.test(c)).flatMap(c=>c.replace(/^\w+: \+ /,'').split(', '))};const f=R.f[R.e[x[0]][0]];chFiles.add(f);for(let i=f.indexOf('/');i>=0;i=f.indexOf('/',i+1))chDirs.add(f.slice(0,i+1))}else GONE.push({name:x[1],tier:x[2],said:x[3]})}
@@ -279,8 +279,8 @@ function setList(){
   if(STAR.size)h+='<h4>Starred</h4>'+[...STAR].map(k=>row(E[k],6)).join('');
   if(HAS){const ks=Object.keys(CH),look=ks.filter(k=>CH[k].n),inner=ks.filter(k=>!CH[k].n);
     const item=k=>'<button type="button" class="chrow'+(k===S.sel?' on':'')+'" data-key="'+esc(k)+'"><span class="n">'+(CH[k].n?CH[k].n+'.':'·')+'</span><span class="nm">'+esc(CH[k].name)+'</span><span class="tw">'+esc(TIERW[CH[k].tier]||CH[k].tier)+'</span></button>';
-    h+='<h4>Look here first ('+look.length+')</h4>'+look.slice(0,40).map(item).join('')+(look.length>40?'<div class="hint">+'+(look.length-40)+' more</div>':'');
-    if(inner.length||GONE.length)h+='<h4 title="No contract, effect, error or resource change">Internal only ('+(inner.length+GONE.length)+')</h4>'+inner.slice(0,40).map(item).join('')+GONE.slice(0,10).map(g=>'<div class="chrow gone"><span class="n">·</span><span class="nm">'+esc(g.name)+'</span><span class="tw">removed</span></div>').join('')}
+    h+=(R.g?'<div class="gist">'+esc(R.g)+'</div>':'')+'<h4>Look here first ('+look.length+')</h4>'+look.slice(0,40).map(item).join('')+(look.length>40?'<div class="hint">+'+(look.length-40)+' more</div>':'');
+    if(inner.length||GONE.length)h+='<h4 title="Nothing new for callers or the outside world">Lower risk ('+(inner.length+GONE.length)+')</h4>'+inner.slice(0,40).map(item).join('')+GONE.slice(0,10).map(g=>'<div class="chrow gone"><span class="n">·</span><span class="nm">'+esc(g.name)+'</span><span class="tw">removed</span></div>').join('')}
   const lm=Object.entries(LAND).filter(([t,l])=>l.length);
   if(lm.length){const o=OPEN.has('#lm');h+='<h4 data-tg="#lm" style="cursor:pointer">'+(o?'▾ ':'▸ ')+'Start here</h4>';
     if(o)for(const [t,all] of lm){const cap=LANDN[t],more=all.length>cap,open2=LANDALL.has(t),l=more&&!open2?all.slice(0,cap):all;
