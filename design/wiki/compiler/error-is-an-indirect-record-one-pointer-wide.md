@@ -2,12 +2,9 @@
 
 # Error is an indirect record, one pointer wide
 
-Measured (2026-11-04): `Error` was 11 words, so every `T!` was 12 words and a fallible recursive `walk` had a 416 B release frame, against 128 B for the same function returning `Int`. `TypeDef.indirect` (`compiler/mir/mir_layout.c`; set for `Error`) makes the record a pointer to a heap block; after the change the frame is 224 B.
+Verified (2026-11-29): the C port reads `TypeDef.indirect` in MIR, both emitters and the shape table, but nothing sets it, so `Error` is inline (11 words) and `Result[T, Error]` is about 97 bytes. Everything below about the indirect representation describes the Rust port.
 
-Rules: `TypeSet`/`TypeFill` build a fresh block and free the old one, never writing in place, because MIR passes treat record values as SSA values. `TypeRelease` and drop glue free the block. The runtime does not read an `Error` layout; it moves it by type-descriptor glue (`mir_glue*.c`). A blank type built for a native call with an absent optional record leaks one block if that record is indirect; `Error` is never that argument (check this in `compiler/lower/lower_native*.c`).
-
-Apply when: adding a record repr, changing `Error` fields, or tracing frame size (`objdump` the `sub rsp` of the function; the stack-slot temporaries and the inlined `Error` construction are the remaining cost).
-Evidence: [proposal](../../proposals/boxed-error-record.md).
+A prototype that set the flag (in `lower_record`) made a three-stage `map` stream 10% faster, but it was rejected. The suite under callgrind was flat, a fallible recursive frame grew from 0x68 to 0x98, and every `Error` paid an allocation. Review also found two problems. `xs[0].details.clear()` on a list element moved the field out and then put it back with `type.set`, whose expansion drops the old field (`mir_lower_ops_blocks.c`), so it double-freed. Drop glue also needed a null check for a blank `Error` put back into a cell. Revisit only with a realistic fallible workload that gains, and fix the put-back to use `type.fill` first.
 
 ## Temporary slots are shared between blocks
 
@@ -19,8 +16,4 @@ An empty map is seven zero words, so building an `Error` needs no call or 56 B s
 
 ## A collection field in an indirect record is a nullable pointer
 
-An `Error` was 88 B: message 16, kind 16, and the seven-word `details` header inline. An indirect record now stores a `Map` or `Set` field as one pointer (`mir_layout.c`, the indirect type's block leaves), so `Error` is 40 B. The pointer is null while the collection is the all-zero empty value (descriptor word also zero, since a stamped empty map keeps its header); the first insert through a pointer field allocates a zeroed header . Source stays the same: `Error(msg, kind: k, details: {...})` and `err.details[...]` read and build the field as before, because the type ops and the glue expand and pack it.
-
-Rules: free a record only through the type release glue (drops what was not moved out, frees non-null headers, then the block) (contents already moved) in the glue; a plain `free(block)` leaks the header. A place read of `err.details` through a pointer field allocates the header once, which is harmless but not free; read with the get op when only reading.
-
-Measured (2026-11-12): dropping an `Error` with no details is a null check instead of a `msrt_slot_drop` of seven zero words; `result-records` 10.9 to 9.0 ms against Rust 5.9 ([bench](../../../bench/perf/element-types/README.md)).
+Rust port only: the C runtime shape walkers have no boxed-collection case, so JSON of an `Error` with such a field crashes. Remove the emitter half (`header_store`, `MOP_Free` with a field immediate) if the flag is ever set again.
