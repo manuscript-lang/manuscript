@@ -3,7 +3,7 @@ file 0 "src/main.ms"
 extern @msrt_unwinding() -> bool leaf unwinding
 extern @msrt_unwinding_pause() -> void
 extern @msrt_unwinding_resume() -> void
-extern @msrt_string_index_of(str, str, ptr) -> uint8
+extern @msrt_string_index_of(str, str, ptr) -> uint8 leaf
 extern @msrt_string_slice(str, int, int) -> str fresh string_slice
 extern @msrt_string_split_at(str, str, int) -> str leaf view_result
 extern @msrt_string_scalar_text(str, int) -> str leaf string_scalar_text
