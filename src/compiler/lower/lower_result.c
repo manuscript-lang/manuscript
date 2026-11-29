@@ -390,7 +390,14 @@ MirValue fn_try(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const MirImm ok_imm = {.tag = MI_ALTFIELD, .a = alt, .b = OK_CASE, .c = 0};
   /* A payload of a Result nothing else owns moves out of it, so that its new owner closes it. */
   const bool takes = fresh && mir_needs_drop(fn->cx->module, ok->fields[0].ty);
-  return fn_emit(fn, takes ? MOP_AltTake : MOP_AltGet, &value, 1, ok_imm, ok->fields[0].ty);
+  const MirValue payload = fn_emit(fn, takes ? MOP_AltTake : MOP_AltGet, &value, 1, ok_imm, ok->fields[0].ty);
+  if (takes) {
+    /* The payload was all the `ok` case held: the Result is finished here, so a path that skipped this `?` (an
+     * `if` around it) joins one that ran it with nothing left half-moved. */
+    const MirImm taken = {.tag = MI_ALTMASK, .a = alt, .b = OK_CASE, .c = 1};
+    (void)mir_b_emit(&fn->b, MOP_AltRelease, &value, 1, taken, MIR_NONE);
+  }
+  return payload;
 }
 
 MirValue fn_unary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
