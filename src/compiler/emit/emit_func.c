@@ -222,6 +222,45 @@ static bool emit_block(EmitCx *cx, uint32_t block, const uint32_t *last) {
   return ok;
 }
 
+/* Compiler-generated drop/clone glue never appears in user fault traces; allowing LLVM to inline small
+ * acyclic glue eliminates struct-copy call overhead and lets SROA/GVN fold known tags and static strings. */
+static bool glue_acyclic(const MirFunc *func, uint8_t color[16], uint32_t bi) {
+  if (color[bi] != 0) {
+    return color[bi] == 2;
+  }
+  color[bi] = 1;
+  const MirTerm *t = &func->blocks.ptr[bi].term;
+  for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
+    if (!glue_acyclic(func, color, mir_term_target_const(t, s)->block)) {
+      return false;
+    }
+  }
+  color[bi] = 2;
+  return true;
+}
+
+static bool glue_inlinable(const MirFunc *func, uint32_t index) {
+  if (!func->glue || func->inline_hint == MINL_NEVER || func->blocks.len == 0 || func->blocks.len > 12) {
+    return false;
+  }
+  size_t insts = 0;
+  for (uint32_t bi = 0; bi < func->blocks.len; bi++) {
+    const MirBlockData *b = &func->blocks.ptr[bi];
+    insts += b->insts.len;
+    if (insts > 64) {
+      return false;
+    }
+    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
+      const MirInst *inst = &b->insts.ptr[ii];
+      if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC && inst->imm.a == index) {
+        return false;
+      }
+    }
+  }
+  uint8_t color[16] = {0};
+  return glue_acyclic(func, color, 0);
+}
+
 /* `define <result> @name(<hidden result pointer>, <leaves of each parameter>)`; returns after `nounwind`. */
 static void emit_header(EmitCx *cx, uint32_t index, uint32_t subprogram) {
   const MirFunc *func = cx->func;
@@ -256,7 +295,7 @@ static void emit_header(EmitCx *cx, uint32_t index, uint32_t subprogram) {
   }
   /* Every function that calls another keeps a frame pointer: the fault walker follows the chain, and a
    * frameless wrapper would drop its caller's frame from the trace. */
-  ms_strbuild_append_text(out, ") nounwind noinline");
+  ms_strbuild_append_text(out, glue_inlinable(func, index) ? ") nounwind" : ") nounwind noinline");
   /* Windows walks the stack with the system's unwind data, since the frame register does not point at the saved record
    * there; `uwtable` makes llc write it for a function that cannot throw. */
   if (emit_host_windows()) {
