@@ -2,7 +2,8 @@
 
 # Optional arguments come last
 
-Decision (Chinmay, 2026-11-15): a parameter or constructor field with a default, or of type `T?` (which defaults to `none`), may not precede a required one. The checker rejects it (`required x follows optional y`). Chinmay confirmed on 2026-11-16 that `T?` counts as optional. `HttpResponse(status, body, headers)` is the model.
+Decision (Chinmay, 2026-11-15, 2026-11-16): a parameter or constructor field with a default, or of type `T?` (which defaults to `null`), may not precede a required one (`HttpResponse(status, body, headers)` is the model). Note: `src/compiler/check/bodies.c:489-524` currently checks `T?` last on `type` fields and exempts `T?` without a written `= ...` on `fn` params (`ok_or`); Stage 3 of `design/proposals/wiki-agents-language-cleanup.md` aligns `fn` params with an explicit `ok_or` exception.
 
-Apply when: adding a function, method or record to the stdlib or examples. Native `extern` signatures are not checked; they mirror the Rust symbol.
-Verify: [positional-arguments.ms](../../../tests/lang/functions/positional-arguments.ms), and the matching reject fixture under `tests/diagnostics/`.
+Apply when: adding a function, method, or `type` to the stdlib or examples.
+Evidence: `src/compiler/check/bodies.c:489-524`, `tests/lang/functions/positional-arguments.ms`, `tests/diagnostics/`.
+Verify: a required `type` field following a `T?` or defaulted field is rejected by `ms check`.

@@ -27,9 +27,8 @@ Use these four sections, in this order, then Documentation and Compatibility lin
 
 ## Merging
 
-- Open every PR ready for review, not as a draft, and enable squash auto-merge in the same step so it lands when required checks pass. The owner does not review PRs; an independent reviewer subagent challenges a structural proposal before implementation (see [AGENTS.md](../../AGENTS.md#shared-guidance-and-checks)).
+- Open every PR ready for review, not as a draft, and enable squash auto-merge in the same step so it lands when required checks pass; do not merge by hand while checks are pending. The owner does not review PRs; an independent reviewer subagent challenges a structural proposal before implementation (see [AGENTS.md](../../AGENTS.md#shared-guidance-and-checks)).
 - Auto-merge only waits for green CI, so keep the PR green: watch it, merge or rebase `main` on conflicts, and fix failures from the cause rather than re-running.
-- PRs run the Linux legs only. For a host-specific change, dispatch `cicd.yml` on the branch (its `os` input picks one platform) ([why](../../design/wiki/repository/pr-checks-skip-windows-so-dispatch-the-full-matrix.md)).
+- PRs run the Linux legs only; the other platform legs run on `main` after merge. For a host-specific change, dispatch `.github/workflows/ci.yml` on the branch with `platforms: all` ([why](../../design/wiki/repository/pr-checks-skip-windows-so-dispatch-the-full-matrix.md)).
 - If the user holds a PR, turn off its auto-merge and say so.
-- Pull requests run the Linux legs and squash auto-merge when they pass; do not merge by hand while checks are pending. The other platform legs run on `main` after merge.
 - Stacked PRs: auto-merge cannot be enabled on a PR whose base is another PR's branch. When the lower PR squash-merges, rebase the next one onto `main` dropping the old commits (`git rebase --onto origin/main <old base>`), retarget it to `main`, then enable auto-merge. Check every open PR for conflicts after each merge.

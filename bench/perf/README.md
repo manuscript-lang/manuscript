@@ -37,7 +37,7 @@ make perf-check                             # the index is complete and every re
 | [`pure-utilities`](pure-utilities) | POSIX path and URL codecs against the recorded C and Rust controls, many runs, median | see the [protocol](pure-utilities/README.md) | [`pure-utilities/README.md`](pure-utilities/README.md) |
 | [`strappend`](strappend) | `StringBuilder.append` and `List.append` growth against Rust | `make perf GROUP=strappend` | [`strappend/README.md`](strappend/README.md) |
 | [`listloops`](listloops) | plain list loops must keep vectorizing, against C | `make perf GROUP=listloops` (also a release job) | [`listloops/README.md`](listloops/README.md) |
-| [`platform-io`](../tools/platform_io.ms) | file, spawn and pipe timings per platform against Rust | `make perf GROUP=platform-io`; the `Platform benchmarks` workflow runs it on all three platforms | the workflow artifact |
+| [`platform-io`](tools/platform_io.ms) | file, spawn and pipe timings per platform against Rust | `make perf GROUP=platform-io`; the `Platform benchmarks` workflow runs it on all three platforms | the workflow artifact |
 | [`compile-time`](compile-time) | generated-project build time against Go and Rust | `make perf GROUP=compile-time` | [`compile-time/results.md`](compile-time/results.md) |
 | [`language`](language) | small language-level programs (calls, lists, numeric, life), two compilers | `make perf GROUP=language` | the command's output; sources are the conformance fixtures' origins |
 | [`lists`](lists) | list storage program, native wall time and peak RSS | `make perf GROUP=lists` | the command's output; sources are the conformance fixtures' origins |
@@ -45,7 +45,7 @@ make perf-check                             # the index is complete and every re
 
 Compare numbers only from the same machine; treat them as a profiling guide, not a pass/fail gate.
 
-The Manuscript programs use the native Rust/Cranelift `ms`. The Go and Rust
+The Manuscript programs use the native C `ms` (Cranelift Debug / LLVM Release). The Go and Rust
 baselines require separate `go` and `rustc` installations; kernels also need a C
 compiler. Set `MS` and `GO` explicitly because the scripts retain legacy default
 paths. The program comparison allows normal inlining and reports medians with
@@ -60,7 +60,7 @@ python3 -m unittest discover -s bench/perf/programs -p 'test_*.py'
 
 ## One suite
 
-Every group has a row above and in [`groups.txt`](groups.txt); `make perf-check` fails on a path under `bench/perf/` that is neither a group's directory or page nor `README.md`, `groups.txt` or `results.md`. Numbers go in [`results.md`](results.md) (one section per group, newest run first) or the group's own protocol page. A finished investigation is deleted when its findings are in the wiki; the [index of deleted investigations](../../design/wiki/benchmarks-and-performance/deleted-perf-investigations-and-where-to-find-them.md) lists each with a permalink. Benchmarks of the deleted Rust implementation (`binding-flags`, `formatter-flow`, `lsp*`, `parser-*`) are in the same index.
+Every group has a row above and in [`groups.txt`](groups.txt); `make perf-check` fails on a path under `bench/perf/` that is neither a group's directory or page nor `README.md`, `groups.txt` or `results.md`. Numbers go in [`results.md`](results.md) (one section per group, newest run first) or the group's own protocol page. Finished historical perf investigations (including those of the deleted Rust implementation) live in git history at commit `48b25d38`.
 
 ## How performance is measured
 

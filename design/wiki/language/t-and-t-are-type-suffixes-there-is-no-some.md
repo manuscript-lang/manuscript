@@ -2,9 +2,8 @@
 
 # `T!` and `T?` are type suffixes; there is no `some`
 
-Decision (Chinmay): `T!` is `Result[T, Error]` and `T!E` is `Result[T, E]` (no space before `E`), mirroring `T?` for optionals. Both are parser sugar, so the checker and diagnostics see the same `Named` type; `Result[T, E]` stays valid. `T?` is the only optional spelling: a plain `T` converts where `T?` is expected, `some(...)` is rejected, a `T?` parameter or field defaults to `none`, and `a?.b` is `(a?).b`, which leaves the function when `a` is absent.
-
+Decision (Chinmay): `T!` is `Result[T, Error]` and `T!E` is `Result[T, E]` (no space before `E`), mirroring `T?` for optionals. `T?` is the only optional spelling (`Optional[T]` is rejected): a plain `T` converts where `T?` is expected, `some(...)` and `none` are rejected (use `null`), `T?` fields default to `null`, and `a?.b` is `(a?).b`.
 
 Apply when: writing signatures, examples, stdlib code, or changing type-suffix parsing. Use `X!` rather than `Result[X, Error]` in new code.
-Evidence: [results](../../../documentation/core-language/errors/results.md), [optionals](../../../documentation/core-language/types/optionals.md), [result-shorthand proposal](../../proposals/result-shorthand.md), [optional-ergonomics proposal](../../proposals/optional-ergonomics.md).
-Verify: `Int!` and `Result[Int, Error]` are interchangeable; `some(1)` is rejected.
+Evidence: [results](../../../documentation/core-language/errors/results.md), [optionals](../../../documentation/core-language/types/optionals.md), [result-shorthand](../../proposals/result-shorthand.md), [nullable-types](../../proposals/nullable-types.md).
+Verify: `Int!` and `Result[Int, Error]` are interchangeable; `some(1)`, `none`, and `Optional[Int]` are rejected.

@@ -42,4 +42,4 @@ The grace period is fixed. Test both the grace-expiry and second-request paths w
 ## Verifying
 
 - `ctest --preset ci` and `cmake --build --preset ci --target lint`.
-- `make unit` runs every crate's tests, and `make conform` runs programs end to end.
+- `make conform` runs programs end to end.

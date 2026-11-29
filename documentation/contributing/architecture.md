@@ -5,7 +5,7 @@ weight = 1
 
 # Repository architecture
 
-`ms` is implemented in C under `src/`, in layers an include may cross only downward (`src/layers.txt`, enforced by `ms_lint`): `base`, `abi`, `runtime`, then the compiler stages `compiler/syntax`, `project`, `check`, `own`, `lower`, `mir`, `opt`, `emit`, `link`, then `tooling` and `cli`. The conformance corpus and publication checks live in `tests/`. See [src/README.md](https://github.com/manuscript-lang/manuscript/blob/main/src/README.md) for building and testing.
+`ms` is implemented in C under `src/`, in layers an include may cross only downward (`src/layers.txt`, enforced by `ms_lint`): `base`, `abi`, `runtime`, then the compiler stages `compiler/syntax`, `project`, `natives`, `check`, `own`, `lower`, `mir`, `opt`, `emit`, `emit_cl`, `link`, then `tooling`, `lsp`, and `cli`. The conformance corpus and publication checks live in `tests/`. See [src/README.md](https://github.com/manuscript-lang/manuscript/blob/main/src/README.md) for building and testing.
 
 ## Follow one compilation
 
@@ -16,7 +16,8 @@ weight = 1
     -> compiler/own      (moves, borrows, mutation and drop facts)
     -> compiler/lower    (checked HIR and ownership facts to MIR, native standard calls)
     -> compiler/mir, opt (representation, ownership elaboration, optimizer, verifier)
-    -> compiler/emit     (MIR to LLVM IR text; the loaded LLVM library makes the object file)
+    -> compiler/emit     (MIR to LLVM IR text; loaded LLVM library makes the object file)
+    -> compiler/emit_cl  (MIR to native object file via Cranelift for Debug builds)
     -> compiler/link     (pinned lld, the C library stubs, the runtime archive) -> executable
 ```
 
@@ -26,7 +27,7 @@ weight = 1
 4. `compiler/check` loads standard declarations on first use. It resolves declarations, nominal types, bounds, implementations, control flow, captures, cleanup and effects; `compiler/own` adds ownership. The result keeps what lowering, docs and editors need.
 5. `check`, `map` and `search` stop after checking. Formatting uses only the syntax layer.
 6. `compiler/lower` turns checked HIR into MIR; `compiler/mir` and `compiler/opt` elaborate ownership, optimize and verify it. See [lowering](compiler/lowering/_index.md).
-7. `compiler/emit` writes LLVM IR text and `compiler/link` links the object with the runtime archive. Supported platforms use the pinned, cached `lld`, with these C-library inputs: stubs of glibc 2.28 on Linux (musl with `--static`), generated SDK stubs on macOS, and the mingw import libraries on Windows.
+7. `compiler/emit` (LLVM, Release) or `compiler/emit_cl` (Cranelift, Debug) emits object files, and `compiler/link` links them with the runtime archive. Supported platforms use the pinned, cached `lld`, with these C-library inputs: stubs of glibc 2.28 on Linux (musl with `--static`), generated SDK stubs on macOS, and the mingw import libraries on Windows.
 
 ## Know what each layer owns
 
@@ -36,7 +37,7 @@ An include crosses layers only downward (`src/layers.txt`, enforced by `ms_lint`
 | --- | --- |
 | `src/base`, `src/abi` | Safe wrappers, arena, strings, files, JSON; layouts, symbol names and fault kinds the compiler and runtime share |
 | `src/runtime` | The runtime: `core` (allocation, lists, maps, strings, faults, cancellation), `io`, `sys`, `std` (one file group per native standard module), `entry` |
-| `src/compiler` | `syntax`, `project`, `check`, `own`, `lower`, `mir`, `opt`, `emit`, `link`, `natives` (generated native signatures) |
+| `src/compiler` | `syntax`, `project`, `natives`, `check`, `own`, `lower`, `mir`, `opt`, `emit`, `emit_cl`, `link` |
 | `src/tooling` | Lint, inspect, review, diagram, `ms search`, docgen input, guide pages |
 | `src/lsp`, `src/cli` | The language server behind `ms lsp`; the `ms` binary and its commands |
 | `src/lint` | `ms_lint`: banned calls and layering |
@@ -65,7 +66,7 @@ An include crosses layers only downward (`src/layers.txt`, enforced by `ms_lint`
 | `tools/` | Repository tools written in Manuscript (`ms run tools/<name>.ms`): conform, leak and count checks, repo-check, doctor |
 | `cmake/toolchain/` | Pinned lld, LLVM and llvm-mingw downloads (`lld.lock`, `fetch-mingw.sh`) and the glibc 2.28 symbol tables, read by the build before `ms` exists |
 | `tests/` | `conformance/` (the corpus), `docs/` (book checks), and fixtures for the language server, ownership counts and scaling |
-| `bench/` | `perf/` (kernels, workloads, JSON, web, workers, stdlib, each with a run script and a dated result page) and `agent/` (the agent benchmark and its results) |
+| `bench/` | `perf/` (kernels, workloads, JSON, web, workers, stdlib, each with a run script and dated results) and `agent/` (the agent benchmark; transcripts/results stay out of git) |
 | `examples/` | Hello project and tooling demo |
 | `extensions/vscode/` | VS Code client, grammar, snippets |
 | `.github/workflows/` | CI, book publishing, six-platform release packaging |
@@ -91,4 +92,4 @@ Fix generated output through its generator, never by editing HTML or copying sta
 - C tests (`ctest`) cover narrow contracts. The conformance corpus in `tests/` checks program behavior through the built `ms`; declaration-only fixtures show acceptance, not execution.
 - `tests/docs` checks highlighting and published book pages.
 - Passing tests find regressions, not language completeness. See [development checks](development.md).
-- `make repo-check` enforces nested-match rules, `.ms` formatting, standard-library syntax, release pins and workflow triggers.
+- `make repo-check` enforces nested-match rules, `.ms` formatting, `ms check --only lint --deny-warnings`, standard-library syntax, release pins, workflow triggers, wiki indexes/links, and the license inventory.
