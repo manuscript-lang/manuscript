@@ -1,7 +1,7 @@
 /* compiler/mir/mir_expand_owned.c: the ownership shorthands as plain loads, drops and frees.
  *
- * Lowering and the optimizer use ops that bundle a layout decision with a release or a copy: `alt.own`,
- * `alt.unbox`, `alt.release`, `type.release`, `opt.unbox`, `opt.unwrap`. After the last pass that reads them
+ * Lowering and the optimizer use ops that bundle a layout decision with a release or a copy: `alt.unbox`,
+ * `alt.release`, `type.release`, `opt.unbox`. After the last pass that reads them
  * (`unwind`), each becomes `alt.get`/`type.get`/`opt.get` reads, `drop`s of the fields that stay, and one
  * `free` of the heap block when the value lives behind one. */
 #include "compiler/mir/mir_expand.h"
@@ -10,8 +10,7 @@
 #include "compiler/mir/mir_pass.h"
 
 static bool expands(MirOp op) {
-  return op == MOP_AltOwn || op == MOP_AltUnbox || op == MOP_AltRelease || op == MOP_TypeRelease ||
-         op == MOP_OptUnbox || op == MOP_OptUnwrap;
+  return op == MOP_AltUnbox || op == MOP_AltRelease || op == MOP_TypeRelease || op == MOP_OptUnbox;
 }
 
 static bool func_has_shorthand(const MirFunc *func) {
@@ -25,7 +24,7 @@ static bool func_has_shorthand(const MirFunc *func) {
   return false;
 }
 
-/* The ownership shorthands (`alt.own`, `alt.unbox`, `alt.release`, `type.release`, `opt.unbox`, `opt.unwrap`)
+/* The ownership shorthands (`alt.unbox`, `alt.release`, `type.release`, `opt.unbox`)
  * as plain reads, drops and frees; run after the last pass that reads them. */
 static bool mir_expand_owned_needed(const MirModule *module) {
   for (size_t index = 0; index < module->funcs.len; index++) {
@@ -100,13 +99,6 @@ static void release_type(OwnedCx *cx, MirValue value, uint32_t type, uint32_t ma
   }
 }
 
-/* `alt.own` and `opt.unwrap` read the payload and clone it: a copy of the borrowing variant read as its
- * ordinary alternative, or the owned payload of an optional known to be some. */
-static void clone_of(OwnedCx *cx, MirOp read, MirValue value, MirValue res) {
-  const MirValue plain = push(cx, read, &value, 1, mir_imm_none(), mir_value_ty(cx->func, res));
-  push_into(cx, MOP_Clone, &plain, 1, mir_imm_none(), res);
-}
-
 /* The payload leaves the box; the box is freed, the payload lives on. */
 static void unbox_opt(OwnedCx *cx, MirValue value, MirValue res) {
   push_into(cx, MOP_OptGet, &value, 1, mir_imm_none(), res);
@@ -120,8 +112,6 @@ static void expand_inst(OwnedCx *cx, const MirInst *inst) {
   cx->loc = inst->loc;
   const MirValue value = inst->args[0];
   switch ((MirOp)inst->op) {
-  case MOP_AltOwn: clone_of(cx, MOP_AltPlain, value, inst->res); break;
-  case MOP_OptUnwrap: clone_of(cx, MOP_OptGet, value, inst->res); break;
   case MOP_OptUnbox: unbox_opt(cx, value, inst->res); break;
   case MOP_AltUnbox:
     push_into(cx, MOP_AltGet, &value, 1, inst->imm, inst->res);

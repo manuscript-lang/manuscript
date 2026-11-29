@@ -120,7 +120,7 @@ static inline bool mir_op_has_fault_site(MirOp op) {
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
   case MOP_SDivChk: case MOP_SRemChk: case MOP_UDivChk: case MOP_URemChk:
   case MOP_NarrowChk:
-  case MOP_ListGet: case MOP_ListGetNn: case MOP_ListAddr: case MOP_OptUnwrap:
+  case MOP_ListGet: case MOP_ListGetNn: case MOP_ListAddr:
     return true;
   default:
     return false;

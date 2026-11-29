@@ -15,7 +15,6 @@ void msrt_post_int_range(void);
 void msrt_post_div_zero(void);
 void msrt_post_rem_zero(void);
 void msrt_post_div_overflow(int64_t a, int64_t b);
-void msrt_post_unwrap_none(void);
 
 MS_NORETURN void msrt_fault_posted(void);
 

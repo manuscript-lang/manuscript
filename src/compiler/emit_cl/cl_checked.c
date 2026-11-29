@@ -155,9 +155,9 @@ static void narrow_chk(ClCx *cx, const MirInst *inst) {
   clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
 }
 
-/* `iadd.overflow`, `imul.overflow`: whether the signed operation overflows. */
+/* `iadd.overflow`: whether the signed add overflows. */
 static void overflow_flag(ClCx *cx, const MirInst *inst) {
-  cl_ovf_result r = cl_ovf(cx->fb, inst->op == MOP_IAddOverflow ? CL_SADD_OVF : CL_SMUL_OVF,
+  cl_ovf_result r = cl_ovf(cx->fb, CL_SADD_OVF,
                                  clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
   clx_set(cx, inst->res, 0, r.flag);
 }
@@ -273,7 +273,6 @@ bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled) {
     narrow_chk(cx, inst);
     return true;
   case MOP_IAddOverflow:
-  case MOP_IMulOverflow:
     overflow_flag(cx, inst);
     return true;
   case MOP_IntOverflowIf:

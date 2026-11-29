@@ -12,7 +12,7 @@ Use for `src/compiler/` (`syntax`, `project`, `natives`, `check`, `own`, `lower`
 - Diagnostic remedies must preserve the source expression rather than substituting its ownership root, and check proposed repairs as valid source (`ms check`).
 - Recovery is editor analysis only; diagnostics prevent executable generation. Entry validation checks `fn main()` returns `Void`, `Void!`, `Int?!`, or `Int` (`lower_entry.c`).
 - Layering is enforced by `ms_lint` from `src/layers.txt`: includes cross only downward. Lowering reads checker and ownership facts and never adds a second ownership analysis; new exit shapes go in `tools/close-matrix.ms` first.
-- Scope-end cleanup belongs to the elaborate pass (`src/compiler/mir/mir_elab*.c`): lowering emits `scope.begin/own/disown/mark/end` and never closes or drops bindings at scope end. Release shorthands (`alt.own`, `alt.unbox`, `alt.release`, `type.release`, `opt.unbox`) expand in `mir_expand_owned`, not in the emitter.
+- Scope-end cleanup belongs to the elaborate pass (`src/compiler/mir/mir_elab*.c`): lowering emits `scope.begin/own/disown/mark/end` and never closes or drops bindings at scope end. Release shorthands (`alt.unbox`, `alt.release`, `type.release`, `opt.unbox`) expand in `mir_expand_owned`, not in the emitter.
 - Resolve nominal symbols, implementations, defaults, and effects in `check`; reuse checked identities in consumers. Interface implementations must match operation parameter names (`src/compiler/check/implements.c`).
 - Return completeness composes reachable exits; keep checking unreachable branches for source errors.
 - Keep manifest/alias/path/overlay identity in `src/compiler/project` (test symlinked roots, confined overlays, dangling links, malformed manifests).

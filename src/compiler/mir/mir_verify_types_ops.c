@@ -94,22 +94,10 @@ static const char *mvt_call_method(const MvtCx *c) {
 
 static const char *mvt_clone(const MvtCx *c) {
   MVT_TRY(mvt_arity(c, 1));
-  /* Copying a borrowing variant into itself would own what it must not drop: use alt.own. */
+  /* Copying a borrowing variant into itself would own what it must not drop: use alt.plain and clone. */
   bool ok = mvt_res_is(c, mvt_t(c, 0)) && mvt_needs_drop(c, mvt_t(c, 0)) &&
        !mvt_alt_has_borrowed_cases(c, mvt_t(c, 0));
   return mvt_want(ok, "copy duplicates a droppable value");
-}
-
-static const char *mvt_alt_own(const MvtCx *c) {
-  MVT_TRY(mvt_arity(c, 1));
-  if (mvt_kind(c, mvt_t(c, 0)) != MK_ALT || !c->has_res) {
-    return "alt.own takes a borrowing variant";
-  }
-  if (mvt_kind(c, c->res) != MK_ALT) {
-    return "alt.own yields an alternative";
-  }
-  return mvt_want(mvt_plain_of(c) && mvt_needs_drop(c, c->res),
-          "alt.own copies a borrowing variant into its ordinary alternative");
 }
 
 static const char *mvt_move_out(const MvtCx *c) {
@@ -278,7 +266,7 @@ static const char *mvt_scope_mark(const MvtCx *c) {
 
 const MvtRule mvt_rules_ops[MOP_COUNT] = {
   [MOP_Call] = mvt_call, [MOP_CallInd] = mvt_call_ind, [MOP_CallRt] = mvt_call_rt,
-  [MOP_CallMethod] = mvt_call_method, [MOP_Clone] = mvt_clone, [MOP_AltOwn] = mvt_alt_own,
+  [MOP_CallMethod] = mvt_call_method, [MOP_Clone] = mvt_clone,
   [MOP_MoveOut] = mvt_move_out, [MOP_Drop] = mvt_drop, [MOP_Forget] = mvt_one_operand,
   [MOP_DropIf] = mvt_drop_if, [MOP_Free] = mvt_one_operand, [MOP_Slot] = mvt_slot,
   [MOP_ListAddr] = mvt_list_addr, [MOP_ListAddrU] = mvt_list_addr, [MOP_PtrIsNull] = mvt_ptr_is_null,
