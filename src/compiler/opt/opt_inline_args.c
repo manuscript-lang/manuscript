@@ -178,6 +178,7 @@ static uint32_t ic_specialized(IcSpecialize *s, uint32_t c, uint32_t g, uint32_t
   ic_specialized_callee(s->m, c, g, i, &copy);
   const uint32_t size = mir_inst_count(&copy);
   if (s->spent + size > OPT_INLINE_SPECIALIZE_BUDGET) {
+    mir_func_release(&copy);
     return MIR_NONE;
   }
   s->spent += size;

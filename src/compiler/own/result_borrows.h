@@ -13,11 +13,11 @@
 
 #include "compiler/check/program.h"
 
-/* Bit 31 of the mask: every path of the callable returns a borrowed part (or nothing that owns memory), so its
+/* Bit 63 of the mask: every path of the callable returns a borrowed part (or nothing that owns memory), so its
  * result can be returned without a copy and callers bind it as a borrow (`ret_borrowed`). The position bits below it
  * are the union over all paths, which is what the borrow check needs: a path that returns something new does not
  * make the other paths safe to ignore. */
-#define MS_RESULT_BORROWED UINT32_C(0x80000000)
+#define MS_RESULT_BORROWED UINT64_C(0x8000000000000000)
 
 /* Recomputes the masks of every module. */
 void ms_own_result_borrows(MsCheckProgram *program);
@@ -27,7 +27,7 @@ void ms_own_result_borrows(MsCheckProgram *program);
 void ms_own_mixed_returns(MsCheckProgram *program);
 
 /* The mask of the function or method declared by `node` of `module`. */
-uint32_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
+uint64_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
 
 /* Whether the callable declared by `node` of `module` has a pure borrowing callee result (see MS_RESULT_BORROWED). */
 

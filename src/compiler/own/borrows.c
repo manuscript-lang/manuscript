@@ -190,15 +190,14 @@ static void kept_closures(const Borrows *pass, const MsExpr *call, LambdaList *o
   if (fact == NULL || (fact->callee.kind != MS_REF_FUNCTION && fact->callee.kind != MS_REF_METHOD)) {
     return;
   }
-  const uint32_t taken = ms_own_taken_mask(pass->program, fact->callee.decl.module, fact->callee.decl.node);
   for (uint32_t index = 0; index < call->u.call.args.len; index++) {
     const MsExpr *value = call->u.call.args.ptr[index].value;
     if (value->kind != MS_E_LAMBDA || ms_facts_use(pass->facts, value->id) != MS_USE_BORROW) {
       continue;
     }
-    for (uint32_t at = 0; at < fact->arg_count && at < 32; at++) {
+    for (uint32_t at = 0; at < fact->arg_count; at++) {
       if (fact->args[at].source == MS_ARG_WRITTEN && fact->args[at].node.node == value->id &&
-          (taken & (UINT32_C(1) << at)) != 0) {
+          ms_own_call_takes(pass->program, fact, at)) {
         lambda_list_push(out, value);
       }
     }
@@ -888,6 +887,7 @@ void ms_own_borrows(MsCheckProgram *program) {
           if (method->func.deferred) {
             continue;
           }
+          note_exit(&pass, method->func.body);
           pass.ref_result = ms_own_result_is_borrowed(program, module, method->id);
           ms_walk_callable(&visitor, method->func.params, method->func.body);
         }

@@ -8,11 +8,11 @@
 #include "compiler/own/class.h"
 #include "compiler/syntax/walk.h"
 
+MS_LIST_DEFINE(ExprPtrList, expr_ptr_list, const MsExpr *)
+
 typedef struct Returns {
-  const MsExpr *values[16];
-  uint32_t len;
+  ExprPtrList values;
   uint32_t lambdas; /* open closures: what they return is theirs */
-  bool overflow;
 } Returns;
 
 static void collect_return(void *ctx, const MsStmt *stmt) {
@@ -20,11 +20,7 @@ static void collect_return(void *ctx, const MsStmt *stmt) {
   if (stmt->kind != MS_S_RETURN || stmt->u.expr == NULL || returns->lambdas != 0) {
     return;
   }
-  if (returns->len == MS_COUNT_OF(returns->values)) {
-    returns->overflow = true;
-    return;
-  }
-  returns->values[returns->len++] = stmt->u.expr;
+  expr_ptr_list_push(&returns->values, stmt->u.expr);
 }
 
 static void enter_lambda(void *ctx, const MsExpr *expr) {
@@ -39,9 +35,11 @@ static void leave_lambda(void *ctx, const MsExpr *expr) {
 
 /* What a returned expression carries: the positions it borrows, or that it is something the callable owns. */
 typedef struct Reach {
-  uint32_t mask;
+  uint64_t mask;
   bool owned;
 } Reach;
+
+MS_LIST_DEFINE(ReachList, reach_list, Reach)
 
 /* A local that views another expression: an arm or `if` binding of a scrutinee, or `x := place`. */
 typedef struct View {
@@ -49,9 +47,10 @@ typedef struct View {
   const MsExpr *source;
 } View;
 
+MS_LIST_DEFINE(ViewList, view_list, View)
+
 typedef struct Pass {
-  View views[48];
-  uint32_t view_count;
+  ViewList views;
   uint32_t depth;
   MsCheckProgram *program;
   MsClassifier *classes;
@@ -84,13 +83,11 @@ static int position_of(const Pass *pass, const MsExpr *name) {
     return 0;
   }
   const uint32_t position = ref->local + (pass->method ? 1u : 0u);
-  return position < 31 ? (int)position : -1;
+  return position < 63 ? (int)position : -1;
 }
 
 static void add_view(Pass *pass, uint32_t local, const MsExpr *source) {
-  if (pass->view_count < MS_COUNT_OF(pass->views)) {
-    pass->views[pass->view_count++] = (View){local, source};
-  }
+  view_list_push(&pass->views, (View){local, source});
 }
 
 /* An element of a list or a value of a map is a part of its container. */
@@ -194,10 +191,10 @@ static Reach classify_place(Pass *pass, const MsExpr *expr) {
   if (ref != NULL && ref->kind == MS_REF_LOCAL) {
     Reach joined = NEUTRAL;
     bool viewed = false;
-    for (uint32_t index = 0; index < pass->view_count; index++) {
-      if (pass->views[index].local == ref->local && pass->depth < 8) {
+    for (size_t index = 0; index < pass->views.len; index++) {
+      if (pass->views.ptr[index].local == ref->local && pass->depth < 8) {
         pass->depth++;
-        joined = join(joined, classify(pass, pass->views[index].source));
+        joined = join(joined, classify(pass, pass->views.ptr[index].source));
         pass->depth--;
         viewed = true;
       }
@@ -205,7 +202,7 @@ static Reach classify_place(Pass *pass, const MsExpr *expr) {
     return viewed ? joined : OWNED;
   }
   const int position = position_of(pass, root);
-  return position < 0 ? OWNED : (Reach){.mask = UINT32_C(1) << position, .owned = false};
+  return position < 0 ? OWNED : (Reach){.mask = UINT64_C(1) << position, .owned = false};
 }
 
 static Reach classify_call(Pass *pass, const MsExpr *call) {
@@ -293,12 +290,12 @@ static uint32_t case_of(const Pass *pass, const MsExpr *value) {
 }
 
 /* The bit of every `move` parameter: what it holds is the callable's own, not a borrow. */
-static uint32_t moved_positions(const Pass *pass, MsParams params) {
-  uint32_t mask = 0;
+static uint64_t moved_positions(const Pass *pass, MsParams params) {
+  uint64_t mask = 0;
   for (uint32_t index = 0; index < params.len; index++) {
     const uint32_t position = index + (pass->method ? 1u : 0u);
-    if (params.ptr[index]->moving && position < 31) {
-      mask |= UINT32_C(1) << position;
+    if (params.ptr[index]->moving && position < 63) {
+      mask |= UINT64_C(1) << position;
     }
   }
   return mask;
@@ -306,52 +303,56 @@ static uint32_t moved_positions(const Pass *pass, MsParams params) {
 
 /* The bit of every parameter of function type: a function is not an owned value, so what a result makes of it is not
  * a part of an argument and no signature marks it. */
-static uint32_t function_positions(const Pass *pass, MsParams params) {
-  uint32_t mask = 0;
+static uint64_t function_positions(const Pass *pass, MsParams params) {
+  uint64_t mask = 0;
   for (uint32_t index = 0; index < params.len; index++) {
     const uint32_t position = index + (pass->method ? 1u : 0u);
     const MsTy ty = ms_facts_type(pass->facts, params.ptr[index]->id);
-    if (position < 31 && ty != MS_TY_NONE && ms_ty_kind(&pass->program->types, ty) == MS_TY_FUNCTION) {
-      mask |= UINT32_C(1) << position;
+    if (position < 63 && ty != MS_TY_NONE && ms_ty_kind(&pass->program->types, ty) == MS_TY_FUNCTION) {
+      mask |= UINT64_C(1) << position;
     }
   }
   return mask;
 }
 
 static Reached reached_by(Pass *pass, MsParams params, MsStmts body, MsTy result) {
-  pass->view_count = 0;
+  pass->views.len = 0;
   pass->depth = 0;
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = view_stmt, .expr = view_expr}, params, body);
-  Returns returns = {.len = 0};
+  Returns returns = {0};
   const MsVisitor visitor = {.ctx = &returns, .stmt = collect_return, .expr = enter_lambda, .leave_expr = leave_lambda};
   ms_walk_block(&visitor, body);
-  Reached out = {.all = NEUTRAL, .known = !returns.overflow && returns.len != 0};
-  Reach reaches[16];
-  for (uint32_t index = 0; out.known && index < returns.len; index++) {
-    reaches[index] = classify(pass, returns.values[index]);
-    out.all = join(out.all, reaches[index]);
-    out.mixed = out.mixed || (reaches[index].owned && reaches[index].mask != 0);
+  Reached out = {.all = NEUTRAL, .known = returns.values.len != 0};
+  ReachList reaches = {0};
+  for (size_t index = 0; out.known && index < returns.values.len; index++) {
+    const Reach r = classify(pass, returns.values.ptr[index]);
+    reach_list_push(&reaches, r);
+    out.all = join(out.all, r);
+    out.mixed = out.mixed || (r.owned && r.mask != 0);
   }
-  const uint32_t owned_params = moved_positions(pass, params);
+  const uint64_t owned_params = moved_positions(pass, params);
   /* An interface result is a view every path builds; a value converted on the way out (a type as its interface, a value as
    * its Optional) is a new value, not a reference. */
   const bool view_result = result != MS_TY_NONE && ms_ty_kind(&pass->program->types, result) == MS_TY_CONTRACT;
-  for (uint32_t fresh = 0; out.known && !view_result && fresh < returns.len && out.fresh == NULL; fresh++) {
-    if (!reaches[fresh].owned || reaches[fresh].mask != 0) {
+  for (size_t fresh = 0; out.known && !view_result && fresh < returns.values.len && out.fresh == NULL; fresh++) {
+    if (!reaches.ptr[fresh].owned || reaches.ptr[fresh].mask != 0) {
       continue;
     }
-    for (uint32_t borrowed = 0; borrowed < returns.len; borrowed++) {
-      const MsTy shown = ms_facts_type(pass->facts, returns.values[borrowed]->id);
+    for (size_t borrowed = 0; borrowed < returns.values.len; borrowed++) {
+      const MsTy shown = ms_facts_type(pass->facts, returns.values.ptr[borrowed]->id);
       if (result != MS_TY_NONE && shown != result) {
         continue;
       }
-      if ((reaches[borrowed].mask & ~owned_params) != 0 && (case_of(pass, returns.values[fresh]) & case_of(pass, returns.values[borrowed])) != 0) {
-        out.fresh = returns.values[fresh];
-        out.borrowed = returns.values[borrowed];
+      if ((reaches.ptr[borrowed].mask & ~owned_params) != 0 &&
+          (case_of(pass, returns.values.ptr[fresh]) & case_of(pass, returns.values.ptr[borrowed])) != 0) {
+        out.fresh = returns.values.ptr[fresh];
+        out.borrowed = returns.values.ptr[borrowed];
         break;
       }
     }
   }
+  reach_list_free(&reaches);
+  expr_ptr_list_free(&returns.values);
   return out;
 }
 
@@ -428,18 +429,18 @@ static bool receiver_flows(const MsFunc *func, const MsMethod *method) {
 
 /* The mask a signature states: the positions it holds, the positions handed over whose type the result is built from,
  * and the borrowed-result bit when the result is a reference. */
-static uint32_t declared_mask(const Pass *pass, const MsFunc *func, const MsMethod *method) {
+static uint64_t declared_mask(const Pass *pass, const MsFunc *func, const MsMethod *method) {
   const bool receiver_holds = method != NULL && (method->holding || (pass->look_receiver && ref_result(pass, func->result)));
-  uint32_t mask = receiver_holds && pass->method ? 1u : 0u;
-  uint32_t flows = 0;
+  uint64_t mask = receiver_holds && pass->method ? UINT64_C(1) : 0;
+  uint64_t flows = 0;
   if (method != NULL && method->consuming && receiver_flows(func, method)) {
-    flows |= 1u;
+    flows |= UINT64_C(1);
   }
   for (uint32_t index = 0; index < func->params.len; index++) {
     const uint32_t position = index + (pass->method ? 1u : 0u);
     const MsParam *param = func->params.ptr[index];
-    if (position < 31 && param->holding) {
-      mask |= UINT32_C(1) << position;
+    if (position < 63 && param->holding) {
+      mask |= UINT64_C(1) << position;
     }
   }
   /* What flows through a type parameter is a reference exactly when the value handed over is one; a result that is the
@@ -468,8 +469,8 @@ static bool holds_interface(const MsTyTable *types, MsTy ty) {
 static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc *func, const MsMethod *method) {
   const MsParams params = func->params;
   const MsStmts body = func->body;
-  const uint32_t declared = declared_mask(pass, func, method);
-  const uint32_t holds = declared & ~MS_RESULT_BORROWED;
+  const uint64_t declared = declared_mask(pass, func, method);
+  const uint64_t holds = declared & ~MS_RESULT_BORROWED;
   if ((declared & MS_RESULT_BORROWED) != 0 && holds == 0) {
     MsStrBuild text = ms_strbuild_new();
     ms_strbuild_append_text(&text, "a `&` result points into an argument; mark that argument `hold`, or return an owned value");
@@ -480,10 +481,10 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
   if (!reached.known) {
     return;
   }
-  const uint32_t moved = moved_positions(pass, params);
-  const uint32_t used = reached.all.mask & ~moved & ~function_positions(pass, params) & ~MS_RESULT_BORROWED;
-  for (uint32_t position = 0; position < 31; position++) {
-    const uint32_t bit = UINT32_C(1) << position;
+  const uint64_t moved = moved_positions(pass, params);
+  const uint64_t used = reached.all.mask & ~moved & ~function_positions(pass, params) & ~MS_RESULT_BORROWED;
+  for (uint32_t position = 0; position < 63; position++) {
+    const uint64_t bit = UINT64_C(1) << position;
     if ((used & bit) == 0 || (holds & bit) != 0) {
       continue;
     }
@@ -595,11 +596,12 @@ void ms_own_mixed_returns(MsCheckProgram *program) {
         }
       }
     }
+    view_list_free(&pass.views);
     ms_free(written);
   }
 }
 
-static bool store(MsFacts *facts, MsNode node, uint32_t mask) {
+static bool store(MsFacts *facts, MsNode node, uint64_t mask) {
   const bool changed = node < facts->node_count && facts->result_borrows[node] != mask;
   if (node < facts->node_count) {
     facts->result_borrows[node] = mask;
@@ -649,7 +651,7 @@ void ms_own_result_borrows(MsCheckProgram *program) {
   ms_free(written);
 }
 
-uint32_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node) {
+uint64_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node) {
   if (module >= program->modules.len) {
     return 0;
   }
@@ -796,7 +798,7 @@ bool ms_own_call_borrows(const MsCheckProgram *program, const MsCall *call, uint
     return !native_result_is_fresh(program, call);
   }
   /* a signature that writes no `hold` and no `&` answers a new value, except what a consumed receiver hands back */
-  return position < 31 && (ms_own_result_borrow_mask(program, call->callee.decl.module, call->callee.decl.node) >> position & 1u) != 0;
+  return position < 63 && (ms_own_result_borrow_mask(program, call->callee.decl.module, call->callee.decl.node) >> position & UINT64_C(1)) != 0;
 }
 
 bool ms_own_result_is_borrowed(const MsCheckProgram *program, uint32_t module, MsNode node) {

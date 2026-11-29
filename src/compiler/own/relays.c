@@ -141,9 +141,9 @@ static bool borrows_a_place(const Relays *pass, const MsExpr *call_expr) {
       !callee_may_hold_error(pass->program, call, 0)) {
     return false;
   }
-  const uint32_t mask = ms_own_result_borrow_mask(pass->program, call->callee.decl.module, call->callee.decl.node);
-  for (uint32_t index = 0; index < call->arg_count && index < 31; index++) {
-    if ((mask & (UINT32_C(1) << index)) == 0 || call->args[index].source != MS_ARG_WRITTEN) {
+  const uint64_t mask = ms_own_result_borrow_mask(pass->program, call->callee.decl.module, call->callee.decl.node);
+  for (uint32_t index = 0; index < call->arg_count && index < 63; index++) {
+    if ((mask & (UINT64_C(1) << index)) == 0 || call->args[index].source != MS_ARG_WRITTEN) {
       continue;
     }
     for (uint32_t at = 0; at < call_expr->u.call.args.len; at++) {

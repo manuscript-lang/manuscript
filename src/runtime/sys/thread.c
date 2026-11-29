@@ -54,12 +54,19 @@ void ms_sys_signal_free(MsSysSignal *signal) {
 }
 
 bool ms_sys_signal_wait(MsSysSignal *signal, int64_t timeout_ns) {
+  const uint64_t start = timeout_ns >= 0 ? uv_hrtime() : 0;
   uv_mutex_lock(&signal->lock);
-  if (!signal->sent) {
+  while (!signal->sent) {
     if (timeout_ns < 0) {
       uv_cond_wait(&signal->cond, &signal->lock);
     } else {
-      (void)uv_cond_timedwait(&signal->cond, &signal->lock, (uint64_t)timeout_ns);
+      const uint64_t elapsed = uv_hrtime() - start;
+      if (elapsed >= (uint64_t)timeout_ns) {
+        break;
+      }
+      if (uv_cond_timedwait(&signal->cond, &signal->lock, (uint64_t)timeout_ns - elapsed) != 0) {
+        break;
+      }
     }
   }
   const bool sent = signal->sent;

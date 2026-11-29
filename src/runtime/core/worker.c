@@ -169,11 +169,11 @@ void ms_workers_nudge_next(void) {
   if (ms_workers_limit() <= 1 || ms_isolate_wake_one(ms_isolate_self())) {
     return;
   }
-  const uint32_t count = atomic_load(&started);
-  if (count + 1 >= ms_workers_limit() || atomic_exchange(&spawning, 1) != 0) {
+  if (atomic_load(&started) + 1 >= ms_workers_limit() || atomic_exchange(&spawning, 1) != 0) {
     return;
   }
-  if (count < MS_MAX_ISOLATES) {
+  const uint32_t count = atomic_load(&started);
+  if (count + 1 < ms_workers_limit() && count < MS_MAX_ISOLATES) {
     Worker *const worker = &workers[count];
     atomic_store(&worker->isolate, MS_NO_ISOLATE);
     atomic_store(&worker->failed, 0);

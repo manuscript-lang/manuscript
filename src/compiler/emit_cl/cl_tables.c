@@ -23,12 +23,14 @@ bool clx_define_tables(ClModule *mod, const EmitTableInfo *info, cl_data tables_
     cl_func_info(mod->cl, mod->funcs[index], &offset, &size);
     const cl_code_range *found = cl_func_ranges(mod->cl, mod->funcs[index], &count);
     MirCodeRange *ranges = MS_ARENA_NEW_ARRAY(&arena, MirCodeRange, (size_t)count + 1);
+    const uint32_t body_scope = info->nscopes - nfuncs + index + 1;
     for (uint32_t at = 0; at < count; at++) {
       const bool known = found[at].file != UINT32_MAX;
+      const uint32_t scope = known && found[at].column != body_scope ? found[at].column : 0;
       ranges[at] = (MirCodeRange){.off = found[at].off,
                                   .file = known ? found[at].file : func->loc.file,
                                   .line = known ? found[at].line : func->loc.line,
-                                  .scope = known ? found[at].column : 0};
+                                  .scope = scope};
     }
     funcs[index] = (MirFuncTable){.name = info->display[index], .file = func->loc.file, .line = func->loc.line,
                                   .size = size, .ranges = ranges, .nranges = count};

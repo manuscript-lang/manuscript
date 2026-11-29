@@ -38,7 +38,7 @@ typedef struct Moves {
   MsBindingList owners;   /* binding sites of locals that hold a value of their own: made by a call or literal, or a `var` */
   MsBindingList outer;  /* what the lambdas around the current expression capture: only borrowed inside them */
   bool ref_result;      /* the callable answers a `&` result: `ok(part)` wraps the part without taking it */
-  uint32_t taken;       /* the parameters of the body being checked that its callers' arguments move into, by index */
+  uint64_t taken;       /* the parameters of the body being checked that its callers' arguments move into, by index */
   uint32_t depth;       /* lambdas open around the current expression */
   bool instance;        /* checking one instance of a generic body: only a type variable that became a resource is reported */
   const MsTy *subst_vars, *subst_args;
@@ -46,7 +46,7 @@ typedef struct Moves {
   bool found;
   MsPos at;
   MsName who;
-  uint32_t marks[16];   /* `outer.len` before each open lambda's captures */
+  MsBindingList marks;  /* `outer.len` before each open lambda's captures */
 } Moves;
 
 static void note_spot(void *ctx, const MsExpr *expr) {
@@ -265,7 +265,9 @@ static void leave_expr(void *ctx, const MsExpr *expr) {
   Moves *pass = ctx;
   if (expr->kind == MS_E_LAMBDA && pass->depth > 0) {
     pass->depth--;
-    pass->outer.len = pass->marks[pass->depth < 16 ? pass->depth : 15];
+    if (pass->marks.len > 0) {
+      pass->outer.len = pass->marks.ptr[--pass->marks.len];
+    }
   }
 }
 
@@ -558,7 +560,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       check_lambda(pass, expr);
     }
     MsBindingList captures = ms_bind_captures(pass->facts, expr);
-    pass->marks[pass->depth < 16 ? pass->depth : 15] = (uint32_t)pass->outer.len;
+    ms_binding_list_push(&pass->marks, (uint32_t)pass->outer.len);
     for (size_t index = 0; index < captures.len; index++) {
       ms_binding_list_push(&pass->outer, captures.ptr[index]);
     }
@@ -761,7 +763,7 @@ static void check_body(Moves *pass, MsArena *arena, MsStmts body, MsParams param
     return;
   }
   for (uint32_t index = 0; index < params.len; index++) {
-    if (!params.ptr[index]->moving && index < 32 && (pass->taken >> index & 1u) != 0) {
+    if (!params.ptr[index]->moving && index < 64 && (pass->taken >> index & UINT64_C(1)) != 0) {
       ms_binding_list_push(&pass->taking, params.ptr[index]->id);
     }
     if (params.ptr[index]->moving) {
@@ -787,6 +789,7 @@ static void check_body(Moves *pass, MsArena *arena, MsStmts body, MsParams param
   ms_binding_list_clear(&pass->plainparams);
   ms_binding_list_clear(&pass->borrowed);
   ms_binding_list_clear(&pass->outer);
+  ms_binding_list_clear(&pass->marks);
   pass->depth = 0;
   ms_liveness_free(&live);
 }
@@ -845,6 +848,7 @@ bool ms_own_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node
   ms_binding_list_free(&pass.reads);
   ms_binding_list_free(&pass.moving);
   ms_binding_list_free(&pass.outer);
+  ms_binding_list_free(&pass.marks);
   ms_binding_list_free(&pass.varparams);
   ms_binding_list_free(&pass.plainparams);
   ms_binding_list_free(&pass.vars);
@@ -873,6 +877,7 @@ void ms_own_moves(MsCheckProgram *program) {
     ms_binding_list_free(&pass.taking);
     ms_binding_list_free(&pass.borrowed);
     ms_binding_list_free(&pass.outer);
+    ms_binding_list_free(&pass.marks);
     ms_binding_list_free(&pass.varparams);
     ms_binding_list_free(&pass.plainparams);
   }

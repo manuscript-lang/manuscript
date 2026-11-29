@@ -233,11 +233,11 @@ static void visit_match(void *ctx, const MsExpr *expr) {
 }
 
 /* A `move` parameter is owned by its body. */
-static void add_params(Closers *pass, MsParams params, uint32_t taken) {
+static void add_params(Closers *pass, MsParams params, uint64_t taken) {
   for (uint32_t index = 0; index < params.len; index++) {
     const MsNode node = params.ptr[index]->id;
     const MsRef *ref = ms_facts_ref(pass->facts, node);
-    if ((params.ptr[index]->moving || (index < 32 && (taken >> index & 1u) != 0)) && ref != NULL && ref->kind == MS_REF_PARAM) {
+    if ((params.ptr[index]->moving || (index < 64 && (taken >> index & UINT64_C(1)) != 0)) && ref != NULL && ref->kind == MS_REF_PARAM) {
       add_closer(pass, node, MS_REF_PARAM, ref->local, ms_facts_type(pass->facts, node));
     }
   }

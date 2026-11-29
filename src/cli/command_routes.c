@@ -132,21 +132,44 @@ int ms_run_route(int argc, char **argv) {
   return ms_run_command(argc, argv);
 }
 
+static OptionState peek_value(int argc, char **argv, const char *name, char **value) {
+  const MsSpan flag = ms_span_of_text(name);
+  for (int i = 0; i < argc; i++) {
+    if (ms_cstr_equal(argv[i], "--")) {
+      break;
+    }
+    const MsSpan argument = ms_span_of_text(argv[i]);
+    const bool joined = argument.len > flag.len && ms_span_equal(ms_span_of(argument.ptr, flag.len), flag) &&
+                        argument.ptr[flag.len] == '=';
+    if (!joined && !ms_cstr_equal(argv[i], name)) {
+      continue;
+    }
+    if (joined) {
+      *value = argv[i] + flag.len + 1;
+      return OPTION_FOUND;
+    }
+    if (i + 1 < argc) {
+      *value = argv[i + 1];
+      return OPTION_FOUND;
+    }
+    return OPTION_NEEDS_VALUE;
+  }
+  return OPTION_ABSENT;
+}
+
 int ms_map_command(int argc, char **argv) {
   char *view = NULL;
-  const OptionState state = take_value(&argc, argv, "--view", &view);
+  const OptionState state = peek_value(argc, argv, "--view", &view);
   if (state == OPTION_NEEDS_VALUE) {
     return usage("ms map: --view needs a view name; run 'ms help map'");
   }
   if (state == OPTION_FOUND && ms_cstr_equal(view, "inspect")) {
+    (void)take_value(&argc, argv, "--view", &view);
     return ms_inspect_command(argc, argv);
   }
   if (state == OPTION_FOUND && ms_cstr_equal(view, "review")) {
+    (void)take_value(&argc, argv, "--view", &view);
     return ms_review_command(argc, argv);
-  }
-  if (state == OPTION_FOUND) {
-    prepend(&argc, argv, view);
-    prepend(&argc, argv, "--view");
   }
   return ms_diagram_command(argc, argv);
 }

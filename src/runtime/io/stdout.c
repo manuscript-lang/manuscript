@@ -61,9 +61,11 @@ static void write_out(MsSpan bytes, MsSpan tail) {
 int32_t ms_stdout_error(void) { return atomic_load_explicit(&first_error, memory_order_relaxed); }
 
 void ms_stdout_flush(void) {
+  ms_spin_lock(&out_lock);
   if (fflush(stdout) != 0) {
     note_failure();
   }
+  ms_spin_unlock(&out_lock);
 }
 
 void ms_stdout_release(void) {

@@ -134,6 +134,10 @@ cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool h
     cl_sig_ret(mod->cl, sig, CL_I64, CL_EXT_NONE);
   }
   const cl_func func = cl_declare_func(mod->cl, name, sig, CL_IMPORT);
+  if (mod->nnamed == mod->cap_named) {
+    mod->cap_named = mod->cap_named == 0 ? 32 : mod->cap_named * 2;
+    mod->named = ms_realloc(mod->named, mod->cap_named * sizeof *mod->named);
+  }
   mod->named[mod->nnamed++] = (struct ClNamed){name, func};
   return func;
 }
@@ -279,6 +283,7 @@ bool clx_emit_module(const MirModule *module, const MirData *data, const MirGlue
   ms_free(mod.funcs);
   ms_free(mod.externs);
   ms_free(mod.extern_made);
+  ms_free(mod.named);
   mir_layouts_free(&layouts);
   return ok;
 }

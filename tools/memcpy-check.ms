@@ -52,8 +52,17 @@ fn main() Int {
 			["build", "--emit", "ir", f"{root}/{program}", "--opt"],
 			RunOptions(timeout: seconds(120)),
 		).wait().get()
-		found := copies(out.stdout.decode_utf8() or "")
 		checked += 1
+
+		if out.exit_code != 0 {
+			failing += 1
+
+			err := (out.stderr.decode_utf8() or "").trim()
+			print(f"{program}: build failed (exit {out.exit_code}): {err}")
+			continue
+		}
+
+		found := copies(out.stdout.decode_utf8() or "")
 
 		if found > allowed {
 			failing += 1

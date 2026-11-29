@@ -49,12 +49,12 @@ static bool word_is(const Ctx *c, size_t i, const char *word) {
   return c->tok[i].kind == MS_T_Name && fmt_eq(fmt_slice(c->text, c->tok[i].lo, c->tok[i].hi), ms_span_of_text(word));
 }
 
-/* True when the token range [a, b] reads `[move|var] name[, name]* Type [= default]`; fills `item`. */
+/* True when the token range [a, b] reads `[move|hold|var] name[, name]* Type [= default]`; fills `item`. */
 static bool read_item(const Ctx *c, size_t a, size_t b, Item *item) {
   *item = (Item){.lo = c->tok[a].lo, .hi = c->tok[b].hi};
   size_t i = a;
   if (b >= a + 2 && (c->tok[a].kind == MS_T_Var ||
-                     (word_is(c, a, "move") && c->tok[a + 1].kind == MS_T_Name &&
+                     ((word_is(c, a, "move") || word_is(c, a, "hold")) && c->tok[a + 1].kind == MS_T_Name &&
                       type_start((MsTok)c->tok[a + 2].kind)))) {
     item->mod_lo = c->tok[a].lo;
     item->mod_hi = c->tok[a].hi;

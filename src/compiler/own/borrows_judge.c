@@ -181,12 +181,14 @@ static void report(Borrows *pass, const Borrow *borrow, const Change *change, Ms
   ms_check_report(pass->program, pass->module, at, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
 
+MS_LIST_DEFINE(ConstExprList, const_expr_list, const MsExpr *)
+
 /* Whether two places of one binding can share storage: unless both are plain field chains, and neither is a prefix of
  * the other (`self.data` and `self.at` are separate fields). */
 static bool places_overlap(const MsExpr *a, const MsExpr *b) {
-  const MsExpr *chain[2][16];
-  size_t length[2] = {0, 0};
   const MsExpr *both[2] = {a, b};
+  ConstExprList chain[2] = {{0}, {0}};
+  bool overlap = true;
   for (int side = 0; side < 2; side++) {
     const MsExpr *at = both[side];
     for (;;) {
@@ -199,23 +201,25 @@ static bool places_overlap(const MsExpr *a, const MsExpr *b) {
       if (at == NULL || at->kind != MS_E_MEMBER) {
         break;
       }
-      if (length[side] == 16) {
-        return true;
-      }
-      chain[side][length[side]++] = at;
+      const_expr_list_push(&chain[side], at);
       at = at->u.member.left;
     }
     if (at == NULL || at->kind != MS_E_NAME) {
+      const_expr_list_free(&chain[0]);
+      const_expr_list_free(&chain[1]);
       return true;
     }
   }
-  const size_t shared = length[0] < length[1] ? length[0] : length[1];
+  const size_t shared = chain[0].len < chain[1].len ? chain[0].len : chain[1].len;
   for (size_t at = 0; at < shared; at++) { /* chains run from the leaf to the root, so compare from the root */
-    if (chain[0][length[0] - 1 - at]->u.member.name != chain[1][length[1] - 1 - at]->u.member.name) {
-      return false;
+    if (chain[0].ptr[chain[0].len - 1 - at]->u.member.name != chain[1].ptr[chain[1].len - 1 - at]->u.member.name) {
+      overlap = false;
+      break;
     }
   }
-  return true;
+  const_expr_list_free(&chain[0]);
+  const_expr_list_free(&chain[1]);
+  return overlap;
 }
 
 /* Each borrow reports its first later change of the source when the borrower is still used after it. */

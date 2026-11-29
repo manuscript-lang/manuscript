@@ -143,16 +143,16 @@ typedef struct LowerFn {
   uint32_t nopen, open_cap;
   LowerOwnedVar *owned_vars;
   uint32_t nowned_vars, owned_vars_cap;
-  MirValue moved_names[8]; /* values a name read handed on, in the statement being lowered: an assignment does not drop them */
-  uint32_t nmoved_names;
+  MirValue *moved_names; /* values a name read handed on, in the statement being lowered: an assignment does not drop them */
+  uint32_t nmoved_names, moved_names_cap;
   const MsExpr *placing_member; /* the receiver a native takes out of its place itself: reading it leaves it there */
   const MsExpr *taking_member; /* the member read whose value the consumer takes (LW_MOVE) */
   bool read_moves;             /* the expression being read hands its value to a consumer (LW_MOVE) */
   const MsExpr *narrow_take;   /* the narrowed local whose payload the reader takes, as a field moves out of it */
   const MsExpr *or_view;        /* the `x or d` a field read looks through: its payload may stay a view of `x` */
   const MsExpr *moving_field; /* the field read of a `name := record.field` bind whose field the callable assigns next */
-  const MsExpr *moved_fields[4]; /* fields moved out of a `var` record and not yet assigned: the assignment drops nothing */
-  uint32_t nmoved_fields;
+  const MsExpr **moved_fields; /* fields moved out of a `var` record and not yet assigned: the assignment drops nothing */
+  uint32_t nmoved_fields, moved_fields_cap;
   LowerVarParam *var_params;
   uint32_t nvar_params, var_params_cap;
   MirVar refilling_var; /* plus one: the `var` parameter an assignment to it is refilling, whose value the right side may take */

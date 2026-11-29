@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <uv.h>
 
+#include "base/alloc.h"
 #include "base/dir.h"
 #include "base/ostext.h"
 #include "base/path.h"
@@ -72,7 +73,9 @@ bool ms_file_write(MsSpan path, MsSpan data) {
   size_t written = 0;
   bool ok = true;
   while (ok && written < data.len) {
-    uv_buf_t buffer = uv_buf_init((char *)(uintptr_t)(data.ptr + written), (unsigned int)(data.len - written));
+    const size_t remaining = data.len - written;
+    const unsigned int chunk = remaining > (size_t)INT32_MAX ? (unsigned int)INT32_MAX : (unsigned int)remaining;
+    uv_buf_t buffer = uv_buf_init((char *)(uintptr_t)(data.ptr + written), chunk);
     uv_fs_t request;
     const int count = (int)uv_fs_write(NULL, &request, fd, &buffer, 1, -1, NULL);
     uv_fs_req_cleanup(&request);
@@ -218,21 +221,47 @@ bool ms_file_real_path(MsSpan path, MsString *out) {
 bool ms_dir_current(MsString *path) {
   char buffer[MS_PATH_BUFFER];
   size_t size = sizeof buffer;
-  if (uv_cwd(buffer, &size) != 0) {
+  int code = uv_cwd(buffer, &size);
+  if (code == 0) {
+    ms_path_from_os(buffer, size);
+    ms_string_release(path);
+    *path = ms_string_from_span(ms_span_of((const uint8_t *)buffer, size));
+    return true;
+  }
+  if (code != UV_ENOBUFS) {
     return false;
   }
-  ms_path_from_os(buffer, size);
-  ms_string_release(path);
-  *path = ms_string_from_span(ms_span_of((const uint8_t *)buffer, size));
-  return true;
+  char *grown = ms_alloc(size);
+  code = uv_cwd(grown, &size);
+  if (code == 0) {
+    ms_path_from_os(grown, size);
+    ms_string_release(path);
+    *path = ms_string_from_span(ms_span_of((const uint8_t *)grown, size));
+  }
+  ms_free(grown);
+  return code == 0;
 }
 
 MsString ms_temp_dir(void) {
   char buffer[MS_PATH_BUFFER];
   size_t size = sizeof buffer;
-  if (uv_os_tmpdir(buffer, &size) != 0) {
+  int code = uv_os_tmpdir(buffer, &size);
+  if (code == 0) {
+    ms_path_from_os(buffer, size);
+    return ms_string_from_span(ms_span_of((const uint8_t *)buffer, size));
+  }
+  if (code != UV_ENOBUFS) {
     return ms_string_from_span(ms_span_of_text("/tmp"));
   }
-  ms_path_from_os(buffer, size);
-  return ms_string_from_span(ms_span_of((const uint8_t *)buffer, size));
+  char *grown = ms_alloc(size);
+  code = uv_os_tmpdir(grown, &size);
+  MsString result = ms_string_empty();
+  if (code == 0) {
+    ms_path_from_os(grown, size);
+    result = ms_string_from_span(ms_span_of((const uint8_t *)grown, size));
+  } else {
+    result = ms_string_from_span(ms_span_of_text("/tmp"));
+  }
+  ms_free(grown);
+  return result;
 }

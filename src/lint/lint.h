@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-enum { LINT_MAX_LAYERS = 32, LINT_MAX_ALLOWED = 16, LINT_NAME_LENGTH = 48, LINT_PATH_LENGTH = 512 };
+enum { LINT_MAX_LAYERS = 64, LINT_MAX_ALLOWED = 64, LINT_NAME_LENGTH = 48, LINT_PATH_LENGTH = 512 };
 
 typedef struct LintLayer {
   char directory[LINT_NAME_LENGTH];

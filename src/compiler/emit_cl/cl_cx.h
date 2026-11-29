@@ -34,8 +34,8 @@ typedef struct ClModule {
   struct ClNamed {
     const char *name;
     cl_func func;
-  } named[24];
-  uint32_t nnamed;
+  } *named;
+  uint32_t nnamed, cap_named;
   cl_data *syms;          /* per data symbol of `data` */
   struct ClRuntimeData {     /* the runtime's data symbols the static data and code name, declared on first use */
     MsSpan name;

@@ -2,14 +2,13 @@
 #include "compiler/check/exports.h"
 #include "compiler/check/types.h"
 
-#define MAX_SEEN 64
+MS_LIST_DEFINE(SeenTyList, seen_ty_list, MsTy)
 
 typedef struct Walk {
   MsCheckProgram *program;
   uint32_t module;
   MsPos pos;
-  MsTy seen[MAX_SEEN];
-  size_t seen_count;
+  SeenTyList seen;
 } Walk;
 
 static void exposes(Walk *walk, MsTy ty) {
@@ -17,15 +16,12 @@ static void exposes(Walk *walk, MsTy ty) {
   if (ty == MS_TY_NONE) {
     return;
   }
-  for (size_t index = 0; index < walk->seen_count; index++) {
-    if (walk->seen[index] == ty) {
+  for (size_t index = 0; index < walk->seen.len; index++) {
+    if (walk->seen.ptr[index] == ty) {
       return;
     }
   }
-  if (walk->seen_count == MAX_SEEN) {
-    return;
-  }
-  walk->seen[walk->seen_count++] = ty;
+  seen_ty_list_push(&walk->seen, ty);
   const MsTyKind kind = ms_ty_kind(types, ty);
   const uint32_t def_index = ms_ty_row(types, ty)->def;
   if (def_index != 0 && (kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE || kind == MS_TY_CONTRACT)) {
@@ -53,6 +49,7 @@ static void exposes(Walk *walk, MsTy ty) {
 static void site(MsCheckProgram *program, uint32_t module, MsPos pos, MsTy ty) {
   Walk walk = {.program = program, .module = module, .pos = pos};
   exposes(&walk, ty);
+  seen_ty_list_free(&walk.seen);
 }
 
 static void fields(MsCheckProgram *program, uint32_t module, MsPos pos, const MsTyParamList *list) {
@@ -68,7 +65,7 @@ void ms_check_exports(MsCheckProgram *program, uint32_t module) {
       continue;
     }
     const MsPos pos = symbol->decl->pos;
-    if (symbol->decl->kind == MS_D_FN || symbol->decl->kind == MS_D_ALIAS) {
+    if (symbol->decl->kind == MS_D_FN || symbol->decl->kind == MS_D_ALIAS || symbol->decl->kind == MS_D_CONST) {
       site(program, module, pos, symbol->ty);
     } else if (symbol->def != 0) {
       const MsDef *def = ms_defs_get(&program->defs, symbol->def);
