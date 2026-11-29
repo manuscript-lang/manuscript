@@ -43,7 +43,11 @@ bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
       /* A part taken out of its record closes where this scope ends, like a plain binding. */
       return fn_bind_closing_in(fn, fn_scope(fn), ref->local, checked, value, false);
     }
-    mir_b_def_var(&fn->b, fn_local(fn, ref->local, mir_b_ty(&fn->b, value)), value);
+    const MirTy ty = mir_b_ty(&fn->b, value);
+    if (!part_owned && fn->local_owns != NULL && ref->local < fn->nvars && mir_needs_drop(module, ty)) {
+      fn->local_owns[ref->local] = 2;
+    }
+    mir_b_def_var(&fn->b, fn_local(fn, ref->local, ty), value);
     return !fn->failed;
   }
   const MirTyData *data = mir_ty_data(module, mir_b_ty(&fn->b, value));
