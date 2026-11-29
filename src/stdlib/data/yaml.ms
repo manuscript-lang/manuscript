@@ -3094,10 +3094,20 @@ fn format_key(key String) String {
 	}
 
 	if plain and key.length() <= 5 {
-		if ["null", "true", "false", "yes", "no", "on", "off", "y", "n"].contains(
-			key.lower()
+		lower := key.lower()
+		if (
+			lower == "null"
+			or lower == "true"
+			or lower == "false"
+			or lower == "yes"
+			or lower == "no"
+			or lower == "on"
+			or lower == "off"
+			or lower == "y"
+			or lower == "n"
 		) { plain = false }
 	}
+
 	if plain { return key.clone() }
 
 	return quote_text(key, escape_c1: true)
@@ -3133,7 +3143,7 @@ fn scalar_text(value YamlValue) String! {
 		BoolValue(flag) => return ok(flag.to_string())
 		StringValue(text) => return ok(quote_text(text, escape_c1: true))
 		NumberValue(text) => {
-			if not valid_number(text.clone()) {
+			if not valid_number(text) {
 				return error(Error("invalid YAML input", kind: "EINVAL"))
 			}
 			return ok(text.clone())
@@ -3167,7 +3177,7 @@ fn emit_block(var out String, value YamlValue, indent String) Result[Void, Error
 					out += "-\n"
 					emit_block(out, item, indent.concat("  "))?
 				} else {
-					text := scalar_text(item.clone())?
+					text := scalar_text(item)?
 					out += "- "
 					out += text
 					out += "\n"
@@ -3179,13 +3189,13 @@ fn emit_block(var out String, value YamlValue, indent String) Result[Void, Error
 		ObjectValue(values) => {
 			for entry in values.entries() {
 				out += indent
-				out += format_key(entry.key.clone())
+				out += format_key(entry.key)
 
 				if is_block(entry.value) {
 					out += ":\n"
 					emit_block(out, entry.value, indent.concat("  "))?
 				} else {
-					text := scalar_text(entry.value.clone())?
+					text := scalar_text(entry.value)?
 					out += ": "
 					out += text
 					out += "\n"
@@ -3208,11 +3218,12 @@ export fn stringify(value YamlValue, max_bytes Int? = null) String! {
 
 	var out = ""
 
-	if is_block(value.clone()) {
+	if is_block(value) {
 		emit_block(out, value, "")?
 	} else {
-		text := scalar_text(value.clone())?
-		out += text.concat("\n")
+		text := scalar_text(value)?
+		out += text
+		out += "\n"
 	}
 
 	text := out
