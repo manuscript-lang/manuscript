@@ -1,6 +1,7 @@
 // conform: tags=ownership,tier-core
 // conform: phase=check
-// A `var` or an assigned name owns its value: a loop element, a parameter, or a piece of one needs `.clone()`.
+// A `var`, an assigned name or a constructor owns its value: a loop element, a parameter, a match payload
+// of one, or a piece of one needs `.clone()`.
 // A record of plain fields copies as its bits.
 type P {
 	name String
@@ -64,9 +65,31 @@ fn plain_record(at Point) Float {
 	moved.x += 1.0
 	return moved.x
 }
-// expect-error: MS3000 12:18 `p.name` belongs to `p`, so a new owner would get a hidden copy; write `p.name.clone()` to copy it
-// expect-error: MS3000 19:19 `p.name` belongs to `p`, so a new owner would get a hidden copy; write `p.name.clone()` to copy it
-// expect-error: MS3000 26:17 `ps[0]` belongs to `ps`, so a new owner would get a hidden copy; write `ps[0].clone()` to copy it
-// expect-error: MS3000 32:11 `q.name` belongs to `q`, so a new owner would get a hidden copy; write `q.name.clone()` to copy it
-// expect-error: MS3000 44:16 `var mine` cannot take `ps`: the caller keeps it, and a `var` is a value of its own; copy it with `ps.clone()`, or change it in place through `ps`
-// expect-error: MS3000 51:20 `var mine` cannot take `p`: the collection keeps it, and a `var` is a value of its own; copy it with `p.clone()`
+
+enum Shape {
+	circle(r Float)
+	named(label String)
+}
+
+type Box {
+	s String
+}
+
+fn payload(s Shape) Box {
+	match s {
+		named(label) => {
+			var mine = label
+			mine = mine + "!"
+			return Box(label)
+		}
+		circle(r) => return Box(f"{r}")
+	}
+}
+// expect-error: MS3000 13:18 `p.name` belongs to `p`, so a new owner would get a hidden copy; write `p.name.clone()` to copy it
+// expect-error: MS3000 20:19 `p.name` belongs to `p`, so a new owner would get a hidden copy; write `p.name.clone()` to copy it
+// expect-error: MS3000 27:17 `ps[0]` belongs to `ps`, so a new owner would get a hidden copy; write `ps[0].clone()` to copy it
+// expect-error: MS3000 33:11 `q.name` belongs to `q`, so a new owner would get a hidden copy; write `q.name.clone()` to copy it
+// expect-error: MS3000 45:16 `var mine` cannot take `ps`: the caller keeps it, and a `var` is a value of its own; copy it with `ps.clone()`, or change it in place through `ps`
+// expect-error: MS3000 52:20 `var mine` cannot take `p`: it is borrowed, and a `var` is a value of its own; copy it with `p.clone()`
+// expect-error: MS3000 81:24 `var mine` cannot take `label`: it is borrowed, and a `var` is a value of its own; copy it with `label.clone()`
+// expect-error: MS3000 83:24 `label` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `label.clone()`

@@ -35,7 +35,7 @@ typedef struct Moves {
   MsBindingList plainparams; /* binding sites of parameters that are neither `move` nor `var`: the caller keeps them */
   MsBindingList varparams; /* binding sites of `var` parameters: the caller's place, which a closure cannot take */
   MsBindingList borrowed; /* binding sites of names bound to a view of another value */
-  MsBindingList elements; /* the borrowed elements of loops over a named list or set */
+  MsBindingList parts;    /* views of parts of a borrowed value: a loop's elements, a match's payloads */
   MsBindingList owners;   /* binding sites of locals that hold a value of their own: made by a call or literal, or a `var` */
   MsBindingList outer;  /* what the lambdas around the current expression capture: only borrowed inside them */
   bool ref_result;      /* the callable answers a `&` result: `ok(part)` wraps the part without taking it */
@@ -403,8 +403,13 @@ static void check_new_owner(Moves *pass, const MsExpr *value) {
   check_or_left(pass, value);
 }
 
+static void note_var_borrow(Moves *pass, const MsStmt *stmt);
+
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Moves *pass = ctx;
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
+    note_var_borrow(pass, stmt);
+  }
   uint32_t assigned = 0;
   pass->assigning = stmt->kind == MS_S_ASSIGN && stmt->u.assign.target == NULL && !stmt->u.assign.has_compound &&
                             ms_bind_of(pass->facts, stmt->id, &assigned)
@@ -576,11 +581,15 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     }
   }
   if (expr->kind == MS_E_MATCH && expr->u.match.scrutinee->kind == MS_E_NAME &&
-      ms_bind_of(pass->facts, expr->u.match.scrutinee->id, &binding) && ms_binding_list_contains(&pass->borrowed, binding)) {
-    /* The payloads of a borrowed value are borrowed too. */
+      ms_bind_of(pass->facts, expr->u.match.scrutinee->id, &binding) &&
+      (ms_binding_list_contains(&pass->borrowed, binding) ||
+       ((ms_binding_list_contains(&pass->plainparams, binding) || ms_binding_list_contains(&pass->varparams, binding)) &&
+        !ms_binding_list_contains(&pass->taking, binding)))) {
+    /* The payloads of a borrowed value or a parameter are borrowed too. */
     for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
       const MsArm *one = expr->u.match.arms.ptr[arm];
       ms_binding_list_push(&pass->borrowed, one->id);
+      ms_binding_list_push(&pass->parts, one->id);
     }
   }
   /* A list or map literal makes a new owner of every element it is given. */
@@ -775,8 +784,8 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
     ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&taken));
     return;
   }
-  const bool element = value->kind == MS_E_NAME && ms_binding_list_contains(&pass->elements, binding);
-  if (!(element || ms_binding_list_contains(&pass->varparams, binding) || ms_binding_list_contains(&pass->plainparams, binding))) {
+  const bool part = value->kind == MS_E_NAME && ms_binding_list_contains(&pass->parts, binding);
+  if (!(part || ms_binding_list_contains(&pass->varparams, binding) || ms_binding_list_contains(&pass->plainparams, binding))) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();
@@ -784,11 +793,11 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
   ms_strbuild_append(&text, ms_names_span(pass->program->names, stmt->u.bind.pattern->u.name));
   ms_strbuild_append_text(&text, "` cannot take `");
   ms_strbuild_append(&text, place_text(pass, value));
-  ms_strbuild_append_text(&text, element ? "`: the collection keeps it" : "`: the caller keeps it");
+  ms_strbuild_append_text(&text, part ? "`: it is borrowed" : "`: the caller keeps it");
   ms_strbuild_append_text(&text, ", and a `var` is a value of its own; copy it with `");
   ms_strbuild_append(&text, place_text(pass, value));
   ms_strbuild_append_text(&text, ".clone()`");
-  if (!element) {
+  if (!part) {
     ms_strbuild_append_text(&text, ", or change it in place through `");
     ms_strbuild_append(&text, ms_names_span(pass->program->names, root->u.sym));
     ms_strbuild_append_text(&text, "`");
@@ -803,7 +812,7 @@ static void note_var(void *ctx, const MsStmt *stmt) {
   if (source != MS_TY_NONE && ms_facts_use(pass->facts, stmt->u.each.iter->id) != MS_USE_MOVE &&
       path_root(stmt->u.each.iter, &element)->kind == MS_E_NAME &&
       (ms_ty_is(&pass->program->types, source, MS_BUILTIN_List) || ms_ty_is(&pass->program->types, source, MS_BUILTIN_Set))) {
-    ms_binding_list_push(&pass->elements, stmt->id);
+    ms_binding_list_push(&pass->parts, stmt->id);
     ms_binding_list_push(&pass->borrowed, stmt->id); /* an element of a named list the loop does not consume; a stream hands its items over */
   }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
@@ -814,7 +823,6 @@ static void note_var(void *ctx, const MsStmt *stmt) {
   }
   if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
     ms_binding_list_push(&pass->vars, stmt->u.bind.pattern->id);
-    note_var_borrow(pass, stmt);
   }
   if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.cond->kind == MS_E_NAME &&
       stmt->u.branch.is_mutable && !pass->instance && !mark_last_use(pass, stmt->u.branch.cond)) {
@@ -868,7 +876,7 @@ static void check_body(Moves *pass, MsArena *arena, MsStmts body, MsParams param
   ms_binding_list_clear(&pass->varparams);
   ms_binding_list_clear(&pass->plainparams);
   ms_binding_list_clear(&pass->borrowed);
-  ms_binding_list_clear(&pass->elements);
+  ms_binding_list_clear(&pass->parts);
   ms_binding_list_clear(&pass->outer);
   ms_binding_list_clear(&pass->marks);
   pass->depth = 0;
@@ -926,7 +934,7 @@ bool ms_own_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node
   *at = pass.at;
   *who = pass.who;
   ms_binding_list_free(&pass.borrowed);
-  ms_binding_list_free(&pass.elements);
+  ms_binding_list_free(&pass.parts);
   ms_binding_list_free(&pass.reads);
   ms_binding_list_free(&pass.moving);
   ms_binding_list_free(&pass.outer);
@@ -958,7 +966,7 @@ void ms_own_moves(MsCheckProgram *program) {
     ms_binding_list_free(&pass.moving);
     ms_binding_list_free(&pass.taking);
     ms_binding_list_free(&pass.borrowed);
-    ms_binding_list_free(&pass.elements);
+    ms_binding_list_free(&pass.parts);
     ms_binding_list_free(&pass.outer);
     ms_binding_list_free(&pass.marks);
     ms_binding_list_free(&pass.varparams);
