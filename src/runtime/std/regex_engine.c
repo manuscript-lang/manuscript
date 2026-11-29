@@ -235,15 +235,23 @@ MsSpan ms_re_group_name(const MsRegex *re, size_t i) {
 
 /* ---- matching ---- */
 
-static pcre2_match_data *scratch_for(const MsRegex *re, void **cache) {
-  if (cache != NULL && *cache != NULL) {
-    return *cache;
-  }
-  pcre2_match_data *data = pcre2_match_data_create(re->slots, re->general);
-  if (cache != NULL) {
-    *cache = data;
+static pcre2_match_data *borrow_scratch(const MsRegex *re) {
+  pcre2_match_data *data = (pcre2_match_data *)atomic_exchange_explicit(re->cached_slot, 0, memory_order_acquire);
+  if (data == NULL) {
+    data = pcre2_match_data_create(re->slots, re->general);
   }
   return data;
+}
+
+static void return_scratch(const MsRegex *re, pcre2_match_data *data) {
+  if (data == NULL) {
+    return;
+  }
+  uintptr_t expected = 0;
+  if (!atomic_compare_exchange_strong_explicit(re->cached_slot, &expected, (uintptr_t)data, memory_order_release,
+                                               memory_order_relaxed)) {
+    pcre2_match_data_free(data);
+  }
 }
 
 static int run(const MsRegex *re, pcre2_match_data *data, MsSpan text, size_t start) {
@@ -273,22 +281,15 @@ static void read_slots(const MsRegex *re, pcre2_match_data *data, int64_t *slots
 }
 
 int ms_re_match(const MsRegex *re, MsSpan text, size_t start, int64_t *slots) {
-  pcre2_match_data *data = (pcre2_match_data *)atomic_exchange_explicit(re->cached_slot, 0, memory_order_acquire);
+  pcre2_match_data *data = borrow_scratch(re);
   if (data == NULL) {
-    data = scratch_for(re, NULL);
-    if (data == NULL) {
-      return MS_RE_LIMIT;
-    }
+    return MS_RE_LIMIT;
   }
   const int rc = run(re, data, text, start);
   if (rc == MS_RE_MATCHED && slots != NULL) {
     read_slots(re, data, slots);
   }
-  uintptr_t expected = 0;
-  if (!atomic_compare_exchange_strong_explicit(re->cached_slot, &expected, (uintptr_t)data, memory_order_release,
-                                               memory_order_relaxed)) {
-    pcre2_match_data_free(data);
-  }
+  return_scratch(re, data);
   return rc;
 }
 
@@ -296,10 +297,8 @@ void ms_re_iter_init(MsRegexIter *it) {
   *it = (MsRegexIter){.pos = 0, .prev_end = SIZE_MAX, .scratch = NULL};
 }
 
-void ms_re_iter_done(MsRegexIter *it) {
-  if (it->scratch != NULL) {
-    pcre2_match_data_free(it->scratch);
-  }
+void ms_re_iter_done(const MsRegex *re, MsRegexIter *it) {
+  return_scratch(re, it->scratch);
   it->scratch = NULL;
 }
 
@@ -313,7 +312,10 @@ static size_t character_width(MsSpan text, size_t pos) {
 }
 
 int ms_re_next(const MsRegex *re, MsSpan text, MsRegexIter *it, int64_t *slots) {
-  pcre2_match_data *data = scratch_for(re, &it->scratch);
+  if (it->scratch == NULL) {
+    it->scratch = borrow_scratch(re);
+  }
+  pcre2_match_data *data = it->scratch;
   if (data == NULL) {
     return MS_RE_LIMIT;
   }
