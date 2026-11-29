@@ -109,9 +109,18 @@ Every MIR-generated drop/clone glue function (`ms.glue.mir.*`) was emitted with 
 | nested-generics | 32,665 | 28,152 | 143,051 | 153.3 M | 144.3 M (-5.9%) |
 | sort-records | 55,325 | 53,373 | 78,688 | 225.5 M | 211.5 M (-6.2%) |
 
+### Change: `Deque.grow()` swaps only the shorter half of the ring
+
+`Deque.grow()` previously moved `[start..capacity)` with two-step `replace` + `set` on every resize, even when `start == 0` or `start <= capacity - start`. It now returns immediately when `start == 0` and uses `slots.swap()` on whichever half of the wrapped ring is shorter. 7 runs on `1b31fa9e`, microseconds, plus Callgrind:
+
+| case | before (min / med) | after (min / med) | callgrind before | callgrind after |
+| --- | ---: | ---: | ---: | ---: |
+| deque-records | 78,935 / 79,906 | 73,418 / 73,910 (-7.5%) | 204.2 M | 187.4 M (-8.2%) |
+
 ### Open gaps
 
 - `optional-records` (1.44x) and `result-records` (1.26x) are now back near the 2026-11-12 baseline (1.50x / 1.53x).
-- `deque-records` (1.73x) and `pq-records` (1.37x).
+- `deque-records` (1.59x) and `pq-records` (1.37x).
+
 
 
