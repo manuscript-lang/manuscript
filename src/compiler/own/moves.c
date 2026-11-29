@@ -717,14 +717,29 @@ static void note_view(Moves *pass, const MsStmt *stmt) {
   }
 }
 
-/* `x := xs[0]` or `x := o.inner` names a part of another value in place: the lowering moves a field out of its record
+/* `x := xs[0]`, `x := o.inner` or `[x, y] := xs` names parts of another value in place: the lowering moves a field out of its record
  * only into a consumer. */
+static void note_pattern_view(Moves *pass, const MsPattern *pattern) {
+  if (pattern->kind == MS_P_NAME) {
+    ms_binding_list_push(&pass->borrowed, pattern->id);
+  }
+  for (uint32_t at = 0; pattern->kind == MS_P_LIST && at < pattern->u.list.len; at++) {
+    note_pattern_view(pass, pattern->u.list.ptr[at]);
+  }
+  for (uint32_t at = 0; pattern->kind == MS_P_TYPE && at < pattern->u.fields.len; at++) {
+    note_pattern_view(pass, pattern->u.fields.ptr[at].pattern);
+  }
+}
+
 static void note_place_view(Moves *pass, const MsStmt *stmt) {
   MsExpr *left = NULL;
   MsExpr *at = NULL;
   const MsExpr *value = stmt->u.bind.value;
   const MsRef *member = value->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, value->id) : NULL;
-  if (pass->depth != 0 || (value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at)) || (member != NULL && member->kind == MS_REF_CASE)) {
+  /* `[a, b] := xs` destructures a name it does not take into views of its parts. */
+  const bool parts = stmt->u.bind.pattern->kind != MS_P_NAME && value->kind == MS_E_NAME && ms_facts_use(pass->facts, value->id) != MS_USE_MOVE;
+  if (pass->depth != 0 || (!parts && value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at)) ||
+      (member != NULL && member->kind == MS_REF_CASE)) {
     return;
   }
   bool element = false;
@@ -733,7 +748,7 @@ static void note_place_view(Moves *pass, const MsStmt *stmt) {
   const MsTy ty = ms_facts_type(pass->facts, value->id);
   if (root->kind == MS_E_NAME && ms_bind_of(pass->facts, root->id, &binding) && ty != MS_TY_NONE &&
       !ms_ty_has_variable(&pass->program->types, ty)) { /* a generic body is checked loosely */
-    ms_binding_list_push(&pass->borrowed, stmt->u.bind.pattern->id);
+    note_pattern_view(pass, stmt->u.bind.pattern);
   }
 }
 
@@ -749,8 +764,7 @@ static bool fresh_value(const Moves *pass, const MsExpr *value) {
   return value->kind == MS_E_CALL || value->kind == MS_E_LIST || value->kind == MS_E_MAP || value->kind == MS_E_TEXT;
 }
 
-/* Whether a value of `ty` holds memory a bitwise copy would share: a record of plain fields copies as its bits, and a
- * built-in type (`List`) declares only constructor fields. */
+/* Whether a bitwise copy of `ty` would share memory: not for a record of plain fields; a built-in `List` has no fields. */
 static bool holds_memory(Moves *pass, MsTy ty, uint32_t depth) {
   const MsTyKind kind = ms_ty_kind(&pass->program->types, ty);
   if (ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
@@ -815,13 +829,17 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
   ms_strbuild_append_text(&text, "` cannot take `");
   ms_strbuild_append(&text, place_text(pass, value));
   ms_strbuild_append_text(&text, part ? "`: it is borrowed" : "`: the caller keeps it");
-  ms_strbuild_append_text(&text, ", and a `var` is a value of its own; copy it with `");
-  ms_strbuild_append(&text, place_text(pass, value));
-  ms_strbuild_append_text(&text, ".clone()`");
-  if (!part) {
-    ms_strbuild_append_text(&text, ", or change it in place through `");
-    ms_strbuild_append(&text, ms_names_span(pass->program->names, root->u.sym));
-    ms_strbuild_append_text(&text, "`");
+  ms_strbuild_append_text(&text, ", and a `var` is a value of its own; ");
+  if (!copy_is_written(pass, ty)) { /* an interface or a native handle */
+    ms_strbuild_append_text(&text, "it has no `.clone()`, so use `");
+    ms_strbuild_append(&text, place_text(pass, value));
+    ms_strbuild_append_text(&text, part ? "` in place" : "` in place, or take it with a `move` parameter");
+  } else {
+    ms_strbuild_append_text(&text, "copy it with `");
+    ms_strbuild_append(&text, place_text(pass, value));
+    ms_strbuild_append_text(&text, part ? ".clone()`" : ".clone()`, or change it in place through `");
+    ms_strbuild_append(&text, part ? ms_span_of_text("") : ms_names_span(pass->program->names, root->u.sym));
+    ms_strbuild_append_text(&text, part ? "" : "`");
   }
   ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
@@ -836,9 +854,11 @@ static void note_var(void *ctx, const MsStmt *stmt) {
     ms_binding_list_push(&pass->parts, stmt->id);
     ms_binding_list_push(&pass->borrowed, stmt->id); /* an element of a named list the loop does not consume; a stream hands its items over */
   }
+  if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable) {
+    note_place_view(pass, stmt);
+  }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
     note_view(pass, stmt);
-    note_place_view(pass, stmt);
     if (fresh_value(pass, stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
       ms_binding_list_push(&pass->owners, stmt->u.bind.pattern->id);
     }
@@ -868,6 +888,16 @@ static void note_var(void *ctx, const MsStmt *stmt) {
   }
 }
 
+/* Empties every list of the pass for the next body, or frees them. */
+static void release(Moves *pass, bool drop) {
+  MsBindingList *lists[] = {&pass->vars,       &pass->owners,   &pass->reads, &pass->moving, &pass->taking, &pass->varparams,
+                            &pass->plainparams, &pass->borrowed, &pass->parts, &pass->outer,  &pass->marks};
+  for (size_t index = 0; index < sizeof lists / sizeof *lists; index++) {
+    drop ? ms_binding_list_free(lists[index]) : ms_binding_list_clear(lists[index]);
+  }
+  drop ? spot_list_free(&pass->spots) : spot_list_clear(&pass->spots);
+}
+
 static void check_body(Moves *pass, MsArena *arena, MsStmts body, MsParams params) {
   if (body.len == 0) {
     return;
@@ -889,18 +919,7 @@ static void check_body(Moves *pass, MsArena *arena, MsStmts body, MsParams param
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = note_var}, params, body);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_spot}, params, body);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = visit_expr, .stmt = visit_stmt, .leave_expr = leave_expr}, params, body);
-  spot_list_clear(&pass->spots);
-  ms_binding_list_clear(&pass->vars);
-  ms_binding_list_clear(&pass->owners);
-  ms_binding_list_clear(&pass->reads);
-  ms_binding_list_clear(&pass->moving);
-  ms_binding_list_clear(&pass->taking);
-  ms_binding_list_clear(&pass->varparams);
-  ms_binding_list_clear(&pass->plainparams);
-  ms_binding_list_clear(&pass->borrowed);
-  ms_binding_list_clear(&pass->parts);
-  ms_binding_list_clear(&pass->outer);
-  ms_binding_list_clear(&pass->marks);
+  release(pass, false);
   pass->depth = 0;
   ms_liveness_free(&live);
 }
@@ -955,17 +974,7 @@ bool ms_own_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node
                    func->body);
   *at = pass.at;
   *who = pass.who;
-  ms_binding_list_free(&pass.borrowed);
-  ms_binding_list_free(&pass.parts);
-  ms_binding_list_free(&pass.reads);
-  ms_binding_list_free(&pass.moving);
-  ms_binding_list_free(&pass.outer);
-  ms_binding_list_free(&pass.marks);
-  ms_binding_list_free(&pass.varparams);
-  ms_binding_list_free(&pass.plainparams);
-  ms_binding_list_free(&pass.vars);
-  ms_binding_list_free(&pass.owners);
-  spot_list_free(&pass.spots);
+  release(&pass, true);
   ms_class_free(&classes);
   ms_arena_free(&arena);
   return pass.found;
@@ -981,18 +990,7 @@ void ms_own_moves(MsCheckProgram *program) {
     for (uint32_t index = 0; index < tree->ndecls; index++) {
       check_decl(&pass, &arena, tree->decls[index]);
     }
-    spot_list_free(&pass.spots);
-    ms_binding_list_free(&pass.vars);
-    ms_binding_list_free(&pass.owners);
-    ms_binding_list_free(&pass.reads);
-    ms_binding_list_free(&pass.moving);
-    ms_binding_list_free(&pass.taking);
-    ms_binding_list_free(&pass.borrowed);
-    ms_binding_list_free(&pass.parts);
-    ms_binding_list_free(&pass.outer);
-    ms_binding_list_free(&pass.marks);
-    ms_binding_list_free(&pass.varparams);
-    ms_binding_list_free(&pass.plainparams);
+    release(&pass, true);
   }
   ms_class_free(&classes);
   ms_arena_free(&arena);
