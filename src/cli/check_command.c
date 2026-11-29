@@ -8,6 +8,7 @@
 #include <stdio.h>
 
 #include "base/dir.h"
+#include "base/env.h"
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
@@ -21,6 +22,7 @@
 #include "compiler/verify/verify.h"
 #include "cli/check_fix.h"
 #include "cli/check_selection.h"
+#include "cli/install_layout.h"
 #include "tooling/checked_input.h"
 #include "cli/display.h"
 #include "tooling/findings.h"
@@ -250,7 +252,21 @@ static void check_input(MsArena *arena, const CheckSelection *selection, const C
   const bool checked = found.len == 0;
   if (checked && !lint_findings) {
     const MsReach reach = ms_check_effects(&program, arena);
-    const MsVerifyResult vr = ms_verify_program(&program, &reach, arena);
+    MsStrBuild z3_root = ms_strbuild_new();
+    MsStrBuild z3_installed = ms_strbuild_new();
+    MsString z3_env = ms_string_empty();
+    MsSpan z3_path = ms_span_of_text("z3");
+    if (ms_install_root(&z3_root)) {
+      ms_install_tool(ms_strbuild_span(&z3_root), "z3", &z3_installed);
+      z3_path = ms_strbuild_span(&z3_installed);
+    }
+    if (ms_env_get("MS_Z3", &z3_env) && ms_string_span(&z3_env).len != 0) {
+      z3_path = ms_string_span(&z3_env);
+    }
+    const MsVerifyResult vr = ms_verify_program(&program, &reach, z3_path, arena);
+    ms_string_release(&z3_env);
+    ms_strbuild_free(&z3_installed);
+    ms_strbuild_free(&z3_root);
     for (uint32_t i = 0; i < vr.finding_count; i++) {
       const MsVerifyFinding *vf = &vr.findings[i];
       finding_list_push(&found, (Finding){.file = vf->file,

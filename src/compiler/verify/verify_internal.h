@@ -24,6 +24,7 @@ MS_LIST_DEFINE(MsVerifyFindingList, ms_verify_finding_list, MsVerifyFinding)
 typedef struct VerifyCtx {
   const MsCheckProgram *program;
   const MsReach *reach;
+  MsSpan z3_path;
   MsArena *arena;
   MsTypeLawList laws;
   MsVerifyFindingList findings;

@@ -121,11 +121,22 @@ static void report_vc(VerifyCtx *ctx, const MsVerifyVc *vc, MsSpan verdict, cons
   ctx->unverified_count++;
 }
 
+static bool has_path_sep(MsSpan path) {
+  for (size_t i = 0; i < path.len; i++) {
+    if (path.ptr[i] == '/' || path.ptr[i] == '\\') {
+      return true;
+    }
+  }
+  return false;
+}
+
 void ms_verify_execute_z3(VerifyCtx *ctx, MsSpan script, const MsVerifyVc *vcs, uint32_t vc_count) {
   if (vc_count == 0) {
     return;
   }
-  if (!ms_process_find(ms_span_of_text("z3"))) {
+  const MsSpan z3 = ctx->z3_path.len > 0 ? ctx->z3_path : ms_span_of_text("z3");
+  const bool found = has_path_sep(z3) ? ms_file_is_regular(z3) : ms_process_find(z3);
+  if (!found) {
     ctx->solver_available = false;
     ctx->unverified_count += vc_count;
     return;
@@ -147,7 +158,7 @@ void ms_verify_execute_z3(VerifyCtx *ctx, MsSpan script, const MsVerifyVc *vcs, 
 
   const bool wrote = ms_file_write(ms_strbuild_span(&smt_path), script);
   if (wrote) {
-    const MsSpan argv[3] = {ms_span_of_text("z3"), ms_span_of_text("-smt2"), ms_strbuild_span(&smt_path)};
+    const MsSpan argv[3] = {z3, ms_span_of_text("-smt2"), ms_strbuild_span(&smt_path)};
     const MsProcessSpec spec = {.argv = argv, .argc = 3, .log_path = ms_strbuild_span(&out_path)};
     int exit_status = 0;
     MsStrBuild err = ms_strbuild_new();

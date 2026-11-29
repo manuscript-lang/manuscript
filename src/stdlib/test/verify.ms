@@ -9,6 +9,7 @@ to constrain symbolic inputs or declare a caller-checked precondition at the top
 
 Example:
 
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import given, require, prove from "@std/test/verify.ms"
 
@@ -16,6 +17,10 @@ verify "absolute value is non-negative" {
 	n := given[Int]()
 	require(n > -1000000 and n < 1000000)
 	prove(n.abs() >= 0)
+}
+
+fn main() Void {
+	return
 }
 ```
 */
