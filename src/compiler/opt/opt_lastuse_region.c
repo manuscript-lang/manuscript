@@ -130,8 +130,8 @@ static void lu_walk_region(LuRun *run) {
   LuCtx *x = run->x;
   const MirFunc *f = x->f;
   LuRegion *r = &run->r;
-  r->order = MS_ARENA_NEW_ARRAY(run->ca, uint32_t, f->blocks.len);
-  uint32_t *stack = MS_ARENA_NEW_ARRAY(run->ca, uint32_t, f->blocks.len);
+  r->order = x->order_scratch;
+  uint32_t *stack = x->stack_scratch;
   uint32_t nstack = 0;
   r->order[r->nb++] = run->db;
   x->lid_gen[run->db] = x->gen;

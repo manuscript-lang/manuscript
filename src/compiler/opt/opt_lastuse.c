@@ -90,6 +90,8 @@ void lu_fit(LuCtx *x) {
     x->drop_at = lu_regrow(x->arena, x->drop_at, x->nbcap, cap, sizeof(uint32_t));
     x->cons_gen = lu_regrow(x->arena, x->cons_gen, x->nbcap, cap, sizeof(uint32_t));
     x->cons_at = lu_regrow(x->arena, x->cons_at, x->nbcap, cap, sizeof(uint32_t));
+    x->order_scratch = lu_regrow(x->arena, x->order_scratch, x->nbcap, cap, sizeof(uint32_t));
+    x->stack_scratch = lu_regrow(x->arena, x->stack_scratch, x->nbcap, cap, sizeof(uint32_t));
     x->nbcap = cap;
   }
 }
