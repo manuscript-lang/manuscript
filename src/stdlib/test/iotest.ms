@@ -39,8 +39,8 @@ fn var OneByte.next() Bytes?! {
 		return ok(data)
 	}
 
-	self.held = data.slice(1, data.length())?.clone()
-	return ok(data.slice(0, 1)?.clone())
+	self.held = data.slice(1, data.length())?
+	return ok(data.slice(0, 1)?)
 }
 
 fn move OneByte.close() Void! {

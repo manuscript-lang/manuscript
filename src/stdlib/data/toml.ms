@@ -198,7 +198,7 @@ fn invalid(reader Reader, reason String) Error {
 
 // The text between two byte offsets of the document.
 fn slice_text(reader Reader, start, end Int) String {
-	return (reader.data.slice(start, end).get().decode_utf8() or "").clone()
+	return reader.data.decode_utf8_range(start, end) or ""
 }
 
 fn space(var reader Reader, multiline Bool) Void {
