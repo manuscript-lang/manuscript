@@ -82,7 +82,7 @@ test "Map value transformation copies ordered snapshots and keeps independent va
 		source.clone(),
 		(k, v) => {
 			seen.append(k.label + v.count.to_string())
-			return v
+			return v.clone()
 		}
 	)
 
