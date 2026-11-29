@@ -17,6 +17,7 @@ typedef struct LowerCx {
   uint32_t string_clone, string_free, obj_clone, obj_drop;
   MirTyList release_tys;  /* the list types `list.release` is applied to */
   MirIdList release_fns;  /* and the function made for each */
+  const bool *str_literal; /* per value of the function being lowered: a string literal's bytes, which live forever */
 } LowerCx;
 
 /* A runtime function with the given parameter types (borrowed), declared once; `cache` holds its id. */

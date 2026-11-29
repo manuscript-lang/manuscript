@@ -667,9 +667,6 @@ static MirValue bound_native(LowerFn *fn, const MsExpr *callee, const MsCall *ca
     fn_own_result(fn, result);
     return result;
   }
-  if (call->arg_count == 2 && ret == MIR_BOOL && ms_span_is_text(operation, "equals")) { /* structural equality */
-    return fn_compare_values(fn, MS_B_EQ, args[0], args[1]);
-  }
   const MirValue structural = fn_value_operation(fn, operation, args, call->arg_count, ret);
   if (structural != MIR_NONE) {
     return structural;
@@ -775,8 +772,8 @@ bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSp
     return *out != MIR_NONE;
   }
   if (sig->inline_op != NULL && ms_span_is_text(ms_span_of_text(sig->inline_op), "list_set") && argc == 3 &&
-      fn_list_set(fn, place, slot, args, out)) {
-    return true;
+      fn_list_set(fn, place, slot, args, ret, out)) {
+    return true; /* `set`, or `replace` when the result is the element */
   }
   if (sig->inline_op != NULL && ms_span_is_text(ms_span_of_text(sig->inline_op), "list_swap") && argc == 3 &&
       fn_list_swap(fn, place, slot, args, out)) {

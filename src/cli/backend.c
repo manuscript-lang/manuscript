@@ -2,8 +2,6 @@
  * module. */
 #include "cli/backend.h"
 
-#include <stdio.h>
-#include <stdlib.h>
 
 #include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_emit.h"
@@ -37,23 +35,15 @@ static bool emit_program(MirModule *module, const MirData *data, const MirGlue *
   }
   emit_name_symbols(module);
   if (options->cranelift.len != 0 && kept != NULL && !kept->native) {
-    /* Cranelift writes the whole object; a program it cannot lower falls back to LLVM. */
-    MsStrBuild cl_why = ms_strbuild_new();
+    /* Cranelift writes the whole object; a program it cannot lower is an error, never an LLVM build. */
     kept->object = ms_strbuild_new();
     const ClOptions cl = {.export_all = true, .places = true, .tables = &kept->tables};
-    kept->native = cranelift_load(options->cranelift, &cl_why) &&
-                   clx_emit_module(module, data, glue, &cl, &kept->object, &cl_why);
+    kept->native = cranelift_load(options->cranelift, why) && clx_emit_module(module, data, glue, &cl, &kept->object, why);
     if (!kept->native) {
       ms_strbuild_free(&kept->object);
-      if (getenv("MS_CRANELIFT_VERBOSE") != NULL) {
-        fprintf(stderr, "cranelift: falling back to LLVM\n%.*s\n", (int)ms_strbuild_span(&cl_why).len,
-                (const char *)ms_strbuild_span(&cl_why).ptr);
-      }
+      return false;
     }
-    ms_strbuild_free(&cl_why);
-    if (kept->native) {
-      return true;
-    }
+    return true;
   }
   const EmitOptions emit = {.places = kept != NULL,
                           .wide_leaves = options->wide_leaves, .wide_hide = options->wide_hide,

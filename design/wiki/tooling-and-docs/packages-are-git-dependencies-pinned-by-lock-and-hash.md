@@ -8,6 +8,8 @@ Resolution (Chinmay, 2026-11-15: follow Rust): `version` is a Cargo-style requir
 
 Portability (bug bash 2026-11-18): the hash comes from the checked-out directory, so `ms install` rejects, from git's own file list and on every platform, a symbolic link, two paths equal after lowercasing, and a Windows-invalid name (`ms_package_reject_unportable` in `src/cli/package_validate.c`). Before, a Linux install pinned a case-colliding package that macOS and Windows could not reproduce. The test records such names with `git update-index --cacheinfo`, so it runs on every platform without creating them.
 
+Syntax drift (2026-11-29): `examples/postgres-service` is outside the repository's format and lint checks and its pin is only built by the nightly Packages workflow, so the removal of colon blocks (2026-11-24) broke it, and `ms-pg` itself, unnoticed for five days. When a language change removes a spelling, port `ms-pg`, bump the pin in `examples/postgres-service/ms.toml` and `ms.lock`, and dispatch `packages.yml` on the branch.
+
 Why: copying source with an alias had no pin, origin or check.
 
 Apply when: changing manifest parsing, import resolution, the loader's path confinement or logical file names, or `ms install`.

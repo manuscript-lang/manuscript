@@ -6,6 +6,25 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-11-29, pure string queries are `@leaf` (on `817d2a9a`)
+
+`contains`, `index_of`, `starts_with`, `count`, `length` and the other read-only string queries can neither fault nor park, but were not marked `@leaf`, so every call (and every inline fast path whose slow call they are) kept an `unwinding` test and its cold exit. Eleven header flags. Callgrind, release `ms` with and without: treegrep -1.6%, grep -0.7%, report -0.3%, the other 20 programs within 0.2%; `.text` shrinks in 7 programs (up to 448 bytes).
+
+### 2026-11-29, a clone of a string literal is the literal (on `4aa39017`)
+
+Release `ms` from `4aa39017` with and without the change, same 4 vCPU VM. A literal's bytes are static, so `msrt_string_clone` of one returned the same two words after a call and a copy count; lower-ops now uses the literal directly. Callgrind instructions on 4 MB inputs, wall time of 21 alternating runs (min / median, ms):
+
+| program | instructions before | after | wall before | after |
+|---|---:|---:|---:|---:|
+| exprparse | 7,947 M | 7,415 M (-6.7%) | 684 / 801 | 633 / 693 |
+| element-types `result-records` (5M calls) | | | 56.3 ms | 41.1 ms (Rust 4.7) |
+
+The other 22 programs move by less than 1% except wordfreq (+5.4% instructions, wall 174 / 222 both): LLVM spills the word start in the scan loop, a register-allocation shift with no wall change.
+
+### 2026-11-29, `List.replace` of a plain value runs in line (on `4aa39017`)
+
+`replace` always called `msrt_list_replace`, while `set` and `swap` of plain values already ran in line. `Deque` and `Queue` move every value with `replace` (`pop_front`, `grow`). It now checks the index with the runtime's fault, reads the old element and stores the new one in line for elements that own nothing. Callgrind: a 300k-push `Deque[Job]` loop 34.0 M to 24.9 M instructions; element-types `deque-records` 58.7 to 48.7 ms (Rust 23.6, min of 7). Suite: graph -1.5%, the other 22 programs within 0.1%.
+
 ### 2026-11-29, stack cells keep register slots apart from address-taken ones (on `70e3de58`)
 
 Release `ms` from `70e3de58` with and without the change, same 4 vCPU VM. Slots that never live together share one stack cell; a slot only read and written at fixed offsets (which LLVM keeps in registers) could share a cell with one whose address is data (an inline string's bytes), and then every store to it stayed. The inlined `==` of two strings stored both strings' words on every compare. Callgrind instructions on 4 MB inputs (whole run for programs without input), and wall time of 21 alternating runs (min / median, ms):
@@ -689,6 +708,20 @@ What bounds the remaining gaps (callgrind, instruction counts):
 _Json parse and stringify against node. Run: `make perf GROUP=json`._
 
 `@std/json` `parse` and `stringify` against Node's `JSON.parse` and `JSON.stringify` on the standard documents (`twitter.json`, `canada.json`, `citm_catalog.json`) and a small RPC message. Both sides warm up, then take the median of at least five runs over one second. Throughput is MB of document per second; the last column is Node time over Manuscript time, so above 1.00x Manuscript is faster. Reproduce with `sh bench/perf/json/run.sh` (needs `node`); compare only runs from one machine.
+
+### 2026-11-29: the C writer scans eight bytes at a time and appends in line (on `742dee1d`)
+
+linux/amd64, four shared cores, Node v22.23.5, serde_json 1.x, `ms run bench/perf/tools/json_bench.ms`, MB/s. The C writer tested every byte of a string for an escape and sent every piece, a separator or a quote included, through a call into another file that reserved room. It now finds escapes with the scanner's own eight-byte search (`json_find_special`), appends in line while the reserved room lasts, and the shape walker checks the stack once per sixteen levels instead of at every value. Twitter stringify, 20 runs under callgrind: 368 M to 200 M instructions.
+
+| document | stringify before | after | serde_json | Node |
+|---|---:|---:|---:|---:|
+| small | 162 | 305 | 616 | 361 |
+| twitter | 435 | 964 | 1132 | 336 |
+| canada | 227 | 461 | 702 | 154 |
+| citm_catalog | 599 | 1338 | 2192 | 963 |
+| records | 155 | 328 | 801 | 279 |
+
+Parse rows are unchanged. What remains is the generic shape walker (`encode_here`) and float formatting on `records` and `canada`.
 
 ### main at c1b81215 (2026-10-25)
 

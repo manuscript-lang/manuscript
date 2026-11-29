@@ -278,6 +278,22 @@ static bool copy_is_written(Moves *pass, MsTy ty) {
   return kind != MS_TY_FUNCTION && kind != MS_TY_CONTRACT && kind != MS_TY_NATIVE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY;
 }
 
+/* Whether some type a variable stands for owns memory: a type set of plain values (`T Number`) owns none. */
+static bool variable_may_own(Moves *pass, MsTy ty) {
+  const MsTyList bounds = ms_ty_variable(&pass->program->types, ty)->bounds;
+  for (size_t at = 0; at < bounds.len; at++) {
+    const MsTy set = bounds.ptr[at];
+    bool owns = false;
+    for (size_t member = 0; ms_ty_is(&pass->program->types, set, MS_BUILTIN_TypeSet) && member < ms_ty_arg_count(&pass->program->types, set); member++) {
+      owns = owns || copy_is_written(pass, ms_ty_args(&pass->program->types, set)[member]);
+    }
+    if (ms_ty_is(&pass->program->types, set, MS_BUILTIN_TypeSet) && !owns) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /* A borrowed parameter, or a payload of one, written where a new owner is made: a constructor argument, a `move`
  * parameter's argument, or the returned value. */
 static void check_handed_on(Moves *pass, const MsExpr *value, bool any_data) {
@@ -289,7 +305,9 @@ static void check_handed_on(Moves *pass, const MsExpr *value, bool any_data) {
   if (pass->depth == 0 && value->kind == MS_E_NAME && ms_bind_of(pass->facts, value->id, &binding) &&
       (ms_binding_list_contains(&pass->borrowed, binding) || (any_data && !pass->instance && ms_binding_list_contains(&pass->plainparams, binding))) &&
       concrete != MS_TY_NONE && (ms_check_holds_resource(pass->program, concrete) ||
-       (any_data && !pass->instance && !ms_ty_has_variable(&pass->program->types, concrete) && copy_is_written(pass, concrete)))) {
+       (any_data && !pass->instance && !ms_ty_has_variable(&pass->program->types, concrete) && copy_is_written(pass, concrete)) ||
+       (any_data && !pass->instance && ms_ty_kind(&pass->program->types, concrete) == MS_TY_VARIABLE &&
+        ms_binding_list_contains(&pass->borrowed, binding) && variable_may_own(pass, concrete)))) {
     report_borrowed(pass, value);
   }
 }
@@ -403,6 +421,14 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     check_or_left(pass, stmt->u.bind.value);
   }
   if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && !stmt->u.assign.has_compound) {
+    /* The target owns what it is given: an element or a borrowed name would be copied behind its owner's back. A
+     * field may leave an owned record piece by piece, which the lowering moves. */
+    bool element = false;
+    (void)path_root(stmt->u.assign.value, &element);
+    check_handed_on(pass, stmt->u.assign.value, true);
+    if (element) {
+      check_place_handed_on(pass, stmt->u.assign.value);
+    }
     check_or_left(pass, stmt->u.assign.value);
   }
 }
@@ -730,6 +756,13 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
 
 static void note_var(void *ctx, const MsStmt *stmt) {
   Moves *pass = ctx;
+  bool element = false;
+  const MsTy source = stmt->kind == MS_S_FOR ? ms_facts_type(pass->facts, stmt->u.each.iter->id) : MS_TY_NONE;
+  if (source != MS_TY_NONE && ms_facts_use(pass->facts, stmt->u.each.iter->id) != MS_USE_MOVE &&
+      path_root(stmt->u.each.iter, &element)->kind == MS_E_NAME &&
+      (ms_ty_is(&pass->program->types, source, MS_BUILTIN_List) || ms_ty_is(&pass->program->types, source, MS_BUILTIN_Set))) {
+    ms_binding_list_push(&pass->borrowed, stmt->id); /* an element of a named list the loop does not consume; a stream hands its items over */
+  }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
     note_view(pass, stmt);
     if (fresh_value(pass, stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {

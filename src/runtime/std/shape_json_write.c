@@ -72,7 +72,7 @@ static int encode_list(Encode *state, const MsShape *shape, const uint8_t *slot,
 
 static int encode_bytes(Encode *state, const uint8_t *slot) {
   MsString text = ms_string_empty();
-  msstd_encoding_base64_encode((const MsBytes *)(const void *)slot, 0, &text);
+  msstd_encoding_base64_encode((const MsBytes *)(const void *)slot, 0, 1, &text);
   msstd_json_w_string(state->writer, &text);
   ms_string_release(&text);
   return WRITTEN;
@@ -329,7 +329,14 @@ static void encode_call(void *argument) {
   call->result = encode_here(call->state, call->shape_index, call->slot, call->depth);
 }
 
+/* Sixteen levels of the walk take a few KiB of stack, far below the room `ms_stack_call` keeps, so the stack is checked
+ * once per sixteen levels rather than at every value. */
+enum { STACK_CHECK_LEVELS = 16 };
+
 static int encode(Encode *state, uint32_t shape_index, const uint8_t *slot, int depth) {
+  if (depth % STACK_CHECK_LEVELS != 0) {
+    return encode_here(state, shape_index, slot, depth);
+  }
   EncodeCall call = {.state = state, .shape_index = shape_index, .slot = slot, .depth = depth};
   ms_stack_call(encode_call, &call);
   return call.result;

@@ -12,11 +12,11 @@ fn config() Config! {
 	env := environment()?
 	return ok(
 		Config(
-			host: env.get_or("PGHOST", "127.0.0.1"),
-			port: env.get_or("PGPORT", "5432").parse_int().get(5432),
-			user: env.get_or("PGUSER", "postgres"),
-			password: env.get_or("PGPASSWORD", ""),
-			database: env.get_or("PGDATABASE", "postgres"),
+			host: env.get_or("PGHOST", "127.0.0.1").clone(),
+			port: env.get_or("PGPORT", "5432").parse_int() or 5432,
+			user: env.get_or("PGUSER", "postgres").clone(),
+			password: env.get_or("PGPASSWORD", "").clone(),
+			database: env.get_or("PGDATABASE", "postgres").clone(),
 		)
 	)
 }
@@ -25,7 +25,10 @@ fn config() Config! {
 fn record_visit(path String) Int! {
 	var conn = open(config()?)?
 	void conn.simple("create table if not exists visits (path text not null)")?
-	void conn.query("insert into visits (path) values ($1)", [Value.Text(path)])?
+	void conn.query(
+		"insert into visits (path) values ($1)",
+		[Value.Text(path.clone())],
+	)?
 
 	rows := conn.query("select count(*) from visits", [])?
 	conn.close()?

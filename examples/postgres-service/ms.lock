@@ -1,2 +1,2 @@
 # Written by `ms install`. Commit it: it pins each package to a commit and a content hash.
-"github.com/manuscript-lang/ms-pg@d4f8837f17d103223799c3fa9573a52cbed62886" = "https://github.com/manuscript-lang/ms-pg.git#d4f8837f17d103223799c3fa9573a52cbed62886 d4f8837f17d103223799c3fa9573a52cbed62886 sha256:1445e8f5ac4b1345dd79262b217f0be68ef7ebd7c49b9596f42810d4edfda633"
+"github.com/manuscript-lang/ms-pg@3d9ba5c51b79679ba3281e89186512b5ae4e1ad4" = "https://github.com/manuscript-lang/ms-pg.git#3d9ba5c51b79679ba3281e89186512b5ae4e1ad4 3d9ba5c51b79679ba3281e89186512b5ae4e1ad4 sha256:da9fcf194be5ff6093dd4631aa23426e2acf8c0664b56015bd9fd8c821baf991"

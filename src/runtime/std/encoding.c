@@ -10,6 +10,7 @@
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/chars.h"
+#include "runtime/core/string_support.h"
 #include "runtime/std/encoding.h"
 #include "base/strbuild.h"
 
@@ -54,9 +55,8 @@ static uint8_t *text_begin(Text *text, size_t length) {
 }
 
 static MsString text_finish(const Text *text) {
-  const MsString result = ms_string_from_span(ms_span_of(text->bytes, text->length));
-  ms_free(text->heap);
-  return result;
+  return text->heap != NULL ? msrt_string_from_block(text->heap, text->length)
+                            : ms_string_from_span(ms_span_of(text->bytes, text->length));
 }
 
 /* Bytes of exactly `length` bytes to fill (an empty value for none). */
@@ -107,8 +107,15 @@ static MsString encode_symbols(const MsBytes *data, Alphabet alphabet, bool padd
   const unsigned mask = (1u << alphabet.bits) - 1;
   uint32_t accumulator = 0;
   unsigned held = 0;
-  size_t written = 0;
-  for (size_t i = 0; i < data->len; i++) {
+  size_t written = 0, i = 0;
+  for (; alphabet.bits == 6 && i + 3 <= data->len; i += 3, written += 4) { /* base64: three bytes are four symbols */
+    const uint32_t group = (uint32_t)in[i] << 16 | (uint32_t)in[i + 1] << 8 | in[i + 2];
+    out[written] = (uint8_t)alphabet.symbols[group >> 18];
+    out[written + 1] = (uint8_t)alphabet.symbols[(group >> 12) & 63];
+    out[written + 2] = (uint8_t)alphabet.symbols[(group >> 6) & 63];
+    out[written + 3] = (uint8_t)alphabet.symbols[group & 63];
+  }
+  for (; i < data->len; i++) {
     accumulator = (accumulator << 8) | in[i];
     held += 8;
     while (held >= alphabet.bits) {
@@ -224,10 +231,6 @@ uint8_t msstd_encoding_base64_decode_unpadded(const MsString *text, uint8_t url_
   return decode_into(in, in.len, alphabet, out);
 }
 
-void msstd_encoding_base64_encode(const MsBytes *data, uint8_t url_safe, MsString *out) {
-  *out = encode_symbols(data, base64_alphabet(url_safe), true);
-}
-
-void msstd_encoding_base64_encode_unpadded(const MsBytes *data, uint8_t url_safe, MsString *out) {
-  *out = encode_symbols(data, base64_alphabet(url_safe), false);
+void msstd_encoding_base64_encode(const MsBytes *data, uint8_t url_safe, uint8_t padded, MsString *out) {
+  *out = encode_symbols(data, base64_alphabet(url_safe), padded);
 }
