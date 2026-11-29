@@ -1,7 +1,7 @@
 // ms: allow_effect std.clock.read
 
 import (
-	Bytes, join from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
 )
 
@@ -11,13 +11,13 @@ import (
 
 // Internal: lines of text, without their `\n` or `\r\n`, cut only at line ends. An
 // unterminated last line comes at the end. `data` is the current chunk, `start` is
-// the first unread byte in it, and `pending` holds earlier unfinished fragments.
+// the first unread byte in it, and `pending` buffers earlier unfinished fragments.
 type Lines {
 	input ReadStream[Bytes]
 	data Bytes
 	start Int
 	ended Bool
-	pending List[Bytes]
+	pending BytesBuilder
 	pending_size Int
 	pending_cr Bool
 	max_bytes Int?
@@ -42,8 +42,8 @@ fn Lines.decode(start, stop Int) String! {
 	return error(Error("I/O: line is not valid UTF-8", kind: "EBADMSG"))
 }
 
-// Internal: joins only a completed line. Incomplete chunks are copied once, not as a
-// growing prefix.
+// Internal: joins only a completed line. Incomplete chunks are appended directly into
+// `pending` without intermediate slice/clone copies.
 fn var Lines.take(stop Int, terminated Bool) String! {
 	if self.pending_size == 0 {
 		var end = stop
@@ -65,10 +65,11 @@ fn var Lines.take(stop Int, terminated Bool) String! {
 	}
 	trimmed := if terminated and cr { size - 1 } else { size }
 	self.check(trimmed)?
-	self.pending.append(self.data.slice(self.start, stop)?.clone())
+	if stop > self.start {
+		self.pending.append_bytes(self.data.view(self.start, stop))
+	}
 
-	all := join(self.pending)
-	self.pending = []
+	all := self.pending.drain()
 	self.pending_size = 0
 	self.pending_cr = false
 	self.start = if terminated { stop + 1 } else { stop }
@@ -119,11 +120,8 @@ fn var Lines.next() String?! {
 
 		if more != null {
 			if rest > 0 {
-				self.pending.append(
-					self.data.slice(
-						self.start,
-						self.data.length(),
-					)?.clone()
+				self.pending.append_bytes(
+					self.data.view(self.start, self.data.length())
 				)
 				self.pending_size += rest
 				self.pending_cr = cr
@@ -149,7 +147,16 @@ export fn lines(
 	max_bytes Int? = null,
 ) ReadStream[String] {
 	return ReadStream[String](
-		Lines(input, "".to_bytes(), 0, false, [], 0, false, max_bytes)
+		Lines(
+			input,
+			"".to_bytes(),
+			0,
+			false,
+			BytesBuilder(),
+			0,
+			false,
+			max_bytes,
+		)
 	)
 }
 
