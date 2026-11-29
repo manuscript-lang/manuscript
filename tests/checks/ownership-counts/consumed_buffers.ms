@@ -1,5 +1,5 @@
-// expect-debug: allocs=15 alloc_bytes=56448 list_copies=0 list_copy_bytes=0
-// expect-release: allocs=15 alloc_bytes=56448 list_copies=0 list_copy_bytes=0
+// expect-debug: allocs=14 alloc_bytes=48448 list_copies=0 list_copy_bytes=0
+// expect-release: allocs=14 alloc_bytes=48448 list_copies=0 list_copy_bytes=0
 // Clones of dead lists and a map over a dead list: both builds move them, so no list is
 // copied. Reuse of consumed buffers must not raise either.
 fn fill(n Int) List[Int] {
