@@ -1,7 +1,7 @@
 // conform: tags=ownership,tier-core
 // conform: phase=check
 // A `var`, an assigned name or a constructor owns its value: a loop element, a parameter, a match payload
-// of one, or a piece of one needs `.clone()`.
+// of one, a piece of one, or a name bound to a piece (`x := xs[0]`) needs `.clone()`.
 // A record of plain fields copies as its bits.
 type P {
 	name String
@@ -85,6 +85,24 @@ fn payload(s Shape) Box {
 		circle(r) => return Box(f"{r}")
 	}
 }
+
+type Holder {
+	shape Shape
+	items List[String]
+}
+
+fn field_payload(h Holder) Box {
+	match h.shape {
+		named(label) => return Box(label)
+		circle(r) => return Box(f"{r}")
+	}
+}
+
+fn bound_element() Box {
+	xs := ["a"]
+	x := xs[0]
+	return Box(x)
+}
 // expect-error: MS3000 13:18 `p.name` belongs to `p`, so a new owner would get a hidden copy; write `p.name.clone()` to copy it
 // expect-error: MS3000 20:19 `p.name` belongs to `p`, so a new owner would get a hidden copy; write `p.name.clone()` to copy it
 // expect-error: MS3000 27:17 `ps[0]` belongs to `ps`, so a new owner would get a hidden copy; write `ps[0].clone()` to copy it
@@ -93,3 +111,5 @@ fn payload(s Shape) Box {
 // expect-error: MS3000 52:20 `var mine` cannot take `p`: it is borrowed, and a `var` is a value of its own; copy it with `p.clone()`
 // expect-error: MS3000 81:24 `var mine` cannot take `label`: it is borrowed, and a `var` is a value of its own; copy it with `label.clone()`
 // expect-error: MS3000 83:24 `label` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `label.clone()`
+// expect-error: MS3000 96:36 `label` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `label.clone()`
+// expect-error: MS3000 104:16 `x` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `x.clone()`

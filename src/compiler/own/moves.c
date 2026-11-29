@@ -580,12 +580,13 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       }
     }
   }
-  if (expr->kind == MS_E_MATCH && expr->u.match.scrutinee->kind == MS_E_NAME &&
-      ms_bind_of(pass->facts, expr->u.match.scrutinee->id, &binding) &&
+  bool element = false;
+  const MsExpr *subject = expr->kind == MS_E_MATCH ? path_root(expr->u.match.scrutinee, &element) : NULL;
+  if (subject != NULL && subject->kind == MS_E_NAME && ms_bind_of(pass->facts, subject->id, &binding) &&
       (ms_binding_list_contains(&pass->borrowed, binding) ||
        ((ms_binding_list_contains(&pass->plainparams, binding) || ms_binding_list_contains(&pass->varparams, binding)) &&
         !ms_binding_list_contains(&pass->taking, binding)))) {
-    /* The payloads of a borrowed value or a parameter are borrowed too. */
+    /* The payloads of a borrowed value or a parameter, or of a part of one, are borrowed too. */
     for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
       const MsArm *one = expr->u.match.arms.ptr[arm];
       ms_binding_list_push(&pass->borrowed, one->id);
@@ -716,6 +717,26 @@ static void note_view(Moves *pass, const MsStmt *stmt) {
   }
 }
 
+/* `x := xs[0]` or `x := o.inner` names a part of another value in place: the lowering moves a field out of its record
+ * only into a consumer. */
+static void note_place_view(Moves *pass, const MsStmt *stmt) {
+  MsExpr *left = NULL;
+  MsExpr *at = NULL;
+  const MsExpr *value = stmt->u.bind.value;
+  const MsRef *member = value->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, value->id) : NULL;
+  if (pass->depth != 0 || (value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at)) || (member != NULL && member->kind == MS_REF_CASE)) {
+    return;
+  }
+  bool element = false;
+  uint32_t binding = 0;
+  const MsExpr *root = path_root(value, &element);
+  const MsTy ty = ms_facts_type(pass->facts, value->id);
+  if (root->kind == MS_E_NAME && ms_bind_of(pass->facts, root->id, &binding) && ty != MS_TY_NONE &&
+      !ms_ty_has_variable(&pass->program->types, ty)) { /* a generic body is checked loosely */
+    ms_binding_list_push(&pass->borrowed, stmt->u.bind.pattern->id);
+  }
+}
+
 /* Whether an expression makes a value of its own: a call, a literal, `null` / unit case, or a call's result unwrapped. */
 static bool fresh_value(const Moves *pass, const MsExpr *value) {
   while (value->kind == MS_E_UNARY && value->op == MS_U_TRY) {
@@ -817,6 +838,7 @@ static void note_var(void *ctx, const MsStmt *stmt) {
   }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
     note_view(pass, stmt);
+    note_place_view(pass, stmt);
     if (fresh_value(pass, stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
       ms_binding_list_push(&pass->owners, stmt->u.bind.pattern->id);
     }
