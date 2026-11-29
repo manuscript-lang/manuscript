@@ -17,7 +17,7 @@
 /* Largest callee copied by closure-argument specialisation, and the instructions the whole module
  * may gain from it. */
 #define OPT_INLINE_SPECIALIZE_MAX_SIZE 400u
-#define OPT_INLINE_SPECIALIZE_BUDGET 2000u
+#define OPT_INLINE_SPECIALIZE_BUDGET 16384u
 
 /* A directed graph over `n` nodes in compressed rows. A node flagged `indirect` also has an edge
  * to every one of `itargets`, after its own. */

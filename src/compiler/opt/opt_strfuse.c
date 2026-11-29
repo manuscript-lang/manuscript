@@ -64,30 +64,37 @@ static bool blocks_disturb(const MirBlockData *blk, uint32_t from, uint32_t to, 
  * `call_at` in block `to` (not passing through the load again): the blocks that are reachable from `from` and reach
  * `to` hold no use of `s` but loads, and neither does the rest of `from` or the start of `to`. A path that runs through
  * `to` before arriving there would run the slot update too, so such a `to` is refused. */
-static bool slot_untouched(MsArena *arena, const MirFunc *f, MirBlock from, uint32_t load_at, MirBlock to,
-                           uint32_t call_at, MirValue s) {
+static bool slot_untouched(MsArena *arena, const MirFunc *f, const MirPreds *preds, MirBlock from, uint32_t load_at,
+                           MirBlock to, uint32_t call_at, MirValue s) {
   const uint32_t n = (uint32_t)f->blocks.len;
   bool *forward = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)n + 1);
   bool *backward = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)n + 1);
   uint32_t *work = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)n + 1);
   uint32_t top = 0;
-  for (uint32_t pass = 0; pass < 2; pass++) {
-    bool *seen = pass == 0 ? forward : backward;
-    top = 0;
-    work[top++] = pass == 0 ? from : to;
-    seen[work[0]] = true;
-    while (top > 0) {
-      const uint32_t b = work[--top];
-      for (uint32_t c = 0; c < n; c++) {
-        bool edge = false;
-        const MirTerm *term = &f->blocks.ptr[pass == 0 ? b : c].term;
-        for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
-          edge |= mir_term_target_const(term, t)->block == (pass == 0 ? c : b);
-        }
-        if (edge && !seen[c] && c != from) {
-          seen[c] = true;
-          work[top++] = c;
-        }
+  work[top++] = from;
+  forward[from] = true;
+  while (top > 0) {
+    const uint32_t b = work[--top];
+    const MirTerm *term = &f->blocks.ptr[b].term;
+    for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
+      const uint32_t next = mir_term_target_const(term, t)->block;
+      if (!forward[next] && next != from) {
+        forward[next] = true;
+        work[top++] = next;
+      }
+    }
+  }
+  top = 0;
+  work[top++] = to;
+  backward[to] = true;
+  while (top > 0) {
+    const uint32_t b = work[--top];
+    const uint32_t np = mir_preds_count(preds, b);
+    for (uint32_t p = 0; p < np; p++) {
+      const uint32_t prev = mir_pred(preds, b, p);
+      if (!backward[prev] && prev != from) {
+        backward[prev] = true;
+        work[top++] = prev;
       }
     }
   }
@@ -121,7 +128,7 @@ static bool slot_untouched(MsArena *arena, const MirFunc *f, MirBlock from, uint
  * The load may be in an earlier block than the concat (the piece came out of an inlined call); the slot must be
  * left alone on every path between them. The drops between the call and the old `take` only release other values.
  * False when no site is left in the block. */
-static bool lift_slot_take(MirModule *m, MirFunc *f, MirBlock b, const uint32_t *uses, MsArena *arena) {
+static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirBlock b, const uint32_t *uses, MsArena *arena) {
   MirBlockData *blk = &f->blocks.ptr[b];
   for (uint32_t j = 0; j < blk->insts.len; j++) {
     bool join = false, bytes = false;
@@ -137,7 +144,7 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, MirBlock b, const uint32_t 
       for (uint32_t y = 0; y < f->blocks.ptr[x].insts.len; y++) {
         const MirInst *def = &f->blocks.ptr[x].insts.ptr[y];
         if (def->res == a) {
-                      lb = def->op == MOP_Load && def->nargs == 1 && mir_value_ty(f, a) == MIR_STR ? x : MIR_NONE;
+          lb = def->op == MOP_Load && def->nargs == 1 && mir_value_ty(f, a) == MIR_STR ? x : MIR_NONE;
           li = y;
           break;
         }
@@ -158,7 +165,7 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, MirBlock b, const uint32_t 
       if (!clear) {
         continue;
       }
-    } else if (!slot_untouched(arena, f, lb, li, b, j, slot)) {
+    } else if (!slot_untouched(arena, f, preds, lb, li, b, j, slot)) {
       continue;
     }
     uint32_t k = j + 1;
@@ -206,8 +213,9 @@ static bool lift_slot_takes(MirModule *m, MirFunc *f) {
   bool changed = false;
   MsArena arena = ms_arena_new();
   const uint32_t *uses = mir_use_counts(&arena, f);
+  const MirPreds preds = mir_preds(&arena, f);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
-    while (lift_slot_take(m, f, b, uses, &arena)) {
+    while (lift_slot_take(m, f, &preds, b, uses, &arena)) {
       /* A lift changes the counts of the two values it joins: count again, once per lift rather than per block. */
       changed = true;
       uses = mir_use_counts(&arena, f);

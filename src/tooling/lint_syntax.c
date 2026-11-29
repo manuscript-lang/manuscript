@@ -57,34 +57,44 @@ static bool allowed(MsSpan code, size_t line) {
          trimmed((MsSpan){.ptr = before.ptr + prefix.len, .len = before.len - prefix.len}).len > 0;
 }
 
+/* Advances `*cursor` to the next line of `text` (without its newline); false past the end. */
+static bool next_line(MsSpan text, size_t *cursor, MsSpan *out) {
+  if (*cursor > text.len) {
+    return false;
+  }
+  const size_t start = *cursor;
+  size_t end = start;
+  while (end < text.len && text.ptr[end] != '\n') {
+    end++;
+  }
+  *out = (MsSpan){.ptr = text.ptr + start, .len = end - start};
+  *cursor = end < text.len ? end + 1 : text.len + 1;
+  return true;
+}
+
 /* `code` as the body of a function, every line indented once, so statements parse. */
 static MsSpan wrapped(MsArena *arena, MsSpan code, size_t *removed_indent) {
   size_t common = SIZE_MAX;
-  for (size_t line = 1;; line++) {
-    const MsSpan text = line_of(code, line);
-    if (text.ptr == NULL) {
-      break;
-    }
+  size_t cursor = 0;
+  MsSpan text;
+  while (next_line(code, &cursor, &text)) {
     if (trimmed(text).len != 0 && indent_of(text) < common) {
       common = indent_of(text);
     }
   }
-  *removed_indent = common == SIZE_MAX ? 0 : common;
+  const size_t drop = common == SIZE_MAX ? 0 : common;
+  *removed_indent = drop;
   MsStrBuild out = ms_strbuild_new();
   ms_strbuild_append_text(&out, "fn fragment() Void {\n");
-  for (size_t line = 1;; line++) {
-    const MsSpan text = line_of(code, line);
-    if (text.ptr == NULL) {
-      break;
-    }
+  cursor = 0;
+  while (next_line(code, &cursor, &text)) {
+    const size_t skip = text.len >= drop ? drop : 0;
     ms_strbuild_append_text(&out, "    ");
-    ms_strbuild_append(&out, (MsSpan){.ptr = text.ptr + (text.len >= common ? common : 0),
-                                      .len = text.len - (text.len >= common ? common : 0)});
+    ms_strbuild_append(&out, (MsSpan){.ptr = text.ptr + skip, .len = text.len - skip});
     ms_strbuild_append_byte(&out, '\n');
   }
   ms_strbuild_append_text(&out, "}\n");
-  const MsSpan result = ms_message_take_builder(arena, &out);
-  return result;
+  return ms_message_take_builder(arena, &out);
 }
 
 /* Lints one unit of code whose first line is line `first_line` of its file. */

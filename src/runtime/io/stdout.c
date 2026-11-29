@@ -1,11 +1,13 @@
 /* Standard output through the C library's stdout, which buffers it (line by line on a terminal). The
  * buffer is flushed at exit, before standard error and before the scheduler blocks. Output of a task under a test
  * capture goes to that capture's buffer instead. */
+#define _POSIX_C_SOURCE 200809L /* libuv's headers need the POSIX types under -std=c17 */
 #include "runtime/io/stdout.h"
 
 #include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <uv.h>
 
 #include "base/list.h"
 #include "runtime/core/fault_kept.h"
@@ -45,27 +47,37 @@ static void note_failure(void) {
   clearerr(stdout);
 }
 
-static MsSpin out_lock = MS_SPIN_INIT;
+static uv_once_t out_lock_once = UV_ONCE_INIT;
+static uv_mutex_t out_lock;
+
+static void out_lock_init(void) { (void)uv_mutex_init(&out_lock); }
+
+static void out_lock_acquire(void) {
+  uv_once(&out_lock_once, out_lock_init);
+  uv_mutex_lock(&out_lock);
+}
+
+static void out_lock_release(void) { uv_mutex_unlock(&out_lock); }
 
 /* `bytes` then `tail` with nothing between them from another thread. */
 static void write_out(MsSpan bytes, MsSpan tail) {
-  ms_spin_lock(&out_lock);
+  out_lock_acquire();
   const bool bad = (bytes.len > 0 && fwrite(bytes.ptr, 1, bytes.len, stdout) != bytes.len) ||
                    (tail.len > 0 && fwrite(tail.ptr, 1, tail.len, stdout) != tail.len);
   if (bad) {
     note_failure();
   }
-  ms_spin_unlock(&out_lock);
+  out_lock_release();
 }
 
 int32_t ms_stdout_error(void) { return atomic_load_explicit(&first_error, memory_order_relaxed); }
 
 void ms_stdout_flush(void) {
-  ms_spin_lock(&out_lock);
+  out_lock_acquire();
   if (fflush(stdout) != 0) {
     note_failure();
   }
-  ms_spin_unlock(&out_lock);
+  out_lock_release();
 }
 
 void ms_stdout_release(void) {

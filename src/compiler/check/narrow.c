@@ -16,12 +16,12 @@ static bool is_null_name(const Body *body, const MsExpr *expr) {
 }
 
 size_t body_narrow_mark(const Body *body) {
-  return body->narrow_len;
+  return body->narrowed.len;
 }
 
 void body_narrow_reset(Body *body, size_t mark) {
-  while (body->narrow_len > mark) {
-    const BodyNarrow *entry = &body->narrowed[--body->narrow_len];
+  while (body->narrowed.len > mark) {
+    const BodyNarrow *entry = &body->narrowed.ptr[--body->narrowed.len];
     body->locals.ptr[entry->local].narrowed = entry->previous;
   }
 }
@@ -30,11 +30,11 @@ void body_narrow_reset(Body *body, size_t mark) {
 static void narrow_local(Body *body, const MsExpr *name) {
   const MsLocal *found = body_find_local(body, name->u.sym);
   if (found == NULL || found->is_var || found->rejected || found->narrowed != MS_TY_NONE ||
-      !is_nullable_type(body, found->ty) || body->narrow_len >= MS_NARROW_MAX) {
+      !is_nullable_type(body, found->ty)) {
     return;
   }
   const size_t index = (size_t)(found - body->locals.ptr);
-  body->narrowed[body->narrow_len++] = (BodyNarrow){.local = index, .previous = found->narrowed};
+  body_narrow_list_push(&body->narrowed, (BodyNarrow){.local = index, .previous = found->narrowed});
   body->locals.ptr[index].narrowed = ms_ty_args(&body->program->types, found->ty)[0];
 }
 
@@ -96,7 +96,7 @@ bool body_block_exits(const Body *body, MsStmts stmts) {
 /* Whether the use `expr` is a narrowed local read as its payload: its fact keeps the stored `T?`, and the call it
  * receives resolves on `T`. */
 bool body_use_is_narrowed(const Body *body, const MsExpr *expr) {
-  for (size_t at = body->facts->conversions.len, seen = 0; at > 0 && seen < 8; at--, seen++) {
+  for (size_t at = body->facts->conversions.len; at > 0; at--) {
     const MsConversion *earlier = &body->facts->conversions.ptr[at - 1];
     if (earlier->node == expr->id && earlier->kind == MS_CONV_NARROW) {
       return true;
@@ -112,11 +112,8 @@ void body_note_narrowing(Body *body, const MsExpr *expr, MsTy read) {
     return;
   }
   body_set_type(body, expr->id, local->ty);
-  for (size_t at = body->facts->conversions.len, seen = 0; at > 0 && seen < 8; at--, seen++) {
-    const MsConversion *earlier = &body->facts->conversions.ptr[at - 1];
-    if (earlier->node == expr->id && earlier->kind == MS_CONV_NARROW) {
-      return;
-    }
+  if (body_use_is_narrowed(body, expr)) {
+    return;
   }
   const MsConversion conversion = {expr->id, MS_CONV_NARROW, local->ty, read};
   ms_facts_add_conversion(body->facts, &conversion);

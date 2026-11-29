@@ -7,6 +7,7 @@
 #include "base/chars.h"
 
 #include <pcre2.h>
+#include <stdatomic.h>
 #include <string.h>
 
 /* PCRE2 allocates through the runtime, so its memory is the program's memory. */
@@ -21,9 +22,12 @@ static void engine_free(void *block, void *unused) {
 }
 
 struct MsRegex {
+  pcre2_general_context *general;
   pcre2_code *code;
   pcre2_match_context
       *context; /* limits; read-only during matching, so a handle may be used from many threads */
+  _Atomic(uintptr_t) *cached_slot; /* interior pointer to cached_storage for const-safe atomic borrow */
+  _Atomic(uintptr_t) cached_storage;
   uint32_t slots;
 };
 
@@ -161,7 +165,8 @@ static MsRegex *wrap_code(pcre2_general_context *general, pcre2_code *code, MsSt
   pcre2_set_depth_limit(context, MS_RE_DEPTH_LIMIT);
   pcre2_set_heap_limit(context, MS_RE_HEAP_KIB);
   MsRegex *re = ms_alloc(sizeof *re);
-  *re = (MsRegex){.code = code, .context = context, .slots = captures + 1};
+  *re = (MsRegex){.general = general, .code = code, .context = context, .cached_slot = &re->cached_storage, .slots = captures + 1};
+  atomic_init(&re->cached_storage, 0);
   return re;
 }
 
@@ -183,7 +188,9 @@ MsRegex *ms_re_compile(MsSpan pattern, MsStrBuild *error) {
   }
   pcre2_code *code = compile_code(general, pattern, error);
   MsRegex *re = code != NULL ? wrap_code(general, code, error) : NULL;
-  pcre2_general_context_free(general);
+  if (re == NULL) {
+    pcre2_general_context_free(general);
+  }
   return re;
 }
 
@@ -191,8 +198,13 @@ void ms_re_free(MsRegex *re) {
   if (re == NULL) {
     return;
   }
+  pcre2_match_data *cached = (pcre2_match_data *)atomic_load_explicit(re->cached_slot, memory_order_relaxed);
+  if (cached != NULL) {
+    pcre2_match_data_free(cached);
+  }
   pcre2_match_context_free(re->context);
   pcre2_code_free(re->code);
+  pcre2_general_context_free(re->general);
   ms_free(re);
 }
 
@@ -227,9 +239,7 @@ static pcre2_match_data *scratch_for(const MsRegex *re, void **cache) {
   if (cache != NULL && *cache != NULL) {
     return *cache;
   }
-  pcre2_general_context *general = pcre2_general_context_create(engine_alloc, engine_free, NULL);
-  pcre2_match_data *data = general != NULL ? pcre2_match_data_create(re->slots, general) : NULL;
-  pcre2_general_context_free(general); /* the match data keeps its own allocator */
+  pcre2_match_data *data = pcre2_match_data_create(re->slots, re->general);
   if (cache != NULL) {
     *cache = data;
   }
@@ -263,15 +273,22 @@ static void read_slots(const MsRegex *re, pcre2_match_data *data, int64_t *slots
 }
 
 int ms_re_match(const MsRegex *re, MsSpan text, size_t start, int64_t *slots) {
-  pcre2_match_data *data = scratch_for(re, NULL);
+  pcre2_match_data *data = (pcre2_match_data *)atomic_exchange_explicit(re->cached_slot, 0, memory_order_acquire);
   if (data == NULL) {
-    return MS_RE_LIMIT;
+    data = scratch_for(re, NULL);
+    if (data == NULL) {
+      return MS_RE_LIMIT;
+    }
   }
   const int rc = run(re, data, text, start);
   if (rc == MS_RE_MATCHED && slots != NULL) {
     read_slots(re, data, slots);
   }
-  pcre2_match_data_free(data);
+  uintptr_t expected = 0;
+  if (!atomic_compare_exchange_strong_explicit(re->cached_slot, &expected, (uintptr_t)data, memory_order_release,
+                                               memory_order_relaxed)) {
+    pcre2_match_data_free(data);
+  }
   return rc;
 }
 

@@ -11,8 +11,6 @@
 #include "lsp/lsp_analysis.h"
 #include "tooling/facts.h"
 
-enum { MAX_FILES = 4000 };
-
 static uint8_t lower(uint8_t byte) { return byte >= 'A' && byte <= 'Z' ? (uint8_t)(byte + 32) : byte; }
 
 bool lsp_text_mentions(MsSpan text, MsSpan needle) {
@@ -28,7 +26,7 @@ bool lsp_text_mentions(MsSpan text, MsSpan needle) {
 static void walk(MsArena *arena, MsSpan dir, MsSpanList *out) {
   MsDirEntryList entries = {0};
   if (!ms_dir_list(dir, &entries)) return;
-  for (size_t i = 0; i < entries.len && out->len < MAX_FILES; i++) {
+  for (size_t i = 0; i < entries.len; i++) {
     const MsSpan name = ms_string_span(&entries.ptr[i].name);
     if (name.len == 0 || name.ptr[0] == '.') continue;
     if (entries.ptr[i].kind == MS_PATH_DIRECTORY &&
@@ -46,7 +44,8 @@ static void walk(MsArena *arena, MsSpan dir, MsSpanList *out) {
 }
 
 static int compare_path(const void *left, const void *right) {
-  return (int)ms_span_compare(*(const MsSpan *)left, *(const MsSpan *)right);
+  const int64_t cmp = ms_span_compare(*(const MsSpan *)left, *(const MsSpan *)right);
+  return cmp < 0 ? -1 : cmp > 0 ? 1 : 0;
 }
 
 /* The nearest ancestor directory of `dir` that holds `ms.toml`, or `dir` itself. */
@@ -156,24 +155,39 @@ static void file_symbols(FileSymbols *file) {
   ms_arena_free(&arena);
 }
 
+static void add_unique_root(MsSpanList *roots, MsSpan root) {
+  if (root.len > 0 && !ms_span_list_contains(roots, root)) {
+    ms_span_list_push(roots, root);
+  }
+}
+
 void lsp_workspace_symbols(const LspDocList *docs, const MsSpan *roots, size_t root_count, MsSpan query, MsStrBuild *out) {
   MsArena arena = ms_arena_new();
-  MsSpanList paths = {0};
+  MsSpanList unique_roots = {0};
   for (size_t i = 0; i < docs->len; i++) {
-    MsSpanList project = {0};
-    lsp_workspace_files(&arena, ms_string_span(&docs->ptr[i].path), &project);
-    for (size_t p = 0; p < project.len; p++) {
-      if (!ms_span_list_contains(&paths, project.ptr[p])) ms_span_list_push(&paths, project.ptr[p]);
-    }
-    ms_span_list_free(&project);
+    const MsSpan path = ms_string_span(&docs->ptr[i].path);
+    if (ms_span_starts_with_text(ms_path_base(path), LSP_BUNDLED_PREFIX)) continue;
+    MsStrBuild dir = ms_strbuild_new();
+    ms_path_dir(path, &dir);
+    add_unique_root(&unique_roots, lsp_project_root(&arena, ms_message_take_builder(&arena, &dir)));
   }
   for (size_t i = 0; i < root_count; i++) {
-    MsSpanList project = {0};
-    lsp_workspace_files(&arena, ms_message_format(&arena, "%S/__workspace_index.ms", roots[i], (MsSpan){0}), &project);
-    for (size_t p = 0; p < project.len; p++) {
-      if (!ms_span_list_contains(&paths, project.ptr[p])) ms_span_list_push(&paths, project.ptr[p]);
+    add_unique_root(&unique_roots, lsp_project_root(&arena, roots[i]));
+  }
+  MsSpanList paths = {0};
+  for (size_t i = 0; i < unique_roots.len; i++) {
+    walk(&arena, unique_roots.ptr[i], &paths);
+  }
+  ms_span_list_free(&unique_roots);
+  if (paths.len > 1) {
+    qsort(paths.ptr, paths.len, sizeof(MsSpan), compare_path);
+    size_t kept = 1;
+    for (size_t i = 1; i < paths.len; i++) {
+      if (!ms_span_equal(paths.ptr[i], paths.ptr[kept - 1])) {
+        paths.ptr[kept++] = paths.ptr[i];
+      }
     }
-    ms_span_list_free(&project);
+    paths.len = kept;
   }
   SymbolList found = {0};
   for (size_t i = 0; i < paths.len; i++) {

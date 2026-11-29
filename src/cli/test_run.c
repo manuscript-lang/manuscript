@@ -92,8 +92,8 @@ static void run_together(const TestJob *job, const size_t *indices, size_t count
   }
   MsSpanList argv = {0};
   ms_span_list_push(&argv, job->executable);
-  for (size_t i = 0; i < options->program_count; i++) {
-    ms_span_list_push(&argv, options->program[i]);
+  for (size_t i = 0; i < options->program.len; i++) {
+    ms_span_list_push(&argv, options->program.ptr[i]);
   }
   Supervision supervision = {.records = &run->records, .results_path = results,
                              .limit_ms = options->timeout_ms > 0 ? (uint64_t)options->timeout_ms + GRACE_MS : 0};

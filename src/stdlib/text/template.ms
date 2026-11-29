@@ -139,7 +139,7 @@ fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) Stri
 	frames.append(root_names(data))
 
 	var run = Run(
-		out: "",
+		out: [],
 		written: 0,
 		frames: frames,
 		partials: options.partials.clone(),
@@ -148,7 +148,7 @@ fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) Stri
 		html: self.html,
 	)
 	run.nodes(self.nodes, 0)?
-	return ok(run.out.clone())
+	return ok(run.out.join(""))
 }
 
 type Token {
@@ -779,7 +779,7 @@ fn strip_filter(expr TemplateExpr) TemplateExpr {
 // ---- rendering -----------------------------------------------------------------------------
 
 type Run {
-	out String
+	out List[String]
 	written Int
 	frames List[Map[String, JsonValue]]
 	partials Map[String, Template]
@@ -794,7 +794,7 @@ fn var Run.write(text String) Void! {
 		return error(Error("template: output limit exceeded", kind: "EOVERFLOW"))
 	}
 
-	self.out += text
+	self.out.append(text.clone())
 }
 
 fn Run.lookup(parts List[String]) JsonValue? {

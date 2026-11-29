@@ -289,17 +289,37 @@ static bool thread_into(Ut *t, const MirPreds *preds, const MirDomTree *dom, Mir
 
 static bool thread_func(Ut *t) {
   bool changed = false;
-  for (uint32_t round = 0; round < UT_ROUNDS; round++) {
+  const uint32_t max_rounds = (uint32_t)t->f->blocks.len + 16u;
+  for (uint32_t round = 0; round < max_rounds; round++) {
     MsArena arena = ms_arena_new();
     MirBlock *order = NULL;
     const uint32_t reachable = mir_rpo(&arena, t->f, &order);
     const MirPreds preds = mir_preds(&arena, t->f);
     const MirBlock *idom = mir_dominators(&arena, t->f, order, reachable, &preds);
     const MirDomTree dom = mir_dom_tree(&arena, t->f, order, reachable, idom);
+    bool *touched = MS_ARENA_NEW_ARRAY(&arena, bool, t->f->blocks.len + 1);
     bool did = false;
-    for (uint32_t i = 0; i < reachable && !did; i++) {
+    for (uint32_t i = 0; i < reachable; i++) {
       const MirBlock c = order[i];
-      did = candidate(t, c) && thread_into(t, &preds, &dom, c);
+      if (touched[c] || !candidate(t, c)) {
+        continue;
+      }
+      const MirBlock yes = t->f->blocks.ptr[c].term.a.block;
+      const MirBlock no = t->f->blocks.ptr[c].term.b.block;
+      bool conflict = touched[yes] || touched[no];
+      for (uint32_t pi = 0; pi < mir_preds_count(&preds, c) && !conflict; pi++) {
+        conflict = touched[mir_pred(&preds, c, pi)];
+      }
+      if (conflict || !thread_into(t, &preds, &dom, c)) {
+        continue;
+      }
+      did = true;
+      touched[c] = true;
+      touched[yes] = true;
+      touched[no] = true;
+      for (uint32_t pi = 0; pi < mir_preds_count(&preds, c); pi++) {
+        touched[mir_pred(&preds, c, pi)] = true;
+      }
     }
     ms_arena_free(&arena);
     if (!did) {

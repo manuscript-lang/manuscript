@@ -543,7 +543,9 @@ static bool il_choose(IlRun *r, uint32_t bi, const MirInst *inst) {
   }
   /* A callee on a cycle inlines once its check is gone: every cycle through it still passes a
    * checked function, which never inlines. */
-  if (gi == r->fi || (r->cyc[gi] && il_has_check(callee)) || callee->kind != MFK_NORMAL) {
+  const bool inlinable_kind = callee->kind == MFK_NORMAL ||
+                              (callee->kind == MFK_CLOSURE && callee->ncaptures == 0);
+  if (gi == r->fi || (r->cyc[gi] && il_has_check(callee)) || !inlinable_kind) {
     return false;
   }
   const uint32_t size = mir_inst_count(callee);
@@ -685,12 +687,18 @@ static bool il_strip_checks(MirFunc *f) {
   return changed;
 }
 
-static bool il_has_indirect_call(const MirFunc *f) {
+static bool il_has_indirect_call(const MirModule *m, const MirFunc *f) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-      const uint8_t op = f->blocks.ptr[b].insts.ptr[i].op;
-      if (op == MOP_CallInd || op == MOP_CallMethod || op == MOP_CallRt) {
+      const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
+      if (inst->op == MOP_CallInd || inst->op == MOP_CallMethod) {
         return true;
+      }
+      if (inst->op == MOP_CallRt && inst->imm.tag == MI_EXT) {
+        const MirExtern *ext = &m->externs.ptr[inst->imm.a];
+        if (!ext->leaf && !ext->pure && ext->role != MR_UNWINDING) {
+          return true;
+        }
       }
     }
   }
@@ -709,7 +717,7 @@ static bool il_strip_depth(MirModule *m, bool early) {
   uint32_t *itargets = MS_ARENA_NEW_ARRAY(&arena, uint32_t, m->funcs.len + 2 * m->desc_glue.len);
   bool *indirect = MS_ARENA_NEW_ARRAY(&arena, bool, m->funcs.len);
   for (uint32_t i = 0; i < m->funcs.len; i++) {
-    indirect[i] = il_has_indirect_call(&m->funcs.ptr[i]);
+    indirect[i] = il_has_indirect_call(m, &m->funcs.ptr[i]);
     if (m->funcs.ptr[i].kind != MFK_NORMAL) {
       itargets[g.nit++] = i;
     }

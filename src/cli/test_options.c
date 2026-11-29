@@ -104,11 +104,12 @@ void ms_test_options_parse(const MsSpanList *arguments, MsTestOptions *out) {
   if (out->fuzz_ms > 0 && !out->timeout_set) {
     out->timeout_ms = 0; /* a fuzz budget applies to every property, so the default limit would cut it short */
   }
-  for (; at < arguments->len && out->program_count < sizeof out->program / sizeof out->program[0]; at++) {
-    out->program[out->program_count++] = arguments->ptr[at];
+  for (; at < arguments->len; at++) {
+    ms_span_list_push(&out->program, arguments->ptr[at]);
   }
 }
 
 void ms_test_options_free(MsTestOptions *options) {
   ms_span_list_free(&options->names);
+  ms_span_list_free(&options->program);
 }

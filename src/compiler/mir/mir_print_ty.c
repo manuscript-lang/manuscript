@@ -122,7 +122,7 @@ static const char *const role_names[] = {
     [MR_INT_TO_STRING] = "int_to_string", [MR_LIST_SORTED] = "list_sorted", [MR_RAW_SLOTS] = "raw_slots",
     [MR_RAW_FREE] = "raw_free", [MR_LIST_SORT_INTS] = "list_sort_ints",
     [MR_LIST_SORTED_BY_DIFFERENCE] = "list_sorted_by_difference",
-    [MR_BYTES_VALUES] = "bytes_values", [MR_STRING_EQ] = "string_eq",
+    [MR_STRING_EQ] = "string_eq",
     [MR_BYTES_APPEND] = "bytes_append",
     [MR_BYTES_CONCAT] = "bytes_concat", [MR_BYTES_CONCAT_GROW] = "bytes_concat_grow",
     [MR_VIEW_RESULT] = "view_result", [MR_TAKES_DYING] = "takes_dying", [MR_KEEPS_SLOT] = "keeps_slot",

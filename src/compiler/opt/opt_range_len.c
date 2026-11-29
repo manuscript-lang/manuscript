@@ -628,55 +628,6 @@ MirValue *rg_length_origins(MsArena *arena, const MirModule *m, const MirFunc *f
 
 /* ---- byte lists ---- */
 
-/* Lists whose elements all lie in `0..=255` because they came from `Bytes.values()`.
- *
- * A list value is immutable: `list.set` and the other mutators return a new value, which is not
- * marked. A block parameter qualifies when every incoming argument does, so the fact survives
- * loops that thread the list around unchanged. The analysis starts optimistic for non-entry
- * parameters and removes the ones an edge disproves. */
-uint8_t *rg_byte_lists(MsArena *arena, const MirModule *m, const MirFunc *f) {
-  uint8_t *facts = RG_ZNEW(arena, uint8_t, f->values.len + 1);
-  uint32_t *incoming = RG_ZNEW(arena, uint32_t, f->blocks.len);
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    const MirBlockData *b = &f->blocks.ptr[bi];
-    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
-      const MirInst *i = &b->insts.ptr[ii];
-      if (i->op == MOP_CallRt && i->imm.tag == MI_EXT && i->res != MIR_NONE &&
-        m->externs.ptr[i->imm.a].role == MR_BYTES_VALUES) {
-        facts[i->res] = 1;
-      }
-    }
-    for (uint32_t t = 0; t < mir_term_ntargets(&b->term); t++) {
-      incoming[mir_term_target_const(&b->term, t)->block]++;
-    }
-  }
-  for (uint32_t bi = 1; bi < f->blocks.len; bi++) {
-    for (uint32_t p = 0; p < f->blocks.ptr[bi].params.len; p++) {
-      const MirValue v = f->blocks.ptr[bi].params.ptr[p].value;
-      const bool list = mir_ty_data(m, f->values.ptr[v])->kind == MK_LIST;
-      facts[v] = list && incoming[bi] != 0 ? 1 : 0;
-    }
-  }
-  for (bool changed = true; changed;) {
-    changed = false;
-    for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-      const MirTerm *term = &f->blocks.ptr[bi].term;
-      for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
-        const MirTarget *tg = mir_term_target_const(term, t);
-        const MirBlockData *to = &f->blocks.ptr[tg->block];
-        for (uint32_t j = 0; j < tg->nargs && j < to->params.len; j++) {
-          const MirValue p = to->params.ptr[j].value;
-          const bool list = mir_ty_data(m, f->values.ptr[p])->kind == MK_LIST;
-          if (list && facts[p] != 0 && facts[tg->args[j]] == 0) {
-            facts[p] = 0;
-            changed = true;
-          }
-        }
-      }
-    }
-  }
-  return facts;
-}
 
 /* ---- loop lists ---- */
 

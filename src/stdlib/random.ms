@@ -55,24 +55,25 @@ export fn ulid() String! {
 	raw.append_bytes(noise)
 
 	// 128 bits behind two zero bits make exactly 26 five-bit digits.
-	alphabet := "0123456789ABCDEFGHJKMNPQRSTVWXYZ".chars()
-	var out = ""
+	alphabet := "0123456789ABCDEFGHJKMNPQRSTVWXYZ".to_bytes()
+	packed := raw.build()
+	var out = BytesBuilder()
 	var pending = 0
 	var held = 2
 
-	for byte in raw.build().values() {
-		pending = pending * 256 + byte.to_int()
+	for i in 0..packed.length() {
+		pending = pending * 256 + packed.get(i).to_int()
 		held += 8
 
 		while held >= 5 {
 			digit := bit_and(shift_right_unsigned(pending, held - 5), 31)
-			out = f"{out}{alphabet[digit]}"
+			out.append(alphabet.get(digit))
 			held -= 5
 			pending = bit_and(pending, shift_left(1, held) - 1)
 		}
 	}
 
-	return ok(out)
+	return ok(out.build().decode_utf8() or "")
 }
 
 /*

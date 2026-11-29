@@ -112,14 +112,13 @@ export fn parse(text String) List[PemBlock]! {
 // Encodes one block with headers first, then the body in 64-character base64 lines,
 // ending with a newline.
 export fn encode_block(block PemBlock) String {
-	var out = ""
-	out += f"{BEGIN}{block.label}{DASHES}\n"
+	var parts List[String] = [f"{BEGIN}{block.label}{DASHES}\n"]
 
 	if not block.headers.is_empty() {
 		for entry in block.headers.entries() {
-			out += f"{entry.key}: {entry.value}\n"
+			parts.append(f"{entry.key}: {entry.value}\n")
 		}
-		out += "\n"
+		parts.append("\n")
 	}
 
 	body := base64_encode(block.data)
@@ -128,19 +127,15 @@ export fn encode_block(block PemBlock) String {
 
 	while at < total {
 		stop := if at + 64 < total { at + 64 } else { total }
-		out += f"{body.slice(at, stop)}\n"
+		parts.append(f"{body.slice(at, stop)}\n")
 		at = stop
 	}
 
-	out += f"{END}{block.label}{DASHES}\n"
-	return out
+	parts.append(f"{END}{block.label}{DASHES}\n")
+	return parts.join("")
 }
 
 // Encodes blocks in order into one PEM text; the result parses back to equal blocks.
 export fn encode_all(blocks List[PemBlock]) String {
-	var out = ""
-	for block in blocks {
-		out += encode_block(block)
-	}
-	return out
+	return blocks.map(block => encode_block(block)).join("")
 }
