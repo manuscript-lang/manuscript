@@ -764,8 +764,7 @@ static bool fresh_value(const Moves *pass, const MsExpr *value) {
   return value->kind == MS_E_CALL || value->kind == MS_E_LIST || value->kind == MS_E_MAP || value->kind == MS_E_TEXT;
 }
 
-/* Whether a value of `ty` holds memory a bitwise copy would share: a record of plain fields copies as its bits, and a
- * built-in type (`List`) declares only constructor fields. */
+/* Whether a bitwise copy of `ty` would share memory: not for a record of plain fields; a built-in `List` has no fields. */
 static bool holds_memory(Moves *pass, MsTy ty, uint32_t depth) {
   const MsTyKind kind = ms_ty_kind(&pass->program->types, ty);
   if (ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
@@ -830,13 +829,17 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
   ms_strbuild_append_text(&text, "` cannot take `");
   ms_strbuild_append(&text, place_text(pass, value));
   ms_strbuild_append_text(&text, part ? "`: it is borrowed" : "`: the caller keeps it");
-  ms_strbuild_append_text(&text, ", and a `var` is a value of its own; copy it with `");
-  ms_strbuild_append(&text, place_text(pass, value));
-  ms_strbuild_append_text(&text, ".clone()`");
-  if (!part) {
-    ms_strbuild_append_text(&text, ", or change it in place through `");
-    ms_strbuild_append(&text, ms_names_span(pass->program->names, root->u.sym));
-    ms_strbuild_append_text(&text, "`");
+  ms_strbuild_append_text(&text, ", and a `var` is a value of its own; ");
+  if (!copy_is_written(pass, ty)) { /* an interface or a native handle */
+    ms_strbuild_append_text(&text, "it has no `.clone()`, so use `");
+    ms_strbuild_append(&text, place_text(pass, value));
+    ms_strbuild_append_text(&text, part ? "` in place" : "` in place, or take it with a `move` parameter");
+  } else {
+    ms_strbuild_append_text(&text, "copy it with `");
+    ms_strbuild_append(&text, place_text(pass, value));
+    ms_strbuild_append_text(&text, part ? ".clone()`" : ".clone()`, or change it in place through `");
+    ms_strbuild_append(&text, part ? ms_span_of_text("") : ms_names_span(pass->program->names, root->u.sym));
+    ms_strbuild_append_text(&text, part ? "" : "`");
   }
   ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
