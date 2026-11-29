@@ -503,6 +503,20 @@ static bool il_frame_free(const MirFunc *f) {
   return true;
 }
 
+/* Whether `f` takes or returns a list: inlining a loop-bearing list stage outside an outer loop lets `opt_fuse`
+ * merge adjacent list stages without bloating unrelated functions. */
+static bool il_uses_list(const MirModule *m, const MirFunc *f) {
+  if (mir_ty_data(m, f->ret)->kind == MK_LIST) {
+    return true;
+  }
+  for (uint32_t i = 0; i < f->nparams; i++) {
+    if (mir_ty_data(m, f->params[i].ty)->kind == MK_LIST) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* Whether a small enough, auto-hinted callee at `inst` (in block `bi`) is worth inlining. */
 static bool il_auto_ok(IlRun *r, uint32_t bi, const MirInst *inst, const MirFunc *callee,
            uint32_t size) {
@@ -510,7 +524,8 @@ static bool il_auto_ok(IlRun *r, uint32_t bi, const MirInst *inst, const MirFunc
     if (r->in_loop == NULL) {
       r->in_loop = opt_blocks_in_loops(r->arena, &r->m->funcs.ptr[r->fi]);
     }
-    if (!r->in_loop[bi]) {
+    const bool list_stage = il_uses_list(r->m, callee) && (r->sites[inst->imm.a] == 1 || size <= 30u);
+    if (!r->in_loop[bi] && !list_stage) {
       return false;
     }
   }
