@@ -89,10 +89,7 @@ static bool const_data(ClCx *cx, const MirInst *inst) {
     }
     return true;
   }
-  uint32_t symbol = MIR_NONE;
-  if (cx->mod->data != NULL) {
-    symbol = is_bytes ? cx->mod->data->blobs.ptr[id] : cx->mod->data->list_consts.ptr[id];
-  }
+  const uint32_t symbol = is_bytes ? cx->mod->data->blobs.ptr[id] : cx->mod->data->list_consts.ptr[id];
   if (symbol == MIR_NONE) {
     cx->why = "constant data without a symbol";
     return false;

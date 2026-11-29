@@ -10,8 +10,8 @@ static cl_val untag(ClCx *cx, MirValue iface) {
 }
 
 static bool vtable_word(ClCx *cx, uint32_t vtable, cl_val *out) {
-  if (cx->mod->data == NULL || vtable >= cx->module->vtables.len) {
-    cx->why = "vtable without static data";
+  if (vtable >= cx->module->vtables.len) {
+    cx->why = "vtable out of range";
     return false;
   }
   *out = cl_data_addr(cx->fb, cx->mod->syms[cx->mod->data->vtables.ptr[vtable]]);
