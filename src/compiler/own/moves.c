@@ -703,8 +703,8 @@ static bool call_borrows_place(Moves *pass, const MsExpr *value, bool consume_la
         borrowed = value->u.call.args.ptr[arg].value;
       }
     }
-    if (borrowed != NULL && fresh_value(pass, borrowed)) {
-      return false; /* what the call borrows from is a temporary, which moves into the result (`ok(Token(..))`) */
+    if (borrowed != NULL && (fresh_value(pass, borrowed) || path_root(borrowed, &(bool){false})->kind != MS_E_NAME)) {
+      return false; /* what the call borrows from is a temporary, which moves into the result (`ok(Token(..))`, `ok(1)`) */
     }
     return true;
   }
