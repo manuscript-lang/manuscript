@@ -62,6 +62,7 @@ const char *ms_view_guide(MsSpan view) {
       {"flow", "the steps of one function, in order"},
       {"scope", "where one function closes its resources, and its exits"},
       {"tasks", "the tasks one function starts, and the work each does"},
+      {"world", "what the program does outside itself, and which functions do it"},
       {"overview", "modules, their effects, and how many calls cross between them"},
       {"types", "types, with the project types their fields and cases hold"},
       {"class", "types, with the project types their fields and cases hold"},

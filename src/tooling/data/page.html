@@ -128,7 +128,7 @@ body.focus{grid-template-columns:0 0 minmax(0,1fr) 0 0}body.focus aside,body.foc
 <label title="How many call levels to show">Call depth <input type="range" id="depth" aria-label="Call depth" min="1" max="4" value="1"> <output id="depthv">1</output></label></div>
 <button class="ib" id="focusbtn" title="Focus the map (F)">⛶</button><button class="ib" id="theme" title="Theme: auto, dark, light">◐</button><button class="ib" id="helpbtn" title="Shortcuts and legend (?)">?</button></div>
 </header>
-<aside id="side"><div class="tbar"><input id="q" placeholder="Filter"><button class="ib" id="collapse" title="Collapse all">⊟</button><button class="ib" id="expand" title="Expand all">⊞</button><button class="ib" id="locate" title="Reveal current item">◎</button></div>
+<aside id="side"><div class="tbar"><input id="q" placeholder="Filter"></div>
 <div class="kinds" id="kinds"></div><div id="list" tabindex="0"></div></aside>
 <div class="split" id="sp1"></div>
 <main><div id="info"></div><div id="view"></div></main>
@@ -146,13 +146,13 @@ const KEYS=R.e.map(keyOf);
 const fl=ns=>ns.map(n=>({kind:n[0],label:n[1],reference:n[2]<0?'':KEYS[n[2]],children:fl(n[3]),line:n[4]||0}));
 D.entities=R.e.map((a,i)=>({key:KEYS[i],file:R.f[a[0]],kind:a[1],name:a[15],line:a[3],exported:!!a[4],effects:a[5],error:a[6],scopes:a[7],
   calls:a[8].map(j=>KEYS[j]),external:a[9],slots:a[10].map(s=>({name:s[0],ty:s[1],var:!!s[2],refs:s[3].map(j=>KEYS[j]),ownership:s[4]})),
-  result:a[11]?{ty:a[11][0],refs:a[11][1].map(j=>KEYS[j]),ownership:a[11][2]}:null,_flow:a[12],fi:a[0],first:a[13],last:a[14]}));
+  result:a[11]?{ty:a[11][0],refs:a[11][1].map(j=>KEYS[j]),ownership:a[11][2]}:null,_flow:a[12],fi:a[0],first:a[13],last:a[14],own:a[16]||[]}));
 const E=Object.fromEntries(D.entities.map(e=>[e.key,e]));
 const CH={},GONE=[],chFiles=new Set(),chDirs=new Set();
 const TIERW={CONTRACT:'contract change','EFFECT+':'new effect',ERROR:'error handling',RESOURCE:'resources',INTERNAL:'internal only'};
 let chN=0;
 for(const x of (R.x||[])){if(x[2]!=='INTERNAL')x.n=++chN}
-for(const x of (R.x||[])){if(x[0]>=0){CH[KEYS[x[0]]]={tier:x[2],said:x[3],reach:x[4]||0,n:x.n||0,name:x[1]};const f=R.f[R.e[x[0]][0]];chFiles.add(f);for(let i=f.indexOf('/');i>=0;i=f.indexOf('/',i+1))chDirs.add(f.slice(0,i+1))}else GONE.push({name:x[1],tier:x[2],said:x[3]})}
+for(const x of (R.x||[])){if(x[0]>=0){CH[KEYS[x[0]]]={tier:x[2],said:x[3],reach:x[4]||0,n:x.n||0,name:x[1],gained:(x[5]||[]).filter(c=>/^(reaches|permits): \+ /.test(c)).flatMap(c=>c.replace(/^\w+: \+ /,'').split(', '))};const f=R.f[R.e[x[0]][0]];chFiles.add(f);for(let i=f.indexOf('/');i>=0;i=f.indexOf('/',i+1))chDirs.add(f.slice(0,i+1))}else GONE.push({name:x[1],tier:x[2],said:x[3]})}
 /* One change as sentences; a was/now sentence keeps its lines. */
 const saidHtml=c=>'<ul class="said">'+c.said.map(t=>{const [a,...r]=t.split('\n');return '<li>'+esc(a)+r.map(l=>'<div class="wn"><span>'+esc(l.slice(0,3))+'</span><code>'+esc(l.slice(5))+'</code></div>').join('')+'</li>'}).join('')+(c.reach?'<li>'+plural(c.reach,'function')+(c.reach===1?' calls':' call')+' it, directly or through other calls.</li>':'')+'</ul>';
 const HAS=!!R.x;
@@ -206,7 +206,7 @@ const KINDW={fn:'Function',method:'Method',type:'Type',alternative:'Enum',interf
 const fns=D.entities.filter(e=>e.kind==='fn'||e.kind==='method');
 const firstN=(l,n)=>l.slice(0,n);
 /* Each list answers its own question; a function may be in several, and a capped list says how many there are. */
-const direct=e=>e.effects.filter(x=>fxKind(x)==='write'&&e.calls.every(c=>!E[c]||!E[c].effects.includes(x)));
+const direct=e=>e.own.filter(x=>fxKind(x)==='write');
 const condOf=l=>{let q='',d=0,t=l.replace(/^if\s+/,'');for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='\\')i++;else if(c===q)q=''}else if(c==='"'||c==='\'')q=c;else if('([{'.includes(c))d++;else if(')]}'.includes(c))d--;else if(c===':'&&d===0&&(t[i+1]===' '||i===t.length-1))return t.slice(0,i)}return t};
 const LAND={},LANDN={},LANDALL=new Set();{
   const calledBy=e=>(callers[e.key]||[]).length;
@@ -243,9 +243,6 @@ const OPEN=new Set(['#lm']),CAP=150;let revealed=null;
 for(const d of Object.values(TREE.dirs))OPEN.add(d.path);
 const ancestors=f=>{const a=[];for(let i=f.indexOf('/');i>=0;i=f.indexOf('/',i+1))a.push(f.slice(0,i+1));return a};
 function reveal(f,check){if(!f)return;OPEN.add(f);if(check)OPEN.add(f+'#checks');ancestors(f).forEach(a=>OPEN.add(a))}
-function collapseAll(){OPEN.clear();OPEN.add('#lm');setList()}
-function expandAll(){const walk=n=>{for(const d of Object.values(n.dirs)){OPEN.add(d.path);walk(d)}};walk(TREE);
-  if(D.modules.length<=300)for(const m of D.modules){OPEN.add(m.file);OPEN.add(m.file+'#checks')}setList()}
 const row=(e,pad)=>'<div class="item'+(S.sel===e.key?' sel':'')+'" tabindex="-1" style="padding-left:'+pad+'px" data-key="'+esc(e.key)+'" title="'+esc(e.file+':'+e.line)+'"><span class="k">'+(KI[e.kind]||'·')+'</span>'+esc(e.name)+(STAR.has(e.key)?' <span class="star">★</span>':'')+'</div>';
 function treeHTML(n,depth){
   const pad=depth*12+6;let h='';
@@ -317,7 +314,7 @@ function setInfo(){
     h+='<div class="ttl"><code>'+esc(base(S.mod))+'</code></div><div class="meta"><span>'+summary(counts(x=>x.file===S.mod))+'</span></div>';
   }else{
     const sc=S.scope;
-    h+='<div class="ttl"><code>'+esc(sc||'Whole program')+'</code></div><div class="meta"><span>'+plural(D.modules.filter(m=>m.file.startsWith(sc)).length,'module')+' · '+summary(counts(x=>x.file.startsWith(sc)))+'</span></div>';
+    h+='<div class="ttl"><code>'+esc(sc||'Whole program')+'</code></div><div class="meta"><span>'+plural(D.modules.filter(m=>m.file.startsWith(sc)).length,'file')+' · '+summary(counts(x=>x.file.startsWith(sc)))+'</span></div>';
   }
   $('info').innerHTML=h;
 }
@@ -442,20 +439,21 @@ const METHODS={};for(const e of D.entities)if(e.kind==='method'){const t=e.name.
 /* the outside world: what each function does itself to files, the network, other programs and so on */
 const WORLD={fs:'Files',net:'Network',process:'Other programs',console:'Terminal',clock:'Clock',env:'Environment',random:'Randomness',system:'Host machine'};
 const VERB={read:'reads',write:'writes',delete:'deletes',run:'runs',connect:'connects',listen:'listens',sleep:'waits',signal:'signals'};
-const ownFx=e=>e.effects.filter(x=>e.calls.every(c=>!E[c]||!E[c].effects.includes(x)));
+const ownFx=e=>e.own;
 function world(){
   const e=S.sel&&E[S.sel];let pool=fns.filter(f=>!isCheck(f));
   if(e&&isFn(e)){const seen=new Set([e.key]),q=[e.key];while(q.length){const k=q.pop();for(const c of E[k].calls)if(E[c]&&!seen.has(c)){seen.add(c);q.push(c)}}pool=pool.filter(f=>seen.has(f.key))}
   else if(S.mod)pool=pool.filter(f=>f.file===S.mod);else if(S.scope)pool=pool.filter(f=>f.file.startsWith(S.scope));
   /* group -> verb -> function names */
   const G={};
-  for(const f of pool)for(const x of ownFx(f)){const p=x.split('.'),g=p[1]||x,v=VERB[p[2]]||p[2]||'uses';((G[g]=G[g]||{})[v]=G[g][v]||[]).push(f.name)}
+  const added=new Set();
+  for(const f of pool)for(const x of ownFx(f)){const p=x.split('.'),g=p[1]||x,v=VERB[p[2]]||p[2]||'uses',nu=CH[f.key]&&CH[f.key].gained.includes(x);if(nu)added.add(g);((G[g]=G[g]||{})[v]=G[g][v]||[]).push(f.name+(nu?' (new)':''))}
   const gs=Object.keys(G).sort((a,b)=>(WORLD[a]||a).localeCompare(WORLD[b]||b));
   if(!gs.length)return empty('Nothing here touches the outside world','These functions only compute: no files, network, programs, terminal or clock.');
   const me=e&&isFn(e)?e.name:S.mod?base(S.mod):S.scope||'This program';
   const wrapL=(head,names)=>{const out=[];let cur=head+' ';names.forEach((n,i)=>{const t=n+(i<names.length-1?', ':'');if(cur.length+t.length>30&&cur.trim()!==head){out.push(cur.trimEnd());cur='   '}cur+=t});out.push(cur.trimEnd());return out};
   const nodes=[{id:'w:me',title:me,sub:plural(pool.length,'function'),cls:'entry',kind:'me'}],edges=[];
-  gs.forEach(g=>{const vs=Object.keys(G[g]);nodes.push({id:'w:'+g,title:WORLD[g]||g,cls:'ext',kind:'ext',tip:'std.'+g+'.*',lines:vs.flatMap(v=>wrapL(v+':',[...new Set(G[g][v])].sort()).slice(0,4))});edges.push({from:'w:me',to:'w:'+g})});
+  gs.forEach(g=>{const vs=Object.keys(G[g]);nodes.push({id:'w:'+g,title:(WORLD[g]||g)+(added.has(g)?' · changed':''),cls:'ext'+(added.has(g)?' chg':''),kind:'ext',tip:'std.'+g+'.*',lines:vs.flatMap(v=>wrapL(v+':',[...new Set(G[g][v])].sort()).slice(0,8))});edges.push({from:'w:me',to:'w:'+g})});
   return graph(nodes,edges,'');
 }
 function types(){
@@ -575,11 +573,20 @@ function pickFn(text){const t=text.trim().toLowerCase();const exact=fns.filter(f
 function fitTab(){const ok=tabsFor();if(ok.includes(S.tab))return false;const e=S.sel&&E[S.sel];S.tab=e&&isType(e)?'Types':e&&isFn(e)?'Sequence':'Overview';return true}
 const NMOD=D.modules.length,NFN=fns.length,NTY=D.entities.filter(isType).length,NCK=D.entities.filter(isCheck).length;
 function setStatus(){const e=S.sel&&E[S.sel];
-  $('status').innerHTML='<span>'+plural(NMOD,'module')+' · '+plural(NFN,'function')+' · '+plural(NTY,'type')+(NCK?' · '+plural(NCK,'test')+'/bench':'')+'</span><span class="sp"></span>'+(e?'<span>'+esc(e.file)+':'+e.line+'</span>':S.mod?'<span>'+esc(S.mod)+'</span>':'')+(HAS?'<span>diff: '+plural(Object.keys(CH).length,'change')+'</span>':'')}
+  $('status').innerHTML='<span>'+plural(NMOD,'file')+' · '+plural(NFN,'function')+' · '+plural(NTY,'type')+(NCK?' · '+plural(NCK,'test')+'/bench':'')+'</span><span class="sp"></span>'+(e?'<span>'+esc(e.file)+':'+e.line+'</span>':S.mod?'<span>'+esc(S.mod)+'</span>':'')+(HAS?'<span>diff: '+plural(Object.keys(CH).length,'change')+'</span>':'')}
+/* the first screen: what the program is, where it starts, and what it touches */
+function programSummary(){const gs=new Set();fns.forEach(f=>f.own.forEach(x=>gs.add(x.split('.')[1])));
+  const main=fns.find(f=>f.name==='main'),most=(LAND['Used the most']||[]).slice(0,3);
+  const link=f=>'<a href="#" data-key="'+esc(f.key)+'">'+esc(f.name)+'</a>';
+  return '<span class="sum">'+(main?'It starts at '+link(main)+'.':'')+
+    (gs.size?' It touches '+[...gs].map(g=>(WORLD[g]||g).toLowerCase()).join(', ').replace(/, ([^,]*)$/,' and $1')+' (<a href="#" data-tab="World">who does what</a>).':' It touches nothing outside itself.')+
+    (most.length?' Most used: '+most.map(link).join(', ')+'.':'')+'</span> Below: how the parts call each other. Click a box to look inside.'}
 /* one plain sentence on what the open tab answers */
 function about(){const e=S.sel&&E[S.sel],n=e?'<b>'+esc(e.name)+'</b>':'';
   if(S.tab==='Overview'&&e&&isFn(e))return 'Who calls '+n+' and what '+n+' calls. Arrows point from caller to callee. Click a box to open it.';
+  if(S.tab==='World'&&HAS&&!e)return 'What the program does outside itself after this change. <b>(new)</b> marks a function the change makes touch something.';
   if(S.tab==='World')return (e&&isFn(e)?'What '+n+', and everything it calls,':S.mod?'What <b>'+esc(base(S.mod))+'</b>':'What the program')+' does outside itself: files, network, other programs, the terminal, the clock. Each box names the functions that do it.';
+  if(S.tab==='Overview'&&!S.mod&&!S.scope&&!HAS)return programSummary();
   if(S.tab==='Overview')return S.mod?'The functions in <b>'+esc(base(S.mod))+'</b> and which ones call each other. Click a box to open it.':'How the parts of the program call each other. An arrow points from caller to callee. Click a box to look inside.';
   if(!e)return '';
   if(S.tab==='Sequence')return 'The calls '+n+' makes, in the order they run, from top to bottom. A dotted arrow is the call returning. Click a line number to see that line.';
@@ -703,7 +710,7 @@ $('q').addEventListener('keydown',ev=>{if(ev.key==='Escape'){$('q').value='';set
 
 $('all').addEventListener('change',render);$('only').addEventListener('change',render);$('depth').addEventListener('input',()=>{$('depthv').textContent=$('depth').value;render()});
 $('back').addEventListener('click',()=>go(-1));$('fwd').addEventListener('click',()=>go(1));
-$('collapse').addEventListener('click',collapseAll);$('expand').addEventListener('click',expandAll);$('locate').addEventListener('click',locate);
+
 $('palbtn').addEventListener('click',openPal);$('navbtn').addEventListener('click',()=>document.body.classList.toggle('nav-open'));$('scrim').addEventListener('click',()=>document.body.classList.remove('nav-open'));
 $('optbtn').addEventListener('click',ev=>{ev.stopPropagation();$('optpop').hidden=!$('optpop').hidden});
 document.addEventListener('click',ev=>{if(!ev.target.closest('#optpop,#optbtn'))$('optpop').hidden=true});
@@ -730,7 +737,7 @@ addEventListener('keydown',ev=>{
   else if(ev.key==='?'){help.classList.toggle('on')}
   else if(ev.key==='f'||ev.key==='F')toggleFocus();
   else if(ev.key==='s'||ev.key==='S'){const b=document.querySelector('[data-star]');if(b)b.click()}});
-try{const h=JSON.parse(decodeURIComponent(location.hash.slice(1)));if(h&&TABS.includes(h.t)){S.tab=h.t;S.sel=E[h.s]?h.s:null;S.mod=h.m||null;S.scope=h.c||'';S.from=E[h.f]?h.f:null;S.to=E[h.o]?h.o:null}else throw 0}catch(_){const top=HAS&&Object.keys(CH)[0],main=D.entities.find(e=>e.name==='main'&&e.kind==='fn');if(top){S.sel=top;S.scope=dirOf(E[top].file);S.tab='Sequence'}else if(main&&fns.length<=300){S.sel=main.key;S.scope=dirOf(main.file);S.tab='Sequence'}}
+try{const h=JSON.parse(decodeURIComponent(location.hash.slice(1)));if(h&&TABS.includes(h.t)){S.tab=h.t;S.sel=E[h.s]?h.s:null;S.mod=h.m||null;S.scope=h.c||'';S.from=E[h.f]?h.f:null;S.to=E[h.o]?h.o:null}else throw 0}catch(_){const top=HAS&&Object.keys(CH)[0];/* a review opens on the top change; a program opens on its summary */if(top){S.sel=top;S.scope=dirOf(E[top].file);S.tab='Sequence'}}
 setKinds();render();
 addEventListener('popstate',()=>{try{const h=JSON.parse(decodeURIComponent(location.hash.slice(1)));if(h&&TABS.includes(h.t)){S.tab=h.t;S.sel=E[h.s]?h.s:null;S.mod=h.m||null;S.scope=h.c||'';S.from=E[h.f]?h.f:null;S.to=E[h.o]?h.o:null;navigating=true;render();navigating=false}}catch(_){}});
 /* Icon buttons carry their name in `title`; give assistive technology the same text. */

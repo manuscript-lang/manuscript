@@ -733,3 +733,18 @@ MsSpan ms_library_effects(const MsFactModel *model, MsSpan target) {
 MsSpan ms_effects_joined(MsArena *arena, const MsSpans *effects) {
   return effects->len == 0 ? ms_span_of_text("none") : ms_spans_joined(arena, effects, ", ");
 }
+
+bool ms_effect_is_own(const MsFactModel *model, const MsFact *f, MsSpan effect) {
+  for (size_t i = 0; i < f->external.len; i++) {
+    MsSpan rest = ms_library_effects(model, f->external.ptr[i]);
+    while (rest.len > 0) { /* the joined list "std.fs.read, std.fs.write" */
+      size_t comma = rest.len;
+      (void)ms_span_find(rest, ms_span_of_text(", "), &comma);
+      if (ms_span_equal(ms_span_of(rest.ptr, comma), effect)) {
+        return true;
+      }
+      rest = comma + 2 <= rest.len ? ms_span_of(rest.ptr + comma + 2, rest.len - comma - 2) : (MsSpan){0};
+    }
+  }
+  return false;
+}

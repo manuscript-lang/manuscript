@@ -874,6 +874,9 @@ bool ms_build_view(MsArena *arena, const MsFactModel *model, MsSpan view, MsSpan
     *out = overview_tree(arena, modules, count);
     return true;
   }
+  if (is(view, "world")) {
+    return ms_views_world(arena, model, entity, out, error);
+  }
   if (is(view, "types")) {
     return types_view(arena, model, entity, depth, out, error);
   }

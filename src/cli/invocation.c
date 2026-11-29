@@ -190,7 +190,8 @@ static int tool_option(Parser *p, MsSpan flag, bool inline_value, MsSpan inline_
       }
       return usage(p, "--format requires a name, e.g. --format mermaid", (MsSpan){0}, (MsSpan){0});
     }
-    p->out->format = value;
+    /* `text` is the plain-text format's name; `ascii` is its older spelling */
+    p->out->format = ms_span_is_text(value, "text") ? ms_span_of_text("ascii") : value;
     return 0;
   }
   if (!required_value(p, inline_value, inline_text, &value)) {

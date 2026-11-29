@@ -72,6 +72,8 @@ const MsFact *ms_fact_find(const MsFactModel *model, MsSpan key);
 
 /* The declared effects of the standard function `target` that a fact calls, joined; empty when it declares none. */
 MsSpan ms_library_effects(const MsFactModel *model, MsSpan target);
+/* Whether `f` reaches `effect` by calling the standard library itself, not only through a function of the program. */
+bool ms_effect_is_own(const MsFactModel *model, const MsFact *f, MsSpan effect);
 
 /* A node with a label. */
 MsViewNode *ms_view_node(MsArena *arena, MsSpan label);
