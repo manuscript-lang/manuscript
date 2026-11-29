@@ -34,6 +34,7 @@ typedef struct Change {
   const MsExpr *lambda; /* the outermost open closure that captured the root and changes it, or NULL */
   uint32_t via_binding; /* the closure binding whose call runs this change; 0 for a change written in place */
   uint32_t via; /* the offset of that call: where the change takes effect */
+  uint32_t stored; /* an assignment's: the end of the assigned value, which is built (reading the old) before the store */
   bool value_write; /* a `var` argument or receiver that is a value of a map (`m[k]`): changes the value in place, never the keys */
 } Change;
 

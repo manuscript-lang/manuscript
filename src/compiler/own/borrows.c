@@ -308,6 +308,35 @@ static bool holds_view(const Borrows *pass, uint32_t binding) {
   return false;
 }
 
+static void push_source_borrows(Borrows *pass, Borrow borrow, const Source *source) {
+  push_borrow(pass, borrow, answers_look_part(pass, source->call));
+  /* a result that borrows from several arguments keeps every one of them frozen */
+  for (size_t index = 0; index < pass->extra.len; index++) {
+    borrow.root = pass->extra.ptr[index].root;
+    borrow.place = pass->extra.ptr[index].place;
+    borrow.parts = pass->extra.ptr[index].parts;
+    push_borrow(pass, borrow, answers_look_part(pass, pass->extra.ptr[index].call));
+  }
+}
+
+static void push_pattern_borrows(Borrows *pass, const MsPattern *pattern, const Source *source, uint32_t after,
+                                 bool is_mutable, bool alias) {
+  uint32_t binding = 0;
+  if (pattern->kind == MS_P_NAME && local_of(pass->facts, pattern->id, &binding)) {
+    const Borrow borrow = {.binding = binding, .name = pattern->u.name, .at = pattern->pos, .after = after,
+                           .mutable_ = is_mutable, .alias = alias, .root = source->root, .place = source->place,
+                           .parts = source->parts};
+    push_source_borrows(pass, borrow, source);
+    return;
+  }
+  for (uint32_t at = 0; !is_mutable && pattern->kind == MS_P_LIST && at < pattern->u.list.len; at++) {
+    push_pattern_borrows(pass, pattern->u.list.ptr[at], source, after, false, false);
+  }
+  for (uint32_t at = 0; !is_mutable && pattern->kind == MS_P_TYPE && at < pattern->u.fields.len; at++) {
+    push_pattern_borrows(pass, pattern->u.fields.ptr[at].pattern, source, after, false, alias);
+  }
+}
+
 static void note_bind(Borrows *pass, const MsStmt *stmt) {
   const MsPattern *pattern = stmt->u.bind.pattern;
   const MsExpr *value = stmt->u.bind.value;
@@ -323,35 +352,27 @@ static void note_bind(Borrows *pass, const MsStmt *stmt) {
                                               .method_value = true, .root = source.root, .place = source.place}, false);
     return;
   }
-  if (pattern == NULL || pattern->kind != MS_P_NAME || value == NULL || !origin_of_arg(pass, value, &source) ||
-      !local_of(pass->facts, pattern->id, &binding)) {
+  if (pattern == NULL || value == NULL || !origin_of_arg(pass, value, &source)) {
     return;
   }
-  /* A `var` that holds a call's `&T` answer stays a view (it may be pointed at another); one that unwraps it (`?`, `get_or`, `or`) owns the payload. */
-  if (stmt->u.bind.is_mutable && declared_view_call(pass, value, true) && !declares_view(pass, value)) {
-    note_keep(pass, value); /* a `var` that changes what it holds owns it: a written view needs `.clone()` */
-  } else if (stmt->u.bind.is_mutable && declared_view_call(pass, value, false)) {
-    use_list_push(&pass->view_vars, (Use){.binding = binding}); /* the `var` holds the view; nothing is kept */
+  if (pattern->kind == MS_P_NAME && local_of(pass->facts, pattern->id, &binding)) {
+    /* A `var` that holds a call's `&T` answer stays a view (it may be pointed at another); one that unwraps it (`?`, `get_or`, `or`) owns the payload. */
+    if (stmt->u.bind.is_mutable && declared_view_call(pass, value, true) && !declares_view(pass, value)) {
+      note_keep(pass, value); /* a `var` that changes what it holds owns it: a written view needs `.clone()` */
+    } else if (stmt->u.bind.is_mutable && declared_view_call(pass, value, false)) {
+      use_list_push(&pass->view_vars, (Use){.binding = binding}); /* the `var` holds the view; nothing is kept */
+    }
+    /* A resource field bound by name leaves its record (the next statement refills it): that is a take, not a borrow. */
+    if (value->kind == MS_E_MEMBER && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, value->id))) {
+      return;
+    }
+    /* A field read the callable moves (`old := self.f; self.f = g`) leaves its record: the name owns it. */
+    if (value->kind == MS_E_MEMBER && ms_facts_use(pass->facts, value->id) == MS_USE_MOVE) {
+      return;
+    }
   }
-  /* A resource field bound by name leaves its record (the next statement refills it): that is a take, not a borrow. */
-  if (value->kind == MS_E_MEMBER && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, value->id))) {
-    return;
-  }
-  /* A field read the callable moves (`old := self.f; self.f = g`) leaves its record: the name owns it. */
-  if (value->kind == MS_E_MEMBER && ms_facts_use(pass->facts, value->id) == MS_USE_MOVE) {
-    return;
-  }
-  Borrow borrow = {.binding = binding, .name = pattern->u.name, .at = pattern->pos, .after = value->end.offset,
-                   .mutable_ = stmt->u.bind.is_mutable, .alias = value->kind == MS_E_NAME && ms_facts_use(pass->facts, value->id) == MS_USE_MOVE,
-                   .root = source.root, .place = source.place, .parts = source.parts};
-  push_borrow(pass, borrow, answers_look_part(pass, source.call));
-  /* a result that borrows from several arguments keeps every one of them frozen */
-  for (size_t index = 0; index < pass->extra.len; index++) {
-    borrow.root = pass->extra.ptr[index].root;
-    borrow.place = pass->extra.ptr[index].place;
-    borrow.parts = pass->extra.ptr[index].parts;
-    push_borrow(pass, borrow, answers_look_part(pass, pass->extra.ptr[index].call));
-  }
+  const bool alias = value->kind == MS_E_NAME && ms_facts_use(pass->facts, value->id) == MS_USE_MOVE;
+  push_pattern_borrows(pass, pattern, &source, value->end.offset, stmt->u.bind.is_mutable, alias);
 }
 
 /* Calling a name bound to a closure runs the changes the closure makes to what it captured: they take effect here. */
@@ -791,6 +812,35 @@ static void note_part_of_closing_temporary(Borrows *pass, const MsStmt *stmt) {
   ms_check_report(pass->program, pass->module, call->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
 
+static void note_if_bind(Borrows *pass, const MsStmt *stmt) {
+  Source source = {0};
+  source_list_clear(&pass->extra);
+  if (stmt->u.branch.cond == NULL || !origin_of_arg(pass, stmt->u.branch.cond, &source)) {
+    return;
+  }
+  const bool alias = stmt->u.branch.cond->kind == MS_E_NAME && ms_facts_use(pass->facts, stmt->u.branch.cond->id) == MS_USE_MOVE;
+  push_pattern_borrows(pass, stmt->u.branch.binding, &source, stmt->u.branch.cond->end.offset, stmt->u.branch.is_mutable, alias);
+}
+
+static void note_match_borrows(Borrows *pass, const MsExpr *expr) {
+  Source source = {0};
+  source_list_clear(&pass->extra);
+  if (expr->u.match.scrutinee == NULL || !origin_of_arg(pass, expr->u.match.scrutinee, &source)) {
+    return;
+  }
+  const bool alias = expr->u.match.scrutinee->kind == MS_E_NAME && ms_facts_use(pass->facts, expr->u.match.scrutinee->id) == MS_USE_MOVE;
+  for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
+    const MsArm *one = expr->u.match.arms.ptr[arm];
+    const MsRef *bound = ms_facts_ref(pass->facts, one->id);
+    for (uint32_t at = 0; bound != NULL && (bound->kind == MS_REF_CASE || bound->kind == MS_REF_TYPE) && at < one->bindings.len; at++) {
+      const Borrow borrow = {.binding = bound->local + at, .name = one->bindings.ptr[at].name, .at = one->bindings.ptr[at].pos,
+                             .after = one->pos.offset, .alias = alias, .root = source.root,
+                             .place = source.place, .parts = source.parts};
+      push_source_borrows(pass, borrow, &source);
+    }
+  }
+}
+
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Borrows *pass = ctx;
   note_ranges(pass, stmt);
@@ -800,14 +850,18 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_RETURN) {
     note_return(pass, stmt);
   }
-  if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.is_mutable) {
-    note_if_var(pass, stmt);
+  if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL) {
+    if (stmt->u.branch.is_mutable) {
+      note_if_var(pass, stmt);
+    }
+    note_if_bind(pass, stmt);
   }
   if (stmt->kind == MS_S_BIND) {
     note_kept_captures(pass, stmt);
     note_bind(pass, stmt);
     note_part_of_closing_temporary(pass, stmt);
   } else if (stmt->kind == MS_S_ASSIGN) {
+    const size_t first = pass->changes.len;
     note_change(pass, stmt->u.assign.target, true, false);
     uint32_t root = 0;
     if (!stmt->u.assign.has_compound && declared_view_call(pass, stmt->u.assign.value, false) &&
@@ -818,6 +872,9 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
       const uint32_t length = (uint32_t)ms_names_span(pass->program->names, stmt->u.assign.name).len;
       change_list_push(&pass->changes, (Change){.root = root, .pos = stmt->pos, .end = stmt->pos.offset + length,
                                                 .assign = true, .at = stmt->pos});
+    }
+    for (size_t at = first; stmt->u.assign.value != NULL && at < pass->changes.len; at++) {
+      pass->changes.ptr[at].stored = stmt->u.assign.value->end.offset;
     }
   }
 }
@@ -837,6 +894,9 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   uint32_t binding = 0;
   if (expr->kind == MS_E_LAMBDA) {
     pass->outer = pass->lambdas++ == 0 ? expr : pass->outer;
+  }
+  if (expr->kind == MS_E_MATCH) {
+    note_match_borrows(pass, expr);
   }
   note_keeps(pass, expr);
   if (expr->kind == MS_E_CALL) {

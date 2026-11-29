@@ -172,7 +172,8 @@ static bool bind_pattern(LowerFn *fn, const MsStmt *stmt) {
     /* A record destructured out of a closing slot hands its parts to the names: the slot gives the record up. */
     return fn_bind_parts(fn, pattern, taken, true, NULL, stmt->u.bind.is_mutable, false, ms_facts_type(fn->facts, stmt->u.bind.value->id));
   }
-  const bool from_var = source != MIR_NONE && !stmt->u.bind.is_mutable && fn_owned_local(fn, stmt->u.bind.value, &owner);
+  const MsRef *read = ms_facts_ref(fn->facts, stmt->u.bind.value->id); /* the parts of a view (`p := xs[0]`) are not its to give */
+  const bool from_var = source != MIR_NONE && !stmt->u.bind.is_mutable && fn_owned_local(fn, stmt->u.bind.value, &owner) && !(read != NULL && read->kind == MS_REF_LOCAL && fn->local_owns != NULL && read->local < fn->nvars && fn->local_owns[read->local] == 2);
   /* A `var` pattern takes its parts out of a record that is given up (a fresh result, or a name read for the last time)
    * instead of copying them: a resource part has no copy. */
   const bool gives_up = fn_fresh_owner(fn, source) ||
@@ -192,8 +193,7 @@ static bool bind_entry_view(LowerFn *fn, const MsStmt *stmt) {
   const MsPattern *pattern = stmt->u.bind.pattern;
   /* `var x = xs[i]` and `var x = m[k]` borrow the entry exclusively, unless it is a number: `x` names the entry, so what is
    * changed through `x` changes the entry, whatever happens to the index or key afterwards. */
-  MsExpr *container = NULL;
-  MsExpr *key = NULL;
+  MsExpr *container = NULL, *key = NULL;
   const MsRef *ref = ms_facts_ref(fn->facts, pattern->id);
   const MirTy entry = fn_type(fn, ms_facts_type(fn->facts, pattern->id));
   if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn_entry_read_parts(fn, stmt->u.bind.value, &container, &key) &&
