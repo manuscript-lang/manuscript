@@ -1,0 +1,10 @@
+# Pinned static z3 from https://github.com/manuscript-lang/z3-bundle, bundled into every ms release.
+# Update the tag and every digest together; digests are the release's SHA256SUMS.
+tag z3-5.3.3-r1
+version 5.3.3
+c53a59759faf468a504466620fd80c10990f6be4e26ad3ae9100222cb7bba8aa  z3-5.3.3-darwin-amd64.tar.gz
+7d56e71d3ba2916e17618b44769096b75a8b9100a57c22163d7ef6a140df1fcb  z3-5.3.3-darwin-arm64.tar.gz
+e9d734f9163c74912c5805e1e80defeab99ebe4166a55bdc15ab439089ea8c95  z3-5.3.3-linux-amd64.tar.gz
+b9afc53084c497a2eb0fecc2b8e577e232eb957191b3f6e3b9b0d298c90d61ab  z3-5.3.3-linux-arm64.tar.gz
+041594b1375c602b6e2ba6a9315e3dd9bcc8a05f2a063739eba807b10eff0cea  z3-5.3.3-windows-amd64.tar.gz
+53115645adc4e23c1f96a4d4012bdeb32c21a55cb5d9eaf22e0e366fe9936670  z3-5.3.3-windows-arm64.tar.gz
