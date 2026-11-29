@@ -169,4 +169,4 @@ test "throttle allows one action per interval" {
 	expect_true(monotonic().difference(start).nanos >= milliseconds(10).nanos)?
 }
 // expect-exit: 0
-// expect-tests: passed=14 failed=0
+// expect-tests: passed=15 failed=0
