@@ -662,10 +662,27 @@ static bool mark_last_use(Moves *pass, const MsExpr *name) {
 }
 
 /* A call `x.get()` whose receiver is an owner at its last use consumes it: what the call returns is taken out of the
- * receiver rather than copied. The lowering reads the mark on the receiver name. */
+ * receiver rather than copied. The lowering reads the mark on the receiver name (Optional/Result payload only). */
 static bool last_use_receiver(Moves *pass, const MsExpr *call) {
   const MsExpr *callee = call->u.call.callee;
-  return callee->kind == MS_E_MEMBER && mark_last_use(pass, callee->u.member.left);
+  const MsTyTable *types = &pass->program->types;
+  const MsTy held = callee->kind == MS_E_MEMBER ? ms_facts_type(pass->facts, callee->u.member.left->id) : MS_TY_NONE;
+  const bool unwraps = held != MS_TY_NONE && ms_ty_arg_count(types, held) != 0 &&
+                       (ms_ty_is(types, held, MS_BUILTIN_Optional) || ms_ty_is(types, held, MS_BUILTIN_Result)) &&
+                       ms_ty_args(types, held)[0] == ms_facts_type(pass->facts, call->id);
+  return unwraps && mark_last_use(pass, callee->u.member.left);
+}
+
+/* Whether an expression makes a value of its own: a call, a literal, `null` / unit case, or a call's result unwrapped. */
+static bool fresh_value(const Moves *pass, const MsExpr *value) {
+  while (value->kind == MS_E_UNARY && value->op == MS_U_TRY) {
+    value = value->u.bin.left; /* a call's result unwrapped */
+  }
+  if (value->kind == MS_E_NAME) {
+    const MsRef *ref = ms_facts_ref(pass->facts, value->id);
+    return ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE;
+  }
+  return value->kind == MS_E_CALL || value->kind == MS_E_LIST || value->kind == MS_E_MAP || value->kind == MS_E_TEXT;
 }
 
 /* Whether `value` is a call whose result borrows a non-temporary argument (`xs.first()`, `m.get(make_key())`). */
@@ -686,7 +703,7 @@ static bool call_borrows_place(Moves *pass, const MsExpr *value, bool consume_la
         borrowed = value->u.call.args.ptr[arg].value;
       }
     }
-    if (borrowed != NULL && borrowed->kind == MS_E_CALL) {
+    if (borrowed != NULL && fresh_value(pass, borrowed)) {
       return false; /* what the call borrows from is a temporary, which moves into the result (`ok(Token(..))`) */
     }
     return true;
@@ -728,35 +745,26 @@ static void note_place_view(Moves *pass, const MsStmt *stmt) {
     return;
   }
   uint32_t binding = 0;
-  if (stmt->u.bind.pattern->kind == MS_P_NAME && value->kind == MS_E_NAME && ms_facts_use(pass->facts, value->id) != MS_USE_MOVE &&
-      ms_bind_of(pass->facts, value->id, &binding) &&
-      (ms_binding_list_contains(&pass->borrowed, binding) || ms_binding_list_contains(&pass->plainparams, binding))) {
+  const bool borrowed_name = value->kind == MS_E_NAME && ms_bind_of(pass->facts, value->id, &binding) &&
+                             (ms_binding_list_contains(&pass->borrowed, binding) || ms_binding_list_contains(&pass->plainparams, binding) ||
+                              ms_binding_list_contains(&pass->varparams, binding));
+  if (stmt->u.bind.pattern->kind == MS_P_NAME && borrowed_name) {
     ms_binding_list_push(&pass->borrowed, stmt->u.bind.pattern->id);
     ms_binding_list_push(&pass->parts, stmt->u.bind.pattern->id);
     return;
   }
   const MsRef *member = value->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, value->id) : NULL;
-  const bool parts = stmt->u.bind.pattern->kind != MS_P_NAME && value->kind == MS_E_NAME && ms_facts_use(pass->facts, value->id) != MS_USE_MOVE;
-  if ((!parts && value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at)) || (member != NULL && member->kind == MS_REF_CASE)) {
-    return;
+  const bool parts = stmt->u.bind.pattern->kind != MS_P_NAME && value->kind == MS_E_NAME &&
+                     (borrowed_name || ms_facts_use(pass->facts, value->id) != MS_USE_MOVE);
+  if ((!parts && value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at)) || (member != NULL && member->kind == MS_REF_CASE) ||
+      (value->kind == MS_E_MEMBER && ms_facts_use(pass->facts, value->id) == MS_USE_MOVE)) {
+    return; /* a field read the lowering moves (`old := self.f; self.f = g`) leaves its record: the name owns it */
   }
   bool element = false;
   const MsExpr *root = path_root(value, &element);
   if (root->kind == MS_E_NAME && ms_bind_of(pass->facts, root->id, &binding)) {
     note_pattern_view(pass, stmt->u.bind.pattern);
   }
-}
-
-/* Whether an expression makes a value of its own: a call, a literal, `null` / unit case, or a call's result unwrapped. */
-static bool fresh_value(const Moves *pass, const MsExpr *value) {
-  while (value->kind == MS_E_UNARY && value->op == MS_U_TRY) {
-    value = value->u.bin.left; /* a call's result unwrapped */
-  }
-  if (value->kind == MS_E_NAME) {
-    const MsRef *ref = ms_facts_ref(pass->facts, value->id);
-    return ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE;
-  }
-  return value->kind == MS_E_CALL || value->kind == MS_E_LIST || value->kind == MS_E_MAP || value->kind == MS_E_TEXT;
 }
 
 /* Whether a bitwise copy of `ty` would share memory: not for a record of plain fields; a built-in `List` has no fields. */
