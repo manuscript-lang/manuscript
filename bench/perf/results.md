@@ -673,6 +673,20 @@ _Json parse and stringify against node. Run: `make perf GROUP=json`._
 
 `@std/json` `parse` and `stringify` against Node's `JSON.parse` and `JSON.stringify` on the standard documents (`twitter.json`, `canada.json`, `citm_catalog.json`) and a small RPC message. Both sides warm up, then take the median of at least five runs over one second. Throughput is MB of document per second; the last column is Node time over Manuscript time, so above 1.00x Manuscript is faster. Reproduce with `sh bench/perf/json/run.sh` (needs `node`); compare only runs from one machine.
 
+### 2026-11-29: the C writer scans eight bytes at a time and appends in line (on `742dee1d`)
+
+linux/amd64, four shared cores, Node v22.23.5, serde_json 1.x, `ms run bench/perf/tools/json_bench.ms`, MB/s. The C writer tested every byte of a string for an escape and sent every piece, a separator or a quote included, through a call into another file that reserved room. It now finds escapes with the scanner's own eight-byte search (`json_find_special`), appends in line while the reserved room lasts, and the shape walker checks the stack once per sixteen levels instead of at every value. Twitter stringify, 20 runs under callgrind: 368 M to 200 M instructions.
+
+| document | stringify before | after | serde_json | Node |
+|---|---:|---:|---:|---:|
+| small | 162 | 305 | 616 | 361 |
+| twitter | 435 | 964 | 1132 | 336 |
+| canada | 227 | 461 | 702 | 154 |
+| citm_catalog | 599 | 1338 | 2192 | 963 |
+| records | 155 | 328 | 801 | 279 |
+
+Parse rows are unchanged. What remains is the generic shape walker (`encode_here`) and float formatting on `records` and `canada`.
+
 ### main at c1b81215 (2026-10-25)
 
 linux/amd64, four cores, Node v22.22.0, `ms` Release build (LLVM).

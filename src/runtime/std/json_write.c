@@ -47,7 +47,12 @@ static void fail(JsonWriter *writer, uint8_t status) {
 /* Appends bytes unless the writer already failed; passing the byte budget or the string limit is a failure.
  */
 static void put(JsonWriter *writer, MsSpan bytes) {
-  if (writer->status == MS_STATUS_OK && !json_buffer_append(&writer->out, bytes)) {
+  MsList *out = &writer->out.bytes;
+  if (writer->status == MS_STATUS_OK && out->cap != 0 && bytes.len <= out->cap - out->len &&
+      out->len + bytes.len <= writer->out.limit) {
+    __builtin_memcpy(out->ptr + out->len, bytes.ptr, bytes.len); /* fits the room already reserved */
+    out->len += bytes.len;
+  } else if (writer->status == MS_STATUS_OK && !json_buffer_append(&writer->out, bytes)) {
     fail(writer, MS_STATUS_LIMIT_EXCEEDED);
   }
 }
@@ -98,11 +103,9 @@ static const uint8_t hex_digits[] = "0123456789abcdef";
 static void put_quoted(JsonWriter *writer, MsSpan text) {
   put_byte(writer, '"');
   size_t run = 0;
-  for (size_t i = 0; i < text.len; i++) {
+  size_t i = 0;
+  while (json_find_special(text, run, &i)) {
     const uint8_t c = text.ptr[i];
-    if (c != '"' && c != '\\' && c >= 0x20) {
-      continue;
-    }
     put(writer, ms_span_of(text.ptr + run, i - run));
     run = i + 1;
     switch (c) {
