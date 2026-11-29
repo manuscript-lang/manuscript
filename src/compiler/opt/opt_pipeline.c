@@ -154,6 +154,7 @@ static const OptStep late_steps[] = {
     strfuse_step, /* the simplified bodies hold `take`/`drop` of a variable's slot, which the early run does not see */
     opt_fuse_step,
     opt_lastuse, /* before exit_drops: a drop it has not moved yet would be gated, and lastuse leaves a conditional drop alone */
+    opt_copyelim, /* drops hoisted into the same block as their clone (e.g. after fusion) can now be elided */
     opt_exit_drops,
     opt_unwind_pairs,
     opt_thread,

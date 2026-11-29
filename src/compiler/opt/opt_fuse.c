@@ -53,6 +53,7 @@ typedef struct Fusion {
   MirValue acc[FUSE_MAX_ACC]; /* R's parameters after the counter */
   MirValue init[FUSE_MAX_ACC];
   MirTy acc_ty[FUSE_MAX_ACC];
+  bool elem_drops;
 } Fusion;
 
 typedef struct Ctx {
@@ -393,9 +394,10 @@ static bool match(MsArena *arena, Ctx *c, MirBlock r, Fusion *fu) {
   fu->exit = hr->term.b.block;
   const MirTy list_ty = mir_value_ty(f, fu->list);
   const MirTyData *td = mir_ty_data(c->m, list_ty);
-  if (td->kind != MK_LIST || !mir_is_scalar(c->m, td->elem)) {
+  if (td->kind != MK_LIST) {
     return false;
   }
+  fu->elem_drops = mir_needs_drop(c->m, td->elem);
   fu->nacc = (uint32_t)hr->params.len - 1;
   for (uint32_t k = 0; k < fu->nacc; k++) {
     fu->acc[k] = hr->params.ptr[k + 1].value;
@@ -454,6 +456,23 @@ static bool match(MsArena *arena, Ctx *c, MirBlock r, Fusion *fu) {
   /* The pushed value is defined before the push and the loops are free of effects that order could show. */
   if (!blocks_order_free(c, &c->loop) || !blocks_order_free(c, &c->body)) {
     return false;
+  }
+  /* When the fused element is dropped on every body -> leave edge, leave blocks must not still read it. */
+  if (fu->elem_drops) {
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      if (!mir_bits_test(&c->leave, b)) {
+        continue;
+      }
+      const MirBlockData *blk = &f->blocks.ptr[b];
+      for (uint32_t i = 0; i < blk->insts.len; i++) {
+        for (uint32_t a = 0; a < blk->insts.ptr[i].nargs; a++) {
+          const MirInst *d = def_inst(c, blk->insts.ptr[i].args[a]);
+          if (d != NULL && is_list_get(d) && d->args[0] == fu->list) {
+            return false;
+          }
+        }
+      }
+    }
   }
   return true;
 }
@@ -658,6 +677,32 @@ static void apply(MirModule *m, MirFunc *f, MsArena *arena, const Ctx *c, const 
     const MirInst load = make_inst(m, MOP_Load, &slots[k], 1, ty_imm(fu->acc_ty[k]), loaded, loc);
     mir_block_insert(body0, 0, &load);
     replace_in(f, &c->body, fu->acc[k], loaded);
+  }
+
+  if (fu->elem_drops) {
+    const MirInst drop = make_inst(m, MOP_Drop, &element, 1, mir_imm_none(), MIR_NONE, loc);
+    mir_block_insert(&f->blocks.ptr[cont], 0, &drop);
+    const uint32_t nblocks = (uint32_t)f->blocks.len;
+    for (uint32_t b = 0; b < nblocks; b++) {
+      if (!mir_bits_test(&c->body, b)) {
+        continue;
+      }
+      for (uint32_t t = 0; t < mir_term_ntargets(&f->blocks.ptr[b].term); t++) {
+        const MirBlock to = mir_term_target(&f->blocks.ptr[b].term, t)->block;
+        if (!mir_bits_test(&c->leave, to)) {
+          continue;
+        }
+        const MirTarget old = *mir_term_target(&f->blocks.ptr[b].term, t);
+        const MirBlock edge = mir_new_block(f);
+        const MirInst exit_drop = make_inst(m, MOP_Drop, &element, 1, mir_imm_none(), MIR_NONE, loc);
+        mir_block_insert(&f->blocks.ptr[edge], 0, &exit_drop);
+        opt_term_set_br(&f->blocks.ptr[edge].term, old);
+        f->blocks.ptr[edge].term_loc = loc;
+        f->blocks.ptr[edge].cold = true;
+        MirTarget *target = mir_term_target(&f->blocks.ptr[b].term, t);
+        *target = (MirTarget){edge, NULL, 0};
+      }
+    }
   }
 
   rewire_back_edges(m, f, c, fu, slots, cont, loc);

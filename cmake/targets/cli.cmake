@@ -39,6 +39,10 @@ add_test(NAME missing_tool COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DW
 add_test(NAME debug_info COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK=${CMAKE_BINARY_DIR}/src/cli/debug-info
   -DTOOL_DIR=${MS_COMPILER_BIN} -P ${CMAKE_SOURCE_DIR}/cmake/DebugInfoCheck.cmake)
 
+# Scalar, record, and string list chains fuse with no intermediate `list.push` or element `clone` (#7039).
+add_test(NAME list_chain_fusion COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK=${CMAKE_BINARY_DIR}/src/cli/list-chain-fusion
+  -P ${CMAKE_SOURCE_DIR}/cmake/ListChainFusionCheck.cmake)
+
 # Fixtures that own resources, fault, recurse deeply or start threads leave nothing allocated at exit with the process-exit
 # frees kept (cmake/LeakCheck.cmake); a test that fails here found a leak, not a stale baseline.
 set(MS_LEAK_FIXTURES lang/records/bind-collection-resource-read-in-place lang/interfaces/interface-box-freed-with-resource
