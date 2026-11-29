@@ -51,6 +51,8 @@ jobs:
             macOS) PG_BIN="$(brew --prefix postgresql@16)/bin" ;;
           esac
           export PG_BIN
+          # The MSYS2 shell has no git; `ms install` needs the Git for Windows one.
+          if [ "$RUNNER_OS" = Windows ]; then export PATH="$PATH:/c/Program Files/Git/cmd"; fi
           ms="$PWD/.artifacts/build/release/src/cli/ms"
           export MS_PACKAGE_CACHE="$RUNNER_TEMP/packages"
           cd examples/postgres-service
