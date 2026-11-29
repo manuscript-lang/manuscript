@@ -625,7 +625,7 @@ static void rg_edit_inst(const RgSite *s) {
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
     rg_edit_unsigned_arith(s);
     break;
-  case MOP_IAddOverflow: case MOP_IMulOverflow:
+  case MOP_IAddOverflow:
     rg_edit_overflow_flag(s);
     break;
   case MOP_INegChk: {

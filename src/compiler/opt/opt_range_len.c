@@ -370,9 +370,9 @@ static bool rl_type_ops(RgLen *c, const MirInst *i) {
 /* Mutators hand their list's length on; a fresh list is an origin of its own. */
 static bool rl_keeps_length(MirOp op) {
   switch (op) {
-  case MOP_ListSet: case MOP_ListSetNn: case MOP_ListSetU: case MOP_ListFill: case MOP_MoveOut:
+  case MOP_ListSet: case MOP_ListSetNn: case MOP_ListSetU: case MOP_MoveOut:
   case MOP_Clone: case MOP_OptSome: case MOP_OptView: case MOP_OptViewAt: case MOP_OptGet:
-  case MOP_OptUnwrap: case MOP_OptUnbox:
+  case MOP_OptUnbox:
     return true;
   default:
     return false;

@@ -47,7 +47,7 @@ typedef struct ClModule {
 /* The fault functions the lowering itself calls; each takes the listed number of i64 arguments. */
 typedef enum ClPost {
   CLX_POST_INT_OVERFLOW, CLX_POST_INT_RANGE, CLX_POST_DIV_ZERO, CLX_POST_REM_ZERO, CLX_POST_DIV_OVERFLOW,
-  CLX_POST_INDEX, CLX_POST_UNWRAP_NONE, CLX_POST_FAULT_POSTED, CLX_POST_COUNT
+  CLX_POST_INDEX, CLX_POST_FAULT_POSTED, CLX_POST_COUNT
 } ClPost;
 
 typedef struct ClCx {

@@ -205,13 +205,13 @@ static void narrow_chk(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
   emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
 }
 
-/* `iadd.overflow`, `imul.overflow`: whether the signed operation overflows. */
+/* `iadd.overflow`: whether the signed add overflows. */
 static void overflow_flag(EmitCx *cx, const MirInst *inst) {
   uint32_t number = cx->next++;
   ms_strbuild_printf(cx->out,
-                     "  %%x%u = call { i64, i1 } @llvm.%s.with.overflow.i64(i64 %%v%u, i64 %%v%u)\n"
+                     "  %%x%u = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %%v%u, i64 %%v%u)\n"
                      "  %%v%u = extractvalue { i64, i1 } %%x%u, 1\n",
-                     number, inst->op == MOP_IAddOverflow ? "sadd" : "smul", inst->args[0], inst->args[1],
+                     number, inst->args[0], inst->args[1],
                      inst->res, number);
 }
 
@@ -371,7 +371,6 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool
     narrow_chk(cx, inst, site);
     return true;
   case MOP_IAddOverflow:
-  case MOP_IMulOverflow:
     overflow_flag(cx, inst);
     return true;
   case MOP_IntOverflowIf:

@@ -37,7 +37,7 @@ static bool speculatable(const MirModule *m, const MirFunc *f, const MirInst *in
   }
   switch ((MirOp)inst->op) {
   case MOP_IConst: case MOP_FConst: case MOP_BConst: case MOP_IAdd: case MOP_ISub:
-  case MOP_IMul: case MOP_INeg: case MOP_IAddOverflow: case MOP_IMulOverflow: case MOP_And:
+  case MOP_IMul: case MOP_INeg: case MOP_IAddOverflow: case MOP_And:
   case MOP_Or: case MOP_Xor: case MOP_Shl: case MOP_Sshr: case MOP_Ushr: case MOP_Rotl:
   case MOP_Rotr: case MOP_UMulHi: case MOP_Clz: case MOP_Ctz: case MOP_Popcnt: case MOP_Not:
   case MOP_ICmp: case MOP_UICmp: case MOP_FCmp: case MOP_FAdd: case MOP_FSub: case MOP_FMul:

@@ -52,10 +52,6 @@ void msrt_post_div_overflow(int64_t a, int64_t b) {
   ms_fault_post_built(MS_FAULT_KIND_OVERFLOW, &text);
 }
 
-void msrt_post_unwrap_none(void) {
-  ms_fault_post_text(MS_FAULT_KIND_FAULT, "called Optional.get() on null; check != null first, or use 'x or default'");
-}
-
 /* A posted fault that nothing can leave by (a check inside an exit, or in a function that only unwinds): the program
  * ends with its report. */
 void msrt_fault_posted(void) {
