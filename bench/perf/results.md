@@ -937,6 +937,32 @@ Two findings from per-thread CPU time (`/proc/<pid>/task/*/stat`) with the serve
 
 With one scheduler thread the direct write is slower (70k against 54k at one CPU: the loop thread's send overlaps the thread's other work), so it is off there. At two CPUs both threads now work but the loop thread still carries every read and the epoll, so the gain waits on moving reads off it.
 
+### 2026-11-29 (request path: header storage, read appends, llhttp with SSE4.2)
+
+Revision: `3d7d1790` (#7330, #7333, #7338, #7343, #7346, #7350, #7357). Callgrind on the release server (one worker, 16 connections from `loadc`), instructions per request as (total minus 6M startup) over requests served. "Browser head" is eight fields (`Host`, `User-Agent`, `Accept`, `Accept-Language`, `Accept-Encoding`, `Connection`, `Cookie`, `Cache-Control`; 450 bytes), the plain `loadc` head is `Host` alone.
+
+| Step | `/health`, `Host` only | `/health`, browser head |
+| --- | ---: | ---: |
+| Start of the round | 11.63k | not measured |
+| Lazy peer watcher, stack request record, inline string appends, no idle kill timer (#7330, #7333, #7338) | 10.27k | |
+| In-house head parser (#7340, reverted by #7350) | 9.53k | |
+| Reads append to the connection buffer (#7343) | 9.34k | 27.98k |
+| Header sets in one text buffer (#7346) | 9.07k | 16.79k |
+| llhttp restored (owner decision), lean glue (#7350, scalar) | 9.74k | 19.19k |
+| llhttp built with SSE4.2 on x86-64 (#7350) | 9.78k | 18.04k |
+
+The 9.34k and 9.07k rows include the in-house parser of #7340. hyper answers `/health` in about 6.5k instructions (total over requests, startup not subtracted), so it still does less work per request. `/top?n=10` costs 186k against hyper's 197k.
+
+Wall clock, `bench/perf/web/multicpu.sh` (3 s per row, 128 connections, two rounds on a shared 4-CPU VM, which varies by 10 to 15% between runs):
+
+| `/health` req/s | Manuscript | hyper | C (no HTTP parsing) |
+| --- | ---: | ---: | ---: |
+| server on 1 CPU, load on 3 | 93.5k–116.5k | 126.9k–132.8k | 174.2k–194.8k |
+| server on 2 CPUs, load on 2 | 266.9k–275.5k | 223.4k–228.1k | 379.3k–389.7k |
+| server and load sharing 4 CPUs | 252.0k–255.9k | 233.1k–240.4k | 357.1k–387.7k |
+
+With 1,000 connections, a `/health` request costs about 0.6k instructions more, which is the per-connection setup spread over its requests.
+
 ### History
 
 | Change | `/health` req/s | System calls per request | Idle system calls in 5 s |
