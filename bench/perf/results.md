@@ -6,6 +6,14 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-11-29, `main` skips freeing every plain local at exit, not only the last (on `b972aa20`)
+
+Release `ms` from `b972aa20` with and without the change, same 4 vCPU VM, min of 5, wall time in ms with page faults. The exit pass gated only the last drop on `main`'s return path: a `take` out of a local's slot stopped its scan, so with two locals the first one (objgraph's million-node list) was still freed recursively before the process exited.
+
+| program | before | after | Rust |
+|---|---:|---:|---:|
+| objgraph | 430 ms, 34.6k faults | 349 ms, 13.1k faults | 419 ms, 11.0k faults |
+
 ### 2026-11-26, per-function MIR passes on every core (on `98dcbd11`)
 
 Release `ms` with and without the change, same 4 vCPU VM, wall time of `ms build`. The generated 123k-line project of `bench/perf/tools/compile_time_project.ms` (40 packages, 25 files, 10 functions) and `tools/conform-run.ms` (384 lines plus the standard library it reaches). `ms build --emit mir --opt` of the project, pinned to one core with `taskset`, against four cores: 4.8 s against 3.9 s; the optimized MIR is byte-identical on one and four cores.
