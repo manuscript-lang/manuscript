@@ -14,7 +14,11 @@
     |
  24 |     prove(a >= 0)
     |     ^
-<DIR>/main.ms:26:5: verify: cannot assign a field of `Counter` directly because `Counter` defines `transition`; mutate it through a `fn var Counter.*` method instead
+<DIR>/main.ms:25:13: verify: cannot build a `Counter` here because `Counter` defines `invariant`; build it in a function that returns `Counter`, with `require(...)` lines for what the invariant needs, so the verifier proves every value it returns
+    |
+ 25 |     var c = Counter(n: 1)
+    |             ^
+<DIR>/main.ms:26:5: verify: cannot change part of a `Counter` here because `Counter` defines `invariant` and `transition`; change it through a `fn var Counter.*` method, where the verifier proves the laws on exit
     |
  26 |     c.n = 2
     |     ^
@@ -26,4 +30,4 @@
     |
  32 |     prove(fn_val() >= 0)
     |           ^
-7 errors; fix them and re-run
+8 errors; fix them and re-run

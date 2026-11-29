@@ -5,7 +5,7 @@ type Counter {
 }
 
 fn Counter.invariant() Bool {
-	return self.n >= 0
+	return self.n >= 0 and self.n <= 1000000
 }
 
 fn Counter.transition(next Counter) Bool {
@@ -13,7 +13,7 @@ fn Counter.transition(next Counter) Bool {
 }
 
 fn var Counter.inc(delta Int) Void {
-	require(delta >= 0)
+	require(delta >= 0 and delta <= 1000000 - self.n)
 	self.n += delta
 }
 
@@ -62,6 +62,7 @@ fn sum_up_to(n Int) Int {
 
 verify "scalars, strings, floats, and constructors" {
 	x := given[Int]()
+	require(x < 1000)
 	var y = x
 	y += 1
 	prove(y == x + 1)
@@ -72,6 +73,9 @@ verify "scalars, strings, floats, and constructors" {
 	prove(u >= 0 and u <= 255)
 	prove("a" + "b" == "ab")
 	prove("aaa" < "zzz")
+	prove("é" != "ü")
+	prove("é".length() == 2)
+	prove("é" > "z")
 
 	msg := f"n={42}"
 	prove(msg == "n=42")

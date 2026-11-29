@@ -22,32 +22,52 @@
     |
  37 |     prove("zzz" < "aaa")
     |     ^
-<DIR>/main.ms:41:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail; strengthen guards or fix the logic
+<DIR>/main.ms:38:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: given@30.n = 0, given@34 = ""); strengthen guards or fix the logic
     |
- 41 |     prove(loopy(3) == 99)
+ 38 |     prove("é" == "ü")
     |     ^
-<DIR>/main.ms:42:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail; strengthen guards or fix the logic
+<DIR>/main.ms:39:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: given@30.n = 0, given@34 = ""); strengthen guards or fix the logic
     |
- 42 |     prove(1.5 > 2.0)
+ 39 |     prove("\n" == "\t")
     |     ^
-<DIR>/main.ms:45:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail; strengthen guards or fix the logic
+<DIR>/main.ms:44:5: verify: integer overflow can fail (counterexample: given@43 = 246); strengthen guards or fix the logic
     |
- 45 |     prove(xs.length() == 7)
+ 44 |     m := n + 10
     |     ^
-<DIR>/main.ms:47:12: verify: `Counter.invariant()` on construction can fail; strengthen guards or fix the logic
+<DIR>/main.ms:47:13: verify: integer overflow can fail (counterexample: given@43 = 0, given@46 = -9223372036854775808); strengthen guards or fix the logic
     |
- 47 |     bad := Counter(n: -1)
+ 47 |     prove(k.abs() >= 0)
+    |             ^
+<DIR>/main.ms:51:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail; strengthen guards or fix the logic
+    |
+ 51 |     prove(loopy(3) == 99)
+    |     ^
+<DIR>/main.ms:52:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail; strengthen guards or fix the logic
+    |
+ 52 |     prove(1.5 > 2.0)
+    |     ^
+<DIR>/main.ms:55:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail; strengthen guards or fix the logic
+    |
+ 55 |     prove(xs.length() == 7)
+    |     ^
+<DIR>/main.ms:57:12: verify: `Counter.invariant()` on construction can fail; strengthen guards or fix the logic
+    |
+ 57 |     bad := Counter(n: -1)
     |            ^
-<DIR>/main.ms:52:5: verify: division by zero can fail (counterexample: given@50 = 0, given@51 = 0); strengthen guards or fix the logic
+<DIR>/main.ms:62:5: verify: division by zero can fail (counterexample: given@60 = 0, given@61 = 0); strengthen guards or fix the logic
     |
- 52 |     q := a / b
+ 62 |     q := a / b
     |     ^
-<DIR>/main.ms:56:5: verify: loop bound (exceeds 16 iterations) can fail (counterexample: given@50 = 1, given@51 = 0); strengthen guards or fix the logic
+<DIR>/main.ms:62:5: verify: integer overflow can fail (counterexample: given@60 = -9223372036854775808, given@61 = -1); strengthen guards or fix the logic
     |
- 56 |     for i in 0..20 {
+ 62 |     q := a / b
     |     ^
-<DIR>/main.ms:67:5: verify: `prove(...)` in verify "map insertion order refutation" can fail; strengthen guards or fix the logic
+<DIR>/main.ms:66:5: verify: loop bound (exceeds 16 iterations) can fail (counterexample: given@60 = 0, given@61 = -1); strengthen guards or fix the logic
     |
- 67 |     prove(ks[0] == "b")
+ 66 |     for i in 0..20 {
     |     ^
-13 errors; fix them and re-run
+<DIR>/main.ms:77:5: verify: `prove(...)` in verify "map insertion order refutation" can fail; strengthen guards or fix the logic
+    |
+ 77 |     prove(ks[0] == "b")
+    |     ^
+18 errors; fix them and re-run

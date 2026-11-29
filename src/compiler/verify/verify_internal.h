@@ -20,6 +20,7 @@ typedef struct MsTypeLaw {
 
 MS_LIST_DEFINE(MsTypeLawList, ms_type_law_list, MsTypeLaw)
 MS_LIST_DEFINE(MsVerifyFindingList, ms_verify_finding_list, MsVerifyFinding)
+MS_LIST_DEFINE(MsVerifyNodeList, ms_verify_node_list, MsNodeRef)
 
 typedef struct VerifyCtx {
   MsCheckProgram *program;
@@ -28,6 +29,7 @@ typedef struct VerifyCtx {
   MsArena *arena;
   MsTypeLawList laws;
   MsVerifyFindingList findings;
+  MsVerifyNodeList builders; /* functions and non-`var` methods that build a law-bearing value: verified too */
   uint32_t proved_count;
   uint32_t failed_count;
   uint32_t unverified_count;

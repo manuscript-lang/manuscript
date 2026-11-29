@@ -4,6 +4,14 @@
 #include "base/message.h"
 
 void ms_verify_add(VerifyCtx *ctx, const char *code, MsName file, MsPos pos, MsSpan message, bool is_error) {
+  const MsSpan file_text = ms_names_span(ctx->program->names, file);
+  for (size_t i = 0; i < ctx->findings.len; i++) {
+    const MsVerifyFinding *f = &ctx->findings.ptr[i];
+    if (f->code == code && f->pos.line == pos.line && f->pos.column == pos.column && ms_span_equal(f->file, file_text) &&
+        ms_span_equal(f->message, message)) {
+      return;
+    }
+  }
   ms_verify_finding_list_push(&ctx->findings,
                               (MsVerifyFinding){.code = code,
                                                 .file = ms_names_span(ctx->program->names, file),
@@ -36,6 +44,7 @@ MsVerifyResult ms_verify_program(MsCheckProgram *program, const MsReach *reach, 
                                  .solver_available = ctx.solver_available};
   ms_type_law_list_free(&ctx.laws);
   ms_verify_finding_list_free(&ctx.findings);
+  ms_verify_node_list_free(&ctx.builders);
   return result;
 }
 
@@ -143,4 +152,5 @@ void ms_verify_spec_summary(MsCheckProgram *program, const MsReach *reach, MsAre
 
   ms_type_law_list_free(&ctx.laws);
   ms_verify_finding_list_free(&ctx.findings);
+  ms_verify_node_list_free(&ctx.builders);
 }

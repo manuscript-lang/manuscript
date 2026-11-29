@@ -35,6 +35,16 @@ verify "compound and string counterexamples" {
 	prove(s + "x" == s)
 	prove("a" + "b" == "b")
 	prove("zzz" < "aaa")
+	prove("é" == "ü")
+	prove("\n" == "\t")
+}
+
+verify "overflow" {
+	n := given[UInt8]()
+	m := n + 10
+	prove(m >= 10)
+	k := given[Int]()
+	prove(k.abs() >= 0)
 }
 
 verify "loops, floats, lists, constructors, and division refutations" {

@@ -65,12 +65,16 @@ typedef struct MsVerifyLowered {
   uint32_t ntypes;
   MsVerifyMutMethodMir *mut_methods;
   uint32_t nmut_methods;
+  MsVerifyMutMethodMir *builders; /* functions that build a law-bearing value; type_idx is unused */
+  uint32_t nbuilders;
   uint8_t *intrinsics; /* indexed by MirFunc id (length nintrinsics): MsVerifyIntrinsic */
   uint32_t nintrinsics;
 } MsVerifyLowered;
 
-/* Lowers all user `verify` blocks, `invariant()` / `transition(next)` methods, and `fn var T.*` methods on
- * verified types into `module` (Raw MIR, without drop elaboration), populating `out` in `module->arena`. */
-bool ms_lower_verify(MsCheckProgram *program, MirModule *module, MsVerifyLowered *out, MsStrBuild *error);
+/* Lowers all user `verify` blocks, `invariant()` / `transition(next)` methods, `fn var T.*` methods on verified types,
+ * and the `builders` (functions and methods that build a law-bearing value) into `module` (Raw MIR, without drop
+ * elaboration), populating `out` in `module->arena`. A generic builder is left out and reported in `out`. */
+bool ms_lower_verify(MsCheckProgram *program, MirModule *module, const MsNodeRef *builders, uint32_t nbuilders,
+                     MsVerifyLowered *out, MsStrBuild *error);
 
 #endif

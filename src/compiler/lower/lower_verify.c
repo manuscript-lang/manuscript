@@ -67,7 +67,21 @@ static bool is_verify_stdlib_module(const MsCheckProgram *program, uint32_t modu
   return ms_span_ends_with_text(path, "test/verify.ms");
 }
 
-bool ms_lower_verify(MsCheckProgram *program, MirModule *module, MsVerifyLowered *out, MsStrBuild *error) {
+/* The lowering target of the free function declared at `node` of `module`, when it is not generic. */
+static bool function_target(const Lower *cx, uint32_t module, uint32_t node, LowerTarget *out, MsPos *pos) {
+  for (size_t i = 1; i < cx->program->symbols.len; i++) {
+    const MsSymbol *sym = &cx->program->symbols.ptr[i];
+    if (sym->module == module && sym->decl != NULL && sym->decl->kind == MS_D_FN && sym->decl->id == node) {
+      *out = lower_symbol_target(cx, (MsSymbolId)i);
+      *pos = sym->decl->pos;
+      return out->nvariables == 0;
+    }
+  }
+  return false;
+}
+
+bool ms_lower_verify(MsCheckProgram *program, MirModule *module, const MsNodeRef *builders, uint32_t nbuilders,
+                     MsVerifyLowered *out, MsStrBuild *error) {
   *out = (MsVerifyLowered){0};
   Lower cx;
   lower_init(&cx, program, module, error);
@@ -94,6 +108,7 @@ bool ms_lower_verify(MsCheckProgram *program, MirModule *module, MsVerifyLowered
   out->blocks = MS_ARENA_NEW_ARRAY(&module->arena, MsVerifyBlockMir, (size_t)max_blocks + 1);
   out->types = MS_ARENA_NEW_ARRAY(&module->arena, MsVerifyTypeMir, (size_t)max_types + 1);
   out->mut_methods = MS_ARENA_NEW_ARRAY(&module->arena, MsVerifyMutMethodMir, (size_t)max_muts + 1);
+  out->builders = MS_ARENA_NEW_ARRAY(&module->arena, MsVerifyMutMethodMir, (size_t)nbuilders + 1);
 
   /* 1. Lower every user `verify` block. */
   bool ok = true;
@@ -195,6 +210,40 @@ bool ms_lower_verify(MsCheckProgram *program, MirModule *module, MsVerifyLowered
     }
     out->mut_methods[out->nmut_methods++] = (MsVerifyMutMethodMir){
         .func_id = fid, .type_idx = tidx, .module_index = e->module, .name = mname, .pos = e->source->pos};
+  }
+
+  /* Functions that build a law-bearing value: the verifier proves the invariant of every value they build. A generic
+   * one keeps func_id MIR_NONE, which the verifier reports as unverified. */
+  for (uint32_t i = 0; ok && i < nbuilders; i++) {
+    const MsMethodEntry *e = ms_check_method_at(program, builders[i].module, builders[i].node);
+    LowerTarget tgt;
+    bool lowerable;
+    MsName name;
+    MsPos pos;
+    if (e != NULL) {
+      tgt = method_entry_target(e);
+      lowerable = e->variables.len == 0;
+      name = e->source->func.name;
+      pos = e->source->pos;
+    } else {
+      tgt = (LowerTarget){0};
+      pos = (MsPos){0};
+      lowerable = function_target(&cx, builders[i].module, builders[i].node, &tgt, &pos);
+      name = tgt.name;
+    }
+    uint32_t fid = MIR_NONE;
+    if (lowerable) {
+      fid = lower_instance(&cx, &tgt, NULL, 0, NULL);
+      if (fid == MIR_NONE) {
+        ok = false;
+        break;
+      }
+    }
+    out->builders[out->nbuilders++] = (MsVerifyMutMethodMir){.func_id = fid,
+                                                            .type_idx = UINT32_MAX,
+                                                            .module_index = builders[i].module,
+                                                            .name = ms_names_span(program->names, name),
+                                                            .pos = pos};
   }
 
   /* 3. Lower all transitive callees, generics, defaults, and pure stdlib functions. */
