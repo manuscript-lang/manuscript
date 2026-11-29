@@ -77,7 +77,7 @@ function(ms_package_runtime executable runtime)
     list(JOIN musl_paths "${separator}" musl_joined)
     add_dependencies(${executable} runtime_musl)
   endif()
-  # Where cmake/FetchLlvmLib.cmake puts the pinned shared LLVM library for this host (`make build` runs it), so a build
+  # Where cmake/FetchBundle.cmake puts the pinned shared LLVM library for this host (`make build` runs it), so a build
   # tree loads it in-process as an install does; MS_LLVM still overrides.
   file(STRINGS "${CMAKE_SOURCE_DIR}/cmake/toolchain/llvm-lib.lock" llvm_tag_line REGEX "^tag ")
   string(REGEX REPLACE "^tag +" "" llvm_tag "${llvm_tag_line}")
@@ -100,7 +100,7 @@ function(ms_package_runtime executable runtime)
     set(llvm_work "${CMAKE_SOURCE_DIR}/.artifacts/llvm-lib")
   endif()
   set(llvm_library "${llvm_work}/${llvm_tag}-${llvm_os}-${llvm_arch}/${llvm_file}")
-  # The Cranelift library cmake/FetchCraneliftLib.cmake fetches the same way; Debug builds use it when the file exists.
+  # The Cranelift library cmake/FetchBundle.cmake fetches the same way; Debug builds use it when the file exists.
   file(STRINGS "${CMAKE_SOURCE_DIR}/cmake/toolchain/cranelift-lib.lock" cranelift_tag_line REGEX "^tag ")
   string(REGEX REPLACE "^tag +" "" cranelift_tag "${cranelift_tag_line}")
   if(llvm_os STREQUAL "darwin")
