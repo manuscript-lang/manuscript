@@ -677,7 +677,7 @@ static bool fresh_value(const Moves *pass, const MsExpr *value) {
     const MsRef *ref = ms_facts_ref(pass->facts, value->id);
     return ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE;
   }
-  return value->kind == MS_E_CALL || value->kind == MS_E_LIST || value->kind == MS_E_MAP;
+  return value->kind == MS_E_CALL || value->kind == MS_E_LIST || value->kind == MS_E_MAP || value->kind == MS_E_TEXT;
 }
 
 /* `var x = o.inner`, where `o` is a parameter: the caller keeps `o.inner`, and a `var` is a value of its own, so the copy
