@@ -17,7 +17,10 @@ static inline MsStrBuild ms_strbuild_new(void) {
 }
 
 void ms_strbuild_append(MsStrBuild *builder, MsSpan text);
-void ms_strbuild_append_text(MsStrBuild *builder, const char *text); /* a C string literal or OS string */
+/* A C string literal or OS string; inline, so a literal's length folds at compile time. */
+static inline void ms_strbuild_append_text(MsStrBuild *builder, const char *text) {
+  ms_strbuild_append(builder, ms_span_of_text(text));
+}
 void ms_strbuild_append_byte(MsStrBuild *builder, uint8_t byte);
 void ms_strbuild_append_string(MsStrBuild *builder, const MsString *string);
 void ms_strbuild_append_u64(MsStrBuild *builder, uint64_t value);
