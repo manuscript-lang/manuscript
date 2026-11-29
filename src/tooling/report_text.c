@@ -185,49 +185,7 @@ static void said_line(MsArena *arena, MsStrBuild *out, bool markdown, MsSpan sai
   }
 }
 
-/* A numbered finding: an effect that reaches through it is said as caused by it. */
-typedef struct Shown {
-  MsSpan entity;
-  size_t number;
-} Shown;
-
-/* The numbered finding nearest the library on `f`'s effect path ("path: a -> b -> c"), other than `f`, or NULL:
- * the change the effect comes from. */
-static const Shown *cause_of(const MsFinding *f, const Shown *shown, size_t count) {
-  for (size_t e = 0; e < f->evidence.len; e++) {
-    MsSpan rest = f->evidence.ptr[e];
-    if (!ms_span_starts_with_text(rest, "path: ")) {
-      continue;
-    }
-    rest = ms_span_of(rest.ptr + 6, rest.len - 6);
-    const Shown *best = NULL;
-    while (rest.len > 0) {
-      size_t arrow = rest.len;
-      (void)ms_span_find(rest, ms_span_of_text(" -> "), &arrow);
-      const MsSpan name = ms_span_of(rest.ptr, arrow);
-      for (size_t i = 0; i < count; i++) {
-        if (ms_span_equal(shown[i].entity, name) && !ms_span_equal(name, f->entity)) {
-          best = &shown[i];
-        }
-      }
-      rest = arrow + 4 <= rest.len ? ms_span_of(rest.ptr + arrow + 4, rest.len - arrow - 4) : (MsSpan){0};
-    }
-    return best;
-  }
-  return NULL;
-}
-
-/* "Can now print (std.console.write), through a -> b -> core.print." becomes "Can now print (std.console.write)
- * because it calls b (change 2)." when b is itself a listed change. */
-static MsSpan said_with_cause(MsArena *arena, MsSpan said, const Shown *cause) {
-  size_t through = 0;
-  if (cause == NULL || !ms_span_starts_with_text(said, "Can now ") || !ms_span_find(said, ms_span_of_text(", through "), &through)) {
-    return said;
-  }
-  return ms_message_format(arena, "%S because it calls %S (change %z).", ms_span_of(said.ptr, through), cause->entity, cause->number);
-}
-
-static void finding_block(MsArena *arena, MsStrBuild *out, bool markdown, const MsFinding *f, size_t number, const Shown *cause) {
+static void finding_block(MsArena *arena, MsStrBuild *out, bool markdown, const MsFinding *f, size_t number) {
   if (markdown) {
     ms_strbuild_append(out, number > 0 ? ms_message_format(arena, "\n### %z. `%S` (%s)\n\n%S\n\n", number, f->entity, tier_words(f->tier), f->location)
                                        : ms_message_format(arena, "\n### `%S`\n\n%S\n\n", f->entity, f->location));
@@ -236,7 +194,7 @@ static void finding_block(MsArena *arena, MsStrBuild *out, bool markdown, const 
                                        : ms_message_format(arena, "\n  - %S  %S\n", f->entity, f->location));
   }
   for (size_t i = 0; i < f->said.len; i++) {
-    said_line(arena, out, markdown, said_with_cause(arena, f->said.ptr[i], cause));
+    said_line(arena, out, markdown, f->said.ptr[i]);
   }
   if (f->reach > 0) {
     said_line(arena, out, markdown,
@@ -245,7 +203,7 @@ static void finding_block(MsArena *arena, MsStrBuild *out, bool markdown, const 
 }
 
 void ms_report_finding_text(MsArena *arena, MsStrBuild *out, const MsFinding *f, size_t number) {
-  finding_block(arena, out, false, f, number, NULL);
+  finding_block(arena, out, false, f, number);
 }
 
 static void more_line(MsArena *arena, MsStrBuild *out, bool markdown, size_t more) {
@@ -289,22 +247,14 @@ static void diff_text(MsArena *arena, const MsReport *report, bool markdown, MsS
   }
   if (attention > 0) {
     heading(arena, out, markdown, ms_span_of_text("Look here first"));
-    Shown *shown = MS_ARENA_NEW_ARRAY(arena, Shown, attention);
     size_t number = 0;
-    for (size_t i = 0; i < report->findings.len; i++) {
-      if (!is_internal(&report->findings.ptr[i])) {
-        shown[number] = (Shown){report->findings.ptr[i].entity, number + 1};
-        number++;
-      }
-    }
-    number = 0;
     for (size_t i = 0; i < report->findings.len; i++) {
       const MsFinding *f = &report->findings.ptr[i];
       if (is_internal(f)) {
         continue;
       }
       if (++number <= SHOWN || report->options.all) {
-        finding_block(arena, out, markdown, f, number, cause_of(f, shown, attention));
+        finding_block(arena, out, markdown, f, number);
       }
     }
     more_line(arena, out, markdown, report->options.all || attention <= SHOWN ? 0 : attention - SHOWN);
@@ -315,7 +265,7 @@ static void diff_text(MsArena *arena, const MsReport *report, bool markdown, MsS
     for (size_t i = 0; i < report->findings.len; i++) {
       const MsFinding *f = &report->findings.ptr[i];
       if (is_internal(f) && (++shown <= SHOWN || report->options.all)) {
-        finding_block(arena, out, markdown, f, 0, NULL);
+        finding_block(arena, out, markdown, f, 0);
       }
     }
     more_line(arena, out, markdown, report->options.all || internal <= SHOWN ? 0 : internal - SHOWN);

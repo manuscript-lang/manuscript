@@ -8,7 +8,7 @@
 
 src/shapes.ms:20
 
-- Can now print (std.console.write) because it calls perimeter (change 2).
+- Can now print (std.console.write) through perimeter.
 - 2 functions call it, directly or through other calls.
 
 ### 2. `perimeter` (new effect)
@@ -16,9 +16,9 @@ src/shapes.ms:20
 src/shapes.ms:28
 
 - New.
-- Can now print (std.console.write), through perimeter -> core.print.
+- Can now print (std.console.write) by calling core.print.
 - 3 functions call it, directly or through other calls.
 
 Static analysis of checked source; tests were not run. Add `--explain <n>` for the evidence and callers behind change n.
 
-digest sha256:1c24cd6dc2e07bd74db71223a08c1232cfd0a6ec395bc6583279580c92b91304
+digest sha256:5f101a0d1b6026c202b4c72b9a508bb6721af2bf39246c769200a80f2b69a91a

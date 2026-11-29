@@ -5,14 +5,14 @@ Showing only changes that reach or permit std.*.
 Look here first
 
   1. parse_total  (new effect)  src/shapes.ms:20
-     Can now print (std.console.write) because it calls perimeter (change 2).
+     Can now print (std.console.write) through perimeter.
      2 functions call it, directly or through other calls.
 
   2. perimeter  (new effect)  src/shapes.ms:28
      New.
-     Can now print (std.console.write), through perimeter -> core.print.
+     Can now print (std.console.write) by calling core.print.
      3 functions call it, directly or through other calls.
 
 Static analysis of checked source; tests were not run. Add --explain <n> for the evidence and callers behind change n.
 
-digest sha256:27bebfe3d337e22aa4d06110bba23cc49fccfa6504ebc4acba1128c907ae62a8
+digest sha256:dcc604bbc75a336c6746727aea1e982b4e85b4ad3313045cdfef3e42359556fe

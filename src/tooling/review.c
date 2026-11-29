@@ -148,7 +148,9 @@ static bool lists_any(MsSpan list, const MsSpans *wanted) {
 }
 
 /* Follows callees that carry a gained effect down to where it enters, choosing the first name at each step. */
-static MsSpan effect_path(MsArena *arena, const MsFact *start, const MsSpans *gained, const MsFactModel *head) {
+/* The call path from `start` to the standard call that brings in a `gained` effect, and the sentence saying it:
+ * "by calling core.print" when `start` makes that call, "through read_text" when a callee does. */
+static MsSpan effect_path(MsArena *arena, const MsFact *start, const MsSpans *gained, const MsFactModel *head, MsSpan *how) {
   MsSpans path = {0};
   MsSpans seen = {0};
   ms_spans_push(arena, &path, start->name);
@@ -169,9 +171,13 @@ static MsSpan effect_path(MsArena *arena, const MsFact *start, const MsSpans *ga
     ms_spans_push(arena, &path, next->name);
     current = next;
   }
+  *how = ms_message_format(arena, "through %S", current->name);
   for (size_t i = 0; i < current->external.len; i++) {
     if (lists_any(ms_library_effects(head, current->external.ptr[i]), gained)) {
       ms_spans_push(arena, &path, ms_readable_id(arena, current->external.ptr[i]));
+      if (current == start) {
+        *how = ms_message_format(arena, "by calling %S", path.ptr[path.len - 1]);
+      }
       break;
     }
   }
@@ -216,11 +222,12 @@ static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *
   }
   const MsSpans reach = b != NULL ? added(arena, &h->reach, &b->reach) : h->reach;
   if (reach.len > 0 && (b != NULL || base_checked)) {
-    const MsSpan path = effect_path(arena, h, &reach, head);
+    MsSpan how = {0};
+    const MsSpan path = effect_path(arena, h, &reach, head, &how);
     ms_spans_push(arena, &s.finding.evidence, ms_message_format(arena, "path: %S", path));
     for (size_t i = 0; i < s.finding.changes.len; i++) {
       if (ms_span_starts_with_text(s.finding.changes.ptr[i], "reaches: ")) {
-        s.finding.said.ptr[i] = ms_message_format(arena, "Can now %S, through %S.", ms_effects_said(arena, &reach), path);
+        s.finding.said.ptr[i] = ms_message_format(arena, "Can now %S %S.", ms_effects_said(arena, &reach), how);
       }
     }
   }

@@ -33,22 +33,16 @@ static void render_view(MsArena *arena, const MsFactModel *model, const MsInvoca
       ms_view_mermaid(tree, text);
     }
   } else {
-    /* The header names the view and says what it shows; it replaces the generic tree's root line. */
+    /* The first line names the view and says what it shows. */
     const char *guide = ms_view_guide(view);
-    ms_strbuild_append(text, ms_message_format(arena, "%S%s%s\n", tree->label, guide == NULL ? "" : ": ", guide == NULL ? "" : guide));
+    MsViewNode head = *tree;
+    head.label = guide == NULL ? tree->label : ms_message_format(arena, "%S: %s", tree->label, guide);
     MsStrBuild body = ms_strbuild_new();
-    MsSpan rest = {0};
-    if (generic || !ms_view_ascii_custom(arena, model, view, invocation->entity, depth, &body)) {
-      ms_view_ascii(tree, &body);
-      rest = ms_strbuild_span(&body);
-      while (rest.len > 0 && rest.ptr[0] != '\n') {
-        rest = ms_span_of(rest.ptr + 1, rest.len - 1);
-      }
-      rest = rest.len > 0 ? ms_span_of(rest.ptr + 1, rest.len - 1) : rest;
+    if (!generic && ms_view_ascii_custom(arena, model, view, invocation->entity, depth, &body)) {
+      ms_strbuild_append(text, ms_message_format(arena, "%S\n%S", head.label, ms_strbuild_span(&body)));
     } else {
-      rest = ms_strbuild_span(&body);
+      ms_view_ascii(&head, text);
     }
-    ms_strbuild_append(text, rest);
     ms_strbuild_free(&body);
   }
 }

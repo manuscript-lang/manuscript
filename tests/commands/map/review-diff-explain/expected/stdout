@@ -1,5 +1,5 @@
   1. parse_total  (new effect)  src/shapes.ms:20
-     Can now print (std.console.write), through parse_total -> perimeter -> core.print.
+     Can now print (std.console.write) through perimeter.
      2 functions call it, directly or through other calls.
 
 WHY IT RANKS HERE

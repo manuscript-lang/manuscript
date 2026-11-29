@@ -154,11 +154,7 @@ let chN=0;
 for(const x of (R.x||[])){if(x[2]!=='INTERNAL')x.n=++chN}
 for(const x of (R.x||[])){if(x[0]>=0){CH[KEYS[x[0]]]={tier:x[2],said:x[3],reach:x[4]||0,n:x.n||0,name:x[1],gained:(x[5]||[]).filter(c=>/^(reaches|permits): \+ /.test(c)).flatMap(c=>c.replace(/^\w+: \+ /,'').split(', '))};const f=R.f[R.e[x[0]][0]];chFiles.add(f);for(let i=f.indexOf('/');i>=0;i=f.indexOf('/',i+1))chDirs.add(f.slice(0,i+1))}else GONE.push({name:x[1],tier:x[2],said:x[3]})}
 /* One change as sentences; a was/now sentence keeps its lines. */
-/* an effect that reaches through another listed change is said as caused by it, as the text report says it */
-const causeHtml=(c,a)=>{const m=/^(Can now .*), through (.*)\.$/.exec(a);if(!m)return esc(a);
-  const by=m[2].split(' -> ').map(nm=>Object.entries(CH).find(([,x])=>x.name===nm&&x.n&&nm!==c.name)).filter(Boolean).pop();
-  return by?esc(m[1])+' because it calls <a href="#" data-key="'+esc(by[0])+'">'+esc(by[1].name)+'</a> (change '+by[1].n+').':esc(a)};
-const saidHtml=c=>'<ul class="said">'+c.said.map(t=>{const [a,...r]=t.split('\n');return '<li>'+causeHtml(c,a)+r.map(l=>'<div class="wn"><span>'+esc(l.slice(0,3))+'</span><code>'+esc(l.slice(5))+'</code></div>').join('')+'</li>'}).join('')+(c.reach?'<li>'+plural(c.reach,'function')+(c.reach===1?' calls':' call')+' it, directly or through other calls.</li>':'')+'</ul>';
+const saidHtml=c=>'<ul class="said">'+c.said.map(t=>{const [a,...r]=t.split('\n');return '<li>'+esc(a)+r.map(l=>'<div class="wn"><span>'+esc(l.slice(0,3))+'</span><code>'+esc(l.slice(5))+'</code></div>').join('')+'</li>'}).join('')+(c.reach?'<li>'+plural(c.reach,'function')+(c.reach===1?' calls':' call')+' it, directly or through other calls.</li>':'')+'</ul>';
 const HAS=!!R.x;
 /* effects of the standard functions the program calls, by their readable name */
 const LX=R.lx||{};
