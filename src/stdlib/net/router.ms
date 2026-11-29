@@ -992,13 +992,12 @@ type AccessEntry {
 // duration in milliseconds. A handler that sends nothing is logged as 204 and one that
 // fails before sending as 500. A logging failure never fails the request.
 export fn access_log(
-	logger Logger
+	move logger Logger
 ) fn(var HttpExchange, fn(var HttpExchange) Void!) Void! {
-	owned := logger.clone()
 	return fn(
 		var exchange HttpExchange,
 		next fn(var HttpExchange) Void!
-	) => with_access_log(owned, exchange, next)
+	) => with_access_log(logger, exchange, next)
 }
 
 fn with_access_log(

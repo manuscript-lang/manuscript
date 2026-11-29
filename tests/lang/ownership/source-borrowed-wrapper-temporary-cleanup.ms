@@ -145,12 +145,11 @@ fn result_observed(value Resource!Int) Bool => value.is_ok()
 
 fn branched_transfers(path String) Void! {
 	for i in 0..3 {
-		value := if i == 1 {
-			identity(identity(present(path, 20 + i))).clone()
+		if i == 1 {
+			expect_equal(mapped(identity(identity(present(path, 20 + i)))), 20 + i)?
 		} else {
-			identity(present(path, 20 + i)).clone()
+			expect_equal(mapped(identity(present(path, 20 + i))), 20 + i)?
 		}
-		expect_equal(mapped(value), 20 + i)?
 	}
 }
 
@@ -248,7 +247,7 @@ fn later_try_fails(path String) Void! {
 	_value := extra(value: present(path, 70), other: number_failure()?)
 }
 
-fn pair_observed(first Resource?, second Resource?) Bool {
+fn pair_observed(first, second Resource?) Bool {
 	return (first != null) and (second != null)
 }
 
@@ -311,7 +310,7 @@ test "a failed temporary close leaves older lexical cleanup registered" {
 	expect_equal(log_text(path)?, "98,99,")?
 }
 
-fn pair(first Resource?, second Resource?) Bool {
+fn pair(first, second Resource?) Bool {
 	return (first != null) or (second != null)
 }
 
@@ -371,8 +370,8 @@ test "borrowed optional transport copies leave fault cleanup with original owner
 
 fn optional_identity(move value Resource?) Resource? => value
 
-fn with_borrowed_default(value Resource?, same Resource? = value.clone()) Bool {
-	return (value != null) or (same != null)
+fn with_borrowed_default(value Resource?, same Bool = observed(value)) Bool {
+	return (value != null) or same
 }
 
 fn with_faulting_default(value Resource?, tail Int = [1][past_end()]) Bool {
