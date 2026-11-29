@@ -177,7 +177,7 @@ static inline void skip_space(Scanner *scanner) {
 
 /* The first index at or after `from` of a byte a string must escape: a quote, a backslash or a control
  * character. False when there is none. Eight bytes per step. */
-static bool find_special(MsSpan text, size_t from, size_t *at) {
+bool json_find_special(MsSpan text, size_t from, size_t *at) {
   size_t i = from;
   for (; i + 8 <= text.len; i += 8) {
     const uint64_t word = ms_load64(text.ptr + i);
@@ -397,7 +397,7 @@ static bool read_escaped(Scanner *scanner, size_t start, size_t at) {
     }
     at = scanner->pos;
     size_t next = 0;
-    if (!find_special(scanner->text, at, &next) || !scratch_append(scanner, at, next)) {
+    if (!json_find_special(scanner->text, at, &next) || !scratch_append(scanner, at, next)) {
       return false;
     }
     at = next;
@@ -408,7 +408,7 @@ static bool read_escaped(Scanner *scanner, size_t start, size_t at) {
 static bool read_string(Scanner *scanner, JsonText *out) {
   const size_t start = scanner->pos + 1;
   size_t end = 0;
-  if (!find_special(scanner->text, start, &end)) {
+  if (!json_find_special(scanner->text, start, &end)) {
     return false;
   }
   if (byte_at(scanner, end) == '"') {

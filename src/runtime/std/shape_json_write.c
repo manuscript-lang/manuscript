@@ -329,7 +329,14 @@ static void encode_call(void *argument) {
   call->result = encode_here(call->state, call->shape_index, call->slot, call->depth);
 }
 
+/* Sixteen levels of the walk take a few KiB of stack, far below the room `ms_stack_call` keeps, so the stack is checked
+ * once per sixteen levels rather than at every value. */
+enum { STACK_CHECK_LEVELS = 16 };
+
 static int encode(Encode *state, uint32_t shape_index, const uint8_t *slot, int depth) {
+  if (depth % STACK_CHECK_LEVELS != 0) {
+    return encode_here(state, shape_index, slot, depth);
+  }
   EncodeCall call = {.state = state, .shape_index = shape_index, .slot = slot, .depth = depth};
   ms_stack_call(encode_call, &call);
   return call.result;
