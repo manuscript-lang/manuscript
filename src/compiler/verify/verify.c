@@ -15,7 +15,7 @@ void ms_verify_add(VerifyCtx *ctx, const char *code, MsName file, MsPos pos, MsS
   }
 }
 
-MsVerifyResult ms_verify_program(const MsCheckProgram *program, const MsReach *reach, MsSpan z3_path, MsArena *arena) {
+MsVerifyResult ms_verify_program(MsCheckProgram *program, const MsReach *reach, MsSpan z3_path, MsArena *arena) {
   VerifyCtx ctx = {.program = program, .reach = reach, .z3_path = z3_path, .arena = arena};
   ms_verify_check_rules(&ctx);
   if (ctx.has_work && ctx.failed_count == 0) {
@@ -44,7 +44,7 @@ static void append_line(MsStrBuild *out, const char *text) {
   ms_strbuild_append_byte(out, '\n');
 }
 
-void ms_verify_spec_summary(const MsCheckProgram *program, const MsReach *reach, MsArena *arena, MsStrBuild *out) {
+void ms_verify_spec_summary(MsCheckProgram *program, const MsReach *reach, MsArena *arena, MsStrBuild *out) {
   VerifyCtx ctx = {.program = program, .reach = reach, .arena = arena};
   ms_verify_check_rules(&ctx);
   append_line(out, "SPECIFICATION SUMMARY");

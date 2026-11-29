@@ -59,10 +59,12 @@ verify "loops, floats, lists, constructors, and division refutations" {
 	prove(total == 20)
 }
 
-verify "unsupported constructs fail loudly" {
-	m := {"a": 1}
+verify "map insertion order refutation" {
+	var m = {"a": 1}
+	m["b"] = 2
+
 	ks := m.keys()
-	prove(ks.length() == 1)
+	prove(ks[0] == "b")
 }
 
 fn main() Void {

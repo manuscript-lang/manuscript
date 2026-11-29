@@ -26,4 +26,51 @@ bool ms_lower_tests(MsCheckProgram *program, MirModule *module, MsStrBuild *erro
  * of src/stdlib/test/bench.ms, which repeats and times it. Needs the runner and the bench driver modules in `program`. */
 bool ms_lower_benches(MsCheckProgram *program, MirModule *module, MsStrBuild *error);
 
+typedef enum MsLowerVerifyIntrinsic {
+  MS_LVINT_NONE = 0,
+  MS_LVINT_GIVEN,
+  MS_LVINT_REQUIRE,
+  MS_LVINT_PROVE
+} MsLowerVerifyIntrinsic;
+
+typedef struct MsVerifyBlockMir {
+  uint32_t func_id;
+  uint32_t module_index;
+  MsSpan name;
+  MsPos pos;
+} MsVerifyBlockMir;
+
+typedef struct MsVerifyTypeMir {
+  MirTy mir_ty;
+  uint32_t module_index;
+  MsSpan type_name;
+  uint32_t inv_fn;
+  uint32_t trans_fn;
+  MsPos inv_pos;
+  MsPos trans_pos;
+} MsVerifyTypeMir;
+
+typedef struct MsVerifyMutMethodMir {
+  uint32_t func_id;
+  uint32_t type_idx;
+  uint32_t module_index;
+  MsSpan name;
+  MsPos pos;
+} MsVerifyMutMethodMir;
+
+typedef struct MsVerifyLowered {
+  MsVerifyBlockMir *blocks;
+  uint32_t nblocks;
+  MsVerifyTypeMir *types;
+  uint32_t ntypes;
+  MsVerifyMutMethodMir *mut_methods;
+  uint32_t nmut_methods;
+  uint8_t *intrinsics; /* indexed by MirFunc id (length nintrinsics): MsVerifyIntrinsic */
+  uint32_t nintrinsics;
+} MsVerifyLowered;
+
+/* Lowers all user `verify` blocks, `invariant()` / `transition(next)` methods, and `fn var T.*` methods on
+ * verified types into `module` (Raw MIR, without drop elaboration), populating `out` in `module->arena`. */
+bool ms_lower_verify(MsCheckProgram *program, MirModule *module, MsVerifyLowered *out, MsStrBuild *error);
+
 #endif

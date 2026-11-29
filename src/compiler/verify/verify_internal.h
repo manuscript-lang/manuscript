@@ -22,7 +22,7 @@ MS_LIST_DEFINE(MsTypeLawList, ms_type_law_list, MsTypeLaw)
 MS_LIST_DEFINE(MsVerifyFindingList, ms_verify_finding_list, MsVerifyFinding)
 
 typedef struct VerifyCtx {
-  const MsCheckProgram *program;
+  MsCheckProgram *program;
   const MsReach *reach;
   MsSpan z3_path;
   MsArena *arena;

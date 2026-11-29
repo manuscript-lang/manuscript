@@ -1,7 +1,3 @@
-<DIR>/main.ms:65:5: verify: `prove(...)` in verify "unsupported constructs fail loudly" could not be verified (unsupported construct or loop bound exceeded); simplify or test with `test`
-    |
- 65 |     prove(ks.length() == 1)
-    |     ^
 <DIR>/main.ms:11:16: verify: `Counter.invariant()` on exit of `Counter.dec` can fail (counterexample: self.n = 0); strengthen guards or fix the logic
     |
  11 | fn var Counter.dec() Void {
@@ -10,19 +6,19 @@
     |
  23 | verify "vacuous assumptions" {
     | ^
-<DIR>/main.ms:32:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0); strengthen guards or fix the logic
+<DIR>/main.ms:32:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: given@30.n = 0); strengthen guards or fix the logic
     |
  32 |     prove(c.n == 1)
     |     ^
-<DIR>/main.ms:35:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
+<DIR>/main.ms:35:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: given@30.n = 0, given@34 = ""); strengthen guards or fix the logic
     |
  35 |     prove(s + "x" == s)
     |     ^
-<DIR>/main.ms:36:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
+<DIR>/main.ms:36:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: given@30.n = 0, given@34 = ""); strengthen guards or fix the logic
     |
  36 |     prove("a" + "b" == "b")
     |     ^
-<DIR>/main.ms:37:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: c.n = 0, s = ""); strengthen guards or fix the logic
+<DIR>/main.ms:37:5: verify: `prove(...)` in verify "compound and string counterexamples" can fail (counterexample: given@30.n = 0, given@34 = ""); strengthen guards or fix the logic
     |
  37 |     prove("zzz" < "aaa")
     |     ^
@@ -42,16 +38,16 @@
     |
  47 |     bad := Counter(n: -1)
     |            ^
-<DIR>/main.ms:52:12: verify: division by zero can fail (counterexample: a = 0, b = 0); strengthen guards or fix the logic
+<DIR>/main.ms:52:5: verify: division by zero can fail (counterexample: given@50 = 0, given@51 = 0); strengthen guards or fix the logic
     |
  52 |     q := a / b
-    |            ^
-<DIR>/main.ms:56:5: verify: for-range bound (exceeds 16 iterations) can fail (counterexample: a = 0, b = 0); strengthen guards or fix the logic
+    |     ^
+<DIR>/main.ms:56:5: verify: loop bound (exceeds 16 iterations) can fail (counterexample: given@50 = 1, given@51 = 0); strengthen guards or fix the logic
     |
  56 |     for i in 0..20 {
     |     ^
-<DIR>/main.ms:59:5: verify: `prove(...)` in verify "loops, floats, lists, constructors, and division refutations" can fail (counterexample: a = 0, b = 0); strengthen guards or fix the logic
+<DIR>/main.ms:67:5: verify: `prove(...)` in verify "map insertion order refutation" can fail; strengthen guards or fix the logic
     |
- 59 |     prove(total == 20)
+ 67 |     prove(ks[0] == "b")
     |     ^
-14 errors; fix them and re-run
+13 errors; fix them and re-run

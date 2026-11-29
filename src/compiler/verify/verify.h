@@ -31,10 +31,10 @@ typedef struct MsVerifyResult {
 
 /* Runs structural/purity verification rules and SMT discharge using `z3_path` (bundled `<prefix>/lib/ms/bin/z3`,
  * `MS_Z3`, or `"z3"` in a dev build tree) when VCs exist. */
-MsVerifyResult ms_verify_program(const MsCheckProgram *program, const MsReach *reach, MsSpan z3_path, MsArena *arena);
+MsVerifyResult ms_verify_program(MsCheckProgram *program, const MsReach *reach, MsSpan z3_path, MsArena *arena);
 
 /* Emits a compact human-auditable specification summary (`ms map --view spec`): effects, invariants, transitions,
  * preconditions, and `verify` blocks. */
-void ms_verify_spec_summary(const MsCheckProgram *program, const MsReach *reach, MsArena *arena, MsStrBuild *out);
+void ms_verify_spec_summary(MsCheckProgram *program, const MsReach *reach, MsArena *arena, MsStrBuild *out);
 
 #endif

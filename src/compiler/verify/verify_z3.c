@@ -62,31 +62,14 @@ static MsSpan clean_smt_value(MsArena *arena, MsSpan raw, MsSpan sym) {
   return ms_arena_copy(arena, t);
 }
 
-static MsSpan format_enum_or_val(const VerifyCtx *ctx, MsTy ty, MsSpan val) {
-  if (ty != MS_TY_NONE) {
-    const MsTyRow *row = ms_ty_row(&ctx->program->types, ty);
-    if (row->kind == MS_TY_ALTERNATIVE && row->def != 0) {
-      uint32_t idx = 0;
-      if (parse_u32(val, &idx)) {
-        const MsDef *def = ms_defs_get(&ctx->program->defs, row->def);
-        if (idx < def->cases.len) {
-          return ms_message_format(ctx->arena, "%S.%S", ms_names_span(ctx->program->names, row->name),
-                                   ms_names_span(ctx->program->names, def->cases.ptr[idx].name));
-        }
-      }
-    }
-  }
-  return val;
-}
-
-static void report_vc(VerifyCtx *ctx, const MsVerifyVc *vc, MsSpan verdict, const MsSpan *values, uint32_t value_count) {
-  if (vc->expect_sat) {
-    /* Vacuity check: must be sat (satisfiable). */
+static void report_vc(VerifyCtx *ctx, const VCObligation *ob, MsSpan verdict, const MsSpan *values, uint32_t value_count) {
+  MsName file = ctx->program->modules.ptr[ob->module_index].file;
+  if (ob->check_vacuity) {
     if (ms_span_is_text(verdict, "unsat")) {
-      ms_verify_add(ctx, "MSV007", vc->file, vc->pos,
+      ms_verify_add(ctx, "MSV007", file, ob->pos,
                     ms_message_format(ctx->arena,
                                       "%S is vacuously unsatisfiable (contradictory assumptions); relax `require` or `invariant`",
-                                      vc->label),
+                                      ob->label),
                     true);
     }
     return;
@@ -97,32 +80,32 @@ static void report_vc(VerifyCtx *ctx, const MsVerifyVc *vc, MsSpan verdict, cons
   }
   if (ms_span_is_text(verdict, "sat")) {
     MsStrBuild msg = ms_strbuild_new();
-    ms_strbuild_append(&msg, vc->label);
+    ms_strbuild_append(&msg, ob->label);
     ms_strbuild_append_text(&msg, " can fail");
     if (value_count > 0) {
       ms_strbuild_append_text(&msg, " (counterexample: ");
       uint32_t shown = 0;
-      for (uint32_t i = 0; i < value_count && i < vc->model_count; i++) {
+      for (uint32_t i = 0; i < value_count && i < ob->nsyms; i++) {
         if (shown > 0) {
           ms_strbuild_append_text(&msg, ", ");
         }
-        ms_strbuild_append(&msg, vc->models[i].label);
+        ms_strbuild_append(&msg, ob->syms[i].display_name);
         ms_strbuild_append_text(&msg, " = ");
-        ms_strbuild_append(&msg, format_enum_or_val(ctx, vc->models[i].ty, values[i]));
+        ms_strbuild_append(&msg, values[i]);
         shown++;
       }
       ms_strbuild_append_byte(&msg, ')');
     }
     ms_strbuild_append_text(&msg, "; strengthen guards or fix the logic");
-    ms_verify_add(ctx, "MSV008", vc->file, vc->pos, ms_arena_copy(ctx->arena, ms_strbuild_span(&msg)), true);
+    ms_verify_add(ctx, "MSV008", file, ob->pos, ms_arena_copy(ctx->arena, ms_strbuild_span(&msg)), true);
     ms_strbuild_free(&msg);
     return;
   }
   ctx->unverified_count++;
-  ms_verify_add(ctx, "MSV009", vc->file, vc->pos,
+  ms_verify_add(ctx, "MSV009", file, ob->pos,
                 ms_message_format(ctx->arena,
                                   "%S could not be verified (solver returned `%S`); simplify the property or split into smaller lemmas",
-                                  vc->label, verdict),
+                                  ob->label, verdict),
                 true);
 }
 
@@ -135,16 +118,17 @@ static bool has_path_sep(MsSpan path) {
   return false;
 }
 
-void ms_verify_execute_z3(VerifyCtx *ctx, MsSpan script, const MsVerifyVc *vcs, uint32_t vc_count) {
-  if (vc_count == 0) {
+void verify_z3_solve_all(VerifyCtx *ctx, const VCObligation *obs, uint32_t nobs) {
+  if (nobs == 0) {
     return;
   }
+  MsName first_file = ctx->program->modules.ptr[obs[0].module_index].file;
   const MsSpan z3 = ctx->z3_path.len > 0 ? ctx->z3_path : ms_span_of_text("z3");
   const bool found = has_path_sep(z3) ? ms_file_is_regular(z3) : ms_process_find(z3);
   if (!found) {
     ctx->solver_available = false;
-    ctx->unverified_count += vc_count;
-    ms_verify_add(ctx, "MSV009", vcs[0].file, vcs[0].pos,
+    ctx->unverified_count += nobs;
+    ms_verify_add(ctx, "MSV009", first_file, obs[0].pos,
                   ms_message_format(ctx->arena,
                                     "static verification requires `z3`, but `%S` was not found; reinstall ms or set MS_Z3",
                                     z3),
@@ -152,12 +136,34 @@ void ms_verify_execute_z3(VerifyCtx *ctx, MsSpan script, const MsVerifyVc *vcs, 
     return;
   }
   ctx->solver_available = true;
+
+  MsStrBuild script = ms_strbuild_new();
+  ms_strbuild_append_text(&script, "(set-option :produce-models true)\n(set-option :rlimit 1000000)\n");
+  for (uint32_t i = 0; i < nobs; i++) {
+    const VCObligation *ob = &obs[i];
+    ms_strbuild_printf(&script, "(push 1)\n%.*s%.*s",
+                       (int)ob->decls.len, (const char *)ob->decls.ptr,
+                       (int)ob->asserts.len, (const char *)ob->asserts.ptr);
+    if (!ob->check_vacuity) {
+      ms_strbuild_printf(&script, "(assert (not %.*s))\n", (int)ob->target.len, (const char *)ob->target.ptr);
+    }
+    ms_strbuild_printf(&script, "(echo \"VC %u\")\n(check-sat)\n", i);
+    if (!ob->check_vacuity && ob->nsyms > 0) {
+      for (uint32_t k = 0; k < ob->nsyms; k++) {
+        ms_strbuild_printf(&script, "(get-value (%.*s))\n",
+                           (int)ob->syms[k].smt_name.len, (const char *)ob->syms[k].smt_name.ptr);
+      }
+    }
+    ms_strbuild_append_text(&script, "(pop 1)\n");
+  }
+
   MsString tmp_root = ms_temp_dir();
   MsString dir = {0};
   if (!ms_dir_make_temp(ms_string_span(&tmp_root), ms_span_of_text("ms-verify-"), &dir)) {
+    ms_strbuild_free(&script);
     ms_string_release(&tmp_root);
-    ctx->unverified_count += vc_count;
-    ms_verify_add(ctx, "MSV009", vcs[0].file, vcs[0].pos,
+    ctx->unverified_count += nobs;
+    ms_verify_add(ctx, "MSV009", first_file, obs[0].pos,
                   ms_span_of_text("static verification could not create a temporary directory for z3"), true);
     return;
   }
@@ -168,7 +174,8 @@ void ms_verify_execute_z3(VerifyCtx *ctx, MsSpan script, const MsVerifyVc *vcs, 
   MsStrBuild out_path = ms_strbuild_new();
   ms_path_append_joined(&out_path, ms_string_span(&dir), ms_span_of_text("out.txt"));
 
-  const bool wrote = ms_file_write(ms_strbuild_span(&smt_path), script);
+  const bool wrote = ms_file_write(ms_strbuild_span(&smt_path), ms_strbuild_span(&script));
+  ms_strbuild_free(&script);
   if (wrote) {
     const MsSpan argv[3] = {z3, ms_span_of_text("-smt2"), ms_strbuild_span(&smt_path)};
     const MsProcessSpec spec = {.argv = argv, .argc = 3, .log_path = ms_strbuild_span(&out_path)};
@@ -193,33 +200,33 @@ void ms_verify_execute_z3(VerifyCtx *ctx, MsSpan script, const MsVerifyVc *vcs, 
             continue;
           }
           uint32_t id = 0;
-          if (!parse_u32(ms_span_of(line.ptr + 3, line.len - 3), &id) || id >= vc_count) {
+          if (!parse_u32(ms_span_of(line.ptr + 3, line.len - 3), &id) || id >= nobs) {
             continue;
           }
-          const MsVerifyVc *vc = &vcs[id];
+          const VCObligation *ob = &obs[id];
           MsSpan verdict = ms_span_trim(next_line(text, &cursor));
           MsSpan *vals = NULL;
           uint32_t nvals = 0;
-          if (!vc->expect_sat && ms_span_is_text(verdict, "sat") && vc->model_count > 0) {
-            vals = MS_ARENA_NEW_ARRAY(ctx->arena, MsSpan, vc->model_count);
-            for (uint32_t k = 0; k < vc->model_count && cursor < text.len; k++) {
+          if (!ob->check_vacuity && ms_span_is_text(verdict, "sat") && ob->nsyms > 0) {
+            vals = MS_ARENA_NEW_ARRAY(ctx->arena, MsSpan, ob->nsyms);
+            for (uint32_t k = 0; k < ob->nsyms && cursor < text.len; k++) {
               const MsSpan raw = next_line(text, &cursor);
-              vals[nvals++] = clean_smt_value(ctx->arena, raw, vc->models[k].smt_sym);
+              vals[nvals++] = clean_smt_value(ctx->arena, raw, ob->syms[k].smt_name);
             }
           }
-          report_vc(ctx, vc, verdict, vals, nvals);
+          report_vc(ctx, ob, verdict, vals, nvals);
           answered++;
         }
         ms_bytes_free(&out_bytes);
       }
-      if (answered < vc_count || (solver_error && answered == 0)) {
-        ctx->unverified_count += (answered < vc_count ? vc_count - answered : vc_count);
-        ms_verify_add(ctx, "MSV009", vcs[0].file, vcs[0].pos,
+      if (answered < nobs || (solver_error && answered == 0)) {
+        ctx->unverified_count += (answered < nobs ? nobs - answered : nobs);
+        ms_verify_add(ctx, "MSV009", first_file, obs[0].pos,
                       ms_span_of_text("z3 exited without answering all verification conditions"), true);
       }
     } else {
-      ctx->unverified_count += vc_count;
-      ms_verify_add(ctx, "MSV009", vcs[0].file, vcs[0].pos,
+      ctx->unverified_count += nobs;
+      ms_verify_add(ctx, "MSV009", first_file, obs[0].pos,
                     ms_message_format(ctx->arena, "failed to launch `%S` for static verification", z3), true);
     }
   }

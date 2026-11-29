@@ -7,7 +7,7 @@ compiler/syntax: base
 compiler/project: base compiler/syntax
 compiler/natives: base
 compiler/check: base abi compiler/syntax compiler/project
-compiler/verify: base compiler/syntax compiler/project compiler/check
+compiler/verify: base abi compiler/syntax compiler/project compiler/check compiler/mir compiler/lower
 compiler/own: base compiler/syntax compiler/check compiler/natives
 compiler/lower: base abi compiler/syntax compiler/check compiler/natives compiler/own compiler/mir
 compiler/mir: base abi

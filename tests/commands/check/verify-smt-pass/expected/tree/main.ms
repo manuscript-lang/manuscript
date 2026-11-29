@@ -107,10 +107,24 @@ verify "loops, collections, match, and results" {
 
 	var m = {"a": 1}
 	m["b"] = 2
+	m["a"] = 10
 	prove(m.contains("a"))
 	prove(m.contains("b"))
 	prove(m.get_or("b", 0) == 2)
 	prove(m.length() == 2)
+
+	ks := m.keys()
+	prove(ks.length() == 2)
+	prove(ks[0] == "a")
+	prove(ks[1] == "b")
+
+	vs := m.values()
+	prove(vs[0] == 10)
+	prove(vs[1] == 2)
+
+	evens := [2, 4, 6]
+	prove(evens.all(fn(v Int) Bool => v % 2 == 0))
+	prove(evens.any(fn(v Int) Bool => v > 5))
 
 	var s = Set[Int]()
 	s.add(10)
