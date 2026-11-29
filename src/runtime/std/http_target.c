@@ -3,17 +3,10 @@
 #include "base/utf8.h"
 #include "runtime/std/http_wire.h"
 
+/* RFC 3986 authority bytes: unreserved, sub-delims, ':', '[', ']' and '%', as a bit per byte. */
 static bool is_authority_byte(uint8_t b) {
-  if ((b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')) {
-    return true;
-  }
-  switch (b) {
-    case '-': case '.': case '_': case '~': case '%': case '!': case '$': case '&': case '\'': case '(': case ')':
-    case '*': case '+': case ',': case ';': case '=': case ':': case '[': case ']':
-      return true;
-    default:
-      return false;
-  }
+  static const uint64_t AUTHORITY[4] = {0x2fff7ff200000000u, 0x47fffffeaffffffeu, 0, 0};
+  return ((AUTHORITY[b >> 6] >> (b & 63)) & 1) != 0;
 }
 
 bool ms_http_valid_authority(MsSpan value) {
