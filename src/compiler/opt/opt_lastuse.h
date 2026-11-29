@@ -51,6 +51,7 @@ typedef struct LuCtx {
   LuPending *pending;
   LuList *preds; /* once per edge */
   uint32_t *lid_gen, *lid, *drop_gen, *drop_at, *cons_gen, *cons_at;
+  uint32_t *order_scratch, *stack_scratch;
   uint32_t gen;
 } LuCtx;
 

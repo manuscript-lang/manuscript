@@ -197,6 +197,9 @@ static int64_t rg_cmp_u32(uint8_t *env, const uint8_t *x, const uint8_t *y) {
  * `b` from a live value and goes on from there, so it stays when `b` is live or when `b` starts
  * another kept relation. */
 static void rg_prune(RgFa *fa, RgEnv *env, uint32_t bi) {
+  if (env->nent == 0 && env->nrel == 0) {
+    return;
+  }
   const uint32_t pos = fa->rpo_pos[bi];
   uint32_t kept = 0;
   for (uint32_t i = 0; i < env->nent; i++) {
@@ -205,6 +208,9 @@ static void rg_prune(RgFa *fa, RgEnv *env, uint32_t bi) {
     }
   }
   env->nent = kept;
+  if (env->nrel == 0) {
+    return;
+  }
   uint32_t *starts = RG_NEW(rg_tmp(fa), uint32_t, (size_t)env->nrel + 1);
   uint32_t nstarts = 0;
   for (uint32_t i = 0; i < env->nrel; i++) {
