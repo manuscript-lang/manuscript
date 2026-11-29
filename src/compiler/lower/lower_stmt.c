@@ -172,7 +172,7 @@ static bool bind_pattern(LowerFn *fn, const MsStmt *stmt) {
     /* A record destructured out of a closing slot hands its parts to the names: the slot gives the record up. */
     return fn_bind_parts(fn, pattern, taken, true, NULL, stmt->u.bind.is_mutable, false, ms_facts_type(fn->facts, stmt->u.bind.value->id));
   }
-  const bool from_var = source != MIR_NONE && !stmt->u.bind.is_mutable && fn_owned_local(fn, stmt->u.bind.value, &owner);
+  const bool from_var = source != MIR_NONE && !stmt->u.bind.is_mutable && fn_owned_local(fn, stmt->u.bind.value, &owner) && var_owns(fn, owner);
   /* A `var` pattern takes its parts out of a record that is given up (a fresh result, or a name read for the last time)
    * instead of copying them: a resource part has no copy. */
   const bool gives_up = fn_fresh_owner(fn, source) ||
