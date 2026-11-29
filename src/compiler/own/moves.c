@@ -403,6 +403,14 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     check_or_left(pass, stmt->u.bind.value);
   }
   if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && !stmt->u.assign.has_compound) {
+    /* The target owns what it is given: an element or a borrowed name would be copied behind its owner's back. A
+     * field may leave an owned record piece by piece, which the lowering moves. */
+    bool element = false;
+    (void)path_root(stmt->u.assign.value, &element);
+    check_handed_on(pass, stmt->u.assign.value, true);
+    if (element) {
+      check_place_handed_on(pass, stmt->u.assign.value);
+    }
     check_or_left(pass, stmt->u.assign.value);
   }
 }
@@ -730,6 +738,13 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
 
 static void note_var(void *ctx, const MsStmt *stmt) {
   Moves *pass = ctx;
+  bool element = false;
+  const MsTy source = stmt->kind == MS_S_FOR ? ms_facts_type(pass->facts, stmt->u.each.iter->id) : MS_TY_NONE;
+  if (source != MS_TY_NONE && ms_facts_use(pass->facts, stmt->u.each.iter->id) != MS_USE_MOVE &&
+      path_root(stmt->u.each.iter, &element)->kind == MS_E_NAME &&
+      (ms_ty_is(&pass->program->types, source, MS_BUILTIN_List) || ms_ty_is(&pass->program->types, source, MS_BUILTIN_Set))) {
+    ms_binding_list_push(&pass->borrowed, stmt->id); /* an element of a named list the loop does not consume; a stream hands its items over */
+  }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
     note_view(pass, stmt);
     if (fresh_value(pass, stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {

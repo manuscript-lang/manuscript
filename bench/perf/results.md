@@ -6,6 +6,10 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-11-29, pure string queries are `@leaf` (on `817d2a9a`)
+
+`contains`, `index_of`, `starts_with`, `count`, `length` and the other read-only string queries can neither fault nor park, but were not marked `@leaf`, so every call (and every inline fast path whose slow call they are) kept an `unwinding` test and its cold exit. Eleven header flags. Callgrind, release `ms` with and without: treegrep -1.6%, grep -0.7%, report -0.3%, the other 20 programs within 0.2%; `.text` shrinks in 7 programs (up to 448 bytes).
+
 ### 2026-11-29, a clone of a string literal is the literal (on `4aa39017`)
 
 Release `ms` from `4aa39017` with and without the change, same 4 vCPU VM. A literal's bytes are static, so `msrt_string_clone` of one returned the same two words after a call and a copy count; lower-ops now uses the literal directly. Callgrind instructions on 4 MB inputs, wall time of 21 alternating runs (min / median, ms):
