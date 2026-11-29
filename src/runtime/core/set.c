@@ -39,8 +39,8 @@ uint8_t msrt_set_contains(const MsMap *m, const MsTypeDesc *kd, const uint8_t *k
   return msrt_map_contains(m, kd, NULL, key);
 }
 
-/* `remove(move value)`: the value is consumed whether or not it was present. */
-void msrt_set_remove(MsMap *m, const MsTypeDesc *kd, uint8_t *key) {
+/* `remove(value)`: borrows the value. */
+void msrt_set_remove(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) {
   msrt_map_remove(m, kd, NULL, key);
 }
 

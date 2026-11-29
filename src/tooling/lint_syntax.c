@@ -47,7 +47,7 @@ static size_t indent_of(MsSpan line) {
 }
 
 /* Whether the line before `line` of `code` carries the allowance with a reason. */
-static bool allowed(MsSpan code, size_t line) {
+bool ms_lint_nested_match_allowed(MsSpan code, size_t line) {
   if (line < 2) {
     return false;
   }
@@ -119,7 +119,7 @@ static void lint_unit(MsArena *arena, MsSpan file, MsSpan code, size_t first_lin
     for (size_t i = start; i < findings->len; i++) {
       MsLintFinding *finding = &findings->ptr[i];
       const size_t within = finding->pos.line - shift;
-      if (allowed(code, within)) {
+      if (ms_lint_nested_match_allowed(code, within)) {
         continue;
       }
       finding->pos.line = (uint32_t)(first_line + within - 1);
@@ -135,7 +135,7 @@ static void lint_unit(MsArena *arena, MsSpan file, MsSpan code, size_t first_lin
 
 /* The info string of a fence that holds Manuscript, or empty. */
 static bool is_code_fence(MsSpan line) {
-  return ms_span_is_text(line, "```manuscript") || ms_span_is_text(line, "```ms") || ms_span_is_text(line, "```text");
+  return ms_span_is_text(line, "```manuscript") || ms_span_is_text(line, "```ms");
 }
 
 static void lint_fences(MsArena *arena, MsSpan file, MsSpan source, MsLintFindingList *findings) {

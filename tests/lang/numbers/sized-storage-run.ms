@@ -82,5 +82,5 @@ fn main() Void {
 // expect-stdout: 6 3
 // expect-stdout: 100000 -7 0.5 true true
 // expect-stdout: 7 5 0
-// expect-stdout: [some(3), none, some(-1)] false
+// expect-stdout: [some(3), null, some(-1)] false
 // expect-stdout: [-9, 1, 3, 5] [6, 4, -8, 2] 0

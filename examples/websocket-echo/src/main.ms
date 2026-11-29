@@ -25,7 +25,6 @@ fn echo(var exchange HttpExchange) Void! {
 	}
 
 	socket.close()?
-	return ok()
 }
 
 fn main() Void! {

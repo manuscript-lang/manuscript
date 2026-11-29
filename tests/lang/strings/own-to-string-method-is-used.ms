@@ -81,4 +81,4 @@ fn main() Void {
 // expect-stdout: Map(a: 12.50)
 // expect-stdout: some(12.50)
 // expect-stdout: [12.50, 0.5]
-// expect-stdout: Wallet(balance: 12.50, history: [0.5], note: none, owner: ada)
+// expect-stdout: Wallet(balance: 12.50, history: [0.5], note: null, owner: ada)

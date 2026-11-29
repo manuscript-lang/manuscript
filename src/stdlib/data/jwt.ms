@@ -52,9 +52,9 @@ export type JwtCheck {
 	// The Unix time in seconds to judge `exp` and `nbf` against; null uses the current
 	// time.
 	at Int? = null
-	// The largest token in bytes accepted before any decoding; larger tokens return an
-	// Error with kind `EBADMSG`.
-	max_bytes Int = 16384
+	// Optional maximum token length in bytes accepted before any decoding; when set,
+	// larger tokens return an Error with kind `EBADMSG`. `null` imposes no limit.
+	max_bytes Int? = null
 }
 
 type JwtHeader {
@@ -119,7 +119,8 @@ export fn verify_token[T Data = JsonValue](
 	key Bytes,
 	check JwtCheck = JwtCheck(),
 ) T! {
-	if token.length() > check.max_bytes {
+	limit := check.max_bytes
+	if limit != null and token.length() > limit {
 		return error(Error("jwt: malformed token", kind: "EBADMSG"))
 	}
 
@@ -188,7 +189,7 @@ fn algorithm_name(algorithm JwtAlgorithm) String {
 	}
 }
 
-fn decode_json[T Data](part String, limit Int) T! {
+fn decode_json[T Data](part String, limit Int?) T! {
 	raw := base64_decode(part, url_safe: true, max_bytes: limit, padded: false)
 	if raw.is_error() { return error(Error("jwt: malformed token", kind: "EBADMSG")) }
 

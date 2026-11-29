@@ -226,22 +226,22 @@ fn CircuitBreaker.is_open() Bool {
 // Runs `operation` unless the circuit is open, and records the outcome. An open
 // circuit returns `CircuitError.Open` without calling it; a failed call returns
 // `CircuitError.Failed` with the error.
-fn var CircuitBreaker.call[T, E Clonable](operation fn() T!E) T!CircuitError[E] {
+fn var CircuitBreaker.call[T, E](operation fn() T!E) T!CircuitError[E] {
 	if self.is_open() { return error(CircuitError.Open) }
 
 	result := operation()
 
-	if value := result {
+	if result.is_ok() {
 		self.failures = 0
 		self.opened = null
-		return ok(value)
+	} else {
+		self.failures += 1
+		if self.failures >= self.threshold or (self.opened != null) {
+			self.opened = monotonic()
+		}
 	}
 
-	self.failures += 1
-	if self.failures >= self.threshold or (self.opened != null) {
-		self.opened = monotonic()
-	}
-	return error(CircuitError.Failed(result.err().clone()))
+	return result.map_error(err => CircuitError.Failed(err))
 }
 
 // Applies `work` to every item with at most `limit` running at once and returns the

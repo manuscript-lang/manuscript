@@ -660,8 +660,6 @@ fn merge(line, column Int, var target Map[String, YamlValue], value YamlValue) V
 			)
 		}
 	}
-
-	return ok()
 }
 
 // Folds a plain scalar that continues across lines: a single line break becomes one
@@ -895,8 +893,6 @@ fn flow_entry(
 	} else {
 		entries.add(name.clone(), value.clone())
 	}
-
-	return ok()
 }
 
 // A flow container suspended while its child is read.
@@ -2429,8 +2425,6 @@ fn sequence_items(
 			)
 		}
 	}
-
-	return ok()
 }
 
 // Whether `text` starts with the indicator `code` followed by a blank or the end.

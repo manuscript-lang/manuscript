@@ -262,7 +262,7 @@ static void terse_trailing_return(TerseScan *scan, const MsFunc *func) {
   const MsSpan source = scan->module->source;
   size_t from = last->pos.offset;
   size_t to = value == NULL ? from + 6 : value->end.offset;
-  while (from > 0 && source.ptr[from - 1] == ' ') {
+  while (from > 0 && (source.ptr[from - 1] == ' ' || source.ptr[from - 1] == '\t')) {
     from--;
   }
   if (to < source.len && source.ptr[to] == '\r' && to + 1 < source.len && source.ptr[to + 1] == '\n') {

@@ -11,8 +11,7 @@
 #include "runtime/std/http_headers.h"
 
 enum {
-  MS_H1_DEFAULT_HEAD_LIMIT = 1 << 20, /* request line plus fields when no limit is configured */
-  MS_H1_MAX_FIELDS = 256              /* more fields than this are refused (431) */
+  MS_H1_DEFAULT_HEAD_LIMIT = 1 << 20 /* request line plus fields when no limit is configured */
 };
 
 /* Why a message was refused: the status a server answers and its text. */

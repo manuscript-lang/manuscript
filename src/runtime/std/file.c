@@ -16,8 +16,6 @@
 enum {
   FILE_CHUNK = 65536,
   FILE_MAX_PERMISSIONS = 07777,
-  FILE_VECTOR_ITEM_LIMIT = 65536,
-  FILE_VECTOR_TOTAL_LIMIT = 16 * 1024 * 1024,
   FILE_MAX_OWNER = 2147483647
 };
 
@@ -271,13 +269,13 @@ uint8_t msstd_fs_file_read_file(MsObj *handle, uint8_t has_max, int64_t max, MsB
   return ms_fail_finish(&fail, err);
 }
 
-/* Checks the sizes of a vectored read: each within a part's limit and all within the total. */
+/* Checks the sizes of a vectored read: every size must be non-negative and the sum must not overflow. */
 static bool sizes_valid(const MsList *sizes) {
   const int64_t *items = (const int64_t *)(const void *)sizes->ptr;
   int64_t total = 0;
   for (size_t i = 0; i < sizes->len; i++) {
     const int64_t size = items[i];
-    if (size < 0 || size > FILE_VECTOR_ITEM_LIMIT || total > FILE_VECTOR_TOTAL_LIMIT - size) {
+    if (size < 0 || size > INT64_MAX - total) {
       return false;
     }
     total += size;
