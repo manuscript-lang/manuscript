@@ -668,10 +668,14 @@ static void note_view(Moves *pass, const MsStmt *stmt) {
   }
 }
 
-/* Whether an expression makes a value of its own: a call, a literal, or a call's result unwrapped. */
-static bool fresh_value(const MsExpr *value) {
+/* Whether an expression makes a value of its own: a call, a literal, `null` / unit case, or a call's result unwrapped. */
+static bool fresh_value(const Moves *pass, const MsExpr *value) {
   while (value->kind == MS_E_UNARY && value->op == MS_U_TRY) {
     value = value->u.bin.left; /* a call's result unwrapped */
+  }
+  if (value->kind == MS_E_NAME) {
+    const MsRef *ref = ms_facts_ref(pass->facts, value->id);
+    return ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE;
   }
   return value->kind == MS_E_CALL || value->kind == MS_E_LIST || value->kind == MS_E_MAP;
 }
@@ -728,7 +732,7 @@ static void note_var(void *ctx, const MsStmt *stmt) {
   Moves *pass = ctx;
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
     note_view(pass, stmt);
-    if (fresh_value(stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
+    if (fresh_value(pass, stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
       ms_binding_list_push(&pass->owners, stmt->u.bind.pattern->id);
     }
   }
