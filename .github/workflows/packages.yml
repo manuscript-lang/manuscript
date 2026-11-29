@@ -41,7 +41,6 @@ jobs:
           cmake --preset release
           cmake --build --preset release
       - name: Fetch the package and run the service
-        shell: bash
         run: |
           if [ "$RUNNER_OS" = Windows ] && ! ls -d "/c/Program Files/PostgreSQL/"*/bin > /dev/null 2>&1; then
             choco install postgresql16 --params '/Password:unused' -y --no-progress
