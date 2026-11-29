@@ -556,6 +556,23 @@ static bool starts_literal_pattern(const Parser *p) {
          (k == MS_T_Minus && parse_ahead(p, 1).kind == MS_T_Number);
 }
 
+/* A guard or a `|` after a pattern: arms take neither, so name the rule instead of a missing `=>`. */
+MS_NODISCARD static bool pattern_extra(Parser *p) {
+  if (parse_kind(p) == MS_T_If) {
+    parse_fail(p, parse_peek(p),
+               ms_span_of_text("match arms have no guards; bind the case, then test the condition with if/else in "
+                               "the arm body, or use if/else instead of match"));
+    return false;
+  }
+  if (parse_kind(p) == MS_T_Pipe) {
+    parse_fail(p, parse_peek(p),
+               ms_span_of_text("patterns cannot be combined with '|'; write one arm per case, and call a helper "
+                               "from each when they share a body"));
+    return false;
+  }
+  return true;
+}
+
 /* One `pattern: body` arm. */
 MS_NODISCARD static bool match_arm(Parser *p, MsArm **out) {
   MsToken start = parse_peek(p);
@@ -563,13 +580,15 @@ MS_NODISCARD static bool match_arm(Parser *p, MsArm **out) {
   bool bare = false;
   MsExpr *path = NULL;
   if (starts_literal_pattern(p)) {
-    if (!parse_expression(p, 0, &path))
+    if (!parse_expression(p, 1, &path)) /* stops before a `|`, which pattern_extra reports */
       return false;
   } else if (parse_take(p, MS_T_Underscore)) {
     path = parse_mk_name(p, start.pos, parse_intern(p, "_"));
   } else if (!variant_pattern(p, start, &path, &bare)) {
     return false;
   }
+  if (!pattern_extra(p))
+    return false;
   MsArm *a = MS_ARENA_NEW(p->arena, MsArm);
   a->bindings.ptr =
       parse_finish(p, bindings_start, &a->bindings.len, sizeof(MsArmBinding), _Alignof(MsArmBinding));
