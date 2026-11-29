@@ -79,7 +79,7 @@ uint8_t msrt_list_pop(MsList *v, const MsTypeDesc *d, uint8_t *out);
 /* ms-sig: msrt_list_set(v: *mut VecVal, d: ElemDesc, index: i64, e: *const u8) @domain=collection @keeps @checks=msrt_list_check_set @inline=list_set */
 void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e);
 /* ms-sig: msrt_list_replace(v: *mut VecVal, d: ElemDesc, index: i64, e: *mut u8, out: *mut u8)
- * @domain=collection @keeps @checks=msrt_list_check_replace @end */
+ * @domain=collection @keeps @checks=msrt_list_check_replace @inline=list_set @end */
 void msrt_list_replace(MsList *v, const MsTypeDesc *d, int64_t index, uint8_t *e, uint8_t *out);
 /* ms-sig: msrt_list_remove_take(v: *mut VecVal, d: ElemDesc, index: i64, out: *mut VecVal) @domain=collection @keeps */
 void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList *taken);

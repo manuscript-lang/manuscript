@@ -207,13 +207,16 @@ void fn_native_precheck(LowerFn *fn, const MsNativeSig *sig, MsTy owner, uint32_
   fn_unwind_site_forgetting(fn, MIR_NONE, taken, ntaken);
 }
 
-/* `list.set(index, value)` on a list of plain values (an element that owns something needs the runtime to drop the
- * old one): the receiver is taken out of its place or slot, the index is checked with the runtime's `List.set`
- * fault, the element is stored by `list.set.u`, and the updated list goes back. */
-bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirValue *out) {
+/* `list.set(index, value)` and `list.replace(index, value)` (`ret` the element type) on a list of plain values (an
+ * element that owns something needs the runtime to drop or move the old one): the receiver is taken out of its place
+ * or slot, the index is checked with the runtime's fault of the operation, `replace` reads the old element, the new
+ * one is stored by `list.set.u`, and the updated list goes back. */
+bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirTy ret, MirValue *out) {
   const MirTy list_ty = mir_b_ty(&fn->b, args[0]);
   const MirTyData *list = mir_ty_data(fn->cx->module, list_ty);
-  if (list->kind != MK_LIST || mir_needs_drop(fn->cx->module, list->elem) || mir_b_ty(&fn->b, args[2]) != list->elem) {
+  const bool replace = ret != MIR_VOID;
+  if (list->kind != MK_LIST || mir_needs_drop(fn->cx->module, list->elem) || mir_b_ty(&fn->b, args[2]) != list->elem ||
+      (replace && ret != list->elem)) {
     return false;
   }
   if (slot == MIR_NONE) {
@@ -223,15 +226,17 @@ bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue
     return false;
   }
   const MirValue length = mir_b_emit(&fn->b, MOP_ListLen, &args[0], 1, (MirImm){0}, MIR_INT);
-  const MirValue at = checked_index(fn, args[1], length, 2);
+  const MirValue at = checked_index(fn, args[1], length, replace ? 4 : 2);
   MirValue owned;
   MirValue record;
   if (!list_take(fn, place, slot, list_ty, &owned, &record)) {
     return false;
   }
+  const MirValue from[2] = {owned, at};
+  *out = replace ? mir_b_emit(&fn->b, MOP_ListGetU, from, 2, (MirImm){0}, list->elem)
+                 : mir_b_emit(&fn->b, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
   const MirValue operands[3] = {owned, at, args[2]};
   const MirValue updated = mir_b_emit(&fn->b, MOP_ListSetU, operands, 3, (MirImm){0}, list_ty);
-  *out = mir_b_emit(&fn->b, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
   return list_put(fn, place, slot, record, updated);
 }
 

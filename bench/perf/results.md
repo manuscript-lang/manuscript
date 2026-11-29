@@ -17,6 +17,10 @@ Release `ms` from `4aa39017` with and without the change, same 4 vCPU VM. A lite
 
 The other 22 programs move by less than 1% except wordfreq (+5.4% instructions, wall 174 / 222 both): LLVM spills the word start in the scan loop, a register-allocation shift with no wall change.
 
+### 2026-11-29, `List.replace` of a plain value runs in line (on `4aa39017`)
+
+`replace` always called `msrt_list_replace`, while `set` and `swap` of plain values already ran in line. `Deque` and `Queue` move every value with `replace` (`pop_front`, `grow`). It now checks the index with the runtime's fault, reads the old element and stores the new one in line for elements that own nothing. Callgrind: a 300k-push `Deque[Job]` loop 34.0 M to 24.9 M instructions; element-types `deque-records` 58.7 to 48.7 ms (Rust 23.6, min of 7). Suite: graph -1.5%, the other 22 programs within 0.1%.
+
 ### 2026-11-29, stack cells keep register slots apart from address-taken ones (on `70e3de58`)
 
 Release `ms` from `70e3de58` with and without the change, same 4 vCPU VM. Slots that never live together share one stack cell; a slot only read and written at fixed offsets (which LLVM keeps in registers) could share a cell with one whose address is data (an inline string's bytes), and then every store to it stayed. The inlined `==` of two strings stored both strings' words on every compare. Callgrind instructions on 4 MB inputs (whole run for programs without input), and wall time of 21 alternating runs (min / median, ms):
