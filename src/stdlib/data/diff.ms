@@ -10,47 +10,71 @@ Strings are compared by Unicode scalar and lines by exact equality.
 export fn edit_distance(left, right String) Int {
 	if left == right { return 0 }
 
-	a := left.chars()
-	b := right.chars()
-	var previous = (0..b.length() + 1).map(j => j)
+	a := left.scalar_values()
+	b := right.scalar_values()
+	if a.length() < b.length() { return distance_scalars(b, a) }
 
-	for i in 1..a.length() + 1 {
-		var current List[Int] = [i]
-
-		for j in 1..b.length() + 1 {
-			cost := if a[i - 1] == b[j - 1] { 0 } else { 1 }
-			current.append(
-				(previous[j] + 1).min(
-					(current[j - 1] + 1).min(previous[j - 1] + cost)
-				)
-			)
-		}
-
-		previous = current
-	}
-
-	return previous[b.length()]
+	return distance_scalars(a, b)
 }
 
-// Returns the length of the longest common subsequence of two lists of text.
-fn common_length(a, b List[String]) Int {
-	var previous = [0].repeated(b.length() + 1)
+fn distance_scalars(a, b List[Int]) Int {
+	cols := b.length()
+	if cols == 0 { return a.length() }
+
+	var previous = (0..cols + 1).map(j => j)
+	var current = [0].repeated(cols + 1)
 
 	for i in 1..a.length() + 1 {
-		var current List[Int] = [0]
+		ai := a[i - 1]
+		current.set(0, i)
 
-		for j in 1..b.length() + 1 {
-			if a[i - 1] == b[j - 1] {
-				current.append(previous[j - 1] + 1)
-			} else {
-				current.append(previous[j].max(current[j - 1]))
-			}
+		var left_cell = i
+
+		for j in 1..cols + 1 {
+			cost := if ai == b[j - 1] { 0 } else { 1 }
+			best := (previous[j] + 1).min((left_cell + 1).min(previous[j - 1] + cost))
+			current.set(j, best)
+			left_cell = best
 		}
 
+		swap := previous
 		previous = current
+		current = swap
 	}
 
-	return previous[b.length()]
+	return previous[cols]
+}
+
+// Returns the length of the longest common subsequence of two scalar lists.
+fn common_length(a, b List[Int]) Int {
+	cols := b.length()
+	if cols == 0 { return 0 }
+
+	var previous = [0].repeated(cols + 1)
+	var current = [0].repeated(cols + 1)
+
+	for i in 1..a.length() + 1 {
+		ai := a[i - 1]
+		current.set(0, 0)
+
+		var left_cell = 0
+
+		for j in 1..cols + 1 {
+			best := if ai == b[j - 1] {
+				previous[j - 1] + 1
+			} else {
+				previous[j].max(left_cell)
+			}
+			current.set(j, best)
+			left_cell = best
+		}
+
+		swap := previous
+		previous = current
+		current = swap
+	}
+
+	return previous[cols]
 }
 
 /*
@@ -61,12 +85,17 @@ Example: `similarity_ratio("abcd", "abd")` is about `0.857`.
 export fn similarity_ratio(left, right String) Float {
 	if left == right { return 1.0 }
 
-	a := left.chars()
-	b := right.chars()
+	a := left.scalar_values()
+	b := right.scalar_values()
 	total := a.length() + b.length()
 	if total == 0 { return 1.0 }
 
-	return 2.0 * common_length(a, b).to_float() / total.to_float()
+	shared := if a.length() < b.length() {
+		common_length(b, a)
+	} else {
+		common_length(a, b)
+	}
+	return 2.0 * shared.to_float() / total.to_float()
 }
 
 // A candidate string with its similarity to the word searched for.
