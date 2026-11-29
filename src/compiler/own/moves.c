@@ -375,7 +375,8 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   }
   ms_strbuild_append(&text, place_span);
   ms_strbuild_append_text(&text, ".clone()` to copy it");
-  if (!element && !looks) {
+  if (!element && !looks && !ms_binding_list_contains(&pass->borrowed, binding) && !ms_binding_list_contains(&pass->plainparams, binding) &&
+      !ms_binding_list_contains(&pass->varparams, binding)) {
     ms_strbuild_append_text(&text, ", or use the field at the last use of the record to move it");
   }
   ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
@@ -420,16 +421,27 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL) {
     check_or_left(pass, stmt->u.bind.value);
   }
-  if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && !stmt->u.assign.has_compound) {
-    /* The target owns what it is given: an element or a borrowed name would be copied behind its owner's back. A
-     * field may leave an owned record piece by piece, which the lowering moves. */
+  const bool assign = stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && !stmt->u.assign.has_compound;
+  const MsExpr *owned = assign ? stmt->u.assign.value : (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable ? stmt->u.bind.value : NULL);
+  if (owned != NULL) {
+    /* An assigned target owns what it is given: an element, or a piece of a borrowed name or a parameter, would be
+     * copied behind its owner's back; a field may leave an owned record piece by piece, which the lowering moves.
+     * `var x = place` borrows the place, so only a mutable owner can lend it (`note_var_borrow` words a parameter's
+     * field). */
     bool element = false;
-    (void)path_root(stmt->u.assign.value, &element);
-    check_handed_on(pass, stmt->u.assign.value, true);
-    if (element) {
-      check_place_handed_on(pass, stmt->u.assign.value);
+    uint32_t root = 0;
+    const MsExpr *name = path_root(owned, &element);
+    const bool named = name->kind == MS_E_NAME && ms_bind_of(pass->facts, name->id, &root);
+    const bool mutable_owner = named && (ms_binding_list_contains(&pass->vars, root) || ms_binding_list_contains(&pass->varparams, root));
+    const bool kept = named && (ms_binding_list_contains(&pass->borrowed, root) || ms_binding_list_contains(&pass->plainparams, root) ||
+                                ms_binding_list_contains(&pass->varparams, root));
+    if (assign) {
+      check_handed_on(pass, owned, true);
+      check_or_left(pass, owned);
     }
-    check_or_left(pass, stmt->u.assign.value);
+    if (assign ? element || kept : named && !mutable_owner && (element || ms_binding_list_contains(&pass->borrowed, root))) {
+      check_place_handed_on(pass, owned);
+    }
   }
 }
 
