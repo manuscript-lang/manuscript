@@ -90,7 +90,7 @@ A heap check over cancelled calls compares rounds and fails only when every roun
 
 ## Request heads are parsed by llhttp
 
-Owner decision (2026-11-29): the server parses request heads with llhttp, a hardened and widely fuzzed parser. Do not replace it with an in-house parser, because that is another parser to maintain and harden. An in-house parser was merged (#7340) and then reverted. For the record: with eight browser fields, llhttp costs about 5.2k instructions on a 450-byte head, against 3.1k for the strict in-house one. Our glue around it is small. Fields go into an inline array, and the settings are static.
+Owner decision (2026-11-29): the server parses request heads with llhttp, a hardened and widely fuzzed parser. Do not replace it with an in-house parser, because that is another parser to maintain and harden. An in-house parser was merged (#7340) and then reverted. For the record: with eight browser fields, llhttp costs about 5.2k instructions on a 450-byte head, against 3.1k for the strict in-house one. Our glue around it is small. Fields go into an inline array, and the settings are static. Owner decision (2026-11-29): on x86-64, llhttp is compiled with `-msse4.2` so that its SIMD scanning paths are on. That cuts an eight-field request from 19.2k to 18.0k instructions. arm64 always gets llhttp's NEON paths.
 
 Apply when: tuning request parsing. Cut cost around llhttp (field collection, header building), not by swapping the parser.
 
