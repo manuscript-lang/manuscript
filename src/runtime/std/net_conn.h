@@ -54,4 +54,8 @@ uint8_t msstd_net_connection_adopt(int64_t raw, MsObj **out, MsString *err);
 /* ms-sig: msstd_net_pending_release(raw: i64) @domain=network */
 void msstd_net_pending_release(int64_t raw);
 
+/* Reads from a connection and appends what came to `out` (a negative timeout waits for ever); the transport read of
+ * the HTTP server and WebSocket sessions. */
+uint8_t ms_net_connection_append(const MsObj *handle, int64_t timeout_ns, MsBytes *out, MsString *err);
+
 #endif
