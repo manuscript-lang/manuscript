@@ -839,7 +839,8 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   body_block(body, expr->u.lambda.body);
   const bool unknown_return = result == MS_TY_NONE && body->saw_return && body->returned == MS_TY_NONE;
   result = result == MS_TY_NONE ? body->returned : result;
-  body_check_pending_try(body, saved_tries, result);
+  const MsTy final_result = result != MS_TY_NONE || unknown_return ? result : body_primitive(body, MS_BUILTIN_Void);
+  body_check_pending_try(body, saved_tries, final_result);
   body->pending_tries.len = saved_tries;
   body->saw_return = saved_saw;
   body->result = saved_result;
@@ -849,8 +850,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   body_scope_reset(body, mark);
   const MsName fn = intern(body, "fn");
   const MsTyDesc desc = {.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = params.ptr,
-                         .param_count = (uint32_t)params.len,
-                         .result = result != MS_TY_NONE || unknown_return ? result : body_primitive(body, MS_BUILTIN_Void)};
+                         .param_count = (uint32_t)params.len, .result = final_result};
   const MsTy ty = ms_ty_intern(&body->program->types, &desc);
   ms_ty_param_list_free(&params);
   return ty;

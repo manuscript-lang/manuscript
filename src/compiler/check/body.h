@@ -35,8 +35,9 @@ MS_LIST_DEFINE(MsLocalList, ms_local_list, MsLocal)
 MS_LIST_DEFINE(MsNodeJournal, ms_node_journal, MsNode)
 
 typedef struct MsPendingTry {
-  const MsExpr *expr;
+  MsPos pos;
   MsTy operand;
+  bool is_for_stream;
 } MsPendingTry;
 
 MS_LIST_DEFINE(MsPendingTryList, ms_pending_try_list, MsPendingTry)
@@ -224,6 +225,7 @@ void body_check_int64_literal(Body *body, const MsExpr *number, bool negated);
 /* A float literal must be finite in its type: binary32 when `ty` is Float32, else binary64. */
 void body_check_float_literal(Body *body, const MsExpr *number, MsTy ty);
 void body_check_try(Body *body, const MsExpr *expr, MsTy operand);
+void body_check_for_stream(Body *body, MsPos pos, MsTy next_result);
 void body_check_pending_try(Body *body, size_t start, MsTy result);
 /* Reports `what` when `ty` is an opaque type declared in another module; true when it did. */
 bool body_opaque_denied(Body *body, MsPos pos, MsTy ty, MsSpan what);

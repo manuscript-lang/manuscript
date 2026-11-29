@@ -108,7 +108,8 @@ static bool rejected_value(const Body *body, const MsExpr *value) {
   return false;
 }
 
-static MsTy element_type(Body *body, MsTy iterable) {
+static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
+  *stream_result = MS_TY_NONE;
   const MsTyTable *types = &body->program->types;
   if ((ms_ty_is(types, iterable, MS_BUILTIN_List) || ms_ty_is(types, iterable, MS_BUILTIN_Set)) &&
       ms_ty_arg_count(types, iterable) == 1) {
@@ -123,11 +124,14 @@ static MsTy element_type(Body *body, MsTy iterable) {
   MsTy element = MS_TY_NONE;
   if (found.len != 0) {
     MsTy result = ms_ty_result(types, found.ptr[0].ty);
+    MsTy raw_result = MS_TY_NONE;
     if (ms_ty_is(types, result, MS_BUILTIN_Result) && ms_ty_arg_count(types, result) == 2) {
+      raw_result = result;
       result = ms_ty_args(types, result)[0]; /* a stream's `next` may fail: the loop reads the items of its ok value */
     }
     if (ms_ty_is(types, result, MS_BUILTIN_Optional) && ms_ty_arg_count(types, result) == 1) {
       element = ms_ty_args(types, result)[0];
+      *stream_result = raw_result;
     }
   }
   ms_method_match_list_free(&found);
@@ -379,7 +383,8 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
 
 static void stmt_for(Body *body, const MsStmt *stmt) {
   const MsTy iterable = body_expr(body, stmt->u.each.iter, MS_TY_NONE);
-  const MsTy element = element_type(body, iterable);
+  MsTy stream_result = MS_TY_NONE;
+  const MsTy element = element_type(body, iterable, &stream_result);
   if (element == MS_TY_NONE && iterable != MS_TY_NONE && !holds_invalid(&body->program->types, iterable, 6) &&
       ms_ty_kind(&body->program->types, iterable) != MS_TY_VARIABLE && body_reports(body) &&
       !body->quiet) {
@@ -389,6 +394,8 @@ static void stmt_for(Body *body, const MsStmt *stmt) {
     ms_strbuild_append_text(&text, "; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with "
                                    "'var fn next() T?!' and 'var fn close() Void!', or Iterator with 'var fn next() T?'");
     ms_check_report(body->program, body->module, stmt->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  } else if (element != MS_TY_NONE && stream_result != MS_TY_NONE) {
+    body_check_for_stream(body, stmt->pos, stream_result);
   }
   const size_t mark = body_scope_mark(body);
   const MsLocal *local = body_declare(body, stmt->u.each.name, element, MS_REF_LOCAL, false, stmt->id, stmt->pos);
