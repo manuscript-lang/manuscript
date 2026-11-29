@@ -1,11 +1,11 @@
 +++
 title = "Implementing Closeable"
-weight = 3
+weight = 2
 +++
 
 # Implementing Closeable
 
-Implement `Closeable` when your type owns a resource that must be released at scope end. Import it from `@std/core.ms` to name or implement it. Scope-end cleanup checks the identity of this standard contract; an unrelated same-named interface does not qualify.
+Implement `Closeable` when your type owns a resource that must be released at scope end. Import it from `@std/core.ms` to name or implement it. Scope-end cleanup checks the identity of this standard interface; an unrelated same-named interface does not qualify.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -21,7 +21,7 @@ For a type that satisfies `Closeable`, cleanup calls its declared operation:
 
 A value typed as the standard `Closeable` interface owns its concrete value and closes it automatically. An unrelated interface merely declaring `move fn close() Void!` does not opt into cleanup; retain a concrete owner or call its `close()` explicitly.
 
-The standard handles a caller owns are nominal types with that method, such as `FileHandle`, so a binding of one is checked and closed like your own. `ReadStream[T]` and `WriteStream[T]` are types with that `close`, so a binding of one closes at scope end. Closing a built-in descriptor write stream waits until its queued bytes are handed to the descriptor, then releases it, even if the wait fails; the failure is returned. A custom stream calls its source or sink’s `close`, which may wait. Call [`flush()`](scopes.md#close-a-resource-explicitly) before closing to handle a drain failure or observe the destination’s backpressure.
+The standard handles a caller owns are nominal types with that method, such as `FileHandle`, so a binding of one is checked and closed like your own. `ReadStream[T]` and `WriteStream[T]` are types with that `close`, so a binding of one closes at scope end. Closing a built-in descriptor write stream waits until its queued bytes are handed to the descriptor, then releases it, even if the wait fails; the failure is returned. A custom stream calls its source or sink's `close`, which may wait. Call [`flush()`](scopes.md#close-a-resource-explicitly) before closing to handle a drain failure or observe the destination's backpressure.
 
 ## Cloning a resource
 

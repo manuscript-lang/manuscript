@@ -153,9 +153,9 @@ Adding a case breaks matches without a wildcard; a wildcard absorbs it. Return c
 
 [Optional](../types/optionals.md) and [Result](../errors/results.md) are enums, but do not match them. Narrow Optionals with `if value != null { ... }` or `value or fallback`; handle Results with `?`, `if value := result { ... }`, `get_or(default)`, or `is_error()` with `err()`.
 
-## Contract type patterns
+## Interface type patterns {#contract-type-patterns}
 
-A contract view keeps its concrete receiver. `ConcreteType(receiver)` recovers it for a particular implementation, and `_ =>` handles the rest. This is not a constructor call.
+An interface value keeps its concrete receiver. `ConcreteType(receiver)` recovers it for a particular type, and `_ =>` handles the rest. This is not a constructor call.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -179,11 +179,11 @@ fn describe(shape Shape) String {
 }
 ```
 
-- The type is a local or imported nominal type or alternative with an explicit implementation of the scrutinee's exact contract.
-- Give exactly one receiver name or `_`, even for a payloadless alternative. The binding has the concrete type. Native opaque receivers fall to the wildcard.
-- Generic patterns name the full application: `Boxed[Int](value)` differs from `Boxed[String]`; an in-scope parameter may be an argument (`Boxed[T](value)`). The first arm matching the exact runtime type wins; duplicate patterns are rejected. A pattern cannot name another contract, a bare type parameter, or a single alternative case.
-- A final wildcard is required because contracts are open. It binds nothing; use the original value for generic handling.
-- The receiver is not copied, and matching adds no cleanup and catches no faults or cancellation. See [contract views](../types/contracts.md#interface-conversion).
+- The type is a local or imported nominal type or enum that satisfies the scrutinee's exact interface.
+- Give exactly one receiver name or `_`, even for a payloadless enum. The binding has the concrete type. Native opaque receivers fall to the wildcard.
+- Generic patterns name the full application: `Boxed[Int](value)` differs from `Boxed[String]`; an in-scope parameter may be an argument (`Boxed[T](value)`). The first arm matching the exact runtime type wins; duplicate patterns are rejected. A pattern cannot name another interface, a bare type parameter, or a single enum case.
+- A final wildcard is required because interfaces are open. It binds nothing; use the original value for generic handling.
+- The receiver is not copied, and matching adds no cleanup and catches no faults or cancellation. See [interface conversion](../types/contracts.md#interface-conversion).
 
 ## Matching resource references
 

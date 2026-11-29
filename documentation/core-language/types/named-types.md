@@ -303,8 +303,6 @@ Opaque controls visibility only. An opaque value can still be cloned when its fi
 
 A type owns the resources moved into its fields and closes the fields it still owns when its scope ends. Moving a field out transfers that cleanup duty to the new owner. Such a type is not clonable. See [aggregate cleanup](../cleanup/closeable.md#types-and-collections-close-what-they-hold).
 
-Use [enums](alternatives.md) for a choice among cases and `interface` for [operation contracts](contracts.md).
-
 ## Aliases
 
 `type Name = Type` gives another name to a type expression. An alias is not a new type: it and its target are interchangeable everywhere, and it has no constructor or methods of its own. Declare a `type` with fields when you need a distinct type.

@@ -7,18 +7,6 @@ weight = 15
 
 Serve HTTPS from your own certificate, call a server that uses a private authority, and warn before a certificate expires. Clients use the system's trusted roots by default, so calling a public HTTPS site needs no setup.
 
-The programs below read PEM files as text. Each one carries the same small helper:
-
-<!-- manuscript-example: {"mode":"check"} -->
-```manuscript
-import read_file from "@std/os/fs.ms"
-
-fn read_text(path String) String! {
-    bytes := read_file(path).wait()?
-    return ok_or(bytes.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))
-}
-```
-
 For a local test, create a certificate and key with `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost"`.
 
 ## Serve HTTPS
