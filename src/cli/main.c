@@ -71,7 +71,6 @@ static int dispatch(int argc, char **argv) {
     (void)fputs(ms_help_page(ms_span_of_text(argv[1])), stdout);
     return 0;
   }
-  ms_check_all_set_program(argv[0]);
   if (ms_cstr_equal(argv[1], "help")) return ms_help_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "check")) return ms_check_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "fmt")) return ms_fmt_command(argc - 2, argv + 2);
