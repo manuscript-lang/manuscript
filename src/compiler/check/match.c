@@ -98,6 +98,7 @@ static bool qualifier_matches(Body *body, const MsExpr *left, MsTy matched) {
   if (symbol == NULL || symbol->kind != MS_SYMBOL_TYPE || symbol->ty == MS_TY_NONE) {
     return false;
   }
+  body_set_ref(body, named->id, body_symbol_ref(body, symbol)); /* a use of the type, as an import or a rename sees it */
   MsTyTable *types = &body->program->types;
   if (!applied) {
     return ms_ty_row(types, symbol->ty)->id == ms_ty_row(types, matched)->id;
