@@ -491,6 +491,15 @@ accounting: the producers retain their existing nonzero-total observability
 guards, but do not emit per-operation checksums to prove equivalent results.
 The dated measurements below predate this accounting validation.
 
+### 2026-11-29 (`sort` in place of plain elements is compiled)
+
+Same machine and base as the entry below. `xs.sort(...)` called the runtime's merge sort, which calls the comparator through a pointer and checks for unwinding on every comparison; only `sorted(...)` went through `sortgen`. Now an in-place sort is the integer sort for an Int order and the generated driftsort otherwise; elements that own memory are sorted in a shadow that `msrt_list_sort_commit` copies back only when no comparator exited early (owned in-place case in [sort-shapes](sort-shapes/README.md)). Programs in the shape of `bench/perf/datastructures`, whole-process wall time in ms (min / median of 11 alternating runs) and callgrind instructions:
+
+| program | before | after |
+|---|---:|---:|
+| 1M random Ints, `xs.sort()` | 136 / 178 ms, 1,733 M | 27 / 34 ms, 91 M |
+| 300k records, `xs.sort((a, b) => a.key - b.key)` | 41 / 53 ms, 470 M | 25 / 29 ms, 145 M |
+
 ### 2026-11-29 (`sorted()` of Ints is the integer sort)
 
 Revision `109651a9` with and without the change, Release build, same 4-CPU shared VM, best of 5 rotating trials. `List[Int].sorted()` compares with `Int.compare`, which lowers to `b2i(a > b) - b2i(a < b)`; `sortgen` could not evaluate the `b2i` and `isub`, so it compiled a comparator driftsort instead of the runtime's radix sort that `a < b` already got. Callgrind on 1M random Ints: 531 M instructions before, 91 M after.
