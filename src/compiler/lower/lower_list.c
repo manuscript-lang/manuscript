@@ -106,7 +106,7 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const MirTyData *data = mir_ty_data(fn->cx->module, container);
   if (data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION && data->nargs >= 2) {
     mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-    return fn_map_index(fn, list, index, container);
+    return fn_map_index(fn, list, index, container, want);
   }
   const MirValue at = fn_expr(fn, index, LW_BORROW);
   if (at == MIR_NONE) {
