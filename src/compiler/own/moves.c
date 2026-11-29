@@ -414,13 +414,12 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     const bool mutable_owner = named && (ms_binding_list_contains(&pass->vars, root) || ms_binding_list_contains(&pass->varparams, root));
     const bool kept = named && (ms_binding_list_contains(&pass->borrowed, root) || ms_binding_list_contains(&pass->plainparams, root) ||
                                 ms_binding_list_contains(&pass->varparams, root));
-    if (assign) {
-      check_handed_on(pass, owned, true);
-    }
+    const bool narrowed = named && ms_facts_conversion(pass->facts, name->id) != NULL &&
+                          ms_facts_conversion(pass->facts, name->id)->kind == MS_CONV_NARROW;
+    if (assign) { check_handed_on(pass, owned, true); }
     check_branch_owner(pass, owned);
-    if (assign ? element || kept : named && !mutable_owner && (element || ms_binding_list_contains(&pass->borrowed, root))) {
-      check_place_handed_on(pass, owned);
-    }
+    if (assign ? element || kept || narrowed
+               : named && ((!mutable_owner && (element || ms_binding_list_contains(&pass->borrowed, root))) || narrowed)) { check_place_handed_on(pass, owned); }
   }
 }
 
