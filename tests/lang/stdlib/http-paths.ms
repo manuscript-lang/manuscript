@@ -47,7 +47,7 @@ fn stream_route(var exchange HttpExchange) Void! {
 	_written := (http_result(exchange.write(f"{exchange.path()}|{exchange.query()}"))?)
 }
 
-fn check_route(url String, expected String) Void! {
+fn check_route(url, expected String) Void! {
 	response := (
 		request(
 			method: HttpMethod.Get,
@@ -106,6 +106,24 @@ test "streaming routes validate original input and decode once" {
 		) | expect_ok?
 	)
 	(check_paths(f"http://{server.address()}")?)
+}
+
+fn echo_method(request HttpRequest) HttpResponse {
+	return HttpResponse(status: 200, body: request.method.to_string().to_bytes())
+}
+
+test "an extension method reaches the handler as a custom method" {
+	server := serve(address: "127.0.0.1:0", handler: buffered(echo_method)) | expect_ok?
+	response := (
+		request(
+			method: HttpMethod.Custom("PURGE-ALL"),
+			url: f"http://{server.address()}/",
+			options: RequestOptions(timeout: 2.seconds()),
+		) | expect_ok?
+	)
+	if response.metadata().status != 200 or response.body != "PURGE-ALL".to_bytes() {
+		return error(Error("extension method was refused"))
+	}
 }
 
 fn expect_http_error[T](outcome T!) Void! {
@@ -177,4 +195,4 @@ test "buffered and reusable clients reject URLs with an empty host" {
 	}
 }
 // expect-exit: 0
-// expect-tests: passed=4 failed=0
+// expect-tests: passed=5 failed=0

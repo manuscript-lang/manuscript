@@ -156,7 +156,7 @@ ms_library(ms_std_net runtime/std
     http_client_abi.c http_client_send.c http_engine.c http_exchange.c http_redirect.c http_url.c http_headers.c
     http_sniff.c http_sync.c http_target.c net.c net_addr.c net_ip.c ws_decode.c ws_frame.c ws_handshake.c
     ws_session.c ws_receive.c tls_cert.c tls_dn.c tls_pem.c
-  LINK ms_base ms_values ms_std_time ms_std_random ms_std_data ms_std_crypto ms_std_compress ms_sys uv llhttp curl nghttp2 zlib openssl_crypto)
+  LINK ms_base ms_values ms_std_time ms_std_random ms_std_data ms_std_crypto ms_std_compress ms_sys uv curl nghttp2 zlib openssl_crypto)
 
 # The libcrypto users compile against OpenSSL's generated headers, so they wait for its build.
 foreach(target ms_std_random ms_std_crypto ms_std_bignum ms_std_net)
