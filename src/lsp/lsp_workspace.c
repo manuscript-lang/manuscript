@@ -139,7 +139,6 @@ static void file_symbols(FileSymbols *file) {
   (void)ms_parse_partial(&arena, &names, file->source, &tree, &issues, &count);
   for (uint32_t i = 0; i < tree.ndecls; i++) {
     const MsDecl *decl = tree.decls[i];
-    if (decl->synthetic && decl->kind == MS_D_INTERFACE) continue;
     if (decl->kind == MS_D_IMPL) {
       add_methods(file, &names, decl->u.impl.methods.ptr, decl->u.impl.methods.len);
     } else if (decl->kind != MS_D_TEST) {

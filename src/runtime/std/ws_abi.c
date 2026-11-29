@@ -80,10 +80,6 @@ MsWsSession *ms_ws_connection_session(MsObj *connection, MsWsConfig *config, MsS
 
 /* ---- the natives ---- */
 
-void msstd_websocket_close(const MsObj *s) {
-  ms_ws_session_close(session_of(s));
-}
-
 MsObj *msstd_websocket_share(const MsObj *s) {
   return ms_ws_handle_new(session_of(s));
 }
@@ -96,12 +92,6 @@ void msstd_websocket_close_if_last(const MsObj *s) {
 
 void msstd_websocket_subprotocol(const MsObj *s, MsString *out) {
   *out = ms_string_from_span(ms_string_span(ms_ws_session_subprotocol(session_of(s))));
-}
-
-uint8_t msstd_websocket_ping(const MsObj *s, const MsString *data, MsString *err) {
-  MsString text = ms_string_empty();
-  const uint8_t status = ms_ws_session_ping(session_of(s), ms_string_span(data), &text);
-  return ms_fail_finish_with(status, &text, err);
 }
 
 uint8_t msstd_websocket_ping_bytes(const MsObj *s, const MsBytes *data, MsString *err) {

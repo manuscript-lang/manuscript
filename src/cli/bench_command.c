@@ -21,7 +21,7 @@
 #include "cli/test_records.h"
 #include "cli/watch.h"
 
-enum { STATUS_FAILED = 1, STATUS_USAGE = 2, STATUS_NOT_IMPLEMENTED = 70, DEFAULT_BENCH_TIMEOUT_MS = 600000, NANOS_PER_MS = 1000000 };
+enum { STATUS_FAILED = 1, STATUS_USAGE = 2, DEFAULT_BENCH_TIMEOUT_MS = 600000, NANOS_PER_MS = 1000000 };
 
 /* The counters a baseline compares: work done, not time, so a loaded machine does not flake. */
 static const char *const WORK_COUNTERS[] = {"mir_ops",   "allocations",  "allocated_bytes",   "list_copies",

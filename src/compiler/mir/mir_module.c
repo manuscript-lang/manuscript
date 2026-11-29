@@ -43,13 +43,8 @@ void mir_module_free(MirModule *module) {
   mir_list_const_list_free(&module->list_consts);
   mir_int64list_free(&module->list_const_values);
   mir_extern_list_free(&module->externs);
-  mir_global_list_free(&module->globals);
   mir_idlist_free(&module->by_func);
   mir_idlist_free(&module->by_type);
-  mir_idlist_free(&module->by_alt);
-  mir_idlist_free(&module->by_iface);
-  mir_idlist_free(&module->by_vtable);
-  mir_idlist_free(&module->by_global);
   mir_idlist_free(&module->by_extern);
   mir_tydata_list_free(&module->types.kinds);
   ms_names_free(&module->types.keys);
@@ -129,23 +124,17 @@ uint32_t mir_add_type(MirModule *module, MsName name) {
 
 uint32_t mir_add_alt(MirModule *module, MsName name) {
   mir_alt_def_list_push(&module->alts, (MirAltDef){.name = name});
-  const uint32_t id = (uint32_t)(module->alts.len - 1);
-  index_add(&module->by_alt, name, id);
-  return id;
+  return (uint32_t)(module->alts.len - 1);
 }
 
 uint32_t mir_add_iface(MirModule *module, MsName name) {
   mir_iface_def_list_push(&module->ifaces, (MirIfaceDef){.name = name});
-  const uint32_t id = (uint32_t)(module->ifaces.len - 1);
-  index_add(&module->by_iface, name, id);
-  return id;
+  return (uint32_t)(module->ifaces.len - 1);
 }
 
 uint32_t mir_add_vtable(MirModule *module, const MirVtable *vtable) {
   mir_vtable_list_push(&module->vtables, *vtable);
-  const uint32_t id = (uint32_t)(module->vtables.len - 1);
-  index_add(&module->by_vtable, vtable->name, id);
-  return id;
+  return (uint32_t)(module->vtables.len - 1);
 }
 
 uint32_t mir_add_extern(MirModule *module, const MirExtern *external) {

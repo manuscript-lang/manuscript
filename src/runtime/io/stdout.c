@@ -120,7 +120,6 @@ void msrt_io_write_bytes_stderr(const MsList *bytes) {
   ms_sys_stderr_write(ms_span_of(bytes->ptr, bytes->len));
 }
 
-void msrt_io_flush(void) { ms_stdout_flush(); }
 
 int64_t msrt_test_capture_new(void) {
   const uint64_t id = atomic_fetch_add_explicit(&next_capture, 1, memory_order_relaxed);

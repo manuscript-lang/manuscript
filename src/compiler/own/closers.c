@@ -17,7 +17,6 @@ typedef struct Closers {
   size_t first;        /* the first closer of the callable being walked */
   uint32_t lambdas;    /* lambdas open around the node being visited */
   uint32_t escaping;   /* of those, the lambdas that outlive the statement: they take what they capture */
-  MsNode receiver;     /* the receiver name of the call being visited */
   MsBindingList own;   /* parameters of the lambdas visited: used in their body they are not captures */
 } Closers;
 
@@ -36,12 +35,9 @@ static const MsMethodEntry *close_method(Closers *pass, MsTy ty) {
   return entry;
 }
 
-static uint16_t flags_of(const Closers *pass, const MsMethodEntry *entry) {
-  const MsTyTable *types = &pass->program->types;
-  const MsTy result = ms_ty_result(types, entry->ty);
-  return (uint16_t)((ms_ty_is(types, result, MS_BUILTIN_Result) ? MS_CLOSER_FALLIBLE : 0) |
-                   (entry->source->consuming ? MS_CLOSER_CONSUMES : 0) |
-                   (entry->source->mutating ? MS_CLOSER_WRITES_BACK : 0));
+static uint16_t flags_of(const MsMethodEntry *entry) {
+  return (uint16_t)((entry->source->consuming ? MS_CLOSER_CONSUMES : 0) |
+                    (entry->source->mutating ? MS_CLOSER_WRITES_BACK : 0));
 }
 
 bool ms_own_closer_of(MsCheckProgram *program, MsTy ty, MsCloser *out) {
@@ -51,7 +47,7 @@ bool ms_own_closer_of(MsCheckProgram *program, MsTy ty, MsCloser *out) {
   }
   if (ms_ty_kind(&program->types, ty) == MS_TY_CONTRACT) {
     /* An interface value closes through its own `close` operation, which takes it. */
-    *out = (MsCloser){.flags = MS_CLOSER_IFACE | MS_CLOSER_CONSUMES | MS_CLOSER_FALLIBLE};
+    *out = (MsCloser){.flags = MS_CLOSER_CONSUMES};
     return ms_check_closeable(program, ty);
   }
   if (!ms_check_closeable(program, ty)) {
@@ -63,7 +59,7 @@ bool ms_own_closer_of(MsCheckProgram *program, MsTy ty, MsCloser *out) {
   if (entry == NULL) {
     return false;
   }
-  *out = (MsCloser){.method = {entry->module, entry->source->id}, .flags = flags_of(&pass, entry)};
+  *out = (MsCloser){.method = {entry->module, entry->source->id}, .flags = flags_of(entry)};
   return true;
 }
 
@@ -460,11 +456,6 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   if (expr->kind == MS_E_CALL) {
     visit_call_changes(pass, expr);
     flag_taken_by(pass, expr);
-    pass->receiver = expr->u.call.callee->kind == MS_E_MEMBER ? expr->u.call.callee->u.member.left->id : 0;
-  }
-  if (expr->kind == MS_E_CALL && expr->u.call.args.len == 0 && expr->u.call.callee->kind == MS_E_MEMBER &&
-      expr->u.call.callee->u.member.name == pass->close && expr->u.call.callee->u.member.left->kind == MS_E_NAME) {
-    flag(pass, ms_facts_ref(pass->facts, expr->u.call.callee->u.member.left->id), MS_CLOSER_EXPLICIT);
   }
   if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY && expr->u.bin.left->kind == MS_E_NAME &&
       ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE) { /* `r?` moves the payload out of the Result `r` */
@@ -501,7 +492,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     /* A method value that leaves its maker carries its receiver along: the whole binding moves into the closure. */
     const bool method_value = member != NULL && (member->kind == MS_REF_METHOD || member->kind == MS_REF_NATIVE) &&
                               expr->u.member.left->kind == MS_E_NAME;
-    flag(pass, ref, method_value ? MS_CLOSER_MOVED : expr->kind != MS_E_NAME ? MS_CLOSER_PARTIAL : expr->id == pass->receiver ? MS_CLOSER_MOVED | MS_CLOSER_RECEIVER : MS_CLOSER_MOVED);
+    flag(pass, ref, method_value || expr->kind == MS_E_NAME ? MS_CLOSER_MOVED : MS_CLOSER_PARTIAL);
   }
 }
 

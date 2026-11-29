@@ -104,8 +104,6 @@ MS_NORETURN static void finish_process(int status) {
   ms_sys_exit_now(status);
 }
 
-void msrt_process_exit(int64_t code) { finish_process((int)code); }
-
 /* Reports a stop that cleanup did not survive, on standard error and in the fault record. */
 MS_NORETURN static void end_incomplete(const char *message) {
   const MsSpan text = ms_span_of_text(message);
@@ -198,12 +196,11 @@ static void report_overflow(uintptr_t address) {
 static const MsPollOps poll_ops = {.watch = poll_watch, .unwatch = poll_unwatch, .forget = poll_forget, .wait = poll_wait};
 
 /* Opens the calling thread's reactor and says how to poll and wake it. False when the reactor cannot open. */
-MS_NODISCARD static bool open_poller(bool is_main, MsPollOps *poll, MsWakeFn *wake, void **wake_argument) {
+MS_NODISCARD static bool open_poller(MsPollOps *poll, MsWakeFn *wake, void **wake_argument) {
   MsIoReactor *reactor = NULL;
-  if (!ms_io_open(is_main, &reactor)) {
+  if (!ms_io_open(&reactor)) {
     return false;
   }
-  ms_io_set_completion_sink(ms_sched_post_completion);
   *poll = poll_ops;
   *wake = wake_reactor;
   *wake_argument = reactor;
@@ -240,10 +237,10 @@ int64_t msrt_runtime_limit(void) { return ms_workers_limit(); }
 static bool worker_setup(MsPollOps *poll, MsWakeFn *wake, void **wake_argument) {
   ms_profile_exclude_thread();
   (void)ms_sys_fault_handler_install(report_overflow);
-  return open_poller(false, poll, wake, wake_argument);
+  return open_poller(poll, wake, wake_argument);
 }
 
-static void worker_finish(void) { ms_io_close(false); }
+static void worker_finish(void) { ms_io_close(); }
 
 /* Starts the worker isolates' configuration: the limit is the core count unless MS_THREADS says otherwise. */
 static void configure_workers(void) {
@@ -260,7 +257,7 @@ MS_NODISCARD static bool open_scheduler(void) {
   MsPollOps poll = {0};
   MsWakeFn wake = NULL;
   void *wake_argument = NULL;
-  if (!open_poller(true, &poll, &wake, &wake_argument)) {
+  if (!open_poller(&poll, &wake, &wake_argument)) {
     return false;
   }
   const MsSchedHooks hooks = scheduler_hooks();
@@ -321,7 +318,7 @@ static void runtime_thread(void *argument) {
   ms_io_stop_end();
   ms_sched_clear_stop_target();
   ms_sched_teardown();
-  ms_io_close(true);
+  ms_io_close();
   ms_stdout_release();
 #ifdef MS_STATS
   ms_alloc_counts(&main_allocations, &main_alloc_bytes);

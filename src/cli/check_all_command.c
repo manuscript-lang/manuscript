@@ -190,7 +190,7 @@ static MsSpan number_member(const MsJson *object, const char *key) {
 
 /* One printed finding, capped at the limit with a "... N more" line. */
 typedef struct Printer {
-  size_t printed, total;
+  size_t total;
 } Printer;
 
 static void print_finding(Printer *printer, const MsStrBuild *line) {

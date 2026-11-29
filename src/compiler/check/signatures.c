@@ -135,7 +135,7 @@ static void resolve_interface(Resolver *resolver, MsDef *def, const MsDecl *decl
       }
     }
     const MsTy ty = resolver_function(resolver, method->func.params, method->func.result);
-    if (!decl->synthetic && self_misplaced(resolver->program, &method->func)) {
+    if (self_misplaced(resolver->program, &method->func)) {
       ms_check_report(resolver->program, resolver->module, method->pos, MS_CHECK_TYPE,
                       ms_string_from_span(ms_span_of_text("Self can only be a whole parameter or result type of an interface operation; write 'other: Self', not 'List[Self]'")));
     }

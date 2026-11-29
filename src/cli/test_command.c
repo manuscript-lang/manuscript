@@ -1,6 +1,5 @@
 /* Owns `ms test` (test_command.h): reads and validates the arguments, checks each input with its test files, builds
- * the test executable, plans which tests run and prints their results. Not yet ported: --watch, `--match`/`--exclude` (they need a regular-expression engine the
- * driver does not have), several test files in one executable, fault records and benches. */
+ * the test executable, plans which tests run and prints their results. */
 #include "cli/test_command.h"
 
 #include <stdio.h>
@@ -18,7 +17,7 @@
 #include "cli/test_run.h"
 #include "cli/watch.h"
 
-enum { STATUS_FAILED = 1, STATUS_USAGE = 2, STATUS_NOT_IMPLEMENTED = 70 };
+enum { STATUS_FAILED = 1, STATUS_USAGE = 2 };
 
 typedef TestPlan Plan;
 

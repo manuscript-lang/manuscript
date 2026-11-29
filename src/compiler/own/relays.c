@@ -113,7 +113,6 @@ static void scan_expr(void *ctx, const MsExpr *expr) {
   const MsCall *call = expr->kind == MS_E_CALL ? ms_facts_call(scan->facts, expr->id) : NULL;
   if (call != NULL && call->callee.kind == MS_REF_CASE && call->arg_count == 1 && expr->u.call.args.len == 1 &&
       is_result_value(scan, expr) && is_unmoved_place(scan, expr->u.call.args.ptr[0].value) &&
-      ms_ty_is(&scan->program->types, ms_facts_type(scan->facts, expr->id), MS_BUILTIN_Result) &&
       call->callee.index != 0) {
     scan->found = true; /* `error(cause)` of a part an argument holds */
   }

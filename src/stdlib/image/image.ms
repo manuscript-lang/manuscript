@@ -393,7 +393,7 @@ export type JpegOptions {
 	// Chroma resolution for color images; gray images ignore it.
 	chroma Chroma = Chroma.Quarter
 	// MCUs (minimum coded units, the blocks the encoder processes together) between
-	// restart markers, 0 through 65535, or 0 for null. Markers let readers recover from
+	// restart markers, 0 through 65535, or 0 for none. Markers let readers recover from
 	// damage.
 	restart_interval Int = 0
 }

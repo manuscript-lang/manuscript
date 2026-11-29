@@ -29,23 +29,6 @@ static bool in_baseline(const Lint *lint, const char *path) {
   return found;
 }
 
-static void check_workflow(Lint *lint, const char *path) {
-  char full[LINT_PATH_LENGTH];
-  (void)snprintf(full, sizeof full, "%s/%s", lint->root, path);
-  FILE *file = fopen(full, "r");
-  if (file == NULL) return;
-  char line[LINE_LENGTH];
-  size_t line_number = 0;
-  while (fgets(line, sizeof line, file) != NULL) {
-    line_number++;
-    lint_text_chomp(line);
-    if (lint_text_ends_with(line, "run: |") || lint_text_ends_with(line, "run: >")) {
-      lint_report(lint, path, line_number, "workflow-step", "a step is one line: call cmake, ctest or ms run");
-    }
-  }
-  (void)fclose(file);
-}
-
 /* A path macOS and Windows can both create: printable ASCII, none of the characters Windows
  * rejects, no component ending in a dot or space, and no reserved device name (CON, NUL, COM1...). */
 static bool bad_path_byte(unsigned char value) {
@@ -102,8 +85,5 @@ void lint_check_repo_file(Lint *lint, const char *path) {
   bool vendored = lint_text_starts_with(path, "src/third_party/") || lint_text_starts_with(path, "tests/");
   if (is_script(path) && !vendored && !in_baseline(lint, path)) {
     lint_report(lint, path, 0, "new-script", "no new Python, shell or batch scripts; use CMake or Manuscript");
-  }
-  if (lint_text_starts_with(path, ".github/workflows/c-") && lint_text_ends_with(path, ".yml")) {
-    check_workflow(lint, path);
   }
 }

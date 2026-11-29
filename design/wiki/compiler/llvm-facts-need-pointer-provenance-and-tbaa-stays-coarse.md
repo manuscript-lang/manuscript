@@ -17,5 +17,5 @@ TBAA has few classes: scalar list elements, list/string header elements, and who
 - Line count does not predict compile time (a 19k-line MIR yaml program: 183k LLVM lines, 122k without vectorize, same 2.9 s build). Judge a stage by time.
 
 Apply when: adding facts to the LLVM emitter.
-Evidence: [direct emission proposal](../../proposals/mir-to-llvm-direct.md), [LLVM backend](../../proposals/llvm-backend.md), `src/compiler/emit/README.md`, `tools/llvm-direct-check.ms`.
+Evidence: [direct emission proposal](../../proposals/mir-to-llvm-direct.md), [LLVM backend](../../proposals/llvm-backend.md), `src/compiler/emit/README.md`.
 Verify: `make conform-release` (run and test phases under Release) and a `bench/perf` before/after.

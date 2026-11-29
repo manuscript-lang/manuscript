@@ -102,14 +102,6 @@ double msstd_math_round(double v) {
   return rounded == 0.0 ? copysign(0.0, v) : rounded;
 }
 
-/* -1, 0 or 1, keeping signed zero and NaN. */
-double msstd_math_sign(double v) {
-  if (isnan(v) || v == 0.0) {
-    return v;
-  }
-  return v > 0.0 ? 1.0 : -1.0;
-}
-
 /* ---- functions of two or three Floats ---- */
 
 double msstd_math_atan2(double y, double x) {

@@ -47,16 +47,6 @@ static inline void ms_list_push(MsList *list, size_t element_size, const void *e
 /* Frees the buffer of an owning list and leaves it empty; a view just becomes empty. */
 void ms_list_free(MsList *list);
 
-/* The address of element `index`; false when out of range. */
-MS_NODISCARD MS_NONNULL static inline bool ms_list_at(const MsList *list, size_t element_size, size_t index,
-                                                      void **out) {
-  if (index >= list->len) {
-    return false;
-  }
-  *out = list->ptr + index * element_size;
-  return true;
-}
-
 /* A typed growable array. `Name` is the struct, `prefix` the function prefix, `T` the element type:
  *   MS_LIST_DEFINE(TokenList, token_list, Token)
  * defines token_list_push, _pop, _get, _at, _last, _clear, _truncate, _reserve, _free, _span. `_at` is

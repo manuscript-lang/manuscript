@@ -65,7 +65,7 @@ type JwtHeader {
 Creates a signed token from `claims`, a record or `JsonValue` object such as `Session(sub: "42", exp: 1900000000)`.
 The result is the compact `header.claims.signature` form, ready for an `Authorization: Bearer` header or a cookie.
 `key` is the secret for the HMAC algorithms and the private key for the others, in the form `JwtAlgorithm` describes.
-Registered claims (`exp`, `iat`, `iss`, `aud`) are ordinary fields; the library adds null, so set `exp` yourself.
+Registered claims (`exp`, `iat`, `iss`, `aud`) are ordinary fields; the library adds none, so set `exp` yourself.
 A key that does not suit the algorithm, or claims that cannot be encoded as JSON (a `NumberValue` whose text is not a JSON number, say), return an `Error` with kind `EINVAL`; the message says which.
 
 <!-- manuscript-example: {"mode":"fragment","given":["secret Bytes"]} -->

@@ -42,8 +42,6 @@ typedef struct ClModule {
     cl_data data;
   } *runtime;
   uint32_t nruntime, cap_runtime;
-  const uint32_t *scope_base; /* per function: module-wide index of its first scope */
-  uint32_t total_scopes;
 } ClModule;
 
 /* The fault functions the lowering itself calls; each takes the listed number of i64 arguments. */

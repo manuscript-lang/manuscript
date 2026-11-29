@@ -93,7 +93,7 @@ void ms_isolate_look_begin(void);
 void ms_isolate_look_end(void);
 bool ms_isolate_any_looking(void);
 
-/* Posts `value` to a token of another isolate (or this one): the program-ABI msrt_token_post_remote. */
+/* Posts `value` to a token of another isolate (or this one). */
 void ms_token_post_remote(uint64_t token, uint64_t value);
 
 #endif

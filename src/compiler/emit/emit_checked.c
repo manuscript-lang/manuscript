@@ -382,7 +382,6 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool
   case MOP_F2IOpt:
     opt_convert(cx, inst);
     return true;
-  case MOP_StackLow:
   case MOP_StackNear:
     stack_check(cx, inst);
     return true;

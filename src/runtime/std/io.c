@@ -38,10 +38,6 @@ uint8_t msstd_io_write_bytes(MsObj *handle, const MsBytes *data, MsString *err) 
   return write_to(handle, ms_bytes_span(data), err);
 }
 
-uint8_t msstd_io_write(MsObj *handle, const MsString *data, MsString *err) {
-  return write_to(handle, ms_string_span(data), err);
-}
-
 uint8_t msstd_io_close(MsObj *handle, MsString *err) {
   MsFail fail = ms_fail_new();
   (void)ms_stream_close((MsStream *)handle, &fail);

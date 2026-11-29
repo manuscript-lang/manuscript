@@ -135,10 +135,6 @@ static void emit_switch(EmitCx *cx, const MirTerm *term, uint32_t from) {
 
 static bool emit_fault_term(EmitCx *cx, const MirTerm *term) {
   MsStrBuild *out = cx->out;
-  if (term->fault == MF_UNREACHABLE) {
-    ms_strbuild_append_text(out, "  unreachable\n");
-    return true;
-  }
   for (size_t index = 0; index < MS_COUNT_OF(fault_calls); index++) {
     if (fault_calls[index].kind != term->fault) {
       continue;

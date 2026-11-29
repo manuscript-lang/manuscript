@@ -17,7 +17,7 @@ export type SseEvent {
 	// never set one.
 	id String?
 	// The latest valid `retry:` reconnection time in milliseconds sent up to this
-	// event, or null if the stream sent null.
+	// event, or null if the stream sent none.
 	retry Int?
 }
 
@@ -55,7 +55,7 @@ type Decoder {
 	data List[String]
 	// Internal: True after `finish`.
 	closed Bool
-	// The latest valid `retry:` value in milliseconds, or null if the stream sent null.
+	// The latest valid `retry:` value in milliseconds, or null if the stream sent none.
 	retry_ms Int?
 	// Internal: the last event ID, which persists across events.
 	last_id String?

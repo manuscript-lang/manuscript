@@ -39,10 +39,6 @@ typedef struct MsCalendar {
 
 /* ms-sig: msstd_time_duration_add(left: i64, other: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_add(int64_t left, int64_t other);
-/* ms-sig: msstd_time_duration_plus(left: i64, right: i64) -> i64 @domain=time */
-int64_t msstd_time_duration_plus(int64_t left, int64_t right);
-/* ms-sig: msstd_time_duration_minus(left: i64, right: i64) -> i64 @domain=time */
-int64_t msstd_time_duration_minus(int64_t left, int64_t right);
 /* ms-sig: msstd_time_duration_subtract(left: i64, other: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_subtract(int64_t left, int64_t other);
 /* ms-sig: msstd_time_duration_multiply(value: i64, factor: i64) -> i64 @domain=time */
@@ -53,8 +49,6 @@ int64_t msstd_time_duration_divide(int64_t value, int64_t divisor);
 int64_t msstd_time_duration_negate(int64_t value);
 /* ms-sig: msstd_time_duration_abs(value: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_abs(int64_t value);
-/* ms-sig: msstd_time_duration_compare(left: i64, other: i64) -> i64 @domain=time */
-int64_t msstd_time_duration_compare(int64_t left, int64_t other);
 /* ms-sig: msstd_time_duration_to_microseconds(value: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_to_microseconds(int64_t value);
 /* ms-sig: msstd_time_duration_to_milliseconds(value: i64) -> i64 @domain=time */
@@ -68,14 +62,10 @@ double msstd_time_duration_to_hours(int64_t value);
 
 /* ms-sig: msstd_time_instant_shift(value: *const Instant, duration: i64, out: *mut Instant) @domain=time */
 void msstd_time_instant_shift(const MsInstant *value, int64_t duration, MsInstant *out);
-/* ms-sig: msstd_time_instant_unshift(value: *const Instant, duration: i64, out: *mut Instant) @domain=time */
-void msstd_time_instant_unshift(const MsInstant *value, int64_t duration, MsInstant *out);
 /* ms-sig: msstd_time_instant_difference(left: *const Instant, other: *const Instant) -> i64 @domain=time */
 int64_t msstd_time_instant_difference(const MsInstant *left, const MsInstant *other);
 /* ms-sig: msstd_time_instant_compare(left: *const Instant, other: *const Instant) -> i64 @domain=time */
 int64_t msstd_time_instant_compare(const MsInstant *left, const MsInstant *other);
-/* ms-sig: msstd_time_instant_equal(left: *const Instant, other: *const Instant) -> u8 @domain=time */
-uint8_t msstd_time_instant_equal(const MsInstant *left, const MsInstant *other);
 /* ms-sig: msstd_time_clock_now(out: *mut Instant) @domain=time */
 void msstd_time_clock_now(MsInstant *out);
 /* ms-sig: msstd_time_wall_clock_now(out: *mut Timestamp) @domain=time */
@@ -106,7 +96,5 @@ void msstd_time_system_zone(MsString *out);
 uint8_t msstd_time_system_zone_file(MsList *out);
 /* ms-sig: msstd_time_zone_data(name: *const StrVal, out: *mut VecVal) @domain=time */
 void msstd_time_zone_data(const MsString *name, MsList *out);
-/* ms-sig: msstd_time_error_message(status: u8, out: *mut StrVal) @domain=time */
-void msstd_time_error_message(uint8_t status, MsString *out);
 
 #endif

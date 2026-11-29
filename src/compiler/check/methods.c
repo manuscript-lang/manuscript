@@ -110,7 +110,7 @@ static bool receiver_reported(const MsCheckProgram *program, uint32_t module, co
   const MsModule *tree = program->modules.ptr[module].tree;
   for (uint32_t index = 0; index < tree->ndecls && tree->decls[index] != impl; index++) {
     const MsDecl *earlier = tree->decls[index];
-    if (earlier->kind == MS_D_IMPL && earlier->u.impl.contract == NULL && earlier->u.impl.receiver->name == name) {
+    if (earlier->kind == MS_D_IMPL && earlier->u.impl.receiver->name == name) {
       return true;
     }
   }
@@ -605,7 +605,7 @@ void ms_check_methods(MsCheckProgram *program, uint32_t module) {
   resolver_init(&context.resolver, program, module);
   const MsModule *tree = program->modules.ptr[module].tree;
   for (uint32_t index = 0; index < tree->ndecls; index++) {
-    if (ms_decl_is_inherent_impl(tree->decls[index])) {
+    if (tree->decls[index]->kind == MS_D_IMPL) {
       add_block(&context, tree->decls[index]);
     }
   }

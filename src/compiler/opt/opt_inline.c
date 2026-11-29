@@ -225,22 +225,6 @@ static bool *il_cycle_breakers(MsArena *arena, const OptInlineGraph *g, uint32_t
 
 /* ---- editing helpers ---- */
 
-bool opt_inline_cancel_mismatch(const MirFunc *caller, const MirFunc *callee) {
-  if (caller->explicit_cancel == callee->explicit_cancel) {
-    return false;
-  }
-  for (uint32_t b = 0; b < callee->blocks.len; b++) {
-    for (uint32_t i = 0; i < callee->blocks.ptr[b].insts.len; i++) {
-      const uint8_t op = callee->blocks.ptr[b].insts.ptr[i].op;
-      if (op == MOP_Call || op == MOP_CallInd || op == MOP_CallMethod ||
-        op == MOP_CallRt) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 static MirValue *il_copy_args(MirModule *m, const MirValue *args, uint32_t n) {
   MirValue *out = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, (size_t)n + 1);
   if (n > 0) {
@@ -559,8 +543,7 @@ static bool il_choose(IlRun *r, uint32_t bi, const MirInst *inst) {
   }
   /* A callee on a cycle inlines once its check is gone: every cycle through it still passes a
    * checked function, which never inlines. */
-  if (gi == r->fi || (r->cyc[gi] && il_has_check(callee)) || callee->kind != MFK_NORMAL ||
-    opt_inline_cancel_mismatch(&m->funcs.ptr[r->fi], callee)) {
+  if (gi == r->fi || (r->cyc[gi] && il_has_check(callee)) || callee->kind != MFK_NORMAL) {
     return false;
   }
   const uint32_t size = mir_inst_count(callee);

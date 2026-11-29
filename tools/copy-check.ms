@@ -8,7 +8,7 @@
 // ms that builds the programs (default .artifacts/build/ci/src/cli/ms). Usage: ms run
 // tools/copy-check.ms [-- files]
 import (
-	arguments, change_directory, working_directory from "@std/os/env.ms",
+	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file, temporary from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
 	seconds from "@std/time.ms",
@@ -40,7 +40,6 @@ fn main() Int {
 	binary := f"{scratch.path()}/program"
 	var env = Map[String, String]()
 	env.add("MS_COPY_PROBE", "1")
-	env.add("MS_CACHE", "off")
 
 	var swept = 0
 	var total = 0
@@ -82,7 +81,6 @@ fn main() Int {
 		}
 	}
 
-	void change_directory(root).get()
 	print(f"swept {swept} programs, {total} object copies in {failing}")
 
 	if swept == 0 {

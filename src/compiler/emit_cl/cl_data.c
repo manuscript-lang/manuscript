@@ -126,17 +126,6 @@ static bool string_literal(ClCx *cx, const MirInst *inst) {
   return true;
 }
 
-static bool global(ClCx *cx, const MirInst *inst) {
-  if (cx->mod->data == NULL) {
-    cx->why = "no static data";
-    return false;
-  }
-  const cl_val base = cl_data_addr(cx->fb, cx->mod->syms[cx->mod->data->globals.ptr[inst->imm.a]]);
-  const bool get = inst->op == MOP_GlobalGet;
-  clx_leaves_at(cx, get ? inst->res : inst->args[0], base, get);
-  return true;
-}
-
 bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
@@ -146,9 +135,6 @@ bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return shape_table(cx, inst);
   case MOP_StrLit:
     return string_literal(cx, inst);
-  case MOP_GlobalGet:
-  case MOP_GlobalSet:
-    return global(cx, inst);
   default:
     *handled = false;
     return true;

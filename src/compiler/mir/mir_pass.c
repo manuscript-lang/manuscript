@@ -126,8 +126,6 @@ MirFunc mir_func_stand_in(MirModule *module, const MirFunc *func) {
   mir_func_init(module, &stand_in, MS_NAME_EMPTY, func->params, func->nparams, func->ret);
   stand_in.ret_borrowed = func->ret_borrowed;
   stand_in.ret_view = func->ret_view;
-  stand_in.noalias = func->noalias;
-  stand_in.nnoalias = func->nnoalias;
   return stand_in;
 }
 

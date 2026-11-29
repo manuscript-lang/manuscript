@@ -426,7 +426,7 @@ static bool unmatchable(const Body *body, MsTy ty) {
   if (ty == MS_TY_NONE || ms_ty_has_variable(types, ty) || ms_ty_is(types, ty, MS_BUILTIN_Never)) {
     return false;
   }
-  if (kind == MS_TY_ALTERNATIVE || kind == MS_TY_CONTRACT || kind == MS_TY_INVALID || kind == MS_TY_INFERRED) {
+  if (kind == MS_TY_ALTERNATIVE || kind == MS_TY_CONTRACT || kind == MS_TY_INVALID) {
     return false;
   }
   return !ms_ty_is(types, ty, MS_BUILTIN_Int) && !ms_ty_is(types, ty, MS_BUILTIN_String) &&

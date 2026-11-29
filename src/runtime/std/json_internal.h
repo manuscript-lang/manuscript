@@ -86,13 +86,4 @@ void json_explain(MsSpan text, JsonStop stop, MsString *out);
 /* Whether `text` is exactly one JSON number. */
 bool json_number_valid(MsSpan text);
 
-/* ---- the writer ---- */
-
-typedef struct JsonWriter JsonWriter;
-
-void json_writer_item(JsonWriter *writer);
-void json_writer_key(JsonWriter *writer, MsSpan name);
-void json_writer_begin(JsonWriter *writer, bool is_array);
-void json_writer_end(JsonWriter *writer, bool is_array);
-
 #endif

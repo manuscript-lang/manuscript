@@ -125,7 +125,8 @@ MsTy body_expr(Body *body, const MsExpr *expr, MsTy expected);
 /* Whether the body's module reports diagnostics: the program's own modules, and the bundled standard modules when
  * the program asks for them to be checked too. */
 static inline bool body_reports(const Body *body) {
-  return ms_check_is_user_module(body->program, body->module) || body->program->check_std;
+  (void)body;
+  return true;
 }
 /* The type of a standard prelude or imported function, constant or type, when `name` denotes one. */
 const MsSymbol *body_find_symbol(const Body *body, MsName name);

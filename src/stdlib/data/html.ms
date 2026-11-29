@@ -263,7 +263,7 @@ type Parser {
 	ans List[String] = []
 	// Open elements. For each entry, `oe_p` and `oe_stop` hold the index plus one of
 	// the nearest open `p` and of the nearest button-scope boundary at or below that
-	// entry (0 for null), so "is a `p` open in button scope" needs no stack walk.
+	// entry (0 for none), so "is a `p` open in button scope" needs no stack walk.
 	oe List[Int] = []
 	oe_p List[Int] = []
 	oe_stop List[Int] = []
@@ -1539,7 +1539,7 @@ fn var Parser.parse_generic_raw_text_element() Void {
 }
 
 // Pops elements whose end tags are implied, stopping before an element with atom
-// `skip_atom` (-1 for null).
+// `skip_atom` (-1 for none).
 fn var Parser.generate_implied_end_tags(skip_atom Int) Void {
 	var i = self.oe.length()
 
@@ -1649,7 +1649,7 @@ fn var Parser.append_doc_comment() Void {
 	self.append_child(1, n)
 }
 
-// Copies the current token's attributes onto node `id`, which has null yet.
+// Copies the current token's attributes onto node `id`, which has none yet.
 fn var Parser.set_token_attributes(id Int) Void {
 	self.attr_start[id] = self.akey.length()
 
@@ -1922,14 +1922,6 @@ fn var Parser.copy_attributes(dst Int) Void {
 fn Parser.tok_attr_is_hidden_input() Bool {
 	for i in 0..self.tok_n {
 		if self.tok_keys[i] == "type" and ascii_equal_fold(self.tok_vals[i], "hidden") { return true }
-	}
-	return false
-}
-
-// Whether an attribute named `key` is in the current token.
-fn Parser.tok_has_attr(key String) Bool {
-	for i in 0..self.tok_n {
-		if self.tok_keys[i] == key { return true }
 	}
 	return false
 }
@@ -4188,104 +4180,53 @@ fn valid_boundary(b Bytes, pos Int) Bool {
 A_A := 1
 A_ADDRESS := 8
 A_ANNOTATION_XML := 15
-A_APPLET := 16
-A_AREA := 17
-A_ARTICLE := 18
-A_ASIDE := 20
-A_B := 26
 A_BASE := 27
 A_BASEFONT := 28
 A_BGSOUND := 31
-A_BIG := 32
-A_BLOCKQUOTE := 34
 A_BODY := 35
 A_BR := 36
 A_BUTTON := 37
 A_CAPTION := 39
-A_CENTER := 40
-A_CODE := 46
 A_COL := 47
 A_COLGROUP := 48
 A_DD := 62
-A_DESC := 66
-A_DETAILS := 67
-A_DIALOG := 69
-A_DIR := 70
 A_DIV := 73
-A_DL := 74
 A_DT := 78
-A_EM := 79
-A_EMBED := 80
-A_FIELDSET := 83
-A_FIGCAPTION := 84
-A_FIGURE := 85
 A_FONT := 86
-A_FOOTER := 87
 A_FOREIGNOBJECT := 89
 A_FORM := 91
 A_FRAME := 97
 A_FRAMESET := 98
 A_H1 := 99
-A_H2 := 100
-A_H3 := 101
-A_H4 := 102
-A_H5 := 103
 A_H6 := 104
 A_HEAD := 105
-A_HEADER := 106
-A_HGROUP := 109
-A_HR := 112
 A_HTML := 115
-A_I := 117
 A_IFRAME := 120
-A_IMAGE := 121
 A_IMG := 122
 A_INPUT := 123
 A_KEYGEN := 136
 A_LI := 142
 A_LINK := 143
 A_LISTING := 145
-A_MAIN := 148
 A_MALIGNMARK := 149
-A_MARQUEE := 153
 A_MATH := 154
-A_MENU := 159
 A_META := 161
 A_MGLYPH := 164
-A_MI := 165
-A_MN := 168
-A_MO := 169
-A_MS := 170
-A_MTEXT := 171
-A_NAV := 175
 A_NOBR := 176
 A_NOEMBED := 177
 A_NOFRAMES := 178
 A_NOSCRIPT := 181
-A_OBJECT := 183
 A_OL := 184
 A_OPTGROUP := 272
 A_OPTION := 274
 A_P := 276
-A_PARAM := 277
 A_PLAINTEXT := 282
 A_PRE := 285
-A_RB := 292
-A_RP := 300
-A_RT := 301
 A_RTC := 302
 A_RUBY := 303
-A_S := 304
 A_SCRIPT := 309
-A_SEARCH := 311
-A_SECTION := 312
 A_SELECT := 313
-A_SMALL := 319
-A_SOURCE := 322
-A_STRIKE := 332
-A_STRONG := 333
 A_STYLE := 334
-A_SUMMARY := 336
 A_SVG := 338
 A_TABLE := 341
 A_TBODY := 343
@@ -4297,11 +4238,7 @@ A_TH := 348
 A_THEAD := 349
 A_TITLE := 351
 A_TR := 352
-A_TRACK := 353
-A_TT := 355
-A_U := 358
 A_UL := 359
-A_WBR := 365
 A_XMP := 369
 
 // Atom for a lower-case name packed as length then up to six bytes, or 0.
@@ -5307,7 +5244,7 @@ fn is_end_ok_in_body(atom Int) Bool {
 	}
 }
 
-// In-body start-tag rule for an atom, as one of the `S_*` constants (0 for null).
+// In-body start-tag rule for an atom, as one of the `S_*` constants (0 for none).
 fn body_start_class(atom Int) Int {
 	match atom {
 		115 => return 1  // html
@@ -5421,7 +5358,7 @@ fn body_start_class(atom Int) Int {
 	}
 }
 
-// In-body end-tag rule for an atom, as one of the `E_*` constants (0 for null).
+// In-body end-tag rule for an atom, as one of the `E_*` constants (0 for none).
 fn body_end_class(atom Int) Int {
 	match atom {
 		35 => return 1  // body
