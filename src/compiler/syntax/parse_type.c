@@ -375,6 +375,10 @@ MS_NODISCARD bool parse_name_type(Parser *p, MsToken name, MsTypeRef **out) {
       parse_fail(p, t, parse_fmt(p, "'var' goes before the parameter name, not its type; write var %S Type", n));
       return false;
     }
+    if ((t.kind == MS_T_Comma || t.kind == MS_T_RParen) && n.len != 0 && n.ptr[0] >= 'A' && n.ptr[0] <= 'Z') {
+      parse_fail(p, name, parse_fmt(p, "'%S' looks like a type with no name; every parameter is written name Type, e.g. value %S", n, n));
+      return false;
+    }
     if (t.kind == MS_T_Comma || t.kind == MS_T_RParen) {
       parse_fail(p, name,
                  parse_fmt(p, "parameter '%S' has no type; every parameter is written name Type, e.g. %S Int", n,
