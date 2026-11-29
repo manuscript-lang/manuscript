@@ -985,7 +985,7 @@ fn descend(root JsonValue, parts List[String]) JsonValue? {
 
 fn member(value JsonValue, key String) JsonValue? {
 	found := value.get(key)
-	if found != null { return found }
+	if found != null { return found.clone() }
 
 	index := key.parse_int()
 	if index != null { return value.get_index(index).clone() }

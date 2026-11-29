@@ -31,7 +31,7 @@ static MsWsSession *session_of(const MsObj *object) {
 /* ---- the transport: a connection handle of @std/net ---- */
 
 static uint8_t conn_read(void *context, int64_t timeout_ns, MsBytes *out, MsString *err) {
-  return msstd_net_connection_read(context, 0, 0, timeout_ns >= 0, timeout_ns, out, err);
+  return ms_net_connection_append(context, timeout_ns, out, err);
 }
 
 static uint8_t conn_write(void *context, MsSpan data, int64_t timeout_ns, MsString *err) {

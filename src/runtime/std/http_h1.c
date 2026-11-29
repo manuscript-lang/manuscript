@@ -6,15 +6,29 @@
 
 enum { FIELDS_INLINE = 32 }; /* fields parsed without an allocation */
 
-/* RFC 9110 tchar: digits, letters and !#$%&'*+-.^_`|~, as a bit per byte. */
-static bool is_tchar(uint8_t b) {
-  static const uint64_t TCHAR[4] = {0x03ff6cfa00000000u, 0x57ffffffc7fffffeu, 0, 0};
-  return ((TCHAR[b >> 6] >> (b & 63)) & 1) != 0;
-}
-
 /* A byte a field value may hold: VCHAR, obs-text, SP and HTAB. */
 static bool is_value_byte(uint8_t b) {
   return b == '\t' || (b >= 0x20 && b != 0x7f);
+}
+
+/* Whether every byte is a value byte: eight at a time while none is below SP or DEL, then one at a time. */
+static bool value_bytes(const uint8_t *bytes, size_t count) {
+  const uint64_t ones = UINT64_C(0x0101010101010101);
+  size_t k = 0;
+  for (; k + 8 <= count; k += 8) {
+    uint64_t word;
+    __builtin_memcpy(&word, bytes + k, sizeof word);
+    const uint64_t del = word ^ (ones * 0x7f);
+    if ((((word - ones * 0x20) & ~word) | ((del - ones) & ~del)) & (ones * 0x80)) {
+      break; /* a control byte, DEL or a tab in this word */
+    }
+  }
+  for (; k < count; k++) {
+    if (!is_value_byte(bytes[k])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 static MsH1Parse refuse(MsH1Bad *bad, uint16_t status, const char *reason) {
@@ -69,7 +83,7 @@ static bool spaces(MsSpan line, size_t *i) {
  * is the only case 505 describes. The target is ASCII (RFC 3986). */
 static MsH1Parse request_line(MsSpan line, MsSpan *method, MsSpan *target, uint8_t *minor, MsH1Bad *bad) {
   size_t i = 0;
-  while (i < line.len && is_tchar(line.ptr[i])) {
+  while (i < line.len && ms_header_token_byte(line.ptr[i])) {
     i++;
   }
   *method = ms_span_of(line.ptr, i);
@@ -104,7 +118,7 @@ static MsH1Parse request_line(MsSpan line, MsSpan *method, MsSpan *target, uint8
  * refused (RFC 9112 5.1, 5.2). */
 static bool field_line(MsSpan line, MsHeaderField *field) {
   size_t i = 0;
-  while (i < line.len && is_tchar(line.ptr[i])) {
+  while (i < line.len && ms_header_token_byte(line.ptr[i])) {
     i++;
   }
   if (i == 0 || i == line.len || line.ptr[i] != ':') {
@@ -118,10 +132,8 @@ static bool field_line(MsSpan line, MsHeaderField *field) {
   while (end > start && (line.ptr[end - 1] == ' ' || line.ptr[end - 1] == '\t')) {
     end--;
   }
-  for (size_t k = start; k < end; k++) {
-    if (!is_value_byte(line.ptr[k])) {
-      return false;
-    }
+  if (!value_bytes(line.ptr + start, end - start)) {
+    return false;
   }
   *field = (MsHeaderField){.name = ms_span_of(line.ptr, i), .value = ms_span_of(line.ptr + start, end - start)};
   return true;
