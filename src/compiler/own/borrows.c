@@ -268,9 +268,11 @@ static void note_keep(Borrows *pass, const MsExpr *kept);
 static bool declares_view(const Borrows *pass, const MsExpr *value) {
   const MsCall *called = value != NULL && value->kind == MS_E_CALL ? ms_facts_call(pass->facts, value->id) : NULL;
   const MsFunc *declared = called != NULL ? ms_own_find_func(pass->program, &called->callee) : NULL;
+  const MsSpan result_name = declared != NULL && declared->result != NULL ? ms_names_span(pass->program->names, declared->result->name) : ms_span_of_text("");
   return declared != NULL && declared->result != NULL &&
-         (declared->result->is_ref || (ms_span_is_text(ms_names_span(pass->program->names, declared->result->name), "Result") &&
-                                       ms_own_written_ok_is_ref(pass->program, declared->result)));
+         (declared->result->is_ref ||
+          ((ms_span_is_text(result_name, "Result") || ms_span_is_text(result_name, "Optional")) &&
+           ms_own_written_ok_is_ref(pass->program, declared->result)));
 }
 
 /* Whether `value` is a call of a declared function or method that answers a view; `written_only` counts only a result the
@@ -509,10 +511,21 @@ static bool borrows_temporary(Borrows *pass, const MsExpr *call) {
 }
 
 static void note_keep(Borrows *pass, const MsExpr *kept) {
+  if (kept == NULL) {
+    return;
+  }
   if (kept->kind == MS_E_BINARY && kept->op == MS_B_OR &&
       ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, kept->u.bin.left->id), MS_BUILTIN_Optional) &&
       !ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, kept->u.bin.right->id), MS_BUILTIN_Never)) {
-    kept = kept->u.bin.left; /* `x or d` handed to an owner gives up `x`'s payload */
+    note_keep(pass, kept->u.bin.left);
+    note_keep(pass, kept->u.bin.right);
+    return;
+  }
+  if (kept->kind == MS_E_MATCH) {
+    for (uint32_t arm = 0; arm < kept->u.match.arms.len; arm++) {
+      note_keep(pass, kept->u.match.arms.ptr[arm]->value);
+    }
+    return;
   }
   if (!ms_class_owns_memory(pass->facts, pass->classes, kept)) {
     return; /* a scalar is copied out of the result, so nothing is kept */
