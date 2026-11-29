@@ -66,6 +66,23 @@ test "backoff reaching the cap exactly returns it" {
 	expect_equal(policy.wait_after(3).nanos, milliseconds(50).nanos)?
 }
 
+test "backoff with non-positive delay or cap returns zero without overflowing" {
+	neg_delay := RetryPolicy(
+		delay: milliseconds(-1),
+		max_delay: milliseconds(50),
+		jitter: false,
+	)
+	expect_equal(neg_delay.wait_after(1).nanos, 0)?
+	expect_equal(neg_delay.wait_after(70).nanos, 0)?
+
+	neg_cap := RetryPolicy(
+		delay: milliseconds(10),
+		max_delay: milliseconds(-5),
+		jitter: false,
+	)
+	expect_equal(neg_cap.wait_after(5).nanos, 0)?
+}
+
 test "rate limiter allows a burst then waits" {
 	var limiter = rate_limiter(100, burst: 3)?
 	expect_true(limiter.try_acquire())?
