@@ -966,10 +966,12 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
   } else {
     body_fix_removed_nullable_call(body, expr);
     const bool quiet = body->quiet; /* an unknown callee gives its arguments no context to report against */
+    /* a method of an unresolved receiver still reads its callbacks, which have no context to take parameters from,
+     * unless the callee's own error was reported: that error is why they have none */
+    const bool reported = body->program->diagnostics.len != diagnostics_before;
     for (uint32_t index = 0; index < expr->u.call.args.len; index++) {
       const MsExpr *value = expr->u.call.args.ptr[index].value;
-      /* a method of an unresolved receiver still reads its callbacks, which have no context to take parameters from */
-      body->quiet = quiet ? true : !(value->kind == MS_E_LAMBDA && callee->kind == MS_E_MEMBER);
+      body->quiet = quiet || reported || !(value->kind == MS_E_LAMBDA && callee->kind == MS_E_MEMBER);
       (void)body_expr(body, value, MS_TY_NONE);
     }
     body->quiet = quiet;
