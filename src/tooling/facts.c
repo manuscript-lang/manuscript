@@ -748,3 +748,40 @@ bool ms_effect_is_own(const MsFactModel *model, const MsFact *f, MsSpan effect) 
   }
   return false;
 }
+
+const char *ms_effect_words(MsSpan effect) {
+  static const char *const words[][2] = {
+      {"std.fs.read", "read files"},
+      {"std.fs.write", "write files"},
+      {"std.fs.delete", "delete files"},
+      {"std.net.connect", "use the network"},
+      {"std.net.listen", "accept connections"},
+      {"std.process.run", "run programs"},
+      {"std.process.signal", "signal programs"},
+      {"std.process.read", "inspect programs"},
+      {"std.process.write", "control programs"},
+      {"std.env.read", "read environment variables"},
+      {"std.env.write", "change environment variables"},
+      {"std.clock.read", "read the clock"},
+      {"std.clock.sleep", "wait"},
+      {"std.random.read", "use randomness"},
+      {"std.console.read", "read input"},
+      {"std.console.write", "print"},
+      {"std.system.read", "read host details"},
+  };
+  for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
+    if (ms_span_is_text(effect, words[i][0])) {
+      return words[i][1];
+    }
+  }
+  return NULL;
+}
+
+MsSpan ms_effects_said(MsArena *arena, const MsSpans *effects) {
+  MsSpans words = {0};
+  for (size_t i = 0; i < effects->len; i++) {
+    const char *w = ms_effect_words(effects->ptr[i]);
+    ms_spans_push(arena, &words, w != NULL ? ms_span_of_text(w) : effects->ptr[i]);
+  }
+  return ms_message_format(arena, "%S (%S)", ms_spans_joined(arena, &words, " and "), ms_spans_joined(arena, effects, ", "));
+}

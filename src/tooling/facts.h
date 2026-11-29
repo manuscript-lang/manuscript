@@ -74,6 +74,10 @@ const MsFact *ms_fact_find(const MsFactModel *model, MsSpan key);
 MsSpan ms_library_effects(const MsFactModel *model, MsSpan target);
 /* Whether `f` reaches `effect` by calling the standard library itself, not only through a function of the program. */
 bool ms_effect_is_own(const MsFactModel *model, const MsFact *f, MsSpan effect);
+/* What a documented effect lets code do, as a verb phrase (`std.fs.read` is "read files"), or NULL for another name. */
+const char *ms_effect_words(MsSpan effect);
+/* Effects said for people: "print and read files (std.console.write, std.fs.read)". */
+MsSpan ms_effects_said(MsArena *arena, const MsSpans *effects);
 
 /* A node with a label. */
 MsViewNode *ms_view_node(MsArena *arena, MsSpan label);

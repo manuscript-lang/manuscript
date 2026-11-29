@@ -1,17 +1,17 @@
 REVIEW OF A CHANGE
-1 file changed (+6 -1 lines). 2 changes need a look; 0 are only internal.
+1 file changed (+6 -1 lines). 2 changes need a look.
 
 Look here first
 
   1. parse_total  (new effect)  src/shapes.ms:20
-     Can now reach std.console.write, through parse_total -> perimeter -> core.print.
+     Can now print (std.console.write) because it calls perimeter (change 2).
      2 functions call it, directly or through other calls.
 
   2. perimeter  (new effect)  src/shapes.ms:28
      New.
-     Can now reach std.console.write, through perimeter -> core.print.
+     Can now print (std.console.write), through perimeter -> core.print.
      3 functions call it, directly or through other calls.
 
 Static analysis of checked source; tests were not run. Add --explain <n> for the evidence and callers behind change n.
 
-digest sha256:e97476f34093fc65627e5e857394401cfc37acb61c4fd9c14eb350d0f1ab02e4
+digest sha256:1c24cd6dc2e07bd74db71223a08c1232cfd0a6ec395bc6583279580c92b91304

@@ -81,7 +81,7 @@ svg .life{stroke:var(--line);stroke-dasharray:4}svg .note rect{fill:var(--pan);s
 .id{cursor:pointer;border-radius:3px}.id:hover,.id.on{background:var(--sel);box-shadow:0 0 0 1px var(--acc) inset}
 #tip{position:fixed;z-index:9;max-width:min(440px,92vw);padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 30px rgba(0,0,0,.3);font-size:12.5px}
 #tip{pointer-events:none}#tip .go{pointer-events:auto}#tip[hidden]{display:none}#tip .nm{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,monospace}#tip .ty{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:3px;overflow-wrap:anywhere}#tip .no{color:var(--mut)}#tip .go{display:block;margin-top:6px;color:var(--acc);text-decoration:none;font-size:12px}
-#src{grid-row:2;grid-column:5;width:var(--w2,430px);border-left:1px solid var(--line);overflow:auto;background:var(--bg)}#src[hidden],.split[hidden]{display:none}#src .r.hit{background:color-mix(in srgb,var(--acc) 16%,transparent)}
+#src{grid-row:2;grid-column:5;width:var(--w2,430px);border-left:1px solid var(--line);overflow:auto;background:var(--bg)}#src[hidden],.split[hidden]{display:none}#src .r.chl{background:color-mix(in srgb,var(--var) 9%,transparent);box-shadow:inset 3px 0 var(--var)}svg text.ln.chl{fill:var(--var);font-weight:700}#src .r.hit{background:color-mix(in srgb,var(--acc) 16%,transparent)}
 .about{margin:4px 0 8px;color:var(--mut);font-size:13px}.about b{color:var(--fg);font-weight:600}
 svg text.ln{fill:var(--mut);font:11px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}svg text.ln:hover{fill:var(--acc);text-decoration:underline}.badge.pure{border-color:color-mix(in srgb,var(--pures) 55%,var(--line))}
 #src .hd{position:sticky;top:0;display:flex;gap:6px;align-items:center;padding:6px 10px;background:var(--bg);border-bottom:1px solid var(--line);z-index:1}
@@ -136,7 +136,7 @@ body.focus{grid-template-columns:0 0 minmax(0,1fr) 0 0}body.focus aside,body.foc
 <footer id="status"></footer>
 <div id="tip" hidden></div><div id="scrim"></div><div id="pal" class="ov"><div class="box"><input id="palq" placeholder="Go to function, type, test or file" autocomplete="off"><div class="res" id="palres"></div><div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div></div>
 <div id="help" class="pal-like" style="display:none"></div>
-<script id="data" type="application/json">{"f":["src/main.ms","src/shapes.ms"],"s":["import parse_total from \"./shapes.ms\"\n\nfn main() Int {\n\ttotal := parse_total([\"3\", \"4\", \"x\"])\n\treturn total - 8\n}\n","type Shape {\n\twidth, height Int\n}\n\nenum Failure {\n\tBad(text String)\n}\n\nfn area(shape Shape) Int {\n\treturn shape.width * shape.height\n}\n\nfn read_number(text String) Int!Failure {\n\tvalue := text.parse_int()\n\tif value != null { return ok(value) }\n\n\treturn error(Failure.Bad(text.clone()))\n}\n\nexport fn parse_total(items List[String]) Int {\n\tvar total = 0\n\tfor item in items {\n\t\ttotal += read_number(item).get_or(0)\n\t}\n\treturn total + area(Shape(1, 1)) - 1\n}\n"],"m":[[0,["./shapes.ms"]],[1,[]]],"e":[[0,"fn","main",3,0,[],"",0,[3],[],[],["Int",[],"owned"],[["call","call parse_total",3,[],4],["exit","return total - 8",-1,[],5]],3,7,"main",[]],[1,"alternative","Failure",5,0,[],"",0,[],[],[["Bad","(text: String)",0,[]]],0,[],5,8,"Failure",[]],[1,"fn","area",9,0,[],"",0,[],[],[["shape","Shape",0,[5],"borrow"]],["Int",[],"owned"],[["exit","return shape.width * shape.height",-1,[],10]],9,12,"area",[]],[1,"fn","parse_total",20,1,[],"",0,[2,4],["Result[Int, Failure].get_or","Shape"],[["items","List[String]",0,[],"borrow"]],["Int",[],"owned"],[["loop","for item in items {",-1,[["call","call read_number",4,[],23],["native","call Result[Int, Failure].get_or",-1,[],23]],22],["call","call area",2,[],25],["exit","return total + area(Shape(1, 1)) - 1",-1,[],25]],20,27,"parse_total",[]],[1,"fn","read_number",13,0,[],"Failure",0,[],["Failure","Result[Int, Failure]","String.clone","String.parse_int"],[["text","String",0,[],"borrow"]],["Result[Int, Failure]",[1],"owned"],[["native","call String.parse_int",-1,[],14],["branch","if value != null { return ok(value) }",-1,[],15],["native","call String.clone",-1,[],17],["exit","return error(Failure.Bad(text.clone()))",-1,[],17]],13,19,"read_number",[]],[1,"type","Shape",1,0,[],"",0,[],[],[["width","Int",0,[]],["height","Int",0,[]]],0,[],1,4,"Shape",[]]],"t":[["fn(List[String]) Int","fn() Int","Int","Shape","Failure","String","fn(Shape) Int","fn(String) Result[Int, Failure]","Int?","fn() Int?","Result[Int, Failure]","fn() String","List[String]","fn(move Int?) Int"],[0,0,7,11,0,0,2,3,4,1,0,3,1,5,2,0,3,10,11,0,0,4,8,5,2,1,0,5,5,3,1,1,1,5,2,1,1,8,6,2,1,4,5,7,4,1,5,1,3,4,1,5,5,4,5,1,8,3,4,6,1,8,8,5,3,1,8,14,5,3,1,9,8,5,3,1,9,14,5,2,1,9,22,5,3,1,9,28,6,2,1,12,3,11,7,1,12,15,4,5,1,12,32,7,4,1,13,1,5,8,1,13,10,4,5,1,13,15,9,9,1,14,4,5,8,1,14,13,4,8,1,14,27,2,10,1,14,27,2,10,1,14,30,5,8,1,16,8,5,10,1,16,8,5,10,1,16,14,7,4,1,16,22,3,4,1,16,26,4,5,1,16,31,5,11,1,19,10,11,0,1,19,22,5,12,1,19,28,4,12,1,20,5,5,2,1,21,5,4,5,1,21,13,5,12,1,22,2,5,2,1,22,11,11,7,1,22,23,4,5,1,22,29,6,13,1,24,8,5,2,1,24,16,4,6,1,24,21,5,3]]}</script>
+<script id="data" type="application/json">{"f":["src/main.ms","src/shapes.ms"],"s":["import parse_total from \"./shapes.ms\"\n\nfn main() Int {\n\ttotal := parse_total([\"3\", \"4\", \"x\"])\n\treturn total - 8\n}\n","type Shape {\n\twidth, height Int\n}\n\nenum Failure {\n\tBad(text String)\n}\n\nfn area(shape Shape) Int {\n\treturn shape.width * shape.height\n}\n\nfn read_number(text String) Int!Failure {\n\tvalue := text.parse_int()\n\tif value != null { return ok(value) }\n\n\treturn error(Failure.Bad(text.clone()))\n}\n\nexport fn parse_total(items List[String]) Int {\n\tvar total = 0\n\tfor item in items {\n\t\ttotal += read_number(item).get_or(0)\n\t}\n\treturn total + area(Shape(1, 1)) - 1\n}\n"],"m":[[0,["./shapes.ms"]],[1,[]]],"e":[[0,"fn","main",3,0,[],"",0,[3],[],[],["Int",[],"owned"],[["call","call parse_total",3,[],4],["exit","return total - 8",-1,[],5]],3,7,"main",[]],[1,"alternative","Failure",5,0,[],"",0,[],[],[["Bad","(text: String)",0,[]]],0,[],5,8,"Failure",[]],[1,"fn","area",9,0,[],"",0,[],[],[["shape","Shape",0,[5],"borrow"]],["Int",[],"owned"],[["exit","return shape.width * shape.height",-1,[],10]],9,12,"area",[]],[1,"fn","parse_total",20,1,[],"",0,[2,4],["Result[Int, Failure].get_or","Shape"],[["items","List[String]",0,[],"borrow"]],["Int",[],"owned"],[["loop","for item in items {",-1,[["call","call read_number",4,[],23],["native","call Result[Int, Failure].get_or",-1,[],23]],22],["call","call area",2,[],25],["exit","return total + area(Shape(1, 1)) - 1",-1,[],25]],20,27,"parse_total",[]],[1,"fn","read_number",13,0,[],"Failure",0,[],["Failure","Result[Int, Failure]","String.clone","String.parse_int"],[["text","String",0,[],"borrow"]],["Result[Int, Failure]",[1],"owned"],[["native","call String.parse_int",-1,[],14],["branch","if value != null { return ok(value) }",-1,[],15],["native","call String.clone",-1,[],17],["exit","return error(Failure.Bad(text.clone()))",-1,[],17]],13,19,"read_number",[]],[1,"type","Shape",1,0,[],"",0,[],[],[["width","Int",0,[]],["height","Int",0,[]]],0,[],1,4,"Shape",[]]],"t":[["fn(List[String]) Int","fn() Int","Int","Shape","Failure","String","fn(Shape) Int","fn(String) Result[Int, Failure]","Int?","fn() Int?","Result[Int, Failure]","fn() String","List[String]","fn(move Int?) Int"],[0,0,7,11,0,0,2,3,4,1,0,3,1,5,2,0,3,10,11,0,0,4,8,5,2,1,0,5,5,3,1,1,1,5,2,1,1,8,6,2,1,4,5,7,4,1,5,1,3,4,1,5,5,4,5,1,8,3,4,6,1,8,8,5,3,1,8,14,5,3,1,9,8,5,3,1,9,14,5,2,1,9,22,5,3,1,9,28,6,2,1,12,3,11,7,1,12,15,4,5,1,12,32,7,4,1,13,1,5,8,1,13,10,4,5,1,13,15,9,9,1,14,4,5,8,1,14,13,4,8,1,14,27,2,10,1,14,27,2,10,1,14,30,5,8,1,16,8,5,10,1,16,8,5,10,1,16,14,7,4,1,16,22,3,4,1,16,26,4,5,1,16,31,5,11,1,19,10,11,0,1,19,22,5,12,1,19,28,4,12,1,20,5,5,2,1,21,5,4,5,1,21,13,5,12,1,22,2,5,2,1,22,11,11,7,1,22,23,4,5,1,22,29,6,13,1,24,8,5,2,1,24,16,4,6,1,24,21,5,3]],"fw":{},"lx":{}}</script>
 <script>
 /* compact data: files, modules, entities as arrays with index references */
 const R=JSON.parse(document.getElementById('data').textContent);
@@ -154,8 +154,17 @@ let chN=0;
 for(const x of (R.x||[])){if(x[2]!=='INTERNAL')x.n=++chN}
 for(const x of (R.x||[])){if(x[0]>=0){CH[KEYS[x[0]]]={tier:x[2],said:x[3],reach:x[4]||0,n:x.n||0,name:x[1],gained:(x[5]||[]).filter(c=>/^(reaches|permits): \+ /.test(c)).flatMap(c=>c.replace(/^\w+: \+ /,'').split(', '))};const f=R.f[R.e[x[0]][0]];chFiles.add(f);for(let i=f.indexOf('/');i>=0;i=f.indexOf('/',i+1))chDirs.add(f.slice(0,i+1))}else GONE.push({name:x[1],tier:x[2],said:x[3]})}
 /* One change as sentences; a was/now sentence keeps its lines. */
-const saidHtml=c=>'<ul class="said">'+c.said.map(t=>{const [a,...r]=t.split('\n');return '<li>'+esc(a)+r.map(l=>'<div class="wn"><span>'+esc(l.slice(0,3))+'</span><code>'+esc(l.slice(5))+'</code></div>').join('')+'</li>'}).join('')+(c.reach?'<li>'+plural(c.reach,'function')+(c.reach===1?' calls':' call')+' it, directly or through other calls.</li>':'')+'</ul>';
+/* an effect that reaches through another listed change is said as caused by it, as the text report says it */
+const causeHtml=(c,a)=>{const m=/^(Can now .*), through (.*)\.$/.exec(a);if(!m)return esc(a);
+  const by=m[2].split(' -> ').map(nm=>Object.entries(CH).find(([,x])=>x.name===nm&&x.n&&nm!==c.name)).filter(Boolean).pop();
+  return by?esc(m[1])+' because it calls <a href="#" data-key="'+esc(by[0])+'">'+esc(by[1].name)+'</a> (change '+by[1].n+').':esc(a)};
+const saidHtml=c=>'<ul class="said">'+c.said.map(t=>{const [a,...r]=t.split('\n');return '<li>'+causeHtml(c,a)+r.map(l=>'<div class="wn"><span>'+esc(l.slice(0,3))+'</span><code>'+esc(l.slice(5))+'</code></div>').join('')+'</li>'}).join('')+(c.reach?'<li>'+plural(c.reach,'function')+(c.reach===1?' calls':' call')+' it, directly or through other calls.</li>':'')+'</ul>';
 const HAS=!!R.x;
+/* effects of the standard functions the program calls, by their readable name */
+const LX=R.lx||{};
+/* the lines a reviewed diff changed, by file index */
+const DL={};for(const d of (R.d||[]))DL[d[0]]=new Set(d.slice(1));
+const changedLine=(e,ln)=>!!(e&&DL[e.fi]&&DL[e.fi].has(ln));
 const chgOf=n=>n.kind==='mod'?chFiles.has(n.id):n.kind==='dir'?chDirs.has(n.id):!!CH[n.id];
 /* flows decode on first use, so a large program loads fast */
 for(const e of D.entities)Object.defineProperty(e,'flow',{get(){const v=fl(e._flow);Object.defineProperty(e,'flow',{value:v});return v},configurable:true});
@@ -200,8 +209,9 @@ function ownershipSpan(s){const mode=s.ownership;
 /* an effect is a declared name such as std.fs.read; colour it by what it does */
 const fxKind=x=>/\.read$/.test(x)?'read':'write';
 /* the documented effect names, said as what the program does */
-const EFW={'std.fs.read':'reads files','std.fs.write':'writes files','std.fs.delete':'deletes files','std.net.connect':'uses the network','std.net.listen':'accepts connections','std.process.run':'runs programs','std.process.signal':'signals programs','std.process.read':'inspects programs','std.process.write':'controls programs','std.env.read':'reads settings','std.env.write':'changes settings','std.clock.read':'reads the clock','std.clock.sleep':'waits','std.random.read':'uses randomness','std.console.read':'reads input','std.console.write':'prints','std.system.read':'reads host details'};
-const fxw=x=>EFW[x]||x;
+const EFW=R.fw||{};
+/* "read files" said of a function: "reads files" */
+const fxw=x=>EFW[x]?EFW[x].replace(/^(\w+)/,'$1s'):x;
 const KINDW={fn:'Function',method:'Method',type:'Type',alternative:'Enum',interface:'Interface',constant:'Constant',test:'Test',bench:'Benchmark'};
 const fns=D.entities.filter(e=>e.kind==='fn'||e.kind==='method');
 const firstN=(l,n)=>l.slice(0,n);
@@ -485,7 +495,7 @@ function sequenceEvents(e,depth,all){
     else if(n.kind==='call'&&ref){cap++;part(n.reference);if(!parts.includes(n.reference))continue;ev.push({t:'msg',from:k,to:n.reference,ln,label:n.label.replace(/^call\s+/,'')+(via?' (through '+via+')':'')});
       if(d>0&&!path.includes(n.reference))walk(n.reference,ref.flow,d-1,path.concat(n.reference));
       ev.push({t:'ret',from:n.reference,to:k})}
-    else if(n.kind==='native'&&all){cap++;part('stdlib');if(parts.includes('stdlib'))ev.push({t:'msg',from:k,to:'stdlib',ln,label:n.label.replace(/^(native|call)\s+/,'')})}
+    else if(n.kind==='native'&&(all||(own&&LX[n.label.replace(/^(native|call)\s+/,'')]))){cap++;part('stdlib');const nm=n.label.replace(/^(native|call)\s+/,''),fxs=LX[nm];if(parts.includes('stdlib'))ev.push({t:'msg',from:k,to:'stdlib',ln,label:nm+(fxs?' ('+fxs.split(', ').map(fxw).join(', ')+')':'')})}
     else if(n.kind==='spawn'){cap++;ev.push({t:'note',at:k,ln,label:'runs in parallel'});walk(k,n.children||[],d,path);continue}
     else if(own&&['try','scope','branch','loop','match'].includes(n.kind)){cap++;if(n.kind==='branch'&&/^if\b/.test(n.label))cond=n.label;const text=n.kind==='branch'&&/^else$/.test(n.label)&&cond?'else (not '+condOf(cond)+')':n.label;ev.push({t:'note',at:k,dp:nest,ln,label:clip(n.kind==='try'?'⚠ '+text.replace(/^try\s+(call\s+)?/,'')+' can fail; passes the error up':(n.kind==='loop'?'↻ ':'')+text,44)})}
     if(n.children&&n.children.length&&!(n.kind==='call'&&ref)){const was=via;if(n.kind==='native')via=n.label.replace(/^(native|call)\s+/,'').split('::').pop();const deeper=['branch','loop','scope','try','match'].includes(n.kind);if(deeper)nest++;walk(k,n.children,d,path);if(deeper)nest--;via=was}}};
@@ -503,15 +513,15 @@ function sequenceEvents(e,depth,all){
       if(m&&leaf.has(m)&&m.from===v.from&&m.to===v.to&&m.label===v.label){m.count=(m.count||1)+1;i++;continue}
       leaf.add(v);out.push(v,r);i++;continue}
     out.push(v)}
-  return {ev:out,parts,dropped:dropped.size,droppedNames:[...dropped].map(k=>E[k]?E[k].name:'stdlib')};
+  return {ev:out,parts,dropped:dropped.size,droppedNames:[...dropped].map(k=>E[k]?E[k].name:'standard library')};
 }
 function sequenceDiagram(ev,parts,dropped,droppedNames){
   const X=150,top=50,row=30,W=130,G=34;const px=k=>G+parts.indexOf(k)*X+W/2;const H=top+ev.length*row+40;
   const sv=['<svg data-w="'+(G+20+parts.length*X)+'" data-h="'+H+'" xmlns="http://www.w3.org/2000/svg"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor" style="color:var(--fg)"/></marker></defs>'];
-  parts.forEach(k=>{const x=px(k),t=E[k]?E[k].name:'stdlib';
+  parts.forEach(k=>{const x=px(k),t=E[k]?E[k].name:'standard library';
     sv.push('<line class="life" x1="'+x+'" y1="'+(top-6)+'" x2="'+x+'" y2="'+H+'"/><g class="node '+(E[k]?fcls(E[k]):'ext')+'" data-id="'+esc(k)+'" data-kind="'+(E[k]?'fn':'ext')+'" tabindex="0" role="button" aria-label="'+esc(t+', function')+'"><title>'+esc(t)+'</title><rect x="'+(x-W/2)+'" y="8" width="'+W+'" height="32" rx="6"/><text x="'+x+'" y="29" text-anchor="middle" font-weight="600">'+esc(clip(t,20))+'</text></g>')});
   ev.forEach((v,i)=>{const y=top+i*row+14;
-    if(v.ln)sv.push('<text class="ln" data-line="'+v.ln+'" x="'+(G-12)+'" y="'+(y+4)+'" text-anchor="end"><title>Show line '+v.ln+'</title>'+v.ln+'</text>');
+    if(v.ln)sv.push('<text class="ln'+(changedLine(E[parts[0]],v.ln)?' chl':'')+'" data-line="'+v.ln+'" x="'+(G-12)+'" y="'+(y+4)+'" text-anchor="end"><title>Show line '+v.ln+'</title>'+v.ln+'</text>');
     if(v.t==='note'){const x=px(v.at)+(v.dp||0)*12,w=Math.min(210,v.label.length*6.4+14);sv.push('<g class="note"><rect x="'+(x+6)+'" y="'+(y-12)+'" width="'+w+'" height="20" rx="4"/><text x="'+(x+12)+'" y="'+(y+2)+'">'+esc(v.label)+'</text></g>');return}
     const a=px(v.from),b=px(v.to);
     if(v.from===v.to){
@@ -538,8 +548,8 @@ function srcPanel(){
   const keep=box.scrollTop;hideTip();
   box.hidden=false;$('sp2').hidden=false;
   box.innerHTML='<div class="hd"><span class="t"><b>'+esc(e.name)+'</b>'+esc(e.file)+':'+e.first+'–'+(e.first+ls.length-1)+'</span><button class="ib'+(wrap?' on':'')+'" data-wrap="1" title="'+(wrap?'Wrapping lines (click for horizontal scroll)':'Scrolling sideways (click to wrap lines)')+'">↩</button><button class="ib" data-copy="1" title="Copy source">⧉</button><button class="ib" data-close="1" title="Hide source">✕</button></div><div class="code'+(wrap?' wrap':'')+'">'+
-    ls.map((raw,i)=>{const l=raw.replace(/^\t+/,m=>'    '.repeat(m.length));const ind=l.replace(/\t/g,'    ').length-l.replace(/\t/g,'    ').trimStart().length;return '<div class="r" data-ln="'+(e.first-1+i)+'"><span class="ln">'+(e.first+i)+'</span><span class="tx" style="--i:'+ind+'">'+(l?hl(l,true):'\u200b')+'</span></div>'}).join('')+'</div>';
-  box.scrollTop=keep}
+    ls.map((raw,i)=>{const l=raw.replace(/^\t+/,m=>'    '.repeat(m.length));const ind=l.replace(/\t/g,'    ').length-l.replace(/\t/g,'    ').trimStart().length;return '<div class="r'+(changedLine(e,e.first+i)?' chl':'')+'" data-ln="'+(e.first-1+i)+'"><span class="ln">'+(e.first+i)+'</span><span class="tx" style="--i:'+ind+'">'+(l?hl(l,true):'\u200b')+'</span></div>'}).join('')+'</div>';
+  box.scrollTop=keep;const c=!keep&&box.querySelector('.r.chl');if(c)box.scrollTop+=c.getBoundingClientRect().top-box.getBoundingClientRect().top-box.clientHeight/3}
 /* open the source panel on one line of the selected function */
 function goLine(ln){if(!srcOpen){srcOpen=true;store.set('srcOpen',true);setInfo();srcPanel()}
   const box=$('src'),r=box.querySelector('.r[data-ln="'+(ln-1)+'"]');if(!r)return;
@@ -589,7 +599,7 @@ function about(){const e=S.sel&&E[S.sel],n=e?'<b>'+esc(e.name)+'</b>':'';
   if(S.tab==='Overview'&&!S.mod&&!S.scope&&!HAS)return programSummary();
   if(S.tab==='Overview')return S.mod?'The functions in <b>'+esc(base(S.mod))+'</b> and which ones call each other. Click a box to open it.':'How the parts of the program call each other. An arrow points from caller to callee. Click a box to look inside.';
   if(!e)return '';
-  if(S.tab==='Sequence')return 'The calls '+n+' makes, in the order they run, from top to bottom. A dotted arrow is the call returning. Click a line number to see that line.';
+  if(S.tab==='Sequence')return 'The calls '+n+' makes, in the order they run, from top to bottom. A dotted arrow is the call returning. Click a line number to see that line.'+(DL[e.fi]?' Red line numbers are lines this change edited.':'');
   if(S.tab==='Types')return isFn(e)?'The data '+n+' takes in and gives back.':'What '+n+' holds, and the types it refers to.';
   if(S.tab==='Route')return 'The chain of calls that leads from one function to another.';
   return ''}

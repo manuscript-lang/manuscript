@@ -77,7 +77,7 @@ static MsSpan permits_said(MsArena *arena, const MsSpans *permits) {
 }
 
 static MsSpan reaches_said(MsArena *arena, const MsSpans *reach) {
-  return ms_message_format(arena, "Can now reach %S.", ms_spans_joined(arena, reach, ", "));
+  return ms_message_format(arena, "Can now %S.", ms_effects_said(arena, reach));
 }
 
 static void compare(Scorer *s, const MsFact *h, const MsFact *b) {
@@ -220,8 +220,7 @@ static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *
     ms_spans_push(arena, &s.finding.evidence, ms_message_format(arena, "path: %S", path));
     for (size_t i = 0; i < s.finding.changes.len; i++) {
       if (ms_span_starts_with_text(s.finding.changes.ptr[i], "reaches: ")) {
-        s.finding.said.ptr[i] = ms_message_format(arena, "Can now reach %S, through %S.",
-                                                  ms_spans_joined(arena, &reach, ", "), path);
+        s.finding.said.ptr[i] = ms_message_format(arena, "Can now %S, through %S.", ms_effects_said(arena, &reach), path);
       }
     }
   }

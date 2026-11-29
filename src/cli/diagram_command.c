@@ -58,8 +58,8 @@ static int html_command(MsArena *arena, MsCheckedInput *checked, const MsInvocat
   MsFindings findings = {0};
   bool has_changes = false;
   MsCheckedInput base = {0};
+  MsDiffInput input = {0};
   if (invocation->diff.len > 0) {
-    MsDiffInput input = {0};
     MsFactModel base_facts = {0};
     const int status = ms_review_diff_inputs(arena, checked, invocation, &input, &base_facts, &base);
     if (status != 0) {
@@ -72,7 +72,7 @@ static int html_command(MsArena *arena, MsCheckedInput *checked, const MsInvocat
   MsStrBuild text = ms_strbuild_new();
   const MsOccurrences index = ms_occurrence_index(arena, &checked->program);
   const MsTypeHints hints = ms_occurrence_type_hints(arena, &checked->program, &index);
-  ms_html_page(arena, model, has_changes ? &findings : NULL, &hints, &text);
+  ms_html_page(arena, model, has_changes ? &findings : NULL, has_changes ? &input.touched : NULL, &hints, &text);
   const int status = ms_cli_write_output(invocation->output, ms_strbuild_span(&text));
   ms_strbuild_free(&text);
   ms_checked_input_free(&base);
