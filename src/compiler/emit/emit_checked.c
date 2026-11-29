@@ -27,6 +27,8 @@ uint32_t emit_pieces(const MirModule *module, const MirFunc *func, const MirInst
     return sized + 1;
   case MOP_SDivChk:
     return sized + 2;
+  case MOP_CallRt:
+    return sized + (emit_call_splits(module, inst) ? 1 : 0);
   default:
     return sized + emit_record_pieces(module, func, inst);
   }
