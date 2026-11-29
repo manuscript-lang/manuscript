@@ -275,19 +275,17 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   }
   fn->has_last_receiver = false;
   if (from_call && value != MIR_NONE && fn_is_borrowed_view(fn, value)) { /* a call whose result borrows */
-    if (call_reads_temporary(fn->facts, stmt->u.bind.value) &&
-        fn_closer_for(fn, ms_facts_closer(fn->facts, pattern->id), ms_facts_type(fn->facts, pattern->id))) {
-      /* A temporary resource closes where its statement ends: a part kept past it is taken out of the temporary. */
-      const MirValue owned = fn_take_from_temporary(fn, stmt->u.bind.value, value);
-      /* A resource with nothing to drop cannot be cloned: an owner at its last use still closes at its scope end, so the name views it. */
-      if (owned == MIR_NONE && !borrows_call_temporary(fn, stmt->u.bind.value) &&
-          !mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
-        borrow = true;
-      } else {
-        value = owned != MIR_NONE ? owned : fn_implicit_clone(fn, value, true);
-      }
+    /* A part kept past the statement is taken out of the dying temporary (`s := make().get()`), so a later move is no copy. */
+    const bool temporary = call_reads_temporary(fn->facts, stmt->u.bind.value);
+    const MirValue owned = temporary ? fn_take_from_temporary(fn, stmt->u.bind.value, value) : MIR_NONE;
+    /* A temporary resource closes where its statement ends; one with nothing to drop cannot be cloned, so the name views it. */
+    if (owned == MIR_NONE && temporary &&
+        fn_closer_for(fn, ms_facts_closer(fn->facts, pattern->id), ms_facts_type(fn->facts, pattern->id)) &&
+        (borrows_call_temporary(fn, stmt->u.bind.value) || mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value)))) {
+      value = fn_implicit_clone(fn, value, true);
     } else {
-      borrow = true;
+      borrow = owned == MIR_NONE;
+      value = borrow ? value : owned;
     }
   }
   fn->hint = saved_hint;
