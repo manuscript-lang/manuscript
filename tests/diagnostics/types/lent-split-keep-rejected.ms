@@ -19,7 +19,7 @@ fn kept_lines(hold text String) &List[String] {
 }
 
 fn mutate_while_used(text String) Int {
-	var line = text
+	var line = text.clone()
 	parts := line.split(" ")
 	line = ""
 	return parts.length()
