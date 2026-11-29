@@ -75,6 +75,14 @@ test "get reads by position and counts negative indexes from the end" {
 	expect_equal(heap.get(0), 1)?
 	expect_equal(heap.get(-1), 5)?
 	expect_equal(heap.get(2), null)?
+
+	var words = PriorityQueue[String]()
+	words.enqueue("beta")
+	words.enqueue("alpha")
+	expect_equal(words.peek(), "alpha")?
+	expect_equal(words.get(0), "alpha")?
+	expect_equal(words.get(-1), "beta")?
+	expect_equal(words.get(2), null)?
 }
 // expect-exit: 0
 // expect-tests: passed=5 failed=0

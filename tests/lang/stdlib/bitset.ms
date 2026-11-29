@@ -76,5 +76,21 @@ test "add rejects an index outside 0 through 1073741823 and changes nothing" {
 	set.add(1073741823)?
 	expect_true(set.contains(1073741823))?
 }
+
+test "equal sets stay equal after remove and set algebra" {
+	var trimmed = of([1, 130])?
+	trimmed.remove(130)
+	one := of([1])?
+	expect_equal(trimmed, one)?
+
+	trimmed.remove(1)
+	expect_equal(trimmed, BitSet())?
+
+	high := of([1, 200])?
+	expect_equal(high.difference(high), BitSet())?
+	expect_equal(high.symmetric_difference(high), BitSet())?
+	expect_equal(high.intersection(one), one)?
+	expect_equal(high.intersection(of([5])?), BitSet())?
+}
 // expect-exit: 0
-// expect-tests: passed=5 failed=0
+// expect-tests: passed=6 failed=0

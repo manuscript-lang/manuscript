@@ -183,7 +183,7 @@ fn var PriorityQueue[T].dequeue() T? {
 }
 
 // Returns the next value by priority without removing it, or `null` when empty.
-fn PriorityQueue[T].peek() T? {
+fn hold PriorityQueue[T].peek() &T? {
 	if self.heap.is_empty() { return null }
 	return self.heap[0].value
 }
@@ -201,7 +201,7 @@ fn PriorityQueue[T].length() Int {
 // Returns the value at `index` in heap order, or `null` when out of range; only index
 // 0 is known to be the next to dequeue. Negative indexes count from the end of the heap
 // array.
-fn PriorityQueue[T].get(index Int) T? {
+fn hold PriorityQueue[T].get(index Int) &T? {
 	at := if index < 0 { index + self.heap.length() } else { index }
 	if at < 0 or at >= self.heap.length() { return null }
 
