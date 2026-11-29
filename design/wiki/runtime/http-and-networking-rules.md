@@ -93,3 +93,9 @@ A heap check over cancelled calls compares rounds and fails only when every roun
 Verified (2026-11-29): `ms_h1_parse_request` (`http_h1.c`) replaced llhttp, which cost about 1.1k instructions of a 10k-instruction `/health` request. Before the switch, a harness fed 210k mutated heads to both parsers: the only accepted-versus-refused differences were extension methods (now accepted, owner decision 2026-11-29) and `*x` targets (now refused). Statuses on garbage differ between 400 and 505, and llhttp refused some bad bytes before the line ended where ours waits for the line.
 
 Apply when: changing request-head parsing. Keep the rules of the header comment in `http_h1.h`; a lenient case needs the same evidence. Content-Length and Transfer-Encoding values are checked in `http_h1_framing.c`, not in the parser.
+
+## Measure server heads with realistic fields
+
+Verified (2026-11-29): the web benchmark load sends only `Host`, which hid that header handling grew with every field. With eight browser fields, a `/health` request cost 28.0k instructions against 9.3k with `Host` alone; storing each header set as one text buffer plus slice arrays (`http_headers.c`) cut it to 16.8k.
+
+Apply when: measuring a server change. Run callgrind with a browser-like head as well as the bare one.
