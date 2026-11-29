@@ -153,7 +153,6 @@ typedef struct ElEm {
   MirHash ckeys;   /* owner -> the key of its closed-by-hand flag */
   MirHash flags;   /* the current flag value of each flagged owner (reset per block) */
   MirValue pending; /* the value the block returns, still to be returned after its scope ends */
-  bool counts_depth;
   const ElTail *tail; /* set while the last scope end of an unwind exit is elaborated: its drops may be shared */
   bool exited;        /* the block now ends in a branch into a shared drop chain: the rest of it is not emitted */
   ElTail root_tail;   /* the tail the chain's root block was made for */

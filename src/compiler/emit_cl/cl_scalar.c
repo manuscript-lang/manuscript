@@ -258,7 +258,6 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_VoidConst:
-  case MOP_DepthLeave:
     return true; /* nothing to write */
   default:
     *handled = false;
