@@ -25,13 +25,22 @@ void ms_h2_flush(MsH2Conn *owner) {
 
 /* ---- the streams of a connection ---- */
 
-static MsH2Stream *find_stream(const MsH2Conn *owner, uint32_t id) {
-  for (size_t i = 0; i < owner->count; i++) {
-    if (owner->streams[i]->id == id) {
-      return owner->streams[i];
+static size_t stream_pos(const MsH2Conn *owner, uint32_t id) {
+  size_t lo = 0, hi = owner->count;
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    if (owner->streams[mid]->id < id) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
     }
   }
-  return NULL;
+  return lo;
+}
+
+static MsH2Stream *find_stream(const MsH2Conn *owner, uint32_t id) {
+  const size_t pos = stream_pos(owner, id);
+  return pos < owner->count && owner->streams[pos]->id == id ? owner->streams[pos] : NULL;
 }
 
 static void add_stream(MsH2Conn *owner, MsH2Stream *stream) {
@@ -44,15 +53,23 @@ static void add_stream(MsH2Conn *owner, MsH2Stream *stream) {
     ms_free(owner->streams);
     owner->streams = grown;
   }
-  owner->streams[owner->count++] = stream;
+  const size_t pos = (owner->count == 0 || owner->streams[owner->count - 1]->id < stream->id)
+                         ? owner->count
+                         : stream_pos(owner, stream->id);
+  if (pos < owner->count) {
+    __builtin_memmove(owner->streams + pos + 1, owner->streams + pos, (owner->count - pos) * sizeof *owner->streams);
+  }
+  owner->streams[pos] = stream;
+  owner->count++;
   owner->conn->idle = false;
 }
 
 static void remove_stream(MsH2Conn *owner, const MsH2Stream *stream) {
-  for (size_t i = 0; i < owner->count; i++) {
-    if (owner->streams[i] == stream) {
-      owner->streams[i] = owner->streams[--owner->count];
-      break;
+  const size_t pos = stream_pos(owner, stream->id);
+  if (pos < owner->count && owner->streams[pos] == stream) {
+    owner->count--;
+    if (pos < owner->count) {
+      __builtin_memmove(owner->streams + pos, owner->streams + pos + 1, (owner->count - pos) * sizeof *owner->streams);
     }
   }
   owner->conn->idle = owner->count == 0;

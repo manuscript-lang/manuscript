@@ -13,8 +13,8 @@ void ms_facts_init(MsFacts *facts, MsArena *arena, uint32_t module, uint32_t nod
   facts->uses = MS_ARENA_NEW_ARRAY(arena, uint8_t, node_count);
   facts->last = MS_ARENA_NEW_ARRAY(arena, uint8_t, node_count);
   facts->local_counts = MS_ARENA_NEW_ARRAY(arena, uint32_t, node_count);
-  facts->taken = MS_ARENA_NEW_ARRAY(arena, uint32_t, node_count);
-  facts->result_borrows = MS_ARENA_NEW_ARRAY(arena, uint32_t, node_count);
+  facts->taken = MS_ARENA_NEW_ARRAY(arena, uint64_t, node_count);
+  facts->result_borrows = MS_ARENA_NEW_ARRAY(arena, uint64_t, node_count);
 }
 
 void ms_facts_add_call(MsFacts *facts, const MsCall *call) {
@@ -39,11 +39,6 @@ static int64_t compare_conversions(uint8_t *env, const uint8_t *a, const uint8_t
   return by_node(((const MsConversion *)(const void *)a)->node, ((const MsConversion *)(const void *)b)->node);
 }
 
-static int64_t compare_constants(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  return by_node(((const MsConstant *)(const void *)a)->node, ((const MsConstant *)(const void *)b)->node);
-}
-
 void ms_facts_finish(MsFacts *facts) {
   ms_sort((uint8_t *)(void *)facts->calls.ptr, facts->calls.len, sizeof(MsCall), compare_calls, NULL);
   size_t kept = 0; /* a call recorded again (its expression read a second time) keeps its last record */
@@ -56,8 +51,6 @@ void ms_facts_finish(MsFacts *facts) {
   facts->calls.len = kept;
   ms_sort((uint8_t *)(void *)facts->conversions.ptr, facts->conversions.len, sizeof(MsConversion),
           compare_conversions, NULL);
-  ms_sort((uint8_t *)(void *)facts->constants.ptr, facts->constants.len, sizeof(MsConstant), compare_constants,
-          NULL);
 }
 
 /* The last entry for `node` in a table sorted by node (a later record replaces an earlier one). */

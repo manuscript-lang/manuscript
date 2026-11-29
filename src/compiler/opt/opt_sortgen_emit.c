@@ -187,5 +187,6 @@ void sd_finish(MirBuilder *b, MirModule *m, uint32_t id) {
   MirFunc f = {0};
   const bool ok = mir_b_into_func(b, &f);
   (void)ok; /* a failed build only repeats the declaration's own failure */
+  mir_func_release(&m->funcs.ptr[id]);
   m->funcs.ptr[id] = f;
 }

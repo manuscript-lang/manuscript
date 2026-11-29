@@ -11,7 +11,6 @@ typedef struct HeadParse {
   size_t cap;
   MsSpan target;
   MsSpan pending_name;
-  bool too_many;
 } HeadParse;
 
 static HeadParse *head_of(llhttp_t *parser) {
@@ -38,10 +37,6 @@ static MsSpan trim_blanks(MsSpan value) {
 
 static int on_field_value(llhttp_t *parser, const char *at, size_t length) {
   HeadParse *head = head_of(parser);
-  if (head->count == MS_H1_MAX_FIELDS) {
-    head->too_many = true;
-    return HPE_USER;
-  }
   if (head->count == head->cap) {
     head->cap = head->cap == 0 ? 16 : head->cap * 2;
     head->fields = ms_realloc(head->fields, head->cap * sizeof *head->fields);
@@ -107,9 +102,6 @@ static MsH1Parse classify(llhttp_t *parser, enum llhttp_errno error, const uint8
                           size_t limit, HeadParse *head, MsH1Request *out, MsH1Bad *bad) {
   if (error == HPE_OK) {
     return buf.len > limit ? too_large(bad) : MS_H1_PARTIAL;
-  }
-  if (head->too_many) {
-    return too_large(bad);
   }
   if (error == HPE_PAUSED || error == HPE_PAUSED_UPGRADE) {
     const size_t length = (size_t)((const uint8_t *)llhttp_get_error_pos(parser) - base);

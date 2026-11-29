@@ -61,26 +61,34 @@ bool opt_unwind_sites(MirModule *m) {
   bool changed = false;
   for (size_t fi = 0; fi < m->funcs.len; fi++) {
     MirFunc *f = &m->funcs.ptr[fi];
-    bool *entry = MS_ARENA_NEW_ARRAY(&arena, bool, f->blocks.len + 1);
-    for (size_t at = 0; at < f->blocks.len; at++) {
+    const size_t n = f->blocks.len;
+    bool *entry = MS_ARENA_NEW_ARRAY(&arena, bool, n + 1);
+    bool *queued = MS_ARENA_NEW_ARRAY(&arena, bool, n + 1);
+    uint32_t *work = MS_ARENA_NEW_ARRAY(&arena, uint32_t, 2 * n + 1);
+    size_t head = 0, tail = 0;
+    for (size_t at = 0; at < n; at++) {
       entry[at] = false;
+      queued[at] = true;
+      work[tail++] = (uint32_t)at;
     }
-    for (bool moved = true; moved;) { /* the states flow along edges until nothing changes */
-      moved = false;
-      for (size_t bi = 0; bi < f->blocks.len; bi++) {
-        const SiteState out = walk_block(m, parks, f, bi, entry[bi], false, &changed);
-        const MirTerm *term = &f->blocks.ptr[bi].term;
-        for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
-          const MirBlock to = mir_term_target_const(term, k)->block;
-          const bool pending = term->kind == MT_CONDBR && k == 1 ? out.normal : out.fault;
-          if (pending && !entry[to]) {
-            entry[to] = true;
-            moved = true;
+    while (head < tail) {
+      const size_t bi = work[head++];
+      queued[bi] = false;
+      const SiteState out = walk_block(m, parks, f, bi, entry[bi], false, &changed);
+      const MirTerm *term = &f->blocks.ptr[bi].term;
+      for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
+        const MirBlock to = mir_term_target_const(term, k)->block;
+        const bool pending = term->kind == MT_CONDBR && k == 1 ? out.normal : out.fault;
+        if (pending && !entry[to]) {
+          entry[to] = true;
+          if (!queued[to]) {
+            queued[to] = true;
+            work[tail++] = to;
           }
         }
       }
     }
-    for (size_t bi = 0; bi < f->blocks.len; bi++) {
+    for (size_t bi = 0; bi < n; bi++) {
       (void)walk_block(m, parks, f, bi, entry[bi], true, &changed);
     }
   }
@@ -136,9 +144,6 @@ static bool share_exits(MirFunc *f) {
   return changed;
 }
 
-/* An exit's closing work: what its edges run before leaving, apart from bookkeeping that emits nothing. */
-enum { TAIL_MAX_INSTS = 32 };
-
 static bool is_closing(const MirModule *m, const MirInst *inst, MsName pause, MsName resume) {
   return inst->op == MOP_Drop || inst->op == MOP_DropIf || calls_named(m, inst, pause) || calls_named(m, inst, resume);
 }
@@ -148,16 +153,16 @@ static bool is_bookkeeping(const MirInst *inst) {
 }
 
 /* Whether `b` is an unwinding exit made of bookkeeping and closing work only, going on without arguments (the `pause`
- * marks it: nothing else sets the byte aside); fills `closing` with the indices of the closing instructions. A closing
- * operand defined in the block would not be the same value in another block, so such a block is not shareable. The
- * flag `cold` is not asked for: inlining and threading copy exits into blocks that lost it. */
-static bool tail_exit(const MirModule *m, const MirBlockData *b, MsName pause, MsName resume, uint32_t *closing,
-                      uint32_t *nclosing) {
+ * marks it: nothing else sets the byte aside); fills `*out_closing` with the indices of the closing instructions. A
+ * closing operand defined in the block would not be the same value in another block, so such a block is not shareable.
+ * The flag `cold` is not asked for: inlining and threading copy exits into blocks that lost it. */
+static bool tail_exit(MsArena *arena, const MirModule *m, const MirBlockData *b, MsName pause, MsName resume,
+                      uint32_t **out_closing, uint32_t *nclosing) {
   const bool leaves = (b->term.kind == MT_BR && b->term.a.nargs == 0) || (b->term.kind == MT_RET && b->term.value == MIR_NONE);
-  if (b->params.len != 0 || !leaves || b->insts.len > TAIL_MAX_INSTS) {
+  if (b->params.len != 0 || !leaves || b->insts.len == 0) {
     return false;
   }
-  *nclosing = 0;
+  uint32_t count = 0;
   bool paused = false;
   for (uint32_t k = 0; k < b->insts.len; k++) {
     const MirInst *inst = &b->insts.ptr[k];
@@ -175,9 +180,21 @@ static bool tail_exit(const MirModule *m, const MirBlockData *b, MsName pause, M
         }
       }
     }
-    closing[(*nclosing)++] = k;
+    count++;
   }
-  return paused;
+  if (!paused) {
+    return false;
+  }
+  uint32_t *closing = MS_ARENA_NEW_ARRAY(arena, uint32_t, count);
+  uint32_t at = 0;
+  for (uint32_t k = 0; k < b->insts.len; k++) {
+    if (!is_bookkeeping(&b->insts.ptr[k])) {
+      closing[at++] = k;
+    }
+  }
+  *out_closing = closing;
+  *nclosing = count;
+  return true;
 }
 
 static uint64_t tail_hash(const MirBlockData *b, const uint32_t *closing, uint32_t nclosing) {
@@ -213,10 +230,6 @@ static bool tail_same(const MirBlockData *x, const uint32_t *xc, uint32_t nx, co
   return true;
 }
 
-typedef struct TailClosing {
-  uint32_t at[TAIL_MAX_INSTS];
-} TailClosing;
-
 typedef struct TailKey {
   uint64_t hash;
   uint32_t block;
@@ -237,13 +250,13 @@ static bool share_tails(const MirModule *m, MirFunc *f, MsName pause, MsName res
   MsArena arena = ms_arena_new();
   const size_t count = f->blocks.len;
   TailKey *keys = MS_ARENA_NEW_ARRAY(&arena, TailKey, count + 1);
-  TailClosing *closing = MS_ARENA_NEW_ARRAY(&arena, TailClosing, count + 1);
+  uint32_t **closing = MS_ARENA_NEW_ARRAY(&arena, uint32_t *, count + 1);
   uint32_t *nclosing = MS_ARENA_NEW_ARRAY(&arena, uint32_t, count + 1);
   size_t nkeys = 0;
   for (size_t bi = 0; bi < count; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
-    if (tail_exit(m, b, pause, resume, closing[bi].at, &nclosing[bi])) {
-      keys[nkeys++] = (TailKey){tail_hash(b, closing[bi].at, nclosing[bi]), (uint32_t)bi};
+    if (tail_exit(&arena, m, b, pause, resume, &closing[bi], &nclosing[bi])) {
+      keys[nkeys++] = (TailKey){tail_hash(b, closing[bi], nclosing[bi]), (uint32_t)bi};
     }
   }
   qsort(keys, nkeys, sizeof keys[0], tail_key_cmp);
@@ -254,10 +267,10 @@ static bool share_tails(const MirModule *m, MirFunc *f, MsName pause, MsName res
       end++;
     }
     const uint32_t first = keys[at].block;
-      MirBlock shared = MIR_NONE;
+    MirBlock shared = MIR_NONE;
     for (size_t k = at + 1; k < end; k++) {
       const uint32_t other = keys[k].block;
-      if (!tail_same(&f->blocks.ptr[first], closing[first].at, nclosing[first], &f->blocks.ptr[other], closing[other].at, nclosing[other])) {
+      if (!tail_same(&f->blocks.ptr[first], closing[first], nclosing[first], &f->blocks.ptr[other], closing[other], nclosing[other])) {
         continue;
       }
       if (shared == MIR_NONE) {
@@ -268,7 +281,7 @@ static bool share_tails(const MirModule *m, MirFunc *f, MsName pause, MsName res
         s->term = head->term;
         s->term_loc = head->term_loc;
         for (uint32_t c = 0; c < nclosing[first]; c++) {
-          mir_block_insert(s, (uint32_t)s->insts.len, &head->insts.ptr[closing[first].at[c]]);
+          mir_block_insert(s, (uint32_t)s->insts.len, &head->insts.ptr[closing[first][c]]);
         }
       }
       MirBlockData *b = &f->blocks.ptr[other];

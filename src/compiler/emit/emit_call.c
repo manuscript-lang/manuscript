@@ -264,6 +264,16 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
         fills[nfills++] = (EmitPoison){map.deaths[at].block, map.deaths[at].index, cell, bytes[object]};
       }
     }
+    for (uint32_t i = 1; i < nfills; i++) {
+      const EmitPoison key = fills[i];
+      uint32_t j = i;
+      while (j > 0 && (fills[j - 1].block > key.block ||
+                       (fills[j - 1].block == key.block && fills[j - 1].index > key.index))) {
+        fills[j] = fills[j - 1];
+        j--;
+      }
+      fills[j] = key;
+    }
     cx->poison = fills;
     cx->npoison = nfills;
   }

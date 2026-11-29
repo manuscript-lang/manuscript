@@ -46,6 +46,6 @@ fn main() Void {
 // expect-stdout: 250 60000 3000000000
 // expect-stdout: [1, 3, 200, 255] 127
 // expect-stdout: 127 5 true true
-// expect-stdout: 255 none some(300) none 4000000000
-// expect-stdout: 255 none ee6b2800 1
+// expect-stdout: 255 null some(300) null 4000000000
+// expect-stdout: 255 null ee6b2800 1
 // expect-stdout: 4000000000 255

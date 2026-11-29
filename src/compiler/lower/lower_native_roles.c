@@ -74,14 +74,20 @@ bool fn_native_takes_dying(const struct MsNativeSig *sig) {
   if (sig == NULL || sig->count == 0 || (sig->kinds[0] != NS_VEC_IN && sig->kinds[0] != NS_STR_IN)) {
     return false;
   }
-  char twin[96];
+  char stack[128];
   const size_t length = __builtin_strlen(sig->name);
-  if (length + 6 > sizeof twin) {
-    return false;
+  const MsNativeSig *taker = NULL;
+  if (length + 6 <= sizeof stack) {
+    __builtin_memcpy(stack, sig->name, length);
+    __builtin_memcpy(stack + length, "_take", 6);
+    taker = ms_native_sig_find(ms_span_of((const uint8_t *)stack, length + 5));
+  } else {
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append(&text, ms_span_of((const uint8_t *)sig->name, length));
+    ms_strbuild_append_text(&text, "_take");
+    taker = ms_native_sig_find(ms_strbuild_span(&text));
+    ms_strbuild_free(&text);
   }
-  __builtin_memcpy(twin, sig->name, length);
-  __builtin_memcpy(twin + length, "_take", 6);
-  const MsNativeSig *taker = ms_native_sig_find(ms_span_of_text(twin));
   return taker != NULL && taker->leaf && taker->count > 0 && taker->kinds[0] == (sig->kinds[0] == NS_VEC_IN ? NS_VEC_MUT : NS_STR_MUT);
 }
 

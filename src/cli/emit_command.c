@@ -20,10 +20,10 @@
 enum { STATUS_FAILED = 1 };
 
 /* Lowers and prints MIR after elaboration, so what is shown is what the later passes read. */
-static bool print_mir(MsCheckProgram *program, uint32_t entry, bool optimize, MsStrBuild *out, MsStrBuild *why) {
+static bool print_mir(MsCheckProgram *program, uint32_t entry, bool optimize, bool tests, MsStrBuild *out, MsStrBuild *why) {
   MirModule module;
   mir_module_init(&module);
-  bool ok = ms_lower_program(program, entry, &module, why);
+  bool ok = tests ? ms_lower_tests(program, &module, why) : ms_lower_program(program, entry, &module, why);
   MsString raw = ms_string_empty();
   if (ok && ms_env_get("MS_EMIT_RAW", &raw) && ms_string_span(&raw).len != 0) {
     mir_print_module(&module, out); /* what lowering made, before elaboration: its scope markers and unwind exits */
@@ -51,7 +51,7 @@ static int emit_program(MsCheckedInput *checked, const MsInvocation *invocation,
                                     : (BackendOptions){.tests = tests};
   options.verify = true; /* `ms build --emit mir` shows what the passes make, so it checks each step */
   const bool ok = ir ? ms_backend_ir(&checked->program, checked->entry, &options, &out, &why)
-                     : print_mir(&checked->program, checked->entry, optimize, &out, &why);
+                     : print_mir(&checked->program, checked->entry, optimize, tests, &out, &why);
   int status = STATUS_FAILED;
   if (ok) {
     status = ms_cli_write_output(invocation->output, ms_strbuild_span(&out));

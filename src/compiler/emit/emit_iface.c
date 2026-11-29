@@ -143,11 +143,6 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *
   case MOP_IfaceTag:
     ms_strbuild_printf(cx->out, "  %%v%u = and i64 %%v%u.1, %d\n", inst->res, inst->args[0], TAG_MASK);
     return true;
-  case MOP_IfaceView:
-    untag(cx, inst->args[0], table, sizeof table);
-    ms_strbuild_printf(cx->out, "  %%v%u = add i64 %%v%u, 0\n  %%v%u.1 = or i64 %s, %d\n", inst->res, inst->args[0],
-                       inst->res, table, TAG_VIEW);
-    return true;
   case MOP_Clone:
     if (iface_clone(cx, inst)) {
       return true;

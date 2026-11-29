@@ -616,12 +616,14 @@ static MsTy list_expr(Body *body, const MsExpr *expr, MsTy expected) {
   }
   bool unknown = false;
   /* An entry whose type only its siblings can fix (`[Opt.None, Opt.Has(1)]`) waits for them. */
-  uint32_t waiting[32] = {0};
+  uint32_t waiting_stack[32];
+  uint32_t *waiting = expr->u.list.len <= 32 ? waiting_stack
+                                             : MS_ARENA_NEW_ARRAY(&body->program->arena, uint32_t, expr->u.list.len);
   uint32_t waits = 0;
   for (uint32_t index = 0; index < expr->u.list.len; index++) {
     const uint32_t before = body->uninferred;
-    const MsTy item = list_entry(body, expr, index, element, element == MS_TY_NONE && waits < 32);
-    if (item == MS_TY_NONE && body->uninferred != before && waits < 32) {
+    const MsTy item = list_entry(body, expr, index, element, element == MS_TY_NONE);
+    if (item == MS_TY_NONE && body->uninferred != before) {
       waiting[waits++] = index;
       continue;
     }
@@ -913,8 +915,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsTy saved_returned = body->returned;
   const MsExpr *const saved_returned_expr = body->returned_expr;
   const bool saved_saw = body->saw_return;
-  const MsExpr *const saved_try = body->pending_try;
-  body->pending_try = NULL;
+  const size_t saved_tries = body->pending_tries.len;
   body->result = result;
   body->returned = MS_TY_NONE;
   body->returned_expr = NULL;
@@ -922,8 +923,8 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   body_block(body, expr->u.lambda.body);
   const bool unknown_return = result == MS_TY_NONE && body->saw_return && body->returned == MS_TY_NONE;
   result = result == MS_TY_NONE ? body->returned : result;
-  body_check_pending_try(body, result);
-  body->pending_try = saved_try;
+  body_check_pending_try(body, saved_tries, result);
+  body->pending_tries.len = saved_tries;
   body->saw_return = saved_saw;
   body->result = saved_result;
   body->hint = saved_hint;

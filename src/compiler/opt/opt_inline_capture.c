@@ -74,7 +74,7 @@ static bool *cf_named_elsewhere(MsArena *arena, const MirModule *m) {
  * copied once per inner closure, so only a small one is. */
 static bool cf_fusable(const MirFunc *w, const MirFunc *c, uint32_t k) {
   return w != c && w->kind == MFK_CLOSURE && c->kind == MFK_CLOSURE && k < w->ncaptures && w->ncapture_closers == 0 &&
-         c->ncapture_closers == 0 && mir_inst_count(w) <= OPT_INLINE_SPECIALIZE_MAX_SIZE && ic_closure_usable(w) && !opt_inline_cancel_mismatch(w, c) &&
+         c->ncapture_closers == 0 && mir_inst_count(w) <= OPT_INLINE_SPECIALIZE_MAX_SIZE && ic_closure_usable(w) &&
          cf_called_capture(w, k) != MIR_NONE;
 }
 

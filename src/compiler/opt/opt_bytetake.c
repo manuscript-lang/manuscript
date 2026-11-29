@@ -80,6 +80,23 @@ static bool after_call(const bool *reached, MirBlock block, uint32_t index, MirB
  * call frees `v` there and no other path does. Before it `v` is only read for a number or a flag, so nothing views it. The
  * twin takes `v` in, and those drops go. */
 static uint32_t find_take_sites(MsArena *arena, const MirModule *m, const MirFunc *f, TakeSite **out, DropAt **drops_out) {
+  bool has_candidate = false;
+  for (uint32_t b = 0; b < f->blocks.len && !has_candidate; b++) {
+    const MirInstList *insts = &f->blocks.ptr[b].insts;
+    for (uint32_t i = 0; i < insts->len; i++) {
+      const MirInst *call = &insts->ptr[i];
+      if (call->op == MOP_CallRt && call->imm.tag == MI_EXT && call->nargs != 0 &&
+          m->externs.ptr[call->imm.a].role == MR_TAKES_DYING) {
+        has_candidate = true;
+        break;
+      }
+    }
+  }
+  if (!has_candidate) {
+    *out = NULL;
+    *drops_out = NULL;
+    return 0;
+  }
   const MirBits owned = mir_owned_values(arena, m, f, true);
   MirBlock *order = NULL;
   const uint32_t reachable = mir_rpo(arena, f, &order);

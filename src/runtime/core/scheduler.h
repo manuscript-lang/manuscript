@@ -155,8 +155,6 @@ typedef struct MsSched {
   MsNode waiter_free; /* head of the free node list */
   size_t fd_waiting;  /* tasks parked on a descriptor */
 
-  MsFdNotify notify[MS_FD_NOTIFY_KINDS]; /* by kind; NULL past the registered ones */
-
   MsStacks stacks;
   uint8_t *zombie_stack; /* the finished task's stack, released once its successor runs */
   size_t zombie_stack_length;

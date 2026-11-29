@@ -167,7 +167,7 @@ static MsSpan method_key(Builder *b, const MsMethodEntry *entry) {
       for (uint32_t at = 0; at < tree->ndecls; at++) {
         const MsDecl *decl = tree->decls[at];
         MsName declared = 0;
-        if (decl->kind != MS_D_INTERFACE || decl->synthetic || !ms_decl_name(decl, &declared)) {
+        if (decl->kind != MS_D_INTERFACE || !ms_decl_name(decl, &declared)) {
           continue;
         }
         const MsSymbolId *found = ms_scope_get(&program->modules.ptr[module].scope, declared);
@@ -227,7 +227,7 @@ static void declare_symbols(Builder *b, uint32_t module) {
   for (uint32_t at = 0; at < tree->ndecls; at++) {
     const MsDecl *decl = tree->decls[at];
     const MsSymbolId id = declared_symbol(b, module, decl);
-    if (id == 0 || (decl->synthetic && decl->kind == MS_D_INTERFACE)) {
+    if (id == 0) {
       continue;
     }
     const MsSymbol *symbol = &b->program->symbols.ptr[id];

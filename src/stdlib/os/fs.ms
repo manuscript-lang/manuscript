@@ -295,8 +295,8 @@ fn FileHandle.read_file(max_bytes Int?) Bytes! {
 	return msstd_fs_file_read_file(self.native, max_bytes)
 }
 
-// Reads consecutive buffers of the given `sizes` in bytes, each up to 65536 and all
-// together up to 16 MiB, and returns the bytes obtained for each.
+// Reads consecutive buffers of the given `sizes` in bytes and returns the bytes
+// obtained for each.
 // `offset` -1 reads from the current position; other offsets read without moving it. A
 // buffer is shorter than requested at end of file. A negative size or offset below -1
 // returns EINVAL.

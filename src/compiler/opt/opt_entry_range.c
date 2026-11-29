@@ -8,7 +8,7 @@
 #include "compiler/opt/opt_inline.h"
 #include "compiler/opt/opt_range.h"
 
-enum { EN_CHANGES_MAX = 4, EN_ROUNDS_MAX = 64 };
+enum { EN_CHANGES_MAX = 4, EN_ROUNDS_MAX = 256 };
 
 typedef struct EntryCx {
   MirModule *m;

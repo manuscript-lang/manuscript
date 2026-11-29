@@ -21,8 +21,7 @@ typedef struct MsTestOptions {
   MsSpan baseline;
   bool ops, has_fail_over;
   double fail_over;      /* percent a work counter may rise over the baseline (3 unless set) */
-  MsSpan program[64];    /* the program's own arguments */
-  size_t program_count;
+  MsSpanList program;    /* the program's own arguments */
 } MsTestOptions;
 
 /* Reads the arguments; the first unrecognised one starts the program's own. The values were validated by the

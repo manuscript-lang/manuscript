@@ -1,6 +1,6 @@
 # Tests
 
-`make conform` replays the correctness suite against the `ms` just built; `ctest --preset ci` runs the C tests. Programs paired with frozen expectations are the contract for `ms`. `ms` passes the suite apart from fixtures tagged `aliasing`, which the value-semantics migration changes on purpose, and the entries in `expect-fail.txt`.
+`make conform` replays the correctness suite against the `ms` just built; `ctest --preset ci` runs the C tests. Programs paired with frozen expectations are the contract for `ms`. `ms` passes the suite apart from fixtures tagged `aliasing`, which the value-semantics migration changes on purpose.
 
 ```sh
 make conform                                              # builds ms, then replays the suite with tools/conform-run.ms
@@ -55,7 +55,7 @@ A new behavior test goes in `lang/<feature>/` (or `lang/stdlib/`) as an in-sourc
 
 1. Write the `.ms` file with a `// conform:` header, choose tags and phase.
 2. `ms run tools/conform-run.ms -- --record --only-missing <slug>` writes the expectation (`--inline` writes the `// expect-` lines); each fixture is observed twice and refused if the answers differ (`deterministic=true` skips this for time- or random-dependent output you have normalized; `--no-stable-check` skips the second run). `--prune` deletes fixtures that cannot be recorded.
-3. Review the expectation. It records what the binary does, bugs included; a fixture that pins a bug keeps its expectation and joins `expect-fail.txt` with a reason.
+3. Review the expectation. It records what the binary does, bugs included; verify it matches intended behavior before committing.
 4. Fixtures whose output varies between runs (for example diagnostics emitted in map order) must be deleted, not recorded.
 
 ## Hostile fixtures

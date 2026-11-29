@@ -21,7 +21,7 @@
 #include "cli/test_records.h"
 #include "cli/watch.h"
 
-enum { STATUS_FAILED = 1, STATUS_USAGE = 2, STATUS_NOT_IMPLEMENTED = 70, DEFAULT_BENCH_TIMEOUT_MS = 600000, NANOS_PER_MS = 1000000 };
+enum { STATUS_FAILED = 1, STATUS_USAGE = 2, DEFAULT_BENCH_TIMEOUT_MS = 600000, NANOS_PER_MS = 1000000 };
 
 /* The counters a baseline compares: work done, not time, so a loaded machine does not flake. */
 static const char *const WORK_COUNTERS[] = {"mir_ops",   "allocations",  "allocated_bytes",   "list_copies",
@@ -206,8 +206,8 @@ static Outcome run_one(MsArena *arena, MsSpan executable, MsSpan working, const 
   }
   MsSpanList argv = {0};
   ms_span_list_push(&argv, executable);
-  for (size_t i = 0; i < options->program_count; i++) {
-    ms_span_list_push(&argv, options->program[i]);
+  for (size_t i = 0; i < options->program.len; i++) {
+    ms_span_list_push(&argv, options->program.ptr[i]);
   }
   Limit limit = {.began_ms = watch_now_ms(), .limit_ms = (uint64_t)options->timeout_ms};
   const MsProcessSpec spec = {.argv = argv.ptr, .argc = argv.len, .directory = working, .env = env.ptr, .envc = env.len,

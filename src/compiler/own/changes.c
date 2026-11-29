@@ -152,9 +152,6 @@ void ms_own_changes(MsCheckProgram *program) {
     return;
   }
   for (uint32_t module = 0; module < program->modules.len; module++) {
-    if (module >= program->user_modules && !program->check_std) {
-      continue; /* a bundled module reports only when asked to */
-    }
     Changes pass = {.program = program, .module = module, .source = program->modules.ptr[module].source};
     const MsScopeVisitor visitor = {.context = &pass, .expr = visit_expr, .store = visit_store};
     ms_scope_walk_module(program->modules.ptr[module].tree, &visitor, program->names);

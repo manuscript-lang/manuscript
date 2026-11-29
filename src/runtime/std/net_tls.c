@@ -11,13 +11,13 @@
 
 #include "base/alloc.h"
 
-enum { ALPN_BYTES = 64, NAME_BYTES = 256, ERROR_BYTES = 160, MAX_IO = 0x7fffffff };
+enum { NAME_BYTES = 256, ERROR_BYTES = 160, MAX_IO = 0x7fffffff };
 
 struct MsNetTlsCtx {
   SSL_CTX *ssl;
   atomic_uint references;
   bool server;
-  uint8_t alpn[ALPN_BYTES]; /* the protocols in wire format: a length byte before each name */
+  uint8_t *alpn; /* the protocols in wire format: a length byte before each name */
   size_t alpn_length;
 };
 
@@ -127,6 +127,7 @@ MsNetTlsCtx *ms_net_tls_ctx_retain(MsNetTlsCtx *ctx) {
 void ms_net_tls_ctx_release(MsNetTlsCtx *ctx) {
   if (ctx != NULL && atomic_fetch_sub(&ctx->references, 1) == 1) {
     SSL_CTX_free(ctx->ssl);
+    ms_free(ctx->alpn);
     ms_free(ctx);
   }
 }
@@ -158,16 +159,24 @@ static int select_alpn(SSL *ssl, const unsigned char **out, unsigned char *out_l
 }
 
 bool ms_net_tls_ctx_set_alpn(MsNetTlsCtx *ctx, const MsString *names, size_t count) {
+  size_t total = 0;
+  for (size_t i = 0; i < count; i++) {
+    const MsSpan name = ms_string_span(&names[i]);
+    if (name.len == 0 || name.len > UINT8_MAX || total > UINT16_MAX - 1 - name.len) {
+      return false;
+    }
+    total += 1 + name.len;
+  }
+  uint8_t *wire = total > 0 ? ms_alloc(total) : NULL;
   size_t used = 0;
   for (size_t i = 0; i < count; i++) {
     const MsSpan name = ms_string_span(&names[i]);
-    if (name.len == 0 || name.len > UINT8_MAX || used + 1 + name.len > sizeof ctx->alpn) {
-      return false;
-    }
-    ctx->alpn[used] = (uint8_t)name.len;
-    memcpy(ctx->alpn + used + 1, name.ptr, name.len);
+    wire[used] = (uint8_t)name.len;
+    memcpy(wire + used + 1, name.ptr, name.len);
     used += 1 + name.len;
   }
+  ms_free(ctx->alpn);
+  ctx->alpn = wire;
   ctx->alpn_length = used;
   if (ctx->server) {
     SSL_CTX_set_alpn_select_cb(ctx->ssl, select_alpn, ctx);

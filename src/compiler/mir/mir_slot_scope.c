@@ -15,7 +15,7 @@ typedef enum Access { ACCESS_READ, ACCESS_WRITE, ACCESS_DERIVE, ACCESS_ESCAPE } 
 
 /* Whether a runtime call keeps the address of an argument beyond the call. */
 bool mir_extern_pins_argument(const MirExtern *external) {
-  return external->retains || external->role == MR_BORROWS_ARGUMENT || external->role == MR_VIEW_RESULT;
+  return external->role == MR_BORROWS_ARGUMENT || external->role == MR_VIEW_RESULT;
 }
 
 /* How an instruction touches the slot behind its operand `arg`. */

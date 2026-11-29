@@ -79,7 +79,6 @@ typedef struct MsCall {
 
 typedef enum MsConversionKind {
   MS_CONV_INTERFACE_VIEW, /* a value seen as an interface it implements */
-  MS_CONV_INT_WIDEN,      /* an integer widened to a larger integer type */
   MS_CONV_OPTIONAL_WRAP,  /* `T` to `T?` */
   MS_CONV_FUNCTION_VALUE, /* a function or lambda used as a function value */
   MS_CONV_NARROW          /* a nullable local read as its payload where `v != null` holds: `T?` to `T` */
@@ -93,19 +92,7 @@ typedef struct MsConversion {
   MsTy to;
 } MsConversion;
 
-/* ---- 5. constants ---- */
-
-typedef enum MsConstKind { MS_CONST_INT, MS_CONST_FLOAT, MS_CONST_BOOL, MS_CONST_STRING } MsConstKind;
-
-/* A value the checker folded; the node is replaced by the constant at lowering. */
-typedef struct MsConstant {
-  MsNode node;
-  MsConstKind kind;
-  int64_t integer;  /* int and bool; floats keep their bits here */
-  MsName text;      /* string: the interned text */
-} MsConstant;
-
-/* ---- 6. ownership of uses ---- */
+/* ---- 5. ownership of uses ---- */
 
 typedef enum MsUse {
   MS_USE_NONE,
@@ -114,24 +101,20 @@ typedef enum MsUse {
   MS_USE_CLONE   /* `.clone()`: a new owner; the binding stays live */
 } MsUse;
 
-/* ---- 7. closers ---- */
+/* ---- 6. closers ---- */
 
 typedef enum MsCloserFlags {
-  MS_CLOSER_FALLIBLE = 1,   /* the close returns a Result: its error is the exit's outcome (first error wins) */
-  MS_CLOSER_CONSUMES = 2,   /* `move fn close`: the close takes the value, nothing is left to drop */
-  MS_CLOSER_WRITES_BACK = 4, /* `var fn close`: the receiver lives in memory and the close changes it */
-  MS_CLOSER_EXPLICIT = 8,   /* the body also calls `.close()` on the binding by hand */
-  MS_CLOSER_MOVED = 16,     /* a use moves the whole binding out of its scope */
-  MS_CLOSER_PARTIAL = 32,   /* a field moves out alone, or a closure captures the binding */
-  MS_CLOSER_GENERIC = 64,   /* its type mentions a type variable: whether it closes is decided per instance */
-  MS_CLOSER_PARTS = 128,    /* no close of its own: the resources it holds close, last field first */
-  MS_CLOSER_TAKEN = 256,    /* a call that returns a resource may take a part of it out (only a parts closer cares) */
-  MS_CLOSER_IFACE = 512,    /* an interface value: its `close` operation, called through the vtable */
-  MS_CLOSER_VAR = 8192,     /* a `var` binding: it lives in a slot, so a change in place goes through the slot */
-  MS_CLOSER_RECEIVER = 4096, /* a call moves it as its receiver: the callee changes or consumes it through its place */
-  MS_CLOSER_MUTATED = 2048, /* a member is assigned, or a `var` argument or mutating receiver changes it in place */
-  MS_CLOSER_FIELDS = 16384, /* the receiver of its own `close`: after the close ran, the resources its fields hold close */
-  MS_CLOSER_DROP = 1024     /* a `var` of any type: its slot drops what it holds, so a move out of it leaves nothing to drop */
+  MS_CLOSER_CONSUMES = 2,    /* `fn move close`: the close takes the value, nothing is left to drop */
+  MS_CLOSER_WRITES_BACK = 4, /* `fn var close`: the receiver lives in memory and the close changes it */
+  MS_CLOSER_MOVED = 16,      /* a use moves the whole binding out of its scope */
+  MS_CLOSER_PARTIAL = 32,    /* a field moves out alone, or a closure captures the binding */
+  MS_CLOSER_GENERIC = 64,    /* its type mentions a type variable: whether it closes is decided per instance */
+  MS_CLOSER_PARTS = 128,     /* no close of its own: the resources it holds close, last field first */
+  MS_CLOSER_TAKEN = 256,     /* a call that returns a resource may take a part of it out (only a parts closer cares) */
+  MS_CLOSER_DROP = 1024,     /* a `var` of any type: its slot drops what it holds, so a move out of it leaves nothing to drop */
+  MS_CLOSER_MUTATED = 2048,  /* a member is assigned, or a `var` argument or mutating receiver changes it in place */
+  MS_CLOSER_VAR = 8192,      /* a `var` binding: it lives in a slot, so a change in place goes through the slot */
+  MS_CLOSER_FIELDS = 16384   /* the receiver of its own `close`: after the close ran, the resources its fields hold close */
 } MsCloserFlags;
 
 /* How a local binding or `move` parameter of a Closeable type is closed where its scope ends. `node` is its
@@ -145,11 +128,8 @@ typedef struct MsCloser {
   uint16_t flags; /* MsCloserFlags */
 } MsCloser;
 
-MS_LIST_DEFINE(MsRefList, ms_ref_list, MsRef)
 MS_LIST_DEFINE(MsCallList, ms_call_list, MsCall)
 MS_LIST_DEFINE(MsConversionList, ms_conversion_list, MsConversion)
-MS_LIST_DEFINE(MsConstantList, ms_constant_list, MsConstant)
-MS_LIST_DEFINE(MsUseList, ms_use_list, uint8_t)
 MS_LIST_DEFINE(MsCloserList, ms_closer_list, MsCloser)
 
 /* The facts of one module. The node columns have `node_count` entries. */
@@ -158,14 +138,13 @@ typedef struct MsFacts {
   uint32_t node_count;
   MsTy *types;      /* 1. the type of each expression, pattern and parameter node, after inference */
   MsRef *refs;      /* 2. what each NAME, MEMBER and callee node resolves to */
-  uint8_t *uses;    /* 6. MsUse of each use of a local */
-  uint8_t *last;    /* 6. a field read that moves: 1 when no later use of the name it reads from remains (own/moves.c) */
+  uint8_t *uses;    /* 5. MsUse of each use of a local */
+  uint8_t *last;    /* 5. a field read that moves: 1 when no later use of the name it reads from remains (own/moves.c) */
   MsCallList calls;             /* 3. sorted by node */
   MsConversionList conversions; /* 4. sorted by node */
-  MsConstantList constants;     /* 5. sorted by node */
-  MsCloserList closers;         /* 7. sorted by node; filled by the ownership pass (own/closers.c) */
-  uint32_t *result_borrows; /* per function or method declaration node: bit i set when the result borrows position i (own/result_borrows.c) */
-  uint32_t *taken; /* per function or method declaration node: bit i set when a resource parameter i not declared `move` is handed on by the body, so the callee owns it (own/taken.c) */
+  MsCloserList closers;         /* 6. sorted by node; filled by the ownership pass (own/closers.c) */
+  uint64_t *result_borrows; /* per function or method declaration node: bit i set when the result borrows position i (own/result_borrows.c) */
+  uint64_t *taken; /* per function or method declaration node: bit i set when a resource parameter i not declared `move` is handed on by the body, so the callee owns it (own/taken.c) */
   uint32_t *local_counts; /* locals per function, indexed by the function declaration node id */
 } MsFacts;
 
@@ -182,7 +161,7 @@ static inline MsUse ms_facts_use(const MsFacts *facts, MsNode node) {
   return node < facts->node_count ? (MsUse)facts->uses[node] : MS_USE_NONE;
 }
 
-/* The call, conversion or constant recorded for `node`, or NULL. */
+/* The call or conversion recorded for `node`, or NULL. */
 const MsCall *ms_facts_call(const MsFacts *facts, MsNode node);
 const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node);
 /* The closer of the binding site `node`, or NULL when its type is not closed at scope end. */

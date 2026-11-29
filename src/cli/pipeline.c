@@ -28,7 +28,6 @@ enum { LIST_SEPARATOR = ';' };
 enum { LIST_SEPARATOR = ':' };
 #endif
 
-enum { MAX_INPUTS = 256 };
 
 static MsString error_text = {.low_bits = 0, .tagged = UINT64_C(1) << MS_STRING_TAG_SHIFT}; /* what `ms_pipeline_link` last reported */
 
@@ -105,22 +104,20 @@ static bool poison_from_environment(void) {
   return on;
 }
 
-/* The `MS_RUNTIME` archives followed by the request's own files, after the `count` inputs already in `inputs` (the
- * objects of the program's other modules). */
-static size_t collect_inputs(const MsLinkRequest *request, MsSpan list, MsSpan *inputs, size_t count) {
+/* The `MS_RUNTIME` archives followed by the request's own files, appended to `inputs`. */
+static void collect_inputs(const MsLinkRequest *request, MsSpan list, MsSpanList *inputs) {
   size_t start = 0;
   for (size_t at = 0; at <= list.len; at++) {
     if (at == list.len || list.ptr[at] == LIST_SEPARATOR) {
-      if (at > start && count < MAX_INPUTS) {
-        inputs[count++] = ms_span_of(list.ptr + start, at - start);
+      if (at > start) {
+        ms_span_list_push(inputs, ms_span_of(list.ptr + start, at - start));
       }
       start = at + 1;
     }
   }
-  for (size_t index = 0; index < request->link_count && count < MAX_INPUTS; index++) {
-    inputs[count++] = request->link[index];
+  for (size_t index = 0; index < request->link_count; index++) {
+    ms_span_list_push(inputs, request->link[index]);
   }
-  return count;
 }
 
 /* One module of the program on its way to an object, run on a thread of its own. */
@@ -344,12 +341,13 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
       ms_path_append_joined(&object[unit], ms_string_span(&scratch), ms_span_of_text(name));
     }
   }
-  MsSpan inputs[MAX_INPUTS];
-  size_t count = 0;
+  MsSpanList inputs = {0};
   for (uint32_t unit = 1; ok && unit < units; unit++) {
-    inputs[count++] = ms_strbuild_span(&object[unit]);
+    ms_span_list_push(&inputs, ms_strbuild_span(&object[unit]));
   }
-  count = ok ? collect_inputs(request, runtime, inputs, count) : 0;
+  if (ok) {
+    collect_inputs(request, runtime, &inputs);
+  }
   if (ok && program.native) {
     ok = ms_file_write(ms_strbuild_span(&object[0]), ms_strbuild_span(&program.object)) ||
          fail(error, "cannot write the object file", ms_span_of(NULL, 0));
@@ -361,12 +359,13 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
     const LinkOptions link = {.lld = lld, .llvm = llvm, .files = files, .strip = request->build_type == MS_BUILD_MINSIZEREL,
                               .quick = request->build_type == MS_BUILD_DEBUG,
                               .musl = request->static_libc};
-    const LinkRequest job = {.object = ms_strbuild_span(&object[0]), .inputs = inputs, .input_count = count,
+    const LinkRequest job = {.object = ms_strbuild_span(&object[0]), .inputs = inputs.ptr, .input_count = inputs.len,
                              .output = request->output, .temporary = request->temporary};
     MsStrBuild link_why = ms_strbuild_new();
     ok = link_executable(&link, &job, &link_why) || fail(error, "", ms_strbuild_span(&link_why));
     ms_strbuild_free(&link_why);
   }
+  ms_span_list_free(&inputs);
   ms_build_time_step(report, "link", &mark);
   if (ms_string_span(&scratch).len != 0) {
     ms_path_remove_tree(ms_string_span(&scratch));

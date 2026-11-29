@@ -1,5 +1,5 @@
 /* Owns `ms run` (run_command.h): builds a temporary executable and runs it, with the program's own standard streams
- * or, with --json, captured into one document. Not yet ported: --watch. */
+ * or, with --json, captured into one document. */
 #include "cli/files.h"
 #include "cli/run_command.h"
 
@@ -17,7 +17,7 @@
 #include "cli/pipeline.h"
 #include "cli/watch.h"
 
-enum { STATUS_FAILED = 1, STATUS_NOT_IMPLEMENTED = 70 };
+enum { STATUS_FAILED = 1 };
 
 typedef struct RunContext {
   MsArena *arena;

@@ -8,7 +8,7 @@
 // ms that builds the programs (default .artifacts/build/ci/src/cli/ms). Usage: ms run
 // tools/copy-check.ms [-- files]
 import (
-	arguments, change_directory, working_directory from "@std/os/env.ms",
+	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file, temporary from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
 	seconds from "@std/time.ms",
@@ -40,7 +40,6 @@ fn main() Int {
 	binary := f"{scratch.path()}/program"
 	var env = Map[String, String]()
 	env.add("MS_COPY_PROBE", "1")
-	env.add("MS_CACHE", "off")
 
 	var swept = 0
 	var total = 0
@@ -66,6 +65,8 @@ fn main() Int {
 			continue
 		}
 
+		var build_failed = 0
+
 		if out := run(
 			ms.clone(),
 			command,
@@ -73,16 +74,26 @@ fn main() Int {
 		).wait() {
 			swept += 1
 
-			sites := copies(out.stderr.decode_utf8() or "")
-			if sites.is_empty() { continue }
+			if out.exit_code != 0 {
+				build_failed = 1
+				print(f"build failed: {f} (exit {out.exit_code})")
+			}
 
+			sites := copies(out.stderr.decode_utf8() or "")
+
+			if not sites.is_empty() {
+				failing += 1
+				total += sites.length()
+				for site in sites { print(f"copy: {f}\t{site}") }
+			} else if build_failed != 0 {
+				failing += 1
+			}
+		} else {
 			failing += 1
-			total += sites.length()
-			for site in sites { print(f"copy: {f}\t{site}") }
+			print(f"spawn failed: {f}")
 		}
 	}
 
-	void change_directory(root).get()
 	print(f"swept {swept} programs, {total} object copies in {failing}")
 
 	if swept == 0 {
@@ -90,7 +101,7 @@ fn main() Int {
 		return 1
 	}
 
-	if total != 0 { return 1 }
+	if total != 0 or failing != 0 { return 1 }
 
 	return 0
 }

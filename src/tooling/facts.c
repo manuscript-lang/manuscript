@@ -425,7 +425,7 @@ static void collect_bodies(Builder *b, uint32_t module, const MsFlow *flow) {
 static void callable_ownership(Builder *b, MsClassifier *classes, MsFact *fact, uint32_t module, MsNode node,
                                MsParams params, MsTy fn_ty, const MsMethod *method) {
   const MsTyTable *types = &b->program->types;
-  const uint32_t taken = ms_own_taken_mask(b->program, module, node);
+  const uint64_t taken = ms_own_taken_mask(b->program, module, node);
   for (uint32_t i = 0; i < params.len && i < fact->slots.len; i++) {
     MsTy ty = MS_TY_NONE;
     if (fn_ty != MS_TY_NONE && i < ms_ty_param_count(types, fn_ty)) {
@@ -434,7 +434,7 @@ static void callable_ownership(Builder *b, MsClassifier *classes, MsFact *fact, 
     MsSlot *slot = &fact->slots.ptr[i];
     if (ty != MS_TY_NONE && ms_class_of(classes, ty) == MS_CLASS_COPY) {
       slot->mode = MS_MODE_COPY;
-    } else if (params.ptr[i]->moving || ((taken >> i) & 1U) != 0) {
+    } else if (params.ptr[i]->moving || (i < 64 && ((taken >> i) & UINT64_C(1)) != 0)) {
       slot->mode = MS_MODE_MOVE;
     } else {
       slot->mode = MS_MODE_BORROW;
@@ -443,7 +443,7 @@ static void callable_ownership(Builder *b, MsClassifier *classes, MsFact *fact, 
   if (method != NULL) {
     fact->receiver = ms_span_of_text(method->mutating ? "var" : method->consuming ? "move" : "borrow");
   }
-  const uint32_t borrows = ms_own_result_borrow_mask(b->program, module, node);
+  const uint64_t borrows = ms_own_result_borrow_mask(b->program, module, node);
   fact->result_ownership = (borrows & MS_RESULT_BORROWED) != 0 ? MS_RESULT_BORROW : MS_RESULT_OWNED;
 }
 

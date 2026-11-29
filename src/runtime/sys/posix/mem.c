@@ -22,7 +22,6 @@ extern int mprotect(void *addr, size_t len, int prot);
 #define MAP_ANONYMOUS 0x20
 #define MAP_NORESERVE 0x4000
 #define MADV_DONTNEED 4
-#define MADV_HUGEPAGE 14
 #define MADV_NOHUGEPAGE 15
 #define MADV_GUARD_INSTALL 102 /* Linux 6.13: a guard region that splits no mapping */
 #endif
@@ -30,17 +29,6 @@ extern int mprotect(void *addr, size_t len, int prot);
 void *ms_sys_map_anon(size_t len) {
     void *const memory = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     return (intptr_t)memory == MS_MAP_FAILED_ADDRESS ? NULL : memory;
-}
-
-/* macOS superpages exist only on Intel, are wired and cannot back a 256 GiB reservation; Apple Silicon
- * uses 16 KiB base pages. Windows large pages need SeLockMemoryPrivilege and are not demand-committed. */
-void ms_sys_prefer_huge_pages(void *p, size_t len) {
-#ifdef MADV_HUGEPAGE
-    madvise(p, len, MADV_HUGEPAGE);
-#else
-    (void)p;
-    (void)len;
-#endif
 }
 
 void ms_sys_unmap(void *p, size_t len) { munmap(p, len); }

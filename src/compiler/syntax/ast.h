@@ -362,7 +362,6 @@ typedef struct MsDecl {
   uint32_t id;
   MsPos pos;
   bool is_exported;
-  bool synthetic;
   uint8_t kind;
   union {
     MsFunc fn;
@@ -401,7 +400,6 @@ typedef struct MsDecl {
       } methods;
     } iface;
     struct {
-      MsTypeRef *contract; /* NULL for `impl Type` */
       MsTypeRef *receiver;
       MsTypeParams bounds;
       struct {
@@ -457,11 +455,6 @@ static inline bool ms_decl_name(const MsDecl *decl, MsName *name) {
   case MS_D_TEST: return false;
   }
   return false;
-}
-
-/* An `impl Type` block, with no contract. */
-static inline bool ms_decl_is_inherent_impl(const MsDecl *decl) {
-  return decl->kind == MS_D_IMPL && decl->u.impl.contract == NULL;
 }
 
 /* Whether the declaration carries an implementation: a body, an `extern fn`, a constant, alias or test. */

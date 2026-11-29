@@ -49,10 +49,6 @@ static void finish_text(MsStrBuild *text, MsString *out) {
   ms_strbuild_free(text);
 }
 
-static void static_text(const char *text, MsString *out) {
-  *out = ms_string_from_span(ms_span_of_text(text));
-}
-
 uint8_t msstd_json_dec_ip(const MsString *text, MsObj **out) {
   MsIp ip = {0};
   if (!ms_ip_parse(ms_string_span(text), &ip)) {
@@ -100,48 +96,6 @@ uint8_t msstd_net_ip_address_family(const MsObj *ip) {
 void msstd_net_cidr_text(const MsObj *cidr, MsString *out) {
   MsStrBuild text = ms_strbuild_new();
   ms_cidr_text(&((const CidrCell *)cidr)->cidr, &text);
-  finish_text(&text, out);
-}
-
-void msstd_net_ip_family_text(uint8_t family, MsString *out) {
-  static_text(family == 0 ? "IPv4" : "IPv6", out);
-}
-
-void msstd_net_dns_kind_text(uint8_t kind, MsString *out) {
-  static const char *const names[] = {"A", "AAAA", "CNAME", "MX", "NS", "TXT", "PTR", "SRV"};
-  static_text(kind < sizeof names / sizeof names[0] ? names[kind] : "", out);
-}
-
-static const char *reason_of(uint8_t status) {
-  switch (status) {
-  case MS_STATUS_INVALID_INPUT:
-    return "invalid input";
-  case MS_STATUS_INVALID_DATA:
-    return "invalid data";
-  case MS_STATUS_LIMIT_EXCEEDED:
-    return "limit exceeded";
-  case MS_STATUS_PERMISSION_DENIED:
-    return "permission denied";
-  case MS_STATUS_UNSUPPORTED:
-    return "operation not supported";
-  case MS_STATUS_CLOSED:
-    return "resource is closed";
-  case MS_STATUS_TIMED_OUT:
-    return "operation timed out";
-  default:
-    return NULL;
-  }
-}
-
-void msstd_net_error_message(uint8_t status, uint8_t has_failed, const MsString *failed, MsString *out) {
-  const char *reason = reason_of(status);
-  if (reason == NULL) {
-    *out = has_failed ? ms_string_clone(failed) : ms_string_empty();
-    return;
-  }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "network: ");
-  ms_strbuild_append_text(&text, reason);
   finish_text(&text, out);
 }
 

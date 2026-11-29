@@ -94,36 +94,49 @@ static ClCx scratch_cx(ClModule *mod) {
 }
 
 cl_func clx_extern_func(ClModule *mod, uint32_t external) {
+  if (mod->extern_made[external]) {
+    return mod->externs[external];
+  }
   const MirModule *module = mod->module;
   /* The module keeps one entry per signature, so a name may be listed twice: one declaration serves both. */
   for (uint32_t earlier = 0; earlier < external; earlier++) {
     if (module->externs.ptr[earlier].name == module->externs.ptr[external].name) {
-      return clx_extern_func(mod, earlier);
+      mod->externs[external] = clx_extern_func(mod, earlier);
+      mod->extern_made[external] = true;
+      return mod->externs[external];
     }
   }
-  if (!mod->extern_made[external]) {
-    ClCx cx = scratch_cx(mod);
-    const MirExtern *def = &module->externs.ptr[external];
-    MsStrBuild text = ms_strbuild_new();
-    const char *name = clx_c_name(&text, ms_names_span(&module->names, def->name));
-    mod->externs[external] = cl_declare_func(mod->cl, name, extern_sig(&cx, def), CL_IMPORT);
-    mod->extern_made[external] = true;
-    ms_strbuild_free(&text);
-  }
+  ClCx cx = scratch_cx(mod);
+  const MirExtern *def = &module->externs.ptr[external];
+  MsStrBuild text = ms_strbuild_new();
+  const char *name = clx_c_name(&text, ms_names_span(&module->names, def->name));
+  mod->externs[external] = cl_declare_func(mod->cl, name, extern_sig(&cx, def), CL_IMPORT);
+  mod->extern_made[external] = true;
+  ms_strbuild_free(&text);
   return mod->externs[external];
 }
 
+static void cache_named(ClModule *mod, const char *name, cl_func func) {
+  if (mod->nnamed == mod->cap_named) {
+    mod->cap_named = mod->cap_named == 0 ? 32 : mod->cap_named * 2;
+    mod->named = ms_realloc(mod->named, mod->cap_named * sizeof *mod->named);
+  }
+  mod->named[mod->nnamed++] = (struct ClNamed){name, func};
+}
+
 cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool has_result) {
+  for (uint32_t index = 0; index < mod->nnamed; index++) {
+    if (mod->named[index].name == name) {
+      return mod->named[index].func;
+    }
+  }
   const MirModule *module = mod->module;
   const MsSpan wanted = ms_span_of_text(name);
   for (uint32_t index = 0; index < module->externs.len; index++) {
     if (ms_span_equal(ms_names_span(&module->names, module->externs.ptr[index].name), wanted)) {
-      return clx_extern_func(mod, index);
-    }
-  }
-  for (uint32_t index = 0; index < mod->nnamed; index++) {
-    if (mod->named[index].name == name) {
-      return mod->named[index].func;
+      const cl_func func = clx_extern_func(mod, index);
+      cache_named(mod, name, func);
+      return func;
     }
   }
   cl_sig sig = cl_sig_new(mod->cl);
@@ -134,7 +147,7 @@ cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool h
     cl_sig_ret(mod->cl, sig, CL_I64, CL_EXT_NONE);
   }
   const cl_func func = cl_declare_func(mod->cl, name, sig, CL_IMPORT);
-  mod->named[mod->nnamed++] = (struct ClNamed){name, func};
+  cache_named(mod, name, func);
   return func;
 }
 
@@ -279,6 +292,7 @@ bool clx_emit_module(const MirModule *module, const MirData *data, const MirGlue
   ms_free(mod.funcs);
   ms_free(mod.externs);
   ms_free(mod.extern_made);
+  ms_free(mod.named);
   mir_layouts_free(&layouts);
   return ok;
 }

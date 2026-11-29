@@ -67,9 +67,9 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
   scan->found |= names_param(scan, value);
 }
 
-static uint32_t mask_of(MsCheckProgram *program, const MsFacts *facts, MsParams params, MsStmts body) {
-  uint32_t mask = 0;
-  for (uint32_t index = 0; index < params.len && index < 32; index++) {
+static uint64_t mask_of(MsCheckProgram *program, const MsFacts *facts, MsParams params, MsStmts body) {
+  uint64_t mask = 0;
+  for (uint32_t index = 0; index < params.len && index < 64; index++) {
     const MsParam *param = params.ptr[index];
     const MsRef *ref = ms_facts_ref(facts, param->id);
     const MsTy ty = ms_facts_type(facts, param->id);
@@ -84,12 +84,12 @@ static uint32_t mask_of(MsCheckProgram *program, const MsFacts *facts, MsParams 
     const bool open = generic || (ms_ty_has_variable(&program->types, ty) && !ms_check_holds_resource(program, ty));
     const MsVisitor visitor = {.ctx = &scan, .stmt = open ? NULL : scan_stmt, .expr = open ? scan_stored : scan_expr};
     ms_walk_callable(&visitor, params, body);
-    mask |= scan.found ? 1u << index : 0;
+    mask |= scan.found ? UINT64_C(1) << index : 0;
   }
   return mask;
 }
 
-static bool set(MsFacts *facts, MsNode node, uint32_t mask) {
+static bool set(MsFacts *facts, MsNode node, uint64_t mask) {
   const bool changed = node < facts->node_count && facts->taken[node] != mask;
   if (node < facts->node_count) {
     facts->taken[node] = mask;
@@ -116,7 +116,7 @@ bool ms_own_taken(MsCheckProgram *program) {
   return changed;
 }
 
-uint32_t ms_own_taken_mask(const MsCheckProgram *program, uint32_t module, MsNode node) {
+uint64_t ms_own_taken_mask(const MsCheckProgram *program, uint32_t module, MsNode node) {
   if (module >= program->modules.len) {
     return 0;
   }
@@ -126,11 +126,14 @@ uint32_t ms_own_taken_mask(const MsCheckProgram *program, uint32_t module, MsNod
 
 bool ms_own_call_takes(const MsCheckProgram *program, const MsCall *call, uint32_t index) {
   const bool method = call->callee.kind == MS_REF_METHOD;
-  if ((call->callee.kind != MS_REF_FUNCTION && !method) || index >= 32 + 1 || (method && index == 0)) {
+  if ((call->callee.kind != MS_REF_FUNCTION && !method) || (method && index == 0)) {
     return false;
   }
   const uint32_t position = method ? index - 1 : index;
-  return (ms_own_taken_mask(program, call->callee.decl.module, call->callee.decl.node) >> position & 1u) != 0;
+  if (position >= 64) {
+    return false;
+  }
+  return (ms_own_taken_mask(program, call->callee.decl.module, call->callee.decl.node) >> position & UINT64_C(1)) != 0;
 }
 
 /* ---- report ---- */
@@ -157,13 +160,13 @@ static void report_params(MsCheckProgram *program, uint32_t module, MsNode node,
   if (modes) {
     report_function_modes(program, module, params);
   }
-  const uint32_t mask = ms_own_taken_mask(program, module, node);
-  for (uint32_t index = 0; mask != 0 && index < params.len && index < 32; index++) {
+  const uint64_t mask = ms_own_taken_mask(program, module, node);
+  for (uint32_t index = 0; mask != 0 && index < params.len && index < 64; index++) {
     const MsParam *param = params.ptr[index];
     const MsTy ty = ms_facts_type(&program->modules.ptr[module].facts, param->id);
     /* A `var` parameter is the caller's own value and cannot move out; what a function-typed parameter's closure
      * holds is a separate fact (see escapes.c). */
-    if (param->moving || param->is_mutable || (mask >> index & 1u) == 0 || ty == MS_TY_NONE ||
+    if (param->moving || param->is_mutable || (mask >> index & UINT64_C(1)) == 0 || ty == MS_TY_NONE ||
         ms_ty_kind(&program->types, ty) == MS_TY_FUNCTION) {
       continue;
     }

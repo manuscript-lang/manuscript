@@ -371,6 +371,7 @@ fn var PendingConnection.adopt() Connection! {
 }
 
 // The runtime handle behind a `Network`.
+// ms: clonable
 export extern type NativeNetwork
 
 // A set of network permissions and a resolver for the connections, listeners, sockets,

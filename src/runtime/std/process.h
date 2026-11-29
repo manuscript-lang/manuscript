@@ -72,7 +72,6 @@ uint8_t msstd_process_info(MsProcessInfo *out, MsString *err);
 uint8_t msstd_process_memory_usage(MsProcessMemory *out, MsString *err);
 /* ms-sig: msstd_process_runtime_counts(out: *mut CountsOut) -> u8 @domain=process */
 uint8_t msstd_process_runtime_counts(MsProcessCounts *out);
-/* ms-sig: msstd_process_uptime() -> i64 @domain=process */
 int64_t msstd_process_uptime(void);
 /* ms-sig: msstd_process_elapsed(out: *mut i64) -> u8 @domain=process */
 uint8_t msstd_process_elapsed(int64_t *out);

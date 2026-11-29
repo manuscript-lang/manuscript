@@ -48,17 +48,27 @@ typedef struct Entry {
 } Entry;
 
 static struct {
-  MsSpin lock;
+  uv_once_t once;
+  uv_mutex_t lock;
   Entry *entries; /* grows, so an Entry pointer is valid only while the lock is held */
   size_t count;
   size_t cap;
-} table = {.lock = MS_SPIN_INIT};
+} table = {.once = UV_ONCE_INIT};
+
+static void table_lock_init(void) { (void)uv_mutex_init(&table.lock); }
+
+static void table_lock(void) {
+  uv_once(&table.once, table_lock_init);
+  uv_mutex_lock(&table.lock);
+}
+
+static void table_unlock(void) { uv_mutex_unlock(&table.lock); }
 
 /* ---- entries ---- */
 
 /* The live entry of `id`, with the table lock held; NULL (lock released) when the stream is gone. */
 static Entry *entry_lock(int64_t id) {
-  ms_spin_lock(&table.lock);
+  table_lock();
   const int64_t position = (id & 0xffffffff) - 1;
   if (position >= 0 && (size_t)position < table.count) {
     Entry *entry = &table.entries[position];
@@ -66,11 +76,11 @@ static Entry *entry_lock(int64_t id) {
       return entry;
     }
   }
-  ms_spin_unlock(&table.lock);
+  table_unlock();
   return NULL;
 }
 
-static void entry_unlock(void) { ms_spin_unlock(&table.lock); }
+static void entry_unlock(void) { table_unlock(); }
 
 static void entry_set_error(Entry *entry, MsSpan text) {
   ms_string_release(&entry->error);
@@ -230,7 +240,7 @@ static size_t slot_take(void) {
 
 int64_t msrt_streams_open(int64_t fd, int64_t flags) {
   const bool nonblocking = (flags & MS_STREAMS_NONBLOCK) != 0 && ms_sys_fd_set_nonblocking((int)fd, true);
-  ms_spin_lock(&table.lock);
+  table_lock();
   const size_t slot = slot_take();
   Entry *entry = &table.entries[slot];
   entry->generation++;
@@ -249,7 +259,7 @@ int64_t msrt_streams_open(int64_t fd, int64_t flags) {
   }
   entry_clear_error(entry);
   const int64_t id = (int64_t)entry->generation << 32 | (int64_t)(slot + 1);
-  ms_spin_unlock(&table.lock);
+  table_unlock();
   return id;
 }
 
@@ -444,7 +454,7 @@ void msrt_streams_close(int64_t stream) {
 }
 
 void ms_streams_release_all(void) {
-  ms_spin_lock(&table.lock);
+  table_lock();
   for (size_t slot = 0; slot < table.count; slot++) {
     ms_free(table.entries[slot].out);
     ms_string_release(&table.entries[slot].error);
@@ -453,5 +463,5 @@ void ms_streams_release_all(void) {
   table.entries = NULL;
   table.count = 0;
   table.cap = 0;
-  ms_spin_unlock(&table.lock);
+  table_unlock();
 }

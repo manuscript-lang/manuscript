@@ -26,8 +26,6 @@ void msrt_io_write_stderr(const MsString *text);
 void msrt_io_write_bytes_stdout(const MsList *bytes);
 /* ms-sig: msrt_io_write_bytes_stderr(v: *const VecVal) */
 void msrt_io_write_bytes_stderr(const MsList *bytes);
-/* ms-sig: msrt_io_flush() */
-void msrt_io_flush(void);
 
 /* ms-sig: msrt_test_capture_new() -> i64 */
 int64_t msrt_test_capture_new(void);

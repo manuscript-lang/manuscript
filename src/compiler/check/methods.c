@@ -110,7 +110,7 @@ static bool receiver_reported(const MsCheckProgram *program, uint32_t module, co
   const MsModule *tree = program->modules.ptr[module].tree;
   for (uint32_t index = 0; index < tree->ndecls && tree->decls[index] != impl; index++) {
     const MsDecl *earlier = tree->decls[index];
-    if (earlier->kind == MS_D_IMPL && earlier->u.impl.contract == NULL && earlier->u.impl.receiver->name == name) {
+    if (earlier->kind == MS_D_IMPL && earlier->u.impl.receiver->name == name) {
       return true;
     }
   }
@@ -605,7 +605,7 @@ void ms_check_methods(MsCheckProgram *program, uint32_t module) {
   resolver_init(&context.resolver, program, module);
   const MsModule *tree = program->modules.ptr[module].tree;
   for (uint32_t index = 0; index < tree->ndecls; index++) {
-    if (ms_decl_is_inherent_impl(tree->decls[index])) {
+    if (tree->decls[index]->kind == MS_D_IMPL) {
       add_block(&context, tree->decls[index]);
     }
   }
@@ -707,23 +707,7 @@ static void find_in_contract(MsCheckProgram *program, MsTy contract, MsName name
       .operation = operation});
 }
 
-void ms_check_find_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
-  const MsTyKind kind = ms_ty_kind(&program->types, receiver);
-  if (kind == MS_TY_CONTRACT) {
-    find_in_contract(program, receiver, name, receiver, out);
-    ms_check_find_native(program, receiver, name, out);
-    return;
-  }
-  if (kind == MS_TY_VARIABLE) {
-    const MsTyVariable *record = ms_ty_variable(&program->types, receiver);
-    for (size_t index = 0; index < record->bounds.len; index++) {
-      if (ms_ty_kind(&program->types, record->bounds.ptr[index]) == MS_TY_CONTRACT) {
-        find_in_contract(program, record->bounds.ptr[index], name, receiver, out);
-      }
-    }
-    ms_check_find_native(program, receiver, name, out);
-    return;
-  }
+void ms_check_find_source_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
   const MsMethodKeyList *named = &program->method_index.by_name;
   for (size_t slot = lower_bound(named, name); slot < named->len && named->ptr[slot].key == name; slot++) {
     const MsMethodEntry *entry = &program->methods.ptr[named->ptr[slot].entry];
@@ -741,5 +725,25 @@ void ms_check_find_method(MsCheckProgram *program, MsTy receiver, MsName name, M
     }
     ms_ty_list_free(&bound);
   }
+}
+
+void ms_check_find_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
+  const MsTyKind kind = ms_ty_kind(&program->types, receiver);
+  if (kind == MS_TY_CONTRACT) {
+    find_in_contract(program, receiver, name, receiver, out);
+    ms_check_find_native(program, receiver, name, out);
+    return;
+  }
+  if (kind == MS_TY_VARIABLE) {
+    const MsTyVariable *record = ms_ty_variable(&program->types, receiver);
+    for (size_t index = 0; index < record->bounds.len; index++) {
+      if (ms_ty_kind(&program->types, record->bounds.ptr[index]) == MS_TY_CONTRACT) {
+        find_in_contract(program, record->bounds.ptr[index], name, receiver, out);
+      }
+    }
+    ms_check_find_native(program, receiver, name, out);
+    return;
+  }
+  ms_check_find_source_method(program, receiver, name, out);
   ms_check_find_native(program, receiver, name, out);
 }

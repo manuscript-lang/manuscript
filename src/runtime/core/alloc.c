@@ -25,10 +25,6 @@ void *msrt_alloc(size_t size) {
   return ms_alloc(size);
 }
 
-void *msrt_alloc_zeroed(size_t size) {
-  return ms_alloc_zeroed(size);
-}
-
 void *msrt_realloc(void *block, size_t size) {
   return ms_realloc(block, size);
 }

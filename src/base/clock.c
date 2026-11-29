@@ -7,18 +7,23 @@
 #include "base/string.h"
 
 #if defined(_WIN32)
+#include <stdatomic.h>
 #include <windows.h>
 
 int64_t ms_clock_ns(void) {
-  static LARGE_INTEGER frequency;
-  LARGE_INTEGER now;
-  if (frequency.QuadPart == 0) {
+  static _Atomic int64_t frequency_cache;
+  int64_t freq = atomic_load_explicit(&frequency_cache, memory_order_relaxed);
+  if (freq == 0) {
+    LARGE_INTEGER frequency;
     QueryPerformanceFrequency(&frequency);
+    freq = frequency.QuadPart;
+    atomic_store_explicit(&frequency_cache, freq, memory_order_relaxed);
   }
+  LARGE_INTEGER now;
   QueryPerformanceCounter(&now);
-  const int64_t seconds = now.QuadPart / frequency.QuadPart;
-  const int64_t rest = now.QuadPart % frequency.QuadPart;
-  return seconds * 1000000000 + rest * 1000000000 / frequency.QuadPart;
+  const int64_t seconds = now.QuadPart / freq;
+  const int64_t rest = now.QuadPart % freq;
+  return seconds * 1000000000 + rest * 1000000000 / freq;
 }
 #else
 #include <time.h>
