@@ -1,7 +1,7 @@
 // conform: tags=ownership,tier-core
 // conform: phase=check
 // A `var`, an assigned name or a constructor owns its value: a loop element, a parameter, a match payload
-// of one, a piece of one, or a name bound to a piece (`x := xs[0]`) needs `.clone()`.
+// of one, a piece of one, a name bound to a piece (`x := xs[0]`), or a view behind `or` needs `.clone()`.
 // A record of plain fields copies as its bits.
 type P {
 	name String
@@ -103,6 +103,11 @@ fn bound_element() Box {
 	x := xs[0]
 	return Box(x)
 }
+
+fn first_or(h Holder) Box {
+	return Box(h.items.first() or "none")
+}
+// expect-error: MS3000 108:24 `first` returns a reference into `h.items`, which this position would keep; store `.clone()` of it, or use it in place
 // expect-error: MS3000 13:18 `p.name` belongs to `p`, so a new owner would get a hidden copy; write `p.name.clone()` to copy it
 // expect-error: MS3000 20:19 `p.name` belongs to `p`, so a new owner would get a hidden copy; write `p.name.clone()` to copy it
 // expect-error: MS3000 27:17 `ps[0]` belongs to `ps`, so a new owner would get a hidden copy; write `ps[0].clone()` to copy it

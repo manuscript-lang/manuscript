@@ -509,6 +509,11 @@ static bool borrows_temporary(Borrows *pass, const MsExpr *call) {
 }
 
 static void note_keep(Borrows *pass, const MsExpr *kept) {
+  if (kept->kind == MS_E_BINARY && kept->op == MS_B_OR &&
+      ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, kept->u.bin.left->id), MS_BUILTIN_Optional) &&
+      !ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, kept->u.bin.right->id), MS_BUILTIN_Never)) {
+    kept = kept->u.bin.left; /* `x or d` handed to an owner gives up `x`'s payload */
+  }
   if (!ms_class_owns_memory(pass->facts, pass->classes, kept)) {
     return; /* a scalar is copied out of the result, so nothing is kept */
   }
