@@ -38,7 +38,7 @@ typedef struct Moves {
   MsBindingList parts;    /* views of parts of a borrowed value: a loop's elements, a match's payloads */
   MsBindingList owners;   /* binding sites of locals that hold a value of their own: made by a call or literal, or a `var` */
   MsBindingList outer;  /* what the lambdas around the current expression capture: only borrowed inside them */
-  bool ref_result;      /* the callable answers a `&` result: `ok(part)` wraps the part without taking it */
+  bool ref_result, hold_result; /* `&` result, or any `hold` parameter the result may borrow */
   uint64_t taken;       /* the parameters of the body being checked that its callers' arguments move into, by index */
   uint32_t depth;       /* lambdas open around the current expression */
   bool instance;        /* checking one instance of a generic body: only a type variable that became a resource is reported */
@@ -278,7 +278,8 @@ static void check_handed_on(Moves *pass, const MsExpr *value, bool any_data) {
   if (pass->depth == 0 && value->kind == MS_E_NAME && ms_bind_of(pass->facts, value->id, &binding) &&
       (view || (any_data && !pass->instance && ms_binding_list_contains(&pass->plainparams, binding))) &&
       concrete != MS_TY_NONE && (ms_check_holds_resource(pass->program, concrete) ||
-       ((any_data || (view && !pass->ref_result)) && !pass->instance && !ms_ty_has_variable(&pass->program->types, concrete) && copy_is_written(pass, concrete)) ||
+       ((any_data || (view && !pass->ref_result)) && !pass->instance && !ms_ty_has_variable(&pass->program->types, concrete) &&
+        (copy_is_written(pass, concrete) || (ms_ty_kind(&pass->program->types, concrete) == MS_TY_CONTRACT && (any_data || !pass->hold_result)))) ||
        (any_data && !pass->instance && ms_ty_kind(&pass->program->types, concrete) == MS_TY_VARIABLE && view && variable_may_own(pass, concrete)))) {
     report_borrowed(pass, value);
   }
@@ -736,18 +737,16 @@ static void note_place_view(Moves *pass, const MsStmt *stmt) {
   MsExpr *left = NULL, *at = NULL;
   const MsExpr *value = stmt->u.bind.value;
   const MsTy ty = ms_facts_type(pass->facts, value->id);
-  if (pass->depth != 0 || ty == MS_TY_NONE || ms_ty_has_variable(&pass->program->types, ty)) {
-    return;
-  }
-  if (stmt->u.bind.pattern->kind == MS_P_LIST) {
-    note_pattern_view(pass, stmt->u.bind.pattern);
-    return;
-  }
+  if (pass->depth != 0 || ty == MS_TY_NONE || ms_ty_has_variable(&pass->program->types, ty)) { return; }
+  if (stmt->u.bind.pattern->kind == MS_P_LIST) { note_pattern_view(pass, stmt->u.bind.pattern); return; }
   uint32_t binding = 0;
-  const bool borrowed_name = value->kind == MS_E_NAME && ms_bind_of(pass->facts, value->id, &binding) &&
-                             (ms_binding_list_contains(&pass->borrowed, binding) || ms_binding_list_contains(&pass->plainparams, binding) ||
-                              ms_binding_list_contains(&pass->varparams, binding));
-  if (stmt->u.bind.pattern->kind == MS_P_NAME && borrowed_name) {
+  const bool named = value->kind == MS_E_NAME && ms_bind_of(pass->facts, value->id, &binding);
+  const bool borrowed_name = named && (ms_binding_list_contains(&pass->borrowed, binding) ||
+      ms_binding_list_contains(&pass->plainparams, binding) || ms_binding_list_contains(&pass->varparams, binding));
+  const MsConversion *conv = ms_facts_conversion(pass->facts, value->id);
+  const bool iface_view = conv != NULL && conv->kind == MS_CONV_INTERFACE_VIEW && ms_facts_use(pass->facts, value->id) != MS_USE_MOVE;
+  if (stmt->u.bind.pattern->kind == MS_P_NAME && named) {
+    if (!borrowed_name && !iface_view && (ms_facts_use(pass->facts, value->id) == MS_USE_MOVE || owner_at_last_use(pass, value, true))) { return; }
     ms_binding_list_push(&pass->borrowed, stmt->u.bind.pattern->id);
     ms_binding_list_push(&pass->parts, stmt->u.bind.pattern->id);
     return;
@@ -933,10 +932,11 @@ static void check_decl(Moves *pass, MsArena *arena, const MsDecl *decl) {
       return;
     }
     pass->taken = ms_own_taken_mask(pass->program, pass->module, decl->id);
-    pass->ref_result = ms_own_result_is_borrowed(pass->program, pass->module, decl->id);
+    pass->ref_result = ms_own_result_is_borrowed(pass->program, pass->module, decl->id); pass->hold_result = ms_own_result_borrow_mask(pass->program, pass->module, decl->id) != 0;
     check_body(pass, arena, decl->u.fn.body, decl->u.fn.params);
     return;
   case MS_D_TEST:
+    pass->ref_result = false; pass->hold_result = false;
     check_body(pass, arena, decl->u.test.body, (MsParams){0});
     return;
   case MS_D_IMPL:
@@ -946,7 +946,7 @@ static void check_decl(Moves *pass, MsArena *arena, const MsDecl *decl) {
         continue;
       }
       pass->taken = ms_own_taken_mask(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id);
-      pass->ref_result = ms_own_result_is_borrowed(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id);
+      pass->ref_result = ms_own_result_is_borrowed(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id); pass->hold_result = ms_own_result_borrow_mask(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id) != 0;
       check_body(pass, arena, func->body, func->params);
     }
     return;
