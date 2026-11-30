@@ -52,6 +52,9 @@ bool ms_string_equal(const MsString *a, const MsString *b) {
   if (a->low_bits == b->low_bits && a->tagged == b->tagged) {
     return true;
   }
+  if (ms_string_is_inline(a) && ms_string_is_inline(b)) {
+    return false;
+  }
   const size_t length = ms_string_length(a);
   if (length != ms_string_length(b)) {
     return false;
@@ -68,5 +71,5 @@ int ms_string_compare(const MsString *a, const MsString *b) {
 }
 
 uint64_t ms_string_hash(const MsString *string) {
-  return ms_hash_span(ms_string_span(string));
+  return ms_string_hash_inline(string);
 }

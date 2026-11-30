@@ -16,12 +16,20 @@ static bool int_equal(const void *context, const uint8_t *stored, const uint8_t 
 
 static uint64_t string_hash(const void *context, const uint8_t *key) {
   (void)context;
-  return ms_hash_span(ms_string_span((const MsString *)(const void *)key));
+  return ms_string_hash_inline((const MsString *)(const void *)key);
 }
 
 static bool string_equal(const void *context, const uint8_t *stored, const uint8_t *key) {
   (void)context;
-  return ms_string_equal((const MsString *)(const void *)stored, (const MsString *)(const void *)key);
+  const MsString *a = (const MsString *)(const void *)stored;
+  const MsString *b = (const MsString *)(const void *)key;
+  if (a->low_bits == b->low_bits && a->tagged == b->tagged) {
+    return true;
+  }
+  if (ms_string_is_inline(a) && ms_string_is_inline(b)) {
+    return false;
+  }
+  return ms_string_equal(a, b);
 }
 
 /* Plain bits without padding: equal when the bytes are equal. */
@@ -118,12 +126,38 @@ static void insert_int_word(MsMap *map, const uint8_t *key_slot, const uint8_t *
   ms_table_publish(map, hash);
 }
 
+/* A `String` key with an eight-byte plain value: constant 32-byte stride, no descriptor reads, and no value drop. */
+static void insert_str_word(MsMap *map, uint8_t *key_slot, const uint8_t *value_slot) {
+  static const MsMapLayout layout = {.key_offset = 8, .value_offset = 24, .stride = 32, .key_size = 16, .value_size = 8};
+  const uint64_t hash = ms_table_hash(&string_keys, NULL, key_slot);
+  const size_t found = ms_table_find(&string_keys, NULL, map, &layout, key_slot, hash);
+  if (found != MS_MAP_NO_ENTRY) {
+    MsString *incoming = (MsString *)(void *)key_slot;
+    if ((incoming->tagged >> MS_STRING_TAG_SHIFT) == 0) {
+      ms_string_release(incoming);
+    }
+    ms_store64(ms_table_entry(map, &layout, found) + layout.value_offset, ms_load64(value_slot));
+    return;
+  }
+  uint8_t *entry = ms_table_next_entry(map, &layout);
+  ms_store64(entry, hash);
+  __builtin_memcpy(entry + layout.key_offset, key_slot, 16);
+  ms_store64(entry + layout.value_offset, ms_load64(value_slot));
+  ms_table_publish(map, hash);
+}
+
 void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot,
                    uint8_t *value_slot) {
-  if (key->kind == MS_KIND_INT && value != NULL && value->size == 8 && value->align <= 8 &&
+  if (value != NULL && value->size == 8 && value->align <= 8 &&
       (value->kind == MS_KIND_INT || value->kind == MS_KIND_FLOAT)) {
-    insert_int_word(map, key_slot, value_slot);
-    return;
+    if (key->kind == MS_KIND_INT) {
+      insert_int_word(map, key_slot, value_slot);
+      return;
+    }
+    if (key->kind == MS_KIND_STRING) {
+      insert_str_word(map, key_slot, value_slot);
+      return;
+    }
   }
   const MsMapLayout layout = ms_map_layout(key, value);
   const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);

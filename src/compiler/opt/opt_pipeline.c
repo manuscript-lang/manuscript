@@ -137,12 +137,18 @@ static bool opt_fuse_step(MirModule *m) {
   return changed;
 }
 
+/* Probe expansion introduces inline-always lookup helpers; run the inliner first so small wrappers like
+ * Map.get_or / Set.contains inline into callers before their bodies grow. */
+static bool probe_step(MirModule *m) {
+  return opt_probe(m) && opt_inline(m);
+}
+
 static const OptStep early_steps[] = {
     opt_unwind_sites,
     opt_simplify,
     opt_copyelim,
-    opt_probe,
     opt_inline,
+    probe_step,
     opt_splitview,
     opt_unwind_sites, /* again: an inlined call that never parked leaves its test dead */
     opt_unwind_thread,
