@@ -111,15 +111,15 @@ static void take_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
     const MirValue field = mir_b_emit(&fn->b, MOP_AltTake, &match->scrutinee, 1, imm, def->fields[at].ty);
     const MsTy payload = payload_type(fn, match, kase, at);
     mask |= UINT32_C(1) << at;
+    const uint32_t local = ref->local + at;
+    const bool leaves = payload != MS_TY_NONE && fn_leaves_fields(fn, local, def->fields[at].ty) && fn->vars[local] == 0;
     const bool names_resource = closes_rest && payload != MS_TY_NONE && fn_temp_closes(fn, payload) &&
-                                lower_part_close(fn->cx, payload) != MIR_NONE;
+                                lower_part_close(fn->cx, payload) != MIR_NONE && !leaves;
     if (names_resource || closes_binding(fn, arm, at, payload)) {
       (void)fn_bind_closing(fn, ref->local + at, payload, field, false); /* the arm closes it where it ends */
       continue;
     }
-    const uint32_t local = ref->local + at;
-    if (payload != MS_TY_NONE && fn_leaves_fields(fn, local, def->fields[at].ty) && fn->vars[local] == 0 &&
-        mir_needs_drop(module, def->fields[at].ty)) {
+    if (leaves) {
       /* A field of the binding moves on at its last use: the variable keeps the rest, released with the arm's scope. */
       fn->vars[local] = mir_b_declare_var(&fn->b, def->fields[at].ty, MM_MOVE) + 1;
       mir_b_def_var(&fn->b, fn->vars[local] - 1, field);
