@@ -84,7 +84,7 @@ fn main() Void! {
 
 ## Built for agents and review
 
-The language, diagnostics and tools are tuned against how coding agents actually use them.
+The language, diagnostics and tools are tuned against how coding agents actually use them; on the [agent benchmark](bench/agent/), agents pass tasks in Manuscript at the same rate as in Go, Rust and TypeScript.
 
 - **No `any`, no runtime reflection.** Every type is statically visible; `@std/data/json.ms` generates typed codecs per type at compile time.
 - **Actionable diagnostics (`<cause>; <fix>`)**: catches typos and habits from other languages, emits `--json`, and applies mechanical repairs with `ms check --only types --fix` and `ms check --only lint --fix`.
