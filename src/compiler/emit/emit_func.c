@@ -341,8 +341,10 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   cx->framed = mir_framed_closures(&scratch, cx->module, func);
   cx->borrowed = mir_framed_iface_borrows(&scratch, cx->module, func);
   bool *is_iconst = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
+  bool *is_opt_none = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
   int64_t *iconst = MS_ARENA_NEW_ARRAY(&scratch, int64_t, func->values.len + 1);
   __builtin_memset(is_iconst, 0, sizeof *is_iconst * (func->values.len + 1));
+  __builtin_memset(is_opt_none, 0, sizeof *is_opt_none * (func->values.len + 1));
   for (uint32_t block = 0; block < func->blocks.len; block++) {
     const MirBlockData *data = &func->blocks.ptr[block];
     for (uint32_t at = 0; at < data->insts.len; at++) {
@@ -351,6 +353,10 @@ bool emit_function(EmitCx *cx, uint32_t index) {
         is_iconst[inst->res] = true;
         iconst[inst->res] = inst->imm.i;
       }
+      if (inst->op == MOP_OptNone && inst->res != MIR_NONE &&
+          mir_opt_has_flag(cx->layouts, emit_value_type(cx, inst->res))) {
+        is_opt_none[inst->res] = true;
+      }
       if (inst->op == MOP_CallRt && inst->res != MIR_NONE && inst->imm.tag == MI_EXT &&
         cx->module->externs.ptr[inst->imm.a].role == MR_UNWINDING) {
         cx->unwind_byte = true;
@@ -358,6 +364,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
     }
   }
   cx->is_iconst = is_iconst;
+  cx->is_opt_none = is_opt_none;
   cx->iconst = iconst;
   emit_plan_forwards(cx, &scratch);
   emit_index_edges(cx, &scratch);
@@ -386,6 +393,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   cx->framed = NULL;
   cx->borrowed = NULL;
   cx->is_iconst = NULL;
+  cx->is_opt_none = NULL;
   cx->forward = NULL;
   cx->into_start = cx->into_from = cx->into_edge = NULL;
   cx->unwind_byte = false;
