@@ -642,10 +642,7 @@ static bool il_inline_sites(MirModule *m, MsArena *arena, uint32_t fi, const boo
   if (r.has_unroll) {
     opt_func_deep_clone(m, &m->funcs.ptr[fi], &r.unroll);
   }
-  const uint32_t size = mir_inst_count(&m->funcs.ptr[fi]);
-  const uint32_t room = size < OPT_INLINE_CALLER_MAX ? OPT_INLINE_CALLER_MAX - size : 0u;
-  r.budget = size * OPT_INLINE_GROWTH_FACTOR + OPT_INLINE_GROWTH_SLACK;
-  r.budget = r.budget < room ? r.budget : room;
+  r.budget = mir_inst_count(&m->funcs.ptr[fi]) * OPT_INLINE_GROWTH_FACTOR + OPT_INLINE_GROWTH_SLACK;
   il_note_consts(&r, 0);
   bool changed = false;
   for (uint32_t bi = (uint32_t)m->funcs.ptr[fi].blocks.len; bi > 0; bi--) {
