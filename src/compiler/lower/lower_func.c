@@ -639,14 +639,17 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
     }
     fn->param_vars[index] = mir_b_declare_var(&fn->b, ty, (MirMode)param_mode(params[index].flags));
     mir_b_def_var(&fn->b, fn->param_vars[index], values[index]);
-    if ((params[index].flags & MS_PARAM_MOVE) != 0 && mir_needs_drop(fn->cx->module, ty)) {
-      if (mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE && assigns_into_param(fn, target, index)) {
-        (void)fn_scope_own_var(fn, fn->param_vars[index], checked); /* the variable owns what it holds */
-      } else {
-        fn_own(fn, fn_scope(fn), values[index]);
-      }
-    } else if (closer != NULL && (params[index].flags & MS_PARAM_MOVE) != 0 && mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE) {
-      (void)fn_scope_own_var(fn, fn->param_vars[index], checked); /* its resources close but for the fields it hands on */
+    if ((params[index].flags & MS_PARAM_MOVE) == 0) {
+      continue;
+    }
+    /* A record whose fields are assigned, or one with resources that hands fields on (its closer could not be lowered), is a
+     * variable that owns what it holds: its resources close but for the fields it hands on. */
+    const bool record = mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE;
+    if ((record && mir_needs_drop(fn->cx->module, ty) && assigns_into_param(fn, target, index)) ||
+        (closer != NULL && fn_owns_fields(fn, ty, checked) && !(record && mir_needs_drop(fn->cx->module, ty)))) {
+      (void)fn_scope_own_var(fn, fn->param_vars[index], checked);
+    } else if (mir_needs_drop(fn->cx->module, ty)) {
+      fn_own(fn, fn_scope(fn), values[index]);
     }
   }
 }

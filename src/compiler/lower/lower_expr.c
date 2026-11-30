@@ -330,7 +330,8 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
                                     fn->subst.count);
   const bool last_use = fn->facts->last != NULL && fn->facts->last[expr->id] != 0;
   const bool leaves = narrowed && last_use && fn->placing_member != expr && taking && ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE &&
-                      (mir_needs_drop(fn->cx->module, fn_type(fn, member_ty)) || ms_check_holds_resource(fn->cx->program, member_ty));
+                      (mir_needs_drop(fn->cx->module, fn_type(fn, member_ty)) || ms_check_holds_resource(fn->cx->program, member_ty)) &&
+                      !fn_scope_var_masked(fn, left); /* a masked variable hands the field on and keeps the rest */
   /* `(x or d).field` at the last use of `x`: the payload is taken from `x` rather than copied. */
   const bool or_take = taking && left->kind == MS_E_BINARY && left->op == MS_B_OR && fn->placing_member != expr &&
                        ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE &&

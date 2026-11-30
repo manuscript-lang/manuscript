@@ -370,8 +370,7 @@ bool fn_late_field(LowerFn *fn, const MsExpr *expr, MsRef *out) {
 bool fn_move_field(LowerFn *fn, const MsExpr *expr, uint32_t index) {
   MirVar owner = 0;
   const MsExpr *left = expr->u.member.left;
-  if (fn_owned_local(fn, left, &owner) && fn->b.vars.ptr[owner].mode == MM_MOVE &&
-      mir_ty_data(fn->cx->module, fn->b.vars.ptr[owner].ty)->kind == MK_TYPE) {
+  if (fn_owned_local(fn, left, &owner) && fn->b.vars.ptr[owner].mode == MM_MOVE && fn_record_ty(fn, fn->b.vars.ptr[owner].ty) != MIR_VOID) {
     return fn_scope_var_moved(fn, owner, index, ms_facts_type(fn->facts, left->id));
   }
   /* `name.field.part`: the part leaves the field, which keeps its other parts until the name's scope ends. */
@@ -383,7 +382,19 @@ bool fn_move_field(LowerFn *fn, const MsExpr *expr, uint32_t index) {
                                  ms_facts_type(fn->facts, left->id));
 }
 
+MirTy fn_record_ty(const LowerFn *fn, MirTy ty) {
+  const MirTyData *data = mir_ty_data(fn->cx->module, ty);
+  ty = data->kind == MK_OPT ? data->elem : ty; /* a narrowed `T?` hands on the fields of its `T` */
+  return mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE ? ty : MIR_VOID;
+}
+
+bool fn_owns_fields(const LowerFn *fn, MirTy ty, MsTy checked) {
+  MsTyTable *types = &fn->cx->program->types;
+  return mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE ||
+         (fn_record_ty(fn, ty) != MIR_VOID && checked != MS_TY_NONE &&
+          ms_check_holds_resource(fn->cx->program, ms_ty_subst(types, checked, fn->subst.vars, fn->subst.args, fn->subst.count)));
+}
+
 bool fn_leaves_fields(const LowerFn *fn, uint32_t local, MirTy ty) {
-  return fn->holds_value != NULL && local < fn->nvars && fn->holds_value[local] &&
-         mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE;
+  return fn->holds_value != NULL && local < fn->nvars && fn->holds_value[local] && fn_record_ty(fn, ty) != MIR_VOID;
 }
