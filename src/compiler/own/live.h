@@ -20,6 +20,7 @@
 typedef struct MsUseLive {
   MsNode next; /* the earliest later use, or MS_NO_NODE */
   bool last;   /* no later use of the value can run */
+  bool stored; /* a later store to one of its fields can run: the binding still holds a value there */
 } MsUseLive;
 
 MS_MAP_DEFINE(MsLiveMap, ms_live_map, uint64_t, MsUseLive, ms_hash_u64_key, ms_equal_u64_key)

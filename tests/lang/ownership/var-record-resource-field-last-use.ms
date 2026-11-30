@@ -1,7 +1,7 @@
 // conform: tags=scope-cleanup,records,mutation
 // conform: phase=run
 // A resource field taken from a `var` record at the record's last use leaves the record: the rest of the record
-// closes there, and the field closes once, with its new owner. Reassigning the record from its own field does the same.
+// closes there, and the field closes once, with its new owner. Reassigning the record from its own field does the same, and a field taken then refilled closes once.
 import Closeable from "@std/core.ms"
 
 type Door {
@@ -41,6 +41,10 @@ fn maybe_main(take Bool) Door? {
 	return null
 }
 
+fn keep(move d Door) Door {
+	return d
+}
+
 fn main() Void {
 	a := plain_main()
 	print(f"plain {a.id}")
@@ -53,6 +57,10 @@ fn main() Void {
 	var r = Room(Door(7), Door(8))
 	r = Room(r.main, Door(9))
 	print(f"reassigned {r.side.id}")
+	var s = Room(Door(10), Door(11))
+	taken := s.main
+	s.main = Door(12)
+	print(f"refilled {s.main.id} {keep(taken).id}")
 }
 // expect-exit: 0
 // expect-stdout: close 1
@@ -66,6 +74,10 @@ fn main() Void {
 // expect-stdout: close 6
 // expect-stdout: kept true
 // expect-stdout: reassigned 8
+// expect-stdout: refilled 12 11
+// expect-stdout: close 11
+// expect-stdout: close 12
+// expect-stdout: close 10
 // expect-stdout: close 7
 // expect-stdout: close 9
 // expect-stdout: close 8

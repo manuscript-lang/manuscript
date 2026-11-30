@@ -146,6 +146,18 @@ void ms_live_remove_prefix(MsLiveSet *set, uint64_t key, MsLivePath prefix) {
   remove_group(set, key, &prefix);
 }
 
+bool ms_live_stored_later(const MsLiveSet *set, uint64_t key) {
+  const size_t start = group_start(set, key);
+  const size_t end = group_end(set, key, start);
+  for (size_t index = start; index < end; index++) {
+    const MsLivePath path = set->ptr[index].path;
+    if (path.len > 0 && path.names[path.len - 1] == MS_LIVE_STORE) {
+      return true;
+    }
+  }
+  return false;
+}
+
 MsNode ms_live_next_use(const MsLiveSet *set, uint64_t key, MsLivePath path) {
   const size_t start = group_start(set, key);
   const size_t end = group_end(set, key, start);

@@ -7,7 +7,8 @@ static const MsLivePath no_path = {0};
 void ms_live_record(MsLivePass *pass, MsNode node, MsNode place_node, uint32_t binding, MsLivePath path,
                     MsLiveSet *live) {
   const MsNode next = ms_live_next_use(live, binding, no_path);
-  ms_live_map_put(&pass->out->uses, ms_live_key(node, binding), (MsUseLive){.next = next, .last = next == MS_NO_NODE});
+  ms_live_map_put(&pass->out->uses, ms_live_key(node, binding),
+                  (MsUseLive){.next = next, .last = next == MS_NO_NODE, .stored = ms_live_stored_later(live, binding)});
   const MsNode near = ms_live_next_use(live, binding, path);
   ms_live_map_put(&pass->out->places, ms_live_key(place_node, binding),
                   (MsUseLive){.next = near, .last = near == MS_NO_NODE});
