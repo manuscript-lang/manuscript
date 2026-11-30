@@ -97,7 +97,7 @@ fn BitSet.next(from Int = 0) Int? {
 
 // Returns a new list of the members in ascending order.
 fn BitSet.values() List[Int] {
-	var out List[Int] = []
+	var out = List[Int](reserve: self.length())
 
 	for word in 0..self.words.length() {
 		var bits = self.words[word]
@@ -135,8 +135,6 @@ fn BitSet.symmetric_difference(other BitSet) BitSet {
 // Internal: merges words pairwise. `mode` 0 is union, 1 intersection, 2 difference
 // and 3 symmetric difference.
 fn BitSet.combine(other BitSet, mode Int) BitSet {
-	var out List[Int] = []
-
 	// Words past the shorter operand are zero in an intersection; past this set's
 	// end, zero in a difference.
 	var count = self.words.length().max(other.words.length())
@@ -144,6 +142,8 @@ fn BitSet.combine(other BitSet, mode Int) BitSet {
 		count = self.words.length().min(other.words.length())
 	}
 	if mode == 2 { count = self.words.length() }
+
+	var out = List[Int](reserve: count)
 
 	for word in 0..count {
 		left := if word < self.words.length() { self.words[word] } else { 0 }
