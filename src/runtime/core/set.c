@@ -3,11 +3,12 @@
 #include "runtime/core/map.h"
 
 #include "runtime/core/scratch.h"
+#include "runtime/core/unwind.h"
 
 /* Adds a copy of the key at `key`, first checking for a duplicate unless the caller knows the output has
  * none. */
 static void add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key, bool check) {
-  if (check && ms_map_has(m, kd, NULL, key)) {
+  if (check && (ms_map_has(m, kd, NULL, key) || ms_unwinding())) {
     return;
   }
   MsrtScratch copy;
@@ -24,7 +25,7 @@ void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) {
 /* `add(move value)`: the set takes the value, or drops it when an equal one is already present. */
 void msrt_set_add(MsMap *m, const MsTypeDesc *kd, uint8_t *key) {
   kd = ms_map_key_desc(m, kd);
-  if (ms_map_has(m, kd, NULL, key)) {
+  if (ms_map_has(m, kd, NULL, key) || ms_unwinding()) {
     ms_slot_drop(kd, key);
     return;
   }

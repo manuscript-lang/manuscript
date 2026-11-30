@@ -58,6 +58,16 @@ static const MsKeyOps string_keys = {.cheap_equal = false, .hash = string_hash, 
 static const MsKeyOps blob_keys = {.cheap_equal = true, .hash = blob_hash, .equal = blob_equal};
 static const MsKeyOps desc_keys = {.cheap_equal = false, .hash = desc_hash, .equal = desc_equal};
 
+static bool (*map_unwinding)(void) = NULL;
+
+void ms_map_set_unwinding(bool (*unwinding)(void)) {
+  map_unwinding = unwinding;
+}
+
+static inline bool is_unwinding(void) {
+  return map_unwinding != NULL && map_unwinding();
+}
+
 static inline MS_ALWAYS_INLINE MsMapProbe probe_inline(const MsMap *map, const MsTypeDesc *key,
                                                        const MsMapLayout *layout, const uint8_t *key_slot) {
   MsMapProbe probe = {0, MS_MAP_NO_ENTRY};
@@ -72,6 +82,9 @@ static inline MS_ALWAYS_INLINE MsMapProbe probe_inline(const MsMap *map, const M
     probe.entry = ms_table_find(&blob_keys, key, map, layout, key_slot, probe.hash);
   } else {
     probe.hash = ms_table_hash(&desc_keys, key, key_slot);
+    if (is_unwinding()) {
+      return probe;
+    }
     probe.entry = ms_table_find(&desc_keys, key, map, layout, key_slot, probe.hash);
   }
   return probe;
@@ -87,7 +100,8 @@ bool ms_map_has(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value
     return false;
   }
   const MsMapLayout layout = ms_map_layout(key, value);
-  return probe_inline(map, key, &layout, key_slot).entry != MS_MAP_NO_ENTRY;
+  const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);
+  return !is_unwinding() && probe.entry != MS_MAP_NO_ENTRY;
 }
 
 const uint8_t *ms_map_get(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value,
@@ -97,8 +111,10 @@ const uint8_t *ms_map_get(const MsMap *map, const MsTypeDesc *key, const MsTypeD
   }
   const MsMapLayout layout = ms_map_layout(key, value);
   const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);
-  return probe.entry == MS_MAP_NO_ENTRY ? NULL
-                                        : ms_table_entry(map, &layout, probe.entry) + layout.value_offset;
+  if (probe.entry == MS_MAP_NO_ENTRY || is_unwinding()) {
+    return NULL;
+  }
+  return ms_table_entry(map, &layout, probe.entry) + layout.value_offset;
 }
 
 void ms_map_reserve(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, size_t count) {
@@ -161,6 +177,13 @@ void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, u
   }
   const MsMapLayout layout = ms_map_layout(key, value);
   const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);
+  if (is_unwinding()) {
+    ms_slot_drop(key, key_slot);
+    if (value != NULL) {
+      ms_slot_drop(value, value_slot);
+    }
+    return;
+  }
   if (probe.entry != MS_MAP_NO_ENTRY) { /* the key exists: the new key is dropped and the value replaced */
     uint8_t *stored = ms_table_entry(map, &layout, probe.entry) + layout.value_offset;
     ms_slot_drop(key, key_slot);
@@ -185,7 +208,7 @@ bool ms_map_remove(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, c
   }
   const MsMapLayout layout = ms_map_layout(key, value);
   const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);
-  if (probe.entry == MS_MAP_NO_ENTRY) {
+  if (probe.entry == MS_MAP_NO_ENTRY || is_unwinding()) {
     return false;
   }
   uint8_t *entry = ms_table_entry(map, &layout, probe.entry);
