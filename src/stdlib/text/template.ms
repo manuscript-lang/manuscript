@@ -28,6 +28,7 @@ Actions sit between `{{` and `}}`:
   operators, as in `{{ if name | length > 3 }}`. The filters are `upper`, `lower`, `trim`, `title`,
   `length`, `join(sep)`, `json`, `default(value)`, `escape`, `raw`, `first`, `last`, `reverse`, `keys`,
   `contains(x)`, `replace(old, new)` and `truncate(n)`.
+  A filter takes exactly the arguments shown; `compile` rejects any other count.
   `length` counts list items, object members or the UTF-8 bytes of text.
   `truncate(n)` keeps at most `n` bytes without splitting a character, adds `...` when it cuts, and rejects a negative `n`.
 - `{{ if cond }}…{{ else if cond }}…{{ else }}…{{ end }}` accepts `== != < <= > >= and or not` and
@@ -167,6 +168,16 @@ FILTERS := [
 	"raw", "first", "last", "reverse", "keys", "contains", "replace", "truncate"
 ]
 MAX_DEPTH := 64
+
+// How many arguments each filter takes besides its input, checked when compiling.
+fn filter_arity(name String) Int {
+	if name == "replace" { return 2 }
+	if name == "join" or name == "default" or name == "contains" or name == "truncate" {
+		return 1
+	}
+
+	return 0
+}
 
 // Compiles template source. With `html: true`, printed values are HTML-escaped unless
 // the action ends in `| raw`.
@@ -551,6 +562,15 @@ fn var ExprParser.filtered() TemplateExpr! {
 			}
 
 			self.at += 1
+		}
+
+		wanted := filter_arity(name.text)
+		if args.length() - 1 != wanted {
+			return error(
+				self.fail(
+					f"filter {name.text} takes {wanted} argument(s), found {args.length() - 1}"
+				)
+			)
 		}
 
 		value = Call(name.text.clone(), args)
