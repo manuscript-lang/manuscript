@@ -19,9 +19,6 @@ runs:
     - if: runner.os == 'macOS'
       shell: bash
       run: brew install ninja ccache lld
-    - if: runner.os == 'macOS'
-      shell: bash
-      run: cmake -P cmake/CiMacosEnv.cmake
     - if: runner.os == 'Linux'
       shell: bash
       run: |
