@@ -33,3 +33,5 @@ Update (2026-11-26, #7178 part 7, the flip): `implicit_clone_is_error` is `true`
 - `xs.slice(a, b).get_or([])` moves its receiver into `get_or`: write `xs.slice(a, b).clone().get_or([])` (the stdlib already does).
 
 `y := x or d`, and `x or d` handed to any owner, takes the payload of the local `x`: `own/uses.c` marks both the `or` and `x` as moves, so a later read of `x` is reported as a use after move (write `x.clone() or d`) instead of reaching lowering as a hidden copy.
+
+A record pattern that takes fields out of a local (`{a, b} := p`) hands the moved fields to `fn_scope_var_moved`, which only a `var` record has an entry for. It returns false for any other owner, and `fn_bind_parts` then releases the rest of the record at the statement (`type.release`). Before that check, an immutable local's fields were moved out and the whole record was still dropped at scope end, freeing the fields twice.
