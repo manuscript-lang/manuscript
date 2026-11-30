@@ -78,7 +78,7 @@ fn ms_fn(p, f, k Int, d List[Dep]) String {
 	} else if shape == 2 {
 		b = b.concat(
 			[
-				q(f"    r := R_{p}_{f}(x, \"n‹x›\", [x, 1, 2])"),
+				q(f"    r := R_{p}_{f}(x, f\"n‹x›\", [x, 1, 2])"),
 				"    var acc = r.score()",
 				"    while acc > 1000 {",
 				"        acc = acc / 2",
@@ -89,7 +89,7 @@ fn ms_fn(p, f, k Int, d List[Dep]) String {
 	} else {
 		b = b.concat(
 			[
-				q("    s := \"v‹x›\""),
+				q("    s := f\"v‹x›\""),
 				"    var acc = s.length()",
 				"    if x > 50 {",
 				"        acc += x / 3",
@@ -329,20 +329,49 @@ export fn generate(out String, packages, files, fns Int) Void {
 			modrs.append(f"pub mod f{f};\n")
 		}
 
+		// One driver per package, as an application has one entry per feature. `main`
+		// calls it from two places (a warm-up and a measured pass), so it stays a
+		// function of its own.
+		var dm = List[String]()
+		for f in 0..files {
+			dm.append(f"import all_{p}_{f} from \"./f{f}.ms\"\n")
+		}
+		dm.append(f"\nexport fn run_{p}(x Int) Int \{\n    var t = 0\n")
+		for f in 0..files {
+			dm.append(f"    t += all_{p}_{f}(x)\n")
+		}
+		dm.append("    return t % 100000\n}\n")
+		write_text(f"{out}/ms/src/pkg{p}/driver.ms", dm.join(""))
+
+		var dg = [f"package p{p}\n\n"]
+		dg.append(q(f"func Run_{p}(x int) int ‹\n\tt := 0\n"))
+		for f in 0..files {
+			dg.append(f"\tt += All_{p}_{f}(x)\n")
+		}
+		dg.append(q("\treturn t % 100000\n›\n"))
+		write_text(f"{out}/go/p{p}/driver.go", dg.join(""))
+
+		var dr = ["#![allow(warnings)]\n\nuse super::*;\n\n"]
+		dr.append(q(f"pub fn run_{p}(x: i64) -> i64 ‹\n    let mut t = 0;\n"))
+		for f in 0..files {
+			dr.append(f"    t += f{f}::all_{p}_{f}(x);\n")
+		}
+		dr.append(q("    t % 100000\n›\n"))
+		write_text(f"{out}/rs/src/p{p}/driver.rs", dr.join(""))
+		modrs.append("pub mod driver;\n")
 		write_text(f"{out}/rs/src/p{p}/mod.rs", modrs.join(""))
 	}
 
 	var ms = ["import stdout from \"@std/io/io.ms\"\n"]
 	for p in 0..packages {
-		for f in 0..files {
-			ms.append(f"import all_{p}_{f} from \"./pkg{p}/f{f}.ms\"\n")
-		}
+		ms.append(f"import run_{p} from \"./pkg{p}/driver.ms\"\n")
 	}
 	ms.append("\nexport fn main() Int {\n    var t = 0\n")
 	for p in 0..packages {
-		for f in 0..files {
-			ms.append(f"    t += all_{p}_{f}(7)\n")
-		}
+		ms.append(f"    t += run_{p}(7)\n")
+	}
+	for p in 0..packages {
+		ms.append(f"    t += run_{p}(11)\n")
 	}
 	ms.append(q("    stdout().write(f\"‹t›\\n\").get()\n    return 0\n›\n"))
 	write_text(f"{out}/ms/src/main.ms", ms.join(""))
@@ -357,9 +386,10 @@ export fn generate(out String, packages, files, fns Int) Void {
 	}
 	go.append(q("\nfunc main() ‹\n\tt := 0\n"))
 	for p in 0..packages {
-		for f in 0..files {
-			go.append(f"\tt += p{p}.All_{p}_{f}(7)\n")
-		}
+		go.append(f"\tt += p{p}.Run_{p}(7)\n")
+	}
+	for p in 0..packages {
+		go.append(f"\tt += p{p}.Run_{p}(11)\n")
 	}
 	go.append("\tfmt.Println(t)\n" + q("›\n"))
 	write_text(f"{out}/go/main.go", go.join(""))
@@ -370,9 +400,10 @@ export fn generate(out String, packages, files, fns Int) Void {
 	}
 	rs.append(q("\nfn main() ‹\n    let mut t: i64 = 0;\n"))
 	for p in 0..packages {
-		for f in 0..files {
-			rs.append(f"    t += p{p}::f{f}::all_{p}_{f}(7);\n")
-		}
+		rs.append(f"    t += p{p}::driver::run_{p}(7);\n")
+	}
+	for p in 0..packages {
+		rs.append(f"    t += p{p}::driver::run_{p}(11);\n")
 	}
 	rs.append(q("    println!(\"‹›\", t);\n›\n"))
 	write_text(f"{out}/rs/src/main.rs", rs.join(""))

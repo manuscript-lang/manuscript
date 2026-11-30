@@ -2,6 +2,20 @@
 
 Script: `ms run bench/perf/tools/compile_time_incremental.ms` (generated project: 1,001 files, 122,957 lines, about 12,000 functions; each scenario edits one file, builds, restores it). 4 cores, Linux, one run per cell, so treat differences under 0.5 s as noise.
 
+## 2026-11-30, 500k lines, cold builds
+
+Script: `ms run bench/perf/tools/compile_time.ms -- 130 25 10` (`SKIP_RUST=1`), base `dbcf32ef84`, 4-core Linux VM, one run per cell. Generated project: 3,250 files, 498,187 lines of Manuscript (508,539 of Go); both print 13398128. Each package has a driver that `main` calls twice, so no single function absorbs the program.
+
+| Step | Time |
+| --- | --- |
+| `go build`, cold cache | 28.4 s |
+| `ms check` | 4.3 s |
+| `ms build --emit mir` | 8.6 s |
+| `ms build --build-type Debug` | 19.6 s (2.1 GB peak) |
+| `ms build` (Release, LLVM) | 100.3 s (4.5 GB peak) |
+
+The generator before this change called every file from one `main`; the optimizer folded all of it into one 410k-instruction function and the Debug build was killed at 14 GB (see the wiki's one-huge-function note). The old generator also wrote two Manuscript strings without the `f` prefix, so its checksum differed from Go's; both are fixed.
+
 ## 2026-11-16, `9f09fd55` (no incremental backend work; the whole-build mtime cache was still present)
 
 | Scenario | Debug | Release |
