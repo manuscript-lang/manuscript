@@ -25,7 +25,7 @@ void var while
 - So `type Options { ... }` can declare `continue Bool` and `if Int`, `Options(continue: true)` sets it, and `opts.continue` reads it. A binding or function still cannot use these words. `and`, `or`, `not`, `else`, `fn`, `var`, `self`, `void`, `true` and `false` stay reserved everywhere.
 - `try` and `impl` are not keywords. Writing the old `try f(x)` or an `impl` block reports the replacement: a postfix `?` (`f(x)?`) propagates a Result error, and `fn Type.name(...)` declares a method.
 - `opaque` is contextual: it modifies a `type` declaration only directly before `type` (`export opaque type Name { ... }`), so `opaque := 1` is valid.
-- `from` ends an import's names and `bench` starts a benchmark only before a string literal at a module item; both are contextual, so `from := 2` and `bench := 3` are valid.
+- `as` renames an import name only after an imported name; elsewhere it is an ordinary name. `from` ends an import's names and `bench` starts a benchmark only before a string literal at a module item; both are contextual, so `from := 2` and `bench := 3` are valid.
 - Words from other languages (`def`, `lambda`, `elif`, `True`, `False`, `None`, `class`, `except`, `raise`, `finally`, `async`, `await`, `yield`, `global`, `nonlocal`, `del`, `is`, `pass`, `throw`, `catch`, `null`, `undefined`, `new`, `this`, `function`) and Python spellings (`f"..."`, `from "p" import x`, `Callable[[Int], Int]`, `a if c else b`, `case` arms, `()` for Void) are not syntax and get a targeted diagnostic naming the Manuscript form (`fn`, `else if`, `true`, `null`, `void`, `expr?`, and so on).
 - `fixture` names the file fixture inside test blocks when a local `make_fixture` factory returns a concrete `TestHooks` implementer. `fixture` and `self` (the implementation receiver) cannot be declared as parameters or bindings.
 - Built-in type names and alternative constructors are not keywords.
@@ -88,7 +88,8 @@ In the EBNF, braces repeat, brackets are optional, and quoted brackets are sourc
 ```ebnf
 Module        = { Import | Declaration } ;
 Import        = "import", ( ImportNames | "(", ImportNames, [ "," ], ")" ), "from", PlainStringLiteral, NEWLINE ;
-ImportNames   = Name, { ",", Name } ;
+ImportNames   = ImportName, { ",", ImportName } ;
+ImportName    = Name, [ "as", Name ] ;
 Declaration   = [ "export" ], (TypeDeclaration | AliasDeclaration | EnumDeclaration | InterfaceDeclaration | FunctionDeclaration
               | ConstantDeclaration | ExternDeclaration)
               | Implementation | TestDeclaration | BenchDeclaration ;

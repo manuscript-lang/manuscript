@@ -161,16 +161,16 @@ static bool import_target(MsCheckProgram *program, uint32_t module, uint32_t ind
 
 /* A second import of a name this module already imported. */
 static void report_collision(MsCheckProgram *program, uint32_t module, const MsImport *import, MsSymbolId earlier) {
-  const MsSpan name = ms_names_span(program->names, import->name);
+  const MsSpan name = ms_names_span(program->names, import->local);
   MsStrBuild text = ms_strbuild_new();
   if (earlier != 0 && !ms_check_is_prelude_symbol(program, &program->symbols.ptr[earlier])) {
     ms_strbuild_append_text(&text, "import ");
     ms_strbuild_append(&text, name);
     ms_strbuild_append_text(&text, " collides with another ");
     ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, " in this module; an import cannot be renamed, so import only one ");
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, " here and wrap the other in a small module that exports it under a new name");
+    ms_strbuild_append_text(&text, " in this module; rename one with 'import ");
+    ms_strbuild_append(&text, ms_names_span(program->names, import->name));
+    ms_strbuild_append_text(&text, " as other_name from ...'");
   } else {
     ms_strbuild_append_text(&text, "duplicate or intrinsic name ");
     ms_strbuild_append(&text, name);
@@ -178,7 +178,7 @@ static void report_collision(MsCheckProgram *program, uint32_t module, const MsI
   }
   const uint8_t stage = program->stage;
   program->stage = MS_STAGE_DECLARATIONS;
-  ms_check_report(program, module, import->name_pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+  ms_check_report(program, module, import->local_pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
   program->stage = stage;
 }
 
@@ -195,10 +195,10 @@ void ms_check_bind_imports(MsCheckProgram *program, uint32_t module) {
         symbol = *found;
       }
     }
-    const MsSymbolId *earlier = ms_scope_get(&program->modules.ptr[module].imports, import->name);
+    const MsSymbolId *earlier = ms_scope_get(&program->modules.ptr[module].imports, import->local);
     if (earlier != NULL && ms_check_is_user_module(program, module)) {
       report_collision(program, module, import, *earlier);
     }
-    ms_scope_put(&program->modules.ptr[module].imports, import->name, symbol);
+    ms_scope_put(&program->modules.ptr[module].imports, import->local, symbol);
   }
 }

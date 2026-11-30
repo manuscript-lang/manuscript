@@ -283,9 +283,9 @@ static void declare_symbols(Builder *b, uint32_t module) {
   }
   for (uint32_t index = 0; index < tree->nimports; index++) {
     const MsImport *import = &tree->imports[index];
-    const MsSymbolId *found = ms_scope_get(&b->program->modules.ptr[module].imports, import->name);
+    const MsSymbolId *found = ms_scope_get(&b->program->modules.ptr[module].imports, import->local);
     if (found != NULL && *found != 0) {
-      ms_occ_add(b, ms_occ_symbol_key(b, *found), ms_occ_name_text(b, import->name), module, import->name_pos.offset, false, false,
+      ms_occ_add(b, ms_occ_symbol_key(b, *found), ms_occ_name_text(b, import->local), module, import->local_pos.offset, false, false,
           b->program->symbols.ptr[*found].ty, *found, false);
     }
   }

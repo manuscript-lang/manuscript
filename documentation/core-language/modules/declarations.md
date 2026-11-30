@@ -28,7 +28,15 @@ A group means the same as the separate imports it replaces. Inside the parenthes
 
 Types, interfaces, functions, and imports share one module namespace. Duplicates, collisions between an import and a declaration, and overloads are rejected.
 
-Two modules that export the same name (for example `parse` in `@std/data/csv.ms` and `@std/data/toml.ms`) cannot both be imported into one module, and imports cannot be renamed. Import one, and wrap the other in a small module that exports it under a new name.
+Two modules that export the same name (for example `parse` in `@std/data/csv.ms` and `@std/data/toml.ms`) cannot both be imported under that name into one module. Rename an import with `as`; the new name is the only name this module sees for it:
+
+<!-- manuscript-example: {"mode":"fragment"} -->
+```manuscript
+import parse from "@std/data/csv.ms"
+import parse as parse_toml from "@std/data/toml.ms"
+```
+
+`as` works in every import form (bare, parenthesized, and grouped clauses). The renamed name follows the same rules as any import name: it must not collide with another import, a declaration, or an intrinsic name.
 
 Declaration order does not matter: names and signatures are collected before bodies are checked, so forward references and mutual recursion work. Type layout cycles follow the [recursive data rule](../types/named-types.md#recursive-data).
 
@@ -42,7 +50,7 @@ Other standard declarations (`Decimal`, `Bytes`, builders, `Closeable`, runtime 
 
 Unqualified case shorthand applies only when lexical lookup finds no binding of that name. Candidates are cases of visible enum types (prelude, declared, or imported by name); exactly one must match, and an expected type cannot choose. `Type.Case` selects explicitly. Match patterns use the scrutinee type ([pattern matching](../control-flow/pattern-matching.md)).
 
-Renaming, namespace imports, re-exports, and wildcards have no syntax. A dotted type path is not a namespace; import each type by name. Module-level statements and `var` are rejected. A module-level `:=` declares a [constant](#constants).
+Namespace imports, re-exports, and wildcards have no syntax. A dotted type path is not a namespace; import each type by name. Module-level statements and `var` are rejected. A module-level `:=` declares a [constant](#constants).
 
 ## Constants
 

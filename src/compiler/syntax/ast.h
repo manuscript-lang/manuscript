@@ -420,8 +420,10 @@ typedef struct MsImport {
   uint32_t id;
   MsPos pos;    /* the `import` keyword */
   MsPos clause; /* first name of this binding's clause */
-  MsPos name_pos;
+  MsPos name_pos; /* the exported name as the module declares it */
   MsName name;
+  MsPos local_pos; /* the name this module uses: the `as` name, else the exported name */
+  MsName local;
   MsSpan path;
 } MsImport;
 
