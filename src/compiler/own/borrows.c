@@ -672,13 +672,16 @@ bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild
     ms_strbuild_append_text(text, "` borrows a temporary value that is gone when this function returns; return `.clone()` of it");
     return true;
   }
-  const MsExpr *receiver = get == MS_NATIVE_GET_NONE ? NULL : value->u.call.callee->u.member.left;
-  if ((get == MS_NATIVE_GET_LIST || get == MS_NATIVE_GET_MAP) && ms_check_holds_resource(pass->program, ty)) {
+  /* `xs.get_or(i, d)`: a method that answers a reference into its receiver reads an element as `get` does */
+  const bool ref_read = value->kind == MS_E_CALL && value->u.call.callee->kind == MS_E_MEMBER && ms_facts_call(pass->facts, value->id) != NULL &&
+                        ms_own_declared_ref_result(pass->program, &ms_facts_call(pass->facts, value->id)->callee);
+  const MsExpr *receiver = get == MS_NATIVE_GET_NONE && !ref_read ? NULL : value->u.call.callee->u.member.left;
+  if ((get == MS_NATIVE_GET_LIST || get == MS_NATIVE_GET_MAP || ref_read) && ms_check_holds_resource(pass->program, ty)) {
     ms_strbuild_append_text(text, "`");
     ms_own_expr_text(text, names, value);
     ms_strbuild_append_text(text, "` reads an element that `");
     ms_own_expr_text(text, names, receiver);
-    ms_strbuild_append_text(text, "` keeps, and this position would own it too; store `.clone()` of it, or use it in place");
+    ms_strbuild_append_text(text, "` keeps, and this position would close it a second time; use it in place");
     return true;
   }
   const bool nullable_or = value->kind == MS_E_BINARY && value->op == MS_B_OR &&
