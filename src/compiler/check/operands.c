@@ -55,7 +55,13 @@ void body_check_logical(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
   show(body, &text, left);
   ms_strbuild_append_text(&text, " and ");
   show(body, &text, right);
-  if (expr->op == MS_B_OR && ms_ty_is(types, left, MS_BUILTIN_Result)) {
+  MsExpr *base = NULL, *key = NULL;
+  const bool indexed = expr->op == MS_B_OR && ms_expr_index(expr->u.bin.left, &base, &key);
+  if (indexed && ms_ty_is(types, ms_facts_type(body->facts, base->id), MS_BUILTIN_Map)) {
+    ms_strbuild_append_text(&text, "; `m[key]` faults on a missing key: write `m.get(key) or default` for a fallback");
+  } else if (indexed && ms_ty_is(types, ms_facts_type(body->facts, base->id), MS_BUILTIN_List)) {
+    ms_strbuild_append_text(&text, "; `xs[i]` faults out of range: write `xs.get_or(i, default)` for a fallback");
+  } else if (expr->op == MS_B_OR && ms_ty_is(types, left, MS_BUILTIN_Result)) {
     ms_strbuild_append_text(&text, "; `or` gives a default only to an Optional: write `.get_or(default)` on a Result, or `?` to pass its error on");
   } else {
     ms_strbuild_append_text(&text, "; compare explicitly, e.g. x != 0");
