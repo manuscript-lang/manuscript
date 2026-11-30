@@ -236,7 +236,7 @@ static bool any_within(const MsString *string, const MsSpan *parts, size_t count
 static MsString msrt_string_append_parts(const MsString *a, const MsSpan *parts, size_t count) {
   const MsString first = *a;
   const size_t length = ms_string_length(&first);
-  if (!msrt_string_owns(&first) || length == 0 || any_within(&first, parts, count)) {
+  if (!msrt_string_owns(&first) || any_within(&first, parts, count)) {
     MsSpan all[7]; /* not zeroed: the first `count + 1` entries are all written below */
     all[0] = msrt_text(&first);
     for (size_t index = 0; index < count; index++) {
@@ -288,7 +288,7 @@ uint8_t *msrt_string_extend(MsJoinFrame *frame, size_t extra) {
   const MsString first = frame->text;
   const size_t length = ms_string_length(&first);
   const size_t total = msrt_string_total(length, extra);
-  if (msrt_string_owns(&first) && length != 0 && recorded_spare(&first) >= extra) {
+  if (msrt_string_owns(&first) && recorded_spare(&first) >= extra) {
     frame->text = with_spare((MsString){.owned = first.owned, .tagged = total}, recorded_spare(&first) - extra);
     return first.owned + length;
   }
@@ -318,6 +318,39 @@ void msrt_string_append(const MsString *a, const MsString *b, MsString *out) {
   *out = msrt_string_append_parts(a, &added, 1);
   if (ascii) {
     msrt_string_mark_ascii(out);
+  }
+}
+
+/* Ensures `s` owns a buffer with room for at least `bytes` total UTF-8 bytes, preserving its text.
+ * A reserve is a hint: small or non-positive values do nothing, and huge hints are capped at 128 MiB
+ * (matching `List(reserve:)`). */
+void msrt_string_reserve(MsString *s, int64_t bytes) {
+  if (bytes <= (int64_t)MS_STRING_INLINE_MAX) {
+    return;
+  }
+  const size_t cap_limit = (size_t)1 << 27;
+  const size_t wanted = (size_t)bytes > cap_limit ? cap_limit : (size_t)bytes;
+  const size_t length = ms_string_length(s);
+  if (wanted <= length) {
+    return;
+  }
+  const bool ascii = msrt_string_is_known_ascii(s);
+  if (msrt_string_owns(s)) {
+    if (length + recorded_spare(s) >= wanted) {
+      return;
+    }
+    uint8_t *block = ms_realloc(s->owned, wanted);
+    *s = with_spare((MsString){.owned = block, .tagged = length}, wanted - length);
+  } else {
+    uint8_t *block = ms_alloc(wanted);
+    const MsSpan text = msrt_text(s);
+    if (text.len != 0) {
+      __builtin_memcpy(block, text.ptr, text.len);
+    }
+    *s = with_spare((MsString){.owned = block, .tagged = length}, wanted - length);
+  }
+  if (ascii) {
+    msrt_string_mark_ascii(s);
   }
 }
 

@@ -51,7 +51,7 @@ fn drive(own_path, request String) Int! {
 	)?
 	out := run(
 		own_path,
-		["client", server.address(), request.clone()],
+		["client", server.address().clone(), request.clone()],
 		RunOptions(timeout: seconds(600)),
 	).wait()?
 	return ok((out.stdout.decode_utf8() or "").trim().parse_int() or 0)
