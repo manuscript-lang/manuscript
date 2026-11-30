@@ -114,6 +114,8 @@ typedef struct Borrows {
 bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *text);
 /* Whether `call` lends a whole collection rather than an element. */
 bool ms_borrows_lends_collection(const Borrows *pass, const MsExpr *call);
+/* Rejects `if var` when its condition is a place other than an entry probe or local name. */
+void ms_borrows_note_if_var(Borrows *pass, const MsStmt *stmt);
 /* Reports every change of a source made while a borrow of it is still used, then clears the lists. */
 void ms_borrows_judge(Borrows *pass);
 
