@@ -411,15 +411,16 @@ Strings join as they are and numbers as decimal text. A record or alternative jo
 Example: `[1, 2, 3].join(",")` is `"1,2,3"`.
 */
 fn List[T].join(separator String) String {
-	var out = ""
+	fast := msrt_list_join_fast(self, separator)
+	if fast != null { return fast }
 
-	for i in 0..self.length() {
-		if i > 0 {
-			out += separator
-		}
-		out += f"{self[i]}"
+	n := self.length()
+	if n == 0 { return "" }
+
+	var out = f"{self[0]}"
+	for i in 1..n {
+		out += f"{separator}{self[i]}"
 	}
-
 	return out
 }
 
@@ -1171,7 +1172,11 @@ fn reverse_span[T](var items List[T], start, end Int) Void {
 	}
 }
 
-import msrt_list_distinct, msrt_list_range_by from "@std/internal/collections.ms"
+import (
+	msrt_list_distinct,
+	msrt_list_join_fast,
+	msrt_list_range_by
+) from "@std/internal/collections.ms"
 
 // The built-in integer and float types: the element types `sum` adds.
 export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | Float | Float32
