@@ -43,46 +43,6 @@ export type SortedMap[K Comparable, V] {
 	size Int = 0
 }
 
-// Internal: returns the index of the first chunk whose last key is not below `key`,
-// or the last chunk when every key is below it.
-fn SortedMap[K, V].chunk_for(key K) Int {
-	var low = 0
-	var high = self.key_chunks.length() - 1
-
-	while low < high {
-		middle := (low + high) / 2
-		chunk := self.key_chunks[middle]
-
-		if order(chunk[chunk.length() - 1], key) < 0 {
-			low = middle + 1
-		} else {
-			high = middle
-		}
-	}
-
-	return low
-}
-
-// Internal: returns the index of the first key in chunk `c` that is not below
-// `key`, or the chunk length when there is null.
-fn SortedMap[K, V].lower_bound(c Int, key K) Int {
-	chunk := self.key_chunks[c]
-	var low = 0
-	var high = chunk.length()
-
-	while low < high {
-		middle := (low + high) / 2
-
-		if order(chunk[middle], key) < 0 {
-			low = middle + 1
-		} else {
-			high = middle
-		}
-	}
-
-	return low
-}
-
 // Returns the number of entries.
 fn SortedMap[K, V].length() Int {
 	return self.size
@@ -97,8 +57,8 @@ fn SortedMap[K, V].is_empty() Bool {
 fn SortedMap[K, V].contains(key K) Bool {
 	if self.size == 0 { return false }
 
-	c := self.chunk_for(key)
-	at := self.lower_bound(c, key)
+	c := chunk_for(self, key)
+	at := lower_bound(self, c, key)
 	return (
 		at < self.key_chunks[c].length()
 		and order(self.key_chunks[c][at], key) == 0
@@ -110,8 +70,8 @@ fn SortedMap[K, V].contains(key K) Bool {
 fn hold SortedMap[K, V].get(key K) &V? {
 	if self.size == 0 { return null }
 
-	c := self.chunk_for(key)
-	at := self.lower_bound(c, key)
+	c := chunk_for(self, key)
+	at := lower_bound(self, c, key)
 	if (at < self.key_chunks[c].length() and order(self.key_chunks[c][at], key) == 0) {
 		return self.value_chunks[c][at]
 	}
@@ -135,8 +95,8 @@ fn var SortedMap[K, V].add(move key K, move value V) Void {
 		return
 	}
 
-	c := self.chunk_for(key)
-	at := self.lower_bound(c, key)
+	c := chunk_for(self, key)
+	at := lower_bound(self, c, key)
 
 	if (at < self.key_chunks[c].length() and order(self.key_chunks[c][at], key) == 0) {
 		self.value_chunks[c].set(at, value)
@@ -147,83 +107,21 @@ fn var SortedMap[K, V].add(move key K, move value V) Void {
 	self.value_chunks[c].insert(at, value)
 	self.size += 1
 	if self.key_chunks[c].length() > 128 {
-		self.split(c)
+		split(self, c)
 	}
-}
-
-// Internal: splits chunk `c` into two halves.
-fn var SortedMap[K, V].split(c Int) Void {
-	length := self.key_chunks[c].length()
-	half := length / 2
-	tail_keys := split_off(self.key_chunks[c], half)
-	tail_values := split_off(self.value_chunks[c], half)
-	self.key_chunks.insert(c + 1, tail_keys)
-	self.value_chunks.insert(c + 1, tail_values)
 }
 
 // Removes an equal key; an absent key changes nothing.
 fn var SortedMap[K, V].remove(key K) Void {
 	if self.size == 0 { return }
 
-	c := self.chunk_for(key)
-	at := self.lower_bound(c, key)
+	c := chunk_for(self, key)
+	at := lower_bound(self, c, key)
 	if (at >= self.key_chunks[c].length() or order(self.key_chunks[c][at], key) != 0) {
 		return
 	}
 
-	self.remove_at(c, at)
-}
-
-// Internal: removes the entry at position `at` of chunk `c`, dropping the chunk when
-// it empties.
-fn var SortedMap[K, V].remove_at(c, at Int) Void {
-	self.key_chunks[c].remove(at)
-	self.value_chunks[c].remove(at)
-	self.mend(c)
-}
-
-// Internal: moves the entry at position `at` of chunk `c` out without copying it.
-fn var SortedMap[K, V].take_at(c, at Int) SortedEntry[K, V] {
-	entry := SortedEntry(
-		take_item(self.key_chunks[c], at),
-		take_item(self.value_chunks[c], at),
-	)
-	self.mend(c)
-	return entry
-}
-
-// Internal: moves the elements from `at` to the end out of `items` into a new list, in
-// order, without copying them.
-fn split_off[T](var items List[T], at Int) List[T] {
-	var tail = List[T](reserve: items.length() - at)
-	while items.length() > at {
-		tail.append(items.pop() or panic("called Optional.get() on null"))
-	}
-	tail.reverse()
-	return tail
-}
-
-// Internal: moves the element at `at` out of `items`, shifting the later ones down by
-// swaps.
-fn take_item[T](var items List[T], at Int) T {
-	var i = at
-
-	while i < items.length() - 1 {
-		items.swap(i, i + 1)
-		i += 1
-	}
-
-	return items.pop() or panic("called Optional.get() on null")
-}
-
-// Internal: restores the chunk bookkeeping after an entry left chunk `c`.
-fn var SortedMap[K, V].mend(c Int) Void {
-	self.size -= 1
-
-	if self.key_chunks[c].is_empty() {
-		self.key_chunks.remove(c)
-		self.value_chunks.remove(c)
-	}
+	remove_at(self, c, at)
 }
 
 // Removes every entry and releases the storage; the map is empty afterwards.
@@ -251,7 +149,7 @@ fn hold SortedMap[K, V].last() &K? {
 // empty.
 fn var SortedMap[K, V].pop_first() SortedEntry[K, V]? {
 	if self.size == 0 { return null }
-	return self.take_at(0, 0)
+	return take_at(self, 0, 0)
 }
 
 // Removes the entry with the largest key and moves it out, or returns `null` when
@@ -260,7 +158,7 @@ fn var SortedMap[K, V].pop_last() SortedEntry[K, V]? {
 	if self.size == 0 { return null }
 
 	c := self.key_chunks.length() - 1
-	return self.take_at(c, self.key_chunks[c].length() - 1)
+	return take_at(self, c, self.key_chunks[c].length() - 1)
 }
 
 // Returns the entry with the smallest key that is at least `key` as a view of this map,
@@ -268,21 +166,20 @@ fn var SortedMap[K, V].pop_last() SortedEntry[K, V]? {
 fn hold SortedMap[K, V].ceiling(key K) SortedRef[K, V]? {
 	if self.size == 0 { return null }
 
-	c := self.chunk_for(key)
-	at := self.lower_bound(c, key)
+	c := chunk_for(self, key)
+	at := lower_bound(self, c, key)
 	if at >= self.key_chunks[c].length() { return null }
 
 	return SortedRef(self.key_chunks[c][at], self.value_chunks[c][at])
 }
 
 // Returns the entry with the largest key that is at most `key` as a view of this map,
-// or
-// `null`.
+// or `null`.
 fn hold SortedMap[K, V].floor(key K) SortedRef[K, V]? {
 	if self.size == 0 { return null }
 
-	var c = self.chunk_for(key)
-	var at = self.lower_bound(c, key)
+	var c = chunk_for(self, key)
+	var at = lower_bound(self, c, key)
 	if (at < self.key_chunks[c].length() and order(self.key_chunks[c][at], key) == 0) {
 		return SortedRef(self.key_chunks[c][at], self.value_chunks[c][at])
 	}
@@ -304,8 +201,8 @@ fn hold SortedMap[K, V].range(low, high K) List[SortedRef[K, V]] {
 	var out List[SortedRef[K, V]] = []
 	if self.size == 0 { return out }
 
-	var c = self.chunk_for(low)
-	var at = self.lower_bound(c, low)
+	var c = chunk_for(self, low)
+	var at = lower_bound(self, c, low)
 
 	while c < self.key_chunks.length() {
 		while at < self.key_chunks[c].length() {
@@ -380,6 +277,106 @@ fn SortedMap[K Comparable, V].for_each(operation fn(K, V) Void) Void {
 		for at in 0..self.key_chunks[c].length() {
 			operation(self.key_chunks[c][at], self.value_chunks[c][at])
 		}
+	}
+}
+
+// Returns the index of the first chunk whose last key is not below `key`, or the last
+// chunk when every key is below it.
+fn chunk_for[K Comparable, V](map SortedMap[K, V], key K) Int {
+	var low = 0
+	var high = map.key_chunks.length() - 1
+
+	while low < high {
+		middle := (low + high) / 2
+		chunk := map.key_chunks[middle]
+
+		if order(chunk[chunk.length() - 1], key) < 0 {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+
+	return low
+}
+
+// Returns the index of the first key in chunk `c` that is not below `key`, or the chunk
+// length when there is none.
+fn lower_bound[K Comparable, V](map SortedMap[K, V], c Int, key K) Int {
+	chunk := map.key_chunks[c]
+	var low = 0
+	var high = chunk.length()
+
+	while low < high {
+		middle := (low + high) / 2
+
+		if order(chunk[middle], key) < 0 {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+
+	return low
+}
+
+// Splits chunk `c` into two halves.
+fn split[K Comparable, V](var map SortedMap[K, V], c Int) Void {
+	length := map.key_chunks[c].length()
+	half := length / 2
+	tail_keys := split_off(map.key_chunks[c], half)
+	tail_values := split_off(map.value_chunks[c], half)
+	map.key_chunks.insert(c + 1, tail_keys)
+	map.value_chunks.insert(c + 1, tail_values)
+}
+
+// Removes the entry at position `at` of chunk `c`, dropping the chunk when it empties.
+fn remove_at[K Comparable, V](var map SortedMap[K, V], c, at Int) Void {
+	map.key_chunks[c].remove(at)
+	map.value_chunks[c].remove(at)
+	mend(map, c)
+}
+
+// Moves the entry at position `at` of chunk `c` out without copying it.
+fn take_at[K Comparable, V](var map SortedMap[K, V], c, at Int) SortedEntry[K, V] {
+	entry := SortedEntry(
+		take_item(map.key_chunks[c], at),
+		take_item(map.value_chunks[c], at),
+	)
+	mend(map, c)
+	return entry
+}
+
+// Moves the elements from `at` to the end out of `items` into a new list, in order,
+// without copying them.
+fn split_off[T](var items List[T], at Int) List[T] {
+	var tail = List[T](reserve: items.length() - at)
+	while items.length() > at {
+		tail.append(items.pop() or panic("called Optional.get() on null"))
+	}
+	tail.reverse()
+	return tail
+}
+
+// Moves the element at `at` out of `items`, shifting the later ones down by swaps.
+fn take_item[T](var items List[T], at Int) T {
+	var i = at
+
+	while i < items.length() - 1 {
+		items.swap(i, i + 1)
+		i += 1
+	}
+
+	return items.pop() or panic("called Optional.get() on null")
+}
+
+// Restores the chunk bookkeeping after an entry left chunk `c`.
+fn mend[K Comparable, V](var map SortedMap[K, V], c Int) Void {
+	map.size -= 1
+
+	if map.key_chunks[c].is_empty() {
+		map.key_chunks.remove(c)
+		map.value_chunks.remove(c)
 	}
 }
 

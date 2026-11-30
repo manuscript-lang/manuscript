@@ -1,7 +1,13 @@
 import (
 	Bytes from "@std/bytes.ms",
-	ArchiveEntry, NativeDecoder, NativeEncoder from "@std/io/archive.ms",
+	ArchiveEntry from "@std/io/archive.ms",
 )
+
+// The runtime handle behind a streaming compressor.
+export extern type NativeEncoder
+
+// The runtime handle behind a streaming decompressor.
+export extern type NativeDecoder
 
 // Native unpack bounds; `unpack` builds them from `ArchiveOptions`.
 export type ArchiveLimits {

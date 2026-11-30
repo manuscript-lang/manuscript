@@ -5,6 +5,8 @@ import (
 	ReadStream, through from "@std/io/io.ms",
 
 	ArchiveLimits,
+	NativeDecoder,
+	NativeEncoder,
 	msstd_archive_pack,
 	msstd_archive_unpack,
 	msstd_compress_compress,
@@ -129,12 +131,6 @@ export fn decompress(
 ) Bytes! {
 	return msstd_compress_decompress(data, compression_format_name(format), max_bytes)
 }
-
-// A native compression codec held by a stream step.
-export extern type NativeEncoder
-
-// A native decompression codec held by a stream step.
-export extern type NativeDecoder
 
 type Compressing {
 	encoder NativeEncoder?

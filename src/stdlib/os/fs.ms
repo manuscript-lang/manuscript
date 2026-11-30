@@ -35,6 +35,10 @@ import (
 	normalize from "@std/os/path.ms",
 	Duration, Timestamp, milliseconds, monotonic, now, sleep from "@std/time.ms",
 
+	NativeDirectory,
+	NativeFile,
+	NativeTemporary,
+	NativeWatcher,
 	msstd_fs_access,
 	msstd_fs_admit,
 	msstd_fs_append_file,
@@ -222,9 +226,6 @@ fn FileInfo.is_directory() Bool {
 fn FileInfo.is_symlink() Bool {
 	return self.kind == FileKind.Symlink
 }
-
-// The runtime handle behind a `FileHandle`.
-export extern type NativeFile
 
 // An open file supporting sequential and positional I/O. It owns its descriptor:
 // `close` it, or let its binding go out of scope.
@@ -437,9 +438,6 @@ fn seek_origin(origin Seek) Int {
 	}
 }
 
-// The runtime handle behind a `Directory`.
-export extern type NativeDirectory
-
 // An open directory that yields one child per read and must be closed.
 export opaque type Directory {
 	// The runtime handle for the open directory; it is released by `close` and owned by
@@ -463,9 +461,6 @@ fn Directory.path() String {
 fn var Directory.next() DirectoryEntry?! {
 	return msstd_fs_directory_read(self.native)
 }
-
-// The runtime handle behind a `FileWatcher`.
-export extern type NativeWatcher
 
 // The native watcher a watch operation returns; `watch` wraps it into a stream.
 export opaque type RawWatcher {
@@ -510,9 +505,6 @@ fn move WatchSource.close() Void! {
 fn watch_stream(move watcher RawWatcher) ReadStream[FileEvent] {
 	return ReadStream[FileEvent](WatchSource(watcher, []))
 }
-
-// The runtime handle behind a `TemporaryDirectory`.
-export extern type NativeTemporary
 
 // A temporary directory whose contents are removed when it is closed.
 export opaque type TemporaryDirectory {

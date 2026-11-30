@@ -1,4 +1,5 @@
-import NativeRawTerminal from "@std/cli/terminal.ms"
+// The runtime handle behind a `RawTerminal`.
+export extern type NativeRawTerminal
 
 export extern fn msstd_io_redirect_null(which Int) Void!
 

@@ -4,6 +4,8 @@ import (
 	DescriptorSink, DescriptorSource, ReadStream, WriteStream from "@std/io/io.ms",
 	Duration from "@std/time.ms",
 
+	NativeSignals,
+	NativeSubprocess,
 	msstd_process_command_run,
 	msstd_process_command_spawn,
 	msstd_process_cpu_usage,
@@ -116,9 +118,6 @@ export interface Commands {
 		options SpawnOptions = SpawnOptions(),
 	) Subprocess!
 }
-
-// The runtime handle behind a `Subprocess`.
-export extern type NativeSubprocess
 
 /*
 A long-lived child process with live stdin, stdout, and stderr streams. Closing it
@@ -288,10 +287,6 @@ export type ResourceUsage {
 	// Context switches where the scheduler preempted the process, as a count.
 	involuntary_switches Int
 }
-
-// The runtime observer behind `watch_signals`; signals arriving while no read waits are
-// buffered.
-export extern type NativeSignals
 
 type SignalSource {
 	signals NativeSignals

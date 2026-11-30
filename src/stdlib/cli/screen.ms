@@ -28,7 +28,7 @@ import RawTerminal, terminal_size from "@std/cli/terminal.ms"
 esc := "\u{1b}"
 
 // Rows drawn so far and where the cursor was left, for diffing the next draw.
-export type Screen {
+export opaque type Screen {
 	// The rows drawn last.
 	previous List[String]
 	// The row, within `previous`, where the cursor was left.

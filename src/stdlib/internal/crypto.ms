@@ -1,7 +1,10 @@
 import (
 	Bytes from "@std/bytes.ms",
-	Curve, HashAlgorithm, NativeHasher from "@std/crypto/crypto.ms",
+	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 )
+
+// A runtime hash state that `DigestHasher` wraps.
+export extern type NativeHasher
 
 export extern fn msstd_crypto_constant_time_equal(left, right Bytes) Bool
 

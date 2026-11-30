@@ -9,10 +9,6 @@ type FileInfo // File metadata, including portable fields and exact platform-spe
 alternative FileKind // What kind of filesystem object an entry is.
 type FileSystemInfo // Capacity and free-space statistics for a filesystem. `block_size` is in bytes; the
 type GlobOptions // Include and exclude patterns and limits used by filesystem glob operations.
-native NativeDirectory // The runtime handle behind a `Directory`.
-native NativeFile // The runtime handle behind a `FileHandle`.
-native NativeTemporary // The runtime handle behind a `TemporaryDirectory`.
-native NativeWatcher // The runtime handle behind a `FileWatcher`.
 alternative OpenMode // How `open` treats the file.
 type OpenOptions // Settings of `open` beyond the mode.
 type PathEntry // A matched path together with its filesystem entry metadata.
@@ -26,12 +22,12 @@ fn canonicalize(path String) Result[String, Error] { ... }
 fn chmod(path String, mode Int, follow_links Bool = true) Result[Void, Error] { ... }
 fn chown(path String, uid Int, gid Int, follow_links Bool = true) Result[Void, Error] { ... }
 fn copy(source String, destination String, options CopyOptions = CopyOptions()) Result[Void, Error] { ... }
-fn 
-[... 397 bytes omitted ...]
-ll) Result[List[PathEntry], Error] { ... }
-fn list(path String, max_entries Int? = null) Result[List[DirectoryEntry], Error] { ... }
-fn move(source String, destination String) Result[Void, Error] { ... }
-fn open(path String, mode OpenMode = OpenMode.Read, options OpenOptions = OpenOptions()) Result[FileHandle, Error] { ... }
+fn create_directory(path String, recursive Bool = false) Result[Void, Error] { ... }
+fn create_hard_link(source String, destination String) Result[Void, Error] { ... }
+fn create_symlink(path String, target String) Result[Void, Error] { ... }
+fn exists(path String, follow_link
+[... 433 bytes omitted ...]
+e, Error] { ... }
 fn open_directory(path String) Result[Directory, Error] { ... }
 fn read_file(path String, max_bytes Int? = null) Promise[Bytes] { ... }
 fn read_symlink(path String) Result[String, Error] { ... }
@@ -42,5 +38,9 @@ fn stat(path String, follow_links Bool = true) Result[FileInfo, Error] { ... }
 fn stat_filesystem(path String) Result[FileSystemInfo, Error] { ... }
 fn temporary(prefix String) Result[TemporaryDirectory, Error] { ... }
 fn temporary_directory(prefix String) Result[String, Error] { ... }
-... 5 more; narrow with `ms search <words>`
+fn temporary_root() Result[String, Error] { ... }
+fn truncate(path String, size Int) Result[Void, Error] { ... }
+fn watch(path String, recursive Bool = false, options WatchOptions = WatchOptions()) Result[ReadStream[FileEvent], Error] { ... }
+fn write_atomic(path String, data Writable) Promise[Void] { ... }
+... 1 more; narrow with `ms search <words>`
 Details: ms search fs.<Name>

@@ -12,6 +12,8 @@ Round 4 (hardening week): a number type's constructor and parser are named for t
 
 Regex capture methods are verb-first like the find family: `capture`, `capture_all`, `capture_named`, `capture_spans`, `capture_all_spans` (not `captures`, `captures_all`, `named_captures`). `JsonValue.get_index(index)` replaces `at`, which List lost in #669 (a type cannot overload `get` on key and index). `HttpHeaders.remove` returns nothing like every other `remove`; an absent name is a no-op.
 
+Round 5 (stdlib API audit): use `null` vocabulary (`expect_value`/`expect_null`, `*_or_null`), `is_` on boolean predicates (`is_expired`, `is_enabled`), `duplicate()` rather than `clone()` for fallible OS handles (`FileHandle`), and methods on the primary receiver (`Cidr.contains`, `MediaType.to_string`, `Url.format`/`resolve`, `Template.render_to`, `ColorMode.channels`, `Image.encode`/`encode_jpeg`, `String.parse_bool`). Keep internal helpers as module-private free functions rather than methods on exported types, declare `Native*` runtime handles in `@std/internal/*`, and mark factory-constructed types `export opaque type` while leaving direct-constructor collections (`BitSet`, `Deque`, `Queue`, `PriorityQueue`, `SortedMap`, `SortedSet`) constructible.
+
 Apply when: adding or moving a stdlib function, or when two modules could both own an operation.
 Evidence: commit 9a2dc4e6, [process](../../../src/stdlib/os/process.ms), [fs](../../../src/stdlib/os/fs.ms), [crypto](../../../src/stdlib/crypto/crypto.ms), [sse](../../../src/stdlib/net/sse.ms).
 Verify: `ms search <old name>` finds no declaration; `make docs-check` passes and every moved symbol has an updated fixture.

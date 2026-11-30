@@ -9,6 +9,9 @@ import (
 	WebSocket, web_socket_from from "@std/net/websocket.ms",
 	Duration from "@std/time.ms",
 
+	NativeExchange,
+	NativeHttpClient,
+	NativeResponseBody,
 	msstd_http_body_close,
 	msstd_http_body_metadata,
 	msstd_http_body_read,
@@ -186,9 +189,6 @@ fn HttpMethod.to_string() String {
 	}
 }
 
-// The runtime handle behind a `HttpClient`.
-export extern type NativeHttpClient
-
 // Reusable HTTP client with connection pooling and explicit response limits.
 // Outbound headers retain separate values in their stored order.
 export type HttpClient {
@@ -350,10 +350,6 @@ export interface HttpExchange {
 	var fn write_bytes(data Bytes) Void!
 }
 
-// The runtime handle of one request being served; `serve` hands it to the handler
-// wrapper `native_handler` builds, which presents it as an `HttpExchange`.
-export extern type NativeExchange
-
 // An `HttpExchange` over the runtime's exchange handle.
 type ServerExchange {
 	native NativeExchange
@@ -479,23 +475,6 @@ export type HttpResponse {
 	headers HttpHeaders = headers()
 }
 
-// The listener, handler, limits, TLS settings and admission count that every connection
-// of one `serve` call shares.
-export extern type NativeServing
-
-// What one `serve` worker takes from the serving: its options and a borrow of the
-// handler. The serving outlives every worker, which the accept loop joins before
-// releasing it.
-export extern type NativeWorkerSpec
-
-// One worker thread's HTTP engine: the connections it adopted, driven by the poller
-// without a task each.
-export extern type NativeWorker
-
-// An accepted connection that no worker has adopted yet. It owns the socket, so one
-// that is still queued when the server stops closes with the queue.
-export extern type NativeAccepted
-
 // A running HTTP server. Close it, or drop it, to stop accepting and drain.
 export type HttpServer {
 	// The accept loop, which owns the connection promises. It is declared first so it
@@ -559,9 +538,6 @@ export type HttpServerOptions {
 	// the default, serves plain HTTP/1.1.
 	tls TlsOptions?
 }
-
-// The runtime handle behind a `RawResponse`.
-export extern type NativeResponseBody
 
 // The native response a client operation returns: its body is read through
 // `StreamingResponse.body`. Metadata remains available after close; each metadata()

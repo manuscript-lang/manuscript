@@ -5,6 +5,7 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration from "@std/time.ms",
 
+	NativeWebSocket,
 	msstd_websocket_close_if_last,
 	msstd_websocket_ping_bytes,
 	msstd_websocket_receive,
@@ -12,9 +13,6 @@ import (
 	msstd_websocket_share,
 	msstd_websocket_subprotocol from "@std/internal/net.ms",
 )
-
-// The runtime handle behind a `WebSocket`.
-export extern type NativeWebSocket
 
 // The kind of a WebSocket message.
 export enum WebSocketKind {

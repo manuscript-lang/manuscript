@@ -13,10 +13,6 @@ import (
 	HttpMethod,
 	HttpServer,
 	HttpServerOptions,
-	NativeAccepted,
-	NativeServing,
-	NativeWorker,
-	NativeWorkerSpec,
 	headers,
 	native_handler from "@std/net/http.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
@@ -27,6 +23,10 @@ import (
 	web_socket_from from "@std/net/websocket.ms",
 	Duration, nanoseconds, sleep from "@std/time.ms",
 
+	NativeAccepted,
+	NativeServing,
+	NativeWorker,
+	NativeWorkerSpec,
 	msrt_runtime_limit,
 	msstd_http_serving_accept,
 	msstd_http_serving_address,
@@ -36,6 +36,10 @@ import (
 	msstd_http_serving_worker,
 	msstd_http_worker_adopt,
 	msstd_http_worker_close from "@std/internal/http.ms",
+	NativeConnection,
+	NativeDatagramSocket,
+	NativeListener,
+	NativeNetwork,
 	msstd_net_connection_accept_tls,
 	msstd_net_connection_adopt,
 	msstd_net_connection_alias,
@@ -76,9 +80,6 @@ import (
 	msstd_net_network_with_resolver,
 	msstd_net_pending_release from "@std/internal/net.ms",
 )
-
-// The runtime handle behind a `Connection`.
-export extern type NativeConnection
 
 type ConnectionSource {
 	native NativeConnection
@@ -220,9 +221,6 @@ export type Datagram {
 	address String
 }
 
-// The runtime handle behind a `DatagramSocket`.
-export extern type NativeDatagramSocket
-
 type DatagramSource {
 	native NativeDatagramSocket
 }
@@ -282,9 +280,6 @@ fn datagram_socket(move native NativeDatagramSocket) DatagramSocket {
 		address: address,
 	)
 }
-
-// The runtime handle behind a `Listener`.
-export extern type NativeListener
 
 // A listening socket that accepts incoming connections. Several tasks may call `accept`
 // on one listener (an accept pool); each incoming connection goes to exactly one of
@@ -368,10 +363,6 @@ fn var PendingConnection.adopt() Connection! {
 	self.raw = -1
 	return ok(connection(msstd_net_connection_adopt(raw)?))
 }
-
-// The runtime handle behind a `Network`.
-// ms: clonable
-export extern type NativeNetwork
 
 // A set of network permissions and a resolver for the connections, listeners, sockets,
 // and HTTP clients opened through it. The host network that the module-level functions

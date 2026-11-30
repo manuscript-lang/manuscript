@@ -39,20 +39,13 @@ fn var BitSet.add(index Int) Void! {
 	self.words.set(word, bit_or(self.words[word], shift_left(1, index % 64)))
 }
 
-// Internal: drops trailing zero words so equal sets have identical word lists.
-fn var BitSet.trim() Void {
-	while not self.words.is_empty() and self.words[self.words.length() - 1] == 0 {
-		void self.words.pop()
-	}
-}
-
 // Removes an index; absent and out-of-range indexes change nothing.
 fn var BitSet.remove(index Int) Void {
 	if index < 0 or index / 64 >= self.words.length() { return }
 
 	word := index / 64
 	self.words.set(word, bit_and(self.words[word], bit_not(shift_left(1, index % 64))))
-	self.trim()
+	trim(self)
 }
 
 // Reports whether the index is a member; out-of-range indexes are not members.
@@ -114,56 +107,22 @@ fn BitSet.values() List[Int] {
 
 // Returns a new set of the members of either set.
 fn BitSet.union(other BitSet) BitSet {
-	return self.combine(other, 0)
+	return combine(self, other, 0)
 }
 
 // Returns a new set of the members of both sets.
 fn BitSet.intersection(other BitSet) BitSet {
-	return self.combine(other, 1)
+	return combine(self, other, 1)
 }
 
 // Returns a new set of the members of this set that are not in `other`.
 fn BitSet.difference(other BitSet) BitSet {
-	return self.combine(other, 2)
+	return combine(self, other, 2)
 }
 
 // Returns a new set of the members of exactly one of the sets.
 fn BitSet.symmetric_difference(other BitSet) BitSet {
-	return self.combine(other, 3)
-}
-
-// Internal: merges words pairwise. `mode` 0 is union, 1 intersection, 2 difference
-// and 3 symmetric difference.
-fn BitSet.combine(other BitSet, mode Int) BitSet {
-	// Words past the shorter operand are zero in an intersection; past this set's
-	// end, zero in a difference.
-	var count = self.words.length().max(other.words.length())
-	if mode == 1 {
-		count = self.words.length().min(other.words.length())
-	}
-	if mode == 2 { count = self.words.length() }
-
-	var out = List[Int](reserve: count)
-
-	for word in 0..count {
-		left := if word < self.words.length() { self.words[word] } else { 0 }
-		right := if word < other.words.length() { other.words[word] } else { 0 }
-		var merged = bit_or(left, right)
-		if mode == 1 {
-			merged = bit_and(left, right)
-		}
-		if mode == 2 {
-			merged = bit_and(left, bit_not(right))
-		}
-		if mode == 3 {
-			merged = bit_xor(left, right)
-		}
-		out.append(merged)
-	}
-
-	var result = BitSet(words: out)
-	result.trim()
-	return result
+	return combine(self, other, 3)
 }
 
 // Reports whether every member of this set is in `other`.
@@ -188,4 +147,45 @@ fn BitSet.is_disjoint_from(other BitSet) Bool {
 		if bit_and(self.words[word], other.words[word]) != 0 { return false }
 	}
 	return true
+}
+
+// Drops trailing zero words so equal sets have identical word lists.
+fn trim(var set BitSet) Void {
+	while not set.words.is_empty() and set.words[set.words.length() - 1] == 0 {
+		void set.words.pop()
+	}
+}
+
+// Merges words pairwise. `mode` 0 is union, 1 intersection, 2 difference and 3
+// symmetric difference.
+fn combine(first, second BitSet, mode Int) BitSet {
+	// Words past the shorter operand are zero in an intersection; past the first set's
+	// end, zero in a difference.
+	var count = first.words.length().max(second.words.length())
+	if mode == 1 {
+		count = first.words.length().min(second.words.length())
+	}
+	if mode == 2 { count = first.words.length() }
+
+	var out = List[Int](reserve: count)
+
+	for word in 0..count {
+		left := if word < first.words.length() { first.words[word] } else { 0 }
+		right := if word < second.words.length() { second.words[word] } else { 0 }
+		var merged = bit_or(left, right)
+		if mode == 1 {
+			merged = bit_and(left, right)
+		}
+		if mode == 2 {
+			merged = bit_and(left, bit_not(right))
+		}
+		if mode == 3 {
+			merged = bit_xor(left, right)
+		}
+		out.append(merged)
+	}
+
+	var result = BitSet(words: out)
+	trim(result)
+	return result
 }

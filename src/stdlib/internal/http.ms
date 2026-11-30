@@ -3,17 +3,25 @@ import (
 	HttpHeaders,
 	HttpResponseMetadata,
 	HttpServerOptions,
-	NativeAccepted,
-	NativeExchange,
-	NativeHttpClient,
-	NativeResponseBody,
-	NativeServing,
-	NativeWorker,
-	NativeWorkerSpec,
 	RawResponse from "@std/net/http.ms",
-	NativeWebSocket from "@std/net/websocket.ms",
 	Duration from "@std/time.ms",
+
+	NativeWebSocket from "@std/internal/net.ms",
 )
+
+export extern type NativeHttpClient
+
+export extern type NativeExchange
+
+export extern type NativeServing
+
+export extern type NativeWorkerSpec
+
+export extern type NativeWorker
+
+export extern type NativeAccepted
+
+export extern type NativeResponseBody
 
 export extern fn msstd_http_client_close(handle NativeHttpClient) Void
 

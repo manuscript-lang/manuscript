@@ -102,59 +102,6 @@ export type PriorityQueue[T Comparable] {
 	next_order Int = 0
 }
 
-// Reports whether the entry at `a` dequeues before the entry at `b`.
-fn PriorityQueue[T].before(a, b Int) Bool {
-	first := self.heap[a]
-	second := self.heap[b]
-	order := order(first.value, second.value)
-	return order < 0 or (order == 0 and first.order < second.order)
-}
-
-// Exchanges the heap entries at `a` and `b`.
-fn var PriorityQueue[T].swap_entries(a, b Int) Void {
-	self.heap.swap(a, b)
-}
-
-// Moves the entry at `start` up, but no higher than `floor`, while it dequeues
-// before its parent.
-fn var PriorityQueue[T].sift_up(start, floor Int) Void {
-	var at = start
-
-	while at > floor {
-		parent := (at - 1) / 2
-		if not self.before(at, parent) { break }
-
-		self.swap_entries(at, parent)
-		at = parent
-	}
-}
-
-/*
-Moves the entry at `start` down the path of earlier children to the bottom, then back up to where it belongs:
-one comparison per level on the way down instead of two, since a displaced last entry usually belongs near the bottom.
-The loop runs while the entry has a left child, and the guards on `at` let the compiler prove every index in range.
-*/
-fn var PriorityQueue[T].sift_down(start Int) Void {
-	size := self.heap.length()
-	parents := size / 2
-	var at = start
-
-	while at >= 0 and at < parents {
-		left := at * 2 + 1
-		right := left + 1
-
-		if right < size and self.before(right, left) {
-			self.swap_entries(right, at)
-			at = right
-		} else {
-			self.swap_entries(left, at)
-			at = left
-		}
-	}
-
-	self.sift_up(at, start)
-}
-
 // Adds a value and returns true, or returns false when a bounded queue is full. A
 // capacity of zero or below is always full.
 fn var PriorityQueue[T].enqueue(move value T) Bool {
@@ -164,7 +111,7 @@ fn var PriorityQueue[T].enqueue(move value T) Bool {
 	}
 	self.heap.append(HeapEntry(value: value, order: self.next_order))
 	self.next_order += 1
-	self.sift_up(self.heap.length() - 1, 0)
+	sift_up(self, self.heap.length() - 1, 0)
 	return true
 }
 
@@ -173,10 +120,10 @@ fn var PriorityQueue[T].dequeue() T? {
 	count := self.heap.length()
 	if count == 0 { return null }
 
-	self.swap_entries(0, count - 1)
+	swap_entries(self, 0, count - 1)
 
 	top := self.heap.pop()
-	self.sift_down(0)
+	sift_down(self, 0)
 	if top == null { return null }
 
 	return top.value
@@ -198,12 +145,55 @@ fn PriorityQueue[T].length() Int {
 	return self.heap.length()
 }
 
-// Returns the value at `index` in heap order, or `null` when out of range; only index
-// 0 is known to be the next to dequeue. Negative indexes count from the end of the heap
-// array.
-fn hold PriorityQueue[T].get(index Int) &T? {
-	at := if index < 0 { index + self.heap.length() } else { index }
-	if at < 0 or at >= self.heap.length() { return null }
+// Reports whether the entry at `a` dequeues before the entry at `b`.
+fn before[T Comparable](queue PriorityQueue[T], a, b Int) Bool {
+	first := queue.heap[a]
+	second := queue.heap[b]
+	order := order(first.value, second.value)
+	return order < 0 or (order == 0 and first.order < second.order)
+}
 
-	return self.heap[at].value
+// Exchanges the heap entries at `a` and `b`.
+fn swap_entries[T Comparable](var queue PriorityQueue[T], a, b Int) Void {
+	queue.heap.swap(a, b)
+}
+
+// Moves the entry at `start` up, but no higher than `floor`, while it dequeues
+// before its parent.
+fn sift_up[T Comparable](var queue PriorityQueue[T], start, floor Int) Void {
+	var at = start
+
+	while at > floor {
+		parent := (at - 1) / 2
+		if not before(queue, at, parent) { break }
+
+		swap_entries(queue, at, parent)
+		at = parent
+	}
+}
+
+/*
+Moves the entry at `start` down the path of earlier children to the bottom, then back up to where it belongs:
+one comparison per level on the way down instead of two, since a displaced last entry usually belongs near the bottom.
+The loop runs while the entry has a left child, and the guards on `at` let the compiler prove every index in range.
+*/
+fn sift_down[T Comparable](var queue PriorityQueue[T], start Int) Void {
+	size := queue.heap.length()
+	parents := size / 2
+	var at = start
+
+	while at >= 0 and at < parents {
+		left := at * 2 + 1
+		right := left + 1
+
+		if right < size and before(queue, right, left) {
+			swap_entries(queue, right, at)
+			at = right
+		} else {
+			swap_entries(queue, left, at)
+			at = left
+		}
+	}
+
+	sift_up(queue, at, start)
 }

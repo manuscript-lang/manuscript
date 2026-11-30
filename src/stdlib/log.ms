@@ -195,7 +195,7 @@ fn move StdoutTransport.close() Void {
 // `stringify`. A child logger owns a duplicate of the transport (its own handle on the
 // same destination), so loggers can write from several threads and closing one leaves
 // the others open.
-export type Logger {
+export opaque type Logger {
 	// Internal state: the lowest level number that is written.
 	threshold Int
 	// Internal state: whether records carry a `time` field.
@@ -208,31 +208,6 @@ export type Logger {
 	// Internal state: JSON text of the fields bound by `child`, written as `context`;
 	// null if unbound.
 	context String?
-}
-
-// Internal: writes one record at a level number. `data` is JSON text attached as
-// is.
-fn Logger.emit(level Int, message String, data String?) Void! {
-	msg := stringify(message)
-	if msg.is_error() { return error(encode_error(msg.err())) }
-
-	var line = f"\{\"level\":{level},\"msg\":{msg.get()}"
-	if self.timestamp { line = f"{line},\"time\":{now_ms()}" }
-
-	context := self.context
-	if context != null { line = f"{line},\"context\":{context}" }
-
-	text := data
-	if text != null { line = f"{line},\"data\":{text}" }
-	line = f"{line}\}\n"
-
-	max := self.max_bytes
-	if max != null {
-		if line.length() > max {
-			return error(Error("logging: limit exceeded", kind: "EOVERFLOW"))
-		}
-	}
-	return self.transport.write(line)
 }
 
 /*
@@ -254,10 +229,10 @@ fn Logger.log[F Data = Void](level LogLevel, message String, fields F? = null) V
 
 	if value != null {
 		text := encode_fields(value)?
-		return self.emit(level_value(level), message, text)
+		return emit(self, level_value(level), message, text)
 	}
 
-	return self.emit(level_value(level), message, null)
+	return emit(self, level_value(level), message, null)
 }
 
 // Logs at Trace, the most detailed level, when enabled. A filtered call returns ok
@@ -335,6 +310,30 @@ fn Logger.flush() Void! {
 // logger should close it on every exit. Children and the parent are not affected.
 fn move Logger.close() Void! {
 	self.transport.close()
+}
+
+// Writes one record at a level number. `data` is JSON text attached as is.
+fn emit(logger Logger, level Int, message String, data String?) Void! {
+	msg := stringify(message)
+	if msg.is_error() { return error(encode_error(msg.err())) }
+
+	var line = f"\{\"level\":{level},\"msg\":{msg.get()}"
+	if logger.timestamp { line += f",\"time\":{now_ms()}" }
+
+	context := logger.context
+	if context != null { line += f",\"context\":{context}" }
+
+	text := data
+	if text != null { line += f",\"data\":{text}" }
+	line += "}\n"
+
+	max := logger.max_bytes
+	if max != null {
+		if line.length() > max {
+			return error(Error("logging: limit exceeded", kind: "EOVERFLOW"))
+		}
+	}
+	return logger.transport.write(line)
 }
 
 // Settings for `create`: the minimum level (default Info), whether records carry a
