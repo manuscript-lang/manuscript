@@ -37,9 +37,12 @@ test "a padded result past the inline size keeps its text and length" {
 }
 
 test "a short target, negative target or empty padding leaves the text unchanged" {
+	min_i := -9223372036854775807 - 1
 	expect_equal("abc".pad_start(2, "-"), "abc")?
 	expect_equal("abc".pad_end(3, "-"), "abc")?
 	expect_equal("x".pad_start(-1, " "), "x")?
+	expect_equal("x".pad_start(min_i, " "), "x")?
+	expect_equal("x".pad_end(min_i, " "), "x")?
 	expect_equal("x".pad_end(4, ""), "x")?
 	expect_equal("".pad_start(2, ""), "")?
 }
