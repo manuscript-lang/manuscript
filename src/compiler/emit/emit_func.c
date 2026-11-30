@@ -106,8 +106,8 @@ static bool types_ok(EmitCx *cx) {
   }
   for (uint32_t block = 0; block < func->blocks.len; block++) {
     const MirTerm *term = &func->blocks.ptr[block].term;
-    for (uint32_t edge = 0; edge < emit_edge_count(term); edge++) {
-      if (emit_edge(term, edge)->block == 0) {
+    for (uint32_t edge = 0; edge < mir_term_ntargets(term); edge++) {
+      if (mir_term_target_const(term, edge)->block == 0) {
         cx->why = "entry block is a branch target";
         return false;
       }

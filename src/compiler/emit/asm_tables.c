@@ -1,5 +1,5 @@
 /* Owns writing the fault tables as assembly data (see asm_tables.h). */
-#include "compiler/link/asm_tables.h"
+#include "compiler/emit/asm_tables.h"
 
 #include <stdio.h>
 
@@ -140,7 +140,7 @@ static void write_blob(const AsmScan *scan, const MirTables *tables, const Slots
  * of ranges of another function's body (scope numbers from `first_body` up) is such an inlined body: it gets a
  * scope of its own, called from the place of the range before it, so a trace shows the caller too. The new scopes
  * follow `info->scopes`. */
-static void attribute_inlined_bodies(MsArena *arena, AsmScan *scan, const EmitTableInfo *info, EmitTableInfo *out) {
+static void attribute_inlined_bodies(MsArena *arena, AsmScan *scan, const MirTableInfo *info, MirTableInfo *out) {
   const uint32_t first_body = info->nscopes - (uint32_t)scan->module->funcs.len + 1;
   MirScope *scopes = MS_ARENA_NEW_ARRAY(arena, MirScope, (size_t)info->nscopes + scan->ranges.len + 1);
   for (uint32_t index = 0; index < info->nscopes; index++) {
@@ -169,15 +169,15 @@ static void attribute_inlined_bodies(MsArena *arena, AsmScan *scan, const EmitTa
       previous_line = range->line;
     }
   }
-  *out = (EmitTableInfo){.display = info->display, .scopes = scopes, .nscopes = total};
+  *out = (MirTableInfo){.display = info->display, .scopes = scopes, .nscopes = total};
 }
 
-bool link_asm_tables(MsArena *arena, const MirModule *module, const EmitTableInfo *info, MsSpan assembly,
+bool link_asm_tables(MsArena *arena, const MirModule *module, const MirTableInfo *info, MsSpan assembly,
                      uint32_t unit, uint32_t units, MsStrBuild *out, MsStrBuild *why) {
   AsmScan scan;
   asm_scan_init(&scan, arena, asm_host_format(), module, info);
   bool ok = asm_scan(&scan, assembly, why);
-  EmitTableInfo grown = *info;
+  MirTableInfo grown = *info;
   if (ok) {
     attribute_inlined_bodies(arena, &scan, info, &grown);
     uint32_t count = (uint32_t)scan.order.len;

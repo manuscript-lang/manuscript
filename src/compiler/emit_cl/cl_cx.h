@@ -9,10 +9,10 @@
 #ifndef MS_COMPILER_EMIT_CL_CL_CX_H
 #define MS_COMPILER_EMIT_CL_CL_CX_H
 
-#include "compiler/emit/emit_tables.h"
 #include "compiler/emit_cl/cranelift_inproc.h"
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_data.h"
+#include "compiler/mir/mir_tables.h"
 #include "compiler/mir/mir_glue.h"
 #include "compiler/mir/mir_layout.h"
 
@@ -162,7 +162,7 @@ cl_val clx_ref_address(ClCx *cx, MirRef ref);
 /* ---- fault tables (cl_tables.c) ---- */
 
 /* Waits for the functions and defines `tables_data` as the fault tables of the module. */
-bool clx_define_tables(ClModule *mod, const EmitTableInfo *info, cl_data tables_data, MsStrBuild *why);
+bool clx_define_tables(ClModule *mod, const MirTableInfo *info, cl_data tables_data, MsStrBuild *why);
 
 /* ---- the module (cl_module.c) ---- */
 

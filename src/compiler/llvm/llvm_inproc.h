@@ -1,7 +1,7 @@
-/* compiler/link/llvm_inproc.h: LLVM IR text to optimized IR and to an object or assembly file in this process, through
+/* compiler/llvm/llvm_inproc.h: LLVM IR text to optimized IR and to an object or assembly file in this process, through
  * the C API of the bundled shared libLLVM, which is loaded by path when first used. */
-#ifndef MS_COMPILER_LINK_LLVM_INPROC_H
-#define MS_COMPILER_LINK_LLVM_INPROC_H
+#ifndef MS_COMPILER_LLVM_LLVM_INPROC_H
+#define MS_COMPILER_LLVM_LLVM_INPROC_H
 
 #include "base/strbuild.h"
 

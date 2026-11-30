@@ -1,12 +1,12 @@
 /* Owns reading the assembly and placing labels (see asm_scan.h). */
-#include "compiler/link/asm_scan.h"
+#include "compiler/emit/asm_scan.h"
 
 const char *asm_local_prefix(AsmFormat format) {
   return format == ASM_MACHO ? "L" : ".L";
 }
 
 void asm_scan_init(AsmScan *scan, MsArena *arena, AsmFormat format, const MirModule *module,
-                   const EmitTableInfo *info) {
+                   const MirTableInfo *info) {
   *scan = (AsmScan){.format = format, .module = module, .info = info, .arena = arena, .current = UINT32_MAX};
   scan->out = ms_strbuild_new();
   scan->next_label = 1;

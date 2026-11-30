@@ -433,7 +433,7 @@ void emit_wide_alias_cells(EmitCx *cx) {
 
 /* Whether the edge `index` of `term` copies a held block parameter. */
 static bool wide_params(const EmitCx *cx, const MirTerm *term, uint32_t index) {
-  const MirTarget *edge = emit_edge(term, index);
+  const MirTarget *edge = mir_term_target_const(term, index);
   const MirBlockData *target = &cx->func->blocks.ptr[edge->block];
   for (uint32_t param = 0; cx->wide != NULL && param < edge->nargs; param++) {
     const MirValue value = target->params.ptr[param].value;
@@ -452,7 +452,7 @@ bool emit_wide_edge_copies(const EmitCx *cx, const MirTerm *term, uint32_t index
  * the target itself (a swap around a loop) is copied leaf by leaf through registers read at the block start, so
  * no copy overwrites a source. */
 void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index) {
-  const MirTarget *edge = emit_edge(term, index);
+  const MirTarget *edge = mir_term_target_const(term, index);
   const MirBlockData *target = &cx->func->blocks.ptr[edge->block];
   bool overlap = false;
   for (uint32_t param = 0; param < edge->nargs && !overlap; param++) {

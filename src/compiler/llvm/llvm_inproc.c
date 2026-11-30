@@ -1,5 +1,5 @@
 /* Owns the in-process LLVM calls (see llvm_inproc.h). */
-#include "compiler/link/llvm_inproc.h"
+#include "compiler/llvm/llvm_inproc.h"
 
 #include "base/dylib.h"
 #include "base/ostext.h"

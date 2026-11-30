@@ -21,7 +21,7 @@ Build output goes to `.artifacts/build/<preset>`. Generated files never go into 
 | `base/` | L1 | Safe wrappers, values, arena, status, file, path, json. libc only. |
 | `abi/` | L1 | Layouts, symbol names, fault kinds. Read by compiler and runtime. |
 | `runtime/` | L1 | `sys`, `core`, `io`, `net`, `std`, `entry`. |
-| `compiler/` | L2 to L4 | `syntax project natives check own lower mir opt emit emit_cl link`. Depends on `base` and `abi` only. |
+| `compiler/` | L2 to L4 | `syntax project natives check own lower mir opt llvm emit emit_cl link`. Depends on `base` and `abi` only. |
 | `tooling/` | L5 | Lint, review, diagram, `ms search`, docgen input, guide pages. |
 | `lsp/` | L5 | The language server behind `ms lsp`. |
 | `cli/` | L5 | The thin `ms` entry point. |

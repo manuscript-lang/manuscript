@@ -11,6 +11,7 @@ src/compiler/own/      L3 Checker
 src/compiler/lower/    L4 Back
 src/compiler/mir/      L4 Back
 src/compiler/opt/      L4 Back
+src/compiler/llvm/     L4 Back
 src/compiler/emit/     L4 Back
 src/compiler/emit_cl/  L4 Back
 src/compiler/link/     L4 Back

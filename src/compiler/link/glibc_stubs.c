@@ -7,7 +7,7 @@
 #include "base/path.h"
 #include "base/process.h"
 #include "compiler/link/glibc_table.h"
-#include "compiler/link/llvm_inproc.h"
+#include "compiler/llvm/llvm_inproc.h"
 
 #if defined(__aarch64__)
 #define STUB_TRIPLE "aarch64-unknown-linux-gnu"
