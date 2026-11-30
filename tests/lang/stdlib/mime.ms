@@ -69,7 +69,7 @@ test "multipart round-trips fields and files" {
 			content_type: "text/plain",
 		),
 	]
-	body := encode_multipart(parts, "XyZ")
+	body := encode_multipart(parts, "XyZ").get()
 	back := parse_multipart(body, "XyZ").get()
 	expect_equal(back.length(), 2)?
 	expect_equal(back[0].name, "title")?
@@ -102,12 +102,24 @@ test "multipart accepts only transport padding before delimiter line endings" {
 	}
 }
 
+test "line breaks in a content type, header or boundary are rejected" {
+	hostile := form_part("a", "x".to_bytes(), "", "text/plain\r\nX-Evil: 1")
+	expect_equal(encode_multipart([hostile], "b").err().kind, "EINVAL")?
+
+	nul := form_part("a", "x".to_bytes(), "", "text/plain\u{0}")
+	expect_equal(encode_multipart([nul], "b").err().kind, "EINVAL")?
+
+	ok_part := form_part("a", "x".to_bytes())
+	expect_equal(encode_multipart([ok_part.clone()], "b\r\nX: y").err().kind, "EINVAL")?
+	expect_true(encode_multipart([ok_part], "b").is_ok())?
+}
+
 test "line breaks in field and file names cannot inject header lines" {
 	hostile := "a\r\nContent-Type: text/html"
 	part := form_part(hostile.clone(), "x".to_bytes(), hostile)
 	expect_equal(part.headers.fields.length(), 1)?
 
-	body := encode_multipart([part], "b")
+	body := encode_multipart([part], "b").get()
 	parts := parse_multipart(body, "b")?
 	expect_equal(parts.length(), 1)?
 	expect_equal(parts[0].headers.fields.length(), 1)?
@@ -167,11 +179,14 @@ test "multipart names are read as browsers write them: a backslash is literal" {
 test "form_part writes a backslash literally and a quote as %22, and parse_multipart reads both back" {
 	part := form_part("a\\b", "x".to_bytes(), "C:\\dir\\f \"1\".txt")
 	disposition := part.headers.get("Content-Disposition") or ""
-	expect_equal(disposition, "form-data; name=\"a\\b\"; filename=\"C:\\dir\\f %221%22.txt\"")?
+	expect_equal(
+		disposition,
+		"form-data; name=\"a\\b\"; filename=\"C:\\dir\\f %221%22.txt\"",
+	)?
 
-	back := parse_multipart(encode_multipart([part], "b"), "b")?
+	back := parse_multipart(encode_multipart([part], "b")?, "b")?
 	expect_equal(back[0].name, "a\\b")?
 	expect_equal(back[0].filename, "C:\\dir\\f %221%22.txt")?
 }
 // expect-exit: 0
-// expect-tests: passed=11 failed=0
+// expect-tests: passed=12 failed=0
