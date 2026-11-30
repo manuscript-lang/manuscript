@@ -132,15 +132,7 @@ bool ms_edge_arm(MsEdge *edge, int fd, uint32_t bits, MsIoRing *ring) {
     row->armed |= (uint8_t)bits;
     return true;
   }
-  if ((held & MS_IO_BIT_READ) != 0 &&
-      !ms_io_ring_push(ring, (MsIoEvent){.id = (uint64_t)fd, .result = 0, .kind = MS_IO_READ})) {
-    return false;
-  }
-  if ((held & MS_IO_BIT_WRITE) != 0 &&
-      !ms_io_ring_push(ring, (MsIoEvent){.id = (uint64_t)fd, .result = 0, .kind = MS_IO_WRITE})) {
-    return false;
-  }
-  return true;
+  return ms_io_ring_push(ring, (MsIoReady){.fd = (uintptr_t)fd, .bits = held});
 }
 
 void ms_edge_disarm(MsEdge *edge, int fd) {
@@ -167,13 +159,12 @@ size_t ms_edge_drain(MsEdge *edge, MsIoRing *ring) {
   struct epoll_event events[DRAIN_BATCH];
   size_t queued = 0;
   for (;;) {
-    /* Each edge may queue two events; what does not fit stays in the kernel's list for the next pass. */
+    /* Each edge queues at most one entry; what does not fit stays in the kernel's list for the next pass. */
     const uint32_t room = ms_io_ring_capacity(ring) - ms_io_ring_length(ring);
-    int batch = (int)(room / 2);
-    if (batch <= 0) {
+    if (room == 0) {
       return queued;
     }
-    batch = batch > DRAIN_BATCH ? DRAIN_BATCH : batch;
+    const int batch = room > DRAIN_BATCH ? DRAIN_BATCH : (int)room;
     const int count = epoll_wait(edge->epoll, events, batch, 0);
     for (int i = 0; i < count; i++) {
       const int fd = (int)(uint32_t)events[i].data.u64;
@@ -193,15 +184,10 @@ size_t ms_edge_drain(MsEdge *edge, MsIoRing *ring) {
         bits |= MS_IO_BIT_READ | MS_IO_BIT_WRITE | MS_IO_BIT_HUP;
       }
       row->ready |= (uint8_t)bits;
-      if ((row->armed & bits) != 0) {
-        if ((row->armed & bits & MS_IO_BIT_READ) != 0) {
-          (void)ms_io_ring_push(ring, (MsIoEvent){.id = (uint64_t)fd, .result = 0, .kind = MS_IO_READ});
-          queued++;
-        }
-        if ((row->armed & bits & MS_IO_BIT_WRITE) != 0) {
-          (void)ms_io_ring_push(ring, (MsIoEvent){.id = (uint64_t)fd, .result = 0, .kind = MS_IO_WRITE});
-          queued++;
-        }
+      const uint32_t hit = row->armed & bits;
+      if (hit != 0) {
+        (void)ms_io_ring_push(ring, (MsIoReady){.fd = (uintptr_t)fd, .bits = hit});
+        queued++;
         row->armed &= (uint8_t)~bits;
       }
     }

@@ -74,7 +74,7 @@ export extern fn msstd_process_kill(pid, signal Int) Void!
 
 export extern fn msstd_process_set_groups(groups List[Int]) Void!
 
-export extern fn msstd_process_set_identity(kind String, id Int) Void!
+export extern fn msstd_process_set_identity(kind, id Int) Void!
 
 export extern fn msstd_process_set_title(title String) Void!
 

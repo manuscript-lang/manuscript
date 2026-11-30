@@ -47,10 +47,6 @@ void msrt_set_clear(MsMap *m, const MsTypeDesc *kd) {
   msrt_map_clear(m, kd, NULL);
 }
 
-void msrt_set_add_copy_w(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) {
-  msrt_set_add_copy(m, kd, key);
-}
-
 /* Keys are tested against another set, probed with the key behaviour of the module that built it. */
 typedef struct Membership {
   const MsMap *other;

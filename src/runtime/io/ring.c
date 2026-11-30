@@ -7,7 +7,7 @@ struct MsIoRing {
   uint32_t mask;     /* slot count minus one; the slot count is a power of two */
   uint32_t head;     /* next slot to pop; counts up and wraps through the mask */
   uint32_t tail;     /* next slot to push */
-  MsIoEvent slots[]; /* owned by the ring, one allocation with the header */
+  MsIoReady slots[]; /* owned by the ring, one allocation with the header */
 };
 
 enum { MAX_SLOTS = 1 << 30 };
@@ -28,20 +28,20 @@ uint32_t ms_io_ring_length(const MsIoRing *ring) { return ring->tail - ring->hea
 
 uint32_t ms_io_ring_capacity(const MsIoRing *ring) { return ring->mask + 1; }
 
-bool ms_io_ring_push(MsIoRing *ring, MsIoEvent event) {
+bool ms_io_ring_push(MsIoRing *ring, MsIoReady ready) {
   if (ms_io_ring_length(ring) > ring->mask) {
     return false;
   }
-  ring->slots[ring->tail & ring->mask] = event;
+  ring->slots[ring->tail & ring->mask] = ready;
   ring->tail++;
   return true;
 }
 
-bool ms_io_ring_pop(MsIoRing *ring, MsIoEvent *event) {
+bool ms_io_ring_pop(MsIoRing *ring, MsIoReady *ready) {
   if (ring->head == ring->tail) {
     return false;
   }
-  *event = ring->slots[ring->head & ring->mask];
+  *ready = ring->slots[ring->head & ring->mask];
   ring->head++;
   return true;
 }
