@@ -857,35 +857,36 @@ static void note_var(void *ctx, const MsStmt *stmt) {
   }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable) {
     note_place_view(pass, stmt);
-  }
-  if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
-    note_view(pass, stmt);
-    if (fresh_value(pass, stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
-      ms_binding_list_push(&pass->owners, stmt->u.bind.pattern->id);
+    if (stmt->u.bind.pattern->kind == MS_P_NAME) {
+      note_view(pass, stmt);
+      if (fresh_value(pass, stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
+        ms_binding_list_push(&pass->owners, stmt->u.bind.pattern->id);
+      }
     }
-  }
-  if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
+  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
     ms_binding_list_push(&pass->vars, stmt->u.bind.pattern->id);
+    const MsExpr *v = stmt->u.bind.value;
+    MsExpr *l = NULL, *k = NULL;
+    const MsExpr *src = v != NULL && ms_expr_index(v, &l, &k) ? l
+                        : v != NULL && v->kind == MS_E_BINARY && v->op == MS_B_OR && v->u.bin.left->kind == MS_E_CALL &&
+                          ms_own_native_get(pass->program, pass->facts, v->u.bin.left) == MS_NATIVE_GET_MAP ? v->u.bin.left->u.call.callee->u.member.left : NULL;
+    if (src != NULL && path_root(src, &element)->kind == MS_E_NAME) { ms_binding_list_push(&pass->borrowed, stmt->u.bind.pattern->id); }
   }
-  if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.cond->kind == MS_E_NAME &&
-      stmt->u.branch.is_mutable && !pass->instance && !mark_last_use(pass, stmt->u.branch.cond)) {
-    /* `if var x = name` moves `name` into `x` at its last use; anywhere else there is no entry in place to lend. */
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `");
-    ms_own_expr_text(&text, pass->program->names, stmt->u.branch.cond);
-    ms_strbuild_append_text(&text, "` is not one; read the payload by testing `if value != null { ... }`, then use `var copy = x.clone()` for an "
-                                   "independent mutable copy, or write the changed value back");
-    ms_check_report(pass->program, pass->module, stmt->u.branch.binding->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
-  }
-  if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.cond->kind == MS_E_NAME &&
-      !stmt->u.branch.is_mutable) {
-    if (mark_last_use(pass, stmt->u.branch.cond) && stmt->u.branch.binding->kind == MS_P_NAME) {
+  if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL) {
+    const MsExpr *c = stmt->u.branch.cond;
+    if (stmt->u.branch.is_mutable && c->kind == MS_E_NAME && !pass->instance && !mark_last_use(pass, c)) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `");
+      ms_own_expr_text(&text, pass->program->names, c);
+      ms_strbuild_append_text(&text, "` is not one; read the payload by testing `if value != null { ... }`, then use `var copy = x.clone()` for an independent mutable copy, or write the changed value back");
+      ms_check_report(pass->program, pass->module, stmt->u.branch.binding->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    } else if (stmt->u.branch.is_mutable && stmt->u.branch.binding->kind == MS_P_NAME &&
+               (c->kind == MS_E_PROBE || ms_own_native_get(pass->program, pass->facts, c) != MS_NATIVE_GET_NONE)) {
+      ms_binding_list_push(&pass->borrowed, stmt->u.branch.binding->id);
+    } else if (!stmt->u.branch.is_mutable && c->kind == MS_E_NAME && mark_last_use(pass, c) && stmt->u.branch.binding->kind == MS_P_NAME) {
       ms_binding_list_push(&pass->owners, stmt->u.branch.binding->id); /* the payload leaves the name whole */
     }
-  }
-  if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.cond->kind == MS_E_NAME &&
-      !ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.branch.cond->id))) {
-    ms_binding_list_push(&pass->reads, stmt->u.branch.cond->id);
+    if (c->kind == MS_E_NAME && !ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, c->id))) { ms_binding_list_push(&pass->reads, c->id); }
   }
 }
 
