@@ -1,6 +1,8 @@
 /* compiler/own/overlaps.c: the operands of one call that overlap (see overlaps.h). */
 #include "compiler/own/overlaps.h"
 
+#include "compiler/check/methods.h"
+#include "compiler/natives/native_sigs.h"
 #include "compiler/own/bind.h"
 #include "compiler/own/class.h"
 #include "compiler/own/expr_text.h"
@@ -20,6 +22,13 @@ typedef struct Held {
 MS_LIST_DEFINE(HeldList, held_list, Held)
 MS_LIST_DEFINE(PlaceList, place_list, MsPlace)
 
+typedef struct BoundFn {
+  uint32_t binding;
+  const MsExpr *value;
+} BoundFn;
+
+MS_LIST_DEFINE(BoundFnList, bound_fn_list, BoundFn)
+
 typedef struct Operand {
   OperandKind kind;
   const MsExpr *expr;
@@ -36,6 +45,7 @@ typedef struct Overlaps {
   uint32_t module;
   const MsFacts *facts;
   MsSpan source;
+  BoundFnList bound_fns; /* local bindings and assignments of lambdas, bound methods, or aliases of them */
 } Overlaps;
 
 static MsSpan name_span(const Overlaps *pass, MsName name) {
@@ -276,6 +286,102 @@ static void lambda_held(Overlaps *pass, const MsExpr *lambda, HeldList *out) {
   place_list_free(&writes);
 }
 
+static const MsExpr *unwrap_apply(const MsExpr *expr) {
+  return expr != NULL && expr->kind == MS_E_APPLY ? expr->u.apply.left : expr;
+}
+
+static bool is_bound_method(const Overlaps *pass, const MsExpr *expr) {
+  if (expr == NULL || expr->kind != MS_E_MEMBER) {
+    return false;
+  }
+  const MsRef *ref = ms_facts_ref(pass->facts, expr->id);
+  return ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION);
+}
+
+static bool bound_method_mutates(const Overlaps *pass, const MsExpr *expr) {
+  const MsRef *ref = ms_facts_ref(pass->facts, expr->id);
+  if (ref == NULL) {
+    return false;
+  }
+  if (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE) {
+    const MsMethodEntry *entry = ms_check_method_at(pass->program, ref->decl.module, ref->decl.node);
+    if (entry != NULL) {
+      return entry->source->mutating || entry->source->consuming;
+    }
+    const MsTy receiver = ms_facts_type(pass->facts, expr->u.member.left->id);
+    const char *type_name = receiver == MS_TY_NONE ? NULL : ms_builtin_name(ms_ty_builtin(&pass->program->types, receiver));
+    const MsNativeSig *sig = type_name == NULL ? NULL
+                                               : ms_native_sig_find_method(ms_span_of_text(type_name), name_span(pass, expr->u.member.name));
+    return sig != NULL && (sig->keeps || (sig->count > 0 && (sig->kinds[0] == NS_VEC_MUT || sig->kinds[0] == NS_STR_MUT ||
+                                                              sig->kinds[0] == NS_MAP_MUT || sig->kinds[0] == NS_ADDR_MUT)));
+  }
+  if (ref->kind == MS_REF_OPERATION && ref->decl.module < pass->program->modules.len) {
+    const MsModule *tree = pass->program->modules.ptr[ref->decl.module].tree;
+    for (uint32_t i = 0; i < tree->ndecls; i++) {
+      const MsDecl *decl = tree->decls[i];
+      if (decl->kind == MS_D_INTERFACE && decl->id == ref->decl.node && ref->index < decl->u.iface.methods.len) {
+        return decl->u.iface.methods.ptr[ref->index]->mutating || decl->u.iface.methods.ptr[ref->index]->consuming;
+      }
+    }
+  }
+  return false;
+}
+
+/* Adds the places held by a lambda, a bound method value, or a local name bound to one. Returns true when `expr`
+ * itself is a lambda or bound method value (so `held_of` need not also treat the member expression as a field). */
+static bool callable_held(Overlaps *pass, const MsExpr *expr, HeldList *out, uint32_t depth) {
+  const MsExpr *inner = unwrap_apply(expr);
+  if (inner == NULL) {
+    return false;
+  }
+  if (inner->kind == MS_E_LAMBDA) {
+    lambda_held(pass, inner, out);
+    return true;
+  }
+  if (is_bound_method(pass, inner)) {
+    MsPlace recv;
+    if (place_of(pass, inner->u.member.left, &recv)) {
+      const bool write = bound_method_mutates(pass, inner);
+      if (write || !is_copy(pass, inner->u.member.left)) {
+        held_list_push(out, (Held){.place = recv, .write = write});
+        selecting_keys(pass, inner->u.member.left, out);
+      }
+    }
+    return true;
+  }
+  uint32_t binding = 0;
+  if (inner->kind == MS_E_NAME && depth < 8 && ms_bind_of(pass->facts, inner->id, &binding)) {
+    for (size_t i = 0; i < pass->bound_fns.len; i++) {
+      if (pass->bound_fns.ptr[i].binding == binding) {
+        (void)callable_held(pass, pass->bound_fns.ptr[i].value, out, depth + 1);
+      }
+    }
+  }
+  return false;
+}
+
+static void collect_bound_stmt(void *context, const MsStmt *stmt) {
+  Overlaps *pass = context;
+  uint32_t binding = 0;
+  const MsExpr *rhs = NULL;
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL) {
+    binding = stmt->u.bind.pattern->id;
+    rhs = stmt->u.bind.value;
+  } else if (stmt->kind == MS_S_ASSIGN && !stmt->u.assign.member_target && stmt->u.assign.value != NULL &&
+             ms_bind_of(pass->facts, stmt->id, &binding)) {
+    rhs = stmt->u.assign.value;
+  }
+  const MsExpr *inner = unwrap_apply(rhs);
+  if (inner == NULL) {
+    return;
+  }
+  if (inner->kind == MS_E_LAMBDA || is_bound_method(pass, inner) ||
+      (inner->kind == MS_E_NAME && ms_facts_type(pass->facts, inner->id) != MS_TY_NONE &&
+       ms_ty_kind(&pass->program->types, ms_facts_type(pass->facts, inner->id)) == MS_TY_FUNCTION)) {
+    bound_fn_list_push(&pass->bound_fns, (BoundFn){.binding = binding, .value = rhs});
+  }
+}
+
 /* ---- reporting ---- */
 
 static void append_operand(const Overlaps *pass, MsStrBuild *out, const Operand *operand) {
@@ -388,8 +494,13 @@ static void visit_call(Overlaps *pass, const MsExpr *call) {
     uint32_t binding = 0;
     MsPlace place;
     if (ms_bind_of(pass->facts, callee->id, &binding) && place_of(pass, callee, &place)) {
-      held_list_push(&add_operand(&operands, OP_CALLEE, callee)->held, (Held){.place = place, .write = false});
+      Operand *op = add_operand(&operands, OP_CALLEE, callee);
+      held_list_push(&op->held, (Held){.place = place, .write = false});
+      (void)callable_held(pass, callee, &op->held, 0);
     }
+  } else if (callee->kind == MS_E_LAMBDA) {
+    Operand *op = add_operand(&operands, OP_CALLEE, callee);
+    lambda_held(pass, callee, &op->held);
   }
   const bool store = callee->kind == MS_E_MEMBER && ms_span_is_text(name_span(pass, callee->u.member.name), MS_INDEX_SET);
   bool first_argument = true;
@@ -408,9 +519,7 @@ static void visit_call(Overlaps *pass, const MsExpr *call) {
       continue;
     }
     Operand *operand = add_operand(&operands, OP_ARGUMENT, value);
-    if (value->kind == MS_E_LAMBDA) {
-      lambda_held(pass, value, &operand->held);
-    } else {
+    if (!callable_held(pass, value, &operand->held, 0)) {
       held_of(pass, value, mode_of_flags(arg->flags), &operand->held);
       if (store && first_argument) {
         held_of(pass, value, MODE_BORROW, &operand->held); /* the key stays read until the store, so the value may not change it */
@@ -437,10 +546,14 @@ void ms_own_overlaps(MsCheckProgram *program) {
     Overlaps pass = {.program = program, .classes = &classes, .arena = &arena, .module = module,
                      .facts = &program->modules.ptr[module].facts, .source = program->modules.ptr[module].source};
     const MsModule *tree = program->modules.ptr[module].tree;
+    const MsVisitor collector = {.ctx = &pass, .stmt = collect_bound_stmt};
     const MsVisitor visitor = {.ctx = &pass, .expr = visit_expr};
     for (uint32_t index = 0; index < tree->ndecls; index++) {
+      pass.bound_fns.len = 0;
+      ms_walk_decl(&collector, tree->decls[index]);
       ms_walk_decl(&visitor, tree->decls[index]);
     }
+    bound_fn_list_free(&pass.bound_fns);
   }
   ms_class_free(&classes);
   ms_arena_free(&arena);
