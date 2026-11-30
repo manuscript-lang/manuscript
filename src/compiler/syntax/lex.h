@@ -47,6 +47,10 @@ bool ms_lex_at(MsArena *arena, MsSpan source, uint32_t base_offset, uint32_t bas
  * declaration; one resets the delimiter depth. The result has `nlines` entries from `arena`. */
 bool *ms_lex_continuations(MsArena *arena, MsSpan source, const bool *roots, size_t nroots, size_t *nlines);
 
+/* The hint for `&`, `|`, `^`, `~`, `<<` and `>>` written as integer operators. */
+#define MS_NO_BITWISE_HINT \
+  "there are no bitwise operators; call bit_and, bit_or, bit_xor, bit_not, shift_left or shift_right from @std/math/math.ms"
+
 typedef enum MsSkimKind { MS_SKIM_COMMENT, MS_SKIM_TEXT } MsSkimKind;
 typedef struct MsSkimSpan {
   MsSkimKind kind;

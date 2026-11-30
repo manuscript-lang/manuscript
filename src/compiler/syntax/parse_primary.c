@@ -451,6 +451,9 @@ static const char *expression_hint(MsToken t, MsTok before) {
   if (t.kind == MS_T_Gt && before == MS_T_Lt) {
     return "'<>' is not an operator; write '!=' for inequality";
   }
+  if ((t.kind == MS_T_Lt && before == MS_T_Lt) || (t.kind == MS_T_Gt && before == MS_T_Gt)) {
+    return MS_NO_BITWISE_HINT;
+  }
   if (t.kind == MS_T_Star && before == MS_T_Star) {
     return "there is no '**' power operator; multiply explicitly or call a function from @std/math/math.ms";
   }
