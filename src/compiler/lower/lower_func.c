@@ -645,6 +645,8 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
       } else {
         fn_own(fn, fn_scope(fn), values[index]);
       }
+    } else if (closer != NULL && (params[index].flags & MS_PARAM_MOVE) != 0 && mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE) {
+      (void)fn_scope_own_var(fn, fn->param_vars[index], checked); /* its resources close but for the fields it hands on */
     }
   }
 }

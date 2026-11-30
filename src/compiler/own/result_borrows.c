@@ -502,7 +502,7 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
   if (!reached.known) {
     return;
   }
-  const uint64_t moved = moved_positions(pass, params);
+  const uint64_t moved = moved_positions(pass, params) | (method != NULL && method->consuming ? UINT64_C(1) : 0); /* a `move` receiver is the body's */
   const uint64_t used = reached.all.mask & ~moved & ~function_positions(pass, params) & ~MS_RESULT_BORROWED;
   for (uint32_t position = 0; position < 63; position++) {
     const uint64_t bit = UINT64_C(1) << position;

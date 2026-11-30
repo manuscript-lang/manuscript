@@ -331,9 +331,12 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
       /* A resource parameter is the body's to close: it lives in a slot the body's scope owns. */
       (void)fn_own_param(&fn, at - 1, checked, values[at], fn.param_vars[at - 1], false);
     } else {
+      fn.param_vars[at - 1] = mir_b_declare_var(&fn.b, ty, MM_MOVE); /* not the body's to close: a `move` parameter */
       mir_b_def_var(&fn.b, fn.param_vars[at - 1], values[at]);
       if (mir_needs_drop(cx->module, ty)) {
         fn_own(&fn, fn_scope(&fn), values[at]);
+      } else if (mir_ty_data(cx->module, ty)->kind == MK_TYPE) {
+        (void)fn_scope_own_var(&fn, fn.param_vars[at - 1], checked); /* its resources close but for the fields it hands on */
       }
     }
   }
