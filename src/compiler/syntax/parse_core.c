@@ -332,7 +332,11 @@ void parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan mes
 
 void parse_and_and(Parser *p, MsToken first) {
   MsToken n = parse_ahead(p, 1);
-  MsToken last = (n.kind == MS_T_Amp && n.pos.offset == first.end.offset) ? n : first;
+  if (n.kind != MS_T_Amp || n.pos.offset != first.end.offset) {
+    parse_fail(p, first, ms_span_of_text("'&' is not an operator; write 'and' for logical and; " MS_NO_BITWISE_HINT));
+    return;
+  }
+  MsToken last = n;
   parse_fail_word_operator(p, first, last,
                            ms_span_of_text("'&&' is not an operator; write 'and' for logical and"), "and");
 }

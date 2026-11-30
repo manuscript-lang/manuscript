@@ -89,6 +89,8 @@ MS_NODISCARD static bool pipe_named_step(Parser *p, MsExpr *lhs, MsExpr **out) {
     if (name.kind == MS_T_Newline) {
       hint = "; to continue a flow on the next line, end this line before '|' and start the next line with "
              "'|'";
+    } else if (name.kind == MS_T_Number) {
+      hint = "; " MS_NO_BITWISE_HINT;
     }
     MsSpan dn = parse_describe(p, name);
     parse_fail(p, name,

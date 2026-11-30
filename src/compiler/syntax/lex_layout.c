@@ -69,11 +69,12 @@ const char *lex_character_hint(uint8_t b) {
     return "; text uses double quotes with {expression} interpolation";
   case '#':
     return "; comments start with '//' (or '/* */' for a block)";
+  case '^':
+  case '~':
+    return "; " MS_NO_BITWISE_HINT;
   case '$':
   case '@':
   case '\\':
-  case '^':
-  case '~':
     return "; this character is not part of Manuscript's syntax outside text";
   default:
     return "; this character is not part of Manuscript's syntax";
