@@ -714,10 +714,9 @@ static void declaration(Body *body, const MsDecl *decl) {
 /* The type of a module constant: its annotation, else the type of its initializer, found once in the declaring
  * module's own context and kept on the symbol. */
 MsTy body_constant_type(const Body *body, const MsSymbol *symbol) {
-  static int depth = 0;
   MsCheckProgram *program = body->program;
   MsSymbol *own = &program->symbols.ptr[symbol - program->symbols.ptr];
-  if (own->ty != MS_TY_NONE || depth >= 8 || symbol->decl == NULL || symbol->decl->kind != MS_D_CONST) {
+  if (own->ty != MS_TY_NONE || body->const_depth >= 8 || symbol->decl == NULL || symbol->decl->kind != MS_D_CONST) {
     return own->ty;
   }
   MsModuleInfo *info = &program->modules.ptr[symbol->module];
@@ -726,14 +725,16 @@ MsTy body_constant_type(const Body *body, const MsSymbol *symbol) {
      * constant made typing the constants of a module quadratic in its size. */
     ms_facts_init(&info->constant_scratch, &program->arena, symbol->module, info->tree->node_count);
   }
-  Body inner = {.program = program, .module = symbol->module, .facts = &info->constant_scratch, .quiet = true};
+  Body inner = {.program = program,
+                .module = symbol->module,
+                .facts = &info->constant_scratch,
+                .quiet = true,
+                .const_depth = (uint8_t)(body->const_depth + 1)};
   resolver_init(&inner.resolver, program, symbol->module);
   inner.resolver.report = false;
-  depth++;
   const MsDecl *decl = symbol->decl;
   MsTy ty = decl->u.konst.ty != NULL ? resolver_type(&inner.resolver, decl->u.konst.ty) : MS_TY_NONE;
   ty = ty != MS_TY_NONE ? ty : body_expr(&inner, decl->u.konst.value, MS_TY_NONE);
-  depth--;
   resolver_free(&inner.resolver);
   body_free_locals(&inner);
   body_narrow_list_free(&inner.narrowed);

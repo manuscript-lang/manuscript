@@ -391,7 +391,7 @@ static void call_arguments(EmitCx *cx, const MirInst *inst, const char *result_a
     MsSpan leaves = emit_leaves(cx, type);
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
       ms_strbuild_printf(out, "%s%s ", first ? "" : ", ", emit_leaf_type(leaves.ptr[leaf]));
-      emit_name(out, inst->args[arg], leaf);
+      emit_name(cx, out, inst->args[arg], leaf);
       first = false;
     }
   }
@@ -479,7 +479,7 @@ static void rt_argument(EmitCx *cx, MsStrBuild *args, MirTy type, MirValue value
       /* A Float32 is a double in registers; a C library function takes a float (the runtime takes a double). */
       uint32_t number = cx->next++;
       ms_strbuild_printf(cx->out, "  %%fa%u = fptrunc double ", number);
-      emit_name(cx->out, value, leaf);
+      emit_name(cx, cx->out, value, leaf);
       ms_strbuild_append_text(cx->out, " to float\n");
       ms_strbuild_printf(args, "%sfloat %%fa%u", separator, number);
       continue;
@@ -487,7 +487,7 @@ static void rt_argument(EmitCx *cx, MsStrBuild *args, MirTy type, MirValue value
     /* C expects a `bool` argument zero-extended to a byte; LLVM leaves the upper bits of an i1 undefined. */
     bool is_bool = register_type[0] == 'i' && register_type[1] == '1' && register_type[2] == 0;
     ms_strbuild_printf(args, "%s%s%s ", separator, register_type, is_bool ? " zeroext" : "");
-    emit_name(args, value, leaf);
+    emit_name(cx, args, value, leaf);
   }
 }
 
@@ -524,7 +524,7 @@ static bool call_runtime_option(EmitCx *cx, const MirInst *inst, const MirExtern
   ms_strbuild_printf(cx->out, "(%.*s)\n", (int)ms_strbuild_length(args), (const char *)ms_strbuild_span(args).ptr);
   if (inst->res != MIR_NONE) {
     ms_strbuild_append_text(cx->out, "  ");
-    emit_name(cx->out, inst->res, 0);
+    emit_name(cx, cx->out, inst->res, 0);
     ms_strbuild_printf(cx->out, " = trunc i8 %%l%u to i1\n", flag);
     const MsSpan leaves = emit_value_leaves(cx, inst->res);
     emit_load_leaf(cx, leaves.ptr[1], inst->res, 1, emit_address(cx, area, 0));

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "base/alloc.h"
 #include "base/arena.h"
 #include "base/cstr.h"
 #include "base/file.h"
@@ -29,17 +30,89 @@ MsSpan lsp_path_uri(const LspDocList *docs, MsArena *arena, MsSpan path) {
   return copy;
 }
 
-/* Moves on whenever an open document changes, so cached analyses stop matching. */
-static uint64_t generation = 1;
+/* The latest analyses, one per entry file, valid while no open document changed (`generation`). */
+enum { CACHE_SLOTS = 8 };
 
-/* The files whose open text changed since the diagnostics were last published, one path per line, and whether
- * something unnamed changed. A document whose last diagnostics did not read any of them keeps its diagnostics. */
-static MsStrBuild changed_files;
-static bool everything_changed;
+typedef struct CacheSlot {
+  LspAnalysis value;
+  MsString path;
+  uint64_t generation, used;
+  bool valid;
+} CacheSlot;
 
-static void note_changed(MsSpan path) {
-  ms_strbuild_append(&changed_files, path);
-  ms_strbuild_append_byte(&changed_files, '\n');
+struct LspAnalysisState {
+  uint64_t generation;
+  MsStrBuild changed_files;
+  bool everything_changed;
+  CacheSlot cache[CACHE_SLOTS];
+  uint64_t clock_tick;
+  MsStdCache *std;
+  void *bundled_imports;
+  void (*bundled_imports_free)(void *);
+};
+
+void lsp_docs_init(LspDocList *docs) {
+  *docs = (LspDocList){0};
+  LspAnalysisState *state = ms_alloc_zeroed(sizeof *state);
+  state->generation = 1;
+  state->changed_files = ms_strbuild_new();
+  docs->state = state;
+}
+
+void lsp_docs_free(LspDocList *docs) {
+  for (size_t i = 0; i < docs->len; i++) {
+    ms_string_release(&docs->ptr[i].uri);
+    ms_string_release(&docs->ptr[i].path);
+    ms_string_release(&docs->ptr[i].text);
+    ms_string_release(&docs->ptr[i].published);
+    ms_string_release(&docs->ptr[i].deps);
+  }
+  ms_free(docs->ptr);
+  LspAnalysisState *state = docs->state;
+  if (state != NULL) {
+    for (size_t i = 0; i < CACHE_SLOTS; i++) {
+      if (state->cache[i].valid) {
+        lsp_analysis_release(&state->cache[i].value);
+        ms_string_release(&state->cache[i].path);
+      }
+    }
+    ms_strbuild_free(&state->changed_files);
+    if (state->std != NULL) ms_std_cache_free(state->std);
+    if (state->bundled_imports != NULL && state->bundled_imports_free != NULL) {
+      state->bundled_imports_free(state->bundled_imports);
+    }
+    ms_free(state);
+  }
+  *docs = (LspDocList){0};
+}
+
+void *lsp_docs_bundled_imports(const LspDocList *docs) {
+  return docs->state != NULL ? docs->state->bundled_imports : NULL;
+}
+
+bool lsp_docs_set_bundled_imports(const LspDocList *docs, void *data, void (*release)(void *)) {
+  if (docs->state == NULL) return false;
+  if (docs->state->bundled_imports != NULL && docs->state->bundled_imports_free != NULL) {
+    docs->state->bundled_imports_free(docs->state->bundled_imports);
+  }
+  docs->state->bundled_imports = data;
+  docs->state->bundled_imports_free = release;
+  return true;
+}
+
+static void doc_push(LspDocList *docs, LspDoc doc) {
+  if (docs->len == docs->cap) {
+    const size_t next = docs->cap == 0 ? 8 : docs->cap * 2;
+    docs->ptr = ms_realloc(docs->ptr, next * sizeof *docs->ptr);
+    docs->cap = next;
+  }
+  docs->ptr[docs->len++] = doc;
+}
+
+static void note_changed(LspAnalysisState *state, MsSpan path) {
+  if (state == NULL) return;
+  ms_strbuild_append(&state->changed_files, path);
+  ms_strbuild_append_byte(&state->changed_files, '\n');
 }
 
 /* Whether a line of `lines` equals `path`. */
@@ -54,10 +127,10 @@ static bool has_line(MsSpan lines, MsSpan path) {
 }
 
 /* Whether the diagnostics of `doc` can have changed since they were published. */
-static bool needs_analysis(const LspDoc *doc) {
-  if (everything_changed || doc->dirty || ms_string_span(&doc->deps).len == 0) return true;
+static bool needs_analysis(const LspAnalysisState *state, const LspDoc *doc) {
+  if (state == NULL || state->everything_changed || doc->dirty || ms_string_span(&doc->deps).len == 0) return true;
   const MsSpan deps = ms_string_span(&doc->deps);
-  const MsSpan changed = ms_strbuild_span(&changed_files);
+  const MsSpan changed = ms_strbuild_span(&state->changed_files);
   size_t start = 0;
   for (size_t i = 0; i <= changed.len; i++) {
     if (i < changed.len && changed.ptr[i] != '\n') continue;
@@ -114,7 +187,7 @@ void lsp_doc_set(LspDocList *docs, MsSpan uri, int64_t version, MsSpan text) {
       lsp_uri_filename(uri, &path);
     }
     canonicalize_path(&path);
-    lsp_doc_list_push(docs, (LspDoc){.uri = ms_string_from_span(uri), .path = ms_strbuild_finish(&path)});
+    doc_push(docs, (LspDoc){.uri = ms_string_from_span(uri), .path = ms_strbuild_finish(&path)});
     doc = &docs->ptr[docs->len - 1];
   }
   const MsString text_copy = ms_string_from_span(text); /* `text` may alias the old text */
@@ -122,8 +195,10 @@ void lsp_doc_set(LspDocList *docs, MsSpan uri, int64_t version, MsSpan text) {
   doc->text = text_copy;
   doc->version = version;
   doc->dirty = true;
-  note_changed(ms_string_span(&doc->path));
-  generation++;
+  if (docs->state != NULL) {
+    note_changed(docs->state, ms_string_span(&doc->path));
+    docs->state->generation++;
+  }
 }
 
 void lsp_doc_remove(LspDocList *docs, MsSpan uri) {
@@ -137,9 +212,11 @@ void lsp_doc_remove(LspDocList *docs, MsSpan uri) {
     ms_string_release(&doc->deps);
     memmove(doc, doc + 1, (docs->len - i - 1) * sizeof *doc);
     docs->len--;
-    note_changed(ms_string_span(&gone));
+    if (docs->state != NULL) {
+      note_changed(docs->state, ms_string_span(&gone));
+      docs->state->generation++;
+    }
     ms_string_release(&gone);
-    generation++;
     return;
   }
 }
@@ -152,30 +229,23 @@ MsSpan lsp_absolute_file(MsArena *arena, MsSpan source_root, MsSpan file) {
   return result;
 }
 
-/* The latest analyses, one per entry file, valid while no open document changed (`generation`). */
-enum { CACHE_SLOTS = 8 };
-
-typedef struct CacheSlot {
-  LspAnalysis value;
-  MsString path;
-  uint64_t generation, used;
-  bool valid;
-} CacheSlot;
-
-static CacheSlot cache[CACHE_SLOTS];
-static uint64_t clock_tick;
-
-void lsp_analysis_invalidate(void) {
-  generation++;
-  everything_changed = true;
+void lsp_analysis_invalidate(LspDocList *docs) {
+  if (docs->state == NULL) return;
+  docs->state->generation++;
+  docs->state->everything_changed = true;
 }
 
 void lsp_analyze(const LspDocList *docs, const LspDoc *doc, LspAnalysis *out) {
-  CacheSlot *victim = &cache[0];
+  LspAnalysisState *state = docs->state;
+  if (state == NULL) {
+    lsp_analyze_changed(docs, doc, NULL, 0, out);
+    return;
+  }
+  CacheSlot *victim = &state->cache[0];
   for (size_t i = 0; i < CACHE_SLOTS; i++) {
-    CacheSlot *slot = &cache[i];
-    if (slot->valid && slot->generation == generation && ms_string_equal(&slot->path, &doc->path)) {
-      slot->used = ++clock_tick;
+    CacheSlot *slot = &state->cache[i];
+    if (slot->valid && slot->generation == state->generation && ms_string_equal(&slot->path, &doc->path)) {
+      slot->used = ++state->clock_tick;
       *out = slot->value;
       out->cached = true;
       return;
@@ -188,17 +258,18 @@ void lsp_analyze(const LspDocList *docs, const LspDoc *doc, LspAnalysis *out) {
   }
   lsp_analyze_changed(docs, doc, NULL, 0, &victim->value);
   victim->path = ms_string_from_span(ms_string_span(&doc->path));
-  victim->generation = generation;
-  victim->used = ++clock_tick;
+  victim->generation = state->generation;
+  victim->used = ++state->clock_tick;
   victim->valid = true;
   *out = victim->value;
   out->cached = true;
 }
 
 void lsp_analyze_scan(const LspDocList *docs, const LspDoc *doc, LspAnalysis *out) {
-  for (size_t i = 0; i < CACHE_SLOTS; i++) {
-    CacheSlot *slot = &cache[i];
-    if (slot->valid && slot->generation == generation && ms_string_equal(&slot->path, &doc->path)) {
+  LspAnalysisState *state = docs->state;
+  for (size_t i = 0; state != NULL && i < CACHE_SLOTS; i++) {
+    CacheSlot *slot = &state->cache[i];
+    if (slot->valid && slot->generation == state->generation && ms_string_equal(&slot->path, &doc->path)) {
       *out = slot->value;
       out->cached = true;
       return;
@@ -208,20 +279,21 @@ void lsp_analyze_scan(const LspDocList *docs, const LspDoc *doc, LspAnalysis *ou
 }
 
 /* The bundled modules parsed once for the session: the editor checks after every keystroke, and parsing them was a fifth
- * of each check. The server analyzes on one thread, and the trees are never written once built (a program on the cache checks every bundled body: deferring one would blank it for the next program). */
-static const MsStdCache *lsp_std_cache(void) {
-  static MsStdCache *std;
-  if (std == NULL) {
-    std = ms_std_cache_new();
+ * of each check. The server analyzes on one thread, and the trees are never written once built. */
+static const MsStdCache *lsp_std_cache(const LspDocList *docs) {
+  LspAnalysisState *state = docs->state;
+  if (state == NULL) return NULL;
+  if (state->std == NULL) {
+    state->std = ms_std_cache_new();
   }
-  return std;
+  return state->std;
 }
 
 void lsp_analyze_changed(const LspDocList *docs, const LspDoc *doc, const MsOverlayFile *changed, size_t count,
                          LspAnalysis *out) {
   *out = (LspAnalysis){.arena = malloc(sizeof *out->arena)};
   *out->arena = ms_arena_new();
-  out->checked.std_cache = lsp_std_cache();
+  out->checked.std_cache = lsp_std_cache(docs);
   MsOverlayFile *files = malloc((docs->len + count + 1) * sizeof *files);
   size_t total = 0;
   for (size_t i = 0; i < docs->len; i++) {
@@ -440,7 +512,7 @@ void lsp_publish_diagnostics(LspDocList *docs, void (*send)(MsStrBuild *message)
     LspDoc *doc = order[i];
     const bool library = lsp_uri_is_standard_library(ms_string_span(&doc->uri));
     /* A document that reads none of the files changed since the last publish keeps its diagnostics unanalysed. */
-    if (!library && !needs_analysis(doc)) continue;
+    if (!library && !needs_analysis(docs->state, doc)) continue;
     MsString diagnostics = library ? ms_string_from_span(ms_span_of_text("")) : diagnostics_of(doc, docs);
     /* A changed document always republishes (its version moved); the others only when their findings changed. */
     if (doc->dirty || !ms_string_equal(&diagnostics, &doc->published)) {
@@ -453,8 +525,10 @@ void lsp_publish_diagnostics(LspDocList *docs, void (*send)(MsStrBuild *message)
     }
   }
   free(order);
-  ms_strbuild_clear(&changed_files);
-  everything_changed = false;
+  if (docs->state != NULL) {
+    ms_strbuild_clear(&docs->state->changed_files);
+    docs->state->everything_changed = false;
+  }
 }
 
 void lsp_publish_empty(MsSpan uri, void (*send)(MsStrBuild *message)) {

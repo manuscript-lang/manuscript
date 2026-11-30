@@ -75,6 +75,7 @@ typedef struct Body {
   const MsExpr *borrowing_probe; /* the `place[key]?` an `if var name = ...` binds: the one probe that may be written */
   const MsExpr *returned_expr; /* the return that gave `returned` */
   MsTy returned; /* the first returned value's type while the result is still unknown (lambdas) */
+  uint8_t const_depth; /* recursion guard when inferring an unannotated module constant's type */
 } Body;
 
 /* ---- test_fixture.c ---- */

@@ -255,7 +255,7 @@ static uint32_t header_store(EmitCx *cx, MirValue value, const EmitSite *site) {
   for (uint32_t word = 0; word < MIR_MAP_WORDS; word++) {
     const EmitAddr at = emit_address(cx, base, word * 8);
     ms_strbuild_append_text(out, "  store i64 ");
-    emit_name(out, value, word);
+    emit_name(cx, out, value, word);
     ms_strbuild_printf(out, ", ptr %s\n", at.text);
   }
   emit_if_end(cx, &branch, site);
