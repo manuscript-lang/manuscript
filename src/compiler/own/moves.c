@@ -16,6 +16,7 @@
 typedef struct Spot {
   MsNode node;
   MsPos pos;
+  bool lambda; /* the use is a closure that captures the name: it may run again */
 } Spot;
 
 MS_LIST_DEFINE(SpotList, spot_list, Spot)
@@ -54,21 +55,22 @@ typedef struct Moves {
 static void note_spot(void *ctx, const MsExpr *expr) {
   Moves *pass = ctx;
   if (expr->kind == MS_E_NAME || expr->kind == MS_E_LAMBDA) {
-    spot_list_push(&pass->spots, (Spot){expr->id, expr->pos});
+    spot_list_push(&pass->spots, (Spot){expr->id, expr->pos, expr->kind == MS_E_LAMBDA});
   }
 }
 
-static MsPos spot_of(const Moves *pass, MsNode node) {
+static Spot spot_of(const Moves *pass, MsNode node) {
   for (size_t index = 0; index < pass->spots.len; index++) {
     if (pass->spots.ptr[index].node == node) {
-      return pass->spots.ptr[index].pos;
+      return pass->spots.ptr[index];
     }
   }
-  return (MsPos){0};
+  return (Spot){0};
 }
 
 static void report(const Moves *pass, const MsExpr *expr, MsNode next) {
-  const MsPos later = spot_of(pass, next);
+  const Spot spot = spot_of(pass, next);
+  const MsPos later = spot.pos;
   const MsTy ty = ms_facts_type(pass->facts, expr->id);
   const MsSpan name = ms_names_span(pass->program->names, expr->u.sym);
   MsStrBuild text = ms_strbuild_new();
@@ -79,10 +81,11 @@ static void report(const Moves *pass, const MsExpr *expr, MsNode next) {
   if (again) {
     ms_strbuild_append_text(&text, " on the next loop iteration");
   } else if (later.line != 0) {
-    ms_strbuild_append_text(&text, " at ");
+    ms_strbuild_append_text(&text, spot.lambda ? " when the closure at " : " at ");
     ms_strbuild_append_u64(&text, later.line);
     ms_strbuild_append_text(&text, ":");
     ms_strbuild_append_u64(&text, later.column);
+    ms_strbuild_append_text(&text, spot.lambda ? " that captures it runs again" : "");
   }
   if (ty != MS_TY_NONE && ms_check_holds_resource(pass->program, ty)) {
     ms_strbuild_append_text(&text, "; a resource has one owner and cannot be cloned, so move it only at its last use, or pass it where it is only read");
@@ -131,7 +134,7 @@ static void find_use(void *ctx, const MsExpr *expr) {
 }
 
 static void append_later(const Moves *pass, MsStrBuild *text, MsNode next) {
-  const MsPos later = spot_of(pass, next);
+  const MsPos later = spot_of(pass, next).pos;
   ms_strbuild_append_text(text, ", which is used again");
   if (later.line != 0) {
     ms_strbuild_append_text(text, " at ");
@@ -152,9 +155,7 @@ typedef struct Changes {
 static void find_change(void *ctx, const MsStmt *stmt) {
   Changes *changes = ctx;
   uint32_t binding = 0;
-  if (stmt->kind != MS_S_ASSIGN) {
-    return;
-  }
+  if (stmt->kind != MS_S_ASSIGN) { return; }
   const MsExpr *root = NULL;
   MsLivePath path = {0};
   if (stmt->u.assign.target == NULL) {
@@ -221,7 +222,7 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
       continue;
     } else if (again && !copy) {
       ms_strbuild_printf(&text, "this closure outlives the statement, so it takes `%.*s` with it, but `%.*s` is used again", (int)name.len, name.ptr, (int)name.len, name.ptr);
-      const MsPos later = spot_of(pass, use->next);
+      const MsPos later = spot_of(pass, use->next).pos;
       if (later.line != 0) {
         ms_strbuild_printf(&text, " at %u:%u", later.line, later.column);
       }
@@ -509,9 +510,7 @@ static void check_move_receiver(Moves *pass, const MsExpr *call) {
     }
     return;
   }
-  if (receiver->kind != MS_E_NAME) {
-    return;
-  }
+  if (receiver->kind != MS_E_NAME) { return; }
   const MsTy ty = ms_facts_type(pass->facts, receiver->id);
   if (!ms_bind_of(pass->facts, receiver->id, &binding) || !ms_binding_list_contains(&pass->plainparams, binding) || ty == MS_TY_NONE ||
       !ms_check_holds_resource(pass->program, ty)) {
