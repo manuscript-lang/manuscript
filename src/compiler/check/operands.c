@@ -55,7 +55,11 @@ void body_check_logical(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
   show(body, &text, left);
   ms_strbuild_append_text(&text, " and ");
   show(body, &text, right);
-  ms_strbuild_append_text(&text, "; compare explicitly, e.g. x != 0");
+  if (expr->op == MS_B_OR && ms_ty_is(types, left, MS_BUILTIN_Result)) {
+    ms_strbuild_append_text(&text, "; `or` gives a default only to an Optional: write `.get_or(default)` on a Result, or `?` to pass its error on");
+  } else {
+    ms_strbuild_append_text(&text, "; compare explicitly, e.g. x != 0");
+  }
   report(body, expr, &text);
 }
 
