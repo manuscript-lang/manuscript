@@ -2,6 +2,7 @@
 // ms: allow_effect std.clock.sleep
 
 import (
+	Bytes from "@std/bytes.ms",
 	Promise, adopt from "@std/concurrency/promise.ms",
 	panic from "@std/core.ms",
 	JsonValue from "@std/data/json.ms",
@@ -469,6 +470,220 @@ export type Date {
 	offset_seconds Int
 	// The zone abbreviation at this moment, such as `UTC` or `EST`.
 	zone String
+}
+
+// Extracts the calendar date (`year`, `month`, `day`) without time of day or zone.
+fn Date.calendar_date() CalendarDate {
+	return CalendarDate(year: self.year, month: self.month, day: self.day)
+}
+
+/*
+A proleptic Gregorian calendar date without time of day or time zone, from `0001-01-01` through `9999-12-31`.
+Build a validated date with `calendar_date(year, month, day)`, `parse_date("2026-11-30")`, or `Date.calendar_date()`.
+*/
+export type CalendarDate {
+	// The year, 1 through 9999.
+	year Int
+	// The month, 1 (January) through 12.
+	month Int
+	// The day of the month, 1 through 31.
+	day Int
+}
+
+// Reports whether this date's year is a Gregorian leap year.
+fn CalendarDate.is_leap_year() Bool {
+	return is_leap_year(self.year)
+}
+
+// Returns the day of the week, 0 (Sunday) through 6 (Saturday).
+fn CalendarDate.weekday() Int {
+	return (days_from_civil(self.year, self.month, self.day) + 719163) % 7
+}
+
+// Returns the 1-based day of the year (1 through 366).
+fn CalendarDate.day_of_year() Int {
+	return (
+		days_from_civil(self.year, self.month, self.day)
+		- days_from_civil(self.year, 1, 1)
+		+ 1
+	)
+}
+
+// Returns -1 when this date is earlier than `other`, 0 when equal, and 1 when later.
+fn CalendarDate.compare(other CalendarDate) Int {
+	if self.year != other.year { return if self.year < other.year { -1 } else { 1 } }
+	if self.month != other.month { return if self.month < other.month { -1 } else { 1 } }
+	if self.day != other.day { return if self.day < other.day { -1 } else { 1 } }
+
+	return 0
+}
+
+// Returns the signed number of calendar days from `other` to this date
+// (`self - other`).
+fn CalendarDate.days_between(other CalendarDate) Int {
+	return (
+		days_from_civil(self.year, self.month, self.day)
+		- days_from_civil(other.year, other.month, other.day)
+	)
+}
+
+// Returns the date `days` days after this one (`days` may be negative). Returns
+// `ERANGE` if the result falls outside `0001-01-01` through `9999-12-31`.
+fn CalendarDate.add_days(days Int) CalendarDate! {
+	if days < -3652059 or days > 3652059 {
+		return error(Error("time: date out of range", kind: "ERANGE"))
+	}
+
+	target := days_from_civil(self.year, self.month, self.day) + days
+	if target < -719162 or target > 2932896 {
+		return error(Error("time: date out of range", kind: "ERANGE"))
+	}
+
+	return ok(civil_from_days(target))
+}
+
+// Returns the date `months` months after this one (`months` may be negative), clamping
+// the day to the last day of the target month (e.g. Jan 31 + 1 month is Feb 28/29).
+// Returns `ERANGE` if the result falls outside years 1 through 9999.
+fn CalendarDate.add_months(months Int) CalendarDate! {
+	if months < -120000 or months > 120000 {
+		return error(Error("time: date out of range", kind: "ERANGE"))
+	}
+
+	total := (self.year - 1) * 12 + (self.month - 1) + months
+	if total < 0 or total > 119987 {
+		return error(Error("time: date out of range", kind: "ERANGE"))
+	}
+
+	year := total / 12 + 1
+	month := total % 12 + 1
+	day := self.day.min(days_in_month(year, month))
+	return ok(CalendarDate(year: year, month: month, day: day))
+}
+
+// Returns the date `years` years after this one (`years` may be negative), clamping
+// Feb 29 to Feb 28 in non-leap years. Returns `ERANGE` if the result falls outside
+// years 1 through 9999.
+fn CalendarDate.add_years(years Int) CalendarDate! {
+	if years < -10000 or years > 10000 {
+		return error(Error("time: date out of range", kind: "ERANGE"))
+	}
+
+	year := self.year + years
+	if year < 1 or year > 9999 {
+		return error(Error("time: date out of range", kind: "ERANGE"))
+	}
+
+	day := self.day.min(days_in_month(year, self.month))
+	return ok(CalendarDate(year: year, month: self.month, day: day))
+}
+
+// Formats as ISO 8601 `YYYY-MM-DD`, such as `2026-11-30`.
+fn CalendarDate.to_string() String {
+	y := f"{self.year}".pad_start(4, "0")
+	m := f"{self.month}".pad_start(2, "0")
+	d := f"{self.day}".pad_start(2, "0")
+	return f"{y}-{m}-{d}"
+}
+
+// Writes the date as an ISO 8601 `YYYY-MM-DD` JSON string.
+fn CalendarDate.to_json() JsonValue {
+	return JsonValue.StringValue(self.to_string())
+}
+
+// Converts this date to midnight (`00:00:00`) in `zone` (default `"UTC"`), using the
+// same zone rules as `from_calendar`.
+fn CalendarDate.to_timestamp(zone String = "UTC") Timestamp! {
+	return from_calendar(self.year, self.month, self.day, 0, 0, 0, 0, zone)
+}
+
+// Validates and constructs a Gregorian `CalendarDate` for years 1 through 9999.
+// Invalid dates (such as February 29 in a non-leap year) return `EINVAL`.
+export fn calendar_date(year, month, day Int) CalendarDate! {
+	if year < 1 or year > 9999 or month < 1 or month > 12 {
+		return error(Error("time: invalid calendar date", kind: "EINVAL"))
+	}
+	if day < 1 or day > days_in_month(year, month) {
+		return error(Error("time: invalid calendar date", kind: "EINVAL"))
+	}
+
+	return ok(CalendarDate(year: year, month: month, day: day))
+}
+
+// Parses a strict ISO 8601 `YYYY-MM-DD` date string. Malformed text or an invalid
+// calendar date returns `EBADMSG`.
+export fn parse_date(text String) CalendarDate! {
+	raw := text.view_bytes()
+	if raw.length() != 10 or raw.get(4) != 45 or raw.get(7) != 45 {
+		return error(Error("time: invalid date", kind: "EBADMSG"))
+	}
+
+	y := parse_ascii_digits(raw, 0, 4)
+	m := parse_ascii_digits(raw, 5, 2)
+	d := parse_ascii_digits(raw, 8, 2)
+	if y == null or m == null or d == null {
+		return error(Error("time: invalid date", kind: "EBADMSG"))
+	}
+	if y < 1 or m < 1 or m > 12 or d < 1 or d > days_in_month(y, m) {
+		return error(Error("time: invalid date", kind: "EBADMSG"))
+	}
+
+	return ok(CalendarDate(year: y, month: m, day: d))
+}
+
+fn is_leap_year(year Int) Bool {
+	return (year % 4 == 0 and year % 100 != 0) or year % 400 == 0
+}
+
+fn days_in_month(year, month Int) Int {
+	match month {
+		2 => return if is_leap_year(year) { 29 } else { 28 }
+		4 => return 30
+		6 => return 30
+		9 => return 30
+		11 => return 30
+		_ => return 31
+	}
+}
+
+// Howard Hinnant's civil-to-days formula (days since 1970-01-01) for years 1..9999.
+fn days_from_civil(year, month, day Int) Int {
+	yr := if month <= 2 { year - 1 } else { year }
+	era := yr / 400
+	yoe := yr - era * 400
+	mp := if month > 2 { month - 3 } else { month + 9 }
+	doy := (153 * mp + 2) / 5 + day - 1
+	doe := yoe * 365 + yoe / 4 - yoe / 100 + doy
+	return era * 146097 + doe - 719468
+}
+
+// Inverse of `days_from_civil` for days in `-719162..2932896`
+// (`0001-01-01..9999-12-31`).
+fn civil_from_days(days Int) CalendarDate {
+	shifted := days + 719468
+	era := shifted / 146097
+	doe := shifted - era * 146097
+	yoe := (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+	y := yoe + era * 400
+	doy := doe - (365 * yoe + yoe / 4 - yoe / 100)
+	mp := (5 * doy + 2) / 153
+	day := doy - (153 * mp + 2) / 5 + 1
+	month := if mp < 10 { mp + 3 } else { mp - 9 }
+	year := if month <= 2 { y + 1 } else { y }
+	return CalendarDate(year: year, month: month, day: day)
+}
+
+fn parse_ascii_digits(data Bytes, start, count Int) Int? {
+	var total = 0
+
+	for i in 0..count {
+		ch := data.get(start + i).to_int()
+		if ch < 48 or ch > 57 { return null }
+
+		total = total * 10 + (ch - 48)
+	}
+
+	return total
 }
 
 // Writes `whole` with the digits of a fractional part `frac` of `width` places,

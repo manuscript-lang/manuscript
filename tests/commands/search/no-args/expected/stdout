@@ -86,5 +86,5 @@ property     Drawn, Gen +17
 test         TestHooks, caller_site +15
 text         quote, quote_ascii +2
 template     RenderOptions, Template +6
-time         Date, Deadline, Duration +18
+time         CalendarDate, Date +22
 unicode      is_alphabetic +11
