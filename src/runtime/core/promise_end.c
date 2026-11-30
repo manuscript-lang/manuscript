@@ -12,13 +12,50 @@
 
 /* ---- stopping and ending ---- */
 
-/* Asks the work of `id` to stop at its next cancellation point. */
-void promise_request_cancel(size_t row) {
-  Hot *const hot = &promise_table.hot.ptr[row];
-  const Cold *const cold = &promise_table.cold.ptr[row];
+/* Asks the work of `id` to stop at its next cancellation point. May drain mail, invalidating cached table pointers. */
+void promise_request_cancel(MsPromise id) {
+  ptrdiff_t found = promise_row_of(id);
+  if (found < 0) {
+    return;
+  }
+  size_t row = (size_t)found;
+  Hot *hot = &promise_table.hot.ptr[row];
+  Cold *cold = &promise_table.cold.ptr[row];
+  if ((hot->flags & FLAG_QUEUED) != 0) {
+    if (promise_claim_queued(row)) {
+      hot->flags &= (uint16_t)~FLAG_DEFERRED;
+      MsObj *const closure = cold->closure;
+      cold->closure = NULL;
+      if (closure != NULL) {
+        msrt_obj_drop(closure);
+      }
+      const ptrdiff_t again = promise_row_of(id);
+      if (again >= 0 && promise_table.hot.ptr[again].state == STATE_PENDING) {
+        promise_table.hot.ptr[again].state = STATE_CANCELLED;
+        promise_wake((size_t)again);
+      }
+      return;
+    }
+    hot = &promise_table.hot.ptr[row];
+    cold = &promise_table.cold.ptr[row];
+  }
   if ((hot->flags & FLAG_REMOTE) != 0) {
+    if (cold->runner_task == 0 && ms_isolate_has_mail()) {
+      ms_sched_drain_mail();
+      found = promise_row_of(id);
+      if (found < 0 || (promise_table.hot.ptr[found].flags & FLAG_REMOTE) == 0) {
+        return;
+      }
+      row = (size_t)found;
+      hot = &promise_table.hot.ptr[row];
+      cold = &promise_table.cold.ptr[row];
+    }
     if (cold->runner_task == 0) {
-      hot->flags |= FLAG_WANT_CANCEL; /* applied when the runner says which task it is */
+      if ((hot->flags & FLAG_WANT_CANCEL) == 0) {
+        hot->flags |= FLAG_WANT_CANCEL; /* applied when the runner says which task it is */
+        ms_isolate_want_cancel_add(1);
+        ms_sched_drain_mail(); /* close the window with a quiet MAIL_STARTED posted just before */
+      }
       return;
     }
     MsMail *const mail = ms_alloc(sizeof *mail);
@@ -55,7 +92,7 @@ void promise_stop(MsPromise id) {
   }
   if ((cold->closure != NULL && (hot->flags & FLAG_DEFERRED) == 0) || (hot->flags & FLAG_REMOTE) != 0) {
     hot->flags |= FLAG_STOPPED;
-    promise_request_cancel(row);
+    promise_request_cancel(id);
     return;
   }
   if ((hot->flags & FLAG_DEFERRED) != 0) {
@@ -160,7 +197,7 @@ static void give_notice(MsPromise id, size_t row) {
   Cold *const cold = &promise_table.cold.ptr[row];
   const int64_t drain = cold->drain;
   if (drain == 0) {
-    promise_request_cancel(row);
+    promise_request_cancel(id);
     return;
   }
   cold->drain = 0;
@@ -311,5 +348,56 @@ void promise_end_started(uint64_t base) {
   while ((row = next_to_end(me, base)) >= 0) {
     (void)ms_promise_end(promise_make_id((size_t)row));
   }
+}
+
+/* Posts a fault and returns: the caller releases what it holds and returns at once. */
+void promise_fail(const char *text) { ms_fault_post_text(MS_FAULT_KIND_FAULT, text); }
+
+void promise_release_result(size_t row) {
+  Cold *const cold = &promise_table.cold.ptr[row];
+  uint8_t *const bytes = promise_result_bytes(cold);
+  if (bytes != NULL) {
+    ms_slot_drop_owned(cold->desc, bytes);
+    ms_free(cold->result);
+  }
+  cold->result = NULL;
+  cold->small_result = false;
+  cold->desc = NULL;
+}
+
+/* Posts the tokens of the isolates watching `row` and forgets them. */
+void promise_post_watches(size_t row) {
+  Hot *const hot = &promise_table.hot.ptr[row];
+  size_t kept = 0;
+  for (size_t i = 0; i < promise_table.watches.len; i++) {
+    const Watch watch = promise_table.watches.ptr[i];
+    if (watch.row == row && watch.generation == hot->generation) {
+      ms_token_post_remote(watch.token, 0);
+    } else {
+      promise_table.watches.ptr[kept++] = watch;
+    }
+  }
+  promise_table.watches.len = kept;
+  hot->flags &= (uint16_t)~FLAG_WATCHED;
+}
+
+static void drop_queued_work(void *work) { msrt_obj_drop((MsObj *)__builtin_assume_aligned(work, _Alignof(MsObj))); }
+
+void ms_promises_teardown(void) {
+  ms_queue_release(ms_sched()->isolate, drop_queued_work); /* work no thief took; stolen work belongs to the thief */
+  ms_groups_teardown();
+  ms_cancel_teardown();
+  for (size_t row = 0; row < promise_table.hot.len; row++) {
+    if (promise_table.hot.ptr[row].state != STATE_FREE) {
+      promise_release_result(row);
+      promise_release_started(&promise_table.cold.ptr[row]);
+      ms_fault_text_free(&promise_table.cold.ptr[row].report);
+    }
+  }
+  ms_free(promise_table.hot.ptr);
+  ms_free(promise_table.cold.ptr);
+  ms_free(promise_table.free_rows.ptr);
+  ms_free(promise_table.watches.ptr);
+  promise_table = (Table){0};
 }
 

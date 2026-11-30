@@ -84,31 +84,41 @@ static Network *network_new(MsNetFilter *filter, bool allow_listen, MsString res
 
 MsObj *msstd_net_network(void) { return handle_new(network_new(NULL, true, ms_string_empty())); }
 
-/* Drops the members whose socket has closed, so a long-lived network does not collect them. */
-static void sweep(Network *network) {
+/* Collects the members whose socket or HTTP client has closed so the caller can drop them after releasing
+ * `network->lock` (dropping an HTTP client parks the calling task on the engine). */
+static void sweep(Network *network, MsObj ***gone_out, size_t *gone_count) {
   size_t kept = 0;
+  MsObj **gone = NULL;
+  size_t count = 0;
   for (size_t i = 0; i < network->count; i++) {
     const Member member = network->members[i];
-    const bool gone = member.client ? ms_http_client_handle_closed(member.object)
-                                    : !member.network && atomic_load(&ms_net_handle_core(member.object)->closed);
-    if (gone) {
-      drop_object(member.object);
+    const bool closed = member.client ? ms_http_client_handle_closed(member.object)
+                                      : !member.network && atomic_load(&ms_net_handle_core(member.object)->closed);
+    if (closed) {
+      if (gone == NULL) {
+        gone = ms_alloc((network->count - i) * sizeof *gone);
+      }
+      gone[count++] = member.object;
     } else {
       network->members[kept++] = member;
     }
   }
   network->count = kept;
+  *gone_out = gone;
+  *gone_count = count;
 }
 
 /* Records `object`, a handle the network now owns; false (the caller closes it) when the network is closed. */
 static bool track(Network *network, MsObj *object, bool is_network, bool is_client) {
+  MsObj **gone = NULL;
+  size_t gone_count = 0;
   uv_mutex_lock(&network->lock);
   const bool open = !network->closed;
   if (open) {
     /* Sweep when the members have doubled since the last sweep, so the closed ones a long-lived network holds
      * stay in proportion to the open ones. */
     if (network->count >= 8 && network->count >= 2 * network->swept) {
-      sweep(network);
+      sweep(network, &gone, &gone_count);
       network->swept = network->count;
     }
     if (network->count == network->capacity) {
@@ -118,6 +128,10 @@ static bool track(Network *network, MsObj *object, bool is_network, bool is_clie
     network->members[network->count++] = (Member){.object = object, .network = is_network, .client = is_client};
   }
   uv_mutex_unlock(&network->lock);
+  for (size_t i = 0; i < gone_count; i++) {
+    drop_object(gone[i]);
+  }
+  ms_free(gone);
   return open;
 }
 

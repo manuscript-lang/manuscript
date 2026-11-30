@@ -345,13 +345,18 @@ static void wind_down(MsH2Conn *owner) {
     owner->streams[i]->reset = true;
     ms_task_cancel(owner->streams[i]->task);
   }
-  int64_t patience = ms_sched_deadline_after(WRITER_GRACE_NS);
+  int64_t patience = -1;
   while (owner->count > 0 || !owner->writer_done) {
-    if (owner->count == 0 && ms_sched_now() > patience) {
-      ms_serve_conn_close(owner->conn); /* a writer stuck on a stalled peer fails */
-      patience = MS_NO_DEADLINE;
+    if (owner->count == 0) {
+      if (patience < 0) {
+        patience = ms_sched_deadline_after(WRITER_GRACE_NS);
+      } else if (patience != MS_NO_DEADLINE && ms_sched_now() > patience) {
+        ms_serve_conn_close(owner->conn); /* a writer stuck on a stalled peer fails */
+        patience = MS_NO_DEADLINE;
+      }
     }
-    await_settled(owner, owner->count == 0 ? patience : -1);
+    const int64_t until = owner->count == 0 && patience != MS_NO_DEADLINE ? patience : -1;
+    await_settled(owner, until);
   }
   ms_shield_exit();
 }
@@ -362,11 +367,13 @@ bool ms_h2_movable(const MsH2Conn *owner) {
 
 /* The session moved to another thread's connection: ends the writer without touching it. */
 static void hand_over(MsH2Conn *owner) {
+  ms_shield_enter();
   owner->handed = true;
   ms_h2_wake(owner->out_token);
   while (!owner->writer_done) {
     await_settled(owner, -1);
   }
+  ms_shield_exit();
 }
 
 void ms_serve_h2(MsServeConn *conn) {

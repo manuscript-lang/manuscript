@@ -81,8 +81,9 @@ export extern fn msrt_group_next(group Int) Int
 // Runs promise `id` on the waiter's own stack if no thread has taken it. The waiter's
 // promises have the ids `ids`: while the promise runs, one of them that fails ends the
 // run at its next wait (the run ends as cancelled), and those from index `from` on join
-// `group` when the run first waits. Answers 0 when nothing ran, 1 when a promise ran, 2
-// when a failure ended the run.
+// `group` when the run first waits. Answers 0 when nothing ran and `id` is still
+// pending, 1 when a promise ran, 2 when a failure ended the run, 3 when `id` is
+// already finished.
 export extern fn msrt_promise_run_watched(id, group Int, ids List[Int], from Int) Int
 
 // Adds the promises of `ids` from index `from` on to `group`, tagged by index, unless

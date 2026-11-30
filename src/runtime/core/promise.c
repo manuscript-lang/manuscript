@@ -25,10 +25,6 @@ void ms_promise_set_unread(MsPromiseUnread unread) { unread_hook = unread; }
 
 /* ---- rows ---- */
 
-/* Posts a fault and returns: the caller releases what it holds and returns at once. */
-void promise_fail(const char *text) { ms_fault_post_text(MS_FAULT_KIND_FAULT, text); }
-
-
 /* Remembers the program line that started the work (`site`, or NULL for none), so a fault in the work can name it.
  * The compiler passes a literal, whose bytes live forever; any other string is copied. */
 static inline MS_ALWAYS_INLINE void keep_started(Cold *cold, const MsString *site) {
@@ -37,18 +33,6 @@ static inline MS_ALWAYS_INLINE void keep_started(Cold *cold, const MsString *sit
   }
   const uint64_t tag = site->tagged >> MS_STRING_TAG_SHIFT;
   cold->started = tag == MS_STRING_TAG_STATIC || tag == MS_STRING_TAG_INLINE ? *site : ms_string_clone(site);
-}
-
-void promise_release_result(size_t row) {
-  Cold *const cold = &promise_table.cold.ptr[row];
-  uint8_t *const bytes = promise_result_bytes(cold);
-  if (bytes != NULL) {
-    ms_slot_drop_owned(cold->desc, bytes);
-    ms_free(cold->result);
-  }
-  cold->result = NULL;
-  cold->small_result = false;
-  cold->desc = NULL;
 }
 
 static inline MS_ALWAYS_INLINE void reset_row(size_t row) {
@@ -83,22 +67,6 @@ MsPromise ms_promise_new(void) { return new_promise(); }
 
 bool promise_ended_without_value(uint8_t state) {
   return state == STATE_ERROR || state == STATE_FAILED || state == STATE_CANCELLED;
-}
-
-/* Posts the tokens of the isolates watching `row` and forgets them. */
-void promise_post_watches(size_t row) {
-  Hot *const hot = &promise_table.hot.ptr[row];
-  size_t kept = 0;
-  for (size_t i = 0; i < promise_table.watches.len; i++) {
-    const Watch watch = promise_table.watches.ptr[i];
-    if (watch.row == row && watch.generation == hot->generation) {
-      ms_token_post_remote(watch.token, 0);
-    } else {
-      promise_table.watches.ptr[kept++] = watch;
-    }
-  }
-  promise_table.watches.len = kept;
-  hot->flags &= (uint16_t)~FLAG_WATCHED;
 }
 
 static inline MS_ALWAYS_INLINE void wake_row(size_t row) {
@@ -180,6 +148,40 @@ static inline MS_ALWAYS_INLINE void complete_small(size_t row, const uint8_t *va
   settle(hot, cold, row, failed);
 }
 
+/* A promise's work and the id it completes: what the closure is called with. */
+typedef struct Work {
+  MsPromise id;
+  MsObj *closure;
+} Work;
+
+/* Stolen promise work and its result; embeds MsMail first so MAIL_ENDED transfers it with no extra allocation. */
+typedef struct Taken {
+  MsMail mail;
+  Work work;
+  uint64_t small[PROMISE_SMALL_WORDS];
+  uint8_t *block;
+  const MsTypeDesc *desc;
+  bool has_result;
+  bool small_result;
+  bool failed;
+} Taken;
+
+static void taken_drop_result(Taken *taken) {
+  if (!taken->has_result) {
+    return;
+  }
+  if (taken->small_result) {
+    ms_slot_drop_owned(taken->desc, (uint8_t *)taken->small);
+  } else if (taken->block != NULL) {
+    ms_slot_drop_owned(taken->desc, taken->block);
+    ms_free(taken->block);
+  }
+  taken->has_result = false;
+  taken->small_result = false;
+  taken->block = NULL;
+  taken->desc = NULL;
+}
+
 /* Mails a result to the isolate that owns `id`; a stale id, or an owner that is gone, drops it. */
 static void send_done(MsPromise id, void *block, const MsTypeDesc *desc, bool failed, int64_t pipe) {
   const uint32_t owner = (uint32_t)((uint64_t)id >> ISOLATE_SHIFT);
@@ -206,12 +208,34 @@ MS_ALWAYS_INLINE void ms_promise_put(MsPromise id, uint8_t *value, const MsTypeD
     complete_small((size_t)row, value, desc, failed);
     return;
   }
-  uint8_t *const block = ms_alloc(size > 0 ? size : 1);
-  __builtin_memcpy(block, value, size);
   if (row < 0) {
+    Taken *const taken = ms_task_taken();
+    if (taken != NULL && taken->work.id == id) {
+      if (taken->has_result) {
+        ms_slot_drop_owned(desc, value);
+        return;
+      }
+      taken->has_result = true;
+      taken->failed = failed;
+      taken->desc = desc;
+      if (size <= sizeof taken->small) {
+        ms_copy_slot(taken->small, value, size);
+        taken->small_result = true;
+        taken->block = NULL;
+      } else {
+        taken->block = ms_alloc(size > 0 ? size : 1);
+        __builtin_memcpy(taken->block, value, size);
+        taken->small_result = false;
+      }
+      return;
+    }
+    uint8_t *const block = ms_alloc(size > 0 ? size : 1);
+    __builtin_memcpy(block, value, size);
     send_done(id, block, desc, failed, 0);
     return;
   }
+  uint8_t *const block = ms_alloc(size > 0 ? size : 1);
+  __builtin_memcpy(block, value, size);
   complete((size_t)row, block, desc, failed, 0);
 }
 
@@ -329,12 +353,6 @@ static inline MS_ALWAYS_INLINE void unlink_started(size_t row, MsTaskHandle crea
 
 /* ---- the work's task ---- */
 
-/* A promise's work and the id it completes: what the closure is called with. */
-typedef struct Work {
-  MsPromise id;
-  MsObj *closure;
-} Work;
-
 static void run_work(void *argument) {
   const Work *const work = argument;
   MsClosure *const closure = (MsClosure *)(void *)work->closure;
@@ -363,7 +381,15 @@ static void work_ended(MsPromise id, MsGuardStatus status, MsFaultText message) 
     msrt_obj_drop(closure);
     cold->closure = NULL;
   }
-  hot->flags &= (uint16_t) ~(FLAG_REMOTE | FLAG_WANT_CANCEL);
+  if ((hot->flags & FLAG_WANT_CANCEL) != 0) {
+    hot->flags &= (uint16_t)~FLAG_WANT_CANCEL;
+    ms_isolate_want_cancel_add(-1);
+  }
+  if ((hot->flags & FLAG_SPREAD) != 0) {
+    hot->flags &= (uint16_t)~FLAG_SPREAD;
+    ms_workers_spread_release(cold->runner);
+  }
+  hot->flags &= (uint16_t)~FLAG_REMOTE;
   if (cold->creator != 0) {
     unlink_started(row, cold->creator);
     cold->creator = 0;
@@ -503,8 +529,8 @@ MS_ALWAYS_INLINE MsPromise ms_promise_start(MsObj *closure, const MsString *site
   return id;
 }
 
-/* Sends the work of `id` to run as a task on `target`, as if that isolate had taken it from the queue: the row reads as
- * queued work no queue holds, so its waiter finds it remote. False when the mail cannot be sent. */
+/* Sends the work of `id` to run as a task on `target`: the row reads as running remotely immediately, and `target`
+ * owns `closure`. False when the mail cannot be sent. */
 static bool send_work(MsPromise id, MsObj *closure, const MsString *site, uint32_t target) {
   const size_t row = promise_new_row(id);
   Cold *const cold = &promise_table.cold.ptr[row];
@@ -515,19 +541,34 @@ static bool send_work(MsPromise id, MsObj *closure, const MsString *site, uint32
     ms_free(mail);
     return false;
   }
-  cold->closure = closure;
+  cold->closure = NULL;
   cold->creator = ms_task_current();
   cold->started_at = ms_started_next();
+  cold->runner = target;
   keep_started(cold, site);
   link_started(row);
-  hot->flags |= FLAG_DEFERRED | FLAG_QUEUED | FLAG_REMOTE_WAKE;
+  hot->flags |= FLAG_REMOTE | FLAG_REMOTE_WAKE | FLAG_SPREAD;
   return true;
 }
 
 MsPromise ms_promise_start_spread(MsObj *closure, const MsString *site) {
   const MsPromise id = ms_promise_new();
   const uint32_t target = ms_workers_spread_pick();
-  if (target == MS_NO_ISOLATE || target == ms_sched()->isolate || !send_work(id, closure, site, target)) {
+  if (target == MS_NO_ISOLATE) {
+    return start_task(id, closure, site) ? id : 0;
+  }
+  if (target == ms_sched()->isolate) {
+    if (!start_task(id, closure, site)) {
+      ms_workers_spread_release(target);
+      return 0;
+    }
+    const size_t row = promise_new_row(id);
+    promise_table.cold.ptr[row].runner = target;
+    promise_table.hot.ptr[row].flags |= FLAG_SPREAD;
+    return id;
+  }
+  if (!send_work(id, closure, site, target)) {
+    ms_workers_spread_release(target);
     return start_task(id, closure, site) ? id : 0;
   }
   return id;
@@ -651,54 +692,49 @@ MS_ALWAYS_INLINE ptrdiff_t promise_run_row(MsPromise id, size_t row, int64_t dea
 
 /* ---- work taken by another isolate ---- */
 
-
-/* The work of a promise another isolate owns, running here as a task. */
-typedef Work Taken;
-
-static void post_promise_mail(uint32_t target, MsMail *mail) {
-  if (!ms_isolate_post(target, mail)) {
-    ms_free(mail); /* the owner is gone: nobody waits for the result */
-  }
-}
-
-static void send_ended(const Taken *taken, MsGuardStatus status, MsFaultText message) {
-  MsMail *const mail = ms_alloc(sizeof *mail);
-  *mail = (MsMail){.kind = MS_MAIL_PROMISE,
-           .a = MAIL_ENDED | (uint64_t)status << 8,
-           .b = (uint64_t)taken->id,
-           .c = message.length,
-           .p = message.bytes};
-  if (!ms_isolate_post((uint32_t)((uint64_t)taken->id >> ISOLATE_SHIFT), mail)) {
-    ms_free(message.bytes);
-    ms_free(mail);
-  }
+/* Transfers ownership of `taken` (&taken->mail) to the owner's mail queue, or drops and frees it if gone. */
+static void send_ended(Taken *taken, MsGuardStatus status, MsFaultText message) {
+  taken->mail = (MsMail){.kind = MS_MAIL_PROMISE,
+                         .a = MAIL_ENDED | (uint64_t)status << 8,
+                         .b = (uint64_t)taken->work.id,
+                         .c = message.length,
+                         .p = message.bytes};
   /* The mail carries the message text only; the structured detail stays with this isolate and ends here. */
   MsFaultText detail = {.detail = message.detail};
   ms_fault_text_free(&detail);
+  if (!ms_isolate_post((uint32_t)((uint64_t)taken->work.id >> ISOLATE_SHIFT), &taken->mail)) {
+    taken_drop_result(taken);
+    ms_free(message.bytes);
+    ms_free(taken);
+  }
 }
 
 static void taken_entry(void *argument) {
   Taken *const taken = argument;
   MsMail *const started = ms_alloc(sizeof *started);
-  *started = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_STARTED, .b = (uint64_t)taken->id, .c = ms_task_current()};
-  post_promise_mail((uint32_t)((uint64_t)taken->id >> ISOLATE_SHIFT), started);
+  *started = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_STARTED, .b = (uint64_t)taken->work.id, .c = ms_task_current()};
+  if (!ms_isolate_post_quiet((uint32_t)((uint64_t)taken->work.id >> ISOLATE_SHIFT), started)) {
+    ms_free(started);
+  }
+  ms_task_set_taken(taken);
   MsFaultText message = {0};
-  const MsGuardStatus status = ms_guard_call(run_work, taken, &message);
+  const MsGuardStatus status = ms_guard_call(run_work, &taken->work, &message);
+  ms_task_set_taken(NULL);
   if (status == MS_GUARD_FAULT && ms_task_capture() != 0) {
     ms_test_keep_fault(ms_task_capture(), &message);
   }
   /* Dropping the closure closes what it captured: like any implicit close it runs shielded. */
   ms_shield_enter();
-  msrt_obj_drop(taken->closure);
+  msrt_obj_drop(taken->work.closure);
+  taken->work.closure = NULL;
   send_ended(taken, status, message);
   ms_shield_exit();
-  ms_free(taken);
 }
 
 /* Runs the work of promise `id` of another isolate as a detached task here. True when the task exists. */
-static bool run_taken(MsPromise id, MsObj *closure) {
+bool promise_run_taken(MsPromise id, MsObj *closure) {
   Taken *const taken = ms_alloc(sizeof *taken);
-  *taken = (Taken){.id = id, .closure = closure};
+  *taken = (Taken){.work = {.id = id, .closure = closure}};
   MsTaskStatus status = MS_TASK_OK;
   if (ms_task_spawn(taken_entry, taken, MS_SPAWN_DETACHED, 0, &status) != 0) {
     return true;
@@ -706,14 +742,14 @@ static bool run_taken(MsPromise id, MsObj *closure) {
   static const char text[] = "promise: cannot start the work: out of stacks";
   MsFaultText message = {.bytes = ms_alloc(sizeof text - 1), .length = sizeof text - 1};
   __builtin_memcpy(message.bytes, text, sizeof text - 1);
-  send_ended(taken, MS_GUARD_FAULT, message);
   msrt_obj_drop(closure);
-  ms_free(taken);
+  taken->work.closure = NULL;
+  send_ended(taken, MS_GUARD_FAULT, message);
   return false;
 }
 
 /* Runs the owner's own queued work as a task of this isolate (its waiter is busy elsewhere). */
-static bool run_own(MsPromise id) {
+bool promise_run_own(MsPromise id) {
   const ptrdiff_t found = promise_row_of(id);
   if (found < 0) {
     return false;
@@ -725,137 +761,6 @@ static bool run_own(MsPromise id) {
   void *const argument = (void *)(uintptr_t)id; // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
   cold->task = ms_task_spawn(work_entry, argument, MS_SPAWN_DETACHED, 0, &status);
   return cold->task != 0;
-}
-
-/* This thread's looking state (see ms_isolate_look_begin): on from the first timed rest for queued work until the
- * thread takes work, runs something of its own, or has seen the queues empty for MS_WORKER_EMPTY_LOOKS looks. */
-typedef struct Look {
-  bool on;
-  uint32_t empty;  /* looks in a row that found every queue empty */
-  int64_t rest_ns; /* the shortest rest before the next look */
-} Look;
-static _Thread_local Look look;
-
-static void look_start(void) {
-  if (!look.on) {
-    look = (Look){.on = true, .rest_ns = MS_WORKER_BEAT_NS};
-    ms_isolate_look_begin();
-  }
-}
-
-static void look_stop(void) {
-  if (look.on) {
-    look.on = false;
-    ms_isolate_look_end();
-  }
-}
-
-/* Whether any queue this isolate may take from holds work. */
-static bool queues_hold_work(uint32_t self) {
-  for (uint32_t other = 0; other < MS_MAX_ISOLATES; other++) {
-    if ((other == self || ms_isolate_live(other)) && ms_queue_length(other) != 0) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/* The scheduler is about to block: take the oldest queued work of this isolate (its owner is idle) or of another that
- * waited out the beat. Otherwise say how long to rest: until the oldest entry may be taken, and while this isolate
- * is looking, at least its look rest, which doubles with every look that takes nothing. */
-static bool idle_work(int64_t *wait_ns) {
-  const uint32_t self = ms_sched()->isolate;
-  *wait_ns = -1;
-  if (ms_workers_limit() <= 1 && ms_queue_length(self) == 0) {
-    return false; /* one thread and nothing queued: no clock, no other queue to look at */
-  }
-  const int64_t now = ms_sched_now();
-  int64_t wait = -1;
-  for (uint32_t other = 0; other < MS_MAX_ISOLATES; other++) {
-    const bool own = other == self;
-    if ((!own && !ms_isolate_live(other)) || ms_queue_length(other) == 0) {
-      continue;
-    }
-    const int64_t beat = own ? ms_workers_own_beat() : MS_WORKER_BEAT_NS;
-    uint64_t id = 0;
-    void *work = NULL;
-    if (ms_queue_steal(other, now, beat, &id, &work)) {
-      if (own ? run_own((MsPromise)id) : run_taken((MsPromise)id, work)) {
-        look_stop();
-        if (queues_hold_work(self)) {
-          ms_workers_nudge_next(); /* this isolate is busy now: the rest needs another one looking */
-        }
-        return true;
-      }
-      continue;
-    }
-    const int64_t oldest = ms_queue_oldest(other, now);
-    if (oldest != INT64_MAX) {
-      const int64_t left = oldest + beat - now;
-      wait = wait < 0 || left < wait ? left : wait;
-    }
-  }
-  const bool nudged = ms_isolate_take_nudge();
-  if (wait < 0) {
-    /* Nothing is queued. An isolate woken for work that its waiter ran first keeps looking for a while, so the next
-     * starts of the burst wake nobody. */
-    if (nudged) {
-      look_start();
-    }
-    if (!look.on) {
-      return false;
-    }
-    look.empty++;
-    if (look.empty > MS_WORKER_EMPTY_LOOKS) {
-      look_stop();
-      if (!queues_hold_work(self)) {
-        return false; /* a start from here on finds nobody looking and wakes an isolate */
-      }
-      look_start();
-    }
-    wait = look.rest_ns;
-  } else {
-    look_start();
-    look.empty = 0;
-    if (wait < look.rest_ns && ms_workers_limit() > 1) {
-      wait = look.rest_ns;
-    }
-  }
-  look.rest_ns = look.rest_ns * 2 < MS_WORKER_LOOK_MAX_NS ? look.rest_ns * 2 : MS_WORKER_LOOK_MAX_NS;
-  *wait_ns = wait > 0 ? wait : 0;
-  return false;
-}
-
-/* The scheduler left its idle path with something of its own to run: this isolate is not looking for work. */
-static void idle_over(void) { look_stop(); }
-
-/* One thread runs everything: its queued work starts as tasks, oldest first, before the next switch, which is when
- * a task started at once would first have run. With more threads the queue is left to waiters, the idle turn and
- * thieves. */
-static void start_queued(void) {
-  if (ms_workers_limit() > 1) {
-    return;
-  }
-  const uint32_t self = ms_sched()->isolate;
-  uint64_t id = 0;
-  void *work = NULL;
-  while (ms_queue_steal(self, 0, -1, &id, &work)) {
-    (void)run_own((MsPromise)id);
-  }
-}
-
-/* Whether work this isolate would take now is waiting (checked once the isolate is marked sleeping). */
-static bool work_pending(void) {
-  const uint32_t self = ms_sched()->isolate;
-  const int64_t now = ms_sched_now();
-  for (uint32_t other = 0; other < MS_MAX_ISOLATES; other++) {
-    const bool own = other == self;
-    if ((own || ms_isolate_live(other)) && ms_queue_length(other) != 0 &&
-      ms_queue_due(other, now, own ? ms_workers_own_beat() : MS_WORKER_BEAT_NS)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /* A promise event arrived by mail; takes `mail`. */
@@ -875,7 +780,7 @@ static void promise_mail(MsMail *mail) {
     return;
   }
   if (op == MS_MAIL_START) {
-    (void)run_taken(id, mail->p);
+    (void)promise_run_taken(id, mail->p);
     ms_free(mail);
     return;
   }
@@ -906,19 +811,36 @@ static void promise_mail(MsMail *mail) {
       promise_table.cold.ptr[row].runner = mail->from;
       promise_table.cold.ptr[row].runner_task = (MsTaskHandle)mail->c;
       if ((promise_table.hot.ptr[row].flags & FLAG_WANT_CANCEL) != 0) {
-        promise_request_cancel((size_t)row);
+        promise_table.hot.ptr[row].flags &= (uint16_t)~FLAG_WANT_CANCEL;
+        ms_isolate_want_cancel_add(-1);
+        promise_request_cancel(id);
       }
     }
   } else if (op == MAIL_ENDED) {
-    const MsFaultText message = {.bytes = mail->p, .length = mail->c};
-    work_ended(id, (MsGuardStatus)(mail->a >> 8 & 0xffu), message);
+    Taken *const taken = (Taken *)(void *)mail;
+    const ptrdiff_t row = promise_row_of(id);
+    if (row >= 0) {
+      if (taken->has_result) {
+        if (taken->small_result) {
+          complete_small((size_t)row, (const uint8_t *)taken->small, taken->desc, taken->failed);
+        } else {
+          complete((size_t)row, taken->block, taken->desc, taken->failed, 0);
+        }
+        taken->has_result = false;
+        taken->small_result = false;
+        taken->block = NULL;
+      }
+      const MsFaultText message = {.bytes = mail->p, .length = mail->c};
+      work_ended(id, (MsGuardStatus)(mail->a >> 8 & 0xffu), message);
+    } else {
+      taken_drop_result(taken);
+      ms_free(mail->p);
+    }
   }
   ms_free(mail);
 }
 
-static void drop_queued_work(void *work) { msrt_obj_drop((MsObj *)__builtin_assume_aligned(work, _Alignof(MsObj))); }
-
-/* Mail nobody will read: frees the result block or fault text it carries. Pipe credit no longer matters. */
+/* Mail nobody will read: frees the result block, Taken payload or fault text it carries. */
 static void discard_mail(MsMail *mail) {
   if (mail->kind != MS_MAIL_PROMISE) {
     return;
@@ -928,26 +850,11 @@ static void discard_mail(MsMail *mail) {
     ms_slot_drop_owned((const MsTypeDesc *)mail->q, mail->p);
     ms_free(mail->p);
   } else if (op == MAIL_ENDED) {
+    taken_drop_result((Taken *)(void *)mail);
     ms_free(mail->p);
+  } else if (op == MS_MAIL_START && mail->p != NULL) {
+    msrt_obj_drop((MsObj *)__builtin_assume_aligned(mail->p, _Alignof(MsObj)));
   }
-}
-
-void ms_promises_teardown(void) {
-  ms_queue_release(ms_sched()->isolate, drop_queued_work); /* work no thief took; stolen work belongs to the thief */
-  ms_groups_teardown();
-  ms_cancel_teardown();
-  for (size_t row = 0; row < promise_table.hot.len; row++) {
-    if (promise_table.hot.ptr[row].state != STATE_FREE) {
-      promise_release_result(row);
-      promise_release_started(&promise_table.cold.ptr[row]);
-      ms_fault_text_free(&promise_table.cold.ptr[row].report);
-    }
-  }
-  ms_free(promise_table.hot.ptr);
-  ms_free(promise_table.cold.ptr);
-  ms_free(promise_table.free_rows.ptr);
-  ms_free(promise_table.watches.ptr);
-  promise_table = (Table){0};
 }
 
 void ms_promise_hooks(MsSchedHooks *hooks) {
@@ -956,10 +863,10 @@ void ms_promise_hooks(MsSchedHooks *hooks) {
   hooks->timer_fire = promise_timer_fire;
   hooks->fd_ready = promise_fd_ready;
   hooks->mail = promise_mail;
-  hooks->idle = idle_work;
-  hooks->idle_over = idle_over;
-  hooks->start_queued = start_queued;
-  hooks->pending = work_pending;
+  hooks->idle = promise_idle_work;
+  hooks->idle_over = promise_idle_over;
+  hooks->start_queued = promise_start_queued;
+  hooks->pending = promise_work_pending;
   ms_group_hooks(hooks);
   hooks->teardown = ms_promises_teardown;
   hooks->discard_mail = discard_mail;

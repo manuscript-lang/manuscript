@@ -15,6 +15,7 @@ typedef struct Slot {
   alignas(MS_CACHE_LINE) _Atomic uint32_t state;
   _Atomic uint32_t load;           /* tasks the isolate runs, read by thieves picking a place */
   _Atomic uint32_t nudged;         /* woken by ms_isolate_wake_one and has not asked since */
+  _Atomic uint32_t want_cancel;    /* remote promises awaiting MAIL_STARTED to deliver a cancel */
   _Atomic(MsMail *) mail;          /* stack of mail, newest first; producers push, the owner swaps it out */
   MsWakeFn wake;                   /* written before `state` goes live, read-only after */
   void *wake_argument;
@@ -24,6 +25,7 @@ typedef struct Slot {
  * atomic, and `wake` is published by the release store of `state`. */
 static Slot slots[MS_MAX_ISOLATES];
 static _Atomic uint32_t live_count;
+static _Atomic uint32_t max_isolate; /* exclusive upper bound on any slot ever registered */
 static _Atomic uint32_t looking_count;
 /* The isolates counted in `looking_count`, one bit each: a wake for new work goes to one that is not looking. */
 static _Atomic uint64_t looking;
@@ -56,7 +58,14 @@ uint32_t ms_isolate_register(MsWakeFn wake, void *argument) {
     atomic_fetch_and(&looking, ~(UINT64_C(1) << i));
     atomic_store(&slots[i].load, 0);
     atomic_store(&slots[i].nudged, 0);
+    atomic_store(&slots[i].want_cancel, 0);
     atomic_store(&slots[i].mail, NULL);
+    /* Publish bound before SLOT_LIVE so readers looping up to ms_isolate_bound() see every live slot. */
+    uint32_t bound = atomic_load_explicit(&max_isolate, memory_order_relaxed);
+    while (bound < i + 1 &&
+           !atomic_compare_exchange_weak_explicit(&max_isolate, &bound, i + 1, memory_order_release,
+                                                  memory_order_relaxed)) {
+    }
     atomic_store_explicit(&slots[i].state, SLOT_LIVE, memory_order_release);
     atomic_fetch_add(&live_count, 1);
     self_index = i;
@@ -82,6 +91,7 @@ void ms_isolate_unregister(uint32_t index, void (*discard)(MsMail *mail)) {
     ms_free(mail);
     mail = next;
   }
+  atomic_store(&slots[index].want_cancel, 0);
   atomic_fetch_sub(&live_count, 1);
   if (self_index == index) {
     self_index = MS_NO_ISOLATE;
@@ -95,6 +105,11 @@ bool ms_isolate_live(uint32_t index) {
   return index < MS_MAX_ISOLATES && atomic_load_explicit(&slots[index].state, memory_order_acquire) == SLOT_LIVE;
 }
 
+uint32_t ms_isolate_bound(void) {
+  const uint32_t bound = atomic_load_explicit(&max_isolate, memory_order_acquire);
+  return bound <= MS_MAX_ISOLATES ? bound : MS_MAX_ISOLATES;
+}
+
 uint32_t ms_isolate_count(void) { return atomic_load(&live_count); }
 
 uint32_t ms_isolate_load(uint32_t index) { return index < MS_MAX_ISOLATES ? atomic_load(&slots[index].load) : 0; }
@@ -105,7 +120,7 @@ void ms_isolate_set_load(uint32_t load) {
   }
 }
 
-bool ms_isolate_post(uint32_t target, MsMail *mail) {
+static bool post_mail(uint32_t target, MsMail *mail, bool quiet) {
   if (!ms_isolate_live(target)) {
     return false;
   }
@@ -116,13 +131,31 @@ bool ms_isolate_post(uint32_t target, MsMail *mail) {
     mail->next = head;
   } while (!atomic_compare_exchange_weak_explicit(&slot->mail, &head, mail, memory_order_release,
                           memory_order_relaxed));
-  /* The sleeper sets its `asleep` bit, then looks at the mail; this side pushes, then looks at the bit: with
-   * sequentially consistent accesses one of the two sees the other. */
+  /* The sleeper sets its `asleep` bit (or increments `want_cancel`), then looks at the mail; this side pushes, then
+   * looks at the bit: with sequentially consistent accesses one of the two sees the other. */
   atomic_thread_fence(memory_order_seq_cst);
+  if (quiet && atomic_load_explicit(&slot->want_cancel, memory_order_relaxed) == 0) {
+    return true;
+  }
   if ((atomic_load(&asleep) >> target & 1) != 0 && slot->wake != NULL) {
     slot->wake(slot->wake_argument);
   }
   return true;
+}
+
+bool ms_isolate_post(uint32_t target, MsMail *mail) { return post_mail(target, mail, false); }
+
+bool ms_isolate_post_quiet(uint32_t target, MsMail *mail) { return post_mail(target, mail, true); }
+
+void ms_isolate_want_cancel_add(int32_t delta) {
+  if (self_index >= MS_MAX_ISOLATES) {
+    return;
+  }
+  if (delta > 0) {
+    atomic_fetch_add_explicit(&slots[self_index].want_cancel, (uint32_t)delta, memory_order_seq_cst);
+  } else if (delta < 0) {
+    atomic_fetch_sub_explicit(&slots[self_index].want_cancel, (uint32_t)(-delta), memory_order_seq_cst);
+  }
 }
 
 MsMail *ms_isolate_take(void) {
@@ -166,7 +199,8 @@ void ms_isolate_idle_leave(void) {
 
 uint64_t ms_isolate_resting(uint64_t *live) {
   *live = 0;
-  for (uint32_t i = 0; i < MS_MAX_ISOLATES; i++) {
+  const uint32_t bound = ms_isolate_bound();
+  for (uint32_t i = 0; i < bound; i++) {
     if (atomic_load(&slots[i].state) != SLOT_LIVE) {
       continue;
     }

@@ -367,23 +367,25 @@ void ms_http_engine_cancel(MsHttpResponse *response) {
   submit(CMD_CANCEL, response, NULL, NULL);
 }
 
-/* Submits a command and returns when the engine has finished it. A task on a scheduler thread parks on a token, so
- * its thread keeps running other tasks (a server handler on it) instead of blocking in the engine's wait. The park
- * is shielded: the engine still holds what the command names, so a cancel must not end the wait early. */
+/* Submits a command and returns when the engine has finished it. A running scheduler task parks on a token, so its
+ * thread keeps running other tasks (a server handler on it) instead of blocking in the engine's wait. Callers
+ * outside a running task (or on token exhaustion) fall back to a semaphore. The park is shielded and loops until
+ * posted so a stray wake never releases stack-owned `done` before the engine signals it. */
 static void submit_and_wait(CmdKind kind, MsHttpResponse *response, MsHttpClient *client) {
   Done done = {.token = 0};
-  const bool parks = ms_isolate_self() != MS_NO_ISOLATE;
-  if (parks) {
+  if (ms_sched_can_park()) {
     done.token = ms_token_new(MS_TOKEN_REMOTE);
-  } else {
+  }
+  if (done.token == 0) {
     (void)uv_sem_init(&done.sem, 0);
   }
   submit(kind, response, client, &done);
-  if (parks) {
+  if (done.token != 0) {
     uint64_t value = 0;
-    uint32_t result = MS_WAIT_CANCELLED;
+    uint32_t result = 0;
     ms_shield_enter();
-    (void)ms_token_park(done.token, -1, &value, &result);
+    while (ms_token_park(done.token, -1, &value, &result) == MS_TOKEN_OK && result != 0) {
+    }
     ms_shield_exit();
     (void)ms_token_free(done.token);
   } else {

@@ -237,6 +237,9 @@ int64_t ms_task_set_defer_deadline(int64_t at_ns);
 /* An opaque pointer the running task carries for the park hooks (the wait group it runs work for); returns the old. */
 void *ms_task_watch(void);
 void *ms_task_set_watch(void *watch);
+/* An opaque pointer the running task carries when executing stolen promise work (promise.c). */
+void *ms_task_taken(void);
+void ms_task_set_taken(void *taken);
 
 /* Whether no other task could run while the current one blocks its thread (see task.c). */
 bool ms_task_others_stalled(void);
@@ -270,6 +273,10 @@ void ms_task_publish_limit(void);
 
 /* Asks for the hooks' start_queued before this thread's next task switch. */
 void ms_sched_note_queued(void);
+/* Drains any queued mail for this isolate immediately (no-op if already draining). */
+void ms_sched_drain_mail(void);
+/* Whether the calling thread is running a scheduler task that may park on a token. */
+bool ms_sched_can_park(void);
 
 /* ---- wait words ---- */
 

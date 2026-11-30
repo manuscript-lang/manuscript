@@ -317,7 +317,10 @@ int64_t ms_promise_run_watched(MsPromise id, int64_t group, const MsPromise *ids
   if (watch.interrupted) {
     return MS_RUN_INTERRUPTED;
   }
-  return ran ? MS_RUN_RAN : MS_RUN_NOTHING;
+  if (ran) {
+    return MS_RUN_RAN;
+  }
+  return ms_promise_probe(id) != MS_PROMISE_PENDING ? MS_RUN_DONE : MS_RUN_NOTHING;
 }
 
 void ms_group_hooks(MsSchedHooks *hooks) {

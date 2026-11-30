@@ -74,6 +74,7 @@ typedef struct MsTask {
   int32_t wait_fd;
   MsNode wait_node; /* this task's waiter node on wait_fd */
   void *watch;            /* see ms_task_set_watch */
+  void *taken;            /* stolen promise record while this task runs it (promise.c), or NULL */
   int64_t defer_at;       /* deadline of the deferred promise this task runs, 0 when none */
   uint32_t started_head;  /* first promise this task started (row + 1), 0 for none */
   uint32_t segment; /* the segment the task runs on: 0 is the home slot, k is segments[k - 1] */
@@ -131,6 +132,7 @@ typedef struct MsSched {
   _Atomic uint8_t stop_request; /* a stop aimed at this scheduler, 0 when none; set from any thread */
   _Atomic(MsTaskHdr *) published_hdr; /* the running task's header, for a stop raised from another thread */
   bool starts_queued;           /* ms_sched_note_queued: the hooks' start_queued runs at the next switch */
+  bool draining_mail;           /* re-entrancy guard around ms_park_drain_mail */
 
   MsSlotList slots;       /* the handle table */
   MsIndexList free_slots; /* indices of free slots */

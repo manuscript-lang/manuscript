@@ -17,7 +17,7 @@
 enum { MS_GROUP_JOINED_ALL = 1, MS_GROUP_JOINED_PARTLY = 2 };
 
 /* Results of ms_promise_run_watched. */
-enum { MS_RUN_NOTHING = 0, MS_RUN_RAN = 1, MS_RUN_INTERRUPTED = 2 };
+enum { MS_RUN_NOTHING = 0, MS_RUN_RAN = 1, MS_RUN_INTERRUPTED = 2, MS_RUN_DONE = 3 };
 
 /* A new group; ids start at 1. */
 int64_t ms_group_new(void);
