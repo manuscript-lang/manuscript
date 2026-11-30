@@ -699,40 +699,6 @@ bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild
   return false;
 }
 
-/* `if var x = value` borrows the entry `place[key]?` or `map.get(key)` finds in place; any other place has no entry to lend. */
-static void note_if_var(Borrows *pass, const MsStmt *stmt) {
-  const MsExpr *cond = stmt->u.branch.cond;
-  MsExpr *left = NULL;
-  MsExpr *index = NULL;
-  const MsExpr *root = cond;
-  while (root->kind == MS_E_MEMBER || ms_expr_index(root, &left, &index)) {
-    root = root->kind == MS_E_MEMBER ? root->u.member.left : left;
-  }
-  uint32_t binding = 0;
-  if (cond->kind == MS_E_PROBE || root->kind != MS_E_NAME || !local_of(pass->facts, root->id, &binding) ||
-      cond->kind == MS_E_NAME) {
-    return; /* a name at its last use moves into the binding (checked with the moves) */
-  }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `");
-  ms_own_expr_text(&text, pass->program->names, cond);
-  ms_strbuild_append_text(&text, "` is not one; read the payload by testing `if value != null { ... }`, then use `var copy = x.clone()` for an independent "
-                                 "mutable copy, or write the changed value back");
-  ms_check_report(pass->program, pass->module, stmt->u.branch.binding->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
-}
-
-/* Whether `call` is a native that lends a collection of its receiver (`m.keys()`, `text.split(..)`): a function that
- * returns it would hand out something that only borrows. */
-bool ms_borrows_lends_collection(const Borrows *pass, const MsExpr *call) {
-  const MsCall *fact = ms_facts_call(pass->facts, call->id);
-  const MsExpr *callee = call->u.call.callee;
-  if (fact == NULL || callee->kind != MS_E_MEMBER || fact->callee.kind == MS_REF_METHOD || fact->callee.kind == MS_REF_FUNCTION) {
-    return false;
-  }
-  const MsSpan name = ms_names_span(pass->program->names, callee->u.member.name);
-  return ms_span_is_text(name, "keys") || ms_span_is_text(name, "values") || ms_span_is_text(name, "slice") ||
-         ms_span_is_text(name, "split") || ms_span_is_text(name, "lines") || ms_span_is_text(name, "chars");
-}
 
 static void note_return(Borrows *pass, const MsStmt *stmt) {
   if (stmt->u.expr == NULL) {
@@ -815,14 +781,38 @@ static void note_part_of_closing_temporary(Borrows *pass, const MsStmt *stmt) {
   ms_check_report(pass->program, pass->module, call->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
 
+/* The container an `if var` entry probe (`place[key]?` or `map.get(key)`) borrows in place, even for scalar elements. */
+static const MsExpr *probe_container(const Borrows *pass, const MsExpr *cond) {
+  MsExpr *left = NULL, *index = NULL;
+  if (cond->kind == MS_E_PROBE && ms_expr_index(cond->u.bin.left, &left, &index)) {
+    return left;
+  }
+  const MsCall *fact = cond->kind == MS_E_CALL ? ms_facts_call(pass->facts, cond->id) : NULL;
+  if (fact != NULL && fact->callee.kind == MS_REF_NATIVE && cond->u.call.callee->kind == MS_E_MEMBER && cond->u.call.args.len == 1) {
+    return cond->u.call.callee->u.member.left;
+  }
+  return NULL;
+}
+
 static void note_if_bind(Borrows *pass, const MsStmt *stmt) {
-  Source source = {0};
-  source_list_clear(&pass->extra);
-  if (stmt->u.branch.cond == NULL || !origin_of_arg(pass, stmt->u.branch.cond, &source)) {
+  const MsExpr *cond = stmt->u.branch.cond;
+  if (cond == NULL) {
     return;
   }
-  const bool alias = stmt->u.branch.cond->kind == MS_E_NAME && ms_facts_use(pass->facts, stmt->u.branch.cond->id) == MS_USE_MOVE;
-  push_pattern_borrows(pass, stmt->u.branch.binding, &source, stmt->u.branch.cond->end.offset, stmt->u.branch.is_mutable, alias);
+  Source source = {0};
+  source_list_clear(&pass->extra);
+  const MsExpr *probe = stmt->u.branch.is_mutable ? probe_container(pass, cond) : NULL;
+  if (!origin_of_arg(pass, cond, &source) && (probe == NULL || !origin_of_arg(pass, probe, &source))) {
+    return;
+  }
+  const bool alias = cond->kind == MS_E_NAME && ms_facts_use(pass->facts, cond->id) == MS_USE_MOVE;
+  push_pattern_borrows(pass, stmt->u.branch.binding, &source, cond->end.offset, stmt->u.branch.is_mutable, alias);
+  /* `if var` writes the entry back when the body exits, so the borrow stays live until the body ends. */
+  uint32_t binding = 0;
+  if (probe != NULL && stmt->u.branch.body.len != 0 && stmt->u.branch.binding != NULL &&
+      stmt->u.branch.binding->kind == MS_P_NAME && local_of(pass->facts, stmt->u.branch.binding->id, &binding)) {
+    use_list_push(&pass->uses, (Use){.binding = binding, .offset = body_end(pass, stmt->u.branch.body)});
+  }
 }
 
 static void note_match_borrows(Borrows *pass, const MsExpr *expr) {
@@ -855,7 +845,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   }
   if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL) {
     if (stmt->u.branch.is_mutable) {
-      note_if_var(pass, stmt);
+      ms_borrows_note_if_var(pass, stmt);
     }
     note_if_bind(pass, stmt);
   }
