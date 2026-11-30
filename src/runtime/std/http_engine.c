@@ -7,17 +7,27 @@
 #include <uv.h>
 
 #include "base/alloc.h"
+#include "runtime/core/isolate.h"
 #include "runtime/core/release.h"
+#include "runtime/core/task.h"
+#include "runtime/core/unwind.h"
 #include "runtime/std/http_client_abi.h"
 #include "runtime/std/http_client_internal.h"
 
 typedef enum CmdKind { CMD_START, CMD_RESUME, CMD_CANCEL, CMD_CLOSE_CLIENT, CMD_FREE_CLIENT, CMD_STOP } CmdKind;
 
+/* What a caller waits on until the engine has finished a command: a scheduler token when the caller runs on a
+ * scheduler thread (its task parks and the thread runs the others meanwhile), else a semaphore. */
+typedef struct Done {
+  uv_sem_t sem;
+  uint64_t token; /* 0: wait on `sem` */
+} Done;
+
 typedef struct Cmd {
   CmdKind kind;
   MsHttpResponse *response;
   MsHttpClient *client;
-  uv_sem_t *done; /* posted once the command, and every handle it closed, is finished; NULL for none */
+  Done *done; /* posted once the command, and every handle it closed, is finished; NULL for none */
   struct Cmd *next;
 } Cmd;
 
@@ -247,20 +257,29 @@ static void run(Cmd *cmd) {
  * after every handle that work closed, and only then wakes the callers waiting on a command. */
 typedef struct Fence {
   uv_timer_t timer;
-  uv_sem_t **waiters;
+  Done **waiters;
   size_t count;
 } Fence;
+
+static void done_signal(Done *done) {
+  const uint64_t token = done->token; /* the waiter may free `done` as soon as it is woken */
+  if (token != 0) {
+    ms_token_post_remote(token, 0);
+  } else {
+    uv_sem_post(&done->sem);
+  }
+}
 
 static void on_fence_closed(uv_handle_t *handle) {
   Fence *fence = (Fence *)handle;
   for (size_t i = 0; i < fence->count; i++) {
-    uv_sem_post(fence->waiters[i]);
+    done_signal(fence->waiters[i]);
   }
   ms_free(fence->waiters);
   ms_free(fence);
 }
 
-static void fence_add(Fence **fence, uv_sem_t *done) {
+static void fence_add(Fence **fence, Done *done) {
   if (*fence == NULL) {
     *fence = ms_alloc_zeroed(sizeof **fence);
     uv_timer_init(&engine.loop, &(*fence)->timer);
@@ -310,7 +329,7 @@ static void engine_init(void) {
   (void)uv_thread_create(&engine.thread, engine_main, NULL);
 }
 
-static void submit(CmdKind kind, MsHttpResponse *response, MsHttpClient *client, uv_sem_t *done) {
+static void submit(CmdKind kind, MsHttpResponse *response, MsHttpClient *client, Done *done) {
   uv_once(&engine.once, engine_init);
   Cmd *cmd = ms_alloc_zeroed(sizeof *cmd);
   cmd->kind = kind;
@@ -348,14 +367,34 @@ void ms_http_engine_cancel(MsHttpResponse *response) {
   submit(CMD_CANCEL, response, NULL, NULL);
 }
 
+/* Submits a command and returns when the engine has finished it. A task on a scheduler thread parks on a token, so
+ * its thread keeps running other tasks (a server handler on it) instead of blocking in the engine's wait. The park
+ * is shielded: the engine still holds what the command names, so a cancel must not end the wait early. */
+static void submit_and_wait(CmdKind kind, MsHttpResponse *response, MsHttpClient *client) {
+  Done done = {.token = 0};
+  const bool parks = ms_isolate_self() != MS_NO_ISOLATE;
+  if (parks) {
+    done.token = ms_token_new(MS_TOKEN_REMOTE);
+  } else {
+    (void)uv_sem_init(&done.sem, 0);
+  }
+  submit(kind, response, client, &done);
+  if (parks) {
+    uint64_t value = 0;
+    uint32_t result = MS_WAIT_CANCELLED;
+    ms_shield_enter();
+    (void)ms_token_park(done.token, -1, &value, &result);
+    ms_shield_exit();
+    (void)ms_token_free(done.token);
+  } else {
+    uv_sem_wait(&done.sem);
+    uv_sem_destroy(&done.sem);
+  }
+}
+
 void ms_http_engine_cancel_and_wait(MsHttpResponse *response) {
-  uv_once(&engine.once, engine_init);
-  uv_sem_t done;
-  (void)uv_sem_init(&done, 0);
   hold(response);
-  submit(CMD_CANCEL, response, NULL, &done);
-  uv_sem_wait(&done);
-  uv_sem_destroy(&done);
+  submit_and_wait(CMD_CANCEL, response, NULL);
 }
 
 void ms_http_engine_close_client(MsHttpClient *client) {
@@ -370,11 +409,7 @@ void ms_http_engine_free_client(MsHttpClient *client) {
     return;
   }
   /* Wait until the engine has freed it, so what a request left behind is gone when the call returns. */
-  uv_sem_t done;
-  (void)uv_sem_init(&done, 0);
-  submit(CMD_FREE_CLIENT, NULL, client, &done);
-  uv_sem_wait(&done);
-  uv_sem_destroy(&done);
+  submit_and_wait(CMD_FREE_CLIENT, NULL, client);
 }
 
 void ms_http_engine_release_all(void) {
