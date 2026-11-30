@@ -692,8 +692,16 @@ static MirValue lower_binary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     }
   }
   MirValue left = fn_expr(fn, expr->u.bin.left, LW_BORROW);
+  if (left == MIR_NONE) {
+    return MIR_NONE;
+  }
+  if (expr->op == MS_B_ADD && mir_b_ty(&fn->b, left) == MIR_STR && expr->u.bin.right->kind == MS_E_TEXT &&
+      (expr->u.bin.right->u.text.len > 1 ||
+       (expr->u.bin.right->u.text.len == 1 && expr->u.bin.right->u.text.ptr[0].expr != NULL))) {
+    return fn_text_append(fn, left, expr->u.bin.right);
+  }
   MirValue right = fn_expr(fn, expr->u.bin.right, LW_BORROW);
-  if (left == MIR_NONE || right == MIR_NONE) {
+  if (right == MIR_NONE) {
     return MIR_NONE;
   }
   if (expr->op == MS_B_EQ || expr->op == MS_B_NE) {
