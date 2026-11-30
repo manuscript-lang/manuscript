@@ -317,8 +317,10 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
     return; /* the field of a call's result leaves the temporary */
   }
   const MsTy ty = ms_facts_type(pass->facts, value->id);
-  if (ty == MS_TY_NONE || !(ms_ty_kind(&pass->program->types, ty) == MS_TY_VARIABLE ? variable_may_own(pass, ty) : copy_is_written(pass, ty))) {
-    return;
+  if (ty == MS_TY_NONE || !(ms_ty_kind(&pass->program->types, ty) == MS_TY_VARIABLE ? variable_may_own(pass, ty) : copy_is_written(pass, ty)) ||
+      (ms_ty_has_variable(&pass->program->types, ty) && !ms_binding_list_contains(&pass->plainparams, binding) &&
+       !ms_binding_list_contains(&pass->borrowed, binding))) {
+    return; /* a variable may stand for a resource, whose field an owner hands on; a borrowed root never owns it */
   }
   const bool looks = value->kind == MS_E_MEMBER && ms_own_look_member(pass->program, pass->facts, value);
   const bool leaves = !element && !looks && value->kind == MS_E_MEMBER && root == value->u.member.left &&
