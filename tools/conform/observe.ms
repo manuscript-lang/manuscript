@@ -466,7 +466,9 @@ fn test_phase(ms String, fx Fixture, work, build_type String) JsonValue {
 export fn observe(ms String, fx Fixture, build_type String) JsonValue {
 	scratch := temporary("ms-conform-").get()
 	void create_directory(f"{scratch.path()}/w").get()
-	// ms prints the resolved path (macOS temporary directories sit behind /var -> /private/var), so <DIR> must name that.
+
+	// ms prints the resolved path (macOS temporary directories sit behind /var ->
+	// /private/var), so <DIR> must name that.
 	work := canonicalize(f"{scratch.path()}/w").get()
 	materialize(fx, work.clone())
 	if fx.phase == "parse" { return parse_phase(ms, fx, work.clone()) }

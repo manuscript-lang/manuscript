@@ -164,9 +164,10 @@ fn matches(fx Fixture, observed JsonValue) Bool {
 fn matched(ms String, group List[Fixture], build_type String) List[String] {
 	scratch := temporary("ms-conform-").get()
 	void create_directory(f"{scratch.path()}/w").get()
-	// ms prints the resolved path (macOS temporary directories sit behind /var -> /private/var), so <DIR> must name that.
-	work := canonicalize(f"{scratch.path()}/w").get()
 
+	// ms prints the resolved path (macOS temporary directories sit behind /var ->
+	// /private/var), so <DIR> must name that.
+	work := canonicalize(f"{scratch.path()}/w").get()
 	var args = ["test"]
 
 	for fx in group {

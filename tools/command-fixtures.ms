@@ -101,7 +101,9 @@ type Outcome {
 fn execute(ms, case_dir String) Outcome {
 	scratch := temporary("ms-cmd-").get()
 	void create_directory(f"{scratch.path()}/work").get()
-	// ms prints the resolved path (macOS temporary directories sit behind /var -> /private/var), so <DIR> must name that.
+
+	// ms prints the resolved path (macOS temporary directories sit behind /var ->
+	// /private/var), so <DIR> must name that.
 	work := canonicalize(f"{scratch.path()}/work").get()
 	if access(f"{case_dir}/input", 0).is_ok() {
 		copy(
