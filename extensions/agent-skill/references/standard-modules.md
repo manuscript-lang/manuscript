@@ -60,7 +60,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/io/forward.ms`: forward
 - `@std/io/io.ms`: DescriptorSink, DescriptorSource, Pipe, ReadStream, Sink, Source, StdStream, Transform, WriteStream, pipe, redirect_to_null, stderr, stderr_bytes, stdin, stdout, stdout_bytes, through
 - `@std/io/steps.ms`: filter, lines, map, take
-- `@std/io/streams.ms`: collect, copy, fold, from_bytes, from_list, read_all
+- `@std/io/streams.ms`: buffered_reader, buffered_writer, collect, copy, fold, from_bytes, from_list, read_all
 - `@std/log.ms`: LogLevel, Logger, LoggerOptions, Transport, create, file_transport, handle_transport, rotating_file_transport, stdout_transport
 - `@std/math/big.ms`: BigFloat, BigRat, big_float_of_big_int, big_float_of_float, big_float_of_int, big_float_of_rat, max_big_float_precision, parse_big_float, parse_rat, rat, rat_of_big_int, rat_of_binary, rat_of_float, rat_of_int
 - `@std/math/complex.ms`: Complex, PolarParts, complex_polar, imaginary_unit

@@ -51,7 +51,7 @@ archive      ArchiveEntry +11
 forward      forward
 io           DescriptorSink +16
 steps        filter, lines, map, take
-streams      collect, copy, fold +3
+streams      buffered_reader +7
 log          LogLevel, Logger +7
 big          BigFloat, BigRat +12
 complex      Complex, PolarParts +2

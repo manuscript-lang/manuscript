@@ -1,13 +1,17 @@
+// ms: allow_effect std.clock.read
+
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
+	join_errors from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 
 	msrt_task_read_whole from "@std/internal/promises.ms",
 )
 
 // Builds streams from values and drains them into values: `from_list`, `from_bytes`,
-// `fold`, `collect`, `read_all` and `copy`. Steps between them are in
-// `@std/io/steps.ms`; handing a stream to another thread is `@std/io/forward.ms`.
+// `buffered_reader`, `buffered_writer`, `fold`, `collect`, `read_all` and `copy`.
+// Steps between them are in `@std/io/steps.ms`; handing a stream to another thread is
+// `@std/io/forward.ms`.
 
 // Internal: the items of a list, in order. The list belongs to the stream and is held
 // last item first, so `pop` moves the next one out.
@@ -150,4 +154,159 @@ export fn copy[T](move input ReadStream[T], move output WriteStream[T]) Int! {
 
 	sink.flush()?
 	return ok(count)
+}
+
+// Internal: batches small byte writes into a `BytesBuilder` before forwarding them.
+type BufferedSink {
+	output WriteStream[Bytes]
+	buffer BytesBuilder
+	buffered, limit Int
+}
+
+fn var BufferedSink.write(move value Bytes) Void! {
+	if self.limit < 1 {
+		return error(Error("I/O: buffer size must be positive", kind: "EINVAL"))
+	}
+	if value.is_empty() { return ok() }
+	if self.buffered == 0 and value.length() >= self.limit {
+		return self.output.write(value)
+	}
+
+	if self.buffered > 0 and self.buffered + value.length() >= self.limit {
+		chunk := self.buffer.drain()
+		self.buffered = 0
+		self.output.write(chunk)?
+		if value.length() >= self.limit {
+			return self.output.write(value)
+		}
+	}
+
+	self.buffer.append_bytes(value)
+	self.buffered += value.length()
+}
+
+fn var BufferedSink.flush() Void! {
+	if self.limit < 1 {
+		return error(Error("I/O: buffer size must be positive", kind: "EINVAL"))
+	}
+
+	if self.buffered > 0 {
+		chunk := self.buffer.drain()
+		self.buffered = 0
+		self.output.write(chunk)?
+	}
+
+	return self.output.flush()
+}
+
+fn move BufferedSink.close() Void! {
+	var drain_error Error? = null
+
+	if self.buffered > 0 {
+		written := self.output.write(self.buffer.build())
+
+		if written.is_error() {
+			drain_error = written.err().clone()
+		} else {
+			flushed := self.output.flush()
+			if flushed.is_error() {
+				drain_error = flushed.err().clone()
+			}
+		}
+	}
+
+	closed := self.output.close()
+	first := drain_error
+
+	if first != null {
+		if closed.is_error() {
+			combined := join_errors([first.clone(), closed.err().clone()])
+			if combined != null { return error(combined) }
+		}
+
+		return error(first)
+	}
+
+	return closed
+}
+
+// Wraps `output` so small byte writes are batched into chunks of roughly
+// `buffer_bytes` before calling the underlying sink. Writes at least `buffer_bytes`
+// long pass through without extra copying once any pending bytes are flushed; `flush`
+// and `close` drain pending bytes. A `buffer_bytes` below 1 fails on the first write
+// or flush with `EINVAL`.
+export fn buffered_writer(
+	move output WriteStream[Bytes],
+	buffer_bytes Int = 65536,
+) WriteStream[Bytes] {
+	return WriteStream[Bytes](
+		BufferedSink(
+			output: output,
+			buffer: BytesBuilder(),
+			buffered: 0,
+			limit: buffer_bytes,
+		)
+	)
+}
+
+// Internal: coalesces small incoming byte chunks up to `chunk` bytes.
+type BufferedSource {
+	input ReadStream[Bytes]
+	buffer BytesBuilder
+	buffered, chunk Int
+	done Bool
+}
+
+fn var BufferedSource.next() Bytes?! {
+	if self.chunk < 1 {
+		return error(Error("I/O: chunk size must be positive", kind: "EINVAL"))
+	}
+	if self.done { return ok(null) }
+
+	while self.buffered < self.chunk {
+		piece := self.input.next()?
+
+		if piece == null {
+			self.done = true
+			if self.buffered == 0 { return ok(null) }
+
+			out := self.buffer.drain()
+			self.buffered = 0
+			return ok(out)
+		}
+
+		if self.buffered == 0 and piece.length() >= self.chunk {
+			return ok(piece)
+		}
+
+		self.buffer.append_bytes(piece)
+		self.buffered += piece.length()
+	}
+
+	out := self.buffer.drain()
+	self.buffered = 0
+	return ok(out)
+}
+
+fn move BufferedSource.close() Void! {
+	return self.input.close()
+}
+
+// Wraps `input` so small incoming chunks are coalesced into chunks of at least
+// `chunk_bytes` bytes (or whatever remains at end of stream). Incoming chunks already
+// at least `chunk_bytes` long pass through without extra copying. A `chunk_bytes`
+// below 1 fails on the first read with `EINVAL`.
+export fn buffered_reader(
+	move input ReadStream[Bytes],
+	chunk_bytes Int = 65536,
+) ReadStream[Bytes] {
+	return ReadStream[Bytes](
+		BufferedSource(
+			input: input,
+			buffer: BytesBuilder(),
+			buffered: 0,
+			chunk: chunk_bytes,
+			done: false,
+		)
+	)
 }
