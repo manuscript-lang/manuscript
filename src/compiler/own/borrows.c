@@ -40,6 +40,8 @@ static bool origin_of_arg(Borrows *pass, const MsExpr *arg, Source *out) {
     MsExpr *index = NULL;
     if (at->kind == MS_E_MEMBER) {
       at = at->u.member.left;
+    } else if (at->kind == MS_E_PROBE) {
+      at = at->u.bin.left;
     } else if (ms_expr_index(at, &left, &index)) {
       at = left; /* an element read in place borrows the collection it sits in */
     } else {
