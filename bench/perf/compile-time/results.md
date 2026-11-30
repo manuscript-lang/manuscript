@@ -18,3 +18,14 @@ Every edit costs a cold build. Per phase (`MS_TIMINGS=1`, second run): Debug 2.3
 ## 2026-11-16, checker speedups (`claude/checker-speed`)
 
 `ms check` on the same generated project, 4 cores, callgrind instructions (one run) and median of seven wall runs: 11.7 B and 2.05 s on `3d8676894`; 5.1 B and 1.55 s after. Causes: borrow arrays indexed by the program-wide binding uid, a scan over every method per structural-property question, `Info` clones in the effect scan, two copies of every declaration in inherent-impl desugaring, and `closeable` per binding.
+
+## Caller size cap in the inliner (2026-11-30)
+
+Base `0a28fa2a`, 4-core Linux VM, release `ms`, cold builds, workload `compile_time_project.ms` `40 25 10` (122k lines). Same program output (15523342).
+
+| Step | before | after |
+| --- | --- | --- |
+| `ms build --build-type Debug` | 10.3, 11.7, 11.6 s | 4.0, 4.6, 4.8 s |
+| `ms build` (Release, LLVM) | 34.0 s | 18.1 s |
+
+Before, the optimized `main` held 57k MIR instructions (all 1,000 once-called callees inlined) and compiled alone on one Cranelift worker while the others idled. Cap sweep (Debug, one run each): 10k 3.7 s, 20k 4.0 s, 40k 4.3 s, 80k 5.6 s, 200k 10.6 s. Optimized MIR with and without the cap is byte-identical for 127 of 128 programs under `bench/`, `examples/` and `tools/` (the exception is the `copy_report` tool's `main`) and for 508 of 511 programs under `tests/` and `src/stdlib/`.

@@ -14,3 +14,7 @@
 After the split, Release `ms test` time follows the LLVM input size, not the thread count (O2 against O3 and llc flags change nothing). Test bodies dominated it: each inlined `expect_equal` copied its failure path (about 350 IR lines per call), so a 534-line fixture produced 22 MB. A `test` block runs once, so lowering sets `MirFunc.runs_once` on it (not on `bench`) and the inliner uses the Debug threshold for call sites in it. Router test Release 5.4 s to 3.0 s, `json` 1.64 to 1.19 s, `fs` 2.17 to 1.07 s, Debug unchanged (Rust, Release: 3.07 s).
 
 Module size: 64 KiB of function text per module (`UNIT_BYTES`), measured on 4 cores: `ms build` of `bench/perf/suite/jsonrt` Release 0.36 s to 0.22 s (Rust 0.25 s), Debug 0.28 s to 0.175 s; 32 KiB gained nothing more, and 256 KiB left such programs as one module.
+
+## One function is one thread: inlining caps caller size
+
+Modules split functions across threads, but one function still compiles on one thread, and register allocation in both back ends is superlinear in its size. The inliner stops growing a caller at `OPT_INLINE_CALLER_MAX` (20,000 MIR instructions, `src/compiler/opt/opt_inline.h`). Before the cap, the 122k-line generated project's `main` took in its 1,000 once-called callees (57k instructions after cleanup) and Cranelift spent about 6 of the Debug build's 10 s on it alone. The cap changes no optimized MIR among the perf suite's programs; it binds only on `main`-like functions (the `copy_report` tool's 50k-instruction `main`, a few HTTP fixtures' `run`).
