@@ -237,21 +237,22 @@ static void note_kept_captures(Borrows *pass, const MsStmt *stmt) {
   const MsExpr *value = stmt->u.bind.value;
   const MsPattern *pattern = stmt->u.bind.pattern;
   uint32_t binding = 0;
-  while (value != NULL && value->kind == MS_E_UNARY && value->op == MS_U_TRY) {
-    value = value->u.bin.left;
-  }
-  if (value == NULL || (value->kind != MS_E_CALL && value->kind != MS_E_LAMBDA) || pattern == NULL || pattern->kind != MS_P_NAME ||
-      !local_of(pass->facts, pattern->id, &binding)) {
+  while (value != NULL && value->kind == MS_E_UNARY && value->op == MS_U_TRY) { value = value->u.bin.left; }
+  if (value != NULL && pattern != NULL && pattern->kind == MS_P_NAME && local_of(pass->facts, pattern->id, &binding) &&
+      ms_borrows_mutating_method(pass, value)) {
+    local_list_push(&pass->closures, (Local){.binding = binding, .lambda = value});
+    uint32_t root = 0;
+    if (value->u.member.left->kind == MS_E_NAME && local_of(pass->facts, value->u.member.left->id, &root)) {
+      change_list_push(&pass->changes, (Change){.root = root, .pos = value->u.member.left->pos, .end = value->u.member.left->end.offset, .at = value->pos, .lambda = value});
+    }
     return;
   }
+  if (value == NULL || (value->kind != MS_E_CALL && value->kind != MS_E_LAMBDA) || pattern == NULL || pattern->kind != MS_P_NAME ||
+      !local_of(pass->facts, pattern->id, &binding)) { return; }
   LambdaList closures = {0};
   const bool local = value->kind == MS_E_LAMBDA && ms_facts_use(pass->facts, value->id) == MS_USE_BORROW;
-  if (local) {
-    local_list_push(&pass->closures, (Local){.binding = binding, .lambda = value});
-    lambda_list_push(&closures, value);
-  } else {
-    kept_closures(pass, value, &closures);
-  }
+  if (local) { local_list_push(&pass->closures, (Local){.binding = binding, .lambda = value}); lambda_list_push(&closures, value); }
+  else { kept_closures(pass, value, &closures); }
   for (size_t index = 0; index < closures.len; index++) {
     Captured scan = {.pass = pass, .captures = ms_bind_captures(pass->facts, closures.ptr[index]), .stmt = stmt,
                      .binding = binding, .at = pattern->pos, .after = stmt->u.bind.value->end.offset, .local = local};
@@ -911,6 +912,11 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     /* A function value is in use until its call returns: a change its arguments make still runs under the borrow. */
     use_list_push(&pass->uses, (Use){.binding = binding, .offset = expr->end.offset});
     note_closure_call(pass, binding, expr->u.call.callee->pos);
+  }
+  for (uint32_t at = 0; fact != NULL && at < expr->u.call.args.len; at++) {
+    const MsExpr *v = expr->u.call.args.ptr[at].value;
+    if (v->kind == MS_E_NAME && local_of(pass->facts, v->id, &binding)) { note_closure_call(pass, binding, v->pos); }
+    else if (ms_borrows_mutating_method(pass, v)) { note_change(pass, v->u.member.left, false, false); }
   }
   for (uint32_t index = 0; fact != NULL && index < fact->arg_count; index++) {
     const MsCallArg *arg = &fact->args[index];
