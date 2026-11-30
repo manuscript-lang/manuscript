@@ -90,6 +90,13 @@ typedef struct MsWsError {
 
 typedef enum MsWsFrameStage { MS_WS_STAGE_HEADER, MS_WS_STAGE_PAYLOAD } MsWsFrameStage;
 
+/* Where the data message being read stands. */
+typedef enum MsWsMessagePhase {
+  MS_WS_MESSAGE_NONE,   /* between messages */
+  MS_WS_MESSAGE_MORE,   /* a frame without FIN was accepted: a continuation must follow */
+  MS_WS_MESSAGE_FINAL,  /* the frame with FIN was accepted; its payload is still arriving */
+} MsWsMessagePhase;
+
 typedef struct MsWsDecoder {
   bool server; /* frames must be masked for a server and unmasked for a client */
   bool deflate;
@@ -104,8 +111,7 @@ typedef struct MsWsDecoder {
   uint64_t remaining; /* payload bytes of the frame still to come */
   size_t mask_pos;
   MsBytes control;  /* the control frame payload being collected */
-  bool fragmenting; /* a data message is split and not yet finished */
-  bool in_body;     /* the first frame of the current message was accepted */
+  MsWsMessagePhase message_phase;
   uint8_t kind;
   bool compressed;
   uint64_t wire_len;

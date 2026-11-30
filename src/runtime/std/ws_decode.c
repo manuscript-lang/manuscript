@@ -31,7 +31,7 @@ void ms_ws_decoder_push(MsWsDecoder *decoder, MsSpan bytes) {
 }
 
 bool ms_ws_decoder_in_message(const MsWsDecoder *decoder) {
-  return decoder->in_body;
+  return decoder->message_phase != MS_WS_MESSAGE_NONE;
 }
 
 void ms_ws_error_release(MsWsError *error) {
@@ -40,7 +40,7 @@ void ms_ws_error_release(MsWsError *error) {
 
 static Step fail_protocol(const MsWsDecoder *decoder, MsStrBuild *text, MsWsError *error) {
   *error =
-      (MsWsError){.kind = MS_WS_ERR_PROTOCOL, .text = ms_strbuild_finish(text), .body = decoder->in_body};
+      (MsWsError){.kind = MS_WS_ERR_PROTOCOL, .text = ms_strbuild_finish(text), .body = decoder->message_phase != MS_WS_MESSAGE_NONE};
   ms_strbuild_free(text);
   return STEP_ERROR;
 }
@@ -52,7 +52,7 @@ static Step fail_text(const MsWsDecoder *decoder, const char *text, MsWsError *e
 }
 
 static Step fail_limit(const MsWsDecoder *decoder, MsWsError *error) {
-  *error = (MsWsError){.kind = MS_WS_ERR_LIMIT, .reply_close = true, .body = decoder->in_body};
+  *error = (MsWsError){.kind = MS_WS_ERR_LIMIT, .reply_close = true, .body = decoder->message_phase != MS_WS_MESSAGE_NONE};
   return STEP_ERROR;
 }
 
@@ -78,11 +78,11 @@ static void check_opcode(const MsWsDecoder *decoder, uint8_t b0, uint8_t b1, MsS
       note_reason(reasons, "FIN not set on control");
     }
   } else if (opcode == MS_WS_OP_TEXT || opcode == MS_WS_OP_BINARY) {
-    if (decoder->fragmenting) {
+    if (decoder->message_phase == MS_WS_MESSAGE_MORE) {
       note_reason(reasons, "data before FIN");
     }
   } else if (opcode == MS_WS_OP_CONTINUATION) {
-    if (!decoder->fragmenting) {
+    if (decoder->message_phase != MS_WS_MESSAGE_MORE) {
       note_reason(reasons, "continuation after FIN");
     }
   } else {
@@ -127,7 +127,6 @@ static Step accept_data_header(MsWsDecoder *decoder, uint8_t opcode, uint64_t le
     decoder->kind = opcode;
     decoder->compressed = compressed;
     decoder->message.len = 0;
-    decoder->in_body = true;
   }
   return STEP_AGAIN;
 }
@@ -177,7 +176,7 @@ static Step header(MsWsDecoder *decoder, MsWsError *error) {
     return STEP_ERROR;
   }
   if (opcode == MS_WS_OP_TEXT || opcode == MS_WS_OP_BINARY || opcode == MS_WS_OP_CONTINUATION) {
-    decoder->fragmenting = (b0 & 0x80) == 0;
+    decoder->message_phase = (b0 & 0x80) == 0 ? MS_WS_MESSAGE_MORE : MS_WS_MESSAGE_FINAL;
   }
   decoder->opcode = opcode;
   decoder->fin = (b0 & 0x80) != 0;
@@ -228,7 +227,7 @@ static Step control_event(MsWsDecoder *decoder, MsWsEvent *event, MsWsError *err
 }
 
 static Step finish_message(MsWsDecoder *decoder, MsWsEvent *event, MsWsError *error) {
-  decoder->in_body = false;
+  decoder->message_phase = MS_WS_MESSAGE_NONE;
   MsBytes data = decoder->message;
   decoder->message = (MsBytes){0};
   if (decoder->compressed) {
