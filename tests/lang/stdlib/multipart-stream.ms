@@ -15,8 +15,7 @@ import (
 // Hands out the chunks in order, then ends.
 type Chunks {
 	data Bytes
-	size Int
-	at Int
+	size, at Int
 }
 
 fn var Chunks.next() Bytes?! {
@@ -69,7 +68,7 @@ fn sample() Bytes {
 			form_part("empty", "".to_bytes()),
 		],
 		"XyZ",
-	)
+	).get()
 }
 
 test "parts match parse_multipart under every chunk size" {
@@ -91,7 +90,7 @@ test "a body without the closing delimiter is InvalidData" {
 }
 
 test "the part budget reports LimitExceeded" {
-	big := encode_multipart([form_part("f", "x".repeat(500).to_bytes())], "XyZ")
+	big := encode_multipart([form_part("f", "x".repeat(500).to_bytes())], "XyZ").get()
 	outcome := read_parts(big.clone(), 64, 100)
 	expect_equal(outcome.err().kind, "EOVERFLOW")?
 	expect_equal((read_parts(big, 64, 1000)?).length(), 1)?
@@ -165,7 +164,7 @@ test "padded multipart sections retain exact raw budget boundary" {
 }
 
 // Replaces the byte at `at` with `value`.
-fn with_byte(data Bytes, at Int, value Int) Bytes {
+fn with_byte(data Bytes, at, value Int) Bytes {
 	var out = BytesBuilder()
 	out.append_bytes(data.slice(0, at).get_or("".to_bytes()))
 	out.append(value.to_uint8() or 0)
@@ -246,7 +245,7 @@ test "fragmented multipart bodies keep binary bytes and delimiter prefixes" {
 			form_part("end", "tail".to_bytes()),
 		],
 		"XyZ",
-	)
+	).get()
 
 	for size in [1, 2, 5, 7, 64, 1024] {
 		var parts = multipart_parts(from_list(empty_chunks(body, size)), "XyZ", null)

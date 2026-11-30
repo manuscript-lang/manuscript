@@ -709,18 +709,36 @@ export fn multipart_parts(
 }
 
 // Encodes parts as a multipart body closed with the final delimiter. Each part's
-// headers are written as given, then a blank line and the data.
-export fn encode_multipart(parts List[Part], boundary String) Bytes {
+// headers are written as given, then a blank line and the data. A boundary, header name
+// or header value holding CR, LF or NUL would start a new line in the body, so it
+// returns
+// `EINVAL` instead.
+export fn encode_multipart(parts List[Part], boundary String) Bytes! {
+	if has_line_break(boundary) { return error(invalid_multipart()) }
+
 	var out = BytesBuilder()
 
 	for part in parts {
+		for field in part.headers.fields {
+			if has_line_break(field.name) or has_line_break(field.value) {
+				return error(invalid_multipart())
+			}
+		}
 		out.append_bytes(f"--{boundary}\r\n{part.headers.to_string()}\r\n".view_bytes())
 		out.append_bytes(part.data)
 		out.append_bytes("\r\n".view_bytes())
 	}
 
 	out.append_bytes(f"--{boundary}--\r\n".view_bytes())
-	return out.build()
+	return ok(out.build())
+}
+
+fn has_line_break(text String) Bool {
+	return text.contains("\r") or text.contains("\n") or text.contains("\u{0}")
+}
+
+fn invalid_multipart() Error {
+	return Error("MIME: invalid multipart header or boundary", kind: "EINVAL")
 }
 
 // Builds a form-data part for a field; pass `filename` to mark an upload.

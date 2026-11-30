@@ -36,7 +36,7 @@ fn body(size Int, count Int = 1) Bytes {
 	for unused in 0..count {
 		parts.append(form_part("field", payload.clone()))
 	}
-	return encode_multipart(parts, "XyZ")
+	return encode_multipart(parts, "XyZ").get()
 }
 
 type BenchData {
