@@ -30,6 +30,7 @@ void ms_property_memo_free(MsPropertyMemo *memo) {
   ms_held_list_free(&memo->held);
   ms_free(memo->shapes);
   ms_ty_list_free(&memo->shared_sets);
+  ms_word_list_free(&memo->std_types);
 }
 
 /* ---- the parts of a type ---- */

@@ -24,14 +24,7 @@ const MsCall *fn_find_call(const MsFacts *facts, MsNode node) {
 
 /* The symbol a function reference names: the symbol declared by that node of that module. */
 MsSymbolId fn_symbol_at(const Lower *cx, MsNodeRef decl) {
-  const MsSymbolList *symbols = &cx->program->symbols;
-  for (MsSymbolId id = 1; id < symbols->len; id++) {
-    const MsSymbol *symbol = &symbols->ptr[id];
-    if (symbol->module == decl.module && symbol->decl != NULL && symbol->decl->id == decl.node) {
-      return id;
-    }
-  }
-  return 0;
+  return ms_check_decl_symbol(cx->program, decl.module, decl.node);
 }
 
 /* The expression a written argument names. */

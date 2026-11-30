@@ -220,7 +220,8 @@ void resolver_resolve_alias(Resolver *resolver, MsSymbol *symbol) {
 
 static void resolve_all_bounds(Resolver *resolver, uint32_t module) {
   MsCheckProgram *program = resolver->program;
-  for (MsSymbolId id = 1; id < program->symbols.len; id++) {
+  const MsSymbolId from = program->modules.ptr[module].symbols_from, to = program->modules.ptr[module].symbols_to;
+  for (MsSymbolId id = from; id < to; id++) {
     if (program->symbols.ptr[id].module != module) {
       continue;
     }
@@ -235,7 +236,9 @@ static void resolve_all_bounds(Resolver *resolver, uint32_t module) {
 void ms_check_signatures(MsCheckProgram *program, uint32_t module) {
   Resolver resolver;
   resolver_init(&resolver, program, module);
-  for (MsSymbolId id = 1; id < program->symbols.len; id++) {
+  /* Only the declare pass adds symbols, one module at a time, so a module's own are one range. */
+  const MsSymbolId from = program->modules.ptr[module].symbols_from, to = program->modules.ptr[module].symbols_to;
+  for (MsSymbolId id = from; id < to; id++) {
     if (program->symbols.ptr[id].module == module && program->symbols.ptr[id].decl->kind == MS_D_ALIAS) {
       resolver_resolve_alias(&resolver, &program->symbols.ptr[id]);
     }
@@ -249,14 +252,14 @@ void ms_check_signatures(MsCheckProgram *program, uint32_t module) {
   for (size_t round = 0; round < 8; round++) {
     uint64_t before = 0;
     uint64_t after = 0;
-    for (MsSymbolId id = 1; id < program->symbols.len; id++) {
+    for (MsSymbolId id = from; id < to; id++) {
       const MsSymbol *symbol = &program->symbols.ptr[id];
       for (uint32_t at = 0; symbol->module == module && at < symbol->var_count; at++) {
         before = before * 31 + ms_ty_variable(&program->types, program->symbol_vars.ptr[symbol->var_at + at])->default_ty;
       }
     }
     resolve_all_bounds(&resolver, module);
-    for (MsSymbolId id = 1; id < program->symbols.len; id++) {
+    for (MsSymbolId id = from; id < to; id++) {
       const MsSymbol *symbol = &program->symbols.ptr[id];
       for (uint32_t at = 0; symbol->module == module && at < symbol->var_count; at++) {
         after = after * 31 + ms_ty_variable(&program->types, program->symbol_vars.ptr[symbol->var_at + at])->default_ty;
@@ -270,7 +273,7 @@ void ms_check_signatures(MsCheckProgram *program, uint32_t module) {
   program->pending_defaults.len = pending_defaults; /* the settling rounds queue nothing to report */
   program->pending_bounds.len = pending_bounds;
   resolve_all_bounds(&resolver, module);
-  for (MsSymbolId id = 1; id < program->symbols.len; id++) {
+  for (MsSymbolId id = from; id < to; id++) {
     if (program->symbols.ptr[id].module == module) {
       resolve_symbol(&resolver, &program->symbols.ptr[id]);
     }

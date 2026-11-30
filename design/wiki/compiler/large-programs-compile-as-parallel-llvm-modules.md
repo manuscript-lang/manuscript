@@ -18,3 +18,5 @@ Module size: 64 KiB of function text per module (`UNIT_BYTES`), measured on 4 co
 ## One function is one thread: inlining caps caller size
 
 Modules split functions across threads, but one function still compiles on one thread, and register allocation in both back ends is superlinear in its size. The inliner stops growing a caller at `OPT_INLINE_CALLER_MAX` (20,000 MIR instructions, `src/compiler/opt/opt_inline.h`). Before the cap, the 122k-line generated project's `main` took in its 1,000 once-called callees (57k instructions after cleanup) and Cranelift spent about 6 of the Debug build's 10 s on it alone. The cap changes no optimized MIR among the perf suite's programs; it binds only on `main`-like functions (the `copy_report` tool's 50k-instruction `main`, a few HTTP fixtures' `run`).
+
+Rejected: not inlining calls that run once per program (entry, and functions only it calls, outside loops). Same compile win, but inlining a once-run call also carries facts into the callee: `suite/hashing`'s `crc32` lost the table length and ran +2.4% instructions.

@@ -58,8 +58,6 @@ void body_push_local(Body *body, MsLocal local) {
 static void body_free_locals(Body *body) {
   ms_local_list_free(&body->locals);
   ms_free(body->local_latest);
-  ms_free(body->decl_symbol);
-  body->decl_symbol = NULL;
   body->local_latest = NULL;
   body->nlocal_latest = 0;
 }
@@ -587,23 +585,10 @@ static void method_decl(Body *body, const MsMethod *method) {
   ms_ty_list_truncate(&body->resolver.types, mark);
 }
 
-/* The symbol of a declaration of this module (the first one made for it), found through a table by declaration node
- * that the first call builds: one pass over the symbols, not one per declaration. */
+/* The symbol of a declaration of this module (the first one made for it). */
 static const MsSymbol *symbol_of(Body *body, const MsDecl *decl) {
-  const MsCheckProgram *program = body->program;
-  const uint32_t nodes = program->modules.ptr[body->module].tree->node_count;
-  if (body->decl_symbol == NULL) {
-    body->decl_symbol = ms_alloc_zeroed(((size_t)nodes + 1) * sizeof *body->decl_symbol);
-    for (MsSymbolId id = 1; id < program->symbols.len; id++) {
-      const MsSymbol *symbol = &program->symbols.ptr[id];
-      if (symbol->module == body->module && symbol->decl != NULL && symbol->decl->id < nodes &&
-          body->decl_symbol[symbol->decl->id] == 0) {
-        body->decl_symbol[symbol->decl->id] = id;
-      }
-    }
-  }
-  const MsSymbolId id = decl->id < nodes ? body->decl_symbol[decl->id] : 0;
-  return id != 0 ? &program->symbols.ptr[id] : NULL;
+  const MsSymbolId id = ms_check_decl_symbol(body->program, body->module, decl->id);
+  return id != 0 ? &body->program->symbols.ptr[id] : NULL;
 }
 
 /* Types the default expressions of a type's fields or an enum case's payload slots. */
