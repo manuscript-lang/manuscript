@@ -859,7 +859,8 @@ static void note_var(void *ctx, const MsStmt *stmt) {
     note_place_view(pass, stmt);
     if (stmt->u.bind.pattern->kind == MS_P_NAME) {
       note_view(pass, stmt);
-      if (fresh_value(pass, stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
+      const MsExpr *v = stmt->u.bind.value; /* `x := r` at the last use of a resource `r`: its slot hands it over */
+      if ((fresh_value(pass, v) || (owner_at_last_use(pass, v, true) && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, v->id)))) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
         ms_binding_list_push(&pass->owners, stmt->u.bind.pattern->id);
       }
     }

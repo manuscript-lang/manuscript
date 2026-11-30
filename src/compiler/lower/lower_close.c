@@ -616,6 +616,12 @@ uint32_t fn_closing_at(const LowerFn *fn, const MsRef *ref, MsName name) {
   return at != UINT32_MAX && fn->closing_var[at] && fn->cell_old_at != at + 1 ? at : UINT32_MAX;
 }
 
+bool fn_slot_hands_over(const LowerFn *fn, const MsExpr *name) {
+  const uint32_t at = closing_index(fn, ms_facts_ref(fn->facts, name->id), name->u.sym);
+  return at != UINT32_MAX && fn->closing[at] != MIR_NONE && fn_leaves_binding(fn, name) &&
+         ms_facts_conversion(fn->facts, name->id) == NULL && ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, name->id));
+}
+
 bool fn_cell_old_read(const LowerFn *fn, const MsRef *ref, MsName name, MirValue *value) {
   const uint32_t at = fn->cell_old_at == 0 ? UINT32_MAX : closing_index(fn, ref, name);
   *value = fn->cell_old;
