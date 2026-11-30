@@ -101,6 +101,13 @@ void msrt_list_free_raw(MsList *v) {
 
 void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d) {
   if (!ms_unwinding() && items->len == v->len && v->len != 0) {
+    if (v->cap != 0 && items->cap != 0) {
+      ms_free(v->ptr);
+      v->ptr = items->ptr;
+      v->cap = items->cap;
+      *items = empty_list;
+      return;
+    }
     __builtin_memcpy(v->ptr, items->ptr, v->len * d->size);
   }
   msrt_list_free_raw(items);
