@@ -48,6 +48,10 @@ fn first(move handles List[Handle]) Handle {
 	return handles[0]
 }
 
+fn first_or(move handles List[Handle]) Handle {
+	return handles.get_or(0, Handle(0))
+}
+
 // A plain value read with `get` is rejected the same way; `.clone()` gives the new
 // owner a copy.
 fn copied(names List[String]) List[String] {
@@ -55,8 +59,9 @@ fn copied(names List[String]) List[String] {
 	out.append(names[0])
 	return out
 }
-// expect-error: MS3000 25:20 `handles.get(..)` reads an element that `handles` keeps, and this position would own it too; store `.clone()` of it, or use it in place
+// expect-error: MS3000 25:20 `handles.get(..)` reads an element that `handles` keeps, and this position would close it a second time; use it in place
+// expect-error: MS3000 52:20 `handles.get_or(..)` reads an element that `handles` keeps, and this position would close it a second time; use it in place
 // expect-error: MS3000 31:18 `handles[0]` belongs to `handles`, so a new owner would close it a second time; use it in place, or take it out with `pop`
 // expect-error: MS3000 33:22 `handles[1]` belongs to `handles`, so a new owner would close it a second time; use it in place, or take it out with `pop`
 // expect-error: MS3000 48:12 `handles[0]` belongs to `handles`, so a new owner would close it a second time; use it in place, or take it out with `pop`
-// expect-error: MS3000 55:16 `names[0]` belongs to `names`, so a new owner would get a hidden copy; write `names[0].clone()` to copy it
+// expect-error: MS3000 59:16 `names[0]` belongs to `names`, so a new owner would get a hidden copy; write `names[0].clone()` to copy it
