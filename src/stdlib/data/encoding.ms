@@ -1,8 +1,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	from_scalars from "@std/string.ms",
 
 	msrt_bytes_read_word from "@std/internal/bytes.ms",
+	msrt_bytes_builder_with_capacity,
 	msstd_encoding_base64_decode,
 	msstd_encoding_base64_decode_unpadded,
 	msstd_encoding_base64_encode from "@std/internal/encoding.ms",
@@ -25,7 +25,7 @@ untrusted. `@std/data/encoding_stream.ms` has the streaming forms.
 // `"BOu!rDZ"`.
 export fn ascii85_encode(data Bytes) String {
 	size := data.length()
-	var out = BytesBuilder()
+	var out = msrt_bytes_builder_with_capacity((size + 3) / 4 * 5)
 	var at = 0
 
 	while at + 4 <= size {
@@ -245,7 +245,7 @@ export type Base32Options {
 export fn base32_encode(data Bytes, options Base32Options = Base32Options()) String {
 	symbols := if options.hex_alphabet { BASE32_HEX_SYMBOLS } else { BASE32_SYMBOLS }
 	size := data.length()
-	var out = BytesBuilder()
+	var out = msrt_bytes_builder_with_capacity((size + 4) / 5 * 8)
 	var at = 0
 
 	while at + 5 <= size {
@@ -356,7 +356,9 @@ export fn base32_decode(
 		or (options.padded and padding != (8 - tail) % 8)
 	) { return invalid_data() }
 
-	if count / 8 * 5 + count % 8 * 5 / 8 > budget(max_bytes) {
+	decoded := count / 8 * 5 + tail * 5 / 8
+
+	if decoded > budget(max_bytes) {
 		// An `=` before the padding is bad data whatever the budget.
 		for i in 0..count {
 			if data.get(i) == 61 { return invalid_data() }
@@ -391,6 +393,8 @@ export fn base32_decode(
 		) {
 			return invalid_data()
 		}
+
+		if at == 0 { out = msrt_bytes_builder_with_capacity(decoded) }
 
 		word := (
 			masked(d0) * 34359738368
@@ -500,6 +504,7 @@ export fn hex_decode(text String, max_bytes Int?) Bytes! {
 		low := HEX_VALUES[data.get(2 * i + 1).to_int()]
 		if msrt_bits_bit_or(high, low) > 15 { return invalid_data() }
 
+		if i == 0 { out = msrt_bytes_builder_with_capacity(half) }
 		out.append((masked(high) * 16 + masked(low)).to_uint8() or 0)
 	}
 
@@ -508,7 +513,7 @@ export fn hex_decode(text String, max_bytes Int?) Bytes! {
 
 // Encodes each byte as two lowercase hexadecimal digits.
 export fn hex_encode(data Bytes) String {
-	var out = BytesBuilder()
+	var out = msrt_bytes_builder_with_capacity(data.length() * 2)
 
 	for i in 0..data.length() {
 		byte := data.get(i).to_int()
@@ -522,7 +527,7 @@ export fn hex_encode(data Bytes) String {
 // Encodes text as UTF-16 code units, little-endian unless `little_endian` is false.
 // No byte order mark is written.
 export fn utf16_encode(text String, little_endian Bool = true) Bytes {
-	var out = BytesBuilder()
+	var out = msrt_bytes_builder_with_capacity(text.length() * 2)
 
 	for scalar in text.scalar_values() {
 		if scalar < 65536 {
@@ -561,9 +566,22 @@ fn byte_of(n Int) UInt8 {
 	return n.to_uint8() or 0
 }
 
-fn text_of(scalars List[Int]) String {
-	if text := from_scalars(scalars) { return text }
-	return ""
+fn append_utf8_scalar(var out BytesBuilder, scalar Int) Void {
+	if scalar < 128 {
+		out.append(byte_of(scalar))
+	} else if scalar < 2048 {
+		out.append(byte_of(192 + scalar / 64))
+		out.append(byte_of(128 + scalar % 64))
+	} else if scalar < 65536 {
+		out.append(byte_of(224 + scalar / 4096))
+		out.append(byte_of(128 + scalar / 64 % 64))
+		out.append(byte_of(128 + scalar % 64))
+	} else {
+		out.append(byte_of(240 + scalar / 262144))
+		out.append(byte_of(128 + scalar / 4096 % 64))
+		out.append(byte_of(128 + scalar / 64 % 64))
+		out.append(byte_of(128 + scalar % 64))
+	}
 }
 
 // Decodes UTF-16 bytes, little-endian unless `little_endian` is false. An odd length or
@@ -577,7 +595,8 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) St
 	if total_bytes % 2 != 0 { return error(encoding_invalid_data()) }
 
 	unit_count := total_bytes / 2
-	var scalars = List[Int]()
+	var out = BytesBuilder()
+	var reserved = false
 	var size = 0
 	var index = 0
 
@@ -606,10 +625,17 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) St
 			return error(Error("encoding: limit exceeded", kind: "EOVERFLOW"))
 		}
 
-		scalars.append(scalar)
+		if not reserved {
+			out = msrt_bytes_builder_with_capacity(
+				if unit_count < limit { unit_count } else { limit }
+			)
+			reserved = true
+		}
+
+		append_utf8_scalar(out, scalar)
 	}
 
-	return ok(text_of(scalars))
+	return ok(out.build().decode_utf8() or "")
 }
 
 // Checks eight bytes at a time for any high bit (0x80..0xFF).
@@ -625,7 +651,7 @@ fn is_ascii_bytes(data Bytes) Bool {
 	}
 
 	while i < n {
-		if data.get(i) > 127 { return false }
+		if data.get(i) >= 128 { return false }
 
 		i += 1
 	}
@@ -641,7 +667,7 @@ export fn latin1_encode(text String) Bytes! {
 }
 
 fn narrow(text String, maximum Int) Bytes! {
-	var out = BytesBuilder()
+	var out = msrt_bytes_builder_with_capacity(text.length())
 
 	for scalar in text.scalar_values() {
 		if scalar > maximum { return error(encoding_invalid_data()) }
@@ -656,7 +682,7 @@ fn narrow(text String, maximum Int) Bytes! {
 export fn latin1_decode(data Bytes) String {
 	if is_ascii_bytes(data) { return data.decode_utf8() or "" }
 
-	var out = BytesBuilder()
+	var out = msrt_bytes_builder_with_capacity(data.length())
 
 	for i in 0..data.length() {
 		b := data.get(i).to_int()
