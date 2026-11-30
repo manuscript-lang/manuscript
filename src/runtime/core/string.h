@@ -28,6 +28,8 @@ void msrt_string_concat(const MsString *a, const MsString *b, MsString *out);
 /* ms-sig: msrt_string_append(a: *const StrVal, b: *const StrVal, out: *mut StrVal) @domain=string
  * */
 void msrt_string_append(const MsString *a, const MsString *b, MsString *out);
+/* ms-sig: msrt_string_reserve(s: *mut StrVal, bytes: i64) @domain=string @end */
+void msrt_string_reserve(MsString *s, int64_t bytes);
 /* ms-sig: msrt_string_repeat(s: *const StrVal, count: i64, out: *mut StrVal) @domain=string @end */
 void msrt_string_repeat(const MsString *s, int64_t count, MsString *out);
 /* ms-sig: msrt_string_reverse(a: *const StrVal, out: *mut StrVal) @domain=string @end */

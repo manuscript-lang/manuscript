@@ -4,6 +4,7 @@ import (
 	msrt_string_fields,
 	msrt_string_from_scalars,
 	msrt_string_index_any,
+	msrt_string_reserve,
 	msrt_string_trim_chars from "@std/internal/string.ms",
 	msstd_unicode_display_width,
 	msstd_unicode_is_alphanumeric from "@std/internal/unicode.ms",
@@ -12,6 +13,13 @@ import (
 // The UTF-8 encoding of the text.
 fn String.as_bytes() Bytes {
 	return self.to_bytes()
+}
+
+// Preallocates room for at least `bytes` total UTF-8 bytes so subsequent `+=` appends
+// avoid repeated reallocations. The text is unchanged; a non-positive or small count
+// does nothing, and large hints are capped like `List(reserve:)`.
+fn var String.reserve(bytes Int) Void {
+	msrt_string_reserve(self, bytes)
 }
 
 // Returns the text without `prefix` as a view, or `null` when the text does not start

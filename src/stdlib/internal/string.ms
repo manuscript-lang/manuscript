@@ -4,6 +4,9 @@ export extern fn msrt_string_from_scalars(values List[Int]) String!
 
 export extern fn msrt_string_fields(hold text String) List[&String]
 
+// Ensures `text` owns a buffer with room for at least `bytes` total UTF-8 bytes.
+export extern fn msrt_string_reserve(var text String, bytes Int) Void
+
 // Byte offset of the first scalar of `text` that occurs in `set`, or null.
 export extern fn msrt_string_index_any(text, set String) Int?
 
