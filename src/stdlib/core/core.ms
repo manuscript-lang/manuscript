@@ -471,34 +471,35 @@ fn String.to_string() String {
 // Pads on the left (`pad_start`) or the right (`pad_end`) until the scalar length
 // reaches `target_length`, repeating `padding` and cutting its last copy.
 fn String.pad_start(target_length Int, padding String) String {
-	filler := padding_for(self, target_length, padding)
-	if filler.is_empty() { return self.clone() }
+	if target_length <= 0 or padding.is_empty() { return self.clone() }
 
-	return filler + self
+	scalars := self.scalar_length()
+	if target_length <= scalars { return self.clone() }
+
+	missing := target_length - scalars
+	if padding.length() == 1 {
+		return padding.repeat(missing) + self
+	}
+
+	return padding_multi(padding, missing) + self
 }
 
 // Pads on the right until the scalar length reaches `target_length`; see `pad_start`.
 fn String.pad_end(target_length Int, padding String) String {
-	filler := padding_for(self, target_length, padding)
-	if filler.is_empty() { return self.clone() }
+	if target_length <= 0 or padding.is_empty() { return self.clone() }
 
-	return self + filler
-}
-
-fn padding_for(text String, target_length Int, padding String) String {
-	if target_length <= 0 or padding.is_empty() { return "" }
-
-	scalars := text.scalar_length()
-	if target_length <= scalars { return "" }
+	scalars := self.scalar_length()
+	if target_length <= scalars { return self.clone() }
 
 	missing := target_length - scalars
-
-	// One byte is one scalar: the filler is `missing` copies. Repeating first makes an
-	// oversized request fault at the string limit instead of looping to it.
 	if padding.length() == 1 {
-		return padding.repeat(missing)
+		return self + padding.repeat(missing)
 	}
 
+	return self + padding_multi(padding, missing)
+}
+
+fn padding_multi(padding String, missing Int) String {
 	padding_scalars := padding.scalar_length()
 	copies := (missing - 1) / padding_scalars + 1
 	source := padding.repeat(copies)
