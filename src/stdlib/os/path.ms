@@ -218,10 +218,7 @@ fn trim_end_slashes(text String) String {
 
 	data := text.view_bytes()
 	var end = data.length()
-	while end > 0 and data.get_or(
-		end - 1,
-		null,
-	).to_int() == 47 { end -= 1 }
+	while end > 0 and data[end - 1].to_int() == 47 { end -= 1 }
 	return text_of(data, 0, end)
 }
 
@@ -235,10 +232,7 @@ fn trim_start_slashes(text String) String {
 	data := text.view_bytes()
 	var start = 0
 	count := data.length()
-	while start < count and data.get_or(
-		start,
-		null,
-	).to_int() == 47 { start += 1 }
+	while start < count and data[start].to_int() == 47 { start += 1 }
 	return text_of(data, start, count)
 }
 
@@ -293,19 +287,13 @@ fn unc_root(text String) String {
 	var start = 2
 
 	// A third leading separator makes the text a rooted path, not a UNC server.
-	if start < count and data.get_or(
-		start,
-		null,
-	).to_int() == 47 { return "" }
+	if start < count and data[start].to_int() == 47 { return "" }
 
 	server_end := data.index_of_byte(47, start) or count
 	if server_end == count { return "" }
 
 	var share_start = server_end + 1
-	while share_start < count and data.get_or(
-		share_start,
-		null,
-	).to_int() == 47 { share_start += 1 }
+	while share_start < count and data[share_start].to_int() == 47 { share_start += 1 }
 	if share_start >= count { return "" }
 
 	share_end := data.index_of_byte(47, share_start) or count
@@ -352,8 +340,8 @@ fn span_is_parent(data Bytes, packed Int) Bool {
 	start := span_start(packed)
 	return (
 		span_end(packed) - start == 2
-		and data.get_or(start, null).to_int() == 46
-		and data.get_or(start + 1, null).to_int() == 46
+		and data[start].to_int() == 46
+		and data[start + 1].to_int() == 46
 	)
 }
 
@@ -379,24 +367,17 @@ fn normalize_in(windows Bool, raw String) String {
 fn is_clean(data Bytes) Bool {
 	count := data.length()
 	if count == 1 {
-		return data.get_or(0, null).to_int() == 47
+		return data[0].to_int() == 47
 	}
 
-	var start = if data.get_or(
-		0,
-		null,
-	).to_int() == 47 { 1 } else { 0 }
+	var start = if data[0].to_int() == 47 { 1 } else { 0 }
 
 	while start <= count {
 		end := data.index_of_byte(47, start) or count
 		size := end - start
 		if size == 0 { return false }
-		if size == 1 and data.get_or(start, null).to_int() == 46 { return false }
-		if (
-			size == 2
-			and data.get_or(start, null).to_int() == 46
-			and data.get_or(start + 1, null).to_int() == 46
-		) { return false }
+		if size == 1 and data[start].to_int() == 46 { return false }
+		if (size == 2 and data[start].to_int() == 46 and data[start + 1].to_int() == 46) { return false }
 
 		start = end + 1
 	}
@@ -432,18 +413,14 @@ fn normalize_core(windows Bool, text String) String {
 	while start <= count {
 		end := data.index_of_byte(47, start) or count
 		size := end - start
-		dot := size == 1 and data.get_or(start, null).to_int() == 46
+		dot := size == 1 and data[start].to_int() == 46
 
 		if size == 0 or dot {
 			start = end + 1
 			continue
 		}
 
-		if (
-			size == 2
-			and data.get_or(start, null).to_int() == 46
-			and data.get_or(start + 1, null).to_int() == 46
-		) {
+		if (size == 2 and data[start].to_int() == 46 and data[start + 1].to_int() == 46) {
 			if (
 				not stack.is_empty()
 				and not span_is_parent(data, stack[stack.length() - 1])
@@ -535,16 +512,10 @@ fn parse_core(windows Bool, text, original String) PathParts {
 	data := text.view_bytes()
 	source := original.view_bytes()
 	var end = data.length()
-	while end > 0 and data.get_or(
-		end - 1,
-		null,
-	).to_int() == 47 { end -= 1 }
+	while end > 0 and data[end - 1].to_int() == 47 { end -= 1 }
 
 	var root_core = root_len
-	while root_core > 0 and data.get_or(
-		root_core - 1,
-		null,
-	).to_int() == 47 { root_core -= 1 }
+	while root_core > 0 and data[root_core - 1].to_int() == 47 { root_core -= 1 }
 
 	var base_start = 0
 	var base_end = 0
@@ -552,10 +523,7 @@ fn parse_core(windows Bool, text, original String) PathParts {
 
 	if end > root_core {
 		var at = end - 1
-		while at >= 0 and data.get_or(
-			at,
-			null,
-		).to_int() != 47 { at -= 1 }
+		while at >= 0 and data[at].to_int() != 47 { at -= 1 }
 		base_end = end
 
 		if at >= 0 {
@@ -574,15 +542,12 @@ fn parse_core(windows Bool, text, original String) PathParts {
 	// The extension starts at the last dot of the base, unless that dot is the base's
 	// first byte or the base is `..`.
 	var dot = base_end - 1
-	while dot >= base_start and data.get_or(
-		dot,
-		null,
-	).to_int() != 46 { dot -= 1 }
+	while dot >= base_start and data[dot].to_int() != 46 { dot -= 1 }
 
 	is_parent := (
 		base_end - base_start == 2
 		and dot == base_start + 1
-		and data.get_or(base_start, null).to_int() == 46
+		and data[base_start].to_int() == 46
 	)
 	extension_start := if dot < base_start or dot == base_start or is_parent { base_end } else { dot }
 	return PathParts(

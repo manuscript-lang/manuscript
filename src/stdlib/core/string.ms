@@ -14,20 +14,20 @@ fn String.as_bytes() Bytes {
 	return self.to_bytes()
 }
 
-// Returns the text without `prefix`, or `null` when the text does not start with it.
-// An empty prefix succeeds and returns the text unchanged.
-fn String.cut_prefix(prefix String) String? {
+// Returns the text without `prefix` as a view, or `null` when the text does not start
+// with it. An empty prefix succeeds and returns the text unchanged.
+fn hold String.cut_prefix(prefix String) &String? {
 	if self.starts_with(prefix) {
-		return self.view(prefix.length(), self.length()).clone()
+		return self.view(prefix.length(), self.length())
 	}
 	return null
 }
 
-// Returns the text without `suffix`, or `null` when the text does not end with it.
-// An empty suffix succeeds and returns the text unchanged.
-fn String.cut_suffix(suffix String) String? {
+// Returns the text without `suffix` as a view, or `null` when the text does not end
+// with it. An empty suffix succeeds and returns the text unchanged.
+fn hold String.cut_suffix(suffix String) &String? {
 	if self.ends_with(suffix) {
-		return self.view(0, self.length() - suffix.length()).clone()
+		return self.view(0, self.length() - suffix.length())
 	}
 	return null
 }

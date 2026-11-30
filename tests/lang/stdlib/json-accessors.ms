@@ -141,7 +141,7 @@ test "JSON is_null distinguishes null from absent and other values" {
 // `get_in` returns a clone of the member it reaches.
 fn user_name(d JsonValue) String? {
 	name := d.get_in(["user", "name"])
-	if name != null { return name.as_string() }
+	if name != null { return name.as_string().clone() }
 
 	return null
 }

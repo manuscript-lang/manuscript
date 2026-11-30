@@ -167,7 +167,7 @@ fn output_lines(key, text String) List[String] {
 }
 
 fn string_of(value JsonValue, key String) String {
-	return (value.get(key) or JsonValue.Null).as_string() or ""
+	return (value.get(key) or JsonValue.Null).as_string().clone() or ""
 }
 
 // The expectation lines of an observed `run`: exit status, stdout and stderr.

@@ -66,20 +66,16 @@
     |
  86 |     r.get()
     |       ^
-<DIR>/main.ms:87:12: MSL129: Use `void result` to ignore a Void! outcome instead of result.get_or(null)
+<DIR>/main.ms:87:5: warning MSL116: `run` reaches std.console.write: run -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
     |
- 87 |     unit().get_or(null)
-    |            ^
-<DIR>/main.ms:88:5: warning MSL116: `run` reaches std.console.write: run -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
-    |
- 88 |     print(parse("2"))
+ 87 |     print(parse("2"))
     |     ^
-<DIR>/main.ms:88:5: warning MSL131: `print` of a Result shows the `ok(...)` wrapper; write `call()?` in a function that returns a Result, or `if value := call() { ... }` to read the success
+<DIR>/main.ms:87:5: warning MSL131: `print` of a Result shows the `ok(...)` wrapper; write `call()?` in a function that returns a Result, or `if value := call() { ... }` to read the success
     |
- 88 |     print(parse("2"))
+ 87 |     print(parse("2"))
     |     ^
-<DIR>/main.ms:90:5: MSL128: Drop the final return: the end of the function already returns it
+<DIR>/main.ms:89:5: MSL128: Drop the final return: the end of the function already returns it
     |
- 90 |     return ok()
+ 89 |     return ok()
     |     ^
 13 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

@@ -24,9 +24,11 @@ prefix as written (`svg:rect`); namespaces are not resolved.
 ```manuscript
 import parse from "@std/data/xml.ms"
 doc := parse("<feed><item id=\"1\">Hi &amp; bye</item></feed>")?
-item := ok_or(doc.find("item"), Error("no item", kind: "ENOENT"))?
-print(item.attribute("id") or "")   // "1"
-print(item.text())                  // "Hi & bye"
+item := doc.find("item")
+if item != null {
+    print(item.attribute("id") or "")   // "1"
+    print(item.text())                  // "Hi & bye"
+}
 ```
 */
 
@@ -69,14 +71,19 @@ fn XmlNode.tag() String {
 	}
 }
 
-// Returns the value of the attribute `name`, or null when it is absent or the node is
-// not an element.
-fn XmlNode.attribute(name String) String? {
+// Returns the value of the attribute `name` as a view, or null when it is absent or
+// the node is not an element.
+fn hold XmlNode.attribute(name String) &String? {
 	match self {
 		XmlElement(_, attributes, _) => {
-			for attribute in attributes {
-				if attribute.name == name { return attribute.value.clone() }
+			var i = 0
+
+			while i < attributes.length() {
+				if attributes[i].name == name { return attributes[i].value }
+
+				i += 1
 			}
+
 			return null
 		}
 		_ => return null
@@ -99,14 +106,18 @@ fn XmlNode.text() String {
 	return out
 }
 
-// Returns the first direct child element named `name`, or null. The result is an
-// owned copy.
-fn XmlNode.find(name String) XmlNode? {
+// Returns the first direct child element named `name` as a view, or null.
+fn hold XmlNode.find(name String) &XmlNode? {
 	match self {
 		XmlElement(_, _, children) => {
-			for child in children {
-				if child.tag() == name { return child.clone() }
+			var i = 0
+
+			while i < children.length() {
+				if children[i].tag() == name { return children[i] }
+
+				i += 1
 			}
+
 			return null
 		}
 		_ => return null

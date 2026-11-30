@@ -23,11 +23,9 @@ fn move ListSource[T].close() Void! {
 	return ok()
 }
 
-// Returns a stream that yields copies of the items of `items` in order and then ends.
-// The items must be Clonable: a resource has one owner and cannot be copied, so move
-// it into a custom `Source` instead.
-export fn from_list[T Clonable](items List[T]) ReadStream[T] {
-	var reversed = items.clone()
+// Returns a stream that yields the items of `items` in order and then ends.
+export fn from_list[T](move items List[T]) ReadStream[T] {
+	var reversed = items
 	reversed.reverse()
 	return ReadStream[T](ListSource[T](reversed))
 }

@@ -74,7 +74,7 @@ export fn text_of(data Bytes) String {
 
 export fn string_member(value JsonValue, key String) String {
 	found := value.get(key)
-	if found != null { return found.as_string() or "" }
+	if found != null { return found.as_string().clone() or "" }
 
 	return ""
 }

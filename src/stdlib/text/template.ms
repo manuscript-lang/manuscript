@@ -243,7 +243,7 @@ export fn render_to(
 
 fn root_names(data JsonValue) Map[String, JsonValue] {
 	members := data.as_map()
-	if members != null { return members }
+	if members != null { return members.clone() }
 
 	return Map[String, JsonValue]()
 }
@@ -1038,7 +1038,7 @@ fn collection_items(collection JsonValue, var keys List[String]) List[JsonValue]
 	found := collection.as_list()
 
 	if found != null {
-		var items = found
+		var items = found.clone()
 		items.reverse()
 		return items
 	}
@@ -1356,7 +1356,7 @@ fn to_text(value JsonValue) String {
 	if value.is_null() { return "" }
 
 	text := value.as_string()
-	if text != null { return text }
+	if text != null { return text.clone() }
 
 	flag := value.as_bool()
 	if flag != null { return if flag { "true" } else { "false" } }

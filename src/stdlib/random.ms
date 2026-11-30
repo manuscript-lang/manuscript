@@ -311,20 +311,17 @@ fn var SeededRandom.sample[T Clonable](values List[T], count Int) List[T] {
 	return out
 }
 
-// Returns an item chosen with probability proportional to its weight, or null for
-// an empty list. `weights` must match `values` in length, hold no negative or
+// Returns an item chosen with probability proportional to its weight as a view, or
+// null for an empty list. `weights` must match `values` in length, hold no negative or
 // non-finite weight, and not all be zero; otherwise the result is null.
-fn var SeededRandom.weighted_choice[T Clonable](
-	values List[T],
-	weights List[Float],
-) T? {
+fn var SeededRandom.weighted_choice[T](hold values List[T], weights List[Float]) &T? {
 	if values.is_empty() and weights.is_empty() { return null }
 
 	total := weight_total(values.length(), weights)
 	if total == 0.0 { return null }
 
 	point := self.float()
-	return values[weighted_position(weights, point, total)].clone()
+	return values[weighted_position(weights, point, total)]
 }
 
 // Returns a standard normal Float (mean 0, standard deviation 1) using the

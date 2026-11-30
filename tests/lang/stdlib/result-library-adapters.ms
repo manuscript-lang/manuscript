@@ -23,7 +23,7 @@ fn read_duration(text String) Duration!InputFailure {
 }
 
 fn read_prefixed(text String) String!InputFailure {
-	return ok_or(text.cut_prefix("name="), InputFailure.MissingPrefix)
+	return ok_or(text.cut_prefix("name=").clone(), InputFailure.MissingPrefix)
 }
 
 fn sorted_index(values List[Int], target Int) Int!InputFailure {

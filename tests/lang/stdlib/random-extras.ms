@@ -37,7 +37,10 @@ test "seeded weighted_choice follows the weights" {
 	for round in 0..50 {
 		expect_equal(
 			expect_some(
-				rng.weighted_choice(["a", "b", "c"], [0.0, 1.0, 0.0])
+				rng.weighted_choice(
+					["a", "b", "c"],
+					[0.0, 1.0, 0.0],
+				).clone()
 			)?,
 			"b",
 		)?
@@ -46,7 +49,7 @@ test "seeded weighted_choice follows the weights" {
 
 	var heavy = 0
 	for draw in 0..200 {
-		if expect_some(rng.weighted_choice(["x", "y"], [9.0, 1.0]))? == "x" {
+		if expect_some(rng.weighted_choice(["x", "y"], [9.0, 1.0]).clone())? == "x" {
 			heavy += 1
 		}
 	}
@@ -71,7 +74,12 @@ test "secure sample and weighted_choice" {
 	expect_equal(expect_ok(sample([1, 2, 3], 0))?, List[Int]())?
 
 	_error := expect_error(sample([1], 2))?
-	expect_equal(expect_some(expect_ok(weighted_choice(["a", "b"], [0.0, 2.0]).clone())?)?, "b")?
+	expect_equal(
+		expect_some(
+			expect_ok(weighted_choice(["a", "b"], [0.0, 2.0]).clone())?
+		)?,
+		"b",
+	)?
 
 	_other := expect_error(weighted_choice(["a"], [0.0]))?
 	expect_none(expect_ok(weighted_choice(List[String](), List[Float]()).clone())?)?
@@ -93,7 +101,7 @@ test "secure_int covers wide and empty ranges" {
 	expect_equal(shuffle([5])?, [5])?
 }
 
-fn draw_wide(min Int, max_exclusive Int) Void {
+fn draw_wide(min, max_exclusive Int) Void {
 	var rng = seeded(1)
 	discard(rng.int(min, max_exclusive))
 }

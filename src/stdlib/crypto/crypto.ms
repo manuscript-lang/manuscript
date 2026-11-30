@@ -48,12 +48,12 @@ import (
 export extern type NativeHasher
 
 // Feeds `data` into the running hash.
-fn NativeHasher.update(data Bytes) Void {
+fn var NativeHasher.update(data Bytes) Void {
 	msstd_crypto_hasher_update(self, data)
 }
 
 // Returns the digest of everything fed so far.
-fn NativeHasher.finish() Bytes {
+fn var NativeHasher.finish() Bytes {
 	return msstd_crypto_hasher_finish(self)
 }
 
@@ -168,10 +168,10 @@ export enum Curve {
 // `HashAlgorithm.hasher` or `HashAlgorithm.hmac_hasher`.
 export interface Hasher {
 	// Appends data to the running hash.
-	fn update(data Bytes) Void
+	var fn update(data Bytes) Void
 	// Returns the digest of all data supplied since creation or the last `finish`, then
 	// resets the state.
-	fn finish() Bytes
+	var fn finish() Bytes
 }
 
 /*

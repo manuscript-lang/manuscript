@@ -30,7 +30,7 @@ fn defaulted[T Clonable](move fallback T, supplied T, equal fn(T, T) Bool) Bool 
 	return omitted and supplied_result and required(supplied)
 }
 
-fn same_optional(left Int?, right Int?) Bool {
+fn same_optional(left, right Int?) Bool {
 	if left == null { return right == null }
 	if right == null { return false }
 
@@ -39,11 +39,11 @@ fn same_optional(left Int?, right Int?) Bool {
 
 fn optional_default(value Int? = 7) Int => value or (-1)
 
-fn bound_missing[T Clonable](cause Error, value T?) T!Error {
+fn bound_missing[T Clonable](cause Error, value T?) T! {
 	return ok_or(value.clone(), cause.clone())
 }
 
-fn nested_bound_missing[T Clonable](cause Error, value T?) T!Error {
+fn nested_bound_missing[T Clonable](cause Error, value T?) T! {
 	convert := () => ok_or(value.clone(), cause.clone())
 	return convert()
 }
@@ -130,13 +130,13 @@ test "implicit Optional lambda defaults remain callable through inferred and exp
 }
 
 test "bound native Optional arguments stay required after explicit function typing" {
-	values := [3, 4]
-	get := values.get_or
-	expect_equal(get(0), 3)?
-	expect_equal(get(9, 7), 7)?
+	text := "ab"
+	at := text.scalar_at
+	expect_equal(at(0), 97)?
+	expect_equal(at(9, 7), 7)?
 
-	required fn(Int, Int?) Int := get
-	expect_equal(required(1, null), 4)?
+	required fn(Int, Int?) Int := at
+	expect_equal(required(1, null), 98)?
 	expect_equal(required(9, 0), 0)?
 }
 
