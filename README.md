@@ -57,7 +57,7 @@ move.ms:4:18: type: `name` is moved here but used again at 5:11; a value has one
 - **Written in C** with one shared MIR and two in-process backends: **Cranelift** for Debug, **LLVM** for Release.
 - **Checks and lowers 123k lines in 2.3 s**; a cold Cranelift Debug build, binary included, takes **5.9 s** ([measured](bench/perf/compile-time/results.md)).
 - **MIR optimization passes** before codegen: in-place string append, zero-allocation `split` loops, inlined map lookups, specialized sorts, and register-promotable stack slots.
-- **0.90× Rust's runtime** (geometric mean across [21 whole-program benchmarks](bench/perf/results.md)), **0.43× Go** across 23, **1.06× C (`gcc -O2`)** across 10.
+- **0.90× Rust's runtime** (geometric mean across [21 whole-program benchmarks](bench/perf/results.md)), **0.43× Go** across 23, **1.06× C (`gcc -O2`)** across 10. Lower is better: 0.90× means 10% less time than Rust.
 - **Standalone native binaries**: glibc 2.28 floor on Linux (`libc` + `libm`), or `--static` for static musl.
 
 ## Concurrency without colored functions
@@ -83,6 +83,8 @@ fn main() Void! {
 ```
 
 ## Built for agents and review
+
+The language, diagnostics and tools are tuned against how coding agents actually use them.
 
 - **No `any`, no runtime reflection.** Every type is statically visible; `@std/data/json.ms` generates typed codecs per type at compile time.
 - **Actionable diagnostics (`<cause>; <fix>`)**: catches typos and habits from other languages, emits `--json`, and applies mechanical repairs with `ms check --only types --fix` and `ms check --only lint --fix`.
