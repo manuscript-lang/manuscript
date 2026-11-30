@@ -1,6 +1,7 @@
 /* The per-isolate unstarted-work queues. See queue.h. */
 #include "runtime/core/queue.h"
 
+#include <stdalign.h>
 #include <stdatomic.h>
 
 #include "abi/layout.h"
@@ -23,8 +24,9 @@ static const int64_t AGED = INT64_MIN; /* older than any beat */
  * it writes. `head` moves only under `lock`, past entries that were taken or removed, so a slot is not written again
  * while a looker can reach it. The owner takes the lock only when the ring looks full, to move `head` itself or to
  * replace the ring. Only the owner changes `items` and `capacity` (under the lock), so it reads them without it. */
+/* One isolate's queue owns its cache lines: its owner pushes while thieves of other isolates take the lock. */
 typedef struct Queue {
-  MsSpin lock;
+  alignas(MS_CACHE_LINE) MsSpin lock;
   Entry *items;
   size_t capacity;
   _Atomic uint64_t head; /* the oldest slot in use */

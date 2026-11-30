@@ -30,4 +30,8 @@ static inline void ms_spin_unlock(MsSpin *lock) {
   atomic_store_explicit(&lock->held, false, memory_order_release);
 }
 
+/* The width two threads' hot words must be apart so a write by one does not invalidate the other's line (a pair of
+ * adjacent 64-byte lines on x86, 128 bytes on Apple silicon). */
+#define MS_CACHE_LINE 128
+
 #endif

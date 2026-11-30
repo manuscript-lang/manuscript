@@ -1,15 +1,18 @@
 /* The isolate registry and mail. See isolate.h. */
 #include "runtime/core/isolate.h"
 
+#include <stdalign.h>
 #include <stdatomic.h>
 
 #include "base/alloc.h"
 #include "runtime/core/watch.h"
+#include "runtime/sys/spin.h"
 
 enum { SLOT_FREE = 0, SLOT_STARTING = 1, SLOT_LIVE = 2 };
 
+/* Written by its own isolate (load, mail take) and by every thread that posts to it: one line each. */
 typedef struct Slot {
-  _Atomic uint32_t state;
+  alignas(MS_CACHE_LINE) _Atomic uint32_t state;
   _Atomic uint32_t load;           /* tasks the isolate runs, read by thieves picking a place */
   _Atomic uint32_t nudged;         /* woken by ms_isolate_wake_one and has not asked since */
   _Atomic(MsMail *) mail;          /* stack of mail, newest first; producers push, the owner swaps it out */

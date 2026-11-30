@@ -1,6 +1,8 @@
 /* The watcher. See watch.h. */
 #include "runtime/core/watch.h"
+#include "runtime/sys/spin.h"
 
+#include <stdalign.h>
 #include <stdatomic.h>
 
 #include "base/safe.h"
@@ -20,8 +22,12 @@ static _Atomic bool asleep;
 static _Atomic bool stopping;
 static _Atomic uint32_t starting; /* 0 not started, 1 starting, 2 running */
 static _Atomic(MsWatchHook) hooks[MAX_HOOKS];
-static _Atomic uint64_t seen[MS_MAX_ISOLATES];    /* the clock at each isolate's last turn of its reactor */
-static _Atomic uint64_t stirred[MS_MAX_ISOLATES]; /* the clock when each isolate last left its rest */
+/* One isolate's marks, written by that isolate on every turn and rest and read by the watcher: a line each. */
+typedef struct Marks {
+  alignas(MS_CACHE_LINE) _Atomic uint64_t seen; /* the clock at the isolate's last turn of its reactor */
+  _Atomic uint64_t stirred; /* the clock when the isolate last left its rest */
+} Marks;
+static Marks marks[MS_MAX_ISOLATES];
 static MsSysSignal *signal_to_watcher;
 static MsSysThread *watcher;
 
@@ -30,7 +36,7 @@ uint64_t ms_watch_epoch(void) { return atomic_load_explicit(&epoch, memory_order
 void ms_watch_turn(void) {
   const uint32_t self = ms_isolate_self();
   if (self < MS_MAX_ISOLATES) {
-    atomic_store_explicit(&seen[self], ms_watch_epoch(), memory_order_relaxed);
+    atomic_store_explicit(&marks[self].seen, ms_watch_epoch(), memory_order_relaxed);
   }
 }
 
@@ -45,7 +51,7 @@ void ms_watch_stir(void) {
   if (self >= MS_MAX_ISOLATES) {
     return;
   }
-  atomic_store_explicit(&stirred[self], ms_watch_epoch(), memory_order_relaxed);
+  atomic_store_explicit(&marks[self].stirred, ms_watch_epoch(), memory_order_relaxed);
   if (atomic_load(&asleep)) {
     wake();
   }
@@ -55,8 +61,8 @@ bool ms_watch_held_up(MsWatchLook look, uint64_t resting, uint32_t isolate) {
   if (isolate >= MS_MAX_ISOLATES || (resting >> isolate & 1) != 0) {
     return false;
   }
-  const uint64_t turned = atomic_load_explicit(&seen[isolate], memory_order_relaxed);
-  const uint64_t left = atomic_load_explicit(&stirred[isolate], memory_order_relaxed);
+  const uint64_t turned = atomic_load_explicit(&marks[isolate].seen, memory_order_relaxed);
+  const uint64_t left = atomic_load_explicit(&marks[isolate].stirred, memory_order_relaxed);
   return (turned > left ? turned : left) < look.last;
 }
 
