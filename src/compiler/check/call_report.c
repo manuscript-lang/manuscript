@@ -187,7 +187,18 @@ static void report_missing(Body *body, const Target *target, const MsExpr *call,
   ms_strbuild_free(&text);
 }
 
-/* `Bytes(values)` declares no parameter, yet its argument is a list of bytes: an empty literal there is that list. */
+/* `Bytes(values)` declares no parameter, yet its single positional argument is a list of bytes or ints. */
+static bool is_bytes_list(Body *body, MsTy ty) {
+  const MsTyTable *types = &body->program->types;
+  if (ty == MS_TY_NONE || ms_ty_kind(types, ty) == MS_TY_INVALID || !ms_ty_is(types, ty, MS_BUILTIN_List) ||
+      ms_ty_arg_count(types, ty) != 1) {
+    return false;
+  }
+  const MsTy elem = ms_ty_args(types, ty)[0];
+  return ms_ty_kind(types, elem) == MS_TY_INVALID || ms_ty_is(types, elem, MS_BUILTIN_UInt8) ||
+         ms_ty_is(types, elem, MS_BUILTIN_Int);
+}
+
 static MsTy bytes_values(Body *body, const Target *target) {
   if (!ms_ty_is(&body->program->types, target->nominal, MS_BUILTIN_Bytes)) {
     return MS_TY_NONE;
@@ -197,7 +208,8 @@ static MsTy bytes_values(Body *body, const Target *target) {
 }
 
 void body_report_arguments(Body *body, const Target *target, const MsExpr *call, const Matched *matched) {
-  const bool report = body_reports(body) && !body->quiet && !target->builtin;
+  const bool report = body_reports(body) && !body->quiet;
+  const MsTy bytes_list = bytes_values(body, target);
   bool hinted = false;
   for (uint32_t at = 0; at < call->u.call.args.len; at++) {
     const MsArg *arg = &call->u.call.args.ptr[at];
@@ -205,20 +217,33 @@ void body_report_arguments(Body *body, const Target *target, const MsExpr *call,
     if (state == ARG_MATCHED) {
       continue;
     }
-    if (!report) {
+    const bool bytes_arg = bytes_list != MS_TY_NONE && at == 0 &&
+                           (!arg->has_name || ms_span_is_text(ms_names_span(body->program->names, arg->name), "values"));
+    if (!report || bytes_arg) {
       (void)state;
     } else if (state == ARG_EXTRA) {
       report_extra(body, target, call, arg, &hinted);
     } else {
       report_labelled(body, target, arg, state);
     }
-    /* No parameter types an unmatched argument (a constructor such as `Bytes(values)` declares none): an empty literal there is no values. */
     const bool empty = (arg->value->kind == MS_E_LIST && arg->value->u.list.len == 0) ||
                        (arg->value->kind == MS_E_MAP && arg->value->u.map.len == 0);
     const bool quiet = body->quiet;
     body->quiet = quiet || empty;
-    (void)body_expr(body, arg->value, bytes_values(body, target));
+    const MsTy got = body_expr(body, arg->value, bytes_arg ? bytes_list : MS_TY_NONE);
     body->quiet = quiet;
+    if (report && bytes_arg && !empty && got != MS_TY_NONE && ms_ty_kind(&body->program->types, got) != MS_TY_INVALID &&
+        !is_bytes_list(body, got)) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "expected List[UInt8] or List[Int], found ");
+      ms_ty_show(&text, body->program->names, &body->program->types, got);
+      ms_strbuild_append_text(&text, " (in argument of Bytes)");
+      if (ms_ty_is(&body->program->types, got, MS_BUILTIN_String)) {
+        ms_strbuild_append_text(&text, "; to encode a String as UTF-8 bytes, call `.to_bytes()`");
+      }
+      report_text(body, arg->value->pos, 0, &text);
+      ms_strbuild_free(&text);
+    }
   }
   const MsTyTable *types = &body->program->types;
   const bool written = written_fn_value(body, target);
