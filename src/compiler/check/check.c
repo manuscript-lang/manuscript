@@ -109,18 +109,25 @@ static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *
   ms_check_attach_message_fixes(program);
 }
 
+void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph *graph,
+                         const MsCheckOptions *options) {
+  const MsCheckOptions none = {0};
+  const MsCheckOptions *opts = options != NULL ? options : &none;
+  check_graph(program, names, graph, opts->lazy_std, opts->all_std, opts->cache);
+}
+
 void ms_check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *graph) {
-  check_graph(program, names, graph, false, false, NULL);
+  ms_check_graph_with(program, names, graph, &(MsCheckOptions){0});
 }
 
 void ms_check_graph_analysis(MsCheckProgram *program, MsNames *names, const MsGraph *graph) {
-  check_graph(program, names, graph, true, false, NULL);
+  ms_check_graph_with(program, names, graph, &(MsCheckOptions){.lazy_std = true});
 }
 
 void ms_check_graph_std(MsCheckProgram *program, MsNames *names, const MsGraph *graph) {
-  check_graph(program, names, graph, false, true, NULL);
+  ms_check_graph_with(program, names, graph, &(MsCheckOptions){.all_std = true});
 }
 
 void ms_check_graph_cached(MsCheckProgram *program, MsNames *names, const MsGraph *graph, const MsStdCache *cache) {
-  check_graph(program, names, graph, true, false, cache);
+  ms_check_graph_with(program, names, graph, &(MsCheckOptions){.lazy_std = true, .cache = cache});
 }

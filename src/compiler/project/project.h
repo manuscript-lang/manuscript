@@ -149,4 +149,7 @@ MS_NODISCARD bool ms_project_format_files(MsArena *arena, MsSpan target, MsSpanL
 MS_NODISCARD bool ms_project_workspace_members(MsArena *arena, MsSpan target, MsSpanList *manifests, bool *found,
                                                MsProjectError *error);
 
+/* `text` in double quotes with TOML/diagnostic string escapes. */
+MsSpan ms_project_quote(MsArena *arena, MsSpan text);
+
 #endif

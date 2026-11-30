@@ -44,4 +44,9 @@ void ms_backend_program_free(BackendProgram *program);
 bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options, MsStrBuild *ir,
                    MsStrBuild *why);
 
+/* Lowers the program (or its test blocks with `tests`), prepares MIR (or prints raw MIR when `MS_EMIT_RAW` is set),
+ * optionally runs the MIR optimizer, and prints the MIR text into `out`. */
+bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimize, bool tests, MsStrBuild *out,
+                    MsStrBuild *why);
+
 #endif
