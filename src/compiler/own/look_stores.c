@@ -327,7 +327,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       if (arm->value != NULL && arm->value->end.offset > end) {
         end = arm->value->end.offset;
       }
-      note_scoped(pass, arm->id, arm->pos, arm->bindings.ptr[0].name, expr->u.match.scrutinee, end);
+      note_scoped(pass, arm->bindings.ptr[0].id, arm->pos, arm->bindings.ptr[0].name, expr->u.match.scrutinee, end);
     }
   }
 }

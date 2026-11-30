@@ -560,8 +560,10 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
          ((ms_binding_list_contains(&pass->plainparams, binding) || ms_binding_list_contains(&pass->varparams, binding)) &&
           !ms_binding_list_contains(&pass->taking, binding)))))) {
     for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
-      ms_binding_list_push(&pass->borrowed, expr->u.match.arms.ptr[arm]->id);
-      ms_binding_list_push(&pass->parts, expr->u.match.arms.ptr[arm]->id);
+      for (uint32_t at = 0; at < expr->u.match.arms.ptr[arm]->bindings.len; at++) { /* each payload name views a part */
+        ms_binding_list_push(&pass->borrowed, expr->u.match.arms.ptr[arm]->bindings.ptr[at].id);
+        ms_binding_list_push(&pass->parts, expr->u.match.arms.ptr[arm]->bindings.ptr[at].id);
+      }
     }
   }
   /* A list or map literal makes a new owner of every element it is given. */
@@ -632,7 +634,6 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     report(pass, expr, use->next);
     return;
   }
-
 }
 
 /* Whether `name` is an owner read for the last time: whatever takes it may take it whole, with nothing left to read

@@ -416,7 +416,7 @@ static void bindings_expr(void *context, const MsExpr *expr) {
       const MsArm *arm = expr->u.match.arms.ptr[index];
       const MsRef *first = ms_facts_ref(facts, arm->id);
       for (uint32_t at = 0; first != NULL && at < arm->bindings.len; at++) {
-        const MsRef ref = {.kind = MS_REF_LOCAL, .decl = {b->module, arm->id}, .local = first->local + at};
+        const MsRef ref = {.kind = MS_REF_LOCAL, .decl = {b->module, arm->bindings.ptr[at].id}, .local = first->local + at};
         const MsSpan name = ms_occ_name_text(b, arm->bindings.ptr[at].name);
         if (ms_span_is_text(name, "_")) {
           continue;

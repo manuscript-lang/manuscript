@@ -390,7 +390,8 @@ static ArmScope arm_statements(Body *body, const MsArm *arm, MsTy scrutinee, Arm
   const uint32_t declared = arm->bare && kase != NULL ? 0 : arm->bindings.len;
   for (uint32_t at = 0; at < declared; at++) {
     const MsTy ty = concrete != MS_TY_NONE ? concrete : kase != NULL ? payload(body, scrutinee, kase, at) : bare_payload(body, arm, scrutinee);
-    (void)body_declare(body, arm->bindings.ptr[at].name, ty, MS_REF_LOCAL, false, arm->id, arm->pos);
+    (void)body_declare(body, arm->bindings.ptr[at].name, ty, MS_REF_LOCAL, false, arm->bindings.ptr[at].id, arm->pos);
+    body_set_type(body, arm->bindings.ptr[at].id, ty);
     if (state->literal && arm->bare) {
       ms_local_list_last(&body->locals)->rejected = true; /* a literal match has no payload to bind: the name stays unbound */
     }

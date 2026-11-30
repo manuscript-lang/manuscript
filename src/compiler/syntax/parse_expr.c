@@ -507,7 +507,7 @@ MS_NODISCARD static bool payload_bindings(Parser *p) {
       if (!parse_need(p, MS_T_Name))
         return false;
     }
-    MsArmBinding b = {parse_sym(p, tok), tok.pos};
+    MsArmBinding b = {parse_sym(p, tok), tok.pos, parse_new_id(p)};
     parse_push(p, &b, sizeof b);
     if (parse_kind(p) == MS_T_LParen) {
       parse_fail(p, parse_peek(p),
@@ -538,7 +538,7 @@ MS_NODISCARD static bool variant_pattern(Parser *p, MsToken start, MsExpr **path
   if (written->kind == MS_E_NAME && parse_kind(p) != MS_T_LParen) {
     MsSpan n = ms_names_span(p->names, written->u.sym);
     if (!ms_span_is_text(n, "null") && is_lower_start(n)) {
-      MsArmBinding single = {written->u.sym, start.pos};
+      MsArmBinding single = {written->u.sym, start.pos, parse_new_id(p)};
       parse_push(p, &single, sizeof single);
       *bare = true;
     }
