@@ -44,6 +44,8 @@ typedef struct Guide {
   StdFile *files;
   size_t nfiles;
   Symbols symbols;
+  MsName receiver_var; /* while documenting a shared operation of a primitive: its `T`, written as `receiver` */
+  MsSpan receiver;
 } Guide;
 
 static MsSpan primitive_documentation(MsSpan id) {
@@ -164,7 +166,7 @@ static void type_text(const Guide *g, MsStrBuild *out, const MsTypeRef *t) {
     type_text(g, out, t->result);
     return;
   }
-  const MsSpan name = name_text(g, t->name);
+  const MsSpan name = t->name == g->receiver_var && g->receiver.len > 0 ? g->receiver : name_text(g, t->name);
   if (ms_span_is_text(name, "Optional") && t->args.len == 1) {
     const bool fn = t->args.ptr[0]->kind == MS_TYPE_FN;
     ms_strbuild_append_text(out, fn ? "(" : "");
@@ -718,6 +720,36 @@ static MsSpan declaration_text(Guide *g, Symbol *s, StdFile *file, bool opaque) 
   return keep(g, &b);
 }
 
+/* Whether `iface` holds fixed operations of the primitive `name`: an interface of intrinsics.ms named `<name>Operations`,
+ * or one whose type parameter is bounded by a type set listing `name` (`IntegerOperations[T IntegerTypes]`). */
+static bool operations_of(Guide *g, const Symbol *iface, MsSpan name) {
+  if (iface->decl == NULL || iface->decl->kind != MS_D_INTERFACE || !ms_span_is_text(iface->file->path, "@std/intrinsics.ms")) {
+    return false;
+  }
+  if (ms_span_equal(iface->name, ms_message_format(g->arena, "%SOperations", name, (MsSpan){0}))) {
+    return true;
+  }
+  const MsTypeParams params = iface->decl->u.iface.type_params;
+  const Symbol *set = params.len == 1 && params.ptr[0]->bounds.len == 1
+                          ? find_symbol(g, iface->file, name_text(g, params.ptr[0]->bounds.ptr[0]->name), true)
+                          : NULL;
+  for (uint32_t i = 0; set != NULL && set->decl->kind == MS_D_ALIAS && i < set->decl->u.alias.targets.len; i++) {
+    if (ms_span_equal(name_text(g, set->decl->u.alias.targets.ptr[i]->name), name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool has_member(const MsApiDecl *d, MsSpan name) {
+  for (size_t i = 0; i < d->members.len; i++) {
+    if (ms_span_equal(d->members.ptr[i].name, name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static void document_symbol(Guide *g, Symbol *s) {
   if (s->built) {
     return;
@@ -775,6 +807,22 @@ static void document_symbol(Guide *g, Symbol *s) {
     method_member(g, s, &d->members, s->folded.ptr[i].method, (StdFile *)(uintptr_t)s->folded.ptr[i].file, false);
   }
   implementation_members(g, s, &d->members);
+  for (size_t i = 0; decl == NULL && i < g->symbols.len; i++) {
+    const Symbol *iface = g->symbols.ptr[i];
+    if (!operations_of(g, iface, s->name)) {
+      continue;
+    }
+    const MsTypeParams params = iface->decl->u.iface.type_params;
+    g->receiver_var = params.len == 1 ? params.ptr[0]->name : 0;
+    g->receiver = s->name;
+    for (uint32_t m = 0; m < iface->decl->u.iface.methods.len; m++) {
+      const MsMethod *method = iface->decl->u.iface.methods.ptr[m];
+      if (!has_member(d, operation_name(g, method))) {
+        method_member(g, s, &d->members, method, (StdFile *)(uintptr_t)iface->file, true);
+      }
+    }
+    g->receiver = (MsSpan){0};
+  }
   sort_members(&d->members);
 }
 
