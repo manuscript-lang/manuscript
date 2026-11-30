@@ -161,6 +161,16 @@ test "compile errors name the line" {
 	expect_true(failed.is_error())?
 }
 
+test "a filter with the wrong number of arguments fails to compile" {
+	for bad in [
+		"{{ x | upper(1) }}", "{{ x | length(1, 2) }}", "{{ x | truncate(1, 2) }}",
+		"{{ x | default }}", "{{ x | join }}", "{{ x | replace(\"a\") }}"
+	] {
+		expect_true(compile(bad).is_error())?
+	}
+	expect_true(compile("{{ x | default(\"d\") | upper }}").is_ok())?
+}
+
 test "typed data converts" {
 	page := compile("{{ id }}:{{ tags | join(\",\") }}").get()
 	d := to_data(Row(id: 4, tags: ["x", "y"])).get()
@@ -219,4 +229,4 @@ test "truncate counts bytes and never splits a character" {
 	expect_equal(render("{{ u | truncate(11) }}", d).get(), "é€😀 x")?
 }
 // expect-exit: 0
-// expect-tests: passed=15 failed=0
+// expect-tests: passed=16 failed=0
