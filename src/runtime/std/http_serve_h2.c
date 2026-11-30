@@ -9,7 +9,6 @@
 #include "runtime/std/http_serve_internal.h"
 
 enum {
-  SETTLE_NS = 1000000,
   WRITER_GRACE_NS = 1000000000,
   CONNECTION_WINDOW = 1 << 20,
   STREAM_WINDOW = 1 << 18
@@ -64,6 +63,22 @@ static void add_stream(MsH2Conn *owner, MsH2Stream *stream) {
   owner->conn->idle = false;
 }
 
+/* Wakes the task winding the connection down (if it parks): a stream ended or the writer finished. */
+static void settled(MsH2Conn *owner) {
+  if (owner->settle != 0) {
+    const uint64_t waiter = owner->settle;
+    owner->settle = 0;
+    ms_token_post(waiter, 0);
+  }
+}
+
+/* Parks until settled, `at_ns` passes, or a cancel arrives (callers are shielded). */
+static void await_settled(MsH2Conn *owner, int64_t at_ns) {
+  owner->settle = ms_task_wait_word();
+  (void)ms_task_park_word(at_ns, false);
+  owner->settle = 0;
+}
+
 static void remove_stream(MsH2Conn *owner, const MsH2Stream *stream) {
   const size_t pos = stream_pos(owner, stream->id);
   if (pos < owner->count && owner->streams[pos] == stream) {
@@ -73,6 +88,10 @@ static void remove_stream(MsH2Conn *owner, const MsH2Stream *stream) {
     }
   }
   owner->conn->idle = owner->count == 0;
+  if (owner->conn->idle) {
+    ms_serve_worker_notify(owner->conn->worker);
+  }
+  settled(owner);
   if (owner->count == 0 && owner->conn->worker->closing) {
     ms_serve_conn_close(owner->conn);
   }
@@ -130,6 +149,7 @@ static void writer_task(void *arg) {
   (void)ms_guard_call(writer_body, owner, &message);
   ms_fault_text_free(&message);
   owner->writer_done = true;
+  settled(owner);
 }
 
 /* ---- a request stream ---- */
@@ -278,6 +298,7 @@ static void pump(MsH2Conn *owner) {
   MsServeConn *conn = owner->conn;
   const MsServeLimits *limits = &conn->worker->shared->limits;
   conn->idle = true;
+  ms_serve_worker_notify(conn->worker);
   for (;;) {
     if (owner->dead || (conn->worker->closing && owner->count == 0)) {
       return;
@@ -330,7 +351,7 @@ static void wind_down(MsH2Conn *owner) {
       ms_serve_conn_close(owner->conn); /* a writer stuck on a stalled peer fails */
       patience = MS_NO_DEADLINE;
     }
-    ms_task_sleep(SETTLE_NS);
+    await_settled(owner, owner->count == 0 ? patience : -1);
   }
   ms_shield_exit();
 }
@@ -344,7 +365,7 @@ static void hand_over(MsH2Conn *owner) {
   owner->handed = true;
   ms_h2_wake(owner->out_token);
   while (!owner->writer_done) {
-    ms_task_sleep(SETTLE_NS);
+    await_settled(owner, -1);
   }
 }
 

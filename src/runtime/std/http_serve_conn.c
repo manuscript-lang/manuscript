@@ -9,7 +9,7 @@
 #include "runtime/std/http_serve_internal.h"
 #include "runtime/std/time_internal.h"
 
-enum { HEAD_CAP = 1 << 30, DRAIN_WINDOW_NS = 500000000, DRAIN_BYTES = 1 << 20, GRACE_POLL_NS = 5000000 };
+enum { HEAD_CAP = 1 << 30, DRAIN_WINDOW_NS = 500000000, DRAIN_BYTES = 1 << 20 };
 #define HANDSHAKE_NS ((int64_t)10000000000)
 
 /* ---- shared state ---- */
@@ -159,6 +159,7 @@ typedef enum Next { NEXT_CLOSE, NEXT_AGAIN, NEXT_MOVED } Next;
 static Next read_head(MsServeConn *conn, const MsServeLimits *limits, MsH1Request *head, int64_t *started) {
   const size_t limit = limits->header > HEAD_CAP ? HEAD_CAP : limits->header;
   conn->idle = true;
+  ms_serve_worker_notify(conn->worker);
   for (;;) {
     MsH1Bad bad = {0};
     const MsSpan input = ms_serve_unread(conn);
@@ -397,6 +398,7 @@ static void unlink_conn(MsServeConn *conn) {
     conn->next->prev = conn->prev;
   }
   worker->count--;
+  ms_serve_worker_notify(worker);
 }
 
 /* The handshake of a secure listener, bounded so a client that never answers does not hold the task. */
@@ -532,19 +534,40 @@ static void cancel_all(MsServeWorker *worker) {
   }
 }
 
+void ms_serve_worker_notify(MsServeWorker *worker) {
+  if (worker->closer != 0) {
+    const uint64_t closer = worker->closer;
+    worker->closer = 0;
+    ms_token_post(closer, 0);
+  }
+}
+
+/* Parks the closing task until a connection ends or goes idle (ms_serve_worker_notify), `at_ns` passes, or it is
+ * cancelled. Nothing runs between the caller's last look and the park, so a notify is never missed. */
+static uint32_t await_connections(MsServeWorker *worker, int64_t at_ns) {
+  worker->closer = ms_task_wait_word();
+  const uint32_t result = ms_task_park_word(at_ns, false);
+  worker->closer = 0;
+  return result;
+}
+
 void ms_serve_worker_close(MsServeWorker *worker) {
   worker->closing = true;
   const int64_t deadline = worker->shared->limits.grace_ns < 0
                                ? MS_NO_DEADLINE
                                : ms_sched_deadline_after(worker->shared->limits.grace_ns);
-  while (worker->count > 0 && ms_sched_now() < deadline) {
+  for (;;) {
     close_idle(worker);
-    ms_task_sleep(GRACE_POLL_NS);
+    if (worker->count == 0 || ms_sched_now() >= deadline || await_connections(worker, deadline) == MS_WAIT_CANCELLED) {
+      break;
+    }
   }
   cancel_all(worker);
+  ms_shield_enter(); /* a cancelled park returns at once without yielding: the connections would never run */
   while (worker->count > 0) {
-    ms_task_sleep(GRACE_POLL_NS);
+    (void)await_connections(worker, -1);
   }
+  ms_shield_exit();
   if (worker->idle != NULL) {
     ms_serve_idle_close(worker->idle);
   }
