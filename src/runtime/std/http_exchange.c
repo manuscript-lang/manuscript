@@ -660,6 +660,11 @@ uint8_t ms_http_response_read(MsHttpResponse *response, size_t max, MsBytes *out
       if (response->staged_pos == response->staged.len) {
         response->staged.len = 0;
         response->staged_pos = 0;
+      } else if (response->staged_pos >= 65536 && response->staged_pos * 2 >= response->staged.len) {
+        const size_t remaining = response->staged.len - response->staged_pos;
+        __builtin_memmove(response->staged.ptr, response->staged.ptr + response->staged_pos, remaining);
+        response->staged.len = remaining;
+        response->staged_pos = 0;
       }
       const bool resume =
           response->paused && response->staged.len - response->staged_pos < MS_HTTP_STAGE_HIGH / 2;

@@ -128,7 +128,7 @@ static MsObj *body_new(MsHttpResponse *response) {
   cell->response = response;
   cell->status = ms_http_response_status(response);
   cell->headers = ms_headers_copy(ms_http_response_headers(response));
-  cell->protocol = ms_string_from_span(ms_string_span(ms_http_response_protocol(response)));
+  cell->protocol = ms_string_clone(ms_http_response_protocol(response));
   return &cell->header;
 }
 
@@ -175,7 +175,7 @@ void msstd_http_body_metadata(const MsObj *b, MsHttpMetadataOut *out) {
   const BodyCell *cell = body_of(b);
   out->status = cell->status;
   out->headers = ms_headers_object(ms_headers_copy(cell->headers));
-  out->protocol = ms_string_from_span(ms_string_span(&cell->protocol));
+  out->protocol = ms_string_clone(&cell->protocol);
 }
 
 uint8_t msstd_http_body_read(const MsObj *b, uint8_t has_max, int64_t max, MsBytes *out, MsString *err) {

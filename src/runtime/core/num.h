@@ -42,8 +42,6 @@ uint8_t msrt_float_to_float32(double v, float *out);
 int64_t msrt_uint_div(int64_t a, int64_t b);
 /* ms-sig: msrt_uint_rem(a: i64, b: i64) -> i64 @domain=number */
 int64_t msrt_uint_rem(int64_t a, int64_t b);
-/* ms-sig: msrt_numbers_error_message(status: u8, out: *mut StrVal) @domain=number @end */
-void msrt_numbers_error_message(uint8_t status, MsString *out);
 /* ms-sig: msrt_float_to_precision(v: f64, digits: i64, out: *mut StrVal) @domain=number @end */
 void msrt_float_to_precision(double v, int64_t digits, MsString *out);
 /* ms-sig: msrt_float_to_exponential(v: f64, digits: i64, out: *mut StrVal) @domain=number @end */

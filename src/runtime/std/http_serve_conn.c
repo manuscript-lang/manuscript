@@ -55,6 +55,11 @@ void ms_serve_consume(MsServeConn *conn, size_t n) {
   if (conn->pos == conn->in.len) {
     conn->in.len = 0;
     conn->pos = 0;
+  } else if (conn->pos >= 65536 && conn->pos * 2 >= conn->in.len) {
+    const size_t remaining = conn->in.len - conn->pos;
+    __builtin_memmove(conn->in.ptr, conn->in.ptr + conn->pos, remaining);
+    conn->in.len = remaining;
+    conn->pos = 0;
   }
 }
 

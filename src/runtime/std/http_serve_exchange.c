@@ -128,6 +128,11 @@ static bool take_decoded(MsExchange *exchange, size_t max, MsBytes *out, uint8_t
   if (exchange->decoded_pos == exchange->decoded.len) {
     exchange->decoded.len = 0;
     exchange->decoded_pos = 0;
+  } else if (exchange->decoded_pos >= 65536 && exchange->decoded_pos * 2 >= exchange->decoded.len) {
+    const size_t remaining = exchange->decoded.len - exchange->decoded_pos;
+    __builtin_memmove(exchange->decoded.ptr, exchange->decoded.ptr + exchange->decoded_pos, remaining);
+    exchange->decoded.len = remaining;
+    exchange->decoded_pos = 0;
   }
   if (exchange->remaining_read != SIZE_MAX) {
     exchange->remaining_read -= n;

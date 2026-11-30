@@ -96,24 +96,6 @@ void msrt_test_record(const MsString *path, const MsString *text) {
   (void)ms_file_close_fd(file);
 }
 
-void msrt_test_failure(const MsString *message, const MsMap *details) {
-  const MsString key = ms_string_from_span(ms_span_of_text("site"));
-  const MsString *const site = (const MsString *)(const void *)ms_map_get(
-      details, &ms_desc_string, &ms_desc_string, (const uint8_t *)&key);
-  const MsSpan reason = ms_string_span(message);
-  const MsSpan where = site != NULL ? ms_string_span(site) : ms_span_of(NULL, 0);
-  ms_stdout_flush();
-  ms_sys_stderr_write(reason);
-  if (site != NULL) {
-    ms_sys_stderr_write(ms_span_of_text("\n  at "));
-    ms_sys_stderr_write(where);
-  }
-  ms_sys_stderr_write(ms_span_of_text("\n"));
-  ms_fault_record_write(MS_FAULT_KIND_TEST_FAILURE, reason, site != NULL, where);
-  MsString owned = key;
-  ms_string_release(&owned);
-}
-
 /* Readable bytes, then as many unreadable: a multiple of every page size the platforms use (4, 16 and 64 KiB). */
 enum { EDGE_PAGE = 64 * 1024 };
 

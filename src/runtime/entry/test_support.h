@@ -32,10 +32,6 @@ void msrt_test_capture_fault(int64_t id, MsString *out);
 /* ms-sig: msrt_test_edge_string(text: *const StrVal, out: *mut StrVal) */
 void msrt_test_edge_string(const MsString *text, MsString *out);
 
-/* Reports a failed expectation: the message and its `site` detail on standard error, and a fault record. */
-/* ms-sig: msrt_test_failure(message: *const StrVal, details: *const MapVal) */
-void msrt_test_failure(const MsString *message, const MsMap *details);
-
 /* Takes a bench body's last value so the work that computed it cannot be removed: the call is to a function the
  * compiler does not see into, and the value is read through its shape table's address. */
 /* ms-sig: msstd_bench_sink(shape: *const ShapeTable, value: *const u8) @domain=test @end */

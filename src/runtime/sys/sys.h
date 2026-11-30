@@ -170,7 +170,5 @@ bool ms_sys_frame_pointer_chain(void);
  * suspended thread, or NULL to start from the caller. */
 void ms_sys_unwind(const void *registers, uintptr_t low, uintptr_t high, bool (*visit)(uintptr_t, void *), void *context,
                    size_t max_frames);
-/* The calling thread's stack bounds. */
-void ms_sys_stack_bounds(uintptr_t *low, uintptr_t *high);
 
 #endif

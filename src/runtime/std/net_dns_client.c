@@ -102,9 +102,7 @@ static uint8_t read_exact(const MsObj *connection, size_t count, uint64_t deadli
     if (chunk.len == 0) {
       return MS_STATUS_CLOSED;
     }
-    for (size_t i = 0; i < chunk.len; i++) {
-      ms_list_push(out, 1, &chunk.ptr[i]);
-    }
+    __builtin_memcpy(ms_list_extend(out, 1, chunk.len), chunk.ptr, chunk.len);
     ms_bytes_free(&chunk);
   }
   return MS_STATUS_OK;
@@ -119,11 +117,11 @@ static uint8_t exchange_tcp(MsSpan server, MsBytes query, uint64_t deadline, MsB
   }
   MsBytes framed = {0};
   MsBytes head = {0};
-  const uint8_t prefix[2] = {(uint8_t)(query.len >> 8), (uint8_t)query.len};
-  ms_list_push(&framed, 1, &prefix[0]);
-  ms_list_push(&framed, 1, &prefix[1]);
-  for (size_t i = 0; i < query.len; i++) {
-    ms_list_push(&framed, 1, &query.ptr[i]);
+  uint8_t *dst = ms_list_extend(&framed, 1, 2 + query.len);
+  dst[0] = (uint8_t)(query.len >> 8);
+  dst[1] = (uint8_t)query.len;
+  if (query.len > 0) {
+    __builtin_memcpy(dst + 2, query.ptr, query.len);
   }
   status = msstd_net_connection_write_bytes(connection, &framed, 1, remaining(deadline), err);
   ms_bytes_free(&framed);

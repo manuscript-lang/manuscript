@@ -27,25 +27,6 @@ int64_t msrt_uint_rem(int64_t a, int64_t b) {
   return (int64_t)((uint64_t)a % (uint64_t)b);
 }
 
-/* The error message for a number status code. */
-void msrt_numbers_error_message(uint8_t status, MsString *out) {
-  const char *message = "number: operation failed";
-  switch (status) {
-  case MS_STATUS_INVALID_INPUT:
-    message = "number: invalid input";
-    break;
-  case MS_STATUS_INVALID_DATA:
-    message = "number: invalid data";
-    break;
-  case MS_STATUS_OUT_OF_RANGE:
-    message = "number: value out of range";
-    break;
-  default:
-    break;
-  }
-  *out = msrt_string_make(ms_span_of_text(message));
-}
-
 /* ---- to_string ---- */
 
 /* The capacities of base/fmt.h hold every valid argument, so a refusal is a bug in this runtime. */
@@ -55,12 +36,14 @@ static void put_formatted(bool fitted, const uint8_t *buffer, size_t length, MsS
     return;
   }
   *out = msrt_string_make(ms_span_of(buffer, length));
+  msrt_string_mark_ascii(out);
 }
 
 void msrt_int_to_string(int64_t v, MsString *out) {
   uint8_t buffer[MS_FMT_INTEGER_CAPACITY];
   const size_t length = ms_fmt_i64_fixed(v, buffer);
   *out = msrt_string_make(ms_span_of(buffer, length));
+  msrt_string_mark_ascii(out);
 }
 
 void msrt_uint_to_string(int64_t v, MsString *out) {

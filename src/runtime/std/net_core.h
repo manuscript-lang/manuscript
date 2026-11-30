@@ -54,8 +54,10 @@ typedef struct MsNetCore {
   atomic_bool broken;       /* a write was abandoned, so the stream is torn (set on the loop thread, read by direct reads) */
   void *reading;            /* loop thread: the read or receive in progress */
   void *accepting;          /* loop thread: accept operations waiting, oldest first */
+  void *accepting_tail;     /* loop thread: tail of `accepting` */
   struct MsNetOp *close_wait; /* loop thread: the explicit close that waits for libuv to release the descriptor */
   void *ready;              /* loop thread: accepted connections nobody took yet, oldest first */
+  void *ready_tail;         /* loop thread: tail of `ready` */
   MsNetTls *tls;            /* loop thread: the session of a TLS connection, NULL for plain */
   MsNetTlsCtx *tls_ctx;     /* a TLS listener's context, shared by the connections it accepts */
 } MsNetCore;

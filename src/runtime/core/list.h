@@ -127,10 +127,6 @@ void msrt_list_take(const MsList *v, const MsTypeDesc *d, int64_t count, MsList 
 /* ms-sig: msrt_list_drop_n(v: *const VecVal, d: ElemDesc, count: i64, out: *mut VecVal) @domain=collection
  * @method=List.drop */
 void msrt_list_drop_n(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
-/* ms-sig: msrt_list_pieces(v: *const VecVal, d: ElemDesc, od: *const TypeDesc, size: i64, step: i64,
- * short_last: u8, out: *mut VecVal) @domain=collection @end */
-void msrt_list_pieces(const MsList *v, const MsTypeDesc *d, const MsTypeDesc *od, int64_t size, int64_t step,
-                      uint8_t short_last, MsList *out);
 /* ms-sig: msrt_list_concat(a: *const VecVal, b: *const VecVal, d: ElemDesc, out: *mut VecVal)
  * @domain=collection @end */
 void msrt_list_concat(const MsList *a, const MsList *b, const MsTypeDesc *d, MsList *out);
