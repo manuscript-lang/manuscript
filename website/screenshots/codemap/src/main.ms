@@ -52,13 +52,16 @@ fn quantity(s String) Int? {
 
 fn money(cents Int) String => f"{cents / 100}.{cents % 100}"
 
+// ms: allow_effect std.console.write
 fn place_order(var w Warehouse, id, sku String, count Int) String {
 	if not valid_oid(id) {
 		return "error: bad order id"
 	}
 
 	now := w.stock.get_or(sku, 0)
+
 	if now < count {
+		print(f"short: {sku} has {now}, order {id} wants {count}")
 		return f"error: only {now} of {sku} in stock"
 	}
 
@@ -69,6 +72,7 @@ fn place_order(var w Warehouse, id, sku String, count Int) String {
 
 fn report(w Warehouse) String => f"{w.orders.length()} orders"
 
+// ms: allow_effect std.console.write
 fn run_command(var w Warehouse, line String) String {
 	t := line.split(" ")
 	name := t[0]
@@ -107,6 +111,7 @@ fn run_command(var w Warehouse, line String) String {
 	return report(w)
 }
 
+// ms: allow_effect std.console.write
 fn run(lines List[String]) List[String] {
 	var w = Warehouse(Map[String, Int](), Map[String, Int](), List[Order]())
 	return lines.map(line => run_command(w, line))

@@ -55,7 +55,9 @@ git diff main | ms map --view review ms.toml --diff -
 
 The code map is one offline file with source, types, calls and ownership side by side. `ms map --view review --diff` compares the checked program before and after the diff and ranks what to look at first: changed contracts, error flow and resource scopes.
 
-![The Calls view of the code map, showing run calling run_command, with the three changed declarations listed in the sidebar](/images/code-map-calls.png "The Calls view for a changed program. Start from the outlined declarations and follow callers and callees.")
+![A change review in the code map: place_order can now print, with its edited lines inline, the callers that gain the effect, and the review queue on the left](/images/code-map-review.png "Start from the first change in Look here first; J and K move between changes.")
+
+![The code map's Overview of run_command: run calls it, and it calls arity, place_order, quantity, report and valid_sku, with changed functions outlined](/images/code-map-calls.png "Overview of a function: who calls it and what it calls, with changed functions outlined.")
 
 See [the interactive code map](../developer-tooling/implementation.md#interactive-code-map).
 

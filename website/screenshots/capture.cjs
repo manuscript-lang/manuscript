@@ -1,13 +1,14 @@
 // Captures light and dark screenshots of an `ms map --format html` map for the documentation.
-// Usage: node website/screenshots/capture.cjs <map.html> <symbol> <name> [Tab...]
-// Writes website/static/images/<name>-<tab>.png (light) and <name>-<tab>-dark.png.
+// Usage: node website/screenshots/capture.cjs <map.html> <name>=<symbol>:<tab>...
+// Each shot opens <symbol> with Ctrl K, opens <tab>, and writes
+// website/static/images/<name>.png (light) and <name>-dark.png.
 // Requires Playwright with Chromium; it is not a project dependency. See README.md.
 const { chromium } = require('playwright');
 const path = require('node:path');
 
-const [html, symbol, name, ...tabs] = process.argv.slice(2);
-if (!html || !symbol || !name) {
-  console.error('usage: capture.cjs <map.html> <symbol> <name> [Tab...]');
+const [html, ...shots] = process.argv.slice(2);
+if (!html || !shots.length || shots.some((s) => !/^[\w-]+=[^:]+:.+$/.test(s))) {
+  console.error('usage: capture.cjs <map.html> <name>=<symbol>:<tab>...');
   process.exit(2);
 }
 const out = path.join(__dirname, '../static/images');
@@ -19,12 +20,17 @@ const out = path.join(__dirname, '../static/images');
     const page = await context.newPage();
     await page.goto('file://' + path.resolve(html));
     await page.waitForTimeout(800);
-    await page.locator(`text=${symbol}`).first().click();
-    for (const tab of tabs.length ? tabs : ['Behavior']) {
-      await page.getByText(tab, { exact: true }).first().click();
+    for (const shot of shots) {
+      const [name, rest] = shot.split('=');
+      const [symbol, tab] = [rest.slice(0, rest.indexOf(':')), rest.slice(rest.indexOf(':') + 1)];
+      await page.keyboard.press('Control+k');
+      await page.keyboard.type(symbol);
+      await page.keyboard.press('Enter');
+      await page.locator('#tabs').getByText(tab, { exact: true }).click();
       await page.waitForTimeout(600);
-      const suffix = scheme === 'dark' ? '-dark' : '';
-      await page.screenshot({ path: path.join(out, `${name}-${tab.toLowerCase()}${suffix}.png`) });
+      // Keep the review queue at the top of the explorer in view.
+      await page.evaluate(() => document.querySelectorAll('#side, #side *').forEach((e) => { e.scrollTop = 0; }));
+      await page.screenshot({ path: path.join(out, `${name}${scheme === 'dark' ? '-dark' : ''}.png`) });
     }
     await context.close();
   }
