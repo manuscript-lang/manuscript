@@ -424,17 +424,15 @@ uint32_t fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_
   uint32_t taken = 0;
   for (uint32_t at = 0; def != NULL && at < record->nfields && at < 32 && at < def->fields.len; at++) {
     const MirTy field_ty = record->fields[at].ty;
-    if (at == moved || !mir_needs_drop(fn->cx->module, field_ty)) {
-      continue;
-    }
     const MsTy checked = ms_check_part_type(program, owner, def, def->fields.ptr[at].ty);
-    if (!fn_temp_closes(fn, checked)) {
+    if (at == moved || !fn_temp_closes(fn, checked)) {
       continue;
     }
     const MirImm imm = {.tag = MI_FIELD, .a = type_id, .b = at};
     const MirValue field = mir_b_emit(&fn->b, MOP_TypeGet, &base, 1, imm, field_ty);
-    const MirValue out = fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, field_ty);
-    if (fn_pending_own(fn, checked, out) != MIR_NONE) {
+    const bool drops = mir_needs_drop(fn->cx->module, field_ty); /* a plain resource closes as the field read itself */
+    const MirValue out = drops ? fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, field_ty) : field;
+    if (fn_pending_own(fn, checked, out) != MIR_NONE && drops) {
       taken |= UINT32_C(1) << at;
     }
   }

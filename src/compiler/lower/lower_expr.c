@@ -356,16 +356,18 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   const bool taken_at_last = taking && ((fn->facts->last != NULL && fn->facts->last[expr->id] != 0) ||
                                         expr->u.member.left->kind == MS_E_CALL || expr->u.member.left->kind == MS_E_BINARY);
   const bool moves = fn->placing_member != expr && (ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || taken_at_last) &&
-                     (leaves || mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, field)));
+                     (leaves || mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, field)) || ms_check_holds_resource(fn->cx->program, member_ty));
+  /* A record that needs no drop has no scope registration: its plain resources close here, nothing else releases it. */
+  const bool plain = !mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, base)), fresh = fn_fresh_owner(fn, base);
   /* Only a `var` the scope releases field by field has a moved mask; a name bound once is owned by its value. */
-  if (moves && !leaves && fn_move_field(fn, expr, ref->index)) {
+  if (moves && !leaves && !plain && fn_move_field(fn, expr, ref->index)) {
     /* The field leaves its owner: the value is the owner's no more, and the scope releases the rest. */
-    return fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, mir_b_ty(&fn->b, field));
+    return mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, field)) ? fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, mir_b_ty(&fn->b, field)) : field;
   }
   const bool last_field = moves && expr->u.member.left->kind == MS_E_NAME &&
-                          (leaves || (fn->facts->last != NULL && fn->facts->last[expr->id] != 0)) && fn_fresh_owner(fn, base);
+                          (leaves || (fn->facts->last != NULL && fn->facts->last[expr->id] != 0));
   if (moves && (expr->u.member.left->kind == MS_E_CALL || expr->u.member.left->kind == MS_E_BINARY || last_field) &&
-      fn_fresh_owner(fn, base)) {
+      (plain || fresh)) {
     /* The field leaves a temporary that dies with the statement, or a name at its last use: the rest of the record is
      * released with it. */
     const MirTy field_ty = mir_b_ty(&fn->b, field);
@@ -373,6 +375,9 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
     const MirValue taken = mir_needs_drop(fn->cx->module, field_ty) ? fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, field_ty) : field;
     uint32_t released = ref->index < 32 ? UINT32_C(1) << ref->index : 0;
     released |= fn_close_rest(fn, expr, base, data->id, ref->index);
+    if (!fresh) {
+      return taken;
+    }
     const MirImm mask = {.tag = MI_TYPEMASK, .a = data->id, .b = released};
     (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &base, 1, (MirImm){0}, MIR_NONE);
     (void)mir_b_emit(&fn->b, MOP_TypeRelease, &base, 1, mask, MIR_NONE);
