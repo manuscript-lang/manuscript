@@ -15,6 +15,51 @@ void ms_check_program_init(MsCheckProgram *program, MsNames *names) {
   ms_symbol_list_push(&program->symbols, (MsSymbol){0});
 }
 
+/* Indexes the symbols from `from` on; symbols only append, so a symbol already indexed keeps its slot. */
+static void index_decl_symbols(MsCheckProgram *program, size_t from) {
+  for (size_t id = from; id < program->symbols.len; id++) {
+    const MsSymbol *symbol = &program->symbols.ptr[id];
+    if (symbol->decl == NULL || symbol->module >= program->decl_modules_len) {
+      continue;
+    }
+    const uint32_t base = program->decl_base[symbol->module];
+    if (symbol->decl->id < program->decl_base[symbol->module + 1] - base && program->decl_symbols[base + symbol->decl->id] == 0) {
+      program->decl_symbols[base + symbol->decl->id] = (MsSymbolId)id;
+    }
+  }
+  program->decl_symbols_len = program->symbols.len;
+}
+
+/* Lays the table out for the current modules and indexes every symbol. */
+static void build_decl_symbols(MsCheckProgram *program) {
+  const size_t nmodules = program->modules.len;
+  ms_free(program->decl_symbols);
+  ms_free(program->decl_base);
+  program->decl_base = ms_alloc((nmodules + 1) * sizeof *program->decl_base);
+  uint32_t total = 0;
+  for (size_t module = 0; module < nmodules; module++) {
+    program->decl_base[module] = total;
+    const MsModule *tree = program->modules.ptr[module].tree;
+    total += tree != NULL ? tree->node_count : 0;
+  }
+  program->decl_base[nmodules] = total;
+  program->decl_symbols = ms_alloc_zeroed(((size_t)total + 1) * sizeof *program->decl_symbols);
+  program->decl_modules_len = nmodules;
+  index_decl_symbols(program, 1);
+}
+
+MsSymbolId ms_check_decl_symbol(MsCheckProgram *program, uint32_t module, uint32_t node) {
+  if (program->decl_base == NULL || program->decl_modules_len != program->modules.len) {
+    build_decl_symbols(program);
+  } else if (program->decl_symbols_len != program->symbols.len) {
+    index_decl_symbols(program, program->decl_symbols_len);
+  }
+  if (module >= program->decl_modules_len || node >= program->decl_base[module + 1] - program->decl_base[module]) {
+    return 0;
+  }
+  return program->decl_symbols[program->decl_base[module] + node];
+}
+
 void ms_check_program_free(MsCheckProgram *program) {
   for (size_t index = 0; index < program->modules.len; index++) {
     ms_scope_free(&program->modules.ptr[index].scope);
@@ -39,6 +84,8 @@ void ms_check_program_free(MsCheckProgram *program) {
   ms_method_key_list_free(&program->method_index.by_name);
   ms_method_key_list_free(&program->method_index.by_decl);
   ms_property_memo_free(&program->properties);
+  ms_free(program->decl_symbols);
+  ms_free(program->decl_base);
   ms_defs_free(&program->defs);
   ms_tys_free(&program->types);
   ms_arena_free(&program->arena);
@@ -228,6 +275,7 @@ static void report_constructor_reuse(MsCheckProgram *program, uint32_t module, c
 
 void ms_check_declare(MsCheckProgram *program, uint32_t module) {
   const MsModule *tree = program->modules.ptr[module].tree;
+  program->modules.ptr[module].symbols_from = (uint32_t)program->symbols.len;
   for (uint32_t index = 0; index < tree->ndecls; index++) {
     const MsDecl *decl = tree->decls[index];
     MsName name = MS_NAME_EMPTY;
@@ -274,4 +322,5 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
     ms_symbol_list_push(&program->symbols, symbol);
     ms_scope_put(&program->modules.ptr[module].scope, name, (MsSymbolId)program->symbols.len - 1);
   }
+  program->modules.ptr[module].symbols_to = (uint32_t)program->symbols.len;
 }
