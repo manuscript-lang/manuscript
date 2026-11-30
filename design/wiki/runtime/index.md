@@ -4,6 +4,7 @@
 
 Cancellation, cleanup, resources, networking, promises, and test helpers.
 
+- [A closed standard stream is reopened before the runtime opens descriptors](a-closed-standard-stream-is-reopened-before-the-runtime-opens-descriptors.md): `ms_sys_standard_streams_open` runs first in `msrt_start`.
 - [A block freed after its allocating thread ended reads as a leak](a-block-freed-after-its-thread-ended-reads-as-a-leak.md): workers wait for the net loop before exiting.
 - [The process entry names no optional module](the-process-entry-names-no-optional-module.md): optional runtime modules register hooks on first use.
 - [Timed waits are a deadline with a meaning or an event, never a poll](timed-waits-are-deadlines-with-a-meaning-or-an-event.md): event-driven waits rather than polling loops.
