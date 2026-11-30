@@ -150,6 +150,9 @@ static const char *tier_words(MsSpan tier) {
   if (ms_span_is_text(tier, "EFFECT+")) {
     return "new effect";
   }
+  if (ms_span_is_text(tier, "CHECK")) {
+    return "weaker check";
+  }
   if (ms_span_is_text(tier, "ERROR")) {
     return "error handling";
   }
@@ -175,12 +178,14 @@ static bool any_change(const MsFinding *f, const char *prefix) {
 
 MsSpan ms_review_gist(MsArena *arena, const MsFindings *findings) {
   size_t contract = 0;
+  size_t weaker = 0;
   size_t fail = 0;
   MsSpans effects = {0};
   size_t counts[64] = {0};
   for (size_t i = 0; i < findings->len; i++) {
     const MsFinding *f = &findings->ptr[i];
     contract += ms_span_is_text(f->tier, "CONTRACT") ? 1 : 0;
+    weaker += ms_span_is_text(f->tier, "CHECK") ? 1 : 0;
     fail += any_change(f, "error type: none") ? 1 : 0;
     for (size_t c = 0; c < f->changes.len; c++) {
       MsSpan rest = f->changes.ptr[c];
@@ -207,6 +212,9 @@ MsSpan ms_review_gist(MsArena *arena, const MsFindings *findings) {
   MsSpans parts = {0};
   if (contract > 0) {
     ms_spans_push(arena, &parts, counted(arena, contract, "change to what other modules see", "changes to what other modules see"));
+  }
+  if (weaker > 0) {
+    ms_spans_push(arena, &parts, counted(arena, weaker, "test checks less", "tests check less"));
   }
   if (fail > 0) {
     ms_spans_push(arena, &parts, ms_message_format(arena, "%S now fail", counted(arena, fail, "function can", "functions can")));

@@ -325,11 +325,11 @@ MsReport ms_diff_report(MsArena *arena, const MsFactModel *base, const MsFactMod
       ms_findings_push(arena, &findings, all.ptr[i]);
     }
   }
-  size_t counts[5] = {0};
+  size_t counts[6] = {0};
   size_t attention = 0;
-  const char *const tiers[] = {"CONTRACT", "EFFECT+", "ERROR", "RESOURCE", "INTERNAL"};
+  const char *const tiers[] = {"CONTRACT", "EFFECT+", "ERROR", "RESOURCE", "INTERNAL", "CHECK"};
   for (size_t i = 0; i < findings.len; i++) {
-    for (size_t t = 0; t < 5; t++) {
+    for (size_t t = 0; t < 6; t++) {
       counts[t] += ms_span_is_text(findings.ptr[i].tier, tiers[t]) ? 1 : 0;
     }
     attention += is_internal(&findings.ptr[i]) ? 0 : 1;
@@ -342,10 +342,10 @@ MsReport ms_diff_report(MsArena *arena, const MsFactModel *base, const MsFactMod
   } else if (findings.len == 0) {
     r.result = text("no tracked semantic changes");
   } else {
-    const char *const names[] = {"contract", "effect", "error flow", "resource"};
+    const char *const names[] = {"contract", "effect", "error flow", "resource", "", "weaker check"};
     MsSpans parts = {0};
-    for (size_t t = 0; t < 4; t++) {
-      if (counts[t] > 0) {
+    for (size_t t = 0; t < 6; t++) {
+      if (counts[t] > 0 && t != 4) {
         ms_spans_push(arena, &parts, ms_message_format(arena, "%z %s", counts[t], names[t]));
       }
     }
@@ -360,6 +360,9 @@ MsReport ms_diff_report(MsArena *arena, const MsFactModel *base, const MsFactMod
   push_row_line(arena, &summary, "error flow            ", counts[2]);
   push_row_line(arena, &summary, "resource              ", counts[3]);
   push_row_line(arena, &summary, "internal only         ", counts[4]);
+  if (counts[5] > 0) {
+    push_row_line(arena, &summary, "weaker check          ", counts[5]);
+  }
   MsSpans rows = {0};
   MsSpans evidence = {0};
   size_t row = 0;

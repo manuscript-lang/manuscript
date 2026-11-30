@@ -136,6 +136,7 @@ Entities match by file, kind, and name, so formatting and in-file moves are not 
 | Tier | Text | Meaning |
 | --- | --- | --- |
 | `CONTRACT` | contract change | Exported signature or visibility change, exported entity added or removed |
+| `CHECK` | weaker check | A test or benchmark removed, now calling `test.skip`, or no longer calling an expectation such as `test.expect_equal` |
 | `EFFECT+` | new effect | A newly reached declared effect, with the call path to where it enters |
 | `ERROR` | error handling | Different `Result` error type or number of `?` sites |
 | `RESOURCE` | resources | Different number of resource scopes |

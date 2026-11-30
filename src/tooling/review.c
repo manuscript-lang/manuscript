@@ -5,6 +5,7 @@
 #include "base/message.h"
 
 const char *const MS_TIER_CONTRACT = "CONTRACT";
+const char *const MS_TIER_CHECK = "CHECK";
 const char *const MS_TIER_EFFECT = "EFFECT+";
 const char *const MS_TIER_ERROR = "ERROR";
 const char *const MS_TIER_RESOURCE = "RESOURCE";
@@ -15,8 +16,8 @@ static MsSpan text(const char *literal) {
 }
 
 static size_t tier_rank(MsSpan tier) {
-  const char *const tiers[] = {"CONTRACT", "EFFECT+", "ERROR", "RESOURCE", "INTERNAL"};
-  for (size_t i = 0; i < 5; i++) {
+  const char *const tiers[] = {"CONTRACT", "CHECK", "EFFECT+", "ERROR", "RESOURCE", "INTERNAL"};
+  for (size_t i = 0; i < 6; i++) {
     if (ms_span_is_text(tier, tiers[i])) {
       return i;
     }
@@ -27,7 +28,7 @@ static size_t tier_rank(MsSpan tier) {
 typedef struct Scorer {
   MsArena *arena;
   MsFinding finding;
-  int64_t by_tier[5];
+  int64_t by_tier[6];
 } Scorer;
 
 static void add(Scorer *s, const char *tier, MsSpan change, MsSpan said, const char *term, int64_t weight) {
@@ -39,9 +40,9 @@ static void add(Scorer *s, const char *tier, MsSpan change, MsSpan said, const c
 }
 
 static MsSpan tier_of(const Scorer *s) {
-  const char *const tiers[] = {"CONTRACT", "EFFECT+", "ERROR", "RESOURCE", "INTERNAL"};
-  size_t best = 4;
-  for (size_t i = 0; i < 5; i++) {
+  const char *const tiers[] = {"CONTRACT", "CHECK", "EFFECT+", "ERROR", "RESOURCE", "INTERNAL"};
+  size_t best = 5;
+  for (size_t i = 0; i < 6; i++) {
     if (s->by_tier[i] > 1 && i < best) {
       best = i;
     }
@@ -184,6 +185,46 @@ static MsSpan effect_path(MsArena *arena, const MsFact *start, const MsSpans *ga
   return ms_spans_joined(arena, &path, " -> ");
 }
 
+static bool is_check(const MsFact *f) {
+  return ms_span_is_text(f->kind, "test") || ms_span_is_text(f->kind, "bench");
+}
+
+/* The standard-library calls of `f` by readable name (`test.expect_equal`) that start with `prefix`. */
+static MsSpans library_calls(MsArena *arena, const MsFact *f, const char *prefix) {
+  MsSpans out = {0};
+  for (size_t i = 0; i < f->external.len; i++) {
+    const MsSpan name = ms_readable_id(arena, f->external.ptr[i]);
+    if (ms_span_starts_with_text(name, prefix)) {
+      ms_spans_push(arena, &out, name);
+    }
+  }
+  return out;
+}
+
+/* A test or benchmark that checks less than before: it skips itself, or stops calling an expectation. */
+static void weaker_check(Scorer *s, const MsFact *h, const MsFact *b) {
+  MsArena *arena = s->arena;
+  const MsSpans now_skip = library_calls(arena, h, "test.skip");
+  if (now_skip.len > 0 && library_calls(arena, b, "test.skip").len == 0) {
+    add(s, "CHECK", text("skips: + test.skip"), text("Now skips itself, so it no longer checks anything when it runs."), "check", 8);
+  }
+  MsSpans was = library_calls(arena, b, "test.expect");
+  const MsSpans fails = library_calls(arena, b, "test.fail");
+  for (size_t i = 0; i < fails.len; i++) {
+    ms_spans_push(arena, &was, fails.ptr[i]);
+  }
+  MsSpans now = library_calls(arena, h, "test.expect");
+  const MsSpans now_fails = library_calls(arena, h, "test.fail");
+  for (size_t i = 0; i < now_fails.len; i++) {
+    ms_spans_push(arena, &now, now_fails.ptr[i]);
+  }
+  const MsSpans dropped = added(arena, &was, &now);
+  if (dropped.len > 0) {
+    add(s, "CHECK", ms_message_format(arena, "expects: - %S", ms_spans_joined(arena, &dropped, ", ")),
+        ms_message_format(arena, "No longer calls %S.", ms_spans_joined(arena, &dropped, " or ")), "check", 7);
+  }
+}
+
 /* Returns whether the change is scored (it has changes and a score above the `added` or `removed` base of 1). */
 static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *b, bool base_checked, const MsFactModel *base,
                      const MsFactModel *head, MsFinding *out) {
@@ -212,8 +253,14 @@ static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *
       add(&s, "CONTRACT", ms_message_format(arena, "removed exported %S", b->kind), text("It was exported, so callers in other modules break."),
           "contract", 8);
     }
+    if (is_check(b)) {
+      add(&s, "CHECK", ms_message_format(arena, "removed %S", b->kind), text("Nothing checks what it checked any more."), "check", 8);
+    }
   } else if (h != NULL && b != NULL) {
     compare(&s, h, b);
+    if (is_check(h)) {
+      weaker_check(&s, h, b);
+    }
     /* an effect the function used to cause itself and no longer reaches: less risk, still worth a line */
     MsSpans dropped = {0};
     for (size_t i = 0; i < b->reach.len; i++) {

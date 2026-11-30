@@ -64,7 +64,7 @@ svg .cls rect{stroke:var(--mut)}svg .sel rect{fill:color-mix(in srgb,var(--fg) 9
 svg path.edge{fill:none;stroke:color-mix(in srgb,var(--fg) 40%,var(--bg));stroke-width:1.2}svg path.edge.hot{stroke:var(--fg);stroke-width:1.8}svg text.code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}svg .elabel{fill:var(--mut);font-size:12px}
 svg .more rect{stroke:var(--mut);stroke-dasharray:4}svg .dir rect{fill:var(--pan);stroke:var(--line)}
 svg rect.band{fill:color-mix(in srgb,var(--pan) 85%,transparent);stroke:var(--line)}svg .btitle{fill:var(--fg);font:600 12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
-svg .chg rect{stroke:var(--tc);fill:color-mix(in srgb,var(--tc) 6%,var(--node))}.t-CONTRACT{--tc:var(--var)}.t-EFFECT\+{--tc:var(--nu)}.t-ERROR,.t-RESOURCE{--tc:var(--spawn)}.t-INTERNAL{--tc:var(--mut)}
+svg .chg rect{stroke:var(--tc);fill:color-mix(in srgb,var(--tc) 6%,var(--node))}.t-CONTRACT{--tc:var(--var)}.t-CHECK{--tc:var(--brw)}.t-EFFECT\+{--tc:var(--nu)}.t-ERROR,.t-RESOURCE{--tc:var(--spawn)}.t-INTERNAL{--tc:var(--mut)}
 .key{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 6px;font-size:12.5px;color:var(--mut)}.tools .key{margin:0 0 0 8px;display:inline-flex}.key span{display:inline-flex;align-items:center;gap:6px}.key span::before{content:'';width:4px;height:13px;border-radius:1.5px;background:var(--tc)}
 .bar{height:3px;margin:2px 8px 6px;border-radius:2px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--pures)}.chrow .ck{flex:none;align-self:center;width:13px;height:13px;border:1.5px solid color-mix(in srgb,var(--fg) 30%,var(--bg));border-radius:3px;display:inline-grid;place-items:center;font-size:9px;line-height:1;color:#fff;cursor:pointer}.chrow .ck:hover{border-color:var(--fg)}.chrow.done .ck{background:var(--pures);border-color:var(--pures)}.chrow.done .nm,.chrow.done .tw{opacity:.5}.chbox .mark{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:4px;padding:1px 10px;cursor:pointer}.chbox .mark:hover{border-color:var(--fg)}
 svg .node rect.hd{fill:var(--pan);stroke:color-mix(in srgb,var(--fg) 45%,var(--bg))}svg .ext rect.hd{fill:var(--bg);stroke:var(--mut);stroke-dasharray:4}svg .sel rect.hd{stroke:var(--fg);stroke-width:1.5}svg .life{stroke:color-mix(in srgb,var(--fg) 25%,var(--bg));stroke-dasharray:3 3}svg .note rect{fill:var(--pan);stroke:var(--line)}svg .msg{stroke:var(--fg);stroke-width:1.2;fill:none}svg .msg.async{stroke-dasharray:5}svg .msg.ret{stroke:var(--mut);stroke-dasharray:2 3}
@@ -164,7 +164,7 @@ D.entities=R.e.map((a,i)=>({key:KEYS[i],file:R.f[a[0]],kind:a[1],name:a[15],line
   result:a[11]?{ty:a[11][0],refs:a[11][1].map(j=>KEYS[j]),ownership:a[11][2]}:null,_flow:a[12],fi:a[0],first:a[13],last:a[14],own:a[16]||[]}));
 const E=Object.fromEntries(D.entities.map(e=>[e.key,e]));
 const CH={},GONE=[],chFiles=new Set(),chDirs=new Set();
-const TIERW={CONTRACT:'contract change','EFFECT+':'new effect',ERROR:'error handling',RESOURCE:'resources',INTERNAL:'lower risk'};
+const TIERW={CONTRACT:'contract change',CHECK:'weaker check','EFFECT+':'new effect',ERROR:'error handling',RESOURCE:'resources',INTERNAL:'lower risk'};
 let chN=0;
 for(const x of (R.x||[])){if(x[2]!=='INTERNAL')x.n=++chN}
 for(const x of (R.x||[])){if(x[0]>=0){CH[KEYS[x[0]]]={cause:x[6]>=0&&R.x[x[6]][0]>=0?KEYS[R.x[x[6]][0]]:null,tier:x[2],said:x[3],reach:x[4]||0,n:x.n||0,name:x[1],gained:(x[5]||[]).filter(c=>/^(reaches|permits): \+ /.test(c)).flatMap(c=>c.replace(/^\w+: \+ /,'').split(', '))};const f=R.f[R.e[x[0]][0]];chFiles.add(f);for(let i=f.indexOf('/');i>=0;i=f.indexOf('/',i+1))chDirs.add(f.slice(0,i+1))}else GONE.push({name:x[1],tier:x[2],said:x[3]})}
@@ -179,9 +179,9 @@ const DL={};for(const d of (R.d||[]))DL[d[0]]=new Set(d.slice(1));
 const changedLine=(e,ln)=>!!(e&&DL[e.fi]&&DL[e.fi].has(ln));
 const chgOf=n=>n.kind==='mod'?chFiles.has(n.id):n.kind==='dir'?chDirs.has(n.id):!!CH[n.id];
 /* a node's colour: its change's tier, or the most serious tier among the functions inside a file or folder */
-const TIERS=['CONTRACT','EFFECT+','ERROR','RESOURCE','INTERNAL'];
+const TIERS=['CONTRACT','CHECK','EFFECT+','ERROR','RESOURCE','INTERNAL'];
 const tierOf=n=>{if(n.kind!=='mod'&&n.kind!=='dir')return CH[n.id]&&CH[n.id].tier;let b=9;for(const k in CH){const f=E[k].file;if(n.kind==='mod'?f===n.id:f.startsWith(n.id))b=Math.min(b,TIERS.indexOf(CH[k].tier))}return TIERS[b]};
-const KEY=()=>'<div class="key">'+TIERS.filter((t,i)=>i!==3).map(t=>'<span class="t-'+t+'">'+esc(t==='ERROR'?'can fail · resources':TIERW[t])+'</span>').join('')+'</div>';
+const KEY=()=>'<div class="key">'+TIERS.filter(t=>t!=='RESOURCE'&&Object.values(CH).some(c=>c.tier===t||(t==='ERROR'&&c.tier==='RESOURCE'))).map(t=>'<span class="t-'+t+'">'+esc(t==='ERROR'?'can fail · resources':TIERW[t])+'</span>').join('')+'</div>';
 /* flows decode on first use, so a large program loads fast */
 for(const e of D.entities)Object.defineProperty(e,'flow',{get(){const v=fl(e._flow);Object.defineProperty(e,'flow',{value:v});return v},configurable:true});
 const callers={};for(const e of D.entities)for(const c of e.calls)(callers[c]=callers[c]||[]).push(e.key);
