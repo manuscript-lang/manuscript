@@ -901,9 +901,7 @@ static void release(Moves *pass, bool drop) {
 }
 
 static void check_body(Moves *pass, MsArena *arena, MsStmts body, MsParams params) {
-  if (body.len == 0) {
-    return;
-  }
+  if (body.len == 0) { release(pass, false); return; }
   for (uint32_t index = 0; index < params.len; index++) {
     if (!params.ptr[index]->moving && index < 64 && (pass->taken >> index & UINT64_C(1)) != 0) {
       ms_binding_list_push(&pass->taking, params.ptr[index]->id);
@@ -948,6 +946,7 @@ static void check_decl(Moves *pass, MsArena *arena, const MsDecl *decl) {
       }
       pass->taken = ms_own_taken_mask(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id);
       pass->ref_result = ms_own_result_is_borrowed(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id); pass->hold_result = ms_own_result_borrow_mask(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id) != 0;
+      if (decl->u.impl.methods.ptr[index]->consuming) { ms_binding_list_push(&pass->moving, decl->u.impl.methods.ptr[index]->id); } /* a `move` receiver is the body's */
       check_body(pass, arena, func->body, func->params);
     }
     return;
