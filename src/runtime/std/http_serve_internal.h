@@ -42,6 +42,16 @@ struct MsServeWorker {
   MsServeIdle *idle; /* NULL when connections of this worker cannot be taken */
 };
 
+/* How the answer to a request has progressed. The phases only move forward; UPGRADED and REJECTED end the HTTP
+ * exchange (a WebSocket upgrade accepted or refused). */
+typedef enum {
+  MS_EXCHANGE_OPEN,     /* no status chosen yet */
+  MS_EXCHANGE_STAGED,   /* status and headers chosen, nothing on the wire */
+  MS_EXCHANGE_HEAD_OUT, /* the response head is on the wire */
+  MS_EXCHANGE_UPGRADED,
+  MS_EXCHANGE_REJECTED,
+} MsExchangePhase;
+
 struct MsExchange {
   MsObj header;
   int refs;
@@ -65,14 +75,11 @@ struct MsExchange {
   bool body_malformed;
   bool expect_continue;
   bool is_head;
-  bool sent;
+  MsExchangePhase phase; /* where the answer stands; one value replaces the old sent/head_written/upgraded/rejected flags */
   bool response_complete;
-  bool head_written;
   bool chunked;
   bool close_conn;
   bool closed;
-  bool upgraded;
-  bool rejected;
   MsH2Stream *h2;         /* the HTTP/2 stream this exchange answers; NULL on HTTP/1 */
   MsWsSession *websocket; /* after an upgrade; closed when the handler returns */
   int failure;            /* how the handler ended: 0 ok, 1 error, 2 fault, 3 out of time or stopped */
