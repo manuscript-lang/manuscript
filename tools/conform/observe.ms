@@ -7,7 +7,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
-	create_directory, temporary from "@std/os/fs.ms",
+	canonicalize, create_directory, temporary from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
@@ -465,8 +465,9 @@ fn test_phase(ms String, fx Fixture, work, build_type String) JsonValue {
 // What `ms` observes of `fx`, in a fresh working directory.
 export fn observe(ms String, fx Fixture, build_type String) JsonValue {
 	scratch := temporary("ms-conform-").get()
-	work := f"{scratch.path()}/w"
-	void create_directory(work.clone()).get()
+	void create_directory(f"{scratch.path()}/w").get()
+	// ms prints the resolved path (macOS temporary directories sit behind /var -> /private/var), so <DIR> must name that.
+	work := canonicalize(f"{scratch.path()}/w").get()
 	materialize(fx, work.clone())
 	if fx.phase == "parse" { return parse_phase(ms, fx, work.clone()) }
 	if fx.phase == "check" { return check_phase(ms, fx, work.clone()) }

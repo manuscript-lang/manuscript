@@ -10,7 +10,7 @@
 // never judged by a batch that disagrees with its recording.
 import (
 	JsonValue, stringify from "@std/data/json.ms",
-	create_directory, temporary from "@std/os/fs.ms",
+	canonicalize, create_directory, temporary from "@std/os/fs.ms",
 
 	Fixture, materialize, parent_length, read_text, string_member from "./corpus.ms",
 	render_phase from "./expect.ms",
@@ -163,8 +163,9 @@ fn matches(fx Fixture, observed JsonValue) Bool {
 // recording.
 fn matched(ms String, group List[Fixture], build_type String) List[String] {
 	scratch := temporary("ms-conform-").get()
-	work := f"{scratch.path()}/w"
-	void create_directory(work.clone()).get()
+	void create_directory(f"{scratch.path()}/w").get()
+	// ms prints the resolved path (macOS temporary directories sit behind /var -> /private/var), so <DIR> must name that.
+	work := canonicalize(f"{scratch.path()}/w").get()
 
 	var args = ["test"]
 
