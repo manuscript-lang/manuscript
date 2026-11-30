@@ -156,6 +156,21 @@ MirValue fn_text(LowerFn *fn, const MsExpr *expr) {
   return join_pieces(fn, pieces, count);
 }
 
+/* `prefix + f"..."`: joins `prefix` and the interpolated pieces in one `MR_STRING_JOIN`, so `s += f"..."`
+ * fuses directly into `MR_STRING_JOIN_GROW` without materializing a temporary string. */
+MirValue fn_text_append(LowerFn *fn, MirValue prefix, const MsExpr *expr) {
+  const uint32_t count = expr->u.text.len;
+  TextPiece *pieces = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, TextPiece, (size_t)count + 1);
+  pieces[0] = (TextPiece){prefix, false, true};
+  for (uint32_t index = 0; index < count; index++) {
+    if (!piece_of(fn, &expr->u.text.ptr[index], &pieces[index + 1])) {
+      return MIR_NONE;
+    }
+  }
+  mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+  return join_pieces(fn, pieces, count + 1);
+}
+
 /* An interface operation the type has no method for, done by the runtime's walker over the type's shape
  * (`msstd_value_<operation>`, when the runtime has one): the operands go into stack slots, borrowed, and the
  * walker reads them through the shape table of the first. MIR_NONE when there is no such walker. `equals` is the
