@@ -143,18 +143,36 @@ fn collect_text(node XmlNode, var out String) Void {
 	}
 }
 
-// A malformed-input error at scalar index `at`, with its line, column and reason.
-fn invalid_at(chars List[String], at Int, reason String) Error {
+fn utf8_width(code Int) Int {
+	if code < 128 { return 1 }
+	if code < 2048 { return 2 }
+	if code < 65536 { return 3 }
+
+	return 4
+}
+
+fn is_space_code(code Int) Bool {
+	return code == 0x20 or code == 0x09 or code == 0x0a or code == 0x0d
+}
+
+// A malformed-input error at byte offset `at`, with its line, column and reason.
+fn invalid_at(doc String, at Int, reason String) Error {
 	var line = 1
 	var column = 1
+	var index = 0
+	limit := doc.length()
 
-	for index in 0..at {
-		if chars.get_or(index, "") == "\n" {
+	while index < at and index < limit {
+		code := doc.scalar_at(index, default: 0)
+
+		if code == 0x0a {
 			line += 1
 			column = 1
 		} else {
 			column += 1
 		}
+
+		index += utf8_width(code)
 	}
 
 	return Error(
@@ -168,56 +186,40 @@ fn invalid_at(chars List[String], at Int, reason String) Error {
 	)
 }
 
-// A cursor over the document's scalars.
+// A byte-offset cursor over the normalized document.
 type Reader {
-	chars List[String]
-	// The scalar values of `chars`, so literals are matched without building strings.
-	codes List[Int]
-	// The normalized document and whether it is all ASCII; then a scalar index is a
-	// byte offset and a span of the document is one slice, not a string built scalar by
-	// scalar.
 	text String
-	ascii Bool
 	at Int
 	max_depth Int?
 }
 
-fn Reader.peek(offset Int = 0) String {
-	return self.chars.get_or(self.at + offset, "").clone()
+fn Reader.code() Int {
+	if self.at >= self.text.length() { return -1 }
+	return self.text.scalar_at(self.at, default: -1)
 }
 
 fn Reader.looking_at(literal String) Bool {
-	var k = 0
-
-	for code in literal.scalar_values() {
-		if self.codes.get_or(self.at + k, -1) != code { return false }
-
-		k += 1
-	}
-
-	return true
+	if self.at + literal.length() > self.text.length() { return false }
+	return self.text.view(self.at, self.text.length()).starts_with(literal)
 }
 
-// The document text from scalar `start` up to `end`.
+// The document text from byte `start` up to `end`.
 fn Reader.span(start, end Int) String {
-	if self.ascii { return self.text.view(start, end).clone() }
-
-	var out = ""
-	for k in start..end { out += self.chars[k] }
-	return out
+	return self.text.slice(start, end)
 }
 
 fn Reader.done() Bool {
-	return self.at >= self.chars.length()
+	return self.at >= self.text.length()
 }
 
 // A malformed-input error at the cursor.
 fn Reader.invalid(reason String) Error {
-	return invalid_at(self.chars, self.at, reason)
+	return invalid_at(self.text, self.at, reason)
 }
 
 fn var Reader.skip_space() Void {
-	while not self.done() and is_space(self.peek()) {
+	limit := self.text.length()
+	while self.at < limit and is_space_code(self.text.scalar_at(self.at, default: -1)) {
 		self.at += 1
 	}
 }
@@ -228,40 +230,21 @@ fn var Reader.expect(literal String) Void! {
 		return error(self.invalid(f"expected `{literal}`"))
 	}
 
-	// Every literal passed here is ASCII, so its byte length is its scalar count.
 	self.at += literal.length()
 }
 
 // Returns the text up to `stop` and consumes it, or fails when `stop` never appears;
 // `what` names the construct in that error, which points at `opened`, where it began.
 fn var Reader.take_until(stop, what String, opened Int) String! {
-	wanted := stop.scalar_values().clone()
 	start := self.at
-	count := self.codes.length()
-	head := wanted[0]
-
-	while self.at < count {
-		if self.codes[self.at] == head {
-			var matches = true
-
-			for k in 1..wanted.length() {
-				if self.codes.get_or(self.at + k, -1) != wanted[k] {
-					matches = false
-					break
-				}
-			}
-
-			if matches {
-				found := self.span(start, self.at)
-				self.at += wanted.length()
-				return ok(found)
-			}
-		}
-
-		self.at += 1
+	hit := self.text.view(start, self.text.length()).index_of(stop)
+	if hit == null {
+		return error(invalid_at(self.text, opened, f"unterminated {what}"))
 	}
 
-	return error(invalid_at(self.chars, opened, f"unterminated {what}"))
+	found := self.text.slice(start, start + hit)
+	self.at = start + hit + stop.length()
+	return ok(found)
 }
 
 // XML comments cannot contain a double hyphen or end with a hyphen.
@@ -273,7 +256,7 @@ fn var Reader.comment() String! {
 	if text.contains("--") or text.ends_with("-") {
 		return error(
 			invalid_at(
-				self.chars,
+				self.text,
 				start,
 				"a comment cannot contain `--` or end with `-`",
 			)
@@ -285,8 +268,15 @@ fn var Reader.comment() String! {
 
 fn var Reader.name() String! {
 	start := self.at
-	count := self.codes.length()
-	while self.at < count and is_name_char(self.codes[self.at], self.at == start) { self.at += 1 }
+	limit := self.text.length()
+
+	while self.at < limit {
+		code := self.text.scalar_at(self.at, default: -1)
+		if not is_name_char(code, self.at == start) { break }
+
+		self.at += utf8_width(code)
+	}
+
 	if self.at == start { return error(self.invalid("expected a name")) }
 
 	return ok(self.span(start, self.at))
@@ -306,7 +296,7 @@ fn var Reader.instruction() Void! {
 			)
 		)
 	}
-	if not self.looking_at("?>") and not is_space(self.peek()) {
+	if not self.looking_at("?>") and not is_space_code(self.code()) {
 		return error(
 			self.invalid(
 				"expected whitespace or `?>` after the instruction target"
@@ -324,11 +314,12 @@ fn var Reader.declaration_attribute() XmlAttribute! {
 	self.expect("=")?
 	self.skip_space()
 
-	quote := self.peek()
-	if quote != "\"" and quote != "'" {
+	quote_code := self.code()
+	if quote_code != 0x22 and quote_code != 0x27 {
 		return error(self.invalid("expected a quoted value"))
 	}
 
+	quote := if quote_code == 0x22 { "\"" } else { "'" }
 	self.at += 1
 	return ok(XmlAttribute(name, self.take_until(quote, "quoted value", self.at - 1)?))
 }
@@ -337,7 +328,7 @@ fn var Reader.declaration_attribute() XmlAttribute! {
 // order.
 fn var Reader.declaration() Void! {
 	self.expect("<?xml")?
-	if not is_space(self.peek()) {
+	if not is_space_code(self.code()) {
 		return error(self.invalid("expected whitespace after `<?xml`"))
 	}
 
@@ -348,7 +339,7 @@ fn var Reader.declaration() Void! {
 	if version.name != "version" or not is_version(version.value) {
 		return error(
 			invalid_at(
-				self.chars,
+				self.text,
 				version_at,
 				"the XML declaration must start with a 1.x `version`",
 			)
@@ -376,7 +367,7 @@ fn var Reader.declaration() Void! {
 			if not is_encoding_name(attribute.value) {
 				return error(
 					invalid_at(
-						self.chars,
+						self.text,
 						attribute_at,
 						"invalid encoding name",
 					)
@@ -388,7 +379,7 @@ fn var Reader.declaration() Void! {
 			if attribute.value != "yes" and attribute.value != "no" {
 				return error(
 					invalid_at(
-						self.chars,
+						self.text,
 						attribute_at,
 						"standalone must be `yes` or `no`",
 					)
@@ -399,7 +390,7 @@ fn var Reader.declaration() Void! {
 		} else {
 			return error(
 				invalid_at(
-					self.chars,
+					self.text,
 					attribute_at,
 					f"unexpected `{attribute.name}` in the XML declaration",
 				)
@@ -410,11 +401,12 @@ fn var Reader.declaration() Void! {
 
 // Skips a quoted literal; its contents never delimit markup.
 fn var Reader.quoted(public_id Bool = false) Void! {
-	quote := self.peek()
-	if quote != "\"" and quote != "'" {
+	quote_code := self.code()
+	if quote_code != 0x22 and quote_code != 0x27 {
 		return error(self.invalid("expected a quoted literal"))
 	}
 
+	quote := if quote_code == 0x22 { "\"" } else { "'" }
 	self.at += 1
 
 	start := self.at
@@ -431,7 +423,7 @@ fn var Reader.quoted(public_id Bool = false) Void! {
 			if not alphanumeric and not " \r\n-'()+,./:=?;!*#@$_%".contains(c) {
 				return error(
 					invalid_at(
-						self.chars,
+						self.text,
 						start,
 						"invalid character in the public identifier",
 					)
@@ -476,10 +468,12 @@ fn var Reader.internal_subset() Void! {
 					)
 				}
 
-				if self.peek() == "\"" or self.peek() == "'" {
+				code := self.code()
+
+				if code == 0x22 or code == 0x27 {
 					self.quoted()?
 				} else {
-					self.at += 1
+					self.at += utf8_width(code)
 				}
 			}
 
@@ -542,7 +536,9 @@ fn var Reader.skip_misc(declaration_allowed, doctype_allowed Bool = false) Void!
 				declaration_allowed
 				and self.at == start
 				and self.looking_at("<?xml")
-				and is_space(self.peek(5))
+				and is_space_code(
+					self.text.scalar_at(self.at + 5, default: -1)
+				)
 			) {
 				self.declaration()?
 			} else {
@@ -576,9 +572,9 @@ fn var Reader.element(depth Int) XmlNode! {
 		self.skip_space()
 
 		separated := self.at > before
-		here := self.codes.get_or(self.at, -1)
+		here := self.code()
 
-		if here == 0x2f and self.codes.get_or(self.at + 1, -1) == 0x3e {
+		if here == 0x2f and self.text.scalar_at(self.at + 1, default: -1) == 0x3e {
 			self.at += 2
 			return ok(XmlElement(name, attributes, List[XmlNode]()))
 		}
@@ -599,11 +595,12 @@ fn var Reader.element(depth Int) XmlNode! {
 		self.expect("=")?
 		self.skip_space()
 
-		quote := self.peek()
-		if quote != "\"" and quote != "'" {
+		quote_code := self.code()
+		if quote_code != 0x22 and quote_code != 0x27 {
 			return error(self.invalid("expected a quoted attribute value"))
 		}
 
+		quote := if quote_code == 0x22 { "\"" } else { "'" }
 		self.at += 1
 
 		value_at := self.at
@@ -611,7 +608,7 @@ fn var Reader.element(depth Int) XmlNode! {
 		if source.contains("<") {
 			return error(
 				invalid_at(
-					self.chars,
+					self.text,
 					value_at,
 					"`<` is not allowed in an attribute value",
 				)
@@ -620,7 +617,11 @@ fn var Reader.element(depth Int) XmlNode! {
 
 		// XML 1.0 section 3.3.3: literal tabs and line ends in a value become
 		// spaces; references are decoded afterwards.
-		raw := source.replace("\n", " ").replace("\t", " ")
+		raw := if source.contains("\n") or source.contains("\t") {
+			source.replace("\n", " ").replace("\t", " ")
+		} else {
+			source
+		}
 
 		// A short list is scanned; a long one moves to a set so names are checked
 		// in constant time.
@@ -629,7 +630,7 @@ fn var Reader.element(depth Int) XmlNode! {
 				if existing.name == attribute_name {
 					return error(
 						invalid_at(
-							self.chars,
+							self.text,
 							name_at,
 							f"duplicate attribute `{attribute_name}`",
 						)
@@ -645,7 +646,7 @@ fn var Reader.element(depth Int) XmlNode! {
 			if seen.contains(attribute_name) {
 				return error(
 					invalid_at(
-						self.chars,
+						self.text,
 						name_at,
 						f"duplicate attribute `{attribute_name}`",
 					)
@@ -658,7 +659,7 @@ fn var Reader.element(depth Int) XmlNode! {
 		attributes.append(
 			XmlAttribute(
 				name: attribute_name,
-				value: decode(raw, self.chars, value_at)?,
+				value: decode(raw, self.text, value_at)?,
 			)
 		)
 	}
@@ -670,10 +671,14 @@ fn var Reader.element(depth Int) XmlNode! {
 			return error(self.invalid(f"the element `{name}` is never closed"))
 		}
 
-		// The first two scalars pick the construct, so the literals are tested only
+		// The first two bytes pick the construct, so the literals are tested only
 		// when they could match.
-		opens := self.codes.get_or(self.at, -1) == 0x3c
-		next := self.codes.get_or(self.at + 1, -1)
+		opens := self.code() == 0x3c
+		next := if opens {
+			self.text.scalar_at(self.at + 1, default: -1)
+		} else {
+			-1
+		}
 
 		if opens and next == 0x2f {
 			self.at += 2
@@ -683,7 +688,7 @@ fn var Reader.element(depth Int) XmlNode! {
 			if closing != name {
 				return error(
 					invalid_at(
-						self.chars,
+						self.text,
 						closing_at,
 						f"closing tag `{closing}` does not match `{name}`",
 					)
@@ -714,44 +719,53 @@ fn var Reader.element(depth Int) XmlNode! {
 			children.append(self.element(depth + 1)?)
 		} else {
 			text_at := self.at
-			while self.at < self.codes.length() and self.codes[self.at] != 0x3c { self.at += 1 }
+			hit := self.text.view(text_at, self.text.length()).index_of("<")
+
+			if hit != null {
+				self.at = text_at + hit
+			} else {
+				self.at = self.text.length()
+			}
 
 			raw := self.span(text_at, self.at)
 			if raw.contains("]]>") {
 				return error(
 					invalid_at(
-						self.chars,
+						self.text,
 						text_at,
 						"`]]>` is not allowed in text",
 					)
 				)
 			}
 
-			children.append(XmlText(decode(raw, self.chars, text_at)?))
+			children.append(XmlText(decode(raw, self.text, text_at)?))
 		}
 	}
 }
 
-fn is_space(c String) Bool {
-	return c == " " or c == "\t" or c == "\n" or c == "\r"
-}
-
 // XML 1.0 processes other 1.x versions using the same grammar (section 2.8).
 fn is_version(text String) Bool {
-	if not text.starts_with(
-		"1."
-	) or text.length() <= 2 { return false }
+	if not text.starts_with("1.") or text.length() <= 2 { return false }
 
-	for code in text.view(2, text.length()).scalar_values() {
+	var at = 2
+	limit := text.length()
+
+	while at < limit {
+		code := text.scalar_at(at, default: 0)
 		if code < 0x30 or code > 0x39 { return false }
+
+		at += 1
 	}
+
 	return true
 }
 
 fn is_encoding_name(text String) Bool {
-	var first = true
+	count := text.length()
+	var at = 0
 
-	for code in text.scalar_values() {
+	while at < count {
+		code := text.scalar_at(at, default: 0)
 		letter := (code >= 0x41 and code <= 0x5a) or (code >= 0x61 and code <= 0x7a)
 		extra := (
 			(code >= 0x30 and code <= 0x39)
@@ -759,12 +773,12 @@ fn is_encoding_name(text String) Bool {
 			or code == 0x5f
 			or code == 0x2d
 		)
-		if not letter and (first or not extra) { return false }
+		if not letter and (at == 0 or not extra) { return false }
 
-		first = false
+		at += 1
 	}
 
-	return not first
+	return count > 0
 }
 
 // XML 1.0 (Fifth Edition), productions [4] NameStartChar and [4a] NameChar.
@@ -814,7 +828,7 @@ fn is_name_start(code Int) Bool {
 
 // Decodes the five predefined entities and numeric references; any other `&name;` is
 // invalid.
-fn decode(text String, chars List[String], start Int) String! {
+fn decode(text, doc String, start Int) String! {
 	if not text.contains("&") { return ok(text.clone()) }
 
 	var out = ""
@@ -825,21 +839,21 @@ fn decode(text String, chars List[String], start Int) String! {
 
 	var index = 1
 
-	// The scalar index in the document of the `&` that starts the current piece.
-	var ampersand = start + pieces[0].scalar_length()
+	// The byte offset in the document of the `&` that starts the current piece.
+	var ampersand = start + pieces[0].length()
 
 	while index < pieces.length() {
 		tail := pieces[index]
 		index += 1
 
 		here := ampersand
-		ampersand += 1 + tail.scalar_length()
+		ampersand += 1 + tail.length()
 
 		end := tail.index_of(";")
 		if end == null {
 			return error(
 				invalid_at(
-					chars,
+					doc,
 					here,
 					"an entity reference must end with `;`",
 				)
@@ -859,11 +873,11 @@ fn decode(text String, chars List[String], start Int) String! {
 		} else if entity == "apos" {
 			out += "'"
 		} else if entity.starts_with("#x") {
-			out += scalar(chars, here, digits(entity.view(2, entity.length()), 16))?
+			out += scalar(doc, here, digits(entity.view(2, entity.length()), 16))?
 		} else if entity.starts_with("#") {
-			out += scalar(chars, here, digits(entity.view(1, entity.length()), 10))?
+			out += scalar(doc, here, digits(entity.view(1, entity.length()), 10))?
 		} else {
-			return error(invalid_at(chars, here, f"unknown entity `&{entity};`"))
+			return error(invalid_at(doc, here, f"unknown entity `&{entity};`"))
 		}
 
 		out += tail.view((end) + 1, tail.length())
@@ -896,14 +910,14 @@ fn is_xml_char(code Int) Bool {
 	)
 }
 
-fn scalar(chars List[String], at Int, value Int?) String! {
+fn scalar(doc String, at Int, value Int?) String! {
 	if (value == null) or not is_xml_char(value) {
-		return error(invalid_at(chars, at, "invalid character reference"))
+		return error(invalid_at(doc, at, "invalid character reference"))
 	}
 
 	text := from_scalars([(value)])
 	if text.is_error() {
-		return error(invalid_at(chars, at, "invalid character reference"))
+		return error(invalid_at(doc, at, "invalid character reference"))
 	}
 
 	return ok(text.get())
@@ -927,47 +941,35 @@ export fn parse(text String, max_depth Int? = null) XmlNode! {
 
 	// XML 1.0 section 2.11: `\r\n` and a lone `\r` reach the parser as `\n`; `&#13;` is
 	// unaffected.
-	normalized := if text.contains("\r") {
+	var normalized = if text.contains("\r") {
 		text.replace("\r\n", "\n").replace("\r", "\n")
 	} else {
 		text.clone()
 	}
-	var chars = normalized.chars().clone()
-	var codes List[Int] = []
-	var ascii = true
-
-	for code in normalized.scalar_values() {
-		codes.append(code)
-		if code >= 0x80 { ascii = false }
-	}
-
-	if codes.get_or(0, 0) == 0xfeff {
-		chars.remove(0)
-		codes.remove(0)
+	if normalized.starts_with("\u{feff}") {
+		normalized = normalized.slice(3, normalized.length())
 	}
 
 	// XML's Char production applies even to discarded comments and instructions.
-	for index in 0..codes.length() {
-		code := codes[index]
+	var index = 0
+	nlen := normalized.length()
+
+	while index < nlen {
+		code := normalized.scalar_at(index, default: 0)
 		if not is_xml_char(code) {
 			return error(
 				invalid_at(
-					chars,
+					normalized,
 					index,
 					f"invalid character U+{code.to_hex().pad_start(4, "0").upper()}",
 				)
 			)
 		}
+
+		index += utf8_width(code)
 	}
 
-	var reader = Reader(
-		chars: chars,
-		codes: codes,
-		text: normalized,
-		ascii: ascii,
-		at: 0,
-		max_depth: max_depth,
-	)
+	var reader = Reader(text: normalized, at: 0, max_depth: max_depth)
 	reader.skip_misc(declaration_allowed: true, doctype_allowed: true)?
 	if not reader.looking_at("<") {
 		return error(reader.invalid("expected the root element"))
