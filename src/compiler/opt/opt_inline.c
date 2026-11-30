@@ -558,7 +558,7 @@ static bool il_choose(IlRun *r, uint32_t bi, const MirInst *inst) {
   }
   /* A callee on a cycle inlines once its check is gone: every cycle through it still passes a
    * checked function, which never inlines. */
-  const bool inlinable_kind = callee->kind == MFK_NORMAL ||
+  const bool inlinable_kind = callee->kind == MFK_NORMAL || callee->kind == MFK_METHOD ||
                               (callee->kind == MFK_CLOSURE && callee->ncaptures == 0);
   if (gi == r->fi || (r->cyc[gi] && il_has_check(callee)) || !inlinable_kind) {
     return false;
@@ -766,8 +766,17 @@ bool opt_inline(MirModule *m) {
   /* A recursive cycle keeps one check; the unchecked functions on it then inline like any other. */
   changed |= il_strip_depth(m, true);
   changed |= il_inline_calls(m);
-  /* A call that inlining just moved into its caller may now pass a closure the caller makes. */
+  /* A call that inlining just moved into its caller may now pass a closure or interface the caller makes. */
   changed |= opt_inline_specialize_closure_args(m);
+  bool iface_changed = opt_inline_specialize_iface_args(m);
+  iface_changed |= opt_inline_ifaces(m);
+  if (iface_changed) {
+    changed = true;
+    changed |= il_inline_calls(m);
+    if (opt_inline_ifaces(m)) {
+      changed |= il_inline_calls(m);
+    }
+  }
   /* Before the closures are opened: a fused wrapper calls the inner code directly, which the next round inlines. */
   changed |= opt_inline_fuse_captured(m);
   changed |= opt_inline_closures(m);
