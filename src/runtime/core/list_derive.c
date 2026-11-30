@@ -5,6 +5,7 @@
 #include "base/index.h"
 #include "runtime/core/list_support.h"
 #include "runtime/core/scratch.h"
+#include "runtime/core/string_support.h"
 
 #define FIRST_CAPACITY 4
 #define DISTINCT_HASH_THRESHOLD 16
@@ -230,4 +231,72 @@ void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out) {
   }
   ms_map_drop(&seen, d, NULL);
   *out = result;
+}
+
+/* Single-allocation join for List[String]; returns 0 for other element types so the generic loop handles them. */
+uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString *sep, MsString *out) {
+  if (d->kind != MS_KIND_STRING) {
+    return 0;
+  }
+  if (v->len == 0) {
+    *out = ms_string_empty();
+    return 1;
+  }
+  const MsString *items = (const MsString *)(const void *)v->ptr;
+  if (v->len == 1) {
+    *out = ms_string_clone(&items[0]);
+    return 1;
+  }
+  const MsSpan sep_span = msrt_text(sep);
+  size_t total = 0;
+  if (sep_span.len != 0) {
+    if (!ms_size_mul(sep_span.len, v->len - 1, &total) || total > MSRT_STRING_LIMIT) {
+      msrt_string_limit_post();
+      *out = ms_string_empty();
+      return 1;
+    }
+  }
+  for (size_t i = 0; i < v->len; i++) {
+    if (!ms_size_add(total, ms_string_length(&items[i]), &total) || total > MSRT_STRING_LIMIT) {
+      msrt_string_limit_post();
+      *out = ms_string_empty();
+      return 1;
+    }
+  }
+  MsString result = ms_string_empty();
+  const bool small = total <= MS_STRING_INLINE_MAX;
+  uint8_t *cursor = small ? result.inline_bytes : msrt_string_block(total, &result);
+  const MsSpan first = msrt_text(&items[0]);
+  if (first.len != 0) {
+    __builtin_memcpy(cursor, first.ptr, first.len);
+    cursor += first.len;
+  }
+  if (sep_span.len == 1) {
+    const uint8_t sep_byte = sep_span.ptr[0];
+    for (size_t i = 1; i < v->len; i++) {
+      *cursor++ = sep_byte;
+      const MsSpan part = msrt_text(&items[i]);
+      if (part.len != 0) {
+        __builtin_memcpy(cursor, part.ptr, part.len);
+        cursor += part.len;
+      }
+    }
+  } else {
+    for (size_t i = 1; i < v->len; i++) {
+      if (sep_span.len != 0) {
+        __builtin_memcpy(cursor, sep_span.ptr, sep_span.len);
+        cursor += sep_span.len;
+      }
+      const MsSpan part = msrt_text(&items[i]);
+      if (part.len != 0) {
+        __builtin_memcpy(cursor, part.ptr, part.len);
+        cursor += part.len;
+      }
+    }
+  }
+  if (small) {
+    result.tagged |= (uint64_t)total << MS_STRING_INLINE_SHIFT;
+  }
+  *out = result;
+  return 1;
 }
