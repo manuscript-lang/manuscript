@@ -108,8 +108,8 @@ bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
         part = fn_emit(fn, MOP_MoveOut, &part, 1, (MirImm){0}, def->fields[found].ty);
       }
       taken |= found < 32 ? UINT32_C(1) << found : 0;
-      if (owner != NULL) { /* a `var` record keeps what is left and releases it where its scope ends */
-        fn_scope_var_moved(fn, *owner, found, checked_record);
+      if (owner != NULL && !fn_scope_var_moved(fn, *owner, found, checked_record)) {
+        owner = NULL; /* only a `var` record keeps what is left to its scope's end; any other owner releases it here */
       }
     }
     if (!fn_bind_parts(fn, field->pattern, part, false, NULL, reassignable, takes, MS_TY_NONE)) {

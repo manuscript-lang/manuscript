@@ -233,7 +233,7 @@ bool fn_scope_own_var_in(LowerFn *fn, uint32_t scope, MirVar var, MsTy leaves);
 /* The variable a name place assigns to: a `var` local or a `var` parameter; false for any other place. */
 bool fn_owned_local(LowerFn *fn, const MsExpr *place, MirVar *out);
 /* The variable handed field `field` of its record on: its scope releases only the fields it still holds. */
-void fn_scope_var_moved(LowerFn *fn, MirVar var, uint32_t field, MsTy checked);
+bool fn_scope_var_moved(LowerFn *fn, MirVar var, uint32_t field, MsTy checked);
 /* The variable handed part `part` of its field `field` on (`name.field.part`): the field's other parts stay with it. */
 bool fn_scope_var_moved_part(LowerFn *fn, MirVar var, uint32_t field, uint32_t part, MsTy checked, MsTy field_type);
 /* The parts of record fields handed on, for `fn_close_left_fields`: `partial` fields, their `bits` and the `flag` of the
