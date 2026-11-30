@@ -51,5 +51,8 @@ bool opt_inline_specialize_closure_args(MirModule *m);
 bool opt_inline_closures(MirModule *m);
 /* opt_inline_capture.c: a closure that captures a known closure and only calls it takes its captures instead. */
 bool opt_inline_fuse_captured(MirModule *m);
+/* opt_inline_iface.c: devirtualises `call.method` on known-vtable receivers and specialises callees taking one. */
+bool opt_inline_ifaces(MirModule *m);
+bool opt_inline_specialize_iface_args(MirModule *m);
 
 #endif
