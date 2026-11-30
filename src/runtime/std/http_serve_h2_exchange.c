@@ -218,7 +218,7 @@ static uint8_t send_head(MsExchange *exchange, MsSpan first, int64_t length, boo
   const bool sent =
       ms_h2_send_response_headers(exchange->h2->owner->h2, exchange->h2->id, fields, count, end);
   ms_h2_fields_release(fields, count);
-  exchange->head_written = true;
+  exchange->phase = MS_EXCHANGE_HEAD_OUT;
   ms_h2_flush(exchange->h2->owner);
   return sent ? MS_STATUS_OK : MS_STATUS_FAILED;
 }
@@ -227,7 +227,7 @@ uint8_t ms_h2x_write(MsExchange *exchange, MsSpan data, int64_t content_length, 
   if (stream_gone(exchange->h2)) {
     return MS_STATUS_CLOSED;
   }
-  if (!exchange->head_written && send_head(exchange, data, content_length, false) != MS_STATUS_OK) {
+  if (exchange->phase != MS_EXCHANGE_HEAD_OUT && send_head(exchange, data, content_length, false) != MS_STATUS_OK) {
     ms_string_release(err);
     *err = ms_string_from_span(ms_span_of_text("response head refused"));
     return MS_STATUS_FAILED;
@@ -270,14 +270,14 @@ void ms_h2x_finish(MsExchange *exchange, int failure, bool late) {
   if (stream_gone(stream)) {
     return;
   }
-  if (failed && exchange->head_written) {
+  if (failed && exchange->phase == MS_EXCHANGE_HEAD_OUT) {
     ms_h2_send_rst(stream->owner->h2, stream->id, failure == 2 ? MS_H2_INTERNAL_ERROR : MS_H2_CANCEL);
   } else if (failed) {
     send_failure(exchange, failure, late);
-  } else if (!exchange->sent) {
+  } else if (exchange->phase == MS_EXCHANGE_OPEN) {
     exchange->status = 204;
     (void)send_head(exchange, ms_span_of(NULL, 0), -1, true);
-  } else if (!exchange->head_written) {
+  } else if (exchange->phase == MS_EXCHANGE_STAGED) {
     (void)send_head(exchange, ms_span_of(NULL, 0), 0, true);
   } else {
     (void)send_all(exchange, ms_span_of(NULL, 0), true);
