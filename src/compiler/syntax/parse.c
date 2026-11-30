@@ -26,37 +26,44 @@ MS_NODISCARD static bool import_path(Parser *p, MsSpan *out) {
   return true;
 }
 
-MS_NODISCARD static bool import_names(Parser *p, bool wrapped, uint32_t *count, MsToken **out) {
+/* One imported name: `name`, or `name as local` to bind it under another name. */
+typedef struct ImportName {
+  MsToken name, local;
+} ImportName;
+
+MS_NODISCARD static bool import_names(Parser *p, bool wrapped, uint32_t *count, ImportName **out) {
   size_t m = parse_mark(p);
   for (;;) {
-    MsToken n = {0};
-    if (!parse_need_token(p, MS_T_Name, &n))
+    ImportName n = {0};
+    if (!parse_need_token(p, MS_T_Name, &n.name))
       return false;
-    parse_push(p, &n, sizeof n);
+    n.local = n.name;
     if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "as")) {
-      parse_fail(
-          p, parse_peek(p),
-          ms_span_of_text("imports cannot be renamed with 'as'; import the name as the module declares it"));
-      return false;
+      (void)parse_next(p);
+      if (!parse_need_token(p, MS_T_Name, &n.local))
+        return false;
     }
+    parse_push(p, &n, sizeof n);
     if (!parse_take(p, MS_T_Comma) || (wrapped && parse_kind(p) == MS_T_RParen)) {
       break;
     }
   }
-  *out = parse_finish(p, m, count, sizeof(MsToken), _Alignof(MsToken));
+  *out = parse_finish(p, m, count, sizeof(ImportName), _Alignof(ImportName));
   return true;
 }
 
-static void push_imports(Parser *p, ImportList *imports, MsPos pos, const MsToken *names, uint32_t n,
+static void push_imports(Parser *p, ImportList *imports, MsPos pos, const ImportName *names, uint32_t n,
                          MsSpan path) {
-  MsPos clause = names[0].pos;
+  MsPos clause = names[0].name.pos;
   for (uint32_t i = 0; i < n; i++) {
     MsImport im;
     im.id = parse_new_id(p);
     im.pos = pos;
     im.clause = clause;
-    im.name_pos = names[i].pos;
-    im.name = parse_sym(p, names[i]);
+    im.name_pos = names[i].name.pos;
+    im.name = parse_sym(p, names[i].name);
+    im.local_pos = names[i].local.pos;
+    im.local = parse_sym(p, names[i].local);
     im.path = path;
     import_list_push(imports, im);
   }
@@ -81,7 +88,7 @@ MS_NODISCARD static bool import_statement(Parser *p, ImportList *imports) {
   bool wrapped = parse_take(p, MS_T_LParen);
   for (;;) {
     uint32_t n;
-    MsToken *names = NULL;
+    ImportName *names = NULL;
     if (!import_names(p, wrapped, &n, &names))
       return false;
     if (wrapped && parse_kind(p) == MS_T_RParen) {

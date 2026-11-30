@@ -373,11 +373,11 @@ void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t mod
   bool *unused = MS_ARENA_NEW_ARRAY(arena, bool, tree->nimports);
   for (uint32_t i = 0; i < tree->nimports; i++) {
     const MsImport *import = &tree->imports[i];
-    const MsSymbolId *id = ms_scope_get(&module->imports, import->name);
+    const MsSymbolId *id = ms_scope_get(&module->imports, import->local);
     const MsSymbol *symbol = id != NULL && *id != 0 ? &program->symbols.ptr[*id] : NULL;
     const MsSpan name = ms_names_span(program->names, import->name);
     bool used = symbol != NULL && referenced(&module->facts, symbol);
-    used = used || (symbol != NULL && name_has(&scan.types, import->name));
+    used = used || (symbol != NULL && name_has(&scan.types, import->local));
     used = used || (symbol != NULL && ((scan.list && ms_span_is_text(name, "List")) ||
                                        (scan.map && ms_span_is_text(name, "Map")) ||
                                        (scan.decimal && ms_span_is_text(name, "Decimal"))));
@@ -393,7 +393,7 @@ void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t mod
       continue;
     }
     const MsImport *import = &tree->imports[i];
-    const MsSpan name = ms_names_span(program->names, import->name);
+    const MsSpan name = ms_names_span(program->names, import->local);
     bool whole = true;
     bool statement_unused = true;
     for (uint32_t k = 0; k < tree->nimports; k++) {
@@ -405,7 +405,7 @@ void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t mod
     ms_strbuild_append_text(&text, "Import ");
     ms_strbuild_append(&text, name);
     ms_strbuild_append_text(&text, " is never used");
-    MsLintFinding *found = ms_lint_add(findings, "MSL102", file, import->name_pos,
+    MsLintFinding *found = ms_lint_add(findings, "MSL102", file, import->local_pos,
                                        ms_arena_copy(arena, ms_strbuild_span(&text)));
     ms_strbuild_free(&text);
     const Statement rest = lexable ? statement_of(&lexed, import->pos.offset) : (Statement){0};
@@ -418,7 +418,7 @@ void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t mod
     } else if (whole) {
       fixed = lexable && statement_removal(module->source, import, rest, &from, &to);
     } else {
-      fixed = name_removal(module->source, import, name.len, &from, &to);
+      fixed = name_removal(module->source, import, import->local_pos.offset + name.len - import->name_pos.offset, &from, &to);
     }
     if (fixed) {
       found->has_fix = true;

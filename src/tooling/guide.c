@@ -367,9 +367,9 @@ static Symbol *resolve_receiver(const Guide *g, const StdFile *file, MsSpan name
     return own;
   }
   for (uint32_t i = 0; i < file->tree.nimports; i++) {
-    if (ms_span_equal(name_text(g, file->tree.imports[i].name), name)) {
+    if (ms_span_equal(name_text(g, file->tree.imports[i].local), name)) {
       const StdFile *target = find_file(g, file->tree.imports[i].path);
-      Symbol *found = target == NULL ? NULL : find_symbol(g, target, name, true);
+      Symbol *found = target == NULL ? NULL : find_symbol(g, target, name_text(g, file->tree.imports[i].name), true);
       if (found != NULL) {
         return found;
       }

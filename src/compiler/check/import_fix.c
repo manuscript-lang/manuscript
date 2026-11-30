@@ -11,7 +11,8 @@ typedef struct FixInput {
   size_t count;
   const MsModule *tree;
   const MsImport *item;
-  size_t at; /* index of the binding's name token */
+  size_t at;   /* index of the binding's name token */
+  size_t last; /* index of its last token: the name, or the name after `as` */
 } FixInput;
 
 static bool all_space(MsSpan text) {
@@ -165,22 +166,22 @@ static MsString kept_comments(const FixInput *in, uint32_t from, uint32_t to) {
 /* One binding among several of one clause: it goes with a neighbouring comma. */
 static bool fix_among(const FixInput *in, MsImportFix *fix) {
   const MsToken *tokens = in->tokens;
-  const size_t at = in->at;
-  const bool last = at + 2 >= in->count || tokens[at + 2].kind == MS_T_RParen;
+  const size_t at = in->at, last = in->last;
+  const bool final = last + 2 >= in->count || tokens[last + 2].kind == MS_T_RParen;
   const bool previous_comma = at > 0 && tokens[at - 1].kind == MS_T_Comma;
-  if (at + 1 < in->count && tokens[at + 1].kind == MS_T_Comma && !(last && previous_comma)) {
-    const MsToken *comma = &tokens[at + 1];
+  if (last + 1 < in->count && tokens[last + 1].kind == MS_T_Comma && !(final && previous_comma)) {
+    const MsToken *comma = &tokens[last + 1];
     MsPos end = comma->end;
-    if (at + 2 < in->count && tokens[at + 2].pos.line == comma->end.line) {
-      end = tokens[at + 2].pos;
+    if (last + 2 < in->count && tokens[last + 2].pos.line == comma->end.line) {
+      end = tokens[last + 2].pos;
     }
     *fix = (MsImportFix){.pos = tokens[at].pos, .end = end,
-                         .text = kept_comments(in, tokens[at].end.offset, comma->pos.offset)};
+                         .text = kept_comments(in, tokens[last].end.offset, comma->pos.offset)};
     return true;
   }
   if (previous_comma) {
     const MsToken *comma = &tokens[at - 1];
-    const MsPos end = at + 1 < in->count && tokens[at + 1].kind == MS_T_Comma ? tokens[at + 1].end : tokens[at].end;
+    const MsPos end = last + 1 < in->count && tokens[last + 1].kind == MS_T_Comma ? tokens[last + 1].end : tokens[last].end;
     *fix = (MsImportFix){.pos = comma->pos, .end = end, .text = kept_comments(in, comma->end.offset, tokens[at].pos.offset)};
     return true;
   }
@@ -244,6 +245,10 @@ bool ms_import_fix(MsArena *arena, const MsModule *tree, uint32_t index, MsSpan 
     in.at++;
   }
   if (in.at == in.count) {
+    return false;
+  }
+  in.last = in.item->local_pos.offset != in.item->name_pos.offset ? in.at + 2 : in.at;
+  if (in.last >= in.count) {
     return false;
   }
   uint32_t siblings = 0;

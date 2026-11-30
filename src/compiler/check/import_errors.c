@@ -305,7 +305,7 @@ bool ms_check_imported_from_missing(const MsCheckProgram *program, uint32_t modu
   const MsModuleInfo *info = &program->modules.ptr[module];
   for (uint32_t index = 0; info->targets != NULL && index < info->tree->nimports; index++) {
     const int32_t target = info->targets[index];
-    if (info->tree->imports[index].name == name && target >= 0 && program->modules.ptr[target].missing) return true;
+    if (info->tree->imports[index].local == name && target >= 0 && program->modules.ptr[target].missing) return true;
   }
   return false;
 }
@@ -389,13 +389,13 @@ void ms_check_report_imports(MsCheckProgram *program, uint32_t module, MsSpan so
     const MsImport *import = &tree->imports[index];
     const ImportView view = {.program = program, .module = module, .import = import,
                              .name = ms_names_span(program->names, import->name), .path = import->path};
-    const MsSymbolId *found = ms_scope_get(&program->modules.ptr[module].imports, import->name);
+    const MsSymbolId *found = ms_scope_get(&program->modules.ptr[module].imports, import->local);
     if (found == NULL) {
       continue;
     }
     if (*found == 0) {
       report_unresolved(&view, index, source);
-    } else if (ms_check_is_prelude_symbol(program, &program->symbols.ptr[*found])) {
+    } else if (import->local == import->name && ms_check_is_prelude_symbol(program, &program->symbols.ptr[*found])) {
       report_redundant(&view, index, source);
     }
   }
