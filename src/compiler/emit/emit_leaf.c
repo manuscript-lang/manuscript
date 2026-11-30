@@ -34,8 +34,8 @@ const char *emit_value_register_type(EmitCx *cx, MirValue value) {
   return leaves.len == 1 ? emit_leaf_type(leaves.ptr[0]) : "i64";
 }
 
-void emit_name(MsStrBuild *out, MirValue value, uint32_t leaf) {
-  if (emit_wide_name(out, value, leaf)) {
+void emit_name(const EmitCx *cx, MsStrBuild *out, MirValue value, uint32_t leaf) {
+  if (emit_wide_name(cx->wide, out, value, leaf)) {
     return;
   }
   ms_strbuild_printf(out, "%%v%u", value);

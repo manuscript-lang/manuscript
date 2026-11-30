@@ -33,8 +33,6 @@ struct EmitWide {
   uint32_t *base;       /* by value: where it lies in its pooled cell (0 unless emit_wide_alias moved it) */
 };
 
-static EmitWide *active; /* the function being written; the emitter writes one function at a time */
-
 static bool wide_type(EmitCx *cx, MirTy type) {
   return cx->wide_leaves != 0 && emit_leaves(cx, type).len > cx->wide_leaves;
 }
@@ -43,7 +41,6 @@ static bool wide_type(EmitCx *cx, MirTy type) {
  * as an address do not). Returns false when nothing is held. */
 const bool *emit_wide_plan(EmitCx *cx, MsArena *arena) {
   const MirFunc *func = cx->func;
-  active = NULL;
   cx->wide = NULL;
   if (cx->wide_leaves == 0) {
     return NULL;
@@ -126,13 +123,11 @@ const bool *emit_wide_plan(EmitCx *cx, MsArena *arena) {
   plan->capacity = (uint32_t)func->values.len + 1;
   plan->touched = MS_ARENA_NEW_ARRAY(arena, uint32_t, plan->capacity);
   cx->wide = plan;
-  active = plan;
   return cells;
 }
 
 void emit_wide_end(EmitCx *cx) {
   cx->wide = NULL;
-  active = NULL;
 }
 
 bool emit_wide_held(const EmitCx *cx, MirValue value) {
@@ -141,8 +136,7 @@ bool emit_wide_held(const EmitCx *cx, MirValue value) {
 
 /* The name of a leaf of a held value the instruction being written reads: loaded just before it. False for any other
  * leaf, including those of the value the instruction makes. */
-bool emit_wide_name(MsStrBuild *out, MirValue value, uint32_t leaf) {
-  EmitWide *plan = active;
+bool emit_wide_name(EmitWide *plan, MsStrBuild *out, MirValue value, uint32_t leaf) {
   if (plan == NULL || !plan->held[value] || plan->defining == value) {
     return false;
   }

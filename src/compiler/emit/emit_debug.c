@@ -233,7 +233,7 @@ void emit_debug_params(EmitCx *cx) {
     ms_strbuild_printf(&debug->nodes, "\", arg: %u, scope: !%u, file: !%u, line: %u, type: !%u)\n", arg,
                        debug->subprogram, file_node(cx, func->loc.file), line, type);
     ms_strbuild_printf(cx->out, "  call void @llvm.dbg.value(metadata %s ", emit_leaf_type(leaves.ptr[0]));
-    emit_name(cx->out, named->value, 0);
+    emit_name(cx, cx->out, named->value, 0);
     ms_strbuild_printf(cx->out, ", metadata !%u, metadata !DIExpression()), !dbg !%u\n", variable,
                        location_node(debug, line, cx->body_scope, debug->subprogram));
   }

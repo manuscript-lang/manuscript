@@ -289,7 +289,7 @@ static void emit_header(EmitCx *cx, uint32_t index, uint32_t subprogram) {
     }
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
       ms_strbuild_printf(out, "%s%s ", first ? "" : ", ", emit_leaf_type(leaves.ptr[leaf]));
-      emit_name(out, value, leaf);
+      emit_name(cx, out, value, leaf);
       first = false;
     }
   }

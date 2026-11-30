@@ -232,13 +232,19 @@ static void on_worker(Supervisor *s, MsSpan frame) {
 
 static void replay(Supervisor *s) {
   if (s->initialize == NULL) return;
-  static MsJson replay_id = {.kind = MS_JSON_STRING};
-  replay_id.text = ms_span_of_text(REPLAY_ID);
+  MsJson replay_id = {.kind = MS_JSON_STRING, .text = ms_span_of_text(REPLAY_ID)};
+  size_t id_slot = SIZE_MAX;
+  MsJson *saved_id = NULL;
   for (size_t i = 0; i < s->initialize->count; i++) {
-    if (ms_span_is_text(s->initialize->keys[i], "id")) s->initialize->items[i] = &replay_id;
+    if (ms_span_is_text(s->initialize->keys[i], "id")) {
+      id_slot = i;
+      saved_id = s->initialize->items[i];
+      s->initialize->items[i] = &replay_id;
+    }
   }
   MsStrBuild text = ms_strbuild_new();
   ms_json_write(&text, s->initialize, 0);
+  if (id_slot != SIZE_MAX) s->initialize->items[id_slot] = saved_id;
   s->replay_pending = true;
   send_worker(s, ms_strbuild_span(&text));
   ms_strbuild_free(&text);

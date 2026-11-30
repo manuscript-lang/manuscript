@@ -2,6 +2,7 @@
  * declaration, and names not imported yet, offered with the import that makes them visible. */
 #include <stdlib.h>
 
+#include "base/alloc.h"
 #include "base/dir.h"
 #include "base/file.h"
 #include "base/message.h"
@@ -146,13 +147,18 @@ static void add_importable(Completer *c, MsSpan text, MsSpan path) {
   importable_list_release(&found);
 }
 
-/* The exports of every public bundled module, parsed once for the process (the library cannot change under a running
+/* The exports of every public bundled module, parsed once per session (the library cannot change under a running
  * server), in module order. */
-static ImportableList bundled_importable;
-static bool bundled_collected;
+static void free_bundled_exports(void *raw) {
+  ImportableList *list = raw;
+  importable_list_release(list);
+  ms_free(list);
+}
 
-static const ImportableList *bundled_exports(void) {
-  if (bundled_collected) return &bundled_importable;
+static const ImportableList *bundled_exports(const LspDocList *docs, ImportableList *scratch) {
+  ImportableList *cached = lsp_docs_bundled_imports(docs);
+  if (cached != NULL) return cached;
+  ImportableList *list = ms_alloc_zeroed(sizeof *list);
   size_t count = 0;
   const MsStdSource *sources = ms_std_sources(&count);
   MsStrBuild path = ms_strbuild_new();
@@ -161,17 +167,21 @@ static const ImportableList *bundled_exports(void) {
     ms_strbuild_clear(&path);
     ms_strbuild_append_text(&path, "@std/");
     ms_strbuild_append(&path, sources[i].name);
-    collect_importable(sources[i].text, ms_strbuild_span(&path), true, &bundled_importable);
+    collect_importable(sources[i].text, ms_strbuild_span(&path), true, list);
   }
   ms_strbuild_free(&path);
-  bundled_collected = true;
-  return &bundled_importable;
+  if (lsp_docs_set_bundled_imports(docs, list, free_bundled_exports)) return list;
+  *scratch = *list;
+  ms_free(list);
+  return scratch;
 }
 
 /* Names the bundled library and the project's other files export, offered with the import that makes them visible. */
 void lsp_import_suggestions(Completer *c, const LspDocList *docs, const LspDoc *doc) {
-  const ImportableList *bundled = bundled_exports();
+  ImportableList scratch = {0};
+  const ImportableList *bundled = bundled_exports(docs, &scratch);
   for (size_t i = 0; i < bundled->len; i++) offer_importable(c, &bundled->ptr[i]);
+  importable_list_release(&scratch);
   MsArena arena = ms_arena_new();
   MsSpanList files = {0};
   lsp_workspace_files(&arena, ms_string_span(&doc->path), &files);

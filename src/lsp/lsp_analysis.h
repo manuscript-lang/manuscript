@@ -1,6 +1,6 @@
 /* lsp/lsp_analysis.h: the open documents of a language-server session and what the checker says about them. */
-#ifndef MS_CLI_LSP_ANALYSIS_H
-#define MS_CLI_LSP_ANALYSIS_H
+#ifndef MS_LSP_LSP_ANALYSIS_H
+#define MS_LSP_LSP_ANALYSIS_H
 
 #include "base/list.h"
 #include "base/arena.h"
@@ -29,7 +29,23 @@ typedef struct LspDoc {
   MsString deps;      /* the files its last diagnostics were computed from, one path per line; empty when unknown */
 } LspDoc;
 
-MS_LIST_DEFINE(LspDocList, lsp_doc_list, LspDoc)
+typedef struct LspAnalysisState LspAnalysisState;
+
+/* Open documents of one server session. `state` holds the session's analysis cache, change tracker, and parsed
+ * stdlib cache (initialised with `lsp_docs_init`, released with `lsp_docs_free`); lightweight document trackers
+ * such as the supervisor leave `state` NULL. */
+typedef struct LspDocList {
+  LspDoc *ptr;
+  size_t len, cap;
+  LspAnalysisState *state;
+} LspDocList;
+
+void lsp_docs_init(LspDocList *docs);
+void lsp_docs_free(LspDocList *docs);
+
+/* Session-owned cache slot for bundled standard-library import suggestions (released by lsp_docs_free). */
+void *lsp_docs_bundled_imports(const LspDocList *docs);
+bool lsp_docs_set_bundled_imports(const LspDocList *docs, void *data, void (*release)(void *));
 
 /* What the checker established about one open document and the files it imports. Initialise with lsp_analyze and end with
  * lsp_analysis_release; the open documents must not change in between. */
@@ -64,7 +80,7 @@ bool lsp_rename_stays_checked(const LspDocList *docs, const LspDoc *doc, const M
                               MsStrBuild *error);
 void lsp_analysis_release(LspAnalysis *analysis);
 /* Forgets the cached analysis: a file changed on disk. Open documents' edits need no call; their versions key the cache. */
-void lsp_analysis_invalidate(void);
+void lsp_analysis_invalidate(LspDocList *docs);
 
 /* The file `path` of a checked module's name as the editor spells it: absolute. */
 MsSpan lsp_absolute_file(MsArena *arena, MsSpan source_root, MsSpan file);

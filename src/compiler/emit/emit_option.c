@@ -186,7 +186,7 @@ static void alt_retag(EmitCx *cx, const MirInst *inst, bool to_variant) {
   } else {
     ms_strbuild_printf(cx->out, "zext %s ", from);
   }
-  emit_name(cx->out, inst->args[0], 0);
+  emit_name(cx, cx->out, inst->args[0], 0);
   ms_strbuild_append_text(cx->out, from[1] == '6' ? "\n" : " to i64\n");
   if (to_variant) {
     ms_strbuild_printf(cx->out, "  %%t%u = shl i64 %%t%u, 1\n", moved, wide);
@@ -194,7 +194,7 @@ static void alt_retag(EmitCx *cx, const MirInst *inst, bool to_variant) {
     ms_strbuild_printf(cx->out, "  %%t%u = icmp ne i64 %%t%u, 0\n  %%t%u = zext i1 %%t%u to i64\n", flag, wide, moved, flag);
   }
   ms_strbuild_append_text(cx->out, "  ");
-  emit_name(cx->out, inst->res, 0);
+  emit_name(cx, cx->out, inst->res, 0);
   if (to[1] == '6') {
     ms_strbuild_printf(cx->out, " = add i64 0, %%t%u\n", moved);
   } else {

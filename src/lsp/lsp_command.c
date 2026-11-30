@@ -33,13 +33,12 @@ MS_LIST_DEFINE(RootList, root_list, MsString)
 typedef struct Session {
   LspDocList docs;
   RootList roots;
+  LspInput *input_queue;        /* the reader thread's queue */
+  const MsJson *current_request; /* the request being answered */
   bool initialized, shutdown;
   bool snippets; /* the client takes snippet text in completions */
   bool unpublished; /* a change whose diagnostics wait for the changes queued behind it */
 } Session;
-
-static LspInput *input_queue; /* the reader thread's queue */
-static const MsJson *current_request; /* the request being answered */
 
 static void send(MsStrBuild *message) {
   lsp_write_frame(stdout, ms_strbuild_span(message));
@@ -58,13 +57,13 @@ static void response_head(MsStrBuild *out, const MsJson *id) {
   }
 }
 
-static bool id_canceled(const MsJson *id) {
-  return id != NULL && id == current_request && (id->kind == MS_JSON_STRING || id->kind == MS_JSON_NUMBER) &&
-         lsp_input_canceled(input_queue, id->kind == MS_JSON_STRING, id->text);
+static bool id_canceled(const Session *session, const MsJson *id) {
+  return id != NULL && id == session->current_request && (id->kind == MS_JSON_STRING || id->kind == MS_JSON_NUMBER) &&
+         lsp_input_canceled(session->input_queue, id->kind == MS_JSON_STRING, id->text);
 }
 
-static void reply_error(const MsJson *id, int code, const char *message) {
-  if (id_canceled(id)) {
+static void reply_error(const Session *session, const MsJson *id, int code, const char *message) {
+  if (id_canceled(session, id)) {
     code = ERROR_CANCELED;
     message = "request canceled";
   }
@@ -76,9 +75,9 @@ static void reply_error(const MsJson *id, int code, const char *message) {
   send(&out);
 }
 
-static void reply_result(const MsJson *id, MsSpan result) {
-  if (id_canceled(id)) {
-    reply_error(id, ERROR_CANCELED, "request canceled");
+static void reply_result(const Session *session, const MsJson *id, MsSpan result) {
+  if (id_canceled(session, id)) {
+    reply_error(session, id, ERROR_CANCELED, "request canceled");
     return;
   }
   MsStrBuild out = ms_strbuild_new();
@@ -116,7 +115,7 @@ static void handle_initialize(Session *session, const MsJson *id, const MsJson *
   MsStrBuild result = ms_strbuild_new();
   ms_strbuild_append_text(&result, "{\"capabilities\":{\"textDocumentSync\":2,\"renameProvider\":{\"prepareProvider\":true},\"referencesProvider\":true,\"documentHighlightProvider\":true,\"documentSymbolProvider\":true,\"documentFormattingProvider\":true,\"typeDefinitionProvider\":true,\"inlayHintProvider\":true,\"semanticTokensProvider\":{\"legend\":{\"tokenTypes\":[" LSP_TOKEN_LEGEND "],\"tokenModifiers\":[]},\"full\":true},\"foldingRangeProvider\":true,\"workspaceSymbolProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\",\"/\"]},\"codeActionProvider\":{\"codeActionKinds\":[\"source.fixAll.manuscript\",\"quickfix\",\"source.organizeImports\"]},\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\",\":\"],\"retriggerCharacters\":[\",\"]},\"hoverProvider\":true,\"definitionProvider\":true,\"positionEncoding\":\"utf-16\"},");
   ms_strbuild_append_text(&result, "\"serverInfo\":{\"name\":\"manuscript\",\"version\":\"" MS_VERSION "\"}}");
-  reply_result(id, ms_strbuild_span(&result));
+  reply_result(session, id, ms_strbuild_span(&result));
   ms_strbuild_free(&result);
 }
 
@@ -167,7 +166,7 @@ static bool handle_document_request(Session *session, const MsJson *id, MsSpan m
                        ms_span_is_text(requested, "semanticTokens/full") ||
                        ms_span_is_text(requested, "inlayHint") || ms_span_is_text(requested, "codeAction");
   if (uri == NULL || (!outline && !lsp_json_position(ms_json_member(params, "position"), &position))) {
-    if (id != NULL) reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters");
+    if (id != NULL) reply_error(session, id, ERROR_INVALID_PARAMS, "invalid parameters");
     return true;
   }
   const LspDoc *doc = lsp_doc_find(&session->docs, uri->text);
@@ -177,9 +176,9 @@ static bool handle_document_request(Session *session, const MsJson *id, MsSpan m
   if (doc == NULL) {
     const bool list = ms_span_is_text(kind, "documentSymbol");
     if (ms_span_is_text(kind, "prepareRename") || ms_span_is_text(kind, "rename")) {
-      reply_error(id, ERROR_INVALID_PARAMS, "select a name that refers to a source declaration");
+      reply_error(session, id, ERROR_INVALID_PARAMS, "select a name that refers to a source declaration");
     } else {
-      reply_result(id, ms_span_of_text(list ? "[]" : "null"));
+      reply_result(session, id, ms_span_of_text(list ? "[]" : "null"));
     }
     ms_strbuild_free(&result);
     return true;
@@ -189,9 +188,9 @@ static bool handle_document_request(Session *session, const MsJson *id, MsSpan m
        ms_span_is_text(kind, "rename"))) {
     /* A bundled module is read-only: nothing to fix, format or rename. */
     if (ms_span_is_text(kind, "prepareRename") || ms_span_is_text(kind, "rename")) {
-      reply_error(id, ERROR_INVALID_PARAMS, "select a name that refers to a source declaration");
+      reply_error(session, id, ERROR_INVALID_PARAMS, "select a name that refers to a source declaration");
     } else {
-      reply_result(id, ms_span_of_text("[]"));
+      reply_result(session, id, ms_span_of_text("[]"));
     }
     ms_strbuild_free(&result);
     return true;
@@ -245,7 +244,7 @@ static bool handle_document_request(Session *session, const MsJson *id, MsSpan m
     MsStrBuild error = ms_strbuild_new();
     if (!lsp_format_document(doc, &result, &error)) {
       ms_strbuild_append_byte(&error, 0);
-      reply_error(id, ERROR_INVALID_PARAMS, (const char *)ms_strbuild_span(&error).ptr);
+      reply_error(session, id, ERROR_INVALID_PARAMS, (const char *)ms_strbuild_span(&error).ptr);
       ms_strbuild_free(&error);
       ms_strbuild_free(&result);
       return true;
@@ -259,43 +258,43 @@ static bool handle_document_request(Session *session, const MsJson *id, MsSpan m
     const MsSpan new_name = prepare || name == NULL ? (MsSpan){0} : name->text;
     MsStrBuild error = ms_strbuild_new();
     if (!prepare && new_name.len == 0) {
-      reply_error(id, ERROR_INVALID_PARAMS, "new name is empty");
+      reply_error(session, id, ERROR_INVALID_PARAMS, "new name is empty");
     } else if (lsp_nav_rename(&session->docs, doc, position, new_name, &result, &error)) {
-      reply_result(id, ms_strbuild_span(&result));
+      reply_result(session, id, ms_strbuild_span(&result));
     } else {
       MsStrBuild message = ms_strbuild_new();
       ms_strbuild_append(&message, ms_strbuild_span(&error));
       ms_strbuild_append_byte(&message, 0);
-      reply_error(id, ERROR_INVALID_PARAMS, (const char *)ms_strbuild_span(&message).ptr);
+      reply_error(session, id, ERROR_INVALID_PARAMS, (const char *)ms_strbuild_span(&message).ptr);
       ms_strbuild_free(&message);
     }
     ms_strbuild_free(&error);
     ms_strbuild_free(&result);
     return true;
   }
-  reply_result(id, ms_strbuild_span(&result));
+  reply_result(session, id, ms_strbuild_span(&result));
   ms_strbuild_free(&result);
   return true;
 }
 
 /* The source of a bundled module by its `manuscript-stdlib:` URI. */
-static void handle_standard_library_source(const MsJson *id, const MsJson *params) {
+static void handle_standard_library_source(const Session *session, const MsJson *id, const MsJson *params) {
   const MsJson *document = lsp_json_member(params, "textDocument", MS_JSON_OBJECT);
   const MsJson *uri = lsp_json_member(document, "uri", MS_JSON_STRING);
   MsSpan name = {0};
   if (uri == NULL || !lsp_uri_standard_module(uri->text, &name) || ms_span_find(uri->text, ms_span_of_text("?"), &(size_t){0}) ||
       ms_span_find(uri->text, ms_span_of_text("#"), &(size_t){0})) {
-    reply_error(id, ERROR_INVALID_PARAMS, "invalid standard-library URI");
+    reply_error(session, id, ERROR_INVALID_PARAMS, "invalid standard-library URI");
     return;
   }
   MsStdSource source;
   if (!ms_std_source_find(name, &source)) {
-    reply_error(id, ERROR_INVALID_PARAMS, "unknown standard-library module");
+    reply_error(session, id, ERROR_INVALID_PARAMS, "unknown standard-library module");
     return;
   }
   MsStrBuild text = ms_strbuild_new();
   lsp_json_string(&text, source.text);
-  reply_result(id, ms_strbuild_span(&text));
+  reply_result(session, id, ms_strbuild_span(&text));
   ms_strbuild_free(&text);
 }
 
@@ -306,7 +305,7 @@ static int handle_message(Session *session, MsSpan body) {
   const MsJson *id = NULL;
   MsJson *message = ms_json_parse(&arena, body);
   if (message == NULL) {
-    reply_error(NULL, ERROR_PARSE, "invalid JSON");
+    reply_error(session, NULL, ERROR_PARSE, "invalid JSON");
     goto done;
   }
   lsp_normalize_uris(&arena, message);
@@ -317,34 +316,34 @@ static int handle_message(Session *session, MsSpan body) {
                            (jsonrpc == NULL || jsonrpc->kind == MS_JSON_NULL || jsonrpc->kind == MS_JSON_STRING) &&
                            (method == NULL || method->kind == MS_JSON_NULL || method->kind == MS_JSON_STRING);
   if (!well_formed) {
-    reply_error(NULL, ERROR_INVALID_REQUEST, "invalid request");
+    reply_error(session, NULL, ERROR_INVALID_REQUEST, "invalid request");
     goto done;
   }
   if (jsonrpc == NULL || jsonrpc->kind != MS_JSON_STRING || !ms_span_is_text(jsonrpc->text, "2.0") || method == NULL ||
       method->kind != MS_JSON_STRING || method->text.len == 0) {
-    reply_error(NULL, ERROR_INVALID_REQUEST, "invalid request");
+    reply_error(session, NULL, ERROR_INVALID_REQUEST, "invalid request");
     goto done;
   }
   const MsJson *params = ms_json_member(message, "params");
   const bool is_exit = ms_span_is_text(method->text, "exit");
   if (session->shutdown && !is_exit) {
-    if (id != NULL) reply_error(id, ERROR_INVALID_REQUEST, "server has shut down");
+    if (id != NULL) reply_error(session, id, ERROR_INVALID_REQUEST, "server has shut down");
     goto done;
   }
   if (!session->initialized && !ms_span_is_text(method->text, "initialize") && !is_exit) {
-    if (id != NULL) reply_error(id, ERROR_NOT_INITIALIZED, "server not initialized");
+    if (id != NULL) reply_error(session, id, ERROR_NOT_INITIALIZED, "server not initialized");
     goto done;
   }
-  current_request = id;
-  if (id != NULL && !is_exit && id_canceled(id)) {
-    reply_error(id, ERROR_CANCELED, "request canceled");
+  session->current_request = id;
+  if (id != NULL && !is_exit && id_canceled(session, id)) {
+    reply_error(session, id, ERROR_CANCELED, "request canceled");
   } else if (ms_span_is_text(method->text, "initialize") && session->initialized) {
-    if (id != NULL) reply_error(id, ERROR_INVALID_REQUEST, "server already initialized");
+    if (id != NULL) reply_error(session, id, ERROR_INVALID_REQUEST, "server already initialized");
   } else if (ms_span_is_text(method->text, "initialize")) {
     handle_initialize(session, id, params);
   } else if (ms_span_is_text(method->text, "shutdown")) {
     session->shutdown = true;
-    if (id != NULL) reply_result(id, ms_span_of_text("null"));
+    if (id != NULL) reply_result(session, id, ms_span_of_text("null"));
   } else if (is_exit) {
     if (!session->shutdown) {
       (void)fputs("ms-lsp: exit before shutdown\n", stderr);
@@ -355,19 +354,19 @@ static int handle_message(Session *session, MsSpan body) {
   } else if (ms_span_is_text(method->text, "textDocument/didOpen") ||
              ms_span_is_text(method->text, "textDocument/didChange")) {
     if (!handle_change(session, ms_span_is_text(method->text, "textDocument/didOpen"), params) && id != NULL) {
-      reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters");
+      reply_error(session, id, ERROR_INVALID_PARAMS, "invalid parameters");
     } else if (id != NULL) {
-      reply_result(id, ms_span_of_text("null"));
+      reply_result(session, id, ms_span_of_text("null"));
     }
   } else if (ms_span_is_text(method->text, "workspace/didChangeWatchedFiles")) {
-    lsp_analysis_invalidate();
+    lsp_analysis_invalidate(&session->docs);
     publish(session);
-    if (id != NULL) reply_result(id, ms_span_of_text("null"));
+    if (id != NULL) reply_result(session, id, ms_span_of_text("null"));
   } else if (ms_span_is_text(method->text, "textDocument/didClose")) {
     handle_close(session, params);
-    if (id != NULL) reply_result(id, ms_span_of_text("null"));
+    if (id != NULL) reply_result(session, id, ms_span_of_text("null"));
   } else if (ms_span_is_text(method->text, "manuscript/standardLibrarySource")) {
-    if (id != NULL) handle_standard_library_source(id, params);
+    if (id != NULL) handle_standard_library_source(session, id, params);
   } else if (ms_span_is_text(method->text, "workspace/symbol")) {
     if (id != NULL) {
       const MsJson *query = lsp_json_member(params, "query", MS_JSON_STRING);
@@ -375,7 +374,7 @@ static int handle_message(Session *session, MsSpan body) {
       for (size_t i = 0; i < session->roots.len; i++) roots[i] = ms_string_span(&session->roots.ptr[i]);
       MsStrBuild result = ms_strbuild_new();
       lsp_workspace_symbols(&session->docs, roots, session->roots.len, query != NULL ? query->text : (MsSpan){0}, &result);
-      reply_result(id, ms_strbuild_span(&result));
+      reply_result(session, id, ms_strbuild_span(&result));
       ms_strbuild_free(&result);
       free(roots);
     }
@@ -383,18 +382,20 @@ static int handle_message(Session *session, MsSpan body) {
     /* answered */
   } else if (id != NULL) {
     if (ms_span_starts_with_text(method->text, "textDocument/")) {
-      reply_result(id, ms_span_of_text("null"));
+      reply_result(session, id, ms_span_of_text("null"));
     } else if (ms_span_is_text(method->text, "initialized")) {
-      reply_result(id, ms_span_of_text("null"));
+      reply_result(session, id, ms_span_of_text("null"));
     } else {
-      reply_error(id, ERROR_NOT_FOUND, "method not supported");
+      reply_error(session, id, ERROR_NOT_FOUND, "method not supported");
     }
   }
 done:
   /* A run of edits is answered once, after the last, and a completion waiting behind an edit is answered first. */
-  if (session->unpublished && !lsp_input_next_defers_publish(input_queue)) publish(session);
-  if (id != NULL && (id->kind == MS_JSON_STRING || id->kind == MS_JSON_NUMBER)) lsp_input_done(input_queue, id->kind == MS_JSON_STRING, id->text);
-  current_request = NULL;
+  if (session->unpublished && !lsp_input_next_defers_publish(session->input_queue)) publish(session);
+  if (id != NULL && (id->kind == MS_JSON_STRING || id->kind == MS_JSON_NUMBER)) {
+    lsp_input_done(session->input_queue, id->kind == MS_JSON_STRING, id->text);
+  }
+  session->current_request = NULL;
   ms_arena_free(&arena);
   return status;
 }
@@ -409,16 +410,18 @@ int ms_lsp_command(int argc, char **argv) {
   if (!ms_env_get("MS_LSP_WORKER", &worker)) lsp_supervise();
   ms_string_release(&worker);
   Session session = {0};
-  input_queue = lsp_input_start(stdin);
-  if (input_queue == NULL) {
+  lsp_docs_init(&session.docs);
+  session.input_queue = lsp_input_start(stdin);
+  if (session.input_queue == NULL) {
     (void)fputs("ms-lsp: cannot start the reader thread\n", stderr);
+    lsp_docs_free(&session.docs);
     lsp_input_exit(1);
   }
   MsStrBuild body = ms_strbuild_new();
   int status = 0;
   for (;;) {
     const char *error = "";
-    const LspFrameStatus frame = lsp_input_next(input_queue, &body, &error, NULL);
+    const LspFrameStatus frame = lsp_input_next(session.input_queue, &body, &error, NULL);
     if (frame == LSP_FRAME_EOF) break;
     if (frame == LSP_FRAME_FAILED) {
       (void)fprintf(stderr, "ms-lsp: %s\n", error);
@@ -432,5 +435,8 @@ int ms_lsp_command(int argc, char **argv) {
     }
   }
   ms_strbuild_free(&body);
+  for (size_t i = 0; i < session.roots.len; i++) ms_string_release(&session.roots.ptr[i]);
+  root_list_free(&session.roots);
+  lsp_docs_free(&session.docs);
   lsp_input_exit(status);
 }

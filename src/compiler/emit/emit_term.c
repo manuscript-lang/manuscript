@@ -192,7 +192,7 @@ static void phi_leaf(EmitCx *cx, uint32_t block, uint32_t index, uint32_t leaf, 
   MirValue param = func->blocks.ptr[block].params.ptr[index].value;
   const char *type = emit_leaf_type(emit_value_leaves(cx, param).ptr[leaf]);
   ms_strbuild_append_text(out, "  ");
-  emit_name(out, param, leaf);
+  emit_name(cx, out, param, leaf);
   ms_strbuild_printf(out, " = phi %s ", type);
   bool first = true;
   for (uint32_t at = cx->into_start[block]; at < cx->into_start[block + 1]; at++) {
@@ -200,7 +200,7 @@ static void phi_leaf(EmitCx *cx, uint32_t block, uint32_t index, uint32_t leaf, 
     const MirTerm *term = &func->blocks.ptr[source].term;
     const MirTarget *target = mir_term_target_const(term, edge);
     ms_strbuild_printf(out, "%s[ ", first ? "" : ", ");
-    emit_name(out, target->args[index], leaf);
+    emit_name(cx, out, target->args[index], leaf);
     ms_strbuild_append_text(out, ", %");
     if (edge_split(cx, term, edge)) {
       ms_strbuild_printf(out, "t%u_%u", source, edge);

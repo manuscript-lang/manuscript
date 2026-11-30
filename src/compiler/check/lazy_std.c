@@ -133,21 +133,28 @@ typedef struct Reach {
   bool any_done;              /* the methods with a type-variable receiver were restored */
 } Reach;
 
-/* The head of a type: its definition, or else its kind and builtin. Definitions are aligned, so the low bit tells the
- * two apart. */
+/* The head of a type: its dense definition index, or else its kind and builtin. The low bit tells the two apart
+ * without depending on heap addresses. */
 static uint64_t head_of(const MsCheckProgram *program, MsTy ty) {
-  const MsDef *def = ms_check_def_of(program, ty);
-  if (def != NULL) {
-    return (uint64_t)(uintptr_t)def;
+  const MsTyRow *row = ms_ty_row(&program->types, ty);
+  const bool nominal = row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE || row->kind == MS_TY_NATIVE;
+  if (nominal && row->def != 0) {
+    return (uint64_t)row->def << 1;
   }
-  return 1u | (uint64_t)ms_ty_kind(&program->types, ty) << 8 | (uint64_t)ms_ty_builtin(&program->types, ty) << 24;
+  return 1u | (uint64_t)row->kind << 8 | (uint64_t)row->builtin << 24;
 }
 
 static int64_t compare_targets(uint8_t *env, const uint8_t *left, const uint8_t *right) {
   (void)env;
   const HookTarget *a = (const HookTarget *)(const void *)left;
   const HookTarget *b = (const HookTarget *)(const void *)right;
-  return a->head < b->head ? -1 : a->head > b->head;
+  if (a->head != b->head) {
+    return a->head < b->head ? -1 : 1;
+  }
+  if (a->module != b->module) {
+    return a->module < b->module ? -1 : 1;
+  }
+  return a->node < b->node ? -1 : a->node > b->node;
 }
 
 /* Lists the methods that carry a hook name, by receiver head. */

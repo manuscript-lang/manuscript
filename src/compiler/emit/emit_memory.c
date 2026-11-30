@@ -32,7 +32,7 @@ void emit_load_leaf(EmitCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, Emit
   const EmitLeafKind *kind = emit_leaf_kind(leaf);
   if (kind->widen == EMIT_SAME) {
     ms_strbuild_append_text(out, "  ");
-    emit_name(out, dst, index);
+    emit_name(cx, out, dst, index);
     ms_strbuild_printf(out, " = load %s%s, ptr %s%s\n", cx->volatile_loads ? "volatile " : "", kind->mem, address.text,
                        tbaa_text(cx));
     return;
@@ -40,7 +40,7 @@ void emit_load_leaf(EmitCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, Emit
   uint32_t number = cx->next++;
   ms_strbuild_printf(out, "  %%l%u = load %s%s, ptr %s%s\n  ", number, cx->volatile_loads ? "volatile " : "", kind->mem,
                      address.text, tbaa_text(cx));
-  emit_name(out, dst, index);
+  emit_name(cx, out, dst, index);
   switch (kind->widen) {
   case EMIT_SEXT:
     ms_strbuild_printf(out, " = sext %s %%l%u to i64\n", kind->mem, number);
@@ -77,13 +77,13 @@ void emit_store_leaf(EmitCx *cx, MirLeaf leaf, MirValue src, uint32_t index, Emi
   const EmitLeafKind *kind = emit_leaf_kind(leaf);
   if (kind->widen == EMIT_SAME) {
     ms_strbuild_printf(out, "  store %s ", kind->mem);
-    emit_name(out, src, index);
+    emit_name(cx, out, src, index);
     ms_strbuild_printf(out, ", ptr %s%s\n", address.text, tbaa_text(cx));
     return;
   }
   uint32_t number = cx->next++;
   ms_strbuild_printf(out, "  %%t%u = %s", number, narrow_instruction(kind->widen));
-  emit_name(out, src, index);
+  emit_name(cx, out, src, index);
   ms_strbuild_printf(out, " to %s\n  store %s %%t%u, ptr %s%s\n", kind->mem, kind->mem, number, address.text,
                      tbaa_text(cx));
 }
@@ -151,7 +151,7 @@ void emit_copy_leaf(EmitCx *cx, MirValue dst, uint32_t out_index, MirValue src, 
   if (type[0] != from[0] || type[1] != from[1]) {
     /* A slot an alternative's cases share has the widest leaf type: read a narrower payload out of it. */
     ms_strbuild_append_text(out, "  ");
-    emit_name(out, dst, out_index);
+    emit_name(cx, out, dst, out_index);
     if (type[1] == '1') {
       ms_strbuild_printf(out, " = icmp ne %s ", from);
     } else if (from[1] == '1') {
@@ -159,7 +159,7 @@ void emit_copy_leaf(EmitCx *cx, MirValue dst, uint32_t out_index, MirValue src, 
     } else {
       ms_strbuild_printf(out, " = bitcast %s ", from);
     }
-    emit_name(out, src, src_index);
+    emit_name(cx, out, src, src_index);
     if (type[1] == '1') {
       ms_strbuild_append_text(out, ", 0\n");
     } else {
@@ -176,16 +176,16 @@ void emit_copy_leaf(EmitCx *cx, MirValue dst, uint32_t out_index, MirValue src, 
     identity = ", false\n";
   }
   ms_strbuild_append_text(out, "  ");
-  emit_name(out, dst, out_index);
+  emit_name(cx, out, dst, out_index);
   ms_strbuild_printf(out, "%s%s ", operation, type);
-  emit_name(out, src, src_index);
+  emit_name(cx, out, src, src_index);
   ms_strbuild_append_text(out, identity);
 }
 
 void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
   const char *type = emit_leaf_type(leaf);
   ms_strbuild_append_text(cx->out, "  ");
-  emit_name(cx->out, dst, index);
+  emit_name(cx, cx->out, dst, index);
   if (type[0] == 'd') {
     ms_strbuild_append_text(cx->out, " = fadd double 0.0, 0.0\n");
   } else if (type[1] == '1') {

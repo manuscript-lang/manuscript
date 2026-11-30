@@ -95,7 +95,7 @@ MirTy emit_value_type(const EmitCx *cx, MirValue value);
 /* The register type of a one-leaf value; i64 for anything else. */
 const char *emit_value_register_type(EmitCx *cx, MirValue value);
 /* Appends the name of leaf `leaf` of `value`: `%v7` for the first, `%v7.1` for the next. */
-void emit_name(MsStrBuild *out, MirValue value, uint32_t leaf);
+void emit_name(const EmitCx *cx, MsStrBuild *out, MirValue value, uint32_t leaf);
 /* Appends `@"name"`, escaping what LLVM cannot read raw. */
 void emit_symbol(MsStrBuild *out, MsSpan name);
 void emit_label(MsStrBuild *out, uint32_t block, uint32_t part);
@@ -185,7 +185,7 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held);
 const bool *emit_wide_plan(EmitCx *cx, MsArena *arena);
 void emit_wide_end(EmitCx *cx);
 /* Writes the leaf name of a held value read outside the block that makes it; false for any other value. */
-bool emit_wide_name(MsStrBuild *out, MirValue value, uint32_t leaf);
+bool emit_wide_name(EmitWide *plan, MsStrBuild *out, MirValue value, uint32_t leaf);
 void emit_wide_start(EmitCx *cx, MirValue defining);
 /* After a value is made: writes it to its cell. */
 void emit_wide_store(EmitCx *cx, MirValue value);
