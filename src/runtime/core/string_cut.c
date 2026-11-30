@@ -73,6 +73,9 @@ static void trim_view(const MsString *s, bool at_start, bool at_end, MsString *o
     *out = *s;
   } else {
     *out = msrt_string_view_of(ms_span_of(text.ptr + range.start, range.end - range.start));
+    if (msrt_string_is_known_ascii(s)) {
+      msrt_string_mark_ascii(out);
+    }
   }
 }
 
@@ -131,20 +134,29 @@ static size_t clamp_to_text(int64_t offset, int64_t length) {
 void msrt_string_slice(const MsString *s, int64_t start, int64_t end, MsString *out) {
   const MsSpan text = msrt_text(s);
   const int64_t length = (int64_t)text.len;
+  const bool ascii = msrt_string_is_known_ascii(s);
   size_t first = clamp_to_text(resolve_bound(start, length), length);
   size_t last = clamp_to_text(resolve_bound(end, length), length);
-  while (first < last && !is_boundary(text, first)) {
-    first++;
-  }
-  while (last > first && !is_boundary(text, last)) {
-    last--;
+  if (!ascii) {
+    while (first < last && !is_boundary(text, first)) {
+      first++;
+    }
+    while (last > first && !is_boundary(text, last)) {
+      last--;
+    }
   }
   if (first >= last) {
     *out = ms_string_empty();
   } else if (last - first == text.len) {
     *out = ms_string_clone(s);
+    if (ascii) {
+      msrt_string_mark_ascii(out);
+    }
   } else {
     *out = msrt_string_make(ms_span_of(text.ptr + first, last - first));
+    if (ascii) {
+      msrt_string_mark_ascii(out);
+    }
   }
 }
 
@@ -165,11 +177,15 @@ void msrt_string_view(const MsString *s, int64_t start, int64_t end, MsString *o
   const int64_t length = (int64_t)text.len;
   const int64_t first = resolve_bound(start, length);
   const int64_t last = resolve_bound(end, length);
-  if (first < 0 || last < first || last > length || !is_boundary(text, (size_t)first) ||
-      !is_boundary(text, (size_t)last)) {
+  const bool ascii = msrt_string_is_known_ascii(s);
+  if (first < 0 || last < first || last > length ||
+      (!ascii && (!is_boundary(text, (size_t)first) || !is_boundary(text, (size_t)last)))) {
     post_view_bounds(start, end);
     return;
   }
   *out = last == first ? ms_string_empty()
                        : msrt_string_view_of(ms_span_of(text.ptr + first, (size_t)(last - first)));
+  if (ascii) {
+    msrt_string_mark_ascii(out);
+  }
 }

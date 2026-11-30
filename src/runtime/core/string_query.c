@@ -37,6 +37,9 @@ uint8_t msrt_string_ends_with(const MsString *a, const MsString *v) {
 /* ---- scalars ---- */
 
 int64_t msrt_string_scalar_length(const MsString *s) {
+  if (msrt_string_is_known_ascii(s)) {
+    return (int64_t)ms_string_length(s);
+  }
   const MsSpan text = msrt_text(s);
   return (int64_t)ms_utf8_count(text.ptr, text.len);
 }
