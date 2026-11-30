@@ -525,6 +525,7 @@ IcKnown ic_known_aliased(MsArena *arena, const MirModule *m, const MirFunc *f) {
 static IcKnown ic_known_with_fields(MsArena *arena, const MirModule *m, const MirFunc *f,
                   const IcFields *fields) {
   IcKnown known = ic_known_aliased(arena, m, f);
+  const MirValue *origin = opt_inline_origin(arena, m, f);
   const MirInst **defs = MS_ARENA_NEW_ARRAY(arena, const MirInst *, f->values.len + 1);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
@@ -534,10 +535,19 @@ static IcKnown ic_known_with_fields(MsArena *arena, const MirModule *m, const Mi
       }
     }
   }
+  for (uint32_t v = 0; v < f->values.len; v++) {
+    if (ic_known_has(&known, v)) {
+      continue;
+    }
+    const MirValue o = origin[v];
+    if (o != v && ic_known_has(&known, o)) {
+      ic_known_set(&known, v, known.code[o], known.caps[o], known.ncaps[o]);
+    }
+  }
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      if (in->res == MIR_NONE) {
+      if (in->res == MIR_NONE || ic_known_has(&known, in->res)) {
         continue;
       }
       uint32_t ty_id = MIR_NONE, fld_id = MIR_NONE;

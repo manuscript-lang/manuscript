@@ -768,14 +768,15 @@ bool opt_inline(MirModule *m) {
   changed |= il_inline_calls(m);
   /* A call that inlining just moved into its caller may now pass a closure or interface the caller makes. */
   changed |= opt_inline_specialize_closure_args(m);
-  bool iface_changed = opt_inline_specialize_iface_args(m);
-  iface_changed |= opt_inline_ifaces(m);
-  if (iface_changed) {
+  /* Peel nested interface/stream stages up to 4 levels deep; stops immediately when none apply. */
+  for (uint32_t round = 0; round < 4; round++) {
+    bool step = opt_inline_specialize_iface_args(m);
+    step |= opt_inline_ifaces(m);
+    if (!step) {
+      break;
+    }
     changed = true;
     changed |= il_inline_calls(m);
-    if (opt_inline_ifaces(m)) {
-      changed |= il_inline_calls(m);
-    }
   }
   /* Before the closures are opened: a fused wrapper calls the inner code directly, which the next round inlines. */
   changed |= opt_inline_fuse_captured(m);
