@@ -362,21 +362,46 @@ static void steal_unlock(MsNetCore *core) { ms_spin_unlock(&core->steal_lock); }
 void ms_net_core_set_stealable(MsNetCore *core, bool stealable) { atomic_store(&core->stealable, stealable); }
 
 bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out) {
+#ifndef _WIN32
+  static _Thread_local uint8_t scratch[READ_DEFAULT];
+#endif
   steal_lock(core);
-  ReadOp *read = core->open_read;
-  const bool ready = read != NULL && atomic_load(&read->op.state) == MS_NET_OP_DONE && read->op.status == 0 &&
-                     read->length > 0;
+  ReadOp *read_op = core->open_read;
+  const bool ready = read_op != NULL && atomic_load(&read_op->op.state) == MS_NET_OP_DONE && read_op->op.status == 0 &&
+                     read_op->length > 0;
   if (ready) {
     core->open_read = NULL; /* the registration's reference passes to us */
+    steal_unlock(core);
+    *out = (MsBytes){.ptr = read_op->data, .len = read_op->length, .cap = read_op->capacity};
+    read_op->data = NULL;
+    ms_net_op_free(&read_op->op);
+    return true;
   }
+#ifndef _WIN32
+  if (read_op == NULL && core->edge_task != 0 && !atomic_load(&core->closed) && !atomic_load(&core->broken)) {
+    atomic_fetch_add(&core->direct, 1);
+    uv_os_fd_t fd = 0;
+    ssize_t count = -1;
+    if (!atomic_load(&core->closed) && uv_fileno((const uv_handle_t *)&core->h.stream, &fd) == 0) {
+      count = read((int)fd, scratch, sizeof scratch);
+    }
+    atomic_fetch_sub(&core->direct, 1);
+    if (count > 0) {
+      core->edge_gen++;
+      const uint32_t old_isolate = core->edge_isolate;
+      const uint64_t old_task = core->edge_task;
+      const int old_fd = core->edge_fd;
+      core->edge_task = 0;
+      core->drained = false;
+      steal_unlock(core);
+      *out = ms_bytes_from_span(ms_span_of(scratch, (size_t)count));
+      ms_task_wake_fd_remote(old_isolate, old_task, old_fd);
+      return true;
+    }
+  }
+#endif
   steal_unlock(core);
-  if (!ready) {
-    return false;
-  }
-  *out = (MsBytes){.ptr = read->data, .len = read->length, .cap = read->capacity};
-  read->data = NULL;
-  ms_net_op_free(&read->op);
-  return true;
+  return false;
 }
 
 /* Appends what a read took to the caller's buffer. */
@@ -419,9 +444,14 @@ static ssize_t read_direct(MsNetCore *core, size_t capacity, MsBytes *out) {
 
 void ms_net_conn_wake_readers(MsNetCore *core) {
 #ifndef _WIN32
-  uv_os_fd_t fd;
-  if (atomic_load(&core->edge_waiting) != 0 && uv_fileno((const uv_handle_t *)&core->h.handle, &fd) == 0) {
-    (void)shutdown((int)fd, SHUT_RD); /* an edge wakes the waiter, whose read then sees the end of the stream */
+  steal_lock(core);
+  const uint32_t isolate = core->edge_isolate;
+  const uint64_t task = core->edge_task;
+  const int fd = core->edge_fd;
+  core->edge_task = 0;
+  steal_unlock(core);
+  if (task != 0) {
+    ms_task_wake_fd_remote(isolate, task, fd);
   }
 #else
   (void)core;
@@ -435,11 +465,10 @@ static bool would_block(void) {
 }
 #endif
 
-/* A plain connection of a program with one scheduler thread has nobody to take it from this thread, and the network
- * loop thread would only be a hand-off between the task and the socket. */
+/* Plain TCP connections read on the owning scheduler thread's edge-triggered poller on platforms that support it,
+ * keeping the shared network loop thread off the data path across both single-core and multi-core servers. */
 static bool edge_reads(const MsNetCore *core) {
-  return core->kind == MS_NET_CONNECTION && !core->is_pipe && core->tls == NULL && ms_isolate_count() < 2 &&
-         ms_io_edge_supported();
+  return core->kind == MS_NET_CONNECTION && !core->is_pipe && core->tls == NULL && ms_io_edge_supported();
 }
 
 /* Reads on the calling thread and, when the socket has nothing, waits for its next edge on this thread's poller: the
@@ -460,25 +489,50 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
   return false;
 #else
   static _Thread_local uint8_t scratch[READ_DEFAULT];
-  uv_os_fd_t fd;
-  if (capacity == 0 || atomic_load(&core->reads_posted) != 0 ||
-      uv_fileno((const uv_handle_t *)&core->h.stream, &fd) != 0) {
+  if (capacity == 0 || atomic_load(&core->reads_posted) != 0) {
     return false;
   }
+  uv_os_fd_t fd = 0;
+  atomic_fetch_add(&core->direct, 1);
+  if (atomic_load(&core->closed) || uv_fileno((const uv_handle_t *)&core->h.stream, &fd) != 0) {
+    atomic_fetch_sub(&core->direct, 1);
+    return false;
+  }
+  atomic_fetch_sub(&core->direct, 1);
   const int64_t deadline = ms_sched_deadline_after(timeout_ns);
   const size_t length = capacity < sizeof scratch ? capacity : sizeof scratch;
-  atomic_fetch_add(&core->direct, 1);
+  const uint64_t id = core->id;
+  const uint64_t me = ms_task_current();
+  const uint32_t self = ms_isolate_self();
+  const bool multi_steal = atomic_load_explicit(&core->stealable, memory_order_relaxed) && ms_isolate_count() >= 2;
   bool handled = false;
   MsNetWait ended = MS_NET_WAIT_DONE;
   for (;;) {
-    if (atomic_load(&core->closed) || atomic_load(&core->broken) || atomic_load(&core->reads_posted) != 0) {
+    if (atomic_load(&core->closed)) {
+      ms_io_edge_forget((int)fd, id);
+      *err = ms_string_empty();
+      *result = MS_STATUS_CLOSED;
+      handled = true;
       break;
     }
-    if (!core->drained || ms_io_edge_ready((int)fd, MS_IO_BIT_READ)) {
-      if (!ms_io_edge_reset((int)fd, core->id, MS_IO_BIT_READ)) {
+    if (atomic_load(&core->broken) || atomic_load(&core->reads_posted) != 0) {
+      break;
+    }
+    if (!core->drained || ms_io_edge_ready((int)fd, id, MS_IO_BIT_READ)) {
+      if (!ms_io_edge_reset((int)fd, id, MS_IO_BIT_READ)) {
+        break;
+      }
+      atomic_fetch_add(&core->direct, 1);
+      if (atomic_load(&core->closed)) {
+        atomic_fetch_sub(&core->direct, 1);
+        ms_io_edge_forget((int)fd, id);
+        *err = ms_string_empty();
+        *result = MS_STATUS_CLOSED;
+        handled = true;
         break;
       }
       const ssize_t count = read((int)fd, scratch, length);
+      atomic_fetch_sub(&core->direct, 1);
       if (count > 0) {
         core->drained = (size_t)count < length;
         append(out, scratch, (size_t)count);
@@ -498,10 +552,46 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
       }
       core->drained = true;
     }
-    atomic_fetch_add(&core->edge_waiting, 1);
-    const bool open = !atomic_load(&core->closed);
-    const uint32_t waited = open ? ms_task_wait_fd_at((int)fd, MS_WAIT_READ | MS_WAIT_EDGE, deadline) : MS_WAIT_READ;
-    atomic_fetch_sub(&core->edge_waiting, 1);
+    steal_lock(core);
+    if (atomic_load(&core->closed)) {
+      steal_unlock(core);
+      ms_io_edge_forget((int)fd, id);
+      *err = ms_string_empty();
+      *result = MS_STATUS_CLOSED;
+      handled = true;
+      break;
+    }
+    if (core->edge_task != 0) {
+      steal_unlock(core);
+      break; /* another reader already waits on this connection: let the loop report UV_EBUSY */
+    }
+    const uint32_t my_gen = core->edge_gen;
+    core->edge_isolate = self;
+    core->edge_task = me;
+    core->edge_fd = (int)fd;
+    steal_unlock(core);
+    if (multi_steal) {
+      /* Hold a core reference across the park: a thief may take ownership and close the connection before this task
+       * wakes up. */
+      atomic_fetch_add(&core->references, 1);
+    }
+    const uint32_t waited = ms_task_wait_fd_at((int)fd, MS_WAIT_READ | MS_WAIT_EDGE, deadline);
+    steal_lock(core);
+    const bool stolen = core->edge_gen != my_gen;
+    if (!stolen && core->edge_task == me) {
+      core->edge_task = 0;
+    }
+    steal_unlock(core);
+    if (multi_steal) {
+      ms_net_core_unref(core);
+    }
+    if (stolen) {
+      ms_io_edge_forget((int)fd, id);
+      *err = ms_string_empty();
+      *result = MS_STATUS_CLOSED;
+      handled = true;
+      break;
+    }
     if ((waited & MS_WAIT_FAILED) != 0) {
       break;
     }
@@ -512,7 +602,6 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
     }
     core->drained = false;
   }
-  atomic_fetch_sub(&core->direct, 1);
   if (ended != MS_NET_WAIT_DONE) {
     *result = ms_net_finish(ended, 0, "read", err);
   }

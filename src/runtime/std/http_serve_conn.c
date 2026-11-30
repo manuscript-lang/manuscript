@@ -81,9 +81,30 @@ bool ms_serve_body_allowed(int64_t status) {
 }
 
 static void date_line(MsStrBuild *out) {
-  ms_strbuild_append_text(out, "Date: ");
-  ms_h1_http_date(out, ms_clock_realtime().seconds);
-  ms_strbuild_append_text(out, "\r\n");
+  static _Thread_local struct {
+    int64_t second;
+    char line[48]; /* "Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n" */
+    size_t len;
+  } cache = {.second = INT64_MIN};
+  const int64_t now = ms_clock_realtime().seconds;
+  if (now != cache.second) {
+    MsStrBuild built = ms_strbuild_new();
+    ms_strbuild_append_text(&built, "Date: ");
+    ms_h1_http_date(&built, now);
+    ms_strbuild_append_text(&built, "\r\n");
+    const MsSpan span = ms_strbuild_span(&built);
+    if (span.len <= sizeof cache.line) {
+      __builtin_memcpy(cache.line, span.ptr, span.len);
+      cache.len = span.len;
+      cache.second = now;
+    } else {
+      ms_strbuild_append(out, span);
+      ms_strbuild_free(&built);
+      return;
+    }
+    ms_strbuild_free(&built);
+  }
+  ms_strbuild_append(out, ms_span_of((const uint8_t *)cache.line, cache.len));
 }
 
 void ms_serve_date_line(MsStrBuild *out) {
@@ -249,18 +270,19 @@ bool ms_serve_admit(MsServeShared *shared) {
   return false;
 }
 
-/* The request task: the handler runs under the request's time limit, in a guard so a fault or a stop ends
- * only this request and the task always reports how it ended. */
+/* The request handler runs directly in the connection task under the request's time limit and a guard, so a fault
+ * or request-scoped cancellation ends only this request without spawning a task per request. */
 typedef struct Request {
   MsServeShared *shared;
   MsExchange *exchange;
   MsHandlerEnd end;
-  bool done; /* the request task has ended */
 } Request;
 
 static void request_body(void *arg) {
   Request *request = arg;
-  ms_task_limit_current_at(request->exchange->deadline);
+  if (request->exchange->deadline != MS_NO_DEADLINE) {
+    ms_task_limit_current_at(request->exchange->deadline);
+  }
   request->end = request->shared->handler(request->shared->handler_context, request->exchange);
 }
 
@@ -281,17 +303,10 @@ int ms_serve_call_handler(MsServeShared *shared, MsExchange *exchange) {
   return failure;
 }
 
-static void request_task(void *arg) {
-  Request *request = arg;
-  MsExchange *exchange = request->exchange;
-  exchange->failure = ms_serve_call_handler(request->shared, exchange);
-  ms_exchange_release(exchange);
-  request->done = true;
-}
-
 typedef struct Watch {
   MsServeConn *conn;
   MsTaskHandle handler;
+  MsTaskHandle watcher;
 } Watch;
 
 /* Waits for the peer to leave while the handler runs and cancels the handler when it does. A request with no
@@ -307,51 +322,41 @@ static void watch_peer(void *arg) {
   }
 }
 
+/* Starts the peer watcher on the handler's first unshielded park: fast handlers never park and pay no task spawn. */
+static void start_peer_watch(void *arg) {
+  Watch *watch = arg;
+  if (!watch->conn->eof) {
+    MsTaskStatus spawned = MS_TASK_OK;
+    watch->watcher = ms_task_spawn(watch_peer, watch, 0, 0, &spawned);
+  }
+}
+
 /* 0: the handler returned; 1: it returned an error; 2: it faulted; 3: it ran out of time or was stopped. */
 static int run_handler(MsServeShared *shared, MsExchange *exchange, bool watching) {
-  /* This task joins the request task on every way out, so the record lives on its stack. */
-  Request request = {.shared = shared, .exchange = exchange};
-  ms_exchange_retain(exchange);
-  MsTaskStatus spawned = MS_TASK_OK;
-  /* First in line: the request runs before the other ready connections are read, so a handler that computes
-   * leaves them unread, where another thread can take them. */
-  const MsTaskHandle task = ms_task_spawn(request_task, &request, MS_SPAWN_FRONT, 0, &spawned);
-  if (task == 0) {
-    ms_exchange_release(exchange);
-    return 2;
+  MsServeConn *conn = exchange->conn;
+  Watch watch = {.conn = conn, .handler = conn->task, .watcher = 0};
+  if (watching && !conn->eof) {
+    ms_task_on_park(start_peer_watch, &watch);
   }
-  Watch watch = {exchange->conn, task};
-  MsTaskHandle watcher = 0;
-  if (watching && !exchange->conn->eof) {
-    /* Most handlers finish without waiting, and a peer can only be seen leaving while one waits: the handler runs
-     * first, and the watcher starts only when it is still running. */
-    ms_task_yield();
-    if (!request.done) {
-      watcher = ms_task_spawn(watch_peer, &watch, 0, 0, &spawned);
-    }
+  const int failure = ms_serve_call_handler(shared, exchange);
+  ms_task_on_park(NULL, NULL);
+  if (exchange->deadline != MS_NO_DEADLINE) {
+    ms_task_limit_current_at(MS_NO_DEADLINE);
   }
-  uint8_t outcome = 0;
-  MsFaultText message = {0};
-  const MsTaskStatus joined = ms_task_join(task, &outcome, &message);
-  if (watcher != 0) {
+  if (watch.watcher != 0) {
     uint8_t ignored = 0;
     MsFaultText ignored_message = {0};
-    ms_task_cancel(watcher);
-    (void)ms_task_join(watcher, &ignored, &ignored_message);
+    ms_task_cancel(watch.watcher);
+    ms_shield_enter();
+    (void)ms_task_join(watch.watcher, &ignored, &ignored_message);
+    ms_shield_exit();
     ms_fault_text_free(&ignored_message);
   }
-  if (joined != MS_TASK_OK || outcome == 2) {
-    /* This task was stopped while waiting: the request ends with it. The handler ends first, with this task's
-     * own cancellation held off, so nothing else uses the exchange when the caller finishes it. */
-    ms_task_cancel(task);
-    ms_shield_enter();
-    (void)ms_task_join(task, &outcome, &message);
-    ms_shield_exit();
-    ms_fault_text_free(&message);
-    return 3;
+  if (!conn->cancelled && (failure == 3 || ms_cancel_flag() != 0)) {
+    /* A request timeout or peer disconnect cancelled only this request, not the connection task. */
+    ms_cancel_set_task(0);
   }
-  ms_fault_text_free(&message);
-  return exchange->failure;
+  return failure;
 }
 
 /* Serves the request whose head was read; reports whether the connection can take another. */

@@ -427,6 +427,9 @@ bool ms_park_drain_mail(MsSched *sched) {
       ms_sched_stop((uint8_t)mail->a);
       stopped = true;
       ms_free(mail);
+    } else if (mail->kind == MS_MAIL_WAKE_FD) {
+      ms_task_wake_fd(mail->a, (int)mail->b);
+      ms_free(mail);
     } else if (ms_isolate_mail_kind(mail->kind) != NULL) {
       ms_isolate_mail_kind(mail->kind)->handle(mail);
     } else if (sched->hooks.mail != NULL) {
@@ -536,6 +539,35 @@ uint32_t ms_task_wait_fd(int fd, uint32_t events, int64_t timeout_ns) {
 uint32_t ms_task_sleep(int64_t ns) { return ms_task_wait_fd(-1, 0, ns > 0 ? ns : 0); }
 
 void ms_task_forget_fd(int fd) { ms_sched()->poll.forget(fd); }
+
+void ms_task_wake_fd(MsTaskHandle handle, int fd) {
+  MsSched *const sched = ms_sched_if_any();
+  if (sched == NULL || handle == 0) {
+    return;
+  }
+  MsTask *const task = ms_task_lookup(sched, handle);
+  if (task != NULL && task->state == MS_STATE_WAITING && task->wait_fd == fd) {
+    ms_park_wake(sched, task, MS_WAIT_READ);
+  }
+}
+
+void ms_task_wake_fd_remote(uint32_t isolate, MsTaskHandle handle, int fd) {
+  if (handle == 0 || isolate == MS_NO_ISOLATE) {
+    return;
+  }
+  if (isolate == ms_isolate_self()) {
+    ms_task_wake_fd(handle, fd);
+    return;
+  }
+  MsMail *const mail = ms_alloc_zeroed(sizeof *mail);
+  mail->kind = MS_MAIL_WAKE_FD;
+  mail->from = ms_isolate_self();
+  mail->a = handle;
+  mail->b = (uint64_t)(uint32_t)fd;
+  if (!ms_isolate_post(isolate, mail)) {
+    ms_free(mail);
+  }
+}
 
 void ms_park_free(MsSched *sched) {
   ms_timers_free(&sched->timers);

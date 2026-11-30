@@ -62,8 +62,10 @@ bool ms_io_edge_supported(void);
  * ends in a wait with MS_IO_BIT_EDGE. False when edges cannot be used for the descriptor. */
 bool ms_io_edge_reset(int fd, uint64_t cookie, uint32_t bits);
 
-/* Whether an edge for `bits` arrived since ms_io_edge_reset: the descriptor may have more to take. */
-bool ms_io_edge_ready(int fd, uint32_t bits);
+/* Whether `fd` is not yet registered for `cookie` on this thread or an edge for `bits` arrived since ms_io_edge_reset. */
+bool ms_io_edge_ready(int fd, uint64_t cookie, uint32_t bits);
+/* Ends the edge registration of `fd` on this thread only if it still belongs to `cookie`. */
+void ms_io_edge_forget(int fd, uint64_t cookie);
 
 /* Stops watching `fd`. */
 void ms_io_unwatch(int fd);

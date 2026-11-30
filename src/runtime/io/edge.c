@@ -111,8 +111,15 @@ bool ms_edge_reset(MsEdge *edge, int fd, uint64_t cookie, uint32_t bits) {
   return true;
 }
 
-bool ms_edge_ready(const MsEdge *edge, int fd, uint32_t bits) {
-  return fd >= 0 && (size_t)fd < edge->rows.len && (edge->rows.ptr[fd].ready & bits) != 0;
+bool ms_edge_ready(const MsEdge *edge, int fd, uint64_t cookie, uint32_t bits) {
+  if (fd < 0) {
+    return false;
+  }
+  if ((size_t)fd >= edge->rows.len) {
+    return true; /* not registered on this thread yet */
+  }
+  const EdgeRow *const row = &edge->rows.ptr[fd];
+  return row->cookie != cookie || (row->ready & (bits | MS_IO_BIT_HUP)) != 0;
 }
 
 bool ms_edge_arm(MsEdge *edge, int fd, uint32_t bits, MsIoRing *ring) {
@@ -120,7 +127,7 @@ bool ms_edge_arm(MsEdge *edge, int fd, uint32_t bits, MsIoRing *ring) {
   if (row == NULL || row->cookie == 0) {
     return false;
   }
-  const uint32_t held = row->ready & bits;
+  const uint32_t held = (row->ready & MS_IO_BIT_HUP) != 0 ? bits : (row->ready & bits);
   if (held == 0) {
     row->armed |= (uint8_t)bits;
     return true;
@@ -144,6 +151,13 @@ void ms_edge_disarm(MsEdge *edge, int fd) {
 
 void ms_edge_forget(MsEdge *edge, int fd) {
   if (fd >= 0 && (size_t)fd < edge->rows.len && edge->rows.ptr[fd].cookie != 0) {
+    (void)epoll_ctl(edge->epoll, EPOLL_CTL_DEL, fd, NULL);
+    edge->rows.ptr[fd] = (EdgeRow){0};
+  }
+}
+
+void ms_edge_forget_cookie(MsEdge *edge, int fd, uint64_t cookie) {
+  if (fd >= 0 && (size_t)fd < edge->rows.len && edge->rows.ptr[fd].cookie == cookie) {
     (void)epoll_ctl(edge->epoll, EPOLL_CTL_DEL, fd, NULL);
     edge->rows.ptr[fd] = (EdgeRow){0};
   }
@@ -176,7 +190,7 @@ size_t ms_edge_drain(MsEdge *edge, MsIoRing *ring) {
         bits |= MS_IO_BIT_WRITE;
       }
       if ((events[i].events & (EPOLLERR | EPOLLHUP | EPOLLRDHUP)) != 0) {
-        bits |= MS_IO_BIT_READ | MS_IO_BIT_WRITE;
+        bits |= MS_IO_BIT_READ | MS_IO_BIT_WRITE | MS_IO_BIT_HUP;
       }
       row->ready |= (uint8_t)bits;
       if ((row->armed & bits) != 0) {
@@ -213,9 +227,10 @@ bool ms_edge_reset(MsEdge *edge, int fd, uint64_t cookie, uint32_t bits) {
   (void)bits;
   return false;
 }
-bool ms_edge_ready(const MsEdge *edge, int fd, uint32_t bits) {
+bool ms_edge_ready(const MsEdge *edge, int fd, uint64_t cookie, uint32_t bits) {
   (void)edge;
   (void)fd;
+  (void)cookie;
   (void)bits;
   return false;
 }
@@ -226,10 +241,19 @@ bool ms_edge_arm(MsEdge *edge, int fd, uint32_t bits, MsIoRing *ring) {
   (void)ring;
   return false;
 }
-void ms_edge_disarm(MsEdge *edge, int fd) { (void)edge;
-  (void)fd; }
-void ms_edge_forget(MsEdge *edge, int fd) { (void)edge;
-  (void)fd; }
+void ms_edge_disarm(MsEdge *edge, int fd) {
+  (void)edge;
+  (void)fd;
+}
+void ms_edge_forget(MsEdge *edge, int fd) {
+  (void)edge;
+  (void)fd;
+}
+void ms_edge_forget_cookie(MsEdge *edge, int fd, uint64_t cookie) {
+  (void)edge;
+  (void)fd;
+  (void)cookie;
+}
 size_t ms_edge_drain(MsEdge *edge, MsIoRing *ring) {
   (void)edge;
   (void)ring;

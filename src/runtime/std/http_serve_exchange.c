@@ -35,7 +35,9 @@ void ms_exchange_release(MsExchange *exchange) {
   ms_string_release(&exchange->path);
   ms_string_release(&exchange->query);
   ms_headers_free(exchange->headers);
-  ms_headers_free(exchange->staged);
+  if (exchange->staged != NULL) {
+    ms_headers_free(exchange->staged);
+  }
   if (exchange->websocket != NULL) {
     ms_ws_session_release(exchange->websocket);
   }
@@ -58,7 +60,6 @@ MsExchange *ms_exchange_alloc(MsServeConn *conn, int64_t deadline) {
   exchange->limits = limits;
   exchange->remaining_read = limits->body;
   exchange->remaining_write = limits->response;
-  exchange->staged = ms_headers_new();
   exchange->tls = conn->worker->shared->secure != NULL;
   exchange->deadline = deadline;
   return exchange;
@@ -247,7 +248,9 @@ uint8_t ms_exchange_send_headers(MsExchange *exchange, int64_t status, const MsH
   }
   exchange->phase = MS_EXCHANGE_STAGED;
   exchange->status = (uint16_t)status;
-  ms_headers_free(exchange->staged);
+  if (exchange->staged != NULL) {
+    ms_headers_free(exchange->staged);
+  }
   exchange->staged = ms_headers_copy(headers);
   return MS_STATUS_OK;
 }
@@ -270,6 +273,9 @@ static int by_name(const void *a, const void *b) {
 /* The handler's fields with canonical names in sorted order; reports whether a Content-Type and a Date came.
  */
 static void append_staged(MsStrBuild *out, const MsHeaders *headers, bool *has_type, bool *has_date) {
+  if (headers == NULL) {
+    return;
+  }
   const size_t count = ms_headers_group_count(headers);
   if (count == 0) {
     return;
@@ -299,14 +305,14 @@ static void append_staged(MsStrBuild *out, const MsHeaders *headers, bool *has_t
 
 /* Builds the head with the first body bytes; `length` is the whole body's size, or -1 to stream it chunked.
  */
-static uint8_t write_head(MsExchange *exchange, MsSpan first, int64_t length, MsString *err) {
+static uint8_t write_head(MsExchange *exchange, const MsHeaders *staged, MsSpan first, int64_t length, MsString *err) {
   MsStrBuild *const head = &exchange->conn->head;
   ms_strbuild_clear(head);
   MsStrBuild out = *head;
   bool has_type = false;
   bool has_date = false;
   ms_h1_status_line(&out, exchange->status);
-  append_staged(&out, exchange->staged, &has_type, &has_date);
+  append_staged(&out, staged, &has_type, &has_date);
   if (!has_date) {
     ms_serve_date_line(&out);
   }
@@ -357,7 +363,7 @@ uint8_t ms_exchange_write(MsExchange *exchange, MsSpan data, MsString *err) {
   if (exchange->h2 != NULL) {
     status = ms_h2x_write(exchange, data, -1, err);
   } else if (exchange->phase == MS_EXCHANGE_STAGED) {
-    status = write_head(exchange, data, -1, err);
+    status = write_head(exchange, exchange->staged, data, -1, err);
   } else if (exchange->chunked) {
     MsStrBuild out = ms_strbuild_new();
     ms_h1_chunk(&out, data);
@@ -392,6 +398,31 @@ static void stage_head_only(MsExchange *exchange, MsSpan body) {
 
 uint8_t ms_exchange_send(MsExchange *exchange, int64_t status, const MsHeaders *headers, MsSpan body,
                          MsString *err) {
+  if (exchange->h2 == NULL && body.len > 0 && !exchange->is_head && ms_serve_body_allowed(status)) {
+    if (is_closed(exchange)) {
+      return MS_STATUS_CLOSED;
+    }
+    if (exchange->phase != MS_EXCHANGE_OPEN || status < 200 || status > 599) {
+      return MS_STATUS_INVALID_INPUT;
+    }
+    const uint8_t checked = check_headers(headers, exchange->limits->header);
+    if (checked != MS_STATUS_OK) {
+      return checked;
+    }
+    if (body.len > exchange->remaining_write) {
+      return MS_STATUS_LIMIT_EXCEEDED;
+    }
+    exchange->status = (uint16_t)status;
+    const uint8_t sent = write_head(exchange, headers, body, (int64_t)body.len, err);
+    if (sent != MS_STATUS_OK) {
+      return sent;
+    }
+    if (exchange->remaining_write != SIZE_MAX) {
+      exchange->remaining_write -= body.len;
+    }
+    exchange->response_complete = true;
+    return MS_STATUS_OK;
+  }
   const uint8_t checked = ms_exchange_send_headers(exchange, status, headers);
   if (checked != MS_STATUS_OK) {
     return checked;
@@ -404,7 +435,7 @@ uint8_t ms_exchange_send(MsExchange *exchange, int64_t status, const MsHeaders *
     return MS_STATUS_OK;
   }
   const uint8_t sent = exchange->h2 != NULL ? ms_h2x_write(exchange, body, (int64_t)body.len, err)
-                                            : write_head(exchange, body, (int64_t)body.len, err);
+                                            : write_head(exchange, exchange->staged, body, (int64_t)body.len, err);
   if (sent != MS_STATUS_OK) {
     return sent;
   }
@@ -536,6 +567,12 @@ bool ms_exchange_finish(MsExchange *exchange, int failure) {
     return true;
   }
   exchange->closed = true;
+  if (!failed && exchange->phase == MS_EXCHANGE_HEAD_OUT && !exchange->chunked &&
+      ms_h1_body_is_done(&exchange->body)) {
+    const bool open = !exchange->close_conn && !conn->worker->closing;
+    exchange->conn = NULL;
+    return open;
+  }
   if (exchange->phase == MS_EXCHANGE_UPGRADED) {
     ms_ws_session_close(exchange->websocket); /* the WebSocket lives as long as the handler */
     exchange->conn = NULL;
@@ -562,7 +599,7 @@ bool ms_exchange_finish(MsExchange *exchange, int failure) {
   }
   MsString err = ms_string_empty();
   if (!failed && exchange->phase == MS_EXCHANGE_STAGED) {
-    close = write_head(exchange, ms_span_of(NULL, 0), 0, &err) != MS_STATUS_OK || close;
+    close = write_head(exchange, exchange->staged, ms_span_of(NULL, 0), 0, &err) != MS_STATUS_OK || close;
   } else if (!failed && exchange->chunked) {
     ms_strbuild_append_text(&out, MS_H1_LAST_CHUNK);
   }
@@ -621,7 +658,9 @@ size_t ms_exchange_h2_fields(MsExchange *exchange, MsSpan first, int64_t length,
   ms_strbuild_free(&code);
   bool has_type = false;
   bool has_date = false;
-  staged_fields(&list, exchange->staged, &has_type, &has_date);
+  if (exchange->staged != NULL) {
+    staged_fields(&list, exchange->staged, &has_type, &has_date);
+  }
   if (!has_date) {
     MsStrBuild date = ms_strbuild_new();
     ms_h1_http_date(&date, ms_clock_realtime().seconds);

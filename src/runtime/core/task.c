@@ -244,6 +244,13 @@ static void service(MsSched *sched) {
 
 void ms_task_switch_away(MsSched *sched) {
   MsTask *const current = sched->current;
+  if (current->on_park != NULL && current->state == MS_STATE_WAITING && !ms_task_shielded(current)) {
+    void (*const on_park)(void *) = current->on_park;
+    void *const arg = current->on_park_arg;
+    current->on_park = NULL;
+    current->on_park_arg = NULL;
+    on_park(arg);
+  }
   service(sched);
   for (;;) {
     MsTaskHandle handle = 0;
@@ -639,5 +646,13 @@ void ms_task_set_taken(void *taken) {
   MsTask *const task = ms_sched()->current;
   if (task != NULL) {
     task->taken = taken;
+  }
+}
+
+void ms_task_on_park(void (*callback)(void *), void *arg) {
+  MsTask *const task = ms_sched()->current;
+  if (task != NULL) {
+    task->on_park = callback;
+    task->on_park_arg = arg;
   }
 }

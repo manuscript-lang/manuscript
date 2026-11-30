@@ -202,6 +202,13 @@ uint32_t ms_task_wait_fd(int fd, uint32_t events, int64_t timeout_ns);
 uint32_t ms_task_wait_fd_at(int fd, uint32_t events, int64_t at_ns);
 uint32_t ms_task_sleep(int64_t ns);
 void ms_task_forget_fd(int fd);
+/* Wakes `handle` if it is parked waiting on `fd`, reporting MS_WAIT_READ. Safe to call on a stale handle or a task
+ * no longer waiting on `fd`. `ms_task_wake_fd_remote` posts to `isolate` when called from another thread. */
+void ms_task_wake_fd(MsTaskHandle handle, int fd);
+void ms_task_wake_fd_remote(uint32_t isolate, MsTaskHandle handle, int fd);
+/* Installs a one-shot callback invoked the next time the running task parks unshielded (MS_STATE_WAITING); cleared
+ * before it runs, or by passing NULL. */
+void ms_task_on_park(void (*callback)(void *), void *arg);
 
 /* Requests cancellation: a parked task wakes with MS_WAIT_CANCELLED and its cancellation points fire. A handle
  * that no longer exists is ignored. */

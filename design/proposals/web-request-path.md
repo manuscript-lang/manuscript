@@ -8,7 +8,7 @@
 
 ## Status
 
-- Stages 1 and the Linux, one-thread part of 3 landed 2026-11-23 (24.4k to 14.3k instructions per request; `bench/perf/results.md#web`); stage 2's handler-in-connection-task, multi-thread edge reads, kqueue and Windows remain. Proposal, 2026-11-23, main at 642ba74c. Direction (Chinmay, 2026-11-23): beat the Rust ms and reach C speed, with better data structures and algorithms, no patch fixes.
+- Stages 1 and the Linux, one-thread part of 3 landed 2026-11-23 (24.4k to 14.3k instructions per request; `bench/perf/results.md#web`). Stage 2's handler-in-connection-task and Stage 3's multi-thread Linux edge reads (with edge-steal and sticky `HUP`) landed 2026-11-30 (10.1k to 9.3k instructions/req; 2-CPU `/health` +35% and `/user/42` +38%); contiguous cleanup stack, kqueue, and Windows remain. Proposal, 2026-11-23, main at 642ba74c. Direction (Chinmay, 2026-11-23): beat the Rust ms and reach C speed, with better data structures and algorithms, no patch fixes.
 
 ## Problem
 
