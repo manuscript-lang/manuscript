@@ -16,6 +16,8 @@ enum { GLOB_MAX_DEPTH = 1024 };
 /* A compiled pattern with what is needed to apply it. */
 typedef struct Pattern {
   MsObj *glob;           /* owned: the compiled matcher */
+  MsObj *beyond;         /* owned, or NULL: for a pattern ending in a `**` segment, the matcher for that pattern plus one
+                          * more segment, which a file must match because only a directory matches the empty `**` */
   bool directories_only; /* the pattern ended in `/`: only directories, and links to them, match */
   bool absolute;         /* the pattern starts with `/`: matched against the absolute path */
 } Pattern;
@@ -54,6 +56,9 @@ typedef struct GlobWalk {
 static void patterns_free(PatternList *patterns) {
   for (size_t i = 0; i < patterns->len; i++) {
     patterns->ptr[i].glob->drop(patterns->ptr[i].glob);
+    if (patterns->ptr[i].beyond != NULL) {
+      patterns->ptr[i].beyond->drop(patterns->ptr[i].beyond);
+    }
   }
   pattern_list_free(patterns);
 }
@@ -141,11 +146,27 @@ static bool compile_one(GlobWalk *walk, MsSpan pattern, Pattern *out) {
   ms_strbuild_free(&cleaned);
   MsObj *glob = NULL;
   const uint8_t status = msstd_path_compile_glob(0, &value, &glob);
-  ms_string_release(&value);
   if (status != MS_STATUS_OK) {
+    ms_string_release(&value);
     return fail_status(walk, MS_STATUS_INVALID_INPUT);
   }
   out->glob = glob;
+  const MsSpan cleaned_text = ms_string_span(&value);
+  const bool ends_in_globstar = cleaned_text.len > 3 && ms_span_ends_with_text(cleaned_text, "/**");
+  if (ends_in_globstar) {
+    MsStrBuild longer = ms_strbuild_new();
+    ms_strbuild_append(&longer, cleaned_text);
+    ms_strbuild_append_text(&longer, "/*");
+    MsString longer_value = ms_strbuild_finish(&longer);
+    ms_strbuild_free(&longer);
+    const uint8_t longer_status = msstd_path_compile_glob(0, &longer_value, &out->beyond);
+    ms_string_release(&longer_value);
+    if (longer_status != MS_STATUS_OK) {
+      ms_string_release(&value);
+      return fail_status(walk, MS_STATUS_INVALID_INPUT);
+    }
+  }
+  ms_string_release(&value);
   out->directories_only = pattern.len > 0 && pattern.ptr[pattern.len - 1] == '/';
   out->absolute = pattern.len > 0 && pattern.ptr[0] == '/';
   return true;
@@ -173,7 +194,8 @@ static bool pattern_hit(GlobWalk *walk, const Pattern *pattern, bool names_direc
   }
   uint8_t matched = 0;
   const MsString *value = pattern->absolute ? &walk->absolute_value : &walk->relative_value;
-  if (msstd_path_glob_matches(pattern->glob, value, &matched) != MS_STATUS_OK) {
+  const MsObj *matcher = pattern->beyond != NULL && !names_directory ? pattern->beyond : pattern->glob;
+  if (msstd_path_glob_matches(matcher, value, &matched) != MS_STATUS_OK) {
     return fail_status(walk, MS_STATUS_FAILED);
   }
   *hit = matched != 0;
