@@ -707,6 +707,20 @@ static bool ii_has_call_method(const MirFunc *f) {
   return false;
 }
 
+/* Whether `f` (function `fi`) calls one of the `candidate` callees directly. */
+static bool ii_calls_candidate(const MirFunc *f, uint32_t fi, const bool *candidate, uint32_t count) {
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      const MirInst *call = &f->blocks.ptr[b].insts.ptr[i];
+      if (call->op == MOP_Call && call->imm.tag == MI_FUNC && call->imm.a != fi && call->imm.a < count &&
+          candidate[call->imm.a]) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 bool opt_inline_specialize_iface_args(MirModule *m) {
   if (m->vtables.len == 0) {
     return false;
@@ -722,8 +736,19 @@ bool opt_inline_specialize_iface_args(MirModule *m) {
   IiMade made = {0};
   uint32_t spent = 0;
   bool changed = false;
+  /* The callees a copy could be made of, so a caller that calls none skips the value analysis below. */
+  bool *candidate = MS_ARENA_NEW_ARRAY(&arena, bool, (size_t)orig_count + 1);
+  for (uint32_t ci = 0; ci < orig_count; ci++) {
+    const MirFunc *callee = &m->funcs.ptr[ci];
+    candidate[ci] = !cyc[ci] && callee->kind == MFK_NORMAL && callee->blocks.len != 0 &&
+                    callee->inline_hint != MINL_NEVER && ii_has_call_method(callee) &&
+                    mir_inst_count(callee) <= OPT_INLINE_SPECIALIZE_MAX_SIZE;
+  }
 
   for (uint32_t fi = 0; fi < orig_count; fi++) {
+    if (!ii_calls_candidate(&m->funcs.ptr[fi], fi, candidate, orig_count)) {
+      continue;
+    }
     const MirFunc *caller = &m->funcs.ptr[fi];
     const uint32_t *vt = ii_known_vtables(&arena, m, caller, &fields, MIR_NONE, MIR_NONE, MIR_NONE);
     const MirValue *origin = opt_inline_origin(&arena, m, caller);

@@ -39,3 +39,7 @@ Base `5dbc459b`, 4-core Linux VM, release `ms`, workload `40 25 10`. Callgrind i
 | `fn_symbol_at` 5.5% | lowering found a callee's symbol by scanning every symbol, per call | one flat table by (module, node), shared with the checker's `symbol_of` |
 | `standard_interface` 6.7% | each native method lookup on a primitive scanned every symbol for a standard interface by name | the standard library's type symbols listed once, compared by interned name |
 | `ms_check_signatures` 4.5% self | five loops over every symbol per module (quadratic in modules) | the module's own symbol range, recorded by the declare pass |
+
+## Interface-argument specialization skips callers with nothing to specialize (2026-11-30)
+
+Workload `40 25 10`, release `ms`, callgrind of `ms build --emit mir --opt`: 27.26 G before, 25.99 G after (-4.7%); `opt_inline_specialize_iface_args` 1.58 G to 0.34 G in a Debug build profile. It ran two value analyses (known vtables, value origins) on every function before checking whether the function calls any callee a copy could be made of; it now checks first. Optimized MIR is byte-identical on the workload and on 262 programs under `bench/`, `examples/`, `tools/` and `tests/lang/`. Debug wall time moves within noise (about 0.1 to 0.2 s of 4 s).
