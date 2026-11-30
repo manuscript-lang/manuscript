@@ -360,7 +360,7 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   /* A record that needs no drop has no scope registration: its plain resources close here, nothing else releases it. */
   const bool plain = !mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, base)), fresh = fn_fresh_owner(fn, base);
   /* Only a `var` the scope releases field by field has a moved mask; a name bound once is owned by its value. */
-  if (moves && !leaves && !plain && fn_move_field(fn, expr, ref->index)) {
+  if (moves && !leaves && fn_move_field(fn, expr, ref->index)) {
     /* The field leaves its owner: the value is the owner's no more, and the scope releases the rest. */
     return mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, field)) ? fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, mir_b_ty(&fn->b, field)) : field;
   }

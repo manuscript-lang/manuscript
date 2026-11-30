@@ -3,7 +3,8 @@
 // A resource field moves out of a record the callee owns: the new owner closes it, and
 // the record closes the other fields (last declared first), on every path. A
 // destructured temporary closes the parts it does not bind. A record of plain resources
-// (nothing to drop) closes its other fields the same way, whether a parameter or a local.
+// (nothing to drop) closes its other fields the same way, whether a parameter or a local,
+// and on each path only the fields that path did not hand on.
 import stdout from "@std/io/io.ms"
 
 type Door {
@@ -41,6 +42,23 @@ fn local() Gate {
 	return y.front
 }
 
+fn swapped() Yard {
+	y := Yard(Gate(5), Gate(6))
+	return Yard(y.back, y.front)
+}
+
+fn keep_gate(move g Gate) Void {
+	void g.id
+}
+
+fn maybe_back(flag Bool) Gate {
+	y := Yard(Gate(7), Gate(8))
+	if flag {
+		keep_gate(y.back)
+	}
+	return y.front
+}
+
 fn both(move r Room) List[Door] {
 	var xs List[Door] = []
 	xs.append(r.second)
@@ -67,6 +85,9 @@ fn main() Void {
 	temporary()
 	_d := pick(Yard(Gate(1), Gate(2)))
 	_e := local()
+	_f := swapped()
+	_g := maybe_back(true)
+	_h := maybe_back(false)
 }
 // expect-exit: 0
 // expect-stdout: close a1
@@ -77,6 +98,12 @@ fn main() Void {
 // expect-stdout: close t1
 // expect-stdout: close g1
 // expect-stdout: close g4
+// expect-stdout: close g8
+// expect-stdout: close g8
+// expect-stdout: close g7
+// expect-stdout: close g7
+// expect-stdout: close g5
+// expect-stdout: close g6
 // expect-stdout: close g3
 // expect-stdout: close g2
 // expect-stdout: close b1
