@@ -329,8 +329,8 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
                       !ms_binding_list_contains(&pass->borrowed, binding) && !ms_binding_list_contains(&pass->vars, binding) &&
                       !ms_binding_list_contains(&pass->varparams, binding) && owner_at_last_use(pass, root, false);
   const bool resource = ms_check_holds_resource(pass->program, ty);
-  if (leaves || (resource && !element)) {
-    return; /* a resource field leaves its record; an element stays in its collection */
+  if (leaves || (resource && !element && !ms_binding_list_contains(&pass->borrowed, binding))) {
+    return; /* a resource field leaves its owner's record; an element stays in its collection, a view's part with its owner */
   }
   const MsSpan place_span = place_text(pass, value);
   MsStrBuild text = ms_strbuild_new();
@@ -341,8 +341,8 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   } else {
     ms_strbuild_append_text(&text, "` belongs to `");
     ms_strbuild_append(&text, ms_names_span(pass->program->names, root->u.sym));
-    ms_strbuild_append_text(&text, resource ? "`, so a new owner would close it a second time; use it in place, or take it out with `pop`"
-                                            : "`, so a new owner would get a hidden copy; write `");
+    ms_strbuild_append_text(&text, !resource ? "`, so a new owner would get a hidden copy; write `" : element ? "`, so a new owner would close it a second time; use it in place, or take it out with `pop`"
+                                                                                                    : "`, so a new owner would close it a second time; use it in place");
   }
   if (!resource || looks) { ms_strbuild_append(&text, place_span); ms_strbuild_append_text(&text, ".clone()` to copy it"); }
   if (!element && !looks && !ms_binding_list_contains(&pass->borrowed, binding) && !ms_binding_list_contains(&pass->plainparams, binding) &&
