@@ -104,7 +104,7 @@ static MsViewNode *call_node(const MsFlow *flow, const MsExpr *e, bool *spawn) {
     return node;
   }
   node->kind = ms_span_of_text("native");
-  node->label = ms_message_format(flow->arena, "native %S", ms_readable_id(flow->arena, site->target));
+  node->label = ms_message_format(flow->arena, "call %S", ms_readable_id(flow->arena, site->target)); /* kind says it is a library call */
   return node;
 }
 

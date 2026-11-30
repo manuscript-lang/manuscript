@@ -186,6 +186,24 @@ static void method_site(Collect *c, const MsExpr *e, const MsCall *call) {
   add_site(c, call_id(c, "call", e->pos), target, "operation", spawn, e->pos);
 }
 
+static uint32_t callable_index(const Collect *c, const MsDecl *decl, bool *found);
+
+/* The declared effects of the standard-library function `decl` of `module`, joined; empty for a project declaration. */
+static MsSpan library_effects(Collect *c, uint32_t module, const MsDecl *decl) {
+  bool found = false;
+  const uint32_t index = decl != NULL && module >= c->program->user_modules ? callable_index(c, decl, &found) : 0;
+  if (!found) {
+    return (MsSpan){0};
+  }
+  const MsEffectNames *names = &c->reach->declared[index];
+  MsStrBuild joined = ms_strbuild_new();
+  for (uint32_t i = 0; i < names->count; i++) {
+    ms_strbuild_append_text(&joined, i == 0 ? "" : ", ");
+    ms_strbuild_append(&joined, names->names[i]);
+  }
+  return keep(c, &joined);
+}
+
 static void visit_call(Collect *c, const MsExpr *e) {
   const MsFacts *facts = &c->program->modules.ptr[c->module].facts;
   const MsCall *call = ms_facts_call(facts, e->id);
@@ -197,12 +215,14 @@ static void visit_call(Collect *c, const MsExpr *e) {
   } else if (kind == MS_REF_NATIVE && call->callee.owner != MS_TY_NONE) {
     method_site(c, e, call);
   } else if (kind == MS_REF_FUNCTION || kind == MS_REF_NATIVE) {
-    MsSpan target = id_of_node(c, call->callee.decl.module, call->callee.decl.node, NULL);
+    const MsDecl *decl = NULL;
+    MsSpan target = id_of_node(c, call->callee.decl.module, call->callee.decl.node, &decl);
     if (target.len == 0) {
       target = ms_message_format(c->arena, "%S#%S", ms_names_span(c->program->names, c->program->modules.ptr[call->callee.decl.module].file),
                                  callee_text(c, e->u.call.callee));
     }
     add_site(c, call_id(c, "call", e->pos), target, "function", false, e->pos);
+    c->out->calls.ptr[c->out->calls.len - 1].effects = library_effects(c, call->callee.decl.module, decl);
   } else {
     add_site(c, call_id(c, "call", e->pos), ms_span_of_text("indirect"), "function", false, e->pos);
   }
@@ -401,5 +421,15 @@ MsSpan ms_readable_id(MsArena *arena, MsSpan id) {
   if (ms_span_ends_with_text(file, "+source")) {
     file.len -= 7;
   }
-  return ms_message_format(arena, "%S::%S", file, ms_span_of(rest.ptr + second + 1, rest.len - second - 1));
+  /* "@std/os/fs.ms" reads as "fs": the module's file name, as code that imports it refers to it */
+  for (size_t i = file.len; i > 0; i--) {
+    if (file.ptr[i - 1] == '/') {
+      file = ms_span_of(file.ptr + i, file.len - i);
+      break;
+    }
+  }
+  if (ms_span_ends_with_text(file, ".ms")) {
+    file.len -= 3;
+  }
+  return ms_message_format(arena, "%S.%S", file, ms_span_of(rest.ptr + second + 1, rest.len - second - 1));
 }

@@ -1,29 +1,30 @@
 flowchart TD
-    n69b2fb32b1511bc1["src/main.ms::main"]
-    n9d1978dfd06c86f2["src/main.ms::main total"]
-    nc3834019eaec33a9["src/shapes.ms::Failure"]
-    n5b89f0e827feb28f["src/shapes.ms::area"]
-    nada8d7451ea61441["src/shapes.ms::parse_total"]
-    n29b856358a2f01c2["src/shapes.ms::read_number"]
-    n6211cf00e06427ef["src/shapes.ms::Shape"]
-    n69b2fb32b1511bc1 -->|function| nada8d7451ea61441
-    n80724f59eef9a762["@std/core.ms::print"]
-    n69b2fb32b1511bc1 -->|function| n80724f59eef9a762
-    nd773f7cc3ca7239d["@std/test/test.ms::expect_equal"]
-    n9d1978dfd06c86f2 -->|function| nd773f7cc3ca7239d
-    n9d1978dfd06c86f2 -->|function| nada8d7451ea61441
-    n2a39633c6c367ae0["String.parse_int"]
-    n29b856358a2f01c2 -->|operation| n2a39633c6c367ae0
-    n10b15f53482dbda8["Result[Int, Failure]"]
-    n29b856358a2f01c2 -->|construct| n10b15f53482dbda8
-    n29b856358a2f01c2 -->|construct| n10b15f53482dbda8
-    n7031edbcf9c42caa["Failure"]
-    n29b856358a2f01c2 -->|construct| n7031edbcf9c42caa
-    n5fa99e57a1645948["String.clone"]
-    n29b856358a2f01c2 -->|operation| n5fa99e57a1645948
-    nada8d7451ea61441 -->|function| n29b856358a2f01c2
-    na52776602d3f9f56["Result[Int, Failure].get_or"]
-    nada8d7451ea61441 -->|operation| na52776602d3f9f56
-    nada8d7451ea61441 -->|function| n5b89f0e827feb28f
-    ne0e492707f85ff1f["Shape"]
-    nada8d7451ea61441 -->|construct| ne0e492707f85ff1f
+    n0["CALLS VIEW"]
+    n1["main  [fn] src/main.ms:7"]
+    n2["parse_total  [fn] src/shapes.ms:20"]
+    n3["area  [fn] src/shapes.ms:9"]
+    n2 --> n3
+    n4["read_number  [fn] src/shapes.ms:13"]
+    n5["uses: Failure, Result[Int, Failure], String.clone, String.parse_int"]
+    n4 --> n5
+    n2 --> n4
+    n6["uses: Result[Int, Failure].get_or, Shape"]
+    n2 --> n6
+    n1 --> n2
+    n7["core.print  effects: std.console.write"]
+    n1 --> n7
+    n0 --> n1
+    n8["main total  [test] src/main.ms:13"]
+    n9["parse_total  [fn] src/shapes.ms:20"]
+    n10["area  [fn] src/shapes.ms:9"]
+    n9 --> n10
+    n11["read_number  [fn] src/shapes.ms:13"]
+    n12["uses: Failure, Result[Int, Failure], String.clone, String.parse_int"]
+    n11 --> n12
+    n9 --> n11
+    n13["uses: Result[Int, Failure].get_or, Shape"]
+    n9 --> n13
+    n8 --> n9
+    n14["test.expect_equal"]
+    n8 --> n14
+    n0 --> n8

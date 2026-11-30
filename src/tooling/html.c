@@ -1,6 +1,7 @@
 /* Owns html.h. The data is compact: files are interned, entities are arrays that refer to each other by index, and flows
  * are arrays of `[kind, label, callee, children]`. It is escaped for a script element, so no program text can close it. */
 #include "tooling/html.h"
+#include "tooling/report.h"
 
 #include "base/message.h"
 #include "base/sort.h"
@@ -119,6 +120,8 @@ static void flow(const Index *ix, MsStrBuild *out, const MsViewNodes *nodes) {
     ms_strbuild_append_i64(out, entity_index(ix, n->reference));
     ms_strbuild_append_byte(out, ',');
     flow(ix, out, &n->kids);
+    ms_strbuild_append_byte(out, ',');
+    ms_strbuild_append_i64(out, (int64_t)n->line);
     ms_strbuild_append_byte(out, ']');
   }
   ms_strbuild_append_byte(out, ']');
@@ -169,7 +172,16 @@ static void entity(const Index *ix, MsStrBuild *out, const MsFact *f) {
   number(out, f->last);
   ms_strbuild_append_byte(out, ',');
   ms_json_string(out, f->label.len == 0 ? f->name : f->label);
-  ms_strbuild_append_byte(out, ']');
+  ms_strbuild_append_text(out, ",[");
+  bool first = true; /* the effects it causes by calling the standard library itself */
+  for (size_t i = 0; i < f->effects.len; i++) {
+    if (ms_effect_is_own(ix->model, f, f->effects.ptr[i])) {
+      ms_strbuild_append_text(out, first ? "" : ",");
+      ms_json_string(out, f->effects.ptr[i]);
+      first = false;
+    }
+  }
+  ms_strbuild_append_text(out, "]]");
 }
 
 static MsSpan source_of(const MsFactModel *model, MsSpan file) {
@@ -238,7 +250,8 @@ static void hints_json(MsArena *arena, const Index *ix, const MsTypeHints *hints
   ms_strbuild_append_text(out, "]]");
 }
 
-static void data(MsArena *arena, const MsFactModel *model, const MsFindings *changes, const MsTypeHints *hints, MsStrBuild *out) {
+static void data(MsArena *arena, const MsFactModel *model, const MsFindings *changes, const MsTouchedList *touched,
+                 const MsTypeHints *hints, MsStrBuild *out) {
   Index ix = {.model = model};
   size_t at = 0;
   for (size_t i = 0; i < model->entities.len; i++) {
@@ -273,8 +286,36 @@ static void data(MsArena *arena, const MsFactModel *model, const MsFindings *cha
   }
   ms_strbuild_append_text(out, "],\"t\":");
   hints_json(arena, &ix, hints, out);
+  /* {"std.fs.read": "read files", ...}: the effects the program reaches, in words */
+  ms_strbuild_append_text(out, ",\"fw\":{");
+  MsSpans said = {0};
+  for (size_t i = 0; i < model->entities.len; i++) {
+    const MsSpans *effects = &model->entities.ptr[i].effects;
+    for (size_t e = 0; e < effects->len; e++) {
+      const char *words = ms_effect_words(effects->ptr[e]);
+      if (words != NULL && !ms_spans_contains(&said, effects->ptr[e])) {
+        ms_strbuild_append_text(out, said.len > 0 ? "," : "");
+        ms_spans_push(arena, &said, effects->ptr[e]);
+        ms_json_string(out, effects->ptr[e]);
+        ms_strbuild_append_byte(out, ':');
+        ms_json_string(out, ms_span_of_text(words));
+      }
+    }
+  }
+  ms_strbuild_append_byte(out, '}');
+  /* {"fs.read_file": "std.fs.read", ...}: the effects of each standard function the program calls */
+  ms_strbuild_append_text(out, ",\"lx\":{");
+  for (size_t i = 0; i < model->library_calls.len; i++) {
+    ms_strbuild_append_text(out, i > 0 ? "," : "");
+    ms_json_string(out, ms_readable_id(arena, model->library_calls.ptr[i]));
+    ms_strbuild_append_byte(out, ':');
+    ms_json_string(out, model->library_effects.ptr[i]);
+  }
+  ms_strbuild_append_byte(out, '}');
   if (changes != NULL) {
-    /* [entity index or -1 when removed, name, tier, what changed] */
+    ms_strbuild_append_text(out, ",\"g\":");
+    ms_json_string(out, ms_review_gist(arena, changes));
+    /* [entity index or -1 when removed, name, tier, each change as a sentence, callers reached, changes, index of the change it follows from or -1], ranked */
     ms_strbuild_append_text(out, ",\"x\":[");
     for (size_t i = 0; i < changes->len; i++) {
       const MsFinding *f = &changes->ptr[i];
@@ -285,7 +326,34 @@ static void data(MsArena *arena, const MsFactModel *model, const MsFindings *cha
       ms_strbuild_append_byte(out, ',');
       ms_json_string(out, f->tier);
       ms_strbuild_append_byte(out, ',');
+      strings(out, &f->said);
+      ms_strbuild_append_byte(out, ',');
+      number(out, f->reach);
+      ms_strbuild_append_byte(out, ',');
       strings(out, &f->changes);
+      ms_strbuild_append_byte(out, ',');
+      const size_t cause = ms_review_cause(changes, i);
+      ms_strbuild_append_i64(out, cause == SIZE_MAX ? -1 : (int64_t)cause);
+      ms_strbuild_append_byte(out, ']');
+    }
+    ms_strbuild_append_byte(out, ']');
+  }
+  if (touched != NULL) {
+    /* [file index, changed head lines...] for each changed file the page shows */
+    ms_strbuild_append_text(out, ",\"d\":[");
+    bool first = true;
+    for (size_t i = 0; i < touched->len; i++) {
+      size_t file = 0;
+      if (!has_file(&ix, touched->ptr[i].file, &file)) {
+        continue;
+      }
+      ms_strbuild_append_text(out, first ? "[" : ",[");
+      first = false;
+      number(out, file);
+      for (size_t l = 0; l < touched->ptr[i].count; l++) {
+        ms_strbuild_append_byte(out, ',');
+        ms_strbuild_append_i64(out, touched->ptr[i].lines[l]);
+      }
       ms_strbuild_append_byte(out, ']');
     }
     ms_strbuild_append_byte(out, ']');
@@ -293,9 +361,10 @@ static void data(MsArena *arena, const MsFactModel *model, const MsFindings *cha
   ms_strbuild_append_byte(out, '}');
 }
 
-void ms_html_page(MsArena *arena, const MsFactModel *model, const MsFindings *changes, const MsTypeHints *hints, MsStrBuild *out) {
+void ms_html_page(MsArena *arena, const MsFactModel *model, const MsFindings *changes, const MsTouchedList *touched,
+                  const MsTypeHints *hints, MsStrBuild *out) {
   MsStrBuild json = ms_strbuild_new();
-  data(arena, model, changes, hints, &json);
+  data(arena, model, changes, touched, hints, &json);
   const MsSpan page = ms_span_of(ms_page_html, ms_page_html_size);
   size_t at = 0;
   if (!ms_span_find(page, ms_span_of_text("__DATA__"), &at)) {

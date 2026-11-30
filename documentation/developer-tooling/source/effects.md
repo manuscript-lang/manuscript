@@ -25,9 +25,9 @@ ms map hello.ms --view effects --entity main
 ```
 
 ```text
-EFFECTS VIEW
+EFFECTS VIEW: where each function's effects come from
 `- main  effects: std.console.write
-   `- @std/core.ms::print
+   `- core.print  effects: std.console.write
 ```
 
 The summary lists the declared effects reachable through `print`, not just statements written directly in `main`. These are the same names `ms check --only lint` checks against `allow_effect`. A function that reaches none is pure. Use the call path to find the implementation you need to review. For a larger program, open an [interactive code map](../implementation.md#interactive-code-map) or use the [review report](../implementation.md#review-report) to find newly introduced effects.

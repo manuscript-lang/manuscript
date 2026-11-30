@@ -1,10 +1,6 @@
-CALLS VIEW
+CALLS VIEW: who each function calls; uses: lists standard and built-in calls
 `- parse_total  [fn] src/shapes.ms:20
    |- area  [fn] src/shapes.ms:9
    |- read_number  [fn] src/shapes.ms:13
-   |  |- Failure
-   |  |- Result[Int, Failure]
-   |  |- String.clone
-   |  `- String.parse_int
-   |- Result[Int, Failure].get_or
-   `- Shape
+   |  `- uses: Failure, Result[Int, Failure], String.clone, String.parse_int
+   `- uses: Result[Int, Failure].get_or, Shape

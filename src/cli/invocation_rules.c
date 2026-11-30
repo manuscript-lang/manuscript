@@ -265,8 +265,8 @@ static int build_type_rule(MsArena *arena, MsInvocation *invocation, const MsRaw
   return 0;
 }
 
-static const char *const VIEWS[] = {"overview", "calls", "effects", "errors", "modules",
-                                    "flow",     "scope", "tasks",   "types",  "ownership"};
+static const char *const VIEWS[] = {"overview", "calls", "effects", "errors", "modules", "flow",
+                                    "scope",    "tasks", "types",   "world",  "ownership"};
 
 /* The rules of `ms map --view review` options, in the order the Rust CLI checks them. */
 static int review_rules(MsArena *arena, MsInvocation *invocation) {
@@ -276,7 +276,7 @@ static int review_rules(MsArena *arena, MsInvocation *invocation) {
   }
   if (invocation->format.len > 0 && !ms_span_is_text(invocation->format, "ascii") &&
       !ms_span_is_text(invocation->format, "markdown")) {
-    return ms_usage_error(arena, ms_message_format(arena, "unknown --format %S for ms map --view review; use ascii or markdown (--json "
+    return ms_usage_error(arena, ms_message_format(arena, "unknown --format %S for ms map --view review; use text or markdown (--json "
                                                           "for JSON)",
                                                    ms_invocation_quote(arena, invocation->format), (MsSpan){0}));
   }
@@ -361,7 +361,7 @@ static int tool_rules(MsArena *arena, MsInvocation *invocation) {
   }
   static const char *const FORMATS[] = {"ascii", "mermaid", "html"};
   if (diagram && invocation->format.len > 0 && !is_one_of(invocation->format, FORMATS, 3)) {
-    return ms_usage_error(arena, ms_message_format(arena, "unknown --format %S for ms map; use ascii, mermaid, or html",
+    return ms_usage_error(arena, ms_message_format(arena, "unknown --format %S for ms map; use text, mermaid, or html",
                                                    ms_invocation_quote(arena, invocation->format), (MsSpan){0}));
   }
   static const char *const WRITERS[] = {"build", "emit", "inspect", "diagram", "review", "profile"};

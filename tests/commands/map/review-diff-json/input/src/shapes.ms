@@ -26,5 +26,6 @@ export fn parse_total(items List[String]) Int {
 }
 
 fn perimeter(shape Shape) Int {
+	print(f"perimeter of {shape.width}x{shape.height}")
 	return 2 * (shape.width + shape.height)
 }

@@ -1,36 +1,26 @@
-MANUSCRIPT REVIEW REPORT  format 2
-input   project (no diff)
-result  2 modules, 7 entities
+PROJECT MAP
+2 modules, 7 declarations, 1 exported, 1 test, 0 resource scopes.
 
-1. SUMMARY
-   modules               2
-   entities              7
-   exported              1
-   tests                 1
-   resource scopes       0
+Public surface
+   NAME         KIND  WHERE             TYPE
+   parse_total  fn    src/shapes.ms:20  fn(List[String]) Int
 
-2. PUBLIC SURFACE
-   ENTITY       KIND  TYPE                  WHERE
-   parse_total  fn    fn(List[String]) Int  src/shapes.ms:20
+Entry points
+   NAME        KIND  WHERE           EFFECTS
+   main        fn    src/main.ms:7   std.console.write
+   main total  test  src/main.ms:13  none
 
-3. ENTRY POINTS
-   ENTITY      KIND  EFFECTS  WHERE
-   main total  test  none     src/main.ms:13
-
-4. ERROR TYPES
+Error types
    TYPE     FUNCTIONS
    Failure  1
 
-5. RESOURCES
-   none
-
-6. DEPENDENCIES
+Dependencies
    src/main.ms imports ./shapes.ms, @std/test/test.ms
-   src/shapes.ms imports none
+   src/shapes.ms imports nothing
 
-7. READING THIS REPORT
-   Static analysis of checked source; tests are not run.
-   INTERNAL means no tracked contract, effect, error-flow, or resource change; runtime behavior can still change.
-   Use --explain <number|id> with --diff for evidence and a focused diagram.
+None found: resources.
 
-digest sha256:ebc96c8a2ad753c9c2aeeac6608e434fec658bb69ff1586001f53ce14514f1c6
+Static analysis of checked source; tests were not run. To review a change, pipe a diff in:
+  git diff --no-renames | ms map <project> --view review --diff -
+
+digest sha256:4b69205a252b8a0967130d3c2e3cbd3dd662b1135fe1f50525b369855fe09e23

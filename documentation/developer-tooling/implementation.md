@@ -53,7 +53,7 @@ Create a map of your project and open the resulting file in a browser:
 ms map ms.toml --format html -o code-map.html
 ```
 
-The command succeeds silently and writes `code-map.html`. The single HTML file includes the source and works offline. Start at a module or function, follow callers and callees, and click source identifiers to see their checked types. Switch between overview, calls, sequence, behavior, types and route views. Function signatures show parameter borrow modes and returned values, connecting ownership to the code you are reading.
+The command succeeds silently and writes `code-map.html`. The single HTML file includes the source and works offline. Start at a module or function, follow callers and callees, and click source identifiers to see their checked types. Switch between four tabs, each opening with one sentence saying what it shows: Overview (how files call each other, in one band per folder, or who calls a picked function and what it calls), Call order (a sequence diagram whose line numbers jump to the source), Data (types with their fields and methods) and Outside world (which functions touch files, the network, other programs, the terminal or the clock). Function signatures show parameter borrow modes and returned values, connecting ownership to the code you are reading.
 
 For a review, add a unified diff to highlight changed declarations and filter the map to changed code:
 
@@ -62,7 +62,7 @@ git diff --no-renames > change.patch
 ms map ms.toml --format html --diff change.patch -o review.html
 ```
 
-These commands write `change.patch` and `review.html` without terminal output. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the sequence and behavior views are static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](testing.md) to check its outcomes.
+These commands write `change.patch` and `review.html` without terminal output. Boxes take the colour of their most serious change, and the "Look here first" list has a tick per change and a reviewed count, kept in that browser. <kbd>J</kbd> and <kbd>K</kbd> move between changes and <kbd>X</kbd> marks one reviewed. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the call order view is static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](testing.md) to check its outcomes.
 
 ## Source inspection
 
@@ -92,19 +92,20 @@ ms map ms.toml --view flow --entity save --diff change.patch
 | `--view` | Shows |
 | --- | --- |
 | `overview` | The system level: each module with its function and type counts, `[entry]` for `main`, the effects it reaches, and call counts to other modules (`--format mermaid` colors entry, pure and effectful modules) |
-| `calls` | Who is called; native boundaries are leaves |
-| `effects` | Callees that carry an effect, down to the native operation |
+| `calls` | Who is called; standard and built-in calls are leaves, which text and Mermaid join into one `uses:` line per caller |
+| `effects` | Callees that carry an effect, down to the standard function where each effect enters |
 | `errors` | Functions with a `Result` error type or `try` sites |
 | `modules` | Imports per module |
 | `flow` | One function's ordered steps: calls, `?`, branches, loops, `match` arms, resource scopes, exits (needs `--entity`) |
 | `scope` | `flow` pruned to resource scopes and the exits inside them (needs `--entity`) |
 | `tasks` | `flow` pruned to resource scopes that start tasks: each `promise(() => ...)` with the calls its work makes (needs `--entity`) |
 | `types` (alias `class`) | Types, alternatives and interfaces, each field or case expanding to the project types it holds; a function as `--entity` expands its parameters and result the same way |
+| `world` | What the program does outside itself, grouped as files, network, other programs, terminal, environment, clock, randomness and host, with the functions that do each thing by calling the standard library themselves; `--entity` limits it to what one function reaches |
 | `ownership` (alias `mutability`) | Per function: checked `copy`, `borrow`, `move`, or `var (exclusive borrow)` parameters; owned, borrowed, or owned-view results, including borrowed `Result` cases; closed resource scopes. Callees expand to `--depth`. Without `--entity`, functions with `var` parameters or resource scopes |
 
 - `--entity name`, `file::name`, or a full entity ID `file#kind#name` roots the tree at one declaration (a project-relative path for `modules`). An exact entity ID takes precedence over declaration names and qualified names. A missing or ambiguous name fails with a selection remedy. A type and its methods share the same `file::name`; use the distinct IDs offered by the diagnostic, such as `--entity 'src/main.ms#type#Box'` and `--entity 'src/main.ms#impl#Box'`. Without `--entity`, roots are entities nothing relevant calls, plus roots for otherwise unreachable recursive groups. Tests are entry points too.
 - `--depth n` bounds expansion (default 3; 1 for `flow`, `scope`, `tasks` and `ownership`). Repeats print `(cycle)`. A view stops at 200 nodes and counts the rest.
-- `--diff <file|->` reads a unified diff like `ms map --view review` and marks changed entities with `<- TIER #n` or `<- INTERNAL`, and changed flow lines with `<- changed`. ASCII and Mermaid overlays need `--view` or `--entity`; HTML includes the whole map.
+- `--diff <file|->` reads a unified diff like `ms map --view review` and marks changed entities with `<- TIER #n` or `<- INTERNAL`, and changed flow lines with `<- changed`. HTML includes the whole map.
 - `--format html` includes all views in one page and accepts `--diff`; omit `--view` and `--entity`. Type hints are capped at 200,000 identifiers. Individual views bound their display (about 40 overview nodes, 60 call nodes and 14 sequence lifelines); the map shows omitted counts and lets you navigate to a different part of the program.
 - `--json` emits a versioned document with `view`, `entity` and `tree` (the default view is `calls`).
   - Each tree node has `label`, `kind`, `reference` (a stable entity ID or external call target when available), `file`, `line`, `omitted` and `children`. Source positions are one-based; line zero means no precise source position. The root's `omitted` counts direct nodes skipped by the output cap.
@@ -120,25 +121,28 @@ ms map --view review ms.toml --diff change.patch --format markdown
 ms map --view review ms.toml --diff change.patch --explain 1
 ```
 
-`ms map --view review` prints where a reader should look. Every line is a fixed template filled with facts from the checked program, so equal inputs print equal bytes (no timestamps, absolute paths, or width dependence). An empty section prints `null`.
+`ms map --view review` prints where a reader should look. Every line is a fixed template filled with facts from the checked program, so equal inputs print equal bytes (no timestamps, absolute paths, or width dependence). Text output is written for people: a review of a change lists each finding with a sentence per change (a changed signature shows `was` and `now` lines; a new effect is said in words with where it enters, `Can now print (std.console.write) through read_text`) and how many functions call it, and the project map prints its sections as tables, naming empty ones on one line. `--json` keeps every section, including `SUMMARY`, in its fixed order.
 
 - Without `--diff`: the project map of public surface, entry points with effects, error types in signatures, resource scopes, and imports.
 - With `--diff`: compares the checked program before and after. Pass a unified diff from a file or stdin (`git diff --no-renames` or `diff -u`); `ms` does not run git. The working tree must be the diff's after state. A diff that does not match is rejected with status 2. Renames are unsupported.
 - `--effect <name|pattern>` (with `--diff`) keeps only findings that newly reach or newly permit a matching effect (`std.net.*`, `*.write`). A finding that adds an `allow_effect` line prints `permits: + NAME` and ranks above `reaches: + NAME`, because a widened permission lets later code reach more without another review row.
-- `--explain <n|id>` (with `--diff`) prints one finding: id, tier, location, score terms, evidence, direct callers, and the diagram command for its flow. `n` is the number under LOOK HERE FIRST; a full id or unambiguous entity name also works. Removed entities and declarations without a callable body have no current flow.
-- `--format ascii|markdown` picks the rendering. Text tables show five rows per section unless `--all`; `--json` includes every row and finding. Report format 2 includes `base_checked` (`null` for a project map) and a `number` on each finding (`null` for INTERNAL).
+- `--explain <n|id>` (with `--diff`) prints one finding: id, tier, location, score terms, evidence, direct callers, and the diagram command for its flow. `n` is the number under Look here first; a full id or unambiguous entity name also works. Removed entities and declarations without a callable body have no current flow.
+- `--format text|markdown` picks the rendering (`ascii` still names text). Text tables show five rows per section unless `--all`; `--json` includes every row and finding. Report format 2 includes `base_checked` (`null` for a project map) and a `number` on each finding (`null` for INTERNAL).
 - `--explain <n|id> --json` emits `finding`, structured `callers`, and a `diagram` request with `view` and `entity`, or `null` when no current flow exists. Pass that entity ID directly to `ms map --entity`.
 - If the before state does not check, the report says so and lists only touched entities. If the current tree fails checking, it prints diagnostics and exits 1.
 
-Entities match by file, kind, and name, so formatting and in-file moves are not changes. Tiers:
+Entities match by file, kind, and name, so formatting and in-file moves are not changes. Tiers (JSON name, then the words text uses):
 
-| Tier | Meaning |
-| --- | --- |
-| `CONTRACT` | Exported signature or visibility change, exported entity added or removed |
-| `EFFECT+` | A newly reached declared effect, with the call path to where it enters |
-| `ERROR` | Different `Result` error type or number of `try` sites |
-| `RESOURCE` | Different number of resource scopes |
-| `INTERNAL` | Body changed without affecting any tier |
+| Tier | Text | Meaning |
+| --- | --- | --- |
+| `CONTRACT` | contract change | Exported signature or visibility change, exported entity added or removed |
+| `CHECK` | weaker check | A test or benchmark removed, now calling `test.skip`, or no longer calling an expectation such as `test.expect_equal` |
+| `EFFECT+` | new effect | A newly reached declared effect, with the call path to where it enters |
+| `ERROR` | error handling | Different `Result` error type or number of `?` sites |
+| `RESOURCE` | resources | Different number of resource scopes |
+| `INTERNAL` | lower risk | Body changed without affecting any tier, or an effect the function caused itself is no longer reached ("Can no longer print.") |
+
+A change whose only difference is a new effect that enters through another changed function is listed under that function ("Its callers gain it too: grade (4), …"), keeping its number for `--explain`. Text and HTML reports open with an "In short:" line counting contract changes, functions that can now fail, and functions that can now cause each new effect.
 
 Reach is the number of entities that transitively call the changed one; the score is the sum of the listed terms. Only newly reached declared effects rank.
 

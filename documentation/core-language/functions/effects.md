@@ -143,7 +143,7 @@ Standard-library functions declare what they let a caller do. Calls through a ha
 ## Seeing and reviewing effects
 
 - `ms check --only lint` reports `MSL116` as a warning for now; `--deny-warnings` makes it fail. It becomes an error in a later release.
-- `ms map --view review ms.toml --diff change.patch` lists new permissions and newly reached effects under `EFFECT+`, permissions first. `--effect 'std.net.*'` keeps only the findings for one effect.
+- `ms map --view review ms.toml --diff change.patch` lists new permissions and newly reached effects as "new effect" changes (`EFFECT+` in `--json`), permissions first. `--effect 'std.net.*'` keeps only the findings for one effect.
 - [Understanding effects](../../developer-tooling/source/effects.md) describes the separate call-graph view.
 
 ## Limits
