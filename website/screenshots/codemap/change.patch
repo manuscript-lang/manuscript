@@ -8,7 +8,7 @@
  
  type Order {
  	id, sku String
-@@ -47,7 +47,7 @@
+@@ -47,23 +47,32 @@
  		return null
  	}
  
@@ -17,13 +17,18 @@
  }
  
  fn money(cents Int) String => f"{cents / 100}.{cents % 100}"
-@@ -57,7 +57,12 @@
+ 
++// ms: allow_effect std.console.write
+ fn place_order(var w Warehouse, id, sku String, count Int) String {
+ 	if not valid_oid(id) {
  		return "error: bad order id"
  	}
  
 -	w.stock.add(sku.clone(), w.stock.get_or(sku, 0) - count)
 +	now := w.stock.get_or(sku, 0)
++
 +	if now < count {
++		print(f"short: {sku} has {now}, order {id} wants {count}")
 +		return f"error: only {now} of {sku} in stock"
 +	}
 +
@@ -31,3 +36,18 @@
  	w.orders.append(Order(id.clone(), sku.clone(), count))
  	return f"ok {id}"
  }
+ 
+ fn report(w Warehouse) String => f"{w.orders.length()} orders"
+ 
++// ms: allow_effect std.console.write
+ fn run_command(var w Warehouse, line String) String {
+ 	t := line.split(" ")
+ 	name := t[0]
+@@ -102,6 +111,7 @@
+ 	return report(w)
+ }
+ 
++// ms: allow_effect std.console.write
+ fn run(lines List[String]) List[String] {
+ 	var w = Warehouse(Map[String, Int](), Map[String, Int](), List[Order]())
+ 	return lines.map(line => run_command(w, line))

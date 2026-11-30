@@ -55,6 +55,8 @@ ms map ms.toml --format html -o code-map.html
 
 The command succeeds silently and writes `code-map.html`. The single HTML file includes the source and works offline. Start at a module or function, follow callers and callees, and click source identifiers to see their checked types. Switch between four tabs, each opening with one sentence saying what it shows: Overview (how files call each other, in one band per folder, or who calls a picked function and what it calls), Call order (a sequence diagram whose line numbers jump to the source), Data (types with their fields and methods) and Outside world (which functions touch files, the network, other programs, the terminal or the clock). Function signatures show parameter borrow modes and returned values, connecting ownership to the code you are reading.
 
+![The code map's Overview of run_command: run calls it, and it calls arity, place_order, quantity, report and valid_sku, with changed functions outlined](/images/code-map-calls.png "Overview of a function with a diff overlay.")
+
 For a review, add a unified diff to highlight changed declarations and filter the map to changed code:
 
 ```sh

@@ -90,6 +90,11 @@ fn main() Void! {
 - **Comment-based effects**: mark `// ms: effect db.write` once; `ms check --only lint` flags every unapproved caller with its call chain. Git dependencies declare their allowed effects in `ms.toml` and fail the build if a newer version requests more.
 - **Visual and ranked review**: `ms map --format html` emits one offline HTML explorer (source, types, calls, ownership, `--diff` overlay); `ms map --view review --diff` ranks changed contracts, error flow, effects, and resource scopes.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/static/images/code-map-review-dark.png">
+  <img alt="A change review in the code map: place_order can now print, with its edited lines inline, the callers that gain the effect, and the review queue on the left" src="website/static/images/code-map-review.png">
+</picture>
+
 <!-- manuscript-example: {"mode":"error","contains":"did you mean 'print'?"} -->
 ```manuscript
 fn main() Void {
