@@ -1,12 +1,12 @@
 // conform: tags=testing,tier-io
 // conform: phase=test
 import (
-	posix, win32 from "@std/os/path.ms",
+	posix, windows from "@std/os/path.ms",
 	expect_equal from "@std/test/test.ms",
 )
 
 test "Windows relative paths retain scalar lowercase comparisons" {
-	paths := win32()
+	paths := windows()
 	expect_equal(paths.relative("C:/ΟΣ", "C:/οσ")?, "")?
 	expect_equal(paths.relative("C:/ΟΣ/a", "C:/οσ/b")?, "..\\b")?
 	expect_equal(paths.relative("C:/AΣ.TXT/a", "C:/aσ.txt/b")?, "..\\b")?
@@ -17,7 +17,7 @@ test "Windows relative paths retain scalar lowercase comparisons" {
 }
 
 test "Windows UNC roots retain scalar lowercase comparisons" {
-	paths := win32()
+	paths := windows()
 	expect_equal(paths.relative("//ΟΣ/share/a", "//οσ/share/b")?, "..\\b")?
 	expect_equal(paths.relative("//host/ΟΣ/a", "//host/οσ/b")?, "..\\b")?
 	expect_equal(

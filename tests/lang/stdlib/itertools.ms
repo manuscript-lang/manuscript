@@ -3,7 +3,6 @@
 import (
 	accumulate,
 	combinations,
-	cycle,
 	group_runs,
 	pairwise,
 	permutations,
@@ -21,11 +20,9 @@ test "pairwise pairs neighbors" {
 	expect_equal(pairwise(List[Int]()).length(), 0)?
 }
 
-test "accumulate and cycle" {
+test "accumulate" {
 	expect_equal(accumulate([1, 2, 3, 4], (a, b) => a + b), [1, 3, 6, 10])?
 	expect_equal(accumulate(List[Int](), (a, b) => a + b), List[Int]())?
-	expect_equal(cycle([1, 2], 3), [1, 2, 1, 2, 1, 2])?
-	expect_equal(cycle([1, 2], 0), List[Int]())?
 }
 
 test "zip_longest pads with none" {
@@ -71,7 +68,6 @@ test "product is the cartesian product" {
 test "sizes with no answer give an empty list" {
 	expect_equal(permutations([1, 2], 3), List[List[Int]]())?
 	expect_equal(combinations([1, 2], -1), List[List[Int]]())?
-	expect_equal(cycle([1], -1), List[Int]())?
 }
 
 test "combinations of every size keep their order" {
@@ -98,13 +94,6 @@ test "product with an empty factor is empty wherever the factor sits" {
 	expect_equal(product([some.clone(), some.clone(), List[Int]()]), List[List[Int]]())?
 	expect_equal(product(List[List[Int]]()), [[]])?
 	expect_equal(product([some.clone()]), [[1], [2]])?
-}
-
-test "cycle empty input skips repetition" {
-	expect_equal(cycle(List[Int](), 9223372036854775807), List[Int]())?
-	expect_equal(cycle(List[Int](), 0), List[Int]())?
-	expect_equal(cycle(List[Int](), -1), List[Int]())?
-	expect_equal(cycle(["a", "b"], 2), ["a", "b", "a", "b"])?
 }
 
 test "full-size combinations do not consume call depth" {
@@ -163,4 +152,4 @@ test "nonzero permutations retain position order and own their results" {
 	expect_equal(result[1], [[1], [3]])?
 }
 // expect-exit: 0
-// expect-tests: passed=14 failed=0
+// expect-tests: passed=13 failed=0

@@ -7,20 +7,15 @@
 import (
 	Curve,
 	HashAlgorithm,
+	ec_generate,
 	ecdh_shared_secret,
-	ecdsa_generate,
 	ecdsa_sign,
 	ecdsa_verify,
 	public_key,
 	public_key_der,
 	sign,
 	verify from "@std/crypto/crypto.ms",
-	ColorMode,
-	ImageFormat,
-	decode_image,
-	encode_image,
-	encode_jpeg,
-	new_image from "@std/image/image.ms",
+	ColorMode, ImageFormat, decode_image, new_image from "@std/image/image.ms",
 	compile from "@std/regex.ms",
 )
 
@@ -35,7 +30,7 @@ bench "signatures" {
 	msg := "hello".to_bytes()
 	key := public_key(seed)?
 	sig := sign(seed, msg)?
-	priv := ecdsa_generate(Curve.P256)?
+	priv := ec_generate(Curve.P256)?
 	pubk := public_key_der(priv)?
 	esig := ecdsa_sign(priv, HashAlgorithm.Sha256, msg)?
 	var n = 0
@@ -76,8 +71,8 @@ bench "image codecs" {
 		}
 	}
 
-	png := encode_image(img, ImageFormat.Png)?
-	jpg := encode_jpeg(img)?
+	png := img.encode(ImageFormat.Png)?
+	jpg := img.encode_jpeg()?
 	(
 		png.length()
 		+ jpg.length()

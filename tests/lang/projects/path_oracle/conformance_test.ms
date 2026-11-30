@@ -1,6 +1,6 @@
 import (
 	hex_decode, hex_encode from "@std/data/encoding.ms",
-	PathOperations, PathParts, posix, win32 from "@std/os/path.ms",
+	PathOperations, PathParts, posix, windows from "@std/os/path.ms",
 	fail from "@std/test/test.ms",
 
 	files from "@oracle",
@@ -106,7 +106,7 @@ test "path operations match the recorded corpus" {
 
 		f := line.split("\t")
 		want := f[f.length() - 1]
-		rules := if f[1] == "1" { win32() } else { posix() }
+		rules := if f[1] == "1" { windows() } else { posix() }
 		got := answer(rules, f)
 		checked += 1
 		if got != want and failures.length() < 10 {

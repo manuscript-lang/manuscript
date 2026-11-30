@@ -52,7 +52,11 @@ import (
 	finite_float_boundaries,
 	float_boundaries,
 	int_boundaries from "@std/test/boundary.ms",
-	expect_equal, expect_error, expect_some, expect_true, fail from "@std/test/test.ms",
+	expect_equal,
+	expect_error,
+	expect_true,
+	expect_value,
+	fail from "@std/test/test.ms",
 )
 
 // The two's-complement 64-bit wrap of an exact integer.
@@ -70,7 +74,7 @@ fn wrap64(value BigInt) BigInt! {
 	return ok(reduced)
 }
 
-fn same_float(actual Float, expected Float) Bool {
+fn same_float(actual, expected Float) Bool {
 	if actual.is_nan() or expected.is_nan() {
 		return actual.is_nan() and expected.is_nan()
 	}
@@ -446,7 +450,7 @@ test "integer conversions respect each target range" {
 test "radix text and parsing round-trip every boundary" {
 	for a in int_boundaries() {
 		for radix in [2, 8, 10, 16, 36] {
-			text := expect_some(a.to_string_radix(radix))?
+			text := expect_value(a.to_string_radix(radix))?
 			expect_equal(big_int_of_int(a).to_string_radix(radix), text)?
 			expect_equal(parse_int(text, radix)?, a)?
 		}
@@ -641,7 +645,7 @@ fn ten_pow(exponent Int) BigRat {
 	var power = rat_of_int(1)
 	var step = 0
 
-	while step < (if exponent < 0 { - exponent } else { exponent }) {
+	while step < (if exponent < 0 { -exponent } else { exponent }) {
 		power = power.multiply(rat_of_int(10))
 		step += 1
 	}
@@ -674,7 +678,7 @@ test "to_exponential matches the exact decimal expansion" {
 
 				sign := if x < 0.0 { "-" } else { "" }
 				exponent_sign := if shown < 0 { "-" } else { "+" }
-				magnitude := if shown < 0 { - shown } else { shown }
+				magnitude := if shown < 0 { -shown } else { shown }
 				expect_equal(
 					x.to_exponential(digits),
 					f"{sign}{mantissa}e{exponent_sign}{magnitude}",

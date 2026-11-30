@@ -22,12 +22,12 @@ channel `c` at `(x, y)` is `pixels[(y * width + x) * channels + c]`.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-import ImageFormat, decode_image, encode_image from "@std/image/image.ms"
+import ImageFormat, decode_image from "@std/image/image.ms"
 import read_file from "@std/os/fs.ms"
 
 img := decode_image(read_file("photo.jpg").wait().get())?
 small := img.resize(img.width / 4, img.height / 4)?
-png := encode_image(small, ImageFormat.Png)?
+png := small.encode(ImageFormat.Png)?
 print(png.length())
 ```
 
@@ -50,7 +50,17 @@ export enum ColorMode {
 	Rgba  // Red, green, blue, then alpha (not premultiplied).
 }
 
-// The file formats `decode_image` recognizes and `encode_image` writes.
+// Returns the number of byte channels per pixel in this color mode.
+fn ColorMode.channels() Int {
+	match self {
+		Gray => return 1
+		GrayAlpha => return 2
+		Rgb => return 3
+		Rgba => return 4
+	}
+}
+
+// The file formats `decode_image` recognizes and `Image.encode` writes.
 export enum ImageFormat {
 	Jpeg  // JPEG: baseline and progressive decode (grayscale, YCbCr, CMYK/YCCK), baseline encode.
 	Png  // PNG: every color type and bit depth, Adam7 interlacing; 16-bit samples keep their high byte.
@@ -74,7 +84,7 @@ export type Image {
 
 // Returns the number of byte channels per pixel.
 fn Image.channel_count() Int {
-	return color_channels(self.mode)
+	return self.mode.channels()
 }
 
 // Returns the pixel at `(x, y)` as RGBA, or null outside the image. Gray modes repeat
@@ -82,7 +92,7 @@ fn Image.channel_count() Int {
 fn Image.pixel(x, y Int) Rgba? {
 	if x < 0 or y < 0 or x >= self.width or y >= self.height { return null }
 
-	n := color_channels(self.mode)
+	n := self.mode.channels()
 	at := (y * self.width + x) * n
 	p := self.pixels
 
@@ -109,7 +119,7 @@ fn Image.pixel(x, y Int) Rgba? {
 fn var Image.set_pixel(x, y Int, color Rgba) Bool {
 	if x < 0 or y < 0 or x >= self.width or y >= self.height { return false }
 
-	n := color_channels(self.mode)
+	n := self.mode.channels()
 	at := (y * self.width + x) * n
 	luma := (color.red * 299 + color.green * 587 + color.blue * 114) / 1000
 
@@ -147,7 +157,7 @@ fn Image.crop(area Rect) Image! {
 		return error(Error("image: crop area leaves the image", kind: "ERANGE"))
 	}
 
-	n := color_channels(self.mode)
+	n := self.mode.channels()
 	var out = List[UInt8](reserve: area.width * area.height * n)
 
 	for row in 0..area.height {
@@ -162,7 +172,7 @@ fn Image.crop(area Rect) Image! {
 
 // Returns the image mirrored left to right.
 fn Image.flip_horizontal() Image {
-	n := color_channels(self.mode)
+	n := self.mode.channels()
 	var out = List[UInt8](reserve: self.pixels.length())
 
 	for y in 0..self.height {
@@ -179,7 +189,7 @@ fn Image.flip_horizontal() Image {
 
 // Returns the image mirrored top to bottom.
 fn Image.flip_vertical() Image {
-	n := color_channels(self.mode)
+	n := self.mode.channels()
 	row := self.width * n
 	var out = List[UInt8](reserve: self.pixels.length())
 
@@ -196,7 +206,7 @@ fn Image.flip_vertical() Image {
 // Returns the image rotated a quarter turn clockwise; the result is `height` wide and
 // `width` tall.
 fn Image.rotate90() Image {
-	n := color_channels(self.mode)
+	n := self.mode.channels()
 	var out = List[UInt8](reserve: self.pixels.length())
 
 	for y in 0..self.width {
@@ -213,7 +223,7 @@ fn Image.rotate90() Image {
 
 // Returns the image rotated a half turn.
 fn Image.rotate180() Image {
-	n := color_channels(self.mode)
+	n := self.mode.channels()
 	if not rotation_shape(self, n) { return self.flip_horizontal().flip_vertical() }
 
 	var out = List[UInt8](reserve: self.pixels.length())
@@ -233,7 +243,7 @@ fn Image.rotate180() Image {
 // Returns the image rotated three quarter turns clockwise, which is one quarter turn
 // counter-clockwise; the result is `height` wide and `width` tall.
 fn Image.rotate270() Image {
-	n := color_channels(self.mode)
+	n := self.mode.channels()
 	if not rotation_shape(self, n) {
 		return self.rotate90().flip_horizontal().flip_vertical()
 	}
@@ -261,7 +271,7 @@ fn Image.convert(target ColorMode) Image {
 	}
 
 	count := self.width * self.height
-	m := color_channels(target)
+	m := target.channels()
 	var out = List[UInt8](reserve: count * m)
 
 	for i in 0..count {
@@ -307,7 +317,7 @@ fn Image.resize(
 	}
 
 	count := pixel_count(width, height, max_pixels)?
-	n := color_channels(self.mode)
+	n := self.mode.channels()
 	var out = List[UInt8](reserve: count * n)
 
 	for y in 0..height {
@@ -357,6 +367,49 @@ fn Image.resize(
 	return ok(Image(width, height, self.mode, out))
 }
 
+// Encodes this image as `format`. JPEG uses the default `JpegOptions`; call
+// `encode_jpeg` to set quality or chroma. JPEG and PPM cannot store alpha and return
+// EINVAL for `GrayAlpha` and `Rgba` images; convert them first.
+fn Image.encode(format ImageFormat) Bytes! {
+	match format {
+		Jpeg => return self.encode_jpeg(JpegOptions())
+		Png => return encode_png(
+			self.width,
+			self.height,
+			self.mode.channels(),
+			self.pixels,
+		)
+		Ppm => return encode_ppm(
+			self.width,
+			self.height,
+			self.mode.channels(),
+			self.pixels,
+		)
+		Bmp => return encode_bmp(
+			self.width,
+			self.height,
+			self.mode.channels(),
+			self.pixels,
+		)
+	}
+}
+
+// Encodes baseline JPEG: gray stays gray, and Rgb uses YCbCr with the chosen chroma
+// resolution. Alpha images, a `quality` outside 1 through 100, and a
+// `restart_interval` outside 0 through 65535 return EINVAL; convert or composite alpha
+// images first. A width or height above 65535 returns EOVERFLOW.
+fn Image.encode_jpeg(options JpegOptions = JpegOptions()) Bytes! {
+	return jpeg_encode(
+		self.width,
+		self.height,
+		self.mode.channels(),
+		self.pixels,
+		options.quality,
+		options.chroma == Chroma.Quarter,
+		options.restart_interval,
+	)
+}
+
 // Reports whether `image` has consistent dimensions for a rotation. Public fields allow
 // malformed images, so the check divides instead of multiplying unchecked sizes.
 fn rotation_shape(image Image, channels Int) Bool {
@@ -385,10 +438,10 @@ export enum Chroma {
 	Quarter  // 4:2:0, chroma at half width and height (smaller files).
 }
 
-// Settings for `encode_jpeg`.
+// Settings for `Image.encode_jpeg`.
 export type JpegOptions {
-	// 1 (smallest file) to 100 (best quality); outside that range `encode_jpeg` returns
-	// EINVAL.
+	// 1 (smallest file) to 100 (best quality); outside that range `Image.encode_jpeg`
+	// returns EINVAL.
 	quality Int = 85
 	// Chroma resolution for color images; gray images ignore it.
 	chroma Chroma = Chroma.Quarter
@@ -416,16 +469,6 @@ export enum Resampling {
 	Bilinear  // Weighted average of the four nearest pixels.
 }
 
-// Number of byte channels in `mode`.
-export fn color_channels(mode ColorMode) Int {
-	match mode {
-		Gray => return 1
-		GrayAlpha => return 2
-		Rgb => return 3
-		Rgba => return 4
-	}
-}
-
 // Creates an opaque black image: alpha modes are fully opaque. A non-positive size
 // returns EINVAL, and a pixel count past `max_pixels` or the 2^30 hard ceiling returns
 // EOVERFLOW.
@@ -435,7 +478,7 @@ export fn new_image(width, height Int, mode ColorMode, max_pixels Int? = null) I
 	}
 
 	count := pixel_count(width, height, max_pixels)?
-	n := color_channels(mode)
+	n := mode.channels()
 	var pixels = zeroed(count * n)
 	if mode == ColorMode.GrayAlpha or mode == ColorMode.Rgba {
 		for i in 0..count {
@@ -496,47 +539,4 @@ export fn decode_image(data Bytes, max_pixels Int? = null) Image! {
 	}
 
 	return error(unsupported("unrecognized image format"))
-}
-
-// Encodes `image` as `format`. JPEG uses the default `JpegOptions`; call `encode_jpeg`
-// to set quality or chroma. JPEG and PPM cannot store alpha and return EINVAL for
-// `GrayAlpha` and `Rgba` images; convert them first.
-export fn encode_image(image Image, format ImageFormat) Bytes! {
-	match format {
-		Jpeg => return encode_jpeg(image, JpegOptions())
-		Png => return encode_png(
-			image.width,
-			image.height,
-			color_channels(image.mode),
-			image.pixels,
-		)
-		Ppm => return encode_ppm(
-			image.width,
-			image.height,
-			color_channels(image.mode),
-			image.pixels,
-		)
-		Bmp => return encode_bmp(
-			image.width,
-			image.height,
-			color_channels(image.mode),
-			image.pixels,
-		)
-	}
-}
-
-// Encodes baseline JPEG: gray stays gray, and Rgb uses YCbCr with the chosen chroma
-// resolution. Alpha images, a `quality` outside 1 through 100, and a
-// `restart_interval` outside 0 through 65535 return EINVAL; convert or composite alpha
-// images first. A width or height above 65535 returns EOVERFLOW.
-export fn encode_jpeg(image Image, options JpegOptions = JpegOptions()) Bytes! {
-	return jpeg_encode(
-		image.width,
-		image.height,
-		color_channels(image.mode),
-		image.pixels,
-		options.quality,
-		options.chroma == Chroma.Quarter,
-		options.restart_interval,
-	)
 }

@@ -32,6 +32,17 @@ fn hold String.cut_suffix(suffix String) &String? {
 	return null
 }
 
+// Parses a boolean after trimming whitespace and ignoring case. `true`, `t`, `1`,
+// `yes` and `on` give true; `false`, `f`, `0`, `no` and `off` give false. Anything
+// else is `null`.
+fn String.parse_bool() Bool? {
+	word := self.trim().lower()
+	if word == "true" or word == "t" or word == "1" or word == "yes" or word == "on" { return true }
+	if word == "false" or word == "f" or word == "0" or word == "no" or word == "off" { return false }
+
+	return null
+}
+
 // The text before and after the first (or last) separator, as returned by
 // `split_once` and `rsplit_once`.
 export type SplitParts {

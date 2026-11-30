@@ -7,7 +7,7 @@ import (
 	arguments from "@std/os/env.ms",
 	GlobOptions, glob from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
-	expect_equal, expect_false, expect_some, expect_true, fail from "@std/test/test.ms",
+	expect_equal, expect_false, expect_value, expect_true, fail from "@std/test/test.ms",
 )
 
 // Run from the repository root: ms run scripts/conformance.ms -- /absolute/path/to/ms
@@ -131,12 +131,12 @@ fn run_conformance(args List[String]) Result[Void, Error] {
 	shard := (
 		args[2]
 		| .parse_int()
-		| expect_some?
+		| expect_value?
 	)
 	count := (
 		args[3]
 		| .parse_int()
-		| expect_some?
+		| expect_value?
 	)
 	(count > 0 and shard >= 0 and shard < count) | expect_true?
 
@@ -174,8 +174,8 @@ fn run_file(ms String, file String) Result[Void, Error] {
 		["test", file.clone(), "--json", "--timeout=30s"],
 		RunOptions(timeout: 3.minutes(), max_output_bytes: 16000000),
 	).wait()?
-	text := output.stdout.decode_utf8() | expect_some?
-	stderr := output.stderr.decode_utf8() | expect_some?
+	text := output.stdout.decode_utf8() | expect_value?
+	stderr := output.stderr.decode_utf8() | expect_value?
 
 	match check_output(output.exit_code, text) {
 		ok(_) => return ok()

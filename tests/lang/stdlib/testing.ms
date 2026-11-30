@@ -7,11 +7,11 @@ import (
 	expect_error,
 	expect_false,
 	expect_fault,
-	expect_none,
 	expect_not_equal,
+	expect_null,
 	expect_ok,
-	expect_some,
 	expect_true,
+	expect_value,
 	fail
 ) from "@std/test/test.ms"
 
@@ -31,11 +31,11 @@ test "testing assertions" {
 
 	present Int? := 7
 	absent Int? := null
-	((present | expect_some?)) | expect_equal(7)?
-	absent | expect_none?
+	((present | expect_value?)) | expect_equal(7)?
+	absent | expect_null?
 
-	success Int!Error := ok(9)
-	failure Int!Error := error(Error("bad"))
+	success Int! := ok(9)
+	failure Int! := error(Error("bad"))
 	((success.clone() | expect_ok?)) | expect_equal(9)?
 	((failure | expect_error?)) | expect_equal(Error("bad"))?
 

@@ -3,7 +3,6 @@ import (
 	msrt_bits_shift_right,
 	msrt_bytes_join,
 	msrt_bytes_read_word,
-	msrt_bytes_values,
 	msrt_float32_from_bits,
 	msrt_float32_to_bits,
 	msrt_float_from_bits,
@@ -288,11 +287,6 @@ fn Bytes.float64_be(at Int) Float! {
 // It allocates once and copies each part once, unlike repeated `concat`.
 export fn join(parts List[Bytes]) Bytes {
 	return msrt_bytes_join(parts)
-}
-
-// Returns a fresh mutable list of bytes, like data.values().
-export fn values(data Bytes) List[UInt8] {
-	return msrt_bytes_values(data)
 }
 
 // Builds a byte sequence efficiently before freezing it into an immutable value.

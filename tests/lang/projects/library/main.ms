@@ -11,7 +11,7 @@ import (
 	stat,
 	watch,
 	write_file from "@std/os/fs.ms",
-	posix, win32 from "@std/os/path.ms",
+	posix, windows from "@std/os/path.ms",
 	process_info from "@std/os/process.ms",
 	memory_usage, system_info from "@std/os/system.ms",
 	random_bytes, secure_int from "@std/random.ms",
@@ -99,7 +99,7 @@ fn exercise(path String) Void! {
 		)
 	)?
 
-	windows := win32()
+	windows := windows()
 	windows.parse("C:/work/file.txt").extension | expect_equal(".txt")?
 
 	process_info := common_result(result: process_info())?

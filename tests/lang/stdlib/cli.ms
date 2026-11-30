@@ -6,14 +6,13 @@ import (
 	expect_equal,
 	expect_error,
 	expect_ok,
-	expect_some,
+	expect_value,
 	fail from "@std/test/test.ms",
 )
 
 type ServeOptions {
 	port Int
-	mode String
-	root String
+	mode, root String
 	verbose Bool
 	tags List[String]
 }
@@ -147,11 +146,11 @@ test "flags take values in every spelling and persistent flags work on both side
 test "optional and rest arguments" {
 	matches := (run(["remote", "add", "origin"]) | expect_ok?)
 	matches.string("name") | expect_equal("origin")?
-	matches.string_or_none("url") | expect_equal(null)?
+	matches.string_or_null("url") | expect_equal(null)?
 
 	full := (run(["remote", "add", "origin", "u", "x", "y"]) | expect_ok?)
 	full.list("extra") | expect_equal(["x", "y"])?
-	full.string_or_none("url") | expect_equal("u")?
+	full.string_or_null("url") | expect_equal("u")?
 }
 
 test "usage errors name the problem" {
@@ -185,12 +184,12 @@ test "usage errors name the problem" {
 }
 
 test "help is generated for groups, leaves and the help word" {
-	root := app().help() | expect_some?
+	root := app().help() | expect_value?
 	root | expect_contains("Usage:\n  tool <command> [flags]")?
 	root | expect_contains("  serve   Run the server")?
 	root | expect_contains("-v, --verbose  Print more")?
 
-	leaf := app().help(["serve"]) | expect_some?
+	leaf := app().help(["serve"]) | expect_value?
 	leaf | expect_contains("Usage:\n  tool serve [flags] <root>")?
 	leaf | expect_contains("-p, --port <int>       Listen port (default 8080)")?
 	leaf | expect_contains("Global Flags:")?
@@ -314,7 +313,7 @@ test "help rows without text carry no trailing spaces" {
 			Command(name: "other-long", about: "Other"),
 		],
 	)
-	text := quiet.help() | expect_some?
+	text := quiet.help() | expect_value?
 	text | expect_contains("  sub        \n".trim_end() + "\n")?
 	text | expect_contains("  file\n")?
 	for line in text.split("\n") {

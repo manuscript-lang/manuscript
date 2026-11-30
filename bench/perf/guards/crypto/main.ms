@@ -3,8 +3,8 @@
 import (
 	Curve,
 	HashAlgorithm,
+	ec_generate,
 	ecdh_shared_secret,
-	ecdsa_generate,
 	ecdsa_sign,
 	ecdsa_verify,
 	public_key,
@@ -18,7 +18,7 @@ fn main() Void! {
 	msg := "hello".to_bytes()
 	key := public_key(seed)?
 	sig := sign(seed, msg)?
-	priv := ecdsa_generate(Curve.P256)?
+	priv := ec_generate(Curve.P256)?
 	pubk := public_key_der(priv)?
 	esig := ecdsa_sign(priv, HashAlgorithm.Sha256, msg)?
 	var n = 0

@@ -24,7 +24,6 @@ import (
 	msstd_process_subprocess_pid,
 	msstd_process_subprocess_signal,
 	msstd_process_subprocess_stream_id,
-	msstd_process_subprocess_terminate,
 	msstd_process_subprocess_wait,
 	msstd_process_title,
 	msstd_process_watch_signals,
@@ -177,12 +176,6 @@ fn Subprocess.max_resident_bytes() Int {
 // The operating system id of the child, which `kill` and `send_signal` accept.
 fn Subprocess.pid() Int {
 	return msstd_process_subprocess_pid(self.native)
-}
-
-// Sends SIGTERM to the child's process group on Unix; Windows has no SIGTERM, so it
-// kills the direct process. Does not wait.
-fn Subprocess.terminate() Void {
-	return msstd_process_subprocess_terminate(self.native)
 }
 
 // Sends `signal` to the child's process group, or its job object on Windows, and does

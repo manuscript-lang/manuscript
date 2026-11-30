@@ -25,8 +25,8 @@ import (
 	expect_equal,
 	expect_false,
 	expect_ok,
-	expect_some,
-	expect_true from "@std/test/test.ms",
+	expect_true,
+	expect_value from "@std/test/test.ms",
 )
 
 fn big_word(value UInt64) BigInt {
@@ -223,13 +223,13 @@ test "modular inverse distinguishes absence invalid modulus and the unit modulus
 	(
 		big_int_of_int(271).inverse_mod(big_int_of_int(383))
 		| expect_ok?
-		| expect_some?
+		| expect_value?
 		| expect_equal(big_int_of_int(106))?
 	)
 	(
 		big_int_of_int(-271).inverse_mod(
 			big_int_of_int(383)
-		) | expect_ok? | expect_some? | expect_equal(big_int_of_int(277))?
+		) | expect_ok? | expect_value? | expect_equal(big_int_of_int(277))?
 	)
 	expect_true((big_int_of_int(6).inverse_mod(big_int_of_int(9))?) == null)?
 	expect_true((big_int_of_int(0).inverse_mod(big_int_of_int(2))?) == null)?
@@ -237,7 +237,7 @@ test "modular inverse distinguishes absence invalid modulus and the unit modulus
 		(
 			big_int_of_int(number).inverse_mod(big_int_of_int(1))
 			| expect_ok?
-			| expect_some?
+			| expect_value?
 			| expect_equal(big_int_of_int(0))?
 		)
 	}
@@ -253,13 +253,13 @@ test "modular inverse scales to 4096 bits and retains canonical residues" {
 	for width in [64, 256, 1024, 4096] {
 		modulus := one.shift_left(width)?
 		base := modulus - one
-		inverse := (base.inverse_mod(modulus)?) | expect_some?
+		inverse := (base.inverse_mod(modulus)?) | expect_value?
 		expect_equal(inverse, base)?
 		expect_equal(base * inverse % modulus, one)?
 		(
 			base.negate().inverse_mod(modulus)
 			| expect_ok?
-			| expect_some?
+			| expect_value?
 			| expect_equal(one)?
 		)
 	}

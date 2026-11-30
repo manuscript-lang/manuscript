@@ -30,9 +30,9 @@ test "join_errors reports each error and none for empty" {
 
 test "deadline expires and ticker paces" {
 	d := deadline_after(20.milliseconds())
-	expect_false(d.expired())?
+	expect_false(d.is_expired())?
 	d.wait()
-	expect_true(d.expired())?
+	expect_true(d.is_expired())?
 	expect_equal(d.remaining().to_nanoseconds(), 0)?
 
 	start := monotonic()

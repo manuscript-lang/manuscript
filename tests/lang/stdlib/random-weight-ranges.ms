@@ -3,7 +3,7 @@
 import (
 	infinity, max_float, min_float, nan from "@std/math/math.ms",
 	seeded, weighted_choice from "@std/random.ms",
-	expect_equal, expect_error, expect_none, expect_some from "@std/test/test.ms",
+	expect_equal, expect_error, expect_null, expect_value from "@std/test/test.ms",
 )
 
 fn compare_draws(weights, ordinary List[Float]) Void! {
@@ -66,19 +66,19 @@ test "ordinary weighted choices keep direct draws" {
 
 test "secure weighted choices accept finite extreme weights" {
 	for draw in 0..32 {
-		huge := expect_some(weighted_choice([0, 1], [max_float, max_float])?)?
+		huge := expect_value(weighted_choice([0, 1], [max_float, max_float])?)?
 		expect_equal(huge == 0 or huge == 1, true)?
 
-		tiny := expect_some(weighted_choice([0, 1], [min_float, min_float])?)?
+		tiny := expect_value(weighted_choice([0, 1], [min_float, min_float])?)?
 		expect_equal(tiny == 0 or tiny == 1, true)?
 		expect_equal(
-			expect_some(
+			expect_value(
 				weighted_choice([0, 1, 2], [0.0, max_float, -0.0])?
 			)?,
 			1,
 		)?
 		expect_equal(
-			expect_some(
+			expect_value(
 				weighted_choice([0, 1, 2], [0.0, min_float, -0.0])?
 			)?,
 			1,
@@ -107,7 +107,7 @@ test "weighted choices retain zero exclusions and caller values" {
 
 	values := [[1], [2]]
 	weights := [max_float, max_float]
-	var picked = expect_some(rng.weighted_choice(values, weights).clone())?
+	var picked = expect_value(rng.weighted_choice(values, weights).clone())?
 	picked.append(3)
 	expect_equal(values, [[1], [2]])?
 	expect_equal(weights, [max_float, max_float])?
@@ -128,12 +128,12 @@ test "weighted choices preserve invalid input and empty behavior" {
 		expect_equal((expect_error(weighted_choice([0, 1], weights))?).kind, "EINVAL")?
 
 		var invalid_rng = seeded(1)
-		expect_none(invalid_rng.weighted_choice([0, 1], weights))?
+		expect_null(invalid_rng.weighted_choice([0, 1], weights))?
 	}
 
 	var rng = seeded(1)
-	expect_none(rng.weighted_choice(List[Int](), List[Float]()))?
-	expect_none(weighted_choice(List[Int](), List[Float]())?)?
+	expect_null(rng.weighted_choice(List[Int](), List[Float]()))?
+	expect_null(weighted_choice(List[Int](), List[Float]())?)?
 	expect_equal((expect_error(weighted_choice(List[Int](), [1.0]))?).kind, "EINVAL")?
 }
 // expect-exit: 0

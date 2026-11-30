@@ -14,13 +14,13 @@ Save as `echo.ms`. The handler calls `upgrade` to turn the request into a `WebSo
 <!-- manuscript-example: {"mode":"run","stdout":"hello\n"} -->
 ```manuscript
 import (
-    HttpExchange, upgrade from "@std/net/http.ms",
+    HttpExchange from "@std/net/http.ms",
     serve, web_socket from "@std/net/net.ms",
     WebSocketKind, WebSocketMessage from "@std/net/websocket.ms",
 )
 
 fn echo(var exchange HttpExchange) Void! {
-    var socket = upgrade(exchange)?
+    var socket = exchange.upgrade()?
     message := socket.input.next()?
     if message == null { return ok() }
 

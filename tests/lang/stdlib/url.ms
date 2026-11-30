@@ -6,22 +6,17 @@ import (
 	Url,
 	decode_component,
 	encode_component,
-	format,
 	format_query,
 	parse,
-	parse_query,
-	resolve from "@std/net/url.ms",
+	parse_query from "@std/net/url.ms",
 	expect_equal, expect_false, fail from "@std/test/test.ms",
 )
 
 test "URL canonicalization and relative references" {
 	url := parse("https://EXAMPLE.com:443/a/b?q=1#fragment")?
 	expect_false(url.host != "example.com" or url.port != 443)?
-	expect_equal((format(url)?), "https://example.com:443/a/b?q=1#fragment")?
-	expect_equal(
-		(url | resolve("../c")? | format?),
-		"https://example.com:443/c",
-	)?
+	expect_equal((url.format()?), "https://example.com:443/a/b?q=1#fragment")?
+	expect_equal(((url.resolve("../c")?).format()?), "https://example.com:443/c")?
 	expect_equal(encode_component("a b/é"), "a%20b%2F%C3%A9")?
 	expect_equal((decode_component("a%20b%2F%C3%A9")?), "a b/é")?
 }
@@ -59,7 +54,7 @@ test "URL format rejects queries that would not round trip" {
 			query.clone(),
 			base.port,
 		)
-		if format(bad) != invalid { return fail(f"query {query}") }
+		if bad.format() != invalid { return fail(f"query {query}") }
 	}
 
 	good := Url(
@@ -70,7 +65,7 @@ test "URL format rejects queries that would not round trip" {
 		"a=%41&b",
 		base.port,
 	)
-	expect_equal((format(good)?), "http://h/p?a=%41&b")?
+	expect_equal((good.format()?), "http://h/p?a=%41&b")?
 }
 
 test "URL parse rejects malformed hosts and queries and keeps an empty authority" {
@@ -80,8 +75,8 @@ test "URL parse rejects malformed hosts and queries and keeps an empty authority
 	}
 
 	empty := parse("http://")?
-	expect_equal((format(empty)?), "http://")?
-	expect_equal((empty | format? | parse?), empty)?
+	expect_equal((empty.format()?), "http://")?
+	expect_equal((parse(empty.format()?)?), empty)?
 }
 
 test "URL format and resolve reject invalid schemes and hostless relative paths" {
@@ -92,27 +87,27 @@ test "URL format and resolve reject invalid schemes and hostless relative paths"
 		"", "1http", "http:", "http:other", "http/other", "http?query", "http#fragment"
 	] {
 		bad := Url(scheme.clone(), "host", "/path", "", null, null)
-		if format(bad) != invalid_text {
+		if bad.format() != invalid_text {
 			return fail(f"invalid scheme accepted: {scheme}")
 		}
 
-		expect_equal(resolve(bad, "/next"), invalid_url)?
+		expect_equal(bad.resolve("/next"), invalid_url)?
 	}
 
 	relative := Url("custom", "", "relative", "", null, null)
-	expect_equal(format(relative), invalid_text)?
-	expect_equal(resolve(relative, "/next"), invalid_url)?
+	expect_equal(relative.format(), invalid_text)?
+	expect_equal(relative.resolve("/next"), invalid_url)?
 
 	for text in ["custom:/path", "custom+v1.2://host/path", "file:///path", "http://"] {
 		original := parse(text)?
-		if (original | format? | parse?) != original {
+		if (parse(original.format()?)?) != original {
 			return fail(f"hierarchical URL round trip: {text}")
 		}
 	}
 
 	uppercase := Url("HTTP", "host", "/path", "", null, null)
-	expect_equal((uppercase | format? | parse?).scheme, "http")?
-	expect_equal((resolve(uppercase, "/next")?).scheme, "http")?
+	expect_equal((parse(uppercase.format()?)?).scheme, "http")?
+	expect_equal((uppercase.resolve("/next")?).scheme, "http")?
 }
 
 test "URLs without an authority format without one and an IPv6 zone keeps its case" {
@@ -120,7 +115,7 @@ test "URLs without an authority format without one and an IPv6 zone keeps its ca
 		"mailto:?subject=hi", "magnet:?xt=urn:btih:c12f&dn",
 		"mailto:/webmaster@golang.org"
 	] {
-		expect_equal(format(parse(text)?), ok(text))?
+		expect_equal((parse(text)?).format(), ok(text))?
 	}
 	expect_equal((parse("file:///x")?).omit_host, false)?
 	expect_equal((parse("mailto:/x")?).omit_host, true)?
@@ -131,7 +126,7 @@ test "URLs without an authority format without one and an IPv6 zone keeps its ca
 
 test "URL keeps an empty query through parse, format and resolve" {
 	for text in ["http://a/b?", "http://a/b?#f", "http://a/?", "mailto:?"] {
-		expect_equal(format(parse(text)?), ok(text))?
+		expect_equal((parse(text)?).format(), ok(text))?
 	}
 
 	empty String? := ""
@@ -140,7 +135,7 @@ test "URL keeps an empty query through parse, format and resolve" {
 	expect_equal((parse("http://a/b?")?).query, empty)?
 	expect_equal((parse("http://a/b?x=1")?).query, filled)?
 	expect_equal((parse("http://a/b")?).query, absent)?
-	expect_equal(format(parse("http://a/b")?), ok("http://a/b"))?
+	expect_equal((parse("http://a/b")?).format(), ok("http://a/b"))?
 
 	built := Url(
 		scheme: "http",
@@ -150,11 +145,11 @@ test "URL keeps an empty query through parse, format and resolve" {
 		query: "",
 		port: null,
 	)
-	expect_equal(format(built), ok("http://a/b?"))?
+	expect_equal(built.format(), ok("http://a/b?"))?
 
 	base := parse("http://a/b/c/d;p?q")?
-	expect_equal(format(resolve(base, "?")?), ok("http://a/b/c/d;p?"))?
-	expect_equal(format(resolve(base, "")?), ok("http://a/b/c/d;p?q"))?
+	expect_equal((base.resolve("?")?).format(), ok("http://a/b/c/d;p?"))?
+	expect_equal((base.resolve("")?).format(), ok("http://a/b/c/d;p?q"))?
 }
 // expect-exit: 0
 // expect-tests: passed=8 failed=0

@@ -148,7 +148,7 @@ fn FileTransport.flush() Void! {
 
 fn FileTransport.duplicate() Transport! {
 	if self.closed { return error(log_closed()) }
-	return ok(FileTransport(file: self.file.clone()?, closed: false))
+	return ok(FileTransport(file: self.file.duplicate()?, closed: false))
 }
 
 fn move FileTransport.close() Void {
@@ -248,7 +248,7 @@ fn Logger.log[F Data = Void](level LogLevel, message String, fields F? = null) V
 	if level == LogLevel.Silent {
 		return error(Error("logging: invalid input", kind: "EINVAL"))
 	}
-	if not self.enabled(level) { return ok() }
+	if not self.is_enabled(level) { return ok() }
 
 	value := fields
 
@@ -310,7 +310,7 @@ fn Logger.child[F Data](fields F) Logger! {
 }
 
 // Tests whether records at `level` pass the threshold; `Silent` is never enabled.
-fn Logger.enabled(level LogLevel) Bool {
+fn Logger.is_enabled(level LogLevel) Bool {
 	value := level_value(level)
 	return value >= self.threshold and value < 70
 }

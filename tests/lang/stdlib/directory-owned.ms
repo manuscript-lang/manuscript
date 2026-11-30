@@ -19,11 +19,11 @@ test "a temporary directory binding is removed when its scope ends" {
 }
 
 fn counts_entries(path String) Int! {
-	cursor := open_directory(path)?
+	var cursor = open_directory(path)?
 	var seen = 0
 
 	while true {
-		next := cursor.read()?
+		next := cursor.next()?
 		if next == null { break }
 
 		seen += 1

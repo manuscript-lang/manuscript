@@ -2,7 +2,7 @@
 // conform: phase=test
 // conform: origin=tests/e2e/testdata/stdlib/path.ms
 import (
-	basename_without, dirname, posix, win32 from "@std/os/path.ms",
+	basename_without, dirname, posix, windows from "@std/os/path.ms",
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
@@ -21,7 +21,7 @@ test "POSIX paths normalize resolve parse and match without host access" {
 }
 
 test "Windows paths use explicit dialect on every platform" {
-	paths := win32()
+	paths := windows()
 	expect_false(paths.separator() != "\\" or paths.delimiter() != ";")?
 	expect_false(not paths.is_absolute("C:\\work\\file.txt"))?
 	expect_equal(paths.basename("C:\\work\\file.txt"), "file.txt")?
@@ -79,7 +79,7 @@ test "POSIX resolution handles long relative tails and absolute resets" {
 }
 
 test "windows namespace prefixes join and normalize without doubled separators" {
-	paths := win32()
+	paths := windows()
 	expect_equal(paths.join(["\\\\?\\", "x"]), "\\\\?\\x")?
 	expect_equal(paths.join(["\\\\.\\", "pipe", "name"]), "\\\\.\\pipe\\name")?
 	expect_equal(paths.normalize("\\\\?\\"), "\\\\?\\")?
@@ -89,7 +89,7 @@ test "windows namespace prefixes join and normalize without doubled separators" 
 }
 
 test "windows UNC roots collapse repeated separators and need exactly two leading ones" {
-	paths := win32()
+	paths := windows()
 	expect_equal(paths.normalize("\\\\srv\\\\share\\\\a"), "\\\\srv\\share\\a")?
 	expect_equal(paths.join(["\\\\srv\\\\share", "/", "b"]), "\\\\srv\\share\\b")?
 	expect_equal(paths.normalize("\\\\srv\\share\\\\"), "\\\\srv\\share\\")?

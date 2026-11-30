@@ -2,7 +2,7 @@
 // conform: phase=parse
 // conform: origin=tests/e2e/testdata/stdlib/path.ms
 import (
-	basename_without, dirname, posix, win32 from "@std/os/path.ms",
+	basename_without, dirname, posix, windows from "@std/os/path.ms",
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
@@ -21,7 +21,7 @@ test "POSIX paths normalize resolve parse and match without host access" {
 }
 
 test "Windows paths use explicit dialect on every platform" {
-	paths := win32()
+	paths := windows()
 	expect_false(paths.separator() != "\\" or paths.delimiter() != ";")?
 	expect_false(not paths.is_absolute("C:\\work\\file.txt"))?
 	expect_equal(paths.basename("C:\\work\\file.txt"), "file.txt")?

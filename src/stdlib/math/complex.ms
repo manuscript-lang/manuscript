@@ -20,7 +20,7 @@ import (
 
 // A complex number with `Float` parts. It is plain data, so `.clone()` gives an
 // independent copy. Arithmetic uses named methods:
-// `Complex(re: 1.0, im: 2.0).multiply(complex(0.0, 1.0))` is `-2+1i`.
+// `Complex(re: 1.0, im: 2.0).multiply(Complex(0.0, 1.0))` is `-2+1i`.
 export type Complex {
 	// The real part, a Float that may be infinite or NaN.
 	re Float
@@ -440,11 +440,6 @@ fn Complex.atan() Complex {
 fn Complex.to_string() String {
 	if sign_bit(self.im) { return f"{self.re}-{(-self.im)}i" }
 	return f"{self.re}+{self.im}i"
-}
-
-// Returns the complex number `re + im*i`.
-export fn complex(re, im Float) Complex {
-	return Complex(re: re, im: im)
 }
 
 // Returns the number with magnitude `radius` and angle `theta` in radians.

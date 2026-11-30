@@ -2,10 +2,8 @@ import (
 	Url,
 	decode_component,
 	encode_component,
-	format,
 	parse,
-	parse_query,
-	resolve from "@std/net/url.ms",
+	parse_query from "@std/net/url.ms",
 	FileTree from "@std/os/tree.ms",
 	expect_equal from "@std/test/test.ms",
 
@@ -50,7 +48,7 @@ fn parse_ok(item Case) Bool {
 	if url.scheme != field(item, "scheme") or url.host != field(item, "host") { return false }
 	if port_text(url) != field(item, "port") { return false }
 
-	formatted := format(url)
+	formatted := url.format()
 	return formatted.is_ok() and formatted.get_or("") == field(item, "roundtrip")
 }
 
@@ -63,13 +61,12 @@ fn resolve_ok(item Case) Bool {
 	base := parse(field(item, "base"))
 	if base.is_error() { return false }
 
-	resolved := resolve(
-		base.get_or(Url("", "", "", "", null, null)),
+	resolved := base.get_or(Url("", "", "", "", null, null)).resolve(
 		field(item, "rel"),
 	)
 	if resolved.is_error() { return false }
 
-	formatted := format(resolved.get_or(Url("", "", "", "", null, null)))
+	formatted := resolved.get_or(Url("", "", "", "", null, null)).format()
 	return formatted.is_ok() and formatted.get_or("") == field(item, "expected")
 }
 

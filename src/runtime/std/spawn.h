@@ -17,8 +17,6 @@ uint8_t msstd_process_command_spawn(const MsString *program, const MsList *argum
 int64_t msstd_process_subprocess_stream_id(MsObj *handle, int64_t which);
 /* ms-sig: msstd_process_subprocess_max_resident(handle h: *const ObjCell<Child>) -> i64 @domain=process */
 int64_t msstd_process_subprocess_max_resident(MsObj *handle);
-/* ms-sig: msstd_process_subprocess_terminate(handle h: *mut ObjCell<Child>) @domain=process */
-void msstd_process_subprocess_terminate(MsObj *handle);
 /* ms-sig: msstd_process_subprocess_pid(handle h: *mut ObjCell<Child>) -> i64 @domain=process */
 int64_t msstd_process_subprocess_pid(MsObj *handle);
 /* ms-sig: msstd_process_subprocess_signal(handle h: *mut ObjCell<Child>, signal: i64, err: ErrSlot) -> u8 @domain=process */

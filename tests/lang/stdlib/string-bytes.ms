@@ -1,13 +1,13 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
-	Bytes, BytesBuilder, values from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 	from_scalars from "@std/string.ms",
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
 // Fails unless `result` is an error of `kind` whose message starts with `prefix`.
-fn expect_failure(result String!, kind String, prefix String) Void! {
+fn expect_failure(result String!, kind, prefix String) Void! {
 	if value := result { return error(Error(f"expected {kind}, got ok({value})")) }
 
 	cause := result.err()
@@ -65,20 +65,18 @@ test "bytes copy slice search and UTF8 validation" {
 	expect_equal("é".to_bytes().decode_utf8(), "é")?
 }
 
-test "Bytes values direct bound and free calls return independent lists" {
+test "Bytes values direct and bound calls return independent lists" {
 	var input List[UInt8] = [0, 1, 255]
 	data := Bytes(input.clone())
 	input.set(0, 42)
 
 	extract fn() List[UInt8] := data.values
-	expect_false(data.values() != [0, 1, 255] or extract() != values(data))?
+	expect_false(data.values() != [0, 1, 255] or extract() != [0, 1, 255])?
 
 	var direct = data.values()
 	var bound = extract()
-	var free = values(data)
 	direct.set(0, 99)
 	bound.append(12)
-	free.reverse()
 	expect_false(data.values() != [0, 1, 255] or extract() != [0, 1, 255])?
 
 	empty List[UInt8] := []

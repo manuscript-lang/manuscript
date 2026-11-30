@@ -769,7 +769,7 @@ fn Deadline.remaining() Duration {
 }
 
 // Reports whether the deadline has passed.
-fn Deadline.expired() Bool {
+fn Deadline.is_expired() Bool {
 	return self.at.compare(monotonic()) <= 0
 }
 

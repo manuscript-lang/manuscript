@@ -7,8 +7,7 @@ import (
 	HttpMethod,
 	HttpServerOptions,
 	buffered,
-	headers,
-	upgrade from "@std/net/http.ms",
+	headers from "@std/net/http.ms",
 	http_client, serve, web_socket from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
 	WebSocketKind, WebSocketMessage, WebSocketOptions from "@std/net/websocket.ms",
@@ -17,8 +16,7 @@ import (
 
 fn echo(var exchange HttpExchange) Void! {
 	if exchange.path() == "/ws" {
-		var socket = upgrade(
-			exchange,
+		var socket = exchange.upgrade(
 			allowed_origins: [],
 			subprotocols: ["echo"],
 			max_message_bytes: 1024,

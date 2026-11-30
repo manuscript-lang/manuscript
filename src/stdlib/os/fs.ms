@@ -245,21 +245,21 @@ Returns a second handle over a duplicate of the file's descriptor, which closes 
 Both share the file position, so a read or write through one moves the other; bytes this handle already read ahead stay with it.
 A closed handle returns EBADF.
 */
-fn FileHandle.clone() FileHandle! {
+fn FileHandle.duplicate() FileHandle! {
 	return msstd_fs_file_clone(self.native)
 }
 
 // Duplicates this handle for chunk reads; the stream closes its own descriptor
 // independently and shares the file position.
 fn FileHandle.reader() ReadStream[Bytes]! {
-	own := self.clone()?
+	own := self.duplicate()?
 	return ok(ReadStream[Bytes](FileSource(own)))
 }
 
 // Duplicates this handle for chunk writes, as `reader` does for reads; flushing the
 // stream syncs the file.
 fn FileHandle.writer() WriteStream[Bytes]! {
-	own := self.clone()?
+	own := self.duplicate()?
 	return ok(WriteStream[Bytes](FileSink(own)))
 }
 
@@ -455,12 +455,6 @@ fn move Directory.close() Void! {
 // Returns the path this cursor was opened with.
 fn Directory.path() String {
 	return msstd_fs_directory_path(self.native)
-}
-
-// Returns the next child in native directory order, or null after the last one.
-// The order is not sorted.
-fn Directory.read() DirectoryEntry?! {
-	return msstd_fs_directory_read(self.native)
 }
 
 // A directory is a stream source: `ReadStream[DirectoryEntry](open_directory(path)?)`
