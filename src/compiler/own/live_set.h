@@ -52,5 +52,7 @@ void ms_live_remove_prefix(MsLiveSet *set, uint64_t key, MsLivePath prefix);
  * counts for the whole binding but not for a place: overwriting `b.f` does not read what an earlier move
  * took from `b.f`. */
 MsNode ms_live_next_use(const MsLiveSet *set, uint64_t key, MsLivePath path);
+/* Whether the set holds a store to a field of the binding `key`. */
+bool ms_live_stored_later(const MsLiveSet *set, uint64_t key);
 
 #endif

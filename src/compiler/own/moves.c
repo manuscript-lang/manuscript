@@ -329,8 +329,9 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
                       !ms_binding_list_contains(&pass->borrowed, binding) && !ms_binding_list_contains(&pass->vars, binding) &&
                       !ms_binding_list_contains(&pass->varparams, binding) && owner_at_last_use(pass, root, false);
   const bool resource = ms_check_holds_resource(pass->program, ty);
-  if (leaves || (resource && !element && !ms_binding_list_contains(&pass->borrowed, binding))) {
-    return; /* a resource field leaves its owner's record; an element stays in its collection, a view's part with its owner */
+  const bool var_kept = (ms_binding_list_contains(&pass->vars, binding) || ms_binding_list_contains(&pass->varparams, binding)) && !owner_at_last_use(pass, root, true);
+  if (leaves || (resource && !element && !var_kept && !ms_binding_list_contains(&pass->borrowed, binding))) {
+    return; /* a resource field leaves its owner's record but a `var` read again; an element stays in its collection, a view's part with its owner */
   }
   const MsSpan place_span = place_text(pass, value);
   MsStrBuild text = ms_strbuild_new();
@@ -651,7 +652,7 @@ static bool owner_at_last_use(Moves *pass, const MsExpr *name, bool allow_var) {
                                                                : ref->kind == MS_REF_LOCAL &&
                                                                      (ms_binding_list_contains(&pass->owners, binding) ||
                                                                       (allow_var && ms_binding_list_contains(&pass->vars, binding))));
-  return owner && use != NULL && use->last;
+  return owner && use != NULL && use->last && !use->stored;
 }
 
 static bool mark_last_use(Moves *pass, const MsExpr *name) {
