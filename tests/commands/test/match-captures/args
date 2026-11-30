@@ -1,0 +1,7 @@
+test
+a_test.ms
+--list
+--match
+(alpha|beta) (one|two|three)
+--exclude
+(three|four)
