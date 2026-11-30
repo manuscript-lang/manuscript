@@ -846,7 +846,7 @@ static bool work_pending(void) {
   for (uint32_t other = 0; other < MS_MAX_ISOLATES; other++) {
     const bool own = other == self;
     if ((own || ms_isolate_live(other)) && ms_queue_length(other) != 0 &&
-      ms_queue_oldest(other, now) <= now - (own ? ms_workers_own_beat() : MS_WORKER_BEAT_NS)) {
+      ms_queue_due(other, now, own ? ms_workers_own_beat() : MS_WORKER_BEAT_NS)) {
       return true;
     }
   }

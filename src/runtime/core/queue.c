@@ -41,7 +41,9 @@ static Entry *entry_at(const Queue *queue, uint64_t sequence) {
 }
 
 static uint64_t id_of(const Entry *entry) { return atomic_load_explicit(&entry->id, memory_order_relaxed); }
-static uint64_t head_of(const Queue *queue) { return atomic_load_explicit(&queue->head, memory_order_relaxed); }
+/* Acquire pairs with the release in trim: the owner that sees a head past a taken slot also sees the thief's read of
+ * that slot finished, so its next push does not overwrite work the thief is still reading. */
+static uint64_t head_of(const Queue *queue) { return atomic_load_explicit(&queue->head, memory_order_acquire); }
 static uint64_t tail_of(const Queue *queue) { return atomic_load_explicit(&queue->tail, memory_order_acquire); }
 
 /* Moves `head` past the entries that were taken or removed. Under the lock. Answers the new head. */
@@ -50,7 +52,7 @@ static uint64_t trim(Queue *queue, uint64_t tail) {
   while (head < tail && id_of(entry_at(queue, head)) == 0) {
     head++;
   }
-  atomic_store_explicit(&queue->head, head, memory_order_relaxed);
+  atomic_store_explicit(&queue->head, head, memory_order_release);
   return head;
 }
 
@@ -148,6 +150,27 @@ bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_ns, uint64_t 
   }
   ms_spin_unlock(&queue->lock);
   return taken;
+}
+
+bool ms_queue_due(uint32_t isolate, int64_t now_ns, int64_t beat_ns) {
+  Queue *const queue = queue_of(isolate);
+  if (queue == NULL) {
+    return false;
+  }
+  bool due = false;
+  ms_spin_lock(&queue->lock);
+  const uint64_t tail = tail_of(queue);
+  const uint64_t head = trim(queue, tail);
+  for (uint64_t at = tail; !due && at > head; at--) {
+    const Entry *const entry = entry_at(queue, at - 1);
+    if (entry->at != NOT_SEEN) {
+      break; /* every look dates all it finds: the rest was seen */
+    }
+    due = id_of(entry) != 0;
+  }
+  due = due || (head < tail && entry_at(queue, head)->at <= now_ns - beat_ns);
+  ms_spin_unlock(&queue->lock);
+  return due;
 }
 
 size_t ms_queue_length(uint32_t isolate) {

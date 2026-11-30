@@ -39,8 +39,12 @@ struct MsServeWorker {
   MsServeConn *conns;
   size_t count;
   bool closing;
+  uint64_t closer; /* wait word of the task closing this worker while it parks, else 0 */
   MsServeIdle *idle; /* NULL when connections of this worker cannot be taken */
 };
+
+/* Wakes the task closing `worker` (if it parks) to look again: a connection ended or went idle. */
+void ms_serve_worker_notify(MsServeWorker *worker);
 
 /* How the answer to a request has progressed. The phases only move forward; UPGRADED and REJECTED end the HTTP
  * exchange (a WebSocket upgrade accepted or refused). */
@@ -158,6 +162,7 @@ struct MsH2Conn {
   _Atomic bool writer_parked; /* the writer waits with nothing to send (read by a thread that takes the connection) */
   bool handed;                /* a take moved the session to another thread: the writer ends without touching it */
   uint64_t out_token; /* the writer parks here until output is queued */
+  uint64_t settle;    /* wait word of the task winding the connection down while it parks, else 0 */
   MsH2Stream **streams;
   size_t count;
   size_t capacity;

@@ -21,6 +21,9 @@ MS_NODISCARD bool ms_queue_push(uint32_t isolate, uint64_t id, void *work, bool 
 /* Removes `id`, pushed with `sequence`, from `isolate`'s queue; true when it was there (it is the caller's to run),
  * false when a thief took it. Constant time: the sequence gives the entry's place. */
 MS_NODISCARD bool ms_queue_remove(uint32_t isolate, uint64_t id, uint64_t sequence);
+/* Whether a look at the queue now has something to act on: an entry no look has dated yet (its pusher may have seen
+ * nobody awake), or an oldest one that has waited out `beat_ns`. Dates nothing. */
+bool ms_queue_due(uint32_t isolate, int64_t now_ns, int64_t beat_ns);
 /* A look at `now_ns`: dates the entries no look has seen, then takes the oldest entry of `isolate` into `*id` and
  * `*work` if it was first seen `beat_ns` ago or earlier. A negative `beat_ns` takes the oldest whatever its age. */
 MS_NODISCARD bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_ns, uint64_t *id, void **work)

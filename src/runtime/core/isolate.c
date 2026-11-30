@@ -22,6 +22,8 @@ typedef struct Slot {
 static Slot slots[MS_MAX_ISOLATES];
 static _Atomic uint32_t live_count;
 static _Atomic uint32_t looking_count;
+/* The isolates counted in `looking_count`, one bit each: a wake for new work goes to one that is not looking. */
+static _Atomic uint64_t looking;
 /* One bit per isolate whose poller is (about to be) blocked and needs a wake: one word, so a start that finds
  * nobody asleep reads it once instead of visiting every slot. */
 static _Atomic uint64_t asleep;
@@ -48,6 +50,7 @@ uint32_t ms_isolate_register(MsWakeFn wake, void *argument) {
     slots[i].wake = wake;
     slots[i].wake_argument = argument;
     atomic_fetch_and(&asleep, ~(UINT64_C(1) << i));
+    atomic_fetch_and(&looking, ~(UINT64_C(1) << i));
     atomic_store(&slots[i].load, 0);
     atomic_store(&slots[i].nudged, 0);
     atomic_store(&slots[i].mail, NULL);
@@ -178,9 +181,9 @@ void ms_token_post_remote(uint64_t token, uint64_t value) {
   }
 }
 
-bool ms_isolate_wake_one(uint32_t except) {
-  const uint64_t self = except < MS_MAX_ISOLATES ? UINT64_C(1) << except : 0;
-  for (uint64_t left = atomic_load(&asleep) & ~self; left != 0; left &= left - 1) {
+/* Takes the lowest sleeping isolate in `candidates` out of `asleep` and wakes it. */
+static bool wake_lowest(uint64_t candidates) {
+  for (uint64_t left = candidates; left != 0; left &= left - 1) {
     const uint32_t i = (uint32_t)__builtin_ctzll(left);
     Slot *const slot = &slots[i];
     if (atomic_load(&slot->state) != SLOT_LIVE || slot->wake == NULL) {
@@ -196,13 +199,31 @@ bool ms_isolate_wake_one(uint32_t except) {
   return false;
 }
 
+bool ms_isolate_wake_one(uint32_t except) {
+  const uint64_t self = except < MS_MAX_ISOLATES ? UINT64_C(1) << except : 0;
+  const uint64_t sleeping = atomic_load(&asleep) & ~self;
+  /* An isolate resting in a timed look is marked asleep too (mail must wake it), but it is already looking for this
+   * work: a deep sleeper is the one that adds a thread to the search. */
+  return wake_lowest(sleeping & ~atomic_load(&looking)) || wake_lowest(sleeping);
+}
+
 bool ms_isolate_take_nudge(void) {
   return self_index < MS_MAX_ISOLATES && atomic_load_explicit(&slots[self_index].nudged, memory_order_relaxed) != 0 &&
          atomic_exchange(&slots[self_index].nudged, 0) != 0;
 }
 
-void ms_isolate_look_begin(void) { atomic_fetch_add(&looking_count, 1); }
+void ms_isolate_look_begin(void) {
+  if (self_index < MS_MAX_ISOLATES) {
+    atomic_fetch_or(&looking, UINT64_C(1) << self_index);
+  }
+  atomic_fetch_add(&looking_count, 1);
+}
 
-void ms_isolate_look_end(void) { atomic_fetch_sub(&looking_count, 1); }
+void ms_isolate_look_end(void) {
+  atomic_fetch_sub(&looking_count, 1);
+  if (self_index < MS_MAX_ISOLATES) {
+    atomic_fetch_and(&looking, ~(UINT64_C(1) << self_index));
+  }
+}
 
 bool ms_isolate_any_looking(void) { return atomic_load(&looking_count) != 0; }
