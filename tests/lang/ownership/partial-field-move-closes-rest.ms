@@ -2,7 +2,8 @@
 // conform: phase=run
 // A resource field moves out of a record the callee owns: the new owner closes it, and
 // the record closes the other fields (last declared first), on every path. A
-// destructured temporary closes the parts it does not bind.
+// destructured temporary closes the parts it does not bind. A record of plain resources
+// (nothing to drop) closes its other fields the same way, whether a parameter or a local.
 import stdout from "@std/io/io.ms"
 
 type Door {
@@ -16,6 +17,28 @@ fn move Door.close() Void! {
 type Room {
 	first Door
 	second Door
+}
+
+type Gate {
+	id Int
+}
+
+fn move Gate.close() Void! {
+	stdout().write(f"close g{self.id}\n").get()
+}
+
+type Yard {
+	front Gate
+	back Gate
+}
+
+fn pick(move y Yard) Gate {
+	return y.back
+}
+
+fn local() Gate {
+	y := Yard(Gate(3), Gate(4))
+	return y.front
 }
 
 fn both(move r Room) List[Door] {
@@ -42,6 +65,8 @@ fn main() Void {
 	_b := branch(Room(Door("b1"), Door("b2")), true)
 	_c := branch(Room(Door("c1"), Door("c2")), false)
 	temporary()
+	_d := pick(Yard(Gate(1), Gate(2)))
+	_e := local()
 }
 // expect-exit: 0
 // expect-stdout: close a1
@@ -50,5 +75,9 @@ fn main() Void {
 // expect-stdout: close c1
 // expect-stdout: close t2
 // expect-stdout: close t1
+// expect-stdout: close g1
+// expect-stdout: close g4
+// expect-stdout: close g3
+// expect-stdout: close g2
 // expect-stdout: close b1
 // expect-stdout: close a2
