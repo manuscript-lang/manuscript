@@ -23,12 +23,21 @@ typedef struct Feed {
 
 MS_LIST_DEFINE(FeedList, feed_list, Feed)
 
+/* The literal text of a plain (not f) string, which a writer may expect to interpolate. */
+typedef struct Plain {
+  MsSpan lit;
+  MsPos pos;
+} Plain;
+
+MS_LIST_DEFINE(PlainList, plain_list, Plain)
+
 typedef struct Unused {
   MsCheckProgram *program;
   uint32_t module;
   CandidateList candidates;
   OffsetMap by_offset; /* declaration offset -> candidate index */
   FeedList feeds;
+  PlainList plains;
 } Unused;
 
 static bool is_exempt(const Unused *pass, const MsBinding *binding) {
@@ -95,11 +104,45 @@ static void assign_name(void *context, const MsStmt *stmt, const MsBindingList *
   }
 }
 
+static void text(void *context, const MsExpr *expr, const MsBindingList *scope, const MsScopeSite *site) {
+  (void)scope;
+  (void)site;
+  Unused *pass = context;
+  const MsSpan source = pass->program->modules.ptr[pass->module].source;
+  if (expr->kind != MS_E_TEXT || expr->pos.offset >= source.len || source.ptr[expr->pos.offset] != '"') {
+    return;
+  }
+  for (uint32_t at = 0; at < expr->u.text.len; at++) {
+    plain_list_push(&pass->plains, (Plain){.lit = expr->u.text.ptr[at].lit, .pos = expr->pos});
+  }
+}
+
+/* The first plain string after the declaration whose text holds `{name}`, or NULL. */
+static const Plain *plain_mention(const Unused *pass, const Candidate *candidate) {
+  const MsSpan name = ms_names_span(pass->program->names, candidate->name);
+  for (size_t index = 0; index < pass->plains.len; index++) {
+    const Plain *plain = &pass->plains.ptr[index];
+    for (size_t at = 0; plain->pos.offset > candidate->pos.offset && at + name.len + 2 <= plain->lit.len; at++) {
+      if (plain->lit.ptr[at] == '{' && plain->lit.ptr[at + name.len + 1] == '}' &&
+          ms_span_equal(ms_span_of(plain->lit.ptr + at + 1, name.len), name)) {
+        return plain;
+      }
+    }
+  }
+  return NULL;
+}
+
 static void report(Unused *pass, const Candidate *candidate) {
+  const MsSpan name = ms_names_span(pass->program->names, candidate->name);
+  const Plain *plain = plain_mention(pass, candidate);
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_append_text(&text, "local binding ");
-  ms_strbuild_append(&text, ms_names_span(pass->program->names, candidate->name));
-  if (candidate->fed) {
+  ms_strbuild_append(&text, name);
+  if (plain != NULL) {
+    ms_strbuild_printf(&text, " is never read: the string on line %u writes {", plain->pos.line);
+    ms_strbuild_append(&text, name);
+    ms_strbuild_append_text(&text, "} as text, but only an f\"...\" string interpolates");
+  } else if (candidate->fed) {
     ms_strbuild_append_text(&text, " is never read: it is only read to compute its own next value, so nothing observes it; "
                                    "remove it, use it elsewhere, or name it with a leading '_' to ignore it");
   } else {
@@ -110,7 +153,7 @@ static void report(Unused *pass, const Candidate *candidate) {
 
 static void check_module(MsCheckProgram *program, uint32_t module) {
   Unused pass = {.program = program, .module = module};
-  const MsScopeVisitor visitor = {.context = &pass, .declared = declared, .name = read_name, .assign = assign_name};
+  const MsScopeVisitor visitor = {.context = &pass, .declared = declared, .expr = text, .name = read_name, .assign = assign_name};
   ms_scope_walk_module(program->modules.ptr[module].tree, &visitor, program->names);
   for (size_t index = 0; index < pass.candidates.len; index++) {
     if (pass.candidates.ptr[index].reads == 0) {
@@ -120,6 +163,7 @@ static void check_module(MsCheckProgram *program, uint32_t module) {
   candidate_list_free(&pass.candidates);
   offset_map_free(&pass.by_offset);
   feed_list_free(&pass.feeds);
+  plain_list_free(&pass.plains);
 }
 
 void ms_own_unused(MsCheckProgram *program) {
