@@ -434,7 +434,7 @@ static bool call_borrows_place(Moves *pass, const MsExpr *value, bool consume_la
  * read afterwards. The lowering moves it only where the consumer takes ownership. */
 static void note_last_field(Moves *pass, const MsExpr *expr) {
   if (expr->u.member.left->kind == MS_E_NAME && expr->id < pass->facts->node_count) {
-    pass->facts->last[expr->id] = owner_at_last_use(pass, expr->u.member.left, false);
+    pass->facts->last[expr->id] = owner_at_last_use(pass, expr->u.member.left, true);
   }
 }
 
