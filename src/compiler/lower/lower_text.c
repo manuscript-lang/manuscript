@@ -103,6 +103,23 @@ MirValue fn_value_text(LowerFn *fn, MirValue value, MirTy ty) {
     const MirImm method = {.tag = MI_METHOD, .a = data->id, .b = fn->cx->module->ifaces.ptr[data->id].nmethods - 1};
     return fn_emit(fn, MOP_CallMethod, &value, 1, method, MIR_STR);
   }
+  /* A scalar is written by its own runtime function: the shape walker would build the text three times over. A
+   * narrow integer widens to an Int first, as its text is the same. */
+  const bool narrow = ty == MIR_INT8 || ty == MIR_INT16 || ty == MIR_INT32 || ty == MIR_UINT8 || ty == MIR_UINT16 ||
+                      ty == MIR_UINT32;
+  const char *scalar = ty == MIR_FLOAT ? "msrt_float_to_string"
+                       : ty == MIR_FLOAT32 ? "msrt_float32_to_string"
+                       : ty == MIR_BOOL    ? "msrt_bool_to_string"
+                       : ty == MIR_UINT64  ? "msrt_uint_to_string"
+                       : narrow            ? "msrt_int_to_string"
+                                           : NULL;
+  if (scalar != NULL) {
+    MirValue operand = value;
+    if (ty == MIR_FLOAT32 || narrow) {
+      operand = fn_emit(fn, MOP_Conv, &value, 1, (MirImm){0}, narrow ? MIR_INT : MIR_FLOAT);
+    }
+    return fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text(scalar)), &operand, 1, MIR_STR);
+  }
   return value_shown(fn, value, ty, "msstd_value_text");
 }
 
