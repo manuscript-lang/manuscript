@@ -63,7 +63,7 @@ static bool load_std_module(MsCheckProgram *program, MsSpan path, uint32_t *out)
 }
 
 /* The modules whose types every module sees without an import. */
-static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/string.ms", "@std/collections/collections.ms", "@std/intrinsics.ms", "@std/collections/ordering.ms"};
+static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms", "@std/intrinsics.ms", "@std/collections/ordering.ms"};
 
 /* Whether a module of the program declares a `test` or `bench` block: the test entry then needs the runner. */
 static bool has_tests(const MsCheckProgram *program) {
@@ -140,6 +140,10 @@ void ms_check_load_std(MsCheckProgram *program) {
       if (ms_check_std_path(tree->imports[index].path, &name)) {
         (void)load_std_module(program, tree->imports[index].path, &loaded);
       }
+    }
+    if (module + 1 == program->modules.len) {
+      uint32_t loaded = 0;
+      (void)load_std_module(program, ms_span_of_text("@std/string.ms"), &loaded);
     }
   }
 }
