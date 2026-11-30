@@ -114,8 +114,9 @@ bool ms_checked_input_load(MsArena *arena, MsCheckedInput *checked, MsSpan filen
 
 bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan filename, MsInputTarget target,
                                 const MsLoadOptions *extra) {
-  if (checked->std_cache != NULL) {
-    ms_names_init_over(&checked->names, ms_std_cache_names(checked->std_cache));
+  const struct MsStdCache *cache = checked->all_std ? NULL : checked->std_cache;
+  if (cache != NULL) {
+    ms_names_init_over(&checked->names, ms_std_cache_names(cache));
   } else {
     ms_names_init(&checked->names);
   }
@@ -131,7 +132,12 @@ bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan 
   if (checked->findings.len > 0 && !(extra->recover && graph->count > 0)) {
     return false;
   }
-  ms_check_graph_cached(&checked->program, &checked->names, graph, checked->std_cache);
+  const MsCheckOptions check_options = {
+      .lazy_std = !checked->all_std && !checked->eager_std,
+      .all_std = checked->all_std,
+      .cache = cache,
+  };
+  ms_check_graph_with(&checked->program, &checked->names, graph, &check_options);
   ms_own_check(&checked->program);
   checked->checked = true;
   finding_add_check(&checked->program, &checked->names, &checked->findings);

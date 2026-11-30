@@ -1,8 +1,8 @@
 # Compiler backend decoupling and pipeline unification
 
-* Status: **Approved** (2026-11-29, checked at `70c8647e`; skeptical review rejected `compiler/mir_prep`, moving `package_*` into `compiler/project`, and a combined `src/driver` layer — applied all findings into the two-stage design below)
+* Status: **Implemented** (2026-11-29, checked at `70c8647e`; skeptical review rejected `compiler/mir_prep`, moving `package_*` into `compiler/project`, and a combined `src/driver` layer — applied all findings into the two-stage design below)
 * Authors: Antigravity
-* Implementation: PR 1 (`arch/backend-layer-cleanup`), PR 2 (`arch/unify-compiler-pipelines`)
+* Implementation: #7419 (`arch/backend-layer-cleanup`), `arch/unify-compiler-pipelines`
 * Direction: Keep the C compiler for the next few releases while removing real cross-layer leaks and duplicated pipelines (`src/layers.txt`) without adding unnecessary layers or touching `compiler/own` / `src/runtime/std` before self-hosting (owner direction, 2026-11-29).
 
 ## Summary

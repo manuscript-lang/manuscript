@@ -254,10 +254,18 @@ void ms_check_bind_imports(MsCheckProgram *program, uint32_t module);
 
 
 
+/* Options controlling how bundled standard modules are loaded and checked during ms_check_graph_with. */
+typedef struct MsCheckOptions {
+  bool lazy_std;                  /* defer checking bundled standard bodies not reached by user code */
+  bool all_std;                   /* eagerly check every bundled standard module */
+  const struct MsStdCache *cache; /* reuse parsed standard modules; names must be layered over cache's names */
+} MsCheckOptions;
+
 /* The entry point of the checker: checks every module of `graph` in order and leaves the diagnostics in
  * `program` (resolution and type phases, in the order the oracle reports them). `graph` and `names` must
- * outlive `program`. Passes are added as they land; a program is accepted only when `program->diagnostics`
- * is empty. */
+ * outlive `program`. A program is accepted only when `program->diagnostics` is empty. */
+void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph *graph,
+                         const MsCheckOptions *options);
 void ms_check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *graph);
 /* The same reusing `cache`'s parsed standard modules (`names` must be layered over the cache's names), with the
  * bodies of bundled standard functions nothing in the program reaches left unchecked (lazy_std.c). */

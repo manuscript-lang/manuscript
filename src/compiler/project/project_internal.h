@@ -9,9 +9,6 @@
 /* The absolute, cleaned spelling of `target`; false, with `error` set, when the working directory is unknown. */
 MS_NODISCARD bool ms_project_absolute_path(MsArena *arena, MsSpan target, MsSpan *absolute, MsProjectError *error);
 
-/* `text` in double quotes with the escapes of Rust's `{:?}`. */
-MsSpan ms_project_quote(MsArena *arena, MsSpan text);
-
 void ms_project_error_message(MsProjectError *error, MsSpan message);
 void ms_project_error_path(MsProjectError *error, const char *op, MsSpan path, int os_error);
 
