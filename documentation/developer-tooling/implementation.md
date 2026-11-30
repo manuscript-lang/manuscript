@@ -62,7 +62,7 @@ git diff --no-renames > change.patch
 ms map ms.toml --format html --diff change.patch -o review.html
 ```
 
-These commands write `change.patch` and `review.html` without terminal output. Boxes take the colour of their most serious change, and the "Look here first" list has a tick per change and a reviewed count, kept in that browser. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the call order view is static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](testing.md) to check its outcomes.
+These commands write `change.patch` and `review.html` without terminal output. Boxes take the colour of their most serious change, and the "Look here first" list has a tick per change and a reviewed count, kept in that browser. <kbd>J</kbd> and <kbd>K</kbd> move between changes and <kbd>X</kbd> marks one reviewed. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the call order view is static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](testing.md) to check its outcomes.
 
 ## Source inspection
 
@@ -141,7 +141,7 @@ Entities match by file, kind, and name, so formatting and in-file moves are not 
 | `RESOURCE` | resources | Different number of resource scopes |
 | `INTERNAL` | lower risk | Body changed without affecting any tier, or an effect the function caused itself is no longer reached ("Can no longer print.") |
 
-Text and HTML reports open with an "In short:" line counting contract changes, functions that can now fail, and functions that can now cause each new effect.
+A change whose only difference is a new effect that enters through another changed function is listed under that function ("Its callers gain it too: grade (4), …"), keeping its number for `--explain`. Text and HTML reports open with an "In short:" line counting contract changes, functions that can now fail, and functions that can now cause each new effect.
 
 Reach is the number of entities that transitively call the changed one; the score is the sum of the listed terms. Only newly reached declared effects rank.
 

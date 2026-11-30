@@ -4,15 +4,12 @@ In short: 2 functions can now print.
 
 Look here first
 
-  1. parse_total  (new effect)  src/shapes.ms:20
-     Can now print (std.console.write) through perimeter.
-     2 functions call it, directly or through other calls.
-
-  2. perimeter  (new effect)  src/shapes.ms:28
+  1. perimeter  (new effect)  src/shapes.ms:28
      New.
      Can now print (std.console.write) by calling core.print.
      3 functions call it, directly or through other calls.
+     Its callers gain it too: parse_total (2).
 
 Static analysis of checked source; tests were not run. Add --explain <n> for the evidence and callers behind change n.
 
-digest sha256:2b2a6557b28616d40e0d207fe4ed835c350d09a7ab60d0e3929288386da51106
+digest sha256:453316a3d899edf1e0b52bcdb8e31f25fc73f345f3f54d44cc1f03698cda4eed

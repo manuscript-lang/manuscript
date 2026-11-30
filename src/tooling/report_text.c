@@ -240,7 +240,7 @@ static void said_line(MsArena *arena, MsStrBuild *out, bool markdown, MsSpan sai
   }
 }
 
-static void finding_block(MsArena *arena, MsStrBuild *out, bool markdown, const MsFinding *f, size_t number) {
+static void finding_block(MsArena *arena, MsStrBuild *out, bool markdown, const MsFinding *f, size_t number, MsSpan followers) {
   if (markdown) {
     ms_strbuild_append(out, number > 0 ? ms_message_format(arena, "\n### %z. `%S` (%s)\n\n%S\n\n", number, f->entity, tier_words(f->tier), f->location)
                                        : ms_message_format(arena, "\n### `%S`\n\n%S\n\n", f->entity, f->location));
@@ -254,11 +254,13 @@ static void finding_block(MsArena *arena, MsStrBuild *out, bool markdown, const 
   if (f->reach > 0) {
     said_line(arena, out, markdown,
               ms_message_format(arena, "%S it, directly or through other calls.", counted(arena, f->reach, "function calls", "functions call")));
+  }  if (followers.len > 0) {
+    said_line(arena, out, markdown, ms_message_format(arena, "Its callers gain it too: %S.", followers));
   }
 }
 
 void ms_report_finding_text(MsArena *arena, MsStrBuild *out, const MsFinding *f, size_t number) {
-  finding_block(arena, out, false, f, number);
+  finding_block(arena, out, false, f, number, (MsSpan){0});
 }
 
 static void more_line(MsArena *arena, MsStrBuild *out, bool markdown, size_t more) {
@@ -306,17 +308,32 @@ static void diff_text(MsArena *arena, const MsReport *report, bool markdown, MsS
   }
   if (attention > 0) {
     heading(arena, out, markdown, ms_span_of_text("Look here first"));
+    /* numbers count every change, so --explain <n> still finds a change listed under its cause */
+    size_t *numbers = MS_ARENA_NEW_ARRAY(arena, size_t, report->findings.len + 1);
     size_t number = 0;
     for (size_t i = 0; i < report->findings.len; i++) {
+      numbers[i] = is_internal(&report->findings.ptr[i]) ? 0 : ++number;
+    }
+    size_t blocks = 0;
+    size_t hidden = 0;
+    for (size_t i = 0; i < report->findings.len; i++) {
       const MsFinding *f = &report->findings.ptr[i];
-      if (is_internal(f)) {
+      if (is_internal(f) || ms_review_cause(&report->findings, i) != SIZE_MAX) {
         continue;
       }
-      if (++number <= SHOWN || report->options.all) {
-        finding_block(arena, out, markdown, f, number);
+      MsSpans followers = {0};
+      for (size_t j = 0; j < report->findings.len; j++) {
+        if (ms_review_cause(&report->findings, j) == i) {
+          ms_spans_push(arena, &followers, ms_message_format(arena, "%S (%z)", report->findings.ptr[j].entity, numbers[j]));
+        }
+      }
+      if (++blocks <= SHOWN || report->options.all) {
+        finding_block(arena, out, markdown, f, numbers[i], ms_spans_joined(arena, &followers, ", "));
+      } else {
+        hidden += 1 + followers.len;
       }
     }
-    more_line(arena, out, markdown, report->options.all || attention <= SHOWN ? 0 : attention - SHOWN);
+    more_line(arena, out, markdown, hidden);
   }
   if (internal > 0) {
     heading(arena, out, markdown, ms_span_of_text("Lower risk: nothing new for callers or the outside world"));
@@ -324,7 +341,7 @@ static void diff_text(MsArena *arena, const MsReport *report, bool markdown, MsS
     for (size_t i = 0; i < report->findings.len; i++) {
       const MsFinding *f = &report->findings.ptr[i];
       if (is_internal(f) && (++shown <= SHOWN || report->options.all)) {
-        finding_block(arena, out, markdown, f, 0);
+        finding_block(arena, out, markdown, f, 0, (MsSpan){0});
       }
     }
     more_line(arena, out, markdown, report->options.all || internal <= SHOWN ? 0 : internal - SHOWN);

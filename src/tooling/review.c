@@ -248,6 +248,54 @@ static bool classify(MsArena *arena, MsSpan key, const MsFact *h, const MsFact *
   return scored;
 }
 
+static bool gains_effect(const MsFinding *f) {
+  for (size_t i = 0; i < f->changes.len; i++) {
+    if (ms_span_starts_with_text(f->changes.ptr[i], "reaches: + ")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Whether `name` is one step after the first in an evidence path `path: a -> b -> lib`. */
+static bool path_passes(MsSpan path, MsSpan name) {
+  size_t at = 0;
+  const MsSpan sep = ms_span_of_text(" -> ");
+  bool first = true;
+  while (path.len > 0) {
+    size_t end = path.len;
+    const bool more = ms_span_find(path, sep, &end);
+    if (!first && ms_span_equal(ms_span_of(path.ptr, end), name)) {
+      return true;
+    }
+    first = false;
+    at = more ? end + sep.len : path.len;
+    path = ms_span_of(path.ptr + at, path.len - at);
+  }
+  return false;
+}
+
+size_t ms_review_cause(const MsFindings *findings, size_t i) {
+  const MsFinding *f = &findings->ptr[i];
+  if (!ms_span_is_text(f->tier, "EFFECT+") || f->changes.len != 1 || !gains_effect(f) || f->evidence.len == 0) {
+    return SIZE_MAX;
+  }
+  const MsSpan path = f->evidence.ptr[0];
+  size_t cause = SIZE_MAX;
+  size_t cause_at = 0;
+  for (size_t j = 0; j < findings->len; j++) {
+    const MsFinding *g = &findings->ptr[j];
+    size_t at = 0;
+    if (j == i || !gains_effect(g) || !path_passes(path, g->entity) ||
+        !ms_span_find(path, g->entity, &at) || (cause != SIZE_MAX && at <= cause_at)) {
+      continue;
+    }
+    cause = j; /* the changed function nearest where the effect enters */
+    cause_at = at;
+  }
+  return cause != SIZE_MAX && ms_review_cause(findings, cause) == SIZE_MAX ? cause : SIZE_MAX;
+}
+
 /* The number of distinct project entities that transitively call `key`. */
 static size_t reach_count(const MsFactModel *head, MsSpan key) {
   MsArena scratch = ms_arena_new();
@@ -372,5 +420,26 @@ MsFindings ms_compare_facts(MsArena *arena, const MsFactModel *base, const MsFac
     }
   }
   ms_sort((uint8_t *)findings.ptr, findings.len, sizeof(MsFinding), compare_findings, NULL);
-  return findings;
+  /* a cause takes the place of its highest-ranked follower, and its followers come right after it, so numbers read in order */
+  size_t *cause = MS_ARENA_NEW_ARRAY(arena, size_t, findings.len + 1);
+  bool *placed = MS_ARENA_NEW_ARRAY(arena, bool, findings.len + 1);
+  for (size_t i = 0; i < findings.len; i++) {
+    cause[i] = ms_review_cause(&findings, i);
+  }
+  MsFindings grouped = {0};
+  for (size_t i = 0; i < findings.len; i++) {
+    const size_t root = cause[i] == SIZE_MAX ? i : cause[i];
+    if (placed[root]) {
+      continue;
+    }
+    placed[root] = true;
+    ms_findings_push(arena, &grouped, findings.ptr[root]);
+    for (size_t j = 0; j < findings.len; j++) {
+      if (cause[j] == root && !placed[j]) {
+        placed[j] = true;
+        ms_findings_push(arena, &grouped, findings.ptr[j]);
+      }
+    }
+  }
+  return grouped;
 }

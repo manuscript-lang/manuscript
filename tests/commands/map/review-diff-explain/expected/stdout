@@ -1,13 +1,13 @@
-  1. parse_total  (new effect)  src/shapes.ms:20
-     Can now print (std.console.write) through perimeter.
-     2 functions call it, directly or through other calls.
+  1. perimeter  (new effect)  src/shapes.ms:28
+     New.
+     Can now print (std.console.write) by calling core.print.
+     3 functions call it, directly or through other calls.
 
 WHY IT RANKS HERE
-  score 13: effect_reach +6, reach(2) +4, exported +3
+  score 11: added +1, effect_reach +6, reach(3) +4
 
 CALLED BY
-  main  src/main.ms:7
-  main total  src/main.ms:13
+  parse_total  src/shapes.ms:20
 
 NEXT
-  ms map <project> --view flow --entity 'src/shapes.ms#fn#parse_total' --diff <diff>
+  ms map <project> --view flow --entity 'src/shapes.ms#fn#perimeter' --diff <diff>

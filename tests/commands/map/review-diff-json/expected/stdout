@@ -31,20 +31,20 @@
         [
           "1",
           "EFFECT+",
-          "parse_total",
-          "reaches: + std.console.write",
-          "2",
-          "src/shapes.ms:20",
-          "13"
-        ],
-        [
-          "2",
-          "EFFECT+",
           "perimeter",
           "added; reaches: + std.console.write",
           "3",
           "src/shapes.ms:28",
           "11"
+        ],
+        [
+          "2",
+          "EFFECT+",
+          "parse_total",
+          "reaches: + std.console.write",
+          "2",
+          "src/shapes.ms:20",
+          "13"
         ]
       ]
     },
@@ -57,19 +57,19 @@
       "rows": [
         [
           "1",
-          "path: parse_total -\u003e perimeter -\u003e core.print | score: effect_reach +6, reach(2) +4, exported +3"
+          "path: perimeter -\u003e core.print | score: added +1, effect_reach +6, reach(3) +4"
         ],
         [
           "2",
-          "path: perimeter -\u003e core.print | score: added +1, effect_reach +6, reach(3) +4"
+          "path: parse_total -\u003e perimeter -\u003e core.print | score: effect_reach +6, reach(2) +4, exported +3"
         ]
       ]
     },
     {
       "title": "EFFECTS",
       "lines": [
-        "parse_total reaches: + std.console.write",
-        "perimeter reaches: + std.console.write"
+        "perimeter reaches: + std.console.write",
+        "parse_total reaches: + std.console.write"
       ]
     },
     {
@@ -95,26 +95,6 @@
   ],
   "findings": [
     {
-      "id": "src/shapes.ms#fn#parse_total",
-      "tier": "EFFECT+",
-      "entity": "parse_total",
-      "where": "src/shapes.ms:20",
-      "changes": [
-        "reaches: + std.console.write"
-      ],
-      "reach": 2,
-      "score": 13,
-      "terms": [
-        "effect_reach +6",
-        "reach(2) +4",
-        "exported +3"
-      ],
-      "evidence": [
-        "path: parse_total -\u003e perimeter -\u003e core.print"
-      ],
-      "number": 1
-    },
-    {
       "id": "src/shapes.ms#fn#perimeter",
       "tier": "EFFECT+",
       "entity": "perimeter",
@@ -133,8 +113,28 @@
       "evidence": [
         "path: perimeter -\u003e core.print"
       ],
+      "number": 1
+    },
+    {
+      "id": "src/shapes.ms#fn#parse_total",
+      "tier": "EFFECT+",
+      "entity": "parse_total",
+      "where": "src/shapes.ms:20",
+      "changes": [
+        "reaches: + std.console.write"
+      ],
+      "reach": 2,
+      "score": 13,
+      "terms": [
+        "effect_reach +6",
+        "reach(2) +4",
+        "exported +3"
+      ],
+      "evidence": [
+        "path: parse_total -\u003e perimeter -\u003e core.print"
+      ],
       "number": 2
     }
   ],
-  "digest": "sha256:2b2a6557b28616d40e0d207fe4ed835c350d09a7ab60d0e3929288386da51106"
+  "digest": "sha256:453316a3d899edf1e0b52bcdb8e31f25fc73f345f3f54d44cc1f03698cda4eed"
 }
