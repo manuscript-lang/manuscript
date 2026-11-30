@@ -839,9 +839,12 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   /* `none` and a case name build a fresh value; only a binding, a parameter or a constant names storage. */
   const bool names_storage = name_ref != NULL && (name_ref->kind == MS_REF_LOCAL || name_ref->kind == MS_REF_PARAM ||
                                                   name_ref->kind == MS_REF_CONSTANT);
-  /* `Color.Red` names a case, which builds a fresh value; a field read names storage. */
+  /* `Color.Red` and bound method values build fresh values; a field read names storage. */
   const MsRef *member_ref = expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
-  const bool place = names_storage || (expr->kind == MS_E_MEMBER && (member_ref == NULL || member_ref->kind != MS_REF_CASE));
+  const bool member_builds = member_ref != NULL &&
+                             (member_ref->kind == MS_REF_CASE || member_ref->kind == MS_REF_METHOD ||
+                              member_ref->kind == MS_REF_NATIVE || member_ref->kind == MS_REF_OPERATION);
+  const bool place = names_storage || (expr->kind == MS_E_MEMBER && !member_builds);
   if (want != LW_MOVE || !place || value == MIR_NONE || !mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
     /* A resource with nothing to drop still leaves its field when a bind takes it: the refill must not close it again. */
     if (want == LW_MOVE && place && value != MIR_NONE && expr->kind == MS_E_MEMBER && fn->moving_field == expr &&

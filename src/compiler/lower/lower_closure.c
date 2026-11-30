@@ -573,6 +573,9 @@ static MirValue fn_closure_owns(LowerFn *fn, const MsExpr *written, MirValue rec
     } else if (ref != NULL && ref->kind == MS_REF_LOCAL && fn_owned_local(fn, written, &owned_var) &&
                fn->b.vars.ptr[owned_var].mode == MM_MOVE) {
       fn_scope_var_released(fn, owned_var, true); /* an owning binding the maker does not use again goes to the closure */
+    } else if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars &&
+               fn->local_owns != NULL && fn->local_owns[ref->local] == 1) {
+      (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &receiver, 1, (MirImm){0}, MIR_NONE);
     } else {
       return fn_implicit_clone(fn, receiver, true);
     }

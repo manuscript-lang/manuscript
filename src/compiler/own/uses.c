@@ -317,6 +317,30 @@ static void visit_call(Uses *pass, const MsExpr *call) {
   }
 }
 
+static bool receiver_holds_memory(Uses *pass, MsTy ty, uint32_t depth) {
+  if (ty == MS_TY_NONE || ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
+    return false;
+  }
+  const MsTyKind kind = ms_ty_kind(&pass->program->types, ty);
+  const MsDef *def = kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE ? ms_check_def_of(pass->program, ty) : NULL;
+  if (def == NULL || depth > 8 || (kind == MS_TY_TYPE && ms_ty_builtin(&pass->program->types, ty) != MS_BUILTIN_NONE)) {
+    return true;
+  }
+  for (uint32_t i = 0; i < def->fields.len; i++) {
+    if (receiver_holds_memory(pass, ms_check_part_type(pass->program, ty, def, def->fields.ptr[i].ty), depth + 1)) {
+      return true;
+    }
+  }
+  for (uint32_t i = 0; i < def->cases.len; i++) {
+    for (uint32_t at = 0; at < def->cases.ptr[i].fields.len; at++) {
+      if (receiver_holds_memory(pass, ms_check_part_type(pass->program, ty, def, def->cases.ptr[i].fields.ptr[at].ty), depth + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 static void visit_expr(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
   switch ((MsExprKind)expr->kind) {
@@ -340,12 +364,21 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       mark_move(pass, expr->u.match.arms.ptr[arm]->value);
     }
     return;
+  case MS_E_MEMBER: {
+    const MsRef *ref = ms_facts_ref(pass->facts, expr->id);
+    const MsTy rty = ms_facts_type(pass->facts, expr->u.member.left->id);
+    if (ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION) &&
+        ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE &&
+        (ms_check_holds_resource(pass->program, rty) || receiver_holds_memory(pass, rty, 0))) {
+      mark_move(pass, expr->u.member.left);
+    }
+    return;
+  }
   case MS_E_NAME:
   case MS_E_NUMBER:
   case MS_E_BOOL:
   case MS_E_VOID:
   case MS_E_TEXT:
-  case MS_E_MEMBER:
   case MS_E_APPLY:
   case MS_E_INDEX:
   case MS_E_PROBE:
@@ -711,7 +744,7 @@ static void note_changed_input(void *ctx, const MsExpr *expr) {
     return;
   }
   bool changed = false;
-  if (expr->kind == MS_E_LAMBDA) {
+  if (expr->kind == MS_E_LAMBDA || expr->kind == MS_E_MEMBER) {
     const SeenModule *mine = &seen->modules[pass->module];
     changed = expr->id < mine->count && mine->uses[expr->id] != pass->facts->uses[expr->id];
   } else if (expr->kind == MS_E_CALL) {
