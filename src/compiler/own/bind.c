@@ -76,7 +76,9 @@ static void scan_expr(void *context, const MsExpr *expr) {
     }
   } else if (expr->kind == MS_E_MATCH) {
     for (uint32_t index = 0; index < expr->u.match.arms.len; index++) {
-      note_node(scan, expr->u.match.arms.ptr[index]->id);
+      for (uint32_t at = 0; at < expr->u.match.arms.ptr[index]->bindings.len; at++) {
+        note_node(scan, expr->u.match.arms.ptr[index]->bindings.ptr[at].id);
+      }
     }
   } else if (expr->kind == MS_E_NAME) {
     uint32_t binding = 0;

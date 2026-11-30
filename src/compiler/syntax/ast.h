@@ -134,6 +134,7 @@ typedef struct MsMapEntry {
 typedef struct MsArmBinding {
   MsName name;
   MsPos pos;
+  uint32_t id; /* the binding's own node: each payload name is a binding of its own */
 } MsArmBinding;
 
 typedef struct MsArm {
