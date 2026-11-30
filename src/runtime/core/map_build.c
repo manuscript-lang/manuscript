@@ -80,10 +80,9 @@ int64_t msrt_map_fill_strings(MsMap *m, const MsTypeDesc *vd, MsString *keys, ui
   ms_map_reserve(m, &ms_desc_string, vd, (size_t)n);
   for (int64_t i = 0; i < n; i++) {
     uint8_t *key = (uint8_t *)&keys[i];
-    if (ms_map_has(m, &ms_desc_string, vd, key)) {
+    if (!ms_map_insert_if_absent(m, &ms_desc_string, vd, key, vals + i * stride)) {
       return i;
     }
-    ms_map_insert(m, &ms_desc_string, vd, key, vals + i * stride);
   }
   return -1;
 }

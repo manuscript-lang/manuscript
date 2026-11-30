@@ -202,6 +202,23 @@ void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, u
   ms_table_publish(map, probe.hash);
 }
 
+bool ms_map_insert_if_absent(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot,
+                             uint8_t *value_slot) {
+  const MsMapLayout layout = ms_map_layout(key, value);
+  const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);
+  if (is_unwinding() || probe.entry != MS_MAP_NO_ENTRY) {
+    return false;
+  }
+  uint8_t *entry = ms_table_next_entry(map, &layout);
+  ms_store64(entry, probe.hash);
+  ms_copy_slot(entry + layout.key_offset, key_slot, layout.key_size);
+  if (value != NULL) {
+    ms_copy_slot(entry + layout.value_offset, value_slot, layout.value_size);
+  }
+  ms_table_publish(map, probe.hash);
+  return true;
+}
+
 bool ms_map_remove(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, const uint8_t *key_slot) {
   if (map->len == 0) {
     return false;

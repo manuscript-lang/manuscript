@@ -25,11 +25,9 @@ void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) {
 /* `add(move value)`: the set takes the value, or drops it when an equal one is already present. */
 void msrt_set_add(MsMap *m, const MsTypeDesc *kd, uint8_t *key) {
   kd = ms_map_key_desc(m, kd);
-  if (ms_map_has(m, kd, NULL, key) || ms_unwinding()) {
+  if (!ms_map_insert_if_absent(m, kd, NULL, key, NULL)) {
     ms_slot_drop(kd, key);
-    return;
   }
-  ms_map_insert(m, kd, NULL, key, NULL);
 }
 
 int64_t msrt_set_length(const MsMap *m) {
