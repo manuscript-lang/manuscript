@@ -328,9 +328,9 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
     fn->vars[local] = alias_of + 1;
     return !fn->failed;
   }
-  /* A record whose fields leave keeps the rest in a variable, released where the record was declared. */
-  const bool fields_leave = !stmt->u.bind.is_mutable && (fresh || (!borrow && !mir_needs_drop(fn->cx->module, ty))) && fn_leaves_fields(fn, local, ty);
-  if (reads_var && !stmt->u.bind.is_mutable && fn_leaves_fields(fn, local, ty) && fn->vars[local] == 0) {
+  const bool owns_fields = fn_leaves_fields(fn, local, ty) && fn_owns_fields(fn, ty, ms_facts_type(fn->facts, pattern->id)); /* a record whose fields leave keeps the rest in a variable */
+  const bool fields_leave = !stmt->u.bind.is_mutable && (fresh || (!borrow && !mir_needs_drop(fn->cx->module, ty))) && owns_fields;
+  if (reads_var && !stmt->u.bind.is_mutable && owns_fields && fn->vars[local] == 0) {
     fn->vars[local] = read + 1; /* `moved := record` is the same owner under another name */
     return !fn->failed;
   }

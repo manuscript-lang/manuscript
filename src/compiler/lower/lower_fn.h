@@ -258,8 +258,14 @@ bool fn_descriptor_argument(LowerFn *fn, uint8_t kind, const MirValue *args, uin
 /* The field `expr` (field number `index`) of an owned variable (`name.field`) or of one of its fields (`name.field.part`)
  * leaves it: records the move; false when the record is not an owned variable. */
 bool fn_move_field(LowerFn *fn, const MsExpr *expr, uint32_t index);
+/* Whether the name is a scope variable that keeps a mask of the fields it handed on. */
+bool fn_scope_var_masked(LowerFn *fn, const MsExpr *name);
 /* Whether the body hands fields of the record local `local` (of MIR type `ty`) on, so a variable owns it. */
 bool fn_leaves_fields(const LowerFn *fn, uint32_t local, MirTy ty);
+/* `ty` when it is a record, the record of an Optional record, or MIR_VOID. */
+MirTy fn_record_ty(const LowerFn *fn, MirTy ty);
+/* Whether a value of `ty` keeps a mask of the fields it hands on: a record, or an Optional record holding a resource. */
+bool fn_owns_fields(const LowerFn *fn, MirTy ty, MsTy checked);
 bool fn_take_field(LowerFn *fn, const MsExpr *place, MirValue *record, MirValue *field);
 bool fn_put_field(LowerFn *fn, const MsExpr *place, MirValue record, MirValue field);
 bool fn_put_field_chain(LowerFn *fn, const MsExpr *place, MirValue record, MirValue field, MirValue *updated_record, bool store);

@@ -78,16 +78,40 @@ static void settle_moved_vars(LowerFn *fn, uint32_t scope, uint32_t closes_seq, 
     if (entry->scope != scope || entry->released || entry->pinned != MIR_NONE || (entry->moved == 0 && !entry->leaves)) {
       continue;
     }
-    const MirValue value = mir_b_use_var(&fn->b, entry->var);
+    MirValue value = mir_b_use_var(&fn->b, entry->var);
+    MsTy checked = entry->checked;
+    MirBlock join = 0;
+    if (mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value))->kind == MK_OPT) { /* an Optional record settles its record, if any */
+      const MirValue some = mir_b_emit(&fn->b, MOP_OptIsSome, &value, 1, (MirImm){0}, MIR_BOOL);
+      const MirBlock present = mir_b_new_block(&fn->b), absent = mir_b_new_block(&fn->b);
+      join = mir_b_new_block(&fn->b);
+      mir_b_br_if(&fn->b, some, present, NULL, 0, absent, NULL, 0);
+      mir_b_seal_block(&fn->b, absent);
+      mir_b_switch_to(&fn->b, absent);
+      if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
+        (void)mir_b_emit(&fn->b, MOP_Drop, &value, 1, (MirImm){0}, MIR_NONE); /* nothing is in it, but the value is released */
+      }
+      mir_b_br(&fn->b, join, NULL, 0);
+      mir_b_seal_block(&fn->b, present);
+      mir_b_switch_to(&fn->b, present);
+      value = mir_b_emit(&fn->b, MOP_OptUnbox, &value, 1, (MirImm){0}, fn_record_ty(fn, mir_b_ty(&fn->b, value)));
+      MsTyTable *types = &fn->cx->program->types;
+      checked = checked != MS_TY_NONE && ms_ty_is(types, checked, MS_BUILTIN_Optional) ? ms_ty_args(types, checked)[0] : checked;
+    }
     uint32_t handled = entry->moved;
-    if (entry->has_mask && entry->checked != MS_TY_NONE) {
+    if (entry->has_mask && checked != MS_TY_NONE) {
       const LowerPartMoves parts = {.partial = entry->partial, .bits = entry->nbits,
                                     .flag = entry->has_nmask ? mir_b_use_var(&fn->b, entry->nmask) : MIR_NONE, .inner = entry->inner};
-      handled |= fn_close_left_fields(fn, value, entry->checked, 0, NULL, entry->moved, mir_b_use_var(&fn->b, entry->mask),
+      handled |= fn_close_left_fields(fn, value, checked, 0, NULL, entry->moved, mir_b_use_var(&fn->b, entry->mask),
                                       entry->partial != 0 ? &parts : NULL);
     }
     const MirImm mask = {.tag = MI_TYPEMASK, .a = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value))->id, .b = handled};
     (void)mir_b_emit(&fn->b, MOP_TypeRelease, &value, 1, mask, MIR_NONE);
+    if (join != 0) {
+      mir_b_br(&fn->b, join, NULL, 0);
+      mir_b_seal_block(&fn->b, join);
+      mir_b_switch_to(&fn->b, join);
+    }
   }
 }
 
@@ -99,11 +123,12 @@ bool fn_scope_own_var_in(LowerFn *fn, uint32_t scope, MirVar var, MsTy leaves) {
   fn->owned_vars = fn_grow(fn, fn->owned_vars, &fn->owned_vars_cap, fn->nowned_vars, sizeof(LowerOwnedVar));
   LowerOwnedVar *entry = &fn->owned_vars[fn->nowned_vars++];
   *entry = (LowerOwnedVar){.scope = scope, .seq = ++fn->own_seq, .var = var, .checked = leaves, .leaves = leaves != MS_TY_NONE, .pinned = MIR_NONE};
-  if (mir_ty_data(fn->cx->module, fn->b.vars.ptr[var].ty)->kind == MK_TYPE) {
+  const MirTy record = fn_record_ty(fn, fn->b.vars.ptr[var].ty);
+  if (record != MIR_VOID) {
     entry->mask = mir_b_declare_var(&fn->b, MIR_INT, MM_MOVE);
     entry->has_mask = true;
     mir_b_def_var(&fn->b, entry->mask, mir_b_iconst(&fn->b, 0));
-    const MirTypeDef *def = &fn->cx->module->type_defs.ptr[mir_ty_data(fn->cx->module, fn->b.vars.ptr[var].ty)->id];
+    const MirTypeDef *def = &fn->cx->module->type_defs.ptr[mir_ty_data(fn->cx->module, record)->id];
     for (uint32_t at = 0; at < def->nfields && at < 8; at++) { /* a record field may hand a part of its own on */
       if (mir_ty_data(fn->cx->module, def->fields[at].ty)->kind == MK_TYPE) {
         entry->nmask = mir_b_declare_var(&fn->b, MIR_INT, MM_MOVE);
@@ -114,6 +139,16 @@ bool fn_scope_own_var_in(LowerFn *fn, uint32_t scope, MirVar var, MsTy leaves) {
     }
   }
   return true;
+}
+
+bool fn_scope_var_masked(LowerFn *fn, const MsExpr *name) {
+  MirVar var = 0;
+  for (uint32_t at = fn->nowned_vars; at > 0 && fn_owned_local(fn, name, &var); at--) {
+    if (fn->owned_vars[at - 1].var == var) {
+      return fn->owned_vars[at - 1].has_mask;
+    }
+  }
+  return false;
 }
 
 bool fn_scope_var_moved(LowerFn *fn, MirVar var, uint32_t field, MsTy checked) {
