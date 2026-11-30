@@ -83,5 +83,26 @@ test "glob patterns ignore dot segments and never match the root" {
 		["x.ms"],
 	)?
 }
+
+test "a pattern ending in /** matches a directory and what is in it, not a plain file" {
+	directory := temporary("manuscript-glob-globstar-")?
+	root := directory.path()
+	create_directory(f"{root}/dir/sub", recursive: true)?
+	for name in ["plain.ms", "dir/f.ms", "dir/sub/g.ms"] {
+		write_file(f"{root}/{name}", "file").wait()?
+	}
+	expect_equal(matched_paths(root, GlobOptions(patterns: ["plain.ms/**"]))?, [])?
+	expect_equal(
+		matched_paths(root, GlobOptions(patterns: ["dir/**"]))?,
+		["dir", "dir/f.ms", "dir/sub", "dir/sub/g.ms"],
+	)?
+	expect_equal(
+		matched_paths(
+			root,
+			GlobOptions(patterns: ["**"], exclude: ["dir/**"]),
+		)?,
+		["plain.ms"],
+	)?
+}
 // expect-exit: 0
-// expect-tests: passed=2 failed=0
+// expect-tests: passed=3 failed=0
