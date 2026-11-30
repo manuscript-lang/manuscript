@@ -328,8 +328,9 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   const bool leaves = !element && !looks && value->kind == MS_E_MEMBER && root == value->u.member.left &&
                       !ms_binding_list_contains(&pass->borrowed, binding) && !ms_binding_list_contains(&pass->vars, binding) &&
                       !ms_binding_list_contains(&pass->varparams, binding) && owner_at_last_use(pass, root, false);
-  if (leaves || ms_check_holds_resource(pass->program, ty)) {
-    return;
+  const bool resource = ms_check_holds_resource(pass->program, ty);
+  if (leaves || (resource && !element)) {
+    return; /* a resource field leaves its record; an element stays in its collection */
   }
   const MsSpan place_span = place_text(pass, value);
   MsStrBuild text = ms_strbuild_new();
@@ -340,10 +341,10 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   } else {
     ms_strbuild_append_text(&text, "` belongs to `");
     ms_strbuild_append(&text, ms_names_span(pass->program->names, root->u.sym));
-    ms_strbuild_append_text(&text, "`, so a new owner would get a hidden copy; write `");
+    ms_strbuild_append_text(&text, resource ? "`, so a new owner would close it a second time; use it in place, or take it out with `pop`"
+                                            : "`, so a new owner would get a hidden copy; write `");
   }
-  ms_strbuild_append(&text, place_span);
-  ms_strbuild_append_text(&text, ".clone()` to copy it");
+  if (!resource || looks) { ms_strbuild_append(&text, place_span); ms_strbuild_append_text(&text, ".clone()` to copy it"); }
   if (!element && !looks && !ms_binding_list_contains(&pass->borrowed, binding) && !ms_binding_list_contains(&pass->plainparams, binding) &&
       !ms_binding_list_contains(&pass->varparams, binding)) {
     ms_strbuild_append_text(&text, ", or use the field at the last use of the record to move it");
@@ -399,7 +400,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     check_handed_on(pass, stmt->u.expr, false);
     if (!pass->ref_result) {
       bool el = false; uint32_t rb = 0; const MsExpr *r = path_root(stmt->u.expr, &el);
-      if (r->kind == MS_E_NAME && ms_bind_of(pass->facts, r->id, &rb) && ms_binding_list_contains(&pass->borrowed, rb)) { check_place_handed_on(pass, stmt->u.expr); }
+      if (r->kind == MS_E_NAME && ms_bind_of(pass->facts, r->id, &rb) && ((el && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.expr->id))) || ms_binding_list_contains(&pass->borrowed, rb))) { check_place_handed_on(pass, stmt->u.expr); }
       check_branch_owner(pass, stmt->u.expr);
     } else if (is_optional_or(pass, stmt->u.expr)) { check_new_owner(pass, stmt->u.expr->u.bin.left); }
   }
