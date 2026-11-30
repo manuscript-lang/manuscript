@@ -10,7 +10,7 @@
 #include "runtime/std/http_serve.h"
 
 /* HttpServerOptions as the compiler lays it out: each Int? is a presence byte and a naturally aligned value,
- * the TlsOptions? is a presence byte then its leaves inline, and `cores` (read by `serve` itself) follows. */
+ * the TlsOptions? is a presence byte then its leaves inline. */
 typedef struct MsOptionalInt {
   uint8_t present;
   int64_t value;
@@ -30,8 +30,6 @@ typedef struct MsHttpServerOptionsWire {
   MsString tls_private_key_pem;
   MsList tls_alpn;
   uint8_t tls_require_client_certificate;
-  uint8_t cores_present;
-  int64_t cores;
 } MsHttpServerOptionsWire;
 
 _Static_assert(offsetof(MsHttpServerOptionsWire, tls_present) == 96,

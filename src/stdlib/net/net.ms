@@ -28,7 +28,6 @@ import (
 	Duration, nanoseconds, sleep from "@std/time.ms",
 
 	msrt_runtime_limit,
-	msrt_runtime_set_threads,
 	msstd_http_serving_accept,
 	msstd_http_serving_address,
 	msstd_http_serving_new,
@@ -735,15 +734,15 @@ export fn restrict(
 // `reply`, and `buffered` from `@std/net/http.ms` for whole messages. Limits, timeouts,
 // and TLS come from `options`. A request beyond `max_requests` concurrent requests is
 // answered with 503, an oversized header block with 431, and a handler fault with 500.
-// An address that cannot be bound returns EIO, and invalid options (`cores` below 1
-// included) return EINVAL. Close the server, or drop it, to stop it.
+// An address that cannot be bound returns EIO, and invalid options return EINVAL. Close
+// the server, or drop it, to stop it.
 //
 // `serve` binds a plain TCP listener and runs the accept loop as a promise. It starts one
-// worker per core (`options.cores`), each placed on the least loaded thread, and deals
-// each accepted connection to the next worker, which keeps it. HTTP/1.1, HTTP/2 and the
-// TLS handshake of `options.tls` run in the worker. `handler` is built once and only
-// read by every thread. `options.cores` limits the runtime to that many threads (null:
-// every core).
+// worker per scheduler thread, each placed on the least loaded thread, and deals each
+// accepted connection to the next worker, which keeps it. HTTP/1.1, HTTP/2 and the TLS
+// handshake of `options.tls` run in the worker. `handler` is built once and only read
+// by every thread. The number of threads is the runtime's (`MS_THREADS`, else every
+// core).
 //
 // A handler is cancelled when its request times out or its client disconnects (an
 // HTTP/1 connection closes or an HTTP/2 stream is reset): its waits end and its
@@ -757,18 +756,9 @@ export fn serve(
 	handler fn(var HttpExchange) Void!,
 	options HttpServerOptions = HttpServerOptions()
 ) HttpServer! {
-	cores := options.cores
-	if cores != null {
-		if cores < 1 { return error(Error("network: invalid input", kind: "EINVAL")) }
-	}
-
 	serving := msstd_http_serving_new(address, options, native_handler(handler))?
 	bound := msstd_http_serving_address(serving)
 	listening := ServingHandle(serving: serving)
-	cores := options.cores
-	if cores != null {
-		msrt_runtime_set_threads(cores)
-	}
 
 	// The accept loop owns the listener; each worker owns a share of the options and
 	// handler and a pipe of accepted connections.
@@ -777,9 +767,9 @@ export fn serve(
 	return ok(HttpServer(accepting: accepting, bound: bound, stopped: false))
 }
 
-// The number of worker promises: `options.cores`, else one per core.
+// The number of worker promises: one per scheduler thread.
 fn workers_for(options HttpServerOptions) Int {
-	return options.cores or msrt_runtime_limit()
+	return msrt_runtime_limit()
 }
 
 // The serving, which the accept loop owns and releases (and so closes the listener)
