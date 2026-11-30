@@ -304,8 +304,8 @@ static const MsExpr *path_root(const MsExpr *expr, bool *element) {
 static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   uint32_t binding = 0;
   MsExpr *left = NULL, *at = NULL;
-  if (pass->depth != 0 || (value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at))) {
-    return;
+  if (pass->depth != 0 || pass->instance || (value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at))) {
+    return; /* an instance's types were checked in the generic body */
   }
   const MsRef *member = value->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, value->id) : NULL;
   if (member != NULL && member->kind == MS_REF_CASE) {
@@ -317,17 +317,16 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
     return; /* the field of a call's result leaves the temporary */
   }
   const MsTy ty = ms_facts_type(pass->facts, value->id);
-  const MsTy concrete = pass->instance && ty != MS_TY_NONE && ms_ty_has_variable(&pass->program->types, ty)
-                            ? ms_ty_subst(&pass->program->types, ty, pass->subst_vars, pass->subst_args, pass->nsubst)
-                            : (pass->instance ? MS_TY_NONE : ty);
-  if (concrete == MS_TY_NONE || (!pass->instance && ms_ty_has_variable(&pass->program->types, concrete)) || !copy_is_written(pass, concrete)) {
-    return;
+  if (ty == MS_TY_NONE || !(ms_ty_kind(&pass->program->types, ty) == MS_TY_VARIABLE ? variable_may_own(pass, ty) : copy_is_written(pass, ty)) ||
+      (ms_ty_has_variable(&pass->program->types, ty) && !ms_binding_list_contains(&pass->plainparams, binding) &&
+       !ms_binding_list_contains(&pass->borrowed, binding))) {
+    return; /* a variable may stand for a resource, whose field an owner hands on; a borrowed root never owns it */
   }
   const bool looks = value->kind == MS_E_MEMBER && ms_own_look_member(pass->program, pass->facts, value);
-  const bool leaves = !element && !looks && value->kind == MS_E_MEMBER && root == value->u.member.left && !pass->instance &&
+  const bool leaves = !element && !looks && value->kind == MS_E_MEMBER && root == value->u.member.left &&
                       !ms_binding_list_contains(&pass->borrowed, binding) && !ms_binding_list_contains(&pass->vars, binding) &&
                       !ms_binding_list_contains(&pass->varparams, binding) && owner_at_last_use(pass, root, false);
-  if (leaves || ms_check_holds_resource(pass->program, concrete) || pass->instance) {
+  if (leaves || ms_check_holds_resource(pass->program, ty)) {
     return;
   }
   const MsSpan place_span = place_text(pass, value);
