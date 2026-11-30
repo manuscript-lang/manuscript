@@ -48,11 +48,10 @@ type WebSocketSource {
 // `EBADMSG`; after any failure the connection is closed.
 fn var WebSocketSource.next() WebSocketMessage?! {
 	raw := msstd_websocket_receive(self.native)?
-	message := raw
 
-	if message != null {
-		kind := if message.text { WebSocketKind.Text } else { WebSocketKind.Binary }
-		return ok(WebSocketMessage(message.data.clone(), kind))
+	if raw != null {
+		kind := if raw.text { WebSocketKind.Text } else { WebSocketKind.Binary }
+		return ok(WebSocketMessage(raw.data, kind))
 	}
 
 	return ok(null)

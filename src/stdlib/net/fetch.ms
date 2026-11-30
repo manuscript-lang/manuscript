@@ -307,7 +307,7 @@ fn fetched(url String, options FetchOptions) FetchResponse! {
 // Sends the request on the pooled client behind `native` and buffers the response body.
 fn sent(native NativeHttpClient, url String, options FetchOptions) FetchResponse! {
 	started := monotonic()
-	outbound := outgoing(options.clone())
+	outbound := outgoing(options)
 	body := msstd_http_client_request_bytes(
 		native,
 		options.method.to_string(),

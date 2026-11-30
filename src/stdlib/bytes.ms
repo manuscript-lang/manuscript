@@ -75,7 +75,7 @@ fn Bytes.index_of(value Bytes) Int? { ... }
 
 // Returns the first offset at or after `start` holding the byte `value`, or `null`.
 // A `start` past length() gives `null`; a negative `start` counts as zero.
-fn Bytes.index_of_byte(value UInt8, start Int) Int? { ... }
+fn Bytes.index_of_byte(value UInt8, start Int = 0) Int? { ... }
 
 // Returns the last matching byte offset or `null`; empty `value` matches at
 // length().

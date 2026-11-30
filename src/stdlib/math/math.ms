@@ -819,14 +819,14 @@ fn BigInt.compare(other BigInt) Int {
 
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
-fn hold BigInt.min(other BigInt) &BigInt {
+fn hold BigInt.min(hold other BigInt) &BigInt {
 	if other.compare(self) < 0 { return other }
 	return self
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
-fn hold BigInt.max(other BigInt) &BigInt {
+fn hold BigInt.max(hold other BigInt) &BigInt {
 	if other.compare(self) > 0 { return other }
 	return self
 }
@@ -966,7 +966,7 @@ export fn big_int_of_int(value Int) BigInt {
 // and white space are not accepted. Pass `max_digits` to bound the work on untrusted
 // text. A bad digit or empty text is EBADMSG, more digits than `max_digits` is
 // EOVERFLOW, and an unsupported radix is EINVAL.
-export fn parse_big_int(text String, radix Int, max_digits Int?) BigInt! {
+export fn parse_big_int(text String, radix Int = 10, max_digits Int? = null) BigInt! {
 	return msstd_bigint_parse(text, radix, max_digits)
 }
 

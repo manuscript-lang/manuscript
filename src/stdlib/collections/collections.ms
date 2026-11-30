@@ -326,7 +326,10 @@ fn var List[T Clonable].copy_within(target, start, end Int) Void { ... }
 // Returns a new list of `ListEntry` records pairing each zero-based index with its
 // element, in order.
 fn List[T Clonable].entries() List[ListEntry[T]] {
-	out := (0..self.length()).map(i => ListEntry[T](i, self[i].clone()))
+	var out = List[ListEntry[T]](reserve: self.length())
+	for i in 0..self.length() {
+		out.append(ListEntry[T](i, self[i].clone()))
+	}
 	return out
 }
 
@@ -829,7 +832,7 @@ fn Map[T Hashable & Clonable, U Clonable].find_last(
 
 // Returns the values in insertion order as a view of this map: it keeps the map
 // unchangeable until its last use. Use `.clone()` to keep the values.
-fn hold Map[T Hashable, U Clonable].values() &List[U] { ... }
+fn hold Map[T Hashable, U].values() &List[U] { ... }
 
 // Returns a new list of `MapEntry` records in insertion order. Each record holds a copy
 // of its key and value.
@@ -839,7 +842,7 @@ fn Map[T Hashable & Clonable, U Clonable].entries() List[MapEntry[T, U]] {
 	var at = 0
 
 	for value in self.values() {
-		out.append(MapEntry(key: keys[at].clone(), value: value))
+		out.append(MapEntry(key: keys[at].clone(), value: value.clone()))
 		at += 1
 	}
 
@@ -867,9 +870,7 @@ Keeps only the entries for which `keep(key, value)` is true, in place, like `Lis
 Example: `cache.retain((key, hits) => hits > 0)` evicts unused entries.
 */
 fn var Map[T Hashable & Clonable, U].retain(keep fn(T, U) Bool) Void {
-	doomed := self.keys().filter(
-		key => not keep(key, self[key])
-	).map(key => key.clone())
+	doomed := self.keys().filter(key => not keep(key, self[key]))
 	for key in doomed {
 		self.remove(key)
 	}
@@ -1179,4 +1180,4 @@ import (
 ) from "@std/internal/collections.ms"
 
 // The built-in integer and float types: the element types `sum` adds.
-export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | Float | Float32
+export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Float | Float32

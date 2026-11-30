@@ -101,7 +101,7 @@ export fn parse(text String) List[PemBlock]! {
 		}
 
 		in_headers = false
-		body = f"{body}{line}"
+		body += line
 	}
 
 	if open { return error(Error("PEM: invalid armor", kind: "EBADMSG")) }
@@ -128,7 +128,8 @@ export fn encode_block(block PemBlock) String {
 
 	while at < total {
 		stop := if at + 64 < total { at + 64 } else { total }
-		out += f"{body.slice(at, stop)}\n"
+		out += body.view(at, stop)
+		out += "\n"
 		at = stop
 	}
 
