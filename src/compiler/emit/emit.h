@@ -20,15 +20,6 @@ typedef struct EmitOptions {
 
 enum { EMIT_MAX_UNITS = 16 };
 
-/* The symbol of the entry function once renamed; the user's `main` cannot keep its own name, which the C entry
- * point takes. */
-#define EMIT_ENTRY_SYMBOL "ms_entry"
-
-/* Gives functions symbols that cannot clash with each other, the runtime or libc (a user function may be called
- * `main`, `write` or `cleanup.thunk`): the entry function is renamed to EMIT_ENTRY_SYMBOL and every
- * non-exported function gets its id as a suffix. Call it once, before emit_module. */
-void emit_name_symbols(MirModule *module);
-
 /* The LLVM target triple of the machine the emitter runs on (the one the program is built for); empty when this
  * host is not supported. */
 MsSpan emit_host_triple(void);

@@ -1,9 +1,9 @@
-/* compiler/link/object.h: LLVM IR text to an object file through the shared libLLVM loaded in this process (llvm_inproc.h). */
-#ifndef MS_COMPILER_LINK_OBJECT_H
-#define MS_COMPILER_LINK_OBJECT_H
+/* compiler/emit/object.h: LLVM IR text to an object file through the shared libLLVM loaded in this process (compiler/llvm/llvm_inproc.h). */
+#ifndef MS_COMPILER_EMIT_OBJECT_H
+#define MS_COMPILER_EMIT_OBJECT_H
 
 #include "base/strbuild.h"
-#include "compiler/emit/emit_tables.h"
+#include "compiler/mir/mir_tables.h"
 
 typedef struct ObjectOptions {
   MsSpan llvm;      /* the shared libLLVM to compile with, loaded by llvm_load */
@@ -11,8 +11,8 @@ typedef struct ObjectOptions {
   bool debug;       /* with `speed`: a Debug build, which uses -O2 */
   bool vectorize;   /* with `speed`: allow LLVM's loop and SLP vectorizers */
   bool verify;      /* check the IR after every pass */
-  const MirModule *module;        /* with `tables`: the renamed module (emit_name_symbols) */
-  const EmitTableInfo *tables;    /* NULL for no fault tables; the program then needs emit_entry_main(tables=true) */
+  const MirModule *module;        /* with `tables`: the renamed module (mir_name_symbols) */
+  const MirTableInfo *tables;     /* NULL for no fault tables; the program then needs emit_entry_main(tables=true) */
   uint32_t unit, units;           /* this is module `unit` of a program written as `units` modules (see emit_module) */
 } ObjectOptions;
 

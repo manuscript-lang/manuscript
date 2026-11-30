@@ -58,17 +58,23 @@ ms_library(ms_project compiler/project
     attach.c attach_effects.c semver.c solve.c solve_choose.c toml.c workspace.c ${std_embedded} ${std_bodies}
   LINK ms_syntax ms_base)
 
+ms_library(ms_llvm compiler/llvm
+  SOURCES
+    llvm_inproc.c
+  LINK ms_base)
+
 ms_library(ms_emit compiler/emit
   SOURCES
     emit_leaf.c emit_memory.c emit_scalar.c emit_call.c emit_checked.c emit_record.c emit_term.c emit_func.c emit.c
     emit_decl.c emit_entry.c emit_data.c emit_option.c emit_list.c emit_string.c emit_closure.c emit_iface.c
-    emit_task.c emit_debug.c emit_tables.c emit_units.c emit_hints.c emit_copies.c emit_dead.c emit_wide.c
-  LINK ms_mir ms_base)
+    emit_task.c emit_debug.c emit_units.c emit_hints.c emit_copies.c emit_dead.c emit_wide.c
+    object.c asm_scan.c asm_tables.c
+  LINK ms_mir ms_llvm ms_base)
 
 ms_library(ms_emit_cl compiler/emit_cl
   SOURCES
     cranelift_inproc.c cl_leaf.c cl_mem.c cl_scalar.c cl_checked.c cl_call.c cl_branch.c cl_record.c cl_data.c cl_option.c cl_list.c cl_string.c cl_closure.c cl_iface.c cl_tables.c cl_func.c cl_module.c
-  LINK ms_emit ms_mir ms_base)
+  LINK ms_mir ms_base)
 
 # One linker per OS family.
 if(WIN32)
@@ -80,8 +86,8 @@ else()
 endif()
 ms_library(ms_link compiler/link
   SOURCES
-    link.c link_job.c object.c llvm_inproc.c asm_scan.c asm_tables.c ${link_os}
-  LINK ms_emit ms_emit_cl ms_base)
+    link.c link_job.c ${link_os}
+  LINK ms_llvm ms_base)
 
 ms_library(ms_check compiler/check
   SOURCES

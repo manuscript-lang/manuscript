@@ -6,7 +6,7 @@
 #include "base/alloc.h"
 #include "compiler/mir/mir_tables.h"
 
-bool clx_define_tables(ClModule *mod, const EmitTableInfo *info, cl_data tables_data, MsStrBuild *why) {
+bool clx_define_tables(ClModule *mod, const MirTableInfo *info, cl_data tables_data, MsStrBuild *why) {
   const MirModule *module = mod->module;
   const uint32_t nfuncs = (uint32_t)module->funcs.len;
   if (cl_wait(mod->cl) != 0) {

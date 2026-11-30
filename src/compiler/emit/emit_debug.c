@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "base/alloc.h"
+#include "compiler/mir/mir_tables.h"
 
 enum { MD_UNIT = 0, MD_FILE = 1, MD_FLAGS = 2, MD_NO_TYPES = 3, MD_TYPE = 4, MD_FIRST = 5 };
 
@@ -186,57 +187,21 @@ void emit_debug_place(EmitCx *cx, size_t from, MirLoc loc) {
   tag_text(cx->out, from, location_node(cx->debug, line, scope, scope_node(cx, file)));
 }
 
-/* DWARF base type encodings. */
-enum { DW_BOOLEAN = 2, DW_FLOAT = 4, DW_SIGNED = 5, DW_UNSIGNED = 7 };
-
-typedef struct ScalarInfo {
-  uint32_t kind;
-  const char *name;
-  uint32_t bits, encoding;
-} ScalarInfo;
-
-static const ScalarInfo scalars[] = {
-    {MK_BOOL, "Bool", 8, DW_BOOLEAN},     {MK_INT, "Int", 64, DW_SIGNED},       {MK_FLOAT, "Float", 64, DW_FLOAT},
-    {MK_INT8, "Int8", 8, DW_SIGNED},      {MK_INT16, "Int16", 16, DW_SIGNED},   {MK_INT32, "Int32", 32, DW_SIGNED},
-    {MK_FLOAT32, "Float32", 32, DW_FLOAT}, {MK_UINT8, "UInt8", 8, DW_UNSIGNED}, {MK_UINT16, "UInt16", 16, DW_UNSIGNED},
-    {MK_UINT32, "UInt32", 32, DW_UNSIGNED}, {MK_UINT64, "UInt64", 64, DW_UNSIGNED},
-};
-
-/* The index of scalar type `ty` in `scalars`, or SIZE_MAX when it is not one. */
-static size_t scalar_index(const MirModule *module, MirTy ty) {
-  const uint32_t kind = mir_ty_data(module, ty)->kind;
-  for (size_t at = 0; at < sizeof scalars / sizeof scalars[0]; at++) {
-    if (scalars[at].kind == kind) {
-      return at;
-    }
-  }
-  return SIZE_MAX;
-}
-
-bool emit_debug_scalar(const MirModule *module, MirTy ty, const char **name, uint32_t *bits, uint32_t *encoding) {
-  const size_t at = scalar_index(module, ty);
-  if (at == SIZE_MAX) {
-    return false;
-  }
-  *name = scalars[at].name;
-  *bits = scalars[at].bits;
-  *encoding = scalars[at].encoding;
-  return true;
-}
-
 /* The DIBasicType of scalar type `ty`, or 0 when it is not one. */
 static uint32_t basic_type(EmitCx *cx, MirTy ty) {
-  const size_t at = scalar_index(cx->module, ty);
-  if (at == SIZE_MAX) {
+  const char *name = NULL;
+  uint32_t bits = 0, encoding = 0;
+  if (!mir_debug_scalar(cx->module, ty, &name, &bits, &encoding)) {
     return 0;
   }
+  const uint32_t kind = mir_ty_data(cx->module, ty)->kind;
   EmitDebug *debug = cx->debug;
-  if (debug->basic_types[at] == 0) {
-    debug->basic_types[at] = debug->next++;
+  if (debug->basic_types[kind] == 0) {
+    debug->basic_types[kind] = debug->next++;
     ms_strbuild_printf(&debug->nodes, "!%u = !DIBasicType(name: \"%s\", size: %u, encoding: %u)\n",
-                       debug->basic_types[at], scalars[at].name, scalars[at].bits, scalars[at].encoding);
+                       debug->basic_types[kind], name, bits, encoding);
   }
-  return debug->basic_types[at];
+  return debug->basic_types[kind];
 }
 
 void emit_debug_params(EmitCx *cx) {

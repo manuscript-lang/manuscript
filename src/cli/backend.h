@@ -4,7 +4,7 @@
 
 #include "base/strbuild.h"
 #include "compiler/check/program.h"
-#include "compiler/emit/emit_tables.h"
+#include "compiler/mir/mir_tables.h"
 
 typedef struct BackendOptions {
   bool optimize; /* run the MIR optimiser; only `ms build --emit mir` leaves it off, to show the MIR before it */
@@ -26,7 +26,7 @@ typedef struct BackendOptions {
 typedef struct BackendProgram {
   MirModule module;
   MsArena arena;
-  EmitTableInfo tables;
+  MirTableInfo tables;
   MsStrBuild object; /* the finished object file when Cranelift wrote it; `ir` is then empty */
   bool native;
 } BackendProgram;

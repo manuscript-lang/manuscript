@@ -4,7 +4,6 @@
 #include <stdlib.h>
 
 #include "base/alloc.h"
-#include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_func.h"
 
 /* A NUL-terminated copy of a name, in `text`. */

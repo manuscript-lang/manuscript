@@ -1,10 +1,10 @@
 /* Owns the object step: optimize the IR and generate the object through the loaded LLVM library (see object.h). */
-#include "compiler/link/object.h"
+#include "compiler/emit/object.h"
 
 #include "base/file.h"
 #include "compiler/emit/emit.h"
-#include "compiler/link/asm_tables.h"
-#include "compiler/link/llvm_inproc.h"
+#include "compiler/emit/asm_tables.h"
+#include "compiler/llvm/llvm_inproc.h"
 
 /* A Debug build optimizes lightly: SROA, early CSE, instruction combining and CFG simplification keep frames as small
  * as `default<O2>` does (measured on a 30 MB program: 0.2% apart) for about a fifth of the optimizer's time; the code generator

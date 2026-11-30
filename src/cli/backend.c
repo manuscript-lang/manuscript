@@ -31,9 +31,9 @@ static bool run_passes(MirModule *module, const BackendOptions *options, MirGlue
 static bool emit_program(MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
                          const BackendOptions *options, MsStrBuild *ir, uint32_t *units, MsStrBuild *why) {
   if (kept != NULL) {
-    emit_table_info(&kept->arena, module, &kept->tables);
+    mir_table_info(&kept->arena, module, &kept->tables);
   }
-  emit_name_symbols(module);
+  mir_name_symbols(module);
   if (options->cranelift.len != 0 && kept != NULL && !kept->native) {
     /* Cranelift writes the whole object; a program it cannot lower is an error, never an LLVM build. */
     kept->object = ms_strbuild_new();
@@ -119,7 +119,7 @@ bool ms_backend_compile(MsCheckProgram *program, uint32_t entry_module, const Ba
                         MsStrBuild *ir, uint32_t *units, BackendProgram *out, MsStrBuild *why) {
   mir_module_init(&out->module);
   out->arena = ms_arena_new();
-  out->tables = (EmitTableInfo){0};
+  out->tables = (MirTableInfo){0};
   out->object = ms_strbuild_new();
   out->native = false;
   *units = 1;

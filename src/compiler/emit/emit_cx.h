@@ -11,6 +11,7 @@
 
 #include "base/strbuild.h"
 #include "compiler/mir/mir.h"
+#include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_data.h"
 #include "compiler/mir/mir_glue.h"
 #include "compiler/mir/mir_layout.h"
