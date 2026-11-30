@@ -79,17 +79,24 @@ static void newline(JsonWriter *writer, size_t level) {
 }
 
 /* The separator before a member or element of the open container; a top-level value has none. */
-static void separate(JsonWriter *writer) {
+static inline void separate(JsonWriter *writer) {
   if (writer->depth == 0) {
     return;
   }
   Level *top = &writer->levels[writer->depth - 1];
-  top->undo_length = writer->out.bytes.len;
+  MsList *out = &writer->out.bytes;
+  top->undo_length = out->len;
   top->undo_count = top->count;
   if (top->count++ > 0) {
+    if (writer->width == 0 && out->cap != 0 && out->len < out->cap && out->len < writer->out.limit) {
+      out->ptr[out->len++] = ',';
+      return;
+    }
     put_byte(writer, ',');
   }
-  newline(writer, writer->depth);
+  if (writer->width != 0) {
+    newline(writer, writer->depth);
+  }
 }
 
 /* The sizes a limit allows: the budget, and what a string value can hold. */
@@ -99,12 +106,38 @@ static size_t effective_limit(size_t max_bytes) {
 
 static const uint8_t hex_digits[] = "0123456789abcdef";
 
-/* The quoted, escaped text of `text`. */
-static void put_quoted(JsonWriter *writer, MsSpan text) {
+/* The quoted, escaped text of `text`, plus a trailing ':' when `with_colon` is set. */
+static void put_quoted(JsonWriter *writer, MsSpan text, bool with_colon) {
+  size_t i = 0;
+  const bool has_special = json_find_special(text, 0, &i);
+  if (!has_special) {
+    const size_t need = text.len + 2 + (with_colon ? 1 : 0);
+    MsList *out = &writer->out.bytes;
+    if (writer->status == MS_STATUS_OK && out->cap != 0 && need <= out->cap - out->len &&
+        out->len + need <= writer->out.limit) {
+      uint8_t *dst = out->ptr + out->len;
+      dst[0] = '"';
+      if (text.len != 0) {
+        __builtin_memcpy(dst + 1, text.ptr, text.len);
+      }
+      dst[1 + text.len] = '"';
+      if (with_colon) {
+        dst[2 + text.len] = ':';
+      }
+      out->len += need;
+      return;
+    }
+    put_byte(writer, '"');
+    put(writer, text);
+    put_byte(writer, '"');
+    if (with_colon) {
+      put_byte(writer, ':');
+    }
+    return;
+  }
   put_byte(writer, '"');
   size_t run = 0;
-  size_t i = 0;
-  while (json_find_special(text, run, &i)) {
+  do {
     const uint8_t c = text.ptr[i];
     put(writer, ms_span_of(text.ptr + run, i - run));
     run = i + 1;
@@ -135,9 +168,12 @@ static void put_quoted(JsonWriter *writer, MsSpan text) {
       put(writer, ms_span_of(escape, sizeof escape));
     }
     }
-  }
+  } while (json_find_special(text, run, &i));
   put(writer, ms_span_of(text.ptr + run, text.len - run));
   put_byte(writer, '"');
+  if (with_colon) {
+    put_byte(writer, ':');
+  }
 }
 
 static void json_writer_item(JsonWriter *writer) {
@@ -152,8 +188,7 @@ static void json_writer_key(JsonWriter *writer, MsSpan name) {
     return;
   }
   separate(writer);
-  put_quoted(writer, name);
-  put_byte(writer, ':');
+  put_quoted(writer, name, true);
   if (writer->width > 0) {
     put_byte(writer, ' ');
   }
@@ -354,6 +389,6 @@ void msstd_json_w_number(void *w, const MsString *text) {
 void msstd_json_w_string(void *w, const MsString *text) {
   JsonWriter *writer = w;
   if (writer->status == MS_STATUS_OK) {
-    put_quoted(writer, ms_string_span(text));
+    put_quoted(writer, ms_string_span(text), false);
   }
 }
