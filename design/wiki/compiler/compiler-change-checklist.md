@@ -28,3 +28,4 @@ Use for `src/compiler/` (`syntax`, `project`, `natives`, `check`, `own`, `lower`
 - Update parser, checker, lowering, formatting, and inspection together when a syntax node changes; preserve exact offsets/line/column across LF/CRLF and partial recovery (`partial*.c`).
 - Every block is braced and `=>` holds one expression; route new syntax shapes through [tooling](../tooling-and-docs/tooling-change-checklist.md).
 - Every source function-value thunk has an owned-result callable ABI, and lowering copies earlier `var` arguments for omitted defaults only when the default names them (`lower_default.c`).
+- Distinguishing user code from standard-library checkout copies (such as `repo-check` checking `src/stdlib/*.ms`): use `ms_check_is_user_module(program, module)` rather than `module < program->user_modules`. User `extern fn` calls resolve to `MS_REF_NATIVE` (not `MS_REF_FUNCTION`), and `ms_message_format` uses `%z` (not `%zu` or `%llu`) for `size_t`.

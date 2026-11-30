@@ -142,12 +142,15 @@ Standard-library functions declare what they let a caller do. Calls through a ha
 
 ## Seeing and reviewing effects
 
-- `ms check --only lint` reports `MSL116` as a warning for now; `--deny-warnings` makes it fail. It becomes an error in a later release.
+- `ms check --only lint` reports `MSL116` for unpermitted effects (`--deny-warnings` makes it fail; `--fix` inserts the minimal `// ms: allow_effect` line above the function) and `MSL136` as an error for malformed or unknown `// ms:` directives and user `std.*` declarations.
+- Hovering a function or method in the editor shows its effects, its permissions, or `effects: pure (ambient authority only)`.
 - `ms map --view review ms.toml --diff change.patch` lists new permissions and newly reached effects under `EFFECT+`, permissions first. `--effect 'std.net.*'` keeps only the findings for one effect.
 - [Understanding effects](../../developer-tooling/source/effects.md) describes the separate call-graph view.
 
-## Limits
+## Rules and limits
 
-- Pure means no ambient authority, not no input or output at run time: a pure function can use a handle it was given.
-- Effects are not tracked through values or checked while the program runs. Generic calls charge the interface methods of the concrete type argument.
-- Code outside the language, such as a native library declared with `extern fn`, is not covered.
+- **Defaults charge the caller:** an omitted parameter or field default expression is checked against the caller's permissions, not the callee's.
+- **Generics and implicit calls:** generic functions and methods charge the interface methods and `close` of their concrete type arguments; `==`/`!=`, `<`/`<=`/`>`/`>=`, `f"{x}"`, `for x in iter`, and scope-end `close` charge the concrete type's `equals`, `compare`, `to_string`, `next`, and `close` methods.
+- **Fetched packages:** a dependency package cannot exceed the effects declared in its `ms.toml`, even if its source writes `// ms: allow_effect *`.
+- **Foreign functions:** a user-declared `extern fn` carries the `ffi` effect by default unless it declares explicit `// ms: effect` lines, so foreign code is never treated as pure.
+- **Capabilities:** ambient-pure functions may call interface methods or function values handed to them; effects are not tracked through runtime values or checked while the program runs.
