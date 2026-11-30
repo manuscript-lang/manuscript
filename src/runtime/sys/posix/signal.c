@@ -12,6 +12,7 @@
 
 #include "base/alloc.h"
 #include "runtime/sys/process.h"
+#include "runtime/sys/sys.h"
 
 enum { SLOTS = 32, PIPE_LIMIT = 65536 };
 
@@ -76,26 +77,6 @@ bool ms_sys_signal_valid(int64_t signal_number) {
          signal_number != SIGSTOP;
 }
 
-/* A pipe whose ends are close-on-exec and non-blocking. */
-static bool pipe_open(int fds[2]) {
-#ifdef __linux__
-  return pipe2(fds, O_CLOEXEC | O_NONBLOCK) == 0;
-#else
-  if (pipe(fds) != 0) {
-    return false;
-  }
-  for (int i = 0; i < 2; i++) {
-    const int flags = fcntl(fds[i], F_GETFL);
-    if (fcntl(fds[i], F_SETFD, FD_CLOEXEC) != 0 || flags < 0 || fcntl(fds[i], F_SETFL, flags | O_NONBLOCK) != 0) {
-      close(fds[0]);
-      close(fds[1]);
-      return false;
-    }
-  }
-  return true;
-#endif
-}
-
 /* Undoes the handlers installed for the signals of `mask` below `before`. */
 static void uninstall_below(uint64_t mask, int before) {
   for (int signal_number = 1; signal_number < before; signal_number++) {
@@ -110,7 +91,7 @@ int ms_sys_signals_open(uint64_t mask, size_t capacity, MsSysSignalNotify notify
   (void)context;
   ensure_slots();
   int fds[2];
-  if (!pipe_open(fds)) {
+  if (!ms_sys_wake_open(fds)) {
     return uv_translate_sys_error(errno);
   }
   int slot = -1;

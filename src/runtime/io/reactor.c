@@ -64,8 +64,6 @@ uv_loop_t *ms_io_reactor_loop(MsIoReactor *reactor) { return &reactor->loop; }
 
 uv_async_t *ms_io_reactor_wake_handle(MsIoReactor *reactor) { return &reactor->wake_handle; }
 
-bool ms_io_reactor_push(MsIoReactor *reactor, MsIoEvent event) { return ms_io_ring_push(reactor->ring, event); }
-
 bool ms_io_reactor_pending(const MsIoReactor *reactor) {
   return ms_io_ring_length(reactor->ring) > 0 || reactor->woken;
 }
@@ -383,9 +381,6 @@ MsIoWatch ms_io_watch(int fd, uint32_t events) {
     return watch_edge(reactor, fd, events);
   }
   table_reserve(reactor, fd);
-  if (ms_io_platform_owns(reactor, (uintptr_t)fd)) {
-    return MS_IO_WATCH_ARMED; /* an object reports through its own events */
-  }
   MsIoRow *row = reactor->rows.ptr[fd];
   if (row != NULL && row->polled) {
     return watch_refused(reactor, fd, events);
@@ -481,7 +476,6 @@ bool ms_io_wait(int64_t timeout_ns, MsIoReady *out, size_t capacity, size_t *cou
     return false;
   }
   reactor->woken = false;
-  ms_io_platform_flush(reactor);
   if (reactor->edge != NULL && ms_edge_drain(reactor->edge, reactor->ring) > 0 && (++reactor->edge_turns & 7) != 0) {
     /* Edges are in: the loop's own events (timers, wake-ups) wait for at most seven such passes. */
     *count = drain_events(reactor, out, capacity);

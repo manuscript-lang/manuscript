@@ -155,28 +155,28 @@ b18():
 
 fn @print[String](%0: str, %1: str) -> void !1:0:0 {
 b0:
-  %2: str = clone %0 !1:206:36
-  %3: bool = call.rt @msrt_unwinding () !1:206:36
-  br_if %3, b1(), b2() !1:206:36
+  %2: str = clone %0 !1:210:36
+  %3: bool = call.rt @msrt_unwinding () !1:210:36
+  br_if %3, b1(), b2() !1:210:36
 b1():
-  %4: void = call.rt @msrt_unwinding_pause () !1:206:36
-  br b6() !1:206:36
+  %4: void = call.rt @msrt_unwinding_pause () !1:210:36
+  br b6() !1:210:36
 b2():
-  %5: void = call.rt @msrt_io_write_stdout_end (%2, %1) !1:206:5
-  %6: bool = call.rt @msrt_unwinding () !1:206:5
-  br_if %6, b3(), b4() !1:206:5
+  %5: void = call.rt @msrt_io_write_stdout_end (%2, %1) !1:210:5
+  %6: bool = call.rt @msrt_unwinding () !1:210:5
+  br_if %6, b3(), b4() !1:210:5
 b3():
-  %7: void = call.rt @msrt_unwinding_pause () !1:206:5
-  br b6() !1:206:5
+  %7: void = call.rt @msrt_unwinding_pause () !1:210:5
+  br b6() !1:210:5
 b4():
   drop %2
-  ret !1:206:5
+  ret !1:210:5
 b5():
-  %8: void = call.rt @msrt_unwinding_resume () !1:206:36
-  ret !1:206:36
+  %8: void = call.rt @msrt_unwinding_resume () !1:210:36
+  ret !1:210:36
 b6():
-  drop %2 !1:206:36
-  br b5() !1:206:36
+  drop %2 !1:210:36
+  br b5() !1:210:36
   name %0 "value" param 0
   name %1 "end" param 0
 }
@@ -235,19 +235,19 @@ b12():
 
 fn @get_or[Int,Failure](%0: move Result[Int, Failure], %1: move int) -> int !1:0:0 {
 b0:
-  %2: int = alt.tag %0 !1:313:5
-  %3: int = iconst 0 !1:313:5
-  %4: bool = icmp.eq %2, %3 !1:313:5
-  br_if %4, b1(), b2() !1:313:5
+  %2: int = alt.tag %0 !1:317:5
+  %3: int = iconst 0 !1:317:5
+  %4: bool = icmp.eq %2, %3 !1:317:5
+  br_if %4, b1(), b2() !1:317:5
 b1():
-  %5: int = alt.take Result[Int, Failure].ok.value %0 !1:313:5
-  alt.release Result[Int, Failure].ok.value %0 !1:313:5
-  ret %5 !1:313:24
+  %5: int = alt.take Result[Int, Failure].ok.value %0 !1:317:5
+  alt.release Result[Int, Failure].ok.value %0 !1:317:5
+  ret %5 !1:317:24
 b2():
-  br b3() !1:313:24
+  br b3() !1:317:24
 b3():
   drop %0
-  ret %1 !1:314:5
+  ret %1 !1:318:5
   name %0 "self" param 0
   name %1 "default" param 0
 }

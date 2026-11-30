@@ -18,19 +18,23 @@ enum { CIPHER_BYTES = 16 * 1024 };
 /* ---- the pump ---- */
 
 void ms_net_cipher_collect(MsNetCore *core, uint8_t **data, size_t *length) {
-  uint8_t chunk[CIPHER_BYTES];
-  MsStrBuild collected = ms_strbuild_new();
-  size_t count = 0;
-  while ((count = ms_net_tls_outgoing(core->tls, chunk, sizeof chunk)) > 0) {
-    ms_strbuild_append(&collected, ms_span_of(chunk, count));
+  const size_t pending = ms_net_tls_outgoing_pending(core->tls);
+  if (pending == 0) {
+    *data = NULL;
+    *length = 0;
+    return;
   }
-  const MsSpan all = ms_strbuild_span(&collected);
-  *data = ms_alloc(all.len + 1);
-  if (all.len != 0) {
-    memcpy(*data, all.ptr, all.len);
+  uint8_t *buffer = ms_alloc(pending);
+  size_t total = 0;
+  while (total < pending) {
+    const size_t count = ms_net_tls_outgoing(core->tls, buffer + total, pending - total);
+    if (count == 0) {
+      break;
+    }
+    total += count;
   }
-  *length = all.len;
-  ms_strbuild_free(&collected);
+  *data = buffer;
+  *length = total;
 }
 
 typedef struct CipherWrite {

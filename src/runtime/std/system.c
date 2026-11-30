@@ -481,29 +481,12 @@ static void order_by_scope(size_t *order, const int64_t *scopes, size_t count) {
   }
 }
 
-/* Every address must convert before any row is pushed, so a failure leaves `out` untouched and leaks nothing.
- */
-static bool all_convertible(const uv_interface_address_t *items, int count) {
-  for (int i = 0; i < count; i++) {
-    InterfaceRow row;
-    if (!interface_row(&items[i], 0, &row)) {
-      return false;
-    }
-    interface_row_drop(&row);
-  }
-  return true;
-}
-
 uint8_t msstd_system_network_interfaces(MsBytes *out, MsString *err) {
   uv_interface_address_t *items = NULL;
   int count = 0;
   const int code = uv_interface_addresses(&items, &count);
   if (code < 0) {
     return fail_uv(code, err);
-  }
-  if (!all_convertible(items, count)) {
-    uv_free_interface_addresses(items, count);
-    return fail_with(MS_STATUS_UNSUPPORTED, NULL, err);
   }
   const size_t total = (size_t)count;
   size_t order_bytes = 0;
@@ -520,16 +503,28 @@ uint8_t msstd_system_network_interfaces(MsBytes *out, MsString *err) {
     scopes[i] = scope_of(&items[i], (int)i);
   }
   order_by_scope(order, scopes, total);
-  *out = (MsBytes){0};
-  ms_list_reserve(out, sizeof(InterfaceRow), total);
+  MsBytes rows = {0};
+  ms_list_reserve(&rows, sizeof(InterfaceRow), total);
+  bool ok = true;
   for (size_t i = 0; i < total; i++) {
     InterfaceRow row;
-    if (interface_row(&items[order[i]], scopes[order[i]], &row)) {
-      ms_list_push(out, sizeof row, &row);
+    if (!interface_row(&items[order[i]], scopes[order[i]], &row)) {
+      ok = false;
+      break;
     }
+    ms_list_push(&rows, sizeof row, &row);
   }
   ms_free(order);
   ms_free(scopes);
   uv_free_interface_addresses(items, count);
+  if (!ok) {
+    InterfaceRow *built = (InterfaceRow *)(void *)rows.ptr;
+    for (size_t i = 0; i < rows.len; i++) {
+      interface_row_drop(&built[i]);
+    }
+    ms_list_free(&rows);
+    return fail_with(MS_STATUS_UNSUPPORTED, NULL, err);
+  }
+  *out = rows;
   return MS_STATUS_OK;
 }

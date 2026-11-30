@@ -123,6 +123,9 @@ void msrt_set_symmetric_difference(const MsMap *a, const MsMap *b, const MsTypeD
 }
 
 uint8_t msrt_set_is_subset_of(const MsMap *a, const MsMap *b, const MsTypeDesc *kd) {
+  if (a->len > b->len) {
+    return 0;
+  }
   const Membership test = {.other = b, .other_kd = ms_map_key_desc(b, kd), .wanted = true};
   return all_keys_have(a, ms_map_key_desc(a, kd), &test);
 }
@@ -132,9 +135,11 @@ uint8_t msrt_set_is_superset_of(const MsMap *a, const MsMap *b, const MsTypeDesc
 }
 
 uint8_t msrt_set_is_disjoint_from(const MsMap *a, const MsMap *b, const MsTypeDesc *kd) {
-  if (b->len == 0) {
+  if (a->len == 0 || b->len == 0) {
     return 1;
   }
-  const Membership test = {.other = b, .other_kd = ms_map_key_desc(b, kd), .wanted = false};
-  return all_keys_have(a, ms_map_key_desc(a, kd), &test);
+  const MsMap *small = a->len <= b->len ? a : b;
+  const MsMap *large = a->len <= b->len ? b : a;
+  const Membership test = {.other = large, .other_kd = ms_map_key_desc(large, kd), .wanted = false};
+  return all_keys_have(small, ms_map_key_desc(small, kd), &test);
 }

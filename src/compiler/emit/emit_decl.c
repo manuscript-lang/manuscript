@@ -121,7 +121,6 @@ static const char intrinsics[] =
     /* The sized form: LLVM 18 to 21 need it and the pinned LLVM upgrades it to the unsized one. */
     "declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)\n"
     "declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)\n"
-    "@msrt_ascii_chars = external global [0 x i8]\n"
     "declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)\n"
     "declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)\n"
     "declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)\n"

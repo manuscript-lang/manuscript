@@ -329,6 +329,10 @@ void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t 
   size_t position = 0;
   (void)ms_resolve_index(v->len, index, &position);
   uint8_t *slot = ms_list_slot(v, d, position);
+  if (ms_desc_is_plain(d)) {
+    ms_copy_slot(slot, e, d->size);
+    return;
+  }
   /* The new element goes in first: dropping the old one runs closes, which may fault, and the list must own the new
    * element by then. */
   MsrtScratch old;

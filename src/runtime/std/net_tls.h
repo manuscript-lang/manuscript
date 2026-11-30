@@ -34,6 +34,7 @@ void ms_net_tls_free(MsNetTls *tls);
 /* Ciphertext from the network; all of it is taken. Ciphertext to send: the bytes copied into `buffer`, 0 when none. */
 void ms_net_tls_incoming(MsNetTls *tls, MsSpan data);
 size_t ms_net_tls_outgoing(MsNetTls *tls, uint8_t *buffer, size_t capacity);
+size_t ms_net_tls_outgoing_pending(const MsNetTls *tls);
 
 typedef enum MsNetTlsStep { MS_NET_TLS_DONE = 1, MS_NET_TLS_WANT_IO = 0, MS_NET_TLS_ERROR = -1, MS_NET_TLS_CLOSED = -2 } MsNetTlsStep;
 /* Advances the handshake. WANT_IO: send the outgoing bytes, feed more incoming ones and call again. */

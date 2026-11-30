@@ -76,8 +76,6 @@ static void run_copy(void *block) {
 }
 
 void msrt_slot_copy_grown(void (*copy)(const uint8_t *src, uint8_t *dst), const uint8_t *src, uint8_t *dst) {
-  GrownCopy *block = ms_alloc(sizeof *block);
-  *block = (GrownCopy){copy, src, dst};
-  msrt_task_grow(run_copy, block);
-  ms_free(block);
+  GrownCopy block = {copy, src, dst};
+  msrt_task_grow(run_copy, &block);
 }

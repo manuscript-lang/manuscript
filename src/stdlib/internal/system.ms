@@ -47,10 +47,6 @@ export extern fn msstd_system_os_version() String!
 
 export extern fn msstd_system_home_directory() String!
 
-export extern fn msstd_system_get_priority(pid Int) Int!
-
-export extern fn msstd_system_set_priority(pid, priority Int) Void!
-
 export extern fn msstd_process_available_memory() Int!
 
 export extern fn msstd_process_constrained_memory() Int!

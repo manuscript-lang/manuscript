@@ -92,21 +92,36 @@ void ms_ws_protocol_error_payload(MsSpan message, MsBytes *out) {
 }
 
 size_t ms_ws_mask_bytes(const uint8_t key[4], size_t pos, uint8_t *data, size_t length) {
-  for (size_t i = 0; i < length; i++) {
-    data[i] ^= key[(pos + i) & 3];
+  size_t i = 0;
+  size_t phase = pos & 3;
+  if (length >= 8) {
+    uint8_t rotated[8];
+    for (size_t k = 0; k < 8; k++) {
+      rotated[k] = key[(phase + k) & 3];
+    }
+    uint64_t mask64;
+    __builtin_memcpy(&mask64, rotated, sizeof mask64);
+    for (; i + 8 <= length; i += 8) {
+      uint64_t word;
+      __builtin_memcpy(&word, data + i, sizeof word);
+      word ^= mask64;
+      __builtin_memcpy(data + i, &word, sizeof word);
+    }
   }
-  return (pos + length) & 3;
+  for (; i < length; i++) {
+    data[i] ^= key[(phase + i) & 3];
+  }
+  return (phase + length) & 3;
 }
 
 /* A fresh masking key from the operating system; false when it has none. */
 static bool ms_ws_new_mask_key(uint8_t key[4]) {
-  MsBytes bytes = {0};
+  int64_t raw = 0;
   MsString err = ms_string_empty();
-  const bool ok = msstd_random_os_bytes(4, &bytes, &err) == MS_STATUS_OK && bytes.len == 4;
+  const bool ok = msstd_random_os_u64(&raw, &err) == MS_STATUS_OK;
   if (ok) {
-    __builtin_memcpy(key, bytes.ptr, 4);
+    __builtin_memcpy(key, &raw, 4);
   }
-  ms_bytes_free(&bytes);
   ms_string_release(&err);
   return ok;
 }

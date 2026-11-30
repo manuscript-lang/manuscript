@@ -153,8 +153,12 @@ fn msstd_status_error(
 
 // The words `overrides` gives `number`, if any.
 fn override_words(overrides String, number Int) String? {
+	if overrides.is_empty() { return null }
+
+	prefix := f"{number} "
+
 	for line in overrides.split("\n") {
-		words := line.cut_prefix(f"{number} ")
+		words := line.cut_prefix(prefix)
 		if words != null { return words.clone() }
 	}
 

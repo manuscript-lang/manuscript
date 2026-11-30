@@ -72,13 +72,19 @@ static uint64_t environment_count(const char *name) {
 uint8_t msrt_exit_frees(void) {
 #ifdef MS_STATS
   return 1; /* the counting runtime reports what is still live, so it frees what it owns first */
-#endif
-  MsString value;
-  if (!ms_env_get("MS_FREE_AT_EXIT", &value)) {
-    return 0;
+#else
+  static _Atomic int cached = -1;
+  int state = atomic_load_explicit(&cached, memory_order_relaxed);
+  if (state < 0) {
+    MsString value;
+    state = ms_env_get("MS_FREE_AT_EXIT", &value) ? 1 : 0;
+    if (state != 0) {
+      ms_string_release(&value);
+    }
+    atomic_store_explicit(&cached, state, memory_order_relaxed);
   }
-  ms_string_release(&value);
-  return 1;
+  return (uint8_t)state;
+#endif
 }
 
 /* Frees what the runtime keeps for the whole run, when the process asks for its books to balance (MS_FREE_AT_EXIT, for

@@ -68,8 +68,10 @@ static void sink_finish(Sink *sink, MsBytes *out) {
   if (sink->len == 0) {
     ms_list_free(sink);
   } else {
-    sink->ptr = ms_realloc(sink->ptr, sink->len);
-    sink->cap = sink->len;
+    if (sink->cap != sink->len) {
+      sink->ptr = ms_realloc(sink->ptr, sink->len);
+      sink->cap = sink->len;
+    }
     *out = *sink;
   }
   *sink = (Sink){0};
@@ -105,8 +107,8 @@ typedef struct Encoder {
 } Encoder;
 
 /* Deflates `input` with `flush` (Z_NO_FLUSH, or Z_FINISH to end the stream) and appends the output to `sink`.
- */
-static void encode_chunks(Encoder *encoder, MsSpan input, int flush, Sink *sink) {
+ * Returns false if `sink->len` exceeds `limit`. */
+static bool encode_chunks(Encoder *encoder, MsSpan input, int flush, uint64_t limit, Sink *sink) {
   z_stream *stream = &encoder->stream;
   const uint8_t *next = input.ptr;
   size_t left = input.len;
@@ -122,9 +124,12 @@ static void encode_chunks(Encoder *encoder, MsSpan input, int flush, Sink *sink)
       const uInt offered = stream->avail_out;
       (void)deflate(stream, last ? flush : Z_NO_FLUSH);
       sink->len += offered - stream->avail_out;
+      if (sink->len > limit) {
+        return false;
+      }
     } while (stream->avail_out == 0);
     if (last) {
-      return;
+      return true;
     }
     next += step;
     left -= step;
@@ -169,9 +174,10 @@ uint8_t msstd_compress_compress(const MsBytes *data, const MsString *format_name
     return MS_STATUS_FAILED;
   }
   Sink sink = {0};
-  encode_chunks(encoder, bytes_in(data), Z_FINISH, &sink);
+  const uint64_t limit = has_max ? (uint64_t)max : UINT64_MAX;
+  const bool ok = encode_chunks(encoder, bytes_in(data), Z_FINISH, limit, &sink);
   encoder_drop(&encoder->header);
-  if (has_max && sink.len > (uint64_t)max) {
+  if (!ok) {
     sink_discard(&sink, out);
     return MS_STATUS_LIMIT_EXCEEDED;
   }
@@ -199,7 +205,7 @@ void msstd_compress_encoder_push(void *handle, const MsBytes *data, MsBytes *out
   Encoder *encoder = handle;
   Sink sink = {0};
   if (!encoder->finished) {
-    encode_chunks(encoder, bytes_in(data), Z_NO_FLUSH, &sink);
+    (void)encode_chunks(encoder, bytes_in(data), Z_NO_FLUSH, UINT64_MAX, &sink);
   }
   sink_finish(&sink, out);
 }
@@ -209,7 +215,7 @@ void msstd_compress_encoder_end(void *handle, MsBytes *out) {
   Sink sink = {0};
   if (!encoder->finished) {
     encoder->finished = true;
-    encode_chunks(encoder, ms_span_of(NULL, 0), Z_FINISH, &sink);
+    (void)encode_chunks(encoder, ms_span_of(NULL, 0), Z_FINISH, UINT64_MAX, &sink);
   }
   sink_finish(&sink, out);
 }

@@ -127,13 +127,16 @@ static bool parse_float(const MsString *text, bool single, double *out) {
   if (!is_decimal_float(bytes)) {
     return false;
   }
-  char *copy = ms_alloc(bytes.len + 1);
+  char stack[64];
+  char *copy = bytes.len < sizeof stack ? stack : ms_alloc(bytes.len + 1);
   memcpy(copy, bytes.ptr, bytes.len);
   copy[bytes.len] = '\0';
   /* The program never sets a locale, so the decimal point is '.'. */
   const double value = single ? (double)strtof(copy, NULL)
                               : strtod(copy, NULL); /* NOLINT(cert-err34-c): the text was checked */
-  ms_free(copy);
+  if (copy != stack) {
+    ms_free(copy);
+  }
   if (!isfinite(value)) {
     return false;
   }

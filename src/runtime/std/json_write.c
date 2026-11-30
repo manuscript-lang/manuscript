@@ -4,8 +4,8 @@
  * backslashes and control characters only; floats are Go's shortest round-trip digits, `null` for NaN and
  * infinities. */
 #include <math.h>
-#include <stdlib.h>
 
+#include "runtime/core/string_support.h"
 #include "runtime/std/json_internal.h"
 #include "base/array.h"
 #include "base/list.h"
@@ -252,18 +252,6 @@ static void put_float(JsonWriter *writer, double value, bool single) {
   put(writer, ms_span_of(text, length));
 }
 
-/* The decimal text a Float32 held in a double is written as, read back as the double it stands for: the
- * shortest digits that read back as that Float32. */
-static double shortest_single(double value) {
-  uint8_t text[MS_FMT_FLOAT_CAPACITY + 1];
-  size_t length = 0;
-  if (!isfinite(value) || !ms_fmt_float32(value, text, MS_FMT_FLOAT_CAPACITY, &length)) {
-    return value;
-  }
-  text[length] = 0;
-  return strtod((const char *)text, NULL); /* NOLINT(cert-err34-c): the text is a float we just formatted */
-}
-
 /* ---- the natives ---- */
 
 uint8_t msstd_json_w_finish(void *w, MsString *out) {
@@ -275,8 +263,14 @@ uint8_t msstd_json_w_finish(void *w, MsString *out) {
     return MS_STATUS_INVALID_DATA;
   }
   JsonBuffer *buffer = &writer->out;
-  *out = ms_string_from_span(ms_span_of(buffer->bytes.ptr, buffer->bytes.len));
-  json_buffer_free(buffer);
+  if (buffer->bytes.ptr == NULL) {
+    *out = ms_string_empty();
+  } else {
+    *out = msrt_string_from_block(buffer->bytes.ptr, buffer->bytes.len);
+    buffer->bytes.ptr = NULL;
+    buffer->bytes.len = 0;
+    buffer->bytes.cap = 0;
+  }
   return MS_STATUS_OK;
 }
 
@@ -365,7 +359,7 @@ void msstd_json_w_uint(void *w, int64_t value) {
 
 /* A Float32 held in a double, written as the shortest decimal that reads back as that Float32. */
 void msstd_json_w_float32(void *w, double value) {
-  put_float(w, shortest_single(value), false);
+  put_float(w, value, true);
 }
 
 void msstd_json_w_float(void *w, double value) {

@@ -137,22 +137,22 @@ b3():
   %7: int = alt.get Result[Int, Error].ok.value %1 !0:10:11:1
   drop %1 !0:10:11:1
   %8: str = str "\n" !0:10:11:2
-  %9: str = call.rt @msrt_int_to_string (%7) !1:206:36:3
-  %10: bool = call.rt @msrt_unwinding () !1:206:36:3
-  br_if %10, b4(), b5() !1:206:36:3
+  %9: str = call.rt @msrt_int_to_string (%7) !1:210:36:3
+  %10: bool = call.rt @msrt_unwinding () !1:210:36:3
+  br_if %10, b4(), b5() !1:210:36:3
 b4():
-  forget %9 !1:206:36:3
-  br b6() !1:206:36:3
+  forget %9 !1:210:36:3
+  br b6() !1:210:36:3
 b5():
-  %11: void = call.rt @msrt_io_write_stdout_end (%9, %8) !1:206:5:3
-  drop %9 !1:206:5:3
-  %12: bool = call.rt @msrt_unwinding () !1:206:5:3
-  br_if %12, b6(), b7() !1:206:5:3
+  %11: void = call.rt @msrt_io_write_stdout_end (%9, %8) !1:210:5:3
+  drop %9 !1:210:5:3
+  %12: bool = call.rt @msrt_unwinding () !1:210:5:3
+  br_if %12, b6(), b7() !1:210:5:3
 b6():
   %13: Result[Void, Error] = undef !0:10:5:1
   br b9(%13) !0:10:5:1
 b7():
-  %14: void = void !1:206:5:3
+  %14: void = void !1:210:5:3
   %15: Result[Void, Error] = alt.new Result[Void, Error].ok %14 !0:10:5:1
   br b9(%15) !0:10:5:1
 b8():

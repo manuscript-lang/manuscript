@@ -168,12 +168,14 @@ typedef struct Replacement {
   MsSpan text;
   MsSpan with;   /* the literal or the template */
   bool expand;   /* the template holds a `$` */
+  bool matched;  /* at least one match was replaced */
   size_t copied; /* text before this offset is in the buffer */
   ReplaceBuffer buffer;
 } Replacement;
 
 static uint8_t replace_match(void *state, const MsRegexMatch *match) {
   Replacement *replacement = state;
+  replacement->matched = true;
   const MsSpan between = slice_of(replacement->text, (int64_t)replacement->copied, match->slots[0]);
   if (!buffer_append(&replacement->buffer, between)) {
     return MS_STATUS_LIMIT_EXCEEDED;
@@ -200,14 +202,22 @@ static uint8_t replace(const void *handle, const MsString *text, const MsString 
     return MS_STATUS_INVALID_INPUT;
   }
   uint8_t status = ms_regex_each_match(replacement.re, replacement.text, replace_match, &replacement);
+  if (status == MS_STATUS_OK && !replacement.matched) {
+    if (replacement.text.len > replacement.buffer.max) {
+      return MS_STATUS_LIMIT_EXCEEDED;
+    }
+    *out = ms_string_clone(text);
+    return MS_STATUS_OK;
+  }
   const MsSpan tail = slice_of(replacement.text, (int64_t)replacement.copied, (int64_t)replacement.text.len);
   if (status == MS_STATUS_OK && !buffer_append(&replacement.buffer, tail)) {
     status = MS_STATUS_LIMIT_EXCEEDED;
   }
   if (status == MS_STATUS_OK) {
     *out = ms_strbuild_finish(&replacement.buffer.text);
+  } else {
+    ms_strbuild_free(&replacement.buffer.text);
   }
-  ms_strbuild_free(&replacement.buffer.text);
   return status;
 }
 

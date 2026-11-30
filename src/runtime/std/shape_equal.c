@@ -47,9 +47,27 @@ static bool equal_fields(const MsShapeTable *table, uint32_t first, uint32_t cou
   return true;
 }
 
-/* The live entry of `map` whose key equals the key at `key`, or NULL. */
+/* The live entry of `map` whose key equals the key at `key` (whose stored hash is `hash`), or NULL. */
 static const uint8_t *find_entry(const MsShapeTable *table, const MsShape *shape, const MsMap *map,
-                                 const MsMapLayout *layout, const uint8_t *key, int depth) {
+                                 const MsMapLayout *layout, const uint8_t *key, uint64_t hash, int depth) {
+  if (map->index != NULL) {
+    size_t pos = ms_table_home(map, hash);
+    for (;;) {
+      const uint64_t word = map->index[pos];
+      if (word == 0) {
+        return NULL;
+      }
+      if (word != MS_MAP_INDEX_REMOVED && ((word ^ hash) >> 32) == 0) {
+        const size_t number = (size_t)((uint32_t)word - 1U);
+        const uint8_t *entry = ms_table_entry(map, layout, number);
+        if (ms_table_entry_hash(entry) == hash &&
+            equal_at(table, shape->elem, entry + layout->key_offset, key, depth + 1)) {
+          return entry;
+        }
+      }
+      pos = (pos + 1) & map->mask;
+    }
+  }
   for (size_t at = 0; at < map->used; at++) {
     const uint8_t *entry = map->slots + at * layout->stride;
     if ((*AT(uint64_t, entry) & MS_MAP_LIVE) != 0 &&
@@ -72,10 +90,11 @@ static bool equal_maps(const MsShapeTable *table, const MsShape *shape, const ui
   }
   for (size_t at = 0; at < left->used; at++) {
     const uint8_t *entry = left->slots + at * layout.stride;
-    if ((*AT(uint64_t, entry) & MS_MAP_LIVE) == 0) {
+    const uint64_t hash = ms_table_entry_hash(entry);
+    if ((hash & MS_MAP_LIVE) == 0) {
       continue;
     }
-    const uint8_t *other = find_entry(table, shape, right, &layout, entry + layout.key_offset, depth);
+    const uint8_t *other = find_entry(table, shape, right, &layout, entry + layout.key_offset, hash, depth);
     if (other == NULL || (is_map && !equal_at(table, shape->value, entry + layout.value_offset,
                                               other + layout.value_offset, depth + 1))) {
       return false;

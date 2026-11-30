@@ -61,11 +61,17 @@ static bool may_be_emoji(uint32_t scalar) {
 /* A regional indicator is an emoji, but a selector after one changes nothing: only a pair of them is a flag.
  */
 static bool is_emoji(uint32_t scalar) {
+  if (scalar == '#' || scalar == '*' || (scalar >= '0' && scalar <= '9') || scalar == 0xA9 || scalar == 0xAE) {
+    return true;
+  }
   return may_be_emoji(scalar) && (scalar < REGIONAL_FIRST || scalar > REGIONAL_LAST) &&
          ms_unicode_has_property(scalar, PROPERTY_EMOJI);
 }
 
 static bool is_pictographic(uint32_t scalar) {
+  if (scalar < 0x80) {
+    return false;
+  }
   return may_be_emoji(scalar) && ms_unicode_has_property(scalar, PROPERTY_EXTENDED_PICTOGRAPHIC);
 }
 
@@ -119,8 +125,22 @@ static void measure_scalar(Measure *m, uint32_t scalar) {
 
 uint8_t msstd_unicode_display_width(const MsString *text, int64_t *out) {
   const MsSpan bytes = ms_string_span(text);
-  Measure measure = {0};
-  for (size_t at = 0; at < bytes.len;) {
+  size_t at = 0;
+  while (at < bytes.len && bytes.ptr[at] >= 0x20 && bytes.ptr[at] < 0x7F) {
+    at++;
+  }
+  if (at == bytes.len) {
+    *out = (int64_t)bytes.len;
+    return MS_STATUS_OK;
+  }
+  Measure measure = {.total = (int64_t)at};
+  if (at > 0) {
+    const uint32_t last = bytes.ptr[at - 1];
+    measure.previous = last;
+    measure.in_emoji = last == '#' || last == '*' || (last >= '0' && last <= '9');
+    measure.head = measure.in_emoji ? 1 : 0;
+  }
+  for (; at < bytes.len;) {
     const MsRune decoded = ms_utf8_decode(bytes.ptr + at, bytes.len - at);
     at += decoded.width;
     if (is_control(decoded.rune)) {

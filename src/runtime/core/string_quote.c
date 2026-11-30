@@ -58,5 +58,4 @@ void msrt_string_quote(const MsString *s, MsString *out) {
     return;
   }
   *out = ms_strbuild_finish(&quoted);
-  ms_strbuild_free(&quoted);
 }

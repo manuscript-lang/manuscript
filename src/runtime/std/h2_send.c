@@ -85,6 +85,11 @@ static nghttp2_ssize read_body(nghttp2_session *session, int32_t stream_id, uint
   if (out->position == out->buffer.len) {
     out->buffer.len = 0;
     out->position = 0;
+  } else if (out->position >= 65536 && out->position * 2 >= out->buffer.len) {
+    const size_t remaining = out->buffer.len - out->position;
+    __builtin_memmove(out->buffer.ptr, out->buffer.ptr + out->position, remaining);
+    out->buffer.len = remaining;
+    out->position = 0;
   }
   if (n == 0 && !out->eof) {
     out->deferred = true;

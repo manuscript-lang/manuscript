@@ -35,8 +35,8 @@ set_source_files_properties(${ms_core_hot} PROPERTIES UNITY_GROUP scheduling)
 # Value natives of the runtime core: strings, bytes, lists, maps, numbers and text formatting.
 ms_library(ms_values runtime/core
   SOURCES
-    ascii_chars.c bits.c bytes.c bytes_text.c index_fault.c list.c list_derive.c list_edit.c list_fault.c
-    list_range.c map.c map_build.c num.c num_sized.c num_text.c set.c slot.c sort.c sort_ints.c string_case.c
+    bits.c bytes.c bytes_text.c index_fault.c list.c list_derive.c list_edit.c list_fault.c
+    list_range.c map.c num.c num_sized.c num_text.c set.c slot.c sort.c sort_ints.c string_case.c
     string_cut.c string_lists.c string_join.c string_make.c string_normalize.c string_quote.c string_query.c
     string_split.c unicode_case_tables.c unicode_norm_index.c unicode_norm_leaf.c unicode_norm_pool.c
     unicode_norm_records.c

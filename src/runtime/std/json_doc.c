@@ -49,7 +49,7 @@ typedef struct JsonDoc {
   JsonMember *members; /* owned */
   size_t member_count;
   size_t member_capacity;
-  Mismatch *mismatch; /* owned: the cold-path record, written through a const handle */
+  Mismatch mismatch; /* the cold-path record, stored inline to avoid a heap allocation per parse */
 } JsonDoc;
 
 static void doc_drop(MsObj *object) {
@@ -58,10 +58,9 @@ static void doc_drop(MsObj *object) {
   ms_free(doc->nodes);
   ms_free(doc->items);
   ms_free(doc->members);
-  if (doc->mismatch != NULL && doc->mismatch->present) {
-    ms_string_release(&doc->mismatch->text);
+  if (doc->mismatch.present) {
+    ms_string_release(&doc->mismatch.text);
   }
-  ms_free(doc->mismatch);
   ms_free(doc);
 }
 
@@ -319,7 +318,6 @@ uint8_t msstd_json_parse(const MsString *text, uint8_t has_max_bytes, int64_t ma
   }
   JsonDoc *doc = ms_alloc_zeroed(sizeof *doc);
   doc->header.drop = doc_drop;
-  doc->mismatch = ms_alloc_zeroed(sizeof *doc->mismatch);
   doc->text.limit = MS_STRING_MAX_LENGTH;
   DocBuilder builder = {.doc = doc, .source_length = source.len};
   JsonStop stop = {0};
@@ -387,6 +385,8 @@ uint8_t msstd_json_bool(const void *d, uint32_t id) {
   return node != NULL && node->kind == KIND_BOOL && node->first != 0;
 }
 
+MsSpan ms_json_text_span(const void *d, uint32_t id) { return text_of(d, id); }
+
 void msstd_json_text(const void *d, uint32_t id, MsString *out) {
   owned_text(text_of(d, id), out);
 }
@@ -407,14 +407,17 @@ uint32_t msstd_json_item(const void *d, uint32_t id, int64_t i) {
   return i >= 0 && (uint64_t)i < count ? members[i].value : 0;
 }
 
-void msstd_json_key(const void *d, uint32_t id, int64_t i, MsString *out) {
+MsSpan ms_json_key_span(const void *d, uint32_t id, int64_t i) {
   size_t count = 0;
   const JsonMember *members = members_of(d, id, &count);
   if (i < 0 || (uint64_t)i >= count) {
-    owned_text(ms_span_of(NULL, 0), out);
-    return;
+    return ms_span_of(NULL, 0);
   }
-  owned_text(span_of(d, members[i].key_offset, members[i].key_length), out);
+  return span_of(d, members[i].key_offset, members[i].key_length);
+}
+
+void msstd_json_key(const void *d, uint32_t id, int64_t i, MsString *out) {
+  owned_text(ms_json_key_span(d, id, i), out);
 }
 
 static bool key_is(const JsonDoc *doc, const JsonMember *member, MsSpan name) {
@@ -433,55 +436,15 @@ int64_t msstd_json_find(const void *d, uint32_t id, const MsString *key) {
   return -1;
 }
 
-/* The index of `name` in the list of strings, or -1. */
-static int64_t name_index(const MsList *names, MsSpan name) {
-  for (size_t i = 0; i < names->len; i++) {
-    MsString entry;
-    memcpy(&entry, names->ptr + i * sizeof entry, sizeof entry);
-    if (ms_span_equal(ms_string_span(&entry), name)) {
-      return (int64_t)i;
-    }
-  }
-  return -1;
-}
-
-uint8_t msstd_json_has_unknown(const void *d, uint32_t id, const MsList *names) {
-  size_t count = 0;
-  const JsonMember *members = members_of(d, id, &count);
-  for (size_t i = 0; i < count; i++) {
-    if (name_index(names, span_of(d, members[i].key_offset, members[i].key_length)) < 0) {
-      return 1;
-    }
-  }
-  return 0;
-}
-
-/* The index of the variant name in `names` (-1 when unknown); `payload` is the payload node (-1 for a bare
- * name) and is written only for a string or a single-key object. */
-int64_t msstd_json_variant(const void *d, uint32_t id, const MsList *names, int64_t *payload) {
-  const JsonNode *node = node_of(d, id);
-  if (node != NULL && node->kind == KIND_STRING) {
-    *payload = -1;
-    return name_index(names, text_of(d, id));
-  }
-  size_t count = 0;
-  const JsonMember *members = members_of(d, id, &count);
-  if (count != 1) {
-    return -1;
-  }
-  *payload = (int64_t)members[0].value;
-  return name_index(names, span_of(d, members[0].key_offset, members[0].key_length));
-}
-
 /* ---- why a typed decode failed ---- */
 
 void msstd_json_mismatch(const void *d, uint32_t id, int64_t code, const MsString *text) {
-  Mismatch *record = ((const JsonDoc *)d)->mismatch;
+  Mismatch *record = &((JsonDoc *)(uintptr_t)d)->mismatch;
   if (record->present) {
     ms_string_release(&record->text);
   }
   *record = (Mismatch){.present = true, .node = id, .code = (uint8_t)code};
-  *(&record->text) = ms_string_clone(text);
+  record->text = ms_string_clone(text);
 }
 
 /* One level of the walk to a node: a container and the child being visited. */
@@ -586,7 +549,7 @@ MS_NODISCARD static bool append_reason(JsonBuffer *out, const JsonNode *node, ui
 void msstd_json_mismatch_text(const void *d, uint32_t root, MsString *out) {
   static const char plain[] = "JSON: invalid data";
   const JsonDoc *doc = d;
-  const Mismatch *record = doc->mismatch;
+  const Mismatch *record = &doc->mismatch;
   JsonBuffer text = {.limit = MS_STRING_MAX_LENGTH};
   JsonBuffer path = {.limit = MS_STRING_MAX_LENGTH};
   const bool located = record->present && path_to(doc, root, record->node, &path);
@@ -595,10 +558,10 @@ void msstd_json_mismatch_text(const void *d, uint32_t root, MsString *out) {
                     json_buffer_append(&text, ms_span_of(path.bytes.ptr, path.bytes.len)) &&
                     put(&text, ": ") &&
                     append_reason(&text, node_of(doc, record->node), record->code, detail);
-  *(out) = ms_string_from_span(ms_span_of((const uint8_t *)plain, sizeof plain - 1));
   if (full) {
-    ms_string_release(out);
-    *(out) = ms_string_from_span(ms_span_of(text.bytes.ptr, text.bytes.len));
+    *out = ms_string_from_span(ms_span_of(text.bytes.ptr, text.bytes.len));
+  } else {
+    *out = ms_string_from_span(ms_span_of((const uint8_t *)plain, sizeof plain - 1));
   }
   json_buffer_free(&text);
   json_buffer_free(&path);

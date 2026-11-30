@@ -11,25 +11,15 @@ import (
 	ReadStream from "@std/io/io.ms",
 
 	NativeRawTerminal,
-	msstd_terminal_capabilities_colors,
-	msstd_terminal_capabilities_error_is_terminal,
-	msstd_terminal_capabilities_input_is_terminal,
-	msstd_terminal_capabilities_output_is_terminal,
-	msstd_terminal_capabilities_raw_mode,
-	msstd_terminal_capabilities_resize_events,
-	msstd_terminal_input_text,
+	msstd_terminal_capabilities,
 	msstd_terminal_raw_mode,
 	msstd_terminal_raw_terminal_close,
 	msstd_terminal_raw_terminal_read,
 	msstd_terminal_raw_terminal_set_restore,
 	msstd_terminal_raw_terminal_share,
-	msstd_terminal_raw_terminal_size_columns,
-	msstd_terminal_raw_terminal_size_rows,
-	msstd_terminal_raw_terminal_size_status,
+	msstd_terminal_raw_terminal_size,
 	msstd_terminal_raw_terminal_write,
-	msstd_terminal_size_columns,
-	msstd_terminal_size_rows,
-	msstd_terminal_size_status from "@std/internal/io.ms",
+	msstd_terminal_size from "@std/internal/io.ms",
 )
 
 // Character columns and rows of a terminal window.
@@ -521,11 +511,10 @@ export fn terminal_decoder() TerminalDecoder {
 }
 
 fn read_size(handle NativeRawTerminal) TerminalSize? {
-	if msstd_terminal_raw_terminal_size_status(handle).is_error() { return null }
-	return TerminalSize(
-		columns: msstd_terminal_raw_terminal_size_columns(handle),
-		rows: msstd_terminal_raw_terminal_size_rows(handle),
-	)
+	if raw := msstd_terminal_raw_terminal_size(handle) {
+		return TerminalSize(columns: raw.columns, rows: raw.rows)
+	}
+	return null
 }
 
 fn resized(now TerminalSize, before TerminalSize?) Bool {
@@ -573,10 +562,10 @@ fn var TerminalEvents.next() TerminalEvent?! {
 		}
 
 		waiting := self.decoder.partial()
-		ready := msstd_terminal_raw_terminal_read(self.handle.native, waiting)?
+		text := msstd_terminal_raw_terminal_read(self.handle.native, waiting)?
 
-		if ready != null {
-			self.queue.extend(self.decoder.decode(msstd_terminal_input_text()))
+		if text != null {
+			self.queue.extend(self.decoder.decode(text))
 		} else if waiting {
 			// A quiet pause resolves a lone escape into the Escape key.
 			self.queue.extend(self.decoder.flush())
@@ -627,15 +616,8 @@ fn RawTerminal.events() ReadStream[TerminalEvent] {
 
 // Returns the current terminal size, or `EBADF` after close.
 fn RawTerminal.size() TerminalSize! {
-	msstd_terminal_raw_terminal_size_status(self.handle.native)?
-	return ok(
-		TerminalSize(
-			columns: msstd_terminal_raw_terminal_size_columns(
-				self.handle.native
-			),
-			rows: msstd_terminal_raw_terminal_size_rows(self.handle.native),
-		)
-	)
+	raw := msstd_terminal_raw_terminal_size(self.handle.native)?
+	return ok(TerminalSize(columns: raw.columns, rows: raw.rows))
 }
 
 // Writes text or escape sequences to the terminal, after any buffered program
@@ -723,26 +705,22 @@ export opaque type RawHandle {
 // Reports terminal availability and color support without changing terminal state.
 // ms: effect std.console.read
 export fn terminal_capabilities() TerminalCapabilities {
+	raw := msstd_terminal_capabilities()
 	return TerminalCapabilities(
-		input_is_terminal: msstd_terminal_capabilities_input_is_terminal(),
-		output_is_terminal: msstd_terminal_capabilities_output_is_terminal(),
-		error_is_terminal: msstd_terminal_capabilities_error_is_terminal(),
-		raw_mode: msstd_terminal_capabilities_raw_mode(),
-		resize_events: msstd_terminal_capabilities_resize_events(),
-		colors: msstd_terminal_capabilities_colors(),
+		input_is_terminal: raw.input_is_terminal,
+		output_is_terminal: raw.output_is_terminal,
+		error_is_terminal: raw.error_is_terminal,
+		raw_mode: raw.raw_mode,
+		resize_events: raw.resize_events,
+		colors: raw.colors,
 	)
 }
 
 // Returns the terminal size, or `ENOTTY` when output is redirected.
 // ms: effect std.console.read
 export fn terminal_size() TerminalSize! {
-	msstd_terminal_size_status()?
-	return ok(
-		TerminalSize(
-			columns: msstd_terminal_size_columns(),
-			rows: msstd_terminal_size_rows(),
-		)
-	)
+	raw := msstd_terminal_size()?
+	return ok(TerminalSize(columns: raw.columns, rows: raw.rows))
 }
 
 // Acquires raw input and, when `alternate_screen` is true, switches to the alternate
