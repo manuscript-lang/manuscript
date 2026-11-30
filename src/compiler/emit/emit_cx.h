@@ -51,6 +51,7 @@ typedef struct EmitCx {
    * edge `into_edge[k]` for `k` from `into_start[b]` to `into_start[b + 1]`. Built once per function. */
   const uint32_t *into_start, *into_from, *into_edge;
   const bool *is_iconst;   /* per value: defined by an `iconst`; NULL outside a function */
+  const bool *is_opt_none; /* per value: flagged `opt.none` (only byte 0 is read); NULL outside a function */
   const MirBlock *forward; /* per block: where a block that emits nothing leads (MIR_NONE for the others); NULL outside a function */
   bool unwind_byte;        /* the function tests the `unwinding` byte: its address is `%ubp`, made once in the entry block */
   const int64_t *iconst;   /* per value: that constant */
@@ -193,6 +194,8 @@ bool emit_wide_zero(EmitCx *cx, MirValue value);
 bool emit_wide_fill(EmitCx *cx, MirValue value, const char *from, const uint32_t *at);
 /* A held inline alternative (`alt.new`/`alt.view`): stores only the tag and active-case leaves. */
 bool emit_wide_alt_inline(EmitCx *cx, const MirInst *inst, const MirAltFields *fields);
+/* A held flagged `opt.none`: stores only the zero presence byte, leaving payload bytes untouched. */
+bool emit_wide_opt_none(EmitCx *cx, MirValue value);
 void emit_load_value(EmitCx *cx, MirValue value, const char *base);
 /* Tells LLVM the integer `value` of slot `slot` (a parameter, then a capture) lies in the interval the entry-ranges step recorded. */
 void emit_entry_assume(EmitCx *cx, MirValue value, uint32_t slot);

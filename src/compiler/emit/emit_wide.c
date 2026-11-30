@@ -264,6 +264,19 @@ bool emit_wide_alt_inline(EmitCx *cx, const MirInst *inst, const MirAltFields *f
   return true;
 }
 
+bool emit_wide_opt_none(EmitCx *cx, MirValue value) {
+  EmitWide *plan = cx->wide;
+  if (plan == NULL || value == MIR_NONE || !plan->held[value] || plan->incoming[value] || plan->stored[value] ||
+      cx->is_opt_none == NULL || !cx->is_opt_none[value]) {
+    return false;
+  }
+  char cell[24];
+  cell_name(cx, value, cell, sizeof cell);
+  ms_strbuild_printf(cx->out, "  store i8 0, ptr %s\n", cell);
+  plan->stored[value] = true;
+  return true;
+}
+
 /* A held value made by loading its leaves from memory at `from`: its cell is that memory's layout, so one copy fills
  * it and nothing is stored after. False when the value is not held here. */
 bool emit_wide_fill(EmitCx *cx, MirValue value, const char *from, const uint32_t *at) {
@@ -325,8 +338,11 @@ bool emit_wide_move_leaves(EmitCx *cx, MirValue dst, uint32_t to, MirValue src, 
   cell_name(cx, src, scell, sizeof scell);
   if (same) {
     const bool shared = !plan->incoming[src] && cx->pool[src] == cx->pool[dst];
-    /* A value built where it goes (emit_wide_alias) is already there: nothing to write. */
-    if (!(shared && plan->base[dst] + doff[to] == plan->base[src] + soff[from])) {
+    if (from == 0 && count == sleaves.len && cx->is_opt_none != NULL && cx->is_opt_none[src]) {
+      const EmitAddr target = emit_address(cx, dcell, doff[to]);
+      ms_strbuild_printf(cx->out, "  store i8 0, ptr %s\n", target.text);
+    } else if (!(shared && plan->base[dst] + doff[to] == plan->base[src] + soff[from])) {
+      /* A value built where it goes (emit_wide_alias) is already there: nothing to write. */
       const EmitAddr target = emit_address(cx, dcell, doff[to]);
       const EmitAddr source = emit_address(cx, scell, soff[from]);
       ms_strbuild_printf(cx->out, "  call void @llvm.%s.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
@@ -506,6 +522,10 @@ void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index) {
     char to[24];
     char from[24];
     cell_name(cx, dest, to, sizeof to);
+    if (cx->is_opt_none != NULL && cx->is_opt_none[source]) {
+      ms_strbuild_printf(cx->out, "  store i8 0, ptr %s\n", to);
+      continue;
+    }
     if (overlap) {
       emit_leaves_at(cx, source, to, false);
       continue;
@@ -526,6 +546,10 @@ bool emit_wide_return(EmitCx *cx, MirValue value) {
   }
   if (!cx->wide->incoming[value] && cx->wide->base[value] == 0 && cx->pool[value] == cx->wide->ret_cell) {
     return true; /* built in the result area */
+  }
+  if (cx->is_opt_none != NULL && cx->is_opt_none[value]) {
+    ms_strbuild_printf(cx->out, "  store i8 0, ptr %%sret\n");
+    return true;
   }
   char from[24];
   cell_name(cx, value, from, sizeof from);
