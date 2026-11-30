@@ -489,11 +489,11 @@ export fn resource_usage() ResourceUsage! {
 // EINVAL. Identity changes require OS permission and are ENOTSUP on Windows.
 // ms: effect std.process.write
 export fn set_identity(kind IdentityKind, id Int) Void! {
-	if kind == IdentityKind.Uid { return msstd_process_set_identity("uid", id) }
-	if kind == IdentityKind.Gid { return msstd_process_set_identity("gid", id) }
-	if kind == IdentityKind.Euid { return msstd_process_set_identity("euid", id) }
+	if kind == IdentityKind.Uid { return msstd_process_set_identity(0, id) }
+	if kind == IdentityKind.Gid { return msstd_process_set_identity(1, id) }
+	if kind == IdentityKind.Euid { return msstd_process_set_identity(2, id) }
 
-	return msstd_process_set_identity("egid", id)
+	return msstd_process_set_identity(3, id)
 }
 
 // Replaces the supplementary group list with the given numeric ids, each 0 through

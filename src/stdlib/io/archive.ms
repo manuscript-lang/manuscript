@@ -89,11 +89,11 @@ export enum CompressionFormat {
 	Deflate  // Raw DEFLATE without framing.
 }
 
-fn compression_format_name(format CompressionFormat) String {
+fn compression_format_code(format CompressionFormat) Int {
 	match format {
-		Gzip => return "gzip"
-		Zlib => return "zlib"
-		Deflate => return "deflate"
+		Gzip => return 0
+		Zlib => return 1
+		Deflate => return 2
 	}
 }
 
@@ -116,7 +116,7 @@ export fn compress(
 ) Bytes! {
 	return msstd_compress_compress(
 		data,
-		compression_format_name(format),
+		compression_format_code(format),
 		options.level,
 		options.max_bytes,
 	)
@@ -129,7 +129,7 @@ export fn decompress(
 	format CompressionFormat,
 	max_bytes Int? = null,
 ) Bytes! {
-	return msstd_compress_decompress(data, compression_format_name(format), max_bytes)
+	return msstd_compress_decompress(data, compression_format_code(format), max_bytes)
 }
 
 type Compressing {
@@ -146,7 +146,7 @@ fn var Compressing.step(move value Bytes, var out List[Bytes]) Void! {
 	if encoder != null {
 		packed := msstd_compress_encoder_push(encoder, value)
 		if not packed.is_empty() {
-			out.append(packed.clone())
+			out.append(packed)
 		}
 	}
 }
@@ -170,7 +170,7 @@ export fn compressed(
 	format CompressionFormat,
 	level Int = 6,
 ) ReadStream[Bytes] {
-	made := msstd_compress_encoder_new(compression_format_name(format), level)
+	made := msstd_compress_encoder_new(compression_format_code(format), level)
 	var step = Compressing(encoder: null, failure: null)
 
 	if made.is_error() {
@@ -222,7 +222,7 @@ export fn decompressed(
 	format CompressionFormat,
 	max_bytes Int? = null,
 ) ReadStream[Bytes] {
-	made := msstd_compress_decoder_new(compression_format_name(format), max_bytes)
+	made := msstd_compress_decoder_new(compression_format_code(format), max_bytes)
 	var step = Decompressing(decoder: null, failure: null)
 
 	if made.is_error() {

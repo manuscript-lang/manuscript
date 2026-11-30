@@ -23,12 +23,6 @@ enum {
   MS_IO_BIT_EDGE = 256,
 };
 
-/* A descriptor that became ready. The layout equals MsPollReady (core/task.h). */
-typedef struct MsIoReady {
-  uintptr_t fd;
-  uint32_t bits;
-} MsIoReady;
-
 /* What watching a descriptor came to. */
 typedef enum MsIoWatch {
   MS_IO_WATCH_ARMED = 0,

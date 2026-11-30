@@ -3,9 +3,8 @@
  * Owns one loop per scheduler thread. Each watched descriptor has a row: a uv_poll_t that exists only while the
  * descriptor is watched, or until ms_io_forget when it was watched with MS_IO_BIT_KEEP. A watch is one-shot and
  * level-like: libuv reports readiness at the next pass, and the row stops itself once it has reported. Callbacks
- * only push events (ring.h) naming the descriptor; ms_io_wait pops them after the pass and folds the events of one
- * descriptor into the (descriptor, bits) the scheduler waits on. A readable row is a MS_IO_READ event, a writable
- * one MS_IO_WRITE (result 0), and an error or hang-up a MS_IO_READ event whose result is the negative libuv status.
+ * only push MsIoReady entries (ring.h) naming the descriptor and its readiness bits; ms_io_wait pops them after the
+ * pass.
  */
 #define _POSIX_C_SOURCE 200809L /* libuv's headers need the POSIX types under -std=c17 */
 
@@ -19,8 +18,7 @@
 #include "runtime/sys/sys.h"
 
 enum {
-  EVENT_CAPACITY = 128, /* two events per ready descriptor; a callback needs room for both */
-  EVENTS_PER_CALLBACK = 2,
+  EVENT_CAPACITY = 128,
   FIRST_TABLE_LENGTH = 64,
   NANOSECONDS_PER_MILLISECOND = 1000000,
 };
@@ -127,19 +125,9 @@ static uint32_t readiness_bits(int status, int events) {
   return bits;
 }
 
-/* Pushes the events for one report. Room for all of them was checked by the caller. */
-static void push_report(MsIoReactor *reactor, const MsIoRow *row, int status, uint32_t bits) {
-  const uint64_t id = (uint64_t)row->fd;
-  if (status < 0) {
-    (void)ms_io_ring_push(reactor->ring, (MsIoEvent){.id = id, .result = status, .kind = MS_IO_READ});
-    return;
-  }
-  if ((bits & MS_IO_BIT_READ) != 0) {
-    (void)ms_io_ring_push(reactor->ring, (MsIoEvent){.id = id, .result = 0, .kind = MS_IO_READ});
-  }
-  if ((bits & MS_IO_BIT_WRITE) != 0) {
-    (void)ms_io_ring_push(reactor->ring, (MsIoEvent){.id = id, .result = 0, .kind = MS_IO_WRITE});
-  }
+/* Pushes one readiness entry. Room for it was checked by the caller. */
+static void push_report(MsIoReactor *reactor, const MsIoRow *row, uint32_t bits) {
+  (void)ms_io_ring_push(reactor->ring, (MsIoReady){.fd = (uintptr_t)row->fd, .bits = bits});
 }
 
 static MsIoRow *row_find(const MsIoReactor *reactor, int fd) {
@@ -156,7 +144,7 @@ static bool on_refused_ready(void *context, int fd) {
   if (row == NULL || !row->polled || !row->started) {
     return true;
   }
-  if (ms_io_ring_length(reactor->ring) + EVENTS_PER_CALLBACK > EVENT_CAPACITY) {
+  if (ms_io_ring_length(reactor->ring) >= EVENT_CAPACITY) {
     return false;
   }
   bool ready = true;
@@ -165,19 +153,19 @@ static bool on_refused_ready(void *context, int fd) {
     return true; /* the descriptor was drained by someone else since: wait again */
   }
   row->started = false; /* the thread dropped the watch when it reported */
-  push_report(reactor, row, 0, row->writes ? MS_IO_BIT_WRITE : MS_IO_BIT_READ);
+  push_report(reactor, row, row->writes ? MS_IO_BIT_WRITE : MS_IO_BIT_READ);
   return true;
 }
 
 static void on_poll(uv_poll_t *handle, int status, int events) {
   MsIoRow *row = uv_handle_get_data((uv_handle_t *)handle);
   MsIoReactor *reactor = reactor_of((const uv_handle_t *)handle);
-  if (ms_io_ring_length(reactor->ring) + EVENTS_PER_CALLBACK > EVENT_CAPACITY) {
+  if (ms_io_ring_length(reactor->ring) >= EVENT_CAPACITY) {
     return; /* still armed: level-triggered, so the next pass reports it again */
   }
   const uint32_t bits = readiness_bits(status, events);
   row_stop(reactor, row);
-  push_report(reactor, row, status, bits);
+  push_report(reactor, row, bits);
 }
 
 static void reactor_destroy(MsIoReactor *reactor) {
@@ -448,24 +436,16 @@ static void run_bounded(MsIoReactor *reactor, int64_t timeout_ns) {
   (void)uv_timer_stop(&reactor->timer);
 }
 
-/* Moves queued events into `out`, one entry per descriptor: the events a callback pushes for one descriptor are
- * adjacent, so each is folded into the previous entry when it names the same descriptor. */
+/* Moves queued readiness entries into `out`, folding adjacent entries for the same descriptor. */
 static size_t drain_events(MsIoReactor *reactor, MsIoReady *out, size_t capacity) {
   size_t count = 0;
-  MsIoEvent event;
-  while (count < capacity && ms_io_ring_pop(reactor->ring, &event)) {
-    uint32_t bits = MS_IO_BIT_READ;
-    if (event.result < 0) {
-      bits = MS_IO_BIT_READ | MS_IO_BIT_WRITE | MS_IO_BIT_HUP;
-    } else if (event.kind == MS_IO_WRITE) {
-      bits = MS_IO_BIT_WRITE;
-    }
-    if (count > 0 && out[count - 1].fd == (uintptr_t)event.id) {
-      out[count - 1].bits |= bits;
+  MsIoReady ready;
+  while (count < capacity && ms_io_ring_pop(reactor->ring, &ready)) {
+    if (count > 0 && out[count - 1].fd == ready.fd) {
+      out[count - 1].bits |= ready.bits;
       continue;
     }
-    out[count] = (MsIoReady){.fd = (uintptr_t)event.id, .bits = bits};
-    count++;
+    out[count++] = ready;
   }
   return count;
 }

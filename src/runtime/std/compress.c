@@ -13,7 +13,7 @@
 #include "runtime/std/compress.h"
 #include "base/safe.h"
 
-typedef enum Format { FORMAT_GZIP, FORMAT_ZLIB, FORMAT_DEFLATE } Format;
+typedef MsCompressFormat Format;
 
 enum {
   LEVEL_MAX = 9,
@@ -24,29 +24,22 @@ enum {
   UNKNOWN_OS = 255,
 };
 
-static bool parse_format(const MsString *name, Format *out) {
-  static const struct {
-    const char *text;
-    Format format;
-  } known[] = {{"gzip", FORMAT_GZIP}, {"zlib", FORMAT_ZLIB}, {"deflate", FORMAT_DEFLATE}};
-  const MsSpan text = ms_string_span(name);
-  for (size_t i = 0; i < MS_COUNT_OF(known); i++) {
-    if (ms_span_is_text(text, known[i].text)) {
-      *out = known[i].format;
-      return true;
-    }
+static bool parse_format(int64_t code, Format *out) {
+  if (code < MS_COMPRESS_GZIP || code > MS_COMPRESS_DEFLATE) {
+    return false;
   }
-  return false;
+  *out = (Format)code;
+  return true;
 }
 
 /* The `windowBits` argument that selects the wrapper. */
 static int window_bits(Format format) {
   switch (format) {
-  case FORMAT_GZIP:
+  case MS_COMPRESS_GZIP:
     return WINDOW_BITS + GZIP_WRAPPER;
-  case FORMAT_ZLIB:
+  case MS_COMPRESS_ZLIB:
     return WINDOW_BITS;
-  case FORMAT_DEFLATE:
+  case MS_COMPRESS_DEFLATE:
     return -WINDOW_BITS;
   }
   return WINDOW_BITS;
@@ -152,21 +145,21 @@ static Encoder *encoder_open(Format format, int level) {
     ms_free(encoder);
     return NULL;
   }
-  if (format == FORMAT_GZIP) {
+  if (format == MS_COMPRESS_GZIP) {
     encoder->gzip.os = UNKNOWN_OS;
     (void)deflateSetHeader(&encoder->stream, &encoder->gzip);
   }
   return encoder;
 }
 
-uint8_t msstd_compress_compress(const MsBytes *data, const MsString *format_name, int64_t level,
-                                uint8_t has_max, int64_t max, MsBytes *out) {
+uint8_t ms_compress_span(MsSpan data, int64_t format_code, int64_t level, uint8_t has_max, int64_t max,
+                         MsBytes *out) {
   *(out) = (MsBytes){0};
-  Format format = FORMAT_GZIP;
+  Format format = MS_COMPRESS_GZIP;
   if ((has_max && max < 0) || level < 0 || level > LEVEL_MAX) {
     return MS_STATUS_INVALID_INPUT;
   }
-  if (!parse_format(format_name, &format)) {
+  if (!parse_format(format_code, &format)) {
     return MS_STATUS_UNSUPPORTED;
   }
   Encoder *encoder = encoder_open(format, (int)level);
@@ -175,7 +168,7 @@ uint8_t msstd_compress_compress(const MsBytes *data, const MsString *format_name
   }
   Sink sink = {0};
   const uint64_t limit = has_max ? (uint64_t)max : UINT64_MAX;
-  const bool ok = encode_chunks(encoder, bytes_in(data), Z_FINISH, limit, &sink);
+  const bool ok = encode_chunks(encoder, data, Z_FINISH, limit, &sink);
   encoder_drop(&encoder->header);
   if (!ok) {
     sink_discard(&sink, out);
@@ -185,9 +178,14 @@ uint8_t msstd_compress_compress(const MsBytes *data, const MsString *format_name
   return MS_STATUS_OK;
 }
 
-uint8_t msstd_compress_encoder_new(const MsString *name, int64_t level, void **out) {
-  Format format = FORMAT_GZIP;
-  if (!parse_format(name, &format)) {
+uint8_t msstd_compress_compress(const MsBytes *data, int64_t format_code, int64_t level, uint8_t has_max,
+                                int64_t max, MsBytes *out) {
+  return ms_compress_span(bytes_in(data), format_code, level, has_max, max, out);
+}
+
+uint8_t msstd_compress_encoder_new(int64_t format_code, int64_t level, void **out) {
+  Format format = MS_COMPRESS_GZIP;
+  if (!parse_format(format_code, &format)) {
     return MS_STATUS_UNSUPPORTED;
   }
   if (level < 0 || level > LEVEL_MAX) {
@@ -293,7 +291,7 @@ static uint8_t decode(Decoder *decoder, MsSpan input, bool eof, Sink *sink) {
   const uint8_t *next = input.ptr;
   size_t left = input.len;
   for (;;) {
-    if (decoder->done || (decoder->ended && decoder->format != FORMAT_GZIP)) {
+    if (decoder->done || (decoder->ended && decoder->format != MS_COMPRESS_GZIP)) {
       decoder->done = true;
       return left == 0 ? MS_STATUS_OK : MS_STATUS_INVALID_DATA; /* nothing may follow the payload */
     }
@@ -338,28 +336,32 @@ static uint8_t decoder_step(Decoder *decoder, MsSpan data, bool eof, MsBytes *ou
   return MS_STATUS_OK;
 }
 
-uint8_t msstd_compress_decompress(const MsBytes *data, const MsString *format_name, uint8_t has_max,
-                                  int64_t max, MsBytes *out) {
+uint8_t ms_decompress_span(MsSpan data, int64_t format_code, uint8_t has_max, int64_t max, MsBytes *out) {
   *(out) = (MsBytes){0};
-  Format format = FORMAT_GZIP;
+  Format format = MS_COMPRESS_GZIP;
   if (has_max && max < 0) {
     return MS_STATUS_INVALID_INPUT;
   }
-  if (!parse_format(format_name, &format)) {
+  if (!parse_format(format_code, &format)) {
     return MS_STATUS_UNSUPPORTED;
   }
   Decoder *decoder = decoder_open(format, has_max ? max : INT64_MAX);
   if (decoder == NULL) {
     return MS_STATUS_FAILED;
   }
-  const uint8_t status = decoder_step(decoder, bytes_in(data), true, out);
+  const uint8_t status = decoder_step(decoder, data, true, out);
   decoder_drop(&decoder->header);
   return status;
 }
 
-uint8_t msstd_compress_decoder_new(const MsString *name, uint8_t has_max, int64_t max, void **out) {
-  Format format = FORMAT_GZIP;
-  if (!parse_format(name, &format)) {
+uint8_t msstd_compress_decompress(const MsBytes *data, int64_t format_code, uint8_t has_max,
+                                  int64_t max, MsBytes *out) {
+  return ms_decompress_span(bytes_in(data), format_code, has_max, max, out);
+}
+
+uint8_t msstd_compress_decoder_new(int64_t format_code, uint8_t has_max, int64_t max, void **out) {
+  Format format = MS_COMPRESS_GZIP;
+  if (!parse_format(format_code, &format)) {
     return MS_STATUS_UNSUPPORTED;
   }
   Decoder *decoder = decoder_open(format, has_max ? max : INT64_MAX);
@@ -388,7 +390,7 @@ struct MsGunzip {
 
 MsGunzip *ms_gunzip_new(void) {
   MsGunzip *gunzip = ms_alloc_zeroed(sizeof *gunzip);
-  if (inflateInit2(&gunzip->stream, window_bits(FORMAT_GZIP)) != Z_OK) {
+  if (inflateInit2(&gunzip->stream, window_bits(MS_COMPRESS_GZIP)) != Z_OK) {
     ms_free(gunzip);
     return NULL;
   }

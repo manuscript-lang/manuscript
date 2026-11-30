@@ -18,9 +18,7 @@ static const MirExtern *sb_extern_of(const MirModule *m, const MirInst *i) {
 /* The runtime lookups that return the address of a map entry (or null). */
 bool opt_simplify_is_map_probe(const MirModule *m, const MirInst *i) {
   const MirExtern *e = sb_extern_of(m, i);
-  return e != NULL && (sb_name_eq(m, e->name, "msrt_map_get_ptr") ||
-            sb_name_eq(m, e->name, "msrt_map_get_ptr_w8") ||
-            sb_name_eq(m, e->name, "msrt_map_get_ptr_sw8"));
+  return e != NULL && sb_name_eq(m, e->name, "msrt_map_get_ptr");
 }
 
 /* Whether `i` can insert into, remove from or move a map. A type update drops the field it

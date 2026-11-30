@@ -33,27 +33,9 @@ uint8_t msrt_map_entry_ptrs(const MsMap *m, const MsTypeDesc *kd, const MsTypeDe
 /* ms-sig: msrt_map_add(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, key: *mut u8, val: *mut u8) @domain=map
  * */
 void msrt_map_add(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val);
-/* ms-sig: msrt_map_add_w8(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, key: *mut u8, val: *mut u8) @domain=map
- * */
-void msrt_map_add_w8(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val);
-/* ms-sig: msrt_map_add_sw8(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, key: *mut u8, val: *mut u8) @domain=map
- * */
-void msrt_map_add_sw8(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val);
-/* ms-sig: msrt_map_add_borrowed(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, val: *mut u8)
- * @domain=map @end */
-void msrt_map_add_borrowed(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key,
-                       uint8_t *val);
 /* ms-sig: msrt_map_add_default(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, key: *mut u8, val: *mut u8)
  * @domain=map @end */
 void msrt_map_add_default(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val);
-/* ms-sig: msrt_map_add_default_borrowed(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, val: *mut u8)
- * @domain=map @end */
-void msrt_map_add_default_borrowed(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key,
-                               uint8_t *val);
-/* ms-sig: msrt_map_slot_borrowed(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, default: *mut u8) ->
- * *mut u8 @domain=map @end */
-uint8_t *msrt_map_slot_borrowed(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key,
-                            uint8_t *default_value);
 /* Replaces the value in a map slot: the generated `update.step` thunk of an `update` call, run with the closure. */
 typedef void (*MsUpdateFn)(uint8_t *env, uint8_t *slot);
 /* ms-sig: msrt_map_update(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, initial: *mut u8, step: CmpFn, env: *mut u8) @domain=map @method=Map.update */
@@ -76,47 +58,19 @@ void msrt_map_merge(MsMap *m, const MsMap *other, const MsTypeDesc *kd, const Ms
 /* ms-sig: msrt_map_contains(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8) -> u8 @domain=map
  * */
 uint8_t msrt_map_contains(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key);
-/* ms-sig: msrt_map_contains_w8(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8) -> u8 @domain=map
- * */
-uint8_t msrt_map_contains_w8(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key);
-/* ms-sig: msrt_map_contains_sw8(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8) -> u8 @domain=map
- * */
-uint8_t msrt_map_contains_sw8(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key);
 /* ms-sig: msrt_map_get_ptr(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8) -> *const u8
  * @domain=map @end */
 const uint8_t *msrt_map_get_ptr(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd,
                                 const uint8_t *key);
-/* ms-sig: msrt_map_get_ptr_w8(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8) -> *const u8
- * @domain=map @end */
-const uint8_t *msrt_map_get_ptr_w8(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd,
-                                   const uint8_t *key);
-/* ms-sig: msrt_map_get_ptr_sw8(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8) -> *const u8
- * @domain=map @end */
-const uint8_t *msrt_map_get_ptr_sw8(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd,
-                                    const uint8_t *key);
 /* ms-sig: msrt_map_get(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, out: *mut u8) -> u8
  * @domain=map @end */
 uint8_t msrt_map_get(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key,
                      uint8_t *out);
-/* ms-sig: msrt_map_get_w8(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, out: *mut u8) -> u8
- * @domain=map @end */
-uint8_t msrt_map_get_w8(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key,
-                        uint8_t *out);
-/* ms-sig: msrt_map_get_sw8(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, out: *mut u8) -> u8
- * @domain=map @end */
-uint8_t msrt_map_get_sw8(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key,
-                         uint8_t *out);
 
 /* ms-sig: msrt_map_keys(m: *const MapVal, kd: KeyDesc, vd: ValDesc, out: *mut VecVal) @domain=map @end */
 void msrt_map_keys(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out);
 /* ms-sig: msrt_map_values(m: *const MapVal, kd: KeyDesc, vd: ValDesc, out: *mut VecVal) @domain=map @end */
 void msrt_map_values(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out);
-/* ms-sig: msrt_map_keys_view(m: *const MapVal, kd: KeyDesc, vd: ValDesc, out: *mut VecVal) @borrows @domain=map
- * */
-void msrt_map_keys_view(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out);
-/* ms-sig: msrt_map_values_view(m: *const MapVal, kd: KeyDesc, vd: ValDesc, out: *mut VecVal) @borrows @domain=map
- * */
-void msrt_map_values_view(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *out);
 
 /* ms-sig: msrt_set_add(m: *mut MapVal, kd: KeyDesc, key: *mut u8) @domain=set @end */
 void msrt_set_add(MsMap *m, const MsTypeDesc *kd, uint8_t *key);
@@ -136,11 +90,6 @@ void msrt_map_get_or(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd,
 void msrt_set_values(const MsMap *m, const MsTypeDesc *kd, MsList *out);
 /* ms-sig: msrt_set_add_copy(m: *mut MapVal, kd: KeyDesc, key: *const u8) @domain=set @end */
 void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key);
-/* ms-sig: msrt_set_add_copy_w(m: *mut MapVal, kd: KeyDesc, key: *const u8) @domain=set @end */
-void msrt_set_add_copy_w(MsMap *m, const MsTypeDesc *kd, const uint8_t *key);
-/* ms-sig: msrt_set_contains_w(m: *const MapVal, kd: KeyDesc, key: *const u8) -> u8 @domain=set
- * */
-uint8_t msrt_set_contains_w(const MsMap *m, const MsTypeDesc *kd, const uint8_t *key);
 /* ms-sig: msrt_set_union(a: *const MapVal, b: *const MapVal, kd: KeyDesc, out: *mut MapVal) @domain=set @end */
 void msrt_set_union(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap *out);
 /* ms-sig: msrt_set_intersection(a: *const MapVal, b: *const MapVal, kd: KeyDesc, out: *mut MapVal)

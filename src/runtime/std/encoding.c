@@ -9,24 +9,11 @@
 #include "abi/status.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
-#include "base/chars.h"
 #include "runtime/core/string_support.h"
 #include "runtime/std/encoding.h"
-#include "base/strbuild.h"
 
 static const char base64_symbols[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 static const char base64_url_symbols[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-/* The shape of a Base-2^bits alphabet: `bits` per symbol, `group` symbols per padded block. */
-typedef struct Alphabet {
-  const char *symbols;
-  unsigned bits;
-  unsigned group;
-} Alphabet;
-
-static Alphabet base64_alphabet(bool url_safe) {
-  return (Alphabet){url_safe ? base64_url_symbols : base64_symbols, 6, 4};
-}
 
 enum { NOT_A_SYMBOL = 0xFF };
 
@@ -55,8 +42,10 @@ static uint8_t *text_begin(Text *text, size_t length) {
 }
 
 static MsString text_finish(const Text *text) {
-  return text->heap != NULL ? msrt_string_from_block(text->heap, text->length)
-                            : ms_string_from_span(ms_span_of(text->bytes, text->length));
+  MsString out = text->heap != NULL ? msrt_string_from_block(text->heap, text->length)
+                                    : ms_string_from_span(ms_span_of(text->bytes, text->length));
+  msrt_string_mark_ascii(&out);
+  return out;
 }
 
 /* Bytes of exactly `length` bytes to fill (an empty value for none). */
@@ -89,45 +78,46 @@ static MsSpan text_in(const MsString *text) {
   return ms_string_span(text);
 }
 
-/* ---- Base64 and Base32: groups of symbols
+/* ---- Base64 encoding
  * ------------------------------------------------------------------------ */
 
-/* The encoded length of `bytes` bytes: whole symbols, then padding up to a block when `padded`. */
-static size_t encoded_length(size_t bytes, Alphabet alphabet, bool padded) {
-  const size_t symbols =
-      (bytes / alphabet.bits) * 8 + ((bytes % alphabet.bits) * 8 + alphabet.bits - 1) / alphabet.bits;
-  return padded ? (symbols + alphabet.group - 1) / alphabet.group * alphabet.group : symbols;
+static size_t base64_encoded_length(size_t bytes, bool padded) {
+  const size_t full = (bytes / 3) * 4;
+  const size_t rem = bytes % 3;
+  if (rem == 0) {
+    return full;
+  }
+  return full + (padded ? 4 : rem + 1);
 }
 
-static MsString encode_symbols(const MsBytes *data, Alphabet alphabet, bool padded) {
+static MsString encode_base64(const MsBytes *data, const char *symbols, bool padded) {
   Text text;
-  const size_t length = encoded_length(data->len, alphabet, padded);
+  const size_t length = base64_encoded_length(data->len, padded);
   uint8_t *out = text_begin(&text, length);
   const uint8_t *in = data->ptr;
-  const unsigned mask = (1u << alphabet.bits) - 1;
-  uint32_t accumulator = 0;
-  unsigned held = 0;
   size_t written = 0, i = 0;
-  for (; alphabet.bits == 6 && i + 3 <= data->len; i += 3, written += 4) { /* base64: three bytes are four symbols */
+  for (; i + 3 <= data->len; i += 3, written += 4) {
     const uint32_t group = (uint32_t)in[i] << 16 | (uint32_t)in[i + 1] << 8 | in[i + 2];
-    out[written] = (uint8_t)alphabet.symbols[group >> 18];
-    out[written + 1] = (uint8_t)alphabet.symbols[(group >> 12) & 63];
-    out[written + 2] = (uint8_t)alphabet.symbols[(group >> 6) & 63];
-    out[written + 3] = (uint8_t)alphabet.symbols[group & 63];
+    out[written] = (uint8_t)symbols[group >> 18];
+    out[written + 1] = (uint8_t)symbols[(group >> 12) & 63];
+    out[written + 2] = (uint8_t)symbols[(group >> 6) & 63];
+    out[written + 3] = (uint8_t)symbols[group & 63];
   }
-  for (; i < data->len; i++) {
-    accumulator = (accumulator << 8) | in[i];
-    held += 8;
-    while (held >= alphabet.bits) {
-      held -= alphabet.bits;
-      out[written++] = (uint8_t)alphabet.symbols[(accumulator >> held) & mask];
-    }
-    accumulator &= (1u << held) - 1;
+  const size_t rem = data->len - i;
+  if (rem == 1) {
+    const uint32_t b0 = in[i];
+    out[written++] = (uint8_t)symbols[b0 >> 2];
+    out[written++] = (uint8_t)symbols[(b0 & 3u) << 4];
+  } else if (rem == 2) {
+    const uint32_t b0 = in[i];
+    const uint32_t b1 = in[i + 1];
+    out[written++] = (uint8_t)symbols[b0 >> 2];
+    out[written++] = (uint8_t)symbols[((b0 & 3u) << 4) | (b1 >> 4)];
+    out[written++] = (uint8_t)symbols[(b1 & 15u) << 2];
   }
-  if (held > 0) {
-    out[written++] = (uint8_t)alphabet.symbols[(accumulator << (alphabet.bits - held)) & mask];
+  if (written < length) {
+    memset(out + written, '=', length - written);
   }
-  memset(out + written, '=', length - written);
   return text_finish(&text);
 }
 
@@ -217,14 +207,14 @@ static bool has_whitespace(MsSpan text) {
   return false;
 }
 
-/* The whole bytes `symbols` symbols hold. */
-static size_t decoded_length(size_t symbols, Alphabet alphabet) {
-  return symbols / 8 * alphabet.bits + symbols % 8 * alphabet.bits / 8;
+/* The whole bytes `symbols` Base64 symbols hold. */
+static size_t base64_decoded_length(size_t symbols) {
+  return (symbols / 4) * 3 + ((symbols % 4) * 6) / 8;
 }
 
 /* Decodes `count` symbols of `text` once their count and the budget are settled. */
 static uint8_t decode_into(MsSpan text, size_t count, bool url_safe, MsBytes *out) {
-  uint8_t *bytes = bytes_begin(out, count / 4 * 3 + (count % 4) * 6 / 8);
+  uint8_t *bytes = bytes_begin(out, base64_decoded_length(count));
   if (decode_base64(text.ptr, count, url_safe ? base64_url_rev : base64_rev, bytes)) {
     return MS_STATUS_OK;
   }
@@ -258,16 +248,15 @@ uint8_t msstd_encoding_base64_decode_unpadded(const MsString *text, uint8_t url_
     return MS_STATUS_INVALID_INPUT;
   }
   const MsSpan in = text_in(text);
-  const Alphabet alphabet = base64_alphabet(url_safe);
   if (in.len % 4 == 1) {
     return MS_STATUS_INVALID_DATA;
   }
-  if (decoded_length(in.len, alphabet) > budget) {
+  if (base64_decoded_length(in.len) > budget) {
     return MS_STATUS_LIMIT_EXCEEDED;
   }
   return decode_into(in, in.len, url_safe != 0, out);
 }
 
 void msstd_encoding_base64_encode(const MsBytes *data, uint8_t url_safe, uint8_t padded, MsString *out) {
-  *out = encode_symbols(data, base64_alphabet(url_safe), padded);
+  *out = encode_base64(data, url_safe ? base64_url_symbols : base64_symbols, padded != 0);
 }

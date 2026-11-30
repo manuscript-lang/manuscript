@@ -184,22 +184,13 @@ uint8_t msstd_process_initialize_groups(const MsString *username, int64_t gid, M
   return status;
 }
 
-uint8_t msstd_process_set_identity(const MsString *kind, int64_t id, MsString *err) {
-  static const struct {
-    const char *name;
-    MsSysIdentity which;
-  } kinds[] = {{"uid", MS_SYS_ID_UID}, {"gid", MS_SYS_ID_GID}, {"euid", MS_SYS_ID_EUID}, {"egid", MS_SYS_ID_EGID}};
-  const MsSpan text = ms_string_span(kind);
-  if (!in_id_range(id)) {
+uint8_t msstd_process_set_identity(int64_t kind, int64_t id, MsString *err) {
+  static const MsSysIdentity kinds[] = {MS_SYS_ID_UID, MS_SYS_ID_GID, MS_SYS_ID_EUID, MS_SYS_ID_EGID};
+  if (!in_id_range(id) || kind < 0 || (size_t)kind >= sizeof kinds / sizeof kinds[0]) {
     return invalid(err);
   }
-  for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
-    if (ms_span_is_text(text, kinds[i].name)) {
-      const int code = ms_sys_process_set_identity(kinds[i].which, (uint32_t)id);
-      return code != 0 ? fail_host(code, "set identity", err) : succeed(err);
-    }
-  }
-  return invalid(err);
+  const int code = ms_sys_process_set_identity(kinds[kind], (uint32_t)id);
+  return code != 0 ? fail_host(code, "set identity", err) : succeed(err);
 }
 
 /* ---- title ---- */

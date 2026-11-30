@@ -331,12 +331,8 @@ static bool member_bytes(const ZipFile *file, MsSpan stored, MsBytes *out) {
     *out = ms_bytes_from_span(stored);
     return true;
   }
-  const MsBytes input = ms_bytes_from_span(stored);
-  const MsString format = ms_string_static(ms_span_of_text("deflate"));
   const int64_t room = file->size > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)file->size;
-  const uint8_t status = msstd_compress_decompress(&input, &format, 1, room, out);
-  MsBytes released = input;
-  ms_bytes_free(&released);
+  const uint8_t status = ms_decompress_span(stored, MS_COMPRESS_DEFLATE, 1, room, out);
   return status == MS_STATUS_OK;
 }
 
@@ -447,12 +443,8 @@ static uint16_t member_body(const ZipMember *m, MsStrBuild *body) {
     ms_strbuild_append(body, m->data);
     return 0;
   }
-  const MsBytes input = ms_bytes_from_span(m->data);
-  const MsString format = ms_string_static(ms_span_of_text("deflate"));
   MsBytes packed = {0};
-  const uint8_t status = msstd_compress_compress(&input, &format, DEFLATE_LEVEL, 0, 0, &packed);
-  MsBytes released = input;
-  ms_bytes_free(&released);
+  const uint8_t status = ms_compress_span(m->data, MS_COMPRESS_DEFLATE, DEFLATE_LEVEL, 0, 0, &packed);
   if (status == MS_STATUS_OK) {
     ms_strbuild_append(body, ms_span_of(packed.ptr, packed.len));
   }
