@@ -148,12 +148,15 @@ static uint32_t close_left_fields(LowerFn *fn, MirValue value, MsTy record, uint
 static void settle_partial_field(LowerFn *fn, MirValue value, uint32_t type_id, uint32_t index, MirTy ty,
                                  const LowerPartMoves *parts) {
   MirValue part = mir_b_emit(&fn->b, MOP_TypeGet, &value, 1, (MirImm){.tag = MI_FIELD, .a = type_id, .b = index}, ty);
-  part = fn_emit(fn, MOP_MoveOut, &part, 1, (MirImm){0}, ty);
+  const bool drops = mir_needs_drop(fn->cx->module, ty); /* a field of plain resources only closes what stays */
+  part = drops ? fn_emit(fn, MOP_MoveOut, &part, 1, (MirImm){0}, ty) : part;
   const uint32_t handed = (uint32_t)(parts->bits >> (index * 8)) & 0xffu;
   uint32_t handled = handed;
   handled |= close_left_fields(fn, part, parts->inner[index], 0, NULL, handed, parts->flag, index * 8, NULL);
-  (void)mir_b_emit(&fn->b, MOP_TypeRelease, &part, 1,
-                   (MirImm){.tag = MI_TYPEMASK, .a = mir_ty_data(fn->cx->module, ty)->id, .b = handled}, MIR_NONE);
+  if (drops) {
+    (void)mir_b_emit(&fn->b, MOP_TypeRelease, &part, 1,
+                     (MirImm){.tag = MI_TYPEMASK, .a = mir_ty_data(fn->cx->module, ty)->id, .b = handled}, MIR_NONE);
+  }
 }
 
 uint32_t fn_close_left_fields(LowerFn *fn, MirValue value, MsTy record, uint32_t taken, const MirVar *owner, uint32_t maybe,

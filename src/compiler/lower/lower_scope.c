@@ -105,7 +105,7 @@ bool fn_scope_own_var_in(LowerFn *fn, uint32_t scope, MirVar var, MsTy leaves) {
     mir_b_def_var(&fn->b, entry->mask, mir_b_iconst(&fn->b, 0));
     const MirTypeDef *def = &fn->cx->module->type_defs.ptr[mir_ty_data(fn->cx->module, fn->b.vars.ptr[var].ty)->id];
     for (uint32_t at = 0; at < def->nfields && at < 8; at++) { /* a record field may hand a part of its own on */
-      if (mir_ty_data(fn->cx->module, def->fields[at].ty)->kind == MK_TYPE && mir_needs_drop(fn->cx->module, def->fields[at].ty)) {
+      if (mir_ty_data(fn->cx->module, def->fields[at].ty)->kind == MK_TYPE) {
         entry->nmask = mir_b_declare_var(&fn->b, MIR_INT, MM_MOVE);
         entry->has_nmask = true;
         mir_b_def_var(&fn->b, entry->nmask, mir_b_iconst(&fn->b, 0));
