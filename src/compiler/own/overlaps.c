@@ -4,6 +4,7 @@
 #include "compiler/check/methods.h"
 #include "compiler/natives/native_sigs.h"
 #include "compiler/own/bind.h"
+#include "compiler/own/callable.h"
 #include "compiler/own/class.h"
 #include "compiler/own/expr_text.h"
 #include "compiler/own/places.h"
@@ -286,51 +287,10 @@ static void lambda_held(Overlaps *pass, const MsExpr *lambda, HeldList *out) {
   place_list_free(&writes);
 }
 
-static const MsExpr *unwrap_apply(const MsExpr *expr) {
-  return expr != NULL && expr->kind == MS_E_APPLY ? expr->u.apply.left : expr;
-}
-
-static bool is_bound_method(const Overlaps *pass, const MsExpr *expr) {
-  if (expr == NULL || expr->kind != MS_E_MEMBER) {
-    return false;
-  }
-  const MsRef *ref = ms_facts_ref(pass->facts, expr->id);
-  return ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION);
-}
-
-static bool bound_method_mutates(const Overlaps *pass, const MsExpr *expr) {
-  const MsRef *ref = ms_facts_ref(pass->facts, expr->id);
-  if (ref == NULL) {
-    return false;
-  }
-  if (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE) {
-    const MsMethodEntry *entry = ms_check_method_at(pass->program, ref->decl.module, ref->decl.node);
-    if (entry != NULL) {
-      return entry->source->mutating || entry->source->consuming;
-    }
-    const MsTy receiver = ms_facts_type(pass->facts, expr->u.member.left->id);
-    const char *type_name = receiver == MS_TY_NONE ? NULL : ms_builtin_name(ms_ty_builtin(&pass->program->types, receiver));
-    const MsNativeSig *sig = type_name == NULL ? NULL
-                                               : ms_native_sig_find_method(ms_span_of_text(type_name), name_span(pass, expr->u.member.name));
-    return sig != NULL && (sig->keeps || (sig->count > 0 && (sig->kinds[0] == NS_VEC_MUT || sig->kinds[0] == NS_STR_MUT ||
-                                                              sig->kinds[0] == NS_MAP_MUT || sig->kinds[0] == NS_ADDR_MUT)));
-  }
-  if (ref->kind == MS_REF_OPERATION && ref->decl.module < pass->program->modules.len) {
-    const MsModule *tree = pass->program->modules.ptr[ref->decl.module].tree;
-    for (uint32_t i = 0; i < tree->ndecls; i++) {
-      const MsDecl *decl = tree->decls[i];
-      if (decl->kind == MS_D_INTERFACE && decl->id == ref->decl.node && ref->index < decl->u.iface.methods.len) {
-        return decl->u.iface.methods.ptr[ref->index]->mutating || decl->u.iface.methods.ptr[ref->index]->consuming;
-      }
-    }
-  }
-  return false;
-}
-
 /* Adds the places held by a lambda, a bound method value, or a local name bound to one. Returns true when `expr`
  * itself is a lambda or bound method value (so `held_of` need not also treat the member expression as a field). */
 static bool callable_held(Overlaps *pass, const MsExpr *expr, HeldList *out, uint32_t depth) {
-  const MsExpr *inner = unwrap_apply(expr);
+  const MsExpr *inner = ms_own_unwrap_callable(expr);
   if (inner == NULL) {
     return false;
   }
@@ -338,10 +298,10 @@ static bool callable_held(Overlaps *pass, const MsExpr *expr, HeldList *out, uin
     lambda_held(pass, inner, out);
     return true;
   }
-  if (is_bound_method(pass, inner)) {
+  if (ms_own_is_method_value(pass->facts, inner)) {
     MsPlace recv;
     if (place_of(pass, inner->u.member.left, &recv)) {
-      const bool write = bound_method_mutates(pass, inner);
+      const bool write = ms_own_method_mutates(pass->program, pass->facts, inner, true);
       if (write || !is_copy(pass, inner->u.member.left)) {
         held_list_push(out, (Held){.place = recv, .write = write});
         selecting_keys(pass, inner->u.member.left, out);
@@ -371,11 +331,11 @@ static void collect_bound_stmt(void *context, const MsStmt *stmt) {
              ms_bind_of(pass->facts, stmt->id, &binding)) {
     rhs = stmt->u.assign.value;
   }
-  const MsExpr *inner = unwrap_apply(rhs);
+  const MsExpr *inner = ms_own_unwrap_callable(rhs);
   if (inner == NULL) {
     return;
   }
-  if (inner->kind == MS_E_LAMBDA || is_bound_method(pass, inner) ||
+  if (inner->kind == MS_E_LAMBDA || ms_own_is_method_value(pass->facts, inner) ||
       (inner->kind == MS_E_NAME && ms_facts_type(pass->facts, inner->id) != MS_TY_NONE &&
        ms_ty_kind(&pass->program->types, ms_facts_type(pass->facts, inner->id)) == MS_TY_FUNCTION)) {
     bound_fn_list_push(&pass->bound_fns, (BoundFn){.binding = binding, .value = rhs});

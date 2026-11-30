@@ -119,32 +119,4 @@ void ms_borrows_note_if_var(Borrows *pass, const MsStmt *stmt);
 /* Reports every change of a source made while a borrow of it is still used, then clears the lists. */
 void ms_borrows_judge(Borrows *pass);
 
-#include "compiler/check/methods.h"
-#include "compiler/natives/native_sigs.h"
-
-static inline bool ms_borrows_mutating_method(const Borrows *pass, const MsExpr *expr) {
-  const MsRef *ref = expr != NULL && expr->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, expr->id) : NULL;
-  if (ref == NULL || (ref->kind != MS_REF_METHOD && ref->kind != MS_REF_NATIVE && ref->kind != MS_REF_OPERATION)) {
-    return false;
-  }
-  if (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE) {
-    const MsMethodEntry *entry = ms_check_method_at(pass->program, ref->decl.module, ref->decl.node);
-    if (entry != NULL) {
-      return entry->source->mutating || entry->source->consuming;
-    }
-    const MsTy rty = ms_facts_type(pass->facts, expr->u.member.left->id);
-    const char *tn = rty == MS_TY_NONE ? NULL : ms_builtin_name(ms_ty_builtin(&pass->program->types, rty));
-    const MsNativeSig *sig = tn == NULL ? NULL : ms_native_sig_find_method(ms_span_of_text(tn), ms_names_span(pass->program->names, expr->u.member.name));
-    return sig != NULL && (sig->keeps || (sig->count > 0 && (sig->kinds[0] == NS_VEC_MUT || sig->kinds[0] == NS_STR_MUT ||
-                                                              sig->kinds[0] == NS_MAP_MUT || sig->kinds[0] == NS_ADDR_MUT)));
-  }
-  const MsModule *tree = ref->decl.module < pass->program->modules.len ? pass->program->modules.ptr[ref->decl.module].tree : NULL;
-  for (uint32_t i = 0; tree != NULL && i < tree->ndecls; i++) {
-    if (tree->decls[i]->kind == MS_D_INTERFACE && tree->decls[i]->id == ref->decl.node && ref->index < tree->decls[i]->u.iface.methods.len) {
-      return tree->decls[i]->u.iface.methods.ptr[ref->index]->mutating || tree->decls[i]->u.iface.methods.ptr[ref->index]->consuming;
-    }
-  }
-  return false;
-}
-
 #endif

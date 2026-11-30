@@ -8,6 +8,7 @@
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
 #include "compiler/own/bind.h"
+#include "compiler/own/callable.h"
 #include "compiler/own/class.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/own/taken.h"
@@ -365,10 +366,8 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     }
     return;
   case MS_E_MEMBER: {
-    const MsRef *ref = ms_facts_ref(pass->facts, expr->id);
     const MsTy rty = ms_facts_type(pass->facts, expr->u.member.left->id);
-    if (ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION) &&
-        ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE &&
+    if (ms_own_is_method_value(pass->facts, expr) && ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE &&
         (ms_check_holds_resource(pass->program, rty) || receiver_holds_memory(pass, rty, 0))) {
       mark_move(pass, expr->u.member.left);
     }

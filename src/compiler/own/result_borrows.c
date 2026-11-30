@@ -1,6 +1,7 @@
 /* compiler/own/result_borrows.c: see borrows.h. */
 #include "compiler/own/look_fields.h"
 #include "compiler/own/result_borrows.h"
+#include "compiler/own/entry.h"
 
 #include "base/alloc.h"
 #include "compiler/check/properties.h"
@@ -914,7 +915,7 @@ MsNativeGet ms_own_native_get(const MsCheckProgram *program, const MsFacts *fact
     return MS_NATIVE_GET_NONE;
   }
   const MsTyTable *types = &program->types;
-  const MsTy held = ms_facts_type(facts, callee->u.member.left->id);
+  const MsTy held = ms_own_read_type(facts, callee->u.member.left);
   if (held == MS_TY_NONE) {
     return MS_NATIVE_GET_NONE;
   }

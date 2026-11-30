@@ -2,9 +2,8 @@
 #include "compiler/own/escapes.h"
 
 #include "base/map.h"
-#include "compiler/check/methods.h"
-#include "compiler/natives/native_sigs.h"
 #include "compiler/own/bind.h"
+#include "compiler/own/callable.h"
 #include "compiler/own/expr_text.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
@@ -189,20 +188,8 @@ static bool is_holder(const Module *module, const MsFacts *facts, const MsExpr *
   return false;
 }
 
-static bool is_method_value(const MsFacts *facts, const MsExpr *expr) {
-  if (expr == NULL || expr->kind != MS_E_MEMBER) {
-    return false;
-  }
-  const MsRef *ref = ms_facts_ref(facts, expr->id);
-  return ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION);
-}
-
-static const MsExpr *unwrap_apply(const MsExpr *expr) {
-  return expr != NULL && expr->kind == MS_E_APPLY ? expr->u.apply.left : expr;
-}
-
 static void visit_call(Escapes *pass, const MsExpr *call) {
-  const MsExpr *callee = unwrap_apply(call->u.call.callee);
+  const MsExpr *callee = ms_own_unwrap_callable(call->u.call.callee);
   if (callee->kind == MS_E_NAME || callee->kind == MS_E_LAMBDA || callee->kind == MS_E_MEMBER) {
     mark_ok(pass, callee);
   }
@@ -238,15 +225,15 @@ static void visit_call(Escapes *pass, const MsExpr *call) {
       continue;
     }
     const bool holding = holds(pass, fact, index);
-    const MsExpr *unwrapped = unwrap_apply(value);
+    const MsExpr *unwrapped = ms_own_unwrap_callable(value);
     if (value->kind == MS_E_LIST && !holding) {
       mark_elements_ok(pass, value); /* a list that is only read does not keep its elements */
-    } else if (holding && (unwrapped->kind == MS_E_LAMBDA || is_method_value(facts, unwrapped))) {
+    } else if (holding && (unwrapped->kind == MS_E_LAMBDA || ms_own_is_method_value(facts, unwrapped))) {
       tie_list_push(&module->ties, (Tie){unwrapped->id, call->id});
     } else if (holding && value->kind == MS_E_NAME && value->id < facts->node_count) {
       module->holdn[value->id] = 1;
       tie_list_push(&module->ties, (Tie){value->id, call->id}); /* kept when the call's result is */
-    } else if (value->kind == MS_E_NAME || unwrapped->kind == MS_E_LAMBDA || is_method_value(facts, unwrapped)) {
+    } else if (value->kind == MS_E_NAME || unwrapped->kind == MS_E_LAMBDA || ms_own_is_method_value(facts, unwrapped)) {
       mark_ok(pass, unwrapped);
     }
   }
@@ -336,9 +323,9 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
     }
     loop_list_push(&pass->loops, loop);
   }
-  const MsExpr *rhs = stmt->kind == MS_S_BIND ? unwrap_apply(stmt->u.bind.value) : NULL;
+  const MsExpr *rhs = stmt->kind == MS_S_BIND ? ms_own_unwrap_callable(stmt->u.bind.value) : NULL;
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && rhs != NULL &&
-      (rhs->kind == MS_E_LAMBDA || is_method_value(pass->facts, rhs))) {
+      (rhs->kind == MS_E_LAMBDA || ms_own_is_method_value(pass->facts, rhs))) {
     bound_list_push(&pass->bound, (Bound){rhs, stmt->u.bind.pattern->id});
   }
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL &&
@@ -349,7 +336,7 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
 
 static void scan_expr(void *ctx, const MsExpr *expr) {
   Pass *pass = ctx;
-  if (expr->kind == MS_E_LAMBDA || is_method_value(pass->facts, expr)) {
+  if (expr->kind == MS_E_LAMBDA || (expr->kind == MS_E_MEMBER && ms_own_is_method_value(pass->facts, expr))) {
     lambda_list_push(&pass->lambdas, expr);
   }
 }
@@ -572,33 +559,7 @@ void ms_own_escapes(MsCheckProgram *program) {
       const Tie *tie = tie_of(state, expr->id);
       const bool escapes = tie != NULL ? result_escapes(state, facts, &scans[module], tie->call) || captures_loop_local(facts, &scans[module], expr)
                                        : !state->ok[expr->id] && (binding == MS_NO_NODE || state->bad[binding]);
-      if (!escapes) {
-        continue;
-      }
-      const MsRef *ref = ms_facts_ref(facts, expr->id);
-      bool mutates = false;
-      if (ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE)) {
-        const MsMethodEntry *entry = ms_check_method_at(program, ref->decl.module, ref->decl.node);
-        if (entry != NULL) {
-          mutates = entry->source->mutating;
-        } else {
-          const MsTy rty = ms_facts_type(facts, expr->u.member.left->id);
-          const char *tn = rty == MS_TY_NONE ? NULL : ms_builtin_name(ms_ty_builtin(&program->types, rty));
-          const MsNativeSig *sig = tn == NULL ? NULL
-                                              : ms_native_sig_find_method(ms_span_of_text(tn), ms_names_span(program->names, expr->u.member.name));
-          mutates = sig != NULL && (sig->keeps || (sig->count > 0 && (sig->kinds[0] == NS_VEC_MUT || sig->kinds[0] == NS_STR_MUT ||
-                                                                      sig->kinds[0] == NS_MAP_MUT || sig->kinds[0] == NS_ADDR_MUT)));
-        }
-      } else if (ref != NULL && ref->kind == MS_REF_OPERATION && ref->decl.module < program->modules.len) {
-        const MsModule *tree = program->modules.ptr[ref->decl.module].tree;
-        for (uint32_t i = 0; i < tree->ndecls; i++) {
-          if (tree->decls[i]->kind == MS_D_INTERFACE && tree->decls[i]->id == ref->decl.node && ref->index < tree->decls[i]->u.iface.methods.len) {
-            mutates = tree->decls[i]->u.iface.methods.ptr[ref->index]->mutating;
-            break;
-          }
-        }
-      }
-      if (!mutates) {
+      if (!escapes || !ms_own_method_mutates(program, facts, expr, false)) {
         continue;
       }
       MsStrBuild text = ms_strbuild_new();
