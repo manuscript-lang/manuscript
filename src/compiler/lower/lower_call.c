@@ -1,6 +1,7 @@
 /* compiler/lower/lower_call.c: calls to module functions (with their type arguments and default arguments)
  * and to runtime functions declared `extern fn`. */
 #include "compiler/lower/lower_fn.h"
+#include "compiler/own/entry.h"
 #include "compiler/natives/native_sigs.h"
 #include "compiler/own/look_fields.h"
 #include "compiler/own/taken.h"
@@ -850,16 +851,7 @@ static MirValue call_expr(LowerFn *fn, const MsExpr *expr) {
 /* Whether `expr` is a call typed `Never`: it does not return. The call's own result type counts, not the checked type of the
  * expression, which may be the one the context expects. */
 bool fn_call_never(const LowerFn *fn, const MsExpr *expr) {
-  if (expr->kind != MS_E_CALL) {
-    return false;
-  }
-  const MsCall *call = fn_find_call(fn->facts, expr->id);
-  const MsTyTable *types = &fn->cx->program->types;
-  MsTy ty = ms_facts_type(fn->facts, expr->id);
-  if (call != NULL && call->callee_ty != MS_TY_NONE && ms_ty_kind(types, call->callee_ty) == MS_TY_FUNCTION) {
-    ty = ms_ty_result(types, call->callee_ty);
-  }
-  return ty != MS_TY_NONE && ms_ty_is(types, ty, MS_BUILTIN_Never);
+  return ms_own_call_never(fn->cx->program, fn->facts, expr);
 }
 
 /* A call typed `Never` does not return: the block ends there, so a match arm that panics adds no edge to the join. */

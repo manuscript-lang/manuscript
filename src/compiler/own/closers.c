@@ -1,6 +1,7 @@
 /* compiler/own/closers.c: fills the `closers` fact table (see closers.h). */
 #include "compiler/own/closers.h"
 #include "compiler/own/bind.h"
+#include "compiler/own/callable.h"
 #include "compiler/own/taken.h"
 #include "compiler/own/result_borrows.h"
 
@@ -488,10 +489,9 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       flag(pass, ref, MS_CLOSER_PARTIAL);
     } /* a lambda that stays in its maker only reads the capture in place: the scope still closes it */
   } else if (ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE) {
-    const MsRef *member = expr->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, expr->id) : NULL;
+    const MsExpr *inner = ms_own_unwrap_callable(expr);
     /* A method value that leaves its maker carries its receiver along: the whole binding moves into the closure. */
-    const bool method_value = member != NULL && (member->kind == MS_REF_METHOD || member->kind == MS_REF_NATIVE) &&
-                              expr->u.member.left->kind == MS_E_NAME;
+    const bool method_value = ms_own_is_method_value(pass->facts, inner) && inner->u.member.left->kind == MS_E_NAME;
     flag(pass, ref, method_value || expr->kind == MS_E_NAME ? MS_CLOSER_MOVED : MS_CLOSER_PARTIAL);
   }
 }
