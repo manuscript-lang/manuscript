@@ -3,13 +3,13 @@ name: CI
 # Build ms with CMake, run the unit tests, lint, and replay the conformance corpus with the ms just built; build the
 # book and check the repository rules. Require `Platform checks`.
 #   pull request   the two Linux legs (amd64, arm64), the book and the repository checks, and the time budget.
-#   main           every six hours: all six platforms; this also warms the caches pull requests restore, and
-#                  publishes the book to Pages.
+#   main           every 30 minutes: all six platforms; this keeps the macOS and Windows caches within a few commits of
+#                  main and publishes the book to Pages.
 #   manual         `platforms` chooses `all` (six platforms) or `linux` (the two Linux legs) on any branch.
 on:
   pull_request:
   schedule:
-    - cron: '21 */6 * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
     inputs:
       platforms:
@@ -22,7 +22,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  # Scheduled runs share one group: a run still going finishes, and only the newest waiting one is kept, so slow
+  # runners cannot build a backlog at the 30-minute cadence.
+  group: ci-${{ github.event.pull_request.number || (github.event_name == 'schedule' && 'schedule') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
