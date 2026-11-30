@@ -76,7 +76,7 @@ static void show(const Body *body, MsStrBuild *out, MsTy ty) {
 }
 
 /* The hint for an optional or result whose payload has the member: unwrap it first. */
-static bool payload_hint(Body *body, MsTy receiver, MsSpan name, MsStrBuild *out) {
+static bool payload_hint(Body *body, MsTy receiver, MsSpan name, bool field, MsStrBuild *out) {
   const MsTyTable *types = &body->program->types;
   const bool optional = ms_ty_is(types, receiver, MS_BUILTIN_Optional);
   if ((!optional && !ms_ty_is(types, receiver, MS_BUILTIN_Result)) || ms_ty_arg_count(types, receiver) == 0) {
@@ -94,6 +94,13 @@ static bool payload_hint(Body *body, MsTy receiver, MsSpan name, MsStrBuild *out
   show(body, out, payload);
   ms_strbuild_append_text(out, ", which has ");
   ms_strbuild_append(out, name);
+  if (optional && field) { /* only a name narrows */
+    ms_strbuild_append_text(out, ": a field is not narrowed by a null test, so bind it to a name first, as in `x := a.b` then "
+                                 "`if x != null { x.");
+    ms_strbuild_append(out, name);
+    ms_strbuild_append_text(out, " }`, or write `x or default`");
+    return true;
+  }
   ms_strbuild_append_text(out, ": unwrap it first with ");
   ms_strbuild_append_text(out, optional ? "`if x != null { ... }` or `x or default`"
                                         : "`x?` inside a fn that returns Result, `if value := x { ... }` or x.get_or(default)");
@@ -380,7 +387,7 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
     /* the reason is the whole hint */
   } else if (habit_before_payload(body, receiver, member->u.member.name, name, &text)) {
     /* a habit from another language */
-  } else if (!payload_hint(body, receiver, name, &text) && !habit_after_payload(body, receiver, name, &names, &text)) {
+  } else if (!payload_hint(body, receiver, name, member->u.member.left->kind == MS_E_MEMBER, &text) && !habit_after_payload(body, receiver, name, &names, &text)) {
     if (ms_suggest_did_you_mean(&text, name, &names)) {
       if (unique_count(&names) <= 40) {
         append_available(&text, &names, name);
