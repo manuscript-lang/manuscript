@@ -59,7 +59,10 @@ typedef struct Expander {
   uint32_t at;
   uint32_t post_index; /* `msrt_post_index`, interned on first use */
   MirIdList joined;                 /* the `fault.site` results the flag of a join block stands for */
-  uint32_t *uses;                   /* by value: how often the function reads it; NULL until a push needs it */
+  MsArena scratch;                  /* per-function temporary tables */
+  const uint32_t *uses;             /* by value: how often the function reads it; NULL until a push needs it */
+  const MirInst **site_by_val;      /* by value: the `fault.site` in the current block naming that value, or NULL */
+  uint32_t site_cap;
 } Expander;
 
 static MirValue emit(Expander *e, MirBlockData *block, MirOp op, const MirValue *args, uint32_t nargs,
@@ -101,18 +104,31 @@ static void guard(Expander *e, MirBlockData *cur, MirValue ok, MirBlockData faul
 }
 
 
-/* The `fault.site` after the check at `e->at`: the lowering's exit for this check's fault. NULL when it has none. */
-static const MirInst *site_of(const Expander *e, const MirInst *inst) {
-  if (inst->res == MIR_NONE) {
-    return NULL;
+static void index_block_sites(Expander *e, const MirBlockData *block) {
+  if (e->site_by_val == NULL) {
+    e->site_cap = (uint32_t)e->func->values.len + 1;
+    e->site_by_val = MS_ARENA_NEW_ARRAY(&e->scratch, const MirInst *, e->site_cap);
   }
-  for (size_t k = e->at + 1; k < e->old->insts.len; k++) {
-    const MirInst *site = &e->old->insts.ptr[k];
-    if (site->op == MOP_FaultSite && site->args[0] == inst->res) {
-      return site;
+  for (size_t k = 0; k < block->insts.len; k++) {
+    const MirInst *site = &block->insts.ptr[k];
+    if (site->op == MOP_FaultSite && site->args[0] < e->site_cap && e->site_by_val[site->args[0]] == NULL) {
+      e->site_by_val[site->args[0]] = site;
     }
   }
-  return NULL;
+}
+
+static void clear_block_sites(Expander *e, const MirBlockData *block) {
+  for (size_t k = 0; k < block->insts.len; k++) {
+    const MirInst *site = &block->insts.ptr[k];
+    if (site->op == MOP_FaultSite && site->args[0] < e->site_cap) {
+      e->site_by_val[site->args[0]] = NULL;
+    }
+  }
+}
+
+/* The `fault.site` after the check at `e->at`: the lowering's exit for this check's fault. NULL when it has none. */
+static const MirInst *site_of(const Expander *e, const MirInst *inst) {
+  return inst->res != MIR_NONE && inst->res < e->site_cap ? e->site_by_val[inst->res] : NULL;
 }
 
 static uint32_t post_fn(Expander *e, uint32_t *cached, const char *name, const MirTy *params, uint32_t count) {
@@ -372,27 +388,10 @@ static void expand_push(Expander *e, const MirInst *inst, MirBlockData *cur) {
   *cur = next;
 }
 
-static void count_use(void *context, MirValue value) {
-  uint32_t *uses = context;
-  uses[value]++;
-}
-
 /* How often each value of the function is read, counted once per function. */
 static const uint32_t *use_counts(Expander *e) {
   if (e->uses == NULL) {
-    e->uses = MS_ARENA_NEW_ARRAY(&e->module->arena, uint32_t, e->func->values.len + 1);
-    for (size_t value = 0; value < e->func->values.len + 1; value++) {
-      e->uses[value] = 0;
-    }
-    for (size_t bi = 0; bi < e->func->blocks.len; bi++) {
-      const MirBlockData *data = &e->func->blocks.ptr[bi];
-      for (size_t ii = 0; ii < data->insts.len; ii++) {
-        for (uint32_t arg = 0; arg < data->insts.ptr[ii].nargs; arg++) {
-          e->uses[data->insts.ptr[ii].args[arg]]++;
-        }
-      }
-      mir_term_each_value(&data->term, count_use, e->uses);
-    }
+    e->uses = mir_use_counts(&e->scratch, e->func);
   }
   return e->uses;
 }
@@ -487,8 +486,8 @@ static void expand_join(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const uint32_t first = grow ? 1 : 0;
   const MirTy int_params[2] = {MIR_INT, MIR_PTR};
   const uint32_t format = primitive(e, &e->join_format, "msrt_int_format", int_params, 2, MIR_INT);
-  MirValue *lens = MS_ARENA_NEW_ARRAY(&e->module->arena, MirValue, inst->nargs);
-  MirValue *data = MS_ARENA_NEW_ARRAY(&e->module->arena, MirValue, inst->nargs);
+  MirValue *lens = MS_ARENA_NEW_ARRAY(&e->scratch, MirValue, inst->nargs);
+  MirValue *data = MS_ARENA_NEW_ARRAY(&e->scratch, MirValue, inst->nargs);
   MirValue frame = MIR_NONE;
   if (grow) {
     frame = emit_slot(e, cur, MIR_BYTES, loc);
@@ -575,22 +574,14 @@ static void renumber(MirModule *module, MirTerm *term, const uint32_t *start) {
   }
 }
 
-static bool has_site(const MirBlockData *block, size_t at) {
-  const MirValue res = block->insts.ptr[at].res;
-  for (size_t k = at + 1; res != MIR_NONE && k < block->insts.len; k++) {
-    if (block->insts.ptr[k].op == MOP_FaultSite && block->insts.ptr[k].args[0] == res) {
-      return true;
-    }
-  }
-  return false;
-}
-
 static uint32_t block_continuations(Expander *e, const MirBlockData *block, bool checks) {
+  index_block_sites(e, block);
   uint32_t count = 0;
   for (size_t index = 0; index < block->insts.len; index++) {
-    const MirOp op = (MirOp)block->insts.ptr[index].op;
+    const MirInst *inst = &block->insts.ptr[index];
+    const MirOp op = (MirOp)inst->op;
     const uint32_t more = continuations(op, checks) + (push_put(e, block, index) ? 1 : 0);
-    const bool exits = more == 1 && has_site(block, index);
+    const bool exits = more == 1 && site_of(e, inst) != NULL;
     if (more == 1 && wraps_index(op)) {
       count += exits ? 4 : 2; /* an in-range test, then the slow block that counts from the end */
     } else {
@@ -598,12 +589,14 @@ static uint32_t block_continuations(Expander *e, const MirBlockData *block, bool
       count += exits ? 2 : more;
     }
   }
+  clear_block_sites(e, block);
   return count;
 }
 
 /* Rebuilds the instructions of block `old` into `cur` and any continuation blocks it needs. */
 static void expand_block(Expander *e, MirBlockData *old, MirBlockData *cur) {
   e->old = old;
+  index_block_sites(e, old);
   for (size_t index = 0; index < old->insts.len; index++) {
     const MirInst *inst = &old->insts.ptr[index];
     e->at = (uint32_t)index;
@@ -625,11 +618,12 @@ static void expand_block(Expander *e, MirBlockData *old, MirBlockData *cur) {
       mir_inst_list_push(&cur->insts, *inst);
     }
   }
+  clear_block_sites(e, old);
 }
 
 static void expand_func(Expander *e) {
   MirBlockList old = e->func->blocks;
-  uint32_t *start = MS_ARENA_NEW_ARRAY(&e->module->arena, uint32_t, old.len);
+  uint32_t *start = MS_ARENA_NEW_ARRAY(&e->scratch, uint32_t, old.len);
   uint32_t total = 0;
   for (size_t index = 0; index < old.len; index++) {
     start[index] = total;
@@ -676,9 +670,10 @@ bool mir_expand(MirModule *module, bool checks) {
     }
     Expander e = {.module = module, .func = &module->funcs.ptr[index], .checks = checks,
                   .join_open = MIR_NONE, .join_extend = MIR_NONE, .join_close = MIR_NONE, .join_format = MIR_NONE,
-                  .post_index = MIR_NONE};
+                  .post_index = MIR_NONE, .scratch = ms_arena_new()};
     expand_func(&e);
     mir_idlist_free(&e.joined);
+    ms_arena_free(&e.scratch);
     changed = true;
   }
   return changed;

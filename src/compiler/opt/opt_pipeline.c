@@ -64,44 +64,22 @@ static bool function_round(MirModule *m, MirFunc *f, uint32_t *dirty, bool first
   return changed;
 }
 
-/* What the workers of `function_passes` share: each function's result is written to its own slot. */
-typedef struct FunctionJob {
-  const MirModule *module;
-  MirFunc *results;
-  bool *changed;
-} FunctionJob;
-
-static void function_step(void *context, MirModule *view, uint32_t fi) {
-  FunctionJob *job = context;
-  opt_func_deep_clone(view, &job->module->funcs.ptr[fi], &job->results[fi]);
+static bool function_step(MirModule *view, MirFunc *f, void *context) {
+  (void)context;
+  bool changed = false;
   uint32_t dirty[FP_COUNT] = {0};
   for (int round = 0; round < OPT_FUNCTION_ROUNDS; round++) {
-    if (!function_round(view, &job->results[fi], dirty, round == 0)) {
+    if (!function_round(view, f, dirty, round == 0)) {
       break;
     }
-    job->changed[fi] = true;
+    changed = true;
   }
+  return changed;
 }
 
-/* Runs each function's rounds (at most three, stopping at the first that changes nothing) on a copy, on every core,
- * and stores the copies of those that changed. */
+/* Runs each function's rounds (at most three, stopping at the first that changes nothing) in parallel. */
 static void function_passes(MirModule *m) {
-  const uint32_t count = (uint32_t)m->funcs.len;
-  MsArena arena = ms_arena_new();
-  FunctionJob *job = MS_ARENA_NEW(&arena, FunctionJob);
-  job->module = m;
-  job->results = MS_ARENA_NEW_ARRAY(&arena, MirFunc, (size_t)count + 1);
-  job->changed = MS_ARENA_NEW_ARRAY(&arena, bool, (size_t)count + 1);
-  opt_parallel_funcs(m, OPT_FUNCTIONS_PER_BATCH, function_step, job);
-  for (uint32_t fi = 0; fi < count; fi++) {
-    if (job->changed[fi]) {
-      mir_func_release(&m->funcs.ptr[fi]);
-      m->funcs.ptr[fi] = job->results[fi];
-    } else {
-      mir_func_release(&job->results[fi]);
-    }
-  }
-  ms_arena_free(&arena);
+  (void)opt_for_each_func(m, function_step, NULL);
 }
 
 typedef bool (*OptStep)(MirModule *m);

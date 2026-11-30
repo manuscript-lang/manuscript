@@ -3,9 +3,6 @@
  * collection is empty; reading, building and freeing it branch. */
 #include "compiler/emit_cl/cl_cx.h"
 
-static MirTy value_type(const ClCx *cx, MirValue value) {
-  return cx->func->values.ptr[value];
-}
 
 cl_val clx_alloc(ClCx *cx, uint32_t bytes) {
   const cl_func alloc = clx_runtime_func(cx->mod, "msrt_alloc", 1, true);
@@ -42,7 +39,7 @@ static void record_new(ClCx *cx, const MirInst *inst) {
 static void record_get(ClCx *cx, const MirInst *inst) {
   uint32_t start = 0;
   uint32_t count = 0;
-  field_span(cx, value_type(cx, inst->args[0]), inst->imm.b, &start, &count);
+  field_span(cx, clx_value_type(cx, inst->args[0]), inst->imm.b, &start, &count);
   for (uint32_t leaf = 0; leaf < count; leaf++) {
     clx_copy_leaf(cx, inst->res, leaf, inst->args[0], start + leaf);
   }
@@ -52,7 +49,7 @@ static void record_set(ClCx *cx, const MirInst *inst) {
   const uint32_t total = (uint32_t)clx_value_leaves(cx, inst->args[0]).len;
   uint32_t start = 0;
   uint32_t count = 0;
-  field_span(cx, value_type(cx, inst->args[0]), inst->imm.b, &start, &count);
+  field_span(cx, clx_value_type(cx, inst->args[0]), inst->imm.b, &start, &count);
   for (uint32_t leaf = 0; leaf < total; leaf++) {
     if (leaf >= start && leaf < start + count) {
       clx_copy_leaf(cx, inst->res, leaf, inst->args[1], leaf - start);
@@ -92,7 +89,7 @@ static cl_val header_store(ClCx *cx, MirValue value) {
 }
 
 static void indirect_new(ClCx *cx, const MirInst *inst) {
-  const MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, value_type(cx, inst->res))->id);
+  const MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, clx_value_type(cx, inst->res))->id);
   const cl_val base = clx_alloc(cx, block.size);
   clx_set(cx, inst->res, 0, base);
   for (uint32_t field = 0; field < inst->nargs; field++) {
@@ -123,7 +120,7 @@ static void indirect_get_collection(ClCx *cx, const MirInst *inst, const MirReco
 
 static void indirect_get(ClCx *cx, const MirInst *inst) {
   const MirRecordBlock block =
-      mir_record_block(cx->layouts, mir_ty_data(cx->module, value_type(cx, inst->args[0]))->id);
+      mir_record_block(cx->layouts, mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]))->id);
   const cl_val base = clx_arg(cx, inst, 0);
   const uint32_t field = inst->imm.b;
   if (block.boxed[field]) {
@@ -150,7 +147,7 @@ static void free_header(ClCx *cx, cl_val base, int32_t offset) {
 /* `type.set`, `type.fill`: the new field value replaces the old in place and the result is the same pointer. */
 static void indirect_set(ClCx *cx, const MirInst *inst) {
   const MirRecordBlock block =
-      mir_record_block(cx->layouts, mir_ty_data(cx->module, value_type(cx, inst->args[0]))->id);
+      mir_record_block(cx->layouts, mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]))->id);
   const cl_val base = clx_arg(cx, inst, 0);
   const uint32_t field = inst->imm.b;
   if (block.boxed[field]) {
@@ -167,14 +164,14 @@ bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_TypeNew:
-    if (is_indirect_record(cx, value_type(cx, inst->res))) {
+    if (is_indirect_record(cx, clx_value_type(cx, inst->res))) {
       indirect_new(cx, inst);
     } else {
       record_new(cx, inst);
     }
     return true;
   case MOP_TypeGet:
-    if (is_indirect_record(cx, value_type(cx, inst->args[0]))) {
+    if (is_indirect_record(cx, clx_value_type(cx, inst->args[0]))) {
       indirect_get(cx, inst);
     } else {
       record_get(cx, inst);
@@ -182,7 +179,7 @@ bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   case MOP_TypeSet:
   case MOP_TypeFill:
-    if (is_indirect_record(cx, value_type(cx, inst->args[0]))) {
+    if (is_indirect_record(cx, clx_value_type(cx, inst->args[0]))) {
       indirect_set(cx, inst);
     } else {
       record_set(cx, inst);

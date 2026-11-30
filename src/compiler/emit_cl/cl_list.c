@@ -2,9 +2,6 @@
  * runtime uses. A list is three leaves: the address of its elements, its length and its capacity. */
 #include "compiler/emit_cl/cl_cx.h"
 
-static MirTy value_type(const ClCx *cx, MirValue value) {
-  return cx->func->values.ptr[value];
-}
 
 static MirTy list_elem(const ClCx *cx, MirTy list_type) {
   const MirTyData *data = mir_ty_data(cx->module, list_type);
@@ -90,7 +87,7 @@ static void list_write(ClCx *cx, const MirInst *inst, uint32_t size) {
 }
 
 static void list_read(ClCx *cx, const MirInst *inst) {
-  const MirTy elem = list_elem(cx, value_type(cx, inst->args[0]));
+  const MirTy elem = list_elem(cx, clx_value_type(cx, inst->args[0]));
   const cl_val at = element_base(cx, inst->args[0], clx_get(cx, inst->args[1], 0), mir_type_mem(cx->layouts, elem).size);
   if (inst->op == MOP_ListAddrU) {
     clx_set(cx, inst->res, 0, at);
@@ -103,17 +100,17 @@ bool clx_list_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_ListNew:
-    list_new(cx, inst, mir_list_elem_size(cx->layouts, value_type(cx, inst->res)));
+    list_new(cx, inst, mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->res)));
     return true;
   case MOP_ListLit:
-    list_lit(cx, inst, mir_list_elem_size(cx->layouts, value_type(cx, inst->res)));
+    list_lit(cx, inst, mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->res)));
     return true;
   case MOP_ListSetU:
   case MOP_ListFillU:
   case MOP_ListPushU:
   case MOP_ListDropLast:
   case MOP_ListGrow:
-    list_write(cx, inst, mir_list_elem_size(cx->layouts, value_type(cx, inst->args[0])));
+    list_write(cx, inst, mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->args[0])));
     return true;
   case MOP_ListGetU:
   case MOP_ListTake:

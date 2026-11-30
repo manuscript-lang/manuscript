@@ -7,9 +7,6 @@
 #include "base/fatal.h"
 #include "compiler/mir/mir_pass.h"
 
-static MirTy value_type(const EmitCx *cx, MirValue value) {
-  return cx->func->values.ptr[value];
-}
 
 /* ---- the one-block `if` ---- */
 
@@ -126,7 +123,7 @@ static bool held_record_set(EmitCx *cx, const MirInst *inst, uint32_t start, uin
   if (!emit_wide_same_cell(cx, inst->args[0], inst->res)) {
     ms_strbuild_printf(cx->out, "  call void @llvm.%s.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
                        emit_wide_shares_cell(cx, inst->args[0], inst->res) ? "memmove" : "memcpy", to, from,
-                       emit_slot_bytes(cx, value_type(cx, inst->res)));
+                       emit_slot_bytes(cx, emit_value_type(cx, inst->res)));
   }
   MsSpan leaves = emit_value_leaves(cx, inst->res);
   uint32_t *offsets = emit_leaf_offsets(cx, inst->res);
@@ -188,7 +185,7 @@ static bool held_record_get(EmitCx *cx, const MirInst *inst, uint32_t start, uin
 static bool record_get(EmitCx *cx, const MirInst *inst) {
   uint32_t start = 0;
   uint32_t count = 0;
-  if (!field_span(cx, value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) {
+  if (!field_span(cx, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) {
     return false;
   }
   if (held_record_get(cx, inst, start, count)) {
@@ -205,7 +202,7 @@ static bool record_set(EmitCx *cx, const MirInst *inst) {
   uint32_t total = (uint32_t)emit_value_leaves(cx, inst->args[0]).len;
   uint32_t start = 0;
   uint32_t count = 0;
-  if (!field_span(cx, value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) {
+  if (!field_span(cx, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) {
     return false;
   }
   if (held_record_set(cx, inst, start, count)) {
@@ -269,7 +266,7 @@ static uint32_t header_store(EmitCx *cx, MirValue value, const EmitSite *site) {
 
 /* `type.new`: a heap block holding the fields. */
 static void indirect_new(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
-  MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, value_type(cx, inst->res))->id);
+  MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->res))->id);
   ms_strbuild_printf(cx->out, "  %%v%u = call i64 @msrt_alloc(i64 %u)\n", inst->res, block.size > 0 ? block.size : 1);
   char base[24];
   emit_pointer(cx, inst->res, base, sizeof base);
@@ -316,7 +313,7 @@ static void indirect_get_collection(EmitCx *cx, const MirInst *inst, const MirRe
 /* `type.get`: the leaves of one field, loaded from the block. */
 static void indirect_get(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
   MirRecordBlock block =
-      mir_record_block(cx->layouts, mir_ty_data(cx->module, value_type(cx, inst->args[0]))->id);
+      mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->id);
   char base[24];
   emit_pointer(cx, inst->args[0], base, sizeof base);
   uint32_t field = inst->imm.b;
@@ -351,7 +348,7 @@ static void free_header(EmitCx *cx, EmitAddr slot, const EmitSite *site) {
  * before a `type.set`, which it turns into `type.fill`. */
 static void indirect_set(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
   MirRecordBlock block =
-      mir_record_block(cx->layouts, mir_ty_data(cx->module, value_type(cx, inst->args[0]))->id);
+      mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->id);
   char base[24];
   emit_pointer(cx, inst->args[0], base, sizeof base);
   uint32_t field = inst->imm.b;
@@ -410,21 +407,21 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool 
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_TypeNew:
-    if (is_indirect_record(cx, value_type(cx, inst->res))) {
+    if (is_indirect_record(cx, emit_value_type(cx, inst->res))) {
       indirect_new(cx, inst, site);
     } else {
       record_new(cx, inst);
     }
     return true;
   case MOP_TypeGet:
-    if (is_indirect_record(cx, value_type(cx, inst->args[0]))) {
+    if (is_indirect_record(cx, emit_value_type(cx, inst->args[0]))) {
       indirect_get(cx, inst, site);
       return true;
     }
     return record_get(cx, inst);
   case MOP_TypeSet:
   case MOP_TypeFill:
-    if (is_indirect_record(cx, value_type(cx, inst->args[0]))) {
+    if (is_indirect_record(cx, emit_value_type(cx, inst->args[0]))) {
       indirect_set(cx, inst, site);
       return true;
     }

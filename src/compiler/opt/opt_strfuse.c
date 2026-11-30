@@ -325,7 +325,7 @@ static uint32_t fuse_extern(MirModule *m, const MirFunc *f, const MirInst *inst,
 }
 
 /* Removes the drops of the strings the rewritten calls now take. */
-static void remove_drops(MirModule *m, MirFunc *f, MsArena *arena, const FuseSite *sites, uint32_t count) {
+static void remove_drops(MirFunc *f, MsArena *arena, const FuseSite *sites, uint32_t count) {
   uint32_t *start = MS_ARENA_NEW_ARRAY(arena, uint32_t, f->blocks.len + 1);
   uint32_t total = 0;
   for (uint32_t b = 0; b < f->blocks.len; b++) {
@@ -341,16 +341,13 @@ static void remove_drops(MirModule *m, MirFunc *f, MsArena *arena, const FuseSit
   }
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     MirBlockData *blk = &f->blocks.ptr[b];
-    MirInst *out = MS_ARENA_NEW_ARRAY(&m->arena, MirInst, (size_t)blk->insts.len + 1);
     uint32_t n = 0;
     for (uint32_t k = 0; k < blk->insts.len; k++) {
       if (!removed[start[b] + k]) {
-        out[n++] = blk->insts.ptr[k];
+        blk->insts.ptr[n++] = blk->insts.ptr[k];
       }
     }
-    if (n != blk->insts.len) {
-      opt_block_set_insts(blk, out, n);
-    }
+    blk->insts.len = n;
   }
 }
 
@@ -367,7 +364,7 @@ bool opt_strfuse(MirModule *m) {
       call->imm.a = fuse_extern(m, f, call, &sites[s]);
     }
     if (count > 0) {
-      remove_drops(m, f, &arena, sites, count);
+      remove_drops(f, &arena, sites, count);
       changed = true;
     }
     ms_arena_free(&arena);

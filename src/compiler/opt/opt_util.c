@@ -155,17 +155,23 @@ MirInst opt_inst_make(MirModule *m, MirOp op, const MirValue *args, uint32_t nar
 }
 
 static void clone_args(MirModule *m, MirValue **args, uint32_t n) {
-  MirValue *copy = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, n + 1);
-  if (n > 0) {
-    __builtin_memcpy(copy, *args, sizeof(MirValue) * n);
+  if (n == 0) {
+    *args = NULL;
+    return;
   }
+  MirValue *copy = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, n);
+  __builtin_memcpy(copy, *args, sizeof(MirValue) * n);
   *args = copy;
 }
 
 static void clone_term(MirModule *m, MirTerm *t) {
   clone_args(m, &t->a.args, t->a.nargs);
   clone_args(m, &t->b.args, t->b.nargs);
-  MirCase *cases = MS_ARENA_NEW_ARRAY(&m->arena, MirCase, t->ncases + 1);
+  if (t->ncases == 0) {
+    t->cases = NULL;
+    return;
+  }
+  MirCase *cases = MS_ARENA_NEW_ARRAY(&m->arena, MirCase, t->ncases);
   for (uint32_t i = 0; i < t->ncases; i++) {
     cases[i] = t->cases[i];
     clone_args(m, &cases[i].target.args, cases[i].target.nargs);

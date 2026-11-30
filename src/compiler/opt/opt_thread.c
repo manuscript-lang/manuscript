@@ -293,8 +293,7 @@ static void thread_edge(Th *t, MirBlock p, MirBlock j, MirBlock s, const MirTarg
   MirBlockData nb = {0};
   nb.cold = sb.cold;
   nb.term_loc = sb.term_loc;
-  MirInst *copy = MS_ARENA_NEW_ARRAY(&m->arena, MirInst, (size_t)(jb.insts.len + sb.insts.len) + 1);
-  uint32_t n = 0;
+  mir_inst_list_reserve(&nb.insts, jb.insts.len + sb.insts.len);
   for (uint32_t pass = 0; pass < 2; pass++) {
     const MirBlockData *src = pass ? &sb : &jb;
     for (uint32_t i = 0; i < src->insts.len; i++) {
@@ -308,7 +307,7 @@ static void thread_edge(Th *t, MirBlock p, MirBlock j, MirBlock s, const MirTarg
         map_put(&map, in.res, res);
         in.res = res;
       }
-      copy[n++] = in;
+      mir_inst_list_push(&nb.insts, in);
     }
   }
   nb.term = sb.term;
@@ -317,7 +316,6 @@ static void thread_edge(Th *t, MirBlock p, MirBlock j, MirBlock s, const MirTarg
   mir_term_each_use(&nb.term, subst, &map);
   mir_block_list_push(&f->blocks, nb);
   const MirBlock id = (MirBlock)(f->blocks.len - 1);
-  opt_block_set_insts(&f->blocks.ptr[id], copy, n);
   MirTerm *pt = &f->blocks.ptr[p].term;
   opt_term_set_br(pt, (MirTarget){id, NULL, 0});
 }

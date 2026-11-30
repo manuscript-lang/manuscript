@@ -442,12 +442,13 @@ bool opt_copyelim_func(MirModule *m, MirFunc *f) {
   return changed;
 }
 
+static bool copyelim_step(MirModule *view, MirFunc *f, void *context) {
+  (void)context;
+  return opt_copyelim_func(view, f);
+}
+
 bool opt_copyelim(MirModule *m) {
-  bool changed = false;
-  for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
-    changed |= opt_copyelim_func(m, &m->funcs.ptr[fi]);
-  }
-  return changed;
+  return opt_for_each_func(m, copyelim_step, NULL);
 }
 
 bool opt_copyelim_takes(MirModule *m) {

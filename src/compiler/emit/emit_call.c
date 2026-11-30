@@ -6,9 +6,6 @@
 #include "compiler/mir/mir_pass.h"
 
 
-static MirTy value_type(const EmitCx *cx, MirValue value) {
-  return cx->func->values.ptr[value];
-}
 
 /* `%<prefix><a>_<b>_<c>` (or `%<prefix><a>_<b>` when `c` is not a number) into `out`. */
 static size_t put_number(char *out, size_t at, uint32_t number) {
@@ -53,7 +50,7 @@ static bool temps_shared(const EmitCx *cx, const MirInst *inst) {
     }
     result = external->ret;
   } else if (inst->res != MIR_NONE) {
-    result = value_type(cx, inst->res);
+    result = emit_value_type(cx, inst->res);
     /* A function whose result is not a view of an argument leaves nothing pointing into the copies. */
     if ((MirOp)inst->op == MOP_Call && inst->imm.tag == MI_FUNC && inst->imm.a < cx->module->funcs.len &&
         !cx->module->funcs.ptr[inst->imm.a].ret_borrowed) {
@@ -119,10 +116,10 @@ static void frame_rt_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint3
 static void frame_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_t index, uint32_t *shared, uint32_t *area) {
   const bool share = temps_shared(cx, inst);
   if (inst->res != MIR_NONE && emit_value_leaves(cx, inst->res).len > 1 && !emit_wide_held(cx, inst->res)) {
-    note_result_area(area, emit_slot_bytes(cx, value_type(cx, inst->res)));
+    note_result_area(area, emit_slot_bytes(cx, emit_value_type(cx, inst->res)));
   }
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
-    MirTy type = value_type(cx, inst->args[arg]);
+    MirTy type = emit_value_type(cx, inst->args[arg]);
     if (!emit_is_indirect(cx, type) || emit_wide_held(cx, inst->args[arg])) {
       continue;
     }
@@ -319,7 +316,7 @@ void emit_frame_slots(EmitCx *cx) {
       case MOP_IfaceBorrow:
         if (cx->borrowed != NULL && cx->borrowed[inst->res]) {
           ms_strbuild_printf(cx->out, "  %%i%u_%u = alloca [%u x i8], align 8\n", block, index,
-                             emit_slot_bytes(cx, value_type(cx, inst->args[0])));
+                             emit_slot_bytes(cx, emit_value_type(cx, inst->args[0])));
         }
         break;
       case MOP_StrData:
@@ -378,7 +375,7 @@ static void call_arguments(EmitCx *cx, const MirInst *inst, const char *result_a
     first = false;
   }
   for (uint32_t arg = lead != NULL ? 1 : 0; arg < inst->nargs; arg++) {
-    MirTy type = value_type(cx, inst->args[arg]);
+    MirTy type = emit_value_type(cx, inst->args[arg]);
     if (emit_is_indirect(cx, type)) {
       char slot[48];
       if (!emit_wide_address(cx, inst->args[arg], slot, sizeof slot)) {
@@ -401,7 +398,7 @@ static void call_arguments(EmitCx *cx, const MirInst *inst, const char *result_a
 static void spill_arguments(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_t index) {
   char slot[48];
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
-    if (emit_is_indirect(cx, value_type(cx, inst->args[arg])) && !emit_wide_held(cx, inst->args[arg])) {
+    if (emit_is_indirect(cx, emit_value_type(cx, inst->args[arg])) && !emit_wide_held(cx, inst->args[arg])) {
       arg_slot_name(cx, inst, slot, 'x', block, index, arg);
       emit_store_value(cx, inst->args[arg], slot);
     }

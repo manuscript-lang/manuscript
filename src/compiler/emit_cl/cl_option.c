@@ -7,9 +7,6 @@
 /* The word a string's second leaf holds for none: the static tag, no length. */
 #define NONE_STRING_WORD ((uint64_t)MS_STRING_TAG_STATIC << MS_STRING_TAG_SHIFT)
 
-static MirTy value_type(const ClCx *cx, MirValue value) {
-  return cx->func->values.ptr[value];
-}
 
 /* The integer `k` in the register type of `leaf`. */
 static cl_val leaf_const(ClCx *cx, MirLeaf leaf, int64_t k) {
@@ -74,7 +71,7 @@ static bool alt_block(ClCx *cx, const MirInst *inst, const MirAltFields *fields,
 }
 
 static bool alt_new(ClCx *cx, const MirInst *inst) {
-  const MirShape *shape = mir_shape(cx->layouts, value_type(cx, inst->res));
+  const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, inst->res));
   const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a);
   if (shape->alt == MIR_ALT_BOXED) {
     return alt_block(cx, inst, fields, shape);
@@ -85,7 +82,7 @@ static bool alt_new(ClCx *cx, const MirInst *inst) {
 
 /* `alt.get`, `alt.take`: the leaves of one payload field, from the registers or from the block. */
 static void alt_get(ClCx *cx, const MirInst *inst) {
-  const MirShape *shape = mir_shape(cx->layouts, value_type(cx, inst->args[0]));
+  const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, inst->args[0]));
   const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a);
   const MirAltField *field = &fields->fields[fields->case_start[inst->imm.b] + inst->imm.c];
   if (shape->alt != MIR_ALT_BOXED) {
@@ -105,7 +102,7 @@ static void alt_get(ClCx *cx, const MirInst *inst) {
 
 /* `alt.tag`: leaf 0, or the first word of the block a boxed alternative points to. */
 static void alt_tag(ClCx *cx, const MirInst *inst) {
-  if (mir_shape(cx->layouts, value_type(cx, inst->args[0]))->alt != MIR_ALT_BOXED) {
+  if (mir_shape(cx->layouts, clx_value_type(cx, inst->args[0]))->alt != MIR_ALT_BOXED) {
     clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
     return;
   }
@@ -136,8 +133,8 @@ static void alt_retag(ClCx *cx, const MirInst *inst, bool to_variant) {
 
 /* `alt.plain` of an alternative with no borrowed `error` case keeps its tag. */
 static void alt_plain(ClCx *cx, const MirInst *inst) {
-  const MirTyData *from = mir_ty_data(cx->module, value_type(cx, inst->args[0]));
-  const MirTyData *to = mir_ty_data(cx->module, value_type(cx, inst->res));
+  const MirTyData *from = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]));
+  const MirTyData *to = mir_ty_data(cx->module, clx_value_type(cx, inst->res));
   if (from->kind == MK_ALT && to->kind == MK_ALT &&
       cx->module->alts.ptr[from->id].ncases != cx->module->alts.ptr[to->id].ncases) {
     alt_retag(cx, inst, false);
@@ -155,7 +152,7 @@ static void opt_none(ClCx *cx, const MirInst *inst) {
   for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
     clx_zero_leaf(cx, inst->res, leaf, (MirLeaf)leaves.ptr[leaf]);
   }
-  if (mir_is_str_like(cx->layouts, value_type(cx, inst->res))) {
+  if (mir_is_str_like(cx->layouts, clx_value_type(cx, inst->res))) {
     clx_set(cx, inst->res, 1, clx_const(cx, (int64_t)NONE_STRING_WORD));
   }
 }
@@ -166,7 +163,7 @@ static void opt_is_some(ClCx *cx, const MirInst *inst) {
   cl_fn *f = cx->fb;
   const MirValue source = inst->args[0];
   const MsSpan leaves = clx_value_leaves(cx, source);
-  if (mir_is_str_like(cx->layouts, value_type(cx, source))) {
+  if (mir_is_str_like(cx->layouts, clx_value_type(cx, source))) {
     cl_val tag = cl_bxor(f, clx_get(cx, source, 1), clx_const(cx, (int64_t)NONE_STRING_WORD));
     clx_set(cx, inst->res, 0, cl_icmp(f, CL_NE, cl_bor(f, clx_get(cx, source, 0), tag), clx_const(cx, 0)));
   } else if (leaves.len == 1 && leaves.ptr[0] == MIR_LEAF_I64) {
@@ -179,7 +176,7 @@ static void opt_is_some(ClCx *cx, const MirInst *inst) {
 /* `opt.some`, `opt.view` (the same leaves; the view borrows its payload): a boxed optional is a pointer to a heap copy
  * of the payload, a nullable one is the payload itself, any other is the payload after a presence flag. */
 static void opt_some(ClCx *cx, const MirInst *inst) {
-  const MirTy inner = mir_ty_data(cx->module, value_type(cx, inst->res))->elem;
+  const MirTy inner = mir_ty_data(cx->module, clx_value_type(cx, inst->res))->elem;
   if (mir_layouts_opt_boxed(cx->layouts, inner)) {
     const MsSpan leaves = clx_leaves(cx, inner);
     const cl_val base = clx_alloc(cx, mir_mem_layout(leaves, NULL).size);
@@ -190,7 +187,7 @@ static void opt_some(ClCx *cx, const MirInst *inst) {
     return;
   }
   uint32_t at = 0;
-  if (mir_opt_has_flag(cx->layouts, value_type(cx, inst->res))) {
+  if (mir_opt_has_flag(cx->layouts, clx_value_type(cx, inst->res))) {
     clx_set(cx, inst->res, 0, cl_iconst(cx->fb, CL_I8, 1));
     at = 1;
   }
@@ -202,12 +199,12 @@ static void opt_some(ClCx *cx, const MirInst *inst) {
 
 /* `opt.get`: the payload of an optional known to hold one. */
 static void opt_get(ClCx *cx, const MirInst *inst) {
-  const MirTy inner = mir_ty_data(cx->module, value_type(cx, inst->args[0]))->elem;
+  const MirTy inner = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]))->elem;
   if (mir_layouts_opt_boxed(cx->layouts, inner)) {
     clx_leaves_at(cx, inst->res, clx_arg(cx, inst, 0), true);
     return;
   }
-  const uint32_t skip = mir_opt_has_flag(cx->layouts, value_type(cx, inst->args[0])) ? 1 : 0;
+  const uint32_t skip = mir_opt_has_flag(cx->layouts, clx_value_type(cx, inst->args[0])) ? 1 : 0;
   const uint32_t count = (uint32_t)clx_value_leaves(cx, inst->res).len;
   for (uint32_t leaf = 0; leaf < count; leaf++) {
     clx_copy_leaf(cx, inst->res, leaf, inst->args[0], skip + leaf);
