@@ -84,58 +84,86 @@ export type Part {
 	filename String = ""
 }
 
-// Extension table behind `media_type_for_extension`.
-TYPES := {
-	"html": "text/html; charset=utf-8",
-	"htm": "text/html; charset=utf-8",
-	"css": "text/css; charset=utf-8",
-	"js": "text/javascript; charset=utf-8",
-	"mjs": "text/javascript; charset=utf-8",
-	"txt": "text/plain; charset=utf-8",
-	"csv": "text/csv; charset=utf-8",
-	"md": "text/markdown; charset=utf-8",
-	"xml": "text/xml; charset=utf-8",
-	"json": "application/json",
-	"pdf": "application/pdf",
-	"zip": "application/zip",
-	"gz": "application/gzip",
-	"tar": "application/x-tar",
-	"wasm": "application/wasm",
-	"toml": "application/toml",
-	"yaml": "application/yaml",
-	"yml": "application/yaml",
-	"png": "image/png",
-	"jpg": "image/jpeg",
-	"jpeg": "image/jpeg",
-	"gif": "image/gif",
-	"webp": "image/webp",
-	"svg": "image/svg+xml",
-	"ico": "image/x-icon",
-	"mp3": "audio/mpeg",
-	"wav": "audio/wav",
-	"mp4": "video/mp4",
-	"webm": "video/webm",
-	"woff": "font/woff",
-	"woff2": "font/woff2",
-	"ttf": "font/ttf"
-}
-
 // Returns the media type for a file extension, with or without the leading dot and in
 // any case, or null when unknown. Text types include `charset=utf-8`, as in
 // `text/html; charset=utf-8`.
 export fn media_type_for_extension(extension String) String? {
-	key := extension.lower().cut_prefix(".") or extension.lower()
-	return TYPES.get(key)
+	lowered := extension.lower()
+	key := lowered.cut_prefix(".") or lowered
+
+	match key {
+		"html" => return "text/html; charset=utf-8"
+		"htm" => return "text/html; charset=utf-8"
+		"css" => return "text/css; charset=utf-8"
+		"js" => return "text/javascript; charset=utf-8"
+		"mjs" => return "text/javascript; charset=utf-8"
+		"txt" => return "text/plain; charset=utf-8"
+		"csv" => return "text/csv; charset=utf-8"
+		"md" => return "text/markdown; charset=utf-8"
+		"xml" => return "text/xml; charset=utf-8"
+		"json" => return "application/json"
+		"pdf" => return "application/pdf"
+		"zip" => return "application/zip"
+		"gz" => return "application/gzip"
+		"tar" => return "application/x-tar"
+		"wasm" => return "application/wasm"
+		"toml" => return "application/toml"
+		"yaml" => return "application/yaml"
+		"yml" => return "application/yaml"
+		"png" => return "image/png"
+		"jpg" => return "image/jpeg"
+		"jpeg" => return "image/jpeg"
+		"gif" => return "image/gif"
+		"webp" => return "image/webp"
+		"svg" => return "image/svg+xml"
+		"ico" => return "image/x-icon"
+		"mp3" => return "audio/mpeg"
+		"wav" => return "audio/wav"
+		"mp4" => return "video/mp4"
+		"webm" => return "video/webm"
+		"woff" => return "font/woff"
+		"woff2" => return "font/woff2"
+		"ttf" => return "font/ttf"
+		_ => return null
+	}
 }
 
 // Returns the first extension, with its dot, registered for a media type (parameters
 // ignored), or null.
 export fn extension_for_media_type(media_type String) String? {
 	wanted := media_type.split(";")[0].trim().lower()
-	for entry in TYPES.entries() {
-		if entry.value.split(";")[0] == wanted { return f".{entry.key}" }
+
+	match wanted {
+		"text/html" => return ".html"
+		"text/css" => return ".css"
+		"text/javascript" => return ".js"
+		"text/plain" => return ".txt"
+		"text/csv" => return ".csv"
+		"text/markdown" => return ".md"
+		"text/xml" => return ".xml"
+		"application/json" => return ".json"
+		"application/pdf" => return ".pdf"
+		"application/zip" => return ".zip"
+		"application/gzip" => return ".gz"
+		"application/x-tar" => return ".tar"
+		"application/wasm" => return ".wasm"
+		"application/toml" => return ".toml"
+		"application/yaml" => return ".yaml"
+		"image/png" => return ".png"
+		"image/jpeg" => return ".jpg"
+		"image/gif" => return ".gif"
+		"image/webp" => return ".webp"
+		"image/svg+xml" => return ".svg"
+		"image/x-icon" => return ".ico"
+		"audio/mpeg" => return ".mp3"
+		"audio/wav" => return ".wav"
+		"video/mp4" => return ".mp4"
+		"video/webm" => return ".webm"
+		"font/woff" => return ".woff"
+		"font/woff2" => return ".woff2"
+		"font/ttf" => return ".ttf"
+		_ => return null
 	}
-	return null
 }
 
 // Parses `type/subtype; name=value; name="quoted value"`. Names and the essence are
@@ -691,7 +719,7 @@ delimiter fails with `EBADMSG`. Closing the result closes `body`.
 export fn multipart_parts(
 	move body ReadStream[Bytes],
 	boundary String,
-	max_part_bytes Int?,
+	max_part_bytes Int? = null,
 ) ReadStream[Part] {
 	return through[Bytes, Part](
 		body,

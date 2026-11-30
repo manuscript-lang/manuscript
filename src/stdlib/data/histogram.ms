@@ -118,7 +118,7 @@ fn Histogram.percentile(p Float) Int? {
 
 // Discards every observation and returns the histogram to its empty state.
 fn var Histogram.reset() Void {
-	self.counts = zeros()
+	self.counts.fill(0, 0, self.counts.length())
 	self.total = 0
 	self.sum = 0
 	self.sum_wraps = 0

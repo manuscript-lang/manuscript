@@ -5,6 +5,8 @@ import expect_contains, expect_equal, expect_fault from "@std/test/test.ms"
 test "padding returns a plain String" {
 	expect_equal("7".pad_start(3, "0"), "007")?
 	expect_equal("id".pad_end(5, "."), "id...")?
+	expect_equal("7".pad_start(3), "  7")?
+	expect_equal("id".pad_end(5), "id   ")?
 	expect_equal("x".pad_start(4, "ab"), "abax")?
 	expect_equal("x".pad_end(4, "ab"), "xaba")?
 }

@@ -277,26 +277,26 @@ export fn map_concurrent[T, U](
 
 	stripes := limit.min(items.length())
 	var running List[Promise[List[U]]] = []
+	total := items.length()
 
 	for stripe in 0..stripes {
-		mine := items.clone()
-		running.append(
-			promise(
-				() => stripe_results(mine, stripe, stripes, work),
-				site: site,
-			)
-		)
+		start := (stripe * total) / stripes
+		stop := ((stripe + 1) * total) / stripes
+		mine := items.slice(start, stop)?.clone()
+		running.append(promise(() => stripe_results(mine, work), site: site))
 	}
 
 	var parts = wait_all(running)?
-	var results List[U] = []
-	var index = items.length()
+	var results = List[U](reserve: total)
+	var p = parts.length()
 
-	while index > 0 {
-		index -= 1
+	while p > 0 {
+		p -= 1
 
-		value := parts[index % stripes].pop()
-		if value != null {
+		while true {
+			value := parts[p].pop()
+			if value == null { break }
+
 			results.append(value)
 		}
 	}
@@ -305,17 +305,12 @@ export fn map_concurrent[T, U](
 	return ok(results)
 }
 
-// Internal: the results of `work` for the items at `first`, `first + step`, and so
-// on.
-fn stripe_results[T, U](items List[T], first, step Int, work fn(T) U) List[U]! {
-	var out List[U] = []
-	var index = first
-
-	while index < items.length() {
-		out.append(work(items[index]))
-		index += step
+// Internal: the results of `work` for a single worker's items.
+fn stripe_results[T, U](items List[T], work fn(T) U) List[U]! {
+	var out = List[U](reserve: items.length())
+	for item in items {
+		out.append(work(item))
 	}
-
 	return ok(out)
 }
 

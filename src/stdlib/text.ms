@@ -44,20 +44,35 @@ export fn quote_ascii(text String) String {
 }
 
 fn quote_with(text String, ascii_only Bool) String {
-	var out = ""
-	out += "\""
+	var out = "\""
+	var run_start = 0
+	var i = 0
+	total := text.length()
 
-	for c in text.scalar_values() {
+	while i < total {
+		c := text.scalar_at(i)
+		width := if c < 128 { 1 } else if c < 2048 { 2 } else if c < 65536 { 3 } else { 4 }
+
 		if c == 34 {
+			if i > run_start { out += text.view(run_start, i) }
 			out += "\\\""
+			run_start = i + width
 		} else if c == 92 {
+			if i > run_start { out += text.view(run_start, i) }
 			out += "\\\\"
+			run_start = i + width
 		} else if c == 10 {
+			if i > run_start { out += text.view(run_start, i) }
 			out += "\\n"
+			run_start = i + width
 		} else if c == 13 {
+			if i > run_start { out += text.view(run_start, i) }
 			out += "\\r"
+			run_start = i + width
 		} else if c == 9 {
+			if i > run_start { out += text.view(run_start, i) }
 			out += "\\t"
+			run_start = i + width
 		} else if (
 			c < 32
 			or (c >= 127 and c <= 159)
@@ -67,12 +82,17 @@ fn quote_with(text String, ascii_only Bool) String {
 			or (c >= 8294 and c <= 8297)
 			or (ascii_only and c > 127)
 		) {
-			out += "\\u{" + c.to_hex() + "}"
-		} else {
-			out += from_scalars([c]).get_or("")
+			if i > run_start { out += text.view(run_start, i) }
+			out += "\\u{"
+			out += c.to_hex()
+			out += "}"
+			run_start = i + width
 		}
+
+		i += width
 	}
 
+	if total > run_start { out += text.view(run_start, total) }
 	out += "\""
 	return out
 }

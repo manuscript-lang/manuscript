@@ -143,7 +143,7 @@ export fn weighted_choice[T](hold values List[T], weights List[Float]) &T?! {
 }
 
 fn positions(count Int) List[Int] {
-	return (0..count).map(i => i)
+	return 0..count
 }
 
 /*
@@ -345,7 +345,7 @@ fn var SeededRandom.permutation(count Int) List[Int] {
 	if count < 0 {
 		panic("random permutation: count must not be negative")
 	}
-	return self.shuffle((0..count).map(index => index))
+	return self.shuffle(0..count)
 }
 
 // Returns a generator that starts from `seed`. Equal seeds give equal sequences. The

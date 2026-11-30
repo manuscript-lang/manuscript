@@ -87,14 +87,14 @@ fn Duration.compare(other Duration) Int {
 
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
-fn hold Duration.min(other Duration) &Duration {
+fn hold Duration.min(hold other Duration) &Duration {
 	if other.compare(self) < 0 { return other }
 	return self
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
-fn hold Duration.max(other Duration) &Duration {
+fn hold Duration.max(hold other Duration) &Duration {
 	if other.compare(self) > 0 { return other }
 	return self
 }
@@ -197,14 +197,14 @@ fn Instant.compare(other Instant) Int {
 
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
-fn hold Instant.min(other Instant) &Instant {
+fn hold Instant.min(hold other Instant) &Instant {
 	if other.compare(self) < 0 { return other }
 	return self
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
-fn hold Instant.max(other Instant) &Instant {
+fn hold Instant.max(hold other Instant) &Instant {
 	if other.compare(self) > 0 { return other }
 	return self
 }
@@ -397,14 +397,14 @@ fn Timestamp.compare(other Timestamp) Int {
 
 // Returns the lesser of this value and `other`, or this value when they compare
 // equal.
-fn hold Timestamp.min(other Timestamp) &Timestamp {
+fn hold Timestamp.min(hold other Timestamp) &Timestamp {
 	if other.compare(self) < 0 { return other }
 	return self
 }
 
 // Returns the greater of this value and `other`, or this value when they compare
 // equal.
-fn hold Timestamp.max(other Timestamp) &Timestamp {
+fn hold Timestamp.max(hold other Timestamp) &Timestamp {
 	if other.compare(self) > 0 { return other }
 	return self
 }

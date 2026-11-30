@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 	read_all from "@std/io/streams.ms",
-	fail from "@std/test/test.ms",
+	caller_site, fail from "@std/test/test.ms",
 )
 
 /*
@@ -14,33 +14,23 @@ helpers in `@std/io/streams.ms`, so `from_bytes(data) | one_byte` is a reader th
 */
 type OneByte {
 	input ReadStream[Bytes]
-	held Bytes?
+	held Bytes
+	offset Int
 }
 
 fn var OneByte.next() Bytes?! {
-	var data = "".to_bytes()
-	held := self.held.clone()
-
-	if held != null {
-		data = held
-	} else {
+	if self.offset >= self.held.length() {
 		fresh := self.input.next()?
-		next := fresh
+		if fresh == null { return ok(null) }
+		if fresh.length() == 0 { return ok("".to_bytes()) }
 
-		if next != null {
-			data = next.clone()
-		} else {
-			return ok(null)
-		}
+		self.held = fresh
+		self.offset = 0
 	}
 
-	if data.length() <= 1 {
-		self.held = null
-		return ok(data)
-	}
-
-	self.held = data.slice(1, data.length())?
-	return ok(data.slice(0, 1)?)
+	start := self.offset
+	self.offset = start + 1
+	return ok(self.held.slice(start, start + 1)?)
 }
 
 fn move OneByte.close() Void! {
@@ -50,7 +40,7 @@ fn move OneByte.close() Void! {
 // Returns `input` limited to one byte per read. This exposes code that assumes a read
 // fills its buffer.
 export fn one_byte(move input ReadStream[Bytes]) ReadStream[Bytes] {
-	return ReadStream[Bytes](OneByte(input, null))
+	return ReadStream[Bytes](OneByte(input, "".to_bytes(), 0))
 }
 
 type FailAfter {
@@ -139,19 +129,24 @@ export fn fail_writer_after(
 // `expected`: whole reads, one-byte reads, and an end of input that stays ended.
 // `make` is called once per check, so each check starts from the beginning. Fails the
 // test if any check does not hold.
-export fn check_reader(make fn() ReadStream[Bytes], expected Bytes) Void! {
+export fn check_reader(
+	make fn() ReadStream[Bytes],
+	expected Bytes,
+	site String = caller_site()
+) Void! {
 	all := read_all(make())
-	if all.is_error() { return fail("check_reader: reading everything failed") }
+	if all.is_error() { return fail("check_reader: reading everything failed", site) }
 	if all.get() != expected {
 		return fail(
-			f"check_reader: read {all.get().length()} bytes, expected {expected.length()}; content differs"
+			f"check_reader: read {all.get().length()} bytes, expected {expected.length()}; content differs",
+			site,
 		)
 	}
 
 	slow := read_all(one_byte(make()))
-	if slow.is_error() { return fail("check_reader: one-byte reads failed") }
+	if slow.is_error() { return fail("check_reader: one-byte reads failed", site) }
 	if slow.get() != expected {
-		return fail("check_reader: one-byte reads returned different content")
+		return fail("check_reader: one-byte reads returned different content", site)
 	}
 
 	var again = make()
@@ -159,7 +154,7 @@ export fn check_reader(make fn() ReadStream[Bytes], expected Bytes) Void! {
 
 	while true {
 		chunk := again.next()
-		if chunk.is_error() { return fail("check_reader: a read failed") }
+		if chunk.is_error() { return fail("check_reader: a read failed", site) }
 
 		piece := chunk.get()
 
@@ -172,11 +167,15 @@ export fn check_reader(make fn() ReadStream[Bytes], expected Bytes) Void! {
 
 	after_end := again.next()
 	if after_end.is_error() or (after_end.get() != null) {
-		return fail("check_reader: a read after end of input must return none again")
+		return fail(
+			"check_reader: a read after end of input must return null again",
+			site,
+		)
 	}
 	if total != expected.length() {
 		return fail(
-			f"check_reader: chunked reads returned {total} bytes, expected {expected.length()}"
+			f"check_reader: chunked reads returned {total} bytes, expected {expected.length()}",
+			site,
 		)
 	}
 }

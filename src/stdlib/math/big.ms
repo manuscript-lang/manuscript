@@ -504,8 +504,8 @@ fn checked(precision Int) Int {
 	return precision
 }
 
-fn make(value Binary, precision Int) BigFloat {
-	return BigFloat(mant: value.mant.clone(), exp: value.exp, prec: precision)
+fn make(move value Binary, precision Int) BigFloat {
+	return BigFloat(mant: value.mant, exp: value.exp, prec: precision)
 }
 
 fn binary_of(value BigFloat) Binary {
@@ -551,10 +551,10 @@ export fn parse_big_float(text String, precision Int) BigFloat! {
 	if text.contains("/") {
 		return error(Error("bigfloat: invalid data", kind: "EBADMSG"))
 	}
-	if value := parse_rat(text) { return ok(big_float_of_rat(value, bits)) }
 
-	too_large BigRat! := error(Error("bigrat: limit exceeded", kind: "EOVERFLOW"))
-	if parse_rat(text) == too_large {
+	parsed := parse_rat(text)
+	if parsed.is_ok() { return ok(big_float_of_rat(parsed.get(), bits)) }
+	if parsed.err().kind == "EOVERFLOW" {
 		return error(Error("bigfloat: limit exceeded", kind: "EOVERFLOW"))
 	}
 

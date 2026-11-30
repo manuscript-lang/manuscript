@@ -445,11 +445,11 @@ export fn join_errors(errors List[Error]) Error? {
 
 	var text = ""
 
-	for cause in errors {
-		if text != "" {
+	for i in 0..errors.length() {
+		if i > 0 {
 			text += "\n"
 		}
-		text += cause.message
+		text += errors[i].message
 	}
 
 	return Error(text, null, {"count": errors.length().to_string()})
@@ -470,7 +470,7 @@ fn String.to_string() String {
 
 // Pads on the left (`pad_start`) or the right (`pad_end`) until the scalar length
 // reaches `target_length`, repeating `padding` and cutting its last copy.
-fn String.pad_start(target_length Int, padding String) String {
+fn String.pad_start(target_length Int, padding String = " ") String {
 	if target_length <= 0 or padding.is_empty() { return self.clone() }
 
 	scalars := self.scalar_length()
@@ -485,7 +485,7 @@ fn String.pad_start(target_length Int, padding String) String {
 }
 
 // Pads on the right until the scalar length reaches `target_length`; see `pad_start`.
-fn String.pad_end(target_length Int, padding String) String {
+fn String.pad_end(target_length Int, padding String = " ") String {
 	if target_length <= 0 or padding.is_empty() { return self.clone() }
 
 	scalars := self.scalar_length()

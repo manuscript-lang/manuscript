@@ -143,32 +143,29 @@ fn ascii_at(table String, index Int, fallback String) String {
 }
 
 fn tilde_key(n Int) String {
-	var names = Map[Int, String]()
-	names[1] = "home"
-	names[7] = "home"
-	names[2] = "insert"
-	names[3] = "delete"
-	names[4] = "end"
-	names[8] = "end"
-	names[5] = "page_up"
-	names[6] = "page_down"
-	names[11] = "f1"
-	names[12] = "f2"
-	names[13] = "f3"
-	names[14] = "f4"
-	names[15] = "f5"
-	names[17] = "f6"
-	names[18] = "f7"
-	names[19] = "f8"
-	names[20] = "f9"
-	names[21] = "f10"
-	names[23] = "f11"
-	names[24] = "f12"
-
-	found := names.get(n)
-	if found != null { return found.clone() }
-
-	return ""
+	match n {
+		1 => return "home"
+		7 => return "home"
+		2 => return "insert"
+		3 => return "delete"
+		4 => return "end"
+		8 => return "end"
+		5 => return "page_up"
+		6 => return "page_down"
+		11 => return "f1"
+		12 => return "f2"
+		13 => return "f3"
+		14 => return "f4"
+		15 => return "f5"
+		17 => return "f6"
+		18 => return "f7"
+		19 => return "f8"
+		20 => return "f9"
+		21 => return "f10"
+		23 => return "f11"
+		24 => return "f12"
+		_ => return ""
+	}
 }
 
 fn letter_key(c Int) String {
@@ -349,7 +346,6 @@ fn escape_at(buf List[String], at Int) Parsed {
 	return decoded(key(buf[at + 1].clone(), false, true, false), 2)
 }
 
-paste_end := ["\u{1b}", "[", "2", "0", "1", "~"]
 // A paste longer than this many scalars keeps its most recent ones.
 max_paste := 16777216
 
@@ -423,17 +419,18 @@ fn var TerminalDecoder.take_paste(
 		taken += 1
 	}
 
+	end_marker := ["\u{1b}", "[", "2", "0", "1", "~"]
 	var j = if old > 5 { old - 5 } else { 0 }
-	last := self.paste.length() - paste_end.length()
+	last := self.paste.length() - end_marker.length()
 
 	while j <= last {
 		var k = 0
-		while k < paste_end.length() and self.paste[j + k] == paste_end[k] { k += 1 }
+		while k < end_marker.length() and self.paste[j + k] == end_marker[k] { k += 1 }
 
-		if k == paste_end.length() {
+		if k == end_marker.length() {
 			out.append(TerminalEvent.Paste(normalise_paste(self.paste.take(j))))
 
-			used := j + paste_end.length() - old
+			used := j + end_marker.length() - old
 			self.paste = List[String]()
 			self.pasting = false
 			return at + used

@@ -119,8 +119,8 @@ fn measure[F](operations Int, work fn(var F) Void!, var state F) Void! {
 // Called by the entry that `ms bench` builds, with each block's body; programs do not
 // call it. The body is one iteration to repeat and time.
 export fn run_bench_block(body fn() Void!, operations Int) Void! {
-	var null = 0
-	return measure(operations, (var unused) => body(), null)
+	var unused = 0
+	return measure(operations, (var state) => body(), unused)
 }
 
 // Called by the entry that `ms bench` builds for a file with a `make_fixture`, with

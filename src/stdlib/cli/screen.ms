@@ -64,18 +64,18 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 	if unreachable {
 		// A changed row scrolled out of reach: clear screen and scrollback and draw
 		// everything.
-		out = f"{out}{esc}[2J{esc}[3J{esc}[H"
+		out += f"{esc}[2J{esc}[3J{esc}[H"
 		at = 0
 		diff = 0
 	} else {
 		target := if diff > last { last } else { diff }
 		target_row := if target < 0 { 0 } else { target }
-		out = f"{out}{vertical(at, target_row)}"
+		out += vertical(at, target_row)
 		at = target_row
 
 		if diff > last and last >= 0 and diff < rows.length() {
 			// Only new rows: step below the last drawn one.
-			out = f"{out}\r\n"
+			out += "\r\n"
 			at = diff
 		}
 	}
@@ -83,11 +83,12 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 	var i = diff
 
 	while i < rows.length() {
-		out = f"{out}{esc}[2K{rows[i]}"
+		out += f"{esc}[2K"
+		out += rows[i]
 		at = i
 
 		if i < rows.length() - 1 {
-			out = f"{out}\r\n"
+			out += "\r\n"
 			at = i + 1
 		}
 
@@ -96,12 +97,12 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 
 	// Identical rows leave the cursor on the last drawn row; clearing from there would
 	// erase it.
-	if diff < rows.length() or diff < self.previous.length() { out = f"{out}{esc}[J" }
+	if diff < rows.length() or diff < self.previous.length() { out += f"{esc}[J" }
 
 	goal := if cursor_row < 0 { 0 } else { cursor_row }
-	out = f"{out}{vertical(at, goal)}"
-	if cursor_column > 0 { out = f"{out}{esc}[{cursor_column}C" }
-	out = f"{out}{esc}[?2026l"
+	out += vertical(at, goal)
+	if cursor_column > 0 { out += f"{esc}[{cursor_column}C" }
+	out += f"{esc}[?2026l"
 	self.previous = rows.clone()
 	self.cursor_row = goal
 	return out

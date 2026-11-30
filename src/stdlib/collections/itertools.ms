@@ -8,7 +8,7 @@ For example, `itertools.pairwise([1, 2, 3])` pairs each item with the next one. 
 */
 
 // A run of consecutive items that share a key, as returned by `group_runs`.
-export type Run[K Clonable, T Clonable] {
+export type Run[K, T] {
 	// The key shared by every item in the run.
 	key K
 	// The items of the run in their original order.
@@ -18,7 +18,14 @@ export type Run[K Clonable, T Clonable] {
 // Pairs each item with the one after it; a list with fewer than two items gives an
 // empty list. Example: `pairwise([1, 2, 3])` holds the pairs `(1, 2)` and `(2, 3)`.
 export fn pairwise[T Clonable](values List[T]) List[Pair[T, T]] {
-	return (1..values.length()).map(i => Pair(values[i - 1].clone(), values[i].clone()))
+	count := values.length()
+	if count < 2 { return [] }
+
+	var out = List[Pair[T, T]](reserve: count - 1)
+	for i in 1..count {
+		out.append(Pair(values[i - 1].clone(), values[i].clone()))
+	}
+	return out
 }
 
 /*
@@ -33,7 +40,7 @@ export fn accumulate[T Clonable](values List[T], step fn(T, T) T) List[T] {
 		if i == 0 {
 			out.append(values[0].clone())
 		} else {
-			out.append(step(out[i - 1].clone(), values[i].clone()))
+			out.append(step(out[i - 1], values[i]))
 		}
 	}
 
@@ -147,7 +154,7 @@ export fn combinations[T Clonable](values List[T], size Int) List[List[T]] {
 	if size < 0 or size > values.length() { return [] }
 
 	var out List[List[T]] = []
-	var chosen = (0..size).map(i => i)
+	var chosen = 0..size
 
 	while true {
 		out.append(chosen.map(i => values[i].clone()))

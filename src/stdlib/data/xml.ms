@@ -1036,7 +1036,7 @@ fn write(node XmlNode, indent String, level Int, var out String) Void {
 
 			if not indent.is_empty() {
 				for child in children {
-					if child.tag().is_empty() and child.text() != "" {
+					if is_nonempty_text(child) {
 						has_text = true
 						break
 					}
@@ -1057,5 +1057,12 @@ fn write(node XmlNode, indent String, level Int, var out String) Void {
 				out += f"{pad}</{name}>{newline}"
 			}
 		}
+	}
+}
+
+fn is_nonempty_text(node XmlNode) Bool {
+	match node {
+		XmlText(value) => return not value.is_empty()
+		_ => return false
 	}
 }

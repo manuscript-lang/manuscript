@@ -140,9 +140,9 @@ interface StringOperations {
     Output beyond the string limit faults, as `concat` does.
     Example: `"7".pad_start(3, "0")` is `"007"`.
     */
-	fn pad_start(target_length Int, padding String) String
+	fn pad_start(target_length Int, padding String = " ") String
 	// Pads on the right like `pad_start`. Example: `"id".pad_end(5, ".")` is `"id..."`.
-	fn pad_end(target_length Int, padding String) String
+	fn pad_end(target_length Int, padding String = " ") String
 	// Copies the bytes [start, end); negative bounds are relative to the end. Bounds
 	// outside the text clamp to it, and a start at or past the end gives `""`. A bound
 	// inside a scalar moves inward (start forward, end backward), so the result is

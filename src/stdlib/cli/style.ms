@@ -19,10 +19,7 @@ fn main() Void! {
 }
 ```
 */
-import (
-	terminal_capabilities from "@std/cli/terminal.ms",
-	Regex, compile from "@std/regex.ms",
-)
+import terminal_capabilities from "@std/cli/terminal.ms"
 
 // A terminal color: the terminal default, a 16-color index, a 256-color palette index,
 // or a 24-bit RGB value. `paint` downgrades richer colors to what the terminal
@@ -231,19 +228,29 @@ export fn styled(text String, style Style) String {
 	return paint(text, style, terminal_capabilities().colors)
 }
 
-fn escape_pattern() Regex {
-	// CSI sequences, OSC sequences ending in BEL or ST, and two-byte escapes
-	// (the same three `wrap_text` reads).
-	pattern := f"{esc}\\[[0-?]*[ -/]*[@-~]|{esc}\\][^\u{7}{esc}]*(\u{7}|{esc}\\\\)|{esc}[0-Z\\\\^-~]"
-	return compile(pattern).get_or(null)
-}
-
 // Removes escape sequences from `text`.
 export fn strip_ansi(text String) String {
-	if not text.contains(
-		esc
-	) { return text.clone() }
-	return escape_pattern().replace_all(text, "").get_or(text.clone())
+	if not text.contains(esc) { return text.clone() }
+
+	cs := text.chars()
+	var out = ""
+	var at = 0
+
+	while at < cs.length() {
+		if cs[at] == esc {
+			end := escape_end(cs, at)
+
+			if end > at {
+				at = end
+				continue
+			}
+		}
+
+		out += cs[at]
+		at += 1
+	}
+
+	return out
 }
 
 // The number of terminal columns `text` occupies, ignoring escape sequences. Any other
@@ -253,7 +260,7 @@ export fn visible_width(text String) Int! {
 }
 
 fn char_width(c String) Int {
-	return c.display_width().clone().get_or(1)
+	return c.display_width().get_or(1)
 }
 
 // The index just past the escape sequence that starts at `at` in `cs`, or `at` when
@@ -326,8 +333,11 @@ export fn wrap_text(text String, width Int) List[String] {
 				end := escape_end(cs, at)
 
 				if end > at {
-					sequence := cs.slice(at, end).clone().get_or([]).join("")
-					row = f"{row}{sequence}"
+					var sequence = ""
+					for k in at..end {
+						sequence += cs[k]
+					}
+					row += sequence
 
 					if sequence == f"{esc}[0m" or sequence == f"{esc}[m" {
 						active = ""
@@ -335,7 +345,7 @@ export fn wrap_text(text String, width Int) List[String] {
 						sequence.starts_with(f"{esc}[")
 						and sequence.ends_with("m")
 					) {
-						active = f"{active}{sequence}"
+						active += sequence
 					}
 
 					at = end
@@ -346,13 +356,15 @@ export fn wrap_text(text String, width Int) List[String] {
 			w := char_width(c)
 
 			if used + w > room and used > 0 {
-				suffix := if active.is_empty() { "" } else { f"{esc}[0m" }
-				out.append(f"{row}{suffix}")
+				if not active.is_empty() {
+					row += f"{esc}[0m"
+				}
+				out.append(row)
 				row = active.clone()
 				used = 0
 			}
 
-			row = f"{row}{c}"
+			row += c
 			used += w
 			at += 1
 		}
@@ -366,8 +378,49 @@ export fn wrap_text(text String, width Int) List[String] {
 // Cuts the single line `text` to at most `width` visible columns, keeping escape
 // sequences and ending a styled cut with a reset.
 export fn truncate_text(text String, width Int) String {
-	rows := wrap_text(text, width)
-	if rows.is_empty() { return "" }
+	room := if width < 1 { 1 } else { width }
+	first_line := text.split("\n")[0]
+	cs := first_line.chars()
+	var row = ""
+	var used = 0
+	var active = false
+	var at = 0
 
-	return rows[0].clone()
+	while at < cs.length() {
+		c := cs[at]
+
+		if c == esc {
+			end := escape_end(cs, at)
+
+			if end > at {
+				var sequence = ""
+				for k in at..end {
+					sequence += cs[k]
+				}
+				row += sequence
+
+				if sequence == f"{esc}[0m" or sequence == f"{esc}[m" {
+					active = false
+				} else if sequence.starts_with(f"{esc}[") and sequence.ends_with("m") {
+					active = true
+				}
+
+				at = end
+				continue
+			}
+		}
+
+		w := char_width(c)
+
+		if used + w > room and used > 0 {
+			if active { row += f"{esc}[0m" }
+			return row
+		}
+
+		row += c
+		used += w
+		at += 1
+	}
+
+	return row
 }

@@ -7,7 +7,7 @@ import (
 	environment from "@std/os/env.ms",
 	create_directory, read_file, write_file from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
-	fail from "@std/test/test.ms",
+	caller_site, fail from "@std/test/test.ms",
 )
 
 /*
@@ -49,7 +49,7 @@ fn first_difference(expected, actual String) String {
 // Compares `actual` with the text in the golden file at `path`. Under
 // `MS_UPDATE_GOLDEN=1` it rewrites the file instead. A mismatch names the file and the
 // first differing line.
-export fn expect_golden(path, actual String) Void! {
+export fn expect_golden(path, actual String, site String = caller_site()) Void! {
 	if updating() {
 		create_directory(dirname(path), true)?
 		write_file(path, actual, replace: true).wait()?
@@ -59,7 +59,8 @@ export fn expect_golden(path, actual String) Void! {
 	stored := read_file(path).wait()
 	if stored.is_error() {
 		return fail(
-			f"golden file {path} is missing or unreadable; run with MS_UPDATE_GOLDEN=1 to create it"
+			f"golden file {path} is missing or unreadable; run with MS_UPDATE_GOLDEN=1 to create it",
+			site,
 		)
 	}
 
@@ -69,16 +70,21 @@ export fn expect_golden(path, actual String) Void! {
 	if expected != null {
 		if expected == actual { return ok() }
 		return fail(
-			f"{path} differs from the output at {first_difference(expected, actual)}\nrun with MS_UPDATE_GOLDEN=1 to accept the output"
+			f"{path} differs from the output at {first_difference(expected, actual)}\nrun with MS_UPDATE_GOLDEN=1 to accept the output",
+			site,
 		)
 	}
 
-	return fail(f"golden file {path} is not UTF-8; use expect_golden_bytes")
+	return fail(f"golden file {path} is not UTF-8; use expect_golden_bytes", site)
 }
 
 // Byte-for-byte version of `expect_golden`. A mismatch names the first differing
 // offset.
-export fn expect_golden_bytes(path String, actual Bytes) Void! {
+export fn expect_golden_bytes(
+	path String,
+	actual Bytes,
+	site String = caller_site(),
+) Void! {
 	if updating() {
 		create_directory(dirname(path), true)?
 		write_file(path, actual, replace: true).wait()?
@@ -88,7 +94,8 @@ export fn expect_golden_bytes(path String, actual Bytes) Void! {
 	stored := read_file(path).wait()
 	if stored.is_error() {
 		return fail(
-			f"golden file {path} is missing or unreadable; run with MS_UPDATE_GOLDEN=1 to create it"
+			f"golden file {path} is missing or unreadable; run with MS_UPDATE_GOLDEN=1 to create it",
+			site,
 		)
 	}
 
@@ -101,6 +108,7 @@ export fn expect_golden_bytes(path String, actual Bytes) Void! {
 		offset += 1
 	}
 	return fail(
-		f"{path} differs from the output at byte {offset} (golden {expected.length()} bytes, actual {actual.length()})\nrun with MS_UPDATE_GOLDEN=1 to accept the output"
+		f"{path} differs from the output at byte {offset} (golden {expected.length()} bytes, actual {actual.length()})\nrun with MS_UPDATE_GOLDEN=1 to accept the output",
+		site,
 	)
 }

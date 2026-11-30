@@ -86,6 +86,11 @@ export interface PathOperations {
 	// Compiles a glob pattern once for matching many paths under this dialect's rules;
 	// malformed patterns return EINVAL.
 	fn compile_glob(pattern String) Glob!
+	// Returns the final component without its extension under this dialect's rules.
+	fn stem(path String) String
+	// Replaces the final extension, or adds one when absent, under this dialect's
+	// rules.
+	fn with_extension(path, extension String) String
 }
 
 // One dialect's rules; the interface implementation forwards to the functions below
@@ -96,6 +101,26 @@ type Dialect {
 
 fn Dialect.basename(path String) String {
 	return basename_in(self.windows, path)
+}
+
+fn Dialect.stem(path String) String {
+	return parse_in(self.windows, path).name
+}
+
+fn Dialect.with_extension(path, extension String) String {
+	parts := parse_in(self.windows, path)
+	if parts.name.is_empty() { return path.clone() }
+
+	return format_in(
+		self.windows,
+		PathParts(
+			root: parts.root.clone(),
+			directory: parts.directory.clone(),
+			base: "",
+			extension: extension.clone(),
+			name: parts.name.clone(),
+		),
+	)
 }
 
 fn Dialect.basename_without(path, suffix String) String {

@@ -4,7 +4,6 @@ import (
 	Bytes from "@std/bytes.ms",
 	quote_text from "@std/data/quote.ms",
 	log, parse_float, parse_int, sqrt from "@std/math/math.ms",
-	Regex, compile from "@std/regex.ms",
 	from_scalars from "@std/string.ms",
 )
 
@@ -1042,10 +1041,15 @@ fn materialize(
 	}
 }
 
-// ASCII control characters other than tab and newline, which no TOML document may
-// contain.
-fn control_pattern() Regex {
-	return compile("[\\x00-\\x08\\x0b-\\x1f\\x7f]").get()
+// Returns the byte offset of the first ASCII control character other than tab and
+// newline, or null if none occur.
+fn find_control_byte(data Bytes) Int? {
+	for i in 0..data.length() {
+		b := data[i]
+		if (b <= 8) or (b >= 11 and b <= 31) or b == 127 { return i }
+	}
+
+	return null
 }
 
 // Parses a TOML document into a `TableValue`, which is empty for an empty document.
@@ -1065,13 +1069,13 @@ export fn parse(text String, options TomlOptions = TomlOptions()) TomlValue! {
 
 	// TOML permits CR only as part of CRLF. Report the first offending scalar
 	// at its own line and column.
-	var normalized = text.clone()
-	if text.contains("\r") {
-		normalized = text.replace("\r\n", "\n")
+	raw := if text.contains("\r") {
+		text.replace("\r\n", "\n").to_bytes()
+	} else {
+		text.to_bytes()
 	}
-
 	var reader = Reader(
-		data: normalized.to_bytes(),
+		data: raw,
 		pos: 0,
 		options: options.clone(),
 		values: 0,
@@ -1079,13 +1083,11 @@ export fn parse(text String, options TomlOptions = TomlOptions()) TomlValue! {
 		entries: [],
 		arrays: [],
 	)
-	span := control_pattern().find_span(normalized)
+	bad := find_control_byte(reader.data)
 
-	if span != null {
-		place := locate(reader.data, span.start)
-		reason := if reader.data.get(
-			span.start
-		) == 13 { "bare carriage return" } else { "invalid control character" }
+	if bad != null {
+		place := locate(reader.data, bad)
+		reason := if reader.data[bad] == 13 { "bare carriage return" } else { "invalid control character" }
 		return error(toml_invalid(line: place[0], column: place[1], reason: reason))
 	}
 
@@ -1370,18 +1372,16 @@ export fn stringify(value TomlValue, max_bytes Int? = null) String! {
 	if limit != null {
 		if limit < 0 { return error(Error("invalid TOML input", kind: "EINVAL")) }
 	}
-
-	root := match value {
-		TableValue(values) => values.clone()
-		_ => return error(Error("invalid TOML input", kind: "EINVAL"))
-	}
-
 	if not datetimes_valid(value) {
 		return error(Error("invalid TOML input", kind: "EINVAL"))
 	}
 
 	var writer = Writer("", started: false)
-	emit_table(writer, [], root)
+
+	match value {
+		TableValue(values) => emit_table(writer, [], values)
+		_ => return error(Error("invalid TOML input", kind: "EINVAL"))
+	}
 
 	text := writer.out.clone()
 	if not within(text.length(), max_bytes) {
