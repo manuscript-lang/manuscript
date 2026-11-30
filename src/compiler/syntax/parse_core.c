@@ -208,7 +208,7 @@ static MsSpan need_name_hint(Parser *p, MsToken found) {
   MsTok fk = (MsTok)found.kind;
   if (fk == MS_T_SelfKw) {
     return ms_span_of_text("; 'self' is reserved: a method's receiver is implicit, so leave it out of the "
-                           "parameter list and write self.field in the body");
+                           "parameter list and write self.field in the body; a method that changes it is declared fn var Type.name(...)");
   }
   if (fk == MS_T_LParen) {
     return ms_span_of_text("; give it a name, e.g. fn add(a Int, b Int) Int { ... }");
