@@ -65,6 +65,8 @@ void msrt_bytes_append(MsList *b, int64_t value);
 /* ms-sig: msrt_bytes_extend(b: *mut VecVal, values: *const VecVal) @domain=binary
  * @method=BytesBuilder.append_bytes */
 void msrt_bytes_extend(MsList *b, const MsList *values);
+/* ms-sig: msrt_bytes_builder_with_capacity(capacity: i64, out: *mut VecVal) @domain=binary @end */
+void msrt_bytes_builder_with_capacity(int64_t capacity, MsList *out);
 /* ms-sig: msrt_bytes_read_word(b: *const VecVal, at: i64, width: i64, little: u8, out: *mut i64) -> u8
  * @domain=binary @end */
 uint8_t msrt_bytes_read_word(const MsList *b, int64_t at, int64_t width, uint8_t little, int64_t *out);

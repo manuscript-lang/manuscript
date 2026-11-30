@@ -308,6 +308,14 @@ void msrt_bytes_extend(MsBytes *b, const MsBytes *values) {
   __builtin_memcpy(ms_list_extend(b, 1, values->len), values->ptr, values->len);
 }
 
+/* A fresh `BytesBuilder` with room for at least `capacity` bytes. */
+void msrt_bytes_builder_with_capacity(int64_t capacity, MsBytes *out) {
+  *out = empty_bytes;
+  if (capacity > 0) {
+    ms_list_reserve(out, 1, (size_t)capacity);
+  }
+}
+
 /* ---- fixed-width reads ---- */
 
 /* The `width` bytes (1, 2, 4 or 8) at `at` as an unsigned number, or all eight as the Int with that bit

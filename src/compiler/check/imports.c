@@ -141,6 +141,10 @@ void ms_check_load_std(MsCheckProgram *program) {
         (void)load_std_module(program, tree->imports[index].path, &loaded);
       }
     }
+    if (module + 1 == program->modules.len) {
+      uint32_t loaded = 0;
+      (void)load_std_module(program, ms_span_of_text("@std/string.ms"), &loaded);
+    }
   }
 }
 
