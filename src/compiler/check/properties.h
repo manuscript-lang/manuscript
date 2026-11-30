@@ -48,7 +48,8 @@ typedef struct MsPropertyMemo {
   size_t shape_len;
   MsHeldList held;
   MsTyList shared_sets; /* native.c: (contract, type set) pairs of the standard interfaces bounded by a type set */
-  size_t shared_stamp;  /* the symbol count they were collected at, plus one */
+  MsWordList std_types; /* native.c: (name, symbol) pairs of the standard library's type symbols */
+  size_t shared_stamp;  /* the symbol count both were collected at, plus one */
   MsPropertyKeyList active;
   MsPropertyKeyList done;
   MsTy closeable; /* the standard Closeable interface once found */

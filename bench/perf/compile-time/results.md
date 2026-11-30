@@ -29,3 +29,13 @@ Base `0a28fa2a`, 4-core Linux VM, release `ms`, cold builds, workload `compile_t
 | `ms build` (Release, LLVM) | 34.0 s | 18.1 s |
 
 Before, the optimized `main` held 57k MIR instructions (all 1,000 once-called callees inlined) and compiled alone on one Cranelift worker while the others idled. Cap sweep (Debug, one run each): 10k 3.7 s, 20k 4.0 s, 40k 4.3 s, 80k 5.6 s, 200k 10.6 s. Optimized MIR with and without the cap is byte-identical for 127 of 128 programs under `bench/`, `examples/` and `tools/` (the exception is the `copy_report` tool's `main`) and for 508 of 511 programs under `tests/` and `src/stdlib/`.
+
+## Front end: three whole-symbol scans become lookups (2026-11-30)
+
+Base `5dbc459b`, 4-core Linux VM, release `ms`, workload `40 25 10`. Callgrind instructions for `ms build --emit mir` (check plus lowering): 13.81 G before, 9.76 G after (-29%). Wall, five runs: `--emit mir` median 1.69 s to 1.55 s; `ms check` 1.29 s to 1.09 s. The emitted MIR is byte-identical.
+
+| Cost before | Cause | Now |
+| --- | --- | --- |
+| `fn_symbol_at` 5.5% | lowering found a callee's symbol by scanning every symbol, per call | one flat table by (module, node), shared with the checker's `symbol_of` |
+| `standard_interface` 6.7% | each native method lookup on a primitive scanned every symbol for a standard interface by name | the standard library's type symbols listed once, compared by interned name |
+| `ms_check_signatures` 4.5% self | five loops over every symbol per module (quadratic in modules) | the module's own symbol range, recorded by the declare pass |

@@ -65,6 +65,7 @@ typedef struct MsModuleInfo {
   const MsSpan *package_effects; /* program-arena copy of a fetched package's manifest effects */
   size_t package_effect_count;
   bool from_package; /* true for a fetched external package module (not a workspace member) */
+  uint32_t symbols_from, symbols_to; /* the symbol ids the declare pass gave this module's declarations */
 } MsModuleInfo;
 
 MS_LIST_DEFINE(MsModuleList, ms_module_list, MsModuleInfo)
@@ -175,6 +176,10 @@ typedef struct MsCheckProgram {
   MsDeferredBodyList deferred_bodies;
   MsMethodKeyList deferred_index; /* the deferred bodies by (module, node), sorted */
   uint32_t user_modules; /* the first modules are the graph's; the rest are bundled standard modules */
+  /* ms_check_decl_symbol's table: per declaration node of each module (from `decl_base[module]`), its first symbol */
+  MsSymbolId *decl_symbols; /* owned */
+  uint32_t *decl_base;      /* owned: modules.len + 1 offsets into `decl_symbols` */
+  size_t decl_symbols_len, decl_modules_len; /* the symbol and module counts the table was built at */
 } MsCheckProgram;
 
 /* Whether `module` is the program's own source, held to the rules for user code. A bundled module, and the checkout
@@ -185,6 +190,11 @@ static inline bool ms_check_is_user_module(const MsCheckProgram *program, uint32
 
 void ms_check_program_init(MsCheckProgram *program, MsNames *names);
 void ms_check_program_free(MsCheckProgram *program);
+
+/* The first symbol declared by node `node` of `module`, or 0. One flat table by (module, node) answers it: symbols
+ * added since the last call are indexed then, and a new module lays the table out again. One pass over the symbols,
+ * not one per lookup. */
+MsSymbolId ms_check_decl_symbol(MsCheckProgram *program, uint32_t module, uint32_t node);
 
 /* Adds a module and returns its index. */
 uint32_t ms_check_add_module(MsCheckProgram *program, MsName file, const MsModule *tree);

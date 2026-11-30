@@ -12,14 +12,22 @@
 #include "compiler/check/properties.h"
 #include "compiler/check/resolve_internal.h"
 
-/* Generic interfaces of intrinsics.ms that a family of primitives shares; `T` is the receiver. */
+static void collect_shared_sets(MsCheckProgram *program);
+
 /* The interface declared as `name` in the standard library, or MS_TY_NONE. */
 static MsTy standard_interface(MsCheckProgram *program, const char *name) {
-  for (size_t index = 1; index < program->symbols.len; index++) {
-    const MsSymbol *symbol = &program->symbols.ptr[index];
-    if (symbol->kind == MS_SYMBOL_TYPE && symbol->ty != MS_TY_NONE && !ms_check_is_user_module(program, symbol->module) &&
-        ms_ty_kind(&program->types, symbol->ty) == MS_TY_CONTRACT &&
-        ms_span_is_text(ms_names_span(program->names, symbol->name), name)) {
+  MsPropertyMemo *memo = &program->properties;
+  if (memo->shared_stamp != program->symbols.len + 1) {
+    collect_shared_sets(program);
+  }
+  MsName wanted = MS_NAME_EMPTY;
+  if (!ms_names_find(program->names, ms_span_of_text(name), &wanted)) {
+    return MS_TY_NONE;
+  }
+  for (size_t index = 0; index + 1 < memo->std_types.len; index += 2) {
+    const MsSymbol *symbol = &program->symbols.ptr[memo->std_types.ptr[index + 1]];
+    if (memo->std_types.ptr[index] == wanted && symbol->ty != MS_TY_NONE &&
+        ms_ty_kind(&program->types, symbol->ty) == MS_TY_CONTRACT) {
       return symbol->ty;
     }
   }
@@ -52,16 +60,22 @@ static bool add_operation(MsCheckProgram *program, const char *interface, MsTy r
   return add_contract_operation(program, standard_interface(program, interface), receiver, name, out);
 }
 
-/* The standard interfaces that declare `receiver` a member: those whose one type parameter is bounded by a type set
- * that lists it (`interface IntegerOperations[T: IntegerTypes]`). */
+/* The standard library's type symbols, by name in declaration order (their types may resolve later), and the standard
+ * interfaces that declare a type a member: those whose one type
+ * parameter is bounded by a type set that lists it (`interface IntegerOperations[T: IntegerTypes]`). */
 static void collect_shared_sets(MsCheckProgram *program) {
   MsTyTable *types = &program->types;
   MsPropertyMemo *memo = &program->properties;
   ms_ty_list_clear(&memo->shared_sets);
+  ms_word_list_clear(&memo->std_types);
   for (size_t index = 1; index < program->symbols.len; index++) {
     const MsSymbol *symbol = &program->symbols.ptr[index];
-    if (symbol->kind != MS_SYMBOL_TYPE || symbol->ty == MS_TY_NONE || ms_check_is_user_module(program, symbol->module) ||
-        ms_ty_kind(types, symbol->ty) != MS_TY_CONTRACT || symbol->var_count != 1) {
+    if (symbol->kind != MS_SYMBOL_TYPE || ms_check_is_user_module(program, symbol->module)) {
+      continue;
+    }
+    ms_word_list_push(&memo->std_types, symbol->name);
+    ms_word_list_push(&memo->std_types, (uint32_t)index);
+    if (symbol->ty == MS_TY_NONE || ms_ty_kind(types, symbol->ty) != MS_TY_CONTRACT || symbol->var_count != 1) {
       continue;
     }
     const MsTyVariable *variable = ms_ty_variable(types, program->symbol_vars.ptr[symbol->var_at]);
