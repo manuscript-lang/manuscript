@@ -236,12 +236,93 @@ static bool set_contains(const ScalarSet *set, uint32_t scalar) {
   return false;
 }
 
-uint8_t msrt_string_index_any(const MsString *s, const MsString *set, int64_t *out) {
+static inline uint64_t byte_ne_mask8(uint64_t word, uint64_t pattern) {
+  const uint64_t low7 = UINT64_C(0x7f7f7f7f7f7f7f7f);
+  const uint64_t x = word ^ pattern;
+  return ((x & low7) + low7) | x | low7;
+}
+
+static inline uint64_t match_word4(uint64_t word, uint64_t p0, uint64_t p1, uint64_t p2, uint64_t p3) {
+  return ~(byte_ne_mask8(word, p0) & byte_ne_mask8(word, p1) & byte_ne_mask8(word, p2) & byte_ne_mask8(word, p3));
+}
+
+static uint8_t index_any_small_ascii(const MsString *s, MsSpan set_span, int64_t *out) {
+  const uint64_t ones = UINT64_C(0x0101010101010101);
+  const uint64_t p0 = ones * set_span.ptr[0];
+  const uint64_t p1 = ones * set_span.ptr[set_span.len > 1 ? 1 : 0];
+  const uint64_t p2 = ones * set_span.ptr[set_span.len > 2 ? 2 : 0];
+  const uint64_t p3 = ones * set_span.ptr[set_span.len > 3 ? 3 : 0];
+  if (ms_string_is_inline(s)) {
+    const size_t len = (size_t)((s->tagged >> MS_STRING_INLINE_SHIFT) & 15);
+    uint64_t m0 = match_word4(s->low_bits, p0, p1, p2, p3);
+    if (len < 8) {
+      m0 &= (UINT64_C(1) << (len * 8)) - 1;
+    }
+    if (m0 != 0) {
+      *out = (int64_t)(__builtin_ctzll(m0) >> 3);
+      return 1;
+    }
+    if (len <= 8) {
+      return 0;
+    }
+    const uint64_t m1 = match_word4(s->tagged, p0, p1, p2, p3) & ((UINT64_C(1) << ((len - 8) * 8)) - 1);
+    if (m1 != 0) {
+      *out = (int64_t)(8 + (__builtin_ctzll(m1) >> 3));
+      return 1;
+    }
+    return 0;
+  }
   const MsSpan text = msrt_text(s);
-  const ScalarSet members = scalar_set(msrt_text(set));
+  for (size_t at = 0; at + 8 <= text.len; at += 8) {
+    const uint64_t mask = match_word4(ms_load64(text.ptr + at), p0, p1, p2, p3);
+    if (mask != 0) {
+      *out = (int64_t)(at + (size_t)(__builtin_ctzll(mask) >> 3));
+      return 1;
+    }
+  }
+  if (text.len >= 8) {
+    const size_t tail = text.len - 8;
+    const uint64_t mask = match_word4(ms_load64(text.ptr + tail), p0, p1, p2, p3);
+    if (mask != 0) {
+      *out = (int64_t)(tail + (size_t)(__builtin_ctzll(mask) >> 3));
+      return 1;
+    }
+    return 0;
+  }
+  for (size_t at = 0; at < text.len; at++) {
+    const uint8_t b = text.ptr[at];
+    for (size_t j = 0; j < set_span.len; j++) {
+      if (b == set_span.ptr[j]) {
+        *out = (int64_t)at;
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+uint8_t msrt_string_index_any(const MsString *s, const MsString *set, int64_t *out) {
+  const MsSpan set_span = msrt_text(set);
+  if (ms_string_is_empty(s) || set_span.len == 0) {
+    return 0;
+  }
+  if (set_span.len <= 4 && msrt_string_is_known_ascii(set)) {
+    return index_any_small_ascii(s, set_span, out);
+  }
+  const MsSpan text = msrt_text(s);
+  const ScalarSet members = scalar_set(set_span);
+  if (members.wide.len == 0) {
+    for (size_t at = 0; at < text.len; at++) {
+      const uint8_t b = text.ptr[at];
+      if (b < 64 ? ((members.low >> b) & 1) != 0 : (b < 0x80 && ((members.high >> (b - 64)) & 1) != 0)) {
+        *out = (int64_t)at;
+        return 1;
+      }
+    }
+    return 0;
+  }
   for (size_t at = 0; at < text.len;) {
-    /* An ASCII set needs no decode: no byte of a wider scalar is below 0x80. */
-    const MsRune scalar = members.wide.len == 0 ? (MsRune){text.ptr[at], 1} : ms_utf8_decode(text.ptr + at, text.len - at);
+    const MsRune scalar = ms_utf8_decode(text.ptr + at, text.len - at);
     if (set_contains(&members, scalar.rune)) {
       *out = (int64_t)at;
       return 1;
