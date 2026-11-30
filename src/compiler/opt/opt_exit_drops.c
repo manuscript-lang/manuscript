@@ -112,9 +112,10 @@ bool opt_exit_drops(MirModule *m) {
   if (m->entry == MIR_NONE) {
     return false;
   }
+  MsArena scratch = ms_arena_new();
   const uint32_t nfuncs = (uint32_t)m->funcs.len;
-  uint32_t *ncalls = MS_ARENA_NEW_ARRAY(&m->arena, uint32_t, (size_t)nfuncs + 1);
-  uint32_t *caller = MS_ARENA_NEW_ARRAY(&m->arena, uint32_t, (size_t)nfuncs + 1);
+  uint32_t *ncalls = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)nfuncs + 1);
+  uint32_t *caller = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)nfuncs + 1);
   for (uint32_t fi = 0; fi < nfuncs; fi++) {
     const MirFunc *f = &m->funcs.ptr[fi];
     for (uint32_t b = 0; b < f->blocks.len; b++) {
@@ -138,5 +139,6 @@ bool opt_exit_drops(MirModule *m) {
       changed |= gate_returns(m, gi, &gate);
     }
   }
+  ms_arena_free(&scratch);
   return changed;
 }

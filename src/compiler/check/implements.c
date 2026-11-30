@@ -150,6 +150,9 @@ static void append_signature(const MsCheckProgram *program, MsTy ty, MsStrBuild 
 }
 
 static void say(MsStrBuild *why, MsName name, const MsCheckProgram *program, const char *text) {
+  if (why == NULL) {
+    return;
+  }
   ms_strbuild_append(why, ms_names_span(program->names, name));
   ms_strbuild_append_text(why, text);
 }
@@ -196,18 +199,6 @@ static bool matches_declaration(const MsCheckProgram *program, MsName name, cons
   return true;
 }
 
-/* The methods of `receiver` that are its own and named `name`. */
-static void own_methods(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
-  MsMethodMatchList found = {0};
-  ms_check_find_method(program, receiver, name, &found);
-  for (size_t index = 0; index < found.len; index++) {
-    if (found.ptr[index].entry != NULL) {
-      ms_method_match_list_push(out, found.ptr[index]);
-    }
-  }
-  ms_method_match_list_free(&found);
-}
-
 /* Whether the method's own type parameters carry the operation's bounds, position by position. */
 static bool bounds_match(MsCheckProgram *program, MsTy receiver, MsTy contract, const MsOperation *operation,
                          const MsMethodEntry *entry) {
@@ -229,11 +220,11 @@ static bool bounds_match(MsCheckProgram *program, MsTy receiver, MsTy contract, 
   return true;
 }
 
-/* Whether the one operation is met; false with the reason appended. */
+/* Whether the one operation is met; false with the reason appended (when `why` is non-NULL). */
 static bool operation_met(MsCheckProgram *program, MsTy receiver, MsTy contract, const MsDef *def,
                           const MsOperation *operation, MsStrBuild *why) {
   MsMethodMatchList own = {0};
-  own_methods(program, receiver, operation->name, &own);
+  ms_check_find_source_method(program, receiver, operation->name, &own);
   const MsMethod *declared = operation_method(program, def, operation);
   const size_t declared_count = operation->variables.len;
   const MsMethodMatch *chosen = NULL;
@@ -259,9 +250,11 @@ static bool operation_met(MsCheckProgram *program, MsTy receiver, MsTy contract,
     if (chosen == NULL) {
       say(why, operation->name, program, " is missing");
     } else if (chosen->ty != wanted) {
-      say(why, operation->name, program, " must be declared as fn ");
-      ms_strbuild_append(why, ms_names_span(program->names, operation->name));
-      append_signature(program, wanted, why);
+      if (why != NULL) {
+        say(why, operation->name, program, " must be declared as fn ");
+        ms_strbuild_append(why, ms_names_span(program->names, operation->name));
+        append_signature(program, wanted, why);
+      }
     } else {
       met = matches_declaration(program, operation->name, chosen->entry->source, declared, why);
     }
@@ -291,16 +284,14 @@ bool ms_check_shape_optional(MsCheckProgram *program, MsTy receiver, MsTy contra
   if ((kind != MS_TY_TYPE && kind != MS_TY_ALTERNATIVE && kind != MS_TY_NATIVE && kind != MS_TY_PRIMITIVE) || def == NULL) {
     return false;
   }
-  MsStrBuild why = ms_strbuild_new();
   bool met = true;
   for (size_t index = 0; met && index < def->operations.len; index++) {
     MsMethodMatchList own = {0};
-    own_methods(program, receiver, def->operations.ptr[index].name, &own);
+    ms_check_find_source_method(program, receiver, def->operations.ptr[index].name, &own);
     const bool declared = own.len > 0;
     ms_method_match_list_free(&own);
-    met = !declared || operation_met(program, receiver, contract, def, &def->operations.ptr[index], &why);
+    met = !declared || operation_met(program, receiver, contract, def, &def->operations.ptr[index], NULL);
   }
-  ms_strbuild_free(&why);
   return met;
 }
 
@@ -374,9 +365,7 @@ static bool shape_met(MsCheckProgram *program, MsTy receiver, MsTy contract) {
       return slot->result;
     }
   }
-  MsStrBuild why = ms_strbuild_new();
-  const bool met = ms_check_shape_gap(program, receiver, contract, &why);
-  ms_strbuild_free(&why);
+  const bool met = ms_check_shape_gap(program, receiver, contract, NULL);
   if ((memo->shape_len + 1) * 2 > memo->shape_cap) {
     shape_grow(memo);
   }

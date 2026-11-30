@@ -307,26 +307,14 @@ static bool fmt_finish_lines(Fmt *f, const SpanList *output, MsSpan *result) {
   span_list_free(&wrapped);
   const MsSpan joined_text = fmt_take(f, &joined);
   MsModule module;
-  MsArena check = {0};
-  const bool valid = fmt_expression_layout(f, joined_text, result) && fmt_parse(f, &check, *result, &module);
-  ms_arena_free(&check);
-  return valid;
+  return fmt_expression_layout(f, joined_text, result) && fmt_parse(f, *result, &module);
 }
 
 /* The suite headers re-laid out by expression layout move their suites with them: the lines and
  * the lexed tokens are replaced. */
-static bool fmt_realign_headers(Fmt *f, MsArena *scratch, SpanList *aligned, MsSpan *normalized,
-                                MsLexed *lexed) {
+static bool fmt_realign_headers(Fmt *f, SpanList *aligned, MsSpan *normalized, MsLexed *lexed) {
   *normalized = fmt_join_lines(f, aligned->ptr, aligned->len);
-  MsArena relex = {0};
-  if (!fmt_lex(f, &relex, *normalized, lexed)) {
-    ms_arena_free(&relex);
-    return false;
-  }
-  // The new tokens live in `relex`, which replaces the first arena for the rest of the pass.
-  ms_arena_free(scratch);
-  *scratch = relex;
-  return true;
+  return fmt_lex(f, *normalized, lexed);
 }
 
 /* One run of the line passes. LINE_AGAIN means `*out` is a rewritten source to run them on again. */
@@ -335,22 +323,18 @@ static LineStep format_lines_step(Fmt *f, MsSpan source, MsSpan *out) {
   SpanList line_list = {0};
   size_t nlines = fmt_split_lines(normalized, &line_list);
   const MsSpan *lines = line_list.ptr;
-  MsArena scratch = {0};
   LineStep step = LINE_FAILED;
   SpanList aligned = {0};
   SpanList output = {0};
   MsModule module;
   MsLexed lexed;
   MsSpan changed;
-  if (!fmt_parse(f, &scratch, normalized, &module)) {
+  if (!fmt_parse(f, normalized, &module)) {
     goto done;
   }
   if (fmt_compact(f, &module, normalized, &changed)) {
-    MsArena probe = {0};
     MsModule compacted_module;
-    const bool parses = fmt_parse(f, &probe, changed, &compacted_module);
-    ms_arena_free(&probe);
-    if (parses) {
+    if (fmt_parse(f, changed, &compacted_module)) {
       *out = changed;
       step = LINE_AGAIN;
       goto done;
@@ -364,7 +348,7 @@ static LineStep format_lines_step(Fmt *f, MsSpan source, MsSpan *out) {
   bool *breaks = MS_ARENA_NEW_ARRAY(f->arena, bool, nlines + 2);
   memset(breaks, 0, (nlines + 2) * sizeof *breaks);
   fmt_paragraph_breaks(f, &module, lines, nlines, breaks);
-  if (!fmt_lex(f, &scratch, normalized, &lexed)) {
+  if (!fmt_lex(f, normalized, &lexed)) {
     goto done;
   }
   if (fmt_normalize_blocks(f, normalized, lexed.tokens, lexed.ntokens, &changed)) {
@@ -385,7 +369,7 @@ static LineStep format_lines_step(Fmt *f, MsSpan source, MsSpan *out) {
   if (fmt_align_suite_headers(f, lines, nlines, lexed.tokens, lexed.ntokens, &aligned)) {
     nlines = aligned.len;
     lines = aligned.ptr;
-    if (!fmt_realign_headers(f, &scratch, &aligned, &normalized, &lexed)) {
+    if (!fmt_realign_headers(f, &aligned, &normalized, &lexed)) {
       goto done;
     }
   }
@@ -399,7 +383,6 @@ static LineStep format_lines_step(Fmt *f, MsSpan source, MsSpan *out) {
   *out = result;
   step = realigned && !fmt_eq(result, source) ? LINE_AGAIN : LINE_DONE;
 done:
-  ms_arena_free(&scratch);
   span_list_free(&aligned);
   span_list_free(&output);
   span_list_free(&line_list);
@@ -449,12 +432,10 @@ bool ms_format(MsArena *result_arena, MsSpan source, MsStrBuild *out, MsDiag *di
   // A compound-assignment rewrite is judged on the text of this round, so format again until a
   // round changes nothing. A second run of `ms fmt` then changes nothing.
   for (int round = 0; ok && round < 4; round++) {
-    MsArena scratch = {0};
     MsModule module;
     MsSpan compacted;
-    const bool parsed = fmt_parse(&f, &scratch, text, &module);
+    const bool parsed = fmt_parse(&f, text, &module);
     const bool again = parsed && fmt_compact(&f, &module, text, &compacted);
-    ms_arena_free(&scratch);
     ok = parsed;
     if (!again) {
       break;

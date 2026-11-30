@@ -46,11 +46,9 @@ void ms_check_report_type_param(MsCheckProgram *program, uint32_t module, const 
 }
 
 void ms_check_type_variables(MsCheckProgram *program, uint32_t module) {
-  for (MsSymbolId id = 1; id < program->symbols.len; id++) {
+  const MsModuleInfo *info = &program->modules.ptr[module];
+  for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
     MsSymbol *symbol = &program->symbols.ptr[id];
-    if (symbol->module != module) {
-      continue;
-    }
     const MsTypeParams params = ms_check_decl_type_params(symbol->decl);
     symbol->var_at = (uint32_t)program->symbol_vars.len;
     for (uint32_t index = 0; index < params.len; index++) {

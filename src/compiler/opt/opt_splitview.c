@@ -199,7 +199,7 @@ static bool rewrite_one(MirModule *m, MirFunc *f) {
         if (gets[k].index == UINT32_MAX) {
           continue;
         }
-        uint32_t *dead = MS_ARENA_NEW_ARRAY(&m->arena, uint32_t, nget);
+        uint32_t dead[8];
         uint32_t ndead = 0;
         for (uint32_t j = k; j < nget; j++) {
           if (gets[j].block == gets[k].block) {

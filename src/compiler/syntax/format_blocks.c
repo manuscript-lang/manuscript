@@ -23,13 +23,8 @@ static bool is_close(MsTok k) {
 }
 
 /* Pairs every block brace, and links the blocks of one `if`/`else` chain. False when braces do not balance. */
-static bool pair_blocks(const MsToken *tokens, size_t ntokens, EdgeList *edges, size_t **edge_of_open) {
+static bool pair_blocks(const MsToken *tokens, size_t ntokens, EdgeList *edges) {
   IndexList stack = {0}; /* open tokens: block opens carry their edge index in the high bit */
-  size_t *of_open = ms_alloc_zeroed((ntokens + 1) * sizeof(size_t));
-  for (size_t i = 0; i < ntokens; i++) {
-    of_open[i] = FMT_NONE;
-  }
-  IndexList chain_pending = {0}; /* per stack depth: the chain head a following `else` continues */
   size_t pending = FMT_NONE;
   size_t pending_depth = 0;
   bool ok = true;
@@ -43,7 +38,6 @@ static bool pair_blocks(const MsToken *tokens, size_t ntokens, EdgeList *edges, 
       }
       index_list_push(&stack, edges->len | ((size_t)1 << 62));
       edge_list_push(edges, e);
-      of_open[i] = edges->len - 1;
     } else if (is_open(k)) {
       index_list_push(&stack, i);
     } else if (k == MS_T_BlockClose) {
@@ -66,8 +60,6 @@ static bool pair_blocks(const MsToken *tokens, size_t ntokens, EdgeList *edges, 
     }
   }
   index_list_free(&stack);
-  index_list_free(&chain_pending);
-  *edge_of_open = of_open;
   return ok && stack.len == 0;
 }
 
@@ -75,29 +67,21 @@ static bool pair_blocks(const MsToken *tokens, size_t ntokens, EdgeList *edges, 
  * its line. True when the text changed. */
 static bool split_blocks(Fmt *f, MsSpan text, const MsToken *tokens, const EdgeList *edges, MsSpan *out) {
   const size_t n = edges->len;
-  bool *multi = ms_alloc_zeroed((n + 1) * sizeof(bool));
-  bool *expand = ms_alloc_zeroed((n + 1) * sizeof(bool));
+  bool *chain_multi = ms_alloc_zeroed((n + 1) * sizeof(bool));
   for (size_t e = 0; e < n; e++) {
     const Edge *edge = &edges->ptr[e];
-    multi[e] = tokens[edge->open].pos.line != tokens[edge->close].pos.line;
-  }
-  for (size_t e = 0; e < n; e++) {
-    if (multi[e]) {
-      for (size_t other = 0; other < n; other++) {
-        if (edges->ptr[other].chain == edges->ptr[e].chain) {
-          expand[other] = true;
-        }
-      }
+    if (tokens[edge->open].pos.line != tokens[edge->close].pos.line) {
+      chain_multi[edge->chain] = true;
     }
   }
   MsStrBuild result = {0};
   size_t copied = 0;
   bool changed = false;
   for (size_t e = 0; e < n; e++) {
-    if (!expand[e]) {
+    const Edge *edge = &edges->ptr[e];
+    if (!chain_multi[edge->chain]) {
       continue;
     }
-    const Edge *edge = &edges->ptr[e];
     const MsToken *open = &tokens[edge->open];
     const MsToken *close = &tokens[edge->close];
     const size_t after = edge->open + 1;
@@ -127,8 +111,7 @@ static bool split_blocks(Fmt *f, MsSpan text, const MsToken *tokens, const EdgeL
       }
     }
   }
-  ms_free(multi);
-  ms_free(expand);
+  ms_free(chain_multi);
   if (!changed) {
     ms_strbuild_free(&result);
     return false;
@@ -252,9 +235,7 @@ static bool reindent(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens,
 
 bool fmt_normalize_blocks(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens, MsSpan *out) {
   EdgeList edges = {0};
-  size_t *of_open = NULL;
-  const bool balanced = pair_blocks(tokens, ntokens, &edges, &of_open);
-  ms_free(of_open);
+  const bool balanced = pair_blocks(tokens, ntokens, &edges);
   bool changed = false;
   if (balanced && split_blocks(f, text, tokens, &edges, out)) {
     changed = true;

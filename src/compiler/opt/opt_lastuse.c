@@ -205,7 +205,7 @@ static void lu_apply(LuCtx *x) {
     for (uint32_t gi = 0; gi < p->n; gi++) {
       total += p->g[gi].n;
     }
-    MirInst *out = MS_ARENA_NEW_ARRAY(&m->arena, MirInst, total);
+    MirInst *out = MS_ARENA_NEW_ARRAY(x->arena, MirInst, total);
     uint32_t n = 0, gi = 0;
     if (gi < p->n && p->g[gi].anchor == 0) {
       for (uint32_t d = 0; d < p->g[gi].n; d++) {

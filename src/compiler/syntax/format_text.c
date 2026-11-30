@@ -77,24 +77,23 @@ static MsSpan fmt_tabify(Fmt *f, MsSpan text) {
 /* Replaces each tab in a code line's leading whitespace with four spaces, leaving lines inside
  * multi-line text and block comments untouched. */
 static bool fmt_expand_indent_tabs(Fmt *f, MsSpan text, MsSpan *out) {
-  MsArena scratch = {0};
   MsLexed lexed;
-  if (!fmt_lex(f, &scratch, text, &lexed)) {
-    ms_arena_free(&scratch);
+  if (!fmt_lex(f, text, &lexed)) {
     return false;
   }
-  RangeList protected_ranges = {0};
+  RangeList string_ranges = {0};
   for (size_t i = 0; i < lexed.ntokens; i++) {
     const MsToken *t = &lexed.tokens[i];
     if (t->kind == MS_T_String && fmt_contains(fmt_token_text(text, t), "\n")) {
-      range_list_push(&protected_ranges, ((MsByteRange){t->lo, t->hi}));
+      range_list_push(&string_ranges, ((MsByteRange){t->lo, t->hi}));
     }
   }
-  for (size_t i = 0; i < lexed.nblocks; i++) {
-    range_list_push(&protected_ranges, lexed.blocks[i]);
-  }
-  const MsByteRange *ranges = protected_ranges.ptr;
-  const size_t nranges = protected_ranges.len;
+  const MsByteRange *strings = string_ranges.ptr;
+  const size_t nstrings = string_ranges.len;
+  const MsByteRange *blocks = lexed.blocks;
+  const size_t nblocks = lexed.nblocks;
+  size_t si = 0;
+  size_t bi = 0;
   MsStrBuild result = {0};
   size_t at = 0;
   while (at < text.len) {
@@ -106,10 +105,14 @@ static bool fmt_expand_indent_tabs(Fmt *f, MsSpan text, MsSpan *out) {
       end++; // the line keeps its newline
     }
     const MsSpan line = fmt_slice(text, at, end);
-    bool inside = false;
-    for (size_t k = 0; k < nranges; k++) {
-      inside = inside || (ranges[k].start < at && at < ranges[k].end);
+    while (si < nstrings && strings[si].end <= at) {
+      si++;
     }
+    while (bi < nblocks && blocks[bi].end <= at) {
+      bi++;
+    }
+    const bool inside =
+        (si < nstrings && strings[si].start < at) || (bi < nblocks && blocks[bi].start < at);
     const MsSpan body = fmt_trim_start_set(line, " \t");
     if (inside || line.ptr[0] != '\t') {
       fmt_put(&result, line);
@@ -121,8 +124,7 @@ static bool fmt_expand_indent_tabs(Fmt *f, MsSpan text, MsSpan *out) {
     }
     at = end;
   }
-  range_list_free(&protected_ranges);
-  ms_arena_free(&scratch);
+  range_list_free(&string_ranges);
   *out = fmt_take(f, &result);
   return true;
 }
@@ -233,10 +235,8 @@ static MsSpan fmt_placeholder(Fmt *f, MsSpan marker, size_t index, bool block) {
 /* The multi-line string literals and block comments of `source`, in `spans`. False when the text
  * does not lex. */
 static bool fmt_literal_spans(Fmt *f, MsSpan source, LitList *spans) {
-  MsArena scratch = {0};
   MsLexed lexed;
-  if (!fmt_lex(f, &scratch, source, &lexed)) {
-    ms_arena_free(&scratch);
+  if (!fmt_lex(f, source, &lexed)) {
     return false;
   }
   for (size_t i = 0; i < lexed.ntokens; i++) {
@@ -248,7 +248,6 @@ static bool fmt_literal_spans(Fmt *f, MsSpan source, LitList *spans) {
   for (size_t i = 0; i < lexed.nblocks; i++) {
     lit_list_push(spans, ((Span){lexed.blocks[i].start, lexed.blocks[i].end, true}));
   }
-  ms_arena_free(&scratch);
   return true;
 }
 
@@ -292,11 +291,8 @@ static MsSpan fmt_unmask_spans(Fmt *f, MsSpan source, MsSpan formatted, MsSpan m
 
 /* One formatting pass over `source`. */
 bool fmt_once(Fmt *f, MsSpan source, MsSpan *out) {
-  MsArena scratch = {0};
   MsModule module;
-  const bool valid = fmt_parse(f, &scratch, source, &module);
-  ms_arena_free(&scratch);
-  if (!valid) {
+  if (!fmt_parse(f, source, &module)) {
     return false;
   }
   MsSpan normalized = fmt_normalize(f, source);
@@ -332,10 +328,7 @@ bool fmt_once(Fmt *f, MsSpan source, MsSpan *out) {
   if (!formatted_ok) {
     return false;
   }
-  MsArena check = {0};
-  const bool ok = fmt_parse(f, &check, *out, &module);
-  ms_arena_free(&check);
-  return ok;
+  return fmt_parse(f, *out, &module);
 }
 
 /* ---- imports ---- */

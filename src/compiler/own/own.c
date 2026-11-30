@@ -20,6 +20,7 @@ void ms_own_check(MsCheckProgram *program) {
     for (size_t at = 0; at < program->ownership.len; at++) {
       ms_check_diag_list_push(&program->diagnostics, program->ownership.ptr[at]);
     }
+    program->ownership.len = 0;
   }
   MsUsesSeen *seen = NULL;
   ms_own_uses(program, &seen);

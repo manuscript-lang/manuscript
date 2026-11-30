@@ -139,7 +139,6 @@ void lex_scanner_init(Scanner *s, MsArena *arena, MsSpan text, const uint32_t *l
                  .column = 1,
                  .line_offsets = line_offsets,
                  .diag = diag};
-  token_list_reserve(&s->tokens, text.len / 4 + 8); /* about one token per four source bytes */
 }
 
 void lex_scanner_free(Scanner *s) {
@@ -283,6 +282,7 @@ bool ms_lex_at(MsArena *arena, MsSpan source, uint32_t base_offset, uint32_t bas
   MsSpan text = lex_normalize(arena, source, &offsets);
   Scanner s;
   lex_scanner_init(&s, arena, text, offsets, diag);
+  token_list_reserve(&s.tokens, text.len / 4 + 8); /* about one token per four source bytes */
   s.base_offset = base_offset;
   s.base_line = base_line;
   s.line = base_line + 1;
@@ -310,6 +310,7 @@ bool ms_lex_interpolation(MsArena *arena, MsSpan source, size_t origin, const Ms
                           MsToken **tokens, size_t *count, MsDiag *diag) {
   Scanner s;
   lex_scanner_init(&s, arena, source, NULL, diag);
+  token_list_reserve(&s.tokens, source.len / 4 + 8);
   s.cached = bounds;
   s.boundary_origin = origin;
   s.virtual_paren = true;

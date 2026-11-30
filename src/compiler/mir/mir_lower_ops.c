@@ -56,18 +56,28 @@ static LowerKind kind_of(LowerCx *cx, MirTy ty) {
   return is_obj_like(cx, ty) ? LK_OBJ : LK_GLUE;
 }
 
+static MirValue resolve_remap(const MirValue *remap, MirValue v) {
+  while (remap[v] != v) {
+    v = remap[v];
+  }
+  return v;
+}
+
 /* `clone v` of the type of `inst`'s operand: renamed away, a runtime call, or a call of the clone glue.
  * Returns true when the instruction is to be removed. */
-static bool lower_clone(LowerCx *cx, MirFunc *func, MirInst *inst) {
-  const MirTy ty = mir_value_ty(func, inst->args[0]);
+static bool lower_clone(LowerCx *cx, MirFunc *func, MirInst *inst, MirValue *remap, bool *any_remap) {
+  const MirValue src = resolve_remap(remap, inst->args[0]);
+  const MirTy ty = mir_value_ty(func, src);
   const LowerKind kind = kind_of(cx, ty);
   if (kind == LK_PLAIN) {
-    mir_func_replace_uses(func, inst->res, inst->args[0]);
+    remap[inst->res] = src;
+    *any_remap = true;
     return true;
   }
-  if (kind == LK_STR && cx->str_literal[inst->args[0]]) {
+  if (kind == LK_STR && cx->str_literal[src]) {
     /* a literal's bytes live forever, so its clone is the same two words: nothing to copy, and its drop frees nothing */
-    mir_func_replace_uses(func, inst->res, inst->args[0]);
+    remap[inst->res] = src;
+    *any_remap = true;
     return true;
   }
   if (kind == LK_STR) {
@@ -118,13 +128,14 @@ static void lower_list_release(const LowerCx *cx, const MirFunc *func, MirInst *
 }
 
 /* Rewrites `inst` in place, or returns true when it is to be removed. */
-static bool lower_inst(LowerCx *cx, MirFunc *func, MirInst *inst) {
+static bool lower_inst(LowerCx *cx, MirFunc *func, MirInst *inst, MirValue *remap, bool *any_remap) {
   switch ((MirOp)inst->op) {
   case MOP_MoveOut:
-    mir_func_replace_uses(func, inst->res, inst->args[0]);
+    remap[inst->res] = resolve_remap(remap, inst->args[0]);
+    *any_remap = true;
     return true;
   case MOP_Forget: return true;
-  case MOP_Clone: return lower_clone(cx, func, inst);
+  case MOP_Clone: return lower_clone(cx, func, inst, remap, any_remap);
   case MOP_Drop: return lower_drop(cx, func, inst);
   case MOP_ListRelease: lower_list_release(cx, func, inst); return false;
   default: return false;
@@ -217,16 +228,42 @@ static void lower_function(LowerCx *cx, MirFunc *func) {
       }
     }
   }
+  MirValue *remap = MS_ARENA_NEW_ARRAY(&scratch, MirValue, func->values.len + 1);
+  for (size_t v = 0; v <= func->values.len; v++) {
+    remap[v] = (MirValue)v;
+  }
+  bool any_remap = false;
   cx->str_literal = literal;
   for (size_t bi = 0; bi < func->blocks.len; bi++) {
     MirInstList *insts = &func->blocks.ptr[bi].insts;
     size_t kept = 0;
     for (size_t ii = 0; ii < insts->len; ii++) {
-      if (!lower_inst(cx, func, &insts->ptr[ii])) {
+      if (!lower_inst(cx, func, &insts->ptr[ii], remap, &any_remap)) {
         insts->ptr[kept++] = insts->ptr[ii];
       }
     }
     insts->len = kept;
+  }
+  if (any_remap) {
+    for (size_t bi = 0; bi < func->blocks.len; bi++) {
+      MirBlockData *block = &func->blocks.ptr[bi];
+      for (size_t ii = 0; ii < block->insts.len; ii++) {
+        MirInst *inst = &block->insts.ptr[ii];
+        for (uint32_t a = 0; a < inst->nargs; a++) {
+          inst->args[a] = resolve_remap(remap, inst->args[a]);
+        }
+      }
+      MirTerm *term = &block->term;
+      if (term->value != MIR_NONE) {
+        term->value = resolve_remap(remap, term->value);
+      }
+      for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
+        MirTarget *target = mir_term_target(term, t);
+        for (uint32_t a = 0; a < target->nargs; a++) {
+          target->args[a] = resolve_remap(remap, target->args[a]);
+        }
+      }
+    }
   }
   cx->str_literal = NULL;
   ms_arena_free(&scratch);

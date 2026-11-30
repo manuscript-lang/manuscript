@@ -522,21 +522,30 @@ void emit_forward_copies(MsStrBuild *body) {
   }
   for (int round = 0; round < 16 && forward_round(&table, text, span.len); round++) {
   }
-  MsStrBuild out = ms_strbuild_new();
-  for (size_t at = 0; at < span.len;) {
-    const Line line = line_at(text, at, span.len);
-    if (!is_forwarded(&table, &line)) {
-      const Copy *cast = written_as_address(&table, &line);
-      if (cast != NULL) {
-        write_address(&out, &table, text, cast, &line);
-      } else {
-        copy_line(&out, &table, &line);
-      }
+  bool any_change = false;
+  for (size_t i = 0; i < table.len; i++) {
+    if (table.copies[i].resolved || table.copies[i].gep) {
+      any_change = true;
+      break;
     }
-    at = line.full + 1;
   }
-  ms_strbuild_free(body);
-  *body = out;
+  if (any_change) {
+    MsStrBuild out = ms_strbuild_new();
+    for (size_t at = 0; at < span.len;) {
+      const Line line = line_at(text, at, span.len);
+      if (!is_forwarded(&table, &line)) {
+        const Copy *cast = written_as_address(&table, &line);
+        if (cast != NULL) {
+          write_address(&out, &table, text, cast, &line);
+        } else {
+          copy_line(&out, &table, &line);
+        }
+      }
+      at = line.full + 1;
+    }
+    ms_strbuild_free(body);
+    *body = out;
+  }
   ms_free(table.copies);
   ms_free(table.index);
 }

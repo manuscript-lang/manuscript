@@ -333,10 +333,9 @@ static bool keeps_holder(const Closers *pass, const MsExpr *call, const MsExpr *
     if (ms_own_call_borrows(pass->program, fact, index) || (fact->args[index].flags & MS_PARAM_VAR) != 0) {
       return true;
     }
-    for (size_t at = 0; at < pass->program->methods.len; at++) {
-      const MsMethodEntry *entry = &pass->program->methods.ptr[at];
-      if (entry->module == fact->callee.decl.module && entry->source->id == fact->callee.decl.node && entry->source->mutating &&
-          !entry->source->consuming) {
+    if (fact->callee.kind == MS_REF_METHOD) {
+      const MsMethodEntry *entry = ms_check_method_at(pass->program, fact->callee.decl.module, fact->callee.decl.node);
+      if (entry != NULL && entry->source->mutating && !entry->source->consuming) {
         return true;
       }
     }
@@ -393,6 +392,10 @@ static void visit_call_changes(Closers *pass, const MsExpr *call) {
   if (fact == NULL) {
     return;
   }
+  const MsMethodEntry *method_entry =
+      fact->callee.kind == MS_REF_METHOD
+          ? ms_check_method_at(pass->program, fact->callee.decl.module, fact->callee.decl.node)
+          : NULL;
   for (uint32_t index = 0; index < fact->arg_count; index++) {
     const MsCallArg *arg = &fact->args[index];
     const MsExpr *written = NULL;
@@ -407,13 +410,7 @@ static void visit_call_changes(Closers *pass, const MsExpr *call) {
     if (written == NULL && call->u.call.callee->kind == MS_E_MEMBER && call->u.call.callee->u.member.left->id == arg->node.node) {
       written = call->u.call.callee->u.member.left;
     }
-    const MsMethodEntry *entry = NULL;
-    for (size_t at = 0; fact->callee.kind == MS_REF_METHOD && index == 0 && at < pass->program->methods.len; at++) {
-      const MsMethodEntry *candidate = &pass->program->methods.ptr[at];
-      if (candidate->module == fact->callee.decl.module && candidate->source->id == fact->callee.decl.node) {
-        entry = candidate;
-      }
-    }
+    const MsMethodEntry *entry = index == 0 ? method_entry : NULL;
     if (written != NULL && ((arg->flags & MS_PARAM_VAR) != 0 || (entry != NULL && entry->source->mutating))) {
       flag_root(pass, written, MS_CLOSER_MUTATED);
     }

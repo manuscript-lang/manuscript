@@ -69,6 +69,7 @@ static bool stage_stubs(LinkJob *job, MsStrBuild *why) {
   MachoSymbols symbols = {0};
   bool ok = collect_symbols(job, true, &files, &symbols, why) &&
             link_sdk_stubs(ms_string_span(&job->scratch), &symbols, why);
+  job->has_debug = symbols.debug;
   macho_free(&symbols);
   files_free(&files);
   return ok;
@@ -129,13 +130,7 @@ bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
 /* The debug companion of the executable: macOS keeps source lines in a dSYM bundle once the object files are
  * removed. Without `dsymutil` (no Xcode tools) the executable still runs; it just has no source lines. */
 static bool make_companion(LinkJob *job, MsStrBuild *why) {
-  FileList files = {0};
-  MachoSymbols symbols = {0};
-  (void)collect_symbols(job, false, &files, &symbols, why);
-  bool debug = symbols.debug;
-  macho_free(&symbols);
-  files_free(&files);
-  if (!debug || !ms_process_find(ms_span_of_text("dsymutil"))) {
+  if (!job->has_debug || !ms_process_find(ms_span_of_text("dsymutil"))) {
     return true;
   }
   MsString object = absolute(job->request->object);

@@ -389,7 +389,7 @@ MS_NODISCARD static bool lambda_expression(Parser *p, MsToken t, LambdaForm form
                    ms_span_of_text("a closure with parameter types is written with 'fn' and its result type: "
                                    "fn(x Int) Int => x + 1; without 'fn', (x) => ... takes the types its context "
                                    "gives"));
-        return false;
+        ok = false;
       }
       ok = ok && parse_need(p, MS_T_RParen);
     } else {
@@ -410,16 +410,15 @@ MS_NODISCARD static bool lambda_expression(Parser *p, MsToken t, LambdaForm form
       parse_fail(p, parse_peek(p),
                  ms_span_of_text("a closure without parameter types is written without 'fn': "
                                  "x => x + 1, (a, b) => a + b or () => 1"));
-      return false;
-    }
-    if ((untyped && params.len != 0) || form == LAMBDA_FN_BARE) {
+      ok = false;
+    } else if ((untyped && params.len != 0) || form == LAMBDA_FN_BARE) {
       const bool one_line = parse_kind(p) == MS_T_Colon && parse_ahead(p, 1).kind != MS_T_Newline;
       parse_fail(p, parse_peek(p),
                  ms_span_of_text(one_line ? "a one-line closure is written without 'fn': x => x + 1, (a, b) => "
                                             "a + b or () => 1"
                                           : "a closure without parameter types is written without 'fn': "
                                             "x => { ... }, (a, b) => { ... } or () => { ... }"));
-      return false;
+      ok = false;
     }
   }
   ok = ok && parse_statement_suite(p, true, false, &body);
