@@ -329,7 +329,36 @@ void fn_field_hole(LowerFn *fn, MirValue address, MirTy ty) {
 
 /* A field of a record that lies in its cell, read where it lies. A field the read hands on (a move) leaves the cell
  * with a hole, which a later assignment to it fills. False when the field is read some other way. */
+/* `r.door` at the last use of the `var` record `r`, a resource with nothing to drop: no empty value can stand in for it in
+ * the cell, so the cell gives the record up, and the rest of the record closes here. */
+static bool take_last_resource(LowerFn *fn, const MsExpr *expr, MirValue *value) {
+  const MirModule *module = fn->cx->module;
+  const MsTy checked = ms_facts_type(fn->facts, expr->id);
+  const MsRef *ref = ms_facts_ref(fn->facts, expr->id);
+  MirValue slot = MIR_NONE;
+  MirTy record_ty = MIR_VOID;
+  if (fn->placing_member == expr || expr->u.member.left->kind != MS_E_NAME || ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE ||
+      fn->facts->last == NULL || fn->facts->last[expr->id] == 0 || mir_needs_drop(module, fn_type(fn, checked)) ||
+      !fn_temp_closes(fn, checked) || !fn_closing_local(fn, expr->u.member.left, &slot, &record_ty) ||
+      mir_ty_data(module, record_ty)->kind != MK_TYPE || ref == NULL || ref->index >= 32) {
+    return false;
+  }
+  const bool drops = mir_needs_drop(module, record_ty);
+  (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &slot, 1, (MirImm){0}, MIR_NONE);
+  const MirValue record = mir_b_emit(&fn->b, drops ? MOP_Take : MOP_Load, &slot, 1, (MirImm){.tag = MI_TY, .a = record_ty}, record_ty);
+  const uint32_t id = mir_ty_data(module, record_ty)->id;
+  *value = mir_b_emit(&fn->b, MOP_TypeGet, &record, 1, (MirImm){.tag = MI_FIELD, .a = id, .b = ref->index}, fn_type(fn, checked));
+  const uint32_t released = (UINT32_C(1) << ref->index) | fn_close_rest(fn, expr, record, id, ref->index);
+  if (drops) {
+    (void)mir_b_emit(&fn->b, MOP_TypeRelease, &record, 1, (MirImm){.tag = MI_TYPEMASK, .a = id, .b = released}, MIR_NONE);
+  }
+  return true;
+}
+
 bool fn_read_field_in_place(LowerFn *fn, const MsExpr *expr, MirValue *value) {
+  if (take_last_resource(fn, expr, value)) {
+    return true;
+  }
   MirValue address = MIR_NONE;
   if (!fn_field_address(fn, expr, &address)) {
     return false;
