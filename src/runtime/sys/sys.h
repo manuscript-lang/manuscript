@@ -136,6 +136,8 @@ void ms_sys_sampler_exclude_thread(void);
 /* sys/{posix,windows}/stdout.c: Called once before the program writes: standard output takes bytes as they are (Windows
  * would turn each newline into a carriage return and a newline). */
 void ms_sys_stdout_prepare(void);
+/* Writes all of `bytes` to standard output; 0, or the error number of the first write the system refuses. */
+int ms_sys_stdout_write(MsSpan bytes);
 
 /* sys/{posix,windows}/report.c: how a fault reaches the outside. None of these allocates or takes a lock, so a fault
  * that cannot allocate can still be reported. */

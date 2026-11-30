@@ -1352,3 +1352,7 @@ A list that doubles to tens of MiB is copied into untouched pages at every step,
 ## 2026-11-30: a Float, Bool or narrow integer in `f"..."` is written by its own function
 
 An interpolated Float went through the shape walker (`msstd_value_text`), which built its text three times: the float text, a string builder, and the final string (two allocations and a copy more than needed). The lowering now calls `msrt_float_to_string`, `msrt_float32_to_string`, `msrt_bool_to_string`, `msrt_uint_to_string`, or widens a narrow integer and calls `msrt_int_to_string`. Probe: 1.5M lines of `print(f"{i} {x} {f}")` with `f` a Float (Rust: `writeln!` through a `BufWriter`), same machine, wall min of 12 (callgrind instructions): ms 296 ms (3147M) to 239 ms (2474M); Rust 213 ms (2530M). Output byte-identical.
+
+## 2026-11-30: standard output is one buffer of ours, not the C library's stream
+
+`print` took the runtime's lock and then the C library's: two `fwrite` calls (each with its own stream lock) per line, 666 instructions for `print(i)`. Output now goes into a 64 KiB buffer filled under a spin lock (writing it out takes a separate mutex, so one thread sleeps in the system call while the others keep filling it) and is written to descriptor 1 in large pieces (at once on a terminal, flushed at the same places as before). Probe `for i in 0..5000000 { print(i) }` to `/dev/null`, wall min of 5: ms 400 ms to 136 ms; C `printf` loop 216 ms. Callgrind instructions 3330M to 1682M; output identical (md5) and the `| head` early close still exits cleanly.
