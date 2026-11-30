@@ -280,7 +280,12 @@ bool ms_promise_take(MsPromise id, const MsTypeDesc *desc, uint8_t *out) {
 void ms_promise_set_remote_wake(MsPromise id) {
   const ptrdiff_t row = promise_row_of(id);
   if (row >= 0) {
-    promise_table.hot.ptr[row].flags |= FLAG_REMOTE_WAKE;
+    Hot *const hot = &promise_table.hot.ptr[row];
+    const bool grouped_now = (hot->flags & (FLAG_GROUPED | FLAG_REMOTE_WAKE)) == FLAG_GROUPED;
+    hot->flags |= FLAG_REMOTE_WAKE;
+    if (grouped_now && hot->state == STATE_PENDING) {
+      ms_group_member_remote(id);
+    }
   }
 }
 

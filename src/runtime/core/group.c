@@ -10,6 +10,7 @@ typedef struct Group {
   size_t done_length;
   size_t done_capacity;
   size_t pending;   /* members that have not finished */
+  size_t elsewhere; /* of those, how many another thread or isolate may finish (their `Member.elsewhere`) */
   uint64_t token;   /* the waiter's token while it is parked in ms_group_next, or 0 */
   uint64_t interrupt; /* the token of the park of a watched inline run, or 0 */
   MsPromiseList members; /* the promises added, to detach them when the group is freed */
@@ -23,6 +24,7 @@ typedef struct Member {
   MsPromise id;
   uint32_t group;
   uint32_t tag;
+  bool elsewhere; /* counted in its group's `elsewhere` */
 } Member;
 
 MS_LIST_DEFINE(GroupList, group_list, Group)
@@ -144,6 +146,10 @@ static bool ms_group_add(int64_t group_id, MsPromise id, int64_t tag) {
   *member = (Member){.id = id, .group = (uint32_t)group_id, .tag = (uint32_t)tag};
   ms_promise_set_grouped(id, true);
   group->pending++;
+  if (ms_promise_completes_elsewhere(id)) {
+    member->elsewhere = true;
+    group->elsewhere++;
+  }
   return true;
 }
 
@@ -175,6 +181,10 @@ void ms_group_finished(MsPromise id, bool failed) {
   push_done(group, member->tag);
   member->group = 0;
   group->pending--;
+  if (member->elsewhere) {
+    member->elsewhere = false;
+    group->elsewhere--;
+  }
   if (failed) {
     group->failed = true;
     /* The waiter is parked inside a promise it runs inline: end that run, so the failure is reported without
@@ -192,14 +202,13 @@ void ms_group_finished(MsPromise id, bool failed) {
   }
 }
 
-/* Whether a member still pending may be finished by another thread or isolate. */
-static bool members_elsewhere(const Group *group) {
-  for (size_t i = 0; i < group->members.len; i++) {
-    if (ms_promise_completes_elsewhere(group->members.ptr[i])) {
-      return true;
-    }
+void ms_group_member_remote(MsPromise id) {
+  Member *const member = member_row(id);
+  if (member->id != id || member->group == 0 || member->elsewhere) {
+    return;
   }
-  return false;
+  member->elsewhere = true;
+  groups.items.ptr[member->group - 1].elsewhere++;
 }
 
 int64_t ms_group_next(int64_t group_id) {
@@ -215,7 +224,7 @@ int64_t ms_group_next(int64_t group_id) {
     if (group->pending == 0) {
       return -1;
     }
-    const uint64_t token = ms_token_new(members_elsewhere(group) ? MS_TOKEN_REMOTE : 0);
+    const uint64_t token = ms_token_new(group->elsewhere != 0 ? MS_TOKEN_REMOTE : 0);
     if (token == 0) {
       fail("promise: out of wait tokens");
       return 0;
@@ -250,6 +259,7 @@ void ms_group_free(int64_t group_id) {
     Member *const member = member_row(group->members.ptr[i]);
     if (member->id == group->members.ptr[i] && member->group == (uint32_t)group_id) {
       member->group = 0;
+      member->elsewhere = false;
       ms_promise_set_grouped(group->members.ptr[i], false);
     }
   }
@@ -257,6 +267,7 @@ void ms_group_free(int64_t group_id) {
   group->done_length = 0;
   group->done_head = 0;
   group->pending = 0;
+  group->elsewhere = 0;
   group->token = 0;
   group->interrupt = 0;
   group->failed = false;

@@ -36,6 +36,8 @@ int64_t ms_promise_run_watched(MsPromise id, int64_t group, const MsPromise *ids
 
 /* Called by the promise table when a member finished; `failed` when it ended without a value. */
 void ms_group_finished(MsPromise id, bool failed);
+/* A pending member of a group became one that another thread or isolate may finish (O(1): the group counts them). */
+void ms_group_member_remote(MsPromise id);
 /* Fills the park hooks into `hooks`. */
 void ms_group_hooks(MsSchedHooks *hooks) MS_NONNULL;
 /* Frees the tables of this thread. */
