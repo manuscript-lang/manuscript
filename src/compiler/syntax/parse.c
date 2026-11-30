@@ -79,7 +79,7 @@ MS_NODISCARD static bool import_statement(Parser *p, ImportList *imports) {
                                "with 'import Name, OtherName from \"./module.ms\"'"));
     return false;
   }
-  if (parse_kind(p) == MS_T_LBrace) {
+  if (parse_kind(p) == MS_T_LBrace || parse_kind(p) == MS_T_BlockOpen) {
     parse_fail(p, parse_peek(p),
                ms_span_of_text("imports take no braces; write 'import a, b from \"path.ms\"', or 'import (a, "
                                "b) from \"path.ms\"' to wrap across lines"));
