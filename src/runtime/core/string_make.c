@@ -101,11 +101,17 @@ void msrt_string_empty(MsString *out) {
 void msrt_string_clone(const MsString *s, MsString *out) {
   ms_stats_copy(1, ms_string_span(s).len);
   *out = ms_string_clone(s);
+  if (msrt_string_is_known_ascii(s)) {
+    msrt_string_mark_ascii(out);
+  }
 }
 
 /* `tagged` is the second word of an owned string or a view, never of an inline string. */
 void msrt_str_copy(const uint8_t *ptr, size_t tagged, MsString *out) {
   *out = ms_string_from_span(ms_span_of(ptr, tagged & MS_STRING_LENGTH_MASK));
+  if ((tagged & MS_STRING_ASCII_FLAG) != 0) {
+    msrt_string_mark_ascii(out);
+  }
 }
 
 void msrt_str_free(uint8_t *ptr) {
@@ -177,6 +183,7 @@ void msrt_string_concat(const MsString *a, const MsString *b, MsString *out) {
   if (concat_inline(a, b, out)) {
     return;
   }
+  const bool ascii = msrt_string_is_known_ascii(a) && msrt_string_is_known_ascii(b);
   if (ms_string_is_empty(b)) {
     *out = ms_string_clone(a);
   } else if (ms_string_is_empty(a)) {
@@ -184,6 +191,9 @@ void msrt_string_concat(const MsString *a, const MsString *b, MsString *out) {
   } else {
     const MsString *const parts[] = {a, b};
     *out = join_strings(parts, MS_COUNT_OF(parts));
+  }
+  if (ascii) {
+    msrt_string_mark_ascii(out);
   }
 }
 
@@ -303,8 +313,12 @@ void msrt_string_append(const MsString *a, const MsString *b, MsString *out) {
     msrt_string_concat(a, b, out);
     return;
   }
+  const bool ascii = msrt_string_is_known_ascii(a) && msrt_string_is_known_ascii(b);
   const MsSpan added = msrt_text(b);
   *out = msrt_string_append_parts(a, &added, 1);
+  if (ascii) {
+    msrt_string_mark_ascii(out);
+  }
 }
 
 /* ---- repeat and reverse ---- */
@@ -355,7 +369,14 @@ void msrt_string_repeat(const MsString *s, int64_t count, MsString *out) {
     return;
   }
   fill_repeated(destination, total, text);
-  *out = total <= MS_STRING_INLINE_MAX ? msrt_string_make(ms_span_of(small, total)) : result;
+  if (total <= MS_STRING_INLINE_MAX) {
+    *out = msrt_string_make(ms_span_of(small, total));
+  } else {
+    if (msrt_string_is_known_ascii(s)) {
+      msrt_string_mark_ascii(&result);
+    }
+    *out = result;
+  }
 }
 
 /* Writes the scalars of `text` into `destination` last first. A String is valid UTF-8, so a scalar is a lead
@@ -373,8 +394,15 @@ static void reverse_into(uint8_t *destination, MsSpan text) {
   }
 }
 
+static void reverse_ascii_into(uint8_t *destination, MsSpan text) {
+  for (size_t i = 0; i < text.len; i++) {
+    destination[i] = text.ptr[text.len - 1 - i];
+  }
+}
+
 void msrt_string_reverse(const MsString *a, MsString *out) {
   const MsSpan text = msrt_text(a);
+  const bool ascii = msrt_string_is_known_ascii(a);
   uint8_t small[MS_STRING_INLINE_MAX + 1];
   MsString result = ms_string_empty();
   uint8_t *destination = text.len <= MS_STRING_INLINE_MAX ? small : msrt_string_block_post(text.len, &result);
@@ -382,6 +410,17 @@ void msrt_string_reverse(const MsString *a, MsString *out) {
     *out = result;
     return;
   }
-  reverse_into(destination, text);
-  *out = text.len <= MS_STRING_INLINE_MAX ? msrt_string_make(ms_span_of(small, text.len)) : result;
+  if (ascii) {
+    reverse_ascii_into(destination, text);
+  } else {
+    reverse_into(destination, text);
+  }
+  if (text.len <= MS_STRING_INLINE_MAX) {
+    *out = msrt_string_make(ms_span_of(small, text.len));
+  } else {
+    if (ascii) {
+      msrt_string_mark_ascii(&result);
+    }
+    *out = result;
+  }
 }

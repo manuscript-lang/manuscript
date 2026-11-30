@@ -391,11 +391,15 @@ static bool normalize_text(MsSpan text, MsNormState *state) {
 static uint8_t normalize_to(const MsString *s, int64_t kind, size_t limit, MsString *out) {
   const MsSpan text = msrt_text(s);
   const MsNormForm form = form_of(kind);
-  if (ms_utf8_is_ascii(text.ptr, text.len) || is_normalized(text, &form)) {
+  const bool ascii = msrt_string_is_known_ascii(s) || ms_utf8_is_ascii(text.ptr, text.len);
+  if (ascii || is_normalized(text, &form)) {
     if (text.len > limit) {
       return MS_STATUS_LIMIT_EXCEEDED;
     }
     *out = ms_string_clone(s);
+    if (ascii) {
+      msrt_string_mark_ascii(out);
+    }
     return MS_STATUS_OK;
   }
   MsNormOut buffer = {.text = ms_strbuild_new(),

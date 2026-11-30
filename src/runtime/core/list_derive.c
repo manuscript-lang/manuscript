@@ -256,7 +256,9 @@ uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString
       return 1;
     }
   }
+  bool ascii = msrt_string_is_known_ascii(sep);
   for (size_t i = 0; i < v->len; i++) {
+    ascii = ascii && msrt_string_is_known_ascii(&items[i]);
     if (!ms_size_add(total, ms_string_length(&items[i]), &total) || total > MSRT_STRING_LIMIT) {
       msrt_string_limit_post();
       *out = ms_string_empty();
@@ -296,6 +298,8 @@ uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString
   }
   if (small) {
     result.tagged |= (uint64_t)total << MS_STRING_INLINE_SHIFT;
+  } else if (ascii) {
+    msrt_string_mark_ascii(&result);
   }
   *out = result;
   return 1;
