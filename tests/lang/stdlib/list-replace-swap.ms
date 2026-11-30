@@ -104,5 +104,12 @@ test "replace of a plain value faults on an index outside the list and leaves th
 	void expect_fault(() => void numbers.replace(-4, 9))?
 	expect_equal(numbers, [1, 2, 3])?
 }
+
+test "replace taken as a function value answers a plain record" {
+	var points = [Point(x: 1, y: 2), Point(x: 3, y: 4)]
+	swap_in := points.replace
+	expect_equal(swap_in(0, Point(x: 5, y: 6)), Point(x: 1, y: 2))?
+	expect_equal(points, [Point(x: 5, y: 6), Point(x: 3, y: 4)])?
+}
 // expect-exit: 0
-// expect-tests: passed=11 failed=0
+// expect-tests: passed=12 failed=0
