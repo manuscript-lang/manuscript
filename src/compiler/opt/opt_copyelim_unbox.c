@@ -168,9 +168,9 @@ static bool cpe_hoistable_loads(const MirBlockData *b, const CpeBlockUses *idx, 
 
 /* Rebuilds the block with the hoisted loads where the original `alt.get` was and the drop gone:
  * the unbox frees the block. */
-static void cpe_hoist_rebuild(MirModule *m, MirBlockData *b, uint32_t gi, uint32_t di,
+static void cpe_hoist_rebuild(MsArena *arena, MirBlockData *b, uint32_t gi, uint32_t di,
               const CpeDead *hoist) {
-  MirInst *out = MS_ARENA_NEW_ARRAY(&m->arena, MirInst, (size_t)b->insts.len + 1);
+  MirInst *out = MS_ARENA_NEW_ARRAY(arena, MirInst, (size_t)b->insts.len + 1);
   uint32_t n = 0;
   for (uint32_t k = 0; k < b->insts.len; k++) {
     bool hoisted = false;
@@ -226,7 +226,7 @@ bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f) {
         b->insts.ptr[ci].op = MOP_AltUnbox;
         b->insts.ptr[ci].imm = get->imm;
         cpe_set_single_arg(m, &b->insts.ptr[ci], v);
-        cpe_hoist_rebuild(m, b, gi, di, &hoist);
+        cpe_hoist_rebuild(arena, b, gi, di, &hoist);
         changed = true;
         again = true;
       }

@@ -7,56 +7,63 @@
 
 typedef struct Scan {
   const MsFacts *facts;
-  MsNode param; /* the declaration of the parameter: a closure's own parameter may share its position */
-  bool found;
+  MsNode param_nodes[64]; /* declaration node of each parameter position */
+  uint32_t count;
+  uint64_t closed_eligible; /* non-open eligible parameter bits */
+  uint64_t open_eligible;   /* generic/container-of-generic eligible parameter bits */
+  uint64_t found;
 } Scan;
 
-static bool names_param(const Scan *scan, const MsExpr *expr) {
+static uint64_t param_bit(const Scan *scan, const MsExpr *expr) {
   const MsRef *ref = expr != NULL && expr->kind == MS_E_NAME ? ms_facts_ref(scan->facts, expr->id) : NULL;
-  return ref != NULL && ref->kind == MS_REF_PARAM && ref->decl.node == scan->param;
+  if (ref == NULL || ref->kind != MS_REF_PARAM) {
+    return 0;
+  }
+  for (uint32_t index = 0; index < scan->count; index++) {
+    if (scan->param_nodes[index] == ref->decl.node) {
+      return UINT64_C(1) << index;
+    }
+  }
+  return 0;
 }
 
-/* The parameter at the root of a field path: `param`, `param.a`, `param.a.b`. */
-static bool roots_at_param(const Scan *scan, const MsExpr *expr) {
+/* The parameter bit at the root of a field path: `param`, `param.a`, `param.a.b`. */
+static uint64_t roots_at_param(const Scan *scan, const MsExpr *expr) {
   while (expr != NULL && expr->kind == MS_E_MEMBER) {
     expr = expr->u.member.left;
   }
-  return names_param(scan, expr);
-}
-
-static void scan_payload(void *ctx, const MsExpr *expr);
-
-static void scan_expr(void *ctx, const MsExpr *expr) {
-  Scan *scan = ctx;
-  scan->found |= names_param(scan, expr) && ms_facts_use(scan->facts, expr->id) == MS_USE_MOVE;
-  /* A field of the parameter handed to a consumer that takes it leaves the parameter: the caller's argument moves in. */
-  scan->found |= expr->kind == MS_E_MEMBER && ms_facts_use(scan->facts, expr->id) == MS_USE_MOVE && roots_at_param(scan, expr->u.member.left);
-  scan_payload(ctx, expr);
+  return param_bit(scan, expr);
 }
 
 /* `param.get()` or `param or d` handed on (the expression carries the move): the payload leaves the parameter. */
-static void scan_payload(void *ctx, const MsExpr *expr) {
-  Scan *scan = ctx;
+static void scan_payload(Scan *scan, const MsExpr *expr) {
+  const uint64_t all = scan->closed_eligible | scan->open_eligible;
   if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR && ms_facts_use(scan->facts, expr->id) == MS_USE_MOVE) {
-    scan->found |= names_param(scan, expr->u.bin.left);
+    scan->found |= param_bit(scan, expr->u.bin.left) & all;
   }
   if (expr->kind == MS_E_CALL && ms_facts_use(scan->facts, expr->id) == MS_USE_MOVE &&
       expr->u.call.callee->kind == MS_E_MEMBER) {
-    scan->found |= names_param(scan, expr->u.call.callee->u.member.left);
+    scan->found |= param_bit(scan, expr->u.call.callee->u.member.left) & all;
   }
 }
 
-/* A generic parameter a constructor stores (`ok(value)`) is handed on: its type may be a resource. */
-static void scan_stored(void *ctx, const MsExpr *expr) {
+static void scan_expr(void *ctx, const MsExpr *expr) {
   Scan *scan = ctx;
-  scan_payload(ctx, expr);
-  if (expr->kind != MS_E_CALL) {
-    return;
+  scan_payload(scan, expr);
+  if (scan->closed_eligible != 0 && ms_facts_use(scan->facts, expr->id) == MS_USE_MOVE) {
+    scan->found |= param_bit(scan, expr) & scan->closed_eligible;
+    /* A field of the parameter handed to a consumer that takes it leaves the parameter: the caller's argument moves in. */
+    if (expr->kind == MS_E_MEMBER) {
+      scan->found |= roots_at_param(scan, expr->u.member.left) & scan->closed_eligible;
+    }
   }
-  const MsRef *callee = ms_facts_ref(scan->facts, expr->u.call.callee->id);
-  for (uint32_t index = 0; callee != NULL && (callee->kind == MS_REF_TYPE || callee->kind == MS_REF_CASE) &&
-                           index < expr->u.call.args.len; index++) {
-    scan->found |= names_param(scan, expr->u.call.args.ptr[index].value);
+  /* A generic parameter a constructor stores (`ok(value)`) is handed on: its type may be a resource. */
+  if (scan->open_eligible != 0 && expr->kind == MS_E_CALL) {
+    const MsRef *callee = ms_facts_ref(scan->facts, expr->u.call.callee->id);
+    for (uint32_t index = 0; callee != NULL && (callee->kind == MS_REF_TYPE || callee->kind == MS_REF_CASE) &&
+                             index < expr->u.call.args.len; index++) {
+      scan->found |= param_bit(scan, expr->u.call.args.ptr[index].value) & scan->open_eligible;
+    }
   }
 }
 
@@ -64,13 +71,14 @@ static void scan_stored(void *ctx, const MsExpr *expr) {
 static void scan_stmt(void *ctx, const MsStmt *stmt) {
   Scan *scan = ctx;
   const MsExpr *value = stmt->kind == MS_S_BIND ? stmt->u.bind.value : stmt->kind == MS_S_ASSIGN ? stmt->u.assign.value : NULL;
-  scan->found |= names_param(scan, value);
+  scan->found |= param_bit(scan, value) & scan->closed_eligible;
 }
 
 static uint64_t mask_of(MsCheckProgram *program, const MsFacts *facts, MsParams params, MsStmts body) {
-  uint64_t mask = 0;
-  for (uint32_t index = 0; index < params.len && index < 64; index++) {
+  Scan scan = {.facts = facts, .count = params.len < 64 ? params.len : 64};
+  for (uint32_t index = 0; index < scan.count; index++) {
     const MsParam *param = params.ptr[index];
+    scan.param_nodes[index] = param->id;
     const MsRef *ref = ms_facts_ref(facts, param->id);
     const MsTy ty = ms_facts_type(facts, param->id);
     if (param->moving || ref == NULL || ref->kind != MS_REF_PARAM || ty == MS_TY_NONE ||
@@ -78,15 +86,21 @@ static uint64_t mask_of(MsCheckProgram *program, const MsFacts *facts, MsParams 
          !ms_ty_has_variable(&program->types, ty) && !ms_check_holds_resource(program, ty))) {
       continue;
     }
-    Scan scan = {facts, param->id, false};
     const bool generic = ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE;
     /* A container of a generic payload (`T?`) is judged as a generic parameter is: by what stores or extracts it. */
     const bool open = generic || (ms_ty_has_variable(&program->types, ty) && !ms_check_holds_resource(program, ty));
-    const MsVisitor visitor = {.ctx = &scan, .stmt = open ? NULL : scan_stmt, .expr = open ? scan_stored : scan_expr};
-    ms_walk_callable(&visitor, params, body);
-    mask |= scan.found ? UINT64_C(1) << index : 0;
+    if (open) {
+      scan.open_eligible |= UINT64_C(1) << index;
+    } else {
+      scan.closed_eligible |= UINT64_C(1) << index;
+    }
   }
-  return mask;
+  if (scan.closed_eligible == 0 && scan.open_eligible == 0) {
+    return 0;
+  }
+  const MsVisitor visitor = {.ctx = &scan, .stmt = scan.closed_eligible != 0 ? scan_stmt : NULL, .expr = scan_expr};
+  ms_walk_callable(&visitor, params, body);
+  return scan.found;
 }
 
 static bool set(MsFacts *facts, MsNode node, uint64_t mask) {

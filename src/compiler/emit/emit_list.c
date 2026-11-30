@@ -2,9 +2,6 @@
  * runtime uses. Dropping an old element is the job of lowering, which runs first. */
 #include "compiler/emit/emit_cx.h"
 
-static MirTy value_type(const EmitCx *cx, MirValue value) {
-  return cx->func->values.ptr[value];
-}
 
 /* The element type of the list or bytes value `list_type`. */
 static MirTy list_elem(const EmitCx *cx, MirTy list_type) {
@@ -53,7 +50,7 @@ static void copy_list(EmitCx *cx, const MirInst *inst, MirValue from) {
 
 /* Writes `element` at `base`, an element address of `list`, tagged with the alias class of its elements. */
 static void store_element(EmitCx *cx, MirValue list, MirValue element, const char *base) {
-  cx->tbaa = elem_tbaa(cx, list_elem(cx, value_type(cx, list)));
+  cx->tbaa = elem_tbaa(cx, list_elem(cx, emit_value_type(cx, list)));
   emit_store_value(cx, element, base);
   cx->tbaa = NULL;
 }
@@ -159,7 +156,7 @@ static void element_address(EmitCx *cx, const MirInst *inst, MirTy elem, char *o
 
 static void list_read(EmitCx *cx, const MirInst *inst) {
   char at[24];
-  MirTy elem = list_elem(cx, value_type(cx, inst->args[0]));
+  MirTy elem = list_elem(cx, emit_value_type(cx, inst->args[0]));
   element_address(cx, inst, elem, at, sizeof at);
   if (inst->op == MOP_ListAddrU) {
     ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %s to i64\n", inst->res, at);
@@ -174,17 +171,17 @@ bool emit_list_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *h
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_ListNew:
-    list_new(cx, inst, mir_list_elem_size(cx->layouts, value_type(cx, inst->res)), site);
+    list_new(cx, inst, mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->res)), site);
     return true;
   case MOP_ListLit:
-    list_lit(cx, inst, mir_list_elem_size(cx->layouts, value_type(cx, inst->res)));
+    list_lit(cx, inst, mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->res)));
     return true;
   case MOP_ListSetU:
   case MOP_ListFillU:
   case MOP_ListPushU:
   case MOP_ListDropLast:
   case MOP_ListGrow:
-    list_write(cx, inst, mir_list_elem_size(cx->layouts, value_type(cx, inst->args[0])));
+    list_write(cx, inst, mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->args[0])));
     return true;
   case MOP_ListGetU:
   case MOP_ListTake:
