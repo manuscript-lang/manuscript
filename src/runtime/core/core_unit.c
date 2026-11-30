@@ -4,6 +4,7 @@
 
 #include "abi/layout.h"
 #include "runtime/core/frames.h"
+#include "runtime/core/isolate.h"
 #include "runtime/core/queue.h"
 #include "runtime/core/record.h"
 #include "runtime/core/release.h"
@@ -102,6 +103,68 @@ static void test_queue(void) {
 }
 
 /* Two functions given out of address order, as a linker may leave them; a line range and a name blob. */
+/* An isolate about to sleep asks whether a push it missed is waiting: the entry is new, no look dated it, and the old
+ * test (dating it first, then asking if it is older than the beat) answered no, so the sleep had no end. */
+static void test_queue_due(void) {
+  int a;
+  uint64_t sequence = 0;
+  uint64_t id = 0;
+  void *work = NULL;
+  CHECK(!ms_queue_due(2, 100, 20));
+  CHECK(ms_queue_push(2, 7, &a, false, &sequence));
+  CHECK(ms_queue_due(2, 100, 20)); /* unseen */
+  CHECK(ms_queue_due(2, 100, 20)); /* asking dates nothing */
+  CHECK(ms_queue_oldest(2, 100) == 100);
+  CHECK(!ms_queue_due(2, 110, 20)); /* seen 10 ago, the beat is 20: its look has a wait to sleep for */
+  CHECK(ms_queue_due(2, 120, 20));
+  CHECK(ms_queue_remove(2, 7, sequence) && !ms_queue_due(2, 500, 20));
+  CHECK(!ms_queue_steal(2, 0, -1, &id, &work));
+  ms_queue_release(2, NULL);
+}
+
+/* A wake for new work goes to a deep sleeper, not to a lower-numbered isolate that is already looking. Isolate
+ * threads register in order, sleep, and the main thread wakes one. */
+static atomic_int woken_isolate;
+static atomic_int parked_count;
+static atomic_bool wake_release;
+static void note_wake(void *argument) { atomic_store(&woken_isolate, (int)(intptr_t)argument + 1); }
+
+static void sleeper(void *looks) {
+  const uint32_t index = ms_isolate_register(note_wake, (void *)(intptr_t)atomic_load(&parked_count));
+  if (looks != NULL) {
+    ms_isolate_look_begin();
+  }
+  CHECK(ms_isolate_idle_enter());
+  atomic_fetch_add(&parked_count, 1);
+  while (!atomic_load(&wake_release)) {
+    ms_sys_yield();
+  }
+  if (looks != NULL) {
+    ms_isolate_look_end();
+  }
+  ms_isolate_idle_leave();
+  (void)index;
+}
+
+static void test_wake_skips_looker(void) {
+  MsSysThread *const looker = ms_sys_thread_spawn(0, sleeper, &woken_isolate);
+  while (atomic_load(&parked_count) < 1) {
+    ms_sys_yield();
+  }
+  MsSysThread *const deep = ms_sys_thread_spawn(0, sleeper, NULL);
+  while (atomic_load(&parked_count) < 2) {
+    ms_sys_yield();
+  }
+  CHECK(looker != NULL && deep != NULL);
+  CHECK(ms_isolate_wake_one(MS_NO_ISOLATE));
+  CHECK(atomic_load(&woken_isolate) == 2); /* the second isolate, though the first has the lower bit */
+  CHECK(ms_isolate_wake_one(MS_NO_ISOLATE)); /* only the looker left: it is woken rather than nobody */
+  CHECK(atomic_load(&woken_isolate) == 1);
+  atomic_store(&wake_release, true);
+  ms_sys_thread_join(looker);
+  ms_sys_thread_join(deep);
+}
+
 static void test_frames(void) {
   static const uint8_t strings[] = "\0a.ms\0first\0second";
   const MsFuncEntry funcs[] = {{.address = 0x2000, .size = 0x100, .name_offset = 12, .file_offset = 1, .line = 20},
@@ -237,7 +300,9 @@ static void test_queue_race(void) {
 int main(void) {
   test_timers();
   test_queue();
+  test_queue_due();
   test_queue_race();
+  test_wake_skips_looker();
   test_frames();
   test_frames_set();
   test_record();
