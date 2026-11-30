@@ -168,7 +168,7 @@ static void signature_lines(MsArena *arena, const MsFactModel *model, const MsFa
     const MsSlot *s = &f->slots.ptr[i];
     ms_strbuild_append_text(&params, first ? "" : ", ");
     ms_strbuild_append_text(&params, s->var ? "var " : "");
-    ms_strbuild_append(&params, ms_message_format(arena, "%S: %S", s->name, s->ty));
+    ms_strbuild_append(&params, ms_message_format(arena, "%S %S", s->name, s->ty));
     first = false;
   }
   for (int64_t i = 0; i < level; i++) {
@@ -223,7 +223,7 @@ static void ascii_ownership(MsArena *arena, const MsFactModel *model, MsSpan ent
     signature_lines(arena, model, roots.ptr[i], 0, depth, &path, &lines, out);
   }
   if (lines == 0) {
-    ms_strbuild_append_text(out, "none\n");
+    ms_strbuild_append_text(out, "none: no function takes a var parameter or closes a resource; --entity <name> shows one function\n");
   }
 }
 

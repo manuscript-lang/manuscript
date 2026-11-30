@@ -62,14 +62,10 @@ uint8_t ms_serve_fill(MsServeConn *conn, int64_t deadline, MsString *err) {
   if (conn->eof) {
     return MS_STATUS_NONE;
   }
-  MsBytes chunk = {0};
-  const uint8_t status = conn->io.read(conn->io.context, ms_serve_left(deadline), &chunk, err);
-  if (status == MS_STATUS_OK) {
-    __builtin_memcpy(ms_list_extend(&conn->in, 1, chunk.len), chunk.ptr, chunk.len);
-  } else if (status == MS_STATUS_NONE) {
+  const uint8_t status = conn->io.read(conn->io.context, ms_serve_left(deadline), &conn->in, err);
+  if (status == MS_STATUS_NONE) {
     conn->eof = true;
   }
-  ms_bytes_free(&chunk);
   return status;
 }
 
@@ -258,6 +254,7 @@ typedef struct Request {
   MsServeShared *shared;
   MsExchange *exchange;
   MsHandlerEnd end;
+  bool done; /* the request task has ended */
 } Request;
 
 static void request_body(void *arg) {
@@ -288,7 +285,7 @@ static void request_task(void *arg) {
   MsExchange *exchange = request->exchange;
   exchange->failure = ms_serve_call_handler(request->shared, exchange);
   ms_exchange_release(exchange);
-  ms_free(request);
+  request->done = true;
 }
 
 typedef struct Watch {
@@ -311,23 +308,26 @@ static void watch_peer(void *arg) {
 
 /* 0: the handler returned; 1: it returned an error; 2: it faulted; 3: it ran out of time or was stopped. */
 static int run_handler(MsServeShared *shared, MsExchange *exchange, bool watching) {
-  Request *request = ms_alloc_zeroed(sizeof *request);
-  request->shared = shared;
-  request->exchange = exchange;
+  /* This task joins the request task on every way out, so the record lives on its stack. */
+  Request request = {.shared = shared, .exchange = exchange};
   ms_exchange_retain(exchange);
   MsTaskStatus spawned = MS_TASK_OK;
   /* First in line: the request runs before the other ready connections are read, so a handler that computes
    * leaves them unread, where another thread can take them. */
-  const MsTaskHandle task = ms_task_spawn(request_task, request, MS_SPAWN_FRONT, 0, &spawned);
+  const MsTaskHandle task = ms_task_spawn(request_task, &request, MS_SPAWN_FRONT, 0, &spawned);
   if (task == 0) {
     ms_exchange_release(exchange);
-    ms_free(request);
     return 2;
   }
   Watch watch = {exchange->conn, task};
   MsTaskHandle watcher = 0;
   if (watching && !exchange->conn->eof) {
-    watcher = ms_task_spawn(watch_peer, &watch, 0, 0, &spawned);
+    /* Most handlers finish without waiting, and a peer can only be seen leaving while one waits: the handler runs
+     * first, and the watcher starts only when it is still running. */
+    ms_task_yield();
+    if (!request.done) {
+      watcher = ms_task_spawn(watch_peer, &watch, 0, 0, &spawned);
+    }
   }
   uint8_t outcome = 0;
   MsFaultText message = {0};

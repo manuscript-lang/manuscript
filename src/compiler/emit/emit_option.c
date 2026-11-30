@@ -46,6 +46,9 @@ void emit_alt_payload_run(EmitCx *cx, const MirInst *inst, uint32_t *first, uint
 }
 
 static void alt_inline(EmitCx *cx, const MirInst *inst, const MirAltFields *fields) {
+  if (emit_wide_alt_inline(cx, inst, fields)) {
+    return;
+  }
   uint32_t case_index = inst->imm.b;
   MsSpan leaves = emit_value_leaves(cx, inst->res);
   ms_strbuild_printf(cx->out, "  %%v%u = add i64 %u, 0\n", inst->res, case_index);
@@ -224,6 +227,9 @@ static void alt_plain(EmitCx *cx, const MirInst *inst) {
 
 /* `opt.none`: absent is all zero, except that a string's second word keeps the static tag. */
 static void opt_none(EmitCx *cx, const MirInst *inst) {
+  if (emit_wide_opt_none(cx, inst->res)) {
+    return;
+  }
   MsSpan leaves = emit_value_leaves(cx, inst->res);
   if (mir_is_str_like(cx->layouts, value_type(cx, inst->res))) {
     ms_strbuild_printf(cx->out, "  %%v%u = add i64 0, 0\n  %%v%u.1 = add i64 %lld, 0\n", inst->res, inst->res,

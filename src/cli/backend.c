@@ -2,13 +2,22 @@
  * module. */
 #include "cli/backend.h"
 
-
+#include "base/env.h"
 #include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/emit_cl/cranelift_inproc.h"
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir_pipeline.h"
+#include "compiler/mir/mir_print.h"
 #include "compiler/opt/opt.h"
+
+static bool lower_module(MsCheckProgram *program, uint32_t entry_module, bool tests, bool bench, MirModule *module,
+                         MsStrBuild *why) {
+  if (tests) {
+    return bench ? ms_lower_benches(program, module, why) : ms_lower_tests(program, module, why);
+  }
+  return ms_lower_program(program, entry_module, module, why);
+}
 
 /* The passes from lowered MIR to a finished module; `glue` and `data` are the caller's to free. */
 static bool run_passes(MirModule *module, const BackendOptions *options, MirGlue *glue, MirData *data,
@@ -31,9 +40,9 @@ static bool run_passes(MirModule *module, const BackendOptions *options, MirGlue
 static bool emit_program(MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
                          const BackendOptions *options, MsStrBuild *ir, uint32_t *units, MsStrBuild *why) {
   if (kept != NULL) {
-    emit_table_info(&kept->arena, module, &kept->tables);
+    mir_table_info(&kept->arena, module, &kept->tables);
   }
-  emit_name_symbols(module);
+  mir_name_symbols(module);
   if (options->cranelift.len != 0 && kept != NULL && !kept->native) {
     /* Cranelift writes the whole object; a program it cannot lower is an error, never an LLVM build. */
     kept->object = ms_strbuild_new();
@@ -83,12 +92,7 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
                     BackendProgram *kept, MsStrBuild *ir, uint32_t *units, MsStrBuild *why) {
   MirGlue glue = {0};
   MirData data = {0};
-  bool ok = false;
-  if (options->tests) {
-    ok = options->bench ? ms_lower_benches(program, module, why) : ms_lower_tests(program, module, why);
-  } else {
-    ok = ms_lower_program(program, entry_module, module, why);
-  }
+  bool ok = lower_module(program, entry_module, options->tests, options->bench, module, why);
   if (!ok) {
     /* A lowering failure is a program error, unless the lowerer labelled it internal. */
     const MsSpan text = ms_strbuild_span(why);
@@ -100,6 +104,29 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
   ok = ok && compile_stages(module, options, &glue, &data, kept, ir, units, why);
   mir_data_free(&data);
   mir_glue_free(&glue);
+  return ok;
+}
+
+bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimize, bool tests, MsStrBuild *out,
+                    MsStrBuild *why) {
+  MirModule module;
+  mir_module_init(&module);
+  bool ok = lower_module(program, entry_module, tests, false, &module, why);
+  MsString raw = ms_string_empty();
+  if (ok && ms_env_get("MS_EMIT_RAW", &raw) && ms_string_span(&raw).len != 0) {
+    mir_print_module(&module, out); /* what lowering made, before elaboration: its scope markers and unwind exits */
+    ms_string_release(&raw);
+    mir_module_free(&module);
+    return true;
+  }
+  ms_string_release(&raw);
+  const MirPipelineOptions pipeline = {.verify = true, .checks = true};
+  ok = ok && mir_pipeline_prepare(&module, &pipeline, why);
+  ok = ok && (!optimize || mir_optimize(&module, false, true, why));
+  if (ok) {
+    mir_print_module(&module, out);
+  }
+  mir_module_free(&module);
   return ok;
 }
 
@@ -119,7 +146,7 @@ bool ms_backend_compile(MsCheckProgram *program, uint32_t entry_module, const Ba
                         MsStrBuild *ir, uint32_t *units, BackendProgram *out, MsStrBuild *why) {
   mir_module_init(&out->module);
   out->arena = ms_arena_new();
-  out->tables = (EmitTableInfo){0};
+  out->tables = (MirTableInfo){0};
   out->object = ms_strbuild_new();
   out->native = false;
   *units = 1;

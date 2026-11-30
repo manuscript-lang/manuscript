@@ -43,7 +43,11 @@ bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
       /* A part taken out of its record closes where this scope ends, like a plain binding. */
       return fn_bind_closing_in(fn, fn_scope(fn), ref->local, checked, value, false);
     }
-    mir_b_def_var(&fn->b, fn_local(fn, ref->local, mir_b_ty(&fn->b, value)), value);
+    const MirTy ty = mir_b_ty(&fn->b, value);
+    if (!part_owned && fn->local_owns != NULL && ref->local < fn->nvars && mir_needs_drop(module, ty)) {
+      fn->local_owns[ref->local] = 2;
+    }
+    mir_b_def_var(&fn->b, fn_local(fn, ref->local, ty), value);
     return !fn->failed;
   }
   const MirTyData *data = mir_ty_data(module, mir_b_ty(&fn->b, value));
@@ -104,8 +108,8 @@ bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
         part = fn_emit(fn, MOP_MoveOut, &part, 1, (MirImm){0}, def->fields[found].ty);
       }
       taken |= found < 32 ? UINT32_C(1) << found : 0;
-      if (owner != NULL) { /* a `var` record keeps what is left and releases it where its scope ends */
-        fn_scope_var_moved(fn, *owner, found, checked_record);
+      if (owner != NULL && !fn_scope_var_moved(fn, *owner, found, checked_record)) {
+        owner = NULL; /* only a `var` record keeps what is left to its scope's end; any other owner releases it here */
       }
     }
     if (!fn_bind_parts(fn, field->pattern, part, false, NULL, reassignable, takes, MS_TY_NONE)) {

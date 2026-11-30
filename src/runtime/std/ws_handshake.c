@@ -19,7 +19,7 @@ static void ms_ws_accept_key(MsSpan challenge, MsStrBuild *out) {
   MsBytes digest = {0};
   msstd_crypto_digest(1, &input, &digest); /* SHA-1 */
   MsString text = ms_string_empty();
-  msstd_encoding_base64_encode(&digest, 0, &text);
+  msstd_encoding_base64_encode(&digest, 0, 1, &text);
   ms_strbuild_append_string(out, &text);
   ms_string_release(&text);
   ms_bytes_free(&digest);
@@ -36,7 +36,7 @@ bool ms_ws_generate_key(MsStrBuild *out) {
     __builtin_memcpy(bytes, random.ptr, 16);
     MsBytes raw = ms_bytes_from_span(ms_span_of(bytes, 16));
     MsString text = ms_string_empty();
-    msstd_encoding_base64_encode(&raw, 0, &text);
+    msstd_encoding_base64_encode(&raw, 0, 1, &text);
     ms_strbuild_append_string(out, &text);
     ms_string_release(&text);
     ms_bytes_free(&raw);

@@ -95,7 +95,6 @@ static void declare_faults(const EmitCx *cx) {
   } posts[] = {
       {"msrt_post_int_overflow", ""}, {"msrt_post_int_range", ""},          {"msrt_post_div_zero", ""},
       {"msrt_post_rem_zero", ""},     {"msrt_post_div_overflow", "i64, i64"}, {"msrt_post_index", "i64, i64"},
-      {"msrt_post_unwrap_none", ""},
   };
   for (size_t index = 0; index < MS_COUNT_OF(posts); index++) {
     if (extern_named(cx, posts[index].name) != MIR_NONE) {

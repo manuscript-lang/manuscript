@@ -10,25 +10,9 @@
 #include "cli/invocation.h"
 #include "cli/review_command.h"
 #include "tooling/html.h"
-#include "tooling/inspect.h"
 #include "tooling/views.h"
 
 enum { STATUS_FAILED = 1, EXIT_USAGE = 2 };
-
-static int call_graph(MsArena *arena, const MsCheckedInput *checked, const MsInvocation *invocation) {
-  MsInspection inspection = {0};
-  ms_inspect_collect(arena, &checked->program, false, &inspection);
-  MsStrBuild text = ms_strbuild_new();
-  if (ms_span_is_text(invocation->format, "mermaid")) {
-    ms_diagram_mermaid(&inspection, arena, &text);
-  } else {
-    ms_diagram_ascii(&inspection, arena, &text);
-  }
-  const int status = ms_cli_write_output(invocation->output, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
-  ms_inspection_free(&inspection);
-  return status;
-}
 
 /* The text of a view: the `--json` document, Mermaid, or the view's own or the generic outline. */
 static void render_view(MsArena *arena, const MsFactModel *model, const MsInvocation *invocation, MsSpan view,
@@ -48,8 +32,18 @@ static void render_view(MsArena *arena, const MsFactModel *model, const MsInvoca
     if (generic || !ms_view_mermaid_custom(arena, model, view, invocation->entity, depth, text)) {
       ms_view_mermaid(tree, text);
     }
-  } else if (generic || !ms_view_ascii_custom(arena, model, view, invocation->entity, depth, text)) {
-    ms_view_ascii(tree, text);
+  } else {
+    /* The first line names the view and says what it shows. */
+    const char *guide = ms_view_guide(view);
+    MsViewNode head = *tree;
+    head.label = guide == NULL ? tree->label : ms_message_format(arena, "%S: %s", tree->label, guide);
+    MsStrBuild body = ms_strbuild_new();
+    if (!generic && ms_view_ascii_custom(arena, model, view, invocation->entity, depth, &body)) {
+      ms_strbuild_append(text, ms_message_format(arena, "%S\n%S", head.label, ms_strbuild_span(&body)));
+    } else {
+      ms_view_ascii(&head, text);
+    }
+    ms_strbuild_free(&body);
   }
 }
 
@@ -58,8 +52,8 @@ static int html_command(MsArena *arena, MsCheckedInput *checked, const MsInvocat
   MsFindings findings = {0};
   bool has_changes = false;
   MsCheckedInput base = {0};
+  MsDiffInput input = {0};
   if (invocation->diff.len > 0) {
-    MsDiffInput input = {0};
     MsFactModel base_facts = {0};
     const int status = ms_review_diff_inputs(arena, checked, invocation, &input, &base_facts, &base);
     if (status != 0) {
@@ -72,7 +66,7 @@ static int html_command(MsArena *arena, MsCheckedInput *checked, const MsInvocat
   MsStrBuild text = ms_strbuild_new();
   const MsOccurrences index = ms_occurrence_index(arena, &checked->program);
   const MsTypeHints hints = ms_occurrence_type_hints(arena, &checked->program, &index);
-  ms_html_page(arena, model, has_changes ? &findings : NULL, &hints, &text);
+  ms_html_page(arena, model, has_changes ? &findings : NULL, has_changes ? &input.touched : NULL, &hints, &text);
   const int status = ms_cli_write_output(invocation->output, ms_strbuild_span(&text));
   ms_strbuild_free(&text);
   ms_checked_input_free(&base);
@@ -111,14 +105,6 @@ static int view_command(MsArena *arena, MsCheckedInput *checked, const MsInvocat
   return status;
 }
 
-static int diagram(MsArena *arena, MsCheckedInput *checked, const MsInvocation *invocation) {
-  if (invocation->json || invocation->view.len > 0 || invocation->entity.len > 0 ||
-      ms_span_is_text(invocation->format, "html")) {
-    return view_command(arena, checked, invocation);
-  }
-  return call_graph(arena, checked, invocation);
-}
-
 int ms_diagram_command(int argc, char **argv) {
   MsArena arena = ms_arena_new();
   MsInvocation invocation = {0};
@@ -126,7 +112,7 @@ int ms_diagram_command(int argc, char **argv) {
   if (status == 0) {
     MsCheckedInput checked = {0};
     if (ms_checked_input_load(&arena, &checked, invocation.filename, MS_INPUT_ANALYSIS)) {
-      status = diagram(&arena, &checked, &invocation);
+      status = view_command(&arena, &checked, &invocation);
     } else {
       status = invocation.json ? ms_checked_input_report_json(&checked) : ms_checked_input_report(&checked);
     }

@@ -4,6 +4,7 @@
  * one MIR instruction are written out here: copying a string is `clone`, and joining two strings is the concat
  * function with its result fresh. */
 #include "compiler/lower/lower_fn.h"
+#include "compiler/own/entry.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/natives/native_sigs.h"
 #include "compiler/mir/mir_analysis.h"
@@ -448,31 +449,7 @@ bool fn_list_element_addr(LowerFn *fn, const MsExpr *place, MirValue *addr) {
  * lies where the owner holds it. `*ty` is the element's type. False when `place` is not such an index of a changeable place. */
 /* The container and key of an entry read written as an index (`m[k]`), as `m.get(k).get()`, or as `xs.get(i)`. */
 bool fn_entry_read_parts(LowerFn *fn, const MsExpr *place, MsExpr **container, MsExpr **key) {
-  if (ms_expr_index(place, container, key)) {
-    return true;
-  }
-  const MsExpr *read = place;
-  if (read->kind == MS_E_BINARY && read->op == MS_B_OR && fn_call_never(fn, read->u.bin.right)) {
-    read = read->u.bin.left; /* `m.get(k) or panic(..)` reads the entry `m.get(k)` names, or does not return */
-    if (read->kind != MS_E_CALL || ms_own_native_get(fn->cx->program, fn->facts, read) != MS_NATIVE_GET_MAP) {
-      return false;
-    }
-    *container = read->u.call.callee->u.member.left;
-    *key = read->u.call.args.ptr[0].value;
-    return true;
-  }
-  if (read->kind == MS_E_CALL && read->u.call.args.len == 0 && read->u.call.callee->kind == MS_E_MEMBER &&
-      read->u.call.callee->u.member.left->kind == MS_E_CALL &&
-      ms_own_native_get(fn->cx->program, fn->facts, read) == MS_NATIVE_GET_PAYLOAD) {
-    read = read->u.call.callee->u.member.left; /* `m.get(k).get()` reads the entry `m.get(k)` names */
-  }
-  const MsNativeGet get = read->kind == MS_E_CALL ? ms_own_native_get(fn->cx->program, fn->facts, read) : MS_NATIVE_GET_NONE;
-  if (get != MS_NATIVE_GET_MAP && !(get == MS_NATIVE_GET_LIST && read == place)) {
-    return false;
-  }
-  *container = read->u.call.callee->u.member.left;
-  *key = read->u.call.args.ptr[0].value;
-  return true;
+  return ms_own_entry_read_parts(fn->cx->program, fn->facts, place, container, key);
 }
 
 bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *ty) {
@@ -666,9 +643,6 @@ static MirValue bound_native(LowerFn *fn, const MsExpr *callee, const MsCall *ca
     const MirValue result = mir_b_call(&fn->b, method, args, call->arg_count);
     fn_own_result(fn, result);
     return result;
-  }
-  if (call->arg_count == 2 && ret == MIR_BOOL && ms_span_is_text(operation, "equals")) { /* structural equality */
-    return fn_compare_values(fn, MS_B_EQ, args[0], args[1]);
   }
   const MirValue structural = fn_value_operation(fn, operation, args, call->arg_count, ret);
   if (structural != MIR_NONE) {

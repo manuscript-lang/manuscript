@@ -7,6 +7,8 @@ const char PARSE_HIDDEN_ITEM[] = "for item";
 static const char IS_HINT[] = "; there is no 'is' operator: write '==' to compare values, or 'match value { ... }' "
                               "to test which alternative a "
                               "value is";
+/* After a postfix `?`, a value means the writer meant a conditional. */
+static const char TERNARY_HINT[] = "; there is no 'c ? a : b': a postfix '?' passes an error or null on; choose with if c { a } else { b }";
 
 /* ---- failure ---- */
 
@@ -208,7 +210,7 @@ static MsSpan need_name_hint(Parser *p, MsToken found) {
   MsTok fk = (MsTok)found.kind;
   if (fk == MS_T_SelfKw) {
     return ms_span_of_text("; 'self' is reserved: a method's receiver is implicit, so leave it out of the "
-                           "parameter list and write self.field in the body");
+                           "parameter list and write self.field in the body; a method that changes it is declared fn var Type.name(...)");
   }
   if (fk == MS_T_LParen) {
     return ms_span_of_text("; give it a name, e.g. fn add(a Int, b Int) Int { ... }");
@@ -230,6 +232,9 @@ static MsSpan need_name_hint(Parser *p, MsToken found) {
 static MsSpan need_hint(Parser *p, const char *kd, MsToken found) {
   MsSpan found_text = parse_text(p, found);
   MsTok fk = (MsTok)found.kind;
+  if (parse_previous(p).kind == MS_T_Question && fk != MS_T_Newline && fk != MS_T_Eof) {
+    return ms_span_of_text(TERNARY_HINT);
+  }
   if (kind_is(kd, "{")) {
     if (fk == MS_T_Name && ms_span_is_text(found_text, "is")) {
       return ms_span_of_text(IS_HINT);
@@ -432,6 +437,8 @@ static const char *end_hint(Parser *p, MsToken t) {
   } else if (t.kind == MS_T_If) {
     hint = "; there is no inline conditional expression 'a if c else b': write 'if c { a } else { b }', or use an "
            "if statement";
+  } else if (p->at > 0 && parse_previous(p).kind == MS_T_Question) {
+    hint = TERNARY_HINT;
   } else if (t.kind == MS_T_Question) {
     hint = "; '?' after a Result call propagates its error, and is not '?\?' or 'c ? a : b': test an "
            "Optional with 'if v != null { ... }' or give it a default with 'v or default', chain with 'a?.b', and "

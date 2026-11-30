@@ -98,6 +98,7 @@ static bool qualifier_matches(Body *body, const MsExpr *left, MsTy matched) {
   if (symbol == NULL || symbol->kind != MS_SYMBOL_TYPE || symbol->ty == MS_TY_NONE) {
     return false;
   }
+  body_set_ref(body, named->id, body_symbol_ref(body, symbol)); /* a use of the type, as an import or a rename sees it */
   MsTyTable *types = &body->program->types;
   if (!applied) {
     return ms_ty_row(types, symbol->ty)->id == ms_ty_row(types, matched)->id;
@@ -389,7 +390,8 @@ static ArmScope arm_statements(Body *body, const MsArm *arm, MsTy scrutinee, Arm
   const uint32_t declared = arm->bare && kase != NULL ? 0 : arm->bindings.len;
   for (uint32_t at = 0; at < declared; at++) {
     const MsTy ty = concrete != MS_TY_NONE ? concrete : kase != NULL ? payload(body, scrutinee, kase, at) : bare_payload(body, arm, scrutinee);
-    (void)body_declare(body, arm->bindings.ptr[at].name, ty, MS_REF_LOCAL, false, arm->id, arm->pos);
+    (void)body_declare(body, arm->bindings.ptr[at].name, ty, MS_REF_LOCAL, false, arm->bindings.ptr[at].id, arm->pos);
+    body_set_type(body, arm->bindings.ptr[at].id, ty);
     if (state->literal && arm->bare) {
       ms_local_list_last(&body->locals)->rejected = true; /* a literal match has no payload to bind: the name stays unbound */
     }

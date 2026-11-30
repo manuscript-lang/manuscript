@@ -108,4 +108,4 @@ Hello, Ada!
 Hello, Ada!
 ```
 
-Run `ms run tool.ms -- hello --help` to see the command’s arguments and flags.
+Run `ms run tool.ms -- hello --help` to see the command's arguments and flags.

@@ -96,10 +96,10 @@ static void sources_of(Stores *pass, const MsExpr *expr, uint32_t holder, int de
   if (expr == NULL || depth > MAX_DEPTH) {
     return;
   }
-  const MsExpr *root = root_name(expr);
-  if (root->kind == MS_E_NAME) {
+  expr = root_name(expr);
+  if (expr->kind == MS_E_NAME) {
     uint32_t binding = 0;
-    if (!ms_bind_of(pass->facts, root->id, &binding)) {
+    if (!ms_bind_of(pass->facts, expr->id, &binding)) {
       return;
     }
     /* a look keeps what it looks at; a binding that only borrows another owner stands for that owner */
@@ -110,7 +110,7 @@ static void sources_of(Stores *pass, const MsExpr *expr, uint32_t holder, int de
         through = true;
       }
     }
-    if (!through && !is_look(pass, root)) {
+    if (!through && !is_look(pass, expr)) {
       add_source(pass, holder, binding);
     }
     return;
@@ -118,6 +118,25 @@ static void sources_of(Stores *pass, const MsExpr *expr, uint32_t holder, int de
   if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) {
     sources_of(pass, expr->u.bin.left, holder, depth + 1);
     sources_of(pass, expr->u.bin.right, holder, depth + 1);
+    return;
+  }
+  if (expr->kind == MS_E_MATCH) {
+    for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
+      sources_of(pass, expr->u.match.arms.ptr[arm]->value, holder, depth + 1);
+    }
+    return;
+  }
+  if (expr->kind == MS_E_LIST) {
+    for (uint32_t index = 0; index < expr->u.list.len; index++) {
+      sources_of(pass, expr->u.list.ptr[index], holder, depth + 1);
+    }
+    return;
+  }
+  if (expr->kind == MS_E_MAP) {
+    for (uint32_t index = 0; index < expr->u.map.len; index++) {
+      sources_of(pass, expr->u.map.ptr[index].key, holder, depth + 1);
+      sources_of(pass, expr->u.map.ptr[index].value, holder, depth + 1);
+    }
     return;
   }
   if (expr->kind != MS_E_CALL) {
@@ -135,8 +154,8 @@ static void sources_of(Stores *pass, const MsExpr *expr, uint32_t holder, int de
   }
   for (uint32_t index = 0; index < expr->u.call.args.len; index++) {
     const MsExpr *value = expr->u.call.args.ptr[index].value;
-    bool looks = false;
-    for (uint32_t at = 0; constructor && at < fact->arg_count; at++) {
+    bool looks = constructor && is_look(pass, value);
+    for (uint32_t at = 0; constructor && !looks && at < fact->arg_count; at++) {
       looks = looks || (fact->args[at].source == MS_ARG_WRITTEN && fact->args[at].node.node == value->id &&
                         (ms_own_look_field(pass->program, fact, at) || ms_own_look_carrier(pass->program, fact, at)));
     }
@@ -260,16 +279,33 @@ static void note_call(Stores *pass, const MsExpr *call) {
   }
 }
 
+/* A binding whose storage lives only for `at..end` unless `source` names an existing owner it views. */
+static void note_scoped(Stores *pass, uint32_t binding, MsPos at, MsName name, const MsExpr *source, uint32_t end) {
+  const size_t before = pass->links.len;
+  sources_of(pass, source, binding, 0);
+  if (pass->links.len == before && end != 0) {
+    scope_list_push(&pass->scopes, (Scope){.binding = binding, .decl = at.offset, .end = end, .at = at, .name = name});
+  }
+}
+
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Stores *pass = ctx;
   if (stmt->kind == MS_S_BIND) {
     note_bind(pass, stmt);
   } else if (stmt->kind == MS_S_ASSIGN) {
     note_assign(pass, stmt);
+  } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.binding->kind == MS_P_NAME) {
+    const uint32_t end = body_end(pass, stmt->u.branch.body);
+    note_scoped(pass, stmt->u.branch.binding->id, stmt->u.branch.binding->pos, stmt->u.branch.binding->u.name,
+                stmt->u.branch.cond, end);
   } else if (stmt->kind == MS_S_WHILE || stmt->kind == MS_S_FOR) {
     const MsStmts body = stmt->kind == MS_S_WHILE ? stmt->u.loop.body : stmt->u.each.body;
-    if (body.len != 0) {
-      loop_list_push(&pass->loops, (Loop){.lo = stmt->pos.offset, .hi = body_end(pass, body)});
+    const uint32_t end = body.len != 0 ? body_end(pass, body) : 0;
+    if (end != 0) {
+      loop_list_push(&pass->loops, (Loop){.lo = stmt->pos.offset, .hi = end});
+    }
+    if (stmt->kind == MS_S_FOR) {
+      note_scoped(pass, stmt->id, stmt->pos, stmt->u.each.name, stmt->u.each.iter, end);
     }
   }
 }
@@ -281,6 +317,18 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     use_list_push(&pass->uses, (Use){binding, expr->pos.offset});
   } else if (expr->kind == MS_E_CALL) {
     note_call(pass, expr);
+  } else if (expr->kind == MS_E_MATCH) {
+    for (uint32_t at = 0; at < expr->u.match.arms.len; at++) {
+      const MsArm *arm = expr->u.match.arms.ptr[at];
+      if (arm->bindings.len == 0) {
+        continue;
+      }
+      uint32_t end = arm->body.len != 0 ? body_end(pass, arm->body) : 0;
+      if (arm->value != NULL && arm->value->end.offset > end) {
+        end = arm->value->end.offset;
+      }
+      note_scoped(pass, arm->bindings.ptr[0].id, arm->pos, arm->bindings.ptr[0].name, expr->u.match.scrutinee, end);
+    }
   }
 }
 

@@ -86,6 +86,41 @@ Callgrind, 200k records with a `String` field, 1000 distinct keys, `sorted` incl
 
 The suite under callgrind: no program slower; `objgraph` 9.5% fewer instructions.
 
+### Change: small acyclic drop and clone glue is inlinable across codegen units
+
+Every MIR-generated drop/clone glue function (`ms.glue.mir.*`) was emitted with `noinline`, and `emit_units.c` placed all glue functions in the last codegen unit so earlier units only saw `declare` stubs. Small acyclic glue functions (`blocks <= 12`, `insts <= 64`, no self-call or cycle) now omit `noinline` and are emitted as `available_externally` in other codegen units. Min of 5 runs on `9b448940`, microseconds, against `rustc -O`, plus Callgrind total instructions across the 16 cases (`4,615.0 M` to `4,083.7 M`, -11.5%):
+
+| case | before | after | rust | callgrind before | callgrind after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| result-records | 69,062 | 12,217 | 9,781 | 364.0 M | 125.0 M (-65.7%) |
+| optional-records | 78,521 | 25,136 | 8,748 | 406.3 M | 222.6 M (-45.2%) |
+| nested-generics | 39,833 | 32,563 | 143,162 | 168.9 M | 153.3 M (-9.2%) |
+| generic-stack | 111,155 | 100,999 | 79,057 | 136.4 M | 108.3 M (-20.6%) |
+| sort-records | 61,202 | 55,725 | 78,959 | 245.0 M | 225.5 M (-8.0%) |
+| deque-records | 79,350 | 76,926 | 48,036 | 213.5 M | 204.2 M (-4.4%) |
+
+### Change: `msrt_string_clone` checks the inline/static tag inline
+
+`emit_call.c` now emits an inline tag check before calling `msrt_string_clone`: inline (tag 1) and static (tag 2) strings copy their two words directly in registers without touching the stack or calling the runtime, while owned (tag 0) and view (tag 3) strings take the slow `msrt_string_clone` path. Min of 5 runs on `edef6499`, microseconds, against `rustc -O`, plus Callgrind total instructions (`4,083.7 M` to `3,963.8 M`, -2.9%):
+
+| case | before | after | rust | callgrind before | callgrind after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| optional-records | 25,116 | 12,584 | 8,725 | 222.6 M | 130.1 M (-41.6%) |
+| nested-generics | 32,665 | 28,152 | 143,051 | 153.3 M | 144.3 M (-5.9%) |
+| sort-records | 55,325 | 53,373 | 78,688 | 225.5 M | 211.5 M (-6.2%) |
+
+### Change: `Deque.grow()` swaps only the shorter half of the ring
+
+`Deque.grow()` previously moved `[start..capacity)` with two-step `replace` + `set` on every resize, even when `start == 0` or `start <= capacity - start`. It now returns immediately when `start == 0` and uses `slots.swap()` on whichever half of the wrapped ring is shorter. 7 runs on `1b31fa9e`, microseconds, plus Callgrind:
+
+| case | before (min / med) | after (min / med) | callgrind before | callgrind after |
+| --- | ---: | ---: | ---: | ---: |
+| deque-records | 78,935 / 79,906 | 73,418 / 73,910 (-7.5%) | 204.2 M | 187.4 M (-8.2%) |
+
 ### Open gaps
 
-- `optional-records` (12x), `result-records` (12x), `generic-stack` (1.7x) and `deque-records` (2.6x) are slower than the 2026-11-12 table; under investigation.
+- `optional-records` (1.44x) and `result-records` (1.26x) are now back near the 2026-11-12 baseline (1.50x / 1.53x).
+- `deque-records` (1.59x) and `pq-records` (1.37x).
+
+
+

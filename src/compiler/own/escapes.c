@@ -3,6 +3,8 @@
 
 #include "base/map.h"
 #include "compiler/own/bind.h"
+#include "compiler/own/callable.h"
+#include "compiler/own/expr_text.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
 
@@ -187,8 +189,8 @@ static bool is_holder(const Module *module, const MsFacts *facts, const MsExpr *
 }
 
 static void visit_call(Escapes *pass, const MsExpr *call) {
-  const MsExpr *callee = call->u.call.callee;
-  if (callee->kind == MS_E_NAME || callee->kind == MS_E_LAMBDA) {
+  const MsExpr *callee = ms_own_unwrap_callable(call->u.call.callee);
+  if (callee->kind == MS_E_NAME || callee->kind == MS_E_LAMBDA || callee->kind == MS_E_MEMBER) {
     mark_ok(pass, callee);
   }
   const MsFacts *facts = &pass->program->modules.ptr[pass->module].facts;
@@ -223,15 +225,16 @@ static void visit_call(Escapes *pass, const MsExpr *call) {
       continue;
     }
     const bool holding = holds(pass, fact, index);
+    const MsExpr *unwrapped = ms_own_unwrap_callable(value);
     if (value->kind == MS_E_LIST && !holding) {
       mark_elements_ok(pass, value); /* a list that is only read does not keep its elements */
-    } else if (holding && value->kind == MS_E_LAMBDA) {
-      tie_list_push(&module->ties, (Tie){value->id, call->id});
+    } else if (holding && (unwrapped->kind == MS_E_LAMBDA || ms_own_is_method_value(facts, unwrapped))) {
+      tie_list_push(&module->ties, (Tie){unwrapped->id, call->id});
     } else if (holding && value->kind == MS_E_NAME && value->id < facts->node_count) {
       module->holdn[value->id] = 1;
       tie_list_push(&module->ties, (Tie){value->id, call->id}); /* kept when the call's result is */
-    } else if (value->kind == MS_E_NAME || value->kind == MS_E_LAMBDA) {
-      mark_ok(pass, value);
+    } else if (value->kind == MS_E_NAME || unwrapped->kind == MS_E_LAMBDA || ms_own_is_method_value(facts, unwrapped)) {
+      mark_ok(pass, unwrapped);
     }
   }
 }
@@ -284,6 +287,7 @@ typedef struct Loop {
 MS_LIST_DEFINE(LoopList, loop_list, Loop)
 
 typedef struct Pass {
+  const MsFacts *facts;
   LoopList loops;
   BoundList bound;
   CallBindList call_bound; /* `p := f(...)`: the call (in `lambda`) and the binding that holds its result */
@@ -319,9 +323,10 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
     }
     loop_list_push(&pass->loops, loop);
   }
-  if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL &&
-      stmt->u.bind.value->kind == MS_E_LAMBDA) {
-    bound_list_push(&pass->bound, (Bound){stmt->u.bind.value, stmt->u.bind.pattern->id});
+  const MsExpr *rhs = stmt->kind == MS_S_BIND ? ms_own_unwrap_callable(stmt->u.bind.value) : NULL;
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && rhs != NULL &&
+      (rhs->kind == MS_E_LAMBDA || ms_own_is_method_value(pass->facts, rhs))) {
+    bound_list_push(&pass->bound, (Bound){rhs, stmt->u.bind.pattern->id});
   }
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL &&
       stmt->u.bind.value->kind == MS_E_CALL) {
@@ -331,7 +336,7 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
 
 static void scan_expr(void *ctx, const MsExpr *expr) {
   Pass *pass = ctx;
-  if (expr->kind == MS_E_LAMBDA) {
+  if (expr->kind == MS_E_LAMBDA || (expr->kind == MS_E_MEMBER && ms_own_is_method_value(pass->facts, expr))) {
     lambda_list_push(&pass->lambdas, expr);
   }
 }
@@ -432,10 +437,20 @@ static void settle(Escapes *pass, uint32_t module, Pass *scan) {
       ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = uses_expr}, callable->params, callable->body);
     }
     for (size_t at = 0; at < scan->lambdas.len; at++) { /* what an escaping closure captures is kept */
-      if (!escaping(facts, scan->lambdas.ptr[at])) {
+      const MsExpr *closure = scan->lambdas.ptr[at];
+      if (!escaping(facts, closure)) {
         continue;
       }
-      MsBindingList captures = ms_bind_captures(facts, scan->lambdas.ptr[at]);
+      if (closure->kind == MS_E_MEMBER) {
+        uint32_t recv = 0;
+        if (closure->u.member.left->kind == MS_E_NAME && ms_bind_of(facts, closure->u.member.left->id, &recv) &&
+            recv < facts->node_count) {
+          state->bad[recv] = 1;
+          state->held[recv] = 1;
+        }
+        continue;
+      }
+      MsBindingList captures = ms_bind_captures(facts, closure);
       for (size_t index = 0; index < captures.len; index++) {
         if (captures.ptr[index] < facts->node_count) {
           state->bad[captures.ptr[index]] = 1;
@@ -500,7 +515,7 @@ void ms_own_escapes(MsCheckProgram *program) {
   for (size_t module = 0; module < count; module++) {
     MsFacts *facts = facts_of(&pass, (uint32_t)module);
     pass.modules[module] = (Module){0};
-    scans[module] = (Pass){0};
+    scans[module] = (Pass){.facts = facts};
     if (facts->uses == NULL) {
       continue;
     }
@@ -527,6 +542,33 @@ void ms_own_escapes(MsCheckProgram *program) {
     }
     if (!pass.changed) {
       break;
+    }
+  }
+  for (size_t module = 0; module < count; module++) {
+    const Module *state = &pass.modules[module];
+    const MsFacts *facts = &program->modules.ptr[module].facts;
+    if (state->ok == NULL) {
+      continue;
+    }
+    for (size_t at = 0; at < scans[module].lambdas.len; at++) {
+      const MsExpr *expr = scans[module].lambdas.ptr[at];
+      if (expr->kind != MS_E_MEMBER) {
+        continue;
+      }
+      const MsNode binding = bound_binding(&scans[module], expr);
+      const Tie *tie = tie_of(state, expr->id);
+      const bool escapes = tie != NULL ? result_escapes(state, facts, &scans[module], tie->call) || captures_loop_local(facts, &scans[module], expr)
+                                       : !state->ok[expr->id] && (binding == MS_NO_NODE || state->bad[binding]);
+      if (!escapes || !ms_own_method_mutates(program, facts, expr, false)) {
+        continue;
+      }
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "this method value changes `");
+      ms_own_expr_text(&text, program->names, expr->u.member.left);
+      ms_strbuild_append_text(&text, "`, so it cannot be returned, stored or passed to a moving parameter; keep it local, or write a closure that returns a new value instead of changing `");
+      ms_own_expr_text(&text, program->names, expr->u.member.left);
+      ms_strbuild_append_text(&text, "`");
+      ms_check_report(program, (uint32_t)module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
     }
   }
   for (size_t module = 0; module < count; module++) {

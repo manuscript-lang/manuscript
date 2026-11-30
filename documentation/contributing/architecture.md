@@ -5,7 +5,7 @@ weight = 1
 
 # Repository architecture
 
-`ms` is implemented in C under `src/`, in layers an include may cross only downward (`src/layers.txt`, enforced by `ms_lint`): `base`, `abi`, `runtime`, then the compiler stages `compiler/syntax`, `project`, `natives`, `check`, `own`, `lower`, `mir`, `opt`, `emit`, `emit_cl`, `link`, then `tooling`, `lsp`, and `cli`. The conformance corpus and publication checks live in `tests/`. See [src/README.md](https://github.com/manuscript-lang/manuscript/blob/main/src/README.md) for building and testing.
+`ms` is implemented in C under `src/`, in layers an include may cross only downward (`src/layers.txt`, enforced by `ms_lint`): `base`, `abi`, `runtime`, then the compiler stages `compiler/syntax`, `project`, `natives`, `check`, `own`, `lower`, `mir`, `opt`, `llvm`, `emit`, `emit_cl`, `link`, then `tooling`, `lsp`, and `cli`. The conformance corpus and publication checks live in `tests/`. See [src/README.md](https://github.com/manuscript-lang/manuscript/blob/main/src/README.md) for building and testing.
 
 ## Follow one compilation
 
@@ -16,7 +16,7 @@ weight = 1
     -> compiler/own      (moves, borrows, mutation and drop facts)
     -> compiler/lower    (checked HIR and ownership facts to MIR, native standard calls)
     -> compiler/mir, opt (representation, ownership elaboration, optimizer, verifier)
-    -> compiler/emit     (MIR to LLVM IR text; loaded LLVM library makes the object file)
+    -> compiler/emit     (MIR to LLVM IR text and object file via compiler/llvm)
     -> compiler/emit_cl  (MIR to native object file via Cranelift for Debug builds)
     -> compiler/link     (pinned lld, the C library stubs, the runtime archive) -> executable
 ```
@@ -37,7 +37,7 @@ An include crosses layers only downward (`src/layers.txt`, enforced by `ms_lint`
 | --- | --- |
 | `src/base`, `src/abi` | Safe wrappers, arena, strings, files, JSON; layouts, symbol names and fault kinds the compiler and runtime share |
 | `src/runtime` | The runtime: `core` (allocation, lists, maps, strings, faults, cancellation), `io`, `sys`, `std` (one file group per native standard module), `entry` |
-| `src/compiler` | `syntax`, `project`, `natives`, `check`, `own`, `lower`, `mir`, `opt`, `emit`, `emit_cl`, `link` |
+| `src/compiler` | `syntax`, `project`, `natives`, `check`, `own`, `lower`, `mir`, `opt`, `llvm`, `emit`, `emit_cl`, `link` |
 | `src/tooling` | Lint, inspect, review, diagram, `ms search`, docgen input, guide pages |
 | `src/lsp`, `src/cli` | The language server behind `ms lsp`; the `ms` binary and its commands |
 | `src/lint` | `ms_lint`: banned calls and layering |

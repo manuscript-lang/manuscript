@@ -22,6 +22,9 @@ bool ms_build_view(MsArena *arena, const MsFactModel *model, MsSpan view, MsSpan
 void ms_view_mark_changes(MsArena *arena, MsViewNode *root, const MsFindings *findings, const MsTouchedList *touched);
 
 void ms_view_ascii(const MsViewNode *root, MsStrBuild *out);
+
+/* What a view shows, in a few words for people (`where each function's effects come from`), or NULL for an unknown view. */
+const char *ms_view_guide(MsSpan view);
 void ms_view_mermaid(const MsViewNode *root, MsStrBuild *out);
 /* The words a slot is passed as (`var`, `copy`, `move`, `borrow`) and a result is owned as. */
 const char *ms_passing_mode(const MsSlot *s);

@@ -71,19 +71,19 @@ The same compiler includes the standard library, formatter, linter, language ser
 
 ## Build tools and local setup
 
-Native builds use `lld` to link the executable. `ms` optimizes and generates code in-process with the shared LLVM library installed beside it; no `opt` or `llc` is needed.
+`ms` ships with its own linker (`lld`), Cranelift library, LLVM library, and static runtime archives installed beside it under `lib/ms/`. Debug builds emit through Cranelift; Release and MinSizeRel builds optimize and emit through LLVM in-process, with no external `opt` or `llc` required.
 
-| Tool | Local setting | Cache |
+| Tool | Override | Shipped location |
 | --- | --- | --- |
-| Linker | `MS_LLD`: path to a compatible `lld` executable | `<cache>/ms/lld/` |
-| LLVM library | `MS_LLVM`: path to a compatible shared LLVM library | shipped in `lib/ms/lib` |
+| Linker | `MS_LLD`: path to a compatible `lld` executable | `lib/ms/bin/lld` (`lld.exe` on Windows) |
+| Cranelift library | `MS_CRANELIFT`: path to a Cranelift library (`off` forces LLVM for Debug) | `lib/ms/lib/` (`lib/ms/bin/` on Windows) |
+| LLVM library | `MS_LLVM`: path to a compatible shared LLVM library | `lib/ms/lib/` (`lib/ms/bin/` on Windows) |
+| Runtime & startup | `MS_RUNTIME`, `MS_FILES`: custom archive list and startup directory | `lib/ms/runtime/` |
 
-To avoid these tool downloads, provision the local tools or populate the matching caches beforehand. If the linker is missing and cannot be downloaded, linking fails with guidance to set `MS_LLD`.
-
-See [cache locations](builds/incremental-compilation.md). Compiling `ms` itself has separate [source-build prerequisites](../contributing/development.md).
+See [install layout and build tools](builds/incremental-compilation.md). Compiling `ms` itself has separate [source-build prerequisites](../contributing/development.md).
 
 ## Rebuild after changes {#runtime-cache}
 
-`ms build`, `run`, `test` and `profile` each compile the whole program again. They reuse the installed tools and the extracted runtime archive, so you do not need to manage caches in normal development. See [build caches](builds/incremental-compilation.md) to troubleshoot or to find cache locations.
+`ms build`, `run`, `test`, `bench`, and `ms run --profile` compile the whole program fresh on each run using the installed tools and static runtime archives beside `ms`. See [install layout and build tools](builds/incremental-compilation.md) for layout details and package cache locations.
 
 For the compiler's internal stages, see the contributor [compilation pipeline](https://github.com/manuscript-lang/manuscript/blob/main/documentation/contributing/compiler/frontend/pipeline.md).

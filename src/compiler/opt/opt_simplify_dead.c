@@ -1,5 +1,5 @@
-/* The `simplify` pass, dead owned values: an owned value that only a drop or another dead constructor
- * consumes is never observed, so its construction and the drops go. This subsumes the per-shape cases
+/* The `simplify` pass, dead owned values: an owned value that only a drop, an `alt.release` or another dead
+ * constructor consumes is never observed, so its construction and the drops go. This subsumes the per-shape cases
  * (an `alt.new` only dropped, a `type.new` of a dropped record) and removes whole trees: the error arm of
  * `r = if c: error(Error("bad")) else: ok(x)` built before a test that proved the arm is not an error. */
 #include "compiler/opt/opt_simplify.h"
@@ -62,7 +62,7 @@ static void sd_sweep(SdCtx *c) {
       const bool self = i->res != MIR_NONE && c->cand[i->res];
       for (uint32_t k = 0; k < i->nargs; k++) {
         const MirValue v = i->args[k];
-        if (i->op == MOP_Drop && c->cand[v]) {
+        if ((i->op == MOP_Drop || i->op == MOP_AltRelease) && c->cand[v]) {
           continue;
         }
         if (self && modes[k] == MM_MOVE) {
@@ -84,7 +84,7 @@ static void sd_sweep(SdCtx *c) {
 
 static bool sd_remove(const void *ctx, const MirInst *i) {
   const bool *cand = ctx;
-  return (i->op == MOP_Drop && cand[i->args[0]]) || (i->res != MIR_NONE && cand[i->res]);
+  return ((i->op == MOP_Drop || i->op == MOP_AltRelease) && cand[i->args[0]]) || (i->res != MIR_NONE && cand[i->res]);
 }
 
 bool opt_simplify_dead_owned(MirModule *m, MirFunc *f) {

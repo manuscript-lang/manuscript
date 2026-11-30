@@ -6,9 +6,10 @@ Verified: when vtables lived in another object (the Rust Cranelift object), LLVM
 
 A value LLVM cannot trace (pulled from a runtime cell, or stored in a heap box across a loop) stays indirect; keep hot interface values in locals and fields, not runtime tables.
 
-Measured 2026-11-06: a MIR devirtualization pass (a `call.method` on a receiver from `iface.new`, `iface.borrow` or `iface.view` becomes a direct call of the thunk, and method thunks inline) made no difference in release: a local, returned or passed interface runs at the direct-loop 0.3 ns per call, and `streams` is unchanged within noise. Do not rebuild it for speed; the stream stage cost is the `Result` through memory and the holder LLVM cannot trace, not the indirect call.
-See [bench/perf/iface](../../../bench/perf/iface/README.md).
+Because the C emitter marks user functions `noinline` in LLVM IR to preserve fault stack traces ([fault locations](fault-locations-name-the-failing-operation-s-statement-witho.md)), LLVM can fold a known vtable load to a direct call of the method thunk but cannot inline it. `opt_inline_iface.c` (inside `opt_inline`) devirtualises `call.method` on known-vtable receivers (`iface.new`, `iface.borrow`, local slots, constant fields) into `iface.data` + a direct `call` to the method thunk, specialises callees taking a known-vtable interface argument, and lets `opt_inline` inline `MFK_METHOD` thunks while preserving MIR scope chains for fault traces.
 
-Apply when: changing how vtables or other data objects reach LLVM, or chasing the cost of an interface call in a release build.
-Evidence: vtable emission, unit text, [streams suite](../../../bench/perf/streams/README.md).
-Verify: `make conform`; `bench/perf/streams`.
+See [bench/perf/iface](../../../bench/perf/iface/README.md) and [bench/perf/streams](../../../bench/perf/streams/README.md).
+
+Apply when: changing how vtables reach LLVM, how `opt_inline` devirtualises or specialises interface calls, or chasing the cost of an interface call in a release build.
+Evidence: `src/compiler/emit/emit_iface.c`, `src/compiler/opt/opt_inline_iface.c`, [iface](../../../bench/perf/iface/README.md), [streams](../../../bench/perf/streams/README.md).
+Verify: `make conform`; `bench/perf/iface`; `bench/perf/streams`.

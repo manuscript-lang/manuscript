@@ -72,6 +72,6 @@ Two repairs fit: clone, as above, or move the value at its last use and stop usi
 
 ## Why this is worth it
 
-Memory is freed when the owner goes out of scope, so there is no collector pause and no reference counting on ordinary data. Numbers, booleans and enums without payloads copy freely, so loops and arithmetic never trip over ownership. The rule only bites on values that own heap data, which is where bugs hide in other languages.
+Memory is freed when the owner goes out of scope, so there is no collector pause and no reference counting on ordinary data. Numbers, booleans, and enums without payloads copy freely, so loops and arithmetic never trip over ownership; move rules apply only to values that own heap data.
 
 **Next:** [Cleaning up](cleaning-up.md). **Exact rules:** [Mutation and references](../core-language/types/references.md).

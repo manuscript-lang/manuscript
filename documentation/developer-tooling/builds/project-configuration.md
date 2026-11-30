@@ -112,7 +112,7 @@ name = "graph"
 source = "src"
 ```
 
-`check`, `lint`, and `test` include every source module and discovered test. `run`, `build`, `emit`, and `profile` need an executable entry: add `entry = "src/main.ms"` and declare `fn main()`.
+`check` and `test` include every source module and discovered test. `run`, `build`, `build --emit`, and `run --profile` need an executable entry: add `entry = "src/main.ms"` and declare `fn main()`.
 
 Share library code as a [package](#packages).
 
@@ -223,10 +223,10 @@ For an import in `src/main.ms`, the first path resolves to `src/domain/customers
 
 ## Module identity and configuration scope
 
-Paths are normalized and symlinks resolved to one canonical file identity per build, so importing a file by relative path, file alias, or directory alias yields one module and cycle checks cannot be bypassed. Build metadata types paths relative to the project root.
+Paths are normalized and symlinks resolved to one canonical file identity per build, so importing a file by relative path, file alias, or directory alias yields one module and cycle checks cannot be bypassed. Build metadata records paths relative to the project root.
 
 - Application paths, source directories, and aliases must resolve inside the project root after symlink resolution; escapes are compile errors.
 - `@std/...` resolves only inside the pinned standard library, which cannot import application modules.
-- Changes to source roots, entry, aliases, or the standard-library distribution change the module graph and build cache identity.
+- Changes to source roots, entry, or aliases change the module graph.
 
-See [module exports and imports](../../core-language/modules/declarations.md), [the compilation pipeline](https://github.com/manuscript-lang/manuscript/blob/main/documentation/contributing/compiler/frontend/pipeline.md), and [build caches](incremental-compilation.md).
+See [module exports and imports](../../core-language/modules/declarations.md), [the compilation pipeline](https://github.com/manuscript-lang/manuscript/blob/main/documentation/contributing/compiler/frontend/pipeline.md), and [install layout and build tools](incremental-compilation.md).

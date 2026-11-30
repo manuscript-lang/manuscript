@@ -87,3 +87,15 @@ Evidence: `start_tls upgrades a plain connection in place on both sides` in [tls
 `http-request-deadline` failed on Windows runners with an empty answer (a clean close, no read error) in its first case only (#4492). It does not reproduce on Linux: the same fixture passes 40 of 40 on one pinned core under 24 busy loops, and even a 2 ms server timeout passes, so lazy start-up on Linux costs under 2 ms. The Windows cause is unproven; the fixture's failure output now carries connect, send and end times so the next failure shows where the 200 ms went. Do not paper over it with a warm-up request or a longer timeout: if a real server drops a first connection with no answer, that is a product bug.
 
 A heap check over cancelled calls compares rounds and fails only when every round grows (`http-fault-leak`, one Windows run grew 8976 bytes with no leak).
+
+## Request heads are parsed by llhttp
+
+Owner decision (2026-11-29): the server parses request heads with llhttp, a hardened and widely fuzzed parser. Do not replace it with an in-house parser, because that is another parser to maintain and harden. An in-house parser was merged (#7340) and then reverted. For the record: with eight browser fields, llhttp costs about 5.2k instructions on a 450-byte head, against 3.1k for the strict in-house one. Our glue around it is small. Fields go into an inline array, and the settings are static. Owner decision (2026-11-29): on x86-64, llhttp is compiled with `-msse4.2` so that its SIMD scanning paths are on. That cuts an eight-field request from 19.2k to 18.0k instructions. arm64 always gets llhttp's NEON paths.
+
+Apply when: tuning request parsing. Cut cost around llhttp (field collection, header building), not by swapping the parser.
+
+## Measure server heads with realistic fields
+
+Verified (2026-11-29): the web benchmark load sends only `Host`, which hid that header handling grew with every field. With eight browser fields, a `/health` request cost 28.0k instructions against 9.3k with `Host` alone; storing each header set as one text buffer plus slice arrays (`http_headers.c`) cut it to 16.8k.
+
+Apply when: measuring a server change. Run callgrind with a browser-like head as well as the bare one.

@@ -57,21 +57,9 @@ static const char *mvt_int_binary(const MvtCx *c) {
           "operands and result must be one int type");
 }
 
-static const char *mvt_overflow_flag(const MvtCx *c) {
-  MVT_TRY(mvt_arity(c, 2));
-  return mvt_want(mvt_t(c, 0) == MIR_INT && mvt_t(c, 1) == MIR_INT && mvt_res_is(c, MIR_BOOL),
-          "overflow flag takes two ints and yields bool");
-}
-
 static const char *mvt_fault_site(const MvtCx *c) {
   MVT_TRY(mvt_arity(c, 1));
   return mvt_want(mvt_res_is(c, MIR_BOOL), "a fault site yields bool");
-}
-
-static const char *mvt_overflow_if(const MvtCx *c) {
-  MVT_TRY(mvt_arity(c, 1));
-  return mvt_want(mvt_t(c, 0) == MIR_BOOL && !c->has_res,
-          "overflow guard takes bool and has no result");
 }
 
 static const char *mvt_narrow_chk(const MvtCx *c) {
@@ -332,7 +320,7 @@ static bool mvt_same_alt_name(const MvtCx *c, MsName a, MsName b) {
   return x.len == y.len && __builtin_memcmp(x.ptr, y.ptr, x.len) == 0;
 }
 
-/* alt.plain and alt.own read a borrowing variant as the ordinary alternative of the same cases. */
+/* alt.plain reads a borrowing variant as the ordinary alternative of the same cases. */
 bool mvt_plain_of(const MvtCx *c) {
   const MirTyData *from = mvt_data(c, mvt_t(c, 0));
   const MirTyData *to = mvt_data(c, c->res);
@@ -437,8 +425,8 @@ const MvtRule mvt_rules_core[MOP_COUNT] = {
   [MOP_URemChk] = mvt_int_binary,
   [MOP_SDiv] = mvt_int_binary, [MOP_SRem] = mvt_int_binary, [MOP_Shl] = mvt_int_binary,
   [MOP_Sshr] = mvt_int_binary, [MOP_Ushr] = mvt_int_binary, [MOP_Rotl] = mvt_int_binary,
-  [MOP_Rotr] = mvt_int_binary, [MOP_UMulHi] = mvt_int_binary, [MOP_IAddOverflow] = mvt_overflow_flag,
-  [MOP_IMulOverflow] = mvt_overflow_flag, [MOP_IntOverflowIf] = mvt_overflow_if, [MOP_FaultSite] = mvt_fault_site,
+  [MOP_Rotr] = mvt_int_binary, [MOP_UMulHi] = mvt_int_binary,
+  [MOP_FaultSite] = mvt_fault_site,
   [MOP_NarrowChk] = mvt_narrow_chk, [MOP_Conv] = mvt_conv, [MOP_INarrowOpt] = mvt_inarrow_opt,
   [MOP_F32Round] = mvt_f32_round, [MOP_INeg] = mvt_ineg, [MOP_INegChk] = mvt_ineg, [MOP_And] = mvt_bitwise,
   [MOP_Or] = mvt_bitwise, [MOP_Xor] = mvt_bitwise, [MOP_Clz] = mvt_bit_count, [MOP_Ctz] = mvt_bit_count,

@@ -72,7 +72,7 @@ static int encode_list(Encode *state, const MsShape *shape, const uint8_t *slot,
 
 static int encode_bytes(Encode *state, const uint8_t *slot) {
   MsString text = ms_string_empty();
-  msstd_encoding_base64_encode((const MsBytes *)(const void *)slot, 0, &text);
+  msstd_encoding_base64_encode((const MsBytes *)(const void *)slot, 0, 1, &text);
   msstd_json_w_string(state->writer, &text);
   ms_string_release(&text);
   return WRITTEN;

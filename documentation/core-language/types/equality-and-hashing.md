@@ -5,12 +5,13 @@ weight = 8
 
 # Equality and hashing
 
+Value comparison, ordering, and map/set lookup are governed by three prelude interfaces from `@std/core.ms`:
+
 - `Equal`: values can be compared with `==` and `!=`. Two values of the same type are equal when all their fields are equal, even if they are different objects.
 - `Hashable`: a value yields a lookup code, used for map keys and set elements, which must also be `Equal`. The hash finds the entry, and equality resolves collisions.
+- `Comparable`: orders values for `List.sorted`, `List.min`, and `List.max`. It does not imply `Equal`: `Float` orders NaN above every value, yet `NaN != NaN`. When a type has both, make `compare` return zero exactly when `equals` is true.
 
-Both are prelude interfaces from `@std/core.ms`; importing them is rejected.
-
-`Comparable` (also in `@std/core.ms`) orders values for `math.max`, `math.min`, `List.sorted`, `List.min`, and `List.max`. It does not imply `Equal`: `Float` orders NaN above every value, yet NaN != NaN. When a type has both, make `compare` return zero exactly when `equals` is true.
+These interfaces are in the prelude; importing them explicitly is rejected.
 
 <!-- manuscript-example: {"mode":"fragment"} -->
 ```manuscript
@@ -33,7 +34,7 @@ interface Hashable {
 - Through an `Equal` or `Comparable` value, `Self` is that interface: values of different types are unequal, and ordering them faults.
 - `Self` is allowed only as a whole parameter or result type of an interface operation.
 
-`==` and `!=` use the visible `Equal` implementation. A custom `Hashable` requires an `Equal`. Matching method names alone never make a type implement either interface.
+`==` and `!=` use the type's `Equal` implementation (structural by default, or an own `fn Type.equals(other Type) Bool`). A custom `Hashable` requires an `Equal`.
 
 ## Built-in value semantics
 

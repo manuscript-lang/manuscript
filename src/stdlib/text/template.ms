@@ -503,7 +503,17 @@ fn var ExprParser.not_expr() TemplateExpr! {
 fn var ExprParser.compare() TemplateExpr! {
 	left := self.filtered()?
 	t := self.peek().clone()
-	is_cmp := (t.kind == "sym" and ["==", "!=", "<", "<=", ">", ">="].contains(t.text))
+	is_cmp := (
+		t.kind == "sym"
+		and (
+			t.text == "=="
+			or t.text == "!="
+			or t.text == "<"
+			or t.text == "<="
+			or t.text == ">"
+			or t.text == ">="
+		)
+	)
 	if not is_cmp { return ok(left) }
 
 	self.at += 1
@@ -985,7 +995,7 @@ fn descend(root JsonValue, parts List[String]) JsonValue? {
 
 fn member(value JsonValue, key String) JsonValue? {
 	found := value.get(key)
-	if found != null { return found }
+	if found != null { return found.clone() }
 
 	index := key.parse_int()
 	if index != null { return value.get_index(index).clone() }

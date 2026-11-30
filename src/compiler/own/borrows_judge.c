@@ -244,7 +244,7 @@ void ms_borrows_judge(Borrows *pass) {
     const Borrow *borrow = &pass->borrows.ptr[at];
     for (size_t index = 0; index < pass->changes.len; index++) {
       const Change *change = &pass->changes.ptr[index];
-      const uint32_t offset = change->via != 0 ? change->via : change->pos.offset;
+      const uint32_t offset = change->via != 0 ? change->via : change->stored != 0 ? change->stored : change->pos.offset;
       if (change->via_binding == borrow->binding && change->via != 0) {
         continue; /* the closure's own call runs its own changes under its own borrow */
       }
@@ -274,4 +274,40 @@ void ms_borrows_judge(Borrows *pass) {
   keep_list_clear(&pass->keeps);
   local_list_clear(&pass->closures);
 }
+
+/* Whether `call` is a native that lends a collection of its receiver (`m.keys()`, `text.split(..)`): a function that
+ * returns it would hand out something that only borrows. */
+bool ms_borrows_lends_collection(const Borrows *pass, const MsExpr *call) {
+  const MsCall *fact = ms_facts_call(pass->facts, call->id);
+  const MsExpr *callee = call->u.call.callee;
+  if (fact == NULL || callee->kind != MS_E_MEMBER || fact->callee.kind == MS_REF_METHOD || fact->callee.kind == MS_REF_FUNCTION) {
+    return false;
+  }
+  const MsSpan name = ms_names_span(pass->program->names, callee->u.member.name);
+  return ms_span_is_text(name, "keys") || ms_span_is_text(name, "values") || ms_span_is_text(name, "slice") ||
+         ms_span_is_text(name, "split") || ms_span_is_text(name, "lines") || ms_span_is_text(name, "chars");
+}
+
+/* `if var x = value` borrows the entry `place[key]?` or `map.get(key)` finds in place; any other place has no entry to lend. */
+void ms_borrows_note_if_var(Borrows *pass, const MsStmt *stmt) {
+  const MsExpr *cond = stmt->u.branch.cond;
+  MsExpr *left = NULL;
+  MsExpr *index = NULL;
+  const MsExpr *root = cond;
+  while (root->kind == MS_E_MEMBER || ms_expr_index(root, &left, &index)) {
+    root = root->kind == MS_E_MEMBER ? root->u.member.left : left;
+  }
+  const MsRef *ref = root->kind == MS_E_NAME ? ms_facts_ref(pass->facts, root->id) : NULL;
+  if (cond->kind == MS_E_PROBE || ref == NULL || (ref->kind != MS_REF_LOCAL && ref->kind != MS_REF_PARAM) ||
+      cond->kind == MS_E_NAME) {
+    return; /* a name at its last use moves into the binding (checked with the moves) */
+  }
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append_text(&text, "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `");
+  ms_own_expr_text(&text, pass->program->names, cond);
+  ms_strbuild_append_text(&text, "` is not one; read the payload by testing `if value != null { ... }`, then use `var copy = x.clone()` for an independent "
+                                 "mutable copy, or write the changed value back");
+  ms_check_report(pass->program, pass->module, stmt->u.branch.binding->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+}
+
 

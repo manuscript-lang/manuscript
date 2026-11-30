@@ -30,7 +30,8 @@ typedef struct MsStatementSite {
 /* A call, construction, operation or cleanup site. */
 typedef struct MsCallSite {
   MsSpan id, owner, target, kind, file;
-  bool spawn; /* a `TaskGroup.spawn` call */
+  MsSpan effects; /* a called standard-library function's declared effects, joined with ", "; empty otherwise */
+  bool spawn;     /* a `TaskGroup.spawn` call */
   MsPos pos;
 } MsCallSite;
 
@@ -60,9 +61,5 @@ MsSpan ms_readable_id(MsArena *arena, MsSpan id);
 /* The entity kind and name of a declaration (`fn`, `Shape`; an impl reads `Contract for Receiver`). */
 const char *ms_decl_entity_kind(const MsDecl *decl);
 MsSpan ms_decl_entity_name(MsArena *arena, const MsCheckProgram *program, const MsDecl *decl);
-
-/* The plain-text call graph and the Mermaid flowchart of an inspection. */
-void ms_diagram_ascii(const MsInspection *inspection, MsArena *arena, MsStrBuild *out);
-void ms_diagram_mermaid(const MsInspection *inspection, MsArena *arena, MsStrBuild *out);
 
 #endif

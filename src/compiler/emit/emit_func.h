@@ -4,11 +4,6 @@
 
 #include "compiler/emit/emit_cx.h"
 
-/* The edges leaving a block in a fixed order: a branch has one, a conditional two, a switch its cases and then
- * its default. */
-uint32_t emit_edge_count(const MirTerm *term);
-const MirTarget *emit_edge(const MirTerm *term, uint32_t index);
-
 /* Writes the terminator of block `from`; false with `cx->why` set when it cannot. */
 bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from);
 /* The small blocks that carry the repeated edges of `term`. */

@@ -1,5 +1,5 @@
 /* The `inline` pass: bottom-up inlining of direct calls, removal of functions that became
- * unreferenced, and removal of `depth.enter`/`depth.leave` from functions that cannot take part in
+ * unreferenced, and removal of `depth.enter` from functions that cannot take part in
  * recursion. A callee is inlined when it is a plain function outside every direct-call cycle (or
  * on one that another function checks) and either carries `inline(always)` or is small enough and,
  * if it has a loop, called from inside one. Callees are processed before callers, so a caller sees
@@ -324,7 +324,7 @@ static void il_fill_block(MirModule *m, MirFunc *f, const IlMap *map, const MirB
    * entry. */
   for (uint32_t i = 0; i < cb->insts.len; i++) {
     const MirInst *in = &cb->insts.ptr[i];
-    if (in->op != MOP_DepthEnter && in->op != MOP_DepthLeave) {
+    if (in->op != MOP_DepthEnter) {
       mir_inst_list_push(&blk.insts, il_map_inst(m, map, in, call->loc));
     }
   }
@@ -558,7 +558,7 @@ static bool il_choose(IlRun *r, uint32_t bi, const MirInst *inst) {
   }
   /* A callee on a cycle inlines once its check is gone: every cycle through it still passes a
    * checked function, which never inlines. */
-  const bool inlinable_kind = callee->kind == MFK_NORMAL ||
+  const bool inlinable_kind = callee->kind == MFK_NORMAL || callee->kind == MFK_METHOD ||
                               (callee->kind == MFK_CLOSURE && callee->ncaptures == 0);
   if (gi == r->fi || (r->cyc[gi] && il_has_check(callee)) || !inlinable_kind) {
     return false;
@@ -692,7 +692,7 @@ static bool il_strip_checks(MirFunc *f) {
     MirBlockData *blk = &f->blocks.ptr[b];
     uint32_t kept = 0;
     for (uint32_t i = 0; i < blk->insts.len; i++) {
-      if (blk->insts.ptr[i].op != MOP_DepthEnter && blk->insts.ptr[i].op != MOP_DepthLeave) {
+      if (blk->insts.ptr[i].op != MOP_DepthEnter) {
         blk->insts.ptr[kept++] = blk->insts.ptr[i];
       }
     }
@@ -766,8 +766,18 @@ bool opt_inline(MirModule *m) {
   /* A recursive cycle keeps one check; the unchecked functions on it then inline like any other. */
   changed |= il_strip_depth(m, true);
   changed |= il_inline_calls(m);
-  /* A call that inlining just moved into its caller may now pass a closure the caller makes. */
+  /* A call that inlining just moved into its caller may now pass a closure or interface the caller makes. */
   changed |= opt_inline_specialize_closure_args(m);
+  /* Peel nested interface/stream stages up to 4 levels deep; stops immediately when none apply. */
+  for (uint32_t round = 0; round < 4; round++) {
+    bool step = opt_inline_specialize_iface_args(m);
+    step |= opt_inline_ifaces(m);
+    if (!step) {
+      break;
+    }
+    changed = true;
+    changed |= il_inline_calls(m);
+  }
   /* Before the closures are opened: a fused wrapper calls the inner code directly, which the next round inlines. */
   changed |= opt_inline_fuse_captured(m);
   changed |= opt_inline_closures(m);

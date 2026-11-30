@@ -10,6 +10,7 @@
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/chars.h"
+#include "runtime/core/string_support.h"
 #include "runtime/std/encoding.h"
 #include "base/strbuild.h"
 
@@ -54,9 +55,8 @@ static uint8_t *text_begin(Text *text, size_t length) {
 }
 
 static MsString text_finish(const Text *text) {
-  const MsString result = ms_string_from_span(ms_span_of(text->bytes, text->length));
-  ms_free(text->heap);
-  return result;
+  return text->heap != NULL ? msrt_string_from_block(text->heap, text->length)
+                            : ms_string_from_span(ms_span_of(text->bytes, text->length));
 }
 
 /* Bytes of exactly `length` bytes to fill (an empty value for none). */
@@ -107,8 +107,15 @@ static MsString encode_symbols(const MsBytes *data, Alphabet alphabet, bool padd
   const unsigned mask = (1u << alphabet.bits) - 1;
   uint32_t accumulator = 0;
   unsigned held = 0;
-  size_t written = 0;
-  for (size_t i = 0; i < data->len; i++) {
+  size_t written = 0, i = 0;
+  for (; alphabet.bits == 6 && i + 3 <= data->len; i += 3, written += 4) { /* base64: three bytes are four symbols */
+    const uint32_t group = (uint32_t)in[i] << 16 | (uint32_t)in[i + 1] << 8 | in[i + 2];
+    out[written] = (uint8_t)alphabet.symbols[group >> 18];
+    out[written + 1] = (uint8_t)alphabet.symbols[(group >> 12) & 63];
+    out[written + 2] = (uint8_t)alphabet.symbols[(group >> 6) & 63];
+    out[written + 3] = (uint8_t)alphabet.symbols[group & 63];
+  }
+  for (; i < data->len; i++) {
     accumulator = (accumulator << 8) | in[i];
     held += 8;
     while (held >= alphabet.bits) {
@@ -124,36 +131,73 @@ static MsString encode_symbols(const MsBytes *data, Alphabet alphabet, bool padd
   return text_finish(&text);
 }
 
-/* Maps each symbol byte to its value; every other byte to NOT_A_SYMBOL. */
-static void reverse_table(Alphabet alphabet, uint8_t table[256]) {
-  memset(table, NOT_A_SYMBOL, 256);
-  for (size_t i = 0; i < ((size_t)1 << alphabet.bits); i++) {
-    table[(uint8_t)alphabet.symbols[i]] = (uint8_t)i;
-  }
-}
+#define X NOT_A_SYMBOL
+static const uint8_t base64_rev[256] = {
+    X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+    X, X, X, X, X, X, X, X, X, X, X, 62, X, X, X, 63, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, X, X, X, X, X, X,
+    X, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, X, X, X, X, X,
+    X, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, X, X, X, X, X,
+    X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+    X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+    X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+    X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+};
 
-/* Decodes the `count` symbols at `symbols` into `out`, which holds exactly their whole bytes. False for a
- * byte outside the alphabet or for leftover bits that are not zero. */
-static bool decode_symbols(const uint8_t *symbols, size_t count, Alphabet alphabet, uint8_t *out) {
-  uint8_t table[256];
-  reverse_table(alphabet, table);
-  uint32_t accumulator = 0;
-  unsigned held = 0;
+static const uint8_t base64_url_rev[256] = {
+    X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+    X, X, X, X, X, X, X, X, X, X, X, X, X, 62, X, X, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, X, X, X, X, X, X,
+    X, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, X, X, X, X, 63,
+    X, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, X, X, X, X, X,
+    X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+    X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+    X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+    X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X, X,
+};
+#undef X
+
+/* Decodes the `count` Base64 symbols at `symbols` into `out`, which holds exactly their whole bytes. False
+ * for a byte outside the alphabet or for leftover bits that are not zero. */
+static bool decode_base64(const uint8_t *symbols, size_t count, const uint8_t table[256], uint8_t *out) {
+  size_t i = 0;
   size_t written = 0;
-  for (size_t i = 0; i < count; i++) {
-    const uint8_t digit = table[symbols[i]];
-    if (digit == NOT_A_SYMBOL) {
+  for (; i + 4 <= count; i += 4, written += 3) {
+    const uint32_t a = table[symbols[i]];
+    const uint32_t b = table[symbols[i + 1]];
+    const uint32_t c = table[symbols[i + 2]];
+    const uint32_t d = table[symbols[i + 3]];
+    if (((a | b | c | d) & 0x80u) != 0) {
       return false;
     }
-    accumulator = (accumulator << alphabet.bits) | digit;
-    held += alphabet.bits;
-    if (held >= 8) {
-      held -= 8;
-      out[written++] = (uint8_t)(accumulator >> held);
-      accumulator &= (1u << held) - 1;
-    }
+    const uint32_t group = (a << 18) | (b << 12) | (c << 6) | d;
+    out[written] = (uint8_t)(group >> 16);
+    out[written + 1] = (uint8_t)(group >> 8);
+    out[written + 2] = (uint8_t)group;
   }
-  return accumulator == 0;
+  const size_t rem = count - i;
+  if (rem == 0) {
+    return true;
+  }
+  if (rem == 2) {
+    const uint32_t a = table[symbols[i]];
+    const uint32_t b = table[symbols[i + 1]];
+    if (((a | b) & 0x80u) != 0 || (b & 0x0Fu) != 0) {
+      return false;
+    }
+    out[written] = (uint8_t)((a << 2) | (b >> 4));
+    return true;
+  }
+  if (rem == 3) {
+    const uint32_t a = table[symbols[i]];
+    const uint32_t b = table[symbols[i + 1]];
+    const uint32_t c = table[symbols[i + 2]];
+    if (((a | b | c) & 0x80u) != 0 || (c & 0x03u) != 0) {
+      return false;
+    }
+    out[written] = (uint8_t)((a << 2) | (b >> 4));
+    out[written + 1] = (uint8_t)((b << 4) | (c >> 2));
+    return true;
+  }
+  return false;
 }
 
 static size_t trailing_padding(MsSpan text) {
@@ -179,9 +223,9 @@ static size_t decoded_length(size_t symbols, Alphabet alphabet) {
 }
 
 /* Decodes `count` symbols of `text` once their count and the budget are settled. */
-static uint8_t decode_into(MsSpan text, size_t count, Alphabet alphabet, MsBytes *out) {
-  uint8_t *bytes = bytes_begin(out, decoded_length(count, alphabet));
-  if (decode_symbols(text.ptr, count, alphabet, bytes)) {
+static uint8_t decode_into(MsSpan text, size_t count, bool url_safe, MsBytes *out) {
+  uint8_t *bytes = bytes_begin(out, count / 4 * 3 + (count % 4) * 6 / 8);
+  if (decode_base64(text.ptr, count, url_safe ? base64_url_rev : base64_rev, bytes)) {
     return MS_STATUS_OK;
   }
   bytes_discard(out);
@@ -197,13 +241,13 @@ uint8_t msstd_encoding_base64_decode(const MsString *text, uint8_t url_safe, uin
   }
   const MsSpan in = text_in(text);
   const size_t padding = trailing_padding(in);
-  if (has_whitespace(in) || padding > 2 || in.len % 4 != 0) {
+  if (padding > 2 || in.len % 4 != 0) {
     return MS_STATUS_INVALID_DATA;
   }
   if (in.len / 4 * 3 - padding > budget) {
-    return MS_STATUS_LIMIT_EXCEEDED;
+    return has_whitespace(in) ? MS_STATUS_INVALID_DATA : MS_STATUS_LIMIT_EXCEEDED;
   }
-  return decode_into(in, in.len - padding, base64_alphabet(url_safe), out);
+  return decode_into(in, in.len - padding, url_safe != 0, out);
 }
 
 uint8_t msstd_encoding_base64_decode_unpadded(const MsString *text, uint8_t url_safe, uint8_t has_max,
@@ -221,13 +265,9 @@ uint8_t msstd_encoding_base64_decode_unpadded(const MsString *text, uint8_t url_
   if (decoded_length(in.len, alphabet) > budget) {
     return MS_STATUS_LIMIT_EXCEEDED;
   }
-  return decode_into(in, in.len, alphabet, out);
+  return decode_into(in, in.len, url_safe != 0, out);
 }
 
-void msstd_encoding_base64_encode(const MsBytes *data, uint8_t url_safe, MsString *out) {
-  *out = encode_symbols(data, base64_alphabet(url_safe), true);
-}
-
-void msstd_encoding_base64_encode_unpadded(const MsBytes *data, uint8_t url_safe, MsString *out) {
-  *out = encode_symbols(data, base64_alphabet(url_safe), false);
+void msstd_encoding_base64_encode(const MsBytes *data, uint8_t url_safe, uint8_t padded, MsString *out) {
+  *out = encode_symbols(data, base64_alphabet(url_safe), padded);
 }

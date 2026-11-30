@@ -6,7 +6,4 @@
 /* Runs `ms check` without `--only` over the arguments after the command name; returns the process exit status. */
 int ms_check_all_command(int argc, char **argv);
 
-/* The program the steps run: this one, as the user started it. */
-void ms_check_all_set_program(const char *program);
-
 #endif

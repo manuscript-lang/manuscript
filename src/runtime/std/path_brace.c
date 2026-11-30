@@ -84,22 +84,36 @@ MsSpan path_span_range(MsSpan bytes, size_t start, size_t end) {
   return ms_span_slice(bytes, start, end, &slice) ? slice : (MsSpan){0};
 }
 
+/* Advances escape and character-class state for `byte`; true when `byte` is a plain structural byte. */
+static bool brace_step(uint8_t byte, bool *escaped, bool *in_class) {
+  if (*escaped) {
+    *escaped = false;
+    return false;
+  }
+  if (byte == '\\') {
+    *escaped = true;
+    return false;
+  }
+  if (*in_class) {
+    if (byte == ']') {
+      *in_class = false;
+    }
+    return false;
+  }
+  if (byte == '[') {
+    *in_class = true;
+    return false;
+  }
+  return true;
+}
+
 /* Byte index of the first `{` outside a `[...]` class and not escaped, from `from`; SIZE_MAX when there is
  * none. */
 static size_t find_open_brace(MsSpan pattern, size_t from) {
   bool escaped = false;
   bool in_class = false;
   for (size_t i = from; i < pattern.len; i++) {
-    uint8_t byte = pattern.ptr[i];
-    if (escaped) {
-      escaped = false;
-    } else if (byte == '\\') {
-      escaped = true;
-    } else if (byte == '[') {
-      in_class = true;
-    } else if (byte == ']') {
-      in_class = false;
-    } else if (byte == '{' && !in_class) {
+    if (brace_step(pattern.ptr[i], &escaped, &in_class) && pattern.ptr[i] == '{') {
       return i;
     }
   }
@@ -109,7 +123,12 @@ static size_t find_open_brace(MsSpan pattern, size_t from) {
 /* Index of the `}` matching the `{` at `open`; false when unbalanced. */
 static bool find_close_brace(MsSpan pattern, size_t open, size_t *close) {
   size_t depth = 1;
+  bool escaped = false;
+  bool in_class = false;
   for (size_t i = open + 1; i < pattern.len; i++) {
+    if (!brace_step(pattern.ptr[i], &escaped, &in_class)) {
+      continue;
+    }
     if (pattern.ptr[i] == '{') {
       depth++;
     } else if (pattern.ptr[i] == '}' && --depth == 0) {
@@ -121,16 +140,21 @@ static bool find_close_brace(MsSpan pattern, size_t open, size_t *close) {
 }
 
 /* Iterates the comma separated parts of a brace group's text: `cursor` starts at 0, and each call yields the
- * next part, skipping commas inside nested braces. False after the last part. */
+ * next part, skipping commas inside nested braces, escapes, or character classes. False after the last part. */
 static bool next_part(MsSpan text, size_t *cursor, MsSpan *part) {
   if (*cursor > text.len) {
     return false;
   }
   int64_t nested = 0;
+  bool escaped = false;
+  bool in_class = false;
   size_t start = *cursor;
   size_t i = start;
   for (; i < text.len; i++) {
     uint8_t byte = text.ptr[i];
+    if (!brace_step(byte, &escaped, &in_class)) {
+      continue;
+    }
     if (byte == '{') {
       nested++;
     } else if (byte == '}') {

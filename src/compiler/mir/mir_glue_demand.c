@@ -18,26 +18,15 @@ static MirTy arg_type(const MirFunc *func, const MirInst *inst, uint32_t index) 
 static void want_inst(const MirModule *module, const MirFunc *func, const MirInst *inst, MirBits *drops,
                       MirBits *clones) {
   const MirTy first = arg_type(func, inst, 0);
-  MirTy inner = MIR_NONE;
   switch ((MirOp)inst->op) {
   case MOP_Drop: want(drops, first); break;
   case MOP_DropIf: want(drops, arg_type(func, inst, 1)); break;
   case MOP_Clone: want(clones, first); break;
-  case MOP_OptUnwrap:
-    if (first != MIR_NONE && mirgl_is_opt(module, first, &inner)) {
-      want(clones, inner);
-    }
-    break;
-  case MOP_AltOwn:
-    want(clones, inst->res == MIR_NONE ? MIR_NONE : mir_value_ty(func, inst->res));
-    break;
   case MOP_AltRelease:
   case MOP_AltUnbox:
   case MOP_AltTake:
   case MOP_TypeRelease:
   case MOP_OptUnbox: want(drops, first); break;
-  case MOP_ListSet:
-  case MOP_ListSetNn:
   case MOP_ListSetU:
   case MOP_ListDropLast:
   case MOP_ListRelease:

@@ -459,7 +459,7 @@ fn var CsvRows.step(move value Bytes, var out List[List[String]]) Void! {
 	self.pending = []
 	self.pending_size = rest
 	if rest > 0 {
-		self.pending.append(data.slice(end, data.length())?.clone())
+		self.pending.append(data.slice(end, data.length())?)
 	}
 	self.check_size(self.longest)?
 	self.check_size(size)?
@@ -543,6 +543,7 @@ export fn stringify(
 	var used = 0
 	crlf := options.line_ending == "\r\n"
 	delimiter := options.delimiter.clone()
+	specials := f"\"\r\n{delimiter}"
 	delimiter_size := delimiter.length()
 	ending_size := options.line_ending.length()
 
@@ -561,7 +562,7 @@ export fn stringify(
 
 				first = false
 
-				if not needs_quotes(field, delimiter) {
+				if not needs_quotes(field, specials) {
 					out += field
 					used += field.length()
 				} else {
@@ -580,14 +581,10 @@ export fn stringify(
 	return ok(out)
 }
 
-fn needs_quotes(field, delimiter String) Bool {
+// `specials` is the quote, CR, LF and the one-byte delimiter.
+fn needs_quotes(field, specials String) Bool {
 	if field.is_empty() { return false }
-	if (
-		field.contains("\"")
-		or field.contains("\r")
-		or field.contains("\n")
-		or field.contains(delimiter)
-	) { return true }
+	if field.contains_any(specials) { return true }
 
 	first := field.scalar_at(0)
 	if first <= 32 or first >= 127 { return field.chars()[0].trim() == "" }

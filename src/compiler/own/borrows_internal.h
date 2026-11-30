@@ -34,6 +34,7 @@ typedef struct Change {
   const MsExpr *lambda; /* the outermost open closure that captured the root and changes it, or NULL */
   uint32_t via_binding; /* the closure binding whose call runs this change; 0 for a change written in place */
   uint32_t via; /* the offset of that call: where the change takes effect */
+  uint32_t stored; /* an assignment's: the end of the assigned value, which is built (reading the old) before the store */
   bool value_write; /* a `var` argument or receiver that is a value of a map (`m[k]`): changes the value in place, never the keys */
 } Change;
 
@@ -113,6 +114,8 @@ typedef struct Borrows {
 bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *text);
 /* Whether `call` lends a whole collection rather than an element. */
 bool ms_borrows_lends_collection(const Borrows *pass, const MsExpr *call);
+/* Rejects `if var` when its condition is a place other than an entry probe or local name. */
+void ms_borrows_note_if_var(Borrows *pass, const MsStmt *stmt);
 /* Reports every change of a source made while a borrow of it is still used, then clears the lists. */
 void ms_borrows_judge(Borrows *pass);
 

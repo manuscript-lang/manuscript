@@ -640,7 +640,7 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
     fn->param_vars[index] = mir_b_declare_var(&fn->b, ty, (MirMode)param_mode(params[index].flags));
     mir_b_def_var(&fn->b, fn->param_vars[index], values[index]);
     if ((params[index].flags & MS_PARAM_MOVE) != 0 && mir_needs_drop(fn->cx->module, ty)) {
-      if (assigns_into_param(fn, target, index)) {
+      if (mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE && assigns_into_param(fn, target, index)) {
         (void)fn_scope_own_var(fn, fn->param_vars[index], checked); /* the variable owns what it holds */
       } else {
         fn_own(fn, fn_scope(fn), values[index]);
@@ -740,7 +740,7 @@ bool lower_pending(Lower *cx) {
         progressed = true;
         if (!lower_body(cx, (uint32_t)index) || cx->failed) {
           const MsSpan name = ms_names_span(cx->program->names, cx->instances.ptr[index].target.name);
-          return lower_fail(cx, "  while lowering `%.*s`", (int)name.len, (const char *)name.ptr);
+          return lower_user_fail(cx, "  while lowering `%.*s`", (int)name.len, (const char *)name.ptr);
         }
       }
     }

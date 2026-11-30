@@ -296,10 +296,7 @@ void msrt_bytes_join(const MsList *parts, MsBytes *out) {
 
 /* `BytesBuilder.append(value)`. */
 void msrt_bytes_append(MsBytes *b, int64_t value) {
-  if (!check_byte("BytesBuilder.append", value)) {
-    return;
-  }
-  const uint8_t byte = (uint8_t)value;
+  const uint8_t byte = (uint8_t)value; /* a UInt8: the checker and the inline push never pass anything else */
   ms_list_push(b, 1, &byte);
 }
 
@@ -309,6 +306,14 @@ void msrt_bytes_extend(MsBytes *b, const MsBytes *values) {
     return;
   }
   __builtin_memcpy(ms_list_extend(b, 1, values->len), values->ptr, values->len);
+}
+
+/* A fresh `BytesBuilder` with room for at least `capacity` bytes. */
+void msrt_bytes_builder_with_capacity(int64_t capacity, MsBytes *out) {
+  *out = empty_bytes;
+  if (capacity > 0) {
+    ms_list_reserve(out, 1, (size_t)capacity);
+  }
 }
 
 /* ---- fixed-width reads ---- */

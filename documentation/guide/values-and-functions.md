@@ -59,7 +59,7 @@ Save it as `invoice.ms` and run `ms run invoice.ms`.
 - `if` works as a statement and as an expression: `pad := if rest < 10 { "0" } else { "" }` picks a value.
 - `{expression}` inside an `f"..."` string interpolates any expression, including a function call; plain `"..."` strings keep braces as written.
 - A function is a value. `prices.map(price => price - 200)` passes a function to `map`, and `filter` keeps the items for which a function returns `true`. `prices` itself does not change.
-- Braces open and close a block. There are no semicolons.
+- Statements need no semicolons.
 
 ## Try it
 

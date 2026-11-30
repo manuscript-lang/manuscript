@@ -21,12 +21,13 @@ uint32_t emit_pieces(const MirModule *module, const MirFunc *func, const MirInst
   case MOP_UDivChk:
   case MOP_URemChk:
   case MOP_NarrowChk:
-  case MOP_IntOverflowIf:
   case MOP_ListNew:
   case MOP_BytesPush:
     return sized + 1;
   case MOP_SDivChk:
     return sized + 2;
+  case MOP_CallRt:
+    return sized + (emit_call_splits(module, inst) ? 1 : 0);
   default:
     return sized + emit_record_pieces(module, func, inst);
   }
@@ -203,23 +204,6 @@ static void narrow_chk(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
   emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
 }
 
-/* `iadd.overflow`, `imul.overflow`: whether the signed operation overflows. */
-static void overflow_flag(EmitCx *cx, const MirInst *inst) {
-  uint32_t number = cx->next++;
-  ms_strbuild_printf(cx->out,
-                     "  %%x%u = call { i64, i1 } @llvm.%s.with.overflow.i64(i64 %%v%u, i64 %%v%u)\n"
-                     "  %%v%u = extractvalue { i64, i1 } %%x%u, 1\n",
-                     number, inst->op == MOP_IAddOverflow ? "sadd" : "smul", inst->args[0], inst->args[1],
-                     inst->res, number);
-}
-
-/* `int_overflow.if`: faults when the flag holds. */
-static void overflow_if(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
-  char flag[24];
-  emit_register_name(flag, sizeof flag, "v", inst->args[0]);
-  emit_fault_if(cx, site, flag, "msrt_post_int_overflow", NULL, 0);
-}
-
 /* `inarrow.opt`, `f2i.opt`: the optional is [fits, value]. The value leaf is the integer register itself (or
  * the saturating conversion of the float), which only means something when it fits. */
 static void opt_convert(EmitCx *cx, const MirInst *inst) {
@@ -367,13 +351,6 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool
     return true;
   case MOP_NarrowChk:
     narrow_chk(cx, inst, site);
-    return true;
-  case MOP_IAddOverflow:
-  case MOP_IMulOverflow:
-    overflow_flag(cx, inst);
-    return true;
-  case MOP_IntOverflowIf:
-    overflow_if(cx, inst, site);
     return true;
   case MOP_FaultSite: /* the checked instruction before it reaches this block's exit by its cold path; this test is false */
     ms_strbuild_printf(cx->out, "  %%v%u = icmp ne i1 0, 0\n", inst->res);

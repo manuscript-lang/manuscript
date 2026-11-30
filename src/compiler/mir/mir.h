@@ -120,7 +120,7 @@ static inline bool mir_op_has_fault_site(MirOp op) {
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
   case MOP_SDivChk: case MOP_SRemChk: case MOP_UDivChk: case MOP_URemChk:
   case MOP_NarrowChk:
-  case MOP_ListGet: case MOP_ListGetNn: case MOP_ListAddr: case MOP_OptUnwrap:
+  case MOP_ListGet: case MOP_ListGetNn: case MOP_ListAddr:
     return true;
   default:
     return false;
@@ -319,6 +319,7 @@ typedef struct MirFunc {
   MirTy slot_close;
   bool scoped, keeps_scoped; /* a closure into its maker's frame; a function that keeps such closures */
   bool runs_once;            /* set by lowering: the body of a test block, which runs once, so a copy of a callee into it buys no speed */
+  bool glue;                 /* compiler-generated drop/clone glue: never appears in user fault traces */
   /* Set by the range pass: a bit set (`nexact` words) of the results of unchecked integer arithmetic it
    * proved cannot wrap. Values are never reused, so a bit stays true as the function is rewritten; the pass
    * replaces the array instead of editing it, so a copy of the function may share it. */

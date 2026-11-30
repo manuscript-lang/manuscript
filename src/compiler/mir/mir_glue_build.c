@@ -123,6 +123,7 @@ MirValue mirgl_call_rt(MirBuilder *b, uint32_t external, const MirValue *args, u
 }
 
 uint32_t mirgl_finish(MirBuilder *b) {
+  b->func.glue = true;
   uint32_t id = MIR_NONE;
   return mir_b_finish(b, &id) ? id : MIR_NONE;
 }

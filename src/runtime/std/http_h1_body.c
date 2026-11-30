@@ -56,6 +56,9 @@ static const char *parse_size_line(MsH1Body *body) {
     return "chunk size line must end with CRLF";
   }
   line.len--;
+  if (ms_span_has_byte(line, '\r')) {
+    return "bare CR in chunk size line";
+  }
   size_t end = 0;
   while (end < line.len && line.ptr[end] != ';') {
     end++;

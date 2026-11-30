@@ -49,7 +49,44 @@ static void split_scalars(MsSpan text, MsStringList *list, PieceMode mode) {
  * cost less than a second pass (grep over 22 MB: +24% instructions with the count). */
 #define SPLIT_COUNT_TEXT_MAX 4096
 
-/* Split at a separator of one or more bytes. */
+static MS_ALWAYS_INLINE uint64_t byte_mask_8(const uint8_t *p, uint64_t pattern) {
+  const uint64_t low7 = UINT64_C(0x7f7f7f7f7f7f7f7f);
+  const uint64_t x = ms_load64(p) ^ pattern;
+  return ~(((x & low7) + low7) | x | low7); /* the high bit of each byte equal to the separator */
+}
+
+/* Split at a one-byte separator, scanning eight bytes at a time so every separator in a word is found from its mask
+ * without a search call per piece. */
+static void split_at_byte(MsSpan text, uint8_t separator, MsStringList *list, PieceMode mode) {
+  if (text.len <= SPLIT_COUNT_TEXT_MAX) {
+    ms_string_list_reserve(list, ms_count(text.ptr, text.len, &separator, 1) + 1);
+  }
+  const uint64_t pattern = UINT64_C(0x0101010101010101) * separator;
+  size_t start = 0, at = 0;
+  for (; at < text.len; at += 8) {
+    uint64_t mask;
+    if (at + 8 <= text.len) {
+      mask = byte_mask_8(text.ptr + at, pattern);
+    } else if (text.len >= 8) {
+      mask = byte_mask_8(text.ptr + text.len - 8, pattern);
+      mask &= ~UINT64_C(0) << ((8 - (text.len - at)) * 8);
+      at = text.len - 8;
+    } else {
+      mask = 0;
+      for (size_t k = 0; k < text.len; k++) {
+        mask |= (uint64_t)(text.ptr[k] == separator) << (k * 8 + 7);
+      }
+    }
+    for (; mask != 0; mask &= mask - 1) {
+      const size_t end = at + (size_t)__builtin_ctzll(mask) / 8;
+      ms_string_list_push(list, make_piece(mode, between(text, start, end)));
+      start = end + 1;
+    }
+  }
+  ms_string_list_push(list, make_piece(mode, between(text, start, text.len)));
+}
+
+/* Split at a separator of two or more bytes. */
 static void split_at_pattern(MsSpan text, MsSpan separator, MsStringList *list, PieceMode mode) {
   const MsNeedle needle = ms_needle_for(separator, text.len);
   if (text.len <= SPLIT_COUNT_TEXT_MAX) {
@@ -73,6 +110,8 @@ static void split_into(const MsString *s, const MsString *sep, MsList *out, Piec
   MsStringList list = {0};
   if (separator.len == 0) {
     split_scalars(text, &list, mode);
+  } else if (separator.len == 1) {
+    split_at_byte(text, separator.ptr[0], &list, mode);
   } else {
     split_at_pattern(text, separator, &list, mode);
   }
@@ -91,17 +130,14 @@ void msrt_string_split_view(const MsString *s, const MsString *sep, MsList *out)
  * scanned once, eight bytes at a time: every separator in a word is found from its mask, so a piece costs no search
  * call of its own. */
 static bool split_into_buffer(MsSpan text, uint8_t separator, MsString *buffer, size_t *count) {
-  const uint64_t lo = UINT64_C(0x0101010101010101), low7 = UINT64_C(0x7f7f7f7f7f7f7f7f);
-  const uint64_t pattern = lo * separator;
+  const uint64_t pattern = UINT64_C(0x0101010101010101) * separator;
   size_t start = 0, at = 0, pieces = 0;
   for (; at < text.len; at += 8) {
     uint64_t mask;
     if (at + 8 <= text.len) {
-      const uint64_t x = ms_load64(text.ptr + at) ^ pattern;
-      mask = ~(((x & low7) + low7) | x | low7); /* the high bit of each byte equal to the separator */
+      mask = byte_mask_8(text.ptr + at, pattern);
     } else if (text.len >= 8) { /* the last word overlaps the one before: only its bytes from `at` on are new */
-      const uint64_t x = ms_load64(text.ptr + text.len - 8) ^ pattern;
-      mask = ~(((x & low7) + low7) | x | low7);
+      mask = byte_mask_8(text.ptr + text.len - 8, pattern);
       mask &= ~UINT64_C(0) << ((8 - (text.len - at)) * 8);
       at = text.len - 8;
     } else {
@@ -206,11 +242,26 @@ static bool replaced_length(size_t text_len, size_t count, size_t old_len, size_
   return true;
 }
 
-static uint8_t *write_bytes(uint8_t *destination, MsSpan source) {
-  if (source.len != 0) {
-    __builtin_memcpy(destination, source.ptr, source.len);
+static MS_ALWAYS_INLINE uint8_t *write_bytes(uint8_t *destination, MsSpan source) {
+  const size_t n = source.len;
+  const uint8_t *src = source.ptr;
+  if (n <= 16) {
+    if (n >= 8) {
+      __builtin_memcpy(destination, src, 8);
+      __builtin_memcpy(destination + n - 8, src + n - 8, 8);
+    } else if (n >= 4) {
+      __builtin_memcpy(destination, src, 4);
+      __builtin_memcpy(destination + n - 4, src + n - 4, 4);
+    } else if (n >= 2) {
+      __builtin_memcpy(destination, src, 2);
+      destination[n - 1] = src[n - 1];
+    } else if (n == 1) {
+      destination[0] = src[0];
+    }
+  } else {
+    __builtin_memcpy(destination, src, n);
   }
-  return destination + source.len;
+  return destination + n;
 }
 
 /* Writes the text with `matches` occurrences of the non-empty `old_text` replaced. */

@@ -5,17 +5,32 @@
   {{ range .Site.Data.navigation.groups }}
   <div class="nav-group">
     <p class="nav-label">{{ .label }}</p>
-    {{ range .paths }}
-      {{ with $current.Site.GetPage . }}
-        {{ partial "docs/nav-tree" (dict "Page" . "Current" $current) }}
-      {{ end }}
-    {{ end }}
+    {{- if .flat -}}
+      {{- range .paths -}}
+        {{- with $current.Site.GetPage . -}}
+          {{- if .IsSection -}}
+            <a href="{{ .RelPermalink }}" {{ if eq . $current }}class="active" aria-current="page"{{ end }}>Overview</a>
+            {{- range partial "docs/navigation-children" . -}}
+              {{ partial "docs/nav-tree" (dict "Page" . "Current" $current) }}
+            {{- end -}}
+          {{- else -}}
+            {{ partial "docs/nav-tree" (dict "Page" . "Current" $current) }}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- else -}}
+      {{- range .paths -}}
+        {{- with $current.Site.GetPage . -}}
+          {{ partial "docs/nav-tree" (dict "Page" . "Current" $current) }}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
   </div>
   {{ end }}
   <div class="nav-resources">
     <span class="nav-label">Resources</span>
     <a href="https://github.com/manuscript-lang/manuscript">Source on GitHub {{ partial "docs/external-icon" . }}</a>
-    <a href="{{ "stdlib.md" | relURL }}">Documentation for AI {{ partial "docs/external-icon" . }}</a>
-    <p>Version {{ partialCached "docs/version" . }} <span>· In development</span></p>
+    <a href="{{ "llms.txt" | relURL }}">llms.txt {{ partial "docs/external-icon" . }}</a>
+    <p>Version {{ partialCached "docs/version" . }} <span>· Beta</span></p>
   </div>
 </nav>

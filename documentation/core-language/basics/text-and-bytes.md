@@ -115,7 +115,7 @@ fn Money.to_string() String {
 
 ## Indexing and character boundaries
 
-There is no `text[index]`, and no integer scalar index into a String. Positions are **byte offsets**, as in Rust. `length()` is the byte count in constant time, and `slice`, `view`, `index_of`, `last_index_of` and `scalar_at` all take byte offsets, so a position found by one can be passed to another. Walk characters with `for c in text.chars()` or the `scalars(text)` stream from `@std/text.ms`.
+There is no `text[index]`, and no integer scalar index into a String. Positions are **byte offsets**. `length()` is the byte count in constant time, and `slice`, `view`, `index_of`, `last_index_of`, and `scalar_at` all take byte offsets, so a position found by one can be passed to another. Walk characters with `for c in text.chars()` or the `scalars(text)` stream from `@std/text.ms`.
 
 Bytes, scalars, and graphemes differ: `"é"` is two UTF-8 bytes; `"e\u{301}"` is two scalars and may display as one grapheme. Grapheme indexing is unsupported.
 

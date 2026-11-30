@@ -27,7 +27,7 @@ The result has as many items as the input, so an empty list gives an empty list.
 Example: `accumulate([1, 2, 3, 4], (a, b) => a + b)` is `[1, 3, 6, 10]`.
 */
 export fn accumulate[T Clonable](values List[T], step fn(T, T) T) List[T] {
-	var out List[T] = []
+	var out = List[T](reserve: values.length())
 
 	for i in 0..values.length() {
 		if i == 0 {
@@ -54,8 +54,8 @@ export fn zip_longest[A Clonable, B Clonable](
 	left List[A],
 	right List[B],
 ) List[Pair[A?, B?]] {
-	var out List[Pair[A?, B?]] = []
 	longest := left.length().max(right.length())
+	var out = List[Pair[A?, B?]](reserve: longest)
 
 	for i in 0..longest {
 		var first A? = null

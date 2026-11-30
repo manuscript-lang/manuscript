@@ -328,7 +328,8 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   const bool narrowed = left->kind == MS_E_NAME && fn_read_type(fn, left) != ms_facts_type(fn->facts, left->id);
   const MsTy member_ty = ms_ty_subst(&fn->cx->program->types, ms_facts_type(fn->facts, expr->id), fn->subst.vars, fn->subst.args,
                                     fn->subst.count);
-  const bool leaves = narrowed && fn->placing_member != expr && taking && ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE &&
+  const bool last_use = fn->facts->last != NULL && fn->facts->last[expr->id] != 0;
+  const bool leaves = narrowed && last_use && fn->placing_member != expr && taking && ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE &&
                       (mir_needs_drop(fn->cx->module, fn_type(fn, member_ty)) || ms_check_holds_resource(fn->cx->program, member_ty));
   /* `(x or d).field` at the last use of `x`: the payload is taken from `x` rather than copied. */
   const bool or_take = taking && left->kind == MS_E_BINARY && left->op == MS_B_OR && fn->placing_member != expr &&
@@ -691,8 +692,16 @@ static MirValue lower_binary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     }
   }
   MirValue left = fn_expr(fn, expr->u.bin.left, LW_BORROW);
+  if (left == MIR_NONE) {
+    return MIR_NONE;
+  }
+  if (expr->op == MS_B_ADD && mir_b_ty(&fn->b, left) == MIR_STR && expr->u.bin.right->kind == MS_E_TEXT &&
+      (expr->u.bin.right->u.text.len > 1 ||
+       (expr->u.bin.right->u.text.len == 1 && expr->u.bin.right->u.text.ptr[0].expr != NULL))) {
+    return fn_text_append(fn, left, expr->u.bin.right);
+  }
   MirValue right = fn_expr(fn, expr->u.bin.right, LW_BORROW);
-  if (left == MIR_NONE || right == MIR_NONE) {
+  if (right == MIR_NONE) {
     return MIR_NONE;
   }
   if (expr->op == MS_B_EQ || expr->op == MS_B_NE) {
@@ -838,9 +847,12 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   /* `none` and a case name build a fresh value; only a binding, a parameter or a constant names storage. */
   const bool names_storage = name_ref != NULL && (name_ref->kind == MS_REF_LOCAL || name_ref->kind == MS_REF_PARAM ||
                                                   name_ref->kind == MS_REF_CONSTANT);
-  /* `Color.Red` names a case, which builds a fresh value; a field read names storage. */
+  /* `Color.Red` and bound method values build fresh values; a field read names storage. */
   const MsRef *member_ref = expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
-  const bool place = names_storage || (expr->kind == MS_E_MEMBER && (member_ref == NULL || member_ref->kind != MS_REF_CASE));
+  const bool member_builds = member_ref != NULL &&
+                             (member_ref->kind == MS_REF_CASE || member_ref->kind == MS_REF_METHOD ||
+                              member_ref->kind == MS_REF_NATIVE || member_ref->kind == MS_REF_OPERATION);
+  const bool place = names_storage || (expr->kind == MS_E_MEMBER && !member_builds);
   if (want != LW_MOVE || !place || value == MIR_NONE || !mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
     /* A resource with nothing to drop still leaves its field when a bind takes it: the refill must not close it again. */
     if (want == LW_MOVE && place && value != MIR_NONE && expr->kind == MS_E_MEMBER && fn->moving_field == expr &&

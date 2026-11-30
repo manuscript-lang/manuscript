@@ -9,7 +9,7 @@ Read configuration from YAML and documents from XML. Both parsers are written in
 
 ## Read a YAML setting
 
-Save as `settings.ms`. One small function per `match` keeps the flow flat. `parse` returns a `YamlValue`: `ObjectValue` for a mapping, `ArrayValue` for a sequence, and `StringValue`, `BoolValue`, `NumberValue` or `Null` for scalars. A number keeps its original text, so nothing is rounded before you choose how to read it. `get` on a map returns an optional, and `get_or(Null)` turns a missing key into `Null`.
+Save as `settings.ms`. One small function per `match` keeps the flow flat. `parse` returns a `YamlValue`: `ObjectValue` for a mapping, `ArrayValue` for a sequence, and `StringValue`, `BoolValue`, `NumberValue` or `Null` for scalars. A number keeps its original text, so nothing is rounded before you choose how to read it. `get` on a map returns an optional, and `or Null` supplies `Null` for a missing key.
 
 <!-- manuscript-example: {"mode":"run","stdout":"port 8080\n"} -->
 ```manuscript

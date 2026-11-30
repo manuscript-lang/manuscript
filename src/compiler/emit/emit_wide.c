@@ -228,6 +228,55 @@ bool emit_wide_zero(EmitCx *cx, MirValue value) {
   return true;
 }
 
+/* A held inline alternative (`alt.new`/`alt.view`): stores only the tag and the active case's leaves into
+ * its cell, leaving inactive-case slots untouched (never read when the tag names this case). */
+bool emit_wide_alt_inline(EmitCx *cx, const MirInst *inst, const MirAltFields *fields) {
+  EmitWide *plan = cx->wide;
+  const MirValue value = inst->res;
+  if (plan == NULL || value == MIR_NONE || !plan->held[value] || plan->incoming[value] || plan->stored[value]) {
+    return false;
+  }
+  const uint32_t case_index = inst->imm.b;
+  const MsSpan leaves = emit_value_leaves(cx, value);
+  uint32_t run_first = 0, run_end = 0, run_operand = 0, run_source = 0;
+  emit_alt_payload_run(cx, inst, &run_first, &run_end, &run_operand, &run_source);
+  if (run_end - run_first < 2 ||
+      !emit_wide_move_leaves(cx, value, run_first, inst->args[run_operand], run_source, run_end - run_first)) {
+    run_first = run_end = 0;
+  }
+  char cell[24];
+  cell_name(cx, value, cell, sizeof cell);
+  uint32_t *offsets = ms_alloc_zeroed(((size_t)leaves.len + 1) * sizeof *offsets);
+  (void)mir_mem_layout(leaves, offsets);
+  ms_strbuild_printf(cx->out, "  store i64 %u, ptr %s\n", case_index, cell);
+  for (uint32_t leaf = 1; leaf < leaves.len; leaf++) {
+    uint32_t operand = 0, source = 0;
+    if (leaf >= run_first && leaf < run_end) {
+      continue;
+    }
+    if (mir_alt_slot_source(fields, case_index, leaf, &operand, &source)) {
+      emit_store_leaf(cx, leaves.ptr[leaf], inst->args[operand], source, emit_address(cx, cell, offsets[leaf]));
+    }
+  }
+  ms_free(offsets);
+  plan->stored[value] = true;
+  plan->moved = MIR_NONE;
+  return true;
+}
+
+bool emit_wide_opt_none(EmitCx *cx, MirValue value) {
+  EmitWide *plan = cx->wide;
+  if (plan == NULL || value == MIR_NONE || !plan->held[value] || plan->incoming[value] || plan->stored[value] ||
+      cx->is_opt_none == NULL || !cx->is_opt_none[value]) {
+    return false;
+  }
+  char cell[24];
+  cell_name(cx, value, cell, sizeof cell);
+  ms_strbuild_printf(cx->out, "  store i8 0, ptr %s\n", cell);
+  plan->stored[value] = true;
+  return true;
+}
+
 /* A held value made by loading its leaves from memory at `from`: its cell is that memory's layout, so one copy fills
  * it and nothing is stored after. False when the value is not held here. */
 bool emit_wide_fill(EmitCx *cx, MirValue value, const char *from, const uint32_t *at) {
@@ -289,8 +338,11 @@ bool emit_wide_move_leaves(EmitCx *cx, MirValue dst, uint32_t to, MirValue src, 
   cell_name(cx, src, scell, sizeof scell);
   if (same) {
     const bool shared = !plan->incoming[src] && cx->pool[src] == cx->pool[dst];
-    /* A value built where it goes (emit_wide_alias) is already there: nothing to write. */
-    if (!(shared && plan->base[dst] + doff[to] == plan->base[src] + soff[from])) {
+    if (from == 0 && count == sleaves.len && cx->is_opt_none != NULL && cx->is_opt_none[src]) {
+      const EmitAddr target = emit_address(cx, dcell, doff[to]);
+      ms_strbuild_printf(cx->out, "  store i8 0, ptr %s\n", target.text);
+    } else if (!(shared && plan->base[dst] + doff[to] == plan->base[src] + soff[from])) {
+      /* A value built where it goes (emit_wide_alias) is already there: nothing to write. */
       const EmitAddr target = emit_address(cx, dcell, doff[to]);
       const EmitAddr source = emit_address(cx, scell, soff[from]);
       ms_strbuild_printf(cx->out, "  call void @llvm.%s.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
@@ -433,7 +485,7 @@ void emit_wide_alias_cells(EmitCx *cx) {
 
 /* Whether the edge `index` of `term` copies a held block parameter. */
 static bool wide_params(const EmitCx *cx, const MirTerm *term, uint32_t index) {
-  const MirTarget *edge = emit_edge(term, index);
+  const MirTarget *edge = mir_term_target_const(term, index);
   const MirBlockData *target = &cx->func->blocks.ptr[edge->block];
   for (uint32_t param = 0; cx->wide != NULL && param < edge->nargs; param++) {
     const MirValue value = target->params.ptr[param].value;
@@ -452,7 +504,7 @@ bool emit_wide_edge_copies(const EmitCx *cx, const MirTerm *term, uint32_t index
  * the target itself (a swap around a loop) is copied leaf by leaf through registers read at the block start, so
  * no copy overwrites a source. */
 void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index) {
-  const MirTarget *edge = emit_edge(term, index);
+  const MirTarget *edge = mir_term_target_const(term, index);
   const MirBlockData *target = &cx->func->blocks.ptr[edge->block];
   bool overlap = false;
   for (uint32_t param = 0; param < edge->nargs && !overlap; param++) {
@@ -470,6 +522,10 @@ void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index) {
     char to[24];
     char from[24];
     cell_name(cx, dest, to, sizeof to);
+    if (cx->is_opt_none != NULL && cx->is_opt_none[source]) {
+      ms_strbuild_printf(cx->out, "  store i8 0, ptr %s\n", to);
+      continue;
+    }
     if (overlap) {
       emit_leaves_at(cx, source, to, false);
       continue;
@@ -490,6 +546,10 @@ bool emit_wide_return(EmitCx *cx, MirValue value) {
   }
   if (!cx->wide->incoming[value] && cx->wide->base[value] == 0 && cx->pool[value] == cx->wide->ret_cell) {
     return true; /* built in the result area */
+  }
+  if (cx->is_opt_none != NULL && cx->is_opt_none[value]) {
+    ms_strbuild_printf(cx->out, "  store i8 0, ptr %%sret\n");
+    return true;
   }
   char from[24];
   cell_name(cx, value, from, sizeof from);

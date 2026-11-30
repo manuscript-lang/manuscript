@@ -48,19 +48,27 @@ void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out) {
 static void push_run(const MsList *v, const MsTypeDesc *d, size_t start, size_t count, MsList *out) {
   MsList run = {0};
   ms_list_reserve(&run, d->size, count);
-  for (size_t at = 0; at < count; at++) {
-    ms_slot_copy(d, ms_list_slot(v, d, start + at), ms_list_slot(&run, d, at));
-    run.len = at + 1;
+  if (ms_desc_is_plain(d)) {
+    if (count != 0) {
+      __builtin_memcpy(run.ptr, v->ptr + start * d->size, count * d->size);
+    }
+    run.len = count;
+  } else {
+    for (size_t at = 0; at < count; at++) {
+      ms_slot_copy(d, ms_list_slot(v, d, start + at), ms_list_slot(&run, d, at));
+      run.len = at + 1;
+    }
   }
   ms_list_push(out, sizeof run, &run);
 }
 
 void msrt_list_chunks(const MsList *v, const MsTypeDesc *d, int64_t size, MsList *out) {
   *out = empty_list;
-  if (size <= 0) {
+  if (size <= 0 || v->len == 0) {
     return;
   }
   const size_t width = (uint64_t)size > v->len ? v->len : (size_t)size;
+  ms_list_reserve(out, sizeof(MsList), (v->len - 1) / width + 1);
   for (size_t start = 0; start < v->len; start += width) {
     const size_t left = v->len - start;
     push_run(v, d, start, left < width ? left : width, out);
@@ -73,6 +81,7 @@ void msrt_list_windows(const MsList *v, const MsTypeDesc *d, int64_t size, MsLis
     return;
   }
   const size_t width = (size_t)size;
+  ms_list_reserve(out, sizeof(MsList), v->len - width + 1);
   for (size_t start = 0; start + width <= v->len; start++) {
     push_run(v, d, start, width, out);
   }
@@ -101,6 +110,13 @@ void msrt_list_free_raw(MsList *v) {
 
 void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d) {
   if (!ms_unwinding() && items->len == v->len && v->len != 0) {
+    if (v->cap != 0 && items->cap != 0) {
+      ms_free(v->ptr);
+      v->ptr = items->ptr;
+      v->cap = items->cap;
+      *items = empty_list;
+      return;
+    }
     __builtin_memcpy(v->ptr, items->ptr, v->len * d->size);
   }
   msrt_list_free_raw(items);

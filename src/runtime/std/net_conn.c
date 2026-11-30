@@ -381,6 +381,11 @@ bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out) {
   return true;
 }
 
+/* Appends what a read took to the caller's buffer. */
+static void append(MsBytes *out, const uint8_t *data, size_t count) {
+  __builtin_memcpy(ms_list_extend(out, 1, count), data, count);
+}
+
 /* With one scheduler thread the loop thread's wait overlaps the thread's own work and wins (one CPU: 82k against 66k
  * requests a second); with several it is the ceiling. So with no read posted, the bytes already in the socket are
  * read on the calling thread, which keeps the loop thread (the one thread every connection shares) out of the common
@@ -405,7 +410,7 @@ static ssize_t read_direct(MsNetCore *core, size_t capacity, MsBytes *out) {
     count = read(fd, scratch, length);
 #endif
     if (count > 0) {
-      *out = ms_bytes_from_span(ms_span_of(scratch, (size_t)count));
+      append(out, scratch, (size_t)count);
     } else if (count < 0) {
       count = -1; /* would block: wait on the loop; any other error is reported there */
     }
@@ -478,7 +483,7 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
       const ssize_t count = read((int)fd, scratch, length);
       if (count > 0) {
         core->drained = (size_t)count < length;
-        *out = ms_bytes_from_span(ms_span_of(scratch, (size_t)count));
+        append(out, scratch, (size_t)count);
         *err = ms_string_empty();
         *result = MS_STATUS_OK;
         handled = true;
@@ -517,7 +522,7 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
 #endif
 }
 
-/* Up to `capacity` bytes: MS_STATUS_NONE at the end of the stream. */
+/* Up to `capacity` bytes, appended to `out`: MS_STATUS_NONE at the end of the stream. */
 static uint8_t ms_net_read(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBytes *out, MsString *err) {
   uint8_t result = MS_STATUS_OK;
   if (edge_reads(core) && read_edge(core, capacity, timeout_ns, out, err, &result)) {
@@ -566,7 +571,7 @@ static uint8_t ms_net_read(MsNetCore *core, size_t capacity, int64_t timeout_ns,
       ms_net_op_free(&read->op);
       return MS_STATUS_NONE; /* the end of the stream */
     }
-    *out = ms_bytes_from_span(ms_span_of(read->data, read->length));
+    append(out, read->data, read->length);
   }
   ms_net_op_free(&read->op);
   return status;
@@ -745,10 +750,16 @@ uint8_t msstd_net_connection_read(const MsObj *handle, uint8_t has_max, int64_t 
   if (has_max != 0) {
     capacity = (size_t)max;
   }
+  *out = (MsBytes){0};
   if (capacity == 0) {
     return MS_STATUS_OK;
   }
   return ms_net_read(ms_net_handle_core(handle), capacity, ms_net_timeout(has_timeout, timeout), out, err);
+}
+
+uint8_t ms_net_connection_append(const MsObj *handle, int64_t timeout_ns, MsBytes *out, MsString *err) {
+  *err = ms_string_empty();
+  return ms_net_read(ms_net_handle_core(handle), READ_DEFAULT, timeout_ns, out, err);
 }
 
 uint8_t msstd_net_connection_write_bytes(const MsObj *handle, const MsBytes *data, uint8_t has_timeout, int64_t timeout,

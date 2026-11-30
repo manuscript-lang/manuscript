@@ -26,6 +26,8 @@ MsSpan ms_diff_path(const MsDiffFile *file);
 
 /* Head-side line numbers the hunks changed; a removal belongs to the head line that follows it. */
 void ms_diff_touched(MsArena *arena, const MsDiffFile *file, int64_t **lines, size_t *count);
+/* The head lines `file` adds, and each removed line's text with the head line it sat before, for showing hunks. */
+void ms_diff_edits(MsArena *arena, const MsDiffFile *file, int64_t **added, size_t *added_count, int64_t **removed_at, MsSpans *removed);
 
 /* Reads a unified diff (git or plain `diff -u`). False leaves the reason in `error`. */
 bool ms_diff_parse(MsArena *arena, MsSpan text, MsDiffFiles *files, MsSpan *error);

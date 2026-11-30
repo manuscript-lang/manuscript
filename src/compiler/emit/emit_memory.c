@@ -117,6 +117,10 @@ void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, bool load) {
 /* Writes the leaves of `value` to memory at `base`: a held value is its cell, which has the
  * layout of that memory, so it is copied as one block. */
 void emit_store_value(EmitCx *cx, MirValue value, const char *base) {
+  if (cx->is_opt_none != NULL && cx->is_opt_none[value]) {
+    ms_strbuild_printf(cx->out, "  store i8 0, ptr %s%s\n", base, tbaa_text(cx));
+    return;
+  }
   char cell[24];
   MsSpan leaves = emit_value_leaves(cx, value);
   if (leaves.len >= 4 && emit_wide_address(cx, value, cell, sizeof cell)) {

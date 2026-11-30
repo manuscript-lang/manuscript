@@ -3,8 +3,6 @@
 
 #include "base/alloc.h"
 #include "base/fatal.h"
-#include "compiler/emit/emit_debug.h"
-#include "compiler/emit/emit_func.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_pass.h"
 
@@ -259,8 +257,8 @@ static uint32_t order_blocks(ClCx *cx, uint32_t *order) {
   while (depth > 0) {
     const uint32_t block = stack[depth - 1];
     const MirTerm *term = &func->blocks.ptr[block].term;
-    if (next[block] < emit_edge_count(term)) {
-      const MirTarget *target = emit_edge(term, next[block]++);
+    if (next[block] < mir_term_ntargets(term)) {
+      const MirTarget *target = mir_term_target_const(term, next[block]++);
       if (state[target->block] == 0) {
         state[target->block] = 1;
         stack[depth++] = target->block;
@@ -294,8 +292,8 @@ static bool types_ok(ClCx *cx) {
   }
   for (uint32_t block = 0; block < func->blocks.len; block++) {
     const MirTerm *term = &func->blocks.ptr[block].term;
-    for (uint32_t edge = 0; edge < emit_edge_count(term); edge++) {
-      if (emit_edge(term, edge)->block == 0) {
+    for (uint32_t edge = 0; edge < mir_term_ntargets(term); edge++) {
+      if (mir_term_target_const(term, edge)->block == 0) {
         cx->why = "entry block is a branch target";
         return false;
       }
@@ -345,7 +343,7 @@ static void name_params(ClCx *cx) {
     const char *type_name = NULL;
     uint32_t bits = 0;
     uint32_t encoding = 0;
-    if (!emit_debug_scalar(cx->module, ty, &type_name, &bits, &encoding)) {
+    if (!mir_debug_scalar(cx->module, ty, &type_name, &bits, &encoding)) {
       continue;
     }
     const MsSpan name = ms_names_span(&cx->module->names, named->name);

@@ -1,10 +1,12 @@
 /* compiler/own/result_borrows.c: see borrows.h. */
 #include "compiler/own/look_fields.h"
 #include "compiler/own/result_borrows.h"
+#include "compiler/own/entry.h"
 
 #include "base/alloc.h"
 #include "compiler/check/properties.h"
 #include "compiler/natives/native_sigs.h"
+#include "compiler/own/bind.h"
 #include "compiler/own/class.h"
 #include "compiler/syntax/walk.h"
 
@@ -62,6 +64,7 @@ typedef struct Pass {
   bool look_receiver; /* the method's receiver is a look record: a `&` result keeps its sources, not the receiver */
   MsName self_name;
   const MsExpr *lambda; /* the closure being judged: only its own parameters are positions, a captured one is not */
+  MsBindingList captures; /* the bindings the closure captures: a part of one stays with the closure */
   const MsTy *written; /* by node of this module: the type a written type resolved to (MS_TY_NONE, which is 0, if none) */
 } Pass;
 
@@ -71,6 +74,7 @@ static Reach join(Reach left, Reach right) {
 
 static const Reach NEUTRAL = {0, false};
 static const Reach OWNED = {0, true};
+#define CAPTURED (UINT64_C(1) << 62) /* a part of a value the closure captures */
 
 static Reach classify(Pass *pass, const MsExpr *expr);
 
@@ -88,7 +92,7 @@ static int position_of(const Pass *pass, const MsExpr *name) {
     return -1;
   }
   const uint32_t position = ref->local + (pass->method ? 1u : 0u);
-  return position < 63 ? (int)position : -1;
+  return position < 62 ? (int)position : -1;
 }
 
 static void add_view(Pass *pass, uint32_t local, const MsExpr *source) {
@@ -174,6 +178,14 @@ static void view_expr(void *ctx, const MsExpr *expr) {
   }
 }
 
+/* Whether `name` is bound outside the closure being judged. */
+static bool captured(const Pass *pass, const MsExpr *name) {
+  uint32_t binding = 0;
+  return pass->lambda != NULL && name->kind == MS_E_NAME && ms_bind_of(pass->facts, name->id, &binding) &&
+         ms_binding_list_contains(&pass->captures, binding) &&
+         !ms_own_look_record(pass->program, ms_facts_type(pass->facts, name->id)); /* a captured look has its own report */
+}
+
 static Reach classify_place(Pass *pass, const MsExpr *expr) {
   const MsExpr *root = expr;
   for (;;) {
@@ -192,6 +204,9 @@ static Reach classify_place(Pass *pass, const MsExpr *expr) {
   const MsRef *ref = ms_facts_ref(pass->facts, root->id);
   if (ref != NULL && ref->kind != MS_REF_PARAM && ref->kind != MS_REF_LOCAL) {
     return NEUTRAL; /* a constant or a case such as `none` owns nothing */
+  }
+  if (root != expr && captured(pass, root)) {
+    return (Reach){.mask = CAPTURED, .owned = false};
   }
   if (ref != NULL && ref->kind == MS_REF_LOCAL) {
     Reach joined = NEUTRAL;
@@ -267,7 +282,8 @@ static Reach classify(Pass *pass, const MsExpr *expr) {
   }
   const MsExpr *container = NULL;
   if (is_element(pass, expr, &container)) {
-    return classify(pass, container); /* an element of a list is a part of it */
+    /* an element of a list is a part of it */
+    return captured(pass, container) ? (Reach){.mask = CAPTURED, .owned = false} : classify(pass, container);
   }
   return expr->kind == MS_E_CALL ? classify_call(pass, expr) : OWNED;
 }
@@ -581,7 +597,9 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   }
   const MsParams params = expr->u.lambda.params;
   const MsExpr *outer = pass->lambda;
+  const MsBindingList outer_captures = pass->captures;
   pass->lambda = expr;
+  pass->captures = ms_bind_captures(pass->facts, expr);
   pass->views.len = 0;
   pass->depth = 0;
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = view_stmt, .expr = view_expr}, params, expr->u.lambda.body);
@@ -595,12 +613,21 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
     used |= value->kind == MS_E_CALL ? 0 : classify(pass, value).mask;
   }
   expr_ptr_list_free(&returns.values);
+  ms_binding_list_free(&pass->captures);
   pass->lambda = outer;
+  pass->captures = outer_captures;
   uint64_t handed = function_positions(pass, params);
   for (uint32_t index = 0; index < params.len && index < ms_ty_param_count(types, ty) && index < 63; index++) {
     handed |= (ms_ty_params(types, ty)[index].flags & MS_PARAM_MOVE) != 0 ? UINT64_C(1) << index : 0;
   }
   used &= ~handed & ~MS_RESULT_BORROWED;
+  if ((used & CAPTURED) != 0) {
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append_text(&text, "the closure's result is a part of a value it captures, but a closure returns a new value; return a "
+                                   "`.clone()` of the part");
+    ms_check_report(pass->program, pass->self_module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    return;
+  }
   for (uint32_t index = 0; index < params.len && index < 63; index++) {
     if ((used & (UINT64_C(1) << index)) == 0) {
       continue;
@@ -888,7 +915,7 @@ MsNativeGet ms_own_native_get(const MsCheckProgram *program, const MsFacts *fact
     return MS_NATIVE_GET_NONE;
   }
   const MsTyTable *types = &program->types;
-  const MsTy held = ms_facts_type(facts, callee->u.member.left->id);
+  const MsTy held = ms_own_read_type(facts, callee->u.member.left);
   if (held == MS_TY_NONE) {
     return MS_NATIVE_GET_NONE;
   }

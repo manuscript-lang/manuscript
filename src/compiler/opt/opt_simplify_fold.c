@@ -555,15 +555,14 @@ static SfAct sf_optional_rule(const SfEnv *e, const MirInst *inst) {
     if (d != NULL && (d->op == MOP_OptSome || d->op == MOP_OptView)) {
       return sf_const_bool(true);
     }
-    if (d != NULL && (d->op == MOP_OptNone || d->op == MOP_OptNoneOwned)) {
+    if (d != NULL && d->op == MOP_OptNone) {
       return sf_const_bool(false);
     }
     return sf_keep();
   default:
     break;
   }
-  /* A borrowed optional borrows its payload, so `opt.get` of it is the payload itself.
-   * `opt.unwrap` owns its result, so it keeps copying. */
+  /* A borrowed optional borrows its payload, so `opt.get` of it is the payload itself. */
   if (inst->op == MOP_OptGet && d != NULL && d->op == MOP_OptView) {
     return sf_alias(d->args[0]);
   }
@@ -588,7 +587,7 @@ static SfAct sf_float_and_optional_rule(const SfEnv *e, const MirInst *inst) {
   }
   case MOP_B2I:
     return sf_ci(e, inst->args[0], &p) ? sf_const_int(p) : sf_keep();
-  case MOP_OptIsSome: case MOP_OptGet: case MOP_OptUnwrap:
+  case MOP_OptIsSome: case MOP_OptGet:
     return sf_optional_rule(e, inst);
   default:
     return sf_float_rule(e, inst);
@@ -606,7 +605,7 @@ static SfAct sf_rule(SfEnv *e, OptInstVec *out, const MirInst *inst) {
     return sf_comparison_rule(e, out, inst);
   case MOP_FAdd: case MOP_FSub: case MOP_FMul: case MOP_FDiv: case MOP_FNeg: case MOP_FSqrt:
   case MOP_FAbs: case MOP_FFloor: case MOP_FCeil: case MOP_FTrunc: case MOP_I2F: case MOP_B2I:
-  case MOP_OptIsSome: case MOP_OptGet: case MOP_OptUnwrap:
+  case MOP_OptIsSome: case MOP_OptGet:
     return sf_float_and_optional_rule(e, inst);
   default:
     return sf_keep();
@@ -711,14 +710,6 @@ static bool sf_apply(SfFold *fold, const SfAct *act, MirInst *inst) {
 static bool sf_fold_inst(SfFold *fold, OptInstVec *out, MirInst *inst) {
   SfEnv *e = fold->env;
   fold->changed |= sf_canonical_order(e, inst);
-  /* A fault guard whose condition is known false never fires. */
-  if (inst->op == MOP_IntOverflowIf) {
-    const SfK k = sf_const(e, inst->args[0]);
-    if (k.kind == SFK_BOOL && k.bits == 0) {
-      fold->changed = true;
-      return false;
-    }
-  }
   const SfAct act = inst->op == MOP_FaultSite ? sf_fault_site_rule(e, inst) : sf_rule(e, out, inst);
   if (!sf_apply(fold, &act, inst)) {
     return false;

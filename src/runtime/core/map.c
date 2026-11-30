@@ -8,6 +8,7 @@
 #include "runtime/core/list_support.h"
 #include "runtime/core/scratch.h"
 #include "runtime/core/string_support.h"
+#include "runtime/core/unwind.h"
 
 /* ---- lifetime and size ---- */
 
@@ -84,12 +85,10 @@ void msrt_map_add_sw8(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint
 /* Stores only when the key is absent; both are consumed either way. */
 void msrt_map_add_default(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val) {
   kd = ms_map_key_desc(m, kd);
-  if (ms_map_has(m, kd, vd, key)) {
+  if (!ms_map_insert_if_absent(m, kd, vd, key, val)) {
     ms_slot_drop(kd, key);
     ms_slot_drop(vd, val);
-    return;
   }
-  ms_map_insert(m, kd, vd, key, val);
 }
 
 /* `remove(key)`: borrows the key. */
@@ -119,6 +118,9 @@ void msrt_map_remove_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, 
   *taken = (MsList){0};
   const MsMapLayout layout = ms_map_layout(kd, vd);
   const MsMapProbe probe = m->len == 0 ? (MsMapProbe){.entry = MS_MAP_NO_ENTRY} : ms_map_probe(m, kd, &layout, key);
+  if (ms_unwinding()) {
+    return;
+  }
   if (probe.entry != MS_MAP_NO_ENTRY) {
     take_value(taken, vd, ms_table_entry(m, &layout, probe.entry) + layout.value_offset);
     const MsTypeDesc plain = moved_out(vd);
@@ -133,6 +135,11 @@ void msrt_map_add_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uin
   *taken = (MsList){0};
   const MsMapLayout layout = ms_map_layout(kd, vd);
   const MsMapProbe probe = ms_map_probe(m, kd, &layout, key);
+  if (ms_unwinding()) {
+    ms_slot_drop(kd, key);
+    ms_slot_drop(vd, val);
+    return;
+  }
   if (probe.entry != MS_MAP_NO_ENTRY) {
     take_value(taken, vd, ms_table_entry(m, &layout, probe.entry) + layout.value_offset);
   }
@@ -180,6 +187,10 @@ uint8_t *msrt_map_slot_borrowed(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc
   kd = ms_map_key_desc(m, kd);
   const MsMapLayout layout = ms_map_layout(kd, vd);
   const MsMapProbe probe = ms_map_probe(m, kd, &layout, key);
+  if (ms_unwinding()) {
+    ms_slot_drop(vd, default_value);
+    return NULL;
+  }
   if (probe.entry == MS_MAP_NO_ENTRY) {
     return append_borrowed(m, &layout, probe.hash, kd, key, default_value);
   }
@@ -196,6 +207,10 @@ void msrt_map_update(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const
   kd = ms_map_key_desc(m, kd);
   const MsMapLayout layout = ms_map_layout(kd, vd);
   const MsMapProbe probe = ms_map_probe(m, kd, &layout, key);
+  if (ms_unwinding()) {
+    ms_slot_drop(vd, initial);
+    return;
+  }
   uint8_t *entry = NULL;
   if (probe.entry == MS_MAP_NO_ENTRY) {
     entry = ms_table_next_entry(m, &layout);
@@ -217,6 +232,10 @@ void msrt_map_add_borrowed(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd,
   kd = ms_map_key_desc(m, kd);
   const MsMapLayout layout = ms_map_layout(kd, vd);
   const MsMapProbe probe = ms_map_probe(m, kd, &layout, key);
+  if (ms_unwinding()) {
+    ms_slot_drop(vd, val);
+    return;
+  }
   if (probe.entry == MS_MAP_NO_ENTRY) {
     (void)append_borrowed(m, &layout, probe.hash, kd, key, val);
     return;
@@ -232,6 +251,10 @@ void msrt_map_add_default_borrowed(MsMap *m, const MsTypeDesc *kd, const MsTypeD
   kd = ms_map_key_desc(m, kd);
   const MsMapLayout layout = ms_map_layout(kd, vd);
   const MsMapProbe probe = ms_map_probe(m, kd, &layout, key);
+  if (ms_unwinding()) {
+    ms_slot_drop(vd, val);
+    return;
+  }
   if (probe.entry == MS_MAP_NO_ENTRY) {
     (void)append_borrowed(m, &layout, probe.hash, kd, key, val);
     return;
@@ -260,6 +283,9 @@ void msrt_map_merge(MsMap *m, const MsMap *other, const MsTypeDesc *kd, const Ms
       ms_slot_copy(vd, entry_value, value.ptr);
     }
     ms_map_insert(m, kd, vd, key.ptr, value.ptr);
+    if (ms_unwinding()) {
+      break;
+    }
   }
   msrt_scratch_close(&key);
   msrt_scratch_close(&value);

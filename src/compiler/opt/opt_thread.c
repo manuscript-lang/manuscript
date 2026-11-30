@@ -62,8 +62,7 @@ static ThKnown known_of_def(const Th *t, MirValue v) {
   case MOP_BConst: return (ThKnown){TK_INT, d->imm.a ? 1 : 0};
   case MOP_AltNew: return (ThKnown){TK_ALT, d->imm.b};
   case MOP_OptSome: return (ThKnown){TK_OPT, 1};
-  case MOP_OptNone:
-  case MOP_OptNoneOwned: return (ThKnown){TK_OPT, 0};
+  case MOP_OptNone: return (ThKnown){TK_OPT, 0};
   default: return (ThKnown){TK_NONE, 0};
   }
 }
@@ -158,7 +157,7 @@ static bool op_cloneable(const Th *t, const MirInst *in) {
   switch (in->op) {
   case MOP_Slot: case MOP_ScopeBegin: case MOP_ScopeOwn:
   case MOP_ScopeEnd: case MOP_ScopeDisown: case MOP_ScopeUnpin: case MOP_ScopeMark: case MOP_DepthEnter:
-  case MOP_DepthLeave: case MOP_StackNear:
+  case MOP_StackNear:
     return false;
   default:
     (void)t;

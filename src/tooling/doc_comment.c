@@ -282,7 +282,7 @@ MsSpan ms_leading_comment(MsArena *arena, MsSpan source, size_t offset) {
   const bool receiver_method = ms_span_starts_with_text(prefix, "fn ") && ms_span_ends_with_text(prefix, ".");
   static const char *const MODIFIERS[] = {"export", "opaque", "extern"};
   const bool lead = words_among(prefix, MODIFIERS, 3) || ms_span_is_text(prefix, "fn") || ms_span_is_text(prefix, "var fn") ||
-                    ms_span_is_text(prefix, "move fn") || ms_span_is_text(prefix, "case");
+                    ms_span_is_text(prefix, "move fn") || ms_span_is_text(prefix, "hold fn") || ms_span_is_text(prefix, "case");
   if (!lead && !receiver_method) {
     return ms_span_of_text("");
   }

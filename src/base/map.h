@@ -193,6 +193,11 @@ MsMapProbe ms_map_probe(const MsMap *map, const MsTypeDesc *key, const MsMapLayo
 void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot,
                    uint8_t *value_slot);
 
+/* Inserts only when `key_slot` is absent (and not unwinding), consuming both slots on true and leaving
+ * them untouched on false so the caller can drop or handle the duplicate without a second probe. */
+bool ms_map_insert_if_absent(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot,
+                             uint8_t *value_slot);
+
 bool ms_map_has(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, const uint8_t *key_slot);
 
 /* The value stored for `key`, or NULL; valid until the map changes. A set has no values. */
@@ -321,5 +326,8 @@ static inline uint64_t ms_hash_u32_key(const uint32_t *key) { return ms_hash_int
 static inline bool ms_equal_u32_key(const uint32_t *a, const uint32_t *b) { return *a == *b; }
 static inline uint64_t ms_hash_u64_key(const uint64_t *key) { return ms_hash_int(*key); }
 static inline bool ms_equal_u64_key(const uint64_t *a, const uint64_t *b) { return *a == *b; }
+
+/* Installs the unwinding predicate checked after user-defined key hash/equals callbacks. */
+void ms_map_set_unwinding(bool (*unwinding)(void));
 
 #endif

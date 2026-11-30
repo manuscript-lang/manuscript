@@ -61,6 +61,8 @@ void test_document_diagnostic(MsStrBuild *out, const char *phase, MsSpan message
 /* With `--json` a command's standard output is the document's `stdout` member, not the terminal: `into` collects it
  * (NULL ends the capture). */
 void test_output_capture(MsStrBuild *into);
+void test_document_capture(MsStrBuild *into);
+void test_error_capture(MsStrBuild *into);
 bool test_capturing(void);
 
 /* Writes to `stream`; standard output goes to the capture while one is active. */

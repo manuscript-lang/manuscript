@@ -138,12 +138,10 @@ static uint8_t close_object(TreeBuilder *builder, Mark mark) {
   }
   for (size_t i = 0; i < count && status == MS_STATUS_OK; i++) {
     uint8_t *key = (uint8_t *)&builder->keys[mark.keys + i];
-    if (msrt_map_contains(&map, &ms_desc_string, builder->desc, key)) {
+    if (!ms_map_insert_if_absent(&map, &ms_desc_string, builder->desc, key, value_at(builder, mark.values + i))) {
       drop_members(builder, mark, i);
       msrt_map_drop(&map, &ms_desc_string, builder->desc);
       status = MS_STATUS_INVALID_DATA;
-    } else {
-      msrt_map_add(&map, &ms_desc_string, builder->desc, key, value_at(builder, mark.values + i));
     }
   }
   builder->key_count = mark.keys;

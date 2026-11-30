@@ -60,6 +60,17 @@ static void check_result_enclosing(Body *body, MsPos pos, MsTy operand, MsTy enc
   report(body, pos, &text);
 }
 
+/* `?` on an Optional in a function that returns neither an Optional nor Void; a Result function converts the absence. */
+static void report_optional_try(Body *body, MsPos pos, MsTy result) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append_text(&text, ms_ty_is(&body->program->types, result, MS_BUILTIN_Result)
+                                     ? "'?' on an Optional leaves the function when the value is absent, but this function returns a "
+                                       "Result; turn the absence into an error with 'ok_or(x, Error(\"...\"))?', or use 'if x != null'"
+                                     : "'?' on an Optional leaves the function when the value is absent, so the function must return an "
+                                       "Optional or Void; declare it to return T?, or use 'if x != null', or 'x or default'");
+  report(body, pos, &text);
+}
+
 void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
   const MsTyTable *types = &body->program->types;
   if (!body_reports(body) || body->quiet || operand == MS_TY_NONE) {
@@ -83,11 +94,7 @@ void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
   if (optional) {
     const bool returns_optional = ms_ty_is(types, enclosing, MS_BUILTIN_Optional);
     if (!returns_optional && !ms_ty_is(types, enclosing, MS_BUILTIN_Void)) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "'?' on an Optional leaves the function when the value is absent, so the "
-                                     "function must return an Optional or Void; declare it to return T?, or use "
-                                     "'if x != null', or 'x or default'");
-      report(body, expr->pos, &text);
+      report_optional_try(body, expr->pos, enclosing);
     }
     return;
   }
@@ -121,11 +128,7 @@ void body_check_pending_try(Body *body, size_t start, MsTy result) {
       if (returns_optional || returns_void) {
         continue;
       }
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "'?' on an Optional leaves the function when the value is absent, so the "
-                                     "function must return an Optional or Void; declare it to return T?, or use "
-                                     "'if x != null', or 'x or default'");
-      report(body, entry.pos, &text);
+      report_optional_try(body, entry.pos, result);
       continue;
     }
     check_result_enclosing(body, entry.pos, entry.operand, result, entry.is_for_stream, true);

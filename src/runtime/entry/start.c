@@ -19,6 +19,7 @@
 
 #include "base/alloc.h"
 #include "base/env.h"
+#include "base/map.h"
 #include "runtime/core/alloc.h"
 #include "runtime/core/cancel.h"
 #include "runtime/core/fault.h"
@@ -328,6 +329,7 @@ static void runtime_thread(void *argument) {
 int msrt_start(MsMainFn main_fn, const MsTables *tables, int argc, const char *const *argv) {
   ms_profile_start(); /* first: the threads started below must not take the profiling signal */
   ms_fault_install_base_hook();
+  ms_map_set_unwinding(ms_unwinding);
   ms_obj_install_bounded_drop();
   ms_frames_install(tables); /* without them a report simply has no source frames */
   /* libuv keeps a private copy of the arguments, which set_title may overwrite in place: read them from the copy. */

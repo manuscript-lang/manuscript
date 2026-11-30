@@ -282,6 +282,60 @@ static void free_outcomes(FmtOutcome *outcomes, size_t count) {
   free(outcomes);
 }
 
+static int run_fmt(MsArena *arena, const FmtOptions *options, const TargetList *targets, MsStrBuild *json_out,
+                   MsStrBuild *err_out) {
+  int status = 0;
+  FmtFileList files = {0};
+  FmtProblemList problems = {0};
+  fmt_resolve_targets(arena, targets->ptr, targets->len, &files, &problems);
+  const size_t count = problems.len + files.len;
+  FmtOutcome *outcomes = calloc(count == 0 ? 1 : count, sizeof *outcomes);
+  if (outcomes == NULL) {
+    if (err_out != NULL) {
+      ms_strbuild_append_text(err_out, "ms fmt: out of memory\n");
+    } else {
+      (void)fprintf(stderr, "ms fmt: out of memory\n");
+    }
+    fmt_file_list_free(&files);
+    fmt_problem_list_free(&problems);
+    return STATUS_FAILED;
+  }
+  for (size_t index = 0; index < problems.len; index++) {
+    report_problem(&outcomes[index], &problems.ptr[index]);
+    status |= print_console(&outcomes[index], options);
+  }
+  for (size_t index = 0; index < files.len; index++) {
+    outcomes[problems.len + index].display = files.ptr[index].display;
+    outcomes[problems.len + index].listed = true;
+  }
+  format_files(files.ptr, files.len, options, outcomes + problems.len);
+  for (size_t index = 0; index < files.len; index++) {
+    status |= print_console(&outcomes[problems.len + index], options);
+  }
+  if (files.len == 0 && status == 0 && !options->json) {
+    (void)fprintf(stderr, "ms fmt: no .ms files found in ");
+    for (size_t index = 0; index < targets->len; index++) {
+      (void)fprintf(stderr, "%s%.*s", index == 0 ? "" : ", ", (int)targets->ptr[index].len,
+                    (const char *)targets->ptr[index].ptr);
+    }
+    if (targets->len == 1) {
+      MsArena scratch = ms_arena_new();
+      ms_span_write(stderr, ms_project_nested_hint(&scratch, targets->ptr[0]));
+      ms_arena_free(&scratch);
+    }
+    (void)fputc('\n', stderr);
+    status = 1;
+  }
+  ms_sort((uint8_t *)outcomes, count, sizeof *outcomes, outcome_order, NULL);
+  if (options->json && json_out != NULL) {
+    write_report(json_out, outcomes, count);
+  }
+  free_outcomes(outcomes, count);
+  fmt_file_list_free(&files);
+  fmt_problem_list_free(&problems);
+  return status;
+}
+
 int ms_fmt_command(int argc, char **argv) {
   FmtOptions options = {0};
   TargetList targets = {0};
@@ -292,52 +346,29 @@ int ms_fmt_command(int argc, char **argv) {
   }
   ms_sort((uint8_t *)targets.ptr, targets.len, sizeof targets.ptr[0], order_targets, NULL);
   MsArena arena = ms_arena_new();
-  FmtFileList files = {0};
-  FmtProblemList problems = {0};
-  fmt_resolve_targets(&arena, targets.ptr, targets.len, &files, &problems);
-  const size_t count = problems.len + files.len;
-  FmtOutcome *outcomes = calloc(count == 0 ? 1 : count, sizeof *outcomes);
-  if (outcomes == NULL) {
-    (void)fprintf(stderr, "ms fmt: out of memory\n");
-    return STATUS_FAILED;
-  }
-  for (size_t index = 0; index < problems.len; index++) {
-    report_problem(&outcomes[index], &problems.ptr[index]);
-    status |= print_console(&outcomes[index], &options);
-  }
-  for (size_t index = 0; index < files.len; index++) {
-    outcomes[problems.len + index].display = files.ptr[index].display;
-    outcomes[problems.len + index].listed = true;
-  }
-  format_files(files.ptr, files.len, &options, outcomes + problems.len);
-  for (size_t index = 0; index < files.len; index++) {
-    status |= print_console(&outcomes[problems.len + index], &options);
-  }
-  if (files.len == 0 && status == 0 && !options.json) {
-    (void)fprintf(stderr, "ms fmt: no .ms files found in ");
-    for (size_t index = 0; index < targets.len; index++) {
-      (void)fprintf(stderr, "%s%.*s", index == 0 ? "" : ", ", (int)targets.ptr[index].len,
-                    (const char *)targets.ptr[index].ptr);
-    }
-    if (targets.len == 1) {
-      MsArena scratch = ms_arena_new();
-      ms_span_write(stderr, ms_project_nested_hint(&scratch, targets.ptr[0]));
-      ms_arena_free(&scratch);
-    }
-    (void)fputc('\n', stderr);
-    status = 1;
-  }
-  ms_sort((uint8_t *)outcomes, count, sizeof *outcomes, outcome_order, NULL);
+  MsStrBuild report = ms_strbuild_new();
+  status = run_fmt(&arena, &options, &targets, options.json ? &report : NULL, NULL);
   if (options.json) {
-    MsStrBuild report = ms_strbuild_new();
-    write_report(&report, outcomes, count);
     ms_span_write(stdout, ms_strbuild_span(&report));
-    ms_strbuild_free(&report);
   }
-  free_outcomes(outcomes, count);
-  fmt_file_list_free(&files);
-  fmt_problem_list_free(&problems);
+  ms_strbuild_free(&report);
   ms_arena_free(&arena);
   target_list_free(&targets);
+  return status;
+}
+
+int ms_fmt_run_check_json(MsArena *arena, MsSpan target, MsSpan *out_json, MsSpan *err_text) {
+  const FmtOptions options = {.check = true, .json = true};
+  MsSpan target_copy = ms_arena_copy(arena, target);
+  const TargetList targets = {.ptr = &target_copy, .len = 1};
+  MsArena scratch = ms_arena_new();
+  MsStrBuild json = ms_strbuild_new();
+  MsStrBuild err = ms_strbuild_new();
+  const int status = run_fmt(&scratch, &options, &targets, &json, &err);
+  *out_json = ms_arena_copy(arena, ms_strbuild_span(&json));
+  *err_text = ms_arena_copy(arena, ms_strbuild_span(&err));
+  ms_strbuild_free(&err);
+  ms_strbuild_free(&json);
+  ms_arena_free(&scratch);
   return status;
 }

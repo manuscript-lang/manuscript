@@ -58,17 +58,23 @@ ms_library(ms_project compiler/project
     attach.c attach_effects.c semver.c solve.c solve_choose.c toml.c workspace.c ${std_embedded} ${std_bodies}
   LINK ms_syntax ms_base)
 
+ms_library(ms_llvm compiler/llvm
+  SOURCES
+    llvm_inproc.c
+  LINK ms_base)
+
 ms_library(ms_emit compiler/emit
   SOURCES
     emit_leaf.c emit_memory.c emit_scalar.c emit_call.c emit_checked.c emit_record.c emit_term.c emit_func.c emit.c
     emit_decl.c emit_entry.c emit_data.c emit_option.c emit_list.c emit_string.c emit_closure.c emit_iface.c
-    emit_task.c emit_debug.c emit_tables.c emit_units.c emit_hints.c emit_copies.c emit_dead.c emit_wide.c
-  LINK ms_mir ms_base)
+    emit_task.c emit_debug.c emit_units.c emit_hints.c emit_copies.c emit_dead.c emit_wide.c
+    object.c asm_scan.c asm_tables.c
+  LINK ms_mir ms_llvm ms_base)
 
 ms_library(ms_emit_cl compiler/emit_cl
   SOURCES
     cranelift_inproc.c cl_leaf.c cl_mem.c cl_scalar.c cl_checked.c cl_call.c cl_branch.c cl_record.c cl_data.c cl_option.c cl_list.c cl_string.c cl_closure.c cl_iface.c cl_tables.c cl_func.c cl_module.c
-  LINK ms_emit ms_mir ms_base)
+  LINK ms_mir ms_base)
 
 # One linker per OS family.
 if(WIN32)
@@ -80,8 +86,8 @@ else()
 endif()
 ms_library(ms_link compiler/link
   SOURCES
-    link.c link_job.c object.c llvm_inproc.c asm_scan.c asm_tables.c ${link_os}
-  LINK ms_emit ms_emit_cl ms_base)
+    link.c link_job.c ${link_os}
+  LINK ms_llvm ms_base)
 
 ms_library(ms_check compiler/check
   SOURCES
@@ -97,19 +103,22 @@ ms_library(ms_check compiler/check
 ms_library(ms_own compiler/own
   SOURCES
     class.c own.c unused.c changes.c borrows.c borrows_judge.c look_stores.c uses.c escapes.c moves.c closers.c taken.c result_borrows.c look_fields.c bind.c
-    live_expr.c live_set.c live_stmt.c places.c overlaps.c relays.c expr_text.c
+    callable.c entry.c live_expr.c live_set.c live_stmt.c places.c overlaps.c relays.c expr_text.c
   LINK ms_base ms_syntax ms_project ms_check ms_native_sigs)
 
 ms_library(ms_opt compiler/opt
   SOURCES
     opt_appendfast.c opt_bytesfast.c opt_bytetake.c opt_copyelim.c opt_copyelim_local.c opt_copyelim_move.c
-    opt_copyelim_unbox.c opt_entry_range.c opt_exit_drops.c opt_fieldload.c opt_ifconv.c opt_twins.c opt_thread.c opt_inline.c opt_inline_args.c opt_inline_capture.c opt_inline_closure.c
-    opt_fuse.c opt_inline_dead.c opt_lastuse.c opt_lastuse_region.c opt_optparam.c opt_pipeline.c opt_probe.c
+    opt_copyelim_unbox.c opt_entry_range.c opt_exit_drops.c opt_fieldload.c opt_ifconv.c opt_twins.c opt_thread.c opt_inline.c opt_inline_args.c opt_inline_capture.c opt_inline_closure.c opt_inline_iface.c
+    opt_fuse.c opt_fuse_match.c opt_inline_dead.c opt_lastuse.c opt_lastuse_region.c opt_optparam.c opt_pipeline.c opt_probe.c
     opt_range.c opt_range_eval.c opt_range_len.c opt_range_prove.c opt_range_refine.c opt_simplify.c
     opt_simplify_cfg.c opt_simplify_dead.c opt_simplify_fold.c opt_simplify_mutate.c opt_simplify_phis.c opt_simplify_probes.c
     opt_sortgen.c opt_sortgen_drift.c opt_sortgen_emit.c opt_sortgen_merge.c opt_splitview.c opt_strfast.c opt_strfuse.c opt_unwind_sites.c opt_unwind_thread.c opt_util.c
     opt_viewfast.c
   LINK ms_mir ms_base m)
+
+ms_executable(opt_unit compiler/opt SOURCES opt_fuse_unit.c LINK ms_opt ms_mir ms_base)
+add_test(NAME opt_fuse COMMAND opt_unit)
 
 ms_library(ms_lower compiler/lower
   SOURCES

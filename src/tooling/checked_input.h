@@ -1,7 +1,7 @@
-/* tooling/checked_input.h: the checked half of `ms build`, `ms run` and `ms test`: load and check the input, require
- * the entry the command needs, and report what is wrong as `ms check` does. */
-#ifndef MS_CLI_CHECKED_INPUT_H
-#define MS_CLI_CHECKED_INPUT_H
+/* tooling/checked_input.h: the checked half of `ms build`, `ms run`, `ms test`, `ms check`, `ms fmt --drop-labels`,
+ * and `ms lsp`: load, type-check, and ownership-check an input in one place. */
+#ifndef MS_TOOLING_CHECKED_INPUT_H
+#define MS_TOOLING_CHECKED_INPUT_H
 
 #include "base/arena.h"
 #include "compiler/check/program.h"
@@ -11,11 +11,13 @@
 typedef enum MsInputTarget {
   MS_INPUT_PROGRAM, /* an executable: it needs an entry `main` */
   MS_INPUT_TESTS,   /* the test executable: the project's test files too, and no entry */
-  MS_INPUT_ANALYSIS /* a program or library read, not built: no entry needed (inspect, diagram, review) */
+  MS_INPUT_ANALYSIS /* a program or library read, not built: no entry needed (check, lint, inspect, diagram, review) */
 } MsInputTarget;
 
 typedef struct MsCheckedInput {
   const struct MsStdCache *std_cache; /* set before loading to reuse parsed standard modules; outlives this input */
+  bool all_std;   /* eagerly check every bundled standard module (`ms check --std`; ignores `std_cache`) */
+  bool eager_std; /* check imported standard bodies eagerly without checking unused bundled modules */
   MsNames names;
   MsGraph graph;
   MsCheckProgram program;

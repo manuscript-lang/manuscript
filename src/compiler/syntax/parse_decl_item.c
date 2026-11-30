@@ -403,6 +403,13 @@ MS_NODISCARD static bool member_signature(Parser *p, MsToken token, MsName name,
     return false;
   me->consuming = consuming;
   me->holding = holding;
+  if (parse_kind(p) == MS_T_BlockOpen || parse_kind(p) == MS_T_LBrace) {
+    parse_fail(p, parse_peek(p),
+               parse_fmt(p, "an interface operation has no body; write it in each type's method, or as a function "
+                            "that takes the interface, e.g. fn %S(value %S) ... { ... }",
+                         parse_text(p, mname), ms_names_span(p->names, name)));
+    return false;
+  }
   if (!parse_end(p))
     return false;
   parse_push_ptr(p, me);

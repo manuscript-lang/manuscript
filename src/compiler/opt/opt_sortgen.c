@@ -83,7 +83,7 @@ static bool sg_comparator(const MirModule *m, uint32_t g, const MirFunc **out, M
 }
 
 static bool sg_is_depth(const MirInst *inst) {
-  return inst->op == MOP_DepthEnter || inst->op == MOP_DepthLeave;
+  return inst->op == MOP_DepthEnter;
 }
 
 /* Whether `g(env, a, b)` for `Int`s is exactly `a - b` (`*desc` false) or `b - a` (true), checked

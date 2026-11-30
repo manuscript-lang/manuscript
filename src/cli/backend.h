@@ -4,7 +4,7 @@
 
 #include "base/strbuild.h"
 #include "compiler/check/program.h"
-#include "compiler/emit/emit_tables.h"
+#include "compiler/mir/mir_tables.h"
 
 typedef struct BackendOptions {
   bool optimize; /* run the MIR optimiser; only `ms build --emit mir` leaves it off, to show the MIR before it */
@@ -26,7 +26,7 @@ typedef struct BackendOptions {
 typedef struct BackendProgram {
   MirModule module;
   MsArena arena;
-  EmitTableInfo tables;
+  MirTableInfo tables;
   MsStrBuild object; /* the finished object file when Cranelift wrote it; `ir` is then empty */
   bool native;
 } BackendProgram;
@@ -43,5 +43,10 @@ void ms_backend_program_free(BackendProgram *program);
  * for the program, with the C entry point, into `ir`. On failure returns false and `why` says what failed. */
 bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options, MsStrBuild *ir,
                    MsStrBuild *why);
+
+/* Lowers the program (or its test blocks with `tests`), prepares MIR (or prints raw MIR when `MS_EMIT_RAW` is set),
+ * optionally runs the MIR optimizer, and prints the MIR text into `out`. */
+bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimize, bool tests, MsStrBuild *out,
+                    MsStrBuild *why);
 
 #endif

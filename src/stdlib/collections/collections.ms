@@ -337,8 +337,8 @@ fn List[T Clonable].concat(other List[T]) List[T] { ... }
 // Pairs elements by position into fresh `Pair` records, stopping at the shorter
 // list; both lists are unchanged.
 fn List[T Clonable].zip[U Clonable](other List[U]) List[Pair[T, U]] {
-	var out = List[Pair[T, U]]()
 	size := if self.length() < other.length() { self.length() } else { other.length() }
+	var out = List[Pair[T, U]](reserve: size)
 	for i in 0..size {
 		out.append(Pair[T, U](self[i].clone(), other[i].clone()))
 	}
@@ -411,15 +411,16 @@ Strings join as they are and numbers as decimal text. A record or alternative jo
 Example: `[1, 2, 3].join(",")` is `"1,2,3"`.
 */
 fn List[T].join(separator String) String {
-	var out = ""
+	fast := msrt_list_join_fast(self, separator)
+	if fast != null { return fast }
 
-	for i in 0..self.length() {
-		if i > 0 {
-			out += separator
-		}
-		out += f"{self[i]}"
+	n := self.length()
+	if n == 0 { return "" }
+
+	var out = f"{self[0]}"
+	for i in 1..n {
+		out += f"{separator}{self[i]}"
 	}
-
 	return out
 }
 
@@ -833,7 +834,7 @@ fn hold Map[T Hashable, U Clonable].values() &List[U] { ... }
 // Returns a new list of `MapEntry` records in insertion order. Each record holds a copy
 // of its key and value.
 fn Map[T Hashable & Clonable, U Clonable].entries() List[MapEntry[T, U]] {
-	var out = List[MapEntry[T, U]]()
+	var out = List[MapEntry[T, U]](reserve: self.length())
 	keys := self.keys()
 	var at = 0
 
@@ -1171,7 +1172,11 @@ fn reverse_span[T](var items List[T], start, end Int) Void {
 	}
 }
 
-import msrt_list_distinct, msrt_list_range_by from "@std/internal/collections.ms"
+import (
+	msrt_list_distinct,
+	msrt_list_join_fast,
+	msrt_list_range_by
+) from "@std/internal/collections.ms"
 
 // The built-in integer and float types: the element types `sum` adds.
 export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | Float | Float32

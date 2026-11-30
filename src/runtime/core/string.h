@@ -54,30 +54,30 @@ int64_t msrt_string_compare(const MsString *a, const MsString *b);
 /* ms-sig: msrt_string_is_empty(s: *const StrVal) -> u8 @domain=string @end */
 /* ms-op: msrt_string_is_empty str_is_empty */
 uint8_t msrt_string_is_empty(const MsString *s);
-/* ms-sig: msrt_string_length(s: *const StrVal) -> i64 @domain=string @end */
+/* ms-sig: msrt_string_length(s: *const StrVal) -> i64 @domain=string @leaf @end */
 /* ms-op: msrt_string_length str_bytes */
 int64_t msrt_string_length(const MsString *s);
-/* ms-sig: msrt_string_starts_with(a: *const StrVal, v: *const StrVal) -> u8 @domain=string @end */
+/* ms-sig: msrt_string_starts_with(a: *const StrVal, v: *const StrVal) -> u8 @domain=string @leaf @end */
 uint8_t msrt_string_starts_with(const MsString *a, const MsString *v);
-/* ms-sig: msrt_string_ends_with(a: *const StrVal, v: *const StrVal) -> u8 @domain=string @end */
+/* ms-sig: msrt_string_ends_with(a: *const StrVal, v: *const StrVal) -> u8 @domain=string @leaf @end */
 uint8_t msrt_string_ends_with(const MsString *a, const MsString *v);
-/* ms-sig: msrt_string_scalar_length(s: *const StrVal) -> i64 @domain=string @end */
+/* ms-sig: msrt_string_scalar_length(s: *const StrVal) -> i64 @domain=string @leaf @end */
 int64_t msrt_string_scalar_length(const MsString *s);
-/* ms-sig: msrt_string_char_width(s: *const StrVal, at: i64) -> i64 @domain=string @end */
+/* ms-sig: msrt_string_char_width(s: *const StrVal, at: i64) -> i64 @domain=string @leaf @end */
 int64_t msrt_string_char_width(const MsString *s, int64_t at);
-/* ms-sig: msrt_string_scalar_at_byte(s: *const StrVal, at: i64) -> i64 @domain=string @end */
+/* ms-sig: msrt_string_scalar_at_byte(s: *const StrVal, at: i64) -> i64 @domain=string @leaf @end */
 int64_t msrt_string_scalar_at_byte(const MsString *s, int64_t at);
-/* ms-sig: msrt_string_contains(a: *const StrVal, v: *const StrVal) -> u8 @domain=string @end */
+/* ms-sig: msrt_string_contains(a: *const StrVal, v: *const StrVal) -> u8 @domain=string @leaf @end */
 uint8_t msrt_string_contains(const MsString *a, const MsString *v);
-/* ms-sig: msrt_string_contains_multi(a: *const StrVal, v: *const StrVal) -> u8 @domain=string @end */
+/* ms-sig: msrt_string_contains_multi(a: *const StrVal, v: *const StrVal) -> u8 @domain=string @leaf @end */
 uint8_t msrt_string_contains_multi(const MsString *a, const MsString *v);
-/* ms-sig: msrt_string_count(a: *const StrVal, v: *const StrVal) -> i64 @domain=string @end */
+/* ms-sig: msrt_string_count(a: *const StrVal, v: *const StrVal) -> i64 @domain=string @leaf @end */
 int64_t msrt_string_count(const MsString *a, const MsString *v);
 /* ms-sig: msrt_string_index_of(a: *const StrVal, v: *const StrVal, out: *mut i64) -> u8 @domain=string
- * */
+ * @leaf @end */
 uint8_t msrt_string_index_of(const MsString *a, const MsString *v, int64_t *out);
 /* ms-sig: msrt_string_last_index_of(a: *const StrVal, v: *const StrVal, out: *mut i64) -> u8 @domain=string
- * */
+ * @leaf @end */
 uint8_t msrt_string_last_index_of(const MsString *a, const MsString *v, int64_t *out);
 /* The scalar at byte offset `at` of `s` as an inline string; `for c in s.chars()` reads each scalar this way and
  * advances by its length. `at` is the start of a scalar of the valid text. */
@@ -97,7 +97,7 @@ void msrt_string_to_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_view_bytes(s: *const StrVal, out: *mut VecVal) @borrows @domain=string @end */
 void msrt_string_view_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_index_any(s: *const StrVal, set: *const StrVal, out: *mut i64) -> u8 @domain=string
- * */
+ * @leaf @end */
 uint8_t msrt_string_index_any(const MsString *s, const MsString *set, int64_t *out);
 /* ms-sig: msrt_string_trim_chars(s: *const StrVal, set: *const StrVal, from_start: u8, from_end: u8, out:
  * *mut StrVal) @domain=string @end */

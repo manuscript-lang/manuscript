@@ -25,7 +25,7 @@ void var while
 - So `type Options { ... }` can declare `continue Bool` and `if Int`, `Options(continue: true)` sets it, and `opts.continue` reads it. A binding or function still cannot use these words. `and`, `or`, `not`, `else`, `fn`, `var`, `self`, `void`, `true` and `false` stay reserved everywhere.
 - `try` and `impl` are not keywords. Writing the old `try f(x)` or an `impl` block reports the replacement: a postfix `?` (`f(x)?`) propagates a Result error, and `fn Type.name(...)` declares a method.
 - `opaque` is contextual: it modifies a `type` declaration only directly before `type` (`export opaque type Name { ... }`), so `opaque := 1` is valid.
-- `from` ends an import's names and `bench` starts a benchmark only before a string literal at a module item; both are contextual, so `from := 2` and `bench := 3` are valid.
+- `as` renames an import name only after an imported name; elsewhere it is an ordinary name. `from` ends an import's names and `bench` starts a benchmark only before a string literal at a module item; both are contextual, so `from := 2` and `bench := 3` are valid.
 - Words from other languages (`def`, `lambda`, `elif`, `True`, `False`, `None`, `class`, `except`, `raise`, `finally`, `async`, `await`, `yield`, `global`, `nonlocal`, `del`, `is`, `pass`, `throw`, `catch`, `null`, `undefined`, `new`, `this`, `function`) and Python spellings (`f"..."`, `from "p" import x`, `Callable[[Int], Int]`, `a if c else b`, `case` arms, `()` for Void) are not syntax and get a targeted diagnostic naming the Manuscript form (`fn`, `else if`, `true`, `null`, `void`, `expr?`, and so on).
 - `fixture` names the file fixture inside test blocks when a local `make_fixture` factory returns a concrete `TestHooks` implementer. `fixture` and `self` (the implementation receiver) cannot be declared as parameters or bindings.
 - Built-in type names and alternative constructors are not keywords.
@@ -60,7 +60,7 @@ No identifier character may follow a numeric token except the `d` suffix. Leadin
 - Indentation carries no meaning. [`ms fmt`](../../developer-tooling/source/formatting.md) indents each block four spaces (a tab per level on disk) and puts `{` at the end of the header line and `}` at the start of its own line. A block that fits on one line may stay on it.
 - `else` follows the closing brace on the same line: `} else {` and `} else if c {`. A line that starts with `else` after a `}` line is accepted and joined by the formatter.
 - A line starting with `|`, or `.` not followed by a digit or `.`, continues the previous statement ([pipe flows](expressions.md#pipe-flows)).
-- A `{` opens a block unless it follows a token that expects an operand (`(`, `[`, `,`, `=`, `:=`, `:`, `return`, an operator, `in`) or its matching `}` is followed by `:=` or `=`; there it is a [map literal](../types/collections.md#map-literals) or a destructuring pattern. `=> {` is always a block, so a map returned from an arrow body is written in parentheses: `() => ({"a": 1})`. A bare `{ ... }` statement is a scope.
+- A `{` opens a block unless it follows a token that expects an operand (`(`, `[`, `,`, `=`, `:=`, `:`, `return`, an operator, `in`) or its matching `}` is followed by `:=` or `=`; there it is a [map literal](../types/collections.md#map-literals) or a destructuring pattern. `=> {` is always a block, so a map returned from an arrow body is written in parentheses: `() => ({"a": 1})`. A block belongs to a declaration, `if`, `while`, `for`, match arm or closure; a bare `{ ... }` statement is not a scope.
 - Delimiters must balance. Trailing commas are allowed only in comma-separated forms below.
 
 ### Anonymous functions inside delimiters
@@ -88,7 +88,8 @@ In the EBNF, braces repeat, brackets are optional, and quoted brackets are sourc
 ```ebnf
 Module        = { Import | Declaration } ;
 Import        = "import", ( ImportNames | "(", ImportNames, [ "," ], ")" ), "from", PlainStringLiteral, NEWLINE ;
-ImportNames   = Name, { ",", Name } ;
+ImportNames   = ImportName, { ",", ImportName } ;
+ImportName    = Name, [ "as", Name ] ;
 Declaration   = [ "export" ], (TypeDeclaration | AliasDeclaration | EnumDeclaration | InterfaceDeclaration | FunctionDeclaration
               | ConstantDeclaration | ExternDeclaration)
               | Implementation | TestDeclaration | BenchDeclaration ;
@@ -177,8 +178,7 @@ IfStatement   = "if", [ Name, ":=" | "var", Name, "=" ], Expression, Block,
                 { "else", "if", [ Name, ":=" | "var", Name, "=" ], Expression, Block },
                 [ "else", Block ] ;
 WhileStatement = "while", Expression, Block ;
-ForStatement  = "for", Name, "in", Expression, Block ;
-ScopeStatement = Block ;
+ForStatement  = "for", BindingPattern, "in", Expression, Block ;
 MatchExpression = "match", Expression, "{", MatchArm, { MatchArm }, "}" ;
 MatchArm      = (CasePattern | LiteralPattern | "_"), ArmSuite ;
 LiteralPattern = [ "-" ], Number | String | "true" | "false" ;
@@ -214,16 +214,16 @@ fn positive(value Int) Bool {
 
 - `else if` and `else` follow the closing brace on its line: `} else if c {`, `} else {`. One-line and multi-line blocks may mix; `ms fmt` writes every block of a chain the same way.
 - A match arm is `pattern => value` (or one statement) on one line, or `pattern => { ... }` with statements and then a value.
-- Match patterns use positional payloads, not labels. On a contract view, a pattern names a complete concrete type and one receiver binding, with a final wildcard ([pattern matching](../control-flow/pattern-matching.md)).
+- Match patterns use positional payloads, not labels. On an interface value, a pattern names a complete concrete type and one receiver binding, with a final wildcard ([pattern matching](../control-flow/pattern-matching.md)).
 - `match` is an expression even when discarded; loops are statements, and `if` is a statement. The conditional expression is `if c { a } else { b }`; the `else` is required and chains continue with `else if`. An arrow body may be one: `x => if x > 0 { 1 } else { 0 }`.
 - Local type, implementation, import, test, and bench declarations are rejected; a local function is a `fn` statement, sugar for binding a `fn` (it cannot call itself).
-- Resources follow the [scope-end cleanup](../cleanup/scopes.md) contract. There is no borrow, spawn, or deferred-call syntax. The only ownership keyword is `move`, which marks a parameter or receiver the callee takes ([moving into a function](../types/references.md#moving-into-a-function)); the EBNF above omits it.
+- Resources follow the [scope-end cleanup](../cleanup/scopes.md) contract. There is no spawn or deferred-call syntax. Ownership markers in signatures are `move` (callee takes the argument), `hold` (result borrows from the argument), and `&` (borrowed result or field); see [mutation and references](../types/references.md).
 
 ## Rejected forms
 
 <!-- manuscript-example: {"mode":"error"} -->
 ```manuscript
-count := 3                       // Not a complete module item.
+var count = 3                    // Module-level var is rejected (use := for constants).
 fn wrong() Int:
     return 1                        // A block opens with a brace, not a colon.
 fn wrong() Int {

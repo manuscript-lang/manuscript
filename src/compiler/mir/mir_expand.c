@@ -2,9 +2,8 @@
  *
  * Run once after `unwind`, on the module a back end is about to compile. A checked list access becomes the
  * arithmetic that counts a negative index from the end, a compare of the index against the length, a branch to
- * a block that reports the fault, and the unchecked access (`list.get.u`, `list.set.u`, `list.fill.u`,
- * `list.addr.u`). `opt.unwrap` gets a branch to the none fault ahead of it, and `list.push` becomes a test for a
- * full list, growth to the next capacity (4 when empty, else double) with `list.grow`, and `list.push.u`. With
+ * a block that reports the fault, and the unchecked access (`list.get.u`, `list.set.u`, and
+ * `list.addr.u`). `list.push` becomes a test for a full list, growth to the next capacity (4 when empty, else double) with `list.grow`, and `list.push.u`. With
  * `checks` off the branches are left out. Overflow and division checks stay with the back ends.
  *
  * Fault blocks and the block that grows a list are marked cold: a back end lays them out of line and treats the
@@ -26,13 +25,13 @@ static bool is_join(const MirModule *module, const MirInst *inst) {
 
 static bool expands(const MirModule *module, const MirInst *inst) {
   const MirOp op = (MirOp)inst->op;
-  return is_join(module, inst) || op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListSet || op == MOP_ListSetNn ||
-         op == MOP_ListFill || op == MOP_ListAddr || op == MOP_ListPush || op == MOP_OptUnwrap;
+  return is_join(module, inst) || op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListAddr ||
+         op == MOP_ListPush;
 }
 
 /* The accesses that count a negative index from the end. */
 static bool wraps_index(MirOp op) {
-  return op == MOP_ListGet || op == MOP_ListSet || op == MOP_ListFill || op == MOP_ListAddr;
+  return op == MOP_ListGet || op == MOP_ListAddr;
 }
 
 /* How many blocks `op` adds after the one it is in, apart from fault blocks. */
@@ -40,9 +39,8 @@ static uint32_t continuations(MirOp op, bool checks) {
   if (op == MOP_ListPush) {
     return 2;
   }
-  return (op == MOP_CallRt || !checks) ? 0 : (op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListSet ||
-                                              op == MOP_ListSetNn || op == MOP_ListFill || op == MOP_ListAddr ||
-                                              op == MOP_OptUnwrap) ? 1 : 0;
+  return (op == MOP_CallRt || !checks) ? 0 : (op == MOP_ListGet || op == MOP_ListGetNn ||
+                                              op == MOP_ListAddr) ? 1 : 0;
 }
 
 /* Rewrites one function. Blocks keep their order: a block that is split is followed by its continuations, and
@@ -59,7 +57,7 @@ typedef struct Expander {
   uint32_t next;       /* the number of the next continuation block of the current block */
   const MirBlockData *old; /* the block being rebuilt, and the position of the instruction in it */
   uint32_t at;
-  uint32_t post_index, post_unwrap; /* `msrt_post_index`, `msrt_post_unwrap_none`, interned on first use */
+  uint32_t post_index; /* `msrt_post_index`, interned on first use */
   MirIdList joined;                 /* the `fault.site` results the flag of a join block stands for */
   uint32_t *uses;                   /* by value: how often the function reads it; NULL until a push needs it */
 } Expander;
@@ -167,25 +165,6 @@ static void checked_with_exit(Expander *e, const MirInst *inst, const MirInst *s
   *cur = join;
 }
 
-static void expand_unwrap(Expander *e, const MirInst *inst, MirBlockData *cur) {
-  if (e->checks) {
-    const MirValue some = emit(e, cur, MOP_OptIsSome, inst->args, inst->nargs, mir_imm_none(), MIR_BOOL, inst->loc);
-    const MirInst *site = site_of(e, inst);
-    if (site != NULL) {
-      checked_with_exit(e, inst, site, cur, some, post_fn(e, &e->post_unwrap, "msrt_post_unwrap_none", NULL, 0), NULL, 0,
-                        *inst);
-      return;
-    }
-    MirBlockData fault = mir_block_empty(); /* a function that only unwinds has no exit: its fault ends the program */
-    (void)emit(e, &fault, MOP_CallRt, NULL, 0, mir_imm_ext(post_fn(e, &e->post_unwrap, "msrt_post_unwrap_none", NULL, 0)),
-               MIR_VOID, inst->loc);
-    fault.term = (MirTerm){.kind = MT_FAULT, .value = MIR_NONE, .fault = MF_POSTED};
-    fault.term_loc = inst->loc;
-    guard(e, cur, some, fault);
-  }
-  mir_inst_list_push(&cur->insts, *inst);
-}
-
 /* The block that reports an index outside the list in a function with no exit (one that only unwinds): it posts the
  * fault and ends the program. */
 static MirBlockData index_fault_block(Expander *e, MirValue index, MirValue len, MirLoc loc) {
@@ -202,9 +181,6 @@ static MirOp unchecked_op(MirOp op) {
   switch (op) {
   case MOP_ListGet:
   case MOP_ListGetNn: return MOP_ListGetU;
-  case MOP_ListSet:
-  case MOP_ListSetNn: return MOP_ListSetU;
-  case MOP_ListFill: return MOP_ListFillU;
   default: return MOP_ListAddrU;
   }
 }
@@ -310,8 +286,8 @@ static void expand_wrapping_access(Expander *e, const MirInst *inst, const MirIn
   *cur = ready;
 }
 
-/* A list access: `list.get`, `list.set`, `list.fill` and `list.addr` count a negative index from the end; the
- * `.nn` forms know it is not negative. */
+/* A list access: `list.get` and `list.addr` count a negative index from the end; `list.get.nn` knows it is not
+ * negative. */
 static void expand_access(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const MirOp op = (MirOp)inst->op;
   const MirLoc loc = inst->loc;
@@ -568,11 +544,11 @@ static void expand_inst(Expander *e, const MirInst *inst, MirBlockData *cur) {
     expand_join(e, inst, cur);
     return;
   }
-  switch ((MirOp)inst->op) {
-  case MOP_ListPush: expand_push(e, inst, cur); break;
-  case MOP_OptUnwrap: expand_unwrap(e, inst, cur); break;
-  default: expand_access(e, inst, cur); break;
+  if (inst->op == MOP_ListPush) {
+    expand_push(e, inst, cur);
+    return;
   }
+  expand_access(e, inst, cur);
 }
 
 /* Points the targets of an original terminator at the new numbers of the blocks they name. */
@@ -700,7 +676,7 @@ bool mir_expand(MirModule *module, bool checks) {
     }
     Expander e = {.module = module, .func = &module->funcs.ptr[index], .checks = checks,
                   .join_open = MIR_NONE, .join_extend = MIR_NONE, .join_close = MIR_NONE, .join_format = MIR_NONE,
-                  .post_index = MIR_NONE, .post_unwrap = MIR_NONE};
+                  .post_index = MIR_NONE};
     expand_func(&e);
     mir_idlist_free(&e.joined);
     changed = true;

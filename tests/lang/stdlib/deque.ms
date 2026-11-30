@@ -82,5 +82,38 @@ test "optional elements keep none distinct from absent" {
 	expect_equal(d.pop_front(), present_none)?
 	expect_equal(d.pop_front(), null)?
 }
+
+test "grow preserves order for start == 0, shorter prefix, and shorter suffix" {
+	// start == 0
+	var a = Deque[Int]()
+	for i in 0..9 {
+		a.push_back(i)
+	}
+	expect_equal(a.to_list(), [0, 1, 2, 3, 4, 5, 6, 7, 8])?
+
+	// shorter prefix (start = 1 on capacity 4 -> grow to 8)
+	var b = Deque[Int]()
+	for i in 0..4 {
+		b.push_back(i)
+	}
+	expect_equal(b.pop_front(), 0)?
+	b.push_back(4)
+	b.push_back(5)
+	expect_equal(b.to_list(), [1, 2, 3, 4, 5])?
+
+	// shorter suffix (start = 3 on capacity 4 -> grow to 8)
+	var c = Deque[Int]()
+	for i in 0..4 {
+		c.push_back(i)
+	}
+	expect_equal(c.pop_front(), 0)?
+	expect_equal(c.pop_front(), 1)?
+	expect_equal(c.pop_front(), 2)?
+	c.push_back(4)
+	c.push_back(5)
+	c.push_back(6)
+	c.push_back(7)
+	expect_equal(c.to_list(), [3, 4, 5, 6, 7])?
+}
 // expect-exit: 0
-// expect-tests: passed=5 failed=0
+// expect-tests: passed=6 failed=0

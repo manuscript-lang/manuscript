@@ -434,8 +434,31 @@ static uint32_t ic_capture_free_code(const MirInst *const *defs, MirValue v) {
   return MIR_NONE;
 }
 
+static void ic_mark_term_ptr(void *ctx, MirValue v) {
+  bool *non_load = ctx;
+  non_load[v] = true;
+}
+
+static bool *ic_non_load_uses(MsArena *arena, const MirFunc *f) {
+  bool *non_load = MS_ARENA_NEW_ARRAY(arena, bool, f->values.len + 1);
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *in = &blk->insts.ptr[i];
+      if (in->op == MOP_Load) {
+        continue;
+      }
+      for (uint32_t a = 0; a < in->nargs; a++) {
+        non_load[in->args[a]] = true;
+      }
+    }
+    mir_term_each_value(&blk->term, ic_mark_term_ptr, non_load);
+  }
+  return non_load;
+}
+
 static void ic_fields_scan(IcFields *t, MsArena *arena, const MirModule *m, const MirFunc *f) {
-  const MirInst **defs = MS_ARENA_NEW_ARRAY(arena, const MirInst *, f->values.len);
+  const MirInst **defs = MS_ARENA_NEW_ARRAY(arena, const MirInst *, f->values.len + 1);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
@@ -444,11 +467,14 @@ static void ic_fields_scan(IcFields *t, MsArena *arena, const MirModule *m, cons
       }
     }
   }
+  const bool *non_load = ic_non_load_uses(arena, f);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      if ((in->op == MOP_TypeSet || in->op == MOP_TypeFill || in->op == MOP_PtrField) &&
-        in->imm.tag == MI_FIELD) {
+      if ((in->op == MOP_TypeSet || in->op == MOP_TypeFill) && in->imm.tag == MI_FIELD) {
+        ic_fields_note(t, in->imm.a, in->imm.b, MIR_NONE, true);
+      } else if (in->op == MOP_PtrField && in->imm.tag == MI_FIELD && in->res != MIR_NONE &&
+                 non_load[in->res]) {
         ic_fields_note(t, in->imm.a, in->imm.b, MIR_NONE, true);
       }
       if (in->op != MOP_TypeNew || in->imm.tag != MI_TYPE) {
@@ -499,13 +525,46 @@ IcKnown ic_known_aliased(MsArena *arena, const MirModule *m, const MirFunc *f) {
 static IcKnown ic_known_with_fields(MsArena *arena, const MirModule *m, const MirFunc *f,
                   const IcFields *fields) {
   IcKnown known = ic_known_aliased(arena, m, f);
+  const MirValue *origin = opt_inline_origin(arena, m, f);
+  const MirInst **defs = MS_ARENA_NEW_ARRAY(arena, const MirInst *, f->values.len + 1);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      if (in->op != MOP_TypeGet || in->imm.tag != MI_FIELD || in->res == MIR_NONE) {
+      if (in->res != MIR_NONE) {
+        defs[in->res] = in;
+      }
+    }
+  }
+  for (uint32_t v = 0; v < f->values.len; v++) {
+    if (ic_known_has(&known, v)) {
+      continue;
+    }
+    const MirValue o = origin[v];
+    if (o != v && ic_known_has(&known, o)) {
+      ic_known_set(&known, v, known.code[o], known.caps[o], known.ncaps[o]);
+    }
+  }
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
+      if (in->res == MIR_NONE || ic_known_has(&known, in->res)) {
         continue;
       }
-      const uint32_t s = ic_field_slot(fields, in->imm.a, in->imm.b);
+      uint32_t ty_id = MIR_NONE, fld_id = MIR_NONE;
+      if (in->op == MOP_TypeGet && in->imm.tag == MI_FIELD) {
+        ty_id = in->imm.a;
+        fld_id = in->imm.b;
+      } else if (in->op == MOP_Load && in->nargs == 1) {
+        const MirInst *p = defs[in->args[0]];
+        if (p != NULL && p->op == MOP_PtrField && p->imm.tag == MI_FIELD) {
+          ty_id = p->imm.a;
+          fld_id = p->imm.b;
+        }
+      }
+      if (ty_id == MIR_NONE) {
+        continue;
+      }
+      const uint32_t s = ic_field_slot(fields, ty_id, fld_id);
       if (fields->used[s] && fields->code[s] != MIR_NONE) {
         if (known.n == 0) {
           known = ic_known_new(arena, (uint32_t)f->values.len);

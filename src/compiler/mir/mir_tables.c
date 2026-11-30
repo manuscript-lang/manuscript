@@ -135,3 +135,76 @@ void mir_fault_tables(MsArena *arena, const MirModule *module, const MirFuncTabl
   __builtin_memcpy(out->pointers, pointers, sizeof pointers);
   ms_strbuild_free(&strings);
 }
+
+void mir_table_info(MsArena *arena, const MirModule *module, MirTableInfo *out) {
+  uint32_t count = (uint32_t)module->funcs.len;
+  uint32_t inlined = 0;
+  for (uint32_t index = 0; index < count; index++) {
+    inlined += (uint32_t)module->funcs.ptr[index].scopes.len;
+  }
+  out->nscopes = inlined + count;
+  out->display = MS_ARENA_NEW_ARRAY(arena, MsSpan, count);
+  out->scopes = MS_ARENA_NEW_ARRAY(arena, MirScope, out->nscopes);
+  uint32_t base = 0;
+  for (uint32_t index = 0; index < count; index++) {
+    const MirFunc *func = &module->funcs.ptr[index];
+    const MsName shown = func->display != MS_NAME_EMPTY ? func->display : func->name;
+    out->display[index] = ms_arena_copy(arena, ms_names_span(&module->names, shown));
+    for (uint32_t scope = 0; scope < func->scopes.len; scope++) {
+      MirScope entry = func->scopes.ptr[scope];
+      /* A parent is a scope number of the function; 0 is the function itself. */
+      entry.parent = entry.parent == 0 ? 0 : base + entry.parent;
+      out->scopes[base + scope] = entry;
+    }
+    base += (uint32_t)func->scopes.len;
+    out->scopes[inlined + index] = (MirScope){.name = shown, .file = func->loc.file, .parent = 0, .call_line = 0};
+  }
+}
+
+void mir_name_symbols(MirModule *module) {
+  MsStrBuild text = ms_strbuild_new();
+  for (uint32_t index = 0; index < module->funcs.len; index++) {
+    MirFunc *func = &module->funcs.ptr[index];
+    if (func->display == MS_NAME_EMPTY) {
+      func->display = func->name; /* the source name survives for the debugger */
+    }
+    if (index == module->entry) {
+      func->name = mir_name(module, ms_span_of_text(MIR_ENTRY_SYMBOL));
+    } else if (func->linkage != ML_EXPORT) {
+      ms_strbuild_clear(&text);
+      ms_strbuild_append(&text, ms_names_span(&module->names, func->name));
+      ms_strbuild_printf(&text, ".%u", index);
+      func->name = mir_name(module, ms_strbuild_span(&text));
+    }
+  }
+  ms_strbuild_free(&text);
+}
+
+/* DWARF base type encodings. */
+enum { DW_BOOLEAN = 2, DW_FLOAT = 4, DW_SIGNED = 5, DW_UNSIGNED = 7 };
+
+typedef struct ScalarInfo {
+  uint32_t kind;
+  const char *name;
+  uint32_t bits, encoding;
+} ScalarInfo;
+
+static const ScalarInfo debug_scalars[] = {
+    {MK_BOOL, "Bool", 8, DW_BOOLEAN},     {MK_INT, "Int", 64, DW_SIGNED},       {MK_FLOAT, "Float", 64, DW_FLOAT},
+    {MK_INT8, "Int8", 8, DW_SIGNED},      {MK_INT16, "Int16", 16, DW_SIGNED},   {MK_INT32, "Int32", 32, DW_SIGNED},
+    {MK_FLOAT32, "Float32", 32, DW_FLOAT}, {MK_UINT8, "UInt8", 8, DW_UNSIGNED}, {MK_UINT16, "UInt16", 16, DW_UNSIGNED},
+    {MK_UINT32, "UInt32", 32, DW_UNSIGNED}, {MK_UINT64, "UInt64", 64, DW_UNSIGNED},
+};
+
+bool mir_debug_scalar(const MirModule *module, MirTy ty, const char **name, uint32_t *bits, uint32_t *encoding) {
+  const uint32_t kind = mir_ty_data(module, ty)->kind;
+  for (size_t at = 0; at < sizeof debug_scalars / sizeof debug_scalars[0]; at++) {
+    if (debug_scalars[at].kind == kind) {
+      *name = debug_scalars[at].name;
+      *bits = debug_scalars[at].bits;
+      *encoding = debug_scalars[at].encoding;
+      return true;
+    }
+  }
+  return false;
+}

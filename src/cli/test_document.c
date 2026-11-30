@@ -57,8 +57,7 @@ void test_filters_free(TestFilters *filters) {
 }
 
 static bool found_in(const MsRegex *re, MsSpan name) {
-  int64_t slots[2];
-  return ms_re_match(re, name, 0, slots) == MS_RE_MATCHED;
+  return ms_re_match(re, name, 0, NULL) == MS_RE_MATCHED;
 }
 
 bool test_plan_select(MsArena *arena, const MsSpanList *names, const MsTestOptions *options, const char *noun,
@@ -258,9 +257,19 @@ static void test_document_write(const TestDocument *document, MsStrBuild *out) {
 }
 
 static MsStrBuild *capture;
+static MsStrBuild *doc_capture;
+static MsStrBuild *err_capture;
 
 void test_output_capture(MsStrBuild *into) {
   capture = into;
+}
+
+void test_document_capture(MsStrBuild *into) {
+  doc_capture = into;
+}
+
+void test_error_capture(MsStrBuild *into) {
+  err_capture = into;
 }
 
 bool test_capturing(void) {
@@ -283,6 +292,10 @@ void test_print(FILE *stream, MsSpan text) {
     ms_strbuild_append(capture, text);
     return;
   }
+  if (stream == stderr && err_capture != NULL) {
+    ms_strbuild_append(err_capture, text);
+    return;
+  }
   (void)fwrite(text.ptr, 1, text.len, stream);
 }
 
@@ -295,7 +308,11 @@ void test_document_finish(TestDocument *document) {
   document->output = ms_strbuild_span(printed);
   MsStrBuild out = ms_strbuild_new();
   test_document_write(document, &out);
-  test_print(stdout, ms_strbuild_span(&out));
+  if (doc_capture != NULL) {
+    ms_strbuild_append(doc_capture, ms_strbuild_span(&out));
+  } else {
+    test_print(stdout, ms_strbuild_span(&out));
+  }
   ms_strbuild_free(&out);
   capture = printed;
 }

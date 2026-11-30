@@ -6,6 +6,10 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-11-29, pure string queries are `@leaf` (on `817d2a9a`)
+
+`contains`, `index_of`, `starts_with`, `count`, `length` and the other read-only string queries can neither fault nor park, but were not marked `@leaf`, so every call (and every inline fast path whose slow call they are) kept an `unwinding` test and its cold exit. Eleven header flags. Callgrind, release `ms` with and without: treegrep -1.6%, grep -0.7%, report -0.3%, the other 20 programs within 0.2%; `.text` shrinks in 7 programs (up to 448 bytes).
+
 ### 2026-11-29, a clone of a string literal is the literal (on `4aa39017`)
 
 Release `ms` from `4aa39017` with and without the change, same 4 vCPU VM. A literal's bytes are static, so `msrt_string_clone` of one returned the same two words after a call and a copy count; lower-ops now uses the literal directly. Callgrind instructions on 4 MB inputs, wall time of 21 alternating runs (min / median, ms):
@@ -42,6 +46,38 @@ Release `ms` from `b972aa20` with and without the change, same 4 vCPU VM, min of
 | program | before | after | Rust |
 |---|---:|---:|---:|
 | objgraph | 430 ms, 34.6k faults | 349 ms, 13.1k faults | 419 ms, 11.0k faults |
+
+### 2026-11-29, full suite on `2143423445`
+
+Release `ms` from `2143423445`, `sh bench/perf/suite/run.sh 5`. 4 vCPU Intel Xeon, Linux 6.12.113. `rustc 1.100.1 -O`, Go 1.22.2, `gcc -O2`, Node 22.23.4. Minimum wall time in ms. Process start and output included, compilation excluded. Every sample matched the Rust output, or Go where Rust has no standard-library equivalent (`regex`, `jsonrt`). Ratios are Manuscript time over the other language, so below 1.00× is faster. Geometric mean of ms/rust over the 21 programs with a Rust version: 0.90×. Of ms/go over 23 programs: 0.43×. Of ms/c over 10 programs: 1.06×.
+
+| program | ms | rust | go | node | c | ms/rust | ms/go | ms/c |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| interp | 190 | 170 | 160 | 566 | - | 1.12× | 1.19× | - |
+| graph | 177 | 174 | 265 | 731 | - | 1.02× | 0.67× | - |
+| objgraph | 246 | 256 | 252 | 477 | - | 0.96× | 0.98× | - |
+| sim | 133 | 133 | 174 | 227 | - | 1.00× | 0.76× | - |
+| dispatch | 223 | 227 | 506 | 842 | - | 0.98× | 0.44× | - |
+| hashing | 111 | 101 | 122 | 206 | - | 1.10× | 0.91× | - |
+| lz | 105 | 114 | 288 | 485 | - | 0.92× | 0.36× | - |
+| exprparse | 633 | 690 | 816 | 969 | - | 0.92× | 0.78× | - |
+| logstats | 44 | 67 | 115 | 262 | 46 | 0.66× | 0.38× | 0.96× |
+| csvgroup | 91 | 262 | 284 | 743 | 44 | 0.35× | 0.32× | 2.07× |
+| wordfreq | 191 | 159 | 596 | 1043 | 183 | 1.20× | 0.32× | 1.04× |
+| sortrecords | 188 | 185 | 393 | 921 | 270 | 1.02× | 0.48× | 0.70× |
+| grep | 23 | 17 | 68 | 103 | 19 | 1.35× | 0.34× | 1.21× |
+| treegrep | 20 | 16 | 31 | 55 | 18 | 1.25× | 0.65× | 1.11× |
+| pargroup | 10 | 18 | 21 | 86 | 12 | 0.56× | 0.48× | 0.83× |
+| jsonsum | 153 | 218 | 545 | 211 | 172 | 0.70× | 0.28× | 0.89× |
+| dedupe | 190 | 255 | 356 | 585 | 181 | 0.75× | 0.53× | 1.05× |
+| report | 156 | 120 | 267 | 772 | 132 | 1.30× | 0.58× | 1.18× |
+| jsonrt | 901 | - | 1370 | 555 | - | - | 0.66× | - |
+| regex | 386 | - | 1247 | 321 | - | - | 0.31× | - |
+| workers | 26 | 24 | 25 | 199 | - | 1.08× | 1.04× | - |
+| strings | 103 | 150 | 195 | 598 | - | 0.69× | 0.53× | - |
+| concat | 6 | 7 | 2711 | 37 | - | 0.86× | 0.00× | - |
+
+Slower than Rust by more than 5%: grep 1.35×, report 1.30×, treegrep 1.25×, wordfreq 1.20×, interp 1.12×, hashing 1.10×, workers 1.08×. `concat` is 6 ms against Rust 7 ms (it was 43.9× on 2026-11-14). Against C, csvgroup is 2.07×. Times under about 30 ms are one millisecond apart, so those ratios are coarse.
 
 ### 2026-11-26, per-function MIR passes on every core (on `98dcbd11`)
 
@@ -900,6 +936,32 @@ Two findings from per-thread CPU time (`/proc/<pid>/task/*/stat`) with the serve
 | 4, load shared | 89k, 101k | 141k, 162k | 245k to 261k |
 
 With one scheduler thread the direct write is slower (70k against 54k at one CPU: the loop thread's send overlaps the thread's other work), so it is off there. At two CPUs both threads now work but the loop thread still carries every read and the epoll, so the gain waits on moving reads off it.
+
+### 2026-11-29 (request path: header storage, read appends, llhttp with SSE4.2)
+
+Revision: `3d7d1790` (#7330, #7333, #7338, #7343, #7346, #7350, #7357). Callgrind on the release server (one worker, 16 connections from `loadc`), instructions per request as (total minus 6M startup) over requests served. "Browser head" is eight fields (`Host`, `User-Agent`, `Accept`, `Accept-Language`, `Accept-Encoding`, `Connection`, `Cookie`, `Cache-Control`; 450 bytes), the plain `loadc` head is `Host` alone.
+
+| Step | `/health`, `Host` only | `/health`, browser head |
+| --- | ---: | ---: |
+| Start of the round | 11.63k | not measured |
+| Lazy peer watcher, stack request record, inline string appends, no idle kill timer (#7330, #7333, #7338) | 10.27k | |
+| In-house head parser (#7340, reverted by #7350) | 9.53k | |
+| Reads append to the connection buffer (#7343) | 9.34k | 27.98k |
+| Header sets in one text buffer (#7346) | 9.07k | 16.79k |
+| llhttp restored (owner decision), lean glue (#7350, scalar) | 9.74k | 19.19k |
+| llhttp built with SSE4.2 on x86-64 (#7350) | 9.78k | 18.04k |
+
+The 9.34k and 9.07k rows include the in-house parser of #7340. hyper answers `/health` in about 6.5k instructions (total over requests, startup not subtracted), so it still does less work per request. `/top?n=10` costs 186k against hyper's 197k.
+
+Wall clock, `bench/perf/web/multicpu.sh` (3 s per row, 128 connections, two rounds on a shared 4-CPU VM, which varies by 10 to 15% between runs):
+
+| `/health` req/s | Manuscript | hyper | C (no HTTP parsing) |
+| --- | ---: | ---: | ---: |
+| server on 1 CPU, load on 3 | 93.5k–116.5k | 126.9k–132.8k | 174.2k–194.8k |
+| server on 2 CPUs, load on 2 | 266.9k–275.5k | 223.4k–228.1k | 379.3k–389.7k |
+| server and load sharing 4 CPUs | 252.0k–255.9k | 233.1k–240.4k | 357.1k–387.7k |
+
+With 1,000 connections, a `/health` request costs about 0.6k instructions more, which is the per-connection setup spread over its requests.
 
 ### History
 

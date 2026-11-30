@@ -67,7 +67,9 @@ static void flip_ascii_into(uint8_t *dst, const uint8_t *src, size_t length, boo
 static MsString map_ascii(const MsString *s, bool to_upper) {
   const MsSpan text = msrt_text(s);
   if (!has_letter_to_flip(text, to_upper)) {
-    return ms_string_clone(s); /* already in the requested case */
+    MsString copy = ms_string_clone(s); /* already in the requested case */
+    msrt_string_mark_ascii(&copy);
+    return copy;
   }
   uint8_t small[MS_STRING_INLINE_MAX + 1];
   MsString result = ms_string_empty();
@@ -76,7 +78,11 @@ static MsString map_ascii(const MsString *s, bool to_upper) {
     return result;
   }
   flip_ascii_into(destination, text.ptr, text.len, to_upper);
-  return text.len <= MS_STRING_INLINE_MAX ? msrt_string_make(ms_span_of(small, text.len)) : result;
+  if (text.len <= MS_STRING_INLINE_MAX) {
+    return msrt_string_make(ms_span_of(small, text.len));
+  }
+  msrt_string_mark_ascii(&result);
+  return result;
 }
 
 /* ---- scalar mapping ---- */
@@ -165,15 +171,17 @@ static MsString map_text(const MsString *s, bool to_upper) {
 
 static MsString map_case(const MsString *s, bool to_upper) {
   const MsSpan text = msrt_text(s);
-  return ms_utf8_is_ascii(text.ptr, text.len) ? map_ascii(s, to_upper) : map_text(s, to_upper);
+  const bool ascii = msrt_string_is_known_ascii(s) || ms_utf8_is_ascii(text.ptr, text.len);
+  return ascii ? map_ascii(s, to_upper) : map_text(s, to_upper);
 }
 
 /* The string that dies at the call: owned ASCII text maps in place, anything else maps as above and is
  * released. */
 static void map_case_take(MsString *s, bool to_upper, MsString *out) {
   const MsSpan text = msrt_text(s);
-  if (msrt_string_owns(s) && ms_utf8_is_ascii(text.ptr, text.len)) {
+  if (msrt_string_owns(s) && (msrt_string_is_known_ascii(s) || ms_utf8_is_ascii(text.ptr, text.len))) {
     flip_ascii_into(s->owned, text.ptr, text.len, to_upper);
+    msrt_string_mark_ascii(s);
     *out = *s;
     return;
   }

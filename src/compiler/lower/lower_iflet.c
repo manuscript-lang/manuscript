@@ -1,6 +1,7 @@
 /* compiler/lower/lower_iflet.c: `if x := value { ... }`. The test says whether the value holds a payload (an Optional is
  * some, a Result is ok); the then branch binds the payload to the pattern's local. */
 #include "compiler/lower/lower_fn.h"
+#include "compiler/own/entry.h"
 
 /* The alternative case that holds the payload: a Result's `ok`, which is its first case. */
 enum { OK_CASE = 0 };
@@ -125,38 +126,7 @@ bool fn_iflet_bind(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
  * place.operation(key):` where the operation is a native that answers the entry the key selects in a list or map (an
  * Optional of the container's value type, given the container's key type): its binding edits the entry itself. */
 bool fn_probe_parts(const LowerFn *fn, const MsStmt *stmt, MsExpr **left, MsExpr **index) {
-  const MsExpr *cond = stmt->u.branch.cond;
-  if (stmt->u.branch.binding == NULL) {
-    return false;
-  }
-  if (cond->kind == MS_E_PROBE) {
-    return ms_expr_index(cond->u.bin.left, left, index);
-  }
-  const MsExpr *callee = cond->kind == MS_E_CALL ? cond->u.call.callee : NULL;
-  const MsCall *call = callee != NULL ? fn_find_call(fn->facts, cond->id) : NULL;
-  if (!stmt->u.branch.is_mutable || call == NULL || call->callee.kind != MS_REF_NATIVE || callee->kind != MS_E_MEMBER ||
-      cond->u.call.args.len != 1) {
-    return false;
-  }
-  const MsTyTable *types = &fn->cx->program->types;
-  const MsTy held = fn_read_type(fn, callee->u.member.left);
-  const MsTy result = ms_facts_type(fn->facts, cond->id);
-  const MsTy key = ms_facts_type(fn->facts, cond->u.call.args.ptr[0].value->id);
-  if (held == MS_TY_NONE || result == MS_TY_NONE || key == MS_TY_NONE || !ms_ty_is(types, result, MS_BUILTIN_Optional) ||
-      ms_ty_arg_count(types, result) != 1) {
-    return false;
-  }
-  const MsTy entry = ms_ty_args(types, result)[0];
-  const bool map = ms_ty_is(types, held, MS_BUILTIN_Map) && ms_ty_arg_count(types, held) == 2 &&
-                   ms_ty_args(types, held)[0] == key && ms_ty_args(types, held)[1] == entry;
-  const bool list = ms_ty_is(types, held, MS_BUILTIN_List) && ms_ty_arg_count(types, held) == 1 &&
-                    ms_ty_args(types, held)[0] == entry && ms_ty_is(types, key, MS_BUILTIN_Int);
-  if (!map && !list) {
-    return false;
-  }
-  *left = callee->u.member.left;
-  *index = cond->u.call.args.ptr[0].value;
-  return true;
+  return ms_own_probe_parts(fn->cx->program, fn->facts, stmt, left, index);
 }
 
 /* `if var name = place[key]? { ... }` tests whether the entry exists. `address` is the entry's address (null when absent) and

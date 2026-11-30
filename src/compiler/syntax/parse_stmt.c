@@ -426,6 +426,12 @@ MS_NODISCARD static bool for_statement(Parser *p, MsStmt *st, MsStmt **out) {
                                "items { ... }' to visit a List, or 'for i in 0..n { ... }' to count"));
     return false;
   }
+  if (parse_kind(p) == MS_T_Var) {
+    parse_fail(p, parse_peek(p),
+               ms_span_of_text("a loop element is read-only, so 'for' takes no 'var'; to change the elements, loop over "
+                               "their positions: 'for i in 0..items.length() { items[i].update() }'"));
+    return false;
+  }
   MsName name = 0;
   MsPattern *pat = NULL;
   if (!for_variable(p, &name, &pat))

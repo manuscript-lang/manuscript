@@ -28,3 +28,5 @@ Unary identity signs belong to literal trees too. Propagate sized context throug
 Optional payload context must reach the same literal trees. Constructor argument probing can cache a default `Int` or `Float` before the sized payload is known; recheck only proven numeric literals when that cached type differs. Preserve intermediate-fault checks and one-layer wrapping (checker fixtures).
 
 A sized result reports the type-range fault message, never a 64-bit overflow message: `UInt32 * UInt32` can overflow 64-bit signed before the type range (the Rust Cranelift backend multiplied in 64 bits and reported the wrong text; the LLVM emitter checks at the type's own width). Found by differential generation of every sized type across backends and profiles ([fixture](../../../tests/lang/faults/unsigned-multiply-fault-message.ms)).
+
+Measured 2026-11-29: if-converting an arm that holds a checked op (select a zero operand, keep the check and its fault site) is slower than the branch: `collatz_1M` +46%, `optional_100M` +104% in the kernels suite. If-conversion skips such arms; do not re-add predicated checks without new numbers.

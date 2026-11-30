@@ -285,10 +285,10 @@ static bool relay_error(LowerFn *fn, MirValue err, uint32_t ret_alt, MirTy ret, 
 
 /* The error of a failed call result in its borrowing variant: the `ok` payload borrows an argument, but an error built
  * by the callee (case 1) is the variant's own, so a `?` takes it out and copies nothing. Case 2 is an error an
- * argument holds, which the relay copies. Each case leaves the function on its own path, so the scope drops what
- * each one left in the variant. */
+ * argument holds: a `&T!` function hands it on as a borrow, and any other relay copies it. Each case leaves the
+ * function on its own path, so the scope drops what each one left in the variant. */
 static bool return_variant_error(LowerFn *fn, MirValue variant, MirTy err_ty, uint32_t ret_alt, MirTy ret,
-                                 const DefaultExit *leaves) {
+                                 bool borrows_out, const DefaultExit *leaves) {
   const uint32_t id = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, variant))->id;
   const MirValue tag = mir_b_emit(&fn->b, MOP_AltTag, &variant, 1, (MirImm){0}, MIR_INT);
   const MirValue built = mir_b_icmp(&fn->b, MCC_EQ, tag, mir_b_iconst(&fn->b, ERR_CASE));
@@ -305,7 +305,7 @@ static bool return_variant_error(LowerFn *fn, MirValue variant, MirTy err_ty, ui
   mir_b_switch_to(&fn->b, held_block);
   const MirImm held = {.tag = MI_ALTFIELD, .a = id, .b = ERR_CASE + 1, .c = 0};
   const MirValue borrowed = mir_b_emit(&fn->b, MOP_AltGet, &variant, 1, held, err_ty);
-  return relay_error(fn, fn_relay_clone(fn, borrowed), ret_alt, ret, false, leaves);
+  return relay_error(fn, borrows_out ? borrowed : fn_relay_clone(fn, borrowed), ret_alt, ret, borrows_out, leaves);
 }
 
 /* Leaves the function with the error of the failed Result `value`: its scope is unwound and the error is the function's. */
@@ -329,11 +329,12 @@ bool fn_return_error(LowerFn *fn, MirValue value) {
   /* The error moves out of an operand the function owns, which its scope then drops without it. */
   const bool drops = mir_needs_drop(fn->cx->module, err_ty);
   const bool owned = drops && fn_fresh_owner(fn, value);
-  /* A `&T!` function hands a borrowed error on as a borrow (case 2); any other relay of one copies it. */
+  /* A `&T!` function hands a borrowed error on as a borrow (case 2); any other relay of one copies it. A call's
+   * variant this function owns is not borrowed: the error it built (case 1) moves out of it. */
   const bool borrows_out = drops && !owned && leaves == NULL && fn_returns_view(fn);
-  const MirValue variant = drops && !owned && !borrows_out ? fn_view_owner(fn, value) : MIR_NONE;
+  const MirValue variant = drops && !owned ? fn_view_owner(fn, value) : MIR_NONE;
   if (variant != MIR_NONE) {
-    return return_variant_error(fn, variant, err_ty, ret_alt, ret, leaves);
+    return return_variant_error(fn, variant, err_ty, ret_alt, ret, borrows_out, leaves);
   }
   MirValue err = mir_b_emit(&fn->b, owned ? MOP_AltTake : MOP_AltGet, &value, 1, err_imm, err_ty);
   if (drops && !owned && !borrows_out) {
@@ -391,9 +392,9 @@ MirValue fn_try(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   /* A payload of a Result nothing else owns moves out of it, so that its new owner closes it. */
   const bool takes = fresh && mir_needs_drop(fn->cx->module, ok->fields[0].ty);
   const MirValue payload = fn_emit(fn, takes ? MOP_AltTake : MOP_AltGet, &value, 1, ok_imm, ok->fields[0].ty);
-  if (takes) {
+  if (fresh) {
     /* The payload was all the `ok` case held: the Result is finished here, so a path that skipped this `?` (an
-     * `if` around it) joins one that ran it with nothing left half-moved. */
+     * `if` around it) joins one that ran it with nothing left half-moved, and a plain payload leaves no drop. */
     const MirImm taken = {.tag = MI_ALTMASK, .a = alt, .b = OK_CASE, .c = 1};
     (void)mir_b_emit(&fn->b, MOP_AltRelease, &value, 1, taken, MIR_NONE);
   }

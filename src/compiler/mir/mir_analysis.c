@@ -126,8 +126,8 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
     }
     return;
   case MOP_AltNew: case MOP_ListLit: case MOP_TypeSet:
-  case MOP_TypeFill: case MOP_ListPush: case MOP_ListDropLast: case MOP_ListSet: case MOP_ListSetNn:
-  case MOP_ListSetU: case MOP_ListFill: case MOP_ListFillU: case MOP_ListPushU:
+  case MOP_TypeFill: case MOP_ListPush: case MOP_ListDropLast:
+  case MOP_ListSetU: case MOP_ListFillU: case MOP_ListPushU:
     fill_modes(out, count, MM_MOVE);
     return;
   case MOP_IfaceNew:

@@ -262,13 +262,10 @@ fn sub(data Bytes, start, stop Int) Bytes {
 fn query_entry(data Bytes, start, stop Int) QueryEntry? {
 	found := data.index_of_byte(61, start) or stop
 	split := if found < stop { found } else { stop }
-	key := unescape(sub(data, start, split), 5)
+	key := unescape(data.view(start, split), 5)
 	if key == null { return null }
 
-	value := unescape(
-		if split < stop { sub(data, split + 1, stop) } else { "".to_bytes() },
-		5,
-	)
+	value := if split < stop { unescape(data.view(split + 1, stop), 5) } else { empty() }
 	if value == null { return null }
 
 	key_text := key.decode_utf8()
@@ -1091,15 +1088,17 @@ fn go_url(v Url, var parts Parts) Bytes? {
 
 // Decodes one percent-encoded URL component. `+` is not treated as a space.
 export fn decode_component(text String) String! {
-	data := text.to_bytes()
+	if not text.contains("%") { return ok(text.clone()) }
+
+	data := text.view_bytes()
 	var out = BytesBuilder()
 	var i = 0
 
 	while i < data.length() {
-		c := data.get(i).to_int()
+		byte := data.get(i)
 
-		if c != 37 {
-			out.append(c.to_uint8() or 0)
+		if byte != 37 {
+			out.append(byte)
 			i += 1
 			continue
 		}
@@ -1119,14 +1118,30 @@ export fn decode_component(text String) String! {
 
 // Percent-encodes one URL component using UTF-8 bytes.
 export fn encode_component(text String) String {
-	data := text.to_bytes()
-	var out = BytesBuilder()
+	data := text.view_bytes()
+	n := data.length()
+	var first = 0
 
-	for i in 0..data.length() {
-		c := data.get(i).to_int()
+	while first < n {
+		c := data.get(first).to_int()
+		if not (is_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126) { break }
+
+		first += 1
+	}
+
+	if first == n { return text.clone() }
+
+	var out = BytesBuilder()
+	if first > 0 {
+		out.append_bytes(data.view(0, first))
+	}
+
+	for i in first..n {
+		byte := data.get(i)
+		c := byte.to_int()
 
 		if is_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126 {
-			out.append(c.to_uint8() or 0)
+			out.append(byte)
 		} else {
 			out.append(37)
 			out.append(hex_digit(c / 16))
@@ -1166,9 +1181,9 @@ export fn format_query(entries List[QueryEntry]) String {
 		if index > 0 {
 			out.append(38)
 		}
-		out.append_bytes(escape(entries[index].key.to_bytes(), 5))
+		out.append_bytes(escape(entries[index].key.view_bytes(), 5))
 		out.append(61)
-		out.append_bytes(escape(entries[index].value.to_bytes(), 5))
+		out.append_bytes(escape(entries[index].value.view_bytes(), 5))
 	}
 
 	return out.build().decode_utf8() or ""
@@ -1191,7 +1206,7 @@ export fn parse_query(text String, max_entries Int?) List[QueryEntry]! {
 	limit := max_entries
 	if limit != null and limit < 0 { return invalid_input() }
 
-	data := text.to_bytes()
+	data := text.view_bytes()
 	var entries = List[QueryEntry]()
 	var start = 0
 

@@ -5,12 +5,15 @@
 
 #include "base/alloc.h"
 
+enum { FIELDS_INLINE = 32 };
+
 typedef struct HeadParse {
   MsHeaderField *fields;
   size_t count;
   size_t cap;
   MsSpan target;
   MsSpan pending_name;
+  MsHeaderField inline_fields[FIELDS_INLINE];
 } HeadParse;
 
 static HeadParse *head_of(llhttp_t *parser) {
@@ -38,8 +41,13 @@ static MsSpan trim_blanks(MsSpan value) {
 static int on_field_value(llhttp_t *parser, const char *at, size_t length) {
   HeadParse *head = head_of(parser);
   if (head->count == head->cap) {
-    head->cap = head->cap == 0 ? 16 : head->cap * 2;
-    head->fields = ms_realloc(head->fields, head->cap * sizeof *head->fields);
+    MsHeaderField *grown = ms_alloc(head->cap * 2 * sizeof *grown);
+    __builtin_memcpy(grown, head->fields, head->count * sizeof *grown);
+    if (head->fields != head->inline_fields) {
+      ms_free(head->fields);
+    }
+    head->fields = grown;
+    head->cap *= 2;
   }
   head->fields[head->count++] = (MsHeaderField){
       .name = head->pending_name, .value = trim_blanks(ms_span_of((const uint8_t *)at, length))};
@@ -121,19 +129,22 @@ static MsH1Parse classify(llhttp_t *parser, enum llhttp_errno error, const uint8
 }
 
 MsH1Parse ms_h1_parse_request(MsSpan buf, size_t limit, MsH1Request *out, MsH1Bad *bad) {
-  llhttp_settings_t settings;
-  llhttp_settings_init(&settings);
-  settings.on_url = on_url;
-  settings.on_header_field = on_field_name;
-  settings.on_header_value = on_field_value;
-  settings.on_headers_complete = on_headers_complete;
+  static const llhttp_settings_t settings = {.on_url = on_url,
+                                            .on_header_field = on_field_name,
+                                            .on_header_value = on_field_value,
+                                            .on_headers_complete = on_headers_complete};
   llhttp_t parser;
   llhttp_init(&parser, HTTP_REQUEST, &settings);
-  HeadParse head = {0};
+  HeadParse head;
+  head.fields = head.inline_fields;
+  head.count = 0;
+  head.cap = FIELDS_INLINE;
   parser.data = &head;
   const enum llhttp_errno error = llhttp_execute(&parser, (const char *)buf.ptr, buf.len);
   const MsH1Parse result = classify(&parser, error, buf.ptr, buf, limit, &head, out, bad);
-  ms_free(head.fields);
+  if (head.fields != head.inline_fields) {
+    ms_free(head.fields);
+  }
   return result;
 }
 

@@ -295,9 +295,9 @@ fn pax_size(data Bytes) Int {
 		eq := data.index_of_byte(61, space + 1)
 
 		if (eq != null) and eq < end {
-			key := data.slice(space + 1, eq).clone().get_or("".to_bytes())
+			key := data.view(space + 1, eq)
 
-			if key == "size".to_bytes() {
+			if key == "size".view_bytes() {
 				var value = 0
 				var valid = eq + 1 < end and end - eq - 1 <= 15
 
@@ -448,7 +448,7 @@ fn var TarEntries.admit(path String, directory Bool) Void! {
 // input will come.
 fn var TarEntries.drain(var out List[ArchiveEntry], ended Bool) Void! {
 	while true {
-		if (self.buffer.length() >= 512 and tar_is_zero(self.buffer.slice(0, 512)?)) {
+		if (self.buffer.length() >= 512 and tar_is_zero(self.buffer.view(0, 512))) {
 			self.done = true
 			self.buffer = join([])
 			break
@@ -457,7 +457,7 @@ fn var TarEntries.drain(var out List[ArchiveEntry], ended Bool) Void! {
 		length := self.member_length(ended)?
 		if length == 0 { break }
 
-		var member = self.buffer.slice(0, length)?.clone()
+		var member = self.buffer.slice(0, length)?
 		self.buffer = self.buffer.slice(length, self.buffer.length())?
 
 		// Padding the archive ended inside is restored so the end blocks stay

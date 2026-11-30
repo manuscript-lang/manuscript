@@ -77,7 +77,7 @@ function(ms_package_runtime executable runtime)
     list(JOIN musl_paths "${separator}" musl_joined)
     add_dependencies(${executable} runtime_musl)
   endif()
-  # Where cmake/FetchLlvmLib.cmake puts the pinned shared LLVM library for this host (`make build` runs it), so a build
+  # Where cmake/FetchBundle.cmake puts the pinned shared LLVM library for this host (`make build` runs it), so a build
   # tree loads it in-process as an install does; MS_LLVM still overrides.
   file(STRINGS "${CMAKE_SOURCE_DIR}/cmake/toolchain/llvm-lib.lock" llvm_tag_line REGEX "^tag ")
   string(REGEX REPLACE "^tag +" "" llvm_tag "${llvm_tag_line}")
@@ -100,7 +100,7 @@ function(ms_package_runtime executable runtime)
     set(llvm_work "${CMAKE_SOURCE_DIR}/.artifacts/llvm-lib")
   endif()
   set(llvm_library "${llvm_work}/${llvm_tag}-${llvm_os}-${llvm_arch}/${llvm_file}")
-  # The Cranelift library cmake/FetchCraneliftLib.cmake fetches the same way; Debug builds use it when the file exists.
+  # The Cranelift library cmake/FetchBundle.cmake fetches the same way; Debug builds use it when the file exists.
   file(STRINGS "${CMAKE_SOURCE_DIR}/cmake/toolchain/cranelift-lib.lock" cranelift_tag_line REGEX "^tag ")
   string(REGEX REPLACE "^tag +" "" cranelift_tag "${cranelift_tag_line}")
   if(llvm_os STREQUAL "darwin")
@@ -156,17 +156,91 @@ set(MS_RUNTIME_STATIC_ARCHIVES \"${musl_archive_list}\")
 endfunction()
 
 # The inner build that compiles the runtime against musl (MS_LIBC=musl), for `ms build --static`.
+# Driven by two stamp files so outer incremental builds skip spawning the inner build unless configure inputs,
+# CMake arguments, or runtime/vendored inputs actually change.
 function(ms_add_musl_runtime)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MS_LIBC STREQUAL "musl")
     return()
   endif()
-  include(ExternalProject)
-  ExternalProject_Add(runtime_musl
-    SOURCE_DIR "${CMAKE_SOURCE_DIR}"
-    BINARY_DIR "${MS_MUSL_BUILD_DIR}"
-    CMAKE_ARGS -DMS_LIBC=musl -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
-      -DCMAKE_C_COMPILER_LAUNCHER=${CMAKE_C_COMPILER_LAUNCHER} -DCMAKE_GENERATOR=${CMAKE_GENERATOR}
-    INSTALL_COMMAND ""
-    BUILD_ALWAYS 1
-    USES_TERMINAL_BUILD OFF)
+  file(MAKE_DIRECTORY "${MS_MUSL_BUILD_DIR}")
+  set(musl_configure_stamp "${MS_MUSL_BUILD_DIR}/.ms-configured")
+  set(musl_build_stamp "${MS_MUSL_BUILD_DIR}/.ms-built")
+  set(musl_configure_manifest "${CMAKE_BINARY_DIR}/generated/musl-configure-args")
+  set(musl_inputs_manifest "${CMAKE_BINARY_DIR}/generated/musl-inputs")
+
+  set(musl_cmake_args
+    -DMS_LIBC=musl
+    -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+    -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+    -DMS_SYSTEM_LINKER=${MS_SYSTEM_LINKER}
+    -DMS_STATS=${MS_STATS})
+  if(CMAKE_C_COMPILER_LAUNCHER)
+    list(APPEND musl_cmake_args -DCMAKE_C_COMPILER_LAUNCHER=${CMAKE_C_COMPILER_LAUNCHER})
+  endif()
+  if(DEFINED CMAKE_MAKE_PROGRAM AND CMAKE_MAKE_PROGRAM)
+    list(APPEND musl_cmake_args -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM})
+  endif()
+  string(JOIN "\n" musl_args_text -G${CMAKE_GENERATOR} ${musl_cmake_args})
+  file(GENERATE OUTPUT "${musl_configure_manifest}" CONTENT "${musl_args_text}\n")
+
+  set(musl_configure_depends
+    "${CMAKE_SOURCE_DIR}/CMakeLists.txt"
+    "${CMAKE_SOURCE_DIR}/cmake/toolchain/lld.lock"
+    "${CMAKE_SOURCE_DIR}/src/third_party/c-libs.lock"
+    "${CMAKE_SOURCE_DIR}/cmake/MsTarget.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/MsSysroot.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/MsLld.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/targets/abi.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/targets/base.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/targets/runtime.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/targets/third_party.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/targets/openssl.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/targets/libpsl.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/targets/curl.cmake"
+    "${musl_configure_manifest}")
+
+  add_custom_command(
+    OUTPUT "${musl_configure_stamp}"
+    COMMAND "${CMAKE_COMMAND}" -E rm -f "${musl_configure_stamp}" "${musl_build_stamp}"
+    COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}" -B "${MS_MUSL_BUILD_DIR}" -G "${CMAKE_GENERATOR}" ${musl_cmake_args}
+    COMMAND "${CMAKE_COMMAND}" -E touch "${musl_configure_stamp}"
+    DEPENDS ${musl_configure_depends}
+    COMMENT "Configuring musl runtime"
+    VERBATIM)
+
+  file(GLOB_RECURSE musl_inputs CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/src/abi/*.c"
+    "${CMAKE_SOURCE_DIR}/src/abi/*.h"
+    "${CMAKE_SOURCE_DIR}/src/base/*.c"
+    "${CMAKE_SOURCE_DIR}/src/base/*.h"
+    "${CMAKE_SOURCE_DIR}/src/runtime/*.c"
+    "${CMAKE_SOURCE_DIR}/src/runtime/*.h")
+  foreach(tp_dir mimalloc llhttp pcre2 zlib libuv nghttp2 libpsl)
+    file(GLOB_RECURSE tp_inputs CONFIGURE_DEPENDS
+      "${CMAKE_SOURCE_DIR}/src/third_party/${tp_dir}/*.c"
+      "${CMAKE_SOURCE_DIR}/src/third_party/${tp_dir}/*.h"
+      "${CMAKE_SOURCE_DIR}/src/third_party/${tp_dir}/*.cmake"
+      "${CMAKE_SOURCE_DIR}/src/third_party/${tp_dir}/*.in"
+      "${CMAKE_SOURCE_DIR}/src/third_party/${tp_dir}/CMakeLists.txt")
+    list(APPEND musl_inputs ${tp_inputs})
+  endforeach()
+  list(APPEND musl_inputs
+    "${CMAKE_SOURCE_DIR}/src/runtime/std/tzdata.bin"
+    "${CMAKE_SOURCE_DIR}/src/third_party/libpsl_data/suffixes_dafsa.h"
+    "${CMAKE_SOURCE_DIR}/src/third_party/c-libs.lock")
+  list(SORT musl_inputs)
+  string(JOIN "\n" musl_inputs_text ${musl_inputs})
+  file(GENERATE OUTPUT "${musl_inputs_manifest}" CONTENT "${musl_inputs_text}\n")
+
+  add_custom_command(
+    OUTPUT "${musl_build_stamp}"
+    COMMAND "${CMAKE_COMMAND}" -E rm -f "${musl_build_stamp}"
+    COMMAND "${CMAKE_COMMAND}" --build "${MS_MUSL_BUILD_DIR}"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${musl_build_stamp}"
+    DEPENDS "${musl_configure_stamp}" "${musl_inputs_manifest}" ${musl_inputs}
+    COMMENT "Building musl runtime"
+    VERBATIM)
+
+  add_custom_target(runtime_musl DEPENDS "${musl_build_stamp}")
 endfunction()

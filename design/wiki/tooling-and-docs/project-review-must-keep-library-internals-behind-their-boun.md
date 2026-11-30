@@ -9,6 +9,8 @@ Apply when: changing inspection consumers, review facts, or diagram roots.
 Evidence: fact collection, CLI regressions, view regressions, [output contract](../../../documentation/developer-tooling/implementation.md#review-report).
 Verify: a program importing process arguments has one project entry point in its review and keeps the standard call as a diagram leaf; recursive groups remain visible without `--entity`; an explanation's stable ID selects the same finding in a diff-marked JSON diagram.
 
+Verified: every `--diff` review fixture once held a patch that no longer matched its tree, so all six recorded only the "diff does not match" failure and a dead EFFECTS section went unnoticed. When a review fixture's expected status is 2, check that the case means to test rejection. Effect paths name the standard function whose declared effect was gained (`ms_library_effects`), not the first external call.
+
 Git diff paths use Git's C-style byte quoting, not JSON or Manuscript strings. Decode quoted UTF-8 octal bytes before stripping side prefixes or comparing identities; otherwise an ordinary Unicode filename looks like a rename. Reject malformed or non-UTF-8 paths rather than substituting a different filename. Parser and CLI review/diagram regressions cover quoted paths.
 
 Unified-diff EOF markers carry side-specific source information. Preserve them when reconstructing the base or deleted content, and validate the head terminator rather than inheriting it blindly. Treat an empty file as zero lines, not a synthetic trailing line (diff regressions, [#3171](https://github.com/manuscript-lang/manuscript/issues/3171)).

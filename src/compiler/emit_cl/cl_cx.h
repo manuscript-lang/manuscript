@@ -9,10 +9,10 @@
 #ifndef MS_COMPILER_EMIT_CL_CL_CX_H
 #define MS_COMPILER_EMIT_CL_CL_CX_H
 
-#include "compiler/emit/emit_tables.h"
 #include "compiler/emit_cl/cranelift_inproc.h"
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_data.h"
+#include "compiler/mir/mir_tables.h"
 #include "compiler/mir/mir_glue.h"
 #include "compiler/mir/mir_layout.h"
 
@@ -47,7 +47,7 @@ typedef struct ClModule {
 /* The fault functions the lowering itself calls; each takes the listed number of i64 arguments. */
 typedef enum ClPost {
   CLX_POST_INT_OVERFLOW, CLX_POST_INT_RANGE, CLX_POST_DIV_ZERO, CLX_POST_REM_ZERO, CLX_POST_DIV_OVERFLOW,
-  CLX_POST_INDEX, CLX_POST_UNWRAP_NONE, CLX_POST_FAULT_POSTED, CLX_POST_COUNT
+  CLX_POST_INDEX, CLX_POST_FAULT_POSTED, CLX_POST_COUNT
 } ClPost;
 
 typedef struct ClCx {
@@ -162,7 +162,7 @@ cl_val clx_ref_address(ClCx *cx, MirRef ref);
 /* ---- fault tables (cl_tables.c) ---- */
 
 /* Waits for the functions and defines `tables_data` as the fault tables of the module. */
-bool clx_define_tables(ClModule *mod, const EmitTableInfo *info, cl_data tables_data, MsStrBuild *why);
+bool clx_define_tables(ClModule *mod, const MirTableInfo *info, cl_data tables_data, MsStrBuild *why);
 
 /* ---- the module (cl_module.c) ---- */
 

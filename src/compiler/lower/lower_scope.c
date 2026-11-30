@@ -116,7 +116,7 @@ bool fn_scope_own_var_in(LowerFn *fn, uint32_t scope, MirVar var, MsTy leaves) {
   return true;
 }
 
-void fn_scope_var_moved(LowerFn *fn, MirVar var, uint32_t field, MsTy checked) {
+bool fn_scope_var_moved(LowerFn *fn, MirVar var, uint32_t field, MsTy checked) {
   for (uint32_t at = fn->nowned_vars; at > 0 && field < 32; at--) {
     if (fn->owned_vars[at - 1].var == var) {
       fn->owned_vars[at - 1].moved |= UINT32_C(1) << field;
@@ -126,9 +126,10 @@ void fn_scope_var_moved(LowerFn *fn, MirVar var, uint32_t field, MsTy checked) {
         const MirValue bit = mir_b_iconst(&fn->b, (int64_t)(UINT64_C(1) << field));
         mir_b_def_var(&fn->b, mask, mir_b_binop(&fn->b, MOP_Or, mir_b_use_var(&fn->b, mask), bit));
       }
-      return;
+      return true;
     }
   }
+  return false;
 }
 
 bool fn_scope_var_moved_part(LowerFn *fn, MirVar var, uint32_t field, uint32_t part, MsTy checked, MsTy field_type) {
@@ -351,7 +352,7 @@ static int fresh_in(const LowerFn *fn, const MirInstList *insts, MirValue value)
       return 1;
     }
     if (inst->res == value) {
-      if (inst->op == MOP_OptNone || inst->op == MOP_OptNoneOwned) {
+      if (inst->op == MOP_OptNone) {
         return 1; /* `none` holds nothing: whoever takes it owns an empty value, so no copy is made */
       }
       MirMode mode = MM_BORROW;
@@ -381,8 +382,9 @@ bool fn_fresh_owner(LowerFn *fn, MirValue value) {
     }
     const MirInstList *list = &fn->b.func.blocks.ptr[block].insts;
     for (size_t at = 0; at < list->len; at++) {
-      if (list->ptr[at].op == MOP_ScopeOwn && list->ptr[at].nargs == 1 && list->ptr[at].args[0] == value) {
-        return true;
+      if ((list->ptr[at].op == MOP_ScopeOwn && list->ptr[at].nargs == 1 && list->ptr[at].args[0] == value) ||
+          (list->ptr[at].op == MOP_OptNone && list->ptr[at].res == value)) {
+        return true; /* `none` holds nothing, as in fresh_in */
       }
     }
   }

@@ -233,7 +233,7 @@ bool fn_scope_own_var_in(LowerFn *fn, uint32_t scope, MirVar var, MsTy leaves);
 /* The variable a name place assigns to: a `var` local or a `var` parameter; false for any other place. */
 bool fn_owned_local(LowerFn *fn, const MsExpr *place, MirVar *out);
 /* The variable handed field `field` of its record on: its scope releases only the fields it still holds. */
-void fn_scope_var_moved(LowerFn *fn, MirVar var, uint32_t field, MsTy checked);
+bool fn_scope_var_moved(LowerFn *fn, MirVar var, uint32_t field, MsTy checked);
 /* The variable handed part `part` of its field `field` on (`name.field.part`): the field's other parts stay with it. */
 bool fn_scope_var_moved_part(LowerFn *fn, MirVar var, uint32_t field, uint32_t part, MsTy checked, MsTy field_type);
 /* The parts of record fields handed on, for `fn_close_left_fields`: `partial` fields, their `bits` and the `flag` of the
@@ -512,6 +512,8 @@ MirValue fn_take_field_of_old(LowerFn *fn, const MsStmt *stmt, MirVar var);
 bool fn_take_field_into_slot(LowerFn *fn, const MsStmt *stmt, const MsRef *ref, MsName name, bool *done);
 /* `x or d` over a nullable `x` (lower_or.c). */
 MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want);
+/* Whether a call's result is a part of one of its arguments (`xs.first()`), which the caller's owner keeps. */
+bool fn_call_views_argument(const LowerFn *fn, const MsExpr *call);
 MirValue fn_lower_logical(LowerFn *fn, const MsExpr *expr); /* `a && b`, `a || b` */
 /* A call recorded with a bodiless standard operation as its callee. */
 MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
@@ -550,6 +552,7 @@ MsTy fn_read_type(const LowerFn *fn, const MsExpr *expr);
 /* `for x in <list or range>` (lower_for.c) and interpolated text (lower_text.c). */
 bool fn_for(LowerFn *fn, const MsStmt *stmt);
 MirValue fn_text(LowerFn *fn, const MsExpr *expr);
+MirValue fn_text_append(LowerFn *fn, MirValue prefix, const MsExpr *expr);
 /* An operation done by the runtime's walker over a type's shape, or MIR_NONE when it has none. */
 MirValue fn_value_operation(LowerFn *fn, MsSpan operation, const MirValue *args, uint32_t nargs, MirTy ret);
 

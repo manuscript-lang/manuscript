@@ -141,6 +141,9 @@ void msrt_list_repeat(const MsList *v, const MsTypeDesc *d, int64_t count, MsLis
 void msrt_list_extend(MsList *v, const MsTypeDesc *d, const MsList *other);
 /* ms-sig: msrt_list_distinct(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @domain=collection @end */
 void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out);
+/* ms-sig: msrt_list_join_fast(v: *const VecVal, d: ElemDesc, sep: *const StrVal, out: *mut StrVal) -> u8
+ * @domain=collection @end */
+uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString *sep, MsString *out);
 /* ms-sig: msrt_list_keys(v: *const VecVal, out: *mut VecVal) @domain=collection @end */
 void msrt_list_keys(const MsList *v, MsList *out);
 /* ms-sig: msrt_list_range(start: i64, end: i64, out: *mut VecVal) @domain=collection @end */

@@ -71,20 +71,20 @@ ms_conform_target(conform "" "Replaying the conformance corpus and the command f
 ms_conform_target(conform-commands commands "Replaying the command fixtures")
 
 # Downloads the pinned shared LLVM library (cmake/toolchain/llvm-lib.lock) and, in CI, exports MS_LLVM for the later steps
-# (cmake/FetchLlvmLib.cmake). It does not need ms, so it can run before anything is built, on a machine with no LLVM.
+# (cmake/FetchBundle.cmake). It does not need ms, so it can run before anything is built, on a machine with no LLVM.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64|AARCH64)$")
   set(MS_LLVM_ARCH arm64)
 else()
   set(MS_LLVM_ARCH amd64)
 endif()
 add_custom_target(llvm-lib
-  COMMAND ${CMAKE_COMMAND} "-DROOT=${CMAKE_SOURCE_DIR}" "-DARCH=${MS_LLVM_ARCH}" -P "${CMAKE_SOURCE_DIR}/cmake/FetchLlvmLib.cmake"
+  COMMAND ${CMAKE_COMMAND} "-DROOT=${CMAKE_SOURCE_DIR}" "-DARCH=${MS_LLVM_ARCH}" -DKIND=llvm -P "${CMAKE_SOURCE_DIR}/cmake/FetchBundle.cmake"
   USES_TERMINAL
 )
 
 # Downloads the pinned shared Cranelift library (cmake/toolchain/cranelift-lib.lock), which Debug builds use when present.
 add_custom_target(cranelift-lib
-  COMMAND ${CMAKE_COMMAND} "-DROOT=${CMAKE_SOURCE_DIR}" "-DARCH=${MS_LLVM_ARCH}" -P "${CMAKE_SOURCE_DIR}/cmake/FetchCraneliftLib.cmake"
+  COMMAND ${CMAKE_COMMAND} "-DROOT=${CMAKE_SOURCE_DIR}" "-DARCH=${MS_LLVM_ARCH}" -DKIND=cranelift -P "${CMAKE_SOURCE_DIR}/cmake/FetchBundle.cmake"
   USES_TERMINAL
 )
 

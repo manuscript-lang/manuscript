@@ -34,7 +34,30 @@ MS_NODISCARD bool json_buffer_fill(JsonBuffer *buffer, uint8_t byte, size_t coun
 void json_buffer_free(JsonBuffer *buffer);
 /* The first index at or after `from` of a quote, a backslash or a control character, eight bytes per step; false
  * when there is none. */
-bool json_find_special(MsSpan text, size_t from, size_t *at);
+static inline bool json_find_special(MsSpan text, size_t from, size_t *at) {
+  const uint64_t lo = UINT64_C(0x0101010101010101);
+  const uint64_t hi = UINT64_C(0x8080808080808080);
+  size_t i = from;
+  for (; i + 8 <= text.len; i += 8) {
+    const uint64_t word = ms_load64(text.ptr + i);
+    const uint64_t control = (word - lo * 0x20) & ~word & hi;
+    const uint64_t q = word ^ (lo * '"');
+    const uint64_t bs = word ^ (lo * '\\');
+    const uint64_t hit = control | ((q - lo) & ~q & hi) | ((bs - lo) & ~bs & hi);
+    if (hit != 0) {
+      *at = i + (size_t)__builtin_ctzll(hit) / 8;
+      return true;
+    }
+  }
+  for (; i < text.len; i++) {
+    const uint8_t c = text.ptr[i];
+    if (c == '"' || c == '\\' || c < 0x20) {
+      *at = i;
+      return true;
+    }
+  }
+  return false;
+}
 
 /* ---- parse events ---- */
 

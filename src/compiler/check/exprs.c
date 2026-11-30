@@ -555,7 +555,15 @@ static MsTy list_expr(Body *body, const MsExpr *expr, MsTy expected) {
     if (expr->u.list.len == 0 && expected == MS_TY_NONE && body_reports(body) && !body->quiet) {
       body_report_empty_literal(body, expr);
     }
-    return expr->u.list.len == 0 ? expected : MS_TY_NONE; /* an entry of unknown type leaves the literal unknown */
+    const MsTyTable *types = &body->program->types;
+    if (expr->u.list.len != 0) {
+      return MS_TY_NONE; /* an entry of unknown type leaves the literal unknown */
+    }
+    if (expected == MS_TY_NONE || ms_ty_is(types, expected, MS_BUILTIN_List) || ms_ty_is(types, expected, MS_BUILTIN_Optional) ||
+        ms_ty_kind(types, expected) == MS_TY_VARIABLE) {
+      return expected;
+    }
+    element = body_primitive(body, MS_BUILTIN_Never); /* `[]` where a Set or a record is expected is a list all the same */
   }
   return body_std_type(body, "List", &element, 1);
 }
@@ -585,6 +593,11 @@ static MsTy map_expr(Body *body, const MsExpr *expr, MsTy expected) {
   }
   if ((args[0] == MS_TY_NONE || args[1] == MS_TY_NONE) && expr->u.map.len == 0 && expected == MS_TY_NONE && body_reports(body) && !body->quiet) {
     body_report_empty_literal(body, expr);
+  }
+  const MsTyTable *types = &body->program->types;
+  if (expr->u.map.len == 0 && expected != MS_TY_NONE && !ms_ty_is(types, expected, MS_BUILTIN_Map) &&
+      !ms_ty_is(types, expected, MS_BUILTIN_Optional) && ms_ty_kind(types, expected) != MS_TY_VARIABLE) {
+    args[0] = args[1] = body_primitive(body, MS_BUILTIN_Never); /* `{}` where a Set or a record is expected is a map all the same */
   }
   return args[0] == MS_TY_NONE || args[1] == MS_TY_NONE ? expected : body_std_type(body, "Map", args, 2);
 }

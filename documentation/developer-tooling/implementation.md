@@ -53,7 +53,9 @@ Create a map of your project and open the resulting file in a browser:
 ms map ms.toml --format html -o code-map.html
 ```
 
-The command succeeds silently and writes `code-map.html`. The single HTML file includes the source and works offline. Start at a module or function, follow callers and callees, and click source identifiers to see their checked types. Switch between overview, calls, sequence, behavior, types and route views. Function signatures show parameter borrow modes and returned values, connecting ownership to the code you are reading.
+The command succeeds silently and writes `code-map.html`. The single HTML file includes the source and works offline. Start at a module or function, follow callers and callees, and click source identifiers to see their checked types. Switch between four tabs, each opening with one sentence saying what it shows: Overview (how files call each other, in one band per folder, or who calls a picked function and what it calls), Call order (a sequence diagram whose line numbers jump to the source), Data (types with their fields and methods) and Outside world (which functions touch files, the network, other programs, the terminal or the clock). Function signatures show parameter borrow modes and returned values, connecting ownership to the code you are reading.
+
+![The code map's Overview of run_command: run calls it, and it calls arity, place_order, quantity, report and valid_sku, with changed functions outlined](/images/code-map-calls.png "Overview of a function with a diff overlay.")
 
 For a review, add a unified diff to highlight changed declarations and filter the map to changed code:
 
@@ -62,7 +64,7 @@ git diff --no-renames > change.patch
 ms map ms.toml --format html --diff change.patch -o review.html
 ```
 
-These commands write `change.patch` and `review.html` without terminal output. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the sequence and behavior views are static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](../learn/testing.md) to check its outcomes.
+These commands write `change.patch` and `review.html` without terminal output. The source panel beside a change shows its added lines in green and removed lines in red, in place. Boxes take the colour of their most serious change, and the "Look here first" list has a tick per change and a reviewed count, kept in that browser. <kbd>J</kbd> and <kbd>K</kbd> move between changes and <kbd>X</kbd> marks one reviewed. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the call order view is static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](testing.md) to check its outcomes.
 
 ## Source inspection
 
@@ -92,19 +94,20 @@ ms map ms.toml --view flow --entity save --diff change.patch
 | `--view` | Shows |
 | --- | --- |
 | `overview` | The system level: each module with its function and type counts, `[entry]` for `main`, the effects it reaches, and call counts to other modules (`--format mermaid` colors entry, pure and effectful modules) |
-| `calls` | Who is called; native boundaries are leaves |
-| `effects` | Callees that carry an effect, down to the native operation |
+| `calls` | Who is called; standard and built-in calls are leaves, which text and Mermaid join into one `uses:` line per caller |
+| `effects` | Callees that carry an effect, down to the standard function where each effect enters |
 | `errors` | Functions with a `Result` error type or `try` sites |
 | `modules` | Imports per module |
 | `flow` | One function's ordered steps: calls, `?`, branches, loops, `match` arms, resource scopes, exits (needs `--entity`) |
 | `scope` | `flow` pruned to resource scopes and the exits inside them (needs `--entity`) |
 | `tasks` | `flow` pruned to resource scopes that start tasks: each `promise(() => ...)` with the calls its work makes (needs `--entity`) |
 | `types` (alias `class`) | Types, alternatives and interfaces, each field or case expanding to the project types it holds; a function as `--entity` expands its parameters and result the same way |
+| `world` | What the program does outside itself, grouped as files, network, other programs, terminal, environment, clock, randomness and host, with the functions that do each thing by calling the standard library themselves; `--entity` limits it to what one function reaches |
 | `ownership` (alias `mutability`) | Per function: checked `copy`, `borrow`, `move`, or `var (exclusive borrow)` parameters; owned, borrowed, or owned-view results, including borrowed `Result` cases; closed resource scopes. Callees expand to `--depth`. Without `--entity`, functions with `var` parameters or resource scopes |
 
 - `--entity name`, `file::name`, or a full entity ID `file#kind#name` roots the tree at one declaration (a project-relative path for `modules`). An exact entity ID takes precedence over declaration names and qualified names. A missing or ambiguous name fails with a selection remedy. A type and its methods share the same `file::name`; use the distinct IDs offered by the diagnostic, such as `--entity 'src/main.ms#type#Box'` and `--entity 'src/main.ms#impl#Box'`. Without `--entity`, roots are entities nothing relevant calls, plus roots for otherwise unreachable recursive groups. Tests are entry points too.
 - `--depth n` bounds expansion (default 3; 1 for `flow`, `scope`, `tasks` and `ownership`). Repeats print `(cycle)`. A view stops at 200 nodes and counts the rest.
-- `--diff <file|->` reads a unified diff like `ms map --view review` and marks changed entities with `<- TIER #n` or `<- INTERNAL`, and changed flow lines with `<- changed`. ASCII and Mermaid overlays need `--view` or `--entity`; HTML includes the whole map.
+- `--diff <file|->` reads a unified diff like `ms map --view review` and marks changed entities with `<- TIER #n` or `<- INTERNAL`, and changed flow lines with `<- changed`. HTML includes the whole map.
 - `--format html` includes all views in one page and accepts `--diff`; omit `--view` and `--entity`. Type hints are capped at 200,000 identifiers. Individual views bound their display (about 40 overview nodes, 60 call nodes and 14 sequence lifelines); the map shows omitted counts and lets you navigate to a different part of the program.
 - `--json` emits a versioned document with `view`, `entity` and `tree` (the default view is `calls`).
   - Each tree node has `label`, `kind`, `reference` (a stable entity ID or external call target when available), `file`, `line`, `omitted` and `children`. Source positions are one-based; line zero means no precise source position. The root's `omitted` counts direct nodes skipped by the output cap.
@@ -120,25 +123,28 @@ ms map --view review ms.toml --diff change.patch --format markdown
 ms map --view review ms.toml --diff change.patch --explain 1
 ```
 
-`ms map --view review` prints where a reader should look. Every line is a fixed template filled with facts from the checked program, so equal inputs print equal bytes (no timestamps, absolute paths, or width dependence). An empty section prints `null`.
+`ms map --view review` prints where a reader should look. Every line is a fixed template filled with facts from the checked program, so equal inputs print equal bytes (no timestamps, absolute paths, or width dependence). Text output is written for people: a review of a change lists each finding with a sentence per change (a changed signature shows `was` and `now` lines; a new effect is said in words with where it enters, `Can now print (std.console.write) through read_text`) and how many functions call it, and the project map prints its sections as tables, naming empty ones on one line. `--json` keeps every section, including `SUMMARY`, in its fixed order.
 
 - Without `--diff`: the project map of public surface, entry points with effects, error types in signatures, resource scopes, and imports.
 - With `--diff`: compares the checked program before and after. Pass a unified diff from a file or stdin (`git diff --no-renames` or `diff -u`); `ms` does not run git. The working tree must be the diff's after state. A diff that does not match is rejected with status 2. Renames are unsupported.
 - `--effect <name|pattern>` (with `--diff`) keeps only findings that newly reach or newly permit a matching effect (`std.net.*`, `*.write`). A finding that adds an `allow_effect` line prints `permits: + NAME` and ranks above `reaches: + NAME`, because a widened permission lets later code reach more without another review row.
-- `--explain <n|id>` (with `--diff`) prints one finding: id, tier, location, score terms, evidence, direct callers, and the diagram command for its flow. `n` is the number under LOOK HERE FIRST; a full id or unambiguous entity name also works. Removed entities and declarations without a callable body have no current flow.
-- `--format ascii|markdown` picks the rendering. Text tables show five rows per section unless `--all`; `--json` includes every row and finding. Report format 2 includes `base_checked` (`null` for a project map) and a `number` on each finding (`null` for INTERNAL).
+- `--explain <n|id>` (with `--diff`) prints one finding: id, tier, location, score terms, evidence, direct callers, and the diagram command for its flow. `n` is the number under Look here first; a full id or unambiguous entity name also works. Removed entities and declarations without a callable body have no current flow.
+- `--format text|markdown` picks the rendering (`ascii` still names text). Text tables show five rows per section unless `--all`; `--json` includes every row and finding. Report format 2 includes `base_checked` (`null` for a project map) and a `number` on each finding (`null` for INTERNAL).
 - `--explain <n|id> --json` emits `finding`, structured `callers`, and a `diagram` request with `view` and `entity`, or `null` when no current flow exists. Pass that entity ID directly to `ms map --entity`.
 - If the before state does not check, the report says so and lists only touched entities. If the current tree fails checking, it prints diagnostics and exits 1.
 
-Entities match by file, kind, and name, so formatting and in-file moves are not changes. Tiers:
+Entities match by file, kind, and name, so formatting and in-file moves are not changes. Tiers (JSON name, then the words text uses):
 
-| Tier | Meaning |
-| --- | --- |
-| `CONTRACT` | Exported signature or visibility change, exported entity added or removed |
-| `EFFECT+` | A newly reached declared effect, with the call path to where it enters |
-| `ERROR` | Different `Result` error type or number of `try` sites |
-| `RESOURCE` | Different number of resource scopes |
-| `INTERNAL` | Body changed without affecting any tier |
+| Tier | Text | Meaning |
+| --- | --- | --- |
+| `CONTRACT` | contract change | Exported signature or visibility change, exported entity added or removed |
+| `CHECK` | weaker check | A test or benchmark removed, now calling `test.skip`, or no longer calling an expectation such as `test.expect_equal` |
+| `EFFECT+` | new effect | A newly reached declared effect, with the call path to where it enters |
+| `ERROR` | error handling | Different `Result` error type or number of `?` sites |
+| `RESOURCE` | resources | Different number of resource scopes |
+| `INTERNAL` | lower risk | Body changed without affecting any tier, or an effect the function caused itself is no longer reached ("Can no longer print.") |
+
+A change whose only difference is a new effect that enters through another changed function is listed under that function ("Its callers gain it too: grade (4), …"), keeping its number for `--explain`. Text and HTML reports open with an "In short:" line counting contract changes, functions that can now fail, and functions that can now cause each new effect.
 
 Reach is the number of entities that transitively call the changed one; the score is the sum of the listed terms. Only newly reached declared effects rank.
 
@@ -276,13 +282,13 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL103 | warning | Unreachable statement |
 | MSL106 | error | Capitalized match payload name that creates a fresh binding instead of matching a case. Use a helper or rename. See [payload patterns](../core-language/control-flow/pattern-matching.md#payload-patterns) |
 | MSL107 | error | `match` nested inside another `match`, including inline callbacks. Use an early-exit binding, a trailing `?`, or a helper. See [flat match flow](../core-language/control-flow/pattern-matching.md#keep-match-flow-flat) |
-| MSL108 | warning | `match` on an Optional with only `some` and `null` arms; use `if v := x` or an Optional method |
-| MSL109 | warning | `match` on a Result with only `ok` and `error` arms; use a trailing `?`, `if v := x` or a Result method |
-| MSL110 | warning | `Optional.get()` without a default, which faults when the value is absent; use `if v := x`, `get_or(default)`, or `get_or_else`. See [Optionals](../core-language/types/optionals.md) |
+| MSL108 | warning | `match` on an Optional with only a payload arm and `null`; narrow with `if x != null` or `x or fallback` |
+| MSL109 | warning | `match` on a Result with only `ok` and `error` arms; use a trailing `?`, `if v := x`, or a Result method |
+| MSL110 | warning | Unchecked `.get()` without a default; narrow with `if x != null` or `x or fallback` for Optionals, or `?` / `get_or` for Results. See [Optionals](../core-language/types/optionals.md) |
 | MSL111 | error | `while true` loop in a module that imports `@std/concurrency/promise.ms` whose body neither waits nor exits; other promises cannot run and cancellation or a timeout cannot stop it. See [loops](../core-language/control-flow/loops.md#cancellation) |
 | MSL112 | error | A function that calls itself on every path: no `return`, `?`, or fault leaves it before the recursive call, so it cannot finish. Add a base case. Only direct self-calls of module-level functions are found |
 | MSL114 | error | A resource closed when its scope ends whose type has a zero-argument `flush` or `commit` returning a `Result` that nothing calls. Call the separate fallible operation, such as `x.flush()?`, before the scope ends so its result is handled. See [scopes](../core-language/cleanup/scopes.md) |
-| MSL115 | warning | A promise dropped as soon as it is made, which cancels its work. Bind it and call `wait()`, or pass it to `wait_all` |
+| MSL115 | warning | A promise dropped as soon as it is made, which cancels its work. Bind it and call `wait()`, or pass it to `wait_all`. `ms check --only lint --fix` appends `.wait()` where appropriate |
 | MSL116 | warning | A function reaches an effect no `// ms: allow_effect` line permits. A function is pure unless a line above it, or in the file's header comment, permits what it reaches (`std.fs.read`, `std.fs.*`, `*.read`, `*`). A function's own lines can only tighten the header. `// ms: effect NAME` declares an effect and hides the body from callers. `main`, `test` and `fixture` are unrestricted. Converting a record to an interface, naming a function as a value and writing a closure charge the enclosing function. The message names the call path |
 | MSL117 | warning | An integer literal interpolated into text, such as the `{4}` of `f"\\d{4}"`, which interpolates the number 4 instead of writing a regex quantifier. Drop the `f` so braces are plain, or write `\{4\}` |
 | MSL118 | error | A `length()` of a string, list, map or set compared with zero, such as `xs.length() == 0`. Write `xs.is_empty()`, or `not xs.is_empty()` for `!= 0` and `> 0` in a condition. `ms check --only lint --fix` rewrites it |
@@ -307,32 +313,7 @@ Whitespace warnings exclude text-literal payloads. Whitespace deletion fixes are
 
 Implicit imports (such as `List` for list literals) count as uses. Unused-import and whitespace fixes are editor actions; initializers with possible effects are never silently removed.
 
-`fmt` takes files, directories, and manifests (see [formatting](source/formatting.md)).
-
-- `--check` reports every unformatted file and fails if any needs formatting or cannot be processed.
-- `--drop-labels` removes redundant labels (`key: key` where the parameter binds by position anyway) using the checked program. It leaves the file untouched and reports the first diagnostic if it does not check; with `--check` it reports files that would change.
-- It preserves comments and token spellings, validates input and output, and writes atomically. Import sorting keeps comment and blank-line group boundaries.
-
-Format code as paragraphs: keep related steps together and put space between new sections. Blank lines come only from these structural rules; authored ones are discarded. Rules also apply inside anonymous functions.
-
-- Separate top-level declarations from each other and from imports, and implementation methods from each other. Interface signatures, fields, and alternative cases stay compact.
-- Separate substantial conditionals, loops, resource scopes, and matches from neighbors. A single-step branch or loop without `else` stays with adjacent work.
-- Keep local bindings with the actions, checks, or simple return that follow them. Start a new paragraph when another binding follows completed work.
-- Start a paragraph before a leading comment between statements; keep the comment attached to the code it introduces.
-- Give multi-statement callback definitions and calls their own paragraphs, like other substantial blocks. A short callback stays with adjacent work.
-- A guard (`if` without `else` and one `return`, `break`, or `continue`) stays with preceding setup and other guards, then a blank line follows.
-- Keep each `if`/`else if`/`else` family and all match arms together. Inserted breaks go before leading comments.
-
-Expression layout uses a soft limit of 88 columns:
-
-- Calls and signatures stay on one line when they fit (including the return type, excluding callback bodies). An anonymous function with a multi-statement block always expands its call.
-- A callback containing one explicit `return` joins its header when it has no nested blocks or intervening comments, so short calls such as `queue.enqueue(() => return 7)` stay compact. A bare call body remains indented because making it inline would implicitly return its value.
-- Lists, grouped imports, and maps stay compact when they fit. Wrapped lists pack simple elements into rows; nested groups, expressions, and commented items get their own lines.
-- When a group expands, each item goes on its own line, indented one level, closing delimiter aligned with the opening line. An authored multiline group collapses if it fits and has no comment or block.
-- Long conditions break at the lowest-precedence logical operator, keeping comparison operands together. Long arithmetic and member chains gain continuation lines, with grouping parentheses where needed.
-- Inside calls, collections, and parameter lists, use the existing delimiters for continuation; do not add grouping parentheses just to wrap an item.
-- Comments force expansion and stay with their opener, argument, or item.
-- String literals, interpolations, and comment text are never split or rewritten.
+`ms fmt` formats files, directories, and manifests (`--check` reports drift without rewriting, `--drop-labels` removes redundant call labels). See [formatting](source/formatting.md) for the complete formatter contract.
 
 ## Debugging and profiling
 

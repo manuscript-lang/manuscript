@@ -4,7 +4,6 @@
 #include <stdlib.h>
 
 #include "base/alloc.h"
-#include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_func.h"
 
 /* A NUL-terminated copy of a name, in `text`. */
@@ -159,7 +158,7 @@ cl_func clx_post_func(ClModule *mod, ClPost post) {
       [CLX_POST_INT_OVERFLOW] = {"msrt_post_int_overflow", 0}, [CLX_POST_INT_RANGE] = {"msrt_post_int_range", 0},
       [CLX_POST_DIV_ZERO] = {"msrt_post_div_zero", 0},         [CLX_POST_REM_ZERO] = {"msrt_post_rem_zero", 0},
       [CLX_POST_DIV_OVERFLOW] = {"msrt_post_div_overflow", 2}, [CLX_POST_INDEX] = {"msrt_post_index", 2},
-      [CLX_POST_UNWRAP_NONE] = {"msrt_post_unwrap_none", 0},   [CLX_POST_FAULT_POSTED] = {"msrt_fault_posted", 0},
+      [CLX_POST_FAULT_POSTED] = {"msrt_fault_posted", 0},
   };
   return clx_runtime_func(mod, posts[post].name, posts[post].nargs, false);
 }

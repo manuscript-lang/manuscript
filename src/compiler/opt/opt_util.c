@@ -113,8 +113,8 @@ bool opt_imm_eq(const MirImm *a, const MirImm *b) {
 
 bool opt_op_commutative(uint8_t op, const MirImm *imm) {
   switch ((MirOp)op) {
-  case MOP_IAdd: case MOP_IMul: case MOP_IAddChk: case MOP_IMulChk: case MOP_IAddOverflow:
-  case MOP_IMulOverflow: case MOP_And: case MOP_Or: case MOP_Xor:
+  case MOP_IAdd: case MOP_IMul: case MOP_IAddChk: case MOP_IMulChk:
+  case MOP_And: case MOP_Or: case MOP_Xor:
     return true;
   case MOP_ICmp:
     return imm->tag == MI_CC && (imm->a == MCC_EQ || imm->a == MCC_NE);

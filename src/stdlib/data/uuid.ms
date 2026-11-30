@@ -38,7 +38,7 @@ export fn uuid_v5(namespace, name String) String! {
 	space := uuid_to_bytes(namespace)?
 	var input = BytesBuilder()
 	input.append_bytes(space)
-	input.append_bytes(name.to_bytes())
+	input.append_bytes(name.view_bytes())
 
 	digest := HashAlgorithm.Sha1.digest(input.build())
 	return ok(format_uuid(digest, 5))

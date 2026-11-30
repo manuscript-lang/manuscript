@@ -5,6 +5,7 @@
 
 #include "compiler/check/methods.h"
 #include "compiler/own/bind.h"
+#include "compiler/own/entry.h"
 #include "compiler/own/expr_text.h"
 #include "compiler/own/class.h"
 #include "compiler/own/live.h"
@@ -35,9 +36,10 @@ typedef struct Moves {
   MsBindingList plainparams; /* binding sites of parameters that are neither `move` nor `var`: the caller keeps them */
   MsBindingList varparams; /* binding sites of `var` parameters: the caller's place, which a closure cannot take */
   MsBindingList borrowed; /* binding sites of names bound to a view of another value */
+  MsBindingList parts;    /* views of parts of a borrowed value: a loop's elements, a match's payloads */
   MsBindingList owners;   /* binding sites of locals that hold a value of their own: made by a call or literal, or a `var` */
   MsBindingList outer;  /* what the lambdas around the current expression capture: only borrowed inside them */
-  bool ref_result;      /* the callable answers a `&` result: `ok(part)` wraps the part without taking it */
+  bool ref_result, hold_result; /* `&` result, or any `hold` parameter the result may borrow */
   uint64_t taken;       /* the parameters of the body being checked that its callers' arguments move into, by index */
   uint32_t depth;       /* lambdas open around the current expression */
   bool instance;        /* checking one instance of a generic body: only a type variable that became a resource is reported */
@@ -190,10 +192,7 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
     const MsSpan name = ms_names_span(pass->program->names, first.use->u.sym);
     MsStrBuild text = ms_strbuild_new();
     if (ms_own_look_record(pass->program, ty)) {
-      /* a look has no copy of its own, so the closure would keep a pointer into a value its owner may free first */
-      ms_strbuild_append_text(&text, "this closure outlives the statement but captures `");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, "`, which looks at a value another binding owns; capture a `.clone()` of the part it needs, or keep the closure local");
+      ms_strbuild_printf(&text, "this closure outlives the statement but captures `%.*s`, which looks at a value another binding owns; capture a `.clone()` of the part it needs, or keep the closure local", (int)name.len, name.ptr);
       ms_check_report(pass->program, pass->module, lambda->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
       continue;
     }
@@ -203,55 +202,30 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
     ms_walk_expr(&(MsVisitor){.ctx = &changes, .stmt = find_change}, lambda);
     if (changes.changed) {
       MsStrBuild changed = ms_strbuild_new();
-      ms_strbuild_append_text(&changed, "this closure changes captured `");
-      ms_strbuild_append(&changed, name);
-      ms_strbuild_append_text(&changed, "`, so it cannot be returned, stored or passed to a moving parameter; keep the closure local, or have it return a new value instead of changing `");
-      ms_strbuild_append(&changed, name);
-      ms_strbuild_append_text(&changed, "`");
+      ms_strbuild_printf(&changed, "this closure changes captured `%.*s`, so it cannot be returned, stored or passed to a moving parameter; keep the closure local, or have it return a new value instead of changing `%.*s`", (int)name.len, name.ptr, (int)name.len, name.ptr);
       ms_check_report(pass->program, pass->module, lambda->pos, MS_CHECK_TYPE, ms_strbuild_finish(&changed));
     }
     if (!copy && ms_binding_list_contains(&pass->varparams, first.binding)) {
-      ms_strbuild_append_text(&text, "this closure outlives the statement but captures the `var` parameter `");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, "`, which the caller keeps; bind `own := ");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, ".clone()` before the closure and capture `own` instead, or take it by `move`");
+      ms_strbuild_printf(&text, "this closure outlives the statement but captures the `var` parameter `%.*s`, which the caller keeps; bind `own := %.*s.clone()` before the closure and capture `own` instead, or take it by `move`", (int)name.len, name.ptr, (int)name.len, name.ptr);
     } else if (!copy && (ms_binding_list_contains(&pass->outer, first.binding) ||
                   ((ms_binding_list_contains(&pass->borrowed, first.binding) || ms_binding_list_contains(&pass->plainparams, first.binding)) &&
                    ms_ty_kind(&pass->program->types, ty) != MS_TY_FUNCTION))) { /* a function value is shared: the closure takes its own reference */
-      ms_strbuild_append_text(&text, "this closure outlives the statement but captures `");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, "`, which is borrowed, not owned; bind `own := ");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, ".clone()` before the closure and capture `own` instead");
+      ms_strbuild_printf(&text, "this closure outlives the statement but captures `%.*s`, which is borrowed, not owned; bind `own := %.*s.clone()` before the closure and capture `own` instead", (int)name.len, name.ptr, (int)name.len, name.ptr);
     } else if (again && copy && ms_binding_list_contains(&pass->vars, first.binding)) {
-      ms_strbuild_append_text(&text, "this closure outlives the statement but captures the `var` `");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, "`");
+      ms_strbuild_printf(&text, "this closure outlives the statement but captures the `var` `%.*s`", (int)name.len, name.ptr);
       append_later(pass, &text, use->next);
-      ms_strbuild_append_text(&text, "; the closure would keep a stale value, so bind an immutable snapshot with `snapshot := ");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, "` before the closure and capture `snapshot`");
+      ms_strbuild_printf(&text, "; the closure would keep a stale value, so bind an immutable snapshot with `snapshot := %.*s` before the closure and capture `snapshot`", (int)name.len, name.ptr);
     } else if (again && !copy && ms_ty_kind(&pass->program->types, ty) == MS_TY_FUNCTION) {
       pass->facts->uses[first.use->id] = MS_USE_CLONE; /* the closure takes a copy of the function value; the maker keeps the original */
       ms_strbuild_free(&text);
       continue;
     } else if (again && !copy) {
-      ms_strbuild_append_text(&text, "this closure outlives the statement, so it takes `");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, "` with it, but `");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, "` is used again");
+      ms_strbuild_printf(&text, "this closure outlives the statement, so it takes `%.*s` with it, but `%.*s` is used again", (int)name.len, name.ptr, (int)name.len, name.ptr);
       const MsPos later = spot_of(pass, use->next);
       if (later.line != 0) {
-        ms_strbuild_append_text(&text, " at ");
-        ms_strbuild_append_u64(&text, later.line);
-        ms_strbuild_append_text(&text, ":");
-        ms_strbuild_append_u64(&text, later.column);
+        ms_strbuild_printf(&text, " at %u:%u", later.line, later.column);
       }
-      ms_strbuild_append_text(&text, "; capture `");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, ".clone()` to keep the original");
+      ms_strbuild_printf(&text, "; capture `%.*s.clone()` to keep the original", (int)name.len, name.ptr);
     } else {
       ms_strbuild_free(&text);
       continue;
@@ -278,18 +252,36 @@ static bool copy_is_written(Moves *pass, MsTy ty) {
   return kind != MS_TY_FUNCTION && kind != MS_TY_CONTRACT && kind != MS_TY_NATIVE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY;
 }
 
-/* A borrowed parameter, or a payload of one, written where a new owner is made: a constructor argument, a `move`
- * parameter's argument, or the returned value. */
+/* Whether some type a variable stands for owns memory: a type set of plain values (`T Number`) owns none. */
+static bool variable_may_own(Moves *pass, MsTy ty) {
+  const MsTyList bounds = ms_ty_variable(&pass->program->types, ty)->bounds;
+  for (size_t at = 0; at < bounds.len; at++) {
+    const MsTy set = bounds.ptr[at];
+    bool owns = false;
+    for (size_t member = 0; ms_ty_is(&pass->program->types, set, MS_BUILTIN_TypeSet) && member < ms_ty_arg_count(&pass->program->types, set); member++) {
+      owns = owns || copy_is_written(pass, ms_ty_args(&pass->program->types, set)[member]);
+    }
+    if (ms_ty_is(&pass->program->types, set, MS_BUILTIN_TypeSet) && !owns) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/* A borrowed parameter, or a view, written where a new owner is made (constructor, `move` param, assign, or owned return). */
 static void check_handed_on(Moves *pass, const MsExpr *value, bool any_data) {
   uint32_t binding = 0;
   const MsTy ty = ms_facts_type(pass->facts, value->id);
   const MsTy concrete = pass->instance && ty != MS_TY_NONE && ms_ty_has_variable(&pass->program->types, ty)
                             ? ms_ty_subst(&pass->program->types, ty, pass->subst_vars, pass->subst_args, pass->nsubst)
                             : (pass->instance ? MS_TY_NONE : ty);
+  const bool view = value->kind == MS_E_NAME && ms_bind_of(pass->facts, value->id, &binding) && ms_binding_list_contains(&pass->borrowed, binding);
   if (pass->depth == 0 && value->kind == MS_E_NAME && ms_bind_of(pass->facts, value->id, &binding) &&
-      (ms_binding_list_contains(&pass->borrowed, binding) || (any_data && !pass->instance && ms_binding_list_contains(&pass->plainparams, binding))) &&
+      (view || (any_data && !pass->instance && ms_binding_list_contains(&pass->plainparams, binding))) &&
       concrete != MS_TY_NONE && (ms_check_holds_resource(pass->program, concrete) ||
-       (any_data && !pass->instance && !ms_ty_has_variable(&pass->program->types, concrete) && copy_is_written(pass, concrete)))) {
+       ((any_data || (view && !pass->ref_result)) && !pass->instance && !ms_ty_has_variable(&pass->program->types, concrete) &&
+        (copy_is_written(pass, concrete) || (ms_ty_kind(&pass->program->types, concrete) == MS_TY_CONTRACT && (any_data || !pass->hold_result)))) ||
+       (any_data && !pass->instance && ms_ty_kind(&pass->program->types, concrete) == MS_TY_VARIABLE && view && variable_may_own(pass, concrete)))) {
     report_borrowed(pass, value);
   }
 }
@@ -299,8 +291,7 @@ static MsSpan place_text(const Moves *pass, const MsExpr *expr);
 
 /* The root name of a field or element path (`self.rows[0]`), and whether an element is on the way. */
 static const MsExpr *path_root(const MsExpr *expr, bool *element) {
-  MsExpr *left = NULL;
-  MsExpr *at = NULL;
+  MsExpr *left = NULL, *at = NULL;
   while (expr->kind == MS_E_MEMBER || ms_expr_index(expr, &left, &at)) {
     *element = *element || expr->kind != MS_E_MEMBER;
     expr = expr->kind == MS_E_MEMBER ? expr->u.member.left : left;
@@ -313,10 +304,9 @@ static const MsExpr *path_root(const MsExpr *expr, bool *element) {
  * behind the source's back, and `.clone()` is the only copy. */
 static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   uint32_t binding = 0;
-  MsExpr *left = NULL;
-  MsExpr *at = NULL;
-  if (pass->depth != 0 || (value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at))) {
-    return;
+  MsExpr *left = NULL, *at = NULL;
+  if (pass->depth != 0 || pass->instance || (value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at))) {
+    return; /* an instance's types were checked in the generic body */
   }
   const MsRef *member = value->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, value->id) : NULL;
   if (member != NULL && member->kind == MS_REF_CASE) {
@@ -328,21 +318,17 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
     return; /* the field of a call's result leaves the temporary */
   }
   const MsTy ty = ms_facts_type(pass->facts, value->id);
-  const MsTy concrete = pass->instance && ty != MS_TY_NONE && ms_ty_has_variable(&pass->program->types, ty)
-                            ? ms_ty_subst(&pass->program->types, ty, pass->subst_vars, pass->subst_args, pass->nsubst)
-                            : (pass->instance ? MS_TY_NONE : ty);
-  if (concrete == MS_TY_NONE || (!pass->instance && ms_ty_has_variable(&pass->program->types, concrete)) || !copy_is_written(pass, concrete)) {
-    return;
+  if (ty == MS_TY_NONE || !(ms_ty_kind(&pass->program->types, ty) == MS_TY_VARIABLE ? variable_may_own(pass, ty) : copy_is_written(pass, ty)) ||
+      (ms_ty_has_variable(&pass->program->types, ty) && !ms_binding_list_contains(&pass->plainparams, binding) &&
+       !ms_binding_list_contains(&pass->borrowed, binding))) {
+    return; /* a variable may stand for a resource, whose field an owner hands on; a borrowed root never owns it */
   }
   const bool looks = value->kind == MS_E_MEMBER && ms_own_look_member(pass->program, pass->facts, value);
-  const bool leaves = !element && !looks && value->kind == MS_E_MEMBER && root == value->u.member.left && !pass->instance &&
+  const bool leaves = !element && !looks && value->kind == MS_E_MEMBER && root == value->u.member.left &&
                       !ms_binding_list_contains(&pass->borrowed, binding) && !ms_binding_list_contains(&pass->vars, binding) &&
                       !ms_binding_list_contains(&pass->varparams, binding) && owner_at_last_use(pass, root, false);
-  if (leaves || ms_check_holds_resource(pass->program, concrete)) {
-    return; /* a resource is reported by `check_move_receiver` and the borrowed-name rule */
-  }
-  if (pass->instance) {
-    return; /* a generic body is checked once, where its type is still a variable */
+  if (leaves || ms_check_holds_resource(pass->program, ty)) {
+    return;
   }
   const MsSpan place_span = place_text(pass, value);
   MsStrBuild text = ms_strbuild_new();
@@ -357,58 +343,90 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   }
   ms_strbuild_append(&text, place_span);
   ms_strbuild_append_text(&text, ".clone()` to copy it");
-  if (!element && !looks) {
+  if (!element && !looks && !ms_binding_list_contains(&pass->borrowed, binding) && !ms_binding_list_contains(&pass->plainparams, binding) &&
+      !ms_binding_list_contains(&pass->varparams, binding)) {
     ms_strbuild_append_text(&text, ", or use the field at the last use of the record to move it");
   }
   ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
 
-/* A value handed to a new owner (a constructor, a `move` parameter, a literal element, a binding or a return). `x or d`
- * read in place answers a view and copies nothing, but handed to an owner it must give `x`'s payload up: a borrowed `x`
- * is the same error as a borrowed argument. */
+/* A value handed to a new owner (constructor, `move` param, literal element, `var`/assign, or owned return). */
 static void check_new_owner(Moves *pass, const MsExpr *value);
 
-/* The left side of an `x or d` that is handed to a new owner. */
-static void check_or_left(Moves *pass, const MsExpr *value) {
-  if (value->kind == MS_E_BINARY && value->op == MS_B_OR &&
-      ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.left->id), MS_BUILTIN_Optional) &&
-      !ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.right->id), MS_BUILTIN_Never)) {
+static bool is_optional_or(const Moves *pass, const MsExpr *value) {
+  return value->kind == MS_E_BINARY && value->op == MS_B_OR &&
+         ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.left->id), MS_BUILTIN_Optional) &&
+         !ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.right->id), MS_BUILTIN_Never);
+}
+
+static void check_branch_owner(Moves *pass, const MsExpr *value) {
+  if (is_optional_or(pass, value)) {
     check_new_owner(pass, value->u.bin.left);
+    check_new_owner(pass, value->u.bin.right);
+  } else if (value->kind == MS_E_MATCH) {
+    for (uint32_t arm = 0; arm < value->u.match.arms.len; arm++) {
+      if (value->u.match.arms.ptr[arm]->value != NULL) {
+        check_new_owner(pass, value->u.match.arms.ptr[arm]->value);
+      }
+    }
   }
 }
 
 static void check_new_owner(Moves *pass, const MsExpr *value) {
   check_handed_on(pass, value, true);
   check_place_handed_on(pass, value);
-  check_or_left(pass, value);
+  check_branch_owner(pass, value);
 }
+
+static void note_var_borrow(Moves *pass, const MsStmt *stmt);
 
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Moves *pass = ctx;
+  if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
+    note_var_borrow(pass, stmt);
+  }
   uint32_t assigned = 0;
   pass->assigning = stmt->kind == MS_S_ASSIGN && stmt->u.assign.target == NULL && !stmt->u.assign.has_compound &&
                             ms_bind_of(pass->facts, stmt->id, &assigned)
                         ? assigned
                         : UINT32_MAX;
   uint32_t returned = 0;
-  /* Returning a plain parameter whole answers a view of it: the lowering gives the caller that borrowed result. */
   const bool whole_param = pass->instance && stmt->kind == MS_S_RETURN && stmt->u.expr != NULL &&
                            stmt->u.expr->kind == MS_E_NAME && ms_bind_of(pass->facts, stmt->u.expr->id, &returned) &&
                            (pass->ref_result || ms_binding_list_contains(&pass->plainparams, returned));
   if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL && !whole_param) {
     check_handed_on(pass, stmt->u.expr, false);
-    check_or_left(pass, stmt->u.expr);
+    if (!pass->ref_result) {
+      bool el = false; uint32_t rb = 0; const MsExpr *r = path_root(stmt->u.expr, &el);
+      if (r->kind == MS_E_NAME && ms_bind_of(pass->facts, r->id, &rb) && ms_binding_list_contains(&pass->borrowed, rb)) { check_place_handed_on(pass, stmt->u.expr); }
+      check_branch_owner(pass, stmt->u.expr);
+    } else if (is_optional_or(pass, stmt->u.expr)) { check_new_owner(pass, stmt->u.expr->u.bin.left); }
   }
-  if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL) {
-    check_or_left(pass, stmt->u.bind.value);
+  if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.value != NULL && is_optional_or(pass, stmt->u.bind.value)) {
+    check_new_owner(pass, stmt->u.bind.value->u.bin.left);
   }
-  if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && !stmt->u.assign.has_compound) {
-    check_or_left(pass, stmt->u.assign.value);
+  const bool assign = stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && !stmt->u.assign.has_compound;
+  const MsExpr *owned = assign ? stmt->u.assign.value : (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable ? stmt->u.bind.value : NULL);
+  if (owned != NULL) {
+    bool element = false;
+    uint32_t root = 0;
+    const MsExpr *name = path_root(owned, &element);
+    const bool named = name->kind == MS_E_NAME && ms_bind_of(pass->facts, name->id, &root);
+    const bool mutable_owner = named && (ms_binding_list_contains(&pass->vars, root) || ms_binding_list_contains(&pass->varparams, root));
+    const bool kept = named && (ms_binding_list_contains(&pass->borrowed, root) || ms_binding_list_contains(&pass->plainparams, root) ||
+                                ms_binding_list_contains(&pass->varparams, root));
+    const bool narrowed = named && ms_facts_conversion(pass->facts, name->id) != NULL &&
+                          ms_facts_conversion(pass->facts, name->id)->kind == MS_CONV_NARROW;
+    if (assign) { check_handed_on(pass, owned, true); }
+    check_branch_owner(pass, owned);
+    if (assign ? element || kept || narrowed
+               : named && ((!mutable_owner && (element || ms_binding_list_contains(&pass->borrowed, root))) || narrowed)) { check_place_handed_on(pass, owned); }
   }
 }
 
 static bool owner_at_last_use(Moves *pass, const MsExpr *name, bool allow_var);
 static bool mark_last_use(Moves *pass, const MsExpr *name);
+static bool call_borrows_place(Moves *pass, const MsExpr *value, bool consume_last);
 
 /* A field read from a name that owns its value, at that name's last use, may leave the record: nothing of the name is
  * read afterwards. The lowering moves it only where the consumer takes ownership. */
@@ -454,17 +472,12 @@ static void check_move_receiver(Moves *pass, const MsExpr *call) {
     return;
   }
   const MsExpr *receiver = callee->u.member.left;
-  MsExpr *indexed_left = NULL;
-  MsExpr *indexed_at = NULL;
+  MsExpr *indexed_left = NULL, *indexed_at = NULL;
   if (receiver->kind == MS_E_MEMBER || ms_expr_index(receiver, &indexed_left, &indexed_at)) {
     /* `pair.first.close()` on a `var` holder: the field would leave a record that stays in use with a hole in it.
      * An element never leaves its collection, whatever the binding. */
     bool element = false;
-    const MsExpr *root = receiver;
-    while (root->kind == MS_E_MEMBER || ms_expr_index(root, &indexed_left, &indexed_at)) {
-      element = element || root->kind != MS_E_MEMBER;
-      root = root->kind == MS_E_MEMBER ? root->u.member.left : indexed_left;
-    }
+    const MsExpr *root = path_root(receiver, &element);
     const MsTy field = ms_facts_type(pass->facts, receiver->id);
     if (root->kind == MS_E_NAME && ms_bind_of(pass->facts, root->id, &binding) &&
         (element || ms_binding_list_contains(&pass->vars, binding) || ms_binding_list_contains(&pass->varparams, binding)) && field != MS_TY_NONE &&
@@ -536,12 +549,21 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       }
     }
   }
-  if (expr->kind == MS_E_MATCH && expr->u.match.scrutinee->kind == MS_E_NAME &&
-      ms_bind_of(pass->facts, expr->u.match.scrutinee->id, &binding) && ms_binding_list_contains(&pass->borrowed, binding)) {
-    /* The payloads of a borrowed value are borrowed too. */
-    for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
-      const MsArm *one = expr->u.match.arms.ptr[arm];
-      ms_binding_list_push(&pass->borrowed, one->id);
+  bool element = false;
+  const MsExpr *subject = expr->kind == MS_E_MATCH ? path_root(expr->u.match.scrutinee, &element) : NULL;
+  const MsTy subject_ty = expr->kind == MS_E_MATCH ? ms_facts_type(pass->facts, expr->u.match.scrutinee->id) : MS_TY_NONE;
+  const bool views = subject != NULL &&
+      ((subject_ty != MS_TY_NONE && ms_ty_kind(&pass->program->types, subject_ty) == MS_TY_CONTRACT) ||
+       call_borrows_place(pass, expr->u.match.scrutinee, false) ||
+       (subject->kind == MS_E_NAME && ms_bind_of(pass->facts, subject->id, &binding) &&
+        (ms_binding_list_contains(&pass->borrowed, binding) ||
+         ((ms_binding_list_contains(&pass->plainparams, binding) || ms_binding_list_contains(&pass->varparams, binding)) &&
+          !ms_binding_list_contains(&pass->taking, binding)))));
+  const bool owns = !views && subject != NULL && subject == expr->u.match.scrutinee && mark_last_use(pass, subject);
+  for (uint32_t arm = 0; (views || owns) && arm < expr->u.match.arms.len; arm++) {
+    for (uint32_t at = 0; at < expr->u.match.arms.ptr[arm]->bindings.len; at++) { /* a payload name views a borrowed part, or owns its part of a last-read owner */
+      ms_binding_list_push(views ? &pass->borrowed : &pass->owners, expr->u.match.arms.ptr[arm]->bindings.ptr[at].id);
+      if (views) { ms_binding_list_push(&pass->parts, expr->u.match.arms.ptr[arm]->bindings.ptr[at].id); }
     }
   }
   /* A list or map literal makes a new owner of every element it is given. */
@@ -612,7 +634,6 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     report(pass, expr, use->next);
     return;
   }
-
 }
 
 /* Whether `name` is an owner read for the last time: whatever takes it may take it whole, with nothing left to read
@@ -642,30 +663,15 @@ static bool mark_last_use(Moves *pass, const MsExpr *name) {
 }
 
 /* A call `x.get()` whose receiver is an owner at its last use consumes it: what the call returns is taken out of the
- * receiver rather than copied. The lowering reads the mark on the receiver name. */
+ * receiver rather than copied. The lowering reads the mark on the receiver name (Optional/Result payload only). */
 static bool last_use_receiver(Moves *pass, const MsExpr *call) {
   const MsExpr *callee = call->u.call.callee;
-  return callee->kind == MS_E_MEMBER && mark_last_use(pass, callee->u.member.left);
-}
-
-/* A name bound to a call result that borrows (`secure := outcome.get()`) holds a view, not an owner. */
-static void note_view(Moves *pass, const MsStmt *stmt) {
-  const MsExpr *value = stmt->u.bind.value;
-  const MsCall *call = value != NULL && value->kind == MS_E_CALL ? ms_facts_call(pass->facts, value->id) : NULL;
-  for (uint32_t position = 0; call != NULL && position < call->arg_count; position++) {
-    if (ms_own_call_borrows(pass->program, call, position)) {
-      if (position == 0 && last_use_receiver(pass, value)) {
-        return; /* the receiver dies here, so the result is taken out of it and owns what it holds */
-      }
-      for (uint32_t arg = 0; arg < value->u.call.args.len; arg++) {
-        if (value->u.call.args.ptr[arg].value->kind == MS_E_CALL) {
-          return; /* what the call borrows from is a temporary, which moves into the result (`ok(Token(..))`) */
-        }
-      }
-      ms_binding_list_push(&pass->borrowed, stmt->u.bind.pattern->id);
-      return;
-    }
-  }
+  const MsTyTable *types = &pass->program->types;
+  const MsTy held = callee->kind == MS_E_MEMBER ? ms_facts_type(pass->facts, callee->u.member.left->id) : MS_TY_NONE;
+  const bool unwraps = held != MS_TY_NONE && ms_ty_arg_count(types, held) != 0 &&
+                       (ms_ty_is(types, held, MS_BUILTIN_Optional) || ms_ty_is(types, held, MS_BUILTIN_Result)) &&
+                       ms_ty_args(types, held)[0] == ms_facts_type(pass->facts, call->id);
+  return unwraps && mark_last_use(pass, callee->u.member.left);
 }
 
 /* Whether an expression makes a value of its own: a call, a literal, `null` / unit case, or a call's result unwrapped. */
@@ -680,8 +686,107 @@ static bool fresh_value(const Moves *pass, const MsExpr *value) {
   return value->kind == MS_E_CALL || value->kind == MS_E_LIST || value->kind == MS_E_MAP || value->kind == MS_E_TEXT;
 }
 
-/* `var x = o.inner`, where `o` is a parameter: the caller keeps `o.inner`, and a `var` is a value of its own, so the copy
- * must be written. */
+/* Whether `value` is a call whose result borrows a non-temporary argument (`xs.first()`, `m.get(make_key())`). */
+static bool call_borrows_place(Moves *pass, const MsExpr *value, bool consume_last) {
+  const MsCall *call = value != NULL && value->kind == MS_E_CALL ? ms_facts_call(pass->facts, value->id) : NULL;
+  for (uint32_t position = 0; call != NULL && position < call->arg_count; position++) {
+    if (!ms_own_call_borrows(pass->program, call, position)) {
+      continue;
+    }
+    if (position == 0 && consume_last && last_use_receiver(pass, value)) {
+      return false; /* the receiver dies here, so the result is taken out of it and owns what it holds */
+    }
+    const MsExpr *callee = value->u.call.callee;
+    const MsExpr *borrowed = position == 0 && callee->kind == MS_E_MEMBER && call->args[0].node.node == callee->u.member.left->id
+                                 ? callee->u.member.left : NULL;
+    for (uint32_t arg = 0; borrowed == NULL && arg < value->u.call.args.len; arg++) {
+      if (value->u.call.args.ptr[arg].value->id == call->args[position].node.node) {
+        borrowed = value->u.call.args.ptr[arg].value;
+      }
+    }
+    if (borrowed != NULL && (fresh_value(pass, borrowed) || path_root(borrowed, &(bool){false})->kind != MS_E_NAME)) {
+      return false; /* what the call borrows from is a temporary, which moves into the result (`ok(Token(..))`, `ok(1)`) */
+    }
+    return true;
+  }
+  return false;
+}
+
+static void note_view(Moves *pass, const MsStmt *stmt) {
+  const MsExpr *value = stmt->u.bind.value;
+  if (value != NULL && value->kind == MS_E_BINARY && value->op == MS_B_OR) {
+    value = value->u.bin.left; /* `xs.first() or d` views the part of `xs` or a default its scope keeps */
+  }
+  if (call_borrows_place(pass, value, true)) {
+    ms_binding_list_push(&pass->borrowed, stmt->u.bind.pattern->id);
+  }
+}
+
+static void note_pattern_view(Moves *pass, const MsPattern *pattern) {
+  if (pattern->kind == MS_P_NAME) {
+    ms_binding_list_push(&pass->borrowed, pattern->id);
+  }
+  for (uint32_t at = 0; pattern->kind == MS_P_LIST && at < pattern->u.list.len; at++) {
+    note_pattern_view(pass, pattern->u.list.ptr[at]);
+  }
+  for (uint32_t at = 0; pattern->kind == MS_P_TYPE && at < pattern->u.fields.len; at++) {
+    note_pattern_view(pass, pattern->u.fields.ptr[at].pattern);
+  }
+}
+
+static void note_place_view(Moves *pass, const MsStmt *stmt) {
+  MsExpr *left = NULL, *at = NULL;
+  const MsExpr *value = stmt->u.bind.value;
+  const MsTy ty = ms_facts_type(pass->facts, value->id);
+  if (pass->depth != 0 || ty == MS_TY_NONE || ms_ty_has_variable(&pass->program->types, ty)) { return; }
+  if (stmt->u.bind.pattern->kind == MS_P_LIST) { note_pattern_view(pass, stmt->u.bind.pattern); return; }
+  uint32_t binding = 0;
+  const bool named = value->kind == MS_E_NAME && ms_bind_of(pass->facts, value->id, &binding);
+  const bool borrowed_name = named && (ms_binding_list_contains(&pass->borrowed, binding) ||
+      ms_binding_list_contains(&pass->plainparams, binding) || ms_binding_list_contains(&pass->varparams, binding));
+  const MsConversion *conv = ms_facts_conversion(pass->facts, value->id);
+  const bool iface_view = conv != NULL && conv->kind == MS_CONV_INTERFACE_VIEW && ms_facts_use(pass->facts, value->id) != MS_USE_MOVE;
+  if (stmt->u.bind.pattern->kind == MS_P_NAME && named) {
+    if (!borrowed_name && !iface_view && (ms_facts_use(pass->facts, value->id) == MS_USE_MOVE || owner_at_last_use(pass, value, true))) { return; }
+    ms_binding_list_push(&pass->borrowed, stmt->u.bind.pattern->id);
+    ms_binding_list_push(&pass->parts, stmt->u.bind.pattern->id);
+    return;
+  }
+  const MsRef *member = value->kind == MS_E_MEMBER ? ms_facts_ref(pass->facts, value->id) : NULL;
+  const bool parts = stmt->u.bind.pattern->kind != MS_P_NAME && value->kind == MS_E_NAME &&
+                     (borrowed_name || ms_facts_use(pass->facts, value->id) != MS_USE_MOVE);
+  if ((!parts && value->kind != MS_E_MEMBER && !ms_expr_index(value, &left, &at)) || (member != NULL && member->kind == MS_REF_CASE) ||
+      (value->kind == MS_E_MEMBER && ms_facts_use(pass->facts, value->id) == MS_USE_MOVE)) {
+    return; /* a field read the lowering moves (`old := self.f; self.f = g`) leaves its record: the name owns it */
+  }
+  bool element = false;
+  const MsExpr *root = path_root(value, &element);
+  if (root->kind == MS_E_NAME && ms_bind_of(pass->facts, root->id, &binding)) {
+    note_pattern_view(pass, stmt->u.bind.pattern);
+  }
+}
+
+/* Whether a bitwise copy of `ty` would share memory: not for a record of plain fields; a built-in `List` has no fields. */
+static bool holds_memory(Moves *pass, MsTy ty, uint32_t depth) {
+  const MsTyKind kind = ms_ty_kind(&pass->program->types, ty);
+  if (ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
+    return false;
+  }
+  const MsDef *def = kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE ? ms_check_def_of(pass->program, ty) : NULL;
+  bool holds = def == NULL || depth > 8 || (kind == MS_TY_TYPE && ms_ty_builtin(&pass->program->types, ty) != MS_BUILTIN_NONE); /* a collection */
+  for (size_t index = 0; !holds && index < def->fields.len; index++) {
+    holds = holds_memory(pass, ms_check_part_type(pass->program, ty, def, def->fields.ptr[index].ty), depth + 1);
+  }
+  for (size_t index = 0; !holds && index < def->cases.len; index++) {
+    for (size_t at = 0; !holds && at < def->cases.ptr[index].fields.len; at++) {
+      holds = holds_memory(pass, ms_check_part_type(pass->program, ty, def, def->cases.ptr[index].fields.ptr[at].ty), depth + 1);
+    }
+  }
+  return holds;
+}
+
+/* `var x = o.inner` or `var x = o`, where `o` is a parameter: the caller keeps it, and a `var` is a value of its own, so
+ * the copy must be written. */
 static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
   const MsExpr *value = stmt->u.bind.value;
   const MsExpr *root = value;
@@ -690,12 +795,16 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
   }
   uint32_t binding = 0;
   const MsTy ty = value != NULL ? ms_facts_type(pass->facts, value->id) : MS_TY_NONE;
-  if (pass->instance || pass->depth != 0 || value == NULL || value->kind != MS_E_MEMBER || root->kind != MS_E_NAME ||
+  if (pass->instance || pass->depth != 0 || value == NULL || (value->kind != MS_E_MEMBER && value->kind != MS_E_NAME) || root->kind != MS_E_NAME ||
       !ms_bind_of(pass->facts, root->id, &binding) || ty == MS_TY_NONE || ms_class_of(pass->classes, ty) == MS_CLASS_COPY ||
       ms_ty_kind(&pass->program->types, ty) == MS_TY_FUNCTION) {
     return;
   }
-  if (ms_binding_list_contains(&pass->vars, binding) && ms_check_holds_resource(pass->program, ty)) {
+  if (value->kind == MS_E_NAME && (ms_binding_list_contains(&pass->taking, binding) || ms_ty_has_variable(&pass->program->types, ty) ||
+                                   !holds_memory(pass, ty, 0))) {
+    return; /* the body owns a parameter it hands on; a generic body is checked loosely; a plain record copies as its bits */
+  }
+  if (value->kind == MS_E_MEMBER && ms_binding_list_contains(&pass->vars, binding) && ms_check_holds_resource(pass->program, ty)) {
     /* A resource field of a local `var` leaves it only as `part := holder.field`, refilled by the next statement. */
     MsStrBuild taken = ms_strbuild_new();
     ms_strbuild_append_text(&taken, "`var ");
@@ -712,7 +821,8 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
     ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&taken));
     return;
   }
-  if (!(ms_binding_list_contains(&pass->varparams, binding) || ms_binding_list_contains(&pass->plainparams, binding))) {
+  const bool part = value->kind == MS_E_NAME && ms_binding_list_contains(&pass->parts, binding);
+  if (!(part || ms_binding_list_contains(&pass->varparams, binding) || ms_binding_list_contains(&pass->plainparams, binding))) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();
@@ -720,46 +830,73 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
   ms_strbuild_append(&text, ms_names_span(pass->program->names, stmt->u.bind.pattern->u.name));
   ms_strbuild_append_text(&text, "` cannot take `");
   ms_strbuild_append(&text, place_text(pass, value));
-  ms_strbuild_append_text(&text, "`: the caller keeps it, and a `var` is a value of its own; copy it with `");
-  ms_strbuild_append(&text, place_text(pass, value));
-  ms_strbuild_append_text(&text, ".clone()`, or change it in place through `");
-  ms_strbuild_append(&text, ms_names_span(pass->program->names, root->u.sym));
-  ms_strbuild_append_text(&text, "`");
+  ms_strbuild_append_text(&text, part ? "`: it is borrowed" : "`: the caller keeps it");
+  ms_strbuild_append_text(&text, ", and a `var` is a value of its own; ");
+  if (!copy_is_written(pass, ty)) { /* an interface or a native handle */
+    ms_strbuild_append_text(&text, "it has no `.clone()`, so use `");
+    ms_strbuild_append(&text, place_text(pass, value));
+    ms_strbuild_append_text(&text, part ? "` in place" : "` in place, or take it with a `move` parameter");
+  } else {
+    ms_strbuild_append_text(&text, "copy it with `");
+    ms_strbuild_append(&text, place_text(pass, value));
+    ms_strbuild_append_text(&text, part ? ".clone()`" : ".clone()`, or change it in place through `");
+    ms_strbuild_append(&text, part ? ms_span_of_text("") : ms_names_span(pass->program->names, root->u.sym));
+    ms_strbuild_append_text(&text, part ? "" : "`");
+  }
   ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
 
 static void note_var(void *ctx, const MsStmt *stmt) {
   Moves *pass = ctx;
-  if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
-    note_view(pass, stmt);
-    if (fresh_value(pass, stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
-      ms_binding_list_push(&pass->owners, stmt->u.bind.pattern->id);
+  bool element = false;
+  const MsTy source = stmt->kind == MS_S_FOR ? ms_facts_type(pass->facts, stmt->u.each.iter->id) : MS_TY_NONE;
+  if (source != MS_TY_NONE && ms_facts_use(pass->facts, stmt->u.each.iter->id) != MS_USE_MOVE && path_root(stmt->u.each.iter, &element)->kind == MS_E_NAME &&
+      (ms_ty_is(&pass->program->types, source, MS_BUILTIN_List) || ms_ty_is(&pass->program->types, source, MS_BUILTIN_Set) || ms_ty_is(&pass->program->types, source, MS_BUILTIN_Map))) {
+    ms_binding_list_push(&pass->parts, stmt->id);
+    ms_binding_list_push(&pass->borrowed, stmt->id); /* an element of a named collection the loop does not consume; a stream hands its items over */
+  }
+  if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable) {
+    note_place_view(pass, stmt);
+    if (stmt->u.bind.pattern->kind == MS_P_NAME) {
+      note_view(pass, stmt);
+      if (fresh_value(pass, stmt->u.bind.value) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
+        ms_binding_list_push(&pass->owners, stmt->u.bind.pattern->id);
+      }
+    }
+  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
+    ms_binding_list_push(&pass->vars, stmt->u.bind.pattern->id);
+    MsExpr *src = NULL, *key = NULL;
+    if (ms_own_entry_read_parts(pass->program, pass->facts, stmt->u.bind.value, &src, &key) && path_root(src, &element)->kind == MS_E_NAME) {
+      ms_binding_list_push(&pass->borrowed, stmt->u.bind.pattern->id);
     }
   }
-  if (stmt->kind == MS_S_BIND && stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
-    ms_binding_list_push(&pass->vars, stmt->u.bind.pattern->id);
-    note_var_borrow(pass, stmt);
-  }
-  if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.cond->kind == MS_E_NAME &&
-      stmt->u.branch.is_mutable && !pass->instance && !mark_last_use(pass, stmt->u.branch.cond)) {
-    /* `if var x = name` moves `name` into `x` at its last use; anywhere else there is no entry in place to lend. */
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `");
-    ms_own_expr_text(&text, pass->program->names, stmt->u.branch.cond);
-    ms_strbuild_append_text(&text, "` is not one; read the payload by testing `if value != null { ... }`, then use `var copy = x.clone()` for an "
-                                   "independent mutable copy, or write the changed value back");
-    ms_check_report(pass->program, pass->module, stmt->u.branch.binding->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
-  }
-  if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.cond->kind == MS_E_NAME &&
-      !stmt->u.branch.is_mutable) {
-    if (mark_last_use(pass, stmt->u.branch.cond) && stmt->u.branch.binding->kind == MS_P_NAME) {
+  if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL) {
+    const MsExpr *c = stmt->u.branch.cond;
+    MsExpr *probe = NULL, *probe_key = NULL;
+    if (stmt->u.branch.is_mutable && c->kind == MS_E_NAME && !pass->instance && !mark_last_use(pass, c)) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `");
+      ms_own_expr_text(&text, pass->program->names, c);
+      ms_strbuild_append_text(&text, "` is not one; read the payload by testing `if value != null { ... }`, then use `var copy = x.clone()` for an independent mutable copy, or write the changed value back");
+      ms_check_report(pass->program, pass->module, stmt->u.branch.binding->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    } else if (stmt->u.branch.is_mutable && stmt->u.branch.binding->kind == MS_P_NAME &&
+               ms_own_probe_parts(pass->program, pass->facts, stmt, &probe, &probe_key)) {
+      ms_binding_list_push(&pass->borrowed, stmt->u.branch.binding->id);
+    } else if (!stmt->u.branch.is_mutable && c->kind == MS_E_NAME && mark_last_use(pass, c) && stmt->u.branch.binding->kind == MS_P_NAME) {
       ms_binding_list_push(&pass->owners, stmt->u.branch.binding->id); /* the payload leaves the name whole */
     }
+    if (c->kind == MS_E_NAME && !ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, c->id))) { ms_binding_list_push(&pass->reads, c->id); }
   }
-  if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.cond->kind == MS_E_NAME &&
-      !ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.branch.cond->id))) {
-    ms_binding_list_push(&pass->reads, stmt->u.branch.cond->id);
+}
+
+/* Empties every list of the pass for the next body, or frees them. */
+static void release(Moves *pass, bool drop) {
+  MsBindingList *lists[] = {&pass->vars,       &pass->owners,   &pass->reads, &pass->moving, &pass->taking, &pass->varparams,
+                            &pass->plainparams, &pass->borrowed, &pass->parts, &pass->outer,  &pass->marks};
+  for (size_t index = 0; index < sizeof lists / sizeof *lists; index++) {
+    drop ? ms_binding_list_free(lists[index]) : ms_binding_list_clear(lists[index]);
   }
+  drop ? spot_list_free(&pass->spots) : spot_list_clear(&pass->spots);
 }
 
 static void check_body(Moves *pass, MsArena *arena, MsStmts body, MsParams params) {
@@ -783,17 +920,7 @@ static void check_body(Moves *pass, MsArena *arena, MsStmts body, MsParams param
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = note_var}, params, body);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_spot}, params, body);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = visit_expr, .stmt = visit_stmt, .leave_expr = leave_expr}, params, body);
-  spot_list_clear(&pass->spots);
-  ms_binding_list_clear(&pass->vars);
-  ms_binding_list_clear(&pass->owners);
-  ms_binding_list_clear(&pass->reads);
-  ms_binding_list_clear(&pass->moving);
-  ms_binding_list_clear(&pass->taking);
-  ms_binding_list_clear(&pass->varparams);
-  ms_binding_list_clear(&pass->plainparams);
-  ms_binding_list_clear(&pass->borrowed);
-  ms_binding_list_clear(&pass->outer);
-  ms_binding_list_clear(&pass->marks);
+  release(pass, false);
   pass->depth = 0;
   ms_liveness_free(&live);
 }
@@ -805,10 +932,11 @@ static void check_decl(Moves *pass, MsArena *arena, const MsDecl *decl) {
       return;
     }
     pass->taken = ms_own_taken_mask(pass->program, pass->module, decl->id);
-    pass->ref_result = ms_own_result_is_borrowed(pass->program, pass->module, decl->id);
+    pass->ref_result = ms_own_result_is_borrowed(pass->program, pass->module, decl->id); pass->hold_result = ms_own_result_borrow_mask(pass->program, pass->module, decl->id) != 0;
     check_body(pass, arena, decl->u.fn.body, decl->u.fn.params);
     return;
   case MS_D_TEST:
+    pass->ref_result = false; pass->hold_result = false;
     check_body(pass, arena, decl->u.test.body, (MsParams){0});
     return;
   case MS_D_IMPL:
@@ -818,7 +946,7 @@ static void check_decl(Moves *pass, MsArena *arena, const MsDecl *decl) {
         continue;
       }
       pass->taken = ms_own_taken_mask(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id);
-      pass->ref_result = ms_own_result_is_borrowed(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id);
+      pass->ref_result = ms_own_result_is_borrowed(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id); pass->hold_result = ms_own_result_borrow_mask(pass->program, pass->module, decl->u.impl.methods.ptr[index]->id) != 0;
       check_body(pass, arena, func->body, func->params);
     }
     return;
@@ -848,16 +976,7 @@ bool ms_own_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node
                    func->body);
   *at = pass.at;
   *who = pass.who;
-  ms_binding_list_free(&pass.borrowed);
-  ms_binding_list_free(&pass.reads);
-  ms_binding_list_free(&pass.moving);
-  ms_binding_list_free(&pass.outer);
-  ms_binding_list_free(&pass.marks);
-  ms_binding_list_free(&pass.varparams);
-  ms_binding_list_free(&pass.plainparams);
-  ms_binding_list_free(&pass.vars);
-  ms_binding_list_free(&pass.owners);
-  spot_list_free(&pass.spots);
+  release(&pass, true);
   ms_class_free(&classes);
   ms_arena_free(&arena);
   return pass.found;
@@ -873,17 +992,7 @@ void ms_own_moves(MsCheckProgram *program) {
     for (uint32_t index = 0; index < tree->ndecls; index++) {
       check_decl(&pass, &arena, tree->decls[index]);
     }
-    spot_list_free(&pass.spots);
-    ms_binding_list_free(&pass.vars);
-    ms_binding_list_free(&pass.owners);
-    ms_binding_list_free(&pass.reads);
-    ms_binding_list_free(&pass.moving);
-    ms_binding_list_free(&pass.taking);
-    ms_binding_list_free(&pass.borrowed);
-    ms_binding_list_free(&pass.outer);
-    ms_binding_list_free(&pass.marks);
-    ms_binding_list_free(&pass.varparams);
-    ms_binding_list_free(&pass.plainparams);
+    release(&pass, true);
   }
   ms_class_free(&classes);
   ms_arena_free(&arena);

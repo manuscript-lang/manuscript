@@ -73,6 +73,7 @@ Largest: 9
 - `interface Priced` declares one method. `Book.cents` is where `Book` provides it; nothing else declares that `Book` is `Priced`. Methods never go inside the `type`.
 - `total` takes a `List[Priced]` and works with any mix of types that implement the interface. It depends on behavior, not on a concrete type.
 - `largest[T Clonable]` is generic: it works for any `T` that meets its bound, and the compiler checks the bound at every call. `Clonable` is a bound that says "this type can be cloned with `.clone()`". Without it the compiler refuses `item.clone()`, because a generic body cannot assume every type has a `clone`.
+- `largest` returns `Int?` because an empty list has no largest element; `top or 0` supplies a fallback for `null`.
 - There is no `any` and no cast. If you need to handle unknown JSON, use `JsonValue`.
 
 ## Files are modules
@@ -84,6 +85,6 @@ Each `.ms` file is a module and `export` marks what other files can import. Stan
 import line_total from "./pricing.ms"
 ```
 
-Everything else stays private to its file. Keep modules small enough that their exports read like a short list.
+Everything else stays private to its file.
 
 **Next:** [Testing and shipping](testing-and-shipping.md). **Exact rules:** [Contracts and interfaces](../core-language/types/contracts.md), [Generics](../core-language/types/generics.md), [Modules](../core-language/modules/_index.md).

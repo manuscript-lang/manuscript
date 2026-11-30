@@ -76,31 +76,11 @@ uint32_t emit_block_target(const EmitCx *cx, uint32_t block) {
   return block;
 }
 
-uint32_t emit_edge_count(const MirTerm *term) {
-  switch ((MirTermKind)term->kind) {
-  case MT_BR:
-    return 1;
-  case MT_CONDBR:
-    return 2;
-  case MT_SWITCH:
-    return term->ncases + 1;
-  default:
-    return 0;
-  }
-}
-
-const MirTarget *emit_edge(const MirTerm *term, uint32_t index) {
-  if (term->kind == MT_SWITCH && index < term->ncases) {
-    return &term->cases[index].target;
-  }
-  return index == 0 && term->kind != MT_SWITCH ? &term->a : &term->b;
-}
-
 /* Whether edge `index` goes to a block an earlier edge of `term` reaches. A phi needs one predecessor per
  * incoming value, so such an edge goes through a block of its own (`t<block>_<index>`) that branches on. */
 static bool emit_edge_repeats(const MirTerm *term, uint32_t index) {
   for (uint32_t earlier = 0; earlier < index; earlier++) {
-    if (emit_edge(term, earlier)->block == emit_edge(term, index)->block) {
+    if (mir_term_target_const(term, earlier)->block == mir_term_target_const(term, index)->block) {
       return true;
     }
   }
@@ -117,7 +97,7 @@ static void edge_label(const EmitCx *cx, MsStrBuild *out, const MirTerm *term, u
   if (edge_split(cx, term, index)) {
     ms_strbuild_printf(out, "%%t%u_%u", from, index);
   } else {
-    ms_strbuild_printf(out, "%%b%u", emit_block_target(cx, emit_edge(term, index)->block));
+    ms_strbuild_printf(out, "%%b%u", emit_block_target(cx, mir_term_target_const(term, index)->block));
   }
 }
 
@@ -194,13 +174,13 @@ bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from) {
 
 /* The blocks that carry the repeated edges of `from`'s terminator. */
 void emit_edge_blocks(EmitCx *cx, const MirTerm *term, uint32_t from) {
-  for (uint32_t index = 0; index < emit_edge_count(term); index++) {
+  for (uint32_t index = 0; index < mir_term_ntargets(term); index++) {
     if (edge_split(cx, term, index)) {
       ms_strbuild_printf(cx->out, "t%u_%u:\n", from, index);
       if (emit_wide_edge_copies(cx, term, index)) {
         emit_wide_copy_edge(cx, term, index);
       }
-      ms_strbuild_printf(cx->out, "  br label %%b%u\n", emit_block_target(cx, emit_edge(term, index)->block));
+      ms_strbuild_printf(cx->out, "  br label %%b%u\n", emit_block_target(cx, mir_term_target_const(term, index)->block));
     }
   }
 }
@@ -218,7 +198,7 @@ static void phi_leaf(EmitCx *cx, uint32_t block, uint32_t index, uint32_t leaf, 
   for (uint32_t at = cx->into_start[block]; at < cx->into_start[block + 1]; at++) {
     const uint32_t source = cx->into_from[at], edge = cx->into_edge[at];
     const MirTerm *term = &func->blocks.ptr[source].term;
-    const MirTarget *target = emit_edge(term, edge);
+    const MirTarget *target = mir_term_target_const(term, edge);
     ms_strbuild_printf(out, "%s[ ", first ? "" : ", ");
     emit_name(out, target->args[index], leaf);
     ms_strbuild_append_text(out, ", %");
@@ -277,8 +257,8 @@ void emit_index_edges(EmitCx *cx, MsArena *arena) {
   uint32_t *start = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)blocks + 2);
   for (uint32_t source = 0; source < blocks; source++) {
     const MirTerm *term = &func->blocks.ptr[source].term;
-    for (uint32_t edge = 0; edge < emit_edge_count(term); edge++) {
-      start[emit_edge(term, edge)->block + 1]++;
+    for (uint32_t edge = 0; edge < mir_term_ntargets(term); edge++) {
+      start[mir_term_target_const(term, edge)->block + 1]++;
     }
   }
   for (uint32_t block = 0; block < blocks; block++) {
@@ -289,8 +269,8 @@ void emit_index_edges(EmitCx *cx, MsArena *arena) {
   uint32_t *which = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)start[blocks] + 1);
   for (uint32_t source = 0; source < blocks; source++) {
     const MirTerm *term = &func->blocks.ptr[source].term;
-    for (uint32_t edge = 0; edge < emit_edge_count(term); edge++) {
-      const uint32_t target = emit_edge(term, edge)->block;
+    for (uint32_t edge = 0; edge < mir_term_ntargets(term); edge++) {
+      const uint32_t target = mir_term_target_const(term, edge)->block;
       from[start[target] + fill[target]] = source;
       which[start[target] + fill[target]++] = edge;
     }

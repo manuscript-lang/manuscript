@@ -622,6 +622,56 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   return true;
 }
 
+bool emit_call_splits(const MirModule *module, const MirInst *inst) {
+  if (inst->op != MOP_CallRt || inst->res == MIR_NONE || inst->nargs != 1) {
+    return false;
+  }
+  const MirExtern *def = &module->externs.ptr[inst->imm.a];
+  return ms_span_equal(ms_names_span(&module->names, def->name), ms_span_of_text("msrt_string_clone"));
+}
+
+/* Inline (tag 1) and static (tag 2) strings copy as their two words without calling `msrt_string_clone`; only
+ * heap-owned (tag 0) and view (tag 3) strings take the slow runtime path. */
+static bool call_string_clone(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+  MsStrBuild *out = cx->out;
+  const uint32_t n = cx->next++;
+  const MirValue arg = inst->args[0];
+  const MirValue res = inst->res;
+  const uint32_t prev_part = *site->part;
+  *site->part += 1;
+  const uint32_t next_part = *site->part;
+  char area[48];
+  arg_slot_name(cx, inst, area, 'p', site->block, site->index, 0);
+  ms_strbuild_printf(out,
+                     "  %%sc%ut = lshr i64 %%v%u.1, %d\n"
+                     "  %%sc%ud = sub i64 %%sc%ut, 1\n"
+                     "  %%sc%uf = icmp ult i64 %%sc%ud, 2\n"
+                     "  br i1 %%sc%uf, label %%",
+                     n, arg, MS_STRING_TAG_SHIFT, n, n, n, n, n);
+  emit_label(out, site->block, next_part);
+  ms_strbuild_printf(out,
+                     ", label %%sc%u\n"
+                     "sc%u:\n"
+                     "  store i64 %%v%u, ptr %s\n"
+                     "  %%sc%ua = getelementptr i8, ptr %s, i64 8\n"
+                     "  store i64 %%v%u.1, ptr %%sc%ua\n"
+                     "  call void @\"msrt_string_clone\"(ptr %s, ptr %%R)\n"
+                     "  %%sc%uw = load i64, ptr %%R\n"
+                     "  %%sc%ur = getelementptr i8, ptr %%R, i64 8\n"
+                     "  %%sc%uh = load i64, ptr %%sc%ur\n"
+                     "  br label %%",
+                     n, n, arg, area, n, area, arg, n, area, n, n, n, n);
+  emit_label(out, site->block, next_part);
+  ms_strbuild_append_byte(out, '\n');
+  emit_label(out, site->block, next_part);
+  ms_strbuild_printf(out, ":\n  %%v%u = phi i64 [ %%v%u, %%", res, arg);
+  emit_label(out, site->block, prev_part);
+  ms_strbuild_printf(out, " ], [ %%sc%uw, %%sc%u ]\n  %%v%u.1 = phi i64 [ %%v%u.1, %%", n, n, res, arg);
+  emit_label(out, site->block, prev_part);
+  ms_strbuild_printf(out, " ], [ %%sc%uh, %%sc%u ]\n", n, n);
+  return true;
+}
+
 bool emit_call_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
@@ -629,6 +679,9 @@ bool emit_call_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *h
     emit_call_to(cx, inst, site, NULL, NULL);
     return true;
   case MOP_CallRt:
+    if (emit_call_splits(cx->module, inst)) {
+      return call_string_clone(cx, inst, site);
+    }
     return call_runtime(cx, inst, site->block, site->index);
   default:
     *handled = false;

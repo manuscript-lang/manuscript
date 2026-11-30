@@ -8,7 +8,7 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
-#include "compiler/project/project_internal.h"
+#include "compiler/project/project.h"
 
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2 };
 

@@ -114,12 +114,6 @@ static uint8_t byte_at(const Scanner *scanner, size_t index) {
 #define BYTES_LOW UINT64_C(0x0101010101010101)
 #define BYTES_HIGH UINT64_C(0x8080808080808080)
 
-/* The bytes of `word` that are zero have their high bit set in the result (exact for the lowest such byte,
- * which is the one the scanners use). */
-static inline uint64_t zero_bytes(uint64_t word) {
-  return (word - BYTES_LOW) & ~word & BYTES_HIGH;
-}
-
 /* How many of the first eight bytes of `word` (in memory order) are spaces: the bytes that differ from 0x20
  * get their high bit set exactly, so the lowest one is the end of the run. */
 static inline size_t space_run(uint64_t word) {
@@ -175,28 +169,7 @@ static inline void skip_space(Scanner *scanner) {
   skip_space_run(scanner);
 }
 
-/* The first index at or after `from` of a byte a string must escape: a quote, a backslash or a control
- * character. False when there is none. Eight bytes per step. */
-bool json_find_special(MsSpan text, size_t from, size_t *at) {
-  size_t i = from;
-  for (; i + 8 <= text.len; i += 8) {
-    const uint64_t word = ms_load64(text.ptr + i);
-    const uint64_t control = (word - BYTES_LOW * 0x20) & ~word & BYTES_HIGH;
-    const uint64_t hit = control | zero_bytes(word ^ BYTES_LOW * '"') | zero_bytes(word ^ BYTES_LOW * '\\');
-    if (hit != 0) {
-      *at = i + (size_t)__builtin_ctzll(hit) / 8;
-      return true;
-    }
-  }
-  for (; i < text.len; i++) {
-    const uint8_t c = text.ptr[i];
-    if (c == '"' || c == '\\' || c < 0x20) {
-      *at = i;
-      return true;
-    }
-  }
-  return false;
-}
+/* `json_find_special` is static inline in json_internal.h. */
 
 static bool literal(Scanner *scanner, const char *word) {
   const MsSpan prefix = ms_span_of_text(word);

@@ -133,6 +133,15 @@ static ImportStatement fmt_read_import(Fmt *f, MsSpan source, const MsToken *tok
       clause_list_push(&clauses, clause);
       names.len = 0;
       at++;
+    } else if (t->kind == MS_T_Name && at + 2 < end && tokens[at + 1].kind == MS_T_Name &&
+               fmt_is(fmt_token_text(source, &tokens[at + 1]), "as")) {
+      // `name as local` is one binding, spaced singly.
+      MsStrBuild alias = {0};
+      fmt_put(&alias, fmt_token_text(source, t));
+      ms_strbuild_append_text(&alias, " as ");
+      fmt_put(&alias, fmt_token_text(source, &tokens[at + 2]));
+      span_list_push(&names, fmt_take(f, &alias));
+      at += 2;
     } else if (t->kind == MS_T_Name) {
       span_list_push(&names, fmt_token_text(source, t));
     }

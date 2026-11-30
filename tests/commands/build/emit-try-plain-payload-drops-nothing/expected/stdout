@@ -1,0 +1,188 @@
+module "main"
+file 0 "src/main.ms"
+file 1 "@std/core.ms"
+type Error { message: str, kind: opt<str>, details: Map<str, str> }
+alt Result[Void, Error] { ok(value: void), error(cause: Error) } result
+alt Result[Int, Error] { ok(value: int), error(cause: Error) } result
+extern @msrt_unwinding() -> bool leaf unwinding
+extern @msrt_unwinding_pause() -> void
+extern @msrt_unwinding_resume() -> void
+extern @msrt_string_join(str, int) -> str fresh leaf string_join
+extern @msrt_map_new() -> Map<str, str> pure fresh
+extern @msrt_int_to_string(int) -> str fresh
+extern @msrt_io_write_stdout_end(str, str) -> void
+extern @msrt_io_write_stderr(str) -> void
+extern @msrt_exit_frees() -> bool leaf
+entry @main.entry
+
+fn @default.0(%0: ptr, %1: ptr) -> void !1:0:0 {
+b0:
+  %2: opt<str> = opt.none !1:40:20
+  put %0, %2 !1:40:20
+  ret !1:40:20
+}
+
+fn @default.1(%0: ptr, %1: ptr) -> void !1:0:0 {
+b0:
+  %2: Map<str, str> = call.rt @msrt_map_new () !1:42:35
+  %3: bool = call.rt @msrt_unwinding () !1:42:35
+  br_if %3, b1(), b2() !1:42:35
+b1():
+  forget %2 !1:42:35
+  ret !1:42:35
+b2():
+  put %0, %2 !1:42:35
+  ret !1:42:35
+}
+
+fn @depth(%0: int) -> Result[Int, Error] inline(never) !0:0:0 {
+b0:
+  depth.enter
+  %1: int = iconst 0 !0:3:5
+  %2: bool = icmp.eq %0, %1 !0:4:5
+  br_if %2, b1(), b2() !0:4:5
+b1():
+  %3: Result[Int, Error] = alt.new Result[Int, Error].ok %1 !0:4:24
+  ret %3 !0:4:24
+b2():
+  %4: int = iconst 1 !0:5:5
+  %5: int = isub %0, %4 !0:5:5
+  %6: bool = icmp.eq %5, %1 !0:4:5:3
+  br_if %6, b3(), b4() !0:4:5:3
+b3():
+  %7: Result[Int, Error] = alt.new Result[Int, Error].ok %1 !0:4:24:3
+  br b12(%7) !0:4:24:3
+b4():
+  %8: int = isub %5, %4 !0:5:5:3
+  %9: Result[Int, Error] = call @depth (%8) !0:5:14:3
+  %10: bool = call.rt @msrt_unwinding () !0:5:14:3
+  br_if %10, b5(), b6() !0:5:14:3
+b5():
+  forget %9 !0:5:14:3
+  %11: Result[Int, Error] = undef !0:5:14:3
+  br b9(%11) !0:5:14:3
+b6():
+  %12: int = alt.tag %9 !0:5:14:3
+  %13: bool = icmp.eq %12, %1 !0:5:14:3
+  br_if %13, b7(), b11() !0:5:14:3
+b7():
+  %14: int = alt.get Result[Int, Error].ok.value %9 !0:5:14:3
+  alt.release Result[Int, Error].ok.value %9 !0:5:14:3
+  %15: int = iadd.chk %14, %4 !0:6:5:3
+  %16: bool = fault.site %15 !0:6:5:3
+  br_if %16, b8(), b10() !0:6:5:3
+b8():
+  %17: Result[Int, Error] = undef !0:6:5:3
+  br b9(%17) !0:6:5:3
+b9(%18: move Result[Int, Error]):
+  forget %18 !0:5:14
+  %19: Result[Int, Error] = undef !0:5:14
+  ret %19 !0:5:14
+b10():
+  %20: Result[Int, Error] = alt.new Result[Int, Error].ok %15 !0:6:12:3
+  br b12(%20) !0:6:12:3
+b11():
+  %21: Error = alt.take Result[Int, Error].error.cause %9 !0:5:14:3
+  %22: Result[Int, Error] = alt.new Result[Int, Error].error %21 !0:5:14:3
+  alt.release Result[Int, Error].error.cause %9 !0:5:14
+  br b12(%22) !0:5:14
+b12(%23: move Result[Int, Error]):
+  %24: int = alt.tag %23 !0:5:14
+  %25: bool = icmp.eq %24, %1 !0:5:14
+  br_if %25, b13(), b16() !0:5:14
+b13():
+  %26: int = alt.get Result[Int, Error].ok.value %23 !0:5:14
+  alt.release Result[Int, Error].ok.value %23 !0:5:14
+  %27: int = iadd.chk %26, %4 !0:6:5
+  %28: bool = fault.site %27 !0:6:5
+  br_if %28, b14(), b15() !0:6:5
+b14():
+  %29: Result[Int, Error] = undef !0:6:5
+  ret %29 !0:6:5
+b15():
+  %30: Result[Int, Error] = alt.new Result[Int, Error].ok %27 !0:6:12
+  ret %30 !0:6:12
+b16():
+  %31: Error = alt.take Result[Int, Error].error.cause %23 !0:5:14
+  %32: Result[Int, Error] = alt.new Result[Int, Error].error %31 !0:5:14
+  alt.release Result[Int, Error].error.cause %23
+  ret %32 !0:5:14
+  scope "Error" 1 0 3
+  scope "Error" 1 0 3
+  scope "depth" 0 0 5
+  scope "Error" 1 3 3
+  scope "Error" 1 3 3
+  name %0 "n" param 0
+  name %5 "n" param 3
+  exact %5
+  exact %8
+}
+
+fn @main.entry() -> int export {
+b0:
+  %0: int = iconst 3 !0:10:5:1
+  %1: Result[Int, Error] = call @depth (%0) !0:10:11:1
+  %2: bool = call.rt @msrt_unwinding () !0:10:11:1
+  br_if %2, b1(), b2() !0:10:11:1
+b1():
+  forget %1 !0:10:11:1
+  %3: Result[Void, Error] = undef !0:10:11:1
+  br b9(%3) !0:10:11:1
+b2():
+  %4: int = alt.tag %1 !0:10:11:1
+  %5: int = iconst 0 !0:10:11:1
+  %6: bool = icmp.eq %4, %5 !0:10:11:1
+  br_if %6, b3(), b8() !0:10:11:1
+b3():
+  %7: int = alt.get Result[Int, Error].ok.value %1 !0:10:11:1
+  drop %1 !0:10:11:1
+  %8: str = str "\n" !0:10:11:2
+  %9: str = call.rt @msrt_int_to_string (%7) !1:206:36:3
+  %10: bool = call.rt @msrt_unwinding () !1:206:36:3
+  br_if %10, b4(), b5() !1:206:36:3
+b4():
+  forget %9 !1:206:36:3
+  br b6() !1:206:36:3
+b5():
+  %11: void = call.rt @msrt_io_write_stdout_end (%9, %8) !1:206:5:3
+  drop %9 !1:206:5:3
+  %12: bool = call.rt @msrt_unwinding () !1:206:5:3
+  br_if %12, b6(), b7() !1:206:5:3
+b6():
+  %13: Result[Void, Error] = undef !0:10:5:1
+  br b9(%13) !0:10:5:1
+b7():
+  %14: void = void !1:206:5:3
+  %15: Result[Void, Error] = alt.new Result[Void, Error].ok %14 !0:10:5:1
+  br b9(%15) !0:10:5:1
+b8():
+  %16: Error = alt.take Result[Int, Error].error.cause %1 !0:10:11:1
+  %17: Result[Void, Error] = alt.new Result[Void, Error].error %16 !0:10:11:1
+  alt.release Result[Int, Error].error.cause %1
+  br b9(%17) !0:10:11:1
+b9(%18: move Result[Void, Error]):
+  %19: int = alt.tag %18
+  %20: int = iconst 1
+  %21: bool = icmp.eq %19, %20
+  br_if %21, b10(), b11()
+b10():
+  %22: Error = alt.get Result[Void, Error].error.cause %18
+  %23: str = type.get Error.message %22
+  %24: str = str "error: "
+  %25: str = str "\n"
+  %26: void = call.rt @msrt_io_write_stderr (%24)
+  %27: void = call.rt @msrt_io_write_stderr (%23)
+  drop %18
+  %28: void = call.rt @msrt_io_write_stderr (%25)
+  ret %20
+b11():
+  %29: bool = call.rt @msrt_exit_frees ()
+  drop.if %29, %18
+  %30: int = iconst 0
+  ret %30
+  scope "main" 0 0 0
+  scope "print" 1 1 10
+  scope "print" 1 1 10
+  name %7 "value" param 3
+  name %8 "end" param 3
+}

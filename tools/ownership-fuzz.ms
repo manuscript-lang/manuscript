@@ -88,6 +88,27 @@ fn ret_cl(s String) fn() Int {
 	return () => own.length()
 }
 
+interface Show {
+	fn show() String
+}
+
+fn P.show() String {
+	return self.name.clone()
+}
+
+fn call_len(f fn() Int) Int {
+	return f()
+}
+
+fn call_pop(f fn() String?, xs List[String]) Int {
+	void f()
+	return xs.length()
+}
+
+fn run_cb(f fn() Void) Void {
+	f()
+}
+
 """
 // Expressions that read a part of a temporary; `K` stands for a fresh number.
 TEMPORARIES := [
@@ -163,7 +184,7 @@ fn var Gen.text(prefix, letters String) String {
 }
 
 fn var Gen.step() Void {
-	pick := self.rng.int(0, 38)
+	pick := self.rng.int(0, 44)
 	s := self.any(0)
 	l := self.any(1)
 	p := self.any(2)
@@ -273,6 +294,41 @@ fn var Gen.step() Void {
 		)
 		self.serial += 1
 		self.temporary(body)
+	} else if pick == 37 and l != "" {
+		if self.rng.int(0, 2) == 0 {
+			v := self.fresh("m")
+			self.emit(f"{v} := {l}.length\n\tprint(f\"\{call_len({v})\}\")")
+		} else {
+			self.emit(f"print(f\"\{call_pop({l}.pop, {l})\}\")")
+		}
+	} else if pick == 38 and l != "" {
+		v := self.fresh("e")
+		h1 := self.text("ev", "a")
+		self.emit(
+			f"if not {l}.is_empty() \{\n\t\tvar {v} = {l}[0]\n\t\t{v} = {h1}\n\t\tprint({v})\n\t\}"
+		)
+	} else if pick == 39 and l != "" {
+		v := self.fresh("v")
+		h1 := self.text("pv", "b")
+
+		if self.rng.int(0, 2) == 0 {
+			self.emit(f"if var {v} = {l}[0]? \{\n\t\t{v} = {h1}\n\t\tprint({v})\n\t\}")
+		} else {
+			self.emit(
+				f"if var {v} = {l}[0]? \{\n\t\t{v} = {h1}\n\t\tvoid {l}.pop()\n\t\}"
+			)
+		}
+	} else if pick == 40 and l != "" and s != "" {
+		v := self.fresh("cb")
+		self.emit(f"{v} := fn() Void \{ void {l}.pop() \}\n\trun_cb({v})\n\tprint({s})")
+	} else if pick == 41 and p != "" {
+		v := self.fresh("sh")
+		self.emit(f"{v} Show := {p}\n\tprint({v}.show())")
+	} else if pick == 42 {
+		v := self.fresh("ns")
+		self.emit(
+			f"var {v} = [1, 2]\n\tif var nv = {v}[0]? \{\n\t\tnv = 7\n\t\tprint(f\"\{nv\}\")\n\t\}"
+		)
 	} else if s != "" {
 		self.emit(f"print({s})")
 	}

@@ -283,9 +283,9 @@ static void declare_symbols(Builder *b, uint32_t module) {
   }
   for (uint32_t index = 0; index < tree->nimports; index++) {
     const MsImport *import = &tree->imports[index];
-    const MsSymbolId *found = ms_scope_get(&b->program->modules.ptr[module].imports, import->name);
+    const MsSymbolId *found = ms_scope_get(&b->program->modules.ptr[module].imports, import->local);
     if (found != NULL && *found != 0) {
-      ms_occ_add(b, ms_occ_symbol_key(b, *found), ms_occ_name_text(b, import->name), module, import->name_pos.offset, false, false,
+      ms_occ_add(b, ms_occ_symbol_key(b, *found), ms_occ_name_text(b, import->local), module, import->local_pos.offset, false, false,
           b->program->symbols.ptr[*found].ty, *found, false);
     }
   }
@@ -416,7 +416,7 @@ static void bindings_expr(void *context, const MsExpr *expr) {
       const MsArm *arm = expr->u.match.arms.ptr[index];
       const MsRef *first = ms_facts_ref(facts, arm->id);
       for (uint32_t at = 0; first != NULL && at < arm->bindings.len; at++) {
-        const MsRef ref = {.kind = MS_REF_LOCAL, .decl = {b->module, arm->id}, .local = first->local + at};
+        const MsRef ref = {.kind = MS_REF_LOCAL, .decl = {b->module, arm->bindings.ptr[at].id}, .local = first->local + at};
         const MsSpan name = ms_occ_name_text(b, arm->bindings.ptr[at].name);
         if (ms_span_is_text(name, "_")) {
           continue;

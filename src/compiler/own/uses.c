@@ -8,6 +8,7 @@
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
 #include "compiler/own/bind.h"
+#include "compiler/own/callable.h"
 #include "compiler/own/class.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/own/taken.h"
@@ -225,6 +226,7 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
     if (named->kind == MS_E_NAME && place_root(pass, named) && ty != MS_TY_NONE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY &&
         ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, named->id), MS_BUILTIN_Optional)) {
       pass->facts->uses[expr->id] = MS_USE_MOVE; /* the expression carries the move, as `x.get()` does */
+      pass->facts->uses[named->id] = MS_USE_MOVE; /* and `x` is moved, so a later read of it is a use after move */
     }
     return;
   }
@@ -316,6 +318,30 @@ static void visit_call(Uses *pass, const MsExpr *call) {
   }
 }
 
+static bool receiver_holds_memory(Uses *pass, MsTy ty, uint32_t depth) {
+  if (ty == MS_TY_NONE || ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
+    return false;
+  }
+  const MsTyKind kind = ms_ty_kind(&pass->program->types, ty);
+  const MsDef *def = kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE ? ms_check_def_of(pass->program, ty) : NULL;
+  if (def == NULL || depth > 8 || (kind == MS_TY_TYPE && ms_ty_builtin(&pass->program->types, ty) != MS_BUILTIN_NONE)) {
+    return true;
+  }
+  for (uint32_t i = 0; i < def->fields.len; i++) {
+    if (receiver_holds_memory(pass, ms_check_part_type(pass->program, ty, def, def->fields.ptr[i].ty), depth + 1)) {
+      return true;
+    }
+  }
+  for (uint32_t i = 0; i < def->cases.len; i++) {
+    for (uint32_t at = 0; at < def->cases.ptr[i].fields.len; at++) {
+      if (receiver_holds_memory(pass, ms_check_part_type(pass->program, ty, def, def->cases.ptr[i].fields.ptr[at].ty), depth + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 static void visit_expr(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
   switch ((MsExprKind)expr->kind) {
@@ -339,12 +365,19 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       mark_move(pass, expr->u.match.arms.ptr[arm]->value);
     }
     return;
+  case MS_E_MEMBER: {
+    const MsTy rty = ms_facts_type(pass->facts, expr->u.member.left->id);
+    if (ms_own_is_method_value(pass->facts, expr) && ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE &&
+        (ms_check_holds_resource(pass->program, rty) || receiver_holds_memory(pass, rty, 0))) {
+      mark_move(pass, expr->u.member.left);
+    }
+    return;
+  }
   case MS_E_NAME:
   case MS_E_NUMBER:
   case MS_E_BOOL:
   case MS_E_VOID:
   case MS_E_TEXT:
-  case MS_E_MEMBER:
   case MS_E_APPLY:
   case MS_E_INDEX:
   case MS_E_PROBE:
@@ -420,8 +453,9 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     /* `{a: x, b: y} := record` hands the parts to the names; `var` does too when a part is a resource, and copies a
      * record that holds none. */
     mark_move(pass, stmt->u.bind.value);
-  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value->kind == MS_E_MATCH) {
-    mark_move(pass, stmt->u.bind.value); /* `x := if c: a else: b` owns the arm it picks */
+  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME &&
+             (stmt->u.bind.value->kind == MS_E_MATCH || (stmt->u.bind.value->kind == MS_E_BINARY && stmt->u.bind.value->op == MS_B_OR))) {
+    mark_move(pass, stmt->u.bind.value); /* `x := if c: a else: b` owns the arm it picks; `y := x or d` the payload of `x` */
   } else if (stmt->kind == MS_S_ASSIGN && !stmt->u.assign.has_compound) {
     const MsRef *target = stmt->u.assign.member_target ? NULL : ms_facts_ref(pass->facts, stmt->id);
     pass->assigned = target != NULL && target->kind == MS_REF_LOCAL ? target->local : UINT32_MAX;
@@ -709,7 +743,7 @@ static void note_changed_input(void *ctx, const MsExpr *expr) {
     return;
   }
   bool changed = false;
-  if (expr->kind == MS_E_LAMBDA) {
+  if (expr->kind == MS_E_LAMBDA || expr->kind == MS_E_MEMBER) {
     const SeenModule *mine = &seen->modules[pass->module];
     changed = expr->id < mine->count && mine->uses[expr->id] != pass->facts->uses[expr->id];
   } else if (expr->kind == MS_E_CALL) {
