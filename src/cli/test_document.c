@@ -57,8 +57,7 @@ void test_filters_free(TestFilters *filters) {
 }
 
 static bool found_in(const MsRegex *re, MsSpan name) {
-  int64_t slots[2];
-  return ms_re_match(re, name, 0, slots) == MS_RE_MATCHED;
+  return ms_re_match(re, name, 0, NULL) == MS_RE_MATCHED;
 }
 
 bool test_plan_select(MsArena *arena, const MsSpanList *names, const MsTestOptions *options, const char *noun,
