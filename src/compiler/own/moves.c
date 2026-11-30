@@ -611,8 +611,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
         ms_ty_kind(&pass->program->types, held) != MS_TY_FUNCTION) {
       MsStrBuild text = ms_strbuild_new();
       const MsSpan name = ms_names_span(pass->program->names, expr->u.sym);
-      ms_strbuild_printf(&text, "cannot move `%.*s` out of the function: the caller keeps ownership of a var parameter",
-                         (int)name.len, name.ptr);
+      ms_strbuild_printf(&text, "cannot move `%.*s` out of the function: the caller keeps ownership of a var parameter", (int)name.len, name.ptr);
       if (resource) {
         ms_strbuild_append_text(&text, " and closes it; a resource cannot be cloned, so change it in place");
       } else {
@@ -872,9 +871,8 @@ static void note_var(void *ctx, const MsStmt *stmt) {
     const MsExpr *c = stmt->u.branch.cond;
     MsExpr *probe = NULL, *probe_key = NULL;
     uint32_t cb = 0;
-    const bool name_view = c->kind == MS_E_NAME && ms_bind_of(pass->facts, c->id, &cb) &&
-                           (ms_binding_list_contains(&pass->borrowed, cb) || ms_binding_list_contains(&pass->plainparams, cb) ||
-                            ms_binding_list_contains(&pass->varparams, cb) || (!pass->instance && ms_facts_use(pass->facts, c->id) != MS_USE_MOVE));
+    const bool name_view = c->kind == MS_E_NAME && ms_bind_of(pass->facts, c->id, &cb) && (ms_binding_list_contains(&pass->borrowed, cb) ||
+        ms_binding_list_contains(&pass->plainparams, cb) || ms_binding_list_contains(&pass->varparams, cb) || (!pass->instance && ms_facts_use(pass->facts, c->id) != MS_USE_MOVE));
     if (stmt->u.branch.is_mutable && c->kind == MS_E_NAME && !pass->instance && !mark_last_use(pass, c)) {
       MsStrBuild text = ms_strbuild_new();
       ms_strbuild_append_text(&text, "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `");
