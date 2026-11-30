@@ -6,14 +6,30 @@
 
 /* ---- directory cursors ---- */
 
+enum { DIR_BATCH = 64 };
+
 typedef struct MsFsDirectory {
   MsObj header;
   uv_dir_t *dir; /* NULL once closed */
-  uv_dirent_t entry;
+  uv_fs_t batch_req;
+  uv_dirent_t entries[DIR_BATCH];
+  int batch_count;
+  int batch_index;
+  bool batch_live;
   MsString path;
 } MsFsDirectory;
 
+static void batch_clear(MsFsDirectory *handle) {
+  if (handle->batch_live) {
+    uv_fs_req_cleanup(&handle->batch_req);
+    handle->batch_live = false;
+  }
+  handle->batch_count = 0;
+  handle->batch_index = 0;
+}
+
 static void directory_close_now(MsFsDirectory *handle) {
+  batch_clear(handle);
   if (handle->dir != NULL) {
     uv_fs_t request;
     (void)uv_fs_closedir(NULL, &request, handle->dir, NULL);
@@ -63,28 +79,31 @@ uint8_t msstd_fs_directory_open(const MsString *path, MsObj **out, MsString *err
     handle->header.drop = directory_drop;
     handle->dir = job.handle;
     handle->path = ms_string_clone(path);
-    handle->dir->dirents = &handle->entry;
-    handle->dir->nentries = 1;
+    handle->dir->dirents = handle->entries;
+    handle->dir->nentries = DIR_BATCH;
     *out = &handle->header;
   }
   const uint8_t status = ms_fs_job_finish(&job, job.path, err);
   return status;
 }
 
-/* Reads one entry; `found` says whether there was one. */
+/* Reads up to DIR_BATCH entries into cursor->entries; `found` says whether at least one was read. */
 static void directory_read_job(void *data) {
   MsFsJob *job = data;
   MsFsDirectory *cursor = job->handle;
-  uv_fs_t request;
-  const int code = uv_fs_readdir(NULL, &request, cursor->dir, NULL);
+  batch_clear(cursor);
+  const int code = uv_fs_readdir(NULL, &cursor->batch_req, cursor->dir, NULL);
   if (code < 0) {
+    uv_fs_req_cleanup(&cursor->batch_req);
     ms_fs_job_fail(job, code, "readdirent", ms_string_span(&cursor->path));
   } else if (code > 0) {
+    cursor->batch_live = true;
+    cursor->batch_count = code;
+    cursor->batch_index = 0;
     job->found = true;
-    ms_strbuild_append_text(&job->text, cursor->entry.name);
-    job->number = cursor->entry.type;
+  } else {
+    uv_fs_req_cleanup(&cursor->batch_req);
   }
-  uv_fs_req_cleanup(&request);
 }
 
 uint8_t msstd_fs_directory_read(MsObj *handle, MsFsEntry *out, MsString *err) {
@@ -96,21 +115,29 @@ uint8_t msstd_fs_directory_read(MsObj *handle, MsFsEntry *out, MsString *err) {
   MsFsJob job = ms_fs_job(&cursor->path);
   job.handle = cursor;
   if (!ms_fail_poll_cancel(&job.fail)) {
-    ms_fs_run(&job, directory_read_job);
+    if (cursor->batch_index < cursor->batch_count) {
+      job.found = true;
+    } else {
+      ms_fs_run(&job, directory_read_job);
+    }
   }
   uint8_t status = MS_STATUS_OK;
   if (!ms_fail_failed(&job.fail) && !job.found) {
     status = MS_STATUS_NONE;
   } else if (!ms_fail_failed(&job.fail)) {
+    const uv_dirent_t *entry = &cursor->entries[cursor->batch_index++];
+    const MsSpan raw_name = ms_span_of_text(entry->name);
     bool directory = false;
     bool symlink = false;
-    ms_fs_entry_kind(ms_string_span(&cursor->path), ms_strbuild_span(&job.text), (int)job.number, &directory, &symlink);
+    ms_fs_entry_kind(ms_string_span(&cursor->path), raw_name, (int)entry->type, &directory, &symlink);
     MsStrBuild name = ms_strbuild_new();
-    ms_fs_append_lossy(&name, ms_strbuild_span(&job.text));
+    ms_fs_append_lossy(&name, raw_name);
     out->name = ms_strbuild_finish(&name);
-    ms_strbuild_free(&name);
     out->directory = directory ? 1 : 0;
     out->symlink = symlink ? 1 : 0;
+    if (cursor->batch_index >= cursor->batch_count) {
+      batch_clear(cursor);
+    }
   }
   const uint8_t finished = ms_fs_job_finish(&job, ms_span_of(NULL, 0), err);
   return finished != MS_STATUS_OK ? finished : status;

@@ -112,8 +112,26 @@ static void emit_list(Text *text, const MsShape *shape, const uint8_t *slot, int
 static void emit_bytes(Text *text, const uint8_t *slot) {
   const MsList *bytes = AT(MsList, slot);
   ms_strbuild_append_text(&text->out, text->repr ? "Bytes([" : "Bytes(");
+  const uint8_t *data = bytes->ptr;
   for (size_t at = 0; at < bytes->len; at++) {
-    ms_strbuild_printf(&text->out, at > 0 ? ", %u" : "%u", (unsigned)AT(uint8_t, bytes->ptr)[at]);
+    if (at > 0) {
+      ms_strbuild_append_text(&text->out, ", ");
+    }
+    uint8_t value = data[at];
+    uint8_t digits[3];
+    size_t len = 0;
+    if (value >= 100) {
+      digits[len++] = (uint8_t)('0' + value / 100);
+      value %= 100;
+      digits[len++] = (uint8_t)('0' + value / 10);
+      digits[len++] = (uint8_t)('0' + value % 10);
+    } else if (value >= 10) {
+      digits[len++] = (uint8_t)('0' + value / 10);
+      digits[len++] = (uint8_t)('0' + value % 10);
+    } else {
+      digits[len++] = (uint8_t)('0' + value);
+    }
+    ms_strbuild_append(&text->out, ms_span_of(digits, len));
   }
   ms_strbuild_append_text(&text->out, text->repr ? "])" : ")");
 }
@@ -165,50 +183,50 @@ static void emit_field(Text *text, const MsShapeMember *field, const uint8_t *ba
   emit_element(text, field->shape, ms_shape_member_at(base, field), depth);
 }
 
-/* Whether field `a` is written before field `b` in the plain form: by name. */
-static bool name_before(const MsShapeTable *table, const MsShapeMember *a, const MsShapeMember *b) {
-  const MsSpan left = ms_span_of_text(ms_shape_text(table, a->name));
-  const MsSpan right = ms_span_of_text(ms_shape_text(table, b->name));
-  return ms_span_compare(left, right) < 0;
-}
-
-/* The place of field `index` among the `count` fields from `first` when written by name; equal names keep
- * their declaration order. */
-static uint32_t name_rank(const MsShapeTable *table, uint32_t first, uint32_t count, uint32_t index) {
-  const MsShapeMember *field = ms_shape_member(table, first + index);
-  uint32_t rank = 0;
-  for (uint32_t other = 0; other < count; other++) {
-    const MsShapeMember *candidate = ms_shape_member(table, first + other);
-    if (name_before(table, candidate, field) || (!name_before(table, field, candidate) && other < index)) {
-      rank++;
-    }
-  }
-  return rank;
-}
-
-/* The field written at `position`: that field for repr, the one of that rank by name otherwise. */
-static uint32_t field_at(const Text *text, uint32_t first, uint32_t count, uint32_t position) {
-  if (text->repr) {
-    return position;
-  }
-  for (uint32_t index = 0; index < count; index++) {
-    if (name_rank(text->table, first, count, index) == position) {
-      return index;
-    }
-  }
-  return position;
+/* Whether field `a` is written before field `b` in the plain form: by name, breaking ties by index. */
+static bool field_before(const MsShapeTable *table, uint32_t first, uint32_t a, uint32_t b) {
+  const MsSpan left = ms_span_of_text(ms_shape_text(table, ms_shape_member(table, first + a)->name));
+  const MsSpan right = ms_span_of_text(ms_shape_text(table, ms_shape_member(table, first + b)->name));
+  const int cmp = ms_span_compare(left, right);
+  return cmp < 0 || (cmp == 0 && a < b);
 }
 
 /* The `count` fields from `first` as `(a: 1, b: 2)`, labeled when `labeled`. */
 static void emit_fields(Text *text, uint32_t first, uint32_t count, const uint8_t *base, bool labeled,
                         int depth) {
   ms_strbuild_append_byte(&text->out, '(');
+  if (text->repr || count <= 1) {
+    for (uint32_t position = 0; position < count; position++) {
+      if (position > 0) {
+        ms_strbuild_append_text(&text->out, ", ");
+      }
+      emit_field(text, ms_shape_member(text->table, first + position), base, labeled, depth);
+    }
+    ms_strbuild_append_byte(&text->out, ')');
+    return;
+  }
+  uint32_t stack_order[32];
+  uint32_t *order = count <= MS_COUNT_OF(stack_order) ? stack_order : ms_alloc((size_t)count * sizeof *order);
+  for (uint32_t i = 0; i < count; i++) {
+    order[i] = i;
+  }
+  for (uint32_t i = 1; i < count; i++) {
+    const uint32_t key = order[i];
+    uint32_t j = i;
+    while (j > 0 && field_before(text->table, first, key, order[j - 1])) {
+      order[j] = order[j - 1];
+      j--;
+    }
+    order[j] = key;
+  }
   for (uint32_t position = 0; position < count; position++) {
     if (position > 0) {
       ms_strbuild_append_text(&text->out, ", ");
     }
-    const uint32_t index = field_at(text, first, count, position);
-    emit_field(text, ms_shape_member(text->table, first + index), base, labeled, depth);
+    emit_field(text, ms_shape_member(text->table, first + order[position]), base, labeled, depth);
+  }
+  if (order != stack_order) {
+    ms_free(order);
   }
   ms_strbuild_append_byte(&text->out, ')');
 }

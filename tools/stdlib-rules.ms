@@ -464,6 +464,20 @@ fn internal_externs(sources, tests Map[String, String]) List[String] {
 					)
 				) { used = true }
 			}
+
+			if not used {
+				for body_line in sources[path].split("\n") {
+					trimmed := without_words(body_line.trim(), ["export"])
+					if (
+						not trimmed.starts_with("extern fn ")
+						and contains_word(
+							body_line.clone(),
+							name.clone(),
+						)
+					) { used = true }
+				}
+			}
+
 			for file in tests.keys() {
 				if contains_word(tests[file].clone(), name.clone()) { used = true }
 			}

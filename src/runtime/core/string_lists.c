@@ -177,8 +177,7 @@ uint8_t msrt_string_from_scalars(const MsList *values, MsString *out) {
     msrt_string_limit_post();
     return MS_STATUS_OK; /* the posted fault ends the caller; `out` is not touched */
   }
-  *out = msrt_string_make(ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
+  *out = ms_strbuild_finish(&text);
   return MS_STATUS_OK;
 }
 

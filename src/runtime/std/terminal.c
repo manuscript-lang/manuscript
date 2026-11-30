@@ -31,20 +31,11 @@ enum {
 static _Atomic(MsTerminal *) active_terminal = NULL;
 static atomic_flag exit_hook_registered = ATOMIC_FLAG_INIT;
 
-/* The raw terminal holding the host terminal, or NULL. */
-static MsTerminal *ms_terminal_active(void) { return atomic_load(&active_terminal); }
-
 /* ---- the host terminal ---- */
 
 static bool is_terminal(int fd) { return uv_guess_handle(fd) == UV_TTY; }
 
 static bool raw_mode_capable(void) { return is_terminal(MS_TERMINAL_INPUT_FD) && is_terminal(MS_TERMINAL_OUTPUT_FD); }
-
-uint8_t msstd_terminal_capabilities_input_is_terminal(void) { return is_terminal(MS_TERMINAL_INPUT_FD); }
-uint8_t msstd_terminal_capabilities_output_is_terminal(void) { return is_terminal(MS_TERMINAL_OUTPUT_FD); }
-uint8_t msstd_terminal_capabilities_error_is_terminal(void) { return is_terminal(MS_TERMINAL_ERROR_FD); }
-uint8_t msstd_terminal_capabilities_raw_mode(void) { return raw_mode_capable(); }
-uint8_t msstd_terminal_capabilities_resize_events(void) { return raw_mode_capable(); }
 
 /* The value of an environment variable into `value`; false when it is not set. */
 static bool env_text(const char *name, char *value, size_t capacity) {
@@ -61,12 +52,11 @@ static bool env_is_set(const char *name) {
 
 /* Windows 10 consoles take 24-bit color through virtual-terminal sequences, so only a TERM that says 256 colors lowers
  * it there. */
-int64_t msstd_terminal_capabilities_colors(void) {
+static int64_t detect_colors(bool output_is_terminal) {
   char term[ENV_CAPACITY] = "";
   const bool has_term = env_text("TERM", term, sizeof term);
   const MsSpan term_text = ms_span_of_text(term);
-  if (!is_terminal(MS_TERMINAL_OUTPUT_FD) || env_is_set("NO_COLOR") ||
-      (has_term && ms_span_is_text(term_text, "dumb"))) {
+  if (!output_is_terminal || env_is_set("NO_COLOR") || (has_term && ms_span_is_text(term_text, "dumb"))) {
     return 0;
   }
   char color_term[ENV_CAPACITY] = "";
@@ -83,6 +73,21 @@ int64_t msstd_terminal_capabilities_colors(void) {
   (void)has_color_term;
   return wide ? COLOR_256 : COLOR_16;
 #endif
+}
+
+void msstd_terminal_capabilities(MsTerminalCapabilities *out) {
+  const bool in_tty = is_terminal(MS_TERMINAL_INPUT_FD);
+  const bool out_tty = is_terminal(MS_TERMINAL_OUTPUT_FD);
+  const bool err_tty = is_terminal(MS_TERMINAL_ERROR_FD);
+  const bool raw = in_tty && out_tty;
+  *out = (MsTerminalCapabilities){
+      .input_is_terminal = in_tty ? 1 : 0,
+      .output_is_terminal = out_tty ? 1 : 0,
+      .error_is_terminal = err_tty ? 1 : 0,
+      .raw_mode = raw ? 1 : 0,
+      .resize_events = raw ? 1 : 0,
+      .colors = detect_colors(out_tty),
+  };
 }
 
 /* Whether `fd` is in non-blocking mode; false where the host cannot tell. */
@@ -111,25 +116,19 @@ static bool probe_size(int fd, int *columns, int *rows) {
   return sized;
 }
 
-uint8_t msstd_terminal_size_status(void) {
+uint8_t msstd_terminal_size(MsTerminalSize *out) {
+  *out = (MsTerminalSize){0};
   int columns = 0;
   int rows = 0;
   if (!is_terminal(MS_TERMINAL_OUTPUT_FD)) {
     return MS_STATUS_NOT_TERMINAL;
   }
-  return probe_size(MS_TERMINAL_OUTPUT_FD, &columns, &rows) ? MS_STATUS_OK : MS_STATUS_UNSUPPORTED;
-}
-
-int64_t msstd_terminal_size_columns(void) {
-  int columns = 0;
-  int rows = 0;
-  return probe_size(MS_TERMINAL_OUTPUT_FD, &columns, &rows) ? columns : 0;
-}
-
-int64_t msstd_terminal_size_rows(void) {
-  int columns = 0;
-  int rows = 0;
-  return probe_size(MS_TERMINAL_OUTPUT_FD, &columns, &rows) ? rows : 0;
+  if (!probe_size(MS_TERMINAL_OUTPUT_FD, &columns, &rows)) {
+    return MS_STATUS_UNSUPPORTED;
+  }
+  out->columns = columns;
+  out->rows = rows;
+  return MS_STATUS_OK;
 }
 
 /* ---- the shared terminal ---- */
@@ -379,8 +378,9 @@ static bool terminal_size(MsTerminal *terminal, int *columns, int *rows) {
          uv_tty_get_winsize(&terminal->input, columns, rows) == 0;
 }
 
-uint8_t msstd_terminal_raw_terminal_size_status(const MsObj *handle) {
+uint8_t msstd_terminal_raw_terminal_size(const MsObj *handle, MsTerminalSize *out) {
   MsTerminal *terminal = terminal_of(handle);
+  *out = (MsTerminalSize){0};
   int columns = 0;
   int rows = 0;
   if (ms_fail_cancel_requested()) {
@@ -390,21 +390,12 @@ uint8_t msstd_terminal_raw_terminal_size_status(const MsObj *handle) {
   if (atomic_load(&terminal->closed)) {
     return MS_STATUS_CLOSED;
   }
-  return terminal_size(terminal, &columns, &rows) ? MS_STATUS_OK : MS_STATUS_NOT_TERMINAL;
-}
-
-int64_t msstd_terminal_raw_terminal_size_columns(const MsObj *handle) {
-  int columns = 0;
-  int rows = 0;
-  MsTerminal *terminal = terminal_of(handle);
-  return !atomic_load(&terminal->closed) && terminal_size(terminal, &columns, &rows) ? columns : 0;
-}
-
-int64_t msstd_terminal_raw_terminal_size_rows(const MsObj *handle) {
-  int columns = 0;
-  int rows = 0;
-  MsTerminal *terminal = terminal_of(handle);
-  return !atomic_load(&terminal->closed) && terminal_size(terminal, &columns, &rows) ? rows : 0;
+  if (!terminal_size(terminal, &columns, &rows)) {
+    return MS_STATUS_NOT_TERMINAL;
+  }
+  out->columns = columns;
+  out->rows = rows;
+  return MS_STATUS_OK;
 }
 
 uint8_t msstd_terminal_raw_terminal_write(const MsObj *handle, const MsString *text, MsString *err) {
@@ -428,15 +419,15 @@ uint8_t msstd_terminal_raw_terminal_write(const MsObj *handle, const MsString *t
   return MS_STATUS_FAILED;
 }
 
-uint8_t msstd_terminal_raw_terminal_read(const MsObj *handle, uint8_t quick) {
-  const uint8_t status = ms_terminal_read(terminal_of(handle), quick != 0);
-  if (status == MS_STATUS_CANCELLED) {
+uint8_t msstd_terminal_raw_terminal_read(const MsObj *handle, uint8_t quick, MsString *out) {
+  MsTerminal *terminal = terminal_of(handle);
+  *out = ms_string_empty();
+  const uint8_t status = ms_terminal_read(terminal, quick != 0);
+  if (status == MS_STATUS_OK) {
+    *out = ms_string_from_span(ms_strbuild_span(&terminal->text));
+    ms_strbuild_clear(&terminal->text);
+  } else if (status == MS_STATUS_CANCELLED) {
     ms_cancel_deliver();
   }
   return status;
-}
-
-void msstd_terminal_input_text(MsString *out) {
-  MsTerminal *terminal = ms_terminal_active();
-  *out = terminal != NULL ? ms_string_from_span(ms_strbuild_span(&terminal->text)) : ms_string_empty();
 }

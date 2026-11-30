@@ -13,27 +13,32 @@
 #include "base/desc.h"
 #include "base/string.h"
 
-/* ms-sig: msstd_terminal_capabilities_input_is_terminal() -> u8 @domain=terminal */
-uint8_t msstd_terminal_capabilities_input_is_terminal(void);
-/* ms-sig: msstd_terminal_capabilities_output_is_terminal() -> u8 @domain=terminal */
-uint8_t msstd_terminal_capabilities_output_is_terminal(void);
-/* ms-sig: msstd_terminal_capabilities_error_is_terminal() -> u8 @domain=terminal */
-uint8_t msstd_terminal_capabilities_error_is_terminal(void);
-/* ms-sig: msstd_terminal_capabilities_raw_mode() -> u8 @domain=terminal */
-uint8_t msstd_terminal_capabilities_raw_mode(void);
-/* ms-sig: msstd_terminal_capabilities_resize_events() -> u8 @domain=terminal */
-uint8_t msstd_terminal_capabilities_resize_events(void);
-/* Colors that standard output supports: 0, 16, 256 or 16777216. */
-/* ms-sig: msstd_terminal_capabilities_colors() -> i64 @domain=terminal */
-int64_t msstd_terminal_capabilities_colors(void);
+typedef struct MsTerminalCapabilities {
+  uint8_t input_is_terminal;
+  uint8_t output_is_terminal;
+  uint8_t error_is_terminal;
+  uint8_t raw_mode;
+  uint8_t resize_events;
+  int64_t colors;
+} MsTerminalCapabilities;
+
+_Static_assert(sizeof(MsTerminalCapabilities) == 16 && offsetof(MsTerminalCapabilities, colors) == 8,
+               "NativeTerminalCapabilities layout");
+
+typedef struct MsTerminalSize {
+  int64_t columns;
+  int64_t rows;
+} MsTerminalSize;
+
+_Static_assert(sizeof(MsTerminalSize) == 16, "NativeTerminalSize layout");
+
+/* Reports terminal availability and color support (0, 16, 256 or 16777216) in one call. */
+/* ms-sig: msstd_terminal_capabilities(out: *mut TerminalCapabilities) @domain=terminal */
+void msstd_terminal_capabilities(MsTerminalCapabilities *out);
 
 /* The size of the terminal behind standard output: not a terminal, or unsupported, or OK with columns and rows. */
-/* ms-sig: msstd_terminal_size_status() -> u8 @domain=terminal */
-uint8_t msstd_terminal_size_status(void);
-/* ms-sig: msstd_terminal_size_columns() -> i64 @domain=terminal */
-int64_t msstd_terminal_size_columns(void);
-/* ms-sig: msstd_terminal_size_rows() -> i64 @domain=terminal */
-int64_t msstd_terminal_size_rows(void);
+/* ms-sig: msstd_terminal_size(out: *mut TerminalSize) -> u8 @domain=terminal */
+uint8_t msstd_terminal_size(MsTerminalSize *out);
 
 /* Puts the terminal in raw mode: not a terminal, busy (one raw terminal at a time), or a handle. */
 /* ms-sig: msstd_terminal_raw_mode(out: *mut *mut ObjCell<RawH>, err: ErrSlot) -> u8 @domain=terminal */
@@ -46,20 +51,13 @@ void msstd_terminal_raw_terminal_close(const MsObj *handle);
 /* The text written when the terminal closes. */
 /* ms-sig: msstd_terminal_raw_terminal_set_restore(handle h: *const ObjCell<RawH>, text: *const StrVal) @domain=terminal */
 void msstd_terminal_raw_terminal_set_restore(const MsObj *handle, const MsString *text);
-/* ms-sig: msstd_terminal_raw_terminal_size_status(handle h: *const ObjCell<RawH>) -> u8 @domain=terminal */
-uint8_t msstd_terminal_raw_terminal_size_status(const MsObj *handle);
-/* ms-sig: msstd_terminal_raw_terminal_size_columns(handle h: *const ObjCell<RawH>) -> i64 @domain=terminal */
-int64_t msstd_terminal_raw_terminal_size_columns(const MsObj *handle);
-/* ms-sig: msstd_terminal_raw_terminal_size_rows(handle h: *const ObjCell<RawH>) -> i64 @domain=terminal */
-int64_t msstd_terminal_raw_terminal_size_rows(const MsObj *handle);
+/* ms-sig: msstd_terminal_raw_terminal_size(handle h: *const ObjCell<RawH>, out: *mut TerminalSize) -> u8 @domain=terminal */
+uint8_t msstd_terminal_raw_terminal_size(const MsObj *handle, MsTerminalSize *out);
 /* ms-sig: msstd_terminal_raw_terminal_write(handle h: *const ObjCell<RawH>, text: *const StrVal, err: ErrSlot) -> u8 @domain=terminal */
 uint8_t msstd_terminal_raw_terminal_write(const MsObj *handle, const MsString *text, MsString *err);
-/* Waits for input: OK (the text is `msstd_terminal_input_text`), NONE (nothing came: a resize, or `quick` ran out), CLOSED, or
+/* Waits for input: OK with decoded text in `out`, NONE (nothing came: a resize, or `quick` ran out), CLOSED, or
  * TIMED_OUT. `quick` ends the wait after 40 ms, which resolves a lone escape byte. */
-/* ms-sig: msstd_terminal_raw_terminal_read(handle h: *const ObjCell<RawH>, quick: u8) -> u8 @domain=terminal */
-uint8_t msstd_terminal_raw_terminal_read(const MsObj *handle, uint8_t quick);
-/* The text the last successful read of the raw terminal delivered; empty without one. */
-/* ms-sig: msstd_terminal_input_text(out: *mut StrVal) @domain=terminal */
-void msstd_terminal_input_text(MsString *out);
+/* ms-sig: msstd_terminal_raw_terminal_read(handle h: *const ObjCell<RawH>, quick: u8, out: *mut StrVal) -> u8 @domain=terminal */
+uint8_t msstd_terminal_raw_terminal_read(const MsObj *handle, uint8_t quick, MsString *out);
 
 #endif

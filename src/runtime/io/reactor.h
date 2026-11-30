@@ -78,9 +78,4 @@ void ms_io_forget(int fd);
  * wait with *count possibly 0, so the caller looks for work again. */
 MS_NODISCARD MS_NONNULL bool ms_io_wait(int64_t timeout_ns, MsIoReady *out, size_t capacity, size_t *count);
 
-/* Windows: watching waitable kernel objects (a child process). A task waiting on one for reading wakes once it is
- * signalled. Elsewhere they report false and do nothing. */
-MS_NODISCARD bool ms_io_object_watch(uintptr_t handle);
-void ms_io_object_drop(uintptr_t handle);
-
 #endif

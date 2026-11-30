@@ -406,18 +406,6 @@ static void flushes_remove(PipeCell *cell, MsPromise id) {
   }
 }
 
-/* After the reader took a value: lets the flushes that now fit go. */
-static void after_consume(PipeCell *cell) {
-  atomic_thread_fence(memory_order_seq_cst);
-  if (!atomic_load_explicit(&cell->flush_pending, memory_order_relaxed)) {
-    return;
-  }
-  ms_spin_lock(&cell->lock);
-  size_t count = 0;
-  MsPromise *released = take_flushes(cell, &count);
-  ms_spin_unlock(&cell->lock);
-  complete_flushes(released, count);
-}
 
 /* ---- cancellation points ---- */
 
@@ -546,7 +534,6 @@ int64_t msrt_pipe_read(int64_t pipe) {
   }
   PipeItem item;
   if (take_ready(cell, &item)) {
-    after_consume(cell);
     finish_read(id, &item, pipe);
     return id;
   }
@@ -593,9 +580,7 @@ uint8_t msrt_pipe_try(int64_t pipe, const MsTypeDesc *desc, uint8_t *out) {
     return 0;
   }
   PipeItem item;
-  if (take_ready(cell, &item)) {
-    after_consume(cell);
-  } else {
+  if (!take_ready(cell, &item)) {
     /* Nothing queued: a reader that has caught up must not fight the writers for the lock. */
     if (backlog(cell) == 0) {
       return 0;

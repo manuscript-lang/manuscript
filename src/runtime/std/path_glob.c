@@ -560,9 +560,10 @@ uint8_t msstd_path_glob_matches(const MsObj *glob, const MsString *value, uint8_
   if (ms_span_has_byte(text, 0)) {
     return MS_STATUS_INVALID_INPUT;
   }
-  char *slashed = slash_copy(text, cell->windows);
+  char *slashed = cell->windows ? slash_copy(text, true) : NULL;
+  const MsSpan normalized = cell->windows ? ms_span_of((const uint8_t *)slashed, text.len) : text;
   MsParts parts = {0};
-  bool failed = slashed == NULL || !parts_split(ms_span_of((const uint8_t *)slashed, text.len), &parts);
+  bool failed = (cell->windows && slashed == NULL) || !parts_split(normalized, &parts);
   bool matched = false;
   for (size_t i = 0; !failed && !matched && i < cell->alternative_count; i++) {
     matched = match_alternative(&failed, &parts, &cell->alternatives[i]);

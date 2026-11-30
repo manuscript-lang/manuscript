@@ -409,9 +409,10 @@ static uint8_t normalize_to(const MsString *s, int64_t kind, size_t limit, MsStr
   const bool fits = normalize_text(text, &state);
   segment_free(&state.segment);
   if (fits) {
-    *out = msrt_string_make(ms_strbuild_span(&buffer.text));
+    *out = ms_strbuild_finish(&buffer.text);
+  } else {
+    ms_strbuild_free(&buffer.text);
   }
-  ms_strbuild_free(&buffer.text);
   return fits ? MS_STATUS_OK : MS_STATUS_LIMIT_EXCEEDED;
 }
 

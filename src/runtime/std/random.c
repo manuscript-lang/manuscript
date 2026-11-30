@@ -43,6 +43,19 @@ uint8_t msstd_random_os_bytes(int64_t count, MsBytes *out, MsString *err) {
   return MS_STATUS_OK;
 }
 
+uint8_t msstd_random_os_u64(int64_t *out, MsString *err) {
+  *out = 0;
+  if (err != NULL) {
+    *err = ms_string_empty();
+  }
+  uint64_t value = 0;
+  if (RAND_bytes((unsigned char *)&value, (int)sizeof value) != 1) {
+    return source_failed(err);
+  }
+  *out = (int64_t)value;
+  return MS_STATUS_OK;
+}
+
 /* Bits of the sequence below the millisecond in a version-7 stamp, and of the seed that starts it. */
 enum { STAMP_SEQUENCE_BITS = 12, SEED_MASK = 0x7ff };
 

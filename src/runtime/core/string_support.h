@@ -11,9 +11,6 @@
 
 #define MSRT_STRING_LIMIT ((size_t)1 << 30)
 
-/* The one-byte ASCII strings, two bytes per entry (the byte and a zero). Generated code reads it by name. */
-extern const uint8_t msrt_ascii_chars[128][2];
-
 /* A growable list of strings (the layout of every List[String]). */
 MS_LIST_DEFINE(MsStringList, ms_string_list, MsString)
 

@@ -361,10 +361,9 @@ static void steal_unlock(MsNetCore *core) { ms_spin_unlock(&core->steal_lock); }
 
 void ms_net_core_set_stealable(MsNetCore *core, bool stealable) { atomic_store(&core->stealable, stealable); }
 
+static _Thread_local uint8_t read_scratch[READ_DEFAULT];
+
 bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out) {
-#ifndef _WIN32
-  static _Thread_local uint8_t scratch[READ_DEFAULT];
-#endif
   steal_lock(core);
   ReadOp *read_op = core->open_read;
   const bool ready = read_op != NULL && atomic_load(&read_op->op.state) == MS_NET_OP_DONE && read_op->op.status == 0 &&
@@ -383,7 +382,7 @@ bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out) {
     uv_os_fd_t fd = 0;
     ssize_t count = -1;
     if (!atomic_load(&core->closed) && uv_fileno((const uv_handle_t *)&core->h.stream, &fd) == 0) {
-      count = read((int)fd, scratch, sizeof scratch);
+      count = read((int)fd, read_scratch, sizeof read_scratch);
     }
     atomic_fetch_sub(&core->direct, 1);
     if (count > 0) {
@@ -394,7 +393,7 @@ bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out) {
       core->edge_task = 0;
       core->drained = false;
       steal_unlock(core);
-      *out = ms_bytes_from_span(ms_span_of(scratch, (size_t)count));
+      *out = ms_bytes_from_span(ms_span_of(read_scratch, (size_t)count));
       ms_task_wake_fd_remote(old_isolate, old_task, old_fd);
       return true;
     }
@@ -416,7 +415,6 @@ static void append(MsBytes *out, const uint8_t *data, size_t count) {
  * an error to report there, or a case the loop owns). libuv's sockets are non-blocking on every platform, and on
  * Windows its reads are zero-length overlapped ones that take no bytes, so a read here cannot lose any. */
 static ssize_t read_direct(MsNetCore *core, size_t capacity, MsBytes *out) {
-  static _Thread_local uint8_t scratch[READ_DEFAULT];
   if (core->kind != MS_NET_CONNECTION || core->is_pipe || core->tls != NULL || capacity == 0 ||
       atomic_load(&core->reads_posted) != 0 || ms_isolate_count() < 2) {
     return -1;
@@ -426,14 +424,14 @@ static ssize_t read_direct(MsNetCore *core, size_t capacity, MsBytes *out) {
   uv_os_fd_t fd;
   if (!atomic_load(&core->closed) && !atomic_load(&core->broken) && atomic_load(&core->reads_posted) == 0 &&
       uv_fileno((const uv_handle_t *)&core->h.stream, &fd) == 0) {
-    const size_t length = capacity < sizeof scratch ? capacity : sizeof scratch;
+    const size_t length = capacity < sizeof read_scratch ? capacity : sizeof read_scratch;
 #ifdef _WIN32
-    count = recv((SOCKET)fd, (char *)scratch, (int)length, 0);
+    count = recv((SOCKET)fd, (char *)read_scratch, (int)length, 0);
 #else
-    count = read(fd, scratch, length);
+    count = read(fd, read_scratch, length);
 #endif
     if (count > 0) {
-      append(out, scratch, (size_t)count);
+      append(out, read_scratch, (size_t)count);
     } else if (count < 0) {
       count = -1; /* would block: wait on the loop; any other error is reported there */
     }
@@ -488,7 +486,6 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
   (void)result;
   return false;
 #else
-  static _Thread_local uint8_t scratch[READ_DEFAULT];
   if (capacity == 0 || atomic_load(&core->reads_posted) != 0) {
     return false;
   }
@@ -500,7 +497,7 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
   }
   atomic_fetch_sub(&core->direct, 1);
   const int64_t deadline = ms_sched_deadline_after(timeout_ns);
-  const size_t length = capacity < sizeof scratch ? capacity : sizeof scratch;
+  const size_t length = capacity < sizeof read_scratch ? capacity : sizeof read_scratch;
   const uint64_t id = core->id;
   const uint64_t me = ms_task_current();
   const uint32_t self = ms_isolate_self();
@@ -531,11 +528,11 @@ static bool read_edge(MsNetCore *core, size_t capacity, int64_t timeout_ns, MsBy
         handled = true;
         break;
       }
-      const ssize_t count = read((int)fd, scratch, length);
+      const ssize_t count = read((int)fd, read_scratch, length);
       atomic_fetch_sub(&core->direct, 1);
       if (count > 0) {
         core->drained = (size_t)count < length;
-        append(out, scratch, (size_t)count);
+        append(out, read_scratch, (size_t)count);
         *err = ms_string_empty();
         *result = MS_STATUS_OK;
         handled = true;

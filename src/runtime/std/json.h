@@ -52,6 +52,9 @@ uint8_t msstd_json_kind(const void *d, uint32_t id);
 uint8_t msstd_json_bool(const void *d, uint32_t id);
 /* ms-sig: msstd_json_text(handle d: *const ObjCell<Doc>, id: u32, out: *mut StrVal) @end */
 void msstd_json_text(const void *d, uint32_t id, MsString *out);
+/* Borrowed views into the parsed document's text buffer (no allocation). */
+MsSpan ms_json_text_span(const void *d, uint32_t id);
+MsSpan ms_json_key_span(const void *d, uint32_t id, int64_t i);
 
 /* The cold path of a typed decode: records why node `id` was rejected (code 0 the value does not fit type
  * `text`, 1 expected kind `text`, 2 missing field `text`, 3 unknown field, 4 unknown variant), and reads the
@@ -67,16 +70,9 @@ uint32_t msstd_json_item(const void *d, uint32_t id, int64_t i);
 /* ms-sig: msstd_json_key(handle d: *const ObjCell<Doc>, id: u32, i: i64, out: *mut StrVal) @end */
 void msstd_json_key(const void *d, uint32_t id, int64_t i, MsString *out);
 
-/* Fields: the index of member `key` of an object (-1 when absent), whether it has a member not in `names`,
- * and the index of the variant a string or single-key object names in `names`; `payload` is the payload node
- * (-1 for a bare name) and is written only for a string or single-key object. */
+/* Fields: the index of member `key` of an object (-1 when absent). */
 /* ms-sig: msstd_json_find(handle d: *const ObjCell<Doc>, id: u32, key: *const StrVal) -> i64 @end */
 int64_t msstd_json_find(const void *d, uint32_t id, const MsString *key);
-/* ms-sig: msstd_json_has_unknown(handle d: *const ObjCell<Doc>, id: u32, names: *const VecVal) -> u8 @end */
-uint8_t msstd_json_has_unknown(const void *d, uint32_t id, const MsList *names);
-/* ms-sig: msstd_json_variant(handle d: *const ObjCell<Doc>, id: u32, names: *const VecVal, payload: *mut i64)
- * -> i64 @end */
-int64_t msstd_json_variant(const void *d, uint32_t id, const MsList *names, int64_t *payload);
 
 /* Scalars: number text as an Int (also within lo..=hi), a UInt64 as its bit pattern, a Float32 as the double
  * holding it, a Float. A text that is not an in-range number is InvalidInput. */

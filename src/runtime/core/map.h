@@ -72,9 +72,6 @@ void msrt_map_add_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uin
 void msrt_map_clear_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *taken);
 /* ms-sig: msrt_map_merge(m: *mut MapVal, other: *const MapVal, kd: KeyDesc, vd: ValDesc) @domain=map @end */
 void msrt_map_merge(MsMap *m, const MsMap *other, const MsTypeDesc *kd, const MsTypeDesc *vd);
-/* ms-sig: msrt_map_add_table(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, table: *const StrVal) @domain=map
- * */
-void msrt_map_add_table(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const MsString *table);
 
 /* ms-sig: msrt_map_contains(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8) -> u8 @domain=map
  * */
@@ -161,10 +158,5 @@ uint8_t msrt_set_is_subset_of(const MsMap *a, const MsMap *b, const MsTypeDesc *
 uint8_t msrt_set_is_superset_of(const MsMap *a, const MsMap *b, const MsTypeDesc *kd);
 /* ms-sig: msrt_set_is_disjoint_from(a: *const MapVal, b: *const MapVal, kd: KeyDesc) -> u8 @domain=set @end */
 uint8_t msrt_set_is_disjoint_from(const MsMap *a, const MsMap *b, const MsTypeDesc *kd);
-
-/* ms-sig: msrt_map_fill_strings(m: *mut MapVal, vd: ValDesc, keys: *mut StrVal, vals: *mut u8, stride: i64,
- * n: i64) -> i64 @domain=map @end */
-int64_t msrt_map_fill_strings(MsMap *m, const MsTypeDesc *vd, MsString *keys, uint8_t *vals, int64_t stride,
-                              int64_t n);
 
 #endif

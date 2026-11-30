@@ -28,6 +28,23 @@ static const char *const property_patterns[PROPERTY_COUNT] = {
 /* One compiled pattern per property, shared by every thread: a pattern is immutable once compiled, so a
  * thread that loses the race to publish one frees its own. */
 static _Atomic(pcre2_code *) compiled[PROPERTY_COUNT];
+static _Atomic(pcre2_match_data *) cached_match_data;
+
+static pcre2_match_data *borrow_match_data(void) {
+  pcre2_match_data *data = atomic_exchange_explicit(&cached_match_data, NULL, memory_order_acquire);
+  return data != NULL ? data : pcre2_match_data_create(1, NULL);
+}
+
+static void return_match_data(pcre2_match_data *data) {
+  if (data == NULL) {
+    return;
+  }
+  pcre2_match_data *expected = NULL;
+  if (!atomic_compare_exchange_strong_explicit(&cached_match_data, &expected, data, memory_order_release,
+                                               memory_order_relaxed)) {
+    pcre2_match_data_free(data);
+  }
+}
 
 static pcre2_code *property_code(Property property) {
   pcre2_code *code = atomic_load(&compiled[property]);
@@ -60,10 +77,10 @@ bool ms_unicode_has_property(int64_t value, Property property) {
   uint8_t encoded[4];
   const size_t length = ms_utf8_encode((uint32_t)value, encoded);
   pcre2_code *code = property_code(property);
-  pcre2_match_data *data = code != NULL ? pcre2_match_data_create_from_pattern(code, NULL) : NULL;
+  pcre2_match_data *data = code != NULL ? borrow_match_data() : NULL;
   const int result =
-      data != NULL ? pcre2_match(code, encoded, length, 0, 0, data, NULL) : PCRE2_ERROR_NOMEMORY;
-  pcre2_match_data_free(data);
+      data != NULL ? pcre2_match(code, encoded, length, 0, PCRE2_NO_UTF_CHECK, data, NULL) : PCRE2_ERROR_NOMEMORY;
+  return_match_data(data);
   return result >= 0;
 }
 

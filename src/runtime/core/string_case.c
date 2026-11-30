@@ -164,9 +164,7 @@ static MsString map_text(const MsString *s, bool to_upper) {
     map_scalar(&out, text, at, scalar, to_upper);
     at += scalar.width;
   }
-  const MsString result = msrt_string_make(ms_strbuild_span(&out));
-  ms_strbuild_free(&out);
-  return result;
+  return ms_strbuild_finish(&out);
 }
 
 static MsString map_case(const MsString *s, bool to_upper) {

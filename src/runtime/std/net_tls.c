@@ -249,6 +249,8 @@ void ms_net_tls_incoming(MsNetTls *tls, MsSpan data) {
   }
 }
 
+size_t ms_net_tls_outgoing_pending(const MsNetTls *tls) { return BIO_ctrl_pending(tls->out); }
+
 size_t ms_net_tls_outgoing(MsNetTls *tls, uint8_t *buffer, size_t capacity) {
   if (BIO_ctrl_pending(tls->out) == 0) {
     return 0;

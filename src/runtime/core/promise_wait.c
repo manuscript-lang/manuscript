@@ -240,32 +240,15 @@ static bool any_foreign(const MsPromise *ids, size_t count) {
   return false;
 }
 
-/* The first finished id of a list that may hold other isolates' promises (a gone one reads as finished). */
-static ptrdiff_t first_done_mixed(const MsPromise *ids, size_t count) {
-  for (size_t at = 0; at < count; at++) {
-    if (promise_is_foreign(ids[at])) {
-      if (ms_remote_probe(ids[at]) != MS_PROMISE_PENDING) {
-        return (ptrdiff_t)at;
-      }
-      continue;
-    }
-    const ptrdiff_t row = promise_row_of(ids[at]);
-    if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING) {
-      return (ptrdiff_t)at;
-    }
-  }
-  return -1;
-}
-
 /* wait_any over a list with promises of other isolates: local ones wake the waiter through their token slot, the
  * others by watching, so one REMOTE token serves all of them. */
 static int64_t wait_any_mixed(const MsPromise *ids, size_t count, int64_t timeout_ns) {
   int64_t deadline = timeout_ns >= 0 ? ms_sched_now() + timeout_ns : NO_TIME;
   deadline = earliest(deadline, ms_task_defer_deadline());
-  ptrdiff_t done = first_done_mixed(ids, count);
+  ptrdiff_t done = first_done(ids, count);
   for (size_t at = 0; done < 0 && at < count; at++) {
     if (promise_is_foreign(ids[at]) ? ms_remote_run_inline(ids[at]) : promise_run_deferred(ids[at], deadline, false)) {
-      done = first_done_mixed(ids, count);
+      done = first_done(ids, count);
     }
   }
   for (;;) {
@@ -294,7 +277,7 @@ static int64_t wait_any_mixed(const MsPromise *ids, size_t count, int64_t timeou
     if (result == MS_WAIT_CANCELLED) {
       return MS_WAITER_CANCELLED;
     }
-    done = first_done_mixed(ids, count);
+    done = first_done(ids, count);
     if (done < 0 && result == MS_WAIT_TIMEOUT) {
       return -1;
     }

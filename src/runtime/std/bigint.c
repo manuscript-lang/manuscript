@@ -73,6 +73,12 @@ MsBigCell *msstd_bigint_from_u64(int64_t value) {
 
 MsBigCell *msstd_bigint_from_seconds_nanos(int64_t seconds, int64_t nanoseconds) {
   MsBig total = MS_BIG_ZERO;
+#ifdef __SIZEOF_INT128__
+  const __int128 sum = (__int128)seconds * 1000000000 + (__int128)nanoseconds;
+  const bool negative = sum < 0;
+  const unsigned __int128 mag = negative ? (unsigned __int128)(-(sum + 1)) + 1 : (unsigned __int128)sum;
+  ms_big_set_u128(&total, (uint64_t)(mag >> 64), (uint64_t)mag, negative);
+#else
   MsBig part = MS_BIG_ZERO;
   ms_big_set_i64(&total, seconds);
   ms_big_set_u64(&part, UINT64_C(1000000000));
@@ -80,6 +86,7 @@ MsBigCell *msstd_bigint_from_seconds_nanos(int64_t seconds, int64_t nanoseconds)
   ms_big_set_i64(&part, nanoseconds);
   ms_big_add(&total, &total, &part);
   ms_big_free(&part);
+#endif
   return cell_new(&total);
 }
 
@@ -269,10 +276,18 @@ uint8_t msstd_bigint_equal(const MsBigCell *a, const MsBigCell *other) {
 }
 
 uint64_t ms_bigint_hash(const MsBigCell *a) {
-  size_t length = 0;
-  uint8_t *const digits = ms_big_digits_new(&a->value, 16, &length);
-  const uint64_t hash = ms_hash_combine(ms_hash_int((uint64_t)(ms_big_sign(&a->value) + 1)), ms_hash_span(ms_span_of(digits, length)));
-  ms_free(digits);
+  const uint64_t sign_hash = ms_hash_int((uint64_t)(ms_big_sign(&a->value) + 1));
+  if (a->value.bn == NULL || BN_is_zero(a->value.bn)) {
+    return ms_hash_combine(sign_hash, ms_hash_int(0));
+  }
+  const size_t length = (size_t)BN_num_bytes(a->value.bn);
+  uint8_t stack[64];
+  uint8_t *bytes = length <= sizeof stack ? stack : ms_alloc(length);
+  (void)BN_bn2bin(a->value.bn, bytes);
+  const uint64_t hash = ms_hash_combine(sign_hash, ms_hash_span(ms_span_of(bytes, length)));
+  if (bytes != stack) {
+    ms_free(bytes);
+  }
   return hash;
 }
 

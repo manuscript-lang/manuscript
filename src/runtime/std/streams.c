@@ -365,6 +365,14 @@ int64_t msrt_streams_write(int64_t stream, const MsList *data) {
     entry_unlock();
     return 0;
   }
+  if (entry->out_start > 0 && (entry->out_start >= AUTO_DRAIN || entry->out_len + data->len > entry->out_cap)) {
+    const size_t remaining = entry->out_len - entry->out_start;
+    if (remaining > 0) {
+      __builtin_memmove(entry->out, entry->out + entry->out_start, remaining);
+    }
+    entry->out_len = remaining;
+    entry->out_start = 0;
+  }
   size_t needed = 0;
   if (!ms_size_add(entry->out_len, data->len, &needed)) {
     entry_unlock();

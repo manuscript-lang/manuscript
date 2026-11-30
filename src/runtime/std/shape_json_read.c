@@ -156,8 +156,7 @@ static bool decode_integer(const Decode *state, const MsShape *shape, uint32_t i
   if (!expect_kind(state, id, KIND_NUMBER)) {
     return false;
   }
-  MsString text = ms_string_empty();
-  msstd_json_text(state->doc, id, &text);
+  const MsString text = ms_string_view(ms_json_text_span(state->doc, id));
   int64_t value = 0;
   uint8_t status;
   if (shape->kind == MS_SHAPE_UINT && shape->size == 8) {
@@ -171,7 +170,6 @@ static bool decode_integer(const Decode *state, const MsShape *shape, uint32_t i
         shape->kind == MS_SHAPE_UINT ? ((int64_t)1 << bits) - 1 : ((int64_t)1 << (bits - 1)) - 1;
     status = msstd_json_dec_int_in(&text, low, high, &value);
   }
-  ms_string_release(&text);
   if (status != MS_STATUS_OK) {
     return misfit(state, id, shape);
   }
@@ -183,12 +181,10 @@ static bool decode_float(const Decode *state, const MsShape *shape, uint32_t id,
   if (!expect_kind(state, id, KIND_NUMBER)) {
     return false;
   }
-  MsString text = ms_string_empty();
-  msstd_json_text(state->doc, id, &text);
+  const MsString text = ms_string_view(ms_json_text_span(state->doc, id));
   double value = 0;
   const uint8_t status =
       shape->size == 4 ? msstd_json_dec_float32(&text, &value) : msstd_json_dec_float(&text, &value);
-  ms_string_release(&text);
   if (status != MS_STATUS_OK) {
     return misfit(state, id, shape);
   }
@@ -206,8 +202,7 @@ static bool decode_digits(const Decode *state, const MsShape *shape, uint32_t id
   if (!expect_kind(state, id, KIND_NUMBER)) {
     return false;
   }
-  MsString text = ms_string_empty();
-  msstd_json_text(state->doc, id, &text);
+  const MsString text = ms_string_view(ms_json_text_span(state->doc, id));
   uint8_t status = MS_STATUS_OK;
   if (shape->kind == MS_SHAPE_DECIMAL) {
     status = msstd_decimal_parse(&text, (MsDecimal *)(void *)slot);
@@ -218,7 +213,6 @@ static bool decode_digits(const Decode *state, const MsShape *shape, uint32_t id
       memcpy(slot, &big, sizeof big);
     }
   }
-  ms_string_release(&text);
   return status == MS_STATUS_OK || misfit(state, id, shape);
 }
 
@@ -236,11 +230,9 @@ static bool decode_bytes(const Decode *state, const MsShape *shape, uint32_t id,
   if (!expect_kind(state, id, KIND_STRING)) {
     return false;
   }
-  MsString text = ms_string_empty();
-  msstd_json_text(state->doc, id, &text);
+  const MsString text = ms_string_view(ms_json_text_span(state->doc, id));
   MsBytes bytes;
   const uint8_t status = msstd_encoding_base64_decode(&text, 0, 0, 0, &bytes);
-  ms_string_release(&text);
   if (status != MS_STATUS_OK) {
     return misfit(state, id, shape);
   }
@@ -421,21 +413,23 @@ static bool decode_optional(Decode *state, const MsShape *shape, uint32_t id, ui
 
 /* ---- fields ---- */
 
-/* The names of the `count` members from `first`, as the list msstd_json_has_unknown reads. */
-static MsList names_of(const MsShapeTable *table, uint32_t first, uint32_t count) {
-  MsString *names = ms_alloc((size_t)(count > 0 ? count : 1) * sizeof *names);
+static int64_t find_member_name(const MsShapeTable *table, uint32_t first, uint32_t count, MsSpan name) {
   for (uint32_t at = 0; at < count; at++) {
-    names[at] =
-        ms_string_static(ms_span_of_text(ms_shape_text(table, ms_shape_member(table, first + at)->name)));
+    if (ms_span_equal(ms_span_of_text(ms_shape_text(table, ms_shape_member(table, first + at)->name)), name)) {
+      return (int64_t)at;
+    }
   }
-  return (MsList){.ptr = (uint8_t *)(void *)names, .len = count, .cap = count};
+  return -1;
 }
 
 static bool no_unknown_member(const Decode *state, uint32_t first, uint32_t count, uint32_t id) {
-  MsList names = names_of(state->table, first, count);
-  const bool unknown = msstd_json_has_unknown(state->doc, id, &names) != 0;
-  ms_free(names.ptr);
-  return !unknown || mismatch(state, id, WHY_UNKNOWN, "");
+  const int64_t member_count = msstd_json_len(state->doc, id);
+  for (int64_t at = 0; at < member_count; at++) {
+    if (find_member_name(state->table, first, count, ms_json_key_span(state->doc, id, at)) < 0) {
+      return mismatch(state, id, WHY_UNKNOWN, "");
+    }
+  }
+  return true;
 }
 
 /* Builds the `count` fields from member `first` of the object node `id` into the value at `base`. A field
@@ -478,15 +472,15 @@ static bool decode_record(Decode *state, const MsShape *shape, uint32_t id, uint
 
 /* A string or single-key object names the case; a case with fields carries them as an object. */
 static bool decode_alternative(Decode *state, const MsShape *shape, uint32_t id, uint8_t *base, int depth) {
-  MsString *list = ms_alloc((size_t)shape->count * sizeof *list);
-  for (uint32_t at = 0; at < shape->count; at++) {
-    list[at] = ms_string_static(
-        ms_span_of_text(ms_shape_text(state->table, ms_shape_member(state->table, shape->first + at)->name)));
-  }
-  const MsList case_names = {.ptr = (uint8_t *)(void *)list, .len = shape->count, .cap = shape->count};
   int64_t payload = -1;
-  const int64_t index = msstd_json_variant(state->doc, id, &case_names, &payload);
-  ms_free(list);
+  int64_t index = -1;
+  const uint8_t kind = msstd_json_kind(state->doc, id);
+  if (kind == KIND_STRING) {
+    index = find_member_name(state->table, shape->first, shape->count, ms_json_text_span(state->doc, id));
+  } else if (kind == KIND_OBJECT && msstd_json_len(state->doc, id) == 1) {
+    payload = (int64_t)msstd_json_item(state->doc, id, 0);
+    index = find_member_name(state->table, shape->first, shape->count, ms_json_key_span(state->doc, id, 0));
+  }
   if (index < 0) {
     return mismatch(state, id, WHY_VARIANT, "");
   }

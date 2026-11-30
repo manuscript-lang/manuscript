@@ -223,15 +223,17 @@ static void push_part(MsList *parts, MsSpan part) {
 void msrt_bytes_split(const MsBytes *b, const MsBytes *sep, MsList *out) {
   MsList parts = {0};
   if (sep->len == 0) { /* every byte on its own */
+    ms_list_reserve(&parts, sizeof(MsBytes), b->len);
     for (size_t i = 0; i < b->len; i++) {
       push_part(&parts, ms_span_of(b->ptr + i, 1));
     }
     *out = parts;
     return;
   }
+  const MsNeedle needle = ms_needle_for(ms_span_of(sep->ptr, sep->len), b->len);
   size_t start = 0;
   for (;;) {
-    const size_t found = ms_find(b->ptr + start, b->len - start, sep->ptr, sep->len);
+    const size_t found = ms_needle_find(&needle, ms_span_of(b->ptr + start, b->len - start));
     if (found == SIZE_MAX) {
       push_part(&parts, ms_span_of(b->ptr + start, b->len - start));
       break;
@@ -253,14 +255,17 @@ void msrt_bytes_from_values(const MsBytes *values, MsBytes *out) {
 
 /* `Bytes([...])` of a list of Ints: each element narrowed to its low byte. */
 void msrt_bytes_from_ints(const MsList *values, MsBytes *out) {
-  uint8_t *narrowed = ms_alloc(values->len + 1);
+  if (values->len == 0) {
+    *out = (MsBytes){0};
+    return;
+  }
+  uint8_t *narrowed = ms_alloc(values->len);
   for (size_t at = 0; at < values->len; at++) {
     int64_t element;
     __builtin_memcpy(&element, values->ptr + at * sizeof element, sizeof element);
     narrowed[at] = (uint8_t)element;
   }
-  *out = ms_bytes_from_span(ms_span_of(narrowed, values->len));
-  ms_free(narrowed);
+  *out = (MsBytes){.ptr = narrowed, .len = values->len, .cap = values->len};
 }
 
 static MsBytes part_at(const MsList *parts, size_t index) {

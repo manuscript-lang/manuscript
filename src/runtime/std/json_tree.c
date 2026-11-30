@@ -224,22 +224,15 @@ static uint8_t feed_node(TreeBuilder *builder, const void *doc, uint32_t id) {
     return tree_boolean(builder, msstd_json_bool(doc, id) != 0);
   }
   if (kind == CASE_NUMBER || kind == CASE_STRING) {
-    MsString text = ms_string_empty();
-    msstd_json_text(doc, id, &text);
-    const JsonText view = {.bytes = ms_string_span(&text)};
-    const uint8_t status = kind == CASE_NUMBER ? tree_number(builder, view) : tree_string(builder, view);
-    ms_string_release(&text);
-    return status;
+    const JsonText view = {.bytes = ms_json_text_span(doc, id)};
+    return kind == CASE_NUMBER ? tree_number(builder, view) : tree_string(builder, view);
   }
   const bool is_array = kind == CASE_ARRAY;
   uint8_t status = tree_open(builder, is_array);
   const int64_t count = msstd_json_len(doc, id);
   for (int64_t at = 0; at < count && status == MS_STATUS_OK; at++) {
     if (!is_array) {
-      MsString key = ms_string_empty();
-      msstd_json_key(doc, id, at, &key);
-      status = tree_key(builder, (JsonText){.bytes = ms_string_span(&key)});
-      ms_string_release(&key);
+      status = tree_key(builder, (JsonText){.bytes = ms_json_key_span(doc, id, at)});
     }
     status = status == MS_STATUS_OK ? feed_node(builder, doc, msstd_json_item(doc, id, at)) : status;
   }
