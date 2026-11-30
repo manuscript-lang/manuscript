@@ -164,7 +164,7 @@ fn var Deque[T].rotate(by Int) Void {
 
 // Returns a new list of copies of the values from front to back.
 fn Deque[T Clonable].to_list() List[T] {
-	var out List[T] = []
+	var out = List[T](reserve: self.size)
 
 	for index in 0..self.size {
 		value := self.slots[self.slot_of(index)]

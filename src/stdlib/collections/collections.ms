@@ -337,8 +337,8 @@ fn List[T Clonable].concat(other List[T]) List[T] { ... }
 // Pairs elements by position into fresh `Pair` records, stopping at the shorter
 // list; both lists are unchanged.
 fn List[T Clonable].zip[U Clonable](other List[U]) List[Pair[T, U]] {
-	var out = List[Pair[T, U]]()
 	size := if self.length() < other.length() { self.length() } else { other.length() }
+	var out = List[Pair[T, U]](reserve: size)
 	for i in 0..size {
 		out.append(Pair[T, U](self[i].clone(), other[i].clone()))
 	}
@@ -834,7 +834,7 @@ fn hold Map[T Hashable, U Clonable].values() &List[U] { ... }
 // Returns a new list of `MapEntry` records in insertion order. Each record holds a copy
 // of its key and value.
 fn Map[T Hashable & Clonable, U Clonable].entries() List[MapEntry[T, U]] {
-	var out = List[MapEntry[T, U]]()
+	var out = List[MapEntry[T, U]](reserve: self.length())
 	keys := self.keys()
 	var at = 0
 
