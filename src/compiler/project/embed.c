@@ -2,6 +2,7 @@
  * every file of the directory as Base64 text in a string literal. */
 #include <errno.h>
 
+#include "base/alloc.h"
 #include "base/dir.h"
 #include "base/file.h"
 #include "base/path.h"
@@ -108,36 +109,48 @@ static bool walk_directory(Walk *w, MsSpan root, MsSpan relative) {
   return ok;
 }
 
-static bool equal_ignoring_case(MsSpan a, MsSpan b) {
-  if (a.len != b.len) {
-    return false;
-  }
-  for (size_t i = 0; i < a.len; i++) {
+static int64_t compare_folded_path(uint8_t *env, const uint8_t *left, const uint8_t *right) {
+  const Found *found = (const Found *)(const void *)env;
+  const MsSpan a = found[*(const size_t *)(const void *)left].path;
+  const MsSpan b = found[*(const size_t *)(const void *)right].path;
+  const size_t n = a.len < b.len ? a.len : b.len;
+  for (size_t i = 0; i < n; i++) {
     const uint8_t x = a.ptr[i] >= 'A' && a.ptr[i] <= 'Z' ? (uint8_t)(a.ptr[i] + 32) : a.ptr[i];
     const uint8_t y = b.ptr[i] >= 'A' && b.ptr[i] <= 'Z' ? (uint8_t)(b.ptr[i] + 32) : b.ptr[i];
     if (x != y) {
-      return false;
+      return x < y ? -1 : 1;
     }
   }
-  return true;
+  return a.len < b.len ? -1 : a.len > b.len ? 1 : 0;
 }
 
 /* Names that differ only by letter case would behave differently on a case-insensitive file system. */
 static bool check_case(Walk *w) {
+  if (w->found.len < 2) {
+    return true;
+  }
+  size_t *order = ms_alloc_zeroed(w->found.len * sizeof(size_t));
+  for (size_t i = 0; i < w->found.len; i++) {
+    order[i] = i;
+  }
+  ms_sort((uint8_t *)order, w->found.len, sizeof(size_t), compare_folded_path, (uint8_t *)w->found.ptr);
+  bool ok = true;
   for (size_t i = 1; i < w->found.len; i++) {
-    for (size_t j = 0; j < i; j++) {
-      if (equal_ignoring_case(w->found.ptr[i].path, w->found.ptr[j].path)) {
-        MsStrBuild text = ms_strbuild_new();
-        ms_strbuild_append_text(&text, "embedded ");
-        ms_strbuild_append(&text, w->found.ptr[i].path);
-        ms_strbuild_append_text(&text, " and ");
-        ms_strbuild_append(&text, w->found.ptr[j].path);
-        ms_strbuild_append_text(&text, " differ only by letter case; rename one so the program behaves the same on every filesystem");
-        return walk_failure(w, &text);
-      }
+    if (compare_folded_path((uint8_t *)w->found.ptr, (const uint8_t *)&order[i - 1], (const uint8_t *)&order[i]) == 0) {
+      const size_t first = order[i - 1] < order[i] ? order[i] : order[i - 1];
+      const size_t second = order[i - 1] < order[i] ? order[i - 1] : order[i];
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "embedded ");
+      ms_strbuild_append(&text, w->found.ptr[first].path);
+      ms_strbuild_append_text(&text, " and ");
+      ms_strbuild_append(&text, w->found.ptr[second].path);
+      ms_strbuild_append_text(&text, " differ only by letter case; rename one so the program behaves the same on every filesystem");
+      ok = walk_failure(w, &text);
+      break;
     }
   }
-  return true;
+  ms_free(order);
+  return ok;
 }
 
 static void append_base64(MsStrBuild *out, MsSpan data) {

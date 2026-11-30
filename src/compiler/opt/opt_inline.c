@@ -147,20 +147,24 @@ static IlSccs il_sccs(MsArena *arena, const OptInlineGraph *g) {
   return t.out;
 }
 
-bool *opt_inline_cyclic(MsArena *arena, const OptInlineGraph *g) {
+static bool *il_cyclic_from_sccs(MsArena *arena, const OptInlineGraph *g, const IlSccs *s) {
   bool *out = MS_ARENA_NEW_ARRAY(arena, bool, g->n);
-  const IlSccs s = il_sccs(arena, g);
-  for (uint32_t c = 0; c < s.ncomps; c++) {
-    const uint32_t first = s.nodes[s.start[c]];
-    bool loops = s.start[c + 1] - s.start[c] > 1;
+  for (uint32_t c = 0; c < s->ncomps; c++) {
+    const uint32_t first = s->nodes[s->start[c]];
+    bool loops = s->start[c + 1] - s->start[c] > 1;
     for (uint32_t k = 0; k < opt_inline_degree(g, first) && !loops; k++) {
       loops = opt_inline_edge(g, first, k) == first;
     }
-    for (uint32_t j = s.start[c]; loops && j < s.start[c + 1]; j++) {
-      out[s.nodes[j]] = true;
+    for (uint32_t j = s->start[c]; loops && j < s->start[c + 1]; j++) {
+      out[s->nodes[j]] = true;
     }
   }
   return out;
+}
+
+bool *opt_inline_cyclic(MsArena *arena, const OptInlineGraph *g) {
+  const IlSccs s = il_sccs(arena, g);
+  return il_cyclic_from_sccs(arena, g, &s);
 }
 
 /* Per block: whether it lies on a cycle of the control-flow graph. */
@@ -670,12 +674,12 @@ static bool il_inline_into(MirModule *m, MsArena *arena, uint32_t fi, const bool
 static bool il_inline_calls(MirModule *m) {
   MsArena arena = ms_arena_new();
   const OptInlineGraph g = opt_inline_direct_graph(&arena, m);
-  const bool *cyc = opt_inline_cyclic(&arena, &g);
+  const IlSccs s = il_sccs(&arena, &g);
+  const bool *cyc = il_cyclic_from_sccs(&arena, &g, &s);
   uint32_t *sites = MS_ARENA_NEW_ARRAY(&arena, uint32_t, m->funcs.len);
   for (uint32_t i = 0; i < g.off[g.n]; i++) {
     sites[g.to[i]]++;
   }
-  const IlSccs s = il_sccs(&arena, &g);
   bool changed = false;
   for (uint32_t j = 0; j < g.n; j++) {
     changed |= il_inline_into(m, &arena, s.nodes[j], cyc, sites);

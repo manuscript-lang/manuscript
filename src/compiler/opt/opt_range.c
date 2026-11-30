@@ -544,7 +544,7 @@ static void rg_apply_edits(MirModule *m, MirFunc *f, const RgEdits *edits) {
  * a test the pass folded away was the only way LLVM could see the bound. Returns whether the list changed. */
 static bool rg_record_facts(RgFa *fa, MirModule *m, MirFunc *f) {
   uint32_t n = 0;
-  MirFact *facts = MS_ARENA_NEW_ARRAY(&m->arena, MirFact, (size_t)fa->nv + 1);
+  MirFact *facts = MS_ARENA_NEW_ARRAY(&fa->tmp, MirFact, (size_t)fa->nv + 1);
   for (uint32_t v = 0; v < fa->nv; v++) {
     if (f->values.ptr[v] != MIR_INT || !fa->has_base[v] || fa->param_blk[v] == 0xFFFFFFFFu) {
       continue;
@@ -564,7 +564,13 @@ static bool rg_record_facts(RgFa *fa, MirModule *m, MirFunc *f) {
   if (same) {
     return false;
   }
-  f->facts = n != 0 ? facts : NULL;
+  if (n != 0) {
+    MirFact *copy = MS_ARENA_NEW_ARRAY(&m->arena, MirFact, n);
+    __builtin_memcpy(copy, facts, sizeof(MirFact) * n);
+    f->facts = copy;
+  } else {
+    f->facts = NULL;
+  }
   f->nfacts = n;
   return true;
 }

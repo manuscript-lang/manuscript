@@ -134,19 +134,3 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
   const MsCheckOptions *opts = options != NULL ? options : &none;
   check_graph(program, names, graph, opts->lazy_std, opts->all_std, opts->cache);
 }
-
-void ms_check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *graph) {
-  ms_check_graph_with(program, names, graph, &(MsCheckOptions){0});
-}
-
-void ms_check_graph_analysis(MsCheckProgram *program, MsNames *names, const MsGraph *graph) {
-  ms_check_graph_with(program, names, graph, &(MsCheckOptions){.lazy_std = true});
-}
-
-void ms_check_graph_std(MsCheckProgram *program, MsNames *names, const MsGraph *graph) {
-  ms_check_graph_with(program, names, graph, &(MsCheckOptions){.all_std = true});
-}
-
-void ms_check_graph_cached(MsCheckProgram *program, MsNames *names, const MsGraph *graph, const MsStdCache *cache) {
-  ms_check_graph_with(program, names, graph, &(MsCheckOptions){.lazy_std = true, .cache = cache});
-}

@@ -12,6 +12,7 @@ typedef struct LinkJob {
   const LinkRequest *request; /* borrowed */
   LinkArgList args;           /* owned: the lld command line */
   MsString scratch;           /* owned: a directory made for this link and removed afterwards; empty if none */
+  bool has_debug;             /* whether the object or inputs carry debug info */
 } LinkJob;
 
 void link_job_push(LinkJob *job, MsSpan argument);

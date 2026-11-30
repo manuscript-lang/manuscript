@@ -59,9 +59,10 @@ static void fields(MsCheckProgram *program, uint32_t module, MsPos pos, const Ms
 }
 
 void ms_check_exports(MsCheckProgram *program, uint32_t module) {
-  for (MsSymbolId id = 1; id < program->symbols.len; id++) {
+  const MsModuleInfo *info = &program->modules.ptr[module];
+  for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
     const MsSymbol *symbol = &program->symbols.ptr[id];
-    if (symbol->module != module || !symbol->exported || symbol->decl == NULL || symbol->ty == MS_TY_NONE) {
+    if (!symbol->exported || symbol->decl == NULL || symbol->ty == MS_TY_NONE) {
       continue;
     }
     const MsPos pos = symbol->decl->pos;

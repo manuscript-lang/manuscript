@@ -60,14 +60,26 @@ MsSymbolId ms_check_decl_symbol(MsCheckProgram *program, uint32_t module, uint32
   return program->decl_symbols[program->decl_base[module] + node];
 }
 
+static void free_facts(MsFacts *facts) {
+  ms_call_list_free(&facts->calls);
+  ms_conversion_list_free(&facts->conversions);
+  ms_closer_list_free(&facts->closers);
+}
+
 void ms_check_program_free(MsCheckProgram *program) {
   for (size_t index = 0; index < program->modules.len; index++) {
     ms_scope_free(&program->modules.ptr[index].scope);
     ms_scope_free(&program->modules.ptr[index].imports);
+    free_facts(&program->modules.ptr[index].facts);
+    free_facts(&program->modules.ptr[index].constant_scratch);
   }
   for (size_t index = 0; index < program->diagnostics.len; index++) {
     ms_string_release(&program->diagnostics.ptr[index].message);
     ms_string_release(&program->diagnostics.ptr[index].fix_text);
+  }
+  for (size_t index = 0; index < program->ownership.len; index++) {
+    ms_string_release(&program->ownership.ptr[index].message);
+    ms_string_release(&program->ownership.ptr[index].fix_text);
   }
   ms_module_list_free(&program->modules);
   ms_symbol_list_free(&program->symbols);

@@ -573,6 +573,9 @@ static void extend_index(MsMethodKeyList *list, const MsMethodList *methods, siz
 
 static void index_methods(MsCheckProgram *program) {
   MsMethodIndex *index = &program->method_index;
+  if (index->indexed == program->methods.len) {
+    return;
+  }
   extend_index(&index->by_name, &program->methods, index->indexed, true);
   extend_index(&index->by_decl, &program->methods, index->indexed, false);
   index->indexed = program->methods.len;
@@ -709,21 +712,33 @@ static void find_in_contract(MsCheckProgram *program, MsTy contract, MsName name
 
 void ms_check_find_source_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
   const MsMethodKeyList *named = &program->method_index.by_name;
+  const MsName recv_id = ms_ty_row(&program->types, receiver)->id;
   for (size_t slot = lower_bound(named, name); slot < named->len && named->ptr[slot].key == name; slot++) {
     const MsMethodEntry *entry = &program->methods.ptr[named->ptr[slot].entry];
-    MsTyList bound = {0};
-    for (uint32_t at = 0; at < entry->shared; at++) {
-      ms_ty_list_push(&bound, MS_TY_NONE);
+    const MsTyRow *erow = ms_ty_row(&program->types, entry->receiver);
+    if (erow->kind != MS_TY_VARIABLE && erow->id != recv_id) {
+      continue;
+    }
+    MsTy stack_bound[MAX_METHOD_VARIABLES];
+    MsTy *bound = stack_bound;
+    if (entry->shared > MAX_METHOD_VARIABLES) {
+      bound = ms_alloc_zeroed(entry->shared * sizeof *bound);
+    } else {
+      for (uint32_t at = 0; at < entry->shared; at++) {
+        bound[at] = MS_TY_NONE;
+      }
     }
     const bool fits = ms_check_unify(&program->types, entry->receiver, receiver, entry->variables.ptr, entry->shared,
-                                     bound.ptr) &&
-                      ms_check_bounds_satisfied(program, entry->variables.ptr, entry->shared, bound.ptr);
+                                     bound) &&
+                      ms_check_bounds_satisfied(program, entry->variables.ptr, entry->shared, bound);
     if (fits) {
       ms_method_match_list_push(out, (MsMethodMatch){
-          .ty = ms_ty_subst(&program->types, entry->ty, entry->variables.ptr, bound.ptr, entry->shared),
+          .ty = ms_ty_subst(&program->types, entry->ty, entry->variables.ptr, bound, entry->shared),
           .entry = entry});
     }
-    ms_ty_list_free(&bound);
+    if (bound != stack_bound) {
+      ms_free(bound);
+    }
   }
 }
 

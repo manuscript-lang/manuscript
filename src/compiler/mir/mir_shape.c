@@ -50,8 +50,6 @@ void mir_layouts_init(MirLayouts *layouts, const MirModule *module) {
   MsArena *arena = &layouts->arena;
   layouts->shapes = MS_ARENA_NEW_ARRAY(arena, MirShape, ntypes);
   layouts->state = MS_ARENA_NEW_ARRAY(arena, uint8_t, ntypes);
-  layouts->pointer_marks = MS_ARENA_NEW_ARRAY(arena, const bool *, ntypes);
-  layouts->bool_marks = MS_ARENA_NEW_ARRAY(arena, const bool *, ntypes);
   layouts->alt_fields = MS_ARENA_NEW_ARRAY(arena, MirAltFields, nalts);
   layouts->alt_fields_state = MS_ARENA_NEW_ARRAY(arena, uint8_t, nalts);
 }

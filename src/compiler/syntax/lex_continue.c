@@ -152,6 +152,8 @@ static size_t source_offset(const Scanner *s, size_t offset, uint32_t line) {
   return s->line_offsets == NULL ? offset : offset + s->line_offsets[line - 1];
 }
 
+MS_LIST_DEFINE(SkimList, skim_list, MsSkimSpan)
+
 size_t ms_lex_skim(MsArena *arena, MsSpan source, MsSkimSpan **out) {
   const uint32_t *offsets = NULL;
   MsSpan text = lex_normalize(arena, source, &offsets);
@@ -159,8 +161,7 @@ size_t ms_lex_skim(MsArena *arena, MsSpan source, MsSkimSpan **out) {
   Scanner s;
   lex_scanner_init(&s, arena, text, offsets, &scratch);
   Continuations c = {0};
-  MsSkimSpan *spans = MS_ARENA_NEW_ARRAY(arena, MsSkimSpan, source.len + 1);
-  size_t count = 0;
+  SkimList spans = {0};
   while (s.offset < s.n) {
     const size_t start = s.offset;
     const uint32_t line = s.line;
@@ -170,10 +171,16 @@ size_t ms_lex_skim(MsArena *arena, MsSpan source, MsSkimSpan **out) {
     skip_one(&s, &c);
     if (prefix) skip_one(&s, &c); /* the quote after the `f` */
     if (!comment && !text_start) continue;
-    spans[count++] = (MsSkimSpan){comment ? MS_SKIM_COMMENT : MS_SKIM_TEXT, source_offset(&s, start, line),
-                                  source_offset(&s, s.offset, s.line)};
+    skim_list_push(&spans, ((MsSkimSpan){comment ? MS_SKIM_COMMENT : MS_SKIM_TEXT,
+                                         source_offset(&s, start, line), source_offset(&s, s.offset, s.line)}));
   }
+  const size_t count = spans.len;
+  MsSkimSpan *copy = MS_ARENA_NEW_ARRAY(arena, MsSkimSpan, count == 0 ? 1 : count);
+  if (count != 0) {
+    __builtin_memcpy(copy, spans.ptr, count * sizeof(MsSkimSpan));
+  }
+  skim_list_free(&spans);
   lex_scanner_free(&s);
-  *out = spans;
+  *out = copy;
   return count;
 }

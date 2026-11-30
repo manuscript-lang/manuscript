@@ -346,18 +346,13 @@ MS_NODISCARD bool parse_type_params(Parser *p, MsTypeParams *out) {
  * follows it, as in `type String = "x"`; elsewhere the keyword has its own meaning. */
 MS_NODISCARD bool parse_member_name(Parser *p, MsToken *out) {
   MsToken t = parse_peek(p);
-  if (ms_tok_is_contextual((MsTok)t.kind) && parse_type_starts((MsTok)parse_ahead(p, 1).kind) &&
+  if (ms_tok_is_contextual((MsTok)t.kind) && parse_starts_type((MsTok)parse_ahead(p, 1).kind) &&
       parse_ahead(p, 1).pos.line == t.pos.line) {
     p->at++;
     *out = t;
     return true;
   }
   return parse_need_token(p, MS_T_Name, out);
-}
-
-/* Whether a token can begin a type: a name, `fn`, or a parenthesis. */
-bool parse_type_starts(MsTok kind) {
-  return kind == MS_T_Name || kind == MS_T_Fn || kind == MS_T_LParen;
 }
 
 /* The type after a parameter or field name, written directly after it: `name Type`. */
@@ -385,7 +380,7 @@ MS_NODISCARD bool parse_name_type(Parser *p, MsToken name, MsTypeRef **out) {
                            n));
       return false;
     }
-    if (!parse_type_starts((MsTok)t.kind)) {
+    if (!parse_starts_type((MsTok)t.kind)) {
       parse_fail(p, t, parse_fmt(p, "expected the type of '%S' after its name, e.g. %S Int", n, n));
       return false;
     }
@@ -400,7 +395,7 @@ static bool group_ahead(const Parser *p) {
   while (parse_ahead(p, j).kind == MS_T_Comma && parse_ahead(p, j + 1).kind == MS_T_Name) {
     j += 2;
   }
-  return j > 0 && parse_ahead(p, j).kind != MS_T_Comma && parse_type_starts((MsTok)parse_ahead(p, j).kind);
+  return j > 0 && parse_ahead(p, j).kind != MS_T_Comma && parse_starts_type((MsTok)parse_ahead(p, j).kind);
 }
 
 /* Reads the names after the first of a `width, height Int` group into names[1..]; `*n` counts all of them. */
@@ -441,7 +436,7 @@ MS_NODISCARD static bool parameter(Parser *p, bool defaults, bool inferred) {
   MsTypeRef *ty = NULL;
   MsExpr *def = NULL;
   bool implied = false;
-  if (parse_text_is(p, name, "ref") && parse_kind(p) == MS_T_Name && parse_type_starts((MsTok)parse_ahead(p, 1).kind) &&
+  if (parse_text_is(p, name, "ref") && parse_kind(p) == MS_T_Name && parse_starts_type((MsTok)parse_ahead(p, 1).kind) &&
       p->speculative == 0) {
     MsToken next = parse_peek(p);
     parse_fail_fix_range(p, name, next,
@@ -457,7 +452,7 @@ MS_NODISCARD static bool parameter(Parser *p, bool defaults, bool inferred) {
     return false;
   const MsToken last = names[nnames - 1];
   const size_t type_at = p->at;
-  if (!inferred || parse_kind(p) == MS_T_Colon || parse_type_starts(parse_kind(p))) {
+  if (!inferred || parse_kind(p) == MS_T_Colon || parse_starts_type(parse_kind(p))) {
     if (!parse_name_type(p, last, &ty))
       return false;
   }

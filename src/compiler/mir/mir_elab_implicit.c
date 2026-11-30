@@ -5,10 +5,8 @@
  * every exit and a consuming instruction ends its ownership like any other owner's. */
 #include "compiler/mir/mir_elab.h"
 
-/* The values a scope marker names, or a transfer carries away: lowering decided who owns them. `alias_moved`
- * receives the operands of a view whose result is named: the scope owns such an operand up to the view, then the
- * result's owner takes over. */
-static MirBits named_values(MsArena *ma, const MirFunc *func, MirBits *alias_moved) {
+/* The values a scope marker names, or a transfer carries away: lowering decided who owns them. */
+static MirBits named_values(MsArena *ma, const MirFunc *func) {
   MirBits named = mir_bits_new(ma, (uint32_t)func->values.len + 1);
   MirBits carried = mir_bits_new(ma, (uint32_t)func->values.len + 1);
   /* `here[v] == b + 1` when `v` is disowned in block `b`: one table for the function, where a bit set per block made
@@ -60,10 +58,8 @@ static MirBits named_values(MsArena *ma, const MirFunc *func, MirBits *alias_mov
       if (inst->op != MOP_OptView && inst->op != MOP_AltPlain) {
         continue;
       }
-      MirBits *into = &named; /* the view's result owns it: the operand is not the scope's */
-      (void)alias_moved;
       for (uint32_t a = 0; a < inst->nargs; a++) {
-        mir_bits_set(into, inst->args[a]);
+        mir_bits_set(&named, inst->args[a]);
       }
     }
   }
@@ -71,8 +67,7 @@ static MirBits named_values(MsArena *ma, const MirFunc *func, MirBits *alias_mov
 }
 
 bool el_own_implicit(MirModule *module, MirFunc *func, MsArena *ma) {
-  MirBits alias_moved = mir_bits_new(ma, (uint32_t)func->values.len + 1);
-  MirBits named = named_values(ma, func, &alias_moved);
+  MirBits named = named_values(ma, func);
   const size_t nblocks = func->blocks.len;
   int64_t *exit_scope = MS_ARENA_NEW_ARRAY(ma, int64_t, nblocks + 1);
   bool *seen = MS_ARENA_NEW_ARRAY(ma, bool, nblocks + 1);
@@ -117,12 +112,6 @@ bool el_own_implicit(MirModule *module, MirFunc *func, MsArena *ma) {
     for (size_t i = 0; i < old.len; i++) {
       MirInst inst = old.ptr[i];
       mir_inst_list_push(&fresh, inst);
-      for (uint32_t a = 0; a < inst.nargs && inst.res != MIR_NONE && (inst.op == MOP_OptView || inst.op == MOP_AltPlain); a++) {
-        if (mir_bits_test(&alias_moved, inst.args[a])) {
-          MirValue moved = inst.args[a];
-          mir_inst_list_push(&fresh, mir_inst(MOP_ScopeDisown, (MirImm){0}, MIR_NONE, inst.loc, mir_args_copy(module, &moved, 1), 1));
-        }
-      }
       if (inst.op == MOP_ScopeBegin) {
         current = (int64_t)inst.imm.a;
       } else if (inst.op == MOP_ScopeEnd) {

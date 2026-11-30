@@ -23,9 +23,9 @@ static void narrowed_expr(void *ctx, const MsExpr *expr) {
   if (ref == NULL || ref->kind != MS_REF_LOCAL || ref->local != scan->local) {
     return;
   }
-  const MsConversion *list = scan->fn->facts->conversions.ptr;
-  for (size_t at = 0; at < scan->fn->facts->conversions.len; at++) {
-    scan->found |= list[at].node == expr->id && list[at].kind == MS_CONV_NARROW;
+  const MsConversion *list = scan->fn->facts->conversions.ptr, *last = ms_facts_conversion(scan->fn->facts, expr->id);
+  for (size_t idx = last != NULL ? (size_t)(last - list) + 1 : 0; idx-- > 0 && list[idx].node == expr->id;) {
+    scan->found |= list[idx].kind == MS_CONV_NARROW;
   }
 }
 

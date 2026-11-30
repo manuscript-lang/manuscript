@@ -3,6 +3,7 @@
  *
  * Scratch state (variables, definitions, predecessors, forwards) lives in base lists and a map that
  * mir_b_into_func frees; operand arrays are copied into the module arena, where the function stays. */
+#include "base/alloc.h"
 #include "compiler/mir/mir_builder.h"
 
 /* A variable read recurses once per block on a path, so this many nested reads means a cycle of sealed
@@ -171,18 +172,23 @@ static bool is_variant_of(const MirModule *module, MirTy have, MirTy want) {
 
 MirValue mir_b_call(MirBuilder *builder, uint32_t func, const MirValue *args, uint32_t nargs) {
   const MirFunc *callee = &builder->module->funcs.ptr[func];
-  MirIdList plain = {0};
+  MirValue stack_args[16];
+  MirValue *plain = NULL;
   for (uint32_t index = 0; index < nargs; index++) {
-    MirValue arg = args[index];
     const bool borrowed = index < callee->nparams && callee->params[index].mode == MM_BORROW;
-    if (borrowed && is_variant_of(builder->module, mir_b_ty(builder, arg), callee->params[index].ty)) {
-      arg = mir_b_emit(builder, MOP_AltPlain, &args[index], 1, (MirImm){0}, callee->params[index].ty);
+    if (borrowed && is_variant_of(builder->module, mir_b_ty(builder, args[index]), callee->params[index].ty)) {
+      if (plain == NULL) {
+        plain = nargs <= 16 ? stack_args : ms_alloc_zeroed(nargs * sizeof *plain);
+        __builtin_memcpy(plain, args, nargs * sizeof *plain);
+      }
+      plain[index] = mir_b_emit(builder, MOP_AltPlain, &args[index], 1, (MirImm){0}, callee->params[index].ty);
     }
-    mir_idlist_push(&plain, arg);
   }
-  const MirValue result = mir_b_emit(builder, MOP_Call, plain.ptr, nargs,
+  const MirValue result = mir_b_emit(builder, MOP_Call, plain != NULL ? plain : args, nargs,
                                      (MirImm){.tag = MI_FUNC, .a = func}, callee->ret);
-  mir_idlist_free(&plain);
+  if (plain != NULL && plain != stack_args) {
+    ms_free(plain);
+  }
   return result;
 }
 
@@ -289,14 +295,17 @@ static MirValue read_var(MirBuilder *builder, MirVar var, MirBlock block);
 
 /* Gives `target` the operand `value` at parameter position `index`. */
 static void set_target_arg(MirBuilder *builder, MirTarget *target, uint32_t index, MirValue value) {
-  while (target->nargs <= index) {
-    MirValue *grown = MS_ARENA_NEW_ARRAY(&builder->module->arena, MirValue, (size_t)target->nargs + 1);
+  if (target->nargs <= index) {
+    const uint32_t next = index + 1;
+    MirValue *grown = MS_ARENA_NEW_ARRAY(&builder->module->arena, MirValue, next);
     if (target->nargs != 0) {
       __builtin_memcpy(grown, target->args, sizeof(MirValue) * target->nargs);
     }
-    grown[target->nargs] = value;
+    for (uint32_t i = target->nargs; i < next; i++) {
+      grown[i] = value;
+    }
     target->args = grown;
-    target->nargs++;
+    target->nargs = next;
   }
 }
 

@@ -300,6 +300,29 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
 
   /* 3. Fixed-point origin propagation. */
   bool grew = true;
+  uint32_t nmut_fields = 0;
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      const MirInst *w = &f->blocks.ptr[b].insts.ptr[i];
+      if (w->op == MOP_PtrField && w->imm.tag == MI_FIELD && w->res != MIR_NONE && ptr_mutated[w->res]) {
+        nmut_fields++;
+      }
+    }
+  }
+  const MirInst **mut_fields =
+      nmut_fields != 0 ? MS_ARENA_NEW_ARRAY(arena, const MirInst *, nmut_fields) : NULL;
+  if (nmut_fields != 0) {
+    uint32_t at = 0;
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+        const MirInst *w = &f->blocks.ptr[b].insts.ptr[i];
+        if (w->op == MOP_PtrField && w->imm.tag == MI_FIELD && w->res != MIR_NONE && ptr_mutated[w->res]) {
+          mut_fields[at++] = w;
+        }
+      }
+    }
+  }
+
   while (grew) {
     grew = false;
 
@@ -365,14 +388,11 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
             if (src != NULL && src->op == MOP_TypeNew && in->imm.b < src->nargs) {
               /* Verify no other `ptr.field` of the same field on the same base is mutated. */
               bool field_written = false;
-              for (uint32_t wb = 0; !field_written && wb < f->blocks.len; wb++) {
-                for (uint32_t wi = 0; !field_written && wi < f->blocks.ptr[wb].insts.len; wi++) {
-                  const MirInst *w = &f->blocks.ptr[wb].insts.ptr[wi];
-                  if (w->op == MOP_PtrField && w->imm.tag == MI_FIELD && w->imm.b == in->imm.b &&
-                      w->res != MIR_NONE && ptr_mutated[w->res] &&
-                      (w->args[0] == base || origin[w->args[0]] == origin[base])) {
-                    field_written = true;
-                  }
+              for (uint32_t mi = 0; mi < nmut_fields; mi++) {
+                const MirInst *w = mut_fields[mi];
+                if (w->imm.b == in->imm.b && (w->args[0] == base || origin[w->args[0]] == origin[base])) {
+                  field_written = true;
+                  break;
                 }
               }
               if (!field_written) {
@@ -768,18 +788,11 @@ bool opt_inline_specialize_iface_args(MirModule *m) {
           continue;
         }
         const uint32_t ci = call->imm.a;
-        if (ci == fi || ci >= orig_count || cyc[ci]) {
+        if (ci == fi || ci >= orig_count || !candidate[ci]) {
           continue;
         }
         const MirFunc *callee = &m->funcs.ptr[ci];
-        if (callee->kind != MFK_NORMAL || callee->blocks.len == 0 ||
-            callee->inline_hint == MINL_NEVER || !ii_has_call_method(callee)) {
-          continue;
-        }
         const uint32_t size = mir_inst_count(callee);
-        if (size > OPT_INLINE_SPECIALIZE_MAX_SIZE) {
-          continue;
-        }
         uint32_t picked_param = MIR_NONE, picked_field = MIR_NONE, picked_vt = MIR_NONE;
         for (uint32_t a = 0; a < call->nargs && a < callee->nparams; a++) {
           const MirTyKind kind = mir_ty_data(m, callee->params[a].ty)->kind;

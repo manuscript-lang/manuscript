@@ -279,13 +279,5 @@ typedef struct MsCheckOptions {
  * outlive `program`. A program is accepted only when `program->diagnostics` is empty. */
 void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph *graph,
                          const MsCheckOptions *options);
-void ms_check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *graph);
-/* The same reusing `cache`'s parsed standard modules (`names` must be layered over the cache's names), with the
- * bodies of bundled standard functions nothing in the program reaches left unchecked (lazy_std.c). */
-void ms_check_graph_cached(MsCheckProgram *program, MsNames *names, const MsGraph *graph, const struct MsStdCache *cache);
-/* The same, with the bodies of bundled standard functions nothing in the program reaches left unchecked (lazy_std.c). */
-void ms_check_graph_analysis(MsCheckProgram *program, MsNames *names, const MsGraph *graph);
-/* The eager check over every bundled standard module: the gate that every bundled body checks. */
-void ms_check_graph_std(MsCheckProgram *program, MsNames *names, const MsGraph *graph);
 
 #endif

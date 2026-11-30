@@ -258,14 +258,8 @@ static bool is_generic_body(const MsCheckProgram *program, MsSymbolId id) {
 
 /* The node that declares `ref`, or 0. */
 static MsSymbolId target_of(const Pass *pass, const MsRef *ref) {
-  const MsCheckProgram *program = pass->program;
-  for (MsSymbolId id = 1; id < program->symbols.len; id++) {
-    const MsSymbol *symbol = &program->symbols.ptr[id];
-    if (pass->nodes[id].present && symbol->module == ref->decl.module && symbol->decl != NULL && symbol->decl->id == ref->decl.node) {
-      return id;
-    }
-  }
-  return 0;
+  const MsSymbolId id = ms_check_decl_symbol(pass->program, ref->decl.module, ref->decl.node);
+  return id != 0 && pass->nodes[id].present ? id : 0;
 }
 
 static void push_edge(Scan *scan, MsSymbolId target, const MsTy *args, size_t count, MsPos pos) {

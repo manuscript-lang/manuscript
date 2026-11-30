@@ -553,18 +553,6 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
 
 /* A callable that returns a part of its arguments on one path and a new value on another cannot say who owns its result. */
 
-/* The resolved types of a module's written types, by node: one pass over the records, not one scan per function. */
-static MsTy *written_types(const MsCheckProgram *program, uint32_t module, uint32_t node_count) {
-  MsTy *written = ms_alloc_zeroed(((size_t)node_count + 1) * sizeof *written);
-  for (size_t index = 0; index < program->type_refs.len; index++) {
-    const MsTypeRefRecord *record = &program->type_refs.ptr[index];
-    if (record->module == module && record->node < node_count) {
-      written[record->node] = record->ty;
-    }
-  }
-  return written;
-}
-
 /* Whether it reported a mixed return, which already says what to fix. */
 static bool report_mixed(Pass *pass, uint32_t module, MsNode node, MsParams params, MsStmts body, const MsTypeRef *result_ref) {
   const MsTy result = written_type(pass, result_ref);
@@ -641,17 +629,41 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   }
 }
 
+static MsTy **all_written_types(const MsCheckProgram *program) {
+  MsTy **written = ms_alloc_zeroed((program->modules.len + 1) * sizeof *written);
+  for (uint32_t module = 0; module < program->modules.len; module++) {
+    const uint32_t count = program->modules.ptr[module].facts.node_count;
+    written[module] = ms_alloc_zeroed(((size_t)count + 1) * sizeof *written[module]);
+  }
+  for (size_t index = 0; index < program->type_refs.len; index++) {
+    const MsTypeRefRecord *record = &program->type_refs.ptr[index];
+    if (record->module < program->modules.len &&
+        record->node < program->modules.ptr[record->module].facts.node_count) {
+      written[record->module][record->node] = record->ty;
+    }
+  }
+  return written;
+}
+
+static void free_all_written_types(const MsCheckProgram *program, MsTy **written) {
+  for (uint32_t module = 0; module < program->modules.len; module++) {
+    ms_free(written[module]);
+  }
+  ms_free(written);
+}
+
 void ms_own_mixed_returns(MsCheckProgram *program) {
   MsClassifier classes = ms_class_new(program);
+  MsTy **all_written = all_written_types(program);
+  const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
   for (uint32_t module = 0; module < program->user_modules && module < program->modules.len; module++) {
     if (!ms_check_is_user_module(program, module)) {
       continue;
     }
     MsFacts *facts = &program->modules.ptr[module].facts;
     const MsModule *tree = program->modules.ptr[module].tree;
-    MsTy *written = written_types(program, module, facts->node_count);
     Pass pass = {.program = program, .classes = &classes, .facts = facts, .self_module = module,
-                 .self_name = ms_names_intern(program->names, ms_span_of_text("self")), .written = written};
+                 .self_name = self_name, .written = all_written[module]};
     for (uint32_t index = 0; facts->result_borrows != NULL && index < tree->ndecls; index++) {
       const MsDecl *decl = tree->decls[index];
       pass.method = false;
@@ -677,32 +689,32 @@ void ms_own_mixed_returns(MsCheckProgram *program) {
       }
     }
     view_list_free(&pass.views);
-    ms_free(written);
   }
+  free_all_written_types(program, all_written);
+  ms_class_free(&classes);
 }
 
-static bool store(MsFacts *facts, MsNode node, uint64_t mask) {
-  const bool changed = node < facts->node_count && facts->result_borrows[node] != mask;
+static void store(MsFacts *facts, MsNode node, uint64_t mask) {
   if (node < facts->node_count) {
     facts->result_borrows[node] = mask;
   }
-  return changed;
 }
 
-static bool round_of(MsCheckProgram *program, MsClassifier *classes, MsTy *const *written_by_module) {
-  bool changed = false;
+void ms_own_result_borrows(MsCheckProgram *program) {
+  MsTy **written = all_written_types(program);
+  const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
   for (uint32_t module = 0; module < program->modules.len; module++) {
     MsFacts *facts = &program->modules.ptr[module].facts;
     const MsModule *tree = program->modules.ptr[module].tree;
-    Pass pass = {.program = program, .classes = classes, .facts = facts, .self_module = module,
-                 .self_name = ms_names_intern(program->names, ms_span_of_text("self")), .written = written_by_module[module]};
+    Pass pass = {.program = program, .facts = facts, .self_module = module,
+                 .self_name = self_name, .written = written[module]};
     for (uint32_t index = 0; facts->result_borrows != NULL && index < tree->ndecls; index++) {
       const MsDecl *decl = tree->decls[index];
       if (decl->kind == MS_D_FN) {
         pass.method = false;
         pass.call_views = true;
         pass.self_node = decl->id;
-        changed |= store(facts, decl->id, declared_mask(&pass, &decl->u.fn, NULL));
+        store(facts, decl->id, declared_mask(&pass, &decl->u.fn, NULL));
       }
       for (uint32_t at = 0; decl->kind == MS_D_IMPL && at < decl->u.impl.methods.len; at++) {
         const MsMethod *method = decl->u.impl.methods.ptr[at];
@@ -710,25 +722,11 @@ static bool round_of(MsCheckProgram *program, MsClassifier *classes, MsTy *const
         pass.call_views = true;
         pass.look_receiver = pass.written != NULL && ms_own_look_record(program, written_type(&pass, decl->u.impl.receiver));
         pass.self_node = method->id;
-        changed |= store(facts, method->id, declared_mask(&pass, &method->func, method));
+        store(facts, method->id, declared_mask(&pass, &method->func, method));
       }
     }
   }
-  return changed;
-}
-
-void ms_own_result_borrows(MsCheckProgram *program) {
-  MsClassifier classes = ms_class_new(program);
-  MsTy **written = ms_alloc_zeroed((program->modules.len + 1) * sizeof *written);
-  for (uint32_t module = 0; module < program->modules.len; module++) {
-    written[module] = written_types(program, module, program->modules.ptr[module].facts.node_count);
-  }
-  for (int round = 0; round < 8 && round_of(program, &classes, written); round++) {
-  }
-  for (uint32_t module = 0; module < program->modules.len; module++) {
-    ms_free(written[module]);
-  }
-  ms_free(written);
+  free_all_written_types(program, written);
 }
 
 uint64_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node) {

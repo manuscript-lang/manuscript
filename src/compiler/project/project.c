@@ -49,10 +49,19 @@ MsSpan ms_project_error_text(MsArena *arena, const MsProjectError *error) {
 bool ms_std_source_find(MsSpan name, MsStdSource *out) {
   size_t count = 0;
   const MsStdSource *sources = ms_std_sources(&count);
-  for (size_t i = 0; i < count; i++) {
-    if (ms_span_equal(sources[i].name, name)) {
-      *out = sources[i];
+  size_t lo = 0;
+  size_t hi = count;
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    const int cmp = ms_span_compare(sources[mid].name, name);
+    if (cmp == 0) {
+      *out = sources[mid];
       return true;
+    }
+    if (cmp < 0) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
     }
   }
   return false;

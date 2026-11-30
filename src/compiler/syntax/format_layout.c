@@ -74,8 +74,8 @@ static size_t lay_group_following(const Layout *l, MsSpan text, Nodes nodes, siz
 }
 
 /* Parses and lexes `*text`. */
-static bool layout_parse(Fmt *f, MsArena *scratch, MsSpan *text, MsModule *module, MsLexed *lexed) {
-  return fmt_parse(f, scratch, *text, module) && fmt_lex(f, scratch, *text, lexed);
+static bool layout_parse(Fmt *f, MsSpan *text, MsModule *module, MsLexed *lexed) {
+  return fmt_parse(f, *text, module) && fmt_lex(f, *text, lexed);
 }
 
 /* Renders every group of `nodes` flat or broken into `output`, copying the text between them. */
@@ -107,23 +107,14 @@ bool fmt_expression_layout(Fmt *f, MsSpan source, MsSpan *out) {
       !fmt_group_statement_expressions(f, text, false, &text)) {
     return false;
   }
-  MsArena scratch = {0};
   MsModule module;
   MsLexed lexed;
-  if (!layout_parse(f, &scratch, &text, &module, &lexed)) {
-    ms_arena_free(&scratch);
+  if (!layout_parse(f, &text, &module, &lexed)) {
     return false;
   }
   MsArena tree = {0};
   SpanList line_buf = {0};
-  size_t start = 0;
-  for (size_t i = 0; i <= text.len; i++) {
-    if (i == text.len || text.ptr[i] == '\n') {
-      const MsSpan line = fmt_slice(text, start, i);
-      span_list_push(&line_buf, line);
-      start = i + 1;
-    }
-  }
+  fmt_split_lines(text, &line_buf);
   Layout l = {.fmt = f, .arena = &tree, .src = text, .lines = line_buf.ptr, .nlines = line_buf.len};
   l.by_open = MS_ARENA_NEW_ARRAY(&tree, uint32_t, text.len + 2);
   l.by_item = MS_ARENA_NEW_ARRAY(&tree, uint32_t, text.len + 2);
@@ -147,6 +138,5 @@ bool fmt_expression_layout(Fmt *f, MsSpan source, MsSpan *out) {
   span_list_free(&line_buf);
   group_list_free(&l.groups);
   ms_arena_free(&tree);
-  ms_arena_free(&scratch);
   return true;
 }

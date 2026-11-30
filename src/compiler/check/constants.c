@@ -197,18 +197,23 @@ static void visit(Constants *pass, MsSymbolId id) {
 
 void ms_check_constants(MsCheckProgram *program, uint32_t module) {
   Constants pass = {.program = program, .module = module};
-  const MsModule *tree = program->modules.ptr[module].tree;
+  const MsModuleInfo *info = &program->modules.ptr[module];
+  const MsModule *tree = info->tree;
+  bool has_const = false;
   for (uint32_t index = 0; index < tree->ndecls; index++) {
     if (tree->decls[index]->kind == MS_D_CONST) {
+      has_const = true;
       (void)acceptable(&pass, tree->decls[index]->u.konst.value);
     }
   }
+  if (!has_const) {
+    return;
+  }
   pass.state = MS_ARENA_NEW_ARRAY(&program->arena, uint8_t, program->symbols.len);
   pass.reported = MS_ARENA_NEW_ARRAY(&program->arena, bool, program->symbols.len);
-  for (size_t id = 1; id < program->symbols.len; id++) {
-    const MsSymbol *symbol = &program->symbols.ptr[id];
-    if (symbol->module == module && ms_symbol_is_constant(symbol)) {
-      visit(&pass, (MsSymbolId)id);
+  for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
+    if (ms_symbol_is_constant(&program->symbols.ptr[id])) {
+      visit(&pass, id);
     }
   }
 }

@@ -409,7 +409,7 @@ bool fmt_group_statement_expressions(Fmt *f, MsSpan source, bool strip, MsSpan *
   MsArena scratch = {0};
   MsModule module;
   MsLexed lexed;
-  if (!fmt_parse(f, &scratch, source, &module) || !fmt_lex(f, &scratch, source, &lexed)) {
+  if (!fmt_parse(f, source, &module) || !fmt_lex(f, source, &lexed)) {
     ms_arena_free(&scratch);
     return false;
   }

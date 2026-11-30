@@ -105,7 +105,7 @@ bool ms_project_workspace_members(MsArena *arena, MsSpan target, MsSpanList *man
   *found = false;
   MsSpan absolute = {0};
   if (ms_path_kind(target) == MS_PATH_DIRECTORY) { /* a directory stands for its manifest */
-    target = ms_message_format(arena, "%S/ms.toml", target, (MsSpan){0});
+    target = ms_message_format(arena, "%S/ms.toml", target);
   }
   if (!ms_span_is_text(ms_path_file_name(target), "ms.toml") || !ms_file_is_regular(target)) {
     return true;

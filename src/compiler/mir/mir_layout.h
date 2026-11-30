@@ -140,8 +140,6 @@ typedef struct MirLayouts {
   uint8_t *state;             /* owned: by type, 0 not computed, 1 computed */
   MirAltFields *alt_fields;   /* owned: by alternative */
   uint8_t *alt_fields_state;
-  const bool **pointer_marks; /* owned: by type, NULL until asked */
-  const bool **bool_marks;
   uint32_t depth;
   bool failed; /* a type was nested too deep or had too many leaves; its shape is empty */
 } MirLayouts;

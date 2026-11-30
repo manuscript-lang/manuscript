@@ -208,35 +208,27 @@ bool opt_simplify_shields(MirModule *m, MirFunc *f) {
   return changed;
 }
 
-typedef struct SmNamed {
-  MirValue value;
-  bool found;
-} SmNamed;
-
-static void sm_term_names(void *context, MirValue value) {
-  SmNamed *named = context;
-  named->found = named->found || value == named->value;
+static void sm_mark_term_non_private(void *ctx, MirValue v) {
+  bool *non_private = ctx;
+  non_private[v] = true;
 }
 
-/* Whether nothing but a `put` or a `take` names the slot, so no other instruction can read or write it. */
-static bool sm_slot_private(const MirFunc *f, MirValue slot) {
+/* Marks every value named anywhere outside arg 0 of `put`/`take`: unmarked slots are private to `put`/`take`. */
+static bool *sm_non_private_slots(MsArena *arena, const MirFunc *f) {
+  bool *non_private = MS_ARENA_NEW_ARRAY(arena, bool, f->values.len + 1);
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     for (uint32_t k = 0; k < b->insts.len; k++) {
       const MirInst *i = &b->insts.ptr[k];
       for (uint32_t a = 0; a < i->nargs; a++) {
-        if (i->args[a] == slot && !((i->op == MOP_Put || i->op == MOP_Take) && a == 0)) {
-          return false;
+        if (!((i->op == MOP_Put || i->op == MOP_Take) && a == 0)) {
+          non_private[i->args[a]] = true;
         }
       }
     }
-    SmNamed named = {slot, false};
-    mir_term_each_value(&b->term, sm_term_names, &named);
-    if (named.found) {
-      return false;
-    }
+    mir_term_each_value(&b->term, sm_mark_term_non_private, non_private);
   }
-  return true;
+  return non_private;
 }
 
 /* A value put into a slot and taken straight back out (inlining a callee that receives its
@@ -246,6 +238,7 @@ bool opt_simplify_put_takes(MirFunc *f) {
   MsArena arena = ms_arena_new();
   OptSubst subst = opt_subst_new(&arena, (uint32_t)f->values.len);
   bool **dead = opt_dead_flags(&arena, f);
+  const bool *non_private = NULL;
   bool any = false;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
@@ -255,7 +248,6 @@ bool opt_simplify_put_takes(MirFunc *f) {
         continue;
       }
       const MirValue slot = put->args[0], v = put->args[1];
-      int private_slot = -1; /* whether only puts and takes name the slot: -1 not looked up yet */
       for (uint32_t ti = pi + 1; ti < b->insts.len; ti++) {
         const MirInst *take = &b->insts.ptr[ti];
         if (take->op == MOP_Take && take->args[0] == slot) {
@@ -270,10 +262,10 @@ bool opt_simplify_put_takes(MirFunc *f) {
           break;
         }
         if (mir_op_info[take->op].effects != 0) {
-          if (private_slot < 0) {
-            private_slot = sm_slot_private(f, slot) ? 1 : 0;
+          if (non_private == NULL) {
+            non_private = sm_non_private_slots(&arena, f);
           }
-          if (private_slot == 0) {
+          if (non_private[slot]) {
             break;
           }
         }

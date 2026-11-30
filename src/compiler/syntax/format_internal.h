@@ -260,9 +260,8 @@ static inline bool fmt_failed(Fmt *f) {
   return false;
 }
 
-/* Parses `source` into `module`, whose nodes live in `scratch`. False with f->diag filled on error. */
-static inline bool fmt_parse(Fmt *f, MsArena *scratch, MsSpan source, MsModule *module) {
-  (void)scratch; /* the result lives in f->memo, which outlives every pass; the module is read-only */
+/* Parses `source` into `module`, whose nodes live in `f->memo`. False with f->diag filled on error. */
+static inline bool fmt_parse(Fmt *f, MsSpan source, MsModule *module) {
   FmtParsed *entry = fmt_parsed_entry(f, source);
   if (!entry->has_module) {
     if (!ms_parse(&f->memo, f->names, entry->text, &entry->module, &f->diag)) {
@@ -274,8 +273,7 @@ static inline bool fmt_parse(Fmt *f, MsArena *scratch, MsSpan source, MsModule *
   return true;
 }
 
-static inline bool fmt_lex(Fmt *f, MsArena *scratch, MsSpan source, MsLexed *lexed) {
-  (void)scratch;
+static inline bool fmt_lex(Fmt *f, MsSpan source, MsLexed *lexed) {
   FmtParsed *entry = fmt_parsed_entry(f, source);
   if (!entry->has_lexed) {
     if (!ms_lex(&f->memo, entry->text, &entry->lexed, &f->diag)) {
