@@ -66,13 +66,14 @@ fn SortedMap[K, V].chunk_for(key K) Int {
 // Internal: returns the index of the first key in chunk `c` that is not below
 // `key`, or the chunk length when there is null.
 fn SortedMap[K, V].lower_bound(c Int, key K) Int {
+	chunk := self.key_chunks[c]
 	var low = 0
-	var high = self.key_chunks[c].length()
+	var high = chunk.length()
 
 	while low < high {
 		middle := (low + high) / 2
 
-		if order(self.key_chunks[c][middle], key) < 0 {
+		if order(chunk[middle], key) < 0 {
 			low = middle + 1
 		} else {
 			high = middle
@@ -194,7 +195,7 @@ fn var SortedMap[K, V].take_at(c, at Int) SortedEntry[K, V] {
 // Internal: moves the elements from `at` to the end out of `items` into a new list, in
 // order, without copying them.
 fn split_off[T](var items List[T], at Int) List[T] {
-	var tail List[T] = []
+	var tail = List[T](reserve: items.length() - at)
 	while items.length() > at {
 		tail.append(items.pop() or panic("called Optional.get() on null"))
 	}
@@ -324,7 +325,7 @@ fn hold SortedMap[K, V].range(low, high K) List[SortedRef[K, V]] {
 // Returns the keys in ascending order as views of this map: the list is new, the keys
 // are not copied. Read each key as `item.value`.
 fn hold SortedMap[K, V].keys() List[SortedItem[K]] {
-	var out List[SortedItem[K]] = []
+	var out = List[SortedItem[K]](reserve: self.size)
 
 	for c in 0..self.key_chunks.length() {
 		var at = 0
@@ -341,7 +342,7 @@ fn hold SortedMap[K, V].keys() List[SortedItem[K]] {
 // Returns the values in ascending key order as views of this map: the list is new, the
 // values are not copied. Read each value as `item.value`.
 fn hold SortedMap[K, V].values() List[SortedItem[V]] {
-	var out List[SortedItem[V]] = []
+	var out = List[SortedItem[V]](reserve: self.size)
 
 	for c in 0..self.value_chunks.length() {
 		var at = 0
@@ -358,7 +359,7 @@ fn hold SortedMap[K, V].values() List[SortedItem[V]] {
 // Returns the entries in ascending key order as views of this map: the list is new, the
 // keys and values are not copied.
 fn hold SortedMap[K, V].entries() List[SortedRef[K, V]] {
-	var out List[SortedRef[K, V]] = []
+	var out = List[SortedRef[K, V]](reserve: self.size)
 
 	for c in 0..self.key_chunks.length() {
 		var at = 0
