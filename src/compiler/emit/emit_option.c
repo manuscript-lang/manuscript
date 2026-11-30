@@ -46,6 +46,9 @@ void emit_alt_payload_run(EmitCx *cx, const MirInst *inst, uint32_t *first, uint
 }
 
 static void alt_inline(EmitCx *cx, const MirInst *inst, const MirAltFields *fields) {
+  if (emit_wide_alt_inline(cx, inst, fields)) {
+    return;
+  }
   uint32_t case_index = inst->imm.b;
   MsSpan leaves = emit_value_leaves(cx, inst->res);
   ms_strbuild_printf(cx->out, "  %%v%u = add i64 %u, 0\n", inst->res, case_index);

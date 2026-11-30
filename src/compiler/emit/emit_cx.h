@@ -190,6 +190,8 @@ void emit_wide_store(EmitCx *cx, MirValue value);
 void emit_store_value(EmitCx *cx, MirValue value, const char *base);
 bool emit_wide_zero(EmitCx *cx, MirValue value);
 bool emit_wide_fill(EmitCx *cx, MirValue value, const char *from, const uint32_t *at);
+/* A held inline alternative (`alt.new`/`alt.view`): stores only the tag and active-case leaves. */
+bool emit_wide_alt_inline(EmitCx *cx, const MirInst *inst, const MirAltFields *fields);
 void emit_load_value(EmitCx *cx, MirValue value, const char *base);
 /* Tells LLVM the integer `value` of slot `slot` (a parameter, then a capture) lies in the interval the entry-ranges step recorded. */
 void emit_entry_assume(EmitCx *cx, MirValue value, uint32_t slot);
