@@ -380,6 +380,8 @@ bool fn_cell_gives_up(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked);
 bool fn_cell_old_read(const LowerFn *fn, const MsRef *ref, MsName name, MirValue *value);
 void fn_cell_takes_back(LowerFn *fn, const MsRef *ref, MsName name, MirValue value);
 uint32_t fn_closing_at(const LowerFn *fn, const MsRef *ref, MsName name);
+/* Whether `name`, a resource in a closing slot, is read for the last time as itself: a binding of it takes the slot's value. */
+bool fn_slot_hands_over(const LowerFn *fn, const MsExpr *name);
 /* A value an assignment replaced: the innermost scope closes it where it ends. */
 bool fn_close_replaced(LowerFn *fn, MsTy checked, MirValue old);
 

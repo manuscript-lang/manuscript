@@ -6,7 +6,6 @@
 #include "compiler/own/result_borrows.h"
 #include "compiler/mir/mir_analysis.h"
 
-
 /* Whether `local` is an Optional that a later read narrows (`v != null` then `v`): the read may take its payload on one
  * path only, so the binding is a variable the scope tracks across paths. */
 typedef struct NarrowedScan {
@@ -240,7 +239,8 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   /* `xs.first() or d` views the part of `xs` or the default, which a holder the scope owns keeps */
   const bool or_view = kind == MS_E_BINARY && bound->op == MS_B_OR && bound->u.bin.left->kind == MS_E_CALL &&
                        fn_call_views_argument(fn, bound->u.bin.left);
-  bool borrow = !stmt->u.bind.is_mutable && !of_temporary &&
+  const bool hands_over = kind == MS_E_NAME && fn_slot_hands_over(fn, stmt->u.bind.value);
+  bool borrow = !hands_over && !stmt->u.bind.is_mutable && !of_temporary &&
                 (kind == MS_E_NAME || kind == MS_E_MEMBER || or_never || or_view || (kind == MS_E_MATCH && fn_match_names_places(fn, stmt->u.bind.value)) || ms_expr_index(stmt->u.bind.value, &index_container, &index_key)) &&
                 ms_facts_use(fn->facts, stmt->u.bind.value->id) != MS_USE_MOVE;
   /* A `var` bound to a declared function's view result holds the view: it owns nothing, so a later assignment only
@@ -307,7 +307,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   /* A name read as the owning `var`'s current value is not a new value, whatever op wrote the `var` last. */
   const bool reads_var = borrow && kind == MS_E_NAME && fn_owned_local(fn, stmt->u.bind.value, &read) && var_owns(fn, read) &&
                          mir_b_use_var(&fn->b, read) == value;
-  const bool fresh = !reads_var && (fn_fresh_owner(fn, value) || is_empty_optional(fn, value));
+  const bool fresh = !reads_var && (hands_over || fn_fresh_owner(fn, value) || is_empty_optional(fn, value));
   const bool shared = stmt->u.bind.is_mutable && fn->shared != NULL && local < fn->nvars && fn->shared[local] != 0 &&
                       fn->closing != NULL;
   const bool in_cell = stmt->u.bind.is_mutable && fn->closing != NULL && local < fn->nvars &&
