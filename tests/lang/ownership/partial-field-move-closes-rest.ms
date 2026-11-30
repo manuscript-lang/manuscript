@@ -4,7 +4,8 @@
 // the record closes the other fields (last declared first), on every path. A
 // destructured temporary closes the parts it does not bind. A record of plain resources
 // (nothing to drop) closes its other fields the same way, whether a parameter or a local,
-// and on each path only the fields that path did not hand on.
+// and on each path only the fields that path did not hand on, also when a narrowed
+// Optional of the record hands a field on.
 import stdout from "@std/io/io.ms"
 
 type Door {
@@ -59,6 +60,14 @@ fn maybe_back(flag Bool) Gate {
 	return y.front
 }
 
+fn narrowed() Gate {
+	y Yard? := Yard(Gate(9), Gate(10))
+	if y != null {
+		return y.front
+	}
+	return Gate(0)
+}
+
 fn both(move r Room) List[Door] {
 	var xs List[Door] = []
 	xs.append(r.second)
@@ -88,6 +97,7 @@ fn main() Void {
 	_f := swapped()
 	_g := maybe_back(true)
 	_h := maybe_back(false)
+	_i := narrowed()
 }
 // expect-exit: 0
 // expect-stdout: close a1
@@ -100,6 +110,8 @@ fn main() Void {
 // expect-stdout: close g4
 // expect-stdout: close g8
 // expect-stdout: close g8
+// expect-stdout: close g10
+// expect-stdout: close g9
 // expect-stdout: close g7
 // expect-stdout: close g7
 // expect-stdout: close g5
