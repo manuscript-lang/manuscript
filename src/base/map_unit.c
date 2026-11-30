@@ -81,7 +81,11 @@ static void test_erased_set_of_lists(void) {
   MsMap set = {0};
   for (uint64_t i = 0; i < 20; i++) {
     MsString key = number_text(i % 10);
-    ms_map_insert(&set, &ms_desc_string, NULL, (uint8_t *)&key, NULL);
+    const bool added = ms_map_insert_if_absent(&set, &ms_desc_string, NULL, (uint8_t *)&key, NULL);
+    CHECK(added == (i < 10));
+    if (!added) {
+      ms_string_release(&key);
+    }
   }
   CHECK(set.len == 10);
   ms_map_drop(&set, &ms_desc_string, NULL);

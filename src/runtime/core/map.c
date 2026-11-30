@@ -85,12 +85,10 @@ void msrt_map_add_sw8(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint
 /* Stores only when the key is absent; both are consumed either way. */
 void msrt_map_add_default(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val) {
   kd = ms_map_key_desc(m, kd);
-  if (ms_map_has(m, kd, vd, key) || ms_unwinding()) {
+  if (!ms_map_insert_if_absent(m, kd, vd, key, val)) {
     ms_slot_drop(kd, key);
     ms_slot_drop(vd, val);
-    return;
   }
-  ms_map_insert(m, kd, vd, key, val);
 }
 
 /* `remove(key)`: borrows the key. */

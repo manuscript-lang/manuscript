@@ -379,13 +379,11 @@ static bool decode_map(Decode *state, const MsShape *shape, uint32_t id, uint8_t
     if (!decode(state, shape->value, msstd_json_item(state->doc, id, at), value_slot, depth + 1)) {
       drop_slot(state, shape->elem, key_slot);
       ok = false;
-    } else if (ms_map_has(&map, key, value, key_slot)) {
+    } else if (!ms_map_insert_if_absent(&map, key, value, key_slot, value_slot)) {
       /* Two names that read as one key. */
       drop_slot(state, shape->elem, key_slot);
       drop_slot(state, shape->value, value_slot);
       ok = misfit(state, id, shape);
-    } else {
-      ms_map_insert(&map, key, value, key_slot, value_slot);
     }
   }
   ms_free(key_slot);
