@@ -1,6 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
+	msrt_task_read_whole from "@std/internal/promises.ms",
 )
 
 // Builds streams from values and drains them into values: `from_list`, `from_bytes`,
@@ -91,6 +92,14 @@ export fn collect[T](move input ReadStream[T], max_items Int?) List[T]! {
 
 // Returns all bytes of `input`. More than `max_bytes` bytes returns `EOVERFLOW`.
 export fn read_all(move input ReadStream[Bytes], max_bytes Int?) Bytes! {
+	// A regular file comes in one piece while this task reads to the end; any other reader gets chunks.
+	previous := msrt_task_read_whole(1)
+	result := read_chunks(input, max_bytes)
+	msrt_task_read_whole(previous)
+	return result
+}
+
+fn read_chunks(move input ReadStream[Bytes], max_bytes Int?) Bytes! {
 	var source = input
 	var all = BytesBuilder()
 	var first Bytes? = null

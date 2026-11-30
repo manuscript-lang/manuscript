@@ -10,6 +10,8 @@ static const char depth_message[] =
 
 int64_t msrt_task_read_limit(int64_t timeout_ns) { return ms_task_read_limit(timeout_ns); }
 
+int64_t msrt_task_read_whole(int64_t on) { return ms_task_read_whole(on != 0) ? 1 : 0; }
+
 void msrt_task_read_limit_restore(int64_t previous) { ms_task_read_limit_restore(previous); }
 
 void msrt_task_grow(void (*shim)(void *), void *block) {

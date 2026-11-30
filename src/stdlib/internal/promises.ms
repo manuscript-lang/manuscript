@@ -179,5 +179,9 @@ export extern fn msrt_io_write_bytes_stderr(data Bytes) Void
 // already in force stays when it ends sooner. Returns the previous limit.
 export extern fn msrt_task_read_limit(timeout_ns Int) Int
 
+// Tells the runtime whether the running task reads a stream to its end (1), so a regular file may be read in one
+// piece; otherwise a file comes in chunks. Returns the previous setting.
+export extern fn msrt_task_read_whole(on Int) Int
+
 // Puts back the limit `msrt_task_read_limit` returned.
 export extern fn msrt_task_read_limit_restore(previous Int) Void
