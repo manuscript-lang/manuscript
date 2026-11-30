@@ -33,6 +33,34 @@ void ms_diff_touched(MsArena *arena, const MsDiffFile *file, int64_t **lines, si
   *count = n;
 }
 
+void ms_diff_edits(MsArena *arena, const MsDiffFile *file, int64_t **added, size_t *added_count, int64_t **removed_at, MsSpans *removed) {
+  size_t total = 0;
+  for (size_t h = 0; h < file->hunks.len; h++) {
+    total += file->hunks.ptr[h].lines.len;
+  }
+  int64_t *plus = MS_ARENA_NEW_ARRAY(arena, int64_t, total + 1);
+  int64_t *at = MS_ARENA_NEW_ARRAY(arena, int64_t, total + 1);
+  size_t n = 0;
+  *removed = (MsSpans){0};
+  for (size_t h = 0; h < file->hunks.len; h++) {
+    const MsDiffHunk *hunk = &file->hunks.ptr[h];
+    int64_t line = hunk->new_start + (hunk->new_len == 0 ? 1 : 0);
+    for (size_t i = 0; i < hunk->lines.len; i++) {
+      const MsSpan text_line = hunk->lines.ptr[i];
+      if (text_line.ptr[0] == '+') {
+        plus[n++] = line;
+      } else if (text_line.ptr[0] == '-') {
+        at[removed->len] = line;
+        ms_spans_push(arena, removed, ms_span_of(text_line.ptr + 1, text_line.len - 1));
+      }
+      line += text_line.ptr[0] != '-' ? 1 : 0;
+    }
+  }
+  *added = plus;
+  *added_count = n;
+  *removed_at = at;
+}
+
 /* ---- lines ---- */
 
 /* The lines of `text` split at `\n`, a final terminator ending the last line (Rust `split_terminator`). */

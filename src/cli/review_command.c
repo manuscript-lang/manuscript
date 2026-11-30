@@ -145,7 +145,13 @@ static bool review_input(MsArena *arena, const MsDiffFiles *files, MsSpan root, 
       int64_t *lines = NULL;
       size_t count = 0;
       ms_diff_touched(arena, file, &lines, &count);
-      ms_touched_list_push(arena, &input->touched, (MsTouched){.file = relative, .lines = lines, .count = count});
+      MsTouched t = {.file = relative, .lines = lines, .count = count};
+      int64_t *plus = NULL;
+      int64_t *at = NULL;
+      ms_diff_edits(arena, file, &plus, &t.added_count, &at, &t.removed);
+      t.added = plus;
+      t.removed_at = at;
+      ms_touched_list_push(arena, &input->touched, t);
     }
   }
   return true;
