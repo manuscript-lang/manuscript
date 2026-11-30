@@ -327,6 +327,7 @@ static void runtime_thread(void *argument) {
 }
 
 int msrt_start(MsMainFn main_fn, const MsTables *tables, int argc, const char *const *argv) {
+  ms_sys_standard_streams_open(); /* before anything below opens a descriptor */
   ms_profile_start(); /* first: the threads started below must not take the profiling signal */
   ms_fault_install_base_hook();
   ms_map_set_unwinding(ms_unwinding);

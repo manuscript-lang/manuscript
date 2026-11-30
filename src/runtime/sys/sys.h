@@ -143,6 +143,10 @@ void ms_sys_stdout_prepare(void);
 /* Writes `bytes` to standard error, all of it unless the system refuses; errors are ignored (nothing else can be
  * done with them). */
 void ms_sys_stderr_write(MsSpan bytes);
+/* Call first, before the runtime opens any descriptor: reopens a closed standard input, output or error on the null
+ * device. Otherwise the next descriptor the runtime creates (an event loop, a pipe) takes number 0, 1 or 2, and the
+ * program reads or writes it as its standard stream. Windows: nothing to do. */
+void ms_sys_standard_streams_open(void);
 /* A write to a closed pipe or socket must come back as an error (EPIPE), not end the process. Windows: nothing to do. */
 void ms_sys_ignore_broken_pipe(void);
 /* Ends the process at once with `status`: no handlers, no flushing, no cleanup of any kind. */

@@ -10,6 +10,9 @@ ms_library(ms_sys runtime/sys
     ${ms_sys_os} thread.c
   LINK ms_abi ms_base uv)
 
+ms_executable(standard_fds_unit runtime/sys SOURCES standard_fds_unit.c LINK ms_sys)
+add_test(NAME sys_standard_fds COMMAND standard_fds_unit)
+
 ms_library(ms_io runtime/io
   SOURCES
     ring.c edge.c reactor.c refused.c pool.c stdout.c stop.c ${MS_OS_DIR}/platform.c
