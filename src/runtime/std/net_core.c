@@ -25,7 +25,6 @@ MsNetCore *ms_net_core_new(MsNetKind kind, bool is_pipe) {
   atomic_init(&core->reads_posted, 0);
   atomic_init(&core->broken, false);
   atomic_init(&core->direct, 0);
-  atomic_init(&core->edge_waiting, 0);
   static atomic_uint_fast64_t next_id = 1;
   core->id = atomic_fetch_add(&next_id, 1);
   core->local = ms_string_empty();

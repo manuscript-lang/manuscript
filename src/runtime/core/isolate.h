@@ -22,6 +22,7 @@ typedef enum MsMailKind {
   MS_MAIL_CALL,      /* run `fn(argument)` as a short task on the target */
   MS_MAIL_STOP,      /* a = signal: a stop request for the target's scheduler */
   MS_MAIL_IDLE,      /* idle connections (src/runtime/net/idle.c): a = operation, p = its row */
+  MS_MAIL_WAKE_FD,   /* a = task handle, b = fd: wake a task parked on that descriptor */
   MS_MAIL_KIND_COUNT,
 } MsMailKind;
 

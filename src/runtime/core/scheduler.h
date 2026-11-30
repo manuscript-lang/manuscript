@@ -75,6 +75,8 @@ typedef struct MsTask {
   MsNode wait_node; /* this task's waiter node on wait_fd */
   void *watch;            /* see ms_task_set_watch */
   void *taken;            /* stolen promise record while this task runs it (promise.c), or NULL */
+  void (*on_park)(void *); /* one-shot hook invoked on the next unshielded park (ms_task_on_park), or NULL */
+  void *on_park_arg;
   int64_t defer_at;       /* deadline of the deferred promise this task runs, 0 when none */
   uint32_t started_head;  /* first promise this task started (row + 1), 0 for none */
   uint32_t segment; /* the segment the task runs on: 0 is the home slot, k is segments[k - 1] */

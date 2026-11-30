@@ -30,8 +30,9 @@ void ms_edge_close(MsEdge *edge);
  * again), and clears the ready bits in `bits`. False when the descriptor cannot be registered. */
 bool ms_edge_reset(MsEdge *edge, int fd, uint64_t cookie, uint32_t bits);
 
-/* Whether an edge for one of `bits` was taken since ms_edge_reset (or the registration). */
-bool ms_edge_ready(const MsEdge *edge, int fd, uint32_t bits);
+/* Whether `fd` is not yet registered for `cookie` on this poller (caller must register and try) or an edge for one
+ * of `bits` was taken since ms_edge_reset. */
+bool ms_edge_ready(const MsEdge *edge, int fd, uint64_t cookie, uint32_t bits);
 
 /* Waits for the next edge: when one of `bits` is already held, queues it on `ring` (false when the ring is full);
  * otherwise records the interest, to be reported by ms_edge_drain. */
@@ -42,6 +43,8 @@ void ms_edge_disarm(MsEdge *edge, int fd);
 
 /* Ends the registration of `fd`. */
 void ms_edge_forget(MsEdge *edge, int fd);
+/* Ends the registration of `fd` only if it still belongs to `cookie` (safe after the descriptor was moved or closed). */
+void ms_edge_forget_cookie(MsEdge *edge, int fd, uint64_t cookie);
 
 /* Takes the edges the kernel has queued without blocking and queues events for the armed descriptors on `ring`.
  * Returns how many events it queued. */

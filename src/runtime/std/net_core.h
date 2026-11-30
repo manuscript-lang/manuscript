@@ -34,10 +34,13 @@ typedef struct MsNetCore {
   atomic_bool closed;
   atomic_uint generation; /* bumped when an upgrade (TLS) consumes the handles made before it */
   atomic_bool stealable; /* a server lets another thread take this connection's ready idle read (net_conn.c) */
-  MsSpin steal_lock;     /* a spin lock over `open_read` */
+  MsSpin steal_lock;     /* a spin lock over `open_read` and the parked edge reader state below */
   atomic_uint writing;   /* write operations posted and not yet freed: a write goes straight to the socket only when none is */
   atomic_uint reads_posted; /* read operations posted and not yet freed: a read goes straight to the socket only when none is */
-  atomic_uint edge_waiting; /* tasks parked on the poller of their thread for this socket's bytes (net_conn.c) */
+  uint32_t edge_gen;        /* bumped on each edge steal; a waiter whose generation moved was stolen (under steal_lock) */
+  uint32_t edge_isolate;    /* isolate of the parked edge reader (under steal_lock) */
+  uint64_t edge_task;       /* task handle of the parked edge reader, 0 when none (under steal_lock) */
+  int edge_fd;              /* descriptor the parked edge reader waits on (under steal_lock) */
   uint64_t id;           /* names this connection to its thread's poller, which registers descriptor numbers that get reused */
   bool drained;          /* the reading task's last read took everything the socket held, so the next one waits for an edge first */
   atomic_uint direct;    /* threads inside a direct socket call; the loop closes the handle only when none is (net_conn.c) */

@@ -359,9 +359,19 @@ bool ms_io_edge_reset(int fd, uint64_t cookie, uint32_t bits) {
   return ms_edge_reset(reactor->edge, fd, cookie, bits);
 }
 
-bool ms_io_edge_ready(int fd, uint32_t bits) {
+bool ms_io_edge_ready(int fd, uint64_t cookie, uint32_t bits) {
   MsIoReactor *reactor = thread_reactor;
-  return reactor != NULL && reactor->edge != NULL && ms_edge_ready(reactor->edge, fd, bits);
+  if (reactor == NULL || fd < 0) {
+    return false;
+  }
+  return reactor->edge == NULL || ms_edge_ready(reactor->edge, fd, cookie, bits);
+}
+
+void ms_io_edge_forget(int fd, uint64_t cookie) {
+  MsIoReactor *reactor = thread_reactor;
+  if (reactor != NULL && reactor->edge != NULL) {
+    ms_edge_forget_cookie(reactor->edge, fd, cookie);
+  }
 }
 
 MsIoWatch ms_io_watch(int fd, uint32_t events) {

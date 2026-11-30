@@ -213,7 +213,7 @@ static void install(void) {
 
 MsServeIdle *ms_serve_idle_open(MsServeWorker *worker) {
   const uint32_t isolate = ms_isolate_self();
-  if (isolate >= MS_MAX_ISOLATES) {
+  if (isolate >= MS_MAX_ISOLATES || ms_isolate_count() < 2) {
     return NULL;
   }
   install();
