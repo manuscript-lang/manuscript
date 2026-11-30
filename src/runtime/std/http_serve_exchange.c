@@ -89,7 +89,7 @@ MsExchange *ms_exchange_new(MsServeConn *conn, MsH1Request *head, MsHttpTarget *
 /* ---- the stream ---- */
 
 static bool is_closed(const MsExchange *exchange) {
-  return exchange->closed || exchange->upgraded || exchange->rejected || exchange->conn == NULL;
+  return exchange->closed || exchange->phase >= MS_EXCHANGE_UPGRADED || exchange->conn == NULL;
 }
 
 static uint8_t send_bytes(MsExchange *exchange, MsSpan data, MsString *err) {
@@ -238,14 +238,14 @@ uint8_t ms_exchange_send_headers(MsExchange *exchange, int64_t status, const MsH
   if (is_closed(exchange)) {
     return MS_STATUS_CLOSED;
   }
-  if (exchange->sent || status < 200 || status > 599) {
+  if (exchange->phase != MS_EXCHANGE_OPEN || status < 200 || status > 599) {
     return MS_STATUS_INVALID_INPUT;
   }
   const uint8_t checked = check_headers(headers, exchange->limits->header);
   if (checked != MS_STATUS_OK) {
     return checked;
   }
-  exchange->sent = true;
+  exchange->phase = MS_EXCHANGE_STAGED;
   exchange->status = (uint16_t)status;
   ms_headers_free(exchange->staged);
   exchange->staged = ms_headers_copy(headers);
@@ -326,7 +326,7 @@ static uint8_t write_head(MsExchange *exchange, MsSpan first, int64_t length, Ms
     ms_h1_header_line(&out, ms_span_of_text("Transfer-Encoding"), ms_span_of_text("chunked"));
   }
   ms_strbuild_append_text(&out, "\r\n");
-  exchange->head_written = true;
+  exchange->phase = MS_EXCHANGE_HEAD_OUT;
   if (exchange->chunked) {
     ms_h1_chunk(&out, first);
   } else {
@@ -341,7 +341,7 @@ uint8_t ms_exchange_write(MsExchange *exchange, MsSpan data, MsString *err) {
   if (is_closed(exchange)) {
     return MS_STATUS_CLOSED;
   }
-  if (!exchange->sent || exchange->response_complete) {
+  if (exchange->phase == MS_EXCHANGE_OPEN || exchange->response_complete) {
     return MS_STATUS_INVALID_INPUT;
   }
   if (data.len > exchange->remaining_write) {
@@ -356,7 +356,7 @@ uint8_t ms_exchange_write(MsExchange *exchange, MsSpan data, MsString *err) {
   uint8_t status = MS_STATUS_OK;
   if (exchange->h2 != NULL) {
     status = ms_h2x_write(exchange, data, -1, err);
-  } else if (!exchange->head_written) {
+  } else if (exchange->phase == MS_EXCHANGE_STAGED) {
     status = write_head(exchange, data, -1, err);
   } else if (exchange->chunked) {
     MsStrBuild out = ms_strbuild_new();
@@ -425,15 +425,15 @@ static void reject_upgrade(MsExchange *exchange, const MsWsRejected *rejected) {
   (void)send_bytes(exchange, ms_bytes_span(&response), &ignored);
   ms_string_release(&ignored);
   ms_bytes_free(&response);
-  exchange->rejected = true;
+  exchange->phase = MS_EXCHANGE_REJECTED;
   exchange->close_conn = true;
 }
 
 uint8_t ms_exchange_upgrade(MsExchange *exchange, const MsSpan *origins, size_t origin_count,
                             const MsSpan *subprotocols, size_t subprotocol_count, bool has_max, int64_t max,
                             MsWsSession **out, MsString *err) {
-  if ((has_max && max <= 0) || exchange->closed || exchange->sent || exchange->upgraded ||
-      exchange->rejected || exchange->conn == NULL) {
+  if ((has_max && max <= 0) || exchange->closed || exchange->phase != MS_EXCHANGE_OPEN ||
+      exchange->conn == NULL) {
     return MS_STATUS_INVALID_INPUT;
   }
   for (size_t i = 0; i < subprotocol_count; i++) {
@@ -481,7 +481,7 @@ uint8_t ms_exchange_upgrade(MsExchange *exchange, const MsSpan *origins, size_t 
   ms_ws_accepted_release(&accepted);
   exchange->deadline = MS_NO_DEADLINE; /* a WebSocket outlives the request timeout */
   ms_task_limit_current_at(MS_NO_DEADLINE);
-  exchange->upgraded = true;
+  exchange->phase = MS_EXCHANGE_UPGRADED;
   exchange->websocket = ms_ws_session_retain(*out);
   return MS_STATUS_OK;
 }
@@ -536,23 +536,23 @@ bool ms_exchange_finish(MsExchange *exchange, int failure) {
     return true;
   }
   exchange->closed = true;
-  if (exchange->upgraded) {
+  if (exchange->phase == MS_EXCHANGE_UPGRADED) {
     ms_ws_session_close(exchange->websocket); /* the WebSocket lives as long as the handler */
     exchange->conn = NULL;
     return false;
   }
   MsStrBuild out = ms_strbuild_new();
   bool close = exchange->close_conn || conn->worker->closing;
-  if (exchange->rejected) {
+  if (exchange->phase == MS_EXCHANGE_REJECTED) {
     close = true;
-  } else if (failed && exchange->head_written) {
+  } else if (failed && exchange->phase == MS_EXCHANGE_HEAD_OUT) {
     close = true; /* part of the response is out: abort the connection */
     ms_strbuild_free(&out);
     exchange->conn = NULL;
     return false;
   } else if (failed) {
     close = !failure_answer(exchange, failure, late, &out) || close;
-  } else if (!exchange->sent) {
+  } else if (exchange->phase == MS_EXCHANGE_OPEN) {
     ms_h1_status_line(&out, 204);
     ms_serve_date_line(&out);
     if (close) {
@@ -561,7 +561,7 @@ bool ms_exchange_finish(MsExchange *exchange, int failure) {
     ms_strbuild_append_text(&out, "\r\n");
   }
   MsString err = ms_string_empty();
-  if (!failed && exchange->sent && !exchange->head_written && !exchange->rejected) {
+  if (!failed && exchange->phase == MS_EXCHANGE_STAGED) {
     close = write_head(exchange, ms_span_of(NULL, 0), 0, &err) != MS_STATUS_OK || close;
   } else if (!failed && exchange->chunked) {
     ms_strbuild_append_text(&out, MS_H1_LAST_CHUNK);
