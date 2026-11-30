@@ -5,4 +5,4 @@ interface Read {
         return 1
     }
 }
-// expect-error: MS1000 4:18-4:19 expected end of statement, found an unexpected '{'; put one statement per line, and join operands with an operator or a comma inside brackets
+// expect-error: MS1000 4:18-4:19 an interface operation has no body; write it in each type's method, or as a function that takes the interface, e.g. fn get(value Read) ... { ... }
