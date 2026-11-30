@@ -28,9 +28,7 @@ uint8_t msrt_exit_frees(void);
 /* ms-sig: msrt_process_on_exit(hook: extern "C" fn()) */
 void msrt_process_on_exit(MsExitHook hook);
 
-/* The worker-thread limit the program asks for and the one in force. */
-/* ms-sig: msrt_runtime_set_threads(n: i64) */
-void msrt_runtime_set_threads(int64_t threads);
+/* The worker-thread limit in force (`MS_THREADS`, else the core count). */
 /* ms-sig: msrt_runtime_limit() -> i64 */
 int64_t msrt_runtime_limit(void);
 

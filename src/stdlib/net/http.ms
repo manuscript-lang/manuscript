@@ -549,9 +549,6 @@ export type HttpServerOptions {
 	// Some(options) serves HTTPS and negotiates HTTP/2 or HTTP/1.1 through ALPN; null,
 	// the default, serves plain HTTP/1.1.
 	tls TlsOptions?
-	// How many threads serve connections: the runtime starts at most this many
-	// scheduler threads. Must be at least 1; null uses every core.
-	cores Int?
 }
 
 // The runtime handle behind a `RawResponse`.

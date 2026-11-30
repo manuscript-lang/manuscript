@@ -62,7 +62,11 @@ fn count(program, out_file String, own_path Bool, shape String) Int {
 	if own_path { command.append(program.clone()) }
 	if shape != "" { command.append(shape.clone()) }
 
-	if out := run("valgrind", command, RunOptions(timeout: seconds(600))).wait() {
+	// The HTTP request guards serve with one worker.
+	var options = RunOptions(timeout: seconds(600))
+	if own_path { options.env = {"MS_THREADS": "1"} }
+
+	if out := run("valgrind", command, options).wait() {
 		if out.exit_code != 0 { return -1 }
 
 		// Valgrind prefixes each line with `==pid==`. A program that forks a child (the

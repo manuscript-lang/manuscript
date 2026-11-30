@@ -96,7 +96,6 @@ fn run() Bool! {
 		address: "127.0.0.1:0",
 		handler: buffered(handle),
 		options: HttpServerOptions(
-			cores: 3,
 			tls: TlsOptions(
 				certificate_pem: certificate(),
 				private_key_pem: private_key(),

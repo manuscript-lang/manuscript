@@ -116,7 +116,7 @@ fn run() Bool! {
 	var server = serve(
 		address: "127.0.0.1:0",
 		handler: buffered(handle),
-		options: HttpServerOptions(cores: 3, tls: server_tls()),
+		options: HttpServerOptions(tls: server_tls()),
 	)?
 	var a = connect(server.address(), tls: client_tls(), timeout: 5.seconds()).wait()?
 	var b = connect(server.address(), tls: client_tls(), timeout: 5.seconds()).wait()?

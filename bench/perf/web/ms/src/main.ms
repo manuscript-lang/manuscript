@@ -1,5 +1,6 @@
 // Benchmark server: main <port> <data-dir> [threads]. `serve` places each connection on
-// one of that many scheduler threads. The Go server in ../go answers the same requests.
+// one of the runtime's scheduler threads; the optional `threads` argument is ignored
+// (set `MS_THREADS`). The Go server in ../go answers the same requests.
 import (
 	Bytes from "@std/bytes.ms",
 	max from "@std/math/math.ms",
@@ -135,10 +136,10 @@ fn make_handler(dir String) fn(var HttpExchange) Result[Void, Error] {
 	return buffered(handler)
 }
 
-// Serves the benchmark endpoints on 127.0.0.1:<port> on `threads` scheduler threads
+// Serves the benchmark endpoints on 127.0.0.1:<port> on the runtime's scheduler threads
 // until the server stops.
-fn serve_here(port, dir String, threads Int) Int {
-	options := HttpServerOptions(cores: threads)
+fn serve_here(port, dir String) Int {
+	options := HttpServerOptions()
 
 	if acquired := serve(
 		address: f"127.0.0.1:{port}",
@@ -157,9 +158,5 @@ fn main() Int {
 	args := arguments()
 	if args.length() < 2 or args.length() > 3 { return 2 }
 
-	var threads = 1
-	if args.length() == 3 {
-		threads = args[2].parse_int() or 1
-	}
-	return serve_here(args[0], args[1], max(threads, 1))
+	return serve_here(args[0], args[1])
 }

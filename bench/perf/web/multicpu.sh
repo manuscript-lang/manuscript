@@ -13,7 +13,7 @@ run() { # name binary server-cpus load-cpus path
 	n=$(echo "$3" | tr ',' '\n' | wc -l)
 	l=$(echo "$4" | tr ',' '\n' | wc -l)
 	port=$((20000 + $$ % 20000))
-	taskset -c "$3" "$2" "$port" /tmp/wd "$n" >/dev/null 2>&1 &
+	MS_THREADS="$n" taskset -c "$3" "$2" "$port" /tmp/wd "$n" >/dev/null 2>&1 &
 	pid=$!
 	sleep 1
 	out=$(taskset -c "$4" /tmp/loadc "$port" 128 "$secs" "$5" "$l")

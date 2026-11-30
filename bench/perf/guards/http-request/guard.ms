@@ -1,10 +1,10 @@
 // Shared body of the HTTP request guards: a keep-alive HTTP request to a trivial
 // handler costs a fixed number of instructions. The program serves one connection of
-// 10000 requests with one server worker and counts the server alone: the client is this
-// same program started as a child (valgrind does not follow it), so reading the replies
-// is not in the count. `make perf-counts` passes the program's own path as the
-// argument; run by hand as `main <own path>`. Each guard's main.ms passes the request
-// it sends.
+// 10000 requests with one server worker (`make perf-counts` runs it with
+// `MS_THREADS=1`) and counts the server alone: the client is this same program started
+// as a child (valgrind does not follow it), so reading the replies is not in the count.
+// `make perf-counts` passes the program's own path as the argument; run by hand as
+// `main <own path>`. Each guard's main.ms passes the request it sends.
 import (
 	Bytes from "@std/bytes.ms",
 	HttpRequest,
@@ -47,7 +47,7 @@ fn drive(own_path, request String) Int! {
 	server := serve(
 		address: "127.0.0.1:0",
 		handler: buffered(handle),
-		options: HttpServerOptions(cores: 1),
+		options: HttpServerOptions(),
 	)?
 	out := run(
 		own_path,

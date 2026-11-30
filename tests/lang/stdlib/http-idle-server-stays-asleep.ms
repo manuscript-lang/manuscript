@@ -55,7 +55,7 @@ fn run() Bool! {
 	var server = serve(
 		address: "127.0.0.1:0",
 		handler: buffered(handle),
-		options: HttpServerOptions(cores: 4),
+		options: HttpServerOptions(),
 	)?
 	var a = connect(server.address()).wait()?
 	var b = connect(server.address()).wait()?

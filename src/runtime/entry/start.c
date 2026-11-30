@@ -229,10 +229,6 @@ static uint32_t default_limit(void) {
   return wanted > MS_MAX_ISOLATES ? MS_MAX_ISOLATES : (uint32_t)wanted;
 }
 
-void msrt_runtime_set_threads(int64_t threads) {
-  ms_workers_set_limit(threads < 1 ? 1 : (threads > (int64_t)MS_MAX_ISOLATES ? MS_MAX_ISOLATES : (uint32_t)threads));
-}
-
 int64_t msrt_runtime_limit(void) { return ms_workers_limit(); }
 
 static bool worker_setup(MsPollOps *poll, MsWakeFn *wake, void **wake_argument) {
