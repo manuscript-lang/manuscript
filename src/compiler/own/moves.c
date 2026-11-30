@@ -397,10 +397,10 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL && !whole_param) {
     check_handed_on(pass, stmt->u.expr, false);
     if (!pass->ref_result) {
+      bool el = false; uint32_t rb = 0; const MsExpr *r = path_root(stmt->u.expr, &el);
+      if (r->kind == MS_E_NAME && ms_bind_of(pass->facts, r->id, &rb) && ms_binding_list_contains(&pass->borrowed, rb)) { check_place_handed_on(pass, stmt->u.expr); }
       check_branch_owner(pass, stmt->u.expr);
-    } else if (is_optional_or(pass, stmt->u.expr)) {
-      check_new_owner(pass, stmt->u.expr->u.bin.left);
-    }
+    } else if (is_optional_or(pass, stmt->u.expr)) { check_new_owner(pass, stmt->u.expr->u.bin.left); }
   }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.value != NULL && is_optional_or(pass, stmt->u.bind.value)) {
     check_new_owner(pass, stmt->u.bind.value->u.bin.left);
@@ -850,11 +850,10 @@ static void note_var(void *ctx, const MsStmt *stmt) {
   Moves *pass = ctx;
   bool element = false;
   const MsTy source = stmt->kind == MS_S_FOR ? ms_facts_type(pass->facts, stmt->u.each.iter->id) : MS_TY_NONE;
-  if (source != MS_TY_NONE && ms_facts_use(pass->facts, stmt->u.each.iter->id) != MS_USE_MOVE &&
-      path_root(stmt->u.each.iter, &element)->kind == MS_E_NAME &&
-      (ms_ty_is(&pass->program->types, source, MS_BUILTIN_List) || ms_ty_is(&pass->program->types, source, MS_BUILTIN_Set))) {
+  if (source != MS_TY_NONE && ms_facts_use(pass->facts, stmt->u.each.iter->id) != MS_USE_MOVE && path_root(stmt->u.each.iter, &element)->kind == MS_E_NAME &&
+      (ms_ty_is(&pass->program->types, source, MS_BUILTIN_List) || ms_ty_is(&pass->program->types, source, MS_BUILTIN_Set) || ms_ty_is(&pass->program->types, source, MS_BUILTIN_Map))) {
     ms_binding_list_push(&pass->parts, stmt->id);
-    ms_binding_list_push(&pass->borrowed, stmt->id); /* an element of a named list the loop does not consume; a stream hands its items over */
+    ms_binding_list_push(&pass->borrowed, stmt->id); /* an element of a named collection the loop does not consume; a stream hands its items over */
   }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable) {
     note_place_view(pass, stmt);
