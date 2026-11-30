@@ -1,6 +1,7 @@
 // conform: tags=testing,tier-io
 // conform: phase=test
 import (
+	Placement,
 	Promise,
 	PromiseOptions,
 	complete,
@@ -11,6 +12,13 @@ import (
 	expect_equal from "@std/test/test.ms",
 	sleep from "@std/time.ms",
 )
+
+type Wide {
+	a Int
+	b Int
+	c Int
+	d Int
+}
 
 fn spin(n Int) Int {
 	var s = 0
@@ -126,5 +134,75 @@ test "wait_first returns a ready input before foreign deferred work" {
 		wait_first([remote, ready])?
 	}
 }
+
+test "spread promises return small and large values and cancel promptly" {
+	var sum = 0
+
+	for k in 0..16 {
+		small := promise(
+			() => ok(k + 1),
+			options: PromiseOptions(placement: Placement.Spread),
+		)
+		wide := promise(
+			() => ok(Wide(a: k, b: k + 1, c: k + 2, d: k + 3)),
+			options: PromiseOptions(placement: Placement.Spread),
+		)
+		sum += small.wait()?
+		got := wide.wait()?
+		expect_equal(got.d, k + 3)?
+	}
+
+	expect_equal(sum, 136)?
+
+	// Immediate cancel / short timeout on Spread promises must never drop the cancel
+	// before MAIL_STARTED arrives.
+	for k in 0..24 {
+		sleeper := promise(
+			() => sleep(30.seconds()).wait(),
+			options: PromiseOptions(
+				placement: Placement.Spread,
+				timeout: 1.milliseconds(),
+			),
+		)
+		if k % 2 == 0 {
+			sleeper.cancel()
+		}
+		outcome := sleeper.wait()
+		expect_equal(outcome.is_error(), true)?
+	}
+}
+
+test "queued promise with timeout completes without stalling" {
+	var total = 0
+
+	for k in 0..20 {
+		p := promise(
+			() => ok(k),
+			options: PromiseOptions(timeout: 5.seconds()),
+		)
+		total += p.wait()?
+	}
+
+	expect_equal(total, 190)?
+}
+
+test "wait_all preserves optional null and non-null values in order" {
+	var list = List[Promise[Int?]]()
+
+	for k in 0..8 {
+		list.append(
+			promise(
+				() => if k % 2 == 0 { ok(null) } else { ok(k * 10) }
+			)
+		)
+	}
+
+	values := wait_all(list)?
+	expect_equal(values.length(), 8)?
+	expect_equal(values[0], null)?
+	expect_equal(values[1], 10)?
+	expect_equal(values[6], null)?
+	expect_equal(values[7], 70)?
+}
 // expect-exit: 0
-// expect-tests: passed=5 failed=0
+// expect-tests: passed=8 failed=0

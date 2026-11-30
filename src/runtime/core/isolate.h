@@ -60,6 +60,8 @@ void ms_isolate_unregister(uint32_t index, void (*discard)(MsMail *mail));
 uint32_t ms_isolate_self(void);
 /* Whether `index` is a live isolate. */
 bool ms_isolate_live(uint32_t index);
+/* Exclusive upper bound on live isolate indices (at most MS_MAX_ISOLATES). */
+uint32_t ms_isolate_bound(void);
 /* Live isolates, and a figure for how busy `index` is (tasks it runs; set with ms_isolate_set_load). */
 uint32_t ms_isolate_count(void);
 uint32_t ms_isolate_load(uint32_t index);
@@ -68,6 +70,11 @@ void ms_isolate_set_load(uint32_t load);
 /* Queues `mail` on `target` and wakes it if it sleeps. False when the target is gone (the caller keeps `mail`). Safe
  * from any thread. */
 MS_NODISCARD bool ms_isolate_post(uint32_t target, MsMail *mail) MS_NONNULL;
+/* Like ms_isolate_post, but wakes `target` only when it has a pending cancel waiting for mail (ms_isolate_want_cancel_add).
+ * Used for advisory messages like MAIL_STARTED so a thief does not wake a sleeping owner on every steal. */
+MS_NODISCARD bool ms_isolate_post_quiet(uint32_t target, MsMail *mail) MS_NONNULL;
+/* Adjusts this isolate's count of remote promises awaiting MAIL_STARTED to deliver a cancel (+1 when setting, -1 when clearing). */
+void ms_isolate_want_cancel_add(int32_t delta);
 /* The mail queued for the calling isolate, oldest first, or NULL. Owner only. */
 MsMail *ms_isolate_take(void);
 /* Whether mail waits (a cheap check for the scheduler's loop). Owner only. */

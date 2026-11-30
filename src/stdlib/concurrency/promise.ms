@@ -365,13 +365,13 @@ fn joined_partly(result Int) Bool => result == 2
 export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 	var pending = promises
 	count := pending.length()
-	var slots List[T!] = []
+	var slots List[Slot[T]?] = []
 	var taken List[Bool] = []
 	var members List[Int] = []
 	set := WaitSet(id: msrt_group_new())
 
 	for at in 0..count {
-		slots.append(error(Error("promise: not finished")))
+		slots.append(null)
 		taken.append(false)
 		members.append(pending[at].id)
 	}
@@ -407,9 +407,9 @@ export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 			return error(first_failure(set.id, pending, taken, head))
 		}
 
-		if not ran_nothing(ran) or pending[head].done() {
+		if not ran_nothing(ran) or (not fresh and pending[head].done()) {
 			value := pending[head].wait()?
-			slots[head] = ok(value)
+			slots[head] = Slot[T](value: value)
 			taken[head] = true
 			head += 1
 		} else if not joined_partly(mode) {
@@ -420,7 +420,7 @@ export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 
 				if at >= 0 and not taken[at] {
 					value := pending[at].wait()?
-					slots[at] = ok(value)
+					slots[at] = Slot[T](value: value)
 					taken[at] = true
 				}
 			}
@@ -431,31 +431,23 @@ export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 			for at in head..count {
 				if not taken[at] and pending[at].done() {
 					value := pending[at].wait()?
-					slots[at] = ok(value)
+					slots[at] = Slot[T](value: value)
 					taken[at] = true
 				}
 			}
 		}
 	}
 
-	var reversed List[T] = []
+	var results List[T] = []
 
 	for at in 0..count {
 		slot := slots.pop()
 		if slot != null {
-			reversed.append(slot?)
+			results.append(slot.value)
 		}
 	}
 
-	var results List[T] = []
-
-	for at in 0..count {
-		value := reversed.pop()
-		if value != null {
-			results.append(value)
-		}
-	}
-
+	results.reverse()
 	return ok(results)
 }
 

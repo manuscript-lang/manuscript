@@ -92,7 +92,7 @@ static inline MS_ALWAYS_INLINE int64_t wait_row(MsPromise id, int64_t timeout_ns
         deadline = asked;
         continue;
       }
-      promise_request_cancel((size_t)after);
+      promise_request_cancel(id);
       return MS_PROMISE_TIMEOUT;
     }
   }
@@ -333,11 +333,6 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
       (void)ms_token_free(token);
       return 0;
     }
-    for (size_t at = 0; at < count; at++) {
-      if (promise_is_foreign(ids[at])) {
-        (void)ms_remote_watch_post(ids[at], token); /* an owner that is gone reads as done below */
-      }
-    }
     uint64_t value = 0;
     uint32_t result = 0;
     (void)ms_token_park_at(token, deadline == NO_TIME ? -1 : deadline, &value, &result);
@@ -502,4 +497,182 @@ bool promise_fd_ready(uint64_t id, uint32_t bits) {
     ms_promise_io_done_int(promise, wanted);
   }
   return true;
+}
+
+/* ---- idle work stealing ---- */
+
+/* This thread's looking state (see ms_isolate_look_begin): on from the first timed rest for queued work until the
+ * thread takes work, runs something of its own, or has seen the queues empty for MS_WORKER_EMPTY_LOOKS looks. */
+typedef struct Look {
+  bool on;
+  uint32_t empty;  /* looks in a row that found every queue empty */
+  int64_t rest_ns; /* the shortest rest before the next look */
+} Look;
+static _Thread_local Look look;
+static _Thread_local uint32_t victim_cursor;
+
+static void look_start(void) {
+  if (!look.on) {
+    look = (Look){.on = true, .rest_ns = MS_WORKER_BEAT_NS};
+    ms_isolate_look_begin();
+  }
+}
+
+static void look_stop(void) {
+  if (look.on) {
+    look.on = false;
+    ms_isolate_look_end();
+  }
+}
+
+static uint32_t scan_bound(uint32_t self) {
+  uint32_t bound = ms_isolate_bound();
+  if (self < MS_MAX_ISOLATES && bound <= self) {
+    bound = self + 1;
+  }
+  return bound;
+}
+
+/* Whether any queue this isolate may take from holds work. */
+static bool queues_hold_work(uint32_t self) {
+  const uint32_t bound = scan_bound(self);
+  for (uint32_t other = 0; other < bound; other++) {
+    if ((other == self || ms_isolate_live(other)) && ms_queue_length(other) != 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* The scheduler is about to block: take the oldest queued work of this isolate (its owner is idle) or of another that
+ * waited out the beat. Otherwise say how long to rest until the oldest entry may be taken, or back off while looking
+ * at empty queues. */
+bool promise_idle_work(int64_t *wait_ns) {
+  const uint32_t self = ms_sched()->isolate;
+  *wait_ns = -1;
+  const size_t own_len = ms_queue_length(self);
+  if (ms_workers_limit() <= 1 && own_len == 0) {
+    return false; /* one thread and nothing queued: no clock, no other queue to look at */
+  }
+  const int64_t now = ms_sched_now();
+  int64_t wait = -1;
+  if (own_len != 0 && ms_workers_own_beat(own_len) == 0) {
+    uint64_t id = 0;
+    void *work = NULL;
+    int64_t oldest = INT64_MAX;
+    if (ms_queue_steal(self, now, 0, &id, &work, &oldest)) {
+      if (promise_run_own((MsPromise)id)) {
+        look_stop();
+        if (queues_hold_work(self)) {
+          ms_workers_nudge_next();
+        }
+        return true;
+      }
+    } else if (oldest != INT64_MAX) {
+      const int64_t left = oldest - now;
+      wait = wait < 0 || left < wait ? left : wait;
+    }
+  }
+  const uint32_t bound = scan_bound(self);
+  const uint32_t start = bound > 0 ? victim_cursor++ % bound : 0;
+  for (uint32_t step = 0; step < bound; step++) {
+    const uint32_t other = (start + step) % bound;
+    const bool own = other == self;
+    const size_t len = ms_queue_length(other);
+    if ((!own && !ms_isolate_live(other)) || len == 0) {
+      continue;
+    }
+    const int64_t beat = own ? ms_workers_own_beat(len) : MS_WORKER_BEAT_NS;
+    uint64_t id = 0;
+    void *work = NULL;
+    int64_t oldest = INT64_MAX;
+    if (ms_queue_steal(other, now, beat, &id, &work, &oldest)) {
+      if (own ? promise_run_own((MsPromise)id) : promise_run_taken((MsPromise)id, work)) {
+        look_stop();
+        const size_t rem = ms_queue_length(other);
+        if (rem > 0 || queues_hold_work(self)) {
+          ms_workers_nudge_next(); /* this isolate is busy now: the rest needs another one looking */
+          if (rem > 1) {
+            ms_workers_nudge_next(); /* burst fan-out: wake a second idle worker */
+          }
+        }
+        return true;
+      }
+      continue;
+    }
+    if (oldest != INT64_MAX) {
+      const int64_t left = oldest + beat - now;
+      wait = wait < 0 || left < wait ? left : wait;
+    }
+  }
+  const bool nudged = ms_isolate_take_nudge();
+  if (wait < 0) {
+    /* Nothing is queued. An isolate woken for work that its waiter ran first keeps looking for a while, so the next
+     * starts of the burst wake nobody. */
+    if (nudged) {
+      look_start();
+    }
+    if (!look.on) {
+      return false;
+    }
+    look.empty++;
+    if (look.empty > MS_WORKER_EMPTY_LOOKS) {
+      look_stop();
+      if (!queues_hold_work(self)) {
+        return false; /* a start from here on finds nobody looking and wakes an isolate */
+      }
+      look_start();
+    }
+    wait = look.rest_ns;
+    look.rest_ns = look.rest_ns * 2 < MS_WORKER_LOOK_MAX_NS ? look.rest_ns * 2 : MS_WORKER_LOOK_MAX_NS;
+  } else {
+    look_start();
+    look.empty = 0;
+    look.rest_ns = MS_WORKER_BEAT_NS;
+  }
+  *wait_ns = wait > 0 ? wait : 0;
+  return false;
+}
+
+/* The scheduler left its idle path with something of its own to run: this isolate is not looking for work. */
+void promise_idle_over(void) { look_stop(); }
+
+/* One thread runs everything: its queued work starts as tasks, oldest first, before the next switch, which is when
+ * a task started at once would first have run. With more threads the queue is left to waiters, the idle turn and
+ * thieves. */
+void promise_start_queued(void) {
+  if (ms_workers_limit() > 1) {
+    return;
+  }
+  const uint32_t self = ms_sched()->isolate;
+  uint64_t id = 0;
+  void *work = NULL;
+  while (ms_queue_steal(self, 0, -1, &id, &work, NULL)) {
+    (void)promise_run_own((MsPromise)id);
+  }
+}
+
+/* Whether work this isolate would take now is waiting (checked once the isolate is marked sleeping). */
+bool promise_work_pending(void) {
+  const uint32_t self = ms_sched()->isolate;
+  if (ms_workers_limit() <= 1) {
+    const size_t len = ms_queue_length(self);
+    return len != 0 && ms_queue_due(self, ms_sched_now(), ms_workers_own_beat(len));
+  }
+  const uint32_t bound = scan_bound(self);
+  int64_t now = 0;
+  for (uint32_t other = 0; other < bound; other++) {
+    const bool own = other == self;
+    const size_t len = ms_queue_length(other);
+    if ((!own && !ms_isolate_live(other)) || len == 0) {
+      continue;
+    }
+    if (now == 0) {
+      now = ms_sched_now();
+    }
+    if (ms_queue_due(other, now, own ? ms_workers_own_beat(len) : MS_WORKER_BEAT_NS)) {
+      return true;
+    }
+  }
+  return false;
 }

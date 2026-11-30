@@ -3,13 +3,16 @@
 
 #include <string.h>
 
-#include "runtime/core/isolate.h"
 #include "base/alloc.h"
+#include "runtime/core/cancel.h"
+#include "runtime/core/isolate.h"
+#include "runtime/core/promise_table.h"
 #include "runtime/core/scheduler.h"
 
 typedef enum AskOp {
   ASK_DONE = 1,
   ASK_OUTCOME,
+  ASK_WATCH_OUTCOME,
   ASK_TAKE,
   ASK_CANCEL,
   ASK_LIMIT,
@@ -118,24 +121,28 @@ MsFaultText ms_remote_fault_report(MsPromise id) {
   return ask.text;
 }
 
-/* Waits by watching: the owner posts a token when the promise finishes, so the wait ends at once on a timeout or a
- * cancel, and a late post finds the token gone. */
+/* Waits by checking outcome and registering a watch token in one mail round trip: `ask.token` is awaited shielded so
+ * the stack Ask stays alive, while `watch` is awaited unshielded so timeouts and cancels end immediately. */
 int64_t ms_remote_wait(MsPromise id, int64_t timeout_ns) {
   const int64_t deadline = timeout_ns >= 0 ? ms_sched_now() + timeout_ns : -1;
   for (;;) {
-    const int64_t code = simple(id, ASK_OUTCOME, 0, MS_PROMISE_CLOSED);
-    if (code >= 0) {
-      return code;
-    }
-    const uint64_t token = ms_token_new(MS_TOKEN_REMOTE);
-    if (token == 0 || !ms_remote_watch_post(id, token)) {
-      (void)ms_token_free(token);
+    const uint64_t watch = ms_token_new(MS_TOKEN_REMOTE);
+    if (watch == 0) {
       return MS_PROMISE_CLOSED;
+    }
+    Ask ask = {.id = id, .op = ASK_WATCH_OUTCOME, .argument = (int64_t)watch, .answer = MS_PROMISE_CLOSED};
+    if (!ask_owner(&ask)) {
+      (void)ms_token_free(watch);
+      return MS_PROMISE_CLOSED;
+    }
+    if (ask.answer >= 0) {
+      (void)ms_token_free(watch);
+      return ask.answer;
     }
     uint64_t value = 0;
     uint32_t result = 0;
-    const MsTokenStatus status = ms_token_park_at(token, deadline, &value, &result);
-    (void)ms_token_free(token);
+    const MsTokenStatus status = ms_token_park_at(watch, deadline, &value, &result);
+    (void)ms_token_free(watch);
     if (status == MS_TOKEN_OK && result == MS_WAIT_CANCELLED) {
       (void)ms_remote_end(id);
       return MS_WAITER_CANCELLED;
@@ -157,6 +164,14 @@ static void answer(Ask *ask) {
   case ASK_OUTCOME:
     ask->answer = ms_promise_outcome(ask->id);
     break;
+  case ASK_WATCH_OUTCOME: {
+    const int64_t code = ms_promise_outcome(ask->id);
+    ask->answer = code;
+    if (code < 0) {
+      ms_promise_watch(ask->id, (uint64_t)ask->argument);
+    }
+    break;
+  }
   case ASK_TAKE:
     ask->answer = ms_promise_take(ask->id, ask->desc, ask->out) ? 1 : 0;
     break;
@@ -193,6 +208,63 @@ static void answer(Ask *ask) {
   }
 }
 
+static bool can_inline_cancel(MsPromise id) {
+  const ptrdiff_t row = promise_row_of(id);
+  if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING) {
+    return true;
+  }
+  const Hot *const hot = &promise_table.hot.ptr[row];
+  const Cold *const cold = &promise_table.cold.ptr[row];
+  return (hot->flags & (FLAG_DEFERRED | FLAG_QUEUED)) == 0 && cold->retry == NULL &&
+         (cold->closure != NULL || (hot->flags & FLAG_REMOTE) != 0);
+}
+
+static bool can_inline_drop(MsPromise id) {
+  const ptrdiff_t row = promise_row_of(id);
+  if (row < 0) {
+    return true;
+  }
+  if (!promise_row_settled((size_t)row)) {
+    return false;
+  }
+  Cold *const cold = &promise_table.cold.ptr[row];
+  if (promise_result_bytes(cold) == NULL || cold->desc == NULL) {
+    return true;
+  }
+  const MsKind kind = (MsKind)cold->desc->kind;
+  return kind <= MS_KIND_BOOL || kind == MS_KIND_POD || kind == MS_KIND_STRING || kind == MS_KIND_BYTES;
+}
+
+/* Operations provably guaranteed not to park, yield, or drop closures/resources run inline during mail drain instead
+ * of spawning a detached task. */
+static bool can_inline_ask(const Ask *ask) {
+  if (promise_is_foreign(ask->id)) {
+    return false;
+  }
+  switch (ask->op) {
+  case ASK_OUTCOME:
+  case ASK_WATCH_OUTCOME:
+  case ASK_TAKE:
+  case ASK_LIMIT:
+  case ASK_REPORT:
+  case ASK_PROBE:
+  case ASK_GROUPED:
+  case ASK_DRAIN:
+    return true;
+  case ASK_CANCEL:
+    return can_inline_cancel(ask->id);
+  case ASK_ON_CANCEL:
+    return !ms_cancel_fired(ask->argument) || can_inline_cancel(ask->id);
+  case ASK_DROP:
+    return can_inline_drop(ask->id);
+  case ASK_DONE:
+  case ASK_END:
+  case ASK_RUN:
+    return false;
+  }
+  return false;
+}
+
 static void serve_entry(void *argument) {
   Ask *const ask = argument;
   const uint64_t token = ask->token;
@@ -203,6 +275,12 @@ static void serve_entry(void *argument) {
 void ms_remote_serve(MsMail *mail) {
   Ask *const ask = mail->p;
   ms_free(mail);
+  if (can_inline_ask(ask)) {
+    const uint64_t token = ask->token;
+    answer(ask);
+    ms_token_post_remote(token, 0);
+    return;
+  }
   MsTaskStatus status = MS_TASK_OK;
   if (ms_task_spawn(serve_entry, ask, MS_SPAWN_DETACHED, 0, &status) == 0) {
     ms_token_post_remote(ask->token, 0); /* no stack: answer with the defaults the asker preset */

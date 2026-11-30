@@ -14,6 +14,7 @@
 #include "base/string.h"
 #include "runtime/std/net_loop.h"
 #include "runtime/std/net_tls.h"
+#include "runtime/sys/spin.h"
 
 typedef enum MsNetKind { MS_NET_CONNECTION, MS_NET_LISTENER, MS_NET_DATAGRAM } MsNetKind;
 
@@ -33,7 +34,7 @@ typedef struct MsNetCore {
   atomic_bool closed;
   atomic_uint generation; /* bumped when an upgrade (TLS) consumes the handles made before it */
   atomic_bool stealable; /* a server lets another thread take this connection's ready idle read (net_conn.c) */
-  atomic_int steal_lock; /* a spin lock over `open_read` */
+  MsSpin steal_lock;     /* a spin lock over `open_read` */
   atomic_uint writing;   /* write operations posted and not yet freed: a write goes straight to the socket only when none is */
   atomic_uint reads_posted; /* read operations posted and not yet freed: a read goes straight to the socket only when none is */
   atomic_uint edge_waiting; /* tasks parked on the poller of their thread for this socket's bytes (net_conn.c) */

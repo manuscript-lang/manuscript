@@ -411,6 +411,10 @@ static void abandon_wait(MsSched *sched) {
 }
 
 bool ms_park_drain_mail(MsSched *sched) {
+  if (sched->draining_mail) {
+    return false;
+  }
+  sched->draining_mail = true;
   MsMail *mail = ms_isolate_take();
   const size_t before = sched->ready_len;
   bool stopped = false;
@@ -432,7 +436,19 @@ bool ms_park_drain_mail(MsSched *sched) {
     }
     mail = next;
   }
+  sched->draining_mail = false;
   return stopped || sched->ready_len != before; /* a stop request is acted on by the idle loop's next turn */
+}
+
+void ms_sched_drain_mail(void) { (void)ms_park_drain_mail(ms_sched()); }
+
+bool ms_sched_can_park(void) {
+  if (ms_isolate_self() == MS_NO_ISOLATE) {
+    return false;
+  }
+  const MsSched *const sched = ms_sched();
+  return sched->current != NULL && sched->current->state == MS_STATE_RUNNING && sched->poll.wait != NULL &&
+         !sched->draining_mail;
 }
 
 static void idle_until_ready(MsSched *sched) {

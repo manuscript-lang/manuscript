@@ -35,8 +35,11 @@ void ms_workers_configure(const MsWorkerEnv *env) {
 
 bool ms_workers_stress(void) { return atomic_load_explicit(&stress_on, memory_order_relaxed); }
 
-int64_t ms_workers_own_beat(void) {
-  return ms_workers_stress() ? MS_WORKER_STRESS_OWN_BEAT_NS : MS_WORKER_OWN_BEAT_NS;
+int64_t ms_workers_own_beat(size_t queued) {
+  if (ms_workers_stress()) {
+    return MS_WORKER_STRESS_OWN_BEAT_NS;
+  }
+  return queued > 1 ? MS_WORKER_BEAT_NS : 0;
 }
 
 void ms_workers_set_limit(uint32_t limit) {
@@ -139,13 +142,14 @@ uint32_t ms_workers_spread_pick(void) {
     start_one_blocking();
   }
   await_started();
+  const uint32_t bound = ms_isolate_bound();
   uint32_t best = MS_NO_ISOLATE;
-  uint32_t best_score = UINT32_MAX;
-  for (uint32_t i = 0; i < MS_MAX_ISOLATES; i++) {
+  uint64_t best_score = UINT64_MAX;
+  for (uint32_t i = 0; i < bound; i++) {
     if (!ms_isolate_live(i)) {
       continue;
     }
-    const uint32_t score = atomic_load(&assigned[i]) * SPREAD_WEIGHT + ms_isolate_load(i);
+    const uint64_t score = (uint64_t)atomic_load(&assigned[i]) * SPREAD_WEIGHT + (uint64_t)ms_isolate_load(i);
     if (score < best_score) {
       best = i;
       best_score = score;
@@ -155,6 +159,12 @@ uint32_t ms_workers_spread_pick(void) {
     atomic_fetch_add(&assigned[best], 1);
   }
   return best;
+}
+
+void ms_workers_spread_release(uint32_t isolate) {
+  if (isolate < MS_MAX_ISOLATES) {
+    atomic_fetch_sub(&assigned[isolate], 1);
+  }
 }
 
 void ms_workers_nudge(void) {
@@ -202,6 +212,9 @@ void ms_workers_shutdown(void) {
   }
   for (uint32_t i = 0; i < count; i++) {
     ms_sys_thread_join(workers[i].thread);
+  }
+  for (uint32_t i = 0; i < MS_MAX_ISOLATES; i++) {
+    atomic_store(&assigned[i], 0);
   }
   atomic_store(&started, 0);
 }

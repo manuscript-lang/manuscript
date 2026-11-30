@@ -30,7 +30,7 @@ typedef struct Queue {
   Entry *items;
   size_t capacity;
   _Atomic uint64_t head; /* the oldest slot in use */
-  _Atomic uint64_t tail; /* one past the newest */
+  alignas(MS_CACHE_LINE) _Atomic uint64_t tail; /* one past the newest; written by owner alone */
 } Queue;
 
 static Queue queues[MS_MAX_ISOLATES];
@@ -126,7 +126,11 @@ MS_ALWAYS_INLINE bool ms_queue_remove(uint32_t isolate, uint64_t id, uint64_t se
                                                  memory_order_relaxed);
 }
 
-bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_ns, uint64_t *id, void **work) {
+bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_ns, uint64_t *id, void **work,
+                    int64_t *oldest_out) {
+  if (oldest_out != NULL) {
+    *oldest_out = INT64_MAX;
+  }
   Queue *const queue = queue_of(isolate);
   if (queue == NULL || ms_queue_length(isolate) == 0) {
     return false; /* a stale read only delays a steal */
@@ -149,6 +153,9 @@ bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_ns, uint64_t 
       *work = oldest->work;
     }
     head = trim(queue, tail); /* the entry is gone either way: taken here, or removed by its owner a moment ago */
+  }
+  if (!taken && oldest_out != NULL && head < tail) {
+    *oldest_out = entry_at(queue, head)->at;
   }
   ms_spin_unlock(&queue->lock);
   return taken;

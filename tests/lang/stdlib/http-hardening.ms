@@ -2,6 +2,11 @@
 // conform: phase=test
 import (
 	Bytes from "@std/bytes.ms",
+	Placement,
+	Promise,
+	PromiseOptions,
+	promise,
+	wait_all from "@std/concurrency/promise.ms",
 	HttpExchange,
 	HttpRequest,
 	HttpResponse,
@@ -10,7 +15,7 @@ import (
 	headers,
 	reply,
 	text from "@std/net/http.ms",
-	Connection, connect, serve from "@std/net/net.ms",
+	Connection, connect, http_client, serve from "@std/net/net.ms",
 	read_file, temporary, write_file from "@std/os/fs.ms",
 	expect_ok from "@std/test/test.ms",
 	sleep from "@std/time.ms",
@@ -215,5 +220,32 @@ test "chunked body rejects bare CR in chunk size line" {
 		return error(Error(f"bare CR in chunk size line answered: {status}"))
 	}
 }
+
+fn churn_clients() Int! {
+	for step in 0..16 {
+		var client = http_client()?
+		client.close()?
+	}
+	return ok(16)
+}
+
+test "concurrent http_client sweeps do not deadlock on one scheduler thread" {
+	var tasks = List[Promise[Int]]()
+	for worker in 0..4 {
+		tasks.append(
+			promise(
+				churn_clients,
+				options: PromiseOptions(
+					placement: Placement.Here,
+					timeout: 5.seconds(),
+				),
+			)
+		)
+	}
+	counts := wait_all(tasks) | expect_ok?
+	if counts.length() != 4 {
+		return error(Error(f"expected 4 client churn tasks, got {counts.length()}"))
+	}
+}
 // expect-exit: 0
-// expect-tests: passed=7 failed=0
+// expect-tests: passed=8 failed=0

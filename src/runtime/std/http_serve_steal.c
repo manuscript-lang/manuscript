@@ -13,6 +13,7 @@
 #include "runtime/core/release.h"
 #include "runtime/core/watch.h"
 #include "runtime/std/http_serve_internal.h"
+#include "runtime/sys/spin.h"
 
 enum { EMPTY_BACKOFF_TICKS = 20 }; /* an empty take waits two milliseconds before the next */
 
@@ -20,7 +21,7 @@ struct MsServeIdle {
   atomic_int refs; /* the worker, the registry and each take in flight */
   MsServeShared *shared;
   uint32_t isolate;
-  atomic_int lock;               /* a spin lock over the fields below */
+  MsSpin lock;                   /* a spin lock over the fields below */
   MsServeWorker *worker;         /* NULL once the worker closed */
   MsServeConn **listed;
   size_t count;
@@ -31,12 +32,9 @@ struct MsServeIdle {
   atomic_uint_fast64_t not_before; /* the watcher's clock before which no take is sent (an empty take backs off) */
 };
 
-static void lock(MsServeIdle *idle) {
-  while (atomic_exchange_explicit(&idle->lock, 1, memory_order_acquire) != 0) {
-  }
-}
+static void lock(MsServeIdle *idle) { ms_spin_lock(&idle->lock); }
 
-static void unlock(MsServeIdle *idle) { atomic_store_explicit(&idle->lock, 0, memory_order_release); }
+static void unlock(MsServeIdle *idle) { ms_spin_unlock(&idle->lock); }
 
 static void idle_release(MsServeIdle *idle) {
   if (atomic_fetch_sub(&idle->refs, 1) != 1) {
@@ -49,18 +47,15 @@ static void idle_release(MsServeIdle *idle) {
 /* ---- the registry: every open list, for the watcher ---- */
 
 static struct {
-  atomic_int lock;
+  MsSpin lock;
   MsServeIdle **all;
   size_t count;
   size_t capacity;
 } registry;
 
-static void registry_lock(void) {
-  while (atomic_exchange_explicit(&registry.lock, 1, memory_order_acquire) != 0) {
-  }
-}
+static void registry_lock(void) { ms_spin_lock(&registry.lock); }
 
-static void registry_unlock(void) { atomic_store_explicit(&registry.lock, 0, memory_order_release); }
+static void registry_unlock(void) { ms_spin_unlock(&registry.lock); }
 
 /* ---- a take: runs as a task on the resting thread ---- */
 
@@ -81,11 +76,14 @@ static void take_entry(void *argument) {
   MsServeIdle *to = take->to;
   ms_free(take);
 
-  Taken *batch = NULL;
+  size_t batch_cap = atomic_load(&from->waiting);
+  if (batch_cap < 16) {
+    batch_cap = 16;
+  }
+  Taken *const batch = ms_alloc(batch_cap * sizeof *batch);
   size_t found = 0;
   lock(from);
-  batch = ms_alloc((from->count > 0 ? from->count : 1) * sizeof *batch);
-  for (size_t i = 0; i < from->count;) {
+  for (size_t i = 0; i < from->count && found < batch_cap;) {
     MsServeConn *conn = from->listed[i];
     MsBytes first = {0};
     if ((conn->h2 && !ms_h2_movable(conn->owner)) || !conn->io.steal_read(conn->io.context, &first)) {
@@ -221,7 +219,6 @@ MsServeIdle *ms_serve_idle_open(MsServeWorker *worker) {
   install();
   MsServeIdle *idle = ms_alloc_zeroed(sizeof *idle);
   atomic_init(&idle->refs, 2); /* the worker's and the registry's */
-  atomic_init(&idle->lock, 0);
   atomic_init(&idle->waiting, 0);
   atomic_init(&idle->taking, false);
   idle->shared = worker->shared;

@@ -355,12 +355,9 @@ static void read_abandon(MsNetOp *op) {
   }
 }
 
-static void steal_lock(MsNetCore *core) {
-  while (atomic_exchange_explicit(&core->steal_lock, 1, memory_order_acquire) != 0) {
-  }
-}
+static void steal_lock(MsNetCore *core) { ms_spin_lock(&core->steal_lock); }
 
-static void steal_unlock(MsNetCore *core) { atomic_store_explicit(&core->steal_lock, 0, memory_order_release); }
+static void steal_unlock(MsNetCore *core) { ms_spin_unlock(&core->steal_lock); }
 
 void ms_net_core_set_stealable(MsNetCore *core, bool stealable) { atomic_store(&core->stealable, stealable); }
 
@@ -376,7 +373,8 @@ bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out) {
   if (!ready) {
     return false;
   }
-  *out = ms_bytes_from_span(ms_span_of(read->data, read->length));
+  *out = (MsBytes){.ptr = read->data, .len = read->length, .cap = read->capacity};
+  read->data = NULL;
   ms_net_op_free(&read->op);
   return true;
 }

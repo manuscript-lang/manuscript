@@ -21,7 +21,6 @@ MsNetCore *ms_net_core_new(MsNetKind kind, bool is_pipe) {
   atomic_init(&core->ends, 1);
   atomic_init(&core->closed, false);
   atomic_init(&core->stealable, false);
-  atomic_init(&core->steal_lock, 0);
   atomic_init(&core->writing, 0);
   atomic_init(&core->reads_posted, 0);
   atomic_init(&core->broken, false);

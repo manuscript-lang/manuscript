@@ -465,9 +465,7 @@ static void adopt(MsServeWorker *worker, const MsWsTransport *stream, bool h2, M
   conn->h2 = h2 || session != NULL;
   conn->session = session;
   conn->resumed = first.len > 0;
-  if (first.len > 0) {
-    __builtin_memcpy(ms_list_extend(&conn->in, 1, first.len), first.ptr, first.len);
-  }
+  conn->in = first;
   conn->next = worker->conns;
   if (conn->next != NULL) {
     conn->next->prev = conn;
@@ -497,7 +495,6 @@ bool ms_serve_worker_resume(MsServeWorker *worker, const MsWsTransport *stream, 
     return false;
   }
   adopt(worker, stream, false, first, session);
-  ms_bytes_free(&first);
   return true;
 }
 
@@ -556,9 +553,10 @@ void ms_serve_worker_close(MsServeWorker *worker) {
   const int64_t deadline = worker->shared->limits.grace_ns < 0
                                ? MS_NO_DEADLINE
                                : ms_sched_deadline_after(worker->shared->limits.grace_ns);
+  const int64_t wait_until = deadline == MS_NO_DEADLINE ? -1 : deadline;
   for (;;) {
     close_idle(worker);
-    if (worker->count == 0 || ms_sched_now() >= deadline || await_connections(worker, deadline) == MS_WAIT_CANCELLED) {
+    if (worker->count == 0 || ms_sched_now() >= deadline || await_connections(worker, wait_until) == MS_WAIT_CANCELLED) {
       break;
     }
   }

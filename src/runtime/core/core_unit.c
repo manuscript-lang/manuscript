@@ -70,8 +70,9 @@ static void test_queue(void) {
   CHECK(second == first + 1 && third == first + 2);
   CHECK(!ms_queue_remove(1, 2, third)); /* the sequence of another entry never matches */
   CHECK(ms_queue_remove(1, 2, second) && !ms_queue_remove(1, 2, second));
-  CHECK(!ms_queue_steal(1, 14, 5, &id, &work)); /* seen 4 ago, the beat is 5 */
-  CHECK(ms_queue_steal(1, 15, 5, &id, &work) && id == 1 && work == &a);
+  int64_t oldest = 0;
+  CHECK(!ms_queue_steal(1, 14, 5, &id, &work, &oldest) && oldest == 10); /* seen 4 ago, the beat is 5 */
+  CHECK(ms_queue_steal(1, 15, 5, &id, &work, &oldest) && id == 1 && work == &a);
   CHECK(!ms_queue_remove(1, 1, first)); /* taken: its sequence is behind the head now */
   CHECK(ms_queue_oldest(1, 30) == 14 && ms_queue_length(1) == 1); /* the third was first seen by the look at 14 */
   uint64_t sequence = 0;
@@ -79,9 +80,9 @@ static void test_queue(void) {
     CHECK(ms_queue_push(1, i, &a, i == 10, &sequence));
   }
   CHECK(ms_queue_remove(1, 59, sequence) && ms_queue_push(1, 59, &a, false, &sequence)); /* found after a grow */
-  CHECK(ms_queue_steal(1, 0, -1, &id, &work) && id == 3); /* any age */
-  CHECK(ms_queue_steal(1, 31, 1000, &id, &work) && id == 10); /* pushed aged: taken at its first look */
-  CHECK(!ms_queue_steal(1, 31, 1000, &id, &work));
+  CHECK(ms_queue_steal(1, 0, -1, &id, &work, NULL) && id == 3); /* any age */
+  CHECK(ms_queue_steal(1, 31, 1000, &id, &work, NULL) && id == 10); /* pushed aged: taken at its first look */
+  CHECK(!ms_queue_steal(1, 31, 1000, &id, &work, &oldest) && oldest == 31);
   ms_queue_release(1, drop);
   CHECK(dropped == 49 && ms_queue_length(1) == 0 && ms_queue_oldest(1, 40) == INT64_MAX);
   /* An owner that pushes and removes with nobody looking: removed entries are counted until the ring fills, then
@@ -91,14 +92,14 @@ static void test_queue(void) {
     CHECK(ms_queue_push(1, i, &a, false, &sequence) && ms_queue_remove(1, i, sequence));
     most = ms_queue_length(1) > most ? ms_queue_length(1) : most;
   }
-  CHECK(most <= 16 && !ms_queue_steal(1, 50, -1, &id, &work) && ms_queue_length(1) == 0);
+  CHECK(most <= 16 && !ms_queue_steal(1, 50, -1, &id, &work, &oldest) && oldest == INT64_MAX && ms_queue_length(1) == 0);
   /* One entry stays while the owner churns behind it: the ring grows once instead of losing it. */
   uint64_t kept = 0;
   CHECK(ms_queue_push(1, 5000, &b, false, &kept));
   for (uint64_t i = 6000; i < 6100; i++) {
     CHECK(ms_queue_push(1, i, &a, false, &sequence) && ms_queue_remove(1, i, sequence));
   }
-  CHECK(ms_queue_steal(1, 60, -1, &id, &work) && id == 5000 && work == &b && !ms_queue_remove(1, 5000, kept));
+  CHECK(ms_queue_steal(1, 60, -1, &id, &work, NULL) && id == 5000 && work == &b && !ms_queue_remove(1, 5000, kept));
   ms_queue_release(1, NULL);
 }
 
@@ -118,7 +119,7 @@ static void test_queue_due(void) {
   CHECK(!ms_queue_due(2, 110, 20)); /* seen 10 ago, the beat is 20: its look has a wait to sleep for */
   CHECK(ms_queue_due(2, 120, 20));
   CHECK(ms_queue_remove(2, 7, sequence) && !ms_queue_due(2, 500, 20));
-  CHECK(!ms_queue_steal(2, 0, -1, &id, &work));
+  CHECK(!ms_queue_steal(2, 0, -1, &id, &work, NULL));
   ms_queue_release(2, NULL);
 }
 
@@ -261,7 +262,7 @@ static void race_thief(void *unused) {
   uint64_t id = 0;
   void *work = NULL;
   while (!atomic_load(&race_done) || ms_queue_length(RACE_ISOLATE) != 0) {
-    if (ms_queue_steal(RACE_ISOLATE, 0, -1, &id, &work)) {
+    if (ms_queue_steal(RACE_ISOLATE, 0, -1, &id, &work, NULL)) {
       atomic_fetch_add(&race_stolen, 1);
       atomic_fetch_add(&race_stolen_sum, id);
       CHECK(work == &race_done);

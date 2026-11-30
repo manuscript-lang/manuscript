@@ -32,6 +32,7 @@ enum {
   FLAG_REMOTE = 256,    /* another isolate took the work: it reports by mail, and the closure is its own */
   FLAG_WANT_CANCEL = 512, /* a cancel arrived before the isolate that took the work said which task runs it */
   FLAG_WATCHED = 1024,    /* another isolate asked to be told when it finishes (the watch table) */
+  FLAG_SPREAD = 2048,     /* accounted in worker.c assigned[runner]; released once in work_ended */
 };
 
 /* The promise events isolates send each other (MsMail words: a = op | status << 8 | failed << 16, b = id). */
@@ -147,7 +148,7 @@ bool promise_run_deferred(MsPromise id, int64_t deadline, bool guarded);
 ptrdiff_t promise_run_row(MsPromise id, size_t row, int64_t deadline);
 /* Moves the result of `row` out, as ms_promise_take does for an id. */
 bool promise_take_row(size_t row, const MsTypeDesc *desc, uint8_t *out);
-void promise_request_cancel(size_t row);
+void promise_request_cancel(MsPromise id);
 uint32_t promise_park_on(MsPromise id, int64_t at_ns);
 void promise_end_started(uint64_t base);
 bool promise_timer_live(uint64_t id, int64_t deadline);
@@ -173,5 +174,11 @@ bool promise_ended_without_value(uint8_t state);
 void promise_post_watches(size_t row);
 void promise_leave_fd(MsPromise id, size_t row);
 void promise_stop(MsPromise id);
+bool promise_run_own(MsPromise id);
+bool promise_run_taken(MsPromise id, MsObj *closure);
+bool promise_idle_work(int64_t *wait_ns);
+void promise_idle_over(void);
+void promise_start_queued(void);
+bool promise_work_pending(void);
 
 #endif

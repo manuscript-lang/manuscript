@@ -25,9 +25,11 @@ MS_NODISCARD bool ms_queue_remove(uint32_t isolate, uint64_t id, uint64_t sequen
  * nobody awake), or an oldest one that has waited out `beat_ns`. Dates nothing. */
 bool ms_queue_due(uint32_t isolate, int64_t now_ns, int64_t beat_ns);
 /* A look at `now_ns`: dates the entries no look has seen, then takes the oldest entry of `isolate` into `*id` and
- * `*work` if it was first seen `beat_ns` ago or earlier. A negative `beat_ns` takes the oldest whatever its age. */
-MS_NODISCARD bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_ns, uint64_t *id, void **work)
-    MS_NONNULL_ARGS(4, 5);
+ * `*work` if it was first seen `beat_ns` ago or earlier. A negative `beat_ns` takes the oldest whatever its age.
+ * When it returns false and `oldest_out` is non-NULL, `*oldest_out` receives the oldest remaining entry's timestamp
+ * (INT64_MAX when none) under the same lock. */
+MS_NODISCARD bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_ns, uint64_t *id, void **work,
+                                 int64_t *oldest_out) MS_NONNULL_ARGS(4, 5);
 /* At least how many entries wait on `isolate`: one the owner removed is counted until the next look passes it. */
 size_t ms_queue_length(uint32_t isolate);
 /* A look at `now_ns`: dates the entries no look has seen and answers when the oldest was first seen (INT64_MAX when
