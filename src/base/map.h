@@ -322,4 +322,7 @@ static inline bool ms_equal_u32_key(const uint32_t *a, const uint32_t *b) { retu
 static inline uint64_t ms_hash_u64_key(const uint64_t *key) { return ms_hash_int(*key); }
 static inline bool ms_equal_u64_key(const uint64_t *a, const uint64_t *b) { return *a == *b; }
 
+/* Installs the unwinding predicate checked after user-defined key hash/equals callbacks. */
+void ms_map_set_unwinding(bool (*unwinding)(void));
+
 #endif
