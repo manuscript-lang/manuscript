@@ -93,4 +93,14 @@ int ms_string_compare(const MsString *a, const MsString *b);
 
 uint64_t ms_string_hash(const MsString *string);
 
+/* Hash of `string`: inline strings already carry their zero-padded bytes in two words, so no byte reload is needed. */
+static inline uint64_t ms_string_hash_inline(const MsString *string) {
+  if (ms_string_is_inline(string)) {
+    const size_t length = (size_t)((string->tagged >> MS_STRING_INLINE_SHIFT) & 15);
+    const uint64_t high = string->tagged & ((UINT64_C(1) << MS_STRING_INLINE_SHIFT) - 1);
+    return ms_hash_short(length, string->low_bits, high);
+  }
+  return ms_hash_span(ms_span_of(string->borrow, (size_t)(string->tagged & MS_STRING_LENGTH_MASK)));
+}
+
 #endif
