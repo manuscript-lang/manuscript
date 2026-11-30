@@ -7,10 +7,10 @@ import (
 	expect_equal,
 	expect_error,
 	expect_fault,
-	expect_none,
+	expect_null,
 	expect_ok,
-	expect_some,
 	expect_true,
+	expect_value,
 	fail,
 	repr from "@std/test/test.ms",
 )
@@ -52,12 +52,12 @@ test "an explicit site wins" {
 }
 
 test "expectations return the original payload" {
-	expect_equal(expect_some("a")?, "a")?
+	expect_equal(expect_value("a")?, "a")?
 	expect_equal(expect_ok(good())?, 3)?
 
 	cause := expect_error(bad())?
 	expect_equal(cause.message, "bad")?
-	expect_none(nothing())?
+	expect_null(nothing())?
 }
 
 test "repr quotes strings and spells out collections" {
@@ -67,9 +67,9 @@ test "repr quotes strings and spells out collections" {
 }
 
 test "catch_fault returns a fault message and none for a normal return" {
-	message := expect_some(catch_fault(() => panic("boom")))?
+	message := expect_value(catch_fault(() => panic("boom")))?
 	expect_equal(message, "boom")?
-	expect_none(catch_fault(() => void))?
+	expect_null(catch_fault(() => void))?
 	expect_equal(expect_fault(() => panic("again"))?, "again")?
 }
 

@@ -4,9 +4,9 @@ import (
 	RegexSpan, compile from "@std/regex.ms",
 	expect_equal,
 	expect_error,
-	expect_none,
+	expect_null,
 	expect_ok,
-	expect_some from "@std/test/test.ms",
+	expect_value from "@std/test/test.ms",
 )
 
 fn pairs(spans List[RegexSpan]) List[List[Int]] {
@@ -70,7 +70,7 @@ test "capture spans distinguish no match absent groups and empty captures" {
 	first := (
 		re.capture_spans("")
 		| expect_ok?
-		| expect_some?
+		| expect_value?
 	)
 	expected List[List[Int]?] := [[0, 0], null, [0, 0]]
 	first | slots | expect_equal(expected)?
@@ -79,7 +79,7 @@ test "capture spans distinguish no match absent groups and empty captures" {
 	(
 		absent.capture_spans("abc", 0)
 		| expect_ok?
-		| expect_none?
+		| expect_null?
 	)
 	re.capture("") | expect_equal(["", "", ""])?
 
@@ -89,7 +89,7 @@ test "capture spans distinguish no match absent groups and empty captures" {
 		plain.capture_spans(
 			"aé",
 			1,
-		) | expect_ok? | expect_some? | slots | expect_equal(plain_expected)?
+		) | expect_ok? | expect_value? | slots | expect_equal(plain_expected)?
 	)
 	(
 		plain.capture_spans("aé", 0) | expect_error? | expect_equal(
@@ -112,10 +112,10 @@ test "capture rows clear absent groups and retain all group indices" {
 	rows[2] | slots | expect_equal(last)?
 
 	bytes := "é🙂é".to_bytes()
-	present := rows[1][2].clone() | expect_some?
+	present := rows[1][2].clone() | expect_value?
 	(
 		bytes.decode_utf8_range(present.start, present.end)
-		| expect_some?
+		| expect_value?
 		| expect_equal("🙂")?
 	)
 }
@@ -137,7 +137,7 @@ test "span budgets cover whole and unmatched capture slots" {
 		re.capture_spans(
 			"ab",
 			3,
-		) | expect_ok? | expect_some? | slots | expect_equal([[0, 1], [0, 1], null])?
+		) | expect_ok? | expect_value? | slots | expect_equal([[0, 1], [0, 1], null])?
 	)
 	(
 		re.capture_spans("ab", 2) | expect_error? | expect_equal(
@@ -225,7 +225,7 @@ test "span methods support bound calls and preserve anchor context" {
 		captures(
 			"za b\na b",
 			null,
-		) | expect_ok? | expect_some? | slots | expect_equal([[3, 4], null, [3, 4]])?
+		) | expect_ok? | expect_value? | slots | expect_equal([[3, 4], null, [3, 4]])?
 	)
 
 	all := re.capture_all_spans
@@ -252,7 +252,7 @@ test "span results remain bounded for dense matches" {
 		re.capture_spans(
 			text,
 			3,
-		) | expect_ok? | expect_some? | slots | expect_equal([[0, 2], [0, 2], null])?
+		) | expect_ok? | expect_value? | slots | expect_equal([[0, 2], [0, 2], null])?
 	)
 }
 // expect-exit: 0

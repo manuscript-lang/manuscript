@@ -13,13 +13,13 @@ them show no half-drawn frame.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import new_screen from "@std/cli/screen.ms"
+import screen from "@std/cli/screen.ms"
 import raw_mode from "@std/cli/terminal.ms"
 
 fn main() Void! {
     raw := raw_mode()?
-    var screen = new_screen()
-    screen.draw(raw, ["> hello", "status: ready"], 0, 7)?
+    var out = screen()
+    out.draw(raw, ["> hello", "status: ready"], 0, 7)?
 }
 ```
 */
@@ -126,7 +126,7 @@ fn var Screen.resize(rows Int) Void {
 // A screen that starts drawing at the current cursor row; the height is the terminal's,
 // or 24 when unknown.
 // ms: effect std.console.read
-export fn new_screen() Screen {
+export fn screen() Screen {
 	size := terminal_size()
 	rows := if size.is_error() { 24 } else { size.get().rows }
 	return Screen(previous: List[String](), cursor_row: 0, height: rows)

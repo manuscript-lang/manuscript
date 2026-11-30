@@ -101,4 +101,4 @@ fn main() Void! {
 }
 ```
 
-In a test check outcomes with `expect_ok(r)?`, `expect_error(r)?` (returns the cause), `expect_some(x)?`, `expect_none(x)?`, `expect_true(r.is_error())?`, `expect_contains(text, part)?` from `@std/test/test.ms`. A `List[String]` error type cannot use `?` inside a test: convert with `.map_error(e => Error(e.join("; ")))` or check `.is_error()`. `r.err()` returns the enum case itself, handy for `expect_equal`. Add context with `wrap_error("read config", cause)` from `@std/core.ms`.
+In a test check outcomes with `expect_ok(r)?`, `expect_error(r)?` (returns the cause), `expect_value(x)?`, `expect_null(x)?`, `expect_true(r.is_error())?`, `expect_contains(text, part)?` from `@std/test/test.ms`. A `List[String]` error type cannot use `?` inside a test: convert with `.map_error(e => Error(e.join("; ")))` or check `.is_error()`. `r.err()` returns the enum case itself, handy for `expect_equal`. Add context with `wrap_error("read config", cause)` from `@std/core.ms`.

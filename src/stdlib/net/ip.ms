@@ -83,6 +83,14 @@ fn Cidr.to_json() JsonValue {
 	return JsonValue.StringValue(self.to_string())
 }
 
+// Reports whether `address` belongs to this CIDR range. The families must match: an
+// address written `::ffff:1.2.3.4` is normalized to IPv4, so an IPv4 range contains it
+// and a range written in `::ffff:` form (which keeps its IPv6 spelling) contains no
+// IPv4 address.
+fn Cidr.contains(address IpAddress) Bool {
+	return msstd_net_contains_ip(self, address).get_or(false)
+}
+
 // DNS record data returned by a typed lookup.
 export type DnsRecord {
 	// The same typed category used by the query.
@@ -98,14 +106,6 @@ export type DnsRecord {
 	weight Int
 	// The service port of an SRV record; 0 for other kinds.
 	port Int
-}
-
-// Reports whether an IP address belongs to a CIDR range. The families must match: an
-// address written `::ffff:1.2.3.4` is normalized to IPv4, so an IPv4 range contains it
-// and a range written in `::ffff:` form (which keeps its IPv6 spelling) contains no
-// IPv4 address.
-export fn contains_ip(cidr Cidr, address IpAddress) Bool! {
-	return msstd_net_contains_ip(cidr, address)
 }
 
 // Validates and canonicalizes an IPv4 or IPv6 CIDR range: host bits are cleared, so

@@ -44,8 +44,40 @@ export type Url {
 
 // Writes the formatted URL as a JSON string; components `format` rejects fault.
 fn Url.to_json() JsonValue {
-	text := format(self).get_or_else(cause => panic(f"Url.to_json: {cause.message}"))
+	text := self.format().get_or_else(cause => panic(f"Url.to_json: {cause.message}"))
 	return JsonValue.StringValue(text.clone())
+}
+
+// Formats URL components as an absolute hierarchical URL. Missing or malformed schemes
+// and hostless relative paths return EINVAL, as do other invalid components.
+fn Url.format() String! {
+	var parts = new_parts()
+	text := go_url(self, parts)
+	if text == null { return invalid_input() }
+
+	// A bare scheme would read as an opaque URL, so an empty hierarchical part keeps
+	// `//` unless the URL was read without one.
+	if parts.host.is_empty() and parts.path.is_empty() and not parts.omit_host {
+		at := parts.scheme.length() + 1
+		return text_of(
+			sub(text, 0, at).concat("//".to_bytes()).concat(
+				sub(text, at, text.length())
+			)
+		)
+	}
+
+	return text_of(text)
+}
+
+// Resolves a relative reference against this base URL.
+fn Url.resolve(reference String) Url! {
+	var built = new_parts()
+	if go_url(self, built) == null { return invalid_input() }
+
+	var parsed = new_parts()
+	if not parse_parts(reference.view_bytes(), parsed) or parsed.has_user { return invalid_data() }
+
+	return components(resolve_reference(built, parsed))
 }
 
 // ---- percent escaping, by the rules of Go's net/url ----
@@ -1149,27 +1181,6 @@ export fn encode_component(text String) String {
 	return out.build().decode_utf8() or ""
 }
 
-// Formats URL components as an absolute hierarchical URL. Missing or malformed schemes
-// and hostless relative paths return EINVAL, as do other invalid components.
-export fn format(value Url) String! {
-	var parts = new_parts()
-	text := go_url(value, parts)
-	if text == null { return invalid_input() }
-
-	// A bare scheme would read as an opaque URL, so an empty hierarchical part keeps
-	// `//` unless the URL was read without one.
-	if parts.host.is_empty() and parts.path.is_empty() and not parts.omit_host {
-		at := parts.scheme.length() + 1
-		return text_of(
-			sub(text, 0, at).concat("//".to_bytes()).concat(
-				sub(text, at, text.length())
-			)
-		)
-	}
-
-	return text_of(text)
-}
-
 // Encodes query entries as a query string.
 export fn format_query(entries List[QueryEntry]) String {
 	var out = BytesBuilder()
@@ -1225,15 +1236,4 @@ export fn parse_query(text String, max_entries Int? = null) List[QueryEntry]! {
 	}
 
 	return ok(entries)
-}
-
-// Resolves a relative reference against a base URL.
-export fn resolve(base Url, reference String) Url! {
-	var built = new_parts()
-	if go_url(base, built) == null { return invalid_input() }
-
-	var parsed = new_parts()
-	if not parse_parts(reference.view_bytes(), parsed) or parsed.has_user { return invalid_data() }
-
-	return components(resolve_reference(built, parsed))
 }

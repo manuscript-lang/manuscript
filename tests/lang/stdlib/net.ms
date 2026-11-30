@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	promise from "@std/concurrency/promise.ms",
 	panic from "@std/core.ms",
-	DnsKind, IpFamily, contains_ip, parse_cidr, parse_ip from "@std/net/ip.ms",
+	DnsKind, IpFamily, parse_cidr, parse_ip from "@std/net/ip.ms",
 	Connection,
 	Datagram,
 	DatagramSocket,
@@ -26,15 +26,8 @@ import (
 test "IP parsing CIDR normalization and containment" {
 	expect_equal((parse_ip("2001:0db8::1")?).to_string(), "2001:db8::1")?
 	expect_equal((parse_cidr("192.0.2.3/24")?).to_string(), "192.0.2.0/24")?
-	expect_false(
-		not (
-			contains_ip(
-				parse_cidr("192.0.2.0/24")?,
-				parse_ip("192.0.2.255")?,
-			)?
-		)
-	)?
-	expect_false((contains_ip(parse_cidr("192.0.2.0/24")?, parse_ip("192.0.3.0")?)?))?
+	expect_true((parse_cidr("192.0.2.0/24")?).contains(parse_ip("192.0.2.255")?))?
+	expect_false((parse_cidr("192.0.2.0/24")?).contains(parse_ip("192.0.3.0")?))?
 	expect_ip_error("999.1.1.1")?
 }
 
@@ -173,7 +166,7 @@ test "typed addresses preserve normalization and reject zones" {
 	expect_false(ip.to_string() != "192.0.2.1" or ip.family() != IpFamily.IPv4)?
 	expect_equal((parse_ip("2001:db8::1")?).family(), IpFamily.IPv6)?
 	expect_ip_error("fe80::1%eth0")?
-	expect_false((contains_ip(parse_cidr("::ffff:192.0.2.0/120")?, ip)?))?
+	expect_false((parse_cidr("::ffff:192.0.2.0/120")?).contains(ip))?
 }
 
 fn expect_ip_error(input String) Void! {

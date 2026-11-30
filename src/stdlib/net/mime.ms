@@ -29,6 +29,16 @@ export type MediaType {
 	params Map[String, String] = Map[String, String]()
 }
 
+// Formats the media type as `essence; name=value`, quoting values that are not simple
+// tokens.
+fn MediaType.to_string() String {
+	var out = self.essence.clone()
+	for entry in self.params.entries() {
+		out += f"; {entry.key}={quote_value(entry.value)}"
+	}
+	return out
+}
+
 // One header field. `name` keeps the sender's spelling; `value` has folding removed.
 export type HeaderField {
 	// Field name as written, without the colon.
@@ -206,16 +216,6 @@ export fn parse_media_type(text String) MediaType! {
 	}
 
 	return ok(MediaType(essence: essence, params: params))
-}
-
-// Formats a media type as `essence; name=value`, quoting values that are not simple
-// tokens.
-export fn format_media_type(media_type MediaType) String {
-	var out = media_type.essence.clone()
-	for entry in media_type.params.entries() {
-		out = f"{out}; {entry.key}={quote_value(entry.value)}"
-	}
-	return out
 }
 
 // Splits on `;` outside double quotes.

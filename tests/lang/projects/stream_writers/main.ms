@@ -3,7 +3,7 @@ import (
 	CsvOptions, csv_writer from "@std/data/csv.ms",
 	json_writer from "@std/data/json.ms",
 	Sink, WriteStream, stdout from "@std/io/io.ms",
-	compile, render_to, to_data from "@std/text/template.ms",
+	compile, to_data from "@std/text/template.ms",
 )
 
 type Point {
@@ -45,7 +45,7 @@ fn run() Void! {
 	page := compile("{{ for p in points }}{{ p.x }}={{ p.label }}\n{{ end }}")?
 	data := to_data({"points": [Point(1, "one"), Point(2, "two")]})?
 	var out = stdout()
-	render_to(page, data, out)?
+	page.render_to(data, out)?
 }
 
 export fn main() Int {

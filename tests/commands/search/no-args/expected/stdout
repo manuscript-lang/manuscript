@@ -2,16 +2,16 @@ Standard modules (prelude needs no import).
 `ms search <module>` lists one, `ms search <module>.<Name>` shows a declaration, `ms search <words>` searches.
 
 prelude      Bool, Clonable, Comparable +26
-bytes        Bytes, BytesBuilder +3
+bytes        Bytes, BytesBuilder +2
 command      Arg, Command, Flag +4
-screen       Screen, new_screen
+screen       Screen, screen
 style        Color, Style, paint +6
 table        Align, Table
 terminal     EraseRegion +11
 bitset       BitSet
 collections  List, ListEntry, Map +11
 deque        Deque
-itertools    Run, accumulate +7
+itertools    Run, accumulate +6
 queue        HeapEntry, PriorityQueue +1
 sorted       SortedEntry, SortedItem +3
 promise      Cancel, Placement, Promise +12
@@ -41,7 +41,7 @@ xml          XmlAttribute, XmlNode +4
 yaml         YamlOptions, YamlValue +3
 bmp          decode_bmp, encode_bmp
 codec        Raster, bad, byte, max_of +5
-image        Chroma, ColorMode, Image +11
+image        Chroma, ColorMode, Image +8
 jpeg         decode_jpeg
 jpeg_encode  jpeg_encode
 jpeg_tables  jpeg_clamp +3
@@ -54,20 +54,20 @@ steps        filter, lines, map, take
 streams      collect, copy, fold +3
 log          LogLevel, Logger +7
 big          BigFloat, BigRat +12
-complex      Complex, PolarParts +3
+complex      Complex, PolarParts +2
 decimal      Decimal, RoundingMode +1
 math         BigInt, BinaryFloatParts +98
 statistics   BinCounts, Regression +12
 fetch        FetchBody, FetchOptions +6
-http         ClientResponse, HttpClient +27
-ip           Cidr, DnsKind, DnsRecord +5
+http         ClientResponse, HttpClient +26
+ip           Cidr, DnsKind, DnsRecord +4
 mail         Address, Message +4
-mime         HeaderField, Headers +12
+mime         HeaderField, Headers +11
 net          Connection, ConnectionInfo +27
 router       Route, RouteParams, Router +4
 sse          SseEvent, SseLimits +1
 tls          CertificateInfo, TlsInfo +3
-url          QueryEntry, Url +7
+url          QueryEntry, Url +5
 websocket    NativeWebSocket +7
 env          arguments +7
 fs           CloneMode, CopyOptions +48
@@ -84,7 +84,7 @@ golden       expect_golden +1
 iotest       check_reader, fail_after +2
 property     Drawn, Gen +17
 test         TestHooks, caller_site +15
-text         parse_bool, quote +3
-template     RenderOptions, Template +7
+text         quote, quote_ascii +2
+template     RenderOptions, Template +6
 time         Date, Deadline, Duration +18
 unicode      is_alphabetic +11

@@ -153,6 +153,18 @@ fn Template.render(data JsonValue, options RenderOptions = RenderOptions()) Stri
 	return ok(run.out.clone())
 }
 
+// Renders this template as `render` does and writes the text to `output`. The caller
+// keeps `output` and closes it. A failed render writes nothing; a failed write returns
+// the stream's error.
+fn Template.render_to(
+	data JsonValue,
+	var output WriteStream[String],
+	options RenderOptions = RenderOptions(),
+) Void! {
+	text := self.render(data, options)?
+	return output.write(text)
+}
+
 type Token {
 	action Bool
 	body String
@@ -215,7 +227,7 @@ export fn to_data[T Data](value T) JsonValue! {
 	return ok(parsed.get())
 }
 
-// Settings for `Template.render` and `render_to`.
+// Settings for `Template.render` and `Template.render_to`.
 export type RenderOptions {
 	// Templates that `include` can name.
 	partials Map[String, Template] = Map[String, Template]()
@@ -226,19 +238,6 @@ export type RenderOptions {
 	max_output Int? = null
 	// Optional maximum partial include depth; `null` imposes no limit.
 	max_depth Int? = 64
-}
-
-// Renders `template` as its `render` method does and writes the text to `output`. The
-// caller keeps `output` and closes it. A failed render writes nothing; a failed write
-// returns the stream's error.
-export fn render_to(
-	template Template,
-	data JsonValue,
-	var output WriteStream[String],
-	options RenderOptions = RenderOptions(),
-) Void! {
-	text := template.render(data, options)?
-	return output.write(text)
 }
 
 fn root_names(data JsonValue) Map[String, JsonValue] {

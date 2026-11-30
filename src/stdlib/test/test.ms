@@ -138,13 +138,13 @@ export fn expect_contains(actual, expected String, site String = caller_site()) 
 }
 
 // Fails on `null`; otherwise returns the payload.
-export fn expect_some[T](move actual T?, site String = caller_site()) T! {
+export fn expect_value[T](move actual T?, site String = caller_site()) T! {
 	if actual != null { return ok(actual) }
 	return error(failure("expected value, got null", site))
 }
 
 // Fails when a value is present; passes on `null`.
-export fn expect_none[T](actual T?, site String = caller_site()) Void! {
+export fn expect_null[T](actual T?, site String = caller_site()) Void! {
 	value := actual
 	if value != null { return error(failure(f"expected null, got {repr(value)}", site)) }
 }

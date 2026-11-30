@@ -6,9 +6,9 @@ import (
 )
 
 /*
-Conversions between text and values: booleans, integers in any base, and quoted literals.
-Scalar classification lives in `@std/unicode.ms`; whole-string operations such as `fields_by`,
-`trim_chars` and `title` are methods on String.
+Conversions between text and quoted literals, plus scalar streaming.
+Scalar classification lives in `@std/unicode.ms`; whole-string operations such as `parse_bool`,
+`fields_by`, `trim_chars` and `title` are methods on String.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
@@ -16,17 +16,6 @@ import quote from "@std/text.ms"
 print(quote("a\tb"))           // a double-quoted literal with the escape written out
 ```
 */
-
-// Parses a boolean after trimming whitespace and ignoring case. `true`, `t`, `1`,
-// `yes` and `on` give true; `false`, `f`, `0`, `no` and `off` give false. Anything
-// else is `null`.
-export fn parse_bool(text String) Bool? {
-	word := text.trim().lower()
-	if word == "true" or word == "t" or word == "1" or word == "yes" or word == "on" { return true }
-	if word == "false" or word == "f" or word == "0" or word == "no" or word == "off" { return false }
-
-	return null
-}
 
 /*
 Quotes text as a double-quoted literal, using the escapes of Manuscript string literals.

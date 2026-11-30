@@ -8,8 +8,7 @@ import (
 	HttpExchange,
 	HttpMethod,
 	HttpServerOptions,
-	headers,
-	upgrade from "@std/net/http.ms",
+	headers from "@std/net/http.ms",
 	RequestOptions,
 	connect,
 	http_client,
@@ -40,8 +39,7 @@ fn echo(var exchange HttpExchange) Void! {
 	if exchange.path() == "/ws" {
 		var socket = (
 			http_result(
-				upgrade(
-					exchange,
+				exchange.upgrade(
 					allowed_origins: [],
 					subprotocols: ["echo"],
 					max_message_bytes: 1024,
@@ -199,7 +197,7 @@ test "WebSocket negotiates a protocol and echoes a text frame" {
 	)
 }
 
-fn upgrade_status(address String, version String, extra String) String! {
+fn upgrade_status(address, version, extra String) String! {
 	var client = connect(address, timeout: 2.seconds()).wait()?
 	key := "dGhlIHNhbXBsZSBub25jZQ=="
 	request := (
@@ -333,8 +331,7 @@ test "HTTP requests reject an empty method" {
 fn silent(var exchange HttpExchange) Void! {
 	var _socket = (
 		http_result(
-			upgrade(
-				exchange,
+			exchange.upgrade(
 				allowed_origins: [],
 				subprotocols: [],
 				max_message_bytes: null,

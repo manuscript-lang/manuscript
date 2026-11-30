@@ -1,7 +1,7 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
-	compile_glob, matches_glob, posix, win32 from "@std/os/path.ms",
+	compile_glob, matches_glob, posix, windows from "@std/os/path.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 )
 
@@ -31,7 +31,7 @@ test "a compiled glob reads groups, classes and long names" {
 }
 
 test "dialects choose the separator and bad input is EINVAL" {
-	expect_true((win32().compile_glob("C:/a/*.ms")?).matches("C:\\a\\b.ms")?)?
+	expect_true((windows().compile_glob("C:/a/*.ms")?).matches("C:\\a\\b.ms")?)?
 	expect_false((posix().compile_glob("a/*.ms")?).matches("a\\b.ms")?)?
 	expect_equal(compile_glob("[").err(), Error("path: invalid input", kind: "EINVAL"))?
 

@@ -5,10 +5,10 @@ import (
 	expect_equal,
 	expect_error,
 	expect_fault,
-	expect_none,
+	expect_null,
 	expect_ok,
-	expect_some,
-	expect_true from "@std/test/test.ms",
+	expect_true,
+	expect_value from "@std/test/test.ms",
 )
 
 test "seeded sample picks distinct items" {
@@ -36,7 +36,7 @@ test "seeded weighted_choice follows the weights" {
 	var rng = seeded(3)
 	for round in 0..50 {
 		expect_equal(
-			expect_some(
+			expect_value(
 				rng.weighted_choice(
 					["a", "b", "c"],
 					[0.0, 1.0, 0.0],
@@ -45,11 +45,11 @@ test "seeded weighted_choice follows the weights" {
 			"b",
 		)?
 	}
-	expect_none(rng.weighted_choice(List[String](), List[Float]()))?
+	expect_null(rng.weighted_choice(List[String](), List[Float]()))?
 
 	var heavy = 0
 	for draw in 0..200 {
-		if expect_some(rng.weighted_choice(["x", "y"], [9.0, 1.0]).clone())? == "x" {
+		if expect_value(rng.weighted_choice(["x", "y"], [9.0, 1.0]).clone())? == "x" {
 			heavy += 1
 		}
 	}
@@ -63,9 +63,9 @@ fn discard[T](value T) Void {
 test "seeded invalid arguments fault" {
 	var rng = seeded(1)
 	_first := expect_fault(() => discard(rng.sample([1], 2)))?
-	expect_none(rng.weighted_choice([1, 2], [1.0]))?
-	expect_none(rng.weighted_choice([1, 2], [0.0, 0.0]))?
-	expect_none(rng.weighted_choice([1, 2], [-1.0, 2.0]))?
+	expect_null(rng.weighted_choice([1, 2], [1.0]))?
+	expect_null(rng.weighted_choice([1, 2], [0.0, 0.0]))?
+	expect_null(rng.weighted_choice([1, 2], [-1.0, 2.0]))?
 }
 
 test "secure sample and weighted_choice" {
@@ -75,14 +75,14 @@ test "secure sample and weighted_choice" {
 
 	_error := expect_error(sample([1], 2))?
 	expect_equal(
-		expect_some(
+		expect_value(
 			expect_ok(weighted_choice(["a", "b"], [0.0, 2.0]).clone())?
 		)?,
 		"b",
 	)?
 
 	_other := expect_error(weighted_choice(["a"], [0.0]))?
-	expect_none(expect_ok(weighted_choice(List[String](), List[Float]()).clone())?)?
+	expect_null(expect_ok(weighted_choice(List[String](), List[Float]()).clone())?)?
 }
 
 test "secure_int covers wide and empty ranges" {

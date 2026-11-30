@@ -9,8 +9,8 @@ import (
 	aes_ctr,
 	constant_time_equal,
 	derive_key,
+	ec_generate,
 	ecdh_shared_secret,
-	ecdsa_generate,
 	ecdsa_sign,
 	ecdsa_verify,
 	open,
@@ -183,15 +183,15 @@ test "AES CTR and CBC round trip" {
 }
 
 test "ECDSA signs and ECDH agrees" {
-	private := ecdsa_generate(Curve.P256)?
+	private := ec_generate(Curve.P256)?
 	public := public_key_der(private)?
 	signature := ecdsa_sign(private, HashAlgorithm.Sha256, "m".to_bytes())?
 	expect_true(ecdsa_verify(public, HashAlgorithm.Sha256, "m".to_bytes(), signature))?
 	expect_false(ecdsa_verify(public, HashAlgorithm.Sha256, "x".to_bytes(), signature))?
 
 	for curve in [Curve.P256, Curve.P384, Curve.X25519] {
-		a := ecdsa_generate(curve)?
-		b := ecdsa_generate(curve)?
+		a := ec_generate(curve)?
+		b := ec_generate(curve)?
 		left := ecdh_shared_secret(a, public_key_der(b)?)?
 		right := ecdh_shared_secret(b, public_key_der(a)?)?
 		expect_equal(left, right)?

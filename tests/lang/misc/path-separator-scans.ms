@@ -1,7 +1,7 @@
 // conform: tags=testing,tier-io
 // conform: phase=test
 import (
-	posix, win32 from "@std/os/path.ms",
+	posix, windows from "@std/os/path.ms",
 	expect_equal from "@std/test/test.ms",
 )
 
@@ -17,7 +17,7 @@ test "path suffix scans preserve Unicode component boundaries" {
 }
 
 test "UNC scans keep root spelling in parse and collapse repeated separators in normalize" {
-	paths := win32()
+	paths := windows()
 	slashes := "/".repeat(8192)
 	root := f"//服务器/{slashes}共享/"
 	spelling := f"{root}a/../文件.txt"
@@ -30,7 +30,7 @@ test "UNC scans keep root spelling in parse and collapse repeated separators in 
 }
 
 test "short path scans keep empty root and incomplete UNC rules" {
-	paths := win32()
+	paths := windows()
 	expect_equal(paths.normalize("//server"), "\\server")?
 	expect_equal(paths.normalize("//server////"), "\\server\\")?
 	expect_equal(paths.normalize("///"), "\\")?

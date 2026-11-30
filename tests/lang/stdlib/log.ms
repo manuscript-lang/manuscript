@@ -79,7 +79,12 @@ test "levels filter methods and function values" {
 		handle_transport(file),
 		LoggerOptions(level: LogLevel.Warn, timestamp: false),
 	)?
-	expect_false((logger.enabled(LogLevel.Info) or not logger.enabled(LogLevel.Warn)))?
+	expect_false(
+		(
+			logger.is_enabled(LogLevel.Info)
+			or not logger.is_enabled(LogLevel.Warn)
+		)
+	)?
 	logger.trace("filtered")?
 	logger.debug("filtered")?
 	logger.info("filtered")?
@@ -98,7 +103,12 @@ test "levels filter methods and function values" {
 	expected := "{\"level\":40,\"msg\":\"warn\"}\n{\"level\":50,\"msg\":\"error\"}\n{\"level\":60,\"msg\":\"fatal\"}\n{\"level\":10,\"msg\":\"trace\"}\n{\"level\":20,\"msg\":\"debug\"}\n{\"level\":30,\"msg\":\"info\"}\n"
 	expect_equal((written(path)?), expected)?
 	logger.set_level(LogLevel.Silent)
-	expect_false((logger.enabled(LogLevel.Fatal) or logger.enabled(LogLevel.Silent)))?
+	expect_false(
+		(
+			logger.is_enabled(LogLevel.Fatal)
+			or logger.is_enabled(LogLevel.Silent)
+		)
+	)?
 
 	before := written(path)?
 	logger.fatal("filtered")?

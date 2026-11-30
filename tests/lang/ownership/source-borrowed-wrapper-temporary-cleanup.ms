@@ -3,7 +3,7 @@
 import (
 	Closeable, panic from "@std/core.ms",
 	append_file, read_file, temporary, write_file from "@std/os/fs.ms",
-	expect_equal, expect_fault, expect_some from "@std/test/test.ms",
+	expect_equal, expect_fault, expect_value from "@std/test/test.ms",
 )
 
 type Resource {
@@ -51,7 +51,7 @@ fn broken(value Resource?) Void {
 
 fn log_text(path String) String! {
 	bytes := read_file(path).wait()?
-	return ok(expect_some(bytes.decode_utf8())?)
+	return ok(expect_value(bytes.decode_utf8())?)
 }
 
 fn retained(path String) Void! {

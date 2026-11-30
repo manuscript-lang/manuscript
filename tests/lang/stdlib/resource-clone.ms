@@ -12,7 +12,7 @@ test "a cloned file handle writes through its own descriptor after the original 
 	temporary := temporary("manuscript-dup-") | expect_ok?
 	path := f"{temporary.path()}/a.txt"
 	var file = open(path, OpenMode.Write, OpenOptions(permissions: 420)) | expect_ok?
-	var copy = file.clone() | expect_ok?
+	var copy = file.duplicate() | expect_ok?
 	file.write("one ")?
 	file.close()?
 	copy.write("two")?

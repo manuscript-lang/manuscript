@@ -47,13 +47,6 @@ export fn accumulate[T Clonable](values List[T], step fn(T, T) T) List[T] {
 	return out
 }
 
-// Repeats the whole list `times` times, in order. A `times` of zero or below gives an
-// empty list. Example: `cycle([1, 2], 3)` is `[1, 2, 1, 2, 1, 2]`.
-export fn cycle[T Clonable](values List[T], times Int) List[T] {
-	count := if values.is_empty() or times < 0 { 0 } else { times }
-	return values.repeated(count)
-}
-
 // Pairs items by position and pads the shorter list with null, so the result is as long
 // as the longer list. Example: `zip_longest([1, 2, 3], ["a"])` pairs `(1, "a")`,
 // `(2, null)` and `(3, null)`.

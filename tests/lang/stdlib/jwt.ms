@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	panic from "@std/core.ms",
 	Curve,
-	ecdsa_generate,
+	ec_generate,
 	public_key,
 	public_key_der,
 	rsa_generate from "@std/crypto/crypto.ms",
@@ -15,8 +15,7 @@ import (
 )
 
 type Profile {
-	sub String
-	name String
+	sub, name String
 	iat Int
 }
 
@@ -382,7 +381,7 @@ test "rs256 signs with a private key and verifies with the public key" {
 }
 
 test "es256 signatures are raw 64 bytes and verify" {
-	private := (ecdsa_generate(Curve.P256) | expect_ok?)
+	private := (ec_generate(Curve.P256) | expect_ok?)
 	public := (public_key_der(private) | expect_ok?)
 	check := JwtCheck(algorithm: JwtAlgorithm.Es256)
 
@@ -402,7 +401,7 @@ test "es256 signatures are raw 64 bytes and verify" {
 	}
 
 	token := (sign_token(session(1), private, JwtAlgorithm.Es256) | expect_ok?)
-	other := (public_key_der((ecdsa_generate(Curve.P256) | expect_ok?)) | expect_ok?)
+	other := (public_key_der((ec_generate(Curve.P256) | expect_ok?)) | expect_ok?)
 	(
 		(failure(verify_token[Session](token, other, check))?) | expect_equal(
 			Error("jwt: bad signature", kind: "EBADMSG")
@@ -591,13 +590,13 @@ test "verify rejects missing and nonstring algorithm names" {
 }
 
 // Sign NumberValue directly so JSON retains every decimal/exponent digit.
-fn dated_token(name String, number String) String! {
+fn dated_token(name, number String) String! {
 	var claims = Map[String, JsonValue]()
 	claims.add(name.clone(), JsonValue.NumberValue(number.clone()))
 	return sign_token(JsonValue.ObjectValue(claims), "secret".to_bytes())
 }
 
-fn expect_date_order(number String, at Int, order Int) Void! {
+fn expect_date_order(number String, at, order Int) Void! {
 	secret := "secret".to_bytes()
 	exp := dated_token("exp", number)?
 	nbf := dated_token("nbf", number)?

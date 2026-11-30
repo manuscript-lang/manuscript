@@ -64,8 +64,6 @@ int64_t msstd_process_subprocess_max_resident(MsObj *handle) {
   return peak;
 }
 
-void msstd_process_subprocess_terminate(MsObj *handle) { ms_child_signal((MsChild *)handle, false); }
-
 int64_t msstd_process_subprocess_pid(MsObj *handle) { return (int64_t)((MsChild *)handle)->pid; }
 
 uint8_t msstd_process_subprocess_signal(MsObj *handle, int64_t signal, MsString *err) {

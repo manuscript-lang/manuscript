@@ -140,7 +140,7 @@ fn Matches.list(name String) List[String] {
 }
 
 // Returns the text, or null for an optional argument or flag that was not supplied.
-fn Matches.string_or_none(name String) String? {
+fn Matches.string_or_null(name String) String? {
 	items := self.values.get(name)
 	if items != null {
 		if not items.is_empty() { return items[0].clone() }
@@ -149,16 +149,16 @@ fn Matches.string_or_none(name String) String? {
 }
 
 // Returns an Int value, or null when absent.
-fn Matches.int_or_none(name String) Int? {
-	text := self.string_or_none(name)
+fn Matches.int_or_null(name String) Int? {
+	text := self.string_or_null(name)
 	if text != null { return text.parse_int() }
 
 	return null
 }
 
 // Returns a Float value, or null when absent.
-fn Matches.float_or_none(name String) Float? {
-	text := self.string_or_none(name)
+fn Matches.float_or_null(name String) Float? {
+	text := self.string_or_null(name)
 	if text != null { return text.parse_float() }
 
 	return null

@@ -9,8 +9,6 @@ import (
 	JpegOptions,
 	Rgba,
 	decode_image,
-	encode_image,
-	encode_jpeg,
 	new_image from "@std/image/image.ms",
 	decode_ppm from "@std/image/ppm.ms",
 	expect_equal, fail from "@std/test/test.ms",
@@ -23,7 +21,7 @@ test "ppm round trip" {
 	var img = new_image(3, 2, ColorMode.Rgb).get()
 	img.set_pixel(1, 1, Rgba(10, 20, 30))
 
-	data := encode_image(img, ImageFormat.Ppm).get()
+	data := img.encode(ImageFormat.Ppm).get()
 	back := decode_image(data).get()
 	expect_equal(back.width, 3)?
 	expect_equal(back.pixels.length(), 18)?
@@ -34,7 +32,7 @@ test "bmp round trip" {
 	var img = new_image(5, 3, ColorMode.Rgba).get()
 	img.set_pixel(4, 2, Rgba(1, 2, 3, 200))
 
-	back := decode_image(encode_image(img, ImageFormat.Bmp).get()).get()
+	back := decode_image(img.encode(ImageFormat.Bmp).get()).get()
 	expect_equal(
 		(back.pixel(4, 2) or panic("called Optional.get() on null")).alpha,
 		200,
@@ -45,7 +43,7 @@ test "bmp round trip" {
 	)?
 }
 
-fn expect_pixel(hex String, red Int, green Int, blue Int) Void! {
+fn expect_pixel(hex String, red, green, blue Int) Void! {
 	px := (
 		decode_image(hex_decode(hex, null).get()).get().pixel(0, 0)
 		or panic("called Optional.get() on null")
@@ -70,7 +68,7 @@ test "bmp alpha survives with explicit masks" {
 	img.set_pixel(1, 0, Rgba(10, 20, 30, 1))
 	img.set_pixel(2, 0, Rgba(10, 20, 30, 128))
 
-	data := encode_image(img, ImageFormat.Bmp).get()
+	data := img.encode(ImageFormat.Bmp).get()
 
 	// BITMAPV4HEADER, BI_BITFIELDS, pixels at 122.
 	expect_equal(data.get(14).to_int(), 108)?
@@ -144,7 +142,7 @@ test "bmp fully transparent image stays transparent" {
 	var img = new_image(1, 1, ColorMode.Rgba).get()
 	img.set_pixel(0, 0, Rgba(1, 2, 3, 0))
 
-	back := decode_image(encode_image(img, ImageFormat.Bmp).get()).get()
+	back := decode_image(img.encode(ImageFormat.Bmp).get()).get()
 	expect_equal((back.pixel(0, 0) or panic("called Optional.get() on null")).alpha, 0)?
 }
 
@@ -152,7 +150,7 @@ test "bmp 24-bit rgb is unchanged" {
 	var img = new_image(3, 2, ColorMode.Rgb).get()
 	img.set_pixel(2, 1, Rgba(9, 8, 7))
 
-	data := encode_image(img, ImageFormat.Bmp).get()
+	data := img.encode(ImageFormat.Bmp).get()
 	expect_equal(data.get(14).to_int(), 40)?
 	expect_equal(
 		(
@@ -174,7 +172,7 @@ test "bmp legacy 32-bit with zero fourth bytes is opaque" {
 }
 
 test "truncated rejected" {
-	data := encode_image(new_image(4, 4, ColorMode.Rgb).get(), ImageFormat.Ppm).get()
+	data := new_image(4, 4, ColorMode.Rgb).get().encode(ImageFormat.Ppm).get()
 	cut := data.slice(0, data.length() - 1).get()
 	expect_equal(decode_image(cut).is_ok(), false)?
 
@@ -213,7 +211,7 @@ test "png encode decodes back" {
 		}
 	}
 
-	back := decode_image(encode_image(img, ImageFormat.Png).get()).get()
+	back := decode_image(img.encode(ImageFormat.Png).get()).get()
 	expect_equal(back.pixels, img.pixels)?
 }
 
@@ -246,13 +244,12 @@ test "jpeg encode round trips close to the source" {
 
 	for chroma in [Chroma.Full, Chroma.Quarter] {
 		for interval in [0, 3] {
-			data := encode_jpeg(
-				img,
+			data := img.encode_jpeg(
 				JpegOptions(
 					quality: 95,
 					chroma: chroma,
 					restart_interval: interval,
-				),
+				)
 			).get()
 			back := decode_image(data).get()
 			expect_equal(back.width, 37)?
@@ -276,9 +273,9 @@ test "jpeg gray round trip and alpha rejection" {
 		img.set_pixel(i, i, Rgba(250, 250, 250))
 	}
 
-	back := decode_image(encode_jpeg(img, JpegOptions(quality: 100)).get()).get()
+	back := decode_image(img.encode_jpeg(JpegOptions(quality: 100)).get()).get()
 	expect_equal(back.channel_count(), 1)?
-	expect_equal(encode_jpeg(new_image(2, 2, ColorMode.Rgba).get()).is_ok(), false)?
+	expect_equal(new_image(2, 2, ColorMode.Rgba).get().encode_jpeg().is_ok(), false)?
 }
 // expect-exit: 0
 // expect-tests: passed=14 failed=0

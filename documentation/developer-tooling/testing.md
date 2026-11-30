@@ -74,7 +74,7 @@ For each standalone test example below, replace the contents of `test.ms` and ru
 ```manuscript
 import (
     parse from "@std/data/json.ms",
-    expect_equal, expect_error, expect_ok, expect_some from "@std/test/test.ms",
+    expect_equal, expect_error, expect_ok, expect_value from "@std/test/test.ms",
 )
 
 test "typed JSON and Optional payloads" {
@@ -83,7 +83,7 @@ test "typed JSON and Optional payloads" {
 
     cause := expect_error(parse[Int]("true"))?
     expect_equal(cause.kind, "EBADMSG")?
-    expect_some([number].first())? | expect_equal(3)?
+    expect_value([number].first())? | expect_equal(3)?
 }
 ```
 
@@ -177,7 +177,7 @@ ms test ms.toml --fuzz 30s           # keep generating fresh cases for 30s per p
 
 All assertions return `Result`, so use `?`:
 
-- `expect_some`, `expect_ok`, `expect_error` yield the checked payload.
+- `expect_value`, `expect_ok`, `expect_error` yield the checked payload.
 - `expect_fault(operation)` checks programming faults.
 - `fail(message)?` fails explicitly; `skip(reason)?` skips the test.
 - Write each independently reported case as its own `test` block.

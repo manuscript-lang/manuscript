@@ -1,7 +1,7 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
-	Screen, new_screen from "@std/cli/screen.ms",
+	Screen, screen from "@std/cli/screen.ms",
 	expect_equal from "@std/test/test.ms",
 )
 
@@ -9,14 +9,14 @@ esc := "\u{1b}"
 begin := f"{esc}[?2026h"
 end := f"{esc}[?2026l"
 
-fn screen(height Int) Screen {
-	var s = new_screen()
+fn sized_screen(height Int) Screen {
+	var s = screen()
 	s.resize(height)
 	return s
 }
 
 test "the first draw writes every row and parks the cursor" {
-	var s = screen(24)
+	var s = sized_screen(24)
 	out := s.render(["> hi", "status"], 0, 4)
 	expect_equal(
 		out,
@@ -25,7 +25,7 @@ test "the first draw writes every row and parks the cursor" {
 }
 
 test "an unchanged frame rewrites only the cursor" {
-	var s = screen(24)
+	var s = sized_screen(24)
 	rows := ["one", "two", "three"]
 	void s.render(rows.clone(), 2, 0)
 
@@ -34,7 +34,7 @@ test "an unchanged frame rewrites only the cursor" {
 }
 
 test "an unchanged frame keeps the last row when the cursor sits on it" {
-	var s = screen(24)
+	var s = sized_screen(24)
 	rows := ["one", "two", "three"]
 	void s.render(rows.clone(), 2, 0)
 
@@ -43,7 +43,7 @@ test "an unchanged frame keeps the last row when the cursor sits on it" {
 }
 
 test "a changed row rewrites from that row down" {
-	var s = screen(24)
+	var s = sized_screen(24)
 	void s.render(["one", "two", "three"], 2, 0)
 
 	out := s.render(["one", "TWO", "three"], 2, 0)
@@ -51,7 +51,7 @@ test "a changed row rewrites from that row down" {
 }
 
 test "new rows are added below the last one" {
-	var s = screen(24)
+	var s = sized_screen(24)
 	void s.render(["one"], 0, 0)
 
 	out := s.render(["one", "two"], 1, 0)
@@ -59,7 +59,7 @@ test "new rows are added below the last one" {
 }
 
 test "a changed row above the viewport clears the screen and scrollback" {
-	var s = screen(2)
+	var s = sized_screen(2)
 	void s.render(["a", "b", "c", "d"], 3, 0)
 
 	out := s.render(["A", "b", "c", "d"], 3, 0)
@@ -67,7 +67,7 @@ test "a changed row above the viewport clears the screen and scrollback" {
 }
 
 test "reset forgets the previous frame" {
-	var s = screen(24)
+	var s = sized_screen(24)
 	void s.render(["one", "two"], 1, 0)
 	s.reset()
 

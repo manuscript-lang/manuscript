@@ -5,7 +5,6 @@ import (
 	encode_multipart,
 	extension_for_media_type,
 	form_part,
-	format_media_type,
 	media_type_for_extension,
 	multipart_boundary,
 	parse_headers,
@@ -20,7 +19,7 @@ test "media types parse and format" {
 	expect_equal(media.params.get_or("charset", ""), "utf-8")?
 	expect_equal(media.params.get_or("q", ""), "a\"b")?
 	expect_equal(
-		format_media_type(parse_media_type("text/plain; charset=utf-8").get()),
+		parse_media_type("text/plain; charset=utf-8").get().to_string(),
 		"text/plain; charset=utf-8",
 	)?
 	expect_true(parse_media_type("text").is_error())?
@@ -126,7 +125,7 @@ test "line breaks in field and file names cannot inject header lines" {
 	expect_equal(parts[0].name, "a%0D%0AContent-Type: text/html")?
 	expect_equal(parts[0].data, "x".to_bytes())?
 	expect_equal(
-		format_media_type(MediaType(essence: "a/b", params: {"k": "v\nX: y"})),
+		MediaType(essence: "a/b", params: {"k": "v\nX: y"}).to_string(),
 		"a/b; k=\"v%0AX: y\"",
 	)?
 }

@@ -2,7 +2,7 @@
 // conform: phase=test
 import (
 	panic from "@std/core.ms",
-	expect_equal, expect_none from "@std/test/test.ms",
+	expect_equal, expect_null from "@std/test/test.ms",
 )
 
 type Reading {
@@ -52,7 +52,7 @@ test "optional sized arithmetic keeps payload values" {
 
 	values List[Int8?] := [1 + 2, null]
 	expect_equal((values[0] or panic("called Optional.get() on null")).to_int(), 3)?
-	expect_none(values[1])?
+	expect_null(values[1])?
 
 	sample := Sample.Value(0.25 + 0.5)
 

@@ -4,12 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	crc32 from "@std/data/checksum.ms",
 	hex_decode from "@std/data/encoding.ms",
-	ColorMode,
-	ImageFormat,
-	Rgba,
-	decode_image,
-	encode_image,
-	new_image from "@std/image/image.ms",
+	ColorMode, ImageFormat, Rgba, decode_image, new_image from "@std/image/image.ms",
 	expect_equal, fail from "@std/test/test.ms",
 
 	jpeg_vectors from "./support/image-jpeg-vectors.ms",
@@ -111,7 +106,7 @@ fn fix_png_crcs(data Bytes) Bytes {
 	return Bytes(values)
 }
 
-fn min_int(a Int, b Int) Int {
+fn min_int(a, b Int) Int {
 	return if a < b { a } else { b }
 }
 
@@ -126,19 +121,9 @@ fn seeds() List[Bytes] {
 
 	var img = new_image(5, 4, ColorMode.Rgba).get()
 	img.set_pixel(1, 1, Rgba(9, 8, 7, 6))
-	out.append(encode_image(img, ImageFormat.Bmp).get())
-	out.append(
-		encode_image(
-			new_image(5, 4, ColorMode.Rgb).get(),
-			ImageFormat.Ppm,
-		).get()
-	)
-	out.append(
-		encode_image(
-			new_image(3, 3, ColorMode.Gray).get(),
-			ImageFormat.Ppm,
-		).get()
-	)
+	out.append(img.encode(ImageFormat.Bmp).get())
+	out.append(new_image(5, 4, ColorMode.Rgb).get().encode(ImageFormat.Ppm).get())
+	out.append(new_image(3, 3, ColorMode.Gray).get().encode(ImageFormat.Ppm).get())
 	return out
 }
 

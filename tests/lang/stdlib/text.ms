@@ -4,12 +4,12 @@ import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 	expect_equal, expect_error, expect_ok from "@std/test/test.ms",
-	parse_bool, quote, quote_ascii, unquote from "@std/text.ms",
+	quote, quote_ascii, unquote from "@std/text.ms",
 )
 
 test "text conversions and quoting" {
-	parse_bool("YES") | expect_equal(true)?
-	parse_bool("x") | expect_equal(null)?
+	"YES".parse_bool() | expect_equal(true)?
+	"x".parse_bool() | expect_equal(null)?
 	quote("a\"b\n") | expect_equal("\"a\\\"b\\n\"")?
 	quote_ascii("é🙂") | expect_equal("\"\\u{e9}\\u{1f642}\"")?
 	(

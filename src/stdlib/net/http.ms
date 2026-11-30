@@ -744,14 +744,3 @@ fn serve_buffered(
 	)
 	return reply(exchange, handler(request))
 }
-
-// Switches the exchange's connection to a WebSocket; the rules of
-// `HttpExchange.upgrade` apply.
-export fn upgrade(
-	var exchange HttpExchange,
-	allowed_origins,
-	subprotocols List[String] = [],
-	max_message_bytes Int? = null,
-) WebSocket! {
-	return exchange.upgrade(allowed_origins, subprotocols, max_message_bytes)
-}

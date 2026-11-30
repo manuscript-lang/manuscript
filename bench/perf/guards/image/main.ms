@@ -1,12 +1,5 @@
 // Guard: JPEG and PNG encode and decode stay linear in the pixel count (#4197).
-import (
-	ColorMode,
-	ImageFormat,
-	decode_image,
-	encode_image,
-	encode_jpeg,
-	new_image
-) from "@std/image/image.ms"
+import ColorMode, ImageFormat, decode_image, new_image from "@std/image/image.ms"
 
 fn main() Void! {
 	w := 128
@@ -22,8 +15,8 @@ fn main() Void! {
 		}
 	}
 
-	png := encode_image(img, ImageFormat.Png)?
-	jpg := encode_jpeg(img)?
+	png := img.encode(ImageFormat.Png)?
+	jpg := img.encode_jpeg()?
 	print(
 		f"{png.length()} {jpg.length()} {(decode_image(png)?).width} {(decode_image(jpg)?).width}"
 	)

@@ -209,8 +209,9 @@ export fn aes_cbc_decrypt(key, iv, ciphertext Bytes) Bytes! {
 	return msstd_crypto_aes_cbc_decrypt(key, iv, ciphertext)
 }
 
-// Generates a private key on `curve` and returns it as PKCS#8 DER bytes.
-export fn ecdsa_generate(curve Curve) Bytes! {
+// Generates an elliptic-curve private key on `curve` (usable for ECDSA and ECDH) and
+// returns it as PKCS#8 DER bytes.
+export fn ec_generate(curve Curve) Bytes! {
 	return msstd_crypto_ecdsa_generate(curve)
 }
 

@@ -27,7 +27,7 @@ test "levels filter, fields nest under data, and bound fields merge" {
 		file_transport(path)?,
 		LoggerOptions(level: LogLevel.Warn, timestamp: false),
 	)?
-	expect_equal(logger.enabled(LogLevel.Info), false)?
+	expect_equal(logger.is_enabled(LogLevel.Info), false)?
 	logger.info("filtered")?
 	logger.warn("warn")?
 	logger.error("n", 7)?

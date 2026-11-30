@@ -4,11 +4,9 @@ import (
 	Url,
 	decode_component,
 	encode_component,
-	format,
 	format_query,
 	parse,
-	parse_query,
-	resolve from "@std/net/url.ms",
+	parse_query from "@std/net/url.ms",
 	fail from "@std/test/test.ms",
 
 	files from "@oracle",
@@ -54,7 +52,7 @@ fn formatted(input String) String {
 	outcome := parse(input)
 	if outcome.is_error() { return fault(outcome.err()) }
 
-	rendered := format(outcome.get_or(Url("", "", "", "", null, null)))
+	rendered := outcome.get_or(Url("", "", "", "", null, null)).format()
 	if rendered.is_error() { return fault(rendered.err()) }
 
 	return f"ok {hex(rendered.get_or(""))}"
@@ -64,7 +62,7 @@ fn resolved(base, reference String) String {
 	outcome := parse(base)
 	if outcome.is_error() { return fault(outcome.err()) }
 
-	joined := resolve(outcome.get_or(Url("", "", "", "", null, null)), reference)
+	joined := outcome.get_or(Url("", "", "", "", null, null)).resolve(reference)
 	if joined.is_error() { return fault(joined.err()) }
 
 	return url_text(joined.get_or(Url("", "", "", "", null, null)))
