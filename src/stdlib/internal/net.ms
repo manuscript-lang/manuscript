@@ -14,6 +14,7 @@ export extern type NativeDatagramSocket
 
 export extern type NativeListener
 
+// ms: clonable
 export extern type NativeNetwork
 
 export extern type NativeWebSocket
