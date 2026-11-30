@@ -2,6 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	from_scalars from "@std/string.ms",
 
+	msrt_bytes_read_word from "@std/internal/bytes.ms",
 	msstd_encoding_base64_decode,
 	msstd_encoding_base64_decode_unpadded,
 	msstd_encoding_base64_encode from "@std/internal/encoding.ms",
@@ -611,9 +612,31 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) St
 	return ok(text_of(scalars))
 }
 
+// Checks eight bytes at a time for any high bit (0x80..0xFF).
+fn is_ascii_bytes(data Bytes) Bool {
+	n := data.length()
+	var i = 0
+
+	while i + 8 <= n {
+		word := msrt_bytes_read_word(data, i, 8, true).get_or(0)
+		if msrt_bits_bit_and(word, -9187201950435737472) != 0 { return false }
+
+		i += 8
+	}
+
+	while i < n {
+		if data.get(i) > 127 { return false }
+
+		i += 1
+	}
+
+	return true
+}
+
 // Encodes text as ISO-8859-1, one byte per scalar. A scalar above U+00FF returns
 // `EBADMSG`.
 export fn latin1_encode(text String) Bytes! {
+	if is_ascii_bytes(text.view_bytes()) { return ok(text.to_bytes()) }
 	return narrow(text, 255)
 }
 
@@ -631,6 +654,8 @@ fn narrow(text String, maximum Int) Bytes! {
 
 // Decodes ISO-8859-1 bytes, mapping every byte to the scalar of the same value.
 export fn latin1_decode(data Bytes) String {
+	if is_ascii_bytes(data) { return data.decode_utf8() or "" }
+
 	var out = BytesBuilder()
 
 	for i in 0..data.length() {
@@ -649,14 +674,13 @@ export fn latin1_decode(data Bytes) String {
 
 // Encodes text as 7-bit ASCII. A scalar above U+007F returns `EBADMSG`.
 export fn ascii_encode(text String) Bytes! {
-	return narrow(text, 127)
+	if not is_ascii_bytes(text.view_bytes()) { return error(encoding_invalid_data()) }
+	return ok(text.to_bytes())
 }
 
 // Decodes 7-bit ASCII bytes. A byte above 0x7F returns `EBADMSG`.
 export fn ascii_decode(data Bytes) String! {
-	for i in 0..data.length() {
-		if data.get(i) > 127 { return error(encoding_invalid_data()) }
-	}
+	if not is_ascii_bytes(data) { return error(encoding_invalid_data()) }
 	return ok(data.decode_utf8() or "")
 }
 
