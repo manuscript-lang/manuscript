@@ -2,7 +2,10 @@
 #include "compiler/own/escapes.h"
 
 #include "base/map.h"
+#include "compiler/check/methods.h"
+#include "compiler/natives/native_sigs.h"
 #include "compiler/own/bind.h"
+#include "compiler/own/expr_text.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
 
@@ -552,6 +555,59 @@ void ms_own_escapes(MsCheckProgram *program) {
     }
     if (!pass.changed) {
       break;
+    }
+  }
+  for (size_t module = 0; module < count; module++) {
+    const Module *state = &pass.modules[module];
+    const MsFacts *facts = &program->modules.ptr[module].facts;
+    if (state->ok == NULL) {
+      continue;
+    }
+    for (size_t at = 0; at < scans[module].lambdas.len; at++) {
+      const MsExpr *expr = scans[module].lambdas.ptr[at];
+      if (expr->kind != MS_E_MEMBER) {
+        continue;
+      }
+      const MsNode binding = bound_binding(&scans[module], expr);
+      const Tie *tie = tie_of(state, expr->id);
+      const bool escapes = tie != NULL ? result_escapes(state, facts, &scans[module], tie->call) || captures_loop_local(facts, &scans[module], expr)
+                                       : !state->ok[expr->id] && (binding == MS_NO_NODE || state->bad[binding]);
+      if (!escapes) {
+        continue;
+      }
+      const MsRef *ref = ms_facts_ref(facts, expr->id);
+      bool mutates = false;
+      if (ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE)) {
+        const MsMethodEntry *entry = ms_check_method_at(program, ref->decl.module, ref->decl.node);
+        if (entry != NULL) {
+          mutates = entry->source->mutating;
+        } else {
+          const MsTy rty = ms_facts_type(facts, expr->u.member.left->id);
+          const char *tn = rty == MS_TY_NONE ? NULL : ms_builtin_name(ms_ty_builtin(&program->types, rty));
+          const MsNativeSig *sig = tn == NULL ? NULL
+                                              : ms_native_sig_find_method(ms_span_of_text(tn), ms_names_span(program->names, expr->u.member.name));
+          mutates = sig != NULL && (sig->keeps || (sig->count > 0 && (sig->kinds[0] == NS_VEC_MUT || sig->kinds[0] == NS_STR_MUT ||
+                                                                      sig->kinds[0] == NS_MAP_MUT || sig->kinds[0] == NS_ADDR_MUT)));
+        }
+      } else if (ref != NULL && ref->kind == MS_REF_OPERATION && ref->decl.module < program->modules.len) {
+        const MsModule *tree = program->modules.ptr[ref->decl.module].tree;
+        for (uint32_t i = 0; i < tree->ndecls; i++) {
+          if (tree->decls[i]->kind == MS_D_INTERFACE && tree->decls[i]->id == ref->decl.node && ref->index < tree->decls[i]->u.iface.methods.len) {
+            mutates = tree->decls[i]->u.iface.methods.ptr[ref->index]->mutating;
+            break;
+          }
+        }
+      }
+      if (!mutates) {
+        continue;
+      }
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "this method value changes `");
+      ms_own_expr_text(&text, program->names, expr->u.member.left);
+      ms_strbuild_append_text(&text, "`, so it cannot be returned, stored or passed to a moving parameter; keep it local, or write a closure that returns a new value instead of changing `");
+      ms_own_expr_text(&text, program->names, expr->u.member.left);
+      ms_strbuild_append_text(&text, "`");
+      ms_check_report(program, (uint32_t)module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
     }
   }
   for (size_t module = 0; module < count; module++) {
