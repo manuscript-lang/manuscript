@@ -15,8 +15,6 @@ After the split, Release `ms test` time follows the LLVM input size, not the thr
 
 Module size: 64 KiB of function text per module (`UNIT_BYTES`), measured on 4 cores: `ms build` of `bench/perf/suite/jsonrt` Release 0.36 s to 0.22 s (Rust 0.25 s), Debug 0.28 s to 0.175 s; 32 KiB gained nothing more, and 256 KiB left such programs as one module.
 
-## One function is one thread: inlining caps caller size
+## One huge function still compiles on one thread
 
-Modules split functions across threads, but one function still compiles on one thread, and register allocation in both back ends is superlinear in its size. The inliner stops growing a caller at `OPT_INLINE_CALLER_MAX` (20,000 MIR instructions, `src/compiler/opt/opt_inline.h`). Before the cap, the 122k-line generated project's `main` took in its 1,000 once-called callees (57k instructions after cleanup) and Cranelift spent about 6 of the Debug build's 10 s on it alone. The cap changes no optimized MIR among the perf suite's programs; it binds only on `main`-like functions (the `copy_report` tool's 50k-instruction `main`, a few HTTP fixtures' `run`).
-
-Rejected: not inlining calls that run once per program (entry, and functions only it calls, outside loops). Same compile win, but inlining a once-run call also carries facts into the callee: `suite/hashing`'s `crc32` lost the table length and ran +2.4% instructions.
+Modules split functions across threads, but one function compiles on one thread, and register allocation is superlinear in its size. When a 1,000-call `main` absorbs its once-called callees (the generated 122k-line project), one Cranelift worker spends about 6 of the Debug build's 10 s on it alone. Two fixes were tried and rejected (owner decision, 2026-11-30): a fixed cap on caller size (#7437, reverted: a threshold tuned on one generated program that changed almost no real program), and not inlining calls that run once per program (inlining a once-run call carries facts into the callee: `suite/hashing`'s `crc32` lost the table length, +2.4% instructions). A fix must make the backend's cost scale with function size or split one function's work, not bound it with a number.
