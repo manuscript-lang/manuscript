@@ -384,15 +384,14 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   }
   match.kind = mir_ty_data(fn->cx->module, match.ty)->kind;
   const MsExpr *subject = expr->u.match.scrutinee;
-  /* An owning local read for the last time gives its payloads to the arms: what an arm hands on moves, it is not a copy. */
-  const MsRef *subject_ref = subject->kind == MS_E_NAME ? ms_facts_ref(fn->facts, subject->id) : NULL;
-  const bool last_owner = subject_ref != NULL && subject_ref->kind == MS_REF_LOCAL && subject_ref->local < fn->nvars &&
-                          fn->local_owns != NULL && fn->local_owns[subject_ref->local] == 1 && fn->facts->last != NULL &&
-                          fn->facts->last[subject->id] != 0;
-  match.consumed = ((subject->kind == MS_E_NAME && (ms_facts_use(fn->facts, subject->id) == MS_USE_MOVE || last_owner)) ||
-                    ((subject->kind == MS_E_CALL || takes) && fn_fresh_owner(fn, match.scrutinee))) &&
-                   (match.kind == MK_ALT || match.kind == MK_OPT) &&
-                   (subject->kind == MS_E_CALL || takes || !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, subject->id)));
+  /* An owner read for the last time (the checker marks it) gives its payloads to the arms: what an arm hands on moves, it is not a copy. */
+  const bool last_owner = subject->kind == MS_E_NAME && fn->facts->last != NULL && fn->facts->last[subject->id] != 0;
+  /* A move consumes by the checked type; an owner's last read leaves a resource to the slot it is taken from (below). */
+  match.consumed = (match.kind == MK_ALT || match.kind == MK_OPT) &&
+                   ((subject->kind == MS_E_NAME &&
+                     ((ms_facts_use(fn->facts, subject->id) == MS_USE_MOVE && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, subject->id))) ||
+                      (last_owner && !ms_check_holds_resource(fn->cx->program, match.checked)))) ||
+                    ((subject->kind == MS_E_CALL || takes) && fn_fresh_owner(fn, match.scrutinee)));
   match.owned_resource = !match.consumed && subject->kind == MS_E_NAME && ms_facts_use(fn->facts, subject->id) == MS_USE_MOVE &&
                          (match.kind == MK_ALT || match.kind == MK_OPT);
   if (!match.consumed && subject->kind == MS_E_NAME && (match.kind == MK_ALT || match.kind == MK_OPT) &&

@@ -552,18 +552,18 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   bool element = false;
   const MsExpr *subject = expr->kind == MS_E_MATCH ? path_root(expr->u.match.scrutinee, &element) : NULL;
   const MsTy subject_ty = expr->kind == MS_E_MATCH ? ms_facts_type(pass->facts, expr->u.match.scrutinee->id) : MS_TY_NONE;
-  if (subject != NULL &&
+  const bool views = subject != NULL &&
       ((subject_ty != MS_TY_NONE && ms_ty_kind(&pass->program->types, subject_ty) == MS_TY_CONTRACT) ||
        call_borrows_place(pass, expr->u.match.scrutinee, false) ||
        (subject->kind == MS_E_NAME && ms_bind_of(pass->facts, subject->id, &binding) &&
         (ms_binding_list_contains(&pass->borrowed, binding) ||
          ((ms_binding_list_contains(&pass->plainparams, binding) || ms_binding_list_contains(&pass->varparams, binding)) &&
-          !ms_binding_list_contains(&pass->taking, binding)))))) {
-    for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
-      for (uint32_t at = 0; at < expr->u.match.arms.ptr[arm]->bindings.len; at++) { /* each payload name views a part */
-        ms_binding_list_push(&pass->borrowed, expr->u.match.arms.ptr[arm]->bindings.ptr[at].id);
-        ms_binding_list_push(&pass->parts, expr->u.match.arms.ptr[arm]->bindings.ptr[at].id);
-      }
+          !ms_binding_list_contains(&pass->taking, binding)))));
+  const bool owns = !views && subject != NULL && subject == expr->u.match.scrutinee && mark_last_use(pass, subject);
+  for (uint32_t arm = 0; (views || owns) && arm < expr->u.match.arms.len; arm++) {
+    for (uint32_t at = 0; at < expr->u.match.arms.ptr[arm]->bindings.len; at++) { /* a payload name views a borrowed part, or owns its part of a last-read owner */
+      ms_binding_list_push(views ? &pass->borrowed : &pass->owners, expr->u.match.arms.ptr[arm]->bindings.ptr[at].id);
+      if (views) { ms_binding_list_push(&pass->parts, expr->u.match.arms.ptr[arm]->bindings.ptr[at].id); }
     }
   }
   /* A list or map literal makes a new owner of every element it is given. */
