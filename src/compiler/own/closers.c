@@ -477,10 +477,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   for (size_t index = 0; index < pass->own.len; index++) {
     own_param = own_param || pass->own.ptr[index] == ref->decl.node;
   }
-  if (pass->lambdas != 0 && own_param) {
-    return; /* a lambda's own parameter, not a capture: judged by its own closer */
-  }
-  if (pass->lambdas != 0) {
+  if (pass->lambdas != 0 && !own_param) { /* a lambda's own parameter is not a capture: its uses are its body's */
     /* A local a lambda that outlives the statement captures moves into it, on the paths that build the lambda, and its
      * scope closes it on the others; any other capture leaves the ownership to the closure. */
     if (pass->escaping != 0 && ref->kind == MS_REF_LOCAL) {

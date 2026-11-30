@@ -51,6 +51,19 @@ fn main() Void {
 	print(f"none {none == null}")
 	swapped := swap(Yard(Door(6), Door(7)))
 	print(f"swapped {swapped.front.id}")
+	back := fn(move y Yard) Door => y.back
+	kept := back(Yard(Door(8), Door(9)))
+	print(f"lambda {kept.id}")
+	pick := fn(move y Yard, keep Bool) Door? {
+		if keep {
+			return y.front
+		}
+		return null
+	}
+	print(f"lambda none {pick(Yard(Door(10), Door(11)), false) == null}")
+	turn := fn(move y Yard) Yard => Yard(y.back, y.front)
+	turned := turn(Yard(Door(12), Door(13)))
+	print(f"lambda swapped {turned.front.id}")
 }
 // expect-exit: 0
 // expect-stdout: close 2
@@ -61,6 +74,15 @@ fn main() Void {
 // expect-stdout: close -4
 // expect-stdout: none true
 // expect-stdout: swapped 7
+// expect-stdout: close 8
+// expect-stdout: lambda 9
+// expect-stdout: close 11
+// expect-stdout: close 10
+// expect-stdout: lambda none true
+// expect-stdout: lambda swapped 13
+// expect-stdout: close 12
+// expect-stdout: close 13
+// expect-stdout: close 9
 // expect-stdout: close 6
 // expect-stdout: close 7
 // expect-stdout: close 1
