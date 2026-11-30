@@ -417,8 +417,9 @@ bool fn_stmt_has_temporary(LowerFn *fn, const MsStmt *stmt) {
  * statement, last field first, instead of being released unclosed. Returns the mask of the fields taken out. */
 uint32_t fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_t type_id, uint32_t moved) {
   MsCheckProgram *program = fn->cx->program;
-  const MsTy owner = ms_ty_subst(&program->types, ms_facts_type(fn->facts, member->u.member.left->id), fn->subst.vars, fn->subst.args,
-                                 fn->subst.count);
+  MsTy owner = ms_ty_subst(&program->types, ms_facts_type(fn->facts, member->u.member.left->id), fn->subst.vars, fn->subst.args,
+                           fn->subst.count);
+  owner = owner != MS_TY_NONE && ms_ty_is(&program->types, owner, MS_BUILTIN_Optional) ? ms_ty_args(&program->types, owner)[0] : owner; /* a narrowed `x?` */
   const MsDef *def = owner != MS_TY_NONE ? ms_check_def_of(program, owner) : NULL;
   const MirTypeDef *record = &fn->cx->module->type_defs.ptr[type_id];
   uint32_t taken = 0;
