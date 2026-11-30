@@ -66,11 +66,11 @@ export type RouteParams {
 	values List[String]
 }
 
-// Returns the text captured for `name`, or null when the pattern has no such
+// Returns the text captured for `name` as a view, or null when the pattern has no such
 // parameter.
-fn RouteParams.get(name String) String? {
+fn hold RouteParams.get(name String) &String? {
 	index := self.names.index_of(name)
-	if index != null { return self.values[index].clone() }
+	if index != null { return self.values[index] }
 
 	return null
 }
@@ -761,11 +761,11 @@ fn var TestExchange.upgrade(
 	return error(Error("router: WebSocket upgrades need a server", kind: "ENOTSUP"))
 }
 
-fn var TestExchange.write(move data String) Void! {
+fn var TestExchange.write(data String) Void! {
 	return self.write_bytes(data.to_bytes())
 }
 
-fn var TestExchange.write_bytes(move data Bytes) Void! {
+fn var TestExchange.write_bytes(data Bytes) Void! {
 	var guard = hold[TestState](self.state)
 	if guard.items[0].closed {
 		return error(Error("I/O: resource is closed", kind: "EBADF"))
@@ -879,13 +879,13 @@ fn var Tap.upgrade(
 	return self.inner.upgrade(allowed_origins, subprotocols, max_message_bytes)
 }
 
-fn var Tap.write(move data String) Void! {
+fn var Tap.write(data String) Void! {
 	sent := data.length()
 	self.inner.write(data)?
 	counted(0, self.sent_length(self.status_so_far(), sent), self.state)
 }
 
-fn var Tap.write_bytes(move data Bytes) Void! {
+fn var Tap.write_bytes(data Bytes) Void! {
 	sent := data.length()
 	self.inner.write_bytes(data)?
 	counted(0, self.sent_length(self.status_so_far(), sent), self.state)

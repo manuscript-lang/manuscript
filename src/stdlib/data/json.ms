@@ -42,9 +42,9 @@ export type StringifyOptions {
 A JSON value. Number text is retained to avoid losing precision during parsing.
 
 `get` and `get_index` read one level, and the `as_*` methods read a scalar or container.
-Each returns `null` on a mismatch. `get` and `get_index` borrow the selected part, so keep the
-document alive and unchanged while you use it. `as_string`, `as_list` and `as_map` return clones.
-For nested reads, bind each level and return early on `null`:
+Each returns `null` on a mismatch. `get`, `get_index`, `as_string`, `as_list` and `as_map`
+borrow the selected part, so keep the document alive and unchanged while you use it (or `.clone()`
+to keep a copy). For nested reads, bind each level and return early on `null`:
 
 <!-- manuscript-example: {"mode":"fragment","given":["doc JsonValue"]} -->
 ```manuscript
@@ -55,7 +55,7 @@ fn user_name(doc JsonValue) String {
     if user == null { return "" }
     name := user.get("name")
     if name == null { return "" }
-    return name.as_string() or ""
+    return name.as_string().clone() or ""
 }
 ```
 
@@ -126,11 +126,10 @@ fn hold JsonValue.get_index(index Int) &JsonValue? {
 	}
 }
 
-// Returns the text of a string value, or `null` for any other value. The result is
-// an owned copy.
-fn JsonValue.as_string() String? {
+// Returns the text of a string value as a view, or `null` for any other value.
+fn hold JsonValue.as_string() &String? {
 	match self {
-		StringValue(value) => return value.clone()
+		StringValue(value) => return value
 		_ => return null
 	}
 }
@@ -161,20 +160,18 @@ fn JsonValue.as_bool() Bool? {
 	}
 }
 
-// Returns the elements of an array value, or `null` for any other value. The result
-// is an owned copy.
-fn JsonValue.as_list() List[JsonValue]? {
+// Returns the elements of an array value as a view, or `null` for any other value.
+fn hold JsonValue.as_list() &List[JsonValue]? {
 	match self {
-		ArrayValue(values) => return values.clone()
+		ArrayValue(values) => return values
 		_ => return null
 	}
 }
 
-// Returns the members of an object value, or `null` for any other value. The result
-// is an owned copy.
-fn JsonValue.as_map() Map[String, JsonValue]? {
+// Returns the members of an object value as a view, or `null` for any other value.
+fn hold JsonValue.as_map() &Map[String, JsonValue]? {
 	match self {
-		ObjectValue(values) => return values.clone()
+		ObjectValue(values) => return values
 		_ => return null
 	}
 }

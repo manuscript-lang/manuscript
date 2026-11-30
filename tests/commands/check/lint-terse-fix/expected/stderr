@@ -30,9 +30,9 @@
     |
  84 |     r.get()
     |       ^
-<DIR>/main.ms:86:5: warning MSL131: `print` of a Result shows the `ok(...)` wrapper; write `call()?` in a function that returns a Result, or `if value := call() { ... }` to read the success
+<DIR>/main.ms:85:5: warning MSL131: `print` of a Result shows the `ok(...)` wrapper; write `call()?` in a function that returns a Result, or `if value := call() { ... }` to read the success
     |
- 86 |     print(parse("2"))
+ 85 |     print(parse("2"))
     |     ^
 9 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
-ms: applied 13 fixes in 1 file
+ms: applied 12 fixes in 1 file

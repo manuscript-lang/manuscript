@@ -11,7 +11,6 @@ extern @msrt_unwinding_resume() -> void
 extern @msrt_string_join(str, int) -> str fresh leaf string_join
 extern @msrt_io_write_stdout_end(str, str) -> void
 extern @msrt_string_parse_int(str, ptr) -> uint8 string_parse_int
-extern @msrt_panic(str) -> void
 entry @main
 
 fn @main() -> int export !0:0:0 {
@@ -81,7 +80,7 @@ b2():
   br_if %9, b5(), b6() !2:22:5
 b3():
   %10: int = iadd %5, %4 !2:22:5
-  br b1(%10, %31) !2:22:5
+  br b1(%10, %30) !2:22:5
 b4():
   %11: int = iconst 1 !2:25:5
   %12: int = iconst 1 !2:25:5
@@ -106,52 +105,51 @@ b7():
   ret %23 !2:23:18
 b8():
   %24: int = iconst 0 !2:23:18
-  %25: opt<int> = opt.some %24 !2:23:18
-  %26: int = call @get_or[Int,Failure] (%19, %25) !2:23:36
-  %27: bool = call.rt @msrt_unwinding () !2:23:36
-  br_if %27, b9(), b10() !2:23:36
+  %25: int = call @get_or[Int,Failure] (%19, %24) !2:23:36
+  %26: bool = call.rt @msrt_unwinding () !2:23:36
+  br_if %26, b9(), b10() !2:23:36
 b9():
-  %28: void = call.rt @msrt_unwinding_pause () !2:23:36
-  %29: void = call.rt @msrt_unwinding_resume () !2:23:36
-  %30: int = undef !2:23:36
-  ret %30 !2:23:36
+  %27: void = call.rt @msrt_unwinding_pause () !2:23:36
+  %28: void = call.rt @msrt_unwinding_resume () !2:23:36
+  %29: int = undef !2:23:36
+  ret %29 !2:23:36
 b10():
-  %31: int = iadd.chk %6, %26 !2:23:36
-  %32: bool = fault.site %31 !2:23:36
-  br_if %32, b11(), b12() !2:23:36
+  %30: int = iadd.chk %6, %25 !2:23:36
+  %31: bool = fault.site %30 !2:23:36
+  br_if %31, b11(), b12() !2:23:36
 b11():
-  %33: void = call.rt @msrt_unwinding_pause () !2:23:36
-  %34: void = call.rt @msrt_unwinding_resume () !2:23:36
-  %35: int = undef !2:23:36
-  ret %35 !2:23:36
+  %32: void = call.rt @msrt_unwinding_pause () !2:23:36
+  %33: void = call.rt @msrt_unwinding_resume () !2:23:36
+  %34: int = undef !2:23:36
+  ret %34 !2:23:36
 b12():
   br b3() !2:23:36
 b13():
-  %36: void = call.rt @msrt_unwinding_pause () !2:25:20
-  %37: void = call.rt @msrt_unwinding_resume () !2:25:20
-  %38: int = undef !2:25:20
-  ret %38 !2:25:20
+  %35: void = call.rt @msrt_unwinding_pause () !2:25:20
+  %36: void = call.rt @msrt_unwinding_resume () !2:25:20
+  %37: int = undef !2:25:20
+  ret %37 !2:25:20
 b14():
-  %39: int = iadd.chk %6, %14 !2:25:20
-  %40: bool = fault.site %39 !2:25:20
-  br_if %40, b15(), b16() !2:25:20
+  %38: int = iadd.chk %6, %14 !2:25:20
+  %39: bool = fault.site %38 !2:25:20
+  br_if %39, b15(), b16() !2:25:20
 b15():
-  %41: void = call.rt @msrt_unwinding_pause () !2:25:20
-  %42: void = call.rt @msrt_unwinding_resume () !2:25:20
-  %43: int = undef !2:25:20
-  ret %43 !2:25:20
+  %40: void = call.rt @msrt_unwinding_pause () !2:25:20
+  %41: void = call.rt @msrt_unwinding_resume () !2:25:20
+  %42: int = undef !2:25:20
+  ret %42 !2:25:20
 b16():
-  %44: int = iconst 1 !2:25:20
-  %45: int = isub.chk %39, %44 !2:25:20
-  %46: bool = fault.site %45 !2:25:20
-  br_if %46, b17(), b18() !2:25:20
+  %43: int = iconst 1 !2:25:20
+  %44: int = isub.chk %38, %43 !2:25:20
+  %45: bool = fault.site %44 !2:25:20
+  br_if %45, b17(), b18() !2:25:20
 b17():
-  %47: void = call.rt @msrt_unwinding_pause () !2:25:20
-  %48: void = call.rt @msrt_unwinding_resume () !2:25:20
-  %49: int = undef !2:25:20
-  ret %49 !2:25:20
+  %46: void = call.rt @msrt_unwinding_pause () !2:25:20
+  %47: void = call.rt @msrt_unwinding_resume () !2:25:20
+  %48: int = undef !2:25:20
+  ret %48 !2:25:20
 b18():
-  ret %45 !2:25:20
+  ret %44 !2:25:20
   name %0 "items" param 0
 }
 
@@ -235,7 +233,7 @@ b12():
   name %0 "text" param 0
 }
 
-fn @get_or[Int,Failure](%0: move Result[Int, Failure], %1: move opt<int>) -> int !1:0:0 {
+fn @get_or[Int,Failure](%0: move Result[Int, Failure], %1: move int) -> int !1:0:0 {
 b0:
   %2: int = alt.tag %0 !1:313:5
   %3: int = iconst 0 !1:313:5
@@ -248,24 +246,8 @@ b1():
 b2():
   br b3() !1:313:24
 b3():
-  %6: bool = opt.is_some %1 !1:314:5
-  br_if %6, b4(), b5() !1:314:5
-b4():
-  %7: int = opt.get %1 !1:314:26
   drop %0
-  ret %7 !1:314:26
-b5():
-  br b6() !1:314:26
-b6():
-  %8: str = str "called Result.get_or with a none default" !1:316:5
-  %9: void = call.rt @msrt_panic (%8) !1:316:5
-  %10: void = call.rt @msrt_unwinding_pause () !1:316:5
-  drop %0
-  %11: void = call.rt @msrt_unwinding_resume () !1:316:5
-  %12: int = undef !1:316:5
-  ret %12 !1:316:5
-b7():
-  unreachable
+  ret %1 !1:314:5
   name %0 "self" param 0
   name %1 "default" param 0
 }

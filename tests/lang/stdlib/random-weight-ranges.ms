@@ -6,7 +6,7 @@ import (
 	expect_equal, expect_error, expect_none, expect_some from "@std/test/test.ms",
 )
 
-fn compare_draws(weights List[Float], ordinary List[Float]) Void! {
+fn compare_draws(weights, ordinary List[Float]) Void! {
 	var scaled = seeded(1)
 	var reference = seeded(1)
 	var draws = seeded(1)
@@ -107,7 +107,7 @@ test "weighted choices retain zero exclusions and caller values" {
 
 	values := [[1], [2]]
 	weights := [max_float, max_float]
-	var picked = expect_some(rng.weighted_choice(values, weights))?
+	var picked = expect_some(rng.weighted_choice(values, weights).clone())?
 	picked.append(3)
 	expect_equal(values, [[1], [2]])?
 	expect_equal(weights, [max_float, max_float])?

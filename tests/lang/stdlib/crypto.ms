@@ -152,14 +152,14 @@ test "AES-GCM accepts 128 and 192 bit keys" {
 }
 
 test "incremental hashers match one-shot digests" {
-	hasher := HashAlgorithm.Sha256.hasher()
+	var hasher = HashAlgorithm.Sha256.hasher()
 	hasher.update("a".to_bytes())
 	hasher.update("bc".to_bytes())
 	expect_equal(hasher.finish(), sha256("abc".to_bytes()))?
 	hasher.update("abc".to_bytes())
 	expect_equal(hasher.finish(), sha256("abc".to_bytes()))?
 
-	mac := HashAlgorithm.Sha256.hmac_hasher("key".to_bytes())
+	var mac = HashAlgorithm.Sha256.hmac_hasher("key".to_bytes())
 	mac.update("The quick brown fox jumps over the lazy dog".to_bytes())
 	expect_equal(
 		hex_encode(mac.finish()),

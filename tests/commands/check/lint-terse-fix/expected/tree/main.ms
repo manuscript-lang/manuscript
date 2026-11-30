@@ -82,7 +82,6 @@ fn slices(xs List[Int]) List[Int] {
 fn run() Void! {
 	r := parse("1")
 	r.get()
-	void unit()
 	print(parse("2"))
 	print(parse("3").get())
 }

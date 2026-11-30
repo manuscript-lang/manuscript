@@ -61,7 +61,7 @@ fn prefix_overflow() Int {
 	return sum
 }
 
-fn optional_overflow(default Int?) Int {
+fn optional_overflow(default Int) Int {
 	values := [9223372036854775807]
 	var sum = 0
 	for value in values {
@@ -128,7 +128,7 @@ test "list prefixes and Optional defaults keep overflow checks" {
 	)
 	(
 		(
-			expect_fault(() => _ignored := optional_overflow(null))?
+			expect_fault(() => _ignored := optional_overflow(1))?
 		) | expect_contains("Int overflow;")?
 	)
 	(

@@ -345,9 +345,9 @@ export interface HttpExchange {
 	// `Error` of kind `EOVERFLOW`. A write on a HEAD request succeeds and drops the
 	// bytes, so a handler written for GET needs no HEAD case. Statuses 204 and 304
 	// cannot have a body, so a write returns EINVAL.
-	var fn write(move data String) Void!
+	var fn write(data String) Void!
 	// Writes one chunk of raw bytes with the same rules as write.
-	var fn write_bytes(move data Bytes) Void!
+	var fn write_bytes(data Bytes) Void!
 }
 
 // The runtime handle of one request being served; `serve` hands it to the handler
@@ -409,11 +409,11 @@ fn var ServerExchange.upgrade(
 	return ok(web_socket_from(native))
 }
 
-fn var ServerExchange.write(move data String) Void! {
+fn var ServerExchange.write(data String) Void! {
 	return msstd_http_exchange_write(self.native, data)
 }
 
-fn var ServerExchange.write_bytes(move data Bytes) Void! {
+fn var ServerExchange.write_bytes(data Bytes) Void! {
 	return msstd_http_exchange_write_bytes(self.native, data)
 }
 
@@ -517,8 +517,8 @@ fn move HttpServer.close() Void! {
 
 // Returns the bound local address as `host:port` text, which reveals the port
 // chosen when listening on port 0.
-fn HttpServer.address() String {
-	return self.bound.clone()
+fn hold HttpServer.address() &String {
+	return self.bound
 }
 
 // Waits until the server has stopped. Returns Ok after `close`, or the error that

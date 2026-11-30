@@ -10,18 +10,15 @@ export type List[T] {
 	reserve Int?
 }
 
-// Returns an element, or `default` when the index is out of range; negative indexes are
-// relative to the end.
-fn hold List[T].get_or(index Int, default T?) &T {
+// Returns an element, or `default` when the index is out of range; negative indexes
+// are relative to the end.
+fn hold List[T].get_or(index Int, hold default T) &T {
 	count := self.length()
 	position := index
 	if index < 0 { position = count + index }
 	if position >= 0 and position < count { return self[position] }
 
-	match default {
-		value => return value
-		null => return self[index]
-	}
+	return default
 }
 
 // Returns the first element, or `null` when the list is empty.

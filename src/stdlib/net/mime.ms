@@ -44,11 +44,11 @@ export type Headers {
 	fields List[HeaderField] = List[HeaderField]()
 }
 
-// Returns the first value for `name`, ignoring case, or null.
-fn Headers.get(name String) String? {
+// Returns the first value for `name` as a view, ignoring case, or null.
+fn hold Headers.get(name String) &String? {
 	wanted := name.lower()
 	for field in self.fields {
-		if field.name.lower() == wanted { return field.value.clone() }
+		if field.name.lower() == wanted { return field.value }
 	}
 	return null
 }

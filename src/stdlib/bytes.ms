@@ -59,15 +59,15 @@ fn Bytes.get(index Int) UInt8 {
 
 // Returns an unsigned byte, or `default` when the index is out of range; negative
 // indexes are relative to the end.
-fn Bytes.get_or(index Int, default UInt8?) UInt8 {
+fn Bytes.get_or(index Int, default UInt8) UInt8 {
 	count := self.length()
 	position := index
 	if index < 0 { position = count + index }
 	if position >= 0 and position < count {
-		return self.get(position)
+		return self[position]
 	}
 
-	return default or self.get(index)
+	return default
 }
 
 // Returns the first matching byte offset or `null`; empty `value` matches at zero.

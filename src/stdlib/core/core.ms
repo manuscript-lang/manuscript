@@ -309,11 +309,9 @@ fn hold Result[T, E].get() &T {
 
 // Returns the successful payload, or `default` when this is an error. The default is
 // always evaluated; use `get_or_else` when it costs work.
-fn move Result[T, E].get_or(move default T?) T {
+fn move Result[T, E].get_or(move default T) T {
 	if value := self { return value }
-	if default != null { return default }
-
-	panic("called Result.get_or with a none default")
+	return default
 }
 
 // Returns the error payload; check `is_error()` first, because a successful result
@@ -327,7 +325,7 @@ fn hold Result[T, E].err() &E {
 
 // Returns the successful payload; for an error, calls `create` once with that error
 // and returns its value.
-fn move Result[T, E].get_or_else(create fn(E) T) T {
+fn move Result[T, E].get_or_else(create fn(move E) T) T {
 	match self {
 		ok(value) => return value
 		error(cause) => return create(cause)
