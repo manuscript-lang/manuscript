@@ -1356,3 +1356,7 @@ An interpolated Float went through the shape walker (`msstd_value_text`), which 
 ## 2026-11-30: standard output is one buffer of ours, not the C library's stream
 
 `print` took the runtime's lock and then the C library's: two `fwrite` calls (each with its own stream lock) per line, 666 instructions for `print(i)`. Output now goes into a 64 KiB buffer filled under a spin lock (writing it out takes a separate mutex, so one thread sleeps in the system call while the others keep filling it) and is written to descriptor 1 in large pieces (at once on a terminal, flushed at the same places as before). Probe `for i in 0..5000000 { print(i) }` to `/dev/null`, wall min of 5: ms 400 ms to 136 ms; C `printf` loop 216 ms. Callgrind instructions 3330M to 1682M; output identical (md5) and the `| head` early close still exits cleanly.
+
+## 2026-11-30: a regular file streams in 64 KiB chunks; only a read to the end takes it in one piece
+
+`stdin() | lines` over a 22 MB file read the whole file in one `read` (up to 64 MiB), so a streaming consumer held it all (25 MB resident, 5.8k page faults, 48 ms against Rust's 29 ms). A file stream now reads 64 KiB chunks, and `read_all` marks its task (`msrt_task_read_whole`) so its reads still take a regular file in one piece. Same machine, wall min of 5: `stdin() | lines` 42 to 29 ms (Rust `BufRead::lines` 28 ms), 25 MB to 5 MB resident, 5813 to 338 faults. `read_all(stdin())` (`grep` program) 36.2 to 34.6 ms, unchanged within noise.

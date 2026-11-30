@@ -67,6 +67,7 @@ static MsTask *new_task(MsSched *sched) {
   task->wait_fd = -1;
   task->deadline = MS_NO_DEADLINE;
   task->read_limit = MS_NO_DEADLINE;
+  task->read_whole = false;
   task->kill_at = MS_NO_DEADLINE;
   sched->slots.ptr[index].task = task;
   sched->live++;
@@ -474,6 +475,15 @@ int64_t ms_task_read_limit(int64_t timeout_ns) {
 }
 
 void ms_task_read_limit_restore(int64_t previous) { ms_task_running()->read_limit = previous; }
+
+bool ms_task_read_whole(bool on) {
+  MsTask *const task = ms_task_running();
+  const bool previous = task->read_whole;
+  task->read_whole = on;
+  return previous;
+}
+
+bool ms_task_reads_whole(void) { return ms_task_running()->read_whole; }
 
 bool ms_task_read_limit_passed(void) { return ms_task_running()->read_limit <= ms_sched_now(); }
 

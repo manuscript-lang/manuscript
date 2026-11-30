@@ -218,6 +218,10 @@ void ms_task_read_limit_restore(int64_t previous);
 uint64_t ms_task_capture(void);
 void ms_task_set_capture(uint64_t capture);
 bool ms_task_read_limit_passed(void);
+/* Whether the running task is reading a stream to its end, so a regular file may be read in one piece instead of
+ * in chunks. Returns the previous setting. */
+bool ms_task_read_whole(bool on);
+bool ms_task_reads_whole(void);
 /* Cancels the running task at an absolute time on ms_sched_now's clock (negative: never). Replaces an earlier
  * limit. */
 void ms_task_limit_current_at(int64_t at_ns);

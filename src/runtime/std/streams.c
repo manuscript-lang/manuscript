@@ -167,9 +167,12 @@ static Step try_read(Entry *entry) {
   if (!readable_now(entry)) {
     return step;
   }
-  /* A regular file is read in one piece (to a cap), so a program that wants all of it copies nothing and grows no buffer. */
-  const size_t capacity = entry->file_left > READ_CHUNK ? (entry->file_left < FILE_CHUNK_MAX ? entry->file_left : FILE_CHUNK_MAX)
-                                                        : READ_CHUNK;
+  /* A regular file is read in chunks, which keeps a streaming reader's memory flat; a task reading to the end
+   * (read_all) takes it in one piece (to a cap), so it copies nothing and grows no buffer. */
+  const bool whole = entry->file_left > READ_CHUNK && ms_task_reads_whole();
+  const size_t capacity = !whole ? READ_CHUNK
+                          : entry->file_left < FILE_CHUNK_MAX ? entry->file_left
+                                                              : FILE_CHUNK_MAX;
   uint8_t *block = ms_alloc(capacity);
   const Transfer got = transfer(entry, block, NULL, capacity);
   if (got.kind == TRANSFER_DONE && got.count > 0) {
