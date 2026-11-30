@@ -2,17 +2,21 @@ import (
 	Bytes from "@std/bytes.ms",
 	ClientResponse, HttpClient, HttpClientOptions, HttpHeaders from "@std/net/http.ms",
 	Cidr, DnsKind, DnsRecord, IpAddress from "@std/net/ip.ms",
-	Datagram,
-	Listener,
-	NativeConnection,
-	NativeDatagramSocket,
-	NativeListener,
-	NativeNetwork,
-	Network from "@std/net/net.ms",
+	Datagram, Listener, Network from "@std/net/net.ms",
 	CertificateInfo, TlsInfo, TlsOptions from "@std/net/tls.ms",
-	NativeWebSocket, RawWebSocketMessage, WebSocketWire from "@std/net/websocket.ms",
+	RawWebSocketMessage, WebSocketWire from "@std/net/websocket.ms",
 	Duration, Timestamp from "@std/time.ms",
 )
+
+export extern type NativeConnection
+
+export extern type NativeDatagramSocket
+
+export extern type NativeListener
+
+export extern type NativeNetwork
+
+export extern type NativeWebSocket
 
 export extern fn msstd_net_ip_address_text(value IpAddress) String
 

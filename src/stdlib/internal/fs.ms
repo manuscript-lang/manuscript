@@ -8,15 +8,23 @@ import (
 	FileHandle,
 	FileInfo,
 	FileSystemInfo,
-	NativeDirectory,
-	NativeFile,
-	NativeTemporary,
-	NativeWatcher,
 	PathEntry,
 	RawWatcher,
 	TemporaryDirectory from "@std/os/fs.ms",
 	Duration, Timestamp from "@std/time.ms",
 )
+
+// The runtime handle behind a `FileHandle`.
+export extern type NativeFile
+
+// The runtime handle behind a `Directory`.
+export extern type NativeDirectory
+
+// The runtime handle behind a `FileWatcher`.
+export extern type NativeWatcher
+
+// The runtime handle behind a `TemporaryDirectory`.
+export extern type NativeTemporary
 
 // Copies a file or tree. `flags` has recursive 1, replace 2, error on an existing
 // destination 4, dereference 8, preserve timestamps 16 and verbatim symlinks 32;

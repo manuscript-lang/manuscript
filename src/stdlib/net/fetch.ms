@@ -13,7 +13,6 @@ import (
 	HttpHeaders,
 	HttpMethod,
 	HttpResponseMetadata,
-	NativeHttpClient,
 	RawResponse,
 	StreamingResponse,
 	headers from "@std/net/http.ms",
@@ -21,6 +20,7 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
+	NativeHttpClient,
 	msstd_http_client_request_bytes,
 	msstd_http_client_share from "@std/internal/http.ms",
 )
@@ -138,7 +138,7 @@ fn FetchResponse.check_status() Void! {
 
 // A reusable client with connection pooling. Bind it to a local and its scope closes
 // it, or call `close` yourself.
-export type Fetcher {
+export opaque type Fetcher {
 	// Internal state: the pooled HTTP client every request goes through.
 	client HttpClient
 }

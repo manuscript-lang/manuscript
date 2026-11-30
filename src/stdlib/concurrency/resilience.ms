@@ -110,7 +110,7 @@ for url in urls {
 }
 ```
 */
-export type RateLimiter {
+export opaque type RateLimiter {
 	// Most tokens held at once; at least 1.
 	burst Int
 	// Time to gain one token.

@@ -10,6 +10,7 @@ Styling and width helpers are in `@std/cli/style.ms`; the diffed redraw is in `@
 import (
 	ReadStream from "@std/io/io.ms",
 
+	NativeRawTerminal,
 	msstd_terminal_capabilities_colors,
 	msstd_terminal_capabilities_error_is_terminal,
 	msstd_terminal_capabilities_input_is_terminal,
@@ -591,16 +592,13 @@ esc := "\u{1b}"
 // Cursor positions beyond this are refused: older terminals cannot take larger numbers.
 max_position := 65534
 
-// The runtime handle behind a `RawTerminal`.
-export extern type NativeRawTerminal
-
 /*
 Raw terminal input and cursor control. Closing it, or leaving the
 scope that acquired it by return, error, fault, or cancellation, restores the
 original terminal settings, shows the cursor, and leaves the alternate screen.
 In raw mode, Ctrl-C arrives as a `c` key with `ctrl` set instead of cancelling.
 */
-export type RawTerminal {
+export opaque type RawTerminal {
 	// The runtime handle; the event stream holds another on the same terminal.
 	handle RawHandle
 }

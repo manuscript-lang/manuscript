@@ -2,14 +2,18 @@ import (
 	Bytes from "@std/bytes.ms",
 	CommandOutput,
 	CpuUsage,
-	NativeSignals,
-	NativeSubprocess,
 	ProcessInfo,
 	ResourceUsage,
 	Stdio,
 	Subprocess from "@std/os/process.ms",
 	Duration from "@std/time.ms",
 )
+
+// The runtime handle behind a `Subprocess`.
+export extern type NativeSubprocess
+
+// The runtime handle behind a signal watcher.
+export extern type NativeSignals
 
 export extern fn msstd_process_command_run(
 	program String,

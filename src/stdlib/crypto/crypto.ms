@@ -12,6 +12,7 @@ import (
 	ReadStream from "@std/io/io.ms",
 	bit_and, bit_not, bit_or, bit_xor, shift_right from "@std/math/math.ms",
 
+	NativeHasher,
 	msstd_crypto_aes_cbc_decrypt,
 	msstd_crypto_aes_cbc_encrypt,
 	msstd_crypto_aes_ctr,
@@ -43,18 +44,16 @@ import (
 	msstd_crypto_verify from "@std/internal/crypto.ms",
 )
 
-// A runtime hash state that `update` feeds and `finish` completes; the hash types wrap
-// it.
-export extern type NativeHasher
-
-// Feeds `data` into the running hash.
-fn var NativeHasher.update(data Bytes) Void {
-	msstd_crypto_hasher_update(self, data)
+type DigestHasher {
+	native NativeHasher
 }
 
-// Returns the digest of everything fed so far.
-fn var NativeHasher.finish() Bytes {
-	return msstd_crypto_hasher_finish(self)
+fn var DigestHasher.update(data Bytes) Void {
+	msstd_crypto_hasher_update(self.native, data)
+}
+
+fn var DigestHasher.finish() Bytes {
+	return msstd_crypto_hasher_finish(self.native)
 }
 
 // Reports whether two byte strings are equal, without making the comparison time depend
@@ -340,11 +339,11 @@ fn HashAlgorithm.hkdf(secret, salt, info Bytes, length Int) Bytes! {
 
 // Creates an incremental hasher for this algorithm.
 fn HashAlgorithm.hasher() Hasher {
-	return msstd_crypto_hasher_new(self)
+	return DigestHasher(native: msstd_crypto_hasher_new(self))
 }
 
 // Creates an incremental HMAC with this algorithm and `key`; its `finish` returns the
 // same bytes as `hmac` over all the data.
 fn HashAlgorithm.hmac_hasher(key Bytes) Hasher {
-	return msstd_crypto_hmac_hasher_new(self, key)
+	return DigestHasher(native: msstd_crypto_hmac_hasher_new(self, key))
 }

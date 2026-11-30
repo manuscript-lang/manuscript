@@ -18,64 +18,19 @@ fn Deque[T].is_empty() Bool {
 	return self.size == 0
 }
 
-// Internal: doubles the ring buffer. A full buffer holds the values from `start` to
-// the end, then those before `start`; moving the first run to the end of the larger
-// buffer keeps that order and moves each value once.
-fn var Deque[T].grow() Void {
-	capacity := self.slots.length()
-	var next = capacity * 2
-	if next == 0 {
-		next = 4
-	}
-
-	shift := next - capacity
-	for slot in capacity..next {
-		self.slots.append(null)
-	}
-
-	// Growth moves the shorter side of the wrapped ring into the newly appended null
-	// slots via swap (moving at most half the buffer, and nothing when `start == 0`).
-	if self.start == 0 { return }
-
-	if self.start <= capacity - self.start {
-		for at in 0..self.start {
-			self.slots.swap(at, capacity + at)
-		}
-	} else {
-		var at = capacity - 1
-
-		while at >= self.start {
-			self.slots.swap(at, at + shift)
-			at -= 1
-		}
-
-		self.start += shift
-	}
-}
-
-// Internal: returns the ring-buffer index of the value `offset` places after the
-// front. `offset` is at most the capacity.
-fn Deque[T].slot_of(offset Int) Int {
-	at := self.start + offset
-	capacity := self.slots.length()
-	if at >= capacity { return at - capacity }
-
-	return at
-}
-
 // Adds a value after the last one.
 fn var Deque[T].push_back(move value T) Void {
 	if self.size == self.slots.length() {
-		self.grow()
+		grow(self)
 	}
-	self.slots.set(self.slot_of(self.size), value)
+	self.slots.set(slot_of(self, self.size), value)
 	self.size += 1
 }
 
 // Adds a value before the first one.
 fn var Deque[T].push_front(move value T) Void {
 	if self.size == self.slots.length() {
-		self.grow()
+		grow(self)
 	}
 	if self.start == 0 {
 		self.start = self.slots.length()
@@ -102,7 +57,7 @@ fn var Deque[T].pop_front() T? {
 fn var Deque[T].pop_back() T? {
 	if self.size == 0 { return null }
 
-	index := self.slot_of(self.size - 1)
+	index := slot_of(self, self.size - 1)
 	value := self.slots.replace(index, null)
 	self.size -= 1
 	return value
@@ -117,7 +72,7 @@ fn hold Deque[T].front() &T? {
 // Returns the last value without removing it, or `null` when empty.
 fn hold Deque[T].back() &T? {
 	if self.size == 0 { return null }
-	return self.slots[self.slot_of(self.size - 1)]
+	return self.slots[slot_of(self, self.size - 1)]
 }
 
 // Removes every value and releases the storage.
@@ -167,7 +122,7 @@ fn Deque[T Clonable].to_list() List[T] {
 	var out = List[T](reserve: self.size)
 
 	for index in 0..self.size {
-		value := self.slots[self.slot_of(index)]
+		value := self.slots[slot_of(self, index)]
 		if value != null {
 			out.append(value.clone())
 		}
@@ -187,5 +142,50 @@ fn hold Deque[T].get(index Int) &T? {
 	at := if index < 0 { index + self.size } else { index }
 	if at < 0 or at >= self.size { return null }
 
-	return self.slots[self.slot_of(at)]
+	return self.slots[slot_of(self, at)]
+}
+
+// Doubles the ring buffer. A full buffer holds the values from `start` to the end,
+// then those before `start`; moving the first run to the end of the larger buffer
+// keeps that order and moves each value once.
+fn grow[T](var deque Deque[T]) Void {
+	capacity := deque.slots.length()
+	var next = capacity * 2
+	if next == 0 {
+		next = 4
+	}
+
+	shift := next - capacity
+	for slot in capacity..next {
+		deque.slots.append(null)
+	}
+
+	// Growth moves the shorter side of the wrapped ring into the newly appended null
+	// slots via swap (moving at most half the buffer, and nothing when `start == 0`).
+	if deque.start == 0 { return }
+
+	if deque.start <= capacity - deque.start {
+		for at in 0..deque.start {
+			deque.slots.swap(at, capacity + at)
+		}
+	} else {
+		var at = capacity - 1
+
+		while at >= deque.start {
+			deque.slots.swap(at, at + shift)
+			at -= 1
+		}
+
+		deque.start += shift
+	}
+}
+
+// Returns the ring-buffer index of the value `offset` places after the front. `offset`
+// is at most the capacity.
+fn slot_of[T](deque Deque[T], offset Int) Int {
+	at := deque.start + offset
+	capacity := deque.slots.length()
+	if at >= capacity { return at - capacity }
+
+	return at
 }
