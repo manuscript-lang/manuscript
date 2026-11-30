@@ -1,0 +1,4 @@
+Int.abs (prelude)
+fn abs() Int
+Returns the absolute value; the most negative value has none and faults like any
+overflow.
