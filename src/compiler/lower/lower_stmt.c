@@ -329,14 +329,14 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
     return !fn->failed;
   }
   /* A record whose fields leave keeps the rest in a variable, released where the record was declared. */
-  const bool fields_leave = !stmt->u.bind.is_mutable && fresh && fn_leaves_fields(fn, local, ty);
+  const bool fields_leave = !stmt->u.bind.is_mutable && (fresh || (!borrow && !mir_needs_drop(fn->cx->module, ty))) && fn_leaves_fields(fn, local, ty);
   if (reads_var && !stmt->u.bind.is_mutable && fn_leaves_fields(fn, local, ty) && fn->vars[local] == 0) {
     fn->vars[local] = read + 1; /* `moved := record` is the same owner under another name */
     return !fn->failed;
   }
   if ((stmt->u.bind.is_mutable || fields_leave ||
        ((!borrow || fresh) && kind != MS_E_NAME && (fresh || !fn_is_borrowed_view(fn, value)) && narrowed_local(fn, local, ty))) &&
-      mir_needs_drop(fn->cx->module, ty)) {
+      (mir_needs_drop(fn->cx->module, ty) || fields_leave)) {
     if (local >= fn->nvars) {
       return fn_fail(fn, "a local binding is outside the function's locals");
     }
