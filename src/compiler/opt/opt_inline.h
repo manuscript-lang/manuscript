@@ -14,6 +14,11 @@
 /* Cap on growth of one caller, as a multiple of its original size plus the slack. */
 #define OPT_INLINE_GROWTH_FACTOR 4u
 #define OPT_INLINE_GROWTH_SLACK 200u
+/* Size no caller grows past by inlining. Register allocation in both back ends is superlinear in the size of one
+ * function, and one function compiles on one thread: a 1,000-call `main` that took in its once-called callees grew to
+ * 57k instructions and Cranelift spent 6 of the build's 10 s on it alone. Calls at this size are a negligible share of
+ * the work, so the limit costs no speed. */
+#define OPT_INLINE_CALLER_MAX 20000u
 /* Largest callee copied by closure-argument specialisation, and the instructions the whole module
  * may gain from it. */
 #define OPT_INLINE_SPECIALIZE_MAX_SIZE 400u
