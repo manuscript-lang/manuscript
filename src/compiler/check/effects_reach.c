@@ -149,12 +149,43 @@ static bool permitted(const MsEffectScope *scope, MsSpan effect) {
 }
 
 /* Whether the reach of `effect` into `node` is outside every scope that applies to it. */
-static bool unpermitted(const MsReachNode *node, MsSpan effect) {
+static bool unpermitted(const MsReachNode *node, MsSpan effect, bool *by_cap) {
+  *by_cap = false;
+  if (node->cap.present && !permitted(&node->cap, effect)) {
+    *by_cap = true;
+    return true;
+  }
   if (!node->allow_fn.present && !node->allow_file.present) {
     return true;
   }
-  return !(permitted(&node->cap, effect) && permitted(&node->allow_fn, effect) &&
-           permitted(&node->allow_file, effect));
+  return !(permitted(&node->allow_fn, effect) && permitted(&node->allow_file, effect));
+}
+
+static void propagate_indirect(const MsReachGraph *graph, const Callers *callers, MsArena *arena, bool *indirect) {
+  uint32_t *work = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)graph->count + 1);
+  bool *queued = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)graph->count + 1);
+  uint32_t top = 0;
+  for (uint32_t node = 0; node < graph->count; node++) {
+    if (graph->nodes[node].indirect_call) {
+      indirect[node] = true;
+      work[top++] = node;
+      queued[node] = true;
+    }
+  }
+  while (top > 0) {
+    const uint32_t callee = work[--top];
+    queued[callee] = false;
+    for (uint32_t at = callers->start[callee]; at < callers->start[callee + 1]; at++) {
+      const uint32_t caller = callers->list[at];
+      if (!indirect[caller]) {
+        indirect[caller] = true;
+        if (!queued[caller]) {
+          queued[caller] = true;
+          work[top++] = caller;
+        }
+      }
+    }
+  }
 }
 
 static MsEffectNames names_of_row(const MsReachGraph *graph, uint32_t row, MsArena *arena) {
@@ -182,7 +213,8 @@ static MsPos reference_pos(const MsReachGraph *graph, uint32_t node, uint32_t fi
   return callable->pos;
 }
 
-static MsReachViolation make_violation(MsReachGraph *graph, uint32_t node, uint32_t bit, MsArena *arena) {
+static MsReachViolation make_violation(MsReachGraph *graph, uint32_t node, uint32_t bit, bool package_cap,
+                                       MsArena *arena) {
   const uint32_t *path = NULL;
   const uint32_t length = ms_reach_path(graph, node, bit, arena, &path);
   MsSpan *labels = MS_ARENA_NEW_ARRAY(arena, MsSpan, length);
@@ -192,9 +224,11 @@ static MsReachViolation make_violation(MsReachGraph *graph, uint32_t node, uint3
   const uint32_t first = length > 1 ? path[1] : node;
   return (MsReachViolation){.file = graph->nodes[node].file,
                             .pos = reference_pos(graph, node, first),
+                            .decl_pos = graph->nodes[node].pos,
                             .effect = graph->names[bit],
                             .path = labels,
-                            .path_count = length};
+                            .path_count = length,
+                            .package_cap = package_cap};
 }
 
 /* The violations in node order, then effect order. */
@@ -208,7 +242,8 @@ static void find_violations(MsReachGraph *graph, MsArena *arena, MsReach *reach)
       continue;
     }
     for (uint32_t bit = 0; bit < graph->name_count; bit++) {
-      if (!ms_bits_has(&graph->inner, node, bit) || !unpermitted(callable, graph->names[bit])) {
+      bool by_cap = false;
+      if (!ms_bits_has(&graph->inner, node, bit) || !unpermitted(callable, graph->names[bit], &by_cap)) {
         continue;
       }
       if (count == capacity) {
@@ -219,7 +254,7 @@ static void find_violations(MsReachGraph *graph, MsArena *arena, MsReach *reach)
         found = grown;
         capacity = capacity == 0 ? 8 : capacity * 2;
       }
-      found[count++] = make_violation(graph, node, bit, arena);
+      found[count++] = make_violation(graph, node, bit, by_cap, arena);
     }
   }
   reach->violations = found;
@@ -245,10 +280,17 @@ static MsReachGraph build_graph(const MsReachNode *nodes, uint32_t count, MsAren
 }
 
 MsReach ms_effects_resolve(const MsReachNode *nodes, uint32_t count, MsArena *arena) {
-  MsReach reach = {0};
+  MsReach reach = {.node_count = count};
+  uint32_t *node_modules = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)count + 1);
+  uint32_t *node_decls = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)count + 1);
+  reach.node_modules = node_modules;
+  reach.node_decls = node_decls;
   reach.declared = MS_ARENA_NEW_ARRAY(arena, MsEffectNames, (size_t)count + 1);
   reach.permits = MS_ARENA_NEW_ARRAY(arena, MsEffectNames, (size_t)count + 1);
+  reach.purity = MS_ARENA_NEW_ARRAY(arena, MsPurity, (size_t)count + 1);
   for (uint32_t node = 0; node < count; node++) {
+    node_modules[node] = nodes[node].module;
+    node_decls[node] = nodes[node].decl_node;
     const MsEffectScope *scope = nodes[node].allow_fn.present ? &nodes[node].allow_fn
                                  : nodes[node].allow_file.present ? &nodes[node].allow_file : NULL;
     if (nodes[node].project && scope != NULL) {
@@ -256,16 +298,30 @@ MsReach ms_effects_resolve(const MsReachNode *nodes, uint32_t count, MsArena *ar
     }
   }
   MsReachGraph graph = build_graph(nodes, count, arena);
-  if (graph.name_count == 0) {
-    ms_reach_index_free(&graph.index);
-    return reach;
-  }
   const Callers callers = build_callers(&graph, arena);
-  propagate(&graph, &callers, arena);
-  for (uint32_t node = 0; node < count; node++) {
-    reach.declared[node] = names_of_row(&graph, node, arena);
+  bool *indirect = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)count + 1);
+  propagate_indirect(&graph, &callers, arena, indirect);
+  if (graph.name_count > 0) {
+    propagate(&graph, &callers, arena);
+    for (uint32_t node = 0; node < count; node++) {
+      reach.declared[node] = names_of_row(&graph, node, arena);
+    }
+    find_violations(&graph, arena, &reach);
   }
-  find_violations(&graph, arena, &reach);
+  for (uint32_t node = 0; node < count; node++) {
+    reach.purity[node] = reach.declared[node].count > 0 ? MS_PURITY_EFFECTFUL
+                         : indirect[node]               ? MS_PURITY_AMBIENT_PURE
+                                                        : MS_PURITY_PURE;
+  }
   ms_reach_index_free(&graph.index);
   return reach;
+}
+
+uint32_t ms_reach_find(const MsReach *reach, uint32_t module, uint32_t decl_node) {
+  for (uint32_t i = 0; i < reach->node_count; i++) {
+    if (reach->node_modules[i] == module && reach->node_decls[i] == decl_node) {
+      return i;
+    }
+  }
+  return MS_REACH_NONE;
 }

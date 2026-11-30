@@ -8,6 +8,7 @@
 #include "base/intern.h"
 #include "base/message.h"
 #include "base/list.h"
+#include "compiler/check/effects_reach.h"
 #include "compiler/check/program.h"
 
 /* A declaration or method. `id` is `file#kind#name`; a method's is `file#method#offset`. */
@@ -15,6 +16,7 @@ typedef struct MsEntity {
   MsSpan id, checker_id, kind, name, ty, file;
   MsPos pos;
   bool exported;
+  MsPurity purity;
   MsSpanList effects; /* declared effects the callable performs or reaches, sorted */
   MsSpanList permits; /* the `allow_effect` patterns of the callable's own scope, as written */
 } MsEntity;

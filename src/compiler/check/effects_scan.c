@@ -1,6 +1,7 @@
 /* compiler/check/effects_scan.c: the effects scan over a checked program (see effects_scan.h). */
 #include "compiler/check/effects_scan.h"
 
+#include "base/message.h"
 #include "compiler/check/dispatch_targets.h"
 #include "compiler/check/effects_directives.h"
 #include "compiler/check/properties.h"
@@ -14,11 +15,13 @@ typedef struct Edge {
 
 MS_LIST_DEFINE(EdgeList, edge_list, Edge)
 MS_LIST_DEFINE(NodeList, node_list, MsReachNode)
+MS_LIST_DEFINE(IssueList, issue_list, MsEffectDirectiveIssue)
 MS_MAP_DEFINE(NodeIndex, node_index, uint64_t, uint32_t, ms_hash_u64_key, ms_equal_u64_key)
+MS_MAP_DEFINE(DefaultMap, default_map, uint64_t, const MsExpr *, ms_hash_u64_key, ms_equal_u64_key)
 
 typedef struct NodeSource {
   uint32_t module;
-  const MsFunc *func; /* a function or method, or NULL for a type or constant declaration: `decl` is walked */
+  const MsFunc *func; /* a function or method with a body, or NULL for extern/type/const */
   const MsDecl *decl;
 } NodeSource;
 
@@ -30,15 +33,26 @@ typedef struct Scan {
   NodeList nodes;
   SourceList sources; /* by node index: the function or method whose body the node scans */
   NodeIndex by_decl;  /* (module, function or method node) -> node index */
+  DefaultMap defaults; /* (module, default expr id) -> MsExpr * */
   EdgeList edges;
+  IssueList issues;
   uint32_t module;
   uint32_t **line_starts; /* by module: its line offsets, built when the first declaration asks */
   uint32_t *line_counts;
+  MsDirectives *headers; /* by module: file header directives, parsed once per module */
+  bool *headers_loaded;
   uint32_t holder;    /* the node whose body is walked */
+  bool use_override_pos;
+  MsPos override_pos;
+  uint32_t default_depth;
 } Scan;
 
 static uint64_t decl_key(uint32_t module, uint32_t node) {
   return ((uint64_t)module << 32) | node;
+}
+
+static MsPos edge_pos(const Scan *scan, MsPos pos) {
+  return scan->use_override_pos ? scan->override_pos : pos;
 }
 
 /* The id of the callable declared by node `node` of module `module`. */
@@ -60,11 +74,61 @@ static MsEffectScope scope_of(Scan *scan, const MsDirectives *directives) {
   return scope;
 }
 
+static void add_issue(Scan *scan, MsName file, MsPos pos, MsSpan message) {
+  issue_list_push(&scan->issues, (MsEffectDirectiveIssue){.file = file, .pos = pos, .message = message});
+}
+
+static void record_bad_directives(Scan *scan, MsName file, const MsDirectives *directives) {
+  for (size_t i = 0; i < directives->bad.len; i++) {
+    const MsDirectiveBad bad = directives->bad.ptr[i];
+    const MsSpan msg = ms_message_format(scan->arena,
+                                         "unknown or incomplete `// ms:` directive `%S`; use `// ms: allow_effect "
+                                         "<pattern>` or `// ms: effect <name>`",
+                                         bad.text);
+    add_issue(scan, file, bad.pos, msg);
+  }
+}
+
+static const MsDirectives *module_header(Scan *scan, uint32_t module) {
+  if (!scan->headers_loaded[module]) {
+    const MsModuleInfo *info = &scan->program->modules.ptr[module];
+    scan->headers[module] = ms_directives_header(info->source);
+    scan->headers_loaded[module] = true;
+    if (ms_check_is_user_module(scan->program, module)) {
+      record_bad_directives(scan, info->file, &scan->headers[module]);
+    }
+  }
+  return &scan->headers[module];
+}
+
+static void validate_user_directives(Scan *scan, MsName file, MsPos decl_pos, const MsDirectives *above) {
+  record_bad_directives(scan, file, above);
+  for (size_t i = 0; i < above->declared.len; i++) {
+    if (ms_span_starts_with_text(above->declared.ptr[i], "std.")) {
+      const MsSpan msg = ms_message_format(scan->arena,
+                                           "effect `%S` uses the reserved `std.` prefix; choose a project-specific "
+                                           "name such as `db.write`",
+                                           above->declared.ptr[i]);
+      add_issue(scan, file, decl_pos, msg);
+    }
+  }
+}
+
+static void register_param_defaults(Scan *scan, uint32_t module, MsParams params) {
+  for (uint32_t i = 0; i < params.len; i++) {
+    if (params.ptr[i]->def != NULL) {
+      default_map_put(&scan->defaults, decl_key(module, params.ptr[i]->def->id), params.ptr[i]->def);
+    }
+  }
+}
+
 /* A callable of `module`: the function `decl`, or one method of the impl `decl` (`method` not NULL), whose display
  * name is `Receiver.method`. */
 static void add_node(Scan *scan, uint32_t module, const MsDecl *decl, const MsMethod *method) {
   const MsModuleInfo *info = &scan->program->modules.ptr[module];
-  const bool callable = decl->kind == MS_D_FN || method != NULL;
+  const bool user_mod = ms_check_is_user_module(scan->program, module);
+  const bool external_fn = method == NULL && decl->kind == MS_D_FN && decl->u.fn.external;
+  const bool callable = (decl->kind == MS_D_FN && !external_fn) || method != NULL;
   const MsFunc *func = !callable ? NULL : method != NULL ? &method->func : &decl->u.fn;
   const MsPos at = method != NULL ? method->pos : decl->pos;
   const uint32_t node_id = method != NULL ? method->id : decl->id;
@@ -72,12 +136,26 @@ static void add_node(Scan *scan, uint32_t module, const MsDecl *decl, const MsMe
     scan->line_starts[module] = ms_line_starts(scan->arena, info->source, &scan->line_counts[module]);
   }
   MsDirectives above = ms_directives_above(info->source, scan->line_starts[module], scan->line_counts[module], at.line);
-  MsDirectives header = ms_directives_header(info->source);
-  MsSpan *declared = MS_ARENA_NEW_ARRAY(scan->arena, MsSpan, above.declared.len + 1);
-  for (size_t index = 0; index < above.declared.len; index++) {
-    declared[index] = above.declared.ptr[index];
+  const MsDirectives *header = module_header(scan, module);
+  if (user_mod) {
+    validate_user_directives(scan, info->file, at, &above);
   }
-  MsName own_name = decl->kind == MS_D_TYPE ? decl->u.type.name : decl->kind == MS_D_CONST ? decl->u.konst.name : MS_NAME_EMPTY;
+  uint32_t declared_count = (uint32_t)above.declared.len;
+  MsSpan *declared = NULL;
+  if (external_fn && user_mod && declared_count == 0) {
+    declared_count = 1;
+    declared = MS_ARENA_NEW_ARRAY(scan->arena, MsSpan, 1);
+    declared[0] = ms_span_of_text("ffi");
+  } else {
+    declared = MS_ARENA_NEW_ARRAY(scan->arena, MsSpan, above.declared.len + 1);
+    for (size_t index = 0; index < above.declared.len; index++) {
+      declared[index] = above.declared.ptr[index];
+    }
+  }
+  const MsName own_name = decl->kind == MS_D_FN ? decl->u.fn.name
+                          : decl->kind == MS_D_TYPE ? decl->u.type.name
+                          : decl->kind == MS_D_CONST ? decl->u.konst.name
+                                                     : MS_NAME_EMPTY;
   MsSpan label = ms_names_span(scan->program->names, func != NULL ? func->name : own_name);
   if (method != NULL) {
     MsStrBuild text = ms_strbuild_new();
@@ -91,39 +169,59 @@ static void add_node(Scan *scan, uint32_t module, const MsDecl *decl, const MsMe
                       .file = info->file,
                       .label = label,
                       .pos = at,
+                      .module = module,
+                      .decl_node = node_id,
                       .project = module < scan->program->user_modules,
-                      .entry = method == NULL && module < scan->program->user_modules && ms_span_is_text(label, "main"),
+                      .entry = !info->from_package && method == NULL && user_mod && !external_fn &&
+                               ms_span_is_text(label, "main"),
                       .declared = declared,
-                      .declared_count = (uint32_t)above.declared.len,
+                      .declared_count = declared_count,
                       .allow_fn = scope_of(scan, &above),
-                      .allow_file = scope_of(scan, &header)};
+                      .allow_file = scope_of(scan, header),
+                      .cap = {.present = info->from_package,
+                              .patterns = info->package_effects,
+                              .count = (uint32_t)info->package_effect_count}};
   node_index_put(&scan->by_decl, decl_key(module, node_id), (uint32_t)scan->nodes.len);
   node_list_push(&scan->nodes, node);
   source_list_push(&scan->sources, (NodeSource){.module = module, .func = func, .decl = decl});
   ms_directives_free(&above);
-  ms_directives_free(&header);
 }
 
-/* The functions come first, in program order: `ms map --view inspect` finds a function's effects by its place among them. Then
- * the methods, types and constants. */
+/* The functions come first, in program order; then the methods, user externs, types and constants. */
 static void add_nodes(Scan *scan) {
-  scan->line_starts = MS_ARENA_NEW_ARRAY(scan->arena, uint32_t *, scan->program->modules.len);
-  scan->line_counts = MS_ARENA_NEW_ARRAY(scan->arena, uint32_t, scan->program->modules.len);
+  const size_t nmod = scan->program->modules.len;
+  scan->line_starts = MS_ARENA_NEW_ARRAY(scan->arena, uint32_t *, nmod + 1);
+  scan->line_counts = MS_ARENA_NEW_ARRAY(scan->arena, uint32_t, nmod + 1);
+  scan->headers = MS_ARENA_NEW_ARRAY(scan->arena, MsDirectives, nmod + 1);
+  scan->headers_loaded = MS_ARENA_NEW_ARRAY(scan->arena, bool, nmod + 1);
   for (uint32_t pass = 0; pass < 2; pass++) {
     for (uint32_t module = 0; module < scan->program->modules.len; module++) {
       const MsModule *tree = scan->program->modules.ptr[module].tree;
       for (uint32_t index = 0; index < tree->ndecls; index++) {
         const MsDecl *decl = tree->decls[index];
         if (pass == 0) {
-          if (decl->kind == MS_D_FN && !decl->u.fn.external) {
-            add_node(scan, module, decl, NULL);
+          if (decl->kind == MS_D_FN) {
+            register_param_defaults(scan, module, decl->u.fn.params);
+            if (!decl->u.fn.external) {
+              add_node(scan, module, decl, NULL);
+            }
+          } else if (decl->kind == MS_D_TYPE) {
+            register_param_defaults(scan, module, decl->u.type.fields);
+          } else if (decl->kind == MS_D_INTERFACE) {
+            for (uint32_t at = 0; at < decl->u.iface.methods.len; at++) {
+              register_param_defaults(scan, module, decl->u.iface.methods.ptr[at]->func.params);
+            }
           }
           continue;
+        }
+        if (decl->kind == MS_D_FN && decl->u.fn.external && ms_check_is_user_module(scan->program, module)) {
+          add_node(scan, module, decl, NULL);
         }
         if (decl->kind == MS_D_TYPE || decl->kind == MS_D_CONST) {
           add_node(scan, module, decl, NULL);
         }
         for (uint32_t at = 0; decl->kind == MS_D_IMPL && at < decl->u.impl.methods.len; at++) {
+          register_param_defaults(scan, module, decl->u.impl.methods.ptr[at]->func.params);
           if (!decl->u.impl.methods.ptr[at]->func.external) {
             add_node(scan, module, decl, decl->u.impl.methods.ptr[at]);
           }
@@ -137,16 +235,17 @@ static void add_nodes(Scan *scan) {
  * a method, called or used as a value. A call's edge sits at the call, as its callee is visited after it. */
 static void note_ref(Scan *scan, const MsRef *ref, MsPos pos) {
   if (ref == NULL || (ref->kind != MS_REF_FUNCTION && ref->kind != MS_REF_METHOD && ref->kind != MS_REF_TYPE &&
-                      ref->kind != MS_REF_CONSTANT)) {
+                      ref->kind != MS_REF_CONSTANT && ref->kind != MS_REF_NATIVE)) {
     return;
   }
   const uint32_t *target = node_index_get(&scan->by_decl, decl_key(ref->decl.module, ref->decl.node));
   if (target != NULL) {
-    edge_list_push(&scan->edges, (Edge){.node = scan->holder, .callee = scan->nodes.ptr[*target].id, .pos = pos});
+    edge_list_push(&scan->edges,
+                   (Edge){.node = scan->holder, .callee = scan->nodes.ptr[*target].id, .pos = edge_pos(scan, pos)});
   }
 }
 
-/* A method a view or instantiation runs is an edge of the holder, at the expression. */
+/* A method a view, instantiation, or implicit operation runs is an edge of the holder, at the expression. */
 typedef struct Target {
   Scan *scan;
   MsPos pos;
@@ -156,9 +255,57 @@ static void note_target(void *context, uint32_t module, uint32_t node) {
   Target *target = context;
   const uint32_t *found = node_index_get(&target->scan->by_decl, decl_key(module, node));
   if (found != NULL) {
-    edge_list_push(&target->scan->edges,
-                   (Edge){.node = target->scan->holder, .callee = target->scan->nodes.ptr[*found].id, .pos = target->pos});
+    edge_list_push(&target->scan->edges, (Edge){.node = target->scan->holder,
+                                                .callee = target->scan->nodes.ptr[*found].id,
+                                                .pos = edge_pos(target->scan, target->pos)});
   }
+}
+
+static void note_target_user_only(void *context, uint32_t module, uint32_t node) {
+  Target *target = context;
+  if (!ms_check_is_user_module(target->scan->program, module)) {
+    return;
+  }
+  note_target(context, module, node);
+}
+
+static void note_implicit_method(Scan *scan, MsTy ty, const char *method_name, MsPos pos, bool user_only) {
+  if (ty == MS_TY_NONE) {
+    return;
+  }
+  MsName name = MS_NAME_EMPTY;
+  if (ms_names_find(scan->program->names, ms_span_of_text(method_name), &name)) {
+    ms_check_method_targets(scan->program, ty, name, user_only ? note_target_user_only : note_target,
+                            &(Target){scan, pos});
+  }
+}
+
+static void visit_expr(void *context, const MsExpr *expr);
+static void visit_stmt(void *context, const MsStmt *stmt);
+
+static void walk_default_arg(Scan *scan, MsNodeRef def_ref, MsPos call_pos) {
+  if (scan->default_depth >= 8) {
+    return;
+  }
+  const MsExpr *const *found = default_map_get(&scan->defaults, decl_key(def_ref.module, def_ref.node));
+  if (found == NULL || *found == NULL) {
+    return;
+  }
+  const uint32_t saved_module = scan->module;
+  const bool saved_override = scan->use_override_pos;
+  const MsPos saved_pos = scan->override_pos;
+  scan->module = def_ref.module;
+  if (!scan->use_override_pos) {
+    scan->use_override_pos = true;
+    scan->override_pos = call_pos;
+  }
+  scan->default_depth++;
+  const MsVisitor visitor = {.ctx = scan, .expr = visit_expr, .stmt = visit_stmt};
+  ms_walk_expr(&visitor, *found);
+  scan->default_depth--;
+  scan->module = saved_module;
+  scan->use_override_pos = saved_override;
+  scan->override_pos = saved_pos;
 }
 
 static void visit_expr(void *context, const MsExpr *expr) {
@@ -169,9 +316,32 @@ static void visit_expr(void *context, const MsExpr *expr) {
   }
   if (expr->kind == MS_E_CALL) {
     const MsCall *call = ms_facts_call(facts, expr->id);
-    note_ref(scan, call != NULL ? &call->callee : NULL, expr->pos);
     if (call != NULL) {
+      note_ref(scan, &call->callee, expr->pos);
       ms_check_instantiation_targets(scan->program, call, note_target, &(Target){scan, expr->pos});
+      if (call->callee.kind == MS_REF_OPERATION || call->callee.kind == MS_REF_LOCAL ||
+          call->callee.kind == MS_REF_PARAM || call->callee.kind == MS_REF_FIELD ||
+          call->callee.kind == MS_REF_NONE) {
+        scan->nodes.ptr[scan->holder].indirect_call = true;
+      }
+      for (uint32_t a = 0; a < call->arg_count; a++) {
+        if (call->args[a].source == MS_ARG_DEFAULT) {
+          walk_default_arg(scan, call->args[a].node, expr->pos);
+        }
+      }
+    }
+  } else if (expr->kind == MS_E_BINARY) {
+    if (expr->op == MS_B_EQ || expr->op == MS_B_NE) {
+      note_implicit_method(scan, ms_facts_type(facts, expr->u.bin.left->id), "equals", expr->pos, false);
+    } else if (expr->op == MS_B_LT || expr->op == MS_B_LE || expr->op == MS_B_GT || expr->op == MS_B_GE) {
+      note_implicit_method(scan, ms_facts_type(facts, expr->u.bin.left->id), "compare", expr->pos, false);
+    }
+  } else if (expr->kind == MS_E_TEXT) {
+    for (uint32_t i = 0; i < expr->u.text.len; i++) {
+      if (expr->u.text.ptr[i].expr != NULL) {
+        note_implicit_method(scan, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), "to_string",
+                             expr->u.text.ptr[i].expr->pos, false);
+      }
     }
   }
   note_ref(scan, ms_facts_ref(facts, expr->id), expr->pos);
@@ -181,16 +351,27 @@ static void visit_expr(void *context, const MsExpr *expr) {
   }
 }
 
+static void visit_stmt(void *context, const MsStmt *stmt) {
+  Scan *scan = context;
+  const MsFacts *facts = &scan->program->modules.ptr[scan->module].facts;
+  if (stmt->kind == MS_S_FOR && stmt->u.each.iter != NULL && stmt->u.each.iter->id < facts->node_count) {
+    note_implicit_method(scan, ms_facts_type(facts, stmt->u.each.iter->id), "next", stmt->pos, true);
+  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL && stmt->u.bind.value->id < facts->node_count) {
+    note_implicit_method(scan, ms_facts_type(facts, stmt->u.bind.value->id), "close", stmt->pos, true);
+  }
+}
+
 static void collect_edges(Scan *scan) {
-  const MsVisitor visitor = {.ctx = scan, .expr = visit_expr};
+  const MsVisitor visitor = {.ctx = scan, .expr = visit_expr, .stmt = visit_stmt};
   for (uint32_t node = 0; node < scan->nodes.len; node++) {
     scan->holder = node;
     scan->module = scan->sources.ptr[node].module;
     const MsFunc *func = scan->sources.ptr[node].func;
     if (func != NULL) {
-      ms_walk_callable(&visitor, func->params, func->body);
-    } else {
-      ms_walk_decl(&visitor, scan->sources.ptr[node].decl);
+      /* Walk only the body: parameter defaults are charged to callers that omit them. */
+      ms_walk_block(&visitor, func->body);
+    } else if (scan->sources.ptr[node].decl->kind == MS_D_CONST) {
+      ms_walk_expr(&visitor, scan->sources.ptr[node].decl->u.konst.value);
     }
   }
 }
@@ -227,11 +408,26 @@ MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
   add_nodes(&scan);
   collect_edges(&scan);
   attach_edges(&scan);
-  const MsReach reach = ms_effects_resolve(scan.nodes.ptr, (uint32_t)scan.nodes.len, arena);
+  MsReach reach = ms_effects_resolve(scan.nodes.ptr, (uint32_t)scan.nodes.len, arena);
+  if (scan.issues.len > 0) {
+    MsEffectDirectiveIssue *copy = MS_ARENA_NEW_ARRAY(arena, MsEffectDirectiveIssue, scan.issues.len);
+    for (size_t i = 0; i < scan.issues.len; i++) {
+      copy[i] = scan.issues.ptr[i];
+    }
+    reach.directive_issues = copy;
+    reach.directive_issue_count = (uint32_t)scan.issues.len;
+  }
+  for (uint32_t m = 0; m < program->modules.len; m++) {
+    if (scan.headers_loaded[m]) {
+      ms_directives_free(&scan.headers[m]);
+    }
+  }
   node_list_free(&scan.nodes);
   source_list_free(&scan.sources);
   node_index_free(&scan.by_decl);
+  default_map_free(&scan.defaults);
   edge_list_free(&scan.edges);
+  issue_list_free(&scan.issues);
   return reach;
 }
 
@@ -246,6 +442,12 @@ void ms_effect_message(MsStrBuild *out, MsSpan label, const MsReachViolation *vi
       ms_strbuild_append_text(out, index == 0 ? "" : " -> ");
       ms_strbuild_append(out, violation->path[index]);
     }
+  }
+  if (violation->package_cap) {
+    ms_strbuild_append_text(out, "; this package's ms.toml does not declare ");
+    ms_strbuild_append(out, violation->effect);
+    ms_strbuild_append_text(out, ", so add it under [effects] in the package manifest or remove the call");
+    return;
   }
   ms_strbuild_append_text(out, "; permit it with `// ms: allow_effect ");
   ms_strbuild_append(out, violation->effect);
