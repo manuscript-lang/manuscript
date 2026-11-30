@@ -16,8 +16,12 @@ MS_AVEC(MsFindings, ms_findings, MsFinding)
 
 typedef struct MsTouched {
   MsSpan file;
-  const int64_t *lines;
+  const int64_t *lines; /* head lines a hunk adds or sits at a removal */
   size_t count;
+  const int64_t *added; /* head lines the diff adds */
+  size_t added_count;
+  const int64_t *removed_at; /* for each removed line, the head line it sat before */
+  MsSpans removed;           /* the removed lines' text */
 } MsTouched;
 MS_AVEC(MsTouchedList, ms_touched_list, MsTouched)
 

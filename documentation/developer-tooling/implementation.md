@@ -62,7 +62,7 @@ git diff --no-renames > change.patch
 ms map ms.toml --format html --diff change.patch -o review.html
 ```
 
-These commands write `change.patch` and `review.html` without terminal output. Boxes take the colour of their most serious change, and the "Look here first" list has a tick per change and a reviewed count, kept in that browser. <kbd>J</kbd> and <kbd>K</kbd> move between changes and <kbd>X</kbd> marks one reviewed. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the call order view is static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](testing.md) to check its outcomes.
+These commands write `change.patch` and `review.html` without terminal output. Each change shows its edited lines inline, with removed lines in red and added lines in green. Boxes take the colour of their most serious change, and the "Look here first" list has a tick per change and a reviewed count, kept in that browser. <kbd>J</kbd> and <kbd>K</kbd> move between changes and <kbd>X</kbd> marks one reviewed. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the call order view is static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](testing.md) to check its outcomes.
 
 ## Source inspection
 

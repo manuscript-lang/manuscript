@@ -356,6 +356,33 @@ static void data(MsArena *arena, const MsFactModel *model, const MsFindings *cha
       }
       ms_strbuild_append_byte(out, ']');
     }
+    /* [file index, [added head lines...], [[head line a removed line sat before, its text]...]] for the inline hunks */
+    ms_strbuild_append_text(out, "],\"h\":[");
+    first = true;
+    for (size_t i = 0; i < touched->len; i++) {
+      const MsTouched *t = &touched->ptr[i];
+      size_t file = 0;
+      if (!has_file(&ix, t->file, &file)) {
+        continue;
+      }
+      ms_strbuild_append_text(out, first ? "[" : ",[");
+      first = false;
+      number(out, file);
+      ms_strbuild_append_text(out, ",[");
+      for (size_t l = 0; l < t->added_count; l++) {
+        ms_strbuild_append_text(out, l > 0 ? "," : "");
+        ms_strbuild_append_i64(out, t->added[l]);
+      }
+      ms_strbuild_append_text(out, "],[");
+      for (size_t l = 0; l < t->removed.len; l++) {
+        ms_strbuild_append_text(out, l > 0 ? ",[" : "[");
+        ms_strbuild_append_i64(out, t->removed_at[l]);
+        ms_strbuild_append_byte(out, ',');
+        ms_json_string(out, t->removed.ptr[l]);
+        ms_strbuild_append_byte(out, ']');
+      }
+      ms_strbuild_append_text(out, "]]");
+    }
     ms_strbuild_append_byte(out, ']');
   }
   ms_strbuild_append_byte(out, '}');
