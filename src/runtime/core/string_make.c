@@ -43,9 +43,6 @@ MsString msrt_string_make(MsSpan text) {
   if (text.len == 0) {
     return ms_string_empty();
   }
-  if (text.len == 1 && text.ptr[0] < 0x80) {
-    return ms_string_from_span(text); /* inline: a short string is its two words */
-  }
   if (text.len > MSRT_STRING_LIMIT) {
     msrt_string_limit_post();
     return ms_string_empty();
@@ -94,28 +91,12 @@ void msrt_string_from_bytes(const uint8_t *ptr, size_t len, MsString *out) {
   *out = msrt_string_make(ms_span_of(ptr, len));
 }
 
-void msrt_string_empty(MsString *out) {
-  *out = ms_string_empty();
-}
-
 void msrt_string_clone(const MsString *s, MsString *out) {
   ms_stats_copy(1, ms_string_span(s).len);
   *out = ms_string_clone(s);
   if (msrt_string_is_known_ascii(s)) {
     msrt_string_mark_ascii(out);
   }
-}
-
-/* `tagged` is the second word of an owned string or a view, never of an inline string. */
-void msrt_str_copy(const uint8_t *ptr, size_t tagged, MsString *out) {
-  *out = ms_string_from_span(ms_span_of(ptr, tagged & MS_STRING_LENGTH_MASK));
-  if ((tagged & MS_STRING_ASCII_FLAG) != 0) {
-    msrt_string_mark_ascii(out);
-  }
-}
-
-void msrt_str_free(uint8_t *ptr) {
-  ms_free(ptr);
 }
 
 void msrt_string_free(const MsString *s) {

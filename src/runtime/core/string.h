@@ -11,15 +11,9 @@
 
 /* ms-sig: msrt_string_from_bytes(ptr: *const u8, len: usize, out: *mut StrVal) @domain=string @end */
 void msrt_string_from_bytes(const uint8_t *ptr, size_t len, MsString *out);
-/* ms-sig: msrt_string_empty(out: *mut StrVal) @domain=string @end */
-void msrt_string_empty(MsString *out);
 /* ms-sig: msrt_string_clone(s: *const StrVal, out: *mut StrVal) @domain=string @op=clone
  */
 void msrt_string_clone(const MsString *s, MsString *out);
-/* ms-sig: msrt_str_copy(ptr: *const u8, tagged: usize, out: *mut StrVal) @domain=string @end */
-void msrt_str_copy(const uint8_t *ptr, size_t tagged, MsString *out);
-/* ms-sig: msrt_str_free(ptr: *mut u8) @domain=string @end */
-void msrt_str_free(uint8_t *ptr);
 /* ms-sig: msrt_string_free(s: *const StrVal) @domain=string @end */
 void msrt_string_free(const MsString *s);
 /* ms-sig: msrt_string_concat(a: *const StrVal, b: *const StrVal, out: *mut StrVal) @domain=string
@@ -40,8 +34,6 @@ void msrt_string_trim(const MsString *s, MsString *out);
 void msrt_string_trim_start(const MsString *s, MsString *out);
 /* ms-sig: msrt_string_trim_end(s: *const StrVal, out: *mut StrVal) @borrows @leaf @domain=string */
 void msrt_string_trim_end(const MsString *s, MsString *out);
-/* ms-sig: msrt_string_char_at(s: *const StrVal, at: i64, out: *mut StrVal) @domain=string @end */
-void msrt_string_char_at(const MsString *s, int64_t at, MsString *out);
 /* ms-sig: msrt_string_slice(s: *const StrVal, start: i64, end: i64, out: *mut StrVal) @domain=string @end */
 void msrt_string_slice(const MsString *s, int64_t start, int64_t end, MsString *out);
 /* ms-sig: msrt_string_view(s: *const StrVal, start: i64, end: i64, out: *mut StrVal) @borrows @domain=string
@@ -65,14 +57,8 @@ uint8_t msrt_string_starts_with(const MsString *a, const MsString *v);
 uint8_t msrt_string_ends_with(const MsString *a, const MsString *v);
 /* ms-sig: msrt_string_scalar_length(s: *const StrVal) -> i64 @domain=string @leaf @end */
 int64_t msrt_string_scalar_length(const MsString *s);
-/* ms-sig: msrt_string_char_width(s: *const StrVal, at: i64) -> i64 @domain=string @leaf @end */
-int64_t msrt_string_char_width(const MsString *s, int64_t at);
-/* ms-sig: msrt_string_scalar_at_byte(s: *const StrVal, at: i64) -> i64 @domain=string @leaf @end */
-int64_t msrt_string_scalar_at_byte(const MsString *s, int64_t at);
 /* ms-sig: msrt_string_contains(a: *const StrVal, v: *const StrVal) -> u8 @domain=string @leaf @end */
 uint8_t msrt_string_contains(const MsString *a, const MsString *v);
-/* ms-sig: msrt_string_contains_multi(a: *const StrVal, v: *const StrVal) -> u8 @domain=string @leaf @end */
-uint8_t msrt_string_contains_multi(const MsString *a, const MsString *v);
 /* ms-sig: msrt_string_count(a: *const StrVal, v: *const StrVal) -> i64 @domain=string @leaf @end */
 int64_t msrt_string_count(const MsString *a, const MsString *v);
 /* ms-sig: msrt_string_index_of(a: *const StrVal, v: *const StrVal, out: *mut i64) -> u8 @domain=string

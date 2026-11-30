@@ -229,6 +229,9 @@ static void accept_ready(MsNetCore *listener, MsNetCore *client) {
   AcceptOp *waiting = listener->accepting;
   if (waiting != NULL) {
     listener->accepting = waiting->next;
+    if (listener->accepting == NULL) {
+      listener->accepting_tail = NULL;
+    }
     waiting->result = client;
     ms_net_op_done(&waiting->op, 0);
     return;
@@ -236,11 +239,12 @@ static void accept_ready(MsNetCore *listener, MsNetCore *client) {
   Ready *entry = ms_alloc(sizeof *entry);
   entry->core = client;
   entry->next = NULL;
-  Ready **tail = (Ready **)&listener->ready;
-  while (*tail != NULL) {
-    tail = &(*tail)->next;
+  if (listener->ready_tail != NULL) {
+    ((Ready *)listener->ready_tail)->next = entry;
+  } else {
+    listener->ready = entry;
   }
-  *tail = entry;
+  listener->ready_tail = entry;
 }
 
 static void accept_start(MsNetOp *op) {
@@ -251,26 +255,41 @@ static void accept_start(MsNetOp *op) {
     ms_net_op_done(op, MS_NET_CLOSED);
   } else if (entry != NULL) {
     listener->ready = entry->next;
+    if (listener->ready == NULL) {
+      listener->ready_tail = NULL;
+    }
     accept->result = entry->core;
     ms_free(entry);
     ms_net_op_done(op, 0);
   } else {
-    AcceptOp **tail = (AcceptOp **)&listener->accepting;
-    while (*tail != NULL) {
-      tail = &(*tail)->next;
+    accept->next = NULL;
+    if (listener->accepting_tail != NULL) {
+      ((AcceptOp *)listener->accepting_tail)->next = accept;
+    } else {
+      listener->accepting = accept;
     }
-    *tail = accept;
+    listener->accepting_tail = accept;
   }
 }
 
 static void accept_abandon(MsNetOp *op) {
   AcceptOp *accept = (AcceptOp *)op;
-  AcceptOp **link = (AcceptOp **)&accept->listener->accepting;
-  while (*link != NULL && *link != accept) {
-    link = &(*link)->next;
+  MsNetCore *listener = accept->listener;
+  AcceptOp *prev = NULL;
+  AcceptOp *cur = listener->accepting;
+  while (cur != NULL && cur != accept) {
+    prev = cur;
+    cur = cur->next;
   }
-  if (*link == accept) {
-    *link = accept->next;
+  if (cur == accept) {
+    if (prev != NULL) {
+      prev->next = accept->next;
+    } else {
+      listener->accepting = accept->next;
+    }
+    if (listener->accepting_tail == accept) {
+      listener->accepting_tail = prev;
+    }
     ms_net_op_done(op, UV_ECANCELED);
   }
 }
@@ -284,12 +303,14 @@ void ms_net_listen_close_ops(MsNetCore *core) {
     core->accepting = waiting->next;
     ms_net_op_done(&waiting->op, MS_NET_CLOSED);
   }
+  core->accepting_tail = NULL;
   while (core->ready != NULL) {
     Ready *entry = core->ready;
     core->ready = entry->next;
     ms_net_core_discard(entry->core);
     ms_free(entry);
   }
+  core->ready_tail = NULL;
 }
 
 /* The next connection, as a handle or (`raw`) as a pending id for msstd_net_connection_adopt. */

@@ -74,42 +74,6 @@ void msrt_list_drop_n(const MsList *v, const MsTypeDesc *d, int64_t count, MsLis
   ms_list_clone_desc(&rest, d, out);
 }
 
-/* How many pieces of `size` elements, starting every `step`, a list of `len` splits into. */
-static size_t piece_count(size_t len, size_t size, size_t step, bool short_last) {
-  if (short_last) {
-    return len / step + (len % step != 0);
-  }
-  return len >= size ? (len - size) / step + 1 : 0;
-}
-
-/* `chunks(size)` and `windows(size)`: lists of copies of `size` consecutive elements, starting every `step`
- * elements. `short_last` keeps a final shorter piece (chunks); otherwise only full pieces are made
- * (windows). `od` describes the outer list's element, a list. */
-void msrt_list_pieces(const MsList *v, const MsTypeDesc *d, const MsTypeDesc *od, int64_t size, int64_t step,
-                      uint8_t short_last, MsList *out) {
-  if (size <= 0) { /* no group of zero or fewer elements exists */
-    *out = empty_list;
-    return;
-  }
-  const size_t piece_size = (size_t)size;
-  const size_t stride = step > 1 ? (size_t)step : 1;
-  MsList result = empty_list;
-  const size_t pieces = piece_count(v->len, piece_size, stride, short_last != 0);
-  if (pieces != 0) {
-    ms_list_reserve(&result, od->size, pieces);
-  }
-  for (size_t start = 0; start < v->len && (short_last != 0 || v->len - start >= piece_size);
-       start += stride) {
-    const size_t room = v->len - start;
-    const MsList range = msrt_list_view_of(v, d, start, piece_size < room ? piece_size : room);
-    MsList piece = empty_list;
-    ms_list_clone_desc(&range, d, &piece);
-    __builtin_memcpy(ms_list_slot(&result, od, result.len), &piece, sizeof piece);
-    result.len++;
-  }
-  *out = result;
-}
-
 /* The capacity a concatenation keeps: the spare room the copy-then-extend path used to leave. */
 static size_t concat_capacity(size_t a_len, size_t b_len, size_t total) {
   if (b_len == 0) {

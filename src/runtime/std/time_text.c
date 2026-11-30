@@ -150,7 +150,6 @@ void msstd_time_timestamp_to_string(const MsTimestamp *value, MsString *out) {
   }
   ms_strbuild_append_byte(&buffer, 'Z');
   *out = ms_strbuild_finish(&buffer);
-  ms_strbuild_free(&buffer);
 }
 
 /* ---- calendar fields and formatting ---- */
@@ -185,8 +184,8 @@ void msstd_time_timestamp_calendar(const MsTimestamp *value, int64_t offset, con
                       .nanosecond = c->nanosecond,
                       .weekday = c->weekday,
                       .day_of_year = c->day_of_year,
-                      .offset_seconds = offset};
-  *(&out->zone) = ms_string_from_span(ms_span_of(date.zone.ptr, date.zone.len));
+                      .offset_seconds = offset,
+                      .zone = ms_string_clone(zone)};
 }
 
 /* The pattern tokens, tried in this order at each position: the first that matches wins. */

@@ -12,9 +12,7 @@ MS_WINAPI void *RtlVirtualUnwind(uint32_t kind, uintptr_t image, uintptr_t pc, v
 MS_WINAPI void GetCurrentThreadStackLimits(uintptr_t *low, uintptr_t *high);
 // NOLINTEND(readability-identifier-naming)
 
-enum { MAX_NATIVE_FRAMES = 256 };
-
-void ms_sys_stack_bounds(uintptr_t *low, uintptr_t *high) { GetCurrentThreadStackLimits(low, high); }
+static void ms_sys_stack_bounds(uintptr_t *low, uintptr_t *high) { GetCurrentThreadStackLimits(low, high); }
 
 bool ms_sys_frame_pointer_chain(void) { return false; }
 

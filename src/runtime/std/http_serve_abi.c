@@ -279,15 +279,15 @@ MsObj *msstd_http_exchange_headers(const MsObj *object) {
 }
 
 void msstd_http_exchange_method(const MsObj *object, MsString *out) {
-  *out = ms_string_from_span(ms_string_span(&exchange_of(object)->method));
+  *out = ms_string_clone(&exchange_of(object)->method);
 }
 
 void msstd_http_exchange_path(const MsObj *object, MsString *out) {
-  *out = ms_string_from_span(ms_string_span(&exchange_of(object)->path));
+  *out = ms_string_clone(&exchange_of(object)->path);
 }
 
 void msstd_http_exchange_query(const MsObj *object, MsString *out) {
-  *out = ms_string_from_span(ms_string_span(&exchange_of(object)->query));
+  *out = ms_string_clone(&exchange_of(object)->query);
 }
 
 void msstd_http_exchange_protocol(const MsObj *object, MsString *out) {

@@ -70,6 +70,10 @@ void ms_fs_job_fail(MsFsJob *job, int code, const char *operation, MsSpan path) 
 bool ms_fs_text_ok(MsSpan bytes) { return ms_utf8_is_valid(bytes.ptr, bytes.len); }
 
 void ms_fs_append_lossy(MsStrBuild *out, MsSpan bytes) {
+  if (ms_utf8_is_valid(bytes.ptr, bytes.len)) {
+    ms_strbuild_append(out, bytes);
+    return;
+  }
   size_t at = 0;
   while (at < bytes.len) {
     const MsRune rune = ms_utf8_decode(bytes.ptr + at, bytes.len - at);

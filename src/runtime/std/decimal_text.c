@@ -49,7 +49,6 @@ typedef struct MsMantissa {
   size_t trailing_zeros;
   size_t count;
   size_t fraction;
-  MsU128 trimmed; /* the digits without leading or trailing zeros, when there are at most 34 of them */
   bool too_wide;
 } MsMantissa;
 

@@ -44,35 +44,12 @@ int64_t msrt_string_scalar_length(const MsString *s) {
   return (int64_t)ms_utf8_count(text.ptr, text.len);
 }
 
-/* The scalar that starts at byte `at`; an offset outside the string reads as an invalid byte. */
-static MsRune rune_at(const MsString *s, int64_t at) {
-  const MsSpan text = msrt_text(s);
-  if (at < 0 || (uint64_t)at >= text.len) {
-    return (MsRune){MS_RUNE_ERROR, 1};
-  }
-  return ms_utf8_decode(text.ptr + at, text.len - (size_t)at);
-}
-
-/* Byte width of the character that starts at byte `at`. */
-int64_t msrt_string_char_width(const MsString *s, int64_t at) {
-  return rune_at(s, at).width;
-}
-
-int64_t msrt_string_scalar_at_byte(const MsString *s, int64_t at) {
-  return rune_at(s, at).rune;
-}
-
 /* ---- search ---- */
 
 uint8_t msrt_string_contains(const MsString *a, const MsString *v) {
   const MsSpan text = msrt_text(a);
   const MsSpan needle = msrt_text(v);
   return ms_find(text.ptr, text.len, needle.ptr, needle.len) != SIZE_MAX;
-}
-
-/* contains where the caller knows the needle has two or more bytes (a literal). */
-uint8_t msrt_string_contains_multi(const MsString *a, const MsString *v) {
-  return msrt_string_contains(a, v);
 }
 
 /* Non-overlapping occurrences of v in a; an empty v counts the scalars plus one. */

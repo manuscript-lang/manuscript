@@ -93,23 +93,6 @@ void msrt_string_trim_end(const MsString *s, MsString *out) {
 
 /* ---- characters ---- */
 
-/* The character that starts at byte `at` (a lead byte or a stray byte, which reads as U+FFFD) as a
- * one-character string; an offset outside the text gives the empty string. */
-void msrt_string_char_at(const MsString *s, int64_t at, MsString *out) {
-  static const uint8_t replacement[] = {0xEF, 0xBF, 0xBD};
-  const MsSpan text = msrt_text(s);
-  if (at < 0 || (uint64_t)at >= text.len) {
-    *out = ms_string_empty();
-    return;
-  }
-  const MsRune rune = ms_utf8_decode(text.ptr + at, text.len - (size_t)at);
-  if (rune.rune == MS_RUNE_ERROR && rune.width == 1) {
-    *out = msrt_string_make(ms_span_of(replacement, sizeof replacement));
-    return;
-  }
-  *out = msrt_string_make(ms_span_of(text.ptr + at, rune.width));
-}
-
 /* ---- slices and views ---- */
 
 static bool is_boundary(MsSpan text, size_t index) {

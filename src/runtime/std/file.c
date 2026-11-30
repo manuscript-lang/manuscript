@@ -621,29 +621,25 @@ static size_t count_lines(MsSpan data, bool *terminated) {
   size_t lines = 0;
   size_t start = 0;
   *terminated = true;
-  for (size_t i = 0; i < data.len; i++) {
-    if (data.ptr[i] == '\n') {
+  while (start < data.len) {
+    const uint8_t *nl = __builtin_memchr(data.ptr + start, '\n', data.len - start);
+    if (nl == NULL) {
       lines += 1;
-      start = i + 1;
+      *terminated = false;
+      break;
     }
-  }
-  if (start < data.len) {
     lines += 1;
-    *terminated = false;
+    start = (size_t)(nl - data.ptr) + 1;
   }
   return lines;
 }
 
 static void write_lines(MsSpan data, bool terminated, MsList *out) {
   size_t start = 0;
-  for (size_t i = 0; i <= data.len; i++) {
-    const bool at_newline = i < data.len && data.ptr[i] == '\n';
-    if (!at_newline && i < data.len) {
-      continue;
-    }
-    if (!at_newline && start == data.len) {
-      break;
-    }
+  while (start < data.len) {
+    const uint8_t *nl = __builtin_memchr(data.ptr + start, '\n', data.len - start);
+    const bool at_newline = nl != NULL;
+    const size_t i = at_newline ? (size_t)(nl - data.ptr) : data.len;
     size_t end = i;
     if ((at_newline || terminated) && end > start && data.ptr[end - 1] == '\r') {
       end -= 1;
