@@ -227,21 +227,6 @@ static MsSpan entry_text(MsArena *arena, MsSpan name, MsSpan value) {
   return text;
 }
 
-static MsSpan error_text(MsArena *arena, const char *format, MsSpan name) {
-  MsStrBuild text = ms_strbuild_new();
-  const char *at = format;
-  while (*at != 0) {
-    if (at[0] == '%' && at[1] == 'N') {
-      ms_strbuild_append(&text, name);
-      at += 2;
-      continue;
-    }
-    ms_strbuild_append_byte(&text, (uint8_t)*at++);
-  }
-  const MsSpan copy = ms_message_take_builder(arena, &text);
-  return copy;
-}
-
 bool ms_edit_default_name(MsArena *arena, MsSpan url, MsSpan *name) {
   size_t end = url.len;
   while (end > 0 && url.ptr[end - 1] == '/') {
@@ -295,8 +280,8 @@ bool ms_edit_add_dependency(MsArena *arena, MsSpan text, const MsDependencyEdit 
   Items items;
   if (index >= 0 && table_items(arena, &lines, &document, index, &items) &&
       find_key(&document, &items, dependency->name) != 0) {
-    *error = error_text(arena, "%N is already in [dependencies]; run `ms remove %N` first, or edit its entry",
-                        dependency->name);
+    *error = ms_message_format(arena, "%S is already in [dependencies]; run `ms remove %S` first, or edit its entry",
+                               dependency->name, dependency->name);
     toml_free(&document);
     return false;
   }
@@ -370,7 +355,7 @@ bool ms_edit_remove_dependency(MsArena *arena, MsSpan text, MsSpan name, MsSpan 
   }
   bool *drop = MS_ARENA_NEW_ARRAY(arena, bool, lines.count + 1);
   if (!mark_removal(arena, &lines, &document, "dependencies", name, drop)) {
-    *error = error_text(arena, "%N is not in [dependencies]", name);
+    *error = ms_message_format(arena, "%S is not in [dependencies]", name);
     toml_free(&document);
     return false;
   }

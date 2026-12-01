@@ -75,7 +75,7 @@ size_t lex_open_delimiters(const Scanner *s);
 int lex_peek(const Scanner *s, size_t i);
 MsPos lex_pos(const Scanner *s);
 MsSpan lex_quote_rune(Scanner *s, uint32_t scalar);
-bool lex_read_leading_space(Scanner *s, size_t *leading);
+void lex_read_leading_space(Scanner *s);
 MsSpan lex_normalize(MsArena *arena, MsSpan source, const uint32_t **offsets);
 void lex_scanner_init(Scanner *s, MsArena *arena, MsSpan text, const uint32_t *line_offsets, MsDiag *diag);
 void lex_scanner_free(Scanner *s);

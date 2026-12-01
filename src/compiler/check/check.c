@@ -59,6 +59,7 @@ static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *
   for (uint32_t index = 0; index < program->modules.len; index++) {
     ms_check_declare(program, index);
   }
+  ms_check_index_prelude(program);
   for (uint32_t index = 0; index < program->modules.len; index++) {
     ms_check_bind_imports(program, index);
   }
