@@ -1,0 +1,4 @@
+[project]
+name = "compiler-link"
+source = "src"
+effects = ["std.fs.delete", "std.fs.read", "std.fs.write", "std.process.run", "std.system.read"]

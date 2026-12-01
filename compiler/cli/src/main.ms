@@ -1,0 +1,260 @@
+// ms: allow_effect ffi
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.run
+// ms: allow_effect std.system.read
+
+// `ms1`: self-hosted Manuscript compiler CLI (Stage 1a vertical slice).
+import (
+	stderr from "@std/io/io.ms",
+	arguments, environment from "@std/os/env.ms",
+	read_file, remove, temporary_directory from "@std/os/fs.ms",
+	run from "@std/os/process.ms",
+	Os, os, system_info from "@std/os/system.ms",
+
+	emit_llvm_ir from "@emit/emit_llvm.ms",
+	compile_llvm_ir from "@emit/llvm_ffi.ms",
+	emit_cranelift_object from "@emit_cl/emit_cl.ms",
+	check_ast from "@hir/check.ms",
+	link_object from "@link/link.ms",
+	lower_hir from "@mir/lower.ms",
+	print_mir from "@mir/print.ms",
+	verify_mir from "@mir/verify.ms",
+	parse from "@syntax/parser.ms",
+)
+
+fn note(msg String) Void {
+	void stderr().write(f"{msg}\n").get()
+}
+
+fn env_or(name, fallback String) String {
+	all := environment().get_or(Map[String, String]())
+	found := all.get(name)
+	if found != null { return found.clone() }
+
+	return fallback.clone()
+}
+
+fn host_triple() String {
+	arch := system_info().architecture
+	fam := os()
+	cpu := if arch == "arm64" { "aarch64" } else { "x86_64" }
+	if fam == Os.Macos { return f"{cpu}-apple-darwin" }
+	if fam == Os.Windows { return f"{cpu}-pc-windows-gnu" }
+
+	return f"{cpu}-unknown-linux-gnu"
+}
+
+fn read_source(path String) String! {
+	raw := read_file(path).wait()?
+	return ok(ok_or(raw.decode_utf8(), Error(f"invalid UTF-8 in {path}"))?)
+}
+
+fn compile_to_object(path String, debug Bool, emit_kind String) Int {
+	src_res := read_source(path)
+
+	if src_res.is_error() {
+		note(src_res.err().message)
+		return 1
+	}
+
+	hir := check_ast(parse(0, src_res.get()))
+
+	if not hir.diags.is_empty() {
+		for d in hir.diags {
+			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
+		}
+		return 1
+	}
+
+	if emit_kind == "check" {
+		print(f"Checked {path}")
+		return 0
+	}
+
+	mir := lower_hir(hir)
+	verrs := verify_mir(mir)
+
+	if not verrs.is_empty() {
+		for e in verrs {
+			note(f"internal mir verify error: {e}")
+		}
+		return 1
+	}
+
+	if emit_kind == "mir" {
+		print(print_mir(mir))
+		return 0
+	}
+
+	if emit_kind == "ir" {
+		print(emit_llvm_ir(mir))
+		return 0
+	}
+
+	return 0
+}
+
+fn build_file(path, output String, debug Bool) Int {
+	src_res := read_source(path)
+
+	if src_res.is_error() {
+		note(src_res.err().message)
+		return 1
+	}
+
+	hir := check_ast(parse(0, src_res.get()))
+
+	if not hir.diags.is_empty() {
+		for d in hir.diags {
+			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
+		}
+		return 1
+	}
+
+	mir := lower_hir(hir)
+	verrs := verify_mir(mir)
+
+	if not verrs.is_empty() {
+		for e in verrs {
+			note(f"internal mir verify error: {e}")
+		}
+		return 1
+	}
+
+	lld_path := env_or("MS_LLD", "")
+
+	if debug {
+		cl_lib := env_or("MS_CRANELIFT", "")
+
+		if cl_lib == "" {
+			note("MS_CRANELIFT is not set")
+			return 1
+		}
+
+		obj_res := emit_cranelift_object(cl_lib, mir)
+
+		if obj_res.is_error() {
+			note(obj_res.err().message)
+			return 1
+		}
+
+		linked := link_object(obj_res.get(), output, lld_path)
+
+		if linked.is_error() {
+			note(linked.err().message)
+			return 1
+		}
+
+		return 0
+	}
+
+	llvm_lib := env_or("MS_LLVM", "")
+
+	if llvm_lib == "" {
+		note("MS_LLVM is not set")
+		return 1
+	}
+
+	ir := emit_llvm_ir(mir)
+	obj_res := compile_llvm_ir(llvm_lib, host_triple(), "default<O2>", 2, ir)
+
+	if obj_res.is_error() {
+		note(obj_res.err().message)
+		return 1
+	}
+
+	linked := link_object(obj_res.get(), output, lld_path)
+
+	if linked.is_error() {
+		note(linked.err().message)
+		return 1
+	}
+
+	return 0
+}
+
+fn main() Int {
+	args := arguments()
+
+	if args.length() < 2 {
+		note(
+			"usage: ms1 (check|build|run) [--build-type Debug|Release] [--emit mir|ir] <file.ms> [-o <out>]"
+		)
+		return 2
+	}
+
+	cmd := args[0]
+	var debug = true
+	var emit_kind = ""
+	var output = ""
+	var file = ""
+	var i = 1
+
+	while i < args.length() {
+		arg := args[i]
+
+		if arg == "--build-type" and i + 1 < args.length() {
+			debug = args[i + 1] != "Release"
+			i += 2
+		} else if arg == "--emit" and i + 1 < args.length() {
+			emit_kind = args[i + 1].clone()
+			i += 2
+		} else if arg == "-o" and i + 1 < args.length() {
+			output = args[i + 1].clone()
+			i += 2
+		} else {
+			file = arg.clone()
+			i += 1
+		}
+	}
+
+	if file == "" {
+		note("missing input .ms file")
+		return 2
+	}
+
+	if cmd == "check" {
+		return compile_to_object(file, debug, "check")
+	}
+	if cmd == "build" and emit_kind != "" {
+		return compile_to_object(file, debug, emit_kind)
+	}
+
+	if cmd == "build" {
+		out_path := if output != "" { output } else { "a.out" }
+		code := build_file(file, out_path, debug)
+		if code == 0 { print(f"Built {out_path}") }
+		return code
+	}
+
+	if cmd == "run" {
+		tmp_res := temporary_directory("ms1-run-")
+
+		if tmp_res.is_error() {
+			note(tmp_res.err().message)
+			return 1
+		}
+
+		bin := f"{tmp_res.get()}/prog"
+		code := build_file(file, bin, debug)
+		if code != 0 { return code }
+
+		empty_args List[String] := []
+		run_res := run(bin, empty_args).wait()
+		void remove(bin)
+
+		if run_res.is_error() {
+			note(run_res.err().message)
+			return 1
+		}
+
+		return run_res.get().exit_code
+	}
+
+	note(f"unknown command `{cmd}`")
+	return 2
+}

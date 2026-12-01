@@ -1,0 +1,255 @@
+// HIR -> packed SoA MIR lowering with explicit CFG blocks and checked arithmetic ops.
+import (
+	MIR_NONE,
+	MOP_ADD_CHK,
+	MOP_AND,
+	MOP_BCONST,
+	MOP_BRIF,
+	MOP_CALL,
+	MOP_CMP_EQ,
+	MOP_CMP_GE,
+	MOP_CMP_GT,
+	MOP_CMP_LE,
+	MOP_CMP_LT,
+	MOP_CMP_NE,
+	MOP_DIV_CHK,
+	MOP_ICONST,
+	MOP_JMP,
+	MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE,
+	MOP_MOD_CHK,
+	MOP_MUL_CHK,
+	MOP_NEG_CHK,
+	MOP_NOT,
+	MOP_OR,
+	MOP_RET,
+	MOP_SUB_CHK,
+	MirFunc,
+	MirModule,
+	mir_func_new from "./mir.ms",
+	HIR_NONE,
+	HK_ADD_CHECKED,
+	HK_AND,
+	HK_BLOCK,
+	HK_BOOL_LIT,
+	HK_CALL,
+	HK_CMP_EQ,
+	HK_CMP_GE,
+	HK_CMP_GT,
+	HK_CMP_LE,
+	HK_CMP_LT,
+	HK_CMP_NE,
+	HK_DIV_CHECKED,
+	HK_EXPR_STMT,
+	HK_IF,
+	HK_INT_LIT,
+	HK_LOCAL_DEF,
+	HK_LOCAL_GET,
+	HK_LOCAL_SET,
+	HK_MOD_CHECKED,
+	HK_MUL_CHECKED,
+	HK_NEG_CHECKED,
+	HK_NOT,
+	HK_RETURN,
+	HK_SUB_CHECKED,
+	HK_WHILE,
+	HirFunc,
+	HirModule from "@hir/hir.ms",
+	TY_VOID from "@hir/types.ms",
+	span_none from "@syntax/span.ms",
+)
+
+type LowerFn {
+	func MirFunc
+	cur UInt32
+}
+
+fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
+	if node == HIR_NONE or self.func.is_terminated(
+		self.cur
+	) { return }
+
+	tag := hir.tag(node)
+	span := hir.span(node).clone()
+
+	if tag == HK_BLOCK {
+		ex := hir.lhs(node).to_int()
+		count := hir.rhs(node).to_int()
+
+		for i in 0..count {
+			if self.func.is_terminated(self.cur) { break }
+
+			self.lower_stmt(hir, hir.extra[ex + i])
+		}
+
+		return
+	}
+
+	if tag == HK_RETURN {
+		expr := hir.lhs(node)
+		val := if expr != HIR_NONE {
+			self.lower_expr(hir, expr)
+		} else {
+			MIR_NONE
+		}
+		self.func.terminate(self.cur, MOP_RET, val, 0, span)
+		return
+	}
+
+	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
+		local_id := hir.lhs(node)
+		val := self.lower_expr(hir, hir.rhs(node))
+		_s := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, local_id, val, span)
+		return
+	}
+
+	if tag == HK_WHILE {
+		head := self.func.new_block()
+		body := self.func.new_block()
+		exit := self.func.new_block()
+		self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
+		self.cur = head
+
+		cond := self.lower_expr(hir, hir.lhs(node))
+		ex := self.func.push_extra(body)
+		_e := self.func.push_extra(exit)
+		self.func.terminate(self.cur, MOP_BRIF, cond, ex, span.clone())
+		self.cur = body
+		self.lower_stmt(hir, hir.rhs(node))
+		if not self.func.is_terminated(self.cur) {
+			self.func.terminate(self.cur, MOP_JMP, head, 0, span)
+		}
+		self.cur = exit
+		return
+	}
+
+	if tag == HK_EXPR_STMT {
+		_v := self.lower_expr(hir, hir.lhs(node))
+	}
+}
+
+fn map_bin_op(tag UInt8) UInt8 {
+	if tag == HK_ADD_CHECKED { return MOP_ADD_CHK }
+	if tag == HK_SUB_CHECKED { return MOP_SUB_CHK }
+	if tag == HK_MUL_CHECKED { return MOP_MUL_CHK }
+	if tag == HK_DIV_CHECKED { return MOP_DIV_CHK }
+	if tag == HK_MOD_CHECKED { return MOP_MOD_CHK }
+	if tag == HK_CMP_EQ { return MOP_CMP_EQ }
+	if tag == HK_CMP_NE { return MOP_CMP_NE }
+	if tag == HK_CMP_LT { return MOP_CMP_LT }
+	if tag == HK_CMP_LE { return MOP_CMP_LE }
+	if tag == HK_CMP_GT { return MOP_CMP_GT }
+	if tag == HK_CMP_GE { return MOP_CMP_GE }
+	if tag == HK_AND { return MOP_AND }
+
+	return MOP_OR
+}
+
+fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
+	if node == HIR_NONE { return MIR_NONE }
+
+	tag := hir.tag(node)
+	ty := hir.ty(node)
+	span := hir.span(node).clone()
+
+	if tag == HK_INT_LIT {
+		val := hir.ints[hir.lhs(node).to_int()]
+		idx := self.func.add_int(val)
+		return self.func.emit(self.cur, MOP_ICONST, ty, idx, 0, span)
+	}
+
+	if tag == HK_BOOL_LIT {
+		return self.func.emit(self.cur, MOP_BCONST, ty, hir.lhs(node), 0, span)
+	}
+	if tag == HK_LOCAL_GET {
+		return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, hir.lhs(node), 0, span)
+	}
+
+	if tag == HK_NEG_CHECKED {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_NEG_CHK, ty, v, 0, span)
+	}
+
+	if tag == HK_NOT {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_NOT, ty, v, 0, span)
+	}
+
+	if tag == HK_CALL {
+		callee := hir.lhs(node)
+		ex := hir.rhs(node).to_int()
+		argc := hir.extra[ex].to_int()
+		var vals = List[UInt32]()
+		var vi = 0
+
+		while vi < argc {
+			vals.append(self.lower_expr(hir, hir.extra[ex + 1 + vi]))
+			vi += 1
+		}
+
+		mex := self.func.push_extra(vals.length().to_uint32() or 0)
+		for v in vals {
+			_p := self.func.push_extra(v)
+		}
+		return self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span)
+	}
+
+	if tag == HK_IF {
+		cond := self.lower_expr(hir, hir.lhs(node))
+		ex := hir.rhs(node).to_int()
+		then_node := hir.extra[ex]
+		else_node := hir.extra[ex + 1]
+		then_blk := self.func.new_block()
+		else_blk := self.func.new_block()
+		join_blk := self.func.new_block()
+		bex := self.func.push_extra(then_blk)
+		_e := self.func.push_extra(else_blk)
+		self.func.terminate(self.cur, MOP_BRIF, cond, bex, span.clone())
+		self.cur = then_blk
+		self.lower_stmt(hir, then_node)
+		if not self.func.is_terminated(self.cur) {
+			self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span.clone())
+		}
+		self.cur = else_blk
+
+		if else_node != HIR_NONE {
+			if hir.tag(else_node) == HK_IF {
+				_v := self.lower_expr(hir, else_node)
+			} else {
+				self.lower_stmt(hir, else_node)
+			}
+		}
+
+		if not self.func.is_terminated(self.cur) {
+			self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span)
+		}
+		self.cur = join_blk
+		return MIR_NONE
+	}
+
+	// Binary ops
+	lhs := self.lower_expr(hir, hir.lhs(node))
+	rhs := self.lower_expr(hir, hir.rhs(node))
+	return self.func.emit(self.cur, map_bin_op(tag), ty, lhs, rhs, span)
+}
+
+fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
+	var mf = mir_func_new(
+		f.name.clone(),
+		f.exported,
+		f.param_names.length().to_uint32() or 0,
+		f.local_types.clone(),
+		f.ret_type,
+	)
+	entry := mf.new_block()
+	var lf = LowerFn(mf, entry)
+	lf.lower_stmt(hir, f.body)
+	if not lf.func.is_terminated(lf.cur) {
+		lf.func.terminate(lf.cur, MOP_RET, MIR_NONE, 0, span_none())
+	}
+	return lf.func
+}
+
+export fn lower_hir(hir HirModule) MirModule {
+	return MirModule(hir.funcs.map(f => lower_one_func(hir, f)))
+}
