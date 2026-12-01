@@ -53,7 +53,7 @@ fn parse_file_worker(id UInt32, move path String) ParsedFile! {
 	return ok(ParsedFile(id: id, path: path, source: text, ast: ast, read_error: ""))
 }
 
-fn collect_ms_files(dir_path String, var out List[String]) Void! {
+fn collect_ms_files(dir_path String, include_tests Bool, var out List[String]) Void! {
 	entries := list(dir_path)?
 	var is_dir = Map[String, Bool]()
 	for entry in entries {
@@ -67,8 +67,11 @@ fn collect_ms_files(dir_path String, var out List[String]) Void! {
 		full := join([dir_path.clone(), name.clone()])
 
 		if is_dir.get(name) or false {
-			collect_ms_files(full, out)?
-		} else if name.ends_with(".ms") and not name.ends_with("_test.ms") {
+			collect_ms_files(full, include_tests, out)?
+		} else if (
+			name.ends_with(".ms")
+			and (include_tests or not name.ends_with("_test.ms"))
+		) {
 			out.append(canonicalize(full).get_or(normalize(full)))
 		}
 	}
@@ -128,28 +131,41 @@ fn dep_source_dir(dm Manifest?) String {
 	return dm.source.clone()
 }
 
-fn collect_manifest_seeds(manifest Manifest, var seeds List[String]) Void! {
+fn collect_manifest_seeds(
+	manifest Manifest,
+	include_tests Bool,
+	var seeds List[String],
+) Void! {
 	if manifest.is_workspace {
 		for mpath in manifest.workspace_members {
 			if exists(mpath).get_or(false) {
-				collect_manifest_seeds(load_manifest(mpath)?, seeds)?
+				collect_manifest_seeds(load_manifest(mpath)?, include_tests, seeds)?
 			}
 		}
 		return ok()
 	}
 
-	entry := existing_canon(
-		normalize(join([manifest.root_dir.clone(), manifest.entry.clone()]))
-	)
+	if not include_tests {
+		entry := existing_canon(
+			normalize(
+				join(
+					[
+						manifest.root_dir.clone(),
+						manifest.entry.clone(),
+					]
+				)
+			)
+		)
 
-	if entry != null {
-		seeds.append(entry)
-		return ok()
+		if entry != null {
+			seeds.append(entry)
+			return ok()
+		}
 	}
 
 	src_dir := normalize(join([manifest.root_dir.clone(), manifest.source.clone()]))
 	if exists(src_dir).get_or(false) {
-		collect_ms_files(src_dir, seeds)?
+		collect_ms_files(src_dir, include_tests, seeds)?
 	}
 }
 
@@ -169,12 +185,21 @@ fn topo_visit(
 	order.append(u.to_uint32() or 0)
 }
 
-export fn load_project(target_path String) ProjectGraph! {
+export fn load_project(target_path String) ProjectGraph! => load_project_opts(
+	target_path,
+	false,
+)
+
+export fn load_project_with_tests(
+	target_path String
+) ProjectGraph! => load_project_opts(target_path, true)
+
+fn load_project_opts(target_path String, include_tests Bool) ProjectGraph! {
 	canon := canonicalize(target_path).get_or(normalize(target_path))
 	var seeds = List[String]()
 
 	if canon.ends_with("ms.toml") {
-		collect_manifest_seeds(load_manifest(canon)?, seeds)?
+		collect_manifest_seeds(load_manifest(canon)?, include_tests, seeds)?
 	} else {
 		seeds.append(canon.clone())
 	}

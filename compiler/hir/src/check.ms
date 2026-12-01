@@ -4922,6 +4922,9 @@ fn var Checker.check_call(ast Ast, node UInt32, move span Span) UInt32 {
 	name := ast.strings.get(ast.lhs(node)).clone()
 	ex := ast.rhs(node).to_int()
 	argc := ast.extra[ex].to_int()
+	if name == "caller_site" and argc == 0 {
+		return self.emit_str_lit("", span)
+	}
 
 	if name == "print" {
 		if argc != 1 {

@@ -20,7 +20,7 @@ import (
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
 	emit_cranelift_object from "@emit_cl/emit_cl.ms",
 	check_ast from "@hir/check.ms",
-	check_project_hir from "@hir/check_project.ms",
+	check_project_hir, check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
 	check_workspace from "@hir/workspace.ms",
 	link_objects, runtime_link_args from "@link/link.ms",
@@ -29,7 +29,7 @@ import (
 	verify_mir from "@mir/verify.ms",
 	optimize_mir from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
-	load_project from "@project/loader.ms",
+	load_project, load_project_with_tests from "@project/loader.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -150,8 +150,16 @@ fn build_file(path, output String, debug Bool, link_libs List[String]) Int {
 		return 1
 	}
 
-	hir := hir_res.get()
+	return build_hir(hir_res.get(), path, output, debug, link_libs)
+}
 
+fn build_hir(
+	hir HirModule,
+	path,
+	output String,
+	debug Bool,
+	link_libs List[String],
+) Int {
 	if not hir.diags.is_empty() {
 		for d in hir.diags {
 			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
@@ -616,8 +624,113 @@ fn main() Int {
 		return res.exit_code
 	}
 
+	if cmd == "test" {
+		return cmd_test(file, debug, json_mode, link_libs, run_args)
+	}
+
 	note(f"unknown command `{cmd}`")
 	return 2
+}
+
+fn cmd_test(file String, debug, json_mode Bool, link_libs, run_args List[String]) Int {
+	graph_res := load_project_with_tests(file)
+
+	if graph_res.is_error() {
+		note(graph_res.err().message)
+		return 1
+	}
+
+	graph := graph_res.get()
+
+	if not graph.diags.is_empty() {
+		for d in graph.diags { note(d) }
+		return 1
+	}
+
+	hir := check_project_hir_tests(graph)
+	tmp_res := temporary_directory("ms1-test-")
+
+	if tmp_res.is_error() {
+		note(tmp_res.err().message)
+		return 1
+	}
+
+	bin := f"{tmp_res.get()}/tests"
+	code := build_hir(hir, file, bin, debug, link_libs)
+	if code != 0 { return code }
+
+	run_res := run(bin, run_args).wait()
+	void remove(bin)
+
+	if run_res.is_error() {
+		note(run_res.err().message)
+		return 1
+	}
+
+	res := run_res.get()
+	out_txt := res.stdout.decode_utf8() or ""
+	err_txt := res.stderr.decode_utf8() or ""
+	var passed = 0
+	var failed = 0
+	var test_jsons = List[String]()
+	var human_lines = List[String]()
+
+	for line in out_txt.lines() {
+		if line.starts_with("__MS_TEST_PASS__\t") {
+			parts := line.split("\t")
+			idx := if parts.length() > 1 { parts[1] } else { "0" }
+			tname := if parts.length() > 2 { parts[2] } else { "" }
+			passed += 1
+			test_jsons.append(
+				f"    \{\"index\": {idx}, \"duration_ns\": 0, \"name\": \"{json_escape(tname)}\", \"status\": \"passed\"\}"
+			)
+		} else if line.starts_with("__MS_TEST_FAIL__\t") {
+			parts := line.split("\t")
+			idx := if parts.length() > 1 { parts[1] } else { "0" }
+			tname := if parts.length() > 2 { parts[2] } else { "" }
+			emsg := if parts.length() > 3 { parts[3] } else { "" }
+			failed += 1
+			human_lines.append(f"FAIL {tname}: {emsg}")
+			test_jsons.append(
+				f"    \{\"index\": {idx}, \"duration_ns\": 0, \"name\": \"{json_escape(tname)}\", \"status\": \"failed\", \"message\": \"{json_escape(emsg)}\"\}"
+			)
+		} else if not line.is_empty() {
+			human_lines.append(line.clone())
+		}
+	}
+
+	total := passed + failed
+	summary_line := f"{total} tests, {failed} failed\n"
+	human_out := if human_lines.is_empty() {
+		summary_line.clone()
+	} else {
+		f"{human_lines.join("\n")}\n{summary_line}"
+	}
+
+	if json_mode {
+		tests_body := if test_jsons.is_empty() {
+			"[]"
+		} else {
+			f"[\n{test_jsons.join(",\n")}\n  ]"
+		}
+		exit_c := if failed == 0 and res.exit_code == 0 { 0 } else { 1 }
+		print(
+			f"\{\n  \"repeat\": 1,\n  \"format\": 1,\n  \"source_root\": \"{json_escape(file)}\",\n  \"tests\": {tests_body},\n  \"summary\": \{\"available\": {total}, \"selected\": {total}, \"passed\": {passed}, \"failed\": {failed}, \"skipped\": 0, \"not_run\": 0, \"duration_ns\": 0\},\n  \"completed\": true,\n  \"exit_code\": {exit_c},\n  \"stdout\": \"{json_escape(human_out)}\",\n  \"diagnostics\": []\n\}"
+		)
+		if not err_txt.is_empty() {
+			void stderr().write(err_txt).get()
+		}
+		return exit_c
+	}
+
+	void stdout().write(human_out).get()
+	if not err_txt.is_empty() {
+		void stderr().write(err_txt).get()
+	}
+	if res.exit_code < 0 or res.exit_code > 125 {
+		exit(res.exit_code.to_uint32() or 1)
+	}
+	return if failed == 0 and res.exit_code == 0 { 0 } else { 1 }
 }
 
 extern fn exit(code UInt32) Void
