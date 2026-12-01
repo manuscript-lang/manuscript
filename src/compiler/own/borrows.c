@@ -933,14 +933,13 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   }
 }
 
-void ms_own_borrows(MsCheckProgram *program) {
+void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes) {
   if (program->diagnostics.len != 0 || program->modules.len <= program->user_modules) {
     /* without the standard library no result is known to be new, and every call result would read as a borrow */
     return;
   }
-  MsClassifier classes = ms_class_new(program);
   for (uint32_t module = 0; module < (uint32_t)program->modules.len; module++) {
-    Borrows pass = {.program = program, .classes = &classes, .module = module,
+    Borrows pass = {.program = program, .classes = classes, .module = module,
                     .facts = &program->modules.ptr[module].facts, .source = program->modules.ptr[module].source};
     const MsModule *tree = program->modules.ptr[module].tree;
     const MsVisitor visitor = {.ctx = &pass, .stmt = visit_stmt, .expr = visit_expr, .leave_expr = leave_expr};
@@ -980,5 +979,4 @@ void ms_own_borrows(MsCheckProgram *program) {
     local_list_free(&pass.closures);
     source_list_free(&pass.extra);
   }
-  ms_class_free(&classes);
 }

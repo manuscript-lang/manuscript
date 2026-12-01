@@ -652,8 +652,7 @@ static void free_all_written_types(const MsCheckProgram *program, MsTy **written
   ms_free(written);
 }
 
-void ms_own_mixed_returns(MsCheckProgram *program) {
-  MsClassifier classes = ms_class_new(program);
+void ms_own_mixed_returns(MsCheckProgram *program, MsClassifier *classes) {
   MsTy **all_written = all_written_types(program);
   const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
   for (uint32_t module = 0; module < program->user_modules && module < program->modules.len; module++) {
@@ -662,7 +661,7 @@ void ms_own_mixed_returns(MsCheckProgram *program) {
     }
     MsFacts *facts = &program->modules.ptr[module].facts;
     const MsModule *tree = program->modules.ptr[module].tree;
-    Pass pass = {.program = program, .classes = &classes, .facts = facts, .self_module = module,
+    Pass pass = {.program = program, .classes = classes, .facts = facts, .self_module = module,
                  .self_name = self_name, .written = all_written[module]};
     for (uint32_t index = 0; facts->result_borrows != NULL && index < tree->ndecls; index++) {
       const MsDecl *decl = tree->decls[index];
@@ -691,7 +690,6 @@ void ms_own_mixed_returns(MsCheckProgram *program) {
     view_list_free(&pass.views);
   }
   free_all_written_types(program, all_written);
-  ms_class_free(&classes);
 }
 
 static void store(MsFacts *facts, MsNode node, uint64_t mask) {

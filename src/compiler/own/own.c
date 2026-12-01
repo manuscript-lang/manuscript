@@ -3,6 +3,7 @@
 
 #include "compiler/own/borrows.h"
 #include "compiler/own/changes.h"
+#include "compiler/own/class.h"
 #include "compiler/own/closers.h"
 #include "compiler/own/escapes.h"
 #include "compiler/own/look_stores.h"
@@ -22,34 +23,36 @@ void ms_own_check(MsCheckProgram *program) {
     }
     program->ownership.len = 0;
   }
+  MsClassifier classes = ms_class_new(program);
   MsUsesSeen *seen = NULL;
-  ms_own_uses(program, &seen);
+  ms_own_uses(program, &classes, &seen);
   for (int round = 0; round < 4 && ms_own_taken(program); round++) { /* a taken parameter moves the caller's argument */
-    ms_own_uses(program, &seen);
+    ms_own_uses(program, &classes, &seen);
   }
   ms_own_escapes(program);
-  ms_own_uses(program, &seen); /* a parameter an escaping closure keeps is taken now: its callers' arguments move */
+  ms_own_uses(program, &classes, &seen); /* a parameter an escaping closure keeps is taken now: its callers' arguments move */
   ms_own_uses_seen_free(seen);
   ms_own_result_borrows(program);
   if (checked_clean) {
-    ms_own_mixed_returns(program);
+    ms_own_mixed_returns(program, &classes);
   }
   if (checked_clean) {
     ms_own_taken_report(program);
   }
-  ms_own_uses_report(program);
+  ms_own_uses_report(program, &classes);
   ms_own_closers(program);
   ms_own_changes(program);
-  ms_own_borrows(program);
+  ms_own_borrows(program, &classes);
   ms_own_look_stores(program);
   if (checked_clean) {
-    ms_own_moves(program);
+    ms_own_moves(program, &classes);
     if (program->diagnostics.len == 0) {
-      ms_own_overlaps(program);
+      ms_own_overlaps(program, &classes);
     }
     if (program->diagnostics.len == 0) {
-      ms_own_relays(program);
+      ms_own_relays(program, &classes);
     }
   }
   ms_own_unused(program); /* a clean program only: any other diagnostic leaves unread bindings unreported */
+  ms_class_free(&classes);
 }

@@ -983,18 +983,16 @@ bool ms_own_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node
   return pass.found;
 }
 
-void ms_own_moves(MsCheckProgram *program) {
+void ms_own_moves(MsCheckProgram *program, MsClassifier *classes) {
   MsArena arena = ms_arena_new();
-  MsClassifier classes = ms_class_new(program);
   for (uint32_t module = 0; module < program->modules.len; module++) {
     Moves pass = {.program = program, .module = module, .facts = &program->modules.ptr[module].facts,
-                  .classes = &classes, .arena = &arena};
+                  .classes = classes, .arena = &arena};
     const MsModule *tree = program->modules.ptr[module].tree;
     for (uint32_t index = 0; index < tree->ndecls; index++) {
       check_decl(&pass, &arena, tree->decls[index]);
     }
     release(&pass, true);
   }
-  ms_class_free(&classes);
   ms_arena_free(&arena);
 }

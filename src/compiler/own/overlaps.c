@@ -499,11 +499,10 @@ static void visit_expr(void *context, const MsExpr *expr) {
   }
 }
 
-void ms_own_overlaps(MsCheckProgram *program) {
+void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes) {
   MsArena arena = ms_arena_new();
-  MsClassifier classes = ms_class_new(program);
   for (uint32_t module = 0; module < (uint32_t)program->modules.len; module++) {
-    Overlaps pass = {.program = program, .classes = &classes, .arena = &arena, .module = module,
+    Overlaps pass = {.program = program, .classes = classes, .arena = &arena, .module = module,
                      .facts = &program->modules.ptr[module].facts, .source = program->modules.ptr[module].source};
     const MsModule *tree = program->modules.ptr[module].tree;
     const MsVisitor collector = {.ctx = &pass, .stmt = collect_bound_stmt};
@@ -515,6 +514,5 @@ void ms_own_overlaps(MsCheckProgram *program) {
     }
     bound_fn_list_free(&pass.bound_fns);
   }
-  ms_class_free(&classes);
   ms_arena_free(&arena);
 }
