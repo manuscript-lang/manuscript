@@ -159,14 +159,18 @@ import (
 	TY_FLOAT64,
 	TY_FN_BASE,
 	TY_INT,
+	TY_INT16,
 	TY_INT32,
+	TY_INT8,
 	TY_LIST_BASE,
 	TY_MAP_BASE,
 	TY_NULL,
 	TY_PROMISE_BASE,
 	TY_STRING,
 	TY_STRUCT_BASE,
+	TY_UINT16,
 	TY_UINT32,
+	TY_UINT64,
 	TY_UINT8,
 	TY_VOID,
 	enum_idx,
@@ -288,6 +292,8 @@ export type Checker {
 	fn_substs List[Map[String, UInt32]] = []
 	mono_structs Map[String, UInt32] = Map[String, UInt32]()
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
+	scope_locals List[List[UInt32]] = []
+	moved_locals Map[UInt32, Bool] = Map[UInt32, Bool]()
 }
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
@@ -353,6 +359,113 @@ fn var Checker.intern_fn_ty(params List[UInt32], ret UInt32) UInt32 {
 	self.hir.fn_sig_params.append(params.clone())
 	self.hir.fn_sig_rets.append(ret)
 	return TY_FN_BASE + idx
+}
+
+fn var Checker.extern_runtime_call(
+	sym String,
+	ptypes List[UInt32],
+	rty UInt32,
+	args List[UInt32],
+	move span Span,
+) UInt32 {
+	var fid UInt32 = 0
+	existing := self.fn_index.get(sym)
+
+	if existing != null {
+		fid = existing
+	} else {
+		fid = self.hir.funcs.length().to_uint32() or 0
+
+		pnames := (0..ptypes.length()).map(k => f"p{k}")
+		pvars := ptypes.map(_t => false)
+		pdefs := ptypes.map(_t => HIR_NONE)
+		self.fn_index[sym.clone()] = fid
+		self.body_nodes.append(AST_NONE)
+		self.body_mod_ids.append(0)
+		self.fn_decl_nodes.append(AST_NONE)
+		self.fn_substs.append(Map[String, UInt32]())
+		self.hir.funcs.append(
+			HirFunc(
+				id: fid,
+				name: sym.clone(),
+				exported: false,
+				is_extern: true,
+				purity: PURITY_EFFECTFUL,
+				param_names: pnames,
+				param_types: ptypes.clone(),
+				ret_type: rty,
+				local_names: [],
+				local_types: [],
+				local_mut: [],
+				body: HIR_NONE,
+				span: span.clone(),
+				param_is_var: pvars,
+				param_defaults: pdefs,
+			)
+		)
+	}
+
+	self.bump_purity(PURITY_EFFECTFUL)
+
+	ex := self.hir.push_extra(args.length().to_uint32() or 0)
+	for a in args { _p := self.hir.push_extra(a) }
+	return self.hir.add_node(HK_CALL, rty, fid, ex, span)
+}
+
+fn var Checker.resource_close_fn(ty UInt32) UInt32 {
+	if not is_struct_ty(ty) { return 0 }
+
+	st := self.hir.structs[struct_idx(ty)]
+	if st.is_iface { return 0 }
+
+	cfid := self.fn_index.get(f"{st.name}__close")
+	if cfid == null { return 0 }
+
+	self.pending_funcs.append(cfid)
+	return cfid
+}
+
+fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
+	if self.moved_locals.contains(lid) { return HIR_NONE }
+
+	lty := self.local_types[lid.to_int()]
+	cfid := self.resource_close_fn(lty)
+	if cfid == 0 { return HIR_NONE }
+
+	cf := self.hir.funcs[cfid.to_int()].clone()
+	if cf.param_types.length() != 1 { return HIR_NONE }
+
+	recv := if not cf.param_is_var.is_empty() and cf.param_is_var[0] {
+		self.hir.add_node(HK_LOCAL_ADDR, lty, lid, 0, span.clone())
+	} else {
+		self.hir.add_node(HK_LOCAL_GET, lty, lid, 0, span.clone())
+	}
+	ex := self.hir.push_extra(1)
+	_r := self.hir.push_extra(recv)
+	call_h := self.hir.add_node(HK_CALL, cf.ret_type, cfid, ex, span.clone())
+	return self.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span)
+}
+
+fn var Checker.emit_int_lit(ty UInt32, v Int, move span Span) UInt32 {
+	iid := self.hir.add_int(v)
+	return self.hir.add_node(HK_INT_LIT, ty, iid, 0, span)
+}
+
+fn var Checker.emit_float_lit(ty UInt32, text String, move span Span) UInt32 {
+	sid := self.hir.strings.intern(text)
+	return self.hir.add_node(HK_FLOAT_LIT, ty, sid, 0, span)
+}
+
+fn var Checker.emit_sign_cmp(lt, gt UInt32, move span Span) UInt32 {
+	m1 := self.emit_int_lit(TY_INT, -1, span.clone())
+	p1 := self.emit_int_lit(TY_INT, 1, span.clone())
+	z0 := self.emit_int_lit(TY_INT, 0, span.clone())
+	ie2 := self.hir.push_extra(p1)
+	_e2 := self.hir.push_extra(z0)
+	inner := self.hir.add_node(HK_IF, TY_INT, gt, ie2, span.clone())
+	ie1 := self.hir.push_extra(m1)
+	_e1 := self.hir.push_extra(inner)
+	return self.hir.add_node(HK_IF, TY_INT, lt, ie1, span)
 }
 
 fn collect_ident_names(ast Ast, node UInt32, var out Map[String, Bool]) Void {
@@ -579,6 +692,8 @@ fn var Checker.check_lambda(
 	saved_ltypes := self.local_types
 	saved_lmut := self.local_mut
 	saved_narrowed := self.narrowed
+	saved_scope_locals := self.scope_locals
+	saved_moved := self.moved_locals
 	saved_ret := self.current_ret
 	saved_purity := self.current_purity
 	saved_loop := self.loop_depth
@@ -587,6 +702,8 @@ fn var Checker.check_lambda(
 	self.local_types = []
 	self.local_mut = []
 	self.narrowed = Map[String, UInt32]()
+	self.scope_locals = []
+	self.moved_locals = Map[UInt32, Bool]()
 	self.current_ret = if ann_ret != TY_ERROR { ann_ret } else { TY_VOID }
 	self.current_purity = PURITY_TOTAL
 	self.loop_depth = 0
@@ -715,6 +832,8 @@ fn var Checker.check_lambda(
 	self.local_types = saved_ltypes
 	self.local_mut = saved_lmut
 	self.narrowed = saved_narrowed
+	self.scope_locals = saved_scope_locals
+	self.moved_locals = saved_moved
 	self.current_ret = saved_ret
 	self.current_purity = saved_purity
 	self.loop_depth = saved_loop
@@ -1320,6 +1439,9 @@ fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
 	self.local_types.append(ty)
 	self.local_mut.append(mutable)
 	self.locals[name.clone()] = id
+	if not self.scope_locals.is_empty() and not name.starts_with("__") {
+		self.scope_locals[self.scope_locals.length() - 1].append(id)
+	}
 	return id
 }
 
@@ -1339,6 +1461,8 @@ fn var Checker.check_block(ast Ast, node UInt32) UInt32 {
 	}
 
 	saved_narrowed := self.narrowed.clone()
+	self.scope_locals.append([])
+
 	ex := ast.lhs(node).to_int()
 	count := ast.rhs(node).to_int()
 	var stmts = List[UInt32]()
@@ -1366,6 +1490,26 @@ fn var Checker.check_block(ast Ast, node UInt32) UInt32 {
 		}
 	}
 
+	frame := self.scope_locals.pop() or []
+	ends_early := (
+		not stmts.is_empty()
+		and (
+			self.hir.tag(stmts[stmts.length() - 1]) == HK_RETURN
+			or self.hir.tag(stmts[stmts.length() - 1]) == HK_BREAK
+			or self.hir.tag(stmts[stmts.length() - 1]) == HK_CONTINUE
+		)
+	)
+
+	if not ends_early and not frame.is_empty() {
+		var fi = frame.length() - 1
+
+		while fi >= 0 {
+			cs := self.emit_close_for_local(frame[fi], ast.span(node).clone())
+			if cs != HIR_NONE { stmts.append(cs) }
+			fi -= 1
+		}
+	}
+
 	self.narrowed = saved_narrowed
 
 	hir_ex := self.hir.extra.length().to_uint32() or 0
@@ -1378,6 +1522,49 @@ fn var Checker.check_block(ast Ast, node UInt32) UInt32 {
 		hir_ex,
 		stmts.length().to_uint32() or 0,
 		ast.span(node).clone(),
+	)
+}
+
+fn var Checker.emit_return_with_closes(
+	expr,
+	skip_lid UInt32,
+	has_skip Bool,
+	move span Span,
+) UInt32 {
+	var closes = List[UInt32]()
+	var si = self.scope_locals.length() - 1
+
+	while si >= 0 {
+		frame := self.scope_locals[si].clone()
+		var fi = frame.length() - 1
+
+		while fi >= 0 {
+			lid := frame[fi]
+
+			if not (has_skip and lid == skip_lid) {
+				cs := self.emit_close_for_local(lid, span.clone())
+				if cs != HIR_NONE { closes.append(cs) }
+			}
+
+			fi -= 1
+		}
+
+		si -= 1
+	}
+
+	ret_h := self.hir.add_node(HK_RETURN, TY_VOID, expr, 0, span.clone())
+	if closes.is_empty() { return ret_h }
+
+	closes.append(ret_h)
+
+	bex := self.hir.extra.length().to_uint32() or 0
+	for st in closes { _p := self.hir.push_extra(st) }
+	return self.hir.add_node(
+		HK_BLOCK,
+		TY_VOID,
+		bex,
+		closes.length().to_uint32() or 0,
+		span,
 	)
 }
 
@@ -1398,7 +1585,7 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 					f"expected return value of type {type_display(self.current_ret)}",
 				)
 			}
-			return self.hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span)
+			return self.emit_return_with_closes(HIR_NONE, 0, false, span)
 		}
 
 		expr := self.coerce_expr(
@@ -1413,7 +1600,14 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 				f"expected {type_display(self.current_ret)}, found {type_display(ety)} in return",
 			)
 		}
-		return self.hir.add_node(HK_RETURN, TY_VOID, expr, 0, span)
+
+		has_skip := self.hir.tag(expr) == HK_LOCAL_GET
+		skip_lid := if has_skip {
+			self.hir.lhs(expr)
+		} else {
+			0
+		}
+		return self.emit_return_with_closes(expr, skip_lid, has_skip, span)
 	}
 
 	if tag == NK_LET or tag == NK_VAR {
@@ -1452,6 +1646,10 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 	if tag == NK_ASSIGN {
 		name := ast.strings.get(ast.lhs(node)).clone()
 		raw_rhs := self.check_expr(ast, ast.rhs(node))
+		if name == "_" {
+			return self.hir.add_node(HK_EXPR_STMT, TY_VOID, raw_rhs, 0, span)
+		}
+
 		found := self.locals.get(name)
 
 		if found == null {
@@ -2251,8 +2449,32 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 			}
 
 			if is_int_type(rty) {
-				if mname == "to_int" {
+				if mname == "to_int" or mname == "to_int64" {
 					return self.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span)
+				}
+				if mname == "to_int8" {
+					return self.hir.add_node(HK_CAST, TY_INT8, recv_val, 0, span)
+				}
+				if mname == "to_int16" {
+					return self.hir.add_node(HK_CAST, TY_INT16, recv_val, 0, span)
+				}
+				if mname == "to_int32" {
+					return self.hir.add_node(HK_CAST, TY_INT32, recv_val, 0, span)
+				}
+				if mname == "to_uint8" {
+					return self.hir.add_node(HK_CAST, TY_UINT8, recv_val, 0, span)
+				}
+				if mname == "to_uint16" {
+					return self.hir.add_node(HK_CAST, TY_UINT16, recv_val, 0, span)
+				}
+				if mname == "to_uint64" {
+					return self.hir.add_node(HK_CAST, TY_UINT64, recv_val, 0, span)
+				}
+				if mname == "to_float" {
+					return self.hir.add_node(HK_CAST, TY_FLOAT64, recv_val, 0, span)
+				}
+				if mname == "to_float32" {
+					return self.hir.add_node(HK_CAST, TY_FLOAT32, recv_val, 0, span)
 				}
 
 				if mname == "to_string" {
@@ -2277,16 +2499,108 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 					return self.hir.add_node(HK_CAST, TY_UINT32, recv_val, 0, span)
 				}
 
-				if mname == "to_uint8" {
-					return self.hir.add_node(HK_CAST, TY_UINT8, recv_val, 0, span)
+				if mname == "abs" {
+					z := self.emit_int_lit(rty, 0, span.clone())
+					cond := self.hir.add_node(
+						HK_CMP_LT,
+						TY_BOOL,
+						recv_val,
+						z,
+						span.clone(),
+					)
+					neg := self.hir.add_node(
+						HK_NEG_CHECKED,
+						rty,
+						recv_val,
+						0,
+						span.clone(),
+					)
+					iex := self.hir.push_extra(neg)
+					_e := self.hir.push_extra(recv_val)
+					return self.hir.add_node(HK_IF, rty, cond, iex, span)
 				}
-				if mname == "to_int32" {
-					return self.hir.add_node(HK_CAST, TY_INT32, recv_val, 0, span)
+
+				if mname == "sign" {
+					z := self.emit_int_lit(rty, 0, span.clone())
+					return self.emit_sign_cmp(recv_val, z, span)
+				}
+
+				if mname == "compare" and ast.extra[ast.rhs(node).to_int()] == 1 {
+					other := self.coerce_expr(
+						self.check_expr(
+							ast,
+							ast.extra[
+								ast.rhs(
+									node
+								).to_int() + 1
+							],
+						),
+						rty,
+						span.clone(),
+					)
+					return self.emit_sign_cmp(recv_val, other, span)
 				}
 			}
 
-			if is_float_type(rty) and mname == "to_string" {
-				return self.hir.add_node(HK_FLOAT_TO_STR, TY_STRING, recv_val, 0, span)
+			if is_float_type(rty) {
+				if mname == "to_string" {
+					return self.hir.add_node(
+						HK_FLOAT_TO_STR,
+						TY_STRING,
+						recv_val,
+						0,
+						span,
+					)
+				}
+				if mname == "truncate_to_int" or mname == "to_int" {
+					return self.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span)
+				}
+				if mname == "to_float" {
+					return self.hir.add_node(HK_CAST, TY_FLOAT64, recv_val, 0, span)
+				}
+				if mname == "to_float32" {
+					return self.hir.add_node(HK_CAST, TY_FLOAT32, recv_val, 0, span)
+				}
+
+				if mname == "abs" {
+					z := self.emit_float_lit(rty, "0.0", span.clone())
+					cond := self.hir.add_node(
+						HK_CMP_LT,
+						TY_BOOL,
+						recv_val,
+						z,
+						span.clone(),
+					)
+					neg := self.hir.add_node(
+						HK_NEG_CHECKED,
+						rty,
+						recv_val,
+						0,
+						span.clone(),
+					)
+					iex := self.hir.push_extra(neg)
+					_e := self.hir.push_extra(recv_val)
+					return self.hir.add_node(HK_IF, rty, cond, iex, span)
+				}
+
+				if mname == "sign" {
+					z := self.emit_float_lit(rty, "0.0", span.clone())
+					lt0 := self.hir.add_node(
+						HK_CMP_LT,
+						TY_BOOL,
+						recv_val,
+						z,
+						span.clone(),
+					)
+					gt0 := self.hir.add_node(
+						HK_CMP_GT,
+						TY_BOOL,
+						recv_val,
+						z,
+						span.clone(),
+					)
+					return self.emit_sign_cmp(lt0, gt0, span)
+				}
 			}
 
 			if rty == TY_BOOL and mname == "to_string" {
@@ -2971,6 +3285,51 @@ fn var Checker.check_str_method(
 	}
 	if mname == "clone" {
 		return self.hir.add_node(HK_STR_CLONE, TY_STRING, recv_val, 0, span)
+	}
+	if mname == "upper" {
+		return self.extern_runtime_call(
+			"msrt_string_upper",
+			[TY_STRING],
+			TY_STRING,
+			[recv_val],
+			span,
+		)
+	}
+	if mname == "trim_start" {
+		return self.extern_runtime_call(
+			"msrt_string_trim_start",
+			[TY_STRING],
+			TY_STRING,
+			[recv_val],
+			span,
+		)
+	}
+	if mname == "trim_end" {
+		return self.extern_runtime_call(
+			"msrt_string_trim_end",
+			[TY_STRING],
+			TY_STRING,
+			[recv_val],
+			span,
+		)
+	}
+	if mname == "chars" {
+		return self.extern_runtime_call(
+			"msrt_string_chars",
+			[TY_STRING],
+			self.intern_list_ty(TY_STRING),
+			[recv_val],
+			span,
+		)
+	}
+	if mname == "scalar_values" {
+		return self.extern_runtime_call(
+			"msrt_string_scalar_values",
+			[TY_STRING],
+			self.intern_list_ty(TY_INT),
+			[recv_val],
+			span,
+		)
 	}
 
 	if (
@@ -4409,6 +4768,8 @@ export fn check_ast(ast Ast) HirModule {
 		cx.local_names.clear()
 		cx.local_types.clear()
 		cx.local_mut.clear()
+		cx.scope_locals.clear()
+		cx.moved_locals.clear()
 		cx.type_subst = cx.fn_substs[i].clone()
 		cx.current_ret = cx.hir.funcs[i].ret_type
 		cx.current_purity = if cx.hir.funcs[i].is_extern {

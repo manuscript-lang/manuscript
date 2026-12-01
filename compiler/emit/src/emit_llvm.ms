@@ -1027,10 +1027,37 @@ fn emit_inst(
 
 	if op == MOP_CAST {
 		src_ty := f.tys[a.to_int()]
-		src_bits := int_bits(src_ty)
-		dst_bits := int_bits(ty)
 		s_llvm := llvm_ty(module, src_ty)
 		d_llvm := llvm_ty(module, ty)
+		src_f := src_ty == MIR_TY_FLOAT32 or src_ty == MIR_TY_FLOAT64
+		dst_f := ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64
+
+		if src_f and dst_f {
+			if src_ty == ty {
+				lines.append(f"  %v{id} = fadd {d_llvm} 0.0, %v{a}")
+			} else if src_ty == MIR_TY_FLOAT32 {
+				lines.append(f"  %v{id} = fpext float %v{a} to double")
+			} else {
+				lines.append(f"  %v{id} = fptrunc double %v{a} to float")
+			}
+
+			return
+		}
+
+		if src_f {
+			fop := if is_unsigned(ty) { "fptoui" } else { "fptosi" }
+			lines.append(f"  %v{id} = {fop} {s_llvm} %v{a} to {d_llvm}")
+			return
+		}
+
+		if dst_f {
+			fop := if is_unsigned(src_ty) { "uitofp" } else { "sitofp" }
+			lines.append(f"  %v{id} = {fop} {s_llvm} %v{a} to {d_llvm}")
+			return
+		}
+
+		src_bits := int_bits(src_ty)
+		dst_bits := int_bits(ty)
 
 		if src_bits == dst_bits {
 			lines.append(f"  %v{id} = add {d_llvm} 0, %v{a}")
