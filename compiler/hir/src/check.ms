@@ -18,6 +18,8 @@ import (
 	HK_CONTINUE,
 	HK_DIV_CHECKED,
 	HK_EXPR_STMT,
+	HK_FIELD_GET,
+	HK_FIELD_SET,
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_INT_LIT,
@@ -31,11 +33,13 @@ import (
 	HK_OR,
 	HK_PRINT,
 	HK_RETURN,
+	HK_STRUCT_INIT,
 	HK_STR_LIT,
 	HK_SUB_CHECKED,
 	HK_WHILE,
 	HirFunc,
 	HirModule,
+	HirStruct,
 	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
 	PURITY_TOTAL,
@@ -44,8 +48,11 @@ import (
 	TY_ERROR,
 	TY_INT,
 	TY_STRING,
+	TY_STRUCT_BASE,
 	TY_VOID,
+	is_struct_ty,
 	resolve_primitive_type,
+	struct_idx,
 	type_display from "./types.ms",
 	AST_NONE,
 	Ast,
@@ -63,10 +70,12 @@ import (
 	BOP_RANGE,
 	BOP_SUB,
 	NK_ASSIGN,
+	NK_ASSIGN_TARGET,
 	NK_BINARY,
 	NK_BOOL_LIT,
 	NK_BREAK,
 	NK_CALL,
+	NK_CALL_EXPR,
 	NK_CONTINUE,
 	NK_EXPR_STMT,
 	NK_FN_DECL,
@@ -75,8 +84,10 @@ import (
 	NK_IF,
 	NK_INT_LIT,
 	NK_LET,
+	NK_MEMBER,
 	NK_RETURN,
 	NK_STR_LIT,
+	NK_TYPE_DECL,
 	NK_UNARY,
 	NK_VAR,
 	NK_WHILE,
@@ -87,6 +98,7 @@ import (
 type Checker {
 	hir HirModule
 	fn_index Map[String, UInt32]
+	struct_index Map[String, UInt32]
 	locals Map[String, UInt32]
 	local_names List[String]
 	local_types List[UInt32]
@@ -94,6 +106,26 @@ type Checker {
 	current_ret UInt32
 	current_purity UInt8
 	loop_depth Int
+}
+
+fn Checker.resolve_type(name String) UInt32 {
+	p := resolve_primitive_type(name)
+	if p != TY_ERROR { return p }
+
+	s := self.struct_index.get(name)
+	if s != null { return TY_STRUCT_BASE + s }
+
+	return TY_ERROR
+}
+
+fn Checker.find_field(sty UInt32, field_name String) Int {
+	if not is_struct_ty(sty) { return -1 }
+
+	st := self.hir.structs[struct_idx(sty)]
+	for i in 0..st.field_names.length() {
+		if st.field_names[i] == field_name { return i }
+	}
+	return -1
 }
 
 fn var Checker.report(move span Span, message String) Void {
@@ -203,6 +235,29 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 			)
 		}
 		return self.hir.add_node(HK_LOCAL_SET, TY_VOID, id, rhs, span)
+	}
+
+	if tag == NK_ASSIGN_TARGET {
+		target := ast.lhs(node)
+		rhs := self.check_expr(ast, ast.rhs(node))
+
+		if ast.tag(target) == NK_MEMBER and ast.tag(ast.lhs(target)) == NK_IDENT {
+			vname := ast.strings.get(ast.lhs(ast.lhs(target))).clone()
+			fname := ast.strings.get(ast.rhs(target)).clone()
+			lid := self.locals.get(vname)
+
+			if lid != null {
+				fidx := self.find_field(self.local_types[lid.to_int()], fname)
+
+				if fidx >= 0 {
+					ex := self.hir.push_extra(fidx.to_uint32() or 0)
+					_r := self.hir.push_extra(rhs)
+					return self.hir.add_node(HK_FIELD_SET, TY_VOID, lid, ex, span)
+				}
+			}
+		}
+
+		return HIR_NONE
 	}
 
 	if tag == NK_BREAK {
@@ -334,6 +389,64 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 	}
 	if tag == NK_CALL {
 		return self.check_call(ast, node, span)
+	}
+
+	if tag == NK_MEMBER {
+		target := self.check_expr(ast, ast.lhs(node))
+		fname := ast.strings.get(ast.rhs(node)).clone()
+		fidx := self.find_field(self.hir.ty(target), fname)
+
+		if fidx < 0 {
+			self.report(span.clone(), f"unknown field `{fname}`")
+			return self.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
+		}
+
+		fty := self.hir.structs[struct_idx(self.hir.ty(target))].field_types[fidx]
+		return self.hir.add_node(HK_FIELD_GET, fty, target, fidx.to_uint32() or 0, span)
+	}
+
+	if tag == NK_CALL_EXPR {
+		callee := ast.lhs(node)
+
+		if ast.tag(callee) == NK_MEMBER {
+			recv := self.check_expr(ast, ast.lhs(callee))
+			mname := ast.strings.get(ast.rhs(callee)).clone()
+			rty := self.hir.ty(recv)
+
+			if is_struct_ty(rty) {
+				sname := self.hir.structs[struct_idx(rty)].name
+				mangled := f"{sname}__{mname}"
+				fid := self.fn_index.get(mangled)
+
+				if fid != null {
+					ex := ast.rhs(node).to_int()
+					argc := ast.extra[ex].to_int()
+					var args = [recv]
+					var ai = 0
+
+					while ai < argc {
+						args.append(self.check_expr(ast, ast.extra[ex + 1 + ai]))
+						ai += 1
+					}
+
+					hir_ex := self.hir.push_extra(args.length().to_uint32() or 0)
+					for a in args {
+						_p := self.hir.push_extra(a)
+					}
+					return self.hir.add_node(
+						HK_CALL,
+						self.hir.funcs[fid.to_int()].ret_type,
+						fid,
+						hir_ex,
+						span,
+					)
+				}
+			}
+
+			self.report(span.clone(), f"unknown method `{mname}`")
+		}
+
+		return HIR_NONE
 	}
 
 	if tag == NK_IF {
@@ -504,6 +617,20 @@ fn var Checker.check_call(ast Ast, node UInt32, move span Span) UInt32 {
 		return self.hir.add_node(HK_PRINT, TY_VOID, args[0], 0, span)
 	}
 
+	s_id := self.struct_index.get(name)
+
+	if s_id != null {
+		hir_ex := self.hir.push_extra(args.length().to_uint32() or 0)
+		for a in args { _p := self.hir.push_extra(a) }
+		return self.hir.add_node(
+			HK_STRUCT_INIT,
+			TY_STRUCT_BASE + s_id,
+			s_id,
+			hir_ex,
+			span,
+		)
+	}
+
 	found := self.fn_index.get(name)
 
 	if found == null {
@@ -545,6 +672,7 @@ export fn check_ast(ast Ast) HirModule {
 		hir_module_new(),
 		Map[String, UInt32](),
 		Map[String, UInt32](),
+		Map[String, UInt32](),
 		[],
 		[],
 		[],
@@ -554,25 +682,74 @@ export fn check_ast(ast Ast) HirModule {
 	)
 	cx.hir.diags.append_all(ast.diags.clone())
 
-	// Pass 1: declare all function signatures.
+	// Pass 0: register nominal struct declarations.
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_TYPE_DECL { continue }
+
+		sname := ast.strings.get(ast.lhs(decl)).clone()
+		sid := cx.hir.structs.length().to_uint32() or 0
+		cx.struct_index[sname.clone()] = sid
+		cx.hir.structs.append(HirStruct(sid, sname, [], []))
+	}
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_TYPE_DECL { continue }
+
+		sname := ast.strings.get(ast.lhs(decl)).clone()
+		sid := cx.struct_index.get(sname) or 0
+		ex := ast.rhs(decl).to_int()
+		fc := ast.extra[ex + 1].to_int()
+		var fnames = List[String]()
+		var ftypes = List[UInt32]()
+		var fi = 0
+
+		while fi < fc {
+			fn_name := ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone()
+			ft_node := ast.extra[ex + 2 + fi * 3 + 1]
+			ft_name := if ft_node != AST_NONE {
+				ast.strings.get(ast.lhs(ft_node)).clone()
+			} else {
+				"Int"
+			}
+			fnames.append(fn_name)
+			ftypes.append(cx.resolve_type(ft_name))
+			fi += 1
+		}
+
+		cx.hir.structs[sid.to_int()].field_names = fnames
+		cx.hir.structs[sid.to_int()].field_types = ftypes
+	}
+
+	// Pass 1: declare all function and method signatures.
 	var body_nodes = List[UInt32]()
 
 	for decl in ast.decls {
 		if ast.tag(decl) != NK_FN_DECL { continue }
 
-		name := ast.strings.get(ast.lhs(decl)).clone()
+		raw_name := ast.strings.get(ast.lhs(decl)).clone()
 		ex := ast.rhs(decl).to_int()
 		ret_name := ast.strings.get(ast.extra[ex]).clone()
 		flags := ast.extra[ex + 1]
 		is_ext := flags >= 2
 		pcount := ast.extra[ex + 2].to_int()
+		body_node := ast.extra[ex + 3 + pcount * 2]
+		recv_idx := ex + 3 + pcount * 2 + 1
+		recv_id := if recv_idx < ast.extra.length() { ast.extra[recv_idx] } else { 0 }
 		var pnames = List[String]()
 		var ptypes = List[UInt32]()
+		var name = raw_name
+
+		if recv_id != 0 {
+			rname := ast.strings.get(recv_id).clone()
+			name = f"{rname}__{name}"
+			pnames.append("self")
+			ptypes.append(cx.resolve_type(rname))
+		}
 
 		for i in 0..pcount {
 			pn := ast.strings.get(ast.extra[ex + 3 + i * 2]).clone()
 			pt_name := ast.strings.get(ast.extra[ex + 4 + i * 2]).clone()
-			pt := resolve_primitive_type(pt_name)
+			pt := cx.resolve_type(pt_name)
 			if pt == TY_ERROR {
 				cx.report(ast.span(decl).clone(), f"unknown type `{pt_name}`")
 			}
@@ -580,12 +757,10 @@ export fn check_ast(ast Ast) HirModule {
 			ptypes.append(pt)
 		}
 
-		ret_ty := resolve_primitive_type(ret_name)
+		ret_ty := cx.resolve_type(ret_name)
 		if ret_ty == TY_ERROR {
 			cx.report(ast.span(decl).clone(), f"unknown return type `{ret_name}`")
 		}
-
-		body_node := ast.extra[ex + 3 + pcount * 2]
 		body_nodes.append(body_node)
 
 		id := cx.hir.funcs.length().to_uint32() or 0

@@ -9,6 +9,8 @@ import (
 	MOP_CALL,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
+	MOP_FIELD_GET,
+	MOP_FIELD_SET,
 	MOP_ICONST,
 	MOP_JMP,
 	MOP_LOCAL_LOAD,
@@ -21,6 +23,7 @@ import (
 	MOP_PRINT_STR,
 	MOP_RET,
 	MOP_SCONST,
+	MOP_STRUCT_INIT,
 	MirFunc
 ) from "@mir/mir.ms"
 
@@ -30,6 +33,8 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_BCONST
 		or op == MOP_SCONST
 		or op == MOP_LOCAL_LOAD
+		or op == MOP_STRUCT_INIT
+		or op == MOP_FIELD_GET
 	) {
 		return true
 	}
@@ -63,7 +68,12 @@ fn mark_operands(
 		return
 	}
 
-	if op == MOP_CALL {
+	if op == MOP_FIELD_SET {
+		mark_live(f.extra[rb.to_int() + 1], live, work)
+		return
+	}
+
+	if op == MOP_CALL or op == MOP_STRUCT_INIT {
 		ex := rb.to_int()
 		argc := f.extra[ex].to_int()
 		for k in 0..argc {
@@ -79,6 +89,7 @@ fn mark_operands(
 		or op == MOP_BRIF
 		or op == MOP_PRINT_STR
 		or op == MOP_PRINT_INT
+		or op == MOP_FIELD_GET
 	) {
 		mark_live(la, live, work)
 		return

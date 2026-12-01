@@ -19,6 +19,12 @@ export TY_BYTES UInt32 := 14
 export TY_ERROR_VAL UInt32 := 15
 export TY_NULL UInt32 := 16
 export TY_ANY UInt32 := 17
+export TY_STRUCT_BASE UInt32 := 100
+
+export fn is_struct_ty(ty UInt32) Bool => ty >= TY_STRUCT_BASE
+
+export fn struct_idx(ty UInt32) Int => (ty - TY_STRUCT_BASE).to_int()
+
 // TypePool compound kind tags.
 export TYK_PRIM UInt8 := 0
 export TYK_OPT UInt8 := 1
