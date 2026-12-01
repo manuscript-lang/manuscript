@@ -1,0 +1,65 @@
+name: Release smoke test
+
+# Installs a published release with the real install scripts on all six targets and runs a project with it.
+# Unlike release-rehearsal.yml, which builds archives before a release, this tests the archives users download:
+#   gh workflow run release-smoke.yml -f version=2026.12.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release to test, such as 2026.12.0 (default is the latest release)
+        required: false
+        default: latest
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: amd64, runner: ubuntu-24.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { os: darwin, arch: amd64, runner: macos-15-intel }
+          - { os: darwin, arch: arm64, runner: macos-15 }
+          - { os: windows, arch: amd64, runner: windows-2025 }
+          - { os: windows, arch: arm64, runner: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Install the published release and run a project
+        env:
+          OS: ${{ matrix.os }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          if [ "$VERSION" != latest ]; then export MS_VERSION="$VERSION"; fi
+          install_dir="$RUNNER_TEMP/ms-install"
+          if [ "$OS" = windows ]; then
+            ms="$install_dir/bin/ms.exe"
+            MS_INSTALL_DIR="$(cygpath -w "$install_dir")" pwsh -NoProfile -File website/static/install.ps1
+          else
+            ms="$install_dir/bin/ms"
+            MS_INSTALL_DIR="$install_dir" sh website/static/install.sh
+          fi
+          "$ms" --version | tee version.txt
+          if [ "$VERSION" != latest ]; then grep -q "$VERSION" version.txt; fi
+
+          cd "$RUNNER_TEMP"
+          "$ms" init smoke-app
+          cd smoke-app
+          test "$("$ms" run ms.toml -- first second | tr -d '\r')" = "Arguments: 2"
+          "$ms" test
+          "$ms" build
+          "$ms" check
+          "$ms" fmt --check
