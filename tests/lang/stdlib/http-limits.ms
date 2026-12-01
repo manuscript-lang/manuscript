@@ -3,12 +3,14 @@
 import (
 	Bytes from "@std/bytes.ms",
 	panic from "@std/core.ms",
+	HttpClientOptions,
+	HttpMethod,
 	HttpRequest,
 	HttpResponse,
 	HttpServerOptions,
 	buffered,
 	headers from "@std/net/http.ms",
-	connect, serve from "@std/net/net.ms",
+	connect, http_client, serve from "@std/net/net.ms",
 	expect_equal, expect_error, expect_ok from "@std/test/test.ms",
 
 	recv, send from "./support/conn.ms",
@@ -16,6 +18,12 @@ import (
 
 fn ok_route(request HttpRequest) HttpResponse {
 	return HttpResponse(status: 200, headers: headers(), body: "ok".to_bytes())
+}
+
+fn large_header_route(request HttpRequest) HttpResponse {
+	var fields = headers()
+	_added := fields.append("X-Large", "b".repeat(150000))
+	return HttpResponse(status: 200, headers: fields, body: "ok".to_bytes())
 }
 
 test "serve caps the request header block" {
@@ -71,5 +79,24 @@ test "serve rejects a zero request timeout" {
 	)?
 	expect_equal(failure, Error("HTTP: invalid input", kind: "EINVAL"))?
 }
+
+test "client honors response headers above 100 KiB up to max_header_bytes" {
+	server := (
+		serve(
+			address: "127.0.0.1:0",
+			handler: buffered(large_header_route),
+		) | expect_ok?
+	)
+	url := f"http://{server.address()}/"
+	client := http_client() | expect_ok?
+	response := client.request(method: HttpMethod.Get, url: url) | expect_ok?
+	response.metadata.status | expect_equal(200)?
+
+	received := response.metadata.headers.get("X-Large") or ""
+	expect_equal(received.length(), 150000)?
+
+	capped := http_client(HttpClientOptions(max_header_bytes: 65536)) | expect_ok?
+	_rejected := expect_error(capped.request(method: HttpMethod.Get, url: url))?
+}
 // expect-exit: 0
-// expect-tests: passed=3 failed=0
+// expect-tests: passed=4 failed=0
