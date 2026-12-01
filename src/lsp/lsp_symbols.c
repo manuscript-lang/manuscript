@@ -231,6 +231,7 @@ bool lsp_format_document(const LspDoc *doc, MsStrBuild *out, MsStrBuild *error) 
 
 typedef struct Fold {
   size_t start, end;
+  bool imports; /* the leading import statements, reported as kind "imports" so editors can fold them on open */
 } Fold;
 
 MS_LIST_DEFINE(FoldList, fold_list, Fold)
@@ -280,7 +281,7 @@ static void fold_by_indentation(MsSpan source, FoldList *folds) {
       if (indent_columns(content) <= level) break;
       end = next;
     }
-    if (end > start) fold_list_push(folds, (Fold){start, end});
+    if (end > start) fold_list_push(folds, (Fold){start, end, false});
   }
   line_stack_free(&starts);
 }
@@ -295,20 +296,34 @@ void lsp_folding_ranges(const LspDoc *doc, MsStrBuild *out) {
     /* Blocks end at their last code token before the closing brace, excluding trailing comments. */
     LineStack starts = {0};
     size_t last = 0;
+    size_t import_depth = 0, import_start = 0, import_end = 0;
+    bool in_import = false, has_imports = false, imports_done = false;
     for (size_t i = 0; i < lexed.ntokens; i++) {
       const MsToken *token = &lexed.tokens[i];
+      if (!in_import && has_imports && token->kind != MS_T_Import && token->kind != MS_T_Comment && token->kind != MS_T_Newline) imports_done = true;
+      if (token->kind == MS_T_Import && starts.len == 0 && !imports_done) {
+        if (!has_imports) import_start = token->pos.line - 1;
+        has_imports = in_import = true;
+      }
+      if (in_import) {
+        if (token->kind == MS_T_LParen) import_depth++;
+        if (token->kind == MS_T_RParen && import_depth > 0) import_depth--;
+        if (token->kind == MS_T_Newline && import_depth == 0) in_import = false;
+        else if (token->kind != MS_T_Comment && token->kind != MS_T_Newline) import_end = token->end.line - 1;
+      }
       if (token->kind == MS_T_BlockOpen) {
         line_stack_push(&starts, token->pos.line - 1);
       } else if (token->kind == MS_T_BlockClose) {
         if (starts.len > 0) {
           const size_t start = starts.ptr[--starts.len];
-          if (last > start) fold_list_push(&folds, (Fold){start, last});
+          if (last > start) fold_list_push(&folds, (Fold){start, last, false});
         }
       } else if (token->kind != MS_T_Comment && token->kind != MS_T_Newline && token->kind != MS_T_Eof) {
         last = token->end.line - 1;
       }
     }
     line_stack_free(&starts);
+    if (has_imports && import_end > import_start) fold_list_push(&folds, (Fold){import_start, import_end, true});
   } else {
     fold_by_indentation(source, &folds);
   }
@@ -316,7 +331,7 @@ void lsp_folding_ranges(const LspDoc *doc, MsStrBuild *out) {
   ms_strbuild_append_byte(out, '[');
   for (size_t i = 0; i < folds.len; i++) {
     if (i > 0) ms_strbuild_append_byte(out, ',');
-    ms_strbuild_printf(out, "{\"startLine\":%zu,\"endLine\":%zu,\"kind\":\"region\"}", folds.ptr[i].start, folds.ptr[i].end);
+    ms_strbuild_printf(out, "{\"startLine\":%zu,\"endLine\":%zu,\"kind\":\"%s\"}", folds.ptr[i].start, folds.ptr[i].end, folds.ptr[i].imports ? "imports" : "region");
   }
   ms_strbuild_append_byte(out, ']');
   fold_list_free(&folds);
