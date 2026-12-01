@@ -8,6 +8,9 @@
 
 #include "base/map.h"
 
+/* ms-repr: Map collection */
+/* ms-repr: Set collection */
+
 /* ms-sig: msrt_map_new(out: *mut MapVal) @domain=map @end */
 void msrt_map_new(MsMap *out);
 /* ms-sig: msrt_map_stamp(m: *mut MapVal, kd: KeyDesc) @domain=map @end */

@@ -236,7 +236,11 @@ static MirTy lower_native(Lower *cx, MsTy ty) {
   for (size_t index = 0; index < count; index++) {
     args[index] = lower_type(cx, NULL, ms_ty_args(table, ty)[index]);
   }
-  const MirTy object = mir_ty_obj(cx->module, mir_name(cx->module, ms_names_span(cx->program->names, ms_ty_row(table, ty)->name)),
+  const MirObjClass obj_class = ms_span_is_text(repr, "collection") ? MIR_OBJ_COLLECTION
+                                : ms_span_is_text(repr, "value")    ? MIR_OBJ_VALUE
+                                                                    : MIR_OBJ_HANDLE;
+  const MirTy object = mir_ty_obj(cx->module, obj_class,
+                                  mir_name(cx->module, ms_names_span(cx->program->names, ms_ty_row(table, ty)->name)),
                                   args, (uint32_t)count);
   lower_source_list_push(&cx->sources, (LowerSource){object, ty}); /* its own `to_string` and `to_json` are found from it */
   return object;

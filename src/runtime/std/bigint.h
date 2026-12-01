@@ -10,6 +10,7 @@
 #include "base/string.h"
 
 typedef struct MsBigCell MsBigCell;
+/* ms-repr: BigInt value */
 /* ms-sig: msstd_bigint_from_int(value: i64) -> *mut ObjCell<Big> @domain=big integer @end */
 MsBigCell *msstd_bigint_from_int(int64_t value);
 /* ms-sig: msstd_bigint_from_u64(value: i64) -> *mut ObjCell<Big> @domain=big integer @end */

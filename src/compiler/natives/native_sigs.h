@@ -77,8 +77,9 @@ extern const unsigned ms_native_op_count;
 /* The operation of the native called `name`, or NULL. */
 const char *ms_native_op_find(MsSpan name);
 
-/* How the runtime represents an extern type, from its `ms-repr: <Type> <repr>` comment: `bytes_buffer` (a Bytes buffer)
- * or `inline<N>` (a plain value of N bytes it reads and writes by address). NULL for a type with no comment. */
+/* How the runtime represents an extern type, from its `ms-repr: <Type> <repr>` comment: `bytes_buffer` (a Bytes buffer),
+ * `inline<N>` (a plain value of N bytes it reads and writes by address), `collection` (a multi-word collection object),
+ * or `value` (an immutable value object). NULL for a default handle object. */
 typedef struct MsNativeRepr {
   const char *type;
   const char *repr;
