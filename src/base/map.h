@@ -313,10 +313,18 @@ MS_NODISCARD MS_NONNULL_ARGS(1, 2, 4, 5, 6) bool ms_map_next(const MsMap *map, c
 #define MS_SET_DEFINE(Name, prefix, K, hash_fn, equal_fn)                                                     \
   MS_MAP_DEFINE(Name, prefix, K, uint8_t, hash_fn, equal_fn)                                                  \
   MS_UNUSED static inline bool prefix##_add(Name *set, K key) {                                               \
-    if (prefix##_has(set, key)) {                                                                             \
+    const MsMapLayout layout = prefix##_layout_();                                                            \
+    const uint64_t hash = ms_table_hash(&prefix##_ops_, NULL, (const uint8_t *)&key);                         \
+    if (ms_table_find(&prefix##_ops_, NULL, &set->table, &layout, (const uint8_t *)&key, hash) !=             \
+        MS_MAP_NO_ENTRY) {                                                                                    \
       return false;                                                                                           \
     }                                                                                                         \
-    prefix##_put(set, key, 1);                                                                                \
+    const uint8_t unit = 1;                                                                                   \
+    uint8_t *entry = ms_table_next_entry(&set->table, &layout);                                               \
+    ms_store64(entry, hash);                                                                                  \
+    __builtin_memcpy(entry + layout.key_offset, &key, sizeof(K));                                             \
+    __builtin_memcpy(entry + layout.value_offset, &unit, sizeof unit);                                        \
+    ms_table_publish(&set->table, hash);                                                                      \
     return true;                                                                                              \
   }                                                                                                           \
   MS_UNUSED static inline bool prefix##_contains(const Name *set, K key) { return prefix##_has(set, key); }

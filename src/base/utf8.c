@@ -114,6 +114,11 @@ bool ms_utf8_is_space(uint32_t c) {
 size_t ms_utf8_offset_of(const uint8_t *s, size_t n, size_t count) {
   size_t offset = 0;
   while (count > 0 && offset < n) {
+    if (count >= 8 && offset + 8 <= n && (ms_load64(s + offset) & UINT64_C(0x8080808080808080)) == 0) {
+      offset += 8;
+      count -= 8;
+      continue;
+    }
     offset += ms_utf8_decode(s + offset, n - offset).width;
     count--;
   }

@@ -1,7 +1,9 @@
 /* Owns text building (see strbuild.h). */
 #include "base/strbuild.h"
 
+#include "base/chars.h"
 #include "base/fatal.h"
+#include "base/fmt.h"
 
 void ms_strbuild_append(MsStrBuild *builder, MsSpan text) {
   if (text.len != 0) {
@@ -34,46 +36,44 @@ void ms_strbuild_append_u64_radix(MsStrBuild *builder, uint64_t value, unsigned 
 }
 
 void ms_strbuild_append_indent(MsStrBuild *builder, size_t depth) {
-  for (size_t i = 0; i < depth; i++) {
-    ms_strbuild_append_text(builder, "  ");
+  if (depth != 0) {
+    __builtin_memset(ms_list_extend(&builder->bytes, 1, depth * 2), ' ', depth * 2);
   }
 }
 
 void ms_strbuild_append_u64(MsStrBuild *builder, uint64_t value) {
-  ms_strbuild_append_u64_radix(builder, value, 10);
+  uint8_t digits[24];
+  size_t count = 0;
+  (void)ms_fmt_u64(value, digits, sizeof digits, &count);
+  ms_strbuild_append(builder, ms_span_of(digits, count));
 }
 
 void ms_strbuild_append_i64(MsStrBuild *builder, int64_t value) {
-  if (value < 0) {
-    ms_strbuild_append_byte(builder, '-');
-    ms_strbuild_append_u64(builder, 0 - (uint64_t)value);
-    return;
-  }
-  ms_strbuild_append_u64(builder, (uint64_t)value);
+  uint8_t digits[24];
+  size_t count = 0;
+  (void)ms_fmt_i64(value, digits, sizeof digits, &count);
+  ms_strbuild_append(builder, ms_span_of(digits, count));
 }
 
 void ms_strbuild_append_utf8(MsStrBuild *builder, uint32_t scalar) {
-  if (scalar < 0x80) {
-    ms_strbuild_append_byte(builder, (uint8_t)scalar);
-  } else if (scalar < 0x800) {
-    ms_strbuild_append_byte(builder, (uint8_t)(0xC0 | (scalar >> 6)));
-    ms_strbuild_append_byte(builder, (uint8_t)(0x80 | (scalar & 0x3F)));
-  } else if (scalar < 0x10000) {
-    ms_strbuild_append_byte(builder, (uint8_t)(0xE0 | (scalar >> 12)));
-    ms_strbuild_append_byte(builder, (uint8_t)(0x80 | ((scalar >> 6) & 0x3F)));
-    ms_strbuild_append_byte(builder, (uint8_t)(0x80 | (scalar & 0x3F)));
-  } else {
-    ms_strbuild_append_byte(builder, (uint8_t)(0xF0 | (scalar >> 18)));
-    ms_strbuild_append_byte(builder, (uint8_t)(0x80 | ((scalar >> 12) & 0x3F)));
-    ms_strbuild_append_byte(builder, (uint8_t)(0x80 | ((scalar >> 6) & 0x3F)));
-    ms_strbuild_append_byte(builder, (uint8_t)(0x80 | (scalar & 0x3F)));
-  }
+  uint8_t bytes[4];
+  const size_t count = ms_utf8_encode(scalar, bytes);
+  ms_strbuild_append(builder, ms_span_of(bytes, count));
 }
 
 MsString ms_strbuild_finish(MsStrBuild *builder) {
-  const MsString text = ms_string_from_span(ms_strbuild_span(builder));
-  ms_strbuild_free(builder);
-  return text;
+  const size_t len = builder->bytes.len;
+  if (len <= MS_STRING_INLINE_MAX) {
+    const MsString text = ms_string_make_inline(ms_strbuild_span(builder));
+    ms_strbuild_free(builder);
+    return text;
+  }
+  if (len > MS_STRING_MAX_LENGTH) {
+    ms_fatal(MS_FATAL_OUT_OF_RANGE, "string too long");
+  }
+  uint8_t *owned = builder->bytes.ptr;
+  builder->bytes = (MsList){0};
+  return (MsString){.owned = owned, .tagged = len};
 }
 
 void ms_strbuild_free(MsStrBuild *builder) {

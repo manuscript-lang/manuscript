@@ -298,6 +298,11 @@ void *ms_alloc(size_t size) {
 }
 
 void *ms_alloc_zeroed(size_t size) {
+  if (!atomic_load_explicit(&hooked, memory_order_relaxed)) {
+    counted_allocations++;
+    counted_bytes += (int64_t)size;
+    return checked(mi_zalloc(size));
+  }
   if (installed == NULL && !use_libc) {
     /* mimalloc knows when a block comes from fresh pages that are already zero, so it skips the clearing. */
     count(size);
@@ -313,6 +318,11 @@ void *ms_alloc_zeroed(size_t size) {
 }
 
 void *ms_realloc(void *block, size_t size) {
+  if (!atomic_load_explicit(&hooked, memory_order_relaxed)) {
+    counted_allocations++;
+    counted_bytes += (int64_t)size;
+    return checked(block == NULL ? mi_malloc(size) : mi_realloc(block, size));
+  }
   count(size);
   const int64_t before = usable(block);
   void *moved = checked(block == NULL ? current()->allocate(size) : current()->reallocate(block, size));

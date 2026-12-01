@@ -22,9 +22,14 @@ static size_t checked_bytes(size_t count, size_t size) {
 
 /* Replaces the index by an empty one of `index_size` words (a power of two) and links every live entry. */
 static void rebuild_index(MsMap *map, const MsMapLayout *layout, size_t index_size) {
-  ms_free(map->index);
-  map->index = ms_alloc_zeroed(checked_bytes(index_size, sizeof(uint64_t)));
-  map->mask = index_size - 1;
+  const size_t bytes = checked_bytes(index_size, sizeof(uint64_t));
+  if (map->index != NULL && index_size == map->mask + 1) {
+    __builtin_memset(map->index, 0, bytes);
+  } else {
+    ms_free(map->index);
+    map->index = ms_alloc_zeroed(bytes);
+    map->mask = index_size - 1;
+  }
   for (size_t number = 0; number < map->used; number++) {
     const uint64_t hash = ms_table_entry_hash(ms_table_entry(map, layout, number));
     if ((hash & MS_MAP_LIVE) == 0) {
