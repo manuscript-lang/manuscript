@@ -205,7 +205,8 @@ const isType=e=>['type','alternative','interface'].includes(e.kind);
 const isFn=e=>['fn','method','test','bench'].includes(e.kind);
 const KI={fn:'ƒ',method:'ƒ',type:'T',alternative:'T',interface:'I',constant:'c',test:'✓',bench:'»',impl:'i'};
 const isCheck=e=>e.kind==='test'||e.kind==='bench';
-const KW=new Set('and break continue else enum export extern false fixture fn for if impl import in interface let match not or return self test true try type void var while'.split(' '));
+const KW=new Set('and break continue else enum export extern false fixture fn for if import in interface match not or return self test true type void var while'.split(' '));
+const MODE=/^[ \t]+(?:(?:var|fn)\b|(?!(?:and|break|continue|else|enum|export|extern|false|fixture|for|if|import|in|interface|match|not|or|return|self|test|true|type|void|while)\b)[A-Za-z_])/;
 const TK=/(\/\/.*)|("(?:\\.|[^"\\])*")|(\b\d[\d_.]*[a-zA-Z]*)|([A-Za-z_]\w*)|(\s+|.)/g;
 function hl(line,sym){let o='',m;TK.lastIndex=0;
   while((m=TK.exec(line))){const t=m[0];
@@ -213,7 +214,7 @@ function hl(line,sym){let o='',m;TK.lastIndex=0;
     else if(m[2])o+='<span class="tk-st">'+esc(t)+'</span>';
     else if(m[3])o+='<span class="tk-nu">'+esc(t)+'</span>';
     else if(m[4]){
-      if(KW.has(t)){o+='<span class="tk-kw">'+t+'</span>';continue}
+      if(KW.has(t)||((t==='move'||t==='hold')&&MODE.test(line.slice(TK.lastIndex)))){o+='<span class="tk-kw">'+t+'</span>';continue}
       const k=/^[A-Z]/.test(t)?'tk-ty':line[TK.lastIndex]==='('?'tk-fn':'';
       o+=sym?'<span class="id '+k+'" data-c="'+m.index+'">'+t+'</span>':k?'<span class="'+k+'">'+t+'</span>':t}
     else o+=esc(t)}
