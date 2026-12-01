@@ -19,7 +19,8 @@ import (
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
 	emit_cranelift_object from "@emit_cl/emit_cl.ms",
-	check_ast from "@hir/check.ms",
+	check_ast, check_project_hir from "@hir/check.ms",
+	HirModule from "@hir/hir.ms",
 	check_workspace from "@hir/workspace.ms",
 	link_objects, runtime_link_args from "@link/link.ms",
 	lower_hir from "@mir/lower.ms",
@@ -124,15 +125,31 @@ fn compile_to_object(path String, debug Bool, emit_kind String) Int {
 	return 0
 }
 
-fn build_file(path, output String, debug Bool) Int {
-	src_res := read_source(path)
+fn load_hir_for(path String) HirModule! {
+	if path.ends_with("ms.toml") {
+		graph := load_project(path)?
 
-	if src_res.is_error() {
-		note(src_res.err().message)
+		if not graph.diags.is_empty() {
+			for d in graph.diags { note(d) }
+			return error(Error("project load failed"))
+		}
+
+		return ok(check_project_hir(graph))
+	}
+
+	src := read_source(path)?
+	return ok(check_ast(parse(0, src)))
+}
+
+fn build_file(path, output String, debug Bool) Int {
+	hir_res := load_hir_for(path)
+
+	if hir_res.is_error() {
+		note(hir_res.err().message)
 		return 1
 	}
 
-	hir := check_ast(parse(0, src_res.get()))
+	hir := hir_res.get()
 
 	if not hir.diags.is_empty() {
 		for d in hir.diags {
