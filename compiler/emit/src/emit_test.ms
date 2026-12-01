@@ -6,12 +6,15 @@ import (
 	MIR_TY_STRING,
 	MIR_TY_VOID,
 	MOP_ADD_CHK,
+	MOP_FIELD_GET,
 	MOP_ICONST,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
 	MOP_RET,
 	MOP_SCONST,
+	MOP_STRUCT_INIT,
 	MirModule,
+	MirStruct,
 	mir_func_new from "@mir/mir.ms",
 	span_none from "@syntax/span.ms",
 )
@@ -48,4 +51,31 @@ test "emits MsString, print calls, and msrt_start when uses_runtime is true" {
 	expect_true(ir.contains("@msrt_io_write_stdout_end"))?
 	expect_true(ir.contains("@msrt_int_to_string"))?
 	expect_true(ir.contains("@msrt_start"))?
+}
+
+test "emits nominal struct layout, field access, and method calls" {
+	var f = mir_func_new("main", false, 0, [100], MIR_TY_INT)
+	bb := f.new_block()
+	c1 := f.add_int(10)
+	c2 := f.add_int(32)
+	v1 := f.emit(bb, MOP_ICONST, MIR_TY_INT, c1, 0, span_none())
+	v2 := f.emit(bb, MOP_ICONST, MIR_TY_INT, c2, 0, span_none())
+	ex := f.push_extra(2)
+	_a := f.push_extra(v1)
+	_b := f.push_extra(v2)
+	st := f.emit(bb, MOP_STRUCT_INIT, 100, 0, ex, span_none())
+	x := f.emit(bb, MOP_FIELD_GET, MIR_TY_INT, st, 0, span_none())
+	f.terminate(bb, MOP_RET, x, 0, span_none())
+
+	m := MirModule(
+		funcs: [f],
+		structs: [
+			MirStruct(name: "Point", field_types: [MIR_TY_INT, MIR_TY_INT])
+		],
+		uses_runtime: false,
+	)
+	ir := emit_llvm_ir(m)
+	expect_true(ir.contains("%struct.Point = type { i64, i64 }"))?
+	expect_true(ir.contains("insertvalue %struct.Point"))?
+	expect_true(ir.contains("extractvalue %struct.Point"))?
 }

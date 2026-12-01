@@ -13,6 +13,8 @@ import (
 	MOP_CMP_LT,
 	MOP_CMP_NE,
 	MOP_DIV_CHK,
+	MOP_FIELD_GET,
+	MOP_FIELD_SET,
 	MOP_ICONST,
 	MOP_JMP,
 	MOP_LOCAL_LOAD,
@@ -26,9 +28,11 @@ import (
 	MOP_PRINT_STR,
 	MOP_RET,
 	MOP_SCONST,
+	MOP_STRUCT_INIT,
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule,
+	MirStruct,
 	mir_func_new from "./mir.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
@@ -46,6 +50,8 @@ import (
 	HK_CONTINUE,
 	HK_DIV_CHECKED,
 	HK_EXPR_STMT,
+	HK_FIELD_GET,
+	HK_FIELD_SET,
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_INT_LIT,
@@ -58,6 +64,7 @@ import (
 	HK_NOT,
 	HK_PRINT,
 	HK_RETURN,
+	HK_STRUCT_INIT,
 	HK_STR_LIT,
 	HK_SUB_CHECKED,
 	HK_WHILE,
@@ -110,6 +117,17 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		local_id := hir.lhs(node)
 		val := self.lower_expr(hir, hir.rhs(node))
 		_s := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, local_id, val, span)
+		return
+	}
+
+	if tag == HK_FIELD_SET {
+		lid := hir.lhs(node)
+		ex := hir.rhs(node).to_int()
+		fidx := hir.extra[ex]
+		val := self.lower_expr(hir, hir.extra[ex + 1])
+		mex := self.func.push_extra(fidx)
+		_v := self.func.push_extra(val)
+		_s := self.func.emit(self.cur, MOP_FIELD_SET, TY_VOID, lid, mex, span)
 		return
 	}
 
@@ -299,6 +317,28 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		return self.func.emit(self.cur, op, TY_VOID, arg_val, 0, span)
 	}
 
+	if tag == HK_STRUCT_INIT {
+		sid := hir.lhs(node)
+		ex := hir.rhs(node).to_int()
+		fc := hir.extra[ex].to_int()
+		var vals = List[UInt32]()
+		var fi = 0
+
+		while fi < fc {
+			vals.append(self.lower_expr(hir, hir.extra[ex + 1 + fi]))
+			fi += 1
+		}
+
+		mex := self.func.push_extra(vals.length().to_uint32() or 0)
+		for v in vals { _p := self.func.push_extra(v) }
+		return self.func.emit(self.cur, MOP_STRUCT_INIT, ty, sid, mex, span)
+	}
+
+	if tag == HK_FIELD_GET {
+		target := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_FIELD_GET, ty, target, hir.rhs(node), span)
+	}
+
 	if tag == HK_CALL {
 		callee := hir.lhs(node)
 		ex := hir.rhs(node).to_int()
@@ -458,9 +498,12 @@ fn func_uses_runtime(f MirFunc) Bool {
 
 export fn lower_hir(hir HirModule) MirModule {
 	funcs := hir.funcs.map(f => lower_one_func(hir, f))
+	structs := hir.structs.map(
+		s => MirStruct(name: s.name.clone(), field_types: s.field_types.clone())
+	)
 	var uses_rt = false
 	for f in funcs {
 		if func_uses_runtime(f) { uses_rt = true }
 	}
-	return MirModule(funcs: funcs, uses_runtime: uses_rt)
+	return MirModule(funcs: funcs, structs: structs, uses_runtime: uses_rt)
 }

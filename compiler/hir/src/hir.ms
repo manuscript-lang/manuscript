@@ -39,6 +39,16 @@ export HK_OR UInt8 := 38  // a=lhs, b=rhs
 export HK_CALL UInt8 := 39  // a=callee_fn_id, b=extra_idx -> [arg_count, arg0, ...]
 export HK_IF UInt8 := 40  // a=cond, b=extra_idx -> [then_node, else_node]
 export HK_PRINT UInt8 := 41  // a=arg_expr, b=0
+export HK_STRUCT_INIT UInt8 := 42  // a=struct_idx, b=extra_idx -> [argc, arg0, ...]
+export HK_FIELD_GET UInt8 := 43  // a=target_expr, b=field_idx
+export HK_FIELD_SET UInt8 := 44  // a=local_id, b=extra_idx -> [field_idx, rhs_expr]
+
+export type HirStruct {
+	id UInt32
+	name String
+	field_names List[String]
+	field_types List[UInt32]
+}
 
 export type FnSummary {
 	name String
@@ -75,6 +85,7 @@ export type HirModule {
 	spans List[Span]
 	ints List[Int]
 	strings StringTable
+	structs List[HirStruct]
 	funcs List[HirFunc]
 	summary ModuleSummary
 	diags List[Diagnostic]
@@ -90,6 +101,7 @@ export fn hir_module_new() HirModule {
 		[],
 		[],
 		string_table_new(),
+		[],
 		[],
 		ModuleSummary([]),
 		[],

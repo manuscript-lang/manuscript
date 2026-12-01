@@ -26,5 +26,11 @@ export fn optimize_mir(mir MirModule) MirModule! {
 	for task in tasks {
 		out.append(task.wait()?)
 	}
-	return ok(MirModule(funcs: out, uses_runtime: mir.uses_runtime))
+	return ok(
+		MirModule(
+			funcs: out,
+			structs: mir.structs.clone(),
+			uses_runtime: mir.uses_runtime,
+		)
+	)
 }

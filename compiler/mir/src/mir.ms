@@ -32,10 +32,18 @@ export MOP_CALL UInt8 := 20  // a=callee_fn_id, b=extra_idx -> [argc, arg0, ...]
 export MOP_SCONST UInt8 := 21  // a=strings_idx, b=0
 export MOP_PRINT_STR UInt8 := 22  // a=str_val_id, b=0
 export MOP_PRINT_INT UInt8 := 23  // a=int_val_id, b=0
+export MOP_STRUCT_INIT UInt8 := 24  // a=struct_idx, b=extra_idx -> [fc, v0, ...]
+export MOP_FIELD_GET UInt8 := 25  // a=struct_val_id, b=field_idx
+export MOP_FIELD_SET UInt8 := 26  // a=local_id, b=extra_idx -> [field_idx, val_id]
 // Terminators
 export MOP_JMP UInt8 := 40  // a=target_blk, b=0
 export MOP_BRIF UInt8 := 41  // a=cond_val, b=extra_idx -> [then_blk, else_blk]
 export MOP_RET UInt8 := 42  // a=val_id (or 0 for Void), b=0
+
+export type MirStruct {
+	name String
+	field_types List[UInt32]
+}
 
 export type MirBlock {
 	insts List[UInt32]
@@ -61,6 +69,7 @@ export type MirFunc {
 
 export type MirModule {
 	funcs List[MirFunc]
+	structs List[MirStruct] = []
 	uses_runtime Bool = false
 }
 

@@ -1,6 +1,6 @@
 // Packed SoA MIR -> LLVM IR text emitter (Release backend).
-// Emits explicit checked overflow/division traps (exit 134), static MsString
-// literals (`tag=2<<62 | len`), and `msrt_start` runtime bootstrap when needed.
+// Emits checked overflow/division traps (exit 134), nominal struct types,
+// static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
 	MS_EXIT_ABORT from "@abi/abi.ms",
 	MIR_NONE,
@@ -18,6 +18,8 @@ import (
 	MOP_CMP_LT,
 	MOP_CMP_NE,
 	MOP_DIV_CHK,
+	MOP_FIELD_GET,
+	MOP_FIELD_SET,
 	MOP_ICONST,
 	MOP_JMP,
 	MOP_LOCAL_LOAD,
@@ -31,26 +33,27 @@ import (
 	MOP_PRINT_STR,
 	MOP_RET,
 	MOP_SCONST,
+	MOP_STRUCT_INIT,
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
 )
 
-// Static MsString tag bit: `(2 << 62) == 0x8000000000000000 == -9223372036854775808`.
 STATIC_STR_TAG Int := -9223372036854775807 - 1
+STRUCT_TY_BASE UInt32 := 100
 
-fn llvm_ty(ty UInt32) String {
+fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "void" }
 	if ty == MIR_TY_BOOL { return "i1" }
 	if ty == MIR_TY_STRING { return "%MsString" }
+	if ty >= STRUCT_TY_BASE {
+		return f"%struct.{module.structs[(ty - STRUCT_TY_BASE).to_int()].name}"
+	}
 
 	return "i64"
 }
 
-fn hex_digit(n Int) String {
-	digits := "0123456789ABCDEF"
-	return digits.slice(n, n + 1)
-}
+fn hex_digit(n Int) String => "0123456789ABCDEF".slice(n, n + 1)
 
 fn llvm_escape_bytes(text String) String {
 	raw := text.view_bytes()
@@ -113,6 +116,48 @@ fn emit_inst(
 		return
 	}
 
+	if op == MOP_STRUCT_INIT {
+		st := module.structs[a.to_int()]
+		sty := f"%struct.{st.name}"
+		ex := b.to_int()
+		fc := f.extra[ex].to_int()
+		var cur = "undef"
+		var fi = 0
+
+		while fi < fc {
+			val_id := f.extra[ex + 1 + fi]
+			fty := llvm_ty(module, st.field_types[fi])
+			dst := if fi + 1 == fc { f"%v{id}" } else { f"%si_{id}_{fi}" }
+			lines.append(f"  {dst} = insertvalue {sty} {cur}, {fty} %v{val_id}, {fi}")
+			cur = dst
+			fi += 1
+		}
+
+		if fc == 0 {
+			lines.append(f"  %v{id} = alloca {sty}")
+		}
+		return
+	}
+
+	if op == MOP_FIELD_GET {
+		sty := llvm_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %v{id} = extractvalue {sty} %v{a}, {b}")
+		return
+	}
+
+	if op == MOP_FIELD_SET {
+		sty := llvm_ty(module, f.local_types[a.to_int()])
+		ex := b.to_int()
+		fidx := f.extra[ex]
+		val_id := f.extra[ex + 1]
+		fty := llvm_ty(module, f.tys[val_id.to_int()])
+		lines.append(
+			f"  %fp{id} = getelementptr inbounds {sty}, ptr %l{a}, i32 0, i32 {fidx}"
+		)
+		lines.append(f"  store {fty} %v{val_id}, ptr %fp{id}")
+		return
+	}
+
 	if op == MOP_PRINT_STR {
 		lines.append(f"  %ps{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %ps{id}")
@@ -128,13 +173,13 @@ fn emit_inst(
 	}
 
 	if op == MOP_LOCAL_LOAD {
-		lty := llvm_ty(f.local_types[a.to_int()])
+		lty := llvm_ty(module, f.local_types[a.to_int()])
 		lines.append(f"  %v{id} = load {lty}, ptr %l{a}")
 		return
 	}
 
 	if op == MOP_LOCAL_STORE {
-		lty := llvm_ty(f.local_types[a.to_int()])
+		lty := llvm_ty(module, f.local_types[a.to_int()])
 		lines.append(f"  store {lty} %v{b}, ptr %l{a}")
 		return
 	}
@@ -205,7 +250,7 @@ fn emit_inst(
 
 		while ai < argc {
 			arg_id := f.extra[ex + 1 + ai]
-			arg_strs.append(f"{llvm_ty(f.tys[arg_id.to_int()])} %v{arg_id}")
+			arg_strs.append(f"{llvm_ty(module, f.tys[arg_id.to_int()])} %v{arg_id}")
 			ai += 1
 		}
 
@@ -215,7 +260,7 @@ fn emit_inst(
 		if ty == MIR_TY_VOID {
 			lines.append(f"  call void @{sym}({joined})")
 		} else {
-			lines.append(f"  %v{id} = call {llvm_ty(ty)} @{sym}({joined})")
+			lines.append(f"  %v{id} = call {llvm_ty(module, ty)} @{sym}({joined})")
 		}
 
 		return
@@ -234,7 +279,7 @@ fn emit_inst(
 	} else {
 		"sge"
 	}
-	op_ty := llvm_ty(f.tys[a.to_int()])
+	op_ty := llvm_ty(module, f.tys[a.to_int()])
 	lines.append(f"  %v{id} = icmp {pred} {op_ty} %v{a}, %v{b}")
 }
 
@@ -271,6 +316,11 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 
+	for st in module.structs {
+		ftys := st.field_types.map(ft => llvm_ty(module, ft))
+		lines.append(f"%struct.{st.name} = type \{ {ftys.join(", ")} \}")
+	}
+
 	lines.append("")
 
 	var has_main = false
@@ -280,8 +330,12 @@ export fn emit_llvm_ir(module MirModule) String {
 		f := module.funcs[f_idx]
 
 		if f.is_extern {
-			ptys := (0..f.param_count.to_int()).map(p => llvm_ty(f.local_types[p]))
-			lines.append(f"declare {llvm_ty(f.ret_type)} @{f.name}({ptys.join(", ")})")
+			ptys := (0..f.param_count.to_int()).map(
+				p => llvm_ty(module, f.local_types[p])
+			)
+			lines.append(
+				f"declare {llvm_ty(module, f.ret_type)} @{f.name}({ptys.join(", ")})"
+			)
 			continue
 		}
 
@@ -291,17 +345,19 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 
 		params := (0..f.param_count.to_int()).map(
-			p => f"{llvm_ty(f.local_types[p])} %p{p}"
+			p => f"{llvm_ty(module, f.local_types[p])} %p{p}"
 		)
 		lines.append(
-			f"define {llvm_ty(f.ret_type)} @ms_fn_{f.name}({params.join(", ")}) \{"
+			f"define {llvm_ty(module, f.ret_type)} @ms_fn_{f.name}({params.join(", ")}) \{"
 		)
 		lines.append("entry:")
 		for l in 0..f.local_types.length() {
-			lines.append(f"  %l{l} = alloca {llvm_ty(f.local_types[l])}")
+			lines.append(f"  %l{l} = alloca {llvm_ty(module, f.local_types[l])}")
 		}
 		for p in 0..f.param_count.to_int() {
-			lines.append(f"  store {llvm_ty(f.local_types[p])} %p{p}, ptr %l{p}")
+			lines.append(
+				f"  store {llvm_ty(module, f.local_types[p])} %p{p}, ptr %l{p}"
+			)
 		}
 		lines.append("  br label %bb0")
 
@@ -326,7 +382,7 @@ export fn emit_llvm_ir(module MirModule) String {
 				if f.a[t] == MIR_NONE or f.ret_type == MIR_TY_VOID {
 					lines.append("  ret void")
 				} else {
-					lines.append(f"  ret {llvm_ty(f.ret_type)} %v{f.a[t]}")
+					lines.append(f"  ret {llvm_ty(module, f.ret_type)} %v{f.a[t]}")
 				}
 			}
 		}
