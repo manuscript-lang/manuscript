@@ -221,7 +221,7 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
     const MirInst first = blk->insts.ptr[k];
     const MirInst second = field_take ? blk->insts.ptr[k + 1] : (MirInst){0};
     const MirValue owned = field_take ? second.res : first.res;
-    MirInst *out = MS_ARENA_NEW_ARRAY(&m->arena, MirInst, (size_t)blk->insts.len + 1);
+    MirInst *out = MS_ARENA_NEW_ARRAY(arena, MirInst, (size_t)blk->insts.len + 1);
     uint32_t n = 0;
     for (uint32_t x = 0; x < blk->insts.len; x++) {
       if (x == k || (field_take && x == k + 1) || (lb == b && x == li)) {
@@ -241,14 +241,11 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
     opt_block_set_insts(blk, out, n);
     if (lb != b) {
       MirBlockData *from = &f->blocks.ptr[lb];
-      MirInst *kept = MS_ARENA_NEW_ARRAY(&m->arena, MirInst, (size_t)from->insts.len + 1);
-      uint32_t count = 0;
-      for (uint32_t x = 0; x < from->insts.len; x++) {
-        if (x != li) {
-          kept[count++] = from->insts.ptr[x];
-        }
+      if (li + 1 < from->insts.len) {
+        __builtin_memmove(&from->insts.ptr[li], &from->insts.ptr[li + 1],
+                          sizeof(MirInst) * (from->insts.len - li - 1));
       }
-      opt_block_set_insts(from, kept, count);
+      from->insts.len--;
     }
     return true;
   }
@@ -351,10 +348,26 @@ static void remove_drops(MirFunc *f, MsArena *arena, const FuseSite *sites, uint
   }
 }
 
+static bool has_twin_call(const MirModule *m, const MirFunc *f) {
+  bool join = false, bytes = false;
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      if (twin_position(m, f, &blk->insts.ptr[i], &join, &bytes)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 bool opt_strfuse(MirModule *m) {
   bool changed = false;
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
     MirFunc *f = &m->funcs.ptr[fi];
+    if (!has_twin_call(m, f)) {
+      continue;
+    }
     changed |= lift_slot_takes(m, f);
     MsArena arena = ms_arena_new();
     FuseSite *sites = NULL;

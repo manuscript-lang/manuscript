@@ -63,9 +63,13 @@ void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *co
 
 /* The symbol of the function declared at `ref`, or NULL. */
 static const MsSymbol *function_symbol(const MsCheckProgram *program, const MsRef *ref) {
-  for (size_t index = 0; index < program->symbols.len; index++) {
-    const MsSymbol *symbol = &program->symbols.ptr[index];
-    if (symbol->decl != NULL && symbol->module == ref->decl.module && symbol->decl->id == ref->decl.node) {
+  if (ref->decl.module >= program->modules.len) {
+    return NULL;
+  }
+  const MsModuleInfo *info = &program->modules.ptr[ref->decl.module];
+  for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
+    const MsSymbol *symbol = &program->symbols.ptr[id];
+    if (symbol->decl != NULL && symbol->decl->id == ref->decl.node) {
       return symbol;
     }
   }
@@ -84,6 +88,21 @@ static void closes(const MsCheckProgram *program, MsTy ty, uint32_t depth, MsTar
   }
 }
 
+static void visit_bound_implementors(const MsCheckProgram *program, const MsCall *call, const MsTy *vars,
+                                     size_t var_count, MsTargetFn visit, void *ctx) {
+  for (uint32_t index = 0; index < call->type_arg_count && index < var_count; index++) {
+    const MsTyRow *row = ms_ty_row(&program->types, vars[index]);
+    const MsTy concrete = call->type_args[index];
+    if (row->kind != MS_TY_VARIABLE || concrete == MS_TY_NONE) {
+      continue;
+    }
+    const MsTyList *bounds = &program->types.variables.ptr[row->def].bounds;
+    for (size_t bound = 0; bound < bounds->len; bound++) {
+      implementors(program, contract_def(program, bounds->ptr[bound]), concrete, visit, ctx);
+    }
+  }
+}
+
 void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx) {
   if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->type_arg_count == 0) {
     return;
@@ -93,29 +112,13 @@ void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall 
   }
   if (call->callee.kind == MS_REF_FUNCTION) {
     const MsSymbol *symbol = function_symbol(program, &call->callee);
-    for (uint32_t index = 0; symbol != NULL && index < call->type_arg_count && index < symbol->var_count; index++) {
-      const MsTyRow *row = ms_ty_row(&program->types, program->symbol_vars.ptr[symbol->var_at + index]);
-      const MsTy concrete = call->type_args[index];
-      if (row->kind != MS_TY_VARIABLE || concrete == MS_TY_NONE) {
-        continue;
-      }
-      const MsTyList *bounds = &program->types.variables.ptr[row->def].bounds;
-      for (size_t bound = 0; bound < bounds->len; bound++) {
-        implementors(program, contract_def(program, bounds->ptr[bound]), concrete, visit, ctx);
-      }
+    if (symbol != NULL) {
+      visit_bound_implementors(program, call, program->symbol_vars.ptr + symbol->var_at, symbol->var_count, visit, ctx);
     }
     return;
   }
   const MsMethodEntry *method = ms_check_method_at(program, call->callee.decl.module, call->callee.decl.node);
-  for (uint32_t index = 0; method != NULL && index < call->type_arg_count && index < method->variables.len; index++) {
-    const MsTyRow *row = ms_ty_row(&program->types, method->variables.ptr[index]);
-    const MsTy concrete = call->type_args[index];
-    if (row->kind != MS_TY_VARIABLE || concrete == MS_TY_NONE) {
-      continue;
-    }
-    const MsTyList *bounds = &program->types.variables.ptr[row->def].bounds;
-    for (size_t bound = 0; bound < bounds->len; bound++) {
-      implementors(program, contract_def(program, bounds->ptr[bound]), concrete, visit, ctx);
-    }
+  if (method != NULL) {
+    visit_bound_implementors(program, call, method->variables.ptr, method->variables.len, visit, ctx);
   }
 }

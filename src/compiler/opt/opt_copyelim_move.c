@@ -121,11 +121,13 @@ CpeFlow cpe_flow(MsArena *arena, const MirModule *m, const MirFunc *f) {
 }
 
 /* The paths from the copy `(bc, i)` of `v`: each ends in a drop of `v` and reads nothing borrowed
- * from it. Collects the drops; `*seen` marks the blocks reached. False when a path is not clean. */
+ * from it. Collects the drops; `*seen` marks the blocks reached and `visited[0..*nvisited)` lists them.
+ * False when a path is not clean. */
 bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint32_t bc, uint32_t i,
-          MirValue v, const bool *held, bool *seen, CpeDead *drops) {
-  CpePos *work = MS_ARENA_NEW_ARRAY(arena, CpePos, (size_t)f->blocks.len * 2 + 2);
+          MirValue v, const bool *held, bool *seen, CpePos *work, uint32_t *visited, uint32_t *nvisited,
+          CpeDead *drops) {
   uint32_t top = 0;
+  *nvisited = 0;
   work[top++] = (CpePos){bc, i + 1};
   while (top > 0) {
     const CpePos w = work[--top];
@@ -151,6 +153,7 @@ bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint32_t bc,
       }
       if (!seen[s]) {
         seen[s] = true;
+        visited[(*nvisited)++] = s;
         work[top++] = (CpePos){s, 0};
       }
     }
@@ -159,12 +162,10 @@ bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint32_t bc,
 }
 
 /* Whether a block reached by the paths is also entered from outside them. */
-bool cpe_entered_elsewhere(const MirFunc *f, const CpeFlow *fl, uint32_t bc,
-                const bool *seen) {
-  for (uint32_t x = 0; x < f->blocks.len; x++) {
-    if (!seen[x]) {
-      continue;
-    }
+bool cpe_entered_elsewhere(const CpeFlow *fl, uint32_t bc, const bool *seen, const uint32_t *visited,
+                uint32_t nvisited) {
+  for (uint32_t vi = 0; vi < nvisited; vi++) {
+    const uint32_t x = visited[vi];
     for (uint32_t k = 0; k < mir_preds_count(&fl->preds, x); k++) {
       const MirBlock p = mir_pred(&fl->preds, x, k);
       if (p != bc && !seen[p]) {
@@ -186,6 +187,8 @@ bool cpe_move_across(MsArena *arena, const MirModule *m, MirFunc *f) {
   MirValue *rename = cpe_new_values(arena, f, MIR_NONE);
   MirValue *stack = MS_ARENA_NEW_ARRAY(arena, MirValue, (size_t)f->values.len + (size_t)fl.borrows.start[f->values.len + 1] + 2);
   bool *seen = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)f->blocks.len + 1);
+  CpePos *work = MS_ARENA_NEW_ARRAY(arena, CpePos, (size_t)f->blocks.len * 2 + 2);
+  uint32_t *visited = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->blocks.len + 1);
   CpeDead dead = {0};
   for (uint32_t bc = 0; bc < f->blocks.len; bc++) {
     for (uint32_t i = 0; i < f->blocks.ptr[bc].insts.len; i++) {
@@ -198,10 +201,14 @@ bool cpe_move_across(MsArena *arena, const MirModule *m, MirFunc *f) {
         continue;
       }
       cpe_hold(&fl.borrows, v, (uint32_t)f->values.len, held, stack);
-      __builtin_memset(seen, 0, sizeof(bool) * f->blocks.len);
+      uint32_t nvisited = 0;
       CpeDead drops = {0};
-      if (!cpe_paths(arena, f, &fl, bc, i, v, held, seen, &drops) || drops.n == 0 ||
-        cpe_entered_elsewhere(f, &fl, bc, seen)) {
+      const bool ok = cpe_paths(arena, f, &fl, bc, i, v, held, seen, work, visited, &nvisited, &drops) &&
+                      drops.n != 0 && !cpe_entered_elsewhere(&fl, bc, seen, visited, nvisited);
+      for (uint32_t k = 0; k < nvisited; k++) {
+        seen[visited[k]] = false;
+      }
+      if (!ok) {
         continue;
       }
       touched[v] = true;

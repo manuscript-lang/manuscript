@@ -92,6 +92,8 @@ bool cpe_unbox_across(MsArena *arena, MirModule *m, MirFunc *f) {
   const uint32_t *uses = mir_use_counts(arena, f);
   bool *held = cpe_new_flags(arena, f);
   bool *seen = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)f->blocks.len + 1);
+  CpePos *work = MS_ARENA_NEW_ARRAY(arena, CpePos, (size_t)f->blocks.len * 2 + 2);
+  uint32_t *visited = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->blocks.len + 1);
   MirValue *stack = MS_ARENA_NEW_ARRAY(arena, MirValue, (size_t)f->values.len + (size_t)fl.borrows.start[f->values.len + 1] + 2);
   CpeDead dead = {0};
   bool *touched = cpe_new_flags(arena, f);
@@ -115,10 +117,14 @@ bool cpe_unbox_across(MsArena *arena, MirModule *m, MirFunc *f) {
       }
       cpe_hold(&fl.borrows, v, (uint32_t)f->values.len, held, stack);
       held[p] = false; /* its one use is the copy */
-      __builtin_memset(seen, 0, sizeof(bool) * f->blocks.len);
+      uint32_t nvisited = 0;
       CpeDead drops = {0};
-      if (!cpe_paths(arena, f, &fl, bi, ci, v, held, seen, &drops) || drops.n == 0 ||
-          cpe_entered_elsewhere(f, &fl, bi, seen)) {
+      const bool ok = cpe_paths(arena, f, &fl, bi, ci, v, held, seen, work, visited, &nvisited, &drops) &&
+                      drops.n != 0 && !cpe_entered_elsewhere(&fl, bi, seen, visited, nvisited);
+      for (uint32_t k = 0; k < nvisited; k++) {
+        seen[visited[k]] = false;
+      }
+      if (!ok) {
         continue;
       }
       touched[v] = true;

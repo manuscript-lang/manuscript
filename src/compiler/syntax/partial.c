@@ -173,6 +173,16 @@ typedef struct Result {
   DiagList diags;
 } Result;
 
+static void append_parsed(Result *result, const MsModule *parsed) {
+  result->node_count = parsed->node_count;
+  for (uint32_t i = 0; i < parsed->nimports; i++) {
+    import_buf_push(&result->imports, parsed->imports[i]);
+  }
+  for (uint32_t i = 0; i < parsed->ndecls; i++) {
+    decl_buf_push(&result->decls, parsed->decls[i]);
+  }
+}
+
 /* Parses the chunk again in the merged node-id range so the retained tree needs no rewriting. */
 static void keep_chunk(Partial *partial, Result *result, MsSpan text, MsChunk where) {
   where.first_id = result->node_count;
@@ -181,17 +191,13 @@ static void keep_chunk(Partial *partial, Result *result, MsSpan text, MsChunk wh
   if (!ms_parse_chunk(partial->arena, partial->names, text, where, &parsed, &error)) {
     return;
   }
-  result->node_count = parsed.node_count;
-  for (uint32_t i = 0; i < parsed.nimports; i++) {
-    import_buf_push(&result->imports, parsed.imports[i]);
-  }
-  for (uint32_t i = 0; i < parsed.ndecls; i++) {
-    decl_buf_push(&result->decls, parsed.decls[i]);
-  }
+  append_parsed(result, &parsed);
 }
 
-/* The error of one chunk, or false when it parses. */
-static bool chunk_error(Partial *partial, Split *split, size_t start, size_t end, uint32_t line, MsDiag *error) {
+/* The error of one chunk, or false when it parses. When unprobed and valid, fills `*parsed` and sets `*have_parsed`. */
+static bool chunk_error(Partial *partial, Split *split, size_t start, size_t end, MsChunk where, MsDiag *error,
+                        MsModule *parsed, bool *have_parsed) {
+  *have_parsed = false;
   Probe *probe = find_probe(&split->probes, start);
   if (probe != NULL && probe->end == end) {
     *error = probe->error;
@@ -199,10 +205,11 @@ static bool chunk_error(Partial *partial, Split *split, size_t start, size_t end
     probe->start = (size_t)-1; /* a probe is used once */
     return failed;
   }
-  MsModule parsed;
-  MsChunk where = {.base_offset = (uint32_t)start, .base_line = line};
-  return !ms_parse_chunk(partial->arena, partial->names, slice(split->source, start, end), where, &parsed,
-                         error);
+  if (ms_parse_chunk(partial->arena, partial->names, slice(split->source, start, end), where, parsed, error)) {
+    *have_parsed = true;
+    return false;
+  }
+  return true;
 }
 
 static void parse_chunks(Partial *partial, Split *split, Result *result) {
@@ -214,10 +221,12 @@ static void parse_chunks(Partial *partial, Split *split, Result *result) {
     line_offset += (uint32_t)count_newlines(slice(split->source, previous, start));
     previous = start;
     MsSpan chunk = slice(split->source, start, end);
-    MsChunk where = {.base_offset = (uint32_t)start, .base_line = line_offset};
+    MsChunk where = {.base_offset = (uint32_t)start, .base_line = line_offset, .first_id = result->node_count};
     MsSpan text = chunk;
     MsDiag error = {0};
-    if (chunk_error(partial, split, start, end, line_offset, &error)) {
+    MsModule parsed;
+    bool have_parsed = false;
+    if (chunk_error(partial, split, start, end, where, &error, &parsed, &have_parsed)) {
       DiagList issues = {0};
       if (!partial_recover_statements(partial, chunk, where, &error, &text, &issues)) {
         range_buf_push(&result->omitted, (MsOffsetRange){(uint32_t)start, (uint32_t)end});
@@ -234,7 +243,11 @@ static void parse_chunks(Partial *partial, Split *split, Result *result) {
       diag_list_free(&issues);
       range_buf_push(&result->recovered, (MsOffsetRange){(uint32_t)start, (uint32_t)end});
     }
-    keep_chunk(partial, result, text, where);
+    if (have_parsed) {
+      append_parsed(result, &parsed);
+    } else {
+      keep_chunk(partial, result, text, where);
+    }
   }
 }
 
