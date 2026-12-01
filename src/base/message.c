@@ -14,23 +14,33 @@ MsSpan ms_message_take_builder(MsArena *arena, MsStrBuild *builder) {
 }
 
 MsSpan ms_message_join(MsArena *arena, const MsSpan *parts, size_t count) {
-  MsStrBuild builder = ms_strbuild_new();
+  size_t total = 0;
   for (size_t index = 0; index < count; index++) {
-    ms_strbuild_append(&builder, parts[index]);
+    total += parts[index].len;
   }
-  MsSpan joined = ms_message_from_builder(arena, &builder);
-  ms_strbuild_free(&builder);
-  return joined;
+  if (total == 0) {
+    return ms_span_of(NULL, 0);
+  }
+  uint8_t *dst = ms_arena_alloc(arena, total, 1);
+  size_t at = 0;
+  for (size_t index = 0; index < count; index++) {
+    if (parts[index].len != 0) {
+      __builtin_memcpy(dst + at, parts[index].ptr, parts[index].len);
+      at += parts[index].len;
+    }
+  }
+  return ms_span_of(dst, total);
 }
 
 MsSpan ms_message_lowered(MsArena *arena, MsSpan text) {
-  MsStrBuild out = ms_strbuild_new();
-  for (size_t i = 0; i < text.len; i++) {
-    ms_strbuild_append_byte(&out, ms_ascii_to_lower(text.ptr[i]));
+  if (text.len == 0) {
+    return ms_span_of(NULL, 0);
   }
-  MsSpan copy = ms_message_from_builder(arena, &out);
-  ms_strbuild_free(&out);
-  return copy;
+  uint8_t *dst = ms_arena_alloc(arena, text.len, 1);
+  for (size_t i = 0; i < text.len; i++) {
+    dst[i] = ms_ascii_to_lower(text.ptr[i]);
+  }
+  return ms_span_of(dst, text.len);
 }
 
 static void append_conversion(MsStrBuild *builder, char conversion, va_list *arguments) {
@@ -61,18 +71,26 @@ MsSpan ms_message_vformat(MsArena *arena, const char *format, va_list arguments)
   va_list cursor;
   va_copy(cursor, arguments);
   MsSpan text = ms_span_of_text(format);
-  for (size_t index = 0; index < text.len; index++) {
-    if (text.ptr[index] != '%' || index + 1 == text.len) {
-      ms_strbuild_append_byte(&builder, text.ptr[index]);
-      continue;
+  size_t index = 0;
+  while (index < text.len) {
+    size_t percent = 0;
+    if (!ms_span_find_byte(ms_span_of(text.ptr + index, text.len - index), '%', &percent)) {
+      ms_strbuild_append(&builder, ms_span_of(text.ptr + index, text.len - index));
+      break;
     }
-    index++;
-    append_conversion(&builder, (char)text.ptr[index], &cursor);
+    if (percent > 0) {
+      ms_strbuild_append(&builder, ms_span_of(text.ptr + index, percent));
+      index += percent;
+    }
+    if (index + 1 == text.len) {
+      ms_strbuild_append_byte(&builder, '%');
+      break;
+    }
+    append_conversion(&builder, (char)text.ptr[index + 1], &cursor);
+    index += 2;
   }
   va_end(cursor);
-  MsSpan message = ms_message_from_builder(arena, &builder);
-  ms_strbuild_free(&builder);
-  return message;
+  return ms_message_take_builder(arena, &builder);
 }
 
 MsSpan ms_message_format_(MsArena *arena, const char *format, ...) {

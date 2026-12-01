@@ -110,12 +110,16 @@ static Parsed parse(MsPathRules rules, MsSpan path) {
 
 static bool has_root(const Parsed *parsed) { return parsed->physical_root || parsed->implicit_root; }
 
+static bool parsed_is_absolute(MsPathRules rules, const Parsed *parsed) {
+  if (rules == MS_PATH_RULES_UNIX) {
+    return parsed->physical_root;
+  }
+  return parsed->prefix_kind != PREFIX_NONE && has_root(parsed);
+}
+
 static bool ms_path_is_absolute_with(MsPathRules rules, MsSpan path) {
   const Parsed parsed = parse(rules, path);
-  if (rules == MS_PATH_RULES_UNIX) {
-    return parsed.physical_root;
-  }
-  return parsed.prefix_kind != PREFIX_NONE && has_root(&parsed);
+  return parsed_is_absolute(rules, &parsed);
 }
 
 /* ---- elements ---- */
@@ -168,9 +172,12 @@ static uint8_t separator_of(const Parsed *parsed) { return parsed->verbatim ? '\
 static void clean_elements(MsPathRules rules, MsSpan path, size_t drop, MsStrBuild *out) {
   const Parsed parsed = parse(rules, path);
   const uint8_t sep = separator_of(&parsed);
-  Element last = {0};
-  const size_t total = last_element(&parsed, path, &last);
-  const size_t keep = total > drop ? total - drop : 0;
+  size_t keep = SIZE_MAX;
+  if (drop > 0) {
+    Element last = {0};
+    const size_t total = last_element(&parsed, path, &last);
+    keep = total > drop ? total - drop : 0;
+  }
 
   const size_t base = ms_strbuild_length(out);
   for (size_t at = 0; at < parsed.prefix_length; at++) {
@@ -218,12 +225,7 @@ static void clean_elements(MsPathRules rules, MsSpan path, size_t drop, MsStrBui
 static void ms_path_clean_with(MsPathRules rules, MsSpan path, MsStrBuild *out) { clean_elements(rules, path, 0, out); }
 
 /* Everything but the last element, cleaned; a path without one (a root, a volume, empty) is cleaned itself. */
-static void ms_path_dir_with(MsPathRules rules, MsSpan path, MsStrBuild *out) {
-  const Parsed parsed = parse(rules, path);
-  Element last = {0};
-  const size_t total = last_element(&parsed, path, &last);
-  clean_elements(rules, path, total > 0 ? 1 : 0, out);
-}
+static void ms_path_dir_with(MsPathRules rules, MsSpan path, MsStrBuild *out) { clean_elements(rules, path, 1, out); }
 
 /* The last element: "." for an empty path, the root or volume for a bare one. A view into `path`, or a constant. */
 static MsSpan ms_path_base_with(MsPathRules rules, MsSpan path) {
@@ -233,9 +235,6 @@ static MsSpan ms_path_base_with(MsPathRules rules, MsSpan path) {
   Element last = {0};
   if (last_element(&parsed, path, &last) > 0) {
     return ms_span_of(path.ptr + last.start, last.length);
-  }
-  if (parsed.physical_root && parsed.prefix_length == 0) {
-    return ms_span_of(&separators[parsed.verbatim ? 1 : 0], 1);
   }
   if (parsed.physical_root) {
     return ms_span_of(&separators[parsed.verbatim ? 1 : 0], 1);
@@ -262,8 +261,7 @@ static void ms_path_join_with(MsPathRules rules, MsSpan first, MsSpan second, Ms
   const Parsed head = parse(rules, first);
   const bool same_disk = head.prefix_kind == PREFIX_DISK && tail.prefix_kind == PREFIX_DISK &&
                          head.prefix_length == 2 && (first.ptr[0] | 0x20) == (second.ptr[0] | 0x20);
-  if (ms_path_is_absolute_with(rules, second) ||
-      (tail.prefix_kind != PREFIX_NONE && !tail.physical_root && !same_disk)) {
+  if (parsed_is_absolute(rules, &tail) || (tail.prefix_kind != PREFIX_NONE && !tail.physical_root && !same_disk)) {
     ms_path_clean_with(rules, second, out);
     return;
   }

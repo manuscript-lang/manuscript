@@ -219,29 +219,45 @@ static inline bool ms_span_ends_with_text(MsSpan span, const char *suffix) {
 
 /* The offset of the first `byte` in `text`; false when absent, `at` untouched. */
 MS_NODISCARD MS_NONNULL static inline bool ms_span_find_byte(MsSpan text, uint8_t byte, size_t *at) {
-  for (size_t i = 0; i < text.len; i++) {
-    if (text.ptr[i] == byte) {
-      *at = i;
-      return true;
-    }
+  if (text.len == 0) {
+    return false;
   }
-  return false;
+  const uint8_t *found = __builtin_memchr(text.ptr, byte, text.len);
+  if (found == NULL) {
+    return false;
+  }
+  *at = (size_t)(found - text.ptr);
+  return true;
 }
 
 /* Whether `text` holds `byte`. */
 static inline bool ms_span_has_byte(MsSpan text, uint8_t byte) {
-  size_t at = 0;
-  return ms_span_find_byte(text, byte, &at);
+  return text.len != 0 && __builtin_memchr(text.ptr, byte, text.len) != NULL;
 }
 
 /* The offset of the first occurrence of `needle` in `hay` (an empty needle matches at 0). False when absent,
  * `at` untouched. */
 MS_NODISCARD MS_NONNULL static inline bool ms_span_find(MsSpan hay, MsSpan needle, size_t *at) {
-  for (size_t offset = 0; offset + needle.len <= hay.len; offset++) {
-    if (ms_span_equal(ms_span_of(hay.ptr + offset, needle.len), needle)) {
+  if (needle.len == 0) {
+    *at = 0;
+    return true;
+  }
+  if (needle.len > hay.len) {
+    return false;
+  }
+  const size_t limit = hay.len - needle.len + 1;
+  size_t offset = 0;
+  while (offset < limit) {
+    const uint8_t *found = __builtin_memchr(hay.ptr + offset, needle.ptr[0], limit - offset);
+    if (found == NULL) {
+      return false;
+    }
+    offset = (size_t)(found - hay.ptr);
+    if (needle.len == 1 || __builtin_memcmp(found + 1, needle.ptr + 1, needle.len - 1) == 0) {
       *at = offset;
       return true;
     }
+    offset++;
   }
   return false;
 }

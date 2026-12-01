@@ -79,9 +79,8 @@ MsName ms_names_intern(MsNames *names, MsSpan text) {
   return id;
 }
 
-bool ms_names_find(const MsNames *names, MsSpan text, MsName *out) {
-  const uint64_t hash = ms_hash_span(text);
-  if (names->base != NULL && ms_names_find(names->base, text, out)) {
+static bool find_with_hash(const MsNames *names, MsSpan text, uint64_t hash, MsName *out) {
+  if (names->base != NULL && find_with_hash(names->base, text, hash, out)) {
     return true;
   }
   const size_t slot = probe(names, text, hash);
@@ -90,6 +89,10 @@ bool ms_names_find(const MsNames *names, MsSpan text, MsName *out) {
   }
   *out = names->base_len + names->table[slot] - 1;
   return true;
+}
+
+bool ms_names_find(const MsNames *names, MsSpan text, MsName *out) {
+  return find_with_hash(names, text, ms_hash_span(text), out);
 }
 
 MsSpan ms_names_span(const MsNames *names, MsName name) {

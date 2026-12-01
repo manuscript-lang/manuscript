@@ -26,13 +26,13 @@ static bool less(Comparator *cmp, const uint8_t *a, const uint8_t *b) {
 /* Stable insertion sort of `count` slots, holding the slot being placed in `spare`. */
 static void insertion_sort(uint8_t *items, uint8_t *spare, size_t count, size_t size, Comparator *cmp) {
   for (size_t i = 1; i < count; i++) {
-    __builtin_memcpy(spare, items + i * size, size);
+    ms_copy_slot(spare, items + i * size, size);
     size_t j = i;
     while (j > 0 && less(cmp, spare, items + (j - 1) * size)) {
-      __builtin_memcpy(items + j * size, items + (j - 1) * size, size);
+      ms_copy_slot(items + j * size, items + (j - 1) * size, size);
       j--;
     }
-    __builtin_memcpy(items + j * size, spare, size);
+    ms_copy_slot(items + j * size, spare, size);
     if (cmp->stopped) {
       return;
     }
@@ -62,7 +62,7 @@ static void merge_halves(uint8_t *items, uint8_t *buf, size_t count, size_t mid,
       __builtin_memcpy(items, buf, count * size);
       return;
     }
-    __builtin_memcpy(items + k * size, buf + (take_right ? runs.right : runs.left) * size, size);
+    ms_copy_slot(items + k * size, buf + (take_right ? runs.right : runs.left) * size, size);
     runs.right += take_right;
     runs.left += !take_right;
     const bool take_left = runs.right_end == runs.right ||
@@ -72,14 +72,14 @@ static void merge_halves(uint8_t *items, uint8_t *buf, size_t count, size_t mid,
       __builtin_memcpy(items, buf, count * size);
       return;
     }
-    __builtin_memcpy(items + (count - 1 - k) * size,
-                     buf + (take_left ? runs.left_end - 1 : runs.right_end - 1) * size, size);
+    ms_copy_slot(items + (count - 1 - k) * size,
+                 buf + (take_left ? runs.left_end - 1 : runs.right_end - 1) * size, size);
     runs.left_end -= take_left;
     runs.right_end -= !take_left;
   }
   if (count % 2 == 1) {
-    __builtin_memcpy(items + (count / 2) * size,
-                     buf + (runs.left < runs.left_end ? runs.left : runs.right) * size, size);
+    ms_copy_slot(items + (count / 2) * size,
+                 buf + (runs.left < runs.left_end ? runs.left : runs.right) * size, size);
   }
 }
 
@@ -104,12 +104,21 @@ void ms_sort_checked(uint8_t *items, size_t count, size_t size, MsSortCompare co
   if (count < 2) {
     return;
   }
+  Comparator comparator = {.call = compare, .env = env, .stop = stop, .stopped = false};
+  if (count <= INSERTION_LIMIT) {
+    _Alignas(16) uint8_t inline_spare[64];
+    uint8_t *spare = size <= sizeof inline_spare ? inline_spare : ms_alloc(size);
+    insertion_sort(items, spare, count, size, &comparator);
+    if (spare != inline_spare) {
+      ms_free(spare);
+    }
+    return;
+  }
   size_t bytes = 0;
   if (!ms_size_mul(count, size, &bytes)) {
     ms_fatal(MS_FATAL_OVERFLOW, "sort: size overflow");
   }
   uint8_t *scratch = ms_alloc(bytes);
-  Comparator comparator = {.call = compare, .env = env, .stop = stop, .stopped = false};
   merge_sort(items, scratch, count, size, &comparator);
   ms_free(scratch);
 }

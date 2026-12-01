@@ -27,14 +27,17 @@ void ms_fmt_sink_put_byte(MsFmtSink *sink, uint8_t byte) {
 }
 
 void ms_fmt_sink_put_text(MsFmtSink *sink, const char *text) {
-  for (const char *c = text; *c != '\0'; c++) {
-    ms_fmt_sink_put_byte(sink, (uint8_t)*c);
-  }
+  ms_fmt_sink_put(sink, ms_span_of_text(text));
 }
 
 void ms_fmt_sink_put_zeros(MsFmtSink *sink, size_t count) {
-  for (size_t i = 0; i < count; i++) {
-    ms_fmt_sink_put_byte(sink, '0');
+  if (sink->overflowed || count > sink->buffer.len - sink->length) {
+    sink->overflowed = true;
+    return;
+  }
+  if (count != 0) {
+    __builtin_memset(sink->buffer.ptr + sink->length, '0', count);
+    sink->length += count;
   }
 }
 
