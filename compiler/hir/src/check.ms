@@ -70,7 +70,10 @@ import (
 	HK_PTR_STORE,
 	HK_RANGE_MAP,
 	HK_RES_ERR,
+	HK_RES_IS_OK,
 	HK_RES_OK,
+	HK_RES_UNWRAP_ERR,
+	HK_RES_UNWRAP_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
 	HK_STR_CLONE,
@@ -210,6 +213,8 @@ type Checker {
 	loop_depth Int
 	narrowed Map[String, UInt32] = Map[String, UInt32]()
 	enum_index Map[String, UInt32] = Map[String, UInt32]()
+	pending_funcs List[UInt32] = []
+	const_types Map[String, UInt32] = Map[String, UInt32]()
 }
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
@@ -411,6 +416,18 @@ fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
 
 fn var Checker.check_block(ast Ast, node UInt32) UInt32 {
 	if node == AST_NONE { return HIR_NONE }
+
+	if ast.tag(node) != NK_BLOCK {
+		sp := ast.span(node).clone()
+		val := self.coerce_expr(
+			self.check_expr(ast, node),
+			self.current_ret,
+			sp.clone(),
+		)
+		ret_h := self.hir.add_node(HK_RETURN, TY_VOID, val, 0, sp.clone())
+		ex := self.hir.push_extra(ret_h)
+		return self.hir.add_node(HK_BLOCK, TY_VOID, ex, 1, sp)
+	}
 
 	saved_narrowed := self.narrowed.clone()
 	ex := ast.lhs(node).to_int()
@@ -757,7 +774,8 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 
 			if cval != null {
 				id := self.hir.add_int(cval)
-				return self.hir.add_node(HK_INT_LIT, TY_INT, id, 0, span)
+				cty := self.const_types.get(name) or TY_INT
+				return self.hir.add_node(HK_INT_LIT, cty, id, 0, span)
 			}
 
 			self.report(span.clone(), f"unknown binding `{name}`")
@@ -832,6 +850,10 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 		}
 
 		target := self.check_expr(ast, lhs_ast)
+		if self.hir.ty(target) == TY_STRING and fname == "message" {
+			return target
+		}
+
 		fidx := self.find_field(self.hir.ty(target), fname)
 
 		if fidx < 0 {
@@ -1035,12 +1057,50 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 				}
 			}
 
+			if is_result_ty(rty) {
+				if mname == "is_ok" {
+					return self.hir.add_node(HK_RES_IS_OK, TY_BOOL, recv_val, 0, span)
+				}
+
+				if mname == "is_error" {
+					ok_h := self.hir.add_node(
+						HK_RES_IS_OK,
+						TY_BOOL,
+						recv_val,
+						0,
+						span.clone(),
+					)
+					return self.hir.add_node(HK_NOT, TY_BOOL, ok_h, 0, span)
+				}
+
+				if mname == "get" {
+					return self.hir.add_node(
+						HK_RES_UNWRAP_OK,
+						result_ok(rty),
+						recv_val,
+						0,
+						span,
+					)
+				}
+				if mname == "err" {
+					return self.hir.add_node(
+						HK_RES_UNWRAP_ERR,
+						TY_STRING,
+						recv_val,
+						0,
+						span,
+					)
+				}
+			}
+
 			if is_struct_ty(rty) {
 				sname := self.hir.structs[struct_idx(rty)].name
 				mangled := f"{sname}__{mname}"
 				fid := self.fn_index.get(mangled)
 
 				if fid != null {
+					self.pending_funcs.append(fid)
+
 					fn_info := self.hir.funcs[fid.to_int()].clone()
 					recv_is_var := (
 						not fn_info.param_is_var.is_empty()
@@ -1075,6 +1135,10 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 						span,
 					)
 				}
+			}
+
+			if mname == "clone" {
+				return recv_val
 			}
 
 			self.report(span.clone(), f"unknown method `{mname}`")
@@ -1154,6 +1218,12 @@ fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
 	tty := branch_value_ty(hir, then_h)
 	ety := branch_value_ty(hir, else_h)
 	if tty != TY_VOID and tty == ety { return tty }
+	if tty == TY_NULL and ety != TY_VOID { return make_nullable_ty(ety) }
+	if ety == TY_NULL and tty != TY_VOID { return make_nullable_ty(tty) }
+	if is_int_type(tty) and ety == TY_INT { return tty }
+	if tty == TY_INT and is_int_type(ety) { return ety }
+	if is_nullable_ty(tty) and nullable_inner(tty) == ety { return tty }
+	if is_nullable_ty(ety) and nullable_inner(ety) == tty { return ety }
 
 	return TY_VOID
 }
@@ -1464,6 +1534,9 @@ fn var Checker.check_str_method(
 	if mname == "trim" {
 		return self.hir.add_node(HK_STR_TRIM, TY_STRING, recv_val, 0, span)
 	}
+	if mname == "view" {
+		return recv_val
+	}
 
 	if mname == "split" and argc == 1 {
 		sep_h := self.check_expr(ast, ast.extra[ex + 1])
@@ -1578,7 +1651,7 @@ fn var Checker.check_list_method(
 		return self.hir.add_node(HK_LIST_APPEND, TY_VOID, ptr_h, val_h, span)
 	}
 
-	if mname == "append_all" and argc == 1 {
+	if (mname == "append_all" or mname == "extend") and argc == 1 {
 		other_h := self.check_expr(ast, ast.extra[ex + 1])
 		return self.hir.add_node(HK_LIST_EXTEND, TY_VOID, ptr_h, other_h, span)
 	}
@@ -1641,6 +1714,27 @@ fn var Checker.check_map_method(
 			span.clone(),
 		)
 		return self.hir.add_node(HK_MAP_GET, make_nullable_ty(vt), recv_val, kh, span)
+	}
+
+	if mname == "get_or" and argc == 2 {
+		kh := self.coerce_expr(
+			self.check_expr(ast, ast.extra[ex + 1]),
+			kt,
+			span.clone(),
+		)
+		fh := self.coerce_expr(
+			self.check_expr(ast, ast.extra[ex + 2]),
+			vt,
+			span.clone(),
+		)
+		gh := self.hir.add_node(
+			HK_MAP_GET,
+			make_nullable_ty(vt),
+			recv_val,
+			kh,
+			span.clone(),
+		)
+		return self.hir.add_node(HK_NULLABLE_OR, vt, gh, fh, span)
 	}
 
 	if mname == "contains" and argc == 1 {
@@ -1745,6 +1839,12 @@ fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 
 	if op == BOP_OR and is_nullable_ty(lty_raw) {
 		inner := nullable_inner(lty_raw)
+		rhs := self.coerce_expr(rhs_raw, inner, span.clone())
+		return self.hir.add_node(HK_NULLABLE_OR, inner, lhs_raw, rhs, span)
+	}
+
+	if op == BOP_OR and is_result_ty(lty_raw) {
+		inner := result_ok(lty_raw)
 		rhs := self.coerce_expr(rhs_raw, inner, span.clone())
 		return self.hir.add_node(HK_NULLABLE_OR, inner, lhs_raw, rhs, span)
 	}
@@ -2079,6 +2179,8 @@ fn var Checker.check_call(ast Ast, node UInt32, move span Span) UInt32 {
 	}
 
 	fn_id := found
+	self.pending_funcs.append(fn_id)
+
 	fn_info := self.hir.funcs[fn_id.to_int()].clone()
 	args := self.resolve_call_args(
 		ast,
@@ -2105,6 +2207,18 @@ fn eval_const_int(ast Ast, node UInt32) Int? {
 	if ast.tag(node) == NK_UNARY and ast.lhs(node) == UOP_NEG {
 		inner := eval_const_int(ast, ast.rhs(node))
 		if inner != null { return -inner }
+	}
+
+	if ast.tag(node) == NK_BINARY {
+		op := ast.lhs(node)
+		ex := ast.rhs(node).to_int()
+		lv := eval_const_int(ast, ast.extra[ex])
+		rv := eval_const_int(ast, ast.extra[ex + 1])
+
+		if lv != null and rv != null {
+			if op == BOP_ADD { return lv + rv }
+			if op == BOP_SUB { return lv - rv }
+		}
 	}
 
 	return null
@@ -2435,6 +2549,7 @@ fn register_project_structs(
 	var mod_structs,
 	mod_enums List[Map[String, UInt32]],
 	var mod_consts List[Map[String, Int]],
+	var mod_const_types List[Map[String, UInt32]],
 ) Void {
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
@@ -2446,8 +2561,17 @@ fn register_project_structs(
 
 			if tag == NK_CONST_DECL {
 				cname := ast.strings.get(ast.lhs(decl)).clone()
-				val := eval_const_int(ast, ast.extra[ast.rhs(decl).to_int() + 2])
-				if val != null { mod_consts[mi][cname] = val }
+				ex := ast.rhs(decl).to_int()
+				val := eval_const_int(ast, ast.extra[ex + 2])
+
+				if val != null {
+					mod_consts[mi][cname.clone()] = val
+
+					cty := cx.resolve_type_node(ast, ast.extra[ex + 1])
+					mod_const_types[mi][cname] = (
+						if cty != TY_ERROR { cty } else { TY_INT }
+					)
+				}
 			} else if tag == NK_TYPE_DECL {
 				sname := ast.strings.get(ast.lhs(decl)).clone()
 				mangled := f"m{mi}__{sname}"
@@ -2552,7 +2676,8 @@ fn mangle_project_fn(
 fn register_project_funcs(
 	var cx Checker,
 	graph ProjectGraph,
-	mod_structs List[Map[String, UInt32]],
+	mod_structs,
+	mod_enums List[Map[String, UInt32]],
 	var mod_fns List[Map[String, UInt32]],
 	var method_fns Map[String, UInt32],
 	var body_nodes List[UInt32],
@@ -2562,6 +2687,7 @@ fn register_project_funcs(
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
 		cx.struct_index = load_import_structs(graph, mi, mod_structs)
+		cx.enum_index = load_import_structs(graph, mi, mod_enums)
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(
@@ -2686,21 +2812,47 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 	var mod_enums = graph.modules.map(m => Map[String, UInt32]())
 	var mod_fns = graph.modules.map(m => Map[String, UInt32]())
 	var mod_consts = graph.modules.map(m => Map[String, Int]())
+	var mod_const_types = graph.modules.map(m => Map[String, UInt32]())
 	var method_fns = Map[String, UInt32]()
 	var body_nodes = List[UInt32]()
 	var body_mod_ids = List[Int]()
-	register_project_structs(cx, graph, mod_structs, mod_enums, mod_consts)
+	register_project_structs(
+		cx,
+		graph,
+		mod_structs,
+		mod_enums,
+		mod_consts,
+		mod_const_types,
+	)
 	register_project_funcs(
 		cx,
 		graph,
 		mod_structs,
+		mod_enums,
 		mod_fns,
 		method_fns,
 		body_nodes,
 		body_mod_ids,
 	)
 
+	var checked = cx.hir.funcs.map(_f => false)
+
 	for i in 0..cx.hir.funcs.length() {
+		mod_path := graph.modules[body_mod_ids[i]].path
+		if not mod_path.contains("/stdlib/") {
+			cx.pending_funcs.append(i.to_uint32() or 0)
+		}
+	}
+
+	var head = 0
+
+	while head < cx.pending_funcs.length() {
+		i := cx.pending_funcs[head].to_int()
+		head += 1
+		if checked[i] { continue }
+
+		checked[i] = true
+
 		mi := body_mod_ids[i]
 		mod := graph.modules[mi]
 		cx.fn_index = method_fns.clone()
@@ -2708,6 +2860,7 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		cx.struct_index = mod_structs[mi].clone()
 		cx.enum_index = mod_enums[mi].clone()
 		cx.consts = mod_consts[mi].clone()
+		cx.const_types = mod_const_types[mi].clone()
 
 		for imp in mod.ast.imports() {
 			dep := mod.spec_to_dep.get(imp.path)
@@ -2724,7 +2877,13 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 			if eid != null { cx.enum_index[imp.alias.clone()] = eid }
 
 			cv := mod_consts[di].get(imp.orig)
-			if cv != null { cx.consts[imp.alias.clone()] = cv }
+
+			if cv != null {
+				cx.consts[imp.alias.clone()] = cv
+
+				ct := mod_const_types[di].get(imp.orig)
+				if ct != null { cx.const_types[imp.alias.clone()] = ct }
+			}
 		}
 
 		cx.locals.clear()
