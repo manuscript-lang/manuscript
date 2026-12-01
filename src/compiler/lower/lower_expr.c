@@ -903,14 +903,10 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
     /* `old := self.f` followed by `self.f = g`: the field leaves the record and the assignment drops nothing. */
     fn->moved_fields = fn_grow(fn, fn->moved_fields, &fn->moved_fields_cap, fn->nmoved_fields, sizeof(const MsExpr *));
     fn->moved_fields[fn->nmoved_fields++] = expr;
-    const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
-    for (size_t at = insts->len; at-- > 0;) {
-      if (insts->ptr[at].res == value) {
-        if (insts->ptr[at].op == MOP_MoveOut) {
-          return value; /* the field read already moved it out */
-        }
-        break;
-      }
+    MirBlock def_blk = MIR_NONE;
+    const MirInst *def = mir_b_def_inst(&fn->b, value, &def_blk);
+    if (def != NULL && def_blk == fn->b.cur && def->op == MOP_MoveOut) {
+      return value; /* the field read already moved it out */
     }
     return fn_emit(fn, MOP_MoveOut, &value, 1, (MirImm){0}, mir_b_ty(&fn->b, value));
   }

@@ -92,7 +92,27 @@ MirValue mir_b_emit(MirBuilder *builder, MirOp op, const MirValue *args, uint32_
   inst.loc = builder->loc;
   inst.args = copy_values(builder, args, nargs);
   inst.nargs = nargs;
-  mir_inst_list_push(&builder->func.blocks.ptr[builder->cur].insts, inst);
+  MirInstList *insts = &builder->func.blocks.ptr[builder->cur].insts;
+  const uint32_t inst_idx = (uint32_t)insts->len;
+  mir_inst_list_push(insts, inst);
+  if (inst.res != MIR_NONE) {
+    while (builder->def_block.len <= inst.res) {
+      mir_idlist_push(&builder->def_block, MIR_NONE);
+      mir_idlist_push(&builder->def_inst, MIR_NONE);
+    }
+    builder->def_block.ptr[inst.res] = builder->cur;
+    builder->def_inst.ptr[inst.res] = inst_idx;
+  }
+  if (op == MOP_ScopeOwn && nargs == 1) {
+    const MirValue owned = args[0];
+    while (builder->own_block.len <= owned) {
+      mir_idlist_push(&builder->own_block, MIR_NONE);
+    }
+    const MirBlock prev = builder->own_block.ptr[owned];
+    if (prev == MIR_NONE || builder->func.blocks.ptr[prev].term.kind == MT_RET) {
+      builder->own_block.ptr[owned] = builder->cur;
+    }
+  }
   return inst.res;
 }
 
@@ -516,6 +536,9 @@ static void free_scratch(MirBuilder *builder) {
   mir_var_info_list_free(&builder->vars);
   mir_def_map_free(&builder->defs);
   mir_idlist_free(&builder->forward);
+  mir_idlist_free(&builder->def_block);
+  mir_idlist_free(&builder->def_inst);
+  mir_idlist_free(&builder->own_block);
 }
 
 bool mir_b_into_func(MirBuilder *builder, MirFunc *out) {

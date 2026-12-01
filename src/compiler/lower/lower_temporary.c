@@ -74,13 +74,7 @@ MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *expr, MirValue value)
   const bool payload = counts.returns != 0 && counts.returns == counts.payload_returns && call->callee.kind == MS_REF_METHOD;
   /* A call that answers the borrowing variant is read as the plain Result: the call made the variant. */
   const MirValue variant = fn_view_owner(fn, value);
-  const MirInst *last = fn_just_made(fn, variant != MIR_NONE ? variant : value);
-  for (size_t block = fn->b.func.blocks.len; variant != MIR_NONE && last == NULL && block > 0; block--) {
-    const MirInstList *insts = &fn->b.func.blocks.ptr[block - 1].insts;
-    for (size_t at = insts->len; last == NULL && at > 0; at--) {
-      last = insts->ptr[at - 1].res == variant ? &insts->ptr[at - 1] : NULL;
-    }
-  }
+  const MirInst *last = variant != MIR_NONE ? mir_b_def_inst(&fn->b, variant, NULL) : fn_just_made(fn, value);
   if (last == NULL) {
     return MIR_NONE;
   }

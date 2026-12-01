@@ -60,6 +60,9 @@ typedef struct MirBuilder {
   MirDefMap defs;             /* the value of a variable at the end of a block */
   MirBlockLinksList links;    /* by block */
   MirIdList forward;          /* by value: the value a removed trivial parameter stands for, or MIR_NONE */
+  MirIdList def_block;        /* by value: block index where the instruction defining it was emitted, or MIR_NONE */
+  MirIdList def_inst;         /* by value: instruction index within def_block[value] */
+  MirIdList own_block;        /* by value: a block where MOP_ScopeOwn(value) was emitted, or MIR_NONE */
   uint32_t depth;
   bool failed; /* a read recursed too deep or met no definition; the function is not usable */
 } MirBuilder;
@@ -85,6 +88,18 @@ static inline MirFunc *mir_b_func(MirBuilder *builder) {
 
 static inline MirTy mir_b_ty(const MirBuilder *builder, MirValue value) {
   return mir_value_ty(&builder->func, value);
+}
+
+/* The instruction that defined `value` during construction, or NULL for parameters; sets `*block_out` if non-NULL. */
+static inline const MirInst *mir_b_def_inst(const MirBuilder *builder, MirValue value, MirBlock *block_out) {
+  if (value >= builder->def_block.len || builder->def_block.ptr[value] == MIR_NONE) {
+    return NULL;
+  }
+  const MirBlock block = builder->def_block.ptr[value];
+  if (block_out != NULL) {
+    *block_out = block;
+  }
+  return &builder->func.blocks.ptr[block].insts.ptr[builder->def_inst.ptr[value]];
 }
 
 static inline MirBlock mir_b_current(const MirBuilder *builder) {

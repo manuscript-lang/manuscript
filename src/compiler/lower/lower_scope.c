@@ -364,15 +364,8 @@ bool fn_owns_result(LowerFn *fn, MirValue value) {
   if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
     return fn_fresh_owner(fn, value);
   }
-  for (uint32_t block = 0; block < fn->b.func.blocks.len; block++) {
-    const MirInstList *insts = &fn->b.func.blocks.ptr[block].insts;
-    for (size_t at = 0; at < insts->len; at++) {
-      if (insts->ptr[at].res == value) {
-        return !mir_result_borrowed(fn->cx->module, &fn->b.func, &insts->ptr[at]);
-      }
-    }
-  }
-  return true;
+  const MirInst *def = mir_b_def_inst(&fn->b, value, NULL);
+  return def == NULL || !mir_result_borrowed(fn->cx->module, &fn->b.func, def);
 }
 
 /* Walks `insts` back from its end to the instruction that made `value`: 1 when a scope owns it or it is a fresh result,
@@ -410,16 +403,28 @@ bool fn_fresh_owner(LowerFn *fn, MirValue value) {
   }
   /* Made in a block above this one (a `move` parameter, an owner declared before an `if`): the scope that owns it
    * registered it there, and a disown in a sibling block is not on this path. */
+  MirBlock def_blk = MIR_NONE;
+  const MirInst *def = mir_b_def_inst(&fn->b, value, &def_blk);
+  if (def != NULL && def->op == MOP_OptNone && def_blk != fn->b.cur &&
+      fn->b.func.blocks.ptr[def_blk].term.kind != MT_RET) {
+    return true; /* `none` holds nothing, as in fresh_in */
+  }
+  const MirBlock own_blk = value < fn->b.own_block.len ? fn->b.own_block.ptr[value] : MIR_NONE;
+  if (own_blk == MIR_NONE) {
+    return false;
+  }
+  if (own_blk != fn->b.cur && fn->b.func.blocks.ptr[own_blk].term.kind != MT_RET) {
+    return true;
+  }
+  /* Rare fallback: the recorded own block was cur or became MT_RET; check if another non-MT_RET block owns it. */
   for (uint32_t block = 0; block < fn->b.func.blocks.len; block++) {
-    /* A block that returns leads nowhere: the owns on an early exit (an unwind site's) are not the value's registration. */
     if (block == fn->b.cur || fn->b.func.blocks.ptr[block].term.kind == MT_RET) {
       continue;
     }
     const MirInstList *list = &fn->b.func.blocks.ptr[block].insts;
     for (size_t at = 0; at < list->len; at++) {
-      if ((list->ptr[at].op == MOP_ScopeOwn && list->ptr[at].nargs == 1 && list->ptr[at].args[0] == value) ||
-          (list->ptr[at].op == MOP_OptNone && list->ptr[at].res == value)) {
-        return true; /* `none` holds nothing, as in fresh_in */
+      if (list->ptr[at].op == MOP_ScopeOwn && list->ptr[at].nargs == 1 && list->ptr[at].args[0] == value) {
+        return true;
       }
     }
   }
