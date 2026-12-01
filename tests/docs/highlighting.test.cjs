@@ -84,6 +84,13 @@ test('from is a keyword only on import lines', () => {
   assert.deepEqual(keywords('from := 2\n'), []);
 });
 
+test('move and hold are keywords only as ownership modes', () => {
+  const keywords = source => tokenize(source).filter(token => token.kind === 'k').map(token => token.text);
+  assert.deepEqual(keywords('fn take(move b Box, hold c Box) Int {\n}\n'), ['fn', 'move', 'hold']);
+  assert.deepEqual(keywords('fn move Box.add(move var x Int) {\n}\n'), ['fn', 'move', 'move', 'var']);
+  assert.deepEqual(keywords('move := hold(1)\nhold in xs\n'), ['in']);
+});
+
 test('all compiler keywords have scopes; contextual and retired words stay identifiers', () => {
   const table = fs.readFileSync(path.join(root, 'src/compiler/syntax/token.c'), 'utf8');
   const keywords = [...table.matchAll(/KW\("(\w+)", MS_T_/g)].map(match => match[1]).filter(word => word !== '_');

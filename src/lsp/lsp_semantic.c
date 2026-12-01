@@ -49,6 +49,20 @@ static bool word_is(MsSpan source, const SemanticList *tokens, size_t at, const 
   return at < tokens->len && ms_span_is_text(lexeme(source, &tokens->ptr[at]), word);
 }
 
+/* `move` and `hold` are contextual: a keyword only before a name, `var` or `fn` (the parser's mode rule). */
+static void mark_modes(MsSpan source, SemanticList *tokens) {
+  for (size_t i = 0; i + 1 < tokens->len; i++) {
+    SemanticToken *token = &tokens->ptr[i];
+    if (token->kind != LEX_NAME) continue;
+    const MsSpan text = lexeme(source, token);
+    if (!ms_span_is_text(text, "move") && !ms_span_is_text(text, "hold")) continue;
+    const SemanticToken *next = &tokens->ptr[i + 1];
+    if (next->kind == LEX_NAME || word_is(source, tokens, i + 1, "var") || word_is(source, tokens, i + 1, "fn")) {
+      token->kind = LEX_KEYWORD;
+    }
+  }
+}
+
 /* Whether the name at `i` follows `fn`, optionally with `var` or `move` between. */
 static bool receiver_position(MsSpan source, const SemanticList *tokens, size_t i) {
   if (i >= 1 && word_is(source, tokens, i - 1, "fn")) return true;
@@ -151,6 +165,7 @@ static void scan(MsSpan source, SemanticList *tokens) {
   }
   ms_arena_free(&arena);
   mark_opaque(source, tokens);
+  mark_modes(source, tokens);
   mark_receivers(source, tokens);
 }
 

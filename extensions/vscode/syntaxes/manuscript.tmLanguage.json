@@ -33,7 +33,7 @@
       "match": "\\bfrom\\b(?=[ \\t]*\")"
     },
     {
-      "match": "\\b(fn)[ \\t]+(?:(var)[ \\t]+)?(?:([A-Z][A-Za-z0-9_]*)(?:\\[[^(\\n]*?\\])?\\.)?([A-Za-z_][A-Za-z0-9_]*)",
+      "match": "\\b(fn)[ \\t]+(?:(var|move|hold)[ \\t]+)?(?:([A-Z][A-Za-z0-9_]*)(?:\\[[^(\\n]*?\\])?\\.)?([A-Za-z_][A-Za-z0-9_]*)",
       "captures": {
         "1": {
           "name": "keyword.control.manuscript"
@@ -92,6 +92,10 @@
     {
       "name": "keyword.control.manuscript",
       "match": "\\bopaque(?=[ \\t]+(?:type|enum)\\b)"
+    },
+    {
+      "name": "keyword.control.manuscript",
+      "match": "\\b(?:move|hold)(?=[ \\t]+(?:(?:var|fn)\\b|(?!(?:and|break|continue|else|enum|export|extern|false|fixture|for|if|import|in|interface|match|not|or|return|self|test|true|type|void|while)\\b)[A-Za-z_]))"
     },
     {
       "name": "keyword.control.manuscript",
