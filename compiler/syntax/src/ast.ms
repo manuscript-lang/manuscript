@@ -1,18 +1,31 @@
-// Packed Structure-of-Arrays AST (~13 bytes/node + side extra pool + cold spans). Node
-// 0 is AST_NONE. Variable-length lists (params, args, block stmts) live in `extra`.
+// Packed Structure-of-Arrays AST (~13 bytes/node + side extra pool + cold spans).
+// Node 0 is AST_NONE. Variable-length lists live contiguously in `extra`.
 import Diagnostic, Span, StringTable, span_none, string_table_new from "./span.ms"
 
 export AST_NONE UInt32 := 0
 // Declarations
 export NK_FN_DECL UInt8 := 1  // a=name_id, b=extra_idx -> [ret_type_name, flags, param_count, (pname, ptype)..., body_node]
+export NK_IMPORT_DECL UInt8 := 2  // a=extra_idx -> [group_count, (path_str, name_count, (orig, alias)...)...]
+export NK_TYPE_DECL UInt8 := 3  // a=name_id, b=extra_idx -> [flags, field_count, (fname, ftype_node, default_expr)...]
+export NK_ENUM_DECL UInt8 := 4  // a=name_id, b=extra_idx -> [flags, case_count, (cname, field_count, ...)...]
+export NK_INTERFACE_DECL UInt8 := 5  // a=name_id, b=extra_idx -> [flags, method_count, method_nodes...]
+export NK_TYPE_ALIAS UInt8 := 6  // a=name_id, b=type_node
+export NK_CONST_DECL UInt8 := 7  // a=name_id, b=extra_idx -> [flags, type_node, init_expr]
+export NK_TEST_DECL UInt8 := 8  // a=name_str_id, b=body_block
+export NK_EXTERN_TYPE UInt8 := 9  // a=name_id, b=flags
 // Statements
 export NK_BLOCK UInt8 := 10  // a=extra_idx, b=stmt_count
 export NK_RETURN UInt8 := 11  // a=expr (or 0 for bare return), b=0
 export NK_LET UInt8 := 12  // a=name_id, b=init_expr (immutable `:=`)
 export NK_VAR UInt8 := 13  // a=name_id, b=init_expr (mutable `var`)
-export NK_ASSIGN UInt8 := 14  // a=name_id, b=rhs_expr (flags in extra? simple assign)
+export NK_ASSIGN UInt8 := 14  // a=name_id (or target expr), b=rhs_expr
 export NK_WHILE UInt8 := 15  // a=cond_expr, b=body_block
 export NK_EXPR_STMT UInt8 := 16  // a=expr, b=0
+export NK_FOR UInt8 := 17  // a=var_name_id, b=extra_idx -> [iter_expr, body_block]
+export NK_BREAK UInt8 := 18  // a=0, b=0
+export NK_CONTINUE UInt8 := 19  // a=0, b=0
+export NK_VOID_STMT UInt8 := 20  // a=expr, b=0
+export NK_ASSIGN_TARGET UInt8 := 21  // a=target_expr, b=rhs_expr (field/index assign)
 // Expressions
 export NK_INT_LIT UInt8 := 30  // a=ints_idx, b=0
 export NK_BOOL_LIT UInt8 := 31  // a=0|1, b=0
@@ -22,6 +35,23 @@ export NK_UNARY UInt8 := 34  // a=op (UOP_*), b=operand
 export NK_BINARY UInt8 := 35  // a=op (BOP_*), b=extra_idx -> [lhs, rhs]
 export NK_CALL UInt8 := 36  // a=callee_name_id, b=extra_idx -> [arg_count, arg0, ...]
 export NK_IF UInt8 := 37  // a=cond_expr, b=extra_idx -> [then_node, else_node (or 0)]
+export NK_FLOAT_LIT UInt8 := 38  // a=str_id, b=0
+export NK_NULL_LIT UInt8 := 39  // a=0, b=0
+export NK_VOID_LIT UInt8 := 40  // a=0, b=0
+export NK_FSTR_LIT UInt8 := 41  // a=str_id, b=0
+export NK_MEMBER UInt8 := 42  // a=target_expr, b=field_name_id
+export NK_INDEX UInt8 := 43  // a=target_expr, b=index_expr
+export NK_TRY UInt8 := 44  // a=operand, b=0 (postfix `?`)
+export NK_LIST_LIT UInt8 := 45  // a=extra_idx, b=elem_count
+export NK_MAP_LIT UInt8 := 46  // a=extra_idx -> [(k, v)...], b=pair_count
+export NK_LAMBDA UInt8 := 47  // a=extra_idx -> [param_count, params...], b=body_expr_or_block
+export NK_MATCH UInt8 := 48  // a=scrutinee, b=extra_idx -> [arm_count, (pat_node, body_node)...]
+export NK_CALL_EXPR UInt8 := 49  // a=callee_expr, b=extra_idx -> [arg_count, arg0, ...]
+export NK_TYPE_APPLY UInt8 := 50  // a=target_expr, b=extra_idx -> [targ_count, targs...]
+export NK_RANGE UInt8 := 51  // a=start_expr, b=end_expr
+// Type expressions
+export NK_TYPE_REF UInt8 := 60  // a=name_id, b=extra_idx -> [flags, arg_count, args...]
+export NK_TYPE_FN UInt8 := 61  // a=extra_idx -> [param_count, params...], b=ret_type
 // Unary ops
 export UOP_NEG UInt32 := 1
 export UOP_NOT UInt32 := 2
@@ -39,6 +69,8 @@ export BOP_GT UInt32 := 10
 export BOP_GE UInt32 := 11
 export BOP_AND UInt32 := 12
 export BOP_OR UInt32 := 13
+export BOP_PIPE UInt32 := 14
+export BOP_RANGE UInt32 := 15
 
 export type Ast {
 	tags List[UInt8]

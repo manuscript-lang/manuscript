@@ -1,4 +1,6 @@
-// Zero-copy byte lexer scanning UTF-8 source text into a packed SoA TokenList.
+// Zero-copy byte lexer scanning UTF-8 source text into a packed SoA TokenList. Supports
+// decimal/hex/binary/octal ints, floats, plain/f/r single & multi-line strings, nested
+// interpolations, comments, and all Manuscript operators and keywords.
 import (
 	Bytes from "@std/bytes.ms",
 
@@ -15,16 +17,20 @@ import (
 	TK_CONTINUE,
 	TK_DOT,
 	TK_DOT_DOT,
+	TK_ELLIPSIS,
 	TK_ELSE,
 	TK_ENUM,
 	TK_EOF,
 	TK_EQ,
 	TK_EQ_EQ,
 	TK_EXPORT,
+	TK_EXTERN,
 	TK_FALSE,
+	TK_FIXTURE,
+	TK_FLOAT,
 	TK_FN,
 	TK_FOR,
-	TK_FROM,
+	TK_FSTRING,
 	TK_GT,
 	TK_GT_EQ,
 	TK_IDENT,
@@ -32,6 +38,7 @@ import (
 	TK_IMPORT,
 	TK_IN,
 	TK_INT,
+	TK_INTERFACE,
 	TK_INVALID,
 	TK_LBRACE,
 	TK_LBRACKET,
@@ -46,6 +53,7 @@ import (
 	TK_NULL,
 	TK_OR,
 	TK_PERCENT,
+	TK_PERCENT_EQ,
 	TK_PIPE,
 	TK_PLUS,
 	TK_PLUS_EQ,
@@ -54,11 +62,18 @@ import (
 	TK_RBRACKET,
 	TK_RETURN,
 	TK_RPAREN,
+	TK_RSTRING,
+	TK_SELF,
 	TK_SLASH,
+	TK_SLASH_EQ,
 	TK_STAR,
+	TK_STAR_EQ,
 	TK_STRING,
+	TK_TEST,
+	TK_THIN_ARROW,
 	TK_TRUE,
 	TK_TYPE,
+	TK_UNDERSCORE,
 	TK_VAR,
 	TK_VOID,
 	TK_WHILE,
@@ -72,18 +87,19 @@ export type LexResult {
 }
 
 fn is_ident_start(b UInt8) Bool {
-	return (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95
+	return (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 or b >= 128
 }
 
-fn is_digit(b UInt8) Bool {
-	return b >= 48 and b <= 57
+fn is_digit(b UInt8) Bool => b >= 48 and b <= 57
+
+fn is_hex_digit(b UInt8) Bool {
+	return is_digit(b) or (b >= 65 and b <= 70) or (b >= 97 and b <= 102)
 }
 
-fn is_ident_cont(b UInt8) Bool {
-	return is_ident_start(b) or is_digit(b)
-}
+fn is_ident_cont(b UInt8) Bool => is_ident_start(b) or is_digit(b)
 
 fn keyword_kind(word String) UInt8 {
+	if word == "_" { return TK_UNDERSCORE }
 	if word == "fn" { return TK_FN }
 	if word == "return" { return TK_RETURN }
 	if word == "var" { return TK_VAR }
@@ -97,7 +113,6 @@ fn keyword_kind(word String) UInt8 {
 	if word == "not" { return TK_NOT }
 	if word == "export" { return TK_EXPORT }
 	if word == "import" { return TK_IMPORT }
-	if word == "from" { return TK_FROM }
 	if word == "type" { return TK_TYPE }
 	if word == "enum" { return TK_ENUM }
 	if word == "match" { return TK_MATCH }
@@ -107,6 +122,11 @@ fn keyword_kind(word String) UInt8 {
 	if word == "continue" { return TK_CONTINUE }
 	if word == "null" { return TK_NULL }
 	if word == "void" { return TK_VOID }
+	if word == "extern" { return TK_EXTERN }
+	if word == "interface" { return TK_INTERFACE }
+	if word == "self" { return TK_SELF }
+	if word == "test" { return TK_TEST }
+	if word == "fixture" { return TK_FIXTURE }
 
 	return TK_IDENT
 }
@@ -114,6 +134,176 @@ fn keyword_kind(word String) UInt8 {
 fn peek_byte(bytes Bytes, pos Int) UInt8 {
 	if pos >= bytes.length() { return 0 }
 	return bytes.get(pos)
+}
+
+fn scan_string(
+	bytes Bytes,
+	start,
+	open_pos Int,
+	raw,
+	interp,
+	triple Bool,
+	file UInt32,
+	var diags List[Diagnostic],
+) Int {
+	n := bytes.length()
+	var i = open_pos + (if triple { 3 } else { 1 })
+	var closed = false
+
+	while i < n {
+		c := bytes.get(i)
+
+		if not raw and c == 92 {
+			// Escape sequence: skip backslash + next byte
+			i += 2
+			continue
+		}
+
+		if interp and not raw and c == 123 {
+			// Nested `{ ... }` interpolation (respecting nested strings and braces)
+			i = scan_interpolation(bytes, i + 1)
+			continue
+		}
+
+		if c == 34 {
+			if triple {
+				if peek_byte(bytes, i + 1) == 34 and peek_byte(bytes, i + 2) == 34 {
+					i += 3
+					closed = true
+					break
+				}
+
+				i += 1
+				continue
+			}
+
+			i += 1
+			closed = true
+			break
+		}
+
+		i += 1
+	}
+
+	if not closed {
+		diags.append(
+			Diagnostic(
+				"parse",
+				Span(file, start.to_uint32() or 0, n.to_uint32() or 0),
+				"unterminated string literal",
+			)
+		)
+	}
+	return i
+}
+
+fn scan_interpolation(bytes Bytes, start Int) Int {
+	n := bytes.length()
+	var i = start
+	var depth = 1
+
+	while i < n and depth > 0 {
+		c := bytes.get(i)
+
+		if c == 123 {
+			depth += 1
+			i += 1
+		} else if c == 125 {
+			depth -= 1
+			i += 1
+		} else if c == 34 {
+			// Nested string literal inside interpolation
+			i += 1
+
+			while i < n {
+				sc := bytes.get(i)
+
+				if sc == 92 {
+					i += 2
+				} else if sc == 34 {
+					i += 1
+					break
+				} else {
+					i += 1
+				}
+			}
+		} else {
+			i += 1
+		}
+	}
+
+	return i
+}
+
+fn scan_number(bytes Bytes, start Int) Int {
+	n := bytes.length()
+	var i = start
+
+	if bytes.get(i) == 48 {
+		nxt := peek_byte(bytes, i + 1)
+
+		if nxt == 120 or nxt == 88 {
+			i += 2
+			while i < n and (is_hex_digit(bytes.get(i)) or bytes.get(i) == 95) {
+				i += 1
+			}
+			return i
+		}
+
+		if nxt == 98 or nxt == 66 or nxt == 111 or nxt == 79 {
+			i += 2
+			while i < n and (is_digit(bytes.get(i)) or bytes.get(i) == 95) {
+				i += 1
+			}
+			return i
+		}
+	}
+
+	while i < n and (is_digit(bytes.get(i)) or bytes.get(i) == 95) {
+		i += 1
+	}
+
+	// Fractional part: `.` followed by a digit (not `..` range!)
+	if peek_byte(bytes, i) == 46 and is_digit(peek_byte(bytes, i + 1)) {
+		i += 1
+		while i < n and (is_digit(bytes.get(i)) or bytes.get(i) == 95) {
+			i += 1
+		}
+	}
+
+	// Scientific exponent: `e`/`E` with optional `+`/`-`
+	ec := peek_byte(bytes, i)
+
+	if ec == 101 or ec == 69 {
+		var j = i + 1
+		sc := peek_byte(bytes, j)
+		if sc == 43 or sc == 45 { j += 1 }
+
+		if is_digit(peek_byte(bytes, j)) {
+			i = j
+			while i < n and (is_digit(bytes.get(i)) or bytes.get(i) == 95) {
+				i += 1
+			}
+		}
+	}
+
+	return i
+}
+
+fn is_float_span(bytes Bytes, start, end Int) Bool {
+	if end - start >= 2 and bytes.get(start) == 48 {
+		nxt := bytes.get(start + 1)
+		if nxt == 120 or nxt == 88 or nxt == 98 or nxt == 66 or nxt == 111 or nxt == 79 {
+			return false
+		}
+	}
+
+	for i in start..end {
+		c := bytes.get(i)
+		if c == 46 or c == 101 or c == 69 { return true }
+	}
+
+	return false
 }
 
 export fn lex(file UInt32, source String) LexResult {
@@ -126,13 +316,11 @@ export fn lex(file UInt32, source String) LexResult {
 	while i < n {
 		b := bytes.get(i)
 
-		// Spaces, tabs, CR
 		if b == 32 or b == 9 or b == 13 {
 			i += 1
 			continue
 		}
 
-		// Newline
 		if b == 10 {
 			tokens.push(TK_NEWLINE, i.to_uint32() or 0, (i + 1).to_uint32() or 0)
 			i += 1
@@ -183,6 +371,28 @@ export fn lex(file UInt32, source String) LexResult {
 			continue
 		}
 
+		// Prefixed strings: f"...", r"...", f"""...""", r"""..."""
+		if (b == 102 or b == 114) and peek_byte(bytes, i + 1) == 34 {
+			start := i
+			raw := b == 114
+			interp := b == 102
+			triple := peek_byte(bytes, i + 2) == 34 and peek_byte(bytes, i + 3) == 34
+			i = scan_string(bytes, start, i + 1, raw, interp, triple, file, diags)
+
+			kind := if raw { TK_RSTRING } else { TK_FSTRING }
+			tokens.push(kind, start.to_uint32() or 0, i.to_uint32() or 0)
+			continue
+		}
+
+		// Plain single or triple string literal
+		if b == 34 {
+			start := i
+			triple := peek_byte(bytes, i + 1) == 34 and peek_byte(bytes, i + 2) == 34
+			i = scan_string(bytes, start, i, false, false, triple, file, diags)
+			tokens.push(TK_STRING, start.to_uint32() or 0, i.to_uint32() or 0)
+			continue
+		}
+
 		// Identifier or keyword
 		if is_ident_start(b) {
 			start := i
@@ -196,113 +406,31 @@ export fn lex(file UInt32, source String) LexResult {
 			continue
 		}
 
-		// Integer literal
+		// Number literal (int or float)
 		if is_digit(b) {
 			start := i
-			i += 1
-			while i < n and (is_digit(bytes.get(i)) or bytes.get(i) == 95) {
-				i += 1
-			}
-			tokens.push(TK_INT, start.to_uint32() or 0, i.to_uint32() or 0)
+			i = scan_number(bytes, i)
+
+			kind := if is_float_span(bytes, start, i) { TK_FLOAT } else { TK_INT }
+			tokens.push(kind, start.to_uint32() or 0, i.to_uint32() or 0)
 			continue
 		}
 
-		// Plain string literal "..."
-		if b == 34 {
-			start := i
-			i += 1
+		// Three-character operator: ...
+		next := peek_byte(bytes, i + 1)
+		start := i.to_uint32() or 0
 
-			var closed = false
-
-			while i < n {
-				c := bytes.get(i)
-
-				if c == 92 {
-					i += 2
-					continue
-				}
-
-				if c == 34 {
-					i += 1
-					closed = true
-					break
-				}
-
-				i += 1
-			}
-
-			if not closed {
-				diags.append(
-					Diagnostic(
-						"parse",
-						Span(
-							file,
-							start.to_uint32() or 0,
-							n.to_uint32() or 0,
-						),
-						"unterminated string literal",
-					)
-				)
-			}
-			tokens.push(TK_STRING, start.to_uint32() or 0, i.to_uint32() or 0)
+		if b == 46 and next == 46 and peek_byte(bytes, i + 2) == 46 {
+			tokens.push(TK_ELLIPSIS, start, (i + 3).to_uint32() or 0)
+			i += 3
 			continue
 		}
 
 		// Two-character operators
-		next := peek_byte(bytes, i + 1)
-		start := i.to_uint32() or 0
-		two := (i + 2).to_uint32() or 0
+		two_kind := two_byte_kind(b, next)
 
-		if b == 58 and next == 61 {
-			tokens.push(TK_COLON_EQ, start, two)
-			i += 2
-			continue
-		}
-
-		if b == 61 and next == 62 {
-			tokens.push(TK_ARROW, start, two)
-			i += 2
-			continue
-		}
-
-		if b == 61 and next == 61 {
-			tokens.push(TK_EQ_EQ, start, two)
-			i += 2
-			continue
-		}
-
-		if b == 33 and next == 61 {
-			tokens.push(TK_BANG_EQ, start, two)
-			i += 2
-			continue
-		}
-
-		if b == 60 and next == 61 {
-			tokens.push(TK_LT_EQ, start, two)
-			i += 2
-			continue
-		}
-
-		if b == 62 and next == 61 {
-			tokens.push(TK_GT_EQ, start, two)
-			i += 2
-			continue
-		}
-
-		if b == 43 and next == 61 {
-			tokens.push(TK_PLUS_EQ, start, two)
-			i += 2
-			continue
-		}
-
-		if b == 45 and next == 61 {
-			tokens.push(TK_MINUS_EQ, start, two)
-			i += 2
-			continue
-		}
-
-		if b == 46 and next == 46 {
-			tokens.push(TK_DOT_DOT, start, two)
+		if two_kind != TK_INVALID {
+			tokens.push(two_kind, start, (i + 2).to_uint32() or 0)
 			i += 2
 			continue
 		}
@@ -326,6 +454,24 @@ export fn lex(file UInt32, source String) LexResult {
 	eof := n.to_uint32() or 0
 	tokens.push(TK_EOF, eof, eof)
 	return LexResult(tokens, diags)
+}
+
+fn two_byte_kind(b, next UInt8) UInt8 {
+	if b == 58 and next == 61 { return TK_COLON_EQ }
+	if b == 61 and next == 62 { return TK_ARROW }
+	if b == 45 and next == 62 { return TK_THIN_ARROW }
+	if b == 61 and next == 61 { return TK_EQ_EQ }
+	if b == 33 and next == 61 { return TK_BANG_EQ }
+	if b == 60 and next == 61 { return TK_LT_EQ }
+	if b == 62 and next == 61 { return TK_GT_EQ }
+	if b == 43 and next == 61 { return TK_PLUS_EQ }
+	if b == 45 and next == 61 { return TK_MINUS_EQ }
+	if b == 42 and next == 61 { return TK_STAR_EQ }
+	if b == 47 and next == 61 { return TK_SLASH_EQ }
+	if b == 37 and next == 61 { return TK_PERCENT_EQ }
+	if b == 46 and next == 46 { return TK_DOT_DOT }
+
+	return TK_INVALID
 }
 
 fn single_byte_kind(b UInt8) UInt8 {

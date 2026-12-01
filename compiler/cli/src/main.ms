@@ -14,6 +14,7 @@ import (
 	read_file, remove, temporary_directory from "@std/os/fs.ms",
 	run from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
+	host_tree, walk from "@std/os/tree.ms",
 
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
@@ -177,17 +178,65 @@ fn build_file(path, output String, debug Bool) Int {
 	return 0
 }
 
+fn parse_dir(root String) Int {
+	tree := host_tree(root)
+	entries_res := walk(tree)
+
+	if entries_res.is_error() {
+		note(entries_res.err().message)
+		return 1
+	}
+
+	var total = 0
+	var passed = 0
+	var shown = 0
+
+	for e in entries_res.get() {
+		if e.directory or not e.path.ends_with(".ms") { continue }
+
+		total += 1
+
+		full := f"{root}/{e.path}"
+		src_res := read_source(full)
+
+		if src_res.is_error() {
+			note(f"READ FAIL {full}: {src_res.err().message}")
+			continue
+		}
+
+		ast := parse(0, src_res.get())
+
+		if ast.diags.is_empty() {
+			passed += 1
+		} else if shown < 15 {
+			shown += 1
+
+			d := ast.diags[0]
+			print(
+				f"FAIL {full}:{d.span.start}: {d.message} ({ast.diags.length()} diags)"
+			)
+		}
+	}
+
+	print(f"{root}: {passed}/{total} parsed cleanly")
+	return if passed == total { 0 } else { 1 }
+}
+
 fn main() Int {
 	args := arguments()
 
 	if args.length() < 2 {
 		note(
-			"usage: ms1 (check|build|run) [--build-type Debug|Release] [--emit mir|ir] <file.ms> [-o <out>]"
+			"usage: ms1 (check|build|run|parse-dir) [--build-type Debug|Release] [--emit mir|ir] <path> [-o <out>]"
 		)
 		return 2
 	}
 
 	cmd := args[0]
+	if cmd == "parse-dir" {
+		return parse_dir(args[1])
+	}
+
 	var debug = true
 	var emit_kind = ""
 	var output = ""
