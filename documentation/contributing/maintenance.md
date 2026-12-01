@@ -39,7 +39,7 @@ The public contracts are syntax, standard signatures, CLI flags and statuses, di
 1. Update `.msversion`, which the CLI, build identity, and book read, and keep `extensions/vscode/package.json` at the same version; `make repo-check` fails when they disagree.
 2. Run `make verify-full`, extension packaging, and review the six-target distribution workflow.
 3. When a newer release replaces the book of an older one, add that release to `website/data/docs_versions.toml` (its `manuscript-docs` archive is built and attached by the release workflow).
-4. Merge, then tag `v<version>`. Tagging publishes only after all six binaries pass standalone verification, including an exact copy of the repository `LICENSE` in each archive. The release notes are the `CHANGELOG.md` section for the version, so write it before tagging.
+4. Merge, then tag `v<version>`. Tagging builds the archives, and they are attached only after all six binaries pass standalone verification, including an exact copy of the repository `LICENSE` in each archive. Create the GitHub release for the tag with its notes first; the workflow attaches the archives to it and never creates the release.
 
 A version update creates no tag. The release workflow also attaches the release's book as `manuscript-docs-<version>.tar.gz`; a dropdown entry only links to it.
 

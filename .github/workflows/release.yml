@@ -68,25 +68,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v8
         with:
           pattern: manuscript-*
           path: dist
           merge-multiple: true
-      - name: Publish release archives
+      - name: Attach release archives
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
-        # The notes are the tag's CHANGELOG.md section; --generate-notes lists every merged PR and
-        # overflows GitHub's 125000-character limit on a first release.
-        run: |
-          awk -v v="${RELEASE_TAG#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
-          test -s notes.md || { echo "CHANGELOG.md has no section for ${RELEASE_TAG#v}" >&2; exit 1; }
-          gh release create "$RELEASE_TAG" dist/* --verify-tag --notes-file notes.md
+        # The release itself is created by hand with its notes; the workflow only attaches the archives.
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber
 
   # The Pages site always shows the newest book. This job keeps the book of each release as an
   # archive on that release; cicd.yml unpacks the archives that website/data/docs_versions.toml
