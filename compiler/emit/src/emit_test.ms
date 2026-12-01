@@ -2,22 +2,50 @@ import (
 	expect_true from "@std/test/test.ms",
 
 	emit_llvm_ir from "./emit_llvm.ms",
-	MOP_ADD_CHK, MOP_ICONST, MOP_RET, MirModule, mir_func_new from "@mir/mir.ms",
+	MIR_TY_INT,
+	MIR_TY_STRING,
+	MIR_TY_VOID,
+	MOP_ADD_CHK,
+	MOP_ICONST,
+	MOP_PRINT_INT,
+	MOP_PRINT_STR,
+	MOP_RET,
+	MOP_SCONST,
+	MirModule,
+	mir_func_new from "@mir/mir.ms",
 	span_none from "@syntax/span.ms",
 )
 
 test "emits valid LLVM IR with checked arithmetic and C main wrapper" {
-	var f = mir_func_new("main", false, 0, [], 3)
+	var f = mir_func_new("main", false, 0, [], MIR_TY_INT)
 	bb := f.new_block()
 	c1 := f.add_int(20)
 	c2 := f.add_int(22)
-	v1 := f.emit(bb, MOP_ICONST, 3, c1, 0, span_none())
-	v2 := f.emit(bb, MOP_ICONST, 3, c2, 0, span_none())
-	sum := f.emit(bb, MOP_ADD_CHK, 3, v1, v2, span_none())
+	v1 := f.emit(bb, MOP_ICONST, MIR_TY_INT, c1, 0, span_none())
+	v2 := f.emit(bb, MOP_ICONST, MIR_TY_INT, c2, 0, span_none())
+	sum := f.emit(bb, MOP_ADD_CHK, MIR_TY_INT, v1, v2, span_none())
 	f.terminate(bb, MOP_RET, sum, 0, span_none())
 
-	ir := emit_llvm_ir(MirModule([f]))
+	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: false))
 	expect_true(ir.contains("define i64 @ms_fn_main"))?
 	expect_true(ir.contains("@llvm.sadd.with.overflow.i64"))?
 	expect_true(ir.contains("define i32 @main"))?
+}
+
+test "emits MsString, print calls, and msrt_start when uses_runtime is true" {
+	var f = mir_func_new("main", false, 0, [], MIR_TY_VOID)
+	bb := f.new_block()
+	s0 := f.add_string("hi")
+	sv := f.emit(bb, MOP_SCONST, MIR_TY_STRING, s0, 0, span_none())
+	_p1 := f.emit(bb, MOP_PRINT_STR, MIR_TY_VOID, sv, 0, span_none())
+	c0 := f.add_int(42)
+	iv := f.emit(bb, MOP_ICONST, MIR_TY_INT, c0, 0, span_none())
+	_p2 := f.emit(bb, MOP_PRINT_INT, MIR_TY_VOID, iv, 0, span_none())
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: true))
+	expect_true(ir.contains("%MsString = type { ptr, i64 }"))?
+	expect_true(ir.contains("@msrt_io_write_stdout_end"))?
+	expect_true(ir.contains("@msrt_int_to_string"))?
+	expect_true(ir.contains("@msrt_start"))?
 }

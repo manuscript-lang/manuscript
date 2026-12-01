@@ -6,6 +6,8 @@ import Span, span_none from "@syntax/span.ms"
 export MIR_NONE UInt32 := 0
 export MIR_TY_VOID UInt32 := 1
 export MIR_TY_BOOL UInt32 := 2
+export MIR_TY_INT UInt32 := 3
+export MIR_TY_STRING UInt32 := 4
 // Value instructions
 export MOP_ICONST UInt8 := 1  // a=ints_idx, b=0
 export MOP_BCONST UInt8 := 2  // a=0|1, b=0
@@ -27,6 +29,9 @@ export MOP_CMP_GE UInt8 := 17  // a=lhs, b=rhs
 export MOP_AND UInt8 := 18  // a=lhs, b=rhs
 export MOP_OR UInt8 := 19  // a=lhs, b=rhs
 export MOP_CALL UInt8 := 20  // a=callee_fn_id, b=extra_idx -> [argc, arg0, ...]
+export MOP_SCONST UInt8 := 21  // a=strings_idx, b=0
+export MOP_PRINT_STR UInt8 := 22  // a=str_val_id, b=0
+export MOP_PRINT_INT UInt8 := 23  // a=int_val_id, b=0
 // Terminators
 export MOP_JMP UInt8 := 40  // a=target_blk, b=0
 export MOP_BRIF UInt8 := 41  // a=cond_val, b=extra_idx -> [then_blk, else_blk]
@@ -50,11 +55,13 @@ export type MirFunc {
 	extra List[UInt32]
 	spans List[Span]
 	ints List[Int]
+	strings List[String]
 	blocks List[MirBlock]
 }
 
 export type MirModule {
 	funcs List[MirFunc]
+	uses_runtime Bool = false
 }
 
 export fn mir_func_new(
@@ -70,6 +77,7 @@ export fn mir_func_new(
 		param_count,
 		local_types,
 		ret_type,
+		[],
 		[],
 		[],
 		[],
@@ -98,6 +106,12 @@ fn var MirFunc.new_block() UInt32 {
 fn var MirFunc.add_int(value Int) UInt32 {
 	id := self.ints.length().to_uint32() or 0
 	self.ints.append(value)
+	return id
+}
+
+fn var MirFunc.add_string(move value String) UInt32 {
+	id := self.strings.length().to_uint32() or 0
+	self.strings.append(value)
 	return id
 }
 

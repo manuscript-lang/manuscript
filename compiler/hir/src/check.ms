@@ -26,12 +26,14 @@ import (
 	HK_NEG_CHECKED,
 	HK_NOT,
 	HK_OR,
+	HK_PRINT,
 	HK_RETURN,
 	HK_STR_LIT,
 	HK_SUB_CHECKED,
 	HK_WHILE,
 	HirFunc,
 	HirModule,
+	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
 	PURITY_TOTAL,
 	hir_module_new from "./hir.ms",
@@ -410,6 +412,16 @@ fn var Checker.check_call(ast Ast, node UInt32, move span Span) UInt32 {
 	while arg_i < argc {
 		args.append(self.check_expr(ast, ast.extra[ex + 1 + arg_i]))
 		arg_i += 1
+	}
+
+	if name == "print" {
+		if args.length() != 1 {
+			self.report(span.clone(), "print expects 1 argument")
+			return self.hir.add_node(HK_PRINT, TY_VOID, HIR_NONE, 0, span)
+		}
+
+		self.bump_purity(PURITY_EFFECTFUL)
+		return self.hir.add_node(HK_PRINT, TY_VOID, args[0], 0, span)
 	}
 
 	found := self.fn_index.get(name)
