@@ -191,6 +191,10 @@ typedef struct LowerFn {
   const LowerLambda *lambda; /* the lambda whose body this is, or NULL */
   MirVar *cap_vars;           /* a lambda body: the variable holding each capture */
   uint32_t local_count; /* the current block ended in a return: the statements after it are unreachable */
+  bool var_scan_done;   /* lower_var_scan.c: body assignments indexed once on first query */
+  uint32_t var_scan_len;
+  bool *var_stores_owned; /* by local id: assigned a value other than a borrowing call's result */
+  MsPos *var_last_store;  /* by local id: latest source position of a non-member assignment */
 } LowerFn;
 
 /* Room for one more element of a per-function table (module arena memory): the tables are bounded only by memory. */
@@ -443,9 +447,9 @@ bool fn_default_param_place(const LowerFn *fn, const MsExpr *place, uint32_t *at
 MirValue fn_map_get_view(LowerFn *fn, const MsExpr *call);
 MirValue fn_map_entry_view(LowerFn *fn, const MsExpr *call);
 /* Whether a `var` is ever stored a value other than a borrowing call's result. */
-bool fn_var_stores_owned(const LowerFn *fn, uint32_t local);
+bool fn_var_stores_owned(LowerFn *fn, uint32_t local);
 /* Whether the local is assigned after `after` in the function's text. */
-bool fn_stored_after(const LowerFn *fn, uint32_t local, MsPos after);
+bool fn_stored_after(LowerFn *fn, uint32_t local, MsPos after);
 /* Stores the owned `value` (held by no scope) into `place`. */
 bool fn_put_place(LowerFn *fn, const MsExpr *place, MirValue value);
 

@@ -683,18 +683,17 @@ static void note_extent(void *ctx, const MsExpr *expr) {
 typedef struct Enclosing {
   uint32_t at;
   bool inside;
-  MsStmts body;
 } Enclosing;
 
 static void note_enclosing(void *ctx, const MsStmt *stmt) {
   Enclosing *scan = ctx;
   const MsStmts body = stmt->kind == MS_S_WHILE ? stmt->u.loop.body : stmt->kind == MS_S_FOR ? stmt->u.each.body : (MsStmts){0};
-  if (body.len == 0 || stmt->pos.offset >= scan->at) {
+  if (scan->inside || body.len == 0 || stmt->pos.offset >= scan->at) {
     return;
   }
   uint32_t end = 0;
   ms_walk_block(&(MsVisitor){.ctx = &end, .expr = note_extent}, body);
-  scan->inside = scan->inside || end > scan->at;
+  scan->inside = end > scan->at;
 }
 
 /* Whether the name `iter` of a `for` is the last read of its local and the loop is not inside another loop: the loop
@@ -703,9 +702,12 @@ static bool last_use_outside_loops(const Uses *pass, MsParams params, MsStmts bo
   const MsRef *ref = ms_facts_ref(pass->facts, iter->id);
   LastRead reads = {.pass = pass, .local = ref->local};
   ms_walk_callable(&(MsVisitor){.ctx = &reads, .expr = note_last_read}, params, body);
+  if (reads.last != ms_expr_start(iter).offset) {
+    return false;
+  }
   Enclosing enclosing = {.at = loop->pos.offset};
   ms_walk_callable(&(MsVisitor){.ctx = &enclosing, .stmt = note_enclosing}, params, body);
-  return reads.last == ms_expr_start(iter).offset && !enclosing.inside;
+  return !enclosing.inside;
 }
 
 /* `for item in items { ... }` over a local list of resources whose body moves `item` on: the loop owns the elements, so each

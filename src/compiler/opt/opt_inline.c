@@ -414,12 +414,19 @@ uint32_t opt_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, const
 
 typedef struct IlSite { uint32_t ii, callee; } IlSite;
 
+/* Cached per-function properties for inlining heuristics; invalidated when a function is modified. */
+typedef struct IlInfo {
+  uint32_t size;
+  bool valid, has_loop, frame_free, uses_list;
+} IlInfo;
+
 typedef struct IlRun {
   MirModule *m;
   MsArena *arena;
   uint32_t fi;
   const bool *cyc;
   const uint32_t *sites; /* call sites of each function in the module */
+  IlInfo *info;          /* per-function cached properties, invalidated on modification */
   bool only_self, has_unroll;
   MirFunc unroll; /* the body copied into its own recursive calls */
   uint32_t budget, grown;
@@ -521,14 +528,26 @@ static bool il_uses_list(const MirModule *m, const MirFunc *f) {
   return false;
 }
 
+static const IlInfo *il_func_info(IlRun *r, uint32_t gi) {
+  IlInfo *info = &r->info[gi];
+  if (!info->valid) {
+    const MirFunc *f = &r->m->funcs.ptr[gi];
+    info->size = mir_inst_count(f);
+    info->has_loop = il_has_loop(f);
+    info->frame_free = il_frame_free(f);
+    info->uses_list = il_uses_list(r->m, f);
+    info->valid = true;
+  }
+  return info;
+}
+
 /* Whether a small enough, auto-hinted callee at `inst` (in block `bi`) is worth inlining. */
-static bool il_auto_ok(IlRun *r, uint32_t bi, const MirInst *inst, const MirFunc *callee,
-           uint32_t size) {
-  if (il_has_loop(callee)) {
+static bool il_auto_ok(IlRun *r, uint32_t bi, const MirInst *inst, const IlInfo *info) {
+  if (info->has_loop) {
     if (r->in_loop == NULL) {
       r->in_loop = opt_blocks_in_loops(r->arena, &r->m->funcs.ptr[r->fi]);
     }
-    const bool list_stage = il_uses_list(r->m, callee) && (r->sites[inst->imm.a] == 1 || size <= 30u);
+    const bool list_stage = info->uses_list && (r->sites[inst->imm.a] == 1 || info->size <= 30u);
     if (!r->in_loop[bi] && !list_stage) {
       return false;
     }
@@ -543,7 +562,7 @@ static bool il_auto_ok(IlRun *r, uint32_t bi, const MirInst *inst, const MirFunc
   for (uint32_t i = 0; i < inst->nargs; i++) {
     limit += (inst->args[i] < r->nconsts && r->consts[inst->args[i]]) ? IL_CONST_ARG_BONUS : 0u;
   }
-  return size <= limit && r->grown + size <= r->budget;
+  return info->size <= limit && r->grown + info->size <= r->budget;
 }
 
 /* Whether the call `inst` in block `bi` is inlined. */
@@ -567,15 +586,15 @@ static bool il_choose(IlRun *r, uint32_t bi, const MirInst *inst) {
   if (gi == r->fi || (r->cyc[gi] && il_has_check(callee)) || !inlinable_kind) {
     return false;
   }
-  const uint32_t size = mir_inst_count(callee);
+  const IlInfo *info = il_func_info(r, gi);
   bool ok = false;
   if (callee->inline_hint == MINL_ALWAYS) {
     ok = true;
-  } else if (callee->inline_hint == MINL_AUTO && (!r->cyc[r->fi] || il_frame_free(callee))) {
-    ok = il_auto_ok(r, bi, inst, callee, size);
+  } else if (callee->inline_hint == MINL_AUTO && (!r->cyc[r->fi] || info->frame_free)) {
+    ok = il_auto_ok(r, bi, inst, info);
   }
   if (ok) {
-    r->grown += size;
+    r->grown += info->size;
   }
   return ok;
 }
@@ -639,8 +658,8 @@ static bool il_unrollable(const MirModule *m, uint32_t fi) {
 /* Inlines the call sites of `fi` its heuristics choose; with `only_self`, only its own calls (the
  * unrolling). */
 static bool il_inline_sites(MirModule *m, MsArena *arena, uint32_t fi, const bool *cyc,
-              const uint32_t *sites, bool only_self) {
-  IlRun r = {.m = m, .arena = arena, .fi = fi, .cyc = cyc, .sites = sites,
+              const uint32_t *sites, IlInfo *info, bool only_self) {
+  IlRun r = {.m = m, .arena = arena, .fi = fi, .cyc = cyc, .sites = sites, .info = info,
        .only_self = only_self};
   r.has_unroll = il_unrollable(m, fi);
   if (r.has_unroll) {
@@ -658,15 +677,18 @@ static bool il_inline_sites(MirModule *m, MsArena *arena, uint32_t fi, const boo
     }
     mir_func_release(&r.unroll);
   }
+  if (changed) {
+    info[fi].valid = false;
+  }
   return changed;
 }
 
 static bool il_inline_into(MirModule *m, MsArena *arena, uint32_t fi, const bool *cyc,
-             const uint32_t *sites) {
-  bool changed = il_inline_sites(m, arena, fi, cyc, sites, false);
+             const uint32_t *sites, IlInfo *info) {
+  bool changed = il_inline_sites(m, arena, fi, cyc, sites, info, false);
   /* Inlining a sibling on the cycle can leave the function directly self-recursive and small. */
   if (m->funcs.ptr[fi].inline_hint == MINL_AUTO && il_unrollable(m, fi)) {
-    changed |= il_inline_sites(m, arena, fi, cyc, sites, true);
+    changed |= il_inline_sites(m, arena, fi, cyc, sites, info, true);
   }
   return changed;
 }
@@ -677,12 +699,13 @@ static bool il_inline_calls(MirModule *m) {
   const IlSccs s = il_sccs(&arena, &g);
   const bool *cyc = il_cyclic_from_sccs(&arena, &g, &s);
   uint32_t *sites = MS_ARENA_NEW_ARRAY(&arena, uint32_t, m->funcs.len);
+  IlInfo *info = MS_ARENA_NEW_ARRAY(&arena, IlInfo, m->funcs.len);
   for (uint32_t i = 0; i < g.off[g.n]; i++) {
     sites[g.to[i]]++;
   }
   bool changed = false;
   for (uint32_t j = 0; j < g.n; j++) {
-    changed |= il_inline_into(m, &arena, s.nodes[j], cyc, sites);
+    changed |= il_inline_into(m, &arena, s.nodes[j], cyc, sites, info);
   }
   ms_arena_free(&arena);
   return changed;

@@ -5,31 +5,19 @@
 
 /* Whether `view` is the result of a call that borrows `owner` (`n := cur.get()` views the payload of `cur`). */
 static bool is_load_of(const LowerFn *fn, MirValue value, MirValue slot) {
-  for (size_t block = 0; block < fn->b.func.blocks.len; block++) {
-    const MirInstList *insts = &fn->b.func.blocks.ptr[block].insts;
-    for (size_t at = 0; at < insts->len; at++) {
-      if (insts->ptr[at].res == value) {
-        return insts->ptr[at].op == MOP_Load && insts->ptr[at].nargs == 1 && insts->ptr[at].args[0] == slot;
-      }
-    }
-  }
-  return false;
+  const MirInst *inst = mir_b_def_inst(&fn->b, value, NULL);
+  return inst != NULL && inst->op == MOP_Load && inst->nargs == 1 && inst->args[0] == slot;
 }
 
 /* `owner` is the value itself, or (`slot` set) any load of the slot that holds it. */
 static bool views_payload_in(const LowerFn *fn, MirValue view, MirValue owner, MirValue slot) {
-  for (size_t block = 0; block < fn->b.func.blocks.len; block++) {
-    const MirInstList *insts = &fn->b.func.blocks.ptr[block].insts;
-    for (size_t at = 0; at < insts->len; at++) {
-      const MirInst *inst = &insts->ptr[at];
-      if (inst->res == view) {
-        MirMode mode = MM_MOVE;
-        return inst->nargs != 0 && (inst->args[0] == owner || (slot != MIR_NONE && is_load_of(fn, inst->args[0], slot))) &&
-               mir_result_mode(fn->cx->module, &fn->b.func, inst, &mode) && mode == MM_BORROW;
-      }
-    }
+  const MirInst *inst = mir_b_def_inst(&fn->b, view, NULL);
+  if (inst == NULL) {
+    return false;
   }
-  return false;
+  MirMode mode = MM_MOVE;
+  return inst->nargs != 0 && (inst->args[0] == owner || (slot != MIR_NONE && is_load_of(fn, inst->args[0], slot))) &&
+         mir_result_mode(fn->cx->module, &fn->b.func, inst, &mode) && mode == MM_BORROW;
 }
 
 static bool views_payload_of(const LowerFn *fn, MirValue view, MirValue owner) {
