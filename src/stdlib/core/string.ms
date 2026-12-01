@@ -4,6 +4,7 @@ import (
 	msrt_string_fields,
 	msrt_string_from_scalars,
 	msrt_string_index_any,
+	msrt_string_normalize_kind,
 	msrt_string_reserve,
 	msrt_string_trim_chars from "@std/internal/string.ms",
 	msstd_unicode_display_width,
@@ -111,14 +112,14 @@ export enum NormalizationForm {
 // `String.normalize`. When `max_bytes` is omitted or `null` the output is not
 // bounded; a supplied bound counts UTF-8 bytes.
 fn NormalizationForm.normalize(text String, max_bytes Int?) String! {
-	name := match self {
-		Nfc => "NFC"
-		Nfd => "NFD"
-		Nfkc => "NFKC"
-		Nfkd => "NFKD"
+	kind := match self {
+		Nfc => 0
+		Nfd => 1
+		Nfkc => 2
+		Nfkd => 3
 	}
 
-	return text.normalize(name, max_bytes)
+	return msrt_string_normalize_kind(text, kind, max_bytes)
 }
 
 // Builds text from Unicode scalar values. Invalid scalars return `EINVAL`.

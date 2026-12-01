@@ -84,12 +84,7 @@ MsString msrt_string_from_block(uint8_t *block, size_t length) {
   return small;
 }
 
-/* A string that is a copy of `string`: the same two words when they own nothing. */
 /* ---- construction ---- */
-
-void msrt_string_from_bytes(const uint8_t *ptr, size_t len, MsString *out) {
-  *out = msrt_string_make(ms_span_of(ptr, len));
-}
 
 void msrt_string_clone(const MsString *s, MsString *out) {
   ms_stats_copy(1, ms_string_span(s).len);

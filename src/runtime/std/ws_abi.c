@@ -91,7 +91,7 @@ void msstd_websocket_close_if_last(const MsObj *s) {
 }
 
 void msstd_websocket_subprotocol(const MsObj *s, MsString *out) {
-  *out = ms_string_from_span(ms_string_span(ms_ws_session_subprotocol(session_of(s))));
+  *out = ms_string_clone(ms_ws_session_subprotocol(session_of(s)));
 }
 
 uint8_t msstd_websocket_ping_bytes(const MsObj *s, const MsBytes *data, MsString *err) {

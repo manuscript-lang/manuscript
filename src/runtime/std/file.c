@@ -15,6 +15,7 @@
 
 enum {
   FILE_CHUNK = 65536,
+  VECTOR_BATCH = 64,
   FILE_MAX_PERMISSIONS = 07777,
   FILE_MAX_OWNER = 2147483647
 };
@@ -310,6 +311,104 @@ static void parts_free(MsList *parts) {
   ms_list_free(parts);
 }
 
+/* Vectored read or write over a regular file in one pool job, batching up to VECTOR_BATCH buffers per syscall. */
+typedef struct VectorJob {
+  uv_file fd;
+  int64_t at; /* positioned offset or tracked position; -1 for append / untracked */
+  int64_t done;
+  const MsBytes *buffers; /* write input */
+  MsBytes *parts;         /* read output buffers */
+  const int64_t *sizes;   /* read requested sizes */
+  size_t count;
+  int error;
+  bool write;
+} VectorJob;
+
+static void vector_job(void *data) {
+  VectorJob *job = data;
+  uv_buf_t bufs[VECTOR_BATCH];
+  size_t index = 0;
+  size_t pos = 0;
+  while (index < job->count && job->error == 0) {
+    size_t scan = index;
+    size_t scan_pos = pos;
+    unsigned nbufs = 0;
+    while (scan < job->count && nbufs < VECTOR_BATCH) {
+      const size_t total = job->write ? job->buffers[scan].len : (size_t)job->sizes[scan];
+      if (scan_pos >= total) {
+        scan++;
+        scan_pos = 0;
+        continue;
+      }
+      const size_t step = total - scan_pos < FILE_CHUNK ? total - scan_pos : FILE_CHUNK;
+      char *base = job->write ? (char *)(uintptr_t)(job->buffers[scan].ptr + scan_pos)
+                              : (char *)(job->parts[scan].ptr + scan_pos);
+      bufs[nbufs++] = uv_buf_init(base, (unsigned)step);
+      scan_pos += step;
+      if (scan_pos == total) {
+        scan++;
+        scan_pos = 0;
+      }
+    }
+    if (nbufs == 0) {
+      break;
+    }
+    uv_fs_t request;
+    const int64_t count = job->write ? uv_fs_write(NULL, &request, job->fd, bufs, nbufs, job->at, NULL)
+                                     : uv_fs_read(NULL, &request, job->fd, bufs, nbufs, job->at, NULL);
+    uv_fs_req_cleanup(&request);
+    if (count < 0) {
+      job->error = (int)count;
+      return;
+    }
+    if (count == 0) {
+      if (job->write) {
+        job->error = UV_EIO;
+      }
+      return;
+    }
+    job->done += count;
+    if (job->at >= 0) {
+      job->at += count;
+    }
+    size_t remaining = (size_t)count;
+    while (remaining > 0 && index < job->count) {
+      const size_t total = job->write ? job->buffers[index].len : (size_t)job->sizes[index];
+      if (pos >= total) {
+        index++;
+        pos = 0;
+        continue;
+      }
+      const size_t left = total - pos;
+      const size_t take = remaining < left ? remaining : left;
+      pos += take;
+      if (!job->write) {
+        job->parts[index].len = pos;
+      }
+      remaining -= take;
+      if (pos == total) {
+        index++;
+        pos = 0;
+      }
+    }
+  }
+}
+
+static bool run_vector_job(const MsStream *stream, VectorJob *job, const char *operation, MsFail *fail) {
+  job->fd = stream->fd;
+  if (ms_pool_on_thread()) {
+    vector_job(job);
+  } else if (ms_pool_run_shielded(vector_job, job) != MS_POOL_DONE) {
+    ms_fail_text(fail, "cancelled");
+    return false;
+  }
+  if (job->error != 0) {
+    fail_file(stream, fail, operation, job->error);
+    return false;
+  }
+  return true;
+}
+
 uint8_t msstd_fs_file_read_vectors(MsObj *handle, const MsList *sizes, int64_t offset, MsList *out, MsString *err) {
   MsStream *stream = stream_of(handle);
   MsFail fail = ms_fail_new();
@@ -324,12 +423,32 @@ uint8_t msstd_fs_file_read_vectors(MsObj *handle, const MsList *sizes, int64_t o
     }
   }
   const int64_t *items = (const int64_t *)(const void *)sizes->ptr;
-  for (size_t i = 0; started && i < sizes->len && !ms_fail_failed(&fail); i++) {
-    MsBytes part = {0};
-    if (ms_fail_poll_cancel(&fail) || !read_part(stream, (size_t)items[i], &offset, &part, &fail)) {
-      break;
+  if (started && !stream->waitable) {
+    for (size_t i = 0; i < sizes->len; i++) {
+      const size_t cap = items[i] == 0 ? 1 : (size_t)items[i];
+      MsBytes part = {.ptr = ms_alloc(cap), .len = 0, .cap = cap};
+      ms_list_push(&parts, sizeof part, &part);
     }
-    ms_list_push(&parts, sizeof part, &part);
+    const int64_t start = offset >= 0 ? offset : ms_stream_offset(stream);
+    VectorJob job = {
+        .at = start,
+        .parts = (MsBytes *)(void *)parts.ptr,
+        .sizes = items,
+        .count = sizes->len,
+    };
+    const bool ok = run_vector_job(stream, &job, "read", &fail);
+    if (offset == -1 && job.done > 0) {
+      ms_stream_advance(stream, start, job.done, false);
+    }
+    (void)ok;
+  } else {
+    for (size_t i = 0; started && i < sizes->len && !ms_fail_failed(&fail); i++) {
+      MsBytes part = {0};
+      if (ms_fail_poll_cancel(&fail) || !read_part(stream, (size_t)items[i], &offset, &part, &fail)) {
+        break;
+      }
+      ms_list_push(&parts, sizeof part, &part);
+    }
   }
   if (started && ms_fail_failed(&fail)) {
     parts_free(&parts);
@@ -417,13 +536,28 @@ uint8_t msstd_fs_file_write_vectors(MsObj *handle, const MsList *buffers, int64_
       ms_fail_status(&fail, MS_STATUS_INVALID_INPUT);
     }
   }
-  for (size_t i = 0; !ms_fail_failed(&fail) && i < buffers->len; i++) {
+  if (!ms_fail_failed(&fail) && !stream->waitable) {
+    const int64_t start = offset >= 0 ? offset : ms_stream_offset(stream);
+    VectorJob job = {
+        .at = (offset == -1 && stream->append) ? -1 : start,
+        .buffers = items,
+        .count = buffers->len,
+        .write = true,
+    };
+    const bool ok = run_vector_job(stream, &job, "write", &fail);
     if (offset == -1) {
-      (void)write_at_position(stream, items[i].ptr, items[i].len, &fail);
-    } else {
-      TransferJob job = {.data = items[i].ptr, .length = items[i].len, .offset = offset, .write = true};
-      (void)run_transfer(stream, &job, "write", &fail);
-      offset += (int64_t)items[i].len;
+      ms_stream_advance(stream, start, stream->append ? 0 : job.done, true);
+    }
+    (void)ok;
+  } else {
+    for (size_t i = 0; !ms_fail_failed(&fail) && i < buffers->len; i++) {
+      if (offset == -1) {
+        (void)write_at_position(stream, items[i].ptr, items[i].len, &fail);
+      } else {
+        TransferJob job = {.data = items[i].ptr, .length = items[i].len, .offset = offset, .write = true};
+        (void)run_transfer(stream, &job, "write", &fail);
+        offset += (int64_t)items[i].len;
+      }
     }
   }
   return ms_fail_finish(&fail, err);

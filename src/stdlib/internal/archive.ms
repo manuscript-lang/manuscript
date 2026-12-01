@@ -28,13 +28,13 @@ export extern fn msstd_compress_decoder_end(decoder NativeDecoder) Bytes!
 
 export extern fn msstd_archive_pack(
 	entries List[ArchiveEntry],
-	format String,
+	format Int,
 	max_bytes Int?,
 ) Bytes!
 
 export extern fn msstd_archive_unpack(
 	data Bytes,
-	format String,
+	format Int,
 	limits ArchiveLimits,
 ) List[ArchiveEntry]!
 

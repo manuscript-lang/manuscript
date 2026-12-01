@@ -710,11 +710,11 @@ fn copy_flags(options CopyOptions) Int {
 	return flags
 }
 
-fn clone_text(mode CloneMode) String {
+fn clone_code(mode CloneMode) Int {
 	match mode {
-		Off => return "none"
-		Prefer => return "try"
-		Require => return "force"
+		Off => return 0
+		Prefer => return 1
+		Require => return 2
 	}
 }
 
@@ -738,7 +738,7 @@ export fn copy(source, destination String, options CopyOptions = CopyOptions()) 
 		source,
 		destination,
 		copy_flags(options),
-		clone_text(options.clone),
+		clone_code(options.clone),
 		options.max_entries,
 		options.max_bytes,
 		options.filter,

@@ -586,13 +586,12 @@ static bool copy_entry(Copier *copier, MsSpan source, MsSpan destination, size_t
 
 /* ---- the native ---- */
 
-static bool parse_clone(const MsString *text, CloneMode *mode) {
-  const MsSpan bytes = ms_string_span(text);
-  if (ms_span_is_text(bytes, "none")) {
+static bool parse_clone(int64_t code, CloneMode *mode) {
+  if (code == 0) {
     *mode = CLONE_NONE;
-  } else if (ms_span_is_text(bytes, "try")) {
+  } else if (code == 1) {
     *mode = CLONE_TRY;
-  } else if (ms_span_is_text(bytes, "force")) {
+  } else if (code == 2) {
     *mode = CLONE_FORCE;
   } else {
     return false;
@@ -601,6 +600,10 @@ static bool parse_clone(const MsString *text, CloneMode *mode) {
 }
 
 static uint8_t finish_pair(Copier *copier, MsSpan from, MsSpan to, MsString *err) {
+  if (!ms_fail_failed(&copier->fail)) {
+    *err = ms_string_empty();
+    return MS_STATUS_OK;
+  }
   MsStrBuild both = ms_strbuild_new();
   ms_strbuild_append(&both, from);
   ms_strbuild_append_text(&both, " -> ");
@@ -610,7 +613,7 @@ static uint8_t finish_pair(Copier *copier, MsSpan from, MsSpan to, MsString *err
   return status;
 }
 
-uint8_t msstd_fs_copy(const MsString *source, const MsString *destination, int64_t flags, const MsString *clone,
+uint8_t msstd_fs_copy(const MsString *source, const MsString *destination, int64_t flags, int64_t clone,
                       uint8_t has_entries, int64_t entries, uint8_t has_bytes, int64_t bytes, MsObj *filter,
                       MsString *err) {
   Copier copier = {.flags = flags,
