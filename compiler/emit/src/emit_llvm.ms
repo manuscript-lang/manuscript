@@ -1,9 +1,11 @@
-// Packed SoA MIR -> LLVM IR text emitter (Release backend). Emits explicit checked
-// overflow/division traps matching Manuscript fault exit status (134).
+// Packed SoA MIR -> LLVM IR text emitter (Release backend).
+// Emits explicit checked overflow/division traps (exit 134), static MsString
+// literals (`tag=2<<62 | len`), and `msrt_start` runtime bootstrap when needed.
 import (
 	MS_EXIT_ABORT from "@abi/abi.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
+	MIR_TY_STRING,
 	MIR_TY_VOID,
 	MOP_ADD_CHK,
 	MOP_AND,
@@ -25,17 +27,46 @@ import (
 	MOP_NEG_CHK,
 	MOP_NOT,
 	MOP_OR,
+	MOP_PRINT_INT,
+	MOP_PRINT_STR,
 	MOP_RET,
+	MOP_SCONST,
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
 )
 
+// Static MsString tag bit: `(2 << 62) == 0x8000000000000000 == -9223372036854775808`.
+STATIC_STR_TAG Int := -9223372036854775807 - 1
+
 fn llvm_ty(ty UInt32) String {
 	if ty == MIR_TY_VOID { return "void" }
 	if ty == MIR_TY_BOOL { return "i1" }
+	if ty == MIR_TY_STRING { return "%MsString" }
 
 	return "i64"
+}
+
+fn hex_digit(n Int) String {
+	digits := "0123456789ABCDEF"
+	return digits.slice(n, n + 1)
+}
+
+fn llvm_escape_bytes(text String) String {
+	raw := text.view_bytes()
+	var parts = List[String]()
+
+	for i in 0..raw.length() {
+		b := raw.get(i).to_int()
+
+		if b >= 32 and b <= 126 and b != 34 and b != 92 {
+			parts.append(text.slice(i, i + 1))
+		} else {
+			parts.append(f"\\{hex_digit(b / 16)}{hex_digit(b % 16)}")
+		}
+	}
+
+	return parts.join("")
 }
 
 fn emit_checked_binop(intrinsic String, id, a, b UInt32, var lines List[String]) Void {
@@ -49,7 +80,13 @@ fn emit_checked_binop(intrinsic String, id, a, b UInt32, var lines List[String])
 	lines.append(f"ok{id}:")
 }
 
-fn emit_inst(module MirModule, f MirFunc, id UInt32, var lines List[String]) Void {
+fn emit_inst(
+	module MirModule,
+	f MirFunc,
+	f_idx Int,
+	id UInt32,
+	var lines List[String],
+) Void {
 	i := id.to_int()
 	op := f.ops[i]
 	ty := f.tys[i]
@@ -63,6 +100,30 @@ fn emit_inst(module MirModule, f MirFunc, id UInt32, var lines List[String]) Voi
 
 	if op == MOP_BCONST {
 		lines.append(f"  %v{id} = add i1 0, {a}")
+		return
+	}
+
+	if op == MOP_SCONST {
+		s := f.strings[a.to_int()]
+		tagged := STATIC_STR_TAG + s.view_bytes().length()
+		lines.append(
+			f"  %s0_{id} = insertvalue %MsString undef, ptr @.str.{f_idx}.{a}, 0"
+		)
+		lines.append(f"  %v{id} = insertvalue %MsString %s0_{id}, i64 {tagged}, 1")
+		return
+	}
+
+	if op == MOP_PRINT_STR {
+		lines.append(f"  %ps{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %ps{id}")
+		lines.append(f"  call void @msrt_io_write_stdout_end(ptr %ps{id}, ptr @.ms_nl)")
+		return
+	}
+
+	if op == MOP_PRINT_INT {
+		lines.append(f"  %pi{id} = alloca %MsString")
+		lines.append(f"  call void @msrt_int_to_string(i64 %v{a}, ptr %pi{id})")
+		lines.append(f"  call void @msrt_io_write_stdout_end(ptr %pi{id}, ptr @.ms_nl)")
 		return
 	}
 
@@ -120,8 +181,8 @@ fn emit_inst(module MirModule, f MirFunc, id UInt32, var lines List[String]) Voi
 		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 
-		inst_op := if op == MOP_DIV_CHK { "sdiv" } else { "srem" }
-		lines.append(f"  %v{id} = {inst_op} i64 %v{a}, %v{b}")
+		inst := if op == MOP_DIV_CHK { "sdiv" } else { "srem" }
+		lines.append(f"  %v{id} = {inst} i64 %v{a}, %v{b}")
 		return
 	}
 
@@ -139,28 +200,28 @@ fn emit_inst(module MirModule, f MirFunc, id UInt32, var lines List[String]) Voi
 		callee := module.funcs[a.to_int()]
 		ex := b.to_int()
 		argc := f.extra[ex].to_int()
-		var arg_parts = List[String]()
+		var arg_strs = List[String]()
+		var ai = 0
 
-		for k in 0..argc {
-			arg_id := f.extra[ex + 1 + k]
-			aty := llvm_ty(f.tys[arg_id.to_int()])
-			arg_parts.append(f"{aty} %v{arg_id}")
+		while ai < argc {
+			arg_id := f.extra[ex + 1 + ai]
+			arg_strs.append(f"{llvm_ty(f.tys[arg_id.to_int()])} %v{arg_id}")
+			ai += 1
 		}
 
-		rty := llvm_ty(ty)
+		joined := arg_strs.join(", ")
 
 		if ty == MIR_TY_VOID {
-			lines.append(f"  call void @ms_fn_{callee.name}({arg_parts.join(", ")})")
+			lines.append(f"  call void @ms_fn_{callee.name}({joined})")
 		} else {
 			lines.append(
-				f"  %v{id} = call {rty} @ms_fn_{callee.name}({arg_parts.join(", ")})"
+				f"  %v{id} = call {llvm_ty(ty)} @ms_fn_{callee.name}({joined})"
 			)
 		}
 
 		return
 	}
 
-	// Comparisons
 	pred := if op == MOP_CMP_EQ {
 		"eq"
 	} else if op == MOP_CMP_NE {
@@ -184,12 +245,41 @@ export fn emit_llvm_ir(module MirModule) String {
 	lines.append("declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)")
 	lines.append("declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)")
 	lines.append("declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)")
+
+	if module.uses_runtime {
+		lines.append("%MsString = type { ptr, i64 }")
+		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
+		lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
+		lines.append("declare void @msrt_int_to_string(i64, ptr)")
+		lines.append("@.ms_nl_bytes = private unnamed_addr constant [1 x i8] c\"\\0A\"")
+
+		nl_tag := STATIC_STR_TAG + 1
+		lines.append(
+			f"@.ms_nl = private unnamed_addr constant %MsString \{ ptr @.ms_nl_bytes, i64 {nl_tag} \}"
+		)
+
+		for f_idx in 0..module.funcs.length() {
+			f := module.funcs[f_idx]
+
+			for s_idx in 0..f.strings.length() {
+				s := f.strings[s_idx]
+				n := s.view_bytes().length()
+				esc := llvm_escape_bytes(s)
+				lines.append(
+					f"@.str.{f_idx}.{s_idx} = private unnamed_addr constant [{n} x i8] c\"{esc}\""
+				)
+			}
+		}
+	}
+
 	lines.append("")
 
 	var has_main = false
 	var main_ret UInt32 = MIR_TY_VOID
 
-	for f in module.funcs {
+	for f_idx in 0..module.funcs.length() {
+		f := module.funcs[f_idx]
+
 		if f.name == "main" {
 			has_main = true
 			main_ret = f.ret_type
@@ -214,7 +304,7 @@ export fn emit_llvm_ir(module MirModule) String {
 			blk := f.blocks[b_idx]
 			lines.append(f"bb{b_idx}:")
 			for id in blk.insts {
-				emit_inst(module, f, id, lines)
+				emit_inst(module, f, f_idx, id, lines)
 			}
 
 			t := blk.term.to_int()
@@ -241,18 +331,39 @@ export fn emit_llvm_ir(module MirModule) String {
 	}
 
 	if has_main {
-		lines.append("define i32 @main(i32 %argc, ptr %argv) {")
+		if module.uses_runtime {
+			lines.append("define internal i64 @ms_entry_thunk() {")
 
-		if main_ret == MIR_TY_VOID {
-			lines.append("  call void @ms_fn_main()")
-			lines.append("  ret i32 0")
-		} else {
-			lines.append("  %r = call i64 @ms_fn_main()")
-			lines.append("  %code = trunc i64 %r to i32")
+			if main_ret == MIR_TY_VOID {
+				lines.append("  call void @ms_fn_main()")
+				lines.append("  ret i64 0")
+			} else {
+				lines.append("  %r = call i64 @ms_fn_main()")
+				lines.append("  ret i64 %r")
+			}
+
+			lines.append("}")
+			lines.append("")
+			lines.append("define i32 @main(i32 %argc, ptr %argv) {")
+			lines.append(
+				"  %code = call i32 @msrt_start(ptr @ms_entry_thunk, ptr null, i32 %argc, ptr %argv)"
+			)
 			lines.append("  ret i32 %code")
-		}
+			lines.append("}")
+		} else {
+			lines.append("define i32 @main(i32 %argc, ptr %argv) {")
 
-		lines.append("}")
+			if main_ret == MIR_TY_VOID {
+				lines.append("  call void @ms_fn_main()")
+				lines.append("  ret i32 0")
+			} else {
+				lines.append("  %r = call i64 @ms_fn_main()")
+				lines.append("  %code = trunc i64 %r to i32")
+				lines.append("  ret i32 %code")
+			}
+
+			lines.append("}")
+		}
 	}
 
 	return lines.join("\n")

@@ -35,6 +35,7 @@ export HK_AND UInt8 := 37  // a=lhs, b=rhs
 export HK_OR UInt8 := 38  // a=lhs, b=rhs
 export HK_CALL UInt8 := 39  // a=callee_fn_id, b=extra_idx -> [arg_count, arg0, ...]
 export HK_IF UInt8 := 40  // a=cond, b=extra_idx -> [then_node, else_node]
+export HK_PRINT UInt8 := 41  // a=arg_expr, b=0
 
 export type FnSummary {
 	name String

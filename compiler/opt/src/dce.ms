@@ -17,15 +17,32 @@ import (
 	MOP_NEG_CHK,
 	MOP_NOT,
 	MOP_OR,
+	MOP_PRINT_INT,
+	MOP_PRINT_STR,
 	MOP_RET,
+	MOP_SCONST,
 	MirFunc
 ) from "@mir/mir.ms"
 
 fn is_pure_op(op UInt8) Bool {
-	if op == MOP_ICONST or op == MOP_BCONST or op == MOP_LOCAL_LOAD { return true }
+	if (
+		op == MOP_ICONST
+		or op == MOP_BCONST
+		or op == MOP_SCONST
+		or op == MOP_LOCAL_LOAD
+	) {
+		return true
+	}
 	if op == MOP_NOT or op == MOP_AND or op == MOP_OR { return true }
 
 	return op >= MOP_CMP_EQ and op <= MOP_CMP_GE
+}
+
+fn mark_live(id UInt32, var live List[Bool], var work List[UInt32]) Void {
+	if id != MIR_NONE and not live[id.to_int()] {
+		live[id.to_int()] = true
+		work.append(id)
+	}
 }
 
 fn mark_operands(
@@ -42,36 +59,28 @@ fn mark_operands(
 	rb := f.b[i]
 
 	if op == MOP_LOCAL_STORE {
-		if rb != MIR_NONE and not live[rb.to_int()] {
-			live[rb.to_int()] = true
-			work.append(rb)
-		}
-
+		mark_live(rb, live, work)
 		return
 	}
 
 	if op == MOP_CALL {
 		ex := rb.to_int()
 		argc := f.extra[ex].to_int()
-
 		for k in 0..argc {
-			arg := f.extra[ex + 1 + k]
-
-			if arg != MIR_NONE and not live[arg.to_int()] {
-				live[arg.to_int()] = true
-				work.append(arg)
-			}
+			mark_live(f.extra[ex + 1 + k], live, work)
 		}
-
 		return
 	}
 
-	if op == MOP_NEG_CHK or op == MOP_NOT or op == MOP_RET or op == MOP_BRIF {
-		if la != MIR_NONE and not live[la.to_int()] {
-			live[la.to_int()] = true
-			work.append(la)
-		}
-
+	if (
+		op == MOP_NEG_CHK
+		or op == MOP_NOT
+		or op == MOP_RET
+		or op == MOP_BRIF
+		or op == MOP_PRINT_STR
+		or op == MOP_PRINT_INT
+	) {
+		mark_live(la, live, work)
 		return
 	}
 
@@ -81,22 +90,14 @@ fn mark_operands(
 		or op == MOP_AND
 		or op == MOP_OR
 	) {
-		if la != MIR_NONE and not live[la.to_int()] {
-			live[la.to_int()] = true
-			work.append(la)
-		}
-
-		if rb != MIR_NONE and not live[rb.to_int()] {
-			live[rb.to_int()] = true
-			work.append(rb)
-		}
+		mark_live(la, live, work)
+		mark_live(rb, live, work)
 	}
 }
 
 export fn dead_code_sweep(var f MirFunc) Void {
 	if f.blocks.is_empty() { return }
 
-	// 1. BFS reachability from entry block 0.
 	var reach = f.blocks.map(b => false)
 	var queue = [0]
 	reach[0] = true
@@ -136,7 +137,6 @@ export fn dead_code_sweep(var f MirFunc) Void {
 		}
 	}
 
-	// 2. Seed liveness from reachable terminators and non-pure instructions.
 	var live = f.ops.map(o => false)
 	var work = List[UInt32]()
 
@@ -148,20 +148,12 @@ export fn dead_code_sweep(var f MirFunc) Void {
 
 		for id in f.blocks[b].insts {
 			if not is_pure_op(f.ops[id.to_int()]) {
-				live[id.to_int()] = true
-				work.append(id)
+				mark_live(id, live, work)
 			}
 		}
-
-		term := f.blocks[b].term
-
-		if term != MIR_NONE {
-			live[term.to_int()] = true
-			work.append(term)
-		}
+		mark_live(f.blocks[b].term, live, work)
 	}
 
-	// 3. Propagate liveness backward to operands.
 	var whead = 0
 
 	while whead < work.length() {
@@ -169,7 +161,6 @@ export fn dead_code_sweep(var f MirFunc) Void {
 		whead += 1
 	}
 
-	// 4. Filter out dead pure instructions from reachable blocks.
 	for b in 0..f.blocks.length() {
 		if not reach[b] { continue }
 

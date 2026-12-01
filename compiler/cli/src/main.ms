@@ -9,7 +9,7 @@
 
 // `ms1`: self-hosted Manuscript compiler CLI (Stage 1a vertical slice).
 import (
-	stderr from "@std/io/io.ms",
+	stderr, stdout from "@std/io/io.ms",
 	arguments, environment from "@std/os/env.ms",
 	read_file, remove, temporary_directory from "@std/os/fs.ms",
 	run from "@std/os/process.ms",
@@ -21,7 +21,7 @@ import (
 	emit_cranelift_object from "@emit_cl/emit_cl.ms",
 	check_ast from "@hir/check.ms",
 	check_workspace from "@hir/workspace.ms",
-	link_object from "@link/link.ms",
+	link_objects, runtime_link_args from "@link/link.ms",
 	lower_hir from "@mir/lower.ms",
 	print_mir from "@mir/print.ms",
 	verify_mir from "@mir/verify.ms",
@@ -173,8 +173,21 @@ fn build_file(path, output String, debug Bool) Int {
 	}
 
 	lld_path := env_or("MS_LLD", "")
+	var extra_libs = List[String]()
 
-	if debug {
+	if mir.uses_runtime {
+		rt_dir := env_or("MS_RUNTIME_DIR", ".artifacts/bootstrap/ms/lib/ms/runtime")
+		rt_res := runtime_link_args(rt_dir)
+
+		if rt_res.is_error() {
+			note(rt_res.err().message)
+			return 1
+		}
+
+		extra_libs.extend(rt_res.get())
+	}
+
+	if debug and not mir.uses_runtime {
 		cl_lib := env_or("MS_CRANELIFT", "")
 
 		if cl_lib == "" {
@@ -189,7 +202,7 @@ fn build_file(path, output String, debug Bool) Int {
 			return 1
 		}
 
-		linked := link_object(obj_res.get(), output, lld_path)
+		linked := link_objects(obj_res.get(), output, lld_path, extra_libs)
 
 		if linked.is_error() {
 			note(linked.err().message)
@@ -214,7 +227,7 @@ fn build_file(path, output String, debug Bool) Int {
 		return 1
 	}
 
-	linked := link_object(obj_res.get(), output, lld_path)
+	linked := link_objects(obj_res.get(), output, lld_path, extra_libs)
 
 	if linked.is_error() {
 		note(linked.err().message)
@@ -398,7 +411,14 @@ fn main() Int {
 			return 1
 		}
 
-		return run_res.get().exit_code
+		res := run_res.get()
+		if not res.stdout.is_empty() {
+			void stdout().write(res.stdout.decode_utf8() or "").get()
+		}
+		if not res.stderr.is_empty() {
+			void stderr().write(res.stderr.decode_utf8() or "").get()
+		}
+		return res.exit_code
 	}
 
 	note(f"unknown command `{cmd}`")

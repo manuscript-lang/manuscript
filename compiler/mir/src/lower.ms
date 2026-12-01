@@ -22,7 +22,10 @@ import (
 	MOP_NEG_CHK,
 	MOP_NOT,
 	MOP_OR,
+	MOP_PRINT_INT,
+	MOP_PRINT_STR,
 	MOP_RET,
+	MOP_SCONST,
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule,
@@ -50,12 +53,14 @@ import (
 	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
 	HK_NOT,
+	HK_PRINT,
 	HK_RETURN,
+	HK_STR_LIT,
 	HK_SUB_CHECKED,
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
-	TY_VOID from "@hir/types.ms",
+	TY_STRING, TY_VOID from "@hir/types.ms",
 	span_none from "@syntax/span.ms",
 )
 
@@ -175,6 +180,21 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		return self.func.emit(self.cur, MOP_NOT, ty, v, 0, span)
 	}
 
+	if tag == HK_STR_LIT {
+		text := hir.strings.get(hir.lhs(node)).clone()
+		idx := self.func.add_string(text)
+		return self.func.emit(self.cur, MOP_SCONST, ty, idx, 0, span)
+	}
+
+	if tag == HK_PRINT {
+		arg_node := hir.lhs(node)
+		arg_val := self.lower_expr(hir, arg_node)
+		op := if hir.ty(
+			arg_node
+		) == TY_STRING { MOP_PRINT_STR } else { MOP_PRINT_INT }
+		return self.func.emit(self.cur, op, TY_VOID, arg_val, 0, span)
+	}
+
 	if tag == HK_CALL {
 		callee := hir.lhs(node)
 		ex := hir.rhs(node).to_int()
@@ -250,6 +270,22 @@ fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
 	return lf.func
 }
 
+fn func_uses_runtime(f MirFunc) Bool {
+	if not f.strings.is_empty() { return true }
+
+	for op in f.ops {
+		if op == MOP_PRINT_STR or op == MOP_PRINT_INT or op == MOP_SCONST {
+			return true
+		}
+	}
+	return false
+}
+
 export fn lower_hir(hir HirModule) MirModule {
-	return MirModule(hir.funcs.map(f => lower_one_func(hir, f)))
+	funcs := hir.funcs.map(f => lower_one_func(hir, f))
+	var uses_rt = false
+	for f in funcs {
+		if func_uses_runtime(f) { uses_rt = true }
+	}
+	return MirModule(funcs: funcs, uses_runtime: uses_rt)
 }
