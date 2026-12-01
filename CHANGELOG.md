@@ -1,8 +1,8 @@
 # Changelog
 
-Versions are dates: `2026.11.0` is the first release of November 2026. From that version, block syntax, ownership, `promise` and `wait`, `import` and `export`, the keys of `ms.toml`, `--json` shapes, and diagnostic code numbers are frozen. Diagnostic wording can change; the code keeps its meaning. The list is [what is frozen](documentation/core-language/stability.md).
+Versions are dates: `2026.12.0` is the first release of December 2026. From that version, block syntax, ownership, `promise` and `wait`, `import` and `export`, the keys of `ms.toml`, `--json` shapes, and diagnostic code numbers are frozen. Diagnostic wording can change; the code keeps its meaning. The list is [what is frozen](documentation/core-language/stability.md).
 
-## 2026.11.0
+## 2026.12.0
 
 First public release.
 
