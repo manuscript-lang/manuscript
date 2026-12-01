@@ -202,7 +202,7 @@ at compile time. The input, depth and value limits apply to the document before 
 - An alternative case without payload is its name as a string; one with payload is externally tagged,
   `{"Circle":{"radius":2}}`, with the same member rules for the labeled fields. Standard alternatives such
   as `Result` follow the same rule, so `{"ok":{"value":5}}` reads as `ok(5)`.
-- `T?` reads `null` as `null`, so a present `null` (an `Int??` holding `null`), written as `null`, reads back as `null`.
+- `T?` reads `null` as `null`.
 - `List` reads an array.
 - A sized integer accepts integer digits within its own range, and `Float32` any finite number that fits it.
 - `Int` accepts integer digits that fit in the platform's Int, `Float` any finite number, `BigInt` and `Decimal`
@@ -279,7 +279,6 @@ Encodes a `Data` value as JSON text; a type that is not `Data` is rejected at co
 - Record fields appear in declaration order. A field holding `null` is omitted; so is a field
   holding a value with no JSON form (`Void`).
 - `null` elsewhere (a list element, the root) is `null`, as is a no-form list element.
-  `T??` is allowed: a present `null` is `null` and an absent value is omitted.
 - A root value with no JSON form returns `EBADMSG`.
 - An alternative case without payload is its name as a string, `"Dot"`. A case with payload is
   externally tagged: `{"Circle":{"radius":2}}`, an object keyed by the case name whose value holds
