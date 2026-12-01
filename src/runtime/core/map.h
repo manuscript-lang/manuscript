@@ -85,6 +85,8 @@ uint8_t msrt_set_contains(const MsMap *m, const MsTypeDesc *kd, const uint8_t *k
 void msrt_set_remove(MsMap *m, const MsTypeDesc *kd, const uint8_t *key);
 /* ms-sig: msrt_set_clear(m: *mut MapVal, kd: KeyDesc) @domain=set @end */
 void msrt_set_clear(MsMap *m, const MsTypeDesc *kd);
+/* ms-sig: msrt_set_reserve(m: *mut MapVal, kd: KeyDesc, n: i64) @domain=set @end */
+void msrt_set_reserve(MsMap *m, const MsTypeDesc *kd, int64_t n);
 /* ms-sig: msrt_map_get_or(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, fallback: *const u8, out:
  * *mut u8) @domain=map @end */
 void msrt_map_get_or(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key,

@@ -32,6 +32,8 @@ bool msrt_check_bounds(const char *operation, size_t length, int64_t start, int6
 
 /* "List.copy_within: target must be between 0 and <length>, found <target>". */
 void msrt_post_copy_target(size_t length, int64_t target);
+/* Faults `List.truncate` for a negative `length`. */
+void msrt_post_truncate_length(int64_t length);
 
 /* The error text of a list slice whose bounds are out of range. */
 MsString msrt_list_slice_error(int64_t start, int64_t end, size_t length);

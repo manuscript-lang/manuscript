@@ -183,6 +183,17 @@ Removed elements are dropped, and replacement elements move into the receiver. T
 */
 fn var List[T].splice(start, delete_count Int, move replacement List[T]) Void { ... }
 
+// Removes every element in place and keeps the allocated capacity, so a scratch list
+// can be refilled without reallocating.
+fn var List[T].clear() Void {
+	self.truncate(0)
+}
+
+// Keeps the first `length` elements and drops the rest in place; the capacity stays.
+// A `length` at or above the current length changes nothing; a negative `length`
+// faults.
+fn var List[T].truncate(length Int) Void { ... }
+
 // Returns a new list of the zero-based indexes 0 through length() - 1.
 fn List[T].keys() List[Int] { ... }
 
@@ -644,6 +655,10 @@ fn var List[T Clonable].extend(other List[T]) Void { ... }
 // `Hashable` implementation to decide equality.
 export extern type Map[T Hashable, U]
 
+// Makes room for `extra` more entries beyond the current length, so adding them does
+// not rehash. The entries are unchanged; `extra` of zero or below does nothing.
+fn var Map[T, U].reserve(extra Int) Void { ... }
+
 // Reports whether this map has no entries.
 fn Map[T, U].is_empty() Bool {
 	return self.length() == 0
@@ -1012,6 +1027,10 @@ fn Set[T].is_disjoint_from(other Set[T]) Bool { ... }
 
 // Removes all values in place.
 fn var Set[T].clear() Void { ... }
+
+// Makes room for `extra` more values beyond the current length, so adding them does not
+// rehash. The values are unchanged; `extra` of zero or below does nothing.
+fn var Set[T].reserve(extra Int) Void { ... }
 
 // Returns a new list of copies of the values in insertion order.
 fn Set[T].values() List[T] { ... }

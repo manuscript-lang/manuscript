@@ -89,6 +89,13 @@ void msrt_post_copy_target(size_t length, int64_t target) {
   ms_fault_post_built(MS_FAULT_KIND_FAULT, &message);
 }
 
+void msrt_post_truncate_length(int64_t length) {
+  MsStrBuild message = ms_strbuild_new();
+  ms_strbuild_append_text(&message, "List.truncate: length must be 0 or more, found ");
+  ms_strbuild_append_i64(&message, length);
+  ms_fault_post_built(MS_FAULT_KIND_FAULT, &message);
+}
+
 MsString msrt_list_slice_error(int64_t start, int64_t end, size_t length) {
   MsStrBuild message = ms_strbuild_new();
   ms_strbuild_append_text(&message, "slice(");

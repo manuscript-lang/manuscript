@@ -93,6 +93,8 @@ void msrt_list_splice(MsList *v, const MsTypeDesc *d, int64_t start, int64_t cou
  * out: *mut VecVal) @domain=collection @keeps @checks=msrt_list_check_splice */
 void msrt_list_splice_take(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *replacement,
                            MsList *taken);
+/* ms-sig: msrt_list_truncate(v: *mut VecVal, d: ElemDesc, length: i64) @domain=collection @keeps @end */
+void msrt_list_truncate(MsList *v, const MsTypeDesc *d, int64_t length);
 /* ms-sig: msrt_list_fill(v: *mut VecVal, d: ElemDesc, value: *mut u8, start: i64, end: i64)
  * @domain=collection @keeps @checks=msrt_list_check_fill @end */
 void msrt_list_fill(MsList *v, const MsTypeDesc *d, uint8_t *value, int64_t start, int64_t end);

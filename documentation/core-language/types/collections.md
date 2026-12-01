@@ -181,6 +181,8 @@ A List keeps its identity and backing kind through generics, types, Optional, Re
 | `List[T]` | `append(value T) Void`; `concat(values List[T]) List[T]` |
 | `List[T]` | `set(index Int, value T) Void` (also `xs[index] = value`); `remove(index Int) Void` |
 | `List[T]` | `insert(index Int, value T) Void`; `pop() T?` |
+| `List[T]` | `clear() Void` and `truncate(length Int) Void` drop items and keep the capacity for reuse |
+| `Map[K, V]`, `Set[T]` | `reserve(extra Int) Void` makes room for `extra` more entries so adding them does not rehash |
 | `Map[K, V]()` | Empty `Map[K, V]` |
 | `Map[K, V]` | `length() Int`; `get(key K) V?`; `contains(key K) Bool`; `[key] V` faults with `map key not found: <key>` when absent |
 | `Map[K, V]` | `is_empty() Bool`; `get_or(key K, fallback V) V` |

@@ -47,6 +47,10 @@ void msrt_set_clear(MsMap *m, const MsTypeDesc *kd) {
   msrt_map_clear(m, kd, NULL);
 }
 
+void msrt_set_reserve(MsMap *m, const MsTypeDesc *kd, int64_t n) {
+  msrt_map_reserve(m, kd, NULL, n);
+}
+
 /* Keys are tested against another set, probed with the key behaviour of the module that built it. */
 typedef struct Membership {
   const MsMap *other;
