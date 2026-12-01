@@ -12,12 +12,19 @@ import (
 	Os, os from "@std/os/system.ms",
 )
 
-export fn link_object(obj Bytes, output, lld_path String) Void! {
+export fn link_objects(
+	obj Bytes,
+	output,
+	lld_path String,
+	extra_libs List[String],
+) Void! {
 	obj_path := f"{output}.o"
 	write_file(obj_path, obj, replace: true).wait()?
 
 	_lld := lld_path
-	args := [obj_path.clone(), "-o", output.clone()]
+	var args = [obj_path.clone(), "-o", output.clone()]
+	args.extend(extra_libs)
+
 	cc := if os() == Os.Windows { "clang.exe" } else { "clang" }
 	res := run(cc, args).wait()?
 	void remove(obj_path)
@@ -27,3 +34,10 @@ export fn link_object(obj Bytes, output, lld_path String) Void! {
 		return error(Error(f"link failed ({res.exit_code}): {msg}"))
 	}
 }
+
+export fn link_object(obj Bytes, output, lld_path String) Void! => link_objects(
+	obj,
+	output,
+	lld_path,
+	List[String](),
+)

@@ -1,0 +1,8 @@
+[project]
+name = "compiler-opt"
+source = "src"
+
+[dependencies]
+"@syntax" = { path = "../syntax" }
+"@hir" = { path = "../hir" }
+"@mir" = { path = "../mir" }

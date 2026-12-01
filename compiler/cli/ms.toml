@@ -11,6 +11,7 @@ effects = ["ffi", "std.console.write", "std.env.read", "std.fs.delete", "std.fs.
 "@hir" = { path = "../hir" }
 "@own" = { path = "../own" }
 "@mir" = { path = "../mir" }
+"@opt" = { path = "../opt" }
 "@emit" = { path = "../emit" }
 "@emit_cl" = { path = "../emit_cl" }
 "@link" = { path = "../link" }
