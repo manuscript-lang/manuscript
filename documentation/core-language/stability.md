@@ -5,7 +5,7 @@ weight = 90
 
 # What is frozen
 
-Versions are dates: `2026.11.0` is the first release of November 2026, and `2026.11.1` is its first patch. The month has no leading zero (`2026.1.0`), so every version is also valid semver. From 2026.11.0, these parts of Manuscript are frozen.
+Versions are dates: `2026.12.0` is the first release of December 2026, and `2026.12.1` is its first patch. The month has no leading zero (`2026.1.0`), so every version is also valid semver. From 2026.12.0, these parts of Manuscript are frozen.
 
 ## Frozen
 
