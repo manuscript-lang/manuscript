@@ -6,6 +6,7 @@ writes one or more LLVM modules, and hands them to `compiler/llvm/llvm_inproc.c`
 
 - `emit_leaf.c`, `emit_memory.c`: leaves, names, loads and stores. A MIR value is a run of SSA registers.
 - `emit_scalar.c`, `emit_checked.c`: arithmetic, compares, checked operations that split a block into pieces.
+- `emit_narrow.c`: loop-carried values and sums the program masks to 32 bits, written on `i32` so LLVM vectorizes them.
 - `emit_call.c`: calls of MIR functions and of runtime functions.
 - `emit_term.c`, `emit_func.c`, `emit.c`, `emit_decl.c`, `emit_entry.c`: terminators and phis, one function, the
   module, its declarations, and the C `main` (shared symbol naming and fault-table metadata live in

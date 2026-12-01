@@ -55,6 +55,8 @@ typedef struct EmitCx {
   const MirBlock *forward; /* per block: where a block that emits nothing leads (MIR_NONE for the others); NULL outside a function */
   bool unwind_byte;        /* the function tests the `unwinding` byte: its address is `%ubp`, made once in the entry block */
   const int64_t *iconst;   /* per value: that constant */
+  const bool *narrow;      /* per value: a block parameter carried in 32 bits (emit_narrow.c); NULL outside a function */
+  const bool *low;         /* per value: a result computed on 32 bits (emit_narrow.c); NULL when none */
   uint32_t wide_leaves;    /* a value of more leaves than this lives in a stack cell (emit_wide.c); 0 for never */
   bool wide_hide;          /* those cells are hidden from LLVM: volatile leaf loads and an opaque `asm` */
   EmitWide *wide;          /* the values of `func` that do; NULL when none */
@@ -220,6 +222,8 @@ void emit_plan_forwards(EmitCx *cx, MsArena *arena);
 void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index);
 bool emit_wide_return(EmitCx *cx, MirValue value);
 bool emit_wide_held(const EmitCx *cx, MirValue value);
+/* Writes `inst` on 32 bits when emit_narrow.c planned it that way; false for any other instruction. */
+bool emit_narrow_inst(EmitCx *cx, const MirInst *inst);
 bool emit_wide_result(EmitCx *cx, MirValue value, char *out, size_t capacity);
 bool emit_wide_address(const EmitCx *cx, MirValue value, char *out, size_t capacity);
 /* Whether two held values lie in one pooled cell, wherever in it: writing one can overwrite the other. */

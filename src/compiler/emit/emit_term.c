@@ -132,6 +132,7 @@ static bool emit_fault_term(EmitCx *cx, const MirTerm *term) {
 
 bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from) {
   MsStrBuild *out = cx->out;
+  emit_narrow_edges(cx, term, from);
   switch ((MirTermKind)term->kind) {
   case MT_BR:
     if (emit_wide_edge_copies(cx, term, 0)) {
@@ -190,17 +191,22 @@ static void phi_leaf(EmitCx *cx, uint32_t block, uint32_t index, uint32_t leaf, 
   const MirFunc *func = cx->func;
   MsStrBuild *out = cx->out;
   MirValue param = func->blocks.ptr[block].params.ptr[index].value;
-  const char *type = emit_leaf_type(emit_value_leaves(cx, param).ptr[leaf]);
+  const bool narrow = cx->narrow != NULL && cx->narrow[param];
+  const char *type = narrow ? "i32" : emit_leaf_type(emit_value_leaves(cx, param).ptr[leaf]);
   ms_strbuild_append_text(out, "  ");
   emit_name(cx, out, param, leaf);
-  ms_strbuild_printf(out, " = phi %s ", type);
+  ms_strbuild_printf(out, "%s = phi %s ", narrow ? ".n" : "", type);
   bool first = true;
   for (uint32_t at = cx->into_start[block]; at < cx->into_start[block + 1]; at++) {
     const uint32_t source = cx->into_from[at], edge = cx->into_edge[at];
     const MirTerm *term = &func->blocks.ptr[source].term;
     const MirTarget *target = mir_term_target_const(term, edge);
     ms_strbuild_printf(out, "%s[ ", first ? "" : ", ");
-    emit_name(cx, out, target->args[index], leaf);
+    if (narrow) {
+      ms_strbuild_printf(out, "%%nt%u_%u_%u", source, edge, index);
+    } else {
+      emit_name(cx, out, target->args[index], leaf);
+    }
     ms_strbuild_append_text(out, ", %");
     if (edge_split(cx, term, edge)) {
       ms_strbuild_printf(out, "t%u_%u", source, edge);
@@ -223,6 +229,13 @@ void emit_phis(EmitCx *cx, uint32_t block, const uint32_t *last) {
     uint32_t leaves = (uint32_t)emit_value_leaves(cx, param).len;
     for (uint32_t leaf = 0; leaf < leaves; leaf++) {
       phi_leaf(cx, block, index, leaf, last);
+    }
+  }
+  /* After every phi: a narrowed parameter is its `i32` phi widened. */
+  for (uint32_t index = 0; cx->narrow != NULL && index < data->params.len; index++) {
+    MirValue param = data->params.ptr[index].value;
+    if (cx->narrow[param]) {
+      ms_strbuild_printf(cx->out, "  %%v%u = zext i32 %%v%u.n to i64\n", param, param);
     }
   }
 }

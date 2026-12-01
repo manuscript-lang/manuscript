@@ -1,5 +1,6 @@
 import (
 	stdout from "@std/io/io.ms",
+	bit_and from "@std/math/math.ms",
 	monotonic from "@std/time.ms",
 )
 
@@ -58,6 +59,16 @@ fn k_dot(a, b List[Float32], n Int) Float32 {
 	return acc
 }
 
+fn k_wrap32(code List[UInt32], n Int) Int {
+	var acc = 0
+	for round in 0..4 {
+		for i in 0..n {
+			acc = bit_and(acc + code[i].to_int() * 31 + round, 0xFFFF_FFFF)
+		}
+	}
+	return acc
+}
+
 fn report(name String, flops, reps, t Int) Void {
 	say(f"{name} {(flops * reps).to_float() / t.to_float()}\n")
 }
@@ -72,6 +83,7 @@ fn main() Void {
 	var i1 = List[Int]()
 	var i2 = List[Int]()
 	var io = List[Int]()
+	var u1 = List[UInt32]()
 
 	for k in 0..n + 8 {
 		f1.append((k % 7).to_float32() * 0.25 - 0.5)
@@ -82,6 +94,7 @@ fn main() Void {
 		i1.append(k % 11)
 		i2.append(k % 13)
 		io.append(0)
+		u1.append(bit_and(k * 2654435761, 0xFFFF_FFFF).to_uint32() or 0)
 	}
 
 	reps := 100000
@@ -127,5 +140,12 @@ fn main() Void {
 		s += k_dot(f1, f2, n)
 	}
 	report("dot32", 2 * n, reps, monotonic().difference(t).to_nanoseconds())
-	say(f"check {fo[5]} {d2[5]} {io[5]} {s}\n")
+	t = monotonic()
+
+	var w = 0
+	for r in 0..reps {
+		w += k_wrap32(u1, n) + r % 3
+	}
+	report("wrap32", 16 * n, reps, monotonic().difference(t).to_nanoseconds())
+	say(f"check {fo[5]} {d2[5]} {io[5]} {s} {w}\n")
 }
