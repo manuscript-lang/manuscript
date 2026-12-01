@@ -80,6 +80,8 @@ void msrt_string_scalar_values(const MsString *s, MsList *out);
 uint8_t msrt_string_from_scalars(const MsList *values, MsString *out);
 /* ms-sig: msrt_string_to_bytes(s: *const StrVal, out: *mut VecVal) @domain=string @end */
 void msrt_string_to_bytes(const MsString *s, MsList *out);
+/* ms-sig: msrt_string_into_bytes(s: *mut StrVal, out: *mut VecVal) @domain=string @leaf @end */
+void msrt_string_into_bytes(MsString *s, MsList *out);
 /* ms-sig: msrt_string_view_bytes(s: *const StrVal, out: *mut VecVal) @borrows @domain=string @end */
 void msrt_string_view_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_index_any(s: *const StrVal, set: *const StrVal, out: *mut i64) -> u8 @domain=string

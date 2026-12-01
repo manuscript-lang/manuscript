@@ -16,6 +16,10 @@ fn String.as_bytes() Bytes {
 	return self.to_bytes()
 }
 
+// Returns the UTF-8 bytes and consumes the text. A heap string hands over its buffer
+// without a copy; `as_bytes` borrows and copies instead.
+fn move String.into_bytes() Bytes { ... }
+
 // Preallocates room for at least `bytes` total UTF-8 bytes so subsequent `+=` appends
 // avoid repeated reallocations. The text is unchanged; a non-positive or small count
 // does nothing, and large hints are capped like `List(reserve:)`.
