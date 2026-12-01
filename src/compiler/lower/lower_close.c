@@ -549,6 +549,10 @@ bool fn_temp_closes(LowerFn *fn, MsTy checked) {
 }
 
 MirValue fn_own_temporary(LowerFn *fn, MsTy checked, MirValue value) {
+  return fn_own_temporary_in(fn, fn_scope(fn), checked, value);
+}
+
+MirValue fn_own_temporary_in(LowerFn *fn, uint32_t scope, MsTy checked, MirValue value) {
   const MirTy ty = mir_b_ty(&fn->b, value);
   uint32_t silent = MIR_NONE;
   if (!prepare(fn, checked, ty, false, &silent)) {
@@ -557,7 +561,7 @@ MirValue fn_own_temporary(LowerFn *fn, MsTy checked, MirValue value) {
   if (mir_needs_drop(fn->cx->module, ty)) {
     (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
   }
-  const MirValue slot = own_slot(fn, ty, value, silent);
+  const MirValue slot = own_slot_in(fn, scope, ty, value, silent);
   return mir_b_emit(&fn->b, MOP_Load, &slot, 1, imm_ty(ty), ty);
 }
 

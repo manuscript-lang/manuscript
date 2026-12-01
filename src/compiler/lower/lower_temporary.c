@@ -55,30 +55,58 @@ static void count_whole_returns(void *ctx, const MsStmt *stmt) {
   counts->params++;
 }
 
+/* Whether the callee's returns all name one parameter (`whole`), or all name a payload its receiver's match binds
+ * (`payload`): the call then answers its dying temporary argument, and the answer may take it over. */
+static bool answers_argument(LowerFn *fn, const MsCall *call, bool *whole, bool *payload, uint32_t *local) {
+  *whole = false;
+  *payload = false;
+  if (call == NULL || (call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD)) {
+    return false;
+  }
+  const MsFunc *callee = ms_own_find_func(fn->cx->program, &call->callee);
+  if (callee == NULL || callee->bodiless || callee->external) {
+    return false;
+  }
+  WholeReturn counts = {.facts = &fn->cx->program->modules.ptr[call->callee.decl.module].facts, .same = true};
+  const MsVisitor visitor = {.ctx = &counts, .stmt = count_whole_returns, .expr = note_payload_match};
+  ms_walk_block(&visitor, callee->body);
+  *whole = counts.returns != 0 && counts.returns == counts.params && counts.same;
+  *payload = counts.returns != 0 && counts.returns == counts.payload_returns && call->callee.kind == MS_REF_METHOD;
+  *local = counts.local;
+  return *whole || *payload;
+}
+
+bool fn_call_answers_argument(LowerFn *fn, const MsExpr *expr) {
+  bool whole = false;
+  bool payload = false;
+  uint32_t local = 0;
+  return answers_argument(fn, ms_facts_call(fn->facts, expr->id), &whole, &payload, &local);
+}
+
+/* `r := xs.get_or(i, make())`: a resource the call may answer a part of stays with its owner, so the name views it, and
+ * the temporary it may view lives in the scope outside the statement (`fn_closing_temporary`). */
+bool fn_view_keeps_resource(LowerFn *fn, const MsExpr *call, MsTy bound) {
+  return ms_check_holds_resource(fn->cx->program, bound) && !fn_call_answers_argument(fn, call);
+}
+
 /* `var t = id(make())`, `make().get()`: a call that answers its dying temporary argument itself (`id`), or the payload
  * of a dying Optional or Result receiver (`get`), gives the new owner that temporary's value instead of a copy.
  * Returns the owned value, or MIR_NONE when the call answers something else. */
 MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *expr, MirValue value) {
   const MsCall *call = ms_facts_call(fn->facts, expr->id);
-  if (call == NULL || (call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD)) {
+  bool whole = false;
+  bool payload = false;
+  uint32_t returned = 0;
+  if (!answers_argument(fn, call, &whole, &payload, &returned)) {
     return MIR_NONE;
   }
-  const MsFunc *callee = ms_own_find_func(fn->cx->program, &call->callee);
-  if (callee == NULL || callee->bodiless || callee->external) {
-    return MIR_NONE;
-  }
-  WholeReturn counts = {.facts = &fn->cx->program->modules.ptr[call->callee.decl.module].facts, .same = true};
-  const MsVisitor visitor = {.ctx = &counts, .stmt = count_whole_returns, .expr = note_payload_match};
-  ms_walk_block(&visitor, callee->body);
-  const bool whole = counts.returns != 0 && counts.returns == counts.params && counts.same;
-  const bool payload = counts.returns != 0 && counts.returns == counts.payload_returns && call->callee.kind == MS_REF_METHOD;
   /* A call that answers the borrowing variant is read as the plain Result: the call made the variant. */
   const MirValue variant = fn_view_owner(fn, value);
   const MirInst *last = variant != MIR_NONE ? mir_b_def_inst(&fn->b, variant, NULL) : fn_just_made(fn, value);
   if (last == NULL) {
     return MIR_NONE;
   }
-  const uint32_t position = whole ? counts.local + (call->callee.kind == MS_REF_METHOD ? 1u : 0u) : 0;
+  const uint32_t position = whole ? returned + (call->callee.kind == MS_REF_METHOD ? 1u : 0u) : 0;
   if ((!whole && !payload) || position >= last->nargs) {
     return MIR_NONE;
   }
