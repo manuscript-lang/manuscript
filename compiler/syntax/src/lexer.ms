@@ -287,6 +287,10 @@ fn scan_number(bytes Bytes, start Int) Int {
 		}
 	}
 
+	// Decimal literal suffix: `d` / `D`
+	if peek_byte(bytes, i) == 100 or peek_byte(bytes, i) == 68 {
+		i += 1
+	}
 	return i
 }
 
@@ -300,7 +304,7 @@ fn is_float_span(bytes Bytes, start, end Int) Bool {
 
 	for i in start..end {
 		c := bytes.get(i)
-		if c == 46 or c == 101 or c == 69 { return true }
+		if c == 46 or c == 101 or c == 69 or c == 100 or c == 68 { return true }
 	}
 
 	return false
