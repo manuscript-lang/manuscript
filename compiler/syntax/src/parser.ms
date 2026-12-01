@@ -656,12 +656,14 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	start := self.cur_span().start
 	_fn_tok := self.advance()
 	var recv_var = false
+	var recv_move = false
 
 	while (
 		(self.peek() == TK_VAR or is_mode_word(self.peek_word()))
 		and is_contextual_name(self.peek_at(1))
 	) {
 		if self.peek() == TK_VAR { recv_var = true }
+		if self.peek_word() == "move" { recv_move = true }
 		self.pos += 1
 	}
 
@@ -780,6 +782,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		(if exported { 1 } else { 0 })
 		+ (if is_extern { 2 } else { 0 })
 		+ (if recv_var { 4 } else { 0 })
+		+ (if recv_move { 8 } else { 0 })
 	)
 	flags := flags_int.to_uint32() or 0
 	extra_idx := self.ast.push_extra(ret_id)

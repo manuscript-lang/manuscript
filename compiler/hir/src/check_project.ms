@@ -3,6 +3,7 @@ import (
 	Checker, MethodDeclRef, populate_enum_cases from "./check.ms",
 	eval_const_int,
 	is_extern_flag,
+	is_recv_move_flag,
 	is_recv_var_flag,
 	is_simple_default,
 	read_fn_param_default,
@@ -612,10 +613,21 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		}
 		cx.loop_depth = 0
 
+		decl_node := cx.fn_decl_nodes[i]
+		recv_is_move := (
+			decl_node != AST_NONE
+			and is_recv_move_flag(
+				mod.ast.extra[mod.ast.rhs(decl_node).to_int() + 1]
+			)
+		)
+
 		for p in 0..cx.hir.funcs[i].param_names.length() {
 			pmut := (
-				p < cx.hir.funcs[i].param_is_var.length()
-				and cx.hir.funcs[i].param_is_var[p]
+				(p == 0 and recv_is_move)
+				or (
+					p < cx.hir.funcs[i].param_is_var.length()
+					and cx.hir.funcs[i].param_is_var[p]
+				)
 			)
 			_id := cx.declare_local(
 				cx.hir.funcs[i].param_names[p].clone(),

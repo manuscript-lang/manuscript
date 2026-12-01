@@ -218,6 +218,8 @@ export fn is_extern_flag(flags UInt32) Bool => ((flags / 2) % 2) == 1
 
 export fn is_recv_var_flag(flags UInt32) Bool => ((flags / 4) % 2) == 1
 
+export fn is_recv_move_flag(flags UInt32) Bool => ((flags / 8) % 2) == 1
+
 export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
 	idx := ex + 5 + pcount * 2
 	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
