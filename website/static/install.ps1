@@ -5,7 +5,7 @@
 # It downloads the release archive for this machine, checks its SHA-256, copies `ms.exe`
 # into `<prefix>\bin` and the runtime and linker files it needs into `<prefix>\lib\ms`, and adds
 # the bin directory to your user PATH. Settings, all optional:
-#   $env:MS_VERSION      a release such as 2026.11.0 (default: the latest release)
+#   $env:MS_VERSION      a release such as 2026.12.0 (default: the latest release)
 #   $env:MS_INSTALL_DIR  the prefix (default: $HOME\.ms, so `ms.exe` is $HOME\.ms\bin\ms.exe)
 #   $env:MS_RELEASE_URL  a directory URL that holds the archives (default: GitHub releases)
 $ErrorActionPreference = 'Stop'
@@ -22,11 +22,18 @@ $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
     default { throw "install: unsupported processor $($env:PROCESSOR_ARCHITECTURE)" }
 }
 
-if ($env:MS_RELEASE_URL) { $base = $env:MS_RELEASE_URL }
-elseif ($version -eq 'latest') { $base = "https://github.com/$repo/releases/latest/download" }
-else { $base = "https://github.com/$repo/releases/download/v$version" }
+# The archives carry their version in the name, so "latest" is resolved to the newest release's tag.
+if ($version -eq 'latest') {
+    if ($env:MS_RELEASE_URL) { throw 'install: set MS_VERSION when MS_RELEASE_URL is set' }
+    $page = Invoke-WebRequest "https://github.com/$repo/releases/latest" -UseBasicParsing -Method Head
+    $final = if ($page.BaseResponse.ResponseUri) { $page.BaseResponse.ResponseUri.AbsoluteUri } else { $page.BaseResponse.RequestMessage.RequestUri.AbsoluteUri }
+    $version = ($final -split '/')[-1].TrimStart('v')
+}
 
-$name = "manuscript-windows-$arch"
+if ($env:MS_RELEASE_URL) { $base = $env:MS_RELEASE_URL }
+else { $base = "https://github.com/$repo/releases/download/$version" }
+
+$name = "manuscript-$version-windows-$arch"
 $work = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Path $work | Out-Null
 try {

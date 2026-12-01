@@ -6,7 +6,7 @@
 # `manuscript` folder into each parent directory in $env:MS_SKILL_DIRS, separated by `;`
 # (default: .claude\skills and .agents\skills). An existing `manuscript` folder is never
 # overwritten. Settings, all optional:
-#   $env:MS_VERSION      a release such as 2026.11.0 (default: the latest release)
+#   $env:MS_VERSION      a release such as 2026.12.0 (default: the latest release)
 #   $env:MS_SKILL_DIRS   parent directories, separated by ;
 #   $env:MS_RELEASE_URL  a directory URL that holds the archive (default: GitHub releases)
 $ErrorActionPreference = 'Stop'
@@ -18,7 +18,7 @@ $parents = if ($env:MS_SKILL_DIRS) { $env:MS_SKILL_DIRS -split ';' } else { @('.
 
 if ($env:MS_RELEASE_URL) { $base = $env:MS_RELEASE_URL }
 elseif ($version -eq 'latest') { $base = "https://github.com/$repo/releases/latest/download" }
-else { $base = "https://github.com/$repo/releases/download/v$version" }
+else { $base = "https://github.com/$repo/releases/download/$version" }
 
 $name = 'manuscript-skill'
 $work = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
