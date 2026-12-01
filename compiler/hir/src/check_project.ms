@@ -602,6 +602,8 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		cx.local_names.clear()
 		cx.local_types.clear()
 		cx.local_mut.clear()
+		cx.scope_locals.clear()
+		cx.moved_locals.clear()
 		cx.current_ret = cx.hir.funcs[i].ret_type
 		cx.current_purity = if cx.hir.funcs[i].is_extern {
 			PURITY_EFFECTFUL

@@ -396,3 +396,26 @@ test "checks first-class closures, captures, and indirect calls" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "checks RAII resource close, string runtime methods, and numeric casts" {
+	src := """
+		type Handle {
+			id Int
+		}
+		fn var Handle.close() Void {
+			x := self.id
+			_ = x
+		}
+		fn main() Int {
+			h := Handle(1)
+			s := " hi ".trim_start().trim_end().upper()
+			cs := s.chars()
+			sv := s.scalar_values()
+			a := (-5).abs() + (-3).sign() + 2.compare(5)
+			f := a.to_float().abs()
+			return cs.length() + sv.length() + f.truncate_to_int()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
