@@ -63,6 +63,11 @@ ms_library(ms_llvm compiler/llvm
     llvm_inproc.c
   LINK ms_base)
 
+ms_library(ms_llvm_shim compiler/llvm
+  SOURCES
+    llvm_inproc.c llvm_shim.c
+  LINK ms_base)
+
 ms_library(ms_emit compiler/emit
   SOURCES
     emit_leaf.c emit_memory.c emit_scalar.c emit_call.c emit_checked.c emit_record.c emit_term.c emit_narrow.c emit_func.c emit.c
@@ -75,6 +80,11 @@ ms_library(ms_emit_cl compiler/emit_cl
   SOURCES
     cranelift_inproc.c cl_leaf.c cl_mem.c cl_scalar.c cl_checked.c cl_call.c cl_branch.c cl_record.c cl_data.c cl_option.c cl_list.c cl_string.c cl_closure.c cl_iface.c cl_tables.c cl_func.c cl_module.c
   LINK ms_mir ms_base)
+
+ms_library(ms_cranelift_shim compiler/emit_cl
+  SOURCES
+    cranelift_inproc.c cranelift_shim.c
+  LINK ms_base)
 
 # One linker per OS family.
 if(WIN32)
