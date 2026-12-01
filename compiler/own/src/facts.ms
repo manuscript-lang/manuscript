@@ -8,7 +8,9 @@ import (
 	TY_INT8,
 	TY_NULL,
 	TY_UINT64,
-	TY_VOID from "@hir/types.ms",
+	TY_VOID,
+	is_nullable_ty,
+	nullable_inner from "@hir/types.ms",
 	Diagnostic from "@syntax/span.ms",
 )
 
@@ -25,6 +27,7 @@ export fn is_copy_type(ty UInt32) Bool {
 	}
 	if ty == TY_INT or (ty >= TY_INT8 and ty <= TY_UINT64) { return true }
 	if ty == TY_FLOAT32 or ty == TY_FLOAT64 { return true }
+	if is_nullable_ty(ty) { return is_copy_type(nullable_inner(ty)) }
 
 	return false
 }
