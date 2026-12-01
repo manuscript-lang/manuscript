@@ -28,6 +28,7 @@ uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const LowerCapture *captures
   mir_func_init(cx->module, &func, name, params, data->nargs + 1, data->elem);
   func.kind = MFK_CLOSURE;
   func.linkage = ML_INTERNAL;
+  func.ret_borrowed = data->ret_borrowed;
   func.captures = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirTy, (size_t)count + 1);
   for (uint32_t index = 0; index < count; index++) {
     func.captures[index] = captures[index].ty;
@@ -40,6 +41,7 @@ uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const LowerCapture *captures
 static void closure_install(Lower *cx, uint32_t slot, MirFunc built) {
   built.linkage = ML_INTERNAL;
   built.kind = MFK_CLOSURE;
+  built.ret_borrowed = cx->module->funcs.ptr[slot].ret_borrowed;
   mir_func_release(&cx->module->funcs.ptr[slot]);
   cx->module->funcs.ptr[slot] = built;
 }
@@ -265,9 +267,11 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
                 .file = lower_file(cx, lambda.module),
                 .subst = lambda.subst,
                 .ret = reserved.ret,
+                .returns_borrow = reserved.ret_borrowed,
                 .lambda = &lambda};
   mir_b_init(&fn.b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
   fn.b.func.kind = MFK_CLOSURE;
+  fn.b.func.ret_borrowed = reserved.ret_borrowed;
   fn.b.func.captures = reserved.captures;
   fn.b.func.ncaptures = reserved.ncaptures;
   fn.b.func.loc = (MirLoc){fn.file, 0, 0, 0};
@@ -281,6 +285,10 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
   bool resource[LOWER_MAX_ARGS + 1] = {false};
   const MsTy source_ty = ms_ty_subst(&cx->program->types, ms_facts_type(fn.facts, lambda.expr->id), lambda.subst.vars,
                                      lambda.subst.args, lambda.subst.count);
+  const MirTyData *ret_kind = mir_ty_data(cx->module, reserved.ret);
+  const bool iface_view = ret_kind->kind == MK_IFACE ||
+                          (ret_kind->kind == MK_OPT && mir_ty_data(cx->module, ret_kind->elem)->kind == MK_IFACE);
+  fn.returns_view = !reserved.ret_borrowed && ms_ty_result_ref(&cx->program->types, source_ty) && iface_view;
   for (uint32_t at = 1; at < reserved.nparams; at++) {
     if (mir_param_is_var(lambda_data->owned, at - 1)) {
       const MirTy held_ty = fn_type(&fn, ms_ty_params(&cx->program->types, source_ty)[at - 1].ty);
@@ -367,6 +375,8 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
   MirFunc *slot = &cx->module->funcs.ptr[lambda.func];
   built.linkage = ML_INTERNAL;
   built.kind = MFK_CLOSURE;
+  built.ret_borrowed = reserved.ret_borrowed;
+  built.ret_view = fn.returns_view;
   built.captures = reserved.captures;
   built.ncaptures = reserved.ncaptures;
   built.scoped = reserved.scoped;
@@ -400,10 +410,12 @@ uint32_t lower_forwarding_closure(Lower *cx, MirTy fn_ty, uint32_t callee) {
   const MirFunc reserved = cx->module->funcs.ptr[slot];
   MirBuilder b;
   mir_b_init(&b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
+  b.func.ret_borrowed = reserved.ret_borrowed;
   MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
   mir_b_params(&b, values, reserved.nparams);
   MirValue result = mir_b_call(&b, callee, values + 1, reserved.nparams - 1);
-  if (result != MIR_NONE && cx->module->funcs.ptr[callee].ret_borrowed && mir_needs_drop(cx->module, reserved.ret)) {
+  if (result != MIR_NONE && cx->module->funcs.ptr[callee].ret_borrowed && !reserved.ret_borrowed &&
+      mir_needs_drop(cx->module, reserved.ret)) {
     if (!lower_hidden_copies_allowed()) {
       (void)lower_fail(cx, "a function value returns what its function borrows: the result type must say so, or the function must return an owner");
       return MIR_NONE;
@@ -429,9 +441,11 @@ static uint32_t lower_defaulting_closure(Lower *cx, MirTy fn_ty, uint32_t callee
                 .facts = &cx->program->modules.ptr[symbol->module].facts,
                 .module_index = symbol->module,
                 .file = lower_file(cx, symbol->module),
-                .ret = reserved.ret};
+                .ret = reserved.ret,
+                .returns_borrow = reserved.ret_borrowed};
   mir_b_init(&fn.b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
   fn.b.func.kind = MFK_CLOSURE;
+  fn.b.func.ret_borrowed = reserved.ret_borrowed;
   fn.b.func.loc = (MirLoc){fn.file, 0, 0, 0};
   (void)fn_scope_begin(&fn);
   MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
@@ -452,7 +466,8 @@ static uint32_t lower_defaulting_closure(Lower *cx, MirTy fn_ty, uint32_t callee
     }
   }
   MirValue result = mir_b_call(&fn.b, callee, args, reserved.nparams - 1);
-  if (result != MIR_NONE && cx->module->funcs.ptr[callee].ret_borrowed && mir_needs_drop(cx->module, reserved.ret)) {
+  if (result != MIR_NONE && cx->module->funcs.ptr[callee].ret_borrowed && !reserved.ret_borrowed &&
+      mir_needs_drop(cx->module, reserved.ret)) {
     result = fn_implicit_clone(&fn, result, false); /* the closure's result is its caller's to own */
   }
   fn_scope_unwind(&fn, 0);
@@ -698,7 +713,7 @@ static MirValue bound_native_method(LowerFn *fn, const MsExpr *expr, MirTy fn_ty
     return MIR_NONE;
   }
   if (reserved.ret != MIR_VOID && result != MIR_NONE && !fn_owns_result(&body, result)) {
-    if (mir_needs_drop(cx->module, reserved.ret)) { /* a plain value is its own copy */
+    if (!reserved.ret_borrowed && mir_needs_drop(cx->module, reserved.ret)) { /* a plain value is its own copy */
       result = fn_relay_clone(&body, result); /* a function value answers an owned result: a view the native gives is copied for it */
     }
   } else if (reserved.ret != MIR_VOID && result != MIR_NONE) {
@@ -754,7 +769,11 @@ static MirValue bound_operation(LowerFn *fn, const MsExpr *expr, const MsRef *re
     args[at] = values[at];
   }
   const MirImm method = {.tag = MI_METHOD, .a = view->id, .b = fn_operation_index(fn, expr, ref->index)};
-  const MirValue result = mir_b_emit(&b, MOP_CallMethod, args, reserved.nparams, method, reserved.ret);
+  MirValue result = mir_b_emit(&b, MOP_CallMethod, args, reserved.nparams, method, reserved.ret);
+  if (result != MIR_NONE && cx->module->ifaces.ptr[view->id].methods[method.b].ret_borrowed && !reserved.ret_borrowed &&
+      mir_needs_drop(cx->module, reserved.ret)) {
+    result = mir_b_emit(&b, MOP_Clone, &result, 1, (MirImm){0}, reserved.ret);
+  }
   mir_b_ret(&b, reserved.ret == MIR_VOID ? MIR_NONE : result);
   MirFunc built;
   if (!mir_b_into_func(&b, &built)) {
@@ -804,7 +823,21 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   const MsTy *type_args = NULL;
   uint32_t ntype_args = 0;
   if (target.variables != NULL) {
-    if (target.nvariables > 16 || !ms_check_unify(&cx->program->types, target.ty, call.callee_ty, target.variables,
+    MsTy pattern = target.ty;
+    if (ms_ty_kind(&cx->program->types, pattern) == MS_TY_FUNCTION &&
+        ms_ty_result_ref(&cx->program->types, pattern) &&
+        !ms_ty_result_ref(&cx->program->types, call.callee_ty)) {
+      const MsTyRow *row = ms_ty_row(&cx->program->types, pattern);
+      MsTyParamList params = {0};
+      for (uint32_t at = 0; at < row->param_count; at++) {
+        ms_ty_param_list_push(&params, ms_ty_params(&cx->program->types, pattern)[at]);
+      }
+      const MsTyDesc desc = {.name = row->name, .id = row->id, .kind = MS_TY_FUNCTION, .params = params.ptr,
+                             .param_count = row->param_count, .result = row->result, .result_ref = false};
+      pattern = ms_ty_intern(&cx->program->types, &desc);
+      ms_ty_param_list_free(&params);
+    }
+    if (target.nvariables > 16 || !ms_check_unify(&cx->program->types, pattern, call.callee_ty, target.variables,
                                                   target.nvariables, bound)) {
       (void)fn_fail(fn, "a method's type arguments could not be found from its use as a value");
       return MIR_NONE;
@@ -849,6 +882,7 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   const MirFunc reserved = cx->module->funcs.ptr[slot];
   MirBuilder b;
   mir_b_init(&b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
+  b.func.ret_borrowed = reserved.ret_borrowed;
   MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 2);
   mir_b_params(&b, values, reserved.nparams);
   MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
@@ -861,7 +895,8 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
     args[at] = values[at];
   }
   MirValue result = mir_b_call(&b, callee, args, reserved.nparams);
-  if (result != MIR_NONE && cx->module->funcs.ptr[callee].ret_borrowed && mir_needs_drop(cx->module, reserved.ret)) {
+  if (result != MIR_NONE && cx->module->funcs.ptr[callee].ret_borrowed && !reserved.ret_borrowed &&
+      mir_needs_drop(cx->module, reserved.ret)) {
     result = mir_b_emit(&b, MOP_Clone, &result, 1, (MirImm){0}, reserved.ret); /* the closure's result is its caller's to own */
   }
   mir_b_ret(&b, reserved.ret == MIR_VOID ? MIR_NONE : result);

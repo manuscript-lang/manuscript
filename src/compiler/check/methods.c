@@ -655,7 +655,7 @@ bool ms_check_unify(const MsTyTable *types, MsTy pattern, MsTy actual, const MsT
   const MsTyRow *want = ms_ty_row(types, pattern);
   const MsTyRow *have = ms_ty_row(types, actual);
   if (want->id != have->id || want->kind != have->kind || want->arg_count != have->arg_count ||
-      want->param_count != have->param_count) {
+      want->param_count != have->param_count || want->result_ref != have->result_ref) {
     return false;
   }
   for (uint32_t index = 0; index < want->arg_count; index++) {

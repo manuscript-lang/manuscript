@@ -294,7 +294,7 @@ static bool ic_specialized_thunk(MirModule *m, uint32_t thunk, uint32_t g, MirFu
       /* A `closure.cap` reads the environment through the function's own capture layout,
        * which the thunk does not have: code that captures is called, not inlined. */
       if (mir_inst_count(code) <= OPT_INLINE_BASE_THRESHOLD && code->ncaptures == 0) {
-        (void)opt_inline_at(m, t, bi, ii, code, mir_needs_drop(m, code->ret));
+        (void)opt_inline_at(m, t, bi, ii, code, mir_needs_drop(m, code->ret) && !code->ret_borrowed);
       }
       return true;
     }

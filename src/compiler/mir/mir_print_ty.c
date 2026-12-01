@@ -54,7 +54,7 @@ static void print_fn(const MirModule *module, const MirTyData *data, MsStrBuild 
     put_text(out, mir_owns(data->owned, index) ? "move " : "");
     mir_print_ty(module, data->args[index], out);
   }
-  put_text(out, ") -> ");
+  put_text(out, data->ret_borrowed ? ") -> &" : ") -> ");
   mir_print_ty(module, data->elem, out);
 }
 

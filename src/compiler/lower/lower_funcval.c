@@ -207,7 +207,8 @@ MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_che
   if (from_ty == to_ty) {
     return value;
   }
-  if (from->kind != MK_FN || to->kind != MK_FN || from->nargs != to->nargs || from->elem != to->elem) {
+  if (from->kind != MK_FN || to->kind != MK_FN || from->nargs != to->nargs || from->elem != to->elem ||
+      from->ret_borrowed != to->ret_borrowed) {
     (void)fn_fail(fn, "a function value of another shape cannot be adapted");
     return MIR_NONE;
   }
@@ -215,8 +216,10 @@ MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_che
   const LowerCapture capture = {.kind = MS_REF_LOCAL, .ty = from_ty};
   const uint32_t slot = lower_closure_func(cx, to_ty, &capture, 1);
   const MirFunc reserved = cx->module->funcs.ptr[slot];
-  LowerFn inner = {.cx = cx, .facts = fn->facts, .module_index = fn->module_index, .file = fn->file, .ret = reserved.ret};
+  LowerFn inner = {.cx = cx, .facts = fn->facts, .module_index = fn->module_index, .file = fn->file,
+                   .ret = reserved.ret, .returns_borrow = reserved.ret_borrowed};
   mir_b_init(&inner.b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
+  inner.b.func.ret_borrowed = reserved.ret_borrowed;
   inner.b.func.loc = (MirLoc){inner.file, 0, 0, 0};
   (void)fn_scope_begin(&inner);
   fn_init_closing(&inner);
@@ -244,6 +247,7 @@ MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_che
   }
   built.linkage = ML_INTERNAL;
   built.kind = MFK_CLOSURE;
+  built.ret_borrowed = reserved.ret_borrowed;
   built.captures = reserved.captures;
   built.ncaptures = reserved.ncaptures;
   mir_func_release(&cx->module->funcs.ptr[slot]);

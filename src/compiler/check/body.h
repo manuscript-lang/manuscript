@@ -149,6 +149,7 @@ bool body_find_case(Body *body, MsName name, MsTy expected, const MsPos *at, MsT
 /* The reference a use of `symbol` records. */
 /* The reference a found method or operation gives its call: a native when the compiler or runtime provides it. */
 MsRef body_method_ref(const MsMethodMatch *match, MsTy receiver);
+MsTy body_bound_method_type(Body *body, const MsMethodMatch *match, MsTy receiver);
 /* The type of a function named as a value: its omittable parameters stay omittable. */
 const MsParams *body_function_names(Body *body, const MsExpr *value, MsTy ty);
 const MsParams *body_function_params(Body *body, const MsExpr *value, MsTy ty, uint32_t *module);

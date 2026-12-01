@@ -117,11 +117,14 @@ static uint32_t result_parts(const Borrows *pass, const MsCall *fact) {
 /* A call whose result is not declared `move` borrows from its first argument that has an origin. */
 static bool origin_of_call(Borrows *pass, const MsExpr *call, Source *out) {
   const MsCall *fact = ms_facts_call(pass->facts, call->id);
-  if (fact == NULL || !is_value_ref(fact->callee.kind) || !ms_class_owns_memory(pass->facts, pass->classes, call)) {
+  const MsTyTable *types = &pass->program->types;
+  const bool fn_value = fact != NULL && !is_value_ref(fact->callee.kind) && fact->callee_ty != MS_TY_NONE &&
+                        ms_ty_kind(types, fact->callee_ty) == MS_TY_FUNCTION && ms_ty_result_ref(types, fact->callee_ty);
+  if (fact == NULL || (!is_value_ref(fact->callee.kind) && !fn_value) || !ms_class_owns_memory(pass->facts, pass->classes, call)) {
     return false;
   }
   const MsExpr *callee = call->u.call.callee;
-  const bool receiver = callee->kind == MS_E_MEMBER && fact->callee.kind != MS_REF_FUNCTION && fact->callee.kind != MS_REF_TYPE;
+  const bool receiver = callee->kind == MS_E_MEMBER && fact->callee.kind != MS_REF_FUNCTION && fact->callee.kind != MS_REF_TYPE && !fn_value;
   if (receiver && takes_payload(pass, call) && callee->u.member.left->kind != MS_E_CALL) {
     return false;
   }
@@ -264,9 +267,14 @@ static void note_kept_captures(Borrows *pass, const MsStmt *stmt) {
 
 static void note_keep(Borrows *pass, const MsExpr *kept);
 
-/* Whether `value` is a call whose declaration writes its result as `&T` or `&T!`. */
+/* Whether `value` is a call whose declaration or function type writes its result as `&T` or `&T!`. */
 static bool declares_view(const Borrows *pass, const MsExpr *value) {
   const MsCall *called = value != NULL && value->kind == MS_E_CALL ? ms_facts_call(pass->facts, value->id) : NULL;
+  if (called != NULL && called->callee_ty != MS_TY_NONE &&
+      ms_ty_kind(&pass->program->types, called->callee_ty) == MS_TY_FUNCTION &&
+      ms_ty_result_ref(&pass->program->types, called->callee_ty)) {
+    return true;
+  }
   const MsFunc *declared = called != NULL ? ms_own_find_func(pass->program, &called->callee) : NULL;
   const MsSpan result_name = declared != NULL && declared->result != NULL ? ms_names_span(pass->program->names, declared->result->name) : ms_span_of_text("");
   return declared != NULL && declared->result != NULL &&
@@ -663,7 +671,10 @@ static void note_return(Borrows *pass, const MsStmt *stmt) {
     /* A closure's value is stored by whoever calls it (`map` builds a list of them), so a borrowed text it answers from
      * its own parameter or a capture would outlive the owner: it returns `.clone()` unless it writes a `&` result. */
     MsName local = 0;
-    const bool written_ref = pass->outer != NULL && pass->outer->u.lambda.result != NULL && pass->outer->u.lambda.result->is_ref;
+    const bool written_ref =
+        pass->outer != NULL &&
+        ((pass->outer->u.lambda.result != NULL && pass->outer->u.lambda.result->is_ref) ||
+         ms_ty_result_ref(&pass->program->types, ms_facts_type(pass->facts, pass->outer->id)));
     if (!written_ref && returned_view(pass, stmt->u.expr, &local)) {
       keep_list_push(&pass->keeps, (Keep){.kept = stmt->u.expr, .returned = true});
     }

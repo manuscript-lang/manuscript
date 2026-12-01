@@ -252,6 +252,11 @@ static bool call_borrows(const PlaceReturns *counts, const MsExpr *value) {
   if (call != NULL && call->callee.kind == MS_REF_NATIVE) {
     return ms_own_declared_ref_result(counts->cx->program, &call->callee) || native_returns_element(counts, call, value); /* a declared `&T` views its arguments */
   }
+  if (call != NULL && call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD &&
+      call->callee_ty != MS_TY_NONE && ms_ty_kind(&counts->cx->program->types, call->callee_ty) == MS_TY_FUNCTION &&
+      ms_ty_result_ref(&counts->cx->program->types, call->callee_ty)) {
+    return !built_source(counts, call, value);
+  }
   if (call == NULL || counts->depth >= 4 || (call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD)) {
     return false;
   }

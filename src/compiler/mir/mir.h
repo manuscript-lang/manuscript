@@ -60,6 +60,7 @@ typedef enum MirObjClass { MIR_OBJ_HANDLE = 0, MIR_OBJ_COLLECTION, MIR_OBJ_VALUE
 typedef struct MirTyData {
   uint8_t kind;      /* a MirTyKind */
   uint8_t obj_class; /* MK_OBJ: a MirObjClass */
+  bool ret_borrowed; /* MK_FN: the function returns a `&` view rather than an owned value */
   uint32_t id;       /* MK_TYPE, MK_ALT, MK_IFACE */
   MirTy elem;        /* MK_LIST, MK_OPT; the result of MK_FN */
   MsName name;       /* MK_OBJ: the runtime's name */
@@ -515,7 +516,7 @@ MirTy mir_ty_type(MirModule *module, uint32_t id);
 MirTy mir_ty_alt(MirModule *module, uint32_t id);
 MirTy mir_ty_iface(MirModule *module, uint32_t id);
 MirTy mir_ty_obj(MirModule *module, MsName name, const MirTy *args, uint32_t nargs);
-MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy ret, uint64_t owned);
+MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy ret, uint64_t owned, bool ret_borrowed);
 
 static inline const MirTyData *mir_ty_data(const MirModule *module, MirTy type) {
   return module->types.kinds.ptr[type];

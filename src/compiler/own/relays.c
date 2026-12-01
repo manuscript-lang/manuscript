@@ -218,7 +218,8 @@ static void check_function_value(Relays *pass, const MsExpr *name, const MsExpr 
   }
   const MsTy ty = ms_facts_type(pass->facts, value->id);
   const MsTyTable *types = &pass->program->types;
-  if (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION || !owns_memory(pass, ms_ty_result(types, ty))) {
+  if (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION || ms_ty_result_ref(types, ty) ||
+      !owns_memory(pass, ms_ty_result(types, ty))) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();

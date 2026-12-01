@@ -21,10 +21,10 @@ void body_target_free(Target *target) {
 }
 
 /* A function type with these parameters returning `result`. */
-MsTy body_call_function_type(Body *body, const MsTyParamList *params, MsTy result) {
+MsTy body_call_function_type(Body *body, const MsTyParamList *params, MsTy result, bool result_ref) {
   const MsName fn = ms_names_intern(body->program->names, ms_span_of_text("fn"));
   const MsTyDesc desc = {.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = params->ptr,
-                         .param_count = (uint32_t)params->len, .result = result};
+                         .param_count = (uint32_t)params->len, .result = result, .result_ref = result_ref};
   return ms_ty_intern(&body->program->types, &desc);
 }
 
@@ -38,7 +38,7 @@ static void copy_vars(Target *target, const MsTy *vars, size_t count) {
 static void constructor_target(Body *body, Target *target, MsTy owner, const MsTyParamList *fields) {
   target->constructor = true;
   target->nominal = owner;
-  target->sig = body_call_function_type(body, fields, owner);
+  target->sig = body_call_function_type(body, fields, owner, false);
   const MsDef *def = body_def(body, owner);
   if (def != NULL) {
     copy_vars(target, def->variables.ptr, def->variables.len);
@@ -122,10 +122,12 @@ static const MsParams *lifted_params(Body *body, const MsExpr *value, MsTy ty, u
     if (receiver != MS_TY_NONE) {
       ms_check_find_method(body->program, receiver, value->u.member.name, &found);
     }
-    if (found.len == 1 && (ty == MS_TY_NONE || found.ptr[0].ty == ty) && found.ptr[0].entry != NULL) {
+    const MsTy bound_ty = found.len == 1 ? body_bound_method_type(body, &found.ptr[0], receiver) : MS_TY_NONE;
+    if (found.len == 1 && (ty == MS_TY_NONE || bound_ty == ty) && found.ptr[0].entry != NULL) {
       ast = &found.ptr[0].entry->source->func.params;
       *module = found.ptr[0].entry->module;
-    }    if (found.len == 1 && (ty == MS_TY_NONE || found.ptr[0].ty == ty) && found.ptr[0].entry == NULL && found.ptr[0].operation != NULL &&
+    }
+    if (found.len == 1 && (ty == MS_TY_NONE || bound_ty == ty) && found.ptr[0].entry == NULL && found.ptr[0].operation != NULL &&
         !found.ptr[0].native) {
       /* An interface operation as a value keeps the interface's defaults. */
       const MsMethod *declared = ms_check_operation_declaration(body->program, found.ptr[0].contract, found.ptr[0].operation);
@@ -175,8 +177,8 @@ const MsParams *body_function_names(Body *body, const MsExpr *value, MsTy ty) {
   if (receiver != MS_TY_NONE) {
     ms_check_find_method(body->program, receiver, value->u.member.name, &found);
   }
-  if (found.len == 1 && (ty == MS_TY_NONE || found.ptr[0].ty == ty) && found.ptr[0].entry == NULL &&
-      found.ptr[0].operation != NULL) {
+  if (found.len == 1 && (ty == MS_TY_NONE || body_bound_method_type(body, &found.ptr[0], receiver) == ty) &&
+      found.ptr[0].entry == NULL && found.ptr[0].operation != NULL) {
     const MsMethod *declared = ms_check_operation_declaration(body->program, found.ptr[0].contract, found.ptr[0].operation);
     names = declared == NULL ? NULL : &declared->func.params;
   }
@@ -218,7 +220,7 @@ MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty) {
     }
     ms_ty_param_list_push(&params, param);
   }
-  const MsTy result = lifted ? body_call_function_type(body, &params, ms_ty_result(types, ty)) : ty;
+  const MsTy result = lifted ? body_call_function_type(body, &params, ms_ty_result(types, ty), ms_ty_result_ref(types, ty)) : ty;
   ms_ty_param_list_free(&params);
   return result;
 }

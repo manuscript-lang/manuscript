@@ -70,7 +70,8 @@ enum {
   MS_PARAM_VAR = 1,        /* the callee changes the caller's variable in place */
   MS_PARAM_MOVE = 2,       /* the callee takes ownership of the argument */
   MS_PARAM_POSITIONAL = 4, /* a written function type's parameter, passed without a label */
-  MS_PARAM_LIFTED = 8      /* an omittable parameter a function value passes as an optional */
+  MS_PARAM_LIFTED = 8,     /* an omittable parameter a function value passes as an optional */
+  MS_PARAM_HOLD = 16       /* the result keeps borrowing this argument */
 };
 
 /* A parameter, a field or a case payload slot. */
@@ -95,17 +96,19 @@ typedef struct MsTyDesc {
   uint32_t arg_count;
   const MsTyParam *params;
   uint32_t param_count;
-  MsTy result; /* function result; MS_TY_NONE while unknown */
+  MsTy result;     /* function result; MS_TY_NONE while unknown */
+  bool result_ref; /* function result is written `&T`: borrows from a `hold` parameter */
 } MsTyDesc;
 
 /* One interned type. */
 typedef struct MsTyRow {
   MsName name;
   MsName id;
-  uint8_t kind;    /* MsTyKind */
-  uint8_t builtin; /* MsBuiltin */
-  bool open;       /* mentions a type variable: itself, or through arguments, parameters or result */
+  uint8_t kind;     /* MsTyKind */
+  uint8_t builtin;  /* MsBuiltin */
+  bool open;        /* mentions a type variable: itself, or through arguments, parameters or result */
   bool has_invalid; /* is, or mentions, an invalid type */
+  bool result_ref;  /* MS_TY_FUNCTION: result is `&T` */
   uint32_t def;
   uint32_t args_at;
   uint32_t arg_count;
@@ -191,6 +194,10 @@ static inline const MsTyParam *ms_ty_params(const MsTyTable *table, MsTy ty) {
 
 static inline MsTy ms_ty_result(const MsTyTable *table, MsTy ty) {
   return ms_ty_row(table, ty)->result;
+}
+
+static inline bool ms_ty_result_ref(const MsTyTable *table, MsTy ty) {
+  return ms_ty_row(table, ty)->result_ref;
 }
 
 /* The variable record of a type variable; NULL for any other type. */

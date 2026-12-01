@@ -17,4 +17,4 @@ fn named(s String) String {
 fn wrapped(s String) String {
 	return apply(text => identity(text).clone(), s)
 }
-// expect-error: MS3000 14:18 `identity` returns a borrow of its arguments, so as a function value its result would be a hidden copy; wrap it in a closure that returns `.clone()` of the call
+// expect-error: MS3001 14:18 expected fn(String) String, found fn(hold String) &String (in argument 'f' of apply)

@@ -238,12 +238,16 @@ static Reach classify_call(Pass *pass, const MsExpr *call) {
       return OWNED; /* a case of a user enum stores its payload: new storage */
     }
   }
+  const MsTyTable *types = &pass->program->types;
+  const bool fn_value = kind != MS_REF_CASE && kind != MS_REF_FUNCTION && kind != MS_REF_METHOD && kind != MS_REF_NATIVE &&
+                        kind != MS_REF_TYPE && kind != MS_REF_OPERATION && fact->callee_ty != MS_TY_NONE &&
+                        ms_ty_kind(types, fact->callee_ty) == MS_TY_FUNCTION && ms_ty_result_ref(types, fact->callee_ty);
   if (kind != MS_REF_CASE && kind != MS_REF_FUNCTION && kind != MS_REF_METHOD && kind != MS_REF_NATIVE && kind != MS_REF_TYPE &&
-      kind != MS_REF_OPERATION) {
+      kind != MS_REF_OPERATION && !fn_value) {
     return OWNED;
   }
   const MsExpr *callee = call->u.call.callee;
-  const bool receiver = callee->kind == MS_E_MEMBER && kind != MS_REF_FUNCTION && kind != MS_REF_CASE;
+  const bool receiver = callee->kind == MS_E_MEMBER && kind != MS_REF_FUNCTION && kind != MS_REF_CASE && !fn_value;
   Reach out = NEUTRAL;
   uint32_t position = 0;
   if (receiver) {
@@ -573,9 +577,8 @@ static bool report_mixed(Pass *pass, uint32_t module, MsNode node, MsParams para
   return true;
 }
 
-/* A closure's result is a new value: its function type has no `hold` or `&`, so it may return a part of a parameter
- * only when the parameter is handed over (`move`). Returning `p.name` from `p => p.name` would copy without a
- * `.clone()`. */
+/* A closure returns a new value unless its function type writes `&`; when it writes `&`, it may return a part of a
+ * `hold` parameter (and always of a `move` parameter). Captures are never held by a call's result. */
 static void report_lambda(void *ctx, const MsExpr *expr) {
   Pass *pass = ctx;
   const MsTyTable *types = &pass->program->types;
@@ -583,6 +586,7 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   if (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION) {
     return;
   }
+  const bool returns_ref = ms_ty_result_ref(types, ty);
   const MsParams params = expr->u.lambda.params;
   const MsExpr *outer = pass->lambda;
   const MsBindingList outer_captures = pass->captures;
@@ -606,7 +610,9 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   pass->captures = outer_captures;
   uint64_t handed = function_positions(pass, params);
   for (uint32_t index = 0; index < params.len && index < ms_ty_param_count(types, ty) && index < 63; index++) {
-    handed |= (ms_ty_params(types, ty)[index].flags & MS_PARAM_MOVE) != 0 ? UINT64_C(1) << index : 0;
+    const uint8_t flags = ms_ty_params(types, ty)[index].flags;
+    handed |= (flags & MS_PARAM_MOVE) != 0 ? UINT64_C(1) << index : 0;
+    handed |= returns_ref && (flags & MS_PARAM_HOLD) != 0 ? UINT64_C(1) << index : 0;
   }
   used &= ~handed & ~MS_RESULT_BORROWED;
   if ((used & CAPTURED) != 0) {
@@ -623,7 +629,8 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
     MsStrBuild text = ms_strbuild_new();
     ms_strbuild_append_text(&text, "the closure's result is a part of `");
     ms_strbuild_append(&text, ms_names_span(pass->program->names, params.ptr[index]->name));
-    ms_strbuild_append_text(&text, "`, but a closure returns a new value; return a `.clone()` of the part");
+    ms_strbuild_append_text(&text, returns_ref ? "`, which is not marked `hold`; mark the parameter `hold` or return a `.clone()` of the part"
+                                               : "`, but a closure returns a new value; return a `.clone()` of the part");
     ms_check_report(pass->program, pass->self_module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
     return;
   }
@@ -855,7 +862,13 @@ bool ms_own_call_borrows(const MsCheckProgram *program, const MsCall *call, uint
     return operation != NULL && declared_borrow(program, call, &operation->func, position, &written) && written;
   }
   if (kind != MS_REF_FUNCTION && kind != MS_REF_METHOD && kind != MS_REF_NATIVE) {
-    return kind == MS_REF_CASE || (kind == MS_REF_TYPE && (ms_own_look_field(program, call, position) || ms_own_look_carrier(program, call, position)));
+    if (kind == MS_REF_CASE || (kind == MS_REF_TYPE && (ms_own_look_field(program, call, position) || ms_own_look_carrier(program, call, position)))) {
+      return true;
+    }
+    const MsTyTable *types = &program->types;
+    return call->callee_ty != MS_TY_NONE && ms_ty_kind(types, call->callee_ty) == MS_TY_FUNCTION &&
+           ms_ty_result_ref(types, call->callee_ty) && position < ms_ty_param_count(types, call->callee_ty) &&
+           (ms_ty_params(types, call->callee_ty)[position].flags & MS_PARAM_HOLD) != 0;
   }
   const MsFunc *declared = ms_own_find_func(program, &call->callee);
   if (declared == NULL) {
