@@ -14,6 +14,9 @@ export HK_LOCAL_DEF UInt8 := 3  // a=local_id, b=init_expr
 export HK_LOCAL_SET UInt8 := 4  // a=local_id, b=rhs_expr
 export HK_WHILE UInt8 := 5  // a=cond_expr, b=body_block
 export HK_EXPR_STMT UInt8 := 6  // a=expr, b=0
+export HK_BREAK UInt8 := 7  // a=0, b=0
+export HK_CONTINUE UInt8 := 8  // a=0, b=0
+export HK_FOR_RANGE UInt8 := 9  // a=var_local_id, b=extra_idx -> [start_expr, end_expr, body_block]
 export HK_INT_LIT UInt8 := 20  // a=ints_idx, b=0
 export HK_BOOL_LIT UInt8 := 21  // a=0|1, b=0
 export HK_STR_LIT UInt8 := 22  // a=str_id, b=0
@@ -51,7 +54,7 @@ export type ModuleSummary {
 export type HirFunc {
 	id UInt32
 	name String
-	exported Bool
+	exported, is_extern Bool
 	purity UInt8
 	param_names List[String]
 	param_types List[UInt32]

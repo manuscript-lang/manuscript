@@ -6,6 +6,8 @@ export fn verify_mir(module MirModule) List[String] {
 	fn_count := module.funcs.length()
 
 	for f in module.funcs {
+		if f.is_extern { continue }
+
 		blk_count := f.blocks.length()
 
 		if blk_count == 0 {

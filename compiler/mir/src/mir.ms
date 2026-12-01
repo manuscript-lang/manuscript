@@ -44,7 +44,7 @@ export type MirBlock {
 
 export type MirFunc {
 	name String
-	exported Bool
+	exported, is_extern Bool
 	param_count UInt32
 	local_types List[UInt32]
 	ret_type UInt32
@@ -72,20 +72,21 @@ export fn mir_func_new(
 	ret_type UInt32,
 ) MirFunc {
 	var f = MirFunc(
-		name,
-		exported,
-		param_count,
-		local_types,
-		ret_type,
-		[],
-		[],
-		[],
-		[],
-		[],
-		[],
-		[],
-		[],
-		[],
+		name: name,
+		exported: exported,
+		is_extern: false,
+		param_count: param_count,
+		local_types: local_types,
+		ret_type: ret_type,
+		ops: [],
+		tys: [],
+		a: [],
+		b: [],
+		extra: [],
+		spans: [],
+		ints: [],
+		strings: [],
+		blocks: [],
 	)
 
 	// Reserve index 0 as MIR_NONE.
@@ -95,6 +96,12 @@ export fn mir_func_new(
 	f.b.append(0)
 	f.spans.append(span_none())
 	return f
+}
+
+fn var MirFunc.add_local(ty UInt32) UInt32 {
+	id := self.local_types.length().to_uint32() or 0
+	self.local_types.append(ty)
+	return id
 }
 
 fn var MirFunc.new_block() UInt32 {

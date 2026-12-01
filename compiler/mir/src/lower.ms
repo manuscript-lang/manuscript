@@ -35,6 +35,7 @@ import (
 	HK_AND,
 	HK_BLOCK,
 	HK_BOOL_LIT,
+	HK_BREAK,
 	HK_CALL,
 	HK_CMP_EQ,
 	HK_CMP_GE,
@@ -42,8 +43,10 @@ import (
 	HK_CMP_LE,
 	HK_CMP_LT,
 	HK_CMP_NE,
+	HK_CONTINUE,
 	HK_DIV_CHECKED,
 	HK_EXPR_STMT,
+	HK_FOR_RANGE,
 	HK_IF,
 	HK_INT_LIT,
 	HK_LOCAL_DEF,
@@ -60,13 +63,15 @@ import (
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
-	TY_STRING, TY_VOID from "@hir/types.ms",
+	TY_BOOL, TY_INT, TY_STRING, TY_VOID from "@hir/types.ms",
 	span_none from "@syntax/span.ms",
 )
 
 type LowerFn {
 	func MirFunc
 	cur UInt32
+	loop_continues List[UInt32]
+	loop_exits List[UInt32]
 }
 
 fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
@@ -108,6 +113,24 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		return
 	}
 
+	if tag == HK_BREAK {
+		if not self.loop_exits.is_empty() {
+			target := self.loop_exits[self.loop_exits.length() - 1]
+			self.func.terminate(self.cur, MOP_JMP, target, 0, span)
+		}
+
+		return
+	}
+
+	if tag == HK_CONTINUE {
+		if not self.loop_continues.is_empty() {
+			target := self.loop_continues[self.loop_continues.length() - 1]
+			self.func.terminate(self.cur, MOP_JMP, target, 0, span)
+		}
+
+		return
+	}
+
 	if tag == HK_WHILE {
 		head := self.func.new_block()
 		body := self.func.new_block()
@@ -120,10 +143,91 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		_e := self.func.push_extra(exit)
 		self.func.terminate(self.cur, MOP_BRIF, cond, ex, span.clone())
 		self.cur = body
+		self.loop_continues.append(head)
+		self.loop_exits.append(exit)
 		self.lower_stmt(hir, hir.rhs(node))
+		void self.loop_continues.pop()
+		void self.loop_exits.pop()
 		if not self.func.is_terminated(self.cur) {
 			self.func.terminate(self.cur, MOP_JMP, head, 0, span)
 		}
+		self.cur = exit
+		return
+	}
+
+	if tag == HK_FOR_RANGE {
+		vid := hir.lhs(node)
+		ex := hir.rhs(node).to_int()
+		start_val := self.lower_expr(hir, hir.extra[ex])
+		end_val := self.lower_expr(hir, hir.extra[ex + 1])
+		end_loc := self.func.add_local(TY_INT)
+		_s0 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			vid,
+			start_val,
+			span.clone(),
+		)
+		_s1 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			end_loc,
+			end_val,
+			span.clone(),
+		)
+		head := self.func.new_block()
+		body := self.func.new_block()
+		step := self.func.new_block()
+		exit := self.func.new_block()
+		self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
+		self.cur = head
+
+		cur_i := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, vid, 0, span.clone())
+		cur_e := self.func.emit(
+			self.cur,
+			MOP_LOCAL_LOAD,
+			TY_INT,
+			end_loc,
+			0,
+			span.clone(),
+		)
+		cond := self.func.emit(
+			self.cur,
+			MOP_CMP_LT,
+			TY_BOOL,
+			cur_i,
+			cur_e,
+			span.clone(),
+		)
+		bex := self.func.push_extra(body)
+		_b2 := self.func.push_extra(exit)
+		self.func.terminate(self.cur, MOP_BRIF, cond, bex, span.clone())
+		self.cur = body
+		self.loop_continues.append(step)
+		self.loop_exits.append(exit)
+		self.lower_stmt(hir, hir.extra[ex + 2])
+		void self.loop_continues.pop()
+		void self.loop_exits.pop()
+		if not self.func.is_terminated(self.cur) {
+			self.func.terminate(self.cur, MOP_JMP, step, 0, span.clone())
+		}
+		self.cur = step
+
+		si := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, vid, 0, span.clone())
+		one_idx := self.func.add_int(1)
+		one := self.func.emit(self.cur, MOP_ICONST, TY_INT, one_idx, 0, span.clone())
+		nxt := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, si, one, span.clone())
+		_sn := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			vid,
+			nxt,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, head, 0, span)
 		self.cur = exit
 		return
 	}
@@ -222,18 +326,52 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		then_blk := self.func.new_block()
 		else_blk := self.func.new_block()
 		join_blk := self.func.new_block()
+		has_val := ty != TY_VOID
+		tmp := if has_val {
+			self.func.add_local(ty)
+		} else {
+			0
+		}
 		bex := self.func.push_extra(then_blk)
 		_e := self.func.push_extra(else_blk)
 		self.func.terminate(self.cur, MOP_BRIF, cond, bex, span.clone())
 		self.cur = then_blk
-		self.lower_stmt(hir, then_node)
+
+		if has_val {
+			tv := self.lower_branch_val(hir, then_node)
+			if not self.func.is_terminated(self.cur) {
+				_st := self.func.emit(
+					self.cur,
+					MOP_LOCAL_STORE,
+					TY_VOID,
+					tmp,
+					tv,
+					span.clone(),
+				)
+			}
+		} else {
+			self.lower_stmt(hir, then_node)
+		}
+
 		if not self.func.is_terminated(self.cur) {
 			self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span.clone())
 		}
 		self.cur = else_blk
 
 		if else_node != HIR_NONE {
-			if hir.tag(else_node) == HK_IF {
+			if has_val {
+				ev := self.lower_branch_val(hir, else_node)
+				if not self.func.is_terminated(self.cur) {
+					_se := self.func.emit(
+						self.cur,
+						MOP_LOCAL_STORE,
+						TY_VOID,
+						tmp,
+						ev,
+						span.clone(),
+					)
+				}
+			} else if hir.tag(else_node) == HK_IF {
 				_v := self.lower_expr(hir, else_node)
 			} else {
 				self.lower_stmt(hir, else_node)
@@ -241,9 +379,13 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		}
 
 		if not self.func.is_terminated(self.cur) {
-			self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span)
+			self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span.clone())
 		}
 		self.cur = join_blk
+		if has_val {
+			return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, tmp, 0, span)
+		}
+
 		return MIR_NONE
 	}
 
@@ -251,6 +393,36 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	lhs := self.lower_expr(hir, hir.lhs(node))
 	rhs := self.lower_expr(hir, hir.rhs(node))
 	return self.func.emit(self.cur, map_bin_op(tag), ty, lhs, rhs, span)
+}
+
+fn var LowerFn.lower_branch_val(hir HirModule, node UInt32) UInt32 {
+	if hir.tag(node) == HK_IF {
+		return self.lower_expr(hir, node)
+	}
+	if hir.tag(node) != HK_BLOCK {
+		return self.lower_expr(hir, node)
+	}
+
+	ex := hir.lhs(node).to_int()
+	cnt := hir.rhs(node).to_int()
+
+	for i in 0..(cnt - 1) {
+		if self.func.is_terminated(self.cur) { return MIR_NONE }
+
+		self.lower_stmt(hir, hir.extra[ex + i])
+	}
+
+	if cnt == 0 or self.func.is_terminated(
+		self.cur
+	) { return MIR_NONE }
+
+	last := hir.extra[ex + cnt - 1]
+	if hir.tag(last) == HK_EXPR_STMT {
+		return self.lower_expr(hir, hir.lhs(last))
+	}
+
+	self.lower_stmt(hir, last)
+	return MIR_NONE
 }
 
 fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
@@ -261,8 +433,11 @@ fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
 		f.local_types.clone(),
 		f.ret_type,
 	)
+	mf.is_extern = f.is_extern
+	if f.is_extern { return mf }
+
 	entry := mf.new_block()
-	var lf = LowerFn(mf, entry)
+	var lf = LowerFn(mf, entry, List[UInt32](), List[UInt32]())
 	lf.lower_stmt(hir, f.body)
 	if not lf.func.is_terminated(lf.cur) {
 		lf.func.terminate(lf.cur, MOP_RET, MIR_NONE, 0, span_none())
