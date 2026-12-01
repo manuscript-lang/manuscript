@@ -574,15 +574,12 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_NULLABLE_OR {
-		opt_v := self.lower_expr(hir, hir.lhs(node))
-		is_s := self.func.emit(
-			self.cur,
-			MOP_IS_NOT_NULL,
-			TY_BOOL,
-			opt_v,
-			0,
-			span.clone(),
-		)
+		lhs_h := hir.lhs(node)
+		is_res := hir.ty(lhs_h) >= 40000
+		opt_v := self.lower_expr(hir, lhs_h)
+		chk_op := if is_res { MOP_RES_IS_OK } else { MOP_IS_NOT_NULL }
+		unw_op := if is_res { MOP_RES_UNWRAP_OK } else { MOP_NULLABLE_UNWRAP }
+		is_s := self.func.emit(self.cur, chk_op, TY_BOOL, opt_v, 0, span.clone())
 		res_loc := self.func.add_local(ty)
 		some_blk := self.func.new_block()
 		none_blk := self.func.new_block()
@@ -592,7 +589,7 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		self.func.terminate(self.cur, MOP_BRIF, is_s, bex, span.clone())
 		self.cur = some_blk
 
-		unw := self.func.emit(self.cur, MOP_NULLABLE_UNWRAP, ty, opt_v, 0, span.clone())
+		unw := self.func.emit(self.cur, unw_op, ty, opt_v, 0, span.clone())
 		_s0 := self.func.emit(
 			self.cur,
 			MOP_LOCAL_STORE,
@@ -1566,7 +1563,7 @@ fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
 	)
 	mf.is_extern = f.is_extern
 	mf.param_is_var = f.param_is_var.clone()
-	if f.is_extern { return mf }
+	if f.is_extern or f.body == HIR_NONE { return mf }
 
 	entry := mf.new_block()
 	var lf = LowerFn(mf, entry, List[UInt32](), List[UInt32]())

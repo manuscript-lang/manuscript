@@ -1185,6 +1185,8 @@ export fn emit_llvm_ir(module MirModule) String {
 			continue
 		}
 
+		if f.blocks.is_empty() { continue }
+
 		if f.name == "main" {
 			has_main = true
 			main_ret = f.ret_type
