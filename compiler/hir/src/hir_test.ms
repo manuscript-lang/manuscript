@@ -314,3 +314,26 @@ test "checks List.map/filter, Range.map, nested lvalues, String split/replace/tr
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "monomorphizes generic structs, interfaces, and functions" {
+	src := """
+		interface Boxed[T] {
+			fn get() T
+		}
+		type Wrapper[T] {
+			inner Boxed[T]
+		}
+		fn Wrapper[T].read() T => self.inner.get()
+		type IntVal {
+			n Int = 42
+		}
+		fn IntVal.get() Int => self.n
+		fn id[T](x T) T => x
+		fn main() Int {
+			w := Wrapper[Int](IntVal())
+			return id[Int](w.read())
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}

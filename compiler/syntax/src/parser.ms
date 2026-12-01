@@ -409,14 +409,15 @@ fn var Parser.parse_type_atom() UInt32 {
 	return node
 }
 
-fn var Parser.parse_type_params() Void {
-	if self.peek() != TK_LBRACKET { return }
+fn var Parser.parse_type_params() List[UInt32] {
+	var out = List[UInt32]()
+	if self.peek() != TK_LBRACKET { return out }
 
 	self.pos += 1
 	self.skip_newlines()
 
 	while self.peek() != TK_RBRACKET and self.peek() != TK_EOF {
-		if is_contextual_name(self.peek()) { self.pos += 1 }
+		if is_contextual_name(self.peek()) { out.append(self.intern_advance()) }
 
 		// Optional bounds `T Bound1 & Bound2`
 		if is_contextual_name(self.peek()) {
@@ -447,6 +448,7 @@ fn var Parser.parse_type_params() Void {
 	}
 
 	_rb := self.expect(TK_RBRACKET, "`]`")
+	return out
 }
 
 // ---- Declarations ----
@@ -670,14 +672,24 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 
 	var name_id = self.intern_advance()
 	var recv_id UInt32 = 0
+	var fn_tparams = List[UInt32]()
 
 	if self.peek() == TK_LBRACKET {
 		saved := self.pos
 		self.pos += 1
 		self.skip_newlines()
 
+		var rtps = List[UInt32]()
+
 		while self.peek() != TK_RBRACKET and self.peek() != TK_EOF {
-			_t := self.parse_type()
+			t_node := self.parse_type()
+			if (
+				t_node != AST_NONE
+				and self.ast.tag(t_node) == NK_TYPE_REF
+				and self.ast.lhs(t_node) != 0
+			) {
+				rtps.append(self.ast.lhs(t_node))
+			}
 
 			if is_contextual_name(self.peek()) {
 				_b := self.parse_type()
@@ -700,7 +712,12 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		}
 
 		if self.peek() == TK_RBRACKET { self.pos += 1 }
-		if self.peek() != TK_DOT { self.pos = saved }
+
+		if self.peek() != TK_DOT {
+			self.pos = saved
+		} else {
+			fn_tparams.extend(rtps)
+		}
 	}
 
 	if self.peek() == TK_DOT {
@@ -711,7 +728,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		}
 	}
 
-	self.parse_type_params()
+	fn_tparams.extend(self.parse_type_params())
 	if not self.expect(TK_LPAREN, "`(`") { return AST_NONE }
 
 	var pnames = List[UInt32]()
@@ -786,12 +803,15 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	for pd in pdefaults {
 		_pd := self.ast.push_extra(pd)
 	}
-	return self.ast.add_node(
+
+	decl_id := self.ast.add_node(
 		NK_FN_DECL,
 		name_id,
 		extra_idx,
 		Span(self.file, start, self.cur_span().end),
 	)
+	self.ast.add_type_params(decl_id, fn_tparams)
+	return decl_id
 }
 
 fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
@@ -799,7 +819,7 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 	self.pos += 1  // `type`
 
 	name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
-	self.parse_type_params()
+	tparams := self.parse_type_params()
 
 	if is_extern and self.peek() != TK_LBRACE {
 		flags UInt32 := if exported { 1 } else { 0 }
@@ -883,12 +903,14 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 		_fd := self.ast.push_extra(fdefs[i])
 	}
 
-	return self.ast.add_node(
+	decl_id := self.ast.add_node(
 		NK_TYPE_DECL,
 		name_id,
 		ex,
 		Span(self.file, start, self.cur_span().end),
 	)
+	self.ast.add_type_params(decl_id, tparams)
+	return decl_id
 }
 
 fn var Parser.parse_enum_decl(exported Bool) UInt32 {
@@ -896,8 +918,7 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 	self.pos += 1  // `enum`
 
 	name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
-	self.parse_type_params()
-
+	tparams := self.parse_type_params()
 	var cnames = List[UInt32]()
 	var ccounts = List[UInt32]()
 	var cfields = List[UInt32]()
@@ -973,12 +994,14 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 		}
 	}
 
-	return self.ast.add_node(
+	decl_id := self.ast.add_node(
 		NK_ENUM_DECL,
 		name_id,
 		ex,
 		Span(self.file, start, self.cur_span().end),
 	)
+	self.ast.add_type_params(decl_id, tparams)
+	return decl_id
 }
 
 fn var Parser.parse_interface_decl(exported Bool) UInt32 {
@@ -986,8 +1009,7 @@ fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 	self.pos += 1  // `interface`
 
 	name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
-	self.parse_type_params()
-
+	tparams := self.parse_type_params()
 	var methods = List[UInt32]()
 
 	if self.peek() == TK_LBRACE {
@@ -1018,12 +1040,15 @@ fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 	for m in methods {
 		_mp := self.ast.push_extra(m)
 	}
-	return self.ast.add_node(
+
+	decl_id := self.ast.add_node(
 		NK_INTERFACE_DECL,
 		name_id,
 		ex,
 		Span(self.file, start, self.cur_span().end),
 	)
+	self.ast.add_type_params(decl_id, tparams)
+	return decl_id
 }
 
 fn var Parser.parse_test_decl() UInt32 {
