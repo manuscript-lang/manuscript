@@ -2262,18 +2262,34 @@ fn var Parser.parse_if() UInt32 {
 
 	if self.peek() == TK_VAR {
 		// `if var x = expr { ... }`
+		bstart := self.cur_span().start
 		self.pos += 1
-		if is_contextual_name(self.peek()) { self.pos += 1 }
 
+		name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
 		_eq := self.expect(TK_EQ, "`=`")
-		cond = self.parse_expr(1)
+		val := self.parse_expr(1)
+		cond = self.ast.add_node(
+			NK_VAR,
+			name_id,
+			val,
+			Span(self.file, bstart, self.cur_span().end),
+		)
 	} else if (
 		(self.peek() == TK_IDENT or self.peek() == TK_UNDERSCORE)
 		and self.peek_at(1) == TK_COLON_EQ
 	) {
 		// `if x := expr { ... }`
-		self.pos += 2
-		cond = self.parse_expr(1)
+		bstart := self.cur_span().start
+		name_id := self.intern_advance()
+		self.pos += 1  // `:=`
+
+		val := self.parse_expr(1)
+		cond = self.ast.add_node(
+			NK_LET,
+			name_id,
+			val,
+			Span(self.file, bstart, self.cur_span().end),
+		)
 	} else {
 		cond = self.parse_expr(1)
 	}

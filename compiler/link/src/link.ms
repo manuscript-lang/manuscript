@@ -32,7 +32,7 @@ export fn runtime_link_args(runtime_dir String) List[String]! {
 
 	for line in text.lines() {
 		name := line.trim()
-		if not name.is_empty() {
+		if not name.is_empty() and name != "libms_glibc_compat.a" {
 			args.append(join([runtime_dir.clone(), name.clone()]))
 		}
 	}

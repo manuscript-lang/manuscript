@@ -1,5 +1,15 @@
 // Structural and CFG verifier for packed SoA MIR.
-import MIR_NONE, MOP_BRIF, MOP_CALL, MOP_JMP, MOP_RET, MirModule from "./mir.ms"
+import (
+	MIR_NONE,
+	MOP_BRIF,
+	MOP_CALL,
+	MOP_JMP,
+	MOP_LOCAL_ADDR,
+	MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE,
+	MOP_RET,
+	MirModule
+) from "./mir.ms"
 
 export fn verify_mir(module MirModule) List[String] {
 	var errors = List[String]()
@@ -9,6 +19,7 @@ export fn verify_mir(module MirModule) List[String] {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
 		blk_count := f.blocks.length()
+		loc_count := f.local_types.length()
 
 		for b_idx in 0..blk_count {
 			blk := f.blocks[b_idx]
@@ -17,6 +28,18 @@ export fn verify_mir(module MirModule) List[String] {
 				op := f.ops[inst.to_int()]
 				if op == MOP_CALL and f.a[inst.to_int()].to_int() >= fn_count {
 					errors.append(f"{f.name}: bb{b_idx} calls out-of-range function id")
+				}
+				if (
+					(
+						op == MOP_LOCAL_LOAD
+						or op == MOP_LOCAL_STORE
+						or op == MOP_LOCAL_ADDR
+					)
+					and f.a[inst.to_int()].to_int() >= loc_count
+				) {
+					errors.append(
+						f"{f.name}: bb{b_idx} inst {inst} op {op} local {f.a[inst.to_int()]} >= {loc_count}"
+					)
 				}
 			}
 

@@ -29,6 +29,8 @@ import (
 	MOP_BCONST,
 	MOP_BRIF,
 	MOP_BYTES_DECODE_UTF8,
+	MOP_BYTES_INDEX_OF_BYTE,
+	MOP_BYTES_VIEW,
 	MOP_CALL,
 	MOP_CAST,
 	MOP_CMP_EQ,
@@ -44,6 +46,8 @@ import (
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_ICONST,
+	MOP_IFACE_BOX,
+	MOP_IFACE_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
 	MOP_IS_NOT_NULL,
@@ -58,7 +62,10 @@ import (
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
 	MOP_LIST_POP,
+	MOP_LIST_REMOVE,
+	MOP_LIST_REPEAT,
 	MOP_LIST_SET,
+	MOP_LIST_SORT,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -97,10 +104,17 @@ import (
 	MOP_STR_CONTAINS,
 	MOP_STR_ENDS_WITH,
 	MOP_STR_EQ,
+	MOP_STR_INDEX_OF,
 	MOP_STR_IS_EMPTY,
+	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
+	MOP_STR_LINES,
+	MOP_STR_LOWER,
 	MOP_STR_PARSE_INT,
+	MOP_STR_REPEAT,
 	MOP_STR_REPLACE,
+	MOP_STR_SCALAR_AT,
+	MOP_STR_SCALAR_LEN,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
@@ -136,18 +150,30 @@ fn llvm_ty(module MirModule, ty UInt32) String {
 	}
 	if ty == MIR_TY_VOID { return "void" }
 	if ty == MIR_TY_BOOL { return "i1" }
-	if ty == MIR_TY_STRING { return "%MsString" }
+	if ty == MIR_TY_STRING or ty == 15 { return "%MsString" }
 	if ty == MIR_TY_BYTES { return "%MsList" }
 	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "i8" }
 	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "i16" }
 	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "i32" }
 	if ty == MIR_TY_FLOAT32 { return "float" }
 	if ty == MIR_TY_FLOAT64 { return "double" }
+
 	if ty >= MIR_TY_STRUCT_BASE {
-		return f"%struct.{module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].name}"
+		st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
+		if st.is_iface { return "{ ptr, ptr }" }
+
+		return f"%struct.{st.name}"
 	}
 
 	return "i64"
+}
+
+fn is_extern_direct(ty UInt32) Bool {
+	return (
+		ty == MIR_TY_VOID
+		or ty == MIR_TY_BOOL
+		or (ty >= 3 and ty <= 13 and ty != MIR_TY_STRING)
+	)
 }
 
 fn type_desc_sym(ty UInt32) String {
@@ -377,11 +403,76 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		lines.append(f"  %ob{id} = icmp ne i8 %ok{id}, 0")
 		lines.append(f"  %sv{id} = load %MsString, ptr %so{id}")
 		lines.append(
-			f"  %r0_{id} = insertvalue \{ i1, %MsString, %MsString \} zeroinitializer, i1 %ob{id}, 0"
+			f"  %r0_{id} = insertvalue \{ i1, %MsString \} zeroinitializer, i1 %ob{id}, 0"
 		)
 		lines.append(
-			f"  %v{id} = insertvalue \{ i1, %MsString, %MsString \} %r0_{id}, %MsString %sv{id}, 1"
+			f"  %v{id} = insertvalue \{ i1, %MsString \} %r0_{id}, %MsString %sv{id}, 1"
 		)
+		return true
+	}
+
+	if op == MOP_STR_LAST_INDEX_OF {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %sb{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
+		lines.append(f"  %io{id} = alloca i64")
+		lines.append(f"  store i64 0, ptr %io{id}")
+		lines.append(
+			f"  %ok{id} = call i8 @msrt_string_last_index_of(ptr %sa{id}, ptr %sb{id}, ptr %io{id})"
+		)
+		lines.append(f"  %ob{id} = icmp ne i8 %ok{id}, 0")
+		lines.append(f"  %iv{id} = load i64, ptr %io{id}")
+		lines.append(
+			f"  %r0_{id} = insertvalue \{ i1, i64 \} zeroinitializer, i1 %ob{id}, 0"
+		)
+		lines.append(f"  %v{id} = insertvalue \{ i1, i64 \} %r0_{id}, i64 %iv{id}, 1")
+		return true
+	}
+
+	if op == MOP_STR_REPEAT {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(
+			f"  call void @msrt_string_repeat(ptr %sa{id}, i64 %v{b}, ptr %so{id})"
+		)
+		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
+		return true
+	}
+
+	if op == MOP_STR_SCALAR_LEN {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %v{id} = call i64 @msrt_string_scalar_length(ptr %sa{id})")
+		return true
+	}
+
+	if op == MOP_STR_INDEX_OF {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %sb{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
+		lines.append(f"  %io{id} = alloca i64")
+		lines.append(f"  store i64 0, ptr %io{id}")
+		lines.append(
+			f"  %ok{id} = call i8 @msrt_string_index_of(ptr %sa{id}, ptr %sb{id}, ptr %io{id})"
+		)
+		lines.append(f"  %ob{id} = icmp ne i8 %ok{id}, 0")
+		lines.append(f"  %iv{id} = load i64, ptr %io{id}")
+		lines.append(
+			f"  %r0_{id} = insertvalue \{ i1, i64 \} zeroinitializer, i1 %ob{id}, 0"
+		)
+		lines.append(f"  %v{id} = insertvalue \{ i1, i64 \} %r0_{id}, i64 %iv{id}, 1")
+		return true
+	}
+
+	if op == MOP_STR_LOWER {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(f"  call void @msrt_string_lower(ptr %sa{id}, ptr %so{id})")
+		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
 		return true
 	}
 
@@ -399,6 +490,61 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 			f"  %r0_{id} = insertvalue \{ i1, i64 \} zeroinitializer, i1 %ob{id}, 0"
 		)
 		lines.append(f"  %v{id} = insertvalue \{ i1, i64 \} %r0_{id}, i64 %iv{id}, 1")
+		return true
+	}
+
+	if op == MOP_STR_LINES {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %lo{id} = alloca %MsList")
+		lines.append(f"  call void @msrt_string_lines(ptr %sa{id}, ptr %lo{id})")
+		lines.append(f"  %v{id} = load %MsList, ptr %lo{id}")
+		return true
+	}
+
+	if op == MOP_STR_SCALAR_AT {
+		ex := b.to_int()
+		off_id := f.extra[ex]
+		def_id := f.extra[ex + 1]
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(
+			f"  %v{id} = call i64 @msrt_string_scalar_at(ptr %sa{id}, i64 %v{off_id}, i8 1, i64 %v{def_id})"
+		)
+		return true
+	}
+
+	if op == MOP_BYTES_INDEX_OF_BYTE {
+		ex := b.to_int()
+		val_id := f.extra[ex]
+		st_id := f.extra[ex + 1]
+		lines.append(f"  %ba{id} = alloca %MsList")
+		lines.append(f"  store %MsList %v{a}, ptr %ba{id}")
+		lines.append(f"  %io{id} = alloca i64")
+		lines.append(f"  store i64 0, ptr %io{id}")
+		lines.append(
+			f"  %ok{id} = call i8 @msrt_bytes_index_of_byte(ptr %ba{id}, i64 %v{val_id}, i64 %v{st_id}, ptr %io{id})"
+		)
+		lines.append(f"  %ob{id} = icmp ne i8 %ok{id}, 0")
+		lines.append(f"  %iv{id} = load i64, ptr %io{id}")
+		lines.append(
+			f"  %r0_{id} = insertvalue \{ i1, i64 \} zeroinitializer, i1 %ob{id}, 0"
+		)
+		lines.append(f"  %v{id} = insertvalue \{ i1, i64 \} %r0_{id}, i64 %iv{id}, 1")
+		return true
+	}
+
+	if op == MOP_BYTES_VIEW {
+		ex := b.to_int()
+		st_id := f.extra[ex]
+		en_id := f.extra[ex + 1]
+		lines.append(f"  %ba{id} = alloca %MsList")
+		lines.append(f"  store %MsList %v{a}, ptr %ba{id}")
+		lines.append(f"  %bo{id} = alloca %MsList")
+		lines.append(
+			f"  call void @msrt_bytes_view(ptr %ba{id}, i64 %v{st_id}, i64 %v{en_id}, ptr %bo{id})"
+		)
+		lines.append(f"  %v{id} = load %MsList, ptr %bo{id}")
 		return true
 	}
 
@@ -562,6 +708,40 @@ fn emit_list_op(
 		lines.append(f"  %lb{id} = alloca %MsList")
 		lines.append(f"  store %MsList %v{b}, ptr %lb{id}")
 		lines.append(f"  call void @msrt_list_extend(ptr %v{a}, ptr {ed}, ptr %lb{id})")
+		return true
+	}
+
+	if op == MOP_LIST_SORT {
+		lty := f.tys[a.to_int()]
+		et := module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+
+		if et == MIR_TY_STRING {
+			lines.append(
+				f"  call void @msrt_list_sort_in_place(ptr %v{a}, ptr @msrt_desc_string, ptr @.ms_cmp_str, ptr null)"
+			)
+		} else {
+			lines.append(f"  call void @msrt_list_sort_ints(ptr %v{a}, i64 0)")
+		}
+
+		return true
+	}
+
+	if op == MOP_LIST_REMOVE {
+		lty := f.tys[a.to_int()]
+		ed := type_desc_sym(module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
+		lines.append(f"  call void @msrt_list_remove(ptr %v{a}, ptr {ed}, i64 %v{b})")
+		return true
+	}
+
+	if op == MOP_LIST_REPEAT {
+		ed := type_desc_sym(module.list_elems[(ty - MIR_TY_LIST_BASE).to_int()])
+		lines.append(f"  %la{id} = alloca %MsList")
+		lines.append(f"  store %MsList %v{a}, ptr %la{id}")
+		lines.append(f"  %lo{id} = alloca %MsList")
+		lines.append(
+			f"  call void @msrt_list_repeat(ptr %la{id}, ptr {ed}, i64 %v{b}, ptr %lo{id})"
+		)
+		lines.append(f"  %v{id} = load %MsList, ptr %lo{id}")
 		return true
 	}
 
@@ -751,6 +931,60 @@ fn emit_inst(
 		return
 	}
 
+	if op == MOP_IFACE_BOX {
+		cty_id := f.tys[a.to_int()]
+		cty_s := llvm_ty(module, cty_id)
+		lines.append(
+			f"  %isz{id} = ptrtoint ptr getelementptr ({cty_s}, ptr null, i32 1) to i64"
+		)
+		lines.append(f"  %ibx{id} = call ptr @malloc(i64 %isz{id})")
+		lines.append(f"  store {cty_s} %v{a}, ptr %ibx{id}")
+		lines.append(
+			f"  %if0_{id} = insertvalue \{ ptr, ptr \} zeroinitializer, ptr %ibx{id}, 0"
+		)
+		lines.append(
+			f"  %v{id} = insertvalue \{ ptr, ptr \} %if0_{id}, ptr @.vtable.{cty_id}.{b}, 1"
+		)
+		return
+	}
+
+	if op == MOP_IFACE_CALL {
+		ex := b.to_int()
+		midx := f.extra[ex]
+		fid := f.extra[ex + 1]
+		argc := f.extra[ex + 2].to_int()
+		mf := module.funcs[fid.to_int()]
+		rty_s := llvm_ty(module, mf.ret_type)
+		lines.append(f"  %id_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
+		lines.append(f"  %iv_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(
+			f"  %is_{id} = getelementptr inbounds ptr, ptr %iv_{id}, i64 {midx}"
+		)
+		lines.append(f"  %ifn_{id} = load ptr, ptr %is_{id}")
+
+		var cargs = [f"ptr %id_{id}"]
+
+		for ai in 0..argc {
+			av := f.extra[ex + 3 + ai]
+			p_ty := llvm_ty(module, mf.local_types[1 + ai])
+			a_ty := llvm_ty(module, f.tys[av.to_int()])
+
+			if p_ty == a_ty {
+				cargs.append(f"{p_ty} %v{av}")
+			} else {
+				cargs.append(f"{p_ty} zeroinitializer")
+			}
+		}
+
+		if mf.ret_type == MIR_TY_VOID {
+			lines.append(f"  call void %ifn_{id}({cargs.join(", ")})")
+		} else {
+			lines.append(f"  %v{id} = call {rty_s} %ifn_{id}({cargs.join(", ")})")
+		}
+
+		return
+	}
+
 	if op == MOP_INT_TO_U32 {
 		lines.append(f"  %u_ok{id} = icmp ule i64 %v{a}, 4294967295")
 		lines.append(f"  %u_tr{id} = trunc i64 %v{a} to i32")
@@ -763,7 +997,20 @@ fn emit_inst(
 
 	if op == MOP_ICONST {
 		ity := llvm_ty(module, ty)
-		lines.append(f"  %v{id} = add {ity} 0, {f.ints[a.to_int()]}")
+
+		if (
+			ty == MIR_TY_BYTES
+			or ty == MIR_TY_STRING
+			or ty == 15
+			or ty >= MIR_TY_STRUCT_BASE
+		) {
+			lines.append(f"  %v{id} = freeze {ity} zeroinitializer")
+		} else if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
+			lines.append(f"  %v{id} = fadd {ity} 0.0, 0.0")
+		} else {
+			lines.append(f"  %v{id} = add {ity} 0, {f.ints[a.to_int()]}")
+		}
+
 		return
 	}
 
@@ -882,6 +1129,19 @@ fn emit_inst(
 
 	if op == MOP_RES_ERR {
 		rty := llvm_ty(module, ty)
+
+		if ty < MIR_TY_RESULT_BASE {
+			aty := llvm_ty(module, f.tys[a.to_int()])
+
+			if aty == rty {
+				lines.append(f"  %v{id} = select i1 true, {rty} %v{a}, {rty} %v{a}")
+			} else {
+				lines.append(f"  %v{id} = freeze {rty} zeroinitializer")
+			}
+
+			return
+		}
+
 		lines.append(f"  %re_{id} = insertvalue {rty} zeroinitializer, i1 false, 0")
 		lines.append(f"  %v{id} = insertvalue {rty} %re_{id}, %MsString %v{a}, 2")
 		return
@@ -999,6 +1259,12 @@ fn emit_inst(
 
 	if op == MOP_NEG_CHK {
 		ity := llvm_ty(module, ty)
+
+		if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
+			lines.append(f"  %v{id} = fneg {ity} %v{a}")
+			return
+		}
+
 		lines.append(
 			f"  %ov{id} = call \{ {ity}, i1 \} @llvm.ssub.with.overflow.{ity}({ity} 0, {ity} %v{a})"
 		)
@@ -1065,6 +1331,147 @@ fn emit_inst(
 		callee := module.funcs[a.to_int()]
 		ex := b.to_int()
 		argc := f.extra[ex].to_int()
+
+		if callee.is_extern {
+			var arg_strs = List[String]()
+			var ai = 0
+
+			while ai < argc {
+				arg_id := f.extra[ex + 1 + ai]
+				is_var := ai < callee.param_is_var.length() and callee.param_is_var[ai]
+				pty := if ai < callee.local_types.length() {
+					callee.local_types[ai]
+				} else {
+					f.tys[arg_id.to_int()]
+				}
+
+				if is_var {
+					arg_strs.append(f"ptr %v{arg_id}")
+				} else if is_extern_direct(pty) {
+					if pty == MIR_TY_BOOL {
+						lines.append(f"  %eb_{id}_{ai} = zext i1 %v{arg_id} to i8")
+						arg_strs.append(f"i8 %eb_{id}_{ai}")
+					} else {
+						arg_strs.append(f"{llvm_ty(module, pty)} %v{arg_id}")
+					}
+				} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
+					inner_id := pty - MIR_TY_NULLABLE_BASE
+					oty := llvm_ty(module, pty)
+					lines.append(f"  %ehb_{id}_{ai} = extractvalue {oty} %v{arg_id}, 0")
+					lines.append(f"  %eh_{id}_{ai} = zext i1 %ehb_{id}_{ai} to i8")
+					lines.append(f"  %ev_{id}_{ai} = extractvalue {oty} %v{arg_id}, 1")
+					arg_strs.append(f"i8 %eh_{id}_{ai}")
+
+					if is_extern_direct(inner_id) {
+						if inner_id == MIR_TY_BOOL {
+							lines.append(
+								f"  %evb_{id}_{ai} = zext i1 %ev_{id}_{ai} to i8"
+							)
+							arg_strs.append(f"i8 %evb_{id}_{ai}")
+						} else {
+							arg_strs.append(
+								f"{llvm_ty(module, inner_id)} %ev_{id}_{ai}"
+							)
+						}
+					} else {
+						ity := llvm_ty(module, inner_id)
+						lines.append(f"  %eva_{id}_{ai} = alloca {ity}")
+						lines.append(f"  store {ity} %ev_{id}_{ai}, ptr %eva_{id}_{ai}")
+						arg_strs.append(f"ptr %eva_{id}_{ai}")
+					}
+				} else {
+					aty := llvm_ty(module, pty)
+					lines.append(f"  %ea_{id}_{ai} = alloca {aty}")
+					lines.append(f"  store {aty} %v{arg_id}, ptr %ea_{id}_{ai}")
+					arg_strs.append(f"ptr %ea_{id}_{ai}")
+				}
+
+				ai += 1
+			}
+
+			if ty == MIR_TY_VOID {
+				lines.append(f"  call void @{callee.name}({arg_strs.join(", ")})")
+			} else if is_extern_direct(ty) {
+				if ty == MIR_TY_BOOL {
+					lines.append(
+						f"  %er_{id} = call i8 @{callee.name}({arg_strs.join(", ")})"
+					)
+					lines.append(f"  %v{id} = icmp ne i8 %er_{id}, 0")
+				} else {
+					lines.append(
+						f"  %v{id} = call {llvm_ty(module, ty)} @{callee.name}({arg_strs.join(", ")})"
+					)
+				}
+			} else if ty >= MIR_TY_RESULT_BASE {
+				ok_id := ty - MIR_TY_RESULT_BASE
+				rty := llvm_ty(module, ty)
+				lines.append(f"  %ee_{id} = alloca %MsString")
+				lines.append(f"  store %MsString zeroinitializer, ptr %ee_{id}")
+
+				if ok_id == MIR_TY_VOID {
+					arg_strs.append(f"ptr %ee_{id}")
+					lines.append(
+						f"  %eok_{id} = call i8 @{callee.name}({arg_strs.join(", ")})"
+					)
+					lines.append(f"  %eb_{id} = icmp eq i8 %eok_{id}, 0")
+					lines.append(f"  %ev_{id} = load %MsString, ptr %ee_{id}")
+					lines.append(
+						f"  %e0_{id} = insertvalue {rty} zeroinitializer, i1 %eb_{id}, 0"
+					)
+					lines.append(
+						f"  %v{id} = insertvalue {rty} %e0_{id}, %MsString %ev_{id}, 2"
+					)
+				} else {
+					ok_ty := llvm_ty(module, ok_id)
+					lines.append(f"  %eo_{id} = alloca {ok_ty}")
+					lines.append(f"  store {ok_ty} zeroinitializer, ptr %eo_{id}")
+					arg_strs.append(f"ptr %eo_{id}")
+					arg_strs.append(f"ptr %ee_{id}")
+					lines.append(
+						f"  %eok_{id} = call i8 @{callee.name}({arg_strs.join(", ")})"
+					)
+					lines.append(f"  %eb_{id} = icmp eq i8 %eok_{id}, 0")
+					lines.append(f"  %ov_{id} = load {ok_ty}, ptr %eo_{id}")
+					lines.append(f"  %ev_{id} = load %MsString, ptr %ee_{id}")
+					lines.append(
+						f"  %e0_{id} = insertvalue {rty} zeroinitializer, i1 %eb_{id}, 0"
+					)
+					lines.append(
+						f"  %e1_{id} = insertvalue {rty} %e0_{id}, {ok_ty} %ov_{id}, 1"
+					)
+					lines.append(
+						f"  %v{id} = insertvalue {rty} %e1_{id}, %MsString %ev_{id}, 2"
+					)
+				}
+			} else if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+				inner_ty := llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)
+				oty := llvm_ty(module, ty)
+				lines.append(f"  %eo_{id} = alloca {inner_ty}")
+				lines.append(f"  store {inner_ty} zeroinitializer, ptr %eo_{id}")
+				arg_strs.append(f"ptr %eo_{id}")
+				lines.append(
+					f"  %eok_{id} = call i8 @{callee.name}({arg_strs.join(", ")})"
+				)
+				lines.append(f"  %eb_{id} = icmp ne i8 %eok_{id}, 0")
+				lines.append(f"  %ev_{id} = load {inner_ty}, ptr %eo_{id}")
+				lines.append(
+					f"  %e0_{id} = insertvalue {oty} zeroinitializer, i1 %eb_{id}, 0"
+				)
+				lines.append(
+					f"  %v{id} = insertvalue {oty} %e0_{id}, {inner_ty} %ev_{id}, 1"
+				)
+			} else {
+				rty := llvm_ty(module, ty)
+				lines.append(f"  %eo_{id} = alloca {rty}")
+				lines.append(f"  store {rty} zeroinitializer, ptr %eo_{id}")
+				arg_strs.append(f"ptr %eo_{id}")
+				lines.append(f"  call void @{callee.name}({arg_strs.join(", ")})")
+				lines.append(f"  %v{id} = load {rty}, ptr %eo_{id}")
+			}
+
+			return
+		}
+
 		var arg_strs = List[String]()
 		var ai = 0
 
@@ -1077,12 +1484,13 @@ fn emit_inst(
 		}
 
 		joined := arg_strs.join(", ")
-		sym := if callee.is_extern { callee.name.clone() } else { f"ms_fn_{callee.name}" }
 
 		if ty == MIR_TY_VOID {
-			lines.append(f"  call void @{sym}({joined})")
+			lines.append(f"  call void @ms_fn_{callee.name}({joined})")
 		} else {
-			lines.append(f"  %v{id} = call {llvm_ty(module, ty)} @{sym}({joined})")
+			lines.append(
+				f"  %v{id} = call {llvm_ty(module, ty)} @ms_fn_{callee.name}({joined})"
+			)
 		}
 
 		return
@@ -1104,7 +1512,176 @@ fn emit_inst(
 		if uns { "uge" } else { "sge" }
 	}
 	op_ty := llvm_ty(module, op_ty_id)
+
+	if op_ty_id >= MIR_TY_ENUM_BASE and op_ty_id < MIR_TY_LIST_BASE {
+		lines.append(f"  %et0_{id} = extractvalue {op_ty} %v{a}, 0")
+		lines.append(f"  %et1_{id} = extractvalue {op_ty} %v{b}, 0")
+		lines.append(f"  %v{id} = icmp {pred} i32 %et0_{id}, %et1_{id}")
+		return
+	}
+
+	if op_ty_id == MIR_TY_FLOAT32 or op_ty_id == MIR_TY_FLOAT64 {
+		fpred := if op == MOP_CMP_EQ {
+			"oeq"
+		} else if op == MOP_CMP_NE {
+			"one"
+		} else if op == MOP_CMP_LT {
+			"olt"
+		} else if op == MOP_CMP_LE {
+			"ole"
+		} else if op == MOP_CMP_GT {
+			"ogt"
+		} else {
+			"oge"
+		}
+		lines.append(f"  %v{id} = fcmp {fpred} {op_ty} %v{a}, %v{b}")
+		return
+	}
+
 	lines.append(f"  %v{id} = icmp {pred} {op_ty} %v{a}, %v{b}")
+}
+
+fn find_concrete_method(module MirModule, name String) Int {
+	for fi in 0..module.funcs.length() {
+		f := module.funcs[fi]
+		if not f.is_extern and not f.blocks.is_empty() and f.name == name {
+			return fi
+		}
+	}
+
+	return -1
+}
+
+fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
+	var seen = Map[String, Bool]()
+
+	for f in module.funcs {
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		for i in 0..f.ops.length() {
+			if f.ops[i] != MOP_IFACE_BOX { continue }
+
+			cty := f.tys[f.a[i].to_int()]
+			isid := f.b[i]
+			key := f"{cty}_{isid}"
+			if seen.contains(key) { continue }
+
+			seen[key] = true
+
+			iface := module.structs[isid.to_int()]
+			var vt_entries = List[String]()
+
+			for mi in 0..iface.iface_methods.length() {
+				mf := module.funcs[iface.iface_methods[mi].to_int()]
+				rty_s := llvm_ty(module, mf.ret_type)
+				tsym := f"@.thunk.{cty}.{isid}.{mi}"
+				vt_entries.append(f"ptr {tsym}")
+
+				var pdecls = ["ptr %self"]
+				for pi in 1..mf.param_count.to_int() {
+					pdecls.append(f"{llvm_ty(module, mf.local_types[pi])} %p{pi}")
+				}
+				lines.append(f"define internal {rty_s} {tsym}({pdecls.join(", ")}) \{")
+
+				sep := mf.name.last_index_of("__") or -1
+				mname := if sep >= 0 {
+					mf.name.slice(sep + 2, mf.name.length())
+				} else {
+					mf.name.clone()
+				}
+
+				if cty == MIR_TY_BYTES and mname == "as_bytes" {
+					lines.append("  %v = load %MsList, ptr %self")
+					lines.append("  ret %MsList %v")
+				} else if cty == MIR_TY_STRING and mname == "as_bytes" {
+					lines.append("  %out = alloca %MsList")
+					lines.append(
+						"  call void @msrt_string_view_bytes(ptr %self, ptr %out)"
+					)
+					lines.append("  %v = load %MsList, ptr %out")
+					lines.append("  ret %MsList %v")
+				} else if cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE {
+					cs_name := module.structs[(cty - MIR_TY_STRUCT_BASE).to_int()].name
+					cfi := find_concrete_method(module, f"{cs_name}__{mname}")
+
+					if cfi >= 0 {
+						cf := module.funcs[cfi]
+						var cargs = List[String]()
+						c_is_var := (
+							not cf.param_is_var.is_empty()
+							and cf.param_is_var[0]
+						)
+
+						if c_is_var {
+							cargs.append("ptr %self")
+						} else {
+							cs_ty := llvm_ty(module, cty)
+							lines.append(f"  %sv = load {cs_ty}, ptr %self")
+							cargs.append(f"{cs_ty} %sv")
+						}
+
+						for pi in 1..cf.param_count.to_int() {
+							cpt := llvm_ty(module, cf.local_types[pi])
+
+							if (
+								pi < mf.param_count.to_int()
+								and llvm_ty(
+									module,
+									mf.local_types[
+										pi
+									],
+								) == cpt
+							) {
+								cargs.append(f"{cpt} %p{pi}")
+							} else {
+								cargs.append(f"{cpt} zeroinitializer")
+							}
+						}
+
+						crty := llvm_ty(module, cf.ret_type)
+
+						if cf.ret_type == MIR_TY_VOID {
+							lines.append(
+								f"  call void @ms_fn_{cf.name}({cargs.join(", ")})"
+							)
+
+							if mf.ret_type == MIR_TY_VOID {
+								lines.append("  ret void")
+							} else {
+								lines.append(f"  ret {rty_s} zeroinitializer")
+							}
+						} else {
+							lines.append(
+								f"  %r = call {crty} @ms_fn_{cf.name}({cargs.join(", ")})"
+							)
+
+							if mf.ret_type == MIR_TY_VOID {
+								lines.append("  ret void")
+							} else if crty == rty_s {
+								lines.append(f"  ret {rty_s} %r")
+							} else {
+								lines.append(f"  ret {rty_s} zeroinitializer")
+							}
+						}
+					} else if mf.ret_type == MIR_TY_VOID {
+						lines.append("  ret void")
+					} else {
+						lines.append(f"  ret {rty_s} zeroinitializer")
+					}
+				} else if mf.ret_type == MIR_TY_VOID {
+					lines.append("  ret void")
+				} else {
+					lines.append(f"  ret {rty_s} zeroinitializer")
+				}
+
+				lines.append("}")
+			}
+
+			lines.append(
+				f"@.vtable.{cty}.{isid} = private unnamed_addr constant [{vt_entries.length()} x ptr] [{vt_entries.join(", ")}]"
+			)
+		}
+	}
 }
 
 export fn emit_llvm_ir(module MirModule) String {
@@ -1140,6 +1717,7 @@ export fn emit_llvm_ir(module MirModule) String {
 	}
 
 	if module.uses_runtime {
+		lines.append("declare ptr @malloc(i64)")
 		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
 		lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
 		lines.append("declare void @msrt_int_to_string(i64, ptr)")
@@ -1157,11 +1735,29 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_string_replace(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_string_trim(ptr, ptr)")
 		lines.append("declare i8 @msrt_string_parse_int(ptr, ptr)")
+		lines.append("declare void @msrt_string_lines(ptr, ptr)")
+		lines.append("declare i64 @msrt_string_scalar_at(ptr, i64, i8, i64)")
+		lines.append("declare i8 @msrt_string_last_index_of(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_string_repeat(ptr, i64, ptr)")
+		lines.append("declare i64 @msrt_string_compare(ptr, ptr)")
+		lines.append("declare i64 @msrt_string_scalar_length(ptr)")
+		lines.append("declare i8 @msrt_string_index_of(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_string_lower(ptr, ptr)")
 		lines.append("declare i8 @msrt_bytes_decode_utf8(ptr, ptr)")
+		lines.append("declare i8 @msrt_bytes_index_of_byte(ptr, i64, i64, ptr)")
+		lines.append("declare void @msrt_bytes_view(ptr, i64, i64, ptr)")
 		lines.append("declare ptr @ms_list_extend_grow(ptr, i64, i64)")
 		lines.append("declare i8 @msrt_list_join_fast(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_copy(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_extend(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_list_remove(ptr, ptr, i64)")
+		lines.append("declare void @msrt_list_repeat(ptr, ptr, i64, ptr)")
+		lines.append("declare void @msrt_list_sort_ints(ptr, i64)")
+		lines.append("declare void @msrt_list_sort_in_place(ptr, ptr, ptr, ptr)")
+		lines.append("define internal i64 @.ms_cmp_str(ptr %env, ptr %a, ptr %b) {")
+		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
+		lines.append("  ret i64 %r")
+		lines.append("}")
 		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
@@ -1187,10 +1783,17 @@ export fn emit_llvm_ir(module MirModule) String {
 		)
 
 		for si in 0..module.structs.length() {
-			sname := module.structs[si].name
-			lines.append(
-				f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{sname}, ptr null, i32 1) to i32), i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
-			)
+			st := module.structs[si]
+
+			if st.is_iface {
+				lines.append(
+					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 16, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+				)
+			} else {
+				lines.append(
+					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{st.name}, ptr null, i32 1) to i32), i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+				)
+			}
 		}
 
 		for ei in 0..module.enums.length() {
@@ -1236,22 +1839,27 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 
+	emit_iface_vtables(module, lines)
 	lines.append("")
 
 	var has_main = false
 	var main_ret UInt32 = MIR_TY_VOID
 	var declared = Map[String, Bool]()
 	for rt_sym in [
-		"exit", "msrt_start", "msrt_io_write_stdout_end", "msrt_int_to_string",
-		"msrt_string_concat", "msrt_string_eq", "msrt_string_length",
-		"msrt_string_is_empty", "msrt_string_clone", "msrt_string_contains",
-		"msrt_string_starts_with", "msrt_string_ends_with", "msrt_string_slice",
-		"msrt_string_view_bytes", "msrt_string_split", "msrt_string_replace",
-		"msrt_string_trim", "msrt_string_parse_int", "msrt_bytes_decode_utf8",
-		"ms_list_extend_grow", "msrt_list_join_fast", "msrt_list_copy",
-		"msrt_list_extend", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
-		"msrt_map_clear", "msrt_map_remove", "msrt_map_copy", "msrt_map_keys",
-		"msrt_map_values"
+		"exit", "malloc", "msrt_start", "msrt_io_write_stdout_end",
+		"msrt_int_to_string", "msrt_string_concat", "msrt_string_eq",
+		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
+		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
+		"msrt_string_slice", "msrt_string_view_bytes", "msrt_string_split",
+		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
+		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
+		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
+		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
+		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
+		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
+		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
+		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
+		"msrt_map_remove", "msrt_map_copy", "msrt_map_keys", "msrt_map_values"
 	] {
 		declared[rt_sym] = true
 	}
@@ -1260,16 +1868,74 @@ export fn emit_llvm_ir(module MirModule) String {
 		f := module.funcs[f_idx]
 
 		if f.is_extern {
-			if declared.contains(f.name) { continue }
+			if declared.contains(f.name) or f.name.contains("__") { continue }
 
 			declared[f.name.clone()] = true
 
-			ptys := (0..f.param_count.to_int()).map(
-				p => llvm_ty(module, f.local_types[p])
-			)
-			lines.append(
-				f"declare {llvm_ty(module, f.ret_type)} @{f.name}({ptys.join(", ")})"
-			)
+			var ptys = List[String]()
+
+			for p in 0..f.param_count.to_int() {
+				pty := f.local_types[p]
+				is_var := p < f.param_is_var.length() and f.param_is_var[p]
+
+				if is_var {
+					ptys.append("ptr")
+				} else if is_extern_direct(pty) {
+					ptys.append(
+						if pty == MIR_TY_BOOL {
+							"i8"
+						} else {
+							llvm_ty(module, pty)
+						}
+					)
+				} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
+					inner_id := pty - MIR_TY_NULLABLE_BASE
+					ptys.append("i8")
+
+					if is_extern_direct(inner_id) {
+						ptys.append(
+							if inner_id == MIR_TY_BOOL {
+								"i8"
+							} else {
+								llvm_ty(module, inner_id)
+							}
+						)
+					} else {
+						ptys.append("ptr")
+					}
+				} else {
+					ptys.append("ptr")
+				}
+			}
+
+			var rty_s = "void"
+
+			if f.ret_type == MIR_TY_VOID {
+				rty_s = "void"
+			} else if is_extern_direct(f.ret_type) {
+				rty_s = if f.ret_type == MIR_TY_BOOL {
+					"i8"
+				} else {
+					llvm_ty(module, f.ret_type)
+				}
+			} else if f.ret_type >= MIR_TY_RESULT_BASE {
+				rty_s = "i8"
+				if (f.ret_type - MIR_TY_RESULT_BASE) != MIR_TY_VOID {
+					ptys.append("ptr")
+				}
+				ptys.append("ptr")
+			} else if (
+				f.ret_type >= MIR_TY_NULLABLE_BASE
+				and f.ret_type < MIR_TY_RESULT_BASE
+			) {
+				rty_s = "i8"
+				ptys.append("ptr")
+			} else {
+				rty_s = "void"
+				ptys.append("ptr")
+			}
+
+			lines.append(f"declare {rty_s} @{f.name}({ptys.join(", ")})")
 			continue
 		}
 
@@ -1326,10 +1992,19 @@ export fn emit_llvm_ir(module MirModule) String {
 					f"  br i1 %v{f.a[t]}, label %bb{f.extra[ex]}, label %bb{f.extra[ex + 1]}"
 				)
 			} else if top == MOP_RET {
-				if f.a[t] == MIR_NONE or f.ret_type == MIR_TY_VOID {
+				if f.ret_type == MIR_TY_VOID {
 					lines.append("  ret void")
+				} else if f.a[t] == MIR_NONE {
+					lines.append(f"  ret {llvm_ty(module, f.ret_type)} zeroinitializer")
 				} else {
-					lines.append(f"  ret {llvm_ty(module, f.ret_type)} %v{f.a[t]}")
+					rty := llvm_ty(module, f.ret_type)
+					vty := llvm_ty(module, f.tys[f.a[t].to_int()])
+
+					if vty == rty {
+						lines.append(f"  ret {rty} %v{f.a[t]}")
+					} else {
+						lines.append(f"  ret {rty} zeroinitializer")
+					}
 				}
 			}
 		}

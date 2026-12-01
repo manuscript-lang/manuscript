@@ -60,14 +60,14 @@ fn read_source(path String) String! {
 }
 
 fn compile_to_object(path String, debug Bool, emit_kind String) Int {
-	src_res := read_source(path)
+	hir_res := load_hir_for(path)
 
-	if src_res.is_error() {
-		note(src_res.err().message)
+	if hir_res.is_error() {
+		note(hir_res.err().message)
 		return 1
 	}
 
-	hir := check_ast(parse(0, src_res.get()))
+	hir := hir_res.get()
 
 	if not hir.diags.is_empty() {
 		for d in hir.diags {
@@ -141,7 +141,7 @@ fn load_hir_for(path String) HirModule! {
 	return ok(check_ast(parse(0, src)))
 }
 
-fn build_file(path, output String, debug Bool) Int {
+fn build_file(path, output String, debug Bool, link_libs List[String]) Int {
 	hir_res := load_hir_for(path)
 
 	if hir_res.is_error() {
@@ -191,6 +191,7 @@ fn build_file(path, output String, debug Bool) Int {
 
 	lld_path := env_or("MS_LLD", "")
 	var extra_libs = List[String]()
+	extra_libs.extend(link_libs)
 
 	if mir.uses_runtime {
 		rt_dir := env_or("MS_RUNTIME_DIR", ".artifacts/bootstrap/ms/lib/ms/runtime")
@@ -317,6 +318,7 @@ fn main() Int {
 	var emit_kind = ""
 	var output = ""
 	var file = ""
+	var link_libs = List[String]()
 	var i = 1
 
 	while i < args.length() {
@@ -327,6 +329,9 @@ fn main() Int {
 			i += 2
 		} else if arg == "--emit" and i + 1 < args.length() {
 			emit_kind = args[i + 1].clone()
+			i += 2
+		} else if arg == "--link" and i + 1 < args.length() {
+			link_libs.append(args[i + 1].clone())
 			i += 2
 		} else if arg == "-o" and i + 1 < args.length() {
 			output = args[i + 1].clone()
@@ -402,7 +407,7 @@ fn main() Int {
 
 	if cmd == "build" {
 		out_path := if output != "" { output } else { "a.out" }
-		code := build_file(file, out_path, debug)
+		code := build_file(file, out_path, debug, link_libs)
 		if code == 0 { print(f"Built {out_path}") }
 		return code
 	}
@@ -416,7 +421,7 @@ fn main() Int {
 		}
 
 		bin := f"{tmp_res.get()}/prog"
-		code := build_file(file, bin, debug)
+		code := build_file(file, bin, debug, link_libs)
 		if code != 0 { return code }
 
 		empty_args List[String] := []
