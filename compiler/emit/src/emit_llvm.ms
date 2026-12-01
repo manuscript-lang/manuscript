@@ -5,6 +5,7 @@ import (
 	MS_EXIT_ABORT from "@abi/abi.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
+	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -12,6 +13,7 @@ import (
 	MIR_TY_INT32,
 	MIR_TY_INT8,
 	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_STRING,
@@ -44,7 +46,10 @@ import (
 	MOP_JMP,
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
+	MOP_LIST_CLONE,
+	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
+	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
 	MOP_LIST_POP,
@@ -52,6 +57,15 @@ import (
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_MAP_CLEAR,
+	MOP_MAP_CLONE,
+	MOP_MAP_CONTAINS,
+	MOP_MAP_GET,
+	MOP_MAP_KEYS,
+	MOP_MAP_LEN,
+	MOP_MAP_NEW,
+	MOP_MAP_SET,
+	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
 	MOP_MUL_CHK,
 	MOP_NEG_CHK,
@@ -79,6 +93,7 @@ import (
 	MOP_STR_LEN,
 	MOP_STR_SLICE,
 	MOP_STR_STARTS_WITH,
+	MOP_STR_VIEW_BYTES,
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
@@ -96,6 +111,7 @@ fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty >= MIR_TY_NULLABLE_BASE {
 		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
 	}
+	if ty >= MIR_TY_MAP_BASE { return "%MsMap" }
 	if ty >= MIR_TY_LIST_BASE { return "%MsList" }
 	if ty >= MIR_TY_ENUM_BASE {
 		return f"%enum.{module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].name}"
@@ -103,6 +119,7 @@ fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "void" }
 	if ty == MIR_TY_BOOL { return "i1" }
 	if ty == MIR_TY_STRING { return "%MsString" }
+	if ty == MIR_TY_BYTES { return "%MsList" }
 	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "i8" }
 	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "i16" }
 	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "i32" }
@@ -113,6 +130,31 @@ fn llvm_ty(module MirModule, ty UInt32) String {
 	}
 
 	return "i64"
+}
+
+fn type_desc_sym(ty UInt32) String {
+	if ty == MIR_TY_STRING { return "@msrt_desc_string" }
+	if ty == MIR_TY_BYTES { return "@msrt_desc_bytes" }
+	if ty == MIR_TY_BOOL { return "@msrt_desc_bool" }
+	if ty == MIR_TY_FLOAT64 { return "@msrt_desc_float" }
+	if ty == MIR_TY_FLOAT32 { return "@msrt_desc_float32" }
+	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "@.desc_i8" }
+	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "@.desc_i16" }
+	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "@.desc_i32" }
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_NULLABLE_BASE {
+		return f"@.desc_map.{ty - MIR_TY_MAP_BASE}"
+	}
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		return f"@.desc_list.{ty - MIR_TY_LIST_BASE}"
+	}
+	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
+		return f"@.desc_enum.{ty - MIR_TY_ENUM_BASE}"
+	}
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		return f"@.desc_struct.{ty - MIR_TY_STRUCT_BASE}"
+	}
+
+	return "@msrt_desc_int"
 }
 
 fn int_bits(ty UInt32) Int {
@@ -258,6 +300,15 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		return true
 	}
 
+	if op == MOP_STR_VIEW_BYTES {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %bo{id} = alloca %MsList")
+		lines.append(f"  call void @msrt_string_view_bytes(ptr %sa{id}, ptr %bo{id})")
+		lines.append(f"  %v{id} = load %MsList, ptr %bo{id}")
+		return true
+	}
+
 	return false
 }
 
@@ -372,6 +423,173 @@ fn emit_list_op(
 		return true
 	}
 
+	if op == MOP_LIST_JOIN {
+		lty := f.tys[a.to_int()]
+		ed := type_desc_sym(module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
+		lines.append(f"  %la{id} = alloca %MsList")
+		lines.append(f"  store %MsList %v{a}, ptr %la{id}")
+		lines.append(f"  %sb{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(
+			f"  %jr{id} = call i8 @msrt_list_join_fast(ptr %la{id}, ptr {ed}, ptr %sb{id}, ptr %so{id})"
+		)
+		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
+		return true
+	}
+
+	if op == MOP_LIST_CLONE {
+		ed := type_desc_sym(module.list_elems[(ty - MIR_TY_LIST_BASE).to_int()])
+		lines.append(f"  %la{id} = alloca %MsList")
+		lines.append(f"  store %MsList %v{a}, ptr %la{id}")
+		lines.append(f"  %lo{id} = alloca %MsList")
+		lines.append(f"  call void @msrt_list_copy(ptr %la{id}, ptr {ed}, ptr %lo{id})")
+		lines.append(f"  %v{id} = load %MsList, ptr %lo{id}")
+		return true
+	}
+
+	if op == MOP_LIST_EXTEND {
+		lty := f.local_types[a.to_int()]
+		ed := type_desc_sym(module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
+		lines.append(f"  %lb{id} = alloca %MsList")
+		lines.append(f"  store %MsList %v{b}, ptr %lb{id}")
+		lines.append(f"  call void @msrt_list_extend(ptr %l{a}, ptr {ed}, ptr %lb{id})")
+		return true
+	}
+
+	return false
+}
+
+fn emit_map_op(
+	module MirModule,
+	f MirFunc,
+	op UInt8,
+	ty,
+	id,
+	a,
+	b UInt32,
+	var lines List[String],
+) Bool {
+	if op == MOP_MAP_NEW {
+		lines.append(f"  %v{id} = insertvalue %MsMap zeroinitializer, i64 0, 2")
+		return true
+	}
+
+	if op == MOP_MAP_LEN {
+		lines.append(f"  %v{id} = extractvalue %MsMap %v{a}, 2")
+		return true
+	}
+
+	if op == MOP_MAP_SET {
+		mi := (f.local_types[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		kt := module.map_keys[mi]
+		vt := module.map_vals[mi]
+		kty := llvm_ty(module, kt)
+		vty := llvm_ty(module, vt)
+		kd := type_desc_sym(kt)
+		vd := type_desc_sym(vt)
+		ex := b.to_int()
+		kv := f.extra[ex]
+		vv := f.extra[ex + 1]
+		lines.append(f"  %mk{id} = alloca {kty}")
+		lines.append(f"  store {kty} %v{kv}, ptr %mk{id}")
+		lines.append(f"  %mv{id} = alloca {vty}")
+		lines.append(f"  store {vty} %v{vv}, ptr %mv{id}")
+		lines.append(
+			f"  call void @msrt_map_add(ptr %l{a}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mv{id})"
+		)
+		return true
+	}
+
+	if op == MOP_MAP_GET {
+		mi := (f.tys[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		kt := module.map_keys[mi]
+		vt := module.map_vals[mi]
+		kty := llvm_ty(module, kt)
+		vty := llvm_ty(module, vt)
+		oty := llvm_ty(module, ty)
+		kd := type_desc_sym(kt)
+		vd := type_desc_sym(vt)
+		lines.append(f"  %ma{id} = alloca %MsMap")
+		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
+		lines.append(f"  %mk{id} = alloca {kty}")
+		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
+		lines.append(f"  %mo{id} = alloca {vty}")
+		lines.append(
+			f"  %mf{id} = call i8 @msrt_map_get(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mo{id})"
+		)
+		lines.append(f"  %mb{id} = icmp ne i8 %mf{id}, 0")
+		lines.append(f"  %mr{id} = alloca {oty}")
+		lines.append(f"  br i1 %mb{id}, label %mg_hit{id}, label %mg_miss{id}")
+		lines.append(f"mg_hit{id}:")
+		lines.append(f"  %mv{id} = load {vty}, ptr %mo{id}")
+		lines.append(f"  %m0_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
+		lines.append(f"  %m1_{id} = insertvalue {oty} %m0_{id}, {vty} %mv{id}, 1")
+		lines.append(f"  store {oty} %m1_{id}, ptr %mr{id}")
+		lines.append(f"  br label %mg_done{id}")
+		lines.append(f"mg_miss{id}:")
+		lines.append(f"  store {oty} zeroinitializer, ptr %mr{id}")
+		lines.append(f"  br label %mg_done{id}")
+		lines.append(f"mg_done{id}:")
+		lines.append(f"  %v{id} = load {oty}, ptr %mr{id}")
+		return true
+	}
+
+	if op == MOP_MAP_CONTAINS {
+		mi := (f.tys[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		kt := module.map_keys[mi]
+		vt := module.map_vals[mi]
+		kty := llvm_ty(module, kt)
+		kd := type_desc_sym(kt)
+		vd := type_desc_sym(vt)
+		lines.append(f"  %ma{id} = alloca %MsMap")
+		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
+		lines.append(f"  %mk{id} = alloca {kty}")
+		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
+		lines.append(
+			f"  %mc{id} = call i8 @msrt_map_contains(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mk{id})"
+		)
+		lines.append(f"  %v{id} = icmp ne i8 %mc{id}, 0")
+		return true
+	}
+
+	if op == MOP_MAP_CLEAR {
+		mi := (f.local_types[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		kd := type_desc_sym(module.map_keys[mi])
+		vd := type_desc_sym(module.map_vals[mi])
+		lines.append(f"  call void @msrt_map_clear(ptr %l{a}, ptr {kd}, ptr {vd})")
+		return true
+	}
+
+	if op == MOP_MAP_CLONE {
+		mi := (ty - MIR_TY_MAP_BASE).to_int()
+		kd := type_desc_sym(module.map_keys[mi])
+		vd := type_desc_sym(module.map_vals[mi])
+		lines.append(f"  %ma{id} = alloca %MsMap")
+		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
+		lines.append(f"  %mo{id} = alloca %MsMap")
+		lines.append(
+			f"  call void @msrt_map_copy(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mo{id})"
+		)
+		lines.append(f"  %v{id} = load %MsMap, ptr %mo{id}")
+		return true
+	}
+
+	if op == MOP_MAP_KEYS or op == MOP_MAP_VALUES {
+		mi := (f.tys[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		kd := type_desc_sym(module.map_keys[mi])
+		vd := type_desc_sym(module.map_vals[mi])
+		sym := if op == MOP_MAP_KEYS { "msrt_map_keys" } else { "msrt_map_values" }
+		lines.append(f"  %ma{id} = alloca %MsMap")
+		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
+		lines.append(f"  %lo{id} = alloca %MsList")
+		lines.append(
+			f"  call void @{sym}(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %lo{id})"
+		)
+		lines.append(f"  %v{id} = load %MsList, ptr %lo{id}")
+		return true
+	}
+
 	return false
 }
 
@@ -389,6 +607,7 @@ fn emit_inst(
 	b := f.b[i]
 	if emit_str_op(f, op, id, a, b, lines) { return }
 	if emit_list_op(module, f, op, ty, id, a, b, lines) { return }
+	if emit_map_op(module, f, op, ty, id, a, b, lines) { return }
 
 	if op == MOP_ICONST {
 		ity := llvm_ty(module, ty)
@@ -750,6 +969,23 @@ export fn emit_llvm_ir(module MirModule) String {
 	}
 	lines.append("%MsString = type { ptr, i64 }")
 	lines.append("%MsList = type { ptr, i64, i64 }")
+	lines.append("%MsMap = type { ptr, ptr, i64, i64, i64, i64, ptr }")
+	lines.append(
+		"%MsTypeDesc = type { i32, i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr }"
+	)
+
+	for st in module.structs {
+		ftys := st.field_types.map(ft => llvm_ty(module, ft))
+		lines.append(f"%struct.{st.name} = type \{ {ftys.join(", ")} \}")
+	}
+
+	for en in module.enums {
+		var parts = ["i32"]
+		for ft in en.flat_field_types {
+			parts.append(llvm_ty(module, ft))
+		}
+		lines.append(f"%enum.{en.name} = type \{ {parts.join(", ")} \}")
+	}
 
 	if module.uses_runtime {
 		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
@@ -764,7 +1000,63 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare i8 @msrt_string_starts_with(ptr, ptr)")
 		lines.append("declare i8 @msrt_string_ends_with(ptr, ptr)")
 		lines.append("declare void @msrt_string_slice(ptr, i64, i64, ptr)")
+		lines.append("declare void @msrt_string_view_bytes(ptr, ptr)")
 		lines.append("declare ptr @ms_list_extend_grow(ptr, i64, i64)")
+		lines.append("declare i8 @msrt_list_join_fast(ptr, ptr, ptr, ptr)")
+		lines.append("declare void @msrt_list_copy(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_list_extend(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
+		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
+		lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
+		lines.append("declare void @msrt_map_clear(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_map_copy(ptr, ptr, ptr, ptr)")
+		lines.append("declare void @msrt_map_keys(ptr, ptr, ptr, ptr)")
+		lines.append("declare void @msrt_map_values(ptr, ptr, ptr, ptr)")
+		lines.append("@msrt_desc_int = external constant %MsTypeDesc")
+		lines.append("@msrt_desc_bool = external constant %MsTypeDesc")
+		lines.append("@msrt_desc_string = external constant %MsTypeDesc")
+		lines.append("@msrt_desc_bytes = external constant %MsTypeDesc")
+		lines.append("@msrt_desc_float = external constant %MsTypeDesc")
+		lines.append("@msrt_desc_float32 = external constant %MsTypeDesc")
+		lines.append(
+			"@.desc_i8 = private unnamed_addr constant %MsTypeDesc { i32 1, i32 1, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
+		)
+		lines.append(
+			"@.desc_i16 = private unnamed_addr constant %MsTypeDesc { i32 2, i32 2, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
+		)
+		lines.append(
+			"@.desc_i32 = private unnamed_addr constant %MsTypeDesc { i32 4, i32 4, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
+		)
+
+		for si in 0..module.structs.length() {
+			sname := module.structs[si].name
+			lines.append(
+				f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{sname}, ptr null, i32 1) to i32), i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+			)
+		}
+
+		for ei in 0..module.enums.length() {
+			ename := module.enums[ei].name
+			lines.append(
+				f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%enum.{ename}, ptr null, i32 1) to i32), i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+			)
+		}
+
+		for li in 0..module.list_elems.length() {
+			ed := type_desc_sym(module.list_elems[li])
+			lines.append(
+				f"@.desc_list.{li} = private unnamed_addr constant %MsTypeDesc \{ i32 24, i32 8, i32 7, i32 0, ptr {ed}, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+			)
+		}
+
+		for mi in 0..module.map_keys.length() {
+			kd := type_desc_sym(module.map_keys[mi])
+			vd := type_desc_sym(module.map_vals[mi])
+			lines.append(
+				f"@.desc_map.{mi} = private unnamed_addr constant %MsTypeDesc \{ i32 56, i32 8, i32 8, i32 0, ptr {kd}, ptr {vd}, ptr null, ptr null, ptr null, ptr null \}"
+			)
+		}
+
 		lines.append("@.ms_nl_bytes = private unnamed_addr constant [1 x i8] c\"\\0A\"")
 
 		nl_tag := STATIC_STR_TAG + 1
@@ -784,19 +1076,6 @@ export fn emit_llvm_ir(module MirModule) String {
 				)
 			}
 		}
-	}
-
-	for st in module.structs {
-		ftys := st.field_types.map(ft => llvm_ty(module, ft))
-		lines.append(f"%struct.{st.name} = type \{ {ftys.join(", ")} \}")
-	}
-
-	for en in module.enums {
-		var parts = ["i32"]
-		for ft in en.flat_field_types {
-			parts.append(llvm_ty(module, ft))
-		}
-		lines.append(f"%enum.{en.name} = type \{ {parts.join(", ")} \}")
 	}
 
 	lines.append("")

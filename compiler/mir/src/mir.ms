@@ -17,9 +17,11 @@ export MIR_TY_UINT32 UInt32 := 10
 export MIR_TY_UINT64 UInt32 := 11
 export MIR_TY_FLOAT32 UInt32 := 12
 export MIR_TY_FLOAT64 UInt32 := 13
+export MIR_TY_BYTES UInt32 := 14
 export MIR_TY_STRUCT_BASE UInt32 := 100
 export MIR_TY_ENUM_BASE UInt32 := 10000
 export MIR_TY_LIST_BASE UInt32 := 15000
+export MIR_TY_MAP_BASE UInt32 := 17500
 export MIR_TY_NULLABLE_BASE UInt32 := 20000
 export MIR_TY_RESULT_BASE UInt32 := 40000
 // Value instructions
@@ -85,6 +87,19 @@ export MOP_LIST_GET UInt8 := 57  // a=list_val, b=idx_val (ty=T)
 export MOP_LIST_SET UInt8 := 58  // a=local_id, b=extra_idx -> [idx_val, val_id] (ty=MIR_TY_VOID)
 export MOP_LIST_CLEAR UInt8 := 59  // a=local_id, b=0 (ty=MIR_TY_VOID)
 export MOP_LIST_POP UInt8 := 60  // a=local_id, b=0 (ty=T?)
+export MOP_STR_VIEW_BYTES UInt8 := 61  // a=str_val, b=0 (ty=MIR_TY_BYTES)
+export MOP_LIST_JOIN UInt8 := 62  // a=list_val, b=sep_val (ty=MIR_TY_STRING)
+export MOP_LIST_CLONE UInt8 := 63  // a=list_val, b=0 (ty=List[T])
+export MOP_LIST_EXTEND UInt8 := 64  // a=local_id, b=other_val (ty=MIR_TY_VOID)
+export MOP_MAP_NEW UInt8 := 65  // a=0, b=0 (ty=Map[K, V])
+export MOP_MAP_SET UInt8 := 66  // a=local_id, b=extra_idx -> [k_val, v_val] (ty=MIR_TY_VOID)
+export MOP_MAP_GET UInt8 := 67  // a=map_val, b=k_val (ty=V?)
+export MOP_MAP_CONTAINS UInt8 := 68  // a=map_val, b=k_val (ty=MIR_TY_BOOL)
+export MOP_MAP_LEN UInt8 := 69  // a=map_val, b=0 (ty=MIR_TY_INT)
+export MOP_MAP_CLEAR UInt8 := 70  // a=local_id, b=0 (ty=MIR_TY_VOID)
+export MOP_MAP_CLONE UInt8 := 71  // a=map_val, b=0 (ty=Map[K, V])
+export MOP_MAP_KEYS UInt8 := 72  // a=map_val, b=0 (ty=List[K])
+export MOP_MAP_VALUES UInt8 := 73  // a=map_val, b=0 (ty=List[V])
 
 export type MirStruct {
 	name String
@@ -126,6 +141,8 @@ export type MirModule {
 	uses_runtime Bool = false
 	enums List[MirEnum] = []
 	list_elems List[UInt32] = []
+	map_keys List[UInt32] = []
+	map_vals List[UInt32] = []
 }
 
 export fn mir_func_new(

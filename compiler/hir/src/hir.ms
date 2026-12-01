@@ -78,6 +78,19 @@ export HK_LIST_SET UInt8 := 77  // a=local_id, b=extra_idx -> [idx_expr, val_exp
 export HK_LIST_CLEAR UInt8 := 78  // a=local_id, b=0 (ty=TY_VOID)
 export HK_LIST_POP UInt8 := 79  // a=local_id, b=0 (ty=T?)
 export HK_FOR_LIST UInt8 := 80  // a=var_local_id, b=extra_idx -> [list_expr, body_block]
+export HK_STR_VIEW_BYTES UInt8 := 81  // a=str_expr, b=0 (ty=TY_BYTES)
+export HK_LIST_JOIN UInt8 := 82  // a=list_expr, b=sep_expr (ty=TY_STRING)
+export HK_LIST_CLONE UInt8 := 83  // a=list_expr, b=0 (ty=List[T])
+export HK_LIST_EXTEND UInt8 := 84  // a=local_id, b=other_list_expr (ty=TY_VOID)
+export HK_MAP_NEW UInt8 := 85  // a=0, b=0 (ty=Map[K, V])
+export HK_MAP_SET UInt8 := 86  // a=local_id, b=extra_idx -> [key_expr, val_expr] (ty=TY_VOID)
+export HK_MAP_GET UInt8 := 87  // a=map_expr, b=key_expr (ty=V?)
+export HK_MAP_CONTAINS UInt8 := 88  // a=map_expr, b=key_expr (ty=TY_BOOL)
+export HK_MAP_LEN UInt8 := 89  // a=map_expr, b=0 (ty=TY_INT)
+export HK_MAP_CLEAR UInt8 := 90  // a=local_id, b=0 (ty=TY_VOID)
+export HK_MAP_CLONE UInt8 := 91  // a=map_expr, b=0 (ty=Map[K, V])
+export HK_MAP_KEYS UInt8 := 92  // a=map_expr, b=0 (ty=List[K])
+export HK_MAP_VALUES UInt8 := 93  // a=map_expr, b=0 (ty=List[V])
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1
@@ -147,6 +160,8 @@ export type HirModule {
 	diags List[Diagnostic]
 	enums List[HirEnum] = []
 	list_elems List[UInt32] = []
+	map_keys List[UInt32] = []
+	map_vals List[UInt32] = []
 }
 
 export fn hir_module_new() HirModule {
