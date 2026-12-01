@@ -9,6 +9,7 @@ import (
 	find_param_index,
 	infer_if_ty,
 	is_extern_flag,
+	is_recv_move_flag,
 	is_recv_var_flag,
 	null_check_var,
 	read_fn_param_default,
@@ -456,7 +457,9 @@ fn var Checker.emit_float_lit(ty UInt32, text String, move span Span) UInt32 {
 	return self.hir.add_node(HK_FLOAT_LIT, ty, sid, 0, span)
 }
 
-fn var Checker.emit_sign_cmp(lt, gt UInt32, move span Span) UInt32 {
+fn var Checker.emit_sign_cmp(a, b UInt32, move span Span) UInt32 {
+	lt := self.hir.add_node(HK_CMP_LT, TY_BOOL, a, b, span.clone())
+	gt := self.hir.add_node(HK_CMP_GT, TY_BOOL, a, b, span.clone())
 	m1 := self.emit_int_lit(TY_INT, -1, span.clone())
 	p1 := self.emit_int_lit(TY_INT, 1, span.clone())
 	z0 := self.emit_int_lit(TY_INT, 0, span.clone())
@@ -466,6 +469,125 @@ fn var Checker.emit_sign_cmp(lt, gt UInt32, move span Span) UInt32 {
 	ie1 := self.hir.push_extra(m1)
 	_e1 := self.hir.push_extra(inner)
 	return self.hir.add_node(HK_IF, TY_INT, lt, ie1, span)
+}
+
+fn var Checker.emit_str_lit(text String, move span Span) UInt32 {
+	sid := self.hir.strings.intern(text)
+	return self.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
+}
+
+fn var Checker.emit_block_expr(ty UInt32, stmts List[UInt32], move span Span) UInt32 {
+	bex := self.hir.extra.length().to_uint32() or 0
+	for st in stmts { _p := self.hir.push_extra(st) }
+	return self.hir.add_node(HK_BLOCK, ty, bex, stmts.length().to_uint32() or 0, span)
+}
+
+fn var Checker.emit_to_string(eh, ety UInt32, move span Span) UInt32 {
+	if ety == TY_STRING { return eh }
+
+	if is_int_type(ety) {
+		val := if ety == TY_INT {
+			eh
+		} else {
+			self.hir.add_node(HK_CAST, TY_INT, eh, 0, span.clone())
+		}
+		return self.hir.add_node(HK_INT_TO_STR, TY_STRING, val, 0, span)
+	}
+
+	if is_float_type(ety) {
+		val := if ety == TY_FLOAT64 {
+			eh
+		} else {
+			self.hir.add_node(HK_CAST, TY_FLOAT64, eh, 0, span.clone())
+		}
+		return self.hir.add_node(HK_FLOAT_TO_STR, TY_STRING, val, 0, span)
+	}
+
+	if ety == TY_BOOL {
+		t_node := self.emit_str_lit("true", span.clone())
+		f_node := self.emit_str_lit("false", span.clone())
+		iex := self.hir.push_extra(t_node)
+		_f := self.hir.push_extra(f_node)
+		return self.hir.add_node(HK_IF, TY_STRING, eh, iex, span)
+	}
+
+	if is_list_ty(ety) {
+		elem_ty := self.list_elem(ety)
+		tag_n := self.hir.tags.length()
+		lst_id := self.declare_local(f"__ls_{tag_n}", ety, false)
+		acc_id := self.declare_local(f"__la_{tag_n}", TY_STRING, true)
+		idx_id := self.declare_local(f"__li_{tag_n}", TY_INT, true)
+		len_id := self.declare_local(f"__ln_{tag_n}", TY_INT, false)
+		d_lst := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, lst_id, eh, span.clone())
+		open_b := self.emit_str_lit("[", span.clone())
+		d_acc := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, acc_id, open_b, span.clone())
+		z0 := self.emit_int_lit(TY_INT, 0, span.clone())
+		d_idx := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, z0, span.clone())
+		g_lst0 := self.hir.add_node(HK_LOCAL_GET, ety, lst_id, 0, span.clone())
+		ln_e := self.hir.add_node(HK_LIST_LEN, TY_INT, g_lst0, 0, span.clone())
+		d_len := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln_e, span.clone())
+		g_i0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		g_n0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+		cond := self.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_n0, span.clone())
+		g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		z1 := self.emit_int_lit(TY_INT, 0, span.clone())
+		gt0 := self.hir.add_node(HK_CMP_GT, TY_BOOL, g_i1, z1, span.clone())
+		g_acc0 := self.hir.add_node(HK_LOCAL_GET, TY_STRING, acc_id, 0, span.clone())
+		comma := self.emit_str_lit(", ", span.clone())
+		cat_c := self.hir.add_node(
+			HK_STR_CONCAT,
+			TY_STRING,
+			g_acc0,
+			comma,
+			span.clone(),
+		)
+		set_c := self.hir.add_node(HK_LOCAL_SET, TY_VOID, acc_id, cat_c, span.clone())
+		then_c := self.emit_block_expr(TY_VOID, [set_c], span.clone())
+		ie_c := self.hir.push_extra(then_c)
+		_ec := self.hir.push_extra(HIR_NONE)
+		if_c := self.hir.add_node(HK_IF, TY_VOID, gt0, ie_c, span.clone())
+		g_lst1 := self.hir.add_node(HK_LOCAL_GET, ety, lst_id, 0, span.clone())
+		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		el := self.hir.add_node(HK_LIST_GET, elem_ty, g_lst1, g_i2, span.clone())
+		el_s := self.emit_to_string(el, elem_ty, span.clone())
+		g_acc1 := self.hir.add_node(HK_LOCAL_GET, TY_STRING, acc_id, 0, span.clone())
+		cat_e := self.hir.add_node(HK_STR_CONCAT, TY_STRING, g_acc1, el_s, span.clone())
+		set_e := self.hir.add_node(HK_LOCAL_SET, TY_VOID, acc_id, cat_e, span.clone())
+		g_i3 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		one := self.emit_int_lit(TY_INT, 1, span.clone())
+		inc := self.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i3, one, span.clone())
+		set_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
+		wbody := self.emit_block_expr(TY_VOID, [if_c, set_e, set_i], span.clone())
+		wloop := self.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone())
+		g_acc2 := self.hir.add_node(HK_LOCAL_GET, TY_STRING, acc_id, 0, span.clone())
+		close_b := self.emit_str_lit("]", span.clone())
+		fin := self.hir.add_node(
+			HK_STR_CONCAT,
+			TY_STRING,
+			g_acc2,
+			close_b,
+			span.clone(),
+		)
+		fin_st := self.hir.add_node(HK_EXPR_STMT, TY_STRING, fin, 0, span.clone())
+		return self.emit_block_expr(
+			TY_STRING,
+			[d_lst, d_acc, d_idx, d_len, wloop, fin_st],
+			span,
+		)
+	}
+
+	if is_struct_ty(ety) {
+		mkey := f"{self.hir.structs[struct_idx(ety).to_int()].name}.to_string"
+		mfid := self.fn_index.get(mkey)
+
+		if mfid != null {
+			cex := self.hir.push_extra(1)
+			_a := self.hir.push_extra(eh)
+			return self.hir.add_node(HK_CALL, TY_STRING, mfid, cex, span)
+		}
+	}
+
+	return HIR_NONE
 }
 
 fn collect_ident_names(ast Ast, node UInt32, var out Map[String, Bool]) Void {
@@ -2585,21 +2707,23 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 
 				if mname == "sign" {
 					z := self.emit_float_lit(rty, "0.0", span.clone())
-					lt0 := self.hir.add_node(
-						HK_CMP_LT,
-						TY_BOOL,
-						recv_val,
-						z,
+					return self.emit_sign_cmp(recv_val, z, span)
+				}
+
+				if mname == "compare" and ast.extra[ast.rhs(node).to_int()] == 1 {
+					other := self.coerce_expr(
+						self.check_expr(
+							ast,
+							ast.extra[
+								ast.rhs(
+									node
+								).to_int() + 1
+							],
+						),
+						rty,
 						span.clone(),
 					)
-					gt0 := self.hir.add_node(
-						HK_CMP_GT,
-						TY_BOOL,
-						recv_val,
-						z,
-						span.clone(),
-					)
-					return self.emit_sign_cmp(lt0, gt0, span)
+					return self.emit_sign_cmp(recv_val, other, span)
 				}
 			}
 
@@ -3189,58 +3313,8 @@ fn var Checker.check_fstr(raw_tok String, move span Span) UInt32 {
 			if not sub_ast.decls.is_empty() {
 				eh := self.check_expr(sub_ast, sub_ast.decls[0])
 				ety := self.hir.ty(eh)
-
-				if ety == TY_STRING {
-					parts.append(eh)
-				} else if is_int_type(ety) {
-					parts.append(
-						self.hir.add_node(
-							HK_INT_TO_STR,
-							TY_STRING,
-							eh,
-							0,
-							span.clone(),
-						)
-					)
-				} else if is_float_type(ety) {
-					parts.append(
-						self.hir.add_node(
-							HK_FLOAT_TO_STR,
-							TY_STRING,
-							eh,
-							0,
-							span.clone(),
-						)
-					)
-				} else if ety == TY_BOOL {
-					t_sid := self.hir.strings.intern("true")
-					f_sid := self.hir.strings.intern("false")
-					t_node := self.hir.add_node(
-						HK_STR_LIT,
-						TY_STRING,
-						t_sid,
-						0,
-						span.clone(),
-					)
-					f_node := self.hir.add_node(
-						HK_STR_LIT,
-						TY_STRING,
-						f_sid,
-						0,
-						span.clone(),
-					)
-					iex := self.hir.push_extra(t_node)
-					_f := self.hir.push_extra(f_node)
-					parts.append(
-						self.hir.add_node(
-							HK_IF,
-							TY_STRING,
-							eh,
-							iex,
-							span.clone(),
-						)
-					)
-				}
+				sh := self.emit_to_string(eh, ety, span.clone())
+				if sh != HIR_NONE { parts.append(sh) }
 			}
 
 			i = j
@@ -3295,6 +3369,33 @@ fn var Checker.check_str_method(
 			span,
 		)
 	}
+	if mname == "lower" {
+		return self.extern_runtime_call(
+			"msrt_string_lower",
+			[TY_STRING],
+			TY_STRING,
+			[recv_val],
+			span,
+		)
+	}
+	if mname == "reverse" {
+		return self.extern_runtime_call(
+			"msrt_string_reverse",
+			[TY_STRING],
+			TY_STRING,
+			[recv_val],
+			span,
+		)
+	}
+	if mname == "scalar_length" {
+		return self.extern_runtime_call(
+			"msrt_string_scalar_length",
+			[TY_STRING],
+			TY_INT,
+			[recv_val],
+			span,
+		)
+	}
 	if mname == "trim_start" {
 		return self.extern_runtime_call(
 			"msrt_string_trim_start",
@@ -3313,9 +3414,36 @@ fn var Checker.check_str_method(
 			span,
 		)
 	}
+	if mname == "quote" {
+		return self.extern_runtime_call(
+			"msrt_string_quote",
+			[TY_STRING],
+			TY_STRING,
+			[recv_val],
+			span,
+		)
+	}
 	if mname == "chars" {
 		return self.extern_runtime_call(
 			"msrt_string_chars",
+			[TY_STRING],
+			self.intern_list_ty(TY_STRING),
+			[recv_val],
+			span,
+		)
+	}
+	if mname == "lines" {
+		return self.extern_runtime_call(
+			"msrt_string_lines",
+			[TY_STRING],
+			self.intern_list_ty(TY_STRING),
+			[recv_val],
+			span,
+		)
+	}
+	if mname == "fields" {
+		return self.extern_runtime_call(
+			"msrt_string_fields",
 			[TY_STRING],
 			self.intern_list_ty(TY_STRING),
 			[recv_val],
@@ -3328,6 +3456,40 @@ fn var Checker.check_str_method(
 			[TY_STRING],
 			self.intern_list_ty(TY_INT),
 			[recv_val],
+			span,
+		)
+	}
+
+	if mname == "compare" and argc == 1 {
+		other := self.check_expr(ast, ast.extra[ex + 1])
+		return self.extern_runtime_call(
+			"msrt_string_compare",
+			[TY_STRING, TY_STRING],
+			TY_INT,
+			[recv_val, other],
+			span,
+		)
+	}
+
+	if mname == "repeat" and argc == 1 {
+		cnt := self.check_expr(ast, ast.extra[ex + 1])
+		return self.extern_runtime_call(
+			"msrt_string_repeat",
+			[TY_STRING, TY_INT],
+			TY_STRING,
+			[recv_val, cnt],
+			span,
+		)
+	}
+
+	if mname == "replace_first" and argc == 2 {
+		a0 := self.check_expr(ast, ast.extra[ex + 1])
+		a1 := self.check_expr(ast, ast.extra[ex + 2])
+		return self.extern_runtime_call(
+			"msrt_string_replace_first",
+			[TY_STRING, TY_STRING, TY_STRING],
+			TY_STRING,
+			[recv_val, a0, a1],
 			span,
 		)
 	}
@@ -3580,6 +3742,144 @@ fn var Checker.check_bytes_method(
 	return HIR_NONE
 }
 
+fn var Checker.emit_list_slice_copy(
+	recv_val,
+	rty,
+	start_h,
+	end_h UInt32,
+	move span Span,
+) UInt32 {
+	ety := self.list_elem(rty)
+	tag_n := self.hir.tags.length()
+	src_id := self.declare_local(f"__sl_s_{tag_n}", rty, false)
+	out_id := self.declare_local(f"__sl_o_{tag_n}", rty, true)
+	idx_id := self.declare_local(f"__sl_i_{tag_n}", TY_INT, true)
+	end_id := self.declare_local(f"__sl_e_{tag_n}", TY_INT, false)
+	d_src := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
+	lex := self.hir.push_extra(0)
+	empty_l := self.hir.add_node(HK_LIST_LIT, rty, lex, 0, span.clone())
+	d_out := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, empty_l, span.clone())
+	d_idx := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, start_h, span.clone())
+	d_end := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, end_id, end_h, span.clone())
+	g_i0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+	g_e0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, end_id, 0, span.clone())
+	cond := self.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_e0, span.clone())
+	g_src := self.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+	g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+	el := self.hir.add_node(HK_LIST_GET, ety, g_src, g_i1, span.clone())
+	out_ptr := self.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
+	app := self.hir.add_node(HK_LIST_APPEND, TY_VOID, out_ptr, el, span.clone())
+	g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+	one := self.emit_int_lit(TY_INT, 1, span.clone())
+	inc := self.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i2, one, span.clone())
+	set_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
+	wbody := self.emit_block_expr(TY_VOID, [app, set_i], span.clone())
+	wloop := self.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone())
+	g_out := self.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+	fin := self.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone())
+	return self.emit_block_expr(rty, [d_src, d_out, d_idx, d_end, wloop, fin], span)
+}
+
+fn var Checker.emit_clamp_index(n_h, len_h UInt32, move span Span) UInt32 {
+	z0 := self.emit_int_lit(TY_INT, 0, span.clone())
+	lt0 := self.hir.add_node(HK_CMP_LT, TY_BOOL, n_h, z0, span.clone())
+	gtl := self.hir.add_node(HK_CMP_GT, TY_BOOL, n_h, len_h, span.clone())
+	ie2 := self.hir.push_extra(len_h)
+	_e2 := self.hir.push_extra(n_h)
+	inner := self.hir.add_node(HK_IF, TY_INT, gtl, ie2, span.clone())
+	ie1 := self.hir.push_extra(z0)
+	_e1 := self.hir.push_extra(inner)
+	return self.hir.add_node(HK_IF, TY_INT, lt0, ie1, span)
+}
+
+fn var Checker.emit_list_sort_body(
+	out_id,
+	rty,
+	cmp_h UInt32,
+	move span Span,
+) List[UInt32] {
+	ety := self.list_elem(rty)
+	tag_n := self.hir.tags.length()
+	cmp_id := self.declare_local(f"__sc_{tag_n}", self.hir.ty(cmp_h), false)
+	len_id := self.declare_local(f"__sn_{tag_n}", TY_INT, false)
+	i_id := self.declare_local(f"__si_{tag_n}", TY_INT, true)
+	j_id := self.declare_local(f"__sj_{tag_n}", TY_INT, true)
+	key_id := self.declare_local(f"__sk_{tag_n}", ety, false)
+	d_cmp := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, cmp_id, cmp_h, span.clone())
+	g_o0 := self.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+	ln_e := self.hir.add_node(HK_LIST_LEN, TY_INT, g_o0, 0, span.clone())
+	d_len := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln_e, span.clone())
+	one0 := self.emit_int_lit(TY_INT, 1, span.clone())
+	d_i := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, i_id, one0, span.clone())
+	g_i0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	g_n0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+	outer_cond := self.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_n0, span.clone())
+	g_o1 := self.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+	g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	key_e := self.hir.add_node(HK_LIST_GET, ety, g_o1, g_i1, span.clone())
+	d_key := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, key_id, key_e, span.clone())
+	g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	one1 := self.emit_int_lit(TY_INT, 1, span.clone())
+	j_init := self.hir.add_node(HK_SUB_CHECKED, TY_INT, g_i2, one1, span.clone())
+	d_j := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, j_id, j_init, span.clone())
+	g_j0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
+	z0 := self.emit_int_lit(TY_INT, 0, span.clone())
+	j_ge0 := self.hir.add_node(HK_CMP_GE, TY_BOOL, g_j0, z0, span.clone())
+	g_o2 := self.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+	g_j1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
+	oj := self.hir.add_node(HK_LIST_GET, ety, g_o2, g_j1, span.clone())
+	g_key0 := self.hir.add_node(HK_LOCAL_GET, ety, key_id, 0, span.clone())
+	g_cmp := self.hir.add_node(
+		HK_LOCAL_GET,
+		self.hir.ty(cmp_h),
+		cmp_id,
+		0,
+		span.clone(),
+	)
+	cex := self.hir.push_extra(2)
+	_a0 := self.hir.push_extra(oj)
+	_a1 := self.hir.push_extra(g_key0)
+	cmp_res := self.hir.add_node(HK_INDIRECT_CALL, TY_INT, g_cmp, cex, span.clone())
+	z1 := self.emit_int_lit(TY_INT, 0, span.clone())
+	cmp_gt0 := self.hir.add_node(HK_CMP_GT, TY_BOOL, cmp_res, z1, span.clone())
+	inner_cond := self.hir.add_node(HK_AND, TY_BOOL, j_ge0, cmp_gt0, span.clone())
+	g_j2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
+	one2 := self.emit_int_lit(TY_INT, 1, span.clone())
+	jp1 := self.hir.add_node(HK_ADD_CHECKED, TY_INT, g_j2, one2, span.clone())
+	g_o3 := self.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+	g_j3 := self.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
+	oj2 := self.hir.add_node(HK_LIST_GET, ety, g_o3, g_j3, span.clone())
+	optr0 := self.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
+	sex0 := self.hir.push_extra(jp1)
+	_sv0 := self.hir.push_extra(oj2)
+	set_shift := self.hir.add_node(HK_LIST_SET, TY_VOID, optr0, sex0, span.clone())
+	g_j4 := self.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
+	one3 := self.emit_int_lit(TY_INT, 1, span.clone())
+	jm1 := self.hir.add_node(HK_SUB_CHECKED, TY_INT, g_j4, one3, span.clone())
+	set_j := self.hir.add_node(HK_LOCAL_SET, TY_VOID, j_id, jm1, span.clone())
+	ibody := self.emit_block_expr(TY_VOID, [set_shift, set_j], span.clone())
+	iloop := self.hir.add_node(HK_WHILE, TY_VOID, inner_cond, ibody, span.clone())
+	g_j5 := self.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
+	one4 := self.emit_int_lit(TY_INT, 1, span.clone())
+	jp1_f := self.hir.add_node(HK_ADD_CHECKED, TY_INT, g_j5, one4, span.clone())
+	g_key1 := self.hir.add_node(HK_LOCAL_GET, ety, key_id, 0, span.clone())
+	optr1 := self.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
+	sex1 := self.hir.push_extra(jp1_f)
+	_sv1 := self.hir.push_extra(g_key1)
+	set_key := self.hir.add_node(HK_LIST_SET, TY_VOID, optr1, sex1, span.clone())
+	g_i3 := self.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	one5 := self.emit_int_lit(TY_INT, 1, span.clone())
+	ip1 := self.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i3, one5, span.clone())
+	set_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, i_id, ip1, span.clone())
+	obody := self.emit_block_expr(
+		TY_VOID,
+		[d_key, d_j, iloop, set_key, set_i],
+		span.clone(),
+	)
+	oloop := self.hir.add_node(HK_WHILE, TY_VOID, outer_cond, obody, span)
+	return [d_cmp, d_len, d_i, oloop]
+}
+
 fn var Checker.check_list_method(
 	ast Ast,
 	recv_ast,
@@ -3595,19 +3895,20 @@ fn var Checker.check_list_method(
 
 	if mname == "is_empty" {
 		ln := self.hir.add_node(HK_LIST_LEN, TY_INT, recv_val, 0, span.clone())
-		z_idx := self.hir.add_int(0)
-		z := self.hir.add_node(HK_INT_LIT, TY_INT, z_idx, 0, span.clone())
+		z := self.emit_int_lit(TY_INT, 0, span.clone())
 		return self.hir.add_node(HK_CMP_EQ, TY_BOOL, ln, z, span)
 	}
 
-	if mname == "clone" or mname == "sorted" {
+	if mname == "to_string" {
+		return self.emit_to_string(recv_val, rty, span)
+	}
+	if mname == "clone" {
 		return self.hir.add_node(HK_LIST_CLONE, rty, recv_val, 0, span)
 	}
 
 	if mname == "first" {
 		ety := self.list_elem(rty)
-		z_idx := self.hir.add_int(0)
-		z := self.hir.add_node(HK_INT_LIT, TY_INT, z_idx, 0, span.clone())
+		z := self.emit_int_lit(TY_INT, 0, span.clone())
 		return self.hir.add_node(
 			HK_LIST_GET_OPT,
 			make_nullable_ty(ety),
@@ -3620,8 +3921,7 @@ fn var Checker.check_list_method(
 	if mname == "last" {
 		ety := self.list_elem(rty)
 		ln := self.hir.add_node(HK_LIST_LEN, TY_INT, recv_val, 0, span.clone())
-		o_idx := self.hir.add_int(1)
-		one := self.hir.add_node(HK_INT_LIT, TY_INT, o_idx, 0, span.clone())
+		one := self.emit_int_lit(TY_INT, 1, span.clone())
 		idx := self.hir.add_node(HK_SUB_CHECKED, TY_INT, ln, one, span.clone())
 		return self.hir.add_node(
 			HK_LIST_GET_OPT,
@@ -3632,8 +3932,226 @@ fn var Checker.check_list_method(
 		)
 	}
 
+	if mname == "reversed" {
+		ety := self.list_elem(rty)
+		tag_n := self.hir.tags.length()
+		src_id := self.declare_local(f"__rv_s_{tag_n}", rty, false)
+		out_id := self.declare_local(f"__rv_o_{tag_n}", rty, true)
+		idx_id := self.declare_local(f"__rv_i_{tag_n}", TY_INT, true)
+		d_src := self.hir.add_node(
+			HK_LOCAL_DEF,
+			TY_VOID,
+			src_id,
+			recv_val,
+			span.clone(),
+		)
+		lex := self.hir.push_extra(0)
+		empty_l := self.hir.add_node(HK_LIST_LIT, rty, lex, 0, span.clone())
+		d_out := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, empty_l, span.clone())
+		g_s0 := self.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+		ln := self.hir.add_node(HK_LIST_LEN, TY_INT, g_s0, 0, span.clone())
+		one0 := self.emit_int_lit(TY_INT, 1, span.clone())
+		init_i := self.hir.add_node(HK_SUB_CHECKED, TY_INT, ln, one0, span.clone())
+		d_idx := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, init_i, span.clone())
+		g_i0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		z0 := self.emit_int_lit(TY_INT, 0, span.clone())
+		cond := self.hir.add_node(HK_CMP_GE, TY_BOOL, g_i0, z0, span.clone())
+		g_s1 := self.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+		g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		el := self.hir.add_node(HK_LIST_GET, ety, g_s1, g_i1, span.clone())
+		optr := self.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
+		app := self.hir.add_node(HK_LIST_APPEND, TY_VOID, optr, el, span.clone())
+		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		one1 := self.emit_int_lit(TY_INT, 1, span.clone())
+		dec := self.hir.add_node(HK_SUB_CHECKED, TY_INT, g_i2, one1, span.clone())
+		set_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, dec, span.clone())
+		wbody := self.emit_block_expr(TY_VOID, [app, set_i], span.clone())
+		wloop := self.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone())
+		g_out := self.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+		fin := self.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone())
+		return self.emit_block_expr(rty, [d_src, d_out, d_idx, wloop, fin], span)
+	}
+
 	ex := ast.rhs(call_node).to_int()
 	argc := ast.extra[ex].to_int()
+
+	if mname == "take" and argc == 1 {
+		cnt_h := self.check_expr(ast, ast.extra[ex + 1])
+		tag_n := self.hir.tags.length()
+		src_id := self.declare_local(f"__tk_s_{tag_n}", rty, false)
+		cnt_id := self.declare_local(f"__tk_c_{tag_n}", TY_INT, false)
+		d_src := self.hir.add_node(
+			HK_LOCAL_DEF,
+			TY_VOID,
+			src_id,
+			recv_val,
+			span.clone(),
+		)
+		d_cnt := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, cnt_id, cnt_h, span.clone())
+		g_s0 := self.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+		ln := self.hir.add_node(HK_LIST_LEN, TY_INT, g_s0, 0, span.clone())
+		g_c := self.hir.add_node(HK_LOCAL_GET, TY_INT, cnt_id, 0, span.clone())
+		end_h := self.emit_clamp_index(g_c, ln, span.clone())
+		g_s1 := self.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+		z0 := self.emit_int_lit(TY_INT, 0, span.clone())
+		res := self.emit_list_slice_copy(g_s1, rty, z0, end_h, span.clone())
+		fin := self.hir.add_node(HK_EXPR_STMT, rty, res, 0, span.clone())
+		return self.emit_block_expr(rty, [d_src, d_cnt, fin], span)
+	}
+
+	if mname == "drop" and argc == 1 {
+		cnt_h := self.check_expr(ast, ast.extra[ex + 1])
+		tag_n := self.hir.tags.length()
+		src_id := self.declare_local(f"__dr_s_{tag_n}", rty, false)
+		cnt_id := self.declare_local(f"__dr_c_{tag_n}", TY_INT, false)
+		len_id := self.declare_local(f"__dr_n_{tag_n}", TY_INT, false)
+		d_src := self.hir.add_node(
+			HK_LOCAL_DEF,
+			TY_VOID,
+			src_id,
+			recv_val,
+			span.clone(),
+		)
+		d_cnt := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, cnt_id, cnt_h, span.clone())
+		g_s0 := self.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+		ln := self.hir.add_node(HK_LIST_LEN, TY_INT, g_s0, 0, span.clone())
+		d_len := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone())
+		g_c := self.hir.add_node(HK_LOCAL_GET, TY_INT, cnt_id, 0, span.clone())
+		g_n0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+		start_h := self.emit_clamp_index(g_c, g_n0, span.clone())
+		g_s1 := self.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+		g_n1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+		res := self.emit_list_slice_copy(g_s1, rty, start_h, g_n1, span.clone())
+		fin := self.hir.add_node(HK_EXPR_STMT, rty, res, 0, span.clone())
+		return self.emit_block_expr(rty, [d_src, d_cnt, d_len, fin], span)
+	}
+
+	if mname == "concat" and argc == 1 {
+		other_h := self.check_expr(ast, ast.extra[ex + 1])
+		tag_n := self.hir.tags.length()
+		out_id := self.declare_local(f"__cc_{tag_n}", rty, true)
+		cloned := self.hir.add_node(HK_LIST_CLONE, rty, recv_val, 0, span.clone())
+		d_out := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, cloned, span.clone())
+		optr := self.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
+		ext := self.hir.add_node(HK_LIST_EXTEND, TY_VOID, optr, other_h, span.clone())
+		g_out := self.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+		fin := self.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone())
+		return self.emit_block_expr(rty, [d_out, ext, fin], span)
+	}
+
+	if mname == "sorted" {
+		if argc == 0 {
+			tag_n := self.hir.tags.length()
+			out_id := self.declare_local(f"__sd_{tag_n}", rty, true)
+			cloned := self.hir.add_node(HK_LIST_CLONE, rty, recv_val, 0, span.clone())
+			d_out := self.hir.add_node(
+				HK_LOCAL_DEF,
+				TY_VOID,
+				out_id,
+				cloned,
+				span.clone(),
+			)
+			optr := self.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
+			srt := self.hir.add_node(HK_LIST_SORT, TY_VOID, optr, 0, span.clone())
+			g_out := self.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+			fin := self.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone())
+			return self.emit_block_expr(rty, [d_out, srt, fin], span)
+		}
+
+		if argc == 1 {
+			ety := self.list_elem(rty)
+			cmp_ast := ast.extra[ex + 1]
+			cmp_ty := self.intern_fn_ty([ety, ety], TY_INT)
+			cmp_h := if ast.tag(cmp_ast) == NK_LAMBDA {
+				self.check_lambda(ast, cmp_ast, cmp_ty, span.clone())
+			} else {
+				self.check_expr(ast, cmp_ast)
+			}
+			tag_n := self.hir.tags.length()
+			out_id := self.declare_local(f"__sd_{tag_n}", rty, true)
+			cloned := self.hir.add_node(HK_LIST_CLONE, rty, recv_val, 0, span.clone())
+			d_out := self.hir.add_node(
+				HK_LOCAL_DEF,
+				TY_VOID,
+				out_id,
+				cloned,
+				span.clone(),
+			)
+			var stmts = [d_out]
+			stmts.append_all(self.emit_list_sort_body(out_id, rty, cmp_h, span.clone()))
+
+			g_out := self.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+			stmts.append(self.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone()))
+			return self.emit_block_expr(rty, stmts, span)
+		}
+	}
+
+	if mname == "contains" and argc == 1 {
+		ety := self.list_elem(rty)
+		needle_h := self.coerce_expr(
+			self.check_expr(ast, ast.extra[ex + 1]),
+			ety,
+			span.clone(),
+		)
+		tag_n := self.hir.tags.length()
+		src_id := self.declare_local(f"__cn_s_{tag_n}", rty, false)
+		ndl_id := self.declare_local(f"__cn_n_{tag_n}", ety, false)
+		res_id := self.declare_local(f"__cn_r_{tag_n}", TY_BOOL, true)
+		idx_id := self.declare_local(f"__cn_i_{tag_n}", TY_INT, true)
+		len_id := self.declare_local(f"__cn_l_{tag_n}", TY_INT, false)
+		d_src := self.hir.add_node(
+			HK_LOCAL_DEF,
+			TY_VOID,
+			src_id,
+			recv_val,
+			span.clone(),
+		)
+		d_ndl := self.hir.add_node(
+			HK_LOCAL_DEF,
+			TY_VOID,
+			ndl_id,
+			needle_h,
+			span.clone(),
+		)
+		bf := self.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span.clone())
+		d_res := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, res_id, bf, span.clone())
+		z0 := self.emit_int_lit(TY_INT, 0, span.clone())
+		d_idx := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, z0, span.clone())
+		g_s0 := self.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+		ln := self.hir.add_node(HK_LIST_LEN, TY_INT, g_s0, 0, span.clone())
+		d_len := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone())
+		g_i0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		g_l0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+		c_lt := self.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_l0, span.clone())
+		g_r0 := self.hir.add_node(HK_LOCAL_GET, TY_BOOL, res_id, 0, span.clone())
+		c_not := self.hir.add_node(HK_NOT, TY_BOOL, g_r0, 0, span.clone())
+		cond := self.hir.add_node(HK_AND, TY_BOOL, c_lt, c_not, span.clone())
+		g_s1 := self.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+		g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		el := self.hir.add_node(HK_LIST_GET, ety, g_s1, g_i1, span.clone())
+		g_n := self.hir.add_node(HK_LOCAL_GET, ety, ndl_id, 0, span.clone())
+		eq_op := if ety == TY_STRING { HK_STR_EQ } else { HK_CMP_EQ }
+		eq := self.hir.add_node(eq_op, TY_BOOL, el, g_n, span.clone())
+		bt := self.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
+		set_r := self.hir.add_node(HK_LOCAL_SET, TY_VOID, res_id, bt, span.clone())
+		then_b := self.emit_block_expr(TY_VOID, [set_r], span.clone())
+		ie := self.hir.push_extra(then_b)
+		_el := self.hir.push_extra(HIR_NONE)
+		if_eq := self.hir.add_node(HK_IF, TY_VOID, eq, ie, span.clone())
+		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		one := self.emit_int_lit(TY_INT, 1, span.clone())
+		inc := self.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i2, one, span.clone())
+		set_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
+		wbody := self.emit_block_expr(TY_VOID, [if_eq, set_i], span.clone())
+		wloop := self.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone())
+		g_r1 := self.hir.add_node(HK_LOCAL_GET, TY_BOOL, res_id, 0, span.clone())
+		fin := self.hir.add_node(HK_EXPR_STMT, TY_BOOL, g_r1, 0, span.clone())
+		return self.emit_block_expr(
+			TY_BOOL,
+			[d_src, d_ndl, d_res, d_idx, d_len, wloop, fin],
+			span,
+		)
+	}
 
 	if mname == "repeated" and argc == 1 {
 		cnt_h := self.check_expr(ast, ast.extra[ex + 1])
@@ -3708,7 +4226,27 @@ fn var Checker.check_list_method(
 	}
 
 	if mname == "sort" {
-		return self.hir.add_node(HK_LIST_SORT, TY_VOID, ptr_h, 0, span)
+		if argc == 0 {
+			return self.hir.add_node(HK_LIST_SORT, TY_VOID, ptr_h, 0, span)
+		}
+
+		if argc == 1 and ast.tag(recv_ast) == NK_IDENT {
+			rname := ast.strings.get(ast.lhs(recv_ast)).clone()
+			rlid := self.locals.get(rname)
+
+			if rlid != null {
+				ety := self.list_elem(rty)
+				cmp_ast := ast.extra[ex + 1]
+				cmp_ty := self.intern_fn_ty([ety, ety], TY_INT)
+				cmp_h := if ast.tag(cmp_ast) == NK_LAMBDA {
+					self.check_lambda(ast, cmp_ast, cmp_ty, span.clone())
+				} else {
+					self.check_expr(ast, cmp_ast)
+				}
+				stmts := self.emit_list_sort_body(rlid, rty, cmp_h, span.clone())
+				return self.emit_block_expr(TY_VOID, stmts, span)
+			}
+		}
 	}
 
 	if mname == "remove" and argc == 1 {
@@ -4780,13 +5318,20 @@ export fn check_ast(ast Ast) HirModule {
 		cx.loop_depth = 0
 
 		pcount := cx.hir.funcs[i].param_names.length()
+		recv_is_move := (
+			decl_i != AST_NONE
+			and is_recv_move_flag(ast.extra[ast.rhs(decl_i).to_int() + 1])
+		)
 
 		for p in 0..pcount {
 			pname := cx.hir.funcs[i].param_names[p].clone()
 			ptype := cx.hir.funcs[i].param_types[p]
 			pmut := (
-				p < cx.hir.funcs[i].param_is_var.length()
-				and cx.hir.funcs[i].param_is_var[p]
+				(p == 0 and recv_is_move)
+				or (
+					p < cx.hir.funcs[i].param_is_var.length()
+					and cx.hir.funcs[i].param_is_var[p]
+				)
 			)
 			_id := cx.declare_local(pname, ptype, pmut)
 		}

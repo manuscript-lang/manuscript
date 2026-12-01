@@ -546,7 +546,10 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 
 	if tag == HK_EXPR_STMT {
 		_v := self.lower_expr(hir, hir.lhs(node))
+		return
 	}
+
+	_v := self.lower_expr(hir, node)
 }
 
 fn map_bin_op(tag UInt8) UInt8 {

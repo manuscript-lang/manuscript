@@ -419,3 +419,26 @@ test "checks RAII resource close, string runtime methods, and numeric casts" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "checks list collection methods, string helpers, f-string lists, and move receivers" {
+	src := """
+		type Guard {
+			active Bool
+		}
+		fn move Guard.close() Void {
+			self.active = false
+		}
+		fn main() Int {
+			g := Guard(true)
+			xs := [3, 1, 2].take(3).drop(0).reversed().concat([4])
+			ys := xs.sorted((a, b) => a.compare(b))
+			has := ys.contains(2)
+			s := "AbC".lower().reverse()
+			cmp := s.compare("cba")
+			out := f"{ys} {has} {s.scalar_length()} {cmp}"
+			return out.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
