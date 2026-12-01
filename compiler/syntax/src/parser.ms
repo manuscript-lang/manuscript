@@ -1172,6 +1172,150 @@ fn var Parser.parse_block() UInt32 {
 	)
 }
 
+type DestructItem {
+	field_id, bind_id UInt32
+	index Int
+	is_list Bool
+}
+
+fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
+	close_k := if open_k == TK_LBRACKET {
+		TK_RBRACKET
+	} else if open_k == TK_LPAREN {
+		TK_RPAREN
+	} else {
+		TK_RBRACE
+	}
+	is_list := open_k == TK_LBRACKET or open_k == TK_LPAREN
+	self.pos += 1
+	self.skip_newlines()
+
+	var items = List[DestructItem]()
+	var idx = 0
+
+	while self.peek() != close_k and self.peek() != TK_EOF {
+		before := self.pos
+
+		if self.peek() == TK_ELLIPSIS {
+			self.pos += 1
+			if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
+				self.pos += 1
+			}
+		} else if (
+			self.peek() == TK_LBRACKET
+			or self.peek() == TK_LBRACE
+			or self.peek() == TK_LPAREN
+		) {
+			// Skip nested destructuring pattern gracefully.
+			nk := self.peek()
+			nclose := if nk == TK_LBRACKET {
+				TK_RBRACKET
+			} else if nk == TK_LPAREN {
+				TK_RPAREN
+			} else {
+				TK_RBRACE
+			}
+			self.pos += 1
+
+			var d = 1
+
+			while d > 0 and self.peek() != TK_EOF {
+				if self.peek() == nk { d += 1 }
+				if self.peek() == nclose { d -= 1 }
+				self.pos += 1
+			}
+		} else if self.peek() == TK_UNDERSCORE {
+			self.pos += 1
+		} else if is_contextual_name(self.peek()) {
+			first_id := self.intern_advance()
+
+			if not is_list and self.peek() == TK_COLON {
+				self.pos += 1
+
+				if self.peek() == TK_UNDERSCORE {
+					self.pos += 1
+				} else if is_contextual_name(self.peek()) {
+					bind_id := self.intern_advance()
+					items.append(DestructItem(first_id, bind_id, idx, false))
+				} else if self.peek() == TK_LBRACKET or self.peek() == TK_LBRACE {
+					nk := self.peek()
+					nclose := if nk == TK_LBRACKET { TK_RBRACKET } else { TK_RBRACE }
+					self.pos += 1
+
+					var d = 1
+
+					while d > 0 and self.peek() != TK_EOF {
+						if self.peek() == nk { d += 1 }
+						if self.peek() == nclose { d -= 1 }
+						self.pos += 1
+					}
+				}
+			} else {
+				items.append(DestructItem(first_id, first_id, idx, is_list))
+			}
+		}
+
+		idx += 1
+		self.skip_newlines()
+
+		if self.peek() == TK_COMMA {
+			self.pos += 1
+			self.skip_newlines()
+		} else {
+			break
+		}
+
+		if self.pos == before { self.pos += 1 }
+	}
+
+	if self.peek() == close_k { self.pos += 1 }
+	return items
+}
+
+fn var Parser.emit_destruct_stmts(
+	tmp_id UInt32,
+	items List[DestructItem],
+	bind_tag UInt8,
+	move span Span,
+) List[UInt32] {
+	var stmts = List[UInt32]()
+
+	for item in items {
+		if item.bind_id == 0 { continue }
+
+		tmp_ref := self.ast.add_node(NK_IDENT, tmp_id, 0, span.clone())
+		var rhs UInt32 = AST_NONE
+
+		if item.is_list {
+			int_idx := self.ast.add_int(item.index)
+			idx_node := self.ast.add_node(NK_INT_LIT, int_idx, 0, span.clone())
+			rhs = self.ast.add_node(NK_INDEX, tmp_ref, idx_node, span.clone())
+		} else {
+			rhs = self.ast.add_node(NK_MEMBER, tmp_ref, item.field_id, span.clone())
+		}
+
+		stmts.append(self.ast.add_node(bind_tag, item.bind_id, rhs, span.clone()))
+	}
+
+	return stmts
+}
+
+fn var Parser.desugar_destruct_block(
+	items List[DestructItem],
+	init UInt32,
+	bind_tag UInt8,
+	move span Span,
+) UInt32 {
+	tmp_id := self.ast.strings.intern(f"__ds_{self.ast.tags.length()}")
+	tmp_def := self.ast.add_node(NK_LET, tmp_id, init, span.clone())
+	var stmts = [tmp_def]
+	stmts.extend(self.emit_destruct_stmts(tmp_id, items, bind_tag, span.clone()))
+
+	ex := self.ast.extra.length().to_uint32() or 0
+	for s in stmts { _p := self.ast.push_extra(s) }
+	return self.ast.add_node(NK_BLOCK, ex, stmts.length().to_uint32() or 0, span)
+}
+
 fn var Parser.parse_stmt() UInt32 {
 	k := self.peek()
 	start := self.cur_span().start
@@ -1217,26 +1361,17 @@ fn var Parser.parse_stmt() UInt32 {
 
 	if k == TK_LBRACKET or k == TK_LBRACE {
 		saved := self.pos
-		open_k := k
-		close_k := if open_k == TK_LBRACKET { TK_RBRACKET } else { TK_RBRACE }
-		self.pos += 1
-
-		var depth = 1
-
-		while depth > 0 and self.peek() != TK_EOF {
-			if self.peek() == open_k { depth += 1 }
-			if self.peek() == close_k { depth -= 1 }
-			self.pos += 1
-		}
+		items := self.parse_destruct_pattern(k)
 
 		if self.peek() == TK_COLON_EQ or self.peek() == TK_EQ {
+			bind_tag := if self.peek() == TK_EQ { NK_ASSIGN } else { NK_LET }
 			self.pos += 1
 
 			init := self.parse_expr(1)
-			return self.ast.add_node(
-				NK_LET,
-				0,
+			return self.desugar_destruct_block(
+				items,
 				init,
+				bind_tag,
 				Span(self.file, start, self.cur_span().end),
 			)
 		}
@@ -1306,25 +1441,13 @@ fn var Parser.parse_stmt() UInt32 {
 		}
 
 		if self.peek() == TK_LBRACKET or self.peek() == TK_LBRACE {
-			// Destructuring `var [a, b] = xs` or `var {x, y} = p`
-			open_k := self.peek()
-			close_k := if open_k == TK_LBRACKET { TK_RBRACKET } else { TK_RBRACE }
-			self.pos += 1
-
-			var depth = 1
-
-			while depth > 0 and self.peek() != TK_EOF {
-				if self.peek() == open_k { depth += 1 }
-				if self.peek() == close_k { depth -= 1 }
-				self.pos += 1
-			}
-
+			items := self.parse_destruct_pattern(self.peek())
 			_eq := self.expect(TK_EQ, "`=`")
 			init := self.parse_expr(1)
-			return self.ast.add_node(
-				NK_VAR,
-				0,
+			return self.desugar_destruct_block(
+				items,
 				init,
+				NK_VAR,
 				Span(self.file, start, self.cur_span().end),
 			)
 		}
@@ -1387,31 +1510,15 @@ fn var Parser.parse_stmt() UInt32 {
 		self.pos += 1
 
 		var name_id UInt32 = 0
+		var for_items = List[DestructItem]()
 
 		if (
 			self.peek() == TK_LPAREN
 			or self.peek() == TK_LBRACKET
 			or self.peek() == TK_LBRACE
 		) {
-			// Destructuring `for (k, v) in m`, `for [a, b] in pairs`,
-			// `for {x, y} in items`
-			open_k := self.peek()
-			close_k := if open_k == TK_LPAREN {
-				TK_RPAREN
-			} else if open_k == TK_LBRACKET {
-				TK_RBRACKET
-			} else {
-				TK_RBRACE
-			}
-			self.pos += 1
-
-			var depth = 1
-
-			while depth > 0 and self.peek() != TK_EOF {
-				if self.peek() == open_k { depth += 1 }
-				if self.peek() == close_k { depth -= 1 }
-				self.pos += 1
-			}
+			for_items = self.parse_destruct_pattern(self.peek())
+			name_id = self.ast.strings.intern(f"__ds_{self.ast.tags.length()}")
 		} else if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
 			name_id = self.intern_advance()
 
@@ -1429,7 +1536,36 @@ fn var Parser.parse_stmt() UInt32 {
 		iter := self.parse_expr(1)
 		self.no_brace = prev_nb
 
-		body := self.parse_block()
+		var body = self.parse_block()
+
+		if (
+			not for_items.is_empty()
+			and body != AST_NONE
+			and self.ast.tag(body) == NK_BLOCK
+		) {
+			sp := Span(self.file, start, self.cur_span().end)
+			var combined = self.emit_destruct_stmts(
+				name_id,
+				for_items,
+				NK_LET,
+				sp.clone(),
+			)
+			bex := self.ast.lhs(body).to_int()
+			bcnt := self.ast.rhs(body).to_int()
+			for bi in 0..bcnt {
+				combined.append(self.ast.extra[bex + bi])
+			}
+
+			new_ex := self.ast.extra.length().to_uint32() or 0
+			for s in combined { _p := self.ast.push_extra(s) }
+			body = self.ast.add_node(
+				NK_BLOCK,
+				new_ex,
+				combined.length().to_uint32() or 0,
+				sp,
+			)
+		}
+
 		ex := self.ast.push_extra(iter)
 		_b := self.ast.push_extra(body)
 		return self.ast.add_node(
