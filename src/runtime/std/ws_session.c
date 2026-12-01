@@ -114,7 +114,7 @@ static void remember(MsWsSession *session, const MsWsFault *fault) {
   ms_http_mutex_lock(session->lock);
   ms_ws_fault_release(&session->write_fault);
   session->write_fault =
-      (MsWsFault){.status = fault->status, .text = ms_string_from_span(ms_string_span(&fault->text))};
+      (MsWsFault){.status = fault->status, .text = ms_string_clone(&fault->text)};
   const MsBytes *queued = (const MsBytes *)(const void *)session->queue.ptr;
   for (size_t i = 0; i < session->queue.len; i++) {
     MsBytes drop = queued[i];
@@ -147,7 +147,7 @@ static MsWsFault ms_ws_session_write(MsWsSession *session, MsBytes bytes, int64_
   ms_http_mutex_lock(session->lock);
   if (session->write_fault.status != MS_STATUS_OK) {
     MsWsFault copy = {.status = session->write_fault.status,
-                      .text = ms_string_from_span(ms_string_span(&session->write_fault.text))};
+                      .text = ms_string_clone(&session->write_fault.text)};
     ms_http_mutex_unlock(session->lock);
     ms_bytes_free(&bytes);
     return copy;

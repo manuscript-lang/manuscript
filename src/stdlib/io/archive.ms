@@ -50,10 +50,10 @@ export enum ArchiveFormat {
 	Tar  // TAR files and directories.
 }
 
-fn archive_format_name(format ArchiveFormat) String {
+fn archive_format_code(format ArchiveFormat) Int {
 	match format {
-		Zip => return "zip"
-		Tar => return "tar"
+		Tar => return 0
+		Zip => return 1
 	}
 }
 
@@ -64,7 +64,7 @@ export fn pack(
 	format ArchiveFormat,
 	max_bytes Int? = null,
 ) Bytes! {
-	return msstd_archive_pack(entries, archive_format_name(format), max_bytes)
+	return msstd_archive_pack(entries, archive_format_code(format), max_bytes)
 }
 
 // Decodes archive `data` in `format`, applying the entry and size limits in
@@ -79,7 +79,7 @@ export fn unpack(
 		max_entry_bytes: options.max_entry_bytes,
 		max_total_bytes: options.max_bytes,
 	)
-	return msstd_archive_unpack(data, archive_format_name(format), limits)
+	return msstd_archive_unpack(data, archive_format_code(format), limits)
 }
 
 // A compression format. `Deflate` is raw DEFLATE without a wrapper.

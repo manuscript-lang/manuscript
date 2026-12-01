@@ -131,7 +131,7 @@ static uint8_t one_shot(const MsObj *net, const MsHttpRequest *request, MsClient
     status = read_whole(response, &body, err);
     out->status = ms_http_response_status(response);
     out->headers = ms_headers_object(ms_headers_copy(ms_http_response_headers(response)));
-    out->protocol = ms_string_from_span(ms_string_span(ms_http_response_protocol(response)));
+    out->protocol = ms_string_clone(ms_http_response_protocol(response));
     out->body = body;
     if (status != MS_STATUS_OK) {
       ms_bytes_free(&out->body);

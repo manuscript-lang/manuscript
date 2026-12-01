@@ -448,7 +448,7 @@ uint8_t msstd_fs_read_link(const MsString *path, MsString *out, MsString *err) {
   MsFsJob job = ms_fs_job(path);
   ms_fs_run(&job, read_link_job);
   if (!ms_fail_failed(&job.fail)) {
-    *out = ms_string_from_span(ms_strbuild_span(&job.text));
+    *out = ms_strbuild_finish(&job.text);
   }
   const uint8_t status = ms_fs_job_finish(&job, job.path, err);
   return status;
@@ -473,7 +473,7 @@ uint8_t msstd_fs_canonicalize(const MsString *path, MsString *out, MsString *err
   MsFsJob job = ms_fs_job(path);
   ms_fs_run(&job, canonicalize_job);
   if (!ms_fail_failed(&job.fail)) {
-    *out = ms_string_from_span(ms_strbuild_span(&job.text));
+    *out = ms_strbuild_finish(&job.text);
   }
   const uint8_t status = ms_fs_job_finish(&job, job.path, err);
   return status;

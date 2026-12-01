@@ -184,7 +184,7 @@ static uint8_t pack_tar(const MsBytes *entries, const MsStrBuild *names, size_t 
   return MS_STATUS_OK;
 }
 
-uint8_t msstd_archive_pack(const MsBytes *entries, const MsString *format, uint8_t has_max, int64_t max,
+uint8_t msstd_archive_pack(const MsBytes *entries, int64_t format, uint8_t has_max, int64_t max,
                            MsBytes *out) {
   *out = (MsBytes){0};
   size_t limit = 0;
@@ -197,11 +197,10 @@ uint8_t msstd_archive_pack(const MsBytes *entries, const MsString *format, uint8
   if (status != MS_STATUS_OK) {
     return status;
   }
-  const MsSpan kind = ms_string_span(format);
-  const bool zip = ms_span_is_text(kind, "zip");
-  if (!zip && !ms_span_is_text(kind, "tar")) {
+  if (format != MS_ARCHIVE_TAR && format != MS_ARCHIVE_ZIP) {
     return MS_STATUS_UNSUPPORTED;
   }
+  const bool zip = format == MS_ARCHIVE_ZIP;
   MsStrBuild *archive = archive_names(entries);
   MsStrBuild bytes = ms_strbuild_new();
   status = zip ? pack_zip(entries, archive, &bytes) : pack_tar(entries, archive, limit, &bytes);
@@ -209,7 +208,8 @@ uint8_t msstd_archive_pack(const MsBytes *entries, const MsString *format, uint8
     status = MS_STATUS_LIMIT_EXCEEDED;
   }
   if (status == MS_STATUS_OK) {
-    *out = ms_bytes_from_span(ms_strbuild_span(&bytes));
+    *out = bytes.bytes;
+    bytes.bytes = (MsList){0};
   }
   for (size_t i = 0; i < entries->len; i++) {
     ms_strbuild_free(&archive[i]);
@@ -346,7 +346,7 @@ static uint8_t unpack_zip(MsSpan data, Collector *c) {
   return status;
 }
 
-uint8_t msstd_archive_unpack(const MsBytes *data, const MsString *format,
+uint8_t msstd_archive_unpack(const MsBytes *data, int64_t format,
                              uint8_t has_entries, int64_t max_entries, uint8_t has_entry_bytes,
                              int64_t max_entry_bytes, uint8_t has_total, int64_t max_total_bytes,
                              MsBytes *out) {
@@ -357,12 +357,11 @@ uint8_t msstd_archive_unpack(const MsBytes *data, const MsString *format,
       !budget(has_total != 0, max_total_bytes, &c.total)) {
     return MS_STATUS_INVALID_INPUT;
   }
-  const MsSpan kind = ms_string_span(format);
   const MsSpan bytes = ms_span_of(data->ptr, data->len);
   uint8_t status = MS_STATUS_UNSUPPORTED;
-  if (ms_span_is_text(kind, "tar")) {
+  if (format == MS_ARCHIVE_TAR) {
     status = unpack_tar(bytes, &c);
-  } else if (ms_span_is_text(kind, "zip")) {
+  } else if (format == MS_ARCHIVE_ZIP) {
     status = unpack_zip(bytes, &c);
   }
   if (status == MS_STATUS_OK && names_conflict(&c.names)) {

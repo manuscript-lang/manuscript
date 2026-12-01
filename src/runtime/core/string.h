@@ -9,8 +9,6 @@
 #include "base/list.h"
 #include "base/string.h"
 
-/* ms-sig: msrt_string_from_bytes(ptr: *const u8, len: usize, out: *mut StrVal) @domain=string @end */
-void msrt_string_from_bytes(const uint8_t *ptr, size_t len, MsString *out);
 /* ms-sig: msrt_string_clone(s: *const StrVal, out: *mut StrVal) @domain=string @op=clone
  */
 void msrt_string_clone(const MsString *s, MsString *out);

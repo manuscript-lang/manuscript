@@ -152,7 +152,7 @@ uint8_t msstd_fs_stat(const MsString *path, uint8_t follow, MsFsInfo *out, MsStr
   ms_fs_run(&job, stat_job);
   if (!ms_fail_failed(&job.fail)) {
     ms_fs_info_fill(out, &job.stat);
-    out->name = ms_string_from_span(ms_strbuild_span(&job.text));
+    out->name = ms_strbuild_finish(&job.text);
   }
   const uint8_t status = ms_fs_job_finish(&job, job.path, err);
   return status;

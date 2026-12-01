@@ -42,8 +42,6 @@ void msrt_list_free_raw(MsList *v);
  * way the shadow's buffer is freed. */
 /* ms-sig: msrt_list_sort_commit(v: *mut VecVal, items: *mut VecVal, d: ElemDesc) @domain=collection @end */
 void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d);
-/* ms-sig: msrt_list_push(v: *mut VecVal, d: ElemDesc, e: *const u8) @domain=collection @end */
-void msrt_list_push(MsList *v, const MsTypeDesc *d, const uint8_t *e);
 /* ms-sig: msrt_list_reserve(v: *mut VecVal, d: ElemDesc, extra: i64) @domain=collection @end */
 void msrt_list_reserve(MsList *v, const MsTypeDesc *d, int64_t extra);
 /* ms-sig: msrt_list_length(v: *const VecVal) -> i64 @domain=collection @end */
@@ -71,9 +69,6 @@ uint8_t msrt_list_contains(const MsList *v, const MsTypeDesc *d, const uint8_t *
 void msrt_list_prepend(MsList *v, const MsTypeDesc *d, const uint8_t *e);
 /* ms-sig: msrt_list_insert(v: *mut VecVal, d: ElemDesc, index: i64, e: *const u8) @domain=collection @keeps @checks=msrt_list_check_insert @end */
 void msrt_list_insert(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e);
-/* ms-sig: msrt_list_insert_copy(v: *mut VecVal, d: ElemDesc, index: i64, e: *const u8) @domain=collection @keeps
- * */
-void msrt_list_insert_copy(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e);
 /* ms-sig: msrt_list_pop(v: *mut VecVal, d: ElemDesc, out: *mut u8) -> u8 @domain=collection @inline=list_pop @end */
 uint8_t msrt_list_pop(MsList *v, const MsTypeDesc *d, uint8_t *out);
 /* ms-sig: msrt_list_set(v: *mut VecVal, d: ElemDesc, index: i64, e: *const u8) @domain=collection @keeps @checks=msrt_list_check_set @inline=list_set */

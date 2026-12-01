@@ -122,10 +122,6 @@ void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d) {
   msrt_list_free_raw(items);
 }
 
-void msrt_list_push(MsList *v, const MsTypeDesc *d, const uint8_t *e) {
-  ms_list_push(v, d->size, e);
-}
-
 void msrt_list_append(MsList *v, const MsTypeDesc *d, const uint8_t *e) {
   ms_list_push(v, d->size, e);
 }
@@ -251,23 +247,6 @@ void msrt_list_insert(MsList *v, const MsTypeDesc *d, int64_t index, const uint8
 
 void msrt_list_prepend(MsList *v, const MsTypeDesc *d, const uint8_t *e) {
   msrt_list_insert(v, d, 0, e);
-}
-
-/* `insert` of a borrowed element: the list stores its own copy, and the caller keeps `e`. */
-void msrt_list_insert_copy(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e) {
-  size_t position = 0;
-  if (!ms_resolve_insert_index(v->len, index, &position)) { /* before the copy: nothing to release when it faults */
-    msrt_post_list_index(0, index, (int64_t)v->len);
-    return;
-  }
-  _Alignas(16) uint8_t scratch[INLINE_COPY_BYTES];
-  const bool on_stack = d->size <= sizeof scratch;
-  uint8_t *copy = on_stack ? scratch : ms_alloc(d->size);
-  ms_slot_copy(d, e, copy);
-  msrt_list_insert(v, d, index, copy);
-  if (!on_stack) {
-    ms_free(copy);
-  }
 }
 
 /* Moves the last element into `out`; 0 when the list is empty. */

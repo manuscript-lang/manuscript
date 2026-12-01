@@ -270,7 +270,7 @@ static void queue_event(MsFsWatcher *watcher, MsSpan path, bool rename) {
       }
       watcher->head = 0;
       watcher->count = 1;
-      watcher->queue[0] = (WatchEvent){.path = ms_string_from_span(ms_string_span(&watcher->root)), .rescan = true};
+      watcher->queue[0] = (WatchEvent){.path = ms_string_clone(&watcher->root), .rescan = true};
       watcher_unlock(watcher);
       watcher_wake(watcher);
       return;
