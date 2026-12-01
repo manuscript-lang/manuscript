@@ -102,8 +102,8 @@ static _Atomic uint32_t assigned[MS_MAX_ISOLATES]; /* spread starts placed on ea
 
 /* Starts one thread and waits until its isolate is registered, so the caller can send it work. */
 static void start_one_blocking(void) {
-  if (atomic_exchange(&spawning, 1) != 0) {
-    return;
+  while (atomic_exchange(&spawning, 1) != 0) {
+    ms_sys_yield();
   }
   const uint32_t count = atomic_load(&started);
   if (count + 1 < ms_workers_limit() && count < MS_MAX_ISOLATES) {

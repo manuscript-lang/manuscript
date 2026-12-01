@@ -12,6 +12,7 @@
 #include "runtime/core/isolate.h"
 #include "runtime/core/release.h"
 #include "runtime/core/watch.h"
+#include "runtime/core/worker.h"
 #include "runtime/std/http_serve_internal.h"
 #include "runtime/sys/spin.h"
 
@@ -213,7 +214,7 @@ static void install(void) {
 
 MsServeIdle *ms_serve_idle_open(MsServeWorker *worker) {
   const uint32_t isolate = ms_isolate_self();
-  if (isolate >= MS_MAX_ISOLATES || ms_isolate_count() < 2) {
+  if (isolate >= MS_MAX_ISOLATES || ms_workers_limit() < 2) {
     return NULL;
   }
   install();
