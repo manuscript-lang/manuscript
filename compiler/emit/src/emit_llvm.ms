@@ -5,12 +5,14 @@ import (
 	MS_EXIT_ABORT from "@abi/abi.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
+	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
 	MIR_TY_INT8,
 	MIR_TY_NULLABLE_BASE,
+	MIR_TY_RESULT_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
@@ -30,6 +32,9 @@ import (
 	MOP_CMP_LT,
 	MOP_CMP_NE,
 	MOP_DIV_CHK,
+	MOP_ENUM_FIELD,
+	MOP_ENUM_INIT,
+	MOP_ENUM_TAG,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_ICONST,
@@ -48,6 +53,11 @@ import (
 	MOP_OR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
+	MOP_RES_ERR,
+	MOP_RES_IS_OK,
+	MOP_RES_OK,
+	MOP_RES_UNWRAP_ERR,
+	MOP_RES_UNWRAP_OK,
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
@@ -59,8 +69,17 @@ import (
 STATIC_STR_TAG Int := -9223372036854775807 - 1
 
 fn llvm_ty(module MirModule, ty UInt32) String {
+	if ty >= MIR_TY_RESULT_BASE {
+		ok_id := ty - MIR_TY_RESULT_BASE
+		ok_t := if ok_id == MIR_TY_VOID { "i8" } else { llvm_ty(module, ok_id) }
+		return f"\{ i1, {ok_t}, %MsString \}"
+	}
+
 	if ty >= MIR_TY_NULLABLE_BASE {
 		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
+	}
+	if ty >= MIR_TY_ENUM_BASE {
+		return f"%enum.{module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].name}"
 	}
 	if ty == MIR_TY_VOID { return "void" }
 	if ty == MIR_TY_BOOL { return "i1" }
@@ -194,6 +213,94 @@ fn emit_inst(
 	if op == MOP_NULLABLE_UNWRAP {
 		oty := llvm_ty(module, f.tys[a.to_int()])
 		lines.append(f"  %v{id} = extractvalue {oty} %v{a}, 1")
+		return
+	}
+
+	if op == MOP_ENUM_INIT {
+		en := module.enums[a.to_int()]
+		ety := f"%enum.{en.name}"
+		ex := b.to_int()
+		tag_idx := f.extra[ex]
+		argc := f.extra[ex + 1].to_int()
+		base_off := en.case_flat_offsets[tag_idx.to_int()].to_int()
+
+		if argc == 0 {
+			lines.append(
+				f"  %v{id} = insertvalue {ety} zeroinitializer, i32 {tag_idx}, 0"
+			)
+			return
+		}
+
+		lines.append(
+			f"  %ei_{id}_t = insertvalue {ety} zeroinitializer, i32 {tag_idx}, 0"
+		)
+
+		var cur = f"%ei_{id}_t"
+		var fi = 0
+
+		while fi < argc {
+			val_id := f.extra[ex + 2 + fi]
+			flat_i := base_off + fi
+			fty := llvm_ty(module, en.flat_field_types[flat_i])
+			dst := if fi + 1 == argc { f"%v{id}" } else { f"%ei_{id}_{fi}" }
+			lines.append(
+				f"  {dst} = insertvalue {ety} {cur}, {fty} %v{val_id}, {flat_i + 1}"
+			)
+			cur = dst
+			fi += 1
+		}
+
+		return
+	}
+
+	if op == MOP_ENUM_TAG {
+		ety := llvm_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %v{id} = extractvalue {ety} %v{a}, 0")
+		return
+	}
+
+	if op == MOP_ENUM_FIELD {
+		ety := llvm_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %v{id} = extractvalue {ety} %v{a}, {b.to_int() + 1}")
+		return
+	}
+
+	if op == MOP_RES_OK {
+		rty := llvm_ty(module, ty)
+
+		if a == MIR_NONE or (ty - MIR_TY_RESULT_BASE) == MIR_TY_VOID {
+			lines.append(f"  %v{id} = insertvalue {rty} zeroinitializer, i1 true, 0")
+			return
+		}
+
+		ok_t := llvm_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %ro_{id} = insertvalue {rty} zeroinitializer, i1 true, 0")
+		lines.append(f"  %v{id} = insertvalue {rty} %ro_{id}, {ok_t} %v{a}, 1")
+		return
+	}
+
+	if op == MOP_RES_ERR {
+		rty := llvm_ty(module, ty)
+		lines.append(f"  %re_{id} = insertvalue {rty} zeroinitializer, i1 false, 0")
+		lines.append(f"  %v{id} = insertvalue {rty} %re_{id}, %MsString %v{a}, 2")
+		return
+	}
+
+	if op == MOP_RES_IS_OK {
+		rty := llvm_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %v{id} = extractvalue {rty} %v{a}, 0")
+		return
+	}
+
+	if op == MOP_RES_UNWRAP_OK {
+		rty := llvm_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %v{id} = extractvalue {rty} %v{a}, 1")
+		return
+	}
+
+	if op == MOP_RES_UNWRAP_ERR {
+		rty := llvm_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %v{id} = extractvalue {rty} %v{a}, 2")
 		return
 	}
 
@@ -411,9 +518,9 @@ export fn emit_llvm_ir(module MirModule) String {
 			}
 		}
 	}
+	lines.append("%MsString = type { ptr, i64 }")
 
 	if module.uses_runtime {
-		lines.append("%MsString = type { ptr, i64 }")
 		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
 		lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
 		lines.append("declare void @msrt_int_to_string(i64, ptr)")
@@ -441,6 +548,14 @@ export fn emit_llvm_ir(module MirModule) String {
 	for st in module.structs {
 		ftys := st.field_types.map(ft => llvm_ty(module, ft))
 		lines.append(f"%struct.{st.name} = type \{ {ftys.join(", ")} \}")
+	}
+
+	for en in module.enums {
+		var parts = ["i32"]
+		for ft in en.flat_field_types {
+			parts.append(llvm_ty(module, ft))
+		}
+		lines.append(f"%enum.{en.name} = type \{ {parts.join(", ")} \}")
 	}
 
 	lines.append("")

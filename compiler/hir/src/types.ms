@@ -20,19 +20,33 @@ export TY_ERROR_VAL UInt32 := 15
 export TY_NULL UInt32 := 16
 export TY_ANY UInt32 := 17
 export TY_STRUCT_BASE UInt32 := 100
+export TY_ENUM_BASE UInt32 := 10000
 export TY_NULLABLE_BASE UInt32 := 20000
+export TY_RESULT_BASE UInt32 := 40000
 
-export fn is_struct_ty(ty UInt32) Bool => ty >= TY_STRUCT_BASE and ty < TY_NULLABLE_BASE
+export fn is_struct_ty(ty UInt32) Bool => ty >= TY_STRUCT_BASE and ty < TY_ENUM_BASE
 
 export fn struct_idx(ty UInt32) Int => (ty - TY_STRUCT_BASE).to_int()
 
-export fn is_nullable_ty(ty UInt32) Bool => ty >= TY_NULLABLE_BASE
+export fn is_enum_ty(ty UInt32) Bool => ty >= TY_ENUM_BASE and ty < TY_NULLABLE_BASE
+
+export fn enum_idx(ty UInt32) Int => (ty - TY_ENUM_BASE).to_int()
+
+export fn is_nullable_ty(
+	ty UInt32
+) Bool => (ty >= TY_NULLABLE_BASE and ty < TY_RESULT_BASE)
 
 export fn nullable_inner(ty UInt32) UInt32 => ty - TY_NULLABLE_BASE
 
 export fn make_nullable_ty(
 	inner UInt32
 ) UInt32 => if is_nullable_ty(inner) { inner } else { TY_NULLABLE_BASE + inner }
+
+export fn is_result_ty(ty UInt32) Bool => ty >= TY_RESULT_BASE
+
+export fn result_ok(ty UInt32) UInt32 => ty - TY_RESULT_BASE
+
+export fn make_result_ty(ok_ty UInt32) UInt32 => TY_RESULT_BASE + ok_ty
 
 // TypePool compound kind tags.
 export TYK_PRIM UInt8 := 0
@@ -77,6 +91,7 @@ export fn is_float_type(ty UInt32) Bool => ty == TY_FLOAT32 or ty == TY_FLOAT64
 export fn is_numeric_type(ty UInt32) Bool => is_int_type(ty) or is_float_type(ty)
 
 export fn type_display(ty UInt32) String {
+	if is_result_ty(ty) { return f"{type_display(result_ok(ty))}!" }
 	if is_nullable_ty(ty) { return f"{type_display(nullable_inner(ty))}?" }
 	if ty == TY_VOID { return "Void" }
 	if ty == TY_BOOL { return "Bool" }

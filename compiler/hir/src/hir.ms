@@ -49,6 +49,24 @@ export HK_NULLABLE_WRAP UInt8 := 48  // a=inner_expr, b=0 (ty=T?)
 export HK_IS_NOT_NULL UInt8 := 49  // a=nullable_expr, b=0 (ty=TY_BOOL)
 export HK_NULLABLE_UNWRAP UInt8 := 50  // a=nullable_expr, b=0 (ty=T)
 export HK_NULLABLE_OR UInt8 := 51  // a=nullable_expr, b=fallback_expr (ty=T)
+export HK_ENUM_INIT UInt8 := 52  // a=enum_idx, b=extra_idx -> [tag_idx, argc, arg0, ...]
+export HK_ENUM_TAG UInt8 := 53  // a=enum_expr, b=0 (ty=TY_INT32)
+export HK_ENUM_FIELD UInt8 := 54  // a=enum_expr, b=flat_idx
+export HK_RES_OK UInt8 := 55  // a=val_expr (or 0), b=0 (ty=T!)
+export HK_RES_ERR UInt8 := 56  // a=err_expr, b=0 (ty=T!)
+export HK_RES_IS_OK UInt8 := 57  // a=res_expr, b=0 (ty=TY_BOOL)
+export HK_RES_UNWRAP_OK UInt8 := 58  // a=res_expr, b=0 (ty=T)
+export HK_RES_UNWRAP_ERR UInt8 := 59  // a=res_expr, b=0 (ty=TY_STRING)
+export HK_TRY UInt8 := 60  // a=res_expr, b=0 (ty=T)
+export HK_MATCH UInt8 := 61  // a=scrutinee, b=extra_idx -> [arms, (pkind, pval, bc, (lid, fidx)..., body)...]
+// Match pattern kinds
+export PAT_WILD UInt32 := 0
+export PAT_INT UInt32 := 1
+export PAT_BOOL UInt32 := 2
+export PAT_NULL UInt32 := 3
+export PAT_ENUM UInt32 := 4
+export PAT_OK UInt32 := 5
+export PAT_ERR UInt32 := 6
 
 export type HirStruct {
 	id UInt32
@@ -56,6 +74,15 @@ export type HirStruct {
 	field_names List[String]
 	field_types List[UInt32]
 	field_defaults List[UInt32] = []
+}
+
+export type HirEnum {
+	id UInt32
+	name String
+	case_names List[String]
+	case_field_types List[List[UInt32]]
+	flat_field_types List[UInt32]
+	case_flat_offsets List[UInt32]
 }
 
 export type FnSummary {
@@ -99,6 +126,7 @@ export type HirModule {
 	funcs List[HirFunc]
 	summary ModuleSummary
 	diags List[Diagnostic]
+	enums List[HirEnum] = []
 }
 
 export fn hir_module_new() HirModule {
