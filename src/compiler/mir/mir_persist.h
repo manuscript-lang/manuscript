@@ -24,6 +24,10 @@ typedef struct OwnerSet {
 void owner_insert(MsArena *arena, OwnerSet *set, uint32_t value);
 /* Removes `value`; whether it was present. */
 bool owner_remove(MsArena *arena, OwnerSet *set, uint32_t value);
+bool owner_has(const OwnerSet *set, uint32_t value);
+bool owner_equal(const OwnerSet *x, const OwnerSet *y);
+/* The smallest member of a non-empty set, or MIR_NONE when empty. */
+uint32_t owner_first(const OwnerSet *set);
 static inline bool owner_is_empty(const OwnerSet *set) {
   return set->root == NULL;
 }

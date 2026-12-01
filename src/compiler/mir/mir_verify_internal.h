@@ -6,12 +6,6 @@
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_verify.h"
 
-/* A sorted set of value ids without duplicates. */
-typedef struct MvSet {
-  uint32_t *ids;
-  uint32_t count, cap;
-} MvSet;
-
 /* The verifier of one function. */
 typedef struct Mv {
   MirVerifyErrors *errs;

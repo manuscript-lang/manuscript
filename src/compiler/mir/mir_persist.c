@@ -13,8 +13,10 @@ enum {
 
 struct PNode {
   bool leaf;
-  uint64_t word;           /* leaf: values base..base+64, one bit each; never zero */
-  const PNode *kids[PS_FAN]; /* branch: at least one is present */
+  union {
+    uint64_t word;             /* leaf: values base..base+64, one bit each; never zero */
+    const PNode *kids[PS_FAN]; /* branch: at least one is present */
+  } u;
 };
 
 static uint32_t ps_slot(uint32_t v, uint32_t height) {
@@ -35,27 +37,27 @@ static PNode *ps_new(MsArena *a, const PNode *like) {
   return n;
 }
 
-static bool owner_contains(const OwnerSet *s, uint32_t v) {
+bool owner_has(const OwnerSet *s, uint32_t v) {
   if ((uint64_t)v >= ps_capacity(s->height)) {
     return false;
   }
   const PNode *n = s->root;
   uint32_t h = s->height;
   while (n != NULL && !n->leaf) {
-    n = n->kids[ps_slot(v, h--)];
+    n = n->u.kids[ps_slot(v, h--)];
   }
-  return n != NULL && (n->word >> (v & 63) & 1) != 0;
+  return n != NULL && (n->u.word >> (v & 63) & 1) != 0;
 }
 
 static const PNode *ps_insert_in(MsArena *a, const PNode *node, uint32_t height, uint32_t v) {
   PNode *out = ps_new(a, node);
   if (height == 0) {
     out->leaf = true;
-    out->word |= UINT64_C(1) << (v & 63);
+    out->u.word |= UINT64_C(1) << (v & 63);
     return out;
   }
   const uint32_t i = ps_slot(v, height);
-  out->kids[i] = ps_insert_in(a, out->kids[i], height - 1, v);
+  out->u.kids[i] = ps_insert_in(a, out->u.kids[i], height - 1, v);
   return out;
 }
 
@@ -63,7 +65,7 @@ void owner_insert(MsArena *a, OwnerSet *s, uint32_t v) {
   while ((uint64_t)v >= ps_capacity(s->height)) {
     if (s->root != NULL) {
       PNode *up = ps_new(a, NULL);
-      up->kids[0] = s->root;
+      up->u.kids[0] = s->root;
       s->root = up;
     }
     s->height++;
@@ -73,19 +75,19 @@ void owner_insert(MsArena *a, OwnerSet *s, uint32_t v) {
 
 static const PNode *ps_remove_in(MsArena *a, const PNode *node, uint32_t height, uint32_t v) {
   if (node->leaf) {
-    const uint64_t left = node->word & ~(UINT64_C(1) << (v & 63));
-    if (left == node->word) {
+    const uint64_t left = node->u.word & ~(UINT64_C(1) << (v & 63));
+    if (left == node->u.word) {
       return node;
     }
     if (left == 0) {
       return NULL;
     }
     PNode *out = ps_new(a, node);
-    out->word = left;
+    out->u.word = left;
     return out;
   }
   const uint32_t i = ps_slot(v, height);
-  const PNode *child = node->kids[i];
+  const PNode *child = node->u.kids[i];
   if (child == NULL) {
     return node;
   }
@@ -94,9 +96,9 @@ static const PNode *ps_remove_in(MsArena *a, const PNode *node, uint32_t height,
     return node;
   }
   PNode *out = ps_new(a, node);
-  out->kids[i] = next;
+  out->u.kids[i] = next;
   for (uint32_t k = 0; k < PS_FAN; k++) {
-    if (out->kids[k] != NULL) {
+    if (out->u.kids[k] != NULL) {
       return out;
     }
   }
@@ -104,11 +106,76 @@ static const PNode *ps_remove_in(MsArena *a, const PNode *node, uint32_t height,
 }
 
 bool owner_remove(MsArena *a, OwnerSet *s, uint32_t v) {
-  if (!owner_contains(s, v)) {
+  if (!owner_has(s, v)) {
     return false;
   }
   s->root = ps_remove_in(a, s->root, s->height, v);
   return true;
+}
+
+static bool ps_only_zero(const PNode *n) {
+  for (uint32_t i = 1; i < PS_FAN; i++) {
+    if (n->u.kids[i] != NULL) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool ps_same(const PNode *x, const PNode *y) {
+  if (x == y) {
+    return true;
+  }
+  if (x == NULL || y == NULL || x->leaf != y->leaf) {
+    return false;
+  }
+  if (x->leaf) {
+    return x->u.word == y->u.word;
+  }
+  for (uint32_t i = 0; i < PS_FAN; i++) {
+    if (!ps_same(x->u.kids[i], y->u.kids[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool owner_equal(const OwnerSet *x, const OwnerSet *y) {
+  const PNode *rx = x->root, *ry = y->root;
+  uint32_t hx = x->height, hy = y->height;
+  while (hx > hy && rx != NULL) {
+    if (!ps_only_zero(rx)) {
+      return false;
+    }
+    rx = rx->u.kids[0];
+    hx--;
+  }
+  while (hy > hx && ry != NULL) {
+    if (!ps_only_zero(ry)) {
+      return false;
+    }
+    ry = ry->u.kids[0];
+    hy--;
+  }
+  return ps_same(rx, ry);
+}
+
+uint32_t owner_first(const OwnerSet *s) {
+  const PNode *n = s->root;
+  uint32_t h = s->height;
+  uint64_t base = 0;
+  while (n != NULL && !n->leaf) {
+    const uint64_t span = ps_capacity(h - 1);
+    for (uint32_t i = 0; i < PS_FAN; i++) {
+      if (n->u.kids[i] != NULL) {
+        base += (uint64_t)i * span;
+        n = n->u.kids[i];
+        h--;
+        break;
+      }
+    }
+  }
+  return n != NULL ? (uint32_t)(base + (uint64_t)__builtin_ctzll(n->u.word)) : MIR_NONE;
 }
 
 typedef struct PsVec {
@@ -123,7 +190,7 @@ static void ps_push(PsVec *vec, uint32_t value) {
 static uint32_t *ps_finish(MsArena *arena, PsVec *vec, uint32_t *count) {
   uint32_t *out = MS_ARENA_NEW_ARRAY(arena, uint32_t, vec->list.len + 1);
   if (vec->list.len > 0) {
-  __builtin_memcpy(out, vec->list.ptr, sizeof(uint32_t) * vec->list.len);
+    __builtin_memcpy(out, vec->list.ptr, sizeof(uint32_t) * vec->list.len);
   }
   *count = (uint32_t)vec->list.len;
   mir_idlist_free(&vec->list);
@@ -139,13 +206,13 @@ static void ps_push_bits(PsVec *out, uint64_t bits, uint64_t base) {
 
 static void ps_collect(const PNode *node, uint32_t height, uint64_t base, PsVec *out) {
   if (node->leaf) {
-    ps_push_bits(out, node->word, base);
+    ps_push_bits(out, node->u.word, base);
     return;
   }
   const uint64_t span = ps_capacity(height - 1);
   for (uint32_t i = 0; i < PS_FAN; i++) {
-    if (node->kids[i] != NULL) {
-      ps_collect(node->kids[i], height - 1, base + (uint64_t)i * span, out);
+    if (node->u.kids[i] != NULL) {
+      ps_collect(node->u.kids[i], height - 1, base + (uint64_t)i * span, out);
     }
   }
 }
@@ -162,9 +229,11 @@ uint32_t *owner_to_vec(MsArena *a, const OwnerSet *s, uint32_t *n) {
 
 struct PMapNode {
   bool leaf;
-  bool has[PM_FAN];
-  uint64_t val[PM_FAN];
-  const PMapNode *kids[PM_FAN];
+  uint16_t has;
+  union {
+    uint64_t val[PM_FAN];
+    const PMapNode *kids[PM_FAN];
+  } u;
 };
 
 static uint32_t pm_slot(uint32_t k, uint32_t height) {
@@ -194,13 +263,13 @@ bool posmap_get(const PosMap *m, uint32_t k, uint64_t *out) {
   while (node != NULL) {
     if (node->leaf) {
       const uint32_t i = pm_slot(k, 0);
-      if (!node->has[i]) {
+      if ((node->has & (1u << i)) == 0) {
         return false;
       }
-      *out = node->val[i];
+      *out = node->u.val[i];
       return true;
     }
-    node = node->kids[pm_slot(k, height--)];
+    node = node->u.kids[pm_slot(k, height--)];
   }
   return false;
 }
@@ -210,14 +279,15 @@ static const PMapNode *pm_insert_in(MsArena *a, const PMapNode *node, uint32_t h
   PMapNode *out = pm_new(a, node);
   if (height == 0) {
     const uint32_t i = pm_slot(k, 0);
+    const uint16_t bit = (uint16_t)(1u << i);
     out->leaf = true;
-    *grew = !out->has[i];
-    out->has[i] = true;
-    out->val[i] = v;
+    *grew = (out->has & bit) == 0;
+    out->has |= bit;
+    out->u.val[i] = v;
     return out;
   }
   const uint32_t i = pm_slot(k, height);
-  out->kids[i] = pm_insert_in(a, out->kids[i], height - 1, k, v, grew);
+  out->u.kids[i] = pm_insert_in(a, out->u.kids[i], height - 1, k, v, grew);
   return out;
 }
 
@@ -225,7 +295,7 @@ void posmap_insert(MsArena *a, PosMap *m, uint32_t k, uint64_t v) {
   while ((uint64_t)k >= pm_capacity(m->height)) {
     if (m->root != NULL) {
       PMapNode *up = pm_new(a, NULL);
-      up->kids[0] = m->root;
+      up->u.kids[0] = m->root;
       m->root = up;
     }
     m->height++;
@@ -235,9 +305,9 @@ void posmap_insert(MsArena *a, PosMap *m, uint32_t k, uint64_t v) {
   m->len += grew ? 1u : 0u;
 }
 
-static bool pm_any(const PMapNode *n) {
+static bool pm_any_kid(const PMapNode *n) {
   for (uint32_t i = 0; i < PM_FAN; i++) {
-    if (n->leaf ? n->has[i] : n->kids[i] != NULL) {
+    if (n->u.kids[i] != NULL) {
       return true;
     }
   }
@@ -248,17 +318,21 @@ static const PMapNode *pm_remove_in(MsArena *a, const PMapNode *node, uint32_t h
                   bool *gone) {
   if (node->leaf) {
     const uint32_t i = pm_slot(k, 0);
-    if (!node->has[i]) {
+    const uint16_t bit = (uint16_t)(1u << i);
+    if ((node->has & bit) == 0) {
       return node;
     }
     *gone = true;
+    if (node->has == bit) {
+      return NULL;
+    }
     PMapNode *out = pm_new(a, node);
-    out->has[i] = false;
-    out->val[i] = 0;
-    return pm_any(out) ? out : NULL;
+    out->has &= (uint16_t)~bit;
+    out->u.val[i] = 0;
+    return out;
   }
   const uint32_t i = pm_slot(k, height);
-  const PMapNode *child = node->kids[i];
+  const PMapNode *child = node->u.kids[i];
   if (child == NULL) {
     return node;
   }
@@ -267,8 +341,8 @@ static const PMapNode *pm_remove_in(MsArena *a, const PMapNode *node, uint32_t h
     return node;
   }
   PMapNode *out = pm_new(a, node);
-  out->kids[i] = next;
-  return pm_any(out) ? out : NULL;
+  out->u.kids[i] = next;
+  return pm_any_kid(out) ? out : NULL;
 }
 
 bool posmap_remove(MsArena *a, PosMap *m, uint32_t k) {
@@ -285,13 +359,18 @@ bool posmap_remove(MsArena *a, PosMap *m, uint32_t k) {
 }
 
 static void pm_walk(const PMapNode *node, uint64_t *out, uint32_t *n) {
+  if (node->leaf) {
+    uint16_t bits = node->has;
+    while (bits != 0) {
+      const uint32_t i = (uint32_t)__builtin_ctz(bits);
+      out[(*n)++] = node->u.val[i];
+      bits &= (uint16_t)(bits - 1);
+    }
+    return;
+  }
   for (uint32_t i = 0; i < PM_FAN; i++) {
-    if (node->leaf) {
-      if (node->has[i]) {
-        out[(*n)++] = node->val[i];
-      }
-    } else if (node->kids[i] != NULL) {
-      pm_walk(node->kids[i], out, n);
+    if (node->u.kids[i] != NULL) {
+      pm_walk(node->u.kids[i], out, n);
     }
   }
 }
@@ -312,12 +391,22 @@ static bool pm_same(const PMapNode *x, const PMapNode *y) {
   if (x == NULL || y == NULL || x->leaf != y->leaf) {
     return false;
   }
-  for (uint32_t i = 0; i < PM_FAN; i++) {
-    if (x->leaf) {
-      if (x->has[i] != y->has[i] || (x->has[i] && x->val[i] != y->val[i])) {
+  if (x->leaf) {
+    if (x->has != y->has) {
+      return false;
+    }
+    uint16_t bits = x->has;
+    while (bits != 0) {
+      const uint32_t i = (uint32_t)__builtin_ctz(bits);
+      if (x->u.val[i] != y->u.val[i]) {
         return false;
       }
-    } else if (!pm_same(x->kids[i], y->kids[i])) {
+      bits &= (uint16_t)(bits - 1);
+    }
+    return true;
+  }
+  for (uint32_t i = 0; i < PM_FAN; i++) {
+    if (!pm_same(x->u.kids[i], y->u.kids[i])) {
       return false;
     }
   }
