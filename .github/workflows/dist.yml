@@ -45,6 +45,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+        # Plain bash: the msys2 shell is installed by the toolchain step below, so it does not exist yet.
+        shell: bash
         run: test "${RELEASE_TAG#v}" = "$(cat .msversion)"
       - name: Install the build tools in the glibc 2.28 container
         if: matrix.container
