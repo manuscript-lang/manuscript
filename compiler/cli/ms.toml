@@ -9,6 +9,7 @@ effects = ["ffi", "std.console.write", "std.env.read", "std.fs.delete", "std.fs.
 "@syntax" = { path = "../syntax" }
 "@project" = { path = "../project" }
 "@hir" = { path = "../hir" }
+"@own" = { path = "../own" }
 "@mir" = { path = "../mir" }
 "@emit" = { path = "../emit" }
 "@emit_cl" = { path = "../emit_cl" }
