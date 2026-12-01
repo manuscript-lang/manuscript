@@ -576,15 +576,91 @@ fn var Checker.emit_to_string(eh, ety UInt32, move span Span) UInt32 {
 		)
 	}
 
+	if is_nullable_ty(ety) {
+		inner := nullable_inner(ety)
+		tag_n := self.hir.tags.length()
+		opt_id := self.declare_local(f"__ns_{tag_n}", ety, false)
+		d_opt := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, opt_id, eh, span.clone())
+		g_o0 := self.hir.add_node(HK_LOCAL_GET, ety, opt_id, 0, span.clone())
+		nlit := self.hir.add_node(HK_NULL, ety, 0, 0, span.clone())
+		is_n := self.hir.add_node(HK_CMP_EQ, TY_BOOL, g_o0, nlit, span.clone())
+		null_s := self.emit_str_lit("null", span.clone())
+		g_o1 := self.hir.add_node(HK_LOCAL_GET, ety, opt_id, 0, span.clone())
+		unw := self.hir.add_node(HK_NULLABLE_UNWRAP, inner, g_o1, 0, span.clone())
+		in_s := self.emit_to_string(unw, inner, span.clone())
+		p0 := self.emit_str_lit("some(", span.clone())
+		p1 := self.hir.add_node(HK_STR_CONCAT, TY_STRING, p0, in_s, span.clone())
+		p2 := self.emit_str_lit(")", span.clone())
+		some_s := self.hir.add_node(HK_STR_CONCAT, TY_STRING, p1, p2, span.clone())
+		ie := self.hir.push_extra(null_s)
+		_e := self.hir.push_extra(some_s)
+		if_n := self.hir.add_node(HK_IF, TY_STRING, is_n, ie, span.clone())
+		fin := self.hir.add_node(HK_EXPR_STMT, TY_STRING, if_n, 0, span.clone())
+		return self.emit_block_expr(TY_STRING, [d_opt, fin], span)
+	}
+
 	if is_struct_ty(ety) {
-		mkey := f"{self.hir.structs[struct_idx(ety).to_int()].name}.to_string"
+		st := self.hir.structs[struct_idx(ety).to_int()].clone()
+		mkey := f"{st.name}.to_string"
 		mfid := self.fn_index.get(mkey)
 
 		if mfid != null {
+			self.pending_funcs.append(mfid)
+
 			cex := self.hir.push_extra(1)
 			_a := self.hir.push_extra(eh)
 			return self.hir.add_node(HK_CALL, TY_STRING, mfid, cex, span)
 		}
+
+		// Default structural record formatting: TypeName(f0: v0, f1: v1)
+		tag_n := self.hir.tags.length()
+		rec_id := self.declare_local(f"__rs_{tag_n}", ety, false)
+		d_rec := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, rec_id, eh, span.clone())
+		var disp_name = st.name.clone()
+
+		if disp_name.starts_with("m") {
+			sep := disp_name.index_of("__")
+			if sep != null {
+				disp_name = disp_name.slice(sep + 2, disp_name.length())
+			}
+		}
+
+		var acc = self.emit_str_lit(f"{disp_name}(", span.clone())
+
+		for fi in 0..st.field_names.length() {
+			prefix := if fi == 0 {
+				f"{st.field_names[fi]}: "
+			} else {
+				f", {st.field_names[fi]}: "
+			}
+			p_lit := self.emit_str_lit(prefix, span.clone())
+			acc = self.hir.add_node(HK_STR_CONCAT, TY_STRING, acc, p_lit, span.clone())
+
+			g_r := self.hir.add_node(HK_LOCAL_GET, ety, rec_id, 0, span.clone())
+			fval := self.hir.add_node(
+				HK_FIELD_GET,
+				st.field_types[fi],
+				g_r,
+				fi.to_uint32() or 0,
+				span.clone(),
+			)
+			fstr := self.emit_to_string(fval, st.field_types[fi], span.clone())
+			if fstr != HIR_NONE {
+				acc = self.hir.add_node(
+					HK_STR_CONCAT,
+					TY_STRING,
+					acc,
+					fstr,
+					span.clone(),
+				)
+			}
+		}
+
+		close_p := self.emit_str_lit(")", span.clone())
+		acc = self.hir.add_node(HK_STR_CONCAT, TY_STRING, acc, close_p, span.clone())
+
+		fin := self.hir.add_node(HK_EXPR_STMT, TY_STRING, acc, 0, span.clone())
+		return self.emit_block_expr(TY_STRING, [d_rec, fin], span)
 	}
 
 	return HIR_NONE
@@ -2234,6 +2310,24 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 
 				fn_ty := self.intern_fn_ty(target.param_types, target.ret_type)
 				return self.hir.add_node(HK_CLOSURE, fn_ty, wfid, HIR_NONE, span)
+			}
+
+			for e in self.enum_index.entries() {
+				eid := e.value
+				en := self.hir.enums[eid.to_int()]
+				cidx := find_enum_case(en, name)
+
+				if cidx >= 0 and en.case_field_types[cidx].is_empty() {
+					eex := self.hir.push_extra(cidx.to_uint32() or 0)
+					_ac := self.hir.push_extra(0)
+					return self.hir.add_node(
+						HK_ENUM_INIT,
+						TY_ENUM_BASE + eid,
+						eid,
+						eex,
+						span,
+					)
+				}
 			}
 
 			self.report(span.clone(), f"unknown binding `{name}`")
@@ -4556,6 +4650,34 @@ fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 		return self.hir.add_node(HK_NOT, TY_BOOL, eq_n, 0, span)
 	}
 
+	if op == BOP_RANGE {
+		lty := self.intern_list_ty(TY_INT)
+		tag_n := self.hir.tags.length()
+		out_id := self.declare_local(f"__rg_o_{tag_n}", lty, true)
+		idx_id := self.declare_local(f"__rg_i_{tag_n}", TY_INT, true)
+		end_id := self.declare_local(f"__rg_e_{tag_n}", TY_INT, false)
+		lex := self.hir.push_extra(0)
+		empty_l := self.hir.add_node(HK_LIST_LIT, lty, lex, 0, span.clone())
+		d_out := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, empty_l, span.clone())
+		d_idx := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, lhs_raw, span.clone())
+		d_end := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, end_id, rhs_raw, span.clone())
+		g_i0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		g_e0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, end_id, 0, span.clone())
+		cond := self.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_e0, span.clone())
+		optr := self.hir.add_node(HK_LOCAL_ADDR, lty, out_id, 0, span.clone())
+		g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		app := self.hir.add_node(HK_LIST_APPEND, TY_VOID, optr, g_i1, span.clone())
+		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		one := self.emit_int_lit(TY_INT, 1, span.clone())
+		inc := self.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i2, one, span.clone())
+		set_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
+		wbody := self.emit_block_expr(TY_VOID, [app, set_i], span.clone())
+		wloop := self.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone())
+		g_out := self.hir.add_node(HK_LOCAL_GET, lty, out_id, 0, span.clone())
+		fin := self.hir.add_node(HK_EXPR_STMT, lty, g_out, 0, span.clone())
+		return self.emit_block_expr(lty, [d_out, d_idx, d_end, wloop, fin], span)
+	}
+
 	if op == BOP_ADD and lty_raw == TY_STRING and rty_raw == TY_STRING {
 		return self.hir.add_node(HK_STR_CONCAT, TY_STRING, lhs_raw, rhs_raw, span)
 	}
@@ -4808,8 +4930,16 @@ fn var Checker.check_call(ast Ast, node UInt32, move span Span) UInt32 {
 		}
 
 		arg0 := self.check_expr(ast, ast.extra[ex + 1])
+		aty := self.hir.ty(arg0)
+		var str_arg = arg0
+
+		if aty != TY_STRING {
+			s := self.emit_to_string(arg0, aty, span.clone())
+			if s != HIR_NONE { str_arg = s }
+		}
+
 		self.bump_purity(PURITY_EFFECTFUL)
-		return self.hir.add_node(HK_PRINT, TY_VOID, arg0, 0, span)
+		return self.hir.add_node(HK_PRINT, TY_VOID, str_arg, 0, span)
 	}
 
 	if name == "ok" {
@@ -4930,6 +5060,42 @@ fn var Checker.check_call(ast Ast, node UInt32, move span Span) UInt32 {
 	found := self.fn_index.get(name)
 
 	if found == null {
+		for e in self.enum_index.entries() {
+			eid := e.value
+			en := self.hir.enums[eid.to_int()].clone()
+			cidx := find_enum_case(en, name)
+
+			if cidx >= 0 {
+				ftys := en.case_field_types[cidx]
+				var args = List[UInt32]()
+
+				for ai in 0..argc {
+					raw_a := ast.extra[ex + 1 + ai]
+					val_a := if ast.tag(raw_a) == NK_NAMED_ARG {
+						ast.rhs(raw_a)
+					} else {
+						raw_a
+					}
+					var ah = self.check_expr(ast, val_a)
+					if ai < ftys.length() {
+						ah = self.coerce_expr(ah, ftys[ai], span.clone())
+					}
+					args.append(ah)
+				}
+
+				hir_ex := self.hir.push_extra(cidx.to_uint32() or 0)
+				_ac := self.hir.push_extra(args.length().to_uint32() or 0)
+				for a in args { _p := self.hir.push_extra(a) }
+				return self.hir.add_node(
+					HK_ENUM_INIT,
+					TY_ENUM_BASE + eid,
+					eid,
+					hir_ex,
+					span,
+				)
+			}
+		}
+
 		self.report(span.clone(), f"unknown function `{name}`")
 		return self.hir.add_node(HK_CALL, TY_ERROR, 0, 0, span)
 	}

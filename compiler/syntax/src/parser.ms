@@ -2271,7 +2271,26 @@ fn parse_int_literal(raw String) Int {
 		return parse_radix(raw.slice(2, raw.length()), 8)
 	}
 
-	return raw.parse_int() or 0
+	parsed := raw.parse_int()
+	if parsed != null { return parsed }
+
+	// Values in (INT64_MAX .. UINT64_MAX]: split last digit to avoid signed overflow.
+	if raw.length() > 1 {
+		prefix := raw.slice(0, raw.length() - 1).parse_int()
+		last := raw.slice(raw.length() - 1, raw.length()).parse_int()
+
+		if prefix != null and last != null {
+			if prefix >= 1844674407370955160 {
+				return (prefix - 1844674407370955161) * 10 + (last - 6)
+			}
+
+			base := -9223372036854775807 - 1
+			half := prefix - 922337203685477580
+			return base + half * 10 + (last - 8)
+		}
+	}
+
+	return 0
 }
 
 fn parse_radix(digits String, base Int) Int {
