@@ -281,8 +281,8 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
     /* A part kept past the statement is taken out of the dying temporary (`s := make().get()`), so a later move is no copy. */
     const bool temporary = call_reads_temporary(fn->facts, stmt->u.bind.value);
     const MirValue owned = temporary ? fn_take_from_temporary(fn, stmt->u.bind.value, value) : MIR_NONE;
-    /* A temporary resource closes where its statement ends; one with nothing to drop cannot be cloned, so the name views it. */
-    if (owned == MIR_NONE && temporary &&
+    const bool views_resource = owned == MIR_NONE && temporary && fn_view_keeps_resource(fn, stmt->u.bind.value, ms_facts_type(fn->facts, pattern->id));
+    if (!views_resource && owned == MIR_NONE && temporary &&
         fn_closer_for(fn, ms_facts_closer(fn->facts, pattern->id), ms_facts_type(fn->facts, pattern->id)) &&
         (borrows_call_temporary(fn, stmt->u.bind.value) || mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value)))) {
       value = fn_implicit_clone(fn, value, true);

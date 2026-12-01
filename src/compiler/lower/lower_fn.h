@@ -337,6 +337,8 @@ uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty);
  * slot of the innermost scope, and the result is the view the callee reads. */
 bool fn_temp_closes(LowerFn *fn, MsTy checked);
 MirValue fn_own_temporary(LowerFn *fn, MsTy checked, MirValue value);
+/* The same, owned by the scope `scope` (the one outside a bind statement, for a value its name views). */
+MirValue fn_own_temporary_in(LowerFn *fn, uint32_t scope, MsTy checked, MirValue value);
 /* A call result a comparison reads: it closes with the statement. */
 MirValue fn_closing_operand(LowerFn *fn, const MsExpr *operand, MirValue value);
 MirValue fn_pending_own(LowerFn *fn, MsTy checked, MirValue value);
@@ -652,6 +654,9 @@ bool fn_iflet_owns(LowerFn *fn, const MsStmt *stmt);
 MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty);
 /* The value a call's new owner takes from a dying temporary the call answers (`id(make())`, `make().get()`), or MIR_NONE. */
 MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *call, MirValue value);
+/* Whether the callee of `call` hands one of its arguments on whole (or a payload of its receiver), so a dying temporary there may become the answer. */
+bool fn_call_answers_argument(LowerFn *fn, const MsExpr *call);
+bool fn_view_keeps_resource(LowerFn *fn, const MsExpr *call, MsTy bound);
 /* Whether a read of `expr` leaves the binding: the checker's move, or an owner's last read. */
 bool fn_leaves_binding(const LowerFn *fn, const MsExpr *expr);
 bool fn_names_borrowed_param(LowerFn *fn, const MsExpr *expr);

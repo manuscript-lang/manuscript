@@ -105,7 +105,7 @@ static bool temp_type(LowerFn *fn, const MsExpr *expr, uint32_t index, const MsE
   const MsTy result = ms_ty_subst(types, ms_facts_type(fn->facts, expr->id), fn->subst.vars, fn->subst.args, fn->subst.count);
   /* A result that holds a resource may be a part of the argument; one that borrows from another argument is not. */
   if (result == MS_TY_NONE || (ms_check_holds_resource(fn->cx->program, result) && fn->temps_keep &&
-                               ms_own_call_borrows(fn->cx->program, call, index))) {
+                               ms_own_call_borrows(fn->cx->program, call, index) && fn_call_answers_argument(fn, expr))) {
     return false;
   }
   *checked = ms_ty_subst(types, fn_read_type(fn, written), fn->subst.vars, fn->subst.args, fn->subst.count);
@@ -238,6 +238,14 @@ MirValue fn_closing_temporary(LowerFn *fn, const MsExpr *expr, uint32_t index, c
   if (!fn->temps || !temp_type(fn, expr, index, written, &checked) || fn_type(fn, checked) != mir_b_ty(&fn->b, value) ||
       !fn_owns_result(fn, value)) {
     return value;
+  }
+  /* `r := xs.get_or(i, make())`: the name views the element or the default, so the default lives as long as the name. */
+  const MsCall *call = fn_find_call(fn->facts, expr->id);
+  const MsTy result = ms_ty_subst(&fn->cx->program->types, ms_facts_type(fn->facts, expr->id), fn->subst.vars, fn->subst.args,
+                                  fn->subst.count);
+  if (fn->temps_keep && fn->bind_scope != 0 && call != NULL && ms_check_holds_resource(fn->cx->program, result) &&
+      ms_own_call_borrows(fn->cx->program, call, index)) {
+    return fn_own_temporary_in(fn, fn->bind_scope - 1, checked, value);
   }
   return fn_own_temporary(fn, checked, value);
 }
