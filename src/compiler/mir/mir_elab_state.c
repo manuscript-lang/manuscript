@@ -315,11 +315,23 @@ static bool apply_own(ElCx *cx, ElState *state, const MirInst *inst) {
 
 static void apply_scope_end(ElCx *cx, ElState *state, const MirInst *inst) {
   const uint32_t scope = inst->imm.a;
-  if (scope >= cx->nscopes) {
+  if (scope >= cx->nscopes || state->seq.len == 0) {
     return;
   }
   if (!state->tainted && state->tip != NULL && state->tip->uniform && state->tip->scope == (int64_t)scope) {
     *state = (ElState){.next = state->next};
+    return;
+  }
+  if (state->seq.len < cx->owners[scope].len) {
+    uint64_t stack[64];
+    uint64_t *entries = state->seq.len <= MS_COUNT_OF(stack) ? stack : posmap_values(cx->ma, &state->seq);
+    const uint32_t nentries = entries == stack ? posmap_values_into(&state->seq, stack) : state->seq.len;
+    for (uint32_t i = nentries; i-- > 0;) {
+      const MirValue v = (MirValue)(entries[i] >> 32);
+      if (el_tagged(cx, v) && cx->tag_scope[v] == (int64_t)scope) {
+        el_remove(cx, state, v);
+      }
+    }
     return;
   }
   for (size_t index = cx->owners[scope].len; index-- > 0;) { /* the newest owner first: the list of the state is a stack */
