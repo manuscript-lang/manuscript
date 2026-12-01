@@ -38,8 +38,19 @@ static inline uint64_t ms_live_key(MsNode node, uint32_t binding) {
   return ((uint64_t)node << 32) | binding;
 }
 
+typedef struct MsLiveQuery {
+  MsNode at;        /* AST node where liveness-after is queried (call/expr/assign stmt) */
+  uint32_t binding; /* binding to test */
+  bool live_after;  /* true when `binding` is live after `at` on any path */
+} MsLiveQuery;
+
 /* The liveness of a callable body. */
 MsLiveness ms_live_compute(const MsFacts *facts, const MsNames *names, MsArena *arena, MsStmts body);
+
+/* Answers point-liveness queries over `body` in one backward pass (borrow-checker mode: keeps `for` iterators
+ * and `if var` bindings live through their bodies, and propagates outer live sets into non-escaping closures). */
+void ms_live_compute_queries(const MsFacts *facts, const MsNames *names, MsStmts body, MsLiveQuery *queries,
+                             size_t query_count);
 
 void ms_liveness_free(MsLiveness *liveness);
 

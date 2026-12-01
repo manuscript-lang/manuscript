@@ -17,15 +17,9 @@
 #include "compiler/own/borrows_internal.h"
 
 
-/* The function-wide id of the local or parameter `node` names: the checker numbers locals densely and gives
- * parameters their own index space. */
+/* The function-wide binding id of the local or parameter `node` names (matching ms_bind_of / MsLiveness). */
 static bool local_of(const MsFacts *facts, MsNode node, uint32_t *id) {
-  const MsRef *ref = ms_facts_ref(facts, node);
-  if (ref == NULL || (ref->kind != MS_REF_LOCAL && ref->kind != MS_REF_PARAM)) {
-    return false;
-  }
-  *id = ref->kind == MS_REF_PARAM ? ref->local | 0x80000000u : ref->local;
-  return true;
+  return ms_bind_of(facts, node, id);
 }
 
 static bool is_value_ref(MsRefKind kind) {
@@ -248,7 +242,7 @@ static void note_kept_captures(Borrows *pass, const MsStmt *stmt) {
     local_list_push(&pass->closures, (Local){.binding = binding, .lambda = mv});
     uint32_t root = 0;
     if (mv->u.member.left->kind == MS_E_NAME && local_of(pass->facts, mv->u.member.left->id, &root)) {
-      change_list_push(&pass->changes, (Change){.root = root, .pos = mv->u.member.left->pos, .end = mv->u.member.left->end.offset, .at = mv->pos, .lambda = mv});
+      change_list_push(&pass->changes, (Change){.root = root, .pos = mv->u.member.left->pos, .end = mv->u.member.left->end.offset, .node = mv->id, .at = mv->pos, .lambda = mv, .via_node = MS_NO_NODE});
     }
     return;
   }
@@ -364,7 +358,7 @@ static void note_bind(Borrows *pass, const MsStmt *stmt) {
     if (stmt->u.bind.is_mutable && declared_view_call(pass, value, true) && !declares_view(pass, value)) {
       note_keep(pass, value); /* a `var` that changes what it holds owns it: a written view needs `.clone()` */
     } else if (stmt->u.bind.is_mutable && declared_view_call(pass, value, false)) {
-      use_list_push(&pass->view_vars, (Use){.binding = binding}); /* the `var` holds the view; nothing is kept */
+      view_var_list_push(&pass->view_vars, (ViewVar){.binding = binding}); /* the `var` holds the view; nothing is kept */
     }
     /* A resource field bound by name leaves its record (the next statement refills it): that is a take, not a borrow. */
     if (value->kind == MS_E_MEMBER && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, value->id))) {
@@ -380,7 +374,7 @@ static void note_bind(Borrows *pass, const MsStmt *stmt) {
 }
 
 /* Calling a name bound to a closure runs the changes the closure makes to what it captured: they take effect here. */
-static void note_closure_call(Borrows *pass, uint32_t binding, MsPos at) {
+static void note_closure_call(Borrows *pass, uint32_t binding, MsPos at, MsNode call_node) {
   for (size_t index = 0; index < pass->closures.len; index++) {
     if (pass->closures.ptr[index].binding != binding) {
       continue;
@@ -393,7 +387,7 @@ static void note_closure_call(Borrows *pass, uint32_t binding, MsPos at) {
       }
       derived.lambda = pass->outer; /* inside another closure the call runs when that closure does */
       derived.via_binding = binding;
-      derived.via = at.offset;
+      derived.via_node = call_node;
       derived.at = at;
       change_list_push(&pass->changes, derived);
     }
@@ -403,7 +397,7 @@ static void note_closure_call(Borrows *pass, uint32_t binding, MsPos at) {
 /* Records the place a store or `var` argument changes. */
 static const MsExpr *captured_by_open_closure(const Borrows *pass, const MsExpr *name);
 
-static void note_change(Borrows *pass, const MsExpr *place, bool assign, bool moved) {
+static void note_change(Borrows *pass, const MsExpr *place, bool assign, bool moved, MsNode change_node) {
   if (place == NULL) {
     return;
   }
@@ -428,8 +422,10 @@ static void note_change(Borrows *pass, const MsExpr *place, bool assign, bool mo
   if (at->kind == MS_E_NAME && local_of(pass->facts, at->id, &root)) {
     const bool stored_field = assign && place->kind == MS_E_MEMBER;
     change_list_push(&pass->changes, (Change){.root = root, .pos = ms_expr_start(place), .end = place->end.offset,
-                                              .moved = moved, .assign = assign && !stored_field, .at = stored_field ? place->pos : ms_expr_start(place),
-                                              .place = place, .lambda = captured_by_open_closure(pass, at), .value_write = value_write});
+                                              .node = change_node, .moved = moved, .assign = assign && !stored_field,
+                                              .at = stored_field ? place->pos : ms_expr_start(place), .place = place,
+                                              .lambda = captured_by_open_closure(pass, at), .via_node = MS_NO_NODE,
+                                              .value_write = value_write});
   }
 }
 
@@ -446,60 +442,6 @@ static const MsExpr *captured_by_open_closure(const Borrows *pass, const MsExpr 
   }
   ms_binding_list_free(&captures);
   return captured ? pass->outer : NULL;
-}
-
-static void measure_expr(void *ctx, const MsExpr *expr) {
-  Borrows *pass = ctx;
-  if (expr->end.offset > pass->high) {
-    pass->high = expr->end.offset;
-  }
-}
-
-static void measure_stmt(void *ctx, const MsStmt *stmt) {
-  Borrows *pass = ctx;
-  if (stmt->pos.offset > pass->high) {
-    pass->high = stmt->pos.offset; /* a `break` or `return` ends no expression */
-  }
-}
-
-/* The furthest offset any expression of `body` ends at, or any statement starts at. */
-static uint32_t body_end(Borrows *pass, MsStmts body) {
-  pass->high = 0;
-  const MsVisitor measure = {.ctx = pass, .stmt = measure_stmt, .expr = measure_expr};
-  ms_walk_block(&measure, body);
-  return pass->high;
-}
-
-/* Notes the exit a block ends in, if any: statements after an unconditional exit never run. */
-static void note_exit(Borrows *pass, MsStmts body) {
-  for (uint32_t index = 0; pass->lambdas == 0 && index < body.len; index++) {
-    const MsStmt *stmt = body.ptr[index];
-    if (stmt->kind == MS_S_BREAK || stmt->kind == MS_S_RETURN) {
-      /* `return value` evaluates its value first: uses inside it still run after the change */
-      const uint32_t at = stmt->kind == MS_S_RETURN && stmt->u.expr != NULL ? stmt->u.expr->end.offset : stmt->pos.offset;
-      exit_list_push(&pass->exits, (Exit){.lo = body.ptr[0]->pos.offset, .at = at, .is_return = stmt->kind == MS_S_RETURN});
-      return;
-    }
-  }
-}
-
-static void note_ranges(Borrows *pass, const MsStmt *stmt) {
-  if (stmt->kind == MS_S_IF) {
-    note_exit(pass, stmt->u.branch.body);
-    note_exit(pass, stmt->u.branch.else_body);
-  } else if (stmt->kind == MS_S_WHILE || stmt->kind == MS_S_FOR) {
-    note_exit(pass, stmt->kind == MS_S_WHILE ? stmt->u.loop.body : stmt->u.each.body);
-  }
-  if (stmt->kind == MS_S_IF && stmt->u.branch.else_body.len != 0 && stmt->u.branch.body.len != 0) {
-    const uint32_t split = stmt->u.branch.else_body.ptr[0]->pos.offset;
-    range_list_push(&pass->ranges, (Range){.lo = stmt->pos.offset, .split = split,
-                                           .hi = body_end(pass, stmt->u.branch.else_body)});
-  } else if (stmt->kind == MS_S_WHILE || stmt->kind == MS_S_FOR) {
-    const MsStmts body = stmt->kind == MS_S_WHILE ? stmt->u.loop.body : stmt->u.each.body;
-    if (body.len != 0) {
-      range_list_push(&pass->ranges, (Range){.lo = stmt->pos.offset, .hi = body_end(pass, body), .loop = true});
-    }
-  }
 }
 
 /* The call an expression keeps once `?` is peeled, or NULL. */
@@ -742,17 +684,15 @@ static void note_return(Borrows *pass, const MsStmt *stmt) {
 /* `for item in source`: the loop keeps `source` frozen, and the loop variable a borrow of it, until the body ends. */
 static void note_loop(Borrows *pass, const MsStmt *stmt) {
   const MsExpr *iter = stmt->u.each.iter;
-  const MsRef *ref = ms_facts_ref(pass->facts, stmt->id);
+  uint32_t loop_binding = 0;
   Source source = {0};
   source_list_clear(&pass->extra);
-  if (stmt->u.each.body.len == 0 || ref == NULL || ref->kind != MS_REF_LOCAL || !origin_of_arg(pass, iter, &source)) {
+  if (stmt->u.each.body.len == 0 || !local_of(pass->facts, stmt->id, &loop_binding) || !origin_of_arg(pass, iter, &source)) {
     return;
   }
-  const Borrow borrow = {.binding = ref->local, .name = stmt->u.each.name, .at = stmt->pos, .after = iter->end.offset,
+  const Borrow borrow = {.binding = loop_binding, .name = stmt->u.each.name, .at = stmt->pos, .after = iter->end.offset,
                          .root = source.root, .place = source.place, .parts = source.parts, .loop = true};
   push_source_borrows(pass, borrow, &source);
-  /* the next round reads the source again: the loop uses its variable's borrow until the body's end */
-  use_list_push(&pass->uses, (Use){.binding = ref->local, .offset = body_end(pass, stmt->u.each.body), .loop = stmt->pos.offset + 1});
 }
 
 /* Whether the type declares a `close` of its own: what it holds cannot be taken out of it. */
@@ -802,12 +742,6 @@ static void note_if_bind(Borrows *pass, const MsStmt *stmt) {
   }
   const bool alias = cond->kind == MS_E_NAME && ms_facts_use(pass->facts, cond->id) == MS_USE_MOVE;
   push_pattern_borrows(pass, stmt->u.branch.binding, &source, cond->end.offset, stmt->u.branch.is_mutable, alias);
-  /* `if var` writes the entry back when the body exits, so the borrow stays live until the body ends. */
-  uint32_t binding = 0;
-  if (mut_probe && stmt->u.branch.body.len != 0 && stmt->u.branch.binding != NULL &&
-      stmt->u.branch.binding->kind == MS_P_NAME && local_of(pass->facts, stmt->u.branch.binding->id, &binding)) {
-    use_list_push(&pass->uses, (Use){.binding = binding, .offset = body_end(pass, stmt->u.branch.body)});
-  }
 }
 
 static void note_match_borrows(Borrows *pass, const MsExpr *expr) {
@@ -821,7 +755,7 @@ static void note_match_borrows(Borrows *pass, const MsExpr *expr) {
     const MsArm *one = expr->u.match.arms.ptr[arm];
     const MsRef *bound = ms_facts_ref(pass->facts, one->id);
     for (uint32_t at = 0; bound != NULL && (bound->kind == MS_REF_CASE || bound->kind == MS_REF_TYPE) && at < one->bindings.len; at++) {
-      const Borrow borrow = {.binding = bound->local + at, .name = one->bindings.ptr[at].name, .at = one->bindings.ptr[at].pos,
+      const Borrow borrow = {.binding = one->bindings.ptr[at].id, .name = one->bindings.ptr[at].name, .at = one->bindings.ptr[at].pos,
                              .after = one->pos.offset, .alias = alias, .root = source.root,
                              .place = source.place, .parts = source.parts};
       push_source_borrows(pass, borrow, &source);
@@ -831,7 +765,6 @@ static void note_match_borrows(Borrows *pass, const MsExpr *expr) {
 
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Borrows *pass = ctx;
-  note_ranges(pass, stmt);
   if (stmt->kind == MS_S_FOR) {
     note_loop(pass, stmt);
   }
@@ -849,8 +782,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     note_bind(pass, stmt);
     note_part_of_closing_temporary(pass, stmt);
   } else if (stmt->kind == MS_S_ASSIGN) {
-    const size_t first = pass->changes.len;
-    note_change(pass, stmt->u.assign.target, true, false);
+    note_change(pass, stmt->u.assign.target, true, false, stmt->id);
     uint32_t root = 0;
     if (!stmt->u.assign.has_compound && declared_view_call(pass, stmt->u.assign.value, false) &&
         (stmt->u.assign.member_target || (local_of(pass->facts, stmt->id, &root) && !holds_view(pass, root)))) {
@@ -859,10 +791,8 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     if (!stmt->u.assign.member_target && local_of(pass->facts, stmt->id, &root)) {
       const uint32_t length = (uint32_t)ms_names_span(pass->program->names, stmt->u.assign.name).len;
       change_list_push(&pass->changes, (Change){.root = root, .pos = stmt->pos, .end = stmt->pos.offset + length,
-                                                .assign = true, .at = stmt->pos});
-    }
-    for (size_t at = first; stmt->u.assign.value != NULL && at < pass->changes.len; at++) {
-      pass->changes.ptr[at].stored = stmt->u.assign.value->end.offset;
+                                                .node = stmt->id, .assign = true, .at = stmt->pos,
+                                                .via_node = MS_NO_NODE});
     }
   }
 }
@@ -890,21 +820,15 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   if (expr->kind == MS_E_CALL) {
     kept_closures(pass, expr, &pass->kept);
   }
-  if (expr->kind == MS_E_NAME && local_of(pass->facts, expr->id, &binding)) {
-    use_list_push(&pass->uses, (Use){.binding = binding, .offset = expr->pos.offset});
-    return;
-  }
   const MsCall *fact = expr->kind == MS_E_CALL ? ms_facts_call(pass->facts, expr->id) : NULL;
   if (fact != NULL && expr->u.call.callee->kind == MS_E_NAME && local_of(pass->facts, expr->u.call.callee->id, &binding)) {
-    /* A function value is in use until its call returns: a change its arguments make still runs under the borrow. */
-    use_list_push(&pass->uses, (Use){.binding = binding, .offset = expr->end.offset});
-    note_closure_call(pass, binding, expr->u.call.callee->pos);
+    note_closure_call(pass, binding, expr->u.call.callee->pos, expr->id);
   }
   for (uint32_t at = 0; fact != NULL && at < expr->u.call.args.len; at++) {
     const MsExpr *v = expr->u.call.args.ptr[at].value;
     const MsExpr *mv = ms_own_unwrap_callable(v);
-    if (v->kind == MS_E_NAME && local_of(pass->facts, v->id, &binding)) { note_closure_call(pass, binding, v->pos); }
-    else if (ms_own_method_mutates(pass->program, pass->facts, mv, true)) { note_change(pass, mv->u.member.left, false, false); }
+    if (v->kind == MS_E_NAME && local_of(pass->facts, v->id, &binding)) { note_closure_call(pass, binding, v->pos, expr->id); }
+    else if (ms_own_method_mutates(pass->program, pass->facts, mv, true)) { note_change(pass, mv->u.member.left, false, false, expr->id); }
   }
   for (uint32_t index = 0; fact != NULL && index < fact->arg_count; index++) {
     const MsCallArg *arg = &fact->args[index];
@@ -913,7 +837,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       for (uint32_t at = 0; at < expr->u.call.args.len; at++) {
         const MsExpr *value = expr->u.call.args.ptr[at].value;
         if (value->id == arg->node.node && value->kind == MS_E_NAME) {
-          note_change(pass, value, false, true);
+          note_change(pass, value, false, true, expr->id);
         }
       }
     }
@@ -922,12 +846,12 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     }
     const MsExpr *callee = expr->u.call.callee;
     if (callee->kind == MS_E_MEMBER && arg->node.node == callee->u.member.left->id) {
-      note_change(pass, callee->u.member.left, false, false);
+      note_change(pass, callee->u.member.left, false, false, expr->id);
       continue;
     }
     for (uint32_t at = 0; at < expr->u.call.args.len; at++) {
       if (expr->u.call.args.ptr[at].value->id == arg->node.node) {
-        note_change(pass, expr->u.call.args.ptr[at].value, false, false);
+        note_change(pass, expr->u.call.args.ptr[at].value, false, false, expr->id);
       }
     }
   }
@@ -949,31 +873,32 @@ void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes) {
         continue;
       }
       if (decl->kind == MS_D_FN) {
-        note_exit(&pass, decl->u.fn.body);
         pass.ref_result = ms_own_result_is_borrowed(program, module, decl->id);
         ms_walk_callable(&visitor, decl->u.fn.params, decl->u.fn.body);
+        pass.ref_result = false;
+        ms_borrows_judge(&pass, decl->u.fn.body);
       } else if (decl->kind == MS_D_IMPL) {
         for (uint32_t at = 0; at < decl->u.impl.methods.len; at++) {
           const MsMethod *method = decl->u.impl.methods.ptr[at];
           if (method->func.deferred) {
             continue;
           }
-          note_exit(&pass, method->func.body);
           pass.ref_result = ms_own_result_is_borrowed(program, module, method->id);
           ms_walk_callable(&visitor, method->func.params, method->func.body);
+          pass.ref_result = false;
+          ms_borrows_judge(&pass, method->func.body);
         }
+      } else if (decl->kind == MS_D_TEST) {
+        ms_walk_decl(&visitor, decl);
+        ms_borrows_judge(&pass, decl->u.test.body);
       } else {
         ms_walk_decl(&visitor, decl);
+        ms_borrows_judge(&pass, (MsStmts){0});
       }
-      pass.ref_result = false;
-      ms_borrows_judge(&pass);
     }
     borrow_list_free(&pass.borrows);
     change_list_free(&pass.changes);
-    use_list_free(&pass.uses);
-    use_list_free(&pass.view_vars);
-    range_list_free(&pass.ranges);
-    exit_list_free(&pass.exits);
+    view_var_list_free(&pass.view_vars);
     lambda_list_free(&pass.kept);
     keep_list_free(&pass.keeps);
     local_list_free(&pass.closures);
