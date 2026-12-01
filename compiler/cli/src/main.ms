@@ -300,6 +300,154 @@ fn parse_dir(root String) Int {
 	return if passed == total { 0 } else { 1 }
 }
 
+fn json_escape(text String) String {
+	var out = List[String]()
+	bytes := text.view_bytes()
+
+	for i in 0..bytes.length() {
+		b := bytes.get(i).to_int()
+
+		if b == 34 {
+			out.append("\\\"")
+		} else if b == 92 {
+			out.append("\\\\")
+		} else if b == 10 {
+			out.append("\\n")
+		} else if b == 13 {
+			out.append("\\r")
+		} else if b == 9 {
+			out.append("\\t")
+		} else {
+			out.append(text.slice(i, i + 1))
+		}
+	}
+
+	return out.join("")
+}
+
+fn span_line_col(starts List[UInt32], offset UInt32) List[Int] {
+	if starts.is_empty() { return [1, 1] }
+
+	var lo = 0
+	var hi = starts.length() - 1
+
+	while lo < hi {
+		mid := (lo + hi + 1) / 2
+
+		if starts[mid] <= offset {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+
+	col := offset.to_int() - starts[lo].to_int() + 1
+	return [lo + 1, if col < 1 { 1 } else { col }]
+}
+
+fn base_name(path String) String {
+	var last = -1
+	bytes := path.view_bytes()
+
+	for i in 0..bytes.length() {
+		b := bytes.get(i)
+		if b == 47 or b == 92 { last = i }
+	}
+
+	if last >= 0 and last + 1 < path.length() {
+		return path.slice(last + 1, path.length())
+	}
+
+	return path.clone()
+}
+
+fn cmd_check_file(file String, json_mode, with_text Bool) Int {
+	hir_res := load_hir_for(file)
+
+	if hir_res.is_error() {
+		msg := hir_res.err().message
+
+		if json_mode {
+			e_msg := json_escape(msg)
+			text_part := if with_text {
+				f",\n  \"text\": \{\n    \"stdout\": \"\",\n    \"stderr\": \"{e_msg}\\n\"\n  \}"
+			} else {
+				""
+			}
+			print(
+				f"\{\n  \"format\": 1,\n  \"diagnostics\": [\{\"code\": \"MS1000\", \"phase\": \"parse\", \"message\": \"{e_msg}\", \"position\": \{\"file\": \"{json_escape(base_name(file))}\", \"line\": 1, \"column\": 1, \"offset\": 0\}\}]{text_part}\n\}"
+			)
+		} else {
+			note(msg)
+		}
+
+		return 1
+	}
+
+	hir := hir_res.get()
+	own := check_ownership(hir)
+	var all_diags = hir.diags.clone()
+	all_diags.append_all(own.diags.clone())
+
+	var text_lines = List[String]()
+	var diag_jsons = List[String]()
+
+	for d in all_diags {
+		fi := d.span.file.to_int()
+		fpath := if fi >= 0 and fi < hir.source_files.length() {
+			hir.source_files[fi].clone()
+		} else {
+			file.clone()
+		}
+		starts := if fi >= 0 and fi < hir.source_line_starts.length() {
+			hir.source_line_starts[fi]
+		} else {
+			List[UInt32]()
+		}
+		lc := span_line_col(starts, d.span.start)
+		line := lc[0]
+		col := lc[1]
+		code := if d.phase == "parse" {
+			"MS1000"
+		} else if d.phase == "ownership" {
+			"MS4000"
+		} else {
+			"MS3000"
+		}
+		text_lines.append(f"{fpath}:{line}:{col}: {d.phase}: {d.message}")
+		diag_jsons.append(
+			f"    \{\n      \"code\": \"{code}\",\n      \"phase\": \"{json_escape(d.phase)}\",\n      \"message\": \"{json_escape(d.message)}\",\n      \"position\": \{\n        \"file\": \"{json_escape(base_name(fpath))}\",\n        \"line\": {line},\n        \"column\": {col},\n        \"offset\": {d.span.start}\n      \}\n    \}"
+		)
+	}
+
+	ok_check := all_diags.is_empty()
+	stdout_txt := if ok_check { f"Checked {file}\n" } else { "" }
+	stderr_txt := if ok_check { "" } else { f"{text_lines.join("\n")}\n" }
+
+	if json_mode {
+		diags_body := if diag_jsons.is_empty() {
+			"[]"
+		} else {
+			f"[\n{diag_jsons.join(",\n")}\n  ]"
+		}
+		text_part := if with_text {
+			f",\n  \"text\": \{\n    \"stdout\": \"{json_escape(stdout_txt)}\",\n    \"stderr\": \"{json_escape(stderr_txt)}\"\n  \}"
+		} else {
+			""
+		}
+		print(f"\{\n  \"format\": 1,\n  \"diagnostics\": {diags_body}{text_part}\n\}")
+		return if ok_check { 0 } else { 1 }
+	}
+
+	if ok_check {
+		print(f"Checked {file}")
+		return 0
+	}
+
+	for ln in text_lines { note(ln) }
+	return 1
+}
+
 fn main() Int {
 	args := arguments()
 
@@ -319,6 +467,8 @@ fn main() Int {
 	var emit_kind = ""
 	var output = ""
 	var file = ""
+	var json_mode = false
+	var with_text = false
 	var link_libs = List[String]()
 	var run_args = List[String]()
 	var i = 1
@@ -338,6 +488,16 @@ fn main() Int {
 		} else if arg == "--build-type" and i + 1 < args.length() {
 			debug = args[i + 1] != "Release"
 			i += 2
+		} else if arg == "--only" and i + 1 < args.length() {
+			i += 2
+		} else if arg == "--json" {
+			json_mode = true
+			i += 1
+		} else if arg == "--with-text" {
+			with_text = true
+			i += 1
+		} else if arg == "--deny-warnings" {
+			i += 1
 		} else if arg == "--emit" and i + 1 < args.length() {
 			emit_kind = args[i + 1].clone()
 			i += 2
@@ -386,7 +546,7 @@ fn main() Int {
 	}
 
 	if cmd == "check" {
-		if file.ends_with("ms.toml") {
+		if file.ends_with("ms.toml") and not json_mode {
 			graph_res := load_project(file)
 
 			if graph_res.is_error() {
@@ -409,7 +569,7 @@ fn main() Int {
 			return if rep.diags.is_empty() { 0 } else { 1 }
 		}
 
-		return compile_to_object(file, debug, "check")
+		return cmd_check_file(file, json_mode, with_text)
 	}
 
 	if cmd == "build" and emit_kind != "" {
