@@ -5,17 +5,10 @@
 #include "compiler/own/bind.h"
 #include "compiler/own/look_fields.h"
 #include "compiler/own/result_borrows.h"
+#include "compiler/own/scopes.h"
 #include "compiler/syntax/walk.h"
 
 enum { MAX_DEPTH = 16 };
-
-typedef struct Scope {
-  uint32_t binding;
-  uint32_t decl; /* the offset it is bound at */
-  uint32_t end;  /* the offset its block ends at */
-  MsPos at;
-  MsName name;
-} Scope;
 
 typedef struct Link {
   uint32_t holder, source;
@@ -25,38 +18,35 @@ typedef struct Use {
   uint32_t binding, offset;
 } Use;
 
-typedef struct Loop {
-  uint32_t lo, hi;
-} Loop;
-
-/* A look stored into a place whose root is `holder`: the store ends at `end`. */
+/* A look stored into a place whose root is `holder`: the store spans `start..end`. */
 typedef struct Store {
   uint32_t holder, source, start, end;
   bool holder_param; /* the holder is a parameter: it outlives every local of the callee */
   MsPos at;
 } Store;
 
-MS_LIST_DEFINE(ScopeList, scope_list, Scope)
 MS_LIST_DEFINE(LinkList, link_list, Link)
 MS_LIST_DEFINE(UseList, use_list, Use)
-MS_LIST_DEFINE(LoopList, loop_list, Loop)
 MS_LIST_DEFINE(StoreList, store_list, Store)
 
 typedef struct Stores {
   MsCheckProgram *program;
   uint32_t module;
   MsFacts *facts;
-  ScopeList scopes;
-  LinkList links;
+  MsOwnScopes scopes;
+  LinkList links;   /* look/borrow value sources: `holder` views `source` */
+  LinkList aliases; /* mutable `var` aliases (`if var h = outer[0]?`, `var h = a.b`): `holder` mutates `source` */
   UseList uses;
-  LoopList loops;
   StoreList stores;
-  uint32_t high;
 } Stores;
 
-static bool param_binding(const MsFacts *facts, MsNode node) {
-  const MsRef *ref = ms_facts_ref(facts, node);
-  return ref != NULL && ref->kind == MS_REF_PARAM;
+static bool param_binding(const Stores *pass, MsNode node, uint32_t binding) {
+  const MsRef *ref = ms_facts_ref(pass->facts, node);
+  if (ref != NULL && ref->kind == MS_REF_PARAM) {
+    return true;
+  }
+  const MsOwnBinding *info = ms_own_scopes_binding(&pass->scopes, binding);
+  return info != NULL && info->is_param;
 }
 
 static bool is_look(const Stores *pass, const MsExpr *expr) {
@@ -64,13 +54,15 @@ static bool is_look(const Stores *pass, const MsExpr *expr) {
   return ty != MS_TY_NONE && ms_own_look_record(pass->program, ty);
 }
 
-/* The name a place starts at: through members, indexes and `?`. */
+/* The name a place starts at: through members, indexes, probes, and `?`. */
 static const MsExpr *root_name(const MsExpr *place) {
   for (;;) {
     MsExpr *left = NULL;
     MsExpr *index = NULL;
     if (place->kind == MS_E_MEMBER) {
       place = place->u.member.left;
+    } else if (place->kind == MS_E_PROBE) {
+      place = place->u.bin.left;
     } else if (ms_expr_index(place, &left, &index)) {
       place = left;
     } else if (place->kind == MS_E_UNARY && place->op == MS_U_TRY) {
@@ -81,17 +73,16 @@ static const MsExpr *root_name(const MsExpr *place) {
   }
 }
 
-static void add_source(Stores *pass, uint32_t holder, uint32_t source) {
-  for (size_t at = 0; at < pass->links.len; at++) {
-    if (pass->links.ptr[at].holder == holder && pass->links.ptr[at].source == source) {
+static void add_link(LinkList *list, uint32_t holder, uint32_t source) {
+  for (size_t at = 0; at < list->len; at++) {
+    if (list->ptr[at].holder == holder && list->ptr[at].source == source) {
       return;
     }
   }
-  link_list_push(&pass->links, (Link){holder, source});
+  link_list_push(list, (Link){holder, source});
 }
 
-/* Adds to `out` the bindings the value of `expr` looks at: the owners a constructor was given for its `&` fields, the
- * owners a look it was given looks at, the arguments a call's result keeps. */
+/* Adds to `pass->links` the bindings the value of `expr` looks at. */
 static void sources_of(Stores *pass, const MsExpr *expr, uint32_t holder, int depth) {
   if (expr == NULL || depth > MAX_DEPTH) {
     return;
@@ -106,12 +97,12 @@ static void sources_of(Stores *pass, const MsExpr *expr, uint32_t holder, int de
     bool through = false;
     for (size_t at = 0; at < pass->links.len; at++) {
       if (pass->links.ptr[at].holder == binding && pass->links.ptr[at].source != holder) {
-        add_source(pass, holder, pass->links.ptr[at].source);
+        add_link(&pass->links, holder, pass->links.ptr[at].source);
         through = true;
       }
     }
     if (!through && !is_look(pass, expr)) {
-      add_source(pass, holder, binding);
+      add_link(&pass->links, holder, binding);
     }
     return;
   }
@@ -165,35 +156,45 @@ static void sources_of(Stores *pass, const MsExpr *expr, uint32_t holder, int de
   }
 }
 
-static void measure_expr(void *ctx, const MsExpr *expr) {
-  Stores *pass = ctx;
-  if (expr->end.offset > pass->high) {
-    pass->high = expr->end.offset;
+/* Records a mutable alias (`if var h = outer[0]?`, `var h = a.b`) from `holder` to the owner `expr` points into. */
+static void record_alias(Stores *pass, uint32_t holder, const MsExpr *expr) {
+  if (expr == NULL) {
+    return;
+  }
+  const MsExpr *root = root_name(expr);
+  uint32_t target = 0;
+  if (root->kind == MS_E_NAME && ms_bind_of(pass->facts, root->id, &target) && target != holder) {
+    add_link(&pass->aliases, holder, target);
+    return;
+  }
+  if (root->kind == MS_E_CALL) {
+    const MsCall *fact = ms_facts_call(pass->facts, root->id);
+    if (fact != NULL && root->u.call.callee->kind == MS_E_MEMBER && ms_own_call_borrows(pass->program, fact, 0)) {
+      record_alias(pass, holder, root->u.call.callee->u.member.left);
+    }
   }
 }
 
-/* The furthest offset any expression of `body` ends at. */
-static uint32_t body_end(Stores *pass, MsStmts body) {
-  pass->high = 0;
-  ms_walk_block(&(MsVisitor){.ctx = pass, .expr = measure_expr}, body);
-  return pass->high;
-}
-
-static void visit_block(void *ctx, MsStmts body) {
-  Stores *pass = ctx;
-  uint32_t end = 0;
-  for (uint32_t index = 0; index < body.len; index++) {
-    const MsStmt *stmt = body.ptr[index];
-    const MsPattern *pattern = stmt->kind == MS_S_BIND ? stmt->u.bind.pattern : NULL;
-    uint32_t binding = 0;
-    if (pattern == NULL || pattern->kind != MS_P_NAME || !ms_bind_of(pass->facts, pattern->id, &binding)) {
-      continue;
+static void record_store_for(Stores *pass, uint32_t holder, bool holder_param, size_t link_begin, size_t link_end,
+                             uint32_t start, uint32_t end, MsPos at, int depth) {
+  if (depth > MAX_DEPTH) {
+    return;
+  }
+  bool aliased = false;
+  for (size_t i = 0; i < pass->aliases.len; i++) {
+    if (pass->aliases.ptr[i].holder == holder && pass->aliases.ptr[i].source != holder) {
+      const uint32_t owner = pass->aliases.ptr[i].source;
+      const MsOwnBinding *info = ms_own_scopes_binding(&pass->scopes, owner);
+      record_store_for(pass, owner, info != NULL && info->is_param, link_begin, link_end, start, end, at, depth + 1);
+      aliased = true;
     }
-    if (end == 0) {
-      end = body_end(pass, body);
-    }
-    scope_list_push(&pass->scopes, (Scope){.binding = binding, .decl = pattern->pos.offset, .end = end,
-                                           .at = pattern->pos, .name = pattern->u.name});
+  }
+  if (aliased) {
+    return;
+  }
+  for (size_t index = link_begin; index < link_end; index++) {
+    store_list_push(&pass->stores, (Store){.holder = holder, .source = pass->links.ptr[index].source,
+                                           .start = start, .end = end, .holder_param = holder_param, .at = at});
   }
 }
 
@@ -202,23 +203,45 @@ static void note_store(Stores *pass, uint32_t holder, bool holder_param, const M
                        uint32_t end, MsPos at) {
   const size_t before = pass->links.len;
   sources_of(pass, value, holder, 0);
-  for (size_t index = before; index < pass->links.len; index++) {
-    store_list_push(&pass->stores, (Store){.holder = holder, .source = pass->links.ptr[index].source,
-                                           .start = start, .end = end, .holder_param = holder_param, .at = at});
+  record_store_for(pass, holder, holder_param, before, pass->links.len, start, end, at, 0);
+}
+
+static void note_pattern_sources(Stores *pass, const MsPattern *pattern, const MsExpr *value, bool is_mutable) {
+  if (pattern == NULL) {
+    return;
+  }
+  switch ((MsPatternKind)pattern->kind) {
+  case MS_P_NAME: {
+    uint32_t binding = 0;
+    if (!ms_bind_of(pass->facts, pattern->id, &binding)) {
+      return;
+    }
+    if (is_look(pass, value) || ms_facts_use(pass->facts, value->id) != MS_USE_MOVE) {
+      sources_of(pass, value, binding, 0);
+    }
+    if (is_mutable && ms_facts_use(pass->facts, value->id) != MS_USE_MOVE && !is_look(pass, value)) {
+      record_alias(pass, binding, value);
+    }
+    return;
+  }
+  case MS_P_LIST:
+    for (uint32_t index = 0; index < pattern->u.list.len; index++) {
+      note_pattern_sources(pass, pattern->u.list.ptr[index], value, is_mutable);
+    }
+    return;
+  case MS_P_TYPE:
+    for (uint32_t index = 0; index < pattern->u.fields.len; index++) {
+      note_pattern_sources(pass, pattern->u.fields.ptr[index].pattern, value, is_mutable);
+    }
+    return;
   }
 }
 
 static void note_bind(Stores *pass, const MsStmt *stmt) {
-  const MsPattern *pattern = stmt->u.bind.pattern;
-  const MsExpr *value = stmt->u.bind.value;
-  uint32_t binding = 0;
-  if (pattern == NULL || pattern->kind != MS_P_NAME || value == NULL || !ms_bind_of(pass->facts, pattern->id, &binding)) {
+  if (stmt->u.bind.pattern == NULL || stmt->u.bind.value == NULL) {
     return;
   }
-  /* a look, or a name that borrows another owner (a name moved in owns its value) */
-  if (is_look(pass, value) || ms_facts_use(pass->facts, value->id) != MS_USE_MOVE) {
-    sources_of(pass, value, binding, 0);
-  }
+  note_pattern_sources(pass, stmt->u.bind.pattern, stmt->u.bind.value, stmt->u.bind.is_mutable);
 }
 
 static void note_assign(Stores *pass, const MsStmt *stmt) {
@@ -236,7 +259,7 @@ static void note_assign(Stores *pass, const MsStmt *stmt) {
     node = name->id;
   }
   if (ms_bind_of(pass->facts, node, &holder)) {
-    note_store(pass, holder, param_binding(pass->facts, node), value, stmt->pos.offset, value->end.offset, stmt->pos);
+    note_store(pass, holder, param_binding(pass, node, holder), value, stmt->pos.offset, value->end.offset, stmt->pos);
   }
 }
 
@@ -271,7 +294,7 @@ static void note_call(Stores *pass, const MsExpr *call) {
       for (uint32_t other = 0; other < fact->arg_count; other++) {
         if (fact->args[other].source == MS_ARG_WRITTEN && fact->args[other].node.node == value->id &&
             (fact->args[other].flags & MS_PARAM_MOVE) != 0 && is_look(pass, value)) {
-          note_store(pass, holder, param_binding(pass->facts, name->id), value, ms_expr_start(call).offset,
+          note_store(pass, holder, param_binding(pass, name->id, holder), value, ms_expr_start(call).offset,
                      call->end.offset, call->pos);
         }
       }
@@ -279,12 +302,31 @@ static void note_call(Stores *pass, const MsExpr *call) {
   }
 }
 
-/* A binding whose storage lives only for `at..end` unless `source` names an existing owner it views. */
-static void note_scoped(Stores *pass, uint32_t binding, MsPos at, MsName name, const MsExpr *source, uint32_t end) {
-  const size_t before = pass->links.len;
-  sources_of(pass, source, binding, 0);
-  if (pass->links.len == before && end != 0) {
-    scope_list_push(&pass->scopes, (Scope){.binding = binding, .decl = at.offset, .end = end, .at = at, .name = name});
+static void note_if_pattern(Stores *pass, const MsPattern *pattern, const MsExpr *cond, bool is_mutable) {
+  if (pattern == NULL) {
+    return;
+  }
+  switch ((MsPatternKind)pattern->kind) {
+  case MS_P_NAME: {
+    uint32_t binding = 0;
+    if (ms_bind_of(pass->facts, pattern->id, &binding)) {
+      sources_of(pass, cond, binding, 0);
+      if (is_mutable) {
+        record_alias(pass, binding, cond);
+      }
+    }
+    return;
+  }
+  case MS_P_LIST:
+    for (uint32_t index = 0; index < pattern->u.list.len; index++) {
+      note_if_pattern(pass, pattern->u.list.ptr[index], cond, is_mutable);
+    }
+    return;
+  case MS_P_TYPE:
+    for (uint32_t index = 0; index < pattern->u.fields.len; index++) {
+      note_if_pattern(pass, pattern->u.fields.ptr[index].pattern, cond, is_mutable);
+    }
+    return;
   }
 }
 
@@ -294,19 +336,10 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     note_bind(pass, stmt);
   } else if (stmt->kind == MS_S_ASSIGN) {
     note_assign(pass, stmt);
-  } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.binding->kind == MS_P_NAME) {
-    const uint32_t end = body_end(pass, stmt->u.branch.body);
-    note_scoped(pass, stmt->u.branch.binding->id, stmt->u.branch.binding->pos, stmt->u.branch.binding->u.name,
-                stmt->u.branch.cond, end);
-  } else if (stmt->kind == MS_S_WHILE || stmt->kind == MS_S_FOR) {
-    const MsStmts body = stmt->kind == MS_S_WHILE ? stmt->u.loop.body : stmt->u.each.body;
-    const uint32_t end = body.len != 0 ? body_end(pass, body) : 0;
-    if (end != 0) {
-      loop_list_push(&pass->loops, (Loop){.lo = stmt->pos.offset, .hi = end});
-    }
-    if (stmt->kind == MS_S_FOR) {
-      note_scoped(pass, stmt->id, stmt->pos, stmt->u.each.name, stmt->u.each.iter, end);
-    }
+  } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL) {
+    note_if_pattern(pass, stmt->u.branch.binding, stmt->u.branch.cond, stmt->u.branch.is_mutable);
+  } else if (stmt->kind == MS_S_FOR) {
+    sources_of(pass, stmt->u.each.iter, stmt->id, 0);
   }
 }
 
@@ -320,50 +353,44 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   } else if (expr->kind == MS_E_MATCH) {
     for (uint32_t at = 0; at < expr->u.match.arms.len; at++) {
       const MsArm *arm = expr->u.match.arms.ptr[at];
-      if (arm->bindings.len == 0) {
-        continue;
+      for (uint32_t b = 0; b < arm->bindings.len; b++) {
+        sources_of(pass, expr->u.match.scrutinee, arm->bindings.ptr[b].id, 0);
       }
-      uint32_t end = arm->body.len != 0 ? body_end(pass, arm->body) : 0;
-      if (arm->value != NULL && arm->value->end.offset > end) {
-        end = arm->value->end.offset;
-      }
-      note_scoped(pass, arm->bindings.ptr[0].id, arm->pos, arm->bindings.ptr[0].name, expr->u.match.scrutinee, end);
     }
   }
 }
 
-static const Scope *scope_of(const Stores *pass, uint32_t binding) {
-  for (size_t at = 0; at < pass->scopes.len; at++) {
-    if (pass->scopes.ptr[at].binding == binding) {
-      return &pass->scopes.ptr[at];
-    }
+/* Whether `holder` is read after `source` has ended: past the end of `source`'s scope, or in a loop enclosing
+ * `source` while `holder` is declared outside that loop. Uses inside the store itself do not count. */
+static bool outlives(const Stores *pass, const Store *store, const MsOwnBinding *source, const MsOwnBinding *holder) {
+  const MsOwnScope *source_scope = ms_own_scopes_scope(&pass->scopes, source->scope);
+  if (source_scope == NULL) {
+    return false;
   }
-  return NULL;
-}
-
-/* Whether `holder` is read after `source` has ended: a use past the end of its block, or in a loop that declares the
- * source anew each round while the holder lives outside it. Uses inside the store itself do not count. */
-static bool outlives(const Stores *pass, const Store *store, const Scope *source, const Scope *holder) {
+  const uint32_t loop_id = source_scope->loop_scope;
+  const MsOwnScope *loop_scope = loop_id != 0 ? ms_own_scopes_scope(&pass->scopes, loop_id) : NULL;
+  const bool holder_outside_loop = loop_scope != NULL && !ms_own_scopes_contains(&pass->scopes, loop_id, holder->scope);
   for (size_t at = 0; at < pass->uses.len; at++) {
     const Use *use = &pass->uses.ptr[at];
     if (use->binding != store->holder || (use->offset >= store->start && use->offset < store->end)) {
       continue;
     }
-    if (use->offset > source->end) {
+    if (use->offset > source_scope->hi) {
       return true;
     }
-    for (size_t index = 0; holder != NULL && index < pass->loops.len; index++) {
-      const Loop *loop = &pass->loops.ptr[index];
-      if (use->offset >= loop->lo && use->offset <= loop->hi && store->start >= loop->lo && store->start <= loop->hi &&
-          source->decl >= loop->lo && source->decl <= loop->hi && holder->decl < loop->lo) {
-        return true;
-      }
+    if (holder_outside_loop && use->offset >= loop_scope->lo && use->offset <= loop_scope->hi &&
+        store->start >= loop_scope->lo && store->start <= loop_scope->hi) {
+      return true;
     }
   }
   return false;
 }
 
-static void report(Stores *pass, const Store *store, const Scope *source) {
+static bool close_order_hazard(const MsOwnBinding *source, const MsOwnBinding *holder) {
+  return holder->is_closeable && holder->scope == source->scope && holder->decl_index < source->decl_index;
+}
+
+static void report(Stores *pass, const Store *store, const MsOwnBinding *source, bool drop_order) {
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_append_text(&text, "this stores a value that looks at `");
   ms_strbuild_append(&text, ms_names_span(pass->program->names, source->name));
@@ -371,28 +398,40 @@ static void report(Stores *pass, const Store *store, const Scope *source) {
   ms_strbuild_append_u64(&text, source->at.line);
   ms_strbuild_append_text(&text, ":");
   ms_strbuild_append_u64(&text, source->at.column);
-  ms_strbuild_append_text(&text, ") in a place that is used after `");
-  ms_strbuild_append(&text, ms_names_span(pass->program->names, source->name));
-  ms_strbuild_append_text(&text, "` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need");
+  if (drop_order) {
+    ms_strbuild_append_text(&text, ") in a `Closeable` value declared earlier in the same block, so `");
+    ms_strbuild_append(&text, ms_names_span(pass->program->names, source->name));
+    ms_strbuild_append_text(&text, "` would drop before `close()` runs; declare `");
+    ms_strbuild_append(&text, ms_names_span(pass->program->names, source->name));
+    ms_strbuild_append_text(&text, "` before the `Closeable` holder, or store `.clone()` of the part you need");
+  } else {
+    ms_strbuild_append_text(&text, ") in a place that is used after `");
+    ms_strbuild_append(&text, ms_names_span(pass->program->names, source->name));
+    ms_strbuild_append_text(&text, "` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need");
+  }
   ms_check_report(pass->program, pass->module, store->at, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
 
 static void judge(Stores *pass) {
   for (size_t at = 0; at < pass->stores.len; at++) {
     const Store *store = &pass->stores.ptr[at];
-    const Scope *source = scope_of(pass, store->source);
-    if (source == NULL || store->source == store->holder) {
-      continue; /* a parameter, loop variable or pattern lives as long as the call or round that reads it */
+    const MsOwnBinding *source = ms_own_scopes_binding(&pass->scopes, store->source);
+    if (source == NULL || source->is_param || store->source == store->holder) {
+      continue; /* a parameter outlives every local of the callable */
     }
-    const Scope *holder = scope_of(pass, store->holder);
-    if (store->holder_param ? true : holder != NULL && outlives(pass, store, source, holder)) {
-      report(pass, store, source);
+    const MsOwnBinding *holder = ms_own_scopes_binding(&pass->scopes, store->holder);
+    if (store->holder_param) {
+      report(pass, store, source, false);
+    } else if (holder != NULL && outlives(pass, store, source, holder)) {
+      report(pass, store, source, false);
+    } else if (holder != NULL && close_order_hazard(source, holder)) {
+      report(pass, store, source, true);
     }
   }
-  scope_list_clear(&pass->scopes);
+  ms_own_scopes_clear(&pass->scopes);
   link_list_clear(&pass->links);
+  link_list_clear(&pass->aliases);
   use_list_clear(&pass->uses);
-  loop_list_clear(&pass->loops);
   store_list_clear(&pass->stores);
 }
 
@@ -403,15 +442,16 @@ void ms_own_look_stores(MsCheckProgram *program) {
   for (uint32_t module = 0; module < (uint32_t)program->modules.len; module++) {
     Stores pass = {.program = program, .module = module, .facts = &program->modules.ptr[module].facts};
     const MsModule *tree = program->modules.ptr[module].tree;
-    const MsVisitor visitor = {.ctx = &pass, .block = visit_block, .stmt = visit_stmt, .expr = visit_expr};
+    const MsVisitor visitor = {.ctx = &pass, .stmt = visit_stmt, .expr = visit_expr};
     for (uint32_t index = 0; index < tree->ndecls; index++) {
+      ms_own_scopes_collect(&pass.scopes, program, pass.facts, tree->decls[index]);
       ms_walk_decl(&visitor, tree->decls[index]);
       judge(&pass);
     }
-    scope_list_free(&pass.scopes);
+    ms_own_scopes_free(&pass.scopes);
     link_list_free(&pass.links);
+    link_list_free(&pass.aliases);
     use_list_free(&pass.uses);
-    loop_list_free(&pass.loops);
     store_list_free(&pass.stores);
   }
 }

@@ -104,10 +104,12 @@ static uint64_t mask_of(MsCheckProgram *program, const MsFacts *facts, MsParams 
 }
 
 static bool set(MsFacts *facts, MsNode node, uint64_t mask) {
-  const bool changed = node < facts->node_count && facts->taken[node] != mask;
-  if (node < facts->node_count) {
-    facts->taken[node] = mask;
+  if (node >= facts->node_count) {
+    return false;
   }
+  const uint64_t next = facts->taken[node] | mask;
+  const bool changed = facts->taken[node] != next;
+  facts->taken[node] = next;
   return changed;
 }
 
