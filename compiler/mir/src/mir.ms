@@ -166,6 +166,7 @@ export type MirFunc {
 	strings List[String]
 	blocks List[MirBlock]
 	param_is_var List[Bool] = []
+	span Span = Span(0, 0, 0)
 }
 
 export type MirModule {
@@ -177,6 +178,8 @@ export type MirModule {
 	map_keys List[UInt32] = []
 	map_vals List[UInt32] = []
 	promise_inners List[UInt32] = []
+	source_files List[String] = []
+	source_line_starts List[List[UInt32]] = []
 }
 
 export fn mir_func_new(

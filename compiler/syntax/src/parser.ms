@@ -1883,6 +1883,23 @@ fn var Parser.parse_unary() UInt32 {
 		return self.parse_unary()
 	}
 
+	if k == TK_MINUS and self.peek_at(1) == TK_INT and self.peek_at(2) != TK_DOT {
+		span := self.cur_span()
+		self.pos += 1
+
+		raw := self.peek_word().replace("_", "")
+
+		if raw == "9223372036854775808" {
+			self.pos += 1
+
+			val := -9223372036854775807 - 1
+			idx := self.ast.add_int(val)
+			return self.ast.add_node(NK_INT_LIT, idx, 0, span)
+		}
+
+		self.pos -= 1
+	}
+
 	if k == TK_MINUS or k == TK_NOT {
 		span := self.cur_span()
 		self.pos += 1

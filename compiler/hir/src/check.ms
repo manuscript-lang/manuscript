@@ -3308,7 +3308,10 @@ fn var Checker.check_fstr(raw_tok String, move span Span) UInt32 {
 			}
 
 			sub_src := raw.slice(i + 1, j - 1)
-			sub_ast := parse_expr_source(sub_src)
+			var sub_ast = parse_expr_source(sub_src)
+			for si in 0..sub_ast.spans.length() {
+				sub_ast.spans[si] = span.clone()
+			}
 
 			if not sub_ast.decls.is_empty() {
 				eh := self.check_expr(sub_ast, sub_ast.decls[0])
