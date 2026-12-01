@@ -1,0 +1,10 @@
+# Pinned bootstrap `ms` release from https://github.com/manuscript-lang/manuscript, used as Stage 0 for self-hosting.
+# Update the tag, version, and every digest together; digests are the release's *.sha256 assets.
+tag v2026.11.0
+version 2026.11.0
+b17cf3f51b1d2d4e467f602adb63220ba0cc00ceb417efc881e619ce1b6232c8  manuscript-darwin-amd64.tar.gz
+5431e9f31bf4e531f4fc1a7dbea86c028578fda39a70183d0042aa8d1a3d0bc6  manuscript-darwin-arm64.tar.gz
+76d70ab328feddc8bde041f14e1d1ed6dffe5d5decebef79c140433e057daf0c  manuscript-linux-amd64.tar.gz
+85f476c0b5d5b6ed057889f7a69d32010a6a46305cb2e7a54b1573254fbe1fc9  manuscript-linux-arm64.tar.gz
+a368097b14b18b5039dd043f0ed6d4401f437e29513844e247af512d74294b9d  manuscript-windows-amd64.zip
+d4066026ea3d1cb073d3bc9cc576ddf31308b6230eb304f71061de8ba1d50698  manuscript-windows-arm64.zip
