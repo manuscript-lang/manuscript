@@ -35,6 +35,12 @@ static bool result_is_borrow(const MirModule *module, const MirFunc *func, const
   case MOP_CallMethod:
     return inst->imm.tag == MI_METHOD && inst->imm.a < module->ifaces.len && inst->imm.b < module->ifaces.ptr[inst->imm.a].nmethods &&
            module->ifaces.ptr[inst->imm.a].methods[inst->imm.b].ret_borrowed;
+  case MOP_CallInd:
+    if (inst->nargs > 0) {
+      const MirTyData *data = mir_ty_data(module, mir_value_ty(func, inst->args[0]));
+      return data->kind == MK_FN && data->ret_borrowed;
+    }
+    return false;
   default:
     return false;
   }

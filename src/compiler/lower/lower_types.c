@@ -68,7 +68,12 @@ static MirTy lower_function(Lower *cx, MsTy ty) {
     owned |= (params[index].flags & MS_PARAM_MOVE) != 0 && index < 32 ? UINT64_C(1) << index : 0;
     owned |= by_address ? UINT64_C(1) << (MIR_FN_VAR_SHIFT + index) : 0;
   }
-  return mir_ty_fn(cx->module, tys, (uint32_t)count, lower_type(cx, NULL, ms_ty_result(table, ty)), owned);
+  const MirTy ret = lower_type(cx, NULL, ms_ty_result(table, ty));
+  const MirTyData *ret_kind = mir_ty_data(cx->module, ret);
+  const bool iface_view = ret_kind->kind == MK_IFACE ||
+                          (ret_kind->kind == MK_OPT && mir_ty_data(cx->module, ret_kind->elem)->kind == MK_IFACE);
+  const bool ret_borrowed = ms_ty_result_ref(table, ty) && mir_needs_drop(cx->module, ret) && !iface_view;
+  return mir_ty_fn(cx->module, tys, (uint32_t)count, ret, owned, ret_borrowed);
 }
 
 /* The MIR fields for the checker's fields of a nominal type whose variables the arguments of `ty` replace. */

@@ -67,6 +67,7 @@ static MsSpan pack_key(MsTyTable *table, const MsTyDesc *desc) {
     ms_word_list_push(words, param_word(&desc->params[index]));
   }
   ms_word_list_push(words, desc->result);
+  ms_word_list_push(words, (uint32_t)desc->result_ref);
   for (uint32_t index = 0; index < desc->arg_count; index++) {
     ms_word_list_push(words, desc->args[index]);
   }
@@ -110,7 +111,7 @@ static bool has_invalid_ty(const MsTyTable *table, const MsTyDesc *desc) {
 static void add_row(MsTyTable *table, const MsTyDesc *desc) {
   MsTyRow row = {.name = desc->name, .id = desc->id, .kind = (uint8_t)desc->kind,
                  .builtin = (uint8_t)desc->builtin, .open = is_open(table, desc),
-                 .has_invalid = has_invalid_ty(table, desc), .def = desc->def,
+                 .has_invalid = has_invalid_ty(table, desc), .result_ref = desc->result_ref, .def = desc->def,
                  .result = desc->result, .arg_count = desc->arg_count, .param_count = desc->param_count};
   row.args_at = (uint32_t)table->args_pool.len;
   row.params_at = (uint32_t)table->params_pool.len;
@@ -155,7 +156,7 @@ MsTy ms_ty_shape(MsTyTable *table, MsTy ty) {
                          .builtin = (MsBuiltin)row->builtin, .def = row->def,
                          .args = table->args_pool.ptr + row->args_at, .arg_count = row->arg_count,
                          .params = table->param_scratch.ptr + mark, .param_count = row->param_count,
-                         .result = row->result};
+                         .result = row->result, .result_ref = row->result_ref};
   const MsTy shaped = ms_ty_intern(table, &desc);
   ms_ty_param_list_truncate(&table->param_scratch, mark);
   return shaped;

@@ -50,7 +50,7 @@ bool body_redundant_or(Body *body, const MsExpr *expr);
 void body_report_if_unwrap(Body *body, const MsStmt *stmt);
 /* A constructor or case call of an opaque type outside its module is denied. */
 void body_deny_opaque_build(Body *body, const MsExpr *call, const Target *target);
-MsTy body_call_function_type(Body *body, const MsTyParamList *params, MsTy result);
+MsTy body_call_function_type(Body *body, const MsTyParamList *params, MsTy result, bool result_ref);
 
 /* The written name of a parameter: the declaration's, since function types do not keep names in their identity. */
 MsName target_param_name(const Body *body, const Target *target, size_t index);

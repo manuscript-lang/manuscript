@@ -42,7 +42,7 @@ MsTy ms_check_replace_type(MsTyTable *types, MsTy ty, MsTy from, MsTy to) {
     const MsTyDesc desc = {.name = row.name, .id = row.id, .kind = (MsTyKind)row.kind,
                            .builtin = (MsBuiltin)row.builtin, .def = row.def, .args = args.ptr,
                            .arg_count = row.arg_count, .params = params.ptr, .param_count = row.param_count,
-                           .result = result};
+                           .result = result, .result_ref = row.result_ref};
     out = ms_ty_intern(types, &desc);
   }
   ms_ty_list_free(&args);
@@ -84,7 +84,7 @@ static MsTy replace_self(MsTyTable *types, MsTy ty, MsTy own, MsTy implementor) 
   }
   const MsTyDesc desc = {.name = row.name, .id = row.id, .kind = (MsTyKind)row.kind, .builtin = (MsBuiltin)row.builtin,
                          .def = row.def, .params = params.ptr, .param_count = row.param_count,
-                         .result = row.result == own ? implementor : row.result};
+                         .result = row.result == own ? implementor : row.result, .result_ref = row.result_ref};
   const MsTy out = ms_ty_intern(types, &desc);
   ms_ty_param_list_free(&params);
   return out;
@@ -132,6 +132,7 @@ static void append_signature(const MsCheckProgram *program, MsTy ty, MsStrBuild 
   for (size_t index = 0; index < ms_ty_param_count(types, ty); index++) {
     const MsTyParam *param = &ms_ty_params(types, ty)[index];
     ms_strbuild_append_text(out, index > 0 ? ", " : "");
+    ms_strbuild_append_text(out, (param->flags & MS_PARAM_HOLD) != 0 ? "hold " : "");
     ms_strbuild_append_text(out, (param->flags & MS_PARAM_MOVE) != 0 ? "move " : "");
     ms_strbuild_append_text(out, (param->flags & MS_PARAM_VAR) != 0 ? "var " : "");
     ms_strbuild_append(out, ms_names_span(program->names, param->name));
@@ -139,6 +140,7 @@ static void append_signature(const MsCheckProgram *program, MsTy ty, MsStrBuild 
     ms_ty_show(out, program->names, types, param->ty);
   }
   ms_strbuild_append_text(out, ") ");
+  ms_strbuild_append_text(out, ms_ty_result_ref(types, ty) ? "&" : "");
   const MsTy result = ms_ty_result(types, ty);
   if (ms_ty_is(types, result, MS_BUILTIN_Result) && ms_ty_arg_count(types, result) == 2 &&
       ms_ty_is(types, ms_ty_args(types, result)[1], MS_BUILTIN_Error)) {
@@ -220,6 +222,29 @@ static bool bounds_match(MsCheckProgram *program, MsTy receiver, MsTy contract, 
   return true;
 }
 
+/* Whether method type `actual` meets operation type `wanted`: exact parameter and result types, same `var`/`move`,
+ * `actual` may borrow (`&`) where `wanted` owns (the call copies), and `actual` may omit `hold` where `wanted` holds. */
+static bool operation_type_matches(const MsTyTable *types, MsTy actual, MsTy wanted) {
+  if (actual == wanted) {
+    return true;
+  }
+  if (ms_ty_kind(types, actual) != MS_TY_FUNCTION || ms_ty_kind(types, wanted) != MS_TY_FUNCTION ||
+      ms_ty_param_count(types, actual) != ms_ty_param_count(types, wanted) ||
+      ms_ty_result(types, actual) != ms_ty_result(types, wanted)) {
+    return false;
+  }
+  const MsTyParam *a = ms_ty_params(types, actual);
+  const MsTyParam *w = ms_ty_params(types, wanted);
+  for (size_t index = 0; index < ms_ty_param_count(types, actual); index++) {
+    if (a[index].ty != w[index].ty ||
+        (a[index].flags & ~MS_PARAM_HOLD) != (w[index].flags & ~MS_PARAM_HOLD) ||
+        ((a[index].flags & MS_PARAM_HOLD) != 0 && (w[index].flags & MS_PARAM_HOLD) == 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /* Whether the one operation is met; false with the reason appended (when `why` is non-NULL). */
 static bool operation_met(MsCheckProgram *program, MsTy receiver, MsTy contract, const MsDef *def,
                           const MsOperation *operation, MsStrBuild *why) {
@@ -242,14 +267,14 @@ static bool operation_met(MsCheckProgram *program, MsTy receiver, MsTy contract,
                            own.ptr[0].entry->variables.ptr + own.ptr[0].entry->shared, declared_count);
     }
     for (size_t index = 0; index < own.len && chosen == NULL; index++) {
-      if (own.ptr[index].ty == wanted) {
+      if (operation_type_matches(&program->types, own.ptr[index].ty, wanted)) {
         chosen = &own.ptr[index]; /* methods of one name may differ by their receiver's bounds: the exact one wins */
       }
     }
     chosen = chosen != NULL ? chosen : (own.len == 1 ? &own.ptr[0] : NULL);
     if (chosen == NULL) {
       say(why, operation->name, program, " is missing");
-    } else if (chosen->ty != wanted) {
+    } else if (!operation_type_matches(&program->types, chosen->ty, wanted)) {
       if (why != NULL) {
         say(why, operation->name, program, " must be declared as fn ");
         ms_strbuild_append(why, ms_names_span(program->names, operation->name));

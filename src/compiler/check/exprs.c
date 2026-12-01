@@ -141,6 +141,31 @@ MsRef body_method_ref(const MsMethodMatch *match, MsTy receiver) {
   return ref;
 }
 
+/* The type of a bound method value (`receiver.method`): when `fn hold` borrows from `self`, the closure captures
+ * its receiver and cannot return a reference into its own environment, so the bound method answers an owned copy. */
+MsTy body_bound_method_type(Body *body, const MsMethodMatch *match, MsTy receiver) {
+  MsTy ty = match->ty;
+  const MsMethod *source = match->entry != NULL ? match->entry->source
+                         : (match->operation != NULL
+                                ? ms_check_operation_declaration(body->program, receiver, match->operation)
+                                : NULL);
+  MsTyTable *types = &body->program->types;
+  if (source == NULL || !source->holding || ms_ty_kind(types, ty) != MS_TY_FUNCTION || !ms_ty_result_ref(types, ty)) {
+    return ty;
+  }
+  MsTyParamList params = {0};
+  for (size_t at = 0; at < ms_ty_param_count(types, ty); at++) {
+    ms_ty_param_list_push(&params, ms_ty_params(types, ty)[at]);
+  }
+  const MsName fn = ms_names_intern(body->program->names, ms_span_of_text("fn"));
+  const MsTyDesc desc = {.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = params.ptr,
+                         .param_count = (uint32_t)params.len, .result = ms_ty_result(types, ty),
+                         .result_ref = false};
+  ty = ms_ty_intern(types, &desc);
+  ms_ty_param_list_free(&params);
+  return ty;
+}
+
 MsRef body_symbol_ref(const Body *body, const MsSymbol *symbol) {
   MsRefKind kind = MS_REF_FUNCTION;
   if (symbol->kind == MS_SYMBOL_TYPE) {
@@ -431,7 +456,7 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
   MsMethodMatchList found = {0};
   ms_check_find_method(body->program, receiver, expr->u.member.name, &found);
   if (found.len != 0) {
-    ty = found.ptr[0].ty;
+    ty = body_bound_method_type(body, &found.ptr[0], receiver);
     body_set_ref(body, expr->id, body_method_ref(&found.ptr[0], receiver));
     if (found.ptr[0].entry != NULL && found.ptr[0].entry->source->mutating && !body->quiet && body_reports(body)) {
       const MsExpr *root = expr->u.member.left; /* a temporary receiver has no variable to share */
@@ -749,10 +774,10 @@ bool body_has_foreign_variable(const Body *body, MsTy ty) {
   return ms_ty_kind(types, ty) == MS_TY_FUNCTION && body_has_foreign_variable(body, ms_ty_result(types, ty));
 }
 
-/* The `move`/`var` modes the expected function type gives its parameter: a lambda takes them from its context. */
+/* The `move`/`var`/`hold` modes the expected function type gives its parameter: a lambda takes them from its context. */
 static uint8_t context_modes(const MsTyTable *types, MsTy expected, bool shaped, uint32_t index) {
   return shaped && index < ms_ty_param_count(types, expected)
-             ? (uint8_t)(ms_ty_params(types, expected)[index].flags & (MS_PARAM_VAR | MS_PARAM_MOVE))
+             ? (uint8_t)(ms_ty_params(types, expected)[index].flags & (MS_PARAM_VAR | MS_PARAM_MOVE | MS_PARAM_HOLD))
              : 0;
 }
 
@@ -820,6 +845,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     ms_ty_param_list_push(&params, (MsTyParam){.name = param->name, .ty = ty,
                                                .flags = (uint8_t)((param->is_mutable ? MS_PARAM_VAR : 0) |
                                                                   (param->moving ? MS_PARAM_MOVE : 0) |
+                                                                  (param->holding ? MS_PARAM_HOLD : 0) |
                                                                   (param->def != NULL ? MS_PARAM_LIFTED : 0) |
                                                                   context_modes(types, expected, shaped, index))});
     if (param->def != NULL) {
@@ -845,6 +871,8 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const bool unknown_return = result == MS_TY_NONE && body->saw_return && body->returned == MS_TY_NONE;
   result = result == MS_TY_NONE ? body->returned : result;
   const MsTy final_result = result != MS_TY_NONE || unknown_return ? result : body_primitive(body, MS_BUILTIN_Void);
+  const bool result_ref = expr->u.lambda.result != NULL ? expr->u.lambda.result->is_ref
+                                                        : (shaped && ms_ty_result_ref(types, expected));
   body_check_pending_try(body, saved_tries, final_result);
   body->pending_tries.len = saved_tries;
   body->saw_return = saved_saw;
@@ -855,7 +883,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   body_scope_reset(body, mark);
   const MsName fn = intern(body, "fn");
   const MsTyDesc desc = {.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = params.ptr,
-                         .param_count = (uint32_t)params.len, .result = final_result};
+                         .param_count = (uint32_t)params.len, .result = final_result, .result_ref = result_ref};
   const MsTy ty = ms_ty_intern(&body->program->types, &desc);
   ms_ty_param_list_free(&params);
   return ty;

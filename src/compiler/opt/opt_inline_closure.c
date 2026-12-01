@@ -623,7 +623,7 @@ static bool ic_inline_call(IcInline *w, const IcKnown *known, uint32_t bi, uint3
     m->funcs.ptr[w->fi].blocks.ptr[bi].insts.ptr[ii].imm.a = plain;
     return true;
   }
-  const bool ret_own = mir_needs_drop(m, body.ret);
+  const bool ret_own = mir_needs_drop(m, body.ret) && !body.ret_borrowed;
   ic_work_push(w, opt_inline_at(m, f, bi, ii, &body, ret_own));
   return true;
 }

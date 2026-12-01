@@ -26,7 +26,7 @@ static size_t pack_key(const MirTyData *data, uint8_t *key) {
   }
   key[0] = data->kind;
   key[1] = data->obj_class;
-  key[2] = 0;
+  key[2] = data->ret_borrowed ? 1 : 0;
   key[3] = 0;
   put32(key + 4, data->id);
   put32(key + 8, data->elem);
@@ -155,8 +155,9 @@ MirTy mir_ty_obj(MirModule *module, MsName name, const MirTy *args, uint32_t nar
   return mir_ty_intern(module, &data);
 }
 
-MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy ret, uint64_t owned) {
-  const MirTyData data = {.kind = MK_FN, .elem = ret, .args = params, .nargs = count, .owned = owned};
+MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy ret, uint64_t owned, bool ret_borrowed) {
+  const MirTyData data = {.kind = MK_FN, .ret_borrowed = ret_borrowed, .elem = ret, .args = params,
+                          .nargs = count, .owned = owned};
   return mir_ty_intern(module, &data);
 }
 

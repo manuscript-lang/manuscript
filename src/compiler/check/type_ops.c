@@ -19,6 +19,7 @@ static void show_function(MsStrBuild *out, const MsNames *names, const MsTyTable
     if (index > 0) {
       ms_strbuild_append_text(out, ", ");
     }
+    ms_strbuild_append_text(out, (params[index].flags & MS_PARAM_HOLD) != 0 ? "hold " : "");
     ms_strbuild_append_text(out, (params[index].flags & MS_PARAM_MOVE) != 0 ? "move " : "");
     ms_strbuild_append_text(out, (params[index].flags & MS_PARAM_VAR) != 0 ? "var " : "");
     show_node(out, names, table, params[index].ty, show);
@@ -28,6 +29,7 @@ static void show_function(MsStrBuild *out, const MsNames *names, const MsTyTable
     ms_strbuild_append_text(out, "<unknown>");
     return;
   }
+  ms_strbuild_append_text(out, ms_ty_result_ref(table, ty) ? "&" : "");
   show_node(out, names, table, ms_ty_result(table, ty), show);
 }
 
@@ -139,7 +141,7 @@ static MsTy rebuild(MsTyTable *table, MsTy ty, const Binding *binding) {
                            .arg_count = row.arg_count,
                            .params = row.param_count == 0 ? NULL : table->param_scratch.ptr + param_mark,
                            .param_count = row.param_count,
-                           .result = result};
+                           .result = result, .result_ref = row.result_ref};
     out = ms_ty_intern(table, &desc);
   }
   ms_ty_param_list_truncate(&table->param_scratch, param_mark);

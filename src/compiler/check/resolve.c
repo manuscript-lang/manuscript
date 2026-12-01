@@ -493,7 +493,8 @@ void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
         break;
       }
     }
-    const uint8_t flags = (uint8_t)((param->is_mutable ? MS_PARAM_VAR : 0) | (param->moving ? MS_PARAM_MOVE : 0));
+    const uint8_t flags = (uint8_t)((param->is_mutable ? MS_PARAM_VAR : 0) | (param->moving ? MS_PARAM_MOVE : 0) |
+                                    (param->holding ? MS_PARAM_HOLD : 0));
     const MsTy ty = param->ty != NULL ? resolver_type(resolver, param->ty) : MS_TY_NONE;
     ms_ty_param_list_push(out, (MsTyParam){.name = param->name, .ty = ty, .flags = flags});
   }
@@ -515,7 +516,8 @@ MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *res
       result != NULL ? resolver_type(resolver, result) : resolver_primitive(program, MS_BUILTIN_Void);
   const MsName fn = ms_names_intern(program->names, ms_span_of_text("fn"));
   const MsTyDesc desc = {.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = list.ptr,
-                         .param_count = (uint32_t)list.len, .result = returns};
+                         .param_count = (uint32_t)list.len, .result = returns,
+                         .result_ref = result != NULL && result->is_ref};
   const MsTy function = ms_ty_intern(&program->types, &desc);
   ms_ty_param_list_free(&list);
   return function;

@@ -145,7 +145,7 @@ static bool mentions_vars(const MsTyTable *types, MsTy ty, const MsTyList *vars)
   return ms_ty_kind(types, ty) == MS_TY_FUNCTION && mentions_vars(types, ms_ty_result(types, ty), vars);
 }
 
-/* A function-typed argument with the parameter modes (`move`, `var`) its context declares: a function value
+/* A function-typed argument with the parameter modes (`move`, `var`, `hold`) its context declares: a function value
  * passes where the callee's parameter type differs from its own only in how the arguments are borrowed. */
 static MsTy with_context_modes(Body *body, MsTy param, MsTy arg) {
   const MsTyTable *types = &body->program->types;
@@ -154,13 +154,13 @@ static MsTy with_context_modes(Body *body, MsTy param, MsTy arg) {
     return arg;
   }
   MsTyParamList params = {0};
+  const uint8_t modes = MS_PARAM_VAR | MS_PARAM_MOVE | MS_PARAM_HOLD;
   for (size_t index = 0; index < ms_ty_param_count(types, arg); index++) {
     MsTyParam entry = ms_ty_params(types, arg)[index];
-    entry.flags = (uint8_t)((entry.flags & ~(MS_PARAM_VAR | MS_PARAM_MOVE)) |
-                            (ms_ty_params(types, param)[index].flags & (MS_PARAM_VAR | MS_PARAM_MOVE)));
+    entry.flags = (uint8_t)((entry.flags & ~modes) | (ms_ty_params(types, param)[index].flags & modes));
     ms_ty_param_list_push(&params, entry);
   }
-  const MsTy adapted = body_call_function_type(body, &params, ms_ty_result(types, arg));
+  const MsTy adapted = body_call_function_type(body, &params, ms_ty_result(types, arg), ms_ty_result_ref(types, arg));
   ms_ty_param_list_free(&params);
   return adapted;
 }
@@ -478,7 +478,7 @@ static MsCallArg *build_args(Body *body, const Target *target, const MsExpr *cal
   for (size_t index = 0; index < matched->count; index++) {
     const MsTyParam *param = &ms_ty_params(types, target->sig)[index];
     MsCallArg *out = &args[index + offset];
-    out->flags = param->flags & (MS_PARAM_VAR | MS_PARAM_MOVE);
+    out->flags = param->flags & (MS_PARAM_VAR | MS_PARAM_MOVE | MS_PARAM_HOLD);
     const MsExpr *def = target->ast != NULL && index < target->ast->len ? target->ast->ptr[index]->def : NULL;
     if (matched->slot[index] >= 0) {
       const MsArg *arg = &call->u.call.args.ptr[matched->slot[index]];

@@ -222,6 +222,10 @@ static const char *mvt_closure_params(const MvtCx *c, const MirFunc *callee) {
                 mvt_name(c, callee->name), i - 1);
     }
   }
+  if (mir_needs_drop(c->m, callee->ret) && fn->ret_borrowed != callee->ret_borrowed) {
+    return mvt_fmt(c->v->arena, "%s must return borrowed exactly when its function type returns `&`",
+                   mvt_name(c, callee->name));
+  }
   return NULL;
 }
 

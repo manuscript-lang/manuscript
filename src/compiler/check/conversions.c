@@ -25,21 +25,24 @@ static bool interface_assignable(MsCheckProgram *program, MsTy actual, MsTy expe
          !has_generic_operation(program, expected) && ms_check_implements(program, actual, expected);
 }
 
-/* Whether `actual` is `expected` except that it reads parameters `expected` may change or take: a plain
- * parameter stands where a `var` or `move` one is expected, never the other way round. */
+/* Whether `actual` is `expected` except that it reads parameters `expected` may change, take or hold: a plain
+ * parameter stands where a `var`, `move` or `hold` one is expected, never the other way round. */
 bool body_reads_where_var_expected(const MsTyTable *types, MsTy actual, MsTy expected) {
   if (ms_ty_kind(types, actual) != MS_TY_FUNCTION || ms_ty_kind(types, expected) != MS_TY_FUNCTION ||
       ms_ty_param_count(types, actual) != ms_ty_param_count(types, expected) ||
-      ms_ty_result(types, actual) != ms_ty_result(types, expected)) {
+      ms_ty_result(types, actual) != ms_ty_result(types, expected) ||
+      ms_ty_result_ref(types, actual) != ms_ty_result_ref(types, expected)) {
     return false;
   }
   const MsTyParam *a = ms_ty_params(types, actual);
   const MsTyParam *e = ms_ty_params(types, expected);
-  const uint8_t modes = MS_PARAM_VAR | MS_PARAM_MOVE;
+  const uint8_t vm = MS_PARAM_VAR | MS_PARAM_MOVE;
+  const uint8_t modes = vm | MS_PARAM_HOLD;
   bool differs = false;
   for (size_t index = 0; index < ms_ty_param_count(types, actual); index++) {
-    const bool borrows = (a[index].flags & modes) == (e[index].flags & modes) || (a[index].flags & modes) == 0;
-    if (a[index].ty != e[index].ty || !borrows) {
+    const bool borrows = (a[index].flags & vm) == (e[index].flags & vm) || (a[index].flags & vm) == 0;
+    const bool holds_ok = (a[index].flags & MS_PARAM_HOLD) == 0 || (e[index].flags & MS_PARAM_HOLD) != 0;
+    if (a[index].ty != e[index].ty || !borrows || !holds_ok) {
       return false;
     }
     differs = differs || (a[index].flags & modes) != (e[index].flags & modes);
