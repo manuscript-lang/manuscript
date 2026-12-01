@@ -2,15 +2,25 @@
 // below U+0020 gets its short JSON escape where one exists, otherwise \uXXXX. U+007F is
 // always escaped as \uXXXX. Pass `escape_c1: true` to escape U+0080 to U+009F too.
 export fn quote_text(text String, escape_c1 Bool = false) String {
+	bytes := text.view_bytes()
+	n := bytes.length()
 	var clean = true
 
-	for code in text.scalar_values() {
+	for i in 0..n {
+		b := bytes.get(i).to_int()
+
 		if (
-			code < 32
-			or code == 34
-			or code == 92
-			or code == 127
-			or (escape_c1 and code >= 128 and code <= 159)
+			b < 32
+			or b == 34
+			or b == 92
+			or b == 127
+			or (
+				escape_c1
+				and b == 0xC2
+				and i + 1 < n
+				and bytes.get(i + 1).to_int() >= 0x80
+				and bytes.get(i + 1).to_int() <= 0x9F
+			)
 		) {
 			clean = false
 			break
@@ -20,6 +30,7 @@ export fn quote_text(text String, escape_c1 Bool = false) String {
 	if clean { return "\"".concat(text).concat("\"") }
 
 	var result = ""
+	result.reserve(n + 4)
 	result += "\""
 
 	for c in text.chars() {

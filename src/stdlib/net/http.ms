@@ -48,7 +48,7 @@ export extern type HttpHeaders
 // Appends a String value under a valid HTTP name; an invalid name returns EINVAL.
 // Requests and responses validate field values and framing again when they are sent.
 fn var HttpHeaders.append(name, value String) Void! {
-	return msstd_http_headers_append(self, name, value.to_bytes())
+	return msstd_http_headers_append(self, name, value.view_bytes())
 }
 
 // Appends raw bytes, for the rare field whose value is not UTF-8 text.

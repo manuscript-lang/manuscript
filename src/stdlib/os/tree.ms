@@ -171,7 +171,7 @@ fn var MemoryTree.link(path String) Void {
 // Forgets `path` as a child of its parent directory.
 fn var MemoryTree.unlink(path String) Void {
 	if var set = self.kids[parent_of(path)]? {
-		set.remove(path.clone())
+		set.remove(path)
 	}
 }
 
@@ -238,8 +238,8 @@ fn var MemoryTree.remove(path String, recursive Bool = false) Void! {
 	if inside == "" { return error(fs_invalid_input()) }
 
 	if self.files.contains(inside) {
-		self.files.remove(inside.clone())
-		self.unlink(inside.clone())
+		self.files.remove(inside)
+		self.unlink(inside)
 		return ok()
 	}
 
@@ -255,17 +255,17 @@ fn var MemoryTree.remove(path String, recursive Bool = false) Void! {
 	}
 
 	for key in below_files {
-		self.files.remove(key.clone())
+		self.files.remove(key)
 	}
 
 	for key in below_dirs {
-		self.directories.remove(key.clone())
-		self.kids.remove(key.clone())
+		self.directories.remove(key)
+		self.kids.remove(key)
 	}
 
-	self.directories.remove(inside.clone())
-	self.kids.remove(inside.clone())
-	self.unlink(inside.clone())
+	self.directories.remove(inside)
+	self.kids.remove(inside)
+	self.unlink(inside)
 }
 
 // Reads a file held in this tree.

@@ -1230,14 +1230,21 @@ fn inline_value(value TomlValue) String {
 			return "[".concat(parts.join(", ")).concat("]")
 		}
 		TableValue(values) => {
-			parts := values.entries().map(
-				entry => format_key(entry.key).concat(" = ").concat(
-					inline_value(entry.value)
-				)
-			)
-			if parts.is_empty() { return "{}" }
+			if values.is_empty() { return "{}" }
 
-			return "{ ".concat(parts.join(", ")).concat(" }")
+			var out = "{ "
+			var first = true
+
+			for entry in values {
+				if not first { out += ", " }
+				out += format_key(entry.key)
+				out += " = "
+				out += inline_value(entry.value)
+				first = false
+			}
+
+			out += " }"
+			return out
 		}
 	}
 }
@@ -1308,15 +1315,16 @@ fn emit_table(
 	path List[String],
 	values Map[String, TomlValue],
 ) Void {
-	for entry in values.entries() {
+	for entry in values {
 		if section_kind(entry.value) == 0 {
-			writer.out += format_key(entry.key).concat(
-				" = "
-			).concat(inline_value(entry.value)).concat("\n")
+			writer.out += format_key(entry.key)
+			writer.out += " = "
+			writer.out += inline_value(entry.value)
+			writer.out += "\n"
 		}
 	}
 
-	for entry in values.entries() {
+	for entry in values {
 		var child = path.clone()
 		child.append(entry.key.clone())
 
@@ -1354,7 +1362,7 @@ fn datetimes_valid(value TomlValue) Bool {
 			return true
 		}
 		TableValue(values) => {
-			for entry in values.entries() {
+			for entry in values {
 				if not datetimes_valid(entry.value) { return false }
 			}
 			return true

@@ -496,14 +496,16 @@ fn name_list(segment Segment) List[String] {
 fn capture(segments List[Segment], parts List[String]) List[String]? {
 	var values List[String] = []
 
-	for entry in segments.entries() {
-		if take_rest(entry.value) {
-			values.append(parts.drop(entry.index).join("/"))
+	for index in 0..segments.length() {
+		segment := segments[index]
+
+		if take_rest(segment) {
+			values.append(parts.drop(index).join("/"))
 			return values
 		}
 
-		if entry.index >= parts.length() { return null }
-		if not accepts(entry.value, parts[entry.index], values) { return null }
+		if index >= parts.length() { return null }
+		if not accepts(segment, parts[index], values) { return null }
 	}
 
 	if parts.length() != segments.length() { return null }
@@ -967,11 +969,16 @@ fn with_request_id(var exchange HttpExchange, next fn(var HttpExchange) Void!) V
 }
 
 fn usable_id(id String) Bool {
-	return (
-		id.length() >= 1
-		and id.length() <= 128
-		and id.scalar_values().all(c => (c > 32 and c < 127))
-	)
+	if id.length() < 1 or id.length() > 128 { return false }
+
+	bytes := id.view_bytes()
+
+	for i in 0..bytes.length() {
+		b := bytes.get(i).to_int()
+		if b <= 32 or b >= 127 { return false }
+	}
+
+	return true
 }
 
 fn new_id() String! {

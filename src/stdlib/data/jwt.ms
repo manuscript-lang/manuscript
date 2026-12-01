@@ -95,10 +95,14 @@ export fn sign_token[T Data](
 		return error(Error("jwt: claims cannot be encoded as JSON", kind: "EINVAL"))
 	}
 
-	head := base64_encode(header.get_or("").to_bytes(), url_safe: true, padded: false)
-	body := base64_encode(payload.get_or("").to_bytes(), url_safe: true, padded: false)
+	head := base64_encode(header.get_or("").view_bytes(), url_safe: true, padded: false)
+	body := base64_encode(
+		payload.get_or("").view_bytes(),
+		url_safe: true,
+		padded: false,
+	)
 	signing_input := f"{head}.{body}"
-	signature := sign_bytes(algorithm, key, signing_input.to_bytes())?
+	signature := sign_bytes(algorithm, key, signing_input.view_bytes())?
 	return ok(
 		f"{signing_input}.{base64_encode(signature, url_safe: true, padded: false)}"
 	)
@@ -161,7 +165,7 @@ export fn verify_token[T Data = JsonValue](
 	genuine := verify_bytes(
 		check.algorithm,
 		key,
-		signing_input.to_bytes(),
+		signing_input.view_bytes(),
 		signature.get_or("".to_bytes()),
 	)?
 	if not genuine { return error(Error("jwt: bad signature", kind: "EBADMSG")) }
@@ -357,8 +361,8 @@ fn numeric_date(hold claim JsonValue, name String) String! {
 // Both inputs come from validated JSON or an exact integer conversion. The
 // boundary is moment +/- leeway: at most 20 magnitude digits, even at Int limits.
 fn date_compare(text, boundary String) Int {
-	bytes := text.to_bytes()
-	target := boundary.to_bytes()
+	bytes := text.view_bytes()
+	target := boundary.view_bytes()
 	negative := bytes.get(0) == 45
 	target_negative := target.get(0) == 45
 	target_first := if target_negative { 1 } else { 0 }

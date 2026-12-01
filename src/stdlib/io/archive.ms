@@ -431,7 +431,7 @@ fn var TarEntries.admit(path String, directory Bool) Void! {
 		if slash == null { break }
 
 		dir = dir.view(0, slash).clone()
-		if self.files.contains(dir.clone()) { return invalid }
+		if self.files.contains(dir) { return invalid }
 
 		self.parents.add(dir.clone())
 	}
