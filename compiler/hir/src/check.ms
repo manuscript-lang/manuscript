@@ -1,0 +1,553 @@
+// Two-pass type checker and AST -> packed SoA HIR lowerer.
+// Pass 1 collects function signatures; Pass 2 checks bodies, mutability, and purity.
+import (
+	FnSummary,
+	HIR_NONE,
+	HK_ADD_CHECKED,
+	HK_AND,
+	HK_BLOCK,
+	HK_BOOL_LIT,
+	HK_CALL,
+	HK_CMP_EQ,
+	HK_CMP_GE,
+	HK_CMP_GT,
+	HK_CMP_LE,
+	HK_CMP_LT,
+	HK_CMP_NE,
+	HK_DIV_CHECKED,
+	HK_EXPR_STMT,
+	HK_IF,
+	HK_INT_LIT,
+	HK_LOCAL_DEF,
+	HK_LOCAL_GET,
+	HK_LOCAL_SET,
+	HK_MOD_CHECKED,
+	HK_MUL_CHECKED,
+	HK_NEG_CHECKED,
+	HK_NOT,
+	HK_OR,
+	HK_RETURN,
+	HK_STR_LIT,
+	HK_SUB_CHECKED,
+	HK_WHILE,
+	HirFunc,
+	HirModule,
+	PURITY_PARTIAL,
+	PURITY_TOTAL,
+	hir_module_new from "./hir.ms",
+	TY_BOOL,
+	TY_ERROR,
+	TY_INT,
+	TY_STRING,
+	TY_VOID,
+	resolve_primitive_type,
+	type_display from "./types.ms",
+	AST_NONE,
+	Ast,
+	BOP_ADD,
+	BOP_AND,
+	BOP_DIV,
+	BOP_EQ,
+	BOP_GE,
+	BOP_GT,
+	BOP_LE,
+	BOP_LT,
+	BOP_MUL,
+	BOP_NE,
+	BOP_OR,
+	BOP_SUB,
+	NK_ASSIGN,
+	NK_BINARY,
+	NK_BOOL_LIT,
+	NK_CALL,
+	NK_EXPR_STMT,
+	NK_FN_DECL,
+	NK_IDENT,
+	NK_IF,
+	NK_INT_LIT,
+	NK_LET,
+	NK_RETURN,
+	NK_STR_LIT,
+	NK_UNARY,
+	NK_VAR,
+	NK_WHILE,
+	UOP_NEG from "@syntax/ast.ms",
+	Diagnostic, Span from "@syntax/span.ms",
+)
+
+type Checker {
+	hir HirModule
+	fn_index Map[String, UInt32]
+	locals Map[String, UInt32]
+	local_names List[String]
+	local_types List[UInt32]
+	local_mut List[Bool]
+	current_ret UInt32
+	current_purity UInt8
+}
+
+fn var Checker.report(move span Span, message String) Void {
+	self.hir.diags.append(Diagnostic("type", span, message.clone()))
+}
+
+fn var Checker.bump_purity(p UInt8) Void {
+	if p > self.current_purity { self.current_purity = p }
+}
+
+fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
+	id := self.local_names.length().to_uint32() or 0
+	self.local_names.append(name.clone())
+	self.local_types.append(ty)
+	self.local_mut.append(mutable)
+	self.locals[name.clone()] = id
+	return id
+}
+
+fn var Checker.check_block(ast Ast, node UInt32) UInt32 {
+	if node == AST_NONE { return HIR_NONE }
+
+	ex := ast.lhs(node).to_int()
+	count := ast.rhs(node).to_int()
+	var stmts = List[UInt32]()
+
+	for i in 0..count {
+		s := self.check_stmt(ast, ast.extra[ex + i])
+		if s != HIR_NONE {
+			stmts.append(s)
+		}
+	}
+
+	hir_ex := self.hir.extra.length().to_uint32() or 0
+	for s in stmts {
+		_p := self.hir.push_extra(s)
+	}
+	return self.hir.add_node(
+		HK_BLOCK,
+		TY_VOID,
+		hir_ex,
+		stmts.length().to_uint32() or 0,
+		ast.span(node).clone(),
+	)
+}
+
+fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
+	tag := ast.tag(node)
+	span := ast.span(node).clone()
+
+	if tag == NK_RETURN {
+		expr_node := ast.lhs(node)
+
+		if expr_node == AST_NONE {
+			if self.current_ret != TY_VOID and self.current_ret != TY_ERROR {
+				self.report(
+					span.clone(),
+					f"expected return value of type {type_display(self.current_ret)}",
+				)
+			}
+			return self.hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span)
+		}
+
+		expr := self.check_expr(ast, expr_node)
+		ety := self.hir.ty(expr)
+		if ety != TY_ERROR and self.current_ret != TY_ERROR and ety != self.current_ret {
+			self.report(
+				span.clone(),
+				f"expected {type_display(self.current_ret)}, found {type_display(ety)} in return",
+			)
+		}
+		return self.hir.add_node(HK_RETURN, TY_VOID, expr, 0, span)
+	}
+
+	if tag == NK_LET or tag == NK_VAR {
+		name := ast.strings.get(ast.lhs(node)).clone()
+		init := self.check_expr(ast, ast.rhs(node))
+		ity := self.hir.ty(init)
+		id := self.declare_local(name, ity, tag == NK_VAR)
+		return self.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
+	}
+
+	if tag == NK_ASSIGN {
+		name := ast.strings.get(ast.lhs(node)).clone()
+		rhs := self.check_expr(ast, ast.rhs(node))
+		found := self.locals.get(name)
+
+		if found == null {
+			self.report(span.clone(), f"unknown binding `{name}`")
+			return HIR_NONE
+		}
+
+		id := found
+		if not self.local_mut[id.to_int()] {
+			self.report(
+				span.clone(),
+				f"cannot assign to immutable binding `{name}`; declare it with `var`",
+			)
+		}
+
+		lty := self.local_types[id.to_int()]
+		rty := self.hir.ty(rhs)
+		if lty != TY_ERROR and rty != TY_ERROR and lty != rty {
+			self.report(
+				span.clone(),
+				f"cannot assign {type_display(rty)} to `{name}` of type {type_display(lty)}",
+			)
+		}
+		return self.hir.add_node(HK_LOCAL_SET, TY_VOID, id, rhs, span)
+	}
+
+	if tag == NK_WHILE {
+		cond := self.check_expr(ast, ast.lhs(node))
+		cty := self.hir.ty(cond)
+		if cty != TY_ERROR and cty != TY_BOOL {
+			self.report(
+				span.clone(),
+				f"while condition must be Bool, found {type_display(cty)}",
+			)
+		}
+
+		body := self.check_block(ast, ast.rhs(node))
+		return self.hir.add_node(HK_WHILE, TY_VOID, cond, body, span)
+	}
+
+	if tag == NK_EXPR_STMT {
+		expr := self.check_expr(ast, ast.lhs(node))
+		return self.hir.add_node(HK_EXPR_STMT, TY_VOID, expr, 0, span)
+	}
+
+	return HIR_NONE
+}
+
+fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
+	if node == AST_NONE { return HIR_NONE }
+
+	tag := ast.tag(node)
+	span := ast.span(node).clone()
+
+	if tag == NK_INT_LIT {
+		val := ast.ints[ast.lhs(node).to_int()]
+		id := self.hir.add_int(val)
+		return self.hir.add_node(HK_INT_LIT, TY_INT, id, 0, span)
+	}
+
+	if tag == NK_BOOL_LIT {
+		return self.hir.add_node(HK_BOOL_LIT, TY_BOOL, ast.lhs(node), 0, span)
+	}
+
+	if tag == NK_STR_LIT {
+		text := ast.strings.get(ast.lhs(node)).clone()
+		sid := self.hir.strings.intern(text)
+		return self.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
+	}
+
+	if tag == NK_IDENT {
+		name := ast.strings.get(ast.lhs(node)).clone()
+		found := self.locals.get(name)
+
+		if found == null {
+			self.report(span.clone(), f"unknown binding `{name}`")
+			return self.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+		}
+
+		ty := self.local_types[found.to_int()]
+		return self.hir.add_node(HK_LOCAL_GET, ty, found, 0, span)
+	}
+
+	if tag == NK_UNARY {
+		op := ast.lhs(node)
+		operand := self.check_expr(ast, ast.rhs(node))
+		oty := self.hir.ty(operand)
+
+		if op == UOP_NEG {
+			if oty != TY_ERROR and oty != TY_INT {
+				self.report(
+					span.clone(),
+					f"unary `-` requires Int, found {type_display(oty)}",
+				)
+			}
+			self.bump_purity(PURITY_PARTIAL)
+			return self.hir.add_node(HK_NEG_CHECKED, TY_INT, operand, 0, span)
+		}
+
+		if oty != TY_ERROR and oty != TY_BOOL {
+			self.report(span.clone(), f"`not` requires Bool, found {type_display(oty)}")
+		}
+		return self.hir.add_node(HK_NOT, TY_BOOL, operand, 0, span)
+	}
+
+	if tag == NK_BINARY {
+		return self.check_binary(ast, node, span)
+	}
+	if tag == NK_CALL {
+		return self.check_call(ast, node, span)
+	}
+
+	if tag == NK_IF {
+		cond := self.check_expr(ast, ast.lhs(node))
+		cty := self.hir.ty(cond)
+		if cty != TY_ERROR and cty != TY_BOOL {
+			self.report(
+				span.clone(),
+				f"if condition must be Bool, found {type_display(cty)}",
+			)
+		}
+
+		ex := ast.rhs(node).to_int()
+		then_ast := ast.extra[ex]
+		else_ast := ast.extra[ex + 1]
+		then_hir := self.check_block(ast, then_ast)
+		var else_hir = HIR_NONE
+
+		if else_ast != AST_NONE {
+			if ast.tag(else_ast) == NK_IF {
+				else_hir = self.check_expr(ast, else_ast)
+			} else {
+				else_hir = self.check_block(ast, else_ast)
+			}
+		}
+
+		hir_ex := self.hir.push_extra(then_hir)
+		_e := self.hir.push_extra(else_hir)
+		return self.hir.add_node(HK_IF, TY_VOID, cond, hir_ex, span)
+	}
+
+	return HIR_NONE
+}
+
+fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
+	op := ast.lhs(node)
+	ex := ast.rhs(node).to_int()
+	lhs := self.check_expr(ast, ast.extra[ex])
+	rhs := self.check_expr(ast, ast.extra[ex + 1])
+	lty := self.hir.ty(lhs)
+	rty := self.hir.ty(rhs)
+
+	if op == BOP_AND or op == BOP_OR {
+		if lty != TY_ERROR and lty != TY_BOOL {
+			self.report(
+				span.clone(),
+				f"logical operator requires Bool, found {type_display(lty)}",
+			)
+		}
+		if rty != TY_ERROR and rty != TY_BOOL {
+			self.report(
+				span.clone(),
+				f"logical operator requires Bool, found {type_display(rty)}",
+			)
+		}
+
+		hk := if op == BOP_AND { HK_AND } else { HK_OR }
+		return self.hir.add_node(hk, TY_BOOL, lhs, rhs, span)
+	}
+
+	if op == BOP_EQ or op == BOP_NE {
+		if lty != TY_ERROR and rty != TY_ERROR and lty != rty {
+			self.report(
+				span.clone(),
+				f"cannot compare {type_display(lty)} and {type_display(rty)}",
+			)
+		}
+
+		hk := if op == BOP_EQ { HK_CMP_EQ } else { HK_CMP_NE }
+		return self.hir.add_node(hk, TY_BOOL, lhs, rhs, span)
+	}
+
+	if op == BOP_LT or op == BOP_LE or op == BOP_GT or op == BOP_GE {
+		if lty != TY_ERROR and lty != TY_INT {
+			self.report(
+				span.clone(),
+				f"ordering comparison requires Int, found {type_display(lty)}",
+			)
+		}
+		if rty != TY_ERROR and rty != TY_INT {
+			self.report(
+				span.clone(),
+				f"ordering comparison requires Int, found {type_display(rty)}",
+			)
+		}
+
+		hk := if op == BOP_LT {
+			HK_CMP_LT
+		} else if op == BOP_LE {
+			HK_CMP_LE
+		} else if op == BOP_GT {
+			HK_CMP_GT
+		} else {
+			HK_CMP_GE
+		}
+		return self.hir.add_node(hk, TY_BOOL, lhs, rhs, span)
+	}
+
+	// Arithmetic ops: explicit checked operations in HIR.
+	if lty != TY_ERROR and lty != TY_INT {
+		self.report(span.clone(), f"arithmetic requires Int, found {type_display(lty)}")
+	}
+	if rty != TY_ERROR and rty != TY_INT {
+		self.report(span.clone(), f"arithmetic requires Int, found {type_display(rty)}")
+	}
+	self.bump_purity(PURITY_PARTIAL)
+
+	hk := if op == BOP_ADD {
+		HK_ADD_CHECKED
+	} else if op == BOP_SUB {
+		HK_SUB_CHECKED
+	} else if op == BOP_MUL {
+		HK_MUL_CHECKED
+	} else if op == BOP_DIV {
+		HK_DIV_CHECKED
+	} else {
+		HK_MOD_CHECKED
+	}
+	return self.hir.add_node(hk, TY_INT, lhs, rhs, span)
+}
+
+fn var Checker.check_call(ast Ast, node UInt32, move span Span) UInt32 {
+	name := ast.strings.get(ast.lhs(node)).clone()
+	ex := ast.rhs(node).to_int()
+	argc := ast.extra[ex].to_int()
+	var args = List[UInt32]()
+	var arg_i = 0
+
+	while arg_i < argc {
+		args.append(self.check_expr(ast, ast.extra[ex + 1 + arg_i]))
+		arg_i += 1
+	}
+
+	found := self.fn_index.get(name)
+
+	if found == null {
+		self.report(span.clone(), f"unknown function `{name}`")
+		return self.hir.add_node(HK_CALL, TY_ERROR, 0, 0, span)
+	}
+
+	fn_id := found
+	callee_ret := self.hir.funcs[fn_id.to_int()].ret_type
+	expected_argc := self.hir.funcs[fn_id.to_int()].param_types.length()
+
+	if argc != expected_argc {
+		self.report(
+			span.clone(),
+			f"`{name}` expects {expected_argc} arguments, got {argc}",
+		)
+	} else {
+		for i in 0..argc {
+			aty := self.hir.ty(args[i])
+			pty := self.hir.funcs[fn_id.to_int()].param_types[i]
+			if aty != TY_ERROR and pty != TY_ERROR and aty != pty {
+				self.report(
+					span.clone(),
+					f"argument {i + 1} to `{name}`: expected {type_display(pty)}, found {type_display(aty)}",
+				)
+			}
+		}
+	}
+
+	hir_ex := self.hir.push_extra(args.length().to_uint32() or 0)
+	for a in args {
+		_p := self.hir.push_extra(a)
+	}
+	return self.hir.add_node(HK_CALL, callee_ret, fn_id, hir_ex, span)
+}
+
+export fn check_ast(ast Ast) HirModule {
+	var cx = Checker(
+		hir_module_new(),
+		Map[String, UInt32](),
+		Map[String, UInt32](),
+		[],
+		[],
+		[],
+		TY_VOID,
+		PURITY_TOTAL,
+	)
+	cx.hir.diags.append_all(ast.diags.clone())
+
+	// Pass 1: declare all function signatures.
+	var body_nodes = List[UInt32]()
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_FN_DECL { continue }
+
+		name := ast.strings.get(ast.lhs(decl)).clone()
+		ex := ast.rhs(decl).to_int()
+		ret_name := ast.strings.get(ast.extra[ex]).clone()
+		flags := ast.extra[ex + 1]
+		pcount := ast.extra[ex + 2].to_int()
+		var pnames = List[String]()
+		var ptypes = List[UInt32]()
+
+		for i in 0..pcount {
+			pn := ast.strings.get(ast.extra[ex + 3 + i * 2]).clone()
+			pt_name := ast.strings.get(ast.extra[ex + 4 + i * 2]).clone()
+			pt := resolve_primitive_type(pt_name)
+			if pt == TY_ERROR {
+				cx.report(ast.span(decl).clone(), f"unknown type `{pt_name}`")
+			}
+			pnames.append(pn)
+			ptypes.append(pt)
+		}
+
+		ret_ty := resolve_primitive_type(ret_name)
+		if ret_ty == TY_ERROR {
+			cx.report(ast.span(decl).clone(), f"unknown return type `{ret_name}`")
+		}
+
+		body_node := ast.extra[ex + 3 + pcount * 2]
+		body_nodes.append(body_node)
+
+		id := cx.hir.funcs.length().to_uint32() or 0
+		cx.fn_index[name.clone()] = id
+		cx.hir.funcs.append(
+			HirFunc(
+				id: id,
+				name: name,
+				exported: flags != 0,
+				purity: PURITY_TOTAL,
+				param_names: pnames,
+				param_types: ptypes,
+				ret_type: ret_ty,
+				local_names: [],
+				local_types: [],
+				local_mut: [],
+				body: HIR_NONE,
+				span: ast.span(decl).clone(),
+			)
+		)
+	}
+
+	// Pass 2: type-check each function body and populate ModuleSummary.
+	for i in 0..cx.hir.funcs.length() {
+		cx.locals.clear()
+		cx.local_names.clear()
+		cx.local_types.clear()
+		cx.local_mut.clear()
+		cx.current_ret = cx.hir.funcs[i].ret_type
+		cx.current_purity = PURITY_TOTAL
+
+		pcount := cx.hir.funcs[i].param_names.length()
+
+		for p in 0..pcount {
+			pname := cx.hir.funcs[i].param_names[p].clone()
+			ptype := cx.hir.funcs[i].param_types[p]
+			_id := cx.declare_local(pname, ptype, false)
+		}
+
+		body_hir := cx.check_block(ast, body_nodes[i])
+		cx.hir.funcs[i].body = body_hir
+		cx.hir.funcs[i].purity = cx.current_purity
+		cx.hir.funcs[i].local_names = cx.local_names.clone()
+		cx.hir.funcs[i].local_types = cx.local_types.clone()
+		cx.hir.funcs[i].local_mut = cx.local_mut.clone()
+		if cx.hir.funcs[i].exported {
+			cx.hir.summary.exports.append(
+				FnSummary(
+					cx.hir.funcs[i].name.clone(),
+					cx.hir.funcs[i].param_types.clone(),
+					cx.hir.funcs[i].ret_type,
+					cx.hir.funcs[i].purity,
+				)
+			)
+		}
+	}
+
+	return cx.hir
+}

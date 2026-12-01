@@ -1,0 +1,93 @@
+// Packed Structure-of-Arrays AST (~13 bytes/node + side extra pool + cold spans). Node
+// 0 is AST_NONE. Variable-length lists (params, args, block stmts) live in `extra`.
+import Diagnostic, Span, StringTable, span_none, string_table_new from "./span.ms"
+
+export AST_NONE UInt32 := 0
+// Declarations
+export NK_FN_DECL UInt8 := 1  // a=name_id, b=extra_idx -> [ret_type_name, flags, param_count, (pname, ptype)..., body_node]
+// Statements
+export NK_BLOCK UInt8 := 10  // a=extra_idx, b=stmt_count
+export NK_RETURN UInt8 := 11  // a=expr (or 0 for bare return), b=0
+export NK_LET UInt8 := 12  // a=name_id, b=init_expr (immutable `:=`)
+export NK_VAR UInt8 := 13  // a=name_id, b=init_expr (mutable `var`)
+export NK_ASSIGN UInt8 := 14  // a=name_id, b=rhs_expr (flags in extra? simple assign)
+export NK_WHILE UInt8 := 15  // a=cond_expr, b=body_block
+export NK_EXPR_STMT UInt8 := 16  // a=expr, b=0
+// Expressions
+export NK_INT_LIT UInt8 := 30  // a=ints_idx, b=0
+export NK_BOOL_LIT UInt8 := 31  // a=0|1, b=0
+export NK_STR_LIT UInt8 := 32  // a=str_id, b=0
+export NK_IDENT UInt8 := 33  // a=name_id, b=0
+export NK_UNARY UInt8 := 34  // a=op (UOP_*), b=operand
+export NK_BINARY UInt8 := 35  // a=op (BOP_*), b=extra_idx -> [lhs, rhs]
+export NK_CALL UInt8 := 36  // a=callee_name_id, b=extra_idx -> [arg_count, arg0, ...]
+export NK_IF UInt8 := 37  // a=cond_expr, b=extra_idx -> [then_node, else_node (or 0)]
+// Unary ops
+export UOP_NEG UInt32 := 1
+export UOP_NOT UInt32 := 2
+// Binary ops
+export BOP_ADD UInt32 := 1
+export BOP_SUB UInt32 := 2
+export BOP_MUL UInt32 := 3
+export BOP_DIV UInt32 := 4
+export BOP_MOD UInt32 := 5
+export BOP_EQ UInt32 := 6
+export BOP_NE UInt32 := 7
+export BOP_LT UInt32 := 8
+export BOP_LE UInt32 := 9
+export BOP_GT UInt32 := 10
+export BOP_GE UInt32 := 11
+export BOP_AND UInt32 := 12
+export BOP_OR UInt32 := 13
+
+export type Ast {
+	tags List[UInt8]
+	a List[UInt32]
+	b List[UInt32]
+	extra List[UInt32]
+	spans List[Span]
+	ints List[Int]
+	strings StringTable
+	decls List[UInt32]
+	diags List[Diagnostic]
+}
+
+export fn ast_new() Ast {
+	var ast = Ast([], [], [], [], [], [], string_table_new(), [], [])
+
+	// Reserve index 0 as AST_NONE.
+	ast.tags.append(0)
+	ast.a.append(0)
+	ast.b.append(0)
+	ast.spans.append(span_none())
+	return ast
+}
+
+fn var Ast.add_node(tag UInt8, a, b UInt32, move span Span) UInt32 {
+	id := self.tags.length().to_uint32() or 0
+	self.tags.append(tag)
+	self.a.append(a)
+	self.b.append(b)
+	self.spans.append(span)
+	return id
+}
+
+fn var Ast.add_int(value Int) UInt32 {
+	id := self.ints.length().to_uint32() or 0
+	self.ints.append(value)
+	return id
+}
+
+fn var Ast.push_extra(val UInt32) UInt32 {
+	idx := self.extra.length().to_uint32() or 0
+	self.extra.append(val)
+	return idx
+}
+
+fn Ast.tag(id UInt32) UInt8 => self.tags[id.to_int()]
+
+fn Ast.lhs(id UInt32) UInt32 => self.a[id.to_int()]
+
+fn Ast.rhs(id UInt32) UInt32 => self.b[id.to_int()]
+
+fn hold Ast.span(id UInt32) &Span => self.spans[id.to_int()]

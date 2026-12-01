@@ -1,0 +1,19 @@
+[project]
+name = "compiler-cli"
+source = "src"
+entry = "src/main.ms"
+effects = ["ffi", "std.console.write", "std.env.read", "std.fs.delete", "std.fs.read", "std.fs.write", "std.process.run", "std.system.read"]
+
+[dependencies]
+"@abi" = { path = "../abi" }
+"@syntax" = { path = "../syntax" }
+"@hir" = { path = "../hir" }
+"@mir" = { path = "../mir" }
+"@emit" = { path = "../emit" }
+"@emit_cl" = { path = "../emit_cl" }
+"@link" = { path = "../link" }
+
+[effects]
+"@emit" = ["ffi"]
+"@emit_cl" = ["ffi"]
+"@link" = ["std.fs.delete", "std.fs.read", "std.fs.write", "std.process.run", "std.system.read"]

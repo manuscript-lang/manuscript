@@ -1,0 +1,8 @@
+[project]
+name = "compiler-emit-cl"
+source = "src"
+effects = ["ffi"]
+
+[dependencies]
+"@abi" = { path = "../abi" }
+"@mir" = { path = "../mir" }

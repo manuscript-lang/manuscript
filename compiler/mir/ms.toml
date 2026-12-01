@@ -1,0 +1,8 @@
+[project]
+name = "compiler-mir"
+source = "src"
+
+[dependencies]
+"@abi" = { path = "../abi" }
+"@syntax" = { path = "../syntax" }
+"@hir" = { path = "../hir" }

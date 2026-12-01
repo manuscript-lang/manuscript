@@ -1,0 +1,111 @@
+// Deterministic canonical text printer for MIR (`--emit mir`).
+import (
+	MIR_NONE,
+	MOP_ADD_CHK,
+	MOP_AND,
+	MOP_BCONST,
+	MOP_BRIF,
+	MOP_CALL,
+	MOP_CMP_EQ,
+	MOP_CMP_GE,
+	MOP_CMP_GT,
+	MOP_CMP_LE,
+	MOP_CMP_LT,
+	MOP_CMP_NE,
+	MOP_DIV_CHK,
+	MOP_ICONST,
+	MOP_JMP,
+	MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE,
+	MOP_MOD_CHK,
+	MOP_MUL_CHK,
+	MOP_NEG_CHK,
+	MOP_NOT,
+	MOP_OR,
+	MOP_RET,
+	MOP_SUB_CHK,
+	MirFunc,
+	MirModule from "./mir.ms",
+	type_display from "@hir/types.ms",
+)
+
+fn op_name(op UInt8) String {
+	if op == MOP_ADD_CHK { return "add.chk" }
+	if op == MOP_SUB_CHK { return "sub.chk" }
+	if op == MOP_MUL_CHK { return "mul.chk" }
+	if op == MOP_DIV_CHK { return "div.chk" }
+	if op == MOP_MOD_CHK { return "mod.chk" }
+	if op == MOP_CMP_EQ { return "cmp.eq" }
+	if op == MOP_CMP_NE { return "cmp.ne" }
+	if op == MOP_CMP_LT { return "cmp.lt" }
+	if op == MOP_CMP_LE { return "cmp.le" }
+	if op == MOP_CMP_GT { return "cmp.gt" }
+	if op == MOP_CMP_GE { return "cmp.ge" }
+	if op == MOP_AND { return "and" }
+	if op == MOP_OR { return "or" }
+
+	return "op"
+}
+
+fn format_inst(module MirModule, f MirFunc, id UInt32) String {
+	i := id.to_int()
+	op := f.ops[i]
+	a := f.a[i]
+	b := f.b[i]
+	if op == MOP_ICONST { return f"v{id} = iconst {f.ints[a.to_int()]}" }
+	if op == MOP_BCONST { return f"v{id} = bconst {a}" }
+	if op == MOP_LOCAL_LOAD { return f"v{id} = load l{a}" }
+	if op == MOP_LOCAL_STORE { return f"store l{a}, v{b}" }
+	if op == MOP_NEG_CHK { return f"v{id} = neg.chk v{a}" }
+	if op == MOP_NOT { return f"v{id} = not v{a}" }
+
+	if op == MOP_CALL {
+		callee := module.funcs[a.to_int()].name
+		ex := b.to_int()
+		argc := f.extra[ex].to_int()
+		args := (0..argc).map(k => f"v{f.extra[ex + 1 + k]}")
+		return f"v{id} = call @{callee}({args.join(", ")})"
+	}
+
+	return f"v{id} = {op_name(op)} v{a}, v{b}"
+}
+
+export fn print_mir(module MirModule) String {
+	var lines = List[String]()
+
+	for f in module.funcs {
+		lines.append(
+			f"fn @{f.name}({f.param_count} params) -> {type_display(f.ret_type)} \{"
+		)
+
+		for b_idx in 0..f.blocks.length() {
+			blk := f.blocks[b_idx]
+			lines.append(f"  bb{b_idx}:")
+			for id in blk.insts {
+				lines.append(f"    {format_inst(module, f, id)}")
+			}
+
+			t := blk.term.to_int()
+			top := f.ops[t]
+
+			if top == MOP_JMP {
+				lines.append(f"    jmp bb{f.a[t]}")
+			} else if top == MOP_BRIF {
+				ex := f.b[t].to_int()
+				lines.append(
+					f"    brif v{f.a[t]}, bb{f.extra[ex]}, bb{f.extra[ex + 1]}"
+				)
+			} else if top == MOP_RET {
+				if f.a[t] == MIR_NONE {
+					lines.append("    ret")
+				} else {
+					lines.append(f"    ret v{f.a[t]}")
+				}
+			}
+		}
+
+		lines.append("}")
+	}
+
+	return lines.join("\n")
+}

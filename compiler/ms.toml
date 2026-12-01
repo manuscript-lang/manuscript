@@ -1,0 +1,12 @@
+[workspace]
+members = [
+	"abi",
+	"natives",
+	"syntax",
+	"hir",
+	"mir",
+	"emit",
+	"emit_cl",
+	"link",
+	"cli",
+]

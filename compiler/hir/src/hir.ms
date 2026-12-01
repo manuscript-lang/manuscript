@@ -1,0 +1,131 @@
+// Packed SoA Typed HIR + immutable ModuleSummary (purity & exports) for incremental
+// checking, lowering, and future Z3/SMT formal verification.
+import Diagnostic, Span, StringTable, span_none, string_table_new from "@syntax/span.ms"
+
+export HIR_NONE UInt32 := 0
+// Purity lattice (verification-ready)
+export PURITY_TOTAL UInt8 := 0  // no effects, no faults
+export PURITY_PARTIAL UInt8 := 1  // no I/O effects, may fault (e.g., checked arithmetic)
+export PURITY_EFFECTFUL UInt8 := 2  // reaches I/O or host effects
+// HIR node tags (explicit, total operations)
+export HK_BLOCK UInt8 := 1  // a=extra_idx, b=stmt_count
+export HK_RETURN UInt8 := 2  // a=expr (or 0), b=0
+export HK_LOCAL_DEF UInt8 := 3  // a=local_id, b=init_expr
+export HK_LOCAL_SET UInt8 := 4  // a=local_id, b=rhs_expr
+export HK_WHILE UInt8 := 5  // a=cond_expr, b=body_block
+export HK_EXPR_STMT UInt8 := 6  // a=expr, b=0
+export HK_INT_LIT UInt8 := 20  // a=ints_idx, b=0
+export HK_BOOL_LIT UInt8 := 21  // a=0|1, b=0
+export HK_STR_LIT UInt8 := 22  // a=str_id, b=0
+export HK_LOCAL_GET UInt8 := 23  // a=local_id, b=0
+export HK_NEG_CHECKED UInt8 := 24  // a=operand, b=0
+export HK_NOT UInt8 := 25  // a=operand, b=0
+export HK_ADD_CHECKED UInt8 := 26  // a=lhs, b=rhs
+export HK_SUB_CHECKED UInt8 := 27  // a=lhs, b=rhs
+export HK_MUL_CHECKED UInt8 := 28  // a=lhs, b=rhs
+export HK_DIV_CHECKED UInt8 := 29  // a=lhs, b=rhs
+export HK_MOD_CHECKED UInt8 := 30  // a=lhs, b=rhs
+export HK_CMP_EQ UInt8 := 31  // a=lhs, b=rhs
+export HK_CMP_NE UInt8 := 32  // a=lhs, b=rhs
+export HK_CMP_LT UInt8 := 33  // a=lhs, b=rhs
+export HK_CMP_LE UInt8 := 34  // a=lhs, b=rhs
+export HK_CMP_GT UInt8 := 35  // a=lhs, b=rhs
+export HK_CMP_GE UInt8 := 36  // a=lhs, b=rhs
+export HK_AND UInt8 := 37  // a=lhs, b=rhs
+export HK_OR UInt8 := 38  // a=lhs, b=rhs
+export HK_CALL UInt8 := 39  // a=callee_fn_id, b=extra_idx -> [arg_count, arg0, ...]
+export HK_IF UInt8 := 40  // a=cond, b=extra_idx -> [then_node, else_node]
+
+export type FnSummary {
+	name String
+	param_types List[UInt32]
+	ret_type UInt32
+	purity UInt8
+}
+
+export type ModuleSummary {
+	exports List[FnSummary]
+}
+
+export type HirFunc {
+	id UInt32
+	name String
+	exported Bool
+	purity UInt8
+	param_names List[String]
+	param_types List[UInt32]
+	ret_type UInt32
+	local_names List[String]
+	local_types List[UInt32]
+	local_mut List[Bool]
+	body UInt32
+	span Span
+}
+
+export type HirModule {
+	tags List[UInt8]
+	tys List[UInt32]
+	a List[UInt32]
+	b List[UInt32]
+	extra List[UInt32]
+	spans List[Span]
+	ints List[Int]
+	strings StringTable
+	funcs List[HirFunc]
+	summary ModuleSummary
+	diags List[Diagnostic]
+}
+
+export fn hir_module_new() HirModule {
+	var m = HirModule(
+		[],
+		[],
+		[],
+		[],
+		[],
+		[],
+		[],
+		string_table_new(),
+		[],
+		ModuleSummary([]),
+		[],
+	)
+	m.tags.append(0)
+	m.tys.append(0)
+	m.a.append(0)
+	m.b.append(0)
+	m.spans.append(span_none())
+	return m
+}
+
+fn var HirModule.add_node(tag UInt8, ty, a, b UInt32, move span Span) UInt32 {
+	id := self.tags.length().to_uint32() or 0
+	self.tags.append(tag)
+	self.tys.append(ty)
+	self.a.append(a)
+	self.b.append(b)
+	self.spans.append(span)
+	return id
+}
+
+fn var HirModule.add_int(value Int) UInt32 {
+	id := self.ints.length().to_uint32() or 0
+	self.ints.append(value)
+	return id
+}
+
+fn var HirModule.push_extra(val UInt32) UInt32 {
+	idx := self.extra.length().to_uint32() or 0
+	self.extra.append(val)
+	return idx
+}
+
+fn HirModule.tag(id UInt32) UInt8 => self.tags[id.to_int()]
+
+fn HirModule.ty(id UInt32) UInt32 => self.tys[id.to_int()]
+
+fn HirModule.lhs(id UInt32) UInt32 => self.a[id.to_int()]
+
+fn HirModule.rhs(id UInt32) UInt32 => self.b[id.to_int()]
+
+fn hold HirModule.span(id UInt32) &Span => self.spans[id.to_int()]

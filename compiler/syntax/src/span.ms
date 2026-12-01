@@ -1,0 +1,41 @@
+// Compact source spans, diagnostics, and a local per-file string interner.
+// Using a per-file StringTable keeps lexing and parsing 100% lock-free across files.
+
+export type Span {
+	file, start, end UInt32
+}
+
+export fn span_none() Span => Span(0, 0, 0)
+
+export type Diagnostic {
+	phase String
+	span Span
+	message String
+}
+
+export type StringTable {
+	items List[String]
+	index Map[String, UInt32]
+}
+
+export fn string_table_new() StringTable {
+	var items = List[String]()
+	var index = Map[String, UInt32]()
+	items.append("")
+	index[""] = 0
+	return StringTable(items, index)
+}
+
+fn var StringTable.intern(text String) UInt32 {
+	found := self.index.get(text)
+	if found != null { return found }
+
+	id := self.items.length().to_uint32() or 0
+	self.items.append(text.clone())
+	self.index[text.clone()] = id
+	return id
+}
+
+fn hold StringTable.get(id UInt32) &String {
+	return self.items[id.to_int()]
+}

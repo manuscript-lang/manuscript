@@ -1,0 +1,133 @@
+// Packed Structure-of-Arrays MIR (~13 bytes/instruction + side extra pool + cold
+// spans). Instruction 0 is MIR_NONE. Every block holds a contiguous slice of
+// instructions plus one terminator.
+import Span, span_none from "@syntax/span.ms"
+
+export MIR_NONE UInt32 := 0
+export MIR_TY_VOID UInt32 := 1
+export MIR_TY_BOOL UInt32 := 2
+// Value instructions
+export MOP_ICONST UInt8 := 1  // a=ints_idx, b=0
+export MOP_BCONST UInt8 := 2  // a=0|1, b=0
+export MOP_LOCAL_LOAD UInt8 := 3  // a=local_id, b=0
+export MOP_LOCAL_STORE UInt8 := 4  // a=local_id, b=val_id
+export MOP_NEG_CHK UInt8 := 5  // a=val_id, b=0
+export MOP_NOT UInt8 := 6  // a=val_id, b=0
+export MOP_ADD_CHK UInt8 := 7  // a=lhs, b=rhs
+export MOP_SUB_CHK UInt8 := 8  // a=lhs, b=rhs
+export MOP_MUL_CHK UInt8 := 9  // a=lhs, b=rhs
+export MOP_DIV_CHK UInt8 := 10  // a=lhs, b=rhs
+export MOP_MOD_CHK UInt8 := 11  // a=lhs, b=rhs
+export MOP_CMP_EQ UInt8 := 12  // a=lhs, b=rhs
+export MOP_CMP_NE UInt8 := 13  // a=lhs, b=rhs
+export MOP_CMP_LT UInt8 := 14  // a=lhs, b=rhs
+export MOP_CMP_LE UInt8 := 15  // a=lhs, b=rhs
+export MOP_CMP_GT UInt8 := 16  // a=lhs, b=rhs
+export MOP_CMP_GE UInt8 := 17  // a=lhs, b=rhs
+export MOP_AND UInt8 := 18  // a=lhs, b=rhs
+export MOP_OR UInt8 := 19  // a=lhs, b=rhs
+export MOP_CALL UInt8 := 20  // a=callee_fn_id, b=extra_idx -> [argc, arg0, ...]
+// Terminators
+export MOP_JMP UInt8 := 40  // a=target_blk, b=0
+export MOP_BRIF UInt8 := 41  // a=cond_val, b=extra_idx -> [then_blk, else_blk]
+export MOP_RET UInt8 := 42  // a=val_id (or 0 for Void), b=0
+
+export type MirBlock {
+	insts List[UInt32]
+	term UInt32
+}
+
+export type MirFunc {
+	name String
+	exported Bool
+	param_count UInt32
+	local_types List[UInt32]
+	ret_type UInt32
+	ops List[UInt8]
+	tys List[UInt32]
+	a List[UInt32]
+	b List[UInt32]
+	extra List[UInt32]
+	spans List[Span]
+	ints List[Int]
+	blocks List[MirBlock]
+}
+
+export type MirModule {
+	funcs List[MirFunc]
+}
+
+export fn mir_func_new(
+	move name String,
+	exported Bool,
+	param_count UInt32,
+	move local_types List[UInt32],
+	ret_type UInt32,
+) MirFunc {
+	var f = MirFunc(
+		name,
+		exported,
+		param_count,
+		local_types,
+		ret_type,
+		[],
+		[],
+		[],
+		[],
+		[],
+		[],
+		[],
+		[],
+	)
+
+	// Reserve index 0 as MIR_NONE.
+	f.ops.append(0)
+	f.tys.append(0)
+	f.a.append(0)
+	f.b.append(0)
+	f.spans.append(span_none())
+	return f
+}
+
+fn var MirFunc.new_block() UInt32 {
+	id := self.blocks.length().to_uint32() or 0
+	self.blocks.append(MirBlock([], MIR_NONE))
+	return id
+}
+
+fn var MirFunc.add_int(value Int) UInt32 {
+	id := self.ints.length().to_uint32() or 0
+	self.ints.append(value)
+	return id
+}
+
+fn var MirFunc.push_extra(val UInt32) UInt32 {
+	idx := self.extra.length().to_uint32() or 0
+	self.extra.append(val)
+	return idx
+}
+
+fn var MirFunc.emit(blk UInt32, op UInt8, ty, a, b UInt32, move span Span) UInt32 {
+	id := self.ops.length().to_uint32() or 0
+	self.ops.append(op)
+	self.tys.append(ty)
+	self.a.append(a)
+	self.b.append(b)
+	self.spans.append(span)
+	self.blocks[blk.to_int()].insts.append(id)
+	return id
+}
+
+fn var MirFunc.terminate(blk UInt32, op UInt8, a, b UInt32, move span Span) Void {
+	if self.blocks[blk.to_int()].term != MIR_NONE { return }
+
+	id := self.ops.length().to_uint32() or 0
+	self.ops.append(op)
+	self.tys.append(0)
+	self.a.append(a)
+	self.b.append(b)
+	self.spans.append(span)
+	self.blocks[blk.to_int()].term = id
+}
+
+fn MirFunc.is_terminated(blk UInt32) Bool => self.blocks[blk.to_int()].term != MIR_NONE
