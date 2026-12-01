@@ -2,6 +2,7 @@
 #include "compiler/own/borrows_internal.h"
 
 #include "compiler/check/methods.h"
+#include "compiler/own/live.h"
 #include "compiler/own/look_fields.h"
 
 /* Whether the changed place belongs to a resource: a promise that captured one at its last use owns it. */
@@ -19,72 +20,6 @@ static bool changes_resource(const Borrows *pass, const Change *change) {
     }
   }
   return at != NULL && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, at->id));
-}
-
-/* Whether an exit the change runs into (`xs.append(1); break`) leaves `use` unreachable: the exit ends the loop (or the
- * function), so a use before the change in the next round, or after the exit inside the loop, never runs. A loop that
- * ends inside the exit's block runs the change again, so it keeps the use reachable. */
-static bool cut_by_exit(const Borrows *pass, uint32_t change, const Use *later) {
-  const uint32_t use = later->offset;
-  for (size_t index = 0; index < pass->exits.len; index++) {
-    const Exit *exit = &pass->exits.ptr[index];
-    if (change < exit->lo || change >= exit->at || (use > change && use < exit->at)) {
-      continue;
-    }
-    bool straight = true;
-    const Range *loop = NULL; /* the innermost loop around the exit */
-    for (size_t at = 0; at < pass->ranges.len; at++) {
-      const Range *range = &pass->ranges.ptr[at];
-      if (!range->loop) {
-        continue;
-      }
-      straight = straight && !(change >= range->lo && change <= range->hi && exit->at > range->hi);
-      if (exit->at >= range->lo && exit->at <= range->hi && (loop == NULL || range->lo > loop->lo)) {
-        loop = range;
-      }
-    }
-    if (straight && (exit->is_return || (loop != NULL && use >= loop->lo && use <= loop->hi && (later->loop == 0 || later->loop > loop->lo)))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/* Whether a use at `use` can run after a change at `change`: later in the source, unless the two sit in
- * different arms of one branch; or anywhere in a loop that holds the change and not the borrow's binding. */
-static bool runs_after(const Borrows *pass, const Borrow *borrow, uint32_t change, const Use *later, bool in_lambda) {
-  const uint32_t use = later->offset;
-  if (!in_lambda && cut_by_exit(pass, change, later)) {
-    return false;
-  }
-  for (size_t index = 0; index < pass->ranges.len; index++) {
-    const Range *range = &pass->ranges.ptr[index];
-    if (range->loop) {
-      if (change >= range->lo && change <= range->hi && use >= range->lo && use <= range->hi &&
-          borrow->after < range->lo) {
-        return true;
-      }
-      continue;
-    }
-    const bool change_then = change >= range->lo && change < range->split;
-    const bool change_else = change >= range->split && change <= range->hi;
-    const bool use_then = use >= range->lo && use < range->split;
-    const bool use_else = use >= range->split && use <= range->hi;
-    if ((change_then && use_else) || (change_else && use_then)) {
-      return false;
-    }
-  }
-  return use > change;
-}
-
-static bool used_after(const Borrows *pass, const Borrow *borrow, uint32_t offset, bool in_lambda) {
-  for (size_t index = 0; index < pass->uses.len; index++) {
-    if (pass->uses.ptr[index].binding == borrow->binding &&
-        runs_after(pass, borrow, offset, &pass->uses.ptr[index], in_lambda)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 static void append_name(const Borrows *pass, MsStrBuild *text, MsName name) {
@@ -222,8 +157,16 @@ static bool places_overlap(const MsExpr *a, const MsExpr *b) {
   return overlap;
 }
 
-/* Each borrow reports its first later change of the source when the borrower is still used after it. */
-void ms_borrows_judge(Borrows *pass) {
+typedef struct Candidate {
+  size_t borrow_idx;
+  size_t change_idx;
+} Candidate;
+
+MS_LIST_DEFINE(CandidateList, candidate_list, Candidate)
+MS_LIST_DEFINE(LiveQueryList, live_query_list, MsLiveQuery)
+
+/* Each borrow reports its first later change of the source when the borrower is still live after it. */
+void ms_borrows_judge(Borrows *pass, MsStmts body) {
   for (size_t at = 0; at < pass->keeps.len; at++) {
     report_keep(pass, &pass->keeps.ptr[at]);
   }
@@ -240,12 +183,13 @@ void ms_borrows_judge(Borrows *pass) {
       }
     }
   }
+  CandidateList candidates = {0};
+  LiveQueryList queries = {0};
   for (size_t at = 0; at < pass->borrows.len; at++) {
     const Borrow *borrow = &pass->borrows.ptr[at];
     for (size_t index = 0; index < pass->changes.len; index++) {
       const Change *change = &pass->changes.ptr[index];
-      const uint32_t offset = change->via != 0 ? change->via : change->stored != 0 ? change->stored : change->pos.offset;
-      if (change->via_binding == borrow->binding && change->via != 0) {
+      if (change->via_binding == borrow->binding && change->via_node != MS_NO_NODE) {
         continue; /* the closure's own call runs its own changes under its own borrow */
       }
       if (borrow->alias && !change->moved) {
@@ -254,22 +198,39 @@ void ms_borrows_judge(Borrows *pass) {
       if (change->value_write && borrow->parts != 0 && (borrow->parts & 2u) == 0) {
         continue; /* a view of a map's keys: changing a value in place leaves the keys alone */
       }
-      if (change->root == borrow->root && offset >= borrow->after && used_after(pass, borrow, offset, change->lambda != NULL) &&
-          (change->place == NULL || borrow->place == NULL || places_overlap(change->place, borrow->place))) {
-        report(pass, borrow, change, change->at);
-        if (change->lambda != NULL) { /* the closure that runs the change is itself a change of what it captured */
-          report(pass, borrow, change, change->lambda->pos);
-        }
-        break;
+      if (change->root != borrow->root ||
+          (change->place != NULL && borrow->place != NULL && !places_overlap(change->place, borrow->place))) {
+        continue;
       }
+      const MsNode query_node = change->via_node != MS_NO_NODE ? change->via_node : change->node;
+      if (query_node == MS_NO_NODE) {
+        continue;
+      }
+      candidate_list_push(&candidates, (Candidate){at, index});
+      live_query_list_push(&queries, (MsLiveQuery){.at = query_node, .binding = borrow->binding});
     }
   }
+  if (queries.len != 0 && body.len != 0) {
+    ms_live_compute_queries(pass->facts, pass->program->names, body, queries.ptr, queries.len);
+  }
+  size_t reported_borrow = SIZE_MAX;
+  for (size_t i = 0; i < candidates.len; i++) {
+    if (!queries.ptr[i].live_after || candidates.ptr[i].borrow_idx == reported_borrow) {
+      continue;
+    }
+    const Borrow *borrow = &pass->borrows.ptr[candidates.ptr[i].borrow_idx];
+    const Change *change = &pass->changes.ptr[candidates.ptr[i].change_idx];
+    report(pass, borrow, change, change->at);
+    if (change->lambda != NULL) { /* the closure that runs the change is itself a change of what it captured */
+      report(pass, borrow, change, change->lambda->pos);
+    }
+    reported_borrow = candidates.ptr[i].borrow_idx;
+  }
+  candidate_list_free(&candidates);
+  live_query_list_free(&queries);
   borrow_list_clear(&pass->borrows);
   change_list_clear(&pass->changes);
-  use_list_clear(&pass->uses);
-  use_list_clear(&pass->view_vars);
-  range_list_clear(&pass->ranges);
-  exit_list_clear(&pass->exits);
+  view_var_list_clear(&pass->view_vars);
   lambda_list_clear(&pass->kept);
   keep_list_clear(&pass->keeps);
   local_list_clear(&pass->closures);

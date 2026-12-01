@@ -6,12 +6,14 @@ static const MsLivePath no_path = {0};
 
 void ms_live_record(MsLivePass *pass, MsNode node, MsNode place_node, uint32_t binding, MsLivePath path,
                     MsLiveSet *live) {
-  const MsNode next = ms_live_next_use(live, binding, no_path);
-  ms_live_map_put(&pass->out->uses, ms_live_key(node, binding),
-                  (MsUseLive){.next = next, .last = next == MS_NO_NODE, .stored = ms_live_stored_later(live, binding)});
-  const MsNode near = ms_live_next_use(live, binding, path);
-  ms_live_map_put(&pass->out->places, ms_live_key(place_node, binding),
-                  (MsUseLive){.next = near, .last = near == MS_NO_NODE});
+  if (pass->out != NULL) {
+    const MsNode next = ms_live_next_use(live, binding, no_path);
+    ms_live_map_put(&pass->out->uses, ms_live_key(node, binding),
+                    (MsUseLive){.next = next, .last = next == MS_NO_NODE, .stored = ms_live_stored_later(live, binding)});
+    const MsNode near = ms_live_next_use(live, binding, path);
+    ms_live_map_put(&pass->out->places, ms_live_key(place_node, binding),
+                    (MsUseLive){.next = near, .last = near == MS_NO_NODE});
+  }
   ms_live_insert(live, binding, path, node);
 }
 
@@ -66,6 +68,11 @@ static void walk_binary(MsLivePass *pass, const MsExpr *expr, MsLiveSet *live) {
 }
 
 static void walk_call(MsLivePass *pass, const MsExpr *expr, MsLiveSet *live) {
+  uint32_t callee_binding = 0;
+  if (pass->borrow_mode && expr->u.call.callee->kind == MS_E_NAME &&
+      ms_bind_of(pass->facts, expr->u.call.callee->id, &callee_binding)) {
+    ms_live_insert(live, callee_binding, no_path, expr->id);
+  }
   const uint32_t count = expr->u.call.args.len;
   const bool store = is_index_store(pass->names, expr);
   for (uint32_t index = 0; index < count; index++) {
@@ -100,8 +107,9 @@ static void walk_match(MsLivePass *pass, const MsExpr *expr, MsLiveSet *live) {
 
 static void walk_lambda(MsLivePass *pass, const MsExpr *expr, MsLiveSet *live) {
   MsBindingList captures = ms_bind_captures(pass->facts, expr);
-  /* The closure may run again, so its captured variables never die in its body. */
-  MsLiveSet captured = {0};
+  /* The closure may run again, so its captured variables never die in its body. In borrow_mode, also
+   * keep outer live borrows visible so uncalled mutating closures see borrows that outlive them. */
+  MsLiveSet captured = pass->borrow_mode ? ms_live_clone(live) : (MsLiveSet){0};
   for (size_t index = 0; index < captures.len; index++) {
     ms_live_insert(&captured, captures.ptr[index], no_path, expr->id);
   }
@@ -120,15 +128,18 @@ static void walk_lambda(MsLivePass *pass, const MsExpr *expr, MsLiveSet *live) {
   for (size_t index = 0; index < captures.len; index++) {
     const uint32_t binding = captures.ptr[index];
     ms_live_record(pass, expr->id, expr->id, binding, no_path, live);
-    const MsNode at = ms_live_get(live, binding | MS_LIVE_STORED_BIT, no_path);
-    if (at != MS_NO_NODE) {
-      ms_node_map_put(&pass->out->assigned_after, ms_live_key(expr->id, binding), at);
+    if (pass->out != NULL) {
+      const MsNode at = ms_live_get(live, binding | MS_LIVE_STORED_BIT, no_path);
+      if (at != MS_NO_NODE) {
+        ms_node_map_put(&pass->out->assigned_after, ms_live_key(expr->id, binding), at);
+      }
     }
   }
   ms_binding_list_free(&captures);
 }
 
 void ms_live_expr(MsLivePass *pass, const MsExpr *expr, MsLiveSet *live) {
+  ms_live_answer(pass, expr->id, live);
   uint32_t binding = 0;
   switch ((MsExprKind)expr->kind) {
   case MS_E_NUMBER:
