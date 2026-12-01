@@ -19,12 +19,12 @@ b0:
   %1: int = iconst 1 !0:4:5
   %2: int = iconst 2 !0:4:5
   %3: list<int> = list.lit %0, %1, %2 !0:4:14
-  %4: ptr = slot list<int> !2:439:10:8
-  put %4, %3 !2:439:10:8
-  %5: list<int> = load list<int> %4 !2:439:10:8
-  %6: int = iconst 0 !2:439:10:8
-  %7: void = call.rt @msrt_list_sort_ints (%5, %6) !2:439:10:8
-  %8: list<int> = take list<int> %4 !2:439:10:8
+  %4: ptr = slot list<int> !2:450:10:8
+  put %4, %3 !2:450:10:8
+  %5: list<int> = load list<int> %4 !2:450:10:8
+  %6: int = iconst 0 !2:450:10:8
+  %7: void = call.rt @msrt_list_sort_ints (%5, %6) !2:450:10:8
+  %8: list<int> = take list<int> %4 !2:450:10:8
   %9: float = fconst 2.5 !0:6:5
   %10: float = fconst 1.5 !0:6:5
   %11: list<float> = list.lit %9, %10 !0:6:14
@@ -284,11 +284,11 @@ fn @sort.cmp.closure.6(%0: ptr, %1: ptr, %2: ptr) -> int sort_cmp_for {
 b0:
   %3: int = load int %1
   %4: int = load int %2
-  %5: bool = icmp.gt %3, %4 !2:439:27:1
-  %6: bool = icmp.lt %3, %4 !2:439:27:1
-  %7: int = b2i %5 !2:439:27:1
-  %8: int = b2i %6 !2:439:27:1
-  %9: int = isub %7, %8 !2:439:27:1
+  %5: bool = icmp.gt %3, %4 !2:450:27:1
+  %6: bool = icmp.lt %3, %4 !2:450:27:1
+  %7: int = b2i %5 !2:450:27:1
+  %8: int = b2i %6 !2:450:27:1
+  %9: int = isub %7, %8 !2:450:27:1
   ret %9
   scope "sort[Int].closure" 2 0 0
 }

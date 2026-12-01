@@ -75,6 +75,24 @@ void msrt_list_splice_take(MsList *v, const MsTypeDesc *d, int64_t start, int64_
   splice_into(v, d, start, count, replacement, taken);
 }
 
+/* `truncate(length)`: drops the elements from `length` on and keeps the buffer. A negative `length` faults; one
+ * at or above the current length changes nothing. */
+void msrt_list_truncate(MsList *v, const MsTypeDesc *d, int64_t length) {
+  if (length < 0) {
+    msrt_post_truncate_length(length);
+    return;
+  }
+  if ((uint64_t)length >= v->len) {
+    return;
+  }
+  if (!ms_desc_drop_is_noop(d)) {
+    for (size_t i = (size_t)length; i < v->len; i++) {
+      ms_slot_drop(d, ms_list_slot(v, d, i));
+    }
+  }
+  v->len = (size_t)length;
+}
+
 /* The argument check of `fill`, apart from the native (see `msrt_list_check_splice`). */
 void msrt_list_check_fill(int64_t length, int64_t start, int64_t end) {
   (void)msrt_check_bounds("List.fill", (size_t)length, start, end);
