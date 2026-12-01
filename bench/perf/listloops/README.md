@@ -12,8 +12,21 @@ Element-wise loops over `List[T]` (`for i in 0..n: out[i] = ...`) in GFLOPS (one
 | `clamp` | `out[i]` is `a[i]` clamped to 0 and 1 |
 | `conv` | `out[i] = a[i].to_float() * 0.5` from `Int` to `Float` |
 | `dot32` | a `Float32` dot product (a strict-order reduction) |
+| `wrap32` | a rolling sum over `UInt32` words wrapped at 32 bits with `bit_and(acc + word.to_int() * 31 + round, 0xFFFF_FFFF)`, four rounds (C twin: `uint32_t`) |
 
 Run `ms run bench/perf/tools/listloops.ms -- 7` (best of N). Compare only runs from the same machine.
+
+## Sums wrapped at 32 bits (2026-12-01)
+
+Issue #7514, `claude/project-thread-613nor` on top of 2e0271a9; linux/amd64, Intel Xeon at 2.10 GHz, four vCPUs, one thread; clang 18 `-O3` for C; LLVM 23.1.1. GFLOPS, higher is better; four operations per element.
+
+| Kernel | ms before | ms after | c-sse2 |
+| --- | ---: | ---: | ---: |
+| wrap32 | 10.5 | 33.5 | 30.5 |
+
+- The program from the issue (2000 lists of 2000 `UInt32`, 200 rounds): 616 to 661 ms before, about 105 ms after; `clang -O2` on the `uint32_t` twin: about 105 ms. The `int64_t` twin with overflow checks and an `& 0xFFFFFFFF` does not vectorize in clang (about 380 ms), so the checked-C bar is the scalar one.
+- Element addresses were not the cause (they were already `getelementptr`). The masked `i64` recurrence is not a reduction to LLVM; `emit_narrow.c` carries it on `i32` ([wiki](../../../design/wiki/compiler/llvm-facts-need-pointer-provenance-and-tbaa-stays-coarse.md)).
+- Other kernels in this suite are unchanged (same IR). `bench/perf/suite/hashing` is the one other benchmark whose IR changes: 1,150,607,915 instructions before and after.
 
 ## Element addresses as pointer plus offset (2026-10-27)
 

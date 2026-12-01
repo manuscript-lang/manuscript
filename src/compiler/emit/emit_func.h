@@ -11,6 +11,13 @@ void emit_edge_blocks(EmitCx *cx, const MirTerm *term, uint32_t from);
 /* The phis of block `block`; `last` is the final piece number of every block. */
 void emit_phis(EmitCx *cx, uint32_t block, const uint32_t *last);
 
+/* Plans what the current function carries in 32 bits (`cx->narrow`, `cx->low`; emit_narrow.c). Needs the edge
+ * tables and the constants. */
+void emit_plan_narrow(EmitCx *cx, MsArena *arena);
+/* The `trunc` of what each edge of `term` hands a narrowed parameter. */
+void emit_narrow_edges(EmitCx *cx, const MirTerm *term, uint32_t from);
+
+
 /* Fills the edges-into-each-block tables of `cx` for the current function, in `arena`. */
 void emit_index_edges(EmitCx *cx, MsArena *arena);
 

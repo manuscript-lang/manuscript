@@ -369,6 +369,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   emit_plan_forwards(cx, &scratch);
   emit_index_edges(cx, &scratch);
   const bool *held = emit_wide_plan(cx, &scratch);
+  emit_plan_narrow(cx, &scratch);
   cx->pool = emit_slot_pool(&scratch, cx, held);
   emit_wide_alias(cx);
   uint32_t subprogram = cx->debug != NULL ? emit_debug_subprogram(cx, index) : 0;
@@ -398,6 +399,8 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   cx->into_start = cx->into_from = cx->into_edge = NULL;
   cx->unwind_byte = false;
   cx->iconst = NULL;
+  cx->narrow = NULL;
+  cx->low = NULL;
   cx->pool = NULL;
   cx->cell_bytes = NULL;
   cx->cell_escape = NULL;

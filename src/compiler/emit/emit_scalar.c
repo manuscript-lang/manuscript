@@ -267,6 +267,9 @@ static void conversion_inst(EmitCx *cx, const MirInst *inst) {
 bool emit_scalar_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
   (void)site;
   *handled = true;
+  if (emit_narrow_inst(cx, inst)) {
+    return true;
+  }
   const Binary *binary = find_binary((MirOp)inst->op);
   if (binary != NULL) {
     binary_inst(cx, inst, binary);
