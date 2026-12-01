@@ -21,6 +21,8 @@ string(APPEND CURL_C_FLAGS " -isystem ${MS_TP_BIN}/zlib -isystem ${MS_TP_BIN}/ng
 string(APPEND CURL_C_FLAGS " -DNGHTTP2_STATICLIB")
 # libpsl is a static archive too: without this its header declares every symbol dllimport on Windows.
 string(APPEND CURL_C_FLAGS " -DPSL_STATIC")
+# Match MS_HTTP_DEFAULT_MAX_HEADER_BYTES (1 MiB) so libcurl's 100 KiB default does not cap valid headers.
+string(APPEND CURL_C_FLAGS " -DCURL_MAX_HTTP_HEADER=1048576")
 set(CURL_ARGS
   -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
   -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
