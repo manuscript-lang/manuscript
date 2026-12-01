@@ -1,0 +1,239 @@
+// Pure AST/HIR helper functions shared by single-file and multi-module type checking.
+import (
+	HIR_NONE, HK_BLOCK, HK_EXPR_STMT, HK_IF, HirEnum, HirModule from "./hir.ms",
+	TY_INT,
+	TY_NULL,
+	TY_VOID,
+	is_int_type,
+	is_nullable_ty,
+	make_nullable_ty,
+	nullable_inner from "./types.ms",
+	AST_NONE,
+	Ast,
+	BOP_ADD,
+	BOP_AND,
+	BOP_EQ,
+	BOP_NE,
+	BOP_OR,
+	BOP_SUB,
+	NK_BINARY,
+	NK_BOOL_LIT,
+	NK_BREAK,
+	NK_CONTINUE,
+	NK_IDENT,
+	NK_INT_LIT,
+	NK_LIST_LIT,
+	NK_NULL_LIT,
+	NK_RETURN,
+	NK_STR_LIT,
+	NK_UNARY,
+	UOP_NEG from "@syntax/ast.ms",
+)
+
+export fn null_check_var(ast Ast, cond UInt32, want_ne Bool) String {
+	if cond == AST_NONE or ast.tag(cond) != NK_BINARY { return "" }
+
+	op := ast.lhs(cond)
+
+	if not want_ne and op == BOP_OR {
+		ex := ast.rhs(cond).to_int()
+		lv := null_check_var(ast, ast.extra[ex], false)
+		if not lv.is_empty() { return lv }
+
+		return null_check_var(ast, ast.extra[ex + 1], false)
+	}
+
+	if want_ne and op != BOP_NE { return "" }
+	if not want_ne and op != BOP_EQ { return "" }
+
+	ex := ast.rhs(cond).to_int()
+	lhs := ast.extra[ex]
+	rhs := ast.extra[ex + 1]
+	if ast.tag(lhs) == NK_IDENT and ast.tag(rhs) == NK_NULL_LIT {
+		return ast.strings.get(ast.lhs(lhs)).clone()
+	}
+	if ast.tag(rhs) == NK_IDENT and ast.tag(lhs) == NK_NULL_LIT {
+		return ast.strings.get(ast.lhs(rhs)).clone()
+	}
+
+	return ""
+}
+
+export fn collect_non_null_vars(ast Ast, cond UInt32, var out List[String]) Void {
+	if cond == AST_NONE or ast.tag(cond) != NK_BINARY { return }
+
+	op := ast.lhs(cond)
+
+	if op == BOP_AND {
+		ex := ast.rhs(cond).to_int()
+		collect_non_null_vars(ast, ast.extra[ex], out)
+		collect_non_null_vars(ast, ast.extra[ex + 1], out)
+		return
+	}
+
+	nv := null_check_var(ast, cond, true)
+	if not nv.is_empty() { out.append(nv) }
+}
+
+export fn is_simple_default(ast Ast, node UInt32) Bool {
+	if node == AST_NONE { return false }
+
+	t := ast.tag(node)
+	return (
+		t == NK_BOOL_LIT
+		or t == NK_INT_LIT
+		or t == NK_STR_LIT
+		or t == NK_NULL_LIT
+		or t == NK_LIST_LIT
+	)
+}
+
+export fn block_always_exits(ast Ast, blk UInt32) Bool {
+	if blk == AST_NONE { return false }
+
+	ex := ast.lhs(blk).to_int()
+	cnt := ast.rhs(blk).to_int()
+	if cnt == 0 { return false }
+
+	last := ast.tag(ast.extra[ex + cnt - 1])
+	return last == NK_RETURN or last == NK_BREAK or last == NK_CONTINUE
+}
+
+export fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
+	if else_h == HIR_NONE { return TY_VOID }
+
+	tty := branch_value_ty(hir, then_h)
+	ety := branch_value_ty(hir, else_h)
+	if tty != TY_VOID and tty == ety { return tty }
+	if tty == TY_NULL and ety != TY_VOID { return make_nullable_ty(ety) }
+	if ety == TY_NULL and tty != TY_VOID { return make_nullable_ty(tty) }
+	if is_int_type(tty) and ety == TY_INT { return tty }
+	if tty == TY_INT and is_int_type(ety) { return ety }
+	if is_nullable_ty(tty) and nullable_inner(tty) == ety { return tty }
+	if is_nullable_ty(ety) and nullable_inner(ety) == tty { return ety }
+
+	return TY_VOID
+}
+
+export fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
+	if node == HIR_NONE { return TY_VOID }
+	if hir.tag(node) == HK_IF {
+		return hir.ty(node)
+	}
+	if hir.tag(node) != HK_BLOCK { return hir.ty(node) }
+
+	cnt := hir.rhs(node).to_int()
+	if cnt == 0 { return TY_VOID }
+
+	last := hir.extra[hir.lhs(node).to_int() + cnt - 1]
+	if hir.tag(last) == HK_EXPR_STMT { return hir.ty(hir.lhs(last)) }
+
+	return TY_VOID
+}
+
+export fn find_enum_case(en HirEnum, cname String) Int {
+	for i in 0..en.case_names.length() {
+		if en.case_names[i] == cname { return i }
+	}
+	return -1
+}
+
+export fn unescape_str(raw String) String {
+	bytes := raw.view_bytes()
+	n := bytes.length()
+	var parts = List[String]()
+	var i = 0
+	var run = 0
+
+	while i < n {
+		if bytes.get(i).to_int() == 92 and i + 1 < n {
+			if i > run { parts.append(raw.slice(run, i)) }
+
+			nx := bytes.get(i + 1).to_int()
+
+			if nx == 110 {
+				parts.append("\n")
+			} else if nx == 114 {
+				parts.append("\r")
+			} else if nx == 116 {
+				parts.append("\t")
+			} else if nx == 92 {
+				parts.append("\\")
+			} else if nx == 34 {
+				parts.append("\"")
+			} else if nx == 123 {
+				parts.append("{")
+			} else if nx == 125 {
+				parts.append("}")
+			} else {
+				parts.append(raw.slice(i, i + 2))
+			}
+
+			i += 2
+			run = i
+			continue
+		}
+
+		i += 1
+	}
+
+	if run == 0 { return raw.clone() }
+
+	if run < n { parts.append(raw.slice(run, n)) }
+	return parts.join("")
+}
+
+export fn find_param_index(names List[String], start Int, target String) Int {
+	for i in start..names.length() {
+		if names[i] == target { return i - start }
+	}
+	return -1
+}
+
+export fn eval_const_int(ast Ast, node UInt32) Int? {
+	if node == AST_NONE { return null }
+	if ast.tag(node) == NK_INT_LIT { return ast.ints[ast.lhs(node).to_int()] }
+
+	if ast.tag(node) == NK_UNARY and ast.lhs(node) == UOP_NEG {
+		inner := eval_const_int(ast, ast.rhs(node))
+		if inner != null { return -inner }
+	}
+
+	if ast.tag(node) == NK_BINARY {
+		op := ast.lhs(node)
+		ex := ast.rhs(node).to_int()
+		lv := eval_const_int(ast, ast.extra[ex])
+		rv := eval_const_int(ast, ast.extra[ex + 1])
+
+		if lv != null and rv != null {
+			if op == BOP_ADD { return lv + rv }
+			if op == BOP_SUB { return lv - rv }
+		}
+	}
+
+	return null
+}
+
+export fn is_extern_flag(flags UInt32) Bool => ((flags / 2) % 2) == 1
+
+export fn is_recv_var_flag(flags UInt32) Bool => ((flags / 4) % 2) == 1
+
+export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
+	idx := ex + 5 + pcount * 2
+	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
+}
+
+export fn read_fn_param_type_node(ast Ast, ex, pcount, i Int) UInt32 {
+	idx := ex + 6 + pcount * 2 + i
+	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
+}
+
+export fn read_fn_param_var(ast Ast, ex, pcount, i Int) Bool {
+	idx := ex + 6 + pcount * 3 + i
+	return idx < ast.extra.length() and ast.extra[idx] != 0
+}
+
+export fn read_fn_param_default(ast Ast, ex, pcount, i Int) UInt32 {
+	idx := ex + 6 + pcount * 4 + i
+	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
+}
