@@ -43,6 +43,12 @@ export HK_STRUCT_INIT UInt8 := 42  // a=struct_idx, b=extra_idx -> [argc, arg0, 
 export HK_FIELD_GET UInt8 := 43  // a=target_expr, b=field_idx
 export HK_FIELD_SET UInt8 := 44  // a=local_id, b=extra_idx -> [field_idx, rhs_expr]
 export HK_LOCAL_ADDR UInt8 := 45  // a=local_id, b=0 (ptr to local for var param)
+export HK_CAST UInt8 := 46  // a=operand, b=0 (ty=target scalar type)
+export HK_NULL UInt8 := 47  // a=0, b=0 (ty=T?)
+export HK_NULLABLE_WRAP UInt8 := 48  // a=inner_expr, b=0 (ty=T?)
+export HK_IS_NOT_NULL UInt8 := 49  // a=nullable_expr, b=0 (ty=TY_BOOL)
+export HK_NULLABLE_UNWRAP UInt8 := 50  // a=nullable_expr, b=0 (ty=T)
+export HK_NULLABLE_OR UInt8 := 51  // a=nullable_expr, b=fallback_expr (ty=T)
 
 export type HirStruct {
 	id UInt32

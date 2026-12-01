@@ -7,11 +7,13 @@ import (
 	MOP_BCONST,
 	MOP_BRIF,
 	MOP_CALL,
+	MOP_CAST,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_ICONST,
+	MOP_IS_NOT_NULL,
 	MOP_JMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -19,6 +21,9 @@ import (
 	MOP_MOD_CHK,
 	MOP_NEG_CHK,
 	MOP_NOT,
+	MOP_NULL,
+	MOP_NULLABLE_UNWRAP,
+	MOP_NULLABLE_WRAP,
 	MOP_OR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
@@ -37,6 +42,8 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_LOCAL_ADDR
 		or op == MOP_STRUCT_INIT
 		or op == MOP_FIELD_GET
+		or op == MOP_CAST
+		or (op >= MOP_NULL and op <= MOP_NULLABLE_UNWRAP)
 	) {
 		return true
 	}
@@ -92,6 +99,10 @@ fn mark_operands(
 		or op == MOP_PRINT_STR
 		or op == MOP_PRINT_INT
 		or op == MOP_FIELD_GET
+		or op == MOP_CAST
+		or op == MOP_NULLABLE_WRAP
+		or op == MOP_IS_NOT_NULL
+		or op == MOP_NULLABLE_UNWRAP
 	) {
 		mark_live(la, live, work)
 		return

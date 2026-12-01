@@ -90,3 +90,17 @@ test "emits ptr %l0 for var params and passes ptr on call" {
 	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: false))
 	expect_true(ir.contains("define void @ms_fn_bump(ptr %l0)"))?
 }
+
+test "emits i32/zext casts and { i1, T } nullable aggregate IR" {
+	var f = mir_func_new("opt_u32", false, 1, [10], 20003)
+	bb := f.new_block()
+	v0 := f.emit(bb, 3, 10, 0, 0, span_none())
+	v1 := f.emit(bb, 28, MIR_TY_INT, v0, 0, span_none())
+	v2 := f.emit(bb, 30, 20003, v1, 0, span_none())
+	f.terminate(bb, MOP_RET, v2, 0, span_none())
+
+	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: false))
+	expect_true(ir.contains("define { i1, i64 } @ms_fn_opt_u32(i32 %p0)"))?
+	expect_true(ir.contains("zext i32 %v1 to i64"))?
+	expect_true(ir.contains("insertvalue { i1, i64 }"))?
+}

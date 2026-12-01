@@ -9,6 +9,7 @@ import (
 	HK_BOOL_LIT,
 	HK_BREAK,
 	HK_CALL,
+	HK_CAST,
 	HK_CMP_EQ,
 	HK_CMP_GE,
 	HK_CMP_GT,
@@ -23,6 +24,7 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_INT_LIT,
+	HK_IS_NOT_NULL,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -31,6 +33,10 @@ import (
 	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
 	HK_NOT,
+	HK_NULL,
+	HK_NULLABLE_OR,
+	HK_NULLABLE_UNWRAP,
+	HK_NULLABLE_WRAP,
 	HK_OR,
 	HK_PRINT,
 	HK_RETURN,
@@ -48,10 +54,18 @@ import (
 	TY_BOOL,
 	TY_ERROR,
 	TY_INT,
+	TY_INT32,
+	TY_NULL,
 	TY_STRING,
 	TY_STRUCT_BASE,
+	TY_UINT32,
+	TY_UINT8,
 	TY_VOID,
+	is_int_type,
+	is_nullable_ty,
 	is_struct_ty,
+	make_nullable_ty,
+	nullable_inner,
 	resolve_primitive_type,
 	struct_idx,
 	type_display from "./types.ms",
@@ -88,9 +102,12 @@ import (
 	NK_LET,
 	NK_MEMBER,
 	NK_NAMED_ARG,
+	NK_NULL_LIT,
 	NK_RETURN,
 	NK_STR_LIT,
+	NK_TYPED_BIND,
 	NK_TYPE_DECL,
+	NK_TYPE_REF,
 	NK_UNARY,
 	NK_VAR,
 	NK_WHILE,
@@ -111,6 +128,7 @@ type Checker {
 	current_ret UInt32
 	current_purity UInt8
 	loop_depth Int
+	narrowed Map[String, UInt32] = Map[String, UInt32]()
 }
 
 fn Checker.resolve_type(name String) UInt32 {
@@ -121,6 +139,83 @@ fn Checker.resolve_type(name String) UInt32 {
 	if s != null { return TY_STRUCT_BASE + s }
 
 	return TY_ERROR
+}
+
+fn Checker.resolve_type_node(ast Ast, ty_node UInt32) UInt32 {
+	if ty_node == AST_NONE { return TY_ERROR }
+	if ast.tag(ty_node) != NK_TYPE_REF { return TY_ERROR }
+
+	name_id := ast.lhs(ty_node)
+	ex := ast.rhs(ty_node).to_int()
+
+	if name_id == 0 and ex + 1 < ast.extra.length() and ast.extra[ex] == 2 {
+		inner := self.resolve_type_node(ast, ast.extra[ex + 1])
+		return if inner != TY_ERROR { make_nullable_ty(inner) } else { TY_ERROR }
+	}
+
+	if name_id != 0 {
+		return self.resolve_type(ast.strings.get(name_id).clone())
+	}
+
+	return TY_ERROR
+}
+
+fn var Checker.coerce_expr(node, expected UInt32, move span Span) UInt32 {
+	if node == HIR_NONE or expected == TY_ERROR { return node }
+
+	ety := self.hir.ty(node)
+	if ety == expected or ety == TY_ERROR { return node }
+
+	if is_nullable_ty(expected) {
+		if ety == TY_NULL {
+			return self.hir.add_node(HK_NULL, expected, 0, 0, span)
+		}
+
+		inner := nullable_inner(expected)
+		coerced := self.coerce_expr(node, inner, span.clone())
+		if self.hir.ty(coerced) == inner {
+			return self.hir.add_node(HK_NULLABLE_WRAP, expected, coerced, 0, span)
+		}
+
+		return node
+	}
+
+	if self.hir.tag(node) == HK_INT_LIT and is_int_type(expected) {
+		return self.hir.add_node(HK_INT_LIT, expected, self.hir.lhs(node), 0, span)
+	}
+
+	return node
+}
+
+fn null_check_var(ast Ast, cond UInt32, want_ne Bool) String {
+	if cond == AST_NONE or ast.tag(cond) != NK_BINARY { return "" }
+
+	op := ast.lhs(cond)
+	if want_ne and op != BOP_NE { return "" }
+	if not want_ne and op != BOP_EQ { return "" }
+
+	ex := ast.rhs(cond).to_int()
+	lhs := ast.extra[ex]
+	rhs := ast.extra[ex + 1]
+	if ast.tag(lhs) == NK_IDENT and ast.tag(rhs) == NK_NULL_LIT {
+		return ast.strings.get(ast.lhs(lhs)).clone()
+	}
+	if ast.tag(rhs) == NK_IDENT and ast.tag(lhs) == NK_NULL_LIT {
+		return ast.strings.get(ast.lhs(rhs)).clone()
+	}
+
+	return ""
+}
+
+fn block_always_exits(ast Ast, blk UInt32) Bool {
+	if blk == AST_NONE { return false }
+
+	ex := ast.lhs(blk).to_int()
+	cnt := ast.rhs(blk).to_int()
+	if cnt == 0 { return false }
+
+	last := ast.tag(ast.extra[ex + cnt - 1])
+	return last == NK_RETURN or last == NK_BREAK or last == NK_CONTINUE
 }
 
 fn Checker.find_field(sty UInt32, field_name String) Int {
@@ -153,16 +248,35 @@ fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
 fn var Checker.check_block(ast Ast, node UInt32) UInt32 {
 	if node == AST_NONE { return HIR_NONE }
 
+	saved_narrowed := self.narrowed.clone()
 	ex := ast.lhs(node).to_int()
 	count := ast.rhs(node).to_int()
 	var stmts = List[UInt32]()
 
 	for i in 0..count {
-		s := self.check_stmt(ast, ast.extra[ex + i])
+		st_ast := ast.extra[ex + i]
+		s := self.check_stmt(ast, st_ast)
 		if s != HIR_NONE {
 			stmts.append(s)
 		}
+
+		if ast.tag(st_ast) == NK_EXPR_STMT and ast.tag(ast.lhs(st_ast)) == NK_IF {
+			if_n := ast.lhs(st_ast)
+			nv := null_check_var(ast, ast.lhs(if_n), false)
+			if_ex := ast.rhs(if_n).to_int()
+
+			if not nv.is_empty() and block_always_exits(ast, ast.extra[if_ex]) {
+				lid := self.locals.get(nv)
+
+				if lid != null {
+					lty := self.local_types[lid.to_int()]
+					if is_nullable_ty(lty) { self.narrowed[nv] = nullable_inner(lty) }
+				}
+			}
+		}
 	}
+
+	self.narrowed = saved_narrowed
 
 	hir_ex := self.hir.extra.length().to_uint32() or 0
 	for s in stmts {
@@ -194,7 +308,11 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 			return self.hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span)
 		}
 
-		expr := self.check_expr(ast, expr_node)
+		expr := self.coerce_expr(
+			self.check_expr(ast, expr_node),
+			self.current_ret,
+			span.clone(),
+		)
 		ety := self.hir.ty(expr)
 		if ety != TY_ERROR and self.current_ret != TY_ERROR and ety != self.current_ret {
 			self.report(
@@ -213,9 +331,29 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 		return self.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
 	}
 
+	if tag == NK_TYPED_BIND {
+		name := ast.strings.get(ast.lhs(node)).clone()
+		ex := ast.rhs(node).to_int()
+		is_mut := ast.extra[ex] != 0
+		ann_ty := self.resolve_type_node(ast, ast.extra[ex + 1])
+		raw_init := self.check_expr(ast, ast.extra[ex + 2])
+		init := self.coerce_expr(raw_init, ann_ty, span.clone())
+		ity := self.hir.ty(init)
+		if ann_ty != TY_ERROR and ity != TY_ERROR and ann_ty != ity {
+			self.report(
+				span.clone(),
+				f"expected {type_display(ann_ty)}, found {type_display(ity)} in `{name}`",
+			)
+		}
+
+		final_ty := if ann_ty != TY_ERROR { ann_ty } else { ity }
+		id := self.declare_local(name, final_ty, is_mut)
+		return self.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
+	}
+
 	if tag == NK_ASSIGN {
 		name := ast.strings.get(ast.lhs(node)).clone()
-		rhs := self.check_expr(ast, ast.rhs(node))
+		raw_rhs := self.check_expr(ast, ast.rhs(node))
 		found := self.locals.get(name)
 
 		if found == null {
@@ -232,6 +370,7 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 		}
 
 		lty := self.local_types[id.to_int()]
+		rhs := self.coerce_expr(raw_rhs, lty, span.clone())
 		rty := self.hir.ty(rhs)
 		if lty != TY_ERROR and rty != TY_ERROR and lty != rty {
 			self.report(
@@ -244,7 +383,7 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_ASSIGN_TARGET {
 		target := ast.lhs(node)
-		rhs := self.check_expr(ast, ast.rhs(node))
+		raw_rhs := self.check_expr(ast, ast.rhs(node))
 
 		if ast.tag(target) == NK_MEMBER and ast.tag(ast.lhs(target)) == NK_IDENT {
 			vname := ast.strings.get(ast.lhs(ast.lhs(target))).clone()
@@ -259,9 +398,12 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 					)
 				}
 
-				fidx := self.find_field(self.local_types[lid.to_int()], fname)
+				sty := self.local_types[lid.to_int()]
+				fidx := self.find_field(sty, fname)
 
 				if fidx >= 0 {
+					fty := self.hir.structs[struct_idx(sty)].field_types[fidx]
+					rhs := self.coerce_expr(raw_rhs, fty, span.clone())
 					ex := self.hir.push_extra(fidx.to_uint32() or 0)
 					_r := self.hir.push_extra(rhs)
 					return self.hir.add_node(HK_FIELD_SET, TY_VOID, lid, ex, span)
@@ -361,6 +503,10 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 		return self.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
 	}
 
+	if tag == NK_NULL_LIT {
+		return self.hir.add_node(HK_NULL, TY_NULL, 0, 0, span)
+	}
+
 	if tag == NK_IDENT {
 		name := ast.strings.get(ast.lhs(node)).clone()
 		found := self.locals.get(name)
@@ -378,7 +524,13 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 		}
 
 		ty := self.local_types[found.to_int()]
-		return self.hir.add_node(HK_LOCAL_GET, ty, found, 0, span)
+		get_n := self.hir.add_node(HK_LOCAL_GET, ty, found, 0, span.clone())
+		nt := self.narrowed.get(name)
+		if nt != null and is_nullable_ty(ty) {
+			return self.hir.add_node(HK_NULLABLE_UNWRAP, nt, get_n, 0, span)
+		}
+
+		return get_n
 	}
 
 	if tag == NK_UNARY {
@@ -387,14 +539,14 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 		oty := self.hir.ty(operand)
 
 		if op == UOP_NEG {
-			if oty != TY_ERROR and oty != TY_INT {
+			if oty != TY_ERROR and not is_int_type(oty) {
 				self.report(
 					span.clone(),
 					f"unary `-` requires Int, found {type_display(oty)}",
 				)
 			}
 			self.bump_purity(PURITY_PARTIAL)
-			return self.hir.add_node(HK_NEG_CHECKED, TY_INT, operand, 0, span)
+			return self.hir.add_node(HK_NEG_CHECKED, oty, operand, 0, span)
 		}
 
 		if oty != TY_ERROR and oty != TY_BOOL {
@@ -432,6 +584,21 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 			recv_val := self.check_expr(ast, recv_ast)
 			mname := ast.strings.get(ast.rhs(callee)).clone()
 			rty := self.hir.ty(recv_val)
+
+			if is_int_type(rty) {
+				if mname == "to_int" {
+					return self.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span)
+				}
+				if mname == "to_uint32" {
+					return self.hir.add_node(HK_CAST, TY_UINT32, recv_val, 0, span)
+				}
+				if mname == "to_uint8" {
+					return self.hir.add_node(HK_CAST, TY_UINT8, recv_val, 0, span)
+				}
+				if mname == "to_int32" {
+					return self.hir.add_node(HK_CAST, TY_INT32, recv_val, 0, span)
+				}
+			}
 
 			if is_struct_ty(rty) {
 				sname := self.hir.structs[struct_idx(rty)].name
@@ -482,7 +649,8 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_IF {
-		cond := self.check_expr(ast, ast.lhs(node))
+		cond_ast := ast.lhs(node)
+		cond := self.check_expr(ast, cond_ast)
 		cty := self.hir.ty(cond)
 		if cty != TY_ERROR and cty != TY_BOOL {
 			self.report(
@@ -494,7 +662,21 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 		ex := ast.rhs(node).to_int()
 		then_ast := ast.extra[ex]
 		else_ast := ast.extra[ex + 1]
+		saved_n := self.narrowed.clone()
+		nv := null_check_var(ast, cond_ast, true)
+
+		if not nv.is_empty() {
+			lid := self.locals.get(nv)
+
+			if lid != null {
+				lty := self.local_types[lid.to_int()]
+				if is_nullable_ty(lty) { self.narrowed[nv] = nullable_inner(lty) }
+			}
+		}
+
 		then_hir := self.check_block(ast, then_ast)
+		self.narrowed = saved_n
+
 		var else_hir = HIR_NONE
 
 		if else_ast != AST_NONE {
@@ -543,28 +725,56 @@ fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
 fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 	op := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
-	lhs := self.check_expr(ast, ast.extra[ex])
-	rhs := self.check_expr(ast, ast.extra[ex + 1])
-	lty := self.hir.ty(lhs)
-	rty := self.hir.ty(rhs)
+	lhs_raw := self.check_expr(ast, ast.extra[ex])
+	rhs_raw := self.check_expr(ast, ast.extra[ex + 1])
+	lty_raw := self.hir.ty(lhs_raw)
+	rty_raw := self.hir.ty(rhs_raw)
+
+	if op == BOP_OR and is_nullable_ty(lty_raw) {
+		inner := nullable_inner(lty_raw)
+		rhs := self.coerce_expr(rhs_raw, inner, span.clone())
+		return self.hir.add_node(HK_NULLABLE_OR, inner, lhs_raw, rhs, span)
+	}
 
 	if op == BOP_AND or op == BOP_OR {
-		if lty != TY_ERROR and lty != TY_BOOL {
+		if lty_raw != TY_ERROR and lty_raw != TY_BOOL {
 			self.report(
 				span.clone(),
-				f"logical operator requires Bool, found {type_display(lty)}",
+				f"logical operator requires Bool, found {type_display(lty_raw)}",
 			)
 		}
-		if rty != TY_ERROR and rty != TY_BOOL {
+		if rty_raw != TY_ERROR and rty_raw != TY_BOOL {
 			self.report(
 				span.clone(),
-				f"logical operator requires Bool, found {type_display(rty)}",
+				f"logical operator requires Bool, found {type_display(rty_raw)}",
 			)
 		}
 
 		hk := if op == BOP_AND { HK_AND } else { HK_OR }
-		return self.hir.add_node(hk, TY_BOOL, lhs, rhs, span)
+		return self.hir.add_node(hk, TY_BOOL, lhs_raw, rhs_raw, span)
 	}
+
+	if (op == BOP_EQ or op == BOP_NE) and (lty_raw == TY_NULL or rty_raw == TY_NULL) {
+		opt_n := if lty_raw == TY_NULL { rhs_raw } else { lhs_raw }
+		is_s := self.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, opt_n, 0, span.clone())
+		if op == BOP_NE { return is_s }
+
+		return self.hir.add_node(HK_NOT, TY_BOOL, is_s, 0, span)
+	}
+
+	var lhs = lhs_raw
+	var rhs = rhs_raw
+
+	if is_int_type(lty_raw) and is_int_type(rty_raw) and lty_raw != rty_raw {
+		if self.hir.tag(rhs) == HK_INT_LIT {
+			rhs = self.coerce_expr(rhs, lty_raw, span.clone())
+		} else if self.hir.tag(lhs) == HK_INT_LIT {
+			lhs = self.coerce_expr(lhs, rty_raw, span.clone())
+		}
+	}
+
+	lty := self.hir.ty(lhs)
+	rty := self.hir.ty(rhs)
 
 	if op == BOP_EQ or op == BOP_NE {
 		if lty != TY_ERROR and rty != TY_ERROR and lty != rty {
@@ -579,13 +789,13 @@ fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 	}
 
 	if op == BOP_LT or op == BOP_LE or op == BOP_GT or op == BOP_GE {
-		if lty != TY_ERROR and lty != TY_INT {
+		if lty != TY_ERROR and not is_int_type(lty) {
 			self.report(
 				span.clone(),
 				f"ordering comparison requires Int, found {type_display(lty)}",
 			)
 		}
-		if rty != TY_ERROR and rty != TY_INT {
+		if rty != TY_ERROR and not is_int_type(rty) {
 			self.report(
 				span.clone(),
 				f"ordering comparison requires Int, found {type_display(rty)}",
@@ -605,10 +815,10 @@ fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 	}
 
 	// Arithmetic ops: explicit checked operations in HIR.
-	if lty != TY_ERROR and lty != TY_INT {
+	if lty != TY_ERROR and not is_int_type(lty) {
 		self.report(span.clone(), f"arithmetic requires Int, found {type_display(lty)}")
 	}
-	if rty != TY_ERROR and rty != TY_INT {
+	if rty != TY_ERROR and not is_int_type(rty) {
 		self.report(span.clone(), f"arithmetic requires Int, found {type_display(rty)}")
 	}
 	self.bump_purity(PURITY_PARTIAL)
@@ -624,7 +834,7 @@ fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 	} else {
 		HK_MOD_CHECKED
 	}
-	return self.hir.add_node(hk, TY_INT, lhs, rhs, span)
+	return self.hir.add_node(hk, lty, lhs, rhs, span)
 }
 
 fn var Checker.check_var_expr(
@@ -730,7 +940,7 @@ fn var Checker.resolve_call_args(
 		arg_h := if is_var {
 			self.check_var_expr(ast, val_ast, pty, param_names[p_idx], span.clone())
 		} else {
-			self.check_expr(ast, val_ast)
+			self.coerce_expr(self.check_expr(ast, val_ast), pty, span.clone())
 		}
 
 		if not is_var {
@@ -855,6 +1065,16 @@ fn is_extern_flag(flags UInt32) Bool => ((flags / 2) % 2) == 1
 
 fn is_recv_var_flag(flags UInt32) Bool => ((flags / 4) % 2) == 1
 
+fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
+	idx := ex + 5 + pcount * 2
+	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
+}
+
+fn read_fn_param_type_node(ast Ast, ex, pcount, i Int) UInt32 {
+	idx := ex + 6 + pcount * 2 + i
+	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
+}
+
 fn read_fn_param_var(ast Ast, ex, pcount, i Int) Bool {
 	idx := ex + 6 + pcount * 3 + i
 	return idx < ast.extra.length() and ast.extra[idx] != 0
@@ -914,16 +1134,20 @@ export fn check_ast(ast Ast) HirModule {
 			fn_name := ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone()
 			ft_node := ast.extra[ex + 2 + fi * 3 + 1]
 			fd_node := ast.extra[ex + 2 + fi * 3 + 2]
-			ft_name := if ft_node != AST_NONE {
-				ast.strings.get(ast.lhs(ft_node)).clone()
+			ft := if ft_node != AST_NONE {
+				cx.resolve_type_node(ast, ft_node)
 			} else {
-				"Int"
+				TY_INT
 			}
 			fnames.append(fn_name)
-			ftypes.append(cx.resolve_type(ft_name))
+			ftypes.append(ft)
 			fdefs.append(
 				if fd_node != AST_NONE {
-					cx.check_expr(ast, fd_node)
+					cx.coerce_expr(
+						cx.check_expr(ast, fd_node),
+						ft,
+						ast.span(decl).clone(),
+					)
 				} else {
 					HIR_NONE
 				}
@@ -970,7 +1194,12 @@ export fn check_ast(ast Ast) HirModule {
 		for i in 0..pcount {
 			pn := ast.strings.get(ast.extra[ex + 3 + i * 2]).clone()
 			pt_name := ast.strings.get(ast.extra[ex + 4 + i * 2]).clone()
-			pt := cx.resolve_type(pt_name)
+			pt_node := read_fn_param_type_node(ast, ex, pcount, i)
+			pt := if pt_node != AST_NONE {
+				cx.resolve_type_node(ast, pt_node)
+			} else {
+				cx.resolve_type(pt_name)
+			}
 			if pt == TY_ERROR {
 				cx.report(ast.span(decl).clone(), f"unknown type `{pt_name}`")
 			}
@@ -979,10 +1208,21 @@ export fn check_ast(ast Ast) HirModule {
 			pvars.append(read_fn_param_var(ast, ex, pcount, i))
 
 			pd := read_fn_param_default(ast, ex, pcount, i)
-			pdefs.append(if pd != AST_NONE { cx.check_expr(ast, pd) } else { HIR_NONE })
+			pdefs.append(
+				if pd != AST_NONE {
+					cx.coerce_expr(cx.check_expr(ast, pd), pt, ast.span(decl).clone())
+				} else {
+					HIR_NONE
+				}
+			)
 		}
 
-		ret_ty := cx.resolve_type(ret_name)
+		ret_node := read_fn_ret_node(ast, ex, pcount)
+		ret_ty := if ret_node != AST_NONE {
+			cx.resolve_type_node(ast, ret_node)
+		} else {
+			cx.resolve_type(ret_name)
+		}
 		if ret_ty == TY_ERROR {
 			cx.report(ast.span(decl).clone(), f"unknown return type `{ret_name}`")
 		}
@@ -1014,6 +1254,7 @@ export fn check_ast(ast Ast) HirModule {
 	// Pass 2: type-check each function body and populate ModuleSummary.
 	for i in 0..cx.hir.funcs.length() {
 		cx.locals.clear()
+		cx.narrowed.clear()
 		cx.local_names.clear()
 		cx.local_types.clear()
 		cx.local_mut.clear()
@@ -1136,15 +1377,19 @@ fn register_project_structs(
 
 				ft_node := mod.ast.extra[ex + 2 + fi * 3 + 1]
 				fd_node := mod.ast.extra[ex + 2 + fi * 3 + 2]
-				ft_name := if ft_node != AST_NONE {
-					mod.ast.strings.get(mod.ast.lhs(ft_node)).clone()
+				ft := if ft_node != AST_NONE {
+					cx.resolve_type_node(mod.ast, ft_node)
 				} else {
-					"Int"
+					TY_INT
 				}
-				ftypes.append(cx.resolve_type(ft_name))
+				ftypes.append(ft)
 				fdefs.append(
 					if fd_node != AST_NONE {
-						cx.check_expr(mod.ast, fd_node)
+						cx.coerce_expr(
+							cx.check_expr(mod.ast, fd_node),
+							ft,
+							mod.ast.span(decl).clone(),
+						)
 					} else {
 						HIR_NONE
 					}
@@ -1234,14 +1479,24 @@ fn register_project_funcs(
 			for i in 0..pcount {
 				pn := mod.ast.strings.get(mod.ast.extra[ex + 3 + i * 2]).clone()
 				pt_name := mod.ast.strings.get(mod.ast.extra[ex + 4 + i * 2]).clone()
+				pt_node := read_fn_param_type_node(mod.ast, ex, pcount, i)
+				pt := if pt_node != AST_NONE {
+					cx.resolve_type_node(mod.ast, pt_node)
+				} else {
+					cx.resolve_type(pt_name)
+				}
 				pnames.append(pn)
-				ptypes.append(cx.resolve_type(pt_name))
+				ptypes.append(pt)
 				pvars.append(read_fn_param_var(mod.ast, ex, pcount, i))
 
 				pd := read_fn_param_default(mod.ast, ex, pcount, i)
 				pdefs.append(
 					if pd != AST_NONE {
-						cx.check_expr(mod.ast, pd)
+						cx.coerce_expr(
+							cx.check_expr(mod.ast, pd),
+							pt,
+							mod.ast.span(decl).clone(),
+						)
 					} else {
 						HIR_NONE
 					}
@@ -1249,7 +1504,12 @@ fn register_project_funcs(
 			}
 
 			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
-			ret_ty := cx.resolve_type(ret_name)
+			ret_node := read_fn_ret_node(mod.ast, ex, pcount)
+			ret_ty := if ret_node != AST_NONE {
+				cx.resolve_type_node(mod.ast, ret_node)
+			} else {
+				cx.resolve_type(ret_name)
+			}
 			id := cx.hir.funcs.length().to_uint32() or 0
 
 			if recv_id != 0 {
@@ -1340,6 +1600,7 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		}
 
 		cx.locals.clear()
+		cx.narrowed.clear()
 		cx.local_names.clear()
 		cx.local_types.clear()
 		cx.local_mut.clear()

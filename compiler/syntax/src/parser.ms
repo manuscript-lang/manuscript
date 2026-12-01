@@ -53,6 +53,7 @@ import (
 	NK_STR_LIT,
 	NK_TEST_DECL,
 	NK_TRY,
+	NK_TYPED_BIND,
 	NK_TYPE_ALIAS,
 	NK_TYPE_APPLY,
 	NK_TYPE_DECL,
@@ -1180,14 +1181,28 @@ fn var Parser.parse_stmt() UInt32 {
 		}
 
 		name_id := self.intern_advance()
+		var ty_node = AST_NONE
 
 		// Optional explicit type `var x Int = 0`
 		if self.peek() != TK_EQ {
-			_ty := self.parse_type_atom()
+			ty_node = self.parse_type_atom()
 		}
 
 		_eq := self.expect(TK_EQ, "`=`")
 		init := self.parse_expr(1)
+
+		if ty_node != AST_NONE {
+			ex := self.ast.push_extra(1)
+			_t := self.ast.push_extra(ty_node)
+			_i := self.ast.push_extra(init)
+			return self.ast.add_node(
+				NK_TYPED_BIND,
+				name_id,
+				ex,
+				Span(self.file, start, self.cur_span().end),
+			)
+		}
+
 		return self.ast.add_node(
 			NK_VAR,
 			name_id,
@@ -1275,13 +1290,16 @@ fn var Parser.parse_stmt() UInt32 {
 	// Check typed binding `name Type := expr` via lookahead
 	if (k == TK_IDENT or k == TK_UNDERSCORE) and self.looks_like_typed_bind() {
 		name_id := self.intern_advance()
-		_ty := self.parse_type_atom()
+		ty_node := self.parse_type_atom()
 		_ce := self.expect(TK_COLON_EQ, "`:=`")
 		init := self.parse_expr(1)
+		ex := self.ast.push_extra(0)
+		_t := self.ast.push_extra(ty_node)
+		_i := self.ast.push_extra(init)
 		return self.ast.add_node(
-			NK_LET,
+			NK_TYPED_BIND,
 			name_id,
-			init,
+			ex,
 			Span(self.file, start, self.cur_span().end),
 		)
 	}

@@ -5,13 +5,25 @@ import (
 	MS_EXIT_ABORT from "@abi/abi.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
+	MIR_TY_FLOAT32,
+	MIR_TY_FLOAT64,
+	MIR_TY_INT16,
+	MIR_TY_INT32,
+	MIR_TY_INT8,
+	MIR_TY_NULLABLE_BASE,
 	MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE,
+	MIR_TY_UINT16,
+	MIR_TY_UINT32,
+	MIR_TY_UINT64,
+	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
 	MOP_BRIF,
 	MOP_CALL,
+	MOP_CAST,
 	MOP_CMP_EQ,
 	MOP_CMP_GT,
 	MOP_CMP_LE,
@@ -21,6 +33,7 @@ import (
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_ICONST,
+	MOP_IS_NOT_NULL,
 	MOP_JMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -29,6 +42,9 @@ import (
 	MOP_MUL_CHK,
 	MOP_NEG_CHK,
 	MOP_NOT,
+	MOP_NULL,
+	MOP_NULLABLE_UNWRAP,
+	MOP_NULLABLE_WRAP,
 	MOP_OR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
@@ -41,18 +57,35 @@ import (
 )
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1
-STRUCT_TY_BASE UInt32 := 100
 
 fn llvm_ty(module MirModule, ty UInt32) String {
+	if ty >= MIR_TY_NULLABLE_BASE {
+		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
+	}
 	if ty == MIR_TY_VOID { return "void" }
 	if ty == MIR_TY_BOOL { return "i1" }
 	if ty == MIR_TY_STRING { return "%MsString" }
-	if ty >= STRUCT_TY_BASE {
-		return f"%struct.{module.structs[(ty - STRUCT_TY_BASE).to_int()].name}"
+	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "i8" }
+	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "i16" }
+	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "i32" }
+	if ty == MIR_TY_FLOAT32 { return "float" }
+	if ty == MIR_TY_FLOAT64 { return "double" }
+	if ty >= MIR_TY_STRUCT_BASE {
+		return f"%struct.{module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].name}"
 	}
 
 	return "i64"
 }
+
+fn int_bits(ty UInt32) Int {
+	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return 8 }
+	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return 16 }
+	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return 32 }
+
+	return 64
+}
+
+fn is_unsigned(ty UInt32) Bool => ty >= MIR_TY_UINT8 and ty <= MIR_TY_UINT64
 
 fn hex_digit(n Int) String => "0123456789ABCDEF".slice(n, n + 1)
 
@@ -73,10 +106,21 @@ fn llvm_escape_bytes(text String) String {
 	return parts.join("")
 }
 
-fn emit_checked_binop(intrinsic String, id, a, b UInt32, var lines List[String]) Void {
-	lines.append(f"  %ov{id} = call \{ i64, i1 \} @{intrinsic}(i64 %v{a}, i64 %v{b})")
-	lines.append(f"  %v{id} = extractvalue \{ i64, i1 \} %ov{id}, 0")
-	lines.append(f"  %of{id} = extractvalue \{ i64, i1 \} %ov{id}, 1")
+fn emit_checked_binop(
+	op_name String,
+	ty,
+	id,
+	a,
+	b UInt32,
+	var lines List[String],
+) Void {
+	bits := int_bits(ty)
+	ity := f"i{bits}"
+	sign := if is_unsigned(ty) { "u" } else { "s" }
+	intr := f"llvm.{sign}{op_name}.with.overflow.{ity}"
+	lines.append(f"  %ov{id} = call \{ {ity}, i1 \} @{intr}({ity} %v{a}, {ity} %v{b})")
+	lines.append(f"  %v{id} = extractvalue \{ {ity}, i1 \} %ov{id}, 0")
+	lines.append(f"  %of{id} = extractvalue \{ {ity}, i1 \} %ov{id}, 1")
 	lines.append(f"  br i1 %of{id}, label %trap{id}, label %ok{id}")
 	lines.append(f"trap{id}:")
 	lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
@@ -98,12 +142,58 @@ fn emit_inst(
 	b := f.b[i]
 
 	if op == MOP_ICONST {
-		lines.append(f"  %v{id} = add i64 0, {f.ints[a.to_int()]}")
+		ity := llvm_ty(module, ty)
+		lines.append(f"  %v{id} = add {ity} 0, {f.ints[a.to_int()]}")
 		return
 	}
 
 	if op == MOP_BCONST {
 		lines.append(f"  %v{id} = add i1 0, {a}")
+		return
+	}
+
+	if op == MOP_CAST {
+		src_ty := f.tys[a.to_int()]
+		src_bits := int_bits(src_ty)
+		dst_bits := int_bits(ty)
+		s_llvm := llvm_ty(module, src_ty)
+		d_llvm := llvm_ty(module, ty)
+
+		if src_bits == dst_bits {
+			lines.append(f"  %v{id} = add {d_llvm} 0, %v{a}")
+		} else if src_bits < dst_bits {
+			ext := if is_unsigned(src_ty) { "zext" } else { "sext" }
+			lines.append(f"  %v{id} = {ext} {s_llvm} %v{a} to {d_llvm}")
+		} else {
+			lines.append(f"  %v{id} = trunc {s_llvm} %v{a} to {d_llvm}")
+		}
+
+		return
+	}
+
+	if op == MOP_NULL {
+		oty := llvm_ty(module, ty)
+		lines.append(f"  %v{id} = insertvalue {oty} zeroinitializer, i1 false, 0")
+		return
+	}
+
+	if op == MOP_NULLABLE_WRAP {
+		oty := llvm_ty(module, ty)
+		ity := llvm_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %os_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
+		lines.append(f"  %v{id} = insertvalue {oty} %os_{id}, {ity} %v{a}, 1")
+		return
+	}
+
+	if op == MOP_IS_NOT_NULL {
+		oty := llvm_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %v{id} = extractvalue {oty} %v{a}, 0")
+		return
+	}
+
+	if op == MOP_NULLABLE_UNWRAP {
+		oty := llvm_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %v{id} = extractvalue {oty} %v{a}, 1")
 		return
 	}
 
@@ -167,8 +257,17 @@ fn emit_inst(
 	}
 
 	if op == MOP_PRINT_INT {
+		aty := f.tys[a.to_int()]
+		abits := int_bits(aty)
+		val_ref := if abits < 64 { f"%px{id}" } else { f"%v{a}" }
+
+		if abits < 64 {
+			ext := if is_unsigned(aty) { "zext" } else { "sext" }
+			lines.append(f"  %px{id} = {ext} i{abits} %v{a} to i64")
+		}
+
 		lines.append(f"  %pi{id} = alloca %MsString")
-		lines.append(f"  call void @msrt_int_to_string(i64 %v{a}, ptr %pi{id})")
+		lines.append(f"  call void @msrt_int_to_string(i64 {val_ref}, ptr %pi{id})")
 		lines.append(f"  call void @msrt_io_write_stdout_end(ptr %pi{id}, ptr @.ms_nl)")
 		return
 	}
@@ -191,11 +290,12 @@ fn emit_inst(
 	}
 
 	if op == MOP_NEG_CHK {
+		ity := llvm_ty(module, ty)
 		lines.append(
-			f"  %ov{id} = call \{ i64, i1 \} @llvm.ssub.with.overflow.i64(i64 0, i64 %v{a})"
+			f"  %ov{id} = call \{ {ity}, i1 \} @llvm.ssub.with.overflow.{ity}({ity} 0, {ity} %v{a})"
 		)
-		lines.append(f"  %v{id} = extractvalue \{ i64, i1 \} %ov{id}, 0")
-		lines.append(f"  %of{id} = extractvalue \{ i64, i1 \} %ov{id}, 1")
+		lines.append(f"  %v{id} = extractvalue \{ {ity}, i1 \} %ov{id}, 0")
+		lines.append(f"  %of{id} = extractvalue \{ {ity}, i1 \} %ov{id}, 1")
 		lines.append(f"  br i1 %of{id}, label %trap{id}, label %ok{id}")
 		lines.append(f"trap{id}:")
 		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
@@ -210,30 +310,36 @@ fn emit_inst(
 	}
 
 	if op == MOP_ADD_CHK {
-		emit_checked_binop("llvm.sadd.with.overflow.i64", id, a, b, lines)
+		emit_checked_binop("add", ty, id, a, b, lines)
 		return
 	}
 
 	if op == MOP_SUB_CHK {
-		emit_checked_binop("llvm.ssub.with.overflow.i64", id, a, b, lines)
+		emit_checked_binop("sub", ty, id, a, b, lines)
 		return
 	}
 
 	if op == MOP_MUL_CHK {
-		emit_checked_binop("llvm.smul.with.overflow.i64", id, a, b, lines)
+		emit_checked_binop("mul", ty, id, a, b, lines)
 		return
 	}
 
 	if op == MOP_DIV_CHK or op == MOP_MOD_CHK {
-		lines.append(f"  %dz{id} = icmp eq i64 %v{b}, 0")
+		ity := llvm_ty(module, ty)
+		lines.append(f"  %dz{id} = icmp eq {ity} %v{b}, 0")
 		lines.append(f"  br i1 %dz{id}, label %trap{id}, label %ok{id}")
 		lines.append(f"trap{id}:")
 		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
 		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 
-		inst := if op == MOP_DIV_CHK { "sdiv" } else { "srem" }
-		lines.append(f"  %v{id} = {inst} i64 %v{a}, %v{b}")
+		uns := is_unsigned(ty)
+		inst := if op == MOP_DIV_CHK {
+			if uns { "udiv" } else { "sdiv" }
+		} else {
+			if uns { "urem" } else { "srem" }
+		}
+		lines.append(f"  %v{id} = {inst} {ity} %v{a}, %v{b}")
 		return
 	}
 
@@ -274,29 +380,37 @@ fn emit_inst(
 		return
 	}
 
+	op_ty_id := f.tys[a.to_int()]
+	uns := is_unsigned(op_ty_id)
 	pred := if op == MOP_CMP_EQ {
 		"eq"
 	} else if op == MOP_CMP_NE {
 		"ne"
 	} else if op == MOP_CMP_LT {
-		"slt"
+		if uns { "ult" } else { "slt" }
 	} else if op == MOP_CMP_LE {
-		"sle"
+		if uns { "ule" } else { "sle" }
 	} else if op == MOP_CMP_GT {
-		"sgt"
+		if uns { "ugt" } else { "sgt" }
 	} else {
-		"sge"
+		if uns { "uge" } else { "sge" }
 	}
-	op_ty := llvm_ty(module, f.tys[a.to_int()])
+	op_ty := llvm_ty(module, op_ty_id)
 	lines.append(f"  %v{id} = icmp {pred} {op_ty} %v{a}, %v{b}")
 }
 
 export fn emit_llvm_ir(module MirModule) String {
 	var lines = List[String]()
 	lines.append("declare void @exit(i32) noreturn")
-	lines.append("declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)")
-	lines.append("declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)")
-	lines.append("declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)")
+	for w in ["i8", "i16", "i32", "i64"] {
+		for s in ["s", "u"] {
+			for op in ["add", "sub", "mul"] {
+				lines.append(
+					f"declare \{ {w}, i1 \} @llvm.{s}{op}.with.overflow.{w}({w}, {w})"
+				)
+			}
+		}
+	}
 
 	if module.uses_runtime {
 		lines.append("%MsString = type { ptr, i64 }")
