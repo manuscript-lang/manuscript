@@ -123,6 +123,8 @@ export HK_LIST_REMOVE UInt8 := 122  // a=list_ptr_expr, b=idx_expr (ty=TY_VOID)
 export HK_LIST_REPEAT UInt8 := 123  // a=list_expr, b=count_expr (ty=List[T])
 export HK_IFACE_BOX UInt8 := 124  // a=val_expr, b=iface_struct_id (ty=TY_STRUCT_BASE+iface_struct_id)
 export HK_IFACE_CALL UInt8 := 125  // a=iface_expr, b=extra_idx -> [method_idx, fn_id, argc, arg0..argN]
+export HK_FLOAT_LIT UInt8 := 126  // a=str_id, b=0 (ty=TY_FLOAT64|TY_FLOAT32)
+export HK_FLOAT_TO_STR UInt8 := 127  // a=float_expr, b=0 (ty=TY_STRING)
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1

@@ -21,9 +21,11 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_FCONST,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
+	MOP_FLOAT_TO_STR,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
@@ -131,6 +133,8 @@ import (
 	HK_FIELD_ADDR,
 	HK_FIELD_GET,
 	HK_FIELD_SET,
+	HK_FLOAT_LIT,
+	HK_FLOAT_TO_STR,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
 	HK_IF,
@@ -846,6 +850,7 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		or tag == HK_STR_IS_EMPTY
 		or tag == HK_STR_CLONE
 		or tag == HK_INT_TO_STR
+		or tag == HK_FLOAT_TO_STR
 	) {
 		v := self.lower_expr(hir, hir.lhs(node))
 		op := if tag == HK_STR_LEN {
@@ -854,6 +859,8 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 			MOP_STR_IS_EMPTY
 		} else if tag == HK_STR_CLONE {
 			MOP_STR_CLONE
+		} else if tag == HK_FLOAT_TO_STR {
+			MOP_FLOAT_TO_STR
 		} else {
 			MOP_INT_TO_STR
 		}
@@ -1733,6 +1740,12 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		text := hir.strings.get(hir.lhs(node)).clone()
 		idx := self.func.add_string(text)
 		return self.func.emit(self.cur, MOP_SCONST, ty, idx, 0, span)
+	}
+
+	if tag == HK_FLOAT_LIT {
+		text := hir.strings.get(hir.lhs(node)).clone()
+		idx := self.func.add_string(text)
+		return self.func.emit(self.cur, MOP_FCONST, ty, idx, 0, span)
 	}
 
 	if tag == HK_PRINT {

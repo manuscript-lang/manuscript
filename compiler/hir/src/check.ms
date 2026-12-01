@@ -40,6 +40,8 @@ import (
 	HK_EXPR_STMT,
 	HK_FIELD_ADDR,
 	HK_FIELD_GET,
+	HK_FLOAT_LIT,
+	HK_FLOAT_TO_STR,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
 	HK_IF,
@@ -166,6 +168,7 @@ import (
 	TY_VOID,
 	enum_idx,
 	is_enum_ty,
+	is_float_type,
 	is_int_type,
 	is_list_ty,
 	is_map_ty,
@@ -222,6 +225,7 @@ import (
 	NK_LAMBDA,
 	NK_LET,
 	NK_LIST_LIT,
+	NK_MAP_LIT,
 	NK_MATCH,
 	NK_MEMBER,
 	NK_NAMED_ARG,
@@ -793,6 +797,9 @@ fn var Checker.coerce_expr(node, expected UInt32, move span Span) UInt32 {
 	if is_list_ty(expected) and self.hir.tag(node) == HK_LIST_NEW and ety == TY_ANY {
 		return self.hir.add_node(HK_LIST_NEW, expected, 0, 0, span)
 	}
+	if is_map_ty(expected) and self.hir.tag(node) == HK_MAP_NEW and ety == TY_ANY {
+		return self.hir.add_node(HK_MAP_NEW, expected, 0, 0, span)
+	}
 
 	if is_result_ty(expected) {
 		if self.hir.tag(node) == HK_RES_ERR {
@@ -828,15 +835,11 @@ fn var Checker.coerce_expr(node, expected UInt32, move span Span) UInt32 {
 		return node
 	}
 
-	if (
-		self.hir.tag(node) == HK_INT_LIT
-		and (
-			is_int_type(expected)
-			or expected == TY_FLOAT32
-			or expected == TY_FLOAT64
-		)
-	) {
+	if self.hir.tag(node) == HK_INT_LIT and is_int_type(expected) {
 		return self.hir.add_node(HK_INT_LIT, expected, self.hir.lhs(node), 0, span)
+	}
+	if self.hir.tag(node) == HK_FLOAT_LIT and is_float_type(expected) {
+		return self.hir.add_node(HK_FLOAT_LIT, expected, self.hir.lhs(node), 0, span)
 	}
 	if (
 		(self.hir.tag(node) == HK_IF or self.hir.tag(node) == HK_NEG_CHECKED)
@@ -1215,8 +1218,9 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_FLOAT_LIT {
-		id := self.hir.add_int(0)
-		return self.hir.add_node(HK_INT_LIT, TY_FLOAT64, id, 0, span)
+		ftxt := ast.strings.get(ast.lhs(node)).clone()
+		sid := self.hir.strings.intern(ftxt)
+		return self.hir.add_node(HK_FLOAT_LIT, TY_FLOAT64, sid, 0, span)
 	}
 
 	if tag == NK_BOOL_LIT {
@@ -1258,6 +1262,70 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 		hir_ex := self.hir.push_extra(elems.length().to_uint32() or 0)
 		for e in elems { _p := self.hir.push_extra(e) }
 		return self.hir.add_node(HK_LIST_LIT, lty, hir_ex, 0, span)
+	}
+
+	if tag == NK_MAP_LIT {
+		ex := ast.lhs(node).to_int()
+		cnt := ast.rhs(node).to_int()
+		if cnt == 0 {
+			return self.hir.add_node(HK_MAP_NEW, TY_ANY, 0, 0, span)
+		}
+
+		k0 := self.check_expr(ast, ast.extra[ex])
+		v0 := self.check_expr(ast, ast.extra[ex + 1])
+		kt := self.hir.ty(k0)
+		vt := self.hir.ty(v0)
+		mty := self.intern_map_ty(kt, vt)
+		mlid := self.declare_local(f"__mlit_{self.hir.tags.length()}", mty, true)
+		mnew := self.hir.add_node(HK_MAP_NEW, mty, 0, 0, span.clone())
+		mdef := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, mlid, mnew, span.clone())
+		var stmts = [mdef]
+
+		for i in 0..cnt {
+			kh := if i == 0 {
+				k0
+			} else {
+				self.coerce_expr(
+					self.check_expr(ast, ast.extra[ex + i * 2]),
+					kt,
+					span.clone(),
+				)
+			}
+			vh := if i == 0 {
+				v0
+			} else {
+				self.coerce_expr(
+					self.check_expr(ast, ast.extra[ex + i * 2 + 1]),
+					vt,
+					span.clone(),
+				)
+			}
+			mptr := self.hir.add_node(HK_LOCAL_ADDR, mty, mlid, 0, span.clone())
+			mex := self.hir.push_extra(kh)
+			_mv := self.hir.push_extra(vh)
+			stmts.append(
+				self.hir.add_node(
+					HK_MAP_SET,
+					TY_VOID,
+					mptr,
+					mex,
+					span.clone(),
+				)
+			)
+		}
+
+		mget := self.hir.add_node(HK_LOCAL_GET, mty, mlid, 0, span.clone())
+		stmts.append(self.hir.add_node(HK_EXPR_STMT, mty, mget, 0, span.clone()))
+
+		bex := self.hir.extra.length().to_uint32() or 0
+		for st in stmts { _p := self.hir.push_extra(st) }
+		return self.hir.add_node(
+			HK_BLOCK,
+			mty,
+			bex,
+			stmts.length().to_uint32() or 0,
+			span,
+		)
 	}
 
 	if tag == NK_INDEX {
@@ -1636,6 +1704,15 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 					return self.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span)
 				}
 
+				if mname == "to_string" {
+					iv := if rty == TY_INT {
+						recv_val
+					} else {
+						self.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span.clone())
+					}
+					return self.hir.add_node(HK_INT_TO_STR, TY_STRING, iv, 0, span)
+				}
+
 				if mname == "to_uint32" {
 					if rty == TY_INT or type_display(rty) == "UInt64" {
 						return self.hir.add_node(
@@ -1655,6 +1732,32 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 				if mname == "to_int32" {
 					return self.hir.add_node(HK_CAST, TY_INT32, recv_val, 0, span)
 				}
+			}
+
+			if is_float_type(rty) and mname == "to_string" {
+				return self.hir.add_node(HK_FLOAT_TO_STR, TY_STRING, recv_val, 0, span)
+			}
+
+			if rty == TY_BOOL and mname == "to_string" {
+				t_sid := self.hir.strings.intern("true")
+				f_sid := self.hir.strings.intern("false")
+				t_node := self.hir.add_node(
+					HK_STR_LIT,
+					TY_STRING,
+					t_sid,
+					0,
+					span.clone(),
+				)
+				f_node := self.hir.add_node(
+					HK_STR_LIT,
+					TY_STRING,
+					f_sid,
+					0,
+					span.clone(),
+				)
+				iex := self.hir.push_extra(t_node)
+				_f := self.hir.push_extra(f_node)
+				return self.hir.add_node(HK_IF, TY_STRING, recv_val, iex, span)
 			}
 
 			if is_result_ty(rty) {
@@ -2198,6 +2301,16 @@ fn var Checker.check_fstr(raw_tok String, move span Span) UInt32 {
 					parts.append(
 						self.hir.add_node(
 							HK_INT_TO_STR,
+							TY_STRING,
+							eh,
+							0,
+							span.clone(),
+						)
+					)
+				} else if is_float_type(ety) {
+					parts.append(
+						self.hir.add_node(
+							HK_FLOAT_TO_STR,
 							TY_STRING,
 							eh,
 							0,
@@ -2977,6 +3090,14 @@ fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 		}
 	}
 
+	if is_float_type(lty_raw) and is_float_type(rty_raw) and lty_raw != rty_raw {
+		if self.hir.tag(rhs) == HK_FLOAT_LIT {
+			rhs = self.coerce_expr(rhs, lty_raw, span.clone())
+		} else if self.hir.tag(lhs) == HK_FLOAT_LIT {
+			lhs = self.coerce_expr(lhs, rty_raw, span.clone())
+		}
+	}
+
 	lty := self.hir.ty(lhs)
 	rty := self.hir.ty(rhs)
 
@@ -2993,16 +3114,15 @@ fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 	}
 
 	if op == BOP_LT or op == BOP_LE or op == BOP_GT or op == BOP_GE {
-		if lty != TY_ERROR and not is_int_type(lty) {
+		ok_ord := (
+			(is_int_type(lty) and is_int_type(rty))
+			or (is_float_type(lty) and is_float_type(rty))
+			or (lty == TY_STRING and rty == TY_STRING)
+		)
+		if lty != TY_ERROR and rty != TY_ERROR and not ok_ord {
 			self.report(
 				span.clone(),
 				f"ordering comparison requires Int, found {type_display(lty)}",
-			)
-		}
-		if rty != TY_ERROR and not is_int_type(rty) {
-			self.report(
-				span.clone(),
-				f"ordering comparison requires Int, found {type_display(rty)}",
 			)
 		}
 
@@ -3019,10 +3139,10 @@ fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 	}
 
 	// Arithmetic ops: explicit checked operations in HIR.
-	if lty != TY_ERROR and not is_int_type(lty) {
+	if lty != TY_ERROR and not is_int_type(lty) and not is_float_type(lty) {
 		self.report(span.clone(), f"arithmetic requires Int, found {type_display(lty)}")
 	}
-	if rty != TY_ERROR and not is_int_type(rty) {
+	if rty != TY_ERROR and not is_int_type(rty) and not is_float_type(rty) {
 		self.report(span.clone(), f"arithmetic requires Int, found {type_display(rty)}")
 	}
 	self.bump_purity(PURITY_PARTIAL)
