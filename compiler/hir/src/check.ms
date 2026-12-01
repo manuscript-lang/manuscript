@@ -942,6 +942,9 @@ fn var Checker.check_block(ast Ast, node UInt32) UInt32 {
 fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 	tag := ast.tag(node)
 	span := ast.span(node).clone()
+	if tag == NK_BLOCK {
+		return self.check_block(ast, node)
+	}
 
 	if tag == NK_RETURN {
 		expr_node := ast.lhs(node)
@@ -1343,6 +1346,20 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 		}
 		if tty == TY_BYTES {
 			return self.hir.add_node(HK_LIST_GET, TY_UINT8, target, idx, span)
+		}
+
+		if is_map_ty(tty) {
+			kt := self.map_key(tty)
+			vt := self.map_val(tty)
+			kh := self.coerce_expr(idx, kt, span.clone())
+			got := self.hir.add_node(
+				HK_MAP_GET,
+				make_nullable_ty(vt),
+				target,
+				kh,
+				span.clone(),
+			)
+			return self.hir.add_node(HK_NULLABLE_UNWRAP, vt, got, 0, span)
 		}
 
 		return HIR_NONE

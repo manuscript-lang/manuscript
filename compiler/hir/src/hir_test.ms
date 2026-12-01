@@ -353,3 +353,27 @@ test "checks floats, string ordering, primitive to_string, and map literals" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "checks destructuring bindings, loops, and map index compound assignment" {
+	src := """
+		type Pair {
+			a Int
+			b Int
+		}
+		fn main() Int {
+			p := Pair(10, 20)
+			{a: x, b: y} := p
+			var [u, v] = [1, 2]
+			u += v
+			var sum = x + y + u
+			for {a, b} in [Pair(3, 4)] {
+				sum += a + b
+			}
+			var m = {"k": 5}
+			m["k"] += 2
+			return sum + m["k"]
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
