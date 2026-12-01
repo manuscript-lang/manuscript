@@ -112,10 +112,26 @@ export MOP_MAP_REMOVE UInt8 := 81  // a=map_ptr_val, b=k_val (ty=MIR_TY_VOID)
 export MOP_BYTES_DECODE_UTF8 UInt8 := 82  // a=bytes_val, b=0 (ty=String!)
 export MOP_STR_PARSE_INT UInt8 := 83  // a=str_val, b=0 (ty=Int?)
 export MOP_PROMISE_WAIT UInt8 := 84  // a=promise_val, b=0 (ty=T!)
+export MOP_BYTES_INDEX_OF_BYTE UInt8 := 85  // a=bytes_val, b=extra_idx -> [val_id, start_id] (ty=Int?)
+export MOP_BYTES_VIEW UInt8 := 86  // a=bytes_val, b=extra_idx -> [start_id, end_id] (ty=MIR_TY_BYTES)
+export MOP_STR_SCALAR_AT UInt8 := 87  // a=str_val, b=extra_idx -> [off_id, def_id] (ty=MIR_TY_INT)
+export MOP_STR_LINES UInt8 := 88  // a=str_val, b=0 (ty=List[String])
+export MOP_STR_LAST_INDEX_OF UInt8 := 89  // a=str_val, b=needle_val (ty=Int?)
+export MOP_STR_REPEAT UInt8 := 90  // a=str_val, b=count_val (ty=MIR_TY_STRING)
+export MOP_LIST_SORT UInt8 := 91  // a=list_ptr_val, b=0 (ty=MIR_TY_VOID)
+export MOP_STR_SCALAR_LEN UInt8 := 92  // a=str_val, b=0 (ty=MIR_TY_INT)
+export MOP_STR_INDEX_OF UInt8 := 93  // a=str_val, b=needle_val (ty=Int?)
+export MOP_STR_LOWER UInt8 := 94  // a=str_val, b=0 (ty=MIR_TY_STRING)
+export MOP_LIST_REMOVE UInt8 := 95  // a=list_ptr_val, b=idx_val (ty=MIR_TY_VOID)
+export MOP_LIST_REPEAT UInt8 := 96  // a=list_val, b=count_val (ty=List[T])
+export MOP_IFACE_BOX UInt8 := 97  // a=val_id, b=iface_struct_id (ty=MIR_TY_STRUCT_BASE+iface_struct_id)
+export MOP_IFACE_CALL UInt8 := 98  // a=iface_val, b=extra_idx -> [method_idx, fn_id, argc, arg0..argN]
 
 export type MirStruct {
 	name String
 	field_types List[UInt32]
+	is_iface Bool = false
+	iface_methods List[UInt32] = []
 }
 
 export type MirEnum {

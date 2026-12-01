@@ -49,6 +49,7 @@ type OwnChecker {
 	overwrite_drops List[DropSite]
 	needs_drop_flag List[Bool]
 	diags List[Diagnostic]
+	unreachable Bool = false
 }
 
 fn var OwnChecker.err(node UInt32, move msg String) Void {
@@ -145,19 +146,33 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		then_id := self.hir.extra[ex]
 		else_id := self.hir.extra[ex + 1]
 		before := self.state.clone()
+		before_u := self.unreachable
 		self.check_stmt(then_id)
 
 		after_then := self.state.clone()
+		then_u := self.unreachable
 		self.state = before
+		self.unreachable = before_u
 		if else_id != HIR_NONE {
 			self.check_stmt(else_id)
 		}
 
-		for i in 0..self.state.length() {
-			joined := join_state(after_then[i], self.state[i])
-			self.state[i] = joined
-			if joined == OWN_MAYBE_MOVED {
-				self.needs_drop_flag[i] = true
+		else_u := self.unreachable
+
+		if then_u and else_u {
+			self.unreachable = true
+		} else if then_u {
+			self.unreachable = false
+		} else if else_u {
+			self.state = after_then
+			self.unreachable = false
+		} else {
+			for i in 0..self.state.length() {
+				joined := join_state(after_then[i], self.state[i])
+				self.state[i] = joined
+				if joined == OWN_MAYBE_MOVED {
+					self.needs_drop_flag[i] = true
+				}
 			}
 		}
 
@@ -220,6 +235,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 	if tag == HK_RETURN {
 		self.check_expr(self.hir.lhs(id), true)
+		self.unreachable = true
 		return
 	}
 

@@ -7,6 +7,8 @@ import (
 	MOP_BCONST,
 	MOP_BRIF,
 	MOP_BYTES_DECODE_UTF8,
+	MOP_BYTES_INDEX_OF_BYTE,
+	MOP_BYTES_VIEW,
 	MOP_CALL,
 	MOP_CAST,
 	MOP_CMP_EQ,
@@ -33,6 +35,7 @@ import (
 	MOP_LIST_NEW,
 	MOP_LIST_POP,
 	MOP_LIST_SET,
+	MOP_LIST_SORT,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -71,9 +74,13 @@ import (
 	MOP_STR_ENDS_WITH,
 	MOP_STR_EQ,
 	MOP_STR_IS_EMPTY,
+	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
+	MOP_STR_LINES,
 	MOP_STR_PARSE_INT,
+	MOP_STR_REPEAT,
 	MOP_STR_REPLACE,
+	MOP_STR_SCALAR_AT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
@@ -111,7 +118,13 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_STR_TRIM
 		or op == MOP_INT_TO_U32
 		or op == MOP_BYTES_DECODE_UTF8
+		or op == MOP_BYTES_INDEX_OF_BYTE
+		or op == MOP_BYTES_VIEW
 		or op == MOP_STR_PARSE_INT
+		or op == MOP_STR_SCALAR_AT
+		or op == MOP_STR_LINES
+		or op == MOP_STR_LAST_INDEX_OF
+		or op == MOP_STR_REPEAT
 	) {
 		return true
 	}
@@ -155,6 +168,9 @@ fn mark_operands(
 		or op == MOP_MAP_SET
 		or op == MOP_STR_SLICE
 		or op == MOP_STR_REPLACE
+		or op == MOP_BYTES_INDEX_OF_BYTE
+		or op == MOP_BYTES_VIEW
+		or op == MOP_STR_SCALAR_AT
 	) {
 		mark_live(la, live, work)
 
@@ -220,7 +236,9 @@ fn mark_operands(
 		or op == MOP_MAP_VALUES
 		or op == MOP_BYTES_DECODE_UTF8
 		or op == MOP_STR_PARSE_INT
+		or op == MOP_STR_LINES
 		or op == MOP_PROMISE_WAIT
+		or op == MOP_LIST_SORT
 	) {
 		mark_live(la, live, work)
 		return
@@ -237,6 +255,8 @@ fn mark_operands(
 		or op == MOP_STR_STARTS_WITH
 		or op == MOP_STR_ENDS_WITH
 		or op == MOP_STR_SPLIT
+		or op == MOP_STR_LAST_INDEX_OF
+		or op == MOP_STR_REPEAT
 		or op == MOP_LIST_GET
 		or op == MOP_LIST_APPEND
 		or op == MOP_LIST_EXTEND

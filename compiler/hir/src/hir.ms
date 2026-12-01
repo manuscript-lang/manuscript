@@ -108,6 +108,21 @@ export HK_STR_FIND_CHAR UInt8 := 107  // a=item_local_id, b=extra_idx -> [str_ex
 export HK_LIST_GET_OPT UInt8 := 108  // a=list_expr, b=idx_expr (ty=T?)
 export HK_STR_PARSE_INT UInt8 := 109  // a=str_expr, b=0 (ty=Int?)
 export HK_PROMISE_WAIT UInt8 := 110  // a=promise_expr, b=0 (ty=T!)
+export HK_BYTES_INDEX_OF_BYTE UInt8 := 111  // a=bytes_expr, b=extra_idx -> [byte_expr, start_expr] (ty=Int?)
+export HK_BYTES_VIEW UInt8 := 112  // a=bytes_expr, b=extra_idx -> [start_expr, end_expr] (ty=TY_BYTES)
+export HK_STR_SCALAR_AT UInt8 := 113  // a=str_expr, b=extra_idx -> [off_expr, def_expr] (ty=TY_INT)
+export HK_STR_LINES UInt8 := 114  // a=str_expr, b=0 (ty=List[String])
+export HK_OK_OR UInt8 := 115  // a=opt_expr, b=err_expr (ty=T!)
+export HK_STR_LAST_INDEX_OF UInt8 := 116  // a=str_expr, b=needle_expr (ty=Int?)
+export HK_STR_REPEAT UInt8 := 117  // a=str_expr, b=count_expr (ty=TY_STRING)
+export HK_LIST_SORT UInt8 := 118  // a=list_ptr_expr, b=0 (ty=TY_VOID)
+export HK_STR_SCALAR_LEN UInt8 := 119  // a=str_expr, b=0 (ty=TY_INT)
+export HK_STR_INDEX_OF UInt8 := 120  // a=str_expr, b=needle_expr (ty=Int?)
+export HK_STR_LOWER UInt8 := 121  // a=str_expr, b=0 (ty=TY_STRING)
+export HK_LIST_REMOVE UInt8 := 122  // a=list_ptr_expr, b=idx_expr (ty=TY_VOID)
+export HK_LIST_REPEAT UInt8 := 123  // a=list_expr, b=count_expr (ty=List[T])
+export HK_IFACE_BOX UInt8 := 124  // a=val_expr, b=iface_struct_id (ty=TY_STRUCT_BASE+iface_struct_id)
+export HK_IFACE_CALL UInt8 := 125  // a=iface_expr, b=extra_idx -> [method_idx, fn_id, argc, arg0..argN]
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1
@@ -123,6 +138,8 @@ export type HirStruct {
 	field_names List[String]
 	field_types List[UInt32]
 	field_defaults List[UInt32] = []
+	is_iface Bool = false
+	iface_methods List[UInt32] = []
 }
 
 export type HirEnum {
