@@ -87,4 +87,21 @@ void msrt_bytesbuilder_build(MsList *b, MsList *out);
 /* ms-sig: msrt_bytesbuilder_drain(b: *mut VecVal, out: *mut VecVal) @domain=binary @method=BytesBuilder.drain */
 void msrt_bytesbuilder_drain(MsList *b, MsList *out);
 
+/* ms-sig: msrt_bytes_into_string(b: *mut VecVal, out: *mut StrVal) -> u8 @domain=binary @leaf @end */
+uint8_t msrt_bytes_into_string(MsList *b, MsString *out);
+/* ms-sig: msrt_bytesbuilder_drain_string(b: *mut VecVal, out: *mut StrVal) -> u8 @domain=binary @leaf
+ * @method=BytesBuilder.drain_string */
+uint8_t msrt_bytesbuilder_drain_string(MsList *b, MsString *out);
+/* ms-sig: msrt_bytesbuilder_length(b: *const VecVal) -> i64 @domain=binary @method=BytesBuilder.length */
+int64_t msrt_bytesbuilder_length(const MsList *b);
+/* ms-sig: msrt_bytesbuilder_clear(b: *mut VecVal) @domain=binary @method=BytesBuilder.clear */
+void msrt_bytesbuilder_clear(MsList *b);
+/* ms-sig: msrt_bytesbuilder_reserve(b: *mut VecVal, extra: i64) @domain=binary @method=BytesBuilder.reserve */
+void msrt_bytesbuilder_reserve(MsList *b, int64_t extra);
+/* ms-sig: msrt_bytesbuilder_set(b: *mut VecVal, index: i64, value: i64) @domain=binary @method=BytesBuilder.set */
+void msrt_bytesbuilder_set(MsList *b, int64_t index, int64_t value);
+/* ms-sig: msrt_bytesbuilder_view(b: *const VecVal, start: i64, end: i64, out: *mut VecVal) @borrows @domain=binary
+ * @method=BytesBuilder.view */
+void msrt_bytesbuilder_view(const MsList *b, int64_t start, int64_t end, MsList *out);
+
 #endif

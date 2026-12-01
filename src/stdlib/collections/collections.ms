@@ -183,6 +183,18 @@ Removed elements are dropped, and replacement elements move into the receiver. T
 */
 fn var List[T].splice(start, delete_count Int, move replacement List[T]) Void { ... }
 
+// Moves every element of `other` to the end of this list, in order, and consumes
+// `other`. Nothing is cloned, so it works for any element type. Example: after
+// `var xs = [1]`, `xs.append_all([2, 3])` leaves `xs` as `[1, 2, 3]`.
+fn var List[T].append_all(move other List[T]) Void {
+	self.splice(self.length(), 0, other)
+}
+
+// Moves the elements in [start, end) out into a new list, in order, and closes the gap.
+// Nothing is cloned, so it works for any element type. Bounds must satisfy
+// 0 <= start <= end <= length(); otherwise the call faults.
+fn var List[T].drain(start, end Int) List[T] { ... }
+
 // Removes every element in place and keeps the allocated capacity, so a scratch list
 // can be refilled without reallocating.
 fn var List[T].clear() Void {

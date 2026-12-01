@@ -164,6 +164,37 @@ void msrt_bytes_with_value(const MsBytes *b, int64_t index, int64_t value, MsByt
   out->ptr[position] = (uint8_t)value;
 }
 
+/* ---- builder access ---- */
+
+int64_t msrt_bytesbuilder_length(const MsBytes *b) { return (int64_t)b->len; }
+
+/* Empties the builder and keeps its buffer. */
+void msrt_bytesbuilder_clear(MsBytes *b) { b->len = 0; }
+
+void msrt_bytesbuilder_reserve(MsBytes *b, int64_t extra) {
+  if (extra > 0) {
+    ms_list_reserve(b, 1, (size_t)extra);
+  }
+}
+
+/* `set(index, value)`: overwrites one appended byte; negative indexes count from the end. */
+void msrt_bytesbuilder_set(MsBytes *b, int64_t index, int64_t value) {
+  size_t position = 0;
+  if (!ms_resolve_index(b->len, index, &position)) {
+    msrt_post_collection_index("BytesBuilder.set", (int64_t)b->len, index);
+    return;
+  }
+  if (!check_byte("BytesBuilder.set", value)) {
+    return;
+  }
+  b->ptr[position] = (uint8_t)value;
+}
+
+/* `view(start, end)`: borrows the appended bytes, valid until the builder next changes. */
+void msrt_bytesbuilder_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
+  msrt_bytes_view(b, start, end, out);
+}
+
 /* ---- building ---- */
 
 void msrt_bytes_concat(const MsBytes *a, const MsBytes *b, MsBytes *out) {

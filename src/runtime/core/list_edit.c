@@ -93,6 +93,17 @@ void msrt_list_truncate(MsList *v, const MsTypeDesc *d, int64_t length) {
   v->len = (size_t)length;
 }
 
+/* `drain(start, end)`: the elements in [start, end) move out into `out`, the rest close the gap. Bounds fault
+ * like `splice`; nothing is dropped. */
+void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out) {
+  if (!msrt_check_bounds("List.drain", v->len, start, end)) {
+    *out = (MsList){0};
+    return;
+  }
+  MsList none = {0};
+  msrt_list_splice_take(v, d, start, end - start, &none, out);
+}
+
 /* The argument check of `fill`, apart from the native (see `msrt_list_check_splice`). */
 void msrt_list_check_fill(int64_t length, int64_t start, int64_t end) {
   (void)msrt_check_bounds("List.fill", (size_t)length, start, end);

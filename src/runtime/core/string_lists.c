@@ -186,6 +186,19 @@ void msrt_string_to_bytes(const MsString *s, MsList *out) {
   *out = ms_bytes_from_span(msrt_text(s));
 }
 
+/* `String.into_bytes`: a heap string hands its allocation to the Bytes; an inline, static or view string is copied. */
+void msrt_string_into_bytes(MsString *s, MsList *out) {
+  const MsSpan text = msrt_text(s);
+  if (text.len == 0 || !msrt_string_owns(s) || ms_string_is_inline(s)) {
+    *out = ms_bytes_from_span(text);
+    msrt_string_free(s);
+    *s = (MsString){0};
+    return;
+  }
+  *out = (MsList){.ptr = s->owned, .len = text.len, .cap = text.len};
+  *s = (MsString){0};
+}
+
 /* `String.view_bytes`: the bytes borrowed from the receiver, nothing copied (`cap == 0` marks a view). The
  * bytes of an inline text are the receiver's own storage, so it must stay alive while the view is read. */
 void msrt_string_view_bytes(const MsString *s, MsList *out) {

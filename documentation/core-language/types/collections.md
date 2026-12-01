@@ -181,6 +181,7 @@ A List keeps its identity and backing kind through generics, types, Optional, Re
 | `List[T]` | `append(value T) Void`; `concat(values List[T]) List[T]` |
 | `List[T]` | `set(index Int, value T) Void` (also `xs[index] = value`); `remove(index Int) Void` |
 | `List[T]` | `insert(index Int, value T) Void`; `pop() T?` |
+| `List[T]` | `append_all(other List[T]) Void` moves every element of `other` to the end (no `Clonable` needed); `drain(start Int, end Int) List[T]` moves a range out |
 | `List[T]` | `clear() Void` and `truncate(length Int) Void` drop items and keep the capacity for reuse |
 | `Map[K, V]`, `Set[T]` | `reserve(extra Int) Void` makes room for `extra` more entries so adding them does not rehash |
 | `Map[K, V]()` | Empty `Map[K, V]` |

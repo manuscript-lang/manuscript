@@ -26,6 +26,11 @@ fn Bytes.clone() Bytes {
 	return self.concat(self.view(0, 0))
 }
 
+// Decodes the bytes as UTF-8 text, or returns `null` when they are not valid. The bytes
+// move into the string without a copy, so the receiver is consumed; `decode_utf8`
+// borrows and copies instead.
+fn move Bytes.into_string() String? { ... }
+
 // Tests whether `value` occurs as a byte subsequence.
 fn Bytes.contains(value Bytes) Bool { ... }
 
@@ -312,6 +317,36 @@ fn move BytesBuilder.build() Bytes { ... }
 // Returns the bytes appended so far and leaves the builder empty, for a builder
 // held in a field.
 fn var BytesBuilder.drain() Bytes { ... }
+
+// Returns the bytes appended so far as text without copying them, or `null` when they
+// are not valid UTF-8. The builder is empty afterwards either way, and keeps no buffer.
+fn var BytesBuilder.drain_string() String? { ... }
+
+// Returns the number of bytes appended so far.
+fn BytesBuilder.length() Int { ... }
+
+// Removes every appended byte and keeps the allocated capacity for reuse.
+fn var BytesBuilder.clear() Void { ... }
+
+// Makes room for `extra` more bytes, so appends up to that count do not reallocate. The
+// bytes and length are unchanged; `extra` of zero or below does nothing.
+fn var BytesBuilder.reserve(extra Int) Void { ... }
+
+// Borrows [start, end) of the appended bytes without copying; negative bounds are
+// relative to the end. Bounds outside 0 <= start <= end <= length() fault. The builder
+// cannot change while the view is used.
+fn hold BytesBuilder.view(start, end Int) &Bytes { ... }
+
+// Returns the appended byte at `index`; negative indexes are relative to the end. An
+// out-of-range index faults.
+fn BytesBuilder.get(index Int) UInt8 {
+	return self.view(0, self.length())[index]
+}
+
+// Overwrites the appended byte at `index` in place, for patching a length prefix or
+// header after the content is written. Negative indexes are relative to the end; an
+// out-of-range index faults.
+fn var BytesBuilder.set(index Int, value UInt8) Void { ... }
 
 // Appends one signed byte.
 fn var BytesBuilder.append_int8(value Int8) Void {
