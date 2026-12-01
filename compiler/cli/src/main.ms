@@ -25,6 +25,7 @@ import (
 	lower_hir from "@mir/lower.ms",
 	print_mir from "@mir/print.ms",
 	verify_mir from "@mir/verify.ms",
+	check_ownership from "@own/check.ms",
 	load_project from "@project/loader.ms",
 	parse from "@syntax/parser.ms",
 )
@@ -73,6 +74,15 @@ fn compile_to_object(path String, debug Bool, emit_kind String) Int {
 		return 1
 	}
 
+	own := check_ownership(hir)
+
+	if not own.diags.is_empty() {
+		for d in own.diags {
+			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
+		}
+		return 1
+	}
+
 	if emit_kind == "check" {
 		print(f"Checked {path}")
 		return 0
@@ -113,6 +123,15 @@ fn build_file(path, output String, debug Bool) Int {
 
 	if not hir.diags.is_empty() {
 		for d in hir.diags {
+			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
+		}
+		return 1
+	}
+
+	own := check_ownership(hir)
+
+	if not own.diags.is_empty() {
+		for d in own.diags {
 			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
 		}
 		return 1
