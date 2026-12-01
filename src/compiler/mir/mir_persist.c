@@ -375,12 +375,17 @@ static void pm_walk(const PMapNode *node, uint64_t *out, uint32_t *n) {
   }
 }
 
-uint64_t *posmap_values(MsArena *a, const PosMap *m) {
-  uint64_t *out = MS_ARENA_NEW_ARRAY(a, uint64_t, (size_t)m->len + 1);
+uint32_t posmap_values_into(const PosMap *m, uint64_t *out) {
   uint32_t n = 0;
   if (m->root != NULL) {
     pm_walk(m->root, out, &n);
   }
+  return n;
+}
+
+uint64_t *posmap_values(MsArena *a, const PosMap *m) {
+  uint64_t *out = MS_ARENA_NEW_ARRAY(a, uint64_t, (size_t)m->len + 1);
+  (void)posmap_values_into(m, out);
   return out;
 }
 

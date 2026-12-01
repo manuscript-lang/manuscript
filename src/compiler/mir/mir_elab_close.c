@@ -399,31 +399,49 @@ static bool cleanup_scope(ElEm *em, uint32_t *at, ElState *state, int64_t scope,
       state->tip->uniform && state->tip->scope == scope && el_share_list(em, *at, state->tip)) {
     return true; /* every owner of the state is this scope's plain drop: the chain made for the earlier exits holds them */
   }
+  if (state->seq.len == 0) {
+    return true;
+  }
   const MirIdList *list = &cx->owners[scope];
-  /* The owners are listed in the order they were made, so they come out of the state oldest first and the sort only
-   * reverses them; one buffer serves every exit. */
-  if (em->nowners < list->len) {
-    em->nowners = (uint32_t)list->len * 2;
+  const uint32_t bound = state->seq.len < list->len ? state->seq.len : (uint32_t)list->len;
+  /* One buffer serves every exit. */
+  if (em->nowners < bound) {
+    em->nowners = bound * 2;
     em->owners = MS_ARENA_NEW_ARRAY_UNINIT(cx->ma, ByPosition, em->nowners);
   }
   ByPosition *owners = em->owners;
   uint32_t count = 0;
-  bool ascending = true;
-  for (size_t i = 0; i < list->len; i++) {
-    ByPosition owner = {list->ptr[i], 0, 0};
-    if (el_get(state, owner.v, &owner.s) && el_position_of(state, owner.v, &owner.pos)) {
-      ascending = ascending && (count == 0 || owners[count - 1].pos < owner.pos);
-      owners[count++] = owner;
+  if (state->seq.len < list->len) {
+    /* Few live owners in a scope with many past temporaries: walk `state->seq`, already in definition order. */
+    uint64_t stack[64];
+    uint64_t *entries = state->seq.len <= MS_COUNT_OF(stack) ? stack : posmap_values(cx->ma, &state->seq);
+    const uint32_t nentries = entries == stack ? posmap_values_into(&state->seq, stack) : state->seq.len;
+    for (uint32_t i = nentries; i-- > 0;) {
+      const MirValue v = (MirValue)(entries[i] >> 32);
+      if (el_tagged(cx, v) && cx->tag_scope[v] == scope) {
+        owners[count++] = (ByPosition){v, (ElSt)entries[i], i};
+      }
     }
-  }
-  if (ascending) {
-    for (uint32_t i = 0; i < count / 2; i++) {
-      const ByPosition swap = owners[i];
-      owners[i] = owners[count - 1 - i];
-      owners[count - 1 - i] = swap;
+  } else {
+    /* The owners are listed in the order they were made, so they come out of the state oldest first and the sort only
+     * reverses them. */
+    bool ascending = true;
+    for (size_t i = 0; i < list->len; i++) {
+      ByPosition owner = {list->ptr[i], 0, 0};
+      if (el_get(state, owner.v, &owner.s) && el_position_of(state, owner.v, &owner.pos)) {
+        ascending = ascending && (count == 0 || owners[count - 1].pos < owner.pos);
+        owners[count++] = owner;
+      }
     }
-  } else if (count > 1) {
-    ms_sort((uint8_t *)owners, count, sizeof *owners, latest_first, NULL);
+    if (ascending) {
+      for (uint32_t i = 0; i < count / 2; i++) {
+        const ByPosition swap = owners[i];
+        owners[i] = owners[count - 1 - i];
+        owners[count - 1 - i] = swap;
+      }
+    } else if (count > 1) {
+      ms_sort((uint8_t *)owners, count, sizeof *owners, latest_first, NULL);
+    }
   }
   /* The oldest owners that are plain drops are dropped by a chain the exits share, when this is such an exit. */
   uint32_t shared = 0;

@@ -185,10 +185,15 @@ static bool tag_param(ElCx *cx, const MirBlock **idom, const MirPreds *preds, Mi
     return false;
   }
   const bool fresh = !el_tagged(cx, param->value);
-  cx->tag_scope[param->value] = cx->tag_scope[arg];
+  const int64_t next_scope = cx->tag_scope[arg];
+  if (!fresh && cx->tag_scope[param->value] != next_scope) {
+    list_remove(&cx->owners[cx->tag_scope[param->value]], param->value);
+    mir_idlist_push(&cx->owners[next_scope], param->value);
+  }
+  cx->tag_scope[param->value] = next_scope;
   cx->tag_kind[param->value] = cx->tag_kind[arg];
   if (fresh) {
-    mir_idlist_push(&cx->owners[cx->tag_scope[arg]], param->value);
+    mir_idlist_push(&cx->owners[next_scope], param->value);
   }
   return fresh;
 }

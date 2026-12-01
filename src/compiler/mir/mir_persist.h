@@ -46,8 +46,9 @@ typedef struct PosMap {
 bool posmap_get(const PosMap *map, uint32_t key, uint64_t *out);
 void posmap_insert(MsArena *arena, PosMap *map, uint32_t key, uint64_t value);
 bool posmap_remove(MsArena *arena, PosMap *map, uint32_t key);
-/* The values in key order: `map->len` of them, in the arena. */
+/* The values in key order: `map->len` of them, in the arena or into a caller-provided buffer. */
 uint64_t *posmap_values(MsArena *arena, const PosMap *map);
+uint32_t posmap_values_into(const PosMap *map, uint64_t *out);
 /* Whether both maps hold the same sequence of values in key order, skipping shared subtrees. */
 bool posmap_same_values(const PosMap *x, const PosMap *y);
 
