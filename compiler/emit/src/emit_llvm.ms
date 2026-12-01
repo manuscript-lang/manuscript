@@ -237,6 +237,7 @@ fn llvm_escape_bytes(text String) String {
 }
 
 fn emit_checked_binop(
+	uses_runtime Bool,
 	op_name String,
 	ty,
 	id,
@@ -253,7 +254,13 @@ fn emit_checked_binop(
 	lines.append(f"  %of{id} = extractvalue \{ {ity}, i1 \} %ov{id}, 1")
 	lines.append(f"  br i1 %of{id}, label %trap{id}, label %ok{id}")
 	lines.append(f"trap{id}:")
-	lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+
+	if uses_runtime {
+		lines.append("  call void @msrt_fault_int_overflow() nomerge")
+	} else {
+		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+	}
+
 	lines.append("  unreachable")
 	lines.append(f"ok{id}:")
 }
@@ -596,7 +603,14 @@ fn emit_list_op(
 		lines.append(f"  %oob{id} = icmp uge i64 %v{b}, %ln{id}")
 		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
 		lines.append(f"trap{id}:")
-		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+
+		if module.uses_runtime {
+			lines.append(f"  call void @msrt_post_index(i64 %v{b}, i64 %ln{id})")
+			lines.append("  call void @msrt_fault_posted() nomerge")
+		} else {
+			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		}
+
 		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		lines.append(f"  %dp{id} = extractvalue %MsList %v{a}, 0")
@@ -614,7 +628,14 @@ fn emit_list_op(
 		lines.append(f"  %oob{id} = icmp uge i64 %v{b}, %ln{id}")
 		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
 		lines.append(f"trap{id}:")
-		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+
+		if module.uses_runtime {
+			lines.append(f"  call void @msrt_post_index(i64 %v{b}, i64 %ln{id})")
+			lines.append("  call void @msrt_fault_posted() nomerge")
+		} else {
+			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		}
+
 		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
@@ -633,7 +654,14 @@ fn emit_list_op(
 		lines.append(f"  %oob{id} = icmp uge i64 %v{idx_v}, %ln{id}")
 		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
 		lines.append(f"trap{id}:")
-		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+
+		if module.uses_runtime {
+			lines.append(f"  call void @msrt_post_index(i64 %v{idx_v}, i64 %ln{id})")
+			lines.append("  call void @msrt_fault_posted() nomerge")
+		} else {
+			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		}
+
 		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
@@ -1305,7 +1333,13 @@ fn emit_inst(
 		lines.append(f"  %of{id} = extractvalue \{ {ity}, i1 \} %ov{id}, 1")
 		lines.append(f"  br i1 %of{id}, label %trap{id}, label %ok{id}")
 		lines.append(f"trap{id}:")
-		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+
+		if module.uses_runtime {
+			lines.append("  call void @msrt_fault_int_overflow() nomerge")
+		} else {
+			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		}
+
 		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		return
@@ -1403,7 +1437,7 @@ fn emit_inst(
 			return
 		}
 
-		emit_checked_binop("add", ty, id, a, b, lines)
+		emit_checked_binop(module.uses_runtime, "add", ty, id, a, b, lines)
 		return
 	}
 
@@ -1413,7 +1447,7 @@ fn emit_inst(
 			return
 		}
 
-		emit_checked_binop("sub", ty, id, a, b, lines)
+		emit_checked_binop(module.uses_runtime, "sub", ty, id, a, b, lines)
 		return
 	}
 
@@ -1423,7 +1457,7 @@ fn emit_inst(
 			return
 		}
 
-		emit_checked_binop("mul", ty, id, a, b, lines)
+		emit_checked_binop(module.uses_runtime, "mul", ty, id, a, b, lines)
 		return
 	}
 
@@ -1439,7 +1473,19 @@ fn emit_inst(
 		lines.append(f"  %dz{id} = icmp eq {ity} %v{b}, 0")
 		lines.append(f"  br i1 %dz{id}, label %trap{id}, label %ok{id}")
 		lines.append(f"trap{id}:")
-		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+
+		if module.uses_runtime {
+			fn_dz := if op == MOP_DIV_CHK {
+				"msrt_post_div_zero"
+			} else {
+				"msrt_post_rem_zero"
+			}
+			lines.append(f"  call void @{fn_dz}()")
+			lines.append("  call void @msrt_fault_posted() nomerge")
+		} else {
+			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		}
+
 		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 
@@ -1660,7 +1706,7 @@ fn emit_inst(
 		fpred := if op == MOP_CMP_EQ {
 			"oeq"
 		} else if op == MOP_CMP_NE {
-			"one"
+			"une"
 		} else if op == MOP_CMP_LT {
 			"olt"
 		} else if op == MOP_CMP_LE {
@@ -1832,7 +1878,303 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 	}
 }
 
+type DebugMeta {
+	enabled Bool
+	next_id UInt32
+	nodes List[String]
+	loc_cache Map[String, UInt32]
+	str_offsets Map[String, UInt32]
+	str_bytes List[String]
+	str_len Int
+	func_entries List[String]
+	line_entries List[String]
+	site_seq Int
+}
+
+fn span_line(module MirModule, file_id, offset UInt32) Int {
+	fi := file_id.to_int()
+	if fi < 0 or fi >= module.source_line_starts.length() { return 1 }
+
+	starts := module.source_line_starts[fi]
+	if starts.is_empty() { return 1 }
+
+	var lo = 0
+	var hi = starts.length() - 1
+
+	while lo < hi {
+		mid := (lo + hi + 1) / 2
+
+		if starts[mid] <= offset {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+
+	return lo + 1
+}
+
+fn display_fn_name(name String) String {
+	if name.starts_with("m") {
+		sep := name.index_of("__")
+		if sep != null {
+			return name.slice(sep + 2, name.length())
+		}
+	}
+
+	return name.clone()
+}
+
+fn base_filename(path String) String {
+	var last = -1
+	bytes := path.view_bytes()
+
+	for i in 0..bytes.length() {
+		b := bytes.get(i)
+		if b == 47 or b == 92 { last = i }
+	}
+
+	if last >= 0 and last + 1 < path.length() {
+		return path.slice(last + 1, path.length())
+	}
+
+	return path.clone()
+}
+
+fn dbg_quote(text String) String => text.replace("\\", "\\\\").replace("\"", "\\\"")
+
+fn var DebugMeta.intern_str(text String) UInt32 {
+	found := self.str_offsets.get(text)
+	if found != null { return found }
+
+	off := self.str_len.to_uint32() or 0
+	self.str_offsets[text.clone()] = off
+	self.str_bytes.append(llvm_escape_bytes(text))
+	self.str_bytes.append("\\00")
+	self.str_len += text.length() + 1
+	return off
+}
+
+fn is_non_intrinsic_call(ln String) Bool {
+	if ln.contains(
+		"@llvm."
+	) { return false }
+	return ln.starts_with("  call ") or ln.contains(" = call ")
+}
+
+fn var DebugMeta.alloc_sp(
+	module MirModule,
+	name String,
+	file_id,
+	offset UInt32,
+) UInt32 {
+	if not self.enabled { return 0 }
+
+	sp_id := self.next_id
+	self.next_id += 1
+
+	fi := file_id.to_int()
+	fmd := if fi >= 0 and fi < module.source_files.length() {
+		5 + fi
+	} else {
+		1
+	}
+	line := span_line(module, file_id, offset)
+	dname := display_fn_name(name)
+	fname := if fi >= 0 and fi < module.source_files.length() {
+		base_filename(module.source_files[fi])
+	} else {
+		""
+	}
+	name_off := self.intern_str(dname)
+	file_off := self.intern_str(fname)
+	(
+		self
+		.func_entries
+		.append(
+			f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 1048576, i32 {name_off}, i32 {file_off}, i32 {line} \}"
+		)
+	)
+	(
+		self
+		.nodes
+		.append(
+			f"!{sp_id} = distinct !DISubprogram(name: \"{dbg_quote(dname)}\", scope: !{fmd}, file: !{fmd}, line: {line}, type: !4, scopeLine: {line}, spFlags: DISPFlagDefinition, unit: !0)"
+		)
+	)
+	return sp_id
+}
+
+fn var DebugMeta.loc_suffix(module MirModule, sp_id, file_id, offset UInt32) String {
+	if not self.enabled or sp_id == 0 { return "" }
+
+	line := span_line(module, file_id, offset)
+	key := f"{sp_id}:{line}"
+	found := self.loc_cache.get(key)
+	if found != null { return f", !dbg !{found}" }
+
+	loc_id := self.next_id
+	self.next_id += 1
+	self.loc_cache[key] = loc_id
+	(
+		self.nodes.append(
+			f"!{loc_id} = !DILocation(line: {line}, column: 1, scope: !{sp_id})"
+		)
+	)
+	return f", !dbg !{loc_id}"
+}
+
+fn emit_func_with_dbg(
+	module MirModule,
+	f MirFunc,
+	f_idx Int,
+	var dbg DebugMeta,
+	var lines List[String],
+) Void {
+	params := (0..f.param_count.to_int()).map(
+		p => if p < f.param_is_var.length() and f.param_is_var[p] {
+			f"ptr %l{p}"
+		} else {
+			f"{llvm_ty(module, f.local_types[p])} %p{p}"
+		}
+	)
+	sp_id := dbg.alloc_sp(module, f.name, f.span.file, f.span.start)
+	sp_sfx := if sp_id != 0 { f" !dbg !{sp_id}" } else { "" }
+	fp_attr := if dbg.enabled {
+		" uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
+	} else {
+		""
+	}
+	lines.append(
+		f"define {llvm_ty(module, f.ret_type)} @ms_fn_{f.name}({params.join(", ")}){fp_attr}{sp_sfx} \{"
+	)
+	lines.append("entry:")
+
+	for l in 0..f.local_types.length() {
+		if l < f.param_is_var.length() and f.param_is_var[l] { continue }
+
+		lines.append(f"  %l{l} = alloca {llvm_ty(module, f.local_types[l])}")
+	}
+
+	for p in 0..f.param_count.to_int() {
+		if p < f.param_is_var.length() and f.param_is_var[p] { continue }
+
+		lines.append(f"  store {llvm_ty(module, f.local_types[p])} %p{p}, ptr %l{p}")
+	}
+
+	lines.append("  br label %bb0")
+
+	for b_idx in 0..f.blocks.length() {
+		blk := f.blocks[b_idx]
+		lines.append(f"bb{b_idx}:")
+
+		for id in blk.insts {
+			before := lines.length()
+			emit_inst(module, f, f_idx, id, lines)
+
+			if sp_id != 0 {
+				sp := f.spans[id.to_int()]
+				line := span_line(module, sp.file, sp.start)
+				fi := sp.file.to_int()
+				file_off := if fi >= 0 and fi < module.source_files.length() {
+					dbg.intern_str(base_filename(module.source_files[fi]))
+				} else {
+					4294967295
+				}
+				sfx := dbg.loc_suffix(module, sp_id, sp.file, sp.start)
+				var has_call = false
+				var trap_lbl = ""
+
+				for k in before..lines.length() {
+					ln := lines[k].clone()
+					if ln == f"trap{id}:" { trap_lbl = f"trap{id}" }
+
+					if ln.starts_with("  call ") or ln.contains(" = call ") {
+						lines[k] = f"{ln}{sfx}"
+						if is_non_intrinsic_call(ln) { has_call = true }
+					}
+				}
+
+				if has_call {
+					if not trap_lbl.is_empty() {
+						(
+							dbg
+							.line_entries
+							.append(
+								f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %{trap_lbl}), i32 {line}, i32 {file_off} \}"
+							)
+						)
+					} else {
+						site := dbg.site_seq
+						dbg.site_seq += 1
+
+						tail := (before..lines.length()).map(k => lines[k].clone())
+						while lines.length() > before {
+							_d := lines.pop()
+						}
+						lines.append(f"  br label %ms_loc_{site}")
+						lines.append(f"ms_loc_{site}:")
+						lines.append_all(tail)
+						(
+							dbg
+							.line_entries
+							.append(
+								f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %ms_loc_{site}), i32 {line}, i32 {file_off} \}"
+							)
+						)
+					}
+				}
+			}
+		}
+
+		t := blk.term.to_int()
+		top := f.ops[t]
+
+		if top == MOP_JMP {
+			lines.append(f"  br label %bb{f.a[t]}")
+		} else if top == MOP_BRIF {
+			ex := f.b[t].to_int()
+			lines.append(
+				f"  br i1 %v{f.a[t]}, label %bb{f.extra[ex]}, label %bb{f.extra[ex + 1]}"
+			)
+		} else if top == MOP_RET {
+			if f.ret_type == MIR_TY_VOID {
+				lines.append("  ret void")
+			} else if f.a[t] == MIR_NONE {
+				lines.append(f"  ret {llvm_ty(module, f.ret_type)} zeroinitializer")
+			} else {
+				rty := llvm_ty(module, f.ret_type)
+				vty := llvm_ty(module, f.tys[f.a[t].to_int()])
+
+				if vty == rty {
+					lines.append(f"  ret {rty} %v{f.a[t]}")
+				} else {
+					lines.append(f"  ret {rty} zeroinitializer")
+				}
+			}
+		} else {
+			lines.append("  unreachable")
+		}
+	}
+
+	lines.append("}")
+	lines.append("")
+}
+
 export fn emit_llvm_ir(module MirModule) String {
+	dbg_on := module.uses_runtime and not module.source_files.is_empty()
+	var dbg = DebugMeta(
+		enabled: dbg_on,
+		next_id: (5 + module.source_files.length()).to_uint32() or 5,
+		nodes: [],
+		loc_cache: Map[String, UInt32](),
+		str_offsets: Map[String, UInt32](),
+		str_bytes: [],
+		str_len: 0,
+		func_entries: [],
+		line_entries: [],
+		site_seq: 0,
+	)
 	var lines = List[String]()
 	lines.append("declare void @exit(i32) noreturn")
 	for w in ["i8", "i16", "i32", "i64"] {
@@ -1867,6 +2209,11 @@ export fn emit_llvm_ir(module MirModule) String {
 	if module.uses_runtime {
 		lines.append("declare ptr @malloc(i64)")
 		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
+		lines.append("declare void @msrt_fault_int_overflow() noreturn")
+		lines.append("declare void @msrt_fault_posted() noreturn")
+		lines.append("declare void @msrt_post_index(i64, i64)")
+		lines.append("declare void @msrt_post_div_zero()")
+		lines.append("declare void @msrt_post_rem_zero()")
 		lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
 		lines.append("declare void @msrt_io_write_stderr(ptr)")
 		lines.append(
@@ -2000,21 +2347,22 @@ export fn emit_llvm_ir(module MirModule) String {
 	var main_ret UInt32 = MIR_TY_VOID
 	var declared = Map[String, Bool]()
 	for rt_sym in [
-		"exit", "malloc", "msrt_start", "msrt_io_write_stdout_end",
-		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_float_to_string",
-		"msrt_string_concat", "msrt_string_eq", "msrt_string_length",
-		"msrt_string_is_empty", "msrt_string_clone", "msrt_string_contains",
-		"msrt_string_starts_with", "msrt_string_ends_with", "msrt_string_slice",
-		"msrt_string_view_bytes", "msrt_string_split", "msrt_string_replace",
-		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
-		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
-		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
-		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
-		"msrt_bytes_view", "ms_list_extend_grow", "msrt_list_join_fast",
-		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_repeat",
-		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
-		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
-		"msrt_map_copy", "msrt_map_keys", "msrt_map_values"
+		"exit", "malloc", "msrt_start", "msrt_fault_int_overflow", "msrt_fault_posted",
+		"msrt_post_index", "msrt_post_div_zero", "msrt_post_rem_zero",
+		"msrt_io_write_stdout_end", "msrt_io_write_stderr", "msrt_int_to_string",
+		"msrt_float_to_string", "msrt_string_concat", "msrt_string_eq",
+		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
+		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
+		"msrt_string_slice", "msrt_string_view_bytes", "msrt_string_split",
+		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
+		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
+		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
+		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
+		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
+		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
+		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
+		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
+		"msrt_map_remove", "msrt_map_copy", "msrt_map_keys", "msrt_map_values"
 	] {
 		declared[rt_sym] = true
 	}
@@ -2101,71 +2449,7 @@ export fn emit_llvm_ir(module MirModule) String {
 			main_ret = f.ret_type
 		}
 
-		params := (0..f.param_count.to_int()).map(
-			p => if p < f.param_is_var.length() and f.param_is_var[p] {
-				f"ptr %l{p}"
-			} else {
-				f"{llvm_ty(module, f.local_types[p])} %p{p}"
-			}
-		)
-		lines.append(
-			f"define {llvm_ty(module, f.ret_type)} @ms_fn_{f.name}({params.join(", ")}) \{"
-		)
-		lines.append("entry:")
-
-		for l in 0..f.local_types.length() {
-			if l < f.param_is_var.length() and f.param_is_var[l] { continue }
-
-			lines.append(f"  %l{l} = alloca {llvm_ty(module, f.local_types[l])}")
-		}
-
-		for p in 0..f.param_count.to_int() {
-			if p < f.param_is_var.length() and f.param_is_var[p] { continue }
-
-			lines.append(
-				f"  store {llvm_ty(module, f.local_types[p])} %p{p}, ptr %l{p}"
-			)
-		}
-
-		lines.append("  br label %bb0")
-
-		for b_idx in 0..f.blocks.length() {
-			blk := f.blocks[b_idx]
-			lines.append(f"bb{b_idx}:")
-			for id in blk.insts {
-				emit_inst(module, f, f_idx, id, lines)
-			}
-
-			t := blk.term.to_int()
-			top := f.ops[t]
-
-			if top == MOP_JMP {
-				lines.append(f"  br label %bb{f.a[t]}")
-			} else if top == MOP_BRIF {
-				ex := f.b[t].to_int()
-				lines.append(
-					f"  br i1 %v{f.a[t]}, label %bb{f.extra[ex]}, label %bb{f.extra[ex + 1]}"
-				)
-			} else if top == MOP_RET {
-				if f.ret_type == MIR_TY_VOID {
-					lines.append("  ret void")
-				} else if f.a[t] == MIR_NONE {
-					lines.append(f"  ret {llvm_ty(module, f.ret_type)} zeroinitializer")
-				} else {
-					rty := llvm_ty(module, f.ret_type)
-					vty := llvm_ty(module, f.tys[f.a[t].to_int()])
-
-					if vty == rty {
-						lines.append(f"  ret {rty} %v{f.a[t]}")
-					} else {
-						lines.append(f"  ret {rty} zeroinitializer")
-					}
-				}
-			}
-		}
-
-		lines.append("}")
-		lines.append("")
+		emit_func_with_dbg(module, f, f_idx, dbg, lines)
 	}
 
 	if has_main {
@@ -2227,9 +2511,11 @@ export fn emit_llvm_ir(module MirModule) String {
 
 			lines.append("}")
 			lines.append("")
+
+			tbl_ptr := if dbg.enabled { "@ms_tables" } else { "null" }
 			lines.append("define i32 @main(i32 %argc, ptr %argv) {")
 			lines.append(
-				"  %code = call i32 @msrt_start(ptr @ms_entry_thunk, ptr null, i32 %argc, ptr %argv)"
+				f"  %code = call i32 @msrt_start(ptr @ms_entry_thunk, ptr {tbl_ptr}, i32 %argc, ptr %argv)"
 			)
 			lines.append("  ret i32 %code")
 			lines.append("}")
@@ -2255,6 +2541,82 @@ export fn emit_llvm_ir(module MirModule) String {
 
 			lines.append("}")
 		}
+	}
+
+	if dbg.enabled {
+		if has_main {
+			(
+				dbg
+				.func_entries
+				.append(
+					"  %MsFuncEntry { ptr @ms_entry_thunk, i32 0, i32 0, i32 0, i32 0 }"
+				)
+			)
+			(
+				dbg.func_entries.append(
+					"  %MsFuncEntry { ptr @main, i32 0, i32 0, i32 0, i32 0 }"
+				)
+			)
+		}
+
+		if dbg.str_len == 0 {
+			_z := dbg.intern_str("")
+		}
+		lines.append("")
+		lines.append("%MsFuncEntry = type { ptr, i32, i32, i32, i32 }")
+		lines.append("%MsLineEntry = type { ptr, i32, i32 }")
+		lines.append(
+			"%MsTables = type { i32, i32, ptr, i64, ptr, i64, ptr, i64, ptr, ptr, i64 }"
+		)
+		lines.append(
+			f"@.ms_tbl_strs = private constant [{dbg.str_len} x i8] c\"{dbg.str_bytes.join("")}\""
+		)
+
+		nf := dbg.func_entries.length()
+		nl := dbg.line_entries.length()
+		var f_ptr = "null"
+
+		if nf > 0 {
+			lines.append(
+				f"@.ms_tbl_funcs = private constant [{nf} x %MsFuncEntry] [\n{dbg.func_entries.join(",\n")}\n]"
+			)
+			f_ptr = "@.ms_tbl_funcs"
+		}
+
+		var l_ptr = "null"
+
+		if nl > 0 {
+			lines.append(
+				f"@.ms_tbl_lines = private constant [{nl} x %MsLineEntry] [\n{dbg.line_entries.join(",\n")}\n]"
+			)
+			l_ptr = "@.ms_tbl_lines"
+		}
+
+		lines.append(
+			f"@.ms_tables_unit = private constant %MsTables \{ i32 2, i32 0, ptr {f_ptr}, i64 {nf}, ptr {l_ptr}, i64 {nl}, ptr @.ms_tbl_strs, i64 {dbg.str_len}, ptr null, ptr null, i64 0 \}"
+		)
+		lines.append(
+			"@ms_tables = private constant { i32, i32, [1 x ptr] } { i32 4, i32 1, [1 x ptr] [ ptr @.ms_tables_unit ] }"
+		)
+		lines.append("")
+		lines.append("!llvm.dbg.cu = !{!0}")
+		lines.append("!llvm.module.flags = !{!2}")
+		lines.append(
+			"!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: \"ms\", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug)"
+		)
+
+		f0 := dbg_quote(module.source_files[0])
+		lines.append(f"!1 = !DIFile(filename: \"{f0}\", directory: \"\")")
+		lines.append("!2 = !{i32 2, !\"Debug Info Version\", i32 3}")
+		lines.append("!3 = !{}")
+		lines.append("!4 = !DISubroutineType(types: !3)")
+
+		for fi in 0..module.source_files.length() {
+			fp := dbg_quote(module.source_files[fi])
+			lines.append(f"!{5 + fi} = !DIFile(filename: \"{fp}\", directory: \"\")")
+		}
+
+		lines.append_all(dbg.nodes.clone())
 	}
 
 	return lines.join("\n")

@@ -512,6 +512,19 @@ fn register_project_funcs(
 
 // Multi-module HIR builder: merges all modules in `graph.topo_order` into one
 // unified HirModule with mangled cross-module symbols and resolved imports.
+fn compute_line_starts(src String) List[UInt32] {
+	var starts = List[UInt32]()
+	starts.append(0)
+
+	bytes := src.view_bytes()
+	for i in 0..bytes.length() {
+		if bytes.get(i) == 10 {
+			starts.append((i + 1).to_uint32() or 0)
+		}
+	}
+	return starts
+}
+
 export fn check_project_hir(graph ProjectGraph) HirModule {
 	var cx = Checker(
 		hir_module_new(),
@@ -527,6 +540,8 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		0,
 	)
 	cx.mod_asts = graph.modules.map(m => m.ast.clone())
+	cx.hir.source_files = graph.modules.map(m => m.path.clone())
+	cx.hir.source_line_starts = graph.modules.map(m => compute_line_starts(m.source))
 
 	var mod_structs = graph.modules.map(m => Map[String, UInt32]())
 	var mod_enums = graph.modules.map(m => Map[String, UInt32]())

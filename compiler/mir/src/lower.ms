@@ -2215,6 +2215,7 @@ fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
 	)
 	mf.is_extern = f.is_extern
 	mf.param_is_var = f.param_is_var.clone()
+	mf.span = f.span.clone()
 	if f.is_extern or f.body == HIR_NONE { return mf }
 
 	entry := mf.new_block()
@@ -2291,5 +2292,7 @@ export fn lower_hir(hir HirModule) MirModule {
 		map_keys: hir.map_keys.clone(),
 		map_vals: hir.map_vals.clone(),
 		promise_inners: hir.promise_inners.clone(),
+		source_files: hir.source_files.clone(),
+		source_line_starts: hir.source_line_starts.clone(),
 	)
 }

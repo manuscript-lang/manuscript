@@ -450,9 +450,14 @@ fn main() Int {
 		if not res.stderr.is_empty() {
 			void stderr().write(res.stderr.decode_utf8() or "").get()
 		}
+		if res.exit_code < 0 or res.exit_code > 125 {
+			exit(res.exit_code.to_uint32() or 1)
+		}
 		return res.exit_code
 	}
 
 	note(f"unknown command `{cmd}`")
 	return 2
 }
+
+extern fn exit(code UInt32) Void
