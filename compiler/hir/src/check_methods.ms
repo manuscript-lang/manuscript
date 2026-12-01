@@ -631,6 +631,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 			or mname == "as_bytes"
 			or mname == "parse_int"
 			or mname == "trim"
+			or mname == "view"
 		) {
 			return true
 		}
@@ -655,7 +656,6 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 			(
 				mname == "replace_first"
 				or mname == "slice"
-				or mname == "view"
 				or mname == "replace"
 			)
 			and argc == 2
