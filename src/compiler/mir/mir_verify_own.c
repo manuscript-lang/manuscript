@@ -8,91 +8,21 @@
  * and empty at `ret`. */
 #include <stdarg.h>
 
+#include "compiler/mir/mir_persist.h"
 #include "compiler/mir/mir_verify_internal.h"
 #include "base/message.h"
 
-/* ---- sets of values: sorted, ascending, no duplicates ---- */
-
-
-/* The index of the first member that is not below `id`. */
-static uint32_t mvs_lower_bound(const MvSet *s, uint32_t id) {
-  uint32_t lo = 0, hi = s->count;
-  while (lo < hi) {
-    uint32_t mid = lo + (hi - lo) / 2;
-    if (s->ids[mid] < id) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  return lo;
-}
-
-static bool mvs_has(const MvSet *s, uint32_t id) {
-  uint32_t at = mvs_lower_bound(s, id);
-  return at < s->count && s->ids[at] == id;
-}
-
-static void mvs_reserve(MsArena *arena, MvSet *s, uint32_t extra) {
-  if (s->count + extra <= s->cap) {
-    return;
-  }
-  uint32_t cap = s->cap == 0 ? 8 : s->cap;
-  while (cap < s->count + extra) {
-    cap *= 2;
-  }
-  uint32_t *grown = MS_ARENA_NEW_ARRAY(arena, uint32_t, cap);
-  if (s->count > 0) {
-    __builtin_memcpy(grown, s->ids, sizeof *grown * s->count);
-  }
-  s->ids = grown;
-  s->cap = cap;
-}
-
-static void mvs_add(MsArena *arena, MvSet *s, uint32_t id) {
-  uint32_t at = mvs_lower_bound(s, id);
-  if (at < s->count && s->ids[at] == id) {
-    return;
-  }
-  mvs_reserve(arena, s, 1);
-  __builtin_memmove(&s->ids[at + 1], &s->ids[at], sizeof *s->ids * (s->count - at));
-  s->ids[at] = id;
-  s->count++;
-}
-
-/* Removes `id`; false when it was not a member. */
-static bool mvs_remove(MvSet *s, uint32_t id) {
-  uint32_t at = mvs_lower_bound(s, id);
-  if (at >= s->count || s->ids[at] != id) {
-    return false;
-  }
-  __builtin_memmove(&s->ids[at], &s->ids[at + 1], sizeof *s->ids * (s->count - at - 1));
-  s->count--;
-  return true;
-}
-
-static MvSet mvs_clone(MsArena *arena, const MvSet *s) {
-  MvSet c = {0};
-  mvs_reserve(arena, &c, s->count);
-  if (s->count > 0) {
-    __builtin_memcpy(c.ids, s->ids, sizeof *c.ids * s->count);
-  }
-  c.count = s->count;
-  return c;
-}
-
-static bool mvs_equal(const MvSet *a, const MvSet *b) {
-  return a->count == b->count && (a->count == 0 || __builtin_memcmp(a->ids, b->ids, sizeof *a->ids * a->count) == 0);
-}
-
 /* `%a, %b, ...` for the values in exactly one of the two sets, ascending. */
-static MsSpan mvs_difference_text(MsArena *arena, const MvSet *a, const MvSet *b) {
+static MsSpan mvs_difference_text(MsArena *out_arena, MsArena *scratch, const OwnerSet *a, const OwnerSet *b) {
+  uint32_t na = 0, nb = 0;
+  const uint32_t *va = owner_to_vec(scratch, a, &na);
+  const uint32_t *vb = owner_to_vec(scratch, b, &nb);
   MsStrBuild text = ms_strbuild_new();
   uint32_t i = 0, j = 0;
-  while (i < a->count || j < b->count) {
-    bool take_a = j >= b->count || (i < a->count && a->ids[i] <= b->ids[j]);
-    uint32_t id = take_a ? a->ids[i] : b->ids[j];
-    bool both = i < a->count && j < b->count && a->ids[i] == b->ids[j];
+  while (i < na || j < nb) {
+    bool take_a = j >= nb || (i < na && va[i] <= vb[j]);
+    uint32_t id = take_a ? va[i] : vb[j];
+    bool both = i < na && j < nb && va[i] == vb[j];
     i += (take_a || both) ? 1 : 0;
     j += (!take_a || both) ? 1 : 0;
     if (both) {
@@ -100,8 +30,7 @@ static MsSpan mvs_difference_text(MsArena *arena, const MvSet *a, const MvSet *b
     }
     ms_strbuild_printf(&text, ms_strbuild_length(&text) == 0 ? "%%%u" : ", %%%u", id);
   }
-  MsSpan result = ms_message_take_builder(arena, &text);
-  return result;
+  return ms_message_take_builder(out_arena, &text);
 }
 
 /* ---- closures that borrow their maker's frame must not outlive it ---- */
@@ -237,9 +166,8 @@ typedef struct MvOwn {
   uint64_t *dropped;      /* the block being walked: the same set, reused across blocks */
   uint32_t words;         /* 64-bit words in one bit set over the function's reference-counted values */
   uint32_t *bit;          /* per value: its bit in those sets, or MV_NO_BIT for a value that holds nothing to own */
-  MvSet *entry_state;     /* per block: the live set on its first incoming edge */
+  OwnerSet *entry_state;  /* per block: the live set on its first incoming edge */
   bool *has_entry;
-  bool *back_target;      /* some edge into the block comes from a later block: its entry state is read again */
   MirValue *scratch_values; /* room for the largest operand list */
 } MvOwn;
 
@@ -294,12 +222,11 @@ static void mv_own_init(Mv *v, MvOwn *o) {
   o->words = owners / 64 + 1;
   o->dropped_in = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t *, f->blocks.len + 1);
   o->dropped = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t, o->words);
-  o->entry_state = MS_ARENA_NEW_ARRAY(&v->scratch, MvSet, f->blocks.len + 1);
+  o->entry_state = MS_ARENA_NEW_ARRAY(&v->scratch, OwnerSet, f->blocks.len + 1);
   __builtin_memset(o->dropped_in, 0, sizeof *o->dropped_in * (f->blocks.len + 1));
   __builtin_memset(o->dropped, 0, sizeof *o->dropped * o->words);
   __builtin_memset(o->entry_state, 0, sizeof *o->entry_state * (f->blocks.len + 1));
   o->has_entry = mv_flags(v, (uint32_t)f->blocks.len);
-  o->back_target = mv_flags(v, (uint32_t)f->blocks.len);
   o->scratch_values = mv_values_none(v, mv_max_operands(f));
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     const MirBlockData *blk = &f->blocks.ptr[b];
@@ -417,7 +344,7 @@ static const char *mv_made_by(const Mv *v, MirValue value) {
 
 /* The operands of `in` against the live set: uses of consumed values, borrows passed to a moving
  * position and values consumed twice. */
-static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, MvSet *live) {
+static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, OwnerSet *live) {
   Mv *v = o->v;
   const MirMode *modes = mv_modes(v, in);
   MirValue *consumed = o->scratch_values;
@@ -427,7 +354,7 @@ static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, MvSet *l
     if (!mv_rc(v, a)) {
       continue;
     }
-    if (o->owned_def[a] && !mvs_has(live, a)) {
+    if (o->owned_def[a] && !owner_has(live, a)) {
       mv_err(v, bi, "%s: %%%u used after it was consumed", mv_op_name(in), a);
     } else if (modes[k] != MM_MOVE) {
       continue;
@@ -449,11 +376,11 @@ static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, MvSet *l
     }
   }
   for (uint32_t k = 0; k < nconsumed; k++) {
-    (void)mvs_remove(live, consumed[k]);
+    (void)owner_remove(&v->scratch, live, consumed[k]);
   }
 }
 
-static void mv_own_inst(MvOwn *o, MirBlock bi, const MirInst *in, MvSet *live, uint64_t *dropped) {
+static void mv_own_inst(MvOwn *o, MirBlock bi, const MirInst *in, OwnerSet *live, uint64_t *dropped) {
   Mv *v = o->v;
   mv_report_dead_borrow(v, bi, in, dropped, o);
   if ((in->op == MOP_Drop || in->op == MOP_DropIf) && in->nargs > 0 && o->watched[in->args[0]] &&
@@ -464,11 +391,11 @@ static void mv_own_inst(MvOwn *o, MirBlock bi, const MirInst *in, MvSet *live, u
   mv_track_result(o, in);
   mv_check_operands(o, bi, in, live);
   if (in->res != MIR_NONE && o->owned_def[in->res]) {
-    mvs_add(&v->scratch, live, in->res);
+    owner_insert(&v->scratch, live, in->res);
   }
 }
 
-static void mv_own_ret(MvOwn *o, MirBlock bi, const MirTerm *t, MvSet *live) {
+static void mv_own_ret(MvOwn *o, MirBlock bi, const MirTerm *t, OwnerSet *live) {
   Mv *v = o->v;
   MirValue x = t->value;
   if (x != MIR_NONE && mv_rc(v, x)) {
@@ -480,22 +407,21 @@ static void mv_own_ret(MvOwn *o, MirBlock bi, const MirTerm *t, MvSet *live) {
       if (!o->vacuous[x]) {
         mv_err(v, bi, "ret: %%%u is borrowed; return an owned value (retain it first)", x);
       }
-    } else if (!mvs_remove(live, x)) {
+    } else if (!owner_remove(&v->scratch, live, x)) {
       mv_err(v, bi, "ret: %%%u used after it was consumed", x);
     }
   }
-  if (live->count > 0) {
-    mv_err(v, bi, "ret: owned value %%%u (made by %s) is never released", live->ids[0], mv_made_by(v, live->ids[0]));
+  if (!owner_is_empty(live)) {
+    const uint32_t leaked = owner_first(live);
+    mv_err(v, bi, "ret: owned value %%%u (made by %s) is never released", leaked, mv_made_by(v, leaked));
   }
 }
 
 /* The live set a successor starts with, after the edge's arguments are passed. */
-static MvSet mv_edge_live(MvOwn *o, MirBlock bi, const MirTarget *t, const MvSet *live, bool last) {
+static OwnerSet mv_edge_live(MvOwn *o, MirBlock bi, const MirTarget *t, const OwnerSet *live) {
   Mv *v = o->v;
   const MirBlockData *dest = &v->cx.f->blocks.ptr[t->block];
-  /* The last edge out of a block takes the block's set as it is when it passes no values: the block
-   * is finished with it, and copying it for every block made a long function quadratic. */
-  MvSet after = last && t->nargs == 0 ? *live : mvs_clone(&v->scratch, live);
+  OwnerSet after = *live;
   MirValue *seen = o->scratch_values;
   uint32_t nseen = 0;
   for (uint32_t k = 0; k < t->nargs; k++) {
@@ -503,7 +429,7 @@ static MvSet mv_edge_live(MvOwn *o, MirBlock bi, const MirTarget *t, const MvSet
     if (!mv_rc(v, a)) {
       continue;
     }
-    if (o->owned_def[a] && !mvs_has(live, a)) {
+    if (o->owned_def[a] && !owner_has(live, a)) {
       mv_err(v, bi, "branch: %%%u used after it was consumed", a);
     } else if (dest->params.ptr[k].mode != MM_MOVE) {
       continue;
@@ -516,27 +442,27 @@ static MvSet mv_edge_live(MvOwn *o, MirBlock bi, const MirTarget *t, const MvSet
       mv_err(v, bi, "branch to b%u: %%%u passed to two owning parameters", t->block, a);
     } else {
       seen[nseen++] = a;
-      (void)mvs_remove(&after, a);
+      (void)owner_remove(&v->scratch, &after, a);
     }
   }
   return after;
 }
 
 /* Merges the live set `after` arriving over an edge into the successor's entry state. */
-static void mv_merge_entry(MvOwn *o, MirBlock bi, MirBlock dest, MvSet after) {
+static void mv_merge_entry(MvOwn *o, MirBlock bi, MirBlock dest, OwnerSet after) {
   Mv *v = o->v;
   if (!o->has_entry[dest]) {
     o->has_entry[dest] = true;
     o->entry_state[dest] = after;
     return;
   }
-  if (!mvs_equal(&o->entry_state[dest], &after)) {
-    MsSpan diff = mvs_difference_text(&v->errs->arena, &o->entry_state[dest], &after);
+  if (!owner_equal(&o->entry_state[dest], &after)) {
+    MsSpan diff = mvs_difference_text(&v->errs->arena, &v->scratch, &o->entry_state[dest], &after);
     mv_err(v, bi, "branch to b%u: owned values differ between incoming edges (%S)", dest, diff);
   }
 }
 
-static void mv_own_edges(MvOwn *o, MirBlock bi, const MirTerm *term, const MvSet *live,
+static void mv_own_edges(MvOwn *o, MirBlock bi, const MirTerm *term, const OwnerSet *live,
             const uint64_t *dropped) {
   Mv *v = o->v;
   uint32_t n = mir_term_ntargets(term);
@@ -555,23 +481,21 @@ static void mv_own_edges(MvOwn *o, MirBlock bi, const MirTerm *term, const MvSet
   for (uint32_t k = 0; k < n; k++) {
     const MirTarget *t = mir_term_target_const(term, k);
     mvd_merge_into(o, t->block, dropped);
-    mv_merge_entry(o, bi, t->block, mv_edge_live(o, bi, t, live, k + 1 == n));
+    mv_merge_entry(o, bi, t->block, mv_edge_live(o, bi, t, live));
   }
 }
 
 /* The blocks reachable from the entry in order; `live` starts as the entry state of the block. */
-static bool mv_own_block_start(MvOwn *o, MirBlock bi, MvSet *live) {
+static bool mv_own_block_start(MvOwn *o, MirBlock bi, OwnerSet *live) {
   const MirBlockData *blk = &o->v->cx.f->blocks.ptr[bi];
   if (o->has_entry[bi]) {
-    /* Every forward edge into the block has been merged by now, so only a later (back) edge
-     * reads its entry state again; otherwise the block works on it in place. */
-    *live = o->back_target[bi] ? mvs_clone(&o->v->scratch, &o->entry_state[bi]) : o->entry_state[bi];
+    *live = o->entry_state[bi];
   } else if (bi != 0) {
     return false;
   }
   for (uint32_t i = 0; i < blk->params.len; i++) {
     if (o->owned_def[blk->params.ptr[i].value]) {
-      mvs_add(&o->v->scratch, live, blk->params.ptr[i].value);
+      owner_insert(&o->v->scratch, live, blk->params.ptr[i].value);
     }
   }
   return true;
@@ -579,7 +503,7 @@ static bool mv_own_block_start(MvOwn *o, MirBlock bi, MvSet *live) {
 
 static void mv_own_block(MvOwn *o, MirBlock bi) {
   const MirBlockData *blk = &o->v->cx.f->blocks.ptr[bi];
-  MvSet live = {0};
+  OwnerSet live = {0};
   if (!mv_own_block_start(o, bi, &live)) {
     return;
   }
@@ -601,19 +525,6 @@ static void mv_own_block(MvOwn *o, MirBlock bi) {
 void mv_check_ownership(Mv *v, const MirBlock *rpo, uint32_t count) {
   MvOwn o;
   mv_own_init(v, &o);
-  uint32_t *rank = MS_ARENA_NEW_ARRAY(&v->scratch, uint32_t, v->cx.f->blocks.len + 1);
-  for (uint32_t i = 0; i < count; i++) {
-    rank[rpo[i]] = i;
-  }
-  for (uint32_t i = 0; i < count; i++) {
-    const MirTerm *term = &v->cx.f->blocks.ptr[rpo[i]].term;
-    for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
-      const MirBlock to = mir_term_target_const(term, k)->block;
-      if (rank[to] <= i) {
-        o.back_target[to] = true;
-      }
-    }
-  }
   for (uint32_t i = 0; i < count; i++) {
     mv_own_block(&o, rpo[i]);
   }
