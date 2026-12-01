@@ -32,7 +32,7 @@ Hello, guest!
 
 A parameter or field of type `T?` with no default is `null` when omitted, so `= null` is never written; a plain `T` passed for it wraps without `some`.
 
-`T?` is an invariant enum. `null` takes its type from the expected type, so the type is written on the binding; a bare `x := 1` is an `Int`, not an `Int?`.
+`T?` is a nullable type holding a `T` or `null`, with no second layer: `T??` is the same type as `T?`. `null` takes its type from the expected type, so the type is written on the binding; a bare `x := 1` is an `Int`, not an `Int?`.
 
 <!-- manuscript-example: {"mode":"error","contains":"cannot infer the type of null","given":[]} -->
 ```manuscript
@@ -43,7 +43,7 @@ unknown := null
 wrapped String? := "Ada"
 ```
 
-There is no implicit unwrapping or flattening: `Int??` differs from `Int?`. `Result[T, E]` likewise needs both arguments determined, possibly from the expected type. See [compatibility and expected types](compatibility.md).
+`T??` collapses to `T?`, whether written directly or produced by instantiating a generic type with a nullable `T` (so `List[Int?].first()` returns `Int?`, not `Int??`). `Result[T, E]` needs both arguments determined, possibly from the expected type. See [compatibility and expected types](compatibility.md).
 
 ## Passing optional arguments
 
@@ -60,7 +60,7 @@ fn main() Void {
 ```
 
 - Applies to functions, methods, function values, constructor fields, and enum payloads.
-- Wraps exactly one layer: an `Int?` fits `Int??`, a bare `Int` does not.
+- Because `T??` collapses to `T?`, both `T` and `T?` fit wherever a nullable type is expected.
 - The expression evaluates once, in argument order. Zero, `false`, and empty values stay present.
 - Generic inference matches either the whole optional or its payload: `fn present[T](value T?) T?` infers `T = Int` from `present(4)`. The payload type also gives context to an empty list or incomplete constructor.
 - The same wrapping applies wherever a `T?` is expected: an annotated binding, an assignment, a return, a field or payload, a default, or a collection element (`id Int? := 3`). A user-defined `Optional` gets no wrapping.
