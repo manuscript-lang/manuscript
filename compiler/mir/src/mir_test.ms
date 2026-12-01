@@ -30,3 +30,25 @@ test "lowers HIR to verified MIR and prints canonical text" {
 	expect_true(text.contains("add.chk"))?
 	expect_true(text.contains("call @add"))?
 }
+
+test "lowers for-range, break, continue, value if, and extern fn" {
+	src := """
+		extern fn labs(x Int) Int
+
+		fn main() Int {
+			var acc = 0
+			for i in 0..10 {
+				if i == 3 { continue }
+				if i == 8 { break }
+				acc += if i % 2 == 0 { i * 10 } else { i }
+			}
+			return labs(-acc)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	mir := lower_hir(hir)
+	expect_equal(verify_mir(mir).length(), 0)?
+	expect_true(mir.funcs[0].is_extern)?
+}

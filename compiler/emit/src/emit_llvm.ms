@@ -210,13 +210,12 @@ fn emit_inst(
 		}
 
 		joined := arg_strs.join(", ")
+		sym := if callee.is_extern { callee.name.clone() } else { f"ms_fn_{callee.name}" }
 
 		if ty == MIR_TY_VOID {
-			lines.append(f"  call void @ms_fn_{callee.name}({joined})")
+			lines.append(f"  call void @{sym}({joined})")
 		} else {
-			lines.append(
-				f"  %v{id} = call {llvm_ty(ty)} @ms_fn_{callee.name}({joined})"
-			)
+			lines.append(f"  %v{id} = call {llvm_ty(ty)} @{sym}({joined})")
 		}
 
 		return
@@ -279,6 +278,12 @@ export fn emit_llvm_ir(module MirModule) String {
 
 	for f_idx in 0..module.funcs.length() {
 		f := module.funcs[f_idx]
+
+		if f.is_extern {
+			ptys := (0..f.param_count.to_int()).map(p => llvm_ty(f.local_types[p]))
+			lines.append(f"declare {llvm_ty(f.ret_type)} @{f.name}({ptys.join(", ")})")
+			continue
+		}
 
 		if f.name == "main" {
 			has_main = true

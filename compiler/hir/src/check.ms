@@ -7,6 +7,7 @@ import (
 	HK_AND,
 	HK_BLOCK,
 	HK_BOOL_LIT,
+	HK_BREAK,
 	HK_CALL,
 	HK_CMP_EQ,
 	HK_CMP_GE,
@@ -14,8 +15,10 @@ import (
 	HK_CMP_LE,
 	HK_CMP_LT,
 	HK_CMP_NE,
+	HK_CONTINUE,
 	HK_DIV_CHECKED,
 	HK_EXPR_STMT,
+	HK_FOR_RANGE,
 	HK_IF,
 	HK_INT_LIT,
 	HK_LOCAL_DEF,
@@ -57,13 +60,17 @@ import (
 	BOP_MUL,
 	BOP_NE,
 	BOP_OR,
+	BOP_RANGE,
 	BOP_SUB,
 	NK_ASSIGN,
 	NK_BINARY,
 	NK_BOOL_LIT,
+	NK_BREAK,
 	NK_CALL,
+	NK_CONTINUE,
 	NK_EXPR_STMT,
 	NK_FN_DECL,
+	NK_FOR,
 	NK_IDENT,
 	NK_IF,
 	NK_INT_LIT,
@@ -86,6 +93,7 @@ type Checker {
 	local_mut List[Bool]
 	current_ret UInt32
 	current_purity UInt8
+	loop_depth Int
 }
 
 fn var Checker.report(move span Span, message String) Void {
@@ -197,6 +205,20 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 		return self.hir.add_node(HK_LOCAL_SET, TY_VOID, id, rhs, span)
 	}
 
+	if tag == NK_BREAK {
+		if self.loop_depth == 0 {
+			self.report(span.clone(), "`break` outside loop")
+		}
+		return self.hir.add_node(HK_BREAK, TY_VOID, 0, 0, span)
+	}
+
+	if tag == NK_CONTINUE {
+		if self.loop_depth == 0 {
+			self.report(span.clone(), "`continue` outside loop")
+		}
+		return self.hir.add_node(HK_CONTINUE, TY_VOID, 0, 0, span)
+	}
+
 	if tag == NK_WHILE {
 		cond := self.check_expr(ast, ast.lhs(node))
 		cty := self.hir.ty(cond)
@@ -206,9 +228,40 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 				f"while condition must be Bool, found {type_display(cty)}",
 			)
 		}
+		self.loop_depth += 1
 
 		body := self.check_block(ast, ast.rhs(node))
+		self.loop_depth -= 1
 		return self.hir.add_node(HK_WHILE, TY_VOID, cond, body, span)
+	}
+
+	if tag == NK_FOR {
+		ex := ast.rhs(node).to_int()
+		iter_ast := ast.extra[ex]
+		body_ast := ast.extra[ex + 1]
+
+		if ast.tag(iter_ast) == NK_BINARY and ast.lhs(iter_ast) == BOP_RANGE {
+			rex := ast.rhs(iter_ast).to_int()
+			start_h := self.check_expr(ast, ast.extra[rex])
+			end_h := self.check_expr(ast, ast.extra[rex + 1])
+			vname := if ast.lhs(node) != 0 {
+				ast.strings.get(ast.lhs(node)).clone()
+			} else {
+				"_"
+			}
+			vid := self.declare_local(vname, TY_INT, false)
+			self.loop_depth += 1
+
+			body_h := self.check_block(ast, body_ast)
+			self.loop_depth -= 1
+
+			fex := self.hir.push_extra(start_h)
+			_e1 := self.hir.push_extra(end_h)
+			_e2 := self.hir.push_extra(body_h)
+			return self.hir.add_node(HK_FOR_RANGE, TY_VOID, vid, fex, span)
+		}
+
+		return HIR_NONE
 	}
 
 	if tag == NK_EXPR_STMT {
@@ -309,10 +362,37 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 
 		hir_ex := self.hir.push_extra(then_hir)
 		_e := self.hir.push_extra(else_hir)
-		return self.hir.add_node(HK_IF, TY_VOID, cond, hir_ex, span)
+		res_ty := infer_if_ty(self.hir, then_hir, else_hir)
+		return self.hir.add_node(HK_IF, res_ty, cond, hir_ex, span)
 	}
 
 	return HIR_NONE
+}
+
+fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
+	if else_h == HIR_NONE { return TY_VOID }
+
+	tty := branch_value_ty(hir, then_h)
+	ety := branch_value_ty(hir, else_h)
+	if tty != TY_VOID and tty == ety { return tty }
+
+	return TY_VOID
+}
+
+fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
+	if node == HIR_NONE { return TY_VOID }
+	if hir.tag(node) == HK_IF {
+		return hir.ty(node)
+	}
+	if hir.tag(node) != HK_BLOCK { return hir.ty(node) }
+
+	cnt := hir.rhs(node).to_int()
+	if cnt == 0 { return TY_VOID }
+
+	last := hir.extra[hir.lhs(node).to_int() + cnt - 1]
+	if hir.tag(last) == HK_EXPR_STMT { return hir.ty(hir.lhs(last)) }
+
+	return TY_VOID
 }
 
 fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
@@ -470,6 +550,7 @@ export fn check_ast(ast Ast) HirModule {
 		[],
 		TY_VOID,
 		PURITY_TOTAL,
+		0,
 	)
 	cx.hir.diags.append_all(ast.diags.clone())
 
@@ -483,6 +564,7 @@ export fn check_ast(ast Ast) HirModule {
 		ex := ast.rhs(decl).to_int()
 		ret_name := ast.strings.get(ast.extra[ex]).clone()
 		flags := ast.extra[ex + 1]
+		is_ext := flags >= 2
 		pcount := ast.extra[ex + 2].to_int()
 		var pnames = List[String]()
 		var ptypes = List[UInt32]()
@@ -512,8 +594,9 @@ export fn check_ast(ast Ast) HirModule {
 			HirFunc(
 				id: id,
 				name: name,
-				exported: flags != 0,
-				purity: PURITY_TOTAL,
+				exported: (flags % 2) == 1,
+				is_extern: is_ext,
+				purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
 				param_names: pnames,
 				param_types: ptypes,
 				ret_type: ret_ty,
@@ -533,7 +616,12 @@ export fn check_ast(ast Ast) HirModule {
 		cx.local_types.clear()
 		cx.local_mut.clear()
 		cx.current_ret = cx.hir.funcs[i].ret_type
-		cx.current_purity = PURITY_TOTAL
+		cx.current_purity = if cx.hir.funcs[i].is_extern {
+			PURITY_EFFECTFUL
+		} else {
+			PURITY_TOTAL
+		}
+		cx.loop_depth = 0
 
 		pcount := cx.hir.funcs[i].param_names.length()
 
@@ -543,8 +631,11 @@ export fn check_ast(ast Ast) HirModule {
 			_id := cx.declare_local(pname, ptype, false)
 		}
 
-		body_hir := cx.check_block(ast, body_nodes[i])
-		cx.hir.funcs[i].body = body_hir
+		if not cx.hir.funcs[i].is_extern {
+			body_hir := cx.check_block(ast, body_nodes[i])
+			cx.hir.funcs[i].body = body_hir
+		}
+
 		cx.hir.funcs[i].purity = cx.current_purity
 		cx.hir.funcs[i].local_names = cx.local_names.clone()
 		cx.hir.funcs[i].local_types = cx.local_types.clone()
