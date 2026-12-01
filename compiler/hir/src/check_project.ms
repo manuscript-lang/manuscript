@@ -1,6 +1,6 @@
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
-	Checker, populate_enum_cases from "./check.ms",
+	Checker, MethodDeclRef, populate_enum_cases from "./check.ms",
 	eval_const_int,
 	is_extern_flag,
 	is_recv_var_flag,
@@ -108,6 +108,9 @@ fn register_project_structs(
 						is_iface: tag == NK_INTERFACE_DECL,
 					)
 				)
+				cx.struct_decl_nodes.append(decl)
+				cx.struct_mod_ids.append(mi)
+				cx.struct_method_decls.append([])
 				if tag == NK_INTERFACE_DECL { cx.iface_types[TY_STRUCT_BASE + sid] = true }
 			} else if tag == NK_ENUM_DECL {
 				ename := ast.strings.get(ast.lhs(decl)).clone()
@@ -119,11 +122,44 @@ fn register_project_structs(
 		}
 	}
 
+	cx.mod_struct_scopes = []
+	cx.mod_enum_scopes = []
+
+	for mi in 0..graph.modules.length() {
+		cx.mod_struct_scopes.append(load_import_structs(graph, mi, mod_structs))
+		cx.mod_enum_scopes.append(load_import_structs(graph, mi, mod_enums))
+	}
+
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
-		cx.struct_index = load_import_structs(graph, mi, mod_structs)
-		cx.enum_index = load_import_structs(graph, mi, mod_enums)
+		si := cx.mod_struct_scopes[mi]
+
+		for decl in mod.ast.decls {
+			if mod.ast.tag(
+				decl
+			) != NK_FN_DECL { continue }
+
+			ex := mod.ast.rhs(decl).to_int()
+			pcount := mod.ast.extra[ex + 2].to_int()
+			recv_idx := ex + 3 + pcount * 2 + 1
+			if recv_idx >= mod.ast.extra.length() or mod.ast.extra[recv_idx] == 0 {
+				continue
+			}
+
+			rname := mod.ast.strings.get(mod.ast.extra[recv_idx]).clone()
+			rsid := si.get(rname)
+			if rsid != null {
+				cx.struct_method_decls[rsid.to_int()].append(MethodDeclRef(mi, decl))
+			}
+		}
+	}
+
+	for mid_u in graph.topo_order {
+		mi := mid_u.to_int()
+		mod := graph.modules[mi]
+		cx.struct_index = cx.mod_struct_scopes[mi].clone()
+		cx.enum_index = cx.mod_enum_scopes[mi].clone()
 
 		for decl in mod.ast.decls {
 			tag := mod.ast.tag(decl)
@@ -162,8 +198,9 @@ fn register_project_structs(
 				}
 				ftypes.append(ft)
 				fdefs.append(
-					if fd_node != AST_NONE and not mod.path.contains(
-						"/stdlib/"
+					if fd_node != AST_NONE and (
+						not mod.path.contains("/stdlib/")
+						or is_simple_default(mod.ast, fd_node)
 					) {
 						cx.coerce_expr(
 							cx.check_expr(mod.ast, fd_node),
@@ -253,15 +290,12 @@ fn register_project_funcs(
 	mod_structs,
 	mod_enums List[Map[String, UInt32]],
 	var mod_fns List[Map[String, UInt32]],
-	var method_fns Map[String, UInt32],
-	var body_nodes List[UInt32],
-	var body_mod_ids List[Int],
 ) Void {
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
-		cx.struct_index = load_import_structs(graph, mi, mod_structs)
-		cx.enum_index = load_import_structs(graph, mi, mod_enums)
+		cx.struct_index = cx.mod_struct_scopes[mi].clone()
+		cx.enum_index = cx.mod_enum_scopes[mi].clone()
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(decl) == NK_INTERFACE_DECL {
@@ -316,10 +350,12 @@ fn register_project_funcs(
 					}
 					mmangled := f"m{mi}__{iname}__{mname}"
 					mid_fn := cx.hir.funcs.length().to_uint32() or 0
-					method_fns[mmangled.clone()] = mid_fn
+					cx.method_fns[mmangled.clone()] = mid_fn
 					cx.hir.structs[struct_idx(rty)].iface_methods.append(mid_fn)
-					body_nodes.append(AST_NONE)
-					body_mod_ids.append(mi)
+					cx.body_nodes.append(AST_NONE)
+					cx.body_mod_ids.append(mi)
+					cx.fn_decl_nodes.append(mdecl)
+					cx.fn_substs.append(Map[String, UInt32]())
 					cx.hir.funcs.append(
 						HirFunc(
 							id: mid_fn,
@@ -441,13 +477,15 @@ fn register_project_funcs(
 			id := cx.hir.funcs.length().to_uint32() or 0
 
 			if recv_id != 0 {
-				method_fns[mangled.clone()] = id
+				cx.method_fns[mangled.clone()] = id
 			} else {
 				mod_fns[mi][raw_name] = id
 			}
 
-			body_nodes.append(body_node)
-			body_mod_ids.append(mi)
+			cx.body_nodes.append(body_node)
+			cx.body_mod_ids.append(mi)
+			cx.fn_decl_nodes.append(decl)
+			cx.fn_substs.append(Map[String, UInt32]())
 			cx.hir.funcs.append(
 				HirFunc(
 					id: id,
@@ -487,14 +525,13 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		PURITY_TOTAL,
 		0,
 	)
+	cx.mod_asts = graph.modules.map(m => m.ast.clone())
+
 	var mod_structs = graph.modules.map(m => Map[String, UInt32]())
 	var mod_enums = graph.modules.map(m => Map[String, UInt32]())
 	var mod_fns = graph.modules.map(m => Map[String, UInt32]())
 	var mod_consts = graph.modules.map(m => Map[String, Int]())
 	var mod_const_types = graph.modules.map(m => Map[String, UInt32]())
-	var method_fns = Map[String, UInt32]()
-	var body_nodes = List[UInt32]()
-	var body_mod_ids = List[Int]()
 	register_project_structs(
 		cx,
 		graph,
@@ -503,21 +540,12 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		mod_consts,
 		mod_const_types,
 	)
-	register_project_funcs(
-		cx,
-		graph,
-		mod_structs,
-		mod_enums,
-		mod_fns,
-		method_fns,
-		body_nodes,
-		body_mod_ids,
-	)
+	register_project_funcs(cx, graph, mod_structs, mod_enums, mod_fns)
 
 	var checked = cx.hir.funcs.map(_f => false)
 
 	for i in 0..cx.hir.funcs.length() {
-		mod_path := graph.modules[body_mod_ids[i]].path
+		mod_path := graph.modules[cx.body_mod_ids[i]].path
 		if not mod_path.contains("/stdlib/") {
 			cx.pending_funcs.append(i.to_uint32() or 0)
 		}
@@ -528,18 +556,22 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 	while head < cx.pending_funcs.length() {
 		i := cx.pending_funcs[head].to_int()
 		head += 1
+		while checked.length() < cx.hir.funcs.length() {
+			checked.append(false)
+		}
 		if checked[i] { continue }
 
 		checked[i] = true
 
-		mi := body_mod_ids[i]
+		mi := cx.body_mod_ids[i]
 		mod := graph.modules[mi]
-		cx.fn_index = method_fns.clone()
+		cx.fn_index = cx.method_fns.clone()
 		for e in mod_fns[mi].entries() { cx.fn_index[e.key.clone()] = e.value }
 		cx.struct_index = mod_structs[mi].clone()
 		cx.enum_index = mod_enums[mi].clone()
 		cx.consts = mod_consts[mi].clone()
 		cx.const_types = mod_const_types[mi].clone()
+		cx.type_subst = cx.fn_substs[i].clone()
 
 		for imp in mod.ast.imports() {
 			dep := mod.spec_to_dep.get(imp.path)
@@ -591,8 +623,9 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		}
 
 		if not cx.hir.funcs[i].is_extern {
-			cx.hir.funcs[i].body = cx.check_block(mod.ast, body_nodes[i])
+			cx.hir.funcs[i].body = cx.check_block(mod.ast, cx.body_nodes[i])
 		}
+		cx.type_subst = Map[String, UInt32]()
 		cx.hir.funcs[i].purity = cx.current_purity
 		cx.hir.funcs[i].local_names = cx.local_names.clone()
 		cx.hir.funcs[i].local_types = cx.local_types.clone()

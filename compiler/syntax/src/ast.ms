@@ -84,6 +84,10 @@ export type Ast {
 	strings StringTable
 	decls List[UInt32]
 	diags List[Diagnostic]
+	tparam_decls List[UInt32] = []
+	tparam_starts List[UInt32] = []
+	tparam_counts List[UInt32] = []
+	tparam_names List[UInt32] = []
 }
 
 export fn ast_new() Ast {
@@ -95,6 +99,33 @@ export fn ast_new() Ast {
 	ast.b.append(0)
 	ast.spans.append(span_none())
 	return ast
+}
+
+fn var Ast.add_type_params(decl UInt32, names List[UInt32]) Void {
+	if names.is_empty() { return }
+
+	start := self.tparam_names.length().to_uint32() or 0
+	self.tparam_decls.append(decl)
+	self.tparam_starts.append(start)
+	self.tparam_counts.append(names.length().to_uint32() or 0)
+	self.tparam_names.extend(names)
+}
+
+fn Ast.type_params(decl UInt32) List[String] {
+	var out = List[String]()
+
+	for i in 0..self.tparam_decls.length() {
+		if self.tparam_decls[i] != decl { continue }
+
+		start := self.tparam_starts[i].to_int()
+		cnt := self.tparam_counts[i].to_int()
+		for j in 0..cnt {
+			out.append(self.strings.get(self.tparam_names[start + j]).clone())
+		}
+		return out
+	}
+
+	return out
 }
 
 fn var Ast.add_node(tag UInt8, a, b UInt32, move span Span) UInt32 {

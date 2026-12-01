@@ -217,6 +217,7 @@ import (
 	NK_IDENT,
 	NK_IF,
 	NK_INDEX,
+	NK_INTERFACE_DECL,
 	NK_INT_LIT,
 	NK_LAMBDA,
 	NK_LET,
@@ -241,6 +242,11 @@ import (
 	Diagnostic, Span from "@syntax/span.ms",
 )
 
+export type MethodDeclRef {
+	mod_id Int
+	decl UInt32
+}
+
 export type Checker {
 	hir HirModule
 	fn_index Map[String, UInt32]
@@ -258,6 +264,20 @@ export type Checker {
 	pending_funcs List[UInt32] = []
 	const_types Map[String, UInt32] = Map[String, UInt32]()
 	iface_types Map[UInt32, Bool] = Map[UInt32, Bool]()
+	type_subst Map[String, UInt32] = Map[String, UInt32]()
+	mod_asts List[Ast] = []
+	mod_struct_scopes List[Map[String, UInt32]] = []
+	mod_enum_scopes List[Map[String, UInt32]] = []
+	struct_decl_nodes List[UInt32] = []
+	struct_mod_ids List[Int] = []
+	struct_method_decls List[List[MethodDeclRef]] = []
+	method_fns Map[String, UInt32] = Map[String, UInt32]()
+	body_nodes List[UInt32] = []
+	body_mod_ids List[Int] = []
+	fn_decl_nodes List[UInt32] = []
+	fn_substs List[Map[String, UInt32]] = []
+	mono_structs Map[String, UInt32] = Map[String, UInt32]()
+	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
 }
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
@@ -306,6 +326,9 @@ fn var Checker.intern_promise_ty(inner UInt32) UInt32 {
 fn Checker.promise_inner(pty UInt32) UInt32 => self.hir.promise_inners[promise_idx(pty)]
 
 fn Checker.resolve_type(name String) UInt32 {
+	sub := self.type_subst.get(name)
+	if sub != null { return sub }
+
 	p := resolve_primitive_type(name)
 	if p != TY_ERROR { return p }
 
@@ -316,6 +339,331 @@ fn Checker.resolve_type(name String) UInt32 {
 	if e != null { return TY_ENUM_BASE + e }
 
 	return TY_ERROR
+}
+
+fn targs_key(targs List[UInt32]) String => targs.map(t => f"{t.to_int()}").join("_")
+
+fn var Checker.instantiate_struct(base_sid UInt32, targs List[UInt32]) UInt32 {
+	bi := base_sid.to_int()
+	if bi >= self.struct_decl_nodes.length() { return TY_STRUCT_BASE + base_sid }
+
+	decl := self.struct_decl_nodes[bi]
+	mi := self.struct_mod_ids[bi]
+	if decl == AST_NONE or mi >= self.mod_asts.length() {
+		return (TY_STRUCT_BASE + base_sid)
+	}
+
+	ast := self.mod_asts[mi].clone()
+	tparams := ast.type_params(decl)
+	if tparams.is_empty() or targs.is_empty() { return TY_STRUCT_BASE + base_sid }
+
+	tkey := targs_key(targs)
+	cache_key := f"{bi}__{tkey}"
+	cached := self.mono_structs.get(cache_key)
+	if cached != null { return TY_STRUCT_BASE + cached }
+
+	base_st := self.hir.structs[bi].clone()
+	mono_sid := self.hir.structs.length().to_uint32() or 0
+	mono_name := f"{base_st.name}__M{tkey}"
+	self.mono_structs[cache_key] = mono_sid
+	self.hir.structs.append(
+		HirStruct(
+			mono_sid,
+			mono_name.clone(),
+			[],
+			[],
+			is_iface: base_st.is_iface,
+		)
+	)
+	self.struct_decl_nodes.append(AST_NONE)
+	self.struct_mod_ids.append(mi)
+	self.struct_method_decls.append([])
+	if base_st.is_iface { self.iface_types[TY_STRUCT_BASE + mono_sid] = true }
+
+	var new_subst = Map[String, UInt32]()
+	var k = 0
+
+	while k < tparams.length() and k < targs.length() {
+		new_subst[tparams[k].clone()] = targs[k]
+		k += 1
+	}
+
+	saved_subst := self.type_subst
+	saved_si := self.struct_index
+	saved_ei := self.enum_index
+	self.type_subst = new_subst.clone()
+	if mi < self.mod_struct_scopes.length() {
+		self.struct_index = self.mod_struct_scopes[mi].clone()
+	}
+	if mi < self.mod_enum_scopes.length() {
+		self.enum_index = self.mod_enum_scopes[mi].clone()
+	}
+
+	if base_st.is_iface and ast.tag(decl) == NK_INTERFACE_DECL {
+		iex := ast.rhs(decl).to_int()
+		mc := ast.extra[iex + 1].to_int()
+		rty := TY_STRUCT_BASE + mono_sid
+
+		for m_i in 0..mc {
+			mdecl := ast.extra[iex + 2 + m_i]
+			if ast.tag(mdecl) != NK_FN_DECL { continue }
+
+			mname := ast.strings.get(ast.lhs(mdecl)).clone()
+			mex := ast.rhs(mdecl).to_int()
+			mret_name := ast.strings.get(ast.extra[mex]).clone()
+			mpcount := ast.extra[mex + 2].to_int()
+			var mpnames = ["self"]
+			var mptypes = [rty]
+			var mpvars = [false]
+			var mpdefs = [HIR_NONE]
+
+			for pi in 0..mpcount {
+				pn := ast.strings.get(ast.extra[mex + 3 + pi * 2]).clone()
+				pt_name := ast.strings.get(ast.extra[mex + 4 + pi * 2]).clone()
+				pt_node := read_fn_param_type_node(ast, mex, mpcount, pi)
+				pt := if pt_node != AST_NONE {
+					self.resolve_type_node(ast, pt_node)
+				} else {
+					self.resolve_type(pt_name)
+				}
+				mpnames.append(pn)
+				mptypes.append(pt)
+				mpvars.append(read_fn_param_var(ast, mex, mpcount, pi))
+				mpdefs.append(HIR_NONE)
+			}
+
+			mret_node := read_fn_ret_node(ast, mex, mpcount)
+			mret_ty := if mret_node != AST_NONE {
+				self.resolve_type_node(ast, mret_node)
+			} else {
+				self.resolve_type(mret_name)
+			}
+			mmangled := f"{mono_name}__{mname}"
+			mid_fn := self.hir.funcs.length().to_uint32() or 0
+			self.method_fns[mmangled.clone()] = mid_fn
+			self.fn_index[mmangled.clone()] = mid_fn
+			self.hir.structs[mono_sid.to_int()].iface_methods.append(mid_fn)
+			self.body_nodes.append(AST_NONE)
+			self.body_mod_ids.append(mi)
+			self.fn_decl_nodes.append(mdecl)
+			self.fn_substs.append(Map[String, UInt32]())
+			self.hir.funcs.append(
+				HirFunc(
+					id: mid_fn,
+					name: mmangled,
+					exported: true,
+					is_extern: true,
+					purity: PURITY_EFFECTFUL,
+					param_names: mpnames,
+					param_types: mptypes,
+					ret_type: mret_ty,
+					local_names: [],
+					local_types: [],
+					local_mut: [],
+					body: HIR_NONE,
+					span: ast.span(mdecl).clone(),
+					param_is_var: mpvars,
+					param_defaults: mpdefs,
+				)
+			)
+		}
+	} else if ast.tag(decl) == NK_TYPE_DECL {
+		ex := ast.rhs(decl).to_int()
+		fc := ast.extra[ex + 1].to_int()
+		var fnames = List[String]()
+		var ftypes = List[UInt32]()
+		var fdefs = List[UInt32]()
+
+		for fi in 0..fc {
+			fnames.append(ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone())
+
+			ft_node := ast.extra[ex + 2 + fi * 3 + 1]
+			ft := if ft_node != AST_NONE {
+				self.resolve_type_node(ast, ft_node)
+			} else {
+				TY_INT
+			}
+			ftypes.append(ft)
+			fdefs.append(HIR_NONE)
+		}
+
+		self.hir.structs[mono_sid.to_int()].field_names = fnames
+		self.hir.structs[mono_sid.to_int()].field_types = ftypes
+		self.hir.structs[mono_sid.to_int()].field_defaults = fdefs
+
+		mrefs := self.struct_method_decls[bi].clone()
+		rty := TY_STRUCT_BASE + mono_sid
+
+		for mref in mrefs {
+			mast := self.mod_asts[mref.mod_id].clone()
+			mdecl := mref.decl
+			raw_mname := mast.strings.get(mast.lhs(mdecl)).clone()
+			mex := mast.rhs(mdecl).to_int()
+			mret_name := mast.strings.get(mast.extra[mex]).clone()
+			mflags := mast.extra[mex + 1]
+			mpcount := mast.extra[mex + 2].to_int()
+			mbody := mast.extra[mex + 3 + mpcount * 2]
+			is_ext := is_extern_flag(mflags)
+			var mpnames = ["self"]
+			var mptypes = [rty]
+			var mpvars = [is_recv_var_flag(mflags)]
+			var mpdefs = [HIR_NONE]
+
+			for pi in 0..mpcount {
+				pn := mast.strings.get(mast.extra[mex + 3 + pi * 2]).clone()
+				pt_name := mast.strings.get(mast.extra[mex + 4 + pi * 2]).clone()
+				pt_node := read_fn_param_type_node(mast, mex, mpcount, pi)
+				pt := if pt_node != AST_NONE {
+					self.resolve_type_node(mast, pt_node)
+				} else {
+					self.resolve_type(pt_name)
+				}
+				mpnames.append(pn)
+				mptypes.append(pt)
+				mpvars.append(read_fn_param_var(mast, mex, mpcount, pi))
+				mpdefs.append(HIR_NONE)
+			}
+
+			mret_node := read_fn_ret_node(mast, mex, mpcount)
+			mret_ty := if mret_node != AST_NONE {
+				self.resolve_type_node(mast, mret_node)
+			} else {
+				self.resolve_type(mret_name)
+			}
+			mmangled := f"{mono_name}__{raw_mname}"
+			mid_fn := self.hir.funcs.length().to_uint32() or 0
+			self.method_fns[mmangled.clone()] = mid_fn
+			self.fn_index[mmangled.clone()] = mid_fn
+			self.body_nodes.append(mbody)
+			self.body_mod_ids.append(mref.mod_id)
+			self.fn_decl_nodes.append(mdecl)
+			self.fn_substs.append(new_subst.clone())
+			self.hir.funcs.append(
+				HirFunc(
+					id: mid_fn,
+					name: mmangled,
+					exported: (mflags % 2) == 1,
+					is_extern: is_ext,
+					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
+					param_names: mpnames,
+					param_types: mptypes,
+					ret_type: mret_ty,
+					local_names: [],
+					local_types: [],
+					local_mut: [],
+					body: HIR_NONE,
+					span: mast.span(mdecl).clone(),
+					param_is_var: mpvars,
+					param_defaults: mpdefs,
+				)
+			)
+		}
+	}
+
+	self.type_subst = saved_subst
+	self.struct_index = saved_si
+	self.enum_index = saved_ei
+	return TY_STRUCT_BASE + mono_sid
+}
+
+fn var Checker.instantiate_func(base_fid UInt32, targs List[UInt32]) UInt32 {
+	fi := base_fid.to_int()
+	if fi >= self.fn_decl_nodes.length() { return base_fid }
+
+	decl := self.fn_decl_nodes[fi]
+	mi := self.body_mod_ids[fi]
+	if decl == AST_NONE or mi >= self.mod_asts.length() { return base_fid }
+
+	ast := self.mod_asts[mi].clone()
+	tparams := ast.type_params(decl)
+	if tparams.is_empty() or targs.is_empty() { return base_fid }
+
+	tkey := targs_key(targs)
+	cache_key := f"{fi}__{tkey}"
+	cached := self.mono_funcs.get(cache_key)
+	if cached != null { return cached }
+
+	var new_subst = Map[String, UInt32]()
+	var k = 0
+
+	while k < tparams.length() and k < targs.length() {
+		new_subst[tparams[k].clone()] = targs[k]
+		k += 1
+	}
+
+	saved_subst := self.type_subst
+	saved_si := self.struct_index
+	saved_ei := self.enum_index
+	self.type_subst = new_subst.clone()
+	if mi < self.mod_struct_scopes.length() {
+		self.struct_index = self.mod_struct_scopes[mi].clone()
+	}
+	if mi < self.mod_enum_scopes.length() {
+		self.enum_index = self.mod_enum_scopes[mi].clone()
+	}
+
+	ex := ast.rhs(decl).to_int()
+	ret_name := ast.strings.get(ast.extra[ex]).clone()
+	flags := ast.extra[ex + 1]
+	pcount := ast.extra[ex + 2].to_int()
+	body := ast.extra[ex + 3 + pcount * 2]
+	is_ext := is_extern_flag(flags)
+	var pnames = List[String]()
+	var ptypes = List[UInt32]()
+	var pvars = List[Bool]()
+	var pdefs = List[UInt32]()
+
+	for pi in 0..pcount {
+		pn := ast.strings.get(ast.extra[ex + 3 + pi * 2]).clone()
+		pt_name := ast.strings.get(ast.extra[ex + 4 + pi * 2]).clone()
+		pt_node := read_fn_param_type_node(ast, ex, pcount, pi)
+		pt := if pt_node != AST_NONE {
+			self.resolve_type_node(ast, pt_node)
+		} else {
+			self.resolve_type(pt_name)
+		}
+		pnames.append(pn)
+		ptypes.append(pt)
+		pvars.append(read_fn_param_var(ast, ex, pcount, pi))
+		pdefs.append(HIR_NONE)
+	}
+
+	ret_node := read_fn_ret_node(ast, ex, pcount)
+	ret_ty := if ret_node != AST_NONE {
+		self.resolve_type_node(ast, ret_node)
+	} else {
+		self.resolve_type(ret_name)
+	}
+	base_name := self.hir.funcs[fi].name.clone()
+	mono_fid := self.hir.funcs.length().to_uint32() or 0
+	self.mono_funcs[cache_key] = mono_fid
+	self.body_nodes.append(body)
+	self.body_mod_ids.append(mi)
+	self.fn_decl_nodes.append(decl)
+	self.fn_substs.append(new_subst)
+	self.hir.funcs.append(
+		HirFunc(
+			id: mono_fid,
+			name: f"{base_name}__M{tkey}",
+			exported: (flags % 2) == 1,
+			is_extern: is_ext,
+			purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
+			param_names: pnames,
+			param_types: ptypes,
+			ret_type: ret_ty,
+			local_names: [],
+			local_types: [],
+			local_mut: [],
+			body: HIR_NONE,
+			span: ast.span(decl).clone(),
+			param_is_var: pvars,
+			param_defaults: pdefs,
+		)
+	)
+	self.type_subst = saved_subst
+	self.struct_index = saved_si
+	self.enum_index = saved_ei
+	return mono_fid
 }
 
 fn var Checker.resolve_type_node(ast Ast, ty_node UInt32) UInt32 {
@@ -368,6 +716,23 @@ fn var Checker.resolve_type_node(ast Ast, ty_node UInt32) UInt32 {
 				self.intern_map_ty(kt, vt)
 			} else {
 				TY_ERROR
+			}
+		}
+
+		if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
+			tc := ast.extra[ex + 1].to_int()
+			var targs = List[UInt32]()
+			var all_ok = true
+
+			for k in 0..tc {
+				at := self.resolve_type_node(ast, ast.extra[ex + 2 + k])
+				if at == TY_ERROR { all_ok = false }
+				targs.append(at)
+			}
+
+			s_id := self.struct_index.get(name)
+			if all_ok and s_id != null {
+				return self.instantiate_struct(s_id, targs)
 			}
 		}
 
@@ -1035,6 +1400,82 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 					mty := self.intern_map_ty(kt, vt)
 					return self.hir.add_node(HK_MAP_NEW, mty, 0, 0, span)
 				}
+			}
+
+			tc := ast.extra[tex].to_int()
+			var targs = List[UInt32]()
+			var all_ok = true
+
+			for k in 0..tc {
+				at := self.resolve_type_node(ast, ast.extra[tex + 1 + k])
+				if at == TY_ERROR { all_ok = false }
+				targs.append(at)
+			}
+
+			ex := ast.rhs(node).to_int()
+			s_id := self.struct_index.get(tname)
+
+			if s_id != null {
+				mono_ty := if all_ok {
+					self.instantiate_struct(s_id, targs)
+				} else {
+					TY_STRUCT_BASE + s_id
+				}
+				mono_sid := struct_idx(mono_ty).to_uint32() or 0
+				st := self.hir.structs[mono_sid.to_int()].clone()
+				args := self.resolve_call_args(
+					ast,
+					ex,
+					st.field_names,
+					st.field_types,
+					[],
+					st.field_defaults,
+					0,
+					tname,
+					span.clone(),
+				)
+				hir_ex := self.hir.push_extra(args.length().to_uint32() or 0)
+				for a in args { _p := self.hir.push_extra(a) }
+				return self.hir.add_node(
+					HK_STRUCT_INIT,
+					mono_ty,
+					mono_sid,
+					hir_ex,
+					span,
+				)
+			}
+
+			f_id := self.fn_index.get(tname)
+
+			if f_id != null {
+				mono_fid := if all_ok {
+					self.instantiate_func(f_id, targs)
+				} else {
+					f_id
+				}
+				self.pending_funcs.append(mono_fid)
+
+				fn_info := self.hir.funcs[mono_fid.to_int()].clone()
+				args := self.resolve_call_args(
+					ast,
+					ex,
+					fn_info.param_names,
+					fn_info.param_types,
+					fn_info.param_is_var,
+					fn_info.param_defaults,
+					0,
+					tname,
+					span.clone(),
+				)
+				hir_ex := self.hir.push_extra(args.length().to_uint32() or 0)
+				for a in args { _p := self.hir.push_extra(a) }
+				return self.hir.add_node(
+					HK_CALL,
+					fn_info.ret_type,
+					mono_fid,
+					hir_ex,
+					span,
+				)
 			}
 		}
 
@@ -2925,11 +3366,23 @@ export fn check_ast(ast Ast) HirModule {
 			continue
 		}
 
-		if tag == NK_TYPE_DECL {
+		if tag == NK_TYPE_DECL or tag == NK_INTERFACE_DECL {
 			sname := ast.strings.get(ast.lhs(decl)).clone()
 			sid := cx.hir.structs.length().to_uint32() or 0
 			cx.struct_index[sname.clone()] = sid
-			cx.hir.structs.append(HirStruct(sid, sname, [], []))
+			cx.hir.structs.append(
+				HirStruct(
+					sid,
+					sname,
+					[],
+					[],
+					is_iface: tag == NK_INTERFACE_DECL,
+				)
+			)
+			cx.struct_decl_nodes.append(decl)
+			cx.struct_mod_ids.append(0)
+			cx.struct_method_decls.append([])
+			if tag == NK_INTERFACE_DECL { cx.iface_types[TY_STRUCT_BASE + sid] = true }
 			continue
 		}
 
@@ -2938,6 +3391,25 @@ export fn check_ast(ast Ast) HirModule {
 			eid := cx.hir.enums.length().to_uint32() or 0
 			cx.enum_index[ename.clone()] = eid
 			cx.hir.enums.append(HirEnum(eid, ename, [], [], [], []))
+		}
+	}
+
+	cx.mod_asts = [ast.clone()]
+	cx.mod_struct_scopes = [cx.struct_index.clone()]
+	cx.mod_enum_scopes = [cx.enum_index.clone()]
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_FN_DECL { continue }
+
+		ex := ast.rhs(decl).to_int()
+		pcount := ast.extra[ex + 2].to_int()
+		recv_idx := ex + 3 + pcount * 2 + 1
+		if recv_idx >= ast.extra.length() or ast.extra[recv_idx] == 0 { continue }
+
+		rname := ast.strings.get(ast.extra[recv_idx]).clone()
+		rsid := cx.struct_index.get(rname)
+		if rsid != null {
+			cx.struct_method_decls[rsid.to_int()].append(MethodDeclRef(0, decl))
 		}
 	}
 
@@ -2993,11 +3465,85 @@ export fn check_ast(ast Ast) HirModule {
 	}
 
 	// Pass 1: declare all function and method signatures.
-	var body_nodes = List[UInt32]()
-
 	for decl in ast.decls {
-		if ast.tag(decl) != NK_FN_DECL { continue }
+		if ast.tag(decl) == NK_INTERFACE_DECL {
+			iname := ast.strings.get(ast.lhs(decl)).clone()
+			iex := ast.rhs(decl).to_int()
+			mc := ast.extra[iex + 1].to_int()
+			rty := cx.resolve_type(iname)
 
+			for m_i in 0..mc {
+				mdecl := ast.extra[iex + 2 + m_i]
+				if ast.tag(mdecl) != NK_FN_DECL { continue }
+
+				mname := ast.strings.get(ast.lhs(mdecl)).clone()
+				mex := ast.rhs(mdecl).to_int()
+				mret_name := ast.strings.get(ast.extra[mex]).clone()
+				mpcount := ast.extra[mex + 2].to_int()
+				var mpnames = ["self"]
+				var mptypes = [rty]
+				var mpvars = [false]
+				var mpdefs = [HIR_NONE]
+
+				for pi in 0..mpcount {
+					pn := ast.strings.get(ast.extra[mex + 3 + pi * 2]).clone()
+					pt_name := ast.strings.get(ast.extra[mex + 4 + pi * 2]).clone()
+					pt_node := read_fn_param_type_node(ast, mex, mpcount, pi)
+					pt := if pt_node != AST_NONE {
+						cx.resolve_type_node(ast, pt_node)
+					} else {
+						cx.resolve_type(pt_name)
+					}
+					mpnames.append(pn)
+					mptypes.append(pt)
+					mpvars.append(read_fn_param_var(ast, mex, mpcount, pi))
+					mpdefs.append(HIR_NONE)
+				}
+
+				mret_node := read_fn_ret_node(ast, mex, mpcount)
+				mret_ty := if mret_node != AST_NONE {
+					cx.resolve_type_node(ast, mret_node)
+				} else {
+					cx.resolve_type(mret_name)
+				}
+				mmangled := f"{iname}__{mname}"
+				mid_fn := cx.hir.funcs.length().to_uint32() or 0
+				cx.fn_index[mmangled.clone()] = mid_fn
+				cx.method_fns[mmangled.clone()] = mid_fn
+				cx.hir.structs[struct_idx(rty)].iface_methods.append(mid_fn)
+				cx.body_nodes.append(AST_NONE)
+				cx.body_mod_ids.append(0)
+				cx.fn_decl_nodes.append(mdecl)
+				cx.fn_substs.append(Map[String, UInt32]())
+				cx.hir.funcs.append(
+					HirFunc(
+						id: mid_fn,
+						name: mmangled,
+						exported: true,
+						is_extern: true,
+						purity: PURITY_EFFECTFUL,
+						param_names: mpnames,
+						param_types: mptypes,
+						ret_type: mret_ty,
+						local_names: [],
+						local_types: [],
+						local_mut: [],
+						body: HIR_NONE,
+						span: ast.span(mdecl).clone(),
+						param_is_var: mpvars,
+						param_defaults: mpdefs,
+					)
+				)
+			}
+
+			continue
+		}
+
+		if ast.tag(
+			decl
+		) != NK_FN_DECL { continue }
+
+		is_generic := not ast.type_params(decl).is_empty()
 		raw_name := ast.strings.get(ast.lhs(decl)).clone()
 		ex := ast.rhs(decl).to_int()
 		ret_name := ast.strings.get(ast.extra[ex]).clone()
@@ -3032,7 +3578,7 @@ export fn check_ast(ast Ast) HirModule {
 			} else {
 				cx.resolve_type(pt_name)
 			}
-			if pt == TY_ERROR {
+			if pt == TY_ERROR and not is_generic {
 				cx.report(ast.span(decl).clone(), f"unknown type `{pt_name}`")
 			}
 			pnames.append(pn)
@@ -3055,10 +3601,13 @@ export fn check_ast(ast Ast) HirModule {
 		} else {
 			cx.resolve_type(ret_name)
 		}
-		if ret_ty == TY_ERROR {
+		if ret_ty == TY_ERROR and not is_generic {
 			cx.report(ast.span(decl).clone(), f"unknown return type `{ret_name}`")
 		}
-		body_nodes.append(body_node)
+		cx.body_nodes.append(body_node)
+		cx.body_mod_ids.append(0)
+		cx.fn_decl_nodes.append(decl)
+		cx.fn_substs.append(Map[String, UInt32]())
 
 		id := cx.hir.funcs.length().to_uint32() or 0
 		cx.fn_index[name.clone()] = id
@@ -3084,12 +3633,26 @@ export fn check_ast(ast Ast) HirModule {
 	}
 
 	// Pass 2: type-check each function body and populate ModuleSummary.
-	for i in 0..cx.hir.funcs.length() {
+	var i = 0
+
+	while i < cx.hir.funcs.length() {
+		decl_i := cx.fn_decl_nodes[i]
+
+		if (
+			decl_i != AST_NONE
+			and not ast.type_params(decl_i).is_empty()
+			and cx.fn_substs[i].is_empty()
+		) {
+			i += 1
+			continue
+		}
+
 		cx.locals.clear()
 		cx.narrowed.clear()
 		cx.local_names.clear()
 		cx.local_types.clear()
 		cx.local_mut.clear()
+		cx.type_subst = cx.fn_substs[i].clone()
 		cx.current_ret = cx.hir.funcs[i].ret_type
 		cx.current_purity = if cx.hir.funcs[i].is_extern {
 			PURITY_EFFECTFUL
@@ -3111,10 +3674,11 @@ export fn check_ast(ast Ast) HirModule {
 		}
 
 		if not cx.hir.funcs[i].is_extern {
-			body_hir := cx.check_block(ast, body_nodes[i])
+			body_hir := cx.check_block(ast, cx.body_nodes[i])
 			cx.hir.funcs[i].body = body_hir
 		}
 
+		cx.type_subst = Map[String, UInt32]()
 		cx.hir.funcs[i].purity = cx.current_purity
 		cx.hir.funcs[i].local_names = cx.local_names.clone()
 		cx.hir.funcs[i].local_types = cx.local_types.clone()
@@ -3129,6 +3693,7 @@ export fn check_ast(ast Ast) HirModule {
 				)
 			)
 		}
+		i += 1
 	}
 
 	return cx.hir
