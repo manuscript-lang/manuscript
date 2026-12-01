@@ -21,6 +21,7 @@ export TY_NULL UInt32 := 16
 export TY_ANY UInt32 := 17
 export TY_STRUCT_BASE UInt32 := 100
 export TY_ENUM_BASE UInt32 := 10000
+export TY_LIST_BASE UInt32 := 15000
 export TY_NULLABLE_BASE UInt32 := 20000
 export TY_RESULT_BASE UInt32 := 40000
 
@@ -28,9 +29,13 @@ export fn is_struct_ty(ty UInt32) Bool => ty >= TY_STRUCT_BASE and ty < TY_ENUM_
 
 export fn struct_idx(ty UInt32) Int => (ty - TY_STRUCT_BASE).to_int()
 
-export fn is_enum_ty(ty UInt32) Bool => ty >= TY_ENUM_BASE and ty < TY_NULLABLE_BASE
+export fn is_enum_ty(ty UInt32) Bool => ty >= TY_ENUM_BASE and ty < TY_LIST_BASE
 
 export fn enum_idx(ty UInt32) Int => (ty - TY_ENUM_BASE).to_int()
+
+export fn is_list_ty(ty UInt32) Bool => ty >= TY_LIST_BASE and ty < TY_NULLABLE_BASE
+
+export fn list_idx(ty UInt32) Int => (ty - TY_LIST_BASE).to_int()
 
 export fn is_nullable_ty(
 	ty UInt32

@@ -116,3 +116,18 @@ test "emits %enum.<name> and { i1, T, %MsString } Result IR" {
 	expect_true(ir.contains("define { i1, i64, %MsString } @ms_fn_make_ok"))?
 	expect_true(ir.contains("insertvalue { i1, i64, %MsString }"))?
 }
+
+test "emits %MsList and ms_list_extend_grow for List[Int] append" {
+	var f = mir_func_new("push_one", false, 0, [15000], MIR_TY_VOID)
+	bb := f.new_block()
+	c0 := f.add_int(42)
+	v0 := f.emit(bb, MOP_ICONST, MIR_TY_INT, c0, 0, span_none())
+	_a := f.emit(bb, 55, MIR_TY_VOID, 0, v0, span_none())
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(funcs: [f], uses_runtime: true, list_elems: [MIR_TY_INT])
+	)
+	expect_true(ir.contains("%MsList = type { ptr, i64, i64 }"))?
+	expect_true(ir.contains("@ms_list_extend_grow"))?
+}

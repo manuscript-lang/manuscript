@@ -22,10 +22,20 @@ import (
 	HK_EXPR_STMT,
 	HK_FIELD_GET,
 	HK_FIELD_SET,
+	HK_FOR_LIST,
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_INT_LIT,
+	HK_INT_TO_STR,
 	HK_IS_NOT_NULL,
+	HK_LIST_APPEND,
+	HK_LIST_CLEAR,
+	HK_LIST_GET,
+	HK_LIST_LEN,
+	HK_LIST_LIT,
+	HK_LIST_NEW,
+	HK_LIST_POP,
+	HK_LIST_SET,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -45,7 +55,16 @@ import (
 	HK_RES_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
+	HK_STR_CLONE,
+	HK_STR_CONCAT,
+	HK_STR_CONTAINS,
+	HK_STR_ENDS_WITH,
+	HK_STR_EQ,
+	HK_STR_IS_EMPTY,
+	HK_STR_LEN,
 	HK_STR_LIT,
+	HK_STR_SLICE,
+	HK_STR_STARTS_WITH,
 	HK_SUB_CHECKED,
 	HK_TRY,
 	HK_WHILE,
@@ -64,12 +83,14 @@ import (
 	PURITY_PARTIAL,
 	PURITY_TOTAL,
 	hir_module_new from "./hir.ms",
+	TY_ANY,
 	TY_BOOL,
 	TY_ENUM_BASE,
 	TY_ERROR,
 	TY_ERROR_VAL,
 	TY_INT,
 	TY_INT32,
+	TY_LIST_BASE,
 	TY_NULL,
 	TY_STRING,
 	TY_STRUCT_BASE,
@@ -79,9 +100,11 @@ import (
 	enum_idx,
 	is_enum_ty,
 	is_int_type,
+	is_list_ty,
 	is_nullable_ty,
 	is_result_ty,
 	is_struct_ty,
+	list_idx,
 	make_nullable_ty,
 	make_result_ty,
 	nullable_inner,
@@ -118,10 +141,13 @@ import (
 	NK_EXPR_STMT,
 	NK_FN_DECL,
 	NK_FOR,
+	NK_FSTR_LIT,
 	NK_IDENT,
 	NK_IF,
+	NK_INDEX,
 	NK_INT_LIT,
 	NK_LET,
+	NK_LIST_LIT,
 	NK_MATCH,
 	NK_MEMBER,
 	NK_NAMED_ARG,
@@ -130,13 +156,16 @@ import (
 	NK_STR_LIT,
 	NK_TRY,
 	NK_TYPED_BIND,
+	NK_TYPE_APPLY,
 	NK_TYPE_DECL,
 	NK_TYPE_REF,
 	NK_UNARY,
 	NK_VAR,
+	NK_VOID_STMT,
 	NK_WHILE,
 	UOP_NEG from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
+	parse_expr_source from "@syntax/parser.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
 
@@ -156,6 +185,20 @@ type Checker {
 	enum_index Map[String, UInt32] = Map[String, UInt32]()
 }
 
+fn var Checker.intern_list_ty(elem UInt32) UInt32 {
+	for i in 0..self.hir.list_elems.length() {
+		if self.hir.list_elems[i] == elem {
+			return TY_LIST_BASE + (i.to_uint32() or 0)
+		}
+	}
+
+	idx := self.hir.list_elems.length().to_uint32() or 0
+	self.hir.list_elems.append(elem)
+	return TY_LIST_BASE + idx
+}
+
+fn Checker.list_elem(lty UInt32) UInt32 => self.hir.list_elems[list_idx(lty)]
+
 fn Checker.resolve_type(name String) UInt32 {
 	p := resolve_primitive_type(name)
 	if p != TY_ERROR { return p }
@@ -169,7 +212,7 @@ fn Checker.resolve_type(name String) UInt32 {
 	return TY_ERROR
 }
 
-fn Checker.resolve_type_node(ast Ast, ty_node UInt32) UInt32 {
+fn var Checker.resolve_type_node(ast Ast, ty_node UInt32) UInt32 {
 	if ty_node == AST_NONE { return TY_ERROR }
 	if ast.tag(ty_node) != NK_TYPE_REF { return TY_ERROR }
 
@@ -187,7 +230,18 @@ fn Checker.resolve_type_node(ast Ast, ty_node UInt32) UInt32 {
 	}
 
 	if name_id != 0 {
-		return self.resolve_type(ast.strings.get(name_id).clone())
+		name := ast.strings.get(name_id).clone()
+
+		if name == "List" and ex + 2 < ast.extra.length() and ast.extra[ex + 1] == 1 {
+			elem := self.resolve_type_node(ast, ast.extra[ex + 2])
+			return if elem != TY_ERROR {
+				self.intern_list_ty(elem)
+			} else {
+				TY_ERROR
+			}
+		}
+
+		return self.resolve_type(name)
 	}
 
 	return TY_ERROR
@@ -198,6 +252,9 @@ fn var Checker.coerce_expr(node, expected UInt32, move span Span) UInt32 {
 
 	ety := self.hir.ty(node)
 	if ety == expected or ety == TY_ERROR { return node }
+	if is_list_ty(expected) and self.hir.tag(node) == HK_LIST_NEW and ety == TY_ANY {
+		return self.hir.add_node(HK_LIST_NEW, expected, 0, 0, span)
+	}
 
 	if is_result_ty(expected) {
 		if self.hir.tag(node) == HK_RES_ERR {
@@ -464,6 +521,31 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 			}
 		}
 
+		if ast.tag(target) == NK_INDEX and ast.tag(ast.lhs(target)) == NK_IDENT {
+			vname := ast.strings.get(ast.lhs(ast.lhs(target))).clone()
+			lid := self.locals.get(vname)
+
+			if lid != null {
+				if not self.local_mut[lid.to_int()] {
+					self.report(
+						span.clone(),
+						f"cannot index-assign immutable binding `{vname}`; declare it with `var`",
+					)
+				}
+
+				lty := self.local_types[lid.to_int()]
+
+				if is_list_ty(lty) {
+					idx_h := self.check_expr(ast, ast.rhs(target))
+					ety := self.list_elem(lty)
+					rhs := self.coerce_expr(raw_rhs, ety, span.clone())
+					ex := self.hir.push_extra(idx_h)
+					_r := self.hir.push_extra(rhs)
+					return self.hir.add_node(HK_LIST_SET, TY_VOID, lid, ex, span)
+				}
+			}
+		}
+
 		return HIR_NONE
 	}
 
@@ -501,16 +583,16 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 		ex := ast.rhs(node).to_int()
 		iter_ast := ast.extra[ex]
 		body_ast := ast.extra[ex + 1]
+		vname := if ast.lhs(node) != 0 {
+			ast.strings.get(ast.lhs(node)).clone()
+		} else {
+			"_"
+		}
 
 		if ast.tag(iter_ast) == NK_BINARY and ast.lhs(iter_ast) == BOP_RANGE {
 			rex := ast.rhs(iter_ast).to_int()
 			start_h := self.check_expr(ast, ast.extra[rex])
 			end_h := self.check_expr(ast, ast.extra[rex + 1])
-			vname := if ast.lhs(node) != 0 {
-				ast.strings.get(ast.lhs(node)).clone()
-			} else {
-				"_"
-			}
 			vid := self.declare_local(vname, TY_INT, false)
 			self.loop_depth += 1
 
@@ -523,10 +605,26 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 			return self.hir.add_node(HK_FOR_RANGE, TY_VOID, vid, fex, span)
 		}
 
+		iter_h := self.check_expr(ast, iter_ast)
+		ity := self.hir.ty(iter_h)
+
+		if is_list_ty(ity) {
+			ety := self.list_elem(ity)
+			vid := self.declare_local(vname, ety, false)
+			self.loop_depth += 1
+
+			body_h := self.check_block(ast, body_ast)
+			self.loop_depth -= 1
+
+			fex := self.hir.push_extra(iter_h)
+			_b := self.hir.push_extra(body_h)
+			return self.hir.add_node(HK_FOR_LIST, TY_VOID, vid, fex, span)
+		}
+
 		return HIR_NONE
 	}
 
-	if tag == NK_EXPR_STMT {
+	if tag == NK_EXPR_STMT or tag == NK_VOID_STMT {
 		expr := self.check_expr(ast, ast.lhs(node))
 		return self.hir.add_node(HK_EXPR_STMT, TY_VOID, expr, 0, span)
 	}
@@ -554,6 +652,54 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 		text := ast.strings.get(ast.lhs(node)).clone()
 		sid := self.hir.strings.intern(text)
 		return self.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
+	}
+
+	if tag == NK_FSTR_LIT {
+		raw := ast.strings.get(ast.lhs(node)).clone()
+		return self.check_fstr(raw, span)
+	}
+
+	if tag == NK_LIST_LIT {
+		ex := ast.lhs(node).to_int()
+		cnt := ast.rhs(node).to_int()
+		if cnt == 0 {
+			return self.hir.add_node(HK_LIST_NEW, TY_ANY, 0, 0, span)
+		}
+
+		first := self.check_expr(ast, ast.extra[ex])
+		ety := self.hir.ty(first)
+		var elems = [first]
+
+		for i in 1..cnt {
+			eh := self.coerce_expr(
+				self.check_expr(ast, ast.extra[ex + i]),
+				ety,
+				span.clone(),
+			)
+			elems.append(eh)
+		}
+
+		lty := self.intern_list_ty(ety)
+		hir_ex := self.hir.push_extra(elems.length().to_uint32() or 0)
+		for e in elems { _p := self.hir.push_extra(e) }
+		return self.hir.add_node(HK_LIST_LIT, lty, hir_ex, 0, span)
+	}
+
+	if tag == NK_INDEX {
+		target := self.check_expr(ast, ast.lhs(node))
+		idx := self.check_expr(ast, ast.rhs(node))
+		tty := self.hir.ty(target)
+		if is_list_ty(tty) {
+			return self.hir.add_node(
+				HK_LIST_GET,
+				self.list_elem(tty),
+				target,
+				idx,
+				span,
+			)
+		}
+
+		return HIR_NONE
 	}
 
 	if tag == NK_NULL_LIT {
@@ -658,6 +804,20 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 	if tag == NK_CALL_EXPR {
 		callee := ast.lhs(node)
 
+		if ast.tag(callee) == NK_TYPE_APPLY and ast.tag(ast.lhs(callee)) == NK_IDENT {
+			tname := ast.strings.get(ast.lhs(ast.lhs(callee))).clone()
+			tex := ast.rhs(callee).to_int()
+
+			if tname == "List" and ast.extra[tex] == 1 {
+				elem_ty := self.resolve_type_node(ast, ast.extra[tex + 1])
+
+				if elem_ty != TY_ERROR {
+					lty := self.intern_list_ty(elem_ty)
+					return self.hir.add_node(HK_LIST_NEW, lty, 0, 0, span)
+				}
+			}
+		}
+
 		if ast.tag(callee) == NK_MEMBER {
 			recv_ast := ast.lhs(callee)
 			mname := ast.strings.get(ast.rhs(callee)).clone()
@@ -714,6 +874,24 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 
 			recv_val := self.check_expr(ast, recv_ast)
 			rty := self.hir.ty(recv_val)
+
+			if rty == TY_STRING {
+				sr := self.check_str_method(ast, recv_val, mname, node, span.clone())
+				if sr != HIR_NONE { return sr }
+			}
+
+			if is_list_ty(rty) {
+				lr := self.check_list_method(
+					ast,
+					recv_ast,
+					recv_val,
+					rty,
+					mname,
+					node,
+					span.clone(),
+				)
+				if lr != HIR_NONE { return lr }
+			}
 
 			if is_int_type(rty) {
 				if mname == "to_int" {
@@ -1018,6 +1196,203 @@ fn var Checker.check_match(ast Ast, node UInt32, move span Span) UInt32 {
 	return self.hir.add_node(HK_MATCH, res_ty, scrut, hir_ex, span)
 }
 
+fn var Checker.check_fstr(raw_tok String, move span Span) UInt32 {
+	raw := if raw_tok.starts_with(
+		"f\""
+	) and raw_tok.ends_with("\"") and raw_tok.length() >= 3 {
+		raw_tok.slice(2, raw_tok.length() - 1)
+	} else {
+		raw_tok.clone()
+	}
+	bytes := raw.view_bytes()
+	n := bytes.length()
+	var parts = List[UInt32]()
+	var i = 0
+	var lit_start = 0
+
+	while i < n {
+		b := bytes.get(i).to_int()
+
+		if b == 92 and i + 1 < n {
+			i += 2
+			continue
+		}
+
+		if b == 123 {
+			if i > lit_start {
+				sid := self.hir.strings.intern(raw.slice(lit_start, i))
+				parts.append(
+					self.hir.add_node(
+						HK_STR_LIT,
+						TY_STRING,
+						sid,
+						0,
+						span.clone(),
+					)
+				)
+			}
+
+			var j = i + 1
+			var depth = 1
+
+			while j < n and depth > 0 {
+				cj := bytes.get(j).to_int()
+				if cj == 123 { depth += 1 }
+				if cj == 125 { depth -= 1 }
+				j += 1
+			}
+
+			sub_src := raw.slice(i + 1, j - 1)
+			sub_ast := parse_expr_source(sub_src)
+
+			if not sub_ast.decls.is_empty() {
+				eh := self.check_expr(sub_ast, sub_ast.decls[0])
+				ety := self.hir.ty(eh)
+
+				if ety == TY_STRING {
+					parts.append(eh)
+				} else if is_int_type(ety) {
+					parts.append(
+						self.hir.add_node(
+							HK_INT_TO_STR,
+							TY_STRING,
+							eh,
+							0,
+							span.clone(),
+						)
+					)
+				}
+			}
+
+			i = j
+			lit_start = j
+			continue
+		}
+
+		i += 1
+	}
+
+	if lit_start < n {
+		sid := self.hir.strings.intern(raw.slice(lit_start, n))
+		parts.append(self.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span.clone()))
+	}
+
+	if parts.is_empty() {
+		sid := self.hir.strings.intern("")
+		return self.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
+	}
+
+	var acc = parts[0]
+	for k in 1..parts.length() {
+		acc = self.hir.add_node(HK_STR_CONCAT, TY_STRING, acc, parts[k], span.clone())
+	}
+	return acc
+}
+
+fn var Checker.check_str_method(
+	ast Ast,
+	recv_val UInt32,
+	mname String,
+	call_node UInt32,
+	move span Span,
+) UInt32 {
+	ex := ast.rhs(call_node).to_int()
+	argc := ast.extra[ex].to_int()
+	if mname == "length" {
+		return self.hir.add_node(HK_STR_LEN, TY_INT, recv_val, 0, span)
+	}
+	if mname == "is_empty" {
+		return self.hir.add_node(HK_STR_IS_EMPTY, TY_BOOL, recv_val, 0, span)
+	}
+	if mname == "clone" {
+		return self.hir.add_node(HK_STR_CLONE, TY_STRING, recv_val, 0, span)
+	}
+
+	if (
+		(mname == "contains" or mname == "starts_with" or mname == "ends_with")
+		and argc == 1
+	) {
+		a0 := self.check_expr(ast, ast.extra[ex + 1])
+		hk := if mname == "contains" {
+			HK_STR_CONTAINS
+		} else if mname == "starts_with" {
+			HK_STR_STARTS_WITH
+		} else {
+			HK_STR_ENDS_WITH
+		}
+		return self.hir.add_node(hk, TY_BOOL, recv_val, a0, span)
+	}
+
+	if mname == "slice" and argc == 2 {
+		a0 := self.check_expr(ast, ast.extra[ex + 1])
+		a1 := self.check_expr(ast, ast.extra[ex + 2])
+		hex := self.hir.push_extra(a0)
+		_e := self.hir.push_extra(a1)
+		return self.hir.add_node(HK_STR_SLICE, TY_STRING, recv_val, hex, span)
+	}
+
+	return HIR_NONE
+}
+
+fn var Checker.check_list_method(
+	ast Ast,
+	recv_ast,
+	recv_val,
+	rty UInt32,
+	mname String,
+	call_node UInt32,
+	move span Span,
+) UInt32 {
+	if mname == "length" {
+		return self.hir.add_node(HK_LIST_LEN, TY_INT, recv_val, 0, span)
+	}
+
+	if mname == "is_empty" {
+		ln := self.hir.add_node(HK_LIST_LEN, TY_INT, recv_val, 0, span.clone())
+		z_idx := self.hir.add_int(0)
+		z := self.hir.add_node(HK_INT_LIT, TY_INT, z_idx, 0, span.clone())
+		return self.hir.add_node(HK_CMP_EQ, TY_BOOL, ln, z, span)
+	}
+
+	if ast.tag(recv_ast) != NK_IDENT { return HIR_NONE }
+
+	vname := ast.strings.get(ast.lhs(recv_ast)).clone()
+	lid := self.locals.get(vname)
+	if lid == null { return HIR_NONE }
+
+	if mname == "append" {
+		ex := ast.rhs(call_node).to_int()
+
+		if ast.extra[ex].to_int() == 1 {
+			if not self.local_mut[lid.to_int()] {
+				self.report(
+					span.clone(),
+					f"cannot append to immutable list `{vname}`; declare it with `var`",
+				)
+			}
+
+			ety := self.list_elem(rty)
+			val_h := self.coerce_expr(
+				self.check_expr(ast, ast.extra[ex + 1]),
+				ety,
+				span.clone(),
+			)
+			return self.hir.add_node(HK_LIST_APPEND, TY_VOID, lid, val_h, span)
+		}
+	}
+
+	if mname == "clear" {
+		return self.hir.add_node(HK_LIST_CLEAR, TY_VOID, lid, 0, span)
+	}
+
+	if mname == "pop" {
+		ety := self.list_elem(rty)
+		return self.hir.add_node(HK_LIST_POP, make_nullable_ty(ety), lid, 0, span)
+	}
+
+	return HIR_NONE
+}
+
 fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 	op := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
@@ -1056,6 +1431,17 @@ fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 		if op == BOP_NE { return is_s }
 
 		return self.hir.add_node(HK_NOT, TY_BOOL, is_s, 0, span)
+	}
+
+	if (op == BOP_EQ or op == BOP_NE) and lty_raw == TY_STRING and rty_raw == TY_STRING {
+		eq_n := self.hir.add_node(HK_STR_EQ, TY_BOOL, lhs_raw, rhs_raw, span.clone())
+		if op == BOP_EQ { return eq_n }
+
+		return self.hir.add_node(HK_NOT, TY_BOOL, eq_n, 0, span)
+	}
+
+	if op == BOP_ADD and lty_raw == TY_STRING and rty_raw == TY_STRING {
+		return self.hir.add_node(HK_STR_CONCAT, TY_STRING, lhs_raw, rhs_raw, span)
 	}
 
 	var lhs = lhs_raw

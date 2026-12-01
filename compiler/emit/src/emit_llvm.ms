@@ -11,6 +11,7 @@ import (
 	MIR_TY_INT16,
 	MIR_TY_INT32,
 	MIR_TY_INT8,
+	MIR_TY_LIST_BASE,
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_STRING,
@@ -38,8 +39,16 @@ import (
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_ICONST,
+	MOP_INT_TO_STR,
 	MOP_IS_NOT_NULL,
 	MOP_JMP,
+	MOP_LIST_APPEND,
+	MOP_LIST_CLEAR,
+	MOP_LIST_GET,
+	MOP_LIST_LEN,
+	MOP_LIST_NEW,
+	MOP_LIST_POP,
+	MOP_LIST_SET,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -61,6 +70,15 @@ import (
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
+	MOP_STR_CLONE,
+	MOP_STR_CONCAT,
+	MOP_STR_CONTAINS,
+	MOP_STR_ENDS_WITH,
+	MOP_STR_EQ,
+	MOP_STR_IS_EMPTY,
+	MOP_STR_LEN,
+	MOP_STR_SLICE,
+	MOP_STR_STARTS_WITH,
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
@@ -78,6 +96,7 @@ fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty >= MIR_TY_NULLABLE_BASE {
 		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
 	}
+	if ty >= MIR_TY_LIST_BASE { return "%MsList" }
 	if ty >= MIR_TY_ENUM_BASE {
 		return f"%enum.{module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].name}"
 	}
@@ -147,6 +166,215 @@ fn emit_checked_binop(
 	lines.append(f"ok{id}:")
 }
 
+fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Bool {
+	if op == MOP_STR_CONCAT {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %sb{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(
+			f"  call void @msrt_string_concat(ptr %sa{id}, ptr %sb{id}, ptr %so{id})"
+		)
+		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
+		return true
+	}
+
+	if (
+		op == MOP_STR_EQ
+		or op == MOP_STR_CONTAINS
+		or op == MOP_STR_STARTS_WITH
+		or op == MOP_STR_ENDS_WITH
+	) {
+		sym := if op == MOP_STR_EQ {
+			"msrt_string_eq"
+		} else if op == MOP_STR_CONTAINS {
+			"msrt_string_contains"
+		} else if op == MOP_STR_STARTS_WITH {
+			"msrt_string_starts_with"
+		} else {
+			"msrt_string_ends_with"
+		}
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %sb{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
+		lines.append(f"  %sr{id} = call i8 @{sym}(ptr %sa{id}, ptr %sb{id})")
+		lines.append(f"  %v{id} = icmp ne i8 %sr{id}, 0")
+		return true
+	}
+
+	if op == MOP_STR_LEN {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %v{id} = call i64 @msrt_string_length(ptr %sa{id})")
+		return true
+	}
+
+	if op == MOP_STR_IS_EMPTY {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %sr{id} = call i8 @msrt_string_is_empty(ptr %sa{id})")
+		lines.append(f"  %v{id} = icmp ne i8 %sr{id}, 0")
+		return true
+	}
+
+	if op == MOP_STR_CLONE {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(f"  call void @msrt_string_clone(ptr %sa{id}, ptr %so{id})")
+		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
+		return true
+	}
+
+	if op == MOP_STR_SLICE {
+		ex := b.to_int()
+		s_id := f.extra[ex]
+		e_id := f.extra[ex + 1]
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(
+			f"  call void @msrt_string_slice(ptr %sa{id}, i64 %v{s_id}, i64 %v{e_id}, ptr %so{id})"
+		)
+		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
+		return true
+	}
+
+	if op == MOP_INT_TO_STR {
+		aty := f.tys[a.to_int()]
+		abits := int_bits(aty)
+		val_ref := if abits < 64 { f"%ix{id}" } else { f"%v{a}" }
+
+		if abits < 64 {
+			ext := if is_unsigned(aty) { "zext" } else { "sext" }
+			lines.append(f"  %ix{id} = {ext} i{abits} %v{a} to i64")
+		}
+
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(f"  call void @msrt_int_to_string(i64 {val_ref}, ptr %so{id})")
+		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
+		return true
+	}
+
+	return false
+}
+
+fn emit_list_op(
+	module MirModule,
+	f MirFunc,
+	op UInt8,
+	ty,
+	id,
+	a,
+	b UInt32,
+	var lines List[String],
+) Bool {
+	if op == MOP_LIST_NEW {
+		lines.append(f"  %v{id} = insertvalue %MsList zeroinitializer, i64 0, 1")
+		return true
+	}
+
+	if op == MOP_LIST_LEN {
+		lines.append(f"  %v{id} = extractvalue %MsList %v{a}, 1")
+		return true
+	}
+
+	if op == MOP_LIST_APPEND {
+		lty := f.local_types[a.to_int()]
+		ety := llvm_ty(module, module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
+		lines.append(
+			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
+		)
+		lines.append(
+			f"  %sl{id} = call ptr @ms_list_extend_grow(ptr %l{a}, i64 %sz{id}, i64 1)"
+		)
+		lines.append(f"  store {ety} %v{b}, ptr %sl{id}")
+		return true
+	}
+
+	if op == MOP_LIST_GET {
+		ety := llvm_ty(module, ty)
+		lines.append(f"  %ln{id} = extractvalue %MsList %v{a}, 1")
+		lines.append(f"  %oob{id} = icmp uge i64 %v{b}, %ln{id}")
+		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
+		lines.append(f"trap{id}:")
+		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		lines.append("  unreachable")
+		lines.append(f"ok{id}:")
+		lines.append(f"  %dp{id} = extractvalue %MsList %v{a}, 0")
+		lines.append(
+			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %v{b}"
+		)
+		lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
+		return true
+	}
+
+	if op == MOP_LIST_SET {
+		lty := f.local_types[a.to_int()]
+		ety := llvm_ty(module, module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
+		ex := b.to_int()
+		idx_v := f.extra[ex]
+		val_v := f.extra[ex + 1]
+		lines.append(f"  %lv{id} = load %MsList, ptr %l{a}")
+		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
+		lines.append(f"  %oob{id} = icmp uge i64 %v{idx_v}, %ln{id}")
+		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
+		lines.append(f"trap{id}:")
+		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		lines.append("  unreachable")
+		lines.append(f"ok{id}:")
+		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
+		lines.append(
+			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %v{idx_v}"
+		)
+		lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
+		return true
+	}
+
+	if op == MOP_LIST_CLEAR {
+		lines.append(
+			f"  %lp{id} = getelementptr inbounds %MsList, ptr %l{a}, i32 0, i32 1"
+		)
+		lines.append(f"  store i64 0, ptr %lp{id}")
+		return true
+	}
+
+	if op == MOP_LIST_POP {
+		oty := llvm_ty(module, ty)
+		ety := llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)
+		lines.append(f"  %lv{id} = load %MsList, ptr %l{a}")
+		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
+		lines.append(f"  %em{id} = icmp eq i64 %ln{id}, 0")
+		lines.append(f"  %pr{id} = alloca {oty}")
+		lines.append(f"  br i1 %em{id}, label %pop_empty{id}, label %pop_ok{id}")
+		lines.append(f"pop_empty{id}:")
+		lines.append(f"  store {oty} zeroinitializer, ptr %pr{id}")
+		lines.append(f"  br label %pop_done{id}")
+		lines.append(f"pop_ok{id}:")
+		lines.append(f"  %nl{id} = sub i64 %ln{id}, 1")
+		lines.append(
+			f"  %lp{id} = getelementptr inbounds %MsList, ptr %l{a}, i32 0, i32 1"
+		)
+		lines.append(f"  store i64 %nl{id}, ptr %lp{id}")
+		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
+		lines.append(
+			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %nl{id}"
+		)
+		lines.append(f"  %ev{id} = load {ety}, ptr %ep{id}")
+		lines.append(f"  %p0_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
+		lines.append(f"  %p1_{id} = insertvalue {oty} %p0_{id}, {ety} %ev{id}, 1")
+		lines.append(f"  store {oty} %p1_{id}, ptr %pr{id}")
+		lines.append(f"  br label %pop_done{id}")
+		lines.append(f"pop_done{id}:")
+		lines.append(f"  %v{id} = load {oty}, ptr %pr{id}")
+		return true
+	}
+
+	return false
+}
+
 fn emit_inst(
 	module MirModule,
 	f MirFunc,
@@ -159,6 +387,8 @@ fn emit_inst(
 	ty := f.tys[i]
 	a := f.a[i]
 	b := f.b[i]
+	if emit_str_op(f, op, id, a, b, lines) { return }
+	if emit_list_op(module, f, op, ty, id, a, b, lines) { return }
 
 	if op == MOP_ICONST {
 		ity := llvm_ty(module, ty)
@@ -519,11 +749,22 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 	lines.append("%MsString = type { ptr, i64 }")
+	lines.append("%MsList = type { ptr, i64, i64 }")
 
 	if module.uses_runtime {
 		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
 		lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
 		lines.append("declare void @msrt_int_to_string(i64, ptr)")
+		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
+		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
+		lines.append("declare i64 @msrt_string_length(ptr)")
+		lines.append("declare i8 @msrt_string_is_empty(ptr)")
+		lines.append("declare void @msrt_string_clone(ptr, ptr)")
+		lines.append("declare i8 @msrt_string_contains(ptr, ptr)")
+		lines.append("declare i8 @msrt_string_starts_with(ptr, ptr)")
+		lines.append("declare i8 @msrt_string_ends_with(ptr, ptr)")
+		lines.append("declare void @msrt_string_slice(ptr, i64, i64, ptr)")
+		lines.append("declare ptr @ms_list_extend_grow(ptr, i64, i64)")
 		lines.append("@.ms_nl_bytes = private unnamed_addr constant [1 x i8] c\"\\0A\"")
 
 		nl_tag := STATIC_STR_TAG + 1
