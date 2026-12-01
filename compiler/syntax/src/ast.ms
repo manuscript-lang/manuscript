@@ -123,3 +123,30 @@ fn Ast.lhs(id UInt32) UInt32 => self.a[id.to_int()]
 fn Ast.rhs(id UInt32) UInt32 => self.b[id.to_int()]
 
 fn hold Ast.span(id UInt32) &Span => self.spans[id.to_int()]
+
+fn Ast.import_paths() List[String] {
+	var paths = List[String]()
+
+	for decl in self.decls {
+		if self.tag(decl) != NK_IMPORT_DECL { continue }
+
+		ex := self.lhs(decl).to_int()
+		if ex >= self.extra.length() { continue }
+
+		groups := self.extra[ex].to_int()
+		var cursor = ex + 1
+
+		for _g in 0..groups {
+			if cursor + 1 >= self.extra.length() { break }
+
+			path_id := self.extra[cursor]
+			name_count := self.extra[cursor + 1].to_int()
+			cursor += 2 + name_count * 2
+			if path_id != 0 {
+				paths.append(self.strings.get(path_id).clone())
+			}
+		}
+	}
+
+	return paths
+}

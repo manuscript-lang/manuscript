@@ -1,0 +1,7 @@
+[project]
+name = "compiler-project"
+source = "src"
+effects = ["std.env.read", "std.fs.read"]
+
+[dependencies]
+"@syntax" = { path = "../syntax" }

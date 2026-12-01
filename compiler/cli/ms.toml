@@ -7,6 +7,7 @@ effects = ["ffi", "std.console.write", "std.env.read", "std.fs.delete", "std.fs.
 [dependencies]
 "@abi" = { path = "../abi" }
 "@syntax" = { path = "../syntax" }
+"@project" = { path = "../project" }
 "@hir" = { path = "../hir" }
 "@mir" = { path = "../mir" }
 "@emit" = { path = "../emit" }
@@ -14,6 +15,7 @@ effects = ["ffi", "std.console.write", "std.env.read", "std.fs.delete", "std.fs.
 "@link" = { path = "../link" }
 
 [effects]
+"@project" = ["std.env.read", "std.fs.read"]
 "@emit" = ["ffi"]
 "@emit_cl" = ["ffi"]
 "@link" = ["std.fs.delete", "std.fs.read", "std.fs.write", "std.process.run", "std.system.read"]

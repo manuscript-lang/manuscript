@@ -24,6 +24,7 @@ import (
 	lower_hir from "@mir/lower.ms",
 	print_mir from "@mir/print.ms",
 	verify_mir from "@mir/verify.ms",
+	load_project from "@project/loader.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -264,6 +265,33 @@ fn main() Int {
 	if file == "" {
 		note("missing input .ms file")
 		return 2
+	}
+
+	if cmd == "load" {
+		graph_res := load_project(file)
+
+		if graph_res.is_error() {
+			note(graph_res.err().message)
+			return 1
+		}
+
+		graph := graph_res.get()
+		var std_count = 0
+		var node_count = 0
+
+		for m in graph.modules {
+			if m.is_stdlib { std_count += 1 }
+			node_count += m.ast.tags.length()
+		}
+
+		user_count := graph.modules.length() - std_count
+		for d in graph.diags {
+			note(d)
+		}
+		print(
+			f"{file}: {graph.modules.length()} modules ({user_count} user, {std_count} stdlib), {node_count} AST nodes, {graph.diags.length()} diags"
+		)
+		return if graph.diags.is_empty() { 0 } else { 1 }
 	}
 
 	if cmd == "check" {
