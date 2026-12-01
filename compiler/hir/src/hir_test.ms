@@ -1,7 +1,8 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	check_ast, check_project_hir from "./check.ms",
+	check_ast from "./check.ms",
+	check_project_hir from "./check_project.ms",
 	PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
 	TY_INT, TY_STRING, type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",

@@ -1,0 +1,603 @@
+// Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
+import (
+	Checker, populate_enum_cases from "./check.ms",
+	eval_const_int,
+	is_extern_flag,
+	is_recv_var_flag,
+	is_simple_default,
+	read_fn_param_default,
+	read_fn_param_type_node,
+	read_fn_param_var,
+	read_fn_ret_node from "./check_helpers.ms",
+	HIR_NONE,
+	HK_BOOL_LIT,
+	HK_INT_LIT,
+	HK_LIST_NEW,
+	HK_MAP_NEW,
+	HK_NULL,
+	HK_STRUCT_INIT,
+	HK_STR_LIT,
+	HirEnum,
+	HirFunc,
+	HirModule,
+	HirStruct,
+	PURITY_EFFECTFUL,
+	PURITY_TOTAL,
+	hir_module_new from "./hir.ms",
+	TY_BOOL,
+	TY_ERROR,
+	TY_INT,
+	TY_STRING,
+	TY_STRUCT_BASE,
+	TY_VOID,
+	is_int_type,
+	is_list_ty,
+	is_map_ty,
+	is_nullable_ty,
+	is_struct_ty,
+	struct_idx from "./types.ms",
+	AST_NONE,
+	NK_CONST_DECL,
+	NK_ENUM_DECL,
+	NK_FN_DECL,
+	NK_INTERFACE_DECL,
+	NK_TYPE_DECL from "@syntax/ast.ms",
+	ProjectGraph from "@syntax/graph.ms",
+	Span from "@syntax/span.ms",
+)
+
+fn load_import_structs(
+	graph ProjectGraph,
+	mi Int,
+	mod_structs List[Map[String, UInt32]],
+) Map[String, UInt32] {
+	var out = mod_structs[mi].clone()
+	mod := graph.modules[mi]
+
+	for imp in mod.ast.imports() {
+		dep := mod.spec_to_dep.get(imp.path)
+		if dep == null { continue }
+
+		sid := mod_structs[dep.to_int()].get(imp.orig)
+		if sid != null { out[imp.alias.clone()] = sid }
+	}
+
+	return out
+}
+
+fn register_project_structs(
+	var cx Checker,
+	graph ProjectGraph,
+	var mod_structs,
+	mod_enums List[Map[String, UInt32]],
+	var mod_consts List[Map[String, Int]],
+	var mod_const_types List[Map[String, UInt32]],
+) Void {
+	for mid_u in graph.topo_order {
+		mi := mid_u.to_int()
+		ast := graph.modules[mi].ast
+		cx.hir.diags.append_all(ast.diags.clone())
+
+		for decl in ast.decls {
+			tag := ast.tag(decl)
+
+			if tag == NK_CONST_DECL {
+				cname := ast.strings.get(ast.lhs(decl)).clone()
+				ex := ast.rhs(decl).to_int()
+				val := eval_const_int(ast, ast.extra[ex + 2])
+
+				if val != null {
+					mod_consts[mi][cname.clone()] = val
+
+					cty := cx.resolve_type_node(ast, ast.extra[ex + 1])
+					mod_const_types[mi][cname] = (
+						if cty != TY_ERROR { cty } else { TY_INT }
+					)
+				}
+			} else if tag == NK_TYPE_DECL or tag == NK_INTERFACE_DECL {
+				sname := ast.strings.get(ast.lhs(decl)).clone()
+				mangled := f"m{mi}__{sname}"
+				sid := cx.hir.structs.length().to_uint32() or 0
+				mod_structs[mi][sname] = sid
+				cx.hir.structs.append(
+					HirStruct(
+						sid,
+						mangled,
+						[],
+						[],
+						is_iface: tag == NK_INTERFACE_DECL,
+					)
+				)
+				if tag == NK_INTERFACE_DECL { cx.iface_types[TY_STRUCT_BASE + sid] = true }
+			} else if tag == NK_ENUM_DECL {
+				ename := ast.strings.get(ast.lhs(decl)).clone()
+				mangled := f"m{mi}__{ename}"
+				eid := cx.hir.enums.length().to_uint32() or 0
+				mod_enums[mi][ename] = eid
+				cx.hir.enums.append(HirEnum(eid, mangled, [], [], [], []))
+			}
+		}
+	}
+
+	for mid_u in graph.topo_order {
+		mi := mid_u.to_int()
+		mod := graph.modules[mi]
+		cx.struct_index = load_import_structs(graph, mi, mod_structs)
+		cx.enum_index = load_import_structs(graph, mi, mod_enums)
+
+		for decl in mod.ast.decls {
+			tag := mod.ast.tag(decl)
+
+			if tag == NK_ENUM_DECL {
+				ename := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+				eid := mod_enums[mi].get(ename) or 0
+				populate_enum_cases(cx, mod.ast, decl, eid)
+				continue
+			}
+
+			if tag != NK_TYPE_DECL { continue }
+
+			sname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+			sid := mod_structs[mi].get(sname) or 0
+			ex := mod.ast.rhs(decl).to_int()
+			fc := mod.ast.extra[ex + 1].to_int()
+			var fnames = List[String]()
+			var ftypes = List[UInt32]()
+			var fdefs = List[UInt32]()
+			var fi = 0
+
+			while fi < fc {
+				fnames.append(
+					mod.ast.strings.get(
+						mod.ast.extra[ex + 2 + fi * 3]
+					).clone()
+				)
+
+				ft_node := mod.ast.extra[ex + 2 + fi * 3 + 1]
+				fd_node := mod.ast.extra[ex + 2 + fi * 3 + 2]
+				ft := if ft_node != AST_NONE {
+					cx.resolve_type_node(mod.ast, ft_node)
+				} else {
+					TY_INT
+				}
+				ftypes.append(ft)
+				fdefs.append(
+					if fd_node != AST_NONE and not mod.path.contains(
+						"/stdlib/"
+					) {
+						cx.coerce_expr(
+							cx.check_expr(mod.ast, fd_node),
+							ft,
+							mod.ast.span(decl).clone(),
+						)
+					} else {
+						HIR_NONE
+					}
+				)
+				fi += 1
+			}
+
+			cx.hir.structs[sid.to_int()].field_names = fnames
+			cx.hir.structs[sid.to_int()].field_types = ftypes
+			cx.hir.structs[sid.to_int()].field_defaults = fdefs
+		}
+	}
+}
+
+fn mangle_project_fn(
+	cx Checker,
+	mi Int,
+	raw_name String,
+	is_ext Bool,
+	recv_name String,
+) String {
+	if not recv_name.is_empty() {
+		rty := cx.resolve_type(recv_name)
+		sname := if is_struct_ty(rty) {
+			cx.hir.structs[struct_idx(rty)].name.clone()
+		} else {
+			recv_name.clone()
+		}
+		return f"{sname}__{raw_name}"
+	}
+
+	if raw_name == "main" or is_ext { return raw_name.clone() }
+
+	return f"m{mi}__{raw_name}"
+}
+
+fn synth_default_for_ty(var cx Checker, ty UInt32, move span Span) UInt32 {
+	if is_nullable_ty(ty) {
+		return cx.hir.add_node(HK_NULL, ty, 0, 0, span)
+	}
+
+	if ty == TY_STRING {
+		sid := cx.hir.strings.intern("")
+		return cx.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
+	}
+
+	if ty == TY_BOOL {
+		return cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span)
+	}
+
+	if is_int_type(ty) {
+		idx := cx.hir.add_int(0)
+		return cx.hir.add_node(HK_INT_LIT, ty, idx, 0, span)
+	}
+
+	if is_list_ty(ty) {
+		return cx.hir.add_node(HK_LIST_NEW, ty, 0, 0, span)
+	}
+	if is_map_ty(ty) {
+		return cx.hir.add_node(HK_MAP_NEW, ty, 0, 0, span)
+	}
+
+	if is_struct_ty(ty) {
+		si := struct_idx(ty)
+		ftys := cx.hir.structs[si].field_types.clone()
+		fvals := ftys.map(fty => synth_default_for_ty(cx, fty, span.clone()))
+		hex := cx.hir.push_extra(fvals.length().to_uint32() or 0)
+		for fv in fvals {
+			_p := cx.hir.push_extra(fv)
+		}
+		return cx.hir.add_node(HK_STRUCT_INIT, ty, si.to_uint32() or 0, hex, span)
+	}
+
+	idx := cx.hir.add_int(0)
+	return cx.hir.add_node(HK_INT_LIT, ty, idx, 0, span)
+}
+
+fn register_project_funcs(
+	var cx Checker,
+	graph ProjectGraph,
+	mod_structs,
+	mod_enums List[Map[String, UInt32]],
+	var mod_fns List[Map[String, UInt32]],
+	var method_fns Map[String, UInt32],
+	var body_nodes List[UInt32],
+	var body_mod_ids List[Int],
+) Void {
+	for mid_u in graph.topo_order {
+		mi := mid_u.to_int()
+		mod := graph.modules[mi]
+		cx.struct_index = load_import_structs(graph, mi, mod_structs)
+		cx.enum_index = load_import_structs(graph, mi, mod_enums)
+
+		for decl in mod.ast.decls {
+			if mod.ast.tag(decl) == NK_INTERFACE_DECL {
+				iname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+				iex := mod.ast.rhs(decl).to_int()
+				mc := mod.ast.extra[iex + 1].to_int()
+				rty := cx.resolve_type(iname)
+
+				for m_i in 0..mc {
+					mdecl := mod.ast.extra[iex + 2 + m_i]
+					if mod.ast.tag(
+						mdecl
+					) != NK_FN_DECL { continue }
+
+					mname := mod.ast.strings.get(mod.ast.lhs(mdecl)).clone()
+					mex := mod.ast.rhs(mdecl).to_int()
+					mret_name := mod.ast.strings.get(mod.ast.extra[mex]).clone()
+					mpcount := mod.ast.extra[mex + 2].to_int()
+					var mpnames = List[String]()
+					var mptypes = List[UInt32]()
+					var mpvars = List[Bool]()
+					var mpdefs = List[UInt32]()
+					mpnames.append("self")
+					mptypes.append(rty)
+					mpvars.append(false)
+					mpdefs.append(HIR_NONE)
+
+					for pi in 0..mpcount {
+						pn := mod.ast.strings.get(
+							mod.ast.extra[mex + 3 + pi * 2]
+						).clone()
+						pt_name := mod.ast.strings.get(
+							mod.ast.extra[mex + 4 + pi * 2]
+						).clone()
+						pt_node := read_fn_param_type_node(mod.ast, mex, mpcount, pi)
+						pt := if pt_node != AST_NONE {
+							cx.resolve_type_node(mod.ast, pt_node)
+						} else {
+							cx.resolve_type(pt_name)
+						}
+						mpnames.append(pn)
+						mptypes.append(pt)
+						mpvars.append(read_fn_param_var(mod.ast, mex, mpcount, pi))
+						mpdefs.append(HIR_NONE)
+					}
+
+					mret_node := read_fn_ret_node(mod.ast, mex, mpcount)
+					mret_ty := if mret_node != AST_NONE {
+						cx.resolve_type_node(mod.ast, mret_node)
+					} else {
+						cx.resolve_type(mret_name)
+					}
+					mmangled := f"m{mi}__{iname}__{mname}"
+					mid_fn := cx.hir.funcs.length().to_uint32() or 0
+					method_fns[mmangled.clone()] = mid_fn
+					cx.hir.structs[struct_idx(rty)].iface_methods.append(mid_fn)
+					body_nodes.append(AST_NONE)
+					body_mod_ids.append(mi)
+					cx.hir.funcs.append(
+						HirFunc(
+							id: mid_fn,
+							name: mmangled,
+							exported: true,
+							is_extern: true,
+							purity: PURITY_EFFECTFUL,
+							param_names: mpnames,
+							param_types: mptypes,
+							ret_type: mret_ty,
+							local_names: [],
+							local_types: [],
+							local_mut: [],
+							body: HIR_NONE,
+							span: mod.ast.span(
+								mdecl
+							).clone(),
+							param_is_var: mpvars,
+							param_defaults: mpdefs,
+						)
+					)
+				}
+
+				continue
+			}
+
+			if mod.ast.tag(
+				decl
+			) != NK_FN_DECL { continue }
+
+			raw_name := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+			ex := mod.ast.rhs(decl).to_int()
+			ret_name := mod.ast.strings.get(mod.ast.extra[ex]).clone()
+			flags := mod.ast.extra[ex + 1]
+			is_ext := is_extern_flag(flags)
+			recv_var := is_recv_var_flag(flags)
+			pcount := mod.ast.extra[ex + 2].to_int()
+			body_node := mod.ast.extra[ex + 3 + pcount * 2]
+			recv_idx := ex + 3 + pcount * 2 + 1
+			recv_id := if recv_idx < mod.ast.extra.length() {
+				mod.ast.extra[recv_idx]
+			} else {
+				0
+			}
+			recv_name := if recv_id != 0 {
+				mod.ast.strings.get(recv_id).clone()
+			} else {
+				""
+			}
+			var pnames = List[String]()
+			var ptypes = List[UInt32]()
+			var pvars = List[Bool]()
+			var pdefs = List[UInt32]()
+
+			if recv_id != 0 {
+				pnames.append("self")
+				ptypes.append(cx.resolve_type(recv_name))
+				pvars.append(recv_var)
+				pdefs.append(HIR_NONE)
+			}
+
+			for i in 0..pcount {
+				pn := mod.ast.strings.get(mod.ast.extra[ex + 3 + i * 2]).clone()
+				pt_name := mod.ast.strings.get(mod.ast.extra[ex + 4 + i * 2]).clone()
+				pt_node := read_fn_param_type_node(mod.ast, ex, pcount, i)
+				pt := if pt_node != AST_NONE {
+					cx.resolve_type_node(mod.ast, pt_node)
+				} else {
+					cx.resolve_type(pt_name)
+				}
+				pnames.append(pn)
+				ptypes.append(pt)
+				pvars.append(read_fn_param_var(mod.ast, ex, pcount, i))
+
+				raw_pd := read_fn_param_default(mod.ast, ex, pcount, i)
+
+				if raw_pd != AST_NONE {
+					is_simp := (
+						not mod.path.contains("/stdlib/")
+						or is_simple_default(mod.ast, raw_pd)
+					)
+
+					if is_simp {
+						pdefs.append(
+							cx.coerce_expr(
+								cx.check_expr(
+									mod.ast,
+									raw_pd,
+								),
+								pt,
+								mod.ast.span(
+									decl
+								).clone(),
+							)
+						)
+					} else {
+						pdefs.append(
+							synth_default_for_ty(
+								cx,
+								pt,
+								mod.ast.span(
+									decl
+								).clone(),
+							)
+						)
+					}
+				} else {
+					pdefs.append(HIR_NONE)
+				}
+			}
+
+			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
+			ret_node := read_fn_ret_node(mod.ast, ex, pcount)
+			ret_ty := if ret_node != AST_NONE {
+				cx.resolve_type_node(mod.ast, ret_node)
+			} else {
+				cx.resolve_type(ret_name)
+			}
+			id := cx.hir.funcs.length().to_uint32() or 0
+
+			if recv_id != 0 {
+				method_fns[mangled.clone()] = id
+			} else {
+				mod_fns[mi][raw_name] = id
+			}
+
+			body_nodes.append(body_node)
+			body_mod_ids.append(mi)
+			cx.hir.funcs.append(
+				HirFunc(
+					id: id,
+					name: mangled,
+					exported: (flags % 2) == 1,
+					is_extern: is_ext,
+					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
+					param_names: pnames,
+					param_types: ptypes,
+					ret_type: ret_ty,
+					local_names: [],
+					local_types: [],
+					local_mut: [],
+					body: HIR_NONE,
+					span: mod.ast.span(decl).clone(),
+					param_is_var: pvars,
+					param_defaults: pdefs,
+				)
+			)
+		}
+	}
+}
+
+// Multi-module HIR builder: merges all modules in `graph.topo_order` into one
+// unified HirModule with mangled cross-module symbols and resolved imports.
+export fn check_project_hir(graph ProjectGraph) HirModule {
+	var cx = Checker(
+		hir_module_new(),
+		Map[String, UInt32](),
+		Map[String, UInt32](),
+		Map[String, Int](),
+		Map[String, UInt32](),
+		[],
+		[],
+		[],
+		TY_VOID,
+		PURITY_TOTAL,
+		0,
+	)
+	var mod_structs = graph.modules.map(m => Map[String, UInt32]())
+	var mod_enums = graph.modules.map(m => Map[String, UInt32]())
+	var mod_fns = graph.modules.map(m => Map[String, UInt32]())
+	var mod_consts = graph.modules.map(m => Map[String, Int]())
+	var mod_const_types = graph.modules.map(m => Map[String, UInt32]())
+	var method_fns = Map[String, UInt32]()
+	var body_nodes = List[UInt32]()
+	var body_mod_ids = List[Int]()
+	register_project_structs(
+		cx,
+		graph,
+		mod_structs,
+		mod_enums,
+		mod_consts,
+		mod_const_types,
+	)
+	register_project_funcs(
+		cx,
+		graph,
+		mod_structs,
+		mod_enums,
+		mod_fns,
+		method_fns,
+		body_nodes,
+		body_mod_ids,
+	)
+
+	var checked = cx.hir.funcs.map(_f => false)
+
+	for i in 0..cx.hir.funcs.length() {
+		mod_path := graph.modules[body_mod_ids[i]].path
+		if not mod_path.contains("/stdlib/") {
+			cx.pending_funcs.append(i.to_uint32() or 0)
+		}
+	}
+
+	var head = 0
+
+	while head < cx.pending_funcs.length() {
+		i := cx.pending_funcs[head].to_int()
+		head += 1
+		if checked[i] { continue }
+
+		checked[i] = true
+
+		mi := body_mod_ids[i]
+		mod := graph.modules[mi]
+		cx.fn_index = method_fns.clone()
+		for e in mod_fns[mi].entries() { cx.fn_index[e.key.clone()] = e.value }
+		cx.struct_index = mod_structs[mi].clone()
+		cx.enum_index = mod_enums[mi].clone()
+		cx.consts = mod_consts[mi].clone()
+		cx.const_types = mod_const_types[mi].clone()
+
+		for imp in mod.ast.imports() {
+			dep := mod.spec_to_dep.get(imp.path)
+			if dep == null { continue }
+
+			di := dep.to_int()
+			fid := mod_fns[di].get(imp.orig)
+			if fid != null { cx.fn_index[imp.alias.clone()] = fid }
+
+			sid := mod_structs[di].get(imp.orig)
+			if sid != null { cx.struct_index[imp.alias.clone()] = sid }
+
+			eid := mod_enums[di].get(imp.orig)
+			if eid != null { cx.enum_index[imp.alias.clone()] = eid }
+
+			cv := mod_consts[di].get(imp.orig)
+
+			if cv != null {
+				cx.consts[imp.alias.clone()] = cv
+
+				ct := mod_const_types[di].get(imp.orig)
+				if ct != null { cx.const_types[imp.alias.clone()] = ct }
+			}
+		}
+
+		cx.locals.clear()
+		cx.narrowed.clear()
+		cx.local_names.clear()
+		cx.local_types.clear()
+		cx.local_mut.clear()
+		cx.current_ret = cx.hir.funcs[i].ret_type
+		cx.current_purity = if cx.hir.funcs[i].is_extern {
+			PURITY_EFFECTFUL
+		} else {
+			PURITY_TOTAL
+		}
+		cx.loop_depth = 0
+
+		for p in 0..cx.hir.funcs[i].param_names.length() {
+			pmut := (
+				p < cx.hir.funcs[i].param_is_var.length()
+				and cx.hir.funcs[i].param_is_var[p]
+			)
+			_id := cx.declare_local(
+				cx.hir.funcs[i].param_names[p].clone(),
+				cx.hir.funcs[i].param_types[p],
+				pmut,
+			)
+		}
+
+		if not cx.hir.funcs[i].is_extern {
+			cx.hir.funcs[i].body = cx.check_block(mod.ast, body_nodes[i])
+		}
+		cx.hir.funcs[i].purity = cx.current_purity
+		cx.hir.funcs[i].local_names = cx.local_names.clone()
+		cx.hir.funcs[i].local_types = cx.local_types.clone()
+		cx.hir.funcs[i].local_mut = cx.local_mut.clone()
+	}
+
+	return cx.hir
+}
