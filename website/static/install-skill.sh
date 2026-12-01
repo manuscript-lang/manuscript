@@ -8,7 +8,7 @@
 # `manuscript` folder into each parent directory named on the command line (default:
 # .claude/skills and .agents/skills). An existing `manuscript` folder is never overwritten.
 # Settings, all optional:
-#   MS_VERSION      a release such as 2026.11.0 (default: the latest release); the skill
+#   MS_VERSION      a release such as 2026.12.0 (default: the latest release); the skill
 #                   matches the language version of that release
 #   MS_RELEASE_URL  a directory URL that holds the archive (default: GitHub releases)
 set -eu
@@ -30,7 +30,7 @@ if [ -n "${MS_RELEASE_URL:-}" ]; then
 elif [ "$version" = latest ]; then
 	base="https://github.com/$repo/releases/latest/download"
 else
-	base="https://github.com/$repo/releases/download/v${version#v}"
+	base="https://github.com/$repo/releases/download/${version#v}"
 fi
 
 name="manuscript-skill"

@@ -54,6 +54,7 @@ jobs:
           sleep 2
           export MS_RELEASE_URL=http://127.0.0.1:8765
           expected="$(cat .msversion)"
+          export MS_VERSION="$expected"
           install_dir="$RUNNER_TEMP/ms-install"
 
           if [ "$OS" = windows ]; then
@@ -65,7 +66,7 @@ jobs:
           fi
 
           # A checksum that does not match must stop the installer and leave no binary.
-          name="manuscript-$OS-${{ matrix.arch }}"
+          name="manuscript-$expected-$OS-${{ matrix.arch }}"
           suffix=tar.gz; if [ "$OS" = windows ]; then suffix=zip; fi
           cp "release/$name.$suffix.sha256" "$RUNNER_TEMP/good.sha256"
           echo "0000000000000000000000000000000000000000000000000000000000000000  $name.$suffix" > "release/$name.$suffix.sha256"
@@ -132,7 +133,7 @@ jobs:
         run: |
           set -eu
           version="$(cat .msversion)"
-          tag="v$version"
+          tag="$version"
           make book BOOK_BASEURL="https://manuscript-lang.github.io/manuscript/versions/$tag/"
           archive="manuscript-docs-$version.tar.gz"
           tar -C .artifacts/book -czf "$archive" .

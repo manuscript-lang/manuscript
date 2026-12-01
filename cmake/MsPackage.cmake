@@ -2,7 +2,7 @@
 # LLVM tools it links programs with, in the layout src/cli/install_layout.h describes.
 #   -DMS_EXE=<ms> -DFILES=<startup-files dir> -DLIST=<generated/ms_runtime_list.cmake> -DSOURCE_DIR=<repo>
 #   -DBINARY_DIR=<build dir> -DOS=<Linux|Darwin|Windows> -DARCH=<processor> -DOUT=<directory for the archive>
-# Writes <OUT>/manuscript-<os>-<arch>.tar.gz (.zip on Windows) and its .sha256. The tools are downloaded once into <BINARY_DIR>/llvm-bundle
+# Writes <OUT>/manuscript-<version>-<os>-<arch>.tar.gz (.zip on Windows) and its .sha256. The tools are downloaded once into <BINARY_DIR>/llvm-bundle
 # and checked against the digests in cmake/toolchain/lld.lock.
 cmake_minimum_required(VERSION 3.25)
 include("${LIST}") # MS_RUNTIME_ARCHIVES, MS_RUNTIME_STATIC_ARCHIVES
@@ -16,7 +16,8 @@ if(ARCH MATCHES "^(aarch64|arm64|ARM64)$")
 else()
   set(arch amd64)
 endif()
-set(name "manuscript-${os}-${arch}")
+file(STRINGS "${SOURCE_DIR}/.msversion" version LIMIT_COUNT 1)
+set(name "manuscript-${version}-${os}-${arch}")
 set(stage "${BINARY_DIR}/package/${name}")
 set(lib "${stage}/lib/ms")
 file(REMOVE_RECURSE "${stage}")

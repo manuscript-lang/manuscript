@@ -120,8 +120,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for version in $(sed -n 's/^version = "\(.*\)"$/\1/p' website/data/docs_versions.toml); do
-            mkdir -p ".artifacts/book/versions/v${version}"
-            gh release download "v${version}" --repo "$GITHUB_REPOSITORY" --pattern "manuscript-docs-${version}.tar.gz" --output - | tar -xz -C ".artifacts/book/versions/v${version}"
+            mkdir -p ".artifacts/book/versions/${version}"
+            gh release download "${version}" --repo "$GITHUB_REPOSITORY" --pattern "manuscript-docs-${version}.tar.gz" --output - | tar -xz -C ".artifacts/book/versions/${version}"
           done
       - if: env.PR != 'true'
         uses: actions/upload-pages-artifact@v5

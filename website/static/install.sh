@@ -6,7 +6,7 @@
 # It downloads the release archive for this machine, checks its SHA-256, and copies `ms`
 # into `<prefix>/bin` and the runtime and linker files it needs into `<prefix>/lib/ms`.
 # Settings, all optional:
-#   MS_VERSION      a release such as 2026.11.0 (default: the latest release)
+#   MS_VERSION      a release such as 2026.12.0 (default: the latest release)
 #   MS_INSTALL_DIR  the prefix (default: $HOME/.local, so `ms` is $HOME/.local/bin/ms)
 #   MS_RELEASE_URL  a directory URL that holds the archives (default: GitHub releases)
 set -eu
@@ -32,20 +32,26 @@ aarch64 | arm64) arch=arm64 ;;
 *) fail "unsupported processor $(uname -m)" ;;
 esac
 
-if [ -n "${MS_RELEASE_URL:-}" ]; then
-	base="$MS_RELEASE_URL"
-elif [ "$version" = latest ]; then
-	base="https://github.com/$repo/releases/latest/download"
-else
-	base="https://github.com/$repo/releases/download/v${version#v}"
-fi
-
-name="manuscript-$os-$arch"
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
-
 command -v curl >/dev/null 2>&1 || fail "curl is required"
 command -v tar >/dev/null 2>&1 || fail "tar is required"
+
+# The archives carry their version in the name, so "latest" is resolved to the newest release's tag.
+if [ "$version" = latest ]; then
+	[ -z "${MS_RELEASE_URL:-}" ] || fail "set MS_VERSION when MS_RELEASE_URL is set"
+	version="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")" || fail "cannot find the latest release"
+	version="${version##*/}"
+fi
+version="${version#v}"
+
+if [ -n "${MS_RELEASE_URL:-}" ]; then
+	base="$MS_RELEASE_URL"
+else
+	base="https://github.com/$repo/releases/download/$version"
+fi
+
+name="manuscript-$version-$os-$arch"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 
 echo "Downloading $name"
 curl -fsSL "$base/$name.tar.gz" -o "$work/$name.tar.gz" || fail "cannot download $base/$name.tar.gz"
