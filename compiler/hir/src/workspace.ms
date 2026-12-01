@@ -26,6 +26,7 @@ import (
 	NK_MAP_LIT,
 	NK_MATCH,
 	NK_MEMBER,
+	NK_NAMED_ARG,
 	NK_RANGE,
 	NK_RETURN,
 	NK_TEST_DECL,
@@ -237,6 +238,8 @@ fn var BodyChecker.check_expr(id UInt32) Void {
 		}
 		self.check_stmt(self.ast.rhs(id))
 		self.pop_scope()
+	} else if tag == NK_NAMED_ARG {
+		self.check_expr(self.ast.rhs(id))
 	} else if tag == NK_BLOCK {
 		self.check_block(id)
 	}

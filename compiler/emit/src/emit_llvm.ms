@@ -22,6 +22,7 @@ import (
 	MOP_FIELD_SET,
 	MOP_ICONST,
 	MOP_JMP,
+	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_MOD_CHK,
@@ -178,6 +179,11 @@ fn emit_inst(
 		return
 	}
 
+	if op == MOP_LOCAL_ADDR {
+		lines.append(f"  %v{id} = getelementptr i8, ptr %l{a}, i64 0")
+		return
+	}
+
 	if op == MOP_LOCAL_STORE {
 		lty := llvm_ty(module, f.local_types[a.to_int()])
 		lines.append(f"  store {lty} %v{b}, ptr %l{a}")
@@ -250,7 +256,9 @@ fn emit_inst(
 
 		while ai < argc {
 			arg_id := f.extra[ex + 1 + ai]
-			arg_strs.append(f"{llvm_ty(module, f.tys[arg_id.to_int()])} %v{arg_id}")
+			is_var := ai < callee.param_is_var.length() and callee.param_is_var[ai]
+			aty := if is_var { "ptr" } else { llvm_ty(module, f.tys[arg_id.to_int()]) }
+			arg_strs.append(f"{aty} %v{arg_id}")
 			ai += 1
 		}
 
@@ -345,20 +353,31 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 
 		params := (0..f.param_count.to_int()).map(
-			p => f"{llvm_ty(module, f.local_types[p])} %p{p}"
+			p => if p < f.param_is_var.length() and f.param_is_var[p] {
+				f"ptr %l{p}"
+			} else {
+				f"{llvm_ty(module, f.local_types[p])} %p{p}"
+			}
 		)
 		lines.append(
 			f"define {llvm_ty(module, f.ret_type)} @ms_fn_{f.name}({params.join(", ")}) \{"
 		)
 		lines.append("entry:")
+
 		for l in 0..f.local_types.length() {
+			if l < f.param_is_var.length() and f.param_is_var[l] { continue }
+
 			lines.append(f"  %l{l} = alloca {llvm_ty(module, f.local_types[l])}")
 		}
+
 		for p in 0..f.param_count.to_int() {
+			if p < f.param_is_var.length() and f.param_is_var[p] { continue }
+
 			lines.append(
 				f"  store {llvm_ty(module, f.local_types[p])} %p{p}, ptr %l{p}"
 			)
 		}
+
 		lines.append("  br label %bb0")
 
 		for b_idx in 0..f.blocks.length() {

@@ -145,3 +145,39 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	expect_equal(hir.structs.length(), 1)?
 	expect_equal(hir.funcs.length(), 2)?
 }
+
+test "checks var receivers, var params, named args, and defaults" {
+	src := """
+		type Counter {
+			value Int = 10
+			step Int = 2
+		}
+		fn var Counter.tick(mult Int = 1) Void {
+			self.value = self.value + self.step * mult
+		}
+		fn bump(var n Int, by Int = 5) Void {
+			n = n + by
+		}
+		fn main() Int {
+			var c = Counter(step: 4)
+			c.tick(mult: 2)
+			var x = 1
+			bump(x)
+			return c.value + x
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+	expect_true(hir.funcs[0].param_is_var[0])?
+	expect_true(hir.funcs[1].param_is_var[0])?
+
+	bad := """
+		fn bump(var n Int) Void { n = n + 1 }
+		fn main() Void {
+			x := 1
+			bump(x)
+		}
+	"""
+	bad_hir := check_ast(parse(0, bad))
+	expect_true(bad_hir.diags.length() > 0)?
+}

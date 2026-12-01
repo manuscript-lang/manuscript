@@ -23,6 +23,7 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_INT_LIT,
+	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_LOCAL_SET,
@@ -86,6 +87,7 @@ import (
 	NK_INT_LIT,
 	NK_LET,
 	NK_MEMBER,
+	NK_NAMED_ARG,
 	NK_RETURN,
 	NK_STR_LIT,
 	NK_TYPE_DECL,
@@ -250,6 +252,13 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 			lid := self.locals.get(vname)
 
 			if lid != null {
+				if not self.local_mut[lid.to_int()] {
+					self.report(
+						span.clone(),
+						f"cannot assign field on immutable binding `{vname}`; declare it with `var`",
+					)
+				}
+
 				fidx := self.find_field(self.local_types[lid.to_int()], fname)
 
 				if fidx >= 0 {
@@ -419,9 +428,10 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 		callee := ast.lhs(node)
 
 		if ast.tag(callee) == NK_MEMBER {
-			recv := self.check_expr(ast, ast.lhs(callee))
+			recv_ast := ast.lhs(callee)
+			recv_val := self.check_expr(ast, recv_ast)
 			mname := ast.strings.get(ast.rhs(callee)).clone()
-			rty := self.hir.ty(recv)
+			rty := self.hir.ty(recv_val)
 
 			if is_struct_ty(rty) {
 				sname := self.hir.structs[struct_idx(rty)].name
@@ -429,23 +439,35 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 				fid := self.fn_index.get(mangled)
 
 				if fid != null {
-					ex := ast.rhs(node).to_int()
-					argc := ast.extra[ex].to_int()
-					var args = [recv]
-					var ai = 0
-
-					while ai < argc {
-						args.append(self.check_expr(ast, ast.extra[ex + 1 + ai]))
-						ai += 1
+					fn_info := self.hir.funcs[fid.to_int()].clone()
+					recv_is_var := (
+						not fn_info.param_is_var.is_empty()
+						and fn_info.param_is_var[0]
+					)
+					recv_arg := if recv_is_var {
+						self.check_var_expr(ast, recv_ast, rty, "self", span.clone())
+					} else {
+						recv_val
 					}
-
-					hir_ex := self.hir.push_extra(args.length().to_uint32() or 0)
-					for a in args {
+					rest := self.resolve_call_args(
+						ast,
+						ast.rhs(node).to_int(),
+						fn_info.param_names,
+						fn_info.param_types,
+						fn_info.param_is_var,
+						fn_info.param_defaults,
+						1,
+						mname,
+						span.clone(),
+					)
+					hir_ex := self.hir.push_extra((1 + rest.length()).to_uint32() or 0)
+					_r0 := self.hir.push_extra(recv_arg)
+					for a in rest {
 						_p := self.hir.push_extra(a)
 					}
 					return self.hir.add_node(
 						HK_CALL,
-						self.hir.funcs[fid.to_int()].ret_type,
+						fn_info.ret_type,
 						fid,
 						hir_ex,
 						span,
@@ -605,31 +627,180 @@ fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
 	return self.hir.add_node(hk, TY_INT, lhs, rhs, span)
 }
 
+fn var Checker.check_var_expr(
+	ast Ast,
+	arg_ast,
+	expected_ty UInt32,
+	label String,
+	move span Span,
+) UInt32 {
+	if ast.tag(arg_ast) != NK_IDENT {
+		self.report(span.clone(), f"`var` argument `{label}` must be a mutable binding")
+		return self.check_expr(ast, arg_ast)
+	}
+
+	vname := ast.strings.get(ast.lhs(arg_ast)).clone()
+	lid := self.locals.get(vname)
+
+	if lid == null {
+		self.report(span.clone(), f"unknown binding `{vname}`")
+		return self.hir.add_node(HK_LOCAL_ADDR, TY_ERROR, 0, 0, span)
+	}
+
+	if not self.local_mut[lid.to_int()] {
+		self.report(
+			span.clone(),
+			f"cannot pass immutable binding `{vname}` to `var` parameter `{label}`",
+		)
+	}
+
+	lty := self.local_types[lid.to_int()]
+	if lty != TY_ERROR and expected_ty != TY_ERROR and lty != expected_ty {
+		self.report(
+			span.clone(),
+			f"argument `{label}`: expected {type_display(expected_ty)}, found {type_display(lty)}",
+		)
+	}
+	return self.hir.add_node(HK_LOCAL_ADDR, lty, lid, 0, span)
+}
+
+fn find_param_index(names List[String], start Int, target String) Int {
+	for i in start..names.length() {
+		if names[i] == target { return i - start }
+	}
+	return -1
+}
+
+fn var Checker.resolve_call_args(
+	ast Ast,
+	ex Int,
+	param_names List[String],
+	param_types List[UInt32],
+	param_is_var List[Bool],
+	param_defaults List[UInt32],
+	skip Int,
+	callee_name String,
+	move span Span,
+) List[UInt32] {
+	argc := ast.extra[ex].to_int()
+	total := param_names.length() - skip
+	var out = List[UInt32]()
+	var filled = List[Bool]()
+
+	for _i in 0..total {
+		out.append(HIR_NONE)
+		filled.append(false)
+	}
+
+	var pos_i = 0
+
+	for ai in 0..argc {
+		raw_arg := ast.extra[ex + 1 + ai]
+		var slot = -1
+		var val_ast = raw_arg
+
+		if ast.tag(raw_arg) == NK_NAMED_ARG {
+			lbl := ast.strings.get(ast.lhs(raw_arg)).clone()
+			val_ast = ast.rhs(raw_arg)
+			slot = find_param_index(param_names, skip, lbl)
+
+			if slot < 0 {
+				self.report(
+					span.clone(),
+					f"unknown argument `{lbl}` in call to `{callee_name}`",
+				)
+				continue
+			}
+		} else {
+			slot = pos_i
+			pos_i += 1
+
+			if slot >= total {
+				self.report(
+					span.clone(),
+					f"`{callee_name}` expects at most {total} arguments, got {argc}",
+				)
+				continue
+			}
+		}
+
+		p_idx := skip + slot
+		pty := param_types[p_idx]
+		is_var := p_idx < param_is_var.length() and param_is_var[p_idx]
+		arg_h := if is_var {
+			self.check_var_expr(ast, val_ast, pty, param_names[p_idx], span.clone())
+		} else {
+			self.check_expr(ast, val_ast)
+		}
+
+		if not is_var {
+			aty := self.hir.ty(arg_h)
+			if aty != TY_ERROR and pty != TY_ERROR and aty != pty {
+				self.report(
+					span.clone(),
+					f"argument `{param_names[p_idx]}` to `{callee_name}`: expected {type_display(pty)}, found {type_display(aty)}",
+				)
+			}
+		}
+
+		out[slot] = arg_h
+		filled[slot] = true
+	}
+
+	for s in 0..total {
+		if filled[s] { continue }
+
+		p_idx := skip + s
+		def_h := if p_idx < param_defaults.length() {
+			param_defaults[p_idx]
+		} else {
+			HIR_NONE
+		}
+
+		if def_h != HIR_NONE {
+			out[s] = def_h
+		} else {
+			self.report(
+				span.clone(),
+				f"missing required argument `{param_names[p_idx]}` in call to `{callee_name}`",
+			)
+		}
+	}
+
+	return out
+}
+
 fn var Checker.check_call(ast Ast, node UInt32, move span Span) UInt32 {
 	name := ast.strings.get(ast.lhs(node)).clone()
 	ex := ast.rhs(node).to_int()
 	argc := ast.extra[ex].to_int()
-	var args = List[UInt32]()
-	var arg_i = 0
-
-	while arg_i < argc {
-		args.append(self.check_expr(ast, ast.extra[ex + 1 + arg_i]))
-		arg_i += 1
-	}
 
 	if name == "print" {
-		if args.length() != 1 {
+		if argc != 1 {
 			self.report(span.clone(), "print expects 1 argument")
 			return self.hir.add_node(HK_PRINT, TY_VOID, HIR_NONE, 0, span)
 		}
 
+		arg0 := self.check_expr(ast, ast.extra[ex + 1])
 		self.bump_purity(PURITY_EFFECTFUL)
-		return self.hir.add_node(HK_PRINT, TY_VOID, args[0], 0, span)
+		return self.hir.add_node(HK_PRINT, TY_VOID, arg0, 0, span)
 	}
 
 	s_id := self.struct_index.get(name)
 
 	if s_id != null {
+		st := self.hir.structs[s_id.to_int()].clone()
+		args := self.resolve_call_args(
+			ast,
+			ex,
+			st.field_names,
+			st.field_types,
+			[],
+			st.field_defaults,
+			0,
+			name,
+			span.clone(),
+		)
 		hir_ex := self.hir.push_extra(args.length().to_uint32() or 0)
 		for a in args { _p := self.hir.push_extra(a) }
 		return self.hir.add_node(
@@ -649,32 +820,23 @@ fn var Checker.check_call(ast Ast, node UInt32, move span Span) UInt32 {
 	}
 
 	fn_id := found
-	callee_ret := self.hir.funcs[fn_id.to_int()].ret_type
-	expected_argc := self.hir.funcs[fn_id.to_int()].param_types.length()
-
-	if argc != expected_argc {
-		self.report(
-			span.clone(),
-			f"`{name}` expects {expected_argc} arguments, got {argc}",
-		)
-	} else {
-		for i in 0..argc {
-			aty := self.hir.ty(args[i])
-			pty := self.hir.funcs[fn_id.to_int()].param_types[i]
-			if aty != TY_ERROR and pty != TY_ERROR and aty != pty {
-				self.report(
-					span.clone(),
-					f"argument {i + 1} to `{name}`: expected {type_display(pty)}, found {type_display(aty)}",
-				)
-			}
-		}
-	}
-
+	fn_info := self.hir.funcs[fn_id.to_int()].clone()
+	args := self.resolve_call_args(
+		ast,
+		ex,
+		fn_info.param_names,
+		fn_info.param_types,
+		fn_info.param_is_var,
+		fn_info.param_defaults,
+		0,
+		name,
+		span.clone(),
+	)
 	hir_ex := self.hir.push_extra(args.length().to_uint32() or 0)
 	for a in args {
 		_p := self.hir.push_extra(a)
 	}
-	return self.hir.add_node(HK_CALL, callee_ret, fn_id, hir_ex, span)
+	return self.hir.add_node(HK_CALL, fn_info.ret_type, fn_id, hir_ex, span)
 }
 
 fn eval_const_int(ast Ast, node UInt32) Int? {
@@ -687,6 +849,20 @@ fn eval_const_int(ast Ast, node UInt32) Int? {
 	}
 
 	return null
+}
+
+fn is_extern_flag(flags UInt32) Bool => ((flags / 2) % 2) == 1
+
+fn is_recv_var_flag(flags UInt32) Bool => ((flags / 4) % 2) == 1
+
+fn read_fn_param_var(ast Ast, ex, pcount, i Int) Bool {
+	idx := ex + 6 + pcount * 3 + i
+	return idx < ast.extra.length() and ast.extra[idx] != 0
+}
+
+fn read_fn_param_default(ast Ast, ex, pcount, i Int) UInt32 {
+	idx := ex + 6 + pcount * 4 + i
+	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
 }
 
 export fn check_ast(ast Ast) HirModule {
@@ -731,11 +907,13 @@ export fn check_ast(ast Ast) HirModule {
 		fc := ast.extra[ex + 1].to_int()
 		var fnames = List[String]()
 		var ftypes = List[UInt32]()
+		var fdefs = List[UInt32]()
 		var fi = 0
 
 		while fi < fc {
 			fn_name := ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone()
 			ft_node := ast.extra[ex + 2 + fi * 3 + 1]
+			fd_node := ast.extra[ex + 2 + fi * 3 + 2]
 			ft_name := if ft_node != AST_NONE {
 				ast.strings.get(ast.lhs(ft_node)).clone()
 			} else {
@@ -743,11 +921,19 @@ export fn check_ast(ast Ast) HirModule {
 			}
 			fnames.append(fn_name)
 			ftypes.append(cx.resolve_type(ft_name))
+			fdefs.append(
+				if fd_node != AST_NONE {
+					cx.check_expr(ast, fd_node)
+				} else {
+					HIR_NONE
+				}
+			)
 			fi += 1
 		}
 
 		cx.hir.structs[sid.to_int()].field_names = fnames
 		cx.hir.structs[sid.to_int()].field_types = ftypes
+		cx.hir.structs[sid.to_int()].field_defaults = fdefs
 	}
 
 	// Pass 1: declare all function and method signatures.
@@ -760,13 +946,16 @@ export fn check_ast(ast Ast) HirModule {
 		ex := ast.rhs(decl).to_int()
 		ret_name := ast.strings.get(ast.extra[ex]).clone()
 		flags := ast.extra[ex + 1]
-		is_ext := flags >= 2
+		is_ext := is_extern_flag(flags)
+		recv_var := is_recv_var_flag(flags)
 		pcount := ast.extra[ex + 2].to_int()
 		body_node := ast.extra[ex + 3 + pcount * 2]
 		recv_idx := ex + 3 + pcount * 2 + 1
 		recv_id := if recv_idx < ast.extra.length() { ast.extra[recv_idx] } else { 0 }
 		var pnames = List[String]()
 		var ptypes = List[UInt32]()
+		var pvars = List[Bool]()
+		var pdefs = List[UInt32]()
 		var name = raw_name
 
 		if recv_id != 0 {
@@ -774,6 +963,8 @@ export fn check_ast(ast Ast) HirModule {
 			name = f"{rname}__{name}"
 			pnames.append("self")
 			ptypes.append(cx.resolve_type(rname))
+			pvars.append(recv_var)
+			pdefs.append(HIR_NONE)
 		}
 
 		for i in 0..pcount {
@@ -785,6 +976,10 @@ export fn check_ast(ast Ast) HirModule {
 			}
 			pnames.append(pn)
 			ptypes.append(pt)
+			pvars.append(read_fn_param_var(ast, ex, pcount, i))
+
+			pd := read_fn_param_default(ast, ex, pcount, i)
+			pdefs.append(if pd != AST_NONE { cx.check_expr(ast, pd) } else { HIR_NONE })
 		}
 
 		ret_ty := cx.resolve_type(ret_name)
@@ -810,6 +1005,8 @@ export fn check_ast(ast Ast) HirModule {
 				local_mut: [],
 				body: HIR_NONE,
 				span: ast.span(decl).clone(),
+				param_is_var: pvars,
+				param_defaults: pdefs,
 			)
 		)
 	}
@@ -833,7 +1030,11 @@ export fn check_ast(ast Ast) HirModule {
 		for p in 0..pcount {
 			pname := cx.hir.funcs[i].param_names[p].clone()
 			ptype := cx.hir.funcs[i].param_types[p]
-			_id := cx.declare_local(pname, ptype, false)
+			pmut := (
+				p < cx.hir.funcs[i].param_is_var.length()
+				and cx.hir.funcs[i].param_is_var[p]
+			)
+			_id := cx.declare_local(pname, ptype, pmut)
 		}
 
 		if not cx.hir.funcs[i].is_extern {
@@ -923,6 +1124,7 @@ fn register_project_structs(
 			fc := mod.ast.extra[ex + 1].to_int()
 			var fnames = List[String]()
 			var ftypes = List[UInt32]()
+			var fdefs = List[UInt32]()
 			var fi = 0
 
 			while fi < fc {
@@ -933,17 +1135,26 @@ fn register_project_structs(
 				)
 
 				ft_node := mod.ast.extra[ex + 2 + fi * 3 + 1]
+				fd_node := mod.ast.extra[ex + 2 + fi * 3 + 2]
 				ft_name := if ft_node != AST_NONE {
 					mod.ast.strings.get(mod.ast.lhs(ft_node)).clone()
 				} else {
 					"Int"
 				}
 				ftypes.append(cx.resolve_type(ft_name))
+				fdefs.append(
+					if fd_node != AST_NONE {
+						cx.check_expr(mod.ast, fd_node)
+					} else {
+						HIR_NONE
+					}
+				)
 				fi += 1
 			}
 
 			cx.hir.structs[sid.to_int()].field_names = fnames
 			cx.hir.structs[sid.to_int()].field_types = ftypes
+			cx.hir.structs[sid.to_int()].field_defaults = fdefs
 		}
 	}
 }
@@ -993,7 +1204,8 @@ fn register_project_funcs(
 			ex := mod.ast.rhs(decl).to_int()
 			ret_name := mod.ast.strings.get(mod.ast.extra[ex]).clone()
 			flags := mod.ast.extra[ex + 1]
-			is_ext := flags >= 2
+			is_ext := is_extern_flag(flags)
+			recv_var := is_recv_var_flag(flags)
 			pcount := mod.ast.extra[ex + 2].to_int()
 			body_node := mod.ast.extra[ex + 3 + pcount * 2]
 			recv_idx := ex + 3 + pcount * 2 + 1
@@ -1009,10 +1221,14 @@ fn register_project_funcs(
 			}
 			var pnames = List[String]()
 			var ptypes = List[UInt32]()
+			var pvars = List[Bool]()
+			var pdefs = List[UInt32]()
 
 			if recv_id != 0 {
 				pnames.append("self")
 				ptypes.append(cx.resolve_type(recv_name))
+				pvars.append(recv_var)
+				pdefs.append(HIR_NONE)
 			}
 
 			for i in 0..pcount {
@@ -1020,6 +1236,16 @@ fn register_project_funcs(
 				pt_name := mod.ast.strings.get(mod.ast.extra[ex + 4 + i * 2]).clone()
 				pnames.append(pn)
 				ptypes.append(cx.resolve_type(pt_name))
+				pvars.append(read_fn_param_var(mod.ast, ex, pcount, i))
+
+				pd := read_fn_param_default(mod.ast, ex, pcount, i)
+				pdefs.append(
+					if pd != AST_NONE {
+						cx.check_expr(mod.ast, pd)
+					} else {
+						HIR_NONE
+					}
+				)
 			}
 
 			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
@@ -1049,6 +1275,8 @@ fn register_project_funcs(
 					local_mut: [],
 					body: HIR_NONE,
 					span: mod.ast.span(decl).clone(),
+					param_is_var: pvars,
+					param_defaults: pdefs,
 				)
 			)
 		}
@@ -1122,13 +1350,19 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 			PURITY_TOTAL
 		}
 		cx.loop_depth = 0
+
 		for p in 0..cx.hir.funcs[i].param_names.length() {
+			pmut := (
+				p < cx.hir.funcs[i].param_is_var.length()
+				and cx.hir.funcs[i].param_is_var[p]
+			)
 			_id := cx.declare_local(
 				cx.hir.funcs[i].param_names[p].clone(),
 				cx.hir.funcs[i].param_types[p],
-				false,
+				pmut,
 			)
 		}
+
 		if not cx.hir.funcs[i].is_extern {
 			cx.hir.funcs[i].body = cx.check_block(mod.ast, body_nodes[i])
 		}

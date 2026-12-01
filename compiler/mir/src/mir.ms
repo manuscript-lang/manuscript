@@ -35,6 +35,7 @@ export MOP_PRINT_INT UInt8 := 23  // a=int_val_id, b=0
 export MOP_STRUCT_INIT UInt8 := 24  // a=struct_idx, b=extra_idx -> [fc, v0, ...]
 export MOP_FIELD_GET UInt8 := 25  // a=struct_val_id, b=field_idx
 export MOP_FIELD_SET UInt8 := 26  // a=local_id, b=extra_idx -> [field_idx, val_id]
+export MOP_LOCAL_ADDR UInt8 := 27  // a=local_id, b=0 (ptr to local)
 // Terminators
 export MOP_JMP UInt8 := 40  // a=target_blk, b=0
 export MOP_BRIF UInt8 := 41  // a=cond_val, b=extra_idx -> [then_blk, else_blk]
@@ -65,6 +66,7 @@ export type MirFunc {
 	ints List[Int]
 	strings List[String]
 	blocks List[MirBlock]
+	param_is_var List[Bool] = []
 }
 
 export type MirModule {
