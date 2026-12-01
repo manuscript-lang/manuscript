@@ -25,6 +25,7 @@ import (
 	lower_hir from "@mir/lower.ms",
 	print_mir from "@mir/print.ms",
 	verify_mir from "@mir/verify.ms",
+	optimize_mir from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
 	load_project from "@project/loader.ms",
 	parse from "@syntax/parser.ms",
@@ -88,7 +89,19 @@ fn compile_to_object(path String, debug Bool, emit_kind String) Int {
 		return 0
 	}
 
-	mir := lower_hir(hir)
+	var mir = lower_hir(hir)
+
+	if not debug {
+		opt_res := optimize_mir(mir)
+
+		if opt_res.is_error() {
+			note(opt_res.err().message)
+			return 1
+		}
+
+		mir = opt_res.get()
+	}
+
 	verrs := verify_mir(mir)
 
 	if not verrs.is_empty() {
@@ -137,7 +150,19 @@ fn build_file(path, output String, debug Bool) Int {
 		return 1
 	}
 
-	mir := lower_hir(hir)
+	var mir = lower_hir(hir)
+
+	if not debug {
+		opt_res := optimize_mir(mir)
+
+		if opt_res.is_error() {
+			note(opt_res.err().message)
+			return 1
+		}
+
+		mir = opt_res.get()
+	}
+
 	verrs := verify_mir(mir)
 
 	if not verrs.is_empty() {
