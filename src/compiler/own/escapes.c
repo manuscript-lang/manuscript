@@ -533,17 +533,14 @@ void ms_own_escapes(MsCheckProgram *program) {
                        callable->body);
     }
   }
-  for (int round = 0; round < 12; round++) {
+  do {
     pass.changed = false;
     for (size_t module = 0; module < count; module++) {
       if (pass.modules[module].ok != NULL) {
         settle(&pass, (uint32_t)module, &scans[module]);
       }
     }
-    if (!pass.changed) {
-      break;
-    }
-  }
+  } while (pass.changed);
   for (size_t module = 0; module < count; module++) {
     const Module *state = &pass.modules[module];
     const MsFacts *facts = &program->modules.ptr[module].facts;

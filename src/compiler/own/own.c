@@ -26,7 +26,7 @@ void ms_own_check(MsCheckProgram *program) {
   MsClassifier classes = ms_class_new(program);
   MsUsesSeen *seen = NULL;
   ms_own_uses(program, &classes, &seen);
-  for (int round = 0; round < 4 && ms_own_taken(program); round++) { /* a taken parameter moves the caller's argument */
+  while (ms_own_taken(program)) { /* a taken parameter moves the caller's argument */
     ms_own_uses(program, &classes, &seen);
   }
   ms_own_escapes(program);

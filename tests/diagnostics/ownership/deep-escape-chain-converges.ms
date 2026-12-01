@@ -1,0 +1,65 @@
+// conform: tags=ownership,closures
+// conform: phase=check
+fn h14(f fn() Int) fn() Int {
+	return f
+}
+
+fn h13(f fn() Int) fn() Int {
+	return h14(f)
+}
+
+fn h12(f fn() Int) fn() Int {
+	return h13(f)
+}
+
+fn h11(f fn() Int) fn() Int {
+	return h12(f)
+}
+
+fn h10(f fn() Int) fn() Int {
+	return h11(f)
+}
+
+fn h09(f fn() Int) fn() Int {
+	return h10(f)
+}
+
+fn h08(f fn() Int) fn() Int {
+	return h09(f)
+}
+
+fn h07(f fn() Int) fn() Int {
+	return h08(f)
+}
+
+fn h06(f fn() Int) fn() Int {
+	return h07(f)
+}
+
+fn h05(f fn() Int) fn() Int {
+	return h06(f)
+}
+
+fn h04(f fn() Int) fn() Int {
+	return h05(f)
+}
+
+fn h03(f fn() Int) fn() Int {
+	return h04(f)
+}
+
+fn h02(f fn() Int) fn() Int {
+	return h03(f)
+}
+
+fn h01(f fn() Int) fn() Int {
+	return h02(f)
+}
+
+fn main() Void {
+	s := "hello".clone()
+	f := h01(() => s.length())
+	print(s)
+	print(f())
+}
+// expect-error: MS3000 61:14 this closure outlives the statement, so it takes `s` with it, but `s` is used again at 62:11; capture `s.clone()` to keep the original
