@@ -46,15 +46,11 @@ fn tally(lines List[String]) Map[String, Int] {
 - **Waiting:** no `async`. A waiting call returns a Promise already running; start several, `wait_all` them. Streams are read with `for line in stream | lines`. Share state through one owner and a pipe.
 - **Tests:** `test "name" { ... }` blocks beside the code, run by `ms test`.
 
-## Changing existing code
-
-Read the file, its tests and `ms.toml` first, and match the style around you. Add an enum case, then let `ms check` list every `match` that must handle it. (`--fix` does not write the arms; add them by hand.) Change a signature, then fix each call the checker reports. Keep the change small, run `ms check --only types --fix`, `ms test`, then `ms check --test`. Add a `test` for the behavior you changed.
-
 ## Syntax card
 
 A body is a `{ ... }` block, formatted with tabs by `ms fmt`; indentation carries no meaning. A module contains imports and declarations; `main` is its entry point. Fields belong inside `type`; methods sit beside it with implicit `self`; `fn var` permits receiver mutation, `fn hold` returns a borrow of the receiver, `fn move` takes it.
 
-<!-- complete: skill-core.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Counter {
     n Int = 0
@@ -89,7 +85,7 @@ fn main() Void! {
 - Imports: `import name from "./other.ms"` and `import sqrt from "@std/math/math.ms"`; `export` shares a declaration; `ms search <name>` prints a name's import line.
 - `enum Choice { ... }` with cases `Empty` and `Value(n Int)`, built `Choice.Value(2)`, matched with arms `Empty =>`, `Value(n) =>`, `_ =>`. Keep `match` flat: bind with an early exit, use `?`, or call a small helper.
 - Text: `"plain"` never interpolates (braces are literal), `f"total {n}"` interpolates, `r"\d+"` is raw, `"""` and `r"""` open multi-line text on the next line.
-- Effects: narrow directives above functions that reach files, the clock or the network; they do not run effects. `ms check` ignores effects; `ms check --test` reports each one a function reaches (`std.fs.read`, `std.fs.write`, `std.clock.read`, `std.net...`) and the message names the exact directive to add. `print` needs none.
+- Effects: a function is pure unless a comment permits what it reaches. `main` and `test` may do anything; any other function that prints, reads a file, the clock or the network needs `// ms: allow_effect std.console.write` (`std.fs.read`, `std.fs.write`, `std.clock.read`, `std.net...`) above it, and so does each caller on the way. Lint reports a missing one as a warning that names the exact line.
 - Iteration over your own data: a record with a `&` field (a *look*) and `fn var next() &T?` works in `for` with no copies. There is no stdlib cursor type; write the record when you need one.
 - Not in the language: no `~ & | ^ << >>` operators (`bit_and`, `bit_or`, `bit_not`, `shift_left`, `shift_right` from `@std/math/math.ms`); no `let`, no `assert` (import `expect_equal`, `expect_true` from `@std/test/test.ms`, call with `?`), no `x is Case` (use `match`), no static or constructor methods (write a free function `new_store()`), no `fn var` on a free function (use `var` on the parameter), no `export` on methods (they travel with the type), no tuples (a `type`), no references to functions (a function is not a value to borrow or move). An unused binding is an error: write `_name`. Closeable values clean up at scope end; there is no GC.
 
@@ -108,8 +104,8 @@ Four rules cover most compiler errors; an error that names one is that rule.
 - Language: [Program structure](references/program-structure.md), [Projects, ms.toml and packages](references/projects-and-packages.md), [Values and control](references/values-and-control.md), [Types and functions](references/types-and-functions.md).
 - Data and failure: [Collections and pipelines](references/collections-and-pipelines.md), [Errors and optionals](references/errors-and-optionals.md), [Ownership and cleanup](references/ownership-and-cleanup.md).
 - Concurrency and services: [Effects and concurrency](references/effects-and-concurrency.md), [Servers and state](references/servers-and-state.md).
-- Checking: [Validation](references/validation.md) (tests, diagnostics, a wrong/right table of habits from other languages).
+- Checking: [Validation](references/validation.md) (the `ms` commands, tests, a wrong/right table of habits from other languages).
 
-## Verify
+## Commands
 
-Run `ms check --only types --fix <file>` first; it applies mechanical repairs but does not format: run `ms fmt` before `ms check --test`. Pass program arguments after `--`: `ms run main.ms -- in.json out.json`. Run applicable `ms check`, `ms run` and `ms test` commands after editing. `ms help <code>` says what a diagnostic code means; The default text output is compact and complete for agents; add `--json` only when a program must parse the result (it is several times larger). Check behavior, not just compilation; report unrun checks. Include imports. Prelude collections, Optional, Result, Error and print need none. For additional APIs, `ms search <words>` supplies signatures/imports; do not guess.
+`ms check <file.ms>` reports types, formatting and lint together; `--test` also runs the tests and `--deny-warnings` fails on lint warnings. `ms fmt` formats, `ms run main.ms -- in.json out.json` runs with arguments, `ms test` runs `test` blocks. `ms search <words>` prints signatures and import lines; `ms help <code>` explains a diagnostic code. Inside a project the target defaults to `./ms.toml`.

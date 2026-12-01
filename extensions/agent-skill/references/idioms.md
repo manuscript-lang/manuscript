@@ -8,7 +8,7 @@ Pick the section for the task: data and reports (1 to 2), failure and ownership 
 
 A record holds the facts; an enum names the states and carries what each state needs. `match` covers every case, so adding a case makes the compiler point at each function to update; use `_ =>` only for "everything else". Derive values with a pipeline (`xs | .filter(f) | .map(g) | .sum()`); use a `for` loop when building a Map or changing a `var`.
 
-<!-- complete: idiom-orders.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Order {
     id Int
@@ -86,7 +86,7 @@ fn main() Void {
 
 Parse each line into a record or `null`, keep the successes in a loop, group into a Map, sort the keys, and `join` the output. Report what was skipped instead of failing silently. Test an Optional with `v == null` (return early) or `v != null`; afterwards `v` reads as its payload.
 
-<!-- complete: idiom-report.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Sale {
     region String
@@ -148,7 +148,7 @@ fn main() Void {
 
 A function that can fail returns `T!` (a Result). Inside it, `?` unwraps a success and returns the error early, so the happy path reads straight down. Turn an Optional into a Result with `ok_or(x, Error(...))`. The message names the input; `kind` is a short code such as `"EINVAL"`. The caller decides: `?` again, `if r.is_error() { ... }`, or `.get_or(default)`. Nothing is thrown and a Result is never dropped.
 
-<!-- complete: idiom-lines.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Line {
     name String
@@ -204,7 +204,7 @@ fn main() Void {
 
 Borrowing is the default: a plain parameter reads its argument in place and the caller keeps it. A function that changes its argument says `var` (`fn add_gift(var cart Cart)`); one that stores it says `move` (`fn archive(move cart Cart, ...)`). Calls write neither: `add_gift(cart)`. A moved value is dead afterwards, so pass `.clone()` when the original is still needed. `.clone()` is the only copy, so scanning for it shows where data is duplicated.
 
-<!-- complete: idiom-cart.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Cart {
     owner String
@@ -243,9 +243,9 @@ fn main() Void {
 
 ## 5. Parse text with a cursor type and an enum tree
 
-A parser is a record holding the input and a position, with `fn var` methods that advance it. Each grammar rule is one method returning `Node!`; the tree is an `enum` and evaluation is a recursive `match`. Loop in a rule for repetition (`while self.peek() == "*"`); recurse for nesting. Interpreters, SQL, markdown, jq and make clones all take this shape: tokenize or index the text, parse to an enum, evaluate with `match`.
+A parser is a record holding the input and a position, with `fn var` methods that advance it. Each grammar rule is one method returning `Node!`; the tree is an `enum` and evaluation is a recursive `match`. Loop in a rule for repetition (`while self.at("*")`); recurse for nesting. Interpreters, SQL, markdown, jq and make clones all take this shape: tokenize or index the text, parse to an enum, evaluate with `match`.
 
-<!-- complete: idiom-calc.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 enum Expr {
     Num(value Int)
@@ -276,19 +276,26 @@ type Parser {
     pos Int
 }
 
-fn hold Parser.peek() &String {
-    return self.chars.get_or(self.pos, "")
+fn Parser.at(text String) Bool {
+    return self.pos < self.chars.length() and self.chars[self.pos] == text
+}
+
+fn Parser.at_digit() Bool {
+    if self.pos >= self.chars.length() { return false }
+
+    c := self.chars[self.pos]
+    return c >= "0" and c <= "9"
 }
 
 fn var Parser.skip_spaces() Void {
-    while self.peek() == " " {
+    while self.at(" ") {
         self.pos += 1
     }
 }
 
 fn var Parser.number() Expr! {
     start := self.pos
-    while self.peek() >= "0" and self.peek() <= "9" and not self.peek().is_empty() {
+    while self.at_digit() {
         self.pos += 1
     }
 
@@ -303,19 +310,19 @@ fn var Parser.number() Expr! {
 fn var Parser.atom() Expr! {
     self.skip_spaces()
 
-    if self.peek() == "-" {
+    if self.at("-") {
         self.pos += 1
 
         inner := self.atom()?
         return ok(Expr.Neg(inner))
     }
 
-    if self.peek() == "(" {
+    if self.at("(") {
         self.pos += 1
 
         inner := self.sum()?
         self.skip_spaces()
-        if self.peek() != ")" {
+        if not self.at(")") {
             return error(Error(f"expected ) at {self.pos}", kind: "EINVAL"))
         }
 
@@ -330,7 +337,7 @@ fn var Parser.product() Expr! {
     var left = self.atom()?
     self.skip_spaces()
 
-    while self.peek() == "*" {
+    while self.at("*") {
         self.pos += 1
 
         right := self.atom()?
@@ -344,7 +351,7 @@ fn var Parser.product() Expr! {
 fn var Parser.sum() Expr! {
     var left = self.product()?
 
-    while self.peek() == "+" {
+    while self.at("+") {
         self.pos += 1
 
         right := self.product()?
@@ -374,13 +381,13 @@ fn main() Void {
 ```
 
 - Rebinding a changing value is `var left = ...` then `left = Expr.Mul(left, right)`; `var x := e` is not valid.
-- `self.chars.get_or(self.pos, "")` reads past the end safely; compare the empty string to detect the end. `peek` returns a borrow of the receiver, so it is `fn hold Parser.peek() &String`.
+- `at` checks the position before reading, so the end of input is just `false`; it compares in place and copies nothing.
 
 ## 6. Algorithms: grids, queues, visited sets
 
 Breadth-first search is a `List` used as a queue with a `head` index, a `Map` or `Set` of visited keys, and an Optional result. Key a visited set by a string such as `f"{row},{col}"`. A record with two Ints is the point type. Return `null` for "no path" and let the caller test it with `steps != null`. Dynamic programming is a `var` List of the right length updated in a loop.
 
-<!-- complete: idiom-bfs.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Point {
     row, col Int
@@ -448,7 +455,7 @@ fn main() Void {
 
 Read commands from stdin, keep the state in one record, and give each command a small `fn var` method that returns the reply line. Dispatch with `match` on the command word; check the token count and number syntax first and return `error: ...` lines before changing anything. Call it as `run_command(var shop, line)`.
 
-<!-- complete: idiom-shop.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
     stdin from "@std/io/io.ms",
@@ -513,7 +520,7 @@ fn main() Void! {
 
 An `interface` lists the operations a caller depends on; a type satisfies it by having methods with those signatures, with no `implements`. Generic functions take bounds written after the name: `T Equal`, `T Comparable`, `T Hashable` for equality, order and map keys, `T Hashable & Clonable` for several. A function that only picks an element needs no `Clonable`: it returns a borrow (`hold items`, `&T?`) and the caller clones if it keeps the result.
 
-<!-- complete: idiom-shapes.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 interface Shape {
     fn area() Float
@@ -576,7 +583,7 @@ fn main() Void {
 
 Standard input, files and sockets are streams. `stdin() | lines | collect(null)?` reads every line into a List, in a function that returns a Result. Count with `counts.add(key.clone(), counts.get_or(key, 0) + 1)`, then sort and slice the entries.
 
-<!-- complete: idiom-words.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
     stdin from "@std/io/io.ms",
@@ -606,9 +613,9 @@ fn main() Void! {
 
 ## 10. A command-line tool: arguments, a file, typed JSON
 
-`arguments()` returns the program arguments; `ok_or(arguments().first(), Error("usage: ..."))?` turns a missing one into a usage error. `read_file(path, max_bytes: n).wait()?` reads bytes; `.decode_utf8()` returns an Optional, so `ok_or(bytes.decode_utf8(), Error(...))?` turns it into an error. `parse[Config](text)` reads typed JSON (missing fields take their defaults); `stringify(config)?` writes it back. `main` returns `Void!`, so a failure prints the error and exits nonzero.
+`arguments()` returns the program arguments; `first()` borrows from the list, so `ok_or(arguments().first().clone(), Error("usage: ..."))?` takes a copy and turns a missing one into a usage error. `read_file(path, max_bytes: n).wait()?` reads bytes; `.decode_utf8()` returns an Optional, so `ok_or(bytes.decode_utf8(), Error(...))?` turns it into an error. `parse[Config](text)` reads typed JSON (missing fields take their defaults); `stringify(config)?` writes it back. `main` returns `Void!`, so a failure prints the error and exits nonzero.
 
-<!-- complete: idiom-config.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
     parse, stringify from "@std/data/json.ms",
@@ -631,7 +638,7 @@ fn load(path String) Config! {
 
 fn main() Void! {
     path := ok_or(
-        arguments().first(),
+        arguments().first().clone(),
         Error("usage: config <file.json>", kind: "EINVAL"),
     )?
     config := load(path)?
@@ -644,7 +651,7 @@ fn main() Void! {
 
 A value that owns a resource (a file, a socket) closes when its scope ends, on every path including `?` and `return error(...)`. There is no `close` to forget; bind it with `file := open(path)?` and read from `file.reader()?`.
 
-<!-- complete: idiom-count.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
     lines from "@std/io/steps.ms",
@@ -675,7 +682,7 @@ fn main() Void! {
 
 A call that waits (reading a file, a request) returns a Promise that is already running. There is no `async`. Start several with `map`, then `wait_all` them; the first failure cancels the rest. Share state between tasks by giving it one owner and sending messages through a pipe, never by sharing a `var` (see servers-and-state.md).
 
-<!-- complete: idiom-rows.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
     wait_all from "@std/concurrency/promise.ms",
@@ -708,9 +715,9 @@ fn main() Void! {
 
 ## 13. Test next to the code
 
-A `test "name" { ... }` block sits in the same file and runs with `ms test`. Test the rules where a mistake costs something, with `expect_equal(actual, expected)?`. Run `ms check --only types --fix`, then `ms check --test`, before calling work done.
+A `test "name" { ... }` block sits in the same file and runs with `ms test`. Test the rules where a mistake costs something, with `expect_equal(actual, expected)?`.
 
-<!-- complete: idiom-totals.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import expect_equal from "@std/test/test.ms"
 

@@ -2,7 +2,7 @@
 
 Prelude constructors: `[1, 2]`, `{"a": 1}`, `List[Int](reserve: 8)`, `Map[String, Int]()`, `Set[Int]()`. An empty `[]` or `{}` is an error unless the context gives its type (`xs List[Int] := []`, an argument, a return, a field). Mutation requires var; a List is read with `xs[i]`.
 
-<!-- complete: collections.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 fn main() Int {
     values := [1, 2, 3, 4]

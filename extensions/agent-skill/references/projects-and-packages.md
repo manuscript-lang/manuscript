@@ -20,7 +20,7 @@ entry = "./src/main.ms"
 - `name` names the project. `source` is the source directory. `entry` is the executable entry file; omit it for a library (`run` and `build` then need one; there is no default). `version = "1.2.3"` (optional, no leading `v`) is for packages used as dependencies.
 - Every manifest path is relative to the directory holding `ms.toml`. `entry` is not relative to `source`.
 - Modules are found by following imports from the entry; they are not listed. `ms check ms.toml` checks every `.ms` file below `source` plus `test.ms` and `*_test.ms`.
-- A library is a manifest with no `entry`; `check`, `lint` and `test` include every source module.
+- A library is a manifest with no `entry`; `check` and `test` include every source module.
 
 ## Imports
 
@@ -59,7 +59,7 @@ entry = "./src/main.ms"
 
 ## Packages
 
-A package is a library project in a git repository. Add one with `ms add <url> --version 1.2` (or `--tag v1`, or `--sha <40 hex digits>`); it writes the dependency into `ms.toml` and installs it. `ms remove @name` takes it out, `ms install` resolves everything and writes `ms.lock` (commit it), `ms install --update @name` picks the version again. `check`, `build`, `run`, `test` and `lint` never use the network.
+A package is a library project in a git repository. Add one with `ms add <url> --version 1.2` (or `--tag v1`, or `--sha <40 hex digits>`); it writes the dependency into `ms.toml` and installs it. `ms remove @name` takes it out, `ms install` resolves everything and writes `ms.lock` (commit it), `ms install --update @name` picks the version again. `check`, `build`, `run` and `test` never use the network.
 
 <!-- manifest: package-user -->
 ```toml
@@ -117,6 +117,6 @@ entry = "src/main.ms"
 - `import greet from "@util/greet.ms"` imports a member like a package. A member that uses another member's effects allows them under `[effects]`.
 - Run commands from a member, or pass its `ms.toml`. At a root with no `[project]`, `check`, `fmt` and `test` run on every member; a command that makes one program asks you to name a member.
 
-## Checks
+## Errors
 
-`ms check ms.toml`, then `ms test ms.toml`, then `ms check --test`. A missing lock entry says to run `ms install`. Unknown keys, a missing `entry` file, an unknown alias and an unresolved import are errors that name the line.
+A missing lock entry says to run `ms install`. Unknown keys, a missing `entry` file, an unknown alias and an unresolved import are errors that name the line.

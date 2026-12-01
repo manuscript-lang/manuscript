@@ -7,7 +7,7 @@ A `serve` handler runs on many threads and only reads what it captures, so it ca
 - Keep one `gate` writer open so the owner does not end early; close it after `server.close()`.
 - A pipe carries any value, including a record holding a `WriteStream`. A handler that wants answers or pushes (chat, live updates) sends the owner its own writer inside a request; the owner keeps it and writes to it later. Data a handler only reads lives in a read-only source (a file, or a value built before `serve`).
 
-<!-- complete: server-state.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
     promise from "@std/concurrency/promise.ms",
@@ -30,7 +30,9 @@ fn tally(var hits ReadStream[String]) Map[String, Int]! {
 // One handler call: tell the owner which path was hit, then answer.
 fn record(events Pipe[String], path String) HttpResponse {
     var out = events.writer()
-    if out.write(path.clone()).is_error() { return text(503, "busy") }
+    if out.write(path.clone()).is_error() or out.flush().is_error() {
+        return text(503, "busy")
+    }
 
     return text(200, "ok")
 }

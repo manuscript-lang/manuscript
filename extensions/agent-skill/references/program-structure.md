@@ -4,7 +4,7 @@ A file is a module: imports, then types, functions and methods. `fn main()` take
 
 A body is a `{ ... }` block; `ms fmt` indents it with tabs. Fields belong inside `type`; receiver methods sit beside it. `self` is implicit. `fn var` mutates the receiver.
 
-<!-- complete: counter.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Counter {
     n Int = 0
