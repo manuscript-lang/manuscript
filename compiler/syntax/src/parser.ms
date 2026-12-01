@@ -1857,22 +1857,120 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 		self.pos += 1
 		self.skip_newlines()
 
-		// Pipe shorthand `xs | .map(f)`
-		var right = AST_NONE
-
-		if k == TK_PIPE and self.peek() == TK_DOT {
-			self.pos += 1
-			right = self.parse_unary()
-		} else {
-			right = self.parse_expr(prec + 1)
+		if k == TK_PIPE {
+			left = self.parse_pipe(left)
+			continue
 		}
 
+		right := self.parse_expr(prec + 1)
 		ex := self.ast.push_extra(left)
 		_r := self.ast.push_extra(right)
 		left = self.ast.add_node(NK_BINARY, binop_code(k), ex, span)
 	}
 
 	return left
+}
+
+fn var Parser.parse_pipe(left UInt32) UInt32 {
+	if self.peek() == TK_DOT {
+		return self.parse_postfix(left)
+	}
+
+	step_start := self.cur_span().start
+	var callee = AST_NONE
+
+	if is_contextual_name(self.peek()) {
+		name_id := self.intern_advance()
+		callee = self.ast.add_node(
+			NK_IDENT,
+			name_id,
+			0,
+			Span(self.file, step_start, self.cur_span().end),
+		)
+	} else {
+		callee = self.parse_primary()
+	}
+
+	while self.peek() == TK_DOT {
+		self.pos += 1
+
+		member_id := self.intern_advance()
+		callee = self.ast.add_node(
+			NK_MEMBER,
+			callee,
+			member_id,
+			Span(self.file, step_start, self.cur_span().end),
+		)
+	}
+
+	var args = [left]
+
+	if self.peek() == TK_LPAREN {
+		self.pos += 1
+		self.paren_depth += 1
+
+		prev_nb := self.no_brace
+		self.no_brace = false
+		self.skip_newlines()
+
+		while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
+			if is_contextual_name(self.peek()) and self.peek_at(1) == TK_COLON {
+				lbl_start := self.cur_span().start
+				lbl_id := self.intern_advance()
+				self.pos += 1
+
+				val_expr := self.parse_expr(1)
+				args.append(
+					self.ast.add_node(
+						NK_NAMED_ARG,
+						lbl_id,
+						val_expr,
+						Span(
+							self.file,
+							lbl_start,
+							self.cur_span().end,
+						),
+					)
+				)
+			} else {
+				args.append(self.parse_expr(1))
+			}
+
+			self.skip_newlines()
+
+			if self.peek() == TK_COMMA {
+				self.pos += 1
+				self.skip_newlines()
+			} else {
+				break
+			}
+		}
+
+		self.no_brace = prev_nb
+		self.paren_depth -= 1
+
+		_rp := self.expect(TK_RPAREN, "`)`")
+	}
+
+	ex := self.ast.push_extra(args.length().to_uint32() or 0)
+	for arg in args {
+		_a := self.ast.push_extra(arg)
+	}
+
+	span := Span(self.file, step_start, self.cur_span().end)
+	var step = if self.ast.tag(callee) == NK_IDENT {
+		self.ast.add_node(NK_CALL, self.ast.lhs(callee), ex, span)
+	} else {
+		self.ast.add_node(NK_CALL_EXPR, callee, ex, span)
+	}
+
+	if self.peek() == TK_QUESTION {
+		q_span := self.cur_span()
+		self.pos += 1
+		step = self.ast.add_node(NK_TRY, step, 0, q_span)
+	}
+
+	return step
 }
 
 fn var Parser.parse_unary() UInt32 {

@@ -373,7 +373,7 @@ fn cmd_check_file(file String, json_mode, with_text Bool) Int {
 	hir_res := load_hir_for(file)
 
 	if hir_res.is_error() {
-		msg := hir_res.err().message
+		msg := hir_res.err().message.clone()
 
 		if json_mode {
 			e_msg := json_escape(msg)
@@ -408,7 +408,7 @@ fn cmd_check_file(file String, json_mode, with_text Bool) Int {
 			file.clone()
 		}
 		starts := if fi >= 0 and fi < hir.source_line_starts.length() {
-			hir.source_line_starts[fi]
+			hir.source_line_starts[fi].clone()
 		} else {
 			List[UInt32]()
 		}
@@ -678,17 +678,17 @@ fn cmd_test(file String, debug, json_mode Bool, link_libs, run_args List[String]
 	for line in out_txt.lines() {
 		if line.starts_with("__MS_TEST_PASS__\t") {
 			parts := line.split("\t")
-			idx := if parts.length() > 1 { parts[1] } else { "0" }
-			tname := if parts.length() > 2 { parts[2] } else { "" }
+			idx := if parts.length() > 1 { parts[1].clone() } else { "0" }
+			tname := if parts.length() > 2 { parts[2].clone() } else { "" }
 			passed += 1
 			test_jsons.append(
 				f"    \{\"index\": {idx}, \"duration_ns\": 0, \"name\": \"{json_escape(tname)}\", \"status\": \"passed\"\}"
 			)
 		} else if line.starts_with("__MS_TEST_FAIL__\t") {
 			parts := line.split("\t")
-			idx := if parts.length() > 1 { parts[1] } else { "0" }
-			tname := if parts.length() > 2 { parts[2] } else { "" }
-			emsg := if parts.length() > 3 { parts[3] } else { "" }
+			idx := if parts.length() > 1 { parts[1].clone() } else { "0" }
+			tname := if parts.length() > 2 { parts[2].clone() } else { "" }
+			emsg := if parts.length() > 3 { parts[3].clone() } else { "" }
 			failed += 1
 			human_lines.append(f"FAIL {tname}: {emsg}")
 			test_jsons.append(
