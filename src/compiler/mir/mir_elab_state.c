@@ -148,21 +148,7 @@ ElOwner *el_odd(ElCx *cx, const ElState *state, uint32_t *count) {
 
 /* Equal states are the common join: the shared trees say so without reading an entry. */
 static bool el_state_equal(const ElState *x, const ElState *y) {
-  if (posmap_same_entries(&x->seq, &y->seq) && posmap_same_entries(&x->at, &y->at)) {
-    return true;
-  }
-  if (x->seq.len != y->seq.len) {
-    return false;
-  }
-  MsArena scratch = ms_arena_new();
-  const uint64_t *first = posmap_values(&scratch, &x->seq);
-  const uint64_t *second = posmap_values(&scratch, &y->seq);
-  bool same = true;
-  for (uint32_t index = 0; index < x->seq.len && same; index++) {
-    same = first[index] == second[index];
-  }
-  ms_arena_free(&scratch);
-  return same;
+  return posmap_same_values(&x->seq, &y->seq);
 }
 
 /* ---- tags ---- */

@@ -98,6 +98,8 @@ void ms_check_program_free(MsCheckProgram *program) {
   ms_property_memo_free(&program->properties);
   ms_free(program->decl_symbols);
   ms_free(program->decl_base);
+  ms_scope_free(&program->prelude_types);
+  ms_scope_free(&program->prelude_values);
   ms_defs_free(&program->defs);
   ms_tys_free(&program->types);
   ms_arena_free(&program->arena);

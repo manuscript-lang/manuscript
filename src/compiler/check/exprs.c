@@ -24,17 +24,9 @@ const MsSymbol *body_find_symbol(const Body *body, MsName name) {
     id = resolver_prelude_symbol(program, name);
   }
   /* `print` and `ok_or` are core functions every module sees, and `a..b` calls the collections function `range`. */
-  const MsSpan text = ms_names_span(program->names, name);
-  const bool range = ms_span_is_text(text, "..");
-  if (id == 0 && (range || ms_span_is_text(text, "print") || ms_span_is_text(text, "ok_or"))) {
-    const MsName home = intern(body, range ? "@std/collections/collections.ms" : "@std/core.ms");
-    const MsName target = range ? intern(body, "range") : name;
-    for (uint32_t index = 0; index < program->modules.len; index++) {
-      const MsSymbolId *symbol = program->modules.ptr[index].id == home
-                                     ? ms_scope_get(&program->modules.ptr[index].scope, target)
-                                     : NULL;
-      id = symbol != NULL ? *symbol : id;
-    }
+  if (id == 0) {
+    const MsSymbolId *core = ms_scope_get(&program->prelude_values, name);
+    id = core != NULL ? *core : 0;
   }
   return id != 0 ? &program->symbols.ptr[id] : NULL;
 }

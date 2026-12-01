@@ -180,6 +180,8 @@ typedef struct MsCheckProgram {
   MsSymbolId *decl_symbols; /* owned */
   uint32_t *decl_base;      /* owned: modules.len + 1 offsets into `decl_symbols` */
   size_t decl_symbols_len, decl_modules_len; /* the symbol and module counts the table was built at */
+  MsScope prelude_types;  /* owned: prelude type name -> symbol id */
+  MsScope prelude_values; /* owned: prelude value/operator name (`print`, `ok_or`, `..`) -> symbol id */
 } MsCheckProgram;
 
 /* Whether `module` is the program's own source, held to the rules for user code. A bundled module, and the checkout
@@ -212,6 +214,9 @@ void ms_check_attach_fix(MsCheckProgram *program, MsPos pos, MsPos end, MsString
 /* Declares a module's own types, functions, constants and aliases in its scope (a duplicate name is a
  * resolution diagnostic). Impl and test declarations declare nothing. */
 void ms_check_declare(MsCheckProgram *program, uint32_t module);
+
+/* Indexes prelude types and core/collections functions once every module is declared. */
+void ms_check_index_prelude(MsCheckProgram *program);
 
 /* The type parameters a declaration writes (none for a constant, an impl or a test). */
 MsTypeParams ms_check_decl_type_params(const MsDecl *decl);

@@ -1,6 +1,7 @@
 /* compiler/mir/mir_persist.c: see mir_persist.h. */
 #include "compiler/mir/mir_persist.h"
 
+#include "base/alloc.h"
 #include "compiler/mir/mir.h"
 
 enum {
@@ -323,9 +324,35 @@ static bool pm_same(const PMapNode *x, const PMapNode *y) {
   return true;
 }
 
-bool posmap_same_entries(const PosMap *x, const PosMap *y) {
+static bool posmap_same_entries(const PosMap *x, const PosMap *y) {
   if (x->root == NULL || y->root == NULL) {
     return x->root == y->root;
   }
   return x->height == y->height && pm_same(x->root, y->root);
+}
+
+bool posmap_same_values(const PosMap *x, const PosMap *y) {
+  if (x->len != y->len) {
+    return false;
+  }
+  if (x->len == 0 || posmap_same_entries(x, y)) {
+    return true;
+  }
+  uint64_t stack_a[64];
+  uint64_t stack_b[64];
+  const bool heap = x->len > MS_COUNT_OF(stack_a);
+  uint64_t *a = heap ? ms_alloc((size_t)x->len * sizeof *a) : stack_a;
+  uint64_t *b = heap ? ms_alloc((size_t)y->len * sizeof *b) : stack_b;
+  uint32_t na = 0, nb = 0;
+  pm_walk(x->root, a, &na);
+  pm_walk(y->root, b, &nb);
+  bool same = na == nb;
+  for (uint32_t i = 0; i < na && same; i++) {
+    same = a[i] == b[i];
+  }
+  if (heap) {
+    ms_free(a);
+    ms_free(b);
+  }
+  return same;
 }

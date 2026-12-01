@@ -9,9 +9,52 @@
 #include "compiler/check/std_exports.h"
 #include "compiler/check/bounds.h"
 #include "compiler/check/suggest.h"
-#include "base/cstr.h"
 
 static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms"};
+
+void ms_check_index_prelude(MsCheckProgram *program) {
+  const MsName core_file = ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[0]));
+  const MsName coll_file = ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[1]));
+  const MsModuleInfo *prelude_mods[MS_COUNT_OF(PRELUDE_MODULES)] = {NULL, NULL};
+  for (uint32_t i = 0; i < program->modules.len; i++) {
+    if (program->modules.ptr[i].id == core_file) {
+      prelude_mods[0] = &program->modules.ptr[i];
+    } else if (program->modules.ptr[i].id == coll_file) {
+      prelude_mods[1] = &program->modules.ptr[i];
+    }
+  }
+  for (size_t index = 0; index < MS_PRELUDE_TYPE_COUNT; index++) {
+    const MsName name = ms_names_intern(program->names, ms_span_of_text(MS_PRELUDE_TYPES[index]));
+    for (size_t at = 0; at < MS_COUNT_OF(PRELUDE_MODULES); at++) {
+      if (prelude_mods[at] == NULL) {
+        continue;
+      }
+      const MsSymbolId *symbol = ms_scope_get(&prelude_mods[at]->scope, name);
+      if (symbol != NULL) {
+        ms_scope_put(&program->prelude_types, name, *symbol);
+        break;
+      }
+    }
+  }
+  if (prelude_mods[0] != NULL) {
+    static const char *const CORE_FNS[] = {"print", "ok_or"};
+    for (size_t i = 0; i < MS_COUNT_OF(CORE_FNS); i++) {
+      const MsName name = ms_names_intern(program->names, ms_span_of_text(CORE_FNS[i]));
+      const MsSymbolId *symbol = ms_scope_get(&prelude_mods[0]->scope, name);
+      if (symbol != NULL) {
+        ms_scope_put(&program->prelude_values, name, *symbol);
+      }
+    }
+  }
+  if (prelude_mods[1] != NULL) {
+    const MsName range_name = ms_names_intern(program->names, ms_span_of_text("range"));
+    const MsSymbolId *symbol = ms_scope_get(&prelude_mods[1]->scope, range_name);
+    if (symbol != NULL) {
+      const MsName dots = ms_names_intern(program->names, ms_span_of_text(".."));
+      ms_scope_put(&program->prelude_values, dots, *symbol);
+    }
+  }
+}
 
 void resolver_init(Resolver *resolver, MsCheckProgram *program, uint32_t module) {
   *resolver = (Resolver){.program = program, .module = module, .report = true};
@@ -52,24 +95,8 @@ static bool find_variable(const Resolver *resolver, MsName name, MsTy *out) {
 
 /* The prelude type `name` names, or 0. */
 MsSymbolId resolver_prelude_symbol(const MsCheckProgram *program, MsName name) {
-  const MsSpan text = ms_names_span(program->names, name);
-  for (size_t index = 0; index < MS_PRELUDE_TYPE_COUNT; index++) {
-    if (!ms_span_is_text(text, MS_PRELUDE_TYPES[index])) {
-      continue;
-    }
-    for (size_t at = 0; at < MS_COUNT_OF(PRELUDE_MODULES); at++) {
-      uint32_t found = 0;
-      const MsName file = ms_names_intern(program->names, ms_span_of_text(PRELUDE_MODULES[at]));
-      for (; found < program->modules.len && program->modules.ptr[found].id != file; found++) {
-      }
-      const MsSymbolId *symbol =
-          found < program->modules.len ? ms_scope_get(&program->modules.ptr[found].scope, name) : NULL;
-      if (symbol != NULL) {
-        return *symbol;
-      }
-    }
-  }
-  return 0;
+  const MsSymbolId *symbol = ms_scope_get(&program->prelude_types, name);
+  return symbol != NULL ? *symbol : 0;
 }
 
 /* The symbol a name denotes as a type in the module's scopes, or 0. `known` is set when the name is known even

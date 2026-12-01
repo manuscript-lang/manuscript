@@ -1,9 +1,9 @@
 /* syntax/format_names.c: names that share a type are written together. Neighbouring fields, parameters
  * and enum payload names with the same type (and default) become `width, height Int`. Lists and runs
  * that hold a comment between the names stay as written. */
-#include <stdlib.h>
 #include <string.h>
 
+#include "base/sort.h"
 #include "compiler/syntax/format_internal.h"
 
 enum { GROUP_LIMIT = 32 };
@@ -18,19 +18,12 @@ typedef struct Item {
 
 MS_LIST_DEFINE(ItemList, item_list, Item)
 
-typedef struct NameEdit {
-  size_t lo, hi;
-  MsSpan text;
-} NameEdit;
-
-MS_LIST_DEFINE(NameEditList, name_edit_list, NameEdit)
-
 typedef struct Ctx {
   Fmt *f;
   MsSpan text;
   const MsToken *tok;
   size_t ntok;
-  NameEditList edits;
+  EditList edits;
 } Ctx;
 
 static bool opens(MsTok k) {
@@ -123,7 +116,7 @@ static void join_run(Ctx *c, const Item *items, size_t first, size_t last) {
   }
   fmt_put(&text, ms_span_of_text(" "));
   fmt_put(&text, fmt_slice(c->text, items[first].rest_lo, items[first].rest_hi));
-  name_edit_list_push(&c->edits, (NameEdit){items[first].lo, items[last].hi, fmt_take(c->f, &text)});
+  edit_list_push(&c->edits, ((FmtEdit){items[first].lo, items[last].hi, fmt_take(c->f, &text)}));
 }
 
 static void join_items(Ctx *c, const ItemList *items, bool list) {
@@ -238,9 +231,10 @@ static size_t join_block(Ctx *c, size_t open, bool payloads) {
   return i;
 }
 
-static int by_start(const void *a, const void *b) {
-  const NameEdit *x = a, *y = b;
-  return x->lo < y->lo ? -1 : x->lo > y->lo;
+static int64_t by_start(uint8_t *env, const uint8_t *a, const uint8_t *b) {
+  (void)env;
+  const FmtEdit *x = (const void *)a, *y = (const void *)b;
+  return x->from < y->from ? -1 : x->from > y->from ? 1 : 0;
 }
 
 static bool at_statement_start(const Ctx *c, size_t i) {
@@ -305,22 +299,20 @@ bool fmt_group_names(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens,
     }
   }
   if (c.edits.len == 0) {
-    name_edit_list_free(&c.edits);
+    edit_list_free(&c.edits);
     return false;
   }
-  qsort(c.edits.ptr, c.edits.len, sizeof(NameEdit), by_start);
-  MsStrBuild result = {0};
-  size_t copied = 0;
+  FmtEdit *edits = c.edits.ptr;
+  ms_sort((uint8_t *)edits, c.edits.len, sizeof *edits, by_start, NULL);
+  size_t kept = 0, copied = 0;
   for (size_t e = 0; e < c.edits.len; e++) {
-    if (c.edits.ptr[e].lo < copied) {
+    if (edits[e].from < copied) {
       continue;
     }
-    fmt_put(&result, fmt_slice(text, copied, c.edits.ptr[e].lo));
-    fmt_put(&result, c.edits.ptr[e].text);
-    copied = c.edits.ptr[e].hi;
+    edits[kept++] = edits[e];
+    copied = edits[e].to;
   }
-  fmt_put(&result, fmt_slice(text, copied, text.len));
-  name_edit_list_free(&c.edits);
-  *out = fmt_take(f, &result);
+  *out = fmt_apply_edits(f, text, edits, kept);
+  edit_list_free(&c.edits);
   return true;
 }

@@ -96,10 +96,7 @@ static void snapshot_restore(Scanner *s, const Snapshot *copy) {
 /* Scans the whole source. Returns false with the diagnostic in s->diag on the first error. */
 MS_NODISCARD static bool run(Scanner *s) {
   while (s->offset < s->n) {
-    size_t leading = 0;
-    if (!lex_read_leading_space(s, &leading)) {
-      return false;
-    }
+    lex_read_leading_space(s);
     if (s->offset == s->n) {
       break;
     }

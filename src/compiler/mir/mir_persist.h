@@ -44,7 +44,7 @@ void posmap_insert(MsArena *arena, PosMap *map, uint32_t key, uint64_t value);
 bool posmap_remove(MsArena *arena, PosMap *map, uint32_t key);
 /* The values in key order: `map->len` of them, in the arena. */
 uint64_t *posmap_values(MsArena *arena, const PosMap *map);
-/* Whether both maps hold the same keys and values, skipping shared subtrees. */
-bool posmap_same_entries(const PosMap *x, const PosMap *y);
+/* Whether both maps hold the same sequence of values in key order, skipping shared subtrees. */
+bool posmap_same_values(const PosMap *x, const PosMap *y);
 
 #endif
