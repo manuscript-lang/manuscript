@@ -11,6 +11,7 @@ import (
 	MOP_BYTES_VIEW,
 	MOP_CALL,
 	MOP_CAST,
+	MOP_CLOSURE,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
 	MOP_ENUM_FIELD,
@@ -24,6 +25,7 @@ import (
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
 	MOP_IS_NOT_NULL,
@@ -141,6 +143,7 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_IFACE_BOX
 		or op == MOP_FCONST
 		or op == MOP_FLOAT_TO_STR
+		or op == MOP_CLOSURE
 	) {
 		return true
 	}
@@ -197,6 +200,22 @@ fn mark_operands(
 	}
 
 	if op == MOP_CALL or op == MOP_STRUCT_INIT {
+		ex := rb.to_int()
+		argc := f.extra[ex].to_int()
+		for k in 0..argc {
+			mark_live(f.extra[ex + 1 + k], live, work)
+		}
+		return
+	}
+
+	if op == MOP_CLOSURE {
+		mark_live(rb, live, work)
+		return
+	}
+
+	if op == MOP_INDIRECT_CALL {
+		mark_live(la, live, work)
+
 		ex := rb.to_int()
 		argc := f.extra[ex].to_int()
 		for k in 0..argc {

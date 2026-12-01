@@ -11,6 +11,7 @@ import (
 	MOP_BYTES_VIEW,
 	MOP_CALL,
 	MOP_CAST,
+	MOP_CLOSURE,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
 	MOP_CMP_GT,
@@ -29,6 +30,7 @@ import (
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
 	MOP_IS_NOT_NULL,
@@ -118,6 +120,7 @@ import (
 	HK_BYTES_VIEW,
 	HK_CALL,
 	HK_CAST,
+	HK_CLOSURE,
 	HK_CMP_EQ,
 	HK_CMP_GE,
 	HK_CMP_GT,
@@ -140,6 +143,7 @@ import (
 	HK_IF,
 	HK_IFACE_BOX,
 	HK_IFACE_CALL,
+	HK_INDIRECT_CALL,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
 	HK_INT_TO_U32,
@@ -1746,6 +1750,26 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		text := hir.strings.get(hir.lhs(node)).clone()
 		idx := self.func.add_string(text)
 		return self.func.emit(self.cur, MOP_FCONST, ty, idx, 0, span)
+	}
+
+	if tag == HK_CLOSURE {
+		env_h := hir.rhs(node)
+		env_v := if env_h != HIR_NONE {
+			self.lower_expr(hir, env_h)
+		} else {
+			MIR_NONE
+		}
+		return self.func.emit(self.cur, MOP_CLOSURE, ty, hir.lhs(node), env_v, span)
+	}
+
+	if tag == HK_INDIRECT_CALL {
+		callee_v := self.lower_expr(hir, hir.lhs(node))
+		ex := hir.rhs(node).to_int()
+		argc := hir.extra[ex].to_int()
+		argv := (0..argc).map(k => self.lower_expr(hir, hir.extra[ex + 1 + k]))
+		mex := self.func.push_extra(argc.to_uint32() or 0)
+		for av in argv { _p := self.func.push_extra(av) }
+		return self.func.emit(self.cur, MOP_INDIRECT_CALL, ty, callee_v, mex, span)
 	}
 
 	if tag == HK_PRINT {

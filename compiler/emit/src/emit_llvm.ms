@@ -9,6 +9,7 @@ import (
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
+	MIR_TY_FN_BASE,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
 	MIR_TY_INT8,
@@ -33,6 +34,7 @@ import (
 	MOP_BYTES_VIEW,
 	MOP_CALL,
 	MOP_CAST,
+	MOP_CLOSURE,
 	MOP_CMP_EQ,
 	MOP_CMP_GT,
 	MOP_CMP_LE,
@@ -50,6 +52,7 @@ import (
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
 	MOP_IS_NOT_NULL,
@@ -139,6 +142,7 @@ fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty >= MIR_TY_NULLABLE_BASE {
 		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
 	}
+	if ty >= MIR_TY_FN_BASE { return "{ ptr, ptr }" }
 
 	if ty >= MIR_TY_PROMISE_BASE {
 		inner := module.promise_inners[(ty - MIR_TY_PROMISE_BASE).to_int()]
@@ -1314,6 +1318,55 @@ fn emit_inst(
 		}
 
 		lines.append(f"  %v{id} = load %MsString, ptr %fs{id}")
+		return
+	}
+
+	if op == MOP_CLOSURE {
+		fn_name := module.funcs[a.to_int()].name
+
+		if b == MIR_NONE {
+			lines.append(
+				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr @ms_fn_{fn_name}, 0"
+			)
+			lines.append(f"  %v{id} = insertvalue \{ ptr, ptr \} %c0_{id}, ptr null, 1")
+		} else {
+			env_ty := llvm_ty(module, f.tys[b.to_int()])
+			lines.append(f"  %cs_{id} = getelementptr {env_ty}, ptr null, i32 1")
+			lines.append(f"  %csz_{id} = ptrtoint ptr %cs_{id} to i64")
+			lines.append(f"  %cp_{id} = call ptr @malloc(i64 %csz_{id})")
+			lines.append(f"  store {env_ty} %v{b}, ptr %cp_{id}")
+			lines.append(
+				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr @ms_fn_{fn_name}, 0"
+			)
+			lines.append(
+				f"  %v{id} = insertvalue \{ ptr, ptr \} %c0_{id}, ptr %cp_{id}, 1"
+			)
+		}
+
+		return
+	}
+
+	if op == MOP_INDIRECT_CALL {
+		lines.append(f"  %fp_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
+		lines.append(f"  %ep_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+
+		ex := b.to_int()
+		argc := f.extra[ex].to_int()
+		var cargs = [f"ptr %ep_{id}"]
+
+		for k in 0..argc {
+			av := f.extra[ex + 1 + k]
+			cargs.append(f"{llvm_ty(module, f.tys[av.to_int()])} %v{av}")
+		}
+
+		if ty == MIR_TY_VOID {
+			lines.append(f"  call void %fp_{id}({cargs.join(", ")})")
+		} else {
+			lines.append(
+				f"  %v{id} = call {llvm_ty(module, ty)} %fp_{id}({cargs.join(", ")})"
+			)
+		}
+
 		return
 	}
 

@@ -125,6 +125,8 @@ export HK_IFACE_BOX UInt8 := 124  // a=val_expr, b=iface_struct_id (ty=TY_STRUCT
 export HK_IFACE_CALL UInt8 := 125  // a=iface_expr, b=extra_idx -> [method_idx, fn_id, argc, arg0..argN]
 export HK_FLOAT_LIT UInt8 := 126  // a=str_id, b=0 (ty=TY_FLOAT64|TY_FLOAT32)
 export HK_FLOAT_TO_STR UInt8 := 127  // a=float_expr, b=0 (ty=TY_STRING)
+export HK_CLOSURE UInt8 := 128  // a=lifted_fn_id, b=env_expr_or_none (ty=TY_FN_BASE+idx)
+export HK_INDIRECT_CALL UInt8 := 129  // a=callee_expr, b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1
@@ -199,6 +201,8 @@ export type HirModule {
 	map_keys List[UInt32] = []
 	map_vals List[UInt32] = []
 	promise_inners List[UInt32] = []
+	fn_sig_params List[List[UInt32]] = []
+	fn_sig_rets List[UInt32] = []
 }
 
 export fn hir_module_new() HirModule {
