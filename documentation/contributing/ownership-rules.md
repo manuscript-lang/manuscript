@@ -18,7 +18,7 @@ The ownership layer (`src/compiler/own`) enforces Manuscript's one-owner memory 
   - **`var` (exclusive mutation):** `fn f(var xs List[Int])` mutates `xs` in place (`fn var Type.m(...)` for methods; `var fn m(...)` in interfaces). Call sites write `f(xs)`, never `f(var xs)`.
   - **`move` (ownership transfer):** `move` takes ownership of the argument (`fn keep(move item Item)`). A body that stores, returns, or closes a non-`Copy` parameter must declare `move`.
   - **`hold` and `&T` (borrowed views):** `hold` before a parameter (`fn hold` on a receiver) ties the `&T` return value to that argument (`&` with no space: `&String`, `&List[U]`), keeping the source frozen until the result's last use. Returning a part without `&` requires an owned value or `.clone()`.
-  - **Function values:** functions are not owned values, so function types and function-typed parameters take no `move`, `hold`, or `&`.
+  - **Function values:** a plain function-typed parameter borrows its callback (non-escaping); a callee that stores or returns a callback declares `move` on that parameter (`fn(move fn() Int) fn() Int`). `&fn` does not exist, so function-typed parameters take no `hold`.
 - **`Clonable` and `Closeable`.**
   - Generic code that duplicates a value requires `T Clonable` (`value.clone()`). Native resource handles are never `Clonable`.
   - Overwriting or removing from a live container (`r.f = x`, `xs[i] = v`, `xs.set`, `xs.remove`, `m.add`, `m.remove`, `m.clear`) closes replaced resources first (`xs.pop()` returns ownership to the caller).

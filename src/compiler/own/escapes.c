@@ -13,6 +13,7 @@ typedef struct Callable {
   MsStmts body;
   MsNode id;      /* the declaration node a call's callee names */
   uint32_t first; /* the index of the first written parameter (1 after a receiver) */
+  bool returns_promise;
 } Callable;
 
 MS_LIST_DEFINE(CallableList, callable_list, Callable)
@@ -21,7 +22,14 @@ typedef struct Tie {
   MsNode call;   /* ... so it escapes when this call's result does */
 } Tie;
 
+typedef struct Alias {
+  uint32_t binding; /* `body` in `body := work` */
+  MsNode rhs;       /* node id of `work` */
+  uint32_t target;  /* binding id of `work` */
+} Alias;
+
 MS_LIST_DEFINE(TieList, tie_list, Tie)
+MS_LIST_DEFINE(AliasList, alias_list, Alias)
 MS_MAP_DEFINE(KeptMap, kept_map, uint64_t, bool, ms_hash_u64_key, ms_equal_u64_key)
 
 typedef struct Module {
@@ -62,6 +70,11 @@ static bool is_held(const Escapes *pass, uint32_t module, MsNode node, uint32_t 
 
 /* ---- collecting the callables ---- */
 
+static bool result_is_promise(const MsCheckProgram *program, const MsTypeRef *result) {
+  return result != NULL && result->kind == MS_TYPE_NAMED &&
+         ms_span_is_text(ms_names_span(program->names, result->name), "Promise");
+}
+
 static void collect(Escapes *pass, uint32_t module) {
   const MsModule *tree = pass->program->modules.ptr[module].tree;
   CallableList *list = &pass->modules[module].callables;
@@ -69,15 +82,17 @@ static void collect(Escapes *pass, uint32_t module) {
     const MsDecl *decl = tree->decls[index];
     if (decl->kind == MS_D_FN) {
       if (!decl->u.fn.deferred) {
-        callable_list_push(list, (Callable){decl->u.fn.params, decl->u.fn.body, decl->id, 0});
+        callable_list_push(list, (Callable){decl->u.fn.params, decl->u.fn.body, decl->id, 0,
+                                            result_is_promise(pass->program, decl->u.fn.result)});
       }
     } else if (decl->kind == MS_D_TEST) {
-      callable_list_push(list, (Callable){(MsParams){0}, decl->u.test.body, decl->id, 0});
+      callable_list_push(list, (Callable){(MsParams){0}, decl->u.test.body, decl->id, 0, false});
     } else if (decl->kind == MS_D_IMPL) {
       for (uint32_t at = 0; at < decl->u.impl.methods.len; at++) {
         const MsMethod *method = decl->u.impl.methods.ptr[at];
         if (!method->func.deferred) {
-          callable_list_push(list, (Callable){method->func.params, method->func.body, method->id, 1});
+          callable_list_push(list, (Callable){method->func.params, method->func.body, method->id, 1,
+                                              result_is_promise(pass->program, method->func.result)});
         }
       }
     }
@@ -291,6 +306,7 @@ typedef struct Pass {
   LoopList loops;
   BoundList bound;
   CallBindList call_bound; /* `p := f(...)`: the call (in `lambda`) and the binding that holds its result */
+  AliasList aliases;       /* `body := work`: immutable local alias of a name */
   LambdaList lambdas;
 } Pass;
 
@@ -327,6 +343,16 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && rhs != NULL &&
       (rhs->kind == MS_E_LAMBDA || ms_own_is_method_value(pass->facts, rhs))) {
     bound_list_push(&pass->bound, (Bound){rhs, stmt->u.bind.pattern->id});
+  }
+  if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME &&
+      stmt->u.bind.value != NULL && stmt->u.bind.value->kind == MS_E_NAME &&
+      ms_facts_conversion(pass->facts, stmt->u.bind.value->id) == NULL) {
+    uint32_t binding = 0;
+    uint32_t target = 0;
+    if (ms_bind_of(pass->facts, stmt->u.bind.pattern->id, &binding) &&
+        ms_bind_of(pass->facts, stmt->u.bind.value->id, &target)) {
+      alias_list_push(&pass->aliases, (Alias){binding, stmt->u.bind.value->id, target});
+    }
   }
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL &&
       stmt->u.bind.value->kind == MS_E_CALL) {
@@ -424,6 +450,11 @@ static void settle(Escapes *pass, uint32_t module, Pass *scan) {
     const Callable *callable = &state->callables.ptr[at];
     ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = roles_expr, .stmt = roles_stmt}, callable->params, callable->body);
   }
+  for (size_t at = 0; at < scan->aliases.len; at++) {
+    if (scan->aliases.ptr[at].rhs < facts->node_count) {
+      state->ok[scan->aliases.ptr[at].rhs] = 1; /* `body := work` keeps `work` only if `body` is kept */
+    }
+  }
   for (bool again = true; again;) {
     again = false;
     for (uint32_t node = 0; node < facts->node_count; node++) {
@@ -468,6 +499,29 @@ static void settle(Escapes *pass, uint32_t module, Pass *scan) {
         state->bad[binding] = 1;
       }
     }
+    for (bool prop = true; prop;) {
+      prop = false;
+      for (size_t at = 0; at < scan->aliases.len; at++) {
+        const Alias alias = scan->aliases.ptr[at];
+        if (alias.binding >= facts->node_count || alias.target >= facts->node_count) {
+          continue;
+        }
+        if (state->kept[alias.binding] && !state->kept[alias.target]) {
+          state->kept[alias.target] = 1;
+          state->bad[alias.target] = 1;
+          prop = true;
+        }
+        if (state->held[alias.binding] && !state->held[alias.target]) {
+          state->held[alias.target] = 1;
+          state->bad[alias.target] = 1;
+          prop = true;
+        }
+        if (state->bad[alias.binding] && !state->bad[alias.target]) {
+          state->bad[alias.target] = 1;
+          prop = true;
+        }
+      }
+    }
     for (size_t at = 0; at < scan->lambdas.len; at++) {
       const MsExpr *lambda = scan->lambdas.ptr[at];
       const MsNode binding = bound_binding(scan, lambda);
@@ -503,6 +557,38 @@ static void settle(Escapes *pass, uint32_t module, Pass *scan) {
       if (state->held[param->id] && index < 64 && facts->taken != NULL && callable->id < facts->node_count) {
         facts->taken[callable->id] |= UINT64_C(1) << index; /* a closure the body keeps owns the parameter: the caller hands it over */
       }
+    }
+  }
+}
+
+static void report_kept_fn_params(const Escapes *pass, uint32_t module) {
+  const Module *state = &pass->modules[module];
+  const MsFacts *facts = &pass->program->modules.ptr[module].facts;
+  if (pass->program->diagnostics.len != 0) {
+    return;
+  }
+  for (size_t at = 0; at < state->callables.len; at++) {
+    const Callable *callable = &state->callables.ptr[at];
+    for (uint32_t index = 0; index < callable->params.len; index++) {
+      const MsParam *param = callable->params.ptr[index];
+      const MsTy ty = ms_facts_type(facts, param->id);
+      if (param->moving || param->id >= facts->node_count || ty == MS_TY_NONE ||
+          ms_ty_kind(&pass->program->types, ty) != MS_TY_FUNCTION) {
+        continue;
+      }
+      const uint32_t pos = callable->first + index;
+      const bool kept = is_kept(pass, module, callable->id, pos);
+      const bool held = is_held(pass, module, callable->id, pos);
+      if (!kept && !(held && !callable->returns_promise)) {
+        continue;
+      }
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "the body keeps `");
+      ms_strbuild_append(&text, ms_names_span(pass->program->names, param->name));
+      ms_strbuild_append_text(&text, "`, so the signature must say so: write `move ");
+      ms_strbuild_append(&text, ms_names_span(pass->program->names, param->name));
+      ms_strbuild_append_text(&text, " fn(...) Type`");
+      ms_check_report(pass->program, module, param->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
     }
   }
 }
@@ -547,6 +633,7 @@ void ms_own_escapes(MsCheckProgram *program) {
     if (state->ok == NULL) {
       continue;
     }
+    report_kept_fn_params(&pass, (uint32_t)module);
     for (size_t at = 0; at < scans[module].lambdas.len; at++) {
       const MsExpr *expr = scans[module].lambdas.ptr[at];
       if (expr->kind != MS_E_MEMBER) {
@@ -573,6 +660,7 @@ void ms_own_escapes(MsCheckProgram *program) {
     tie_list_free(&pass.modules[module].ties);
     tie_list_free(&pass.modules[module].stored);
     call_bind_list_free(&scans[module].call_bound);
+    alias_list_free(&scans[module].aliases);
     bound_list_free(&scans[module].bound);
     lambda_list_free(&scans[module].lambdas);
     for (size_t at = 0; at < scans[module].loops.len; at++) {

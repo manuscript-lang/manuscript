@@ -115,28 +115,28 @@ export type Gen[T] {
 }
 
 // Returns a generator that applies `transform` to every generated value.
-fn Gen[T].map[B](transform fn(T) B) Gen[B] {
+fn Gen[T].map[B](move transform fn(T) B) Gen[B] {
 	source := self.clone()
 	return Gen[B](s => map_draw(source, transform, s))
 }
 
 // Generates a value, then generates again with the generator that `next` returns for
 // it (dependent generation).
-fn Gen[T].flat_map[B](next fn(T) Gen[B]) Gen[B] {
+fn Gen[T].flat_map[B](move next fn(T) Gen[B]) Gen[B] {
 	source := self.clone()
 	return Gen[B](s => flat_map_draw(source, next, s))
 }
 
 // Keeps only the values for which `keep` is true. After 50 consecutive rejections the
 // case is marked invalid and discarded.
-fn Gen[T].filter(keep fn(T) Bool) Gen[T] {
+fn Gen[T].filter(move keep fn(T) Bool) Gen[T] {
 	source := self.clone()
 	return Gen[T](s => filter_draw(source, keep, s))
 }
 
 // Generates one value from this generator and one from `other`, and combines them
 // with `combine`.
-fn Gen[T].zip[B, C](other Gen[B], combine fn(T, B) C) Gen[C] {
+fn Gen[T].zip[B, C](other Gen[B], move combine fn(T, B) C) Gen[C] {
 	owner := self.clone()
 	partner := other.clone()
 	return Gen[C](s => zip_draw(owner, partner, combine, s))

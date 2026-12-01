@@ -327,7 +327,7 @@ handler returns the exit status.
 */
 export fn command[T Data](
 	move name String,
-	run fn(T) Int!,
+	move run fn(T) Int!,
 	move about String = "",
 	move flags List[Flag] = [],
 	move args List[Arg] = []

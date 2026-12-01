@@ -138,7 +138,7 @@ export type Router {
 fn var Router.route(
 	method HttpMethod,
 	pattern String,
-	handler fn(var HttpExchange, RouteParams) Void!
+	move handler fn(var HttpExchange, RouteParams) Void!
 ) Void! {
 	segments := parse_pattern(pattern.clone())?
 	return insert(
@@ -157,7 +157,7 @@ fn var Router.route(
 // `route(HttpMethod.Get, pattern, handler)`.
 fn var Router.get(
 	pattern String,
-	handler fn(var HttpExchange, RouteParams) Void!
+	move handler fn(var HttpExchange, RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Get, pattern, handler)
 }
@@ -166,7 +166,7 @@ fn var Router.get(
 // `route(HttpMethod.Head, pattern, handler)`.
 fn var Router.head(
 	pattern String,
-	handler fn(var HttpExchange, RouteParams) Void!
+	move handler fn(var HttpExchange, RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Head, pattern, handler)
 }
@@ -175,7 +175,7 @@ fn var Router.head(
 // `route(HttpMethod.Post, pattern, handler)`.
 fn var Router.post(
 	pattern String,
-	handler fn(var HttpExchange, RouteParams) Void!
+	move handler fn(var HttpExchange, RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Post, pattern, handler)
 }
@@ -184,7 +184,7 @@ fn var Router.post(
 // `route(HttpMethod.Put, pattern, handler)`.
 fn var Router.put(
 	pattern String,
-	handler fn(var HttpExchange, RouteParams) Void!
+	move handler fn(var HttpExchange, RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Put, pattern, handler)
 }
@@ -193,7 +193,7 @@ fn var Router.put(
 // `route(HttpMethod.Patch, pattern, handler)`.
 fn var Router.patch(
 	pattern String,
-	handler fn(var HttpExchange, RouteParams) Void!
+	move handler fn(var HttpExchange, RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Patch, pattern, handler)
 }
@@ -202,7 +202,7 @@ fn var Router.patch(
 // `route(HttpMethod.Delete, pattern, handler)`.
 fn var Router.delete(
 	pattern String,
-	handler fn(var HttpExchange, RouteParams) Void!
+	move handler fn(var HttpExchange, RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Delete, pattern, handler)
 }
@@ -211,7 +211,7 @@ fn var Router.delete(
 // `route(HttpMethod.Options, pattern, handler)`.
 fn var Router.options(
 	pattern String,
-	handler fn(var HttpExchange, RouteParams) Void!
+	move handler fn(var HttpExchange, RouteParams) Void!
 ) Void! {
 	return self.route(HttpMethod.Options, pattern, handler)
 }
@@ -252,7 +252,7 @@ fn var Router.mount(prefix String, move routes Router) Void! {
 // the exchange it is given, so a middleware can pass on a wrapped one (see
 // `request_id` and `access_log`).
 fn var Router.use(
-	middleware fn(var HttpExchange, fn(var HttpExchange) Void!) Void!
+	move middleware fn(var HttpExchange, fn(var HttpExchange) Void!) Void!
 ) Void {
 	self.middleware.append(middleware)
 }
