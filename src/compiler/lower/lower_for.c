@@ -270,7 +270,17 @@ static MirValue collection_items(LowerFn *fn, const MsExpr *iter, MirValue value
 }
 
 static bool source_list(LowerFn *fn, const MsExpr *iter, ForSource *src) {
-  bool moved = ms_facts_use(fn->facts, iter->id) == MS_USE_MOVE;
+  MsTyTable *types = &fn->cx->program->types;
+  const MsTy checked = ms_ty_subst(types, fn_read_type(fn, iter), fn->subst.vars, fn->subst.args, fn->subst.count);
+  const bool is_list = ms_ty_is(types, checked, MS_BUILTIN_List) && ms_ty_arg_count(types, checked) == 1;
+  /* A narrowed local reads as its payload, which the variable itself does not hold. */
+  const bool narrowed = fn_read_type(fn, iter) != ms_facts_type(fn->facts, iter->id);
+  /* Elements that are closed (a resource with `close` and nothing else to drop) need the cursor too. */
+  const uint32_t part_close = is_list ? lower_part_close(fn->cx, ms_ty_args(types, checked)[0]) : MIR_NONE;
+  const bool elem_owned = is_list && (mir_needs_drop(fn->cx->module, fn_type(fn, ms_ty_args(types, checked)[0])) ||
+                                      part_close != MIR_NONE);
+  const bool last_owner = !narrowed && elem_owned && iter->kind == MS_E_NAME && fn->facts->last != NULL && fn->facts->last[iter->id] != 0;
+  bool moved = ms_facts_use(fn->facts, iter->id) == MS_USE_MOVE || last_owner;
   /* `for x in make()?`: the payload of a Result the call made is the loop's own, so each element leaves it. */
   const bool unwrapped = iter->kind == MS_E_UNARY && iter->op == MS_U_TRY;
   MirValue list = fn_expr(fn, iter, moved || unwrapped ? LW_MOVE : LW_BORROW);
@@ -292,15 +302,7 @@ static bool source_list(LowerFn *fn, const MsExpr *iter, ForSource *src) {
   const bool place = iter->kind == MS_E_NAME || iter->kind == MS_E_MEMBER;
   const bool fresh = !place && fn_fresh_owner(fn, list);
   *src = (ForSource){.elem = elem, .list_ty = list_ty, .list = list};
-  /* A narrowed local reads as its payload, which the variable itself does not hold. */
-  const bool narrowed = fn_read_type(fn, iter) != ms_facts_type(fn->facts, iter->id);
   src->has_var = !moved && !fresh && !narrowed && items == MIR_NONE && fn_owned_local(fn, iter, &src->var);
-  MsTyTable *types = &fn->cx->program->types;
-  const MsTy checked = ms_ty_subst(types, fn_read_type(fn, iter), fn->subst.vars, fn->subst.args, fn->subst.count);
-  /* Elements that are closed (a resource with `close` and nothing else to drop) need the cursor too. */
-  const uint32_t part_close = ms_ty_is(types, checked, MS_BUILTIN_List) && ms_ty_arg_count(types, checked) == 1
-                                  ? lower_part_close(fn->cx, ms_ty_args(types, checked)[0])
-                                  : MIR_NONE;
   if ((moved || fresh) && (mir_needs_drop(module, elem) || part_close != MIR_NONE)) {
     if (fresh) {
       const MirImm none = {0};
@@ -388,6 +390,9 @@ static bool for_body(LowerFn *fn, const MsStmt *stmt, const ForSource *src, MirV
       }
       if ((src->cursor || src->split) && fn->local_owns != NULL && local < fn->nvars && mir_needs_drop(fn->cx->module, src->elem)) {
         fn->local_owns[local] = 1; /* an element the loop took out of a list it owns: the body owns it */
+      }
+      if (src->cursor && local < fn->nvars && fn->vars[local] == 0 && mir_needs_drop(fn->cx->module, src->elem)) {
+        fn->vars[local] = mir_b_declare_single(&fn->b, src->elem, MM_BORROW) + 1;
       }
       mir_b_def_var(&fn->b, fn_local(fn, local, src->elem), item);
     }

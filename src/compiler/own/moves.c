@@ -54,16 +54,12 @@ typedef struct Moves {
 
 static void note_spot(void *ctx, const MsExpr *expr) {
   Moves *pass = ctx;
-  if (expr->kind == MS_E_NAME || expr->kind == MS_E_LAMBDA) {
-    spot_list_push(&pass->spots, (Spot){expr->id, expr->pos, expr->kind == MS_E_LAMBDA});
-  }
+  if (expr->kind == MS_E_NAME || expr->kind == MS_E_LAMBDA) { spot_list_push(&pass->spots, (Spot){expr->id, expr->pos, expr->kind == MS_E_LAMBDA}); }
 }
 
 static Spot spot_of(const Moves *pass, MsNode node) {
   for (size_t index = 0; index < pass->spots.len; index++) {
-    if (pass->spots.ptr[index].node == node) {
-      return pass->spots.ptr[index];
-    }
+    if (pass->spots.ptr[index].node == node) { return pass->spots.ptr[index]; }
   }
   return (Spot){0};
 }
@@ -233,6 +229,18 @@ static void check_lambda(const Moves *pass, const MsExpr *lambda) {
     }
     ms_check_report(pass->program, pass->module, lambda->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
   }
+  ms_binding_list_free(&captures);
+}
+
+static void enter_lambda_outer(void *ctx, const MsExpr *expr) {
+  Moves *pass = ctx;
+  if (expr->kind != MS_E_LAMBDA) { return; }
+  MsBindingList captures = ms_bind_captures(pass->facts, expr);
+  ms_binding_list_push(&pass->marks, (uint32_t)pass->outer.len);
+  for (size_t index = 0; index < captures.len; index++) {
+    ms_binding_list_push(&pass->outer, captures.ptr[index]);
+  }
+  pass->depth++;
   ms_binding_list_free(&captures);
 }
 
@@ -579,16 +587,8 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     return; /* an instance only reports a view or borrowed parameter that became a resource and moved on */
   }
   if (expr->kind == MS_E_LAMBDA) {
-    if (ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE) {
-      check_lambda(pass, expr);
-    }
-    MsBindingList captures = ms_bind_captures(pass->facts, expr);
-    ms_binding_list_push(&pass->marks, (uint32_t)pass->outer.len);
-    for (size_t index = 0; index < captures.len; index++) {
-      ms_binding_list_push(&pass->outer, captures.ptr[index]);
-    }
-    pass->depth++;
-    ms_binding_list_free(&captures);
+    if (ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE) { check_lambda(pass, expr); }
+    enter_lambda_outer(pass, expr);
     const MsTyParam *typed = ms_ty_params(&pass->program->types, ms_facts_type(pass->facts, expr->id));
     for (uint32_t at = 0; at < expr->u.lambda.params.len; at++) {
       if (typed != NULL && (typed[at].flags & MS_PARAM_MOVE) != 0) {
@@ -845,11 +845,21 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
 static void note_var(void *ctx, const MsStmt *stmt) {
   Moves *pass = ctx;
   bool element = false;
-  const MsTy source = stmt->kind == MS_S_FOR ? ms_facts_type(pass->facts, stmt->u.each.iter->id) : MS_TY_NONE;
-  if (source != MS_TY_NONE && ms_facts_use(pass->facts, stmt->u.each.iter->id) != MS_USE_MOVE && path_root(stmt->u.each.iter, &element)->kind == MS_E_NAME &&
-      (ms_ty_is(&pass->program->types, source, MS_BUILTIN_List) || ms_ty_is(&pass->program->types, source, MS_BUILTIN_Set) || ms_ty_is(&pass->program->types, source, MS_BUILTIN_Map))) {
-    ms_binding_list_push(&pass->parts, stmt->id);
-    ms_binding_list_push(&pass->borrowed, stmt->id); /* an element of a named collection the loop does not consume; a stream hands its items over */
+  if (stmt->kind == MS_S_FOR) {
+    const MsExpr *iter = stmt->u.each.iter;
+    const MsTy source = ms_facts_type(pass->facts, iter->id);
+    const MsTyTable *types = &pass->program->types;
+    const bool list = source != MS_TY_NONE && ms_ty_is(types, source, MS_BUILTIN_List) && ms_ty_arg_count(types, source) == 1;
+    const bool owns_elem = list && (ms_class_of(pass->classes, ms_ty_args(types, source)[0]) != MS_CLASS_COPY || ms_check_holds_resource(pass->program, ms_ty_args(types, source)[0]));
+    const bool consumes = list && ((iter->kind == MS_E_NAME && (ms_facts_use(pass->facts, iter->id) == MS_USE_MOVE || (owns_elem && mark_last_use(pass, iter)))) ||
+                                   (iter->kind != MS_E_NAME && fresh_value(pass, iter) && !call_borrows_place(pass, iter, false)));
+    if (consumes) {
+      ms_binding_list_push(&pass->owners, stmt->id);
+    } else if (source != MS_TY_NONE && ms_facts_use(pass->facts, iter->id) != MS_USE_MOVE && path_root(iter, &element)->kind == MS_E_NAME &&
+               (list || ms_ty_is(types, source, MS_BUILTIN_Set) || ms_ty_is(types, source, MS_BUILTIN_Map))) {
+      ms_binding_list_push(&pass->parts, stmt->id);
+      ms_binding_list_push(&pass->borrowed, stmt->id); /* an element of a named collection the loop does not consume */
+    }
   }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable) {
     note_place_view(pass, stmt);
@@ -879,11 +889,10 @@ static void note_var(void *ctx, const MsStmt *stmt) {
       ms_own_expr_text(&text, pass->program->names, c);
       ms_strbuild_append_text(&text, "` is not one; read the payload by testing `if value != null { ... }`, then use `var copy = x.clone()` for an independent mutable copy, or write the changed value back");
       ms_check_report(pass->program, pass->module, stmt->u.branch.binding->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
-    } else if (stmt->u.branch.is_mutable && stmt->u.branch.binding->kind == MS_P_NAME &&
-               ms_own_probe_parts(pass->program, pass->facts, stmt, &probe, &probe_key)) {
+    } else if (stmt->u.branch.is_mutable && stmt->u.branch.binding->kind == MS_P_NAME && ms_own_probe_parts(pass->program, pass->facts, stmt, &probe, &probe_key)) {
       ms_binding_list_push(&pass->borrowed, stmt->u.branch.binding->id);
     } else if (!stmt->u.branch.is_mutable && c->kind == MS_E_NAME && mark_last_use(pass, c)) {
-      if (stmt->u.branch.binding->kind == MS_P_NAME) { ms_binding_list_push(&pass->owners, stmt->u.branch.binding->id); } /* the payload leaves the name whole */
+      if (stmt->u.branch.binding->kind == MS_P_NAME) { ms_binding_list_push(&pass->owners, stmt->u.branch.binding->id); }
     } else if (!stmt->u.branch.is_mutable && (call_borrows_place(pass, c, true) || name_view || c->kind == MS_E_MEMBER || c->kind == MS_E_INDEX)) {
       note_pattern_view(pass, stmt->u.branch.binding);
     }
@@ -893,31 +902,21 @@ static void note_var(void *ctx, const MsStmt *stmt) {
 
 /* Empties every list of the pass for the next body, or frees them. */
 static void release(Moves *pass, bool drop) {
-  MsBindingList *lists[] = {&pass->vars,       &pass->owners,   &pass->reads, &pass->moving, &pass->taking, &pass->varparams,
-                            &pass->plainparams, &pass->borrowed, &pass->parts, &pass->outer,  &pass->marks};
-  for (size_t index = 0; index < sizeof lists / sizeof *lists; index++) {
-    drop ? ms_binding_list_free(lists[index]) : ms_binding_list_clear(lists[index]);
-  }
+  MsBindingList *lists[] = {&pass->vars, &pass->owners, &pass->reads, &pass->moving, &pass->taking, &pass->varparams,
+                            &pass->plainparams, &pass->borrowed, &pass->parts, &pass->outer, &pass->marks};
+  for (size_t index = 0; index < sizeof lists / sizeof *lists; index++) { drop ? ms_binding_list_free(lists[index]) : ms_binding_list_clear(lists[index]); }
   drop ? spot_list_free(&pass->spots) : spot_list_clear(&pass->spots);
 }
 
 static void check_body(Moves *pass, MsArena *arena, MsStmts body, MsParams params) {
   if (body.len == 0) { release(pass, false); return; }
   for (uint32_t index = 0; index < params.len; index++) {
-    if (!params.ptr[index]->moving && index < 64 && (pass->taken >> index & UINT64_C(1)) != 0) {
-      ms_binding_list_push(&pass->taking, params.ptr[index]->id);
-    }
-    if (params.ptr[index]->moving) {
-      ms_binding_list_push(&pass->moving, params.ptr[index]->id);
-    } else if (params.ptr[index]->is_mutable) {
-      ms_binding_list_push(&pass->varparams, params.ptr[index]->id);
-    } else {
-      ms_binding_list_push(&pass->plainparams, params.ptr[index]->id);
-    }
+    if (!params.ptr[index]->moving && index < 64 && (pass->taken >> index & UINT64_C(1)) != 0) { ms_binding_list_push(&pass->taking, params.ptr[index]->id); }
+    ms_binding_list_push(params.ptr[index]->moving ? &pass->moving : params.ptr[index]->is_mutable ? &pass->varparams : &pass->plainparams, params.ptr[index]->id);
   }
   MsLiveness live = ms_live_compute(pass->facts, pass->program->names, arena, body);
   pass->live = &live;
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = note_var}, params, body);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = note_var, .expr = enter_lambda_outer, .leave_expr = leave_expr}, params, body);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_spot}, params, body);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = visit_expr, .stmt = visit_stmt, .leave_expr = leave_expr}, params, body);
   release(pass, false);

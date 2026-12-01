@@ -7,9 +7,10 @@
 #define MS_COMPILER_OWN_CLOSERS_H
 
 #include "compiler/check/program.h"
+#include "compiler/own/class.h"
 
 /* Fills the `closers` table of each user module whose facts the checker produced. */
-void ms_own_closers(MsCheckProgram *program);
+void ms_own_closers(MsCheckProgram *program, MsClassifier *classes);
 
 /* The closer of a value of the concrete type `ty` (its method and the flags the method declares), or false when
  * a value of `ty` is not closed at scope end. Lowering asks it for each instance of a generic binding. */

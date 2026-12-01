@@ -407,8 +407,9 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   }
   MirValue taken = MIR_NONE;
   if (subject->kind == MS_E_NAME && (match.kind == MK_ALT || match.kind == MK_OPT) &&
-      fn_closing_move(fn, subject, match.scrutinee, &taken)) {
-    /* A resource in a slot that the match moves: the slot gives it up, and the arms own what they bind. */
+      (fn_closing_move(fn, subject, match.scrutinee, &taken) ||
+       (match.consumed && fn_closing_take(fn, ms_facts_ref(fn->facts, subject->id), match.scrutinee, &taken)))) {
+    /* A value in a closing slot that the match consumes: the slot gives it up, and the arms own what they bind. */
     match.scrutinee = taken;
     match.consumed = true;
   }

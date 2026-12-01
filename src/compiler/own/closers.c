@@ -12,6 +12,7 @@
 
 typedef struct Closers {
   MsCheckProgram *program;
+  MsClassifier *classes;
   MsFacts *facts;
   uint32_t module;
   MsName close;
@@ -20,6 +21,11 @@ typedef struct Closers {
   uint32_t escaping;   /* of those, the lambdas that outlive the statement: they take what they capture */
   MsBindingList own;   /* parameters of the lambdas visited: used in their body they are not captures */
 } Closers;
+
+static bool is_last_read(const Closers *pass, const MsExpr *expr) {
+  return expr != NULL && expr->kind == MS_E_NAME && pass->facts->last != NULL &&
+         expr->id < pass->facts->node_count && pass->facts->last[expr->id] != 0;
+}
 
 /* The `close()` method `ty` implements, or NULL. */
 static const MsMethodEntry *close_method(Closers *pass, MsTy ty) {
@@ -139,15 +145,18 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     }
     return;
   }
-  if (stmt->kind == MS_S_FOR && ms_facts_use(pass->facts, stmt->u.each.iter->id) == MS_USE_MOVE) {
+  if (stmt->kind == MS_S_FOR &&
+      (ms_facts_use(pass->facts, stmt->u.each.iter->id) == MS_USE_MOVE || is_last_read(pass, stmt->u.each.iter))) {
     /* A loop that consumes its list owns each element in its round. */
     const MsRef *item = ms_facts_ref(pass->facts, stmt->id);
     const MsTyTable *types = &pass->program->types;
     const MsTy list = ms_facts_type(pass->facts, stmt->u.each.iter->id);
-    if (item != NULL && item->kind == MS_REF_LOCAL && list != MS_TY_NONE && ms_ty_arg_count(types, list) == 1) {
-      add_closer(pass, stmt->id, MS_REF_LOCAL, item->local, ms_ty_args(types, list)[0]);
+    if (list != MS_TY_NONE && ms_ty_is(types, list, MS_BUILTIN_List)) {
+      if (item != NULL && item->kind == MS_REF_LOCAL && ms_ty_arg_count(types, list) == 1) {
+        add_closer(pass, stmt->id, MS_REF_LOCAL, item->local, ms_ty_args(types, list)[0]);
+      }
+      return;
     }
-    return;
   }
   if (stmt->kind == MS_S_FOR) {
     /* An iterator hands each item to the loop, which owns it for the round. */
@@ -425,6 +434,18 @@ static void visit_stmt_changes(void *ctx, const MsStmt *stmt) {
       /* A field that holds a resource closes the value an assignment replaces. */
       add_closer(pass, stmt->u.assign.target->id, MS_REF_LOCAL, 0, ms_facts_type(pass->facts, stmt->u.assign.target->id));
     }
+  } else if (stmt->kind == MS_S_FOR && is_last_read(pass, stmt->u.each.iter)) {
+    const MsTyTable *types = &pass->program->types;
+    const MsTy list = ms_facts_type(pass->facts, stmt->u.each.iter->id);
+    if (list != MS_TY_NONE && ms_ty_is(types, list, MS_BUILTIN_List) && ms_ty_arg_count(types, list) == 1) {
+      const MsTy elem = ms_ty_args(types, list)[0];
+      if (ms_ty_has_variable(types, elem) || ms_class_of(pass->classes, elem) != MS_CLASS_COPY) {
+        flag(pass, ms_facts_ref(pass->facts, stmt->u.each.iter->id), MS_CLOSER_MOVED);
+      }
+    }
+  } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && !stmt->u.branch.is_mutable &&
+             is_last_read(pass, stmt->u.branch.cond)) {
+    flag(pass, ms_facts_ref(pass->facts, stmt->u.branch.cond->id), MS_CLOSER_MOVED);
   }
 }
 
@@ -454,6 +475,19 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   if (expr->kind == MS_E_CALL) {
     visit_call_changes(pass, expr);
     flag_taken_by(pass, expr);
+  }
+  if (expr->kind == MS_E_MATCH && is_last_read(pass, expr->u.match.scrutinee)) {
+    const MsTy scrut = ms_facts_type(pass->facts, expr->u.match.scrutinee->id);
+    if (scrut != MS_TY_NONE && (ms_ty_is(&pass->program->types, scrut, MS_BUILTIN_Optional) ||
+                                ms_ty_kind(&pass->program->types, scrut) == MS_TY_ALTERNATIVE)) {
+      flag(pass, ms_facts_ref(pass->facts, expr->u.match.scrutinee->id), MS_CLOSER_MOVED);
+    }
+  }
+  if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR && is_last_read(pass, expr->u.bin.left)) {
+    const MsTy left = ms_facts_type(pass->facts, expr->u.bin.left->id);
+    if (left != MS_TY_NONE && ms_ty_is(&pass->program->types, left, MS_BUILTIN_Optional)) {
+      flag(pass, ms_facts_ref(pass->facts, expr->u.bin.left->id), MS_CLOSER_MOVED);
+    }
   }
   if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY && expr->u.bin.left->kind == MS_E_NAME &&
       ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE) { /* `r?` moves the payload out of the Result `r` */
@@ -513,8 +547,8 @@ static void callable(Closers *pass, MsNode node, const MsMethod *method, MsParam
   ms_walk_callable(&uses, params, body);
 }
 
-void ms_own_closers(MsCheckProgram *program) {
-  Closers pass = {.program = program, .close = ms_names_intern(program->names, ms_span_of_text("close"))};
+void ms_own_closers(MsCheckProgram *program, MsClassifier *classes) {
+  Closers pass = {.program = program, .classes = classes, .close = ms_names_intern(program->names, ms_span_of_text("close"))};
   for (uint32_t module = 0; module < program->modules.len; module++) {
     pass.facts = &program->modules.ptr[module].facts;
     pass.module = module;
