@@ -264,6 +264,10 @@ fn check_func_ownership(
 	move func HirFunc,
 	var diags List[Diagnostic],
 ) FnOwnFacts {
+	if func.is_extern or func.body == HIR_NONE {
+		return FnOwnFacts(func.id, [], [], [])
+	}
+
 	var state = func.local_types.map(t => OWN_UNINIT)
 	var flags = func.local_types.map(t => false)
 

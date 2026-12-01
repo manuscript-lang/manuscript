@@ -15,6 +15,7 @@ import (
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
 	MIR_TY_NULLABLE_BASE,
+	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
@@ -27,6 +28,7 @@ import (
 	MOP_AND,
 	MOP_BCONST,
 	MOP_BRIF,
+	MOP_BYTES_DECODE_UTF8,
 	MOP_CALL,
 	MOP_CAST,
 	MOP_CMP_EQ,
@@ -67,6 +69,7 @@ import (
 	MOP_MAP_KEYS,
 	MOP_MAP_LEN,
 	MOP_MAP_NEW,
+	MOP_MAP_REMOVE,
 	MOP_MAP_SET,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
@@ -79,6 +82,7 @@ import (
 	MOP_OR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
+	MOP_PROMISE_WAIT,
 	MOP_PTR_STORE,
 	MOP_RES_ERR,
 	MOP_RES_IS_OK,
@@ -95,6 +99,7 @@ import (
 	MOP_STR_EQ,
 	MOP_STR_IS_EMPTY,
 	MOP_STR_LEN,
+	MOP_STR_PARSE_INT,
 	MOP_STR_REPLACE,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
@@ -118,6 +123,12 @@ fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty >= MIR_TY_NULLABLE_BASE {
 		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
 	}
+
+	if ty >= MIR_TY_PROMISE_BASE {
+		inner := module.promise_inners[(ty - MIR_TY_PROMISE_BASE).to_int()]
+		return llvm_ty(module, MIR_TY_RESULT_BASE + inner)
+	}
+
 	if ty >= MIR_TY_MAP_BASE { return "%MsMap" }
 	if ty >= MIR_TY_LIST_BASE { return "%MsList" }
 	if ty >= MIR_TY_ENUM_BASE {
@@ -148,7 +159,7 @@ fn type_desc_sym(ty UInt32) String {
 	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "@.desc_i8" }
 	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "@.desc_i16" }
 	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "@.desc_i32" }
-	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_NULLABLE_BASE {
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
 		return f"@.desc_map.{ty - MIR_TY_MAP_BASE}"
 	}
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
@@ -353,6 +364,41 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		lines.append(f"  %so{id} = alloca %MsString")
 		lines.append(f"  call void @msrt_string_trim(ptr %sa{id}, ptr %so{id})")
 		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
+		return true
+	}
+
+	if op == MOP_BYTES_DECODE_UTF8 {
+		lines.append(f"  %ba{id} = alloca %MsList")
+		lines.append(f"  store %MsList %v{a}, ptr %ba{id}")
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(
+			f"  %ok{id} = call i8 @msrt_bytes_decode_utf8(ptr %ba{id}, ptr %so{id})"
+		)
+		lines.append(f"  %ob{id} = icmp ne i8 %ok{id}, 0")
+		lines.append(f"  %sv{id} = load %MsString, ptr %so{id}")
+		lines.append(
+			f"  %r0_{id} = insertvalue \{ i1, %MsString, %MsString \} zeroinitializer, i1 %ob{id}, 0"
+		)
+		lines.append(
+			f"  %v{id} = insertvalue \{ i1, %MsString, %MsString \} %r0_{id}, %MsString %sv{id}, 1"
+		)
+		return true
+	}
+
+	if op == MOP_STR_PARSE_INT {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %io{id} = alloca i64")
+		lines.append(f"  store i64 0, ptr %io{id}")
+		lines.append(
+			f"  %ok{id} = call i8 @msrt_string_parse_int(ptr %sa{id}, ptr %io{id})"
+		)
+		lines.append(f"  %ob{id} = icmp ne i8 %ok{id}, 0")
+		lines.append(f"  %iv{id} = load i64, ptr %io{id}")
+		lines.append(
+			f"  %r0_{id} = insertvalue \{ i1, i64 \} zeroinitializer, i1 %ob{id}, 0"
+		)
+		lines.append(f"  %v{id} = insertvalue \{ i1, i64 \} %r0_{id}, i64 %iv{id}, 1")
 		return true
 	}
 
@@ -623,6 +669,20 @@ fn emit_map_op(
 		return true
 	}
 
+	if op == MOP_MAP_REMOVE {
+		mi := (f.tys[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		kt := module.map_keys[mi]
+		kty := llvm_ty(module, kt)
+		kd := type_desc_sym(kt)
+		vd := type_desc_sym(module.map_vals[mi])
+		lines.append(f"  %mk{id} = alloca {kty}")
+		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
+		lines.append(
+			f"  call void @msrt_map_remove(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id})"
+		)
+		return true
+	}
+
 	if op == MOP_MAP_CLONE {
 		mi := (ty - MIR_TY_MAP_BASE).to_int()
 		kd := type_desc_sym(module.map_keys[mi])
@@ -682,6 +742,12 @@ fn emit_inst(
 	if op == MOP_PTR_STORE {
 		vty := llvm_ty(module, f.tys[b.to_int()])
 		lines.append(f"  store {vty} %v{b}, ptr %v{a}")
+		return
+	}
+
+	if op == MOP_PROMISE_WAIT {
+		rty := llvm_ty(module, ty)
+		lines.append(f"  %v{id} = select i1 true, {rty} %v{a}, {rty} %v{a}")
 		return
 	}
 
@@ -1090,6 +1156,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_string_split(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_string_replace(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_string_trim(ptr, ptr)")
+		lines.append("declare i8 @msrt_string_parse_int(ptr, ptr)")
+		lines.append("declare i8 @msrt_bytes_decode_utf8(ptr, ptr)")
 		lines.append("declare ptr @ms_list_extend_grow(ptr, i64, i64)")
 		lines.append("declare i8 @msrt_list_join_fast(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_copy(ptr, ptr, ptr)")
@@ -1098,6 +1166,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_clear(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_map_remove(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_copy(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_keys(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_values(ptr, ptr, ptr, ptr)")
@@ -1171,11 +1240,30 @@ export fn emit_llvm_ir(module MirModule) String {
 
 	var has_main = false
 	var main_ret UInt32 = MIR_TY_VOID
+	var declared = Map[String, Bool]()
+	for rt_sym in [
+		"exit", "msrt_start", "msrt_io_write_stdout_end", "msrt_int_to_string",
+		"msrt_string_concat", "msrt_string_eq", "msrt_string_length",
+		"msrt_string_is_empty", "msrt_string_clone", "msrt_string_contains",
+		"msrt_string_starts_with", "msrt_string_ends_with", "msrt_string_slice",
+		"msrt_string_view_bytes", "msrt_string_split", "msrt_string_replace",
+		"msrt_string_trim", "msrt_string_parse_int", "msrt_bytes_decode_utf8",
+		"ms_list_extend_grow", "msrt_list_join_fast", "msrt_list_copy",
+		"msrt_list_extend", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
+		"msrt_map_clear", "msrt_map_remove", "msrt_map_copy", "msrt_map_keys",
+		"msrt_map_values"
+	] {
+		declared[rt_sym] = true
+	}
 
 	for f_idx in 0..module.funcs.length() {
 		f := module.funcs[f_idx]
 
 		if f.is_extern {
+			if declared.contains(f.name) { continue }
+
+			declared[f.name.clone()] = true
+
 			ptys := (0..f.param_count.to_int()).map(
 				p => llvm_ty(module, f.local_types[p])
 			)

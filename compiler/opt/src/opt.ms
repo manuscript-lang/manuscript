@@ -35,6 +35,7 @@ export fn optimize_mir(mir MirModule) MirModule! {
 			list_elems: mir.list_elems.clone(),
 			map_keys: mir.map_keys.clone(),
 			map_vals: mir.map_vals.clone(),
+			promise_inners: mir.promise_inners.clone(),
 		)
 	)
 }
