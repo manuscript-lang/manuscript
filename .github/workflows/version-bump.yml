@@ -1,0 +1,78 @@
+name: Version bump
+
+# On the first of each month, open a pull request that moves .msversion to that month's calendar version
+# (YYYY.M.0, no leading zero) and the files that must match it, then enable squash auto-merge. It never tags
+# or releases: the owner does that.
+# A pull request made with GITHUB_TOKEN does not start `pull_request` workflows, so CI is dispatched on the branch.
+on:
+  schedule:
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Bump version files
+        id: bump
+        run: |
+          old="$(cat .msversion)"
+          new="$(date -u +%Y.%-m.0)"
+          echo "old=$old" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+          if [ "$old" = "$new" ]; then
+            echo "Already at $new."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if gh pr list --head "version/$new" --state all --json number --jq '.[0].number' | grep -q .; then
+            echo "A pull request for $new already exists."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$new" > .msversion
+          sed -i "s/\"version\": \"$old\"/\"version\": \"$new\"/" extensions/vscode/package.json extensions/vscode/package-lock.json
+          sed -i "s/^Manuscript $old\$/Manuscript $new/" tests/commands/help/version-plain/expected/stdout
+          sed -i "s/Beta $old,/Beta $new,/" website/layouts/_shortcodes/docs-home.html
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open pull request
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          NEW: ${{ steps.bump.outputs.new }}
+          OLD: ${{ steps.bump.outputs.old }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "version/$NEW"
+          git commit -am "Version $NEW"
+          git push origin "version/$NEW"
+          {
+            echo "## Problem"; echo
+            echo "The version is a calendar date and moves each month."; echo
+            echo "## Proposed change"; echo
+            echo "Move \`.msversion\`, the VS Code extension, the version fixture and the docs home page from $OLD to $NEW. No tag or release is created."; echo
+            echo "## Alternatives considered"; echo
+            echo "Bumping by hand each month; it is easy to forget."; echo
+            echo "## Testing"; echo
+            echo "CI on this branch."
+          } > "$RUNNER_TEMP/body.md"
+          url="$(gh pr create --base main --head "version/$NEW" --title "Version $NEW" --body-file "$RUNNER_TEMP/body.md")"
+          gh pr merge "$url" --auto --squash
+          gh workflow run ci.yml --ref "version/$NEW" -f platforms=linux
