@@ -345,7 +345,8 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
     bound_list_push(&pass->bound, (Bound){rhs, stmt->u.bind.pattern->id});
   }
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME &&
-      stmt->u.bind.value != NULL && stmt->u.bind.value->kind == MS_E_NAME) {
+      stmt->u.bind.value != NULL && stmt->u.bind.value->kind == MS_E_NAME &&
+      ms_facts_conversion(pass->facts, stmt->u.bind.value->id) == NULL) {
     uint32_t binding = 0;
     uint32_t target = 0;
     if (ms_bind_of(pass->facts, stmt->u.bind.pattern->id, &binding) &&

@@ -31,7 +31,7 @@ fn prepare(var log Log, value Int) fn() Int {
 	}
 }
 
-fn wrap[T](operation fn() T) Read[T] {
+fn wrap[T](move operation fn() T) Read[T] {
 	return Reader[T](operation)
 }
 
