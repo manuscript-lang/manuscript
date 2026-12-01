@@ -377,3 +377,22 @@ test "checks destructuring bindings, loops, and map index compound assignment" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "checks first-class closures, captures, and indirect calls" {
+	src := """
+		fn apply(x Int, f fn(Int) Int) Int => f(x)
+		fn double(n Int) Int => n * 2
+		fn main() Int {
+			base := 10
+			add := fn(a, b Int) Int { return a + b + base }
+			inc fn(Int) Int := x => x + 1
+			r1 := add(1, 2)
+			r2 := apply(5, inc)
+			r3 := apply(4, double)
+			r4 := apply(3, y => y + base)
+			return r1 + r2 + r3 + r4
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}

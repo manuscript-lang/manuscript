@@ -23,6 +23,7 @@ export MIR_TY_ENUM_BASE UInt32 := 10000
 export MIR_TY_LIST_BASE UInt32 := 15000
 export MIR_TY_MAP_BASE UInt32 := 17500
 export MIR_TY_PROMISE_BASE UInt32 := 19000
+export MIR_TY_FN_BASE UInt32 := 19500
 export MIR_TY_NULLABLE_BASE UInt32 := 20000
 export MIR_TY_RESULT_BASE UInt32 := 40000
 // Value instructions
@@ -128,6 +129,8 @@ export MOP_IFACE_BOX UInt8 := 97  // a=val_id, b=iface_struct_id (ty=MIR_TY_STRU
 export MOP_IFACE_CALL UInt8 := 98  // a=iface_val, b=extra_idx -> [method_idx, fn_id, argc, arg0..argN]
 export MOP_FCONST UInt8 := 99  // a=strings_idx, b=0 (ty=MIR_TY_FLOAT64|MIR_TY_FLOAT32)
 export MOP_FLOAT_TO_STR UInt8 := 100  // a=float_val, b=0 (ty=MIR_TY_STRING)
+export MOP_CLOSURE UInt8 := 101  // a=lifted_fn_id, b=env_val_or_none (ty=MIR_TY_FN_BASE+idx)
+export MOP_INDIRECT_CALL UInt8 := 102  // a=callee_val, b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
 
 export type MirStruct {
 	name String

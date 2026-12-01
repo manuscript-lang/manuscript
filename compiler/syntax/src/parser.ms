@@ -2215,6 +2215,7 @@ fn var Parser.parse_primary() UInt32 {
 
 		ex := self.ast.push_extra(1)
 		_p := self.ast.push_extra(pname)
+		_ht := self.ast.push_extra(0)
 		return self.ast.add_node(
 			NK_LAMBDA,
 			ex,
@@ -2357,6 +2358,8 @@ fn var Parser.parse_short_lambda() UInt32 {
 	for p in params {
 		_pp := self.ast.push_extra(p)
 	}
+
+	_ht := self.ast.push_extra(0)
 	return self.ast.add_node(
 		NK_LAMBDA,
 		ex,
@@ -2389,6 +2392,7 @@ fn var Parser.parse_fn_lambda() UInt32 {
 			)
 		) {
 			pnames.append(self.intern_advance())
+			ptn.append(AST_NONE)
 		} else {
 			self.parse_param_group(pnames, ptypes, ptn, pv, pd)
 		}
@@ -2404,8 +2408,9 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	}
 
 	_rp := self.expect(TK_RPAREN, "`)`")
+	var ret_node = AST_NONE
 	if self.peek() != TK_LBRACE and self.peek() != TK_ARROW {
-		_rt := self.parse_type_atom()
+		ret_node = self.parse_type_atom()
 	}
 
 	var body = AST_NONE
@@ -2432,6 +2437,13 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	for p in pnames {
 		_pp := self.ast.push_extra(p)
 	}
+
+	_ht := self.ast.push_extra(1)
+	for tn in ptn {
+		_pt := self.ast.push_extra(tn)
+	}
+
+	_rn := self.ast.push_extra(ret_node)
 	return self.ast.add_node(
 		NK_LAMBDA,
 		ex,
