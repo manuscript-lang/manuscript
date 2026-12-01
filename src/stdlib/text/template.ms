@@ -364,12 +364,12 @@ fn lex(text String, line Int) List[Tok]! {
 
 	while i < chars.length() {
 		c := chars[i]
-		two := if i + 1 < chars.length() { f"{c}{chars[i + 1]}" } else { c.clone() }
+		next_eq := i + 1 < chars.length() and chars[i + 1] == "="
 
 		if is_blank(c) {
 			i += 1
-		} else if two == "==" or two == "!=" or two == "<=" or two == ">=" {
-			toks.append(Tok(kind: "sym", text: two))
+		} else if next_eq and (c == "=" or c == "!" or c == "<" or c == ">") {
+			toks.append(Tok(kind: "sym", text: f"{c}="))
 			i += 2
 		} else if c == "(" or c == ")" or c == "," or c == "|" or c == "<" or c == ">" {
 			toks.append(Tok(kind: "sym", text: c.clone()))
@@ -787,7 +787,10 @@ fn var Builder.for_block(header String, line, depth Int) TemplateNode! {
 }
 
 fn first_word(body String) String {
-	return body.split(" ")[0].trim().clone()
+	space := body.index_of(" ")
+	if space == null { return body.trim().clone() }
+
+	return body.view(0, space).trim().clone()
 }
 
 fn after_word(body String) String {
@@ -1044,7 +1047,7 @@ fn collection_items(collection JsonValue, var keys List[String]) List[JsonValue]
 
 	members := collection.as_map()
 	if members != null {
-		for entry in members.entries() {
+		for entry in members {
 			keys.append(entry.key.clone())
 		}
 	}

@@ -303,12 +303,12 @@ fn move SignalSource.close() Void! {
 
 // The names of an environment map, in the order of its values.
 fn environment_names(environment Map[String, String]) List[String] {
-	return environment.entries().map(entry => entry.key.clone())
+	return environment.keys().clone()
 }
 
 // The values of an environment map, in the order of its names.
 fn environment_values(environment Map[String, String]) List[String] {
-	return environment.entries().map(entry => entry.value.clone())
+	return environment.values().clone()
 }
 
 // The work of `run`.
@@ -428,7 +428,7 @@ export fn replace(
 	var names List[String] = []
 	var values List[String] = []
 
-	for entry in environment.entries() {
+	for entry in environment {
 		names.append(entry.key.clone())
 		values.append(entry.value.clone())
 	}

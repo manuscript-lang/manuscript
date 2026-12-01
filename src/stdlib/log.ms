@@ -108,7 +108,7 @@ fn merge_context(child String, parent String?) String! {
 	if (members == null) or (added == null) { return ok(child.clone()) }
 
 	var merged = (members).clone()
-	for entry in (added).entries() {
+	for entry in added {
 		merged.add(entry.key.clone(), entry.value.clone())
 	}
 

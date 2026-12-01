@@ -52,7 +52,7 @@ export fn which(name String) String? {
 	env := environment()
 
 	if env.is_ok() {
-		for entry in env.get_or(Map[String, String]()).entries() {
+		for entry in env.get() {
 			key := if windows { entry.key.upper() } else { entry.key.clone() }
 			if key == "PATH" {
 				directories = entry.value.split(separator).clone()
@@ -126,7 +126,7 @@ export fn load_environment(path String, max_bytes Int? = null) Void! {
 
 	entries := parse_dotenv(text)?
 
-	for entry in entries.entries() {
+	for entry in entries {
 		if msstd_process_environment_is_set(entry.key) { continue }
 
 		set_environment(entry.key, entry.value)?

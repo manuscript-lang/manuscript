@@ -184,7 +184,7 @@ fn tree_size(value YamlValue) Int {
 			for item in values { total += tree_size(item) }
 		}
 		ObjectValue(values) => {
-			for entry in values { total += tree_size(entry.value.clone()) }
+			for entry in values { total += tree_size(entry.value) }
 		}
 		_ => void
 	}
@@ -852,10 +852,7 @@ fn flow_leaf(var flow Flow, c Int, key Bool, pair Bool = false) YamlValue! {
 	}
 
 	var text = blank_trim_view(flow.text.view(start, flow.pos)).clone()
-	if (
-		text.starts_with("?")
-		and (text.length() == 1 or " \t".contains(text.chars()[1]))
-	) {
+	if (text == "?" or text.starts_with("? ") or text.starts_with("?\t")) {
 		return error(
 			yaml_unsupported(
 				line: flow_position(flow, start).line,
@@ -3219,7 +3216,7 @@ fn emit_block(var out String, value YamlValue, indent String) Result[Void, Error
 		ObjectValue(values) => {
 			child_indent := indent + "  "
 
-			for entry in values.entries() {
+			for entry in values {
 				out += indent
 				emit_key(out, entry.key)
 

@@ -33,7 +33,7 @@ export type MediaType {
 // tokens.
 fn MediaType.to_string() String {
 	var out = self.essence.clone()
-	for entry in self.params.entries() {
+	for entry in self.params {
 		out += f"; {entry.key}={quote_value(entry.value)}"
 	}
 	return out

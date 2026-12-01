@@ -432,9 +432,9 @@ fn greek_titlecase_of(code Int) Int {
 // `ʼN`).
 fn title_scalar(c String) String {
 	code := c.scalar_at(0, -1)
-	if code >= 0x01C4 and code <= 0x01CC {
-		return "ǅǅǅǈǈǈǋǋǋ".chars()[code - 0x01C4].clone()
-	}
+	if code >= 0x01C4 and code <= 0x01C6 { return "ǅ" }
+	if code >= 0x01C7 and code <= 0x01C9 { return "ǈ" }
+	if code >= 0x01CA and code <= 0x01CC { return "ǋ" }
 	if code >= 0x01F1 and code <= 0x01F3 { return "ǲ" }
 
 	// The Greek letters with ypogegrammeni have their own titlecase letters (category
@@ -504,7 +504,7 @@ fn String.replace_each(pairs Map[String, String]) String {
 
 	keys := pairs.keys().map(key => key.as_bytes())
 	news := pairs.values()
-	bytes := self.as_bytes()
+	bytes := self.view_bytes()
 	n := bytes.length()
 	var nexts = List[Int](reserve: keys.length())
 
@@ -514,6 +514,8 @@ fn String.replace_each(pairs Map[String, String]) String {
 	}
 
 	var out = ""
+	out.reserve(n)
+
 	var copied = 0
 	var i = 0
 	count := keys.length()

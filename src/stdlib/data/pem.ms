@@ -112,17 +112,18 @@ export fn parse(text String) List[PemBlock]! {
 // Encodes one block with headers first, then the body in 64-character base64 lines,
 // ending with a newline.
 export fn encode_block(block PemBlock) String {
+	body := base64_encode(block.data)
 	var out = ""
+	out.reserve(body.length() + body.length() / 64 + block.label.length() * 2 + 40)
 	out += f"{BEGIN}{block.label}{DASHES}\n"
 
 	if not block.headers.is_empty() {
-		for entry in block.headers.entries() {
+		for entry in block.headers {
 			out += f"{entry.key}: {entry.value}\n"
 		}
 		out += "\n"
 	}
 
-	body := base64_encode(block.data)
 	var at = 0
 	total := body.length()
 

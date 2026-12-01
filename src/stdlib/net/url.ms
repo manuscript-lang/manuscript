@@ -579,11 +579,11 @@ fn is_star(data Bytes) Bool {
 }
 
 // 1 for ".", 2 for "..", else 0.
-fn dot_count(data Bytes) Int {
-	n := data.length()
+fn dot_count_range(data Bytes, start, end Int) Int {
+	n := end - start
 	if n == 0 or n > 2 { return 0 }
 
-	for i in 0..n {
+	for i in start..end {
 		if data.get(i).to_int() != 46 { return 0 }
 	}
 	return n
@@ -772,35 +772,48 @@ fn resolve_path(base, reference Bytes) Bytes {
 
 	if full.is_empty() { return empty() }
 
-	var dst = "/".to_bytes()
-	var first = true
-	var remaining = full.clone()
-	var element = empty()
+	var starts List[Int] = []
+	var ends List[Int] = []
+	var pos = 0
+	var last_dots = 0
 	var more = true
 
 	while more {
-		slash := remaining.index_of_byte(47, 0)
+		slash := full.index_of_byte(47, pos)
 		more = slash != null
-		element = sub(remaining, 0, slash or remaining.length())
-		remaining = sub(remaining, (slash or -1) + 1, remaining.length())
 
-		if dot_count(element) == 1 {
-			first = false
-		} else if dot_count(element) == 2 {
-			last := last_index(sub(dst, 1, dst.length()), 47)
-			dst = sub(dst, 0, if last >= 0 { last + 1 } else { 1 })
-			if last < 0 { first = true }
+		seg_end := slash or full.length()
+		dots := dot_count_range(full, pos, seg_end)
+		last_dots = dots
+
+		if dots == 1 {
+			void
+		} else if dots == 2 {
+			if not starts.is_empty() {
+				starts.pop()
+				ends.pop()
+			}
 		} else {
-			if not first { dst = dst.concat("/".to_bytes()) }
-			dst = dst.concat(element)
-			first = false
+			starts.append(pos)
+			ends.append(seg_end)
 		}
+
+		pos = seg_end + 1
 	}
 
-	if dot_count(element) > 0 {
-		dst = dst.concat("/".to_bytes())
+	first_seg := if not starts.is_empty() and ends[0] == starts[0] { 1 } else { 0 }
+	var out = BytesBuilder()
+	out.append(47)
+
+	for i in first_seg..starts.length() {
+		if i > first_seg { out.append(47) }
+		out.append_bytes(full.view(starts[i], ends[i]))
 	}
-	return if dst.length() > 1 and dst.get(1).to_int() == 47 { sub(dst, 1, dst.length()) } else { dst }
+
+	if last_dots > 0 and starts.length() > first_seg {
+		out.append(47)
+	}
+	return out.build()
 }
 
 fn set_resolved(var url Parts, base, reference Bytes) Void {
