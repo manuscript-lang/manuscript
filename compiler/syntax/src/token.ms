@@ -4,7 +4,10 @@
 export TK_EOF UInt8 := 0
 export TK_IDENT UInt8 := 1
 export TK_INT UInt8 := 2
-export TK_STRING UInt8 := 3
+export TK_FLOAT UInt8 := 3
+export TK_STRING UInt8 := 4
+export TK_FSTRING UInt8 := 5
+export TK_RSTRING UInt8 := 6
 // Keywords
 export TK_FN UInt8 := 10
 export TK_RETURN UInt8 := 11
@@ -29,6 +32,12 @@ export TK_BREAK UInt8 := 29
 export TK_CONTINUE UInt8 := 30
 export TK_NULL UInt8 := 31
 export TK_VOID UInt8 := 32
+export TK_EXTERN UInt8 := 33
+export TK_INTERFACE UInt8 := 34
+export TK_SELF UInt8 := 35
+export TK_TEST UInt8 := 36
+export TK_FIXTURE UInt8 := 37
+export TK_UNDERSCORE UInt8 := 38
 // Operators & punctuation
 export TK_LPAREN UInt8 := 40
 export TK_RPAREN UInt8 := 41
@@ -61,7 +70,46 @@ export TK_AMP UInt8 := 67
 export TK_PIPE UInt8 := 68
 export TK_DOT_DOT UInt8 := 69
 export TK_NEWLINE UInt8 := 70
+export TK_ELLIPSIS UInt8 := 71
+export TK_THIN_ARROW UInt8 := 72
+export TK_STAR_EQ UInt8 := 73
+export TK_SLASH_EQ UInt8 := 74
+export TK_PERCENT_EQ UInt8 := 75
 export TK_INVALID UInt8 := 255
+
+export fn is_contextual_name(kind UInt8) Bool {
+	return (
+		kind == TK_IDENT
+		or kind == TK_FROM
+		or kind == TK_NULL
+		or kind == TK_VOID
+		or kind == TK_SELF
+		or kind == TK_TYPE
+		or kind == TK_ENUM
+		or kind == TK_TEST
+		or kind == TK_FIXTURE
+		or kind == TK_CONTINUE
+		or kind == TK_BREAK
+		or kind == TK_IN
+		or kind == TK_MATCH
+		or kind == TK_IMPORT
+		or kind == TK_EXPORT
+		or kind == TK_INTERFACE
+		or kind == TK_EXTERN
+		or kind == TK_OR
+		or kind == TK_AND
+		or kind == TK_NOT
+		or kind == TK_VAR
+		or kind == TK_RETURN
+		or kind == TK_IF
+		or kind == TK_ELSE
+		or kind == TK_WHILE
+		or kind == TK_FOR
+		or kind == TK_FN
+		or kind == TK_TRUE
+		or kind == TK_FALSE
+	)
+}
 
 export type TokenList {
 	kinds List[UInt8]
