@@ -100,6 +100,13 @@ export MOP_MAP_CLEAR UInt8 := 70  // a=local_id, b=0 (ty=MIR_TY_VOID)
 export MOP_MAP_CLONE UInt8 := 71  // a=map_val, b=0 (ty=Map[K, V])
 export MOP_MAP_KEYS UInt8 := 72  // a=map_val, b=0 (ty=List[K])
 export MOP_MAP_VALUES UInt8 := 73  // a=map_val, b=0 (ty=List[V])
+export MOP_STR_SPLIT UInt8 := 74  // a=str_val, b=sep_val (ty=List[String])
+export MOP_STR_REPLACE UInt8 := 75  // a=str_val, b=extra_idx -> [old_val, new_val] (ty=MIR_TY_STRING)
+export MOP_STR_TRIM UInt8 := 76  // a=str_val, b=0 (ty=MIR_TY_STRING)
+export MOP_INT_TO_U32 UInt8 := 77  // a=int_val, b=0 (ty=UInt32?)
+export MOP_FIELD_ADDR UInt8 := 78  // a=base_ptr_val, b=field_idx (ty=field_ty)
+export MOP_LIST_ELEM_ADDR UInt8 := 79  // a=list_ptr_val, b=idx_val (ty=elem_ty)
+export MOP_PTR_STORE UInt8 := 80  // a=ptr_val, b=val_id (ty=MIR_TY_VOID)
 
 export type MirStruct {
 	name String

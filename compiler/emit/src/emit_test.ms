@@ -122,7 +122,8 @@ test "emits %MsList and ms_list_extend_grow for List[Int] append" {
 	bb := f.new_block()
 	c0 := f.add_int(42)
 	v0 := f.emit(bb, MOP_ICONST, MIR_TY_INT, c0, 0, span_none())
-	_a := f.emit(bb, 55, MIR_TY_VOID, 0, v0, span_none())
+	p0 := f.emit(bb, 25, 15000, 0, 0, span_none())
+	_a := f.emit(bb, 55, MIR_TY_VOID, p0, v0, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
 	ir := emit_llvm_ir(

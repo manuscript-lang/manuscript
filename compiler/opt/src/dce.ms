@@ -13,23 +13,29 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_ICONST,
 	MOP_INT_TO_STR,
+	MOP_INT_TO_U32,
 	MOP_IS_NOT_NULL,
 	MOP_JMP,
 	MOP_LIST_APPEND,
+	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
+	MOP_LIST_POP,
 	MOP_LIST_SET,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_MAP_CLEAR,
 	MOP_MAP_CLONE,
 	MOP_MAP_CONTAINS,
 	MOP_MAP_GET,
@@ -47,6 +53,7 @@ import (
 	MOP_OR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
+	MOP_PTR_STORE,
 	MOP_RES_ERR,
 	MOP_RES_IS_OK,
 	MOP_RES_OK,
@@ -62,8 +69,11 @@ import (
 	MOP_STR_EQ,
 	MOP_STR_IS_EMPTY,
 	MOP_STR_LEN,
+	MOP_STR_REPLACE,
 	MOP_STR_SLICE,
+	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
+	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
 	MirFunc
 ) from "@mir/mir.ms"
@@ -75,6 +85,7 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_SCONST
 		or op == MOP_LOCAL_LOAD
 		or op == MOP_LOCAL_ADDR
+		or op == MOP_FIELD_ADDR
 		or op == MOP_STRUCT_INIT
 		or op == MOP_FIELD_GET
 		or op == MOP_CAST
@@ -91,6 +102,10 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_MAP_CLONE
 		or op == MOP_MAP_KEYS
 		or op == MOP_MAP_VALUES
+		or op == MOP_STR_SPLIT
+		or op == MOP_STR_REPLACE
+		or op == MOP_STR_TRIM
+		or op == MOP_INT_TO_U32
 	) {
 		return true
 	}
@@ -119,7 +134,7 @@ fn mark_operands(
 	la := f.a[i]
 	rb := f.b[i]
 
-	if op == MOP_LOCAL_STORE or op == MOP_LIST_APPEND or op == MOP_LIST_EXTEND {
+	if op == MOP_LOCAL_STORE {
 		mark_live(rb, live, work)
 		return
 	}
@@ -129,14 +144,12 @@ fn mark_operands(
 		return
 	}
 
-	if op == MOP_LIST_SET or op == MOP_MAP_SET {
-		ex := rb.to_int()
-		mark_live(f.extra[ex], live, work)
-		mark_live(f.extra[ex + 1], live, work)
-		return
-	}
-
-	if op == MOP_STR_SLICE {
+	if (
+		op == MOP_LIST_SET
+		or op == MOP_MAP_SET
+		or op == MOP_STR_SLICE
+		or op == MOP_STR_REPLACE
+	) {
 		mark_live(la, live, work)
 
 		ex := rb.to_int()
@@ -171,6 +184,7 @@ fn mark_operands(
 		or op == MOP_PRINT_STR
 		or op == MOP_PRINT_INT
 		or op == MOP_FIELD_GET
+		or op == MOP_FIELD_ADDR
 		or op == MOP_CAST
 		or op == MOP_NULLABLE_WRAP
 		or op == MOP_IS_NOT_NULL
@@ -186,10 +200,15 @@ fn mark_operands(
 		or op == MOP_STR_IS_EMPTY
 		or op == MOP_STR_CLONE
 		or op == MOP_INT_TO_STR
+		or op == MOP_INT_TO_U32
 		or op == MOP_LIST_LEN
+		or op == MOP_LIST_CLEAR
+		or op == MOP_LIST_POP
 		or op == MOP_STR_VIEW_BYTES
+		or op == MOP_STR_TRIM
 		or op == MOP_LIST_CLONE
 		or op == MOP_MAP_LEN
+		or op == MOP_MAP_CLEAR
 		or op == MOP_MAP_CLONE
 		or op == MOP_MAP_KEYS
 		or op == MOP_MAP_VALUES
@@ -208,10 +227,15 @@ fn mark_operands(
 		or op == MOP_STR_CONTAINS
 		or op == MOP_STR_STARTS_WITH
 		or op == MOP_STR_ENDS_WITH
+		or op == MOP_STR_SPLIT
 		or op == MOP_LIST_GET
+		or op == MOP_LIST_APPEND
+		or op == MOP_LIST_EXTEND
+		or op == MOP_LIST_ELEM_ADDR
 		or op == MOP_LIST_JOIN
 		or op == MOP_MAP_GET
 		or op == MOP_MAP_CONTAINS
+		or op == MOP_PTR_STORE
 	) {
 		mark_live(la, live, work)
 		mark_live(rb, live, work)

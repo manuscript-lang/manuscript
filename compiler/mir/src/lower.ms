@@ -17,15 +17,18 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_ICONST,
 	MOP_INT_TO_STR,
+	MOP_INT_TO_U32,
 	MOP_IS_NOT_NULL,
 	MOP_JMP,
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
 	MOP_LIST_JOIN,
@@ -55,6 +58,7 @@ import (
 	MOP_OR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
+	MOP_PTR_STORE,
 	MOP_RES_ERR,
 	MOP_RES_IS_OK,
 	MOP_RES_OK,
@@ -70,8 +74,11 @@ import (
 	MOP_STR_EQ,
 	MOP_STR_IS_EMPTY,
 	MOP_STR_LEN,
+	MOP_STR_REPLACE,
 	MOP_STR_SLICE,
+	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
+	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB_CHK,
 	MirEnum,
@@ -99,6 +106,7 @@ import (
 	HK_ENUM_INIT,
 	HK_ENUM_TAG,
 	HK_EXPR_STMT,
+	HK_FIELD_ADDR,
 	HK_FIELD_GET,
 	HK_FIELD_SET,
 	HK_FOR_LIST,
@@ -106,15 +114,19 @@ import (
 	HK_IF,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
+	HK_INT_TO_U32,
 	HK_IS_NOT_NULL,
 	HK_LIST_APPEND,
 	HK_LIST_CLEAR,
 	HK_LIST_CLONE,
+	HK_LIST_ELEM_ADDR,
 	HK_LIST_EXTEND,
+	HK_LIST_FILTER,
 	HK_LIST_GET,
 	HK_LIST_JOIN,
 	HK_LIST_LEN,
 	HK_LIST_LIT,
+	HK_LIST_MAP,
 	HK_LIST_NEW,
 	HK_LIST_POP,
 	HK_LIST_SET,
@@ -141,6 +153,8 @@ import (
 	HK_NULLABLE_UNWRAP,
 	HK_NULLABLE_WRAP,
 	HK_PRINT,
+	HK_PTR_STORE,
+	HK_RANGE_MAP,
 	HK_RES_ERR,
 	HK_RES_IS_OK,
 	HK_RES_OK,
@@ -156,8 +170,11 @@ import (
 	HK_STR_IS_EMPTY,
 	HK_STR_LEN,
 	HK_STR_LIT,
+	HK_STR_REPLACE,
 	HK_STR_SLICE,
+	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
+	HK_STR_TRIM,
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
@@ -352,24 +369,31 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_LIST_SET {
-		lid := hir.lhs(node)
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
 		iv := self.lower_expr(hir, hir.extra[ex])
 		vv := self.lower_expr(hir, hir.extra[ex + 1])
 		mex := self.func.push_extra(iv)
 		_v := self.func.push_extra(vv)
-		_s := self.func.emit(self.cur, MOP_LIST_SET, TY_VOID, lid, mex, span)
+		_s := self.func.emit(self.cur, MOP_LIST_SET, TY_VOID, ptr_v, mex, span)
 		return
 	}
 
 	if tag == HK_MAP_SET {
-		lid := hir.lhs(node)
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
 		kv := self.lower_expr(hir, hir.extra[ex])
 		vv := self.lower_expr(hir, hir.extra[ex + 1])
 		mex := self.func.push_extra(kv)
 		_v := self.func.push_extra(vv)
-		_s := self.func.emit(self.cur, MOP_MAP_SET, TY_VOID, lid, mex, span)
+		_s := self.func.emit(self.cur, MOP_MAP_SET, TY_VOID, ptr_v, mex, span)
+		return
+	}
+
+	if tag == HK_PTR_STORE {
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
+		vv := self.lower_expr(hir, hir.rhs(node))
+		_s := self.func.emit(self.cur, MOP_PTR_STORE, TY_VOID, ptr_v, vv, span)
 		return
 	}
 
@@ -763,11 +787,12 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 
 		for i in 0..cnt {
 			ev := self.lower_expr(hir, hir.extra[ex + 1 + i])
+			pt := self.func.emit(self.cur, MOP_LOCAL_ADDR, ty, tmp, 0, span.clone())
 			_ap := self.func.emit(
 				self.cur,
 				MOP_LIST_APPEND,
 				TY_VOID,
-				tmp,
+				pt,
 				ev,
 				span.clone(),
 			)
@@ -777,15 +802,9 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_LIST_APPEND {
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
 		vv := self.lower_expr(hir, hir.rhs(node))
-		return self.func.emit(
-			self.cur,
-			MOP_LIST_APPEND,
-			TY_VOID,
-			hir.lhs(node),
-			vv,
-			span,
-		)
+		return self.func.emit(self.cur, MOP_LIST_APPEND, TY_VOID, ptr_v, vv, span)
 	}
 
 	if tag == HK_LIST_LEN {
@@ -800,15 +819,55 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_LIST_CLEAR {
-		return self.func.emit(self.cur, MOP_LIST_CLEAR, TY_VOID, hir.lhs(node), 0, span)
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_LIST_CLEAR, TY_VOID, ptr_v, 0, span)
 	}
+
 	if tag == HK_LIST_POP {
-		return self.func.emit(self.cur, MOP_LIST_POP, ty, hir.lhs(node), 0, span)
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_LIST_POP, ty, ptr_v, 0, span)
 	}
 
 	if tag == HK_STR_VIEW_BYTES {
 		sv := self.lower_expr(hir, hir.lhs(node))
 		return self.func.emit(self.cur, MOP_STR_VIEW_BYTES, ty, sv, 0, span)
+	}
+
+	if tag == HK_STR_SPLIT {
+		sv := self.lower_expr(hir, hir.lhs(node))
+		sep_v := self.lower_expr(hir, hir.rhs(node))
+		return self.func.emit(self.cur, MOP_STR_SPLIT, ty, sv, sep_v, span)
+	}
+
+	if tag == HK_STR_REPLACE {
+		sv := self.lower_expr(hir, hir.lhs(node))
+		ex := hir.rhs(node).to_int()
+		old_v := self.lower_expr(hir, hir.extra[ex])
+		new_v := self.lower_expr(hir, hir.extra[ex + 1])
+		mex := self.func.push_extra(old_v)
+		_e := self.func.push_extra(new_v)
+		return self.func.emit(self.cur, MOP_STR_REPLACE, ty, sv, mex, span)
+	}
+
+	if tag == HK_STR_TRIM {
+		sv := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_STR_TRIM, ty, sv, 0, span)
+	}
+
+	if tag == HK_INT_TO_U32 {
+		iv := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_INT_TO_U32, ty, iv, 0, span)
+	}
+
+	if tag == HK_FIELD_ADDR {
+		bp := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_FIELD_ADDR, ty, bp, hir.rhs(node), span)
+	}
+
+	if tag == HK_LIST_ELEM_ADDR {
+		lp := self.lower_expr(hir, hir.lhs(node))
+		iv := self.lower_expr(hir, hir.rhs(node))
+		return self.func.emit(self.cur, MOP_LIST_ELEM_ADDR, ty, lp, iv, span)
 	}
 
 	if tag == HK_LIST_JOIN {
@@ -823,15 +882,252 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_LIST_EXTEND {
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
 		ov := self.lower_expr(hir, hir.rhs(node))
-		return self.func.emit(
+		return self.func.emit(self.cur, MOP_LIST_EXTEND, TY_VOID, ptr_v, ov, span)
+	}
+
+	if tag == HK_LIST_MAP or tag == HK_LIST_FILTER {
+		item_loc := hir.lhs(node)
+		ex := hir.rhs(node).to_int()
+		list_h := hir.extra[ex]
+		body_h := hir.extra[ex + 1]
+		list_ty := hir.ty(list_h)
+		list_v := self.lower_expr(hir, list_h)
+		list_loc := self.func.add_local(list_ty)
+		_sl := self.func.emit(
 			self.cur,
-			MOP_LIST_EXTEND,
+			MOP_LOCAL_STORE,
 			TY_VOID,
-			hir.lhs(node),
-			ov,
-			span,
+			list_loc,
+			list_v,
+			span.clone(),
 		)
+		len_v := self.func.emit(self.cur, MOP_LIST_LEN, TY_INT, list_v, 0, span.clone())
+		len_loc := self.func.add_local(TY_INT)
+		_sn := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			len_loc,
+			len_v,
+			span.clone(),
+		)
+		out_loc := self.func.add_local(ty)
+		empty_v := self.func.emit(self.cur, MOP_LIST_NEW, ty, 0, 0, span.clone())
+		_so := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			out_loc,
+			empty_v,
+			span.clone(),
+		)
+		idx_loc := self.func.add_local(TY_INT)
+		z_idx := self.func.add_int(0)
+		z_val := self.func.emit(self.cur, MOP_ICONST, TY_INT, z_idx, 0, span.clone())
+		_si := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			idx_loc,
+			z_val,
+			span.clone(),
+		)
+		head := self.func.new_block()
+		body := self.func.new_block()
+		step := self.func.new_block()
+		exit := self.func.new_block()
+		self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
+		self.cur = head
+
+		ci := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, span.clone())
+		cl := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, len_loc, 0, span.clone())
+		cond := self.func.emit(self.cur, MOP_CMP_LT, TY_BOOL, ci, cl, span.clone())
+		bex := self.func.push_extra(body)
+		_b2 := self.func.push_extra(exit)
+		self.func.terminate(self.cur, MOP_BRIF, cond, bex, span.clone())
+		self.cur = body
+
+		lv := self.func.emit(
+			self.cur,
+			MOP_LOCAL_LOAD,
+			list_ty,
+			list_loc,
+			0,
+			span.clone(),
+		)
+		iv := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, span.clone())
+		ety := self.func.local_types[item_loc.to_int()]
+		elem := self.func.emit(self.cur, MOP_LIST_GET, ety, lv, iv, span.clone())
+		_sv := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			item_loc,
+			elem,
+			span.clone(),
+		)
+
+		if tag == HK_LIST_MAP {
+			rv := self.lower_branch_val(hir, body_h)
+			optr := self.func.emit(
+				self.cur,
+				MOP_LOCAL_ADDR,
+				ty,
+				out_loc,
+				0,
+				span.clone(),
+			)
+			_ap := self.func.emit(
+				self.cur,
+				MOP_LIST_APPEND,
+				TY_VOID,
+				optr,
+				rv,
+				span.clone(),
+			)
+			self.func.terminate(self.cur, MOP_JMP, step, 0, span.clone())
+		} else {
+			keep := self.lower_branch_val(hir, body_h)
+			keep_blk := self.func.new_block()
+			kex := self.func.push_extra(keep_blk)
+			_k2 := self.func.push_extra(step)
+			self.func.terminate(self.cur, MOP_BRIF, keep, kex, span.clone())
+			self.cur = keep_blk
+
+			ev2 := self.func.emit(
+				self.cur,
+				MOP_LOCAL_LOAD,
+				ety,
+				item_loc,
+				0,
+				span.clone(),
+			)
+			optr := self.func.emit(
+				self.cur,
+				MOP_LOCAL_ADDR,
+				ty,
+				out_loc,
+				0,
+				span.clone(),
+			)
+			_ap := self.func.emit(
+				self.cur,
+				MOP_LIST_APPEND,
+				TY_VOID,
+				optr,
+				ev2,
+				span.clone(),
+			)
+			self.func.terminate(self.cur, MOP_JMP, step, 0, span.clone())
+		}
+
+		self.cur = step
+
+		si := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, span.clone())
+		o_idx := self.func.add_int(1)
+		one := self.func.emit(self.cur, MOP_ICONST, TY_INT, o_idx, 0, span.clone())
+		nxt := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, si, one, span.clone())
+		_sn2 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			idx_loc,
+			nxt,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
+		self.cur = exit
+		return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, out_loc, 0, span)
+	}
+
+	if tag == HK_RANGE_MAP {
+		item_loc := hir.lhs(node)
+		ex := hir.rhs(node).to_int()
+		st_v := self.lower_expr(hir, hir.extra[ex])
+		en_v := self.lower_expr(hir, hir.extra[ex + 1])
+		body_h := hir.extra[ex + 2]
+		end_loc := self.func.add_local(TY_INT)
+		_s0 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			item_loc,
+			st_v,
+			span.clone(),
+		)
+		_s1 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			end_loc,
+			en_v,
+			span.clone(),
+		)
+		out_loc := self.func.add_local(ty)
+		empty_v := self.func.emit(self.cur, MOP_LIST_NEW, ty, 0, 0, span.clone())
+		_so := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			out_loc,
+			empty_v,
+			span.clone(),
+		)
+		head := self.func.new_block()
+		body := self.func.new_block()
+		exit := self.func.new_block()
+		self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
+		self.cur = head
+
+		ci := self.func.emit(
+			self.cur,
+			MOP_LOCAL_LOAD,
+			TY_INT,
+			item_loc,
+			0,
+			span.clone(),
+		)
+		ce := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, end_loc, 0, span.clone())
+		cond := self.func.emit(self.cur, MOP_CMP_LT, TY_BOOL, ci, ce, span.clone())
+		bex := self.func.push_extra(body)
+		_b2 := self.func.push_extra(exit)
+		self.func.terminate(self.cur, MOP_BRIF, cond, bex, span.clone())
+		self.cur = body
+
+		rv := self.lower_branch_val(hir, body_h)
+		optr := self.func.emit(self.cur, MOP_LOCAL_ADDR, ty, out_loc, 0, span.clone())
+		_ap := self.func.emit(
+			self.cur,
+			MOP_LIST_APPEND,
+			TY_VOID,
+			optr,
+			rv,
+			span.clone(),
+		)
+		si := self.func.emit(
+			self.cur,
+			MOP_LOCAL_LOAD,
+			TY_INT,
+			item_loc,
+			0,
+			span.clone(),
+		)
+		o_idx := self.func.add_int(1)
+		one := self.func.emit(self.cur, MOP_ICONST, TY_INT, o_idx, 0, span.clone())
+		nxt := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, si, one, span.clone())
+		_sn2 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			item_loc,
+			nxt,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
+		self.cur = exit
+		return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, out_loc, 0, span)
 	}
 
 	if tag == HK_MAP_NEW {
@@ -839,13 +1135,13 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_MAP_SET {
-		lid := hir.lhs(node)
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
 		kv := self.lower_expr(hir, hir.extra[ex])
 		vv := self.lower_expr(hir, hir.extra[ex + 1])
 		mex := self.func.push_extra(kv)
 		_v := self.func.push_extra(vv)
-		return self.func.emit(self.cur, MOP_MAP_SET, TY_VOID, lid, mex, span)
+		return self.func.emit(self.cur, MOP_MAP_SET, TY_VOID, ptr_v, mex, span)
 	}
 
 	if tag == HK_MAP_GET or tag == HK_MAP_CONTAINS {
@@ -875,7 +1171,8 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_MAP_CLEAR {
-		return self.func.emit(self.cur, MOP_MAP_CLEAR, TY_VOID, hir.lhs(node), 0, span)
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_MAP_CLEAR, TY_VOID, ptr_v, 0, span)
 	}
 
 	if tag == HK_STR_LIT {
