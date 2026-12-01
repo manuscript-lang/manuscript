@@ -7,10 +7,17 @@ export type Span {
 
 export fn span_none() Span => Span(0, 0, 0)
 
+export type DiagNote {
+	span Span
+	message String
+}
+
 export type Diagnostic {
 	phase String
 	span Span
 	message String
+	code String = ""
+	notes List[DiagNote] = []
 }
 
 export type StringTable {

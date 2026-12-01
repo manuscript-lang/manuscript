@@ -1,0 +1,441 @@
+// Single-file AST declaration registration and top-level type checking.
+import (
+	eval_const_int from "./check_const.ms",
+	check_block, check_expr, resolve_type_node from "./check_expr.ms",
+	is_extern_flag,
+	is_recv_move_flag,
+	is_recv_var_flag,
+	read_fn_param_default,
+	read_fn_param_type_node,
+	read_fn_param_var,
+	read_fn_ret_node from "./check_helpers.ms",
+	Checker, MethodDeclRef from "./check_state.ms",
+	coerce_expr from "./check_types.ms",
+	FnSummary,
+	HIR_NONE,
+	HirEnum,
+	HirFunc,
+	HirModule,
+	HirStruct,
+	PURITY_EFFECTFUL,
+	PURITY_TOTAL,
+	hir_module_new from "./hir.ms",
+	TY_ERROR, TY_INT, TY_STRUCT_BASE, TY_VOID, struct_idx from "./types.ms",
+	AST_NONE,
+	Ast,
+	NK_CONST_DECL,
+	NK_ENUM_DECL,
+	NK_FN_DECL,
+	NK_INTERFACE_DECL,
+	NK_TYPE_DECL from "@syntax/ast.ms",
+)
+
+export fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
+	ex := ast.rhs(decl).to_int()
+	cc := ast.extra[ex + 1].to_int()
+	var cnames = List[String]()
+	var cftypes = List[List[UInt32]]()
+	var flat_tys = List[UInt32]()
+	var flat_offs = List[UInt32]()
+	var cursor = ex + 2
+
+	for _ci in 0..cc {
+		cname := ast.strings.get(ast.extra[cursor]).clone()
+		cnt := ast.extra[cursor + 1].to_int()
+		cursor += 2
+		flat_offs.append(flat_tys.length().to_uint32() or 0)
+
+		var ftys = List[UInt32]()
+
+		for _fi in 0..cnt {
+			ft_node := ast.extra[cursor + 1]
+			cursor += 2
+
+			ft := if ft_node != AST_NONE {
+				resolve_type_node(cx, ast, ft_node)
+			} else {
+				TY_INT
+			}
+			ftys.append(ft)
+			flat_tys.append(ft)
+		}
+
+		cnames.append(cname)
+		cftypes.append(ftys)
+	}
+
+	cx.hir.enums[eid.to_int()].case_names = cnames
+	cx.hir.enums[eid.to_int()].case_field_types = cftypes
+	cx.hir.enums[eid.to_int()].flat_field_types = flat_tys
+	cx.hir.enums[eid.to_int()].case_flat_offsets = flat_offs
+}
+
+export fn check_ast_impl(ast Ast) HirModule {
+	var cx = Checker(
+		hir_module_new(),
+		Map[String, UInt32](),
+		Map[String, UInt32](),
+		Map[String, Int](),
+		Map[String, UInt32](),
+		[],
+		[],
+		[],
+		TY_VOID,
+		PURITY_TOTAL,
+		0,
+	)
+	cx.hir.diags.append_all(ast.diags.clone())
+
+	// Pass 0: register constants, nominal structs, and enums.
+	for decl in ast.decls {
+		tag := ast.tag(decl)
+
+		if tag == NK_CONST_DECL {
+			cname := ast.strings.get(ast.lhs(decl)).clone()
+			val := eval_const_int(ast, ast.extra[ast.rhs(decl).to_int() + 2])
+			if val != null { cx.consts[cname] = val }
+			continue
+		}
+
+		if tag == NK_TYPE_DECL or tag == NK_INTERFACE_DECL {
+			sname := ast.strings.get(ast.lhs(decl)).clone()
+			sid := cx.hir.structs.length().to_uint32() or 0
+			cx.struct_index[sname.clone()] = sid
+			cx.hir.structs.append(
+				HirStruct(
+					sid,
+					sname,
+					[],
+					[],
+					is_iface: tag == NK_INTERFACE_DECL,
+				)
+			)
+			cx.struct_decl_nodes.append(decl)
+			cx.struct_mod_ids.append(0)
+			cx.struct_method_decls.append([])
+			if tag == NK_INTERFACE_DECL { cx.iface_types[TY_STRUCT_BASE + sid] = true }
+			continue
+		}
+
+		if tag == NK_ENUM_DECL {
+			ename := ast.strings.get(ast.lhs(decl)).clone()
+			eid := cx.hir.enums.length().to_uint32() or 0
+			cx.enum_index[ename.clone()] = eid
+			cx.hir.enums.append(HirEnum(eid, ename, [], [], [], []))
+		}
+	}
+
+	cx.mod_asts = [ast.clone()]
+	cx.mod_struct_scopes = [cx.struct_index.clone()]
+	cx.mod_enum_scopes = [cx.enum_index.clone()]
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_FN_DECL { continue }
+
+		ex := ast.rhs(decl).to_int()
+		pcount := ast.extra[ex + 2].to_int()
+		recv_idx := ex + 3 + pcount * 2 + 1
+		if recv_idx >= ast.extra.length() or ast.extra[recv_idx] == 0 { continue }
+
+		rname := ast.strings.get(ast.extra[recv_idx]).clone()
+		rsid := cx.struct_index.get(rname)
+		if rsid != null {
+			cx.struct_method_decls[rsid.to_int()].append(MethodDeclRef(0, decl))
+		}
+	}
+
+	for decl in ast.decls {
+		tag := ast.tag(decl)
+
+		if tag == NK_ENUM_DECL {
+			ename := ast.strings.get(ast.lhs(decl)).clone()
+			eid := cx.enum_index.get(ename) or 0
+			populate_enum_cases(cx, ast, decl, eid)
+			continue
+		}
+
+		if tag != NK_TYPE_DECL { continue }
+
+		sname := ast.strings.get(ast.lhs(decl)).clone()
+		sid := cx.struct_index.get(sname) or 0
+		ex := ast.rhs(decl).to_int()
+		fc := ast.extra[ex + 1].to_int()
+		var fnames = List[String]()
+		var ftypes = List[UInt32]()
+		var fdefs = List[UInt32]()
+		var fi = 0
+
+		while fi < fc {
+			fn_name := ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone()
+			ft_node := ast.extra[ex + 2 + fi * 3 + 1]
+			fd_node := ast.extra[ex + 2 + fi * 3 + 2]
+			ft := if ft_node != AST_NONE {
+				resolve_type_node(cx, ast, ft_node)
+			} else {
+				TY_INT
+			}
+			fnames.append(fn_name)
+			ftypes.append(ft)
+			fdefs.append(
+				if fd_node != AST_NONE {
+					coerce_expr(
+						cx,
+						check_expr(cx, ast, fd_node),
+						ft,
+						ast.span(decl).clone(),
+					)
+				} else {
+					HIR_NONE
+				}
+			)
+			fi += 1
+		}
+
+		cx.hir.structs[sid.to_int()].field_names = fnames
+		cx.hir.structs[sid.to_int()].field_types = ftypes
+		cx.hir.structs[sid.to_int()].field_defaults = fdefs
+	}
+
+	// Pass 1: declare all function and method signatures.
+	for decl in ast.decls {
+		if ast.tag(decl) == NK_INTERFACE_DECL {
+			iname := ast.strings.get(ast.lhs(decl)).clone()
+			iex := ast.rhs(decl).to_int()
+			mc := ast.extra[iex + 1].to_int()
+			rty := cx.resolve_type(iname)
+
+			for m_i in 0..mc {
+				mdecl := ast.extra[iex + 2 + m_i]
+				if ast.tag(mdecl) != NK_FN_DECL { continue }
+
+				mname := ast.strings.get(ast.lhs(mdecl)).clone()
+				mex := ast.rhs(mdecl).to_int()
+				mret_name := ast.strings.get(ast.extra[mex]).clone()
+				mpcount := ast.extra[mex + 2].to_int()
+				var mpnames = ["self"]
+				var mptypes = [rty]
+				var mpvars = [false]
+				var mpdefs = [HIR_NONE]
+
+				for pi in 0..mpcount {
+					pn := ast.strings.get(ast.extra[mex + 3 + pi * 2]).clone()
+					pt_name := ast.strings.get(ast.extra[mex + 4 + pi * 2]).clone()
+					pt_node := read_fn_param_type_node(ast, mex, mpcount, pi)
+					pt := if pt_node != AST_NONE {
+						resolve_type_node(cx, ast, pt_node)
+					} else {
+						cx.resolve_type(pt_name)
+					}
+					mpnames.append(pn)
+					mptypes.append(pt)
+					mpvars.append(read_fn_param_var(ast, mex, mpcount, pi))
+					mpdefs.append(HIR_NONE)
+				}
+
+				mret_node := read_fn_ret_node(ast, mex, mpcount)
+				mret_ty := if mret_node != AST_NONE {
+					resolve_type_node(cx, ast, mret_node)
+				} else {
+					cx.resolve_type(mret_name)
+				}
+				mmangled := f"{iname}__{mname}"
+				mid_fn := cx.hir.funcs.length().to_uint32() or 0
+				cx.fn_index[mmangled.clone()] = mid_fn
+				cx.method_fns[mmangled.clone()] = mid_fn
+				cx.hir.structs[struct_idx(rty)].iface_methods.append(mid_fn)
+				cx.body_nodes.append(AST_NONE)
+				cx.body_mod_ids.append(0)
+				cx.fn_decl_nodes.append(mdecl)
+				cx.fn_substs.append(Map[String, UInt32]())
+				cx.hir.funcs.append(
+					HirFunc(
+						id: mid_fn,
+						name: mmangled,
+						exported: true,
+						is_extern: true,
+						purity: PURITY_EFFECTFUL,
+						param_names: mpnames,
+						param_types: mptypes,
+						ret_type: mret_ty,
+						local_names: [],
+						local_types: [],
+						local_mut: [],
+						body: HIR_NONE,
+						span: ast.span(mdecl).clone(),
+						param_is_var: mpvars,
+						param_defaults: mpdefs,
+					)
+				)
+			}
+
+			continue
+		}
+
+		if ast.tag(
+			decl
+		) != NK_FN_DECL { continue }
+
+		is_generic := not ast.type_params(decl).is_empty()
+		raw_name := ast.strings.get(ast.lhs(decl)).clone()
+		ex := ast.rhs(decl).to_int()
+		ret_name := ast.strings.get(ast.extra[ex]).clone()
+		flags := ast.extra[ex + 1]
+		is_ext := is_extern_flag(flags)
+		recv_var := is_recv_var_flag(flags)
+		pcount := ast.extra[ex + 2].to_int()
+		body_node := ast.extra[ex + 3 + pcount * 2]
+		recv_idx := ex + 3 + pcount * 2 + 1
+		recv_id := if recv_idx < ast.extra.length() { ast.extra[recv_idx] } else { 0 }
+		var pnames = List[String]()
+		var ptypes = List[UInt32]()
+		var pvars = List[Bool]()
+		var pdefs = List[UInt32]()
+		var name = raw_name
+
+		if recv_id != 0 {
+			rname := ast.strings.get(recv_id).clone()
+			name = f"{rname}__{name}"
+			pnames.append("self")
+			ptypes.append(cx.resolve_type(rname))
+			pvars.append(recv_var)
+			pdefs.append(HIR_NONE)
+		}
+
+		for i in 0..pcount {
+			pn := ast.strings.get(ast.extra[ex + 3 + i * 2]).clone()
+			pt_name := ast.strings.get(ast.extra[ex + 4 + i * 2]).clone()
+			pt_node := read_fn_param_type_node(ast, ex, pcount, i)
+			pt := if pt_node != AST_NONE {
+				resolve_type_node(cx, ast, pt_node)
+			} else {
+				cx.resolve_type(pt_name)
+			}
+			if pt == TY_ERROR and not is_generic {
+				cx.report(ast.span(decl).clone(), f"unknown type `{pt_name}`")
+			}
+			pnames.append(pn)
+			ptypes.append(pt)
+			pvars.append(read_fn_param_var(ast, ex, pcount, i))
+
+			pd := read_fn_param_default(ast, ex, pcount, i)
+			pdefs.append(
+				if pd != AST_NONE {
+					coerce_expr(cx, check_expr(cx, ast, pd), pt, ast.span(decl).clone())
+				} else {
+					HIR_NONE
+				}
+			)
+		}
+
+		ret_node := read_fn_ret_node(ast, ex, pcount)
+		ret_ty := if ret_node != AST_NONE {
+			resolve_type_node(cx, ast, ret_node)
+		} else {
+			cx.resolve_type(ret_name)
+		}
+		if ret_ty == TY_ERROR and not is_generic {
+			cx.report(ast.span(decl).clone(), f"unknown return type `{ret_name}`")
+		}
+		cx.body_nodes.append(body_node)
+		cx.body_mod_ids.append(0)
+		cx.fn_decl_nodes.append(decl)
+		cx.fn_substs.append(Map[String, UInt32]())
+
+		id := cx.hir.funcs.length().to_uint32() or 0
+		cx.fn_index[name.clone()] = id
+		cx.hir.funcs.append(
+			HirFunc(
+				id: id,
+				name: name,
+				exported: (flags % 2) == 1,
+				is_extern: is_ext,
+				purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
+				param_names: pnames,
+				param_types: ptypes,
+				ret_type: ret_ty,
+				local_names: [],
+				local_types: [],
+				local_mut: [],
+				body: HIR_NONE,
+				span: ast.span(decl).clone(),
+				param_is_var: pvars,
+				param_defaults: pdefs,
+			)
+		)
+	}
+
+	// Pass 2: type-check each function body and populate ModuleSummary.
+	var i = 0
+
+	while i < cx.hir.funcs.length() {
+		decl_i := cx.fn_decl_nodes[i]
+
+		if (
+			decl_i != AST_NONE
+			and not ast.type_params(decl_i).is_empty()
+			and cx.fn_substs[i].is_empty()
+		) {
+			i += 1
+			continue
+		}
+
+		cx.locals.clear()
+		cx.narrowed.clear()
+		cx.local_names.clear()
+		cx.local_types.clear()
+		cx.local_mut.clear()
+		cx.scope_locals.clear()
+		cx.moved_locals.clear()
+		cx.type_subst = cx.fn_substs[i].clone()
+		cx.current_ret = cx.hir.funcs[i].ret_type
+		cx.current_purity = if cx.hir.funcs[i].is_extern {
+			PURITY_EFFECTFUL
+		} else {
+			PURITY_TOTAL
+		}
+		cx.loop_depth = 0
+
+		pcount := cx.hir.funcs[i].param_names.length()
+		recv_is_move := (
+			decl_i != AST_NONE
+			and is_recv_move_flag(ast.extra[ast.rhs(decl_i).to_int() + 1])
+		)
+
+		for p in 0..pcount {
+			pname := cx.hir.funcs[i].param_names[p].clone()
+			ptype := cx.hir.funcs[i].param_types[p]
+			pmut := (
+				(p == 0 and recv_is_move)
+				or (
+					p < cx.hir.funcs[i].param_is_var.length()
+					and cx.hir.funcs[i].param_is_var[p]
+				)
+			)
+			_id := cx.declare_local(pname, ptype, pmut)
+		}
+
+		if not cx.hir.funcs[i].is_extern {
+			body_hir := check_block(cx, ast, cx.body_nodes[i])
+			cx.hir.funcs[i].body = body_hir
+		}
+
+		cx.type_subst = Map[String, UInt32]()
+		cx.hir.funcs[i].purity = cx.current_purity
+		cx.hir.funcs[i].local_names = cx.local_names.clone()
+		cx.hir.funcs[i].local_types = cx.local_types.clone()
+		cx.hir.funcs[i].local_mut = cx.local_mut.clone()
+		if cx.hir.funcs[i].exported {
+			cx.hir.summary.exports.append(
+				FnSummary(
+					cx.hir.funcs[i].name.clone(),
+					cx.hir.funcs[i].param_types.clone(),
+					cx.hir.funcs[i].ret_type,
+					cx.hir.funcs[i].purity,
+				)
+			)
+		}
+		i += 1
+	}
+
+	return cx.hir
+}

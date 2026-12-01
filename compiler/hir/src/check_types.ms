@@ -1,0 +1,253 @@
+// Generic type-argument inference and HIR expression coercion.
+import (
+	Checker from "./check_state.ms",
+	HIR_NONE,
+	HK_CAST,
+	HK_FLOAT_LIT,
+	HK_IF,
+	HK_IFACE_BOX,
+	HK_INT_LIT,
+	HK_LIST_NEW,
+	HK_MAP_NEW,
+	HK_NEG_CHECKED,
+	HK_NULL,
+	HK_NULLABLE_WRAP,
+	HK_RES_ERR,
+	HK_RES_OK from "./hir.ms",
+	TY_ANY,
+	TY_ERROR,
+	TY_ERROR_VAL,
+	TY_FLOAT32,
+	TY_FLOAT64,
+	TY_INT,
+	TY_NULL,
+	TY_STRING,
+	is_float_type,
+	is_int_type,
+	is_list_ty,
+	is_map_ty,
+	is_nullable_ty,
+	is_result_ty,
+	is_struct_ty,
+	nullable_inner,
+	result_ok,
+	struct_idx from "./types.ms",
+	AST_NONE, Ast, NK_TYPE_REF from "@syntax/ast.ms",
+	Span from "@syntax/span.ms",
+)
+
+export fn targs_key(
+	targs List[UInt32]
+) String => targs.map(t => f"{t.to_int()}").join("_")
+
+export fn infer_type_bindings(
+	var cx Checker,
+	pt_ast Ast,
+	pt_node,
+	actual_ty UInt32,
+	tparam_set Map[String, Bool],
+	var inferred Map[String, UInt32],
+) Void {
+	if pt_node == AST_NONE or actual_ty == TY_ERROR { return }
+	if pt_ast.tag(pt_node) != NK_TYPE_REF { return }
+
+	name_id := pt_ast.lhs(pt_node)
+	ex := pt_ast.rhs(pt_node).to_int()
+
+	if name_id == 0 and ex + 1 < pt_ast.extra.length() {
+		if pt_ast.extra[ex] == 2 and is_nullable_ty(actual_ty) {
+			infer_type_bindings(
+				cx,
+				pt_ast,
+				pt_ast.extra[ex + 1],
+				nullable_inner(actual_ty),
+				tparam_set,
+				inferred,
+			)
+			return
+		}
+
+		if pt_ast.extra[ex] == 3 and is_result_ty(actual_ty) {
+			infer_type_bindings(
+				cx,
+				pt_ast,
+				pt_ast.extra[ex + 1],
+				result_ok(actual_ty),
+				tparam_set,
+				inferred,
+			)
+			return
+		}
+
+		return
+	}
+
+	if name_id == 0 { return }
+
+	tname := pt_ast.strings.get(name_id).clone()
+
+	if tparam_set.contains(tname) {
+		if not inferred.contains(tname) {
+			inferred[tname] = actual_ty
+		}
+		return
+	}
+
+	if tname == "List" and ex + 2 < pt_ast.extra.length() and is_list_ty(actual_ty) {
+		infer_type_bindings(
+			cx,
+			pt_ast,
+			pt_ast.extra[ex + 2],
+			cx.list_elem(actual_ty),
+			tparam_set,
+			inferred,
+		)
+		return
+	}
+
+	if tname == "Map" and ex + 3 < pt_ast.extra.length() and is_map_ty(actual_ty) {
+		infer_type_bindings(
+			cx,
+			pt_ast,
+			pt_ast.extra[ex + 2],
+			cx.map_key(actual_ty),
+			tparam_set,
+			inferred,
+		)
+		infer_type_bindings(
+			cx,
+			pt_ast,
+			pt_ast.extra[ex + 3],
+			cx.map_val(actual_ty),
+			tparam_set,
+			inferred,
+		)
+		return
+	}
+
+	if tname == "Result" and ex + 2 < pt_ast.extra.length() and is_result_ty(actual_ty) {
+		infer_type_bindings(
+			cx,
+			pt_ast,
+			pt_ast.extra[ex + 2],
+			result_ok(actual_ty),
+			tparam_set,
+			inferred,
+		)
+	}
+}
+
+export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UInt32 {
+	if node == HIR_NONE or expected == TY_ERROR { return node }
+
+	ety := cx.hir.ty(node)
+	if ety == expected or ety == TY_ERROR { return node }
+	if (
+		(ety == TY_STRING and expected == TY_ERROR_VAL)
+		or (ety == TY_ERROR_VAL and expected == TY_STRING)
+	) {
+		return cx.hir.add_node(
+			cx.hir.tag(node),
+			expected,
+			cx.hir.lhs(node),
+			cx.hir.rhs(node),
+			span,
+		)
+	}
+	if (
+		ety == TY_FLOAT64
+		and expected == TY_FLOAT32
+		and cx.hir.tag(node) == HK_FLOAT_LIT
+	) {
+		return cx.hir.add_node(HK_CAST, TY_FLOAT32, node, 0, span)
+	}
+
+	if cx.iface_types.contains(expected) {
+		isid := struct_idx(expected)
+
+		if is_struct_ty(ety) {
+			cs_name := cx.hir.structs[struct_idx(ety)].name.clone()
+			imethods := cx.hir.structs[isid].iface_methods.clone()
+
+			for mfid in imethods {
+				full := cx.hir.funcs[mfid.to_int()].name
+				sep := full.last_index_of("__")
+
+				if sep != null {
+					mname := full.slice(sep + 2, full.length())
+					cfid := cx.fn_index.get(f"{cs_name}__{mname}")
+					if cfid != null {
+						cx.pending_funcs.append(cfid)
+					}
+				}
+			}
+		}
+
+		return cx.hir.add_node(
+			HK_IFACE_BOX,
+			expected,
+			node,
+			isid.to_uint32() or 0,
+			span,
+		)
+	}
+
+	if is_list_ty(expected) and cx.hir.tag(node) == HK_LIST_NEW and ety == TY_ANY {
+		return cx.hir.add_node(HK_LIST_NEW, expected, 0, 0, span)
+	}
+	if is_map_ty(expected) and cx.hir.tag(node) == HK_MAP_NEW and ety == TY_ANY {
+		return cx.hir.add_node(HK_MAP_NEW, expected, 0, 0, span)
+	}
+
+	if is_result_ty(expected) {
+		if cx.hir.tag(node) == HK_RES_ERR {
+			return cx.hir.add_node(HK_RES_ERR, expected, cx.hir.lhs(node), 0, span)
+		}
+
+		ok_ty := result_ok(expected)
+
+		if cx.hir.tag(node) == HK_RES_OK {
+			inner := coerce_expr(cx, cx.hir.lhs(node), ok_ty, span.clone())
+			return cx.hir.add_node(HK_RES_OK, expected, inner, 0, span)
+		}
+
+		coerced := coerce_expr(cx, node, ok_ty, span.clone())
+		if cx.hir.ty(coerced) == ok_ty {
+			return cx.hir.add_node(HK_RES_OK, expected, coerced, 0, span)
+		}
+
+		return node
+	}
+
+	if is_nullable_ty(expected) {
+		if ety == TY_NULL {
+			return cx.hir.add_node(HK_NULL, expected, 0, 0, span)
+		}
+
+		inner := nullable_inner(expected)
+		coerced := coerce_expr(cx, node, inner, span.clone())
+		if cx.hir.ty(coerced) == inner {
+			return cx.hir.add_node(HK_NULLABLE_WRAP, expected, coerced, 0, span)
+		}
+
+		return node
+	}
+
+	if cx.hir.tag(node) == HK_INT_LIT and is_int_type(expected) {
+		return cx.hir.add_node(HK_INT_LIT, expected, cx.hir.lhs(node), 0, span)
+	}
+	if cx.hir.tag(node) == HK_FLOAT_LIT and is_float_type(expected) {
+		return cx.hir.add_node(HK_FLOAT_LIT, expected, cx.hir.lhs(node), 0, span)
+	}
+	if (
+		(cx.hir.tag(node) == HK_IF or cx.hir.tag(node) == HK_NEG_CHECKED)
+		and (
+			(ety == TY_INT and is_int_type(expected))
+			or (ety == TY_FLOAT64 and expected == TY_FLOAT32)
+		)
+	) {
+		return cx.hir.add_node(HK_CAST, expected, node, 0, span)
+	}
+
+	return node
+}
