@@ -1,10 +1,10 @@
 # Errors and optionals
 
-`T?` is an Optional: a plain `T` converts, `null` is absent, there is no `some(...)`. An Optional has no methods; test it with `x == null` / `x != null` (afterwards an immutable `x` reads as its payload, and a `x == null` test that returns leaves it present for the rest of the block), give a fallback with `x or d`, and turn it into a Result with `ok_or(x, Error("what"))`. `if v := x { ... }` unwraps a Result, not an Optional. Postfix `?` unwraps a Result or an Optional and leaves the function on error or absence (`return null`, or just return in a `Void` function), so `a?.field` is `(a?).field` and needs an Optional, `Void`, or Result return that matches the operand. A `match` on an Optional writes `null =>` and a bare name for the payload. `m.get(k) or d` is `m.get_or(k, d)`.
+`T?` is an Optional: a plain `T` converts, `null` is absent, there is no `some(...)`. An Optional has no methods; test it with `x == null` / `x != null` (afterwards an immutable `x` reads as its payload, and a `x == null` test that returns leaves it present for the rest of the block), give a fallback with `x or d`, and turn it into a Result with `ok_or(x, Error("what"))`. `if v := x { ... }` unwraps a Result, not an Optional. Postfix `?` unwraps a Result or an Optional and leaves the function on error or absence (`return null`, or just return in a `Void` function), so `a?.field` is `(a?).field` and needs an Optional, `Void`, or Result return that matches the operand. `m.get(k) or d` is `m.get_or(k, d)`.
 
 `T!` is `Result[T, Error]` and `T!E` uses error type E (no space; `T!Error` is written `T!`). Return `ok(value)` or `error(reason)`; a `Void!` function may fall off the end. Error is a record: `Error("message", kind: "EINVAL")`; read `.message`.
 
-<!-- complete: errors.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 fn parse(text String) Int! {
     return ok_or(text.parse_int(), Error("expected an integer"))
@@ -42,7 +42,7 @@ Optional `.map(f)` does not exist; a Result's `.map`, `.map_error`, `.and_then` 
 
 A custom error type is any value, usually an enum with a payload per case. A function returns `String!LibraryError`, fails with `return error(LibraryError.NotFound(id))` and succeeds with `return ok(value)`. `?` needs the same error type in the enclosing function, so translate first with `map_error`; a `test` block's error type is `Error`. `Error.kind` is `String?` and any string works as a kind (`"EINVAL"`, `"ENOENT"`, `"ETIMEDOUT"`, `"ECANCELED"`): compare in place, `e.kind == "ENOENT"`.
 
-<!-- complete: errors-custom.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 enum LibraryError {
     NotFound(id Int)
@@ -94,9 +94,9 @@ fn main() Void! {
     } else {
         print(ok_value.err().message)
     }
-    match first_even([2]) {
-        null => print("none")
-        n => print(n)
+    even := first_even([2])
+    if even != null {
+        print(even)
     }
 }
 ```

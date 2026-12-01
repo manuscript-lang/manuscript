@@ -9,7 +9,7 @@ Strings, collections and records have one owner; enums follow their payload. Int
 - **An owned value may go where a borrow is expected, never the reverse.** A borrow (a loop variable, an element, a `split` piece) cannot go into a `move` parameter or an owned slot: `.clone()` it.
 - **Function-typed parameters take no `move`, `hold` or `&`.** The compiler decides from what the callee does with the function.
 
-<!-- complete: ownership.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type User {
     name String
@@ -49,14 +49,16 @@ Closeable closes at scope end unless moved. Declare `fn move Type.close() Void!`
 
 A loop variable, a parameter and an element read are borrowed, so storing one needs `.clone()`; reading one needs nothing. The error "is a view of another value, not an owner, and cannot be moved here" means write `x.clone()`, declare the parameter `move`, or use `x` only where it is read.
 
-<!-- complete: ownership-borrows.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-fn copy_all(items List[String]) List[String] {
-    var out = List[String]()
+fn longest(items List[String]) String {
+    var best = ""
     for s in items {
-        out.append(s.clone())
+        if s.length() > best.length() {
+            best = s.clone()
+        }
     }
-    return out
+    return best
 }
 
 fn has(items List[String], want String) Bool {
@@ -75,7 +77,7 @@ Pieces of a value are borrows too: `line.split(" ")`, `xs.first()`, `m.keys()`, 
 
 A record with a `&` field is a *look*: it stores a pointer to a value that something else owns, copies nothing and frees nothing. Building it ties it to its sources, which freeze until the look's last use; it cannot be returned unless a `hold` argument supplies the source, stored in an owned place, sent over a pipe or cloned. A look with `fn var next() &T?` iterates in `for` and hands out borrowed items with no clones. There is no stdlib cursor type: write the small record where you need it.
 
-<!-- complete: look.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Walk {
     items &List[String]
@@ -107,7 +109,7 @@ A recursive type holds its child as `Node?`. An `Optional` payload cannot be mut
 
 A `T?` parameter defaults to `null`, so it must come after the required parameters: write `find(key Int, node Node?)`, not `find(node Node?, key Int)`.
 
-<!-- complete: bst-insert.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Node {
     key Int

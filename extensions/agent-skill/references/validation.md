@@ -1,10 +1,8 @@
 # Validation
 
-After the final edit, run `ms check --only types app.ms`, then `ms run app.ms` and verify behavior. `ms test` runs tests; `ms check --test` checks projects. `--deny-warnings` rejects warnings.
+`ms check <file.ms|ms.toml>` runs three steps: types, fmt and lint. `--test` also runs the tests; `--only types|fmt|lint` runs one step. Lint warnings (an unused import, a missing effect permission) pass unless `--deny-warnings` is given. `--fix` (with `--only types` or `--only lint`) applies machine repairs in place; `ms fmt` formats. `ms run app.ms -- args` runs a program, `ms test` runs `test` blocks, `ms bench` runs `bench` blocks. Inside a project the target defaults to `./ms.toml`. `ms help <code>` explains a diagnostic code; `--json` is for programs that parse the result.
 
-Read the plain `ms check` output and apply the repairs it names; `--fix` applies machine fixes, then recheck. `--json` is for tools that parse results; it is several times larger, so agents should not use it by default. `ms help <code>` explains diagnostics. Acceptance does not prove runtime behavior or speed.
-
-<!-- complete-test: arithmetic.ms -->
+<!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import expect_equal from "@std/test/test.ms"
 
@@ -17,13 +15,9 @@ test "twice" {
 
 Assertions return Results; `?` fails the test on error. Tests need no main. `bench "name" { ... }` introduces benchmark bodies.
 
-Test success, failure and boundary inputs. Never expect exceptions. Avoid undeclared assignment, `try`/`await`, unwrap-style calls, `def`, enum `case`, or methods inside type bodies. Use `:=`, postfix `?`, `fn Type.method` and explicit returns instead.
-
-For additional APIs, inspect `ms search` signatures/imports. Report compiled, executed and untested checks separately.
-
 ## Habits from other languages
 
-- Methods always take parentheses, even with no arguments: `xs.length()`, `name.length()`, `opt == null`; `xs.length` is a method value, not an Int. Test absence with `x == null` or `x != null`. Write `not x` (no `!x`), `f(x)?` (no `try`), `fn f() Result[Int, Error] { ... }` (no `->`), `"\{ \}"` for literal braces in text, and `} else {` only after an indented `if` block.
+- Methods always take parentheses, even with no arguments: `xs.length()`, `name.length()`, `opt == null`; `xs.length` is a method value, not an Int. Test absence with `x == null` or `x != null`. Write `not x` (no `!x`), `f(x)?` (no `try`), `fn f() Result[Int, Error] { ... }` (no `->`), `f"\{ \}"` for literal braces in `f` text (plain `"{ }"` needs no escape), and `} else {` only after an indented `if` block.
 - Inside `{}` of an `f` string, write quotes plainly: `f"{xs.join(", ")}"`, never `\"`. `r?.abs()` unwraps the Result, then calls `abs()`; it needs a Result-returning function. In a `Void!` function a bare `return` means `return ok()`; other Result functions need `ok(value)` or `error(e)`.
 
 Each row is a shape agents wrote that fails; the right column compiles.
@@ -60,7 +54,7 @@ Each row is a shape agents wrote that fails; the right column compiles.
 
 The right-hand forms of this table, in one compiling program:
 
-<!-- complete: skill-habits.ms -->
+<!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 type Pair {
     name String
@@ -119,6 +113,6 @@ fn main() Void! {
 }
 ```
 
-`ms check --only types --fix` rewrites the file in place (it adds `.wait()` and similar repairs), and `ms fmt` may rewrite imports into a parenthesised block, so re-read the file after either. Lint errors can hide under warnings in `ms check --test` output: run `ms check --only lint` for the full list. Date-only values use `CalendarDate` (`calendar_date(y, m, d)` and `parse_date("YYYY-MM-DD")` from `@std/time.ms`). Effect names you will meet: `std.console.write`, `std.fs.read`, `std.fs.write`, `std.clock.read`, `std.env.read`.
+`--fix` and `ms fmt` rewrite the file: several imports become one `import (` block listing `Name, Other from "path.ms",` entries, and a one-line `if c { ... }` body collapses to `if c { return x }`. Date-only values use `CalendarDate` (`calendar_date(y, m, d)?` and `parse_date("YYYY-MM-DD")?` from `@std/time.ms`). Effect names you will meet: `std.console.write`, `std.fs.read`, `std.fs.write`, `std.clock.read`, `std.env.read`.
 
-A single-file program needs no `ms.toml`: `ms check --test main.ms` (bare `ms check --test` wants a project; it fails on unformatted source, so run `ms fmt` first). `ms check --test --deny-warnings` is the real gate: plain `ms check --test` passes with lint warnings such as unused imports. `ms fmt` rewrites the file: several imports become one `import (` block listing `Name, Other from "path.ms",` entries, and a one-line `if c { ... }` body collapses to `if c { return x }`, so edit by reading the file again rather than by text substitution. Tests live in `test` blocks beside each module; the root `test.ms` from `ms init` is for cross-module checks. Compare whole strings in `expect_equal(actual, expected)?`: `expect_equal(out.contains(x), true)?` hides the output. A workspace root lists every project in `members`; a library is imported as `@geometry/lib.ms` (relative to its `source` directory). Benchmarks are `bench "name" { ... }` blocks run by `ms bench`; the body is one iteration: end it with a bare value (or a call) so the work cannot be removed, and read inputs from a fixture (`fn make_fixture() T`, read as `fixture`) so constants are not folded. A test that needs a file uses `dir := temporary("prefix")?` from `@std/os/fs.ms` and `dir.path()`.
+Tests live in `test` blocks beside each module; the root `test.ms` from `ms init` is for cross-module checks. Compare whole strings in `expect_equal(actual, expected)?`: `expect_equal(out.contains(x), true)?` hides the output. Benchmarks are `bench "name" { ... }` blocks; the body is one iteration: end it with a bare value (or a call) so the work cannot be removed, and read inputs from a fixture (`fn make_fixture() T`, read as `fixture`) so constants are not folded. A test that needs a file uses `dir := temporary("prefix")?` from `@std/os/fs.ms` and `dir.path()`.
