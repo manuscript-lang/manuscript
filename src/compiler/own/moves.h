@@ -6,8 +6,9 @@
 #define MS_COMPILER_OWN_MOVES_H
 
 #include "compiler/check/program.h"
+#include "compiler/own/class.h"
 
-void ms_own_moves(MsCheckProgram *program);
+void ms_own_moves(MsCheckProgram *program, MsClassifier *classes);
 
 /* One instance of a generic body, its type variables `vars` bound to `args`: whether a plain parameter, or a view of one,
  * whose type is a type variable that became a resource is handed on (returned, a constructor argument, a `move`

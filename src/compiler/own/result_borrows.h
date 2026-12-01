@@ -12,6 +12,7 @@
 #include <stdbool.h>
 
 #include "compiler/check/program.h"
+#include "compiler/own/class.h"
 
 /* Bit 63 of the mask: every path of the callable returns a borrowed part (or nothing that owns memory), so its
  * result can be returned without a copy and callers bind it as a borrow (`ret_borrowed`). The position bits below it
@@ -24,7 +25,7 @@ void ms_own_result_borrows(MsCheckProgram *program);
 
 /* Reports each user callable that returns a part of its arguments on one path and a new value on another, and makes
  * its callers see an owner. */
-void ms_own_mixed_returns(MsCheckProgram *program);
+void ms_own_mixed_returns(MsCheckProgram *program, MsClassifier *classes);
 
 /* The mask of the function or method declared by `node` of `module`. */
 uint64_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node);

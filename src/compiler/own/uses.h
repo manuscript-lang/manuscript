@@ -10,6 +10,7 @@
 #define MS_COMPILER_OWN_USES_H
 
 #include "compiler/check/program.h"
+#include "compiler/own/class.h"
 
 /* What the last uses run saw: each module's `uses` and `taken` columns as they stood after it. */
 typedef struct MsUsesSeen MsUsesSeen;
@@ -18,11 +19,11 @@ typedef struct MsUsesSeen MsUsesSeen;
  * every callable; a later one marks only callables that call a callable whose taken mask changed, or hold a lambda
  * whose use changed, since the run before: the rest would mark the same. `*seen` is refreshed; free it with
  * ms_own_uses_seen_free. */
-void ms_own_uses(MsCheckProgram *program, MsUsesSeen **seen);
+void ms_own_uses(MsCheckProgram *program, MsClassifier *classes, MsUsesSeen **seen);
 void ms_own_uses_seen_free(MsUsesSeen *seen);
 
 /* Reports a field moved out of a borrowed call result, once the result masks exist; changes no marking. */
-void ms_own_uses_report(MsCheckProgram *program);
+void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes);
 
 /* Whether the callee is a method declared `move fn`, which takes its receiver. */
 bool ms_own_consuming_method(const MsCheckProgram *program, const MsRef *callee);

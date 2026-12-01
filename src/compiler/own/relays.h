@@ -7,7 +7,8 @@
 #define MS_COMPILER_OWN_RELAYS_H
 
 #include "compiler/check/program.h"
+#include "compiler/own/class.h"
 
-void ms_own_relays(MsCheckProgram *program);
+void ms_own_relays(MsCheckProgram *program, MsClassifier *classes);
 
 #endif

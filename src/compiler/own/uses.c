@@ -820,10 +820,9 @@ static void mark_module(Uses *pass, const MsModule *tree) {
   }
 }
 
-static void run_uses(MsCheckProgram *program, bool report, const MsUsesSeen *seen) {
-  MsClassifier classes = ms_class_new(program);
+static void run_uses(MsCheckProgram *program, MsClassifier *classes, bool report, const MsUsesSeen *seen) {
   for (uint32_t module = 0; module < program->modules.len; module++) {
-    Uses pass = {.program = program, .module = module, .report = report, .seen = seen, .classes = &classes, .facts = &program->modules.ptr[module].facts,
+    Uses pass = {.program = program, .module = module, .report = report, .seen = seen, .classes = classes, .facts = &program->modules.ptr[module].facts,
                  .names = program->names, .assigned = UINT32_MAX};
     if (pass.facts->uses == NULL) {
       continue;
@@ -837,7 +836,6 @@ static void run_uses(MsCheckProgram *program, bool report, const MsUsesSeen *see
     place_cand_list_free(&pass.cand_places);
     place_cand_list_free(&pass.pending_places);
   }
-  ms_class_free(&classes);
 }
 
 void ms_own_uses_seen_free(MsUsesSeen *seen) {
@@ -882,12 +880,12 @@ static MsUsesSeen *take_seen(MsCheckProgram *program, MsUsesSeen *old) {
   return seen;
 }
 
-void ms_own_uses(MsCheckProgram *program, MsUsesSeen **seen) {
-  run_uses(program, false, *seen != NULL && (*seen)->runs >= 2 ? *seen : NULL);
+void ms_own_uses(MsCheckProgram *program, MsClassifier *classes, MsUsesSeen **seen) {
+  run_uses(program, classes, false, *seen != NULL && (*seen)->runs >= 2 ? *seen : NULL);
   *seen = take_seen(program, *seen);
 }
 
-void ms_own_uses_report(MsCheckProgram *program) {
+void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes) {
   /* The borrowed-result masks exist only now, so the walk runs again with them; what it marks is already settled. */
   size_t total = 0;
   for (uint32_t module = 0; module < program->modules.len; module++) {
@@ -905,7 +903,7 @@ void ms_own_uses_report(MsCheckProgram *program) {
   if (saved == NULL) {
     return;
   }
-  run_uses(program, true, NULL);
+  run_uses(program, classes, true, NULL);
   at = 0;
   for (uint32_t module = 0; module < program->modules.len; module++) {
     const MsFacts *facts = &program->modules.ptr[module].facts;

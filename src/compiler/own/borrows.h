@@ -8,7 +8,8 @@
 #define MS_COMPILER_OWN_BORROWS_H
 
 #include "compiler/check/program.h"
+#include "compiler/own/class.h"
 
-void ms_own_borrows(MsCheckProgram *program);
+void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes);
 
 #endif

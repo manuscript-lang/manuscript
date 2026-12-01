@@ -8,7 +8,8 @@
 #define MS_COMPILER_OWN_OVERLAPS_H
 
 #include "compiler/check/program.h"
+#include "compiler/own/class.h"
 
-void ms_own_overlaps(MsCheckProgram *program);
+void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes);
 
 #endif
