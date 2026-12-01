@@ -3,6 +3,7 @@ members = [
 	"abi",
 	"natives",
 	"syntax",
+	"project",
 	"hir",
 	"mir",
 	"emit",

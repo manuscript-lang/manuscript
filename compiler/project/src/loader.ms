@@ -1,0 +1,294 @@
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+
+// Parallel project & module graph loader.
+// Discovers imports in waves, parses each wave concurrently via lock-free `promise`
+// workers, and computes a deterministic post-order topological ordering.
+import (
+	Promise, promise from "@std/concurrency/promise.ms",
+	canonicalize, exists, list, read_file from "@std/os/fs.ms",
+	dirname, join, normalize from "@std/os/path.ms",
+
+	Manifest, find_enclosing_manifest, load_manifest from "./manifest.ms",
+	find_stdlib_root, resolve_stdlib_import from "./stdlib.ms",
+	Ast, ast_new from "@syntax/ast.ms",
+	parse from "@syntax/parser.ms",
+)
+
+export type Module {
+	id UInt32
+	path, source String
+	ast Ast
+	deps List[UInt32]
+	is_stdlib Bool
+}
+
+export type ProjectGraph {
+	modules List[Module]
+	topo_order List[UInt32]
+	path_to_id Map[String, UInt32]
+	diags List[String]
+	stdlib_root String
+}
+
+type ParsedFile {
+	id UInt32
+	path, source String
+	ast Ast
+	read_error String
+}
+
+fn existing_canon(path String) String? {
+	if not exists(path).get_or(
+		false
+	) { return null }
+	return canonicalize(path).get_or(normalize(path))
+}
+
+fn fail_parse(id UInt32, move path, msg String) ParsedFile! => ok(
+	ParsedFile(id: id, path: path, source: "", ast: ast_new(), read_error: msg)
+)
+
+fn parse_file_worker(id UInt32, move path String) ParsedFile! {
+	raw_res := read_file(path).wait()
+
+	if raw_res.is_error() {
+		msg := f"cannot read {path}"
+		return fail_parse(id, path, msg)
+	}
+
+	text := raw_res.get().into_string()
+
+	if text == null {
+		msg := f"invalid UTF-8 in {path}"
+		return fail_parse(id, path, msg)
+	}
+
+	ast := parse(id, text)
+	return ok(ParsedFile(id: id, path: path, source: text, ast: ast, read_error: ""))
+}
+
+fn collect_ms_files(dir_path String, var out List[String]) Void! {
+	entries := list(dir_path)?
+	var is_dir = Map[String, Bool]()
+	for entry in entries {
+		is_dir.add(entry.name.clone(), entry.directory)
+	}
+
+	var names = entries.map(entry => entry.name.clone())
+	names.sort()
+
+	for name in names {
+		full := join([dir_path.clone(), name.clone()])
+
+		if is_dir.get(name) or false {
+			collect_ms_files(full, out)?
+		} else if name.ends_with(".ms") and not name.ends_with("_test.ms") {
+			out.append(canonicalize(full).get_or(normalize(full)))
+		}
+	}
+}
+
+fn manifest_for_file(file_path String, var cache Map[String, Manifest]) Manifest? {
+	mpath := find_enclosing_manifest(dirname(file_path))
+	if mpath == null { return null }
+
+	cached := cache.get(mpath)
+	if cached != null { return cached.clone() }
+
+	loaded := load_manifest(mpath)
+	if loaded.is_error() { return null }
+
+	m := loaded.get()
+	cache.add(mpath, m.clone())
+	return m
+}
+
+fn resolve_import_spec(
+	from_path,
+	spec,
+	stdlib_root String,
+	var cache Map[String, Manifest],
+) String? {
+	if spec.starts_with("@std/") {
+		if stdlib_root.is_empty() { return null }
+		return resolve_stdlib_import(stdlib_root, spec)
+	}
+
+	if spec.starts_with("./") or spec.starts_with("../") {
+		return existing_canon(normalize(join([dirname(from_path), spec.clone()])))
+	}
+	if not spec.starts_with("@") { return null }
+
+	slash := spec.find_char(c => c == "/")
+	if slash == null { return null }
+
+	m := manifest_for_file(from_path, cache)
+	if m == null { return null }
+
+	dep_root := m.deps.get(spec.slice(0, slash))
+	if dep_root == null { return null }
+
+	rest := spec.slice(slash + 1, spec.length())
+	dm := manifest_for_file(join([dep_root.clone(), "ms.toml"]), cache)
+	dep_src := dep_source_dir(dm)
+	in_src := existing_canon(normalize(join([dep_root.clone(), dep_src, rest.clone()])))
+	if in_src != null { return in_src }
+
+	return existing_canon(normalize(join([dep_root.clone(), rest])))
+}
+
+fn dep_source_dir(dm Manifest?) String {
+	if dm == null or dm.source.is_empty() { return "src" }
+	return dm.source.clone()
+}
+
+fn collect_manifest_seeds(manifest Manifest, var seeds List[String]) Void! {
+	if manifest.is_workspace {
+		for mpath in manifest.workspace_members {
+			if exists(mpath).get_or(false) {
+				collect_manifest_seeds(load_manifest(mpath)?, seeds)?
+			}
+		}
+		return ok()
+	}
+
+	entry := existing_canon(
+		normalize(join([manifest.root_dir.clone(), manifest.entry.clone()]))
+	)
+
+	if entry != null {
+		seeds.append(entry)
+		return ok()
+	}
+
+	src_dir := normalize(join([manifest.root_dir.clone(), manifest.source.clone()]))
+	if exists(src_dir).get_or(false) {
+		collect_ms_files(src_dir, seeds)?
+	}
+}
+
+fn topo_visit(
+	u Int,
+	modules List[Module],
+	var seen List[Bool],
+	var order List[UInt32],
+) Void {
+	seen[u] = true
+
+	for dep_id in modules[u].deps {
+		v := dep_id.to_int()
+		if not seen[v] { topo_visit(v, modules, seen, order) }
+	}
+
+	order.append(u.to_uint32() or 0)
+}
+
+export fn load_project(target_path String) ProjectGraph! {
+	canon := canonicalize(target_path).get_or(normalize(target_path))
+	var seeds = List[String]()
+
+	if canon.ends_with("ms.toml") {
+		collect_manifest_seeds(load_manifest(canon)?, seeds)?
+	} else {
+		seeds.append(canon.clone())
+	}
+
+	stdlib_root := find_stdlib_root(dirname(canon)) or ""
+	var cache = Map[String, Manifest]()
+	var path_to_id = Map[String, UInt32]()
+	var modules = List[Module]()
+	var raw_deps = List[List[String]]()
+	var diags = List[String]()
+	var wave = List[String]()
+
+	for s in seeds {
+		if path_to_id.get(s) == null {
+			path_to_id.add(s.clone(), path_to_id.length().to_uint32() or 0)
+			wave.append(s)
+		}
+	}
+
+	while not wave.is_empty() {
+		var tasks = List[Promise[ParsedFile]]()
+
+		for p in wave {
+			id := path_to_id.get(p) or 0
+			p_copy := p.clone()
+			tasks.append(promise(() => parse_file_worker(id, p_copy.clone())))
+		}
+
+		var next_wave = List[String]()
+
+		for task in tasks {
+			pf := task.wait()?
+			if not pf.read_error.is_empty() {
+				diags.append(pf.read_error.clone())
+			}
+			for d in pf.ast.diags {
+				diags.append(f"{pf.path}:{d.span.start}: {d.message}")
+			}
+
+			var deps = List[String]()
+
+			for spec in pf.ast.import_paths() {
+				target := resolve_import_spec(pf.path, spec, stdlib_root, cache)
+
+				if target == null {
+					diags.append(f"{pf.path}: cannot resolve import `{spec}`")
+				} else {
+					deps.append(target.clone())
+
+					if path_to_id.get(target) == null {
+						path_to_id.add(
+							target.clone(),
+							path_to_id.length().to_uint32() or 0,
+						)
+						next_wave.append(target)
+					}
+				}
+			}
+
+			is_std := not stdlib_root.is_empty() and pf.path.starts_with(stdlib_root)
+			modules.append(
+				Module(
+					id: pf.id,
+					path: pf.path.clone(),
+					source: pf.source.clone(),
+					ast: pf.ast,
+					deps: List[UInt32](),
+					is_stdlib: is_std,
+				)
+			)
+			raw_deps.append(deps)
+		}
+
+		wave = next_wave
+	}
+
+	for i in 0..modules.length() {
+		var dep_ids = List[UInt32]()
+
+		for target in raw_deps[i] {
+			did := path_to_id.get(target)
+			if did != null { dep_ids.append(did) }
+		}
+
+		modules[i].deps = dep_ids
+	}
+
+	var seen = modules.map(m => false)
+	var topo_order = List[UInt32]()
+	for i in 0..modules.length() {
+		if not seen[i] { topo_visit(i, modules, seen, topo_order) }
+	}
+	return ok(
+		ProjectGraph(
+			modules: modules,
+			topo_order: topo_order,
+			path_to_id: path_to_id,
+			diags: diags,
+			stdlib_root: stdlib_root,
+		)
+	)
+}

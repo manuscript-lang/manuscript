@@ -453,13 +453,17 @@ fn var Parser.parse_import() UInt32 {
 	start := self.cur_span().start
 	self.pos += 1  // `import`
 
+	var group_paths = List[UInt32]()
+	var group_name_counts = List[UInt32]()
+	var all_pairs = List[UInt32]()
+
 	if self.peek() == TK_LPAREN {
 		self.pos += 1
 		self.skip_newlines()
 
 		while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
 			before := self.pos
-			self.parse_import_clause()
+			self.parse_import_clause(group_paths, group_name_counts, all_pairs)
 			if self.pos == before { self.pos += 1 }
 			self.skip_newlines()
 
@@ -473,31 +477,90 @@ fn var Parser.parse_import() UInt32 {
 
 		if self.peek_word() == "from" {
 			self.pos += 1
-			if self.peek() == TK_STRING { self.pos += 1 }
+
+			var trailing_path UInt32 = 0
+			if self.peek() == TK_STRING {
+				trailing_path = self.intern_string_advance()
+			}
+
+			var gi = 0
+
+			while gi < group_paths.length() {
+				if group_paths[gi] == 0 {
+					group_paths[gi] = trailing_path
+				}
+				gi += 1
+			}
 		}
 	} else {
-		self.parse_import_clause()
+		self.parse_import_clause(group_paths, group_name_counts, all_pairs)
+	}
+
+	ex := self.ast.push_extra(group_paths.length().to_uint32() or 0)
+	var pair_cursor = 0
+
+	for g in 0..group_paths.length() {
+		_gp := self.ast.push_extra(group_paths[g])
+		nc := group_name_counts[g]
+		_gn := self.ast.push_extra(nc)
+
+		for _k in 0..nc.to_int() {
+			_orig := self.ast.push_extra(all_pairs[pair_cursor])
+			_al := self.ast.push_extra(all_pairs[pair_cursor + 1])
+			pair_cursor += 2
+		}
 	}
 
 	return self.ast.add_node(
 		NK_IMPORT_DECL,
-		0,
-		0,
+		ex,
+		group_paths.length().to_uint32() or 0,
 		Span(self.file, start, self.cur_span().end),
 	)
 }
 
-fn var Parser.parse_import_clause() Void {
+fn var Parser.intern_string_advance() UInt32 {
+	idx := self.advance()
+	raw := self.tok_text(idx)
+	inner := if raw.length() >= 2 {
+		raw.slice(1, raw.length() - 1)
+	} else {
+		raw
+	}
+	return self.ast.strings.intern(inner)
+}
+
+fn var Parser.parse_import_clause(
+	var group_paths,
+	group_name_counts,
+	all_pairs List[UInt32],
+) Void {
+	var count UInt32 = 0
+
 	while (
 		self.peek_word() != "from"
 		and self.peek() != TK_EOF
 		and self.peek() != TK_RPAREN
 	) {
-		if is_contextual_name(self.peek()) { self.pos += 1 }
+		var orig UInt32 = 0
+		var alias UInt32 = 0
+
+		if is_contextual_name(self.peek()) {
+			orig = self.intern_advance()
+			alias = orig
+		}
 
 		if self.peek() == TK_IDENT and self.peek_word() == "as" {
 			self.pos += 1
-			if is_contextual_name(self.peek()) { self.pos += 1 }
+			if is_contextual_name(self.peek()) {
+				alias = self.intern_advance()
+			}
+		}
+
+		if orig != 0 {
+			all_pairs.append(orig)
+			all_pairs.append(alias)
+			count += 1
 		}
 
 		self.skip_newlines()
@@ -510,9 +573,18 @@ fn var Parser.parse_import_clause() Void {
 		}
 	}
 
+	var path_id UInt32 = 0
+
 	if self.peek_word() == "from" {
 		self.pos += 1
-		if self.peek() == TK_STRING { self.pos += 1 }
+		if self.peek() == TK_STRING {
+			path_id = self.intern_string_advance()
+		}
+	}
+
+	if count > 0 or path_id != 0 {
+		group_paths.append(path_id)
+		group_name_counts.append(count)
 	}
 }
 
