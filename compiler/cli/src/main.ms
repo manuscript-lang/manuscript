@@ -20,6 +20,7 @@ import (
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
 	emit_cranelift_object from "@emit_cl/emit_cl.ms",
 	check_ast from "@hir/check.ms",
+	check_workspace from "@hir/workspace.ms",
 	link_object from "@link/link.ms",
 	lower_hir from "@mir/lower.ms",
 	print_mir from "@mir/print.ms",
@@ -295,8 +296,32 @@ fn main() Int {
 	}
 
 	if cmd == "check" {
+		if file.ends_with("ms.toml") {
+			graph_res := load_project(file)
+
+			if graph_res.is_error() {
+				note(graph_res.err().message)
+				return 1
+			}
+
+			rep_res := check_workspace(graph_res.get())
+
+			if rep_res.is_error() {
+				note(rep_res.err().message)
+				return 1
+			}
+
+			rep := rep_res.get()
+			for d in rep.diags { note(d) }
+			print(
+				f"Checked {file}: {rep.module_count} modules, {rep.fn_count} fns, {rep.type_count} types, {rep.diags.length()} diags"
+			)
+			return if rep.diags.is_empty() { 0 } else { 1 }
+		}
+
 		return compile_to_object(file, debug, "check")
 	}
+
 	if cmd == "build" and emit_kind != "" {
 		return compile_to_object(file, debug, emit_kind)
 	}

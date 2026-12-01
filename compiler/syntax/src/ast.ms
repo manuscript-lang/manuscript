@@ -124,6 +124,48 @@ fn Ast.rhs(id UInt32) UInt32 => self.b[id.to_int()]
 
 fn hold Ast.span(id UInt32) &Span => self.spans[id.to_int()]
 
+export type ImportBinding {
+	path, orig, alias String
+}
+
+fn Ast.imports() List[ImportBinding] {
+	var out = List[ImportBinding]()
+
+	for decl in self.decls {
+		if self.tag(decl) != NK_IMPORT_DECL { continue }
+
+		ex := self.lhs(decl).to_int()
+		if ex >= self.extra.length() { continue }
+
+		groups := self.extra[ex].to_int()
+		var cursor = ex + 1
+
+		for _g in 0..groups {
+			if cursor + 1 >= self.extra.length() { break }
+
+			path_id := self.extra[cursor]
+			name_count := self.extra[cursor + 1].to_int()
+			path := if path_id != 0 {
+				self.strings.get(path_id).clone()
+			} else {
+				""
+			}
+			cursor += 2
+
+			for _k in 0..name_count {
+				if cursor + 1 >= self.extra.length() { break }
+
+				orig := self.strings.get(self.extra[cursor]).clone()
+				alias := self.strings.get(self.extra[cursor + 1]).clone()
+				out.append(ImportBinding(path: path.clone(), orig: orig, alias: alias))
+				cursor += 2
+			}
+		}
+	}
+
+	return out
+}
+
 fn Ast.import_paths() List[String] {
 	var paths = List[String]()
 
