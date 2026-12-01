@@ -1,9 +1,9 @@
 # Self-hosting the Manuscript compiler and minimizing the C runtime
 
-* Status: **Approved (Stage 0 implemented)** (2026-12-01, checked at `b1495fa3` / `v2026.11.0`; skeptical review findings applied; Stage 0 shims, `ms-bootstrap.lock`, `tools/gen-abi.ms`, and benchmarks verified)
+* Status: **Approved (Stage 0 implemented)** (2026-12-01, checked at `b1495fa3` / `2026.12.0`; skeptical review findings applied; Stage 0 shims, `ms-bootstrap.lock`, `tools/gen-abi.ms`, and benchmarks verified)
 * Authors: Antigravity
 * Implementation: `self-host/stage0-foundation` (Stage 0 PR)
-* Direction: Do not port C mistakes into Manuscript; bootstrap from `v2026.11.0`; keep zero perf/memory regression; port the runtime into Manuscript to shrink the unverified C black box and prepare for formal verification (owner direction, 2026-11-30).
+* Direction: Do not port C mistakes into Manuscript; bootstrap from `2026.12.0`; keep zero perf/memory regression; port the runtime into Manuscript to shrink the unverified C black box and prepare for formal verification (owner direction, 2026-11-30).
 
 ## Summary
 
