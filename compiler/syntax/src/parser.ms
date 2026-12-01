@@ -2369,3 +2369,18 @@ export fn parse(file UInt32, source String) Ast {
 
 	return parser.ast
 }
+
+export fn parse_expr_source(source String) Ast {
+	lexed := lex(0, source)
+	var ast = ast_new()
+	ast.diags.append_all(lexed.diags.clone())
+
+	var parser = Parser(0, source.clone(), lexed.tokens, 0, ast, false, 0)
+	parser.skip_newlines()
+
+	expr := parser.parse_expr(1)
+	if expr != AST_NONE {
+		parser.ast.decls.append(expr)
+	}
+	return parser.ast
+}

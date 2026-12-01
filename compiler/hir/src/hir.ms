@@ -59,6 +59,25 @@ export HK_RES_UNWRAP_OK UInt8 := 58  // a=res_expr, b=0 (ty=T)
 export HK_RES_UNWRAP_ERR UInt8 := 59  // a=res_expr, b=0 (ty=TY_STRING)
 export HK_TRY UInt8 := 60  // a=res_expr, b=0 (ty=T)
 export HK_MATCH UInt8 := 61  // a=scrutinee, b=extra_idx -> [arms, (pkind, pval, bc, (lid, fidx)..., body)...]
+export HK_STR_CONCAT UInt8 := 62  // a=lhs, b=rhs
+export HK_STR_EQ UInt8 := 63  // a=lhs, b=rhs (ty=TY_BOOL)
+export HK_STR_LEN UInt8 := 64  // a=str_expr, b=0 (ty=TY_INT)
+export HK_STR_IS_EMPTY UInt8 := 65  // a=str_expr, b=0 (ty=TY_BOOL)
+export HK_STR_CLONE UInt8 := 66  // a=str_expr, b=0 (ty=TY_STRING)
+export HK_STR_CONTAINS UInt8 := 67  // a=haystack, b=needle (ty=TY_BOOL)
+export HK_STR_STARTS_WITH UInt8 := 68  // a=str, b=prefix (ty=TY_BOOL)
+export HK_STR_ENDS_WITH UInt8 := 69  // a=str, b=suffix (ty=TY_BOOL)
+export HK_STR_SLICE UInt8 := 70  // a=str, b=extra_idx -> [start, end] (ty=TY_STRING)
+export HK_INT_TO_STR UInt8 := 71  // a=int_expr, b=0 (ty=TY_STRING)
+export HK_LIST_NEW UInt8 := 72  // a=0, b=0 (ty=List[T])
+export HK_LIST_LIT UInt8 := 73  // a=extra_idx -> [count, e0, ...], b=0 (ty=List[T])
+export HK_LIST_APPEND UInt8 := 74  // a=local_id, b=val_expr (ty=TY_VOID)
+export HK_LIST_LEN UInt8 := 75  // a=list_expr, b=0 (ty=TY_INT)
+export HK_LIST_GET UInt8 := 76  // a=list_expr, b=idx_expr (ty=T)
+export HK_LIST_SET UInt8 := 77  // a=local_id, b=extra_idx -> [idx_expr, val_expr] (ty=TY_VOID)
+export HK_LIST_CLEAR UInt8 := 78  // a=local_id, b=0 (ty=TY_VOID)
+export HK_LIST_POP UInt8 := 79  // a=local_id, b=0 (ty=T?)
+export HK_FOR_LIST UInt8 := 80  // a=var_local_id, b=extra_idx -> [list_expr, body_block]
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1
@@ -127,6 +146,7 @@ export type HirModule {
 	summary ModuleSummary
 	diags List[Diagnostic]
 	enums List[HirEnum] = []
+	list_elems List[UInt32] = []
 }
 
 export fn hir_module_new() HirModule {

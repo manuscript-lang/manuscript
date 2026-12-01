@@ -234,3 +234,28 @@ test "checks enums, match destructuring, Result T!, ok/error, and ?" {
 	expect_equal(hir.enums.length(), 1)?
 	expect_equal(hir.funcs.length(), 3)?
 }
+
+test "checks String ops, f-strings, List[T], indexing, pop, and for-in-list" {
+	src := """
+		fn sum_list(xs List[Int]) Int {
+			var acc = 0
+			for x in xs { acc = acc + x }
+			return acc
+		}
+		fn main() Int {
+			s := "hi" + "!"
+			if s == "hi!" and s.contains("hi") {
+				var xs = [1, 2, 3]
+				xs.append(4)
+				xs[0] = 10
+				p := xs.pop() or 0
+				msg := f"sum={sum_list(xs)} p={p}"
+				print(msg)
+			}
+			return 0
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+	expect_equal(hir.list_elems.length(), 1)?
+}

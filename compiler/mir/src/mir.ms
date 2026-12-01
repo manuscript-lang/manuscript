@@ -19,6 +19,7 @@ export MIR_TY_FLOAT32 UInt32 := 12
 export MIR_TY_FLOAT64 UInt32 := 13
 export MIR_TY_STRUCT_BASE UInt32 := 100
 export MIR_TY_ENUM_BASE UInt32 := 10000
+export MIR_TY_LIST_BASE UInt32 := 15000
 export MIR_TY_NULLABLE_BASE UInt32 := 20000
 export MIR_TY_RESULT_BASE UInt32 := 40000
 // Value instructions
@@ -67,6 +68,23 @@ export MOP_BRIF UInt8 := 41  // a=cond_val, b=extra_idx -> [then_blk, else_blk]
 export MOP_RET UInt8 := 42  // a=val_id (or 0 for Void), b=0
 // Additional value ops
 export MOP_RES_UNWRAP_ERR UInt8 := 43  // a=res_val, b=0 (ty=MIR_TY_STRING)
+export MOP_STR_CONCAT UInt8 := 44  // a=lhs, b=rhs (ty=MIR_TY_STRING)
+export MOP_STR_EQ UInt8 := 45  // a=lhs, b=rhs (ty=MIR_TY_BOOL)
+export MOP_STR_LEN UInt8 := 46  // a=str_val, b=0 (ty=MIR_TY_INT)
+export MOP_STR_IS_EMPTY UInt8 := 47  // a=str_val, b=0 (ty=MIR_TY_BOOL)
+export MOP_STR_CLONE UInt8 := 48  // a=str_val, b=0 (ty=MIR_TY_STRING)
+export MOP_STR_CONTAINS UInt8 := 49  // a=haystack, b=needle (ty=MIR_TY_BOOL)
+export MOP_STR_STARTS_WITH UInt8 := 50  // a=str, b=prefix (ty=MIR_TY_BOOL)
+export MOP_STR_ENDS_WITH UInt8 := 51  // a=str, b=suffix (ty=MIR_TY_BOOL)
+export MOP_STR_SLICE UInt8 := 52  // a=str, b=extra_idx -> [start, end] (ty=MIR_TY_STRING)
+export MOP_INT_TO_STR UInt8 := 53  // a=int_val, b=0 (ty=MIR_TY_STRING)
+export MOP_LIST_NEW UInt8 := 54  // a=0, b=0 (ty=List[T])
+export MOP_LIST_APPEND UInt8 := 55  // a=local_id, b=val_id (ty=MIR_TY_VOID)
+export MOP_LIST_LEN UInt8 := 56  // a=list_val, b=0 (ty=MIR_TY_INT)
+export MOP_LIST_GET UInt8 := 57  // a=list_val, b=idx_val (ty=T)
+export MOP_LIST_SET UInt8 := 58  // a=local_id, b=extra_idx -> [idx_val, val_id] (ty=MIR_TY_VOID)
+export MOP_LIST_CLEAR UInt8 := 59  // a=local_id, b=0 (ty=MIR_TY_VOID)
+export MOP_LIST_POP UInt8 := 60  // a=local_id, b=0 (ty=T?)
 
 export type MirStruct {
 	name String
@@ -107,6 +125,7 @@ export type MirModule {
 	structs List[MirStruct] = []
 	uses_runtime Bool = false
 	enums List[MirEnum] = []
+	list_elems List[UInt32] = []
 }
 
 export fn mir_func_new(
