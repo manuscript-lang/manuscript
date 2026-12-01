@@ -16,10 +16,14 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_FCONST,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
+	MOP_FLOAT_TO_STR,
 	MOP_ICONST,
+	MOP_IFACE_BOX,
+	MOP_IFACE_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
 	MOP_IS_NOT_NULL,
@@ -34,6 +38,8 @@ import (
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
 	MOP_LIST_POP,
+	MOP_LIST_REMOVE,
+	MOP_LIST_REPEAT,
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
 	MOP_LOCAL_ADDR,
@@ -73,14 +79,17 @@ import (
 	MOP_STR_CONTAINS,
 	MOP_STR_ENDS_WITH,
 	MOP_STR_EQ,
+	MOP_STR_INDEX_OF,
 	MOP_STR_IS_EMPTY,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
+	MOP_STR_LOWER,
 	MOP_STR_PARSE_INT,
 	MOP_STR_REPEAT,
 	MOP_STR_REPLACE,
 	MOP_STR_SCALAR_AT,
+	MOP_STR_SCALAR_LEN,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
@@ -125,6 +134,13 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_STR_LINES
 		or op == MOP_STR_LAST_INDEX_OF
 		or op == MOP_STR_REPEAT
+		or op == MOP_STR_SCALAR_LEN
+		or op == MOP_STR_INDEX_OF
+		or op == MOP_STR_LOWER
+		or op == MOP_LIST_REPEAT
+		or op == MOP_IFACE_BOX
+		or op == MOP_FCONST
+		or op == MOP_FLOAT_TO_STR
 	) {
 		return true
 	}
@@ -189,6 +205,17 @@ fn mark_operands(
 		return
 	}
 
+	if op == MOP_IFACE_CALL {
+		mark_live(la, live, work)
+
+		ex := rb.to_int()
+		argc := f.extra[ex + 2].to_int()
+		for k in 0..argc {
+			mark_live(f.extra[ex + 3 + k], live, work)
+		}
+		return
+	}
+
 	if op == MOP_ENUM_INIT {
 		ex := rb.to_int()
 		argc := f.extra[ex + 1].to_int()
@@ -239,6 +266,10 @@ fn mark_operands(
 		or op == MOP_STR_LINES
 		or op == MOP_PROMISE_WAIT
 		or op == MOP_LIST_SORT
+		or op == MOP_STR_SCALAR_LEN
+		or op == MOP_STR_LOWER
+		or op == MOP_IFACE_BOX
+		or op == MOP_FLOAT_TO_STR
 	) {
 		mark_live(la, live, work)
 		return
@@ -257,11 +288,14 @@ fn mark_operands(
 		or op == MOP_STR_SPLIT
 		or op == MOP_STR_LAST_INDEX_OF
 		or op == MOP_STR_REPEAT
+		or op == MOP_STR_INDEX_OF
 		or op == MOP_LIST_GET
 		or op == MOP_LIST_APPEND
 		or op == MOP_LIST_EXTEND
 		or op == MOP_LIST_ELEM_ADDR
 		or op == MOP_LIST_JOIN
+		or op == MOP_LIST_REMOVE
+		or op == MOP_LIST_REPEAT
 		or op == MOP_MAP_GET
 		or op == MOP_MAP_CONTAINS
 		or op == MOP_MAP_REMOVE

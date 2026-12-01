@@ -337,3 +337,19 @@ test "monomorphizes generic structs, interfaces, and functions" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "checks floats, string ordering, primitive to_string, and map literals" {
+	src := """
+		fn main() Int {
+			x := 1.5 + 2.25
+			y Float32 := 0.5
+			ok := x > 3.0 and "a" < "b" and y < 1.0
+			s := f"{x} {ok} {42.to_string()} {ok.to_string()} {x.to_string()}"
+			m := {"a": 1, "b": 2}
+			empty Map[String, Int] := {}
+			return m.length() + empty.length() + s.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}

@@ -42,9 +42,11 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_FCONST,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
+	MOP_FLOAT_TO_STR,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
@@ -1283,23 +1285,77 @@ fn emit_inst(
 		return
 	}
 
+	if op == MOP_FCONST {
+		s := f.strings[a.to_int()]
+
+		if ty == MIR_TY_FLOAT32 {
+			lines.append(f"  %fd{id} = fadd double 0.0, {s}")
+			lines.append(f"  %v{id} = fptrunc double %fd{id} to float")
+		} else {
+			lines.append(f"  %v{id} = fadd double 0.0, {s}")
+		}
+
+		return
+	}
+
+	if op == MOP_FLOAT_TO_STR {
+		aty := f.tys[a.to_int()]
+		lines.append(f"  %fs{id} = alloca %MsString")
+
+		if aty == MIR_TY_FLOAT32 {
+			lines.append(f"  %fe{id} = fpext float %v{a} to double")
+			lines.append(
+				f"  call void @msrt_float_to_string(double %fe{id}, ptr %fs{id})"
+			)
+		} else {
+			lines.append(
+				f"  call void @msrt_float_to_string(double %v{a}, ptr %fs{id})"
+			)
+		}
+
+		lines.append(f"  %v{id} = load %MsString, ptr %fs{id}")
+		return
+	}
+
 	if op == MOP_ADD_CHK {
+		if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
+			lines.append(f"  %v{id} = fadd {llvm_ty(module, ty)} %v{a}, %v{b}")
+			return
+		}
+
 		emit_checked_binop("add", ty, id, a, b, lines)
 		return
 	}
 
 	if op == MOP_SUB_CHK {
+		if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
+			lines.append(f"  %v{id} = fsub {llvm_ty(module, ty)} %v{a}, %v{b}")
+			return
+		}
+
 		emit_checked_binop("sub", ty, id, a, b, lines)
 		return
 	}
 
 	if op == MOP_MUL_CHK {
+		if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
+			lines.append(f"  %v{id} = fmul {llvm_ty(module, ty)} %v{a}, %v{b}")
+			return
+		}
+
 		emit_checked_binop("mul", ty, id, a, b, lines)
 		return
 	}
 
 	if op == MOP_DIV_CHK or op == MOP_MOD_CHK {
 		ity := llvm_ty(module, ty)
+
+		if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
+			fop := if op == MOP_DIV_CHK { "fdiv" } else { "frem" }
+			lines.append(f"  %v{id} = {fop} {ity} %v{a}, %v{b}")
+			return
+		}
+
 		lines.append(f"  %dz{id} = icmp eq {ity} %v{b}, 0")
 		lines.append(f"  br i1 %dz{id}, label %trap{id}, label %ok{id}")
 		lines.append(f"trap{id}:")
@@ -1538,6 +1594,18 @@ fn emit_inst(
 		return
 	}
 
+	if op_ty_id == MIR_TY_STRING {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  %sb{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
+		lines.append(
+			f"  %sc{id} = call i64 @msrt_string_compare(ptr %sa{id}, ptr %sb{id})"
+		)
+		lines.append(f"  %v{id} = icmp {pred} i64 %sc{id}, 0")
+		return
+	}
+
 	lines.append(f"  %v{id} = icmp {pred} {op_ty} %v{a}, %v{b}")
 }
 
@@ -1726,6 +1794,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		)
 		lines.append("@.ms_err_nl = private unnamed_addr constant [1 x i8] c\"\\0A\"")
 		lines.append("declare void @msrt_int_to_string(i64, ptr)")
+		lines.append("declare void @msrt_float_to_string(double, ptr)")
 		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
 		lines.append("declare i64 @msrt_string_length(ptr)")
@@ -1852,17 +1921,17 @@ export fn emit_llvm_ir(module MirModule) String {
 	var declared = Map[String, Bool]()
 	for rt_sym in [
 		"exit", "malloc", "msrt_start", "msrt_io_write_stdout_end",
-		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_string_concat",
-		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
-		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
-		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view_bytes",
-		"msrt_string_split", "msrt_string_replace", "msrt_string_trim",
-		"msrt_string_parse_int", "msrt_string_lines", "msrt_string_scalar_at",
-		"msrt_string_last_index_of", "msrt_string_repeat", "msrt_string_compare",
-		"msrt_string_scalar_length", "msrt_string_index_of", "msrt_string_lower",
-		"msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte", "msrt_bytes_view",
-		"ms_list_extend_grow", "msrt_list_join_fast", "msrt_list_copy",
-		"msrt_list_extend", "msrt_list_remove", "msrt_list_repeat",
+		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_float_to_string",
+		"msrt_string_concat", "msrt_string_eq", "msrt_string_length",
+		"msrt_string_is_empty", "msrt_string_clone", "msrt_string_contains",
+		"msrt_string_starts_with", "msrt_string_ends_with", "msrt_string_slice",
+		"msrt_string_view_bytes", "msrt_string_split", "msrt_string_replace",
+		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
+		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
+		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
+		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
+		"msrt_bytes_view", "ms_list_extend_grow", "msrt_list_join_fast",
+		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_repeat",
 		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
 		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
 		"msrt_map_copy", "msrt_map_keys", "msrt_map_values"

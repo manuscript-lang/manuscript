@@ -126,6 +126,8 @@ export MOP_LIST_REMOVE UInt8 := 95  // a=list_ptr_val, b=idx_val (ty=MIR_TY_VOID
 export MOP_LIST_REPEAT UInt8 := 96  // a=list_val, b=count_val (ty=List[T])
 export MOP_IFACE_BOX UInt8 := 97  // a=val_id, b=iface_struct_id (ty=MIR_TY_STRUCT_BASE+iface_struct_id)
 export MOP_IFACE_CALL UInt8 := 98  // a=iface_val, b=extra_idx -> [method_idx, fn_id, argc, arg0..argN]
+export MOP_FCONST UInt8 := 99  // a=strings_idx, b=0 (ty=MIR_TY_FLOAT64|MIR_TY_FLOAT32)
+export MOP_FLOAT_TO_STR UInt8 := 100  // a=float_val, b=0 (ty=MIR_TY_STRING)
 
 export type MirStruct {
 	name String
