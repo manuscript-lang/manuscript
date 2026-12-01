@@ -1,7 +1,7 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	check_ast from "./check.ms",
+	check_ast, check_project_hir from "./check.ms",
 	PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
 	TY_INT, TY_STRING, type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
@@ -92,4 +92,56 @@ test "check_workspace validates cross-module exports and body rules" {
 	rep := check_workspace(graph)?
 	expect_equal(rep.module_count, 2)?
 	expect_equal(rep.diags.length(), 3)?
+}
+
+test "check_project_hir merges multi-module structs, methods, consts, and fns" {
+	math_src := """
+		export SCALE Int := 10
+		export type Vec2 {
+			x Int
+			y Int
+		}
+		fn Vec2.dot(other Vec2) Int => self.x * other.x + self.y * other.y
+	"""
+	main_src := """
+		import SCALE, Vec2 from "./math.ms"
+		fn main() Int {
+			a := Vec2(3, 4)
+			b := Vec2(5, 6)
+			return a.dot(b) + SCALE
+		}
+	"""
+	var spec_map = Map[String, UInt32]()
+	spec_map.add("./math.ms", 0)
+
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "math.ms",
+				source: math_src.clone(),
+				ast: parse(0, math_src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			),
+			Module(
+				id: 1,
+				path: "main.ms",
+				source: main_src.clone(),
+				ast: parse(1, main_src),
+				deps: [0],
+				spec_to_dep: spec_map,
+				is_stdlib: false,
+			),
+		],
+		topo_order: [0, 1],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.diags.length(), 0)?
+	expect_equal(hir.structs.length(), 1)?
+	expect_equal(hir.funcs.length(), 2)?
 }
