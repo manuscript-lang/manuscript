@@ -3,6 +3,9 @@ import (
 
 	check_ast from "./check.ms",
 	PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
+	TY_INT, TY_STRING, type_pool_new from "./types.ms",
+	check_workspace from "./workspace.ms",
+	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -30,4 +33,63 @@ test "rejects mutation of immutable binding and type mismatch" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 2)?
+}
+
+test "TypePool interns compound types deterministically" {
+	var pool = type_pool_new()
+	l1 := pool.list(TY_INT)
+	l2 := pool.list(TY_INT)
+	expect_equal(l1, l2)?
+	expect_equal(pool.display(l1), "List[Int]")?
+
+	opt := pool.opt(TY_STRING)
+	expect_equal(pool.display(opt), "String?")?
+}
+
+test "check_workspace validates cross-module exports and body rules" {
+	a_src := """
+		export fn helper() Int => 1
+		fn secret() Int => 2
+	"""
+	b_src := """
+		import helper, secret from "./a.ms"
+		fn main() Int {
+			x := helper()
+			x = 3
+			break
+			return x
+		}
+	"""
+	var spec_map = Map[String, UInt32]()
+	spec_map.add("./a.ms", 0)
+
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "a.ms",
+				source: a_src.clone(),
+				ast: parse(0, a_src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			),
+			Module(
+				id: 1,
+				path: "b.ms",
+				source: b_src.clone(),
+				ast: parse(1, b_src),
+				deps: [0],
+				spec_to_dep: spec_map,
+				is_stdlib: false,
+			),
+		],
+		topo_order: [0, 1],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	rep := check_workspace(graph)?
+	expect_equal(rep.module_count, 2)?
+	expect_equal(rep.diags.length(), 3)?
 }

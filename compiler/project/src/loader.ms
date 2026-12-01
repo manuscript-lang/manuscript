@@ -12,24 +12,9 @@ import (
 	Manifest, find_enclosing_manifest, load_manifest from "./manifest.ms",
 	find_stdlib_root, resolve_stdlib_import from "./stdlib.ms",
 	Ast, ast_new from "@syntax/ast.ms",
+	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
 )
-
-export type Module {
-	id UInt32
-	path, source String
-	ast Ast
-	deps List[UInt32]
-	is_stdlib Bool
-}
-
-export type ProjectGraph {
-	modules List[Module]
-	topo_order List[UInt32]
-	path_to_id Map[String, UInt32]
-	diags List[String]
-	stdlib_root String
-}
 
 type ParsedFile {
 	id UInt32
@@ -199,6 +184,7 @@ export fn load_project(target_path String) ProjectGraph! {
 	var path_to_id = Map[String, UInt32]()
 	var modules = List[Module]()
 	var raw_deps = List[List[String]]()
+	var raw_specs = List[List[String]]()
 	var diags = List[String]()
 	var wave = List[String]()
 
@@ -230,6 +216,7 @@ export fn load_project(target_path String) ProjectGraph! {
 			}
 
 			var deps = List[String]()
+			var specs = List[String]()
 
 			for spec in pf.ast.import_paths() {
 				target := resolve_import_spec(pf.path, spec, stdlib_root, cache)
@@ -237,6 +224,7 @@ export fn load_project(target_path String) ProjectGraph! {
 				if target == null {
 					diags.append(f"{pf.path}: cannot resolve import `{spec}`")
 				} else {
+					specs.append(spec.clone())
 					deps.append(target.clone())
 
 					if path_to_id.get(target) == null {
@@ -257,10 +245,12 @@ export fn load_project(target_path String) ProjectGraph! {
 					source: pf.source.clone(),
 					ast: pf.ast,
 					deps: List[UInt32](),
+					spec_to_dep: Map[String, UInt32](),
 					is_stdlib: is_std,
 				)
 			)
 			raw_deps.append(deps)
+			raw_specs.append(specs)
 		}
 
 		wave = next_wave
@@ -268,13 +258,19 @@ export fn load_project(target_path String) ProjectGraph! {
 
 	for i in 0..modules.length() {
 		var dep_ids = List[UInt32]()
+		var smap = Map[String, UInt32]()
 
-		for target in raw_deps[i] {
-			did := path_to_id.get(target)
-			if did != null { dep_ids.append(did) }
+		for j in 0..raw_deps[i].length() {
+			did := path_to_id.get(raw_deps[i][j])
+
+			if did != null {
+				dep_ids.append(did)
+				smap.add(raw_specs[i][j].clone(), did)
+			}
 		}
 
 		modules[i].deps = dep_ids
+		modules[i].spec_to_dep = smap
 	}
 
 	var seen = modules.map(m => false)

@@ -588,7 +588,7 @@ fn var Parser.parse_import_clause(
 	}
 }
 
-fn var Parser.parse_param_group(var pnames, ptypes List[UInt32]) Void {
+fn var Parser.parse_param_group(var pnames, ptypes, ptype_nodes List[UInt32]) Void {
 	if self.peek() == TK_VAR or is_mode_word(self.peek_word()) {
 		self.pos += 1
 	}
@@ -602,12 +602,7 @@ fn var Parser.parse_param_group(var pnames, ptypes List[UInt32]) Void {
 		return
 	}
 
-	// Grouped names sharing one type: `a, b Int`
 	while self.peek() == TK_COMMA {
-		// Look ahead past comma: if followed by `name ,` or `name Type`, only group if
-		// current has no type yet. Check if next-next is `,` or a type start without
-		// being a new param's type: In Manuscript, `a, b Int` has `ident, ident Type`
-		// where after first `ident` is `,` (no type before comma).
 		self.pos += 1
 		self.skip_newlines()
 
@@ -619,7 +614,7 @@ fn var Parser.parse_param_group(var pnames, ptypes List[UInt32]) Void {
 	}
 
 	ty_start := self.pos
-	_ty_node := self.parse_type_atom()
+	ty_node := self.parse_type_atom()
 	ty_name := if ty_start < self.tokens.length() {
 		self.tok_text(ty_start)
 	} else {
@@ -627,7 +622,6 @@ fn var Parser.parse_param_group(var pnames, ptypes List[UInt32]) Void {
 	}
 	ty_id := self.ast.strings.intern(ty_name)
 
-	// Optional default value `= expr`
 	if self.peek() == TK_EQ {
 		self.pos += 1
 
@@ -637,14 +631,13 @@ fn var Parser.parse_param_group(var pnames, ptypes List[UInt32]) Void {
 	for n in names {
 		pnames.append(n)
 		ptypes.append(ty_id)
+		ptype_nodes.append(ty_node)
 	}
 }
 
 fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	start := self.cur_span().start
 	_fn_tok := self.advance()
-
-	// Optional receiver mode (`fn var Type.m`, `fn hold Type.m`, `fn move Type.m`)
 	if (
 		(self.peek() == TK_VAR or is_mode_word(self.peek_word()))
 		and is_contextual_name(self.peek_at(1))
@@ -658,35 +651,32 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	}
 
 	var name_id = self.intern_advance()
+	var recv_id UInt32 = 0
 
-	// Optional receiver generic params `fn List[T].method(...)`
 	if self.peek() == TK_LBRACKET {
 		saved := self.pos
 		self.parse_type_params()
-		if self.peek() != TK_DOT {
-			// Generic free function `fn foo[T](...)`
-			self.pos = saved
-		}
+		if self.peek() != TK_DOT { self.pos = saved }
 	}
 
-	// Optional method receiver `.method_name`
 	if self.peek() == TK_DOT {
+		recv_id = name_id
 		self.pos += 1
 		if is_contextual_name(self.peek()) {
 			name_id = self.intern_advance()
 		}
 	}
 
-	// Optional function type params `fn foo[T](...)`
 	self.parse_type_params()
 	if not self.expect(TK_LPAREN, "`(`") { return AST_NONE }
 
 	var pnames = List[UInt32]()
 	var ptypes = List[UInt32]()
+	var ptype_nodes = List[UInt32]()
 	self.skip_newlines()
 
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
-		self.parse_param_group(pnames, ptypes)
+		self.parse_param_group(pnames, ptypes, ptype_nodes)
 		self.skip_newlines()
 
 		if self.peek() == TK_COMMA {
@@ -698,10 +688,8 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	}
 
 	_rp := self.expect(TK_RPAREN, "`)`")
-
-	// Return type (mandatory in Manuscript)
 	ret_tok := self.pos
-	_ret_node := self.parse_type_atom()
+	ret_node := self.parse_type_atom()
 	ret_name := if ret_tok < self.tokens.length() {
 		self.tok_text(ret_tok)
 	} else {
@@ -717,8 +705,8 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 			if self.peek() == TK_RETURN { self.pos += 1 }
 
 			expr := self.parse_expr(1)
-			ret_node := self.ast.add_node(NK_RETURN, expr, 0, arrow_span.clone())
-			ex := self.ast.push_extra(ret_node)
+			rnode := self.ast.add_node(NK_RETURN, expr, 0, arrow_span.clone())
+			ex := self.ast.push_extra(rnode)
 			body = self.ast.add_node(NK_BLOCK, ex, 1, arrow_span)
 		} else if self.peek() == TK_LBRACE {
 			body = self.parse_block()
@@ -737,6 +725,11 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	}
 
 	_bd := self.ast.push_extra(body)
+	_rv := self.ast.push_extra(recv_id)
+	_rn := self.ast.push_extra(ret_node)
+	for ptn in ptype_nodes {
+		_pt := self.ast.push_extra(ptn)
+	}
 	return self.ast.add_node(
 		NK_FN_DECL,
 		name_id,
@@ -774,28 +767,41 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 		)
 	}
 
+	var fnames = List[UInt32]()
+	var ftypes = List[UInt32]()
+	var fdefs = List[UInt32]()
+
 	if self.peek() == TK_LBRACE {
 		self.pos += 1
 		self.skip_newlines()
 
 		while self.peek() != TK_RBRACE and self.peek() != TK_EOF {
 			before := self.pos
-
-			// Grouped or single field: `a, b Type = default`
-			if is_contextual_name(self.peek()) { self.pos += 1 }
+			var group = List[UInt32]()
+			if is_contextual_name(self.peek()) {
+				group.append(self.intern_advance())
+			}
 
 			while self.peek() == TK_COMMA {
 				self.pos += 1
 				self.skip_newlines()
-				if is_contextual_name(self.peek()) { self.pos += 1 }
+				if is_contextual_name(self.peek()) {
+					group.append(self.intern_advance())
+				}
 			}
 
-			_ft := self.parse_type_atom()
+			ft := self.parse_type_atom()
+			var def_expr = AST_NONE
 
 			if self.peek() == TK_EQ {
 				self.pos += 1
+				def_expr = self.parse_expr(1)
+			}
 
-				_def := self.parse_expr(1)
+			for fn_id in group {
+				fnames.append(fn_id)
+				ftypes.append(ft)
+				fdefs.append(def_expr)
 			}
 
 			self.skip_newlines()
@@ -806,10 +812,19 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 	}
 
 	flags UInt32 := if exported { 1 } else { 0 }
+	ex := self.ast.push_extra(flags)
+	_fc := self.ast.push_extra(fnames.length().to_uint32() or 0)
+
+	for i in 0..fnames.length() {
+		_fn := self.ast.push_extra(fnames[i])
+		_ft := self.ast.push_extra(ftypes[i])
+		_fd := self.ast.push_extra(fdefs[i])
+	}
+
 	return self.ast.add_node(
 		NK_TYPE_DECL,
 		name_id,
-		flags,
+		ex,
 		Span(self.file, start, self.cur_span().end),
 	)
 }
@@ -821,24 +836,30 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 	name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
 	self.parse_type_params()
 
+	var cnames = List[UInt32]()
+	var ccounts = List[UInt32]()
+	var cfields = List[UInt32]()
+
 	if self.peek() == TK_LBRACE {
 		self.pos += 1
 		self.skip_newlines()
 
 		while self.peek() != TK_RBRACE and self.peek() != TK_EOF {
 			before := self.pos
-			if is_contextual_name(self.peek()) { self.pos += 1 }
+			var cname UInt32 = 0
+			if is_contextual_name(self.peek()) { cname = self.intern_advance() }
+
+			var pn = List[UInt32]()
+			var pt = List[UInt32]()
+			var ptn = List[UInt32]()
 
 			if self.peek() == TK_LPAREN {
 				self.pos += 1
 				self.skip_newlines()
 
-				var pn = List[UInt32]()
-				var pt = List[UInt32]()
-
 				while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
 					pbefore := self.pos
-					self.parse_param_group(pn, pt)
+					self.parse_param_group(pn, pt, ptn)
 					self.skip_newlines()
 
 					if self.peek() == TK_COMMA {
@@ -854,6 +875,16 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 				_rp := self.expect(TK_RPAREN, "`)`")
 			}
 
+			if cname != 0 {
+				cnames.append(cname)
+				ccounts.append(pn.length().to_uint32() or 0)
+
+				for i in 0..pn.length() {
+					cfields.append(pn[i])
+					cfields.append(ptn[i])
+				}
+			}
+
 			self.skip_newlines()
 			if self.pos == before { self.pos += 1 }
 		}
@@ -862,10 +893,26 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 	}
 
 	flags UInt32 := if exported { 1 } else { 0 }
+	ex := self.ast.push_extra(flags)
+	_cc := self.ast.push_extra(cnames.length().to_uint32() or 0)
+	var cursor = 0
+
+	for i in 0..cnames.length() {
+		_cn := self.ast.push_extra(cnames[i])
+		cnt := ccounts[i]
+		_cnt := self.ast.push_extra(cnt)
+
+		for _j in 0..cnt.to_int() {
+			_p := self.ast.push_extra(cfields[cursor])
+			_t := self.ast.push_extra(cfields[cursor + 1])
+			cursor += 2
+		}
+	}
+
 	return self.ast.add_node(
 		NK_ENUM_DECL,
 		name_id,
-		flags,
+		ex,
 		Span(self.file, start, self.cur_span().end),
 	)
 }
@@ -877,18 +924,20 @@ fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 	name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
 	self.parse_type_params()
 
+	var methods = List[UInt32]()
+
 	if self.peek() == TK_LBRACE {
 		self.pos += 1
 		self.skip_newlines()
 
 		while self.peek() != TK_RBRACE and self.peek() != TK_EOF {
-			// Optional `var`/`hold`/`move` before `fn`
 			if self.peek() == TK_VAR or is_mode_word(self.peek_word()) {
 				self.pos += 1
 			}
 
 			if self.peek() == TK_FN {
-				_m := self.parse_fn(false, true)
+				m := self.parse_fn(false, true)
+				if m != AST_NONE { methods.append(m) }
 			} else {
 				self.pos += 1
 			}
@@ -900,10 +949,15 @@ fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 	}
 
 	flags UInt32 := if exported { 1 } else { 0 }
+	ex := self.ast.push_extra(flags)
+	_mc := self.ast.push_extra(methods.length().to_uint32() or 0)
+	for m in methods {
+		_mp := self.ast.push_extra(m)
+	}
 	return self.ast.add_node(
 		NK_INTERFACE_DECL,
 		name_id,
-		flags,
+		ex,
 		Span(self.file, start, self.cur_span().end),
 	)
 }
@@ -924,9 +978,10 @@ fn var Parser.parse_test_decl() UInt32 {
 
 		var pn = List[UInt32]()
 		var pt = List[UInt32]()
+		var ptn = List[UInt32]()
 
 		while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
-			self.parse_param_group(pn, pt)
+			self.parse_param_group(pn, pt, ptn)
 			self.skip_newlines()
 
 			if self.peek() == TK_COMMA {
@@ -1855,10 +1910,11 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	_lp := self.expect(TK_LPAREN, "`(`")
 	var pnames = List[UInt32]()
 	var ptypes = List[UInt32]()
+	var ptn = List[UInt32]()
 	self.skip_newlines()
 
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
-		self.parse_param_group(pnames, ptypes)
+		self.parse_param_group(pnames, ptypes, ptn)
 		self.skip_newlines()
 
 		if self.peek() == TK_COMMA {
