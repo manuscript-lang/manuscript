@@ -1720,6 +1720,11 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare ptr @malloc(i64)")
 		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
 		lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
+		lines.append("declare void @msrt_io_write_stderr(ptr)")
+		lines.append(
+			"@.ms_err_prefix = private unnamed_addr constant [7 x i8] c\"error: \""
+		)
+		lines.append("@.ms_err_nl = private unnamed_addr constant [1 x i8] c\"\\0A\"")
 		lines.append("declare void @msrt_int_to_string(i64, ptr)")
 		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
@@ -1847,19 +1852,20 @@ export fn emit_llvm_ir(module MirModule) String {
 	var declared = Map[String, Bool]()
 	for rt_sym in [
 		"exit", "malloc", "msrt_start", "msrt_io_write_stdout_end",
-		"msrt_int_to_string", "msrt_string_concat", "msrt_string_eq",
-		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
-		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
-		"msrt_string_slice", "msrt_string_view_bytes", "msrt_string_split",
-		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
-		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
-		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
-		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
-		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
-		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
-		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
-		"msrt_map_remove", "msrt_map_copy", "msrt_map_keys", "msrt_map_values"
+		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_string_concat",
+		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
+		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
+		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view_bytes",
+		"msrt_string_split", "msrt_string_replace", "msrt_string_trim",
+		"msrt_string_parse_int", "msrt_string_lines", "msrt_string_scalar_at",
+		"msrt_string_last_index_of", "msrt_string_repeat", "msrt_string_compare",
+		"msrt_string_scalar_length", "msrt_string_index_of", "msrt_string_lower",
+		"msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte", "msrt_bytes_view",
+		"ms_list_extend_grow", "msrt_list_join_fast", "msrt_list_copy",
+		"msrt_list_extend", "msrt_list_remove", "msrt_list_repeat",
+		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
+		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
+		"msrt_map_copy", "msrt_map_keys", "msrt_map_values"
 	] {
 		declared[rt_sym] = true
 	}
@@ -2020,6 +2026,51 @@ export fn emit_llvm_ir(module MirModule) String {
 			if main_ret == MIR_TY_VOID {
 				lines.append("  call void @ms_fn_main()")
 				lines.append("  ret i64 0")
+			} else if main_ret >= MIR_TY_RESULT_BASE {
+				rty := llvm_ty(module, main_ret)
+				ok_id := main_ret - MIR_TY_RESULT_BASE
+				lines.append(f"  %r = call {rty} @ms_fn_main()")
+				lines.append(f"  %ok = extractvalue {rty} %r, 0")
+				lines.append("  br i1 %ok, label %main_ok, label %main_err")
+				lines.append("main_ok:")
+
+				if ok_id == MIR_TY_VOID {
+					lines.append("  ret i64 0")
+				} else if ok_id >= MIR_TY_NULLABLE_BASE {
+					nty := llvm_ty(module, ok_id)
+					lines.append(f"  %nv = extractvalue {rty} %r, 1")
+					lines.append(f"  %has = extractvalue {nty} %nv, 0")
+					lines.append(f"  %val = extractvalue {nty} %nv, 1")
+					lines.append("  %sel = select i1 %has, i64 %val, i64 0")
+					lines.append("  ret i64 %sel")
+				} else {
+					lines.append(f"  %val = extractvalue {rty} %r, 1")
+					lines.append("  ret i64 %val")
+				}
+
+				lines.append("main_err:")
+				lines.append(f"  %err = extractvalue {rty} %r, 2")
+				lines.append("  %pp = alloca %MsString")
+				lines.append("  %ep = alloca %MsString")
+				lines.append("  %np = alloca %MsString")
+				lines.append(
+					f"  store %MsString \{ ptr @.ms_err_prefix, i64 {STATIC_STR_TAG + 7} \}, ptr %pp"
+				)
+				lines.append("  store %MsString %err, ptr %ep")
+				lines.append(
+					f"  store %MsString \{ ptr @.ms_err_nl, i64 {STATIC_STR_TAG + 1} \}, ptr %np"
+				)
+				lines.append("  call void @msrt_io_write_stderr(ptr %pp)")
+				lines.append("  call void @msrt_io_write_stderr(ptr %ep)")
+				lines.append("  call void @msrt_io_write_stderr(ptr %np)")
+				lines.append("  ret i64 1")
+			} else if main_ret >= MIR_TY_NULLABLE_BASE {
+				nty := llvm_ty(module, main_ret)
+				lines.append(f"  %nv = call {nty} @ms_fn_main()")
+				lines.append(f"  %has = extractvalue {nty} %nv, 0")
+				lines.append(f"  %val = extractvalue {nty} %nv, 1")
+				lines.append("  %sel = select i1 %has, i64 %val, i64 0")
+				lines.append("  ret i64 %sel")
 			} else {
 				lines.append("  %r = call i64 @ms_fn_main()")
 				lines.append("  ret i64 %r")
@@ -2039,6 +2090,14 @@ export fn emit_llvm_ir(module MirModule) String {
 			if main_ret == MIR_TY_VOID {
 				lines.append("  call void @ms_fn_main()")
 				lines.append("  ret i32 0")
+			} else if main_ret >= MIR_TY_NULLABLE_BASE {
+				nty := llvm_ty(module, main_ret)
+				lines.append(f"  %nv = call {nty} @ms_fn_main()")
+				lines.append(f"  %has = extractvalue {nty} %nv, 0")
+				lines.append(f"  %val = extractvalue {nty} %nv, 1")
+				lines.append("  %sel = select i1 %has, i64 %val, i64 0")
+				lines.append("  %code = trunc i64 %sel to i32")
+				lines.append("  ret i32 %code")
 			} else {
 				lines.append("  %r = call i64 @ms_fn_main()")
 				lines.append("  %code = trunc i64 %r to i32")

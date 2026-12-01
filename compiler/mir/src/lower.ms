@@ -1,6 +1,7 @@
 // HIR -> packed SoA MIR lowering with explicit CFG blocks and checked arithmetic ops.
 import (
 	MIR_NONE,
+	MIR_TY_RESULT_BASE,
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
@@ -2234,7 +2235,12 @@ export fn lower_hir(hir HirModule) MirModule {
 	)
 	var uses_rt = false
 	for f in funcs {
-		if func_uses_runtime(f) { uses_rt = true }
+		if (
+			func_uses_runtime(f)
+			or (f.name == "main" and f.ret_type >= MIR_TY_RESULT_BASE)
+		) {
+			uses_rt = true
+		}
 	}
 	return MirModule(
 		funcs: funcs,
