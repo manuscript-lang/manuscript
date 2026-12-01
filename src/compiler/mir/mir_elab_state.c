@@ -297,7 +297,11 @@ static bool apply_take(ElCx *cx, ElState *state, const MirInst *inst) {
 }
 
 static bool consume_args(ElCx *cx, ElState *state, const MirInst *inst) {
-  MirMode *modes = MS_ARENA_NEW_ARRAY(cx->ma, MirMode, (size_t)inst->nargs + 1);
+  if (inst->nargs == 0) {
+    return true;
+  }
+  MirMode stack_modes[16];
+  MirMode *modes = inst->nargs <= 16 ? stack_modes : MS_ARENA_NEW_ARRAY(cx->ma, MirMode, inst->nargs);
   mir_arg_modes(cx->m, cx->f, inst, modes);
   for (uint32_t index = 0; index < inst->nargs; index++) {
     const MirValue arg = inst->args[index];

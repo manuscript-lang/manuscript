@@ -96,11 +96,13 @@ static bool marker(ElEm *em, uint32_t *cur, ElState *state, const MirInst *inst,
 
 /* A real instruction: its consuming operands retire cleanup entries, its owned result is born. */
 static bool plain(ElEm *em, uint32_t cur, ElState *state, MirInst *inst, MirValue returned) {
-  MirMode *modes = MS_ARENA_NEW_ARRAY(em->cx->ma, MirMode, (size_t)inst->nargs + 1);
+  MirMode stack_modes[16];
+  MirValue stack_named[16];
+  MirMode *modes = inst->nargs <= 16 ? stack_modes : MS_ARENA_NEW_ARRAY(em->cx->ma, MirMode, inst->nargs);
   mir_arg_modes(em->m, em->f, inst, modes);
   /* The move state follows the owners the instruction names, not the `move.out` values that stand in for flagged
    * ones: a flagged owner that moved here must not look live to the exits after it. */
-  MirValue *named = MS_ARENA_NEW_ARRAY(em->cx->ma, MirValue, (size_t)inst->nargs + 1);
+  MirValue *named = inst->nargs <= 16 ? stack_named : MS_ARENA_NEW_ARRAY(em->cx->ma, MirValue, inst->nargs);
   for (uint32_t k = 0; k < inst->nargs; k++) {
     named[k] = inst->args[k];
     if (modes[k] == MM_MOVE && mir_needs_drop(em->m, mir_value_ty(em->f, inst->args[k]))) {

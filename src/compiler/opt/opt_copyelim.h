@@ -98,8 +98,8 @@ MirValue *cpe_new_values(MsArena *arena, const MirFunc *f, MirValue fill);
 bool *cpe_new_flags(MsArena *arena, const MirFunc *f);
 CpeFlow cpe_flow(MsArena *arena, const MirModule *m, const MirFunc *f);
 bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint32_t bc, uint32_t i, MirValue v, const bool *held,
-               bool *seen, CpeDead *drops);
-bool cpe_entered_elsewhere(const MirFunc *f, const CpeFlow *fl, uint32_t bc, const bool *seen);
+               bool *seen, CpePos *work, uint32_t *visited, uint32_t *nvisited, CpeDead *drops);
+bool cpe_entered_elsewhere(const CpeFlow *fl, uint32_t bc, const bool *seen, const uint32_t *visited, uint32_t nvisited);
 bool cpe_unbox_across(MsArena *arena, MirModule *m, MirFunc *f);
 bool cpe_move_dead_sources(MsArena *arena, const MirModule *m, MirFunc *f);
 bool cpe_move_across(MsArena *arena, const MirModule *m, MirFunc *f);
