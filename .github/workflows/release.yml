@@ -73,12 +73,13 @@ jobs:
           pattern: manuscript-*
           path: dist
           merge-multiple: true
-      - name: Publish release archives
+      - name: Attach release archives
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create "$RELEASE_TAG" dist/* --verify-tag --generate-notes
+        # The release itself is created by hand with its notes; the workflow only attaches the archives.
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber
 
   # The Pages site always shows the newest book. This job keeps the book of each release as an
   # archive on that release; cicd.yml unpacks the archives that website/data/docs_versions.toml
