@@ -33,6 +33,8 @@ export fn optimize_mir(mir MirModule) MirModule! {
 			uses_runtime: mir.uses_runtime,
 			enums: mir.enums.clone(),
 			list_elems: mir.list_elems.clone(),
+			map_keys: mir.map_keys.clone(),
+			map_vals: mir.map_vals.clone(),
 		)
 	)
 }

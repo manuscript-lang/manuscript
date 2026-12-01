@@ -20,13 +20,24 @@ import (
 	MOP_IS_NOT_NULL,
 	MOP_JMP,
 	MOP_LIST_APPEND,
+	MOP_LIST_CLONE,
+	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
+	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
 	MOP_LIST_SET,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_MAP_CLONE,
+	MOP_MAP_CONTAINS,
+	MOP_MAP_GET,
+	MOP_MAP_KEYS,
+	MOP_MAP_LEN,
+	MOP_MAP_NEW,
+	MOP_MAP_SET,
+	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
 	MOP_NEG_CHK,
 	MOP_NOT,
@@ -53,6 +64,7 @@ import (
 	MOP_STR_LEN,
 	MOP_STR_SLICE,
 	MOP_STR_STARTS_WITH,
+	MOP_STR_VIEW_BYTES,
 	MirFunc
 ) from "@mir/mir.ms"
 
@@ -69,6 +81,16 @@ fn is_pure_op(op UInt8) Bool {
 		or (op >= MOP_NULL and op <= MOP_RES_UNWRAP_OK)
 		or (op >= MOP_RES_UNWRAP_ERR and op <= MOP_LIST_NEW)
 		or op == MOP_LIST_LEN
+		or op == MOP_STR_VIEW_BYTES
+		or op == MOP_LIST_JOIN
+		or op == MOP_LIST_CLONE
+		or op == MOP_MAP_NEW
+		or op == MOP_MAP_GET
+		or op == MOP_MAP_CONTAINS
+		or op == MOP_MAP_LEN
+		or op == MOP_MAP_CLONE
+		or op == MOP_MAP_KEYS
+		or op == MOP_MAP_VALUES
 	) {
 		return true
 	}
@@ -97,7 +119,7 @@ fn mark_operands(
 	la := f.a[i]
 	rb := f.b[i]
 
-	if op == MOP_LOCAL_STORE or op == MOP_LIST_APPEND {
+	if op == MOP_LOCAL_STORE or op == MOP_LIST_APPEND or op == MOP_LIST_EXTEND {
 		mark_live(rb, live, work)
 		return
 	}
@@ -107,7 +129,7 @@ fn mark_operands(
 		return
 	}
 
-	if op == MOP_LIST_SET {
+	if op == MOP_LIST_SET or op == MOP_MAP_SET {
 		ex := rb.to_int()
 		mark_live(f.extra[ex], live, work)
 		mark_live(f.extra[ex + 1], live, work)
@@ -165,6 +187,12 @@ fn mark_operands(
 		or op == MOP_STR_CLONE
 		or op == MOP_INT_TO_STR
 		or op == MOP_LIST_LEN
+		or op == MOP_STR_VIEW_BYTES
+		or op == MOP_LIST_CLONE
+		or op == MOP_MAP_LEN
+		or op == MOP_MAP_CLONE
+		or op == MOP_MAP_KEYS
+		or op == MOP_MAP_VALUES
 	) {
 		mark_live(la, live, work)
 		return
@@ -181,6 +209,9 @@ fn mark_operands(
 		or op == MOP_STR_STARTS_WITH
 		or op == MOP_STR_ENDS_WITH
 		or op == MOP_LIST_GET
+		or op == MOP_LIST_JOIN
+		or op == MOP_MAP_GET
+		or op == MOP_MAP_CONTAINS
 	) {
 		mark_live(la, live, work)
 		mark_live(rb, live, work)

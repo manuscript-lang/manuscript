@@ -259,3 +259,27 @@ test "checks String ops, f-strings, List[T], indexing, pop, and for-in-list" {
 	expect_equal(hir.diags.length(), 0)?
 	expect_equal(hir.list_elems.length(), 1)?
 }
+
+test "checks Map[K, V], Bytes (view_bytes), and List join/clone/append_all" {
+	src := """
+		fn main() Int {
+			var m = Map[String, UInt32]()
+			m.add("a", 10)
+			m["b"] = 20
+			v := m.get("a") or 0
+			var parts = ["x", "y"]
+			var copy = parts.clone()
+			copy.append_all(["z"])
+			joined := copy.join("-")
+			bs := joined.view_bytes()
+			if m.contains("b") and bs.length() > 0 {
+				return v.to_int() + bs.get(0).to_int()
+			}
+			return 0
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+	expect_equal(hir.map_keys.length(), 1)?
+	expect_equal(hir.map_vals.length(), 1)?
+}

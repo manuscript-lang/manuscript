@@ -25,7 +25,10 @@ import (
 	MOP_JMP,
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
+	MOP_LIST_CLONE,
+	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
+	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
 	MOP_LIST_POP,
@@ -33,6 +36,15 @@ import (
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_MAP_CLEAR,
+	MOP_MAP_CLONE,
+	MOP_MAP_CONTAINS,
+	MOP_MAP_GET,
+	MOP_MAP_KEYS,
+	MOP_MAP_LEN,
+	MOP_MAP_NEW,
+	MOP_MAP_SET,
+	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
 	MOP_MUL_CHK,
 	MOP_NEG_CHK,
@@ -60,6 +72,7 @@ import (
 	MOP_STR_LEN,
 	MOP_STR_SLICE,
 	MOP_STR_STARTS_WITH,
+	MOP_STR_VIEW_BYTES,
 	MOP_SUB_CHK,
 	MirEnum,
 	MirFunc,
@@ -96,7 +109,10 @@ import (
 	HK_IS_NOT_NULL,
 	HK_LIST_APPEND,
 	HK_LIST_CLEAR,
+	HK_LIST_CLONE,
+	HK_LIST_EXTEND,
 	HK_LIST_GET,
+	HK_LIST_JOIN,
 	HK_LIST_LEN,
 	HK_LIST_LIT,
 	HK_LIST_NEW,
@@ -106,6 +122,15 @@ import (
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_LOCAL_SET,
+	HK_MAP_CLEAR,
+	HK_MAP_CLONE,
+	HK_MAP_CONTAINS,
+	HK_MAP_GET,
+	HK_MAP_KEYS,
+	HK_MAP_LEN,
+	HK_MAP_NEW,
+	HK_MAP_SET,
+	HK_MAP_VALUES,
 	HK_MATCH,
 	HK_MOD_CHECKED,
 	HK_MUL_CHECKED,
@@ -133,6 +158,7 @@ import (
 	HK_STR_LIT,
 	HK_STR_SLICE,
 	HK_STR_STARTS_WITH,
+	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
 	HK_WHILE,
@@ -333,6 +359,17 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		mex := self.func.push_extra(iv)
 		_v := self.func.push_extra(vv)
 		_s := self.func.emit(self.cur, MOP_LIST_SET, TY_VOID, lid, mex, span)
+		return
+	}
+
+	if tag == HK_MAP_SET {
+		lid := hir.lhs(node)
+		ex := hir.rhs(node).to_int()
+		kv := self.lower_expr(hir, hir.extra[ex])
+		vv := self.lower_expr(hir, hir.extra[ex + 1])
+		mex := self.func.push_extra(kv)
+		_v := self.func.push_extra(vv)
+		_s := self.func.emit(self.cur, MOP_MAP_SET, TY_VOID, lid, mex, span)
 		return
 	}
 
@@ -767,6 +804,78 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	}
 	if tag == HK_LIST_POP {
 		return self.func.emit(self.cur, MOP_LIST_POP, ty, hir.lhs(node), 0, span)
+	}
+
+	if tag == HK_STR_VIEW_BYTES {
+		sv := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_STR_VIEW_BYTES, ty, sv, 0, span)
+	}
+
+	if tag == HK_LIST_JOIN {
+		lv := self.lower_expr(hir, hir.lhs(node))
+		sv := self.lower_expr(hir, hir.rhs(node))
+		return self.func.emit(self.cur, MOP_LIST_JOIN, ty, lv, sv, span)
+	}
+
+	if tag == HK_LIST_CLONE {
+		lv := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_LIST_CLONE, ty, lv, 0, span)
+	}
+
+	if tag == HK_LIST_EXTEND {
+		ov := self.lower_expr(hir, hir.rhs(node))
+		return self.func.emit(
+			self.cur,
+			MOP_LIST_EXTEND,
+			TY_VOID,
+			hir.lhs(node),
+			ov,
+			span,
+		)
+	}
+
+	if tag == HK_MAP_NEW {
+		return self.func.emit(self.cur, MOP_MAP_NEW, ty, 0, 0, span)
+	}
+
+	if tag == HK_MAP_SET {
+		lid := hir.lhs(node)
+		ex := hir.rhs(node).to_int()
+		kv := self.lower_expr(hir, hir.extra[ex])
+		vv := self.lower_expr(hir, hir.extra[ex + 1])
+		mex := self.func.push_extra(kv)
+		_v := self.func.push_extra(vv)
+		return self.func.emit(self.cur, MOP_MAP_SET, TY_VOID, lid, mex, span)
+	}
+
+	if tag == HK_MAP_GET or tag == HK_MAP_CONTAINS {
+		mv := self.lower_expr(hir, hir.lhs(node))
+		kv := self.lower_expr(hir, hir.rhs(node))
+		op := if tag == HK_MAP_GET { MOP_MAP_GET } else { MOP_MAP_CONTAINS }
+		return self.func.emit(self.cur, op, ty, mv, kv, span)
+	}
+
+	if (
+		tag == HK_MAP_LEN
+		or tag == HK_MAP_CLONE
+		or tag == HK_MAP_KEYS
+		or tag == HK_MAP_VALUES
+	) {
+		mv := self.lower_expr(hir, hir.lhs(node))
+		op := if tag == HK_MAP_LEN {
+			MOP_MAP_LEN
+		} else if tag == HK_MAP_CLONE {
+			MOP_MAP_CLONE
+		} else if tag == HK_MAP_KEYS {
+			MOP_MAP_KEYS
+		} else {
+			MOP_MAP_VALUES
+		}
+		return self.func.emit(self.cur, op, ty, mv, 0, span)
+	}
+
+	if tag == HK_MAP_CLEAR {
+		return self.func.emit(self.cur, MOP_MAP_CLEAR, TY_VOID, hir.lhs(node), 0, span)
 	}
 
 	if tag == HK_STR_LIT {
@@ -1209,5 +1318,7 @@ export fn lower_hir(hir HirModule) MirModule {
 		uses_runtime: uses_rt,
 		enums: enums,
 		list_elems: hir.list_elems.clone(),
+		map_keys: hir.map_keys.clone(),
+		map_vals: hir.map_vals.clone(),
 	)
 }

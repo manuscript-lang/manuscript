@@ -131,3 +131,19 @@ test "emits %MsList and ms_list_extend_grow for List[Int] append" {
 	expect_true(ir.contains("%MsList = type { ptr, i64, i64 }"))?
 	expect_true(ir.contains("@ms_list_extend_grow"))?
 }
+
+test "emits %MsMap, %MsTypeDesc, and msrt_map_add for Map[String, UInt32]" {
+	var f = mir_func_new("init_map", false, 0, [17500], MIR_TY_INT)
+	bb := f.new_block()
+	v0 := f.emit(bb, 65, 17500, 0, 0, span_none())
+	v1 := f.emit(bb, 69, MIR_TY_INT, v0, 0, span_none())
+	f.terminate(bb, MOP_RET, v1, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(funcs: [f], uses_runtime: true, map_keys: [4], map_vals: [10])
+	)
+	expect_true(ir.contains("%MsMap = type"))?
+	expect_true(ir.contains("%MsTypeDesc = type"))?
+	expect_true(ir.contains("@.desc_map.0"))?
+	expect_true(ir.contains("@msrt_map_add"))?
+}
