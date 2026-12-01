@@ -22,6 +22,7 @@ export MIR_TY_STRUCT_BASE UInt32 := 100
 export MIR_TY_ENUM_BASE UInt32 := 10000
 export MIR_TY_LIST_BASE UInt32 := 15000
 export MIR_TY_MAP_BASE UInt32 := 17500
+export MIR_TY_PROMISE_BASE UInt32 := 19000
 export MIR_TY_NULLABLE_BASE UInt32 := 20000
 export MIR_TY_RESULT_BASE UInt32 := 40000
 // Value instructions
@@ -107,6 +108,10 @@ export MOP_INT_TO_U32 UInt8 := 77  // a=int_val, b=0 (ty=UInt32?)
 export MOP_FIELD_ADDR UInt8 := 78  // a=base_ptr_val, b=field_idx (ty=field_ty)
 export MOP_LIST_ELEM_ADDR UInt8 := 79  // a=list_ptr_val, b=idx_val (ty=elem_ty)
 export MOP_PTR_STORE UInt8 := 80  // a=ptr_val, b=val_id (ty=MIR_TY_VOID)
+export MOP_MAP_REMOVE UInt8 := 81  // a=map_ptr_val, b=k_val (ty=MIR_TY_VOID)
+export MOP_BYTES_DECODE_UTF8 UInt8 := 82  // a=bytes_val, b=0 (ty=String!)
+export MOP_STR_PARSE_INT UInt8 := 83  // a=str_val, b=0 (ty=Int?)
+export MOP_PROMISE_WAIT UInt8 := 84  // a=promise_val, b=0 (ty=T!)
 
 export type MirStruct {
 	name String
@@ -150,6 +155,7 @@ export type MirModule {
 	list_elems List[UInt32] = []
 	map_keys List[UInt32] = []
 	map_vals List[UInt32] = []
+	promise_inners List[UInt32] = []
 }
 
 export fn mir_func_new(

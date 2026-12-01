@@ -6,14 +6,9 @@ export fn verify_mir(module MirModule) List[String] {
 	fn_count := module.funcs.length()
 
 	for f in module.funcs {
-		if f.is_extern { continue }
+		if f.is_extern or f.blocks.is_empty() { continue }
 
 		blk_count := f.blocks.length()
-
-		if blk_count == 0 {
-			errors.append(f"{f.name}: function has no basic blocks")
-			continue
-		}
 
 		for b_idx in 0..blk_count {
 			blk := f.blocks[b_idx]

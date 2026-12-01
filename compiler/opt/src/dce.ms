@@ -6,6 +6,7 @@ import (
 	MOP_AND,
 	MOP_BCONST,
 	MOP_BRIF,
+	MOP_BYTES_DECODE_UTF8,
 	MOP_CALL,
 	MOP_CAST,
 	MOP_CMP_EQ,
@@ -42,6 +43,7 @@ import (
 	MOP_MAP_KEYS,
 	MOP_MAP_LEN,
 	MOP_MAP_NEW,
+	MOP_MAP_REMOVE,
 	MOP_MAP_SET,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
@@ -53,6 +55,7 @@ import (
 	MOP_OR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
+	MOP_PROMISE_WAIT,
 	MOP_PTR_STORE,
 	MOP_RES_ERR,
 	MOP_RES_IS_OK,
@@ -69,6 +72,7 @@ import (
 	MOP_STR_EQ,
 	MOP_STR_IS_EMPTY,
 	MOP_STR_LEN,
+	MOP_STR_PARSE_INT,
 	MOP_STR_REPLACE,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
@@ -106,6 +110,8 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_STR_REPLACE
 		or op == MOP_STR_TRIM
 		or op == MOP_INT_TO_U32
+		or op == MOP_BYTES_DECODE_UTF8
+		or op == MOP_STR_PARSE_INT
 	) {
 		return true
 	}
@@ -212,6 +218,9 @@ fn mark_operands(
 		or op == MOP_MAP_CLONE
 		or op == MOP_MAP_KEYS
 		or op == MOP_MAP_VALUES
+		or op == MOP_BYTES_DECODE_UTF8
+		or op == MOP_STR_PARSE_INT
+		or op == MOP_PROMISE_WAIT
 	) {
 		mark_live(la, live, work)
 		return
@@ -235,6 +244,7 @@ fn mark_operands(
 		or op == MOP_LIST_JOIN
 		or op == MOP_MAP_GET
 		or op == MOP_MAP_CONTAINS
+		or op == MOP_MAP_REMOVE
 		or op == MOP_PTR_STORE
 	) {
 		mark_live(la, live, work)

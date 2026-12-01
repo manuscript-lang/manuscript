@@ -101,6 +101,13 @@ export HK_INT_TO_U32 UInt8 := 100  // a=int_expr, b=0 (ty=UInt32?)
 export HK_FIELD_ADDR UInt8 := 101  // a=base_ptr_expr, b=field_idx (ty=field_ty)
 export HK_LIST_ELEM_ADDR UInt8 := 102  // a=list_ptr_expr, b=idx_expr (ty=elem_ty)
 export HK_PTR_STORE UInt8 := 103  // a=ptr_expr, b=val_expr (ty=TY_VOID)
+export HK_MAP_REMOVE UInt8 := 104  // a=map_ptr_expr, b=key_expr (ty=TY_VOID)
+export HK_MAP_ENTRIES UInt8 := 105  // a=map_expr, b=entry_struct_id (ty=List[MapEntry])
+export HK_BYTES_DECODE_UTF8 UInt8 := 106  // a=bytes_expr, b=0 (ty=String!)
+export HK_STR_FIND_CHAR UInt8 := 107  // a=item_local_id, b=extra_idx -> [str_expr, pred_expr] (ty=Int?)
+export HK_LIST_GET_OPT UInt8 := 108  // a=list_expr, b=idx_expr (ty=T?)
+export HK_STR_PARSE_INT UInt8 := 109  // a=str_expr, b=0 (ty=Int?)
+export HK_PROMISE_WAIT UInt8 := 110  // a=promise_expr, b=0 (ty=T!)
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1
@@ -172,6 +179,7 @@ export type HirModule {
 	list_elems List[UInt32] = []
 	map_keys List[UInt32] = []
 	map_vals List[UInt32] = []
+	promise_inners List[UInt32] = []
 }
 
 export fn hir_module_new() HirModule {
