@@ -91,6 +91,16 @@ export HK_MAP_CLEAR UInt8 := 90  // a=local_id, b=0 (ty=TY_VOID)
 export HK_MAP_CLONE UInt8 := 91  // a=map_expr, b=0 (ty=Map[K, V])
 export HK_MAP_KEYS UInt8 := 92  // a=map_expr, b=0 (ty=List[K])
 export HK_MAP_VALUES UInt8 := 93  // a=map_expr, b=0 (ty=List[V])
+export HK_LIST_MAP UInt8 := 94  // a=item_local_id, b=extra_idx -> [list_expr, body_expr] (ty=List[R])
+export HK_LIST_FILTER UInt8 := 95  // a=item_local_id, b=extra_idx -> [list_expr, pred_expr] (ty=List[T])
+export HK_RANGE_MAP UInt8 := 96  // a=item_local_id, b=extra_idx -> [start_expr, end_expr, body_expr] (ty=List[R])
+export HK_STR_SPLIT UInt8 := 97  // a=str_expr, b=sep_expr (ty=List[String])
+export HK_STR_REPLACE UInt8 := 98  // a=str_expr, b=extra_idx -> [old_expr, new_expr] (ty=TY_STRING)
+export HK_STR_TRIM UInt8 := 99  // a=str_expr, b=0 (ty=TY_STRING)
+export HK_INT_TO_U32 UInt8 := 100  // a=int_expr, b=0 (ty=UInt32?)
+export HK_FIELD_ADDR UInt8 := 101  // a=base_ptr_expr, b=field_idx (ty=field_ty)
+export HK_LIST_ELEM_ADDR UInt8 := 102  // a=list_ptr_expr, b=idx_expr (ty=elem_ty)
+export HK_PTR_STORE UInt8 := 103  // a=ptr_expr, b=val_expr (ty=TY_VOID)
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1

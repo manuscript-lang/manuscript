@@ -283,3 +283,33 @@ test "checks Map[K, V], Bytes (view_bytes), and List join/clone/append_all" {
 	expect_equal(hir.map_keys.length(), 1)?
 	expect_equal(hir.map_vals.length(), 1)?
 }
+
+test "checks List.map/filter, Range.map, nested lvalues, String split/replace/trim, Int.to_uint32" {
+	src := """
+		type Block {
+			nums List[Int]
+			tag Int
+		}
+		type State {
+			blocks List[Block]
+			lookup Map[String, UInt32]
+		}
+		fn var State.push(idx, v Int) Void {
+			self.blocks[idx].nums.append(v)
+			self.blocks[idx].tag = v
+			self.lookup.add("last", v.to_uint32() or 0)
+		}
+		fn main() Int {
+			var s = State([Block([], 0)], Map[String, UInt32]())
+			s.push(0, 7)
+			xs := [1, 2, 3, 4]
+			doubled := xs.map(x => x * 2)
+			big := doubled.filter(x => x > 4)
+			labels := (0..3).map(i => f"v{i}")
+			parts := " a_b , c_d ".trim().replace("_", "").split(",")
+			return big.length() + labels.length() + parts.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}

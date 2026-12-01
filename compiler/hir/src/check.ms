@@ -20,22 +20,26 @@ import (
 	HK_DIV_CHECKED,
 	HK_ENUM_INIT,
 	HK_EXPR_STMT,
+	HK_FIELD_ADDR,
 	HK_FIELD_GET,
-	HK_FIELD_SET,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
+	HK_INT_TO_U32,
 	HK_IS_NOT_NULL,
 	HK_LIST_APPEND,
 	HK_LIST_CLEAR,
 	HK_LIST_CLONE,
+	HK_LIST_ELEM_ADDR,
 	HK_LIST_EXTEND,
+	HK_LIST_FILTER,
 	HK_LIST_GET,
 	HK_LIST_JOIN,
 	HK_LIST_LEN,
 	HK_LIST_LIT,
+	HK_LIST_MAP,
 	HK_LIST_NEW,
 	HK_LIST_POP,
 	HK_LIST_SET,
@@ -63,6 +67,8 @@ import (
 	HK_NULLABLE_WRAP,
 	HK_OR,
 	HK_PRINT,
+	HK_PTR_STORE,
+	HK_RANGE_MAP,
 	HK_RES_ERR,
 	HK_RES_OK,
 	HK_RETURN,
@@ -75,8 +81,11 @@ import (
 	HK_STR_IS_EMPTY,
 	HK_STR_LEN,
 	HK_STR_LIT,
+	HK_STR_REPLACE,
 	HK_STR_SLICE,
+	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
+	HK_STR_TRIM,
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
@@ -163,6 +172,7 @@ import (
 	NK_IF,
 	NK_INDEX,
 	NK_INT_LIT,
+	NK_LAMBDA,
 	NK_LET,
 	NK_LIST_LIT,
 	NK_MATCH,
@@ -539,45 +549,11 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 		target := ast.lhs(node)
 		raw_rhs := self.check_expr(ast, ast.rhs(node))
 
-		if ast.tag(target) == NK_MEMBER and ast.tag(ast.lhs(target)) == NK_IDENT {
-			vname := ast.strings.get(ast.lhs(ast.lhs(target))).clone()
-			fname := ast.strings.get(ast.rhs(target)).clone()
-			lid := self.locals.get(vname)
+		if ast.tag(target) == NK_INDEX {
+			base_ptr := self.check_lvalue_ptr(ast, ast.lhs(target), span.clone())
 
-			if lid != null {
-				if not self.local_mut[lid.to_int()] {
-					self.report(
-						span.clone(),
-						f"cannot assign field on immutable binding `{vname}`; declare it with `var`",
-					)
-				}
-
-				sty := self.local_types[lid.to_int()]
-				fidx := self.find_field(sty, fname)
-
-				if fidx >= 0 {
-					fty := self.hir.structs[struct_idx(sty)].field_types[fidx]
-					rhs := self.coerce_expr(raw_rhs, fty, span.clone())
-					ex := self.hir.push_extra(fidx.to_uint32() or 0)
-					_r := self.hir.push_extra(rhs)
-					return self.hir.add_node(HK_FIELD_SET, TY_VOID, lid, ex, span)
-				}
-			}
-		}
-
-		if ast.tag(target) == NK_INDEX and ast.tag(ast.lhs(target)) == NK_IDENT {
-			vname := ast.strings.get(ast.lhs(ast.lhs(target))).clone()
-			lid := self.locals.get(vname)
-
-			if lid != null {
-				if not self.local_mut[lid.to_int()] {
-					self.report(
-						span.clone(),
-						f"cannot index-assign immutable binding `{vname}`; declare it with `var`",
-					)
-				}
-
-				lty := self.local_types[lid.to_int()]
+			if base_ptr != HIR_NONE {
+				lty := self.hir.ty(base_ptr)
 
 				if is_list_ty(lty) {
 					idx_h := self.check_expr(ast, ast.rhs(target))
@@ -585,7 +561,7 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 					rhs := self.coerce_expr(raw_rhs, ety, span.clone())
 					ex := self.hir.push_extra(idx_h)
 					_r := self.hir.push_extra(rhs)
-					return self.hir.add_node(HK_LIST_SET, TY_VOID, lid, ex, span)
+					return self.hir.add_node(HK_LIST_SET, TY_VOID, base_ptr, ex, span)
 				}
 
 				if is_map_ty(lty) {
@@ -599,9 +575,17 @@ fn var Checker.check_stmt(ast Ast, node UInt32) UInt32 {
 					vh := self.coerce_expr(raw_rhs, vt, span.clone())
 					ex := self.hir.push_extra(kh)
 					_r := self.hir.push_extra(vh)
-					return self.hir.add_node(HK_MAP_SET, TY_VOID, lid, ex, span)
+					return self.hir.add_node(HK_MAP_SET, TY_VOID, base_ptr, ex, span)
 				}
 			}
+		}
+
+		tptr := self.check_lvalue_ptr(ast, target, span.clone())
+
+		if tptr != HIR_NONE {
+			tty := self.hir.ty(tptr)
+			rhs := self.coerce_expr(raw_rhs, tty, span.clone())
+			return self.hir.add_node(HK_PTR_STORE, TY_VOID, tptr, rhs, span)
 		}
 
 		return HIR_NONE
@@ -890,6 +874,52 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 			recv_ast := ast.lhs(callee)
 			mname := ast.strings.get(ast.rhs(callee)).clone()
 
+			if (
+				ast.tag(recv_ast) == NK_BINARY
+				and ast.lhs(recv_ast) == BOP_RANGE
+				and mname == "map"
+			) {
+				ex := ast.rhs(node).to_int()
+
+				if ast.extra[ex].to_int() == 1 {
+					lam := ast.extra[ex + 1]
+
+					if (
+						ast.tag(lam) == NK_LAMBDA
+						and ast.extra[
+							ast.lhs(lam).to_int()
+						] == 1
+					) {
+						rex := ast.rhs(recv_ast).to_int()
+						st_h := self.check_expr(ast, ast.extra[rex])
+						en_h := self.check_expr(ast, ast.extra[rex + 1])
+						pname := ast.strings.get(
+							ast.extra[
+								ast.lhs(
+									lam
+								).to_int() + 1
+							]
+						).clone()
+						saved := self.locals.clone()
+						item_loc := self.declare_local(pname, TY_INT, false)
+						body_h := self.check_expr(ast, ast.rhs(lam))
+						self.locals = saved
+
+						out_lty := self.intern_list_ty(self.hir.ty(body_h))
+						hex := self.hir.push_extra(st_h)
+						_e1 := self.hir.push_extra(en_h)
+						_e2 := self.hir.push_extra(body_h)
+						return self.hir.add_node(
+							HK_RANGE_MAP,
+							out_lty,
+							item_loc,
+							hex,
+							span,
+						)
+					}
+				}
+			}
+
 			if ast.tag(recv_ast) == NK_IDENT {
 				ename := ast.strings.get(ast.lhs(recv_ast)).clone()
 				eid := self.enum_index.get(ename)
@@ -983,9 +1013,20 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 				if mname == "to_int" {
 					return self.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span)
 				}
+
 				if mname == "to_uint32" {
+					if rty == TY_INT {
+						return self.hir.add_node(
+							HK_INT_TO_U32,
+							make_nullable_ty(TY_UINT32),
+							recv_val,
+							0,
+							span,
+						)
+					}
 					return self.hir.add_node(HK_CAST, TY_UINT32, recv_val, 0, span)
 				}
+
 				if mname == "to_uint8" {
 					return self.hir.add_node(HK_CAST, TY_UINT8, recv_val, 0, span)
 				}
@@ -1420,6 +1461,23 @@ fn var Checker.check_str_method(
 	if mname == "view_bytes" {
 		return self.hir.add_node(HK_STR_VIEW_BYTES, TY_BYTES, recv_val, 0, span)
 	}
+	if mname == "trim" {
+		return self.hir.add_node(HK_STR_TRIM, TY_STRING, recv_val, 0, span)
+	}
+
+	if mname == "split" and argc == 1 {
+		sep_h := self.check_expr(ast, ast.extra[ex + 1])
+		lt := self.intern_list_ty(TY_STRING)
+		return self.hir.add_node(HK_STR_SPLIT, lt, recv_val, sep_h, span)
+	}
+
+	if mname == "replace" and argc == 2 {
+		a0 := self.check_expr(ast, ast.extra[ex + 1])
+		a1 := self.check_expr(ast, ast.extra[ex + 2])
+		hex := self.hir.push_extra(a0)
+		_e := self.hir.push_extra(a1)
+		return self.hir.add_node(HK_STR_REPLACE, TY_STRING, recv_val, hex, span)
+	}
 
 	return HIR_NONE
 }
@@ -1484,48 +1542,54 @@ fn var Checker.check_list_method(
 		return self.hir.add_node(HK_LIST_JOIN, TY_STRING, recv_val, sep_h, span)
 	}
 
-	if ast.tag(recv_ast) != NK_IDENT { return HIR_NONE }
+	if (mname == "map" or mname == "filter") and argc == 1 {
+		lam := ast.extra[ex + 1]
 
-	vname := ast.strings.get(ast.lhs(recv_ast)).clone()
-	lid := self.locals.get(vname)
-	if lid == null { return HIR_NONE }
+		if ast.tag(lam) == NK_LAMBDA and ast.extra[ast.lhs(lam).to_int()] == 1 {
+			pname := ast.strings.get(ast.extra[ast.lhs(lam).to_int() + 1]).clone()
+			ety := self.list_elem(rty)
+			saved := self.locals.clone()
+			item_loc := self.declare_local(pname, ety, false)
+			body_h := self.check_expr(ast, ast.rhs(lam))
+			self.locals = saved
+
+			hex := self.hir.push_extra(recv_val)
+			_b := self.hir.push_extra(body_h)
+
+			if mname == "map" {
+				out_lty := self.intern_list_ty(self.hir.ty(body_h))
+				return self.hir.add_node(HK_LIST_MAP, out_lty, item_loc, hex, span)
+			}
+
+			return self.hir.add_node(HK_LIST_FILTER, rty, item_loc, hex, span)
+		}
+	}
+
+	ptr_h := self.check_lvalue_ptr(ast, recv_ast, span.clone())
+	if ptr_h == HIR_NONE { return HIR_NONE }
 
 	if mname == "append" and argc == 1 {
-		if not self.local_mut[lid.to_int()] {
-			self.report(
-				span.clone(),
-				f"cannot append to immutable list `{vname}`; declare it with `var`",
-			)
-		}
-
 		ety := self.list_elem(rty)
 		val_h := self.coerce_expr(
 			self.check_expr(ast, ast.extra[ex + 1]),
 			ety,
 			span.clone(),
 		)
-		return self.hir.add_node(HK_LIST_APPEND, TY_VOID, lid, val_h, span)
+		return self.hir.add_node(HK_LIST_APPEND, TY_VOID, ptr_h, val_h, span)
 	}
 
 	if mname == "append_all" and argc == 1 {
-		if not self.local_mut[lid.to_int()] {
-			self.report(
-				span.clone(),
-				f"cannot mutate immutable list `{vname}`; declare it with `var`",
-			)
-		}
-
 		other_h := self.check_expr(ast, ast.extra[ex + 1])
-		return self.hir.add_node(HK_LIST_EXTEND, TY_VOID, lid, other_h, span)
+		return self.hir.add_node(HK_LIST_EXTEND, TY_VOID, ptr_h, other_h, span)
 	}
 
 	if mname == "clear" {
-		return self.hir.add_node(HK_LIST_CLEAR, TY_VOID, lid, 0, span)
+		return self.hir.add_node(HK_LIST_CLEAR, TY_VOID, ptr_h, 0, span)
 	}
 
 	if mname == "pop" {
 		ety := self.list_elem(rty)
-		return self.hir.add_node(HK_LIST_POP, make_nullable_ty(ety), lid, 0, span)
+		return self.hir.add_node(HK_LIST_POP, make_nullable_ty(ety), ptr_h, 0, span)
 	}
 
 	return HIR_NONE
@@ -1588,20 +1652,10 @@ fn var Checker.check_map_method(
 		return self.hir.add_node(HK_MAP_CONTAINS, TY_BOOL, recv_val, kh, span)
 	}
 
-	if ast.tag(recv_ast) != NK_IDENT { return HIR_NONE }
-
-	vname := ast.strings.get(ast.lhs(recv_ast)).clone()
-	lid := self.locals.get(vname)
-	if lid == null { return HIR_NONE }
+	ptr_h := self.check_lvalue_ptr(ast, recv_ast, span.clone())
+	if ptr_h == HIR_NONE { return HIR_NONE }
 
 	if mname == "add" and argc == 2 {
-		if not self.local_mut[lid.to_int()] {
-			self.report(
-				span.clone(),
-				f"cannot mutate immutable map `{vname}`; declare it with `var`",
-			)
-		}
-
 		kh := self.coerce_expr(
 			self.check_expr(ast, ast.extra[ex + 1]),
 			kt,
@@ -1614,11 +1668,68 @@ fn var Checker.check_map_method(
 		)
 		hex := self.hir.push_extra(kh)
 		_v := self.hir.push_extra(vh)
-		return self.hir.add_node(HK_MAP_SET, TY_VOID, lid, hex, span)
+		return self.hir.add_node(HK_MAP_SET, TY_VOID, ptr_h, hex, span)
 	}
 
 	if mname == "clear" {
-		return self.hir.add_node(HK_MAP_CLEAR, TY_VOID, lid, 0, span)
+		return self.hir.add_node(HK_MAP_CLEAR, TY_VOID, ptr_h, 0, span)
+	}
+
+	return HIR_NONE
+}
+
+fn var Checker.check_lvalue_ptr(ast Ast, expr UInt32, move span Span) UInt32 {
+	t := ast.tag(expr)
+
+	if t == NK_IDENT {
+		vname := ast.strings.get(ast.lhs(expr)).clone()
+		lid := self.locals.get(vname)
+		if lid == null { return HIR_NONE }
+
+		if not self.local_mut[lid.to_int()] {
+			self.report(
+				span.clone(),
+				f"cannot mutate immutable binding `{vname}`; declare it with `var`",
+			)
+		}
+		return self.hir.add_node(
+			HK_LOCAL_ADDR,
+			self.local_types[lid.to_int()],
+			lid,
+			0,
+			span,
+		)
+	}
+
+	if t == NK_MEMBER {
+		base_ptr := self.check_lvalue_ptr(ast, ast.lhs(expr), span.clone())
+		if base_ptr == HIR_NONE { return HIR_NONE }
+
+		sty := self.hir.ty(base_ptr)
+		fname := ast.strings.get(ast.rhs(expr)).clone()
+		fidx := self.find_field(sty, fname)
+		if fidx < 0 { return HIR_NONE }
+
+		fty := self.hir.structs[struct_idx(sty)].field_types[fidx]
+		return self.hir.add_node(
+			HK_FIELD_ADDR,
+			fty,
+			base_ptr,
+			fidx.to_uint32() or 0,
+			span,
+		)
+	}
+
+	if t == NK_INDEX {
+		base_ptr := self.check_lvalue_ptr(ast, ast.lhs(expr), span.clone())
+		if base_ptr == HIR_NONE { return HIR_NONE }
+
+		lty := self.hir.ty(base_ptr)
+		if not is_list_ty(lty) { return HIR_NONE }
+
+		idx_h := self.check_expr(ast, ast.rhs(expr))
+		ety := self.list_elem(lty)
+		return self.hir.add_node(HK_LIST_ELEM_ADDR, ety, base_ptr, idx_h, span)
 	}
 
 	return HIR_NONE
@@ -1757,34 +1868,21 @@ fn var Checker.check_var_expr(
 	label String,
 	move span Span,
 ) UInt32 {
-	if ast.tag(arg_ast) != NK_IDENT {
+	ptr_h := self.check_lvalue_ptr(ast, arg_ast, span.clone())
+
+	if ptr_h == HIR_NONE {
 		self.report(span.clone(), f"`var` argument `{label}` must be a mutable binding")
 		return self.check_expr(ast, arg_ast)
 	}
 
-	vname := ast.strings.get(ast.lhs(arg_ast)).clone()
-	lid := self.locals.get(vname)
-
-	if lid == null {
-		self.report(span.clone(), f"unknown binding `{vname}`")
-		return self.hir.add_node(HK_LOCAL_ADDR, TY_ERROR, 0, 0, span)
-	}
-
-	if not self.local_mut[lid.to_int()] {
-		self.report(
-			span.clone(),
-			f"cannot pass immutable binding `{vname}` to `var` parameter `{label}`",
-		)
-	}
-
-	lty := self.local_types[lid.to_int()]
+	lty := self.hir.ty(ptr_h)
 	if lty != TY_ERROR and expected_ty != TY_ERROR and lty != expected_ty {
 		self.report(
 			span.clone(),
 			f"argument `{label}`: expected {type_display(expected_ty)}, found {type_display(lty)}",
 		)
 	}
-	return self.hir.add_node(HK_LOCAL_ADDR, lty, lid, 0, span)
+	return ptr_h
 }
 
 fn find_param_index(names List[String], start Int, target String) Int {
