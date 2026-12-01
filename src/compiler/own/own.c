@@ -40,7 +40,6 @@ void ms_own_check(MsCheckProgram *program) {
     ms_own_taken_report(program);
   }
   ms_own_uses_report(program, &classes);
-  ms_own_closers(program);
   ms_own_changes(program);
   ms_own_borrows(program, &classes);
   ms_own_look_stores(program);
@@ -53,6 +52,7 @@ void ms_own_check(MsCheckProgram *program) {
       ms_own_relays(program, &classes);
     }
   }
+  ms_own_closers(program, &classes);
   ms_own_unused(program); /* a clean program only: any other diagnostic leaves unread bindings unreported */
   ms_class_free(&classes);
 }

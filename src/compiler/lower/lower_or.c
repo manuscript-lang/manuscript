@@ -84,7 +84,9 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   /* `a or b` over two nullables read in place views whichever holds a value without moving or copying either side. */
   const bool nullable_view = want == LW_BORROW && expr->u.bin.right->kind == MS_E_NAME &&
                              ms_facts_type(fn->facts, expr->id) == ms_facts_type(fn->facts, named->id);
-  const bool moving = !nullable_view && (unwrapped || (named->kind == MS_E_CALL && ms_facts_use(fn->facts, named->id) == MS_USE_MOVE) ||
+  const bool never_rhs = ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, expr->u.bin.right->id), MS_BUILTIN_Never);
+  const bool probe_view = fn->or_view == expr && never_rhs;
+  const bool moving = !nullable_view && !probe_view && (unwrapped || (named->kind == MS_E_CALL && ms_facts_use(fn->facts, named->id) == MS_USE_MOVE) ||
                       (named->kind == MS_E_NAME && (fn->narrow_take == expr || ms_facts_use(fn->facts, named->id) == MS_USE_MOVE ||
                                                    ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE ||
                                                    (fn->facts->last != NULL && fn->facts->last[named->id] != 0))));
@@ -115,11 +117,10 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const bool owns = (fresh_left && (named->kind != MS_E_NAME || moving)) || (named->kind == MS_E_CALL && moving) ||
                     (!place && named->kind != MS_E_CALL && fresh_left);
   /* `x or panic(..)` read in place: nothing else reaches the join, so the payload stays a view of `x` */
-  const bool view_only = !owns && (fn->or_view == expr || want == LW_BORROW) && ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, expr->u.bin.right->id), MS_BUILTIN_Never) &&
+  const bool view_only = !owns && (fn->or_view == expr || want == LW_BORROW) && never_rhs &&
                          ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE;
   /* Read in place (a receiver, an operand, a borrowed argument): the result is a view of `x`'s payload or of the default,
    * which a holder owned by the enclosing scope keeps alive, so nothing is copied. */
-  const bool never_rhs = ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, expr->u.bin.right->id), MS_BUILTIN_Never);
   if (!owns && !view_only && want == LW_BORROW && !never_rhs && mir_ty_data(fn->cx->module, opt_ty)->elem == result_ty &&
       mir_needs_drop(fn->cx->module, result_ty) && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, expr->id))) {
     return lower_or_view(fn, expr, left, present, opt_ty, result_ty, some_block, null_block, join);

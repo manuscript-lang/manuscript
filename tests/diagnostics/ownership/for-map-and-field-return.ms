@@ -50,7 +50,7 @@ fn bad_return_list_field() String {
 	for b in xs {
 		return b.name
 	}
-	return "none"
+	return f"{xs.length()}"
 }
 // expect-error: MS3000 14:16 `entry` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `entry.clone()`
 // expect-error: MS3000 22:22 `entry.value` belongs to `entry`, so a new owner would get a hidden copy; write `entry.value.clone()` to copy it
