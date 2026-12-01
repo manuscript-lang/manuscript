@@ -828,10 +828,23 @@ fn var Checker.coerce_expr(node, expected UInt32, move span Span) UInt32 {
 		return node
 	}
 
-	if self.hir.tag(node) == HK_INT_LIT and is_int_type(expected) {
+	if (
+		self.hir.tag(node) == HK_INT_LIT
+		and (
+			is_int_type(expected)
+			or expected == TY_FLOAT32
+			or expected == TY_FLOAT64
+		)
+	) {
 		return self.hir.add_node(HK_INT_LIT, expected, self.hir.lhs(node), 0, span)
 	}
-	if self.hir.tag(node) == HK_IF and ety == TY_INT and is_int_type(expected) {
+	if (
+		(self.hir.tag(node) == HK_IF or self.hir.tag(node) == HK_NEG_CHECKED)
+		and (
+			(ety == TY_INT and is_int_type(expected))
+			or (ety == TY_FLOAT64 and expected == TY_FLOAT32)
+		)
+	) {
 		return self.hir.add_node(HK_CAST, expected, node, 0, span)
 	}
 
@@ -2188,6 +2201,34 @@ fn var Checker.check_fstr(raw_tok String, move span Span) UInt32 {
 							TY_STRING,
 							eh,
 							0,
+							span.clone(),
+						)
+					)
+				} else if ety == TY_BOOL {
+					t_sid := self.hir.strings.intern("true")
+					f_sid := self.hir.strings.intern("false")
+					t_node := self.hir.add_node(
+						HK_STR_LIT,
+						TY_STRING,
+						t_sid,
+						0,
+						span.clone(),
+					)
+					f_node := self.hir.add_node(
+						HK_STR_LIT,
+						TY_STRING,
+						f_sid,
+						0,
+						span.clone(),
+					)
+					iex := self.hir.push_extra(t_node)
+					_f := self.hir.push_extra(f_node)
+					parts.append(
+						self.hir.add_node(
+							HK_IF,
+							TY_STRING,
+							eh,
+							iex,
 							span.clone(),
 						)
 					)

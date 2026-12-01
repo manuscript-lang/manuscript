@@ -127,7 +127,7 @@ fn compile_to_object(path String, debug Bool, emit_kind String) Int {
 }
 
 fn load_hir_for(path String) HirModule! {
-	if path.ends_with("ms.toml") {
+	if path != "/dev/stdin" {
 		graph := load_project(path)?
 
 		if not graph.diags.is_empty() {
@@ -320,12 +320,22 @@ fn main() Int {
 	var output = ""
 	var file = ""
 	var link_libs = List[String]()
+	var run_args = List[String]()
 	var i = 1
 
 	while i < args.length() {
 		arg := args[i]
 
-		if arg == "--build-type" and i + 1 < args.length() {
+		if arg == "--" {
+			i += 1
+
+			while i < args.length() {
+				run_args.append(args[i].clone())
+				i += 1
+			}
+
+			break
+		} else if arg == "--build-type" and i + 1 < args.length() {
 			debug = args[i + 1] != "Release"
 			i += 2
 		} else if arg == "--emit" and i + 1 < args.length() {
@@ -425,8 +435,7 @@ fn main() Int {
 		code := build_file(file, bin, debug, link_libs)
 		if code != 0 { return code }
 
-		empty_args List[String] := []
-		run_res := run(bin, empty_args).wait()
+		run_res := run(bin, run_args).wait()
 		void remove(bin)
 
 		if run_res.is_error() {
