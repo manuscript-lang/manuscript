@@ -13,6 +13,7 @@ import (
 	MOP_FIELD_SET,
 	MOP_ICONST,
 	MOP_JMP,
+	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_MOD_CHK,
@@ -33,6 +34,7 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_BCONST
 		or op == MOP_SCONST
 		or op == MOP_LOCAL_LOAD
+		or op == MOP_LOCAL_ADDR
 		or op == MOP_STRUCT_INIT
 		or op == MOP_FIELD_GET
 	) {

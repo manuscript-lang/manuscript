@@ -49,6 +49,7 @@ export NK_MATCH UInt8 := 48  // a=scrutinee, b=extra_idx -> [arm_count, (pat_nod
 export NK_CALL_EXPR UInt8 := 49  // a=callee_expr, b=extra_idx -> [arg_count, arg0, ...]
 export NK_TYPE_APPLY UInt8 := 50  // a=target_expr, b=extra_idx -> [targ_count, targs...]
 export NK_RANGE UInt8 := 51  // a=start_expr, b=end_expr
+export NK_NAMED_ARG UInt8 := 52  // a=label_str_id, b=expr_node
 // Type expressions
 export NK_TYPE_REF UInt8 := 60  // a=name_id, b=extra_idx -> [flags, arg_count, args...]
 export NK_TYPE_FN UInt8 := 61  // a=extra_idx -> [param_count, params...], b=ret_type

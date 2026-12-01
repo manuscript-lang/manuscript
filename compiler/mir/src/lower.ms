@@ -17,6 +17,7 @@ import (
 	MOP_FIELD_SET,
 	MOP_ICONST,
 	MOP_JMP,
+	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_MOD_CHK,
@@ -55,6 +56,7 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_INT_LIT,
+	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_LOCAL_SET,
@@ -291,6 +293,9 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_LOCAL_GET {
 		return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, hir.lhs(node), 0, span)
 	}
+	if tag == HK_LOCAL_ADDR {
+		return self.func.emit(self.cur, MOP_LOCAL_ADDR, ty, hir.lhs(node), 0, span)
+	}
 
 	if tag == HK_NEG_CHECKED {
 		v := self.lower_expr(hir, hir.lhs(node))
@@ -474,6 +479,7 @@ fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
 		f.ret_type,
 	)
 	mf.is_extern = f.is_extern
+	mf.param_is_var = f.param_is_var.clone()
 	if f.is_extern { return mf }
 
 	entry := mf.new_block()

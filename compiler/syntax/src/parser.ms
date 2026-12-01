@@ -47,6 +47,7 @@ import (
 	NK_MAP_LIT,
 	NK_MATCH,
 	NK_MEMBER,
+	NK_NAMED_ARG,
 	NK_NULL_LIT,
 	NK_RETURN,
 	NK_STR_LIT,
@@ -588,8 +589,17 @@ fn var Parser.parse_import_clause(
 	}
 }
 
-fn var Parser.parse_param_group(var pnames, ptypes, ptype_nodes List[UInt32]) Void {
+fn var Parser.parse_param_group(
+	var pnames,
+	ptypes,
+	ptype_nodes,
+	pvar_flags,
+	pdefaults List[UInt32],
+) Void {
+	var is_var = false
+
 	if self.peek() == TK_VAR or is_mode_word(self.peek_word()) {
+		is_var = self.peek() == TK_VAR
 		self.pos += 1
 	}
 
@@ -621,27 +631,34 @@ fn var Parser.parse_param_group(var pnames, ptypes, ptype_nodes List[UInt32]) Vo
 		""
 	}
 	ty_id := self.ast.strings.intern(ty_name)
+	var def_node = AST_NONE
 
 	if self.peek() == TK_EQ {
 		self.pos += 1
-
-		_def := self.parse_expr(1)
+		def_node = self.parse_expr(1)
 	}
+
+	var_flag UInt32 := if is_var { 1 } else { 0 }
 
 	for n in names {
 		pnames.append(n)
 		ptypes.append(ty_id)
 		ptype_nodes.append(ty_node)
+		pvar_flags.append(var_flag)
+		pdefaults.append(def_node)
 	}
 }
 
 fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	start := self.cur_span().start
 	_fn_tok := self.advance()
+	var recv_var = false
+
 	if (
 		(self.peek() == TK_VAR or is_mode_word(self.peek_word()))
 		and is_contextual_name(self.peek_at(1))
 	) {
+		recv_var = self.peek() == TK_VAR
 		self.pos += 1
 	}
 
@@ -673,10 +690,12 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	var pnames = List[UInt32]()
 	var ptypes = List[UInt32]()
 	var ptype_nodes = List[UInt32]()
+	var pvar_flags = List[UInt32]()
+	var pdefaults = List[UInt32]()
 	self.skip_newlines()
 
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
-		self.parse_param_group(pnames, ptypes, ptype_nodes)
+		self.parse_param_group(pnames, ptypes, ptype_nodes, pvar_flags, pdefaults)
 		self.skip_newlines()
 
 		if self.peek() == TK_COMMA {
@@ -713,7 +732,11 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		}
 	}
 
-	flags_int := (if exported { 1 } else { 0 }) + (if is_extern { 2 } else { 0 })
+	flags_int := (
+		(if exported { 1 } else { 0 })
+		+ (if is_extern { 2 } else { 0 })
+		+ (if recv_var { 4 } else { 0 })
+	)
 	flags := flags_int.to_uint32() or 0
 	extra_idx := self.ast.push_extra(ret_id)
 	_f := self.ast.push_extra(flags)
@@ -729,6 +752,12 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	_rn := self.ast.push_extra(ret_node)
 	for ptn in ptype_nodes {
 		_pt := self.ast.push_extra(ptn)
+	}
+	for pv in pvar_flags {
+		_pv := self.ast.push_extra(pv)
+	}
+	for pd in pdefaults {
+		_pd := self.ast.push_extra(pd)
 	}
 	return self.ast.add_node(
 		NK_FN_DECL,
@@ -852,6 +881,8 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 			var pn = List[UInt32]()
 			var pt = List[UInt32]()
 			var ptn = List[UInt32]()
+			var pv = List[UInt32]()
+			var pd = List[UInt32]()
 
 			if self.peek() == TK_LPAREN {
 				self.pos += 1
@@ -859,7 +890,7 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 
 				while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
 					pbefore := self.pos
-					self.parse_param_group(pn, pt, ptn)
+					self.parse_param_group(pn, pt, ptn, pv, pd)
 					self.skip_newlines()
 
 					if self.peek() == TK_COMMA {
@@ -979,9 +1010,11 @@ fn var Parser.parse_test_decl() UInt32 {
 		var pn = List[UInt32]()
 		var pt = List[UInt32]()
 		var ptn = List[UInt32]()
+		var pv = List[UInt32]()
+		var pd = List[UInt32]()
 
 		while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
-			self.parse_param_group(pn, pt, ptn)
+			self.parse_param_group(pn, pt, ptn, pv, pd)
 			self.skip_newlines()
 
 			if self.peek() == TK_COMMA {
@@ -1580,9 +1613,23 @@ fn var Parser.parse_call_postfix(callee UInt32) UInt32 {
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
 		// Optional named argument label `label: expr`
 		if is_contextual_name(self.peek()) and self.peek_at(1) == TK_COLON {
-			self.pos += 2
+			lbl_start := self.cur_span().start
+			lbl_id := self.intern_advance()
+			self.pos += 1  // `:`
+
+			val_expr := self.parse_expr(1)
+			args.append(
+				self.ast.add_node(
+					NK_NAMED_ARG,
+					lbl_id,
+					val_expr,
+					Span(self.file, lbl_start, self.cur_span().end),
+				)
+			)
+		} else {
+			args.append(self.parse_expr(1))
 		}
-		args.append(self.parse_expr(1))
+
 		self.skip_newlines()
 
 		if self.peek() == TK_COMMA {
@@ -1911,10 +1958,12 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	var pnames = List[UInt32]()
 	var ptypes = List[UInt32]()
 	var ptn = List[UInt32]()
+	var pv = List[UInt32]()
+	var pd = List[UInt32]()
 	self.skip_newlines()
 
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
-		self.parse_param_group(pnames, ptypes, ptn)
+		self.parse_param_group(pnames, ptypes, ptn, pv, pd)
 		self.skip_newlines()
 
 		if self.peek() == TK_COMMA {

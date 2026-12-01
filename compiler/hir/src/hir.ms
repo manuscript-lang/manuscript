@@ -42,12 +42,14 @@ export HK_PRINT UInt8 := 41  // a=arg_expr, b=0
 export HK_STRUCT_INIT UInt8 := 42  // a=struct_idx, b=extra_idx -> [argc, arg0, ...]
 export HK_FIELD_GET UInt8 := 43  // a=target_expr, b=field_idx
 export HK_FIELD_SET UInt8 := 44  // a=local_id, b=extra_idx -> [field_idx, rhs_expr]
+export HK_LOCAL_ADDR UInt8 := 45  // a=local_id, b=0 (ptr to local for var param)
 
 export type HirStruct {
 	id UInt32
 	name String
 	field_names List[String]
 	field_types List[UInt32]
+	field_defaults List[UInt32] = []
 }
 
 export type FnSummary {
@@ -74,6 +76,8 @@ export type HirFunc {
 	local_mut List[Bool]
 	body UInt32
 	span Span
+	param_is_var List[Bool] = []
+	param_defaults List[UInt32] = []
 }
 
 export type HirModule {

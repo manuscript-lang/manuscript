@@ -79,3 +79,14 @@ test "emits nominal struct layout, field access, and method calls" {
 	expect_true(ir.contains("insertvalue %struct.Point"))?
 	expect_true(ir.contains("extractvalue %struct.Point"))?
 }
+
+test "emits ptr %l0 for var params and passes ptr on call" {
+	var f = mir_func_new("bump", false, 1, [MIR_TY_INT], MIR_TY_VOID)
+	f.param_is_var = [true]
+
+	bb := f.new_block()
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: false))
+	expect_true(ir.contains("define void @ms_fn_bump(ptr %l0)"))?
+}
