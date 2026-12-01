@@ -515,7 +515,7 @@ MirTy mir_ty_opt(MirModule *module, MirTy elem);
 MirTy mir_ty_type(MirModule *module, uint32_t id);
 MirTy mir_ty_alt(MirModule *module, uint32_t id);
 MirTy mir_ty_iface(MirModule *module, uint32_t id);
-MirTy mir_ty_obj(MirModule *module, MsName name, const MirTy *args, uint32_t nargs);
+MirTy mir_ty_obj(MirModule *module, MirObjClass obj_class, MsName name, const MirTy *args, uint32_t nargs);
 MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy ret, uint64_t owned, bool ret_borrowed);
 
 static inline const MirTyData *mir_ty_data(const MirModule *module, MirTy type) {

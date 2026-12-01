@@ -134,24 +134,9 @@ MirTy mir_ty_iface(MirModule *module, uint32_t id) {
   return mir_ty_intern(module, &data);
 }
 
-/* The runtime's declaration of the objects that are not one shared word: the only place their names appear. */
-static MirObjClass obj_class_of(const MirModule *module, MsName name) {
-  static const struct {
-    const char *name;
-    MirObjClass class_of;
-  } declared[] = {{"Map", MIR_OBJ_COLLECTION}, {"Set", MIR_OBJ_COLLECTION}, {"BigInt", MIR_OBJ_VALUE}};
-  for (size_t index = 0; index < MS_COUNT_OF(declared); index++) {
-    if (mir_name_is(module, name, declared[index].name)) {
-      return declared[index].class_of;
-    }
-  }
-  return MIR_OBJ_HANDLE;
-}
-
-MirTy mir_ty_obj(MirModule *module, MsName name, const MirTy *args, uint32_t nargs) {
+MirTy mir_ty_obj(MirModule *module, MirObjClass obj_class, MsName name, const MirTy *args, uint32_t nargs) {
   const MirTyData data = {
-      .kind = MK_OBJ, .obj_class = (uint8_t)obj_class_of(module, name), .name = name, .args = args,
-      .nargs = nargs};
+      .kind = MK_OBJ, .obj_class = (uint8_t)obj_class, .name = name, .args = args, .nargs = nargs};
   return mir_ty_intern(module, &data);
 }
 
