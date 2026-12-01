@@ -104,7 +104,8 @@
         "editor.tabSize": 4,
         "editor.insertSpaces": true,
         "editor.inlayHints.enabled": "off",
-        "editor.defaultFormatter": "manuscript-lang.manuscript"
+        "editor.defaultFormatter": "manuscript-lang.manuscript",
+        "editor.foldingImportsByDefault": true
       }
     }
   },
