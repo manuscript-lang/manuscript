@@ -263,7 +263,7 @@ fn var CircuitBreaker.call[T, E](operation fn() T!E) T!CircuitError[E] {
 export fn map_concurrent[T, U](
 	items List[T],
 	limit Int,
-	work fn(T) U,
+	move work fn(T) U,
 	site String = caller_frame()
 ) List[U]! {
 	if limit < 1 {

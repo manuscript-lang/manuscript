@@ -744,7 +744,7 @@ export fn restrict(
 // ms: effect std.net.listen
 export fn serve(
 	address String,
-	handler fn(var HttpExchange) Void!,
+	move handler fn(var HttpExchange) Void!,
 	options HttpServerOptions = HttpServerOptions()
 ) HttpServer! {
 	serving := msstd_http_serving_new(address, options, native_handler(handler))?

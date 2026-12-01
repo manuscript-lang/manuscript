@@ -434,7 +434,7 @@ fn method_of(move text String) HttpMethod {
 // otherwise. The runtime reads only that flag, so the handler's result (and the `Error`
 // it may hold) is released here, by this function's own scope.
 export fn native_handler(
-	handler fn(var HttpExchange) Void!
+	move handler fn(var HttpExchange) Void!
 ) fn(move NativeExchange) Int {
 	return fn(move native NativeExchange) {
 		result := handler(ServerExchange(native: native))
@@ -701,7 +701,9 @@ export fn redirect(location String, status Int = 303) HttpResponse! {
 
 // Adapts a handler that maps a whole request to a whole response into an exchange
 // handler for `serve`. The request body is read in full first.
-export fn buffered(handler fn(HttpRequest) HttpResponse) fn(var HttpExchange) Void! {
+export fn buffered(
+	move handler fn(HttpRequest) HttpResponse
+) fn(var HttpExchange) Void! {
 	return fn(var exchange HttpExchange) => serve_buffered(handler, exchange)
 }
 

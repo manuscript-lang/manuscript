@@ -154,20 +154,20 @@ bool ms_own_call_takes(const MsCheckProgram *program, const MsCall *call, uint32
 
 /* ---- report ---- */
 
-/* A function is not an owned value, so a parameter of function type has no argument mode to write. */
+/* `&fn` does not exist, so a parameter of function type takes no `hold` (it may take `move`). */
 static void report_function_modes(MsCheckProgram *program, uint32_t module, MsParams params) {
   for (uint32_t index = 0; index < params.len; index++) {
     const MsParam *param = params.ptr[index];
     const MsTy ty = ms_facts_type(&program->modules.ptr[module].facts, param->id);
-    if ((!param->moving && !param->holding) || ty == MS_TY_NONE || ms_ty_kind(&program->types, ty) != MS_TY_FUNCTION) {
+    if (!param->holding || ty == MS_TY_NONE || ms_ty_kind(&program->types, ty) != MS_TY_FUNCTION) {
       continue;
     }
     MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "a function is not an owned value, so `");
+    ms_strbuild_append_text(&text, "`&fn` does not exist, so `");
     ms_strbuild_append(&text, ms_names_span(program->names, param->name));
-    ms_strbuild_append_text(&text, "` takes no `move` or `hold`; write the parameter as `");
+    ms_strbuild_append_text(&text, "` takes no `hold`; write `");
     ms_strbuild_append(&text, ms_names_span(program->names, param->name));
-    ms_strbuild_append_text(&text, " fn(...) Type`");
+    ms_strbuild_append_text(&text, " fn(...) Type` (or `move` if the body keeps it)");
     ms_check_report(program, module, param->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
   }
 }
