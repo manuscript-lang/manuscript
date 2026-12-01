@@ -114,6 +114,8 @@ void ms_serve_date_line(MsStrBuild *out);
  * ran out of time or was stopped. */
 int ms_serve_call_handler(MsServeShared *shared, MsExchange *exchange);
 void ms_serve_conn_close(MsServeConn *conn);
+void ms_serve_conn_shutdown_write(MsServeConn *conn);
+void ms_serve_conn_drain_peer(MsServeConn *conn);
 /* Takes one request slot of the serving's admission limit; false when none is free. Return it by decrementing
  * `admitted`. */
 bool ms_serve_admit(MsServeShared *shared);

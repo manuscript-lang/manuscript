@@ -575,6 +575,9 @@ bool ms_exchange_finish(MsExchange *exchange, int failure) {
   if (!failed && exchange->phase == MS_EXCHANGE_HEAD_OUT && !exchange->chunked &&
       ms_h1_body_is_done(&exchange->body)) {
     const bool open = !exchange->close_conn && !conn->worker->closing;
+    if (!open) {
+      ms_serve_conn_shutdown_write(conn);
+    }
     exchange->conn = NULL;
     return open;
   }
@@ -603,15 +606,25 @@ bool ms_exchange_finish(MsExchange *exchange, int failure) {
     ms_strbuild_append_text(&out, "\r\n");
   }
   MsString err = ms_string_empty();
+  bool written = true;
   if (!failed && exchange->phase == MS_EXCHANGE_STAGED) {
-    close = write_head(exchange, exchange->staged, ms_span_of(NULL, 0), 0, &err) != MS_STATUS_OK || close;
+    written = write_head(exchange, exchange->staged, ms_span_of(NULL, 0), 0, &err) == MS_STATUS_OK;
   } else if (!failed && exchange->chunked) {
     ms_strbuild_append_text(&out, MS_H1_LAST_CHUNK);
   }
-  close = close || !drain_request_body(exchange);
-  const bool written = ms_serve_send(conn, ms_strbuild_span(&out), MS_NO_DEADLINE, &err) == MS_STATUS_OK;
+  const bool drained = drain_request_body(exchange);
+  close = close || !drained;
+  written = written && ms_serve_send(conn, ms_strbuild_span(&out), MS_NO_DEADLINE, &err) == MS_STATUS_OK;
   ms_string_release(&err);
   ms_strbuild_free(&out);
+  close = close || conn->worker->closing;
+  if (written && close) {
+    if (!drained) {
+      ms_serve_conn_drain_peer(conn);
+    } else {
+      ms_serve_conn_shutdown_write(conn);
+    }
+  }
   exchange->conn = NULL;
   return written && !close;
 }

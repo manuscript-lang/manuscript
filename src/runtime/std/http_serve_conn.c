@@ -141,13 +141,22 @@ void ms_serve_conn_close(MsServeConn *conn) {
   }
 }
 
+void ms_serve_conn_shutdown_write(MsServeConn *conn) {
+  if (conn->io.shutdown_write != NULL && !conn->cancelled) {
+    conn->io.shutdown_write(conn->io.context);
+  }
+}
+
 /* Reads and drops what the peer is still sending, for at most a short while, so closing does not reset a
  * connection whose answer is in flight. */
-static void drain_peer(MsServeConn *conn) {
-  if (conn->io.shutdown_write == NULL || conn->eof) {
+void ms_serve_conn_drain_peer(MsServeConn *conn) {
+  if (conn->io.shutdown_write == NULL || conn->cancelled) {
     return;
   }
   conn->io.shutdown_write(conn->io.context);
+  if (conn->eof) {
+    return;
+  }
   const int64_t deadline = ms_sched_deadline_after(DRAIN_WINDOW_NS);
   size_t total = 0;
   while (total < DRAIN_BYTES) {
@@ -172,8 +181,12 @@ static void refuse(MsServeConn *conn, uint16_t status, const char *message, bool
   const uint8_t sent = ms_serve_send(conn, ms_strbuild_span(&out), MS_NO_DEADLINE, &err);
   ms_string_release(&err);
   ms_strbuild_free(&out);
-  if (sent == MS_STATUS_OK && drain) {
-    drain_peer(conn);
+  if (sent == MS_STATUS_OK) {
+    if (drain) {
+      ms_serve_conn_drain_peer(conn);
+    } else {
+      ms_serve_conn_shutdown_write(conn);
+    }
   }
 }
 
