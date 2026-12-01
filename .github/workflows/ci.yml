@@ -3,11 +3,15 @@ name: CI
 # Build ms with CMake, run the unit tests, lint, and replay the conformance corpus with the ms just built; build the
 # book and check the repository rules. Require `Platform checks`.
 #   pull request   the two Linux legs (amd64, arm64), the book and the repository checks, and the time budget.
-#   main           every 30 minutes: all six platforms; this keeps the macOS and Windows caches within a few commits of
-#                  main and publishes the book to Pages.
+#   main           all six platforms, back to back: a push starts a run, and while one is running only the newest
+#                  push waits, so the macOS and Windows caches stay within a few commits of main and the book is
+#                  published to Pages. (GitHub drops most scheduled runs under load: the 30-minute cron fired
+#                  once in 19 hours, so it is only a backstop.)
 #   manual         `platforms` chooses `all` (six platforms) or `linux` (the two Linux legs) on any branch.
 on:
   pull_request:
+  push:
+    branches: [main]
   schedule:
     - cron: '*/30 * * * *'
   workflow_dispatch:
@@ -22,9 +26,9 @@ permissions:
   contents: read
 
 concurrency:
-  # Scheduled runs share one group: a run still going finishes, and only the newest waiting one is kept, so slow
-  # runners cannot build a backlog at the 30-minute cadence.
-  group: ci-${{ github.event.pull_request.number || (github.event_name == 'schedule' && 'schedule') || github.run_id }}
+  # Runs on main (push or schedule) share one group: a run still going finishes, and only the newest waiting one is
+  # kept, so slow runners cannot build a backlog.
+  group: ci-${{ github.event.pull_request.number || ((github.event_name == 'schedule' || github.event_name == 'push') && 'main') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -51,6 +55,8 @@ jobs:
       - uses: ./.github/actions/toolchain
       - run: cmake --preset ci
       - run: cmake --build --preset ci
+      # What the compiler cache saved: the log shows whether a platform really hit it.
+      - run: ccache --show-stats
       # The pinned shared LLVM library: ms compiles programs through it in this process. The step exports MS_LLVM to the steps after it.
       - run: cmake --build --preset ci --target llvm-lib
       - run: ctest --preset ci
