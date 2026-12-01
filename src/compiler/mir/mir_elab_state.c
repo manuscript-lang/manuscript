@@ -318,6 +318,10 @@ static void apply_scope_end(ElCx *cx, ElState *state, const MirInst *inst) {
   if (scope >= cx->nscopes) {
     return;
   }
+  if (!state->tainted && state->tip != NULL && state->tip->uniform && state->tip->scope == (int64_t)scope) {
+    *state = (ElState){.next = state->next};
+    return;
+  }
   for (size_t index = cx->owners[scope].len; index-- > 0;) { /* the newest owner first: the list of the state is a stack */
     el_remove(cx, state, cx->owners[scope].ptr[index]);
   }
@@ -470,7 +474,8 @@ static bool walk_block(ElCx *cx, uint32_t block, ElState *state) {
   for (size_t index = data->insts.len; index-- > 0 && last_end == data->insts.len;) {
     last_end = data->insts.ptr[index].op == MOP_ScopeEnd ? index : last_end;
   }
-  const bool leaves = data->term.kind == MT_RET && data->term.value == MIR_NONE;
+  const bool leaves = data->term.kind == MT_RET &&
+                      (data->term.value == MIR_NONE || !mir_needs_drop(cx->m, mir_value_ty(cx->f, data->term.value)));
   for (size_t index = 0; index < data->insts.len; index++) {
     if (leaves && index == last_end) {
       continue;
