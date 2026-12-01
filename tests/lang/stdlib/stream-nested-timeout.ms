@@ -83,7 +83,7 @@ test "a bound does not leak into a later unbounded wait" {
 	var gate = queue.writer()
 	var input = queue.reader()
 	_early := input.next(timeout: milliseconds(10))
-	sleep(milliseconds(50))
+	sleep(milliseconds(50)).wait()?
 	gate.write(5)?
 
 	value := input.next()?
