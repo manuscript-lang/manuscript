@@ -8,6 +8,17 @@ export MIR_TY_VOID UInt32 := 1
 export MIR_TY_BOOL UInt32 := 2
 export MIR_TY_INT UInt32 := 3
 export MIR_TY_STRING UInt32 := 4
+export MIR_TY_INT8 UInt32 := 5
+export MIR_TY_INT16 UInt32 := 6
+export MIR_TY_INT32 UInt32 := 7
+export MIR_TY_UINT8 UInt32 := 8
+export MIR_TY_UINT16 UInt32 := 9
+export MIR_TY_UINT32 UInt32 := 10
+export MIR_TY_UINT64 UInt32 := 11
+export MIR_TY_FLOAT32 UInt32 := 12
+export MIR_TY_FLOAT64 UInt32 := 13
+export MIR_TY_STRUCT_BASE UInt32 := 100
+export MIR_TY_NULLABLE_BASE UInt32 := 20000
 // Value instructions
 export MOP_ICONST UInt8 := 1  // a=ints_idx, b=0
 export MOP_BCONST UInt8 := 2  // a=0|1, b=0
@@ -36,6 +47,11 @@ export MOP_STRUCT_INIT UInt8 := 24  // a=struct_idx, b=extra_idx -> [fc, v0, ...
 export MOP_FIELD_GET UInt8 := 25  // a=struct_val_id, b=field_idx
 export MOP_FIELD_SET UInt8 := 26  // a=local_id, b=extra_idx -> [field_idx, val_id]
 export MOP_LOCAL_ADDR UInt8 := 27  // a=local_id, b=0 (ptr to local)
+export MOP_CAST UInt8 := 28  // a=val_id, b=0 (ty=target scalar)
+export MOP_NULL UInt8 := 29  // a=0, b=0 (ty=T?)
+export MOP_NULLABLE_WRAP UInt8 := 30  // a=inner_val, b=0 (ty=T?)
+export MOP_IS_NOT_NULL UInt8 := 31  // a=nullable_val, b=0 (ty=MIR_TY_BOOL)
+export MOP_NULLABLE_UNWRAP UInt8 := 32  // a=nullable_val, b=0 (ty=T)
 // Terminators
 export MOP_JMP UInt8 := 40  // a=target_blk, b=0
 export MOP_BRIF UInt8 := 41  // a=cond_val, b=extra_idx -> [then_blk, else_blk]

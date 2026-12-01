@@ -31,6 +31,7 @@ import (
 	NK_RETURN,
 	NK_TEST_DECL,
 	NK_TRY,
+	NK_TYPED_BIND,
 	NK_TYPE_APPLY,
 	NK_TYPE_DECL,
 	NK_UNARY,
@@ -125,6 +126,15 @@ fn var BodyChecker.check_stmt(id UInt32) Void {
 		name_id := self.ast.lhs(id)
 		if name_id != 0 {
 			self.define(self.ast.strings.get(name_id).clone(), true)
+		}
+	} else if tag == NK_TYPED_BIND {
+		ex := self.ast.rhs(id).to_int()
+		is_mut := self.ast.extra[ex] != 0
+		self.check_expr(self.ast.extra[ex + 2])
+
+		name_id := self.ast.lhs(id)
+		if name_id != 0 {
+			self.define(self.ast.strings.get(name_id).clone(), is_mut)
 		}
 	} else if tag == NK_ASSIGN {
 		name := self.ast.strings.get(self.ast.lhs(id)).clone()

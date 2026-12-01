@@ -6,6 +6,7 @@ import (
 	MOP_BCONST,
 	MOP_BRIF,
 	MOP_CALL,
+	MOP_CAST,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
 	MOP_CMP_GT,
@@ -16,6 +17,7 @@ import (
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_ICONST,
+	MOP_IS_NOT_NULL,
 	MOP_JMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -24,6 +26,9 @@ import (
 	MOP_MUL_CHK,
 	MOP_NEG_CHK,
 	MOP_NOT,
+	MOP_NULL,
+	MOP_NULLABLE_UNWRAP,
+	MOP_NULLABLE_WRAP,
 	MOP_OR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
@@ -42,6 +47,7 @@ import (
 	HK_BOOL_LIT,
 	HK_BREAK,
 	HK_CALL,
+	HK_CAST,
 	HK_CMP_EQ,
 	HK_CMP_GE,
 	HK_CMP_GT,
@@ -56,6 +62,7 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_INT_LIT,
+	HK_IS_NOT_NULL,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -64,6 +71,10 @@ import (
 	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
 	HK_NOT,
+	HK_NULL,
+	HK_NULLABLE_OR,
+	HK_NULLABLE_UNWRAP,
+	HK_NULLABLE_WRAP,
 	HK_PRINT,
 	HK_RETURN,
 	HK_STRUCT_INIT,
@@ -305,6 +316,77 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_NOT {
 		v := self.lower_expr(hir, hir.lhs(node))
 		return self.func.emit(self.cur, MOP_NOT, ty, v, 0, span)
+	}
+
+	if tag == HK_CAST {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_CAST, ty, v, 0, span)
+	}
+
+	if tag == HK_NULL {
+		return self.func.emit(self.cur, MOP_NULL, ty, 0, 0, span)
+	}
+
+	if tag == HK_NULLABLE_WRAP {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_NULLABLE_WRAP, ty, v, 0, span)
+	}
+
+	if tag == HK_IS_NOT_NULL {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_IS_NOT_NULL, ty, v, 0, span)
+	}
+
+	if tag == HK_NULLABLE_UNWRAP {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_NULLABLE_UNWRAP, ty, v, 0, span)
+	}
+
+	if tag == HK_NULLABLE_OR {
+		opt_v := self.lower_expr(hir, hir.lhs(node))
+		is_s := self.func.emit(
+			self.cur,
+			MOP_IS_NOT_NULL,
+			TY_BOOL,
+			opt_v,
+			0,
+			span.clone(),
+		)
+		res_loc := self.func.add_local(ty)
+		some_blk := self.func.new_block()
+		none_blk := self.func.new_block()
+		merge_blk := self.func.new_block()
+		bex := self.func.push_extra(some_blk)
+		_b2 := self.func.push_extra(none_blk)
+		self.func.terminate(self.cur, MOP_BRIF, is_s, bex, span.clone())
+		self.cur = some_blk
+
+		unw := self.func.emit(self.cur, MOP_NULLABLE_UNWRAP, ty, opt_v, 0, span.clone())
+		_s0 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			res_loc,
+			unw,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, merge_blk, 0, span.clone())
+		self.cur = none_blk
+
+		fb := self.lower_expr(hir, hir.rhs(node))
+		_s1 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			res_loc,
+			fb,
+			span.clone(),
+		)
+		if not self.func.is_terminated(self.cur) {
+			self.func.terminate(self.cur, MOP_JMP, merge_blk, 0, span.clone())
+		}
+		self.cur = merge_blk
+		return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, res_loc, 0, span)
 	}
 
 	if tag == HK_STR_LIT {

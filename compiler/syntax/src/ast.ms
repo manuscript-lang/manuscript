@@ -26,6 +26,7 @@ export NK_BREAK UInt8 := 18  // a=0, b=0
 export NK_CONTINUE UInt8 := 19  // a=0, b=0
 export NK_VOID_STMT UInt8 := 20  // a=expr, b=0
 export NK_ASSIGN_TARGET UInt8 := 21  // a=target_expr, b=rhs_expr (field/index assign)
+export NK_TYPED_BIND UInt8 := 22  // a=name_id, b=extra_idx -> [is_var, ty_node, init_expr]
 // Expressions
 export NK_INT_LIT UInt8 := 30  // a=ints_idx, b=0
 export NK_BOOL_LIT UInt8 := 31  // a=0|1, b=0

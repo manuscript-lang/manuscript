@@ -181,3 +181,27 @@ test "checks var receivers, var params, named args, and defaults" {
 	bad_hir := check_ast(parse(0, bad))
 	expect_true(bad_hir.diags.length() > 0)?
 }
+
+test "checks multi-width scalars, casts, nullable, or, and flow narrowing" {
+	src := """
+		type Box {
+			v UInt32
+			tag UInt8 = 3
+		}
+		fn unwrap_or_zero(x Int?) Int {
+			if x == null { return 0 }
+			return x + 1
+		}
+		fn main() Int {
+			var n UInt32 = 10
+			n = n + 2
+			b := Box(v: n)
+			var opt Int? = null
+			a := opt or 5
+			if opt != null { return opt }
+			return b.v.to_int() + b.tag.to_int() + a + unwrap_or_zero(opt)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
