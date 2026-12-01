@@ -72,3 +72,40 @@ test "parses full Manuscript declarations and expressions" {
 	expect_true(ast.tag(ast.decls[3]) == NK_INTERFACE_DECL)?
 	expect_true(ast.tag(ast.decls[4]) == NK_FN_DECL)?
 }
+
+test "parses decimals, compound bounds, destructuring, and extern structs" {
+	src := """
+		extern type Opaque {
+			id Int
+			...
+		}
+
+		fn var hold Box[T Hashable & Clonable].update(var hold cursor Int) Void {
+			var (
+				price = 12.50d
+				pos = +1
+			)
+			var [a, b] = [1, 2]
+			[c, d] := [3, 4]
+			{x, y} := Pair(x: 1, y: 2)
+			for [k, v] in entries {
+				void k
+			}
+			_f := ([p, q]) => void p
+			_g := fn(v) Void { return }
+			_h := mapped[Key(0, "lookup")]
+			_m := map_from_entries[Int, Int]
+			void price
+			void pos
+			void a
+			void b
+			void c
+			void d
+			void x
+			void y
+		}
+	"""
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+	expect_equal(ast.decls.length(), 2)?
+}
