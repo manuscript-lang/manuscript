@@ -2172,39 +2172,59 @@ fn var Parser.parse_single_pattern() UInt32 {
 
 	if k == TK_MINUS {
 		self.pos += 1
-		return self.parse_single_pattern()
+
+		inner := self.parse_single_pattern()
+		return self.ast.add_node(NK_UNARY, UOP_NEG, inner, span)
 	}
 
-	if (
-		k == TK_INT
-		or k == TK_FLOAT
-		or k == TK_STRING
-		or k == TK_TRUE
-		or k == TK_FALSE
-		or k == TK_NULL
-	) {
-		_t := self.advance()
-		return self.ast.add_node(NK_INT_LIT, 0, 0, span)
+	if k == TK_INT {
+		txt := self.tok_text(self.pos).replace("_", "")
+		self.pos += 1
+
+		val := parse_int_literal(txt)
+		idx := self.ast.add_int(val)
+		return self.ast.add_node(NK_INT_LIT, idx, 0, span)
+	}
+
+	if k == TK_TRUE or k == TK_FALSE {
+		self.pos += 1
+		return self.ast.add_node(NK_BOOL_LIT, if k == TK_TRUE { 1 } else { 0 }, 0, span)
+	}
+
+	if k == TK_NULL {
+		self.pos += 1
+		return self.ast.add_node(NK_NULL_LIT, 0, 0, span)
+	}
+
+	if k == TK_FLOAT or k == TK_STRING {
+		sid := self.intern_string_advance()
+		return self.ast.add_node(NK_STR_LIT, sid, 0, span)
 	}
 
 	if is_contextual_name(k) {
-		id := self.intern_advance()
+		first_id := self.intern_advance()
+		var node = self.ast.add_node(NK_IDENT, first_id, 0, span.clone())
 
 		while self.peek() == TK_DOT {
 			self.pos += 1
-			if is_contextual_name(self.peek()) { self.pos += 1 }
+
+			if is_contextual_name(self.peek()) {
+				mem_id := self.intern_advance()
+				node = self.ast.add_node(NK_MEMBER, node, mem_id, span.clone())
+			}
 		}
 
 		if self.peek() == TK_LPAREN {
 			self.pos += 1
 			self.skip_newlines()
 
+			var sub_pats = List[UInt32]()
+
 			while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
 				if is_contextual_name(self.peek()) and self.peek_at(1) == TK_COLON {
 					self.pos += 2
 				}
-
-				_sub := self.parse_pattern()
+				sub_pats.append(self.parse_pattern())
 				self.skip_newlines()
 
 				if self.peek() == TK_COMMA {
@@ -2216,9 +2236,14 @@ fn var Parser.parse_single_pattern() UInt32 {
 			}
 
 			_rp := self.expect(TK_RPAREN, "`)`")
+			ex := self.ast.push_extra(sub_pats.length().to_uint32() or 0)
+			for sp in sub_pats {
+				_p := self.ast.push_extra(sp)
+			}
+			return self.ast.add_node(NK_CALL_EXPR, node, ex, span)
 		}
 
-		return self.ast.add_node(NK_IDENT, id, 0, span)
+		return node
 	}
 
 	self.error("expected pattern")

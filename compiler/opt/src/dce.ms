@@ -10,6 +10,9 @@ import (
 	MOP_CAST,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
+	MOP_ENUM_FIELD,
+	MOP_ENUM_INIT,
+	MOP_ENUM_TAG,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_ICONST,
@@ -27,6 +30,11 @@ import (
 	MOP_OR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
+	MOP_RES_ERR,
+	MOP_RES_IS_OK,
+	MOP_RES_OK,
+	MOP_RES_UNWRAP_ERR,
+	MOP_RES_UNWRAP_OK,
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
@@ -43,7 +51,8 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_STRUCT_INIT
 		or op == MOP_FIELD_GET
 		or op == MOP_CAST
-		or (op >= MOP_NULL and op <= MOP_NULLABLE_UNWRAP)
+		or (op >= MOP_NULL and op <= MOP_RES_UNWRAP_OK)
+		or op == MOP_RES_UNWRAP_ERR
 	) {
 		return true
 	}
@@ -91,6 +100,15 @@ fn mark_operands(
 		return
 	}
 
+	if op == MOP_ENUM_INIT {
+		ex := rb.to_int()
+		argc := f.extra[ex + 1].to_int()
+		for k in 0..argc {
+			mark_live(f.extra[ex + 2 + k], live, work)
+		}
+		return
+	}
+
 	if (
 		op == MOP_NEG_CHK
 		or op == MOP_NOT
@@ -103,6 +121,13 @@ fn mark_operands(
 		or op == MOP_NULLABLE_WRAP
 		or op == MOP_IS_NOT_NULL
 		or op == MOP_NULLABLE_UNWRAP
+		or op == MOP_ENUM_TAG
+		or op == MOP_ENUM_FIELD
+		or op == MOP_RES_OK
+		or op == MOP_RES_ERR
+		or op == MOP_RES_IS_OK
+		or op == MOP_RES_UNWRAP_OK
+		or op == MOP_RES_UNWRAP_ERR
 	) {
 		mark_live(la, live, work)
 		return

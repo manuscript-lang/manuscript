@@ -18,7 +18,9 @@ export MIR_TY_UINT64 UInt32 := 11
 export MIR_TY_FLOAT32 UInt32 := 12
 export MIR_TY_FLOAT64 UInt32 := 13
 export MIR_TY_STRUCT_BASE UInt32 := 100
+export MIR_TY_ENUM_BASE UInt32 := 10000
 export MIR_TY_NULLABLE_BASE UInt32 := 20000
+export MIR_TY_RESULT_BASE UInt32 := 40000
 // Value instructions
 export MOP_ICONST UInt8 := 1  // a=ints_idx, b=0
 export MOP_BCONST UInt8 := 2  // a=0|1, b=0
@@ -52,14 +54,29 @@ export MOP_NULL UInt8 := 29  // a=0, b=0 (ty=T?)
 export MOP_NULLABLE_WRAP UInt8 := 30  // a=inner_val, b=0 (ty=T?)
 export MOP_IS_NOT_NULL UInt8 := 31  // a=nullable_val, b=0 (ty=MIR_TY_BOOL)
 export MOP_NULLABLE_UNWRAP UInt8 := 32  // a=nullable_val, b=0 (ty=T)
+export MOP_ENUM_INIT UInt8 := 33  // a=enum_idx, b=extra_idx -> [tag_idx, argc, v0, ...]
+export MOP_ENUM_TAG UInt8 := 34  // a=enum_val, b=0 (ty=MIR_TY_INT32)
+export MOP_ENUM_FIELD UInt8 := 35  // a=enum_val, b=flat_idx
+export MOP_RES_OK UInt8 := 36  // a=val_id (or 0), b=0 (ty=T!)
+export MOP_RES_ERR UInt8 := 37  // a=err_val, b=0 (ty=T!)
+export MOP_RES_IS_OK UInt8 := 38  // a=res_val, b=0 (ty=MIR_TY_BOOL)
+export MOP_RES_UNWRAP_OK UInt8 := 39  // a=res_val, b=0 (ty=T)
 // Terminators
 export MOP_JMP UInt8 := 40  // a=target_blk, b=0
 export MOP_BRIF UInt8 := 41  // a=cond_val, b=extra_idx -> [then_blk, else_blk]
 export MOP_RET UInt8 := 42  // a=val_id (or 0 for Void), b=0
+// Additional value ops
+export MOP_RES_UNWRAP_ERR UInt8 := 43  // a=res_val, b=0 (ty=MIR_TY_STRING)
 
 export type MirStruct {
 	name String
 	field_types List[UInt32]
+}
+
+export type MirEnum {
+	name String
+	flat_field_types List[UInt32]
+	case_flat_offsets List[UInt32]
 }
 
 export type MirBlock {
@@ -89,6 +106,7 @@ export type MirModule {
 	funcs List[MirFunc]
 	structs List[MirStruct] = []
 	uses_runtime Bool = false
+	enums List[MirEnum] = []
 }
 
 export fn mir_func_new(

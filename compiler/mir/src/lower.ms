@@ -14,6 +14,9 @@ import (
 	MOP_CMP_LT,
 	MOP_CMP_NE,
 	MOP_DIV_CHK,
+	MOP_ENUM_FIELD,
+	MOP_ENUM_INIT,
+	MOP_ENUM_TAG,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_ICONST,
@@ -32,10 +35,16 @@ import (
 	MOP_OR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
+	MOP_RES_ERR,
+	MOP_RES_IS_OK,
+	MOP_RES_OK,
+	MOP_RES_UNWRAP_ERR,
+	MOP_RES_UNWRAP_OK,
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
 	MOP_SUB_CHK,
+	MirEnum,
 	MirFunc,
 	MirModule,
 	MirStruct,
@@ -56,6 +65,9 @@ import (
 	HK_CMP_NE,
 	HK_CONTINUE,
 	HK_DIV_CHECKED,
+	HK_ENUM_FIELD,
+	HK_ENUM_INIT,
+	HK_ENUM_TAG,
 	HK_EXPR_STMT,
 	HK_FIELD_GET,
 	HK_FIELD_SET,
@@ -67,6 +79,7 @@ import (
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_LOCAL_SET,
+	HK_MATCH,
 	HK_MOD_CHECKED,
 	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
@@ -76,15 +89,28 @@ import (
 	HK_NULLABLE_UNWRAP,
 	HK_NULLABLE_WRAP,
 	HK_PRINT,
+	HK_RES_ERR,
+	HK_RES_IS_OK,
+	HK_RES_OK,
+	HK_RES_UNWRAP_ERR,
+	HK_RES_UNWRAP_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
 	HK_STR_LIT,
 	HK_SUB_CHECKED,
+	HK_TRY,
 	HK_WHILE,
 	HirFunc,
-	HirModule from "@hir/hir.ms",
-	TY_BOOL, TY_INT, TY_STRING, TY_VOID from "@hir/types.ms",
-	span_none from "@syntax/span.ms",
+	HirModule,
+	PAT_BOOL,
+	PAT_ENUM,
+	PAT_ERR,
+	PAT_INT,
+	PAT_NULL,
+	PAT_OK,
+	PAT_WILD from "@hir/hir.ms",
+	TY_BOOL, TY_INT, TY_INT32, TY_STRING, TY_VOID from "@hir/types.ms",
+	Span, span_none from "@syntax/span.ms",
 )
 
 type LowerFn {
@@ -389,6 +415,101 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, res_loc, 0, span)
 	}
 
+	if tag == HK_ENUM_INIT {
+		eid := hir.lhs(node)
+		ex := hir.rhs(node).to_int()
+		tag_idx := hir.extra[ex]
+		argc := hir.extra[ex + 1].to_int()
+		var vals = List[UInt32]()
+		var fi = 0
+
+		while fi < argc {
+			vals.append(self.lower_expr(hir, hir.extra[ex + 2 + fi]))
+			fi += 1
+		}
+
+		mex := self.func.push_extra(tag_idx)
+		_ac := self.func.push_extra(vals.length().to_uint32() or 0)
+		for v in vals { _p := self.func.push_extra(v) }
+		return self.func.emit(self.cur, MOP_ENUM_INIT, ty, eid, mex, span)
+	}
+
+	if tag == HK_ENUM_TAG {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_ENUM_TAG, ty, v, 0, span)
+	}
+
+	if tag == HK_ENUM_FIELD {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_ENUM_FIELD, ty, v, hir.rhs(node), span)
+	}
+
+	if tag == HK_RES_OK {
+		v := if hir.lhs(node) != HIR_NONE {
+			self.lower_expr(hir, hir.lhs(node))
+		} else {
+			MIR_NONE
+		}
+		return self.func.emit(self.cur, MOP_RES_OK, ty, v, 0, span)
+	}
+
+	if tag == HK_RES_ERR {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_RES_ERR, ty, v, 0, span)
+	}
+
+	if tag == HK_RES_IS_OK {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_RES_IS_OK, ty, v, 0, span)
+	}
+
+	if tag == HK_RES_UNWRAP_OK {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_RES_UNWRAP_OK, ty, v, 0, span)
+	}
+
+	if tag == HK_RES_UNWRAP_ERR {
+		v := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(self.cur, MOP_RES_UNWRAP_ERR, ty, v, 0, span)
+	}
+
+	if tag == HK_TRY {
+		rv := self.lower_expr(hir, hir.lhs(node))
+		is_ok := self.func.emit(self.cur, MOP_RES_IS_OK, TY_BOOL, rv, 0, span.clone())
+		ok_blk := self.func.new_block()
+		err_blk := self.func.new_block()
+		bex := self.func.push_extra(ok_blk)
+		_b2 := self.func.push_extra(err_blk)
+		self.func.terminate(self.cur, MOP_BRIF, is_ok, bex, span.clone())
+		self.cur = err_blk
+
+		ev := self.func.emit(
+			self.cur,
+			MOP_RES_UNWRAP_ERR,
+			TY_STRING,
+			rv,
+			0,
+			span.clone(),
+		)
+		er := self.func.emit(
+			self.cur,
+			MOP_RES_ERR,
+			self.func.ret_type,
+			ev,
+			0,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_RET, er, 0, span.clone())
+		self.cur = ok_blk
+		if ty == TY_VOID { return MIR_NONE }
+
+		return self.func.emit(self.cur, MOP_RES_UNWRAP_OK, ty, rv, 0, span)
+	}
+
+	if tag == HK_MATCH {
+		return self.lower_match(hir, node, ty, span)
+	}
+
 	if tag == HK_STR_LIT {
 		text := hir.strings.get(hir.lhs(node)).clone()
 		idx := self.func.add_string(text)
@@ -552,6 +673,224 @@ fn var LowerFn.lower_branch_val(hir HirModule, node UInt32) UInt32 {
 	return MIR_NONE
 }
 
+fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt32 {
+	scrut_h := hir.lhs(node)
+	scrut_ty := hir.ty(scrut_h)
+	scrut_v := self.lower_expr(hir, scrut_h)
+	ex := hir.rhs(node).to_int()
+	arm_count := hir.extra[ex].to_int()
+	has_val := ty != TY_VOID
+	res_loc := if has_val {
+		self.func.add_local(ty)
+	} else {
+		0
+	}
+	merge_blk := self.func.new_block()
+	var cursor = ex + 1
+
+	for _ai in 0..arm_count {
+		pkind := hir.extra[cursor]
+		pval := hir.extra[cursor + 1]
+		bc := hir.extra[cursor + 2].to_int()
+		var lids = List[UInt32]()
+		var fidxs = List[UInt32]()
+		var bi = 0
+
+		while bi < bc {
+			lids.append(hir.extra[cursor + 3 + bi * 2])
+			fidxs.append(hir.extra[cursor + 3 + bi * 2 + 1])
+			bi += 1
+		}
+
+		body_h := hir.extra[cursor + 3 + bc * 2]
+		cursor += 4 + bc * 2
+
+		arm_blk := self.func.new_block()
+		next_blk := self.func.new_block()
+
+		if pkind == PAT_WILD {
+			self.func.terminate(self.cur, MOP_JMP, arm_blk, 0, span.clone())
+		} else {
+			var cond = MIR_NONE
+
+			if pkind == PAT_INT {
+				cidx := self.func.add_int(hir.ints[pval.to_int()])
+				cv := self.func.emit(
+					self.cur,
+					MOP_ICONST,
+					scrut_ty,
+					cidx,
+					0,
+					span.clone(),
+				)
+				cond = self.func.emit(
+					self.cur,
+					MOP_CMP_EQ,
+					TY_BOOL,
+					scrut_v,
+					cv,
+					span.clone(),
+				)
+			} else if pkind == PAT_BOOL {
+				cv := self.func.emit(
+					self.cur,
+					MOP_BCONST,
+					TY_BOOL,
+					pval,
+					0,
+					span.clone(),
+				)
+				cond = self.func.emit(
+					self.cur,
+					MOP_CMP_EQ,
+					TY_BOOL,
+					scrut_v,
+					cv,
+					span.clone(),
+				)
+			} else if pkind == PAT_NULL {
+				is_s := self.func.emit(
+					self.cur,
+					MOP_IS_NOT_NULL,
+					TY_BOOL,
+					scrut_v,
+					0,
+					span.clone(),
+				)
+				cond = self.func.emit(self.cur, MOP_NOT, TY_BOOL, is_s, 0, span.clone())
+			} else if pkind == PAT_ENUM {
+				tv := self.func.emit(
+					self.cur,
+					MOP_ENUM_TAG,
+					TY_INT32,
+					scrut_v,
+					0,
+					span.clone(),
+				)
+				cidx := self.func.add_int(pval.to_int())
+				cv := self.func.emit(
+					self.cur,
+					MOP_ICONST,
+					TY_INT32,
+					cidx,
+					0,
+					span.clone(),
+				)
+				cond = self.func.emit(
+					self.cur,
+					MOP_CMP_EQ,
+					TY_BOOL,
+					tv,
+					cv,
+					span.clone(),
+				)
+			} else if pkind == PAT_OK {
+				cond = self.func.emit(
+					self.cur,
+					MOP_RES_IS_OK,
+					TY_BOOL,
+					scrut_v,
+					0,
+					span.clone(),
+				)
+			} else if pkind == PAT_ERR {
+				ok_v := self.func.emit(
+					self.cur,
+					MOP_RES_IS_OK,
+					TY_BOOL,
+					scrut_v,
+					0,
+					span.clone(),
+				)
+				cond = self.func.emit(self.cur, MOP_NOT, TY_BOOL, ok_v, 0, span.clone())
+			}
+
+			bex := self.func.push_extra(arm_blk)
+			_b2 := self.func.push_extra(next_blk)
+			self.func.terminate(self.cur, MOP_BRIF, cond, bex, span.clone())
+		}
+
+		self.cur = arm_blk
+
+		for k in 0..bc {
+			lid := lids[k]
+			lty := self.func.local_types[lid.to_int()]
+			var ext_v = MIR_NONE
+
+			if pkind == PAT_ENUM {
+				ext_v = self.func.emit(
+					self.cur,
+					MOP_ENUM_FIELD,
+					lty,
+					scrut_v,
+					fidxs[k],
+					span.clone(),
+				)
+			} else if pkind == PAT_OK {
+				ext_v = self.func.emit(
+					self.cur,
+					MOP_RES_UNWRAP_OK,
+					lty,
+					scrut_v,
+					0,
+					span.clone(),
+				)
+			} else if pkind == PAT_ERR {
+				ext_v = self.func.emit(
+					self.cur,
+					MOP_RES_UNWRAP_ERR,
+					lty,
+					scrut_v,
+					0,
+					span.clone(),
+				)
+			}
+
+			if ext_v != MIR_NONE {
+				_st := self.func.emit(
+					self.cur,
+					MOP_LOCAL_STORE,
+					TY_VOID,
+					lid,
+					ext_v,
+					span.clone(),
+				)
+			}
+		}
+
+		if has_val {
+			av := self.lower_branch_val(hir, body_h)
+			if not self.func.is_terminated(self.cur) and av != MIR_NONE {
+				_s := self.func.emit(
+					self.cur,
+					MOP_LOCAL_STORE,
+					TY_VOID,
+					res_loc,
+					av,
+					span.clone(),
+				)
+			}
+		} else {
+			self.lower_stmt(hir, body_h)
+		}
+
+		if not self.func.is_terminated(self.cur) {
+			self.func.terminate(self.cur, MOP_JMP, merge_blk, 0, span.clone())
+		}
+		self.cur = next_blk
+	}
+
+	if not self.func.is_terminated(self.cur) {
+		self.func.terminate(self.cur, MOP_JMP, merge_blk, 0, span.clone())
+	}
+	self.cur = merge_blk
+	if has_val {
+		return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, res_loc, 0, span)
+	}
+
+	return MIR_NONE
+}
+
 fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
 	var mf = mir_func_new(
 		f.name.clone(),
@@ -589,9 +928,21 @@ export fn lower_hir(hir HirModule) MirModule {
 	structs := hir.structs.map(
 		s => MirStruct(name: s.name.clone(), field_types: s.field_types.clone())
 	)
+	enums := hir.enums.map(
+		e => MirEnum(
+			name: e.name.clone(),
+			flat_field_types: e.flat_field_types.clone(),
+			case_flat_offsets: e.case_flat_offsets.clone(),
+		)
+	)
 	var uses_rt = false
 	for f in funcs {
 		if func_uses_runtime(f) { uses_rt = true }
 	}
-	return MirModule(funcs: funcs, structs: structs, uses_runtime: uses_rt)
+	return MirModule(
+		funcs: funcs,
+		structs: structs,
+		uses_runtime: uses_rt,
+		enums: enums,
+	)
 }

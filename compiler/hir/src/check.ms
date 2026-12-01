@@ -18,6 +18,7 @@ import (
 	HK_CMP_NE,
 	HK_CONTINUE,
 	HK_DIV_CHECKED,
+	HK_ENUM_INIT,
 	HK_EXPR_STMT,
 	HK_FIELD_GET,
 	HK_FIELD_SET,
@@ -29,6 +30,7 @@ import (
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_LOCAL_SET,
+	HK_MATCH,
 	HK_MOD_CHECKED,
 	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
@@ -39,20 +41,33 @@ import (
 	HK_NULLABLE_WRAP,
 	HK_OR,
 	HK_PRINT,
+	HK_RES_ERR,
+	HK_RES_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
 	HK_STR_LIT,
 	HK_SUB_CHECKED,
+	HK_TRY,
 	HK_WHILE,
+	HirEnum,
 	HirFunc,
 	HirModule,
 	HirStruct,
+	PAT_BOOL,
+	PAT_ENUM,
+	PAT_ERR,
+	PAT_INT,
+	PAT_NULL,
+	PAT_OK,
+	PAT_WILD,
 	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
 	PURITY_TOTAL,
 	hir_module_new from "./hir.ms",
 	TY_BOOL,
+	TY_ENUM_BASE,
 	TY_ERROR,
+	TY_ERROR_VAL,
 	TY_INT,
 	TY_INT32,
 	TY_NULL,
@@ -61,12 +76,17 @@ import (
 	TY_UINT32,
 	TY_UINT8,
 	TY_VOID,
+	enum_idx,
+	is_enum_ty,
 	is_int_type,
 	is_nullable_ty,
+	is_result_ty,
 	is_struct_ty,
 	make_nullable_ty,
+	make_result_ty,
 	nullable_inner,
 	resolve_primitive_type,
+	result_ok,
 	struct_idx,
 	type_display from "./types.ms",
 	AST_NONE,
@@ -87,12 +107,14 @@ import (
 	NK_ASSIGN,
 	NK_ASSIGN_TARGET,
 	NK_BINARY,
+	NK_BLOCK,
 	NK_BOOL_LIT,
 	NK_BREAK,
 	NK_CALL,
 	NK_CALL_EXPR,
 	NK_CONST_DECL,
 	NK_CONTINUE,
+	NK_ENUM_DECL,
 	NK_EXPR_STMT,
 	NK_FN_DECL,
 	NK_FOR,
@@ -100,11 +122,13 @@ import (
 	NK_IF,
 	NK_INT_LIT,
 	NK_LET,
+	NK_MATCH,
 	NK_MEMBER,
 	NK_NAMED_ARG,
 	NK_NULL_LIT,
 	NK_RETURN,
 	NK_STR_LIT,
+	NK_TRY,
 	NK_TYPED_BIND,
 	NK_TYPE_DECL,
 	NK_TYPE_REF,
@@ -129,6 +153,7 @@ type Checker {
 	current_purity UInt8
 	loop_depth Int
 	narrowed Map[String, UInt32] = Map[String, UInt32]()
+	enum_index Map[String, UInt32] = Map[String, UInt32]()
 }
 
 fn Checker.resolve_type(name String) UInt32 {
@@ -137,6 +162,9 @@ fn Checker.resolve_type(name String) UInt32 {
 
 	s := self.struct_index.get(name)
 	if s != null { return TY_STRUCT_BASE + s }
+
+	e := self.enum_index.get(name)
+	if e != null { return TY_ENUM_BASE + e }
 
 	return TY_ERROR
 }
@@ -153,6 +181,11 @@ fn Checker.resolve_type_node(ast Ast, ty_node UInt32) UInt32 {
 		return if inner != TY_ERROR { make_nullable_ty(inner) } else { TY_ERROR }
 	}
 
+	if name_id == 0 and ex + 1 < ast.extra.length() and ast.extra[ex] == 3 {
+		inner := self.resolve_type_node(ast, ast.extra[ex + 1])
+		return if inner != TY_ERROR { make_result_ty(inner) } else { TY_ERROR }
+	}
+
 	if name_id != 0 {
 		return self.resolve_type(ast.strings.get(name_id).clone())
 	}
@@ -165,6 +198,26 @@ fn var Checker.coerce_expr(node, expected UInt32, move span Span) UInt32 {
 
 	ety := self.hir.ty(node)
 	if ety == expected or ety == TY_ERROR { return node }
+
+	if is_result_ty(expected) {
+		if self.hir.tag(node) == HK_RES_ERR {
+			return self.hir.add_node(HK_RES_ERR, expected, self.hir.lhs(node), 0, span)
+		}
+
+		ok_ty := result_ok(expected)
+
+		if self.hir.tag(node) == HK_RES_OK {
+			inner := self.coerce_expr(self.hir.lhs(node), ok_ty, span.clone())
+			return self.hir.add_node(HK_RES_OK, expected, inner, 0, span)
+		}
+
+		coerced := self.coerce_expr(node, ok_ty, span.clone())
+		if self.hir.ty(coerced) == ok_ty {
+			return self.hir.add_node(HK_RES_OK, expected, coerced, 0, span)
+		}
+
+		return node
+	}
 
 	if is_nullable_ty(expected) {
 		if ety == TY_NULL {
@@ -563,8 +616,34 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_MEMBER {
-		target := self.check_expr(ast, ast.lhs(node))
+		lhs_ast := ast.lhs(node)
 		fname := ast.strings.get(ast.rhs(node)).clone()
+
+		if ast.tag(lhs_ast) == NK_IDENT {
+			ename := ast.strings.get(ast.lhs(lhs_ast)).clone()
+			eid := self.enum_index.get(ename)
+
+			if eid != null {
+				cidx := find_enum_case(self.hir.enums[eid.to_int()], fname)
+
+				if cidx >= 0 {
+					ex := self.hir.push_extra(cidx.to_uint32() or 0)
+					_ac := self.hir.push_extra(0)
+					return self.hir.add_node(
+						HK_ENUM_INIT,
+						TY_ENUM_BASE + eid,
+						eid,
+						ex,
+						span,
+					)
+				}
+
+				self.report(span.clone(), f"unknown enum case `{ename}.{fname}`")
+				return self.hir.add_node(HK_ENUM_INIT, TY_ERROR, 0, 0, span)
+			}
+		}
+
+		target := self.check_expr(ast, lhs_ast)
 		fidx := self.find_field(self.hir.ty(target), fname)
 
 		if fidx < 0 {
@@ -581,8 +660,59 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 
 		if ast.tag(callee) == NK_MEMBER {
 			recv_ast := ast.lhs(callee)
-			recv_val := self.check_expr(ast, recv_ast)
 			mname := ast.strings.get(ast.rhs(callee)).clone()
+
+			if ast.tag(recv_ast) == NK_IDENT {
+				ename := ast.strings.get(ast.lhs(recv_ast)).clone()
+				eid := self.enum_index.get(ename)
+
+				if eid != null {
+					en := self.hir.enums[eid.to_int()].clone()
+					cidx := find_enum_case(en, mname)
+
+					if cidx < 0 {
+						self.report(
+							span.clone(),
+							f"unknown enum case `{ename}.{mname}`",
+						)
+						return self.hir.add_node(HK_ENUM_INIT, TY_ERROR, 0, 0, span)
+					}
+
+					ftys := en.case_field_types[cidx]
+					ex := ast.rhs(node).to_int()
+					argc := ast.extra[ex].to_int()
+					var args = List[UInt32]()
+
+					for ai in 0..argc {
+						raw_a := ast.extra[ex + 1 + ai]
+						val_a := if ast.tag(raw_a) == NK_NAMED_ARG {
+							ast.rhs(raw_a)
+						} else {
+							raw_a
+						}
+						var ah = self.check_expr(ast, val_a)
+						if ai < ftys.length() {
+							ah = self.coerce_expr(ah, ftys[ai], span.clone())
+						}
+						args.append(ah)
+					}
+
+					hir_ex := self.hir.push_extra(cidx.to_uint32() or 0)
+					_ac := self.hir.push_extra(args.length().to_uint32() or 0)
+					for a in args {
+						_p := self.hir.push_extra(a)
+					}
+					return self.hir.add_node(
+						HK_ENUM_INIT,
+						TY_ENUM_BASE + eid,
+						eid,
+						hir_ex,
+						span,
+					)
+				}
+			}
+
+			recv_val := self.check_expr(ast, recv_ast)
 			rty := self.hir.ty(recv_val)
 
 			if is_int_type(rty) {
@@ -646,6 +776,23 @@ fn var Checker.check_expr(ast Ast, node UInt32) UInt32 {
 		}
 
 		return HIR_NONE
+	}
+
+	if tag == NK_TRY {
+		rv := self.check_expr(ast, ast.lhs(node))
+		rty := self.hir.ty(rv)
+		ok_ty := if is_result_ty(rty) { result_ok(rty) } else { TY_ERROR }
+		if rty != TY_ERROR and not is_result_ty(rty) {
+			self.report(
+				span.clone(),
+				f"`?` requires a Result type, found {type_display(rty)}",
+			)
+		}
+		return self.hir.add_node(HK_TRY, ok_ty, rv, 0, span)
+	}
+
+	if tag == NK_MATCH {
+		return self.check_match(ast, node, span)
 	}
 
 	if tag == NK_IF {
@@ -720,6 +867,155 @@ fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
 	if hir.tag(last) == HK_EXPR_STMT { return hir.ty(hir.lhs(last)) }
 
 	return TY_VOID
+}
+
+fn find_enum_case(en HirEnum, cname String) Int {
+	for i in 0..en.case_names.length() {
+		if en.case_names[i] == cname { return i }
+	}
+	return -1
+}
+
+fn var Checker.check_match(ast Ast, node UInt32, move span Span) UInt32 {
+	scrut := self.check_expr(ast, ast.lhs(node))
+	scrut_ty := self.hir.ty(scrut)
+	ex := ast.rhs(node).to_int()
+	arm_count := ast.extra[ex].to_int()
+	var packed = List[UInt32]()
+	var res_ty = TY_VOID
+
+	for ai in 0..arm_count {
+		pat_ast := ast.extra[ex + 1 + ai * 2]
+		body_ast := ast.extra[ex + 1 + ai * 2 + 1]
+		saved_locals := self.locals.clone()
+		ptag := ast.tag(pat_ast)
+		var pkind = PAT_WILD
+		var pval UInt32 = 0
+		var bind_lids = List[UInt32]()
+		var bind_fidxs = List[UInt32]()
+
+		if ptag == NK_INT_LIT {
+			pkind = PAT_INT
+			pval = self.hir.add_int(ast.ints[ast.lhs(pat_ast).to_int()])
+		} else if ptag == NK_UNARY and ast.lhs(pat_ast) == UOP_NEG {
+			inner := ast.rhs(pat_ast)
+
+			if ast.tag(inner) == NK_INT_LIT {
+				pkind = PAT_INT
+				pval = self.hir.add_int(-ast.ints[ast.lhs(inner).to_int()])
+			}
+		} else if ptag == NK_BOOL_LIT {
+			pkind = PAT_BOOL
+			pval = ast.lhs(pat_ast)
+		} else if ptag == NK_NULL_LIT {
+			pkind = PAT_NULL
+		} else if ptag == NK_MEMBER and is_enum_ty(scrut_ty) {
+			cname := ast.strings.get(ast.rhs(pat_ast)).clone()
+			cidx := find_enum_case(self.hir.enums[enum_idx(scrut_ty)], cname)
+
+			if cidx >= 0 {
+				pkind = PAT_ENUM
+				pval = cidx.to_uint32() or 0
+			}
+		} else if ptag == NK_IDENT and ast.lhs(pat_ast) != 0 and is_enum_ty(scrut_ty) {
+			cname := ast.strings.get(ast.lhs(pat_ast)).clone()
+			cidx := find_enum_case(self.hir.enums[enum_idx(scrut_ty)], cname)
+
+			if cidx >= 0 {
+				pkind = PAT_ENUM
+				pval = cidx.to_uint32() or 0
+			}
+		} else if ptag == NK_CALL_EXPR {
+			pcallee := ast.lhs(pat_ast)
+			pex := ast.rhs(pat_ast).to_int()
+			pargc := ast.extra[pex].to_int()
+			var cname = ""
+
+			if ast.tag(pcallee) == NK_MEMBER {
+				cname = ast.strings.get(ast.rhs(pcallee)).clone()
+			} else if ast.tag(pcallee) == NK_IDENT {
+				cname = ast.strings.get(ast.lhs(pcallee)).clone()
+			}
+
+			if is_result_ty(scrut_ty) and (cname == "ok" or cname == "error") {
+				pkind = if cname == "ok" { PAT_OK } else { PAT_ERR }
+
+				bty := if cname == "ok" { result_ok(scrut_ty) } else { TY_STRING }
+
+				if pargc > 0 {
+					bp := ast.extra[pex + 1]
+
+					if ast.tag(bp) == NK_IDENT and ast.lhs(bp) != 0 {
+						bname := ast.strings.get(ast.lhs(bp)).clone()
+						lid := self.declare_local(bname, bty, false)
+						bind_lids.append(lid)
+						bind_fidxs.append(0)
+					}
+				}
+			} else if is_enum_ty(scrut_ty) {
+				en := self.hir.enums[enum_idx(scrut_ty)].clone()
+				cidx := find_enum_case(en, cname)
+
+				if cidx >= 0 {
+					pkind = PAT_ENUM
+					pval = cidx.to_uint32() or 0
+
+					base_off := en.case_flat_offsets[cidx]
+					ftys := en.case_field_types[cidx]
+
+					for k in 0..pargc {
+						bp := ast.extra[pex + 1 + k]
+
+						if (
+							ast.tag(bp) == NK_IDENT
+							and ast.lhs(bp) != 0
+							and k < ftys.length()
+						) {
+							bname := ast.strings.get(ast.lhs(bp)).clone()
+							lid := self.declare_local(bname, ftys[k], false)
+							bind_lids.append(lid)
+							bind_fidxs.append(base_off + (k.to_uint32() or 0))
+						}
+					}
+				}
+			}
+		}
+
+		var body_hir = HIR_NONE
+
+		if ast.tag(body_ast) == NK_BLOCK {
+			body_hir = self.check_block(ast, body_ast)
+		} else {
+			st_h := self.check_stmt(ast, body_ast)
+			bex := self.hir.push_extra(st_h)
+			body_hir = self.hir.add_node(
+				HK_BLOCK,
+				TY_VOID,
+				bex,
+				1,
+				ast.span(body_ast).clone(),
+			)
+		}
+
+		self.locals = saved_locals
+
+		bty := branch_value_ty(self.hir, body_hir)
+		if res_ty == TY_VOID and bty != TY_VOID { res_ty = bty }
+		packed.append(pkind)
+		packed.append(pval)
+		packed.append(bind_lids.length().to_uint32() or 0)
+
+		for k in 0..bind_lids.length() {
+			packed.append(bind_lids[k])
+			packed.append(bind_fidxs[k])
+		}
+
+		packed.append(body_hir)
+	}
+
+	hir_ex := self.hir.push_extra(arm_count.to_uint32() or 0)
+	for v in packed { _p := self.hir.push_extra(v) }
+	return self.hir.add_node(HK_MATCH, res_ty, scrut, hir_ex, span)
 }
 
 fn var Checker.check_binary(ast Ast, node UInt32, move span Span) UInt32 {
@@ -996,6 +1292,44 @@ fn var Checker.check_call(ast Ast, node UInt32, move span Span) UInt32 {
 		return self.hir.add_node(HK_PRINT, TY_VOID, arg0, 0, span)
 	}
 
+	if name == "ok" {
+		if argc == 0 {
+			rty := if is_result_ty(self.current_ret) {
+				self.current_ret
+			} else {
+				make_result_ty(TY_VOID)
+			}
+			return self.hir.add_node(HK_RES_OK, rty, HIR_NONE, 0, span)
+		}
+
+		arg0 := self.check_expr(ast, ast.extra[ex + 1])
+		rty := if is_result_ty(self.current_ret) {
+			self.current_ret
+		} else {
+			make_result_ty(self.hir.ty(arg0))
+		}
+		coerced := if is_result_ty(rty) {
+			self.coerce_expr(arg0, result_ok(rty), span.clone())
+		} else {
+			arg0
+		}
+		return self.hir.add_node(HK_RES_OK, rty, coerced, 0, span)
+	}
+
+	if name == "error" {
+		arg0 := if argc > 0 {
+			self.check_expr(ast, ast.extra[ex + 1])
+		} else {
+			HIR_NONE
+		}
+		rty := if is_result_ty(self.current_ret) {
+			self.current_ret
+		} else {
+			TY_ERROR_VAL
+		}
+		return self.hir.add_node(HK_RES_ERR, rty, arg0, 0, span)
+	}
+
 	s_id := self.struct_index.get(name)
 
 	if s_id != null {
@@ -1085,6 +1419,46 @@ fn read_fn_param_default(ast Ast, ex, pcount, i Int) UInt32 {
 	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
 }
 
+fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
+	ex := ast.rhs(decl).to_int()
+	cc := ast.extra[ex + 1].to_int()
+	var cnames = List[String]()
+	var cftypes = List[List[UInt32]]()
+	var flat_tys = List[UInt32]()
+	var flat_offs = List[UInt32]()
+	var cursor = ex + 2
+
+	for _ci in 0..cc {
+		cname := ast.strings.get(ast.extra[cursor]).clone()
+		cnt := ast.extra[cursor + 1].to_int()
+		cursor += 2
+		flat_offs.append(flat_tys.length().to_uint32() or 0)
+
+		var ftys = List[UInt32]()
+
+		for _fi in 0..cnt {
+			ft_node := ast.extra[cursor + 1]
+			cursor += 2
+
+			ft := if ft_node != AST_NONE {
+				cx.resolve_type_node(ast, ft_node)
+			} else {
+				TY_INT
+			}
+			ftys.append(ft)
+			flat_tys.append(ft)
+		}
+
+		cnames.append(cname)
+		cftypes.append(ftys)
+	}
+
+	cx.hir.enums[eid.to_int()].case_names = cnames
+	cx.hir.enums[eid.to_int()].case_field_types = cftypes
+	cx.hir.enums[eid.to_int()].flat_field_types = flat_tys
+	cx.hir.enums[eid.to_int()].case_flat_offsets = flat_offs
+}
+
 export fn check_ast(ast Ast) HirModule {
 	var cx = Checker(
 		hir_module_new(),
@@ -1101,25 +1475,44 @@ export fn check_ast(ast Ast) HirModule {
 	)
 	cx.hir.diags.append_all(ast.diags.clone())
 
-	// Pass 0: register constants and nominal struct declarations.
+	// Pass 0: register constants, nominal structs, and enums.
 	for decl in ast.decls {
-		if ast.tag(decl) == NK_CONST_DECL {
+		tag := ast.tag(decl)
+
+		if tag == NK_CONST_DECL {
 			cname := ast.strings.get(ast.lhs(decl)).clone()
 			val := eval_const_int(ast, ast.extra[ast.rhs(decl).to_int() + 2])
 			if val != null { cx.consts[cname] = val }
 			continue
 		}
 
-		if ast.tag(decl) != NK_TYPE_DECL { continue }
+		if tag == NK_TYPE_DECL {
+			sname := ast.strings.get(ast.lhs(decl)).clone()
+			sid := cx.hir.structs.length().to_uint32() or 0
+			cx.struct_index[sname.clone()] = sid
+			cx.hir.structs.append(HirStruct(sid, sname, [], []))
+			continue
+		}
 
-		sname := ast.strings.get(ast.lhs(decl)).clone()
-		sid := cx.hir.structs.length().to_uint32() or 0
-		cx.struct_index[sname.clone()] = sid
-		cx.hir.structs.append(HirStruct(sid, sname, [], []))
+		if tag == NK_ENUM_DECL {
+			ename := ast.strings.get(ast.lhs(decl)).clone()
+			eid := cx.hir.enums.length().to_uint32() or 0
+			cx.enum_index[ename.clone()] = eid
+			cx.hir.enums.append(HirEnum(eid, ename, [], [], [], []))
+		}
 	}
 
 	for decl in ast.decls {
-		if ast.tag(decl) != NK_TYPE_DECL { continue }
+		tag := ast.tag(decl)
+
+		if tag == NK_ENUM_DECL {
+			ename := ast.strings.get(ast.lhs(decl)).clone()
+			eid := cx.enum_index.get(ename) or 0
+			populate_enum_cases(cx, ast, decl, eid)
+			continue
+		}
+
+		if tag != NK_TYPE_DECL { continue }
 
 		sname := ast.strings.get(ast.lhs(decl)).clone()
 		sid := cx.struct_index.get(sname) or 0
@@ -1324,7 +1717,8 @@ fn load_import_structs(
 fn register_project_structs(
 	var cx Checker,
 	graph ProjectGraph,
-	var mod_structs List[Map[String, UInt32]],
+	var mod_structs,
+	mod_enums List[Map[String, UInt32]],
 	var mod_consts List[Map[String, Int]],
 ) Void {
 	for mid_u in graph.topo_order {
@@ -1345,6 +1739,12 @@ fn register_project_structs(
 				sid := cx.hir.structs.length().to_uint32() or 0
 				mod_structs[mi][sname] = sid
 				cx.hir.structs.append(HirStruct(sid, mangled, [], []))
+			} else if tag == NK_ENUM_DECL {
+				ename := ast.strings.get(ast.lhs(decl)).clone()
+				mangled := f"m{mi}__{ename}"
+				eid := cx.hir.enums.length().to_uint32() or 0
+				mod_enums[mi][ename] = eid
+				cx.hir.enums.append(HirEnum(eid, mangled, [], [], [], []))
 			}
 		}
 	}
@@ -1353,11 +1753,19 @@ fn register_project_structs(
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
 		cx.struct_index = load_import_structs(graph, mi, mod_structs)
+		cx.enum_index = load_import_structs(graph, mi, mod_enums)
 
 		for decl in mod.ast.decls {
-			if mod.ast.tag(
-				decl
-			) != NK_TYPE_DECL { continue }
+			tag := mod.ast.tag(decl)
+
+			if tag == NK_ENUM_DECL {
+				ename := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+				eid := mod_enums[mi].get(ename) or 0
+				populate_enum_cases(cx, mod.ast, decl, eid)
+				continue
+			}
+
+			if tag != NK_TYPE_DECL { continue }
 
 			sname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
 			sid := mod_structs[mi].get(sname) or 0
@@ -1560,12 +1968,13 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		0,
 	)
 	var mod_structs = graph.modules.map(m => Map[String, UInt32]())
+	var mod_enums = graph.modules.map(m => Map[String, UInt32]())
 	var mod_fns = graph.modules.map(m => Map[String, UInt32]())
 	var mod_consts = graph.modules.map(m => Map[String, Int]())
 	var method_fns = Map[String, UInt32]()
 	var body_nodes = List[UInt32]()
 	var body_mod_ids = List[Int]()
-	register_project_structs(cx, graph, mod_structs, mod_consts)
+	register_project_structs(cx, graph, mod_structs, mod_enums, mod_consts)
 	register_project_funcs(
 		cx,
 		graph,
@@ -1582,6 +1991,7 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		cx.fn_index = method_fns.clone()
 		for e in mod_fns[mi].entries() { cx.fn_index[e.key.clone()] = e.value }
 		cx.struct_index = mod_structs[mi].clone()
+		cx.enum_index = mod_enums[mi].clone()
 		cx.consts = mod_consts[mi].clone()
 
 		for imp in mod.ast.imports() {
@@ -1594,6 +2004,9 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 
 			sid := mod_structs[di].get(imp.orig)
 			if sid != null { cx.struct_index[imp.alias.clone()] = sid }
+
+			eid := mod_enums[di].get(imp.orig)
+			if eid != null { cx.enum_index[imp.alias.clone()] = eid }
 
 			cv := mod_consts[di].get(imp.orig)
 			if cv != null { cx.consts[imp.alias.clone()] = cv }

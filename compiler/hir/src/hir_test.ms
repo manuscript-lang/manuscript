@@ -205,3 +205,32 @@ test "checks multi-width scalars, casts, nullable, or, and flow narrowing" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "checks enums, match destructuring, Result T!, ok/error, and ?" {
+	src := """
+		enum Shape {
+			Circle(r Int)
+			Rect(w Int, h Int)
+			Empty
+		}
+		fn area(s Shape) Int {
+			return match s {
+				Shape.Circle(r) => r * r * 3
+				Shape.Rect(w, h) => w * h
+				Shape.Empty => 0
+			}
+		}
+		fn safe_div(a, b Int) Int! {
+			if b == 0 { return error("zero") }
+			return a / b
+		}
+		fn chain(a, b Int) Int! {
+			q := safe_div(a, b)?
+			return ok(q + 1)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+	expect_equal(hir.enums.length(), 1)?
+	expect_equal(hir.funcs.length(), 3)?
+}
