@@ -2,14 +2,16 @@
 // ms: allow_effect std.env.read
 
 import (
+	working_directory from "@std/os/env.ms",
 	expect_true from "@std/test/test.ms",
 
+	canonical_path from "./analysis.ms",
 	hover from "./hover.ms",
 	Position from "./text.ms",
 )
 
 fn shown(source String, line, character Int) String {
-	path := "/tmp/ms-lsp-hover/main.ms"
+	path := canonical_path(f"{working_directory().get_or(".")}/src/hover_probe.ms")
 	var overlay = Map[String, String]()
 	overlay[path.clone()] = source.clone()
 	return hover(path, source, overlay, Position(line, character))
@@ -28,4 +30,9 @@ test "a function reads as its header with the comment above it, a type as its ke
 	fn_text := shown(source, 10, 8)
 	expect_true(fn_text.contains("export fn double(value Int) Int\\n```\\n\\nDoubles."))?
 	expect_true(shown(source, 5, 6).contains("type Box[T]"))?
+}
+
+test "an imported name reads as the declaration it comes from" {
+	source := "import Bytes from \"@std/bytes.ms\"\n\nfn main() Void {\n\tx := Bytes\n}\n"
+	expect_true(shown(source, 0, 8).contains("type Bytes"))?
 }

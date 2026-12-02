@@ -14,6 +14,7 @@ import (
 	NK_FN_DECL,
 	NK_FOR,
 	NK_IDENT,
+	NK_IMPORT_DECL,
 	NK_INTERFACE_DECL,
 	NK_LAMBDA,
 	NK_LET,
@@ -26,6 +27,72 @@ import (
 export OCC_TOP UInt8 := 0
 export OCC_PARAM UInt8 := 1
 export OCC_LOCAL UInt8 := 2
+export OCC_IMPORT UInt8 := 3
+
+// One name an import brings in: where the import path names it (`orig`), and where it
+// is bound here (`local`, after `as` when there is one).
+export type ImportName {
+	spec, orig, local String
+	orig_start, local_start Int
+}
+
+// The names the imports of `ast` bind, in source order.
+export fn import_names(ast Ast, source String) List[ImportName] {
+	var out = List[ImportName]()
+	var from = 0
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_IMPORT_DECL { continue }
+
+		ex := ast.lhs(decl).to_int()
+		var at = ex + 1
+
+		for _group in 0..ast.extra[ex].to_int() {
+			spec := ast.strings.get(ast.extra[at]).clone()
+			count := ast.extra[at + 1].to_int()
+			at += 2
+
+			for _name in 0..count {
+				orig_id := ast.extra[at]
+				orig := ast.strings.get(orig_id).clone()
+				alias_id := ast.extra[at + 1]
+				at += 2
+
+				orig_start := find_name(source, from, orig)
+				if orig_start < 0 { continue }
+
+				from = orig_start + orig.view_bytes().length()
+
+				var local = orig.clone()
+				var local_start = orig_start
+
+				if alias_id != 0 and alias_id != orig_id {
+					local = ast.strings.get(alias_id).clone()
+					local_start = find_name(source, from, local)
+					if local_start < 0 { continue }
+
+					from = local_start + local.view_bytes().length()
+				}
+
+				out.append(
+					ImportName(
+						spec.clone(),
+						orig,
+						local,
+						orig_start,
+						local_start,
+					)
+				)
+			}
+
+			// Skip the path, which may spell a name.
+			quoted := source.slice(from, source.length()).index_of(f"\"{spec}\"")
+			if quoted != null { from += quoted + spec.length() + 2 }
+		}
+	}
+
+	return out
+}
 
 // One occurrence: the bytes it covers and the declaration it names. A declaration
 // refers to itself (`start == def_start`); a name that resolves to nothing has
@@ -254,6 +321,11 @@ export fn occurrences(ast Ast, source String) List[Occurrence] {
 		scopes: [Map[String, Binding]()],
 		out: [],
 	)
+
+	for item in import_names(ast, source) {
+		end := item.local_start + item.local.view_bytes().length()
+		r.declare(item.local, item.local_start, end, OCC_IMPORT)
+	}
 
 	for decl in ast.decls {
 		tag := ast.tag(decl)
