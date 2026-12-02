@@ -89,3 +89,15 @@ test "match bindings are declared per arm and assignments resolve to the variabl
 	total := found.filter(o => o.name == "total" and o.start != o.def_start)
 	expect_equal(total.length(), 3)?
 }
+
+test "a function declared in a block is a local, and its parameters resolve in its body" {
+	source := "fn main() Void {\n\tfn twice(n Int) Int {\n\t\treturn n + n\n\t}\n\tprint(twice(1))\n}\n"
+	found := occurrences(parse(0, source), source)
+	calls := found.filter(o => o.name == "twice" and o.start != o.def_start)
+	expect_equal(calls.length(), 1)?
+	expect_equal(calls[0].kind, OCC_LOCAL)?
+
+	uses := found.filter(o => o.name == "n" and o.start != o.def_start)
+	expect_equal(uses.length(), 2)?
+	expect_true(uses.all(o => o.kind == OCC_PARAM))?
+}

@@ -430,7 +430,7 @@ fn expand(
 			ViewNode(
 				label: label,
 				kind: if effects.is_empty() { "external" } else { "effect" },
-				reference: e.clone(),
+				reference: (model.library_refs.get(e) or e).clone(),
 			)
 		)
 	}

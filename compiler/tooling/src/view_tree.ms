@@ -1,6 +1,5 @@
 // The tree every `ms map` diagram view builds, and its renderings as an outline, a
 // Mermaid flowchart and JSON (src/tooling/views_render.c, views_custom.c, views.c).
-import json_escape_string from "./diag_fmt.ms"
 
 // Bounds one view so a large project stays readable.
 export NODE_CAP Int := 200
@@ -114,34 +113,23 @@ export fn view_mermaid(root ViewNode) String {
 	return out
 }
 
-fn indent(depth Int) String => "  ".repeat(depth)
+// A node as the `--json` tree object shows it.
+export type TreeJson {
+	label, kind, reference, file String
+	line, omitted Int
+	children List[TreeJson]
+}
 
-// The `--json` tree object, written at `depth` levels of indentation.
-export fn view_json(node ViewNode, depth Int) String {
-	pad := indent(depth + 1)
-	var out = "{\n"
-	out += f"{pad}\"label\": {json_escape_string(node.label)},\n"
-	out += f"{pad}\"kind\": {json_escape_string(node.kind)},\n"
-	out += f"{pad}\"reference\": {json_escape_string(node.reference)},\n"
-	out += f"{pad}\"file\": {json_escape_string(node.file)},\n"
-	out += f"{pad}\"line\": {node.line},\n"
-	out += f"{pad}\"omitted\": {node.omitted},\n"
-	out += f"{pad}\"children\": "
-
-	if node.kids.is_empty() {
-		out += "[]\n"
-	} else {
-		out += "[\n"
-
-		for i in 0..node.kids.length() {
-			out += indent(depth + 2) + view_json(node.kids[i], depth + 2)
-			out += if i + 1 < node.kids.length() { ",\n" } else { "\n" }
-		}
-
-		out += pad + "]\n"
-	}
-
-	return out + indent(depth) + "}"
+export fn view_json(node ViewNode) TreeJson {
+	return TreeJson(
+		node.label.clone(),
+		node.kind.clone(),
+		node.reference.clone(),
+		node.file.clone(),
+		node.line,
+		node.omitted,
+		node.kids.map(view_json),
+	)
 }
 
 // Adds the cap note to a root when the output cap skipped `skipped` nodes.
