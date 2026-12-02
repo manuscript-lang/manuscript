@@ -604,6 +604,9 @@ fn OwnChecker.path_text(id UInt32) String {
 	if tag == HK_LOCAL_GET {
 		return self.func.local_names[self.hir.lhs(id).to_int()].clone()
 	}
+	if tag == HK_NULLABLE_UNWRAP {
+		return self.path_text(self.hir.lhs(id))
+	}
 
 	if tag == HK_LIST_GET {
 		base := self.path_text(self.hir.lhs(id))
@@ -639,7 +642,7 @@ fn OwnChecker.path_root(id UInt32) Int {
 	if tag == HK_LOCAL_GET {
 		return self.hir.lhs(id).to_int()
 	}
-	if tag == HK_FIELD_GET or tag == HK_LIST_GET {
+	if tag == HK_FIELD_GET or tag == HK_LIST_GET or tag == HK_NULLABLE_UNWRAP {
 		return self.path_root(self.hir.lhs(id))
 	}
 
@@ -688,6 +691,29 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 		self.err(
 			id,
 			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place, or use the field at the last use of the record to move it",
+		)
+		return
+	}
+
+	// The record's own read of this path is not a later use.
+	var own_read = self.clock + 1
+	var step = self.hir.lhs(id)
+
+	while (
+		self.hir.tag(step) == HK_FIELD_GET
+		or self.hir.tag(step) == HK_LIST_GET
+		or self.hir.tag(step) == HK_NULLABLE_UNWRAP
+	) {
+		own_read += 1
+		step = self.hir.lhs(step)
+	}
+
+	later := owner < self.last_use.length() and self.last_use[owner] > own_read
+
+	if not viewed and later and owner == root {
+		self.err(
+			id,
+			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would get a hidden copy; write `{path}.clone()` to copy it, or use the field at the last use of the record to move it",
 		)
 		return
 	}
@@ -948,9 +974,9 @@ fn var OwnChecker.result_part(value UInt32) Void {
 
 // Whether a record type has a field written `&`.
 fn OwnChecker.holds_look(ty UInt32) Bool {
-	if is_list_ty(ty) { return self.holds_look(
-		self.hir.list_elems[list_idx(ty)]
-	) }
+	if is_list_ty(ty) {
+		return self.holds_look(self.hir.list_elems[list_idx(ty)])
+	}
 	if not is_struct_ty(ty) { return false }
 
 	for look in self.hir.structs[struct_idx(ty)].field_borrows {
@@ -1151,6 +1177,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		ex := self.hir.rhs(id).to_int()
 		self.check_expr(self.hir.extra[ex], false)
 		self.closure_result(self.hir.extra[ex + 1], id, self.hir.lhs(id))
+		return
+	}
+
+	if tag == HK_NULLABLE_WRAP {
+		self.check_expr(self.hir.lhs(id), move_target)
 		return
 	}
 
@@ -1430,7 +1461,10 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			self.result_part(value)
 		}
 
-		views := self.func.ret_borrow and self.hir.tag(value) != HK_NULLABLE_OR
+		views := (
+			(self.func.ret_borrow and self.hir.tag(value) != HK_NULLABLE_OR)
+			or self.reported_result
+		)
 		self.check_expr(value, not views)
 		self.unreachable = true
 		return
