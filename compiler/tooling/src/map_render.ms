@@ -1,7 +1,7 @@
 // `ms map --view <name>`: builds one view of a project and writes it as an outline,
 // Mermaid or JSON (src/cli/diagram_command.c, src/tooling/views_render.c).
 import (
-	json_escape_string from "./diag_fmt.ms",
+	json_pretty from "./json_out.ms",
 	MapModel from "./map_facts.ms",
 	overview_ascii,
 	overview_mermaid,
@@ -9,8 +9,20 @@ import (
 	overview_tree from "./map_overview.ms",
 	call_view, types_ascii, types_mermaid, types_view from "./map_views.ms",
 	world_view from "./map_world.ms",
-	ViewResult, modules_view, view_ascii, view_json, view_mermaid from "./view_tree.ms",
+	ViewJson,
+	ViewResult,
+	modules_view,
+	view_ascii,
+	view_json,
+	view_mermaid from "./view_tree.ms",
 )
+
+// The `--json` document of a view.
+type MapJson {
+	format Int
+	view, entity String
+	tree ViewJson
+}
 
 // What each view shows, in a few words for people.
 fn view_guide(view String) String {
@@ -68,8 +80,9 @@ export fn map_render(
 	if not built.error.is_empty() { return MapOutput(false, built.error) }
 
 	if json {
-		text := f"\{\n  \"format\": 1,\n  \"view\": {json_escape_string(view)},\n  \"entity\": {json_escape_string(entity)},\n  \"tree\": {view_json(built.root, 1)}\n\}\n\n"
-		return MapOutput(true, text)
+		document := MapJson(1, view.clone(), entity.clone(), view_json(built.root))
+		text := json_pretty(document).get_or("")
+		return MapOutput(true, text + "\n\n")
 	}
 
 	types := view == "types" or view == "class"

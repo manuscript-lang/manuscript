@@ -1,11 +1,11 @@
 // Format-1 JSON report and CLI outcome helpers for `ms fmt`.
 // Exact parity with src/cli/fmt_command.c.
 import (
-	format_diag_json,
-	json_escape_string,
-	offset_to_pos,
-	render_json_plain_diag from "./diag_fmt.ms",
+	JsonValue, parse from "@std/data/json.ms",
+
+	format_diag_json, offset_to_pos, render_json_plain_diag from "./diag_fmt.ms",
 	format_source from "./fmt.ms",
+	json_pretty from "./json_out.ms",
 )
 
 export type FmtFileOutcome {
@@ -72,73 +72,26 @@ export fn format_file_outcome(
 	return FmtFileOutcome(display.clone(), "formatted", true, "", "")
 }
 
+type FmtFileJson {
+	path, status String
+}
+
+type FmtDocument {
+	format Int
+	files List[FmtFileJson]
+	diagnostics List[JsonValue]
+}
+
 export fn render_fmt_json(outcomes List[FmtFileOutcome]) String {
 	// Sort outcomes by display path (byte order)
-	var sorted = List[FmtFileOutcome]()
-	var i = 0
+	var sorted = outcomes.map(o => o.clone())
+	sorted.sort((a, b) => a.display.compare(b.display))
 
-	while i < outcomes.length() {
-		sorted.append(outcomes[i].clone())
-		i += 1
-	}
-
-	var k = 1
-
-	while k < sorted.length() {
-		cur := sorted[k].clone()
-		var j = k
-
-		while j > 0 and sorted[j - 1].display > cur.display {
-			sorted[j] = sorted[j - 1].clone()
-			j -= 1
-		}
-
-		sorted[j] = cur
-		k += 1
-	}
-
-	var files = List[String]()
-	var diags = List[String]()
-	var idx = 0
-
-	while idx < sorted.length() {
-		o := sorted[idx]
-
-		if o.listed {
-			qpath := json_escape_string(o.display)
-			qstat := json_escape_string(o.status)
-			files.append(
-				f"    \{\n      \"path\": {qpath},\n      \"status\": {qstat}\n    \}"
-			)
-		}
-
-		if not o.diag_json.is_empty() {
-			diags.append(o.diag_json.clone())
-		}
-		idx += 1
-	}
-
-	var out = List[String]()
-	out.append("{\n  \"format\": 1,\n  \"files\": ")
-
-	if files.is_empty() {
-		out.append("[]")
-	} else {
-		out.append("[\n")
-		out.append(files.join(",\n"))
-		out.append("\n  ]")
-	}
-
-	out.append(",\n  \"diagnostics\": ")
-
-	if diags.is_empty() {
-		out.append("[]")
-	} else {
-		out.append("[\n")
-		out.append(diags.join(",\n"))
-		out.append("\n  ]")
-	}
-
-	out.append("\n}\n")
-	return out.join("")
+	files := sorted.filter(
+		o => o.listed
+	).map(o => FmtFileJson(o.display.clone(), o.status.clone()))
+	diags := sorted
+		.filter(o => not o.diag_json.is_empty())
+		.map(o => parse[JsonValue](o.diag_json).get_or(JsonValue.Null))
+	return json_pretty(FmtDocument(1, files, diags)).get_or("") + "\n"
 }
