@@ -65,6 +65,7 @@ import (
 	HK_LIST_ELEM_ADDR,
 	HK_LIST_FILTER,
 	HK_LIST_GET,
+	HK_LIST_GET_OPT,
 	HK_LIST_LEN,
 	HK_LIST_LIT,
 	HK_LIST_MAP,
@@ -2110,14 +2111,18 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if cx.loop_depth == 0 {
 			cx.report(span.clone(), "`break` outside loop")
 		}
-		return cx.hir.add_node(HK_BREAK, TY_VOID, 0, 0, span)
+
+		brk := cx.hir.add_node(HK_BREAK, TY_VOID, 0, 0, span.clone())
+		return cx.exit_with_writebacks(brk, span)
 	}
 
 	if tag == NK_CONTINUE {
 		if cx.loop_depth == 0 {
 			cx.report(span.clone(), "`continue` outside loop")
 		}
-		return cx.hir.add_node(HK_CONTINUE, TY_VOID, 0, 0, span)
+
+		cnt := cx.hir.add_node(HK_CONTINUE, TY_VOID, 0, 0, span.clone())
+		return cx.exit_with_writebacks(cnt, span)
 	}
 
 	if tag == NK_WHILE {
@@ -3538,7 +3543,13 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if ast.tag(cond_ast) == NK_LET or ast.tag(cond_ast) == NK_VAR {
 			bname := ast.strings.get(ast.lhs(cond_ast)).clone()
 			bmut := ast.tag(cond_ast) == NK_VAR
-			val_h := check_expr(cx, ast, ast.rhs(cond_ast))
+			rhs_ast := ast.rhs(cond_ast)
+			entry := check_entry_probe(cx, ast, rhs_ast, bmut, span.clone())
+			val_h := if entry.valid {
+				entry.probe
+			} else {
+				check_expr(cx, ast, rhs_ast)
+			}
 			vty := cx.hir.ty(val_h)
 			tmp_loc := cx.declare_local("__if_let", vty, false)
 			def_tmp := cx.hir.add_node(HK_LOCAL_DEF, vty, tmp_loc, val_h, span.clone())
@@ -3597,12 +3608,37 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				unwrap_h,
 				span.clone(),
 			)
+			var wb = HIR_NONE
+
+			if entry.valid {
+				wb = entry_writeback(cx, ast, entry, b_loc, inner_ty, span.clone())
+				cx.writebacks.append(wb)
+				cx.writeback_loops.append(cx.loop_depth)
+			}
+
 			then_body := check_block(cx, ast, then_ast)
 			cx.locals = saved_l
 
-			tex := cx.hir.push_extra(b_def)
-			_tb := cx.hir.push_extra(then_body)
-			then_hir := cx.hir.add_node(HK_BLOCK, TY_VOID, tex, 2, span.clone())
+			var then_stmts = [b_def, then_body]
+
+			if entry.valid {
+				_pw := cx.writebacks.pop()
+				_pl := cx.writeback_loops.pop()
+				then_stmts.append(wb)
+			}
+
+			tex := cx.hir.push_extra(then_stmts[0])
+			for ts_i in 1..then_stmts.length() {
+				_tb := cx.hir.push_extra(then_stmts[ts_i])
+			}
+
+			then_hir := cx.hir.add_node(
+				HK_BLOCK,
+				TY_VOID,
+				tex,
+				then_stmts.length().to_uint32() or 0,
+				span.clone(),
+			)
 			var else_hir = HIR_NONE
 			if else_ast != AST_NONE {
 				else_hir = if ast.tag(else_ast) == NK_IF {
@@ -3615,6 +3651,14 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			iex := cx.hir.push_extra(then_hir)
 			_ie := cx.hir.push_extra(else_hir)
 			if_h := cx.hir.add_node(HK_IF, TY_VOID, cond_h, iex, span.clone())
+
+			if entry.valid {
+				kex := cx.hir.push_extra(entry.key_def)
+				_kt := cx.hir.push_extra(def_tmp)
+				_ki := cx.hir.push_extra(if_h)
+				return cx.hir.add_node(HK_BLOCK, TY_VOID, kex, 3, span)
+			}
+
 			bex := cx.hir.push_extra(def_tmp)
 			_bi := cx.hir.push_extra(if_h)
 			return cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 2, span)
@@ -3971,6 +4015,118 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 		acc = cx.hir.add_node(HK_STR_CONCAT, TY_STRING, acc, parts[k], span.clone())
 	}
 	return acc
+}
+
+// `if var v = place[key]? {` binds the entry itself: the probe's key is kept in
+// a hidden local so the entry can be put back when the body exits.
+type EntryProbe {
+	valid Bool
+	probe, key_def, key_loc, key_ty, base_ast UInt32
+	is_map Bool
+}
+
+fn check_entry_probe(
+	var cx Checker,
+	ast Ast,
+	rhs_ast UInt32,
+	bmut Bool,
+	move span Span,
+) EntryProbe {
+	none := EntryProbe(
+		valid: false,
+		probe: HIR_NONE,
+		key_def: HIR_NONE,
+		key_loc: 0,
+		key_ty: 0,
+		base_ast: AST_NONE,
+		is_map: false,
+	)
+	if not bmut { return none }
+
+	var base_ast = AST_NONE
+	var key_ast = AST_NONE
+
+	if ast.tag(rhs_ast) == NK_TRY and ast.tag(ast.lhs(rhs_ast)) == NK_INDEX {
+		ix := ast.lhs(rhs_ast)
+		base_ast = ast.lhs(ix)
+		key_ast = ast.rhs(ix)
+	} else if ast.tag(rhs_ast) == NK_CALL_EXPR {
+		callee := ast.lhs(rhs_ast)
+		cex := ast.rhs(rhs_ast).to_int()
+		is_get := (
+			ast.tag(callee) == NK_MEMBER
+			and ast.strings.get(ast.rhs(callee)) == "get"
+			and ast.extra[cex] == 1
+		)
+		if not is_get { return none }
+
+		base_ast = ast.lhs(callee)
+		key_ast = ast.extra[cex + 1]
+	} else {
+		return none
+	}
+
+	base_h := check_expr(cx, ast, base_ast)
+	bty := cx.hir.ty(base_h)
+	var kt = TY_INT
+
+	if is_map_ty(bty) {
+		kt = cx.map_key(bty)
+	} else if not is_list_ty(bty) {
+		return none
+	}
+
+	key_h := coerce_expr(cx, check_expr(cx, ast, key_ast), kt, span.clone())
+	key_loc := cx.declare_local("__if_key", kt, false)
+	key_def := cx.hir.add_node(HK_LOCAL_DEF, kt, key_loc, key_h, span.clone())
+	key_get := cx.hir.add_node(HK_LOCAL_GET, kt, key_loc, 0, span.clone())
+	is_map := is_map_ty(bty)
+	vty := if is_map {
+		cx.map_val(bty)
+	} else {
+		cx.list_elem(bty)
+	}
+	probe := cx.hir.add_node(
+		if is_map { HK_MAP_GET } else { HK_LIST_GET_OPT },
+		make_nullable_ty(vty),
+		base_h,
+		key_get,
+		span.clone(),
+	)
+	return EntryProbe(
+		valid: true,
+		probe: probe,
+		key_def: key_def,
+		key_loc: key_loc,
+		key_ty: kt,
+		base_ast: base_ast,
+		is_map: is_map,
+	)
+}
+
+fn entry_writeback(
+	var cx Checker,
+	ast Ast,
+	entry EntryProbe,
+	b_loc,
+	inner_ty UInt32,
+	move span Span,
+) UInt32 {
+	base_ptr := check_lvalue_ptr(cx, ast, entry.base_ast, span.clone())
+	if base_ptr == HIR_NONE { return HIR_NONE }
+
+	key_get := cx.hir.add_node(
+		HK_LOCAL_GET,
+		entry.key_ty,
+		entry.key_loc,
+		0,
+		span.clone(),
+	)
+	val_get := cx.hir.add_node(HK_LOCAL_GET, inner_ty, b_loc, 0, span.clone())
+	ex := cx.hir.push_extra(key_get)
+	_v := cx.hir.push_extra(val_get)
+	op := if entry.is_map { HK_MAP_SET } else { HK_LIST_SET }
+	return cx.hir.add_node(op, TY_VOID, base_ptr, ex, span)
 }
 
 fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32 {
