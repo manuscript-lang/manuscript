@@ -1924,6 +1924,7 @@ fn var Parser.parse_stmt() UInt32 {
 		}
 
 		vname := self.peek_word()
+		name_sp := self.cur_span()
 		name_id := self.intern_advance()
 
 		if self.peek() == TK_COLON {
@@ -1957,12 +1958,14 @@ fn var Parser.parse_stmt() UInt32 {
 			)
 		}
 
-		return self.ast.add_node(
+		var_node := self.ast.add_node(
 			NK_VAR,
 			name_id,
 			init,
 			Span(self.file, start, self.cur_span().end),
 		)
+		self.ast.name_spans[var_node] = name_sp
+		return var_node
 	}
 
 	if k == TK_WHILE {
