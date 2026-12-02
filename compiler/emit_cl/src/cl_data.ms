@@ -1,0 +1,504 @@
+// ms: allow_effect ffi
+
+// Static read-only data, MsTypeDesc globals, string literals, and interface
+// vtables with Cranelift data/function relocations.
+import (
+	Bytes from "@std/bytes.ms",
+
+	TY_ERROR_VAL, declare_thunk_sig, type_layout from "./cl_abi.ms",
+	CL_IMPORT,
+	CL_LOCAL,
+	CL_RELOC_DATA,
+	CL_RELOC_FUNC,
+	ms_cl_declare_data,
+	ms_cl_declare_func,
+	ms_cl_define_data from "./cl_ffi.ms",
+	MIR_TY_BOOL,
+	MIR_TY_BYTES,
+	MIR_TY_ENUM_BASE,
+	MIR_TY_FLOAT32,
+	MIR_TY_FLOAT64,
+	MIR_TY_INT,
+	MIR_TY_INT16,
+	MIR_TY_INT32,
+	MIR_TY_INT8,
+	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
+	MIR_TY_PROMISE_BASE,
+	MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE,
+	MIR_TY_UINT16,
+	MIR_TY_UINT32,
+	MIR_TY_UINT64,
+	MIR_TY_UINT8,
+	MOP_IFACE_BOX,
+	MirModule from "@mir/mir.ms",
+)
+
+export type ClIfaceVtable {
+	cty, isid, data_id UInt32
+	thunk_ids List[UInt32]
+}
+
+export type ClDataTable {
+	str_data Map[String, UInt32]
+	nl_bytes_id, nl_str_id, err_prefix_id, err_nl_id, desc_int, desc_bool, desc_string, desc_bytes, desc_float, desc_float32, desc_i8, desc_i16, desc_i32 UInt32
+	desc_structs List[UInt32]
+	desc_enums List[UInt32]
+	desc_lists List[UInt32]
+	desc_maps List[UInt32]
+	desc_extra Map[UInt32, UInt32]
+	vtables List[ClIfaceVtable]
+	vtable_map Map[String, UInt32]
+}
+
+fn int_to_u8(v Int) UInt8 {
+	var rem = v % 256
+	if rem < 0 { rem += 256 }
+
+	var out UInt8 = 0
+
+	while rem >= 16 {
+		out += 16
+		rem -= 16
+	}
+
+	while rem > 0 {
+		out += 1
+		rem -= 1
+	}
+
+	return out
+}
+
+fn push_u32_le(var out List[UInt8], v UInt32) Void {
+	vi := v.to_int()
+	out.append(int_to_u8(vi))
+	out.append(int_to_u8(vi / 256))
+	out.append(int_to_u8(vi / 65536))
+	out.append(int_to_u8(vi / 16777216))
+}
+
+fn push_zeros(var out List[UInt8], count Int) Void {
+	for _i in 0..count {
+		out.append(0)
+	}
+}
+
+fn define_type_desc(
+	c UInt64,
+	data_id,
+	size,
+	align,
+	kind UInt32,
+	has_inner0 Bool,
+	inner0 UInt32,
+	has_inner1 Bool,
+	inner1 UInt32,
+) Void {
+	var raw = List[UInt8]()
+	push_u32_le(raw, size)
+	push_u32_le(raw, align)
+	push_u32_le(raw, kind)
+	push_u32_le(raw, 0)
+	push_zeros(raw, 48)
+
+	var roffs = List[UInt32]()
+	var rkinds = List[UInt32]()
+	var rtargets = List[UInt32]()
+	var raddends = List[Int]()
+
+	if has_inner0 {
+		roffs.append(16)
+		rkinds.append(CL_RELOC_DATA)
+		rtargets.append(inner0)
+		raddends.append(0)
+	}
+
+	if has_inner1 {
+		roffs.append(24)
+		rkinds.append(CL_RELOC_DATA)
+		rtargets.append(inner1)
+		raddends.append(0)
+	}
+
+	ms_cl_define_data(c, data_id, Bytes(raw), 64, 8, roffs, rkinds, rtargets, raddends)
+}
+
+export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
+	if ty == MIR_TY_STRING or ty == TY_ERROR_VAL { return dt.desc_string }
+	if ty == MIR_TY_BOOL { return dt.desc_bool }
+	if ty == MIR_TY_BYTES { return dt.desc_bytes }
+	if ty == MIR_TY_FLOAT64 { return dt.desc_float }
+	if ty == MIR_TY_FLOAT32 { return dt.desc_float32 }
+	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return dt.desc_i8 }
+	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return dt.desc_i16 }
+	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return dt.desc_i32 }
+	if ty == MIR_TY_INT or ty == MIR_TY_UINT64 { return dt.desc_int }
+
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		idx := (ty - MIR_TY_STRUCT_BASE).to_int()
+		if idx < dt.desc_structs.length() { return dt.desc_structs[idx] }
+	}
+
+	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
+		idx := (ty - MIR_TY_ENUM_BASE).to_int()
+		if idx < dt.desc_enums.length() { return dt.desc_enums[idx] }
+	}
+
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		idx := (ty - MIR_TY_LIST_BASE).to_int()
+		if idx < dt.desc_lists.length() { return dt.desc_lists[idx] }
+	}
+
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
+		idx := (ty - MIR_TY_MAP_BASE).to_int()
+		if idx < dt.desc_maps.length() { return dt.desc_maps[idx] }
+	}
+
+	if ty >= MIR_TY_PROMISE_BASE {
+		found := dt.desc_extra.get(ty)
+		if found != null { return found }
+	}
+
+	return dt.desc_int
+}
+
+fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) Void {
+	if ty < MIR_TY_PROMISE_BASE { return }
+	if dt.desc_extra.contains(ty) { return }
+
+	lay := type_layout(module, ty)
+	did := ms_cl_declare_data(c, f".desc_ty.{ty}", CL_LOCAL, false, false)
+	dt.desc_extra[ty] = did
+	define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
+}
+
+export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
+	empty_u32 List[UInt32] := []
+	empty_i64 List[Int] := []
+	empty_bytes := "".view_bytes()
+	var dt = ClDataTable(
+		str_data: Map[String, UInt32](),
+		nl_bytes_id: 0,
+		nl_str_id: 0,
+		err_prefix_id: 0,
+		err_nl_id: 0,
+		desc_int: 0,
+		desc_bool: 0,
+		desc_string: 0,
+		desc_bytes: 0,
+		desc_float: 0,
+		desc_float32: 0,
+		desc_i8: 0,
+		desc_i16: 0,
+		desc_i32: 0,
+		desc_structs: [],
+		desc_enums: [],
+		desc_lists: [],
+		desc_maps: [],
+		desc_extra: Map[UInt32, UInt32](),
+		vtables: [],
+		vtable_map: Map[String, UInt32](),
+	)
+
+	if module.uses_runtime {
+		// Runtime newline & error strings
+		nl_raw := "\n".view_bytes()
+		dt.nl_bytes_id = ms_cl_declare_data(c, ".ms_nl_bytes", CL_LOCAL, false, false)
+		ms_cl_define_data(
+			c,
+			dt.nl_bytes_id,
+			nl_raw,
+			1,
+			1,
+			empty_u32,
+			empty_u32,
+			empty_u32,
+			empty_i64,
+		)
+		dt.nl_str_id = ms_cl_declare_data(c, ".ms_nl", CL_LOCAL, false, false)
+
+		var nl_hdr = List[UInt8]()
+		push_zeros(nl_hdr, 8)
+
+		// Little-endian (STATIC_STR_TAG | 1) = 0x8000000000000001
+		nl_hdr.append(1)
+		push_zeros(nl_hdr, 6)
+		nl_hdr.append(128)
+
+		var nl_offs = List[UInt32]()
+		nl_offs.append(0)
+
+		nl_kinds List[UInt32] := [CL_RELOC_DATA]
+		nl_targets List[UInt32] := [dt.nl_bytes_id]
+		nl_addends List[Int] := [0]
+		ms_cl_define_data(
+			c,
+			dt.nl_str_id,
+			Bytes(nl_hdr),
+			16,
+			8,
+			nl_offs,
+			nl_kinds,
+			nl_targets,
+			nl_addends,
+		)
+		dt.err_prefix_id = ms_cl_declare_data(
+			c,
+			".ms_err_prefix",
+			CL_LOCAL,
+			false,
+			false,
+		)
+		ms_cl_define_data(
+			c,
+			dt.err_prefix_id,
+			"error: ".view_bytes(),
+			7,
+			1,
+			empty_u32,
+			empty_u32,
+			empty_u32,
+			empty_i64,
+		)
+		dt.err_nl_id = ms_cl_declare_data(c, ".ms_err_nl", CL_LOCAL, false, false)
+		ms_cl_define_data(
+			c,
+			dt.err_nl_id,
+			nl_raw,
+			1,
+			1,
+			empty_u32,
+			empty_u32,
+			empty_u32,
+			empty_i64,
+		)
+
+		// Builtin imported type descriptors
+		dt.desc_int = ms_cl_declare_data(c, "msrt_desc_int", CL_IMPORT, false, false)
+		dt.desc_bool = ms_cl_declare_data(c, "msrt_desc_bool", CL_IMPORT, false, false)
+		dt.desc_string = ms_cl_declare_data(
+			c,
+			"msrt_desc_string",
+			CL_IMPORT,
+			false,
+			false,
+		)
+		dt.desc_bytes = ms_cl_declare_data(
+			c,
+			"msrt_desc_bytes",
+			CL_IMPORT,
+			false,
+			false,
+		)
+		dt.desc_float = ms_cl_declare_data(
+			c,
+			"msrt_desc_float",
+			CL_IMPORT,
+			false,
+			false,
+		)
+		dt.desc_float32 = ms_cl_declare_data(
+			c,
+			"msrt_desc_float32",
+			CL_IMPORT,
+			false,
+			false,
+		)
+
+		// Local POD type descriptors
+		dt.desc_i8 = ms_cl_declare_data(c, ".desc_i8", CL_LOCAL, false, false)
+		define_type_desc(c, dt.desc_i8, 1, 1, 6, false, 0, false, 0)
+		dt.desc_i16 = ms_cl_declare_data(c, ".desc_i16", CL_LOCAL, false, false)
+		define_type_desc(c, dt.desc_i16, 2, 2, 6, false, 0, false, 0)
+		dt.desc_i32 = ms_cl_declare_data(c, ".desc_i32", CL_LOCAL, false, false)
+		define_type_desc(c, dt.desc_i32, 4, 4, 6, false, 0, false, 0)
+
+		for si in 0..module.structs.length() {
+			st := module.structs[si]
+			did := ms_cl_declare_data(c, f".desc_struct.{si}", CL_LOCAL, false, false)
+			dt.desc_structs.append(did)
+
+			lay := type_layout(module, MIR_TY_STRUCT_BASE + (si.to_uint32() or 0))
+			sz UInt32 := if st.is_iface { 16 } else { lay.size }
+			al UInt32 := if st.is_iface { 8 } else { lay.align }
+			define_type_desc(c, did, sz, al, 6, false, 0, false, 0)
+		}
+
+		for ei in 0..module.enums.length() {
+			did := ms_cl_declare_data(c, f".desc_enum.{ei}", CL_LOCAL, false, false)
+			dt.desc_enums.append(did)
+
+			lay := type_layout(module, MIR_TY_ENUM_BASE + (ei.to_uint32() or 0))
+			define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
+		}
+
+		// Emit POD descriptors for Nullable, Result, and Promise types used in
+		// collections or promises
+		for ty in module.list_elems {
+			ensure_extra_desc(c, module, dt, ty)
+		}
+		for ty in module.map_keys {
+			ensure_extra_desc(c, module, dt, ty)
+		}
+		for ty in module.map_vals {
+			ensure_extra_desc(c, module, dt, ty)
+		}
+		for pi in 0..module.promise_inners.length() {
+			ensure_extra_desc(
+				c,
+				module,
+				dt,
+				MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0),
+			)
+		}
+
+		// Declare list/map descriptors first so nested lists/maps can reference each
+		// other
+		for li in 0..module.list_elems.length() {
+			dt.desc_lists.append(
+				ms_cl_declare_data(
+					c,
+					f".desc_list.{li}",
+					CL_LOCAL,
+					false,
+					false,
+				)
+			)
+		}
+		for mi in 0..module.map_keys.length() {
+			dt.desc_maps.append(
+				ms_cl_declare_data(
+					c,
+					f".desc_map.{mi}",
+					CL_LOCAL,
+					false,
+					false,
+				)
+			)
+		}
+
+		for li in 0..module.list_elems.length() {
+			ed := type_desc_data_id(dt, module.list_elems[li])
+			define_type_desc(c, dt.desc_lists[li], 24, 8, 7, true, ed, false, 0)
+		}
+
+		for mi in 0..module.map_keys.length() {
+			kd := type_desc_data_id(dt, module.map_keys[mi])
+			vd := type_desc_data_id(dt, module.map_vals[mi])
+			define_type_desc(c, dt.desc_maps[mi], 56, 8, 8, true, kd, true, vd)
+		}
+
+		// String literal byte blobs
+		for f_idx in 0..module.funcs.length() {
+			f := module.funcs[f_idx]
+
+			for s_idx in 0..f.strings.length() {
+				s := f.strings[s_idx]
+				raw := s.view_bytes()
+				n := raw.length().to_uint32() or 0
+				did := ms_cl_declare_data(
+					c,
+					f".str.{f_idx}.{s_idx}",
+					CL_LOCAL,
+					false,
+					false,
+				)
+
+				if n == 0 {
+					ms_cl_define_data(
+						c,
+						did,
+						empty_bytes,
+						1,
+						1,
+						empty_u32,
+						empty_u32,
+						empty_u32,
+						empty_i64,
+					)
+				} else {
+					ms_cl_define_data(
+						c,
+						did,
+						raw,
+						n,
+						1,
+						empty_u32,
+						empty_u32,
+						empty_u32,
+						empty_i64,
+					)
+				}
+
+				dt.str_data[f"{f_idx}_{s_idx}"] = did
+			}
+		}
+	}
+
+	// Interface vtables & thunk declarations
+	for f in module.funcs {
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		for i in 0..f.ops.length() {
+			if f.ops[i] != MOP_IFACE_BOX { continue }
+
+			cty := f.tys[f.a[i].to_int()]
+			isid := f.b[i]
+			key := f"{cty}_{isid}"
+			if dt.vtable_map.contains(key) { continue }
+
+			iface := module.structs[isid.to_int()]
+			var thunk_ids = List[UInt32]()
+			var roffs = List[UInt32]()
+			var rkinds = List[UInt32]()
+			var rtargets = List[UInt32]()
+			var raddends = List[Int]()
+
+			for mi in 0..iface.iface_methods.length() {
+				mf := module.funcs[iface.iface_methods[mi].to_int()]
+				tsig := declare_thunk_sig(c, module, mf)
+				tfn := ms_cl_declare_func(
+					c,
+					f".thunk.{cty}.{isid}.{mi}",
+					tsig,
+					CL_LOCAL,
+				)
+				thunk_ids.append(tfn)
+				roffs.append((mi * 8).to_uint32() or 0)
+				rkinds.append(CL_RELOC_FUNC)
+				rtargets.append(tfn)
+				raddends.append(0)
+			}
+
+			vlen UInt32 := if iface.iface_methods.is_empty() {
+				8
+			} else {
+				(iface.iface_methods.length() * 8).to_uint32() or 8
+			}
+			vid := ms_cl_declare_data(
+				c,
+				f".vtable.{cty}.{isid}",
+				CL_LOCAL,
+				false,
+				false,
+			)
+			ms_cl_define_data(
+				c,
+				vid,
+				empty_bytes,
+				vlen,
+				8,
+				roffs,
+				rkinds,
+				rtargets,
+				raddends,
+			)
+			dt.vtable_map[key] = vid
+			dt.vtables.append(ClIfaceVtable(cty, isid, vid, thunk_ids))
+		}
+	}
+
+	return dt
+}

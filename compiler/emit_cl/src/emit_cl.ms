@@ -4,351 +4,429 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	CL_BAND,
-	CL_BOR,
-	CL_BXOR,
-	CL_EQ,
-	CL_EXPORT,
-	CL_I32,
+	declare_extern_sig,
+	declare_internal_sig,
+	has_sret,
+	same_abi_ty,
+	type_layout from "./cl_abi.ms",
+	ClDataTable, emit_static_data from "./cl_data.ms",
 	CL_I64,
-	CL_I8,
 	CL_IMPORT,
-	CL_IREDUCE,
 	CL_LOCAL,
-	CL_NE,
-	CL_NOTRAP_ALIGNED,
-	CL_SADD_OVF,
-	CL_SDIV,
-	CL_SGE,
-	CL_SGT,
-	CL_SLE,
-	CL_SLT,
-	CL_SMUL_OVF,
-	CL_SREM,
-	CL_SSUB_OVF,
-	ms_cl_binary,
 	ms_cl_block_new,
 	ms_cl_block_param,
-	ms_cl_brif,
 	ms_cl_call,
-	ms_cl_cast,
+	ms_cl_copy,
 	ms_cl_declare_func,
+	ms_cl_dwarf_dir,
+	ms_cl_dwarf_file,
 	ms_cl_enter,
 	ms_cl_entry,
 	ms_cl_error,
+	ms_cl_fill,
 	ms_cl_finish,
 	ms_cl_fn_begin,
 	ms_cl_fn_end,
+	ms_cl_fn_error,
 	ms_cl_fn_free,
 	ms_cl_fn_new,
 	ms_cl_free,
-	ms_cl_icmp,
-	ms_cl_iconst,
+	ms_cl_func_name,
 	ms_cl_jump,
 	ms_cl_last_error,
 	ms_cl_load,
-	ms_cl_load_mem,
 	ms_cl_new,
-	ms_cl_ovf,
 	ms_cl_ret,
-	ms_cl_seal_all,
-	ms_cl_sig_new,
-	ms_cl_sig_param,
-	ms_cl_sig_ret,
-	ms_cl_stack_addr,
-	ms_cl_stack_slot,
-	ms_cl_store,
-	ms_cl_trap from "./cl_ffi.ms",
-	MS_EXIT_ABORT from "@abi/abi.ms",
-	MIR_NONE,
-	MIR_TY_BOOL,
+	ms_cl_seal_all from "./cl_ffi.ms",
+	ClFnCx,
+	alloc_slot_addr,
+	emit_inst,
+	emit_term,
+	store_val,
+	zero_val from "./cl_inst.ms",
+	CL_NO_RET,
+	ClRt,
+	LineTable,
+	build_line_table,
+	cl_rt_new,
+	emit_cmp_str_body,
+	emit_entry_wrapper,
+	emit_srcloc_span,
+	rt_declare from "./cl_rt.ms",
+	MIR_TY_BYTES,
+	MIR_TY_ENUM_BASE,
+	MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
-	MOP_ADD_CHK,
-	MOP_AND,
-	MOP_BCONST,
-	MOP_BRIF,
-	MOP_CALL,
-	MOP_CMP_EQ,
-	MOP_CMP_GT,
-	MOP_CMP_LE,
-	MOP_CMP_LT,
-	MOP_CMP_NE,
-	MOP_DIV_CHK,
-	MOP_ICONST,
-	MOP_JMP,
-	MOP_LOCAL_LOAD,
-	MOP_LOCAL_STORE,
-	MOP_MOD_CHK,
-	MOP_MUL_CHK,
-	MOP_NEG_CHK,
-	MOP_NOT,
-	MOP_OR,
-	MOP_RET,
-	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
 )
 
-fn cl_ty(ty UInt32) UInt32 {
-	if ty == MIR_TY_BOOL { return CL_I8 }
-	return CL_I64
+fn find_concrete_method(module MirModule, name String) Int {
+	for i in 0..module.funcs.length() {
+		f := module.funcs[i]
+		if f.name == name and not f.is_extern and not f.blocks.is_empty() {
+			return i
+		}
+	}
+
+	return -1
 }
 
-fn emit_cl_checked_ovf(b UInt64, exit_fn, op, x, y UInt32) UInt32 {
-	packed := ms_cl_ovf(b, op, x, y)
-	res := (packed % 4294967296).to_uint32() or 0
-	flag := (packed / 4294967296).to_uint32() or 0
-	trap_blk := ms_cl_block_new(b)
-	ok_blk := ms_cl_block_new(b)
+fn emit_thunk_return_zero(b UInt64, module MirModule, ret_type, sret_p UInt32) Void {
 	empty List[UInt32] := []
-	ms_cl_brif(b, flag, trap_blk, empty, ok_blk, empty)
-	ms_cl_enter(b, trap_blk)
 
-	code := ms_cl_iconst(b, CL_I32, MS_EXIT_ABORT)
-	_r := ms_cl_call(b, exit_fn, [code], 0)
-	ms_cl_trap(b, 1)
-	ms_cl_enter(b, ok_blk)
-	return res
+	if ret_type == MIR_TY_VOID {
+		ms_cl_ret(b, empty)
+		return
+	}
+
+	if has_sret(ret_type) {
+		lay := type_layout(module, ret_type)
+		if lay.size > 0 { ms_cl_fill(b, sret_p, 0, lay.size) }
+		ms_cl_ret(b, empty)
+		return
+	}
+
+	ms_cl_ret(b, [zero_val(b, module, ret_type)])
+}
+
+fn emit_iface_thunks(
+	b UInt64,
+	module MirModule,
+	dt ClDataTable,
+	var rt ClRt,
+	fn_ids List[UInt32],
+) String? {
+	empty List[UInt32] := []
+
+	for vt in dt.vtables {
+		iface := module.structs[vt.isid.to_int()]
+
+		for mi in 0..vt.thunk_ids.length() {
+			mf := module.funcs[iface.iface_methods[mi].to_int()]
+			ms_cl_fn_begin(b, vt.thunk_ids[mi])
+
+			ent := ms_cl_entry(b)
+			ret_sret := has_sret(mf.ret_type)
+			sret_p UInt32 := if ret_sret { ms_cl_block_param(b, ent, 0) } else { 0 }
+			p_off UInt32 := if ret_sret { 1 } else { 0 }
+			self_ptr := ms_cl_block_param(b, ent, p_off)
+			sep := mf.name.last_index_of("__") or -1
+			mname := if sep >= 0 {
+				mf.name.slice(sep + 2, mf.name.length())
+			} else {
+				mf.name.clone()
+			}
+
+			if vt.cty == MIR_TY_BYTES and mname == "as_bytes" {
+				ms_cl_copy(b, sret_p, self_ptr, 24)
+				ms_cl_ret(b, empty)
+			} else if vt.cty == MIR_TY_STRING and mname == "as_bytes" {
+				vfn := rt_declare(
+					rt,
+					"msrt_string_view_bytes",
+					[CL_I64, CL_I64],
+					CL_NO_RET,
+				)
+				_r := ms_cl_call(b, vfn, [self_ptr, sret_p], 0)
+				ms_cl_ret(b, empty)
+			} else if vt.cty >= MIR_TY_STRUCT_BASE and vt.cty < MIR_TY_ENUM_BASE {
+				cs_name := module.structs[(vt.cty - MIR_TY_STRUCT_BASE).to_int()].name
+				cfi := find_concrete_method(module, f"{cs_name}__{mname}")
+
+				if cfi >= 0 {
+					cf := module.funcs[cfi]
+					var cargs = List[UInt32]()
+					var c_sret UInt32 = 0
+
+					if has_sret(cf.ret_type) {
+						c_sret = alloc_slot_addr(b, module, cf.ret_type)
+						cargs.append(c_sret)
+					}
+
+					cargs.append(self_ptr)
+
+					for pi in 1..cf.param_count.to_int() {
+						cpty := cf.local_types[pi]
+
+						if (
+							pi < mf.param_count.to_int()
+							and same_abi_ty(
+								module,
+								mf.local_types[pi],
+								cpty,
+							)
+						) {
+							cargs.append(
+								ms_cl_block_param(
+									b,
+									ent,
+									p_off + (
+										pi.to_uint32()
+										or 0
+									),
+								)
+							)
+						} else {
+							cargs.append(zero_val(b, module, cpty))
+						}
+					}
+
+					if has_sret(cf.ret_type) {
+						_r := ms_cl_call(b, fn_ids[cfi], cargs, 0)
+
+						if ret_sret and same_abi_ty(module, cf.ret_type, mf.ret_type) {
+							lay := type_layout(module, mf.ret_type)
+							if lay.size > 0 { ms_cl_copy(b, sret_p, c_sret, lay.size) }
+							ms_cl_ret(b, empty)
+						} else {
+							emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
+						}
+					} else if cf.ret_type == MIR_TY_VOID {
+						_r := ms_cl_call(b, fn_ids[cfi], cargs, 0)
+						emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
+					} else {
+						rets := ms_cl_call(b, fn_ids[cfi], cargs, 1)
+
+						if (
+							mf.ret_type != MIR_TY_VOID
+							and not ret_sret
+							and same_abi_ty(
+								module,
+								cf.ret_type,
+								mf.ret_type,
+							)
+						) {
+							ms_cl_ret(b, [rets[0]])
+						} else {
+							emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
+						}
+					}
+				} else {
+					emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
+				}
+			} else {
+				emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
+			}
+
+			ms_cl_seal_all(b)
+			if ms_cl_fn_end(b) != 0 {
+				return f"cranelift thunk `{mf.name}` failed: {ms_cl_fn_error(b)}"
+			}
+		}
+	}
+
+	return null
 }
 
 fn emit_cl_func(
 	b UInt64,
 	module MirModule,
 	f MirFunc,
+	f_idx Int,
+	dt ClDataTable,
+	var rt ClRt,
 	fn_ids List[UInt32],
-	exit_fn,
 	my_id UInt32,
-) Void {
+	tables List[LineTable],
+) String? {
 	ms_cl_fn_begin(b, my_id)
 
-	entry := ms_cl_entry(b)
+	ent := ms_cl_entry(b)
 	empty List[UInt32] := []
-
-	// Stack slots for every local
-	var slots = List[UInt32]()
+	ret_sret := has_sret(f.ret_type)
+	sret_ptr UInt32 := if ret_sret { ms_cl_block_param(b, ent, 0) } else { 0 }
+	p_off UInt32 := if ret_sret { 1 } else { 0 }
+	var local_ptrs = List[UInt32]()
 
 	for l in 0..f.local_types.length() {
-		sz UInt32 := if f.local_types[l] == MIR_TY_BOOL { 1 } else { 8 }
-		al UInt8 := if f.local_types[l] == MIR_TY_BOOL { 0 } else { 3 }
-		slots.append(ms_cl_stack_slot(b, sz, al))
+		is_var := l < f.param_is_var.length() and f.param_is_var[l]
+
+		if is_var {
+			local_ptrs.append(ms_cl_block_param(b, ent, p_off + (l.to_uint32() or 0)))
+		} else if f.local_types[l] == MIR_TY_VOID {
+			local_ptrs.append(0)
+		} else {
+			local_ptrs.append(alloc_slot_addr(b, module, f.local_types[l]))
+		}
 	}
 
 	for p in 0..f.param_count.to_int() {
-		pv := ms_cl_block_param(b, entry, p.to_uint32() or 0)
-		addr := ms_cl_stack_addr(b, slots[p], 0)
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, pv, addr, 0)
+		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+		if is_var or f.local_types[p] == MIR_TY_VOID { continue }
+
+		pv := ms_cl_block_param(b, ent, p_off + (p.to_uint32() or 0))
+		store_val(b, module, f.local_types[p], pv, local_ptrs[p], 0)
 	}
 
 	blks := (0..f.blocks.length()).map(_i => ms_cl_block_new(b))
 	ms_cl_jump(b, blks[0], empty)
 
-	// Value table indexed by MIR inst id
-	var vals = [0.to_uint32() or 0].repeated(f.ops.length())
+	vals := [0.to_uint32() or 0].repeated(f.ops.length())
+	var cx = ClFnCx(
+		b: b,
+		f_idx: f_idx,
+		sret_ptr: sret_ptr,
+		local_ptrs: local_ptrs,
+		vals: vals,
+		blks: blks,
+		fn_ids: fn_ids.clone(),
+	)
 
 	for b_idx in 0..f.blocks.length() {
-		ms_cl_enter(b, blks[b_idx])
+		ms_cl_enter(b, cx.blks[b_idx])
 
 		blk := f.blocks[b_idx]
 
 		for id in blk.insts {
-			i := id.to_int()
-			op := f.ops[i]
-			a := f.a[i]
-			bv := f.b[i]
+			idx := id.to_int()
 
-			if op == MOP_ICONST {
-				vals[i] = ms_cl_iconst(b, CL_I64, f.ints[a.to_int()])
-			} else if op == MOP_BCONST {
-				vals[i] = ms_cl_iconst(b, CL_I8, a.to_int())
-			} else if op == MOP_LOCAL_LOAD {
-				addr := ms_cl_stack_addr(b, slots[a.to_int()], 0)
-				vals[i] = ms_cl_load_mem(
-					b,
-					cl_ty(f.local_types[a.to_int()]),
-					CL_NOTRAP_ALIGNED,
-					addr,
-					0,
-				)
-			} else if op == MOP_LOCAL_STORE {
-				addr := ms_cl_stack_addr(b, slots[a.to_int()], 0)
-				ms_cl_store(b, CL_NOTRAP_ALIGNED, vals[bv.to_int()], addr, 0)
-			} else if op == MOP_NEG_CHK {
-				zero := ms_cl_iconst(b, CL_I64, 0)
-				vals[i] = emit_cl_checked_ovf(
-					b,
-					exit_fn,
-					CL_SSUB_OVF,
-					zero,
-					vals[a.to_int()],
-				)
-			} else if op == MOP_NOT {
-				one := ms_cl_iconst(b, CL_I8, 1)
-				vals[i] = ms_cl_binary(b, CL_BXOR, vals[a.to_int()], one)
-			} else if op == MOP_ADD_CHK {
-				vals[i] = emit_cl_checked_ovf(
-					b,
-					exit_fn,
-					CL_SADD_OVF,
-					vals[a.to_int()],
-					vals[bv.to_int()],
-				)
-			} else if op == MOP_SUB_CHK {
-				vals[i] = emit_cl_checked_ovf(
-					b,
-					exit_fn,
-					CL_SSUB_OVF,
-					vals[a.to_int()],
-					vals[bv.to_int()],
-				)
-			} else if op == MOP_MUL_CHK {
-				vals[i] = emit_cl_checked_ovf(
-					b,
-					exit_fn,
-					CL_SMUL_OVF,
-					vals[a.to_int()],
-					vals[bv.to_int()],
-				)
-			} else if op == MOP_DIV_CHK or op == MOP_MOD_CHK {
-				zero := ms_cl_iconst(b, CL_I64, 0)
-				is_z := ms_cl_icmp(b, CL_EQ, vals[bv.to_int()], zero)
-				trap_blk := ms_cl_block_new(b)
-				ok_blk := ms_cl_block_new(b)
-				ms_cl_brif(b, is_z, trap_blk, empty, ok_blk, empty)
-				ms_cl_enter(b, trap_blk)
-
-				code := ms_cl_iconst(b, CL_I32, MS_EXIT_ABORT)
-				_r := ms_cl_call(b, exit_fn, [code], 0)
-				ms_cl_trap(b, 1)
-				ms_cl_enter(b, ok_blk)
-
-				cop := if op == MOP_DIV_CHK { CL_SDIV } else { CL_SREM }
-				vals[i] = ms_cl_binary(b, cop, vals[a.to_int()], vals[bv.to_int()])
-			} else if op == MOP_AND {
-				vals[i] = ms_cl_binary(b, CL_BAND, vals[a.to_int()], vals[bv.to_int()])
-			} else if op == MOP_OR {
-				vals[i] = ms_cl_binary(b, CL_BOR, vals[a.to_int()], vals[bv.to_int()])
-			} else if op == MOP_CALL {
-				callee_id := fn_ids[a.to_int()]
-				callee_ret := module.funcs[a.to_int()].ret_type
-				ex := bv.to_int()
-				argc := f.extra[ex].to_int()
-				cargs := (0..argc).map(k => vals[f.extra[ex + 1 + k].to_int()])
-				nrets UInt32 := if callee_ret == MIR_TY_VOID { 0 } else { 1 }
-				rets := ms_cl_call(b, callee_id, cargs, nrets)
-				if nrets == 1 { vals[i] = rets[0] }
-			} else {
-				cc := if op == MOP_CMP_EQ {
-					CL_EQ
-				} else if op == MOP_CMP_NE {
-					CL_NE
-				} else if op == MOP_CMP_LT {
-					CL_SLT
-				} else if op == MOP_CMP_LE {
-					CL_SLE
-				} else if op == MOP_CMP_GT {
-					CL_SGT
-				} else {
-					CL_SGE
-				}
-				vals[i] = ms_cl_icmp(b, cc, vals[a.to_int()], vals[bv.to_int()])
+			if idx < f.spans.length() {
+				sp := f.spans[idx]
+				emit_srcloc_span(b, tables, sp.file, sp.start, sp.end)
 			}
+
+			emit_inst(module, f, cx, dt, rt, id)
 		}
 
-		t := blk.term.to_int()
-		top := f.ops[t]
+		t_idx := blk.term.to_int()
 
-		if top == MOP_JMP {
-			ms_cl_jump(b, blks[f.a[t].to_int()], empty)
-		} else if top == MOP_BRIF {
-			ex := f.b[t].to_int()
-			ms_cl_brif(
-				b,
-				vals[f.a[t].to_int()],
-				blks[f.extra[ex].to_int()],
-				empty,
-				blks[f.extra[ex + 1].to_int()],
-				empty,
-			)
-		} else if top == MOP_RET {
-			if f.a[t] == MIR_NONE or f.ret_type == MIR_TY_VOID {
-				ms_cl_ret(b, empty)
-			} else {
-				ms_cl_ret(b, [vals[f.a[t].to_int()]])
-			}
+		if t_idx < f.spans.length() {
+			sp := f.spans[t_idx]
+			emit_srcloc_span(b, tables, sp.file, sp.start, sp.end)
 		}
+
+		emit_term(module, f, cx, blk.term)
 	}
 
 	ms_cl_seal_all(b)
+	if ms_cl_fn_end(b) != 0 {
+		return f"cranelift fn `{f.name}` failed: {ms_cl_fn_error(b)}"
+	}
 
-	_e := ms_cl_fn_end(b)
+	return null
 }
 
-export fn emit_cranelift_object(library String, module MirModule) Bytes! {
+export fn emit_cranelift_object(library String, module MirModule) Bytes! => (
+	emit_cranelift_object_with_debug(library, module, "", [], [])
+)
+
+export fn emit_cranelift_object_with_debug(
+	library String,
+	module MirModule,
+	dwarf_dir String,
+	file_paths,
+	file_sources List[String],
+) Bytes! {
 	if ms_cl_load(library) != 0 {
 		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
 	}
 
-	empty_strs List[String] := []
-	c := ms_cl_new("", empty_strs, empty_strs)
+	c := ms_cl_new("", ["opt_level"], ["speed"])
 	if c == 0 {
 		return error(Error(f"cranelift init failed: {ms_cl_error(0)}"))
 	}
 
-	// Declare C `exit(i32)`
-	exit_sig := ms_cl_sig_new(c)
-	ms_cl_sig_param(c, exit_sig, CL_I32, 0)
+	if not dwarf_dir.is_empty() {
+		ms_cl_dwarf_dir(c, dwarf_dir)
+	}
+	for fi in 0..file_paths.length() {
+		if not file_paths[fi].is_empty() {
+			ms_cl_dwarf_file(c, fi.to_uint32() or 0, file_paths[fi])
+		}
+	}
 
-	exit_fn := ms_cl_declare_func(c, "exit", exit_sig, CL_IMPORT)
+	tables := file_sources.map(src => build_line_table(src))
+	dt := emit_static_data(c, module)
+	var rt = cl_rt_new(c, module.uses_runtime)
 
-	// Declare every Manuscript function
+	// Declare every function in the module
 	var fn_ids = List[UInt32]()
 	var main_idx = -1
 
 	for i in 0..module.funcs.length() {
 		f := module.funcs[i]
+
+		if f.is_extern {
+			if f.name.contains("__") {
+				fn_ids.append(0)
+				continue
+			}
+
+			cached := rt.funcs.get(f.name)
+
+			if cached != null {
+				fn_ids.append(cached)
+				continue
+			}
+
+			sig := declare_extern_sig(c, module, f)
+			fid := ms_cl_declare_func(c, f.name, sig, CL_IMPORT)
+			rt.funcs[f.name.clone()] = fid
+			fn_ids.append(fid)
+			continue
+		}
+
+		if f.blocks.is_empty() {
+			fn_ids.append(0)
+			continue
+		}
+
 		if f.name == "main" { main_idx = i }
 
-		sig := ms_cl_sig_new(c)
-		for p in 0..f.param_count.to_int() {
-			ms_cl_sig_param(c, sig, cl_ty(f.local_types[p]), 0)
-		}
-		if f.ret_type != MIR_TY_VOID {
-			ms_cl_sig_ret(c, sig, cl_ty(f.ret_type), 0)
-		}
-		fn_ids.append(ms_cl_declare_func(c, f"ms_fn_{f.name}", sig, CL_LOCAL))
+		sig := declare_internal_sig(c, module, f)
+		fid := ms_cl_declare_func(c, f"ms_fn_{f.name}", sig, CL_LOCAL)
+		ms_cl_func_name(c, fid, f.name)
+		fn_ids.append(fid)
 	}
 
 	b := ms_cl_fn_new(c)
-	for i in 0..module.funcs.length() {
-		emit_cl_func(b, module, module.funcs[i], fn_ids, exit_fn, fn_ids[i])
+	cmp_err := emit_cmp_str_body(b, rt)
+
+	if cmp_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(cmp_err))
 	}
 
-	// Emit C `main(i32, ptr) -> i32` wrapper
-	if main_idx >= 0 {
-		msig := ms_cl_sig_new(c)
-		ms_cl_sig_param(c, msig, CL_I32, 0)
-		ms_cl_sig_param(c, msig, CL_I64, 0)
-		ms_cl_sig_ret(c, msig, CL_I32, 0)
+	for i in 0..module.funcs.length() {
+		f := module.funcs[i]
+		if f.is_extern or f.blocks.is_empty() { continue }
 
-		mfn := ms_cl_declare_func(c, "main", msig, CL_EXPORT)
-		ms_cl_fn_begin(b, mfn)
+		err := emit_cl_func(b, module, f, i, dt, rt, fn_ids, fn_ids[i], tables)
 
-		_ent := ms_cl_entry(b)
-		empty List[UInt32] := []
-
-		if module.funcs[main_idx].ret_type == MIR_TY_VOID {
-			_r := ms_cl_call(b, fn_ids[main_idx], empty, 0)
-			z := ms_cl_iconst(b, CL_I32, 0)
-			ms_cl_ret(b, [z])
-		} else {
-			rets := ms_cl_call(b, fn_ids[main_idx], empty, 1)
-			code := ms_cl_cast(b, CL_IREDUCE, CL_I32, rets[0])
-			ms_cl_ret(b, [code])
+		if err != null {
+			ms_cl_fn_free(b)
+			ms_cl_free(c)
+			return error(Error(err))
 		}
+	}
 
-		ms_cl_seal_all(b)
+	thunk_err := emit_iface_thunks(b, module, dt, rt, fn_ids)
 
-		_end := ms_cl_fn_end(b)
+	if thunk_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(thunk_err))
+	}
+
+	if main_idx >= 0 {
+		entry_err := emit_entry_wrapper(
+			c,
+			b,
+			module,
+			dt,
+			rt,
+			fn_ids[main_idx],
+			module.funcs[main_idx].ret_type,
+		)
+
+		if entry_err != null {
+			ms_cl_fn_free(b)
+			ms_cl_free(c)
+			return error(Error(entry_err))
+		}
 	}
 
 	ms_cl_fn_free(b)
