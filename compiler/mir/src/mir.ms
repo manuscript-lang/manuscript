@@ -281,11 +281,13 @@ fn var MirFunc.terminate(blk UInt32, op UInt8, a, b UInt32, move span Span) Void
 }
 
 // Frees the owner `local` when its flag `flag` says it still holds the value.
-fn var MirFunc.drop_owner(cur, local, flag UInt32, span Span) Void {
+// Returns the load of the value: its drop is the instruction two on.
+fn var MirFunc.drop_owner(cur, local, flag UInt32, span Span) UInt32 {
 	ty := self.local_types[local.to_int()]
 	v := self.emit(cur, MOP_LOCAL_LOAD, ty, local, 0, span.clone())
 	c := self.emit(cur, MOP_LOCAL_LOAD, MIR_TY_BOOL, flag, 0, span.clone())
 	_d := self.emit(cur, MOP_DROP, MIR_TY_VOID, v, c, span.clone())
+	return v
 }
 
 fn MirFunc.is_terminated(blk UInt32) Bool => self.blocks[blk.to_int()].term != MIR_NONE

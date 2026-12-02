@@ -13,6 +13,7 @@ import (
 	MOP_FLOAT_TO_STR,
 	MOP_INT_TO_STR,
 	MOP_LIST_JOIN,
+	MOP_LOCAL_LOAD,
 	MOP_PRINT_STR,
 	MOP_STR_CLONE,
 	MOP_STR_CONCAT,
@@ -55,6 +56,9 @@ export type Drops {
 	// Where the temporaries of each statement being lowered begin.
 	bases List[Int] = []
 	noted Map[UInt32, Bool] = Map[UInt32, Bool]()
+	// Each drop of an owner at a scope end: the owner's local and the load it frees.
+	drop_locals List[UInt32] = []
+	drop_loads List[UInt32] = []
 }
 
 // The types whose values this slice frees.
@@ -63,7 +67,7 @@ export fn owns_ty(ty UInt32) Bool => ty == MIR_TY_STRING
 fn Drops.is_move(node UInt32) Bool => self.enabled and self.moves.contains(node)
 
 // A fresh owned value of an owned type, judged by the instruction that made it.
-fn makes_owned(hir HirModule, f MirFunc, val UInt32) Bool {
+export fn makes_owned(hir HirModule, f MirFunc, val UInt32) Bool {
 	if val == MIR_NONE or not owns_ty(f.tys[val.to_int()]) { return false }
 
 	op := f.ops[val.to_int()]
@@ -243,6 +247,42 @@ fn Drops.owners_from(from Int) List[Owner] {
 		}
 	}
 
+	return out
+}
+
+// The owner drops to cancel. An owner whose value some instruction keeps without
+// having released its flag (a store, a wrapped result, anything unlisted) may live on
+// elsewhere, so none of its scope-end drops run: it leaks rather than freeing early.
+fn Drops.seal(hir HirModule, f MirFunc) List[UInt32] {
+	var out List[UInt32] = []
+	if self.drop_locals.is_empty() { return out }
+
+	var own_loads = Map[UInt32, Bool]()
+	for v in self.drop_loads {
+		own_loads[v] = true
+	}
+
+	var kept = Map[UInt32, Bool]()
+
+	for id in 0..f.ops.length() {
+		local := f.a[id]
+		if f.ops[id] != MOP_LOCAL_LOAD or not self.flags.contains(
+			local
+		) { continue }
+
+		uid := id.to_uint32() or 0
+		if own_loads.contains(
+			uid
+		) or self.noted.contains(uid) { continue }
+
+		if not only_read(hir, f, uid) { kept[local] = true }
+	}
+
+	for i in 0..self.drop_locals.length() {
+		if kept.contains(self.drop_locals[i]) {
+			out.append(self.drop_loads[i] + 2)
+		}
+	}
 	return out
 }
 

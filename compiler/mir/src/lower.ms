@@ -1,6 +1,6 @@
 // HIR -> packed SoA MIR lowering with explicit CFG blocks and checked arithmetic ops.
 import (
-	Drops, Owner, owns_ty from "./drops.ms",
+	Drops, Owner, makes_owned, owns_ty from "./drops.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_RESULT_BASE,
@@ -287,6 +287,19 @@ fn var LowerFn.register(local UInt32, span Span) Void {
 	self.set_flag(known, 1, span)
 }
 
+// A result takes the value it wraps: an owner named there is handed on.
+fn var LowerFn.taken(val UInt32, span Span) Void {
+	if not self.dr.enabled or val == MIR_NONE { return }
+
+	i := val.to_int()
+	local := self.func.a[i]
+
+	if self.func.ops[i] == MOP_LOCAL_LOAD and self.dr.flags.contains(local) {
+		self.release(local, span)
+		self.dr.note_moved(self.cur, local, val)
+	}
+}
+
 // An owner's value was handed on: it no longer frees it.
 fn var LowerFn.release(local UInt32, span Span) Void {
 	flag := self.dr.flags.get(local)
@@ -300,7 +313,9 @@ fn var LowerFn.drop_old(local UInt32, span Span) Void {
 	flag := self.dr.flags.get(local)
 	if flag == null { return }
 
-	self.func.drop_owner(self.cur, local, flag, span)
+	v := self.func.drop_owner(self.cur, local, flag, span)
+	self.dr.drop_locals.append(local)
+	self.dr.drop_loads.append(v)
 }
 
 // Frees the owners of the scopes from depth `from` on, innermost first, without
@@ -311,7 +326,9 @@ fn var LowerFn.drop_scopes(from Int, span Span) Void {
 	) { return }
 
 	for o in self.dr.owners_from(from) {
-		self.func.drop_owner(self.cur, o.local, o.flag, span.clone())
+		v := self.func.drop_owner(self.cur, o.local, o.flag, span.clone())
+		self.dr.drop_locals.append(o.local)
+		self.dr.drop_loads.append(v)
 	}
 }
 
@@ -707,6 +724,25 @@ fn var LowerFn.lower_expr_inner(hir HirModule, node UInt32) UInt32 {
 			}
 		}
 
+		// The block's value outlives its scope: an owner it names is handed on, and a
+		// value that may view an owner keeps the scope's owners from freeing it.
+		if (
+			self.dr.enabled
+			and last != MIR_NONE
+			and owns_ty(self.func.tys[last.to_int()])
+		) {
+			li := last.to_int()
+			local := self.func.a[li]
+
+			if self.func.ops[li] == MOP_LOCAL_LOAD and self.dr.flags.contains(local) {
+				self.release(local, span.clone())
+				self.dr.note_moved(self.cur, local, last)
+			} else if not makes_owned(hir, self.func, last) {
+				self.dr.pop_scope()
+				return last
+			}
+		}
+
 		self.drop_scopes(self.dr.depth() - 1, span.clone())
 		self.dr.pop_scope()
 		return last
@@ -901,11 +937,13 @@ fn var LowerFn.lower_expr_inner(hir HirModule, node UInt32) UInt32 {
 		} else {
 			MIR_NONE
 		}
+		self.taken(v, span.clone())
 		return self.func.emit(self.cur, MOP_RES_OK, ty, v, 0, span)
 	}
 
 	if tag == HK_RES_ERR {
 		v := self.lower_expr(hir, hir.lhs(node))
+		self.taken(v, span.clone())
 		return self.func.emit(self.cur, MOP_RES_ERR, ty, v, 0, span)
 	}
 
@@ -1891,11 +1929,26 @@ fn var LowerFn.lower_expr_inner(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_CLOSURE {
 		env_h := hir.rhs(node)
+		first := self.func.ops.length()
 		env_v := if env_h != HIR_NONE {
 			self.lower_expr(hir, env_h)
 		} else {
 			MIR_NONE
 		}
+
+		// A closure may outlive the scope of what it captures: an owner it takes is
+		// not freed at that scope's end.
+		if self.dr.enabled {
+			for id in first..self.func.ops.length() {
+				local := self.func.a[id]
+				if self.func.ops[id] == MOP_LOCAL_LOAD and self.dr.flags.contains(
+					local
+				) {
+					self.release(local, span.clone())
+				}
+			}
+		}
+
 		return self.func.emit(self.cur, MOP_CLOSURE, ty, hir.lhs(node), env_v, span)
 	}
 
@@ -2391,6 +2444,14 @@ fn lower_one_func(hir HirModule, f HirFunc, moves List[UInt32], drops Bool) MirF
 		} else {
 			lf.func.terminate(lf.cur, MOP_RET, MIR_NONE, 0, span_none())
 		}
+	}
+
+	for d in lf.dr.seal(hir, lf.func) {
+		di := d.to_int()
+		lf.func.ops[di] = MOP_BCONST
+		lf.func.a[di] = 0
+		lf.func.b[di] = 0
+		lf.func.tys[di] = MIR_TY_BOOL
 	}
 
 	return lf.func
