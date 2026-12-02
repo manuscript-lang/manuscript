@@ -1957,6 +1957,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			not cx.has_error_ty(ety)
 			and not cx.has_error_ty(cx.current_ret)
 			and ety != cx.current_ret
+			and ety != TY_NEVER
 		) {
 			cx.report(
 				span.clone(),
