@@ -64,6 +64,12 @@ fn finding_end(source String, offset Int) Int {
 		return if name == 0 { end } else { offset + name }
 	}
 
+	// The end of a line has no token of its own: the range covers its newline, as the C
+	// server's does.
+	if offset < bytes.length() and bytes.get(
+		offset
+	) == 10 { return offset + 1 }
+
 	return offset
 }
 
