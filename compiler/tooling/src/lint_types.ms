@@ -2,7 +2,7 @@
 // what a receiver is (`s.length() == 0` on a String) read it here, as the C lint reads
 // the type facts of the checked program (src/tooling/lint.c).
 import (
-	HirModule from "@hir/hir.ms",
+	HK_CALL, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 )
 
@@ -12,6 +12,10 @@ import (
 export type TypeIndex {
 	names Map[Int, String]
 	tags Map[Int, UInt8] = Map[Int, UInt8]()
+	// The function each call written at a span calls, and the function each declaration
+	// written at a span declares, by function id.
+	callees Map[Int, UInt32] = Map[Int, UInt32]()
+	decls Map[Int, UInt32] = Map[Int, UInt32]()
 }
 
 fn span_key(start, end UInt32) Int => start.to_int() * 4294967296 + end.to_int()
@@ -34,7 +38,21 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 			if not shown.contains(ty) { shown[ty] = type_show(hir, hir.tys[i]) }
 			files[span.file.to_int()].names[key] = shown[ty].clone()
 			files[span.file.to_int()].tags[key] = hir.tags[i]
+			if hir.tags[i] == HK_CALL {
+				files[span.file.to_int()].callees[key] = hir.a[i]
+			}
 		}
+	}
+
+	for fn_id in 0..hir.funcs.length() {
+		span := hir.funcs[fn_id].span
+		while files.length() <= span.file.to_int() {
+			files.append(TypeIndex(Map[Int, String]()))
+		}
+		files[span.file.to_int()].decls[span_key(span.start, span.end)] = (
+			fn_id.to_uint32()
+			or 0
+		)
 	}
 
 	return files
@@ -49,4 +67,14 @@ export fn type_at(index TypeIndex, start, end UInt32) String {
 // none.
 export fn tag_at(index TypeIndex, start, end UInt32) UInt8 {
 	return index.tags.get(span_key(start, end)) or 0
+}
+
+// The function the call written `[start, end)` calls, or `none`.
+export fn callee_at(index TypeIndex, start, end UInt32) UInt32? {
+	return index.callees.get(span_key(start, end))
+}
+
+// The function declared at `[start, end)`, or `none`.
+export fn decl_at(index TypeIndex, start, end UInt32) UInt32? {
+	return index.decls.get(span_key(start, end))
 }

@@ -89,3 +89,16 @@ test "reports an unreachable statement where the C lint does" {
 	found := lint_typed(source, indexes[0].clone())
 	expect_equal(found.map(f => placed(source, f.code, f.start)), ["MSL103 3:5"])?
 }
+
+test "reports a function that calls itself on every path where the C lint does" {
+	path := canonicalize("../../tests/commands/check/lint-recursion/input/main.ms")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	indexes := type_indexes(hir)
+	source := graph.modules[0].source.clone()
+	found := lint_typed(source, indexes[0].clone())
+	expect_equal(
+		found.map(f => placed(source, f.code, f.start)),
+		["MSL112 1:1", "MSL112 8:1"],
+	)?
+}
