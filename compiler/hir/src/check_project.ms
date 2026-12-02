@@ -3,6 +3,7 @@
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
 	eval_const_int from "./check_const.ms",
+	check_constants from "./check_constants.ms",
 	populate_enum_cases from "./check_decl.ms",
 	check_block,
 	check_expr,
@@ -113,6 +114,7 @@ fn register_project_structs(
 		mi := mid_u.to_int()
 		ast := graph.modules[mi].ast
 		cx.hir.diags.append_all(ast.diags.clone())
+		check_constants(cx, ast)
 
 		for decl in ast.decls {
 			tag := ast.tag(decl)
