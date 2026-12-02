@@ -793,11 +793,9 @@ export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
 		)
 	)
 
-	var sig_vars = List[Bool]()
-	for k in 0..target.param_types.length() {
-		sig_vars.append(k < target.param_is_var.length() and target.param_is_var[k])
-	}
-
+	sig_vars := (0..target.param_types.length()).map(
+		k => k < target.param_is_var.length() and target.param_is_var[k]
+	)
 	fn_ty := cx.intern_fn_ty_vars(target.param_types, sig_vars, target.ret_type)
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, wfid, HIR_NONE, span.clone())
 }
