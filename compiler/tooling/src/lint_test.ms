@@ -2,6 +2,7 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	lint_printable, lint_source from "./lint.ms",
+	LintFinding from "./lint_finding.ms",
 	lint_is_error, lint_rule, lint_rules from "./lint_rules.ms",
 )
 
@@ -63,4 +64,60 @@ test "findings print with their rule severity" {
 	printable := lint_printable("main.ms", found[0])
 	expect_true(printable.warning)?
 	expect_equal(printable.code, "MSL001")?
+}
+
+fn apply(source String, finding LintFinding) String {
+	bs := source.to_bytes()
+	head := bs.view(0, finding.fix_start.to_int()).decode_utf8() or ""
+	tail := bs.view(finding.fix_end.to_int(), bs.length()).decode_utf8() or ""
+	return head + finding.replacement + tail
+}
+
+test "an unused import is reported with the edit that removes its line" {
+	src := "import read_file from \"@std/os/fs.ms\"\n\nfn main() Void {\n\tprint(\"hi\")\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.length(), 1)?
+	expect_equal(found[0].code, "MSL102")?
+	expect_equal(found[0].message, "Import read_file is never used")?
+	expect_equal(found[0].start, 7)?
+	expect_equal(found[0].fix_start, 0)?
+	expect_equal(found[0].fix_end, 38)?
+	expect_equal(apply(src, found[0]), "\nfn main() Void {\n\tprint(\"hi\")\n}\n")?
+}
+
+test "imports used as code, as a type or inside an f-string are kept" {
+	src := "import a, b, c from \"x.ms\"\n\nfn main(v b) Void {\n\tprint(f\"{c(1)}\")\n\ta()\n}\n"
+	expect_equal(codes("main.ms", src).length(), 0)?
+}
+
+test "one unused name leaves the others and the comma goes with it" {
+	src := "import a, b, c from \"x.ms\"\n\nfn main() Void {\n\ta()\n\tc()\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.length(), 1)?
+	expect_equal(
+		apply(src, found[0]),
+		"import a, c from \"x.ms\"\n\nfn main() Void {\n\ta()\n\tc()\n}\n",
+	)?
+
+	last := "import a, b from \"x.ms\"\n\nfn main() Void {\n\ta()\n}\n"
+	found_last := lint_source("main.ms", last)
+	expect_equal(
+		apply(last, found_last[0]),
+		"import a from \"x.ms\"\n\nfn main() Void {\n\ta()\n}\n",
+	)?
+}
+
+test "grouped imports drop an unused clause or the whole group" {
+	src := "import (\n\ta from \"x.ms\",\n\tb from \"y.ms\",\n)\n\nfn main() Void {\n\ta()\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.length(), 1)?
+	expect_equal(
+		apply(src, found[0]),
+		"import (\n\ta from \"x.ms\",\n)\n\nfn main() Void {\n\ta()\n}\n",
+	)?
+
+	all := "import (\n\ta from \"x.ms\",\n\tb from \"y.ms\",\n)\n\nfn main() Void {\n}\n"
+	every := lint_source("main.ms", all)
+	expect_equal(every.length(), 2)?
+	expect_equal(apply(all, every[0]), "\nfn main() Void {\n}\n")?
 }
