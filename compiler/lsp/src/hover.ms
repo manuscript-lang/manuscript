@@ -7,7 +7,7 @@ import (
 	read_file from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
 
-	declaration_text from "./declaration_text.ms",
+	constant_declaration, declaration_text from "./declaration_text.ms",
 	bundled_effects, effects_block, with_effects from "./effects.ms",
 	enclosing_type, expression_hover from "./expression_hover.ms",
 	member_at, member_text from "./members.ms",
@@ -309,10 +309,30 @@ fn import_text(
 	target := import_target(path, source, overlay, ast, at)
 	if target == null { return null }
 
-	text := declaration_text(target.source, target.ast, target.at)
-	if text == null { return null }
-
 	done := checked(path, overlay)
+	text := declaration_text(target.source, target.ast, target.at)
+
+	if text == null {
+		// A constant: shown as its name and type, the type read in its own module.
+		var owner Checked? = null
+
+		if done != null {
+			module := done.graph.path_to_id.get(target.path)
+			if module != null {
+				owner = Checked(
+					graph: done.graph.clone(),
+					hir: done.hir.clone(),
+					file: module,
+				)
+			}
+		}
+
+		found := constant_text(owner, target.source, target.ast, target.at)
+		if found == null { return null }
+
+		return constant_declaration(target.source, target.ast, target.at, found)
+	}
+
 	if done == null { return text }
 
 	block := effects_block(
@@ -554,7 +574,6 @@ fn std_type_text(std StdIndex, name String) String? {
 	)
 }
 
-// The declaration at `at` of this document, with the effects of a function.
 // The `name Type` of the top-level constant whose name starts at `at`: its annotation,
 // else the type of its checked initialiser (a plain integer constant is an `Int`).
 fn constant_text(done Checked?, source String, ast Ast, at Int) String? {
@@ -587,6 +606,7 @@ fn constant_text(done Checked?, source String, ast Ast, at Int) String? {
 	return null
 }
 
+// The declaration at `at` of this document, with the effects of a function.
 fn own_text(path, source String, overlay Map[String, String], ast Ast, at Int) String? {
 	text := declaration_text(source, ast, at)
 
@@ -594,7 +614,7 @@ fn own_text(path, source String, overlay Map[String, String], ast Ast, at Int) S
 		found := constant_text(checked(path, overlay), source, ast, at)
 		if found == null { return null }
 
-		return f"```manuscript\n{found}\n```"
+		return constant_declaration(source, ast, at, found)
 	}
 
 	done := checked(path, overlay)

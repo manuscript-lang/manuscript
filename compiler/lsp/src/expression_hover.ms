@@ -3,7 +3,7 @@
 
 // Hover on a literal or an operator: the text and the type of the expression it makes.
 import (
-	type_over from "./members.ms",
+	receiver_type_at, type_over from "./members.ms",
 	hover_result from "./protocol.ms",
 	HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
@@ -51,27 +51,6 @@ export fn enclosing_type(hir HirModule, file UInt32, a, b Int) UInt32? {
 
 		if best == null or size < width {
 			best = hir.tys[id]
-			width = size
-		}
-	}
-
-	return best
-}
-
-// The type of `self` in the method around bytes `a..b`: its first parameter.
-fn receiver_type_at(hir HirModule, file UInt32, a, b Int) UInt32? {
-	var best UInt32? = null
-	var width = 0
-
-	for func in hir.funcs {
-		span := func.span
-		if span.file != file or span.start.to_int() > a or span.end.to_int() < b { continue }
-		if func.param_names.is_empty() or func.param_names[0] != "self" { continue }
-
-		size := span.end.to_int() - span.start.to_int()
-
-		if best == null or size < width {
-			best = func.param_types[0]
 			width = size
 		}
 	}
