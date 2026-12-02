@@ -4,6 +4,11 @@
 // `ms1 test` prints from the runner's records, as src/cli/test_run.c and test_records.c
 // do.
 import (
+	bit_and,
+	bit_xor,
+	shift_right_unsigned,
+	wrapping_add,
+	wrapping_multiply from "@std/math/math.ms",
 	compile from "@std/regex.ms",
 	parse_duration from "@std/time.ms",
 
@@ -13,8 +18,11 @@ import (
 export type TestOptions {
 	file, build_type String
 	json, list, verbose Bool
-	filter, timeout, exclude, runs, seed, fuzz, repeat String
+	filter, timeout, exclude, runs, seed, fuzz, repeat, shuffle String
+	match String
+	test List[String]
 	link, args List[String]
+	fail_fast Bool
 }
 
 // What the runner recorded for one test.
@@ -27,7 +35,7 @@ type TestOutcome {
 export type TestReport {
 	text, summary String
 	entries List[String]
-	failed, total, passed, skipped Int
+	failed, total, passed, skipped, not_run, available Int
 }
 
 // The JSON result of a run (format 1).
@@ -38,17 +46,33 @@ fn TestReport.json(file String, repeat, exit_code Int) String {
 		f"[\n{self.entries.join(",\n")}\n  ]"
 	}
 	shown := self.summary
-	return f"\{\n  \"repeat\": {repeat},\n  \"format\": 1,\n  \"source_root\": \"{json_escape(file)}\",\n  \"tests\": {body},\n  \"summary\": \{\"available\": {self.total}, \"selected\": {self.total}, \"passed\": {self.passed}, \"failed\": {self.failed}, \"skipped\": {self.skipped}, \"not_run\": 0, \"duration_ns\": 0\},\n  \"completed\": true,\n  \"exit_code\": {exit_code},\n  \"stdout\": \"{json_escape(shown)}\",\n  \"diagnostics\": []\n\}"
+	return f"\{\n  \"repeat\": {repeat},\n  \"format\": 1,\n  \"source_root\": \"{json_escape(file)}\",\n  \"tests\": {body},\n  \"summary\": \{\"available\": {self.available}, \"selected\": {self.total}, \"passed\": {self.passed}, \"failed\": {self.failed}, \"skipped\": {self.skipped}, \"not_run\": {self.not_run}, \"duration_ns\": 0\},\n  \"completed\": true,\n  \"exit_code\": {exit_code},\n  \"stdout\": \"{json_escape(shown)}\",\n  \"diagnostics\": []\n\}"
 }
 
 // The indices of the tests the options select, in order.
 export fn select_tests(names List[String], options TestOptions) List[Int]! {
 	var out = List[Int]()
+	for wanted in options.test {
+		if not names.contains(wanted) {
+			return error(
+				Error(
+					f"unknown test \"{wanted}\"; use --list to find full module::name identities",
+					kind: "EINVAL",
+				)
+			)
+		}
+	}
 
 	for k in 0..names.length() {
 		name := names[k].clone()
 		if not options.filter.is_empty() and not name.contains(
 			options.filter
+		) { continue }
+		if not options.test.is_empty() and not options.test.contains(
+			name
+		) { continue }
+		if not options.match.is_empty() and not compile(options.match)?.matches(
+			name
 		) { continue }
 		if not options.exclude.is_empty() and compile(options.exclude)?.matches(
 			name
@@ -112,29 +136,39 @@ fn test_json(index Int, name String, nanos Int, status, failure String) String {
 	return f"    \{\"index\": {index}, \"duration_ns\": {nanos}, \"name\": \"{json_escape(name)}\", \"status\": \"{status}\"{tail}\}"
 }
 
-// The report of a run: `selected` are the test indices that ran, `run_text` the
-// runner's records and `printed` what the tests wrote to standard output.
+// The report of a run: `selected` are the test indices in the order to report them,
+// `run_text` the runner's records and `printed` what the tests wrote to standard
+// output. With `fail_fast` the report stops at the first failure and the rest count as
+// not run.
 export fn report_tests(
 	names List[String],
 	selected List[Int],
 	run_text,
 	printed String,
-	verbose Bool,
+	verbose,
+	fail_fast Bool,
 ) TestReport {
 	outcomes := parse_test_records(run_text, names.length())
 	var passed = 0
 	var failed = 0
 	var skipped = 0
+	var not_run = 0
 	var entries = List[String]()
 	var lines = List[String]()
 
 	for idx in selected {
-		outcome := outcomes[idx]
 		name := names[idx].clone()
+
+		if fail_fast and failed > 0 {
+			not_run += 1
+			entries.append(test_json(idx, name, 0, "not_run", ""))
+			continue
+		}
+
+		outcome := outcomes[idx]
 		if verbose {
 			lines.append(f"RUN {name}")
 		}
-		if outcome.status.is_empty() { continue }
 
 		failure := if outcome.site.is_empty() {
 			outcome.message.clone()
@@ -156,8 +190,10 @@ export fn report_tests(
 			entries.append(test_json(idx, name, outcome.nanos, "skipped", ""))
 		} else {
 			failed += 1
-			lines.append(f"FAIL {name}: {failure}")
-			entries.append(test_json(idx, name, outcome.nanos, "failed", failure))
+
+			why := if outcome.status.is_empty() { "the test reported no result" } else { failure }
+			lines.append(f"FAIL {name}: {why}")
+			entries.append(test_json(idx, name, outcome.nanos, "failed", why))
 		}
 	}
 
@@ -166,7 +202,11 @@ export fn report_tests(
 		lines.append(f"FAIL {fault}")
 	}
 
-	summary_line := f"{selected.length()} tests, {failed} failed\n"
+	var summary_line = f"{selected.length() - not_run} tests, {failed} failed"
+	if skipped > 0 { summary_line = f"{summary_line}, {skipped} skipped" }
+	if not_run > 0 { summary_line = f"{summary_line}, {not_run} not run" }
+	summary_line = f"{summary_line}\n"
+
 	shown := if lines.is_empty() { summary_line.clone() } else { f"{lines.join("\n")}\n{summary_line}" }
 	return TestReport(
 		text: f"{printed}{shown}",
@@ -176,7 +216,43 @@ export fn report_tests(
 		total: selected.length(),
 		passed: passed,
 		skipped: skipped,
+		not_run: not_run,
+		available: names.length(),
 	)
+}
+
+// The plan order under `--shuffle seed`: the same seeded shuffle as
+// src/cli/test_document.c.
+export fn shuffle_plan(plan List[Int], seed Int) List[Int] {
+	var order = plan.clone()
+	var state = bit_xor(seed, -7046029254386353131)
+	var i = order.length() - 1
+
+	while i >= 1 {
+		state = wrapping_add(state, -7046029254386353131)
+
+		var z = state
+		z = wrapping_multiply(
+			bit_xor(z, shift_right_unsigned(z, 30)),
+			-4658895280553007687,
+		)
+		z = wrapping_multiply(
+			bit_xor(z, shift_right_unsigned(z, 27)),
+			-7723592293110705685,
+		)
+		z = bit_xor(z, shift_right_unsigned(z, 31))
+
+		bound := i + 1
+
+		// z as an unsigned number, modulo bound.
+		at := (shift_right_unsigned(z, 1) % bound * 2 + bit_and(z, 1)) % bound
+		held := order[i]
+		order[i] = order[at]
+		order[at] = held
+		i -= 1
+	}
+
+	return order
 }
 
 // The records of a run, by test index: records separate fields with U+0001, so a test's

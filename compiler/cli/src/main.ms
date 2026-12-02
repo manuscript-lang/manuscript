@@ -31,7 +31,11 @@ import (
 	fmt_command from "./fmt_command.ms",
 	init_command from "./init_command.ms",
 	discover, use_installed_stdlib from "./layout.ms",
-	TestOptions, report_tests, select_tests, test_environment from "./test_report.ms",
+	TestOptions,
+	report_tests,
+	select_tests,
+	shuffle_plan,
+	test_environment from "./test_report.ms",
 	MS_VERSION from "./version.ms",
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
@@ -750,6 +754,16 @@ fn commands() Command {
 						default: "",
 					),
 					Flag(
+						"shuffle",
+						help: "Shuffle with a reproducible integer seed",
+						default: "",
+					),
+					Flag(
+						"fail-fast",
+						FlagKind.Bool,
+						help: "Stop after the first failed test",
+					),
+					Flag(
 						"exclude",
 						help: "Exclude names matching a regular expression",
 						default: "",
@@ -844,7 +858,33 @@ fn cmd_test(options TestOptions) Int {
 		return 1
 	}
 
-	selected := picked.get()
+	var selected = picked.get()
+
+	if not options.shuffle.is_empty() {
+		seed := options.shuffle.parse_int()
+
+		if seed == null {
+			note(f"--shuffle expects an integer seed, got {options.shuffle}")
+			return 1
+		}
+
+		selected = shuffle_plan(selected, seed)
+		print(f"shuffle seed: {seed}")
+	}
+
+	filtered := not (
+		options.filter.is_empty()
+		and options.test.is_empty()
+		and options.match.is_empty()
+		and options.exclude.is_empty()
+	)
+
+	if selected.is_empty() and filtered {
+		print(
+			f"no tests match selection ({names.length()} tests available); use --list to find full module::name identities"
+		)
+		return 1
+	}
 
 	if options.list {
 		for k in selected { print(names[k]) }
@@ -910,6 +950,7 @@ fn cmd_test(options TestOptions) Int {
 			run_text,
 			res.stdout.decode_utf8() or "",
 			options.verbose,
+			options.fail_fast,
 		)
 		exit_c := if report.failed == 0 and res.exit_code == 0 { 0 } else { 1 }
 		if exit_c != 0 { status = exit_c }
@@ -921,12 +962,13 @@ fn cmd_test(options TestOptions) Int {
 				print(report.json(options.file, repeat, status))
 			}
 		} else {
-			void stdout().write(report.text).get()
+			void stdout().write(report.text.clone()).get()
 		}
 
 		if not err_txt.is_empty() {
 			void stderr().write(err_txt).get()
 		}
+		if report.failed > 0 and options.fail_fast { break }
 
 		if res.exit_code < 0 or res.exit_code > 125 {
 			void remove(bin)
