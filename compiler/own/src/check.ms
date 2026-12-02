@@ -28,6 +28,7 @@ import (
 	HK_CONTINUE,
 	HK_DIV_CHECKED,
 	HK_ENUM_FIELD,
+	HK_ENUM_INIT,
 	HK_ENUM_TAG,
 	HK_EXPR_STMT,
 	HK_FIELD_GET,
@@ -61,6 +62,7 @@ import (
 	HK_MAP_KEYS,
 	HK_MAP_LEN,
 	HK_MAP_VALUES,
+	HK_MATCH,
 	HK_MOD_CHECKED,
 	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
@@ -151,6 +153,8 @@ type OwnChecker {
 	scope List[Int] = []
 	def_at List[UInt32] = []
 	depth Int = 0
+	// Loop items over a list someone else owns: not owners of what they hold.
+	item_of_local List[Bool] = []
 	reported_result, unreachable Bool = false
 	clock Int = 0
 	// The statement being checked: a change is reported at its start.
@@ -394,27 +398,101 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 	return true
 }
 
+// The local whose value `value` looks at (a record with a `&` field built from it), or
+// -1; looks inside branches, list literals and enum cases are followed.
+fn OwnChecker.looked_owner(value UInt32) Int {
+	if value == HIR_NONE { return -1 }
+
+	tag := self.hir.tag(value)
+
+	if tag == HK_STRUCT_INIT {
+		ex := self.hir.rhs(value).to_int()
+		looks := if self.holds_look(self.hir.ty(value)) {
+			self.hir.structs[struct_idx(self.hir.ty(value))].field_borrows.clone()
+		} else {
+			List[Bool]()
+		}
+
+		for i in 0..self.hir.extra[ex].to_int() {
+			arg := self.hir.extra[ex + 1 + i]
+			if i < looks.length() and looks[i] and self.hir.tag(arg) == HK_LOCAL_GET {
+				return self.root[self.hir.lhs(arg).to_int()]
+			}
+
+			found := self.looked_owner(arg)
+			if found >= 0 { return found }
+		}
+
+		return -1
+	}
+
+	if tag == HK_ENUM_INIT {
+		ex := self.hir.rhs(value).to_int()
+
+		for i in 0..self.hir.extra[ex + 1].to_int() {
+			found := self.looked_owner(self.hir.extra[ex + 2 + i])
+			if found >= 0 { return found }
+		}
+
+		return -1
+	}
+
+	if tag == HK_LIST_LIT {
+		ex := self.hir.lhs(value).to_int()
+
+		for i in 0..self.hir.extra[ex].to_int() {
+			found := self.looked_owner(self.hir.extra[ex + 1 + i])
+			if found >= 0 { return found }
+		}
+
+		return -1
+	}
+
+	if tag == HK_IF {
+		ex := self.hir.rhs(value).to_int()
+		found := self.looked_owner(self.hir.extra[ex])
+		if found >= 0 { return found }
+
+		return self.looked_owner(self.hir.extra[ex + 1])
+	}
+
+	if tag == HK_BLOCK {
+		count := self.hir.rhs(value).to_int()
+		if count == 0 { return -1 }
+
+		return self.looked_owner(
+			self.hir.extra[self.hir.lhs(value).to_int() + count - 1]
+		)
+	}
+
+	if tag == HK_EXPR_STMT { return self.looked_owner(
+		self.hir.lhs(value)
+	) }
+
+	if tag == HK_MATCH {
+		ex := self.hir.rhs(value).to_int()
+		var at = ex + 1
+
+		for _arm in 0..self.hir.extra[ex].to_int() {
+			bc := self.hir.extra[at + 2].to_int()
+			body := self.hir.extra[at + 3 + bc * 2]
+			found := self.looked_owner(body)
+			if found >= 0 { return found }
+
+			at += 4 + bc * 2
+		}
+	}
+
+	return -1
+}
+
 // `value` stored into `place` looks at a local of an inner block; the place is used
 // after that block ends.
 fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 	if place.to_int() >= self.root.length() { return }
 
-	var owner = -1
-	tag := self.hir.tag(value)
-
-	if tag == HK_STRUCT_INIT and self.holds_look(self.hir.ty(value)) {
-		ex := self.hir.rhs(value).to_int()
-		looks := self.hir.structs[struct_idx(self.hir.ty(value))].field_borrows
-
-		for i in 0..self.hir.extra[ex].to_int() {
-			arg := self.hir.extra[ex + 1 + i]
-			if i < looks.length() and looks[i] and self.hir.tag(arg) == HK_LOCAL_GET {
-				owner = self.root[self.hir.lhs(arg).to_int()]
-			}
-		}
-	}
-
-	if owner < 0 or owner >= self.scope.length() { return }
+	owner := self.looked_owner(value)
+	if owner < 0 or owner >= self.scope.length() or self.item_of_local[owner] { return }
 
 	held := self.root[place.to_int()]
 	if self.scope[owner] <= self.scope[held] { return }
@@ -1296,6 +1374,9 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			)
 		)
 		self.views[item] = listed >= 0 and (self.views[self.root[listed]] or later)
+		self.scope[item] = self.depth + 1
+		self.def_at[item] = id
+		self.item_of_local[item] = listed >= 0
 		self.check_loop(self.hir.extra[ex + 1], item)
 		self.ends[id] = self.clock
 		return
@@ -1393,6 +1474,7 @@ fn check_func_ownership(
 			captured: func.local_types.map(t => false),
 			scope: func.local_types.map(t => 0),
 			def_at: func.local_types.map(t => HIR_NONE),
+			item_of_local: func.local_types.map(t => false),
 			closure_at: closures.get(func.id) or HIR_NONE,
 		)
 		checker.check_block(checker.func.body)
