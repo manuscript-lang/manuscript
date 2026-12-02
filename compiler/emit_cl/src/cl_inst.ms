@@ -1410,9 +1410,16 @@ fn emit_indirect_call(
 
 	for ai in 0..argc {
 		av := f.extra[ex + 1 + ai]
+		av_op := f.ops[av.to_int()]
 		aty := f.tys[av.to_int()]
 
-		if is_scalar_ty(aty) {
+		if (
+			av_op == MOP_LOCAL_ADDR
+			or av_op == MOP_FIELD_ADDR
+			or av_op == MOP_LIST_ELEM_ADDR
+		) {
+			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		} else if is_scalar_ty(aty) {
 			ms_cl_sig_param(c, sig, cl_scalar_ty(aty), CL_EXT_NONE)
 		} else {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
@@ -1920,6 +1927,12 @@ export fn emit_inst(
 
 		if bv == MIR_NONE {
 			ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), slot, 8)
+		} else if (
+			f.ops[bv.to_int()] == MOP_LOCAL_ADDR
+			or f.ops[bv.to_int()] == MOP_FIELD_ADDR
+			or f.ops[bv.to_int()] == MOP_LIST_ELEM_ADDR
+		) {
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, cx.vals[bv.to_int()], slot, 8)
 		} else {
 			ety := f.tys[bv.to_int()]
 			lay := type_layout(module, ety)

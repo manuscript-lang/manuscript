@@ -1033,7 +1033,9 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		) {
 			return true
 		}
-		if mname == "compare" and argc == 1 { return true }
+		if (mname == "compare" or mname == "min" or mname == "max") and argc == 1 {
+			return true
+		}
 
 		return false
 	}
@@ -1062,6 +1064,8 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		if (
 			(
 				mname == "compare"
+				or mname == "min"
+				or mname == "max"
 				or mname == "to_fixed"
 				or mname == "to_precision"
 				or mname == "to_exponential"
@@ -3743,6 +3747,29 @@ export fn emit_int_method(
 	if mname == "to_float" {
 		return cx.hir.add_node(HK_CAST, TY_FLOAT64, recv_val, 0, span)
 	}
+
+	if (mname == "min" or mname == "max") and args.length() == 1 {
+		other := coerce_expr(cx, args[0], rty, span.clone())
+		tag_n := cx.hir.tags.length()
+		a_id := cx.declare_local(f"__imn_a_{tag_n}", rty, false)
+		b_id := cx.declare_local(f"__imn_b_{tag_n}", rty, false)
+		da := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, a_id, recv_val, span.clone())
+		db := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, b_id, other, span.clone())
+		ga0 := cx.hir.add_node(HK_LOCAL_GET, rty, a_id, 0, span.clone())
+		gb0 := cx.hir.add_node(HK_LOCAL_GET, rty, b_id, 0, span.clone())
+		var cmp_op = HK_CMP_GT
+		if mname == "min" { cmp_op = HK_CMP_LT }
+
+		cond := cx.hir.add_node(cmp_op, TY_BOOL, ga0, gb0, span.clone())
+		ga1 := cx.hir.add_node(HK_LOCAL_GET, rty, a_id, 0, span.clone())
+		gb1 := cx.hir.add_node(HK_LOCAL_GET, rty, b_id, 0, span.clone())
+		ie := cx.hir.push_extra(ga1)
+		_e := cx.hir.push_extra(gb1)
+		res := cx.hir.add_node(HK_IF, rty, cond, ie, span.clone())
+		fin := cx.hir.add_node(HK_EXPR_STMT, rty, res, 0, span.clone())
+		return cx.emit_block_expr(rty, [da, db, fin], span)
+	}
+
 	if mname == "to_float32" {
 		return cx.hir.add_node(HK_CAST, TY_FLOAT32, recv_val, 0, span)
 	}
@@ -3843,6 +3870,38 @@ export fn emit_float_method(
 	if mname == "to_int" {
 		return cx.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span)
 	}
+
+	if (mname == "min" or mname == "max") and args.length() == 1 {
+		other := coerce_expr(cx, args[0], rty, span.clone())
+		tag_n := cx.hir.tags.length()
+		a_id := cx.declare_local(f"__fmn_a_{tag_n}", rty, false)
+		b_id := cx.declare_local(f"__fmn_b_{tag_n}", rty, false)
+		da := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, a_id, recv_val, span.clone())
+		db := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, b_id, other, span.clone())
+		var cmp_op = HK_CMP_GT
+		var nan_id = b_id
+
+		if mname == "min" {
+			cmp_op = HK_CMP_LT
+			nan_id = a_id
+		}
+
+		gn0 := cx.hir.add_node(HK_LOCAL_GET, rty, nan_id, 0, span.clone())
+		gn1 := cx.hir.add_node(HK_LOCAL_GET, rty, nan_id, 0, span.clone())
+		is_nan := cx.hir.add_node(HK_CMP_NE, TY_BOOL, gn0, gn1, span.clone())
+		gb0 := cx.hir.add_node(HK_LOCAL_GET, rty, b_id, 0, span.clone())
+		ga0 := cx.hir.add_node(HK_LOCAL_GET, rty, a_id, 0, span.clone())
+		cmp_ba := cx.hir.add_node(cmp_op, TY_BOOL, gb0, ga0, span.clone())
+		cond := cx.hir.add_node(HK_OR, TY_BOOL, is_nan, cmp_ba, span.clone())
+		gb1 := cx.hir.add_node(HK_LOCAL_GET, rty, b_id, 0, span.clone())
+		ga1 := cx.hir.add_node(HK_LOCAL_GET, rty, a_id, 0, span.clone())
+		ie := cx.hir.push_extra(gb1)
+		_e := cx.hir.push_extra(ga1)
+		res := cx.hir.add_node(HK_IF, rty, cond, ie, span.clone())
+		fin := cx.hir.add_node(HK_EXPR_STMT, rty, res, 0, span.clone())
+		return cx.emit_block_expr(rty, [da, db, fin], span)
+	}
+
 	if mname == "to_float" or mname == "to_float64" {
 		return cx.hir.add_node(HK_CAST, TY_FLOAT64, recv_val, 0, span)
 	}
