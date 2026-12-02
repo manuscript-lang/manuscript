@@ -1102,9 +1102,21 @@ export fn lex(file UInt32, source String) LexResult {
 	while lx.pos < n and not lx.failed {
 		b := lx.bytes.get(lx.pos)
 
-		if b == 32 or b == 9 {
+		if b == 32 {
 			void lx.advance()
 			continue
+		}
+
+		if b == 9 {
+			if lx.at_line_start {
+				void lx.advance()
+				continue
+			}
+
+			lx.fail(
+				"tabs are allowed only in indentation, and lone carriage returns not at all; use spaces between tokens, and line endings of LF or CRLF"
+			)
+			break
 		}
 
 		if b == 13 {
@@ -1113,7 +1125,9 @@ export fn lex(file UInt32, source String) LexResult {
 				continue
 			}
 
-			lx.fail_unexpected_char(b)
+			lx.fail(
+				"tabs are allowed only in indentation, and lone carriage returns not at all; use spaces between tokens, and line endings of LF or CRLF"
+			)
 			break
 		}
 

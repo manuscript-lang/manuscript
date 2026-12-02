@@ -568,3 +568,34 @@ test "parser reports removed syntax, fixes, pipe steps, and empty blocks" {
 	expect_true(or_ast.diags[0].has_fix)?
 	expect_equal(or_ast.diags[0].fix_replacement, "or")?
 }
+
+test "lexer enforces MS1002 layout rules for mid-line tabs and lone carriage returns" {
+	ok_indent := parse(0, "fn f() Int {\r\n\treturn 1\r\n}\r\n")
+	expect_equal(ok_indent.diags.length(), 0)?
+
+	mid_tab := parse(0, "fn f() Void {\n\tx :=\t1\n\tvoid x\n}\n")
+	expect_equal(mid_tab.diags.length(), 1)?
+	expect_true(not mid_tab.diags[0].has_end)?
+	expect_equal(
+		classify_diag(mid_tab.diags[0].phase, mid_tab.diags[0].message),
+		"MS1002",
+	)?
+	expect_true(
+		mid_tab.diags[0].message.starts_with(
+			"tabs are allowed only in indentation"
+		)
+	)?
+
+	lone_cr := parse(0, "fn f() Void {\r\treturn\n}\n")
+	expect_equal(lone_cr.diags.length(), 1)?
+	expect_true(not lone_cr.diags[0].has_end)?
+	expect_equal(
+		classify_diag(lone_cr.diags[0].phase, lone_cr.diags[0].message),
+		"MS1002",
+	)?
+	expect_true(
+		lone_cr.diags[0].message.starts_with(
+			"tabs are allowed only in indentation"
+		)
+	)?
+}
