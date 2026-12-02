@@ -140,36 +140,63 @@ fn is_simple_escape(b UInt8) Bool {
 	)
 }
 
+// Keywords are at most nine bytes, so the word's length picks the few it can be.
 fn keyword_kind(word String) UInt8 {
-	if word == "_" { return TK_UNDERSCORE }
-	if word == "fn" { return TK_FN }
-	if word == "return" { return TK_RETURN }
-	if word == "var" { return TK_VAR }
-	if word == "if" { return TK_IF }
-	if word == "else" { return TK_ELSE }
-	if word == "while" { return TK_WHILE }
-	if word == "true" { return TK_TRUE }
-	if word == "false" { return TK_FALSE }
-	if word == "and" { return TK_AND }
-	if word == "or" { return TK_OR }
-	if word == "not" { return TK_NOT }
-	if word == "export" { return TK_EXPORT }
-	if word == "import" { return TK_IMPORT }
-	if word == "type" { return TK_TYPE }
-	if word == "enum" { return TK_ENUM }
-	if word == "match" { return TK_MATCH }
-	if word == "for" { return TK_FOR }
-	if word == "in" { return TK_IN }
-	if word == "break" { return TK_BREAK }
-	if word == "continue" { return TK_CONTINUE }
-	if word == "null" { return TK_NULL }
-	if word == "void" { return TK_VOID }
-	if word == "extern" { return TK_EXTERN }
-	if word == "interface" { return TK_INTERFACE }
-	if word == "self" { return TK_SELF }
-	if word == "test" { return TK_TEST }
-	if word == "fixture" { return TK_FIXTURE }
+	n := word.length()
+	if n > 9 { return TK_IDENT }
 
+	if n == 1 {
+		if word == "_" { return TK_UNDERSCORE }
+	}
+
+	if n == 2 {
+		if word == "fn" { return TK_FN }
+		if word == "if" { return TK_IF }
+		if word == "or" { return TK_OR }
+		if word == "in" { return TK_IN }
+	}
+
+	if n == 3 {
+		if word == "var" { return TK_VAR }
+		if word == "and" { return TK_AND }
+		if word == "not" { return TK_NOT }
+		if word == "for" { return TK_FOR }
+	}
+
+	if n == 4 {
+		if word == "else" { return TK_ELSE }
+		if word == "true" { return TK_TRUE }
+		if word == "type" { return TK_TYPE }
+		if word == "enum" { return TK_ENUM }
+		if word == "null" { return TK_NULL }
+		if word == "void" { return TK_VOID }
+		if word == "self" { return TK_SELF }
+		if word == "test" { return TK_TEST }
+	}
+
+	if n == 5 {
+		if word == "while" { return TK_WHILE }
+		if word == "false" { return TK_FALSE }
+		if word == "match" { return TK_MATCH }
+		if word == "break" { return TK_BREAK }
+	}
+
+	if n == 6 {
+		if word == "return" { return TK_RETURN }
+		if word == "export" { return TK_EXPORT }
+		if word == "import" { return TK_IMPORT }
+		if word == "extern" { return TK_EXTERN }
+	}
+
+	if n == 7 {
+		if word == "fixture" { return TK_FIXTURE }
+	}
+	if n == 8 {
+		if word == "continue" { return TK_CONTINUE }
+	}
+	if n == 9 {
+		if word == "interface" { return TK_INTERFACE }
+	}
 	return TK_IDENT
 }
 
@@ -1118,7 +1145,6 @@ export fn lex(file UInt32, source String) LexResult {
 		if b == 32 {
 			var end = lx.pos + 1
 			while end < n and lx.bytes.get(end) == 32 { end += 1 }
-
 			lx.skip_plain(end)
 			continue
 		}
@@ -1225,7 +1251,6 @@ export fn lex(file UInt32, source String) LexResult {
 			start := lx.pos
 			var end = start + 1
 			while end < n and is_ident_cont(lx.bytes.get(end)) { end += 1 }
-
 			lx.at_line_start = false
 			lx.skip_plain(end)
 
