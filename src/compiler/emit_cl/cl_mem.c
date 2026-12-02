@@ -146,7 +146,8 @@ static bool lower_ptr_field(ClCx *cx, const MirInst *inst) {
     cx->why = "record behind a pointer";
     return false;
   }
-  const uint32_t offset = mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b);
+  const uint32_t offset = inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b)
+                                           : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1);
   clx_set(cx, inst->res, 0, cl_iadd(cx->fb, clx_arg(cx, inst, 0), clx_const(cx, offset)));
   return true;
 }

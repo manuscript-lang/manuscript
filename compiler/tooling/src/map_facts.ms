@@ -536,21 +536,17 @@ fn attach_refs(files List[Parsed], var facts List[MapFact]) Void {
 			at_fact := fact_index(facts, callable_key(files[at], decl))
 			ex := ast.rhs(decl).to_int()
 			count := ast.extra[ex + 2].to_int()
-			var slots = facts[at_fact].slots.clone()
 
 			for i in 0..count {
 				node := ast.extra[ex + 6 + 2 * count + i]
-				slots[i].refs = refs_of(files, at, [node], known)
+				facts[at_fact].slots[i].refs = refs_of(files, at, [node], known)
 			}
 
-			facts[at_fact].slots = slots
-
-			result_refs := refs_of(files, at, [fn_result(ast, decl)], known)
-			facts[at_fact].result = MapSlot(
-				"",
-				facts[at_fact].result.ty.clone(),
-				false,
-				result_refs,
+			facts[at_fact].result.refs = refs_of(
+				files,
+				at,
+				[fn_result(ast, decl)],
+				known,
 			)
 		}
 	}
