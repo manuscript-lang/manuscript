@@ -334,6 +334,13 @@ fn load_project_opts(
 		if runner != null { seeds.append(runner) }
 	}
 
+	// The prelude's methods on built-in types (`String.capitalize`) are declared in the
+	// bundled core modules, so every program loads them.
+	if not stdlib_root.is_empty() {
+		core := resolve_stdlib_import(stdlib_root, "@std/core/string.ms")
+		if core != null { seeds.append(core) }
+	}
+
 	var state = LoadState(Map[String, Manifest](), [], [])
 	if canon.ends_with("ms.toml") { attach_project(canon, state) }
 
