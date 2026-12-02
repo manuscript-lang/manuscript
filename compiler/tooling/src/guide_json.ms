@@ -2,57 +2,84 @@
 // (src/cli/doc_command.c): every importable module with its declarations, their source
 // excerpts, descriptions, effects and members.
 import (
-	json_escape_string from "./diag_fmt.ms",
 	ApiDecl, ApiMember, ApiModule from "./guide.ms",
+	json_pretty from "./json_out.ms",
 )
 
 DOC_FORMAT Int := 2
 
-// `,\n<indent>"key": "value"`, left out when the value is empty and `always` is false.
-fn field(indent, key, value String, always Bool) String {
-	if value.is_empty() and not always { return "" }
-	return f",\n{indent}\"{key}\": {json_escape_string(value)}"
+type JsonMember {
+	name, kind, signature, doc String
+	contract String? = null
 }
 
-fn member_json(m ApiMember) String {
-	return (
-		f"          \{\n            \"name\": {json_escape_string(m.name)}"
-		+ field("            ", "kind", m.kind, true)
-		+ field("            ", "signature", m.signature, true)
-		+ field("            ", "doc", m.doc, true)
-		+ field("            ", "contract", m.contract, false)
-		+ "\n          }"
+// Every member after the first optional one has a default so the optional ones can be
+// left out.
+type JsonDecl {
+	name, kind String
+	doc String? = null
+	opaque Bool? = null
+	declaration String = ""
+	effects List[String]? = null
+	members List[JsonMember]? = null
+}
+
+type JsonModule {
+	path String
+	declarations List[JsonDecl]
+}
+
+type JsonSnapshot {
+	format Int
+	modules List[JsonModule]
+}
+
+fn text_or_null(
+	text String
+) String? => if text.is_empty() { null } else { text.clone() }
+
+fn member_object(m ApiMember) JsonMember {
+	return JsonMember(
+		m.name.clone(),
+		m.kind.clone(),
+		m.signature.clone(),
+		m.doc.clone(),
+		contract: text_or_null(m.contract),
 	)
 }
 
-fn declaration_json(d ApiDecl) String {
-	var out = f"        \{\n          \"name\": {json_escape_string(d.name)}"
-	out += field("          ", "kind", d.kind, true)
-	out += field("          ", "doc", d.doc, false)
-	if d.opaque { out += ",\n          \"opaque\": true" }
-	out += field("          ", "declaration", d.declaration, true)
-	if not d.effects.is_empty() {
-		out += f",\n          \"effects\": [{d.effects.map(e => json_escape_string(e)).join(", ")}]"
-	}
-	if not d.members.is_empty() {
-		out += f",\n          \"members\": [\n{d.members.map(m => member_json(m)).join(",\n")}\n          ]"
-	}
-	return out + "\n        }"
-}
-
-fn module_json(m ApiModule) String {
-	return (
-		f"    \{\n      \"path\": {json_escape_string(m.path)},\n      \"declarations\": [\n"
-		+ m.decls.map(d => declaration_json(d)).join(",\n")
-		+ "\n      ]\n    }"
+fn declaration_object(d ApiDecl) JsonDecl {
+	return JsonDecl(
+		d.name.clone(),
+		d.kind.clone(),
+		doc: text_or_null(d.doc),
+		opaque: if d.opaque { true } else { null },
+		declaration: d.declaration.clone(),
+		effects: if d.effects.is_empty() { null } else { d.effects.clone() },
+		members: if d.members.is_empty() {
+			null
+		} else {
+			d.members.map(m => member_object(m))
+		}
 	)
 }
 
 // `ms dev doc`: the whole snapshot as JSON.
-export fn guide_json(modules List[ApiModule]) String {
-	return (
-		f"\{\n  \"format\": {DOC_FORMAT},\n  \"modules\": [\n"
-		+ modules.map(m => module_json(m)).join(",\n")
-		+ "\n  ]\n}\n"
+export fn guide_snapshot(modules List[ApiModule]) String! {
+	snapshot := JsonSnapshot(
+		DOC_FORMAT,
+		modules.map(
+			m => JsonModule(
+				m.path.clone(),
+				m.decls.map(d => declaration_object(d)),
+			)
+		),
 	)
+	return ok(json_pretty(snapshot)? + "\n")
 }
+
+// The snapshot for callers that cannot take a Result yet (the CLI's `ms dev doc`): an
+// empty text when the encoder fails, which it cannot for these types.
+export fn guide_json(
+	modules List[ApiModule]
+) String => guide_snapshot(modules).get_or("")

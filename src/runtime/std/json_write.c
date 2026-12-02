@@ -29,6 +29,7 @@ typedef struct JsonWriter {
   size_t depth;
   size_t level_capacity;
   bool lost; /* a value without a JSON form was left out */
+  bool html_safe; /* `<`, `>`, `&`, U+2028 and U+2029 are escaped too */
 } JsonWriter;
 
 static void writer_drop(MsObj *object) {
@@ -106,10 +107,28 @@ static size_t effective_limit(size_t max_bytes) {
 
 static const uint8_t hex_digits[] = "0123456789abcdef";
 
+/* The first index at or after `from` of a byte `html_safe` output escapes: `<`, `>`, `&`, the first byte of U+2028 or
+ * U+2029, or what json_find_special finds. */
+static bool find_special(const JsonWriter *writer, MsSpan text, size_t from, size_t *at) {
+  if (!writer->html_safe) {
+    return json_find_special(text, from, at);
+  }
+  for (size_t i = from; i < text.len; i++) {
+    const uint8_t c = text.ptr[i];
+    const bool separator = c == 0xE2 && i + 2 < text.len && text.ptr[i + 1] == 0x80 &&
+                           (text.ptr[i + 2] == 0xA8 || text.ptr[i + 2] == 0xA9);
+    if (c == '"' || c == '\\' || c < 0x20 || c == '<' || c == '>' || c == '&' || separator) {
+      *at = i;
+      return true;
+    }
+  }
+  return false;
+}
+
 /* The quoted, escaped text of `text`, plus a trailing ':' when `with_colon` is set. */
 static void put_quoted(JsonWriter *writer, MsSpan text, bool with_colon) {
   size_t i = 0;
-  const bool has_special = json_find_special(text, 0, &i);
+  const bool has_special = find_special(writer, text, 0, &i);
   if (!has_special) {
     const size_t need = text.len + 2 + (with_colon ? 1 : 0);
     MsList *out = &writer->out.bytes;
@@ -163,12 +182,19 @@ static void put_quoted(JsonWriter *writer, MsSpan text, bool with_colon) {
     case '\t':
       put_text(writer, "\\t");
       break;
+    case 0xE2: {
+      /* the first byte of U+2028 or U+2029: write the escape and skip the other two bytes */
+      const uint8_t escape[] = {'\\', 'u', '2', '0', '2', hex_digits[text.ptr[i + 2] & 0xF]};
+      put(writer, ms_span_of(escape, sizeof escape));
+      run = i + 3;
+      break;
+    }
     default: {
       const uint8_t escape[] = {'\\', 'u', '0', '0', hex_digits[c >> 4], hex_digits[c & 0xF]};
       put(writer, ms_span_of(escape, sizeof escape));
     }
     }
-  } while (json_find_special(text, run, &i));
+  } while (find_special(writer, text, run, &i));
   put(writer, ms_span_of(text.ptr + run, text.len - run));
   put_byte(writer, '"');
   if (with_colon) {
@@ -290,6 +316,10 @@ void *msstd_json_writer_new(uint8_t has_max_bytes, int64_t max_bytes, uint8_t ha
   }
   writer->out.limit = effective_limit(limit);
   return writer;
+}
+
+void msstd_json_w_html_safe(void *writer) {
+  ((JsonWriter *)writer)->html_safe = true;
 }
 
 void msstd_json_w_item(void *w) {
