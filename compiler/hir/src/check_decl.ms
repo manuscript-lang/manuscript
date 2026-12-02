@@ -95,6 +95,7 @@ export fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
 	var cftypes = List[List[UInt32]]()
 	var flat_tys = List[UInt32]()
 	var flat_offs = List[UInt32]()
+	var flat_names = List[String]()
 	var cursor = ex + 2
 
 	for _ci in 0..cc {
@@ -107,6 +108,7 @@ export fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
 
 		for _fi in 0..cnt {
 			ft_node := ast.extra[cursor + 1]
+			flat_names.append(ast.strings.get(ast.extra[cursor]).clone())
 			cursor += 2
 
 			ft := if ft_node != AST_NONE {
@@ -126,6 +128,7 @@ export fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
 	cx.hir.enums[eid.to_int()].case_field_types = cftypes
 	cx.hir.enums[eid.to_int()].flat_field_types = flat_tys
 	cx.hir.enums[eid.to_int()].case_flat_offsets = flat_offs
+	cx.hir.enums[eid.to_int()].flat_field_names = flat_names
 }
 
 export fn check_ast_impl(ast Ast) HirModule {
@@ -493,6 +496,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.moved_locals.clear()
 		cx.type_subst = cx.fn_substs[i].clone()
 		cx.current_ret = cx.hir.funcs[i].ret_type
+		cx.current_fn = cx.hir.funcs[i].name.clone()
 		cx.current_purity = if cx.hir.funcs[i].is_extern {
 			PURITY_EFFECTFUL
 		} else {

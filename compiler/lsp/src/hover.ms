@@ -9,6 +9,7 @@ import (
 
 	declaration_text from "./declaration_text.ms",
 	bundled_effects, effects_block, with_effects from "./effects.ms",
+	expression_hover from "./expression_hover.ms",
 	member_at, member_text from "./members.ms",
 	json_quote from "./rpc.ms",
 	StdIndex, site_declaration from "./std_index.ms",
@@ -502,7 +503,13 @@ export fn hover(
 		member := member_hover(path, source, overlay, ast, std, offset)
 		if member != "null" { return member }
 
-		return prelude_hover(source, std, offset)
+		prelude := prelude_hover(source, std, offset)
+		if prelude != "null" { return prelude }
+
+		done := checked(path, overlay)
+		if done == null { return "null" }
+
+		return expression_hover(done.hir, done.file, ast, source, offset) or "null"
 	}
 
 	var shown String? = null
