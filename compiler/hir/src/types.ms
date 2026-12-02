@@ -19,6 +19,9 @@ export TY_BYTES UInt32 := 14
 export TY_ERROR_VAL UInt32 := 15
 export TY_NULL UInt32 := 16
 export TY_ANY UInt32 := 17
+// The type of an expression that never returns, such as a call of `panic`; it fits
+// wherever a value is expected.
+export TY_NEVER UInt32 := 18
 export TY_STRUCT_BASE UInt32 := 100
 export TY_ENUM_BASE UInt32 := 10000
 export TY_LIST_BASE UInt32 := 15000
@@ -101,6 +104,7 @@ export fn resolve_primitive_type(name String) UInt32 {
 	if name == "Float" or name == "Float64" { return TY_FLOAT64 }
 	if name == "Bytes" or name == "BytesBuilder" { return TY_BYTES }
 	if name == "Error" { return TY_ERROR_VAL }
+	if name == "Never" { return TY_NEVER }
 
 	return TY_ERROR
 }
@@ -135,6 +139,7 @@ export fn type_display(ty UInt32) String {
 	if ty == TY_ERROR_VAL { return "Error" }
 	if ty == TY_NULL { return "null" }
 	if ty == TY_ANY { return "Any" }
+	if ty == TY_NEVER { return "Never" }
 
 	return "<error>"
 }
@@ -152,7 +157,7 @@ export fn type_pool_new() TypePool {
 	prims := [
 		"<error>", "Void", "Bool", "Int", "String", "Int8", "Int16", "Int32", "UInt8",
 		"UInt16", "UInt32", "UInt64", "Float32", "Float", "Bytes", "Error", "null",
-		"Any"
+		"Any", "Never"
 	]
 
 	for name in prims {
