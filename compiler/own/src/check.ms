@@ -41,6 +41,7 @@ import (
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
+	is_fn_ty from "@hir/types.ms",
 	LineTable from "@syntax/diag.ms",
 	Diagnostic from "@syntax/span.ms",
 )
@@ -64,6 +65,11 @@ type OwnChecker {
 	// file).
 	moved_at List[UInt32]
 	again List[Again]
+	// Parameters the caller keeps: borrowed, not `var`. Handing one on as an owner is
+	// an error.
+	views List[Bool]
+	// The local that owns the value each local names: itself, or the owner it views.
+	root List[Int]
 	unreachable Bool = false
 }
 
@@ -110,9 +116,9 @@ fn var OwnChecker.report_again(tables List[LineTable]) Void {
 }
 
 fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
-	idx := local_id.to_int()
-	if idx >= self.state.length() { return }
+	if local_id.to_int() >= self.state.length() { return }
 
+	idx := self.root[local_id.to_int()]
 	ty := self.func.local_types[idx]
 	if is_copy_type(ty) { return }
 
@@ -124,10 +130,33 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 		return
 	}
 
+	if is_move and self.views[idx] {
+		name := self.func.local_names[idx]
+		self.err(
+			node,
+			f"`{name}` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `{name}.clone()`",
+		)
+		return
+	}
+
 	if is_move {
 		self.state[idx] = OWN_MOVED
 		self.moved_at[idx] = node
 	}
+}
+
+// A binding from a bare name views that value instead of taking it: `lid` names what
+// `rhs` names. Returns false when `rhs` is anything else.
+fn var OwnChecker.bind_view(lid, rhs UInt32) Bool {
+	if rhs == HIR_NONE or self.hir.tag(
+		rhs
+	) != HK_LOCAL_GET { return false }
+	if is_copy_type(self.func.local_types[lid.to_int()]) { return false }
+
+	self.use_local(rhs, self.hir.lhs(rhs), false)
+	self.root[lid.to_int()] = self.root[self.hir.lhs(rhs).to_int()]
+	self.state[lid.to_int()] = OWN_LIVE
+	return true
 }
 
 fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
@@ -141,8 +170,8 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	}
 
 	if tag == HK_NULLABLE_OR {
-		// `x or d` takes the payload of `x`.
-		self.check_expr(self.hir.lhs(id), true)
+		// `x or d` takes the payload of `x`, unless the payload is a scalar.
+		self.check_expr(self.hir.lhs(id), not is_copy_type(self.hir.ty(id)))
 		self.check_expr(self.hir.rhs(id), false)
 		return
 	}
@@ -267,7 +296,10 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 	if tag == HK_LOCAL_DEF {
 		lid := self.hir.lhs(id)
+		if self.bind_view(lid, self.hir.rhs(id)) { return }
+
 		self.check_expr(self.hir.rhs(id), true)
+		self.root[lid.to_int()] = lid.to_int()
 		self.state[lid.to_int()] = OWN_LIVE
 		return
 	}
@@ -275,9 +307,13 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 	if tag == HK_LOCAL_SET {
 		lid := self.hir.lhs(id)
 		idx := lid.to_int()
-		self.check_expr(self.hir.rhs(id), true)
+		viewed := (
+			self.hir.rhs(id) != HIR_NONE
+			and self.hir.tag(self.hir.rhs(id)) == HK_LOCAL_GET
+		)
+		if not viewed { self.check_expr(self.hir.rhs(id), true) }
 
-		if not is_copy_type(self.func.local_types[idx]) {
+		if not is_copy_type(self.func.local_types[idx]) and self.root[idx] == idx {
 			st := self.state[idx]
 			if st == OWN_LIVE or st == OWN_MAYBE_MOVED {
 				self.overwrite_drops.append(
@@ -290,6 +326,12 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			}
 		}
 
+		if viewed and self.bind_view(
+			lid,
+			self.hir.rhs(id),
+		) { return }
+
+		self.root[idx] = idx
 		self.state[idx] = OWN_LIVE
 		return
 	}
@@ -345,6 +387,22 @@ fn check_func_ownership(
 	var state = func.local_types.map(t => OWN_UNINIT)
 	var flags = func.local_types.map(t => false)
 	var moved_at = func.local_types.map(t => HIR_NONE)
+	var views = func.local_types.map(t => false)
+	var root = func.local_types.map(t => 0)
+	for i in 0..root.length() {
+		root[i] = i
+	}
+
+	for i in 0..func.param_names.length() {
+		is_var := i < func.param_is_var.length() and func.param_is_var[i]
+		mode := if i < func.param_modes.length() { func.param_modes[i] } else { 0 }
+		views[i] = (
+			not func.param_modes.is_empty()
+			and not is_var
+			and mode == 0
+			and not is_fn_ty(func.param_types[i])
+		)
+	}
 
 	// Parameters start live at function entry.
 	for i in 0..func.param_names.length() {
@@ -361,13 +419,15 @@ fn check_func_ownership(
 		diags: List[Diagnostic](),
 		moved_at: moved_at,
 		again: List[Again](),
+		views: views,
+		root: root,
 	)
 	checker.check_block(checker.func.body)
 	checker.report_again(tables)
 
 	// Elaborate scope-exit drops for every still-live or maybe-moved owned local.
 	for i in 0..checker.state.length() {
-		if is_copy_type(checker.func.local_types[i]) { continue }
+		if is_copy_type(checker.func.local_types[i]) or checker.root[i] != i { continue }
 
 		st := checker.state[i]
 		if st == OWN_LIVE or st == OWN_MAYBE_MOVED {

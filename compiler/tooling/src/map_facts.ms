@@ -17,10 +17,12 @@ import (
 	extras from "./lint_walk.ms",
 	ModuleImports from "./view_tree.ms",
 	AST_NONE,
+	Ast,
 	NK_ENUM_DECL,
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
 	NK_TEST_DECL,
+	NK_TRY,
 	NK_TYPE_DECL,
 	NK_TYPE_FN,
 	NK_TYPE_REF from "@syntax/ast.ms",
@@ -54,11 +56,19 @@ export type MapFact {
 	// The keys of the project callables it calls, and the standard functions it uses.
 	calls List[String] = []
 	external List[String] = []
+	// The effects it performs or reaches, sorted.
+	effects List[String] = []
+	// The type a callable can fail with (empty when it cannot) and how many `?` pass an
+	// error up inside it.
+	error String = ""
+	tries Int = 0
 }
 
 export type MapModel {
 	facts List[MapFact]
 	imports List[ModuleImports]
+	// The declared effects of the standard functions the facts use, by their label.
+	library_effects Map[String, List[String]] = Map[String, List[String]]()
 }
 
 // A parsed source file of the project, by its project-relative path.
@@ -258,6 +268,41 @@ fn param_slots(file GuideFile, decl UInt32) List[MapSlot] {
 	)
 }
 
+// The error type a written result carries: `T!E`, `T!` (`Error`) or `Result[T, E]`.
+fn error_of(file GuideFile, node UInt32) String {
+	if node == AST_NONE or file.ast.tag(
+		node
+	) != NK_TYPE_REF { return "" }
+
+	ast := file.ast
+	ex := ast.rhs(node).to_int()
+
+	if ast.lhs(node) == 0 {
+		if ast.extra[ex] != 3 or ast.is_union_type(node) { return "" }
+		if ast.extra[ex + 2] == AST_NONE { return "Error" }
+
+		return type_text(file, ast.extra[ex + 2], Receiver())
+	}
+
+	if name_of(ast, ast.lhs(node)) != "Result" or ast.extra[ex + 1] != 2 { return "" }
+
+	return type_text(file, extras(ast, ex + 2, 2)[1], Receiver())
+}
+
+// How many `?` the declaration spanning `from` to `to` holds.
+fn count_tries(ast Ast, from, to Int) Int {
+	var count = 0
+
+	for n in 1..ast.tags.length() {
+		if ast.tags[n] != NK_TRY { continue }
+
+		at := ast.spans[n].start.to_int()
+		if at >= from and at < to { count += 1 }
+	}
+
+	return count
+}
+
 // A function, method or test: its parameters, result and receiver.
 fn callable_fact(parsed Parsed, decl UInt32) MapFact {
 	file := parsed.file
@@ -281,6 +326,7 @@ fn callable_fact(parsed Parsed, decl UInt32) MapFact {
 			line,
 			from: span.start.to_int(),
 			to: span.end.to_int(),
+			tries: count_tries(ast, span.start.to_int(), span.end.to_int()),
 		)
 	}
 
@@ -313,6 +359,8 @@ fn callable_fact(parsed Parsed, decl UInt32) MapFact {
 		receiver,
 		span.start.to_int(),
 		span.end.to_int(),
+		error: error_of(file, fn_result(ast, decl)),
+		tries: count_tries(ast, span.start.to_int(), span.end.to_int()),
 	)
 }
 

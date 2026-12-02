@@ -487,6 +487,7 @@ fn register_project_funcs(
 			var pnames = List[String]()
 			var ptypes = List[UInt32]()
 			var pvars = List[Bool]()
+			var pmodes = List[UInt32]()
 			var pdefs = List[UInt32]()
 			is_gen_fn := not mod.ast.type_params(decl).is_empty()
 
@@ -494,6 +495,7 @@ fn register_project_funcs(
 				pnames.append("self")
 				ptypes.append(cx.resolve_type(recv_name))
 				pvars.append(recv_var)
+				pmodes.append(0)
 				pdefs.append(HIR_NONE)
 			}
 
@@ -518,6 +520,7 @@ fn register_project_funcs(
 				pnames.append(pn)
 				ptypes.append(pt)
 				pvars.append(read_fn_param_var(mod.ast, ex, pcount, i))
+				pmodes.append(mod.ast.fn_param_mode(decl, i))
 				pdefs.append(HIR_NONE)
 			}
 
@@ -565,6 +568,7 @@ fn register_project_funcs(
 					body: HIR_NONE,
 					span: mod.ast.span(decl).clone(),
 					param_is_var: pvars,
+					param_modes: pmodes,
 					param_defaults: pdefs,
 				)
 			)

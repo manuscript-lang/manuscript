@@ -325,8 +325,41 @@ fn is_callable(
 
 // The callables the expansion has drawn and those it left out at the cap.
 type Expander {
+	view String
 	depth Int
 	count, skipped Int = 0
+}
+
+// Whether the view shows `f`: the effects view only the callables that reach an effect.
+fn relevant(view String, f MapFact) Bool {
+	if view == "effects" { return not f.effects.is_empty() }
+	if view == "errors" { return not f.error.is_empty() or f.tries > 0 }
+
+	return true
+}
+
+fn effects_joined(effects List[String]) String {
+	return if effects.is_empty() {
+		"none"
+	} else {
+		effects.join("+")
+	}
+}
+
+fn expander_label(model MapModel, x Expander, f MapFact) String {
+	if x.view == "effects" { return f"{f.name}  effects: {effects_joined(f.effects)}" }
+
+	if x.view == "errors" {
+		fails := if f.error.is_empty() { "" } else { f"  can fail with {f.error}" }
+		places := if f.tries == 0 {
+			""
+		} else {
+			f"  passes errors up with ? in {f.tries} {if f.tries == 1 { "place" } else { "places" }}"
+		}
+		return f"{f.name}{fails}{places}"
+	}
+
+	return f"{f.name}  [{f.kind}] {f.file}:{f.line}"
 }
 
 fn expand(
@@ -337,7 +370,7 @@ fn expand(
 	var x Expander,
 ) ViewNode {
 	var node = ViewNode(
-		label: f"{f.name}  [{f.kind}] {f.file}:{f.line}",
+		label: expander_label(model, x, f),
 		kind: f.kind.clone(),
 		reference: f.key.clone(),
 		file: f.file.clone(),
@@ -353,6 +386,7 @@ fn expand(
 		if at < 0 { continue }
 
 		callee := model.facts[at]
+		if not relevant(x.view, callee) { continue }
 
 		if path.contains(key) {
 			if x.count >= NODE_CAP {
@@ -382,16 +416,27 @@ fn expand(
 	}
 
 	for e in f.external {
+		if x.view == "errors" { break }
+
+		effects := model.library_effects.get(e) or []
+		if x.view == "effects" and effects.is_empty() { continue }
+
 		if x.count >= NODE_CAP {
 			x.skipped += 1
 			continue
 		}
 
 		x.count += 1
+
+		label := if effects.is_empty() {
+			e.clone()
+		} else {
+			f"{e}  effects: {effects.join("+")}"
+		}
 		node.kids.append(
 			ViewNode(
-				label: e.clone(),
-				kind: "external",
+				label: label,
+				kind: if effects.is_empty() { "external" } else { "effect" },
 				reference: e.clone(),
 			)
 		)
@@ -401,7 +446,7 @@ fn expand(
 	return node
 }
 
-fn mark_reachable(model MapModel, start String, var seen List[String]) Void {
+fn mark_reachable(model MapModel, view, start String, var seen List[String]) Void {
 	var pending = [start.clone()]
 
 	while not pending.is_empty() {
@@ -414,18 +459,25 @@ fn mark_reachable(model MapModel, start String, var seen List[String]) Void {
 		if at < 0 { continue }
 
 		for c in model.facts[at].calls {
-			if fact_of(model, c) >= 0 { pending.append(c.clone()) }
+			target := fact_of(model, c)
+			if target >= 0 and relevant(view, model.facts[target]) {
+				pending.append(c.clone())
+			}
 		}
 	}
 }
 
 // Roots of the calls view: the callables nobody calls, then any left unreached (a
 // disconnected recursive group).
-fn call_roots(model MapModel) List[Int] {
+fn call_roots(model MapModel, view String) List[Int] {
 	var called = List[String]()
+
 	for f in model.facts {
+		if not relevant(view, f) { continue }
+
 		for c in f.calls {
-			if fact_of(model, c) >= 0 {
+			target := fact_of(model, c)
+			if target >= 0 and relevant(view, model.facts[target]) {
 				called.append(c.clone())
 			}
 		}
@@ -435,35 +487,35 @@ fn call_roots(model MapModel) List[Int] {
 
 	for i in 0..model.facts.length() {
 		f := model.facts[i]
-		if is_callable(f) and not called.contains(
-			f.key
-		) { roots.append(i) }
+		if is_callable(f) and relevant(view, f) and not called.contains(f.key) {
+			roots.append(i)
+		}
 	}
 
 	var reached = List[String]()
 	for r in roots {
-		mark_reachable(model, model.facts[r].key, reached)
+		mark_reachable(model, view, model.facts[r].key, reached)
 	}
 
 	for i in 0..model.facts.length() {
 		f := model.facts[i]
 
-		if is_callable(f) and not reached.contains(f.key) {
+		if is_callable(f) and relevant(view, f) and not reached.contains(f.key) {
 			roots.append(i)
-			mark_reachable(model, f.key, reached)
+			mark_reachable(model, view, f.key, reached)
 		}
 	}
 
 	return roots
 }
 
-// The calls view: who each callable calls, `depth` levels down, from `entity` or from
-// every root.
-export fn calls_view(model MapModel, entity String, depth Int) ViewResult {
+// A call-graph view (`calls` or `effects`): who each callable calls, `depth` levels
+// down, from `entity` or from every root.
+export fn call_view(model MapModel, view, entity String, depth Int) ViewResult {
 	var roots = List[Int]()
 
 	if entity.is_empty() {
-		roots = call_roots(model)
+		roots = call_roots(model, view)
 	} else {
 		found := find_entity(model, entity)
 		if found.index < 0 { return ViewResult(view_leaf(""), found.error) }
@@ -471,8 +523,8 @@ export fn calls_view(model MapModel, entity String, depth Int) ViewResult {
 		roots.append(found.index)
 	}
 
-	var root = view_leaf("CALLS VIEW")
-	var x = Expander(if depth <= 0 { 3 } else { depth })
+	var root = view_leaf(f"{view.upper()} VIEW")
+	var x = Expander(view.clone(), if depth <= 0 { 3 } else { depth })
 
 	for r in roots {
 		if x.count >= NODE_CAP {
