@@ -305,6 +305,91 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	}
 }
 
+// A record built with a `&` field, or the `&` result of a call, looks at the local it
+// was given: `lid` names that value's owner. Returns false when nothing is looked at.
+fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
+	if self.cloned[rhs.to_int()] { return false }
+
+	ex := self.hir.rhs(rhs).to_int()
+	var source = -1
+	var at = 0
+	argc := self.hir.extra[ex].to_int()
+
+	if self.hir.tag(rhs) == HK_STRUCT_INIT {
+		if not self.holds_look(
+			self.hir.ty(rhs)
+		) { return false }
+
+		looks := self.hir.structs[struct_idx(self.hir.ty(rhs))].field_borrows
+
+		for i in 0..argc {
+			arg := self.hir.extra[ex + 1 + i]
+
+			if (
+				i < looks.length()
+				and looks[i]
+				and self.hir.tag(arg) == HK_LOCAL_GET
+				and source < 0
+			) {
+				source = self.hir.lhs(arg).to_int()
+				at = i
+			}
+		}
+	} else {
+		callee := self.hir.lhs(rhs).to_int()
+		if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow { return false }
+
+		for i in 0..argc {
+			arg := self.hir.extra[ex + 1 + i]
+			local := (
+				self.hir.tag(arg) == HK_LOCAL_GET
+				or self.hir.tag(arg) == HK_LOCAL_ADDR
+			)
+
+			if local and source < 0 and not is_copy_type(self.hir.ty(arg)) {
+				source = self.hir.lhs(arg).to_int()
+				at = i
+			}
+		}
+	}
+
+	if source < 0 or source >= self.root.length() { return false }
+
+	var modes = List[UInt32]()
+	if self.hir.tag(rhs) == HK_CALL {
+		modes = self.hir.funcs[self.hir.lhs(rhs).to_int()].param_modes.clone()
+	}
+
+	var struct_looks = List[Bool]()
+	if self.hir.tag(rhs) == HK_STRUCT_INIT {
+		struct_looks = (
+			self
+			.hir
+			.structs[struct_idx(self.hir.ty(rhs))]
+			.field_borrows
+			.clone()
+		)
+	}
+
+	for i in 0..argc {
+		takes := if self.hir.tag(rhs) == HK_STRUCT_INIT {
+			i >= struct_looks.length() or not struct_looks[i]
+		} else {
+			i < modes.length() and modes[i] == 1
+		}
+		if i != at {
+			self.check_expr(self.hir.extra[ex + 1 + i], takes)
+		}
+	}
+
+	self.use_local(rhs, source.to_uint32() or 0, false)
+	self.root[lid.to_int()] = self.root[source]
+	self.bound_at[lid.to_int()] = stmt
+	self.broken[lid.to_int()] = HIR_NONE
+	self.state[lid.to_int()] = OWN_LIVE
+	return true
+}
+
 // A binding from a bare name views that value instead of taking it: `lid` names what
 // `rhs` names. Returns false when `rhs` is anything else.
 fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
@@ -320,6 +405,9 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	}
 
 	tag := self.hir.tag(rhs)
+	if places and (tag == HK_STRUCT_INIT or tag == HK_CALL) {
+		return self.bind_looking(lid, rhs, stmt)
+	}
 
 	if tag == HK_STR_SPLIT and places and not self.cloned[rhs.to_int()] {
 		// The pieces of a split are parts of the text.
