@@ -93,6 +93,19 @@ export fn effects_block(
 		}
 	}
 
+	return render(names, source)
+}
+
+// The effects block of the bundled function declared at `at`, read from its comments.
+export fn bundled_effects(source String, ast Ast, at Int) String {
+	start := function_start(ast, at)
+	if start < 0 { return "" }
+
+	return render(declared_effects(source, start), source)
+}
+
+// The effects block of a function of `source` that declares or reaches `names`.
+fn render(names List[String], source String) String {
 	var out = (
 		"effects: "
 		+ (
