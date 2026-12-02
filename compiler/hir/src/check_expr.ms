@@ -2205,8 +2205,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		ity := cx.hir.ty(init)
 		if not cx.has_error_ty(ann_ty) and not cx.has_error_ty(ity) and ann_ty != ity {
 			cx.report(
-				span.clone(),
-				f"expected {type_show(cx.hir, ann_ty)}, found {type_show(cx.hir, ity)} in `{name}`",
+				ast.span(init_ast).clone(),
+				f"expected {type_show(cx.hir, ann_ty)}, found {type_show(cx.hir, ity)} (in the initializer of '{name}')",
 			)
 		}
 
