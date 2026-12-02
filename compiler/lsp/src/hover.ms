@@ -486,7 +486,9 @@ fn pattern_type_text(done Checked, at Int, name String) String? {
 	return found
 }
 
-// The type of the local declared at `at`, from its definition in the checked project.
+// The type of the local declared at `at`, from its definition in the checked project. A
+// generic's method may be checked once per instance, some leaving a type unbound; the
+// first instance that made the type out gives it.
 fn local_type_text(done Checked, at Int) String? {
 	hir := done.hir
 
@@ -498,7 +500,8 @@ fn local_type_text(done Checked, at Int) String? {
 			continue
 		}
 
-		return type_show(hir, hir.tys[hir.b[id].to_int()])
+		shown := type_show(hir, hir.tys[hir.b[id].to_int()])
+		if not shown.contains("<error>") { return shown }
 	}
 
 	return null
