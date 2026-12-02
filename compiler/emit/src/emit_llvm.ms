@@ -18,6 +18,7 @@ import (
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
+	MIR_TY_SET_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
@@ -182,6 +183,13 @@ fn is_extern_direct(ty UInt32) Bool {
 	)
 }
 
+fn map_or_set_idx(ty UInt32) Int {
+	if ty >= MIR_TY_SET_BASE and ty < MIR_TY_PROMISE_BASE {
+		return (ty - MIR_TY_SET_BASE).to_int()
+	}
+	return (ty - MIR_TY_MAP_BASE).to_int()
+}
+
 fn type_desc_sym(ty UInt32) String {
 	if ty == MIR_TY_STRING { return "@msrt_desc_string" }
 	if ty == MIR_TY_BYTES { return "@msrt_desc_bytes" }
@@ -192,7 +200,7 @@ fn type_desc_sym(ty UInt32) String {
 	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "@.desc_i16" }
 	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "@.desc_i32" }
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
-		return f"@.desc_map.{ty - MIR_TY_MAP_BASE}"
+		return f"@.desc_map.{map_or_set_idx(ty)}"
 	}
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		return f"@.desc_list.{ty - MIR_TY_LIST_BASE}"
@@ -808,7 +816,7 @@ fn emit_map_op(
 	}
 
 	if op == MOP_MAP_SET {
-		mi := (f.tys[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
 		vt := module.map_vals[mi]
 		kty := llvm_ty(module, kt)
@@ -829,7 +837,7 @@ fn emit_map_op(
 	}
 
 	if op == MOP_MAP_GET {
-		mi := (f.tys[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
 		vt := module.map_vals[mi]
 		kty := llvm_ty(module, kt)
@@ -863,7 +871,7 @@ fn emit_map_op(
 	}
 
 	if op == MOP_MAP_CONTAINS {
-		mi := (f.tys[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
 		vt := module.map_vals[mi]
 		kty := llvm_ty(module, kt)
@@ -881,7 +889,7 @@ fn emit_map_op(
 	}
 
 	if op == MOP_MAP_CLEAR {
-		mi := (f.tys[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		mi := map_or_set_idx(f.tys[a.to_int()])
 		kd := type_desc_sym(module.map_keys[mi])
 		vd := type_desc_sym(module.map_vals[mi])
 		lines.append(f"  call void @msrt_map_clear(ptr %v{a}, ptr {kd}, ptr {vd})")
@@ -889,7 +897,7 @@ fn emit_map_op(
 	}
 
 	if op == MOP_MAP_REMOVE {
-		mi := (f.tys[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
 		kty := llvm_ty(module, kt)
 		kd := type_desc_sym(kt)
@@ -903,7 +911,7 @@ fn emit_map_op(
 	}
 
 	if op == MOP_MAP_CLONE {
-		mi := (ty - MIR_TY_MAP_BASE).to_int()
+		mi := map_or_set_idx(ty)
 		kd := type_desc_sym(module.map_keys[mi])
 		vd := type_desc_sym(module.map_vals[mi])
 		lines.append(f"  %ma{id} = alloca %MsMap")
@@ -917,7 +925,7 @@ fn emit_map_op(
 	}
 
 	if op == MOP_MAP_KEYS or op == MOP_MAP_VALUES {
-		mi := (f.tys[a.to_int()] - MIR_TY_MAP_BASE).to_int()
+		mi := map_or_set_idx(f.tys[a.to_int()])
 		kd := type_desc_sym(module.map_keys[mi])
 		vd := type_desc_sym(module.map_vals[mi])
 		sym := if op == MOP_MAP_KEYS { "msrt_map_keys" } else { "msrt_map_values" }
