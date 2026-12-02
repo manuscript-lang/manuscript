@@ -453,8 +453,16 @@ fn check_lambda(
 	}
 
 	var ptypes = List[UInt32]()
+	var pvars = List[Bool]()
+	var_at := ex + 3 + 2 * pcount
 
 	for k in 0..pcount {
+		pvars.append(
+			has_types and var_at + k < ast.extra.length() and ast.extra[
+				var_at + k
+			] == 1
+		)
+
 		var pt = TY_ERROR
 
 		if has_types and ex + 2 + pcount + k < ast.extra.length() {
@@ -585,10 +593,10 @@ fn check_lambda(
 	for k in 0..pcount {
 		lam_pnames.append(pnames[k].clone())
 		lam_ptypes.append(ptypes[k])
-		lam_pvars.append(false)
+		lam_pvars.append(pvars[k])
 		lam_pdefs.append(HIR_NONE)
 
-		_pid := cx.declare_local(pnames[k].clone(), ptypes[k], false)
+		_pid := cx.declare_local(pnames[k].clone(), ptypes[k], pvars[k])
 	}
 
 	var prelude = List[UInt32]()
@@ -706,7 +714,7 @@ fn check_lambda(
 	cx.current_purity = saved_purity
 	cx.loop_depth = saved_loop
 
-	fn_ty := cx.intern_fn_ty(ptypes, actual_ret)
+	fn_ty := cx.intern_fn_ty_vars(ptypes, pvars, actual_ret)
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
@@ -1736,7 +1744,8 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		} else {
 			TY_VOID
 		}
-		return cx.intern_fn_ty(pts, rt)
+		pvars := (0..pc).map(k => ast.extra[ex + 1 + pc + k] >= 4)
+		return cx.intern_fn_ty_vars(pts, pvars, rt)
 	}
 
 	if ast.tag(ty_node) != NK_TYPE_REF { return TY_ERROR }
@@ -4276,10 +4285,13 @@ fn check_var_expr(
 	ptr_h := check_lvalue_ptr(cx, ast, arg_ast, span.clone())
 
 	if ptr_h == HIR_NONE {
-		if label == "self" {
+		atag := ast.tag(arg_ast)
+		is_place := atag == NK_IDENT or atag == NK_MEMBER or atag == NK_INDEX
+
+		if label == "self" or not is_place {
 			rv := check_expr(cx, ast, arg_ast)
 			rty := cx.hir.ty(rv)
-			tid := cx.declare_local("__tmp_self", rty, true)
+			tid := cx.declare_local("__tmp_var", rty, true)
 			tdef := cx.hir.add_node(HK_LOCAL_DEF, rty, tid, rv, span.clone())
 			taddr := cx.hir.add_node(HK_LOCAL_ADDR, rty, tid, 0, span.clone())
 			tes := cx.hir.add_node(HK_EXPR_STMT, rty, taddr, 0, span.clone())

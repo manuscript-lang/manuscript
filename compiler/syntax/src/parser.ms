@@ -3162,6 +3162,7 @@ fn var Parser.parse_fn_lambda() UInt32 {
 		) {
 			pnames.append(self.intern_advance())
 			ptn.append(AST_NONE)
+			pv.append(0)
 		} else {
 			self.parse_param_group(pnames, ptypes, ptn, pv, pd, pm, ps)
 		}
@@ -3235,6 +3236,9 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	}
 
 	_rn := self.ast.push_extra(ret_node)
+	for flag in pv {
+		_pf := self.ast.push_extra(flag)
+	}
 	return self.ast.add_node(
 		NK_LAMBDA,
 		ex,
