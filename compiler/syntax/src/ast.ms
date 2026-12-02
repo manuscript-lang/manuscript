@@ -148,11 +148,9 @@ fn Ast.is_opaque(decl UInt32) Bool {
 // (`fn Map[K, V].get[D]` has 2); 0 for a plain function.
 fn Ast.receiver_type_param_count(decl UInt32) Int {
 	for i in 0..self.receiver_decls.length() {
-		if self.receiver_decls[i] == decl { return (
-			self
-			.receiver_param_counts[i]
-			.to_int()
-		) }
+		if self.receiver_decls[i] == decl {
+			return self.receiver_param_counts[i].to_int()
+		}
 	}
 	return 0
 }
