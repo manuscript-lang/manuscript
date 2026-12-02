@@ -208,30 +208,45 @@ fn para_stmt_value(ast Ast, id UInt32) UInt32 {
 	return AST_NONE
 }
 
+// Whether `id` is the bare `void` marker: the parser leaves the voided expression as
+// the next statement, where the formatter reads one statement (`void value`).
+fn is_void_marker(ast Ast, id UInt32) Bool {
+	return ast.tag(id) == NK_VOID_STMT and ast.lhs(id) == AST_NONE
+}
+
+// The statements of a block that the formatter counts: a `void` marker and the
+// expression it voids are one statement.
 fn block_stmt_count(ast Ast, blk UInt32) Int {
 	if blk == AST_NONE {
 		return 0
 	}
-	if ast.tag(blk) == NK_BLOCK {
-		return ast.rhs(blk).to_int()
+	if ast.tag(blk) != NK_BLOCK {
+		return 1
 	}
 
-	return 1
+	ex := ast.lhs(blk).to_int()
+	var count = 0
+	for i in 0..ast.rhs(blk).to_int() {
+		if not is_void_marker(ast, ast.extra[ex + i]) {
+			count += 1
+		}
+	}
+	return count
 }
 
 fn block_first_stmt(ast Ast, blk UInt32) UInt32 {
 	if blk == AST_NONE {
 		return AST_NONE
 	}
-
-	if ast.tag(blk) == NK_BLOCK {
-		if ast.rhs(blk) == 0 {
-			return AST_NONE
-		}
-		return ast.extra[ast.lhs(blk).to_int()]
+	if ast.tag(blk) != NK_BLOCK {
+		return blk
 	}
 
-	return blk
+	ex := ast.lhs(blk).to_int()
+	for i in 0..ast.rhs(blk).to_int() {
+		if not is_void_marker(ast, ast.extra[ex + i]) { return ast.extra[ex + i] }
+	}
+	return AST_NONE
 }
 
 fn para_guard_stmt(ast Ast, raw_id UInt32) Bool {
@@ -589,7 +604,10 @@ fn fmt_paragraph_breaks(
 				cur_ln := stmt_line_of(ast, starts, var_groups, cur)
 
 				if prev_ln != cur_ln {
-					lone_ret := cnt == 2 and ast.tag(cur) == NK_RETURN
+					lone_ret := (
+						block_stmt_count(ast, id) == 2
+						and ast.tag(cur) == NK_RETURN
+					)
 					need := (
 						para_block(ast, prev)
 						or para_block(ast, cur)

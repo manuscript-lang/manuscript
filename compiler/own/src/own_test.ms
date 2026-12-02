@@ -374,3 +374,34 @@ test "a closure result that is a part of its parameter needs a clone" {
 	own := check_ownership(hir)
 	expect_equal(own.diags.length(), 1)?
 }
+
+test "a closure that outlives its statement takes its captures with it" {
+	src := """
+		fn keep(move f fn() Int) fn() Int {
+			return f
+		}
+
+		fn bad() Int {
+			s := "hello".clone()
+			f := keep(() => s.length())
+			print(s)
+			return f()
+		}
+
+		fn borrowed(s String) fn() Int {
+			return () => s.length()
+		}
+
+		fn fine() Int {
+			s := "ok".clone()
+			f := () => s.length()
+			print(s)
+			return f()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 2)?
+}
