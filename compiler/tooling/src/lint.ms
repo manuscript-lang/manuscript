@@ -2,7 +2,9 @@
 // rendering (src/tooling/lint.c). Findings are advisory and never change behavior.
 import (
 	PrintableDiag, TextFix from "./diag_fmt.ms",
+	lint_effect_directives from "./lint_effects.ms",
 	LintFinding from "./lint_finding.ms",
+	lint_fstrings from "./lint_fstring.ms",
 	lint_imports from "./lint_imports.ms",
 	lint_matches from "./lint_match.ms",
 	lint_is_error from "./lint_rules.ms",
@@ -22,6 +24,8 @@ export fn lint_source(file, source String) List[LintFinding] {
 	findings.extend(lint_imports(source))
 	findings.extend(lint_matches(file, source))
 	findings.extend(lint_terse(source))
+	findings.extend(lint_fstrings(source))
+	findings.extend(lint_effect_directives(source))
 	findings.sort((a, b) => a.start.to_int() - b.start.to_int())
 	return findings
 }

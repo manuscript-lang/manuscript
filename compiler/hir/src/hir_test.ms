@@ -799,3 +799,49 @@ test "checks list mutators on field receivers and Bytes slice results" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "checks a default that names a function of the declaring module in another module" {
+	lib_src := """
+		fn site() String => "lib"
+		export fn tag[T](value T, label String = site()) String => label
+		export fn plain(label String = site()) String => label
+	"""
+	main_src := """
+		import plain, tag from "./lib.ms"
+		fn main() String {
+			a := plain()
+			return tag(1) + a
+		}
+	"""
+	var spec_map = Map[String, UInt32]()
+	spec_map.add("./lib.ms", 0)
+
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "lib.ms",
+				source: lib_src.clone(),
+				ast: parse(0, lib_src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			),
+			Module(
+				id: 1,
+				path: "main.ms",
+				source: main_src.clone(),
+				ast: parse(1, main_src),
+				deps: [0],
+				spec_to_dep: spec_map,
+				is_stdlib: false,
+			),
+		],
+		topo_order: [0, 1],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.diags.length(), 0)?
+}

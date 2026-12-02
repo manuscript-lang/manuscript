@@ -15,7 +15,8 @@ import (
 	read_fn_param_default,
 	read_fn_param_type_node,
 	read_fn_param_var,
-	read_fn_ret_node from "./check_helpers.ms",
+	read_fn_ret_node,
+	ret_is_borrow from "./check_helpers.ms",
 	Checker, ConstDeclRef, MethodDeclRef from "./check_state.ms",
 	coerce_expr from "./check_types.ms",
 	HIR_NONE,
@@ -455,6 +456,11 @@ fn register_project_funcs(
 							param_names: mpnames,
 							param_types: mptypes,
 							ret_type: mret_ty,
+							ret_borrow: ret_is_borrow(
+								mod.ast,
+								mex,
+								mpcount,
+							),
 							local_names: [],
 							local_types: [],
 							local_mut: [],
@@ -572,6 +578,7 @@ fn register_project_funcs(
 					param_names: pnames,
 					param_types: ptypes,
 					ret_type: ret_ty,
+					ret_borrow: ret_is_borrow(mod.ast, ex, pcount),
 					local_names: [],
 					local_types: [],
 					local_mut: [],
@@ -584,6 +591,26 @@ fn register_project_funcs(
 			)
 		}
 	}
+}
+
+// The functions module `mi` names: its own and the ones it imports, by the name it
+// uses.
+fn module_fn_scope(
+	graph ProjectGraph,
+	mi Int,
+	mod_fns List[Map[String, UInt32]],
+) Map[String, UInt32] {
+	var out = mod_fns[mi].clone()
+
+	for imp in graph.modules[mi].ast.imports() {
+		dep := graph.modules[mi].spec_to_dep.get(imp.path)
+		if dep == null { continue }
+
+		fid := mod_fns[dep.to_int()].get(imp.orig)
+		if fid != null { out[imp.alias.clone()] = fid }
+	}
+
+	return out
 }
 
 fn load_module_scope(
@@ -599,7 +626,9 @@ fn load_module_scope(
 ) Void {
 	mod := graph.modules[mi]
 	cx.fn_index = cx.method_fns.clone()
-	for e in mod_fns[mi].entries() { cx.fn_index[e.key.clone()] = e.value }
+	for e in module_fn_scope(graph, mi, mod_fns).entries() {
+		cx.fn_index[e.key.clone()] = e.value
+	}
 	cx.struct_index = mod_structs[mi].clone()
 	cx.enum_index = mod_enums[mi].clone()
 	cx.consts = mod_consts[mi].clone()
@@ -611,9 +640,6 @@ fn load_module_scope(
 		if dep == null { continue }
 
 		di := dep.to_int()
-		fid := mod_fns[di].get(imp.orig)
-		if fid != null { cx.fn_index[imp.alias.clone()] = fid }
-
 		sid := mod_structs[di].get(imp.orig)
 		if sid != null { cx.struct_index[imp.alias.clone()] = sid }
 
@@ -1082,6 +1108,10 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 		mod_const_exprs,
 	)
 	register_project_funcs(cx, graph, mod_structs, mod_enums, mod_fns)
+	cx.mod_fn_scopes = []
+	for mi in 0..graph.modules.length() {
+		cx.mod_fn_scopes.append(module_fn_scope(graph, mi, mod_fns))
+	}
 
 	var test_fids = List[UInt32]()
 	var test_names = List[String]()
