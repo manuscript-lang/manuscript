@@ -90,6 +90,9 @@ export type MapFact {
 	result_borrow Bool = false
 	// The steps of its body, in order.
 	flow List[ViewNode] = []
+	// The last line the declaration owns: the line before the next declaration, or the
+	// file's last line.
+	last Int = 0
 }
 
 export type MapModel {
@@ -423,12 +426,21 @@ fn declared_facts(parsed Parsed) List[MapFact] {
 	file := parsed.file
 	ast := file.ast
 	var out = List[MapFact]()
+	total := line_of(file.source, file.source.length())
 
-	for decl in ast.decls {
+	for at in 0..ast.decls.length() {
+		decl := ast.decls[at]
 		tag := ast.tag(decl)
+		last := if at + 1 < ast.decls.length() {
+			line_of(file.source, ast.span(ast.decls[at + 1]).start.to_int()) - 1
+		} else {
+			total
+		}
 
 		if tag == NK_FN_DECL or tag == NK_TEST_DECL {
-			out.append(callable_fact(parsed, decl))
+			var fact = callable_fact(parsed, decl)
+			fact.last = last
+			out.append(fact)
 			continue
 		}
 
@@ -447,6 +459,7 @@ fn declared_facts(parsed Parsed) List[MapFact] {
 				data_slots(file, decl),
 				from: ast.span(decl).start.to_int(),
 				to: ast.span(decl).end.to_int(),
+				last: last,
 			)
 		)
 	}
