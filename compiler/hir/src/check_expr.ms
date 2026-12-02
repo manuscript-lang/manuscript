@@ -12,6 +12,8 @@ import (
 	find_param_index,
 	infer_if_ty,
 	is_extern_flag,
+	is_recv_hold_flag,
+	is_recv_move_flag,
 	is_recv_var_flag,
 	read_fn_param_default,
 	read_fn_param_type_node,
@@ -66,6 +68,7 @@ import (
 	HK_LIST_ELEM_ADDR,
 	HK_LIST_FILTER,
 	HK_LIST_GET,
+	HK_LIST_GET_OPT,
 	HK_LIST_LEN,
 	HK_LIST_LIT,
 	HK_LIST_MAP,
@@ -94,6 +97,7 @@ import (
 	HK_RES_UNWRAP_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
+	HK_STR_CLONE,
 	HK_STR_CONCAT,
 	HK_STR_FIND_CHAR,
 	HK_STR_LIT,
@@ -453,8 +457,12 @@ fn check_lambda(
 	}
 
 	var ptypes = List[UInt32]()
+	var pvars = List[Bool]()
+	var_at := if has_types { ex + 3 + 2 * pcount } else { ex + 2 + pcount }
 
 	for k in 0..pcount {
+		pvars.append(var_at + k < ast.extra.length() and ast.extra[var_at + k] == 1)
+
 		var pt = TY_ERROR
 
 		if has_types and ex + 2 + pcount + k < ast.extra.length() {
@@ -585,10 +593,10 @@ fn check_lambda(
 	for k in 0..pcount {
 		lam_pnames.append(pnames[k].clone())
 		lam_ptypes.append(ptypes[k])
-		lam_pvars.append(false)
+		lam_pvars.append(pvars[k])
 		lam_pdefs.append(HIR_NONE)
 
-		_pid := cx.declare_local(pnames[k].clone(), ptypes[k], false)
+		_pid := cx.declare_local(pnames[k].clone(), ptypes[k], pvars[k])
 	}
 
 	var prelude = List[UInt32]()
@@ -706,7 +714,7 @@ fn check_lambda(
 	cx.current_purity = saved_purity
 	cx.loop_depth = saved_loop
 
-	fn_ty := cx.intern_fn_ty(ptypes, actual_ret)
+	fn_ty := cx.intern_fn_ty_vars(ptypes, pvars, actual_ret)
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
@@ -788,7 +796,10 @@ export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
 		)
 	)
 
-	fn_ty := cx.intern_fn_ty(target.param_types, target.ret_type)
+	sig_vars := (0..target.param_types.length()).map(
+		k => k < target.param_is_var.length() and target.param_is_var[k]
+	)
+	fn_ty := cx.intern_fn_ty_vars(target.param_types, sig_vars, target.ret_type)
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, wfid, HIR_NONE, span.clone())
 }
 
@@ -1082,24 +1093,55 @@ fn try_bound_method(
 		}
 	}
 
-	b_ptypes := bound_builtin_params(tty, fname)
-	if b_ptypes == null { return HIR_NONE }
+	// A method value that changes a list works on the variable itself, so its
+	// environment is the variable's address.
+	mutating := (
+		is_list_ty(tty)
+		and (fname == "pop" or fname == "clear" or fname == "append")
+	)
+	known := bound_builtin_params(tty, fname)
+	if not mutating and known == null { return HIR_NONE }
 
-	env_sid := cx.hir.structs.length().to_uint32() or 0
-	cx.hir.structs.append(HirStruct(env_sid, f"__bm_env_{env_sid}", ["__self"], [tty]))
-	cx.struct_decl_nodes.append(AST_NONE)
-	cx.struct_mod_ids.append(0)
-	cx.struct_method_decls.append([])
+	b_ptypes := if not mutating {
+		known or List[UInt32]()
+	} else if fname == "append" {
+		[cx.list_elem(tty)]
+	} else {
+		List[UInt32]()
+	}
+	var env_ty UInt32 = tty
+	var env_init UInt32 = HIR_NONE
 
-	env_ty := TY_STRUCT_BASE + env_sid
-	var env_val = target
-	if is_list_ty(tty) {
-		env_val = cx.hir.add_node(HK_LIST_CLONE, tty, target, 0, span.clone())
+	if mutating {
+		env_init = check_lvalue_ptr(cx, ast, target_ast, span.clone())
+
+		if env_init == HIR_NONE {
+			cx.report(
+				span.clone(),
+				"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
+			)
+			return HIR_NONE
+		}
+	} else {
+		env_sid := cx.hir.structs.length().to_uint32() or 0
+		cx.hir.structs.append(
+			HirStruct(env_sid, f"__bm_env_{env_sid}", ["__self"], [tty])
+		)
+		cx.struct_decl_nodes.append(AST_NONE)
+		cx.struct_mod_ids.append(0)
+		cx.struct_method_decls.append([])
+		env_ty = TY_STRUCT_BASE + env_sid
+
+		var env_val = target
+		if is_list_ty(tty) {
+			env_val = cx.hir.add_node(HK_LIST_CLONE, tty, target, 0, span.clone())
+		}
+
+		eex := cx.hir.push_extra(1)
+		_ea := cx.hir.push_extra(env_val)
+		env_init = cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, eex, span.clone())
 	}
 
-	eex := cx.hir.push_extra(1)
-	_ea := cx.hir.push_extra(env_val)
-	env_init := cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, eex, span.clone())
 	saved_locals := cx.locals
 	saved_lnames := cx.local_names
 	saved_ltypes := cx.local_types
@@ -1141,10 +1183,26 @@ fn try_bound_method(
 	}
 
 	env_get := cx.hir.add_node(HK_LOCAL_GET, env_ty, 0, 0, span.clone())
-	self_v := cx.hir.add_node(HK_FIELD_GET, tty, env_get, 0, span.clone())
+	self_v := if mutating {
+		env_get
+	} else {
+		cx.hir.add_node(HK_FIELD_GET, tty, env_get, 0, span.clone())
+	}
 	var res_h UInt32 = 0
 
-	if tty == TY_STRING and fname != "to_string" {
+	if mutating {
+		env_addr := cx.hir.add_node(HK_LOCAL_ADDR, tty, 0, 0, span.clone())
+		res_h = emit_list_method(
+			cx,
+			self_v,
+			env_addr,
+			HIR_NONE,
+			tty,
+			fname,
+			b_args,
+			span.clone(),
+		)
+	} else if tty == TY_STRING and fname != "to_string" {
 		res_h = emit_str_method(cx, self_v, fname, b_args, span.clone())
 	} else if is_int_type(tty) {
 		res_h = emit_int_method(cx, self_v, tty, fname, b_args, span.clone())
@@ -1420,6 +1478,8 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 
 		mrefs := cx.struct_method_decls[bi].clone()
 		rty := TY_STRUCT_BASE + mono_sid
+		new_subst["Self"] = rty
+		cx.type_subst["Self"] = rty
 
 		for mref in mrefs {
 			mast := cx.mod_asts[mref.mod_id].clone()
@@ -1435,6 +1495,16 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 			var mptypes = [rty]
 			var mpvars = [is_recv_var_flag(mflags)]
 			var mpdefs = [HIR_NONE]
+			var mpmodes = List[UInt32]()
+			mpmodes.append(
+				if is_recv_move_flag(mflags) {
+					1
+				} else if is_recv_hold_flag(mflags) {
+					2
+				} else {
+					0
+				}
+			)
 
 			for pi in 0..mpcount {
 				pn := mast.strings.get(mast.extra[mex + 3 + pi * 2]).clone()
@@ -1448,6 +1518,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 				mpnames.append(pn)
 				mptypes.append(pt)
 				mpvars.append(read_fn_param_var(mast, mex, mpcount, pi))
+				mpmodes.append(mast.fn_param_mode(mdecl, pi))
 				mpdefs.append(HIR_NONE)
 			}
 
@@ -1482,6 +1553,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 					body: HIR_NONE,
 					span: mast.span(mdecl).clone(),
 					param_is_var: mpvars,
+					param_modes: mpmodes,
 					param_defaults: mpdefs,
 				)
 			)
@@ -1736,7 +1808,8 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		} else {
 			TY_VOID
 		}
-		return cx.intern_fn_ty(pts, rt)
+		pvars := (0..pc).map(k => ast.extra[ex + 1 + pc + k] >= 4)
+		return cx.intern_fn_ty_vars(pts, pvars, rt)
 	}
 
 	if ast.tag(ty_node) != NK_TYPE_REF { return TY_ERROR }
@@ -1948,6 +2021,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			not cx.has_error_ty(ety)
 			and not cx.has_error_ty(cx.current_ret)
 			and ety != cx.current_ret
+			and ety != TY_NEVER
 		) {
 			cx.report(
 				span.clone(),
@@ -2111,14 +2185,18 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if cx.loop_depth == 0 {
 			cx.report(span.clone(), "`break` outside loop")
 		}
-		return cx.hir.add_node(HK_BREAK, TY_VOID, 0, 0, span)
+
+		brk := cx.hir.add_node(HK_BREAK, TY_VOID, 0, 0, span.clone())
+		return cx.exit_with_writebacks(brk, span)
 	}
 
 	if tag == NK_CONTINUE {
 		if cx.loop_depth == 0 {
 			cx.report(span.clone(), "`continue` outside loop")
 		}
-		return cx.hir.add_node(HK_CONTINUE, TY_VOID, 0, 0, span)
+
+		cnt := cx.hir.add_node(HK_CONTINUE, TY_VOID, 0, 0, span.clone())
+		return cx.exit_with_writebacks(cnt, span)
 	}
 
 	if tag == NK_WHILE {
@@ -2454,6 +2532,10 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		ty := cx.local_types[found.to_int()]
 		get_n := cx.hir.add_node(HK_LOCAL_GET, ty, found, 0, span.clone())
+		if is_struct_ty(ty) and cx.hir.structs[struct_idx(ty)].is_data {
+			cx.hir.cloned_nodes.append(get_n)
+		}
+
 		nt := cx.narrowed.get(name)
 		if nt != null and is_nullable_ty(ty) {
 			return cx.hir.add_node(HK_NULLABLE_UNWRAP, nt, get_n, 0, span)
@@ -2569,7 +2651,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		fidx := cx.find_field(tty, fname)
 
 		if fidx < 0 {
-			bm := try_bound_method(cx, ast, lhs_ast, target, tty, fname, span.clone())
+			recv_sp := ast.span(lhs_ast).clone()
+			whole := Span(recv_sp.file, recv_sp.start, span.end)
+			bm := try_bound_method(cx, ast, lhs_ast, target, tty, fname, whole)
 			if bm != HIR_NONE { return bm }
 
 			report_unknown_member(cx, span.clone(), tty, fname)
@@ -3516,6 +3600,19 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if tag == NK_TRY {
 		rv := check_expr(cx, ast, ast.lhs(node))
 		rty := cx.hir.ty(rv)
+
+		if is_nullable_ty(rty) {
+			guard := absent_guard(cx, rv, span.clone())
+			payload := cx.hir.add_node(
+				HK_NULLABLE_UNWRAP,
+				nullable_inner(rty),
+				rv,
+				0,
+				span.clone(),
+			)
+			return guarded_value(cx, guard, payload, span)
+		}
+
 		ok_ty := if is_result_ty(rty) { result_ok(rty) } else { TY_ERROR }
 		if rty != TY_ERROR and not is_result_ty(rty) {
 			cx.report(
@@ -3539,7 +3636,13 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if ast.tag(cond_ast) == NK_LET or ast.tag(cond_ast) == NK_VAR {
 			bname := ast.strings.get(ast.lhs(cond_ast)).clone()
 			bmut := ast.tag(cond_ast) == NK_VAR
-			val_h := check_expr(cx, ast, ast.rhs(cond_ast))
+			rhs_ast := ast.rhs(cond_ast)
+			entry := check_entry_probe(cx, ast, rhs_ast, bmut, span.clone())
+			val_h := if entry.valid {
+				entry.probe
+			} else {
+				check_expr(cx, ast, rhs_ast)
+			}
 			vty := cx.hir.ty(val_h)
 			tmp_loc := cx.declare_local("__if_let", vty, false)
 			def_tmp := cx.hir.add_node(HK_LOCAL_DEF, vty, tmp_loc, val_h, span.clone())
@@ -3596,14 +3699,39 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				inner_ty,
 				b_loc,
 				unwrap_h,
-				span.clone(),
+				ast.name_span(cond_ast),
 			)
+			var wb = HIR_NONE
+
+			if entry.valid {
+				wb = entry_writeback(cx, ast, entry, b_loc, inner_ty, span.clone())
+				cx.writebacks.append(wb)
+				cx.writeback_loops.append(cx.loop_depth)
+			}
+
 			then_body := check_block(cx, ast, then_ast)
 			cx.locals = saved_l
 
-			tex := cx.hir.push_extra(b_def)
-			_tb := cx.hir.push_extra(then_body)
-			then_hir := cx.hir.add_node(HK_BLOCK, TY_VOID, tex, 2, span.clone())
+			var then_stmts = [b_def, then_body]
+
+			if entry.valid {
+				_pw := cx.writebacks.pop()
+				_pl := cx.writeback_loops.pop()
+				then_stmts.append(wb)
+			}
+
+			tex := cx.hir.push_extra(then_stmts[0])
+			for ts_i in 1..then_stmts.length() {
+				_tb := cx.hir.push_extra(then_stmts[ts_i])
+			}
+
+			then_hir := cx.hir.add_node(
+				HK_BLOCK,
+				TY_VOID,
+				tex,
+				then_stmts.length().to_uint32() or 0,
+				span.clone(),
+			)
 			var else_hir = HIR_NONE
 			if else_ast != AST_NONE {
 				else_hir = if ast.tag(else_ast) == NK_IF {
@@ -3616,6 +3744,14 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			iex := cx.hir.push_extra(then_hir)
 			_ie := cx.hir.push_extra(else_hir)
 			if_h := cx.hir.add_node(HK_IF, TY_VOID, cond_h, iex, span.clone())
+
+			if entry.valid {
+				kex := cx.hir.push_extra(entry.key_def)
+				_kt := cx.hir.push_extra(def_tmp)
+				_ki := cx.hir.push_extra(if_h)
+				return cx.hir.add_node(HK_BLOCK, TY_VOID, kex, 3, span)
+			}
+
 			bex := cx.hir.push_extra(def_tmp)
 			_bi := cx.hir.push_extra(if_h)
 			return cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 2, span)
@@ -3985,6 +4121,19 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 		return cx.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
 	}
 
+	// Text interpolated alone is a new value, not the place it came from.
+	if parts.length() == 1 {
+		pt := cx.hir.tag(parts[0])
+		if (
+			pt == HK_LOCAL_GET
+			or pt == HK_FIELD_GET
+			or pt == HK_LIST_GET
+			or pt == HK_NULLABLE_UNWRAP
+		) {
+			return cx.hir.add_node(HK_STR_CLONE, TY_STRING, parts[0], 0, span)
+		}
+	}
+
 	var acc = parts[0]
 	for k in 1..parts.length() {
 		acc = cx.hir.add_node(HK_STR_CONCAT, TY_STRING, acc, parts[k], span.clone())
@@ -3992,8 +4141,172 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 	return acc
 }
 
+// `if var v = place[key]? {` binds the entry itself: the probe's key is kept in
+// a hidden local so the entry can be put back when the body exits.
+type EntryProbe {
+	valid Bool
+	probe, key_def, key_loc, key_ty, base_ast UInt32
+	is_map Bool
+}
+
+fn check_entry_probe(
+	var cx Checker,
+	ast Ast,
+	rhs_ast UInt32,
+	bmut Bool,
+	move span Span,
+) EntryProbe {
+	none := EntryProbe(
+		valid: false,
+		probe: HIR_NONE,
+		key_def: HIR_NONE,
+		key_loc: 0,
+		key_ty: 0,
+		base_ast: AST_NONE,
+		is_map: false,
+	)
+	if not bmut { return none }
+
+	var base_ast = AST_NONE
+	var key_ast = AST_NONE
+
+	if ast.tag(rhs_ast) == NK_TRY and ast.tag(ast.lhs(rhs_ast)) == NK_INDEX {
+		ix := ast.lhs(rhs_ast)
+		base_ast = ast.lhs(ix)
+		key_ast = ast.rhs(ix)
+	} else if ast.tag(rhs_ast) == NK_CALL_EXPR {
+		callee := ast.lhs(rhs_ast)
+		cex := ast.rhs(rhs_ast).to_int()
+		is_get := (
+			ast.tag(callee) == NK_MEMBER
+			and ast.strings.get(ast.rhs(callee)) == "get"
+			and ast.extra[cex] == 1
+		)
+		if not is_get { return none }
+
+		base_ast = ast.lhs(callee)
+		key_ast = ast.extra[cex + 1]
+	} else {
+		return none
+	}
+
+	base_h := check_expr(cx, ast, base_ast)
+	bty := cx.hir.ty(base_h)
+	var kt = TY_INT
+
+	if is_map_ty(bty) {
+		kt = cx.map_key(bty)
+	} else if not is_list_ty(bty) {
+		return none
+	}
+
+	key_h := coerce_expr(cx, check_expr(cx, ast, key_ast), kt, span.clone())
+	key_loc := cx.declare_local("__if_key", kt, false)
+	key_def := cx.hir.add_node(HK_LOCAL_DEF, kt, key_loc, key_h, span.clone())
+	key_get := cx.hir.add_node(HK_LOCAL_GET, kt, key_loc, 0, span.clone())
+	is_map := is_map_ty(bty)
+	vty := if is_map {
+		cx.map_val(bty)
+	} else {
+		cx.list_elem(bty)
+	}
+	probe := cx.hir.add_node(
+		if is_map { HK_MAP_GET } else { HK_LIST_GET_OPT },
+		make_nullable_ty(vty),
+		base_h,
+		key_get,
+		span.clone(),
+	)
+	return EntryProbe(
+		valid: true,
+		probe: probe,
+		key_def: key_def,
+		key_loc: key_loc,
+		key_ty: kt,
+		base_ast: base_ast,
+		is_map: is_map,
+	)
+}
+
+fn entry_writeback(
+	var cx Checker,
+	ast Ast,
+	entry EntryProbe,
+	b_loc,
+	inner_ty UInt32,
+	move span Span,
+) UInt32 {
+	base_ptr := check_lvalue_ptr(cx, ast, entry.base_ast, span.clone())
+	if base_ptr == HIR_NONE { return HIR_NONE }
+
+	key_get := cx.hir.add_node(
+		HK_LOCAL_GET,
+		entry.key_ty,
+		entry.key_loc,
+		0,
+		span.clone(),
+	)
+	val_get := cx.hir.add_node(HK_LOCAL_GET, inner_ty, b_loc, 0, span.clone())
+	ex := cx.hir.push_extra(key_get)
+	_v := cx.hir.push_extra(val_get)
+	op := if entry.is_map { HK_MAP_SET } else { HK_LIST_SET }
+	return cx.hir.add_node(op, TY_VOID, base_ptr, ex, span)
+}
+
+// `if opt == null { return }`: what postfix `?` does when the optional is absent. The
+// function leaves with `null`, or with nothing when it returns `Void`.
+fn absent_guard(var cx Checker, opt_h UInt32, move span Span) UInt32 {
+	var ret_val = HIR_NONE
+
+	if is_nullable_ty(cx.current_ret) {
+		ret_val = cx.hir.add_node(HK_NULL, cx.current_ret, 0, 0, span.clone())
+	} else if cx.current_ret != TY_VOID and not cx.has_error_ty(cx.current_ret) {
+		cx.report(
+			span.clone(),
+			f"`?` on an optional needs the function to return an Optional or Void, found {type_show(cx.hir, cx.current_ret)}",
+		)
+	}
+
+	leave := cx.emit_return_with_closes(ret_val, 0, false, span.clone())
+	present := cx.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, opt_h, 0, span.clone())
+	absent := cx.hir.add_node(HK_NOT, TY_BOOL, present, 0, span.clone())
+	then_ex := cx.hir.push_extra(leave)
+	then_h := cx.hir.add_node(HK_BLOCK, TY_VOID, then_ex, 1, span.clone())
+	iex := cx.hir.push_extra(then_h)
+	_e := cx.hir.push_extra(HIR_NONE)
+	return cx.hir.add_node(HK_IF, TY_VOID, absent, iex, span)
+}
+
+// A block that runs `guard` and then yields `value`.
+fn guarded_value(var cx Checker, guard, value UInt32, move span Span) UInt32 {
+	vty := cx.hir.ty(value)
+	stmt := cx.hir.add_node(HK_EXPR_STMT, vty, value, 0, span.clone())
+	ex := cx.hir.push_extra(guard)
+	_v := cx.hir.push_extra(stmt)
+	return cx.hir.add_node(HK_BLOCK, vty, ex, 2, span)
+}
+
 fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32 {
 	t := ast.tag(expr)
+
+	if t == NK_TRY {
+		inner_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		if inner_ptr == HIR_NONE { return HIR_NONE }
+
+		oty := cx.hir.ty(inner_ptr)
+		if not is_nullable_ty(oty) { return HIR_NONE }
+
+		read := check_expr(cx, ast, ast.lhs(expr))
+		guard := absent_guard(cx, read, span.clone())
+		payload_ptr := cx.hir.add_node(
+			HK_FIELD_ADDR,
+			nullable_inner(oty),
+			inner_ptr,
+			1,
+			span.clone(),
+		)
+		return guarded_value(cx, guard, payload_ptr, span)
+	}
 
 	if t == NK_IDENT {
 		vname := ast.strings.get(ast.lhs(expr)).clone()
@@ -4139,10 +4452,13 @@ fn check_var_expr(
 	ptr_h := check_lvalue_ptr(cx, ast, arg_ast, span.clone())
 
 	if ptr_h == HIR_NONE {
-		if label == "self" {
+		atag := ast.tag(arg_ast)
+		is_place := atag == NK_IDENT or atag == NK_MEMBER or atag == NK_INDEX
+
+		if label == "self" or not is_place {
 			rv := check_expr(cx, ast, arg_ast)
 			rty := cx.hir.ty(rv)
-			tid := cx.declare_local("__tmp_self", rty, true)
+			tid := cx.declare_local("__tmp_var", rty, true)
 			tdef := cx.hir.add_node(HK_LOCAL_DEF, rty, tid, rv, span.clone())
 			taddr := cx.hir.add_node(HK_LOCAL_ADDR, rty, tid, 0, span.clone())
 			tes := cx.hir.add_node(HK_EXPR_STMT, rty, taddr, 0, span.clone())
@@ -4488,11 +4804,14 @@ fn resolve_call_args(
 				if out[k] != HIR_NONE and cx.hir.tag(out[k]) == HK_LOCAL_GET {
 					cx.locals[param_names[pk].clone()] = cx.hir.lhs(out[k])
 				} else {
+					// A temporary for the argument: it borrows what the caller passed
+					// and is not a scope local that closes.
 					pl := cx.declare_local(
-						param_names[pk].clone(),
+						f"__{param_names[pk]}",
 						param_types[pk],
 						false,
 					)
+					cx.locals[param_names[pk].clone()] = pl
 					bound_slots.append(k)
 					bound_lids.append(pl)
 				}

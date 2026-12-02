@@ -9,6 +9,7 @@ import (
 	shape_table_ir,
 	type_desc_sym from "./shape.ms",
 	MS_EXIT_ABORT from "@abi/abi.ms",
+	described_count, described_kinds, native_symbol from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -136,7 +137,6 @@ import (
 	MirModule from "@mir/mir.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,
-	NS_ERR_SLOT,
 	NS_HAS_RAW,
 	NS_SHAPE,
 	NS_STR_MUT,
@@ -157,31 +157,6 @@ fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 fn field_ty(module MirModule, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "i8" }
 	return llvm_ty(module, ty)
-}
-
-// The runtime function a generic extern instance (`msrt_promise_put__M3`) stands for.
-fn native_symbol(name String) String {
-	parts := name.split("__M")
-	return parts[0].clone()
-}
-
-// The native's parameter kinds when it takes a type descriptor of a generic value
-// (`msrt_promise_put[T]`), else none: such a call passes the value's address and the
-// descriptor, which the written operands do not carry.
-fn described_kinds(module MirModule, name String) List[Int] {
-	kinds := module.described_natives.get(native_symbol(name)) or []
-	return kinds.clone()
-}
-
-// How many of `kinds` take a written operand or descriptor: the out slot and error slot
-// of a `T?` or `T!` result come after them.
-fn described_count(kinds List[Int], ret UInt32) Int {
-	var n = kinds.length()
-	if ret < MIR_TY_NULLABLE_BASE or n == 0 { return n }
-
-	if kinds[n - 1] == NS_ERR_SLOT { n -= 1 }
-	if n > 0 and kinds[n - 1] == NS_ADDR_MUT { n -= 1 }
-	return n
 }
 
 // How many parameter kinds the written parameter `pty` takes from `ki`: a
