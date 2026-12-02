@@ -1,0 +1,34 @@
+FLOW VIEW: the steps of one function, in order
+`- main  [fn] src/main.ms:20
+   |- call List[Int].append
+   |- try call read
+   |  |- if n < 0 {
+   |  |  `- return error(Failure(why: "neg"))
+   |  `- return ok(n)
+   |- call core.print
+   |- for x in xs {
+   |  |- if x > 1 {
+   |  |  `- break
+   |  |- try call read
+   |  |  |- if n < 0 {
+   |  |  |  `- return error(Failure(why: "neg"))
+   |  |  `- return ok(n)
+   |  `- call core.print
+   `- p := promise(work)  [closed on exit]
+      |- call promise.promise
+      |- call Promise[Int].wait
+      |- call Int!.get_or
+      |- closure f := () => read(3)
+      |  `- call read
+      |     |- if n < 0 {
+      |     |  `- return error(Failure(why: "neg"))
+      |     `- return ok(n)
+      |- call indirect
+      |- call read
+      |  |- if n < 0 {
+      |  |  `- return error(Failure(why: "neg"))
+      |  `- return ok(n)
+      |- r := match read(4) {
+      |  |- ok(a) => a
+      |  `- error(_e) => 0
+      `- return ok(v + r)

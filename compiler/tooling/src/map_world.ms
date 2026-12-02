@@ -3,7 +3,7 @@
 // that do each thing themselves rather than through a callee
 // (src/tooling/views_world.c).
 import (
-	MapFact, MapModel from "./map_facts.ms",
+	MapFact, MapModel, fact_at from "./map_facts.ms",
 	find_entity from "./map_views.ms",
 	ViewNode, ViewResult, view_leaf from "./view_tree.ms",
 )
@@ -49,13 +49,6 @@ fn is_own(model MapModel, f MapFact, effect String) Bool {
 	return false
 }
 
-fn fact_at(model MapModel, key String) Int {
-	for i in 0..model.facts.length() {
-		if model.facts[i].key == key { return i }
-	}
-	return -1
-}
-
 // The functions the view covers: everything callable, or what `start` reaches.
 fn pool_of(model MapModel, start Int) List[Int] {
 	var pool = List[Int]()
@@ -76,7 +69,7 @@ fn pool_of(model MapModel, start Int) List[Int] {
 	while next < pool.length() {
 		for key in model.facts[pool[next]].calls {
 			at := fact_at(model, key)
-			if at >= 0 and not pool.contains(at) { pool.append(at) }
+			if at != null and not pool.contains(at) { pool.append(at) }
 		}
 
 		next += 1

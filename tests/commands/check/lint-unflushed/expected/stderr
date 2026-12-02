@@ -1,0 +1,21 @@
+<DIR>/main.ms:14:5: MSL114: Resource 's' is closed at scope end without calling flush(); call s.flush()? before the scope ends, or close it explicitly
+    |
+ 14 |     s := Sink(n: 1)
+    |     ^
+<DIR>/main.ms:15:5: warning MSL116: `bad` reaches std.console.write: bad -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
+    |
+ 15 |     print(f"{s.n}")
+    |     ^
+<DIR>/main.ms:16:5: MSL128: Drop the final return: the end of the function already returns it
+    |
+ 16 |     return ok()
+    |     ^
+<DIR>/main.ms:22:5: MSL128: Drop the final return: the end of the function already returns it
+    |
+ 22 |     return ok()
+    |     ^
+<DIR>/main.ms:26:5: MSL126: Return the value directly instead of binding it first
+    |
+ 26 |     s := Sink(n: 2)
+    |     ^
+1 warning; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

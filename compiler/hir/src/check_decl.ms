@@ -3,8 +3,11 @@
 // Single-file AST declaration registration and top-level type checking.
 import (
 	eval_const_int from "./check_const.ms",
+	check_constants from "./check_constants.ms",
 	check_block, check_expr, resolve_type_node from "./check_expr.ms",
+	check_fallthrough from "./check_fallthrough.ms",
 	is_extern_flag,
+	is_recv_hold_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
 	read_fn_param_default,
@@ -95,6 +98,7 @@ export fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
 	var cftypes = List[List[UInt32]]()
 	var flat_tys = List[UInt32]()
 	var flat_offs = List[UInt32]()
+	var flat_names = List[String]()
 	var cursor = ex + 2
 
 	for _ci in 0..cc {
@@ -107,6 +111,7 @@ export fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
 
 		for _fi in 0..cnt {
 			ft_node := ast.extra[cursor + 1]
+			flat_names.append(ast.strings.get(ast.extra[cursor]).clone())
 			cursor += 2
 
 			ft := if ft_node != AST_NONE {
@@ -126,6 +131,7 @@ export fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
 	cx.hir.enums[eid.to_int()].case_field_types = cftypes
 	cx.hir.enums[eid.to_int()].flat_field_types = flat_tys
 	cx.hir.enums[eid.to_int()].case_flat_offsets = flat_offs
+	cx.hir.enums[eid.to_int()].flat_field_names = flat_names
 }
 
 export fn check_ast_impl(ast Ast) HirModule {
@@ -143,6 +149,8 @@ export fn check_ast_impl(ast Ast) HirModule {
 		0,
 	)
 	cx.hir.diags.append_all(ast.diags.clone())
+	check_constants(cx, ast)
+	check_fallthrough(cx, ast)
 
 	// Pass 0: register constants, nominal structs, extern types, and enums.
 	var non_int_const_decls = List[UInt32]()
@@ -380,8 +388,17 @@ export fn check_ast_impl(ast Ast) HirModule {
 			name = f"{rname}__{name}"
 			pnames.append("self")
 			ptypes.append(cx.resolve_type(rname))
+			cx.type_subst["Self"] = ptypes[0]
 			pvars.append(recv_var)
-			pmodes.append(0)
+			pmodes.append(
+				if is_recv_move_flag(flags) {
+					1
+				} else if is_recv_hold_flag(flags) {
+					2
+				} else {
+					0
+				}
+			)
 			pdefs.append(HIR_NONE)
 		}
 
@@ -400,6 +417,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 						"resolution",
 						ast.span(decl).clone(),
 						f"unknown type `{pt_name}`",
+						code: "MS2001",
 					)
 				)
 			}
@@ -430,13 +448,15 @@ export fn check_ast_impl(ast Ast) HirModule {
 					"resolution",
 					ast.span(decl).clone(),
 					f"unknown return type `{ret_name}`",
+					code: "MS2001",
 				)
 			)
 		}
 		cx.body_nodes.append(body_node)
 		cx.body_mod_ids.append(0)
 		cx.fn_decl_nodes.append(decl)
-		cx.fn_substs.append(Map[String, UInt32]())
+		cx.fn_substs.append(cx.type_subst.clone())
+		cx.type_subst = Map[String, UInt32]()
 
 		id := cx.hir.funcs.length().to_uint32() or 0
 		cx.fn_index[name.clone()] = id
@@ -493,6 +513,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.moved_locals.clear()
 		cx.type_subst = cx.fn_substs[i].clone()
 		cx.current_ret = cx.hir.funcs[i].ret_type
+		cx.current_fn = cx.hir.funcs[i].name.clone()
 		cx.current_purity = if cx.hir.funcs[i].is_extern {
 			PURITY_EFFECTFUL
 		} else {
@@ -505,6 +526,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 			decl_i != AST_NONE
 			and is_recv_move_flag(ast.extra[ast.rhs(decl_i).to_int() + 1])
 		)
+		cx.hir.funcs[i].recv_move = recv_is_move
 
 		for p in 0..pcount {
 			pname := cx.hir.funcs[i].param_names[p].clone()

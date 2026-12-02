@@ -6,10 +6,10 @@ import (
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
 	dirname, join from "@std/os/path.ms",
 
-	json_quote from "./rpc.ms",
+	Location, SymbolInformation, encode from "./protocol.ms",
 	receiver_of from "./std_index.ms",
 	standard_uri from "./stdlib_source.ms",
-	line_starts, position_at from "./text.ms",
+	Position, Range, line_starts, position_at from "./text.ms",
 	path_to_uri from "./uri.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
 	NK_CONST_DECL,
@@ -146,20 +146,17 @@ fn compare_symbol(a, b Symbol) Int {
 	return 0
 }
 
-fn symbol_json(item Symbol) String {
-	return (
-		"{\"name\":"
-		+ json_quote(item.name)
-		+ f",\"kind\":{item.kind},\"location\":"
-		+ "{\"uri\":"
-		+ json_quote(item.uri)
-		+ ",\"range\":{\"start\":{\"line\":"
-		+ f"{item.line},\"character\":{item.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{item.line},\"character\":{item.end}"
-		+ "}}}}"
-	)
-}
+fn symbol_of(item Symbol) SymbolInformation => SymbolInformation(
+	item.name.clone(),
+	item.kind,
+	Location(
+		item.uri.clone(),
+		Range(
+			Position(item.line, item.character),
+			Position(item.line, item.end),
+		),
+	),
+)
 
 // The `workspace/symbol` result.
 export fn workspace_symbols(docs List[Open], roots List[String], query String) String {
@@ -222,5 +219,5 @@ export fn workspace_symbols(docs List[Open], roots List[String], query String) S
 	}
 
 	found.sort(compare_symbol)
-	return "[" + found.map(s => symbol_json(s)).join(",") + "]"
+	return encode(found.map(symbol_of))
 }

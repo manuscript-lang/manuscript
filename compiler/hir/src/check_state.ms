@@ -10,6 +10,7 @@ import (
 	HK_IF,
 	HK_INT_LIT,
 	HK_LOCAL_ADDR,
+	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_RETURN,
 	HK_STR_LIT,
@@ -25,6 +26,7 @@ import (
 	TY_INT,
 	TY_LIST_BASE,
 	TY_MAP_BASE,
+	TY_NEVER,
 	TY_PROMISE_BASE,
 	TY_STRING,
 	TY_STRUCT_BASE,
@@ -84,6 +86,8 @@ export type Checker {
 	// The functions each module names (its own and its imports), for defaults evaluated
 	// at a call elsewhere.
 	mod_fn_scopes List[Map[String, UInt32]] = []
+	// The function whose body is being checked, for `caller_frame()` defaults.
+	current_fn String = ""
 	struct_decl_nodes List[UInt32] = []
 	struct_mod_ids List[Int] = []
 	struct_method_decls List[List[MethodDeclRef]] = []
@@ -93,8 +97,12 @@ export type Checker {
 	fn_decl_nodes List[UInt32] = []
 	fn_substs List[Map[String, UInt32]] = []
 	mono_structs Map[String, UInt32] = Map[String, UInt32]()
+	// The runtime natives by name, read from the signature table on first use.
+	native_names Map[String, Bool] = Map[String, Bool]()
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
 	scope_locals List[List[UInt32]] = []
+	writebacks List[UInt32] = []
+	writeback_loops List[Int] = []
 	moved_locals Map[UInt32, Bool] = Map[UInt32, Bool]()
 	inferring_ret Bool = false
 	stdlib_root String = ""
@@ -262,7 +270,9 @@ fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 	ex := self.hir.push_extra(1)
 	_r := self.hir.push_extra(recv)
 	call_h := self.hir.add_node(HK_CALL, cf.ret_type, cfid, ex, span.clone())
-	return self.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span)
+	stmt := self.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span)
+	self.hir.scope_closes.append(stmt)
+	return stmt
 }
 
 fn var Checker.emit_int_lit(ty UInt32, v Int, move span Span) UInt32 {
@@ -326,12 +336,14 @@ fn Checker.find_field(sty UInt32, field_name String) Int {
 	return -1
 }
 
-fn var Checker.report(move span Span, message String) Void {
-	self.hir.diags.append(Diagnostic("type", span, message.clone()))
+fn var Checker.report(move span Span, code, message String) Void {
+	self.hir.diags.append(Diagnostic("type", span, message.clone(), code: code.clone()))
 }
 
-fn var Checker.report_resolution(move span Span, message String) Void {
-	self.hir.diags.append(Diagnostic("resolution", span, message.clone()))
+fn var Checker.report_resolution(move span Span, code, message String) Void {
+	self.hir.diags.append(
+		Diagnostic("resolution", span, message.clone(), code: code.clone())
+	)
 }
 
 fn Checker.has_error_ty(ty UInt32) Bool {
@@ -381,6 +393,13 @@ fn var Checker.emit_return_with_closes(
 	move span Span,
 ) UInt32 {
 	var closes = List[UInt32]()
+	var wi = self.writebacks.length() - 1
+
+	while wi >= 0 {
+		closes.append(self.writebacks[wi])
+		wi -= 1
+	}
+
 	var si = self.scope_locals.length() - 1
 
 	while si >= 0 {
@@ -401,10 +420,32 @@ fn var Checker.emit_return_with_closes(
 		si -= 1
 	}
 
-	ret_h := self.hir.add_node(HK_RETURN, TY_VOID, expr, 0, span.clone())
-	if closes.is_empty() { return ret_h }
+	if closes.is_empty() {
+		return self.hir.add_node(HK_RETURN, TY_VOID, expr, 0, span.clone())
+	}
 
-	closes.append(ret_h)
+	// The value is computed before anything closes, since it may still use what is
+	// about to close.
+	var value = expr
+	var stmts = List[UInt32]()
+	ety := self.hir.ty(expr)
+	etag := self.hir.tag(expr)
+
+	if (
+		ety != TY_VOID
+		and ety != TY_NEVER
+		and etag != HK_LOCAL_GET
+		and etag != HK_INT_LIT
+		and etag != HK_STR_LIT
+	) {
+		tmp := self.declare_local("__ret", ety, false)
+		stmts.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, tmp, expr, span.clone()))
+		value = self.hir.add_node(HK_LOCAL_GET, ety, tmp, 0, span.clone())
+	}
+
+	stmts.extend(closes)
+	stmts.append(self.hir.add_node(HK_RETURN, TY_VOID, value, 0, span.clone()))
+	closes = stmts
 
 	bex := self.hir.extra.length().to_uint32() or 0
 	for st in closes { _p := self.hir.push_extra(st) }
@@ -413,6 +454,34 @@ fn var Checker.emit_return_with_closes(
 		TY_VOID,
 		bex,
 		closes.length().to_uint32() or 0,
+		span,
+	)
+}
+
+// A `break` or `continue` leaves the loop body, so it puts back the `if var`
+// entries opened inside that body first.
+fn var Checker.exit_with_writebacks(exit_h UInt32, move span Span) UInt32 {
+	var stmts = List[UInt32]()
+	var wi = self.writebacks.length() - 1
+
+	while wi >= 0 {
+		if self.writeback_loops[wi] == self.loop_depth {
+			stmts.append(self.writebacks[wi])
+		}
+		wi -= 1
+	}
+
+	if stmts.is_empty() { return exit_h }
+
+	stmts.append(exit_h)
+
+	bex := self.hir.extra.length().to_uint32() or 0
+	for st in stmts { _p := self.hir.push_extra(st) }
+	return self.hir.add_node(
+		HK_BLOCK,
+		TY_VOID,
+		bex,
+		stmts.length().to_uint32() or 0,
 		span,
 	)
 }

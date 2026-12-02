@@ -6822,7 +6822,7 @@ export fn native_sigs() List[NativeSig] {
 			"msstd_json_stringify",
 			[
 				NS_SHAPE, NS_ADDR_IN, NS_HAS_RAW, NS_VALUE, NS_HAS_RAW, NS_VALUE,
-				NS_VALUE, NS_STR_MUT
+				NS_VALUE, NS_VALUE, NS_STR_MUT
 			],
 			true,
 			"",

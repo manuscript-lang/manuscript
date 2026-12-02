@@ -15,7 +15,7 @@ import (
 	type_fields from "./guide.ms",
 	GuideFile, Receiver, guide_file, name_of, type_text from "./guide_text.ms",
 	extras from "./lint_walk.ms",
-	ModuleImports from "./view_tree.ms",
+	ModuleImports, ViewNode from "./view_tree.ms",
 	AST_NONE,
 	Ast,
 	NK_ENUM_DECL,
@@ -29,6 +29,26 @@ import (
 	parse from "@syntax/parser.ms",
 )
 
+// The name a declared function is written with: the checker prefixes it with its module
+// (`m0__area`) and suffixes an instance with its arguments (`__M3`).
+export fn written_name(name String) String {
+	var shown = name.clone()
+
+	if shown.starts_with("m") {
+		marker := shown.index_of("__")
+		if marker != null and marker > 1 and shown.slice(
+			1,
+			marker,
+		).parse_int() != null {
+			shown = shown.slice(marker + 2, shown.length()).clone()
+		}
+	}
+
+	cut := shown.index_of("__M")
+	if cut != null { shown = shown.slice(0, cut).clone() }
+	return shown
+}
+
 // One source file of the project, by its project-relative path.
 export type MapSource {
 	path, text String
@@ -40,6 +60,8 @@ export type MapSlot {
 	name, ty String
 	mutating Bool = false
 	refs List[String] = []
+	// How a parameter is taken: `copy`, `move`, `hold` or `borrow`; empty when unknown.
+	mode String = ""
 }
 
 export type MapFact {
@@ -62,6 +84,12 @@ export type MapFact {
 	// error up inside it.
 	error String = ""
 	tries Int = 0
+	// How many resources the callable closes at scope end, and whether its result looks
+	// at a value it does not own.
+	scopes Int = 0
+	result_borrow Bool = false
+	// The steps of its body, in order.
+	flow List[ViewNode] = []
 }
 
 export type MapModel {
@@ -69,6 +97,8 @@ export type MapModel {
 	imports List[ModuleImports]
 	// The declared effects of the standard functions the facts use, by their label.
 	library_effects Map[String, List[String]] = Map[String, List[String]]()
+	// The entity ID of each standard function a label names, `@std/os/fs.ms#fn#exists`.
+	library_refs Map[String, String] = Map[String, String]()
 }
 
 // A parsed source file of the project, by its project-relative path.
@@ -255,6 +285,24 @@ fn resolve_name(files List[Parsed], at Int, name String, known Set[String]) Stri
 	return ""
 }
 
+// `Result[T, Error]` as the checker shows it: `T!`.
+fn shown_type(text String) String {
+	if not text.starts_with(
+		"Result["
+	) or not text.ends_with(", Error]") { return text.clone() }
+
+	inner := text.slice(7, text.length() - 8)
+	var depth = 0
+
+	for ch in inner.chars() {
+		if ch == "[" { depth += 1 }
+		if ch == "]" { depth -= 1 }
+		if ch == "," and depth == 0 { return text.clone() }
+	}
+
+	return f"{inner}!"
+}
+
 fn param_slots(file GuideFile, decl UInt32) List[MapSlot] {
 	ast := file.ast
 	ex := ast.rhs(decl).to_int()
@@ -262,7 +310,13 @@ fn param_slots(file GuideFile, decl UInt32) List[MapSlot] {
 	return (0..count).map(
 		i => MapSlot(
 			name_of(ast, ast.extra[ex + 3 + 2 * i]),
-			type_text(file, ast.extra[ex + 6 + 2 * count + i], Receiver()),
+			shown_type(
+				type_text(
+					file,
+					ast.extra[ex + 6 + 2 * count + i],
+					Receiver(),
+				)
+			),
 			ast.extra[ex + 6 + 3 * count + i] != 0,
 		)
 	)
@@ -355,7 +409,10 @@ fn callable_fact(parsed Parsed, decl UInt32) MapFact {
 		line,
 		param_slots(file, decl),
 		true,
-		MapSlot("", type_text(file, fn_result(ast, decl), Receiver())),
+		MapSlot(
+			"",
+			shown_type(type_text(file, fn_result(ast, decl), Receiver())),
+		),
 		receiver,
 		span.start.to_int(),
 		span.end.to_int(),
@@ -397,6 +454,14 @@ fn declared_facts(parsed Parsed) List[MapFact] {
 	}
 
 	return out
+}
+
+// The position of the fact `key` names, or none.
+export fn fact_at(model MapModel, key String) Int? {
+	for i in 0..model.facts.length() {
+		if model.facts[i].key == key { return i }
+	}
+	return null
 }
 
 fn fact_index(facts List[MapFact], key String) Int {

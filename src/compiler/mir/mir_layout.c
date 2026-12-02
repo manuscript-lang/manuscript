@@ -143,6 +143,32 @@ uint32_t mir_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field)
   return offset;
 }
 
+uint32_t mir_nested_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field, uint32_t inner) {
+  const MirTypeDef *def = &layouts->module->type_defs.ptr[type_id];
+  const MirTyData *field_ty = mir_ty_data(layouts->module, def->fields[field].ty);
+  const MirTypeDef *inner_def = &layouts->module->type_defs.ptr[field_ty->id];
+  MirLeafList all = {0};
+  uint32_t start = 0;
+  for (uint32_t index = 0; index < def->nfields; index++) {
+    if (index == field) {
+      /* the record's leaves lie in its field's run, in order: the inner field starts after the leaves before it */
+      start = (uint32_t)all.len;
+      for (uint32_t before = 0; before < inner; before++) {
+        start += (uint32_t)mir_leaves(layouts, inner_def->fields[before].ty).len;
+      }
+    }
+    mir_layout_append(layouts, &all, mir_leaves(layouts, def->fields[index].ty));
+  }
+  uint32_t offset = 0;
+  if (start < all.len) {
+    uint32_t *offsets = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, all.len);
+    (void)mir_mem_layout(ms_span_of(all.ptr, all.len), offsets);
+    offset = offsets[start];
+  }
+  mir_leaf_list_free(&all);
+  return offset;
+}
+
 uint32_t mir_list_elem_size(MirLayouts *layouts, MirTy list) {
   return mir_type_mem(layouts, mir_ty_data(layouts->module, list)->elem).size;
 }

@@ -5,11 +5,18 @@ import (
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	HIR_NONE, PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
+	HIR_NONE, HK_CALL, HK_LIST_LIT, PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
-	TY_INT, TY_STRING, type_pool_new from "./types.ms",
+	type_show from "./type_show.ms",
+	TY_ANY,
+	TY_BYTES,
+	TY_INT,
+	TY_NEVER,
+	TY_STRING,
+	TY_UINT8,
+	type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
@@ -40,6 +47,58 @@ test "rejects mutation of immutable binding and type mismatch" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 2)?
+}
+
+test "checks the capacity hint of a collection constructor" {
+	good := check_ast(
+		parse(
+			0,
+			"fn f(n Int) Void {\n\tout := List[Int](reserve: n + 1)\n\tprint(out.length())\n}\n",
+		)
+	)
+	expect_equal(good.diags.length(), 0)?
+
+	bad := check_ast(
+		parse(
+			0,
+			"fn f() Void {\n\tout := List[Int](reserve: \"x\")\n\tprint(out.length())\n}\n",
+		)
+	)
+	expect_equal(bad.diags.length(), 1)?
+}
+
+test "a constant takes only constants and a cycle is reported" {
+	call := check_ast(parse(0, "fn make() Int => 1\nbig := make()\n"))
+	expect_equal(call.diags.length(), 1)?
+	expect_true(call.diags[0].message.contains("a constant takes literals"))?
+
+	cycle := check_ast(parse(0, "A Int := B + 1\nB Int := A + 1\n"))
+	expect_equal(cycle.diags.length(), 1)?
+	expect_true(cycle.diags[0].message.contains("constant A depends on itself"))?
+
+	fine := check_ast(parse(0, "N := 3\nM := N * 2 + 1\nS := [N, M]\nT := \"a\"\n"))
+	expect_equal(fine.diags.length(), 0)?
+}
+
+test "a function returning a value ends every path with a return" {
+	bad := check_ast(parse(0, "fn missing() Int { ... }\n"))
+	expect_equal(bad.diags.length(), 1)?
+	expect_true(
+		bad.diags[0].message.contains(
+			"reachable fallthrough in function returning Int"
+		)
+	)?
+
+	partial := check_ast(parse(0, "fn pick(a Int) Int {\n\tif a > 0 { return 1 }\n}\n"))
+	expect_equal(partial.diags.length(), 1)?
+
+	fine := check_ast(
+		parse(
+			0,
+			"fn pick(a Int) Int {\n\tif a > 0 { return 1 } else { return 2 }\n}\nfn spin() Int {\n\twhile true { print(1) }\n}\nfn arms(a Int) Int {\n\tmatch a { \n\t\t1 => return 1\n\t\t_ => return 2\n\t}\n}\n",
+		)
+	)
+	expect_equal(fine.diags.length(), 0)?
 }
 
 test "TypePool interns compound types deterministically" {
@@ -151,6 +210,37 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	expect_equal(hir.diags.length(), 0)?
 	expect_equal(hir.structs.length(), 1)?
 	expect_equal(hir.funcs.length(), 2)?
+}
+
+test "marks a type declared under // ms: data as a copying value" {
+	src := """
+		// An exact value.
+		// ms: data
+		export extern type Dec
+
+		export extern type Handle
+	"""
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "dec.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.structs.length(), 2)?
+	expect_true(hir.structs[0].is_data)?
+	expect_true(not hir.structs[1].is_data)?
 }
 
 test "checks var receivers, var params, named args, and defaults" {
@@ -656,11 +746,12 @@ test "rejects unknown field assignment and non-assignable const/fn/enum field ta
 		}
 	"""
 	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.length(), 4)?
-	expect_equal(hir.diags[0].phase, "resolution")?
-	expect_equal(hir.diags[1].phase, "type")?
+	expect_equal(hir.diags.length(), 5)?
+	expect_true(hir.diags[0].message.contains("a constant takes literals"))?
+	expect_equal(hir.diags[1].phase, "resolution")?
 	expect_equal(hir.diags[2].phase, "type")?
 	expect_equal(hir.diags[3].phase, "type")?
+	expect_equal(hir.diags[4].phase, "type")?
 }
 
 test "suggest_closest and suggest_list match C suggest.c behavior" {
@@ -919,4 +1010,247 @@ test "checks List.index_of as a nullable position" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
+}
+
+test "an if with ok or error beside a result takes that result type" {
+	src := """
+		fn name() String! { return ok("a") }
+		fn run(flag Bool) Int! {
+			found := if flag { name() } else { ok("b") }
+			other := if flag { name() } else { error(Error("none")) }
+			if found.is_error() or other.is_error() { return error(Error("failed")) }
+			return ok(found.get().length() + other.get().length())
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a call of a Never function has type Never and fits any expected type" {
+	src := """
+		fn stop(message String) Never { ... }
+		fn pick(c Bool) Int {
+			return if c { 1 } else { stop("no") }
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var never_calls = 0
+	for n in 1..hir.tags.length() {
+		if hir.tags[n] == HK_CALL and hir.tys[n] == TY_NEVER { never_calls += 1 }
+	}
+	expect_equal(never_calls, 1)?
+}
+
+test "a Never arm does not decide the type of a match" {
+	src := """
+		fn stop(message String) Never { ... }
+		fn pick(x Int) Int {
+			return match x {
+				0 => stop("zero")
+				_ => x
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "a call inside an f-string keeps the offset it is written at" {
+	src := "fn id(x Int) Int => x\nfn main() String => f\"a{id(1)}\"\n"
+	hir := check_ast(parse(0, src))
+	calls := (1..hir.tags.length()).filter(n => hir.tags[n] == HK_CALL)
+	starts := calls.map(n => hir.spans[n].start)
+	at := src.index_of("id(1)") or 0
+	expect_equal(starts, [at.to_uint32() or 0])?
+}
+
+test "== on a type with its own equals calls it" {
+	src := """
+		type Point { x Int }
+		fn Point.equals(other Point) Bool => true
+		type Plain { x Int }
+		fn same(a, b Point) Bool => a == b
+		fn plain(a, b Plain) Bool => a == b
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var by_name = Map[String, Int]()
+
+	for f in hir.funcs {
+		var calls = 0
+		for n in 1..hir.tags.length() {
+			if (
+				hir.tags[n] == HK_CALL
+				and hir.spans[n].start >= f.span.start
+				and hir.spans[n].end <= f.span.end
+			) {
+				calls += 1
+			}
+		}
+		by_name.add(f.name.clone(), calls)
+	}
+
+	expect_equal(by_name.get("same"), 1)?
+	expect_equal(by_name.get("plain"), 0)?
+}
+
+test "an empty list or an error literal in an if branch takes the other branch's type" {
+	src := """
+		type Info {
+			n Int
+		}
+
+		fn read(path String) Info! => ok(Info(1))
+
+		fn names(flag Bool, xs List[String]) Int {
+			picked := if flag { xs.clone() } else { [] }
+			return picked.length()
+		}
+
+		fn info(flag Bool) Int {
+			found := if flag { read("a") } else { error(Error("none")) }
+			return if found.is_ok() { found.get().n } else { 0 }
+		}
+
+		fn again(flag Bool, text String) Int {
+			found := if flag { read("a") } else { ok(Info(text.length())) }
+			return found.get().n
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "a list sorts by a key function" {
+	src := """
+		fn order(names List[String]) List[String] {
+			return names.sorted_by_key(n => n.clone())
+		}
+
+		fn by_length(names List[String]) List[String] {
+			return names.sorted_by_key(n => n.length())
+		}
+
+		fn indices() List[Int] {
+			return (0..3).sorted_by_key(i => 3 - i)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "an empty list handed to a var parameter takes the parameter's type" {
+	src := """
+		fn walk(n Int, var path List[String]) Int {
+			path.append("x")
+			return n + path.length()
+		}
+
+		fn run() Int {
+			return walk(1, [])
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	run := hir.funcs[1]
+	at := run.local_names.index_of("__tmp_var") or -1
+	expect_true(at >= 0)?
+	expect_true(run.local_types[at] != TY_ANY)?
+}
+
+test "only a & result is a borrowed result, not a Result, an Optional or a union" {
+	src := """
+		fn viewed(hold s String) &String => s
+		fn failing() Int! => ok(1)
+		fn maybe() Int? => null
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var borrowed = Map[String, Bool]()
+	for f in hir.funcs {
+		borrowed.add(f.name.clone(), f.ret_borrow)
+	}
+	expect_equal(borrowed.get("viewed"), true)?
+	expect_equal(borrowed.get("failing"), false)?
+	expect_equal(borrowed.get("maybe"), false)?
+}
+
+test "a match over an enum names every case or ends in a catch-all" {
+	head := "enum S {\n\tA\n\tB\n}\n\n"
+	missing := check_ast(
+		parse(
+			0,
+			head
+			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t}\n\treturn 0\n}\n",
+		)
+	)
+	expect_equal(missing.diags.length(), 1)?
+	expect_true(missing.diags[0].message.contains("missing cases: B"))?
+
+	every := check_ast(
+		parse(
+			0,
+			head
+			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t\tB => return 2\n\t}\n\treturn 0\n}\n",
+		)
+	)
+	expect_equal(every.diags.length(), 0)?
+
+	fallback := check_ast(
+		parse(
+			0,
+			head
+			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t\t_ => return 2\n\t}\n\treturn 0\n}\n",
+		)
+	)
+	expect_equal(fallback.diags.length(), 0)?
+}
+
+test "a generic type instance is shown with its arguments" {
+	src := """
+		type Box[T] {
+			value T
+		}
+
+		fn keep(b Box[Int]) Int => b.value
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var shown = List[String]()
+	for f in hir.funcs {
+		if f.name == "keep" { shown = f.param_types.map(t => type_show(hir, t)) }
+	}
+	expect_equal(shown, ["Box[Int]"])?
+}
+
+test "Bytes([...]) and List[UInt8] coerce list literal elements to UInt8" {
+	src := """
+		fn make_bytes() Bytes => Bytes([1, 2, 255])
+		fn make_u8s() List[UInt8] => [10, 20, 30]
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var bytes_lits = 0
+
+	for n in 1..hir.tags.length() {
+		if hir.tags[n] == HK_LIST_LIT and hir.tys[n] == TY_BYTES {
+			bytes_lits += 1
+
+			ex := hir.lhs(n.to_uint32() or 0).to_int()
+			cnt := hir.extra[ex].to_int()
+			expect_equal(cnt, 3)?
+			for k in 0..cnt {
+				expect_equal(hir.ty(hir.extra[ex + 1 + k]), TY_UINT8)?
+			}
+		}
+	}
+
+	expect_equal(bytes_lits, 1)?
 }
