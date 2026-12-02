@@ -21,6 +21,7 @@ import (
 	document_symbols from "./symbols.ms",
 	Position, Range, apply_edit, line_starts, position_at from "./text.ms",
 	is_standard_library, standard_module, uri_to_path from "./uri.ms",
+	Open, workspace_symbols from "./workspace.ms",
 	build_line_table from "@syntax/diag.ms",
 	format_source from "@tooling/fmt.ms",
 )
@@ -61,6 +62,46 @@ export type Server {
 	std StdIndex = StdIndex()
 	// The client takes snippets in completion items.
 	snippets Bool = false
+	// The workspace folders the client named.
+	roots List[String] = []
+}
+
+// Remembers the folders of the client's `initialize` parameters.
+fn var Server.take_roots(params JsonValue) Void {
+	root := text_of(member(params, "rootUri"))
+
+	if root != null and not root.is_empty() {
+		path := uri_to_path(root)
+		if path != null { self.roots.append(path.clone()) }
+	}
+
+	folders := member(params, "workspaceFolders")
+	if folders == null { return }
+
+	match folders.clone() {
+		ArrayValue(items) => {
+			for item in items {
+				uri := text_of(member(item, "uri"))
+				if uri == null { continue }
+
+				path := uri_to_path(uri)
+				if path != null { self.roots.append(path.clone()) }
+			}
+		}
+		_ => return
+	}
+}
+
+// The `workspace/symbol` result.
+fn Server.symbols(query String) String {
+	open := self.docs.entries().map(
+		e => Open(
+			path: e.value.path.clone(),
+			uri: e.value.uri.clone(),
+			text: e.value.text.clone(),
+		)
+	)
+	return workspace_symbols(open, self.roots.clone(), query)
 }
 
 // The `.msversion` text the server reports as its version.
@@ -650,8 +691,25 @@ fn var Server.handle(body String, next String?) Outcome {
 
 		self.initialized = true
 		self.snippets = snippet_support(member(message, "params"))
+		self.take_roots(member(message, "params") or JsonValue.Null)
 		if id != null {
 			out.messages.append(reply_result(id, capabilities(self.version)))
+		}
+	} else if method == "workspace/symbol" {
+		if id != null {
+			query := (
+				text_of(
+					member(
+						member(
+							message,
+							"params",
+						) or JsonValue.Null,
+						"query",
+					)
+				)
+				or ""
+			)
+			out.messages.append(reply_result(id, self.symbols(query)))
 		}
 	} else if method == "shutdown" {
 		self.shutdown = true

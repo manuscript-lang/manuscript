@@ -105,3 +105,20 @@ test "inlay hints and type definitions replay every result" {
 		expect_true(result.actual[i] == line)?
 	}
 }
+
+test "workspace symbols replay" {
+	result := replay(cases_root() + "/workspace", "$VERSION")
+	expect_true(result.failed == "")?
+
+	for i in 0..result.expected.length() {
+		line := result.expected[i]
+		if not line.contains(
+			"\"id\":4,"
+		) and not line.contains(
+			"\"id\":5,"
+		) { continue }
+
+		if result.actual[i] != line { print(f"EXP {line}\nGOT {result.actual[i]}") }
+		expect_true(result.actual[i] == line)?
+	}
+}
