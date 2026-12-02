@@ -5,6 +5,7 @@ import (
 	OCC_LOCAL,
 	OCC_PARAM,
 	OCC_TOP,
+	OCC_TYPE_PARAM,
 	import_names,
 	occurrences from "./occurrences.ms",
 	parse from "@syntax/parser.ms",
@@ -56,4 +57,24 @@ test "imported names are declared where they are bound and uses resolve to them"
 	expect_equal(use.length(), 1)?
 	expect_equal(use[0].kind, OCC_IMPORT)?
 	expect_equal(use[0].def_start, names[0].local_start)?
+}
+
+test "type names resolve to declarations, type parameters and imports; built-in types resolve to nothing" {
+	source := "import Bytes from \"@std/bytes.ms\"\n\ntype Box[T] {\n\titem T\n}\n\nfn wrap[T](value T, bytes Bytes, count Int) Box[T] {\n\treturn Box(item: value)\n}\n"
+	found := occurrences(parse(0, source), source)
+	boxes := found.filter(o => o.name == "Box" and o.start != o.def_start)
+	expect_equal(boxes.length(), 2)?
+	expect_equal(boxes[0].kind, OCC_TOP)?
+
+	ts := found.filter(o => o.name == "T" and o.start != o.def_start)
+	expect_equal(ts.length(), 3)?
+	expect_true(ts.all(o => o.kind == OCC_TYPE_PARAM))?
+
+	imported := found.filter(o => o.name == "Bytes" and o.start != o.def_start)
+	expect_equal(imported.length(), 1)?
+	expect_equal(imported[0].kind, OCC_IMPORT)?
+
+	builtin := found.filter(o => o.name == "Int")
+	expect_equal(builtin.length(), 1)?
+	expect_equal(builtin[0].def_start, -1)?
 }

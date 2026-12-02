@@ -4,10 +4,8 @@
 // Hover on a member name (`value.name`): a field reads as its type, a method as the
 // declaration that gives it, found from the type of the value in front of the dot.
 import (
-	read_file from "@std/os/fs.ms",
-
 	declaration_text from "./declaration_text.ms",
-	StdIndex, receiver_of from "./std_index.ms",
+	StdIndex, receiver_of, site_declaration from "./std_index.ms",
 	HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	is_struct_ty, struct_idx from "@hir/types.ms",
@@ -102,13 +100,7 @@ fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? 
 	site := std.methods.get(f"{receiver}.{name}")
 	if site == null { return null }
 
-	raw := read_file(site.path).wait()
-	if raw.is_error() { return null }
-
-	text := raw.get().into_string()
-	if text == null { return null }
-
-	return declaration_text(text, parse(0, text), site.name_start)
+	return site_declaration(site)
 }
 
 // The hover of the member `hit` of the module `file` of `graph`, checked as `hir`.

@@ -53,3 +53,17 @@ test "a method of a bundled type reads as the declaration the standard library g
 	text := hover(path, source, overlay, std_index_build(), Position(2, 15))
 	expect_true(text.contains("fn List[T].length() Int"))?
 }
+
+test "a type parameter reads as itself and a built-in type as its declaration" {
+	source := "fn first[T](items List[T]) T {\n\treturn items[0]\n}\n\nfn main() Void {\n}\n"
+	path := canonical_path(f"{working_directory().get_or(".")}/src/hover_probe.ms")
+	var overlay = Map[String, String]()
+	overlay[path.clone()] = source.clone()
+
+	index := std_index_build()
+	type_param := hover(path, source, overlay, index, Position(0, 27))
+	expect_true(type_param.contains("T T"))?
+
+	built_in := hover(path, source, overlay, index, Position(0, 19))
+	expect_true(built_in.contains("type List[T]"))?
+}

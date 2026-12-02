@@ -6,7 +6,12 @@ import (
 	lex from "@syntax/lexer.ms",
 	parse from "@syntax/parser.ms",
 	TK_IDENT from "@syntax/token.ms",
-	OCC_TOP, Occurrence, find_name, occurrences from "@tooling/occurrences.ms",
+	OCC_IMPORT,
+	OCC_METHOD,
+	OCC_TOP,
+	Occurrence,
+	find_name,
+	occurrences from "@tooling/occurrences.ms",
 )
 
 type Index {
@@ -42,9 +47,14 @@ fn Index.range(start, end Int) String {
 // The occurrence the cursor at `position` touches, if any.
 fn Index.at(position Position) Occurrence? {
 	offset := offset_at(self.source, position, true) or 0
+
 	for item in self.found {
+		// Only names tied to a declaration of this module navigate: a built-in type
+		// has none, and a call is not tied to the method it calls.
+		if item.def_start < 0 or item.kind == OCC_METHOD { continue }
 		if item.start <= offset and offset <= item.end { return item.clone() }
 	}
+
 	return null
 }
 
@@ -121,7 +131,7 @@ export fn highlights(source String, position Position) String {
 export fn prepare_rename(source String, position Position) String {
 	o := index_of(source)
 	hit := o.at(position)
-	if hit == null { return "null" }
+	if hit == null or hit.kind == OCC_IMPORT { return "null" }
 
 	return (
 		"{\"range\":"
@@ -156,6 +166,9 @@ export fn rename(
 	hit := o.at(position)
 	if hit == null {
 		return error(Error("select a name that refers to a source declaration"))
+	}
+	if hit.kind == OCC_IMPORT {
+		return error(Error("rename the declaration in the module that defines it"))
 	}
 	if hit.name == "main" and hit.kind == OCC_TOP {
 		return error(

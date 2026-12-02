@@ -21,6 +21,7 @@ import (
 	NK_TYPED_BIND,
 	NK_TYPE_ALIAS,
 	NK_TYPE_DECL,
+	NK_TYPE_REF,
 	NK_VAR from "@syntax/ast.ms",
 )
 
@@ -28,6 +29,9 @@ export OCC_TOP UInt8 := 0
 export OCC_PARAM UInt8 := 1
 export OCC_LOCAL UInt8 := 2
 export OCC_IMPORT UInt8 := 3
+export OCC_TYPE_PARAM UInt8 := 4
+// A method name where its declaration writes it; calls are not tied to it.
+export OCC_METHOD UInt8 := 5
 
 // One name an import brings in: where the import path names it (`orig`), and where it
 // is bound here (`local`, after `as` when there is one).
@@ -156,6 +160,8 @@ type Resolver {
 	source String
 	scopes List[Map[String, Binding]]
 	out List[Occurrence]
+	// The type parameters met so far, by declaration and name.
+	type_params Map[String, Binding] = Map[String, Binding]()
 }
 
 fn var Resolver.declare(name String, start, end Int, kind UInt8) Void {
@@ -284,6 +290,126 @@ fn var Resolver.walk_lambda(node UInt32) Void {
 	void self.scopes.pop()
 }
 
+// Every named type written in the module: a type parameter of the declaration around
+// it, a top-level or imported name, or a name nothing declares here (a built-in type;
+// its `def_start` is -1).
+fn var Resolver.walk_types() Void {
+	for id in 1..self.ast.tags.length() {
+		node := id.to_uint32() or 0
+		if self.ast.tag(
+			node
+		) != NK_TYPE_REF or self.ast.lhs(
+			node
+		) == 0 { continue }
+
+		name := self.ast.strings.get(self.ast.lhs(node)).clone()
+		start := self.ast.span(node).start.to_int()
+		at := find_name(self.source, start, name)
+		if at < 0 or at > start + 2 { continue }
+
+		self.type_use(name, at, self.decl_around(start))
+	}
+}
+
+// A use of type `name` written at `at` inside top-level declaration `decl` (or 0): a
+// type parameter of it, a top-level or imported name, or a name nothing declares here
+// (a built-in type; its `def_start` is -1).
+fn var Resolver.type_use(name String, at Int, decl UInt32) Void {
+	end := at + name.view_bytes().length()
+	var def = Binding(start: -1, end: -1, kind: OCC_TOP)
+	found := self.scopes[0].get(name)
+	if found != null { def = found.clone() }
+
+	if decl != 0 and self.ast.type_params(decl).contains(name) {
+		key := f"{decl}:{name}"
+		bound := self.type_params.get(key)
+
+		if bound == null {
+			first := find_name(self.source, self.ast.span(decl).start.to_int(), name)
+			if first < 0 { return }
+
+			fresh := Binding(
+				start: first,
+				end: first + name.view_bytes().length(),
+				kind: OCC_TYPE_PARAM,
+			)
+			self.type_params[key] = fresh.clone()
+			self.out.append(
+				Occurrence(
+					start: fresh.start,
+					end: fresh.end,
+					name: name.clone(),
+					def_start: fresh.start,
+					def_end: fresh.end,
+					kind: OCC_TYPE_PARAM,
+				)
+			)
+			def = fresh
+		} else {
+			def = bound.clone()
+		}
+	}
+
+	if at == def.start { return }
+
+	self.out.append(
+		Occurrence(
+			start: at,
+			end: end,
+			name: name.clone(),
+			def_start: def.start,
+			def_end: def.end,
+			kind: def.kind,
+		)
+	)
+}
+
+// The receiver type and the name of every method declaration, where they are written.
+fn var Resolver.walk_methods() Void {
+	for decl in self.ast.decls.clone() {
+		if self.ast.tag(
+			decl
+		) != NK_FN_DECL { continue }
+
+		ex := self.ast.rhs(decl).to_int()
+		idx := ex + 4 + self.ast.extra[ex + 2].to_int() * 2
+		if idx >= self.ast.extra.length() or self.ast.extra[idx] == 0 { continue }
+
+		recv := self.ast.strings.get(self.ast.extra[idx]).clone()
+		name := self.ast.strings.get(self.ast.lhs(decl)).clone()
+		start := self.ast.span(decl).start.to_int()
+		recv_at := find_name(self.source, start, recv)
+		if recv_at < 0 { continue }
+
+		self.type_use(recv, recv_at, decl)
+
+		name_at := find_name(self.source, recv_at + recv.view_bytes().length(), name)
+		if name_at < 0 { continue }
+
+		end := name_at + name.view_bytes().length()
+		self.out.append(
+			Occurrence(
+				start: name_at,
+				end: end,
+				name: name,
+				def_start: name_at,
+				def_end: end,
+				kind: OCC_METHOD,
+			)
+		)
+	}
+}
+
+// The top-level declaration whose text holds `at`, or 0.
+fn Resolver.decl_around(at Int) UInt32 {
+	for decl in self.ast.decls {
+		span := self.ast.span(decl)
+		if at >= span.start.to_int() and at < span.end.to_int() { return decl }
+	}
+
+	return 0
+}
+
 fn var Resolver.walk_fn(decl UInt32) Void {
 	ex := self.ast.rhs(decl).to_int()
 	count := self.ast.extra[ex + 2].to_int()
@@ -362,5 +488,7 @@ export fn occurrences(ast Ast, source String) List[Occurrence] {
 		}
 	}
 
+	r.walk_types()
+	r.walk_methods()
 	return r.out
 }

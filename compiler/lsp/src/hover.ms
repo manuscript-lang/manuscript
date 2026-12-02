@@ -7,7 +7,7 @@ import (
 	declaration_text from "./declaration_text.ms",
 	member_at, member_text from "./members.ms",
 	json_quote from "./rpc.ms",
-	StdIndex from "./std_index.ms",
+	StdIndex, site_declaration from "./std_index.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
 	read_fn_param_type_node from "@hir/check_helpers.ms",
 	check_project_hir from "@hir/check_project.ms",
@@ -35,8 +35,10 @@ import (
 	declaration_comment from "@tooling/doc_comment.ms",
 	OCC_IMPORT,
 	OCC_LOCAL,
+	OCC_METHOD,
 	OCC_PARAM,
 	OCC_TOP,
+	OCC_TYPE_PARAM,
 	Occurrence,
 	find_name,
 	import_names,
@@ -232,6 +234,14 @@ fn member_hover(
 	)
 }
 
+// The declaration of a built-in type, which the bundled modules give.
+fn std_type_text(std StdIndex, name String) String? {
+	site := std.methods.get(f"type {name}")
+	if site == null { return null }
+
+	return site_declaration(site)
+}
+
 // The `textDocument/hover` result.
 export fn hover(
 	path,
@@ -249,8 +259,14 @@ export fn hover(
 
 	if hit.kind == OCC_PARAM {
 		shown = param_type_text(ast, source, hit.def_start, hit.name)
-	} else if hit.kind == OCC_TOP {
-		shown = declaration_text(source, ast, hit.def_start)
+	} else if hit.kind == OCC_TYPE_PARAM {
+		shown = hit.name.clone()
+	} else if hit.kind == OCC_TOP or hit.kind == OCC_METHOD {
+		shown = if hit.def_start < 0 {
+			std_type_text(std, hit.name)
+		} else {
+			declaration_text(source, ast, hit.def_start)
+		}
 		if shown != null { return result_json(source, hit, shown or "") }
 	} else if hit.kind == OCC_IMPORT {
 		shown = import_text(path, source, overlay, ast, hit.def_start)

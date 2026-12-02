@@ -1,15 +1,23 @@
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.env.read
 
-// The methods the bundled modules declare (`fn List[T].length() Int { ... }`), by
-// receiver and name, so hover and go-to-definition can show the declaration of a method
-// the checker implements as an intrinsic.
+// The methods and types the bundled modules declare
+// (`fn List[T].length() Int { ... }`), by receiver and name, so hover and
+// go-to-definition can show the declaration of a method the checker implements as an
+// intrinsic.
 import (
 	working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
 
+	declaration_text from "./declaration_text.ms",
 	find_stdlib_root from "@project/stdlib.ms",
-	Ast, NK_FN_DECL from "@syntax/ast.ms",
+	Ast,
+	NK_ENUM_DECL,
+	NK_EXTERN_TYPE,
+	NK_FN_DECL,
+	NK_INTERFACE_DECL,
+	NK_TYPE_ALIAS,
+	NK_TYPE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 	find_name from "@tooling/occurrences.ms",
 )
@@ -53,16 +61,24 @@ export fn std_index_build() StdIndex {
 		ast := parse(0, text)
 
 		for decl in ast.decls {
-			if ast.tag(decl) != NK_FN_DECL { continue }
+			tag := ast.tag(decl)
+			is_type := (
+				tag == NK_TYPE_DECL
+				or tag == NK_ENUM_DECL
+				or tag == NK_INTERFACE_DECL
+				or tag == NK_TYPE_ALIAS
+				or tag == NK_EXTERN_TYPE
+			)
+			if tag != NK_FN_DECL and not is_type { continue }
 
-			recv := receiver_of(ast, decl)
+			recv := if is_type { "type" } else { receiver_of(ast, decl) }
 			if recv.is_empty() { continue }
 
 			name := ast.strings.get(ast.lhs(decl)).clone()
 			at := find_name(text, ast.span(decl).start.to_int(), name)
 			if at < 0 { continue }
 
-			index.methods[f"{recv}.{name}"] = MethodSite(
+			index.methods[if is_type { f"type {name}" } else { f"{recv}.{name}" }] = MethodSite(
 				path: path.clone(),
 				name_start: at,
 			)
@@ -70,4 +86,15 @@ export fn std_index_build() StdIndex {
 	}
 
 	return index
+}
+
+// The hover text of the declaration at `site`.
+export fn site_declaration(site MethodSite) String? {
+	raw := read_file(site.path).wait()
+	if raw.is_error() { return null }
+
+	text := raw.get().into_string()
+	if text == null { return null }
+
+	return declaration_text(text, parse(0, text), site.name_start)
 }
