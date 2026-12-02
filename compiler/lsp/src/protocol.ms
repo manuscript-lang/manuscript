@@ -1,0 +1,157 @@
+// The shapes the server sends, as records the standard JSON encoder writes. A field is
+// named as it is on the wire, in the order it is written, and a field holding `null` is
+// left out.
+import (
+	Data from "@std/core.ms",
+	JsonValue, parse, stringify from "@std/data/json.ms",
+
+	Range from "./text.ms",
+)
+
+// `value` as JSON text; `null` for a value with no JSON form.
+export fn encode[T Data](value T) String => stringify(value).get_or("null")
+
+// JSON text read back as a value to place inside another record.
+export fn raw(text String) JsonValue {
+	found := parse[JsonValue](text)
+	if found.is_error() { return parse[JsonValue]("null").get() }
+
+	return found.get()
+}
+
+export type Reply {
+	jsonrpc String
+	id, result JsonValue
+}
+
+export type Fault {
+	code Int
+	message String
+}
+
+export type Failure {
+	jsonrpc String
+	id JsonValue
+	error Fault
+}
+
+export type Diagnostic {
+	range Range
+	severity Int
+	source, code, message String
+}
+
+export type PublishParams {
+	uri String
+	version Int? = null
+	diagnostics List[Diagnostic] = []
+}
+
+export type Publish {
+	jsonrpc, method String
+	params PublishParams
+}
+
+export type FoldingRange {
+	startLine, endLine Int
+	kind String
+}
+
+export type TextEdit {
+	range Range
+	newText String
+}
+
+export type RenameOptions {
+	prepareProvider Bool
+}
+
+export type SemanticLegend {
+	tokenTypes List[String]
+	tokenModifiers List[String]
+}
+
+export type SemanticTokensOptions {
+	legend SemanticLegend
+	full Bool
+}
+
+export type TriggerOptions {
+	triggerCharacters List[String]
+	retriggerCharacters List[String]? = null
+}
+
+export type CodeActionOptions {
+	codeActionKinds List[String]
+}
+
+export type Capabilities {
+	textDocumentSync Int
+	renameProvider RenameOptions
+	referencesProvider, documentHighlightProvider, documentSymbolProvider, documentFormattingProvider, typeDefinitionProvider, inlayHintProvider Bool
+	semanticTokensProvider SemanticTokensOptions
+	foldingRangeProvider, workspaceSymbolProvider Bool
+	completionProvider TriggerOptions
+	codeActionProvider CodeActionOptions
+	signatureHelpProvider TriggerOptions
+	hoverProvider, definitionProvider Bool
+	positionEncoding String
+}
+
+export type ServerInfo {
+	name, version String
+}
+
+export type Initialized {
+	capabilities Capabilities
+	serverInfo ServerInfo
+}
+
+export fn reply(move id, result JsonValue) Reply => Reply("2.0", id, result)
+
+export fn failure(move id JsonValue, code Int, message String) Failure => Failure(
+	"2.0",
+	id,
+	Fault(code, message.clone()),
+)
+
+export fn publish(
+	uri String,
+	version Int?,
+	move diagnostics List[Diagnostic],
+) Publish => Publish(
+	"2.0",
+	"textDocument/publishDiagnostics",
+	PublishParams(uri.clone(), version, diagnostics),
+)
+
+// What the server offers: the token types it names, and its own version.
+export fn initialized(
+	token_types List[String],
+	version String,
+) Initialized => Initialized(
+	Capabilities(
+		2,
+		RenameOptions(true),
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		SemanticTokensOptions(SemanticLegend(token_types.clone(), []), true),
+		true,
+		true,
+		TriggerOptions([".", ":", "/"], null),
+		CodeActionOptions(
+			[
+				"source.fixAll.manuscript", "quickfix", "source.organizeImports"
+			]
+		),
+		TriggerOptions(["(", ",", ":"], [","]),
+		true,
+		true,
+		"utf-16",
+	),
+	ServerInfo("manuscript", version.clone()),
+)

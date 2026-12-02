@@ -5037,12 +5037,17 @@ fn check_call(
 		}
 
 		arg0 := check_expr(cx, ast, ast.extra[ex + 1])
+		arg_ty := cx.hir.ty(arg0)
+
+		// With no expected type, the function's own result type stands only when the
+		// argument is its value; `ok(path)` beside a `String!` in an `if` is a
+		// `String!`.
 		rty := if is_result_ty(expected_ret) {
 			expected_ret
-		} else if is_result_ty(cx.current_ret) {
+		} else if is_result_ty(cx.current_ret) and result_ok(cx.current_ret) == arg_ty {
 			cx.current_ret
 		} else {
-			make_result_ty(cx.hir.ty(arg0))
+			make_result_ty(arg_ty)
 		}
 		coerced := if is_result_ty(rty) {
 			coerce_expr(cx, arg0, result_ok(rty), span.clone())

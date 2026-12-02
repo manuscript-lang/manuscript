@@ -24,7 +24,15 @@ import (
 	references,
 	rename,
 	std_definition from "./navigation.ms",
-	json_quote from "./rpc.ms",
+	Diagnostic,
+	FoldingRange,
+	TextEdit,
+	encode,
+	failure,
+	initialized,
+	publish,
+	raw,
+	reply from "./protocol.ms",
 	semantic_tokens from "./semantic.ms",
 	signature_help from "./signature.ms",
 	StdIndex, std_index_build from "./std_index.ms",
@@ -47,7 +55,10 @@ SERVED List[String] := [
 	"semanticTokens/full", "foldingRange", "formatting", "documentSymbol", "definition",
 	"references", "documentHighlight", "prepareRename", "rename", "codeAction"
 ]
-TOKEN_LEGEND String := "\"keyword\",\"variable\",\"number\",\"string\",\"comment\",\"function\",\"type\",\"property\",\"parameter\",\"enumMember\",\"typeParameter\""
+TOKEN_LEGEND List[String] := [
+	"keyword", "variable", "number", "string", "comment", "function", "type",
+	"property", "parameter", "enumMember", "typeParameter"
+]
 
 // What one message produced: the messages to send, and the process status once the
 // session ends (-1 while it continues).
@@ -147,38 +158,19 @@ fn id_text(message JsonValue) String? {
 
 	// ms#7574: clone until match on a narrowed optional compiles.
 	match id.clone() {
-		StringValue(text) => return json_quote(text)
+		StringValue(text) => return encode(text.clone())
 		NumberValue(text) => return text.clone()
 		_ => return "null"
 	}
 }
 
-fn reply_result(id, result String) String {
-	return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + result + "}"
-}
+fn reply_result(id, result String) String => encode(reply(raw(id), raw(result)))
 
-fn reply_error(id String?, code Int, text String) String {
-	shown := id.clone() or "null"
-	return (
-		"{\"jsonrpc\":\"2.0\",\"id\":"
-		+ shown
-		+ ",\"error\":{\"code\":"
-		+ f"{code}"
-		+ ",\"message\":"
-		+ json_quote(text)
-		+ "}}"
-	)
-}
+fn reply_error(id String?, code Int, text String) String => encode(
+	failure(raw(id or "null"), code, text)
+)
 
-fn capabilities(version String) String {
-	return (
-		"{\"capabilities\":{\"textDocumentSync\":2,\"renameProvider\":{\"prepareProvider\":true},\"referencesProvider\":true,\"documentHighlightProvider\":true,\"documentSymbolProvider\":true,\"documentFormattingProvider\":true,\"typeDefinitionProvider\":true,\"inlayHintProvider\":true,\"semanticTokensProvider\":{\"legend\":{\"tokenTypes\":["
-		+ TOKEN_LEGEND
-		+ "],\"tokenModifiers\":[]},\"full\":true},\"foldingRangeProvider\":true,\"workspaceSymbolProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\",\"/\"]},\"codeActionProvider\":{\"codeActionKinds\":[\"source.fixAll.manuscript\",\"quickfix\",\"source.organizeImports\"]},\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\",\":\"],\"retriggerCharacters\":[\",\"]},\"hoverProvider\":true,\"definitionProvider\":true,\"positionEncoding\":\"utf-16\"},\"serverInfo\":{\"name\":\"manuscript\",\"version\":"
-		+ json_quote(version)
-		+ "}}"
-	)
-}
+fn capabilities(version String) String => encode(initialized(TOKEN_LEGEND, version))
 
 // The `textDocument.uri` of a request's parameters.
 fn document_uri(params JsonValue) String? {
@@ -258,46 +250,21 @@ fn changed_text(text String, change JsonValue) String? {
 	return apply_edit(text, Range(start, end), body)
 }
 
-fn range_json(source String, starts List[Int], start, end Int) String {
-	from := position_at(source, starts, start)
-	to := position_at(source, starts, end)
-	return (
-		"{\"start\":{\"line\":"
-		+ f"{from.line}"
-		+ ",\"character\":"
-		+ f"{from.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{to.line}"
-		+ ",\"character\":"
-		+ f"{to.character}"
-		+ "}}"
+fn diagnostic_of(source String, starts List[Int], finding Finding) Diagnostic {
+	return Diagnostic(
+		range: Range(
+			position_at(source, starts, finding.start),
+			position_at(source, starts, finding.end),
+		),
+		severity: finding.severity,
+		source: finding.source.clone(),
+		code: finding.code.clone(),
+		message: finding.message.clone(),
 	)
 }
 
-fn diagnostic_json(source String, starts List[Int], finding Finding) String {
-	return (
-		"{\"range\":"
-		+ range_json(source, starts, finding.start, finding.end)
-		+ f",\"severity\":{finding.severity},\"source\":"
-		+ json_quote(finding.source)
-		+ ",\"code\":"
-		+ json_quote(finding.code)
-		+ ",\"message\":"
-		+ json_quote(finding.message)
-		+ "}"
-	)
-}
-
-fn publish_message(uri String, version Int?, diagnostics String) String {
-	shown := if version == null { "" } else { f",\"version\":{version or 0}" }
-	return (
-		"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":"
-		+ json_quote(uri)
-		+ shown
-		+ ",\"diagnostics\":["
-		+ diagnostics
-		+ "]}}"
-	)
+fn publish_message(uri String, version Int?, move diagnostics List[Diagnostic]) String {
+	return encode(publish(uri, version, diagnostics))
 }
 
 // Whether the message `body` makes the diagnostics of an earlier edit wait: a further
@@ -332,14 +299,12 @@ fn Server.overlay() Map[String, String] {
 	return out
 }
 
-// The diagnostics of `doc` as the elements of a JSON array; a bundled module has none.
-fn diagnostics_json(doc Doc, overlay Map[String, String]) String {
-	if is_standard_library(doc.uri) { return "" }
+// The diagnostics of `doc`; a bundled module has none.
+fn diagnostics_of(doc Doc, overlay Map[String, String]) List[Diagnostic] {
+	if is_standard_library(doc.uri) { return [] }
 
 	starts := line_starts(doc.text)
-	return analyze(doc.path, overlay).map(
-		f => diagnostic_json(doc.text, starts, f)
-	).join(",")
+	return analyze(doc.path, overlay).map(f => diagnostic_of(doc.text, starts, f))
 }
 
 // Publishes the diagnostics of every open document whose set changed, in URI order.
@@ -356,10 +321,11 @@ fn var Server.publish(var out Outcome) Void {
 		doc := self.docs.get(uri)
 		if doc == null { continue }
 
-		json := diagnostics_json(doc, overlay)
+		found := diagnostics_of(doc, overlay)
+		json := encode(found)
 
 		if doc.dirty or json != doc.published {
-			out.messages.append(publish_message(doc.uri, doc.version, json))
+			out.messages.append(publish_message(doc.uri, doc.version, found.clone()))
 			updated.append(
 				Doc(
 					uri: doc.uri.clone(),
@@ -460,18 +426,11 @@ fn var Server.sync(open Bool, params JsonValue) Bool {
 	return true
 }
 
-fn fold_json(fold Fold) String {
-	kind := if fold.imports { "imports" } else { "region" }
-	return (
-		"{\"startLine\":"
-		+ f"{fold.start}"
-		+ ",\"endLine\":"
-		+ f"{fold.end}"
-		+ ",\"kind\":\""
-		+ kind
-		+ "\"}"
-	)
-}
+fn fold_of(fold Fold) FoldingRange => FoldingRange(
+	fold.start,
+	fold.end,
+	if fold.imports { "imports" } else { "region" },
+)
 
 // The edit that replaces the whole text of `doc` by its formatted text, or the error
 // message.
@@ -492,18 +451,9 @@ fn format_reply(id String, doc Doc) String {
 
 	starts := line_starts(doc.text)
 	end := position_at(doc.text, starts, doc.text.view_bytes().length())
-	range := (
-		"{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":"
-		+ f"{end.line}"
-		+ ",\"character\":"
-		+ f"{end.character}"
-		+ "}}"
-	)
 	return reply_result(
 		id,
-		"[{\"range\":" + range + ",\"newText\":" + json_quote(
-			formatted.text
-		) + "}]",
+		encode([TextEdit(Range(Position(0, 0), end), formatted.text.clone())]),
 	)
 }
 
@@ -563,7 +513,7 @@ fn source_reply(id String, params JsonValue) String {
 		return reply_error(id, ERROR_INVALID_PARAMS, "unknown standard-library module")
 	}
 
-	return reply_result(id, json_quote(source.text))
+	return reply_result(id, encode(source.text.clone()))
 }
 
 // The reply to a request about one document (`textDocument/<kind>`), or `null` for a
@@ -803,12 +753,7 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 	}
 
 	if kind == "foldingRange" {
-		return reply_result(
-			id,
-			"[" + folding_ranges(doc.text).map(
-				f => fold_json(f)
-			).join(",") + "]",
-		)
+		return reply_result(id, encode(folding_ranges(doc.text).map(fold_of)))
 	}
 
 	return format_reply(id, doc)
@@ -947,7 +892,7 @@ fn var Server.handle(body String, next String?) Outcome {
 		if uri != null {
 			void self.docs.remove(uri)
 			self.publish(out)
-			out.messages.append(publish_message(uri, null, ""))
+			out.messages.append(publish_message(uri, null, []))
 		}
 
 		if id != null {

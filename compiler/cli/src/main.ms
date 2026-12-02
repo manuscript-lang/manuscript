@@ -17,7 +17,9 @@
 import (
 	Arg, Command, Flag, FlagKind, UsageStyle, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
-	arguments, working_directory from "@std/os/env.ms",
+	arguments,
+	environment as process_environment,
+	working_directory from "@std/os/env.ms",
 	exists, read_file, remove, temporary_directory, write_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
@@ -134,7 +136,14 @@ fn compile_to_object(
 		return 1
 	}
 
-	var mir = lower_hir(hir)
+	var moves = hir.funcs.map(f => List[UInt32]())
+	for facts in own.funcs {
+		if facts.fn_id.to_int() < moves.length() {
+			moves[facts.fn_id.to_int()] = facts.moves.clone()
+		}
+	}
+
+	var mir = lower_hir(hir, moves, drops_enabled())
 
 	if opt {
 		opt_res := optimize_mir(mir)
@@ -269,6 +278,12 @@ fn build_hir(
 	)
 }
 
+// Drops are off until they free everything they should: `MS_DROPS=1` turns them on.
+fn drops_enabled() Bool {
+	vars := process_environment().get_or(Map[String, String]())
+	return (vars.get("MS_DROPS") or "") == "1"
+}
+
 // The runtime archives for the chosen libc: `runtime-static` sits beside `runtime`.
 fn runtime_directory(runtime String, static Bool) String {
 	if not static or runtime.is_empty() { return runtime.clone() }
@@ -305,7 +320,14 @@ fn build_unit(
 		)
 	}
 
-	var mir = lower_hir(hir)
+	var moves = hir.funcs.map(f => List[UInt32]())
+	for facts in own.funcs {
+		if facts.fn_id.to_int() < moves.length() {
+			moves[facts.fn_id.to_int()] = facts.moves.clone()
+		}
+	}
+
+	var mir = lower_hir(hir, moves, not debug and drops_enabled())
 
 	if not debug {
 		opt_res := optimize_mir(mir)
