@@ -177,7 +177,7 @@ typedef enum MirImmTag {
 } MirImmTag;
 
 /* An immediate: `i` holds an integer or the bits of a float; `a`, `b`, `c` hold ids as the tag says
- * (FIELD: type, field; CASE: alt, case; ALTFIELD: alt, case, field; ALTMASK: alt, case, mask; TYPEMASK: type,
+ * (FIELD: type, field; a `PtrField` with `c` set is field `c - 1` of the record that field holds; CASE: alt, case; ALTFIELD: alt, case, field; ALTMASK: alt, case, mask; TYPEMASK: type,
  * mask; METHOD: iface, method; SCOPE: two numbers; the single-id tags use `a`; BOOL and CC use `a`). */
 typedef struct MirImm {
   uint8_t tag;
