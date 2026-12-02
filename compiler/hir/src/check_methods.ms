@@ -69,7 +69,6 @@ import (
 	HK_NULLABLE_UNWRAP,
 	HK_NULLABLE_WRAP,
 	HK_OR,
-	HK_PROMISE_WAIT,
 	HK_RES_ERR,
 	HK_RES_IS_OK,
 	HK_RES_OK,
@@ -128,7 +127,6 @@ import (
 	is_list_ty,
 	is_map_ty,
 	is_nullable_ty,
-	is_promise_ty,
 	is_result_ty,
 	is_set_ty,
 	is_struct_ty,
@@ -1158,8 +1156,6 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 
 		return false
 	}
-
-	if is_promise_ty(rty) and mname == "wait" { return true }
 
 	return false
 }
@@ -4266,27 +4262,6 @@ export fn emit_result_method(
 		_e := cx.hir.push_extra(alt_r)
 		if_h := cx.hir.add_node(HK_IF, rty, cond, iex, span.clone())
 		return cx.emit_block_expr(rty, [d_r, if_h], span)
-	}
-
-	return HIR_NONE
-}
-
-export fn emit_promise_method(
-	var cx Checker,
-	recv_val,
-	rty UInt32,
-	mname String,
-	move span Span,
-) UInt32 {
-	if mname == "wait" {
-		inner := cx.promise_inner(rty)
-		return cx.hir.add_node(
-			HK_PROMISE_WAIT,
-			make_result_ty(inner),
-			recv_val,
-			0,
-			span,
-		)
 	}
 
 	return HIR_NONE
