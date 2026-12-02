@@ -5,7 +5,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	TY_ERROR_VAL, declare_thunk_sig, type_layout from "./cl_abi.ms",
+	TY_ERROR_VAL, declare_thunk_sig, map_or_set_idx, type_layout from "./cl_abi.ms",
 	CL_IMPORT,
 	CL_LOCAL,
 	CL_RELOC_DATA,
@@ -152,7 +152,7 @@ export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
 	}
 
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
-		idx := (ty - MIR_TY_MAP_BASE).to_int()
+		idx := map_or_set_idx(ty)
 		if idx < dt.desc_maps.length() { return dt.desc_maps[idx] }
 	}
 

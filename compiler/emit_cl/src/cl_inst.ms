@@ -14,6 +14,7 @@ import (
 	is_float_ty,
 	is_scalar_ty,
 	is_unsigned_ty,
+	map_or_set_idx,
 	result_ok_type,
 	same_abi_ty,
 	type_layout from "./cl_abi.ms",
@@ -170,6 +171,7 @@ import (
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
+	MOP_LIST_INSERT,
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
@@ -915,7 +917,7 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_GET {
-		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		elem_ty := ty
 		ep := emit_list_elem_ptr(
 			b,
 			module,
@@ -929,7 +931,7 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_ELEM_ADDR {
-		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		elem_ty := ty
 		cx.vals[i] = emit_list_elem_ptr(
 			b,
 			module,
@@ -1084,6 +1086,28 @@ fn emit_list_op(
 		return true
 	}
 
+	if op == MOP_LIST_INSERT {
+		ex := bv.to_int()
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+		slot := alloc_slot_addr(b, module, elem_ty)
+		store_val(b, module, elem_ty, cx.vals[f.extra[ex + 1].to_int()], slot, 0)
+
+		fn_id := rt_declare(
+			rt,
+			"msrt_list_insert",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[cx.vals[a.to_int()], ed, cx.vals[f.extra[ex].to_int()], slot],
+			0,
+		)
+		return true
+	}
+
 	if op == MOP_LIST_REPEAT {
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
 		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
@@ -1109,7 +1133,7 @@ fn emit_list_op(
 
 fn map_kv_types(module MirModule, map_ty UInt32) List[UInt32] {
 	if map_ty >= MIR_TY_MAP_BASE {
-		idx := (map_ty - MIR_TY_MAP_BASE).to_int()
+		idx := map_or_set_idx(map_ty)
 		if idx < module.map_keys.length() {
 			return [module.map_keys[idx], module.map_vals[idx]]
 		}

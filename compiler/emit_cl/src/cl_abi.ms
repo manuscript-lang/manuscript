@@ -27,6 +27,7 @@ import (
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
+	MIR_TY_SET_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
@@ -147,6 +148,13 @@ fn result_layout(module MirModule, ok_id UInt32) TypeLayout {
 	al UInt32 := if ok_al > 8 { ok_al } else { 8 }
 	sz := align_up(off2 + 16, al)
 	return TypeLayout(sz, al, u32_list3(0, off1, off2))
+}
+
+// A Set shares the table of its key and value types with Map: its types are numbered
+// from their own base.
+export fn map_or_set_idx(ty UInt32) Int {
+	if ty >= MIR_TY_SET_BASE { return (ty - MIR_TY_SET_BASE).to_int() }
+	return (ty - MIR_TY_MAP_BASE).to_int()
 }
 
 export fn type_layout(module MirModule, ty UInt32) TypeLayout {
