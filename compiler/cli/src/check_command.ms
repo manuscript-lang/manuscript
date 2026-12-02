@@ -12,13 +12,20 @@
 // `--watch`, `--fix`, `--std`, `--syntax` and `--each`.
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
+	JsonValue from "@std/data/json.ms",
 	stderr, stdout from "@std/io/io.ms",
 	working_directory from "@std/os/env.ms",
 	process_info, run from "@std/os/process.ms",
 
-	check_file_report, check_file_report_std, json_escape from "./check_file.ms",
+	check_file_report, check_file_report_std from "./check_file.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
 	FixRun, apply_fixes, lint_run from "./lint_command.ms",
+	CheckDocument,
+	EachDocument,
+	EachResult,
+	StepDocument,
+	nested,
+	render from "./report_json.ms",
 	watch_loop from "./watch.ms",
 	render_fmt_json from "@tooling/fmt_report.ms",
 )
@@ -44,11 +51,6 @@ type Step {
 }
 
 fn passed(code Int) String => if code == 0 { "passed" } else { "failed" }
-
-// `text` with every line after the first indented by `pad`, to nest one JSON document in another.
-fn indented(text, pad String) String {
-	return text.trim_end().split("\n").join(f"\n{pad}")
-}
 
 fn types_step(target String) Step {
 	report := check_file_report(target, true, false)
@@ -94,18 +96,15 @@ fn lint_step(target String, skipped, deny Bool) Step {
 	)
 }
 
-fn step_json(step Step) String {
-	result := if step.document.is_empty() {
-		""
-	} else {
-		f",\n      \"result\": {indented(step.document, "      ")}"
-	}
-	why := if step.reason.is_empty() {
-		""
-	} else {
-		f",\n      \"reason\": \"{step.reason}\""
-	}
-	return f"    \{\n      \"name\": \"{step.name}\",\n      \"status\": \"{step.status}\",\n      \"exit_code\": {step.code},\n      \"duration_ns\": 0{result}{why}\n    \}"
+fn step_document(step Step) StepDocument {
+	return StepDocument(
+		step.name.clone(),
+		step.status.clone(),
+		step.code,
+		0,
+		nested(step.document),
+		if step.reason.is_empty() { null } else { step.reason.clone() },
+	)
 }
 
 fn say(text String) Void {
@@ -139,9 +138,15 @@ fn run_all(target String, json, with_test, deny Bool) Int! {
 	failed := steps.any(step => step.code != 0)
 
 	if json {
-		body := steps.map(step_json).join(",\n")
 		print(
-			f"\{\n  \"format\": 1,\n  \"target\": \"{target}\",\n  \"ok\": {not failed},\n  \"steps\": [\n{body}\n  ]\n\}"
+			render(
+				CheckDocument(
+					1,
+					target.clone(),
+					not failed,
+					steps.map(step_document),
+				)
+			)
 		)
 		return ok(if failed { 1 } else { 0 })
 	}
@@ -177,17 +182,22 @@ fn run_all(target String, json, with_test, deny Bool) Int! {
 // `--each`: every input as its own result, from one run.
 fn run_each(options CheckOptions, targets List[String]) Int! {
 	var code = 0
-	var results = List[String]()
+	var results = List[EachResult]()
 
 	for target in targets {
 		report := check_file_report(target, true, true)
 		if report.code != 0 { code = report.code }
 		results.append(
-			f"    \{\n      \"target\": \"{json_escape(target)}\",\n      \"exit_code\": {report.code},\n      \"document\": {indented(report.out, "      ")},\n      \"stderr\": \"{json_escape(report.err)}\"\n    \}"
+			EachResult(
+				target.clone(),
+				report.code,
+				nested(report.out) or JsonValue.Null,
+				report.err.clone(),
+			)
 		)
 	}
 
-	say(f"\{\n  \"results\": [\n{results.join(",\n")}\n  ]\n\}")
+	say(render(EachDocument(results)))
 	return ok(code)
 }
 

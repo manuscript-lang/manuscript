@@ -11,6 +11,7 @@ import (
 
 	SourceFix, check_file_report, load_checked from "./check_file.ms",
 	display_of from "./fmt_command.ms",
+	JsonDiag, diagnostics_document, render from "./report_json.ms",
 	PrintableDiag,
 	offset_to_pos,
 	plain_pos,
@@ -63,7 +64,7 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 	var sources = Map[String, String]()
 	var fixes = List[SourceFix]()
 	var failed = List[String]()
-	var failed_entries = List[String]()
+	var failed_entries = List[JsonDiag]()
 	var seen = List[String]()
 
 	for target in targets {
@@ -72,7 +73,7 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 
 		if report.code != 0 {
 			failed.append(report.err.clone())
-			failed_entries.extend(report.entries.clone())
+			failed_entries.extend(report.diagnostics.clone())
 			continue
 		}
 
@@ -109,11 +110,7 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 	}
 
 	if not failed.is_empty() {
-		document := if failed_entries.is_empty() {
-			"{\n  \"format\": 1,\n  \"diagnostics\": []\n}"
-		} else {
-			f"\{\n  \"format\": 1,\n  \"diagnostics\": [\n{failed_entries.join(",\n")}\n  ]\n\}"
-		}
+		document := render(diagnostics_document(failed_entries.clone()))
 		return LintRun(1, failed.join(""), document, [], 0, fixes)
 	}
 

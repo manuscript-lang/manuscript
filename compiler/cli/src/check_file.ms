@@ -1,11 +1,16 @@
 // Checks one input and renders its diagnostics as text or format-1 JSON, as
 // `ms check --only types` does.
 import (
-	quote_text from "@std/data/quote.ms",
 	working_directory from "@std/os/env.ms",
 	exists from "@std/os/fs.ms",
 	is_absolute, join from "@std/os/path.ms",
 
+	JsonDiag,
+	JsonFix,
+	JsonPos,
+	JsonText,
+	diagnostics_document,
+	render from "./report_json.ms",
 	check_project_hir,
 	check_project_hir_std,
 	check_project_hir_tests from "@hir/check_project.ms",
@@ -25,12 +30,6 @@ import (
 	Diagnostic from "@syntax/span.ms",
 )
 
-// `text` escaped for the inside of a JSON string, safe to embed in HTML.
-export fn json_escape(text String) String {
-	quoted := quote_text(text, false, true)
-	return quoted.slice(1, quoted.length() - 1)
-}
-
 fn base_name(path String) String {
 	var last = -1
 	bytes := path.view_bytes()
@@ -47,14 +46,8 @@ fn base_name(path String) String {
 	return path.clone()
 }
 
-fn json_pos_obj(file_disp String, lc LineCol, offset UInt32, outer_pad String) String {
-	inner := f"{outer_pad}  "
-	return (
-		f"\{\n{inner}\"file\": \"{json_escape(file_disp)}\",\n"
-		+ f"{inner}\"line\": {lc.line},\n"
-		+ f"{inner}\"column\": {lc.column},\n"
-		+ f"{inner}\"offset\": {offset}\n{outer_pad}\}"
-	)
+fn json_pos(file String, lc LineCol, offset UInt32) JsonPos {
+	return JsonPos(file.clone(), lc.line, lc.column, offset.to_int())
 }
 
 fn diag_less(
@@ -136,10 +129,8 @@ export type CheckReport {
 	// One `path:line:column: message` per diagnostic, for the one-line summary of
 	// `ms check`.
 	lines List[String] = []
-	// The `diagnostics` array of the JSON document, for results that embed it.
-	diagnostics String = "[]"
-	// The entries of `diagnostics`, one JSON object each.
-	entries List[String] = []
+	// The `diagnostics` of the JSON document, for results that embed them.
+	diagnostics List[JsonDiag] = []
 	// The fixes the diagnostics offer, in user modules only.
 	fixes List[SourceFix] = []
 	// The user modules of the input, for the lint pass after a clean check.
@@ -215,24 +206,18 @@ export fn check_file_report_std(
 		stderr_txt := f"{shown}:1:1: resolution: {msg}\n1 error; fix them and re-run\n"
 
 		if json_mode {
-			pos := json_pos_obj(base_name(file), LineCol(1, 1), 0, "      ")
-			entry := (
-				f"    \{\n      \"code\": \"{code}\",\n"
-				+ f"      \"phase\": \"resolution\",\n"
-				+ f"      \"message\": \"{json_escape(msg)}\",\n"
-				+ f"      \"position\": {pos}\n    \}"
+			entry := JsonDiag(
+				code,
+				"resolution",
+				msg.clone(),
+				json_pos(base_name(file), LineCol(1, 1), 0),
 			)
-			text_part := if with_text {
-				f",\n  \"text\": \{\n    \"stdout\": \"\",\n    \"stderr\": \"{json_escape(stderr_txt)}\"\n  \}"
-			} else {
-				""
-			}
+			text JsonText? := if with_text { JsonText("", stderr_txt) } else { null }
 			return CheckReport(
 				1,
-				f"\{\n  \"format\": 1,\n  \"diagnostics\": [\n{entry}\n  ]{text_part}\n\}",
+				render(diagnostics_document([entry.clone()], text)),
 				"",
 				[f"{file}:1:1: {msg}"],
-				f"[\n{entry}\n  ]",
 				[entry],
 			)
 		}
@@ -272,7 +257,7 @@ export fn check_file_report_std(
 
 	var text_lines = List[String]()
 	var compact = List[String]()
-	var diag_jsons = List[String]()
+	var diag_jsons = List[JsonDiag]()
 	var fixes = List[SourceFix]()
 	empty_table := build_line_table("")
 
@@ -305,21 +290,14 @@ export fn check_file_report_std(
 			f"{fpath}:{start_lc.line}:{start_lc.column}: {norm_phase}: {d.message}{snip}"
 		)
 
-		var fields = List[String]()
-		fields.append(f"      \"code\": \"{json_escape(code)}\"")
-		if subcode != null {
-			fields.append(f"      \"subcode\": \"{json_escape(subcode)}\"")
-		}
-		fields.append(f"      \"phase\": \"{json_escape(norm_phase)}\"")
-		fields.append(f"      \"message\": \"{json_escape(d.message)}\"")
-		fields.append(
-			f"      \"position\": {json_pos_obj(fdisp, start_lc, d.span.start, "      ")}"
+		var entry = JsonDiag(
+			code.clone(),
+			norm_phase.clone(),
+			d.message.clone(),
+			json_pos(fdisp, start_lc, d.span.start),
 		)
-		if d.has_end {
-			fields.append(
-				f"      \"end\": {json_pos_obj(fdisp, end_lc, d.span.end, "      ")}"
-			)
-		}
+		entry.subcode = subcode
+		if d.has_end { entry.end = json_pos(fdisp, end_lc, d.span.end) }
 		if d.has_fix and has_mod and not graph.modules[fi].is_stdlib {
 			fixes.append(
 				SourceFix(
@@ -330,21 +308,22 @@ export fn check_file_report_std(
 				)
 			)
 		}
-
 		if d.has_fix {
-			fix_start_lc := tbl.line_col(d.fix_span.start)
-			fix_end_lc := tbl.line_col(d.fix_span.end)
-			fix_json := (
-				f"      \"fix\": \{\n"
-				+ f"        \"position\": {json_pos_obj(fdisp, fix_start_lc, d.fix_span.start, "        ")},\n"
-				+ f"        \"end\": {json_pos_obj(fdisp, fix_end_lc, d.fix_span.end, "        ")},\n"
-				+ f"        \"replacement\": \"{json_escape(d.fix_replacement)}\"\n"
-				+ "      }"
+			entry.fix = JsonFix(
+				json_pos(
+					fdisp,
+					tbl.line_col(d.fix_span.start),
+					d.fix_span.start,
+				),
+				json_pos(
+					fdisp,
+					tbl.line_col(d.fix_span.end),
+					d.fix_span.end,
+				),
+				d.fix_replacement.clone(),
 			)
-			fields.append(fix_json)
 		}
-
-		diag_jsons.append(f"    \{\n{fields.join(",\n")}\n    \}")
+		diag_jsons.append(entry)
 	}
 
 	ok_check := all_diags.is_empty()
@@ -377,22 +356,13 @@ export fn check_file_report_std(
 	var report = CheckReport(if ok_check { 0 } else { 1 }, "", "")
 
 	if json_mode {
-		diags_body := if diag_jsons.is_empty() {
-			"[]"
-		} else {
-			f"[\n{diag_jsons.join(",\n")}\n  ]"
-		}
-		text_part := if with_text {
-			f",\n  \"text\": \{\n    \"stdout\": \"{json_escape(stdout_txt)}\",\n    \"stderr\": \"{json_escape(stderr_txt)}\"\n  \}"
-		} else {
-			""
-		}
+		text JsonText? := if with_text { JsonText(stdout_txt, stderr_txt) } else { null }
 		report = CheckReport(
 			report.code,
-			f"\{\n  \"format\": 1,\n  \"diagnostics\": {diags_body}{text_part}\n\}",
+			render(diagnostics_document(diag_jsons.clone(), text)),
 			"",
 			compact,
-			diags_body,
+			diag_jsons.clone(),
 		)
 	} else if ok_check {
 		report = CheckReport(0, stdout_txt, "")
@@ -400,7 +370,6 @@ export fn check_file_report_std(
 		report = CheckReport(1, "", stderr_txt, compact)
 	}
 
-	report.entries = diag_jsons
 	report.fixes = fixes
 	report.files = files
 	return report

@@ -30,7 +30,7 @@ import (
 	milliseconds, monotonic from "@std/time.ms",
 
 	check_command from "./check_command.ms",
-	check_file_report, json_escape from "./check_file.ms",
+	check_file_report from "./check_file.ms",
 	explain_command, looks_like_code from "./explain_command.ms",
 	fmt_command from "./fmt_command.ms",
 	dev_command, search_command from "./guide_command.ms",
@@ -38,6 +38,7 @@ import (
 	discover, use_installed_stdlib from "./layout.ms",
 	map_command from "./map_command.ms",
 	add_command, install_command, remove_command from "./package_commands.ms",
+	BuildArtifact, BuildDocument, JsonDiag, RunDocument, render from "./report_json.ms",
 	TestOptions,
 	report_tests,
 	select_tests,
@@ -585,7 +586,7 @@ fn cmd_build(options BuildOptions) Int {
 				absolute,
 				level,
 				"compile_error",
-				checked.diagnostics,
+				checked.diagnostics.clone(),
 			)
 		}
 	}
@@ -606,7 +607,7 @@ fn cmd_build(options BuildOptions) Int {
 
 	if options.json {
 		reason := if code == 0 { "" } else { "build_error" }
-		return say_build_json(options, absolute, level, reason, "[]")
+		return say_build_json(options, absolute, level, reason, [])
 	}
 
 	if code == 0 { print(f"Built {out_path}") }
@@ -641,23 +642,69 @@ fn write_build_metadata(output, level String) Bool {
 
 // The `ms build --json` document: the artifact inventory, or the reason the build
 // failed.
-fn say_build_json(options BuildOptions, output, level, reason, diagnostics String) Int {
+fn say_build_json(
+	options BuildOptions,
+	output,
+	level,
+	reason String,
+	diagnostics List[JsonDiag],
+) Int {
 	root := dirname(canonicalize(options.file).get_or(options.file.clone()))
 	done := reason.is_empty()
-	why := if done { "" } else { f"  \"reason\": \"{reason}\",\n" }
 	state := if done { "verified" } else { "missing" }
 	print(
-		f"\{\n  \"format\": 1,\n  \"command\": \"build\",\n  \"build_type\": \"{build_type_name(level)}\",\n  \"source_root\": \"{json_escape(root)}\",\n  \"output\": \"{json_escape(output)}\",\n  \"completed\": {done},\n  \"exit_code\": {if done { 0 } else { 1 }},\n{why}  \"artifacts\": [\n    \{\n      \"kind\": \"executable\",\n      \"path\": \"{json_escape(output)}\",\n      \"state\": \"{state}\"\n    \},\n    \{\n      \"kind\": \"build_metadata\",\n      \"path\": \"{json_escape(output)}.ms-build.json\",\n      \"state\": \"{state}\"\n    \}\n  ],\n  \"stdout\": \"\",\n  \"diagnostics\": {diagnostics}\n\}"
+		render(
+			BuildDocument(
+				1,
+				"build",
+				build_type_name(level),
+				root,
+				output.clone(),
+				done,
+				if done { 0 } else { 1 },
+				[
+					BuildArtifact(
+						"executable",
+						output.clone(),
+						state.clone(),
+					),
+					BuildArtifact(
+						"build_metadata",
+						f"{output}.ms-build.json",
+						state.clone(),
+					),
+				],
+				"",
+				diagnostics.clone(),
+				if done { null } else { reason.clone() },
+			)
+		)
 	)
 	return if done { 0 } else { 1 }
 }
 
 // The `ms run --json` document; `reason` is empty for a program that ran.
-fn say_run_json(file String, code Int, out, err, reason, diagnostics String) Int {
+fn say_run_json(
+	file String,
+	code Int,
+	out,
+	err,
+	reason String,
+	diagnostics List[JsonDiag],
+) Int {
 	root := dirname(canonicalize(file).get_or(file.clone()))
-	why := if reason.is_empty() { "" } else { f"  \"reason\": \"{reason}\",\n" }
 	print(
-		f"\{\n  \"format\": 1,\n  \"source_root\": \"{json_escape(root)}\",\n  \"exit_code\": {code},\n  \"stdout\": \"{json_escape(out)}\",\n  \"stderr\": \"{json_escape(err)}\",\n{why}  \"diagnostics\": {diagnostics}\n\}"
+		render(
+			RunDocument(
+				1,
+				root,
+				code,
+				out.clone(),
+				err.clone(),
+				diagnostics.clone(),
+				if reason.is_empty() { null } else { reason.clone() },
+			)
+		)
 	)
 	return code
 }
@@ -769,7 +816,7 @@ fn cmd_run(options RunFlags) Int {
 				"",
 				"",
 				"compile_error",
-				report.diagnostics,
+				report.diagnostics.clone(),
 			)
 		}
 	}
@@ -799,7 +846,7 @@ fn cmd_run(options RunFlags) Int {
 			res.stdout.decode_utf8() or "",
 			res.stderr.decode_utf8() or "",
 			"",
-			"[]",
+			[],
 		)
 	}
 
