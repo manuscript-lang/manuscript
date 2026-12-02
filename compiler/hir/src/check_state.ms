@@ -30,11 +30,18 @@ import (
 	TY_VOID,
 	enum_idx,
 	is_enum_ty,
+	is_list_ty,
+	is_map_ty,
+	is_nullable_ty,
+	is_promise_ty,
+	is_result_ty,
 	is_struct_ty,
 	list_idx,
 	map_idx,
+	nullable_inner,
 	promise_idx,
 	resolve_primitive_type,
+	result_ok,
 	struct_idx,
 	type_display from "./types.ms",
 	AST_NONE, Ast from "@syntax/ast.ms",
@@ -85,6 +92,7 @@ export type Checker {
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
 	scope_locals List[List[UInt32]] = []
 	moved_locals Map[UInt32, Bool] = Map[UInt32, Bool]()
+	inferring_ret Bool = false
 }
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
@@ -300,6 +308,34 @@ fn Checker.find_field(sty UInt32, field_name String) Int {
 
 fn var Checker.report(move span Span, message String) Void {
 	self.hir.diags.append(Diagnostic("type", span, message.clone()))
+}
+
+fn var Checker.report_resolution(move span Span, message String) Void {
+	self.hir.diags.append(Diagnostic("resolution", span, message.clone()))
+}
+
+fn Checker.has_error_ty(ty UInt32) Bool {
+	if ty == TY_ERROR { return true }
+	if is_result_ty(ty) {
+		return self.has_error_ty(result_ok(ty))
+	}
+	if is_nullable_ty(ty) {
+		return self.has_error_ty(nullable_inner(ty))
+	}
+	if is_list_ty(ty) {
+		return self.has_error_ty(self.list_elem(ty))
+	}
+	if is_map_ty(ty) {
+		return (
+			self.has_error_ty(self.map_key(ty))
+			or self.has_error_ty(self.map_val(ty))
+		)
+	}
+	if is_promise_ty(ty) {
+		return self.has_error_ty(self.promise_inner(ty))
+	}
+
+	return false
 }
 
 fn var Checker.bump_purity(p UInt8) Void {

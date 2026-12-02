@@ -2,7 +2,11 @@
 import (
 	eval_const_int from "./check_const.ms",
 	populate_enum_cases from "./check_decl.ms",
-	check_block, check_expr, fn_ref_closure, resolve_type_node from "./check_expr.ms",
+	check_block,
+	check_expr,
+	check_expr_expected,
+	fn_ref_closure,
+	resolve_type_node from "./check_expr.ms",
 	is_extern_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
@@ -34,6 +38,8 @@ import (
 	PURITY_EFFECTFUL,
 	PURITY_TOTAL,
 	hir_module_new from "./hir.ms",
+	attach_message_fixes from "./message_fixes.ms",
+	order_diagnostics from "./order.ms",
 	TY_BOOL,
 	TY_ERROR,
 	TY_INT,
@@ -48,7 +54,8 @@ import (
 	is_nullable_ty,
 	is_struct_ty,
 	make_result_ty,
-	struct_idx from "./types.ms",
+	struct_idx,
+	type_display from "./types.ms",
 	AST_NONE,
 	Ast,
 	NK_CONST_DECL,
@@ -217,23 +224,13 @@ fn register_project_structs(
 				)
 
 				ft_node := mod.ast.extra[ex + 2 + fi * 3 + 1]
-				fd_node := mod.ast.extra[ex + 2 + fi * 3 + 2]
 				ft := if ft_node != AST_NONE {
 					resolve_type_node(cx, mod.ast, ft_node)
 				} else {
 					TY_INT
 				}
 				ftypes.append(ft)
-				fdefs.append(
-					check_default_val(
-						cx,
-						mod.is_stdlib,
-						mod.ast,
-						fd_node,
-						ft,
-						mod.ast.span(decl).clone(),
-					)
-				)
+				fdefs.append(HIR_NONE)
 				fi += 1
 			}
 
@@ -253,8 +250,27 @@ fn check_default_val(
 	move span Span,
 ) UInt32 {
 	if def_node == AST_NONE { return HIR_NONE }
+
 	if not mod_is_stdlib {
-		return coerce_expr(cx, check_expr(cx, ast, def_node), target_ty, span)
+		val := coerce_expr(
+			cx,
+			check_expr_expected(cx, ast, def_node, target_ty),
+			target_ty,
+			span.clone(),
+		)
+		vty := cx.hir.ty(val)
+		if (
+			not cx.has_error_ty(vty)
+			and not cx.has_error_ty(target_ty)
+			and vty != target_ty
+			and not cx.iface_types.contains(target_ty)
+		) {
+			cx.report(
+				ast.span(def_node).clone(),
+				f"expected {type_display(target_ty)}, found {type_display(vty)}",
+			)
+		}
+		return val
 	}
 
 	d0 := cx.hir.diags.length()
@@ -479,18 +495,7 @@ fn register_project_funcs(
 				pnames.append(pn)
 				ptypes.append(pt)
 				pvars.append(read_fn_param_var(mod.ast, ex, pcount, i))
-
-				raw_pd := read_fn_param_default(mod.ast, ex, pcount, i)
-				pdefs.append(
-					check_default_val(
-						cx,
-						mod.is_stdlib,
-						mod.ast,
-						raw_pd,
-						pt,
-						mod.ast.span(decl).clone(),
-					)
-				)
+				pdefs.append(HIR_NONE)
 			}
 
 			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
@@ -531,6 +536,218 @@ fn register_project_funcs(
 					param_defaults: pdefs,
 				)
 			)
+		}
+	}
+}
+
+fn load_module_scope(
+	var cx Checker,
+	graph ProjectGraph,
+	mi Int,
+	mod_fns,
+	mod_structs,
+	mod_enums List[Map[String, UInt32]],
+	mod_consts List[Map[String, Int]],
+	mod_const_types List[Map[String, UInt32]],
+	mod_const_exprs List[Map[String, ConstDeclRef]],
+) Void {
+	mod := graph.modules[mi]
+	cx.fn_index = cx.method_fns.clone()
+	for e in mod_fns[mi].entries() { cx.fn_index[e.key.clone()] = e.value }
+	cx.struct_index = mod_structs[mi].clone()
+	cx.enum_index = mod_enums[mi].clone()
+	cx.consts = mod_consts[mi].clone()
+	cx.const_types = mod_const_types[mi].clone()
+	cx.const_exprs = mod_const_exprs[mi].clone()
+
+	for imp in mod.ast.imports() {
+		dep := mod.spec_to_dep.get(imp.path)
+		if dep == null { continue }
+
+		di := dep.to_int()
+		fid := mod_fns[di].get(imp.orig)
+		if fid != null { cx.fn_index[imp.alias.clone()] = fid }
+
+		sid := mod_structs[di].get(imp.orig)
+		if sid != null { cx.struct_index[imp.alias.clone()] = sid }
+
+		eid := mod_enums[di].get(imp.orig)
+		if eid != null { cx.enum_index[imp.alias.clone()] = eid }
+
+		cv := mod_consts[di].get(imp.orig)
+
+		if cv != null {
+			cx.consts[imp.alias.clone()] = cv
+
+			ct := mod_const_types[di].get(imp.orig)
+			if ct != null { cx.const_types[imp.alias.clone()] = ct }
+		}
+
+		ce := mod_const_exprs[di].get(imp.orig)
+		if ce != null { cx.const_exprs[imp.alias.clone()] = ce.clone() }
+	}
+}
+
+fn check_all_defaults(
+	var cx Checker,
+	graph ProjectGraph,
+	mod_fns,
+	mod_structs,
+	mod_enums List[Map[String, UInt32]],
+	mod_consts List[Map[String, Int]],
+	mod_const_types List[Map[String, UInt32]],
+	mod_const_exprs List[Map[String, ConstDeclRef]],
+) Void {
+	for mid_u in graph.topo_order {
+		mi := mid_u.to_int()
+		mod := graph.modules[mi]
+		load_module_scope(
+			cx,
+			graph,
+			mi,
+			mod_fns,
+			mod_structs,
+			mod_enums,
+			mod_consts,
+			mod_const_types,
+			mod_const_exprs,
+		)
+		cx.type_subst = Map[String, UInt32]()
+
+		for decl in mod.ast.decls {
+			if mod.ast.tag(
+				decl
+			) != NK_TYPE_DECL { continue }
+			if not mod.ast.type_params(
+				decl
+			).is_empty() { continue }
+
+			sname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+			sid := mod_structs[mi].get(sname)
+			if sid == null { continue }
+
+			ex := mod.ast.rhs(decl).to_int()
+			fc := mod.ast.extra[ex + 1].to_int()
+			cx.locals.clear()
+			cx.local_names.clear()
+			cx.local_types.clear()
+			cx.local_mut.clear()
+			cx.narrowed.clear()
+			cx.scope_locals.clear()
+			cx.moved_locals.clear()
+
+			var fi = 0
+
+			while fi < fc {
+				fname := mod.ast.strings.get(mod.ast.extra[ex + 2 + fi * 3]).clone()
+				fd_node := mod.ast.extra[ex + 2 + fi * 3 + 2]
+				ft := cx.hir.structs[sid.to_int()].field_types[fi]
+
+				if fd_node != AST_NONE {
+					start_n := cx.hir.tags.length()
+					val := check_default_val(
+						cx,
+						mod.is_stdlib,
+						mod.ast,
+						fd_node,
+						ft,
+						mod.ast.span(decl).clone(),
+					)
+					var uses_local = false
+
+					for ni in start_n..cx.hir.tags.length() {
+						if cx.hir.tags[ni] == HK_LOCAL_GET {
+							uses_local = true
+							break
+						}
+					}
+
+					if not uses_local {
+						cx.hir.structs[sid.to_int()].field_defaults[fi] = val
+					}
+				}
+
+				_lid := cx.declare_local(fname, ft, false)
+				fi += 1
+			}
+		}
+	}
+
+	for fid in 0..cx.hir.funcs.length() {
+		decl := cx.fn_decl_nodes[fid]
+		if decl == AST_NONE { continue }
+
+		mi := cx.body_mod_ids[fid]
+		mod := graph.modules[mi]
+		if mod.ast.tag(
+			decl
+		) != NK_FN_DECL { continue }
+		if not mod.ast.type_params(decl).is_empty() { continue }
+
+		load_module_scope(
+			cx,
+			graph,
+			mi,
+			mod_fns,
+			mod_structs,
+			mod_enums,
+			mod_consts,
+			mod_const_types,
+			mod_const_exprs,
+		)
+		cx.type_subst = cx.fn_substs[fid].clone()
+		cx.locals.clear()
+		cx.local_names.clear()
+		cx.local_types.clear()
+		cx.local_mut.clear()
+		cx.narrowed.clear()
+		cx.scope_locals.clear()
+		cx.moved_locals.clear()
+
+		ex := mod.ast.rhs(decl).to_int()
+		pcount := mod.ast.extra[ex + 2].to_int()
+		recv_idx := ex + 3 + pcount * 2 + 1
+		has_recv := recv_idx < mod.ast.extra.length() and mod.ast.extra[recv_idx] != 0
+		var slot_offset = 0
+
+		if has_recv {
+			_sid := cx.declare_local("self", cx.hir.funcs[fid].param_types[0], false)
+			slot_offset = 1
+		}
+
+		for i in 0..pcount {
+			slot := slot_offset + i
+			if slot >= cx.hir.funcs[fid].param_types.length() { break }
+
+			pn := cx.hir.funcs[fid].param_names[slot].clone()
+			pt := cx.hir.funcs[fid].param_types[slot]
+			raw_pd := read_fn_param_default(mod.ast, ex, pcount, i)
+
+			if raw_pd != AST_NONE {
+				start_n := cx.hir.tags.length()
+				val := check_default_val(
+					cx,
+					mod.is_stdlib,
+					mod.ast,
+					raw_pd,
+					pt,
+					mod.ast.span(decl).clone(),
+				)
+				var uses_local = false
+
+				for ni in start_n..cx.hir.tags.length() {
+					if cx.hir.tags[ni] == HK_LOCAL_GET {
+						uses_local = true
+						break
+					}
+				}
+
+				if not uses_local {
+					cx.hir.funcs[fid].param_defaults[slot] = val
+				}
+			}
+
+			_pid := cx.declare_local(pn, pt, false)
 		}
 	}
 }
@@ -839,6 +1056,17 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 		}
 	}
 
+	check_all_defaults(
+		cx,
+		graph,
+		mod_fns,
+		mod_structs,
+		mod_enums,
+		mod_consts,
+		mod_const_types,
+		mod_const_exprs,
+	)
+
 	if include_tests and not test_fids.is_empty() {
 		cx.pending_funcs.append(run_files)
 		cx.pending_funcs.append(run_plain)
@@ -954,5 +1182,7 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 		synthesize_test_main(cx, test_fids, test_mods, run_files, run_plain)
 	}
 
+	order_diagnostics(cx.hir.diags)
+	attach_message_fixes(cx.hir.diags, graph)
 	return cx.hir
 }

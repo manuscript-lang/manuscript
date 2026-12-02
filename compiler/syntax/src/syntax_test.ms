@@ -439,3 +439,16 @@ test "interface methods keep their leading mode word" {
 	at := ast.interface_method_start(ast.extra[ex + 4]).to_int()
 	expect_equal(src.slice(at, at + 4), "hold")?
 }
+
+test "parses arrow function and arrow lambda with bare return" {
+	src := """
+		fn noop() Void => return
+		fn main() Void {
+			cb := fn() Void => return
+			cb()
+		}
+	"""
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+	expect_equal(ast.decls.length(), 2)?
+}

@@ -4,10 +4,13 @@ import (
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
 	PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
+	attach_message_fixes, single_suggestion from "./message_fixes.ms",
+	order_diagnostics from "./order.ms",
 	TY_INT, TY_STRING, type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
+	Diagnostic, Span from "@syntax/span.ms",
 )
 
 test "checks valid program and tracks purity in ModuleSummary" {
@@ -466,4 +469,176 @@ test "registers extern types, forward list consts, and emits resolution phase fo
 	expect_true(bad_hir.diags.length() >= 2)?
 	expect_equal(bad_hir.diags[0].phase, "resolution")?
 	expect_equal(bad_hir.diags[1].phase, "resolution")?
+}
+
+test "emits resolution phase and suppresses TY_ERROR cascades" {
+	src := """
+		fn f() Int {
+			x := missing_var.length() + 1
+			return x
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 1)?
+	expect_equal(hir.diags[0].phase, "resolution")?
+}
+
+test "orders and deduplicates diagnostics deterministically" {
+	var ds = [
+		Diagnostic("type", Span(1, 20, 25), "later"),
+		Diagnostic("resolution", Span(0, 10, 15), "first"),
+		Diagnostic("resolution", Span(0, 10, 15), "first"),
+		Diagnostic("type", Span(0, 5, 8), "earliest"),
+	]
+	order_diagnostics(ds)
+	expect_equal(ds.length(), 3)?
+	expect_equal(ds[0].message, "earliest")?
+	expect_equal(ds[1].message, "first")?
+	expect_equal(ds[2].message, "later")?
+}
+
+test "attaches message fixes for single did-you-mean suggestions except unknown case" {
+	expect_equal(single_suggestion("unknown binding foo; did you mean 'bar'?"), "bar")?
+	expect_equal(single_suggestion("unknown binding foo; did you mean 'a' or 'b'?"), "")?
+
+	src := "fn f() Int => foo\n"
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "main.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	var ds = [
+		Diagnostic(
+			"resolution",
+			Span(0, 14, 14),
+			"unknown binding foo; did you mean 'bar'?",
+		),
+		Diagnostic(
+			"resolution",
+			Span(0, 14, 14),
+			"unknown case foo; did you mean 'bar'?",
+		),
+	]
+	attach_message_fixes(ds, graph)
+	expect_true(ds[0].has_fix)?
+	expect_equal(ds[0].fix_replacement, "bar")?
+	expect_equal(ds[0].fix_span.start, 14)?
+	expect_equal(ds[0].fix_span.end, 17)?
+	expect_true(not ds[1].has_fix)?
+}
+
+test "rejects mismatched list elements, arrow-lambda bare return, undef lvalue, error-receiver args, and conflicting lambda returns" {
+	bad_list := """
+		fn f() Void {
+			xs List[Int?] := ["bad"]
+			_ = xs
+		}
+	"""
+	expect_true(check_ast(parse(0, bad_list)).diags.length() >= 1)?
+
+	bad_arrow := """
+		fn f() Void {
+			cb := fn() Int => return
+			_ = cb
+		}
+	"""
+	expect_true(check_ast(parse(0, bad_arrow)).diags.length() >= 1)?
+
+	bad_lval := """
+		fn f() Void {
+			undef.x = 1
+		}
+	"""
+	lval_hir := check_ast(parse(0, bad_lval))
+	expect_equal(lval_hir.diags.length(), 1)?
+	expect_equal(lval_hir.diags[0].phase, "resolution")?
+
+	bad_margs := """
+		fn f() Void {
+			_ = undef.foo(also_undef)
+		}
+	"""
+	margs_hir := check_ast(parse(0, bad_margs))
+	expect_equal(margs_hir.diags.length(), 2)?
+	expect_equal(margs_hir.diags[0].phase, "resolution")?
+	expect_equal(margs_hir.diags[1].phase, "resolution")?
+
+	bad_lam := """
+		fn f(flag Bool) Void {
+			cb := () => {
+				if flag { return "a" }
+				return 1
+			}
+			_ = cb
+		}
+	"""
+	expect_true(check_ast(parse(0, bad_lam)).diags.length() >= 1)?
+}
+
+test "rejects mismatched default parameter and field values in check_project_hir" {
+	src := """
+		type Config {
+			port Int = "bad"
+		}
+		fn greet(n Int = "bad") Int => n
+	"""
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "main.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.diags.length(), 2)?
+}
+
+test "rejects unknown field assignment and non-assignable const/fn/enum field targets" {
+	src := """
+		type Point {
+			x Int
+		}
+		enum Color {
+			Red
+		}
+		C Point := Point(1)
+		fn helper() Void {
+			return
+		}
+		fn f() Void {
+			var p = Point(1)
+			p.missing = 2
+			C.x = 2
+			helper.x = 1
+			Color.x = 1
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 4)?
+	expect_equal(hir.diags[0].phase, "resolution")?
+	expect_equal(hir.diags[1].phase, "type")?
+	expect_equal(hir.diags[2].phase, "type")?
+	expect_equal(hir.diags[3].phase, "type")?
 }
