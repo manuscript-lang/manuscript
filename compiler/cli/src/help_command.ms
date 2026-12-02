@@ -20,6 +20,14 @@ fn page_of(name String) HelpPage? {
 	return null
 }
 
+// The text of the page of `command`, empty for a command without one.
+export fn help_page_text(command String) String {
+	page := page_of(command)
+	if page == null { return "" }
+
+	return text_of(page)
+}
+
 fn text_of(page HelpPage) String {
 	return f"{page.lines.join("\n")}\n"
 }
@@ -149,6 +157,11 @@ export fn help_route(args List[String]) Int? {
 }
 
 fn help_command(args List[String]) Int {
+	if help_requested(args) {
+		void stdout().write(shown(page_of("help"))).get()
+		return 0
+	}
+
 	if args.is_empty() {
 		void stdout().write(top_text()).get()
 		return 0

@@ -271,6 +271,28 @@ fn topo_visit(
 	order.append(u.to_uint32() or 0)
 }
 
+// The packages the project of `target_path` attaches; none when it has no manifest or
+// its packages cannot be attached (loading reports that).
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn attached_packages(target_path String) List[Package] {
+	canon := canonicalize(target_path).get_or(normalize(target_path))
+	manifest := if canon.ends_with("ms.toml") {
+		canon.clone()
+	} else {
+		find_enclosing_manifest(dirname(canon)) or ""
+	}
+	if manifest.is_empty() { return [] }
+
+	project := read_manifest(manifest)
+	if project.is_error() { return [] }
+
+	attached := attach_packages(project.get())
+	if attached.is_error() { return [] }
+
+	return attached.get().packages.clone()
+}
+
 export fn load_project(target_path String) ProjectGraph! => load_project_opts(
 	target_path,
 	false,

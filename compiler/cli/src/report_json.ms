@@ -2,20 +2,10 @@
 // encodes with the standard-library encoder.
 import (
 	Data from "@std/core.ms",
-	JsonValue, StringifyOptions, parse, stringify from "@std/data/json.ms",
+	JsonValue, parse, stringify from "@std/data/json.ms",
+
+	JsonFix, JsonPos, JsonText from "@tooling/json_document.ms",
 )
-
-// A place in a source file.
-export type JsonPos {
-	file String
-	line, column, offset Int
-}
-
-// The edit a diagnostic offers.
-export type JsonFix {
-	position, end JsonPos
-	replacement String
-}
 
 // One diagnostic of a `check` or `lint` document.
 export type JsonDiag {
@@ -24,11 +14,6 @@ export type JsonDiag {
 	subcode String?
 	end JsonPos?
 	fix JsonFix?
-}
-
-// The text a command would have printed, for `--json` results that carry both.
-export type JsonText {
-	stdout, stderr String
 }
 
 // The document of `ms check --json` and `ms lint --json`.
@@ -141,7 +126,7 @@ export type TestSummary {
 
 // The document of `ms test --json`.
 export type TestDocument {
-	repeat, format Int
+	format Int
 	source_root String
 	tests List[TestEntry]
 	summary TestSummary
@@ -149,6 +134,9 @@ export type TestDocument {
 	exit_code Int
 	stdout String
 	diagnostics List[JsonDiag]
+	reason String?
+	listed Bool?
+	repeat Int?
 }
 
 // A parsed document to nest in another one; a document that does not parse is left out.
@@ -159,11 +147,6 @@ export fn nested(text String) JsonValue? {
 	if parsed.is_error() { return null }
 
 	return parsed.get()
-}
-
-// `value` as indented JSON, the layout every command document uses.
-export fn render[T Data](value T) String {
-	return stringify(value, StringifyOptions(indent: 2)).get()
 }
 
 // `value` as one line, for an object a line of text carries.
