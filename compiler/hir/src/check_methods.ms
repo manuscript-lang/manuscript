@@ -118,6 +118,7 @@ import (
 	TY_UINT64,
 	TY_UINT8,
 	TY_VOID,
+	enum_idx,
 	fn_ty_idx,
 	is_enum_ty,
 	is_float_type,
@@ -495,6 +496,20 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 
 		fin := cx.hir.add_node(HK_EXPR_STMT, TY_STRING, acc, 0, span.clone())
 		return cx.emit_block_expr(TY_STRING, [d_rec, fin], span)
+	}
+
+	if is_enum_ty(ety) {
+		en := cx.hir.enums[enum_idx(ety)].clone()
+		mkey := f"{en.name}__to_string"
+		mfid := cx.fn_index.get(mkey)
+
+		if mfid != null {
+			cx.pending_funcs.append(mfid)
+
+			cex := cx.hir.push_extra(1)
+			_a := cx.hir.push_extra(eh)
+			return cx.hir.add_node(HK_CALL, TY_STRING, mfid, cex, span)
+		}
 	}
 
 	return HIR_NONE

@@ -46,6 +46,11 @@ export type MethodDeclRef {
 	decl UInt32
 }
 
+export type ConstDeclRef {
+	mod_id Int
+	expr_node, ty_node UInt32
+}
+
 export type Checker {
 	hir HirModule
 	fn_index Map[String, UInt32]
@@ -62,6 +67,7 @@ export type Checker {
 	enum_index Map[String, UInt32] = Map[String, UInt32]()
 	pending_funcs List[UInt32] = []
 	const_types Map[String, UInt32] = Map[String, UInt32]()
+	const_exprs Map[String, ConstDeclRef] = Map[String, ConstDeclRef]()
 	iface_types Map[UInt32, Bool] = Map[UInt32, Bool]()
 	type_subst Map[String, UInt32] = Map[String, UInt32]()
 	mod_asts List[Ast] = []
