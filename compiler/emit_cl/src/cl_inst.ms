@@ -1,0 +1,1748 @@
+// ms: allow_effect ffi
+
+// Complete MIR instruction & terminator lowering (all 100 MOP_* opcodes) to
+// Cranelift IR with direct scalars and stack-slot-backed aggregates.
+import (
+	STATIC_STR_TAG,
+	TY_ERROR_VAL,
+	align_shift,
+	cl_scalar_ty,
+	declare_thunk_sig,
+	has_sret,
+	int_bits,
+	is_extern_direct,
+	is_float_ty,
+	is_scalar_ty,
+	is_unsigned_ty,
+	result_ok_type,
+	same_abi_ty,
+	type_layout from "./cl_abi.ms",
+	ClDataTable,
+	type_desc_data_id from "./cl_data.ms",
+	CL_BAND,
+	CL_BOR,
+	CL_BXOR,
+	CL_EQ,
+	CL_F32,
+	CL_F64,
+	CL_FADD,
+	CL_FCVT_FROM_SINT,
+	CL_FCVT_FROM_UINT,
+	CL_FCVT_TO_SINT_SAT,
+	CL_FCVT_TO_UINT_SAT,
+	CL_FDEMOTE,
+	CL_FDIV,
+	CL_FEQ,
+	CL_FGE,
+	CL_FGT,
+	CL_FLE,
+	CL_FLT,
+	CL_FMUL,
+	CL_FNE,
+	CL_FNEG,
+	CL_FPROMOTE,
+	CL_FSUB,
+	CL_I32,
+	CL_I64,
+	CL_I8,
+	CL_IADD,
+	CL_IMUL,
+	CL_IREDUCE,
+	CL_ISUB,
+	CL_NE,
+	CL_NOTRAP_ALIGNED,
+	CL_SADD_OVF,
+	CL_SDIV,
+	CL_SEXTEND,
+	CL_SGE,
+	CL_SGT,
+	CL_SLE,
+	CL_SLT,
+	CL_SMUL_OVF,
+	CL_SREM,
+	CL_SSUB_OVF,
+	CL_UADD_OVF,
+	CL_UDIV,
+	CL_UEXTEND,
+	CL_UGE,
+	CL_UGT,
+	CL_ULE,
+	CL_ULT,
+	CL_UMUL_OVF,
+	CL_UREM,
+	CL_USUB_OVF,
+	ms_cl_binary,
+	ms_cl_block_new,
+	ms_cl_block_param_add,
+	ms_cl_brif,
+	ms_cl_call,
+	ms_cl_call_indirect,
+	ms_cl_cast,
+	ms_cl_cold,
+	ms_cl_copy,
+	ms_cl_data_addr,
+	ms_cl_enter,
+	ms_cl_f32const,
+	ms_cl_f64const,
+	ms_cl_fcmp,
+	ms_cl_fill,
+	ms_cl_func_addr,
+	ms_cl_icmp,
+	ms_cl_iconst,
+	ms_cl_jump,
+	ms_cl_load_mem,
+	ms_cl_ovf,
+	ms_cl_ret,
+	ms_cl_stack_addr,
+	ms_cl_stack_slot,
+	ms_cl_store,
+	ms_cl_trap,
+	ms_cl_unary from "./cl_ffi.ms",
+	CL_NO_RET,
+	ClRt,
+	emit_trap_here,
+	rt_declare,
+	rt_fmod,
+	rt_fmodf,
+	rt_malloc from "./cl_rt.ms",
+	MIR_NONE,
+	MIR_TY_BOOL,
+	MIR_TY_BYTES,
+	MIR_TY_ENUM_BASE,
+	MIR_TY_FLOAT32,
+	MIR_TY_FLOAT64,
+	MIR_TY_INT,
+	MIR_TY_INT16,
+	MIR_TY_INT32,
+	MIR_TY_INT8,
+	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
+	MIR_TY_NULLABLE_BASE,
+	MIR_TY_RESULT_BASE,
+	MIR_TY_STRING,
+	MIR_TY_UINT16,
+	MIR_TY_UINT8,
+	MIR_TY_VOID,
+	MOP_ADD_CHK,
+	MOP_AND,
+	MOP_BCONST,
+	MOP_BRIF,
+	MOP_BYTES_DECODE_UTF8,
+	MOP_BYTES_INDEX_OF_BYTE,
+	MOP_BYTES_VIEW,
+	MOP_CALL,
+	MOP_CAST,
+	MOP_CMP_EQ,
+	MOP_CMP_GE,
+	MOP_CMP_GT,
+	MOP_CMP_LE,
+	MOP_CMP_LT,
+	MOP_CMP_NE,
+	MOP_DIV_CHK,
+	MOP_ENUM_FIELD,
+	MOP_ENUM_INIT,
+	MOP_ENUM_TAG,
+	MOP_FCONST,
+	MOP_FIELD_ADDR,
+	MOP_FIELD_GET,
+	MOP_FIELD_SET,
+	MOP_FLOAT_TO_STR,
+	MOP_ICONST,
+	MOP_IFACE_BOX,
+	MOP_IFACE_CALL,
+	MOP_INT_TO_STR,
+	MOP_INT_TO_U32,
+	MOP_IS_NOT_NULL,
+	MOP_JMP,
+	MOP_LIST_APPEND,
+	MOP_LIST_CLEAR,
+	MOP_LIST_CLONE,
+	MOP_LIST_ELEM_ADDR,
+	MOP_LIST_EXTEND,
+	MOP_LIST_GET,
+	MOP_LIST_JOIN,
+	MOP_LIST_LEN,
+	MOP_LIST_NEW,
+	MOP_LIST_POP,
+	MOP_LIST_REMOVE,
+	MOP_LIST_REPEAT,
+	MOP_LIST_SET,
+	MOP_LIST_SORT,
+	MOP_LOCAL_ADDR,
+	MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE,
+	MOP_MAP_CLEAR,
+	MOP_MAP_CLONE,
+	MOP_MAP_CONTAINS,
+	MOP_MAP_GET,
+	MOP_MAP_KEYS,
+	MOP_MAP_LEN,
+	MOP_MAP_NEW,
+	MOP_MAP_REMOVE,
+	MOP_MAP_SET,
+	MOP_MAP_VALUES,
+	MOP_MOD_CHK,
+	MOP_MUL_CHK,
+	MOP_NEG_CHK,
+	MOP_NOT,
+	MOP_NULL,
+	MOP_NULLABLE_UNWRAP,
+	MOP_NULLABLE_WRAP,
+	MOP_OR,
+	MOP_PRINT_INT,
+	MOP_PRINT_STR,
+	MOP_PROMISE_WAIT,
+	MOP_PTR_STORE,
+	MOP_RES_ERR,
+	MOP_RES_IS_OK,
+	MOP_RES_OK,
+	MOP_RES_UNWRAP_ERR,
+	MOP_RES_UNWRAP_OK,
+	MOP_RET,
+	MOP_SCONST,
+	MOP_STR_CLONE,
+	MOP_STR_CONCAT,
+	MOP_STR_CONTAINS,
+	MOP_STR_ENDS_WITH,
+	MOP_STR_EQ,
+	MOP_STR_INDEX_OF,
+	MOP_STR_IS_EMPTY,
+	MOP_STR_LAST_INDEX_OF,
+	MOP_STR_LEN,
+	MOP_STR_LINES,
+	MOP_STR_LOWER,
+	MOP_STR_PARSE_INT,
+	MOP_STR_REPEAT,
+	MOP_STR_REPLACE,
+	MOP_STR_SCALAR_AT,
+	MOP_STR_SCALAR_LEN,
+	MOP_STR_SLICE,
+	MOP_STR_SPLIT,
+	MOP_STR_STARTS_WITH,
+	MOP_STR_TRIM,
+	MOP_STR_VIEW_BYTES,
+	MOP_STRUCT_INIT,
+	MOP_SUB_CHK,
+	MirFunc,
+	MirModule from "@mir/mir.ms",
+)
+
+export type ClFnCx {
+	b UInt64
+	f_idx Int
+	sret_ptr UInt32
+	local_ptrs List[UInt32]
+	vals List[UInt32]
+	blks List[UInt32]
+	fn_ids List[UInt32]
+}
+
+export fn alloc_slot_addr(b UInt64, module MirModule, ty UInt32) UInt32 {
+	lay := type_layout(module, ty)
+	sz UInt32 := if lay.size == 0 { 1 } else { lay.size }
+	slot := ms_cl_stack_slot(b, sz, align_shift(lay.align))
+	return ms_cl_stack_addr(b, slot, 0)
+}
+
+export fn zero_val(b UInt64, module MirModule, ty UInt32) UInt32 {
+	if ty == MIR_TY_VOID { return 0 }
+	if ty == MIR_TY_FLOAT32 { return ms_cl_f32const(b, 0.0) }
+	if ty == MIR_TY_FLOAT64 { return ms_cl_f64const(b, 0.0) }
+	if is_scalar_ty(ty) { return ms_cl_iconst(b, cl_scalar_ty(ty), 0) }
+	addr := alloc_slot_addr(b, module, ty)
+	lay := type_layout(module, ty)
+	if lay.size > 0 { ms_cl_fill(b, addr, 0, lay.size) }
+	return addr
+}
+
+fn ptr_add_const(b UInt64, ptr UInt32, off UInt32) UInt32 {
+	if off == 0 { return ptr }
+	return ms_cl_binary(b, CL_IADD, ptr, ms_cl_iconst(b, CL_I64, off.to_int()))
+}
+
+export fn load_val(
+	b UInt64,
+	module MirModule,
+	ty UInt32,
+	ptr UInt32,
+	off UInt32,
+) UInt32 {
+	if ty == MIR_TY_VOID { return 0 }
+	src := ptr_add_const(b, ptr, off)
+	if is_scalar_ty(ty) {
+		return ms_cl_load_mem(b, cl_scalar_ty(ty), CL_NOTRAP_ALIGNED, src, 0)
+	}
+	dst := alloc_slot_addr(b, module, ty)
+	lay := type_layout(module, ty)
+	if lay.size > 0 { ms_cl_copy(b, dst, src, lay.size) }
+	return dst
+}
+
+export fn store_val(
+	b UInt64,
+	module MirModule,
+	ty UInt32,
+	val UInt32,
+	ptr UInt32,
+	off UInt32,
+) Void {
+	if ty == MIR_TY_VOID { return }
+	dst := ptr_add_const(b, ptr, off)
+	if is_scalar_ty(ty) {
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, val, dst, 0)
+		return
+	}
+	lay := type_layout(module, ty)
+	if lay.size > 0 { ms_cl_copy(b, dst, val, lay.size) }
+}
+
+fn spill_to_ptr(b UInt64, module MirModule, ty UInt32, val UInt32) UInt32 {
+	if not is_scalar_ty(ty) { return val }
+	addr := alloc_slot_addr(b, module, ty)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, val, addr, 0)
+	return addr
+}
+
+fn widen_to_i64(b UInt64, ty UInt32, val UInt32) UInt32 {
+	if int_bits(ty) == 64 { return val }
+	cop := if is_unsigned_ty(ty) or ty == MIR_TY_BOOL { CL_UEXTEND } else { CL_SEXTEND }
+	return ms_cl_cast(b, cop, CL_I64, val)
+}
+
+fn emit_bounds_trap(b UInt64, rt ClRt, cond UInt32) Void {
+	empty List[UInt32] := []
+	trap_blk := ms_cl_block_new(b)
+	ok_blk := ms_cl_block_new(b)
+	ms_cl_brif(b, cond, trap_blk, empty, ok_blk, empty)
+	ms_cl_cold(b, trap_blk)
+	ms_cl_enter(b, trap_blk)
+	emit_trap_here(b, rt)
+	ms_cl_enter(b, ok_blk)
+}
+
+fn emit_ovf_64(b UInt64, rt ClRt, op, x, y UInt32) UInt32 {
+	packed := ms_cl_ovf(b, op, x, y)
+	res := (packed % 4294967296).to_uint32() or 0
+	flag := (packed / 4294967296).to_uint32() or 0
+	emit_bounds_trap(b, rt, flag)
+	return res
+}
+
+fn narrow_min(ty UInt32) Int {
+	if ty == MIR_TY_INT8 { return -128 }
+	if ty == MIR_TY_INT16 { return -32768 }
+	if ty == MIR_TY_INT32 { return -2147483648 }
+	return 0
+}
+
+fn narrow_max(ty UInt32) Int {
+	if ty == MIR_TY_INT8 { return 127 }
+	if ty == MIR_TY_UINT8 { return 255 }
+	if ty == MIR_TY_INT16 { return 32767 }
+	if ty == MIR_TY_UINT16 { return 65535 }
+	if ty == MIR_TY_INT32 { return 2147483647 }
+	return 4294967295
+}
+
+fn emit_checked_arith(b UInt64, rt ClRt, op UInt8, ty, x, y UInt32) UInt32 {
+	if is_float_ty(ty) {
+		if op == MOP_ADD_CHK { return ms_cl_binary(b, CL_FADD, x, y) }
+		if op == MOP_SUB_CHK { return ms_cl_binary(b, CL_FSUB, x, y) }
+		return ms_cl_binary(b, CL_FMUL, x, y)
+	}
+	uns := is_unsigned_ty(ty)
+	if int_bits(ty) == 64 {
+		cop := if op == MOP_ADD_CHK {
+			if uns { CL_UADD_OVF } else { CL_SADD_OVF }
+		} else if op == MOP_SUB_CHK {
+			if uns { CL_USUB_OVF } else { CL_SSUB_OVF }
+		} else {
+			if uns { CL_UMUL_OVF } else { CL_SMUL_OVF }
+		}
+		return emit_ovf_64(b, rt, cop, x, y)
+	}
+	wx := widen_to_i64(b, ty, x)
+	wy := widen_to_i64(b, ty, y)
+	bop := if op == MOP_ADD_CHK {
+		CL_IADD
+	} else if op == MOP_SUB_CHK {
+		CL_ISUB
+	} else {
+		CL_IMUL
+	}
+	res64 := ms_cl_binary(b, bop, wx, wy)
+	lo_bad := ms_cl_icmp(b, CL_SLT, res64, ms_cl_iconst(b, CL_I64, narrow_min(ty)))
+	hi_bad := ms_cl_icmp(b, CL_SGT, res64, ms_cl_iconst(b, CL_I64, narrow_max(ty)))
+	bad := ms_cl_binary(b, CL_BOR, lo_bad, hi_bad)
+	emit_bounds_trap(b, rt, bad)
+	return ms_cl_cast(b, CL_IREDUCE, cl_scalar_ty(ty), res64)
+}
+
+fn emit_checked_div_mod(
+	b UInt64,
+	var rt ClRt,
+	op UInt8,
+	ty, x, y UInt32,
+) UInt32 {
+	if is_float_ty(ty) {
+		if op == MOP_DIV_CHK { return ms_cl_binary(b, CL_FDIV, x, y) }
+		fn_id := if ty == MIR_TY_FLOAT32 { rt_fmodf(rt) } else { rt_fmod(rt) }
+		rets := ms_cl_call(b, fn_id, [x, y], 1)
+		return rets[0]
+	}
+
+	cty := cl_scalar_ty(ty)
+	zero := ms_cl_iconst(b, cty, 0)
+	is_z := ms_cl_icmp(b, CL_EQ, y, zero)
+	emit_bounds_trap(b, rt, is_z)
+
+	if is_unsigned_ty(ty) {
+		cop := if op == MOP_DIV_CHK { CL_UDIV } else { CL_UREM }
+		return ms_cl_binary(b, cop, x, y)
+	}
+
+	neg1 := ms_cl_iconst(b, cty, -1)
+	is_m1 := ms_cl_icmp(b, CL_EQ, y, neg1)
+
+	if op == MOP_DIV_CHK {
+		min_v := if int_bits(ty) == 64 {
+			-9223372036854775807 - 1
+		} else {
+			narrow_min(ty)
+		}
+		is_min := ms_cl_icmp(b, CL_EQ, x, ms_cl_iconst(b, cty, min_v))
+		ovf := ms_cl_binary(b, CL_BAND, is_min, is_m1)
+		emit_bounds_trap(b, rt, ovf)
+		return ms_cl_binary(b, CL_SDIV, x, y)
+	}
+
+	// Signed modulo: if divisor == -1, result is 0 (avoids hardware SIGFPE on MIN % -1)
+	empty List[UInt32] := []
+	m1_blk := ms_cl_block_new(b)
+	rem_blk := ms_cl_block_new(b)
+	done_blk := ms_cl_block_new(b)
+	res_param := ms_cl_block_param_add(b, done_blk, cty)
+	ms_cl_brif(b, is_m1, m1_blk, empty, rem_blk, empty)
+
+	ms_cl_enter(b, m1_blk)
+	ms_cl_jump(b, done_blk, [ms_cl_iconst(b, cty, 0)])
+
+	ms_cl_enter(b, rem_blk)
+	rv := ms_cl_binary(b, CL_SREM, x, y)
+	ms_cl_jump(b, done_blk, [rv])
+
+	ms_cl_enter(b, done_blk)
+	return res_param
+}
+
+fn emit_cmp_op(
+	b UInt64,
+	var rt ClRt,
+	op UInt8,
+	op_ty, lhs, rhs UInt32,
+) UInt32 {
+	if op_ty >= MIR_TY_ENUM_BASE and op_ty < MIR_TY_LIST_BASE {
+		lt := ms_cl_load_mem(b, CL_I32, CL_NOTRAP_ALIGNED, lhs, 0)
+		rt_tag := ms_cl_load_mem(b, CL_I32, CL_NOTRAP_ALIGNED, rhs, 0)
+		cc := if op == MOP_CMP_EQ {
+			CL_EQ
+		} else if op == MOP_CMP_NE {
+			CL_NE
+		} else if op == MOP_CMP_LT {
+			CL_SLT
+		} else if op == MOP_CMP_LE {
+			CL_SLE
+		} else if op == MOP_CMP_GT {
+			CL_SGT
+		} else {
+			CL_SGE
+		}
+		return ms_cl_icmp(b, cc, lt, rt_tag)
+	}
+
+	if is_float_ty(op_ty) {
+		cc := if op == MOP_CMP_EQ {
+			CL_FEQ
+		} else if op == MOP_CMP_NE {
+			CL_FNE
+		} else if op == MOP_CMP_LT {
+			CL_FLT
+		} else if op == MOP_CMP_LE {
+			CL_FLE
+		} else if op == MOP_CMP_GT {
+			CL_FGT
+		} else {
+			CL_FGE
+		}
+		return ms_cl_fcmp(b, cc, lhs, rhs)
+	}
+
+	if op_ty == MIR_TY_STRING or op_ty == TY_ERROR_VAL {
+		cmp_fn := rt_declare(rt, "msrt_string_compare", [CL_I64, CL_I64], CL_I64)
+		rets := ms_cl_call(b, cmp_fn, [lhs, rhs], 1)
+		z := ms_cl_iconst(b, CL_I64, 0)
+		cc := if op == MOP_CMP_EQ {
+			CL_EQ
+		} else if op == MOP_CMP_NE {
+			CL_NE
+		} else if op == MOP_CMP_LT {
+			CL_SLT
+		} else if op == MOP_CMP_LE {
+			CL_SLE
+		} else if op == MOP_CMP_GT {
+			CL_SGT
+		} else {
+			CL_SGE
+		}
+		return ms_cl_icmp(b, cc, rets[0], z)
+	}
+
+	uns := is_unsigned_ty(op_ty)
+	cc := if op == MOP_CMP_EQ {
+		CL_EQ
+	} else if op == MOP_CMP_NE {
+		CL_NE
+	} else if op == MOP_CMP_LT {
+		if uns { CL_ULT } else { CL_SLT }
+	} else if op == MOP_CMP_LE {
+		if uns { CL_ULE } else { CL_SLE }
+	} else if op == MOP_CMP_GT {
+		if uns { CL_UGT } else { CL_SGT }
+	} else {
+		if uns { CL_UGE } else { CL_SGE }
+	}
+	return ms_cl_icmp(b, cc, lhs, rhs)
+}
+
+fn emit_str_bytes_op(
+	module MirModule,
+	f MirFunc,
+	var cx ClFnCx,
+	var rt ClRt,
+	i Int,
+	op UInt8,
+	ty, a, bv UInt32,
+) Bool {
+	b := cx.b
+	if op == MOP_STR_CONCAT {
+		fn_id := rt_declare(rt, "msrt_string_concat", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		cx.vals[i] = out
+		return true
+	}
+	if (
+		op == MOP_STR_EQ
+		or op == MOP_STR_CONTAINS
+		or op == MOP_STR_STARTS_WITH
+		or op == MOP_STR_ENDS_WITH
+	) {
+		name := if op == MOP_STR_EQ {
+			"msrt_string_eq"
+		} else if op == MOP_STR_CONTAINS {
+			"msrt_string_contains"
+		} else if op == MOP_STR_STARTS_WITH {
+			"msrt_string_starts_with"
+		} else {
+			"msrt_string_ends_with"
+		}
+		fn_id := rt_declare(rt, name, [CL_I64, CL_I64], CL_I8)
+		rets := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()]], 1)
+		cx.vals[i] = ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		return true
+	}
+	if op == MOP_STR_LEN or op == MOP_STR_SCALAR_LEN {
+		name := if op == MOP_STR_LEN {
+			"msrt_string_length"
+		} else {
+			"msrt_string_scalar_length"
+		}
+		fn_id := rt_declare(rt, name, [CL_I64], CL_I64)
+		rets := ms_cl_call(b, fn_id, [cx.vals[a.to_int()]], 1)
+		cx.vals[i] = rets[0]
+		return true
+	}
+	if op == MOP_STR_IS_EMPTY {
+		fn_id := rt_declare(rt, "msrt_string_is_empty", [CL_I64], CL_I8)
+		rets := ms_cl_call(b, fn_id, [cx.vals[a.to_int()]], 1)
+		cx.vals[i] = ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		return true
+	}
+	if op == MOP_STR_CLONE or op == MOP_STR_TRIM or op == MOP_STR_LOWER {
+		name := if op == MOP_STR_CLONE {
+			"msrt_string_clone"
+		} else if op == MOP_STR_TRIM {
+			"msrt_string_trim"
+		} else {
+			"msrt_string_lower"
+		}
+		fn_id := rt_declare(rt, name, [CL_I64, CL_I64], CL_NO_RET)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], out], 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_STR_SLICE {
+		ex := bv.to_int()
+		fn_id := rt_declare(
+			rt,
+			"msrt_string_slice",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[
+				cx.vals[a.to_int()],
+				cx.vals[f.extra[ex].to_int()],
+				cx.vals[f.extra[ex + 1].to_int()],
+				out,
+			],
+			0,
+		)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_INT_TO_STR {
+		fn_id := rt_declare(rt, "msrt_int_to_string", [CL_I64, CL_I64], CL_NO_RET)
+		w := widen_to_i64(b, f.tys[a.to_int()], cx.vals[a.to_int()])
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(b, fn_id, [w, out], 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_FLOAT_TO_STR {
+		fn_id := rt_declare(rt, "msrt_float_to_string", [CL_F64, CL_I64], CL_NO_RET)
+		fv := if f.tys[a.to_int()] == MIR_TY_FLOAT32 {
+			ms_cl_cast(b, CL_FPROMOTE, CL_F64, cx.vals[a.to_int()])
+		} else {
+			cx.vals[a.to_int()]
+		}
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(b, fn_id, [fv, out], 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_STR_VIEW_BYTES or op == MOP_STR_LINES {
+		name := if op == MOP_STR_VIEW_BYTES {
+			"msrt_string_view_bytes"
+		} else {
+			"msrt_string_lines"
+		}
+		fn_id := rt_declare(rt, name, [CL_I64, CL_I64], CL_NO_RET)
+		out := alloc_slot_addr(b, module, ty)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], out], 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_STR_SPLIT {
+		fn_id := rt_declare(rt, "msrt_string_split", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+		out := alloc_slot_addr(b, module, ty)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_STR_REPLACE {
+		ex := bv.to_int()
+		fn_id := rt_declare(
+			rt,
+			"msrt_string_replace",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[
+				cx.vals[a.to_int()],
+				cx.vals[f.extra[ex].to_int()],
+				cx.vals[f.extra[ex + 1].to_int()],
+				out,
+			],
+			0,
+		)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_STR_REPEAT {
+		fn_id := rt_declare(rt, "msrt_string_repeat", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_STR_SCALAR_AT {
+		ex := bv.to_int()
+		fn_id := rt_declare(
+			rt,
+			"msrt_string_scalar_at",
+			[CL_I64, CL_I64, CL_I8, CL_I64],
+			CL_I64,
+		)
+		rets := ms_cl_call(
+			b,
+			fn_id,
+			[
+				cx.vals[a.to_int()],
+				cx.vals[f.extra[ex].to_int()],
+				ms_cl_iconst(b, CL_I8, 1),
+				cx.vals[f.extra[ex + 1].to_int()],
+			],
+			1,
+		)
+		cx.vals[i] = rets[0]
+		return true
+	}
+	if op == MOP_BYTES_VIEW {
+		ex := bv.to_int()
+		fn_id := rt_declare(
+			rt,
+			"msrt_bytes_view",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		out := alloc_slot_addr(b, module, MIR_TY_BYTES)
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[
+				cx.vals[a.to_int()],
+				cx.vals[f.extra[ex].to_int()],
+				cx.vals[f.extra[ex + 1].to_int()],
+				out,
+			],
+			0,
+		)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_BYTES_DECODE_UTF8 {
+		fn_id := rt_declare(rt, "msrt_bytes_decode_utf8", [CL_I64, CL_I64], CL_I8)
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		str_out := ptr_add_const(b, out, lay.offsets[1])
+		rets := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], str_out], 1)
+		ok_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_STR_PARSE_INT {
+		fn_id := rt_declare(rt, "msrt_string_parse_int", [CL_I64, CL_I64], CL_I8)
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		val_out := ptr_add_const(b, out, lay.offsets[1])
+		rets := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], val_out], 1)
+		ok_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_STR_INDEX_OF or op == MOP_STR_LAST_INDEX_OF {
+		name := if op == MOP_STR_INDEX_OF {
+			"msrt_string_index_of"
+		} else {
+			"msrt_string_last_index_of"
+		}
+		fn_id := rt_declare(rt, name, [CL_I64, CL_I64, CL_I64], CL_I8)
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		val_out := ptr_add_const(b, out, lay.offsets[1])
+		rets := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], val_out], 1)
+		ok_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_BYTES_INDEX_OF_BYTE {
+		ex := bv.to_int()
+		fn_id := rt_declare(
+			rt,
+			"msrt_bytes_index_of_byte",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I8,
+		)
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		val_out := ptr_add_const(b, out, lay.offsets[1])
+		rets := ms_cl_call(
+			b,
+			fn_id,
+			[
+				cx.vals[a.to_int()],
+				cx.vals[f.extra[ex].to_int()],
+				cx.vals[f.extra[ex + 1].to_int()],
+				val_out,
+			],
+			1,
+		)
+		ok_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+		cx.vals[i] = out
+		return true
+	}
+	return false
+}
+
+fn list_elem_ty(module MirModule, list_ty UInt32) UInt32 {
+	if list_ty == MIR_TY_BYTES { return MIR_TY_UINT8 }
+	if list_ty >= MIR_TY_LIST_BASE and list_ty < MIR_TY_MAP_BASE {
+		idx := (list_ty - MIR_TY_LIST_BASE).to_int()
+		if idx < module.list_elems.length() { return module.list_elems[idx] }
+	}
+	return MIR_TY_INT
+}
+
+fn emit_list_elem_ptr(
+	b UInt64,
+	module MirModule,
+	rt ClRt,
+	list_ptr, idx_val, elem_ty UInt32,
+) UInt32 {
+	len_v := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 8)
+	oob := ms_cl_icmp(b, CL_UGE, idx_val, len_v)
+	emit_bounds_trap(b, rt, oob)
+	data_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 0)
+	elem_sz := type_layout(module, elem_ty).size
+	if elem_sz == 1 { return ms_cl_binary(b, CL_IADD, data_ptr, idx_val) }
+	off := ms_cl_binary(b, CL_IMUL, idx_val, ms_cl_iconst(b, CL_I64, elem_sz.to_int()))
+	return ms_cl_binary(b, CL_IADD, data_ptr, off)
+}
+
+fn emit_list_op(
+	module MirModule,
+	f MirFunc,
+	var cx ClFnCx,
+	dt ClDataTable,
+	var rt ClRt,
+	i Int,
+	op UInt8,
+	ty, a, bv UInt32,
+) Bool {
+	b := cx.b
+	if op == MOP_LIST_NEW {
+		cx.vals[i] = zero_val(b, module, ty)
+		return true
+	}
+	if op == MOP_LIST_LEN {
+		cx.vals[i] = ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 8)
+		return true
+	}
+	if op == MOP_LIST_APPEND {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		elem_sz := type_layout(module, elem_ty).size
+		grow_fn := rt_declare(
+			rt,
+			"ms_list_extend_grow",
+			[CL_I64, CL_I64, CL_I64],
+			CL_I64,
+		)
+		rets := ms_cl_call(
+			b,
+			grow_fn,
+			[
+				cx.vals[a.to_int()],
+				ms_cl_iconst(b, CL_I64, elem_sz.to_int()),
+				ms_cl_iconst(b, CL_I64, 1),
+			],
+			1,
+		)
+		store_val(b, module, elem_ty, cx.vals[bv.to_int()], rets[0], 0)
+		return true
+	}
+	if op == MOP_LIST_GET {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		ep := emit_list_elem_ptr(
+			b,
+			module,
+			rt,
+			cx.vals[a.to_int()],
+			cx.vals[bv.to_int()],
+			elem_ty,
+		)
+		cx.vals[i] = load_val(b, module, elem_ty, ep, 0)
+		return true
+	}
+	if op == MOP_LIST_ELEM_ADDR {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		cx.vals[i] = emit_list_elem_ptr(
+			b,
+			module,
+			rt,
+			cx.vals[a.to_int()],
+			cx.vals[bv.to_int()],
+			elem_ty,
+		)
+		return true
+	}
+	if op == MOP_LIST_SET {
+		ex := bv.to_int()
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		ep := emit_list_elem_ptr(
+			b,
+			module,
+			rt,
+			cx.vals[a.to_int()],
+			cx.vals[f.extra[ex].to_int()],
+			elem_ty,
+		)
+		store_val(b, module, elem_ty, cx.vals[f.extra[ex + 1].to_int()], ep, 0)
+		return true
+	}
+	if op == MOP_LIST_CLEAR {
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), cx.vals[a.to_int()], 8)
+		return true
+	}
+	if op == MOP_LIST_POP {
+		list_ptr := cx.vals[a.to_int()]
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		len_v := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 8)
+		is_z := ms_cl_icmp(b, CL_EQ, len_v, ms_cl_iconst(b, CL_I64, 0))
+		empty List[UInt32] := []
+		done_blk := ms_cl_block_new(b)
+		pop_blk := ms_cl_block_new(b)
+		ms_cl_brif(b, is_z, done_blk, empty, pop_blk, empty)
+
+		ms_cl_enter(b, pop_blk)
+		new_len := ms_cl_binary(b, CL_ISUB, len_v, ms_cl_iconst(b, CL_I64, 1))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, new_len, list_ptr, 8)
+		data_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 0)
+		elem_sz := type_layout(module, elem_ty).size
+		off := ms_cl_binary(b, CL_IMUL, new_len, ms_cl_iconst(b, CL_I64, elem_sz.to_int()))
+		ep := ms_cl_binary(b, CL_IADD, data_ptr, off)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
+		ev := load_val(b, module, elem_ty, ep, 0)
+		store_val(b, module, elem_ty, ev, out, lay.offsets[1])
+		ms_cl_jump(b, done_blk, empty)
+
+		ms_cl_enter(b, done_blk)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_LIST_JOIN {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+		fn_id := rt_declare(
+			rt,
+			"msrt_list_join_fast",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I8,
+		)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()], out], 1)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_LIST_CLONE {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+		fn_id := rt_declare(rt, "msrt_list_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+		out := alloc_slot_addr(b, module, ty)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, out], 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_LIST_EXTEND {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+		fn_id := rt_declare(rt, "msrt_list_extend", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()]], 0)
+		return true
+	}
+	if op == MOP_LIST_SORT {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		if elem_ty == MIR_TY_STRING {
+			fn_id := rt_declare(
+				rt,
+				"msrt_list_sort_in_place",
+				[CL_I64, CL_I64, CL_I64, CL_I64],
+				CL_NO_RET,
+			)
+			sd := ms_cl_data_addr(b, dt.desc_string)
+			cmp := ms_cl_func_addr(b, rt.cmp_str_id)
+			_r := ms_cl_call(
+				b,
+				fn_id,
+				[cx.vals[a.to_int()], sd, cmp, ms_cl_iconst(b, CL_I64, 0)],
+				0,
+			)
+		} else {
+			fn_id := rt_declare(rt, "msrt_list_sort_ints", [CL_I64, CL_I64], CL_NO_RET)
+			_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ms_cl_iconst(b, CL_I64, 0)], 0)
+		}
+		return true
+	}
+	if op == MOP_LIST_REMOVE {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+		fn_id := rt_declare(rt, "msrt_list_remove", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()]], 0)
+		return true
+	}
+	if op == MOP_LIST_REPEAT {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+		fn_id := rt_declare(
+			rt,
+			"msrt_list_repeat",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		out := alloc_slot_addr(b, module, ty)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()], out], 0)
+		cx.vals[i] = out
+		return true
+	}
+	return false
+}
+
+fn map_kv_types(module MirModule, map_ty UInt32) List[UInt32] {
+	if map_ty >= MIR_TY_MAP_BASE {
+		idx := (map_ty - MIR_TY_MAP_BASE).to_int()
+		if idx < module.map_keys.length() {
+			return [module.map_keys[idx], module.map_vals[idx]]
+		}
+	}
+	return [MIR_TY_INT, MIR_TY_INT]
+}
+
+fn emit_map_op(
+	module MirModule,
+	f MirFunc,
+	var cx ClFnCx,
+	dt ClDataTable,
+	var rt ClRt,
+	i Int,
+	op UInt8,
+	ty, a, bv UInt32,
+) Bool {
+	b := cx.b
+	if op == MOP_MAP_NEW {
+		cx.vals[i] = zero_val(b, module, ty)
+		return true
+	}
+	if op == MOP_MAP_LEN {
+		cx.vals[i] = ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 16)
+		return true
+	}
+	if (
+		op != MOP_MAP_SET
+		and op != MOP_MAP_GET
+		and op != MOP_MAP_CONTAINS
+		and op != MOP_MAP_CLEAR
+		and op != MOP_MAP_REMOVE
+		and op != MOP_MAP_CLONE
+		and op != MOP_MAP_KEYS
+		and op != MOP_MAP_VALUES
+	) {
+		return false
+	}
+
+	kv := map_kv_types(module, f.tys[a.to_int()])
+	key_ty := kv[0]
+	val_ty := kv[1]
+	kd := ms_cl_data_addr(b, type_desc_data_id(dt, key_ty))
+	vd := ms_cl_data_addr(b, type_desc_data_id(dt, val_ty))
+	mp := cx.vals[a.to_int()]
+
+	if op == MOP_MAP_SET {
+		ex := bv.to_int()
+		kp := spill_to_ptr(b, module, key_ty, cx.vals[f.extra[ex].to_int()])
+		vp := spill_to_ptr(b, module, val_ty, cx.vals[f.extra[ex + 1].to_int()])
+		fn_id := rt_declare(
+			rt,
+			"msrt_map_add",
+			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		_r := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp], 0)
+		return true
+	}
+	if op == MOP_MAP_GET {
+		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		vp := ptr_add_const(b, out, lay.offsets[1])
+		fn_id := rt_declare(
+			rt,
+			"msrt_map_get",
+			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I8,
+		)
+		rets := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp], 1)
+		ok_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+		cx.vals[i] = out
+		return true
+	}
+	if op == MOP_MAP_CONTAINS {
+		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
+		fn_id := rt_declare(
+			rt,
+			"msrt_map_contains",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I8,
+		)
+		rets := ms_cl_call(b, fn_id, [mp, kd, vd, kp], 1)
+		cx.vals[i] = ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		return true
+	}
+	if op == MOP_MAP_CLEAR {
+		fn_id := rt_declare(rt, "msrt_map_clear", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+		_r := ms_cl_call(b, fn_id, [mp, kd, vd], 0)
+		return true
+	}
+	if op == MOP_MAP_REMOVE {
+		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
+		fn_id := rt_declare(
+			rt,
+			"msrt_map_remove",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		_r := ms_cl_call(b, fn_id, [mp, kd, vd, kp], 0)
+		return true
+	}
+	name := if op == MOP_MAP_CLONE {
+		"msrt_map_copy"
+	} else if op == MOP_MAP_KEYS {
+		"msrt_map_keys"
+	} else {
+		"msrt_map_values"
+	}
+	fn_id := rt_declare(rt, name, [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET)
+	out := alloc_slot_addr(b, module, ty)
+	_r := ms_cl_call(b, fn_id, [mp, kd, vd, out], 0)
+	cx.vals[i] = out
+	return true
+}
+
+fn emit_extern_call(
+	module MirModule,
+	f MirFunc,
+	var cx ClFnCx,
+	i Int,
+	ty, a, bv UInt32,
+) Void {
+	b := cx.b
+	callee := module.funcs[a.to_int()]
+	callee_id := cx.fn_ids[a.to_int()]
+	ex := bv.to_int()
+	argc := f.extra[ex].to_int()
+	var cargs = List[UInt32]()
+
+	for ai in 0..argc {
+		arg_id := f.extra[ex + 1 + ai]
+		is_var := ai < callee.param_is_var.length() and callee.param_is_var[ai]
+		pty := if ai < callee.local_types.length() {
+			callee.local_types[ai]
+		} else {
+			f.tys[arg_id.to_int()]
+		}
+		av := cx.vals[arg_id.to_int()]
+
+		if is_var {
+			cargs.append(av)
+		} else if is_extern_direct(pty) {
+			cargs.append(av)
+		} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
+			inner_id := pty - MIR_TY_NULLABLE_BASE
+			lay := type_layout(module, pty)
+			has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, av, 0)
+			cargs.append(has)
+			if is_extern_direct(inner_id) {
+				iv := load_val(b, module, inner_id, av, lay.offsets[1])
+				cargs.append(iv)
+			} else {
+				cargs.append(ptr_add_const(b, av, lay.offsets[1]))
+			}
+		} else {
+			cargs.append(av)
+		}
+	}
+
+	if ty == MIR_TY_VOID {
+		_r := ms_cl_call(b, callee_id, cargs, 0)
+		return
+	}
+	if is_extern_direct(ty) {
+		rets := ms_cl_call(b, callee_id, cargs, 1)
+		if ty == MIR_TY_BOOL {
+			cx.vals[i] = ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		} else {
+			cx.vals[i] = rets[0]
+		}
+		return
+	}
+	if ty >= MIR_TY_RESULT_BASE {
+		ok_id := ty - MIR_TY_RESULT_BASE
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		if ok_id != MIR_TY_VOID {
+			cargs.append(ptr_add_const(b, out, lay.offsets[1]))
+		}
+		cargs.append(ptr_add_const(b, out, lay.offsets[2]))
+		rets := ms_cl_call(b, callee_id, cargs, 1)
+		// C extern T! returns 0 == Ok
+		ok_b := ms_cl_icmp(b, CL_EQ, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+		cx.vals[i] = out
+		return
+	}
+	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		cargs.append(ptr_add_const(b, out, lay.offsets[1]))
+		rets := ms_cl_call(b, callee_id, cargs, 1)
+		has_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, has_b, out, 0)
+		cx.vals[i] = out
+		return
+	}
+	out := zero_val(b, module, ty)
+	cargs.append(out)
+	_r := ms_cl_call(b, callee_id, cargs, 0)
+	cx.vals[i] = out
+}
+
+fn emit_internal_call(
+	module MirModule,
+	f MirFunc,
+	var cx ClFnCx,
+	i Int,
+	ty, a, bv UInt32,
+) Void {
+	b := cx.b
+	callee := module.funcs[a.to_int()]
+	callee_id := cx.fn_ids[a.to_int()]
+	ex := bv.to_int()
+	argc := f.extra[ex].to_int()
+	var cargs = List[UInt32]()
+	var sret UInt32 = 0
+
+	if has_sret(callee.ret_type) {
+		sret = alloc_slot_addr(b, module, callee.ret_type)
+		cargs.append(sret)
+	}
+	for ai in 0..argc {
+		arg_id := f.extra[ex + 1 + ai]
+		cargs.append(cx.vals[arg_id.to_int()])
+	}
+
+	if has_sret(callee.ret_type) {
+		_r := ms_cl_call(b, callee_id, cargs, 0)
+		cx.vals[i] = sret
+	} else if callee.ret_type == MIR_TY_VOID {
+		_r := ms_cl_call(b, callee_id, cargs, 0)
+	} else {
+		rets := ms_cl_call(b, callee_id, cargs, 1)
+		cx.vals[i] = rets[0]
+	}
+}
+
+export fn emit_inst(
+	module MirModule,
+	f MirFunc,
+	var cx ClFnCx,
+	dt ClDataTable,
+	var rt ClRt,
+	id UInt32,
+) Void {
+	b := cx.b
+	i := id.to_int()
+	op := f.ops[i]
+	ty := f.tys[i]
+	a := f.a[i]
+	bv := f.b[i]
+
+	if op == MOP_ICONST {
+		if not is_scalar_ty(ty) or is_float_ty(ty) {
+			cx.vals[i] = zero_val(b, module, ty)
+		} else {
+			cx.vals[i] = ms_cl_iconst(b, cl_scalar_ty(ty), f.ints[a.to_int()])
+		}
+		return
+	}
+	if op == MOP_BCONST {
+		cx.vals[i] = ms_cl_iconst(b, CL_I8, a.to_int())
+		return
+	}
+	if op == MOP_FCONST {
+		fv := f.strings[a.to_int()].replace("_", "").parse_float() or 0.0
+		v64 := ms_cl_f64const(b, fv)
+		cx.vals[i] = if ty == MIR_TY_FLOAT32 {
+			ms_cl_cast(b, CL_FDEMOTE, CL_F32, v64)
+		} else {
+			v64
+		}
+		return
+	}
+	if op == MOP_SCONST {
+		s := f.strings[a.to_int()]
+		did := dt.str_data.get(f"{cx.f_idx}_{a}") or 0
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		ptr := ms_cl_data_addr(b, did)
+		tag := ms_cl_iconst(b, CL_I64, STATIC_STR_TAG + s.view_bytes().length())
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ptr, out, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, tag, out, 8)
+		cx.vals[i] = out
+		return
+	}
+	if op == MOP_LOCAL_LOAD {
+		lty := f.local_types[a.to_int()]
+		if lty == MIR_TY_VOID { return }
+		cx.vals[i] = load_val(b, module, lty, cx.local_ptrs[a.to_int()], 0)
+		return
+	}
+	if op == MOP_LOCAL_STORE {
+		lty := f.local_types[a.to_int()]
+		if lty == MIR_TY_VOID or bv == MIR_NONE { return }
+		store_val(b, module, lty, cx.vals[bv.to_int()], cx.local_ptrs[a.to_int()], 0)
+		return
+	}
+	if op == MOP_LOCAL_ADDR {
+		cx.vals[i] = cx.local_ptrs[a.to_int()]
+		return
+	}
+	if op == MOP_FIELD_ADDR {
+		lay := type_layout(module, f.tys[a.to_int()])
+		off := lay.offsets[bv.to_int()]
+		cx.vals[i] = ptr_add_const(b, cx.vals[a.to_int()], off)
+		return
+	}
+	if op == MOP_PTR_STORE {
+		vty := f.tys[bv.to_int()]
+		if vty == MIR_TY_VOID or bv == MIR_NONE { return }
+		store_val(b, module, vty, cx.vals[bv.to_int()], cx.vals[a.to_int()], 0)
+		return
+	}
+	if op == MOP_NEG_CHK {
+		if is_float_ty(ty) {
+			cx.vals[i] = ms_cl_unary(b, CL_FNEG, cx.vals[a.to_int()])
+		} else {
+			z := ms_cl_iconst(b, cl_scalar_ty(ty), 0)
+			cx.vals[i] = emit_checked_arith(b, rt, MOP_SUB_CHK, ty, z, cx.vals[a.to_int()])
+		}
+		return
+	}
+	if op == MOP_NOT {
+		cx.vals[i] = ms_cl_binary(
+			b,
+			CL_BXOR,
+			cx.vals[a.to_int()],
+			ms_cl_iconst(b, CL_I8, 1),
+		)
+		return
+	}
+	if op == MOP_ADD_CHK or op == MOP_SUB_CHK or op == MOP_MUL_CHK {
+		cx.vals[i] = emit_checked_arith(
+			b,
+			rt,
+			op,
+			ty,
+			cx.vals[a.to_int()],
+			cx.vals[bv.to_int()],
+		)
+		return
+	}
+	if op == MOP_DIV_CHK or op == MOP_MOD_CHK {
+		cx.vals[i] = emit_checked_div_mod(
+			b,
+			rt,
+			op,
+			ty,
+			cx.vals[a.to_int()],
+			cx.vals[bv.to_int()],
+		)
+		return
+	}
+	if op == MOP_AND {
+		cx.vals[i] = ms_cl_binary(b, CL_BAND, cx.vals[a.to_int()], cx.vals[bv.to_int()])
+		return
+	}
+	if op == MOP_OR {
+		cx.vals[i] = ms_cl_binary(b, CL_BOR, cx.vals[a.to_int()], cx.vals[bv.to_int()])
+		return
+	}
+	if op >= MOP_CMP_EQ and op <= MOP_CMP_GE {
+		cx.vals[i] = emit_cmp_op(
+			b,
+			rt,
+			op,
+			f.tys[a.to_int()],
+			cx.vals[a.to_int()],
+			cx.vals[bv.to_int()],
+		)
+		return
+	}
+	if op == MOP_CAST {
+		src_ty := f.tys[a.to_int()]
+		val := cx.vals[a.to_int()]
+		src_f := is_float_ty(src_ty)
+		dst_f := is_float_ty(ty)
+		if src_f and dst_f {
+			if src_ty == ty {
+				cx.vals[i] = val
+			} else if ty == MIR_TY_FLOAT64 {
+				cx.vals[i] = ms_cl_cast(b, CL_FPROMOTE, CL_F64, val)
+			} else {
+				cx.vals[i] = ms_cl_cast(b, CL_FDEMOTE, CL_F32, val)
+			}
+			return
+		}
+		if not src_f and dst_f {
+			is_u := is_unsigned_ty(src_ty) or src_ty == MIR_TY_BOOL
+			wide := if int_bits(src_ty) < 32 {
+				ms_cl_cast(b, if is_u { CL_UEXTEND } else { CL_SEXTEND }, CL_I32, val)
+			} else {
+				val
+			}
+			fop := if is_u { CL_FCVT_FROM_UINT } else { CL_FCVT_FROM_SINT }
+			cx.vals[i] = ms_cl_cast(b, fop, cl_scalar_ty(ty), wide)
+			return
+		}
+		if src_f and not dst_f {
+			is_u := is_unsigned_ty(ty) or ty == MIR_TY_BOOL
+			fop := if is_u { CL_FCVT_TO_UINT_SAT } else { CL_FCVT_TO_SINT_SAT }
+			if int_bits(ty) < 32 {
+				tmp := ms_cl_cast(b, fop, CL_I32, val)
+				cx.vals[i] = ms_cl_cast(b, CL_IREDUCE, cl_scalar_ty(ty), tmp)
+			} else {
+				cx.vals[i] = ms_cl_cast(b, fop, cl_scalar_ty(ty), val)
+			}
+			return
+		}
+		src_bits := int_bits(src_ty)
+		dst_bits := int_bits(ty)
+		if src_bits == dst_bits {
+			cx.vals[i] = val
+		} else if src_bits < dst_bits {
+			cop := if is_unsigned_ty(src_ty) or src_ty == MIR_TY_BOOL {
+				CL_UEXTEND
+			} else {
+				CL_SEXTEND
+			}
+			cx.vals[i] = ms_cl_cast(b, cop, cl_scalar_ty(ty), val)
+		} else {
+			cx.vals[i] = ms_cl_cast(b, CL_IREDUCE, cl_scalar_ty(ty), val)
+		}
+		return
+	}
+	if op == MOP_INT_TO_U32 {
+		v := cx.vals[a.to_int()]
+		ok_b := ms_cl_icmp(b, CL_ULE, v, ms_cl_iconst(b, CL_I64, 4294967295))
+		tr := ms_cl_cast(b, CL_IREDUCE, CL_I32, v)
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, tr, ptr_add_const(b, out, lay.offsets[1]), 0)
+		cx.vals[i] = out
+		return
+	}
+	if op == MOP_CALL {
+		if module.funcs[a.to_int()].is_extern {
+			emit_extern_call(module, f, cx, i, ty, a, bv)
+		} else {
+			emit_internal_call(module, f, cx, i, ty, a, bv)
+		}
+		return
+	}
+	if op == MOP_PRINT_STR {
+		fn_id := rt_declare(
+			rt,
+			"msrt_io_write_stdout_end",
+			[CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		nl := ms_cl_data_addr(b, dt.nl_str_id)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], nl], 0)
+		return
+	}
+	if op == MOP_PRINT_INT {
+		itos := rt_declare(rt, "msrt_int_to_string", [CL_I64, CL_I64], CL_NO_RET)
+		wfn := rt_declare(
+			rt,
+			"msrt_io_write_stdout_end",
+			[CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		w := widen_to_i64(b, f.tys[a.to_int()], cx.vals[a.to_int()])
+		tmp := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r1 := ms_cl_call(b, itos, [w, tmp], 0)
+		nl := ms_cl_data_addr(b, dt.nl_str_id)
+		_r2 := ms_cl_call(b, wfn, [tmp, nl], 0)
+		return
+	}
+	if op == MOP_STRUCT_INIT {
+		st := module.structs[a.to_int()]
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		ex := bv.to_int()
+		fc := f.extra[ex].to_int()
+		for fi in 0..fc {
+			vid := f.extra[ex + 1 + fi]
+			store_val(
+				b,
+				module,
+				st.field_types[fi],
+				cx.vals[vid.to_int()],
+				out,
+				lay.offsets[fi],
+			)
+		}
+		cx.vals[i] = out
+		return
+	}
+	if op == MOP_FIELD_GET {
+		lay := type_layout(module, f.tys[a.to_int()])
+		cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], lay.offsets[bv.to_int()])
+		return
+	}
+	if op == MOP_FIELD_SET {
+		ex := bv.to_int()
+		fidx := f.extra[ex].to_int()
+		vid := f.extra[ex + 1]
+		lay := type_layout(module, f.local_types[a.to_int()])
+		store_val(
+			b,
+			module,
+			f.tys[vid.to_int()],
+			cx.vals[vid.to_int()],
+			cx.local_ptrs[a.to_int()],
+			lay.offsets[fidx],
+		)
+		return
+	}
+	if op == MOP_NULL {
+		cx.vals[i] = zero_val(b, module, ty)
+		return
+	}
+	if op == MOP_NULLABLE_WRAP {
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
+		inner_ty := ty - MIR_TY_NULLABLE_BASE
+		store_val(b, module, inner_ty, cx.vals[a.to_int()], out, lay.offsets[1])
+		cx.vals[i] = out
+		return
+	}
+	if op == MOP_IS_NOT_NULL {
+		cx.vals[i] = ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 0)
+		return
+	}
+	if op == MOP_NULLABLE_UNWRAP {
+		lay := type_layout(module, f.tys[a.to_int()])
+		cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], lay.offsets[1])
+		return
+	}
+	if op == MOP_ENUM_INIT {
+		en := module.enums[a.to_int()]
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		ex := bv.to_int()
+		tag_idx := f.extra[ex].to_int()
+		argc := f.extra[ex + 1].to_int()
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I32, tag_idx), out, 0)
+		base_off := en.case_flat_offsets[tag_idx].to_int()
+		for fi in 0..argc {
+			vid := f.extra[ex + 2 + fi]
+			flat_i := base_off + fi
+			store_val(
+				b,
+				module,
+				en.flat_field_types[flat_i],
+				cx.vals[vid.to_int()],
+				out,
+				lay.offsets[flat_i + 1],
+			)
+		}
+		cx.vals[i] = out
+		return
+	}
+	if op == MOP_ENUM_TAG {
+		cx.vals[i] = ms_cl_load_mem(b, CL_I32, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 0)
+		return
+	}
+	if op == MOP_ENUM_FIELD {
+		lay := type_layout(module, f.tys[a.to_int()])
+		cx.vals[i] = load_val(
+			b,
+			module,
+			ty,
+			cx.vals[a.to_int()],
+			lay.offsets[bv.to_int() + 1],
+		)
+		return
+	}
+	if op == MOP_RES_OK {
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
+		ok_id := result_ok_type(module, ty)
+		if a != MIR_NONE and ok_id != MIR_TY_VOID {
+			store_val(b, module, ok_id, cx.vals[a.to_int()], out, lay.offsets[1])
+		}
+		cx.vals[i] = out
+		return
+	}
+	if op == MOP_RES_ERR {
+		if ty < MIR_TY_RESULT_BASE {
+			if a != MIR_NONE and same_abi_ty(module, f.tys[a.to_int()], ty) {
+				cx.vals[i] = cx.vals[a.to_int()]
+			} else {
+				cx.vals[i] = zero_val(b, module, ty)
+			}
+			return
+		}
+		lay := type_layout(module, ty)
+		out := zero_val(b, module, ty)
+		store_val(b, module, MIR_TY_STRING, cx.vals[a.to_int()], out, lay.offsets[2])
+		cx.vals[i] = out
+		return
+	}
+	if op == MOP_RES_IS_OK {
+		cx.vals[i] = ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 0)
+		return
+	}
+	if op == MOP_RES_UNWRAP_OK {
+		lay := type_layout(module, f.tys[a.to_int()])
+		cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], lay.offsets[1])
+		return
+	}
+	if op == MOP_RES_UNWRAP_ERR {
+		lay := type_layout(module, f.tys[a.to_int()])
+		cx.vals[i] = load_val(b, module, MIR_TY_STRING, cx.vals[a.to_int()], lay.offsets[2])
+		return
+	}
+	if op == MOP_PROMISE_WAIT {
+		cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], 0)
+		return
+	}
+	if op == MOP_IFACE_BOX {
+		cty := f.tys[a.to_int()]
+		lay := type_layout(module, cty)
+		alloc_sz UInt32 := if lay.size == 0 { 1 } else { lay.size }
+		mfn := rt_malloc(rt)
+		rets := ms_cl_call(b, mfn, [ms_cl_iconst(b, CL_I64, alloc_sz.to_int())], 1)
+		p := rets[0]
+		store_val(b, module, cty, cx.vals[a.to_int()], p, 0)
+		fp := alloc_slot_addr(b, module, ty)
+		vid := dt.vtable_map.get(f"{cty}_{bv}") or 0
+		vt := ms_cl_data_addr(b, vid)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, p, fp, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, vt, fp, 8)
+		cx.vals[i] = fp
+		return
+	}
+	if op == MOP_IFACE_CALL {
+		ex := bv.to_int()
+		midx := f.extra[ex].to_int()
+		fid := f.extra[ex + 1]
+		argc := f.extra[ex + 2].to_int()
+		mf := module.funcs[fid.to_int()]
+		iface_ptr := cx.vals[a.to_int()]
+		data_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, iface_ptr, 0)
+		vt_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, iface_ptr, 8)
+		fn_ptr := ms_cl_load_mem(
+			b,
+			CL_I64,
+			CL_NOTRAP_ALIGNED,
+			ptr_add_const(b, vt_ptr, (midx * 8).to_uint32() or 0),
+			0,
+		)
+		tsig := declare_thunk_sig(rt.c, module, mf)
+		var cargs = List[UInt32]()
+		var sret UInt32 = 0
+		if has_sret(mf.ret_type) {
+			sret = alloc_slot_addr(b, module, mf.ret_type)
+			cargs.append(sret)
+		}
+		cargs.append(data_ptr)
+		for ai in 0..argc {
+			av := f.extra[ex + 3 + ai]
+			pty := mf.local_types[1 + ai]
+			if same_abi_ty(module, pty, f.tys[av.to_int()]) {
+				cargs.append(cx.vals[av.to_int()])
+			} else {
+				cargs.append(zero_val(b, module, pty))
+			}
+		}
+		if has_sret(mf.ret_type) {
+			_r := ms_cl_call_indirect(b, tsig, fn_ptr, cargs, 0)
+			cx.vals[i] = sret
+		} else if mf.ret_type == MIR_TY_VOID {
+			_r := ms_cl_call_indirect(b, tsig, fn_ptr, cargs, 0)
+		} else {
+			rets := ms_cl_call_indirect(b, tsig, fn_ptr, cargs, 1)
+			cx.vals[i] = rets[0]
+		}
+		return
+	}
+
+	if emit_str_bytes_op(module, f, cx, rt, i, op, ty, a, bv) { return }
+	if emit_list_op(module, f, cx, dt, rt, i, op, ty, a, bv) { return }
+	if emit_map_op(module, f, cx, dt, rt, i, op, ty, a, bv) { return }
+}
+
+export fn emit_term(
+	module MirModule,
+	f MirFunc,
+	cx ClFnCx,
+	term_id UInt32,
+) Void {
+	b := cx.b
+	empty List[UInt32] := []
+	if term_id == MIR_NONE {
+		ms_cl_trap(b, 1)
+		return
+	}
+	t := term_id.to_int()
+	top := f.ops[t]
+
+	if top == MOP_JMP {
+		ms_cl_jump(b, cx.blks[f.a[t].to_int()], empty)
+		return
+	}
+	if top == MOP_BRIF {
+		ex := f.b[t].to_int()
+		ms_cl_brif(
+			b,
+			cx.vals[f.a[t].to_int()],
+			cx.blks[f.extra[ex].to_int()],
+			empty,
+			cx.blks[f.extra[ex + 1].to_int()],
+			empty,
+		)
+		return
+	}
+	if top == MOP_RET {
+		if f.ret_type == MIR_TY_VOID {
+			ms_cl_ret(b, empty)
+			return
+		}
+		rv_id := f.a[t]
+		valid := rv_id != MIR_NONE and same_abi_ty(module, f.tys[rv_id.to_int()], f.ret_type)
+		if has_sret(f.ret_type) {
+			if valid {
+				store_val(b, module, f.ret_type, cx.vals[rv_id.to_int()], cx.sret_ptr, 0)
+			} else {
+				lay := type_layout(module, f.ret_type)
+				if lay.size > 0 { ms_cl_fill(b, cx.sret_ptr, 0, lay.size) }
+			}
+			ms_cl_ret(b, empty)
+			return
+		}
+		if valid {
+			ms_cl_ret(b, [cx.vals[rv_id.to_int()]])
+		} else {
+			ms_cl_ret(b, [zero_val(b, module, f.ret_type)])
+		}
+		return
+	}
+	ms_cl_trap(b, 1)
+}

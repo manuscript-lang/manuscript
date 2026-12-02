@@ -1,0 +1,437 @@
+// ms: allow_effect ffi
+// ms: allow_effect std.env.read
+
+// Unit and object-emission tests for the Cranelift Debug backend.
+import (
+	Bytes from "@std/bytes.ms",
+	environment from "@std/os/env.ms",
+	expect_equal, expect_true from "@std/test/test.ms",
+	TY_ERROR_VAL,
+	align_shift,
+	align_up,
+	has_sret,
+	is_extern_direct,
+	is_scalar_ty,
+	type_layout from "./cl_abi.ms",
+	emit_static_data,
+	type_desc_data_id from "./cl_data.ms",
+	CL_F64,
+	CL_FEQ,
+	CL_FUGE,
+	CL_I16,
+	CL_I32,
+	CL_I64,
+	CL_I8,
+	CL_RELOC_DATA,
+	CL_RELOC_FUNC,
+	CL_UADD_OVF,
+	CL_UMUL_OVF,
+	ms_cl_free,
+	ms_cl_load,
+	ms_cl_new from "./cl_ffi.ms",
+	build_line_table from "./cl_rt.ms",
+	emit_cranelift_object,
+	emit_cranelift_object_with_debug from "./emit_cl.ms",
+	MIR_TY_BOOL,
+	MIR_TY_BYTES,
+	MIR_TY_ENUM_BASE,
+	MIR_TY_FLOAT32,
+	MIR_TY_FLOAT64,
+	MIR_TY_INT,
+	MIR_TY_INT16,
+	MIR_TY_INT32,
+	MIR_TY_INT8,
+	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
+	MIR_TY_NULLABLE_BASE,
+	MIR_TY_PROMISE_BASE,
+	MIR_TY_RESULT_BASE,
+	MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE,
+	MIR_TY_UINT64,
+	MIR_TY_UINT8,
+	MIR_TY_VOID,
+	MOP_ADD_CHK,
+	MOP_CAST,
+	MOP_FCONST,
+	MOP_ICONST,
+	MOP_IFACE_BOX,
+	MOP_IFACE_CALL,
+	MOP_LIST_LEN,
+	MOP_LIST_NEW,
+	MOP_LOCAL_ADDR,
+	MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE,
+	MOP_MAP_LEN,
+	MOP_MAP_NEW,
+	MOP_NULLABLE_UNWRAP,
+	MOP_NULLABLE_WRAP,
+	MOP_PTR_STORE,
+	MOP_RES_IS_OK,
+	MOP_RES_OK,
+	MOP_RET,
+	MOP_SCONST,
+	MOP_STRUCT_INIT,
+	MirEnum,
+	MirModule,
+	MirStruct,
+	mir_func_new from "@mir/mir.ms",
+)
+
+test "cl_ffi constants match cranelift.h" {
+	expect_equal(CL_I8, 0)?
+	expect_equal(CL_I16, 1)?
+	expect_equal(CL_I32, 2)?
+	expect_equal(CL_I64, 3)?
+	expect_equal(CL_F64, 5)?
+	expect_equal(CL_UADD_OVF, 1)?
+	expect_equal(CL_UMUL_OVF, 5)?
+	expect_equal(CL_FEQ, 0)?
+	expect_equal(CL_FUGE, 13)?
+	expect_equal(CL_RELOC_FUNC, 0)?
+	expect_equal(CL_RELOC_DATA, 1)?
+}
+
+test "cl_abi C-ABI layouts match runtime structs" {
+	mod := MirModule(
+		funcs: [],
+		structs: [
+			MirStruct(name: "Mixed", field_types: [MIR_TY_BOOL, MIR_TY_INT, MIR_TY_UINT8]),
+			MirStruct(name: "Empty", field_types: []),
+			MirStruct(name: "Reader", field_types: [], is_iface: true, iface_methods: []),
+		],
+		enums: [
+			MirEnum(
+				name: "Shape",
+				flat_field_types: [MIR_TY_INT, MIR_TY_STRING],
+				case_flat_offsets: [0, 1],
+			),
+		],
+		list_elems: [MIR_TY_INT],
+		map_keys: [MIR_TY_STRING],
+		map_vals: [MIR_TY_INT],
+	)
+
+	expect_equal(align_up(1, 8), 8)?
+	expect_equal(align_shift(8), 3)?
+	expect_true(is_scalar_ty(MIR_TY_INT))?
+	expect_true(is_scalar_ty(MIR_TY_FLOAT64))?
+	expect_true(not is_scalar_ty(MIR_TY_STRING))?
+	expect_true(not is_scalar_ty(MIR_TY_VOID))?
+	expect_true(is_extern_direct(MIR_TY_VOID))?
+	expect_true(has_sret(MIR_TY_STRING))?
+	expect_true(not has_sret(MIR_TY_INT))?
+
+	expect_equal(type_layout(mod, MIR_TY_BOOL).size, 1)?
+	expect_equal(type_layout(mod, MIR_TY_INT8).size, 1)?
+	expect_equal(type_layout(mod, MIR_TY_INT16).size, 2)?
+	expect_equal(type_layout(mod, MIR_TY_INT32).size, 4)?
+	expect_equal(type_layout(mod, MIR_TY_FLOAT32).size, 4)?
+	expect_equal(type_layout(mod, MIR_TY_INT).size, 8)?
+	expect_equal(type_layout(mod, MIR_TY_FLOAT64).size, 8)?
+
+	// Runtime builtins
+	expect_equal(type_layout(mod, MIR_TY_STRING).size, 16)?
+	expect_equal(type_layout(mod, TY_ERROR_VAL).size, 16)?
+	expect_equal(type_layout(mod, MIR_TY_BYTES).size, 24)?
+	expect_equal(type_layout(mod, MIR_TY_LIST_BASE).size, 24)?
+	expect_equal(type_layout(mod, MIR_TY_MAP_BASE).size, 56)?
+
+	// Structs & interfaces
+	mixed := type_layout(mod, MIR_TY_STRUCT_BASE)
+	expect_equal(mixed.size, 24)?
+	expect_equal(mixed.align, 8)?
+	expect_equal(mixed.offsets[0], 0)?
+	expect_equal(mixed.offsets[1], 8)?
+	expect_equal(mixed.offsets[2], 16)?
+
+	empty_st := type_layout(mod, MIR_TY_STRUCT_BASE + 1)
+	expect_equal(empty_st.size, 0)?
+	expect_equal(empty_st.align, 1)?
+
+	iface_st := type_layout(mod, MIR_TY_STRUCT_BASE + 2)
+	expect_equal(iface_st.size, 16)?
+	expect_equal(iface_st.align, 8)?
+
+	// Enum { i32 tag, Int, MsString }
+	en := type_layout(mod, MIR_TY_ENUM_BASE)
+	expect_equal(en.size, 32)?
+	expect_equal(en.align, 8)?
+	expect_equal(en.offsets[0], 0)?
+	expect_equal(en.offsets[1], 8)?
+	expect_equal(en.offsets[2], 16)?
+
+	// Nullable[Int] and Nullable[Bool]
+	ni := type_layout(mod, MIR_TY_NULLABLE_BASE + MIR_TY_INT)
+	expect_equal(ni.size, 16)?
+	expect_equal(ni.offsets[0], 0)?
+	expect_equal(ni.offsets[1], 8)?
+
+	nb := type_layout(mod, MIR_TY_NULLABLE_BASE + MIR_TY_BOOL)
+	expect_equal(nb.size, 2)?
+	expect_equal(nb.offsets[0], 0)?
+	expect_equal(nb.offsets[1], 1)?
+
+	// Result[Int, String] and Result[Void, String]
+	ri := type_layout(mod, MIR_TY_RESULT_BASE + MIR_TY_INT)
+	expect_equal(ri.size, 32)?
+	expect_equal(ri.offsets[0], 0)?
+	expect_equal(ri.offsets[1], 8)?
+	expect_equal(ri.offsets[2], 16)?
+
+	rv := type_layout(mod, MIR_TY_RESULT_BASE + MIR_TY_VOID)
+	expect_equal(rv.size, 24)?
+	expect_equal(rv.offsets[0], 0)?
+	expect_equal(rv.offsets[1], 1)?
+	expect_equal(rv.offsets[2], 8)?
+}
+
+test "emit_cranelift_object emits valid object for aggregates and runtime" {
+	env := environment().get_or(Map[String, String]())
+	cl_lib := env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+	if cl_lib == "" { return }
+
+	var f = mir_func_new("main", true, 0, [], MIR_TY_INT)
+	b0 := f.new_block()
+	c1 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(20), 0, f.spans[0].clone())
+	c2 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(22), 0, f.spans[0].clone())
+	sum := f.emit(b0, MOP_ADD_CHK, MIR_TY_INT, c1, c2, f.spans[0].clone())
+	_fv := f.emit(b0, MOP_FCONST, MIR_TY_FLOAT64, f.add_string("3.14"), 0, f.spans[0].clone())
+	_sv := f.emit(b0, MOP_SCONST, MIR_TY_STRING, f.add_string("hello"), 0, f.spans[0].clone())
+	lst := f.emit(b0, MOP_LIST_NEW, MIR_TY_LIST_BASE, 0, 0, f.spans[0].clone())
+	_ll := f.emit(b0, MOP_LIST_LEN, MIR_TY_INT, lst, 0, f.spans[0].clone())
+	mp := f.emit(b0, MOP_MAP_NEW, MIR_TY_MAP_BASE, 0, 0, f.spans[0].clone())
+	_ml := f.emit(b0, MOP_MAP_LEN, MIR_TY_INT, mp, 0, f.spans[0].clone())
+	nw := f.emit(b0, MOP_NULLABLE_WRAP, MIR_TY_NULLABLE_BASE + MIR_TY_INT, sum, 0, f.spans[0].clone())
+	nu := f.emit(b0, MOP_NULLABLE_UNWRAP, MIR_TY_INT, nw, 0, f.spans[0].clone())
+	ro := f.emit(b0, MOP_RES_OK, MIR_TY_RESULT_BASE + MIR_TY_INT, nu, 0, f.spans[0].clone())
+	_rok := f.emit(b0, MOP_RES_IS_OK, MIR_TY_BOOL, ro, 0, f.spans[0].clone())
+	ex := f.push_extra(1)
+	_e1 := f.push_extra(nu)
+	_st := f.emit(b0, MOP_STRUCT_INIT, MIR_TY_STRUCT_BASE, 0, ex, f.spans[0].clone())
+	f.terminate(b0, MOP_RET, nu, 0, f.spans[0].clone())
+
+	mod := MirModule(
+		funcs: [f],
+		structs: [MirStruct(name: "Box", field_types: [MIR_TY_INT])],
+		uses_runtime: true,
+		list_elems: [MIR_TY_INT],
+		map_keys: [MIR_TY_STRING],
+		map_vals: [MIR_TY_INT],
+	)
+
+	obj_res := emit_cranelift_object(cl_lib, mod)
+	expect_true(not obj_res.is_error())?
+	obj := obj_res.get()
+	expect_true(obj.length() > 100)?
+	// ELF magic 0x7f 'E' 'L' 'F' on Linux
+	expect_equal(obj.get(0), 127)?
+	expect_equal(obj.get(1), 69)?
+	expect_equal(obj.get(2), 76)?
+	expect_equal(obj.get(3), 70)?
+}
+
+fn bytes_contains_ascii(hay Bytes, needle String) Bool {
+	nb := needle.view_bytes()
+	nlen := nb.length()
+	hlen := hay.length()
+	if nlen == 0 or nlen > hlen { return false }
+	for i in 0..(hlen - nlen + 1) {
+		var matched = true
+		for j in 0..nlen {
+			if hay.get(i + j) != nb.get(j) {
+				matched = false
+				break
+			}
+		}
+		if matched { return true }
+	}
+	return false
+}
+
+test "exact float literal parsing avoids ULP drift" {
+	expect_equal(f"{"1.5e-3".replace("_", "").parse_float() or 0.0}", "0.0015")?
+	expect_equal(f"{"1.0e-10".replace("_", "").parse_float() or 0.0}", "1e-10")?
+	expect_equal(
+		f"{"1.23456789e15".replace("_", "").parse_float() or 0.0}",
+		"1234567890000000",
+	)?
+	expect_equal(f"{"1_000.25".replace("_", "").parse_float() or 0.0}", "1000.25")?
+}
+
+test "emit_cranelift_object_with_debug emits DWARF .debug_line section" {
+	env := environment().get_or(Map[String, String]())
+	cl_lib := env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+	if cl_lib == "" { return }
+
+	src := "fn main() Int {\n\tx := 40 + 2\n\treturn x\n}\n"
+	lt := build_line_table(src)
+	expect_equal(lt.starts.length(), 5)?
+	expect_equal(lt.starts[0], 0)?
+	expect_equal(lt.starts[1], 16)?
+
+	var f = mir_func_new("main", true, 0, [], MIR_TY_INT)
+	b0 := f.new_block()
+	var sp1 = f.spans[0].clone()
+	sp1.start = 17
+	sp1.end = 19
+	var sp2 = f.spans[0].clone()
+	sp2.start = 22
+	sp2.end = 23
+	var sp3 = f.spans[0].clone()
+	sp3.start = 17
+	sp3.end = 23
+	var sp4 = f.spans[0].clone()
+	sp4.start = 29
+	sp4.end = 37
+	c1 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(40), 0, sp1)
+	c2 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(2), 0, sp2)
+	sum := f.emit(b0, MOP_ADD_CHK, MIR_TY_INT, c1, c2, sp3)
+	f.terminate(b0, MOP_RET, sum, 0, sp4)
+
+	mod := MirModule(funcs: [f], uses_runtime: false)
+	obj_res := emit_cranelift_object_with_debug(
+		cl_lib,
+		mod,
+		"/tmp",
+		["/tmp/probe.ms"],
+		[src],
+	)
+	expect_true(not obj_res.is_error())?
+	obj := obj_res.get()
+	expect_true(bytes_contains_ascii(obj, ".debug_line"))?
+	expect_true(bytes_contains_ascii(obj, ".debug_info"))?
+}
+
+test "MsTypeDesc registers distinct descriptors for Nullable, Result, and Promise" {
+	env := environment().get_or(Map[String, String]())
+	cl_lib := env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+	if cl_lib == "" { return }
+
+	ty_opt_i := MIR_TY_NULLABLE_BASE + MIR_TY_INT
+	ty_res_i := MIR_TY_RESULT_BASE + MIR_TY_INT
+	ty_prom_i := MIR_TY_PROMISE_BASE
+
+	mod := MirModule(
+		funcs: [],
+		uses_runtime: true,
+		list_elems: [ty_opt_i, ty_res_i],
+		map_keys: [MIR_TY_STRING],
+		map_vals: [ty_opt_i],
+		promise_inners: [MIR_TY_INT],
+	)
+
+	expect_equal(type_layout(mod, ty_opt_i).size, 16)?
+	expect_equal(type_layout(mod, ty_res_i).size, 32)?
+	expect_equal(type_layout(mod, ty_prom_i).size, 32)?
+
+	expect_equal(ms_cl_load(cl_lib), 0)?
+	c := ms_cl_new("", ["opt_level"], ["speed"])
+	expect_true(c != 0)?
+	dt := emit_static_data(c, mod)
+
+	d_opt := type_desc_data_id(dt, ty_opt_i)
+	d_res := type_desc_data_id(dt, ty_res_i)
+	d_prom := type_desc_data_id(dt, ty_prom_i)
+	expect_true(d_opt != dt.desc_int)?
+	expect_true(d_res != dt.desc_int)?
+	expect_true(d_prom != dt.desc_int)?
+	expect_true(d_opt != d_res)?
+	expect_true(d_res != d_prom)?
+	ms_cl_free(c)
+}
+
+test "MOP_CAST lowers all float conversions cleanly" {
+	env := environment().get_or(Map[String, String]())
+	cl_lib := env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+	if cl_lib == "" { return }
+
+	var f = mir_func_new("main", true, 0, [], MIR_TY_INT)
+	b0 := f.new_block()
+	sp := f.spans[0].clone()
+	i8v := f.emit(b0, MOP_ICONST, MIR_TY_INT8, f.add_int(-5), 0, sp.clone())
+	u8v := f.emit(b0, MOP_ICONST, MIR_TY_UINT8, f.add_int(7), 0, sp.clone())
+	f32_from_i8 := f.emit(b0, MOP_CAST, MIR_TY_FLOAT32, i8v, 0, sp.clone())
+	f64_from_f32 := f.emit(b0, MOP_CAST, MIR_TY_FLOAT64, f32_from_i8, 0, sp.clone())
+	f64_from_u8 := f.emit(b0, MOP_CAST, MIR_TY_FLOAT64, u8v, 0, sp.clone())
+	f32_from_f64 := f.emit(b0, MOP_CAST, MIR_TY_FLOAT32, f64_from_u8, 0, sp.clone())
+	_to_i8 := f.emit(b0, MOP_CAST, MIR_TY_INT8, f64_from_f32, 0, sp.clone())
+	_to_u64 := f.emit(b0, MOP_CAST, MIR_TY_UINT64, f32_from_f64, 0, sp.clone())
+	to_i64 := f.emit(b0, MOP_CAST, MIR_TY_INT, f64_from_f32, 0, sp.clone())
+	f.terminate(b0, MOP_RET, to_i64, 0, sp)
+
+	mod := MirModule(funcs: [f], uses_runtime: false)
+	obj_res := emit_cranelift_object(cl_lib, mod)
+	expect_true(not obj_res.is_error())?
+	expect_true(obj_res.get().length() > 100)?
+}
+
+test "interface thunk with narrow var scalar param lowers cleanly" {
+	env := environment().get_or(Map[String, String]())
+	cl_lib := env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+	if cl_lib == "" { return }
+
+	// Struct 0: S { v Int32 }, Struct 1: interface Writer { fn write(var out Int32) Void }
+	s_ty := MIR_TY_STRUCT_BASE
+	w_ty := MIR_TY_STRUCT_BASE + 1
+
+	// Func 0: interface stub Writer__write(self Writer, var out Int32) Void
+	var iface_m = mir_func_new(
+		"Writer__write",
+		false,
+		2,
+		[w_ty, MIR_TY_INT32],
+		MIR_TY_VOID,
+	)
+	iface_m.param_is_var = [false, true]
+
+	// Func 1: concrete S__write(self S, var out Int32) Void
+	var conc_m = mir_func_new(
+		"S__write",
+		false,
+		2,
+		[s_ty, MIR_TY_INT32],
+		MIR_TY_VOID,
+	)
+	conc_m.param_is_var = [false, true]
+	cb0 := conc_m.new_block()
+	csp := conc_m.spans[0].clone()
+	out_ptr := conc_m.emit(cb0, MOP_LOCAL_ADDR, MIR_TY_INT32, 1, 0, csp.clone())
+	val17 := conc_m.emit(cb0, MOP_ICONST, MIR_TY_INT32, conc_m.add_int(17), 0, csp.clone())
+	_st := conc_m.emit(cb0, MOP_PTR_STORE, MIR_TY_VOID, out_ptr, val17, csp.clone())
+	conc_m.terminate(cb0, MOP_RET, 0, 0, csp)
+
+	// Func 2: main() Int
+	var main_f = mir_func_new("main", true, 0, [], MIR_TY_INT)
+	x_loc := main_f.add_local(MIR_TY_INT32)
+	mb0 := main_f.new_block()
+	msp := main_f.spans[0].clone()
+	v10 := main_f.emit(mb0, MOP_ICONST, MIR_TY_INT32, main_f.add_int(10), 0, msp.clone())
+	_sx := main_f.emit(mb0, MOP_LOCAL_STORE, MIR_TY_VOID, x_loc, v10, msp.clone())
+	ex_s := main_f.push_extra(1)
+	_e0 := main_f.push_extra(v10)
+	s_val := main_f.emit(mb0, MOP_STRUCT_INIT, s_ty, 0, ex_s, msp.clone())
+	w_val := main_f.emit(mb0, MOP_IFACE_BOX, w_ty, s_val, 1, msp.clone())
+	x_addr := main_f.emit(mb0, MOP_LOCAL_ADDR, MIR_TY_INT32, x_loc, 0, msp.clone())
+	ex_c := main_f.push_extra(0)
+	_e1 := main_f.push_extra(0)
+	_e2 := main_f.push_extra(1)
+	_e3 := main_f.push_extra(x_addr)
+	_ic := main_f.emit(mb0, MOP_IFACE_CALL, MIR_TY_VOID, w_val, ex_c, msp.clone())
+	xr := main_f.emit(mb0, MOP_LOCAL_LOAD, MIR_TY_INT32, x_loc, 0, msp.clone())
+	xi := main_f.emit(mb0, MOP_CAST, MIR_TY_INT, xr, 0, msp.clone())
+	main_f.terminate(mb0, MOP_RET, xi, 0, msp)
+
+	mod := MirModule(
+		funcs: [iface_m, conc_m, main_f],
+		structs: [
+			MirStruct(name: "S", field_types: [MIR_TY_INT32]),
+			MirStruct(name: "Writer", field_types: [], is_iface: true, iface_methods: [0]),
+		],
+		uses_runtime: false,
+	)
+
+	obj_res := emit_cranelift_object(cl_lib, mod)
+	expect_true(not obj_res.is_error())?
+	expect_true(obj_res.get().length() > 100)?
+}

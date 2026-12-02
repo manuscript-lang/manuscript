@@ -12,13 +12,14 @@ import (
 	stderr, stdout from "@std/io/io.ms",
 	arguments, environment from "@std/os/env.ms",
 	read_file, remove, temporary_directory from "@std/os/fs.ms",
+	dirname from "@std/os/path.ms",
 	run from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
 
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
-	emit_cranelift_object from "@emit_cl/emit_cl.ms",
+	emit_cranelift_object_with_debug from "@emit_cl/emit_cl.ms",
 	check_ast from "@hir/check.ms",
 	check_project_hir, check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
@@ -126,7 +127,14 @@ fn compile_to_object(path String, debug Bool, emit_kind String) Int {
 	return 0
 }
 
-fn load_hir_for(path String) HirModule! {
+type LoadedUnit {
+	hir HirModule
+	dwarf_dir String
+	file_paths List[String]
+	file_sources List[String]
+}
+
+fn load_unit_for(path String) LoadedUnit! {
 	if path != "/dev/stdin" {
 		graph := load_project(path)?
 
@@ -135,22 +143,59 @@ fn load_hir_for(path String) HirModule! {
 			return error(Error("project load failed"))
 		}
 
-		return ok(check_project_hir(graph))
+		var max_id = 0
+		for m in graph.modules {
+			mid := m.id.to_int()
+			if mid > max_id { max_id = mid }
+		}
+		n := if graph.modules.is_empty() { 0 } else { max_id + 1 }
+		var file_paths = [""].repeated(n)
+		var file_sources = [""].repeated(n)
+		for m in graph.modules {
+			mid := m.id.to_int()
+			file_paths[mid] = m.path.clone()
+			file_sources[mid] = m.source.clone()
+		}
+		dir := if not graph.modules.is_empty() {
+			dirname(graph.modules[0].path)
+		} else {
+			dirname(path)
+		}
+		return ok(
+			LoadedUnit(
+				hir: check_project_hir(graph),
+				dwarf_dir: dir,
+				file_paths: file_paths,
+				file_sources: file_sources,
+			)
+		)
 	}
 
 	src := read_source(path)?
-	return ok(check_ast(parse(0, src)))
+	return ok(
+		LoadedUnit(
+			hir: check_ast(parse(0, src)),
+			dwarf_dir: "",
+			file_paths: [path.clone()],
+			file_sources: [src],
+		)
+	)
+}
+
+fn load_hir_for(path String) HirModule! {
+	unit := load_unit_for(path)?
+	return ok(unit.hir)
 }
 
 fn build_file(path, output String, debug Bool, link_libs List[String]) Int {
-	hir_res := load_hir_for(path)
+	unit_res := load_unit_for(path)
 
-	if hir_res.is_error() {
-		note(hir_res.err().message)
+	if unit_res.is_error() {
+		note(unit_res.err().message)
 		return 1
 	}
 
-	return build_hir(hir_res.get(), path, output, debug, link_libs)
+	return build_unit(unit_res.get(), path, output, debug, link_libs)
 }
 
 fn build_hir(
@@ -160,6 +205,24 @@ fn build_hir(
 	debug Bool,
 	link_libs List[String],
 ) Int {
+	fpaths := hir.source_files.clone()
+	return build_unit(
+		LoadedUnit(hir: hir, dwarf_dir: ".", file_paths: fpaths, file_sources: []),
+		path,
+		output,
+		debug,
+		link_libs,
+	)
+}
+
+fn build_unit(
+	unit LoadedUnit,
+	path,
+	output String,
+	debug Bool,
+	link_libs List[String],
+) Int {
+	hir := unit.hir
 	if not hir.diags.is_empty() {
 		for d in hir.diags {
 			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
@@ -214,15 +277,24 @@ fn build_hir(
 		extra_libs.extend(rt_res.get())
 	}
 
-	if debug and not mir.uses_runtime {
-		cl_lib := env_or("MS_CRANELIFT", "")
+	if debug {
+		cl_lib := env_or(
+			"MS_CRANELIFT",
+			".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so",
+		)
 
 		if cl_lib == "" {
 			note("MS_CRANELIFT is not set")
 			return 1
 		}
 
-		obj_res := emit_cranelift_object(cl_lib, mir)
+		obj_res := emit_cranelift_object_with_debug(
+			cl_lib,
+			mir,
+			unit.dwarf_dir,
+			unit.file_paths,
+			unit.file_sources,
+		)
 
 		if obj_res.is_error() {
 			note(obj_res.err().message)
