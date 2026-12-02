@@ -45,7 +45,7 @@ fn fact_of(model MapModel, key String) Int {
 	return -1
 }
 
-fn head_node(f MapFact) ViewNode {
+export fn head_node(f MapFact) ViewNode {
 	return ViewNode(
 		label: f"{f.name}  [{f.kind}] {f.file}:{f.line}",
 		kind: f.kind.clone(),

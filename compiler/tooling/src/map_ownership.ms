@@ -3,7 +3,7 @@
 import (
 	closer_types from "./lint_types.ms",
 	MapFact, MapModel from "./map_facts.ms",
-	find_entity from "./map_views.ms",
+	find_entity, head_node from "./map_views.ms",
 	NODE_CAP, ViewNode, ViewResult, view_leaf from "./view_tree.ms",
 	HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
@@ -115,16 +115,6 @@ fn roots_of(model MapModel, entity String) List[Int] {
 	}
 
 	return (0..model.facts.length()).filter(i => candidate(model.facts[i]))
-}
-
-fn head_node(f MapFact) ViewNode {
-	return ViewNode(
-		label: f"{f.name}  [{f.kind}] {f.file}:{f.line}",
-		kind: f.kind.clone(),
-		reference: f.key.clone(),
-		file: f.file.clone(),
-		line: f.line,
-	)
 }
 
 type Counter {

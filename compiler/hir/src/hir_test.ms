@@ -9,6 +9,7 @@ import (
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
+	type_show from "./type_show.ms",
 	TY_ANY, TY_INT, TY_NEVER, TY_STRING, type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
@@ -1202,4 +1203,22 @@ test "a match over an enum names every case or ends in a catch-all" {
 		)
 	)
 	expect_equal(fallback.diags.length(), 0)?
+}
+
+test "a generic type instance is shown with its arguments" {
+	src := """
+		type Box[T] {
+			value T
+		}
+
+		fn keep(b Box[Int]) Int => b.value
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var shown = List[String]()
+	for f in hir.funcs {
+		if f.name == "keep" { shown = f.param_types.map(t => type_show(hir, t)) }
+	}
+	expect_equal(shown, ["Box[Int]"])?
 }
