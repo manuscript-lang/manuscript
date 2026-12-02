@@ -8,6 +8,7 @@ import (
 	member_declaration_text, param_type_text from "./hover.ms",
 	site_json_at, spec_path from "./navigation.ms",
 	json_quote from "./rpc.ms",
+	StdIndex from "./std_index.ms",
 	Position, offset_at from "./text.ms",
 	Open, text_of_file, uri_of_file from "./workspace.ms",
 	Ast,
@@ -140,7 +141,13 @@ fn site_in(path, text String, use LabelUse) LabelSite? {
 }
 
 // The parameter or field the label written at `offset` of the document names.
-export fn label_site(docs List[Open], path, source String, offset Int) LabelSite? {
+export fn label_site(
+	docs List[Open],
+	std StdIndex,
+	path,
+	source String,
+	offset Int,
+) LabelSite? {
 	ast := parse(0, source)
 	use := label_use(ast, source, offset)
 	if use == null { return null }
@@ -168,12 +175,33 @@ export fn label_site(docs List[Open], path, source String, offset Int) LabelSite
 		)
 	}
 
-	return null
+	return prelude_site(std, use)
+}
+
+// The label of a call of a type or function every program loads (`Error(kind: ...)`).
+fn prelude_site(std StdIndex, use LabelUse) LabelSite? {
+	found := std.methods.get(f"type {use.callee}")
+	function := std.methods.get(f"fn {use.callee}")
+	var file String? = null
+
+	if found != null {
+		file = found.path.clone()
+	} else if function != null {
+		file = function.path.clone()
+	}
+
+	if file == null { return null }
+
+	text := text_of_file([], file or "")
+	if text == null { return null }
+
+	return site_in(file or "", text, use)
 }
 
 // The `textDocument/definition` result for a label written at `position`, or `null`.
 export fn label_definition(
 	docs List[Open],
+	std StdIndex,
 	path,
 	source String,
 	position Position,
@@ -181,7 +209,7 @@ export fn label_definition(
 	offset := offset_at(source, position, false)
 	if offset == null { return null }
 
-	site := label_site(docs, path, source, offset)
+	site := label_site(docs, std, path, source, offset)
 	if site == null { return null }
 
 	use := label_use(parse(0, source), source, offset)
@@ -213,11 +241,17 @@ fn label_text(site LabelSite, name String) String? {
 }
 
 // The `textDocument/hover` result for a label written at `position`, or `null`.
-export fn label_hover(docs List[Open], path, source String, position Position) String? {
+export fn label_hover(
+	docs List[Open],
+	std StdIndex,
+	path,
+	source String,
+	position Position,
+) String? {
 	offset := offset_at(source, position, false)
 	if offset == null { return null }
 
-	site := label_site(docs, path, source, offset)
+	site := label_site(docs, std, path, source, offset)
 	use := label_use(parse(0, source), source, offset)
 	if site == null or use == null { return null }
 

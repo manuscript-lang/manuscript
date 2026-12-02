@@ -705,7 +705,13 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 			own := definition(doc.uri, doc.text, position)
 			if own != "null" { return reply_result(id, own) }
 
-			label := label_definition(self.open_docs(), doc.path, doc.text, position)
+			label := label_definition(
+				self.open_docs(),
+				self.std,
+				doc.path,
+				doc.text,
+				position,
+			)
 			if label != null { return reply_result(id, label) }
 
 			pattern := case_definition(doc.uri, doc.text, position)
@@ -727,7 +733,13 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 			shown := hover(doc.path, doc.text, self.overlay(), self.std, position)
 			if shown != "null" { return reply_result(id, shown) }
 
-			label := label_hover(self.open_docs(), doc.path, doc.text, position)
+			label := label_hover(
+				self.open_docs(),
+				self.std,
+				doc.path,
+				doc.text,
+				position,
+			)
 			if label != null { return reply_result(id, label) }
 
 			return reply_result(id, case_hover(doc.text, position) or "null")
