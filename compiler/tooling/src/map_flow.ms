@@ -532,7 +532,9 @@ type Expander {
 
 fn fact_flow(model MapModel, key String) List[ViewNode] {
 	at := fact_at(model, key)
-	return if at == null { [] } else { model.facts[at].flow.clone() }
+	if at == null { return [] }
+
+	return model.facts[at].flow.clone()
 }
 
 fn expand(
