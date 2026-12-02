@@ -1,43 +1,104 @@
-// Parallel two-pass MIR optimizer (forward fold + backward DCE per function).
+// Batched parallel two-pass MIR optimizer (forward fold + backward CFG/DCE
+// sweep + bottom-up direct call inlining + safe dead-function body pruning).
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
 
 	dead_code_sweep from "./dce.ms",
 	forward_fold from "./forward.ms",
-	MirFunc, MirModule from "@mir/mir.ms",
+	inline_module, prune_dead_funcs from "./inline.ms",
+	MirEnum, MirFunc, MirModule, mir_func_new from "@mir/mir.ms",
 )
 
-fn optimize_func(move func MirFunc) MirFunc! {
-	var f = func
-	forward_fold(f)
-	dead_code_sweep(f)
-	return ok(f)
+OPT_BATCH_SIZE Int := 16
+
+type IndexedFunc {
+	idx Int
+	func MirFunc
+}
+
+fn optimize_func_in_place(var f MirFunc, enums List[MirEnum]) Void {
+	forward_fold(f, enums)
+
+	if dead_code_sweep(f) {
+		forward_fold(f, enums)
+		dead_code_sweep(f)
+	}
+}
+
+fn optimize_batch(batch List[IndexedFunc], enums List[MirEnum]) List[IndexedFunc]! {
+	var out = List[IndexedFunc]()
+
+	for item in batch {
+		var f = item.func.clone()
+		optimize_func_in_place(f, enums)
+		out.append(IndexedFunc(item.idx, f))
+	}
+
+	return ok(out)
 }
 
 export fn optimize_mir(mir MirModule) MirModule! {
-	var tasks = List[Promise[MirFunc]]()
-
-	for f in mir.funcs {
-		fc := f.clone()
-		tasks.append(promise(() => optimize_func(fc.clone())))
-	}
-
-	var out = List[MirFunc]()
-	for task in tasks {
-		out.append(task.wait()?)
-	}
-	return ok(
-		MirModule(
-			funcs: out,
-			structs: mir.structs.clone(),
-			uses_runtime: mir.uses_runtime,
-			enums: mir.enums.clone(),
-			list_elems: mir.list_elems.clone(),
-			map_keys: mir.map_keys.clone(),
-			map_vals: mir.map_vals.clone(),
-			promise_inners: mir.promise_inners.clone(),
-			source_files: mir.source_files.clone(),
-			source_line_starts: mir.source_line_starts.clone(),
-		)
+	work_indices := (0..mir.funcs.length()).filter(
+		i => not mir.funcs[i].is_extern and not mir.funcs[i].blocks.is_empty()
 	)
+	var out = List[MirFunc]()
+
+	if work_indices.length() < OPT_BATCH_SIZE {
+		out = mir.funcs.clone()
+		for idx in work_indices {
+			optimize_func_in_place(out[idx], mir.enums)
+		}
+	} else {
+		for i in 0..mir.funcs.length() {
+			if mir.funcs[i].is_extern or mir.funcs[i].blocks.is_empty() {
+				out.append(mir.funcs[i].clone())
+			} else {
+				out.append(mir_func_new("", false, 0, [], 0))
+			}
+		}
+
+		var tasks = List[Promise[List[IndexedFunc]]]()
+		var pos = 0
+
+		while pos < work_indices.length() {
+			var end = pos + OPT_BATCH_SIZE
+			if end > work_indices.length() { end = work_indices.length() }
+
+			var batch = List[IndexedFunc]()
+
+			for k in pos..end {
+				fi := work_indices[k]
+				batch.append(IndexedFunc(fi, mir.funcs[fi].clone()))
+			}
+
+			enums_copy := mir.enums.clone()
+			tasks.append(promise(() => optimize_batch(batch, enums_copy)))
+			pos = end
+		}
+
+		for task in tasks {
+			done := task.wait()?
+
+			for item in done {
+				idx := item.idx
+				out[idx] = item.func
+			}
+		}
+	}
+
+	var mod = MirModule(
+		funcs: out,
+		structs: mir.structs.clone(),
+		uses_runtime: mir.uses_runtime,
+		enums: mir.enums.clone(),
+		list_elems: mir.list_elems.clone(),
+		map_keys: mir.map_keys.clone(),
+		map_vals: mir.map_vals.clone(),
+		promise_inners: mir.promise_inners.clone(),
+		source_files: mir.source_files.clone(),
+		source_line_starts: mir.source_line_starts.clone(),
+	)
+	inline_module(mod)
+	prune_dead_funcs(mod)
+	return ok(mod)
 }
