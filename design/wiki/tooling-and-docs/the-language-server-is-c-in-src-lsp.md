@@ -26,3 +26,5 @@ Chinmay chose (2026-11-23) to write `ms lsp` in C beside the other commands, not
 - Editor recovery blanks the offending statement; when that was the body's only statement, `...` stands in at its indent so the declaration (and its exports) survives. Without it an importer lost the name and filled with cascade errors while the exporter was half-typed.
 
 - `ms_ty_show` (hover, diagnostics, completion detail) writes `Result[T, Error]` as `T!`, as source and the formatter spell it; a Result with another error type keeps its name. Lowering keys runtime type names on `ms_ty_show_canonical`, which never uses sugar, so program output does not change.
+
+- Self-hosted port (2026-12-02): `compiler/lsp/` is the Manuscript server (depends on `@syntax`, `@project`, `@hir`, `@tooling` only). `Server.handle(body)` takes one JSON message and returns the messages to send, so sessions are tested without streams; `serve.ms` is the stdin/stdout loop and `rpc.ms` the framing. Replies are written as text in the C server's key order, because the replay cases compare lines. `match` on a null-narrowed optional needs `.clone()` until #7574 is fixed.
