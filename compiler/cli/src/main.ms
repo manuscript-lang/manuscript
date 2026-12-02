@@ -11,7 +11,7 @@
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
-	arguments, environment from "@std/os/env.ms",
+	arguments from "@std/os/env.ms",
 	read_file, remove, temporary_directory from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
 	run from "@std/os/process.ms",
@@ -19,6 +19,7 @@ import (
 	host_tree, walk from "@std/os/tree.ms",
 
 	fmt_command from "./fmt_command.ms",
+	discover from "./layout.ms",
 	MS_VERSION from "./version.ms",
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
@@ -49,14 +50,6 @@ import (
 
 fn note(msg String) Void {
 	void stderr().write(f"{msg}\n").get()
-}
-
-fn env_or(name, fallback String) String {
-	all := environment().get_or(Map[String, String]())
-	found := all.get(name)
-	if found != null { return found.clone() }
-
-	return fallback.clone()
 }
 
 fn host_triple() String {
@@ -284,12 +277,21 @@ fn build_unit(
 		return 1
 	}
 
-	lld_path := env_or("MS_LLD", "")
+	files := discover()
+	lld_path := files.lld.clone()
 	var extra_libs = List[String]()
 	extra_libs.extend(link_libs)
 
 	if mir.uses_runtime {
-		rt_dir := env_or("MS_RUNTIME_DIR", ".artifacts/bootstrap/ms/lib/ms/runtime")
+		rt_dir := files.runtime.clone()
+
+		if rt_dir == "" {
+			note(
+				"the runtime archives were not found; set MS_RUNTIME_DIR or install ms1 under a prefix with lib/ms"
+			)
+			return 1
+		}
+
 		rt_res := runtime_link_args(rt_dir)
 
 		if rt_res.is_error() {
@@ -301,13 +303,12 @@ fn build_unit(
 	}
 
 	if debug {
-		cl_lib := env_or(
-			"MS_CRANELIFT",
-			".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so",
-		)
+		cl_lib := files.cranelift.clone()
 
 		if cl_lib == "" {
-			note("MS_CRANELIFT is not set")
+			note(
+				"the Cranelift library was not found; set MS_CRANELIFT or install ms1 under a prefix with lib/ms"
+			)
 			return 1
 		}
 
@@ -334,10 +335,12 @@ fn build_unit(
 		return 0
 	}
 
-	llvm_lib := env_or("MS_LLVM", "")
+	llvm_lib := files.llvm.clone()
 
 	if llvm_lib == "" {
-		note("MS_LLVM is not set")
+		note(
+			"the LLVM library was not found; set MS_LLVM or install ms1 under a prefix with lib/ms"
+		)
 		return 1
 	}
 
