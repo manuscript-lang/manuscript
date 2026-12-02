@@ -64,6 +64,7 @@ import (
 	NK_VOID_LIT,
 	NK_VOID_STMT,
 	NK_WHILE,
+	TypeParamList,
 	UOP_NEG,
 	UOP_NOT,
 	ast_new from "./ast.ms",
@@ -411,34 +412,41 @@ fn var Parser.parse_type_atom() UInt32 {
 	return node
 }
 
-fn var Parser.parse_type_params() List[UInt32] {
-	var out = List[UInt32]()
+fn var Parser.parse_type_params() TypeParamList {
+	var out = TypeParamList()
 	if self.peek() != TK_LBRACKET { return out }
 
 	self.pos += 1
 	self.skip_newlines()
 
 	while self.peek() != TK_RBRACKET and self.peek() != TK_EOF {
-		if is_contextual_name(self.peek()) { out.append(self.intern_advance()) }
+		if is_contextual_name(self.peek()) { out.names.append(self.intern_advance()) }
 
 		// Optional bounds `T Bound1 & Bound2`
+		var bound_count UInt32 = 0
+
 		if is_contextual_name(self.peek()) {
-			_b := self.parse_type_atom()
+			out.bounds.append(self.parse_type_atom())
+			bound_count += 1
 
 			while self.peek() == TK_AMP {
 				self.pos += 1
-
-				_b2 := self.parse_type_atom()
+				out.bounds.append(self.parse_type_atom())
+				bound_count += 1
 			}
 		}
 
+		out.counts.append(bound_count)
+
 		// Optional default type argument `T Bound = Default` or `T = Default`
+		var default_node = AST_NONE
+
 		if self.peek() == TK_EQ {
 			self.pos += 1
-
-			_dt := self.parse_type()
+			default_node = self.parse_type()
 		}
 
+		out.defaults.append(default_node)
 		self.skip_newlines()
 
 		if self.peek() == TK_COMMA {
@@ -676,26 +684,41 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 
 	var name_id = self.intern_advance()
 	var recv_id UInt32 = 0
-	var fn_tparams = List[UInt32]()
+	var fn_tparams = TypeParamList()
 
 	if self.peek() == TK_LBRACKET {
 		saved := self.pos
 		self.pos += 1
 		self.skip_newlines()
 
-		var rtps = List[UInt32]()
+		var rtps = TypeParamList()
 
 		while self.peek() != TK_RBRACKET and self.peek() != TK_EOF {
 			t_node := self.parse_type()
+
 			if (
 				t_node != AST_NONE
 				and self.ast.tag(t_node) == NK_TYPE_REF
 				and self.ast.lhs(t_node) != 0
 			) {
-				rtps.append(self.ast.lhs(t_node))
-			}
+				rtps.names.append(self.ast.lhs(t_node))
+				rtps.defaults.append(AST_NONE)
 
-			if is_contextual_name(self.peek()) {
+				var bound_count UInt32 = 0
+
+				if is_contextual_name(self.peek()) {
+					rtps.bounds.append(self.parse_type())
+					bound_count += 1
+
+					while self.peek() == TK_AMP {
+						self.pos += 1
+						rtps.bounds.append(self.parse_type())
+						bound_count += 1
+					}
+				}
+
+				rtps.counts.append(bound_count)
+			} else if is_contextual_name(self.peek()) {
 				_b := self.parse_type()
 
 				while self.peek() == TK_AMP {
@@ -720,7 +743,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		if self.peek() != TK_DOT {
 			self.pos = saved
 		} else {
-			fn_tparams.extend(rtps)
+			fn_tparams = rtps
 		}
 	}
 
@@ -732,7 +755,11 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		}
 	}
 
-	fn_tparams.extend(self.parse_type_params())
+	own_tparams := self.parse_type_params()
+	fn_tparams.names.extend(own_tparams.names)
+	fn_tparams.counts.extend(own_tparams.counts)
+	fn_tparams.bounds.extend(own_tparams.bounds)
+	fn_tparams.defaults.extend(own_tparams.defaults)
 	if not self.expect(TK_LPAREN, "`(`") { return AST_NONE }
 
 	var pnames = List[UInt32]()
