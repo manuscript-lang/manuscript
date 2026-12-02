@@ -2,7 +2,7 @@
 // (src/tooling/views.c, views_custom.c, facts.c).
 import (
 	closer_types from "./lint_types.ms",
-	MapFact, MapModel from "./map_facts.ms",
+	MapFact, MapModel, fact_at from "./map_facts.ms",
 	find_entity, head_node from "./map_views.ms",
 	NODE_CAP, ViewNode, ViewResult, view_leaf from "./view_tree.ms",
 	HirModule from "@hir/hir.ms",
@@ -101,13 +101,6 @@ fn candidate(f MapFact) Bool {
 	return (f.kind == "fn" or f.kind == "method") and (f.scopes > 0 or has_var_slot(f))
 }
 
-fn fact_of(model MapModel, key String) Int {
-	for i in 0..model.facts.length() {
-		if model.facts[i].key == key { return i }
-	}
-	return -1
-}
-
 fn roots_of(model MapModel, entity String) List[Int] {
 	if not entity.is_empty() {
 		found := find_entity(model, entity)
@@ -178,8 +171,8 @@ fn node_of(
 	path.append(f.key.clone())
 
 	for key in f.calls {
-		at := fact_of(model, key)
-		if at < 0 or path.contains(
+		at := fact_at(model, key)
+		if at == null or path.contains(
 			key
 		) or counter.count >= NODE_CAP { continue }
 
@@ -253,8 +246,8 @@ fn signature_lines(
 	path.append(f.key.clone())
 
 	for key in f.calls {
-		at := fact_of(model, key)
-		if at < 0 or path.contains(
+		at := fact_at(model, key)
+		if at == null or path.contains(
 			key
 		) or lines.length() >= NODE_CAP { continue }
 

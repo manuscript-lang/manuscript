@@ -456,6 +456,14 @@ fn declared_facts(parsed Parsed) List[MapFact] {
 	return out
 }
 
+// The position of the fact `key` names, or none.
+export fn fact_at(model MapModel, key String) Int? {
+	for i in 0..model.facts.length() {
+		if model.facts[i].key == key { return i }
+	}
+	return null
+}
+
 fn fact_index(facts List[MapFact], key String) Int {
 	for i in 0..facts.length() {
 		if facts[i].key == key { return i }

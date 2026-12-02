@@ -1,7 +1,7 @@
 // The diagram views over the facts of a project and their own renderings
 // (src/tooling/views.c, views_custom.c): the types view as a tree and as boxes.
 import (
-	MapFact, MapModel from "./map_facts.ms",
+	MapFact, MapModel, fact_at from "./map_facts.ms",
 	NODE_CAP, ViewNode, ViewResult, view_leaf from "./view_tree.ms",
 )
 
@@ -36,13 +36,6 @@ export fn find_entity(model MapModel, name String) EntityResult {
 
 	names := found.map(i => qualified(model.facts[i]))
 	return EntityResult(-1, f"{name} is ambiguous; use one of: {names.join(", ")}")
-}
-
-fn fact_of(model MapModel, key String) Int {
-	for i in 0..model.facts.length() {
-		if model.facts[i].key == key { return i }
-	}
-	return -1
 }
 
 export fn head_node(f MapFact) ViewNode {
@@ -95,8 +88,8 @@ fn type_node(
 		var child = view_leaf(slot_label(f, i))
 
 		for r in f.slots[i].refs {
-			at := fact_of(model, r)
-			if at < 0 { continue }
+			at := fact_at(model, r)
+			if at == null { continue }
 
 			target := model.facts[at]
 
@@ -225,10 +218,10 @@ fn class_set(model MapModel, entity String, depth Int) List[Int] {
 		for at in frontier {
 			for s in model.facts[at].slots {
 				for r in s.refs {
-					t := fact_of(model, r)
+					t := fact_at(model, r)
 
 					if (
-						t >= 0
+						t != null
 						and is_data_type(model.facts[t])
 						and not chosen.contains(t)
 					) {
@@ -302,8 +295,8 @@ export fn types_ascii(model MapModel, entity String, depth Int) String {
 
 		for s in f.slots {
 			for r in s.refs {
-				t := fact_of(model, r)
-				if t < 0 or not in_chosen(chosen, t) {
+				t := fact_at(model, r)
+				if t == null or not in_chosen(chosen, t) {
 					continue
 				}
 
@@ -382,8 +375,8 @@ fn expand(
 	path.append(f.key.clone())
 
 	for key in f.calls {
-		at := fact_of(model, key)
-		if at < 0 { continue }
+		at := fact_at(model, key)
+		if at == null { continue }
 
 		callee := model.facts[at]
 		if not relevant(x.view, callee) { continue }
@@ -455,12 +448,12 @@ fn mark_reachable(model MapModel, view, start String, var seen List[String]) Voi
 
 		seen.append(key.clone())
 
-		at := fact_of(model, key)
-		if at < 0 { continue }
+		at := fact_at(model, key)
+		if at == null { continue }
 
 		for c in model.facts[at].calls {
-			target := fact_of(model, c)
-			if target >= 0 and relevant(view, model.facts[target]) {
+			target := fact_at(model, c)
+			if target != null and relevant(view, model.facts[target]) {
 				pending.append(c.clone())
 			}
 		}
@@ -476,8 +469,8 @@ fn call_roots(model MapModel, view String) List[Int] {
 		if not relevant(view, f) { continue }
 
 		for c in f.calls {
-			target := fact_of(model, c)
-			if target >= 0 and relevant(view, model.facts[target]) {
+			target := fact_at(model, c)
+			if target != null and relevant(view, model.facts[target]) {
 				called.append(c.clone())
 			}
 		}
