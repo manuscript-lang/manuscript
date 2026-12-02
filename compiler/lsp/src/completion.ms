@@ -18,7 +18,7 @@ import (
 	range_json from "./completion_item.ms",
 	function_detail from "./declaration_text.ms",
 	Checked, binding_type, checked, import_target, node_text from "./hover.ms",
-	type_over from "./members.ms",
+	receiver_type from "./members.ms",
 	methods_of from "./methods.ms",
 	Importable, StdIndex, importables from "./std_index.ms",
 	Position, offset_at from "./text.ms",
@@ -446,7 +446,7 @@ fn var Completer.add_members(
 	target UInt32,
 ) Void {
 	span := ast.span(target)
-	ty := type_over(done.hir, done.file, span.start, span.end)
+	ty := receiver_type(done.hir, done.file, span.start, span.end)
 	if ty == null { return }
 
 	shown := type_show(done.hir, ty)

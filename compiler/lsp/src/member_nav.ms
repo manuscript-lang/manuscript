@@ -5,13 +5,13 @@
 // the type of the value in front of the dot declares, in any module of the project.
 import (
 	Checked, checked from "./hover.ms",
-	member_at, receiver_name, type_over from "./members.ms",
+	member_at, receiver_name, receiver_type from "./members.ms",
 	json_quote from "./rpc.ms",
 	receiver_of from "./std_index.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
 	Open, uri_of_file from "./workspace.ms",
 	type_show from "@hir/type_show.ms",
-	is_struct_ty, struct_idx from "@hir/types.ms",
+	is_struct_ty from "@hir/types.ms",
 	NK_ENUM_DECL, NK_FN_DECL, NK_IDENT, NK_TYPE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 	OCC_CASE, OCC_FIELD, find_name, occurrences from "@tooling/occurrences.ms",
@@ -113,10 +113,10 @@ export fn member_site(
 	if done == null { return null }
 
 	target := ast.span(ast.lhs(hit.node))
-	ty := type_over(done.hir, done.file, target.start, target.end)
+	ty := receiver_type(done.hir, done.file, target.start, target.end)
 
 	if ty != null and is_struct_ty(ty) {
-		owner := done.hir.structs[struct_idx(ty)].name
+		owner := receiver_name(type_show(done.hir, ty))
 		field := data_member(done, owner, hit.name, NK_TYPE_DECL, OCC_FIELD)
 		if field != null { return field }
 	}
