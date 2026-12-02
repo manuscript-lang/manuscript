@@ -205,7 +205,7 @@ test "hover forms replay members and labels" {
 
 	for i in 0..result.expected.length() {
 		line := result.expected[i]
-		if not [2, 3, 4, 5, 18, 19, 20, 21, 22, 23].any(
+		if not [2, 3, 4, 5, 6, 7, 8, 9, 18, 19, 20, 21, 22, 23].any(
 			n => line.contains(f"\"id\":{n},")
 		) { continue }
 
