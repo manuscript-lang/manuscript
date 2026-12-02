@@ -1,7 +1,12 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	OCC_LOCAL, OCC_PARAM, OCC_TOP, occurrences from "./occurrences.ms",
+	OCC_IMPORT,
+	OCC_LOCAL,
+	OCC_PARAM,
+	OCC_TOP,
+	import_names,
+	occurrences from "./occurrences.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -35,4 +40,20 @@ test "a name that resolves to nothing has no occurrence" {
 		).length(),
 		0,
 	)?
+}
+
+test "imported names are declared where they are bound and uses resolve to them" {
+	source := "import (\n\tparse as read, stringify from \"@std/data/json.ms\",\n\tBytes from \"@std/bytes.ms\",\n)\n\nfn main() Void {\n\tx := read(\"1\")\n\tprint(stringify(x))\n}\n"
+	names := import_names(parse(0, source), source)
+	expect_equal(names.length(), 3)?
+	expect_equal(names[0].spec, "@std/data/json.ms")?
+	expect_equal(names[0].orig, "parse")?
+	expect_equal(names[0].local, "read")?
+	expect_equal(names[2].spec, "@std/bytes.ms")?
+
+	found := occurrences(parse(0, source), source)
+	use := found.filter(o => o.name == "read" and o.start != o.def_start)
+	expect_equal(use.length(), 1)?
+	expect_equal(use[0].kind, OCC_IMPORT)?
+	expect_equal(use[0].def_start, names[0].local_start)?
 }

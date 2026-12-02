@@ -16,6 +16,7 @@ import (
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_FN_DECL,
+	NK_IMPORT_DECL,
 	NK_INTERFACE_DECL from "@syntax/ast.ms",
 	lex from "@syntax/lexer.ms",
 	parse from "@syntax/parser.ms",
@@ -28,10 +29,13 @@ import (
 	TK_RBRACKET,
 	TK_RPAREN from "@syntax/token.ms",
 	declaration_comment from "@tooling/doc_comment.ms",
+	OCC_IMPORT,
 	OCC_LOCAL,
 	OCC_PARAM,
 	OCC_TOP,
 	Occurrence,
+	find_name,
+	import_names,
 	occurrences from "@tooling/occurrences.ms",
 )
 
@@ -157,6 +161,60 @@ fn declaration_text(source String, ast Ast, at Int) String? {
 	return null
 }
 
+// The declaration an imported name comes from, shown as in its own module.
+fn import_text(
+	path,
+	source String,
+	overlay Map[String, String],
+	ast Ast,
+	at Int,
+) String? {
+	var spec = ""
+	var orig = ""
+
+	for item in import_names(ast, source) {
+		if item.local_start == at {
+			spec = item.spec.clone()
+			orig = item.orig.clone()
+		}
+	}
+
+	if orig.is_empty() { return null }
+
+	loaded := load_project_overlay(path, overlay)
+	if loaded.is_error() { return null }
+
+	graph := loaded.get()
+	file := graph.path_to_id.get(path)
+	if file == null { return null }
+
+	dep := graph.modules[file.to_int()].spec_to_dep.get(spec)
+	if dep == null { return null }
+
+	target := graph.modules[dep.to_int()]
+
+	for decl in target.ast.decls {
+		if target.ast.tag(
+			decl
+		) == NK_IMPORT_DECL { continue }
+		if target.ast.lhs(decl) == 0 { continue }
+		if target.ast.strings.get(
+			target.ast.lhs(decl)
+		) != orig { continue }
+
+		name_start := find_name(
+			target.source,
+			target.ast.span(decl).start.to_int(),
+			orig,
+		)
+		if name_start < 0 { continue }
+
+		return declaration_text(target.source, target.ast, name_start)
+	}
+
+	return null
+}
+
 // The type of the local declared at `at`, from its definition in the checked project.
 fn local_type_text(path String, overlay Map[String, String], at Int) String? {
 	loaded := load_project_overlay(path, overlay)
@@ -228,6 +286,9 @@ export fn hover(
 		shown = param_type_text(ast, source, hit.def_start, hit.name)
 	} else if hit.kind == OCC_TOP {
 		shown = declaration_text(source, ast, hit.def_start)
+		if shown != null { return result_json(source, hit, shown or "") }
+	} else if hit.kind == OCC_IMPORT {
+		shown = import_text(path, source, overlay, ast, hit.def_start)
 		if shown != null { return result_json(source, hit, shown or "") }
 	} else if hit.kind == OCC_LOCAL {
 		shown = local_type_text(path, overlay, hit.def_start)
