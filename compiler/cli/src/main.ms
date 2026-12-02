@@ -4,19 +4,25 @@
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 // ms: allow_effect std.process.run
 // ms: allow_effect std.system.read
 
 // `ms1`: self-hosted Manuscript compiler CLI (Stage 1a vertical slice).
 import (
+	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
-	arguments, environment from "@std/os/env.ms",
+	arguments from "@std/os/env.ms",
 	read_file, remove, temporary_directory from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
 	run from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
 
+	fmt_command from "./fmt_command.ms",
+	init_command from "./init_command.ms",
+	discover from "./layout.ms",
+	MS_VERSION from "./version.ms",
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
 	emit_cranelift_object_with_debug from "@emit_cl/emit_cl.ms",
@@ -46,14 +52,6 @@ import (
 
 fn note(msg String) Void {
 	void stderr().write(f"{msg}\n").get()
-}
-
-fn env_or(name, fallback String) String {
-	all := environment().get_or(Map[String, String]())
-	found := all.get(name)
-	if found != null { return found.clone() }
-
-	return fallback.clone()
 }
 
 fn host_triple() String {
@@ -281,12 +279,21 @@ fn build_unit(
 		return 1
 	}
 
-	lld_path := env_or("MS_LLD", "")
+	files := discover()
+	lld_path := files.lld.clone()
 	var extra_libs = List[String]()
 	extra_libs.extend(link_libs)
 
 	if mir.uses_runtime {
-		rt_dir := env_or("MS_RUNTIME_DIR", ".artifacts/bootstrap/ms/lib/ms/runtime")
+		rt_dir := files.runtime.clone()
+
+		if rt_dir == "" {
+			note(
+				"the runtime archives were not found; set MS_RUNTIME_DIR or install ms1 under a prefix with lib/ms"
+			)
+			return 1
+		}
+
 		rt_res := runtime_link_args(rt_dir)
 
 		if rt_res.is_error() {
@@ -298,13 +305,12 @@ fn build_unit(
 	}
 
 	if debug {
-		cl_lib := env_or(
-			"MS_CRANELIFT",
-			".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so",
-		)
+		cl_lib := files.cranelift.clone()
 
 		if cl_lib == "" {
-			note("MS_CRANELIFT is not set")
+			note(
+				"the Cranelift library was not found; set MS_CRANELIFT or install ms1 under a prefix with lib/ms"
+			)
 			return 1
 		}
 
@@ -331,10 +337,12 @@ fn build_unit(
 		return 0
 	}
 
-	llvm_lib := env_or("MS_LLVM", "")
+	llvm_lib := files.llvm.clone()
 
 	if llvm_lib == "" {
-		note("MS_LLVM is not set")
+		note(
+			"the LLVM library was not found; set MS_LLVM or install ms1 under a prefix with lib/ms"
+		)
 		return 1
 	}
 
@@ -717,77 +725,63 @@ fn cmd_check_file(file String, json_mode, with_text Bool) Int {
 	return 1
 }
 
-fn main() Int {
-	args := arguments()
+type FileOptions {
+	file String
+}
 
-	if args.length() < 2 {
-		note(
-			"usage: ms1 (check|build|run|parse-dir) [--build-type Debug|Release] [--emit mir|ir] <path> [-o <out>]"
-		)
-		return 2
+type CheckOptions {
+	file String
+	json, with_text Bool
+}
+
+type BuildOptions {
+	file, build_type, emit String
+	link List[String]
+	output String
+}
+
+type RunOptions {
+	file, build_type String
+	link List[String]
+	args List[String]
+}
+
+type TestOptions {
+	file, build_type String
+	json Bool
+	link List[String]
+	args List[String]
+}
+
+fn cmd_load(file String) Int {
+	graph_res := load_project(file)
+
+	if graph_res.is_error() {
+		note(graph_res.err().message)
+		return 1
 	}
 
-	cmd := args[0]
-	if cmd == "parse-dir" {
-		return parse_dir(args[1])
+	graph := graph_res.get()
+	var std_count = 0
+	var node_count = 0
+
+	for m in graph.modules {
+		if m.is_stdlib { std_count += 1 }
+		node_count += m.ast.tags.length()
 	}
 
-	var debug = true
-	var emit_kind = ""
-	var output = ""
-	var file = ""
-	var json_mode = false
-	var with_text = false
-	var link_libs = List[String]()
-	var run_args = List[String]()
-	var i = 1
-
-	while i < args.length() {
-		arg := args[i]
-
-		if arg == "--" {
-			i += 1
-
-			while i < args.length() {
-				run_args.append(args[i].clone())
-				i += 1
-			}
-
-			break
-		} else if arg == "--build-type" and i + 1 < args.length() {
-			debug = args[i + 1] != "Release"
-			i += 2
-		} else if arg == "--only" and i + 1 < args.length() {
-			i += 2
-		} else if arg == "--json" {
-			json_mode = true
-			i += 1
-		} else if arg == "--with-text" {
-			with_text = true
-			i += 1
-		} else if arg == "--deny-warnings" {
-			i += 1
-		} else if arg == "--emit" and i + 1 < args.length() {
-			emit_kind = args[i + 1].clone()
-			i += 2
-		} else if arg == "--link" and i + 1 < args.length() {
-			link_libs.append(args[i + 1].clone())
-			i += 2
-		} else if arg == "-o" and i + 1 < args.length() {
-			output = args[i + 1].clone()
-			i += 2
-		} else {
-			file = arg.clone()
-			i += 1
-		}
+	user_count := graph.modules.length() - std_count
+	for d in graph.diags {
+		note(d)
 	}
+	print(
+		f"{file}: {graph.modules.length()} modules ({user_count} user, {std_count} stdlib), {node_count} AST nodes, {graph.diags.length()} diags"
+	)
+	return if graph.diags.is_empty() { 0 } else { 1 }
+}
 
-	if file == "" {
-		note("missing input .ms file")
-		return 2
-	}
-
-	if cmd == "load" {
+fn cmd_check(file String, json_mode, with_text Bool) Int {
+	if file.ends_with("ms.toml") and not json_mode {
 		graph_res := load_project(file)
 
 		if graph_res.is_error() {
@@ -795,102 +789,218 @@ fn main() Int {
 			return 1
 		}
 
-		graph := graph_res.get()
-		var std_count = 0
-		var node_count = 0
+		rep_res := check_workspace(graph_res.get())
 
-		for m in graph.modules {
-			if m.is_stdlib { std_count += 1 }
-			node_count += m.ast.tags.length()
+		if rep_res.is_error() {
+			note(rep_res.err().message)
+			return 1
 		}
 
-		user_count := graph.modules.length() - std_count
-		for d in graph.diags {
-			note(d)
-		}
+		rep := rep_res.get()
+		for d in rep.diags { note(d) }
 		print(
-			f"{file}: {graph.modules.length()} modules ({user_count} user, {std_count} stdlib), {node_count} AST nodes, {graph.diags.length()} diags"
+			f"Checked {file}: {rep.module_count} modules, {rep.fn_count} fns, {rep.type_count} types, {rep.diags.length()} diags"
 		)
-		return if graph.diags.is_empty() { 0 } else { 1 }
+		return if rep.diags.is_empty() { 0 } else { 1 }
 	}
 
-	if cmd == "check" {
-		if file.ends_with("ms.toml") and not json_mode {
-			graph_res := load_project(file)
+	return cmd_check_file(file, json_mode, with_text)
+}
 
-			if graph_res.is_error() {
-				note(graph_res.err().message)
-				return 1
-			}
-
-			rep_res := check_workspace(graph_res.get())
-
-			if rep_res.is_error() {
-				note(rep_res.err().message)
-				return 1
-			}
-
-			rep := rep_res.get()
-			for d in rep.diags { note(d) }
-			print(
-				f"Checked {file}: {rep.module_count} modules, {rep.fn_count} fns, {rep.type_count} types, {rep.diags.length()} diags"
-			)
-			return if rep.diags.is_empty() { 0 } else { 1 }
-		}
-
-		return cmd_check_file(file, json_mode, with_text)
+fn cmd_build(options BuildOptions) Int {
+	debug := options.build_type != "Release"
+	if options.emit != "" {
+		return compile_to_object(options.file, debug, options.emit)
 	}
 
-	if cmd == "build" and emit_kind != "" {
-		return compile_to_object(file, debug, emit_kind)
+	out_path := if options.output != "" { options.output.clone() } else { "a.out" }
+	code := build_file(options.file, out_path, debug, options.link.clone())
+	if code == 0 { print(f"Built {out_path}") }
+	return code
+}
+
+fn cmd_run(options RunOptions) Int {
+	tmp_res := temporary_directory("ms1-run-")
+
+	if tmp_res.is_error() {
+		note(tmp_res.err().message)
+		return 1
 	}
 
-	if cmd == "build" {
-		out_path := if output != "" { output } else { "a.out" }
-		code := build_file(file, out_path, debug, link_libs)
-		if code == 0 { print(f"Built {out_path}") }
-		return code
+	bin := f"{tmp_res.get()}/prog"
+	code := build_file(
+		options.file,
+		bin,
+		options.build_type != "Release",
+		options.link.clone(),
+	)
+	if code != 0 { return code }
+
+	run_res := run(bin, options.args.clone()).wait()
+	void remove(bin)
+
+	if run_res.is_error() {
+		note(run_res.err().message)
+		return 1
 	}
 
-	if cmd == "run" {
-		tmp_res := temporary_directory("ms1-run-")
+	res := run_res.get()
+	if not res.stdout.is_empty() {
+		void stdout().write(res.stdout.decode_utf8() or "").get()
+	}
+	if not res.stderr.is_empty() {
+		void stderr().write(res.stderr.decode_utf8() or "").get()
+	}
+	if res.exit_code < 0 or res.exit_code > 125 {
+		exit(res.exit_code.to_uint32() or 1)
+	}
+	return res.exit_code
+}
 
-		if tmp_res.is_error() {
-			note(tmp_res.err().message)
-			return 1
-		}
+fn build_type_flag() Flag {
+	return Flag(
+		"build-type",
+		FlagKind.String,
+		default: "Debug",
+		help: "Debug (Cranelift) or Release (LLVM)",
+		choices: ["Debug", "Release"],
+	)
+}
 
-		bin := f"{tmp_res.get()}/prog"
-		code := build_file(file, bin, debug, link_libs)
-		if code != 0 { return code }
+fn link_flag() Flag {
+	return Flag(
+		"link",
+		FlagKind.List,
+		help: "Object or static library defining extern symbols (repeatable)",
+	)
+}
 
-		run_res := run(bin, run_args).wait()
-		void remove(bin)
+fn file_arg() Arg {
+	return Arg("file", help: "The .ms file, project directory or ms.toml")
+}
 
-		if run_res.is_error() {
-			note(run_res.err().message)
-			return 1
-		}
+fn program_args() Arg {
+	return Arg(
+		"args",
+		help: "Arguments after -- for the program",
+		required: false,
+		rest: true,
+	)
+}
 
-		res := run_res.get()
-		if not res.stdout.is_empty() {
-			void stdout().write(res.stdout.decode_utf8() or "").get()
-		}
-		if not res.stderr.is_empty() {
-			void stderr().write(res.stderr.decode_utf8() or "").get()
-		}
-		if res.exit_code < 0 or res.exit_code > 125 {
-			exit(res.exit_code.to_uint32() or 1)
-		}
-		return res.exit_code
+fn commands() Command {
+	return Command(
+		name: "ms1",
+		about: "Self-hosted Manuscript compiler",
+		children: [
+			fmt_command(),
+			init_command(),
+			command[CheckOptions](
+				name: "check",
+				about: "Type-check a file, project or workspace",
+				flags: [
+					Flag(
+						"json",
+						FlagKind.Bool,
+						help: "Emit versioned JSON diagnostics",
+					),
+					Flag(
+						"with-text",
+						FlagKind.Bool,
+						help: "Include the text output in the JSON",
+					),
+					Flag(
+						"only",
+						default: "",
+						help: "Accepted for compatibility; ignored",
+					),
+					Flag(
+						"deny-warnings",
+						FlagKind.Bool,
+						help: "Accepted for compatibility; ignored",
+					),
+				],
+				args: [file_arg()],
+				run: o => ok(cmd_check(o.file, o.json, o.with_text)),
+			),
+			command[BuildOptions](
+				name: "build",
+				about: "Compile to a native executable",
+				flags: [
+					build_type_flag(),
+					link_flag(),
+					Flag(
+						"emit",
+						default: "",
+						help: "Stop after check, mir or ir and print it",
+						choices: ["", "check", "mir", "ir"],
+					),
+					Flag(
+						"output",
+						FlagKind.String,
+						"o",
+						default: "",
+						help: "Executable path (default a.out)",
+					),
+				],
+				args: [file_arg()],
+				run: o => ok(cmd_build(o)),
+			),
+			command[RunOptions](
+				name: "run",
+				about: "Build and run a program",
+				flags: [build_type_flag(), link_flag()],
+				args: [file_arg(), program_args()],
+				run: o => ok(cmd_run(o)),
+			),
+			command[TestOptions](
+				name: "test",
+				about: "Build and run a project's tests",
+				flags: [
+					build_type_flag(),
+					link_flag(),
+					Flag(
+						"json",
+						FlagKind.Bool,
+						help: "Emit a JSON report",
+					),
+				],
+				args: [file_arg(), program_args()],
+				run: o => ok(
+					cmd_test(
+						o.file,
+						o.build_type != "Release",
+						o.json,
+						o.link.clone(),
+						o.args.clone(),
+					)
+				),
+			),
+			command[FileOptions](
+				name: "load",
+				about: "Load a project and print module counts",
+				args: [file_arg()],
+				run: o => ok(cmd_load(o.file)),
+			),
+			command[FileOptions](
+				name: "parse-dir",
+				about: "Parse every .ms file under a directory",
+				args: [Arg("file", help: "The directory")],
+				run: o => ok(parse_dir(o.file)),
+			),
+		],
+	)
+}
+
+fn main() Int {
+	args := arguments()
+
+	if args.length() == 1 and (args[0] == "--version" or args[0] == "-V") {
+		print(f"Manuscript {MS_VERSION}")
+		return 0
 	}
 
-	if cmd == "test" {
-		return cmd_test(file, debug, json_mode, link_libs, run_args)
-	}
-
-	note(f"unknown command `{cmd}`")
-	return 2
+	return commands().execute(args)
 }
 
 fn cmd_test(file String, debug, json_mode Bool, link_libs, run_args List[String]) Int {
