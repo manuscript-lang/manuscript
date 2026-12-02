@@ -88,7 +88,7 @@ import (
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
-	is_fn_ty from "@hir/types.ms",
+	is_fn_ty, is_struct_ty, struct_idx from "@hir/types.ms",
 	LineTable from "@syntax/diag.ms",
 	Diagnostic from "@syntax/span.ms",
 )
@@ -252,14 +252,21 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 
 // A binding from a bare name views that value instead of taking it: `lid` names what
 // `rhs` names. Returns false when `rhs` is anything else.
-fn var OwnChecker.bind_view(lid, rhs, stmt UInt32) Bool {
-	if rhs == HIR_NONE or self.hir.tag(
-		rhs
-	) != HK_LOCAL_GET { return false }
-	if is_copy_type(self.func.local_types[lid.to_int()]) { return false }
+fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
+	if rhs == HIR_NONE or is_copy_type(self.func.local_types[lid.to_int()]) { return false }
 
-	self.use_local(rhs, self.hir.lhs(rhs), false)
-	self.root[lid.to_int()] = self.root[self.hir.lhs(rhs).to_int()]
+	tag := self.hir.tag(rhs)
+	if tag != HK_LOCAL_GET and not (places and tag == HK_FIELD_GET) { return false }
+
+	// `.clone()` of a place answers the place; the copy is a new owner.
+	if self.cloned[rhs.to_int()] { return false }
+
+	// A name, or a field path of a name, is viewed in place.
+	source := self.path_root(rhs)
+	if source < 0 { return false }
+
+	self.use_local(rhs, source.to_uint32() or 0, false)
+	self.root[lid.to_int()] = self.root[source]
 	self.bound_at[lid.to_int()] = stmt
 	self.broken[lid.to_int()] = HIR_NONE
 	self.state[lid.to_int()] = OWN_LIVE
@@ -283,10 +290,62 @@ fn var OwnChecker.change(target, node UInt32) Void {
 	)
 }
 
+// The written form of a field path (`pair.first`) and the local it starts at, or an
+// empty text when the path is not a plain name and fields.
+fn OwnChecker.path_text(id UInt32) String {
+	tag := self.hir.tag(id)
+	if tag == HK_LOCAL_GET {
+		return self.func.local_names[self.hir.lhs(id).to_int()].clone()
+	}
+	if tag != HK_FIELD_GET { return "" }
+
+	target := self.hir.lhs(id)
+	base := self.path_text(target)
+	ty := self.hir.ty(target)
+	if base.is_empty() or not is_struct_ty(ty) { return "" }
+
+	fields := self.hir.structs[struct_idx(ty)].field_names
+	field := self.hir.rhs(id).to_int()
+	if field >= fields.length() { return "" }
+
+	return f"{base}.{fields[field]}"
+}
+
+// The local a field path starts at, or -1.
+fn OwnChecker.path_root(id UInt32) Int {
+	tag := self.hir.tag(id)
+	if tag == HK_LOCAL_GET {
+		return self.hir.lhs(id).to_int()
+	}
+	if tag == HK_FIELD_GET { return self.path_root(self.hir.lhs(id)) }
+
+	return -1
+}
+
+// A field of a value someone else owns, handed to a new owner, would be copied
+// without a written `.clone()`.
+fn var OwnChecker.field_handed_on(id UInt32) Void {
+	if is_copy_type(self.hir.ty(id)) or self.cloned[id.to_int()] { return }
+
+	root := self.path_root(id)
+	if root < 0 or not self.views[self.root[root]] { return }
+
+	path := self.path_text(id)
+	if path.is_empty() { return }
+
+	self.err(
+		id,
+		f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would get a hidden copy; write `{path}.clone()` to copy it",
+	)
+}
+
 fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if id == HIR_NONE { return }
 
 	tag := self.hir.tag(id)
+	if tag == HK_FIELD_GET and move_target {
+		self.field_handed_on(id)
+	}
 
 	if tag == HK_LOCAL_GET {
 		self.use_local(
@@ -497,10 +556,13 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 // A loop body: a non-copy local live before the loop that the body moves without
 // giving it a new value would be unavailable on the next iteration.
-fn var OwnChecker.check_loop(body UInt32) Void {
+fn var OwnChecker.check_loop(body UInt32, item Int) Void {
 	before := self.state.clone()
 	root_before := self.root.clone()
 	self.check_block(body)
+
+	// The loop variable is a fresh value on every iteration.
+	if item >= 0 { self.state[item] = OWN_LIVE }
 	for i in 0..self.root.length() {
 		if self.root[i] != root_before[i] { self.root[i] = i }
 	}
@@ -548,9 +610,21 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 	if tag == HK_LOCAL_DEF {
 		lid := self.hir.lhs(id)
-		if self.bind_view(lid, self.hir.rhs(id), id) { return }
+		if self.bind_view(
+			lid,
+			self.hir.rhs(id),
+			id,
+			true,
+		) { return }
 
-		self.check_expr(self.hir.rhs(id), true)
+		rhs := self.hir.rhs(id)
+
+		// A name bound to `place or d` looks at the place, as `place` alone would.
+		looks := (
+			self.hir.tag(rhs) == HK_NULLABLE_OR
+			and self.hir.tag(self.hir.lhs(rhs)) == HK_FIELD_GET
+		)
+		self.check_expr(rhs, not looks)
 		self.root[lid.to_int()] = lid.to_int()
 		self.broken[lid.to_int()] = HIR_NONE
 		self.state[lid.to_int()] = OWN_LIVE
@@ -563,6 +637,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		viewed := (
 			self.hir.rhs(id) != HIR_NONE
 			and self.hir.tag(self.hir.rhs(id)) == HK_LOCAL_GET
+			and not self.cloned[self.hir.rhs(id).to_int()]
 		)
 		if not viewed { self.check_expr(self.hir.rhs(id), true) }
 
@@ -583,6 +658,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			lid,
 			self.hir.rhs(id),
 			id,
+			false,
 		) { return }
 
 		self.root[idx] = idx
@@ -605,15 +681,21 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 	if tag == HK_WHILE {
 		self.check_expr(self.hir.lhs(id), false)
-		self.check_loop(self.hir.rhs(id))
+		self.check_loop(self.hir.rhs(id), -1)
 		return
 	}
 
 	if tag == HK_FOR_LIST {
 		ex := self.hir.rhs(id).to_int()
 		self.check_expr(self.hir.extra[ex], false)
-		self.state[self.hir.lhs(id).to_int()] = OWN_LIVE
-		self.check_loop(self.hir.extra[ex + 1])
+
+		item := self.hir.lhs(id).to_int()
+		self.state[item] = OWN_LIVE
+
+		// The items of a list someone else owns are theirs.
+		listed := self.path_root(self.hir.extra[ex])
+		self.views[item] = listed >= 0 and self.views[self.root[listed]]
+		self.check_loop(self.hir.extra[ex + 1], item)
 		return
 	}
 
@@ -621,7 +703,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		ex := self.hir.rhs(id).to_int()
 		self.check_expr(self.hir.extra[ex], false)
 		self.check_expr(self.hir.extra[ex + 1], false)
-		self.check_loop(self.hir.extra[ex + 2])
+		self.check_loop(self.hir.extra[ex + 2], -1)
 		return
 	}
 
