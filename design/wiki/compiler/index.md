@@ -51,4 +51,5 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A returned view of a temporary is rejected](a-returned-view-of-a-temporary-is-rejected.md): returning a view of a temporary is a compile error.
 - [A closure that keeps a borrowed value needs move or clone](a-closure-that-keeps-a-borrowed-value-needs-move-or-clone.md): escaping closures require `move` or `.clone()`.
 - [Lowering tables grow; a fixed cap turns a view into a copy](lowering-tables-grow-instead-of-capping.md): grow view-tracking tables dynamically.
+- [The inliner does not peel a recursive callee from outside its cycle](the-inliner-does-not-peel-a-recursive-callee-from-outside-its-cycle.md): repeated inlining of a check-free recursive callee exploded `load_manifest`.
 - [`m.get(k) or d` answers a view of the entry or of `d`](a-map-get-or-answers-a-view-of-the-entry-or-the-fallback.md): `Map.get_or` returns a borrowed view without copying.
