@@ -51,7 +51,14 @@ static bool funcs_sorted(const MsTables *tables) {
 
 /* Fills `order` with the indices of `count` keys in address order. `keys` and `spare` are scratch of `count`. */
 static void order_by_address(SortKey *keys, SortKey *spare, size_t count, uint32_t *order) {
-  sort_keys(keys, spare, count);
+  /* Parts joined in link order are usually in address order already: skip the merge passes. */
+  bool in_order = true;
+  for (size_t i = 1; i < count && in_order; i++) {
+    in_order = keys[i - 1].address <= keys[i].address;
+  }
+  if (!in_order) {
+    sort_keys(keys, spare, count);
+  }
   for (size_t i = 0; i < count; i++) {
     order[i] = keys[i].index;
   }

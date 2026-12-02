@@ -12,6 +12,7 @@ import (
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret from "./cl_ffi.ms",
+	described_count, described_kinds from "@mir/described.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
@@ -37,6 +38,7 @@ import (
 	MIR_TY_VOID,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
+	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
 export TY_ERROR_VAL UInt32 := 15
@@ -80,6 +82,15 @@ export fn is_scalar_ty(ty UInt32) Bool {
 export fn is_float_ty(ty UInt32) Bool => ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64
 
 export fn is_unsigned_ty(ty UInt32) Bool => (ty >= MIR_TY_UINT8 and ty <= MIR_TY_UINT64)
+
+// A runtime object held as one word (BigInt): natives take and return it by value.
+export fn is_word_ty(module MirModule, ty UInt32) Bool {
+	return (
+		ty >= MIR_TY_STRUCT_BASE
+		and ty < MIR_TY_ENUM_BASE
+		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
+	)
+}
 
 export fn is_extern_direct(ty UInt32) Bool => (ty == MIR_TY_VOID or is_scalar_ty(ty))
 
@@ -349,12 +360,36 @@ export fn declare_thunk_sig(c UInt64, module MirModule, mf MirFunc) UInt32 {
 // Extern "C" / msrt_* / msstd_* signature matching emit_llvm.ms:1950-2013.
 export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 	sig := ms_cl_sig_new(c)
+	kinds := described_kinds(module, f.name)
+	limit := described_count(kinds, f.ret_type)
+	var ki = 0
 
 	for p in 0..f.param_count.to_int() {
 		pty := f.local_types[p]
 		is_var := p < f.param_is_var.length() and f.param_is_var[p]
 
-		if is_var {
+		// A generic native's type descriptors come before the operand they describe.
+		while ki < limit and kinds[ki] == NS_VALUE_DESC {
+			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+			ki += 1
+		}
+
+		by_address := (
+			ki < limit
+			and (kinds[ki] == NS_ADDR_MUT or kinds[ki] == NS_ADDR_IN)
+		)
+		if ki < limit { ki += 1 }
+
+		if (
+			by_address
+			or (
+				pty >= MIR_TY_FN_BASE
+				and pty < MIR_TY_NULLABLE_BASE
+				and not is_var
+			)
+		) {
+			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		} else if is_var {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		} else if is_extern_direct(pty) {
 			ms_cl_sig_param(c, sig, cl_scalar_ty(pty), CL_EXT_NONE)
@@ -372,12 +407,22 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		}
 	}
 
+	while ki < limit and kinds[ki] == NS_VALUE_DESC {
+		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		ki += 1
+	}
+
 	if f.ret_type == MIR_TY_VOID {
 		return sig
 	}
 
 	if is_extern_direct(f.ret_type) {
 		ms_cl_sig_ret(c, sig, cl_scalar_ty(f.ret_type), CL_EXT_NONE)
+		return sig
+	}
+
+	if is_word_ty(module, f.ret_type) {
+		ms_cl_sig_ret(c, sig, CL_I64, CL_EXT_NONE)
 		return sig
 	}
 
