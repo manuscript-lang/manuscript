@@ -95,6 +95,29 @@ export fn declaration_text(source String, ast Ast, at Int) String? {
 	return null
 }
 
+// The hover of the top-level constant whose name starts at `at`, shown as `name Type`
+// (`shown`), with the comment above it.
+export fn constant_declaration(source String, ast Ast, at Int, shown String) String {
+	var docs = ""
+
+	for decl in ast.decls {
+		span := ast.span(decl)
+		if at < span.start.to_int() or at >= span.end.to_int() { continue }
+
+		var start = span.start.to_int()
+		if start >= 7 and source.slice(
+			start - 7,
+			start,
+		) == "export " { start -= 7 }
+
+		line := position_at(source, line_starts(source), start).line + 1
+		docs = declaration_comment(source, start, line)
+	}
+
+	text := f"```manuscript\n{shown}\n```"
+	return if docs.is_empty() { text } else { f"{text}\n\n{docs}" }
+}
+
 // `text` with each whole word `from` written as `to`.
 fn replace_word(text, from, to String) String {
 	var out = text.clone()

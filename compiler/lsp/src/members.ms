@@ -9,7 +9,7 @@ import (
 	HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	is_nullable_ty, is_struct_ty, nullable_inner, struct_idx from "@hir/types.ms",
-	Ast, NK_FN_DECL, NK_MEMBER from "@syntax/ast.ms",
+	Ast, NK_FN_DECL, NK_IDENT, NK_MEMBER from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	find_name from "@tooling/occurrences.ms",
 )
@@ -54,6 +54,27 @@ export fn member_at(ast Ast, source String, offset Int) MemberHit? {
 	return null
 }
 
+// The type of `self` in the method around bytes `a..b`: its first parameter.
+export fn receiver_type_at(hir HirModule, file UInt32, a, b Int) UInt32? {
+	var best UInt32? = null
+	var width = 0
+
+	for func in hir.funcs {
+		span := func.span
+		if span.file != file or span.start.to_int() > a or span.end.to_int() < b { continue }
+		if func.param_names.is_empty() or func.param_names[0] != "self" { continue }
+
+		size := span.end.to_int() - span.start.to_int()
+
+		if best == null or size < width {
+			best = func.param_types[0]
+			width = size
+		}
+	}
+
+	return best
+}
+
 // The first checked expression written exactly over `start..end`, its type.
 export fn type_over(hir HirModule, file, start, end UInt32) UInt32? {
 	for id in 1..hir.tags.length() {
@@ -75,12 +96,13 @@ export fn receiver_type(hir HirModule, file, start, end UInt32) UInt32? {
 	return if is_nullable_ty(ty) { nullable_inner(ty) } else { ty }
 }
 
-// `List[Int]?` is received by `List`.
+// `List[Int]?` is received by `List`, and `Int!` by `Result`.
 export fn receiver_name(shown String) String {
 	var name = shown.clone()
-	while name.ends_with("?") or name.ends_with("!") {
+	while name.ends_with("?") {
 		name = name.slice(0, name.length() - 1).clone()
 	}
+	if name.ends_with("!") { return "Result" }
 
 	open := name.index_of("[")
 	if open != null { name = name.slice(0, open).clone() }
@@ -120,6 +142,21 @@ fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? 
 }
 
 // The hover of the member `hit` of the module `file` of `graph`, checked as `hir`.
+// The type of the value in front of the member `hit`.
+fn member_receiver(hir HirModule, file UInt32, ast Ast, hit MemberHit) UInt32? {
+	target := ast.span(ast.lhs(hit.node))
+	found := receiver_type(hir, file, target.start, target.end)
+	if found != null { return found }
+
+	// An assignment target has no checked expression of its own over `self`.
+	owner := ast.lhs(hit.node)
+	if ast.tag(owner) != NK_IDENT or ast.strings.get(ast.lhs(owner)) != "self" {
+		return null
+	}
+
+	return receiver_type_at(hir, file, target.start.to_int(), target.end.to_int())
+}
+
 export fn member_text(
 	graph ProjectGraph,
 	hir HirModule,
@@ -128,8 +165,7 @@ export fn member_text(
 	ast Ast,
 	hit MemberHit,
 ) String? {
-	target := ast.span(ast.lhs(hit.node))
-	ty := receiver_type(hir, file, target.start, target.end)
+	ty := member_receiver(hir, file, ast, hit)
 	if ty == null { return null }
 
 	receiver := receiver_name(type_show(hir, ty))
