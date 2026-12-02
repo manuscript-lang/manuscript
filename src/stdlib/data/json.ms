@@ -36,6 +36,9 @@ export type StringifyOptions {
 	// True makes any value without a JSON form, anywhere in the document, return
 	// `EBADMSG`.
 	strict Bool = false
+	// True escapes `<`, `>`, `&`, U+2028 and U+2029 in strings as `\uXXXX`, so the text
+	// can sit in an HTML page.
+	html_safe Bool = false
 }
 
 /*
@@ -293,13 +296,15 @@ Encodes a `Data` value as JSON text; a type that is not `Data` is rejected at co
   alternatives follow the ordinary rules, so `ok(5)` is `{"ok":{"value":5}}`.
 - A `JsonValue` is written as stored, so parsed documents mix with typed data.
 - A type that implements `JsonEncode` is written as the `JsonValue` its `to_json` returns, instead of any rule above.
-- Strings are UTF-8 JSON strings; only quotes, backslashes and control characters are escaped, so `<`, `>` and `&` stay as written.
+- Strings are UTF-8 JSON strings; only quotes, backslashes and control characters are escaped, so `<`, `>` and `&` stay as written unless `html_safe` is set.
 - Values are read when `stringify` runs, so later mutation does not change the text. Ownership
   prevents cyclic values; each contained value is encoded where it appears.
 
 `strict` makes any value without a JSON form, anywhere in the document, return `EBADMSG` instead
 of being omitted or written as `null`. This covers `Void`; functions, resources and interface values
 fail the `Data` bound at compile time. A field holding `null` is still omitted.
+
+`html_safe` escapes `<`, `>`, `&`, U+2028 and U+2029 in strings as `\uXXXX`.
 
 `indent` pretty-prints with that many spaces per level, at most 10; null or 0 is compact. Empty
 containers stay `{}` and `[]`, and a space follows each colon. `max_bytes` bounds the output,
@@ -329,6 +334,7 @@ export fn stringify[T Data](
 		options.max_bytes,
 		options.indent,
 		options.strict,
+		options.html_safe,
 	)
 }
 

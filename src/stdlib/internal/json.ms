@@ -16,5 +16,6 @@ export extern fn msstd_json_stringify[T](
 	value T,
 	max_bytes,
 	indent Int?,
-	strict Bool,
+	strict,
+	html_safe Bool,
 ) String!
