@@ -206,6 +206,7 @@ export type HirModule {
 	map_vals List[UInt32] = []
 	promise_inners List[UInt32] = []
 	fn_sig_params List[List[UInt32]] = []
+	fn_sig_param_vars List[List[Bool]] = []
 	fn_sig_rets List[UInt32] = []
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []

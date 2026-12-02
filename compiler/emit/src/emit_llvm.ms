@@ -1087,6 +1087,12 @@ fn emit_inst(
 		src_ty := f.tys[a.to_int()]
 		s_llvm := llvm_ty(module, src_ty)
 		d_llvm := llvm_ty(module, ty)
+
+		if s_llvm == d_llvm {
+			lines.append(f"  %v{id} = freeze {d_llvm} %v{a}")
+			return
+		}
+
 		src_f := src_ty == MIR_TY_FLOAT32 or src_ty == MIR_TY_FLOAT64
 		dst_f := ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64
 
@@ -1430,6 +1436,17 @@ fn emit_inst(
 				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr @ms_fn_{fn_name}, 0"
 			)
 			lines.append(f"  %v{id} = insertvalue \{ ptr, ptr \} %c0_{id}, ptr null, 1")
+		} else if (
+			f.ops[b.to_int()] == MOP_LOCAL_ADDR
+			or f.ops[b.to_int()] == MOP_FIELD_ADDR
+			or f.ops[b.to_int()] == MOP_LIST_ELEM_ADDR
+		) {
+			lines.append(
+				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr @ms_fn_{fn_name}, 0"
+			)
+			lines.append(
+				f"  %v{id} = insertvalue \{ ptr, ptr \} %c0_{id}, ptr %v{b}, 1"
+			)
 		} else {
 			env_ty := llvm_ty(module, f.tys[b.to_int()])
 			lines.append(f"  %cs_{id} = getelementptr {env_ty}, ptr null, i32 1")
@@ -1457,7 +1474,17 @@ fn emit_inst(
 
 		for k in 0..argc {
 			av := f.extra[ex + 1 + k]
-			cargs.append(f"{llvm_ty(module, f.tys[av.to_int()])} %v{av}")
+			av_op := f.ops[av.to_int()]
+
+			if (
+				av_op == MOP_LOCAL_ADDR
+				or av_op == MOP_FIELD_ADDR
+				or av_op == MOP_LIST_ELEM_ADDR
+			) {
+				cargs.append(f"ptr %v{av}")
+			} else {
+				cargs.append(f"{llvm_ty(module, f.tys[av.to_int()])} %v{av}")
+			}
 		}
 
 		if ty == MIR_TY_VOID {

@@ -1170,6 +1170,14 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 
 		mi := cx.body_mod_ids[i]
 		mod := graph.modules[mi]
+		if (
+			cx.fn_decl_nodes[i] != AST_NONE
+			and cx.fn_substs[i].is_empty()
+			and not mod.ast.type_params(cx.fn_decl_nodes[i]).is_empty()
+		) {
+			continue
+		}
+
 		cx.fn_index = cx.method_fns.clone()
 		for e in mod_fns[mi].entries() { cx.fn_index[e.key.clone()] = e.value }
 		cx.struct_index = mod_structs[mi].clone()
