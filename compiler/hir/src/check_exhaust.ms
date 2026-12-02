@@ -37,7 +37,6 @@ export fn check_match_exhaustiveness(
 	match_node UInt32,
 	move span Span,
 ) Void {
-	void span
 	if not is_enum_ty(scrut_ty) { return }
 
 	en := cx.hir.enums[enum_idx(scrut_ty)].clone()
@@ -64,7 +63,7 @@ export fn check_match_exhaustiveness(
 
 	arms := missing.map(name => f"'{name} => ...'").join(", ")
 	cx.report(
-		ast.span(ast.lhs(match_node)).clone(),
+		span,
 		f"non-exhaustive match; missing cases: {missing.join(", ")}, or add a final '_ => ...' arm; add the arms {arms}",
 	)
 }
