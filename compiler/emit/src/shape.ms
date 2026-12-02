@@ -107,10 +107,7 @@ fn tree_ctor_ir(module MirModule, ty UInt32, var lines List[String]) Void {
 		f"define internal i64 @.json_tree_ctor.{ty}(i64 %kind, ptr %payload, ptr %out) \{"
 	)
 
-	var targets = List[String]()
-	for c in 0..6 {
-		targets.append(f"i64 {c}, label %c{c}")
-	}
+	targets := (0..6).map(c => f"i64 {c}, label %c{c}")
 	lines.append(f"  switch i64 %kind, label %c0 [{targets.join(" ")}]")
 
 	for c in 0..6 {
@@ -464,9 +461,9 @@ fn alternative_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) 
 		fnames.append(add_name(b, fname))
 	}
 
-	var cnames = List[Int]()
-	for c in en.case_names {
-		cnames.append(add_name(b, c))
+	var cnames = en.case_names.map(c => 0)
+	for c in 0..en.case_names.length() {
+		cnames[c] = add_name(b, en.case_names[c])
 	}
 	s.first = b.members.length()
 	s.count = ncases
