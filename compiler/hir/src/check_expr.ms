@@ -21,7 +21,6 @@ import (
 	ret_is_borrow,
 	unescape_str from "./check_helpers.ms",
 	builtin_param_names,
-	call_word_method,
 	emit_binary_op,
 	emit_bool_method,
 	emit_bytes_method,
@@ -33,6 +32,7 @@ import (
 	emit_set_method,
 	emit_str_method,
 	emit_to_string,
+	emit_word_negate,
 	is_builtin_method,
 	is_word_ty,
 	needs_lvalue_ptr from "./check_methods.ms",
@@ -2640,7 +2640,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		oty := cx.hir.ty(operand)
 
 		if op == UOP_NEG and is_word_ty(cx, oty) {
-			negated := call_word_method(cx, oty, "negate", [operand], oty, span.clone())
+			negated := emit_word_negate(cx, operand, oty, span.clone())
 			if negated != HIR_NONE { return negated }
 		}
 

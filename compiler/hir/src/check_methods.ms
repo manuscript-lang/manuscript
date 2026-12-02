@@ -100,7 +100,7 @@ import (
 	HK_WHILE,
 	HirStruct,
 	PURITY_PARTIAL from "./hir.ms",
-	type_show from "./type_show.ms",
+	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_BYTES,
 	TY_ERROR,
@@ -138,6 +138,7 @@ import (
 	nullable_inner,
 	result_ok,
 	struct_idx from "./types.ms",
+	native_sigs from "@natives/native_sigs.ms",
 	BOP_ADD,
 	BOP_AND,
 	BOP_DIV,
@@ -4570,55 +4571,81 @@ export fn is_word_ty(cx Checker, ty UInt32) Bool {
 	return is_struct_ty(ty) and cx.hir.structs[struct_idx(ty)].is_word
 }
 
-// A call of the method `mname` of the word type `ty`, or `HIR_NONE` when it has none.
-export fn call_word_method(
-	var cx Checker,
-	ty UInt32,
-	mname String,
-	args List[UInt32],
-	ret UInt32,
-	move span Span,
-) UInt32 {
-	fid := cx.fn_index.get(f"{cx.hir.structs[struct_idx(ty)].name}__{mname}")
-	if fid == null { return HIR_NONE }
+// `-value` on a word type: the runtime's `negate`, or `HIR_NONE` when the type has none.
+export fn emit_word_negate(var cx Checker, operand, ty UInt32, move span Span) UInt32 {
+	name := f"msstd_{declared_name(cx.hir.structs[struct_idx(ty)].name).lower()}_negate"
+	if not has_native(cx, name) { return HIR_NONE }
 
-	cx.pending_funcs.append(fid)
-
-	cex := cx.hir.push_extra(args.length().to_uint32() or 0)
-	for a in args {
-		_a := cx.hir.push_extra(a)
-	}
-	return cx.hir.add_node(HK_CALL, ret, fid, cex, span)
+	return cx.extern_runtime_call(name, [ty], ty, [operand], span)
 }
 
-// `left op right` on a word type: its arithmetic and comparison methods. `/` and `%`
-// fault on a zero divisor, as unwrapping the method's result does.
+// Whether the runtime has a native called `name`.
+fn has_native(var cx Checker, name String) Bool {
+	if cx.native_names.is_empty() {
+		for sig in native_sigs() {
+			cx.native_names[sig.name.clone()] = true
+		}
+	}
+	return cx.native_names.contains(name)
+}
+
+// `left op right` on a word type, as C lowers it: the runtime's `msstd_<type>_<word>`,
+// or the word a type without it has instead. A comparison reads `compare` against
+// zero. `/` and `%` are `quotient` and `modulo`, which fault on a zero divisor.
 fn emit_word_op(var cx Checker, op, lhs, rhs, ty UInt32, move span Span) UInt32 {
-	var mname = ""
+	var word = ""
+	var fallback = ""
 
 	if op == BOP_ADD {
-		mname = "add"
+		word = "add"
 	} else if op == BOP_SUB {
-		mname = "subtract"
+		word = "subtract"
 	} else if op == BOP_MUL {
-		mname = "multiply"
+		word = "multiply"
 	} else if op == BOP_DIV {
-		mname = "divide"
+		word = "quotient"
+		fallback = "divide"
 	} else if op == BOP_MOD {
-		mname = "remainder"
+		word = "modulo"
+		fallback = "remainder"
+	} else if op == BOP_EQ or op == BOP_NE {
+		word = "equal"
+		fallback = "compare"
+	} else {
+		word = "compare"
 	}
 
-	if not mname.is_empty() {
-		fallible := op == BOP_DIV or op == BOP_MOD
-		rty := if fallible { make_result_ty(ty) } else { ty }
-		call := call_word_method(cx, ty, mname, [lhs, rhs], rty, span.clone())
-		if call == HIR_NONE or not fallible { return call }
+	prefix := f"msstd_{declared_name(cx.hir.structs[struct_idx(ty)].name).lower()}_"
+	if not has_native(cx, f"{prefix}{word}") { word = fallback }
+	if word.is_empty() or not has_native(cx, f"{prefix}{word}") { return HIR_NONE }
 
-		return cx.hir.add_node(HK_RES_UNWRAP_OK, ty, call, 0, span)
+	arith := (
+		op == BOP_ADD
+		or op == BOP_SUB
+		or op == BOP_MUL
+		or op == BOP_DIV
+		or op == BOP_MOD
+	)
+	rty := if arith {
+		ty
+	} else if word == "equal" {
+		TY_BOOL
+	} else {
+		TY_INT
 	}
+	call := cx.extern_runtime_call(
+		f"{prefix}{word}",
+		[ty, ty],
+		rty,
+		[lhs, rhs],
+		span.clone(),
+	)
+	if arith { return call }
 
-	order := call_word_method(cx, ty, "compare", [lhs, rhs], TY_INT, span.clone())
-	if order == HIR_NONE { return HIR_NONE }
+	if word == "equal" {
+		if op == BOP_EQ { return call }
+		return cx.hir.add_node(HK_NOT, TY_BOOL, call, 0, span)
+	}
 
 	var hk = HK_CMP_GE
 
@@ -4635,7 +4662,7 @@ fn emit_word_op(var cx Checker, op, lhs, rhs, ty UInt32, move span Span) UInt32 
 	}
 
 	zero := cx.emit_int_lit(TY_INT, 0, span.clone())
-	return cx.hir.add_node(hk, TY_BOOL, order, zero, span)
+	return cx.hir.add_node(hk, TY_BOOL, call, zero, span)
 }
 
 export fn emit_binary_op(
