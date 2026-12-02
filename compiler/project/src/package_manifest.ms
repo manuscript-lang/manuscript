@@ -1,14 +1,14 @@
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
+// ms: allow_effect std.fs.delete
 
 // What the package commands read of an `ms.toml`: its `[project]` keys,
 // `[dependencies]`,
-// `[effects]` and `[workspace]`, validated as src/compiler/project/manifest.c does. The
-// errors carry the message but not the line and column, which the TOML reader does not
-// report.
+// `[effects]` and `[workspace]`, validated as src/compiler/project/manifest.c does. Each
+// error starts with the line and column of the table header, key or value it is about,
+// which `manifest_toml.ms` records while reading.
 import (
 	Version from "@std/data/semver.ms",
-	TomlValue, parse from "@std/data/toml.ms",
 	canonicalize,
 	create_directory,
 	exists,
@@ -21,7 +21,13 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	check_spec, is_hex from "./lock.ms",
-	as_str, as_table from "./manifest.ms",
+	Pos,
+	TomlDocument,
+	TomlEntry,
+	TomlKind,
+	error_at,
+	parse_manifest,
+	start_of_file from "./manifest_toml.ms",
 	Requirement, parse_requirement, parse_version from "./semver.ms",
 )
 
@@ -100,7 +106,7 @@ fn has_control(text String) Bool {
 
 // The elements of a string list, or the message naming what it wants.
 fn string_list(
-	value TomlValue,
+	entry TomlEntry,
 	noun,
 	plural,
 	example,
@@ -108,46 +114,56 @@ fn string_list(
 	spaces Bool,
 ) List[String]! {
 	shape := f"{plural} are a list of strings: {example}"
+	if entry.kind != TomlKind.Array { return error(Error(shape)) }
 
-	match value {
-		TomlValue.ArrayValue(items) => {
-			var out = List[String]()
+	var out = List[String]()
 
-			for item in items {
-				text := as_str(item.clone())
-				if text == null { return error(Error(shape)) }
+	for item in entry.fields {
+		if not item.is_string { return error(Error(shape)) }
 
-				var bad = text.is_empty()
-				bytes := text.view_bytes()
+		text := item.text.clone()
+		var bad = text.is_empty()
+		bytes := text.view_bytes()
 
-				for i in 0..bytes.length() {
-					b := bytes.get(i).to_int()
-					if b < 32 or b == 127 or (not spaces and b == 32) { bad = true }
-				}
-
-				if bad {
-					how := if spaces {
-						"write one directory per string, such as"
-					} else {
-						"write one pattern per string, such as"
-					}
-					return error(Error(f"invalid {noun} {quote(text)}; {how} {sample}"))
-				}
-
-				if out.contains(
-					text
-				) { return error(Error(f"{noun} {text} is listed twice; remove one")) }
-
-				out.append(text.clone())
-			}
-
-			return ok(out)
+		for i in 0..bytes.length() {
+			b := bytes.get(i).to_int()
+			if b < 32 or b == 127 or (not spaces and b == 32) { bad = true }
 		}
-		_ => return error(Error(shape))
+
+		if bad {
+			how := if spaces {
+				"write one directory per string, such as"
+			} else {
+				"write one pattern per string, such as"
+			}
+			return error(Error(f"invalid {noun} {quote(text)}; {how} {sample}"))
+		}
+
+		if out.contains(
+			text
+		) { return error(Error(f"{noun} {text} is listed twice; remove one")) }
+
+		out.append(text)
 	}
+
+	return ok(out)
 }
 
-fn fail(prefix String, why Error) Error => Error(f"{prefix}: {why.message}")
+// `prefix: why`, placed at `at`.
+fn fail(at Pos, prefix String, why Error) Error {
+	return error_at(at, f"{prefix}: {why.message}")
+}
+
+// The entries under the table `name`, in document order.
+fn entries_of(document TomlDocument, name String) List[TomlEntry] {
+	return document.entries.filter(
+		entry => entry.table >= 0 and document.tables[entry.table].name == name
+	)
+}
+
+fn has_table(document TomlDocument, name String) Bool {
+	return document.tables.any(table => table.name == name)
+}
 
 fn shaped(head, middle String) String => f"{head}{middle}{DEPENDENCY_SHAPE}"
 
@@ -199,41 +215,37 @@ fn read_git_source(fields Map[String, String], name String) Dependency! {
 }
 
 fn read_dependency(
-	root,
-	name String,
-	value TomlValue,
+	root String,
+	entry TomlEntry,
 	var found List[Dependency],
 	var paths Map[String, String],
 ) Void! {
 	var fields = Map[String, String]()
+	if entry.kind != TomlKind.Table {
+		return error(Error(shaped("a dependency is a table", "; ")))
+	}
 
-	match value {
-		TomlValue.TableValue(table) => {
-			for field in table.entries() {
-				text := as_str(field.value.clone())
-				if text == null {
-					return error(Error(shaped(field.key, " must be a string; ")))
-				}
-
-				known := (
-					field.key == "url"
-					or field.key == "tag"
-					or field.key == "sha"
-					or field.key == "version"
-					or field.key == "path"
-				)
-				if not known {
-					return error(
-						Error(
-							f"unknown field {field.key}; a dependency has url and one of version, tag or sha, or only path"
-						)
-					)
-				}
-
-				fields.add(field.key.clone(), text.clone())
-			}
+	for field in entry.fields {
+		if not field.is_string {
+			return error(Error(shaped(field.key, " must be a string; ")))
 		}
-		_ => return error(Error(shaped("a dependency is a table", "; ")))
+
+		known := (
+			field.key == "url"
+			or field.key == "tag"
+			or field.key == "sha"
+			or field.key == "version"
+			or field.key == "path"
+		)
+		if not known {
+			return error(
+				Error(
+					f"unknown field {field.key}; a dependency has url and one of version, tag or sha, or only path"
+				)
+			)
+		}
+
+		fields.add(field.key.clone(), field.text.clone())
 	}
 
 	path := fields.get("path")
@@ -248,11 +260,19 @@ fn read_dependency(
 				f"path {quote(path)} cannot be resolved: {cause.message}"
 			)
 		)?
-		paths.add(name.clone(), target)
+		paths.add(entry.key.clone(), target)
 		return ok(void)
 	}
 
-	found.append(read_git_source(fields, name)?)
+	found.append(read_git_source(fields, entry.key)?)
+}
+
+// The error for a package name that cannot name a package, at its key.
+fn invalid_package_name(entry TomlEntry) Error {
+	return error_at(
+		entry.key_at,
+		f"invalid or reserved package name {entry.key}; names look like @pg (start with @, letters/digits/underscore) and cannot be @std",
+	)
 }
 
 // Reads and validates the manifest at `file`.
@@ -263,164 +283,164 @@ export fn read_manifest(file String) PackageManifest! {
 	raw := read_file(file.clone()).wait().map_error(
 		cause => Error(f"open {file}: {cause.message}")
 	)?
-	var text = raw.into_string() or ""
-	if text.starts_with("\u{FEFF}") {
-		text = text.slice(3, text.length())
-	}
-
-	top := as_table(parse(text)?) or Map[String, TomlValue]()
+	document := parse_manifest(raw.into_string() or "")?
 	var manifest = PackageManifest(root.clone(), file.clone())
 	var has_project = false
 
-	for table in top.entries() {
+	for entry in document.entries {
+		if entry.table >= 0 { continue }
+		return error(
+			error_at(
+				entry.key_at,
+				f"invalid manifest assignment; {entry.key} is not a table, so put it under a [project] table header: ms.toml starts with [project] and name = \"app\" and source = \"src\" under it",
+			)
+		)
+	}
+
+	for table in document.tables {
 		known := (
-			table.key == "project"
-			or table.key == "aliases"
-			or table.key == "embed"
-			or table.key == "dependencies"
-			or table.key == "effects"
-			or table.key == "workspace"
+			table.name == "project"
+			or table.name == "aliases"
+			or table.name == "embed"
+			or table.name == "dependencies"
+			or table.name == "effects"
+			or table.name == "workspace"
 		)
 
 		if not known {
-			hint := if table.key == "package" {
+			hint := if table.name == "package" {
 				"rename it to [project] with name, source, and entry"
 			} else {
 				"ms.toml has no other tables"
 			}
 			return error(
-				Error(
-					f"unsupported manifest table [{table.key}]; ms.toml supports only [project], [workspace], [aliases], [embed], [dependencies] and [effects]: {hint}"
+				error_at(
+					table.at,
+					f"unsupported manifest table [{table.name}]; ms.toml supports only [project], [workspace], [aliases], [embed], [dependencies] and [effects]: {hint}",
 				)
 			)
 		}
 	}
 
-	project := as_table(top.get("project"))
+	project := entries_of(document, "project")
+	has_project = not project.is_empty()
 
-	if project != null {
-		has_project = not project.is_empty()
+	var project_at = start_of_file()
+	for table in document.tables {
+		if table.name == "project" { project_at = table.at.clone() }
+	}
 
-		for entry in project.entries() {
-			text_value := as_str(entry.value.clone())
+	var source_at = project_at.clone()
+	var entry_at = project_at.clone()
 
-			if entry.key == "effects" {
-				manifest.effects = string_list(
-					entry.value.clone(),
-					"effect",
-					"effects",
-					"[\"std.net.*\", \"std.fs.read\"]",
-					"\"std.net.*\"",
-					false,
-				).map_error(why => fail("effects", why))?
-				continue
-			}
+	for entry in project {
+		if entry.key == "effects" {
+			manifest.effects = string_list(
+				entry,
+				"effect",
+				"effects",
+				"[\"std.net.*\", \"std.fs.read\"]",
+				"\"std.net.*\"",
+				false,
+			).map_error(why => fail(entry.value_at, "effects", why))?
+			continue
+		}
 
-			known := (
-				entry.key == "name"
-				or entry.key == "source"
-				or entry.key == "entry"
-				or entry.key == "version"
+		known := (
+			entry.key == "name"
+			or entry.key == "source"
+			or entry.key == "entry"
+			or entry.key == "version"
+		)
+		if not known {
+			return error(
+				error_at(
+					entry.key_at,
+					f"unknown project key {entry.key}; [project] accepts name, source, entry, version, and effects",
+				)
 			)
-			if not known {
-				return error(
-					Error(
-						f"unknown project key {entry.key}; [project] accepts name, source, entry, version, and effects"
-					)
+		}
+		if not entry.is_string {
+			return error(
+				error_at(
+					entry.value_at,
+					f"{entry.key} must be a string; write {entry.key} = \"...\"",
 				)
-			}
-			if text_value == null {
-				return error(
-					Error(
-						f"{entry.key} must be a string; write {entry.key} = \"...\""
-					)
+			)
+		}
+		if has_control(entry.text) {
+			return error(
+				error_at(
+					entry.value_at,
+					f"manifest value for {entry.key} contains a NUL or control character; remove it",
 				)
-			}
-			if has_control(text_value) {
-				return error(
-					Error(
-						f"manifest value for {entry.key} contains a NUL or control character; remove it"
-					)
-				)
-			}
+			)
+		}
 
-			if entry.key == "version" {
-				manifest.version = parse_version(text_value).map_error(
-					why => fail("version", why)
-				)?
-			} else if entry.key == "name" {
-				manifest.name = text_value.clone()
-			} else if entry.key == "source" {
-				manifest.source = text_value.clone()
-			} else {
-				manifest.entry = text_value.clone()
-			}
+		if entry.key == "version" {
+			manifest.version = parse_version(entry.text).map_error(
+				why => fail(entry.value_at, "version", why)
+			)?
+		} else if entry.key == "name" {
+			manifest.name = entry.text.clone()
+		} else if entry.key == "source" {
+			manifest.source = entry.text.clone()
+			source_at = entry.value_at.clone()
+		} else {
+			manifest.entry = entry.text.clone()
+			entry_at = entry.value_at.clone()
 		}
 	}
 
-	embed := as_table(top.get("embed"))
-
-	if embed != null {
-		for entry in embed.entries() {
-			if not valid_alias(entry.key) or entry.key == "@std" {
-				return error(
-					Error(
-						f"invalid or reserved embed name {entry.key}; embed names look like @assets (start with @, letters/digits/underscore) and cannot be @std"
-					)
-				)
-			}
-
-			manifest.embeds.append(entry.key.clone())
-		}
-	}
-
-	for entry in (as_table(top.get("dependencies")) or Map[String, TomlValue]()).entries() {
+	for entry in entries_of(document, "embed") {
 		if not valid_alias(entry.key) or entry.key == "@std" {
 			return error(
-				Error(
-					f"invalid or reserved package name {entry.key}; names look like @pg (start with @, letters/digits/underscore) and cannot be @std"
+				error_at(
+					entry.key_at,
+					f"invalid or reserved embed name {entry.key}; embed names look like @assets (start with @, letters/digits/underscore) and cannot be @std",
 				)
 			)
 		}
 
-		read_dependency(
-			root,
-			entry.key,
-			entry.value.clone(),
-			manifest.dependencies,
-			manifest.path_dependencies,
-		).map_error(why => fail(f"dependency {entry.key}", why))?
+		manifest.embeds.append(entry.key.clone())
+	}
+
+	for entry in entries_of(document, "dependencies") {
+		if not valid_alias(entry.key) or entry.key == "@std" {
+			return error(invalid_package_name(entry))
+		}
+
+		read_dependency(root, entry, manifest.dependencies, manifest.path_dependencies).map_error(
+			why => fail(entry.value_at, f"dependency {entry.key}", why)
+		)?
 	}
 
 	manifest.dependencies = manifest.dependencies.sorted(
 		(a, b) => a.name.compare(b.name)
 	)
 
-	for entry in (as_table(top.get("effects")) or Map[String, TomlValue]()).entries() {
+	for entry in entries_of(document, "effects") {
 		if not valid_alias(entry.key) or entry.key == "@std" {
-			return error(
-				Error(
-					f"invalid or reserved package name {entry.key}; names look like @pg (start with @, letters/digits/underscore) and cannot be @std"
-				)
-			)
+			return error(invalid_package_name(entry))
 		}
 
 		patterns := string_list(
-			entry.value.clone(),
+			entry,
 			"effect",
 			"effects",
 			"[\"std.net.*\", \"std.fs.read\"]",
 			"\"std.net.*\"",
 			false,
-		).map_error(why => fail(entry.key, why))?
+		).map_error(why => fail(entry.value_at, entry.key, why))?
 		is_dependency := (
 			manifest.dependencies.any(known => known.name == entry.key)
 			or manifest.path_dependencies.get(entry.key) != null
 		)
 		if not is_dependency {
 			return error(
-				Error(
-					f"[effects] names {entry.key}, which is not under [dependencies]; remove it or add the dependency"
+				error_at(
+					entry.key_at,
+					f"[effects] names {entry.key}, which is not under [dependencies]; remove it or add the dependency",
 				)
 			)
 		}
@@ -432,28 +452,27 @@ export fn read_manifest(file String) PackageManifest! {
 		(a, b) => a.name.compare(b.name)
 	)
 
-	workspace := as_table(top.get("workspace"))
-
-	if workspace != null {
+	if has_table(document, "workspace") {
 		manifest.is_workspace = true
 
-		for entry in workspace.entries() {
+		for entry in entries_of(document, "workspace") {
 			if entry.key != "members" {
 				return error(
-					Error(
-						f"unknown workspace key {entry.key}; [workspace] accepts members"
+					error_at(
+						entry.key_at,
+						f"unknown workspace key {entry.key}; [workspace] accepts members",
 					)
 				)
 			}
 
 			manifest.members = string_list(
-				entry.value.clone(),
+				entry,
 				"member",
 				"members",
 				"[\"app\", \"libs/*\"]",
 				"\"app\"",
 				true,
-			).map_error(why => fail("members", why))?
+			).map_error(why => fail(entry.value_at, "members", why))?
 		}
 	}
 
@@ -470,8 +489,9 @@ export fn read_manifest(file String) PackageManifest! {
 			"source"
 		}
 		return error(
-			Error(
-				f"[project] requires name and source; missing: {missing}, e.g. name = \"app\", source = \"src\" (add entry = \"src/main.ms\" for an executable)"
+			error_at(
+				project_at,
+				f"[project] requires name and source; missing: {missing}, e.g. name = \"app\", source = \"src\" (add entry = \"src/main.ms\" for an executable)",
 			)
 		)
 	}
@@ -480,8 +500,9 @@ export fn read_manifest(file String) PackageManifest! {
 	info := stat(source.clone())
 	if info.is_error() or not info.get().is_directory() {
 		return error(
-			Error(
-				f"project source must be an existing directory; {quote(source)} does not exist or is not a directory, so create it or fix source in [project]"
+			error_at(
+				source_at,
+				f"project source must be an existing directory; {quote(source)} does not exist or is not a directory, so create it or fix source in [project]",
 			)
 		)
 	}
@@ -490,15 +511,17 @@ export fn read_manifest(file String) PackageManifest! {
 		entry := join([root.clone(), manifest.entry.clone()])
 		if not entry.ends_with(".ms") {
 			return error(
-				Error(
-					"entry requires .ms extension; set entry to a .ms file such as \"src/main.ms\""
+				error_at(
+					entry_at,
+					"entry requires .ms extension; set entry to a .ms file such as \"src/main.ms\"",
 				)
 			)
 		}
 		if not exists(entry.clone()).get_or(false) {
 			return error(
-				Error(
-					f"project entry must be an existing regular file; create {entry} or fix entry in [project]"
+				error_at(
+					entry_at,
+					f"project entry must be an existing regular file; create {entry} or fix entry in [project]",
 				)
 			)
 		}
@@ -537,8 +560,96 @@ test "a dependency that names two sources is rejected" {
 	expect_true(failure.is_error())?
 	expect_true(
 		failure.err().message.starts_with(
-			"dependency @pg: name exactly one of version, tag and sha"
+			"6:9: dependency @pg: name exactly one of version, tag and sha"
 		)
 	)?
+	expect_equal(failure.err().details.get("line"), "6")?
+	expect_equal(failure.err().details.get("column"), "9")?
 	remove(directory, true)?
+}
+
+// The message of the error `manifest` fails with.
+fn failure_of(manifest String) String! {
+	directory := project_with(manifest)?
+	failure := read_manifest(join([directory.clone(), "ms.toml"]))
+	remove(directory, true)?
+	expect_true(failure.is_error())?
+	return ok(failure.err().message.clone())
+}
+
+test "an unsupported table is reported at its header" {
+	message := failure_of("[project]\nname = \"app\"\nsource = \"src\"\n\n[package]\n")?
+	expect_true(message.starts_with("5:1: unsupported manifest table [package]; "))?
+}
+
+test "an unknown project key is reported at the key" {
+	message := failure_of("[project]\nname = \"app\"\n  colour = \"red\"\n")?
+	expect_true(message.starts_with("3:3: unknown project key colour; "))?
+}
+
+test "a project value of the wrong type is reported at the value" {
+	message := failure_of("[project]\nname = 4\n")?
+	expect_equal(message, "2:8: name must be a string; write name = \"...\"")?
+}
+
+test "a bad version names its line and column" {
+	message := failure_of(
+		"[project]\nname = \"app\"\nsource = \"src\"\nversion = \"one\"\n"
+	)?
+	expect_true(message.starts_with("4:11: version: "))?
+}
+
+test "a bad effect in a list is reported at the list" {
+	message := failure_of(
+		"[project]\nname = \"app\"\nsource = \"src\"\neffects = [\n  \"std net\",\n]\n"
+	)?
+	expect_true(message.starts_with("4:11: effects: invalid effect \"std net\""))?
+}
+
+test "a package name that is not an alias is reported at its key" {
+	message := failure_of(
+		"[project]\nname = \"app\"\nsource = \"src\"\n\n[dependencies]\npg = { path = \"x\" }\n"
+	)?
+	expect_true(message.starts_with("6:1: invalid or reserved package name pg; "))?
+}
+
+test "an effects entry without a dependency is reported at its key" {
+	message := failure_of(
+		"[project]\nname = \"app\"\nsource = \"src\"\n\n[effects]\n\"@pg\" = [\"std.net.*\"]\n"
+	)?
+	expect_true(message.starts_with("6:1: [effects] names @pg, which is not under"))?
+}
+
+test "an unknown workspace key is reported at its key" {
+	message := failure_of("[workspace]\nmember = [\"a\"]\n")?
+	expect_true(message.starts_with("2:1: unknown workspace key member; "))?
+}
+
+test "a missing name is reported at the project header" {
+	message := failure_of("\n\n[project]\nsource = \"src\"\n")?
+	expect_true(message.starts_with("3:1: [project] requires name and source; "))?
+	expect_true(message.contains("missing: name"))?
+}
+
+test "a missing source directory is reported at the source value" {
+	message := failure_of("[project]\nname = \"app\"\nsource = \"nowhere\"\n")?
+	expect_true(
+		message.starts_with(
+			"3:10: project source must be an existing directory"
+		)
+	)?
+}
+
+test "a key before any table is reported at the key" {
+	message := failure_of("name = \"app\"\n")?
+	expect_true(
+		message.starts_with(
+			"1:1: invalid manifest assignment; name is not a table"
+		)
+	)?
+}
+
+test "a syntax error in the manifest is reported at its place" {
+	message := failure_of("[project]\nname = \"app\nsource = \"src\"\n")?
+	expect_equal(message, "2:8: invalid ms.toml: unterminated string")?
 }

@@ -115,15 +115,25 @@ fn with_scope(manifest Manifest, scope Map[String, String]) Manifest {
 	return scoped
 }
 
+// The problem a manifest error is, placed where the error says: an error with a byte
+// offset in its details names the entry, and any other starts at the file.
+fn manifest_problem(file String, why Error) ManifestProblem {
+	offset := why.details.get("offset")
+	reason := why.details.get("reason")
+	if offset == null or reason == null {
+		return ManifestProblem(file.clone(), why.message.clone(), 0)
+	}
+
+	return ManifestProblem(file.clone(), reason.clone(), offset.parse_int() or 0)
+}
+
 // Attaches the packages the project of `file` reaches and records a manifest for the
 // project and each package.
 fn attach_project(file String, var state LoadState) Void {
 	project := read_manifest(file)
 
 	if project.is_error() {
-		state.errors.append(
-			ManifestProblem(file.clone(), project.err().message.clone(), 0)
-		)
+		state.errors.append(manifest_problem(file, project.err()))
 		return
 	}
 
