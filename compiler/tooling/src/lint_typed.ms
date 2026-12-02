@@ -8,6 +8,7 @@ import (
 	lint_unreachable from "./lint_flow.ms",
 	shadowed_payloads from "./lint_payload.ms",
 	lint_recursion from "./lint_recursion.ms",
+	lint_resources from "./lint_resource.ms",
 	Scan,
 	balanced_line,
 	end_of,
@@ -27,6 +28,7 @@ import (
 	BOP_NE,
 	BOP_OR,
 	NK_BINARY,
+	NK_BLOCK,
 	NK_BOOL_LIT,
 	NK_BREAK,
 	NK_CALL,
@@ -484,6 +486,7 @@ fn visit(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	slice_fallback(typed, id, findings)
 	printed_void(typed, id, findings)
 	bytes_to_string(typed, id, findings)
+	if tag == NK_BLOCK { lint_resources(typed.scan, typed.index, id, findings) }
 	for child in children(ast, id) {
 		if child != 0 { visit(typed, child, findings) }
 	}

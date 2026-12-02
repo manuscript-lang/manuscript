@@ -139,3 +139,18 @@ test "reports a capitalized match binding that names a type or case where the C 
 		["MSL106 16:16", "MSL106 17:17", "MSL106 18:15"],
 	)?
 }
+
+test "reports a resource closed without its flush where the C lint does" {
+	path := canonicalize("../../tests/commands/check/lint-unflushed/input/main.ms")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	indexes := type_indexes(hir)
+	source := graph.modules[0].source.clone()
+	found := lint_typed(source, indexes[0].clone())
+	expect_equal(
+		found.filter(
+			f => f.code == "MSL114"
+		).map(f => placed(source, f.code, f.start)),
+		["MSL114 14:5"],
+	)?
+}

@@ -198,6 +198,8 @@ export type HirFunc {
 	// The result type is written with `&`.
 	ret_borrow Bool = false
 	param_defaults List[UInt32] = []
+	// A method written `fn move Type.name()`: it takes its receiver and ends it.
+	recv_move Bool = false
 }
 
 export type HirModule {

@@ -1358,6 +1358,7 @@ fn check_project_hir_opts(
 					]
 				)
 			)
+			cx.hir.funcs[i].recv_move = recv_is_move
 
 			for p in 0..cx.hir.funcs[i].param_names.length() {
 				pmut := (

@@ -2,7 +2,7 @@
 // what a receiver is (`s.length() == 0` on a String) read it here, as the C lint reads
 // the type facts of the checked program (src/tooling/lint.c).
 import (
-	HK_CALL, HK_EXPR_STMT, HirModule from "@hir/hir.ms",
+	HK_CALL, HK_EXPR_STMT, HirFunc, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	TY_ENUM_BASE, TY_STRUCT_BASE from "@hir/types.ms",
 )
@@ -22,15 +22,70 @@ export type TypeIndex {
 	cases Map[String, List[String]] = Map[String, List[String]]()
 	payloads Map[String, List[List[String]]] = Map[String, List[List[String]]]()
 	type_names Set[String] = Set[String]()
+	// The type names (without type arguments) that a `move` method `close() T!` ends
+	// and that also have a `flush() T!` or `commit() T!`: the method each needs before
+	// it ends.
+	unflushed Map[String, String] = Map[String, String]()
 }
 
 fn span_key(start, end UInt32) Int => start.to_int() * 4294967296 + end.to_int()
+
+// A no-argument method that returns a Result: its receiver's type name without
+// arguments and its name. `m0__Sink__flush` is `Sink`, `flush`.
+type ResultMethod {
+	owner, name String
+}
+
+fn result_method(hir HirModule, func HirFunc) ResultMethod? {
+	if (
+		func.param_types.length() != 1
+		or not type_show(hir, func.ret_type).ends_with("!")
+	) { return null }
+
+	pieces := func.name.split("__")
+	if pieces.length() < 3 { return null }
+
+	shown := type_show(hir, func.param_types[0])
+	base := shown.index_of("[") or shown.length()
+	return ResultMethod(
+		shown.slice(0, base).clone(),
+		pieces[pieces.length() - 1].clone(),
+	)
+}
+
+fn unflushed_methods(hir HirModule) Map[String, String] {
+	var closers = Set[String]()
+	var methods = Map[String, String]()
+
+	for func in hir.funcs {
+		found := result_method(hir, func)
+		if found == null { continue }
+
+		if func.recv_move and found.name == "close" {
+			closers.add(found.owner.clone())
+		} else if found.name == "flush" {
+			methods[found.owner.clone()] = "flush"
+		} else if found.name == "commit" and not methods.contains(found.owner) {
+			methods[found.owner.clone()] = "commit"
+		}
+	}
+
+	var result = Map[String, String]()
+
+	for owner in closers {
+		method := methods.get(owner)
+		if method != null { result[owner.clone()] = method.clone() }
+	}
+
+	return result
+}
 
 // One index per module of the checked project, by module index.
 export fn type_indexes(hir HirModule) List[TypeIndex] {
 	var cases = Map[String, List[String]]()
 	var payloads = Map[String, List[List[String]]]()
 	var type_names = Set[String]()
+	var unflushed = unflushed_methods(hir)
 	for sid in 0..hir.structs.length() {
 		type_names.add(type_show(hir, TY_STRUCT_BASE + (sid.to_uint32() or 0)))
 	}
@@ -57,6 +112,7 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 					cases: cases.clone(),
 					payloads: payloads.clone(),
 					type_names: type_names.clone(),
+					unflushed: unflushed.clone(),
 				)
 			)
 		}
@@ -85,6 +141,7 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 					cases: cases.clone(),
 					payloads: payloads.clone(),
 					type_names: type_names.clone(),
+					unflushed: unflushed.clone(),
 				)
 			)
 		}
