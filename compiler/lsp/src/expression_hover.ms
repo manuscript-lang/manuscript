@@ -3,9 +3,8 @@
 
 // Hover on a literal or an operator: the text and the type of the expression it makes.
 import (
-	range_json from "./completion_item.ms",
 	type_over from "./members.ms",
-	json_quote from "./rpc.ms",
+	hover_result from "./protocol.ms",
 	HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	Ast, NK_BINARY from "@syntax/ast.ms",
@@ -32,13 +31,7 @@ fn is_literal(kind UInt8) Bool {
 }
 
 fn result(source String, start, end Int, shown, ty String) String {
-	return (
-		"{\"contents\":{\"kind\":\"markdown\",\"value\":"
-		+ json_quote(f"```manuscript\n{shown} {ty}\n```")
-		+ "},\"range\":"
-		+ range_json(source, start, end)
-		+ "}"
-	)
+	return hover_result(source, start, end, f"```manuscript\n{shown} {ty}\n```")
 }
 
 // The type of the smallest checked expression that spans the operator at `a..b` and
