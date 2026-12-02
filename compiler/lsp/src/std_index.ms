@@ -59,6 +59,19 @@ fn operation_receivers(name String) List[String] {
 	return []
 }
 
+// Whether the bundled module at `path` is loaded into every program.
+export fn prelude_path(path String) Bool {
+	return (
+		path.contains("/stdlib/core/")
+		or path.ends_with("/collections/collections.ms")
+	)
+}
+
+fn is_exported_at(
+	text String,
+	start Int,
+) Bool => (start >= 7 and text.slice(start - 7, start) == "export ")
+
 export fn std_index_build() StdIndex {
 	var index = StdIndex(built: true)
 	root := find_stdlib_root(working_directory().get_or("."))
@@ -113,6 +126,23 @@ export fn std_index_build() StdIndex {
 			}
 
 			recv := if is_type { "type" } else { receiver_of(ast, decl) }
+
+			// A function of a module every program loads is a name anywhere.
+			if (
+				recv.is_empty()
+				and prelude_path(path)
+				and is_exported_at(text, ast.span(decl).start.to_int())
+			) {
+				fname := ast.strings.get(ast.lhs(decl)).clone()
+				fat := find_name(text, ast.span(decl).start.to_int(), fname)
+				if fat >= 0 {
+					index.methods[f"fn {fname}"] = MethodSite(
+						path: path.clone(),
+						name_start: fat,
+					)
+				}
+			}
+
 			if recv.is_empty() { continue }
 
 			name := ast.strings.get(ast.lhs(decl)).clone()

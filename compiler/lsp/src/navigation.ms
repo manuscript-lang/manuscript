@@ -7,6 +7,8 @@ import (
 	dirname, join, normalize from "@std/os/path.ms",
 
 	json_quote from "./rpc.ms",
+	MethodSite, StdIndex from "./std_index.ms",
+	standard_library_source, standard_uri from "./stdlib_source.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
 	Open, text_of_file, uri_of_file, version_of, workspace_files from "./workspace.ms",
 	lex from "@syntax/lexer.ms",
@@ -235,9 +237,17 @@ type Target {
 
 // The module a relative import spec names, from the file at `from`.
 fn spec_path(from, spec String) String? {
+	if spec.starts_with("@std/") {
+		source := standard_library_source(spec.slice(5, spec.length()))
+		if source == null { return null }
+
+		return source.path.clone()
+	}
+
 	if not spec.starts_with(
 		"."
 	) { return null }
+
 	return normalize(join([dirname(from), spec.clone()]))
 }
 
@@ -488,4 +498,73 @@ fn rename_everywhere(
 	}
 
 	return ok("{\"documentChanges\":[" + entries.join(",") + "]}")
+}
+
+fn std_site(std StdIndex, name String) MethodSite? {
+	for key in [f"fn {name}", f"type {name}"] {
+		found := std.methods.get(key)
+		if found != null { return found.clone() }
+	}
+
+	return null
+}
+
+fn is_word_byte(b UInt8) Bool {
+	return (
+		(b >= 48 and b <= 57)
+		or (b >= 65 and b <= 90)
+		or (b >= 97 and b <= 122)
+		or b == 95
+	)
+}
+
+// The declaration in a bundled module of the prelude name written at `position`: a
+// function or type every program has without importing it.
+export fn std_definition(std StdIndex, source String, position Position) String? {
+	offset := offset_at(source, position, false)
+	if offset == null { return null }
+
+	hit := index_of(source).at(position)
+	if hit != null and hit.def_start >= 0 { return null }
+
+	bytes := source.view_bytes()
+	var start = offset
+	var end = offset
+	while start > 0 and is_word_byte(bytes.get(start - 1)) { start -= 1 }
+	while end < bytes.length() and is_word_byte(bytes.get(end)) { end += 1 }
+	if start == end { return null }
+
+	name := source.slice(start, end).clone()
+	site := std_site(std, name)
+	if site == null { return null }
+
+	text := text_of_file([], site.path)
+	uri := standard_uri(site.path)
+	if text == null or uri == null { return null }
+
+	return (
+		"["
+		+ site_json_at(
+			uri,
+			text,
+			site.name_start,
+			site.name_start + name.length(),
+		)
+		+ "]"
+	)
+}
+
+fn site_json_at(uri, text String, start, end Int) String {
+	starts := line_starts(text)
+	a := position_at(text, starts, start)
+	b := position_at(text, starts, end)
+	return (
+		"{\"uri\":"
+		+ json_quote(uri)
+		+ ",\"range\":{\"start\":{\"line\":"
+		+ f"{a.line},\"character\":{a.character}"
+		+ "},\"end\":{\"line\":"
+		+ f"{b.line},\"character\":{b.character}"
+		+ "}}}"
+	)
 }

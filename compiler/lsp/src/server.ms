@@ -19,7 +19,8 @@ import (
 	highlights,
 	prepare_rename,
 	references,
-	rename from "./navigation.ms",
+	rename,
+	std_definition from "./navigation.ms",
 	json_quote from "./rpc.ms",
 	semantic_tokens from "./semantic.ms",
 	signature_help from "./signature.ms",
@@ -503,6 +504,65 @@ fn format_reply(id String, doc Doc) String {
 	)
 }
 
+// `value` with every `uri` string naming a bundled module in its canonical form
+// (`manuscript-stdlib:///bytes.ms`).
+fn normalized_uris(value JsonValue) JsonValue {
+	// ms#7574: clone until match on a narrowed optional compiles.
+	match value.clone() {
+		ArrayValue(items) => return JsonValue.ArrayValue(
+			items.map(i => normalized_uris(i))
+		)
+		ObjectValue(members) => {
+			var out = Map[String, JsonValue]()
+
+			for key in members.keys() {
+				kept := members.get(key) or JsonValue.Null
+				var name String? = null
+
+				if key == "uri" {
+					module := text_of(kept)
+					if module != null { name = standard_module(module) }
+				}
+
+				if name != null {
+					shown := name.clone() or ""
+					out.add(
+						key.clone(),
+						JsonValue.StringValue(
+							"manuscript-stdlib:///" + shown
+						),
+					)
+				} else {
+					out.add(key.clone(), normalized_uris(kept))
+				}
+			}
+
+			return JsonValue.ObjectValue(out)
+		}
+		_ => return value.clone()
+	}
+}
+
+// The `manuscript/standardLibrarySource` reply: the text of a bundled module.
+fn source_reply(id String, params JsonValue) String {
+	uri := document_uri(params)
+	if (
+		uri == null
+		or uri.contains("?")
+		or uri.contains("#")
+		or standard_module(uri) == null
+	) {
+		return reply_error(id, ERROR_INVALID_PARAMS, "invalid standard-library URI")
+	}
+
+	source := standard_library_source(standard_module(uri) or "")
+	if source == null {
+		return reply_error(id, ERROR_INVALID_PARAMS, "unknown standard-library module")
+	}
+
+	return reply_result(id, json_quote(source.text))
+}
+
 // The reply to a request about one document (`textDocument/<kind>`), or `null` for a
 // kind this server does not serve.
 fn var Server.document_reply(id, kind String, params JsonValue) String? {
@@ -629,6 +689,11 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 			crossing := cross_definition(self.open_docs(), doc.path, doc.text, position)
 			if crossing != null { return reply_result(id, crossing) }
 
+			if not self.std.built { self.std = std_index_build() }
+
+			bundled := std_definition(self.std, doc.text, position)
+			if bundled != null { return reply_result(id, bundled) }
+
 			return reply_result(id, definition(doc.uri, doc.text, position))
 		}
 
@@ -711,7 +776,7 @@ fn var Server.handle(body String, next String?) Outcome {
 		return out
 	}
 
-	message := parsed.get()
+	message := normalized_uris(parsed.get())
 	method := text_of(member(message, "method"))
 	jsonrpc := text_of(member(message, "jsonrpc"))
 	id := id_text(message)
@@ -768,6 +833,15 @@ fn var Server.handle(body String, next String?) Outcome {
 		self.take_roots(member(message, "params") or JsonValue.Null)
 		if id != null {
 			out.messages.append(reply_result(id, capabilities(self.version)))
+		}
+	} else if method == "manuscript/standardLibrarySource" {
+		if id != null {
+			out.messages.append(
+				source_reply(
+					id,
+					member(message, "params") or JsonValue.Null,
+				)
+			)
 		}
 	} else if method == "workspace/symbol" {
 		if id != null {

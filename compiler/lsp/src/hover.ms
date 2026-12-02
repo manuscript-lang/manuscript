@@ -4,7 +4,10 @@
 // `textDocument/hover` on a declared value: a parameter reads as its annotation, a
 // local as the type the checker gave its initializer.
 import (
+	dirname from "@std/os/path.ms",
+
 	declaration_text from "./declaration_text.ms",
+	effects_block, with_effects from "./effects.ms",
 	member_at, member_text from "./members.ms",
 	json_quote from "./rpc.ms",
 	StdIndex, site_declaration from "./std_index.ms",
@@ -145,7 +148,7 @@ fn member_declaration_text(
 
 // Where an imported name is declared: the module it comes from and its name there.
 export type ImportTarget {
-	source String
+	path, source String
 	ast Ast
 	at Int
 	decl UInt32
@@ -199,6 +202,7 @@ export fn import_target(
 		if name_start < 0 { continue }
 
 		return ImportTarget(
+			path: target.path.clone(),
 			source: target.source.clone(),
 			ast: target.ast.clone(),
 			at: name_start,
@@ -220,7 +224,22 @@ fn import_text(
 	target := import_target(path, source, overlay, ast, at)
 	if target == null { return null }
 
-	return declaration_text(target.source, target.ast, target.at)
+	text := declaration_text(target.source, target.ast, target.at)
+	if text == null { return null }
+
+	done := checked(path, overlay)
+	if done == null { return text }
+
+	block := effects_block(
+		done.graph,
+		done.hir,
+		dirname(path),
+		target.path,
+		target.source,
+		target.ast,
+		target.at,
+	)
+	return with_effects(text, block)
 }
 
 // The project around `path`, checked. A bundled module opened on its own has all its
@@ -406,6 +425,28 @@ fn std_type_text(std StdIndex, name String) String? {
 	return site_declaration(site, name)
 }
 
+// The declaration at `at` of this document, with the effects of a function.
+fn own_text(path, source String, overlay Map[String, String], ast Ast, at Int) String? {
+	text := declaration_text(source, ast, at)
+	if text == null { return null }
+
+	done := checked(path, overlay)
+	if done == null { return text }
+
+	return with_effects(
+		text,
+		effects_block(
+			done.graph,
+			done.hir,
+			dirname(path),
+			path,
+			source,
+			ast,
+			at,
+		),
+	)
+}
+
 // The `textDocument/hover` result.
 export fn hover(
 	path,
@@ -449,7 +490,7 @@ export fn hover(
 		shown = if hit.def_start < 0 {
 			std_type_text(std, hit.name)
 		} else {
-			declaration_text(source, ast, hit.def_start)
+			own_text(path, source, overlay, ast, hit.def_start)
 		}
 		if shown != null { return result_json(source, hit, shown or "") }
 	} else if hit.kind == OCC_IMPORT {

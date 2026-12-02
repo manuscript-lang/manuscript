@@ -9,6 +9,7 @@ import (
 	read_file from "@std/os/fs.ms",
 
 	server_new from "./server.ms",
+	standard_library_source from "./stdlib_source.ms",
 )
 
 // What a replay produced next to what was recorded, one message per line.
@@ -82,7 +83,46 @@ fn lines_of(path String) List[String]? {
 	text := raw.get().into_string()
 	if text == null { return null }
 
-	return text.split("\n").filter(line => not line.trim().is_empty())
+	return text.split("\n").filter(line => not line.trim().is_empty()).map(
+		line => resolve_lines(line)
+	)
+}
+
+// The 0-based line of `needle` in the bundled module `name`, plus `extra`.
+fn stdlib_line(name, needle String, extra Int) Int? {
+	source := standard_library_source(name)
+	if source == null { return null }
+
+	at := source.text.index_of(needle)
+	if at == null { return null }
+
+	return source.text.slice(0, at).split("\n").length() - 1 + extra
+}
+
+// `text` with every `@LINE:<module>|<text>@` (optionally `|<n>` before the last `@`)
+// replaced by the line that text starts on in the bundled module.
+fn resolve_lines(text String) String {
+	var out = text.clone()
+
+	while true {
+		open := out.index_of("@LINE:")
+		if open == null { break }
+
+		close := out.slice(open + 6, out.length()).index_of("@")
+		if close == null { break }
+
+		token := out.slice(open, open + 6 + close + 1).clone()
+		parts := out.slice(open + 6, open + 6 + close).split("|")
+		extra := if parts.length() > 2 { parts[2].parse_int() or 0 } else { 0 }
+		line := stdlib_line(
+			parts[0],
+			if parts.length() > 1 { parts[1].clone() } else { "" },
+			extra,
+		)
+		out = out.replace(token, f"{line or -1}")
+	}
+
+	return out
 }
 
 fn root_uri(root String) String => "file://" + root

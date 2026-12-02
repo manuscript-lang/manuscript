@@ -135,3 +135,18 @@ test "code actions replay every result" {
 		expect_true(result.actual[i] == line)?
 	}
 }
+
+test "survey" {
+	base := cases_root()
+
+	for name in ["stdlib_navigation", "stdlib", "stdlib_normalized_uri"] {
+		result := replay(base + "/" + name, "$VERSION")
+
+		for i in 0..result.expected.length() {
+			if i >= result.actual.length() or result.actual[i] != result.expected[i] {
+				got := if i < result.actual.length() { result.actual[i].clone() } else { "" }
+				print(f"DIFF {name} {i}\nEXP {result.expected[i]}\nGOT {got}")
+			}
+		}
+	}
+}

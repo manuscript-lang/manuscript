@@ -8,6 +8,7 @@ import (
 
 	json_quote from "./rpc.ms",
 	receiver_of from "./std_index.ms",
+	standard_uri from "./stdlib_source.ms",
 	line_starts, position_at from "./text.ms",
 	path_to_uri from "./uri.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
@@ -45,7 +46,7 @@ export fn uri_of_file(docs List[Open], path String) String {
 	for doc in docs {
 		if doc.path == path { return doc.uri.clone() }
 	}
-	return path_to_uri(path)
+	return standard_uri(path) or path_to_uri(path)
 }
 
 // The version of the open document at `path`, or -1 when it is not open.
