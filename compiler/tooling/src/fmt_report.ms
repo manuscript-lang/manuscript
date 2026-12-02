@@ -1,17 +1,16 @@
 // Format-1 JSON report and CLI outcome helpers for `ms fmt`.
 // Exact parity with src/cli/fmt_command.c.
 import (
-	format_diag_json,
-	json_escape_string,
-	offset_to_pos,
-	render_json_plain_diag from "./diag_fmt.ms",
+	offset_to_pos, phase_entry, plain_entry from "./diag_fmt.ms",
 	format_source from "./fmt.ms",
+	JsonEntry from "./json_document.ms",
 )
 
 export type FmtFileOutcome {
 	display, status String
 	listed Bool
-	diag_json, console String
+	console String
+	diagnostic JsonEntry?
 }
 
 export fn format_file_outcome(
@@ -22,8 +21,8 @@ export fn format_file_outcome(
 	drop_err String?,
 ) FmtFileOutcome {
 	if drop_err != null {
-		djson := render_json_plain_diag("MSF002", "format", drop_err, display)
-		return FmtFileOutcome(display.clone(), "error", true, djson, drop_err.clone())
+		entry := plain_entry("MSF002", "format", drop_err, display)
+		return FmtFileOutcome(display.clone(), "error", true, drop_err.clone(), entry)
 	}
 
 	var input = src.clone()
@@ -40,7 +39,7 @@ export fn format_file_outcome(
 			pos := offset_to_pos(input, diag.span.start)
 			has_end := diag.span.end > diag.span.start
 			end_pos := if has_end { offset_to_pos(input, diag.span.end) } else { pos.clone() }
-			djson := format_diag_json(
+			entry := phase_entry(
 				display,
 				"parse",
 				diag.message,
@@ -51,94 +50,50 @@ export fn format_file_outcome(
 				input,
 			)
 			msg := f"{display}:{pos.line}:{pos.column}: parse: {diag.message}\nfmt only formats source that parses; fix the syntax error above, then re-run ms fmt {display}"
-			return FmtFileOutcome(display.clone(), "error", true, djson, msg)
+			return FmtFileOutcome(display.clone(), "error", true, msg, entry)
 		}
 
 		err_msg := f"ms fmt: failed to format {display}"
-		djson := render_json_plain_diag("MSF002", "format", err_msg, display)
-		return FmtFileOutcome(display.clone(), "error", true, djson, err_msg)
+		entry := plain_entry("MSF002", "format", err_msg, display)
+		return FmtFileOutcome(display.clone(), "error", true, err_msg, entry)
 	}
 
 	if res.text == src {
-		return FmtFileOutcome(display.clone(), "clean", true, "", "")
+		return FmtFileOutcome(display.clone(), "clean", true, "")
 	}
 
 	if check {
 		msg := f"Formatting needed: {display}; run ms fmt {display} to rewrite it"
-		djson := render_json_plain_diag("MSF001", "format", msg, display)
-		return FmtFileOutcome(display.clone(), "needs_formatting", true, djson, msg)
+		entry := plain_entry("MSF001", "format", msg, display)
+		return FmtFileOutcome(display.clone(), "needs_formatting", true, msg, entry)
 	}
 
-	return FmtFileOutcome(display.clone(), "formatted", true, "", "")
+	return FmtFileOutcome(display.clone(), "formatted", true, "")
 }
 
-export fn render_fmt_json(outcomes List[FmtFileOutcome]) String {
-	// Sort outcomes by display path (byte order)
-	var sorted = List[FmtFileOutcome]()
-	var i = 0
+// A file `ms fmt --json` lists.
+export type FmtFile {
+	path, status String
+}
 
-	while i < outcomes.length() {
-		sorted.append(outcomes[i].clone())
-		i += 1
+// The document of `ms fmt --json`: the listed files by path, and their diagnostics.
+export type FmtDocument {
+	format Int
+	files List[FmtFile]
+	diagnostics List[JsonEntry]
+}
+
+export fn fmt_document(outcomes List[FmtFileOutcome]) FmtDocument {
+	sorted := outcomes.sorted((a, b) => a.display.compare(b.display))
+	files := sorted.filter(
+		o => o.listed
+	).map(o => FmtFile(o.display.clone(), o.status.clone()))
+	var entries = List[JsonEntry]()
+
+	for outcome in sorted {
+		entry := outcome.diagnostic
+		if entry != null { entries.append(entry.clone()) }
 	}
 
-	var k = 1
-
-	while k < sorted.length() {
-		cur := sorted[k].clone()
-		var j = k
-
-		while j > 0 and sorted[j - 1].display > cur.display {
-			sorted[j] = sorted[j - 1].clone()
-			j -= 1
-		}
-
-		sorted[j] = cur
-		k += 1
-	}
-
-	var files = List[String]()
-	var diags = List[String]()
-	var idx = 0
-
-	while idx < sorted.length() {
-		o := sorted[idx]
-
-		if o.listed {
-			qpath := json_escape_string(o.display)
-			qstat := json_escape_string(o.status)
-			files.append(
-				f"    \{\n      \"path\": {qpath},\n      \"status\": {qstat}\n    \}"
-			)
-		}
-
-		if not o.diag_json.is_empty() {
-			diags.append(o.diag_json.clone())
-		}
-		idx += 1
-	}
-
-	var out = List[String]()
-	out.append("{\n  \"format\": 1,\n  \"files\": ")
-
-	if files.is_empty() {
-		out.append("[]")
-	} else {
-		out.append("[\n")
-		out.append(files.join(",\n"))
-		out.append("\n  ]")
-	}
-
-	out.append(",\n  \"diagnostics\": ")
-
-	if diags.is_empty() {
-		out.append("[]")
-	} else {
-		out.append("[\n")
-		out.append(diags.join(",\n"))
-		out.append("\n  ]")
-	}
-
-	out.append("\n}\n")
-	return out.join("")
+	return FmtDocument(1, files, entries)
 }

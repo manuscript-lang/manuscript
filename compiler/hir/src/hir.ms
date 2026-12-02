@@ -146,6 +146,8 @@ export type HirStruct {
 	// Fields declared with a `&` type: they look at a value instead of owning one.
 	field_borrows List[Bool] = []
 	is_iface Bool = false
+	// Declared with `// ms: data`: a plain value that copies instead of moving.
+	is_data Bool = false
 	iface_methods List[UInt32] = []
 }
 
@@ -158,6 +160,8 @@ export type HirEnum {
 	case_flat_offsets List[UInt32]
 	// The name of each payload field in `flat_field_types` order, for shape tables.
 	flat_field_names List[String] = []
+	// Declared with a `// ms: data` comment: copies instead of moving.
+	is_data Bool = false
 }
 
 export type FnSummary {
@@ -217,6 +221,9 @@ export type HirModule {
 	// Operand nodes that an explicit `.clone()` returns unchanged: reading them copies
 	// the value instead of moving it.
 	cloned_nodes List[UInt32] = []
+	// The statements that close a resource local when its scope ends; the ownership
+	// pass skips one whose local was already moved.
+	scope_closes List[UInt32] = []
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
 	// The `file::name` of each test of a test build, by test index.
