@@ -951,3 +951,17 @@ test "a Never arm does not decide the type of a match" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
+
+test "a call inside an f-string keeps the offset it is written at" {
+	src := "fn id(x Int) Int => x\nfn main() String => f\"a{id(1)}\"\n"
+	hir := check_ast(parse(0, src))
+	var starts = List[UInt32]()
+	for n in 1..hir.tags.length() {
+		if hir.tags[n] == HK_CALL { starts.append(
+			hir.spans[n].start
+		) }
+	}
+
+	at := src.index_of("id(1)") or 0
+	expect_equal(starts, [at.to_uint32() or 0])?
+}
