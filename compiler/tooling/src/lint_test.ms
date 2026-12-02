@@ -202,3 +202,25 @@ test "an integer interpolated into text reads as a quantifier" {
 		"`{4}` interpolates the number 4, not a literal brace; write `\\{4\\}` for braces (a regex quantifier), or use `r\"...\"` raw text",
 	)?
 }
+
+test "effect directives that are unknown or use a reserved name" {
+	src := "// ms: allow_efect std.console.write\nfn typo() Void {\n\treturn\n}\n\n// ms: effect std.fake\nfn reserved() Void {\n\treturn\n}\n\n// ms: effect db.write\nfn fine() Void {\n\treturn\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.map(f => f.code.clone()), ["MSL136", "MSL136"])?
+	expect_equal(found[0].start, 0)?
+	expect_equal(
+		found[0].message,
+		"unknown or incomplete `// ms:` directive `allow_efect std.console.write`; use `// ms: allow_effect <pattern>` or `// ms: effect <name>`",
+	)?
+	expect_equal(found[1].start, 88)?
+	expect_equal(
+		found[1].message,
+		"effect `std.fake` uses the reserved `std.` prefix; choose a project-specific name such as `db.write`",
+	)?
+}
+
+test "effect directive issues sit at the declaration keyword or name" {
+	src := "// ms: effect std.a\nexport fn one() Void {\n\treturn\n}\n\ntype Box {\n\tv Int\n}\n\n// ms: effect std.b\nfn Box.m() Void {\n\treturn\n}\n\n// ms: effect std.c\nK Int := 1\n\n// ms: effect\nfn two() Void {\n\treturn\n}\n\nfn main() Void {\n\tone()\n\ttwo()\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.map(f => f.start), [27, 102, 144, 156])?
+}
