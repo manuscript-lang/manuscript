@@ -166,6 +166,11 @@ MS_NODISCARD MS_NONNULL bool mir_alt_slot_source(const MirAltFields *fields, uin
 /* The byte offset of field `field` of the inline record `type_id` in its memory image. */
 uint32_t mir_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field);
 
+/* The byte offset of field `inner` of the record that field `field` of `type_id` holds, in the image of `type_id`: the
+ * leaves of the inner records lie in one run, so it is not the field's offset plus the inner field's offset in its own
+ * cell. */
+uint32_t mir_nested_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field, uint32_t inner);
+
 /* The size in bytes of one element of list type `list`. */
 uint32_t mir_list_elem_size(MirLayouts *layouts, MirTy list);
 
