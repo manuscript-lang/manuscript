@@ -1122,6 +1122,7 @@ fn try_bound_method(
 		if env_init == HIR_NONE {
 			cx.report(
 				span.clone(),
+				"MS3000",
 				"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
 			)
 			return HIR_NONE
@@ -4423,6 +4424,7 @@ fn absent_guard(var cx Checker, opt_h UInt32, move span Span) UInt32 {
 	} else if cx.current_ret != TY_VOID and not cx.has_error_ty(cx.current_ret) {
 		cx.report(
 			span.clone(),
+			"MS3000",
 			f"`?` on an optional needs the function to return an Optional or Void, found {type_show(cx.hir, cx.current_ret)}",
 		)
 	}
