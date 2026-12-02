@@ -74,3 +74,16 @@ test "self, not and the functions an interface lists show their types" {
 	negated := hover("/tmp/probe.ms", source, files, std, Position(9, 9))
 	expect_true(negated.contains("not Bool"))?
 }
+
+test "a label of a built-in collection constructor shows its field" {
+	source := "fn main() Void {\n\tnext := List[String](reserve: 4)\n}\n"
+	found := label_hover(
+		[],
+		std_index_build(),
+		"/tmp/probe.ms",
+		source,
+		Position(1, 26),
+	)
+	expect_true(found != null)?
+	expect_true((found or "").contains("reserve Int?"))?
+}
