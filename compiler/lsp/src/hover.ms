@@ -15,7 +15,7 @@ import (
 	StdIndex, site_declaration from "./std_index.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
 	read_fn_param_type_node, read_fn_ret_node from "@hir/check_helpers.ms",
-	check_project_hir, check_project_hir_std from "@hir/check_project.ms",
+	check_project_hir_focus from "@hir/check_project.ms",
 	HK_FOR_LIST, HK_FOR_RANGE, HK_LOCAL_DEF, HK_MATCH, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	load_project_overlay from "@project/loader.ms",
@@ -343,11 +343,11 @@ export fn checked(path String, overlay Map[String, String]) Checked? {
 	file := graph.path_to_id.get(path)
 	if file == null { return null }
 
-	hir := if graph.modules[file.to_int()].is_stdlib {
-		check_project_hir_std(graph)
-	} else {
-		check_project_hir(graph)
-	}
+	hir := check_project_hir_focus(
+		graph,
+		graph.modules[file.to_int()].is_stdlib,
+		file.to_int(),
+	)
 	return Checked(graph: graph.clone(), hir: hir, file: file)
 }
 

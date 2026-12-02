@@ -49,3 +49,14 @@ test "a top-level constant and a function declared in a block show their types" 
 	param := hover("/tmp/probe.ms", source, files, std, Position(4, 10))
 	expect_true(param.contains("n Int"))?
 }
+
+test "a generic body that nothing instantiates still shows its types" {
+	source := "type Box[T] {\n\titems List[T?] = []\n\tsize Int = 0\n}\n\nfn Box[T].count() Int {\n\treturn self.size + self.items.length()\n}\n\nfn first[T](items List[T]) T {\n\treturn items[0]\n}\n"
+	std := std_index_build()
+	files := {"/tmp/probe.ms": source.clone()}
+	field := hover("/tmp/probe.ms", source, files, std, Position(6, 14))
+	expect_true(field.contains("size Int"))?
+
+	items := hover("/tmp/probe.ms", source, files, std, Position(10, 9))
+	expect_true(items.contains("items List[T]"))?
+}
