@@ -12,15 +12,22 @@
 // `--watch`, `--fix`, `--std`, `--syntax` and `--each`.
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
+	JsonValue from "@std/data/json.ms",
 	stderr, stdout from "@std/io/io.ms",
 	working_directory from "@std/os/env.ms",
 	process_info, run from "@std/os/process.ms",
 
-	check_file_report, check_file_report_std, json_escape from "./check_file.ms",
+	check_file_report, check_file_report_std from "./check_file.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
 	FixRun, apply_fixes, lint_run from "./lint_command.ms",
+	CheckDocument,
+	EachDocument,
+	EachResult,
+	StepDocument,
+	nested from "./report_json.ms",
 	watch_loop from "./watch.ms",
-	render_fmt_json from "@tooling/fmt_report.ms",
+	fmt_document from "@tooling/fmt_report.ms",
+	render from "@tooling/json_document.ms",
 )
 
 type CheckOptions {
@@ -39,14 +46,11 @@ type Step {
 	lines List[String]
 	// Lint warnings, which pass unless they are denied.
 	warnings Int = 0
+	// Why a skipped step did not run.
+	reason String = ""
 }
 
 fn passed(code Int) String => if code == 0 { "passed" } else { "failed" }
-
-// `text` with every line after the first indented by `pad`, to nest one JSON document in another.
-fn indented(text, pad String) String {
-	return text.trim_end().split("\n").join(f"\n{pad}")
-}
 
 fn types_step(target String) Step {
 	report := check_file_report(target, true, false)
@@ -75,11 +79,11 @@ fn fmt_step(target String) Step! {
 		)
 	}
 
-	return ok(Step("fmt", passed(code), code, render_fmt_json(outcomes), lines))
+	return ok(Step("fmt", passed(code), code, render(fmt_document(outcomes)), lines))
 }
 
 fn lint_step(target String, skipped, deny Bool) Step {
-	if skipped { return Step("lint", "skipped", 0, "", []) }
+	if skipped { return Step("lint", "skipped", 0, "", [], 0, "types failed") }
 
 	found := lint_run([target.clone()], true, deny)
 	return Step(
@@ -92,13 +96,15 @@ fn lint_step(target String, skipped, deny Bool) Step {
 	)
 }
 
-fn step_json(step Step) String {
-	result := if step.document.is_empty() {
-		""
-	} else {
-		f",\n      \"result\": {indented(step.document, "      ")}"
-	}
-	return f"    \{\n      \"name\": \"{step.name}\",\n      \"status\": \"{step.status}\",\n      \"exit_code\": {step.code},\n      \"duration_ns\": 0{result}\n    \}"
+fn step_document(step Step) StepDocument {
+	return StepDocument(
+		step.name.clone(),
+		step.status.clone(),
+		step.code,
+		0,
+		nested(step.document),
+		if step.reason.is_empty() { null } else { step.reason.clone() },
+	)
 }
 
 fn say(text String) Void {
@@ -107,7 +113,7 @@ fn say(text String) Void {
 
 // The test step: this executable's `test --json`, run only when the types step passed.
 fn test_step(target String, skipped Bool) Step {
-	if skipped { return Step("test", "skipped", 0, "", []) }
+	if skipped { return Step("test", "skipped", 0, "", [], 0, "types failed") }
 
 	info := process_info().get()
 	out := run(info.executable.clone(), ["test", "--json", target.clone()]).wait()
@@ -132,9 +138,15 @@ fn run_all(target String, json, with_test, deny Bool) Int! {
 	failed := steps.any(step => step.code != 0)
 
 	if json {
-		body := steps.map(step_json).join(",\n")
 		print(
-			f"\{\n  \"format\": 1,\n  \"target\": \"{target}\",\n  \"ok\": {not failed},\n  \"steps\": [\n{body}\n  ]\n\}"
+			render(
+				CheckDocument(
+					1,
+					target.clone(),
+					not failed,
+					steps.map(step_document),
+				)
+			)
 		)
 		return ok(if failed { 1 } else { 0 })
 	}
@@ -170,17 +182,22 @@ fn run_all(target String, json, with_test, deny Bool) Int! {
 // `--each`: every input as its own result, from one run.
 fn run_each(options CheckOptions, targets List[String]) Int! {
 	var code = 0
-	var results = List[String]()
+	var results = List[EachResult]()
 
 	for target in targets {
 		report := check_file_report(target, true, true)
 		if report.code != 0 { code = report.code }
 		results.append(
-			f"    \{\n      \"target\": \"{json_escape(target)}\",\n      \"exit_code\": {report.code},\n      \"document\": {indented(report.out, "      ")},\n      \"stderr\": \"{json_escape(report.err)}\"\n    \}"
+			EachResult(
+				target.clone(),
+				report.code,
+				nested(report.out) or JsonValue.Null,
+				report.err.clone(),
+			)
 		)
 	}
 
-	say(f"\{\n  \"results\": [\n{results.join(",\n")}\n  ]\n\}")
+	say(render(EachDocument(results)))
 	return ok(code)
 }
 
@@ -247,7 +264,7 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 		if options.only == "fmt" {
 			outcomes := fmt_outcomes([target.clone()], true, false)?
 			if options.json {
-				void stdout().write(render_fmt_json(outcomes)).get()
+				void stdout().write(render(fmt_document(outcomes))).get()
 			}
 
 			for outcome in outcomes {
@@ -282,13 +299,65 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 	return ok(code)
 }
 
-fn run_check(options CheckOptions) Int! {
-	if not options.watch { return check_once(options) }
+// The options a step does not take, as the C `ms check` refuses them: the extra options
+// need `--only`, and `--only fmt` hands them to `ms fmt`, which has none of them.
+fn flag_problem(options CheckOptions) String? {
+	var given = List[String]()
+	if options.watch {
+		given.append("--watch")
+	}
+	if options.fix {
+		given.append("--fix")
+	}
+	if options.std {
+		given.append("--std")
+	}
+	if options.each {
+		given.append("--each")
+	}
+	if options.with_text {
+		given.append("--with-text")
+	}
+	if options.test {
+		given.append("--test")
+	}
+	if given.is_empty() { return null }
 
-	if options.json {
-		say("ms check: --watch does not take --json")
+	if options.only.is_empty() {
+		first := given.filter(name => name != "--test")
+		if first.is_empty() { return null }
+
+		return f"unknown option {first[0]} for ms check; run 'ms help check'"
+	}
+
+	if options.only == "fmt" {
+		return f"unknown option {given[0]} for ms fmt; run 'ms help fmt' for its options"
+	}
+	if given.contains("--test") {
+		return f"unknown option --test for ms check --only {options.only}; run 'ms help check' for its options (put -- before a file name that starts with '-')"
+	}
+	if options.only == "lint" and options.std {
+		return "--std needs --only types; use ms check <file> --only types --std"
+	}
+	if options.only == "lint" and options.with_text {
+		return "--with-text needs --only types; use ms check <file> --only types --json --with-text"
+	}
+	if options.with_text and not options.json {
+		return "ms check: --with-text requires --json"
+	}
+
+	return null
+}
+
+fn run_check(options CheckOptions) Int! {
+	problem := flag_problem(options)
+
+	if problem != null {
+		say(problem)
 		return ok(2)
 	}
+
+	if not options.watch { return check_once(options) }
 
 	target := if options.targets.is_empty() { "ms.toml" } else { options.targets[0].clone() }
 	again := options.clone()
@@ -303,11 +372,6 @@ fn check_once(options CheckOptions) Int! {
 	if options.only.is_empty() {
 		if targets.length() > 1 {
 			say("ms check takes one target; pass a .ms file, directory, or ms.toml")
-			return ok(2)
-		}
-
-		if options.with_text {
-			say("ms check: --with-text needs --only types")
 			return ok(2)
 		}
 

@@ -1,0 +1,12 @@
+<DIR>/main.ms:1:1: MSL112: f calls itself on every path, so it never returns; add a base case that returns before the recursive call
+   |
+ 1 | fn f(n Int) Int => f(n - 1)
+   | ^
+<DIR>/main.ms:8:1: MSL112: h calls itself on every path, so it never returns; add a base case that returns before the recursive call
+   |
+ 8 | fn h(n Int) Int {
+   | ^
+<DIR>/main.ms:9:5: MSL126: Return the value directly instead of binding it first
+   |
+ 9 |     x := h(n - 1)
+   |     ^
