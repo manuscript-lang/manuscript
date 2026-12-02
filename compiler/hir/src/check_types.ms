@@ -15,7 +15,6 @@ import (
 	HK_NULLABLE_WRAP,
 	HK_RES_ERR,
 	HK_RES_OK from "./hir.ms",
-	declared_name from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
 	TY_BYTES,
@@ -63,6 +62,7 @@ export fn set_elem(cx Checker, sty UInt32) UInt32 => cx.hir.map_keys[set_idx(sty
 export fn infer_type_bindings(
 	var cx Checker,
 	pt_ast Ast,
+	pt_mod Int,
 	pt_node,
 	actual_ty UInt32,
 	tparam_set Map[String, Bool],
@@ -83,6 +83,7 @@ export fn infer_type_bindings(
 				infer_type_bindings(
 					cx,
 					pt_ast,
+					pt_mod,
 					pt_ast.extra[fex + 1 + k],
 					fparams[k],
 					tparam_set,
@@ -93,7 +94,7 @@ export fn infer_type_bindings(
 
 		rt_node := pt_ast.rhs(pt_node)
 		if rt_node != AST_NONE {
-			infer_type_bindings(cx, pt_ast, rt_node, fret, tparam_set, inferred)
+			infer_type_bindings(cx, pt_ast, pt_mod, rt_node, fret, tparam_set, inferred)
 		}
 		return
 	}
@@ -108,6 +109,7 @@ export fn infer_type_bindings(
 			infer_type_bindings(
 				cx,
 				pt_ast,
+				pt_mod,
 				pt_ast.extra[ex + 1],
 				nullable_inner(actual_ty),
 				tparam_set,
@@ -120,6 +122,7 @@ export fn infer_type_bindings(
 			infer_type_bindings(
 				cx,
 				pt_ast,
+				pt_mod,
 				pt_ast.extra[ex + 1],
 				result_ok(actual_ty),
 				tparam_set,
@@ -148,6 +151,7 @@ export fn infer_type_bindings(
 		infer_type_bindings(
 			cx,
 			pt_ast,
+			pt_mod,
 			pt_ast.extra[ex + 2],
 			cx.list_elem(actual_ty),
 			tparam_set,
@@ -160,6 +164,7 @@ export fn infer_type_bindings(
 		infer_type_bindings(
 			cx,
 			pt_ast,
+			pt_mod,
 			pt_ast.extra[ex + 2],
 			set_elem(cx, actual_ty),
 			tparam_set,
@@ -176,6 +181,7 @@ export fn infer_type_bindings(
 		infer_type_bindings(
 			cx,
 			pt_ast,
+			pt_mod,
 			pt_ast.extra[ex + 2],
 			cx.promise_inner(actual_ty),
 			tparam_set,
@@ -188,6 +194,7 @@ export fn infer_type_bindings(
 		infer_type_bindings(
 			cx,
 			pt_ast,
+			pt_mod,
 			pt_ast.extra[ex + 2],
 			cx.map_key(actual_ty),
 			tparam_set,
@@ -196,6 +203,7 @@ export fn infer_type_bindings(
 		infer_type_bindings(
 			cx,
 			pt_ast,
+			pt_mod,
 			pt_ast.extra[ex + 3],
 			cx.map_val(actual_ty),
 			tparam_set,
@@ -208,6 +216,7 @@ export fn infer_type_bindings(
 		infer_type_bindings(
 			cx,
 			pt_ast,
+			pt_mod,
 			pt_ast.extra[ex + 2],
 			result_ok(actual_ty),
 			tparam_set,
@@ -221,31 +230,30 @@ export fn infer_type_bindings(
 		and ex + 1 < pt_ast.extra.length()
 		and pt_ast.extra[ex + 1] > 0
 	) {
-		st_name := cx.hir.structs[struct_idx(actual_ty)].name.clone()
-		cut := st_name.index_of("__M")
+		st := cx.hir.structs[struct_idx(actual_ty)].clone()
+		expected_base := if pt_mod >= 0 and pt_mod < cx.mod_struct_scopes.length() {
+			cx.mod_struct_scopes[pt_mod].get(tname)
+		} else {
+			cx.struct_index.get(tname)
+		}
 
-		if cut != null and declared_name(st_name) == tname {
-			suffix := st_name.slice(cut + 3, st_name.length())
-			parts := suffix.split("_")
+		if expected_base != null and st.generic_base == expected_base {
 			tc := pt_ast.extra[ex + 1].to_int()
 
 			for k in 0..tc {
-				if k >= parts.length() { break }
+				if k >= st.type_args.length() { break }
 
-				parsed := parts[k].parse_int()
-
-				if parsed != null {
-					at := parsed.to_uint32() or 0
-					if at != TY_ERROR {
-						infer_type_bindings(
-							cx,
-							pt_ast,
-							pt_ast.extra[ex + 2 + k],
-							at,
-							tparam_set,
-							inferred,
-						)
-					}
+				at := st.type_args[k]
+				if at != TY_ERROR {
+					infer_type_bindings(
+						cx,
+						pt_ast,
+						pt_mod,
+						pt_ast.extra[ex + 2 + k],
+						at,
+						tparam_set,
+						inferred,
+					)
 				}
 			}
 		}

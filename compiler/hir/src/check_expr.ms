@@ -1414,6 +1414,8 @@ export fn instantiate_struct(
 			[],
 			[],
 			is_iface: base_st.is_iface,
+			generic_base: base_sid,
+			type_args: targs.clone(),
 		)
 	)
 	cx.struct_decl_nodes.append(AST_NONE)
@@ -1867,7 +1869,7 @@ fn infer_generic_fn_call(
 		while cx.hir.diags.length() > saved_diags {
 			void cx.hir.diags.pop()
 		}
-		infer_type_bindings(cx, callee_ast, pt_node, aty, tparam_set, inferred)
+		infer_type_bindings(cx, callee_ast, mi, pt_node, aty, tparam_set, inferred)
 	}
 
 	if expected_ret != TY_ERROR {
@@ -1882,6 +1884,7 @@ fn infer_generic_fn_call(
 				infer_type_bindings(
 					cx,
 					callee_ast,
+					mi,
 					ret_node,
 					expected_ret,
 					tparam_set,
@@ -1973,7 +1976,7 @@ fn infer_generic_struct(
 		while cx.hir.diags.length() > saved_diags {
 			void cx.hir.diags.pop()
 		}
-		infer_type_bindings(cx, decl_ast, ft_node, aty, tparam_set, inferred)
+		infer_type_bindings(cx, decl_ast, mi, ft_node, aty, tparam_set, inferred)
 	}
 
 	var targs = List[UInt32]()
@@ -5309,7 +5312,6 @@ fn check_call(
 
 	if s_id != null {
 		var target_sid = s_id
-		base_name := cx.hir.structs[s_id.to_int()].name.clone()
 		var exp_s = expected_ret
 		if is_result_ty(exp_s) { exp_s = result_ok(exp_s) }
 		if is_nullable_ty(exp_s) { exp_s = nullable_inner(exp_s) }
@@ -5319,9 +5321,7 @@ fn check_call(
 			if (
 				exp_idx >= 0
 				and exp_idx < cx.hir.structs.length()
-				and cx.hir.structs[exp_idx].name.starts_with(
-					f"{base_name}__M"
-				)
+				and cx.hir.structs[exp_idx].generic_base == s_id
 			) {
 				target_sid = exp_idx.to_uint32() or 0
 			}

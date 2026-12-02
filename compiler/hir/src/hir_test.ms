@@ -1327,3 +1327,35 @@ test "closures that mutate captured var locals borrow them via field_borrows and
 		expect_true(grow_fn.local_is_ptr.contains(true))?
 	}
 }
+
+test "generic struct instances record base id and type args for function inference" {
+	src := """
+		type Box[T] {
+			value T
+		}
+
+		fn unwrap[T](b Box[T]) T => b.value
+
+		fn main() Int {
+			b := Box(value: "hello")
+			s := unwrap(b)
+			return s.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	// Verify Box[String] records generic_base == Box and type_args == [TY_STRING].
+	box_inst := hir.structs.find(st => st.generic_base != null)
+	expect_true(box_inst != null)?
+	if box_inst != null {
+		expect_equal(box_inst.type_args, [TY_STRING])?
+	}
+
+	// Verify unwrap was instantiated with T = String (not uninstantiated base).
+	mono_unwrap := hir.funcs.find(f => f.name.contains("unwrap__M"))
+	expect_true(mono_unwrap != null)?
+	if mono_unwrap != null {
+		expect_equal(mono_unwrap.ret_type, TY_STRING)?
+	}
+}
