@@ -9,20 +9,31 @@ import (
 	hex_encode from "@std/data/encoding.ms",
 
 	json_escape_string from "./diag_fmt.ms",
+	decl_name, is_exported from "./guide.ms",
 	children from "./lint_walk.ms",
 	declared_at, owner_of, relative, written_name from "./map_calls.ms",
-	MapFact, MapModel from "./map_facts.ms",
+	MapFact, MapModel, fact_key from "./map_facts.ms",
+	is_recv_move_flag from "@hir/check_helpers.ms",
 	HK_CALL,
 	HK_ENUM_INIT,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
 	HK_LOCAL_DEF,
 	HK_PRINT,
+	HK_RES_ERR,
+	HK_RES_OK,
 	HK_STRUCT_INIT,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
-	Ast, NK_BLOCK, NK_FN_DECL, NK_TEST_DECL, NK_VOID_STMT from "@syntax/ast.ms",
+	Ast,
+	NK_BLOCK,
+	NK_CONST_DECL,
+	NK_FN_DECL,
+	NK_IDENT,
+	NK_TEST_DECL,
+	NK_TYPE_ALIAS,
+	NK_VOID_STMT from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
 
@@ -322,6 +333,8 @@ fn collect_calls(
 			and tag != HK_PRINT
 			and tag != HK_STRUCT_INIT
 			and tag != HK_ENUM_INIT
+			and tag != HK_RES_OK
+			and tag != HK_RES_ERR
 		) {
 			continue
 		}
@@ -349,6 +362,7 @@ fn collect_calls(
 			if cfile < paths.length() and not paths[cfile].is_empty() {
 				at := declared_at(model, paths[cfile], callee.span.start.to_int())
 				target = if at >= 0 { model.facts[at].key.clone() } else { "indirect" }
+				if at >= 0 and model.facts[at].kind == "method" { kind = "operation" }
 			} else {
 				target = f"{library_path(graph, graph.modules[cfile].path)}#fn#{written_name(callee.name)}"
 			}
@@ -369,6 +383,128 @@ fn collect_calls(
 				offset,
 			)
 		)
+	}
+}
+
+// Whether `f` is a `fn move T.close() Void!`: what makes a type close at scope end.
+fn is_closer(graph ProjectGraph, hir HirModule, f HirFunc) Bool {
+	if type_show(hir, f.ret_type) != "Void!" { return false }
+
+	ast := graph.modules[f.span.file.to_int()].ast
+
+	for decl in ast.decls {
+		if ast.tag(
+			decl
+		) != NK_FN_DECL or ast.span(
+			decl
+		).start != f.span.start { continue }
+		return is_recv_move_flag(ast.extra[ast.rhs(decl).to_int() + 1])
+	}
+
+	return false
+}
+
+// The bindings closed where their scope ends, and the reads of the module's constants:
+// the sites that are not calls.
+fn collect_closes(
+	graph ProjectGraph,
+	hir HirModule,
+	model MapModel,
+	paths List[String],
+	var out List[Site],
+) Void {
+	for n in 1..hir.tags.length() {
+		if hir.tags[n] != HK_LOCAL_DEF { continue }
+
+		span := hir.spans[n]
+		file := span.file.to_int()
+		if file >= paths.length() or paths[file].is_empty() { continue }
+
+		owner_fn := func_at(hir, file, span.start.to_int())
+		owner := owner_of(model, paths[file], span.start.to_int())
+		if owner_fn < 0 or owner < 0 { continue }
+
+		ty := type_show(hir, hir.funcs[owner_fn].local_types[hir.a[n].to_int()])
+		want := f"{ty}__close"
+		closers := hir.funcs.filter(
+			f => (written_name(f.name) == want and is_closer(graph, hir, f))
+		)
+		if closers.is_empty() { continue }
+
+		closer := closers[0]
+		cfile := closer.span.file.to_int()
+		at := if cfile < paths.length() and not paths[cfile].is_empty() {
+			declared_at(model, paths[cfile], closer.span.start.to_int())
+		} else {
+			-1
+		}
+		target := if at >= 0 { model.facts[at].key.clone() } else { f"{ty}.close" }
+		out.append(
+			Site(
+				f"{paths[file]}#cleanup#{span.start}",
+				model.facts[owner].key.clone(),
+				target,
+				"cleanup",
+				paths[file].clone(),
+				graph.modules[file].source.clone(),
+				span.start.to_int(),
+			)
+		)
+	}
+}
+
+// The reads of a module-level constant of the same file in the bodies of its callables.
+fn collect_constants(
+	graph ProjectGraph,
+	hir HirModule,
+	model MapModel,
+	paths List[String],
+	var out List[Site],
+) Void {
+	for m in 0..graph.modules.length() {
+		if paths[m].is_empty() { continue }
+
+		ast := graph.modules[m].ast
+		var names = Set[String]()
+		for decl in ast.decls {
+			if ast.tag(decl) == NK_CONST_DECL {
+				names.add(decl_name(ast, decl))
+			}
+		}
+		if names.is_empty() { continue }
+
+		for id in 1..ast.tags.length() {
+			if ast.tag(
+				id.to_uint32() or 0
+			) != NK_IDENT { continue }
+
+			node := id.to_uint32() or 0
+			name := ast.strings.get(ast.lhs(node)).clone()
+			if not names.contains(
+				name
+			) { continue }
+
+			offset := ast.span(node).start.to_int()
+			owner := owner_of(model, paths[m], offset)
+			if owner < 0 { continue }
+
+			owner_fn := func_at(hir, m, offset)
+			if owner_fn >= 0 and hir.funcs[owner_fn].local_names.contains(
+				name
+			) { continue }
+
+			out.append(
+				Site(
+					f"{paths[m]}#call#{offset}",
+					model.facts[owner].key.clone(),
+					fact_key(paths[m], "constant", name),
+					"constant",
+					paths[m].clone(),
+					graph.modules[m].source.clone(),
+					offset,
+				)
+			)
+		}
 	}
 }
 
@@ -413,6 +549,79 @@ fn collect_statements(
 			)
 		}
 	}
+}
+
+// The module-level constants and type aliases of the project, which the map model does
+// not hold as facts.
+// One impl per type and file that declares methods, at its first method.
+fn impl_entities(model MapModel) List[MapFact] {
+	var seen = Set[String]()
+	var out = List[MapFact]()
+
+	for f in model.facts {
+		if f.kind != "method" { continue }
+
+		owner := f.name.slice(0, f.name.index_of(".") or 0)
+		key := fact_key(f.file, "impl", owner)
+		if seen.contains(key) { continue }
+
+		seen.add(key.clone())
+		out.append(
+			MapFact(
+				key,
+				f.file.clone(),
+				"impl",
+				owner,
+				false,
+				f.line,
+				from: f.from,
+				to: f.to,
+			)
+		)
+	}
+
+	return out
+}
+
+fn plain_entities(graph ProjectGraph, paths List[String]) List[MapFact] {
+	var out = List[MapFact]()
+
+	for m in 0..graph.modules.length() {
+		if paths[m].is_empty() { continue }
+
+		ast := graph.modules[m].ast
+
+		for decl in ast.decls {
+			tag := ast.tag(decl)
+			if tag != NK_CONST_DECL and tag != NK_TYPE_ALIAS { continue }
+
+			kind := if tag == NK_CONST_DECL { "constant" } else { "alias" }
+			name := decl_name(ast, decl)
+			out.append(
+				MapFact(
+					fact_key(paths[m], kind, name),
+					paths[m].clone(),
+					kind.clone(),
+					name,
+					is_exported(ast, decl),
+					0,
+					from: ast.span(decl).start.to_int(),
+					to: ast.span(decl).end.to_int(),
+				)
+			)
+		}
+	}
+
+	return out
+}
+
+// Where an entity is reported: a method at its name, not at its `fn`.
+fn entity_offset(f MapFact, text String) Int {
+	if f.kind != "method" { return f.from }
+
+	owner := f.name.slice(0, f.name.index_of(".") or 0)
+	found := find_word(text.to_bytes(), owner, f.from)
+	return if found < 0 { f.from } else { found }
 }
 
 fn entity_type(hir HirModule, model MapModel, f MapFact, paths List[String]) String {
@@ -473,7 +682,7 @@ fn write_document(
 	json.key("entities")
 	json.open("[")
 
-	for f in model.facts {
+	for f in inspection.facts {
 		json.member()
 		json.open("{")
 		json.text_member("id", f.key)
@@ -484,7 +693,7 @@ fn write_document(
 		if not ty.is_empty() { json.text_member("type", ty) }
 
 		text := inspection.texts[f.file]
-		json.span_member("span", f.file, text, f.from)
+		json.span_member("span", f.file, text, entity_offset(f, text))
 		json.key("exported")
 		json.text += if f.exported { "true" } else { "false" }
 
@@ -558,19 +767,19 @@ export fn inspect_document(
 
 	var calls = List[Site]()
 	collect_calls(graph, hir, model, paths, calls)
+	collect_closes(graph, hir, model, paths, calls)
+	collect_constants(graph, hir, model, paths, calls)
 	calls.sort((a, b) => a.id.compare(b.id))
 
 	var statements = List[Statement]()
 	collect_statements(graph, paths, statements)
 
-	inspection := Inspection(
-		sources,
-		locals,
-		model.facts.clone(),
-		texts,
-		calls,
-		statements,
-	)
+	var facts = model.facts.clone()
+	facts.extend(plain_entities(graph, paths))
+	facts.extend(impl_entities(model))
+	facts.sort((a, b) => a.key.compare(b.key))
+
+	inspection := Inspection(sources, locals, facts, texts, calls, statements)
 	var compact = Json(false)
 	write_document(compact, "", inspection, hir, model, paths)
 

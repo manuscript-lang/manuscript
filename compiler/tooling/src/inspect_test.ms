@@ -44,3 +44,24 @@ test "the build id does not change between runs" {
 		inspect_document(graph, hir, model, root),
 	)?
 }
+
+// Constants, aliases, impls, cleanup sites and constant reads are listed as the C
+// command lists them, under ids of names and offsets.
+test "the inspect document lists constants, aliases, impls and cleanup sites" {
+	path := canonicalize("../../tests/commands/map/inspect-entities/input/main.ms")?
+	graph := load_project(path)?
+	hir := check_project_hir(graph)
+	root := path.slice(0, path.length() - "main.ms".length())
+	model := map_project(graph, hir, root)
+	doc := inspect_document(graph, hir, model, root)
+	wanted := [
+		"\"id\": \"main.ms#alias#Id\"", "\"id\": \"main.ms#constant#LIMIT\"",
+		"\"id\": \"main.ms#impl#Conn\"", "\"id\": \"main.ms#method#Conn.close\"",
+		"\"id\": \"main.ms#cleanup#176\"", "\"target\": \"main.ms#method#Conn.close\"",
+		"\"kind\": \"cleanup\"", "\"target\": \"main.ms#constant#LIMIT\"",
+		"\"kind\": \"constant\"", "\"id\": \"main.ms#call#189\"",
+		"\"target\": \"Void!\""
+	]
+	missing := wanted.filter(w => not doc.contains(w))
+	expect_equal(missing, [])?
+}

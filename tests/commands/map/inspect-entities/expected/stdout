@@ -1,0 +1,311 @@
+{
+  "locals": [
+    {
+      "checker_id": "local0_id",
+      "name": "id",
+      "type": "Int",
+      "span": {
+        "file": "main.ms",
+        "start": 44,
+        "end": 49,
+        "line": 6,
+        "column": 5
+      }
+    },
+    {
+      "checker_id": "local1_self",
+      "name": "self",
+      "type": "Conn",
+      "span": {
+        "file": "main.ms",
+        "start": 66,
+        "end": 81,
+        "line": 9,
+        "column": 14
+      }
+    },
+    {
+      "checker_id": "local2_id",
+      "name": "id",
+      "type": "Int",
+      "span": {
+        "file": "main.ms",
+        "start": 133,
+        "end": 156,
+        "line": 14,
+        "column": 9
+      }
+    },
+    {
+      "checker_id": "local3_conn",
+      "name": "conn",
+      "type": "Conn",
+      "span": {
+        "file": "main.ms",
+        "start": 176,
+        "end": 195,
+        "line": 17,
+        "column": 5
+      }
+    }
+  ],
+  "format": 2,
+  "build_id": "e902725fe9e2afe274f318271a44a04c9cccc469e027f9a407723fb8104b2c7b",
+  "sources": [
+    {
+      "file": "main.ms",
+      "sha256": "1db888ee7cbb345ba7446a2dfe9d47f2fdaf8b4637c12373ea11dd16246a1d53"
+    }
+  ],
+  "entities": [
+    {
+      "id": "main.ms#alias#Id",
+      "checker_id": "symbol2",
+      "kind": "alias",
+      "name": "Id",
+      "span": {
+        "file": "main.ms",
+        "start": 16,
+        "end": 29,
+        "line": 3,
+        "column": 1
+      },
+      "exported": false
+    },
+    {
+      "id": "main.ms#constant#LIMIT",
+      "checker_id": "symbol1",
+      "kind": "constant",
+      "name": "LIMIT",
+      "span": {
+        "file": "main.ms",
+        "start": 0,
+        "end": 14,
+        "line": 1,
+        "column": 1
+      },
+      "exported": false
+    },
+    {
+      "id": "main.ms#fn#main",
+      "checker_id": "symbol5",
+      "kind": "fn",
+      "name": "main",
+      "type": "fn() Void",
+      "span": {
+        "file": "main.ms",
+        "start": 158,
+        "end": 174,
+        "line": 16,
+        "column": 1
+      },
+      "exported": false,
+      "effects": [
+        "std.console.write"
+      ],
+      "reach": [
+        "std.console.write"
+      ]
+    },
+    {
+      "id": "main.ms#fn#open",
+      "checker_id": "symbol4",
+      "kind": "fn",
+      "name": "open",
+      "type": "fn(Int) Conn",
+      "span": {
+        "file": "main.ms",
+        "start": 125,
+        "end": 156,
+        "line": 14,
+        "column": 1
+      },
+      "exported": false
+    },
+    {
+      "id": "main.ms#impl#53",
+      "kind": "impl",
+      "name": "Conn",
+      "span": {
+        "file": "main.ms",
+        "start": 53,
+        "end": 81,
+        "line": 9,
+        "column": 1
+      },
+      "exported": false
+    },
+    {
+      "id": "main.ms#method#66",
+      "checker_id": "method457",
+      "kind": "method",
+      "name": "Conn.close",
+      "type": "fn() Void!",
+      "span": {
+        "file": "main.ms",
+        "start": 66,
+        "end": 81,
+        "line": 9,
+        "column": 14
+      },
+      "exported": false,
+      "effects": [
+        "std.console.write"
+      ],
+      "reach": [
+        "std.console.write"
+      ]
+    },
+    {
+      "id": "main.ms#type#Conn",
+      "checker_id": "symbol3",
+      "kind": "type",
+      "name": "Conn",
+      "span": {
+        "file": "main.ms",
+        "start": 31,
+        "end": 42,
+        "line": 5,
+        "column": 1
+      },
+      "exported": false
+    }
+  ],
+  "calls": [
+    {
+      "id": "main.ms#call#117",
+      "owner": "main.ms#method#66",
+      "target": "Void!",
+      "kind": "construct",
+      "span": {
+        "file": "main.ms",
+        "start": 117,
+        "end": 121,
+        "line": 11,
+        "column": 12
+      }
+    },
+    {
+      "id": "main.ms#call#148",
+      "owner": "main.ms#fn#open",
+      "target": "Conn",
+      "kind": "construct",
+      "span": {
+        "file": "main.ms",
+        "start": 148,
+        "end": 156,
+        "line": 14,
+        "column": 24
+      }
+    },
+    {
+      "id": "main.ms#call#184",
+      "owner": "main.ms#fn#main",
+      "target": "main.ms#fn#open",
+      "kind": "function",
+      "span": {
+        "file": "main.ms",
+        "start": 184,
+        "end": 195,
+        "line": 17,
+        "column": 13
+      }
+    },
+    {
+      "id": "main.ms#call#189",
+      "owner": "main.ms#fn#main",
+      "target": "main.ms#constant#LIMIT",
+      "kind": "constant",
+      "span": {
+        "file": "main.ms",
+        "start": 189,
+        "end": 195,
+        "line": 17,
+        "column": 18
+      }
+    },
+    {
+      "id": "main.ms#call#197",
+      "owner": "main.ms#fn#main",
+      "target": "@std/core.ms#fn#print",
+      "kind": "function",
+      "span": {
+        "file": "main.ms",
+        "start": 197,
+        "end": 216,
+        "line": 18,
+        "column": 5
+      }
+    },
+    {
+      "id": "main.ms#call#83",
+      "owner": "main.ms#method#66",
+      "target": "@std/core.ms#fn#print",
+      "kind": "function",
+      "span": {
+        "file": "main.ms",
+        "start": 83,
+        "end": 108,
+        "line": 10,
+        "column": 5
+      }
+    },
+    {
+      "id": "main.ms#cleanup#176",
+      "owner": "main.ms#fn#main",
+      "target": "main.ms#method#66",
+      "kind": "cleanup",
+      "span": {
+        "file": "main.ms",
+        "start": 176,
+        "end": 195,
+        "line": 17,
+        "column": 5
+      }
+    }
+  ],
+  "statements": [
+    {
+      "file": "main.ms",
+      "start": 13,
+      "end": 14,
+      "line": 1,
+      "column": 14
+    },
+    {
+      "file": "main.ms",
+      "start": 148,
+      "end": 156,
+      "line": 14,
+      "column": 24
+    },
+    {
+      "file": "main.ms",
+      "start": 176,
+      "end": 195,
+      "line": 17,
+      "column": 5
+    },
+    {
+      "file": "main.ms",
+      "start": 197,
+      "end": 216,
+      "line": 18,
+      "column": 5
+    },
+    {
+      "file": "main.ms",
+      "start": 83,
+      "end": 108,
+      "line": 10,
+      "column": 5
+    },
+    {
+      "file": "main.ms",
+      "start": 110,
+      "end": 121,
+      "line": 11,
+      "column": 5
+    }
+  ]
+}
