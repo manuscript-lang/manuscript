@@ -93,6 +93,7 @@ import (
 	HK_STR_TRIM,
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
+	HK_TRY,
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
@@ -465,9 +466,9 @@ fn OwnChecker.looked_owner(value UInt32) Int {
 		)
 	}
 
-	if tag == HK_EXPR_STMT { return self.looked_owner(
-		self.hir.lhs(value)
-	) }
+	if tag == HK_EXPR_STMT {
+		return self.looked_owner(self.hir.lhs(value))
+	}
 
 	if tag == HK_MATCH {
 		ex := self.hir.rhs(value).to_int()
@@ -750,6 +751,44 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 	self.err(
 		report,
 		f"the closure's result is a part of `{self.func.local_names[root]}`, but a closure returns a new value; return a `.clone()` of the part",
+	)
+}
+
+// `?` moves the error out of its operand: a borrowed Result, or a call whose result
+// borrows a place, has to be copied first.
+fn var OwnChecker.check_try(id UInt32) Void {
+	operand := self.hir.lhs(id)
+	self.check_expr(operand, false)
+	if is_copy_type(self.hir.ty(operand)) or self.cloned[operand.to_int()] { return }
+
+	tag := self.hir.tag(operand)
+
+	if tag == HK_LOCAL_GET {
+		lo := self.hir.lhs(operand).to_int()
+		if lo >= self.root.length() { return }
+		if not (self.views[self.root[lo]] or self.views[lo]) { return }
+
+		name := self.func.local_names[lo]
+		self.err(
+			operand,
+			f"`{name}` is a borrow, so `?` cannot move its error out; write `{name}.clone()?` to relay a copy, or take it from an owner",
+		)
+		return
+	}
+
+	if tag != HK_CALL { return }
+
+	callee := self.hir.lhs(operand).to_int()
+	if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow { return }
+
+	var shown = self.hir.funcs[callee].name.clone()
+	sep := shown.index_of("__")
+	if shown.starts_with("m") and sep != null {
+		shown = shown.slice(sep + 2, shown.length())
+	}
+	self.err(
+		operand,
+		f"the result of `{shown}(..)` is a borrow of its arguments, so `?` cannot move its error out; write `{shown}(..).clone()?` to relay a copy, or take it from an owner",
 	)
 }
 
@@ -1070,6 +1109,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		ex := self.hir.rhs(id).to_int()
 		self.check_expr(self.hir.extra[ex], false)
 		self.closure_result(self.hir.extra[ex + 1], id, self.hir.lhs(id))
+		return
+	}
+
+	if tag == HK_TRY {
+		self.check_try(id)
 		return
 	}
 
