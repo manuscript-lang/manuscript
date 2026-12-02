@@ -15,8 +15,10 @@ effects = ["ffi", "std.console.write", "std.env.read", "std.fs.delete", "std.fs.
 "@emit" = { path = "../emit" }
 "@emit_cl" = { path = "../emit_cl" }
 "@link" = { path = "../link" }
+"@tooling" = { path = "../tooling" }
 
 [effects]
+"@tooling" = ["std.env.read", "std.fs.read"]
 "@project" = ["std.env.read", "std.fs.read"]
 "@emit" = ["ffi"]
 "@emit_cl" = ["ffi"]

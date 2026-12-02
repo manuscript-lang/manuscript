@@ -18,6 +18,7 @@ import (
 	Os, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
 
+	fmt_command from "./fmt_command.ms",
 	MS_VERSION from "./version.ms",
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
@@ -887,6 +888,7 @@ fn commands() Command {
 		name: "ms1",
 		about: "Self-hosted Manuscript compiler",
 		children: [
+			fmt_command(),
 			command[CheckOptions](
 				name: "check",
 				about: "Type-check a file, project or workspace",
