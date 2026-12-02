@@ -42,6 +42,9 @@ export type PrintableDiag {
 	message String
 	notes List[DiagNote]
 	fix TextFix?
+	// A lint finding the checker's facts produced; its columns follow the lexer's rule
+	// like an error's, where a source-text finding counts plain columns.
+	semantic Bool = false
 }
 
 type Utf8Rune {
@@ -161,10 +164,10 @@ export fn plain_pos(src String, offset UInt32) SourcePos {
 	return SourcePos(line, col, target.to_uint32() or 0)
 }
 
-// The position of `offset` for the kind of diagnostic `d` is: findings count plain
-// columns, errors use the lexer's rule.
+// The position of `offset` for the kind of diagnostic `d` is: source-text findings
+// count plain columns, errors and semantic findings use the lexer's rule.
 fn pos_for(d PrintableDiag, src String, offset UInt32) SourcePos {
-	return if d.phase.is_empty() {
+	return if d.phase.is_empty() and not d.semantic {
 		plain_pos(src, offset)
 	} else {
 		offset_to_pos(src, offset)
