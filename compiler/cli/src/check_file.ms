@@ -173,6 +173,19 @@ fn sort_diags_in_place(
 	}
 }
 
+// One edit a diagnostic or lint finding offers: replace `source[start, end)` of the
+// file.
+export type SourceFix {
+	path String
+	start, end Int
+	replacement String
+}
+
+// A user module of a checked input.
+export type CheckedFile {
+	path, source String
+}
+
 // What one input's check produced: the status, the text for stdout (the JSON document
 // with `json_mode`) and for stderr.
 export type CheckReport {
@@ -183,6 +196,12 @@ export type CheckReport {
 	lines List[String] = []
 	// The `diagnostics` array of the JSON document, for results that embed it.
 	diagnostics String = "[]"
+	// The entries of `diagnostics`, one JSON object each.
+	entries List[String] = []
+	// The fixes the diagnostics offer, in user modules only.
+	fixes List[SourceFix] = []
+	// The user modules of the input, for the lint pass after a clean check.
+	files List[CheckedFile] = []
 }
 
 // ms: allow_effect std.env.read
@@ -269,6 +288,7 @@ export fn check_file_report_std(
 	var text_lines = List[String]()
 	var compact = List[String]()
 	var diag_jsons = List[String]()
+	var fixes = List[SourceFix]()
 	empty_table := build_line_table("")
 
 	for d in all_diags {
@@ -315,6 +335,16 @@ export fn check_file_report_std(
 				f"      \"end\": {json_pos_obj(fdisp, end_lc, d.span.end, "      ")}"
 			)
 		}
+		if d.has_fix and has_mod and not graph.modules[fi].is_stdlib {
+			fixes.append(
+				SourceFix(
+					fpath.clone(),
+					d.fix_span.start.to_int(),
+					d.fix_span.end.to_int(),
+					d.fix_replacement.clone(),
+				)
+			)
+		}
 
 		if d.has_fix {
 			fix_start_lc := tbl.line_col(d.fix_span.start)
@@ -350,6 +380,16 @@ export fn check_file_report_std(
 	} else {
 		f"{text_lines.join("\n")}\n{err_count} {err_noun}; fix them and re-run\n"
 	}
+	var files = List[CheckedFile]()
+	if ok_check {
+		for m in graph.modules {
+			if not m.is_stdlib {
+				files.append(CheckedFile(m.path.clone(), m.source.clone()))
+			}
+		}
+	}
+
+	var report = CheckReport(if ok_check { 0 } else { 1 }, "", "")
 
 	if json_mode {
 		diags_body := if diag_jsons.is_empty() {
@@ -362,16 +402,21 @@ export fn check_file_report_std(
 		} else {
 			""
 		}
-		return CheckReport(
-			if ok_check { 0 } else { 1 },
+		report = CheckReport(
+			report.code,
 			f"\{\n  \"format\": 1,\n  \"diagnostics\": {diags_body}{text_part}\n\}",
 			"",
 			compact,
 			diags_body,
 		)
+	} else if ok_check {
+		report = CheckReport(0, stdout_txt, "")
+	} else {
+		report = CheckReport(1, "", stderr_txt, compact)
 	}
 
-	if ok_check { return CheckReport(0, stdout_txt, "") }
-
-	return CheckReport(1, "", stderr_txt, compact)
+	report.entries = diag_jsons
+	report.fixes = fixes
+	report.files = files
+	return report
 }

@@ -644,6 +644,8 @@ fn emit_clamp_index(var cx Checker, n_h, len_h UInt32, move span Span) UInt32 {
 fn emit_list_sort_body(
 	var cx Checker,
 	out_id,
+	recv_val,
+	ptr_h,
 	rty,
 	cmp_h UInt32,
 	move span Span,
@@ -656,7 +658,7 @@ fn emit_list_sort_body(
 	j_id := cx.declare_local(f"__sj_{tag_n}", TY_INT, true)
 	key_id := cx.declare_local(f"__sk_{tag_n}", ety, false)
 	d_cmp := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, cmp_id, cmp_h, span.clone())
-	g_o0 := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+	g_o0 := list_read(cx, out_id, recv_val, rty, span.clone())
 	ln_e := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_o0, 0, span.clone())
 	d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln_e, span.clone())
 	one0 := cx.emit_int_lit(TY_INT, 1, span.clone())
@@ -664,7 +666,7 @@ fn emit_list_sort_body(
 	g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
 	g_n0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
 	outer_cond := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_n0, span.clone())
-	g_o1 := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+	g_o1 := list_read(cx, out_id, recv_val, rty, span.clone())
 	g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
 	key_e := cx.hir.add_node(HK_LIST_GET, ety, g_o1, g_i1, span.clone())
 	d_key := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, key_id, key_e, span.clone())
@@ -675,7 +677,7 @@ fn emit_list_sort_body(
 	g_j0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 	z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
 	j_ge0 := cx.hir.add_node(HK_CMP_GE, TY_BOOL, g_j0, z0, span.clone())
-	g_o2 := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+	g_o2 := list_read(cx, out_id, recv_val, rty, span.clone())
 	g_j1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 	oj := cx.hir.add_node(HK_LIST_GET, ety, g_o2, g_j1, span.clone())
 	g_key0 := cx.hir.add_node(HK_LOCAL_GET, ety, key_id, 0, span.clone())
@@ -690,10 +692,10 @@ fn emit_list_sort_body(
 	g_j2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 	one2 := cx.emit_int_lit(TY_INT, 1, span.clone())
 	jp1 := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_j2, one2, span.clone())
-	g_o3 := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+	g_o3 := list_read(cx, out_id, recv_val, rty, span.clone())
 	g_j3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 	oj2 := cx.hir.add_node(HK_LIST_GET, ety, g_o3, g_j3, span.clone())
-	optr0 := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
+	optr0 := list_place(cx, out_id, ptr_h, rty, span.clone())
 	sex0 := cx.hir.push_extra(jp1)
 	_sv0 := cx.hir.push_extra(oj2)
 	set_shift := cx.hir.add_node(HK_LIST_SET, TY_VOID, optr0, sex0, span.clone())
@@ -707,7 +709,7 @@ fn emit_list_sort_body(
 	one4 := cx.emit_int_lit(TY_INT, 1, span.clone())
 	jp1_f := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_j5, one4, span.clone())
 	g_key1 := cx.hir.add_node(HK_LOCAL_GET, ety, key_id, 0, span.clone())
-	optr1 := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
+	optr1 := list_place(cx, out_id, ptr_h, rty, span.clone())
 	sex1 := cx.hir.push_extra(jp1_f)
 	_sv1 := cx.hir.push_extra(g_key1)
 	set_key := cx.hir.add_node(HK_LIST_SET, TY_VOID, optr1, sex1, span.clone())
@@ -1972,7 +1974,17 @@ export fn emit_list_method(
 				span.clone(),
 			)
 			var stmts = [d_out]
-			stmts.append_all(emit_list_sort_body(cx, out_id, rty, cmp_h, span.clone()))
+			stmts.append_all(
+				emit_list_sort_body(
+					cx,
+					out_id,
+					HIR_NONE,
+					HIR_NONE,
+					rty,
+					cmp_h,
+					span.clone(),
+				)
+			)
 
 			g_out := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
 			stmts.append(cx.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone()))
@@ -2549,8 +2561,16 @@ export fn emit_list_method(
 			return cx.hir.add_node(HK_LIST_SORT, TY_VOID, ptr_h, 0, span)
 		}
 
-		if argc == 1 and recv_local != HIR_NONE {
-			stmts := emit_list_sort_body(cx, recv_local, rty, args[0], span.clone())
+		if argc == 1 and has_place {
+			stmts := emit_list_sort_body(
+				cx,
+				recv_local,
+				recv_val,
+				ptr_h,
+				rty,
+				args[0],
+				span.clone(),
+			)
 			return cx.emit_block_expr(TY_VOID, stmts, span)
 		}
 	}

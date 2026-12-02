@@ -1,0 +1,83 @@
+// `ms map --view <name>`: builds one view of a project and writes it as an outline,
+// Mermaid or JSON (src/cli/diagram_command.c, src/tooling/views_render.c).
+import (
+	json_escape_string from "./diag_fmt.ms",
+	MapModel from "./map_facts.ms",
+	call_view, types_ascii, types_mermaid, types_view from "./map_views.ms",
+	ViewResult, modules_view, view_ascii, view_json, view_mermaid from "./view_tree.ms",
+)
+
+// What each view shows, in a few words for people.
+fn view_guide(view String) String {
+	if view == "calls" { return "who each function calls; uses: lists standard and built-in calls" }
+	if view == "effects" { return "where each function's effects come from" }
+	if view == "errors" { return "functions that can fail, and where ? passes errors up" }
+	if view == "modules" { return "what each module imports" }
+	if view == "types" or view == "class" { return "types, with the project types their fields and cases hold" }
+
+	return ""
+}
+
+// The views the self-hosted `ms map` builds so far.
+export fn is_built_view(view String) Bool {
+	return ["calls", "effects", "errors", "modules", "types", "class"].contains(view)
+}
+
+fn build_view(model MapModel, view, entity String, depth Int) ViewResult {
+	if view == "modules" { return modules_view(model.imports, entity) }
+	if view == "types" or view == "class" {
+		return types_view(model, entity, if depth <= 0 { 3 } else { depth })
+	}
+
+	return call_view(model, view, entity, depth)
+}
+
+// The text a view command prints, or the reason it fails.
+export type MapOutput {
+	ok Bool
+	text String
+}
+
+// `view` as `ms map` writes it: `format` is `ascii` or `mermaid`; `json` replaces it.
+export fn map_render(
+	model MapModel,
+	view,
+	entity String,
+	depth Int,
+	format String,
+	json Bool,
+) MapOutput {
+	if not is_built_view(view) {
+		return MapOutput(false, f"the {view} view is not available yet")
+	}
+
+	built := build_view(model, view, entity, depth)
+	if not built.error.is_empty() { return MapOutput(false, built.error) }
+
+	if json {
+		text := f"\{\n  \"format\": 1,\n  \"view\": {json_escape_string(view)},\n  \"entity\": {json_escape_string(entity)},\n  \"tree\": {view_json(built.root, 1)}\n\}\n\n"
+		return MapOutput(true, text)
+	}
+
+	types := view == "types" or view == "class"
+
+	if format == "mermaid" {
+		if types {
+			diagram := types_mermaid(model, entity, if depth <= 0 { 3 } else { depth })
+			if not diagram.is_empty() { return MapOutput(true, diagram) }
+		}
+
+		return MapOutput(true, view_mermaid(built.root))
+	}
+
+	guide := view_guide(view)
+	var head = built.root.clone()
+	if not guide.is_empty() { head.label = f"{built.root.label}: {guide}" }
+
+	if types {
+		boxes := types_ascii(model, entity, depth)
+		return MapOutput(true, f"{head.label}\n{boxes}")
+	}
+
+	return MapOutput(true, view_ascii(head))
+}

@@ -138,6 +138,38 @@ fn repeat_char(ch String, count Int) String {
 
 // --- Source position calculation (lex.c:262-267 leading tab = 4 rule) ---
 
+// The position of a lint finding: every column counts one byte-wide character, a
+// leading tab included (src/tooling/lint.c).
+export fn plain_pos(src String, offset UInt32) SourcePos {
+	bs := src.to_bytes()
+	var target = offset.to_int()
+	if target > bs.length() { target = bs.length() }
+
+	var line UInt32 = 1
+	var col UInt32 = 1
+
+	for i in 0..target {
+		if bs[i] == 10 {
+			line += 1
+			col = 1
+		} else if (bs[i] < 128 or bs[i] >= 192) {
+			col += 1
+		}
+	}
+
+	return SourcePos(line, col, target.to_uint32() or 0)
+}
+
+// The position of `offset` for the kind of diagnostic `d` is: findings count plain
+// columns, errors use the lexer's rule.
+fn pos_for(d PrintableDiag, src String, offset UInt32) SourcePos {
+	return if d.phase.is_empty() {
+		plain_pos(src, offset)
+	} else {
+		offset_to_pos(src, offset)
+	}
+}
+
 export fn offset_to_pos(src String, offset UInt32) SourcePos {
 	bs := src.to_bytes()
 	n := bs.length()
@@ -1022,10 +1054,10 @@ export fn render_findings_terminal(
 	while i < diags.length() {
 		d := diags[i]
 		src := sources.get(d.file) or ""
-		pos := offset_to_pos(src, d.span.start)
+		pos := pos_for(d, src, d.span.start)
 		has_end := d.has_end and d.span.end > d.span.start
 		end_pos := if has_end {
-			offset_to_pos(src, d.span.end)
+			pos_for(d, src, d.span.end)
 		} else {
 			SourcePos(pos.line, pos.column, pos.offset)
 		}
@@ -1159,9 +1191,9 @@ export fn render_json_position(file String, pos SourcePos, depth Int) String {
 	return f"\{\n{inner}\"file\": {qfile},\n{inner}\"line\": {pos.line},\n{inner}\"column\": {pos.column},\n{inner}\"offset\": {pos.offset}\n{ind}\}"
 }
 
-fn render_json_fix(file String, fix TextFix, src String) String {
-	fpos := offset_to_pos(src, fix.start)
-	fend := offset_to_pos(src, fix.end)
+fn render_json_fix(file String, fix TextFix, src String, plain Bool = false) String {
+	fpos := if plain { plain_pos(src, fix.start) } else { offset_to_pos(src, fix.start) }
+	fend := if plain { plain_pos(src, fix.end) } else { offset_to_pos(src, fix.end) }
 	p1 := render_json_position(file, fpos, 4)
 	p2 := render_json_position(file, fend, 4)
 	rep := json_escape_string(fix.replacement)
@@ -1224,10 +1256,10 @@ export fn render_json_plain_diag(code, phase, message, file String) String {
 }
 
 export fn render_json_diag_entry(d PrintableDiag, src String) String {
-	pos := offset_to_pos(src, d.span.start)
+	pos := pos_for(d, src, d.span.start)
 	has_end := d.has_end and d.span.end > d.span.start
 	end_pos := if has_end {
-		offset_to_pos(src, d.span.end)
+		pos_for(d, src, d.span.end)
 	} else {
 		SourcePos(pos.line, pos.column, pos.offset)
 	}
@@ -1287,7 +1319,7 @@ export fn render_json_diag_entry(d PrintableDiag, src String) String {
 
 	fix := d.fix
 	if fix != null {
-		out.append(render_json_fix(d.file, fix, src))
+		out.append(render_json_fix(d.file, fix, src, true))
 	}
 	out.append("\n    }")
 	return out.join("")

@@ -12,6 +12,7 @@ import (
 	format_diag_json,
 	json_escape_string,
 	offset_to_pos,
+	plain_pos,
 	render_diag_terminal,
 	render_diag_with_notes,
 	render_diags_json,
@@ -28,6 +29,12 @@ test "offset_to_pos counts leading tabs as 4 columns and handles CRLF" {
 	expect_equal(p.line, 2)?
 	expect_equal(p.column, 5)?
 	expect_equal(p.offset, 14)?
+}
+
+test "plain_pos counts a leading tab as one column, as lint findings do" {
+	p := plain_pos("fn main() {\n\tx := 1\n}\n", 13)
+	expect_equal(p.line, 2)?
+	expect_equal(p.column, 2)?
 }
 
 test "render_diag_terminal formats gutter, tabs, CRLF, multi-line, and EOF spans" {

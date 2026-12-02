@@ -15,28 +15,75 @@ import (
 	HK_ADD_CHECKED,
 	HK_AND,
 	HK_BLOCK,
+	HK_BREAK,
 	HK_CALL,
+	HK_CAST,
 	HK_CMP_EQ,
 	HK_CMP_GE,
 	HK_CMP_GT,
 	HK_CMP_LE,
 	HK_CMP_LT,
 	HK_CMP_NE,
+	HK_CONTINUE,
 	HK_DIV_CHECKED,
+	HK_ENUM_FIELD,
+	HK_ENUM_TAG,
 	HK_EXPR_STMT,
+	HK_FIELD_GET,
+	HK_FLOAT_TO_STR,
+	HK_FOR_LIST,
+	HK_FOR_RANGE,
 	HK_IF,
+	HK_INT_TO_STR,
+	HK_IS_NOT_NULL,
+	HK_LIST_APPEND,
+	HK_LIST_CLEAR,
+	HK_LIST_CLONE,
+	HK_LIST_EXTEND,
+	HK_LIST_GET,
+	HK_LIST_GET_OPT,
+	HK_LIST_JOIN,
+	HK_LIST_LEN,
+	HK_LIST_REPEAT,
+	HK_LIST_SET,
+	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_LOCAL_SET,
+	HK_MAP_CLONE,
+	HK_MAP_CONTAINS,
+	HK_MAP_GET,
+	HK_MAP_KEYS,
+	HK_MAP_LEN,
+	HK_MAP_VALUES,
 	HK_MOD_CHECKED,
 	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
 	HK_NOT,
 	HK_NULLABLE_OR,
+	HK_NULLABLE_UNWRAP,
 	HK_OR,
 	HK_PRINT,
 	HK_RETURN,
 	HK_STRUCT_INIT,
+	HK_STR_CLONE,
+	HK_STR_CONCAT,
+	HK_STR_CONTAINS,
+	HK_STR_ENDS_WITH,
+	HK_STR_EQ,
+	HK_STR_INDEX_OF,
+	HK_STR_IS_EMPTY,
+	HK_STR_LAST_INDEX_OF,
+	HK_STR_LEN,
+	HK_STR_LINES,
+	HK_STR_LOWER,
+	HK_STR_REPEAT,
+	HK_STR_SCALAR_LEN,
+	HK_STR_SLICE,
+	HK_STR_SPLIT,
+	HK_STR_STARTS_WITH,
+	HK_STR_TRIM,
+	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_WHILE,
 	HirFunc,
@@ -51,11 +98,17 @@ import (
 type Again {
 	local Int
 	moved, used UInt32
+	// 0: moved then used; 1: moved while `alias` views it; 2: changed while `alias`
+	// views it (`bound` is where `alias` was bound).
+	kind, alias Int = 0
+	bound UInt32 = 0
 }
 
 type OwnChecker {
-	hir HirModule
-	func HirFunc
+	hir &HirModule
+	// The nodes of `hir` that an explicit `.clone()` copies.
+	cloned &List[Bool]
+	func &HirFunc
 	state List[UInt8]
 	exit_drops List[DropSite]
 	overwrite_drops List[DropSite]
@@ -70,7 +123,14 @@ type OwnChecker {
 	views List[Bool]
 	// The local that owns the value each local names: itself, or the owner it views.
 	root List[Int]
+	// Where each local was bound to a bare name, and the node that moved or changed its
+	// owner since (HIR_NONE while the view is intact).
+	bound_at List[UInt32]
+	broken List[UInt32]
+	broke_by_move List[Bool]
 	unreachable Bool = false
+	// The statement being checked: a change is reported at its start.
+	stmt UInt32 = HIR_NONE
 }
 
 fn var OwnChecker.err(node UInt32, move msg String) Void {
@@ -97,6 +157,21 @@ fn where(hir HirModule, tables List[LineTable], node UInt32) String {
 fn var OwnChecker.report_again(tables List[LineTable]) Void {
 	for a in self.again {
 		name := self.func.local_names[a.local]
+
+		if a.kind > 0 {
+			verb := if a.kind == 1 { "move" } else { "change" }
+			alias := self.func.local_names[a.alias]
+			at := where(self.hir, tables, a.bound)
+			self.diags.append(
+				Diagnostic(
+					phase: "ownership",
+					span: self.hir.span(a.moved).clone(),
+					message: f"cannot {verb} `{name}` while `{alias}` borrows it (binding of a part of it, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
+				)
+			)
+			continue
+		}
+
 		pos := if a.used == HIR_NONE { "" } else { where(self.hir, tables, a.used) }
 		later := if a.used == HIR_NONE {
 			" on the next loop iteration"
@@ -115,10 +190,39 @@ fn var OwnChecker.report_again(tables List[LineTable]) Void {
 	}
 }
 
+// The views of `owner` (other than `except`) cannot be read after `node` moved or
+// changed it.
+fn var OwnChecker.break_views(owner, except Int, node UInt32, by_move Bool) Void {
+	for i in 0..self.root.length() {
+		if self.root[i] != owner or i == owner or i == except { continue }
+		if self.broken[i] != HIR_NONE { continue }
+
+		self.broken[i] = node
+		self.broke_by_move[i] = by_move
+	}
+}
+
 fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	if local_id.to_int() >= self.state.length() { return }
 
 	idx := self.root[local_id.to_int()]
+	lo := local_id.to_int()
+
+	if self.broken[lo] != HIR_NONE {
+		self.again.append(
+			Again(
+				idx,
+				self.broken[lo],
+				node,
+				if self.broke_by_move[lo] { 1 } else { 2 },
+				lo,
+				self.bound_at[lo],
+			)
+		)
+		self.broken[lo] = HIR_NONE
+		return
+	}
+
 	ty := self.func.local_types[idx]
 	if is_copy_type(ty) { return }
 
@@ -140,6 +244,7 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	}
 
 	if is_move {
+		self.break_views(idx, lo, node, true)
 		self.state[idx] = OWN_MOVED
 		self.moved_at[idx] = node
 	}
@@ -147,7 +252,7 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 
 // A binding from a bare name views that value instead of taking it: `lid` names what
 // `rhs` names. Returns false when `rhs` is anything else.
-fn var OwnChecker.bind_view(lid, rhs UInt32) Bool {
+fn var OwnChecker.bind_view(lid, rhs, stmt UInt32) Bool {
 	if rhs == HIR_NONE or self.hir.tag(
 		rhs
 	) != HK_LOCAL_GET { return false }
@@ -155,8 +260,27 @@ fn var OwnChecker.bind_view(lid, rhs UInt32) Bool {
 
 	self.use_local(rhs, self.hir.lhs(rhs), false)
 	self.root[lid.to_int()] = self.root[self.hir.lhs(rhs).to_int()]
+	self.bound_at[lid.to_int()] = stmt
+	self.broken[lid.to_int()] = HIR_NONE
 	self.state[lid.to_int()] = OWN_LIVE
 	return true
+}
+
+// `node` changes the value `local` names, which every other view of it cannot survive.
+fn var OwnChecker.change(target, node UInt32) Void {
+	if self.hir.tag(
+		target
+	) != HK_LOCAL_ADDR { return }
+
+	idx := self.hir.lhs(target).to_int()
+	if idx >= self.root.length() { return }
+
+	self.break_views(
+		self.root[idx],
+		idx,
+		if self.stmt == HIR_NONE { node } else { self.stmt },
+		false,
+	)
 }
 
 fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
@@ -165,23 +289,34 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	tag := self.hir.tag(id)
 
 	if tag == HK_LOCAL_GET {
-		self.use_local(id, self.hir.lhs(id), move_target)
+		self.use_local(
+			id,
+			self.hir.lhs(id),
+			move_target and not self.cloned[id.to_int()],
+		)
 		return
 	}
 
 	if tag == HK_NULLABLE_OR {
-		// `x or d` takes the payload of `x`, unless the payload is a scalar.
-		self.check_expr(self.hir.lhs(id), not is_copy_type(self.hir.ty(id)))
+		// `x or d` handed to a new owner takes the payload of `x`; a scalar payload is copied.
+		self.check_expr(
+			self.hir.lhs(id),
+			move_target and not is_copy_type(self.hir.ty(id)),
+		)
 		self.check_expr(self.hir.rhs(id), false)
 		return
 	}
 
 	if tag == HK_STRUCT_INIT {
-		// Each field takes its argument.
+		// Each field takes its argument, except a `&` field, which looks at it.
 		ex := self.hir.rhs(id).to_int()
+		looks := self.hir.structs[self.hir.lhs(id).to_int()].field_borrows.clone()
+
 		for i in 0..self.hir.extra[ex].to_int() {
-			self.check_expr(self.hir.extra[ex + 1 + i], true)
+			takes := i >= looks.length() or not looks[i]
+			self.check_expr(self.hir.extra[ex + 1 + i], takes)
 		}
+
 		return
 	}
 
@@ -210,6 +345,59 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
+	if (
+		tag == HK_STR_LEN
+		or tag == HK_STR_IS_EMPTY
+		or tag == HK_STR_CLONE
+		or tag == HK_STR_VIEW_BYTES
+		or tag == HK_INT_TO_STR
+		or tag == HK_LIST_LEN
+		or tag == HK_LIST_CLONE
+		or tag == HK_CAST
+		or tag == HK_IS_NOT_NULL
+		or tag == HK_NULLABLE_UNWRAP
+		or tag == HK_FIELD_GET
+		or tag == HK_ENUM_TAG
+		or tag == HK_ENUM_FIELD
+		or tag == HK_MAP_LEN
+		or tag == HK_MAP_CLONE
+		or tag == HK_MAP_KEYS
+		or tag == HK_MAP_VALUES
+		or tag == HK_STR_TRIM
+		or tag == HK_STR_LOWER
+		or tag == HK_STR_LINES
+		or tag == HK_STR_SCALAR_LEN
+		or tag == HK_FLOAT_TO_STR
+		or tag == HK_STR_SLICE
+	) {
+		// Reads its operand.
+		self.check_expr(self.hir.lhs(id), false)
+		return
+	}
+
+	if (
+		tag == HK_STR_CONCAT
+		or tag == HK_STR_EQ
+		or tag == HK_STR_CONTAINS
+		or tag == HK_STR_STARTS_WITH
+		or tag == HK_STR_ENDS_WITH
+		or tag == HK_LIST_GET
+		or tag == HK_LIST_JOIN
+		or tag == HK_MAP_GET
+		or tag == HK_MAP_CONTAINS
+		or tag == HK_STR_SPLIT
+		or tag == HK_STR_REPEAT
+		or tag == HK_STR_LAST_INDEX_OF
+		or tag == HK_STR_INDEX_OF
+		or tag == HK_LIST_GET_OPT
+		or tag == HK_LIST_REPEAT
+	) {
+		// Reads both operands.
+		self.check_expr(self.hir.lhs(id), false)
+		self.check_expr(self.hir.rhs(id), false)
+		return
+	}
+
 	if tag == HK_CALL {
 		ex := self.hir.rhs(id).to_int()
 		ac := self.hir.extra[ex].to_int()
@@ -229,6 +417,25 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
+	if tag == HK_LIST_APPEND or tag == HK_LIST_EXTEND {
+		self.change(self.hir.lhs(id), id)
+		self.check_expr(self.hir.rhs(id), tag == HK_LIST_APPEND)
+		return
+	}
+
+	if tag == HK_LIST_SET {
+		ex := self.hir.rhs(id).to_int()
+		self.change(self.hir.lhs(id), id)
+		self.check_expr(self.hir.extra[ex], false)
+		self.check_expr(self.hir.extra[ex + 1], true)
+		return
+	}
+
+	if tag == HK_LIST_CLEAR {
+		self.change(self.hir.lhs(id), id)
+		return
+	}
+
 	if tag == HK_IF {
 		self.check_expr(self.hir.lhs(id), false)
 
@@ -236,10 +443,17 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		then_id := self.hir.extra[ex]
 		else_id := self.hir.extra[ex + 1]
 		before := self.state.clone()
+		broken_before := self.broken.clone()
+		root_before := self.root.clone()
 		before_u := self.unreachable
 		self.check_stmt(then_id)
 
 		after_then := self.state.clone()
+		broken_then := self.broken.clone()
+		root_then := self.root.clone()
+		self.root = root_before
+		self.broken = broken_before
+
 		then_u := self.unreachable
 		self.state = before
 		self.unreachable = before_u
@@ -248,6 +462,13 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		}
 
 		else_u := self.unreachable
+
+		for i in 0..self.broken.length() {
+			if self.broken[i] == HIR_NONE { self.broken[i] = broken_then[i] }
+
+			// A local that names different values on the two paths owns its own.
+			if self.root[i] != root_then[i] { self.root[i] = i }
+		}
 
 		if then_u and else_u {
 			self.unreachable = true
@@ -274,6 +495,37 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	}
 }
 
+// A loop body: a non-copy local live before the loop that the body moves without
+// giving it a new value would be unavailable on the next iteration.
+fn var OwnChecker.check_loop(body UInt32) Void {
+	before := self.state.clone()
+	root_before := self.root.clone()
+	self.check_block(body)
+	for i in 0..self.root.length() {
+		if self.root[i] != root_before[i] { self.root[i] = i }
+	}
+
+	if self.unreachable {
+		// The body always leaves the loop, so there is no next iteration.
+		self.state = before
+		self.unreachable = false
+		return
+	}
+
+	for i in 0..self.state.length() {
+		if is_copy_type(self.func.local_types[i]) { continue }
+
+		if before[i] == OWN_LIVE and self.state[i] != OWN_LIVE {
+			self.again.append(Again(i, self.moved_at[i], HIR_NONE))
+			self.needs_drop_flag[i] = true
+		}
+
+		joined := join_state(before[i], self.state[i])
+		self.state[i] = joined
+		if joined == OWN_MAYBE_MOVED { self.needs_drop_flag[i] = true }
+	}
+}
+
 fn var OwnChecker.check_block(block_id UInt32) Void {
 	if block_id == HIR_NONE { return }
 
@@ -296,10 +548,11 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 	if tag == HK_LOCAL_DEF {
 		lid := self.hir.lhs(id)
-		if self.bind_view(lid, self.hir.rhs(id)) { return }
+		if self.bind_view(lid, self.hir.rhs(id), id) { return }
 
 		self.check_expr(self.hir.rhs(id), true)
 		self.root[lid.to_int()] = lid.to_int()
+		self.broken[lid.to_int()] = HIR_NONE
 		self.state[lid.to_int()] = OWN_LIVE
 		return
 	}
@@ -329,10 +582,18 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		if viewed and self.bind_view(
 			lid,
 			self.hir.rhs(id),
+			id,
 		) { return }
 
 		self.root[idx] = idx
+		self.broken[idx] = HIR_NONE
 		self.state[idx] = OWN_LIVE
+		return
+	}
+
+	if tag == HK_BREAK or tag == HK_CONTINUE {
+		// The rest of the iteration does not run.
+		self.unreachable = true
 		return
 	}
 
@@ -344,30 +605,30 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 	if tag == HK_WHILE {
 		self.check_expr(self.hir.lhs(id), false)
+		self.check_loop(self.hir.rhs(id))
+		return
+	}
 
-		before := self.state.clone()
-		self.check_block(self.hir.rhs(id))
+	if tag == HK_FOR_LIST {
+		ex := self.hir.rhs(id).to_int()
+		self.check_expr(self.hir.extra[ex], false)
+		self.state[self.hir.lhs(id).to_int()] = OWN_LIVE
+		self.check_loop(self.hir.extra[ex + 1])
+		return
+	}
 
-		// Back-edge check: any non-copy local live before the loop that was moved
-		// in the body without being re-initialized would fail on the next iteration.
-		for i in 0..self.state.length() {
-			if is_copy_type(self.func.local_types[i]) { continue }
-
-			if before[i] == OWN_LIVE and self.state[i] != OWN_LIVE {
-				self.again.append(Again(i, self.moved_at[i], HIR_NONE))
-				self.needs_drop_flag[i] = true
-			}
-
-			joined := join_state(before[i], self.state[i])
-			self.state[i] = joined
-			if joined == OWN_MAYBE_MOVED { self.needs_drop_flag[i] = true }
-		}
-
+	if tag == HK_FOR_RANGE {
+		ex := self.hir.rhs(id).to_int()
+		self.check_expr(self.hir.extra[ex], false)
+		self.check_expr(self.hir.extra[ex + 1], false)
+		self.check_loop(self.hir.extra[ex + 2])
 		return
 	}
 
 	if tag == HK_EXPR_STMT {
+		self.stmt = id
 		self.check_expr(self.hir.lhs(id), false)
+		self.stmt = HIR_NONE
 		return
 	}
 
@@ -375,10 +636,11 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 }
 
 fn check_func_ownership(
-	move hir HirModule,
-	move func HirFunc,
+	hir HirModule,
+	func HirFunc,
 	var diags List[Diagnostic],
 	tables List[LineTable],
+	cloned List[Bool],
 ) FnOwnFacts {
 	if func.is_extern or func.body == HIR_NONE {
 		return FnOwnFacts(func.id, [], [], [])
@@ -389,6 +651,9 @@ fn check_func_ownership(
 	var moved_at = func.local_types.map(t => HIR_NONE)
 	var views = func.local_types.map(t => false)
 	var root = func.local_types.map(t => 0)
+	var bound_at = func.local_types.map(t => HIR_NONE)
+	var broken = func.local_types.map(t => HIR_NONE)
+	var broke_by_move = func.local_types.map(t => false)
 	for i in 0..root.length() {
 		root[i] = i
 	}
@@ -411,6 +676,7 @@ fn check_func_ownership(
 
 	var checker = OwnChecker(
 		hir: hir,
+		cloned: cloned,
 		func: func,
 		state: state,
 		exit_drops: List[DropSite](),
@@ -421,6 +687,9 @@ fn check_func_ownership(
 		again: List[Again](),
 		views: views,
 		root: root,
+		bound_at: bound_at,
+		broken: broken,
+		broke_by_move: broke_by_move,
 	)
 	checker.check_block(checker.func.body)
 	checker.report_again(tables)
@@ -456,8 +725,12 @@ fn check_func_ownership(
 export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult {
 	var funcs = List[FnOwnFacts]()
 	var diags = List[Diagnostic]()
+	var cloned = hir.tags.map(t => false)
+	for node in hir.cloned_nodes {
+		cloned[node.to_int()] = true
+	}
 	for f in hir.funcs {
-		funcs.append(check_func_ownership(hir.clone(), f.clone(), diags, tables))
+		funcs.append(check_func_ownership(hir, f, diags, tables, cloned))
 	}
 	return OwnResult(funcs: funcs, diags: diags)
 }
