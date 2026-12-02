@@ -162,6 +162,13 @@ fn register_project_structs(
 					)
 				)
 
+				if tag == NK_EXTERN_TYPE and reprs.get(sname) == "value" {
+					// One word the runtime owns, passed to it by value.
+					cx.hir.structs[sid.to_int()].field_names = ["word"]
+					cx.hir.structs[sid.to_int()].field_types = [TY_INT]
+					cx.hir.structs[sid.to_int()].is_word = true
+				}
+
 				if tag == NK_EXTERN_TYPE and reprs.get(sname) == "inline24" {
 					// Three words the runtime owns, so a copy moves all of them.
 					cx.hir.structs[sid.to_int()].field_names = ["w0", "w1", "w2"]

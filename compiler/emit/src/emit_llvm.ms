@@ -224,6 +224,16 @@ fn described_type(has_addressed Bool, addressed, ret UInt32) UInt32 {
 	return ret
 }
 
+// Whether `ty` is a runtime object held as one word (BigInt): natives take and return
+// it by value, not through a pointer.
+fn is_word(module MirModule, ty UInt32) Bool {
+	return (
+		ty >= MIR_TY_STRUCT_BASE
+		and ty < MIR_TY_ENUM_BASE
+		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
+	)
+}
+
 fn is_extern_direct(ty UInt32) Bool {
 	return (
 		ty == MIR_TY_VOID
@@ -1751,6 +1761,11 @@ fn emit_inst(
 					addressed = pty
 				} else if is_var {
 					arg_strs.append(f"ptr %v{arg_id}")
+				} else if is_word(module, pty) {
+					lines.append(
+						f"  %ew_{id}_{ai} = extractvalue {llvm_ty(module, pty)} %v{arg_id}, 0"
+					)
+					arg_strs.append(f"i64 %ew_{id}_{ai}")
 				} else if is_extern_direct(pty) {
 					if pty == MIR_TY_BOOL {
 						lines.append(f"  %eb_{id}_{ai} = zext i1 %v{arg_id} to i8")
@@ -1826,6 +1841,13 @@ fn emit_inst(
 						f"  %v{id} = call {llvm_ty(module, ty)} @{callee_name}({arg_strs.join(", ")})"
 					)
 				}
+			} else if is_word(module, ty) {
+				lines.append(
+					f"  %ew_{id} = call i64 @{callee_name}({arg_strs.join(", ")})"
+				)
+				lines.append(
+					f"  %v{id} = insertvalue {llvm_ty(module, ty)} undef, i64 %ew_{id}, 0"
+				)
 			} else if ty >= MIR_TY_RESULT_BASE {
 				ok_id := ty - MIR_TY_RESULT_BASE
 				rty := llvm_ty(module, ty)
@@ -2769,6 +2791,8 @@ export fn emit_llvm_ir(module MirModule) String {
 					ptys.append("ptr")
 				} else if is_var {
 					ptys.append("ptr")
+				} else if is_word(module, pty) {
+					ptys.append("i64")
 				} else if is_extern_direct(pty) {
 					ptys.append(
 						if pty == MIR_TY_BOOL {
@@ -2812,6 +2836,8 @@ export fn emit_llvm_ir(module MirModule) String {
 				} else {
 					llvm_ty(module, f.ret_type)
 				}
+			} else if is_word(module, f.ret_type) {
+				rty_s = "i64"
 			} else if f.ret_type >= MIR_TY_RESULT_BASE {
 				rty_s = "i8"
 				if (f.ret_type - MIR_TY_RESULT_BASE) != MIR_TY_VOID {

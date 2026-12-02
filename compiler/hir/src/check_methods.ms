@@ -146,6 +146,7 @@ import (
 	BOP_GT,
 	BOP_LE,
 	BOP_LT,
+	BOP_MOD,
 	BOP_MUL,
 	BOP_NE,
 	BOP_OR,
@@ -355,6 +356,15 @@ export fn emit_to_string(
 		return cx.emit_str_lit("...", span)
 	}
 	if ety == TY_STRING { return eh }
+	if is_word_ty(cx, ety) {
+		return cx.extern_runtime_call(
+			"msrt_bigint_to_string",
+			[ety],
+			TY_STRING,
+			[eh],
+			span,
+		)
+	}
 	if ety == TY_UINT64 {
 		return emit_int_method(cx, eh, ety, "to_string", [], span)
 	}
@@ -4554,6 +4564,80 @@ export fn emit_result_method(
 	return HIR_NONE
 }
 
+// Whether `ty` is a runtime object the program holds as one word (BigInt), whose
+// operators are calls of its own methods.
+export fn is_word_ty(cx Checker, ty UInt32) Bool {
+	return is_struct_ty(ty) and cx.hir.structs[struct_idx(ty)].is_word
+}
+
+// A call of the method `mname` of the word type `ty`, or `HIR_NONE` when it has none.
+export fn call_word_method(
+	var cx Checker,
+	ty UInt32,
+	mname String,
+	args List[UInt32],
+	ret UInt32,
+	move span Span,
+) UInt32 {
+	fid := cx.fn_index.get(f"{cx.hir.structs[struct_idx(ty)].name}__{mname}")
+	if fid == null { return HIR_NONE }
+
+	cx.pending_funcs.append(fid)
+
+	cex := cx.hir.push_extra(args.length().to_uint32() or 0)
+	for a in args {
+		_a := cx.hir.push_extra(a)
+	}
+	return cx.hir.add_node(HK_CALL, ret, fid, cex, span)
+}
+
+// `left op right` on a word type: its arithmetic and comparison methods. `/` and `%`
+// fault on a zero divisor, as unwrapping the method's result does.
+fn emit_word_op(var cx Checker, op, lhs, rhs, ty UInt32, move span Span) UInt32 {
+	var mname = ""
+
+	if op == BOP_ADD {
+		mname = "add"
+	} else if op == BOP_SUB {
+		mname = "subtract"
+	} else if op == BOP_MUL {
+		mname = "multiply"
+	} else if op == BOP_DIV {
+		mname = "divide"
+	} else if op == BOP_MOD {
+		mname = "remainder"
+	}
+
+	if not mname.is_empty() {
+		fallible := op == BOP_DIV or op == BOP_MOD
+		rty := if fallible { make_result_ty(ty) } else { ty }
+		call := call_word_method(cx, ty, mname, [lhs, rhs], rty, span.clone())
+		if call == HIR_NONE or not fallible { return call }
+
+		return cx.hir.add_node(HK_RES_UNWRAP_OK, ty, call, 0, span)
+	}
+
+	order := call_word_method(cx, ty, "compare", [lhs, rhs], TY_INT, span.clone())
+	if order == HIR_NONE { return HIR_NONE }
+
+	var hk = HK_CMP_GE
+
+	if op == BOP_EQ {
+		hk = HK_CMP_EQ
+	} else if op == BOP_NE {
+		hk = HK_CMP_NE
+	} else if op == BOP_LT {
+		hk = HK_CMP_LT
+	} else if op == BOP_LE {
+		hk = HK_CMP_LE
+	} else if op == BOP_GT {
+		hk = HK_CMP_GT
+	}
+
+	zero := cx.emit_int_lit(TY_INT, 0, span.clone())
+	return cx.hir.add_node(hk, TY_BOOL, order, zero, span)
+}
+
 export fn emit_binary_op(
 	var cx Checker,
 	op,
@@ -4676,6 +4760,11 @@ export fn emit_binary_op(
 
 	var lty = cx.hir.ty(lhs)
 	var rty = cx.hir.ty(rhs)
+
+	if is_word_ty(cx, lty) and lty == rty {
+		word := emit_word_op(cx, op, lhs, rhs, lty, span.clone())
+		if word != HIR_NONE { return word }
+	}
 
 	if op == BOP_EQ or op == BOP_NE {
 		if is_nullable_ty(lty) and nullable_inner(lty) == rty {
