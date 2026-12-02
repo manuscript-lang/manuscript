@@ -1,0 +1,36 @@
+import (
+	canonicalize, read_file from "@std/os/fs.ms",
+	dirname from "@std/os/path.ms",
+	expect_equal from "@std/test/test.ms",
+
+	map_project from "./map_calls.ms",
+	map_render from "./map_render.ms",
+	check_project_hir_tests from "@hir/check_project.ms",
+	load_project_with_tests from "@project/loader.ms",
+)
+
+FIXTURES String := "../../tests/commands/map"
+
+// One conformance fixture of `ms map`: the project is rendered and compared with the
+// recorded output.
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+fn check_fixture(name, view String) Void! {
+	root := canonicalize(f"{FIXTURES}/{name}/input/ms.toml")?
+	graph := load_project_with_tests(root)?
+	hir := check_project_hir_tests(graph)
+	model := map_project(graph, hir, dirname(root))
+	out := map_render(model, view, "", 0, "ascii", false)
+	expected := (
+		read_file(f"{FIXTURES}/{name}/expected/stdout").wait()?.decode_utf8()
+		or ""
+	)
+	expect_equal(out.text, expected)?
+}
+
+test "renders the modules, types, effects and errors views as the recorded fixtures" {
+	check_fixture("diagram-modules", "modules")?
+	check_fixture("diagram-types", "types")?
+	check_fixture("diagram-effects", "effects")?
+	check_fixture("diagram-errors", "errors")?
+}

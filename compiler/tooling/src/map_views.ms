@@ -548,3 +548,99 @@ export fn call_view(model MapModel, view, entity String, depth Int) ViewResult {
 
 	return ViewResult(root, "")
 }
+
+// ---- the Mermaid class diagram of the types view ----
+
+fn class_id(name String) String {
+	var out = ""
+
+	for ch in name.chars() {
+		b := ch.to_bytes()
+		keep := (
+			b.length() > 1
+			or (b[0] >= 97 and b[0] <= 122)
+			or (b[0] >= 65 and b[0] <= 90)
+			or (b[0] >= 48 and b[0] <= 57)
+			or b[0] == 95
+		)
+		out += if keep { ch } else { "_" }
+	}
+
+	return out
+}
+
+fn mermaid_text(text String) String => text.replace("[", "~").replace("]", "~")
+
+// The types view as a Mermaid class diagram. Empty when `entity` is not a data type.
+export fn types_mermaid(model MapModel, entity String, depth Int) String {
+	all := class_set(model, entity, depth)
+	if all.is_empty() and not entity.is_empty() { return "" }
+
+	n := if all.length() < NODE_CAP { all.length() } else { NODE_CAP }
+	var reserved = (0..n).map(i => class_id(model.facts[all[i]].name))
+	var assigned = List[String]()
+	var ids = List[String]()
+	var next_id = 0
+
+	for i in 0..n {
+		name := class_id(model.facts[all[i]].name)
+
+		if not assigned.contains(name) {
+			assigned.append(name.clone())
+			ids.append(name)
+			continue
+		}
+
+		var chosen = ""
+
+		while chosen.is_empty() {
+			id := f"__ms_type_{next_id}"
+			next_id += 1
+
+			if not reserved.contains(id) {
+				reserved.append(id.clone())
+				chosen = id
+			}
+		}
+
+		ids.append(chosen)
+	}
+
+	var out = "classDiagram\n"
+
+	for i in 0..n {
+		f := model.facts[all[i]]
+		name := class_id(f.name)
+
+		if ids[i] == name {
+			out += f"    class {ids[i]} \{\n"
+		} else {
+			out += f"    class {ids[i]}[\"{name}\"] \{\n"
+		}
+
+		if f.kind != "type" { out += f"        <<{f.kind}>>\n" }
+
+		for s in f.slots {
+			if f.kind == "type" {
+				out += f"        +{mermaid_text(s.ty)} {s.name}\n"
+			} else {
+				out += f"        {s.name}{mermaid_text(s.ty)}\n"
+			}
+		}
+
+		out += "    }\n"
+	}
+
+	for i in 0..n {
+		for s in model.facts[all[i]].slots {
+			for r in s.refs {
+				for t in 0..n {
+					if model.facts[all[t]].key == r {
+						out += f"    {ids[i]} *-- {ids[t]} : {s.name}\n"
+					}
+				}
+			}
+		}
+	}
+	return out
+}
