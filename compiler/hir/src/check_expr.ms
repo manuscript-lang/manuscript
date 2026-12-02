@@ -1255,7 +1255,11 @@ fn emit_indirect_call(
 	return cx.hir.add_node(HK_INDIRECT_CALL, ret_ty, callee_h, hir_ex, span)
 }
 
-fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt32 {
+export fn instantiate_struct(
+	var cx Checker,
+	base_sid UInt32,
+	targs List[UInt32],
+) UInt32 {
 	bi := base_sid.to_int()
 	if bi >= cx.struct_decl_nodes.length() { return TY_STRUCT_BASE + base_sid }
 
@@ -1492,7 +1496,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 	return TY_STRUCT_BASE + mono_sid
 }
 
-fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 {
+export fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 {
 	fi := base_fid.to_int()
 	if fi >= cx.fn_decl_nodes.length() { return base_fid }
 
