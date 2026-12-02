@@ -981,6 +981,8 @@ test "== on a type with its own equals calls it" {
 
 	expect_equal(by_name.get("same"), 1)?
 	expect_equal(by_name.get("plain"), 0)?
+}
+
 test "a call inside an f-string keeps the offset it is written at" {
 	src := "fn id(x Int) Int => x\nfn main() String => f\"a{id(1)}\"\n"
 	hir := check_ast(parse(0, src))
