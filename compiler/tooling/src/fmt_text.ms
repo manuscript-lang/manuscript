@@ -1138,17 +1138,16 @@ export fn fmt_mask_spans(src, marker String, spans List[LitSpan]) String {
 	return parts.join("")
 }
 
-fn rfind_newline_byte(bs Bytes, before Int) Int {
+// The offset of the start of the line that ends at `before`.
+fn line_start_before(bs Bytes, before Int) Int {
 	var i = before
 
 	while i > 0 {
 		i -= 1
-		if bs[i] == 10 {
-			return i
-		}
+		if bs[i] == 10 { return i + 1 }
 	}
 
-	return -1
+	return 0
 }
 
 export fn fmt_unmask_spans(src, formatted, marker String, spans List[LitSpan]) String {
@@ -1160,8 +1159,7 @@ export fn fmt_unmask_spans(src, formatted, marker String, spans List[LitSpan]) S
 	while i < spans.length() {
 		sp := spans[i]
 		orig := fmt_slice(src, sp.lo, sp.hi)
-		lb := rfind_newline_byte(src_bs, sp.lo)
-		line_start := if lb < 0 { 0 } else { lb + 1 }
+		line_start := line_start_before(src_bs, sp.lo)
 		before := fmt_indent_of(fmt_slice(src, line_start, src_bs.length()))
 		ph := fmt_placeholder(marker, i, sp.kind)
 		tail := fmt_slice(formatted, copied, formatted.to_bytes().length())
@@ -1176,8 +1174,7 @@ export fn fmt_unmask_spans(src, formatted, marker String, spans List[LitSpan]) S
 		acc += fmt_slice(formatted, copied, at)
 
 		acc_bs := acc.to_bytes()
-		rlb := rfind_newline_byte(acc_bs, acc_bs.length())
-		res_line_start := if rlb < 0 { 0 } else { rlb + 1 }
+		res_line_start := line_start_before(acc_bs, acc_bs.length())
 		after := indent_columns(fmt_slice(acc, res_line_start, acc_bs.length()))
 		acc += shift_lines(orig, before, after)
 		copied = at + ph.to_bytes().length()
