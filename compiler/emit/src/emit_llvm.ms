@@ -1392,8 +1392,6 @@ fn emit_inst(
 			var scale = 1
 
 			for bi in 0..raw.length() {
-				if bi == 8 { scale = 1 }
-
 				byte := raw.get(bi).to_int()
 
 				// The top byte of the low word is signed in an `i64` constant.
@@ -1405,7 +1403,7 @@ fn emit_inst(
 					high += byte * scale
 				}
 
-				scale *= 256
+				scale = if bi == 7 { 1 } else { scale * 256 }
 			}
 
 			tag := 4611686018427387904 + raw.length() * 72057594037927936 + high
