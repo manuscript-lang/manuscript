@@ -15,12 +15,18 @@ FIXTURES String := "../../tests/commands/map"
 // recorded output.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-fn check_fixture(name, view String, depth Int = 0, json Bool = false) Void! {
+fn check_fixture(
+	name,
+	view String,
+	depth Int = 0,
+	json Bool = false,
+	entity String = "",
+) Void! {
 	root := canonicalize(f"{FIXTURES}/{name}/input/ms.toml")?
 	graph := load_project_with_tests(root)?
 	hir := check_project_hir_tests(graph)
 	model := map_project(graph, hir, dirname(root))
-	out := map_render(model, view, "", depth, "ascii", json)
+	out := map_render(model, view, entity, depth, "ascii", json)
 	expected := (
 		read_file(f"{FIXTURES}/{name}/expected/stdout").wait()?.decode_utf8()
 		or ""
@@ -41,4 +47,12 @@ test "renders the ownership view as the recorded fixtures" {
 	check_fixture("diagram-ownership", "ownership")?
 	check_fixture("diagram-ownership-vars", "ownership", 2)?
 	check_fixture("diagram-ownership-json", "ownership", 2, true)?
+}
+
+test "renders the flow, scope and tasks views as the recorded fixtures" {
+	check_fixture("diagram-flow", "flow", entity: "parse_total")?
+	check_fixture("diagram-scope", "scope", entity: "parse_total")?
+	check_fixture("diagram-tasks", "tasks", entity: "main")?
+	check_fixture("diagram-flow-rich", "flow", 2, entity: "main")?
+	check_fixture("diagram-scope-rich", "scope", 2, entity: "main")?
 }

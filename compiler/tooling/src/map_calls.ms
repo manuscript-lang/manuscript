@@ -3,31 +3,12 @@
 import (
 	declared_effects from "./doc_comment.ms",
 	guide_file from "./guide_text.ms",
-	MapFact, MapModel, Parsed, map_facts_of from "./map_facts.ms",
+	MapFact, MapModel, Parsed, map_facts_of, written_name from "./map_facts.ms",
+	attach_flow from "./map_flow.ms",
 	attach_ownership from "./map_ownership.ms",
 	HK_CALL, HK_PRINT, HirModule from "@hir/hir.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
-
-// The name a declared function is written with: the checker prefixes it with its module
-// (`m0__area`) and suffixes an instance with its arguments (`__M3`).
-export fn written_name(name String) String {
-	var shown = name.clone()
-
-	if shown.starts_with("m") {
-		marker := shown.index_of("__")
-		if marker != null and marker > 1 and shown.slice(
-			1,
-			marker,
-		).parse_int() != null {
-			shown = shown.slice(marker + 2, shown.length()).clone()
-		}
-	}
-
-	cut := shown.index_of("__M")
-	if cut != null { shown = shown.slice(0, cut).clone() }
-	return shown
-}
 
 // `@std/core.ms` read as `core`.
 fn module_stem(path String) String {
@@ -229,5 +210,6 @@ export fn map_project(graph ProjectGraph, hir HirModule, root String) MapModel {
 	var model = map_facts_of(files)
 	attach_calls(model, graph, hir, paths)
 	attach_ownership(model, hir, paths)
+	attach_flow(model, graph, hir, paths)
 	return model
 }
