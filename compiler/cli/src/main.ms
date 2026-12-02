@@ -30,8 +30,18 @@ import (
 	verify_mir from "@mir/verify.ms",
 	optimize_mir from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
-	load_project, load_project_with_tests from "@project/loader.ms",
+	collect_graph_diags,
+	load_project,
+	load_project_with_tests from "@project/loader.ms",
+	LineCol,
+	LineTable,
+	build_line_table,
+	classify_diag,
+	classify_subcode,
+	normalize_diag_phase,
+	render_snippet from "@syntax/diag.ms",
 	parse from "@syntax/parser.ms",
+	Diagnostic from "@syntax/span.ms",
 )
 
 fn note(msg String) Void {
@@ -390,49 +400,75 @@ fn parse_dir(root String) Int {
 	return if passed == total { 0 } else { 1 }
 }
 
+fn hex_digit(v Int) String {
+	digits := "0123456789abcdef"
+	if v >= 0 and v < 16 { return digits.slice(v, v + 1) }
+
+	return "0"
+}
+
+fn json_u_escape(b Int) String {
+	hi := (b / 16) % 16
+	lo := b % 16
+	return f"\\u00{hex_digit(hi)}{hex_digit(lo)}"
+}
+
 fn json_escape(text String) String {
 	var out = List[String]()
 	bytes := text.view_bytes()
+	n := bytes.length()
+	var i = 0
 
-	for i in 0..bytes.length() {
+	while i < n {
 		b := bytes.get(i).to_int()
 
 		if b == 34 {
 			out.append("\\\"")
+			i += 1
 		} else if b == 92 {
 			out.append("\\\\")
+			i += 1
 		} else if b == 10 {
 			out.append("\\n")
+			i += 1
 		} else if b == 13 {
 			out.append("\\r")
+			i += 1
 		} else if b == 9 {
 			out.append("\\t")
+			i += 1
+		} else if b == 8 {
+			out.append("\\b")
+			i += 1
+		} else if b == 12 {
+			out.append("\\f")
+			i += 1
+		} else if b == 60 or b == 62 or b == 38 or b < 32 {
+			out.append(json_u_escape(b))
+			i += 1
+		} else if (
+			b == 0xE2
+			and i + 2 < n
+			and bytes.get(i + 1).to_int() == 0x80
+			and (
+				bytes.get(i + 2).to_int() == 0xA8
+				or bytes.get(i + 2).to_int() == 0xA9
+			)
+		) {
+			if bytes.get(i + 2).to_int() == 0xA8 {
+				out.append("\\u2028")
+			} else {
+				out.append("\\u2029")
+			}
+
+			i += 3
 		} else {
 			out.append(text.slice(i, i + 1))
+			i += 1
 		}
 	}
 
 	return out.join("")
-}
-
-fn span_line_col(starts List[UInt32], offset UInt32) List[Int] {
-	if starts.is_empty() { return [1, 1] }
-
-	var lo = 0
-	var hi = starts.length() - 1
-
-	while lo < hi {
-		mid := (lo + hi + 1) / 2
-
-		if starts[mid] <= offset {
-			lo = mid
-		} else {
-			hi = mid - 1
-		}
-	}
-
-	col := offset.to_int() - starts[lo].to_int() + 1
-	return [lo + 1, if col < 1 { 1 } else { col }]
 }
 
 fn base_name(path String) String {
@@ -451,68 +487,211 @@ fn base_name(path String) String {
 	return path.clone()
 }
 
-fn cmd_check_file(file String, json_mode, with_text Bool) Int {
-	hir_res := load_hir_for(file)
+fn json_pos_obj(file_disp String, lc LineCol, offset UInt32, outer_pad String) String {
+	inner := f"{outer_pad}  "
+	return (
+		f"\{\n{inner}\"file\": \"{json_escape(file_disp)}\",\n"
+		+ f"{inner}\"line\": {lc.line},\n"
+		+ f"{inner}\"column\": {lc.column},\n"
+		+ f"{inner}\"offset\": {offset}\n{outer_pad}\}"
+	)
+}
 
-	if hir_res.is_error() {
-		msg := hir_res.err().message.clone()
+fn diag_less(
+	a,
+	b Diagnostic,
+	paths List[String],
+	tables List[LineTable],
+	fallback String,
+) Bool {
+	af := a.span.file.to_int()
+	bf := b.span.file.to_int()
+	ap := if af >= 0 and af < paths.length() {
+		base_name(paths[af])
+	} else {
+		base_name(fallback)
+	}
+	bp := if bf >= 0 and bf < paths.length() {
+		base_name(paths[bf])
+	} else {
+		base_name(fallback)
+	}
+	if ap != bp { return ap < bp }
+
+	alc := if af >= 0 and af < tables.length() {
+		tables[af].line_col(a.span.start)
+	} else {
+		LineCol(1, 1)
+	}
+	blc := if bf >= 0 and bf < tables.length() {
+		tables[bf].line_col(b.span.start)
+	} else {
+		LineCol(1, 1)
+	}
+	if alc.line != blc.line { return alc.line < blc.line }
+
+	return alc.column < blc.column
+}
+
+fn sort_diags_in_place(
+	var diags List[Diagnostic],
+	paths List[String],
+	tables List[LineTable],
+	fallback String,
+) Void {
+	var i = 1
+
+	while i < diags.length() {
+		var j = i
+
+		while j > 0 and diag_less(diags[j], diags[j - 1], paths, tables, fallback) {
+			tmp := diags[j].clone()
+			diags[j] = diags[j - 1].clone()
+			diags[j - 1] = tmp
+			j -= 1
+		}
+
+		i += 1
+	}
+}
+
+fn cmd_check_file(file String, json_mode, with_text Bool) Int {
+	graph_res := load_project(file)
+
+	if graph_res.is_error() {
+		msg := graph_res.err().message.clone()
+		code := classify_diag("resolution", msg)
+		stderr_txt := f"{file}:1:1: resolution: {msg}\n1 error; fix them and re-run\n"
 
 		if json_mode {
-			e_msg := json_escape(msg)
+			pos := json_pos_obj(base_name(file), LineCol(1, 1), 0, "      ")
+			entry := (
+				f"    \{\n      \"code\": \"{code}\",\n"
+				+ f"      \"phase\": \"resolution\",\n"
+				+ f"      \"message\": \"{json_escape(msg)}\",\n"
+				+ f"      \"position\": {pos}\n    \}"
+			)
 			text_part := if with_text {
-				f",\n  \"text\": \{\n    \"stdout\": \"\",\n    \"stderr\": \"{e_msg}\\n\"\n  \}"
+				f",\n  \"text\": \{\n    \"stdout\": \"\",\n    \"stderr\": \"{json_escape(stderr_txt)}\"\n  \}"
 			} else {
 				""
 			}
 			print(
-				f"\{\n  \"format\": 1,\n  \"diagnostics\": [\{\"code\": \"MS1000\", \"phase\": \"parse\", \"message\": \"{e_msg}\", \"position\": \{\"file\": \"{json_escape(base_name(file))}\", \"line\": 1, \"column\": 1, \"offset\": 0\}\}]{text_part}\n\}"
+				f"\{\n  \"format\": 1,\n  \"diagnostics\": [\n{entry}\n  ]{text_part}\n\}"
 			)
 		} else {
-			note(msg)
+			void stderr().write(stderr_txt).get()
 		}
 
 		return 1
 	}
 
-	hir := hir_res.get()
-	own := check_ownership(hir)
-	var all_diags = hir.diags.clone()
-	all_diags.append_all(own.diags.clone())
+	graph := graph_res.get()
+	paths := graph.modules.map(m => m.path.clone())
+	tables := graph.modules.map(m => build_line_table(m.source))
+	var user_mods = 0
+	for m in graph.modules {
+		if not m.is_stdlib { user_mods += 1 }
+	}
+
+	var graph_diags = collect_graph_diags(graph)
+	var all_diags = List[Diagnostic]()
+
+	if not graph_diags.is_empty() {
+		sort_diags_in_place(graph_diags, paths, tables, file)
+		all_diags = graph_diags
+	} else {
+		hir := check_project_hir(graph)
+		all_diags = hir.diags.clone()
+
+		if all_diags.is_empty() {
+			own := check_ownership(hir)
+			all_diags.append_all(own.diags.clone())
+		}
+	}
 
 	var text_lines = List[String]()
 	var diag_jsons = List[String]()
+	empty_table := build_line_table("")
 
 	for d in all_diags {
 		fi := d.span.file.to_int()
-		fpath := if fi >= 0 and fi < hir.source_files.length() {
-			hir.source_files[fi].clone()
+		has_mod := fi >= 0 and fi < paths.length()
+		fpath := if has_mod { paths[fi].clone() } else { file.clone() }
+		fdisp := base_name(fpath)
+		tbl := if has_mod { tables[fi].clone() } else { empty_table.clone() }
+		norm_phase := normalize_diag_phase(d.phase)
+		code := if d.code != "" {
+			d.code.clone()
 		} else {
-			file.clone()
+			classify_diag(norm_phase, d.message)
 		}
-		starts := if fi >= 0 and fi < hir.source_line_starts.length() {
-			hir.source_line_starts[fi].clone()
+		subcode := classify_subcode(code, d.message)
+		start_lc := tbl.line_col(d.span.start)
+		end_lc := if d.has_end {
+			tbl.line_col(d.span.end)
 		} else {
-			List[UInt32]()
+			start_lc.clone()
 		}
-		lc := span_line_col(starts, d.span.start)
-		line := lc[0]
-		col := lc[1]
-		code := if d.phase == "parse" {
-			"MS1000"
-		} else if d.phase == "ownership" {
-			"MS4000"
+		snip := if has_mod {
+			render_snippet(tbl, start_lc, end_lc, d.has_end)
 		} else {
-			"MS3000"
+			""
 		}
-		text_lines.append(f"{fpath}:{line}:{col}: {d.phase}: {d.message}")
-		diag_jsons.append(
-			f"    \{\n      \"code\": \"{code}\",\n      \"phase\": \"{json_escape(d.phase)}\",\n      \"message\": \"{json_escape(d.message)}\",\n      \"position\": \{\n        \"file\": \"{json_escape(base_name(fpath))}\",\n        \"line\": {line},\n        \"column\": {col},\n        \"offset\": {d.span.start}\n      \}\n    \}"
+		text_lines.append(
+			f"{fpath}:{start_lc.line}:{start_lc.column}: {norm_phase}: {d.message}{snip}"
 		)
+
+		var fields = List[String]()
+		fields.append(f"      \"code\": \"{json_escape(code)}\"")
+		if subcode != null {
+			fields.append(f"      \"subcode\": \"{json_escape(subcode)}\"")
+		}
+		fields.append(f"      \"phase\": \"{json_escape(norm_phase)}\"")
+		fields.append(f"      \"message\": \"{json_escape(d.message)}\"")
+		fields.append(
+			f"      \"position\": {json_pos_obj(fdisp, start_lc, d.span.start, "      ")}"
+		)
+		if d.has_end {
+			fields.append(
+				f"      \"end\": {json_pos_obj(fdisp, end_lc, d.span.end, "      ")}"
+			)
+		}
+
+		if d.has_fix {
+			fix_start_lc := tbl.line_col(d.fix_span.start)
+			fix_end_lc := tbl.line_col(d.fix_span.end)
+			fix_json := (
+				f"      \"fix\": \{\n"
+				+ f"        \"position\": {json_pos_obj(fdisp, fix_start_lc, d.fix_span.start, "        ")},\n"
+				+ f"        \"end\": {json_pos_obj(fdisp, fix_end_lc, d.fix_span.end, "        ")},\n"
+				+ f"        \"replacement\": \"{json_escape(d.fix_replacement)}\"\n"
+				+ "      }"
+			)
+			fields.append(fix_json)
+		}
+
+		diag_jsons.append(f"    \{\n{fields.join(",\n")}\n    \}")
 	}
 
 	ok_check := all_diags.is_empty()
-	stdout_txt := if ok_check { f"Checked {file}\n" } else { "" }
-	stderr_txt := if ok_check { "" } else { f"{text_lines.join("\n")}\n" }
+	mod_noun := if user_mods == 1 { "module" } else { "modules" }
+	stdout_txt := if ok_check {
+		if file.ends_with("ms.toml") {
+			f"Checked {file} ({user_mods} {mod_noun})\n"
+		} else {
+			f"Checked {file}\n"
+		}
+	} else {
+		""
+	}
+	err_count := all_diags.length()
+	err_noun := if err_count == 1 { "error" } else { "errors" }
+	stderr_txt := if ok_check {
+		""
+	} else {
+		f"{text_lines.join("\n")}\n{err_count} {err_noun}; fix them and re-run\n"
+	}
 
 	if json_mode {
 		diags_body := if diag_jsons.is_empty() {
@@ -530,11 +709,11 @@ fn cmd_check_file(file String, json_mode, with_text Bool) Int {
 	}
 
 	if ok_check {
-		print(f"Checked {file}")
+		void stdout().write(stdout_txt).get()
 		return 0
 	}
 
-	for ln in text_lines { note(ln) }
+	void stderr().write(stderr_txt).get()
 	return 1
 }
 

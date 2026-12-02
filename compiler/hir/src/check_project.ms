@@ -1,7 +1,7 @@
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
 	eval_const_int from "./check_const.ms",
-	populate_enum_cases from "./check_decl.ms",
+	bind_non_int_const, populate_enum_cases, prepend_const_defs from "./check_decl.ms",
 	check_block, check_expr, resolve_type_node from "./check_expr.ms",
 	is_extern_flag,
 	is_recv_move_flag,
@@ -57,6 +57,7 @@ import (
 	AST_NONE,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
+	NK_EXTERN_TYPE,
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
 	NK_TEST_DECL,
@@ -90,7 +91,9 @@ fn register_project_structs(
 	var mod_structs,
 	mod_enums List[Map[String, UInt32]],
 	var mod_consts List[Map[String, Int]],
-	var mod_const_types List[Map[String, UInt32]],
+	var mod_const_types,
+	mod_non_int_consts List[Map[String, UInt32]],
+	var mod_non_int_order List[List[UInt32]],
 ) Void {
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
@@ -112,8 +115,15 @@ fn register_project_structs(
 					mod_const_types[mi][cname] = (
 						if cty != TY_ERROR { cty } else { TY_INT }
 					)
+				} else {
+					mod_non_int_consts[mi][cname] = decl
+					mod_non_int_order[mi].append(decl)
 				}
-			} else if tag == NK_TYPE_DECL or tag == NK_INTERFACE_DECL {
+			} else if (
+				tag == NK_TYPE_DECL
+				or tag == NK_INTERFACE_DECL
+				or tag == NK_EXTERN_TYPE
+			) {
 				sname := ast.strings.get(ast.lhs(decl)).clone()
 				mangled := f"m{mi}__{sname}"
 				sid := cx.hir.structs.length().to_uint32() or 0
@@ -699,6 +709,8 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 	var mod_fns = graph.modules.map(m => Map[String, UInt32]())
 	var mod_consts = graph.modules.map(m => Map[String, Int]())
 	var mod_const_types = graph.modules.map(m => Map[String, UInt32]())
+	var mod_non_int_consts = graph.modules.map(m => Map[String, UInt32]())
+	var mod_non_int_order = graph.modules.map(m => List[UInt32]())
 	register_project_structs(
 		cx,
 		graph,
@@ -706,6 +718,8 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 		mod_enums,
 		mod_consts,
 		mod_const_types,
+		mod_non_int_consts,
+		mod_non_int_order,
 	)
 	register_project_funcs(cx, graph, mod_structs, mod_enums, mod_fns)
 
@@ -859,8 +873,69 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 		}
 
 		if not cx.hir.funcs[i].is_extern {
-			cx.hir.funcs[i].body = check_block(cx, mod.ast, cx.body_nodes[i])
+			var const_defs = List[UInt32]()
+			fsp := cx.hir.funcs[i].span.clone()
+			has_src_slice := (
+				fsp.end > fsp.start
+				and fsp.end.to_int() <= mod.source.length()
+			)
+			fn_src := if has_src_slice {
+				mod.source.slice(fsp.start.to_int(), fsp.end.to_int())
+			} else {
+				""
+			}
+
+			for cdecl in mod_non_int_order[mi] {
+				cname := mod.ast.strings.get(mod.ast.lhs(cdecl)).clone()
+				if has_src_slice and not fn_src.contains(
+					cname
+				) { continue }
+
+				def_h := bind_non_int_const(cx, mod.ast, cdecl, cname)
+				if def_h != HIR_NONE {
+					const_defs.append(def_h)
+				}
+			}
+
+			for imp in mod.ast.imports() {
+				dep := mod.spec_to_dep.get(imp.path)
+				if dep == null { continue }
+
+				di := dep.to_int()
+				cdecl := mod_non_int_consts[di].get(imp.orig)
+				if cdecl == null { continue }
+				if has_src_slice and not fn_src.contains(
+					imp.alias
+				) { continue }
+
+				saved_si := cx.struct_index.clone()
+				saved_ei := cx.enum_index.clone()
+				saved_c := cx.consts.clone()
+				saved_ct := cx.const_types.clone()
+				cx.struct_index = cx.mod_struct_scopes[di].clone()
+				cx.enum_index = cx.mod_enum_scopes[di].clone()
+				cx.consts = mod_consts[di].clone()
+				cx.const_types = mod_const_types[di].clone()
+
+				def_h := bind_non_int_const(
+					cx,
+					graph.modules[di].ast,
+					cdecl,
+					imp.alias.clone(),
+				)
+				cx.struct_index = saved_si
+				cx.enum_index = saved_ei
+				cx.consts = saved_c
+				cx.const_types = saved_ct
+				if def_h != HIR_NONE {
+					const_defs.append(def_h)
+				}
+			}
+
+			body_hir := check_block(cx, mod.ast, cx.body_nodes[i])
+			cx.hir.funcs[i].body = prepend_const_defs(cx, const_defs, body_hir)
 		}
+
 		cx.type_subst = Map[String, UInt32]()
 		cx.hir.funcs[i].purity = cx.current_purity
 		cx.hir.funcs[i].local_names = cx.local_names.clone()

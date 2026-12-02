@@ -214,7 +214,9 @@ fn var Parser.skip_newlines() Void {
 }
 
 fn var Parser.error(message String) Void {
-	self.ast.diags.append(Diagnostic("parse", self.cur_span(), message.clone()))
+	self.ast.diags.append(
+		Diagnostic("parse", self.cur_span(), message.clone(), has_end: true)
+	)
 }
 
 fn var Parser.expect(kind UInt8, what String) Bool {
@@ -2393,7 +2395,10 @@ fn parse_int_literal(raw String) Int {
 
 fn parse_radix(digits String, base Int) Int {
 	bytes := digits.view_bytes()
-	var acc = 0
+	limb := 4294967296
+	half := 2147483648
+	var hi = 0
+	var lo = 0
 
 	for i in 0..bytes.length() {
 		c := bytes.get(i)
@@ -2406,10 +2411,16 @@ fn parse_radix(digits String, base Int) Int {
 		} else {
 			0
 		}
-		acc = acc * base + d
+		lo_next := lo * base + d
+		carry := lo_next / limb
+		lo = lo_next % limb
+		hi = hi * base + carry
+		if hi >= limb { return 0 }
 	}
 
-	return acc
+	if hi < half { return hi * limb + lo }
+
+	return (-9223372036854775807 - 1) + (hi - half) * limb + lo
 }
 
 fn var Parser.parse_short_lambda() UInt32 {

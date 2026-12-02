@@ -448,6 +448,7 @@ export fn lex(file UInt32, source String) LexResult {
 					"parse",
 					Span(file, start, one),
 					"unexpected character",
+					has_end: true,
 				)
 			)
 		}

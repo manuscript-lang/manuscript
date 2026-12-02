@@ -442,3 +442,28 @@ test "checks list collection methods, string helpers, f-string lists, and move r
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "registers extern types, forward list consts, and emits resolution phase for unknown types" {
+	src := """
+		extern type Decimal
+		extern fn make_dec() Decimal
+
+		fn use_forward(d Decimal) Int {
+			return TABLE[0] + TABLE[1]
+		}
+
+		TABLE List[Int] := [10, 32]
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	bad := """
+		fn broken(x DoesNotExist) AlsoMissing {
+			return x
+		}
+	"""
+	bad_hir := check_ast(parse(0, bad))
+	expect_true(bad_hir.diags.length() >= 2)?
+	expect_equal(bad_hir.diags[0].phase, "resolution")?
+	expect_equal(bad_hir.diags[1].phase, "resolution")?
+}
