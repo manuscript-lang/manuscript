@@ -125,6 +125,7 @@ import (
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
+	TY_NEVER,
 	TY_NULL,
 	TY_STRING,
 	TY_STRUCT_BASE,
@@ -3846,7 +3847,7 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		cx.locals = saved_locals
 
 		bty := branch_value_ty(cx.hir, body_hir)
-		if res_ty == TY_VOID and bty != TY_VOID { res_ty = bty }
+		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID { res_ty = bty }
 
 		if bare_bind_def != HIR_NONE {
 			wex := cx.hir.push_extra(bare_bind_def)
