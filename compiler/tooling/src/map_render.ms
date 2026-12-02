@@ -3,6 +3,10 @@
 import (
 	json_escape_string from "./diag_fmt.ms",
 	MapModel from "./map_facts.ms",
+	overview_ascii,
+	overview_mermaid,
+	overview_modules,
+	overview_tree from "./map_overview.ms",
 	call_view, types_ascii, types_mermaid, types_view from "./map_views.ms",
 	ViewResult, modules_view, view_ascii, view_json, view_mermaid from "./view_tree.ms",
 )
@@ -13,6 +17,7 @@ fn view_guide(view String) String {
 	if view == "effects" { return "where each function's effects come from" }
 	if view == "errors" { return "functions that can fail, and where ? passes errors up" }
 	if view == "modules" { return "what each module imports" }
+	if view == "overview" { return "modules, their effects, and how many calls cross between them" }
 	if view == "types" or view == "class" { return "types, with the project types their fields and cases hold" }
 
 	return ""
@@ -20,10 +25,15 @@ fn view_guide(view String) String {
 
 // The views the self-hosted `ms map` builds so far.
 export fn is_built_view(view String) Bool {
-	return ["calls", "effects", "errors", "modules", "types", "class"].contains(view)
+	return ["calls", "effects", "errors", "modules", "overview", "types", "class"].contains(
+		view
+	)
 }
 
 fn build_view(model MapModel, view, entity String, depth Int) ViewResult {
+	if view == "overview" {
+		return ViewResult(overview_tree(overview_modules(model)), "")
+	}
 	if view == "modules" { return modules_view(model.imports, entity) }
 	if view == "types" or view == "class" {
 		return types_view(model, entity, if depth <= 0 { 3 } else { depth })
@@ -62,6 +72,10 @@ export fn map_render(
 	types := view == "types" or view == "class"
 
 	if format == "mermaid" {
+		if view == "overview" {
+			return MapOutput(true, overview_mermaid(overview_modules(model)))
+		}
+
 		if types {
 			diagram := types_mermaid(model, entity, if depth <= 0 { 3 } else { depth })
 			if not diagram.is_empty() { return MapOutput(true, diagram) }
@@ -73,6 +87,12 @@ export fn map_render(
 	guide := view_guide(view)
 	var head = built.root.clone()
 	if not guide.is_empty() { head.label = f"{built.root.label}: {guide}" }
+	if view == "overview" {
+		return MapOutput(
+			true,
+			f"{head.label}\n{overview_ascii(overview_modules(model))}",
+		)
+	}
 
 	if types {
 		boxes := types_ascii(model, entity, depth)
