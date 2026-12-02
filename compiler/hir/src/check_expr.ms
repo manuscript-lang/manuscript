@@ -4152,8 +4152,14 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 
 			sub_src := raw.slice(i + 1, j - 1)
 			var sub_ast = parse_expr_source(sub_src)
+
+			// Each node of the interpolation sits where it is written: past the `f"`
+			// and the text before it.
+			base := span.start + ((i + 3).to_uint32() or 0)
+
 			for si in 0..sub_ast.spans.length() {
-				sub_ast.spans[si] = span.clone()
+				at := sub_ast.spans[si]
+				sub_ast.spans[si] = Span(span.file, base + at.start, base + at.end)
 			}
 
 			if not sub_ast.decls.is_empty() {
