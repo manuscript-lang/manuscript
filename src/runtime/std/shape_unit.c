@@ -74,7 +74,7 @@ static int failures;
 
 static void json(const char *what, const MsShapeTable *table, const void *value, const char *wanted) {
   MsString out = ms_string_empty();
-  const uint8_t status = msstd_json_stringify(table, value, 0, 0, 0, 0, 0, &out);
+  const uint8_t status = msstd_json_stringify(table, value, 0, 0, 0, 0, 0, 0, &out);
   if (status != 0) {
     printf("FAIL %s: status %u\n", what, (unsigned)status);
     failures++;
