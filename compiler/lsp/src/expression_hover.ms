@@ -13,7 +13,9 @@ import (
 	TK_FLOAT,
 	TK_FSTRING,
 	TK_INT,
+	TK_NOT,
 	TK_NULL,
+	TK_SELF,
 	TK_STRING,
 	TK_TRUE from "@syntax/token.ms",
 )
@@ -56,7 +58,28 @@ export fn enclosing_type(hir HirModule, file UInt32, a, b Int) UInt32? {
 	return best
 }
 
-// The hover of the literal or binary operator at `offset`, or `null`.
+// The type of `self` in the method around bytes `a..b`: its first parameter.
+fn receiver_type_at(hir HirModule, file UInt32, a, b Int) UInt32? {
+	var best UInt32? = null
+	var width = 0
+
+	for func in hir.funcs {
+		span := func.span
+		if span.file != file or span.start.to_int() > a or span.end.to_int() < b { continue }
+		if func.param_names.is_empty() or func.param_names[0] != "self" { continue }
+
+		size := span.end.to_int() - span.start.to_int()
+
+		if best == null or size < width {
+			best = func.param_types[0]
+			width = size
+		}
+	}
+
+	return best
+}
+
+// The hover of the literal, `self`, `not` or binary operator at `offset`, or `null`.
 export fn expression_hover(
 	hir HirModule,
 	file UInt32,
@@ -75,6 +98,26 @@ export fn expression_hover(
 		if ty == null { return null }
 
 		return result(source, a, b, source.slice(a, b), type_show(hir, ty))
+	}
+
+	for i in 0..tokens.kinds.length() {
+		a := tokens.starts[i].to_int()
+		b := tokens.ends[i].to_int()
+		if offset < a or offset > b { continue }
+
+		if tokens.kinds[i] == TK_SELF {
+			ty := receiver_type_at(hir, file, a, b)
+			if ty == null { return null }
+
+			return result(source, a, b, "self", type_show(hir, ty))
+		}
+
+		if tokens.kinds[i] == TK_NOT {
+			ty := enclosing_type(hir, file, a, a)
+			if ty == null { return null }
+
+			return result(source, a, b, "not", type_show(hir, ty))
+		}
 	}
 
 	for id in 1..ast.tags.length() {

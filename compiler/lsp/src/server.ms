@@ -14,7 +14,11 @@ import (
 	inlay_hints, type_definition from "./hints.ms",
 	hover from "./hover.ms",
 	import_completion from "./import_completion.ms",
-	case_definition, case_hover, label_definition, label_hover from "./label_nav.ms",
+	case_definition,
+	case_hover,
+	interface_member_hover,
+	label_definition,
+	label_hover from "./label_nav.ms",
 	member_definition from "./member_nav.ms",
 	cross_definition,
 	cross_references,
@@ -692,7 +696,13 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 			)
 			if label != null { return reply_result(id, label) }
 
-			return reply_result(id, case_hover(doc.text, position) or "null")
+			return reply_result(
+				id,
+				case_hover(
+					doc.text,
+					position,
+				) or interface_member_hover(doc.text, position) or "null",
+			)
 		}
 
 		if kind == "documentHighlight" {

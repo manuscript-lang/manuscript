@@ -5,6 +5,7 @@
 // field of the record, `radius: 3` a field of the enum case.
 import (
 	is_word from "./completion_item.ms",
+	operation_text from "./declaration_text.ms",
 	member_declaration_text, param_type_text from "./hover.ms",
 	site_array, spec_path from "./navigation.ms",
 	hover_result from "./protocol.ms",
@@ -17,6 +18,7 @@ import (
 	NK_ENUM_DECL,
 	NK_FN_DECL,
 	NK_IDENT,
+	NK_INTERFACE_DECL,
 	NK_MEMBER,
 	NK_NAMED_ARG,
 	NK_TYPE_DECL from "@syntax/ast.ms",
@@ -325,4 +327,35 @@ export fn case_hover(source String, position Position) String? {
 		use.end,
 		f"```manuscript\n{use.name} {use.owner}\n```",
 	)
+}
+
+// The `textDocument/hover` result for the name of a function an interface lists: the
+// line as written, with the comment above it.
+export fn interface_member_hover(source String, position Position) String? {
+	offset := offset_at(source, position, false)
+	if offset == null { return null }
+
+	ast := parse(0, source)
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_INTERFACE_DECL { continue }
+
+		ex := ast.rhs(decl).to_int()
+
+		for k in 0..ast.extra[ex + 1].to_int() {
+			member := ast.extra[ex + 2 + k]
+			name := ast.strings.get(ast.lhs(member)).clone()
+			at := find_name(source, ast.span(member).start.to_int(), name)
+			if at < 0 or offset < at or offset > at + name.length() { continue }
+
+			return hover_result(
+				source,
+				at,
+				at + name.length(),
+				operation_text(source, at, ""),
+			)
+		}
+	}
+
+	return null
 }

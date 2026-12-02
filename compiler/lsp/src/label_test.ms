@@ -5,7 +5,7 @@ import (
 	expect_true from "@std/test/test.ms",
 
 	hover from "./hover.ms",
-	label_hover from "./label_nav.ms",
+	interface_member_hover, label_hover from "./label_nav.ms",
 	std_index_build from "./std_index.ms",
 	Position from "./text.ms",
 )
@@ -59,4 +59,18 @@ test "a generic body that nothing instantiates still shows its types" {
 
 	items := hover("/tmp/probe.ms", source, files, std, Position(10, 9))
 	expect_true(items.contains("items List[T]"))?
+}
+
+test "self, not and the functions an interface lists show their types" {
+	source := "interface Sink {\n\tfn write(data String) Void!\n}\n\ntype Box {\n\tdone Bool = false\n}\n\nfn Box.finished() Bool {\n\treturn not self.done\n}\n\nfn main() Void {\n\tprint(Box().finished())\n}\n"
+	std := std_index_build()
+	files := {"/tmp/probe.ms": source.clone()}
+	member := interface_member_hover(source, Position(1, 5))
+	expect_true((member or "").contains("fn write(data String) Void!"))?
+
+	itself := hover("/tmp/probe.ms", source, files, std, Position(9, 13))
+	expect_true(itself.contains("self Box"))?
+
+	negated := hover("/tmp/probe.ms", source, files, std, Position(9, 9))
+	expect_true(negated.contains("not Bool"))?
 }

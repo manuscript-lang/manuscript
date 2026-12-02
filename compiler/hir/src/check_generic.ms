@@ -8,8 +8,12 @@
 // or for the first primitive its bound lists. Only tooling asks for this: the
 // specialisations are never lowered.
 import (
-	instantiate_func, instantiate_struct, resolve_type_node from "./check_expr.ms",
+	instantiate_func,
+	instantiate_method,
+	instantiate_struct,
+	resolve_type_node from "./check_expr.ms",
 	Checker from "./check_state.ms",
+	intern_set_ty from "./check_types.ms",
 	HirStruct from "./hir.ms",
 	TY_ERROR, TY_STRUCT_BASE from "./types.ms",
 	AST_NONE, Ast, NK_FN_DECL, TypeParamInfo from "@syntax/ast.ms",
@@ -45,6 +49,26 @@ fn has_instance(keys List[String], index Int) Bool {
 	return keys.any(k => k.starts_with(prefix))
 }
 
+// The type of `self` in a method of a built-in generic written over `args`: `fn
+// List[T].count` is a `List[T]`. Other receivers have a record of their own, and
+// specialising it specialises its methods.
+fn builtin_receiver(var cx Checker, ast Ast, decl UInt32, args List[UInt32]) UInt32? {
+	ex := ast.rhs(decl).to_int()
+	at := ex + 3 + ast.extra[ex + 2].to_int() * 2 + 1
+	if at >= ast.extra.length() or args.is_empty() { return null }
+
+	name := ast.strings.get(ast.extra[at])
+	if name == "List" {
+		return cx.intern_list_ty(args[0])
+	}
+	if name == "Set" { return intern_set_ty(cx, args[0]) }
+	if name == "Map" and args.length() > 1 {
+		return cx.intern_map_ty(args[0], args[1])
+	}
+
+	return null
+}
+
 // Specialises each generic struct and function of module `mi` that has no instance yet;
 // returns the functions that gives, for the caller to check.
 export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
@@ -68,12 +92,19 @@ export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 		if not cx.fn_substs[fid].is_empty() or has_instance(funcs, fid) { continue }
 		if ast.tag(
 			decl
-		) != NK_FN_DECL or ast.receiver_type_param_count(
+		) != NK_FN_DECL or ast.type_params(
 			decl
-		) > 0 { continue }
-		if ast.type_params(decl).is_empty() { continue }
+		).is_empty() { continue }
 
-		void instantiate_func(cx, fid.to_uint32() or 0, arguments(cx, ast, decl, mi))
+		args := arguments(cx, ast, decl, mi)
+
+		if ast.receiver_type_param_count(decl) == 0 {
+			void instantiate_func(cx, fid.to_uint32() or 0, args)
+			continue
+		}
+
+		recv := builtin_receiver(cx, ast, decl, args)
+		if recv != null { void instantiate_method(cx, fid.to_uint32() or 0, args, recv) }
 	}
 
 	return (first..cx.hir.funcs.length()).map(fid => fid.to_uint32() or 0)
