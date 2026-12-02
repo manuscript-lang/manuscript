@@ -6,7 +6,7 @@
 import (
 	is_word, range_json from "./completion_item.ms",
 	member_declaration_text, param_type_text from "./hover.ms",
-	site_json_at, spec_path from "./navigation.ms",
+	site_array, spec_path from "./navigation.ms",
 	json_quote from "./rpc.ms",
 	StdIndex from "./std_index.ms",
 	Position, offset_at from "./text.ms",
@@ -215,15 +215,11 @@ export fn label_definition(
 	use := label_use(parse(0, source), source, offset)
 	if use == null { return null }
 
-	return (
-		"["
-		+ site_json_at(
-			uri_of_file(docs, site.path),
-			site.text,
-			site.start,
-			site.start + use.name.length(),
-		)
-		+ "]"
+	return site_array(
+		uri_of_file(docs, site.path),
+		site.text,
+		site.start,
+		site.start + use.name.length(),
 	)
 }
 
@@ -318,7 +314,7 @@ export fn case_definition(uri, source String, position Position) String? {
 	use := case_use(parse(0, source), source, offset)
 	if use == null { return null }
 
-	return "[" + site_json_at(uri, source, use.at, use.at + use.name.length()) + "]"
+	return site_array(uri, source, use.at, use.at + use.name.length())
 }
 
 // The `textDocument/hover` result for a case written in a pattern.
