@@ -10,8 +10,8 @@ import (
 	load_project_with_tests from "@project/loader.ms",
 )
 
-// The project calls (and, with `uses:`, the standard operations and constructors each uses)
-// as `ms map` draws them; the `Int!` for `Result[Int, Failure]` is #7719.
+// The project calls (and, with `uses:`, the standard operations and constructors each
+// uses) as `ms map` draws them; the `Int!` for `Result[Int, Failure]` is #7719.
 test "draws the calls view of a checked project" {
 	path := canonicalize("../../tests/commands/map/diagram-ascii/input/ms.toml")?
 	graph := load_project_with_tests(path)?
