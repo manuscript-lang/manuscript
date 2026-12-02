@@ -27,9 +27,13 @@ import (
 	NK_CALL_EXPR,
 	NK_EXPR_STMT,
 	NK_FN_DECL,
+	NK_IDENT,
 	NK_IF,
 	NK_INT_LIT,
 	NK_LET,
+	NK_MATCH,
+	NK_MEMBER,
+	NK_NULL_LIT,
 	NK_RETURN,
 	NK_WHILE from "@syntax/ast.ms",
 )
@@ -229,6 +233,66 @@ fn bytes_to_string(typed Typed, id UInt32, var findings List[LintFinding]) Void 
 	)
 }
 
+// The final written segment of an arm pattern: `ok` for `ok(v)` and `Result.ok(v)`.
+fn pattern_name(scan Scan, id UInt32) String {
+	ast := scan.ast
+	tag := ast.tag(id)
+	if tag == NK_NULL_LIT { return "null" }
+	if tag == NK_CALL_EXPR { return pattern_name(scan, ast.lhs(id)) }
+	if tag == NK_MEMBER { return name_of(scan, ast.rhs(id)) }
+	if tag == NK_IDENT { return name_of(scan, ast.lhs(id)) }
+
+	return ""
+}
+
+// A match of an Optional or Result with exactly its two cases reads better as the
+// method or `?` the message names.
+fn two_arm(typed Typed, id UInt32, var findings List[LintFinding]) Void {
+	scan := typed.scan
+	ast := scan.ast
+	at := ast.rhs(id).to_int()
+	if ast.extra[at] != 2 { return }
+
+	scrutinee := ast.lhs(id)
+	if ast.tag(scrutinee) == NK_IDENT and name_of(scan, ast.lhs(scrutinee)) == "self" { return }
+
+	ty := type_of(typed, scrutinee)
+	optional := ty.ends_with("?")
+	if not optional and not is_result(ty) { return }
+
+	// `get_or` is the method the rule suggests; its default is a borrowed value that `or`
+	// cannot return.
+	if optional and scan.enclosing == "get_or" { return }
+
+	first := if optional { "some" } else { "ok" }
+	second := if optional { "null" } else { "error" }
+	var has_first = false
+	var has_second = false
+
+	for arm in 0..2 {
+		pattern := ast.extra[at + 1 + arm * 2]
+		bare := ast.tag(pattern) == NK_IDENT and ast.lhs(pattern) != 0
+		text := if bare and optional { "some" } else { pattern_name(scan, pattern) }
+		has_first = has_first or text == first
+		has_second = has_second or text == second
+	}
+
+	if not has_first or not has_second { return }
+
+	message := if optional {
+		"Matching an Optional with only a payload arm and null; bind it with 'v := x' and test 'if v != null { ... }', or use `x or default` or an Optional method such as map"
+	} else {
+		"Matching a Result with only ok and error; use a trailing '?', 'if value := ... { ... }' with 'else { ... }', or a Result method such as get_or(default), is_error, or err"
+	}
+	findings.append(
+		lint_finding(
+			if optional { "MSL108" } else { "MSL109" },
+			start_of(scan, id),
+			message,
+		)
+	)
+}
+
 // Every rule at node `id` and below.
 fn visit(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	ast := typed.scan.ast
@@ -249,6 +313,7 @@ fn visit(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	}
 
 	if tag == NK_LET { bound_void(typed, id, findings) }
+	if tag == NK_MATCH { two_arm(typed, id, findings) }
 	slice_fallback(typed, id, findings)
 	printed_void(typed, id, findings)
 	bytes_to_string(typed, id, findings)
