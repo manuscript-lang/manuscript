@@ -94,7 +94,7 @@ export fn resolve_primitive_type(name String) UInt32 {
 	if name == "UInt64" { return TY_UINT64 }
 	if name == "Float32" { return TY_FLOAT32 }
 	if name == "Float" or name == "Float64" { return TY_FLOAT64 }
-	if name == "Bytes" { return TY_BYTES }
+	if name == "Bytes" or name == "BytesBuilder" { return TY_BYTES }
 	if name == "Error" { return TY_ERROR_VAL }
 
 	return TY_ERROR

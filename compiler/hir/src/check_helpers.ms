@@ -20,9 +20,11 @@ import (
 	NK_BOOL_LIT,
 	NK_BREAK,
 	NK_CONTINUE,
+	NK_FLOAT_LIT,
 	NK_IDENT,
 	NK_INT_LIT,
 	NK_LIST_LIT,
+	NK_MEMBER,
 	NK_NULL_LIT,
 	NK_RETURN,
 	NK_STR_LIT,
@@ -82,9 +84,11 @@ export fn is_simple_default(ast Ast, node UInt32) Bool {
 	return (
 		t == NK_BOOL_LIT
 		or t == NK_INT_LIT
+		or t == NK_FLOAT_LIT
 		or t == NK_STR_LIT
 		or t == NK_NULL_LIT
 		or t == NK_LIST_LIT
+		or t == NK_MEMBER
 	)
 }
 
