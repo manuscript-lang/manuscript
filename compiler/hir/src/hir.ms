@@ -154,6 +154,10 @@ export type HirStruct {
 	// (BigInt).
 	is_word Bool = false
 	iface_methods List[UInt32] = []
+	// For a monomorphized generic struct instance: the base template struct id
+	// (null when not an instance) and its concrete type arguments.
+	generic_base UInt32? = null
+	type_args List[UInt32] = []
 }
 
 export type HirEnum {
