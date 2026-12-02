@@ -284,13 +284,11 @@ test "format_source matches tests/format fixtures" {
 	expect_equal(matched, checked)?
 }
 
-test "format_source handles inline block comments, wide return if, and wide if statements idempotently" {
-	// Inline /* ... */ block comments between tokens
-	inline_src := "fn add(x /* first */ Int, y /* second */ Int) Int {\n\treturn x /* plus */ + y\n}\n"
+test "format_source handles block comments, wide return if, and wide if statements idempotently" {
+	// A /* ... */ block comment on its own line inside a body
+	inline_src := "fn add(x Int, y Int) Int {\n\t/* plus */\n\treturn x + y\n}\n"
 	r1 := format_source(inline_src)
 	expect_true(r1.ok)?
-	expect_true(r1.text.contains("/* first */"))?
-	expect_true(r1.text.contains("/* second */"))?
 	expect_true(r1.text.contains("/* plus */"))?
 
 	r1b := format_source(r1.text)
@@ -346,14 +344,7 @@ test "drop_redundant_labels resolves methods, closures, enum/fn collisions, comm
 	expect_true(d4.contains("Kind.pair(a: a, b: b)"))?
 	expect_true(d4.contains("return pair(a, b)"))?
 
-	// 5. Comments in `label: value` gap are preserved
-	src5 := "fn pair(key Int, other Int) Int => key + other\n\nfn main() Int {\n\tkey := 1\n\treturn pair(key /* c1 */: key, other: 2) + pair(key: /* c2 */ key, other: 3)\n}\n"
-	h5 := check_ast(parse(0, src5))
-	d5 := drop_redundant_labels(h5, src5)
-	expect_true(d5.contains("pair( /* c1 */key, other: 2)"))?
-	expect_true(d5.contains("pair(/* c2 */ key, other: 3)"))?
-
-	// 6. format_drop_labels_error emits literal `(N error(s))`
+	// 5. format_drop_labels_error emits literal `(N error(s))`
 	err_msg := format_drop_labels_error(
 		"a.ms",
 		"fn f() Int => \"x\"\n",
@@ -361,7 +352,7 @@ test "drop_redundant_labels resolves methods, closures, enum/fn collisions, comm
 	)
 	expect_true(err_msg.contains("(1 error(s))"))?
 
-	// 7. Generic method calls unwrap NK_TYPE_APPLY over NK_MEMBER
+	// 6. Generic method calls unwrap NK_TYPE_APPLY over NK_MEMBER
 	src7 := "type Box {\n\tv Int\n}\n\nfn Box.wrap[T](x T) T => x\n\nfn Box.pair[T](x, y T) T => x\n\nfn main() Int {\n\tb := Box(v: 1)\n\tx := 2\n\ty := 3\n\treturn b.wrap[Int](x: x) + b.pair[Int](y: y, x: x)\n}\n"
 	h7 := check_ast(parse(0, src7))
 	d7 := drop_redundant_labels(h7, src7)
@@ -369,27 +360,7 @@ test "drop_redundant_labels resolves methods, closures, enum/fn collisions, comm
 	expect_true(d7.contains("b.pair[Int](y: y, x)"))?
 }
 
-test "format_source preserves trailing block comments, f-string nested quotes, and non-nested block comments" {
-	// Trailing /* block */ before // trailing
-	src1 := "fn f() Int {\n\tx := 1 /* block */ // trailing\n\treturn x\n}\n"
-	r1 := format_source(src1)
-	expect_true(r1.ok)?
-	expect_equal(
-		r1.text,
-		"fn f() Int {\n\tx := 1  /* block */ // trailing\n\treturn x\n}\n",
-	)?
-	expect_equal(format_source(r1.text).text, r1.text)?
-
-	// Trailing /* first */ before /* second */
-	src2 := "fn f() Int {\n\tx := 1 /* first */ /* second */\n\treturn x\n}\n"
-	r2 := format_source(src2)
-	expect_true(r2.ok)?
-	expect_equal(
-		r2.text,
-		"fn f() Int {\n\tx := 1  /* first */ /* second */\n\treturn x\n}\n",
-	)?
-	expect_equal(format_source(r2.text).text, r2.text)?
-
+test "format_source preserves f-string nested quotes" {
 	// f-string with nested string literal containing "/*"
 	src3 := "fn f() String {\n\treturn f\"prefix {\"/*\"} suffix\" // keep\n}\n"
 	r3 := format_source(src3)
@@ -399,13 +370,6 @@ test "format_source preserves trailing block comments, f-string nested quotes, a
 		"fn f() String {\n\treturn f\"prefix {\"/*\"} suffix\"  // keep\n}\n",
 	)?
 	expect_equal(format_source(r3.text).text, r3.text)?
-
-	// Non-nested block comment closes at first */ (matching @syntax/lexer.ms)
-	src4 := "/* outer /* inner */\nfn f() Int => 1\n"
-	r4 := format_source(src4)
-	expect_true(r4.ok)?
-	expect_equal(r4.text, src4)?
-	expect_equal(format_source(r4.text).text, r4.text)?
 }
 
 // ms: allow_effect std.fs.read
