@@ -9,10 +9,12 @@ import (
 	canonicalize, exists, list, read_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
 
+	Package, attach_packages, verify_file from "./attach.ms",
 	Manifest, find_enclosing_manifest, load_manifest from "./manifest.ms",
+	read_manifest from "./package_manifest.ms",
 	find_stdlib_root, resolve_stdlib_import from "./stdlib.ms",
 	Ast, NK_IMPORT_DECL, ast_new from "@syntax/ast.ms",
-	Module, ProjectGraph from "@syntax/graph.ms",
+	ManifestProblem, Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
@@ -95,18 +97,84 @@ fn collect_ms_files(dir_path String, include_tests Bool, var out List[String]) V
 	}
 }
 
-fn manifest_for_file(file_path String, var cache Map[String, Manifest]) Manifest? {
+// What loading has learned about manifests: each by its file, the packages attached
+// to the project, and the problems found attaching them.
+type LoadState {
+	manifests Map[String, Manifest]
+	packages List[Package]
+	errors List[ManifestProblem]
+}
+
+// The manifest of `file` with the dependencies its packages add.
+fn with_scope(manifest Manifest, scope Map[String, String]) Manifest {
+	var scoped = manifest.clone()
+	for entry in scope.entries() {
+		scoped.deps.add(entry.key.clone(), entry.value.clone())
+	}
+	return scoped
+}
+
+// Attaches the packages the project of `file` reaches and records a manifest for the
+// project and each package.
+fn attach_project(file String, var state LoadState) Void {
+	project := read_manifest(file)
+
+	if project.is_error() {
+		state.errors.append(
+			ManifestProblem(file.clone(), project.err().message.clone(), 0)
+		)
+		return
+	}
+
+	attached := attach_packages(project.get())
+
+	if attached.is_error() {
+		state.errors.append(
+			ManifestProblem(file.clone(), attached.err().message.clone(), 0)
+		)
+		return
+	}
+
+	for entry in attached.get().scopes.entries() {
+		loaded := load_manifest(entry.key.clone())
+		if loaded.is_error() { continue }
+
+		state.manifests.add(entry.key.clone(), with_scope(loaded.get(), entry.value))
+	}
+
+	state.packages.extend(attached.get().packages.clone())
+}
+
+// The problem with a file of an attached package that does not match the lock, or null.
+fn package_problem(packages List[Package], path, source String) String? {
+	for package in packages {
+		if not path.starts_with(f"{package.root}/") { continue }
+
+		relative := path.slice(package.root.length() + 1, path.length())
+		checked := verify_file(package.clone(), relative, source.to_bytes())
+		if checked.is_error() { return checked.err().message.clone() }
+	}
+
+	return null
+}
+
+fn manifest_for_file(file_path String, var state LoadState) Manifest? {
 	mpath := find_enclosing_manifest(dirname(file_path))
 	if mpath == null { return null }
 
-	cached := cache.get(mpath)
+	cached := state.manifests.get(mpath)
 	if cached != null { return cached.clone() }
+
+	attach_project(mpath, state)
+
+	attached := state.manifests.get(mpath)
+	if attached != null { return attached.clone() }
 
 	loaded := load_manifest(mpath)
 	if loaded.is_error() { return null }
 
 	m := loaded.get()
-	cache.add(mpath, m.clone())
+	state.manifests.add(mpath, m.clone())
 	return m
 }
 
@@ -114,7 +182,7 @@ fn resolve_import_spec(
 	from_path,
 	spec,
 	stdlib_root String,
-	var cache Map[String, Manifest],
+	var state LoadState,
 ) String? {
 	if spec.starts_with("@std/") {
 		if stdlib_root.is_empty() { return null }
@@ -129,14 +197,14 @@ fn resolve_import_spec(
 	slash := spec.find_char(c => c == "/")
 	if slash == null { return null }
 
-	m := manifest_for_file(from_path, cache)
+	m := manifest_for_file(from_path, state)
 	if m == null { return null }
 
 	dep_root := m.deps.get(spec.slice(0, slash))
 	if dep_root == null { return null }
 
 	rest := spec.slice(slash + 1, spec.length())
-	dm := manifest_for_file(join([dep_root.clone(), "ms.toml"]), cache)
+	dm := manifest_for_file(join([dep_root.clone(), "ms.toml"]), state)
 	dep_src := dep_source_dir(dm)
 	in_src := existing_canon(normalize(join([dep_root.clone(), dep_src, rest.clone()])))
 	if in_src != null { return in_src }
@@ -244,12 +312,15 @@ fn load_project_opts(
 		if runner != null { seeds.append(runner) }
 	}
 
-	var cache = Map[String, Manifest]()
+	var state = LoadState(Map[String, Manifest](), [], [])
+	if canon.ends_with("ms.toml") { attach_project(canon, state) }
+
 	var path_to_id = Map[String, UInt32]()
 	var modules = List[Module]()
 	var raw_deps = List[List[String]]()
 	var raw_specs = List[List[String]]()
 	var diags = List[String]()
+	var bad_files = Map[String, String]()
 	var wave = List[String]()
 
 	for s in seeds {
@@ -290,10 +361,14 @@ fn load_project_opts(
 
 			var deps = List[String]()
 			var specs = List[String]()
+			problem := package_problem(state.packages, pf.path, pf.source)
+			if problem != null {
+				bad_files.add(pf.path.clone(), problem.clone())
+			}
 
 			if pf.ast.diags.is_empty() {
 				for spec in pf.ast.import_paths() {
-					target := resolve_import_spec(pf.path, spec, stdlib_root, cache)
+					target := resolve_import_spec(pf.path, spec, stdlib_root, state)
 
 					if target == null {
 						diags.append(f"{pf.path}: cannot resolve import `{spec}`")
@@ -313,6 +388,25 @@ fn load_project_opts(
 			}
 
 			is_std := not stdlib_root.is_empty() and pf.path.starts_with(stdlib_root)
+
+			// `to_decimal()` on an integer answers a Decimal, so a program that calls it
+			// loads the type even when it never imports it.
+			if (
+				not is_std
+				and not stdlib_root.is_empty()
+				and pf.source.contains(".to_decimal(")
+			) {
+				decimal := resolve_stdlib_import(stdlib_root, "@std/math/decimal.ms")
+
+				if decimal != null and path_to_id.get(decimal) == null {
+					path_to_id.add(
+						decimal.clone(),
+						path_to_id.length().to_uint32() or 0,
+					)
+					next_wave.append(decimal)
+				}
+			}
+
 			modules.append(
 				Module(
 					id: pf.id,
@@ -348,6 +442,27 @@ fn load_project_opts(
 		modules[i].spec_to_dep = smap
 	}
 
+	// A package file that differs from the lock is reported where it is imported.
+	for bad in bad_files.entries() {
+		target := path_to_id.get(bad.key)
+		if target == null { continue }
+
+		for importer in modules {
+			if not importer.deps.contains(
+				target
+			) { continue }
+
+			offset := find_import_span_for_dep(importer, target).to_int()
+			state.errors.append(
+				ManifestProblem(
+					importer.path.clone(),
+					bad.value.clone(),
+					offset,
+				)
+			)
+		}
+	}
+
 	var seen = modules.map(m => false)
 	var topo_order = List[UInt32]()
 	for i in 0..modules.length() {
@@ -360,6 +475,7 @@ fn load_project_opts(
 			path_to_id: path_to_id,
 			diags: diags,
 			stdlib_root: stdlib_root,
+			problems: state.errors.clone(),
 		)
 	)
 }
@@ -483,6 +599,24 @@ fn dfs_cycles(
 
 export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 	var out = List[Diagnostic]()
+
+	for problem in graph.problems {
+		for m in graph.modules {
+			if m.path != problem.file { continue }
+
+			out.append(
+				Diagnostic(
+					"resolution",
+					Span(
+						m.id,
+						problem.offset.to_uint32() or 0,
+						problem.offset.to_uint32() or 0,
+					),
+					problem.message.clone(),
+				)
+			)
+		}
+	}
 
 	for m in graph.modules {
 		if m.source.is_empty() and m.ast.diags.is_empty() {

@@ -5,11 +5,11 @@ import (
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	HIR_NONE, PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
+	HIR_NONE, HK_CALL, PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
-	TY_INT, TY_STRING, type_pool_new from "./types.ms",
+	TY_INT, TY_NEVER, TY_STRING, type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
@@ -151,6 +151,37 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	expect_equal(hir.diags.length(), 0)?
 	expect_equal(hir.structs.length(), 1)?
 	expect_equal(hir.funcs.length(), 2)?
+}
+
+test "marks a type declared under // ms: data as a copying value" {
+	src := """
+		// An exact value.
+		// ms: data
+		export extern type Dec
+
+		export extern type Handle
+	"""
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "dec.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.structs.length(), 2)?
+	expect_true(hir.structs[0].is_data)?
+	expect_true(not hir.structs[1].is_data)?
 }
 
 test "checks var receivers, var params, named args, and defaults" {
@@ -919,4 +950,35 @@ test "checks List.index_of as a nullable position" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a call of a Never function has type Never and fits any expected type" {
+	src := """
+		fn stop(message String) Never { ... }
+		fn pick(c Bool) Int {
+			return if c { 1 } else { stop("no") }
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var never_calls = 0
+	for n in 1..hir.tags.length() {
+		if hir.tags[n] == HK_CALL and hir.tys[n] == TY_NEVER { never_calls += 1 }
+	}
+	expect_equal(never_calls, 1)?
+}
+
+test "a Never arm does not decide the type of a match" {
+	src := """
+		fn stop(message String) Never { ... }
+		fn pick(x Int) Int {
+			return match x {
+				0 => stop("zero")
+				_ => x
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
