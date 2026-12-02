@@ -34,6 +34,7 @@ import (
 	explain_command, looks_like_code from "./explain_command.ms",
 	fmt_command from "./fmt_command.ms",
 	dev_command, search_command from "./guide_command.ms",
+	help_route from "./help_command.ms",
 	init_command from "./init_command.ms",
 	discover, use_installed_stdlib from "./layout.ms",
 	map_command from "./map_command.ms",
@@ -1270,6 +1271,10 @@ fn main() Int {
 			return explain_command(args.slice(1, args.length()).get().clone())
 		}
 	}
+
+	routed := help_route(args)
+	if routed != null { return routed }
+
 	return commands().execute(args)
 }
 
