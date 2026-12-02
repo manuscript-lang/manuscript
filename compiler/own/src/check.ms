@@ -90,6 +90,7 @@ import (
 	HK_STR_LAST_INDEX_OF,
 	HK_STR_LEN,
 	HK_STR_LINES,
+	HK_STR_LIT,
 	HK_STR_LOWER,
 	HK_STR_REPEAT,
 	HK_STR_SCALAR_LEN,
@@ -103,6 +104,7 @@ import (
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
+	TY_BYTES,
 	enum_idx,
 	is_enum_ty,
 	is_fn_ty,
@@ -180,8 +182,17 @@ type OwnChecker {
 	whole_seen List[Int] = []
 	whole_last List[Int] = []
 	in_field Bool = false
+	// Checking a close at the end of a scope: it is no use of the value for later-use
+	// questions.
+	closing Bool = false
+	// The visit count at each local's last use by its own name, this pass and the
+	// first.
+	seen_by List[Int] = []
+	last_by List[Int] = []
 	// The local whose assignment is being checked: its old value is gone after it.
 	reassigning Int = -1
+	// The owner of the list each loop item came from, else -1.
+	item_src List[Int] = []
 	mutable List[Bool] = []
 	// For a closure body: the env field each local reads, and the env fields it
 	// changes.
@@ -320,9 +331,29 @@ fn OwnChecker.copies(ty UInt32) Bool {
 	if is_nullable_ty(ty) {
 		return self.copies(nullable_inner(ty))
 	}
-	if is_enum_ty(ty) { return self.hir.enums[enum_idx(ty)].flat_field_types.is_empty() }
+	if ty == TY_BYTES { return true }
+	if is_struct_ty(ty) and self.hir.structs[struct_idx(ty)].is_data { return true }
+
+	if is_enum_ty(ty) {
+		en := self.hir.enums[enum_idx(ty)]
+		return en.is_data or en.flat_field_types.is_empty()
+	}
 
 	return is_copy_type(ty)
+}
+
+// Whether the value `owner` names is still used after now under another name than
+// `except` (the owner's own, or another view of it).
+fn OwnChecker.used_later_other(owner, except Int) Bool {
+	if self.returning or self.last_by.is_empty() { return false }
+
+	for l in 0..self.last_by.length() {
+		if l == except { continue }
+		if l != owner and self.root[l] != owner { continue }
+		if self.last_by[l] > self.clock { return true }
+	}
+
+	return false
 }
 
 fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
@@ -330,8 +361,13 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 
 	idx := self.root[local_id.to_int()]
 	lo := local_id.to_int()
-	self.seen[idx] = self.clock
-	if not self.in_field { self.whole_seen[idx] = self.clock }
+
+	if not self.closing {
+		self.seen[idx] = self.clock
+		self.seen_by[lo] = self.clock
+	}
+
+	if not self.in_field and not self.closing { self.whole_seen[idx] = self.clock }
 
 	if self.broken[lo] != HIR_NONE {
 		self.again.append(
@@ -370,7 +406,7 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 		and (
 			self.views[idx]
 			or self.views[lo]
-			or (lo != idx and self.used_later(idx))
+			or (lo != idx and self.used_later_other(idx, lo))
 		)
 	) {
 		name := self.func.local_names[lo]
@@ -1135,6 +1171,95 @@ fn var OwnChecker.check_closure(id UInt32, escapes Bool) Void {
 	}
 }
 
+// Whether a value is built in the body rather than read out of something.
+fn OwnChecker.made_here(value UInt32) Bool {
+	tag := self.hir.tag(value)
+	return (
+		tag == HK_LIST_LIT
+		or tag == HK_STRUCT_INIT
+		or tag == HK_STR_LIT
+		or tag == HK_STR_CONCAT
+	)
+}
+
+// A `&` result has to be a part of a `hold` argument: a new value would be gone when
+// the call ends.
+fn var OwnChecker.ref_result(value UInt32) Void {
+	if self.reported_result { return }
+
+	var base = value
+
+	while (
+		self.hir.tag(base) == HK_FIELD_GET
+		or self.hir.tag(base) == HK_LIST_GET
+		or self.hir.tag(base) == HK_MAP_GET
+		or self.hir.tag(base) == HK_NULLABLE_UNWRAP
+		or self.hir.tag(base) == HK_NULLABLE_WRAP
+	) {
+		// A `&` field looks at something its record was handed: that is the part.
+		if self.hir.tag(
+			base
+		) == HK_FIELD_GET and self.looks_at(base) { return }
+
+		base = self.hir.lhs(base)
+	}
+
+	tag := self.hir.tag(base)
+	var bad = false
+
+	if tag == HK_LOCAL_GET {
+		local := self.hir.lhs(base).to_int()
+		var root = if local < self.root.length() { self.root[local] } else { local }
+		if root < self.item_src.length() and self.item_src[root] >= 0 {
+			root = self.item_src[root]
+		}
+
+		held := (
+			root < self.func.param_modes.length()
+			and root < self.func.param_names.length()
+			and (
+				self.func.param_modes[root] == 2
+				or (
+					root < self.func.param_is_var.length()
+					and self.func.param_is_var[root]
+				)
+			)
+		)
+
+		// Only a local the body made itself is certainly a new value: others may be
+		// parts of a held argument (a matched payload, a destructured name).
+		made := (
+			root < self.def_at.length()
+			and self.def_at[root] != HIR_NONE
+			and self.made_here(self.hir.rhs(self.def_at[root]))
+		)
+		bad = made and not held
+	} else if tag == HK_CALL {
+		callee := self.hir.lhs(base).to_int()
+
+		// A runtime call (`trim_end` and the like) may answer a part of its operand.
+		bad = (
+			callee < self.hir.funcs.length()
+			and not self.hir.funcs[callee].ret_borrow
+			and not self.hir.funcs[callee].is_extern
+			and not self.copies(self.hir.ty(base))
+		)
+	} else {
+		return
+	}
+
+	if not bad { return }
+
+	self.reported_result = true
+	self.diags.append(
+		Diagnostic(
+			phase: "ownership",
+			span: self.func.span.clone(),
+			message: "a `&` result must be a part of a `hold` argument, but this body returns a new value; remove the `&` or return a part of the held argument",
+		)
+	)
+}
+
 // A result handed out as an owned value that is really a part of an argument: the
 // signature has to say so.
 fn var OwnChecker.result_part(value UInt32) Void {
@@ -1828,6 +1953,8 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			self.closure_result(value, self.closure_at, HIR_NONE)
 		} else if not self.func.ret_borrow {
 			self.result_part(value)
+		} else {
+			self.ref_result(value)
 		}
 
 		views := (
@@ -1868,6 +1995,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		self.scope[item] = self.depth + 1
 		self.def_at[item] = id
 		self.item_of_local[item] = listed >= 0
+		if listed >= 0 { self.item_src[item] = self.root[listed] }
 		self.check_loop(self.hir.extra[ex + 1], item)
 		self.ends[id] = self.clock
 		return
@@ -1882,11 +2010,15 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 	}
 
 	if tag == HK_EXPR_STMT {
-		if self.moved_before_scope_close(id) { return }
+		if self.moved_before_scope_close(
+			id
+		) { return }
 
+		self.closing = self.hir.scope_closes.contains(id)
 		self.stmt = id
 		self.check_expr(self.hir.lhs(id), false)
 		self.stmt = HIR_NONE
+		self.closing = false
 		return
 	}
 
@@ -1913,6 +2045,7 @@ fn check_func_ownership(
 	var loop_end = Map[UInt32, Int]()
 	var field_last = Map[String, Int]()
 	var whole_last = List[Int]()
+	var last_by = List[Int]()
 	var facts = FnOwnFacts(func.id, [], [], [])
 
 	for pass in 0..2 {
@@ -1965,6 +2098,8 @@ fn check_func_ownership(
 			broke_by_move: broke_by_move,
 			seen: seen,
 			last_use: last_use.clone(),
+			seen_by: func.local_types.map(t => 0),
+			last_by: last_by.clone(),
 			field_last: field_last.clone(),
 			whole_seen: func.local_types.map(t => 0),
 			whole_last: whole_last.clone(),
@@ -1975,6 +2110,7 @@ fn check_func_ownership(
 			def_at: func.local_types.map(t => HIR_NONE),
 			item_of_local: func.local_types.map(t => false),
 			mutable: func.local_types.map(t => false),
+			item_src: func.local_types.map(t => -1),
 			env_field: func.local_types.map(t => -1),
 			closure_of: func.local_types.map(t => HIR_NONE),
 			mutates: mutates.clone(),
@@ -1985,6 +2121,7 @@ fn check_func_ownership(
 
 		if pass == 0 {
 			last_use = checker.seen.clone()
+			last_by = checker.seen_by.clone()
 			field_last = checker.field_seen.clone()
 			whole_last = checker.whole_seen.clone()
 			loop_end = checker.ends.clone()

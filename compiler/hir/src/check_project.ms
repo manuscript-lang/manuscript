@@ -10,6 +10,7 @@ import (
 	fn_ref_closure,
 	resolve_type_node from "./check_expr.ms",
 	is_extern_flag,
+	is_recv_hold_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
 	read_fn_param_default,
@@ -151,6 +152,10 @@ fn register_project_structs(
 						[],
 						[],
 						is_iface: tag == NK_INTERFACE_DECL,
+						is_data: tag == NK_EXTERN_TYPE and has_data_marker(
+							graph.modules[mi].source,
+							ast.span(decl).start,
+						),
 					)
 				)
 				cx.struct_decl_nodes.append(decl)
@@ -162,7 +167,20 @@ fn register_project_structs(
 				mangled := f"m{mi}__{ename}"
 				eid := cx.hir.enums.length().to_uint32() or 0
 				mod_enums[mi][ename] = eid
-				cx.hir.enums.append(HirEnum(eid, mangled, [], [], [], []))
+				cx.hir.enums.append(
+					HirEnum(
+						eid,
+						mangled,
+						[],
+						[],
+						[],
+						[],
+						is_data: has_data_marker(
+							graph.modules[mi].source,
+							ast.span(decl).start,
+						),
+					)
+				)
 			}
 		}
 	}
@@ -511,7 +529,15 @@ fn register_project_funcs(
 				pnames.append("self")
 				ptypes.append(cx.resolve_type(recv_name))
 				pvars.append(recv_var)
-				pmodes.append(if is_recv_move_flag(flags) { 1 } else { 0 })
+				pmodes.append(
+					if is_recv_move_flag(flags) {
+						1
+					} else if is_recv_hold_flag(flags) {
+						2
+					} else {
+						0
+					}
+				)
 				pdefs.append(HIR_NONE)
 			}
 
@@ -1307,4 +1333,22 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 	order_diagnostics(cx.hir.diags)
 	attach_message_fixes(cx.hir.diags, graph)
 	return cx.hir
+}
+
+// Whether the comment lines right above a declaration say `// ms: data`.
+fn has_data_marker(source String, start UInt32) Bool {
+	lines := source.slice(0, start.to_int()).split("\n")
+
+	// The last line is the start of the declaration itself.
+	var i = lines.length() - 2
+
+	while i >= 0 {
+		line := lines[i].trim()
+		if line == "// ms: data" { return true }
+		if not line.starts_with("//") { return false }
+
+		i -= 1
+	}
+
+	return false
 }

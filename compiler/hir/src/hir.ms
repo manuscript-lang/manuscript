@@ -147,6 +147,9 @@ export type HirStruct {
 	field_borrows List[Bool] = []
 	is_iface Bool = false
 	iface_methods List[UInt32] = []
+	// A bundled type declared with a `// ms: data` comment: an immutable value that
+	// copies instead of moving.
+	is_data Bool = false
 }
 
 export type HirEnum {
@@ -158,6 +161,8 @@ export type HirEnum {
 	case_flat_offsets List[UInt32]
 	// The name of each payload field in `flat_field_types` order, for shape tables.
 	flat_field_names List[String] = []
+	// Declared with a `// ms: data` comment: copies instead of moving.
+	is_data Bool = false
 }
 
 export type FnSummary {

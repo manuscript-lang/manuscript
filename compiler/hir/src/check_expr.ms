@@ -11,6 +11,8 @@ import (
 	find_param_index,
 	infer_if_ty,
 	is_extern_flag,
+	is_recv_hold_flag,
+	is_recv_move_flag,
 	is_recv_var_flag,
 	read_fn_param_default,
 	read_fn_param_type_node,
@@ -1490,6 +1492,16 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 			var mptypes = [rty]
 			var mpvars = [is_recv_var_flag(mflags)]
 			var mpdefs = [HIR_NONE]
+			var mpmodes = List[UInt32]()
+			mpmodes.append(
+				if is_recv_move_flag(mflags) {
+					1
+				} else if is_recv_hold_flag(mflags) {
+					2
+				} else {
+					0
+				}
+			)
 
 			for pi in 0..mpcount {
 				pn := mast.strings.get(mast.extra[mex + 3 + pi * 2]).clone()
@@ -1503,6 +1515,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 				mpnames.append(pn)
 				mptypes.append(pt)
 				mpvars.append(read_fn_param_var(mast, mex, mpcount, pi))
+				mpmodes.append(mast.fn_param_mode(mdecl, pi))
 				mpdefs.append(HIR_NONE)
 			}
 
@@ -1537,6 +1550,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 					body: HIR_NONE,
 					span: mast.span(mdecl).clone(),
 					param_is_var: mpvars,
+					param_modes: mpmodes,
 					param_defaults: mpdefs,
 				)
 			)
