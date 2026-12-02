@@ -1,0 +1,279 @@
+// The terse rules that read the type of a receiver or argument: `length()` compared
+// with zero (MSL118), a statement `get` on a Result (MSL130), a printed Result
+// (MSL131), `slice(..).get_or(..)` (MSL132), a printed or bound Void (MSL134) and
+// `to_string()` on Bytes (MSL135) (src/tooling/lint_terse.c). The checker's types come
+// from `type_index` of the project's HIR.
+import (
+	LintFinding, lint_finding, lint_fix from "./lint_finding.ms",
+	Scan,
+	balanced_line,
+	end_of,
+	first_start,
+	last_end,
+	member_call,
+	name_of,
+	scan_of,
+	start_of,
+	text_between from "./lint_scan.ms",
+	TypeIndex, type_at from "./lint_types.ms",
+	children from "./lint_walk.ms",
+	BOP_AND,
+	BOP_EQ,
+	BOP_GT,
+	BOP_NE,
+	BOP_OR,
+	NK_BINARY,
+	NK_CALL,
+	NK_CALL_EXPR,
+	NK_EXPR_STMT,
+	NK_FN_DECL,
+	NK_IF,
+	NK_INT_LIT,
+	NK_LET,
+	NK_RETURN,
+	NK_WHILE from "@syntax/ast.ms",
+)
+
+// What a rule reads: the file's scan and the checker's types for it.
+type Typed {
+	scan Scan
+	index TypeIndex
+}
+
+// The type of node `id` as the checker shows it, or "": the checker's spans are the
+// parser's, so the node's own span finds it.
+fn type_of(typed Typed, id UInt32) String {
+	if id == 0 { return "" }
+
+	span := typed.scan.ast.span(id)
+	return type_at(typed.index, span.start, span.end)
+}
+
+fn is_collection(ty String) Bool {
+	return (
+		ty == "String"
+		or ty.starts_with("List[")
+		or ty.starts_with("Map[")
+		or ty.starts_with("Set[")
+	)
+}
+
+fn is_result(ty String) Bool => ty.ends_with("!")
+
+// The single-line source text of node `id`, or "".
+fn text_of(scan Scan, id UInt32) String {
+	text := text_between(scan, first_start(scan, id), last_end(scan, id))
+	return if balanced_line(text) { text } else { "" }
+}
+
+// The position C reports for a member call: the name after the dot.
+fn call_pos(scan Scan, id UInt32) UInt32 => start_of(scan, scan.ast.lhs(id))
+
+// `recv.length()` on a String, List, Map or Set as its receiver node, or 0.
+fn length_of(typed Typed, id UInt32) UInt32 {
+	receiver := member_call(typed.scan, id, "length", 0)
+	if receiver == 0 or not is_collection(type_of(typed, receiver)) { return 0 }
+
+	return receiver
+}
+
+// `x.length() == 0` and, in a condition, `x.length() != 0` and `> 0`.
+fn emptiness(
+	typed Typed,
+	id UInt32,
+	condition Bool,
+	var findings List[LintFinding],
+) Void {
+	scan := typed.scan
+	ast := scan.ast
+	if ast.tag(id) != NK_BINARY { return }
+
+	op := ast.lhs(id)
+	bounds := ast.rhs(id).to_int()
+	left := ast.extra[bounds]
+	right := ast.extra[bounds + 1]
+
+	if op == BOP_AND or op == BOP_OR {
+		emptiness(typed, left, condition, findings)
+		emptiness(typed, right, condition, findings)
+		return
+	}
+
+	if ast.tag(right) != NK_INT_LIT or ast.ints[ast.lhs(right).to_int()] != 0 { return }
+
+	receiver := length_of(typed, left)
+	if receiver == 0 or text_of(scan, receiver).is_empty() { return }
+	if scan.enclosing == "is_empty" { return }
+
+	equal := op == BOP_EQ and not condition
+	if not equal and not ((op == BOP_NE or op == BOP_GT) and condition) { return }
+
+	from := first_start(scan, id)
+	negate := if equal { "" } else { "not " }
+	findings.append(
+		lint_fix(
+			"MSL118",
+			start_of(scan, id),
+			"Use is_empty() instead of comparing length() with 0",
+			from,
+			end_of(scan, right),
+			f"{negate}{text_of(scan, receiver)}.is_empty()",
+		)
+	)
+}
+
+// A statement `r.get()` on a Result faults on error, so it is `r?` where the function
+// can return one. (`r.get_or(null)` on a `Void!`, which the C lint calls MSL129, is a
+// type error before lint runs.)
+fn statement_get(typed Typed, call UInt32, var findings List[LintFinding]) Void {
+	receiver := member_call(typed.scan, call, "get", 0)
+	if receiver == 0 or not is_result(type_of(typed, receiver)) { return }
+
+	findings.append(
+		lint_finding(
+			"MSL130",
+			call_pos(typed.scan, call),
+			"A statement `result.get()` faults when the call fails; write `call()?` in a function that returns a Result (`main` can return `Void!`), or `void call()` to ignore the outcome",
+		)
+	)
+}
+
+// `print(x)` as its single argument node, or 0.
+fn printed(scan Scan, id UInt32) UInt32 {
+	ast := scan.ast
+	if ast.tag(id) != NK_CALL or name_of(scan, ast.lhs(id)) != "print" { return 0 }
+
+	at := ast.rhs(id).to_int()
+	return if ast.extra[at] == 1 { ast.extra[at + 1] } else { 0 }
+}
+
+// `print(call())` on a Result prints the wrapper, so the call's success value is what was
+// meant.
+fn printed_result(typed Typed, call UInt32, var findings List[LintFinding]) Void {
+	arg := printed(typed.scan, call)
+	if arg == 0 or not is_result(type_of(typed, arg)) { return }
+
+	findings.append(
+		lint_finding(
+			"MSL131",
+			start_of(typed.scan, call),
+			"`print` of a Result shows the `ok(...)` wrapper; write `call()?` in a function that returns a Result, or `if value := call() { ... }` to read the success",
+		)
+	)
+}
+
+// `xs.slice(a, b).get_or(fallback)` turns a range past the end into the fallback without
+// a trace.
+fn slice_fallback(typed Typed, id UInt32, var findings List[LintFinding]) Void {
+	inner := member_call(typed.scan, id, "get_or", 1)
+	if inner == 0 or member_call(typed.scan, inner, "slice", 2) == 0 { return }
+	if not is_result(type_of(typed, inner)) { return }
+
+	findings.append(
+		lint_finding(
+			"MSL132",
+			call_pos(typed.scan, id),
+			"`slice(..).get_or(..)` returns the fallback for any bad range, including an end past the length; use `?` to report it, or clamp the end with `min(end, xs.length())` first",
+		)
+	)
+}
+
+fn is_void_call(typed Typed, id UInt32) Bool {
+	tag := typed.scan.ast.tag(id)
+	return ((tag == NK_CALL or tag == NK_CALL_EXPR) and type_of(typed, id) == "Void")
+}
+
+// `print(xs.sort())` prints `void` instead of the changed list.
+fn printed_void(typed Typed, id UInt32, var findings List[LintFinding]) Void {
+	arg := printed(typed.scan, id)
+	if arg == 0 or not is_void_call(typed, arg) { return }
+
+	findings.append(
+		lint_finding(
+			"MSL134",
+			call_pos(typed.scan, arg),
+			"this prints `void`: the call returns nothing, and sort() and reverse() change their receiver in place; call it as a statement, then print the list",
+		)
+	)
+}
+
+// `ys := xs.sort()` binds Void: `sort` and `reverse` change the receiver in place and
+// return nothing.
+fn bound_void(typed Typed, id UInt32, var findings List[LintFinding]) Void {
+	scan := typed.scan
+	name := name_of(scan, scan.ast.lhs(id))
+	value := scan.ast.rhs(id)
+	if name.starts_with("_") or not is_void_call(typed, value) { return }
+
+	findings.append(
+		lint_finding(
+			"MSL134",
+			call_pos(scan, value),
+			f"`{name}` would hold Void: the call returns nothing, and sort() and reverse() change their receiver in place; call it as a statement, or use sorted() or reversed() for a new list",
+		)
+	)
+}
+
+// `bytes.to_string()` renders `Bytes(104, 105)`, not the text; `decode_utf8()` reads the
+// text.
+fn bytes_to_string(typed Typed, id UInt32, var findings List[LintFinding]) Void {
+	left := member_call(typed.scan, id, "to_string", 0)
+	if left == 0 or type_of(typed, left) != "Bytes" { return }
+
+	findings.append(
+		lint_finding(
+			"MSL135",
+			call_pos(typed.scan, id),
+			"`to_string()` on Bytes gives `Bytes(104, 105)`, not the text; `decode_utf8()` returns the text as a `String?`, so write `ok_or(x.decode_utf8(), Error(\"not UTF-8\", kind: \"EBADMSG\"))?`",
+		)
+	)
+}
+
+// Every rule at node `id` and below.
+fn visit(typed Typed, id UInt32, var findings List[LintFinding]) Void {
+	ast := typed.scan.ast
+	tag := ast.tag(id)
+	if tag == NK_BINARY and ast.lhs(id) == BOP_EQ {
+		emptiness(typed, id, false, findings)
+	}
+	if tag == NK_IF or tag == NK_WHILE {
+		emptiness(typed, ast.lhs(id), true, findings)
+	}
+	if tag == NK_RETURN and ast.lhs(id) != 0 {
+		emptiness(typed, ast.lhs(id), true, findings)
+	}
+
+	if tag == NK_EXPR_STMT {
+		statement_get(typed, ast.lhs(id), findings)
+		printed_result(typed, ast.lhs(id), findings)
+	}
+
+	if tag == NK_LET { bound_void(typed, id, findings) }
+	slice_fallback(typed, id, findings)
+	printed_void(typed, id, findings)
+	bytes_to_string(typed, id, findings)
+	for child in children(ast, id) {
+		if child != 0 { visit(typed, child, findings) }
+	}
+}
+
+// The findings of `source` that need the checker's types: `index` is that module's
+// `type_indexes` entry.
+export fn lint_typed(source String, index TypeIndex) List[LintFinding] {
+	var findings = List[LintFinding]()
+	loaded := scan_of(source)
+	if loaded == null { return findings }
+
+	var typed = Typed(loaded, index.clone())
+
+	for decl in typed.scan.ast.decls.clone() {
+		typed.scan.enclosing = if typed.scan.ast.tag(decl) == NK_FN_DECL {
+			name_of(typed.scan, typed.scan.ast.lhs(decl))
+		} else {
+			""
+		}
+		visit(typed, decl, findings)
+	}
+
+	return findings
+}
