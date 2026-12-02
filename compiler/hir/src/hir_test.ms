@@ -73,6 +73,27 @@ test "a constant takes only constants and a cycle is reported" {
 	expect_equal(fine.diags.length(), 0)?
 }
 
+test "a function returning a value ends every path with a return" {
+	bad := check_ast(parse(0, "fn missing() Int { ... }\n"))
+	expect_equal(bad.diags.length(), 1)?
+	expect_true(
+		bad.diags[0].message.contains(
+			"reachable fallthrough in function returning Int"
+		)
+	)?
+
+	partial := check_ast(parse(0, "fn pick(a Int) Int {\n\tif a > 0 { return 1 }\n}\n"))
+	expect_equal(partial.diags.length(), 1)?
+
+	fine := check_ast(
+		parse(
+			0,
+			"fn pick(a Int) Int {\n\tif a > 0 { return 1 } else { return 2 }\n}\nfn spin() Int {\n\twhile true { print(1) }\n}\nfn arms(a Int) Int {\n\tmatch a { \n\t\t1 => return 1\n\t\t_ => return 2\n\t}\n}\n",
+		)
+	)
+	expect_equal(fine.diags.length(), 0)?
+}
+
 test "TypePool interns compound types deterministically" {
 	var pool = type_pool_new()
 	l1 := pool.list(TY_INT)
