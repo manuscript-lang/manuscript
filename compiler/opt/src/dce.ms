@@ -373,6 +373,17 @@ export fn dead_code_sweep(var f MirFunc) Void {
 	for b in 0..f.blocks.length() {
 		if not reach[b] {
 			f.blocks[b].insts = List[UInt32]()
+
+			old_term := f.blocks[b].term
+			if old_term != MIR_NONE {
+				f.terminate(
+					b.to_uint32() or 0,
+					MOP_RET,
+					MIR_NONE,
+					MIR_NONE,
+					f.spans[old_term.to_int()].clone(),
+				)
+			}
 			continue
 		}
 

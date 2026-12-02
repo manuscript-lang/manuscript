@@ -588,6 +588,8 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 
 			if i + 1 == count and hir.tag(st) == HK_EXPR_STMT {
 				last = self.lower_expr(hir, hir.lhs(st))
+			} else if i + 1 == count and ty != TY_VOID {
+				last = self.lower_expr(hir, st)
 			} else {
 				self.lower_stmt(hir, st)
 			}

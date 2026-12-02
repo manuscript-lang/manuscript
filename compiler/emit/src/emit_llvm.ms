@@ -1925,14 +1925,16 @@ fn span_line(module MirModule, file_id, offset UInt32) Int {
 }
 
 fn display_fn_name(name String) String {
-	if name.starts_with("m") {
-		sep := name.index_of("__")
+	var clean = name.clone()
+
+	if clean.starts_with("m") {
+		sep := clean.index_of("__")
 		if sep != null {
-			return name.slice(sep + 2, name.length())
+			clean = clean.slice(sep + 2, clean.length())
 		}
 	}
 
-	return name.clone()
+	return clean.replace("__", ".")
 }
 
 fn base_filename(path String) String {
@@ -2135,6 +2137,11 @@ fn emit_func_with_dbg(
 					}
 				}
 			}
+		}
+
+		if blk.term == MIR_NONE {
+			lines.append("  unreachable")
+			continue
 		}
 
 		t := blk.term.to_int()
