@@ -196,7 +196,10 @@ export fn std_index_build() StdIndex {
 					)
 					if member_at < 0 { continue }
 
-					for receiver in operation_receivers(iface) {
+					// A type variable bounded by the interface is received by its name.
+					var receivers = operation_receivers(iface)
+					receivers.append(iface.clone())
+					for receiver in receivers {
 						index.methods[f"{receiver}.{member_name}"] = MethodSite(
 							path: path.clone(),
 							name_start: member_at,
