@@ -1,8 +1,14 @@
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.env.read
+
 // Go to definition, references, document highlights and prepare-rename over the name
 // occurrences of one document (`@tooling/occurrences.ms`).
 import (
+	dirname, join, normalize from "@std/os/path.ms",
+
 	json_quote from "./rpc.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
+	Open, text_of_file, uri_of_file, version_of, workspace_files from "./workspace.ms",
 	lex from "@syntax/lexer.ms",
 	parse from "@syntax/parser.ms",
 	TK_IDENT from "@syntax/token.ms",
@@ -13,6 +19,7 @@ import (
 	OCC_TOP,
 	Occurrence,
 	find_name,
+	import_names,
 	occurrences from "@tooling/occurrences.ms",
 )
 
@@ -162,6 +169,8 @@ fn is_identifier(name String) Bool {
 // The `textDocument/rename` result for the name at `position`, or an error with the
 // reason it is refused.
 export fn rename(
+	docs List[Open],
+	roots List[String],
 	uri String,
 	version Int,
 	path,
@@ -196,6 +205,9 @@ export fn rename(
 		)
 	}
 
+	target := target_of(docs, path, source, hit)
+	if target != null { return rename_everywhere(docs, roots, target, new_name) }
+
 	var items = o.of(hit.def_start, true)
 	items.sort((a, b) => b.start - a.start)
 
@@ -210,4 +222,270 @@ export fn rename(
 			uri
 		) + f",\"version\":{version}" + "},\"edits\":[" + edits.join(",") + "]}]}"
 	)
+}
+
+// ---- names that cross files ----
+
+// The declaration a name is tied to, in the module that declares it.
+type Target {
+	path String
+	start Int
+	name String
+}
+
+// The module a relative import spec names, from the file at `from`.
+fn spec_path(from, spec String) String? {
+	if not spec.starts_with(
+		"."
+	) { return null }
+	return normalize(join([dirname(from), spec.clone()]))
+}
+
+// Whether the declaration written at `start` is exported.
+fn is_exported(source String, start Int) Bool {
+	var from = start
+	while from > 0 and source.slice(
+		from - 1,
+		from,
+	) != "\n" { from -= 1 }
+	return source.slice(from, start).starts_with("export ")
+}
+
+// The declaration in another file the name `hit` stands for: an exported declaration
+// of this file, or what an import names.
+fn target_of(docs List[Open], path, source String, hit Occurrence) Target? {
+	if hit.kind == OCC_TOP and is_exported(source, hit.def_start) {
+		return Target(path: path.clone(), start: hit.def_start, name: hit.name.clone())
+	}
+	if hit.kind != OCC_IMPORT { return null }
+
+	ast := parse(0, source)
+
+	for item in import_names(ast, source) {
+		if item.local_start != hit.def_start { continue }
+
+		module := spec_path(path, item.spec)
+		if module == null { return null }
+
+		text := text_of_file(docs, module)
+		if text == null { return null }
+
+		declared := parse(0, text)
+
+		for decl in declared.decls {
+			if declared.lhs(decl) == 0 { continue }
+			if declared.strings.get(
+				declared.lhs(decl)
+			) != item.orig { continue }
+
+			at := find_name(text, declared.span(decl).start.to_int(), item.orig)
+			if at >= 0 {
+				return Target(path: module.clone(), start: at, name: item.orig.clone())
+			}
+		}
+	}
+
+	return null
+}
+
+// One occurrence of the target, in one file.
+type Site {
+	path String
+	line, character, end, start Int
+}
+
+fn place(path, text String, item Occurrence) Site {
+	starts := line_starts(text)
+	a := position_at(text, starts, item.start)
+	b := position_at(text, starts, item.end)
+	return Site(
+		path: path.clone(),
+		line: a.line,
+		character: a.character,
+		end: b.character,
+		start: item.start,
+	)
+}
+
+// Every occurrence of `target` in the workspace.
+fn sites_of(
+	docs List[Open],
+	roots List[String],
+	target Target,
+	with_declaration Bool,
+) List[Site] {
+	var out = List[Site]()
+	var paths = workspace_files(docs, roots)
+	if not paths.contains(target.path) {
+		paths.append(target.path.clone())
+	}
+
+	for file in paths {
+		text := text_of_file(docs, file)
+		if text == null or not text.contains(target.name) { continue }
+
+		ast := parse(0, text)
+		found := occurrences(ast, text)
+
+		if file == target.path {
+			for item in found {
+				if item.def_start != target.start { continue }
+				if not with_declaration and item.start == item.def_start { continue }
+
+				out.append(place(file, text, item))
+			}
+
+			continue
+		}
+
+		for imported in import_names(ast, text) {
+			if imported.orig != target.name { continue }
+			if spec_path(file, imported.spec) != target.path { continue }
+
+			for item in found {
+				if item.def_start != imported.local_start { continue }
+				if not with_declaration and item.start == item.def_start { continue }
+
+				out.append(place(file, text, item))
+			}
+		}
+	}
+
+	return out
+}
+
+fn site_json(docs List[Open], item Site) String {
+	return (
+		"{\"uri\":"
+		+ json_quote(uri_of_file(docs, item.path))
+		+ ",\"range\":{\"start\":{\"line\":"
+		+ f"{item.line},\"character\":{item.character}"
+		+ "},\"end\":{\"line\":"
+		+ f"{item.line},\"character\":{item.end}"
+		+ "}}}"
+	)
+}
+
+// The references of the name at `position` across the workspace, or `null` when it does
+// not cross files.
+export fn cross_references(
+	docs List[Open],
+	roots List[String],
+	path,
+	source String,
+	position Position,
+	with_declaration Bool,
+) String? {
+	o := index_of(source)
+	hit := o.at(position)
+	if hit == null { return null }
+
+	target := target_of(docs, path, source, hit)
+	if target == null { return null }
+
+	var sites = sites_of(docs, roots, target, with_declaration)
+	sites.sort(
+		(a, b) => if a.line != b.line {
+			a.line - b.line
+		} else if a.character != b.character {
+			a.character - b.character
+		} else if a.path != b.path {
+			if a.path < b.path { -1 } else { 1 } } else {
+			0
+		}
+	)
+	return "[" + sites.map(s => site_json(docs, s)).join(",") + "]"
+}
+
+// The declaration an imported name stands for, in its own module, or `null`.
+export fn cross_definition(
+	docs List[Open],
+	path,
+	source String,
+	position Position,
+) String? {
+	o := index_of(source)
+	hit := o.at(position)
+	if hit == null or hit.kind != OCC_IMPORT { return null }
+
+	target := target_of(docs, path, source, hit)
+	if target == null { return null }
+
+	text := text_of_file(docs, target.path)
+	if text == null { return null }
+
+	site := place(
+		target.path,
+		text,
+		Occurrence(
+			start: target.start,
+			end: target.start + target.name.length(),
+			name: target.name.clone(),
+			def_start: target.start,
+			def_end: target.start + target.name.length(),
+			kind: OCC_TOP,
+		),
+	)
+	return "[" + site_json(docs, site) + "]"
+}
+
+// The edits that rename `target` in every workspace file, one entry per file in path
+// order, later text first within a file.
+fn rename_everywhere(
+	docs List[Open],
+	roots List[String],
+	target Target,
+	new_name String,
+) String! {
+	var sites = sites_of(docs, roots, target, true)
+	sites.sort(
+		(a, b) => if a.path != b.path {
+			if a.path < b.path { -1 } else { 1 } } else if a.line != b.line {
+			b.line - a.line
+		} else {
+			b.character - a.character
+		}
+	)
+
+	var entries = List[String]()
+	var at = 0
+
+	while at < sites.length() {
+		file := sites[at].path.clone()
+		text := text_of_file(docs, file) or ""
+		if find_name(text, 0, new_name) >= 0 {
+			return error(
+				Error(
+					f"{new_name} already occurs in {file}; rename could capture another binding"
+				)
+			)
+		}
+
+		var edits = List[String]()
+
+		while at < sites.length() and sites[at].path == file {
+			item := sites[at]
+			edits.append(
+				"{\"range\":{\"start\":{\"line\":"
+				+ f"{item.line},\"character\":{item.character}"
+				+ "},\"end\":{\"line\":"
+				+ f"{item.line},\"character\":{item.end}"
+				+ "}},\"newText\":"
+				+ json_quote(new_name)
+				+ "}"
+			)
+			at += 1
+		}
+
+		version := version_of(docs, file)
+		entries.append(
+			"{\"textDocument\":{\"uri\":" + json_quote(
+				uri_of_file(docs, file)
+			) + ",\"version\":" + (
+				if version < 0 { "null" } else { f"{version}" }
+			) + "},\"edits\":[" + edits.join(",") + "]}"
+		)
+	}
+
+	return ok("{\"documentChanges\":[" + entries.join(",") + "]}")
 }

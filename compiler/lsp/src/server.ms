@@ -12,7 +12,13 @@ import (
 	Fold, folding_ranges from "./folding.ms",
 	inlay_hints, type_definition from "./hints.ms",
 	hover from "./hover.ms",
-	definition, highlights, prepare_rename, references, rename from "./navigation.ms",
+	cross_definition,
+	cross_references,
+	definition,
+	highlights,
+	prepare_rename,
+	references,
+	rename from "./navigation.ms",
 	json_quote from "./rpc.ms",
 	semantic_tokens from "./semantic.ms",
 	signature_help from "./signature.ms",
@@ -92,16 +98,21 @@ fn var Server.take_roots(params JsonValue) Void {
 	}
 }
 
-// The `workspace/symbol` result.
-fn Server.symbols(query String) String {
-	open := self.docs.entries().map(
+// The open documents, as the workspace code sees them.
+fn Server.open_docs() List[Open] {
+	return self.docs.entries().map(
 		e => Open(
 			path: e.value.path.clone(),
 			uri: e.value.uri.clone(),
 			text: e.value.text.clone(),
+			version: e.value.version,
 		)
 	)
-	return workspace_symbols(open, self.roots.clone(), query)
+}
+
+// The `workspace/symbol` result.
+fn Server.symbols(query String) String {
+	return workspace_symbols(self.open_docs(), self.roots.clone(), query)
 }
 
 // The `.msversion` text the server reports as its version.
@@ -573,7 +584,11 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		if position == null {
 			return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters")
 		}
+
 		if kind == "definition" {
+			crossing := cross_definition(self.open_docs(), doc.path, doc.text, position)
+			if crossing != null { return reply_result(id, crossing) }
+
 			return reply_result(id, definition(doc.uri, doc.text, position))
 		}
 
@@ -597,7 +612,16 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 
 		if kind == "rename" {
 			new_name := text_of(member(params, "newName")) or ""
-			done := rename(doc.uri, doc.version, doc.path, doc.text, position, new_name)
+			done := rename(
+				self.open_docs(),
+				self.roots.clone(),
+				doc.uri,
+				doc.version,
+				doc.path,
+				doc.text,
+				position,
+				new_name,
+			)
 			if done.is_error() {
 				return reply_error(id, ERROR_INVALID_PARAMS, done.err().message)
 			}
@@ -611,6 +635,16 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 
 		context := member(params, "context")
 		include := context != null and bool_of(member(context, "includeDeclaration"))
+		crossing := cross_references(
+			self.open_docs(),
+			self.roots.clone(),
+			doc.path,
+			doc.text,
+			position,
+			include,
+		)
+		if crossing != null { return reply_result(id, crossing) }
+
 		return reply_result(id, references(doc.uri, doc.text, position, include))
 	}
 
