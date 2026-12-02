@@ -11,9 +11,10 @@ import (
 
 	Manifest, find_enclosing_manifest, load_manifest from "./manifest.ms",
 	find_stdlib_root, resolve_stdlib_import from "./stdlib.ms",
-	Ast, ast_new from "@syntax/ast.ms",
+	Ast, NK_IMPORT_DECL, ast_new from "@syntax/ast.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
+	Diagnostic, Span from "@syntax/span.ms",
 )
 
 type ParsedFile {
@@ -312,4 +313,82 @@ fn load_project_opts(target_path String, include_tests Bool) ProjectGraph! {
 			stdlib_root: stdlib_root,
 		)
 	)
+}
+
+fn unresolved_import_message(spec String) String {
+	if spec.starts_with("@std/") {
+		return f"unknown standard module {spec}"
+	}
+
+	if spec.starts_with("@") {
+		slash := spec.find_char(c => c == "/")
+		if slash == null { return f"unknown import alias {spec}" }
+
+		alias := spec.slice(0, slash)
+		return f"unknown import alias {alias}"
+	}
+
+	return f"cannot find module {spec}"
+}
+
+export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
+	var out = List[Diagnostic]()
+
+	for m in graph.modules {
+		if m.source.is_empty() and m.ast.diags.is_empty() {
+			read_msg := f"cannot read {m.path}"
+			utf8_msg := f"invalid UTF-8 in {m.path}"
+
+			for raw in graph.diags {
+				if raw == utf8_msg {
+					out.append(Diagnostic("parse", Span(m.id, 0, 0), raw.clone()))
+				} else if raw == read_msg {
+					out.append(Diagnostic("resolution", Span(m.id, 0, 0), raw.clone()))
+				}
+			}
+		}
+
+		out.append_all(m.ast.diags.clone())
+
+		var reported_specs = Map[String, Bool]()
+
+		for decl in m.ast.decls {
+			if m.ast.tag(
+				decl
+			) != NK_IMPORT_DECL { continue }
+
+			ex := m.ast.lhs(decl).to_int()
+			if ex >= m.ast.extra.length() { continue }
+
+			groups := m.ast.extra[ex].to_int()
+			var cursor = ex + 1
+
+			for _g in 0..groups {
+				if cursor + 1 >= m.ast.extra.length() { break }
+
+				path_id := m.ast.extra[cursor]
+				name_count := m.ast.extra[cursor + 1].to_int()
+				cursor += 2 + name_count * 2
+				if path_id == 0 { continue }
+
+				spec := m.ast.strings.get(path_id).clone()
+				if m.spec_to_dep.get(
+					spec
+				) != null { continue }
+				if reported_specs.contains(spec) { continue }
+
+				reported_specs[spec.clone()] = true
+				out.append(
+					Diagnostic(
+						"resolution",
+						m.ast.span(decl).clone(),
+						unresolved_import_message(spec),
+						has_end: true,
+					)
+				)
+			}
+		}
+	}
+
+	return out
 }

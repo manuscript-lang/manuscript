@@ -18,6 +18,9 @@ export type Diagnostic {
 	message String
 	code String = ""
 	notes List[DiagNote] = []
+	has_end, has_fix Bool = false
+	fix_span Span = Span(0, 0, 0)
+	fix_replacement String = ""
 }
 
 export type StringTable {

@@ -13,6 +13,8 @@ import (
 	coerce_expr from "./check_types.ms",
 	FnSummary,
 	HIR_NONE,
+	HK_BLOCK,
+	HK_LOCAL_DEF,
 	HirEnum,
 	HirFunc,
 	HirModule,
@@ -25,10 +27,62 @@ import (
 	Ast,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
+	NK_EXTERN_TYPE,
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
 	NK_TYPE_DECL from "@syntax/ast.ms",
+	Diagnostic from "@syntax/span.ms",
 )
+
+export fn bind_non_int_const(
+	var cx Checker,
+	ast Ast,
+	decl UInt32,
+	bind_name String,
+) UInt32 {
+	if cx.locals.get(bind_name) != null { return HIR_NONE }
+
+	ex := ast.rhs(decl).to_int()
+	ty_node := ast.extra[ex + 1]
+	init_node := ast.extra[ex + 2]
+	var init_h = check_expr(cx, ast, init_node)
+	declared_ty := if ty_node != AST_NONE {
+		resolve_type_node(cx, ast, ty_node)
+	} else {
+		TY_ERROR
+	}
+	var lty = cx.hir.ty(init_h)
+
+	if declared_ty != TY_ERROR {
+		init_h = coerce_expr(cx, init_h, declared_ty, ast.span(decl).clone())
+		lty = declared_ty
+	}
+
+	lid := cx.declare_local(bind_name, lty, false)
+	return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, lid, init_h, ast.span(decl).clone())
+}
+
+export fn prepend_const_defs(
+	var cx Checker,
+	const_defs List[UInt32],
+	body_hir UInt32,
+) UInt32 {
+	if const_defs.is_empty() or body_hir == HIR_NONE { return body_hir }
+
+	var stmts = const_defs.clone()
+
+	if cx.hir.tag(body_hir) == HK_BLOCK {
+		bex := cx.hir.lhs(body_hir).to_int()
+		bcnt := cx.hir.rhs(body_hir).to_int()
+		for k in 0..bcnt {
+			stmts.append(cx.hir.extra[bex + k])
+		}
+	} else {
+		stmts.append(body_hir)
+	}
+
+	return cx.emit_block_expr(cx.hir.ty(body_hir), stmts, cx.hir.span(body_hir).clone())
+}
 
 export fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
 	ex := ast.rhs(decl).to_int()
@@ -86,18 +140,30 @@ export fn check_ast_impl(ast Ast) HirModule {
 	)
 	cx.hir.diags.append_all(ast.diags.clone())
 
-	// Pass 0: register constants, nominal structs, and enums.
+	// Pass 0: register constants, nominal structs, extern types, and enums.
+	var non_int_const_decls = List[UInt32]()
+
 	for decl in ast.decls {
 		tag := ast.tag(decl)
 
 		if tag == NK_CONST_DECL {
 			cname := ast.strings.get(ast.lhs(decl)).clone()
-			val := eval_const_int(ast, ast.extra[ast.rhs(decl).to_int() + 2])
-			if val != null { cx.consts[cname] = val }
+			ex := ast.rhs(decl).to_int()
+			val := eval_const_int(ast, ast.extra[ex + 2])
+
+			if val != null {
+				cx.consts[cname.clone()] = val
+
+				cty := resolve_type_node(cx, ast, ast.extra[ex + 1])
+				cx.const_types[cname] = if cty != TY_ERROR { cty } else { TY_INT }
+			} else {
+				non_int_const_decls.append(decl)
+			}
+
 			continue
 		}
 
-		if tag == NK_TYPE_DECL or tag == NK_INTERFACE_DECL {
+		if tag == NK_TYPE_DECL or tag == NK_INTERFACE_DECL or tag == NK_EXTERN_TYPE {
 			sname := ast.strings.get(ast.lhs(decl)).clone()
 			sid := cx.hir.structs.length().to_uint32() or 0
 			cx.struct_index[sname.clone()] = sid
@@ -311,7 +377,13 @@ export fn check_ast_impl(ast Ast) HirModule {
 				cx.resolve_type(pt_name)
 			}
 			if pt == TY_ERROR and not is_generic {
-				cx.report(ast.span(decl).clone(), f"unknown type `{pt_name}`")
+				cx.hir.diags.append(
+					Diagnostic(
+						"resolution",
+						ast.span(decl).clone(),
+						f"unknown type `{pt_name}`",
+					)
+				)
 			}
 			pnames.append(pn)
 			ptypes.append(pt)
@@ -334,7 +406,13 @@ export fn check_ast_impl(ast Ast) HirModule {
 			cx.resolve_type(ret_name)
 		}
 		if ret_ty == TY_ERROR and not is_generic {
-			cx.report(ast.span(decl).clone(), f"unknown return type `{ret_name}`")
+			cx.hir.diags.append(
+				Diagnostic(
+					"resolution",
+					ast.span(decl).clone(),
+					f"unknown return type `{ret_name}`",
+				)
+			)
 		}
 		cx.body_nodes.append(body_node)
 		cx.body_mod_ids.append(0)
@@ -415,8 +493,18 @@ export fn check_ast_impl(ast Ast) HirModule {
 		}
 
 		if not cx.hir.funcs[i].is_extern {
+			var const_defs = List[UInt32]()
+
+			for cdecl in non_int_const_decls {
+				cname := ast.strings.get(ast.lhs(cdecl)).clone()
+				def_h := bind_non_int_const(cx, ast, cdecl, cname)
+				if def_h != HIR_NONE {
+					const_defs.append(def_h)
+				}
+			}
+
 			body_hir := check_block(cx, ast, cx.body_nodes[i])
-			cx.hir.funcs[i].body = body_hir
+			cx.hir.funcs[i].body = prepend_const_defs(cx, const_defs, body_hir)
 		}
 
 		cx.type_subst = Map[String, UInt32]()

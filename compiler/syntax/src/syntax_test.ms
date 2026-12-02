@@ -6,6 +6,13 @@ import (
 	NK_IMPORT_DECL,
 	NK_INTERFACE_DECL,
 	NK_TYPE_DECL from "./ast.ms",
+	LineCol,
+	build_line_table,
+	classify_diag,
+	classify_subcode,
+	explain_diag_code,
+	normalize_diag_phase,
+	render_snippet from "./diag.ms",
 	parse from "./parser.ms",
 	DiagNote, Diagnostic, Span from "./span.ms",
 )
@@ -135,4 +142,145 @@ test "Diagnostic defaults code and notes and accepts explicit values" {
 	expect_equal(cloned.length(), 2)?
 	expect_equal(cloned[1].code, "MS3001")?
 	expect_equal(cloned[1].notes.length(), 1)?
+}
+
+test "classify_diag covers all 22 families, stripping, and ownership normalization" {
+	expect_equal(normalize_diag_phase("ownership"), "type")?
+	expect_equal(normalize_diag_phase("parse"), "parse")?
+	expect_equal(classify_diag("unknown", "anything"), "MS0000")?
+	expect_equal(classify_diag("parse", "expected `{`"), "MS1000")?
+	expect_equal(
+		classify_diag(
+			"parse",
+			"string-literal match patterns are not supported",
+		),
+		"MS1000",
+	)?
+	expect_equal(classify_diag("parse", "invalid escape in string"), "MS1001")?
+	expect_equal(classify_diag("parse", "unterminated string literal"), "MS1001")?
+	expect_equal(classify_diag("parse", "invalid UTF-8 byte"), "MS1001")?
+	expect_equal(classify_diag("parse", "bad unicode scalar"), "MS1001")?
+	expect_equal(classify_diag("parse", "bad indent in block"), "MS1002")?
+	expect_equal(classify_diag("parse", "empty suite"), "MS1002")?
+	expect_equal(classify_diag("parse", "mix of spaces and tabs"), "MS1002")?
+	expect_equal(classify_diag("resolution", "unknown binding x"), "MS2001")?
+	expect_equal(
+		classify_diag("resolution", "unknown standard module @std/foo"),
+		"MS2002",
+	)?
+	expect_equal(classify_diag("resolution", "unknown import alias @foo"), "MS2002")?
+	expect_equal(classify_diag("resolution", "bad path"), "MS2002")?
+	expect_equal(classify_diag("resolution", "redundant prelude import Int"), "MS2003")?
+	expect_equal(classify_diag("type", "x is never read"), "MS3000")?
+	expect_equal(classify_diag("type", "expected Int, found String"), "MS3001")?
+	expect_equal(
+		classify_diag("type", "must have the same independently known type"),
+		"MS3001",
+	)?
+	expect_equal(classify_diag("type", "duplicate argument x"), "MS3002")?
+	expect_equal(classify_diag("type", "missing argument x"), "MS3003")?
+	expect_equal(classify_diag("type", "unknown argument x"), "MS3004")?
+	expect_equal(classify_diag("type", "overlapping implementation of Foo"), "MS3010")?
+	expect_equal(
+		classify_diag("type", "receiver must be nominal source data"),
+		"MS3012",
+	)?
+	expect_equal(classify_diag("type", "key must implement Hashable"), "MS3021")?
+	expect_equal(classify_diag("ownership", "captured value moved"), "MS3030")?
+	expect_equal(classify_diag("type", "recursive type cycle"), "MS3040")?
+	expect_equal(classify_diag("type", "match is not exhaustive"), "MS3050")?
+	expect_equal(
+		classify_diag("ownership", "cannot mutate immutable binding"),
+		"MS3060",
+	)?
+	expect_equal(
+		classify_diag("type", "Int literal is outside signed 64-bit range"),
+		"MS3070",
+	)?
+	expect_equal(classify_diag("type", "cannot infer type parameter T"), "MS3080")?
+	expect_equal(classify_diag("type", "generic arity mismatch"), "MS3080")?
+	expect_equal(classify_diag("lowering", "unsupported lowering op"), "MS4000")?
+
+	// Strip "; " repair hint and " (in ...)" use-site suffix before matching rules.
+	expect_equal(classify_diag("type", "x is moved; use a literal"), "MS3000")?
+	expect_equal(classify_diag("type", "bad call (in literal context)"), "MS3000")?
+}
+
+test "classify_subcode and explain_diag_code match C tables" {
+	expect_equal(
+		classify_subcode("MS2001", "unknown binding x; declare it") or "",
+		"MS2001.1",
+	)?
+	expect_equal(classify_subcode("MS2001", "unknown type Foo") or "", "MS2001.2")?
+	expect_equal(
+		classify_subcode("MS2002", "unknown standard module @std/nope") or "",
+		"MS2002.1",
+	)?
+	expect_equal(
+		classify_subcode("MS3000", "x is moved here but used again") or "",
+		"MS3000.2",
+	)?
+	expect_equal(
+		classify_subcode("MS3001", "expected Int, found Bool") or "",
+		"MS3001.1",
+	)?
+	expect_equal(
+		classify_subcode(
+			"MS3060",
+			"x is an immutable binding; declare with var",
+		) or "",
+		"MS3060.2",
+	)?
+	expect_true(classify_subcode("MS1000", "expected `{`") == null)?
+
+	info_family := explain_diag_code("ms3050")
+	expect_true(info_family != null)?
+
+	if info_family != null {
+		expect_equal(info_family.code, "MS3050")?
+		expect_equal(info_family.family, "Exhaustiveness")?
+	}
+
+	info_sub := explain_diag_code("ms2001.1")
+	expect_true(info_sub != null)?
+
+	if info_sub != null {
+		expect_equal(info_sub.code, "MS2001.1")?
+		expect_equal(info_sub.family, "Unknown name")?
+	}
+
+	expect_true(explain_diag_code("MS9999") == null)?
+}
+
+test "LineTable computes leading-tab columns and renders caret snippets" {
+	src := "fn main() Int {\r\n\t\tx := a\tb\r\n}\n"
+	tbl := build_line_table(src)
+	expect_equal(tbl.line_text(1), "fn main() Int {")?
+	expect_equal(tbl.line_text(2), "\t\tx := a\tb")?
+	expect_equal(tbl.line_text(3), "}")?
+
+	// Line 2 starts at byte 17 ("\t\tx := a\tb"): two leading tabs = 8 cols -> 'x' is
+	// at col 9.
+	lc_x := tbl.line_col(19)
+	expect_equal(lc_x.line, 2)?
+	expect_equal(lc_x.column, 9)?
+
+	// Non-leading tab after 'a' (byte 25) counts as 1 col -> 'b' (byte 26) is at col
+	// 16.
+	lc_b := tbl.line_col(26)
+	expect_equal(lc_b.line, 2)?
+	expect_equal(lc_b.column, 16)?
+
+	snip1 := render_snippet(tbl, LineCol(2, 9), LineCol(2, 9), false)
+	expect_equal(snip1, "\n   |\n 2 |         x := a    b\n   |         ^")?
+
+	snip4 := render_snippet(tbl, LineCol(2, 9), LineCol(2, 13), true)
+	expect_equal(snip4, "\n   |\n 2 |         x := a    b\n   |         ^^^^")?
+}
+
+test "parse_radix handles max UInt64 hex literal without overflow" {
+	src := "export fn main() Int {\n\tx := 0xFFFF_FFFF_FFFF_FFFF\n\treturn x\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+	expect_equal(ast.decls.length(), 1)?
 }
