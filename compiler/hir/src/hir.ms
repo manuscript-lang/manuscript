@@ -186,6 +186,8 @@ export type HirFunc {
 	// How each parameter takes its argument: 0 borrow, 1 `move`, 2 `hold`; empty means
 	// all borrow.
 	param_modes List[UInt32] = []
+	// The result type is written with `&`.
+	ret_borrow Bool = false
 	param_defaults List[UInt32] = []
 }
 

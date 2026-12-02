@@ -322,16 +322,37 @@ fn OwnChecker.path_root(id UInt32) Int {
 	return -1
 }
 
+// Whether the field `id` reads is declared with a `&` type.
+fn OwnChecker.looks_at(id UInt32) Bool {
+	target := self.hir.lhs(id)
+	ty := self.hir.ty(target)
+	if not is_struct_ty(ty) { return false }
+
+	looks := self.hir.structs[struct_idx(ty)].field_borrows
+	field := self.hir.rhs(id).to_int()
+	return field < looks.length() and looks[field]
+}
+
 // A field of a value someone else owns, handed to a new owner, would be copied
 // without a written `.clone()`.
 fn var OwnChecker.field_handed_on(id UInt32) Void {
 	if is_copy_type(self.hir.ty(id)) or self.cloned[id.to_int()] { return }
 
 	root := self.path_root(id)
-	if root < 0 or not self.views[self.root[root]] { return }
+	if root < 0 { return }
 
 	path := self.path_text(id)
 	if path.is_empty() { return }
+
+	if self.looks_at(id) {
+		self.err(
+			id,
+			f"`{path}` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; write `{path}.clone()` to copy it",
+		)
+		return
+	}
+
+	if not self.views[self.root[root]] { return }
 
 	self.err(
 		id,
@@ -674,7 +695,11 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 	}
 
 	if tag == HK_RETURN {
-		self.check_expr(self.hir.lhs(id), true)
+		// A `&` result looks at what it returns, but `x or d` takes its operand; any
+		// other result is a new owner.
+		value := self.hir.lhs(id)
+		views := self.func.ret_borrow and self.hir.tag(value) != HK_NULLABLE_OR
+		self.check_expr(value, not views)
 		self.unreachable = true
 		return
 	}
@@ -746,7 +771,7 @@ fn check_func_ownership(
 		views[i] = (
 			not func.param_modes.is_empty()
 			and not is_var
-			and mode == 0
+			and mode != 1
 			and not is_fn_ty(func.param_types[i])
 		)
 	}
