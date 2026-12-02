@@ -1,0 +1,581 @@
+// The document `ms map --view inspect` prints: a checked project's locals, the digest
+// of every source, entities, call sites and statements, as pretty JSON with a closing
+// newline (src/tooling/inspect_document.c). Ids are built from names and paths, so they
+// stay the same when unrelated code changes. A fact's id is `file#kind#name`, a call's
+// `file#call#offset`, a local's `file#local#owner.name@offset`.
+import (
+	Bytes from "@std/bytes.ms",
+	sha256 from "@std/crypto/crypto.ms",
+	hex_encode from "@std/data/encoding.ms",
+
+	json_escape_string from "./diag_fmt.ms",
+	children from "./lint_walk.ms",
+	declared_at, owner_of, relative, written_name from "./map_calls.ms",
+	MapFact, MapModel from "./map_facts.ms",
+	HK_CALL,
+	HK_ENUM_INIT,
+	HK_FOR_LIST,
+	HK_FOR_RANGE,
+	HK_LOCAL_DEF,
+	HK_PRINT,
+	HK_STRUCT_INIT,
+	HirFunc,
+	HirModule from "@hir/hir.ms",
+	type_show from "@hir/type_show.ms",
+	Ast, NK_BLOCK, NK_FN_DECL, NK_TEST_DECL, NK_VOID_STMT from "@syntax/ast.ms",
+	ProjectGraph from "@syntax/graph.ms",
+)
+
+// A source offset: its line and column, a tab counting four columns.
+type Place {
+	line, column Int
+}
+
+fn place_of(source String, offset Int) Place {
+	bytes := source.to_bytes()
+	var line = 1
+	var column = 1
+
+	for i in 0..offset {
+		if bytes[i] == 10 {
+			line += 1
+			column = 1
+		} else if bytes[i] == 9 {
+			column += 4
+		} else {
+			column += 1
+		}
+	}
+
+	return Place(line, column)
+}
+
+// The offset of the first line break at or after `start`, or the end of the text.
+fn line_end(source String, start Int) Int {
+	bytes := source.to_bytes()
+	var at = if start < bytes.length() { start } else { bytes.length() }
+	while at < bytes.length() and bytes[at] != 10 and bytes[at] != 13 {
+		at += 1
+	}
+	return if at > start { at } else { start }
+}
+
+// A JSON writer that lays the same document out compactly (for the digest) or in the
+// CLI's pretty form.
+type Json {
+	pretty Bool
+	text String = ""
+	depth Int = 0
+	first List[Bool] = [true]
+}
+
+fn var Json.newline() Void {
+	if not self.pretty { return }
+
+	self.text += "\n" + "  ".repeat(self.depth)
+}
+
+fn var Json.member() Void {
+	self.text += if self.first[self.depth] { "" } else { "," }
+	self.first[self.depth] = false
+	self.newline()
+}
+
+fn var Json.open(bracket String) Void {
+	self.text += bracket
+	self.depth += 1
+	if self.first.length() <= self.depth { self.first.append(true) }
+	self.first[self.depth] = true
+}
+
+fn var Json.close(bracket String) Void {
+	empty := self.first[self.depth]
+	self.depth -= 1
+	if not empty { self.newline() }
+	self.text += bracket
+}
+
+fn var Json.key(name String) Void {
+	self.member()
+	self.text += json_escape_string(name) + if self.pretty { ": " } else { ":" }
+}
+
+fn var Json.text_member(name, value String) Void {
+	self.key(name)
+	self.text += json_escape_string(value)
+}
+
+fn var Json.number_member(name String, value Int) Void {
+	self.key(name)
+	self.text += value.to_string()
+}
+
+fn var Json.strings_member(name String, values List[String]) Void {
+	self.key(name)
+	self.open("[")
+
+	for value in values {
+		self.member()
+		self.text += json_escape_string(value)
+	}
+
+	self.close("]")
+}
+
+// A `{file, start, end, line, column}` member, or its members inline.
+fn var Json.span_fields(file, source String, offset Int) Void {
+	at := place_of(source, offset)
+	self.text_member("file", file)
+	self.number_member("start", offset)
+	self.number_member("end", line_end(source, offset))
+	self.number_member("line", at.line)
+	self.number_member("column", at.column)
+}
+
+fn var Json.span_member(name, file, source String, offset Int) Void {
+	self.key(name)
+	self.open("{")
+	self.span_fields(file, source, offset)
+	self.close("}")
+}
+
+// One module of the project, as the document names it.
+type Source {
+	file, text String
+}
+
+type Local {
+	id, name, ty, file, source String
+	offset Int
+}
+
+type Site {
+	id, owner, target, kind, file, source String
+	offset Int
+}
+
+type Statement {
+	file, source String
+	offset Int
+}
+
+// What the document lists.
+type Inspection {
+	sources List[Source]
+	locals List[Local]
+	facts List[MapFact]
+	texts Map[String, String]
+	calls List[Site]
+	statements List[Statement]
+}
+
+// `fn(Int) Int` as the checker shows a function's type.
+fn fn_type(hir HirModule, f HirFunc) String {
+	params := f.param_types.map(t => type_show(hir, t)).join(", ")
+	return f"fn({params}) {type_show(hir, f.ret_type)}"
+}
+
+// The path a library module is named by: `@std/core.ms`.
+fn library_path(graph ProjectGraph, path String) String {
+	root := if graph.stdlib_root.ends_with("/") {
+		graph.stdlib_root.clone()
+	} else {
+		graph.stdlib_root + "/"
+	}
+	if not path.starts_with(root) { return path.clone() }
+
+	return "@std/" + path.slice(root.length(), path.length())
+}
+
+// The offset of the first whole word `name` at or after `from` in `bytes`, or -1.
+fn find_word(bytes Bytes, name String, from Int) Int {
+	want := name.to_bytes()
+	var at = from
+
+	while at + want.length() <= bytes.length() {
+		var same = true
+		for i in 0..want.length() {
+			if bytes[at + i] != want[i] { same = false }
+		}
+
+		before := at == 0 or not is_word(bytes[at - 1])
+		end := at + want.length()
+		after := end == bytes.length() or not is_word(bytes[end])
+		if same and before and after { return at }
+
+		at += 1
+	}
+
+	return -1
+}
+
+// The parameter names' offsets of the declaration at `from` in `source`: each name, in
+// order, inside the first parenthesized list.
+fn param_offsets(source String, from Int, names List[String]) List[Int] {
+	var found = List[Int]()
+	bytes := source.to_bytes()
+	var at = from
+	while at < bytes.length() and bytes[at] != 40 {
+		at += 1
+	}
+
+	for name in names {
+		next := find_word(bytes, name, at)
+		if next < 0 { return found }
+
+		found.append(next)
+		at = next + name.length()
+	}
+
+	return found
+}
+
+fn is_word(b UInt8) Bool {
+	return (
+		(b >= 97 and b <= 122)
+		or (b >= 65 and b <= 90)
+		or (b >= 48 and b <= 57)
+		or b == 95
+	)
+}
+
+// The function of `hir` whose declaration holds the offset `at` of file `file`, or -1.
+fn func_at(hir HirModule, file, at Int) Int {
+	for i in 0..hir.funcs.length() {
+		f := hir.funcs[i]
+		if (
+			f.span.file.to_int() == file
+			and f.span.start.to_int() <= at
+			and at < f.span.end.to_int()
+		) {
+			return i
+		}
+	}
+
+	return -1
+}
+
+fn collect_locals(
+	graph ProjectGraph,
+	hir HirModule,
+	paths List[String],
+	var out List[Local],
+) Void {
+	var defined = Map[String, Int]()
+
+	for n in 1..hir.tags.length() {
+		if (
+			hir.tags[n] != HK_LOCAL_DEF
+			and hir.tags[n] != HK_FOR_RANGE
+			and hir.tags[n] != HK_FOR_LIST
+		) {
+			continue
+		}
+
+		span := hir.spans[n]
+		owner := func_at(hir, span.file.to_int(), span.start.to_int())
+		if owner < 0 { continue }
+
+		defined[f"{owner}:{hir.a[n]}"] = span.start.to_int()
+	}
+
+	for i in 0..hir.funcs.length() {
+		f := hir.funcs[i]
+		file := f.span.file.to_int()
+		if file >= paths.length() or paths[file].is_empty() { continue }
+
+		source := graph.modules[file].source
+		owner := written_name(f.name)
+		starts := param_offsets(source, f.span.start.to_int(), f.param_names)
+
+		for l in 0..f.local_names.length() {
+			fallback := defined.get(f"{i}:{l}") or f.span.start.to_int()
+			at := if l < starts.length() { starts[l] } else { fallback }
+			out.append(
+				Local(
+					f"{paths[file]}#local#{owner}.{f.local_names[l]}@{at}",
+					f.local_names[l].clone(),
+					type_show(hir, f.local_types[l]),
+					paths[file].clone(),
+					source.clone(),
+					at,
+				)
+			)
+		}
+	}
+}
+
+// The call and construction sites of the project's code, one per source offset.
+fn collect_calls(
+	graph ProjectGraph,
+	hir HirModule,
+	model MapModel,
+	paths List[String],
+	var out List[Site],
+) Void {
+	var seen = Set[String]()
+
+	for n in 1..hir.tags.length() {
+		tag := hir.tags[n]
+		if (
+			tag != HK_CALL
+			and tag != HK_PRINT
+			and tag != HK_STRUCT_INIT
+			and tag != HK_ENUM_INIT
+		) {
+			continue
+		}
+
+		site := hir.spans[n]
+		file := site.file.to_int()
+		if file >= paths.length() or paths[file].is_empty() { continue }
+
+		offset := site.start.to_int()
+		owner := owner_of(model, paths[file], offset)
+		if owner < 0 { continue }
+
+		id := f"{paths[file]}#call#{offset}"
+		if seen.contains(id) { continue }
+
+		var target = ""
+		var kind = "function"
+
+		if tag == HK_PRINT {
+			target = "@std/core.ms#fn#print"
+		} else if tag == HK_CALL {
+			callee := hir.funcs[hir.a[n].to_int()]
+			cfile := callee.span.file.to_int()
+
+			if cfile < paths.length() and not paths[cfile].is_empty() {
+				at := declared_at(model, paths[cfile], callee.span.start.to_int())
+				target = if at >= 0 { model.facts[at].key.clone() } else { "indirect" }
+			} else {
+				target = f"{library_path(graph, graph.modules[cfile].path)}#fn#{written_name(callee.name)}"
+			}
+		} else {
+			target = type_show(hir, hir.tys[n])
+			kind = "construct"
+		}
+
+		seen.add(id.clone())
+		out.append(
+			Site(
+				id,
+				model.facts[owner].key.clone(),
+				target,
+				kind,
+				paths[file].clone(),
+				graph.modules[file].source.clone(),
+				offset,
+			)
+		)
+	}
+}
+
+// The statements under `id`, in walk order: each child of a block, then the statements
+// inside it.
+fn statements_in(ast Ast, id UInt32, var out List[UInt32]) Void {
+	is_block := ast.tag(id) == NK_BLOCK
+
+	for kid in children(ast, id) {
+		if kid == 0 { continue }
+
+		if is_block and ast.tag(kid) != NK_VOID_STMT { out.append(kid) }
+		statements_in(ast, kid, out)
+	}
+}
+
+fn collect_statements(
+	graph ProjectGraph,
+	paths List[String],
+	var out List[Statement],
+) Void {
+	for m in 0..graph.modules.length() {
+		if paths[m].is_empty() { continue }
+
+		ast := graph.modules[m].ast
+		var nodes = List[UInt32]()
+
+		for decl in ast.decls {
+			tag := ast.tag(decl)
+			if tag != NK_FN_DECL and tag != NK_TEST_DECL { continue }
+
+			statements_in(ast, decl, nodes)
+		}
+
+		for node in nodes {
+			out.append(
+				Statement(
+					paths[m].clone(),
+					graph.modules[m].source.clone(),
+					ast.span(node).start.to_int(),
+				)
+			)
+		}
+	}
+}
+
+fn entity_type(hir HirModule, model MapModel, f MapFact, paths List[String]) String {
+	if f.kind != "fn" { return "" }
+
+	for i in 0..hir.funcs.length() {
+		fn_ := hir.funcs[i]
+		file := fn_.span.file.to_int()
+		if (
+			file < paths.length()
+			and paths[file] == f.file
+			and fn_.span.start.to_int() == f.from
+		) {
+			return fn_type(hir, fn_)
+		}
+	}
+
+	return ""
+}
+
+fn write_document(
+	var json Json,
+	build_id String,
+	inspection Inspection,
+	hir HirModule,
+	model MapModel,
+	paths List[String],
+) Void {
+	json.open("{")
+	json.key("locals")
+	json.open("[")
+
+	for local in inspection.locals {
+		json.member()
+		json.open("{")
+		json.text_member("checker_id", local.id)
+		json.text_member("name", local.name)
+		json.text_member("type", local.ty)
+		json.span_member("span", local.file, local.source, local.offset)
+		json.close("}")
+	}
+
+	json.close("]")
+	json.number_member("format", 2)
+	json.text_member("build_id", build_id)
+	json.key("sources")
+	json.open("[")
+
+	for source in inspection.sources {
+		json.member()
+		json.open("{")
+		json.text_member("file", source.file)
+		json.text_member("sha256", hex_encode(sha256(source.text.to_bytes())))
+		json.close("}")
+	}
+
+	json.close("]")
+	json.key("entities")
+	json.open("[")
+
+	for f in model.facts {
+		json.member()
+		json.open("{")
+		json.text_member("id", f.key)
+		json.text_member("kind", f.kind)
+		json.text_member("name", f.name)
+
+		ty := entity_type(hir, model, f, paths)
+		if not ty.is_empty() { json.text_member("type", ty) }
+
+		text := inspection.texts[f.file]
+		json.span_member("span", f.file, text, f.from)
+		json.key("exported")
+		json.text += if f.exported { "true" } else { "false" }
+
+		if not f.effects.is_empty() {
+			json.strings_member("effects", f.effects)
+			json.strings_member("reach", f.effects)
+		}
+
+		json.close("}")
+	}
+
+	json.close("]")
+	json.key("calls")
+	json.open("[")
+
+	for site in inspection.calls {
+		json.member()
+		json.open("{")
+		json.text_member("id", site.id)
+		json.text_member("owner", site.owner)
+		json.text_member("target", site.target)
+		json.text_member("kind", site.kind)
+		json.span_member("span", site.file, site.source, site.offset)
+		json.close("}")
+	}
+
+	json.close("]")
+	json.key("statements")
+	json.open("[")
+
+	for statement in inspection.statements {
+		json.member()
+		json.open("{")
+		json.span_fields(statement.file, statement.source, statement.offset)
+		json.close("}")
+	}
+
+	json.close("]")
+	json.close("}")
+}
+
+// The inspect document of a checked project, `root` being the directory its files are
+// shown relative to.
+export fn inspect_document(
+	graph ProjectGraph,
+	hir HirModule,
+	model MapModel,
+	root String,
+) String {
+	var paths = List[String]()
+	var sources = List[Source]()
+	var texts = Map[String, String]()
+
+	for m in graph.modules {
+		if m.is_stdlib {
+			paths.append("")
+			continue
+		}
+
+		shown := relative(root, m.path)
+		paths.append(shown.clone())
+		sources.append(Source(shown.clone(), m.source.clone()))
+		texts[shown.clone()] = m.source.clone()
+	}
+
+	sources.sort((a, b) => a.file.compare(b.file))
+
+	var locals = List[Local]()
+	collect_locals(graph, hir, paths, locals)
+	locals.sort((a, b) => a.id.compare(b.id))
+
+	var calls = List[Site]()
+	collect_calls(graph, hir, model, paths, calls)
+	calls.sort((a, b) => a.id.compare(b.id))
+
+	var statements = List[Statement]()
+	collect_statements(graph, paths, statements)
+
+	inspection := Inspection(
+		sources,
+		locals,
+		model.facts.clone(),
+		texts,
+		calls,
+		statements,
+	)
+	var compact = Json(false)
+	write_document(compact, "", inspection, hir, model, paths)
+
+	build_id := hex_encode(sha256(compact.text.to_bytes()))
+	var pretty = Json(true)
+	write_document(pretty, build_id, inspection, hir, model, paths)
+	return pretty.text + "\n"
+}
