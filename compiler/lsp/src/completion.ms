@@ -18,7 +18,7 @@ import (
 	range_json from "./completion_item.ms",
 	function_detail from "./declaration_text.ms",
 	Checked, binding_type, checked, import_target, node_text from "./hover.ms",
-	type_over from "./members.ms",
+	receiver_type from "./members.ms",
 	methods_of from "./methods.ms",
 	Importable, StdIndex, importables from "./std_index.ms",
 	Position, offset_at from "./text.ms",
@@ -446,11 +446,18 @@ fn var Completer.add_members(
 	target UInt32,
 ) Void {
 	span := ast.span(target)
-	ty := type_over(done.hir, done.file, span.start, span.end)
+	ty := receiver_type(done.hir, done.file, span.start, span.end)
 	if ty == null { return }
 
 	shown := type_show(done.hir, ty)
 	if shown.contains("<error>") { return }
+
+	// A type parameter standing in a generic body (an interface without operations)
+	// offers nothing.
+	if is_struct_ty(ty) {
+		item := done.hir.structs[struct_idx(ty)]
+		if item.is_iface and item.iface_methods.is_empty() { return }
+	}
 
 	if is_struct_ty(ty) or is_enum_ty(ty) {
 		self.add_derived(shown)
