@@ -16,6 +16,8 @@ import (
 	check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
 	check_ownership from "@own/check.ms",
+	Package from "@project/attach.ms",
+	attached_packages,
 	collect_graph_diags,
 	load_project,
 	load_project_with_tests from "@project/loader.ms",
@@ -152,6 +154,7 @@ fn load_input(file String, manifest, missing Bool) ProjectGraph! {
 export type CheckedProject {
 	graph ProjectGraph
 	hir HirModule
+	packages List[Package]
 }
 
 // Loads and checks an input for the passes that read the checker's facts (lint rules
@@ -166,7 +169,7 @@ export fn load_checked(file String) CheckedProject! {
 	} else {
 		check_project_hir(graph.clone())
 	}
-	return ok(CheckedProject(graph, hir))
+	return ok(CheckedProject(graph, hir, attached_packages(file)))
 }
 
 // The report of a check that stops at one resolution error at the top of `shown`.

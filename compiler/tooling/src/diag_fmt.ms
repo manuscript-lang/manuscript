@@ -1065,7 +1065,13 @@ export fn render_findings_terminal(
 			SourcePos(pos.line, pos.column, pos.offset)
 		}
 		loc := format_display_path(root, d.file)
-		snip := render_snippet(src, pos, has_end, end_pos)
+
+		// `@<package>/<file>` names a package copy, not a file to quote.
+		snip := if d.file.starts_with("@") {
+			""
+		} else {
+			render_snippet(src, pos, has_end, end_pos)
+		}
 
 		if not d.phase.is_empty() {
 			out.append(f"{loc}:{pos.line}:{pos.column}: {d.phase}: {d.message}{snip}\n")
