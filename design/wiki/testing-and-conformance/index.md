@@ -22,3 +22,4 @@ Test layers, conformance corpus, fuzzing, and fixtures.
 - [Poisoned slots make a stale view fail in every build](poisoned-slots-make-stale-views-fail-in-every-build.md): `MS_POISON_SLOTS=1` (`make poison-check`) catches dead-slot reads deterministically.
 - [Random programs with a Python model find ownership bugs the corpus misses](random-programs-with-a-python-model-find-ownership-bugs.md): differential grammar fuzzing against a reference model.
 - [The counting runtime is the stats preset](the-counting-runtime-is-the-stats-preset.md): `cmake --preset stats` drives leak, cancel, and count gates (0 corpus leaks).
+- [Replaying the corpus against a self-hosted `ms` needs `MS_STDLIB_DIR`](self-hosted-conformance-needs-the-stdlib-directory.md): the runner clears the environment, so imports of `@std/...` fail.
