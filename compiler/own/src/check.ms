@@ -37,6 +37,7 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_IFACE_BOX,
+	HK_INDIRECT_CALL,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
 	HK_IS_NOT_NULL,
@@ -65,6 +66,7 @@ import (
 	HK_MAP_KEYS,
 	HK_MAP_LEN,
 	HK_MAP_REMOVE,
+	HK_MAP_SET,
 	HK_MAP_VALUES,
 	HK_MATCH,
 	HK_MOD_CHECKED,
@@ -161,6 +163,13 @@ type OwnChecker {
 	// Locals that borrow an entry in place (`if var v = place[key]?`), and the place
 	// each entry probe reads.
 	mutable List[Bool] = []
+	// For a closure body: the env field each local reads, and the env fields it
+	// changes.
+	env_field List[Int] = []
+	env_changed List[UInt32] = []
+	// The local each closure value is bound to, by local.
+	closure_of List[UInt32] = []
+	mutates Map[UInt32, List[UInt32]] = Map[UInt32, List[UInt32]]()
 	probe_of List[Int] = []
 	// Whether the value of a `return` is being checked: nothing after it runs.
 	returning Bool = false
@@ -631,6 +640,45 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	return true
 }
 
+// A closure body reads each capture from a field of its `__env` parameter.
+fn var OwnChecker.note_env_field(lid, rhs UInt32) Void {
+	if self.closure_at == HIR_NONE or self.hir.tag(
+		rhs
+	) != HK_FIELD_GET { return }
+
+	env := self.hir.lhs(rhs)
+	if self.hir.tag(
+		env
+	) != HK_LOCAL_GET or self.hir.lhs(env) != 0 { return }
+
+	self.env_field[lid.to_int()] = self.hir.rhs(rhs).to_int()
+}
+
+// Calling a closure value changes whatever its body changes of the captures.
+fn var OwnChecker.call_closure(call UInt32) Void {
+	callee := self.hir.lhs(call)
+	if self.hir.tag(callee) != HK_LOCAL_GET { return }
+
+	closure := self.closure_of[self.hir.lhs(callee).to_int()]
+	if closure == HIR_NONE or self.hir.rhs(closure) == HIR_NONE { return }
+
+	changed := (self.mutates.get(self.hir.lhs(closure)) or List[UInt32]()).clone()
+	ex := self.hir.rhs(self.hir.rhs(closure)).to_int()
+
+	for field in changed {
+		cap := self.hir.extra[ex + 1 + field.to_int()]
+		if self.hir.tag(cap) != HK_LOCAL_GET { continue }
+
+		idx := self.root[self.hir.lhs(cap).to_int()]
+		self.break_views(
+			idx,
+			idx,
+			if self.stmt == HIR_NONE { call } else { self.stmt },
+			false,
+		)
+	}
+}
+
 // `node` changes the value `local` names, which every other view of it cannot survive.
 fn var OwnChecker.change(target, node UInt32) Void {
 	if self.hir.tag(
@@ -639,6 +687,13 @@ fn var OwnChecker.change(target, node UInt32) Void {
 
 	idx := self.hir.lhs(target).to_int()
 	if idx >= self.root.length() { return }
+
+	if self.closure_at != HIR_NONE and self.env_field[idx] >= 0 {
+		field := self.env_field[idx].to_uint32() or 0
+		if not self.env_changed.contains(
+			field
+		) { self.env_changed.append(field) }
+	}
 
 	self.break_views(
 		self.root[idx],
@@ -1276,6 +1331,16 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
+	if tag == HK_INDIRECT_CALL {
+		ex := self.hir.rhs(id).to_int()
+		self.check_expr(self.hir.lhs(id), false)
+		for i in 0..self.hir.extra[ex].to_int() {
+			self.check_expr(self.hir.extra[ex + 1 + i], false)
+		}
+		self.call_closure(id)
+		return
+	}
+
 	if tag == HK_CALL {
 		ex := self.hir.rhs(id).to_int()
 		ac := self.hir.extra[ex].to_int()
@@ -1322,6 +1387,28 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			and self.mutable[self.hir.lhs(put).to_int()]
 		)
 		if not writes_back { self.change(self.hir.lhs(id), id) }
+		self.check_expr(self.hir.extra[ex], false)
+		self.check_expr(put, not writes_back)
+		return
+	}
+
+	if tag == HK_MAP_SET {
+		ex := self.hir.rhs(id).to_int()
+		put := self.hir.extra[ex + 1]
+		writes_back := (
+			self.hir.tag(put) == HK_LOCAL_GET
+			and self.hir.lhs(put).to_int() < self.mutable.length()
+			and self.mutable[self.hir.lhs(put).to_int()]
+		)
+
+		if not writes_back {
+			// An element assignment is its own statement wherever it is nested.
+			outer := self.stmt
+			self.stmt = HIR_NONE
+			self.change(self.hir.lhs(id), id)
+			self.stmt = outer
+		}
+
 		self.check_expr(self.hir.extra[ex], false)
 		self.check_expr(put, not writes_back)
 		return
@@ -1480,6 +1567,10 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		if self.closure_at != HIR_NONE and self.takes_from_env(self.hir.rhs(id)) {
 			self.captured[lid.to_int()] = true
 		}
+		self.note_env_field(lid, self.hir.rhs(id))
+		if self.hir.tag(self.hir.rhs(id)) == HK_CLOSURE {
+			self.closure_of[lid.to_int()] = self.hir.rhs(id)
+		}
 		if self.bind_entry(lid, self.hir.rhs(id), id) { return }
 
 		if self.var_takes(lid, self.hir.rhs(id)) {
@@ -1516,6 +1607,14 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 	if tag == HK_LOCAL_SET {
 		lid := self.hir.lhs(id)
 		idx := lid.to_int()
+
+		// Assigning to an entry binding writes through to the place it borrows.
+		if idx < self.mutable.length() and self.mutable[idx] {
+			self.check_expr(self.hir.rhs(id), true)
+			self.use_local(id, lid, false)
+			return
+		}
+
 		viewed := (
 			self.hir.rhs(id) != HIR_NONE
 			and self.hir.tag(self.hir.rhs(id)) == HK_LOCAL_GET
@@ -1645,6 +1744,7 @@ fn check_func_ownership(
 	cloned List[Bool],
 	closures Map[UInt32, UInt32],
 	resources List[Bool],
+	var mutates Map[UInt32, List[UInt32]],
 ) FnOwnFacts {
 	if func.is_extern or func.body == HIR_NONE {
 		return FnOwnFacts(func.id, [], [], [])
@@ -1713,6 +1813,9 @@ fn check_func_ownership(
 			def_at: func.local_types.map(t => HIR_NONE),
 			item_of_local: func.local_types.map(t => false),
 			mutable: func.local_types.map(t => false),
+			env_field: func.local_types.map(t => -1),
+			closure_of: func.local_types.map(t => HIR_NONE),
+			mutates: mutates.clone(),
 			probe_of: func.local_types.map(t => -1),
 			closure_at: closures.get(func.id) or HIR_NONE,
 		)
@@ -1745,6 +1848,9 @@ fn check_func_ownership(
 		}
 
 		diags.extend(checker.diags)
+		if checker.closure_at != HIR_NONE {
+			mutates[func.id] = checker.env_changed.clone()
+		}
 		facts = FnOwnFacts(
 			fn_id: checker.func.id,
 			exit_drops: checker.exit_drops.clone(),
@@ -1780,6 +1886,25 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 			closures[hir.a[i]] = i.to_uint32() or 0
 		}
 	}
+
+	var mutates = Map[UInt32, List[UInt32]]()
+
+	for f in hir.funcs {
+		if not closures.contains(f.id) { continue }
+
+		var scratch = List[Diagnostic]()
+		_f := check_func_ownership(
+			hir,
+			f,
+			scratch,
+			tables,
+			cloned,
+			closures,
+			resources,
+			mutates,
+		)
+	}
+
 	for f in hir.funcs {
 		funcs.append(
 			check_func_ownership(
@@ -1790,6 +1915,7 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 				cloned,
 				closures,
 				resources,
+				mutates,
 			)
 		)
 	}
