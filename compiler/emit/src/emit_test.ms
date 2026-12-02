@@ -107,14 +107,21 @@ test "emits i32/zext casts and { i1, T } nullable aggregate IR" {
 	expect_true(ir.contains("insertvalue { i1, i64 }"))?
 }
 
-test "emits %enum.<name> and { i1, T, %MsString } Result IR" {
-	var f = mir_func_new("make_ok", false, 1, [MIR_TY_INT], 40003)
+test "emits %enum.<name> and { i1, T, E } Result IR" {
+	var f = mir_func_new("make_ok", false, 1, [MIR_TY_INT], 40000)
 	bb := f.new_block()
 	v0 := f.emit(bb, 3, MIR_TY_INT, 0, 0, span_none())
-	v1 := f.emit(bb, 36, 40003, v0, 0, span_none())
+	v1 := f.emit(bb, 36, 40000, v0, 0, span_none())
 	f.terminate(bb, MOP_RET, v1, 0, span_none())
 
-	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: false))
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [f],
+			uses_runtime: false,
+			result_oks: [MIR_TY_INT],
+			result_errs: [MIR_TY_STRING],
+		)
+	)
 	expect_true(ir.contains("define { i1, i64, %MsString } @ms_fn_make_ok"))?
 	expect_true(ir.contains("insertvalue { i1, i64, %MsString }"))?
 }

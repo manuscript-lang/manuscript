@@ -16,7 +16,7 @@ import (
 	map_idx,
 	nullable_inner,
 	promise_idx,
-	result_ok,
+	result_idx,
 	set_idx,
 	struct_idx,
 	type_display from "./types.ms",
@@ -61,7 +61,30 @@ fn instance_show(hir HirModule, name String) String {
 }
 
 export fn type_show(hir HirModule, ty UInt32) String {
-	if is_result_ty(ty) { return f"{type_show(hir, result_ok(ty))}!" }
+	if is_result_ty(ty) {
+		ri := result_idx(ty)
+
+		if ri < hir.result_oks.length() {
+			ok_s := type_show(hir, hir.result_oks[ri])
+			err_ty := hir.result_errs[ri]
+			if (
+				err_ty == hir.error_struct_ty
+				or (
+					is_struct_ty(err_ty)
+					and declared_name(
+						hir.structs[struct_idx(err_ty)].name
+					) == "Error"
+				)
+			) {
+				return f"{ok_s}!"
+			}
+
+			return f"Result[{ok_s}, {type_show(hir, err_ty)}]"
+		}
+
+		return "Result"
+	}
+
 	if is_nullable_ty(ty) { return f"{type_show(hir, nullable_inner(ty))}?" }
 	if is_struct_ty(ty) { return instance_show(hir, hir.structs[struct_idx(ty)].name) }
 	if is_enum_ty(ty) { return instance_show(hir, hir.enums[enum_idx(ty)].name) }

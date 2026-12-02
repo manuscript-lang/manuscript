@@ -1359,3 +1359,41 @@ test "generic struct instances record base id and type args for function inferen
 		expect_equal(mono_unwrap.ret_type, TY_STRING)?
 	}
 }
+
+test "real Error record and typed Result[T, E] preserve error types" {
+	src := """
+		fn fail_default() Int! {
+			return error(Error("boom", kind: "ENOENT"))
+		}
+
+		fn fail_custom() Result[Int, String] {
+			return error("custom")
+		}
+
+		fn fail_shorthand() Int!String {
+			return error("short")
+		}
+
+		fn read_err() String {
+			r := fail_default()
+			match r {
+				ok(n) => return f"{n}"
+				error(e) => return e.message
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+	expect_true(hir.error_struct_ty != 0)?
+
+	fd := hir.funcs.find(f => f.name == "fail_default")
+	fc := hir.funcs.find(f => f.name == "fail_custom")
+	fs := hir.funcs.find(f => f.name == "fail_shorthand")
+	expect_true(fd != null and fc != null and fs != null)?
+
+	if fd != null and fc != null and fs != null {
+		expect_equal(type_show(hir, fd.ret_type), "Int!")?
+		expect_equal(type_show(hir, fc.ret_type), "Result[Int, String]")?
+		expect_equal(type_show(hir, fs.ret_type), "Result[Int, String]")?
+	}
+}

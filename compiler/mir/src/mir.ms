@@ -191,10 +191,31 @@ export type MirModule {
 	map_keys List[UInt32] = []
 	map_vals List[UInt32] = []
 	promise_inners List[UInt32] = []
+	result_oks List[UInt32] = []
+	result_errs List[UInt32] = []
+	error_struct_ty UInt32 = 0
 	// Natives that take a generic value by address with its type descriptor, by name.
 	described_natives Map[String, List[Int]] = Map[String, List[Int]]()
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
+}
+
+export fn mir_result_ok(m MirModule, ty UInt32) UInt32 {
+	if ty >= MIR_TY_RESULT_BASE {
+		idx := (ty - MIR_TY_RESULT_BASE).to_int()
+		if idx < m.result_oks.length() { return m.result_oks[idx] }
+	}
+
+	return MIR_TY_VOID
+}
+
+export fn mir_result_err(m MirModule, ty UInt32) UInt32 {
+	if ty >= MIR_TY_RESULT_BASE {
+		idx := (ty - MIR_TY_RESULT_BASE).to_int()
+		if idx < m.result_errs.length() { return m.result_errs[idx] }
+	}
+
+	return m.error_struct_ty
 }
 
 export fn mir_func_new(

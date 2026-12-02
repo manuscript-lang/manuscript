@@ -72,9 +72,7 @@ export fn make_nullable_ty(
 
 export fn is_result_ty(ty UInt32) Bool => ty >= TY_RESULT_BASE
 
-export fn result_ok(ty UInt32) UInt32 => ty - TY_RESULT_BASE
-
-export fn make_result_ty(ok_ty UInt32) UInt32 => TY_RESULT_BASE + ok_ty
+export fn result_idx(ty UInt32) Int => (ty - TY_RESULT_BASE).to_int()
 
 // TypePool compound kind tags.
 export TYK_PRIM UInt8 := 0
@@ -103,7 +101,6 @@ export fn resolve_primitive_type(name String) UInt32 {
 	if name == "Float32" { return TY_FLOAT32 }
 	if name == "Float" or name == "Float64" { return TY_FLOAT64 }
 	if name == "Bytes" or name == "BytesBuilder" { return TY_BYTES }
-	if name == "Error" { return TY_ERROR_VAL }
 	if name == "Never" { return TY_NEVER }
 
 	return TY_ERROR
@@ -120,7 +117,7 @@ export fn is_float_type(ty UInt32) Bool => ty == TY_FLOAT32 or ty == TY_FLOAT64
 export fn is_numeric_type(ty UInt32) Bool => is_int_type(ty) or is_float_type(ty)
 
 export fn type_display(ty UInt32) String {
-	if is_result_ty(ty) { return f"{type_display(result_ok(ty))}!" }
+	if is_result_ty(ty) { return "Result" }
 	if is_nullable_ty(ty) { return f"{type_display(nullable_inner(ty))}?" }
 	if ty == TY_VOID { return "Void" }
 	if ty == TY_BOOL { return "Bool" }

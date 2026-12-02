@@ -17,6 +17,7 @@ import (
 	is_unsigned_ty,
 	is_word_ty,
 	map_or_set_idx,
+	result_err_type,
 	result_ok_type,
 	same_abi_ty,
 	type_layout from "./cl_abi.ms",
@@ -98,6 +99,7 @@ import (
 	ms_cl_load_mem,
 	ms_cl_ovf,
 	ms_cl_ret,
+	ms_cl_select,
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret,
@@ -1393,7 +1395,7 @@ fn emit_extern_call(
 
 		// A generic native's type descriptors come before the operand they describe.
 		while ki < limit and kinds[ki] == NS_VALUE_DESC {
-			dty := described_type(has_addressed, addressed, ty)
+			dty := described_type(module, has_addressed, addressed, ty)
 			cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
 			ki += 1
 		}
@@ -1439,7 +1441,7 @@ fn emit_extern_call(
 	}
 
 	while ki < limit and kinds[ki] == NS_VALUE_DESC {
-		dty := described_type(has_addressed, addressed, ty)
+		dty := described_type(module, has_addressed, addressed, ty)
 		cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
 		ki += 1
 	}
@@ -1470,19 +1472,25 @@ fn emit_extern_call(
 	}
 
 	if ty >= MIR_TY_RESULT_BASE {
-		ok_id := ty - MIR_TY_RESULT_BASE
+		ok_id := result_ok_type(module, ty)
+		err_id := result_err_type(module, ty)
 		lay := type_layout(module, ty)
 		out := zero_val(b, module, ty)
 		if ok_id != MIR_TY_VOID {
 			cargs.append(ptr_add_const(b, out, lay.offsets[1]))
 		}
-		cargs.append(ptr_add_const(b, out, lay.offsets[2]))
+
+		err_ptr := ptr_add_const(b, out, lay.offsets[2])
+		cargs.append(err_ptr)
 
 		rets := call_native(b, module, rt, callee, callee_id, described, cargs, 1)
 
 		// C extern T! returns 0 == Ok
 		ok_b := ms_cl_icmp(b, CL_EQ, rets[0], ms_cl_iconst(b, CL_I8, 0))
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+		if module.error_struct_ty != 0 and err_id == module.error_struct_ty {
+			emit_cl_set_error_kind(b, module, rets[0], err_ptr)
+		}
 		cx.vals[i] = out
 		return
 	}
@@ -2086,7 +2094,10 @@ export fn emit_inst(
 
 		lay := type_layout(module, ty)
 		out := zero_val(b, module, ty)
-		store_val(b, module, MIR_TY_STRING, cx.vals[a.to_int()], out, lay.offsets[2])
+		err_id := result_err_type(module, ty)
+		if a != MIR_NONE and err_id != MIR_TY_VOID {
+			store_val(b, module, err_id, cx.vals[a.to_int()], out, lay.offsets[2])
+		}
 		cx.vals[i] = out
 		return
 	}
@@ -2103,14 +2114,10 @@ export fn emit_inst(
 	}
 
 	if op == MOP_RES_UNWRAP_ERR {
-		lay := type_layout(module, f.tys[a.to_int()])
-		cx.vals[i] = load_val(
-			b,
-			module,
-			MIR_TY_STRING,
-			cx.vals[a.to_int()],
-			lay.offsets[2],
-		)
+		rty := f.tys[a.to_int()]
+		lay := type_layout(module, rty)
+		err_id := result_err_type(module, rty)
+		cx.vals[i] = load_val(b, module, err_id, cx.vals[a.to_int()], lay.offsets[2])
 		return
 	}
 
@@ -2305,4 +2312,83 @@ export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void
 	}
 
 	ms_cl_trap(b, 1)
+}
+
+fn cl_inline_str_low(s String) Int {
+	raw := s.view_bytes()
+	var low = 0
+	var scale = 1
+	limit := if raw.length() < 8 { raw.length() } else { 8 }
+
+	for bi in 0..limit {
+		byte := raw.get(bi).to_int()
+		weight := if bi == 7 and byte >= 128 { byte - 256 } else { byte }
+		low += weight * scale
+		if bi < 7 { scale *= 256 }
+	}
+
+	return low
+}
+
+fn cl_inline_str_tag(s String) Int {
+	raw := s.view_bytes()
+	var high = 0
+	var scale = 1
+
+	if raw.length() > 8 {
+		for bi in 8..raw.length() {
+			high += raw.get(bi).to_int() * scale
+			if bi < 14 { scale *= 256 }
+		}
+	}
+
+	return 4611686018427387904 + raw.length() * 72057594037927936 + high
+}
+
+fn emit_cl_set_error_kind(b UInt64, module MirModule, status_v, err_ptr UInt32) Void {
+	err_lay := type_layout(module, module.error_struct_ty)
+	if err_lay.offsets.length() < 2 { return }
+
+	empty List[UInt32] := []
+	is_err := ms_cl_icmp(b, CL_NE, status_v, ms_cl_iconst(b, CL_I8, 0))
+	set_blk := ms_cl_block_new(b)
+	done_blk := ms_cl_block_new(b)
+	ms_cl_brif(b, is_err, set_blk, empty, done_blk, empty)
+	ms_cl_enter(b, set_blk)
+
+	codes := [
+		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23,
+		24
+	]
+	kinds := [
+		"EINVAL", "ERANGE", "EOVERFLOW", "EBADMSG", "ENOENT", "EEXIST", "ENOTEMPTY",
+		"EACCES", "ENOTSUP", "EBADF", "EIO", "EAGAIN", "ETIMEDOUT", "EOVERFLOW",
+		"ENOTTY", "EBUSY", "EAUTH", "ENAMETOOLONG", "ELOOP", "ENOSPC", "EROFS", "EXDEV",
+		"EMFILE"
+	]
+	var low_v = ms_cl_iconst(b, CL_I64, cl_inline_str_low("EIO"))
+	var tag_v = ms_cl_iconst(b, CL_I64, cl_inline_str_tag("EIO"))
+
+	for i in 0..codes.length() {
+		eq := ms_cl_icmp(b, CL_EQ, status_v, ms_cl_iconst(b, CL_I8, codes[i]))
+		low_v = ms_cl_select(
+			b,
+			eq,
+			ms_cl_iconst(b, CL_I64, cl_inline_str_low(kinds[i])),
+			low_v,
+		)
+		tag_v = ms_cl_select(
+			b,
+			eq,
+			ms_cl_iconst(b, CL_I64, cl_inline_str_tag(kinds[i])),
+			tag_v,
+		)
+	}
+
+	kind_ptr := ptr_add_const(b, err_ptr, err_lay.offsets[1])
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), kind_ptr, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, low_v, kind_ptr, 8)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, tag_v, kind_ptr, 16)
+	ms_cl_jump(b, done_blk, empty)
+	ms_cl_enter(b, done_blk)
 }

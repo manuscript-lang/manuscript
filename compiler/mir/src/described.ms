@@ -2,7 +2,7 @@
 // ends: the native's parameter kinds say which operands pass by address and where the
 // type descriptors go, which the written operands do not carry.
 import (
-	MIR_TY_NULLABLE_BASE, MIR_TY_RESULT_BASE, MirModule from "./mir.ms",
+	MIR_TY_NULLABLE_BASE, MIR_TY_RESULT_BASE, MirModule, mir_result_ok from "./mir.ms",
 	NS_ADDR_MUT, NS_ERR_SLOT from "@natives/native_sigs.ms",
 )
 
@@ -33,9 +33,14 @@ export fn described_count(kinds List[Int], ret UInt32) Int {
 
 // The type a generic native's descriptor stands for: the last value passed by address,
 // else the payload of its optional or result.
-export fn described_type(has_addressed Bool, addressed, ret UInt32) UInt32 {
+export fn described_type(
+	module MirModule,
+	has_addressed Bool,
+	addressed,
+	ret UInt32,
+) UInt32 {
 	if has_addressed { return addressed }
-	if ret >= MIR_TY_RESULT_BASE { return ret - MIR_TY_RESULT_BASE }
+	if ret >= MIR_TY_RESULT_BASE { return mir_result_ok(module, ret) }
 	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
 
 	return ret

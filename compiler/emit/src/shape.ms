@@ -25,7 +25,9 @@ import (
 	MIR_TY_UINT64,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
-	MirModule
+	MirModule,
+	mir_result_err,
+	mir_result_ok
 ) from "@mir/mir.ms"
 
 SK_VOID Int := 0
@@ -146,9 +148,17 @@ fn tree_ctor_ir(module MirModule, ty UInt32, var lines List[String]) Void {
 
 export fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty >= MIR_TY_RESULT_BASE {
-		ok_id := ty - MIR_TY_RESULT_BASE
+		ok_id := mir_result_ok(module, ty)
+		err_id := mir_result_err(module, ty)
 		ok_t := if ok_id == MIR_TY_VOID { "i8" } else { llvm_ty(module, ok_id) }
-		return f"\{ i1, {ok_t}, %MsString \}"
+		err_t := if err_id == MIR_TY_VOID {
+			"i8"
+		} else if err_id == 0 {
+			"%MsString"
+		} else {
+			llvm_ty(module, err_id)
+		}
+		return f"\{ i1, {ok_t}, {err_t} \}"
 	}
 
 	if ty >= MIR_TY_NULLABLE_BASE {
@@ -158,7 +168,13 @@ export fn llvm_ty(module MirModule, ty UInt32) String {
 
 	if ty >= MIR_TY_PROMISE_BASE {
 		inner := module.promise_inners[(ty - MIR_TY_PROMISE_BASE).to_int()]
-		return llvm_ty(module, MIR_TY_RESULT_BASE + inner)
+		ok_t := if inner == MIR_TY_VOID { "i8" } else { llvm_ty(module, inner) }
+		err_t := if module.error_struct_ty != 0 {
+			llvm_ty(module, module.error_struct_ty)
+		} else {
+			"%MsString"
+		}
+		return f"\{ i1, {ok_t}, {err_t} \}"
 	}
 
 	if ty >= MIR_TY_MAP_BASE { return "%MsMap" }
@@ -226,8 +242,10 @@ fn slot_ty(ty UInt32) UInt32 => if ty == MIR_TY_VOID { MIR_TY_UINT8 } else { ty 
 // Size and alignment of `llvm_ty(ty)` under LLVM's default data layout.
 export fn layout_of(module MirModule, ty UInt32) Layout {
 	if ty >= MIR_TY_RESULT_BASE {
-		ok := slot_ty(ty - MIR_TY_RESULT_BASE)
-		return place(module, [MIR_TY_BOOL, ok, MIR_TY_STRING], 0, 1)
+		ok := slot_ty(mir_result_ok(module, ty))
+		err_id := mir_result_err(module, ty)
+		err := if err_id == 0 { MIR_TY_STRING } else { slot_ty(err_id) }
+		return place(module, [MIR_TY_BOOL, ok, err], 0, 1)
 	}
 
 	if ty >= MIR_TY_NULLABLE_BASE {
@@ -237,7 +255,12 @@ export fn layout_of(module MirModule, ty UInt32) Layout {
 
 	if ty >= MIR_TY_PROMISE_BASE {
 		inner := module.promise_inners[(ty - MIR_TY_PROMISE_BASE).to_int()]
-		return layout_of(module, MIR_TY_RESULT_BASE + inner)
+		err := if module.error_struct_ty != 0 {
+			slot_ty(module.error_struct_ty)
+		} else {
+			MIR_TY_STRING
+		}
+		return place(module, [MIR_TY_BOOL, slot_ty(inner), err], 0, 1)
 	}
 
 	if ty >= MIR_TY_MAP_BASE { return Layout(56, 8) }

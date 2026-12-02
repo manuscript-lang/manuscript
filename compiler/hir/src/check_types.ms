@@ -19,14 +19,12 @@ import (
 	TY_BOOL,
 	TY_BYTES,
 	TY_ERROR,
-	TY_ERROR_VAL,
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
 	TY_NEVER,
 	TY_NULL,
 	TY_SET_BASE,
-	TY_STRING,
 	TY_UINT8,
 	fn_ty_idx,
 	is_float_type,
@@ -41,7 +39,6 @@ import (
 	is_struct_ty,
 	map_idx,
 	nullable_inner,
-	result_ok,
 	set_idx,
 	struct_idx from "./types.ms",
 	AST_NONE, Ast, NK_TYPE_FN, NK_TYPE_REF from "@syntax/ast.ms",
@@ -124,10 +121,21 @@ export fn infer_type_bindings(
 				pt_ast,
 				pt_mod,
 				pt_ast.extra[ex + 1],
-				result_ok(actual_ty),
+				cx.result_ok(actual_ty),
 				tparam_set,
 				inferred,
 			)
+			if ex + 2 < pt_ast.extra.length() and pt_ast.extra[ex + 2] != AST_NONE {
+				infer_type_bindings(
+					cx,
+					pt_ast,
+					pt_mod,
+					pt_ast.extra[ex + 2],
+					cx.result_err(actual_ty),
+					tparam_set,
+					inferred,
+				)
+			}
 			return
 		}
 
@@ -218,10 +226,21 @@ export fn infer_type_bindings(
 			pt_ast,
 			pt_mod,
 			pt_ast.extra[ex + 2],
-			result_ok(actual_ty),
+			cx.result_ok(actual_ty),
 			tparam_set,
 			inferred,
 		)
+		if pt_ast.extra[ex + 1] >= 2 and ex + 3 < pt_ast.extra.length() {
+			infer_type_bindings(
+				cx,
+				pt_ast,
+				pt_mod,
+				pt_ast.extra[ex + 3],
+				cx.result_err(actual_ty),
+				tparam_set,
+				inferred,
+			)
+		}
 		return
 	}
 
@@ -265,18 +284,6 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 
 	ety := cx.hir.ty(node)
 	if ety == expected or ety == TY_ERROR or ety == TY_NEVER { return node }
-	if (
-		(ety == TY_STRING and expected == TY_ERROR_VAL)
-		or (ety == TY_ERROR_VAL and expected == TY_STRING)
-	) {
-		return cx.hir.add_node(
-			cx.hir.tag(node),
-			expected,
-			cx.hir.lhs(node),
-			cx.hir.rhs(node),
-			span,
-		)
-	}
 	if (
 		ety == TY_FLOAT64
 		and expected == TY_FLOAT32
@@ -356,10 +363,12 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 
 	if is_result_ty(expected) {
 		if cx.hir.tag(node) == HK_RES_ERR {
-			return cx.hir.add_node(HK_RES_ERR, expected, cx.hir.lhs(node), 0, span)
+			err_ty := cx.result_err(expected)
+			inner := coerce_expr(cx, cx.hir.lhs(node), err_ty, span.clone())
+			return cx.hir.add_node(HK_RES_ERR, expected, inner, 0, span)
 		}
 
-		ok_ty := result_ok(expected)
+		ok_ty := cx.result_ok(expected)
 
 		if cx.hir.tag(node) == HK_RES_OK {
 			inner := coerce_expr(cx, cx.hir.lhs(node), ok_ty, span.clone())
