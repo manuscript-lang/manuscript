@@ -1,4 +1,6 @@
 // ms: allow_effect ffi
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.read
 // ms: allow_effect std.fs.delete
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
@@ -31,6 +33,7 @@ import (
 	HirModule from "@hir/hir.ms",
 	check_workspace from "@hir/workspace.ms",
 	link_objects, runtime_link_args from "@link/link.ms",
+	lsp_command from "@lsp/command.ms",
 	lower_hir from "@mir/lower.ms",
 	print_mir from "@mir/print.ms",
 	verify_mir from "@mir/verify.ms",
@@ -895,6 +898,7 @@ fn commands() Command {
 		children: [
 			fmt_command(),
 			init_command(),
+			lsp_command(MS_VERSION),
 			command[CheckOptions](
 				name: "check",
 				about: "Type-check a file, project or workspace",
