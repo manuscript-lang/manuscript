@@ -1258,6 +1258,7 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 		cx.scope_locals.clear()
 		cx.moved_locals.clear()
 		cx.current_ret = cx.hir.funcs[i].ret_type
+		cx.current_fn = cx.hir.funcs[i].name.clone()
 		cx.current_purity = if cx.hir.funcs[i].is_extern {
 			PURITY_EFFECTFUL
 		} else {

@@ -10,6 +10,7 @@
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 // ms: allow_effect std.process.run
+// ms: allow_effect std.random.read
 // ms: allow_effect std.system.read
 
 // `ms1`: self-hosted Manuscript compiler CLI (Stage 1a vertical slice).
@@ -35,6 +36,7 @@ import (
 	dev_command, search_command from "./guide_command.ms",
 	init_command from "./init_command.ms",
 	discover, use_installed_stdlib from "./layout.ms",
+	add_command, install_command, remove_command from "./package_commands.ms",
 	TestOptions,
 	report_tests,
 	select_tests,
@@ -822,6 +824,9 @@ fn commands() Command {
 		children: [
 			fmt_command(),
 			init_command(),
+			install_command(),
+			add_command(),
+			remove_command(),
 			lsp_command(MS_VERSION),
 			check_command(),
 			search_command(),

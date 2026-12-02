@@ -36,6 +36,7 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_IFACE_BOX,
+	HK_INT_LIT,
 	HK_INT_TO_STR,
 	HK_IS_NOT_NULL,
 	HK_LIST_APPEND,
@@ -66,6 +67,7 @@ import (
 	HK_NOT,
 	HK_NULLABLE_OR,
 	HK_NULLABLE_UNWRAP,
+	HK_NULLABLE_WRAP,
 	HK_OR,
 	HK_PRINT,
 	HK_RETURN,
@@ -112,6 +114,8 @@ type OwnChecker {
 	hir &HirModule
 	// The nodes of `hir` that an explicit `.clone()` copies.
 	cloned &List[Bool]
+	// The record types with a `close` method, by struct index.
+	resources &List[Bool]
 	tables &List[LineTable]
 	func &HirFunc
 	state List[UInt8]
@@ -143,7 +147,7 @@ type OwnChecker {
 	// this function is a closure body.
 	captured List[Bool] = []
 	closure_at UInt32 = HIR_NONE
-	unreachable Bool = false
+	reported_result, unreachable Bool = false
 	clock Int = 0
 	// The statement being checked: a change is reported at its start.
 	stmt UInt32 = HIR_NONE
@@ -196,6 +200,18 @@ fn var OwnChecker.report_again(tables List[LineTable]) Void {
 		} else {
 			f" at {pos}"
 		}
+
+		if self.hir.tag(a.moved) == HK_CLOSURE {
+			self.diags.append(
+				Diagnostic(
+					phase: "ownership",
+					span: self.hir.span(a.moved).clone(),
+					message: f"this closure outlives the statement, so it takes `{name}` with it, but `{name}` is used again{later}; capture `{name}.clone()` to keep the original",
+				)
+			)
+			continue
+		}
+
 		self.diags.append(
 			Diagnostic(
 				phase: "ownership",
@@ -304,7 +320,26 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	}
 
 	tag := self.hir.tag(rhs)
-	if tag != HK_LOCAL_GET and not (places and tag == HK_FIELD_GET) { return false }
+
+	if tag == HK_STR_SPLIT and places and not self.cloned[rhs.to_int()] {
+		// The pieces of a split are parts of the text.
+		source := self.path_root(self.hir.lhs(rhs))
+		if source < 0 { return false }
+
+		self.use_local(rhs, source.to_uint32() or 0, false)
+		self.root[lid.to_int()] = self.root[source]
+		self.bound_at[lid.to_int()] = stmt
+		self.broken[lid.to_int()] = HIR_NONE
+		self.state[lid.to_int()] = OWN_LIVE
+		return true
+	}
+
+	if (
+		tag != HK_LOCAL_GET
+		and not (places and (tag == HK_FIELD_GET or tag == HK_LIST_GET))
+	) {
+		return false
+	}
 
 	// `.clone()` of a place answers the place; the copy is a new owner.
 	if self.cloned[rhs.to_int()] { return false }
@@ -345,6 +380,21 @@ fn OwnChecker.path_text(id UInt32) String {
 	if tag == HK_LOCAL_GET {
 		return self.func.local_names[self.hir.lhs(id).to_int()].clone()
 	}
+
+	if tag == HK_LIST_GET {
+		base := self.path_text(self.hir.lhs(id))
+		at := self.hir.rhs(id)
+		if base.is_empty() { return "" }
+		if self.hir.tag(at) == HK_INT_LIT {
+			return f"{base}[{self.hir.ints[self.hir.lhs(at).to_int()]}]"
+		}
+		if self.hir.tag(at) == HK_LOCAL_GET {
+			return f"{base}[{self.func.local_names[self.hir.lhs(at).to_int()]}]"
+		}
+
+		return ""
+	}
+
 	if tag != HK_FIELD_GET { return "" }
 
 	target := self.hir.lhs(id)
@@ -365,7 +415,9 @@ fn OwnChecker.path_root(id UInt32) Int {
 	if tag == HK_LOCAL_GET {
 		return self.hir.lhs(id).to_int()
 	}
-	if tag == HK_FIELD_GET { return self.path_root(self.hir.lhs(id)) }
+	if tag == HK_FIELD_GET or tag == HK_LIST_GET {
+		return self.path_root(self.hir.lhs(id))
+	}
 
 	return -1
 }
@@ -392,7 +444,7 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	path := self.path_text(id)
 	if path.is_empty() { return }
 
-	if self.looks_at(id) {
+	if self.hir.tag(id) == HK_FIELD_GET and self.looks_at(id) {
 		self.err(
 			id,
 			f"`{path}` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; write `{path}.clone()` to copy it",
@@ -400,7 +452,31 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 		return
 	}
 
-	if not self.views[self.root[root]] { return }
+	owner := self.root[root]
+	ty := self.hir.ty(id)
+	resource := is_struct_ty(ty) and self.resources[struct_idx(ty)]
+	viewed := (
+		self.views[owner]
+		or (resource and owner != root and self.used_later(owner))
+	)
+
+	if resource and not viewed and self.used_later(owner) {
+		self.err(
+			id,
+			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place, or use the field at the last use of the record to move it",
+		)
+		return
+	}
+
+	if not viewed { return }
+
+	if resource {
+		self.err(
+			id,
+			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place",
+		)
+		return
+	}
 
 	self.err(
 		id,
@@ -425,6 +501,11 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 	var parts = 0
 
 	while self.hir.tag(base) == HK_FIELD_GET or self.hir.tag(base) == HK_LIST_GET {
+		// A `&` field looks at a value its record does not own.
+		if self.hir.tag(
+			base
+		) == HK_FIELD_GET and self.looks_at(base) { return }
+
 		base = self.hir.lhs(base)
 		parts += 1
 	}
@@ -457,13 +538,199 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 	)
 }
 
+// A closure reads what it captures; one that outlives the statement (passed to a
+// `move` parameter, returned or stored) takes owned captures with it and cannot hold
+// borrowed ones.
+fn var OwnChecker.check_closure(id UInt32, escapes Bool) Void {
+	env := self.hir.rhs(id)
+	if env == HIR_NONE { return }
+
+	ex := self.hir.rhs(env).to_int()
+	argc := self.hir.extra[ex].to_int()
+
+	for i in 0..argc {
+		cap := self.hir.extra[ex + 1 + i]
+
+		if self.hir.tag(cap) != HK_LOCAL_GET {
+			self.check_expr(cap, false)
+			continue
+		}
+
+		lo := self.hir.lhs(cap)
+		taken := escapes and not is_copy_type(self.hir.ty(cap))
+
+		if not taken {
+			self.use_local(cap, lo, false)
+			continue
+		}
+
+		idx := self.root[lo.to_int()]
+		name := self.func.local_names[lo.to_int()]
+
+		if self.views[idx] or self.views[lo.to_int()] {
+			self.err(
+				id,
+				f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead",
+			)
+			continue
+		}
+
+		if self.holds_look(self.hir.ty(cap)) {
+			self.err(
+				id,
+				f"this closure outlives the statement but captures `{name}`, which looks at a value another binding owns; capture a `.clone()` of the part it needs, or keep the closure local",
+			)
+			continue
+		}
+
+		self.use_local(id, lo, true)
+	}
+}
+
+// A result handed out as an owned value that is really a part of an argument: the
+// signature has to say so.
+fn var OwnChecker.result_part(value UInt32) Void {
+	if self.reported_result or is_copy_type(self.hir.ty(value)) { return }
+
+	var base = value
+	if self.hir.tag(
+		base
+	) == HK_NULLABLE_WRAP { base = self.hir.lhs(base) }
+	if self.cloned[base.to_int()] { return }
+
+	top := self.hir.tag(base)
+	var parts = 0
+
+	while (
+		self.hir.tag(base) == HK_FIELD_GET
+		or self.hir.tag(base) == HK_LIST_GET
+		or self.hir.tag(base) == HK_MAP_GET
+		or self.hir.tag(base) == HK_STR_TRIM
+		or self.hir.tag(base) == HK_NULLABLE_UNWRAP
+	) {
+		base = self.hir.lhs(base)
+		parts += 1
+	}
+
+	if self.hir.tag(
+		base
+	) != HK_LOCAL_GET { return }
+
+	local := self.hir.lhs(base).to_int()
+	if local >= self.root.length() { return }
+
+	root := self.root[local]
+	if root >= self.func.param_names.length() or root >= self.func.param_modes.length() { return }
+
+	mode := self.func.param_modes[root]
+
+	if mode == 2 {
+		self.reported_result = true
+		self.diags.append(
+			Diagnostic(
+				phase: "ownership",
+				span: self.func.span.clone(),
+				message: "the result is a part of a `hold` argument but its type is an owned value; write `&` before the result type to return the part, or return a `.clone()`",
+			)
+		)
+		return
+	}
+
+	// Plain field and element paths are reported where they are handed on.
+	if mode != 0 or parts == 0 or top == HK_FIELD_GET or top == HK_LIST_GET { return }
+	if (
+		(
+			root < self.func.param_is_var.length()
+			and self.func.param_is_var[root]
+		)
+		or is_fn_ty(self.func.param_types[root])
+	) { return }
+
+	self.reported_result = true
+	self.diags.append(
+		Diagnostic(
+			phase: "ownership",
+			span: self.func.span.clone(),
+			message: f"the result is a part of `{self.func.param_names[root]}`, so the signature must say `hold` for it; write `hold` before it, or return a `.clone()`",
+		)
+	)
+}
+
+// Whether a record type has a field written `&`.
+fn OwnChecker.holds_look(ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	for look in self.hir.structs[struct_idx(ty)].field_borrows {
+		if look { return true }
+	}
+	return false
+}
+
+// A `var` is a value of its own: it cannot start as a part of something the caller
+// keeps, nor as a `&` result that points into an argument. Returns whether it
+// reported.
+fn var OwnChecker.var_takes(lid, rhs UInt32) Bool {
+	if (
+		not self.func.local_mut[lid.to_int()]
+		or is_copy_type(self.func.local_types[lid.to_int()])
+	) {
+		return false
+	}
+
+	tag := self.hir.tag(rhs)
+
+	if tag == HK_CALL and not self.cloned[rhs.to_int()] {
+		callee := self.hir.lhs(rhs).to_int()
+		if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow {
+			return false
+		}
+
+		ex := self.hir.rhs(rhs).to_int()
+
+		for i in 0..self.hir.extra[ex].to_int() {
+			arg := self.hir.extra[ex + 1 + i]
+			if self.hir.tag(arg) != HK_LOCAL_GET or is_copy_type(self.hir.ty(arg)) { continue }
+
+			var shown = self.hir.funcs[callee].name.clone()
+			sep := shown.index_of("__")
+			if shown.starts_with("m") and sep != null {
+				shown = shown.slice(sep + 2, shown.length())
+			}
+			self.err(
+				rhs,
+				f"`{shown}` returns a reference into `{self.path_text(arg)}`, which this position would keep; store `.clone()` of it, or use it in place",
+			)
+			return true
+		}
+
+		return false
+	}
+
+	if tag != HK_FIELD_GET and tag != HK_LIST_GET { return false }
+	if self.cloned[rhs.to_int()] { return false }
+	if self.closure_at != HIR_NONE and self.takes_from_env(
+		rhs
+	) { return false }
+
+	root := self.path_root(rhs)
+	path := self.path_text(rhs)
+	if root < 0 or path.is_empty() or root >= self.func.param_names.length() { return false }
+	if root < self.func.param_modes.length() and self.func.param_modes[root] == 1 { return false }
+
+	self.err(
+		rhs,
+		f"`var {self.func.local_names[lid.to_int()]}` cannot take `{path}`: the caller keeps it, and a `var` is a value of its own; copy it with `{path}.clone()`, or change it in place through `{self.func.local_names[root]}`",
+	)
+	return true
+}
+
 fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if id == HIR_NONE { return }
 
 	self.clock += 1
 
 	tag := self.hir.tag(id)
-	if tag == HK_FIELD_GET and move_target {
+	if (tag == HK_FIELD_GET or tag == HK_LIST_GET) and move_target {
 		self.field_handed_on(id)
 	}
 
@@ -588,6 +855,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		ex := self.hir.rhs(id).to_int()
 		self.check_expr(self.hir.extra[ex], false)
 		self.closure_result(self.hir.extra[ex + 1], id, self.hir.lhs(id))
+		return
+	}
+
+	if tag == HK_CLOSURE {
+		self.check_closure(id, move_target)
 		return
 	}
 
@@ -756,6 +1028,13 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		if self.closure_at != HIR_NONE and self.takes_from_env(self.hir.rhs(id)) {
 			self.captured[lid.to_int()] = true
 		}
+
+		if self.var_takes(lid, self.hir.rhs(id)) {
+			self.check_expr(self.hir.rhs(id), false)
+			self.state[lid.to_int()] = OWN_LIVE
+			return
+		}
+
 		if self.bind_view(
 			lid,
 			self.hir.rhs(id),
@@ -767,8 +1046,11 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 		// A name bound to `place or d` looks at the place, as `place` alone would.
 		looks := (
-			self.hir.tag(rhs) == HK_NULLABLE_OR
-			and self.hir.tag(self.hir.lhs(rhs)) == HK_FIELD_GET
+			(
+				self.hir.tag(rhs) == HK_NULLABLE_OR
+				and self.hir.tag(self.hir.lhs(rhs)) == HK_FIELD_GET
+			)
+			or self.hir.tag(rhs) == HK_CLOSURE
 		)
 		self.check_expr(rhs, not looks)
 		self.root[lid.to_int()] = lid.to_int()
@@ -785,7 +1067,15 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			and self.hir.tag(self.hir.rhs(id)) == HK_LOCAL_GET
 			and not self.cloned[self.hir.rhs(id).to_int()]
 		)
-		if not viewed { self.check_expr(self.hir.rhs(id), true) }
+
+		if (
+			self.hir.tag(self.hir.rhs(id)) == HK_CALL
+			and self.var_takes(lid, self.hir.rhs(id))
+		) {
+			self.check_expr(self.hir.rhs(id), false)
+		} else if not viewed {
+			self.check_expr(self.hir.rhs(id), true)
+		}
 
 		if not is_copy_type(self.func.local_types[idx]) and self.root[idx] == idx {
 			st := self.state[idx]
@@ -823,8 +1113,11 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		// A `&` result looks at what it returns, but `x or d` takes its operand; any
 		// other result is a new owner.
 		value := self.hir.lhs(id)
+
 		if self.closure_at != HIR_NONE {
 			self.closure_result(value, self.closure_at, HIR_NONE)
+		} else if not self.func.ret_borrow {
+			self.result_part(value)
 		}
 
 		views := self.func.ret_borrow and self.hir.tag(value) != HK_NULLABLE_OR
@@ -887,6 +1180,7 @@ fn check_func_ownership(
 	tables List[LineTable],
 	cloned List[Bool],
 	closures Map[UInt32, UInt32],
+	resources List[Bool],
 ) FnOwnFacts {
 	if func.is_extern or func.body == HIR_NONE {
 		return FnOwnFacts(func.id, [], [], [])
@@ -931,6 +1225,7 @@ fn check_func_ownership(
 		var checker = OwnChecker(
 			hir: hir,
 			cloned: cloned,
+			resources: resources,
 			tables: tables,
 			func: func,
 			state: state,
@@ -1001,6 +1296,15 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 		cloned[node.to_int()] = true
 	}
 
+	var resources = hir.structs.map(st => false)
+
+	for i in 0..hir.structs.length() {
+		close := f"{hir.structs[i].name}__close"
+		for f in hir.funcs {
+			if f.name == close { resources[i] = true }
+		}
+	}
+
 	var closures = Map[UInt32, UInt32]()
 	for i in 0..hir.tags.length() {
 		if hir.tags[i] == HK_CLOSURE {
@@ -1008,7 +1312,17 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 		}
 	}
 	for f in hir.funcs {
-		funcs.append(check_func_ownership(hir, f, diags, tables, cloned, closures))
+		funcs.append(
+			check_func_ownership(
+				hir,
+				f,
+				diags,
+				tables,
+				cloned,
+				closures,
+				resources,
+			)
+		)
 	}
 	return OwnResult(funcs: funcs, diags: diags)
 }

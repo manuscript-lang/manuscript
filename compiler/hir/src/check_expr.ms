@@ -705,7 +705,7 @@ fn check_lambda(
 	cx.loop_depth = saved_loop
 
 	fn_ty := cx.intern_fn_ty(ptypes, actual_ret)
-	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, span)
+	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
 // A closure value for the function `fid`: a lifted wrapper that takes the closure
@@ -4213,6 +4213,47 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 	return check_expr(cx, ast, node)
 }
 
+// `caller_frame()` (`@std/concurrency/promise.ms`, `file:line in function`) and
+// `caller_site()` (`@std/test/test.ms`, `file:line:col`) as a parameter default stand
+// for the position of the call that omitted the argument.
+fn caller_default_text(
+	cx Checker,
+	d_ast Ast,
+	node UInt32,
+	decl_mod_id Int,
+	span Span,
+) String? {
+	if d_ast.tag(node) != NK_CALL { return null }
+	if d_ast.extra[d_ast.rhs(node).to_int()] != 0 { return null }
+	if decl_mod_id >= cx.hir.source_files.length() { return null }
+
+	name := d_ast.strings.get(d_ast.lhs(node))
+	home := cx.hir.source_files[decl_mod_id]
+	is_frame := name == "caller_frame" and home.ends_with("concurrency/promise.ms")
+	is_site := name == "caller_site" and home.ends_with("test/test.ms")
+	if not is_frame and not is_site { return null }
+
+	file := span.file.to_int()
+	if file >= cx.hir.source_files.length() { return null }
+
+	starts := cx.hir.source_line_starts[file]
+	var line = 0
+	var line_start = 0
+
+	for i in 0..starts.length() {
+		if starts[i] > span.start { break }
+
+		line = i + 1
+		line_start = starts[i].to_int()
+	}
+
+	path := cx.hir.source_files[file]
+	if is_frame { return f"{path}:{line} in {cx.current_fn}" }
+
+	col := span.start.to_int() - line_start + 1
+	return f"{path}:{line}:{col}"
+}
+
 fn eval_lazy_default(
 	var cx Checker,
 	decl_mod_id Int,
@@ -4283,7 +4324,16 @@ fn eval_lazy_default(
 		}
 	}
 
-	val_h := coerce_expr(cx, check_expr_expected(cx, d_ast, fd_node, pty), pty, span)
+	caller_text := caller_default_text(cx, d_ast, fd_node, decl_mod_id, span)
+	var val_h = HIR_NONE
+
+	if caller_text != null {
+		sid := cx.hir.strings.intern(caller_text)
+		val_h = cx.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span.clone())
+	} else {
+		val_h = coerce_expr(cx, check_expr_expected(cx, d_ast, fd_node, pty), pty, span)
+	}
+
 	for name in absent {
 		cx.fn_index.remove(name)
 	}
