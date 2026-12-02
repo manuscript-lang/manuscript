@@ -905,3 +905,18 @@ test "keeps the body of a lambda in a field default" {
 
 	expect_equal(lambdas, 1)?
 }
+
+test "checks List.index_of as a nullable position" {
+	src := """
+		fn find(words List[String], word String) Int {
+			return words.index_of(word) or -1
+		}
+		fn main() Int {
+			a := [4, 5, 6].index_of(5)
+			if a == null { return 1 }
+			return find(["x", "y"], "y") + a
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}

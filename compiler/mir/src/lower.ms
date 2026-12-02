@@ -241,6 +241,7 @@ import (
 	PAT_OK,
 	PAT_WILD from "@hir/hir.ms",
 	TY_BOOL, TY_INT, TY_INT32, TY_STRING, TY_VOID from "@hir/types.ms",
+	described_natives from "@natives/described.ms",
 	Span, span_none from "@syntax/span.ms",
 )
 
@@ -2301,6 +2302,7 @@ export fn lower_hir(hir HirModule) MirModule {
 		map_keys: hir.map_keys.clone(),
 		map_vals: hir.map_vals.clone(),
 		promise_inners: hir.promise_inners.clone(),
+		described_natives: described_natives(),
 		source_files: hir.source_files.clone(),
 		source_line_starts: hir.source_line_starts.clone(),
 	)

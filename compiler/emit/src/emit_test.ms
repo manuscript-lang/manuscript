@@ -17,6 +17,7 @@ import (
 	MirModule,
 	MirStruct,
 	mir_func_new from "@mir/mir.ms",
+	described_natives from "@natives/described.ms",
 	span_none from "@syntax/span.ms",
 )
 
@@ -172,7 +173,13 @@ test "emits a generic native with the value's address and its type descriptor" {
 	_call := f.emit(bb, MOP_CALL, MIR_TY_VOID, 1, ex, span_none())
 	f.terminate(bb, MOP_RET, 0, 0, span_none())
 
-	ir := emit_llvm_ir(MirModule(funcs: [f, put], uses_runtime: true))
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [f, put],
+			uses_runtime: true,
+			described_natives: described_natives(),
+		)
+	)
 	expect_true(ir.contains("declare void @msrt_promise_put(i64, ptr, ptr, i64)"))?
 	expect_true(ir.contains("call void @msrt_promise_put(i64 %v"))?
 	expect_true(ir.contains("ptr @msrt_desc_int, i64 %v"))?

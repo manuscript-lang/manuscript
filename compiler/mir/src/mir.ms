@@ -180,6 +180,8 @@ export type MirModule {
 	map_keys List[UInt32] = []
 	map_vals List[UInt32] = []
 	promise_inners List[UInt32] = []
+	// Natives that take a generic value by address with its type descriptor, by name.
+	described_natives Map[String, List[Int]] = Map[String, List[Int]]()
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
 }

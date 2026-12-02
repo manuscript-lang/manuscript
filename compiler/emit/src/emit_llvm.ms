@@ -130,11 +130,7 @@ import (
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
-	NS_ADDR_IN,
-	NS_ADDR_MUT,
-	NS_ERR_SLOT,
-	NS_VALUE_DESC,
-	native_sigs from "@natives/native_sigs.ms",
+	NS_ADDR_IN, NS_ADDR_MUT, NS_ERR_SLOT, NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1
@@ -161,16 +157,9 @@ fn native_symbol(name String) String {
 // The native's parameter kinds when it takes a type descriptor of a generic value
 // (`msrt_promise_put[T]`), else none: such a call passes the value's address and the
 // descriptor, which the written operands do not carry.
-fn described_kinds(name String) List[Int] {
-	if not name.contains("__M") { return [] }
-
-	symbol := native_symbol(name)
-	for sig in native_sigs() {
-		if sig.name == symbol and sig.kinds.contains(NS_VALUE_DESC) {
-			return sig.kinds.clone()
-		}
-	}
-	return []
+fn described_kinds(module MirModule, name String) List[Int] {
+	kinds := module.described_natives.get(native_symbol(name)) or []
+	return kinds.clone()
 }
 
 // How many of `kinds` take a written operand or descriptor: the out slot and error slot
@@ -1661,7 +1650,7 @@ fn emit_inst(
 		if callee.is_extern {
 			var arg_strs = List[String]()
 			var ai = 0
-			kinds := described_kinds(callee.name)
+			kinds := described_kinds(module, callee.name)
 			limit := described_count(kinds, ty)
 			var ki = 0
 			var has_addressed = false
@@ -2612,7 +2601,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		f := module.funcs[f_idx]
 
 		if f.is_extern {
-			kinds := described_kinds(f.name)
+			kinds := described_kinds(module, f.name)
 			symbol := if kinds.is_empty() {
 				f.name.clone()
 			} else {
