@@ -15,6 +15,7 @@ import (
 	attached_packages,
 	collect_graph_diags,
 	load_project,
+	load_project_overlay,
 	load_project_with_tests from "@project/loader.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
 	LineCol,
@@ -166,6 +167,32 @@ export type CheckedProject {
 	graph ProjectGraph
 	hir HirModule
 	packages List[Package]
+}
+
+// A project checked with some files read from `overlay` (by absolute path) in place of
+// the disk, and whether the check found nothing to report.
+export type OverlayChecked {
+	project CheckedProject
+	clean Bool
+}
+
+// Loads and checks the project of the manifest `file` with `overlay`'s texts in place
+// of the files they name: the base program of a diff.
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn load_checked_overlay(
+	file String,
+	overlay Map[String, String],
+) OverlayChecked! {
+	graph := load_project_overlay(file, overlay.clone())?
+	hir := check_project_hir_tests(graph.clone())
+	clean := collect_graph_diags(graph).is_empty() and hir.diags.is_empty()
+	return ok(
+		OverlayChecked(
+			CheckedProject(graph, hir, attached_packages(file)),
+			clean,
+		)
+	)
 }
 
 // Loads and checks an input for the passes that read the checker's facts (lint rules

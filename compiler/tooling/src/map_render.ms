@@ -4,6 +4,7 @@ import (
 	render from "./json_document.ms",
 	MapModel from "./map_facts.ms",
 	flow_view from "./map_flow.ms",
+	PageChanges from "./map_html.ms",
 	overview_ascii,
 	overview_mermaid,
 	overview_modules,
@@ -11,6 +12,7 @@ import (
 	ownership_ascii, ownership_view from "./map_ownership.ms",
 	call_view, types_ascii, types_mermaid, types_view from "./map_views.ms",
 	world_view from "./map_world.ms",
+	mark_changes from "./view_mark.ms",
 	TreeJson,
 	ViewResult,
 	modules_view,
@@ -84,23 +86,34 @@ export fn map_render(
 	depth Int,
 	format String,
 	json Bool,
+	changes PageChanges? = null,
 ) MapOutput {
 	if not is_built_view(view) {
 		return MapOutput(false, f"the {view} view is not available yet")
 	}
 
-	built := build_view(model, view, entity, depth)
-	if not built.error.is_empty() { return MapOutput(false, built.error) }
+	found := build_view(model, view, entity, depth)
+	if not found.error.is_empty() { return MapOutput(false, found.error) }
+
+	// A diff marks the generic tree, so it keeps the generic rendering.
+	generic := changes != null
+	var built = found.clone()
+	if changes != null {
+		built = ViewResult(
+			mark_changes(found.root, changes.findings, changes.touched),
+			"",
+		)
+	}
 
 	if json {
 		document := MapDocument(1, view.clone(), entity.clone(), view_json(built.root))
 		return MapOutput(true, f"{render(document)}\n\n")
 	}
 
-	types := view == "types" or view == "class"
+	types := (view == "types" or view == "class") and not generic
 
 	if format == "mermaid" {
-		if view == "overview" {
+		if view == "overview" and not generic {
 			return MapOutput(true, overview_mermaid(overview_modules(model)))
 		}
 
@@ -113,7 +126,7 @@ export fn map_render(
 	}
 
 	guide := view_guide(view)
-	if view == "ownership" {
+	if view == "ownership" and not generic {
 		return MapOutput(
 			true,
 			f"{built.root.label}: {guide}\n{ownership_ascii(model, entity, depth)}",
@@ -122,7 +135,7 @@ export fn map_render(
 
 	var head = built.root.clone()
 	if not guide.is_empty() { head.label = f"{built.root.label}: {guide}" }
-	if view == "overview" {
+	if view == "overview" and not generic {
 		return MapOutput(
 			true,
 			f"{head.label}\n{overview_ascii(overview_modules(model))}",

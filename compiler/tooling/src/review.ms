@@ -31,10 +31,19 @@ export type ReviewModel {
 	library_effects Map[String, List[String]] = Map[String, List[String]]()
 }
 
-// The head lines a diff changed in one file.
+// A removed line's text and the head line it sat before.
+export type RemovedLine {
+	at Int
+	text String
+}
+
+// The head lines a diff changed in one file: every line a hunk adds or sits at a
+// removal, the lines it adds, and the lines it removes.
 export type TouchedFile {
 	file String
 	lines List[Int] = []
+	added List[Int] = []
+	removed List[RemovedLine] = []
 }
 
 // The changed-file information a diff review needs.
