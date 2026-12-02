@@ -2267,13 +2267,58 @@ fn func_uses_runtime(f MirFunc) Bool {
 	return false
 }
 
+// A function with no parameters that returns the default value `expr` of a field.
+fn lower_default_func(hir HirModule, name String, expr, ret UInt32) MirFunc {
+	var mf = mir_func_new(name.clone(), false, 0, [], ret)
+	entry := mf.new_block()
+	var lf = LowerFn(mf, entry, List[UInt32](), List[UInt32]())
+	val := lf.lower_expr(hir, expr)
+	lf.func.terminate(
+		lf.cur,
+		MOP_RET,
+		if ret == TY_VOID { MIR_NONE } else { val },
+		0,
+		span_none(),
+	)
+	return lf.func
+}
+
 export fn lower_hir(hir HirModule) MirModule {
-	funcs := hir.funcs.map(f => lower_one_func(hir, f))
+	var funcs = hir.funcs.map(f => lower_one_func(hir, f))
+	var default_funcs = List[List[UInt32]]()
+
+	for si in 0..hir.structs.length() {
+		s := hir.structs[si]
+		var ids = List[UInt32]()
+
+		for fi in 0..s.field_types.length() {
+			expr := if fi < s.field_defaults.length() { s.field_defaults[fi] } else { HIR_NONE }
+
+			if expr == HIR_NONE {
+				ids.append(0)
+				continue
+			}
+
+			funcs.append(
+				lower_default_func(
+					hir,
+					f"__default_{si}_{fi}",
+					expr,
+					s.field_types[fi],
+				)
+			)
+			ids.append(funcs.length().to_uint32() or 0)
+		}
+
+		default_funcs.append(ids)
+	}
+
 	structs := hir.structs.map(
 		s => MirStruct(
 			name: s.name.clone(),
 			field_types: s.field_types.clone(),
 			field_names: s.field_names.clone(),
+			field_default_funcs: default_funcs[s.id.to_int()].clone(),
 			is_iface: s.is_iface,
 			iface_methods: s.iface_methods.clone(),
 		)

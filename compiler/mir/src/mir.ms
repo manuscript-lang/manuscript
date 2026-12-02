@@ -138,6 +138,9 @@ export type MirStruct {
 	name String
 	field_types List[UInt32]
 	field_names List[String] = []
+	// The function that builds each field's default (its index + 1), 0 for none; the
+	// runtime calls it to fill an omitted field when it builds the value by shape.
+	field_default_funcs List[UInt32] = []
 	is_iface Bool = false
 	iface_methods List[UInt32] = []
 }

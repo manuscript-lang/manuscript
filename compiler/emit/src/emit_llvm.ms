@@ -4,6 +4,7 @@
 import (
 	Layout,
 	is_json_tree,
+	llvm_ty,
 	map_or_set_idx,
 	shape_table_ir,
 	type_desc_sym from "./shape.ms",
@@ -19,9 +20,7 @@ import (
 	MIR_TY_INT32,
 	MIR_TY_INT8,
 	MIR_TY_LIST_BASE,
-	MIR_TY_MAP_BASE,
 	MIR_TY_NULLABLE_BASE,
-	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
@@ -248,48 +247,6 @@ fn described_type(has_addressed Bool, addressed, ret UInt32) UInt32 {
 	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
 
 	return ret
-}
-
-fn llvm_ty(module MirModule, ty UInt32) String {
-	if ty >= MIR_TY_RESULT_BASE {
-		ok_id := ty - MIR_TY_RESULT_BASE
-		ok_t := if ok_id == MIR_TY_VOID { "i8" } else { llvm_ty(module, ok_id) }
-		return f"\{ i1, {ok_t}, %MsString \}"
-	}
-
-	if ty >= MIR_TY_NULLABLE_BASE {
-		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
-	}
-	if ty >= MIR_TY_FN_BASE { return "{ ptr, ptr }" }
-
-	if ty >= MIR_TY_PROMISE_BASE {
-		inner := module.promise_inners[(ty - MIR_TY_PROMISE_BASE).to_int()]
-		return llvm_ty(module, MIR_TY_RESULT_BASE + inner)
-	}
-
-	if ty >= MIR_TY_MAP_BASE { return "%MsMap" }
-	if ty >= MIR_TY_LIST_BASE { return "%MsList" }
-	if ty >= MIR_TY_ENUM_BASE {
-		return f"%enum.{module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].name}"
-	}
-	if ty == MIR_TY_VOID { return "void" }
-	if ty == MIR_TY_BOOL { return "i1" }
-	if ty == MIR_TY_STRING or ty == 15 { return "%MsString" }
-	if ty == MIR_TY_BYTES { return "%MsList" }
-	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "i8" }
-	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "i16" }
-	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "i32" }
-	if ty == MIR_TY_FLOAT32 { return "float" }
-	if ty == MIR_TY_FLOAT64 { return "double" }
-
-	if ty >= MIR_TY_STRUCT_BASE {
-		st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
-		if st.is_iface { return "{ ptr, ptr }" }
-
-		return f"%struct.{st.name}"
-	}
-
-	return "i64"
 }
 
 fn is_extern_direct(ty UInt32) Bool {
@@ -2386,8 +2343,14 @@ fn emit_func_with_dbg(
 	} else {
 		""
 	}
+
+	// A field default is only reached through a shape table, so LLVM drops it when none
+	// names it.
+	linkage := if f.name.starts_with(
+		"__default_"
+	) { "internal " } else { "" }
 	lines.append(
-		f"define {llvm_ty(module, f.ret_type)} @ms_fn_{f.name}({params.join(", ")}){fp_attr}{sp_sfx} \{"
+		f"define {linkage}{llvm_ty(module, f.ret_type)} @ms_fn_{f.name}({params.join(", ")}){fp_attr}{sp_sfx} \{"
 	)
 	lines.append("entry:")
 

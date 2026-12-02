@@ -147,6 +147,48 @@ fn tree_ctor_ir(module MirModule, ty UInt32, var lines List[String]) Void {
 	lines.append("}")
 }
 
+export fn llvm_ty(module MirModule, ty UInt32) String {
+	if ty >= MIR_TY_RESULT_BASE {
+		ok_id := ty - MIR_TY_RESULT_BASE
+		ok_t := if ok_id == MIR_TY_VOID { "i8" } else { llvm_ty(module, ok_id) }
+		return f"\{ i1, {ok_t}, %MsString \}"
+	}
+
+	if ty >= MIR_TY_NULLABLE_BASE {
+		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
+	}
+	if ty >= MIR_TY_FN_BASE { return "{ ptr, ptr }" }
+
+	if ty >= MIR_TY_PROMISE_BASE {
+		inner := module.promise_inners[(ty - MIR_TY_PROMISE_BASE).to_int()]
+		return llvm_ty(module, MIR_TY_RESULT_BASE + inner)
+	}
+
+	if ty >= MIR_TY_MAP_BASE { return "%MsMap" }
+	if ty >= MIR_TY_LIST_BASE { return "%MsList" }
+	if ty >= MIR_TY_ENUM_BASE {
+		return f"%enum.{module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].name}"
+	}
+	if ty == MIR_TY_VOID { return "void" }
+	if ty == MIR_TY_BOOL { return "i1" }
+	if ty == MIR_TY_STRING or ty == 15 { return "%MsString" }
+	if ty == MIR_TY_BYTES { return "%MsList" }
+	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "i8" }
+	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "i16" }
+	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "i32" }
+	if ty == MIR_TY_FLOAT32 { return "float" }
+	if ty == MIR_TY_FLOAT64 { return "double" }
+
+	if ty >= MIR_TY_STRUCT_BASE {
+		st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
+		if st.is_iface { return "{ ptr, ptr }" }
+
+		return f"%struct.{st.name}"
+	}
+
+	return "i64"
+}
+
 export type Layout {
 	size, align Int
 }
@@ -235,6 +277,8 @@ type Shape {
 
 type Member {
 	name, shape, offset, tag, first, count Int
+	// A field with a default: 1, and the function that builds it (its index + 1).
+	flags, thunk Int = 0
 }
 
 type ShapeBuild {
@@ -377,9 +421,27 @@ fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 
 	s.first = b.members.length()
 	s.count = st.field_types.length()
+
 	for i in 0..st.field_types.length() {
-		b.members.append(Member(names[i], kids[i], offs[i], 0, 0, 0))
+		thunk := if i < st.field_default_funcs.length() {
+			st.field_default_funcs[i].to_int()
+		} else {
+			0
+		}
+		b.members.append(
+			Member(
+				names[i],
+				kids[i],
+				offs[i],
+				0,
+				0,
+				0,
+				if thunk != 0 { 1 } else { 0 },
+				thunk,
+			)
+		)
 	}
+
 	return s
 }
 
@@ -476,7 +538,7 @@ fn image_bytes(b ShapeBuild, root Int) List[Int] {
 		put32(out, m.tag)
 		put32(out, m.first)
 		put32(out, m.count)
-		put32(out, 0)
+		put32(out, m.flags)
 		put32(out, 0)
 	}
 
@@ -570,7 +632,38 @@ export fn shape_table_ir(
 	lines.append(
 		f"@.shape.hooks.{ty} = private unnamed_addr constant [{entries.length()} x [5 x ptr]] [{entries.join(", ")}]"
 	)
+
+	var defaults = "null"
+	var slots = List[String]()
+
+	for mi in 0..b.members.length() {
+		thunk := b.members[mi].thunk
+
+		if thunk == 0 {
+			slots.append("ptr null")
+			continue
+		}
+
+		fn_name := module.funcs[thunk - 1].name
+		fty := llvm_ty(module, b.types[b.members[mi].shape])
+		lines.append(
+			f"define internal void @.shape_default.{ty}.{mi}(ptr %out, ptr %rec) \{"
+		)
+		lines.append(f"  %v = call {fty} @ms_fn_{fn_name}()")
+		lines.append(f"  store {fty} %v, ptr %out")
+		lines.append("  ret void")
+		lines.append("}")
+		slots.append(f"ptr @.shape_default.{ty}.{mi}")
+	}
+
+	if slots.any(sl => sl != "ptr null") {
+		defaults = f"@.shape.defaults.{ty}"
+		lines.append(
+			f"@.shape.defaults.{ty} = private unnamed_addr constant [{slots.length()} x ptr] [{slots.join(", ")}]"
+		)
+	}
+
 	lines.append(
-		f"@.shape.{ty} = private unnamed_addr constant \{ ptr, ptr, ptr \} \{ ptr @.shape.image.{ty}, ptr @.shape.hooks.{ty}, ptr null \}"
+		f"@.shape.{ty} = private unnamed_addr constant \{ ptr, ptr, ptr \} \{ ptr @.shape.image.{ty}, ptr @.shape.hooks.{ty}, ptr {defaults} \}"
 	)
 }
