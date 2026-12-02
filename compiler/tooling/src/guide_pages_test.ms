@@ -22,6 +22,7 @@ export fn open_file(path String) String! {
 }
 
 export fn close_file(path String) Void {
+	return
 }
 """
 
