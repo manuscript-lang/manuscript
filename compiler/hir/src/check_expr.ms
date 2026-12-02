@@ -58,6 +58,7 @@ import (
 	HK_EXPR_STMT,
 	HK_FIELD_ADDR,
 	HK_FIELD_GET,
+	HK_FIELD_SET,
 	HK_FLOAT_LIT,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
@@ -524,9 +525,12 @@ fn check_lambda(
 
 	var env_ty = TY_INT
 	var env_init = HIR_NONE
+	var env_sid UInt32 = 0
+	var cap_extra_start = 0
 
 	if not cap_names.is_empty() {
-		env_sid := cx.hir.structs.length().to_uint32() or 0
+		env_sid = cx.hir.structs.length().to_uint32() or 0
+
 		env_name := f"__env_{env_sid}"
 		cx.hir.structs.append(
 			HirStruct(
@@ -551,6 +555,7 @@ fn check_lambda(
 			)
 		)
 		cex := cx.hir.push_extra(cap_gets.length().to_uint32() or 0)
+		cap_extra_start = cx.hir.extra.length()
 		for g in cap_gets { _p := cx.hir.push_extra(g) }
 		env_init = cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, cex, span.clone())
 	}
@@ -603,6 +608,7 @@ fn check_lambda(
 	}
 
 	var prelude = List[UInt32]()
+	var cap_clids = List[UInt32]()
 
 	for k in 0..cap_names.length() {
 		env_get := cx.hir.add_node(HK_LOCAL_GET, env_ty, 0, 0, span.clone())
@@ -614,9 +620,11 @@ fn check_lambda(
 			span.clone(),
 		)
 		clid := cx.declare_local(cap_names[k].clone(), cap_types[k], cap_muts[k])
+		cap_clids.append(clid)
 		prelude.append(cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, clid, fget, span.clone()))
 	}
 
+	body_node_start := cx.hir.tags.length()
 	var actual_ret = ann_ret
 	var body_hir = HIR_NONE
 
@@ -680,6 +688,56 @@ fn check_lambda(
 		)
 	}
 
+	// Mark any captured `var` local that the lambda body actually mutates as a
+	// borrowed pointer field in the env struct + pointer-backed local in the lambda.
+	var ptr_lids = Map[UInt32, Bool]()
+
+	if not cap_names.is_empty() {
+		var mutated_clids = Map[UInt32, Bool]()
+
+		for ni in body_node_start..cx.hir.tags.length() {
+			nt := cx.hir.tags[ni]
+			if nt == HK_LOCAL_SET or nt == HK_FIELD_SET or nt == HK_LOCAL_ADDR {
+				mutated_clids[cx.hir.a[ni]] = true
+			}
+		}
+
+		var cap_borrows = List[Bool]()
+		var any_borrow = false
+
+		for k in 0..cap_names.length() {
+			bor := (
+				cap_muts[k]
+				and not cap_narrowed[k]
+				and mutated_clids.contains(cap_clids[k])
+			)
+			cap_borrows.append(bor)
+
+			if bor {
+				any_borrow = true
+				ptr_lids[cap_clids[k]] = true
+
+				addr_n := cx.hir.add_node(
+					HK_LOCAL_ADDR,
+					cap_types[k],
+					cap_lids[k],
+					0,
+					span.clone(),
+				)
+				cx.hir.extra[cap_extra_start + k] = addr_n
+			}
+		}
+
+		if any_borrow {
+			cx.hir.structs[env_sid.to_int()].field_borrows = cap_borrows
+		}
+	}
+
+	lam_local_is_ptr := if ptr_lids.is_empty() {
+		List[Bool]()
+	} else {
+		(0..cx.local_names.length()).map(li => ptr_lids.contains(li.to_uint32() or 0))
+	}
 	lam_fid := cx.hir.funcs.length().to_uint32() or 0
 	lam_name := f"__lam_{lam_fid}"
 	cx.body_nodes.append(AST_NONE)
@@ -703,6 +761,7 @@ fn check_lambda(
 			span: span.clone(),
 			param_is_var: lam_pvars,
 			param_defaults: lam_pdefs,
+			local_is_ptr: lam_local_is_ptr,
 		)
 	)
 	cx.locals = saved_locals
