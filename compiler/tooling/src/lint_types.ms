@@ -2,8 +2,9 @@
 // what a receiver is (`s.length() == 0` on a String) read it here, as the C lint reads
 // the type facts of the checked program (src/tooling/lint.c).
 import (
-	HirModule from "@hir/hir.ms",
+	HK_CALL, HK_EXPR_STMT, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
+	TY_ENUM_BASE, TY_STRUCT_BASE from "@hir/types.ms",
 )
 
 // The type of the last HIR node written at each span of one source file, as shown. The
@@ -12,29 +13,85 @@ import (
 export type TypeIndex {
 	names Map[Int, String]
 	tags Map[Int, UInt8] = Map[Int, UInt8]()
+	// The function each call written at a span calls, and the function each declaration
+	// written at a span declares, by function id.
+	callees Map[Int, UInt32] = Map[Int, UInt32]()
+	decls Map[Int, UInt32] = Map[Int, UInt32]()
+	// The project's enums by shown name: their case names and, per case, the shown type
+	// of each payload field; and every struct and enum name.
+	cases Map[String, List[String]] = Map[String, List[String]]()
+	payloads Map[String, List[List[String]]] = Map[String, List[List[String]]]()
+	type_names Set[String] = Set[String]()
 }
 
 fn span_key(start, end UInt32) Int => start.to_int() * 4294967296 + end.to_int()
 
 // One index per module of the checked project, by module index.
 export fn type_indexes(hir HirModule) List[TypeIndex] {
+	var cases = Map[String, List[String]]()
+	var payloads = Map[String, List[List[String]]]()
+	var type_names = Set[String]()
+	for sid in 0..hir.structs.length() {
+		type_names.add(type_show(hir, TY_STRUCT_BASE + (sid.to_uint32() or 0)))
+	}
+
+	for eid in 0..hir.enums.length() {
+		def := hir.enums[eid]
+		name := type_show(hir, TY_ENUM_BASE + (eid.to_uint32() or 0))
+		type_names.add(name.clone())
+		cases[name.clone()] = def.case_names.clone()
+		payloads[name] = def.case_field_types.map(
+			fields => fields.map(ty => type_show(hir, ty))
+		)
+	}
+
 	var files = List[TypeIndex]()
 	var shown = Map[Int, String]()
 
 	for i in 1..hir.tags.length() {
 		span := hir.spans[i]
 		while files.length() <= span.file.to_int() {
-			files.append(TypeIndex(Map[Int, String]()))
+			files.append(
+				TypeIndex(
+					Map[Int, String](),
+					cases: cases.clone(),
+					payloads: payloads.clone(),
+					type_names: type_names.clone(),
+				)
+			)
 		}
 
 		key := span_key(span.start, span.end)
 
-		if span.end > span.start {
+		// A statement shares its span with the expression it holds, whose type is the
+		// one the rules want.
+		if span.end > span.start and hir.tags[i] != HK_EXPR_STMT {
 			ty := hir.tys[i].to_int()
 			if not shown.contains(ty) { shown[ty] = type_show(hir, hir.tys[i]) }
 			files[span.file.to_int()].names[key] = shown[ty].clone()
 			files[span.file.to_int()].tags[key] = hir.tags[i]
+			if hir.tags[i] == HK_CALL {
+				files[span.file.to_int()].callees[key] = hir.a[i]
+			}
 		}
+	}
+
+	for fn_id in 0..hir.funcs.length() {
+		span := hir.funcs[fn_id].span
+		while files.length() <= span.file.to_int() {
+			files.append(
+				TypeIndex(
+					Map[Int, String](),
+					cases: cases.clone(),
+					payloads: payloads.clone(),
+					type_names: type_names.clone(),
+				)
+			)
+		}
+		files[span.file.to_int()].decls[span_key(span.start, span.end)] = (
+			fn_id.to_uint32()
+			or 0
+		)
 	}
 
 	return files
@@ -49,4 +106,14 @@ export fn type_at(index TypeIndex, start, end UInt32) String {
 // none.
 export fn tag_at(index TypeIndex, start, end UInt32) UInt8 {
 	return index.tags.get(span_key(start, end)) or 0
+}
+
+// The function the call written `[start, end)` calls, or `none`.
+export fn callee_at(index TypeIndex, start, end UInt32) UInt32? {
+	return index.callees.get(span_key(start, end))
+}
+
+// The function declared at `[start, end)`, or `none`.
+export fn decl_at(index TypeIndex, start, end UInt32) UInt32? {
+	return index.decls.get(span_key(start, end))
 }

@@ -100,7 +100,7 @@ import (
 	HK_WHILE,
 	HirStruct,
 	PURITY_PARTIAL from "./hir.ms",
-	type_show from "./type_show.ms",
+	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_BYTES,
 	TY_ERROR,
@@ -138,6 +138,7 @@ import (
 	nullable_inner,
 	result_ok,
 	struct_idx from "./types.ms",
+	native_sigs from "@natives/native_sigs.ms",
 	BOP_ADD,
 	BOP_AND,
 	BOP_DIV,
@@ -146,6 +147,7 @@ import (
 	BOP_GT,
 	BOP_LE,
 	BOP_LT,
+	BOP_MOD,
 	BOP_MUL,
 	BOP_NE,
 	BOP_OR,
@@ -165,6 +167,21 @@ export fn emit_equal(
 	if depth >= 8 {
 		return cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span)
 	}
+
+	// A type that declares its own `equals` compares through it.
+	if is_struct_ty(ty) or is_enum_ty(ty) {
+		own := cx.lookup_method_fn(ty, "equals")
+
+		if own != null {
+			cx.pending_funcs.append(own)
+
+			cex := cx.hir.push_extra(2)
+			_l := cx.hir.push_extra(lhs)
+			_r := cx.hir.push_extra(rhs)
+			return cx.hir.add_node(HK_CALL, TY_BOOL, own, cex, span)
+		}
+	}
+
 	if ty == TY_STRING {
 		return cx.hir.add_node(HK_STR_EQ, TY_BOOL, lhs, rhs, span)
 	}
@@ -340,6 +357,18 @@ export fn emit_to_string(
 		return cx.emit_str_lit("...", span)
 	}
 	if ety == TY_STRING { return eh }
+	if is_word_ty(cx, ety) {
+		return cx.extern_runtime_call(
+			"msrt_bigint_to_string",
+			[ety],
+			TY_STRING,
+			[eh],
+			span,
+		)
+	}
+	if ety == TY_UINT64 {
+		return emit_int_method(cx, eh, ety, "to_string", [], span)
+	}
 
 	if is_int_type(ety) {
 		val := if ety == TY_INT {
@@ -571,10 +600,11 @@ export fn emit_to_string(
 
 	if is_struct_ty(ety) {
 		st := cx.hir.structs[struct_idx(ety).to_int()].clone()
-		mkey := f"{st.name}.to_string"
+		mkey := f"{st.name}__to_string"
 		mfid := cx.fn_index.get(mkey)
 
-		if mfid != null {
+		// Only a `to_string()` that answers a String is the text form.
+		if mfid != null and cx.hir.funcs[mfid.to_int()].ret_type == TY_STRING {
 			cx.pending_funcs.append(mfid)
 
 			cex := cx.hir.push_extra(1)
@@ -765,6 +795,12 @@ fn emit_clamp_index(var cx Checker, n_h, len_h UInt32, move span Span) UInt32 {
 	return cx.hir.add_node(HK_IF, TY_INT, lt0, ie1, span)
 }
 
+// The runtime's in-place sort reads 8-byte signed Ints; every other number orders by
+// `>`.
+fn sorts_by_operator(ety UInt32) Bool {
+	return ety != TY_INT and (is_int_type(ety) or is_float_type(ety))
+}
+
 fn emit_list_sort_body(
 	var cx Checker,
 	out_id,
@@ -776,12 +812,20 @@ fn emit_list_sort_body(
 ) List[UInt32] {
 	ety := cx.list_elem(rty)
 	tag_n := cx.hir.tags.length()
-	cmp_id := cx.declare_local(f"__sc_{tag_n}", cx.hir.ty(cmp_h), false)
+
+	// No comparator: the elements order by `>`.
+	has_cmp := cmp_h != HIR_NONE
+	cmp_ty := if has_cmp {
+		cx.hir.ty(cmp_h)
+	} else {
+		TY_INT
+	}
+	cmp_id := cx.declare_local(f"__sc_{tag_n}", cmp_ty, false)
 	len_id := cx.declare_local(f"__sn_{tag_n}", TY_INT, false)
 	i_id := cx.declare_local(f"__si_{tag_n}", TY_INT, true)
 	j_id := cx.declare_local(f"__sj_{tag_n}", TY_INT, true)
 	key_id := cx.declare_local(f"__sk_{tag_n}", ety, false)
-	d_cmp := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, cmp_id, cmp_h, span.clone())
+	var d_cmp = HIR_NONE
 	g_o0 := list_read(cx, out_id, recv_val, rty, span.clone())
 	ln_e := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_o0, 0, span.clone())
 	d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln_e, span.clone())
@@ -805,13 +849,20 @@ fn emit_list_sort_body(
 	g_j1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 	oj := cx.hir.add_node(HK_LIST_GET, ety, g_o2, g_j1, span.clone())
 	g_key0 := cx.hir.add_node(HK_LOCAL_GET, ety, key_id, 0, span.clone())
-	g_cmp := cx.hir.add_node(HK_LOCAL_GET, cx.hir.ty(cmp_h), cmp_id, 0, span.clone())
-	cex := cx.hir.push_extra(2)
-	_a0 := cx.hir.push_extra(oj)
-	_a1 := cx.hir.push_extra(g_key0)
-	cmp_res := cx.hir.add_node(HK_INDIRECT_CALL, TY_INT, g_cmp, cex, span.clone())
-	z1 := cx.emit_int_lit(TY_INT, 0, span.clone())
-	cmp_gt0 := cx.hir.add_node(HK_CMP_GT, TY_BOOL, cmp_res, z1, span.clone())
+	var cmp_gt0 = cx.hir.add_node(HK_CMP_GT, TY_BOOL, oj, g_key0, span.clone())
+
+	if has_cmp {
+		d_cmp = cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, cmp_id, cmp_h, span.clone())
+
+		g_cmp := cx.hir.add_node(HK_LOCAL_GET, cmp_ty, cmp_id, 0, span.clone())
+		cex := cx.hir.push_extra(2)
+		_a0 := cx.hir.push_extra(oj)
+		_a1 := cx.hir.push_extra(g_key0)
+		cmp_res := cx.hir.add_node(HK_INDIRECT_CALL, TY_INT, g_cmp, cex, span.clone())
+		z1 := cx.emit_int_lit(TY_INT, 0, span.clone())
+		cmp_gt0 = cx.hir.add_node(HK_CMP_GT, TY_BOOL, cmp_res, z1, span.clone())
+	}
+
 	inner_cond := cx.hir.add_node(HK_AND, TY_BOOL, j_ge0, cmp_gt0, span.clone())
 	g_j2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 	one2 := cx.emit_int_lit(TY_INT, 1, span.clone())
@@ -847,6 +898,8 @@ fn emit_list_sort_body(
 		span.clone(),
 	)
 	oloop := cx.hir.add_node(HK_WHILE, TY_VOID, outer_cond, obody, span)
+	if not has_cmp { return [d_len, d_i, oloop] }
+
 	return [d_cmp, d_len, d_i, oloop]
 }
 
@@ -1202,6 +1255,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 			or mname == "to_uint64"
 			or mname == "to_float"
 			or mname == "to_float32"
+			or mname == "to_decimal"
 			or mname == "to_string"
 			or mname == "to_hex"
 			or mname == "to_binary"
@@ -2156,10 +2210,28 @@ export fn emit_list_method(
 				cloned,
 				span.clone(),
 			)
-			optr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
-			srt := cx.hir.add_node(HK_LIST_SORT, TY_VOID, optr, 0, span.clone())
 			g_out := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
 			fin := cx.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone())
+
+			if sorts_by_operator(cx.list_elem(rty)) {
+				var stmts = [d_out]
+				stmts.append_all(
+					emit_list_sort_body(
+						cx,
+						out_id,
+						HIR_NONE,
+						HIR_NONE,
+						rty,
+						HIR_NONE,
+						span.clone(),
+					)
+				)
+				stmts.append(fin)
+				return cx.emit_block_expr(rty, stmts, span)
+			}
+
+			optr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
+			srt := cx.hir.add_node(HK_LIST_SORT, TY_VOID, optr, 0, span.clone())
 			return cx.emit_block_expr(rty, [d_out, srt, fin], span)
 		}
 
@@ -2712,6 +2784,19 @@ export fn emit_list_method(
 	}
 
 	if mname == "sort" {
+		if argc == 0 and sorts_by_operator(cx.list_elem(rty)) and has_place {
+			stmts := emit_list_sort_body(
+				cx,
+				recv_local,
+				recv_val,
+				ptr_h,
+				rty,
+				HIR_NONE,
+				span.clone(),
+			)
+			return cx.emit_block_expr(TY_VOID, stmts, span)
+		}
+
 		if argc == 0 {
 			return cx.hir.add_node(HK_LIST_SORT, TY_VOID, ptr_h, 0, span)
 		}
@@ -2883,6 +2968,11 @@ export fn emit_list_method(
 		d_k := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, k_id, ln, span.clone())
 		p0 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_v0 := cx.hir.add_node(HK_LOCAL_GET, ety, val_id, 0, span.clone())
+
+		// The appended slot is a placeholder the shifting overwrites: the value moves
+		// in at the final set, not here.
+		cx.hir.cloned_nodes.append(g_v0)
+
 		app_h := cx.hir.add_node(HK_LIST_APPEND, TY_VOID, p0, g_v0, span.clone())
 		g_k0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, k_id, 0, span.clone())
 		g_p0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, pos_id, 0, span.clone())
@@ -3946,6 +4036,30 @@ fn emit_checked_int_narrow(
 	return cx.emit_block_expr(res_ty, [d_v, if_h], span)
 }
 
+// The exactly equal Decimal: an unsigned 64-bit value keeps its range, every other
+// integer widens to Int first.
+fn emit_int_to_decimal(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 {
+	found := cx.hir.structs.find(st => st.name.ends_with("__Decimal"))
+	var dty = TY_ERROR
+	if found != null { dty = TY_STRUCT_BASE + found.id }
+	if rty == TY_UINT64 {
+		return cx.extern_runtime_call(
+			"msstd_decimal_from_uint",
+			[TY_UINT64],
+			dty,
+			[recv_val],
+			span,
+		)
+	}
+
+	wide := if rty == TY_INT {
+		recv_val
+	} else {
+		cx.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span.clone())
+	}
+	return cx.extern_runtime_call("msstd_decimal_from_int", [TY_INT], dty, [wide], span)
+}
+
 export fn emit_int_method(
 	var cx Checker,
 	recv_val,
@@ -3980,6 +4094,9 @@ export fn emit_int_method(
 	}
 	if mname == "to_float" {
 		return cx.hir.add_node(HK_CAST, TY_FLOAT64, recv_val, 0, span)
+	}
+	if mname == "to_decimal" {
+		return emit_int_to_decimal(cx, recv_val, rty, span)
 	}
 
 	if (mname == "min" or mname == "max") and args.length() == 1 {
@@ -4448,6 +4565,106 @@ export fn emit_result_method(
 	return HIR_NONE
 }
 
+// Whether `ty` is a runtime object the program holds as one word (BigInt), whose
+// operators are calls of its own methods.
+export fn is_word_ty(cx Checker, ty UInt32) Bool {
+	return is_struct_ty(ty) and cx.hir.structs[struct_idx(ty)].is_word
+}
+
+// `-value` on a word type: the runtime's `negate`, or `HIR_NONE` when the type has none.
+export fn emit_word_negate(var cx Checker, operand, ty UInt32, move span Span) UInt32 {
+	name := f"msstd_{declared_name(cx.hir.structs[struct_idx(ty)].name).lower()}_negate"
+	if not has_native(cx, name) { return HIR_NONE }
+
+	return cx.extern_runtime_call(name, [ty], ty, [operand], span)
+}
+
+// Whether the runtime has a native called `name`.
+fn has_native(var cx Checker, name String) Bool {
+	if cx.native_names.is_empty() {
+		for sig in native_sigs() {
+			cx.native_names[sig.name.clone()] = true
+		}
+	}
+	return cx.native_names.contains(name)
+}
+
+// `left op right` on a word type, as C lowers it: the runtime's `msstd_<type>_<word>`,
+// or the word a type without it has instead. A comparison reads `compare` against
+// zero. `/` and `%` are `quotient` and `modulo`, which fault on a zero divisor.
+fn emit_word_op(var cx Checker, op, lhs, rhs, ty UInt32, move span Span) UInt32 {
+	var word = ""
+	var fallback = ""
+
+	if op == BOP_ADD {
+		word = "add"
+	} else if op == BOP_SUB {
+		word = "subtract"
+	} else if op == BOP_MUL {
+		word = "multiply"
+	} else if op == BOP_DIV {
+		word = "quotient"
+		fallback = "divide"
+	} else if op == BOP_MOD {
+		word = "modulo"
+		fallback = "remainder"
+	} else if op == BOP_EQ or op == BOP_NE {
+		word = "equal"
+		fallback = "compare"
+	} else {
+		word = "compare"
+	}
+
+	prefix := f"msstd_{declared_name(cx.hir.structs[struct_idx(ty)].name).lower()}_"
+	if not has_native(cx, f"{prefix}{word}") { word = fallback }
+	if word.is_empty() or not has_native(cx, f"{prefix}{word}") { return HIR_NONE }
+
+	arith := (
+		op == BOP_ADD
+		or op == BOP_SUB
+		or op == BOP_MUL
+		or op == BOP_DIV
+		or op == BOP_MOD
+	)
+	rty := if arith {
+		ty
+	} else if word == "equal" {
+		TY_BOOL
+	} else {
+		TY_INT
+	}
+	call := cx.extern_runtime_call(
+		f"{prefix}{word}",
+		[ty, ty],
+		rty,
+		[lhs, rhs],
+		span.clone(),
+	)
+	if arith { return call }
+
+	if word == "equal" {
+		if op == BOP_EQ { return call }
+		return cx.hir.add_node(HK_NOT, TY_BOOL, call, 0, span)
+	}
+
+	var hk = HK_CMP_GE
+
+	if op == BOP_EQ {
+		hk = HK_CMP_EQ
+	} else if op == BOP_NE {
+		hk = HK_CMP_NE
+	} else if op == BOP_LT {
+		hk = HK_CMP_LT
+	} else if op == BOP_LE {
+		hk = HK_CMP_LE
+	} else if op == BOP_GT {
+		hk = HK_CMP_GT
+	}
+
+	zero := cx.emit_int_lit(TY_INT, 0, span.clone())
+	return cx.hir.add_node(hk, TY_BOOL, call, zero, span)
+}
+
 export fn emit_binary_op(
 	var cx Checker,
 	op,
@@ -4570,6 +4787,11 @@ export fn emit_binary_op(
 
 	var lty = cx.hir.ty(lhs)
 	var rty = cx.hir.ty(rhs)
+
+	if is_word_ty(cx, lty) and lty == rty {
+		word := emit_word_op(cx, op, lhs, rhs, lty, span.clone())
+		if word != HIR_NONE { return word }
+	}
 
 	if op == BOP_EQ or op == BOP_NE {
 		if is_nullable_ty(lty) and nullable_inner(lty) == rty {

@@ -1,10 +1,13 @@
 import (
 	canonicalize from "@std/os/fs.ms",
+	dirname from "@std/os/path.ms",
 	expect_equal from "@std/test/test.ms",
 
 	lint_project_effects from "./effects_project.ms",
 	check_project_hir_tests from "@hir/check_project.ms",
+	Package from "@project/attach.ms",
 	load_project_with_tests from "@project/loader.ms",
+	PackageManifest from "@project/package_manifest.ms",
 )
 
 // `line:column` of `offset` in `source`; a tab counts four columns.
@@ -40,9 +43,6 @@ fn reached(fixture String) List[String]! {
 	)
 }
 
-// The C lint also reports 25:14 `compare_loud -> Loud.equals`: the checker lowers `==`
-// on a type to its fields and never calls the type's own `equals`, so that edge is
-// missing.
 test "reports the effects the call graph reaches where the C lint does" {
 	found := reached("lint-effects-completeness")?
 	expect_equal(
@@ -50,6 +50,7 @@ test "reports the effects the call graph reaches where the C lint does" {
 		[
 			"12:12 `caller_uses_default` reaches std.console.write: caller_uses_default -> log_val -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter",
 			"20:5 `Loud.equals` reaches std.console.write: Loud.equals -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter",
+			"25:14 `compare_loud` reaches std.console.write: compare_loud -> Loud.equals -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter",
 			"31:12 `call_native` reaches ffi: call_native -> native_probe; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter"
 		],
 	)?
@@ -69,4 +70,42 @@ test "inserts the allow line above the declaration" {
 	expect_equal(fix.fix_start, 0)?
 	expect_equal(fix.fix_end, 0)?
 	expect_equal(fix.replacement, "// ms: allow_effect std.console.write\n")?
+}
+
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.env.read
+test "blames the package manifest for an effect it does not declare" {
+	path := canonicalize("../../tests/commands/check/lint-effects-fix/input/main.ms")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	root := dirname(path)
+	package := Package(
+		"example.com/acme/wire@v1",
+		"example.com/acme/wire",
+		"example.com/acme/wire#v1",
+		root.clone(),
+		PackageManifest(root.clone(), f"{root}/ms.toml"),
+		Map[String, String](),
+		false,
+	)
+	capped := lint_project_effects(graph, hir, [package.clone()])
+	expect_equal(capped.length(), 1)?
+	expect_equal(
+		capped[0]
+		.finding
+		.message
+		.ends_with(
+			"this package's ms.toml does not declare std.console.write, so add it under [effects] in the package manifest or remove the call"
+		),
+		true,
+	)?
+	expect_equal(capped[0].finding.has_fix, false)?
+
+	var allowed = package.clone()
+	allowed.manifest.effects = ["std.console.*"]
+
+	// A declared effect lifts the cap; the ordinary rule still applies.
+	open := lint_project_effects(graph, hir, [allowed])
+	expect_equal(open.length(), 1)?
+	expect_equal(open[0].finding.message.contains("package's ms.toml"), false)?
 }

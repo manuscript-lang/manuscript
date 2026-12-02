@@ -14,6 +14,7 @@ import (
 	HK_NULLABLE_WRAP,
 	HK_RES_ERR,
 	HK_RES_OK from "./hir.ms",
+	declared_name from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
 	TY_ERROR,
@@ -21,6 +22,7 @@ import (
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
+	TY_NEVER,
 	TY_NULL,
 	TY_SET_BASE,
 	TY_STRING,
@@ -217,10 +219,10 @@ export fn infer_type_bindings(
 		and pt_ast.extra[ex + 1] > 0
 	) {
 		st_name := cx.hir.structs[struct_idx(actual_ty)].name.clone()
-		prefix := f"{tname}__M"
+		cut := st_name.index_of("__M")
 
-		if st_name.starts_with(prefix) {
-			suffix := st_name.slice(prefix.length(), st_name.length())
+		if cut != null and declared_name(st_name) == tname {
+			suffix := st_name.slice(cut + 3, st_name.length())
 			parts := suffix.split("_")
 			tc := pt_ast.extra[ex + 1].to_int()
 
@@ -251,7 +253,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 	if node == HIR_NONE or expected == TY_ERROR { return node }
 
 	ety := cx.hir.ty(node)
-	if ety == expected or ety == TY_ERROR { return node }
+	if ety == expected or ety == TY_ERROR or ety == TY_NEVER { return node }
 	if (
 		(ety == TY_STRING and expected == TY_ERROR_VAL)
 		or (ety == TY_ERROR_VAL and expected == TY_STRING)
