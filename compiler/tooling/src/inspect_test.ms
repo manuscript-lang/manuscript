@@ -17,7 +17,7 @@ test "the inspect document lists locals, entities, calls and statements" {
 	hir := check_project_hir(graph)
 	root := path.slice(0, path.length() - "main.ms".length())
 	model := map_project(graph, hir, root)
-	doc := inspect_document(graph, hir, model, root)
+	doc := inspect_document(graph, hir, model, root)?
 	wanted := [
 		"\"checker_id\": \"main.ms#local#double.x@10\"",
 		"\"id\": \"main.ms#fn#double\"", "\"type\": \"fn(Int) Int\"",
@@ -40,8 +40,8 @@ test "the build id does not change between runs" {
 	root := path.slice(0, path.length() - "main.ms".length())
 	model := map_project(graph, hir, root)
 	expect_equal(
-		inspect_document(graph, hir, model, root),
-		inspect_document(graph, hir, model, root),
+		inspect_document(graph, hir, model, root)?,
+		inspect_document(graph, hir, model, root)?,
 	)?
 }
 
@@ -53,7 +53,7 @@ test "the inspect document lists constants, aliases, impls and cleanup sites" {
 	hir := check_project_hir(graph)
 	root := path.slice(0, path.length() - "main.ms".length())
 	model := map_project(graph, hir, root)
-	doc := inspect_document(graph, hir, model, root)
+	doc := inspect_document(graph, hir, model, root)?
 	wanted := [
 		"\"id\": \"main.ms#alias#Id\"", "\"id\": \"main.ms#constant#LIMIT\"",
 		"\"id\": \"main.ms#impl#Conn\"", "\"id\": \"main.ms#method#Conn.close\"",

@@ -7,8 +7,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	sha256 from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
+	StringifyOptions, stringify from "@std/data/json.ms",
 
-	json_escape_string from "./diag_fmt.ms",
 	directives_above, directives_header, source_lines from "./effect_directives.ms",
 	decl_name, is_exported from "./guide.ms",
 	children from "./lint_walk.ms",
@@ -73,83 +73,50 @@ fn line_end(source String, start Int) Int {
 	return if at > start { at } else { start }
 }
 
-// A JSON writer that lays the same document out compactly (for the digest) or in the
-// CLI's pretty form.
-type Json {
-	pretty Bool
-	text String = ""
-	depth Int = 0
-	first List[Bool] = [true]
+// The document, as the JSON encoder writes it: field order is member order, an absent
+// optional is left out.
+type JsonSpan {
+	file String
+	start, end, line, column Int
 }
 
-fn var Json.newline() Void {
-	if not self.pretty { return }
-
-	self.text += "\n" + "  ".repeat(self.depth)
+type JsonLocal {
+	checker_id, name String
+	type String
+	span JsonSpan
 }
 
-fn var Json.member() Void {
-	self.text += if self.first[self.depth] { "" } else { "," }
-	self.first[self.depth] = false
-	self.newline()
+type JsonSource {
+	file, sha256 String
 }
 
-fn var Json.open(bracket String) Void {
-	self.text += bracket
-	self.depth += 1
-	if self.first.length() <= self.depth { self.first.append(true) }
-	self.first[self.depth] = true
+type JsonEntity {
+	id, kind, name String
+	// Every member after the optional `type` has a default, so it can stay optional.
+	type String? = null
+	span JsonSpan = JsonSpan("", 0, 0, 0, 0)
+	exported Bool = false
+	effects, reach, permits List[String]? = null
 }
 
-fn var Json.close(bracket String) Void {
-	empty := self.first[self.depth]
-	self.depth -= 1
-	if not empty { self.newline() }
-	self.text += bracket
+type JsonSite {
+	id, owner, target, kind String
+	span JsonSpan
 }
 
-fn var Json.key(name String) Void {
-	self.member()
-	self.text += json_escape_string(name) + if self.pretty { ": " } else { ":" }
+type JsonDocument {
+	locals List[JsonLocal]
+	format Int
+	build_id String
+	sources List[JsonSource]
+	entities List[JsonEntity]
+	calls List[JsonSite]
+	statements List[JsonSpan]
 }
 
-fn var Json.text_member(name, value String) Void {
-	self.key(name)
-	self.text += json_escape_string(value)
-}
-
-fn var Json.number_member(name String, value Int) Void {
-	self.key(name)
-	self.text += value.to_string()
-}
-
-fn var Json.strings_member(name String, values List[String]) Void {
-	self.key(name)
-	self.open("[")
-
-	for value in values {
-		self.member()
-		self.text += json_escape_string(value)
-	}
-
-	self.close("]")
-}
-
-// A `{file, start, end, line, column}` member, or its members inline.
-fn var Json.span_fields(file, source String, offset Int) Void {
+fn json_span(file, source String, offset Int) JsonSpan {
 	at := place_of(source, offset)
-	self.text_member("file", file)
-	self.number_member("start", offset)
-	self.number_member("end", line_end(source, offset))
-	self.number_member("line", at.line)
-	self.number_member("column", at.column)
-}
-
-fn var Json.span_member(name, file, source String, offset Int) Void {
-	self.key(name)
-	self.open("{")
-	self.span_fields(file, source, offset)
-	self.close("}")
+	return JsonSpan(file.clone(), offset, line_end(source, offset), at.line, at.column)
 }
 
 // One module of the project, as the document names it.
@@ -708,101 +675,66 @@ fn entity_type(hir HirModule, model MapModel, f MapFact, paths List[String]) Str
 	return ""
 }
 
-fn write_document(
-	var json Json,
+fn json_entity(
+	f MapFact,
+	hir HirModule,
+	model MapModel,
+	paths List[String],
+	text String,
+) JsonEntity {
+	ty := entity_type(hir, model, f, paths)
+	permits := permits_of(f, text)
+	return JsonEntity(
+		f.key.clone(),
+		f.kind.clone(),
+		f.name.clone(),
+		type: if ty.is_empty() { null } else { ty },
+		span: json_span(f.file, text, entity_offset(f, text)),
+		exported: f.exported,
+		effects: if f.effects.is_empty() { null } else { f.effects.clone() },
+		reach: if f.effects.is_empty() { null } else { f.effects.clone() },
+		permits: if permits.is_empty() { null } else { permits },
+	)
+}
+
+fn document_of(
 	build_id String,
 	inspection Inspection,
 	hir HirModule,
 	model MapModel,
 	paths List[String],
-) Void {
-	json.open("{")
-	json.key("locals")
-	json.open("[")
-
-	for local in inspection.locals {
-		json.member()
-		json.open("{")
-		json.text_member("checker_id", local.id)
-		json.text_member("name", local.name)
-		json.text_member("type", local.ty)
-		json.span_member("span", local.file, local.source, local.offset)
-		json.close("}")
-	}
-
-	json.close("]")
-	json.number_member("format", 2)
-	json.text_member("build_id", build_id)
-	json.key("sources")
-	json.open("[")
-
-	for source in inspection.sources {
-		json.member()
-		json.open("{")
-		json.text_member("file", source.file)
-		json.text_member("sha256", hex_encode(sha256(source.text.to_bytes())))
-		json.close("}")
-	}
-
-	json.close("]")
-	json.key("entities")
-	json.open("[")
-
-	for f in inspection.facts {
-		json.member()
-		json.open("{")
-		json.text_member("id", f.key)
-		json.text_member("kind", f.kind)
-		json.text_member("name", f.name)
-
-		ty := entity_type(hir, model, f, paths)
-		if not ty.is_empty() { json.text_member("type", ty) }
-
-		text := inspection.texts[f.file]
-		json.span_member("span", f.file, text, entity_offset(f, text))
-		json.key("exported")
-		json.text += if f.exported { "true" } else { "false" }
-
-		if not f.effects.is_empty() {
-			json.strings_member("effects", f.effects)
-			json.strings_member("reach", f.effects)
-		}
-
-		permits := permits_of(f, text)
-		if not permits.is_empty() {
-			json.strings_member("permits", permits)
-		}
-		json.close("}")
-	}
-
-	json.close("]")
-	json.key("calls")
-	json.open("[")
-
-	for site in inspection.calls {
-		json.member()
-		json.open("{")
-		json.text_member("id", site.id)
-		json.text_member("owner", site.owner)
-		json.text_member("target", site.target)
-		json.text_member("kind", site.kind)
-		json.span_member("span", site.file, site.source, site.offset)
-		json.close("}")
-	}
-
-	json.close("]")
-	json.key("statements")
-	json.open("[")
-
-	for statement in inspection.statements {
-		json.member()
-		json.open("{")
-		json.span_fields(statement.file, statement.source, statement.offset)
-		json.close("}")
-	}
-
-	json.close("]")
-	json.close("}")
+) JsonDocument {
+	return JsonDocument(
+		inspection.locals.map(
+			l => JsonLocal(
+				l.id.clone(),
+				l.name.clone(),
+				l.ty.clone(),
+				json_span(l.file, l.source, l.offset),
+			)
+		),
+		2,
+		build_id.clone(),
+		inspection.sources.map(
+			s => JsonSource(
+				s.file.clone(),
+				hex_encode(sha256(s.text.to_bytes())),
+			)
+		),
+		inspection.facts.map(
+			f => json_entity(f, hir, model, paths, inspection.texts[f.file])
+		),
+		inspection.calls.map(
+			c => JsonSite(
+				c.id.clone(),
+				c.owner.clone(),
+				c.target.clone(),
+				c.kind.clone(),
+				json_span(c.file, c.source, c.offset),
+			)
+		),
+		inspection.statements.map(s => json_span(s.file, s.source, s.offset)),
+	)
 }
 
 // The inspect document of a checked project, `root` being the directory its files are
@@ -812,7 +744,7 @@ export fn inspect_document(
 	hir HirModule,
 	model MapModel,
 	root String,
-) String {
+) String! {
 	var paths = List[String]()
 	var sources = List[Source]()
 	var texts = Map[String, String]()
@@ -850,11 +782,11 @@ export fn inspect_document(
 	facts.sort((a, b) => a.key.compare(b.key))
 
 	inspection := Inspection(sources, locals, facts, texts, calls, statements)
-	var compact = Json(false)
-	write_document(compact, "", inspection, hir, model, paths)
-
-	build_id := hex_encode(sha256(compact.text.to_bytes()))
-	var pretty = Json(true)
-	write_document(pretty, build_id, inspection, hir, model, paths)
-	return pretty.text + "\n"
+	compact := stringify(document_of("", inspection, hir, model, paths))?
+	build_id := hex_encode(sha256(compact.to_bytes()))
+	pretty := stringify(
+		document_of(build_id, inspection, hir, model, paths),
+		StringifyOptions(indent: 2),
+	)?
+	return ok(pretty + "\n")
 }
