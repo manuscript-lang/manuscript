@@ -114,6 +114,8 @@ type OwnChecker {
 	hir &HirModule
 	// The nodes of `hir` that an explicit `.clone()` copies.
 	cloned &List[Bool]
+	// The record types with a `close` method, by struct index.
+	resources &List[Bool]
 	tables &List[LineTable]
 	func &HirFunc
 	state List[UInt8]
@@ -450,7 +452,31 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 		return
 	}
 
-	if not self.views[self.root[root]] { return }
+	owner := self.root[root]
+	ty := self.hir.ty(id)
+	resource := is_struct_ty(ty) and self.resources[struct_idx(ty)]
+	viewed := (
+		self.views[owner]
+		or (resource and owner != root and self.used_later(owner))
+	)
+
+	if resource and not viewed and self.used_later(owner) {
+		self.err(
+			id,
+			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place, or use the field at the last use of the record to move it",
+		)
+		return
+	}
+
+	if not viewed { return }
+
+	if resource {
+		self.err(
+			id,
+			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place",
+		)
+		return
+	}
 
 	self.err(
 		id,
@@ -1154,6 +1180,7 @@ fn check_func_ownership(
 	tables List[LineTable],
 	cloned List[Bool],
 	closures Map[UInt32, UInt32],
+	resources List[Bool],
 ) FnOwnFacts {
 	if func.is_extern or func.body == HIR_NONE {
 		return FnOwnFacts(func.id, [], [], [])
@@ -1198,6 +1225,7 @@ fn check_func_ownership(
 		var checker = OwnChecker(
 			hir: hir,
 			cloned: cloned,
+			resources: resources,
 			tables: tables,
 			func: func,
 			state: state,
@@ -1268,6 +1296,15 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 		cloned[node.to_int()] = true
 	}
 
+	var resources = hir.structs.map(st => false)
+
+	for i in 0..hir.structs.length() {
+		close := f"{hir.structs[i].name}__close"
+		for f in hir.funcs {
+			if f.name == close { resources[i] = true }
+		}
+	}
+
 	var closures = Map[UInt32, UInt32]()
 	for i in 0..hir.tags.length() {
 		if hir.tags[i] == HK_CLOSURE {
@@ -1275,7 +1312,17 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 		}
 	}
 	for f in hir.funcs {
-		funcs.append(check_func_ownership(hir, f, diags, tables, cloned, closures))
+		funcs.append(
+			check_func_ownership(
+				hir,
+				f,
+				diags,
+				tables,
+				cloned,
+				closures,
+				resources,
+			)
+		)
 	}
 	return OwnResult(funcs: funcs, diags: diags)
 }
