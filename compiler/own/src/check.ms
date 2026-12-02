@@ -15,6 +15,7 @@ import (
 	HK_ADD_CHECKED,
 	HK_AND,
 	HK_BLOCK,
+	HK_BREAK,
 	HK_CALL,
 	HK_CAST,
 	HK_CMP_EQ,
@@ -23,6 +24,7 @@ import (
 	HK_CMP_LE,
 	HK_CMP_LT,
 	HK_CMP_NE,
+	HK_CONTINUE,
 	HK_DIV_CHECKED,
 	HK_ENUM_FIELD,
 	HK_ENUM_TAG,
@@ -296,18 +298,25 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	}
 
 	if tag == HK_NULLABLE_OR {
-		// `x or d` takes the payload of `x`, unless the payload is a scalar.
-		self.check_expr(self.hir.lhs(id), not is_copy_type(self.hir.ty(id)))
+		// `x or d` handed to a new owner takes the payload of `x`; a scalar payload is copied.
+		self.check_expr(
+			self.hir.lhs(id),
+			move_target and not is_copy_type(self.hir.ty(id)),
+		)
 		self.check_expr(self.hir.rhs(id), false)
 		return
 	}
 
 	if tag == HK_STRUCT_INIT {
-		// Each field takes its argument.
+		// Each field takes its argument, except a `&` field, which looks at it.
 		ex := self.hir.rhs(id).to_int()
+		looks := self.hir.structs[self.hir.lhs(id).to_int()].field_borrows.clone()
+
 		for i in 0..self.hir.extra[ex].to_int() {
-			self.check_expr(self.hir.extra[ex + 1 + i], true)
+			takes := i >= looks.length() or not looks[i]
+			self.check_expr(self.hir.extra[ex + 1 + i], takes)
 		}
+
 		return
 	}
 
@@ -435,11 +444,14 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		else_id := self.hir.extra[ex + 1]
 		before := self.state.clone()
 		broken_before := self.broken.clone()
+		root_before := self.root.clone()
 		before_u := self.unreachable
 		self.check_stmt(then_id)
 
 		after_then := self.state.clone()
 		broken_then := self.broken.clone()
+		root_then := self.root.clone()
+		self.root = root_before
 		self.broken = broken_before
 
 		then_u := self.unreachable
@@ -450,8 +462,12 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		}
 
 		else_u := self.unreachable
+
 		for i in 0..self.broken.length() {
 			if self.broken[i] == HIR_NONE { self.broken[i] = broken_then[i] }
+
+			// A local that names different values on the two paths owns its own.
+			if self.root[i] != root_then[i] { self.root[i] = i }
 		}
 
 		if then_u and else_u {
@@ -483,7 +499,18 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 // giving it a new value would be unavailable on the next iteration.
 fn var OwnChecker.check_loop(body UInt32) Void {
 	before := self.state.clone()
+	root_before := self.root.clone()
 	self.check_block(body)
+	for i in 0..self.root.length() {
+		if self.root[i] != root_before[i] { self.root[i] = i }
+	}
+
+	if self.unreachable {
+		// The body always leaves the loop, so there is no next iteration.
+		self.state = before
+		self.unreachable = false
+		return
+	}
 
 	for i in 0..self.state.length() {
 		if is_copy_type(self.func.local_types[i]) { continue }
@@ -561,6 +588,12 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		self.root[idx] = idx
 		self.broken[idx] = HIR_NONE
 		self.state[idx] = OWN_LIVE
+		return
+	}
+
+	if tag == HK_BREAK or tag == HK_CONTINUE {
+		// The rest of the iteration does not run.
+		self.unreachable = true
 		return
 	}
 

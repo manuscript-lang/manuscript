@@ -143,6 +143,8 @@ export type HirStruct {
 	field_names List[String]
 	field_types List[UInt32]
 	field_defaults List[UInt32] = []
+	// Fields declared with a `&` type: they look at a value instead of owning one.
+	field_borrows List[Bool] = []
 	is_iface Bool = false
 	iface_methods List[UInt32] = []
 }
