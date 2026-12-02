@@ -920,3 +920,17 @@ test "checks List.index_of as a nullable position" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "an if with ok or error beside a result takes that result type" {
+	src := """
+		fn name() String! { return ok("a") }
+		fn run(flag Bool) Int! {
+			found := if flag { name() } else { ok("b") }
+			other := if flag { name() } else { error(Error("none")) }
+			if found.is_error() or other.is_error() { return error(Error("failed")) }
+			return ok(found.get().length() + other.get().length())
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}

@@ -127,6 +127,21 @@ export fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
 	return TY_VOID
 }
 
+// The expression a branch yields: the node itself, or the last expression of its block.
+export fn branch_value_node(hir HirModule, node UInt32) UInt32 {
+	if node == HIR_NONE or hir.tag(
+		node
+	) != HK_BLOCK { return node }
+
+	cnt := hir.rhs(node).to_int()
+	if cnt == 0 { return HIR_NONE }
+
+	last := hir.extra[hir.lhs(node).to_int() + cnt - 1]
+	if hir.tag(last) == HK_EXPR_STMT { return hir.lhs(last) }
+
+	return HIR_NONE
+}
+
 export fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
 	if node == HIR_NONE { return TY_VOID }
 	if hir.tag(node) == HK_IF {
