@@ -12,9 +12,10 @@ import (
 	hover from "./hover.ms",
 	definition, highlights, prepare_rename, references, rename from "./navigation.ms",
 	json_quote from "./rpc.ms",
+	standard_library_source from "./stdlib_source.ms",
 	document_symbols from "./symbols.ms",
 	Position, Range, apply_edit, line_starts, position_at from "./text.ms",
-	is_standard_library, uri_to_path from "./uri.ms",
+	is_standard_library, standard_module, uri_to_path from "./uri.ms",
 	build_line_table from "@syntax/diag.ms",
 	format_source from "@tooling/fmt.ms",
 )
@@ -296,6 +297,28 @@ fn var Server.sync(open Bool, params JsonValue) Bool {
 
 	version := int_of(member(document, "version")) or 0
 	path := uri_to_path(uri) or uri.clone()
+
+	if is_standard_library(uri) {
+		// A bundled module is read-only, and is the text this executable ships.
+		if not open { return true }
+
+		module := standard_module(uri)
+		if module == null { return true }
+
+		source := standard_library_source(module)
+		if source == null { return true }
+
+		self.docs.add(
+			uri.clone(),
+			Doc(
+				uri: uri.clone(),
+				path: source.path.clone(),
+				text: source.text.clone(),
+				version: version,
+			),
+		)
+		return true
+	}
 
 	if open {
 		text := text_of(member(document, "text"))

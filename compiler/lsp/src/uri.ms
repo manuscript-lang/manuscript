@@ -112,3 +112,20 @@ export fn path_to_uri(path String) String {
 
 	return out.drain_string() or path.clone()
 }
+
+// The module name of a `manuscript-stdlib:` URI (`manuscript-stdlib:///bytes.ms` names
+// `bytes.ms`), or `null` for another scheme or a malformed URI.
+export fn standard_module(uri String) String? {
+	scheme := "manuscript-stdlib:"
+	if not uri.starts_with(scheme) { return null }
+
+	rest := uri.slice(scheme.length(), uri.length())
+	if rest.starts_with("///") {
+		return rest.slice(3, rest.length()).clone()
+	}
+	if rest.starts_with("/") and not rest.starts_with("//") {
+		return rest.slice(1, rest.length()).clone()
+	}
+
+	return null
+}
