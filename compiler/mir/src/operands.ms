@@ -13,7 +13,6 @@ import (
 	MOP_CLOSURE,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
-	MOP_DROP,
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
@@ -167,7 +166,6 @@ export fn is_binary_val_op(op UInt8) Bool {
 		or op == MOP_MAP_CONTAINS
 		or op == MOP_MAP_REMOVE
 		or op == MOP_PTR_STORE
-		or op == MOP_DROP
 	)
 }
 
