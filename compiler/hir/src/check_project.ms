@@ -70,6 +70,9 @@ import (
 	is_struct_ty,
 	make_result_ty,
 	struct_idx from "./types.ms",
+	native_data_types,
+	native_intrinsic_types,
+	native_repr_words,
 	native_reprs from "@natives/native_sigs.ms",
 	AST_NONE,
 	Ast,
@@ -114,13 +117,21 @@ fn register_project_structs(
 	var mod_const_exprs List[Map[String, ConstDeclRef]],
 ) Void {
 	reprs := native_reprs()
+	repr_words := native_repr_words()
+	data_types := native_data_types()
+	intrinsic_types := native_intrinsic_types()
+	var intrinsic_type_set = Map[String, Bool]()
+	for e in intrinsic_types.entries() {
+		intrinsic_type_set[e.value.clone()] = true
+	}
 
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		ast := graph.modules[mi].ast
+		is_std := graph.modules[mi].is_stdlib
 		cx.hir.diags.append_all(ast.diags.clone())
 		check_constants(cx, ast)
-		if not graph.modules[mi].is_stdlib { check_fallthrough(cx, ast) }
+		if not is_std { check_fallthrough(cx, ast) }
 
 		for decl in ast.decls {
 			tag := ast.tag(decl)
@@ -160,26 +171,37 @@ fn register_project_structs(
 						[],
 						[],
 						is_iface: tag == NK_INTERFACE_DECL,
-						is_data: has_data_directive(
-							graph.modules[mi].source,
-							ast.span(decl).start,
+						is_data: is_std and data_types.contains(
+							sname
 						),
 					)
 				)
 
-				if tag == NK_EXTERN_TYPE and reprs.get(sname) == "value" {
-					// One word the runtime owns, passed to it by value.
-					cx.hir.structs[sid.to_int()].field_names = ["word"]
-					cx.hir.structs[sid.to_int()].field_types = [TY_INT]
-					cx.hir.structs[sid.to_int()].is_word = true
+				if tag == NK_EXTERN_TYPE {
+					words := repr_words.get(sname)
+
+					if words != null and words == 1 and reprs.get(sname) == "value" {
+						// One word the runtime owns, passed to it by value.
+						cx.hir.structs[sid.to_int()].field_names = ["word"]
+						cx.hir.structs[sid.to_int()].field_types = [TY_INT]
+						cx.hir.structs[sid.to_int()].is_word = true
+					} else if words != null and words > 0 {
+						var fnames = List[String]()
+						var ftypes = List[UInt32]()
+
+						for wi in 0..words {
+							fnames.append(f"w{wi}")
+							ftypes.append(TY_INT)
+						}
+
+						cx.hir.structs[sid.to_int()].field_names = fnames
+						cx.hir.structs[sid.to_int()].field_types = ftypes
+					}
 				}
 
-				if tag == NK_EXTERN_TYPE and reprs.get(sname) == "inline24" {
-					// Three words the runtime owns, so a copy moves all of them.
-					cx.hir.structs[sid.to_int()].field_names = ["w0", "w1", "w2"]
-					cx.hir.structs[sid.to_int()].field_types = [TY_INT, TY_INT, TY_INT]
+				if is_std and intrinsic_type_set.contains(sname) {
+					cx.intrinsic_type_ids[sname.clone()] = TY_STRUCT_BASE + sid
 				}
-
 				cx.struct_decl_nodes.append(decl)
 				cx.struct_mod_ids.append(mi)
 				cx.struct_method_decls.append([])
@@ -188,7 +210,7 @@ fn register_project_structs(
 				ename := ast.strings.get(ast.lhs(decl)).clone()
 				mangled := f"m{mi}__{ename}"
 				eid := cx.hir.enums.length().to_uint32() or 0
-				mod_enums[mi][ename] = eid
+				mod_enums[mi][ename.clone()] = eid
 				cx.hir.enums.append(
 					HirEnum(
 						eid,
@@ -197,9 +219,8 @@ fn register_project_structs(
 						[],
 						[],
 						[],
-						is_data: has_data_directive(
-							graph.modules[mi].source,
-							ast.span(decl).start,
+						is_data: is_std and data_types.contains(
+							ename
 						),
 					)
 				)
@@ -303,22 +324,6 @@ fn register_project_structs(
 			cx.hir.structs[sid.to_int()].field_borrows = fborrows
 		}
 	}
-}
-
-// Whether the comment lines just above the declaration at `offset` hold `// ms: data`.
-fn has_data_directive(source String, offset UInt32) Bool {
-	lines := source.slice(0, offset.to_int()).split("\n")
-	var i = lines.length() - 2
-
-	while i >= 0 {
-		text := lines[i].trim()
-		if text == "// ms: data" { return true }
-		if not text.starts_with("//") { return false }
-
-		i -= 1
-	}
-
-	return false
 }
 
 fn check_default_val(

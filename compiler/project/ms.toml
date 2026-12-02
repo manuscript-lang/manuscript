@@ -4,4 +4,5 @@ source = "src"
 effects = ["std.env.read", "std.fs.read"]
 
 [dependencies]
+"@natives" = { path = "../natives" }
 "@syntax" = { path = "../syntax" }
