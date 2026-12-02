@@ -563,6 +563,18 @@ export fn prune_dead_funcs(var module MirModule) Void {
 		}
 	}
 
+	// A field default is called by the runtime through a shape table, never by MIR.
+	for st in module.structs {
+		for df in st.field_default_funcs {
+			dfi := df.to_int() - 1
+
+			if dfi >= 0 and dfi < n and not is_live[dfi] {
+				is_live[dfi] = true
+				queue.append(dfi)
+			}
+		}
+	}
+
 	for st in module.structs {
 		for mf_id in st.iface_methods {
 			mfi := mf_id.to_int()
