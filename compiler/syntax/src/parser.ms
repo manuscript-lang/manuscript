@@ -755,6 +755,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		}
 	}
 
+	recv_tparam_count := fn_tparams.names.length().to_uint32() or 0
 	own_tparams := self.parse_type_params()
 	fn_tparams.names.extend(own_tparams.names)
 	fn_tparams.counts.extend(own_tparams.counts)
@@ -843,6 +844,12 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		Span(self.file, start, self.cur_span().end),
 	)
 	self.ast.add_type_params(decl_id, fn_tparams)
+
+	if recv_tparam_count > 0 {
+		self.ast.receiver_decls.append(decl_id)
+		self.ast.receiver_param_counts.append(recv_tparam_count)
+	}
+
 	return decl_id
 }
 
@@ -2950,11 +2957,15 @@ export fn parse(file UInt32, source String) Ast {
 			parser.pos += 1
 		}
 
+		var opaque = false
+
 		if parser.peek() == TK_IDENT and parser.peek_word() == "opaque" {
+			opaque = true
 			parser.pos += 1
 		}
 
 		k := parser.peek()
+		decl_count := parser.ast.decls.length()
 
 		if k == TK_IMPORT {
 			d := parser.parse_import()
@@ -2988,6 +2999,9 @@ export fn parse(file UInt32, source String) Ast {
 			parser.pos += 1
 		}
 
+		if opaque and parser.ast.decls.length() > decl_count {
+			parser.ast.opaque_decls.append(parser.ast.decls[decl_count])
+		}
 		parser.skip_newlines()
 	}
 
