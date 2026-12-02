@@ -2940,7 +2940,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 							out_lty,
 							item_loc,
 							hex,
-							span,
+							ast.span(lam).clone(),
 						)
 					}
 

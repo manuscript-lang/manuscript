@@ -469,6 +469,12 @@ export fn check_ast_impl(ast Ast) HirModule {
 	while i < cx.hir.funcs.length() {
 		decl_i := cx.fn_decl_nodes[i]
 
+		// A closure body lifted while checking another function is already complete.
+		if decl_i == AST_NONE and cx.body_nodes[i] == AST_NONE {
+			i += 1
+			continue
+		}
+
 		if (
 			decl_i != AST_NONE
 			and not ast.type_params(decl_i).is_empty()

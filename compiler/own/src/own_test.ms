@@ -329,3 +329,48 @@ test "an element of a list used after the loop is borrowed" {
 	own := check_ownership(hir)
 	expect_equal(own.diags.length(), 1)?
 }
+
+test "a closure must not move a capture nor return a part of one" {
+	src := """
+		type Job {
+			name String
+		}
+
+		fn work(move j Job) Int {
+			return j.name.length()
+		}
+
+		fn make() fn() Int {
+			copy := Job("abc")
+			return () => work(copy)
+		}
+
+		fn part(job Job) String {
+			f := () => job.name
+			return f()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 2)?
+}
+
+test "a closure result that is a part of its parameter needs a clone" {
+	src := """
+		type Person {
+			name String
+		}
+
+		fn names(people List[Person]) Int {
+			ns := people.map(p => p.name)
+			return ns.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 1)?
+}

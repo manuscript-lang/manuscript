@@ -18,6 +18,7 @@ import (
 	HK_BREAK,
 	HK_CALL,
 	HK_CAST,
+	HK_CLOSURE,
 	HK_CMP_EQ,
 	HK_CMP_GE,
 	HK_CMP_GT,
@@ -46,6 +47,7 @@ import (
 	HK_LIST_JOIN,
 	HK_LIST_LEN,
 	HK_LIST_LIT,
+	HK_LIST_MAP,
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
 	HK_LOCAL_ADDR,
@@ -110,6 +112,7 @@ type OwnChecker {
 	hir &HirModule
 	// The nodes of `hir` that an explicit `.clone()` copies.
 	cloned &List[Bool]
+	tables &List[LineTable]
 	func &HirFunc
 	state List[UInt8]
 	exit_drops List[DropSite]
@@ -136,6 +139,10 @@ type OwnChecker {
 	last_use List[Int]
 	loop_end Map[UInt32, Int]
 	ends Map[UInt32, Int]
+	// The locals a closure body takes from its environment, and the closure node when
+	// this function is a closure body.
+	captured List[Bool] = []
+	closure_at UInt32 = HIR_NONE
 	unreachable Bool = false
 	clock Int = 0
 	// The statement being checked: a change is reported at its start.
@@ -266,6 +273,15 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 		return
 	}
 
+	if is_move and self.captured[lo] and self.hir.tag(node) == HK_LOCAL_GET {
+		name := self.func.local_names[lo]
+		self.err(
+			node,
+			f"`{name}` is moved here but used again when the closure at {where(self.hir, self.tables, self.closure_at)} that captures it runs again; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed",
+		)
+		return
+	}
+
 	if is_move {
 		self.break_views(idx, lo, node, true)
 		self.state[idx] = OWN_MOVED
@@ -392,6 +408,55 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	)
 }
 
+// Whether `rhs` reads a field of the closure environment (parameter 0).
+fn OwnChecker.takes_from_env(rhs UInt32) Bool {
+	if self.hir.tag(rhs) != HK_FIELD_GET { return false }
+
+	env := self.hir.lhs(rhs)
+	return self.hir.tag(env) == HK_LOCAL_GET and self.hir.lhs(env) == 0
+}
+
+// A closure returns a new value: a part of a captured value or of its own parameter
+// needs a `.clone()`.
+fn var OwnChecker.closure_result(value, report, item UInt32) Void {
+	if is_copy_type(self.hir.ty(value)) or self.cloned[value.to_int()] { return }
+
+	var base = value
+	var parts = 0
+
+	while self.hir.tag(base) == HK_FIELD_GET or self.hir.tag(base) == HK_LIST_GET {
+		base = self.hir.lhs(base)
+		parts += 1
+	}
+
+	if parts == 0 or self.hir.tag(
+		base
+	) != HK_LOCAL_GET { return }
+
+	root := self.hir.lhs(base).to_int()
+	if root >= self.captured.length() { return }
+
+	if self.captured[root] {
+		self.err(
+			report,
+			"the closure's result is a part of a value it captures, but a closure returns a new value; return a `.clone()` of the part",
+		)
+		return
+	}
+
+	named := if item == HIR_NONE {
+		root > 0 and root < self.func.param_names.length()
+	} else {
+		root == item.to_int()
+	}
+	if not named { return }
+
+	self.err(
+		report,
+		f"the closure's result is a part of `{self.func.local_names[root]}`, but a closure returns a new value; return a `.clone()` of the part",
+	)
+}
+
 fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if id == HIR_NONE { return }
 
@@ -515,6 +580,14 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		// Reads both operands.
 		self.check_expr(self.hir.lhs(id), false)
 		self.check_expr(self.hir.rhs(id), false)
+		return
+	}
+
+	if tag == HK_LIST_MAP {
+		// `list.map(x => body)`: each result is a new value.
+		ex := self.hir.rhs(id).to_int()
+		self.check_expr(self.hir.extra[ex], false)
+		self.closure_result(self.hir.extra[ex + 1], id, self.hir.lhs(id))
 		return
 	}
 
@@ -680,6 +753,9 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 	if tag == HK_LOCAL_DEF {
 		lid := self.hir.lhs(id)
+		if self.closure_at != HIR_NONE and self.takes_from_env(self.hir.rhs(id)) {
+			self.captured[lid.to_int()] = true
+		}
 		if self.bind_view(
 			lid,
 			self.hir.rhs(id),
@@ -747,6 +823,10 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		// A `&` result looks at what it returns, but `x or d` takes its operand; any
 		// other result is a new owner.
 		value := self.hir.lhs(id)
+		if self.closure_at != HIR_NONE {
+			self.closure_result(value, self.closure_at, HIR_NONE)
+		}
+
 		views := self.func.ret_borrow and self.hir.tag(value) != HK_NULLABLE_OR
 		self.check_expr(value, not views)
 		self.unreachable = true
@@ -806,6 +886,7 @@ fn check_func_ownership(
 	var diags List[Diagnostic],
 	tables List[LineTable],
 	cloned List[Bool],
+	closures Map[UInt32, UInt32],
 ) FnOwnFacts {
 	if func.is_extern or func.body == HIR_NONE {
 		return FnOwnFacts(func.id, [], [], [])
@@ -850,6 +931,7 @@ fn check_func_ownership(
 		var checker = OwnChecker(
 			hir: hir,
 			cloned: cloned,
+			tables: tables,
 			func: func,
 			state: state,
 			exit_drops: List[DropSite](),
@@ -867,6 +949,8 @@ fn check_func_ownership(
 			last_use: last_use.clone(),
 			loop_end: loop_end.clone(),
 			ends: Map[UInt32, Int](),
+			captured: func.local_types.map(t => false),
+			closure_at: closures.get(func.id) or HIR_NONE,
 		)
 		checker.check_block(checker.func.body)
 
@@ -916,8 +1000,15 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 	for node in hir.cloned_nodes {
 		cloned[node.to_int()] = true
 	}
+
+	var closures = Map[UInt32, UInt32]()
+	for i in 0..hir.tags.length() {
+		if hir.tags[i] == HK_CLOSURE {
+			closures[hir.a[i]] = i.to_uint32() or 0
+		}
+	}
 	for f in hir.funcs {
-		funcs.append(check_func_ownership(hir, f, diags, tables, cloned))
+		funcs.append(check_func_ownership(hir, f, diags, tables, cloned, closures))
 	}
 	return OwnResult(funcs: funcs, diags: diags)
 }
