@@ -1924,6 +1924,7 @@ fn var Parser.parse_stmt() UInt32 {
 		}
 
 		vname := self.peek_word()
+		name_sp := self.cur_span()
 		name_id := self.intern_advance()
 
 		if self.peek() == TK_COLON {
@@ -1957,12 +1958,14 @@ fn var Parser.parse_stmt() UInt32 {
 			)
 		}
 
-		return self.ast.add_node(
+		var_node := self.ast.add_node(
 			NK_VAR,
 			name_id,
 			init,
 			Span(self.file, start, self.cur_span().end),
 		)
+		self.ast.name_spans[var_node] = name_sp
+		return var_node
 	}
 
 	if k == TK_WHILE {
@@ -3496,6 +3499,7 @@ fn var Parser.parse_if() UInt32 {
 		bstart := self.cur_span().start
 		self.pos += 1
 
+		name_sp := self.cur_span()
 		name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
 		_eq := self.expect(TK_EQ, "`=`")
 		val := self.parse_expr(1)
@@ -3505,6 +3509,7 @@ fn var Parser.parse_if() UInt32 {
 			val,
 			Span(self.file, bstart, self.cur_span().end),
 		)
+		self.ast.name_spans[cond] = name_sp
 	} else if (
 		(self.peek() == TK_IDENT or self.peek() == TK_UNDERSCORE)
 		and self.peek_at(1) == TK_COLON_EQ
