@@ -318,6 +318,20 @@ fn end_of(scan Scan, id UInt32) UInt32 => exact_end(
 	scan.ast.span(id).end,
 )
 
+// The rightmost offset written in a node (a binary node's own span is its operator).
+fn last_end(scan Scan, id UInt32) UInt32 {
+	var last = end_of(scan, id)
+
+	for child in children(scan.ast, id) {
+		if child != 0 {
+			at := last_end(scan, child)
+			if at > last { last = at }
+		}
+	}
+
+	return last
+}
+
 fn text_between(scan Scan, from, to UInt32) String {
 	if from > to { return "" }
 	return scan.source.to_bytes().view(from.to_int(), to.to_int()).decode_utf8() or ""
@@ -360,11 +374,12 @@ fn temp_return(
 	if returned == 0 or not is_ident(scan, returned, name_of(scan, ast.lhs(first))) { return }
 
 	from := start_of(scan, first)
-	to := end_of(scan, returned)
+	to := last_end(scan, returned)
 	begin := first_start(scan, value)
-	if begin >= end_of(scan, value) { return }
+	finish := last_end(scan, value)
+	if begin >= finish { return }
 
-	expr := text_between(scan, begin, end_of(scan, value))
+	expr := text_between(scan, begin, finish)
 	if not balanced_line(expr) or text_between(scan, from, to).contains(
 		"//"
 	) { return }
@@ -405,7 +420,7 @@ fn trailing_return(scan Scan, decl UInt32, var findings List[LintFinding]) Void 
 
 	bytes := scan.source.to_bytes()
 	var from = start_of(scan, last).to_int()
-	var to = if value == 0 { from + 6 } else { end_of(scan, value).to_int() }
+	var to = if value == 0 { from + 6 } else { last_end(scan, value).to_int() }
 	while from > 0 and (bytes[from - 1] == 32 or bytes[from - 1] == 9) {
 		from -= 1
 	}
