@@ -143,7 +143,7 @@ fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? 
 
 // The hover of the member `hit` of the module `file` of `graph`, checked as `hir`.
 // The type of the value in front of the member `hit`.
-fn member_receiver(hir HirModule, file UInt32, ast Ast, hit MemberHit) UInt32? {
+export fn member_receiver(hir HirModule, file UInt32, ast Ast, hit MemberHit) UInt32? {
 	target := ast.span(ast.lhs(hit.node))
 	found := receiver_type(hir, file, target.start, target.end)
 	if found != null { return found }

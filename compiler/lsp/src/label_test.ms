@@ -98,3 +98,11 @@ test "a local of a generic method of the collections shows its type" {
 	found := hover(path, source, files, std_index_build(), Position(line, 5))
 	expect_true(found.contains("acc A"))?
 }
+
+test "a method called on a bounded type variable shows the bound's declaration" {
+	source := "fn order[T Comparable & Clonable](a, b T) Int {\n\treturn a.compare(b)\n}\n"
+	files := {"/tmp/probe.ms": source.clone()}
+	found := hover("/tmp/probe.ms", source, files, std_index_build(), Position(1, 12))
+	expect_true(found.contains("compare"))?
+	expect_true(found.contains("fn(T) Int"))?
+}

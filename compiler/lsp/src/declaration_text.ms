@@ -119,7 +119,7 @@ export fn constant_declaration(source String, ast Ast, at Int, shown String) Str
 }
 
 // `text` with each whole word `from` written as `to`.
-fn replace_word(text, from, to String) String {
+export fn replace_word(text, from, to String) String {
 	var out = text.clone()
 	var at = find_name(out, 0, from)
 
