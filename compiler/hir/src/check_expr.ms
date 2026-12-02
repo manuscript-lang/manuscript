@@ -1787,6 +1787,25 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				return cx.hir.add_node(HK_INT_LIT, cty, id, 0, span)
 			}
 
+			cref := cx.const_exprs.get(name)
+
+			if cref != null and cref.mod_id < cx.mod_asts.length() {
+				c_mod := cref.mod_id
+				c_expr := cref.expr_node
+				c_ty := cref.ty_node
+				cast_ast := cx.mod_asts[c_mod].clone()
+				val_h := check_expr(cx, cast_ast, c_expr)
+
+				if c_ty != AST_NONE {
+					cty := resolve_type_node(cx, cast_ast, c_ty)
+					if cty != TY_ERROR {
+						return coerce_expr(cx, val_h, cty, span)
+					}
+				}
+
+				return val_h
+			}
+
 			fid := cx.fn_index.get(name)
 			if fid != null {
 				return fn_ref_closure(cx, fid, span.clone())
