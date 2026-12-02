@@ -3,11 +3,7 @@
 // always escaped as \uXXXX. Pass `escape_c1: true` to escape U+0080 to U+009F too, and
 // `html_safe: true` to escape `<`, `>`, `&`, U+2028 and U+2029 so the result can sit in an
 // HTML script block or be read as JavaScript.
-export fn quote_text(
-	text String,
-	escape_c1 Bool = false,
-	html_safe Bool = false,
-) String {
+export fn quote_text(text String, escape_c1, html_safe Bool = false) String {
 	bytes := text.view_bytes()
 	n := bytes.length()
 	var clean = true
@@ -61,7 +57,16 @@ export fn quote_text(
 			code < 32
 			or code == 127
 			or (escape_c1 and code >= 128 and code <= 159)
-			or (html_safe and (code == 60 or code == 62 or code == 38 or code == 0x2028 or code == 0x2029))
+			or (
+				html_safe
+				and (
+					code == 60
+					or code == 62
+					or code == 38
+					or code == 0x2028
+					or code == 0x2029
+				)
+			)
 		) {
 			result += "\\u"
 			result += hex4(code)
