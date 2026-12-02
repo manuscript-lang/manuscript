@@ -7,6 +7,7 @@ effects = ["std.env.read", "std.fs.read"]
 "@syntax" = { path = "../syntax" }
 "@project" = { path = "../project" }
 "@hir" = { path = "../hir" }
+"@own" = { path = "../own" }
 "@tooling" = { path = "../tooling" }
 
 [effects]

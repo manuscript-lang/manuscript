@@ -32,7 +32,8 @@ test "json_quote escapes control characters" {
 test "a request before initialize is refused, shutdown then exit ends with 0" {
 	var server = server_new("1.0")
 	early := server.handle(
-		"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\"}"
+		"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\"}",
+		null,
 	)
 	expect_equal(
 		early.messages[0],
@@ -40,7 +41,8 @@ test "a request before initialize is refused, shutdown then exit ends with 0" {
 	)?
 
 	init := server.handle(
-		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}"
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}",
+		null,
 	)
 	expect_true(
 		init.messages[0].contains(
@@ -48,22 +50,34 @@ test "a request before initialize is refused, shutdown then exit ends with 0" {
 		)
 	)?
 
-	down := server.handle("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}")
+	down := server.handle(
+		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}",
+		null,
+	)
 	expect_equal(down.messages[0], "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":null}")?
-	expect_equal(server.handle("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}").status, 0)?
+	expect_equal(
+		server.handle("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}", null).status,
+		0,
+	)?
 }
 
 test "exit before shutdown ends with 1; unknown methods and bad JSON get errors" {
 	var server = server_new("1.0")
-	void server.handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}")
+	void server.handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}", null)
 
-	unknown := server.handle("{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"nope\"}")
+	unknown := server.handle(
+		"{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"nope\"}",
+		null,
+	)
 	expect_equal(
 		unknown.messages[0],
 		"{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"error\":{\"code\":-32601,\"message\":\"method not supported\"}}",
 	)?
 
-	bad := server.handle("{")
+	bad := server.handle("{", null)
 	expect_true(bad.messages[0].contains("-32700"))?
-	expect_equal(server.handle("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}").status, 1)?
+	expect_equal(
+		server.handle("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}", null).status,
+		1,
+	)?
 }

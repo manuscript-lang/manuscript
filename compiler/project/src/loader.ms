@@ -35,7 +35,24 @@ fn fail_parse(id UInt32, move path, msg String) ParsedFile! => ok(
 	ParsedFile(id: id, path: path, source: "", ast: ast_new(), read_error: msg)
 )
 
-fn parse_file_worker(id UInt32, move path String) ParsedFile! {
+fn parse_file_worker(
+	id UInt32,
+	move path String,
+	overlay Map[String, String],
+) ParsedFile! {
+	open := overlay.get(path)
+	if open != null {
+		return ok(
+			ParsedFile(
+				id: id,
+				path: path.clone(),
+				source: open.clone(),
+				ast: parse(id, open),
+				read_error: "",
+			)
+		)
+	}
+
 	raw_res := read_file(path).wait()
 
 	if raw_res.is_error() {
@@ -189,13 +206,26 @@ fn topo_visit(
 export fn load_project(target_path String) ProjectGraph! => load_project_opts(
 	target_path,
 	false,
+	Map[String, String](),
 )
 
 export fn load_project_with_tests(
 	target_path String
-) ProjectGraph! => load_project_opts(target_path, true)
+) ProjectGraph! => load_project_opts(target_path, true, Map[String, String]())
 
-fn load_project_opts(target_path String, include_tests Bool) ProjectGraph! {
+// Loads the project as `load_project` does, but a file named in `overlay` (by canonical
+// path) takes its text from there instead of the disk: the unsaved documents of an
+// editor.
+export fn load_project_overlay(
+	target_path String,
+	overlay Map[String, String],
+) ProjectGraph! => load_project_opts(target_path, false, overlay)
+
+fn load_project_opts(
+	target_path String,
+	include_tests Bool,
+	overlay Map[String, String],
+) ProjectGraph! {
 	canon := canonicalize(target_path).get_or(normalize(target_path))
 	var seeds = List[String]()
 
@@ -227,7 +257,16 @@ fn load_project_opts(target_path String, include_tests Bool) ProjectGraph! {
 		for p in wave {
 			id := path_to_id.get(p) or 0
 			p_copy := p.clone()
-			tasks.append(promise(() => parse_file_worker(id, p_copy.clone())))
+			overlay_copy := overlay.clone()
+			tasks.append(
+				promise(
+					() => parse_file_worker(
+						id,
+						p_copy.clone(),
+						overlay_copy.clone(),
+					)
+				)
+			)
 		}
 
 		var next_wave = List[String]()

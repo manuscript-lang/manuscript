@@ -1,3 +1,5 @@
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
 // ms: allow_effect std.console.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.clock.read
@@ -16,12 +18,24 @@ export fn serve(version String) Int {
 	var output = stdout_bytes()
 	var reader = FrameReader()
 	var server = server_new(version)
+	var queue = List[String]()
+	var head = 0
 
 	while true {
+		// Everything already read is queued, so an edit knows whether another message
+		// follows it.
 		next := reader.next()
 
-		if next == null {
-			if reader.failed != "" { return fail(reader.failed) }
+		if next != null {
+			queue.append(next)
+			continue
+		}
+
+		if reader.failed != "" { return fail(reader.failed) }
+
+		if head >= queue.length() {
+			queue.clear()
+			head = 0
 
 			chunk := input.next().get_or(null)
 			if chunk == null { return 0 }
@@ -30,7 +44,13 @@ export fn serve(version String) Int {
 			continue
 		}
 
-		out := server.handle(next)
+		body := queue[head].clone()
+		head += 1
+
+		var after String? = null
+		if head < queue.length() { after = queue[head].clone() }
+
+		out := server.handle(body, after)
 		for message in out.messages {
 			output.write(frame(message).to_bytes()).get_or(void)
 		}
