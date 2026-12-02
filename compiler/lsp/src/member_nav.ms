@@ -18,14 +18,14 @@ import (
 )
 
 // Where a member is declared.
-type Site {
+export type MemberSite {
 	path, text String
 	start Int
 }
 
 // The type declared as `owner` whose member `name` has kind `kind`, among the modules
 // of the checked project.
-fn data_member(done Checked, owner, name String, tag, kind UInt8) Site? {
+fn data_member(done Checked, owner, name String, tag, kind UInt8) MemberSite? {
 	for module in done.graph.modules {
 		for decl in module.ast.decls {
 			if module.ast.tag(decl) != tag { continue }
@@ -41,7 +41,7 @@ fn data_member(done Checked, owner, name String, tag, kind UInt8) Site? {
 					and item.start < span.end.to_int()
 				)
 				if inside and item.kind == kind and item.name == name {
-					return Site(
+					return MemberSite(
 						path: module.path.clone(),
 						text: module.source.clone(),
 						start: item.start,
@@ -55,7 +55,7 @@ fn data_member(done Checked, owner, name String, tag, kind UInt8) Site? {
 }
 
 // The method `receiver.name` declared in a module of the project.
-fn method_site(done Checked, receiver, name String) Site? {
+fn method_site(done Checked, receiver, name String) MemberSite? {
 	for module in done.graph.modules {
 		if module.is_stdlib { continue }
 
@@ -70,7 +70,7 @@ fn method_site(done Checked, receiver, name String) Site? {
 
 			at := find_name(module.source, module.ast.span(decl).start.to_int(), name)
 			if at >= 0 {
-				return Site(
+				return MemberSite(
 					path: module.path.clone(),
 					text: module.source.clone(),
 					start: at,
@@ -82,7 +82,7 @@ fn method_site(done Checked, receiver, name String) Site? {
 	return null
 }
 
-fn location(docs List[Open], site Site, name String) String {
+fn location(docs List[Open], site MemberSite, name String) String {
 	starts := line_starts(site.text)
 	a := position_at(site.text, starts, site.start)
 	b := position_at(site.text, starts, site.start + name.length())
@@ -97,18 +97,14 @@ fn location(docs List[Open], site Site, name String) String {
 	)
 }
 
-// The `textDocument/definition` result for the member written at `position`, or `null`
-// when the cursor is not on a member of a project type.
-export fn member_definition(
-	docs List[Open],
+// The declaration of the member whose name is written at `offset`, or `null` when it is
+// not a member of a project type.
+export fn member_site(
 	path,
 	source String,
 	overlay Map[String, String],
-	position Position,
-) String? {
-	offset := offset_at(source, position, false)
-	if offset == null { return null }
-
+	offset Int,
+) MemberSite? {
 	ast := parse(0, source)
 	hit := member_at(ast, source, offset)
 	if hit == null { return null }
@@ -122,12 +118,12 @@ export fn member_definition(
 	if ty != null and is_struct_ty(ty) {
 		owner := done.hir.structs[struct_idx(ty)].name
 		field := data_member(done, owner, hit.name, NK_TYPE_DECL, OCC_FIELD)
-		if field != null { return location(docs, field, hit.name) }
+		if field != null { return field }
 	}
 
 	if ty != null {
 		method := method_site(done, receiver_name(type_show(done.hir, ty)), hit.name)
-		if method != null { return location(docs, method, hit.name) }
+		if method != null { return method }
 	}
 
 	// `Enum.Case`: the value in front of the dot names the enum.
@@ -135,8 +131,27 @@ export fn member_definition(
 	if ast.tag(lhs) != NK_IDENT { return null }
 
 	owner := ast.strings.get(ast.lhs(lhs)).clone()
-	found := data_member(done, owner, hit.name, NK_ENUM_DECL, OCC_CASE)
+	return data_member(done, owner, hit.name, NK_ENUM_DECL, OCC_CASE)
+}
+
+// The `textDocument/definition` result for the member written at `position`, or `null`
+// when the cursor is not on a member of a project type.
+export fn member_definition(
+	docs List[Open],
+	path,
+	source String,
+	overlay Map[String, String],
+	position Position,
+) String? {
+	offset := offset_at(source, position, false)
+	if offset == null { return null }
+
+	found := member_site(path, source, overlay, offset)
 	if found == null { return null }
+
+	ast := parse(0, source)
+	hit := member_at(ast, source, offset)
+	if hit == null { return null }
 
 	return location(docs, found, hit.name)
 }

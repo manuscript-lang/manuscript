@@ -4,6 +4,7 @@ import (
 
 	HIR_NONE, HK_BLOCK, HK_EXPR_STMT, HK_IF, HirEnum, HirModule from "./hir.ms",
 	TY_INT,
+	TY_NEVER,
 	TY_NULL,
 	TY_VOID,
 	is_int_type,
@@ -117,6 +118,8 @@ export fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
 	tty := branch_value_ty(hir, then_h)
 	ety := branch_value_ty(hir, else_h)
 	if tty != TY_VOID and tty == ety { return tty }
+	if tty == TY_NEVER and ety != TY_VOID { return ety }
+	if ety == TY_NEVER and tty != TY_VOID { return tty }
 	if tty == TY_NULL and ety != TY_VOID { return make_nullable_ty(ety) }
 	if ety == TY_NULL and tty != TY_VOID { return make_nullable_ty(tty) }
 	if is_int_type(tty) and ety == TY_INT { return tty }

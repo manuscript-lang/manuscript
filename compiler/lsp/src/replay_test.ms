@@ -99,11 +99,8 @@ test "inlay hints and type definitions replay every result" {
 
 	for i in 0..result.expected.length() {
 		line := result.expected[i]
-		if not line.contains(
-			"\"result\":["
-		) { continue }
+		if not line.contains("\"result\":[") { continue }
 
-		if result.actual[i] != line { print(f"EXP {line}\nGOT {result.actual[i]}") }
 		expect_true(result.actual[i] == line)?
 	}
 }
@@ -118,7 +115,6 @@ test "workspace replay" {
 			n => line.contains(f"\"id\":{n},")
 		) { continue }
 
-		if result.actual[i] != line { print(f"EXP {line}\nGOT {result.actual[i]}") }
 		expect_true(result.actual[i] == line)?
 	}
 }
@@ -129,11 +125,8 @@ test "code actions replay every result" {
 
 	for i in 0..result.expected.length() {
 		line := result.expected[i]
-		if not line.contains(
-			"\"result\":["
-		) { continue }
+		if not line.contains("\"result\":[") { continue }
 
-		if result.actual[i] != line { print(f"EXP {line}\nGOT {result.actual[i]}") }
 		expect_true(result.actual[i] == line)?
 	}
 }
@@ -160,7 +153,47 @@ test "definitions of members replay across files" {
 
 	for i in 0..result.expected.length() {
 		line := result.expected[i]
-		if not [2, 3, 4].any(n => line.contains(f"\"id\":{n},")) { continue }
+		if not [2, 3, 4, 5, 6, 7, 8, 10].any(
+			n => line.contains(f"\"id\":{n},")
+		) { continue }
+
+		expect_true(result.actual[i] == line)?
+	}
+}
+
+test "import paths and names replay" {
+	result := replay(cases_root() + "/imports", "$VERSION")
+	expect_true(result.failed == "")?
+
+	for i in 0..result.expected.length() {
+		line := result.expected[i]
+		if not [2, 3, 4, 5, 6, 7, 8, 9, 10].any(
+			n => line.contains(f"\"id\":{n},")
+		) { continue }
+
+		expect_true(result.actual[i] == line)?
+	}
+}
+
+test "import paths and names replay" {
+	result := replay(cases_root() + "/imports", "$VERSION")
+	expect_true(result.failed == "")?
+
+	for i in 0..result.expected.length() {
+		line := result.expected[i]
+		if not [2, 3, 4, 5, 6, 7].any(n => line.contains(f"\"id\":{n},")) { continue }
+
+		expect_true(result.actual[i] == line)?
+	}
+}
+
+test "expression hover replays literals and operators" {
+	result := replay(cases_root() + "/expression_hover", "$VERSION")
+	expect_true(result.failed == "")?
+
+	for i in 0..result.expected.length() {
+		line := result.expected[i]
+		if not [2, 3, 4, 5].any(n => line.contains(f"\"id\":{n},")) { continue }
 
 		expect_true(result.actual[i] == line)?
 	}

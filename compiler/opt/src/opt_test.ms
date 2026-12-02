@@ -221,8 +221,8 @@ test "folds nullable, result, struct, and enum wrapper/aggregate identities" {
 		}
 
 		enum Shape {
-			Circle(Int)
-			Rect(Int, Int)
+			Circle(radius Int)
+			Rect(width, height Int)
 		}
 
 		export fn fold_agg(a, b Int) Int {
@@ -243,7 +243,10 @@ test "folds nullable, result, struct, and enum wrapper/aggregate identities" {
 			return 0
 		}
 	"""
-	mir := lower_hir(check_ast(parse(0, src)))
+	checked := check_ast(parse(0, src))
+	expect_equal(checked.diags.length(), 0)?
+
+	mir := lower_hir(checked)
 	opt := optimize_mir(mir)?
 	expect_equal(verify_mir(opt).length(), 0)?
 
@@ -451,13 +454,16 @@ test "prunes dead functions while preserving main, exported, closure, and iface 
 		export fn exported_fn() Int => 10
 
 		fn main() Void {
-			f := (x Int) => used_in_closure(x)
+			f := x => used_in_closure(x)
 			_r := f(3)
 			g Greeter := Dog(4)
 			_a := g.greet()
 		}
 	"""
-	mir := lower_hir(check_ast(parse(0, src)))
+	checked := check_ast(parse(0, src))
+	expect_equal(checked.diags.length(), 0)?
+
+	mir := lower_hir(checked)
 	orig_len := mir.funcs.length()
 	opt := optimize_mir(mir)?
 	expect_equal(verify_mir(opt).length(), 0)?

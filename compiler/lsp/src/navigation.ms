@@ -6,6 +6,7 @@
 import (
 	dirname, join, normalize from "@std/os/path.ms",
 
+	member_site from "./member_nav.ms",
 	json_quote from "./rpc.ms",
 	MethodSite, StdIndex from "./std_index.ms",
 	standard_library_source, standard_uri from "./stdlib_source.ms",
@@ -175,6 +176,7 @@ fn is_identifier(name String) Bool {
 export fn rename(
 	docs List[Open],
 	roots List[String],
+	overlay Map[String, String],
 	uri String,
 	version Int,
 	path,
@@ -201,6 +203,11 @@ export fn rename(
 		return error(Error("new name must be a Manuscript identifier"))
 	}
 	if new_name == hit.name { return ok("{\"documentChanges\":[]}") }
+
+	target := target_of(docs, path, source, hit)
+	if target != null {
+		return rename_everywhere(docs, roots, overlay, target, new_name)
+	}
 	if find_name(source, 0, new_name) >= 0 {
 		return error(
 			Error(
@@ -208,9 +215,6 @@ export fn rename(
 			)
 		)
 	}
-
-	target := target_of(docs, path, source, hit)
-	if target != null { return rename_everywhere(docs, roots, target, new_name) }
 
 	var items = o.of(hit.def_start, true)
 	items.sort((a, b) => b.start - a.start)
@@ -235,6 +239,9 @@ type Target {
 	path String
 	start Int
 	name String
+	// A field, method or case: its uses are found by the type of what they are taken
+	// from.
+	member Bool = false
 }
 
 // The module a relative import spec names, from the file at `from`.
@@ -266,6 +273,15 @@ export fn is_exported(source String, start Int) Bool {
 // The declaration in another file the name `hit` stands for: an exported declaration
 // of this file, or what an import names.
 fn target_of(docs List[Open], path, source String, hit Occurrence) Target? {
+	is_member := hit.kind == OCC_METHOD or hit.kind == OCC_FIELD or hit.kind == OCC_CASE
+	if is_member and hit.start == hit.def_start {
+		return Target(
+			path: path.clone(),
+			start: hit.def_start,
+			name: hit.name.clone(),
+			member: true,
+		)
+	}
 	if hit.kind == OCC_TOP and is_exported(source, hit.def_start) {
 		return Target(path: path.clone(), start: hit.def_start, name: hit.name.clone())
 	}
@@ -323,6 +339,7 @@ fn place(path, text String, item Occurrence) Site {
 fn sites_of(
 	docs List[Open],
 	roots List[String],
+	overlay Map[String, String],
 	target Target,
 	with_declaration Bool,
 ) List[Site] {
@@ -346,9 +363,12 @@ fn sites_of(
 
 				out.append(place(file, text, item))
 			}
-
-			continue
 		}
+
+		if target.member {
+			out.extend(member_uses(file, text, overlay, target, out))
+		}
+		if file == target.path { continue }
 
 		for imported in import_names(ast, text) {
 			if imported.orig != target.name { continue }
@@ -356,11 +376,59 @@ fn sites_of(
 
 			for item in found {
 				if item.def_start != imported.local_start { continue }
-				if not with_declaration and item.start == item.def_start { continue }
 
 				out.append(place(file, text, item))
 			}
 		}
+	}
+
+	return out
+}
+
+// The uses of the member `target` written as `value.name` in `text`, which resolve to
+// it, without those `known` already has.
+fn member_uses(
+	file,
+	text String,
+	overlay Map[String, String],
+	target Target,
+	known List[Site],
+) List[Site] {
+	var out = List[Site]()
+	needle := "." + target.name
+	var from = 0
+
+	while from < text.length() {
+		found := text.slice(from, text.length()).index_of(needle)
+		if found == null { break }
+
+		at := from + found + 1
+		from = at
+
+		stop := at + target.name.length()
+		if stop < text.length() and is_word_byte(text.view_bytes().get(stop)) { continue }
+
+		duplicate := known.any(k => k.path == file and k.start == at)
+		if duplicate { continue }
+
+		declared := member_site(file, text, overlay, at)
+		if declared == null or declared.path != target.path { continue }
+		if declared.start != target.start { continue }
+
+		out.append(
+			place(
+				file,
+				text,
+				Occurrence(
+					start: at,
+					end: stop,
+					name: target.name.clone(),
+					def_start: target.start,
+					def_end: target.start + target.name.length(),
+					kind: OCC_METHOD,
+				),
+			)
+		)
 	}
 
 	return out
@@ -383,6 +451,7 @@ fn site_json(docs List[Open], item Site) String {
 export fn cross_references(
 	docs List[Open],
 	roots List[String],
+	overlay Map[String, String],
 	path,
 	source String,
 	position Position,
@@ -395,7 +464,7 @@ export fn cross_references(
 	target := target_of(docs, path, source, hit)
 	if target == null { return null }
 
-	var sites = sites_of(docs, roots, target, with_declaration)
+	var sites = sites_of(docs, roots, overlay, target, with_declaration)
 	sites.sort(
 		(a, b) => if a.line != b.line {
 			a.line - b.line
@@ -446,10 +515,11 @@ export fn cross_definition(
 fn rename_everywhere(
 	docs List[Open],
 	roots List[String],
+	overlay Map[String, String],
 	target Target,
 	new_name String,
 ) String! {
-	var sites = sites_of(docs, roots, target, true)
+	var sites = sites_of(docs, roots, overlay, target, true)
 	sites.sort(
 		(a, b) => if a.path != b.path {
 			if a.path < b.path { -1 } else { 1 } } else if a.line != b.line {

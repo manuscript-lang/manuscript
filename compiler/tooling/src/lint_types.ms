@@ -11,6 +11,7 @@ import (
 // a conversion) the span of the expression, and the last one is its value.
 export type TypeIndex {
 	names Map[Int, String]
+	tags Map[Int, UInt8] = Map[Int, UInt8]()
 }
 
 fn span_key(start, end UInt32) Int => start.to_int() * 4294967296 + end.to_int()
@@ -32,6 +33,7 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 			ty := hir.tys[i].to_int()
 			if not shown.contains(ty) { shown[ty] = type_show(hir, hir.tys[i]) }
 			files[span.file.to_int()].names[key] = shown[ty].clone()
+			files[span.file.to_int()].tags[key] = hir.tags[i]
 		}
 	}
 
@@ -41,4 +43,10 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 // The type written `[start, end)` as the checker shows it, or "" when it recorded none.
 export fn type_at(index TypeIndex, start, end UInt32) String {
 	return (index.names.get(span_key(start, end)) or "").clone()
+}
+
+// The kind of the last HIR node written `[start, end)`, or 0 when the checker recorded
+// none.
+export fn tag_at(index TypeIndex, start, end UInt32) UInt8 {
+	return index.tags.get(span_key(start, end)) or 0
 }
