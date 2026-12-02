@@ -9,6 +9,7 @@ import (
 
 	Finding, analyze, canonical_path from "./analysis.ms",
 	Fold, folding_ranges from "./folding.ms",
+	definition, highlights, prepare_rename, references, rename from "./navigation.ms",
 	json_quote from "./rpc.ms",
 	document_symbols from "./symbols.ms",
 	Position, Range, apply_edit, line_starts, position_at from "./text.ms",
@@ -22,6 +23,10 @@ ERROR_INVALID_REQUEST Int := -32600
 ERROR_NOT_FOUND Int := -32601
 ERROR_INVALID_PARAMS Int := -32602
 ERROR_NOT_INITIALIZED Int := -32002
+SERVED List[String] := [
+	"foldingRange", "formatting", "documentSymbol", "definition", "references",
+	"documentHighlight", "prepareRename", "rename"
+]
 TOKEN_LEGEND String := "\"keyword\",\"variable\",\"number\",\"string\",\"comment\",\"function\",\"type\",\"property\",\"parameter\",\"enumMember\",\"typeParameter\""
 
 // What one message produced: the messages to send, and the process status once the
@@ -122,6 +127,16 @@ fn int_of(value JsonValue?) Int? {
 	match value.clone() {
 		NumberValue(text) => return text.parse_int()
 		_ => return null
+	}
+}
+
+fn bool_of(value JsonValue?) Bool {
+	if value == null { return false }
+
+	// ms#7574: clone until match on a narrowed optional compiles.
+	match value.clone() {
+		BoolValue(flag) => return flag
+		_ => return false
 	}
 }
 
@@ -380,7 +395,7 @@ fn format_reply(id String, doc Doc) String {
 // The reply to a request about one document (`textDocument/<kind>`), or `null` for a
 // kind this server does not serve.
 fn Server.document_reply(id, kind String, params JsonValue) String? {
-	if kind != "foldingRange" and kind != "formatting" and kind != "documentSymbol" { return null }
+	if not SERVED.contains(kind) { return null }
 
 	uri := document_uri(params)
 	if uri == null { return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters") }
@@ -393,6 +408,54 @@ fn Server.document_reply(id, kind String, params JsonValue) String? {
 		return reply_result(id, "[]")
 	}
 	if kind == "documentSymbol" { return reply_result(id, document_symbols(doc.text)) }
+
+	if (
+		kind == "definition"
+		or kind == "references"
+		or kind == "documentHighlight"
+		or kind == "prepareRename"
+		or kind == "rename"
+	) {
+		position := position_of(member(params, "position"))
+		if position == null {
+			return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters")
+		}
+		if kind == "definition" {
+			return reply_result(id, definition(doc.uri, doc.text, position))
+		}
+		if kind == "documentHighlight" {
+			return reply_result(id, highlights(doc.text, position))
+		}
+
+		if kind == "rename" {
+			new_name := text_of(member(params, "newName")) or ""
+			done := rename(doc.uri, doc.version, doc.path, doc.text, position, new_name)
+			if done.is_error() {
+				return reply_error(id, ERROR_INVALID_PARAMS, done.err().message)
+			}
+
+			return reply_result(id, done.get())
+		}
+
+		if kind == "rename" {
+			new_name := text_of(member(params, "newName")) or ""
+			done := rename(doc.uri, doc.version, doc.path, doc.text, position, new_name)
+			if done.is_error() {
+				return reply_error(id, ERROR_INVALID_PARAMS, done.err().message)
+			}
+
+			return reply_result(id, done.get())
+		}
+
+		if kind == "prepareRename" {
+			return reply_result(id, prepare_rename(doc.text, position))
+		}
+
+		context := member(params, "context")
+		include := context != null and bool_of(member(context, "includeDeclaration"))
+		return reply_result(id, references(doc.uri, doc.text, position, include))
+	}
+
 	if kind == "foldingRange" {
 		return reply_result(
 			id,
