@@ -187,6 +187,10 @@ type Resolver {
 	out List[Occurrence]
 	// The type parameters met so far, by declaration and name.
 	type_params Map[String, Binding] = Map[String, Binding]()
+	// A name to find the scope of: when it is used, the bindings visible there are
+	// kept in `visible`, innermost first.
+	probe String = ""
+	visible List[Occurrence] = []
 }
 
 fn var Resolver.declare(name String, start, end Int, kind UInt8) Void {
@@ -205,7 +209,35 @@ fn var Resolver.declare(name String, start, end Int, kind UInt8) Void {
 	self.scopes[top].add(name.clone(), Binding(start: start, end: end, kind: kind))
 }
 
+// Keeps the bindings visible now.
+fn var Resolver.see() Void {
+	var seen = Set[String]()
+	var i = self.scopes.length() - 1
+
+	while i >= 0 {
+		for e in self.scopes[i].entries() {
+			if seen.contains(e.key) { continue }
+
+			seen.add(e.key.clone())
+			self.visible.append(
+				Occurrence(
+					start: e.value.start,
+					end: e.value.end,
+					name: e.key.clone(),
+					def_start: e.value.start,
+					def_end: e.value.end,
+					kind: e.value.kind,
+				)
+			)
+		}
+
+		i -= 1
+	}
+}
+
 fn var Resolver.use(name String, start, end Int) Void {
+	if not self.probe.is_empty() and name == self.probe { self.see() }
+
 	var i = self.scopes.length() - 1
 
 	while i >= 0 {
@@ -406,6 +438,8 @@ fn var Resolver.walk_types() Void {
 // type parameter of it, a top-level or imported name, or a name nothing declares here
 // (a built-in type; its `def_start` is -1).
 fn var Resolver.type_use(name String, at Int, decl UInt32) Void {
+	if not self.probe.is_empty() and name == self.probe { self.see() }
+
 	end := at + name.view_bytes().length()
 	var def = Binding(start: -1, end: -1, kind: OCC_TOP)
 	found := self.scopes[0].get(name)
@@ -580,12 +614,23 @@ fn var Resolver.walk_fn(decl UInt32) Void {
 // Every occurrence of a name in `ast` (parsed from `source`), in source order of
 // discovery.
 export fn occurrences(ast Ast, source String) List[Occurrence] {
+	return resolve(ast, source, "").out.clone()
+}
+
+// The bindings in scope where the name `probe` is used, innermost first; each stands
+// for its own declaration.
+export fn visible_at(ast Ast, source, probe String) List[Occurrence] {
+	return resolve(ast, source, probe).visible.clone()
+}
+
+fn resolve(ast Ast, source, probe String) Resolver {
 	var r = Resolver(
 		ast: ast.clone(),
 		source: source.clone(),
 		tokens: lex(0, source).tokens,
 		scopes: [Map[String, Binding]()],
 		out: [],
+		probe: probe.clone(),
 	)
 
 	for item in import_names(ast, source) {
@@ -631,5 +676,5 @@ export fn occurrences(ast Ast, source String) List[Occurrence] {
 	r.walk_types()
 	r.walk_methods()
 	r.walk_members()
-	return r.out
+	return r
 }

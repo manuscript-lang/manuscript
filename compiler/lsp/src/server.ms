@@ -8,6 +8,7 @@ import (
 	JsonValue, parse from "@std/data/json.ms",
 
 	Finding, analyze, canonical_path from "./analysis.ms",
+	completion from "./completion.ms",
 	Fold, folding_ranges from "./folding.ms",
 	hover from "./hover.ms",
 	definition, highlights, prepare_rename, references, rename from "./navigation.ms",
@@ -28,8 +29,9 @@ ERROR_NOT_FOUND Int := -32601
 ERROR_INVALID_PARAMS Int := -32602
 ERROR_NOT_INITIALIZED Int := -32002
 SERVED List[String] := [
-	"hover", "semanticTokens/full", "foldingRange", "formatting", "documentSymbol",
-	"definition", "references", "documentHighlight", "prepareRename", "rename"
+	"hover", "completion", "semanticTokens/full", "foldingRange", "formatting",
+	"documentSymbol", "definition", "references", "documentHighlight", "prepareRename",
+	"rename"
 ]
 TOKEN_LEGEND String := "\"keyword\",\"variable\",\"number\",\"string\",\"comment\",\"function\",\"type\",\"property\",\"parameter\",\"enumMember\",\"typeParameter\""
 
@@ -55,6 +57,8 @@ export type Server {
 	docs Map[String, Doc] = Map[String, Doc]()
 	unpublished Bool = false
 	std StdIndex = StdIndex()
+	// The client takes snippets in completion items.
+	snippets Bool = false
 }
 
 // The `.msversion` text the server reports as its version.
@@ -133,6 +137,17 @@ fn int_of(value JsonValue?) Int? {
 		NumberValue(text) => return text.parse_int()
 		_ => return null
 	}
+}
+
+// Whether the client's `initialize` parameters say it takes snippets in completion.
+fn snippet_support(params JsonValue?) Bool {
+	var at = params.clone() or JsonValue.Null
+	for key in [
+		"capabilities", "textDocument", "completion", "completionItem", "snippetSupport"
+	] {
+		at = member(at, key) or JsonValue.Null
+	}
+	return bool_of(at)
 }
 
 fn bool_of(value JsonValue?) Bool {
@@ -439,6 +454,24 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		return reply_result(id, semantic_tokens(doc.text))
 	}
 
+	if kind == "completion" {
+		position := position_of(member(params, "position"))
+		if position == null {
+			return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters")
+		}
+
+		return reply_result(
+			id,
+			completion(
+				doc.path,
+				doc.text,
+				self.overlay(),
+				position,
+				self.snippets,
+			),
+		)
+	}
+
 	if (
 		kind == "definition"
 		or kind == "references"
@@ -568,6 +601,7 @@ fn var Server.handle(body String, next String?) Outcome {
 		}
 
 		self.initialized = true
+		self.snippets = snippet_support(member(message, "params"))
 		if id != null {
 			out.messages.append(reply_result(id, capabilities(self.version)))
 		}
