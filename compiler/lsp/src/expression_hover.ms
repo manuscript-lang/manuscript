@@ -43,7 +43,7 @@ fn result(source String, start, end Int, shown, ty String) String {
 
 // The type of the smallest checked expression that spans the operator at `a..b` and
 // the operands around it.
-fn enclosing_type(hir HirModule, file UInt32, a, b Int) UInt32? {
+export fn enclosing_type(hir HirModule, file UInt32, a, b Int) UInt32? {
 	var best UInt32? = null
 	var width = 0
 

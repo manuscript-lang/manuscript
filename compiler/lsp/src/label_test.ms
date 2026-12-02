@@ -4,6 +4,7 @@
 import (
 	expect_true from "@std/test/test.ms",
 
+	hover from "./hover.ms",
 	label_hover from "./label_nav.ms",
 	std_index_build from "./std_index.ms",
 	Position from "./text.ms",
@@ -33,4 +34,18 @@ test "a label of a call of a local function shows its parameter" {
 	)
 	expect_true(found != null)?
 	expect_true((found or "").contains("scale Int"))?
+}
+
+test "a top-level constant and a function declared in a block show their types" {
+	source := "esc := \"x\"\n\nfn main() Void {\n\tfn twice(n Int) Int {\n\t\treturn n + n\n\t}\n\tprint(twice(1))\n\tprint(esc)\n}\n"
+	std := std_index_build()
+	files := {"/tmp/probe.ms": source.clone()}
+	constant := hover("/tmp/probe.ms", source, files, std, Position(0, 0))
+	expect_true(constant.contains("esc String"))?
+
+	local := hover("/tmp/probe.ms", source, files, std, Position(6, 8))
+	expect_true(local.contains("twice fn(Int) Int"))?
+
+	param := hover("/tmp/probe.ms", source, files, std, Position(4, 10))
+	expect_true(param.contains("n Int"))?
 }
