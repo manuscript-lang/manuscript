@@ -11,13 +11,14 @@ import (
 
 	SourceFix, check_file_report, load_checked from "./check_file.ms",
 	display_of from "./fmt_command.ms",
-	JsonDiag, diagnostics_document, render from "./report_json.ms",
+	JsonDiag, diagnostics_document from "./report_json.ms",
 	Package from "@project/attach.ms",
 	PrintableDiag,
+	findings_document,
 	offset_to_pos,
 	plain_pos,
-	render_findings_json,
 	render_findings_terminal from "@tooling/diag_fmt.ms",
+	render from "@tooling/json_document.ms",
 	lint_printable from "@tooling/lint.ms",
 	lint_project from "@tooling/lint_project.ms",
 )
@@ -139,12 +140,12 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 	lines := diags.map(
 		d => f"{d.file}:{position_text(sources.get(d.file) or "", d)}: {d.message}"
 	)
-	json_text := render_findings_json(diags, sources, false, "", "")
+	json_text := render(findings_document(diags, sources))
 	code := if errors > 0 or (deny_warnings and warnings > 0) { 1 } else { 0 }
 	return LintRun(
 		code,
 		render_findings_terminal(cwd, diags, sources, deny_warnings),
-		json_text.trim_end().clone(),
+		json_text,
 		lines,
 		warnings,
 		fixes,

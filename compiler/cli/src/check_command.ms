@@ -24,10 +24,10 @@ import (
 	EachDocument,
 	EachResult,
 	StepDocument,
-	nested,
-	render from "./report_json.ms",
+	nested from "./report_json.ms",
 	watch_loop from "./watch.ms",
-	render_fmt_json from "@tooling/fmt_report.ms",
+	fmt_document from "@tooling/fmt_report.ms",
+	render from "@tooling/json_document.ms",
 )
 
 type CheckOptions {
@@ -79,7 +79,7 @@ fn fmt_step(target String) Step! {
 		)
 	}
 
-	return ok(Step("fmt", passed(code), code, render_fmt_json(outcomes), lines))
+	return ok(Step("fmt", passed(code), code, render(fmt_document(outcomes)), lines))
 }
 
 fn lint_step(target String, skipped, deny Bool) Step {
@@ -264,7 +264,7 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 		if options.only == "fmt" {
 			outcomes := fmt_outcomes([target.clone()], true, false)?
 			if options.json {
-				void stdout().write(render_fmt_json(outcomes)).get()
+				void stdout().write(render(fmt_document(outcomes))).get()
 			}
 
 			for outcome in outcomes {

@@ -49,8 +49,7 @@ import (
 	BuildDocument,
 	BuildMetadata,
 	JsonDiag,
-	RunDocument,
-	render from "./report_json.ms",
+	RunDocument from "./report_json.ms",
 	TestOptions,
 	report_tests,
 	select_tests,
@@ -74,6 +73,7 @@ import (
 	check_ownership from "@own/check.ms",
 	load_project, load_project_with_tests from "@project/loader.ms",
 	parse from "@syntax/parser.ms",
+	render from "@tooling/json_document.ms",
 )
 
 fn note(msg String) Void {

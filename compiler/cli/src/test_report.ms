@@ -12,7 +12,8 @@ import (
 	compile from "@std/regex.ms",
 	parse_duration from "@std/time.ms",
 
-	TestDocument, TestEntry, TestSummary, render from "./report_json.ms",
+	TestDocument, TestEntry, TestSummary from "./report_json.ms",
+	render from "@tooling/json_document.ms",
 )
 
 export type TestOptions {

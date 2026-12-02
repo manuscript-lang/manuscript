@@ -12,12 +12,13 @@ import (
 	list, read_file from "@std/os/fs.ms",
 	join from "@std/os/path.ms",
 
-	SearchDocument, SearchMatch, render from "./report_json.ms",
+	SearchDocument, SearchMatch from "./report_json.ms",
 	find_stdlib_root from "@project/stdlib.ms",
 	ApiModule, StdSource, guide_build from "@tooling/guide.ms",
 	guide_snapshot from "@tooling/guide_json.ms",
 	guide_index, guide_page from "@tooling/guide_pages.ms",
 	LibraryMatch, library_matches from "@tooling/guide_search.ms",
+	render from "@tooling/json_document.ms",
 	one_spaced from "@tooling/search_text.ms",
 )
 
