@@ -2444,7 +2444,7 @@ fn emit_func_with_dbg(
 	sp_id := dbg.alloc_sp(module, f.name, f.span.file, f.span.start)
 	sp_sfx := if sp_id != 0 { f" !dbg !{sp_id}" } else { "" }
 	fp_attr := if dbg.enabled {
-		" uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
+		" nounwind noinline uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
 	} else {
 		""
 	}
