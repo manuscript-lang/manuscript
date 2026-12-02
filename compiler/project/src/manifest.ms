@@ -3,7 +3,7 @@
 // Parses `ms.toml` project and `[workspace]` manifests.
 import (
 	TomlValue, parse from "@std/data/toml.ms",
-	canonicalize, exists, read_file from "@std/os/fs.ms",
+	canonicalize, exists, list, read_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
 )
 
@@ -52,6 +52,26 @@ fn as_str_list(v TomlValue?) List[String] {
 
 fn canon_path(path String) String => canonicalize(path).get_or(normalize(path))
 
+// The member manifests one `members` entry names: a directory, or every subdirectory
+// with an `ms.toml` for `dir/*`.
+fn member_manifests(root, pattern String) List[String] {
+	if not pattern.ends_with("/*") {
+		return [normalize(join([root.clone(), pattern.clone(), "ms.toml"]))]
+	}
+
+	parent := normalize(join([root.clone(), pattern.slice(0, pattern.length() - 2)]))
+	var found = List[String]()
+
+	for entry in (list(parent).get_or([])).sorted((a, b) => a.name.compare(b.name)) {
+		candidate := join([parent.clone(), entry.name.clone(), "ms.toml"])
+		if entry.directory and exists(candidate).get_or(
+			false
+		) { found.append(candidate) }
+	}
+
+	return found
+}
+
 export fn load_manifest(manifest_path String) Manifest! {
 	canon := canon_path(manifest_path)
 	root := dirname(canon)
@@ -71,9 +91,9 @@ export fn load_manifest(manifest_path String) Manifest! {
 	ws := as_table(top.get("workspace"))
 	var members = List[String]()
 	if ws != null {
-		members = as_str_list(ws.get("members")).map(
-			m => normalize(join([root.clone(), m.clone(), "ms.toml"]))
-		)
+		for pattern in as_str_list(ws.get("members")) {
+			members.extend(member_manifests(root, pattern))
+		}
 	}
 	return ok(
 		Manifest(
