@@ -15,21 +15,26 @@ import (
 	scan_of,
 	start_of,
 	text_between from "./lint_scan.ms",
-	TypeIndex, type_at from "./lint_types.ms",
+	TypeIndex, tag_at, type_at from "./lint_types.ms",
 	children from "./lint_walk.ms",
+	HK_ENUM_INIT, HK_STRUCT_INIT from "@hir/hir.ms",
 	BOP_AND,
 	BOP_EQ,
 	BOP_GT,
 	BOP_NE,
 	BOP_OR,
 	NK_BINARY,
+	NK_BOOL_LIT,
+	NK_BREAK,
 	NK_CALL,
 	NK_CALL_EXPR,
 	NK_EXPR_STMT,
 	NK_FN_DECL,
 	NK_IDENT,
 	NK_IF,
+	NK_IMPORT_DECL,
 	NK_INT_LIT,
+	NK_LAMBDA,
 	NK_LET,
 	NK_MATCH,
 	NK_MEMBER,
@@ -293,6 +298,97 @@ fn two_arm(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	)
 }
 
+// Whether the module imports the promise library, so its loops are checked.
+fn imports_promises(scan Scan) Bool {
+	ast := scan.ast
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_IMPORT_DECL { continue }
+
+		at := ast.lhs(decl).to_int()
+		var i = at + 1
+		var group = 0
+
+		while group < ast.extra[at].to_int() {
+			if name_of(scan, ast.extra[i]).ends_with(
+				"promise.ms"
+			) { return true }
+
+			i += 2 + 2 * ast.extra[i + 1].to_int()
+			group += 1
+		}
+	}
+
+	return false
+}
+
+fn is_core(ty String) Bool {
+	return (
+		ty.starts_with("List[")
+		or ty.starts_with("Map[")
+		or ty.starts_with("Set[")
+		or ty.ends_with("?")
+		or ty.ends_with("!")
+		or ty == "Bytes"
+		or ty == "String"
+		or ty == "Bool"
+		or ty.starts_with("Int")
+		or ty.starts_with("UInt")
+		or ty.starts_with("Float")
+	)
+}
+
+// A call that runs to completion without waiting: a constructor, or a method of a
+// primitive or a core collection.
+fn local_call(typed Typed, call UInt32) Bool {
+	scan := typed.scan
+	span := scan.ast.span(call)
+	built := tag_at(typed.index, span.start, span.end)
+	if built == HK_STRUCT_INIT or built == HK_ENUM_INIT { return true }
+	if (
+		scan.ast.tag(call) != NK_CALL_EXPR
+		or scan.ast.tag(scan.ast.lhs(call)) != NK_MEMBER
+	) {
+		return false
+	}
+
+	return is_core(type_of(typed, scan.ast.lhs(scan.ast.lhs(call))))
+}
+
+// Whether a loop body can wait or leave: a `break`, a `return`, a call that may wait, a
+// closure or a match.
+fn may_wait_or_exit(typed Typed, id UInt32) Bool {
+	tag := typed.scan.ast.tag(id)
+	if tag == NK_BREAK or tag == NK_RETURN or tag == NK_LAMBDA or tag == NK_MATCH {
+		return true
+	}
+	if (tag == NK_CALL or tag == NK_CALL_EXPR) and not local_call(typed, id) { return true }
+
+	for child in children(typed.scan.ast, id) {
+		if child != 0 and may_wait_or_exit(typed, child) { return true }
+	}
+	return false
+}
+
+// `while true` that never waits or exits keeps other tasks from running.
+fn forever_loop(typed Typed, id UInt32, var findings List[LintFinding]) Void {
+	ast := typed.scan.ast
+	cond := ast.lhs(id)
+	if ast.tag(
+		cond
+	) != NK_BOOL_LIT or ast.lhs(cond) != 1 { return }
+	if not imports_promises(typed.scan) { return }
+	if may_wait_or_exit(typed, ast.rhs(id)) { return }
+
+	findings.append(
+		lint_finding(
+			"MSL111",
+			start_of(typed.scan, cond),
+			"This loop never waits or exits, so other tasks cannot run and a timeout cannot stop it; wait inside the loop (sleep, or wait on a promise or a pipe), or return",
+		)
+	)
+}
+
 // Every rule at node `id` and below.
 fn visit(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	ast := typed.scan.ast
@@ -312,6 +408,7 @@ fn visit(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 		printed_result(typed, ast.lhs(id), findings)
 	}
 
+	if tag == NK_WHILE { forever_loop(typed, id, findings) }
 	if tag == NK_LET { bound_void(typed, id, findings) }
 	if tag == NK_MATCH { two_arm(typed, id, findings) }
 	slice_fallback(typed, id, findings)

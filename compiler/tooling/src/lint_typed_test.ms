@@ -67,3 +67,15 @@ test "reports a two-arm match of an Optional or a Result where the C lint does" 
 		["MSL108 6:12", "MSL109 13:12"],
 	)?
 }
+
+// MSL115 (a dropped promise) waits for #7653: the checker types `promise(..)` as its
+// entry.
+test "reports a loop that never waits where the C lint does" {
+	path := canonicalize("../../tests/commands/check/lint-promises/input/main.ms")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	indexes := type_indexes(hir)
+	source := graph.modules[0].source.clone()
+	found := lint_typed(source, indexes[0].clone())
+	expect_equal(found.map(f => placed(source, f.code, f.start)), ["MSL111 10:11"])?
+}
