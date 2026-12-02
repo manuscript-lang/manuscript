@@ -4213,13 +4213,13 @@ export fn emit_binary_op(
 	}
 
 	if op == BOP_AND or op == BOP_OR {
-		if lty_raw != TY_ERROR and lty_raw != TY_BOOL {
+		if not cx.has_error_ty(lty_raw) and lty_raw != TY_BOOL {
 			cx.report(
 				span.clone(),
 				f"logical operator requires Bool, found {type_display(lty_raw)}",
 			)
 		}
-		if rty_raw != TY_ERROR and rty_raw != TY_BOOL {
+		if not cx.has_error_ty(rty_raw) and rty_raw != TY_BOOL {
 			cx.report(
 				span.clone(),
 				f"logical operator requires Bool, found {type_display(rty_raw)}",
@@ -4296,11 +4296,19 @@ export fn emit_binary_op(
 		}
 	}
 
-	lty := cx.hir.ty(lhs)
-	rty := cx.hir.ty(rhs)
+	var lty = cx.hir.ty(lhs)
+	var rty = cx.hir.ty(rhs)
 
 	if op == BOP_EQ or op == BOP_NE {
-		if lty != TY_ERROR and rty != TY_ERROR and lty != rty {
+		if is_nullable_ty(lty) and nullable_inner(lty) == rty {
+			rhs = coerce_expr(cx, rhs, lty, span.clone())
+			rty = lty
+		} else if is_nullable_ty(rty) and nullable_inner(rty) == lty {
+			lhs = coerce_expr(cx, lhs, rty, span.clone())
+			lty = rty
+		}
+
+		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and lty != rty {
 			cx.report(
 				span.clone(),
 				f"cannot compare {type_display(lty)} and {type_display(rty)}",
@@ -4321,8 +4329,9 @@ export fn emit_binary_op(
 			return cx.hir.add_node(HK_NOT, TY_BOOL, eq_h, 0, span)
 		}
 
-		hk := if op == BOP_EQ { HK_CMP_EQ } else { HK_CMP_NE }
-		return cx.hir.add_node(hk, TY_BOOL, lhs, rhs, span)
+		var eq_hk = HK_CMP_NE
+		if op == BOP_EQ { eq_hk = HK_CMP_EQ }
+		return cx.hir.add_node(eq_hk, TY_BOOL, lhs, rhs, span)
 	}
 
 	if op == BOP_LT or op == BOP_LE or op == BOP_GT or op == BOP_GE {
@@ -4331,44 +4340,50 @@ export fn emit_binary_op(
 			or (is_float_type(lty) and is_float_type(rty))
 			or (lty == TY_STRING and rty == TY_STRING)
 		)
-		if lty != TY_ERROR and rty != TY_ERROR and not ok_ord {
+		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and not ok_ord {
 			cx.report(
 				span.clone(),
 				f"ordering comparison requires Int, found {type_display(lty)}",
 			)
 		}
 
-		hk := if op == BOP_LT {
-			HK_CMP_LT
+		var ord_hk = HK_CMP_GE
+
+		if op == BOP_LT {
+			ord_hk = HK_CMP_LT
 		} else if op == BOP_LE {
-			HK_CMP_LE
+			ord_hk = HK_CMP_LE
 		} else if op == BOP_GT {
-			HK_CMP_GT
-		} else {
-			HK_CMP_GE
+			ord_hk = HK_CMP_GT
 		}
-		return cx.hir.add_node(hk, TY_BOOL, lhs, rhs, span)
+
+		return cx.hir.add_node(ord_hk, TY_BOOL, lhs, rhs, span)
 	}
 
 	// Arithmetic ops: explicit checked operations in HIR.
-	if lty != TY_ERROR and not is_int_type(lty) and not is_float_type(lty) {
+	if not cx.has_error_ty(lty) and not is_int_type(lty) and not is_float_type(lty) {
 		cx.report(span.clone(), f"arithmetic requires Int, found {type_display(lty)}")
 	}
-	if rty != TY_ERROR and not is_int_type(rty) and not is_float_type(rty) {
+	if not cx.has_error_ty(rty) and not is_int_type(rty) and not is_float_type(rty) {
 		cx.report(span.clone(), f"arithmetic requires Int, found {type_display(rty)}")
 	}
 	cx.bump_purity(PURITY_PARTIAL)
 
-	hk := if op == BOP_ADD {
-		HK_ADD_CHECKED
+	var arith_hk = HK_MOD_CHECKED
+
+	if op == BOP_ADD {
+		arith_hk = HK_ADD_CHECKED
 	} else if op == BOP_SUB {
-		HK_SUB_CHECKED
+		arith_hk = HK_SUB_CHECKED
 	} else if op == BOP_MUL {
-		HK_MUL_CHECKED
+		arith_hk = HK_MUL_CHECKED
 	} else if op == BOP_DIV {
-		HK_DIV_CHECKED
-	} else {
-		HK_MOD_CHECKED
+		arith_hk = HK_DIV_CHECKED
 	}
-	return cx.hir.add_node(hk, lty, lhs, rhs, span)
+
+	var out_ty = lty
+	if cx.has_error_ty(
+		lty
+	) or cx.has_error_ty(rty) { out_ty = TY_ERROR }
+	return cx.hir.add_node(arith_hk, out_ty, lhs, rhs, span)
 }

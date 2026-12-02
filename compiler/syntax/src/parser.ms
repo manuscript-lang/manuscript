@@ -829,9 +829,20 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		if self.peek() == TK_ARROW {
 			arrow_span := self.cur_span()
 			self.pos += 1
-			if self.peek() == TK_RETURN { self.pos += 1 }
 
-			expr := self.parse_expr(1)
+			var expr = AST_NONE
+
+			if self.peek() == TK_RETURN {
+				self.pos += 1
+
+				nxt := self.peek()
+				if nxt != TK_NEWLINE and nxt != TK_EOF and nxt != TK_RBRACE {
+					expr = self.parse_expr(1)
+				}
+			} else {
+				expr = self.parse_expr(1)
+			}
+
 			rnode := self.ast.add_node(NK_RETURN, expr, 0, arrow_span.clone())
 			ex := self.ast.push_extra(rnode)
 			body = self.ast.add_node(NK_BLOCK, ex, 1, arrow_span)
@@ -2689,18 +2700,37 @@ fn var Parser.parse_fn_lambda() UInt32 {
 
 	if self.peek() == TK_ARROW {
 		self.pos += 1
-		if self.peek() == TK_RETURN { self.pos += 1 }
-		if (
-			self.peek() == TK_VOID
-			and self.peek_at(1) != TK_RPAREN
-			and self.peek_at(1) != TK_COMMA
-			and self.peek_at(1) != TK_RBRACE
-			and self.peek_at(1) != TK_NEWLINE
-			and self.peek_at(1) != TK_EOF
-		) {
+
+		if self.peek() == TK_RETURN {
 			self.pos += 1
+
+			nxt := self.peek()
+
+			if (
+				nxt == TK_NEWLINE
+				or nxt == TK_EOF
+				or nxt == TK_RBRACE
+				or nxt == TK_RPAREN
+				or nxt == TK_COMMA
+				or nxt == TK_RBRACKET
+			) {
+				body = self.ast.add_node(NK_RETURN, AST_NONE, 0, self.cur_span())
+			} else {
+				body = self.parse_expr(1)
+			}
+		} else {
+			if (
+				self.peek() == TK_VOID
+				and self.peek_at(1) != TK_RPAREN
+				and self.peek_at(1) != TK_COMMA
+				and self.peek_at(1) != TK_RBRACE
+				and self.peek_at(1) != TK_NEWLINE
+				and self.peek_at(1) != TK_EOF
+			) {
+				self.pos += 1
+			}
+			body = self.parse_expr(1)
 		}
-		body = self.parse_expr(1)
 	} else {
 		body = self.parse_block()
 	}
