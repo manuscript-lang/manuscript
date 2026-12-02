@@ -155,7 +155,17 @@ import (
 	Span from "@syntax/span.ms",
 )
 
-export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32 {
+export fn emit_equal(
+	var cx Checker,
+	lhs,
+	rhs,
+	ty UInt32,
+	move span Span,
+	depth Int = 0,
+) UInt32 {
+	if depth >= 8 {
+		return cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span)
+	}
 	if ty == TY_STRING {
 		return cx.hir.add_node(HK_STR_EQ, TY_BOOL, lhs, rhs, span)
 	}
@@ -195,7 +205,7 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 		gb1 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
 		gi2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		eb := cx.hir.add_node(HK_LIST_GET, elem_ty, gb1, gi2, span.clone())
-		eq_el := emit_equal(cx, ea, eb, elem_ty, span.clone())
+		eq_el := emit_equal(cx, ea, eb, elem_ty, span.clone(), depth + 1)
 		s_ok := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, ok_id, eq_el, span.clone())
 		gi3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one := cx.emit_int_lit(TY_INT, 1, span.clone())
@@ -227,7 +237,7 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 		gb1 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
 		ua := cx.hir.add_node(HK_NULLABLE_UNWRAP, inner, ga1, 0, span.clone())
 		ub := cx.hir.add_node(HK_NULLABLE_UNWRAP, inner, gb1, 0, span.clone())
-		eq_in := emit_equal(cx, ua, ub, inner, span.clone())
+		eq_in := emit_equal(cx, ua, ub, inner, span.clone(), depth + 1)
 		ga2 := cx.hir.add_node(HK_LOCAL_GET, ty, a_id, 0, span.clone())
 		gb2 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
 		ha2 := cx.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, ga2, 0, span.clone())
@@ -272,7 +282,7 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 				fi.to_uint32() or 0,
 				span.clone(),
 			)
-			feq := emit_equal(cx, fa, fb, fty, span.clone())
+			feq := emit_equal(cx, fa, fb, fty, span.clone(), depth + 1)
 			acc = if acc == HIR_NONE {
 				feq
 			} else {
@@ -308,7 +318,7 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 		eq_ok := if ok_ty == TY_VOID {
 			cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
 		} else {
-			emit_equal(cx, ua, ub, ok_ty, span.clone())
+			emit_equal(cx, ua, ub, ok_ty, span.clone(), depth + 1)
 		}
 		f_lit := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span.clone())
 		iex := cx.hir.push_extra(eq_ok)
@@ -320,7 +330,16 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 	return cx.hir.add_node(HK_CMP_EQ, TY_BOOL, lhs, rhs, span)
 }
 
-export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 {
+export fn emit_to_string(
+	var cx Checker,
+	eh,
+	ety UInt32,
+	move span Span,
+	depth Int = 0,
+) UInt32 {
+	if depth >= 8 {
+		return cx.emit_str_lit("...", span)
+	}
 	if ety == TY_STRING { return eh }
 
 	if is_int_type(ety) {
@@ -381,7 +400,7 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		g_lst1 := cx.hir.add_node(HK_LOCAL_GET, ety, lst_id, 0, span.clone())
 		g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		el := cx.hir.add_node(HK_LIST_GET, elem_ty, g_lst1, g_i2, span.clone())
-		el_raw := emit_to_string(cx, el, elem_ty, span.clone())
+		el_raw := emit_to_string(cx, el, elem_ty, span.clone(), depth + 1)
 		var el_s = el_raw
 
 		if elem_ty == TY_STRING {
@@ -423,12 +442,12 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		opt_id := cx.declare_local(f"__ns_{tag_n}", ety, false)
 		d_opt := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, opt_id, eh, span.clone())
 		g_o0 := cx.hir.add_node(HK_LOCAL_GET, ety, opt_id, 0, span.clone())
-		nlit := cx.hir.add_node(HK_NULL, ety, 0, 0, span.clone())
-		is_n := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, g_o0, nlit, span.clone())
+		has_v := cx.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, g_o0, 0, span.clone())
+		is_n := cx.hir.add_node(HK_NOT, TY_BOOL, has_v, 0, span.clone())
 		null_s := cx.emit_str_lit("null", span.clone())
 		g_o1 := cx.hir.add_node(HK_LOCAL_GET, ety, opt_id, 0, span.clone())
 		unw := cx.hir.add_node(HK_NULLABLE_UNWRAP, inner, g_o1, 0, span.clone())
-		in_s := emit_to_string(cx, unw, inner, span.clone())
+		in_s := emit_to_string(cx, unw, inner, span.clone(), depth + 1)
 		p0 := cx.emit_str_lit("some(", span.clone())
 		p1 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, p0, in_s, span.clone())
 		p2 := cx.emit_str_lit(")", span.clone())
@@ -485,7 +504,13 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 				fi.to_uint32() or 0,
 				span.clone(),
 			)
-			fstr := emit_to_string(cx, fval, st.field_types[fi], span.clone())
+			fstr := emit_to_string(
+				cx,
+				fval,
+				st.field_types[fi],
+				span.clone(),
+				depth + 1,
+			)
 			if fstr != HIR_NONE {
 				acc = cx.hir.add_node(HK_STR_CONCAT, TY_STRING, acc, fstr, span.clone())
 			}
