@@ -44,7 +44,9 @@ import (
 	order_diagnostics from "./order.ms",
 	check_module_imports,
 	check_type_node_unknowns,
+	is_intrinsic_name,
 	is_prelude_type_name,
+	report_intrinsic_reuse,
 	report_prelude_reuse,
 	report_unknown_type from "./resolve_diag.ms",
 	TY_BOOL,
@@ -1014,7 +1016,10 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 				or tag == NK_CONST_DECL
 			) {
 				dname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
-				if is_prelude_type_name(dname) {
+
+				if is_intrinsic_name(dname) {
+					report_intrinsic_reuse(cx, mod.ast.span(decl).clone(), dname)
+				} else if is_prelude_type_name(dname) {
 					report_prelude_reuse(cx, mod.ast.span(decl).clone(), dname)
 				}
 			} else if tag == NK_FN_DECL {
@@ -1028,7 +1033,10 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 
 				if not has_recv {
 					dname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
-					if is_prelude_type_name(dname) {
+
+					if is_intrinsic_name(dname) {
+						report_intrinsic_reuse(cx, mod.ast.span(decl).clone(), dname)
+					} else if is_prelude_type_name(dname) {
 						report_prelude_reuse(cx, mod.ast.span(decl).clone(), dname)
 					}
 				}

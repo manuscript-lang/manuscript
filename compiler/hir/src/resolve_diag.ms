@@ -8,9 +8,17 @@ import (
 	Checker from "./check_state.ms",
 	ensure_std_exports from "./std_exports.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
+	TY_BOOL,
+	TY_BYTES,
+	TY_FLOAT32,
+	TY_FLOAT64,
+	TY_STRING,
 	TY_VOID,
 	enum_idx,
 	is_enum_ty,
+	is_int_type,
+	is_list_ty,
+	is_map_ty,
 	is_nullable_ty,
 	is_result_ty,
 	is_struct_ty,
@@ -50,6 +58,38 @@ export fn is_prelude_type_name(name String) Bool {
 		or name == "Set"
 		or name == "ListEntry"
 		or name == "MapEntry"
+	)
+}
+
+export fn is_intrinsic_name(name String) Bool {
+	return (
+		name == "Bool"
+		or name == "Int"
+		or name == "Float"
+		or name == "Int8"
+		or name == "Int16"
+		or name == "Int32"
+		or name == "Int64"
+		or name == "UInt8"
+		or name == "UInt16"
+		or name == "UInt32"
+		or name == "UInt64"
+		or name == "Float32"
+		or name == "Float64"
+		or name == "String"
+		or name == "Void"
+		or name == "Never"
+	)
+}
+
+export fn report_intrinsic_reuse(var cx Checker, move span Span, name String) Void {
+	pt := Span(span.file, span.start, span.start)
+	cx.hir.diags.append(
+		Diagnostic(
+			"resolution",
+			pt,
+			f"duplicate or intrinsic name {name}; this name is already declared, imported, or built in, so rename one of them",
+		)
 	)
 }
 
@@ -284,7 +324,7 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 				cx,
 				file,
 				off,
-				"unknown binding this; Manuscript names the receiver 'self'",
+				"unknown binding this; the receiver in a method is 'self'; write self instead of this",
 				true,
 				name_sp,
 				"self",
@@ -294,7 +334,7 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 				cx,
 				file,
 				off,
-				"unknown binding this; Manuscript names the receiver 'self'",
+				"unknown binding this; there is no 'this'; inside a method the receiver is 'self'",
 				false,
 				Span(0, 0, 0),
 				"",
@@ -650,6 +690,55 @@ export fn report_unknown_member(
 				}
 			}
 		}
+	} else if is_int_type(recv_ty) {
+		members.extend(
+			[
+				"abs", "clamp", "compare", "max", "min", "sign", "to_float", "to_int",
+				"to_int8", "to_int16", "to_int32", "to_int64", "to_string", "to_uint8",
+				"to_uint16", "to_uint32", "to_uint64"
+			]
+		)
+	} else if recv_ty == TY_FLOAT64 or recv_ty == TY_FLOAT32 {
+		members.extend(
+			[
+				"abs", "ceil", "clamp", "compare", "floor", "is_finite", "is_nan",
+				"max", "min", "round", "sign", "to_string", "truncate_to_int"
+			]
+		)
+	} else if recv_ty == TY_STRING {
+		members.extend(
+			[
+				"chars", "compare", "contains", "ends_with", "find_char", "index_of",
+				"is_empty", "length", "lower", "parse_int", "replace", "reverse",
+				"scalar_length", "scalar_values", "slice", "split", "starts_with",
+				"to_bytes", "trim", "trim_end", "trim_start", "upper", "view",
+				"view_bytes"
+			]
+		)
+	} else if recv_ty == TY_BOOL {
+		members.extend(["compare", "to_string"])
+	} else if recv_ty == TY_BYTES {
+		members.extend(
+			[
+				"decode_utf8", "get", "is_empty", "length", "slice", "to_string"
+			]
+		)
+	} else if is_list_ty(recv_ty) {
+		members.extend(
+			[
+				"all", "any", "append", "append_all", "clone", "concat", "contains",
+				"drop", "extend", "filter", "find", "first", "get", "is_empty", "join",
+				"last", "length", "map", "pop", "remove", "reverse", "reversed",
+				"slice", "sort", "sorted", "take"
+			]
+		)
+	} else if is_map_ty(recv_ty) {
+		members.extend(
+			[
+				"add", "clear", "clone", "contains", "entries", "get", "is_empty",
+				"keys", "length", "remove", "values"
+			]
+		)
 	}
 
 	var hint = ""
@@ -658,11 +747,11 @@ export fn report_unknown_member(
 		hint = "; this type has no fields or operations"
 	} else {
 		near := suggest_closest(member, members)
+		avail := suggest_list(members, 12)
 
 		if near != null {
-			hint = f"; did you mean '{near}'?"
+			hint = f"; did you mean '{near}'?; available: {avail}"
 		} else {
-			avail := suggest_list(members, 12)
 			hint = f"; available: {avail}"
 		}
 	}
@@ -708,6 +797,21 @@ fn is_word_ch(b UInt8) Bool {
 	)
 }
 
+fn find_quoted_spec_end(source String, start, limit Int, spec String) Int {
+	quoted := f"\"{spec}\""
+	qlen := quoted.length()
+	bytes := source.view_bytes()
+	var i = start
+
+	while i + qlen <= limit and i + qlen <= bytes.length() {
+		if source.view(i, i + qlen) == quoted { return i + qlen }
+
+		i += 1
+	}
+
+	return -1
+}
+
 fn build_remove_import_fix(
 	source String,
 	file UInt32,
@@ -715,16 +819,20 @@ fn build_remove_import_fix(
 	decl_end,
 	name_off,
 	name_len,
-	total_names Int,
+	total_names,
+	group_names Int,
+	spec String,
 ) Span {
 	bytes := source.view_bytes()
 	n := bytes.length()
+	q_end := find_quoted_spec_end(source, name_off, n, spec)
 
 	if total_names == 1 {
 		var s = decl_start
 		while s > 0 and (bytes.get(s - 1) == 32 or bytes.get(s - 1) == 9) { s -= 1 }
 
-		var e = decl_end
+		stmt_end := if q_end >= 0 { q_end } else { decl_end }
+		var e = stmt_end
 		while e < n and (bytes.get(e) == 32 or bytes.get(e) == 9) { e += 1 }
 
 		if e >= n or bytes.get(e) == 10 or bytes.get(e) == 13 {
@@ -735,7 +843,22 @@ fn build_remove_import_fix(
 			return Span(file, s.to_uint32() or 0, e.to_uint32() or 0)
 		}
 
-		return Span(file, s.to_uint32() or 0, decl_end.to_uint32() or 0)
+		return Span(file, s.to_uint32() or 0, stmt_end.to_uint32() or 0)
+	}
+
+	if group_names == 1 and q_end >= 0 {
+		var s = name_off
+		while s > 0 and (bytes.get(s - 1) == 32 or bytes.get(s - 1) == 9) { s -= 1 }
+
+		var e = q_end
+		while e < n and (bytes.get(e) == 32 or bytes.get(e) == 9) { e += 1 }
+		if e < n and bytes.get(e) == 44 { e += 1 }
+		while e < n and (bytes.get(e) == 32 or bytes.get(e) == 9) { e += 1 }
+		if e < n and bytes.get(
+			e
+		) == 13 { e += 1 }
+		if e < n and bytes.get(e) == 10 { e += 1 }
+		return Span(file, s.to_uint32() or 0, e.to_uint32() or 0)
 	}
 
 	var e = name_off + name_len
@@ -893,36 +1016,54 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 					(name_off + orig.length()).to_uint32() or 0,
 				)
 
-				// MS2003: redundant prelude import
+				// MS2003: redundant prelude import (only when target module actually
+				// exports orig)
 				if (
-					orig == alias
+					dep != null
+					and orig == alias
 					and (
 						spec == "@std/core.ms"
 						or spec == "@std/collections/collections.ms"
 					)
 					and is_prelude_type_name(orig)
 				) {
-					fix_sp := build_remove_import_fix(
-						mod.source,
-						mod.id,
-						decl_s,
-						decl_e,
-						name_off,
-						orig.length(),
-						total_names,
+					target_exports := collect_module_exports(
+						graph.modules[dep.to_int()].ast
 					)
-					cx.hir.diags.append(
-						Diagnostic(
-							"resolution",
-							name_sp,
-							f"redundant prelude import {orig}; remove {orig} from this import and use its prelude declaration directly",
-							has_end: true,
-							has_fix: true,
-							fix_span: fix_sp,
-							fix_replacement: "",
+					var exported_here = false
+
+					for te in target_exports {
+						if te == orig {
+							exported_here = true
+							break
+						}
+					}
+
+					if exported_here {
+						fix_sp := build_remove_import_fix(
+							mod.source,
+							mod.id,
+							decl_s,
+							decl_e,
+							name_off,
+							orig.length(),
+							total_names,
+							nc,
+							spec,
 						)
-					)
-					continue
+						cx.hir.diags.append(
+							Diagnostic(
+								"resolution",
+								name_sp,
+								f"redundant prelude import {orig}; remove {orig} from this import and use its prelude declaration directly",
+								has_end: true,
+								has_fix: true,
+								fix_span: fix_sp,
+								fix_replacement: "",
+							)
+						)
+						continue
+					}
 				}
 
 				// MS2002: unknown @std/ module
@@ -967,8 +1108,20 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 					}
 
 					var msg = f"unknown standard module {spec}"
+					var has_with_ms = false
 
 					if not spec.ends_with(".ms") {
+						with_ms := f"{spec}.ms"
+
+						for sm in cx.std_exports.modules {
+							if sm == with_ms {
+								has_with_ms = true
+								break
+							}
+						}
+					}
+
+					if has_with_ms {
 						msg = f"unknown standard module {spec}; did you mean '{spec}.ms'? Import paths end in .ms"
 					} else {
 						alt := cx.std_exports.any_map.get(orig)
