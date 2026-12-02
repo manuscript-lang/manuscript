@@ -5173,6 +5173,17 @@ fn check_call(
 				return cx.hir.add_node(HK_STR_VIEW_BYTES, TY_BYTES, arg0, 0, span)
 			}
 
+			coerced := coerce_expr(cx, arg0, TY_BYTES, span.clone())
+
+			if cx.hir.ty(coerced) == TY_BYTES {
+				ctag := cx.hir.tag(coerced)
+				if ctag == HK_LIST_LIT or ctag == HK_LIST_NEW {
+					return coerced
+				}
+
+				return cx.hir.add_node(HK_LIST_CLONE, TY_BYTES, coerced, 0, span)
+			}
+
 			return cx.hir.add_node(HK_LIST_CLONE, TY_BYTES, arg0, 0, span)
 		}
 	}

@@ -5,12 +5,18 @@ import (
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	HIR_NONE, HK_CALL, PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
+	HIR_NONE, HK_CALL, HK_LIST_LIT, PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
 	type_show from "./type_show.ms",
-	TY_ANY, TY_INT, TY_NEVER, TY_STRING, type_pool_new from "./types.ms",
+	TY_ANY,
+	TY_BYTES,
+	TY_INT,
+	TY_NEVER,
+	TY_STRING,
+	TY_UINT8,
+	type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
@@ -1221,4 +1227,30 @@ test "a generic type instance is shown with its arguments" {
 		if f.name == "keep" { shown = f.param_types.map(t => type_show(hir, t)) }
 	}
 	expect_equal(shown, ["Box[Int]"])?
+}
+
+test "Bytes([...]) and List[UInt8] coerce list literal elements to UInt8" {
+	src := """
+		fn make_bytes() Bytes => Bytes([1, 2, 255])
+		fn make_u8s() List[UInt8] => [10, 20, 30]
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var bytes_lits = 0
+
+	for n in 1..hir.tags.length() {
+		if hir.tags[n] == HK_LIST_LIT and hir.tys[n] == TY_BYTES {
+			bytes_lits += 1
+
+			ex := hir.lhs(n.to_uint32() or 0).to_int()
+			cnt := hir.extra[ex].to_int()
+			expect_equal(cnt, 3)?
+			for k in 0..cnt {
+				expect_equal(hir.ty(hir.extra[ex + 1 + k]), TY_UINT8)?
+			}
+		}
+	}
+
+	expect_equal(bytes_lits, 1)?
 }
