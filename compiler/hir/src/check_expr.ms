@@ -94,6 +94,7 @@ import (
 	HK_RES_UNWRAP_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
+	HK_STR_CLONE,
 	HK_STR_CONCAT,
 	HK_STR_FIND_CHAR,
 	HK_STR_LIT,
@@ -4067,6 +4068,19 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 	if parts.is_empty() {
 		sid := cx.hir.strings.intern("")
 		return cx.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
+	}
+
+	// Text interpolated alone is a new value, not the place it came from.
+	if parts.length() == 1 {
+		pt := cx.hir.tag(parts[0])
+		if (
+			pt == HK_LOCAL_GET
+			or pt == HK_FIELD_GET
+			or pt == HK_LIST_GET
+			or pt == HK_NULLABLE_UNWRAP
+		) {
+			return cx.hir.add_node(HK_STR_CLONE, TY_STRING, parts[0], 0, span)
+		}
 	}
 
 	var acc = parts[0]

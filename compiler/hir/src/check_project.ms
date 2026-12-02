@@ -511,7 +511,7 @@ fn register_project_funcs(
 				pnames.append("self")
 				ptypes.append(cx.resolve_type(recv_name))
 				pvars.append(recv_var)
-				pmodes.append(0)
+				pmodes.append(if is_recv_move_flag(flags) { 1 } else { 0 })
 				pdefs.append(HIR_NONE)
 			}
 

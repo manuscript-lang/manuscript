@@ -10,6 +10,7 @@ import (
 	HK_IF,
 	HK_INT_LIT,
 	HK_LOCAL_ADDR,
+	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_RETURN,
 	HK_STR_LIT,
@@ -25,6 +26,7 @@ import (
 	TY_INT,
 	TY_LIST_BASE,
 	TY_MAP_BASE,
+	TY_NEVER,
 	TY_PROMISE_BASE,
 	TY_STRING,
 	TY_STRUCT_BASE,
@@ -414,10 +416,32 @@ fn var Checker.emit_return_with_closes(
 		si -= 1
 	}
 
-	ret_h := self.hir.add_node(HK_RETURN, TY_VOID, expr, 0, span.clone())
-	if closes.is_empty() { return ret_h }
+	if closes.is_empty() {
+		return self.hir.add_node(HK_RETURN, TY_VOID, expr, 0, span.clone())
+	}
 
-	closes.append(ret_h)
+	// The value is computed before anything closes, since it may still use what is
+	// about to close.
+	var value = expr
+	var stmts = List[UInt32]()
+	ety := self.hir.ty(expr)
+	etag := self.hir.tag(expr)
+
+	if (
+		ety != TY_VOID
+		and ety != TY_NEVER
+		and etag != HK_LOCAL_GET
+		and etag != HK_INT_LIT
+		and etag != HK_STR_LIT
+	) {
+		tmp := self.declare_local("__ret", ety, false)
+		stmts.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, tmp, expr, span.clone()))
+		value = self.hir.add_node(HK_LOCAL_GET, ety, tmp, 0, span.clone())
+	}
+
+	for st in closes { stmts.append(st) }
+	stmts.append(self.hir.add_node(HK_RETURN, TY_VOID, value, 0, span.clone()))
+	closes = stmts
 
 	bex := self.hir.extra.length().to_uint32() or 0
 	for st in closes { _p := self.hir.push_extra(st) }

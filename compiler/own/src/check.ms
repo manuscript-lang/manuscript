@@ -173,6 +173,15 @@ type OwnChecker {
 	depth Int = 0
 	// Locals that borrow an entry in place (`if var v = place[key]?`), and the place
 	// each entry probe reads.
+	// The visit count at each field path's last read and at each local's last whole use
+	// (a use that is not the start of a field path), likewise from the first pass.
+	field_seen Map[String, Int] = Map[String, Int]()
+	field_last Map[String, Int] = Map[String, Int]()
+	whole_seen List[Int] = []
+	whole_last List[Int] = []
+	in_field Bool = false
+	// The local whose assignment is being checked: its old value is gone after it.
+	reassigning Int = -1
 	mutable List[Bool] = []
 	// For a closure body: the env field each local reads, and the env fields it
 	// changes.
@@ -281,6 +290,16 @@ fn OwnChecker.used_later(owner Int) Bool => (
 	and self.last_use[owner] > self.clock
 )
 
+// Whether `local` is a parameter the caller keeps: it is borrowed, so a binding of it
+// is only ever a view.
+fn OwnChecker.borrowed_param(local Int) Bool {
+	return (
+		local < self.func.param_names.length()
+		and local < self.func.param_modes.length()
+		and self.func.param_modes[local] != 1
+	)
+}
+
 // Whether `local` is, or looks at, a `hold` parameter, which outlives the call.
 fn OwnChecker.holds_param(local Int) Bool {
 	return (
@@ -312,6 +331,7 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	idx := self.root[local_id.to_int()]
 	lo := local_id.to_int()
 	self.seen[idx] = self.clock
+	if not self.in_field { self.whole_seen[idx] = self.clock }
 
 	if self.broken[lo] != HIR_NONE {
 		self.again.append(
@@ -675,6 +695,19 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	source := self.path_root(rhs)
 	if source < 0 { return false }
 
+	// A `var` that takes a name at its last use becomes the owner: the value moves.
+	if (
+		tag == HK_LOCAL_GET
+		and self.func.local_mut[lid.to_int()]
+		and self.root[source] == source
+		and not self.views[source]
+		and not (
+			source < self.last_use.length()
+			and self.last_use[source] > self.clock + 1
+		)
+		and not self.borrowed_param(source)
+	) { return false }
+
 	self.use_local(rhs, source.to_uint32() or 0, false)
 	self.root[lid.to_int()] = self.root[source]
 	self.bound_at[lid.to_int()] = stmt
@@ -888,32 +921,26 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 		or (resource and owner != root and self.used_later(owner))
 	)
 
-	if resource and not viewed and self.used_later(owner) {
+	// Only a later use of this field, or of the whole record, keeps it from moving.
+	later := (
+		not self.returning
+		and self.reassigning != root
+		and (
+			(
+				owner < self.whole_last.length()
+				and self.whole_last[owner] > self.clock
+			)
+			or (self.field_last.get(f"{root}:{path}") or 0) > self.clock
+		)
+	)
+
+	if resource and not viewed and later {
 		self.err(
 			id,
 			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place, or use the field at the last use of the record to move it",
 		)
 		return
 	}
-
-	// The record's own read of this path is not a later use.
-	var own_read = self.clock + 1
-	var step = self.hir.lhs(id)
-
-	while (
-		self.hir.tag(step) == HK_FIELD_GET
-		or self.hir.tag(step) == HK_LIST_GET
-		or self.hir.tag(step) == HK_NULLABLE_UNWRAP
-	) {
-		own_read += 1
-		step = self.hir.lhs(step)
-	}
-
-	later := (
-		not self.returning
-		and owner < self.last_use.length()
-		and self.last_use[owner] > own_read
-	)
 
 	if not viewed and later and owner == root {
 		self.err(
@@ -1261,6 +1288,33 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	tag := self.hir.tag(id)
 	if (tag == HK_FIELD_GET or tag == HK_LIST_GET) and move_target {
 		self.field_handed_on(id)
+	}
+
+	if tag == HK_FIELD_GET {
+		// A field handed on is a use of that path only; reading one is a use of the
+		// record.
+		path := self.path_text(id)
+		named := not path.is_empty()
+		if named { self.field_seen[f"{self.path_root(id)}:{path}"] = self.clock }
+
+		was := self.in_field
+
+		// A scalar field of the record itself is no part of what moving another field
+		// takes.
+		scalar := (
+			self.copies(self.hir.ty(id))
+			and self.hir.tag(self.hir.lhs(id)) == HK_LOCAL_GET
+		)
+		self.in_field = (
+			named
+			and (
+				scalar
+				or (move_target and not self.copies(self.hir.ty(id)))
+			)
+		)
+		self.check_expr(self.hir.lhs(id), false)
+		self.in_field = was
+		return
 	}
 
 	if tag == HK_LOCAL_ADDR {
@@ -1679,11 +1733,10 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			return
 		}
 
-		if self.bind_view(
-			lid,
-			self.hir.rhs(id),
-			id,
-			true,
+		// A capture is its own value inside the closure body, apart from the others.
+		if (
+			self.env_field[lid.to_int()] < 0
+			and self.bind_view(lid, self.hir.rhs(id), id, true)
 		) { return }
 
 		rhs := self.hir.rhs(id)
@@ -1720,6 +1773,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			and self.hir.tag(self.hir.rhs(id)) == HK_LOCAL_GET
 			and not self.cloned[self.hir.rhs(id).to_int()]
 		)
+		self.reassigning = idx
 
 		if (
 			self.hir.tag(self.hir.rhs(id)) == HK_CALL
@@ -1730,6 +1784,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			self.check_expr(self.hir.rhs(id), true)
 		}
 
+		self.reassigning = -1
 		self.stores_look(lid, self.hir.rhs(id), id)
 
 		if not self.copies(self.func.local_types[idx]) and self.root[idx] == idx {
@@ -1856,6 +1911,8 @@ fn check_func_ownership(
 	// ends; the second reports with that knowledge.
 	var last_use = List[Int]()
 	var loop_end = Map[UInt32, Int]()
+	var field_last = Map[String, Int]()
+	var whole_last = List[Int]()
 	var facts = FnOwnFacts(func.id, [], [], [])
 
 	for pass in 0..2 {
@@ -1908,6 +1965,9 @@ fn check_func_ownership(
 			broke_by_move: broke_by_move,
 			seen: seen,
 			last_use: last_use.clone(),
+			field_last: field_last.clone(),
+			whole_seen: func.local_types.map(t => 0),
+			whole_last: whole_last.clone(),
 			loop_end: loop_end.clone(),
 			ends: Map[UInt32, Int](),
 			captured: func.local_types.map(t => false),
@@ -1925,6 +1985,8 @@ fn check_func_ownership(
 
 		if pass == 0 {
 			last_use = checker.seen.clone()
+			field_last = checker.field_seen.clone()
+			whole_last = checker.whole_seen.clone()
 			loop_end = checker.ends.clone()
 			continue
 		}
