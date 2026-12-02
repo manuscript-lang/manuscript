@@ -1,15 +1,25 @@
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+
 // The language-server session: one JSON message in, the messages to send out. Port of
 // src/lsp/lsp_command.c. Nothing here touches standard input or output, so a session is
 // testable by feeding it text (`serve.ms` runs it over the real streams).
 import (
 	JsonValue, parse from "@std/data/json.ms",
 
+	Finding, analyze, canonical_path from "./analysis.ms",
+	Fold, folding_ranges from "./folding.ms",
 	json_quote from "./rpc.ms",
+	Position, Range, apply_edit, line_starts, position_at from "./text.ms",
+	is_standard_library, uri_to_path from "./uri.ms",
+	build_line_table from "@syntax/diag.ms",
+	format_source from "@tooling/fmt.ms",
 )
 
 ERROR_PARSE Int := -32700
 ERROR_INVALID_REQUEST Int := -32600
 ERROR_NOT_FOUND Int := -32601
+ERROR_INVALID_PARAMS Int := -32602
 ERROR_NOT_INITIALIZED Int := -32002
 TOKEN_LEGEND String := "\"keyword\",\"variable\",\"number\",\"string\",\"comment\",\"function\",\"type\",\"property\",\"parameter\",\"enumMember\",\"typeParameter\""
 
@@ -20,9 +30,20 @@ export type Outcome {
 	status Int = -1
 }
 
+// An open document: its text as the editor last sent it, and the diagnostics last
+// published for it.
+export type Doc {
+	uri, path, text String
+	version Int
+	published String = ""
+	dirty Bool = true
+}
+
 export type Server {
 	version String
 	initialized, shutdown Bool = false
+	docs Map[String, Doc] = Map[String, Doc]()
+	unpublished Bool = false
 }
 
 // The `.msversion` text the server reports as its version.
@@ -85,8 +106,304 @@ fn capabilities(version String) String {
 	)
 }
 
-// Handles one message body.
-fn var Server.handle(body String) Outcome {
+// The `textDocument.uri` of a request's parameters.
+fn document_uri(params JsonValue) String? {
+	document := member(params, "textDocument")
+	if document == null { return null }
+
+	return text_of(member(document, "uri"))
+}
+
+fn int_of(value JsonValue?) Int? {
+	if value == null { return null }
+
+	// ms#7574: clone until match on a narrowed optional compiles.
+	match value.clone() {
+		NumberValue(text) => return text.parse_int()
+		_ => return null
+	}
+}
+
+fn position_of(value JsonValue?) Position? {
+	if value == null { return null }
+
+	line := int_of(member(value, "line"))
+	character := int_of(member(value, "character"))
+	if line == null or character == null { return null }
+
+	return Position(line, character)
+}
+
+// The text after the editor's change `change`, or `null` for one that does not fit.
+fn changed_text(text String, change JsonValue) String? {
+	body := text_of(member(change, "text"))
+	if body == null { return null }
+
+	range := member(change, "range")
+	if range == null { return body }
+
+	start := position_of(member(range, "start"))
+	end := position_of(member(range, "end"))
+	if start == null or end == null { return null }
+
+	return apply_edit(text, Range(start, end), body)
+}
+
+fn range_json(source String, starts List[Int], start, end Int) String {
+	from := position_at(source, starts, start)
+	to := position_at(source, starts, end)
+	return (
+		"{\"start\":{\"line\":"
+		+ f"{from.line}"
+		+ ",\"character\":"
+		+ f"{from.character}"
+		+ "},\"end\":{\"line\":"
+		+ f"{to.line}"
+		+ ",\"character\":"
+		+ f"{to.character}"
+		+ "}}"
+	)
+}
+
+fn diagnostic_json(source String, starts List[Int], finding Finding) String {
+	return (
+		"{\"range\":"
+		+ range_json(source, starts, finding.start, finding.end)
+		+ f",\"severity\":{finding.severity},\"source\":"
+		+ json_quote(finding.source)
+		+ ",\"code\":"
+		+ json_quote(finding.code)
+		+ ",\"message\":"
+		+ json_quote(finding.message)
+		+ "}"
+	)
+}
+
+fn publish_message(uri String, version Int?, diagnostics String) String {
+	shown := if version == null { "" } else { f",\"version\":{version or 0}" }
+	return (
+		"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":"
+		+ json_quote(uri)
+		+ shown
+		+ ",\"diagnostics\":["
+		+ diagnostics
+		+ "]}}"
+	)
+}
+
+// Whether the message `body` makes the diagnostics of an earlier edit wait: a further
+// edit, or a completion request, is answered first.
+fn defers_publish(body String?) Bool {
+	if body == null { return false }
+
+	parsed := parse(body)
+	if parsed.is_error() { return false }
+
+	message := parsed.get()
+	method := text_of(member(message, "method"))
+	if method == null { return false }
+
+	has_id := member(message, "id") != null
+	if method == "textDocument/didChange" { return not has_id }
+
+	return method == "textDocument/completion" and has_id
+}
+
+// The text of every open document, by canonical path.
+fn Server.overlay() Map[String, String] {
+	var out = Map[String, String]()
+
+	for uri in self.docs.keys() {
+		doc := self.docs.get(uri)
+		if doc != null and not is_standard_library(doc.uri) {
+			out.add(doc.path.clone(), doc.text.clone())
+		}
+	}
+
+	return out
+}
+
+// The diagnostics of `doc` as the elements of a JSON array; a bundled module has none.
+fn diagnostics_json(doc Doc, overlay Map[String, String]) String {
+	if is_standard_library(doc.uri) { return "" }
+
+	starts := line_starts(doc.text)
+	return analyze(doc.path, overlay).map(
+		f => diagnostic_json(doc.text, starts, f)
+	).join(",")
+}
+
+// Publishes the diagnostics of every open document whose set changed, in URI order.
+fn var Server.publish(var out Outcome) Void {
+	self.unpublished = false
+
+	overlay := self.overlay()
+	var uris = self.docs.keys().clone()
+	uris.sort()
+
+	var updated = List[Doc]()
+
+	for uri in uris {
+		doc := self.docs.get(uri)
+		if doc == null { continue }
+
+		json := diagnostics_json(doc, overlay)
+
+		if doc.dirty or json != doc.published {
+			out.messages.append(publish_message(doc.uri, doc.version, json))
+			updated.append(
+				Doc(
+					uri: doc.uri.clone(),
+					path: doc.path.clone(),
+					text: doc.text.clone(),
+					version: doc.version,
+					published: json,
+					dirty: false,
+				)
+			)
+		}
+	}
+
+	for doc in updated {
+		self.docs.add(doc.uri.clone(), doc)
+	}
+}
+
+// didOpen and didChange: stores the text. Returns false for parameters that do not fit.
+fn var Server.sync(open Bool, params JsonValue) Bool {
+	document := member(params, "textDocument")
+	if document == null { return false }
+
+	uri := text_of(member(document, "uri"))
+	if uri == null { return false }
+
+	version := int_of(member(document, "version")) or 0
+	path := uri_to_path(uri) or uri.clone()
+
+	if open {
+		text := text_of(member(document, "text"))
+		if text == null { return false }
+
+		self.docs.add(
+			uri.clone(),
+			Doc(
+				uri: uri.clone(),
+				path: canonical_path(path),
+				text: text,
+				version: version,
+			),
+		)
+		return true
+	}
+
+	old := self.docs.get(uri)
+	changes := member(params, "contentChanges")
+	if old == null or changes == null or version <= old.version { return true }
+
+	var text = old.text.clone()
+
+	// ms#7574: clone until match on a narrowed optional compiles.
+	match changes.clone() {
+		ArrayValue(items) => {
+			if items.is_empty() { return true }
+
+			for change in items {
+				next := changed_text(text, change)
+				if next == null { return true }
+
+				text = next
+			}
+		}
+		_ => return true
+	}
+
+	self.docs.add(
+		uri.clone(),
+		Doc(
+			uri: uri.clone(),
+			path: old.path.clone(),
+			text: text,
+			version: version,
+		),
+	)
+	return true
+}
+
+fn fold_json(fold Fold) String {
+	kind := if fold.imports { "imports" } else { "region" }
+	return (
+		"{\"startLine\":"
+		+ f"{fold.start}"
+		+ ",\"endLine\":"
+		+ f"{fold.end}"
+		+ ",\"kind\":\""
+		+ kind
+		+ "\"}"
+	)
+}
+
+// The edit that replaces the whole text of `doc` by its formatted text, or the error
+// message.
+fn format_reply(id String, doc Doc) String {
+	formatted := format_source(doc.text)
+
+	if not formatted.ok {
+		d := formatted.diag
+		var place = doc.path.clone() + ": parse: cannot format"
+
+		if d != null {
+			at := build_line_table(doc.text).line_col(d.span.start)
+			place = doc.path + f":{at.line}:{at.column}: parse: " + d.message
+		}
+
+		return reply_error(id, ERROR_INVALID_PARAMS, place)
+	}
+
+	starts := line_starts(doc.text)
+	end := position_at(doc.text, starts, doc.text.view_bytes().length())
+	range := (
+		"{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":"
+		+ f"{end.line}"
+		+ ",\"character\":"
+		+ f"{end.character}"
+		+ "}}"
+	)
+	return reply_result(
+		id,
+		"[{\"range\":" + range + ",\"newText\":" + json_quote(
+			formatted.text
+		) + "}]",
+	)
+}
+
+// The reply to a request about one document (`textDocument/<kind>`), or `null` for a
+// kind this server does not serve.
+fn Server.document_reply(id, kind String, params JsonValue) String? {
+	if kind != "foldingRange" and kind != "formatting" { return null }
+
+	uri := document_uri(params)
+	if uri == null { return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters") }
+
+	doc := self.docs.get(uri)
+	if doc == null { return reply_result(id, "null") }
+	if is_standard_library(doc.uri) and kind == "formatting" {
+		return reply_result(id, "[]")
+	}
+	if kind == "foldingRange" {
+		return reply_result(
+			id,
+			"[" + folding_ranges(doc.text).map(
+				f => fold_json(f)
+			).join(",") + "]",
+		)
+	}
+
+	return format_reply(id, doc)
+}
+
+// Handles one message body. `next` is the message queued behind it, if any: an edit
+// waits for it.
+fn var Server.handle(body String, next String?) Outcome {
 	var out = Outcome()
 	parsed := parse(body)
 
@@ -158,8 +475,58 @@ fn var Server.handle(body String) Outcome {
 		}
 	} else if is_exit {
 		out.status = if self.shutdown { 0 } else { 1 }
+	} else if method == "textDocument/didOpen" or method == "textDocument/didChange" {
+		params := member(message, "params") or JsonValue.Null
+		is_open := method == "textDocument/didOpen"
+
+		if not self.sync(is_open, params) {
+			if id != null {
+				out.messages.append(
+					reply_error(
+						id,
+						ERROR_INVALID_PARAMS,
+						"invalid parameters",
+					)
+				)
+			}
+		} else {
+			if is_open {
+				self.publish(out)
+			} else {
+				self.unpublished = true
+			}
+
+			if id != null {
+				out.messages.append(reply_result(id, "null"))
+			}
+		}
+	} else if method == "textDocument/didClose" {
+		params := member(message, "params") or JsonValue.Null
+		uri := document_uri(params)
+
+		if uri != null {
+			void self.docs.remove(uri)
+			self.publish(out)
+			out.messages.append(publish_message(uri, null, ""))
+		}
+
+		if id != null {
+			out.messages.append(reply_result(id, "null"))
+		}
 	} else if id != null {
-		if method.starts_with("textDocument/") or method == "initialized" {
+		reply := if method.starts_with("textDocument/") {
+			self.document_reply(
+				id,
+				method.slice(13, method.length()),
+				member(message, "params") or JsonValue.Null,
+			)
+		} else {
+			null
+		}
+
+		if reply != null {
+			out.messages.append(reply)
+		} else if method.starts_with("textDocument/") or method == "initialized" {
 			out.messages.append(reply_result(id, "null"))
 		} else {
 			out.messages.append(
@@ -168,5 +535,8 @@ fn var Server.handle(body String) Outcome {
 		}
 	}
 
+	if self.unpublished and not defers_publish(next) {
+		self.publish(out)
+	}
 	return out
 }
