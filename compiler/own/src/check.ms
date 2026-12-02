@@ -119,6 +119,9 @@ type Again {
 	bound UInt32 = 0
 }
 
+// The `__env` parameter of a closure body, as a changed capture.
+ENV_SELF UInt32 := 4294967295
+
 type OwnChecker {
 	hir &HirModule
 	// The nodes of `hir` that an explicit `.clone()` copies.
@@ -654,28 +657,43 @@ fn var OwnChecker.note_env_field(lid, rhs UInt32) Void {
 	self.env_field[lid.to_int()] = self.hir.rhs(rhs).to_int()
 }
 
-// Calling a closure value changes whatever its body changes of the captures.
-fn var OwnChecker.call_closure(call UInt32) Void {
-	callee := self.hir.lhs(call)
-	if self.hir.tag(callee) != HK_LOCAL_GET { return }
+// Running a closure value (calling it, or handing it to a callee) changes whatever its
+// body changes of the captures.
+fn var OwnChecker.run_closure(value, at UInt32) Void {
+	var closure = value
+	if self.hir.tag(value) == HK_LOCAL_GET {
+		closure = self.closure_of[self.hir.lhs(value).to_int()]
+	}
+	if (
+		closure == HIR_NONE
+		or self.hir.tag(closure) != HK_CLOSURE
+		or self.hir.rhs(closure) == HIR_NONE
+	) { return }
 
-	closure := self.closure_of[self.hir.lhs(callee).to_int()]
-	if closure == HIR_NONE or self.hir.rhs(closure) == HIR_NONE { return }
-
+	env := self.hir.rhs(closure)
 	changed := (self.mutates.get(self.hir.lhs(closure)) or List[UInt32]()).clone()
-	ex := self.hir.rhs(self.hir.rhs(closure)).to_int()
 
 	for field in changed {
-		cap := self.hir.extra[ex + 1 + field.to_int()]
-		if self.hir.tag(cap) != HK_LOCAL_GET { continue }
+		var cap = HIR_NONE
+
+		if self.hir.tag(env) == HK_LOCAL_ADDR {
+			// The environment is the address of the receiver itself.
+			cap = env
+		} else if self.hir.tag(env) == HK_STRUCT_INIT and field != ENV_SELF {
+			cap = self.hir.extra[self.hir.rhs(env).to_int() + 1 + field.to_int()]
+		}
+
+		if cap == HIR_NONE or self.hir.lhs(
+			cap
+		).to_int() >= self.root.length() { continue }
+		if self.hir.tag(
+			cap
+		) != HK_LOCAL_GET and self.hir.tag(
+			cap
+		) != HK_LOCAL_ADDR { continue }
 
 		idx := self.root[self.hir.lhs(cap).to_int()]
-		self.break_views(
-			idx,
-			idx,
-			if self.stmt == HIR_NONE { call } else { self.stmt },
-			false,
-		)
+		self.break_views(idx, idx, at, false)
 	}
 }
 
@@ -687,6 +705,14 @@ fn var OwnChecker.change(target, node UInt32) Void {
 
 	idx := self.hir.lhs(target).to_int()
 	if idx >= self.root.length() { return }
+
+	if (
+		self.closure_at != HIR_NONE
+		and idx == 0
+		and not self.env_changed.contains(ENV_SELF)
+	) {
+		self.env_changed.append(ENV_SELF)
+	}
 
 	if self.closure_at != HIR_NONE and self.env_field[idx] >= 0 {
 		field := self.env_field[idx].to_uint32() or 0
@@ -1334,10 +1360,14 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if tag == HK_INDIRECT_CALL {
 		ex := self.hir.rhs(id).to_int()
 		self.check_expr(self.hir.lhs(id), false)
+
 		for i in 0..self.hir.extra[ex].to_int() {
-			self.check_expr(self.hir.extra[ex + 1 + i], false)
+			arg := self.hir.extra[ex + 1 + i]
+			self.check_expr(arg, false)
+			self.run_closure(arg, arg)
 		}
-		self.call_closure(id)
+
+		self.run_closure(self.hir.lhs(id), self.hir.lhs(id))
 		return
 	}
 
@@ -1355,6 +1385,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			// An argument is borrowed unless its parameter is declared `move`.
 			takes := i < modes.length() and modes[i] == 1
 			self.check_expr(self.hir.extra[ex + 1 + i], takes)
+			self.run_closure(self.hir.extra[ex + 1 + i], self.hir.extra[ex + 1 + i])
 		}
 
 		return

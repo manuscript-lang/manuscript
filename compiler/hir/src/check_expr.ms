@@ -1082,24 +1082,55 @@ fn try_bound_method(
 		}
 	}
 
-	b_ptypes := bound_builtin_params(tty, fname)
-	if b_ptypes == null { return HIR_NONE }
+	// A method value that changes a list works on the variable itself, so its
+	// environment is the variable's address.
+	mutating := (
+		is_list_ty(tty)
+		and (fname == "pop" or fname == "clear" or fname == "append")
+	)
+	known := bound_builtin_params(tty, fname)
+	if not mutating and known == null { return HIR_NONE }
 
-	env_sid := cx.hir.structs.length().to_uint32() or 0
-	cx.hir.structs.append(HirStruct(env_sid, f"__bm_env_{env_sid}", ["__self"], [tty]))
-	cx.struct_decl_nodes.append(AST_NONE)
-	cx.struct_mod_ids.append(0)
-	cx.struct_method_decls.append([])
+	b_ptypes := if not mutating {
+		known or List[UInt32]()
+	} else if fname == "append" {
+		[cx.list_elem(tty)]
+	} else {
+		List[UInt32]()
+	}
+	var env_ty UInt32 = tty
+	var env_init UInt32 = HIR_NONE
 
-	env_ty := TY_STRUCT_BASE + env_sid
-	var env_val = target
-	if is_list_ty(tty) {
-		env_val = cx.hir.add_node(HK_LIST_CLONE, tty, target, 0, span.clone())
+	if mutating {
+		env_init = check_lvalue_ptr(cx, ast, target_ast, span.clone())
+
+		if env_init == HIR_NONE {
+			cx.report(
+				span.clone(),
+				"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
+			)
+			return HIR_NONE
+		}
+	} else {
+		env_sid := cx.hir.structs.length().to_uint32() or 0
+		cx.hir.structs.append(
+			HirStruct(env_sid, f"__bm_env_{env_sid}", ["__self"], [tty])
+		)
+		cx.struct_decl_nodes.append(AST_NONE)
+		cx.struct_mod_ids.append(0)
+		cx.struct_method_decls.append([])
+		env_ty = TY_STRUCT_BASE + env_sid
+
+		var env_val = target
+		if is_list_ty(tty) {
+			env_val = cx.hir.add_node(HK_LIST_CLONE, tty, target, 0, span.clone())
+		}
+
+		eex := cx.hir.push_extra(1)
+		_ea := cx.hir.push_extra(env_val)
+		env_init = cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, eex, span.clone())
 	}
 
-	eex := cx.hir.push_extra(1)
-	_ea := cx.hir.push_extra(env_val)
-	env_init := cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, eex, span.clone())
 	saved_locals := cx.locals
 	saved_lnames := cx.local_names
 	saved_ltypes := cx.local_types
@@ -1141,10 +1172,26 @@ fn try_bound_method(
 	}
 
 	env_get := cx.hir.add_node(HK_LOCAL_GET, env_ty, 0, 0, span.clone())
-	self_v := cx.hir.add_node(HK_FIELD_GET, tty, env_get, 0, span.clone())
+	self_v := if mutating {
+		env_get
+	} else {
+		cx.hir.add_node(HK_FIELD_GET, tty, env_get, 0, span.clone())
+	}
 	var res_h UInt32 = 0
 
-	if tty == TY_STRING and fname != "to_string" {
+	if mutating {
+		env_addr := cx.hir.add_node(HK_LOCAL_ADDR, tty, 0, 0, span.clone())
+		res_h = emit_list_method(
+			cx,
+			self_v,
+			env_addr,
+			HIR_NONE,
+			tty,
+			fname,
+			b_args,
+			span.clone(),
+		)
+	} else if tty == TY_STRING and fname != "to_string" {
 		res_h = emit_str_method(cx, self_v, fname, b_args, span.clone())
 	} else if is_int_type(tty) {
 		res_h = emit_int_method(cx, self_v, tty, fname, b_args, span.clone())
@@ -2573,7 +2620,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		fidx := cx.find_field(tty, fname)
 
 		if fidx < 0 {
-			bm := try_bound_method(cx, ast, lhs_ast, target, tty, fname, span.clone())
+			recv_sp := ast.span(lhs_ast).clone()
+			whole := Span(recv_sp.file, recv_sp.start, span.end)
+			bm := try_bound_method(cx, ast, lhs_ast, target, tty, fname, whole)
 			if bm != HIR_NONE { return bm }
 
 			report_unknown_member(cx, span.clone(), tty, fname)
