@@ -3595,7 +3595,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				inner_ty,
 				b_loc,
 				unwrap_h,
-				ast.span(cond_ast).clone(),
+				ast.name_span(cond_ast),
 			)
 			var wb = HIR_NONE
 
