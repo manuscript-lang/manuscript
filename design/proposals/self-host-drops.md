@@ -1,76 +1,76 @@
 # Drops in the self-hosted compiler
 
-* Status: **Proposed** (2026-12-02, checked at `5e032514`)
+* Status: **Proposed, revision 2** (2026-12-02). Revision 1 chose runtime flags and scope stacks; the owner asked for the control-flow-graph (CFG) design, which this revision describes. Nothing in it is built yet.
 * Authors: Claude
-* Implementation: not yet implemented
+* Implementation: the flag-based string drops on PR #7687 are the throwaway first cut; this design replaces them.
 * Supersedes / Extracted from: stage 2 of `self-hosting.md` (`leak_check` gate)
 
 ## Summary
 
-- Problem: ms1 never frees anything, so a program built by ms1 uses 4x the memory of C `ms` (74 vs 18 MB to check one file) and spends the difference in page faults.
-- Change: lowering marks where each owner ends, and the emitter calls real drop glue there; owners that may have moved carry a runtime flag.
-- Decision requested: approve flags decided at run time instead of a move-state dataflow over MIR.
+- Problem: ms1 never frees anything, so a program it builds uses about 4x the memory of C `ms` (74 vs 18 MB to check one file).
+- Change: a pass over the MIR CFG finds where each owned value is handed on, computes per program point whether each owner is owned, moved or maybe moved, and puts each drop on the edge where its owner dies. A runtime flag exists only where the state is "maybe moved".
+- Decision requested: approve this design before any code; the coordinator checks it against the plan.
 
 ## Motivation
 
-A loop that makes one string slice per iteration holds 2.7 MB under C `ms` and 30 MB per million iterations under ms1 (peak memory, not wall time; the page-fault share of the 74 vs 18 MB check is measured in `bench/perf` when slice 4 lands): every owned temporary, local and overwritten value leaks. `compiler/own` computes drop sites (`FnOwnFacts.exit_drops`), but nothing reads them, and they are too coarse to use: they list function-exit state only, so a local declared in a loop body is one site, not one per iteration. Descriptors that ms1 emits for records and enums are POD (kind 6), so even the runtime's own list and map drops stop at a record. The `self-hosting.md` gate for stage 2 includes `leak_check`; today ms1 fails it on every program.
+Every owned temporary, local and overwritten value leaks. `compiler/own` computes the checker facts (`moves`, `roots`) but they are per-node and too coarse to place drops. C `ms` places drops with a move-state dataflow over its SSA MIR (`mir_elab*.c`); ms1's MIR keeps locals in memory (`LOCAL_LOAD` / `LOCAL_STORE`), so the same idea must run over locals and blocks. The first cut in #7687 hand-listed the places a value is handed on (a block value, `ok(...)`, a closure capture) and added a safety net that cancels any owner whose value something else keeps. Both are patches: each missed case is a crash or a leak.
 
 ## Proposed solution
 
-Three layers, each landing as one PR and each gated by a three-stage bootstrap plus `tools/leak-check.ms`.
-
 ```ms
 fn load(path String) String! {
-	text := read(path)?       // owner: dropped at scope exit, unless moved
-	return ok(text)           // move: the exit drop is skipped
+	text := read(path)?       // owner: Owned
+	if text.is_empty() { return error(Error("empty")) }   // edge exit: drop(text)
+	return ok(text)           // consuming use: Moved; no drop on this exit
 }
 ```
 
+A new pass `compiler/mir/src/drops.ms` runs after lowering and before `opt`, behind the same off switch.
+
 ## Detailed design
 
-- **Glue (slice 1):** for every record, enum, nullable and result type that owns heap data (found by walking the types, as `shape.ms` already does), emit `@.drop.T` and `@.copy.T` and make its descriptor kind CUSTOM (10) with those hooks. A drop calls `ms_slot_drop` with the descriptor of each owned field at its LLVM offset (from `layout_of`); an enum switches on its tag; a copy does the same with `ms_slot_copy`. Lists, maps and strings already recurse through the runtime by element descriptor. Copies become deep, which `.clone()` of a list of records needs; today they alias.
-- **Owners (slice 2):** lowering keeps a scope stack. Each local, parameter taken by `move`, and unbound temporary of an owned type is registered with its scope. A binding that only views (the checker's `views` set) is not an owner. Scope exit, `return`, `break`, `continue` and `?` emit the drops of the scopes they leave, innermost first.
-- **Moves:** the ownership pass records, per function, the HIR nodes that consume a place (it computes `is_move` in `use_local` but does not store it), the locals that only view, and the results of calls that return a borrow (`ret_borrow`, and native signatures that return a borrow). A consuming read of a whole owner clears its flag. An owner whose reads are all borrows has no flag; LLVM removes the flags of straight-line owners whose address is not taken.
-- **Partial moves:** `move s.name` leaves `s` partly owned. The flag is per owner, so the move drops `s`'s other owning fields at the move site and clears the owner's flag; a later write to the field is rejected by the checker already. Moves out of list elements are the same.
-- **Borrowed results and parameters:** a parameter without `move`, a result recorded as a borrow, an interface view (`HK_IFACE_BOX`) and a `views` binding are not owners; nothing registers them.
-- **Overwrite:** `x = value` on an owned local drops the old value first (the pass already lists these as `overwrite_drops`); field and element stores drop the old slot value.
-- **Temporaries:** a call result, `.clone()` or constructor not bound to a name or consumed by a move is dropped after the statement.
-- **Why flags and not a dataflow:** C `ms` runs a move-state dataflow over SSA-form MIR (about 2500 lines in `mir_elab*.c`). ms1's MIR keeps locals in memory, so the same pass would be a rewrite. A flag costs one byte store per move and is exact on every path, including `?` and loops. Drops are then placed where C places them (scope exits and overwrites), but moves are found at run time.
-- **Leak gate:** `tools/leak-check.ms` runs the corpus with the stats runtime; each slice reports its count before and after in the PR.
-- **Cranelift:** `emit_cl` consumes the same MIR ops; this proposal adds `MOP_DROP` and flag stores to MIR so the Cranelift thread can lower them. A build that uses `emit_cl` keeps the switch off, so its descriptors stay POD and nothing drops (Debug still leaks).
+- **Owner set:** a local of an owned type (first slice: String) that is stored a fresh owned value (a call result of a non-borrowing function, `clone`, concat, slice, join, ...), plus parameters taken by `move`. The same machinery covers a fresh owned SSA value that is never stored (a temporary): it is an owner defined at its instruction.
+- **Uses, from the MIR itself:** each use of an owner (`LOCAL_LOAD` of its local, or the value for a temporary) is read-only or consuming. The table lives in `operands.ms`: read-only for string queries and for calls whose parameter is borrowed; consuming for a store into a field, list, map or other local, a `move` argument, `ret`, `RES_OK` / `RES_ERR`, a closure environment, and anything unlisted. A load that feeds a view binding (`t := s`) is a read; the checker's `roots` say which owner `t` names, so `t`'s uses count as uses of `s`.
+- **State:** a forward dataflow over blocks with the lattice `Unset < Owned`, `Moved`, `Maybe` (join of Owned and Moved). A consuming use of an Owned owner makes it Moved; a store of a fresh value makes it Owned, and drops the old value first when the state was Owned (the overwrite drop) or when Maybe, under its flag.
+- **Liveness:** a backward dataflow over the same blocks says whether an owner or any view rooted at it is read later. A drop goes at the earliest point where the state is Owned and the owner is dead: after its last read inside a block, or on the edge into a successor where it is dead (so loop bodies free per iteration). Function exits drop every Owned owner; a `Maybe` owner drops under its flag.
+- **Flags:** a flag local is created only for an owner that is Maybe at some drop point. Each consuming use clears it, each store sets it; straight-line owners get no flag.
+- **Edges:** dropping on a critical edge splits it with a new block. Branches, `?`, loops, `break`, `continue` and early `return` need no special case: they are edges.
+- **Partial moves, closures, match bindings:** a move out of a field or element drops the owner's other owned fields at the move and ends tracking; a closure that captures an owner consumes it; a pattern binding is a view of the scrutinee root. Slice 1 treats these as consuming uses (leak, never early free); slice 3 refines them.
+- **Resources:** a `close` that the HIR marks as already done after a move is skipped by the pass (coordinator note, #7738 BigInt values join the owned types in the type slice).
+- **Types:** slice 1 is String. Later slices add lists, maps, records, enums and BigInt through `shape.ms`: custom descriptors with drop and copy glue, so one drop call frees a whole value.
+- **Off switch:** `MS_DROPS=1` until the gate below passes; the Debug path keeps it off until `emit_cl` lowers `MOP_DROP`.
 
 ## Fit with the language
 
-- **Memory model:** one owner per value; the drop runs once, at the owner's scope end, and `move` transfers it. No refcount, no hidden copy.
-- **Platforms:** pure IR and runtime calls; no platform code.
+One owner per value; the drop runs once where the owner dies; `move` hands it on. No refcount, no hidden copy.
 
 ## Components touched
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/emit/src/emit_llvm.ms`, `shape.ms` | drop and copy glue, CUSTOM descriptors, `MOP_DROP` lowering | `emit_test.ms`, ms1-built programs under valgrind |
-| `compiler/mir` | `MOP_DROP`, flag ops, scope registration in `lower.ms` | `mir_test.ms` |
-| `compiler/own` | expose consuming nodes and view bindings | `own_test.ms` |
-| `tools/leak-check.ms` run | ms1 builds a corpus program set | zero live blocks |
+| `compiler/mir` | `drops.ms` (dataflow, placement), `operands.ms` use table, remove scope stack from `lower.ms` | `mir_test.ms`: straight line, branch, loop, early return, overwrite, partial join |
+| `compiler/own` | `roots` (views) and `moves` facts stay as inputs | `own_test.ms` |
+| `compiler/emit` | `MOP_DROP` with optional flag, glue and descriptors in later slices | `emit_test.ms`, ms1-built programs under valgrind |
+| `tools/leak-check.ms` | run the corpus with ms1-built programs | zero live blocks |
 
 ## Compatibility
 
-No user-visible change. Programs built by ms1 free memory the way C `ms` programs do. A drop that runs twice or too early is a crash, so every slice runs the three-stage bootstrap (ms2 equals ms3) and the leak corpus.
+No user-visible change. A drop that runs twice or too early is a crash, so every slice runs the three-stage bootstrap (ms2 equals ms3) and the leak corpus, and keeps the switch off until both pass.
 
 ## Alternatives considered
 
-- **Do nothing:** ms1 stays at 4x memory and fails `leak_check`; the self-host cutover would regress every build's peak memory.
-- **Port the C dataflow:** exact placement without flags, but it needs SSA MIR and about 2500 lines; the flag form is a fraction of that and can be tightened later with a dataflow that removes flags.
-- **Arena per compile:** cheap, but a language program that runs long (a server) still leaks; it also hides the missing drops.
-- **Use `FnOwnFacts` as is:** it has no per-scope or per-path drops.
+- **Do nothing:** ms1 stays at 4x memory and fails `leak_check`.
+- **Runtime flags and scope stacks (revision 1):** simple, but every handed-on case is hand-listed and a miss crashes; the placement is not computed from the graph.
+- **Port C's SSA dataflow:** needs SSA MIR (about 2500 lines); this design reaches the same placement over memory locals with a flag only where a join demands it.
+- **Arena per compile:** hides the leaks and does not fix long-running programs.
 
 ## Stages
 
-1. Ownership facts: consuming nodes, views, borrow results, with `own_test.ms` cases (own thread informed; additive).
-2. Glue, scopes, owners, moves, flags, overwrites and temporaries behind the switch, off; bootstrap unchanged.
-3. Match bindings, `?` and loop exits, closures, field and element stores; leak count per corpus program.
-4. Switch on for LLVM when leak-check reports zero and ms2 equals ms3; Debug (`emit_cl`) keeps the switch off until the Cranelift thread lowers `MOP_DROP`.
+1. `drops.ms` for String on one function at a time behind the switch, replacing the #7687 scope stack; mir tests above; bootstrap unchanged with the switch off.
+2. Switch on for the compiler's own build: ms2 equals ms3 and the leak count is zero for strings; measure memory against C.
+3. Lists, maps, records, enums, BigInt: glue and descriptors; match bindings, closures, partial moves.
+4. Switch on by default for LLVM; Debug follows when `emit_cl` lowers `MOP_DROP`.
 
 ## Future directions
 
-A move-state dataflow that removes flags; arena-bulk drops for the compiler's own packed arrays.
+Share the dataflow with `emit_cl`; remove flags where a join can be split instead.
