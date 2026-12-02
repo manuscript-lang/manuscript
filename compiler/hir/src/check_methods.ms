@@ -577,7 +577,8 @@ export fn emit_to_string(
 		mkey := f"{st.name}__to_string"
 		mfid := cx.fn_index.get(mkey)
 
-		if mfid != null {
+		// Only a `to_string()` that answers a String is the text form.
+		if mfid != null and cx.hir.funcs[mfid.to_int()].ret_type == TY_STRING {
 			cx.pending_funcs.append(mfid)
 
 			cex := cx.hir.push_extra(1)
