@@ -2702,6 +2702,7 @@ fn var Parser.parse_fn_lambda() UInt32 {
 		self.pos += 1
 
 		if self.peek() == TK_RETURN {
+			ret_span := self.cur_span()
 			self.pos += 1
 
 			nxt := self.peek()
@@ -2714,7 +2715,9 @@ fn var Parser.parse_fn_lambda() UInt32 {
 				or nxt == TK_COMMA
 				or nxt == TK_RBRACKET
 			) {
-				body = self.ast.add_node(NK_RETURN, AST_NONE, 0, self.cur_span())
+				rnode := self.ast.add_node(NK_RETURN, AST_NONE, 0, ret_span.clone())
+				ex := self.ast.push_extra(rnode)
+				body = self.ast.add_node(NK_BLOCK, ex, 1, ret_span)
 			} else {
 				body = self.parse_expr(1)
 			}

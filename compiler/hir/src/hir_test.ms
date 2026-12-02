@@ -538,3 +538,79 @@ test "attaches message fixes for single did-you-mean suggestions except unknown 
 	expect_equal(ds[0].fix_span.end, 17)?
 	expect_true(not ds[1].has_fix)?
 }
+
+test "rejects mismatched list elements, arrow-lambda bare return, undef lvalue, error-receiver args, and conflicting lambda returns" {
+	bad_list := """
+		fn f() Void {
+			xs List[Int?] := ["bad"]
+			_ = xs
+		}
+	"""
+	expect_true(check_ast(parse(0, bad_list)).diags.length() >= 1)?
+
+	bad_arrow := """
+		fn f() Void {
+			cb := fn() Int => return
+			_ = cb
+		}
+	"""
+	expect_true(check_ast(parse(0, bad_arrow)).diags.length() >= 1)?
+
+	bad_lval := """
+		fn f() Void {
+			undef.x = 1
+		}
+	"""
+	lval_hir := check_ast(parse(0, bad_lval))
+	expect_equal(lval_hir.diags.length(), 1)?
+	expect_equal(lval_hir.diags[0].phase, "resolution")?
+
+	bad_margs := """
+		fn f() Void {
+			_ = undef.foo(also_undef)
+		}
+	"""
+	margs_hir := check_ast(parse(0, bad_margs))
+	expect_equal(margs_hir.diags.length(), 2)?
+	expect_equal(margs_hir.diags[0].phase, "resolution")?
+	expect_equal(margs_hir.diags[1].phase, "resolution")?
+
+	bad_lam := """
+		fn f(flag Bool) Void {
+			cb := () => {
+				if flag { return "a" }
+				return 1
+			}
+			_ = cb
+		}
+	"""
+	expect_true(check_ast(parse(0, bad_lam)).diags.length() >= 1)?
+}
+
+test "rejects mismatched default parameter and field values in check_project_hir" {
+	src := """
+		type Config {
+			port Int = "bad"
+		}
+		fn greet(n Int = "bad") Int => n
+	"""
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "main.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.diags.length(), 2)?
+}

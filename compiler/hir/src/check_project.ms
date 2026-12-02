@@ -2,7 +2,11 @@
 import (
 	eval_const_int from "./check_const.ms",
 	populate_enum_cases from "./check_decl.ms",
-	check_block, check_expr, fn_ref_closure, resolve_type_node from "./check_expr.ms",
+	check_block,
+	check_expr,
+	check_expr_expected,
+	fn_ref_closure,
+	resolve_type_node from "./check_expr.ms",
 	is_extern_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
@@ -50,7 +54,8 @@ import (
 	is_nullable_ty,
 	is_struct_ty,
 	make_result_ty,
-	struct_idx from "./types.ms",
+	struct_idx,
+	type_display from "./types.ms",
 	AST_NONE,
 	Ast,
 	NK_CONST_DECL,
@@ -245,8 +250,27 @@ fn check_default_val(
 	move span Span,
 ) UInt32 {
 	if def_node == AST_NONE { return HIR_NONE }
+
 	if not mod_is_stdlib {
-		return coerce_expr(cx, check_expr(cx, ast, def_node), target_ty, span)
+		val := coerce_expr(
+			cx,
+			check_expr_expected(cx, ast, def_node, target_ty),
+			target_ty,
+			span.clone(),
+		)
+		vty := cx.hir.ty(val)
+		if (
+			not cx.has_error_ty(vty)
+			and not cx.has_error_ty(target_ty)
+			and vty != target_ty
+			and not cx.iface_types.contains(target_ty)
+		) {
+			cx.report(
+				ast.span(def_node).clone(),
+				f"expected {type_display(target_ty)}, found {type_display(vty)}",
+			)
+		}
+		return val
 	}
 
 	d0 := cx.hir.diags.length()

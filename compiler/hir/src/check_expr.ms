@@ -444,6 +444,7 @@ fn check_lambda(
 	saved_ret := cx.current_ret
 	saved_purity := cx.current_purity
 	saved_loop := cx.loop_depth
+	saved_infer := cx.inferring_ret
 	cx.locals = Map[String, UInt32]()
 	cx.local_names = []
 	cx.local_types = []
@@ -461,6 +462,7 @@ fn check_lambda(
 	}
 
 	cx.current_ret = init_ret
+	cx.inferring_ret = ann_ret == TY_ERROR and ast.tag(body_ast) == NK_BLOCK
 	cx.current_purity = PURITY_TOTAL
 	cx.loop_depth = 0
 
@@ -498,27 +500,15 @@ fn check_lambda(
 	var body_hir = HIR_NONE
 
 	if ast.tag(body_ast) == NK_BLOCK {
-		node_start := cx.hir.tags.length()
 		blk := check_block(cx, ast, body_ast)
 
 		if actual_ret == TY_ERROR {
-			var inferred = TY_ERROR
-
-			for ni in node_start..cx.hir.tags.length() {
-				if cx.hir.tags[ni] == HK_RETURN and cx.hir.a[ni] != HIR_NONE {
-					rty := cx.hir.ty(cx.hir.a[ni])
-
-					if rty != TY_ERROR {
-						inferred = rty
-						break
-					}
-				}
+			if cx.current_ret != TY_ERROR {
+				actual_ret = cx.current_ret
+			} else {
+				actual_ret = TY_VOID
 			}
-
-			actual_ret = inferred
 		}
-
-		if actual_ret == TY_ERROR { actual_ret = TY_VOID }
 
 		if prelude.is_empty() {
 			body_hir = blk
@@ -602,6 +592,7 @@ fn check_lambda(
 	cx.scope_locals = saved_scope_locals
 	cx.moved_locals = saved_moved
 	cx.current_ret = saved_ret
+	cx.inferring_ret = saved_infer
 	cx.current_purity = saved_purity
 	cx.loop_depth = saved_loop
 
@@ -1372,6 +1363,10 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		expr_node := ast.lhs(node)
 
 		if expr_node == AST_NONE {
+			if cx.inferring_ret and cx.current_ret == TY_ERROR {
+				cx.current_ret = TY_VOID
+			}
+
 			is_void_result := (
 				is_result_ty(cx.current_ret)
 				and result_ok(cx.current_ret) == TY_VOID
@@ -1400,12 +1395,22 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return cx.emit_return_with_closes(ret_val, 0, false, span)
 		}
 
-		expr := coerce_expr(
-			cx,
-			check_expr_expected(cx, ast, expr_node, cx.current_ret),
-			cx.current_ret,
-			span.clone(),
-		)
+		var expr = HIR_NONE
+
+		if cx.inferring_ret and cx.current_ret == TY_ERROR {
+			expr = check_expr(cx, ast, expr_node)
+
+			inferred := cx.hir.ty(expr)
+			if not cx.has_error_ty(inferred) { cx.current_ret = inferred }
+		} else {
+			expr = coerce_expr(
+				cx,
+				check_expr_expected(cx, ast, expr_node, cx.current_ret),
+				cx.current_ret,
+				span.clone(),
+			)
+		}
+
 		ety := cx.hir.ty(expr)
 		if (
 			not cx.has_error_ty(ety)
@@ -2232,7 +2237,22 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			recv_val := check_expr(cx, ast, recv_ast)
 			rty := cx.hir.ty(recv_val)
-			if rty == TY_ERROR { return HIR_NONE }
+
+			if rty == TY_ERROR {
+				ex_err := ast.rhs(node).to_int()
+				argc_err := ast.extra[ex_err].to_int()
+
+				for ai in 0..argc_err {
+					raw_a := ast.extra[ex_err + 1 + ai]
+					var val_a = raw_a
+					if ast.tag(
+						raw_a
+					) == NK_NAMED_ARG { val_a = ast.rhs(raw_a) }
+					void check_expr(cx, ast, val_a)
+				}
+
+				return HIR_NONE
+			}
 
 			ex_m := ast.rhs(node).to_int()
 			argc_m := ast.extra[ex_m].to_int()
@@ -2878,9 +2898,6 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			if mname == "to_string" and ast.extra[ast.rhs(node).to_int()].to_int() == 0 {
 				return emit_to_string(cx, recv_val, rty, span)
 			}
-			if mname == "hash" and ast.extra[ast.rhs(node).to_int()].to_int() == 0 {
-				return cx.emit_int_lit(TY_INT, 0, span)
-			}
 
 			cx.report_resolution(span.clone(), f"unknown method `{mname}`")
 			return HIR_NONE
@@ -3063,9 +3080,13 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
+	scrut_lid := cx.declare_local("__match_scrut", scrut_ty, false)
+	scrut_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, scrut_lid, scrut, span.clone())
+	scrut_ref := cx.hir.add_node(HK_LOCAL_GET, scrut_ty, scrut_lid, 0, span.clone())
 	ex := ast.rhs(node).to_int()
 	arm_count := ast.extra[ex].to_int()
-	var packed = List[UInt32]()
+	var null_packed = List[UInt32]()
+	var other_packed = List[UInt32]()
 	var res_ty = TY_VOID
 
 	for ai in 0..arm_count {
@@ -3077,6 +3098,7 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		var pval UInt32 = 0
 		var bind_lids = List[UInt32]()
 		var bind_fidxs = List[UInt32]()
+		var bare_bind_def = HIR_NONE
 
 		if ptag == NK_INT_LIT {
 			pkind = PAT_INT
@@ -3119,7 +3141,31 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 				var bty = scrut_ty
 				if is_nullable_ty(scrut_ty) { bty = nullable_inner(scrut_ty) }
 
-				_lid := cx.declare_local(cname, bty, false)
+				lid := cx.declare_local(cname, bty, false)
+				sget := cx.hir.add_node(
+					HK_LOCAL_GET,
+					scrut_ty,
+					scrut_lid,
+					0,
+					span.clone(),
+				)
+				var bval = sget
+				if is_nullable_ty(scrut_ty) {
+					bval = cx.hir.add_node(
+						HK_NULLABLE_UNWRAP,
+						bty,
+						sget,
+						0,
+						span.clone(),
+					)
+				}
+				bare_bind_def = cx.hir.add_node(
+					HK_LOCAL_DEF,
+					TY_VOID,
+					lid,
+					bval,
+					span.clone(),
+				)
 			}
 		} else if ptag == NK_CALL_EXPR {
 			pcallee := ast.lhs(pat_ast)
@@ -3197,22 +3243,55 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 
 		bty := branch_value_ty(cx.hir, body_hir)
 		if res_ty == TY_VOID and bty != TY_VOID { res_ty = bty }
-		packed.append(pkind)
-		packed.append(pval)
-		packed.append(bind_lids.length().to_uint32() or 0)
 
-		for k in 0..bind_lids.length() {
-			packed.append(bind_lids[k])
-			packed.append(bind_fidxs[k])
+		if bare_bind_def != HIR_NONE {
+			wex := cx.hir.push_extra(bare_bind_def)
+			_wb := cx.hir.push_extra(body_hir)
+			body_hir = cx.hir.add_node(
+				HK_BLOCK,
+				bty,
+				wex,
+				2,
+				ast.span(body_ast).clone(),
+			)
 		}
 
-		packed.append(body_hir)
+		if is_nullable_ty(scrut_ty) and pkind == PAT_NULL {
+			null_packed.append(pkind)
+			null_packed.append(pval)
+			null_packed.append(bind_lids.length().to_uint32() or 0)
+
+			for k in 0..bind_lids.length() {
+				null_packed.append(bind_lids[k])
+				null_packed.append(bind_fidxs[k])
+			}
+
+			null_packed.append(body_hir)
+		} else {
+			other_packed.append(pkind)
+			other_packed.append(pval)
+			other_packed.append(bind_lids.length().to_uint32() or 0)
+
+			for k in 0..bind_lids.length() {
+				other_packed.append(bind_lids[k])
+				other_packed.append(bind_fidxs[k])
+			}
+
+			other_packed.append(body_hir)
+		}
 	}
 
 	hir_ex := cx.hir.push_extra(arm_count.to_uint32() or 0)
-	for v in packed { _p := cx.hir.push_extra(v) }
+	for v in null_packed {
+		_p := cx.hir.push_extra(v)
+	}
+	for v in other_packed { _p := cx.hir.push_extra(v) }
 	check_match_exhaustiveness(cx, ast, scrut_ty, node, span.clone())
-	return cx.hir.add_node(HK_MATCH, res_ty, scrut, hir_ex, span)
+
+	match_h := cx.hir.add_node(HK_MATCH, res_ty, scrut_ref, hir_ex, span.clone())
+	bex := cx.hir.push_extra(scrut_def)
+	_bm := cx.hir.push_extra(match_h)
+	return cx.hir.add_node(HK_BLOCK, res_ty, bex, 2, span)
 }
 
 fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
@@ -3314,7 +3393,21 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 	if t == NK_IDENT {
 		vname := ast.strings.get(ast.lhs(expr)).clone()
 		lid := cx.locals.get(vname)
-		if lid == null { return HIR_NONE }
+
+		if lid == null {
+			if (
+				not cx.consts.contains(vname)
+				and not cx.const_exprs.contains(vname)
+				and not cx.enum_index.contains(vname)
+				and not cx.fn_index.contains(vname)
+			) {
+				cx.report_resolution(
+					ast.span(expr).clone(),
+					f"unknown binding `{vname}`",
+				)
+			}
+			return HIR_NONE
+		}
 
 		if not cx.local_mut[lid.to_int()] {
 			cx.report(
@@ -3464,6 +3557,19 @@ fn check_var_expr(
 			return cx.hir.add_node(HK_BLOCK, rty, bex, 2, span)
 		}
 
+		if ast.tag(arg_ast) == NK_IDENT {
+			vname := ast.strings.get(ast.lhs(arg_ast)).clone()
+			if (
+				cx.locals.get(vname) == null
+				and not cx.consts.contains(vname)
+				and not cx.const_exprs.contains(vname)
+				and not cx.enum_index.contains(vname)
+				and not cx.fn_index.contains(vname)
+			) {
+				return HIR_NONE
+			}
+		}
+
 		fallback := check_expr(cx, ast, arg_ast)
 		if cx.hir.ty(fallback) != TY_ERROR {
 			cx.report(
@@ -3488,7 +3594,7 @@ fn check_var_expr(
 	return ptr_h
 }
 
-fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UInt32 {
+export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UInt32 {
 	if node == AST_NONE { return check_expr(cx, ast, node) }
 	if ast.tag(node) == NK_CALL {
 		return check_call(cx, ast, node, ast.span(node).clone(), expected)
@@ -3506,8 +3612,23 @@ fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UInt32 {
 		var elems = List[UInt32]()
 
 		for i in 0..cnt {
-			raw_e := check_expr_expected(cx, ast, ast.extra[ex + i], exp_elem)
-			elems.append(coerce_expr(cx, raw_e, exp_elem, span.clone()))
+			elem_ast := ast.extra[ex + i]
+			elem_span := ast.span(elem_ast).clone()
+			raw_e := check_expr_expected(cx, ast, elem_ast, exp_elem)
+			coerced := coerce_expr(cx, raw_e, exp_elem, elem_span.clone())
+			ety := cx.hir.ty(coerced)
+			if (
+				not cx.has_error_ty(ety)
+				and not cx.has_error_ty(exp_elem)
+				and ety != exp_elem
+				and not cx.iface_types.contains(exp_elem)
+			) {
+				cx.report(
+					elem_span,
+					f"expected {type_display(exp_elem)}, found {type_display(ety)}",
+				)
+			}
+			elems.append(coerced)
 		}
 
 		hir_ex := cx.hir.push_extra(elems.length().to_uint32() or 0)
@@ -3689,10 +3810,23 @@ fn resolve_call_args(
 
 		if def_h == HIR_NONE {
 			saved_loc := cx.locals.clone()
+			var bound_slots = List[Int]()
+			var bound_lids = List[UInt32]()
 
 			for k in 0..s {
 				pk := skip + k
-				_pl := cx.declare_local(param_names[pk].clone(), param_types[pk], false)
+
+				if out[k] != HIR_NONE and cx.hir.tag(out[k]) == HK_LOCAL_GET {
+					cx.locals[param_names[pk].clone()] = cx.hir.lhs(out[k])
+				} else {
+					pl := cx.declare_local(
+						param_names[pk].clone(),
+						param_types[pk],
+						false,
+					)
+					bound_slots.append(k)
+					bound_lids.append(pl)
+				}
 			}
 
 			def_h = eval_lazy_default(
@@ -3705,6 +3839,32 @@ fn resolve_call_args(
 				span.clone(),
 			)
 			cx.locals = saved_loc
+
+			if def_h != HIR_NONE {
+				var bi = 0
+
+				while bi < bound_slots.length() {
+					k := bound_slots[bi]
+					pl := bound_lids[bi]
+
+					if out[k] != HIR_NONE {
+						kty := param_types[skip + k]
+						ldef := cx.hir.add_node(
+							HK_LOCAL_DEF,
+							TY_VOID,
+							pl,
+							out[k],
+							span.clone(),
+						)
+						lget := cx.hir.add_node(HK_LOCAL_GET, kty, pl, 0, span.clone())
+						bex := cx.hir.push_extra(ldef)
+						_bg := cx.hir.push_extra(lget)
+						out[k] = cx.hir.add_node(HK_BLOCK, kty, bex, 2, span.clone())
+					}
+
+					bi += 1
+				}
+			}
 		}
 
 		if def_h != HIR_NONE {

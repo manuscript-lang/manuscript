@@ -92,6 +92,7 @@ export type Checker {
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
 	scope_locals List[List[UInt32]] = []
 	moved_locals Map[UInt32, Bool] = Map[UInt32, Bool]()
+	inferring_ret Bool = false
 }
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
