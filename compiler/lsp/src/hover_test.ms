@@ -29,3 +29,4 @@ test "a function reads as its header with the comment above it, a type as its ke
 	expect_true(fn_text.contains("export fn double(value Int) Int\\n```\\n\\nDoubles."))?
 	expect_true(shown(source, 5, 6).contains("type Box[T]"))?
 }
+

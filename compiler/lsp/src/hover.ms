@@ -162,9 +162,13 @@ fn local_type_text(path String, overlay Map[String, String], at Int) String? {
 	loaded := load_project_overlay(path, overlay)
 	if loaded.is_error() { return null }
 
-	graph := loaded.get()
+	var graph = loaded.get().clone()
 	file := graph.path_to_id.get(path)
 	if file == null { return null }
+
+	// A bundled module opened on its own is checked whole, as a module of the project
+	// (the checker reaches the bodies of bundled modules only from their callers).
+	graph.modules[file.to_int()].is_stdlib = false
 
 	hir := check_project_hir(graph)
 
