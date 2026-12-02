@@ -134,6 +134,7 @@ export type TestDocument {
 	exit_code Int
 	stdout String
 	diagnostics List[JsonDiag]
+	reason String?
 }
 
 // A parsed document to nest in another one; a document that does not parse is left out.

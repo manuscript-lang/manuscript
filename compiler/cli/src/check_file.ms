@@ -169,11 +169,11 @@ export type CheckedProject {
 }
 
 // Loads and checks an input for the passes that read the checker's facts (lint rules
-// that need types, `ms map`).
+// that need types, `ms map`). A manifest brings its tests along when `tests` is true.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-export fn load_checked(file String) CheckedProject! {
-	manifest := file.ends_with("ms.toml")
+export fn load_checked(file String, tests Bool) CheckedProject! {
+	manifest := file.ends_with("ms.toml") and tests
 	graph := load_input(file, manifest, not exists(file.clone()).get_or(true))?
 	hir := if manifest {
 		check_project_hir_tests(graph.clone())

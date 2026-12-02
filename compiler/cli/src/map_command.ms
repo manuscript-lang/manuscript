@@ -54,7 +54,7 @@ fn run_map(options MapOptions) Int! {
 	}
 
 	manifest := options.target.ends_with("ms.toml")
-	loaded := load_checked(options.target)
+	loaded := load_checked(options.target, false)
 
 	if loaded.is_error() {
 		say(f"ms map: {loaded.err().message}")

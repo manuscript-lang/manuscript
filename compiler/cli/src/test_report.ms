@@ -34,7 +34,7 @@ type TestOutcome {
 
 // One run's results: the text `ms test` prints and the pieces of its JSON form.
 export type TestReport {
-	text, summary String
+	text, summary, reason String
 	entries List[TestEntry]
 	failed, total, passed, skipped, not_run, available Int
 }
@@ -60,6 +60,7 @@ fn TestReport.json(file String, repeat, exit_code Int) String {
 			exit_code,
 			self.summary.clone(),
 			[],
+			if self.reason.is_empty() { null } else { self.reason.clone() },
 		)
 	)
 }
@@ -231,6 +232,7 @@ export fn report_tests(
 	return TestReport(
 		text: f"{printed}{shown}",
 		summary: shown,
+		reason: "",
 		entries: entries,
 		failed: failed,
 		total: selected.length(),
@@ -319,4 +321,22 @@ fn test_faults(text String) List[String] {
 	}
 
 	return faults
+}
+
+// The result of a run that has no tests to run: the note, then the empty count.
+export fn empty_report(available Int) TestReport {
+	note := "no test blocks found: add test blocks to test.ms or *_test.ms files in the project, or pass a .ms file\n"
+	counts := "0 tests, 0 failed\n"
+	return TestReport(
+		text: f"{note}{counts}",
+		summary: f"{note}{counts}",
+		reason: "no_tests",
+		entries: [],
+		failed: 0,
+		total: 0,
+		passed: 0,
+		skipped: 0,
+		not_run: 0,
+		available: available,
+	)
 }

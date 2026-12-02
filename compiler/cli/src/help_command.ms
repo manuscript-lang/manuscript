@@ -20,6 +20,14 @@ fn page_of(name String) HelpPage? {
 	return null
 }
 
+// The text of the page of `command`, empty for a command without one.
+export fn help_page_text(command String) String {
+	page := page_of(command)
+	if page == null { return "" }
+
+	return text_of(page)
+}
+
 fn text_of(page HelpPage) String {
 	return f"{page.lines.join("\n")}\n"
 }

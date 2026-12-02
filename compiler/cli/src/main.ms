@@ -36,6 +36,7 @@ import (
 	dev_command, search_command from "./guide_command.ms",
 	help_route from "./help_command.ms",
 	init_command from "./init_command.ms",
+	resolve_invocation from "./invocation.ms",
 	discover, use_installed_stdlib from "./layout.ms",
 	map_command from "./map_command.ms",
 	add_command, install_command, remove_command from "./package_commands.ms",
@@ -51,6 +52,7 @@ import (
 	JsonDiag,
 	RunDocument from "./report_json.ms",
 	TestOptions,
+	empty_report,
 	report_tests,
 	select_tests,
 	shuffle_plan,
@@ -586,9 +588,9 @@ fn cmd_build(options BuildOptions) Int {
 	out_path := if options.output != "" {
 		options.output.clone()
 	} else if os() == Os.Windows {
-		"./program.exe"
+		"program.exe"
 	} else {
-		"./program"
+		"program"
 	}
 	absolute := absolute_path(out_path)
 
@@ -629,6 +631,9 @@ fn cmd_build(options BuildOptions) Int {
 }
 
 // The path made absolute against the working directory.
+// The directory of the file or manifest a test run was asked for.
+fn source_root(file String) String => dirname(absolute_path(file))
+
 fn absolute_path(path String) String {
 	if path.starts_with(
 		"/"
@@ -1099,7 +1104,7 @@ fn commands() Command {
 						FlagKind.String,
 						"o",
 						default: "",
-						help: "Executable path (default ./program); with --emit, the file for the text",
+						help: "Executable path (default program); with --emit, the file for the text",
 					),
 				],
 				args: [file_arg()],
@@ -1275,7 +1280,14 @@ fn main() Int {
 	routed := help_route(args)
 	if routed != null { return routed }
 
-	return commands().execute(args)
+	resolved := resolve_invocation(args)
+
+	if resolved.is_error() {
+		note(resolved.err().message.trim_end())
+		return 2
+	}
+
+	return commands().execute(resolved.get())
 }
 
 // `ms1 test`; with --watch it reruns after each saved change.
@@ -1373,7 +1385,14 @@ fn cmd_test(options TestOptions) Int {
 	}
 
 	if selected.is_empty() {
-		print("0 tests, 0 failed")
+		report := empty_report(names.length())
+
+		if options.json {
+			print(report.json(source_root(options.file), repeat, 0))
+		} else {
+			void stdout().write(report.text.clone()).get()
+		}
+
 		return 0
 	}
 
@@ -1428,7 +1447,7 @@ fn cmd_test(options TestOptions) Int {
 
 		if options.json {
 			if round == repeat - 1 {
-				print(report.json(options.file, repeat, status))
+				print(report.json(source_root(options.file), repeat, status))
 			}
 		} else {
 			void stdout().write(report.text.clone()).get()

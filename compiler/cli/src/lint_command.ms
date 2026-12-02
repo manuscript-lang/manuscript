@@ -93,7 +93,7 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 			continue
 		}
 
-		loaded := load_checked(target)
+		loaded := load_checked(target, true)
 		if loaded.is_error() { continue }
 
 		project := loaded.get().clone()
