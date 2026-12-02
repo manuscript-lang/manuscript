@@ -53,6 +53,7 @@ import (
 	define_tables from "./cl_tables.ms",
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
+	MIR_TY_INT,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
@@ -240,9 +241,12 @@ fn emit_cl_func(
 
 	for l in 0..f.local_types.length() {
 		is_var := l < f.param_is_var.length() and f.param_is_var[l]
+		is_ptr := l < f.local_is_ptr.length() and f.local_is_ptr[l]
 
 		if is_var {
 			local_ptrs.append(ms_cl_block_param(b, ent, p_off + (l.to_uint32() or 0)))
+		} else if is_ptr {
+			local_ptrs.append(alloc_slot_addr(b, module, MIR_TY_INT))
 		} else if f.local_types[l] == MIR_TY_VOID {
 			local_ptrs.append(0)
 		} else {

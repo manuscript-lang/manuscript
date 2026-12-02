@@ -1299,3 +1299,31 @@ test "recursively closes resource fields in structs and discarded temporaries" {
 	}
 	expect_true(close_calls >= 3)?
 }
+
+test "closures that mutate captured var locals borrow them via field_borrows and local_is_ptr" {
+	src := """
+		fn main() Int {
+			var xs = ["hello"]
+			grow := () => {
+				xs.append("more")
+			}
+			grow()
+			size := () => xs.length()
+			return size()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	// First env struct (grow) borrows xs; second env struct (size) does not.
+	expect_equal(hir.structs.length(), 2)?
+	expect_equal(hir.structs[0].field_borrows, [true])?
+	expect_equal(hir.structs[1].field_borrows, [])?
+
+	// grow's lambda marks its captured xs local as local_is_ptr.
+	grow_fn := hir.funcs.find(f => f.name == "__lam_1")
+	expect_true(grow_fn != null)?
+	if grow_fn != null {
+		expect_true(grow_fn.local_is_ptr.contains(true))?
+	}
+}

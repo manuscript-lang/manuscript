@@ -138,6 +138,7 @@ import (
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
@@ -281,6 +282,21 @@ export fn zero_val(b UInt64, module MirModule, ty UInt32) UInt32 {
 fn ptr_add_const(b UInt64, ptr, off UInt32) UInt32 {
 	if off == 0 { return ptr }
 	return ms_cl_binary(b, CL_IADD, ptr, ms_cl_iconst(b, CL_I64, off.to_int()))
+}
+
+fn cl_is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
+	vi := val_id.to_int()
+	if vi <= 0 or vi >= f.ops.length() or f.ops[vi] != MOP_FIELD_GET { return false }
+
+	sty := f.tys[f.a[vi].to_int()]
+	if sty < MIR_TY_STRUCT_BASE or sty >= MIR_TY_ENUM_BASE { return false }
+
+	si := (sty - MIR_TY_STRUCT_BASE).to_int()
+	if si >= module.structs.length() { return false }
+
+	fi := f.b[vi].to_int()
+	st := module.structs[si]
+	return fi < st.field_borrows.length() and st.field_borrows[fi]
 }
 
 export fn load_val(b UInt64, module MirModule, ty, ptr, off UInt32) UInt32 {
@@ -1648,23 +1664,54 @@ export fn emit_inst(
 	}
 
 	if op == MOP_LOCAL_LOAD {
-		lty := f.local_types[a.to_int()]
+		lid := a.to_int()
+		lty := f.local_types[lid]
 		if lty == MIR_TY_VOID { return }
 
-		cx.vals[i] = load_val(b, module, lty, cx.local_ptrs[a.to_int()], 0)
+		slot_ptr := if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+			load_val(b, module, MIR_TY_INT, cx.local_ptrs[lid], 0)
+		} else {
+			cx.local_ptrs[lid]
+		}
+		cx.vals[i] = load_val(b, module, lty, slot_ptr, 0)
 		return
 	}
 
 	if op == MOP_LOCAL_STORE {
-		lty := f.local_types[a.to_int()]
+		lid := a.to_int()
+		lty := f.local_types[lid]
 		if lty == MIR_TY_VOID or bv == MIR_NONE { return }
 
-		store_val(b, module, lty, cx.vals[bv.to_int()], cx.local_ptrs[a.to_int()], 0)
+		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+			if cl_is_borrowed_field_get(module, f, bv) {
+				ms_cl_store(
+					b,
+					CL_NOTRAP_ALIGNED,
+					cx.vals[bv.to_int()],
+					cx.local_ptrs[lid],
+					0,
+				)
+			} else {
+				dst_ptr := load_val(b, module, MIR_TY_INT, cx.local_ptrs[lid], 0)
+				store_val(b, module, lty, cx.vals[bv.to_int()], dst_ptr, 0)
+			}
+
+			return
+		}
+
+		store_val(b, module, lty, cx.vals[bv.to_int()], cx.local_ptrs[lid], 0)
 		return
 	}
 
 	if op == MOP_LOCAL_ADDR {
-		cx.vals[i] = cx.local_ptrs[a.to_int()]
+		lid := a.to_int()
+
+		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+			cx.vals[i] = load_val(b, module, MIR_TY_INT, cx.local_ptrs[lid], 0)
+		} else {
+			cx.vals[i] = cx.local_ptrs[lid]
+		}
+
 		return
 	}
 
@@ -1869,14 +1916,12 @@ export fn emit_inst(
 
 		for fi in 0..fc {
 			vid := f.extra[ex + 1 + fi]
-			store_val(
-				b,
-				module,
-				st.field_types[fi],
-				cx.vals[vid.to_int()],
-				out,
-				lay.offsets[fi],
-			)
+			fty := if fi < st.field_borrows.length() and st.field_borrows[fi] {
+				MIR_TY_INT
+			} else {
+				st.field_types[fi]
+			}
+			store_val(b, module, fty, cx.vals[vid.to_int()], out, lay.offsets[fi])
 		}
 
 		cx.vals[i] = out
@@ -1884,28 +1929,54 @@ export fn emit_inst(
 	}
 
 	if op == MOP_FIELD_GET {
-		lay := type_layout(module, f.tys[a.to_int()])
+		sty := f.tys[a.to_int()]
+		lay := type_layout(module, sty)
+		fidx := bv.to_int()
+		load_ty := if (
+			sty >= MIR_TY_STRUCT_BASE
+			and sty < MIR_TY_ENUM_BASE
+			and (
+				sty
+				- MIR_TY_STRUCT_BASE
+			).to_int() < module.structs.length()
+			and fidx < module.structs[
+				(sty - MIR_TY_STRUCT_BASE).to_int()
+			].field_borrows.length()
+			and module.structs[
+				(sty - MIR_TY_STRUCT_BASE).to_int()
+			].field_borrows[fidx]
+		) {
+			MIR_TY_INT
+		} else {
+			ty
+		}
 		cx.vals[i] = load_val(
 			b,
 			module,
-			ty,
+			load_ty,
 			cx.vals[a.to_int()],
-			lay.offsets[bv.to_int()],
+			lay.offsets[fidx],
 		)
 		return
 	}
 
 	if op == MOP_FIELD_SET {
+		lid := a.to_int()
 		ex := bv.to_int()
 		fidx := f.extra[ex].to_int()
 		vid := f.extra[ex + 1]
-		lay := type_layout(module, f.local_types[a.to_int()])
+		lay := type_layout(module, f.local_types[lid])
+		base_ptr := if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+			load_val(b, module, MIR_TY_INT, cx.local_ptrs[lid], 0)
+		} else {
+			cx.local_ptrs[lid]
+		}
 		store_val(
 			b,
 			module,
 			f.tys[vid.to_int()],
 			cx.vals[vid.to_int()],
-			cx.local_ptrs[a.to_int()],
+			base_ptr,
 			lay.offsets[fidx],
 		)
 		return

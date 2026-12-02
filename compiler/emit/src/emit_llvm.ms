@@ -234,6 +234,21 @@ fn is_word(module MirModule, ty UInt32) Bool {
 	)
 }
 
+fn is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
+	vi := val_id.to_int()
+	if vi <= 0 or vi >= f.ops.length() or f.ops[vi] != MOP_FIELD_GET { return false }
+
+	sty := f.tys[f.a[vi].to_int()]
+	if sty < MIR_TY_STRUCT_BASE or sty >= MIR_TY_ENUM_BASE { return false }
+
+	si := (sty - MIR_TY_STRUCT_BASE).to_int()
+	if si >= module.structs.length() { return false }
+
+	fi := f.b[vi].to_int()
+	st := module.structs[si]
+	return fi < st.field_borrows.length() and st.field_borrows[fi]
+}
+
 fn is_extern_direct(ty UInt32) Bool {
 	return (
 		ty == MIR_TY_VOID
@@ -1433,7 +1448,11 @@ fn emit_inst(
 
 		while fi < fc {
 			val_id := f.extra[ex + 1 + fi]
-			fty := field_ty(module, st.field_types[fi])
+			fty := if fi < st.field_borrows.length() and st.field_borrows[fi] {
+				"ptr"
+			} else {
+				field_ty(module, st.field_types[fi])
+			}
 			dst := if fi + 1 == fc { f"%v{id}" } else { f"%si_{id}_{fi}" }
 			fval := if st.field_types[fi] == MIR_TY_VOID { "0" } else { f"%v{val_id}" }
 			lines.append(f"  {dst} = insertvalue {sty} {cur}, {fty} {fval}, {fi}")
@@ -1456,15 +1475,23 @@ fn emit_inst(
 	}
 
 	if op == MOP_FIELD_SET {
-		sty := llvm_ty(module, f.local_types[a.to_int()])
+		lid := a.to_int()
+		sty := llvm_ty(module, f.local_types[lid])
 		ex := b.to_int()
 		fidx := f.extra[ex]
 		val_id := f.extra[ex + 1]
 		if f.tys[val_id.to_int()] == MIR_TY_VOID { return }
 
 		fty := llvm_ty(module, f.tys[val_id.to_int()])
+		var base_ptr = f"%l{a}"
+
+		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+			lines.append(f"  %lp{id} = load ptr, ptr %l{a}")
+			base_ptr = f"%lp{id}"
+		}
+
 		lines.append(
-			f"  %fp{id} = getelementptr inbounds {sty}, ptr %l{a}, i32 0, i32 {fidx}"
+			f"  %fp{id} = getelementptr inbounds {sty}, ptr {base_ptr}, i32 0, i32 {fidx}"
 		)
 		lines.append(f"  store {fty} %v{val_id}, ptr %fp{id}")
 		return
@@ -1496,22 +1523,49 @@ fn emit_inst(
 	if op == MOP_LOCAL_LOAD {
 		if ty == MIR_TY_VOID { return }
 
-		lty := llvm_ty(module, f.local_types[a.to_int()])
-		lines.append(f"  %v{id} = load {lty}, ptr %l{a}")
+		lid := a.to_int()
+		lty := llvm_ty(module, f.local_types[lid])
+
+		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+			lines.append(f"  %lp{id} = load ptr, ptr %l{a}")
+			lines.append(f"  %v{id} = load {lty}, ptr %lp{id}")
+		} else {
+			lines.append(f"  %v{id} = load {lty}, ptr %l{a}")
+		}
+
 		return
 	}
 
 	if op == MOP_LOCAL_ADDR {
-		lines.append(f"  %v{id} = getelementptr i8, ptr %l{a}, i64 0")
+		lid := a.to_int()
+
+		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+			lines.append(f"  %v{id} = load ptr, ptr %l{a}")
+		} else {
+			lines.append(f"  %v{id} = getelementptr i8, ptr %l{a}, i64 0")
+		}
+
 		return
 	}
 
 	if op == MOP_LOCAL_STORE {
 		if b == MIR_NONE or f.tys[b.to_int()] == MIR_TY_VOID { return }
 
-		lty := llvm_ty(module, f.local_types[a.to_int()])
+		lid := a.to_int()
+		lty := llvm_ty(module, f.local_types[lid])
 		vty := llvm_ty(module, f.tys[b.to_int()])
 		if vty != lty { return }
+
+		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
+			if is_borrowed_field_get(module, f, b) {
+				lines.append(f"  store ptr %v{b}, ptr %l{a}")
+			} else {
+				lines.append(f"  %lp{id} = load ptr, ptr %l{a}")
+				lines.append(f"  store {lty} %v{b}, ptr %lp{id}")
+			}
+
+			return
+		}
 
 		lines.append(f"  store {lty} %v{b}, ptr %l{a}")
 		return
@@ -2462,7 +2516,11 @@ fn emit_func_with_dbg(
 	for l in 0..f.local_types.length() {
 		if l < f.param_is_var.length() and f.param_is_var[l] { continue }
 
-		lines.append(f"  %l{l} = alloca {field_ty(module, f.local_types[l])}")
+		if l < f.local_is_ptr.length() and f.local_is_ptr[l] {
+			lines.append(f"  %l{l} = alloca ptr")
+		} else {
+			lines.append(f"  %l{l} = alloca {field_ty(module, f.local_types[l])}")
+		}
 	}
 
 	entry_end := lines.length()
@@ -2614,7 +2672,15 @@ export fn emit_llvm_ir(module MirModule) String {
 	)
 
 	for st in module.structs {
-		ftys := st.field_types.map(ft => field_ty(module, ft))
+		ftys := (0..st.field_types.length()).map(
+			fi => if fi < st.field_borrows.length() and st.field_borrows[
+				fi
+			] {
+				"ptr"
+			} else {
+				field_ty(module, st.field_types[fi])
+			}
+		)
 		lines.append(f"%struct.{st.name} = type \{ {ftys.join(", ")} \}")
 	}
 

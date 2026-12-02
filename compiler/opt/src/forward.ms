@@ -537,6 +537,9 @@ fn collect_addr_taken(f MirFunc) List[Bool] {
 	for p in 0..f.param_is_var.length() {
 		if f.param_is_var[p] and p < n { addr_taken[p] = true }
 	}
+	for p in 0..f.local_is_ptr.length() {
+		if f.local_is_ptr[p] and p < n { addr_taken[p] = true }
+	}
 
 	for b in 0..f.blocks.length() {
 		for id in f.blocks[b].insts {
