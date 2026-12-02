@@ -10,6 +10,7 @@ import (
 	Finding, analyze, canonical_path from "./analysis.ms",
 	Fold, folding_ranges from "./folding.ms",
 	json_quote from "./rpc.ms",
+	document_symbols from "./symbols.ms",
 	Position, Range, apply_edit, line_starts, position_at from "./text.ms",
 	is_standard_library, uri_to_path from "./uri.ms",
 	build_line_table from "@syntax/diag.ms",
@@ -379,16 +380,19 @@ fn format_reply(id String, doc Doc) String {
 // The reply to a request about one document (`textDocument/<kind>`), or `null` for a
 // kind this server does not serve.
 fn Server.document_reply(id, kind String, params JsonValue) String? {
-	if kind != "foldingRange" and kind != "formatting" { return null }
+	if kind != "foldingRange" and kind != "formatting" and kind != "documentSymbol" { return null }
 
 	uri := document_uri(params)
 	if uri == null { return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters") }
 
 	doc := self.docs.get(uri)
-	if doc == null { return reply_result(id, "null") }
+	if doc == null {
+		return reply_result(id, if kind == "documentSymbol" { "[]" } else { "null" })
+	}
 	if is_standard_library(doc.uri) and kind == "formatting" {
 		return reply_result(id, "[]")
 	}
+	if kind == "documentSymbol" { return reply_result(id, document_symbols(doc.text)) }
 	if kind == "foldingRange" {
 		return reply_result(
 			id,
