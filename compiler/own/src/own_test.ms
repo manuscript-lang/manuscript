@@ -29,9 +29,13 @@ test "allows copyable scalars and elaborates exit drop for owned String" {
 
 test "rejects use-after-move of owned String" {
 	src := """
+		fn eat(move text String) Int {
+			return text.length()
+		}
+
 		fn bad() String {
 			s := "hello"
-			t := s
+			n := eat(s)
 			return s
 		}
 	"""
@@ -60,10 +64,14 @@ test "elaborates overwrite drop on var String reassignment" {
 
 test "detects branch-conditional move and sets drop flag" {
 	src := """
+		fn eat(move text String) Int {
+			return text.length()
+		}
+
 		fn branch(cond Bool) Void {
 			s := "hello"
 			if cond {
-				t := s
+				n := eat(s)
 			}
 		}
 	"""
@@ -72,18 +80,21 @@ test "detects branch-conditional move and sets drop flag" {
 
 	own := check_ownership(hir)
 	expect_equal(own.diags.length(), 0)?
-	expect_equal(own.funcs[0].exit_drops.length(), 2)?
-	expect_true(own.funcs[0].exit_drops[0].conditional)?
-	expect_true(own.funcs[0].exit_drops[1].conditional)?
+	expect_equal(own.funcs[1].exit_drops.length(), 1)?
+	expect_true(own.funcs[1].exit_drops[0].conditional)?
 }
 
 test "rejects loop-carried move of outer owned String" {
 	src := """
+		fn eat(move text String) Int {
+			return text.length()
+		}
+
 		fn bad_loop(n Int) Void {
 			s := "hello"
 			var i = 0
 			while i < n {
-				t := s
+				k := eat(s)
 				i += 1
 			}
 		}
@@ -136,7 +147,7 @@ test "a borrowing parameter leaves its argument usable" {
 }
 
 test "a use after a move is reported at the move and names the later use" {
-	src := "fn bad() String {\n\ts := \"a\"\n\tt := s\n\treturn s\n}\n"
+	src := "fn eat(move t String) Int {\n\treturn t.length()\n}\n\nfn bad() String {\n\ts := \"a\"\n\tn := eat(s)\n\treturn s\n}\n"
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 
@@ -144,6 +155,23 @@ test "a use after a move is reported at the move and names the later use" {
 	expect_equal(own.diags.length(), 1)?
 	expect_equal(
 		own.diags[0].message,
-		"`s` is moved here but used again at 4:12; a value has one owner, so move it only at its last use, or pass `s.clone()` if the original is still needed",
+		"`s` is moved here but used again at 8:12; a value has one owner, so move it only at its last use, or pass `s.clone()` if the original is still needed",
 	)?
+}
+
+test "a binding from a bare name views the value and does not move it" {
+	src := """
+		fn view() String {
+			s := "hello"
+			t := s
+			print(t)
+			return s
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+	expect_equal(own.funcs[0].exit_drops.length(), 0)?
 }
