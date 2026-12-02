@@ -2,6 +2,7 @@
 // Emits checked overflow/division traps (exit 134), nominal struct types,
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
+	Layout, map_or_set_idx, shape_table_ir, type_desc_sym from "./shape.ms",
 	MS_EXIT_ABORT from "@abi/abi.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -18,7 +19,6 @@ import (
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
-	MIR_TY_SET_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
@@ -130,7 +130,13 @@ import (
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
-	NS_ADDR_IN, NS_ADDR_MUT, NS_ERR_SLOT, NS_VALUE_DESC from "@natives/native_sigs.ms",
+	NS_ADDR_IN,
+	NS_ADDR_MUT,
+	NS_ERR_SLOT,
+	NS_HAS_RAW,
+	NS_SHAPE,
+	NS_STR_MUT,
+	NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1
@@ -171,6 +177,62 @@ fn described_count(kinds List[Int], ret UInt32) Int {
 	if kinds[n - 1] == NS_ERR_SLOT { n -= 1 }
 	if n > 0 and kinds[n - 1] == NS_ADDR_MUT { n -= 1 }
 	return n
+}
+
+// How many parameter kinds the written parameter `pty` takes from `ki`: a
+// `(has, value)` pair for an optional, one pair per field for a record of optionals.
+fn kind_span(module MirModule, kinds List[Int], ki, limit Int, pty UInt32) Int {
+	if ki >= limit { return 0 }
+	if kinds[ki] != NS_HAS_RAW { return 1 }
+	if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE { return 2 }
+	if is_raw_record(kinds, ki, limit, pty) {
+		return (
+			2
+			* module.structs[
+				(pty - MIR_TY_STRUCT_BASE).to_int()
+			].field_types.length()
+		)
+	}
+
+	return 1
+}
+
+fn is_raw_record(kinds List[Int], ki, limit Int, pty UInt32) Bool {
+	return (
+		ki < limit
+		and kinds[ki] == NS_HAS_RAW
+		and pty >= MIR_TY_STRUCT_BASE
+		and pty < MIR_TY_ENUM_BASE
+	)
+}
+
+// The `(has, value)` LLVM parameter types of one optional.
+fn raw_pair_types(module MirModule, pty UInt32) List[String] {
+	inner := pty - MIR_TY_NULLABLE_BASE
+	if is_extern_direct(inner) {
+		return ["i8", if inner == MIR_TY_BOOL { "i8" } else { llvm_ty(module, inner) }]
+	}
+
+	return ["i8", "ptr"]
+}
+
+// The type a shape-reading native's table describes: its first parameter's, else the
+// payload of its result.
+fn shape_type_of(module MirModule, callee MirFunc, ret UInt32) UInt32 {
+	if (
+		callee.param_count > 0
+		and described_kinds(module, callee.name).contains(NS_ADDR_IN)
+	) {
+		return callee.local_types[0]
+	}
+	return described_type(false, MIR_TY_VOID, ret)
+}
+
+fn takes_shape(kinds List[Int]) Bool => kinds.contains(NS_SHAPE)
+
+// Whether a `T!` native's last parameter is the String it fills, with no error slot.
+fn result_in_place(kinds List[Int]) Bool {
+	return not kinds.is_empty() and kinds[kinds.length() - 1] == NS_STR_MUT
 }
 
 // The type a generic native's descriptor stands for: the last value passed by address,
@@ -231,38 +293,6 @@ fn is_extern_direct(ty UInt32) Bool {
 		or ty == MIR_TY_BOOL
 		or (ty >= 3 and ty <= 13 and ty != MIR_TY_STRING)
 	)
-}
-
-fn map_or_set_idx(ty UInt32) Int {
-	if ty >= MIR_TY_SET_BASE and ty < MIR_TY_PROMISE_BASE {
-		return (ty - MIR_TY_SET_BASE).to_int()
-	}
-	return (ty - MIR_TY_MAP_BASE).to_int()
-}
-
-fn type_desc_sym(ty UInt32) String {
-	if ty == MIR_TY_STRING { return "@msrt_desc_string" }
-	if ty == MIR_TY_BYTES { return "@msrt_desc_bytes" }
-	if ty == MIR_TY_BOOL { return "@msrt_desc_bool" }
-	if ty == MIR_TY_FLOAT64 { return "@msrt_desc_float" }
-	if ty == MIR_TY_FLOAT32 { return "@msrt_desc_float32" }
-	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "@.desc_i8" }
-	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "@.desc_i16" }
-	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "@.desc_i32" }
-	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
-		return f"@.desc_map.{map_or_set_idx(ty)}"
-	}
-	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
-		return f"@.desc_list.{ty - MIR_TY_LIST_BASE}"
-	}
-	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
-		return f"@.desc_enum.{ty - MIR_TY_ENUM_BASE}"
-	}
-	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
-		return f"@.desc_struct.{ty - MIR_TY_STRUCT_BASE}"
-	}
-
-	return "@msrt_desc_int"
 }
 
 fn int_bits(ty UInt32) Int {
@@ -1236,13 +1266,13 @@ fn emit_inst(
 
 		if argc == 0 {
 			lines.append(
-				f"  %v{id} = insertvalue {ety} zeroinitializer, i32 {tag_idx}, 0"
+				f"  %v{id} = insertvalue {ety} zeroinitializer, i64 {tag_idx}, 0"
 			)
 			return
 		}
 
 		lines.append(
-			f"  %ei_{id}_t = insertvalue {ety} zeroinitializer, i32 {tag_idx}, 0"
+			f"  %ei_{id}_t = insertvalue {ety} zeroinitializer, i64 {tag_idx}, 0"
 		)
 
 		var cur = f"%ei_{id}_t"
@@ -1265,7 +1295,8 @@ fn emit_inst(
 
 	if op == MOP_ENUM_TAG {
 		ety := llvm_ty(module, f.tys[a.to_int()])
-		lines.append(f"  %v{id} = extractvalue {ety} %v{a}, 0")
+		lines.append(f"  %et_{id} = extractvalue {ety} %v{a}, 0")
+		lines.append(f"  %v{id} = trunc i64 %et_{id} to i32")
 		return
 	}
 
@@ -1676,13 +1707,25 @@ fn emit_inst(
 					f.tys[arg_id.to_int()]
 				}
 
-				while ki < limit and kinds[ki] == NS_VALUE_DESC {
+				while (
+					ki < limit
+					and (
+						kinds[ki] == NS_VALUE_DESC
+						or kinds[ki] == NS_SHAPE
+					)
+				) {
 					arg_strs.append(
-						f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+						if kinds[ki] == NS_SHAPE {
+							f"ptr @.shape.{shape_type_of(module, callee, ty)}"
+						} else {
+							f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+						}
 					)
 					ki += 1
 				}
 
+				raw_record := is_raw_record(kinds, ki, limit, pty)
+				span := kind_span(module, kinds, ki, limit, pty)
 				by_address := (
 					ki < limit
 					and (
@@ -1690,9 +1733,37 @@ fn emit_inst(
 						or kinds[ki] == NS_ADDR_IN
 					)
 				)
-				if ki < limit { ki += 1 }
+				ki += span
 
-				if pty >= MIR_TY_FN_BASE and pty < MIR_TY_NULLABLE_BASE and not is_var {
+				if raw_record {
+					st := module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()]
+					sty := llvm_ty(module, pty)
+
+					for fi in 0..st.field_types.length() {
+						fty := st.field_types[fi]
+						oty := llvm_ty(module, fty)
+						lines.append(
+							f"  %rf_{id}_{ai}_{fi} = extractvalue {sty} %v{arg_id}, {fi}"
+						)
+						lines.append(
+							f"  %rh_{id}_{ai}_{fi} = extractvalue {oty} %rf_{id}_{ai}_{fi}, 0"
+						)
+						lines.append(
+							f"  %rz_{id}_{ai}_{fi} = zext i1 %rh_{id}_{ai}_{fi} to i8"
+						)
+						lines.append(
+							f"  %rv_{id}_{ai}_{fi} = extractvalue {oty} %rf_{id}_{ai}_{fi}, 1"
+						)
+						arg_strs.append(f"i8 %rz_{id}_{ai}_{fi}")
+
+						inner := fty - MIR_TY_NULLABLE_BASE
+						arg_strs.append(f"{llvm_ty(module, inner)} %rv_{id}_{ai}_{fi}")
+					}
+				} else if (
+					pty >= MIR_TY_FN_BASE
+					and pty < MIR_TY_NULLABLE_BASE
+					and not is_var
+				) {
 					cty := llvm_ty(module, pty)
 					lines.append(f"  %nc_{id}_{ai} = call ptr @malloc(i64 40)")
 					lines.append(f"  store ptr null, ptr %nc_{id}_{ai}")
@@ -1771,9 +1842,13 @@ fn emit_inst(
 				ai += 1
 			}
 
-			while ki < limit and kinds[ki] == NS_VALUE_DESC {
+			while ki < limit and (kinds[ki] == NS_VALUE_DESC or kinds[ki] == NS_SHAPE) {
 				arg_strs.append(
-					f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+					if kinds[ki] == NS_SHAPE {
+						f"ptr @.shape.{shape_type_of(module, callee, ty)}"
+					} else {
+						f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+					}
 				)
 				ki += 1
 			}
@@ -1815,7 +1890,9 @@ fn emit_inst(
 					lines.append(f"  %eo_{id} = alloca {ok_ty}")
 					lines.append(f"  store {ok_ty} zeroinitializer, ptr %eo_{id}")
 					arg_strs.append(f"ptr %eo_{id}")
-					arg_strs.append(f"ptr %ee_{id}")
+					if not result_in_place(kinds) {
+						arg_strs.append(f"ptr %ee_{id}")
+					}
 					lines.append(
 						f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
 					)
@@ -1905,7 +1982,7 @@ fn emit_inst(
 	if op_ty_id >= MIR_TY_ENUM_BASE and op_ty_id < MIR_TY_LIST_BASE {
 		lines.append(f"  %et0_{id} = extractvalue {op_ty} %v{a}, 0")
 		lines.append(f"  %et1_{id} = extractvalue {op_ty} %v{b}, 0")
-		lines.append(f"  %v{id} = icmp {pred} i32 %et0_{id}, %et1_{id}")
+		lines.append(f"  %v{id} = icmp {pred} i64 %et0_{id}, %et1_{id}")
 		return
 	}
 
@@ -1951,6 +2028,33 @@ fn find_concrete_method(module MirModule, name String) Int {
 	}
 
 	return -1
+}
+
+// Every `alloca` of a function body moves to its entry block, where LLVM can promote
+// it to a register and where a loop does not grow the stack with each pass.
+fn hoist_allocas(var lines List[String], at, from Int) Void {
+	var hoisted = List[String]()
+	var kept = List[String]()
+
+	for k in from..lines.length() {
+		ln := lines[k].clone()
+
+		if ln.starts_with("  %") and ln.contains(" = alloca ") {
+			hoisted.append(ln)
+		} else {
+			kept.append(ln)
+		}
+	}
+
+	if hoisted.is_empty() { return }
+
+	middle := (at..from).map(k => lines[k].clone())
+	while lines.length() > at {
+		_d := lines.pop()
+	}
+	lines.extend(hoisted)
+	lines.extend(middle)
+	lines.extend(kept)
 }
 
 fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
@@ -2265,6 +2369,8 @@ fn emit_func_with_dbg(
 		lines.append(f"  %l{l} = alloca {field_ty(module, f.local_types[l])}")
 	}
 
+	entry_end := lines.length()
+
 	for p in 0..f.param_count.to_int() {
 		if p < f.param_is_var.length() and f.param_is_var[p] { continue }
 
@@ -2272,6 +2378,9 @@ fn emit_func_with_dbg(
 	}
 
 	lines.append("  br label %bb0")
+
+	entry_allocas_at := entry_end
+	body_from := lines.length()
 
 	for b_idx in 0..f.blocks.length() {
 		blk := f.blocks[b_idx]
@@ -2371,6 +2480,7 @@ fn emit_func_with_dbg(
 		}
 	}
 
+	hoist_allocas(lines, entry_allocas_at, body_from)
 	lines.append("}")
 	lines.append("")
 }
@@ -2413,7 +2523,7 @@ export fn emit_llvm_ir(module MirModule) String {
 	}
 
 	for en in module.enums {
-		var parts = ["i32"]
+		var parts = ["i64"]
 		for ft in en.flat_field_types {
 			parts.append(llvm_ty(module, ft))
 		}
@@ -2555,6 +2665,35 @@ export fn emit_llvm_ir(module MirModule) String {
 			)
 		}
 
+		var shape_types = List[UInt32]()
+
+		for sf in module.funcs {
+			for si in 0..sf.ops.length() {
+				if sf.ops[si] != MOP_CALL { continue }
+
+				callee := module.funcs[sf.a[si].to_int()]
+				if not callee.is_extern { continue }
+				if not takes_shape(described_kinds(module, callee.name)) { continue }
+
+				st := shape_type_of(module, callee, sf.tys[si])
+				if not shape_types.contains(
+					st
+				) { shape_types.append(st) }
+			}
+		}
+
+		var opt_descs = Map[UInt32, Layout]()
+		for st in shape_types {
+			shape_table_ir(module, st, opt_descs, lines)
+		}
+
+		for ot in opt_descs.keys() {
+			l := opt_descs[ot]
+			lines.append(
+				f"@.desc_opt.{ot} = private unnamed_addr constant %MsTypeDesc \{ i32 {l.size}, i32 {l.align}, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+			)
+		}
+
 		lines.append("@.ms_nl_bytes = private unnamed_addr constant [1 x i8] c\"\\0A\"")
 
 		nl_tag := STATIC_STR_TAG + 1
@@ -2627,11 +2766,19 @@ export fn emit_llvm_ir(module MirModule) String {
 				pty := f.local_types[p]
 				is_var := p < f.param_is_var.length() and f.param_is_var[p]
 
-				while ki < limit and kinds[ki] == NS_VALUE_DESC {
+				while (
+					ki < limit
+					and (
+						kinds[ki] == NS_VALUE_DESC
+						or kinds[ki] == NS_SHAPE
+					)
+				) {
 					ptys.append("ptr")
 					ki += 1
 				}
 
+				raw_record := is_raw_record(kinds, ki, limit, pty)
+				span := kind_span(module, kinds, ki, limit, pty)
 				by_address := (
 					ki < limit
 					and (
@@ -2639,9 +2786,14 @@ export fn emit_llvm_ir(module MirModule) String {
 						or kinds[ki] == NS_ADDR_IN
 					)
 				)
-				if ki < limit { ki += 1 }
+				ki += span
 
-				if by_address {
+				if raw_record {
+					st := module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()]
+					for fty in st.field_types {
+						ptys.extend(raw_pair_types(module, fty))
+					}
+				} else if by_address {
 					ptys.append("ptr")
 				} else if is_var {
 					ptys.append("ptr")
@@ -2673,7 +2825,7 @@ export fn emit_llvm_ir(module MirModule) String {
 				}
 			}
 
-			while ki < limit and kinds[ki] == NS_VALUE_DESC {
+			while ki < limit and (kinds[ki] == NS_VALUE_DESC or kinds[ki] == NS_SHAPE) {
 				ptys.append("ptr")
 				ki += 1
 			}
@@ -2693,7 +2845,7 @@ export fn emit_llvm_ir(module MirModule) String {
 				if (f.ret_type - MIR_TY_RESULT_BASE) != MIR_TY_VOID {
 					ptys.append("ptr")
 				}
-				ptys.append("ptr")
+				if not result_in_place(kinds) { ptys.append("ptr") }
 			} else if (
 				f.ret_type >= MIR_TY_NULLABLE_BASE
 				and f.ret_type < MIR_TY_RESULT_BASE

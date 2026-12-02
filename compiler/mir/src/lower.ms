@@ -2273,6 +2273,7 @@ export fn lower_hir(hir HirModule) MirModule {
 		s => MirStruct(
 			name: s.name.clone(),
 			field_types: s.field_types.clone(),
+			field_names: s.field_names.clone(),
 			is_iface: s.is_iface,
 			iface_methods: s.iface_methods.clone(),
 		)
@@ -2282,6 +2283,8 @@ export fn lower_hir(hir HirModule) MirModule {
 			name: e.name.clone(),
 			flat_field_types: e.flat_field_types.clone(),
 			case_flat_offsets: e.case_flat_offsets.clone(),
+			case_names: e.case_names.clone(),
+			flat_field_names: e.flat_field_names.clone(),
 		)
 	)
 	var uses_rt = not hir.source_files.is_empty()

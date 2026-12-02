@@ -84,6 +84,8 @@ export type Checker {
 	// The functions each module names (its own and its imports), for defaults evaluated
 	// at a call elsewhere.
 	mod_fn_scopes List[Map[String, UInt32]] = []
+	// The function whose body is being checked, for `caller_frame()` defaults.
+	current_fn String = ""
 	struct_decl_nodes List[UInt32] = []
 	struct_mod_ids List[Int] = []
 	struct_method_decls List[List[MethodDeclRef]] = []
