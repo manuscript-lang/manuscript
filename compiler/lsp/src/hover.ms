@@ -16,7 +16,7 @@ import (
 	Position, line_starts, offset_at, position_at from "./text.ms",
 	read_fn_param_type_node from "@hir/check_helpers.ms",
 	check_project_hir, check_project_hir_std from "@hir/check_project.ms",
-	HK_FOR_LIST, HK_FOR_RANGE, HK_LOCAL_DEF, HirModule from "@hir/hir.ms",
+	HK_FOR_LIST, HK_FOR_RANGE, HK_LOCAL_DEF, HK_MATCH, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	load_project_overlay from "@project/loader.ms",
 	AST_NONE,
@@ -104,9 +104,44 @@ export fn param_type_text(ast Ast, source String, at Int, name String) String? {
 	return null
 }
 
+// The type of the payload field `name` of a case of enum `decl`, written at `at`: the
+// first field of that name whose type follows it.
+fn payload_type(ast Ast, source String, decl UInt32, at Int, name String) String {
+	ex := ast.rhs(decl).to_int()
+	var cursor = ex + 2
+	var best = ""
+	var best_start = -1
+
+	for _case in 0..ast.extra[ex + 1].to_int() {
+		fields := ast.extra[cursor + 1].to_int()
+
+		for k in 0..fields {
+			node := ast.extra[cursor + 3 + k * 2]
+			if (
+				node == AST_NONE
+				or ast.strings.get(
+					ast.extra[cursor + 2 + k * 2]
+				) != name
+			) {
+				continue
+			}
+
+			start := ast.span(node).start.to_int()
+			if start < at or (best_start >= 0 and start >= best_start) { continue }
+
+			best = node_text(ast, source, node)
+			best_start = start
+		}
+
+		cursor += 2 + fields * 2
+	}
+
+	return best
+}
+
 // The hover of the field or enum case declared at `at`: `name Type` or `Case Enum`,
 // with the comment above it.
-fn member_declaration_text(
+export fn member_declaration_text(
 	source String,
 	ast Ast,
 	at Int,
@@ -127,15 +162,19 @@ fn member_declaration_text(
 		} else {
 			ex := ast.rhs(decl).to_int()
 
-			for i in 0..ast.extra[ex + 1].to_int() {
-				if ast.strings.get(
-					ast.extra[ex + 2 + i * 3]
-				) != name { continue }
+			if tag == NK_ENUM_DECL {
+				shown = payload_type(ast, source, decl, at, name)
+			} else {
+				for i in 0..ast.extra[ex + 1].to_int() {
+					if ast.strings.get(
+						ast.extra[ex + 2 + i * 3]
+					) != name { continue }
 
-				node := ast.extra[ex + 3 + i * 3]
-				if node == AST_NONE { return null }
+					node := ast.extra[ex + 3 + i * 3]
+					if node == AST_NONE { return null }
 
-				shown = node_text(ast, source, node)
+					shown = node_text(ast, source, node)
+				}
 			}
 		}
 
@@ -335,6 +374,56 @@ fn loop_type_text(done Checked, at Int) String? {
 	return null
 }
 
+// The type of the name `name` bound by a pattern of a `match` written at `at`
+// (`Circle(radius) => ...`): the arm whose body follows it.
+fn pattern_type_text(done Checked, at Int, name String) String? {
+	hir := done.hir
+	var found String? = null
+	var nearest = -1
+
+	for id in 1..hir.tags.length() {
+		if hir.tags[id] != HK_MATCH { continue }
+
+		span := hir.spans[id]
+		if span.file != done.file or span.start.to_int() > at or span.end.to_int() <= at {
+			continue
+		}
+
+		var cursor = hir.b[id].to_int()
+		arms := hir.extra[cursor].to_int()
+		cursor += 1
+
+		for _arm in 0..arms {
+			count := hir.extra[cursor + 2].to_int()
+			body := hir.extra[cursor + 3 + count * 2].to_int()
+			start := hir.spans[body].start.to_int()
+
+			for k in 0..count {
+				lid := hir.extra[cursor + 3 + k * 2].to_int()
+
+				for func in hir.funcs {
+					inside := (
+						func.span.file == span.file
+						and func.span.start <= span.start
+						and func.span.end >= span.end
+					)
+					if not inside or lid >= func.local_names.length() { continue }
+					if func.local_names[lid] != name { continue }
+
+					if start > at and (nearest < 0 or start < nearest) {
+						found = type_show(hir, func.local_types[lid])
+						nearest = start
+					}
+				}
+			}
+
+			cursor += 4 + count * 2
+		}
+	}
+
+	return found
+}
+
 // The type of the local declared at `at`, from its definition in the checked project.
 fn local_type_text(done Checked, at Int) String? {
 	hir := done.hir
@@ -364,6 +453,9 @@ export fn binding_type(done Checked?, ast Ast, source String, hit Occurrence) St
 	}
 
 	if done == null { return null }
+
+	matched := pattern_type_text(done, hit.def_start, hit.name)
+	if matched != null { return matched }
 
 	shown := local_type_text(done, hit.def_start)
 	if shown != null { return shown }

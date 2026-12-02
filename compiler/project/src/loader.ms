@@ -410,6 +410,25 @@ fn load_project_opts(
 			}
 
 			is_std := not stdlib_root.is_empty() and pf.path.starts_with(stdlib_root)
+
+			// `to_decimal()` on an integer answers a Decimal, so a program that calls it
+			// loads the type even when it never imports it.
+			if (
+				not is_std
+				and not stdlib_root.is_empty()
+				and pf.source.contains(".to_decimal(")
+			) {
+				decimal := resolve_stdlib_import(stdlib_root, "@std/math/decimal.ms")
+
+				if decimal != null and path_to_id.get(decimal) == null {
+					path_to_id.add(
+						decimal.clone(),
+						path_to_id.length().to_uint32() or 0,
+					)
+					next_wave.append(decimal)
+				}
+			}
+
 			modules.append(
 				Module(
 					id: pf.id,

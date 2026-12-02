@@ -605,6 +605,27 @@ fn var Resolver.walk_members() Void {
 			} else {
 				// A case: its name, its field count, and what the fields take.
 				fields := self.ast.extra[at + 1].to_int()
+
+				for k in 0..fields {
+					field := self.ast.strings.get(
+						self.ast.extra[at + 2 + k * 2]
+					).clone()
+					written := identifier_in(tokens, self.source, from, field)
+					if written < 0 { break }
+
+					from = written + field.view_bytes().length()
+					self.out.append(
+						Occurrence(
+							start: written,
+							end: from,
+							name: field,
+							def_start: written,
+							def_end: from,
+							kind: OCC_FIELD,
+						)
+					)
+				}
+
 				at += 2 + fields * 2
 			}
 		}
