@@ -11,12 +11,25 @@ import (
 	read_fn_param_var,
 	read_fn_ret_node from "./check_helpers.ms",
 	HIR_NONE,
+	HK_ADD_CHECKED,
+	HK_BLOCK,
 	HK_BOOL_LIT,
+	HK_CALL,
+	HK_CMP_EQ,
+	HK_IF,
 	HK_INT_LIT,
 	HK_LIST_NEW,
+	HK_LOCAL_DEF,
+	HK_LOCAL_GET,
+	HK_LOCAL_SET,
 	HK_MAP_NEW,
 	HK_NULL,
+	HK_PRINT,
+	HK_RES_IS_OK,
+	HK_RES_UNWRAP_ERR,
+	HK_RETURN,
 	HK_STRUCT_INIT,
+	HK_STR_CONCAT,
 	HK_STR_LIT,
 	HirEnum,
 	HirFunc,
@@ -36,15 +49,17 @@ import (
 	is_map_ty,
 	is_nullable_ty,
 	is_struct_ty,
+	make_result_ty,
 	struct_idx from "./types.ms",
 	AST_NONE,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
+	NK_TEST_DECL,
 	NK_TYPE_DECL from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
-	Span from "@syntax/span.ms",
+	Span, span_none from "@syntax/span.ms",
 )
 
 fn load_import_structs(
@@ -525,7 +540,133 @@ fn compute_line_starts(src String) List[UInt32] {
 	return starts
 }
 
-export fn check_project_hir(graph ProjectGraph) HirModule {
+fn test_file_label(path String) String {
+	src_idx := path.index_of("/src/")
+	if src_idx != null {
+		return path.slice(src_idx + 1, path.length())
+	}
+
+	var last = -1
+	bytes := path.view_bytes()
+
+	for i in 0..bytes.length() {
+		b := bytes.get(i)
+		if b == 47 or b == 92 { last = i }
+	}
+
+	if last >= 0 and last + 1 < path.length() {
+		return path.slice(last + 1, path.length())
+	}
+
+	return path.clone()
+}
+
+fn synthesize_test_main(
+	var cx Checker,
+	test_fids List[UInt32],
+	test_names List[String],
+) Void {
+	sp := span_none()
+	res_ty := make_result_ty(TY_VOID)
+	var lnames = ["__failed", "__res"]
+	var ltypes = [TY_INT, res_ty]
+	var lmut = [true, true]
+	iz0 := cx.hir.add_int(0)
+	z0 := cx.hir.add_node(HK_INT_LIT, TY_INT, iz0, 0, sp.clone())
+	var stmts = [cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, 0, z0, sp.clone())]
+
+	for k in 0..test_fids.length() {
+		fid := test_fids[k]
+		tname := test_names[k]
+		cex := cx.hir.push_extra(0)
+		call_t := cx.hir.add_node(HK_CALL, res_ty, fid, cex, sp.clone())
+		stmts.append(cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, 1, call_t, sp.clone()))
+
+		g_res0 := cx.hir.add_node(HK_LOCAL_GET, res_ty, 1, 0, sp.clone())
+		is_ok := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_res0, 0, sp.clone())
+		pass_sid := cx.hir.strings.intern(f"__MS_TEST_PASS__\t{k}\t{tname}")
+		pass_str := cx.hir.add_node(HK_STR_LIT, TY_STRING, pass_sid, 0, sp.clone())
+		pass_pr := cx.hir.add_node(HK_PRINT, TY_VOID, pass_str, 0, sp.clone())
+		pex := cx.hir.push_extra(pass_pr)
+		then_b := cx.hir.add_node(HK_BLOCK, TY_VOID, pex, 1, sp.clone())
+		fail_sid := cx.hir.strings.intern(f"__MS_TEST_FAIL__\t{k}\t{tname}\t")
+		fail_pre := cx.hir.add_node(HK_STR_LIT, TY_STRING, fail_sid, 0, sp.clone())
+		g_res1 := cx.hir.add_node(HK_LOCAL_GET, res_ty, 1, 0, sp.clone())
+		err_msg := cx.hir.add_node(HK_RES_UNWRAP_ERR, TY_STRING, g_res1, 0, sp.clone())
+		fail_str := cx.hir.add_node(
+			HK_STR_CONCAT,
+			TY_STRING,
+			fail_pre,
+			err_msg,
+			sp.clone(),
+		)
+		fail_pr := cx.hir.add_node(HK_PRINT, TY_VOID, fail_str, 0, sp.clone())
+		g_f0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, 0, 0, sp.clone())
+		i1 := cx.hir.add_int(1)
+		one := cx.hir.add_node(HK_INT_LIT, TY_INT, i1, 0, sp.clone())
+		inc := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_f0, one, sp.clone())
+		set_f := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, 0, inc, sp.clone())
+		fex := cx.hir.push_extra(fail_pr)
+		_sf := cx.hir.push_extra(set_f)
+		else_b := cx.hir.add_node(HK_BLOCK, TY_VOID, fex, 2, sp.clone())
+		ie := cx.hir.push_extra(then_b)
+		_eb := cx.hir.push_extra(else_b)
+		stmts.append(cx.hir.add_node(HK_IF, TY_VOID, is_ok, ie, sp.clone()))
+	}
+
+	g_f1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, 0, 0, sp.clone())
+	iz1 := cx.hir.add_int(0)
+	z1 := cx.hir.add_node(HK_INT_LIT, TY_INT, iz1, 0, sp.clone())
+	is_zero := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, g_f1, z1, sp.clone())
+	ir0 := cx.hir.add_int(0)
+	r0 := cx.hir.add_node(HK_INT_LIT, TY_INT, ir0, 0, sp.clone())
+	ir1 := cx.hir.add_int(1)
+	r1 := cx.hir.add_node(HK_INT_LIT, TY_INT, ir1, 0, sp.clone())
+	rie := cx.hir.push_extra(r0)
+	_re := cx.hir.push_extra(r1)
+	code_e := cx.hir.add_node(HK_IF, TY_INT, is_zero, rie, sp.clone())
+	stmts.append(cx.hir.add_node(HK_RETURN, TY_VOID, code_e, 0, sp.clone()))
+
+	bex := cx.hir.extra.length().to_uint32() or 0
+	for st in stmts { _p := cx.hir.push_extra(st) }
+
+	body := cx.hir.add_node(
+		HK_BLOCK,
+		TY_VOID,
+		bex,
+		stmts.length().to_uint32() or 0,
+		sp.clone(),
+	)
+	mfid := cx.hir.funcs.length().to_uint32() or 0
+	cx.hir.funcs.append(
+		HirFunc(
+			id: mfid,
+			name: "main",
+			exported: true,
+			is_extern: false,
+			purity: PURITY_EFFECTFUL,
+			param_names: [],
+			param_types: [],
+			ret_type: TY_INT,
+			local_names: lnames,
+			local_types: ltypes,
+			local_mut: lmut,
+			body: body,
+			span: sp,
+		)
+	)
+}
+
+export fn check_project_hir(graph ProjectGraph) HirModule => check_project_hir_opts(
+	graph,
+	false,
+)
+
+export fn check_project_hir_tests(
+	graph ProjectGraph
+) HirModule => check_project_hir_opts(graph, true)
+
+fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 	var cx = Checker(
 		hir_module_new(),
 		Map[String, UInt32](),
@@ -557,6 +698,62 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		mod_const_types,
 	)
 	register_project_funcs(cx, graph, mod_structs, mod_enums, mod_fns)
+
+	var test_fids = List[UInt32]()
+	var test_names = List[String]()
+
+	if include_tests {
+		for i in 0..cx.hir.funcs.length() {
+			if cx.hir.funcs[i].name == "main" {
+				cx.hir.funcs[i].name = "__ms_user_main"
+			}
+		}
+
+		res_void := make_result_ty(TY_VOID)
+
+		for mid_u in graph.topo_order {
+			mi := mid_u.to_int()
+			mod := graph.modules[mi]
+			if mod.is_stdlib or mod.path.contains(
+				"/stdlib/"
+			) { continue }
+
+			flabel := test_file_label(mod.path)
+
+			for decl in mod.ast.decls {
+				if mod.ast.tag(
+					decl
+				) != NK_TEST_DECL { continue }
+
+				tname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+				tid := cx.hir.funcs.length().to_uint32() or 0
+				t_sym := f"__ms_test_{test_fids.length()}"
+				cx.body_nodes.append(mod.ast.rhs(decl))
+				cx.body_mod_ids.append(mi)
+				cx.fn_decl_nodes.append(AST_NONE)
+				cx.fn_substs.append(Map[String, UInt32]())
+				cx.hir.funcs.append(
+					HirFunc(
+						id: tid,
+						name: t_sym,
+						exported: false,
+						is_extern: false,
+						purity: PURITY_EFFECTFUL,
+						param_names: [],
+						param_types: [],
+						ret_type: res_void,
+						local_names: [],
+						local_types: [],
+						local_mut: [],
+						body: HIR_NONE,
+						span: mod.ast.span(decl).clone(),
+					)
+				)
+				test_fids.append(tid)
+				test_names.append(f"{flabel}::{tname}")
+			}
+		}
+	}
 
 	var checked = cx.hir.funcs.map(_f => false)
 
@@ -661,5 +858,8 @@ export fn check_project_hir(graph ProjectGraph) HirModule {
 		cx.hir.funcs[i].local_mut = cx.local_mut.clone()
 	}
 
+	if include_tests {
+		synthesize_test_main(cx, test_fids, test_names)
+	}
 	return cx.hir
 }
