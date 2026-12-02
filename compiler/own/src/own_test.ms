@@ -405,3 +405,26 @@ test "a closure that outlives its statement takes its captures with it" {
 	own := check_ownership(hir)
 	expect_equal(own.diags.length(), 2)?
 }
+
+test "records the nodes that hand an owner on and the owner each local names" {
+	src := """
+		fn eat(move text String) Int {
+			return text.length()
+		}
+
+		fn run() Int {
+			s := "hello world, long enough to own"
+			n := eat(s)
+			return n
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+
+	// `run` moves `s` once; `eat` hands `text.length()`'s receiver on by borrow.
+	expect_equal(own.funcs[1].moves.length(), 1)?
+	expect_equal(own.funcs[1].roots[0], 0)?
+}

@@ -122,6 +122,7 @@ type OwnChecker {
 	exit_drops List[DropSite]
 	overwrite_drops List[DropSite]
 	needs_drop_flag List[Bool]
+	moves List[UInt32]
 	diags List[Diagnostic]
 	// The node that last moved each local, and the line tables of the modules (by
 	// file).
@@ -299,6 +300,7 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	}
 
 	if is_move {
+		self.moves.append(node)
 		self.break_views(idx, lo, node, true)
 		self.state[idx] = OWN_MOVED
 		self.moved_at[idx] = node
@@ -1232,6 +1234,7 @@ fn check_func_ownership(
 			exit_drops: List[DropSite](),
 			overwrite_drops: List[DropSite](),
 			needs_drop_flag: flags,
+			moves: List[UInt32](),
 			diags: List[Diagnostic](),
 			moved_at: moved_at,
 			again: List[Again](),
@@ -1281,6 +1284,8 @@ fn check_func_ownership(
 			exit_drops: checker.exit_drops.clone(),
 			overwrite_drops: checker.overwrite_drops.clone(),
 			needs_drop_flag: checker.needs_drop_flag.clone(),
+			moves: checker.moves.clone(),
+			roots: checker.root.clone(),
 		)
 	}
 
