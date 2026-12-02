@@ -9,14 +9,20 @@ import (
 	working_directory from "@std/os/env.ms",
 	read_file, write_file from "@std/os/fs.ms",
 
-	SourceFix, check_file_report from "./check_file.ms",
+	SourceFix, check_file_report, load_checked from "./check_file.ms",
 	display_of from "./fmt_command.ms",
 	PrintableDiag,
+	offset_to_pos,
 	plain_pos,
 	render_findings_json,
 	render_findings_terminal from "@tooling/diag_fmt.ms",
-	lint_printable, lint_source from "@tooling/lint.ms",
+	lint_printable from "@tooling/lint.ms",
+	lint_project from "@tooling/lint_project.ms",
 )
+
+// The rules that read the source text alone, whose columns count plain characters; the
+// others read the checker's facts.
+PLAIN_RULES := ["MSL001", "MSL002", "MSL133"]
 
 // What one lint run produced.
 export type LintRun {
@@ -70,20 +76,28 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 			continue
 		}
 
-		for file in report.files {
-			if seen.contains(file.path) { continue }
+		loaded := load_checked(target)
+		if loaded.is_error() { continue }
 
-			seen.append(file.path.clone())
+		project := loaded.get().clone()
 
-			shown := display_of(file.path, cwd)
-			sources.add(shown.clone(), file.source.clone())
+		for found in lint_project(project.graph.clone(), project.hir.clone()) {
+			module := project.graph.modules[found.module].clone()
+			if seen.contains(module.path) { continue }
 
-			for finding in lint_source(file.path, file.source) {
-				diags.append(lint_printable(shown, finding.clone()))
+			seen.append(module.path.clone())
+
+			shown := display_of(module.path, cwd)
+			sources.add(shown.clone(), module.source.clone())
+
+			for finding in found.findings {
+				var printable = lint_printable(shown, finding.clone())
+				printable.semantic = not PLAIN_RULES.contains(finding.code)
+				diags.append(printable)
 				if finding.has_fix {
 					fixes.append(
 						SourceFix(
-							file.path.clone(),
+							module.path.clone(),
 							finding.fix_start.to_int(),
 							finding.fix_end.to_int(),
 							finding.replacement.clone(),
@@ -121,7 +135,11 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 }
 
 fn position_text(source String, d PrintableDiag) String {
-	pos := plain_pos(source, d.span.start)
+	pos := if d.semantic {
+		offset_to_pos(source, d.span.start)
+	} else {
+		plain_pos(source, d.span.start)
+	}
 	return f"{pos.line}:{pos.column}"
 }
 

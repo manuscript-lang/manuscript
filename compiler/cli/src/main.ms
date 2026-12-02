@@ -36,6 +36,7 @@ import (
 	dev_command, search_command from "./guide_command.ms",
 	init_command from "./init_command.ms",
 	discover, use_installed_stdlib from "./layout.ms",
+	map_command from "./map_command.ms",
 	add_command, install_command, remove_command from "./package_commands.ms",
 	TestOptions,
 	report_tests,
@@ -261,6 +262,12 @@ fn build_hir(
 	)
 }
 
+// The runtime archives for the chosen libc: `runtime-static` sits beside `runtime`.
+fn runtime_directory(runtime String, static Bool) String {
+	if not static or runtime.is_empty() { return runtime.clone() }
+	return join([dirname(runtime), "runtime-static"])
+}
+
 fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String]) Int {
 	hir := unit.hir
 	debug := level == "debug"
@@ -312,7 +319,7 @@ fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String
 	if level == "minsizerel" { extra_libs.append("-s") }
 
 	if mir.uses_runtime {
-		rt_dir := files.runtime.clone()
+		rt_dir := runtime_directory(files.runtime, link_libs.contains("--static"))
 
 		if rt_dir == "" {
 			note(
@@ -448,12 +455,12 @@ type BuildOptions {
 	file, build_type, emit String
 	link List[String]
 	output String
-	opt, tests, json Bool
+	opt, tests, json, static Bool
 }
 
 type RunFlags {
 	file, build_type String
-	json, watch Bool
+	json, watch, static Bool
 	link List[String]
 	args List[String]
 }
@@ -542,6 +549,8 @@ fn bad_build_type(text String) Int {
 }
 
 fn cmd_build(options BuildOptions) Int {
+	if static_unsupported(options.static) { return 2 }
+
 	level := level_of(options.build_type) or ""
 	if level == "" { return bad_build_type(options.build_type) }
 	if options.emit != "" {
@@ -581,7 +590,12 @@ fn cmd_build(options BuildOptions) Int {
 		}
 	}
 
-	var code = build_file(options.file, out_path, level, options.link.clone())
+	var code = build_file(
+		options.file,
+		out_path,
+		level,
+		link_inputs(options.link, options.static),
+	)
 
 	if code == 0 and not write_build_metadata(absolute, level) {
 		note(
@@ -658,7 +672,14 @@ fn watch_run(options RunFlags, level String) Int {
 		before := watch_signature(paths)
 		started := monotonic()
 		bin := f"{temporary_directory("ms1-run-").get_or("/tmp")}/prog"
-		built := build_file(options.file, bin, level, options.link.clone()) == 0
+		built := (
+			build_file(
+				options.file,
+				bin,
+				level,
+				link_inputs(options.link, options.static),
+			) == 0
+		)
 		var changed = false
 
 		if built {
@@ -718,6 +739,8 @@ fn run_until_change(bin String, args, paths List[String], before String) Bool {
 }
 
 fn cmd_run(options RunFlags) Int {
+	if static_unsupported(options.static) { return 2 }
+
 	level := level_of(options.build_type) or ""
 	if level == "" { return bad_build_type(options.build_type) }
 
@@ -752,7 +775,12 @@ fn cmd_run(options RunFlags) Int {
 	}
 
 	bin := f"{tmp_res.get()}/prog"
-	code := build_file(options.file, bin, level, options.link.clone())
+	code := build_file(
+		options.file,
+		bin,
+		level,
+		link_inputs(options.link, options.static),
+	)
 	if code != 0 { return code }
 
 	run_res := run(bin, options.args.clone()).wait()
@@ -804,6 +832,29 @@ fn link_flag() Flag {
 	)
 }
 
+// `--static` links musl, which only Linux has: the usage error C prints elsewhere.
+fn static_unsupported(static Bool) Bool {
+	if not static or os() == Os.Linux { return false }
+
+	note("--static links static musl, which only Linux has; remove the flag")
+	return true
+}
+
+fn static_flag() Flag {
+	return Flag(
+		"static",
+		FlagKind.Bool,
+		help: "Linux: link a static musl executable instead of the system glibc",
+	)
+}
+
+// The `--link` files, plus the `--static` marker `link_objects` reads to choose musl.
+fn link_inputs(link List[String], static Bool) List[String] {
+	var inputs = link.clone()
+	if static { inputs.append("--static") }
+	return inputs
+}
+
 fn file_arg() Arg {
 	return Arg("file", help: "The .ms file, project directory or ms.toml")
 }
@@ -834,6 +885,7 @@ fn commands() Command {
 			remove_command(),
 			lsp_command(MS_VERSION),
 			check_command(),
+			map_command(),
 			search_command(),
 			dev_command(),
 			command[BuildOptions](
@@ -842,6 +894,7 @@ fn commands() Command {
 				flags: [
 					build_type_flag("Release"),
 					link_flag(),
+					static_flag(),
 					Flag(
 						"json",
 						FlagKind.Bool,
@@ -880,6 +933,7 @@ fn commands() Command {
 				flags: [
 					build_type_flag("Debug"),
 					link_flag(),
+					static_flag(),
 					Flag(
 						"json",
 						FlagKind.Bool,
@@ -900,6 +954,7 @@ fn commands() Command {
 				flags: [
 					build_type_flag("Debug"),
 					link_flag(),
+					static_flag(),
 					Flag(
 						"json",
 						FlagKind.Bool,
@@ -1035,6 +1090,8 @@ fn run_test(options TestOptions) Int {
 }
 
 fn cmd_test(options TestOptions) Int {
+	if static_unsupported(options.static) { return 2 }
+
 	level := level_of(options.build_type) or ""
 	if level == "" { return bad_build_type(options.build_type) }
 
@@ -1126,7 +1183,13 @@ fn cmd_test(options TestOptions) Int {
 
 	bin := f"{tmp_res.get()}/tests"
 	records := f"{tmp_res.get()}/results"
-	code := build_hir(hir, options.file, bin, level, options.link.clone())
+	code := build_hir(
+		hir,
+		options.file,
+		bin,
+		level,
+		link_inputs(options.link, options.static),
+	)
 	if code != 0 { return code }
 
 	var env = environment.get()

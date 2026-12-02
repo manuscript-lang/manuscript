@@ -39,6 +39,8 @@ type Step {
 	lines List[String]
 	// Lint warnings, which pass unless they are denied.
 	warnings Int = 0
+	// Why a skipped step did not run.
+	reason String = ""
 }
 
 fn passed(code Int) String => if code == 0 { "passed" } else { "failed" }
@@ -79,7 +81,7 @@ fn fmt_step(target String) Step! {
 }
 
 fn lint_step(target String, skipped, deny Bool) Step {
-	if skipped { return Step("lint", "skipped", 0, "", []) }
+	if skipped { return Step("lint", "skipped", 0, "", [], 0, "types failed") }
 
 	found := lint_run([target.clone()], true, deny)
 	return Step(
@@ -98,7 +100,12 @@ fn step_json(step Step) String {
 	} else {
 		f",\n      \"result\": {indented(step.document, "      ")}"
 	}
-	return f"    \{\n      \"name\": \"{step.name}\",\n      \"status\": \"{step.status}\",\n      \"exit_code\": {step.code},\n      \"duration_ns\": 0{result}\n    \}"
+	why := if step.reason.is_empty() {
+		""
+	} else {
+		f",\n      \"reason\": \"{step.reason}\""
+	}
+	return f"    \{\n      \"name\": \"{step.name}\",\n      \"status\": \"{step.status}\",\n      \"exit_code\": {step.code},\n      \"duration_ns\": 0{result}{why}\n    \}"
 }
 
 fn say(text String) Void {
@@ -107,7 +114,7 @@ fn say(text String) Void {
 
 // The test step: this executable's `test --json`, run only when the types step passed.
 fn test_step(target String, skipped Bool) Step {
-	if skipped { return Step("test", "skipped", 0, "", []) }
+	if skipped { return Step("test", "skipped", 0, "", [], 0, "types failed") }
 
 	info := process_info().get()
 	out := run(info.executable.clone(), ["test", "--json", target.clone()]).wait()

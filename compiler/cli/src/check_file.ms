@@ -2,10 +2,14 @@
 // `ms check --only types` does.
 import (
 	quote_text from "@std/data/quote.ms",
+	working_directory from "@std/os/env.ms",
+	exists from "@std/os/fs.ms",
+	is_absolute, join from "@std/os/path.ms",
 
 	check_project_hir,
 	check_project_hir_std,
 	check_project_hir_tests from "@hir/check_project.ms",
+	HirModule from "@hir/hir.ms",
 	check_ownership from "@own/check.ms",
 	collect_graph_diags,
 	load_project,
@@ -17,6 +21,7 @@ import (
 	classify_subcode,
 	normalize_diag_phase,
 	render_snippet from "@syntax/diag.ms",
+	ProjectGraph from "@syntax/graph.ms",
 	Diagnostic from "@syntax/span.ms",
 )
 
@@ -141,6 +146,38 @@ export type CheckReport {
 	files List[CheckedFile] = []
 }
 
+// The project graph of an input; an input that does not exist is an error without a
+// read.
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+fn load_input(file String, manifest, missing Bool) ProjectGraph! {
+	if missing { return error(Error("file not found")) }
+	if manifest { return load_project_with_tests(file) }
+
+	return load_project(file)
+}
+
+// A project graph and what the checker made of it.
+export type CheckedProject {
+	graph ProjectGraph
+	hir HirModule
+}
+
+// Loads and checks an input for the passes that read the checker's facts (lint rules
+// that need types, `ms map`).
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn load_checked(file String) CheckedProject! {
+	manifest := file.ends_with("ms.toml")
+	graph := load_input(file, manifest, not exists(file.clone()).get_or(true))?
+	hir := if manifest {
+		check_project_hir_tests(graph.clone())
+	} else {
+		check_project_hir(graph.clone())
+	}
+	return ok(CheckedProject(graph, hir))
+}
+
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn check_file_report(
@@ -160,12 +197,22 @@ export fn check_file_report_std(
 ) CheckReport {
 	// A manifest names the whole project: its sources and its discovered tests.
 	manifest := file.ends_with("ms.toml")
-	graph_res := if manifest { load_project_with_tests(file) } else { load_project(file) }
+	missing := not exists(file.clone()).get_or(true)
+	graph_res := load_input(file, manifest, missing)
 
 	if graph_res.is_error() {
-		msg := graph_res.err().message.clone()
+		msg := if missing {
+			f"file not found: {file}; check the path, pass a .ms file or a project ms.toml, and run from the directory that contains it"
+		} else {
+			graph_res.err().message.clone()
+		}
 		code := classify_diag("resolution", msg)
-		stderr_txt := f"{file}:1:1: resolution: {msg}\n1 error; fix them and re-run\n"
+		shown := if missing and not is_absolute(file) {
+			join([working_directory().get_or(""), file.clone()])
+		} else {
+			file.clone()
+		}
+		stderr_txt := f"{shown}:1:1: resolution: {msg}\n1 error; fix them and re-run\n"
 
 		if json_mode {
 			pos := json_pos_obj(base_name(file), LineCol(1, 1), 0, "      ")
@@ -184,12 +231,13 @@ export fn check_file_report_std(
 				1,
 				f"\{\n  \"format\": 1,\n  \"diagnostics\": [\n{entry}\n  ]{text_part}\n\}",
 				"",
-				[],
+				[f"{file}:1:1: {msg}"],
 				f"[\n{entry}\n  ]",
+				[entry],
 			)
 		}
 
-		return CheckReport(1, "", stderr_txt)
+		return CheckReport(1, "", stderr_txt, [f"{file}:1:1: {msg}"])
 	}
 
 	graph := graph_res.get()

@@ -22,7 +22,7 @@ export type TestOptions {
 	match String
 	test List[String]
 	link, args List[String]
-	fail_fast Bool
+	fail_fast, static Bool
 }
 
 // What the runner recorded for one test.
