@@ -1575,7 +1575,7 @@ fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 
 	cx.hir.funcs.append(
 		HirFunc(
 			id: mono_fid,
-			name: f"{base_name}__M{tkey}",
+			name: if is_ext { base_name } else { f"{base_name}__M{tkey}" },
 			exported: (flags % 2) == 1,
 			is_extern: is_ext,
 			purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
@@ -2462,6 +2462,16 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_UNARY {
 		op := ast.lhs(node)
+
+		if op == UOP_NEG and ast.tag(ast.rhs(node)) == NK_INT_LIT {
+			v := ast.ints[ast.lhs(ast.rhs(node)).to_int()]
+			if v == -9223372036854775807 - 1 {
+				return cx.emit_int_lit(TY_INT, v, span)
+			}
+
+			return cx.emit_int_lit(TY_INT, -v, span)
+		}
+
 		operand := check_expr(cx, ast, ast.rhs(node))
 		oty := cx.hir.ty(operand)
 
