@@ -525,7 +525,7 @@ fn normalized_uris(value JsonValue) JsonValue {
 				}
 
 				if name != null {
-					shown := name.clone() or ""
+					shown := name or ""
 					out.add(
 						key.clone(),
 						JsonValue.StringValue(
