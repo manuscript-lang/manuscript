@@ -33,7 +33,9 @@ import (
 	emit_set_method,
 	emit_str_method,
 	emit_to_string,
+	emit_word_negate,
 	is_builtin_method,
+	is_word_ty,
 	needs_lvalue_ptr from "./check_methods.ms",
 	Checker from "./check_state.ms",
 	coerce_expr,
@@ -2641,6 +2643,11 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		operand := check_expr(cx, ast, ast.rhs(node))
 		oty := cx.hir.ty(operand)
+
+		if op == UOP_NEG and is_word_ty(cx, oty) {
+			negated := emit_word_negate(cx, operand, oty, span.clone())
+			if negated != HIR_NONE { return negated }
+		}
 
 		if op == UOP_NEG {
 			if (

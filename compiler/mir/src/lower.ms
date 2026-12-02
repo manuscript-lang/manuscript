@@ -2540,6 +2540,7 @@ export fn lower_hir(
 			field_default_funcs: default_funcs[s.id.to_int()].clone(),
 			is_iface: s.is_iface,
 			iface_methods: s.iface_methods.clone(),
+			is_word: s.is_word,
 		)
 	)
 	enums := hir.enums.map(

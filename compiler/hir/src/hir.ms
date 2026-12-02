@@ -148,6 +148,9 @@ export type HirStruct {
 	is_iface Bool = false
 	// Declared with `// ms: data`: a plain value that copies instead of moving.
 	is_data Bool = false
+	// A runtime object the program holds as one word it passes to the runtime as is
+	// (BigInt).
+	is_word Bool = false
 	iface_methods List[UInt32] = []
 }
 

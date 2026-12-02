@@ -144,6 +144,8 @@ export type MirStruct {
 	field_default_funcs List[UInt32] = []
 	is_iface Bool = false
 	iface_methods List[UInt32] = []
+	// One runtime word that natives take and return by value (BigInt).
+	is_word Bool = false
 }
 
 export type MirEnum {

@@ -15,6 +15,7 @@ import (
 	is_float_ty,
 	is_scalar_ty,
 	is_unsigned_ty,
+	is_word_ty,
 	map_or_set_idx,
 	result_ok_type,
 	same_abi_ty,
@@ -1400,6 +1401,8 @@ fn emit_extern_call(
 			addressed = pty
 		} else if is_var {
 			cargs.append(av)
+		} else if is_word_ty(module, pty) {
+			cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, av, 0))
 		} else if is_extern_direct(pty) {
 			cargs.append(av)
 		} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
@@ -1439,6 +1442,14 @@ fn emit_extern_call(
 			cx.vals[i] = rets[0]
 		}
 
+		return
+	}
+
+	if is_word_ty(module, ty) {
+		rets := call_native(b, module, rt, callee, callee_id, described, cargs, 1)
+		out := zero_val(b, module, ty)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, rets[0], out, 0)
+		cx.vals[i] = out
 		return
 	}
 

@@ -97,6 +97,8 @@ export type Checker {
 	fn_decl_nodes List[UInt32] = []
 	fn_substs List[Map[String, UInt32]] = []
 	mono_structs Map[String, UInt32] = Map[String, UInt32]()
+	// The runtime natives by name, read from the signature table on first use.
+	native_names Map[String, Bool] = Map[String, Bool]()
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
 	scope_locals List[List[UInt32]] = []
 	writebacks List[UInt32] = []
