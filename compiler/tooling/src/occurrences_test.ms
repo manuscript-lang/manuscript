@@ -78,3 +78,14 @@ test "type names resolve to declarations, type parameters and imports; built-in 
 	expect_equal(builtin.length(), 1)?
 	expect_equal(builtin[0].def_start, -1)?
 }
+
+test "match bindings are declared per arm and assignments resolve to the variable" {
+	source := "enum Shape {\n\tCircle(radius Int)\n\tDot\n}\n\nfn area(shape Shape) Int {\n\tvar total = 0\n\tmatch shape {\n\t\tCircle(radius) => total = radius\n\t\tDot => total = 1\n\t}\n\treturn total\n}\n"
+	found := occurrences(parse(0, source), source)
+	radius := found.filter(o => o.name == "radius" and o.kind == OCC_LOCAL)
+	expect_equal(radius.length(), 2)?
+	expect_equal(radius[0].def_start, radius[1].def_start)?
+
+	total := found.filter(o => o.name == "total" and o.start != o.def_start)
+	expect_equal(total.length(), 3)?
+}

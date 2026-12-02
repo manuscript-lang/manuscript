@@ -96,3 +96,8 @@ test "a loop variable reads as the type of what the loop walks" {
 	expect_true(shown(source, 5, 6).contains("i Int"))?
 	expect_true(shown(source, 3, 9).contains("item String"))?
 }
+
+test "a lambda parameter reads as the type the call gives it" {
+	source := "fn main() Void {\n\titems := [1, 2]\n\tbig := items.filter(n => n > 1)\n\tprint(big.length())\n}\n"
+	expect_true(shown(source, 2, 21).contains("n Int"))?
+}

@@ -217,6 +217,35 @@ fn checked(path String, overlay Map[String, String]) Checked? {
 	return Checked(graph: graph.clone(), hir: hir, file: file)
 }
 
+// The type of lambda parameter `name` written at `at`. The checker inlines a lambda
+// into the function around it, so its parameter is one of that function's locals; with
+// several locals of the name, the type is shown only when they all agree.
+fn lambda_param_text(done Checked, at Int, name String) String? {
+	hir := done.hir
+	var found String? = null
+
+	for func in hir.funcs {
+		if (
+			func.span.file != done.file
+			or func.span.start.to_int() > at
+			or func.span.end.to_int() <= at
+		) {
+			continue
+		}
+
+		for i in 0..func.local_names.length() {
+			if func.local_names[i] != name { continue }
+
+			shown := type_show(hir, func.local_types[i])
+			if found != null and found != shown { return null }
+
+			found = shown
+		}
+	}
+
+	return found
+}
+
 // The type of the variable of the `for` statement written at `at`, from the locals of
 // the function around it.
 fn loop_type_text(done Checked, at Int) String? {
@@ -346,6 +375,11 @@ export fn hover(
 
 	if hit.kind == OCC_PARAM {
 		shown = param_type_text(ast, source, hit.def_start, hit.name)
+
+		if shown == null {
+			done := checked(path, overlay)
+			if done != null { shown = lambda_param_text(done, hit.def_start, hit.name) }
+		}
 	} else if hit.kind == OCC_FIELD or hit.kind == OCC_CASE {
 		shown = member_declaration_text(
 			source,

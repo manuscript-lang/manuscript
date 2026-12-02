@@ -6,8 +6,10 @@
 import (
 	children from "./lint_walk.ms",
 	Ast,
+	NK_ASSIGN,
 	NK_BLOCK,
 	NK_CALL,
+	NK_CALL_EXPR,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_EXTERN_TYPE,
@@ -18,6 +20,7 @@ import (
 	NK_INTERFACE_DECL,
 	NK_LAMBDA,
 	NK_LET,
+	NK_MATCH,
 	NK_TYPED_BIND,
 	NK_TYPE_ALIAS,
 	NK_TYPE_DECL,
@@ -179,6 +182,7 @@ export fn find_name(source String, from Int, name String) Int {
 type Resolver {
 	ast Ast
 	source String
+	tokens TokenList
 	scopes List[Map[String, Binding]]
 	out List[Occurrence]
 	// The type parameters met so far, by declaration and name.
@@ -254,6 +258,24 @@ fn var Resolver.walk(node UInt32) Void {
 		return
 	}
 
+	if tag == NK_MATCH {
+		self.walk_match(node)
+		return
+	}
+
+	if tag == NK_ASSIGN and self.ast.lhs(node) != 0 {
+		name := self.ast.strings.get(self.ast.lhs(node)).clone()
+		start := identifier_in(
+			self.tokens,
+			self.source,
+			self.ast.span(node).start.to_int(),
+			name,
+		)
+		if start >= 0 {
+			self.use(name, start, start + name.view_bytes().length())
+		}
+	}
+
 	if tag == NK_LAMBDA {
 		self.walk_lambda(node)
 		return
@@ -280,6 +302,54 @@ fn var Resolver.walk(node UInt32) Void {
 	// A binding is visible after its initialiser.
 	if tag == NK_LET or tag == NK_VAR or tag == NK_TYPED_BIND {
 		self.declare_local(node, self.ast.lhs(node), OCC_LOCAL)
+	}
+}
+
+// The names a pattern binds: the identifiers inside the parentheses of a case pattern.
+fn Resolver.bindings(pattern UInt32, inside Bool, var out List[UInt32]) Void {
+	if pattern == 0 { return }
+
+	tag := self.ast.tag(pattern)
+
+	if tag == NK_IDENT and inside and self.ast.lhs(pattern) != 0 {
+		out.append(pattern)
+		return
+	}
+
+	if tag == NK_CALL_EXPR {
+		ex := self.ast.rhs(pattern).to_int()
+		for k in 0..self.ast.extra[ex].to_int() {
+			self.bindings(self.ast.extra[ex + 1 + k], true, out)
+		}
+	}
+}
+
+fn var Resolver.walk_match(node UInt32) Void {
+	ex := self.ast.rhs(node).to_int()
+	self.walk(self.ast.lhs(node))
+
+	for arm in 0..self.ast.extra[ex].to_int() {
+		pattern := self.ast.extra[ex + 1 + arm * 2]
+		body := self.ast.extra[ex + 2 + arm * 2]
+		self.scopes.append(Map[String, Binding]())
+
+		var bound = List[UInt32]()
+		self.bindings(pattern, false, bound)
+
+		for id in bound {
+			span := self.ast.span(id)
+			self.declare(
+				self.ast.strings.get(self.ast.lhs(id)).clone(),
+				span.start.to_int(),
+				span.start.to_int() + self.ast.strings.get(
+					self.ast.lhs(id)
+				).view_bytes().length(),
+				OCC_LOCAL,
+			)
+		}
+
+		self.walk(body)
+		void self.scopes.pop()
 	}
 }
 
@@ -423,7 +493,7 @@ fn var Resolver.walk_methods() Void {
 
 // The fields of every record type and the cases of every enum, where they are written.
 fn var Resolver.walk_members() Void {
-	tokens := lex(0, self.source).tokens
+	tokens := self.tokens
 
 	for decl in self.ast.decls.clone() {
 		tag := self.ast.tag(decl)
@@ -513,6 +583,7 @@ export fn occurrences(ast Ast, source String) List[Occurrence] {
 	var r = Resolver(
 		ast: ast.clone(),
 		source: source.clone(),
+		tokens: lex(0, source).tokens,
 		scopes: [Map[String, Binding]()],
 		out: [],
 	)
