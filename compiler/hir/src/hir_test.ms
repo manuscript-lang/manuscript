@@ -153,6 +153,37 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	expect_equal(hir.funcs.length(), 2)?
 }
 
+test "marks a type declared under // ms: data as a copying value" {
+	src := """
+		// An exact value.
+		// ms: data
+		export extern type Dec
+
+		export extern type Handle
+	"""
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "dec.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.structs.length(), 2)?
+	expect_true(hir.structs[0].is_data)?
+	expect_true(not hir.structs[1].is_data)?
+}
+
 test "checks var receivers, var params, named args, and defaults" {
 	src := """
 		type Counter {
@@ -959,4 +990,35 @@ test "a call inside an f-string keeps the offset it is written at" {
 	starts := calls.map(n => hir.spans[n].start)
 	at := src.index_of("id(1)") or 0
 	expect_equal(starts, [at.to_uint32() or 0])?
+}
+
+test "== on a type with its own equals calls it" {
+	src := """
+		type Point { x Int }
+		fn Point.equals(other Point) Bool => true
+		type Plain { x Int }
+		fn same(a, b Point) Bool => a == b
+		fn plain(a, b Plain) Bool => a == b
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var by_name = Map[String, Int]()
+
+	for f in hir.funcs {
+		var calls = 0
+		for n in 1..hir.tags.length() {
+			if (
+				hir.tags[n] == HK_CALL
+				and hir.spans[n].start >= f.span.start
+				and hir.spans[n].end <= f.span.end
+			) {
+				calls += 1
+			}
+		}
+		by_name.add(f.name.clone(), calls)
+	}
+
+	expect_equal(by_name.get("same"), 1)?
+	expect_equal(by_name.get("plain"), 0)?
 }
