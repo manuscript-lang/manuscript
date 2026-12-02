@@ -291,21 +291,23 @@ fn load_project_opts(
 			var deps = List[String]()
 			var specs = List[String]()
 
-			for spec in pf.ast.import_paths() {
-				target := resolve_import_spec(pf.path, spec, stdlib_root, cache)
+			if pf.ast.diags.is_empty() {
+				for spec in pf.ast.import_paths() {
+					target := resolve_import_spec(pf.path, spec, stdlib_root, cache)
 
-				if target == null {
-					diags.append(f"{pf.path}: cannot resolve import `{spec}`")
-				} else {
-					specs.append(spec.clone())
-					deps.append(target.clone())
+					if target == null {
+						diags.append(f"{pf.path}: cannot resolve import `{spec}`")
+					} else {
+						specs.append(spec.clone())
+						deps.append(target.clone())
 
-					if path_to_id.get(target) == null {
-						path_to_id.add(
-							target.clone(),
-							path_to_id.length().to_uint32() or 0,
-						)
-						next_wave.append(target)
+						if path_to_id.get(target) == null {
+							path_to_id.add(
+								target.clone(),
+								path_to_id.length().to_uint32() or 0,
+							)
+							next_wave.append(target)
+						}
 					}
 				}
 			}
@@ -362,20 +364,121 @@ fn load_project_opts(
 	)
 }
 
-fn unresolved_import_message(spec String) String {
-	if spec.starts_with("@std/") {
-		return f"unknown standard module {spec}"
+fn spec_basename(spec String) String {
+	bytes := spec.view_bytes()
+	var last_slash = -1
+	for i in 0..bytes.length() {
+		if bytes.get(
+			i
+		) == 47 { last_slash = i }
+	}
+	if last_slash >= 0 and last_slash + 1 < bytes.length() {
+		return spec.view(last_slash + 1, bytes.length()).clone()
 	}
 
+	return spec.clone()
+}
+
+fn unresolved_import_message(spec String) String {
 	if spec.starts_with("@") {
 		slash := spec.find_char(c => c == "/")
-		if slash == null { return f"unknown import alias {spec}" }
+		if slash == null {
+			return f"unknown import alias {spec}; this project declares none, so add one under [aliases] in ms.toml, e.g. \"@lib\" = \"./src/lib\" (use @std/... for the standard library)"
+		}
 
 		alias := spec.slice(0, slash)
-		return f"unknown import alias {alias}"
+		return f"unknown import alias {alias}; this project declares none, so add one under [aliases] in ms.toml, e.g. \"@lib\" = \"./src/lib\" (use @std/... for the standard library)"
 	}
 
-	return f"cannot find module {spec}"
+	base := spec_basename(spec)
+	return f"cannot find module {spec} (looked for {base}); check the spelling, make sure the file exists, and that the path is relative to the importing file"
+}
+
+fn find_import_span_for_dep(mod Module, dep_id UInt32) UInt32 {
+	for decl in mod.ast.decls {
+		if mod.ast.tag(
+			decl
+		) != NK_IMPORT_DECL { continue }
+
+		ex := mod.ast.lhs(decl).to_int()
+		if ex >= mod.ast.extra.length() { continue }
+
+		groups := mod.ast.extra[ex].to_int()
+		var cursor = ex + 1
+
+		for _g in 0..groups {
+			if cursor + 1 >= mod.ast.extra.length() { break }
+
+			path_id := mod.ast.extra[cursor]
+			nc := mod.ast.extra[cursor + 1].to_int()
+			cursor += 2 + nc * 2
+			if path_id == 0 { continue }
+
+			spec := mod.ast.strings.get(path_id).clone()
+			d := mod.spec_to_dep.get(spec)
+			if d != null and d == dep_id {
+				return mod.ast.span(decl).start
+			}
+		}
+	}
+
+	return 0
+}
+
+fn dfs_cycles(
+	u Int,
+	graph ProjectGraph,
+	var state,
+	stack List[Int],
+	var out List[Diagnostic],
+) Bool {
+	state[u] = 1
+	stack.append(u)
+
+	for dep_u in graph.modules[u].deps {
+		v := dep_u.to_int()
+		if v < 0 or v >= graph.modules.length() { continue }
+		if graph.modules[v].is_stdlib { continue }
+
+		if state[v] == 1 {
+			var first = 0
+			while first < stack.length() and stack[first] != v { first += 1 }
+
+			var chain = ""
+
+			for k in first..stack.length() {
+				nm := spec_basename(graph.modules[stack[k]].path)
+				chain = f"{chain}{nm} -> "
+			}
+
+			vname := spec_basename(graph.modules[v].path)
+			chain = f"{chain}{vname}"
+
+			off := find_import_span_for_dep(graph.modules[u], dep_u)
+			out.append(
+				Diagnostic(
+					"resolution",
+					Span(graph.modules[u].id, off, off),
+					f"cyclic module dependency {chain}; modules cannot import each other in a loop, so move the shared declarations into a third module that both import",
+				)
+			)
+			void stack.pop()
+			state[u] = 2
+			return true
+		}
+
+		if state[v] == 0 {
+			if dfs_cycles(v, graph, state, stack, out) {
+				void stack.pop()
+				state[u] = 2
+				return true
+			}
+		}
+	}
+
+	void stack.pop()
+	state[u] = 2
+	return false
 }
 
 export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
@@ -395,7 +498,10 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 			}
 		}
 
-		out.append_all(m.ast.diags.clone())
+		if not m.ast.diags.is_empty() {
+			out.append_all(m.ast.diags.clone())
+			continue
+		}
 
 		var reported_specs = Map[String, Bool]()
 
@@ -419,20 +525,34 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 				if path_id == 0 { continue }
 
 				spec := m.ast.strings.get(path_id).clone()
+				if spec.starts_with(
+					"@std/"
+				) { continue }
 				if m.spec_to_dep.get(
 					spec
 				) != null { continue }
 				if reported_specs.contains(spec) { continue }
 
 				reported_specs[spec.clone()] = true
+
+				sp := m.ast.span(decl)
 				out.append(
 					Diagnostic(
 						"resolution",
-						m.ast.span(decl).clone(),
+						Span(m.id, sp.start, sp.start),
 						unresolved_import_message(spec),
-						has_end: true,
 					)
 				)
+			}
+		}
+	}
+
+	if out.is_empty() {
+		var state = graph.modules.map(_m => 0)
+		var stack = List[Int]()
+		for i in 0..graph.modules.length() {
+			if not graph.modules[i].is_stdlib and state[i] == 0 {
+				if dfs_cycles(i, graph, state, stack, out) { break }
 			}
 		}
 	}

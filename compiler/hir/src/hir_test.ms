@@ -1,3 +1,5 @@
+// ms: allow_effect std.fs.read
+
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
@@ -6,6 +8,7 @@ import (
 	PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
+	suggest_closest, suggest_list from "./suggest.ms",
 	TY_INT, TY_STRING, type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
@@ -416,7 +419,7 @@ test "checks RAII resource close, string runtime methods, and numeric casts" {
 			sv := s.scalar_values()
 			a := (-5).abs() + (-3).sign() + 2.compare(5)
 			f := a.to_float().abs()
-			return cs.length() + sv.length() + f.truncate_to_int()
+			return cs.length() + sv.length() + (f.truncate_to_int() or 0)
 		}
 	"""
 	hir := check_ast(parse(0, src))
@@ -641,4 +644,84 @@ test "rejects unknown field assignment and non-assignable const/fn/enum field ta
 	expect_equal(hir.diags[1].phase, "type")?
 	expect_equal(hir.diags[2].phase, "type")?
 	expect_equal(hir.diags[3].phase, "type")?
+}
+
+test "suggest_closest and suggest_list match C suggest.c behavior" {
+	cands := ["count", "counter", "print", "apple"]
+	expect_equal(suggest_closest("cont", cands) or "", "count")?
+	expect_equal(suggest_closest("xy", cands) or "", "")?
+	expect_equal(suggest_list(["b", "a", "b", "c"], 2), "a, b, ...")?
+}
+
+test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, primitive members, and MS2003 redundant prelude import with fix" {
+	src := """
+		import List from "@std/collections/collections.ms"  // keep
+		type Map {
+			x Int
+		}
+		fn Int() Void {
+			return
+		}
+		fn bad(a DoesNotExist) Int {
+			_ = 1.zzzz
+			_ = this
+			return None
+		}
+	"""
+	coll_src := "export type List {\n\tx Int\n}\n"
+	var spec_map = Map[String, UInt32]()
+	spec_map["@std/collections/collections.ms"] = 1
+
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "main.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [1],
+				spec_to_dep: spec_map,
+				is_stdlib: false,
+			),
+			Module(
+				id: 1,
+				path: "collections.ms",
+				source: coll_src.clone(),
+				ast: parse(1, coll_src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: true,
+			),
+		],
+		topo_order: [1, 0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.diags.length(), 7)?
+	expect_true(hir.diags[0].message.starts_with("redundant prelude import List;"))?
+	expect_true(hir.diags[0].has_fix)?
+	expect_equal(hir.diags[0].fix_replacement, "")?
+	expect_equal(hir.diags[0].fix_span.end, 51)?
+	expect_true(
+		hir.diags[1].message.starts_with(
+			"declaration Map reuses a prelude name;"
+		)
+	)?
+	expect_true(hir.diags[2].message.starts_with("duplicate or intrinsic name Int;"))?
+	expect_true(hir.diags[3].message.starts_with("unknown type DoesNotExist;"))?
+	expect_true(
+		hir.diags[4].message.contains(
+			"unknown or ambiguous member zzzz on Int; available:"
+		)
+	)?
+	expect_true(
+		hir.diags[5].message.contains(
+			"there is no 'this'; inside a method the receiver is 'self'"
+		)
+	)?
+	expect_true(hir.diags[6].message.starts_with("unknown binding None;"))?
+	expect_true(hir.diags[6].has_fix)?
+	expect_equal(hir.diags[6].fix_replacement, "null")?
 }

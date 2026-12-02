@@ -36,9 +36,13 @@ export fn single_suggestion(message String) String {
 fn attach_fix_to_diag(move diag Diagnostic, graph ProjectGraph) Diagnostic {
 	if diag.has_fix { return diag }
 	if diag.phase == "parse" { return diag }
-	if diag.message.starts_with(
-		"unknown case "
-	) { return diag }
+	if (
+		diag.message.starts_with("unknown case ")
+		or diag.message.starts_with("module does not export ")
+		or diag.message.starts_with("unknown standard module ")
+	) {
+		return diag
+	}
 
 	name := single_suggestion(diag.message)
 	if name.is_empty() { return diag }

@@ -1,3 +1,5 @@
+// ms: allow_effect std.fs.read
+
 // Core expression, statement, block, call, and generic instantiation checker.
 import (
 	check_match_exhaustiveness from "./check_exhaust.ms",
@@ -110,6 +112,9 @@ import (
 	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
 	PURITY_TOTAL from "./hir.ms",
+	report_unknown_binding,
+	report_unknown_member,
+	report_unknown_type from "./resolve_diag.ms",
 	TY_ANY,
 	TY_BOOL,
 	TY_BYTES,
@@ -1444,7 +1449,21 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		name := ast.strings.get(ast.lhs(node)).clone()
 		ex := ast.rhs(node).to_int()
 		is_mut := ast.extra[ex] != 0
-		ann_ty := resolve_type_node(cx, ast, ast.extra[ex + 1])
+		ty_ast := ast.extra[ex + 1]
+		ann_ty := resolve_type_node(cx, ast, ty_ast)
+
+		if (
+			ann_ty == TY_ERROR
+			and ty_ast != AST_NONE
+			and ast.tag(ty_ast) == NK_TYPE_REF
+			and ast.lhs(ty_ast) != 0
+		) {
+			tname := ast.strings.get(ast.lhs(ty_ast)).clone()
+			if not cx.type_subst.contains(tname) {
+				report_unknown_type(cx, ast.span(ty_ast).clone(), tname)
+			}
+		}
+
 		init_ast := ast.extra[ex + 2]
 		raw_init := if ast.tag(init_ast) == NK_LAMBDA and is_fn_ty(ann_ty) {
 			check_lambda(cx, ast, init_ast, ann_ty, span.clone())
@@ -1475,7 +1494,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		found := cx.locals.get(name)
 
 		if found == null {
-			cx.report_resolution(span.clone(), f"unknown binding `{name}`")
+			report_unknown_binding(cx, span.clone(), name)
 			return HIR_NONE
 		}
 
@@ -1900,7 +1919,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				}
 			}
 
-			cx.report_resolution(span.clone(), f"unknown binding `{name}`")
+			report_unknown_binding(cx, span.clone(), name)
 			return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 		}
 
@@ -2008,7 +2027,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		fidx := cx.find_field(tty, fname)
 
 		if fidx < 0 {
-			cx.report_resolution(span.clone(), f"unknown field `{fname}`")
+			report_unknown_member(cx, span.clone(), tty, fname)
 			return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
 		}
 
@@ -2914,7 +2933,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				return emit_to_string(cx, recv_val, rty, span)
 			}
 
-			cx.report_resolution(span.clone(), f"unknown method `{mname}`")
+			report_unknown_member(cx, span.clone(), rty, mname)
 			return HIR_NONE
 		}
 
@@ -3416,10 +3435,7 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 				and not cx.enum_index.contains(vname)
 				and not cx.fn_index.contains(vname)
 			) {
-				cx.report_resolution(
-					ast.span(expr).clone(),
-					f"unknown binding `{vname}`",
-				)
+				report_unknown_binding(cx, ast.span(expr).clone(), vname)
 			}
 			return HIR_NONE
 		}
@@ -3450,7 +3466,7 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 		fidx := cx.find_field(sty, fname)
 
 		if fidx < 0 {
-			cx.report_resolution(ast.span(expr).clone(), f"unknown field `{fname}`")
+			report_unknown_member(cx, ast.span(expr).clone(), sty, fname)
 			return HIR_NONE
 		}
 
@@ -4167,7 +4183,7 @@ fn check_call(
 			}
 		}
 
-		cx.report_resolution(span.clone(), f"unknown function `{name}`")
+		report_unknown_binding(cx, span.clone(), name)
 		return cx.hir.add_node(HK_CALL, TY_ERROR, 0, 0, span)
 	}
 
