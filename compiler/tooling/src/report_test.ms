@@ -59,7 +59,7 @@ test "a diff report ranks the change and groups followers under their cause" {
 	expect_equal(r.input, "diff (1 file, 1 source, +2 -0)")?
 	expect_equal(r.result, "2 need attention (2 effect), 0 internal")?
 	expect_equal(
-		report_render(r, "ascii"),
+		report_render(r, "ascii")?,
 		f"REVIEW OF A CHANGE\n1 file changed (+2 -0 lines). 2 changes need a look.\nIn short: 2 functions can now print.\n\nLook here first\n\n  1. helper  (new effect)  a.ms:5\n     Can now print (std.console.write) by calling core.print.\n     1 function calls it, directly or through other calls.\n     Its callers gain it too: main (2).\n\nStatic analysis of checked source; tests were not run. Add --explain <n> for the evidence and callers behind change n.\n\ndigest {r.digest}\n",
 	)?
 }
@@ -67,7 +67,7 @@ test "a diff report ranks the change and groups followers under their cause" {
 test "markdown and json render the same report" {
 	both := scenario()
 	r := diff_report(both[0], both[1], input(), ReviewOptions())
-	markdown := report_render(r, "markdown")
+	markdown := report_render(r, "markdown")?
 	expect_equal(
 		markdown.contains(
 			"### 1. `helper` (new effect)\n\na.ms:5\n\n- Can now print"
@@ -75,7 +75,7 @@ test "markdown and json render the same report" {
 		true,
 	)?
 
-	json := report_render(r, "json")
+	json := report_render(r, "json")?
 	expect_equal(json.starts_with("{\n  \"format\": 2,\n  \"mode\": \"diff\","), true)?
 	expect_equal(
 		json.contains(
@@ -128,7 +128,7 @@ test "a project report counts what the program declares" {
 		"1 module, 2 declarations, 1 exported, 0 tests, 0 resource scopes",
 	)?
 
-	text := report_render(p, "ascii")
+	text := report_render(p, "ascii")?
 	expect_equal(
 		text.starts_with(
 			"PROJECT MAP\n1 module, 2 declarations, 1 exported, 0 tests, 0 resource scopes.\n"
