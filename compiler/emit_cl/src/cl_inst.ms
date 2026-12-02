@@ -296,7 +296,7 @@ fn cl_is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 
 	fi := f.b[vi].to_int()
 	st := module.structs[si]
-	return fi < st.field_borrows.length() and st.field_borrows[fi]
+	return fi < st.field_is_ptr.length() and st.field_is_ptr[fi]
 }
 
 export fn load_val(b UInt64, module MirModule, ty, ptr, off UInt32) UInt32 {
@@ -1916,7 +1916,7 @@ export fn emit_inst(
 
 		for fi in 0..fc {
 			vid := f.extra[ex + 1 + fi]
-			fty := if fi < st.field_borrows.length() and st.field_borrows[fi] {
+			fty := if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
 				MIR_TY_INT
 			} else {
 				st.field_types[fi]
@@ -1941,10 +1941,10 @@ export fn emit_inst(
 			).to_int() < module.structs.length()
 			and fidx < module.structs[
 				(sty - MIR_TY_STRUCT_BASE).to_int()
-			].field_borrows.length()
+			].field_is_ptr.length()
 			and module.structs[
 				(sty - MIR_TY_STRUCT_BASE).to_int()
-			].field_borrows[fidx]
+			].field_is_ptr[fidx]
 		) {
 			MIR_TY_INT
 		} else {
