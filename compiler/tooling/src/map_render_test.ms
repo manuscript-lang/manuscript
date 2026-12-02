@@ -34,4 +34,5 @@ test "renders the modules, types, effects and errors views as the recorded fixtu
 	check_fixture("diagram-effects", "effects")?
 	check_fixture("diagram-errors", "errors")?
 	check_fixture("diagram-overview", "overview")?
+	check_fixture("diagram-world", "world")?
 }

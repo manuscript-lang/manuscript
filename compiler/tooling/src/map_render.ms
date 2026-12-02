@@ -8,6 +8,7 @@ import (
 	overview_modules,
 	overview_tree from "./map_overview.ms",
 	call_view, types_ascii, types_mermaid, types_view from "./map_views.ms",
+	world_view from "./map_world.ms",
 	ViewResult, modules_view, view_ascii, view_json, view_mermaid from "./view_tree.ms",
 )
 
@@ -17,6 +18,7 @@ fn view_guide(view String) String {
 	if view == "effects" { return "where each function's effects come from" }
 	if view == "errors" { return "functions that can fail, and where ? passes errors up" }
 	if view == "modules" { return "what each module imports" }
+	if view == "world" { return "what the program does outside itself, and which functions do it" }
 	if view == "overview" { return "modules, their effects, and how many calls cross between them" }
 	if view == "types" or view == "class" { return "types, with the project types their fields and cases hold" }
 
@@ -25,12 +27,13 @@ fn view_guide(view String) String {
 
 // The views the self-hosted `ms map` builds so far.
 export fn is_built_view(view String) Bool {
-	return ["calls", "effects", "errors", "modules", "overview", "types", "class"].contains(
-		view
-	)
+	return [
+		"calls", "effects", "errors", "modules", "overview", "types", "world", "class"
+	].contains(view)
 }
 
 fn build_view(model MapModel, view, entity String, depth Int) ViewResult {
+	if view == "world" { return world_view(model, entity) }
 	if view == "overview" {
 		return ViewResult(overview_tree(overview_modules(model)), "")
 	}
