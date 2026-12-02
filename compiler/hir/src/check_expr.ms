@@ -3591,6 +3591,8 @@ fn resolve_call_args(
 
 		if def_h != HIR_NONE {
 			out[s] = def_h
+		} else if is_nullable_ty(param_types[p_idx]) {
+			out[s] = cx.hir.add_node(HK_NULL, param_types[p_idx], 0, 0, span.clone())
 		} else {
 			cx.report(
 				span.clone(),

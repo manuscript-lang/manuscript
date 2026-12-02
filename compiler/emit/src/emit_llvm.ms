@@ -1346,6 +1346,9 @@ fn emit_inst(
 		if b == MIR_NONE or f.tys[b.to_int()] == MIR_TY_VOID { return }
 
 		lty := llvm_ty(module, f.local_types[a.to_int()])
+		vty := llvm_ty(module, f.tys[b.to_int()])
+		if vty != lty { return }
+
 		lines.append(f"  store {lty} %v{b}, ptr %l{a}")
 		return
 	}
