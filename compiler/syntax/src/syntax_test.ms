@@ -337,12 +337,105 @@ test "records opaque declarations and receiver type parameter counts" {
 		fn Map[K Hashable, V].get[D Data](key K) V? => null
 
 		fn free[T](x T) T => x
+
+		export type Numbers = Int | Float
+
+		type Hidden = Int
+
+		export extern type Native[T] {
+			size Int
+		}
+
+		extern type Handle2[K Hashable, V]
 	"""
 	ast := parse(0, src)
 	expect_equal(ast.diags.length(), 0)?
+	expect_true(ast.is_exported_alias(ast.decls[4]))?
+	expect_true(not ast.is_exported_alias(ast.decls[5]))?
+	expect_equal(ast.type_param_info(ast.decls[7]).length(), 2)?
+	expect_true(ast.is_union_type(ast.rhs(ast.decls[4])))?
+	expect_true(not ast.is_union_type(ast.rhs(ast.decls[5])))?
+	expect_true(ast.is_extern_decl(ast.decls[6]))?
+	expect_true(not ast.is_extern_decl(ast.decls[1]))?
 	expect_true(ast.is_opaque(ast.decls[0]))?
 	expect_true(not ast.is_opaque(ast.decls[1]))?
 	expect_equal(ast.receiver_type_param_count(ast.decls[2]), 2)?
 	expect_equal(ast.receiver_type_param_count(ast.decls[3]), 0)?
 	expect_equal(ast.type_param_info(ast.decls[2]).length(), 3)?
+}
+
+test "records parameter passing modes of functions and function types" {
+	src := """
+		fn f(move a Int, hold b String, var c Int, d Int) Void {
+		}
+
+		type Handler = fn(move Int, var String, hold Bool, Int) Void
+	"""
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+	expect_equal(ast.fn_param_mode(ast.decls[0], 0), 1)?
+	expect_equal(ast.fn_param_mode(ast.decls[0], 1), 2)?
+	expect_equal(ast.fn_param_mode(ast.decls[0], 2), 0)?
+	expect_equal(ast.fn_param_mode(ast.decls[0], 3), 0)?
+	expect_equal(
+		src.slice(
+			ast.fn_param_start(ast.decls[0], 1).to_int(),
+			1 + ast.fn_param_start(ast.decls[0], 1).to_int(),
+		),
+		"b",
+	)?
+
+	fn_type := ast.rhs(ast.decls[1])
+	expect_equal(ast.fn_type_param_mode(fn_type, 0), 1)?
+	expect_equal(ast.fn_type_param_mode(fn_type, 1), 4)?
+	expect_equal(ast.fn_type_param_mode(fn_type, 2), 2)?
+	expect_equal(ast.fn_type_param_mode(fn_type, 3), 0)?
+}
+
+test "records source offsets of fields, cases and case fields" {
+	src := """
+		type Point {
+			x, y Int
+			z Int
+		}
+
+		enum Shape {
+			Dot
+			Rect(w Int,
+				h Int)
+		}
+	"""
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+
+	word := fn(at UInt32) String => src.slice(at.to_int(), at.to_int() + 1)
+	expect_equal(word(ast.type_field_start(ast.decls[0], 0)), "x")?
+	expect_equal(word(ast.type_field_start(ast.decls[0], 1)), "y")?
+	expect_equal(word(ast.type_field_start(ast.decls[0], 2)), "z")?
+	expect_equal(word(ast.enum_member_start(ast.decls[1], 0, -1)), "D")?
+	expect_equal(word(ast.enum_member_start(ast.decls[1], 1, -1)), "R")?
+	expect_equal(word(ast.enum_member_start(ast.decls[1], 1, 0)), "w")?
+	expect_equal(word(ast.enum_member_start(ast.decls[1], 1, 1)), "h")?
+}
+
+test "interface methods keep their leading mode word" {
+	src := """
+		interface Walker {
+			var fn next() Int
+			move fn close() Void
+			hold fn peek() Int
+			fn size() Int
+		}
+	"""
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+
+	ex := ast.rhs(ast.decls[0]).to_int()
+	expect_equal(ast.interface_method_mode(ast.extra[ex + 2]), 4)?
+	expect_equal(ast.interface_method_mode(ast.extra[ex + 3]), 8)?
+	expect_equal(ast.interface_method_mode(ast.extra[ex + 4]), 0)?
+	expect_equal(ast.interface_method_mode(ast.extra[ex + 5]), 0)?
+
+	at := ast.interface_method_start(ast.extra[ex + 4]).to_int()
+	expect_equal(src.slice(at, at + 4), "hold")?
 }
