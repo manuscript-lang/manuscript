@@ -8,6 +8,8 @@ import (
 	HelpPage, help_pages from "./help_pages.ms",
 )
 
+// Commands of ms1 that the C `ms` has no page for.
+INTERNAL := ["load", "parse-dir"]
 SUGGEST_LIMIT := 3
 DISTANCE_MAX := 64
 
@@ -127,6 +129,13 @@ export fn help_route(args List[String]) Int? {
 
 	if args[0] == "help" {
 		return help_command(args.slice(1, args.length()).get())
+	}
+	if (
+		not args[0].starts_with("-")
+		and not commands_list().contains(args[0])
+		and not INTERNAL.contains(args[0])
+	) {
+		return unknown_command(args[0])
 	}
 	if not help_requested(args) { return null }
 
