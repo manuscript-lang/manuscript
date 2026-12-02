@@ -26,7 +26,7 @@ import (
 	semantic_tokens from "./semantic.ms",
 	signature_help from "./signature.ms",
 	StdIndex, std_index_build from "./std_index.ms",
-	standard_library_source from "./stdlib_source.ms",
+	standard_library_source, standard_uri from "./stdlib_source.ms",
 	document_symbols from "./symbols.ms",
 	Position, Range, apply_edit, line_starts, position_at from "./text.ms",
 	is_standard_library, standard_module, uri_to_path from "./uri.ms",
@@ -727,6 +727,14 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		}
 
 		if kind == "rename" {
+			if standard_uri(doc.path) != null {
+				return reply_error(
+					id,
+					ERROR_INVALID_PARAMS,
+					"select a name that refers to a source declaration",
+				)
+			}
+
 			new_name := text_of(member(params, "newName")) or ""
 			done := rename(
 				self.open_docs(),
@@ -761,7 +769,12 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		)
 		if crossing != null { return reply_result(id, crossing) }
 
-		return reply_result(id, references(doc.uri, doc.text, position, include))
+		own := references(doc.uri, doc.text, position, include)
+		if own == "null" and standard_uri(doc.path) != null {
+			return reply_result(id, "[]")
+		}
+
+		return reply_result(id, own)
 	}
 
 	if kind == "foldingRange" {

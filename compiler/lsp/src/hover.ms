@@ -4,10 +4,11 @@
 // `textDocument/hover` on a declared value: a parameter reads as its annotation, a
 // local as the type the checker gave its initializer.
 import (
+	read_file from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
 
 	declaration_text from "./declaration_text.ms",
-	effects_block, with_effects from "./effects.ms",
+	bundled_effects, effects_block, with_effects from "./effects.ms",
 	member_at, member_text from "./members.ms",
 	json_quote from "./rpc.ms",
 	StdIndex, site_declaration from "./std_index.ms",
@@ -24,7 +25,9 @@ import (
 	NK_IMPORT_DECL,
 	NK_TYPE_DECL from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
+	lex from "@syntax/lexer.ms",
 	parse from "@syntax/parser.ms",
+	TK_IDENT from "@syntax/token.ms",
 	declaration_comment from "@tooling/doc_comment.ms",
 	OCC_CASE,
 	OCC_FIELD,
@@ -417,12 +420,23 @@ fn member_hover(
 	)
 }
 
-// The declaration of a built-in type, which the bundled modules give.
+// The declaration of a built-in type or prelude function, which the bundled modules
+// give.
 fn std_type_text(std StdIndex, name String) String? {
 	site := std.methods.get(f"type {name}")
-	if site == null { return null }
+	if site != null { return site_declaration(site, name) }
 
-	return site_declaration(site, name)
+	function := std.methods.get(f"fn {name}")
+	if function == null { return null }
+
+	text := site_declaration(function, name)
+	if text == null { return null }
+
+	source := read_file(function.path).wait().get().into_string() or ""
+	return with_effects(
+		text,
+		bundled_effects(source, parse(0, source), function.name_start),
+	)
 }
 
 // The declaration at `at` of this document, with the effects of a function.
@@ -447,6 +461,31 @@ fn own_text(path, source String, overlay Map[String, String], ast Ast, at Int) S
 	)
 }
 
+// A function every program loads (`print`), called without a declaration of its own.
+fn prelude_hover(source String, std StdIndex, offset Int) String {
+	tokens := lex(0, source).tokens
+
+	for i in 0..tokens.kinds.length() {
+		a := tokens.starts[i].to_int()
+		b := tokens.ends[i].to_int()
+		if tokens.kinds[i] != TK_IDENT or offset < a or offset > b { continue }
+		if a > 0 and source.view_bytes()[a - 1] == 46 { return "null" }
+
+		text := std_type_text(std, source.slice(a, b))
+		if text == null { return "null" }
+
+		return (
+			"{\"contents\":{\"kind\":\"markdown\",\"value\":"
+			+ json_quote(text)
+			+ "},\"range\":"
+			+ range_json(source, a, b)
+			+ "}"
+		)
+	}
+
+	return "null"
+}
+
 // The `textDocument/hover` result.
 export fn hover(
 	path,
@@ -458,7 +497,13 @@ export fn hover(
 	offset := offset_at(source, position, true) or 0
 	ast := parse(0, source)
 	hit := occurrence_at(occurrences(ast, source), offset)
-	if hit == null { return member_hover(path, source, overlay, ast, std, offset) }
+
+	if hit == null {
+		member := member_hover(path, source, overlay, ast, std, offset)
+		if member != "null" { return member }
+
+		return prelude_hover(source, std, offset)
+	}
 
 	var shown String? = null
 
