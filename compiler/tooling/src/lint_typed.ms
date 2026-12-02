@@ -5,6 +5,8 @@
 // from `type_index` of the project's HIR.
 import (
 	LintFinding, lint_finding, lint_fix from "./lint_finding.ms",
+	lint_unreachable from "./lint_flow.ms",
+	lint_recursion from "./lint_recursion.ms",
 	Scan,
 	balanced_line,
 	end_of,
@@ -437,5 +439,7 @@ export fn lint_typed(source String, index TypeIndex) List[LintFinding] {
 		visit(typed, decl, findings)
 	}
 
+	findings.extend(lint_unreachable(typed.scan, index))
+	findings.extend(lint_recursion(typed.scan, index))
 	return findings
 }
