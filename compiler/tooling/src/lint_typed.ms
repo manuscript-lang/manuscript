@@ -6,6 +6,7 @@
 import (
 	LintFinding, lint_finding, lint_fix from "./lint_finding.ms",
 	lint_unreachable from "./lint_flow.ms",
+	shadowed_payloads from "./lint_payload.ms",
 	lint_recursion from "./lint_recursion.ms",
 	Scan,
 	balanced_line,
@@ -468,7 +469,18 @@ fn visit(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	if tag == NK_EXPR_STMT or tag == NK_LET { dropped_promise(typed, id, findings) }
 	if tag == NK_WHILE { forever_loop(typed, id, findings) }
 	if tag == NK_LET { bound_void(typed, id, findings) }
-	if tag == NK_MATCH { two_arm(typed, id, findings) }
+
+	if tag == NK_MATCH {
+		two_arm(typed, id, findings)
+		shadowed_payloads(
+			typed.scan,
+			typed.index,
+			id,
+			type_of(typed, ast.lhs(id)),
+			findings,
+		)
+	}
+
 	slice_fallback(typed, id, findings)
 	printed_void(typed, id, findings)
 	bytes_to_string(typed, id, findings)
