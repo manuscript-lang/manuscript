@@ -53,17 +53,29 @@ fn result_method(hir HirModule, func HirFunc) ResultMethod? {
 	)
 }
 
-fn unflushed_methods(hir HirModule) Map[String, String] {
+// The type names (without type arguments) that a `move` method `close()` returning a
+// Result ends.
+export fn closer_types(hir HirModule) Set[String] {
 	var closers = Set[String]()
+
+	for func in hir.funcs {
+		found := result_method(hir, func)
+		if found != null and func.recv_move and found.name == "close" {
+			closers.add(found.owner.clone())
+		}
+	}
+
+	return closers
+}
+
+fn unflushed_methods(hir HirModule) Map[String, String] {
 	var methods = Map[String, String]()
 
 	for func in hir.funcs {
 		found := result_method(hir, func)
 		if found == null { continue }
 
-		if func.recv_move and found.name == "close" {
-			closers.add(found.owner.clone())
-		} else if found.name == "flush" {
+		if found.name == "flush" {
 			methods[found.owner.clone()] = "flush"
 		} else if found.name == "commit" and not methods.contains(found.owner) {
 			methods[found.owner.clone()] = "commit"
@@ -72,7 +84,7 @@ fn unflushed_methods(hir HirModule) Map[String, String] {
 
 	var result = Map[String, String]()
 
-	for owner in closers {
+	for owner in closer_types(hir) {
 		method := methods.get(owner)
 		if method != null { result[owner.clone()] = method.clone() }
 	}

@@ -982,3 +982,21 @@ test "== on a type with its own equals calls it" {
 	expect_equal(by_name.get("same"), 1)?
 	expect_equal(by_name.get("plain"), 0)?
 }
+
+test "only a & result is a borrowed result, not a Result, an Optional or a union" {
+	src := """
+		fn viewed(hold s String) &String => s
+		fn failing() Int! => ok(1)
+		fn maybe() Int? => null
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var borrowed = Map[String, Bool]()
+	for f in hir.funcs {
+		borrowed.add(f.name.clone(), f.ret_borrow)
+	}
+	expect_equal(borrowed.get("viewed"), true)?
+	expect_equal(borrowed.get("failing"), false)?
+	expect_equal(borrowed.get("maybe"), false)?
+}

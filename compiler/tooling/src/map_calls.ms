@@ -4,6 +4,7 @@ import (
 	declared_effects from "./doc_comment.ms",
 	guide_file from "./guide_text.ms",
 	MapFact, MapModel, Parsed, map_facts_of from "./map_facts.ms",
+	attach_ownership from "./map_ownership.ms",
 	HK_CALL, HK_PRINT, HirModule from "@hir/hir.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
@@ -218,5 +219,6 @@ export fn map_project(graph ProjectGraph, hir HirModule, root String) MapModel {
 
 	var model = map_facts_of(files)
 	attach_calls(model, graph, hir, paths)
+	attach_ownership(model, hir, paths)
 	return model
 }

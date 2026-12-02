@@ -285,11 +285,10 @@ export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
 // argument.
 export fn ret_is_borrow(ast Ast, ex, pcount Int) Bool {
 	node := read_fn_ret_node(ast, ex, pcount)
-	if node == AST_NONE or ast.tag(
-		node
-	) != NK_TYPE_REF { return false }
+	if node == AST_NONE or ast.tag(node) != NK_TYPE_REF { return false }
 
-	return ast.extra[ast.rhs(node).to_int()] % 2 == 1
+	// An optional, result or union wrapper has no name; its flags word is its kind.
+	return ast.lhs(node) != 0 and ast.extra[ast.rhs(node).to_int()] % 2 == 1
 }
 
 export fn read_fn_param_type_node(ast Ast, ex, pcount, i Int) UInt32 {

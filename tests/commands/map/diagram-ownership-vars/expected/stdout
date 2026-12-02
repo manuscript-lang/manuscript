@@ -1,0 +1,4 @@
+OWNERSHIP VIEW: how each function takes its parameters (borrow, copy, move or var) and returns its result
+bump(var counter Int, step Int, label String) Void
+open() Void!  [closes 1]
+  Sink.close(move self) Void!

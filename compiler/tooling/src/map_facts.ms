@@ -40,6 +40,8 @@ export type MapSlot {
 	name, ty String
 	mutating Bool = false
 	refs List[String] = []
+	// How a parameter is taken: `copy`, `move`, `hold` or `borrow`; empty when unknown.
+	mode String = ""
 }
 
 export type MapFact {
@@ -62,6 +64,10 @@ export type MapFact {
 	// error up inside it.
 	error String = ""
 	tries Int = 0
+	// How many resources the callable closes at scope end, and whether its result looks
+	// at a value it does not own.
+	scopes Int = 0
+	result_borrow Bool = false
 }
 
 export type MapModel {
@@ -255,6 +261,24 @@ fn resolve_name(files List[Parsed], at Int, name String, known Set[String]) Stri
 	return ""
 }
 
+// `Result[T, Error]` as the checker shows it: `T!`.
+fn shown_type(text String) String {
+	if not text.starts_with(
+		"Result["
+	) or not text.ends_with(", Error]") { return text.clone() }
+
+	inner := text.slice(7, text.length() - 8)
+	var depth = 0
+
+	for ch in inner.chars() {
+		if ch == "[" { depth += 1 }
+		if ch == "]" { depth -= 1 }
+		if ch == "," and depth == 0 { return text.clone() }
+	}
+
+	return f"{inner}!"
+}
+
 fn param_slots(file GuideFile, decl UInt32) List[MapSlot] {
 	ast := file.ast
 	ex := ast.rhs(decl).to_int()
@@ -262,7 +286,13 @@ fn param_slots(file GuideFile, decl UInt32) List[MapSlot] {
 	return (0..count).map(
 		i => MapSlot(
 			name_of(ast, ast.extra[ex + 3 + 2 * i]),
-			type_text(file, ast.extra[ex + 6 + 2 * count + i], Receiver()),
+			shown_type(
+				type_text(
+					file,
+					ast.extra[ex + 6 + 2 * count + i],
+					Receiver(),
+				)
+			),
 			ast.extra[ex + 6 + 3 * count + i] != 0,
 		)
 	)
@@ -355,7 +385,10 @@ fn callable_fact(parsed Parsed, decl UInt32) MapFact {
 		line,
 		param_slots(file, decl),
 		true,
-		MapSlot("", type_text(file, fn_result(ast, decl), Receiver())),
+		MapSlot(
+			"",
+			shown_type(type_text(file, fn_result(ast, decl), Receiver())),
+		),
 		receiver,
 		span.start.to_int(),
 		span.end.to_int(),
