@@ -1319,6 +1319,7 @@ fn emit_inst(
 
 	if op == MOP_LOCAL_STORE {
 		if b == MIR_NONE or f.tys[b.to_int()] == MIR_TY_VOID { return }
+
 		lty := llvm_ty(module, f.local_types[a.to_int()])
 		lines.append(f"  store {lty} %v{b}, ptr %l{a}")
 		return
