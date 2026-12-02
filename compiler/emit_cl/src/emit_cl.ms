@@ -4,14 +4,9 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	declare_extern_sig,
-	declare_internal_sig,
-	has_sret,
-	same_abi_ty,
-	type_layout from "./cl_abi.ms",
+	declare_internal_sig, has_sret, same_abi_ty, type_layout from "./cl_abi.ms",
 	ClDataTable, emit_static_data from "./cl_data.ms",
 	CL_I64,
-	CL_IMPORT,
 	CL_LOCAL,
 	ms_cl_block_new,
 	ms_cl_block_param,
@@ -52,6 +47,7 @@ import (
 	cl_rt_new,
 	emit_cmp_str_body,
 	emit_entry_wrapper,
+	emit_native_closure_bodies,
 	emit_srcloc_span,
 	rt_declare from "./cl_rt.ms",
 	define_tables from "./cl_tables.ms",
@@ -350,23 +346,10 @@ export fn emit_cranelift_object_with_debug(
 	for i in 0..module.funcs.length() {
 		f := module.funcs[i]
 
+		// A native is declared where it is first called, with the signature of that
+		// call.
 		if f.is_extern {
-			if f.name.contains("__") {
-				fn_ids.append(0)
-				continue
-			}
-
-			cached := rt.funcs.get(f.name)
-
-			if cached != null {
-				fn_ids.append(cached)
-				continue
-			}
-
-			sig := declare_extern_sig(c, module, f)
-			fid := ms_cl_declare_func(c, f.name, sig, CL_IMPORT)
-			rt.funcs[f.name.clone()] = fid
-			fn_ids.append(fid)
+			fn_ids.append(0)
 			continue
 		}
 
@@ -390,6 +373,14 @@ export fn emit_cranelift_object_with_debug(
 		ms_cl_fn_free(b)
 		ms_cl_free(c)
 		return error(Error(cmp_err))
+	}
+
+	closure_err := emit_native_closure_bodies(b, rt)
+
+	if closure_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(closure_err))
 	}
 
 	for i in 0..module.funcs.length() {
