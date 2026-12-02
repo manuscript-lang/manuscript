@@ -1,0 +1,296 @@
+// The doc comments of a declaration: the `//` lines and block comments directly above
+// it, or a trailing `//` on its line (src/tooling/doc_comment.c).
+import (
+	min from "@std/math/math.ms",
+
+	fmt_slice, fmt_split_lines, indent_columns from "./fmt_text.ms",
+)
+
+ANY_INDENT Int := -1
+
+fn strip_cr(line String) String {
+	if line.ends_with("\r") { return fmt_slice(line, 0, line.length() - 1) }
+	return line.clone()
+}
+
+fn drop_prefix(
+	text String,
+	n Int,
+) String => fmt_slice(text, n, text.to_bytes().length())
+
+// The text of a block comment given as whole lines (top to bottom): markers removed,
+// the common indentation of the interior lines removed, and the blank lines next to the
+// markers dropped.
+fn block_text(lines List[String]) String {
+	count := lines.length()
+	first0 := lines[0].trim_start()
+	first := if first0.starts_with("/*") { drop_prefix(first0, 2) } else { "" }
+	last0 := strip_cr(lines[count - 1].trim_end())
+	last := if last0.ends_with("*/") {
+		fmt_slice(last0, 0, last0.to_bytes().length() - 2)
+	} else {
+		last0.clone()
+	}
+
+	if count == 1 {
+		one := if first.ends_with("*/") {
+			fmt_slice(first, 0, first.to_bytes().length() - 2)
+		} else {
+			first.clone()
+		}
+		return one.trim().clone()
+	}
+
+	var rows = List[String]()
+	rows.append(first.trim_end().clone())
+	for i in 1..count - 1 {
+		rows.append(lines[i].trim_end().clone())
+	}
+	rows.append(last.trim_end().clone())
+
+	var common = -1
+
+	for i in 1..rows.length() {
+		if rows[i].trim().is_empty() { continue }
+
+		lead := rows[i].to_bytes().length() - rows[i].trim_start().to_bytes().length()
+		if common < 0 or lead < common { common = lead }
+	}
+
+	if common < 0 { common = 0 }
+
+	var cut = List[String]()
+
+	for i in 0..rows.length() {
+		if i == 0 {
+			cut.append(rows[i].trim_start().clone())
+		} else if common <= rows[i].to_bytes().length() {
+			cut.append(drop_prefix(rows[i], common))
+		} else {
+			cut.append("")
+		}
+	}
+
+	var from = 0
+	var to = cut.length()
+	while from < to and cut[from].trim().is_empty() {
+		from += 1
+	}
+	while to > from and cut[to - 1].trim().is_empty() {
+		to -= 1
+	}
+	return (from..to).map(i => cut[i].clone()).join("\n")
+}
+
+// The comment block directly above line `line` (0-based) of `lines`; a nonnegative
+// `indent` keeps only comments at that indentation.
+fn comments_above(lines List[String], line, indent Int) String {
+	var blocks = List[String]()
+	var j = line - 1
+
+	while j >= 0 {
+		text_line := strip_cr(lines[j])
+		if indent != ANY_INDENT and indent_columns(text_line) != indent { break }
+
+		text := text_line.trim()
+
+		if text.starts_with("// ms:") {
+			j -= 1
+		} else if text.starts_with("//") {
+			var comment = drop_prefix(text, 2)
+			if comment.starts_with(" ") { comment = drop_prefix(comment, 1) }
+			blocks.append(comment.trim_end().clone())
+			j -= 1
+		} else if text.ends_with("*/") {
+			var open = j
+			while open >= 0 and not lines[open].trim_start().starts_with("/*") {
+				open -= 1
+			}
+			if (
+				open < 0
+				or (
+					indent != ANY_INDENT
+					and indent_columns(lines[open]) != indent
+				)
+			) { break }
+
+			blocks.append(block_text((open..j + 1).map(i => lines[i].clone())))
+			j = open - 1
+		} else {
+			break
+		}
+	}
+
+	return blocks.reversed().join("\n")
+}
+
+// The end of the text literal that opens at `start` of `line` (a quote, or `f"`), or 0
+// when it never closes.
+fn quoted_end(line String, start Int) Int {
+	bs := line.to_bytes()
+	var i = start
+	if bs[i] == 102 { i += 1 }
+	i += 1
+
+	while i < bs.length() {
+		if bs[i] == 92 {
+			i += 2
+			continue
+		}
+
+		if bs[i] == 34 { return i + 1 }
+
+		i += 1
+	}
+
+	return 0
+}
+
+fn is_word_byte(b UInt8) Bool => (
+	(b >= 48 and b <= 57)
+	or (b >= 97 and b <= 122)
+	or (b >= 65 and b <= 90)
+	or b == 95
+)
+
+// The `//` comment that follows code on `line`; text literals on the line are skipped.
+fn trailing_comment(line_text String) String {
+	line := strip_cr(line_text)
+	bs := line.to_bytes()
+	var i = 0
+
+	while i < bs.length() {
+		if bs[i] == 34 {
+			formatted := (
+				i > 0
+				and bs[i - 1] == 102
+				and (i == 1 or not is_word_byte(bs[i - 2]))
+			)
+			close := quoted_end(line, if formatted { i - 1 } else { i })
+			if close == 0 { return "" }
+
+			i = close
+			continue
+		}
+
+		if bs[i] == 47 and i + 1 < bs.length() and bs[i + 1] == 47 {
+			if fmt_slice(line, 0, i).trim().is_empty() { return "" }
+
+			var rest = drop_prefix(line, i + 2)
+			if rest.starts_with(" ") { rest = drop_prefix(rest, 1) }
+			return rest.trim_end().clone()
+		}
+
+		i += 1
+	}
+
+	return ""
+}
+
+// The 0-based line of byte `offset` in `source`, and the offset where that line starts.
+fn line_of(source String, offset Int) Int {
+	bs := source.to_bytes()
+	var line = 0
+	for i in 0..min(offset, bs.length()) {
+		if bs[i] == 10 { line += 1 }
+	}
+	return line
+}
+
+fn words_among(prefix String, words List[String]) Bool {
+	for word in prefix.split(" ") {
+		w := word.trim()
+		if not w.is_empty() and not words.contains(w) { return false }
+	}
+
+	return true
+}
+
+// The comment text above the declaration containing `offset`, or empty.
+export fn leading_comment(source String, offset Int) String {
+	bs := source.to_bytes()
+	if offset > bs.length() { return "" }
+
+	lines := fmt_split_lines(source)
+	line := line_of(source, offset)
+	var line_start = offset
+	while line_start > 0 and bs[line_start - 1] != 10 {
+		line_start -= 1
+	}
+
+	own_line := fmt_slice(source, line_start, offset)
+	prefix := own_line.trim()
+
+	// Names of cases and operations follow their keyword; inline payload fields do not
+	// begin a declaration line. A receiver method's name follows its receiver:
+	// `fn Type.name`, `fn var Type[T].name`.
+	receiver_method := prefix.starts_with("fn ") and prefix.ends_with(".")
+	lead := (
+		words_among(prefix, ["export", "opaque", "extern"])
+		or prefix == "fn"
+		or prefix == "var fn"
+		or prefix == "move fn"
+		or prefix == "hold fn"
+		or prefix == "case"
+	)
+	if not lead and not receiver_method { return "" }
+
+	above := comments_above(lines, line, indent_columns(own_line))
+	if not above.is_empty() { return above }
+
+	return trailing_comment(lines[line])
+}
+
+// The names on `// ms: effect NAME` lines in the comment block directly above the
+// declaration at `offset`.
+export fn declared_effects(source String, offset Int) List[String] {
+	bs := source.to_bytes()
+	if offset > bs.length() { return [] }
+
+	lines := fmt_split_lines(source)
+	var found = List[String]()
+	var j = line_of(source, offset) - 1
+
+	while j >= 0 {
+		line := strip_cr(lines[j]).trim_start()
+		if not line.starts_with("//") { break }
+
+		if line.starts_with("// ms: effect ") {
+			found.append(drop_prefix(line, 14).trim().clone())
+		}
+		j -= 1
+	}
+
+	return found.reversed()
+}
+
+// The documentation of the declaration that starts at `offset` (on `line`, 1-based):
+// the comment block directly above its line at any indentation, else its trailing
+// comment; trimmed.
+export fn declaration_comment(source String, offset, line Int) String {
+	bs := source.to_bytes()
+	if line <= 1 or offset > bs.length() { return "" }
+
+	lines := fmt_split_lines(source)
+	var line_start = offset
+	while line_start > 0 and bs[line_start - 1] != 10 {
+		line_start -= 1
+	}
+
+	// A name inside a parameter or type-parameter list written on the declaration's own
+	// line belongs to that list; the comment above the line documents the declaration,
+	// not the parameter.
+	var depth = 0
+
+	for at in line_start..offset {
+		b := bs[at]
+		if b == 40 or b == 91 { depth += 1 }
+		if b == 41 or b == 93 { depth -= 1 }
+	}
+
+	if depth > 0 { return "" }
+
+	above := comments_above(lines, line_of(source, offset), ANY_INDENT)
+	docs := if above.is_empty() { trailing_comment(lines[line_of(source, offset)]) } else { above }
+	return docs.trim().clone()
+}
