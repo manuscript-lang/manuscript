@@ -34,6 +34,7 @@ import (
 	NK_VAR,
 	NK_VOID_STMT,
 	NK_WHILE from "@syntax/ast.ms",
+	TK_NEWLINE from "@syntax/token.ms",
 )
 
 // The extra-pool entries `[from, from + count)` of `ast`.
@@ -145,4 +146,39 @@ export fn interpolation_words(text String) List[String] {
 	}
 
 	return words
+}
+
+// The exact end of a node spanning [start, span_end): the parser ends most spans at the
+// end of the token after the node (a node that is one token ends at its own end), so
+// the node ends at the token before that one, newlines aside.
+export fn exact_end(
+	starts,
+	ends List[UInt32],
+	kinds List[UInt8],
+	start,
+	span_end UInt32,
+) UInt32 {
+	var low = 0
+	var high = ends.length()
+
+	while low < high {
+		middle := low + (high - low) / 2
+
+		if ends[middle] < span_end {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+
+	if low >= ends.length() or ends[low] != span_end { return span_end }
+
+	// The node is the single token it ends at.
+	if starts[low] >= start and (low == 0 or starts[low - 1] < start) { return span_end }
+
+	var k = low - 1
+	while k > 0 and kinds[k] == TK_NEWLINE {
+		k -= 1
+	}
+	return if k >= 0 { ends[k] } else { span_end }
 }

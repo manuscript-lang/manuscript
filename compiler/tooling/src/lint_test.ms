@@ -153,3 +153,27 @@ test "accumulating loops are MSL124 and appending loops are MSL125" {
 	early := "fn f(xs List[Int]) List[Int]! {\n\tvar out = List[Int]()\n\tfor x in xs {\n\t\tout.append(check(x)?)\n\t}\n\treturn out\n}\n"
 	expect_equal(codes("main.ms", early).length(), 0)?
 }
+
+test "a binding returned on the next line is MSL126 with a rewrite" {
+	src := "fn f(a, b Int) Int {\n\ttotal := a + b\n\treturn total\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.map(f => f.code.clone()), ["MSL126"])?
+	expect_equal(apply(src, found[0]), "fn f(a, b Int) Int {\n\treturn a + b\n}\n")?
+}
+
+test "a final return the function already makes is MSL128 with its line removed" {
+	src := "fn f() Void {\n\tprint(\"x\")\n\treturn\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.map(f => f.code.clone()), ["MSL128"])?
+	expect_equal(apply(src, found[0]), "fn f() Void {\n\tprint(\"x\")\n}\n")?
+
+	result := "fn g() Void! {\n\tprint(\"x\")\n\treturn ok()\n}\n"
+	expect_equal(codes("main.ms", result), ["MSL128"])?
+	expect_equal(
+		codes(
+			"main.ms",
+			"fn h() Int {\n\tprint(\"x\")\n\treturn 1\n}\n",
+		).length(),
+		0,
+	)?
+}

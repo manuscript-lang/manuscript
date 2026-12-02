@@ -2,14 +2,15 @@
 // loops that append or add into a fresh accumulator (MSL124) and a loop that appends
 // every element (MSL125) (src/tooling/lint_terse_stmts.c).
 import (
-	LintFinding, lint_finding from "./lint_finding.ms",
-	children, extras, interpolation_words from "./lint_walk.ms",
+	LintFinding, lint_finding, lint_fix from "./lint_finding.ms",
+	children, exact_end, extras, interpolation_words from "./lint_walk.ms",
 	Ast,
 	BOP_ADD,
 	BOP_RANGE,
 	NK_ASSIGN,
 	NK_BINARY,
 	NK_BLOCK,
+	NK_CALL,
 	NK_CALL_EXPR,
 	NK_EXPR_STMT,
 	NK_FLOAT_LIT,
@@ -22,10 +23,13 @@ import (
 	NK_LET,
 	NK_LIST_LIT,
 	NK_MEMBER,
+	NK_RETURN,
 	NK_TRY,
 	NK_TYPED_BIND,
 	NK_TYPE_APPLY,
-	NK_VAR from "@syntax/ast.ms",
+	NK_VAR,
+	NK_VOID_LIT from "@syntax/ast.ms",
+	lex from "@syntax/lexer.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -33,6 +37,8 @@ import (
 type Scan {
 	ast Ast
 	source, enclosing String
+	starts, ends List[UInt32]
+	kinds List[UInt8]
 }
 
 fn name_of(scan Scan, id UInt32) String => scan.ast.strings.get(id).clone()
@@ -289,6 +295,145 @@ fn accumulate_loop(
 	}
 }
 
+// The leftmost offset written in a node: a binary node's own span starts at its
+// operator.
+fn first_start(scan Scan, id UInt32) UInt32 {
+	var first = start_of(scan, id)
+
+	for child in children(scan.ast, id) {
+		if child != 0 {
+			at := first_start(scan, child)
+			if at < first { first = at }
+		}
+	}
+
+	return first
+}
+
+fn end_of(scan Scan, id UInt32) UInt32 => exact_end(
+	scan.starts,
+	scan.ends,
+	scan.kinds,
+	scan.ast.span(id).start,
+	scan.ast.span(id).end,
+)
+
+fn text_between(scan Scan, from, to UInt32) String {
+	if from > to { return "" }
+	return scan.source.to_bytes().view(from.to_int(), to.to_int()).decode_utf8() or ""
+}
+
+// Whether the delimiters in `text` pair up and it fits on one line.
+fn balanced_line(text String) Bool {
+	if text.contains("\n") { return false }
+
+	var open = 0
+
+	for b in text.to_bytes().values() {
+		if b == 40 or b == 91 or b == 123 { open += 1 }
+		if b == 41 or b == 93 or b == 125 { open -= 1 }
+		if open < 0 { return false }
+	}
+
+	return open == 0
+}
+
+// `x := e` directly followed by `return x` is `return e`.
+fn temp_return(
+	scan Scan,
+	body List[UInt32],
+	at Int,
+	var findings List[LintFinding],
+) Void {
+	if at + 1 >= body.length() { return }
+
+	ast := scan.ast
+	first := body[at]
+	second := body[at + 1]
+	if (
+		(ast.tag(first) != NK_LET and ast.tag(first) != NK_VAR)
+		or ast.tag(second) != NK_RETURN
+	) { return }
+
+	value := ast.rhs(first)
+	returned := ast.lhs(second)
+	if returned == 0 or not is_ident(scan, returned, name_of(scan, ast.lhs(first))) { return }
+
+	from := start_of(scan, first)
+	to := end_of(scan, returned)
+	begin := first_start(scan, value)
+	if begin >= end_of(scan, value) { return }
+
+	expr := text_between(scan, begin, end_of(scan, value))
+	if not balanced_line(expr) or text_between(scan, from, to).contains(
+		"//"
+	) { return }
+
+	message := "Return the value directly instead of binding it first"
+	findings.append(lint_fix("MSL126", from, message, from, to, f"return {expr}"))
+}
+
+// `ok()` or `ok(void)`.
+fn ok_unit(scan Scan, id UInt32) Bool {
+	ast := scan.ast
+	if ast.tag(id) != NK_CALL or name_of(scan, ast.lhs(id)) != "ok" { return false }
+
+	at := ast.rhs(id).to_int()
+	count := ast.extra[at]
+	return count == 0 or (count == 1 and ast.tag(ast.extra[at + 1]) == NK_VOID_LIT)
+}
+
+// A final `return ok(unit)` in a `Void!` function, or `return` in a `Void` one: the end
+// of the body already returns it.
+fn trailing_return(scan Scan, decl UInt32, var findings List[LintFinding]) Void {
+	ast := scan.ast
+	at := ast.rhs(decl).to_int()
+	if name_of_str(scan, ast.extra[at]) != "Void" { return }
+
+	count := ast.extra[at + 2].to_int()
+	result := name_of_str(scan, ast.lhs(ast.extra[at + 5 + 2 * count])) == ""
+	body := stmts_of(scan, ast.extra[at + 3 + 2 * count])
+	if body.length() < 2 { return }
+
+	last := body[body.length() - 1]
+	if ast.tag(last) != NK_RETURN { return }
+
+	value := ast.lhs(last)
+	bare := value == 0 or ast.tag(value) == NK_VOID_LIT
+	redundant := if bare { not result } else { result and ok_unit(scan, value) }
+	if not redundant { return }
+
+	bytes := scan.source.to_bytes()
+	var from = start_of(scan, last).to_int()
+	var to = if value == 0 { from + 6 } else { end_of(scan, value).to_int() }
+	while from > 0 and (bytes[from - 1] == 32 or bytes[from - 1] == 9) {
+		from -= 1
+	}
+
+	if to + 1 < bytes.length() and bytes[to] == 13 and bytes[to + 1] == 10 {
+		to += 2
+	} else if to < bytes.length() and bytes[to] == 10 {
+		to += 1
+	}
+
+	line := text_between(scan, from.to_uint32() or 0, to.to_uint32() or 0)
+	if line.contains("//") or from == 0 or bytes[from - 1] != 10 { return }
+
+	message := "Drop the final return: the end of the function already returns it"
+	findings.append(
+		lint_fix(
+			"MSL128",
+			start_of(scan, last),
+			message,
+			from.to_uint32() or 0,
+			to.to_uint32() or 0,
+			"",
+		)
+	)
+}
+
+fn name_of_str(scan Scan, id UInt32) String => scan.ast.strings.get(id).clone()
+
 // Every statement list below `id`.
 fn lint_blocks(scan Scan, id UInt32, var findings List[LintFinding]) Void {
 	if scan.ast.tag(id) == NK_BLOCK {
@@ -296,6 +441,7 @@ fn lint_blocks(scan Scan, id UInt32, var findings List[LintFinding]) Void {
 
 		for at in 0..body.length() {
 			accumulate_loop(scan, body, at, findings)
+			temp_return(scan, body, at, findings)
 			index_loop(scan, body[at], findings)
 			append_all(scan, body[at], findings)
 		}
@@ -306,19 +452,30 @@ fn lint_blocks(scan Scan, id UInt32, var findings List[LintFinding]) Void {
 	}
 }
 
-// The loop rules (MSL123, MSL124, MSL125) of a file.
+// The statement rules (MSL123 to MSL126, MSL128) of a file.
 export fn lint_terse(source String) List[LintFinding] {
 	var findings = List[LintFinding]()
 	ast := parse(0, source)
 	if not ast.diags.is_empty() { return findings }
 
-	for decl in ast.decls {
-		enclosing := if ast.tag(decl) == NK_FN_DECL {
-			ast.strings.get(ast.lhs(decl)).clone()
+	lexed := lex(0, source)
+	var scan = Scan(
+		ast,
+		source.clone(),
+		"",
+		lexed.tokens.starts.clone(),
+		lexed.tokens.ends.clone(),
+		lexed.tokens.kinds.clone(),
+	)
+
+	for decl in scan.ast.decls.clone() {
+		scan.enclosing = if scan.ast.tag(decl) == NK_FN_DECL {
+			name_of(scan, scan.ast.lhs(decl))
 		} else {
 			""
 		}
-		lint_blocks(Scan(ast.clone(), source.clone(), enclosing), decl, findings)
+		if scan.ast.tag(decl) == NK_FN_DECL { trailing_return(scan, decl, findings) }
+		lint_blocks(scan, decl, findings)
 	}
 
 	return findings
