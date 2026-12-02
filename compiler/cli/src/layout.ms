@@ -1,4 +1,5 @@
 // ms: allow_effect std.env.read
+// ms: allow_effect std.env.write
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.process.read
 
@@ -9,7 +10,7 @@
 // the result does not depend on the working directory. The environment variables
 // MS_LLVM, MS_CRANELIFT, MS_LLD and MS_RUNTIME_DIR override each file.
 import (
-	environment from "@std/os/env.ms",
+	environment, set_environment from "@std/os/env.ms",
 	canonicalize, exists from "@std/os/fs.ms",
 	dirname, join from "@std/os/path.ms",
 	process_info from "@std/os/process.ms",
@@ -95,4 +96,18 @@ export fn discover() Layout {
 			if has { join([root.clone(), "runtime"]) } else { "" },
 		),
 	)
+}
+
+// Points the standard-library loader at `<prefix>/lib/ms/stdlib` when the package ships
+// it and MS_STDLIB_DIR does not already name a directory, as the C `ms` reads the copy
+// it embeds. Without an install the loader's upward search runs.
+export fn use_installed_stdlib() Void {
+	root := install_root() or ""
+	if root.is_empty() { return }
+
+	stdlib := join([root.clone(), "stdlib"])
+	named := environment().get_or(Map[String, String]()).get("MS_STDLIB_DIR")
+	if named != null or not present(join([stdlib.clone(), "bytes.ms"])) { return }
+
+	void set_environment("MS_STDLIB_DIR", stdlib)
 }
