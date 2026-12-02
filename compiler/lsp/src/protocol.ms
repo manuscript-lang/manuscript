@@ -5,7 +5,7 @@ import (
 	Data from "@std/core.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
 
-	Range, line_starts, range_between from "./text.ms",
+	Position, Range, line_starts, range_between from "./text.ms",
 )
 
 // `value` as JSON text; `null` for a value with no JSON form.
@@ -137,6 +137,60 @@ export type CodeAction {
 	edit WorkspaceEdit
 	diagnostics List[ActionDiagnostic]? = null
 	isPreferred Bool? = null
+}
+
+export type InlayHint {
+	position Position
+	label String
+	kind Int
+	paddingLeft, paddingRight Bool
+}
+
+export type ParameterInformation {
+	label String
+}
+
+export type SignatureInformation {
+	label String
+	parameters List[ParameterInformation]
+	documentation JsonValue
+}
+
+export type SignatureHelp {
+	signatures List[SignatureInformation]
+	activeSignature, activeParameter Int
+}
+
+// A symbol of the outline, with its members already written (a field, a case or a
+// method, each its own shape).
+export type DocumentSymbol {
+	name, detail String
+	kind Int
+	range, selectionRange Range
+	children List[JsonValue]? = null
+}
+
+// A field or enum case: it has no detail text.
+export type Member {
+	name String
+	kind Int
+	range, selectionRange Range
+}
+
+export type Method {
+	name, detail String
+	kind Int
+	range, selectionRange Range
+}
+
+export type SymbolInformation {
+	name String
+	kind Int
+	location Location
+}
+
+export type SemanticTokens {
+	data List[Int]
 }
 
 export type RenameOptions {

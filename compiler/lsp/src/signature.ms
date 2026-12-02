@@ -4,9 +4,16 @@
 // `textDocument/signatureHelp`: the call the cursor is inside, found from the tokens,
 // its callee resolved to a declaration, its parameters read from the declaration.
 import (
+	JsonValue from "@std/data/json.ms",
+
 	function_detail from "./declaration_text.ms",
 	import_target, node_text from "./hover.ms",
-	json_quote from "./rpc.ms",
+	Markup,
+	ParameterInformation,
+	SignatureHelp,
+	SignatureInformation,
+	encode,
+	raw from "./protocol.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
 	Ast, NK_FN_DECL, NK_TYPE_DECL from "@syntax/ast.ms",
 	lex from "@syntax/lexer.ms",
@@ -223,26 +230,24 @@ fn parameter_list(detail String) String {
 	return detail.slice(close + 1, detail.length()).clone()
 }
 
-fn documentation_json(docs String) String {
-	return if docs.is_empty() {
-		"null"
-	} else {
-		"{\"kind\":\"markdown\",\"value\":" + json_quote(docs) + "}"
-	}
-}
+// The documentation, or `null` written out when there is none.
+fn documentation_of(docs String) JsonValue => raw(
+	if docs.is_empty() { "null" } else { encode(Markup("markdown", docs.clone())) }
+)
 
 fn result_json(label String, labels List[String], docs String, active Int) String {
-	parameters := labels.map(l => "{\"label\":" + json_quote(l) + "}")
-	return (
-		"{\"signatures\":[{\"label\":"
-		+ json_quote(label)
-		+ ",\"parameters\":["
-		+ parameters.join(",")
-		+ "],\"documentation\":"
-		+ documentation_json(docs)
-		+ "}],\"activeSignature\":0,\"activeParameter\":"
-		+ f"{active}"
-		+ "}"
+	return encode(
+		SignatureHelp(
+			[
+				SignatureInformation(
+					label.clone(),
+					labels.map(l => ParameterInformation(l.clone())),
+					documentation_of(docs),
+				)
+			],
+			0,
+			active,
+		)
 	)
 }
 
