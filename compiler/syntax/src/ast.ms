@@ -91,6 +91,9 @@ export type Ast {
 	tparam_bound_counts List[UInt32] = []
 	tparam_bounds List[UInt32] = []
 	tparam_defaults List[UInt32] = []
+	opaque_decls List[UInt32] = []
+	receiver_decls List[UInt32] = []
+	receiver_param_counts List[UInt32] = []
 }
 
 // Declared type parameters of one declaration: the name ids, then per name the
@@ -131,6 +134,25 @@ fn var Ast.add_type_params(decl UInt32, params TypeParamList) Void {
 	self.tparam_bound_counts.extend(params.counts)
 	self.tparam_bounds.extend(params.bounds)
 	self.tparam_defaults.extend(params.defaults)
+}
+
+// Whether `decl` was written `opaque type` or `opaque enum`.
+fn Ast.is_opaque(decl UInt32) Bool {
+	for d in self.opaque_decls {
+		if d == decl { return true }
+	}
+	return false
+}
+
+// How many of a method's type parameters are the receiver's own
+// (`fn Map[K, V].get[D]` has 2); 0 for a plain function.
+fn Ast.receiver_type_param_count(decl UInt32) Int {
+	for i in 0..self.receiver_decls.length() {
+		if self.receiver_decls[i] == decl {
+			return self.receiver_param_counts[i].to_int()
+		}
+	}
+	return 0
 }
 
 // Type parameters of `decl` with their bound and default type nodes.

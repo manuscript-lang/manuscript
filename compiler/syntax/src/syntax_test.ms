@@ -324,3 +324,25 @@ test "type parameters keep their bounds and defaults" {
 	expect_equal(reader.length(), 1)?
 	expect_equal(reader[0].bounds.length(), 0)?
 }
+
+test "records opaque declarations and receiver type parameter counts" {
+	src := """
+		export opaque type Handle {
+		}
+
+		export type Plain {
+			x Int
+		}
+
+		fn Map[K Hashable, V].get[D Data](key K) V? => null
+
+		fn free[T](x T) T => x
+	"""
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+	expect_true(ast.is_opaque(ast.decls[0]))?
+	expect_true(not ast.is_opaque(ast.decls[1]))?
+	expect_equal(ast.receiver_type_param_count(ast.decls[2]), 2)?
+	expect_equal(ast.receiver_type_param_count(ast.decls[3]), 0)?
+	expect_equal(ast.type_param_info(ast.decls[2]).length(), 3)?
+}
