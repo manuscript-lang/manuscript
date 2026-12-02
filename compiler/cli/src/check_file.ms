@@ -261,7 +261,7 @@ export fn check_file_report_std(
 		all_diags = hir.diags.clone()
 
 		if all_diags.is_empty() {
-			own := check_ownership(hir)
+			own := check_ownership(hir, tables)
 			all_diags.append_all(own.diags.clone())
 		}
 	}
