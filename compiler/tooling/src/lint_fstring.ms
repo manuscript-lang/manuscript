@@ -19,6 +19,16 @@ fn quantifiers(raw String, start UInt32, var findings List[LintFinding]) Void {
 
 	while i < bytes.length() {
 		if bytes[i] == 92 {
+			// `\u{2026}` is a code point escape, not an interpolation.
+			if i + 2 < bytes.length() and bytes[i + 1] == 117 and bytes[i + 2] == 123 {
+				i += 3
+				while i < bytes.length() and bytes[i] != 125 {
+					i += 1
+				}
+				i += 1
+				continue
+			}
+
 			i += 2
 			continue
 		}
