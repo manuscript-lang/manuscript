@@ -299,13 +299,65 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 	return ok(code)
 }
 
-fn run_check(options CheckOptions) Int! {
-	if not options.watch { return check_once(options) }
+// The options a step does not take, as the C `ms check` refuses them: the extra options
+// need `--only`, and `--only fmt` hands them to `ms fmt`, which has none of them.
+fn flag_problem(options CheckOptions) String? {
+	var given = List[String]()
+	if options.watch {
+		given.append("--watch")
+	}
+	if options.fix {
+		given.append("--fix")
+	}
+	if options.std {
+		given.append("--std")
+	}
+	if options.each {
+		given.append("--each")
+	}
+	if options.with_text {
+		given.append("--with-text")
+	}
+	if options.test {
+		given.append("--test")
+	}
+	if given.is_empty() { return null }
 
-	if options.json {
-		say("ms check: --watch does not take --json")
+	if options.only.is_empty() {
+		first := given.filter(name => name != "--test")
+		if first.is_empty() { return null }
+
+		return f"unknown option {first[0]} for ms check; run 'ms help check'"
+	}
+
+	if options.only == "fmt" {
+		return f"unknown option {given[0]} for ms fmt; run 'ms help fmt' for its options"
+	}
+	if given.contains("--test") {
+		return f"unknown option --test for ms check --only {options.only}; run 'ms help check' for its options (put -- before a file name that starts with '-')"
+	}
+	if options.only == "lint" and options.std {
+		return "--std needs --only types; use ms check <file> --only types --std"
+	}
+	if options.only == "lint" and options.with_text {
+		return "--with-text needs --only types; use ms check <file> --only types --json --with-text"
+	}
+	if options.with_text and not options.json {
+		return "ms check: --with-text requires --json"
+	}
+
+	return null
+}
+
+fn run_check(options CheckOptions) Int! {
+	problem := flag_problem(options)
+
+	if problem != null {
+		say(problem)
 		return ok(2)
 	}
+
+	if not options.watch { return check_once(options) }
 
 	target := if options.targets.is_empty() { "ms.toml" } else { options.targets[0].clone() }
 	again := options.clone()
@@ -320,11 +372,6 @@ fn check_once(options CheckOptions) Int! {
 	if options.only.is_empty() {
 		if targets.length() > 1 {
 			say("ms check takes one target; pass a .ms file, directory, or ms.toml")
-			return ok(2)
-		}
-
-		if options.with_text {
-			say("ms check: --with-text needs --only types")
 			return ok(2)
 		}
 
