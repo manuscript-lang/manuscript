@@ -11,6 +11,8 @@ import (
 	find_param_index,
 	infer_if_ty,
 	is_extern_flag,
+	is_recv_hold_flag,
+	is_recv_move_flag,
 	is_recv_var_flag,
 	read_fn_param_default,
 	read_fn_param_type_node,
@@ -94,6 +96,7 @@ import (
 	HK_RES_UNWRAP_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
+	HK_STR_CLONE,
 	HK_STR_CONCAT,
 	HK_STR_FIND_CHAR,
 	HK_STR_LIT,
@@ -1089,24 +1092,55 @@ fn try_bound_method(
 		}
 	}
 
-	b_ptypes := bound_builtin_params(tty, fname)
-	if b_ptypes == null { return HIR_NONE }
+	// A method value that changes a list works on the variable itself, so its
+	// environment is the variable's address.
+	mutating := (
+		is_list_ty(tty)
+		and (fname == "pop" or fname == "clear" or fname == "append")
+	)
+	known := bound_builtin_params(tty, fname)
+	if not mutating and known == null { return HIR_NONE }
 
-	env_sid := cx.hir.structs.length().to_uint32() or 0
-	cx.hir.structs.append(HirStruct(env_sid, f"__bm_env_{env_sid}", ["__self"], [tty]))
-	cx.struct_decl_nodes.append(AST_NONE)
-	cx.struct_mod_ids.append(0)
-	cx.struct_method_decls.append([])
+	b_ptypes := if not mutating {
+		known or List[UInt32]()
+	} else if fname == "append" {
+		[cx.list_elem(tty)]
+	} else {
+		List[UInt32]()
+	}
+	var env_ty UInt32 = tty
+	var env_init UInt32 = HIR_NONE
 
-	env_ty := TY_STRUCT_BASE + env_sid
-	var env_val = target
-	if is_list_ty(tty) {
-		env_val = cx.hir.add_node(HK_LIST_CLONE, tty, target, 0, span.clone())
+	if mutating {
+		env_init = check_lvalue_ptr(cx, ast, target_ast, span.clone())
+
+		if env_init == HIR_NONE {
+			cx.report(
+				span.clone(),
+				"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
+			)
+			return HIR_NONE
+		}
+	} else {
+		env_sid := cx.hir.structs.length().to_uint32() or 0
+		cx.hir.structs.append(
+			HirStruct(env_sid, f"__bm_env_{env_sid}", ["__self"], [tty])
+		)
+		cx.struct_decl_nodes.append(AST_NONE)
+		cx.struct_mod_ids.append(0)
+		cx.struct_method_decls.append([])
+		env_ty = TY_STRUCT_BASE + env_sid
+
+		var env_val = target
+		if is_list_ty(tty) {
+			env_val = cx.hir.add_node(HK_LIST_CLONE, tty, target, 0, span.clone())
+		}
+
+		eex := cx.hir.push_extra(1)
+		_ea := cx.hir.push_extra(env_val)
+		env_init = cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, eex, span.clone())
 	}
 
-	eex := cx.hir.push_extra(1)
-	_ea := cx.hir.push_extra(env_val)
-	env_init := cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, eex, span.clone())
 	saved_locals := cx.locals
 	saved_lnames := cx.local_names
 	saved_ltypes := cx.local_types
@@ -1148,10 +1182,26 @@ fn try_bound_method(
 	}
 
 	env_get := cx.hir.add_node(HK_LOCAL_GET, env_ty, 0, 0, span.clone())
-	self_v := cx.hir.add_node(HK_FIELD_GET, tty, env_get, 0, span.clone())
+	self_v := if mutating {
+		env_get
+	} else {
+		cx.hir.add_node(HK_FIELD_GET, tty, env_get, 0, span.clone())
+	}
 	var res_h UInt32 = 0
 
-	if tty == TY_STRING and fname != "to_string" {
+	if mutating {
+		env_addr := cx.hir.add_node(HK_LOCAL_ADDR, tty, 0, 0, span.clone())
+		res_h = emit_list_method(
+			cx,
+			self_v,
+			env_addr,
+			HIR_NONE,
+			tty,
+			fname,
+			b_args,
+			span.clone(),
+		)
+	} else if tty == TY_STRING and fname != "to_string" {
 		res_h = emit_str_method(cx, self_v, fname, b_args, span.clone())
 	} else if is_int_type(tty) {
 		res_h = emit_int_method(cx, self_v, tty, fname, b_args, span.clone())
@@ -1444,6 +1494,16 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 			var mptypes = [rty]
 			var mpvars = [is_recv_var_flag(mflags)]
 			var mpdefs = [HIR_NONE]
+			var mpmodes = List[UInt32]()
+			mpmodes.append(
+				if is_recv_move_flag(mflags) {
+					1
+				} else if is_recv_hold_flag(mflags) {
+					2
+				} else {
+					0
+				}
+			)
 
 			for pi in 0..mpcount {
 				pn := mast.strings.get(mast.extra[mex + 3 + pi * 2]).clone()
@@ -1457,6 +1517,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 				mpnames.append(pn)
 				mptypes.append(pt)
 				mpvars.append(read_fn_param_var(mast, mex, mpcount, pi))
+				mpmodes.append(mast.fn_param_mode(mdecl, pi))
 				mpdefs.append(HIR_NONE)
 			}
 
@@ -1491,6 +1552,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 					body: HIR_NONE,
 					span: mast.span(mdecl).clone(),
 					param_is_var: mpvars,
+					param_modes: mpmodes,
 					param_defaults: mpdefs,
 				)
 			)
@@ -2588,7 +2650,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		fidx := cx.find_field(tty, fname)
 
 		if fidx < 0 {
-			bm := try_bound_method(cx, ast, lhs_ast, target, tty, fname, span.clone())
+			recv_sp := ast.span(lhs_ast).clone()
+			whole := Span(recv_sp.file, recv_sp.start, span.end)
+			bm := try_bound_method(cx, ast, lhs_ast, target, tty, fname, whole)
 			if bm != HIR_NONE { return bm }
 
 			report_unknown_member(cx, span.clone(), tty, fname)
@@ -4038,6 +4102,19 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 		return cx.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
 	}
 
+	// Text interpolated alone is a new value, not the place it came from.
+	if parts.length() == 1 {
+		pt := cx.hir.tag(parts[0])
+		if (
+			pt == HK_LOCAL_GET
+			or pt == HK_FIELD_GET
+			or pt == HK_LIST_GET
+			or pt == HK_NULLABLE_UNWRAP
+		) {
+			return cx.hir.add_node(HK_STR_CLONE, TY_STRING, parts[0], 0, span)
+		}
+	}
+
 	var acc = parts[0]
 	for k in 1..parts.length() {
 		acc = cx.hir.add_node(HK_STR_CONCAT, TY_STRING, acc, parts[k], span.clone())
@@ -4708,11 +4785,14 @@ fn resolve_call_args(
 				if out[k] != HIR_NONE and cx.hir.tag(out[k]) == HK_LOCAL_GET {
 					cx.locals[param_names[pk].clone()] = cx.hir.lhs(out[k])
 				} else {
+					// A temporary for the argument: it borrows what the caller passed
+					// and is not a scope local that closes.
 					pl := cx.declare_local(
-						param_names[pk].clone(),
+						f"__{param_names[pk]}",
 						param_types[pk],
 						false,
 					)
+					cx.locals[param_names[pk].clone()] = pl
 					bound_slots.append(k)
 					bound_lids.append(pl)
 				}

@@ -10,6 +10,7 @@ import (
 	fn_ref_closure,
 	resolve_type_node from "./check_expr.ms",
 	is_extern_flag,
+	is_recv_hold_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
 	read_fn_param_default,
@@ -176,7 +177,20 @@ fn register_project_structs(
 				mangled := f"m{mi}__{ename}"
 				eid := cx.hir.enums.length().to_uint32() or 0
 				mod_enums[mi][ename] = eid
-				cx.hir.enums.append(HirEnum(eid, mangled, [], [], [], []))
+				cx.hir.enums.append(
+					HirEnum(
+						eid,
+						mangled,
+						[],
+						[],
+						[],
+						[],
+						is_data: has_data_directive(
+							graph.modules[mi].source,
+							ast.span(decl).start,
+						),
+					)
+				)
 			}
 		}
 	}
@@ -542,7 +556,15 @@ fn register_project_funcs(
 				ptypes.append(cx.resolve_type(recv_name))
 				cx.type_subst["Self"] = ptypes[0]
 				pvars.append(recv_var)
-				pmodes.append(0)
+				pmodes.append(
+					if is_recv_move_flag(flags) {
+						1
+					} else if is_recv_hold_flag(flags) {
+						2
+					} else {
+						0
+					}
+				)
 				pdefs.append(HIR_NONE)
 			}
 
