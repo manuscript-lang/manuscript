@@ -449,6 +449,23 @@ test "checks list collection methods, string helpers, f-string lists, and move r
 	expect_equal(hir.diags.length(), 0)?
 }
 
+test "sorts a list held in a field, and a local, with a comparator" {
+	src := """
+		type Box {
+			items List[Int]
+		}
+		fn order(a, b Int) Int => b - a
+		fn main() Void {
+			var b = Box(items: [3, 1, 2])
+			b.items.sort(order)
+			var l = [5, 4, 9]
+			l.sort((x, y) => x - y)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
 test "registers extern types, forward list consts, and emits resolution phase for unknown types" {
 	src := """
 		extern type Decimal
