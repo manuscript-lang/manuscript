@@ -67,6 +67,7 @@ import (
 	HK_NOT,
 	HK_NULLABLE_OR,
 	HK_NULLABLE_UNWRAP,
+	HK_NULLABLE_WRAP,
 	HK_OR,
 	HK_PRINT,
 	HK_RETURN,
@@ -144,7 +145,7 @@ type OwnChecker {
 	// this function is a closure body.
 	captured List[Bool] = []
 	closure_at UInt32 = HIR_NONE
-	unreachable Bool = false
+	reported_result, unreachable Bool = false
 	clock Int = 0
 	// The statement being checked: a change is reported at its start.
 	stmt UInt32 = HIR_NONE
@@ -317,6 +318,20 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	}
 
 	tag := self.hir.tag(rhs)
+
+	if tag == HK_STR_SPLIT and places and not self.cloned[rhs.to_int()] {
+		// The pieces of a split are parts of the text.
+		source := self.path_root(self.hir.lhs(rhs))
+		if source < 0 { return false }
+
+		self.use_local(rhs, source.to_uint32() or 0, false)
+		self.root[lid.to_int()] = self.root[source]
+		self.bound_at[lid.to_int()] = stmt
+		self.broken[lid.to_int()] = HIR_NONE
+		self.state[lid.to_int()] = OWN_LIVE
+		return true
+	}
+
 	if (
 		tag != HK_LOCAL_GET
 		and not (places and (tag == HK_FIELD_GET or tag == HK_LIST_GET))
@@ -544,6 +559,75 @@ fn var OwnChecker.check_closure(id UInt32, escapes Bool) Void {
 
 		self.use_local(id, lo, true)
 	}
+}
+
+// A result handed out as an owned value that is really a part of an argument: the
+// signature has to say so.
+fn var OwnChecker.result_part(value UInt32) Void {
+	if self.reported_result or is_copy_type(self.hir.ty(value)) { return }
+
+	var base = value
+	if self.hir.tag(
+		base
+	) == HK_NULLABLE_WRAP { base = self.hir.lhs(base) }
+	if self.cloned[base.to_int()] { return }
+
+	top := self.hir.tag(base)
+	var parts = 0
+
+	while (
+		self.hir.tag(base) == HK_FIELD_GET
+		or self.hir.tag(base) == HK_LIST_GET
+		or self.hir.tag(base) == HK_MAP_GET
+		or self.hir.tag(base) == HK_STR_TRIM
+		or self.hir.tag(base) == HK_NULLABLE_UNWRAP
+	) {
+		base = self.hir.lhs(base)
+		parts += 1
+	}
+
+	if self.hir.tag(
+		base
+	) != HK_LOCAL_GET { return }
+
+	local := self.hir.lhs(base).to_int()
+	if local >= self.root.length() { return }
+
+	root := self.root[local]
+	if root >= self.func.param_names.length() or root >= self.func.param_modes.length() { return }
+
+	mode := self.func.param_modes[root]
+
+	if mode == 2 {
+		self.reported_result = true
+		self.diags.append(
+			Diagnostic(
+				phase: "ownership",
+				span: self.func.span.clone(),
+				message: "the result is a part of a `hold` argument but its type is an owned value; write `&` before the result type to return the part, or return a `.clone()`",
+			)
+		)
+		return
+	}
+
+	// Plain field and element paths are reported where they are handed on.
+	if mode != 0 or parts == 0 or top == HK_FIELD_GET or top == HK_LIST_GET { return }
+	if (
+		(
+			root < self.func.param_is_var.length()
+			and self.func.param_is_var[root]
+		)
+		or is_fn_ty(self.func.param_types[root])
+	) { return }
+
+	self.reported_result = true
+	self.diags.append(
+		Diagnostic(
+			phase: "ownership",
+			span: self.func.span.clone(),
+			message: f"the result is a part of `{self.func.param_names[root]}`, so the signature must say `hold` for it; write `hold` before it, or return a `.clone()`",
+		)
+	)
 }
 
 // Whether a record type has a field written `&`.
@@ -1003,8 +1087,11 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		// A `&` result looks at what it returns, but `x or d` takes its operand; any
 		// other result is a new owner.
 		value := self.hir.lhs(id)
+
 		if self.closure_at != HIR_NONE {
 			self.closure_result(value, self.closure_at, HIR_NONE)
+		} else if not self.func.ret_borrow {
+			self.result_part(value)
 		}
 
 		views := self.func.ret_borrow and self.hir.tag(value) != HK_NULLABLE_OR
