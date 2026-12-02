@@ -90,3 +90,18 @@ test "signature help replays every result but the known gaps" {
 		}
 	}
 }
+
+test "inlay hints and type definitions replay every result" {
+	result := replay(cases_root() + "/hints", "$VERSION")
+	expect_true(result.failed == "")?
+
+	for i in 0..result.expected.length() {
+		line := result.expected[i]
+		if not line.contains(
+			"\"result\":["
+		) { continue }
+
+		if result.actual[i] != line { print(f"EXP {line}\nGOT {result.actual[i]}") }
+		expect_true(result.actual[i] == line)?
+	}
+}
