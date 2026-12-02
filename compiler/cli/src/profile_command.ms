@@ -24,7 +24,8 @@ import (
 	period_nanos,
 	render_top,
 	top_functions from "./profile_folded.ms",
-	BuildArtifact, JsonDiag, JsonPos, render from "./report_json.ms",
+	BuildArtifact, JsonDiag from "./report_json.ms",
+	JsonPos, render from "@tooling/json_document.ms",
 )
 
 PROGRAM_NAME := "program"

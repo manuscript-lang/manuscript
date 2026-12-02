@@ -9,6 +9,7 @@ import (
 	check_expr_expected,
 	fn_ref_closure,
 	resolve_type_node from "./check_expr.ms",
+	specialise_unused_generics from "./check_generic.ms",
 	is_extern_flag,
 	is_recv_hold_flag,
 	is_recv_move_flag,
@@ -1069,6 +1070,7 @@ export fn check_project_hir(graph ProjectGraph) HirModule => check_project_hir_o
 	graph,
 	false,
 	false,
+	-1,
 )
 
 // As `check_project_hir`, but checks every bundled standard-library body, not only
@@ -1077,13 +1079,28 @@ export fn check_project_hir_std(graph ProjectGraph) HirModule => check_project_h
 	graph,
 	false,
 	true,
+	-1,
 )
+
+// As the two above (`all_std` for the standard library), and the generics of module
+// `focus` that nothing instantiates are checked too, for tooling that reads types in
+// them. Diagnostics from those bodies are dropped.
+export fn check_project_hir_focus(
+	graph ProjectGraph,
+	all_std Bool,
+	focus Int,
+) HirModule => check_project_hir_opts(graph, false, all_std, focus)
 
 export fn check_project_hir_tests(
 	graph ProjectGraph
-) HirModule => check_project_hir_opts(graph, true, false)
+) HirModule => check_project_hir_opts(graph, true, false, -1)
 
-fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirModule {
+fn check_project_hir_opts(
+	graph ProjectGraph,
+	include_tests,
+	all_std Bool,
+	focus Int,
+) HirModule {
 	var cx = Checker(
 		hir_module_new(),
 		Map[String, UInt32](),
@@ -1264,94 +1281,117 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 
 	var head = 0
 	var loaded = -1
+	var specialised = focus < 0
+	var kept = 0
 
-	while head < cx.pending_funcs.length() {
-		i := cx.pending_funcs[head].to_int()
-		head += 1
-		while checked.length() < cx.hir.funcs.length() {
-			checked.append(false)
-		}
-		if checked[i] { continue }
+	while true {
+		while head < cx.pending_funcs.length() {
+			i := cx.pending_funcs[head].to_int()
+			head += 1
+			while checked.length() < cx.hir.funcs.length() {
+				checked.append(false)
+			}
+			if checked[i] { continue }
 
-		checked[i] = true
+			checked[i] = true
 
-		// A lambda's body was checked where it is written.
-		if cx.body_nodes[i] == AST_NONE and not cx.hir.funcs[i].is_extern { continue }
+			// A lambda's body was checked where it is written.
+			if cx.body_nodes[i] == AST_NONE and not cx.hir.funcs[i].is_extern { continue }
 
-		mi := cx.body_mod_ids[i]
-		mod := graph.modules[mi]
-		if (
-			cx.fn_decl_nodes[i] != AST_NONE
-			and cx.fn_substs[i].is_empty()
-			and not mod.ast.type_params(cx.fn_decl_nodes[i]).is_empty()
-		) {
-			continue
-		}
+			mi := cx.body_mod_ids[i]
+			mod := graph.modules[mi]
+			if (
+				cx.fn_decl_nodes[i] != AST_NONE
+				and cx.fn_substs[i].is_empty()
+				and not mod.ast.type_params(
+					cx.fn_decl_nodes[i]
+				).is_empty()
+			) {
+				continue
+			}
 
-		if mi != loaded {
-			load_module_scope(
-				cx,
-				graph,
-				mi,
-				mod_fns,
-				mod_structs,
-				mod_enums,
-				mod_consts,
-				mod_const_types,
-				mod_const_exprs,
-			)
-			loaded = mi
-		}
+			if mi != loaded {
+				load_module_scope(
+					cx,
+					graph,
+					mi,
+					mod_fns,
+					mod_structs,
+					mod_enums,
+					mod_consts,
+					mod_const_types,
+					mod_const_exprs,
+				)
+				loaded = mi
+			}
 
-		cx.type_subst = cx.fn_substs[i].clone()
-		cx.locals.clear()
-		cx.narrowed.clear()
-		cx.local_names.clear()
-		cx.local_types.clear()
-		cx.local_mut.clear()
-		cx.scope_locals.clear()
-		cx.moved_locals.clear()
-		cx.current_ret = cx.hir.funcs[i].ret_type
-		cx.current_fn = cx.hir.funcs[i].name.clone()
-		cx.current_purity = if cx.hir.funcs[i].is_extern {
-			PURITY_EFFECTFUL
-		} else {
-			PURITY_TOTAL
-		}
-		cx.loop_depth = 0
+			cx.type_subst = cx.fn_substs[i].clone()
+			cx.locals.clear()
+			cx.narrowed.clear()
+			cx.local_names.clear()
+			cx.local_types.clear()
+			cx.local_mut.clear()
+			cx.scope_locals.clear()
+			cx.moved_locals.clear()
+			cx.current_ret = cx.hir.funcs[i].ret_type
+			cx.current_fn = cx.hir.funcs[i].name.clone()
+			cx.current_purity = if cx.hir.funcs[i].is_extern {
+				PURITY_EFFECTFUL
+			} else {
+				PURITY_TOTAL
+			}
+			cx.loop_depth = 0
 
-		decl_node := cx.fn_decl_nodes[i]
-		recv_is_move := (
-			decl_node != AST_NONE
-			and is_recv_move_flag(
-				mod.ast.extra[mod.ast.rhs(decl_node).to_int() + 1]
-			)
-		)
-
-		for p in 0..cx.hir.funcs[i].param_names.length() {
-			pmut := (
-				(p == 0 and recv_is_move)
-				or (
-					p < cx.hir.funcs[i].param_is_var.length()
-					and cx.hir.funcs[i].param_is_var[p]
+			decl_node := cx.fn_decl_nodes[i]
+			recv_is_move := (
+				decl_node != AST_NONE
+				and is_recv_move_flag(
+					mod.ast.extra[
+						mod.ast.rhs(decl_node).to_int() + 1
+					]
 				)
 			)
-			_id := cx.declare_local(
-				cx.hir.funcs[i].param_names[p].clone(),
-				cx.hir.funcs[i].param_types[p],
-				pmut,
-			)
+
+			for p in 0..cx.hir.funcs[i].param_names.length() {
+				pmut := (
+					(p == 0 and recv_is_move)
+					or (
+						p < cx.hir.funcs[
+							i
+						].param_is_var.length()
+						and cx.hir.funcs[i].param_is_var[p]
+					)
+				)
+				_id := cx.declare_local(
+					cx.hir.funcs[i].param_names[p].clone(),
+					cx.hir.funcs[i].param_types[p],
+					pmut,
+				)
+			}
+
+			if not cx.hir.funcs[i].is_extern {
+				cx.hir.funcs[i].body = check_block(cx, mod.ast, cx.body_nodes[i])
+			}
+			cx.type_subst = Map[String, UInt32]()
+			cx.hir.funcs[i].purity = cx.current_purity
+			cx.hir.funcs[i].local_names = cx.local_names.clone()
+			cx.hir.funcs[i].local_types = cx.local_types.clone()
+			cx.hir.funcs[i].local_mut = cx.local_mut.clone()
 		}
 
-		if not cx.hir.funcs[i].is_extern {
-			cx.hir.funcs[i].body = check_block(cx, mod.ast, cx.body_nodes[i])
-		}
-		cx.type_subst = Map[String, UInt32]()
-		cx.hir.funcs[i].purity = cx.current_purity
-		cx.hir.funcs[i].local_names = cx.local_names.clone()
-		cx.hir.funcs[i].local_types = cx.local_types.clone()
-		cx.hir.funcs[i].local_mut = cx.local_mut.clone()
+		if specialised { break }
+
+		// What the program reaches is checked; now the generics nothing instantiates,
+		// without reporting on them.
+		specialised = true
+		kept = cx.hir.diags.length()
+		loaded = -1
+
+		generics := specialise_unused_generics(cx, focus)
+		cx.pending_funcs.extend(generics)
 	}
+
+	if focus >= 0 { cx.hir.diags.truncate(kept) }
 
 	if include_tests {
 		cx.hir.test_names = test_names

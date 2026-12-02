@@ -1316,7 +1316,11 @@ fn emit_indirect_call(
 	return cx.hir.add_node(HK_INDIRECT_CALL, ret_ty, callee_h, hir_ex, span)
 }
 
-fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt32 {
+export fn instantiate_struct(
+	var cx Checker,
+	base_sid UInt32,
+	targs List[UInt32],
+) UInt32 {
 	bi := base_sid.to_int()
 	if bi >= cx.struct_decl_nodes.length() { return TY_STRUCT_BASE + base_sid }
 
@@ -1567,7 +1571,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 	return TY_STRUCT_BASE + mono_sid
 }
 
-fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 {
+export fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 {
 	fi := base_fid.to_int()
 	if fi >= cx.fn_decl_nodes.length() { return base_fid }
 
@@ -1794,6 +1798,85 @@ fn infer_generic_fn_call(
 	}
 
 	return instantiate_func(cx, base_fid, targs)
+}
+
+// The instance of the generic record `base_sid` that `Name(args)` builds when the
+// expected type names none: each type parameter is read from the argument for a field
+// declared with it. A record without type parameters answers itself.
+fn infer_generic_struct(
+	var cx Checker,
+	base_sid UInt32,
+	call_ast Ast,
+	call_ex Int,
+) UInt32 {
+	bi := base_sid.to_int()
+	if bi >= cx.struct_decl_nodes.length() { return base_sid }
+
+	decl := cx.struct_decl_nodes[bi]
+	mi := cx.struct_mod_ids[bi]
+	if decl == AST_NONE or mi >= cx.mod_asts.length() { return base_sid }
+
+	decl_ast := cx.mod_asts[mi].clone()
+	tparams := decl_ast.type_params(decl)
+	if tparams.is_empty() or decl_ast.tag(
+		decl
+	) != NK_TYPE_DECL { return base_sid }
+
+	var tparam_set = Map[String, Bool]()
+	for tp in tparams {
+		tparam_set[tp.clone()] = true
+	}
+
+	sex := decl_ast.rhs(decl).to_int()
+	fc := decl_ast.extra[sex + 1].to_int()
+	argc := call_ast.extra[call_ex].to_int()
+	var inferred = Map[String, UInt32]()
+	var pos_idx = 0
+
+	for ai in 0..argc {
+		raw_a := call_ast.extra[call_ex + 1 + ai]
+		var slot = pos_idx
+		var val_a = raw_a
+
+		if call_ast.tag(raw_a) == NK_NAMED_ARG {
+			lbl := call_ast.strings.get(call_ast.lhs(raw_a)).clone()
+			val_a = call_ast.rhs(raw_a)
+			slot = -1
+
+			for fi in 0..fc {
+				if decl_ast.strings.get(decl_ast.extra[sex + 2 + fi * 3]) == lbl {
+					slot = fi
+					break
+				}
+			}
+		} else {
+			pos_idx += 1
+		}
+
+		if slot < 0 or slot >= fc { continue }
+
+		ft_node := decl_ast.extra[sex + 2 + slot * 3 + 1]
+		if ft_node == AST_NONE { continue }
+
+		saved_diags := cx.hir.diags.length()
+		arg_h := check_expr(cx, call_ast, val_a)
+		aty := cx.hir.ty(arg_h)
+		while cx.hir.diags.length() > saved_diags {
+			void cx.hir.diags.pop()
+		}
+		infer_type_bindings(cx, decl_ast, ft_node, aty, tparam_set, inferred)
+	}
+
+	var targs = List[UInt32]()
+
+	for tp in tparams {
+		bound := inferred.get(tp)
+		if bound == null { return base_sid }
+
+		targs.append(bound)
+	}
+
+	return struct_idx(instantiate_struct(cx, base_sid, targs)).to_uint32() or base_sid
 }
 
 export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
@@ -4093,8 +4176,14 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 
 			sub_src := raw.slice(i + 1, j - 1)
 			var sub_ast = parse_expr_source(sub_src)
+
+			// Each node of the interpolation sits where it is written: past the `f"`
+			// and the text before it.
+			base := span.start + ((i + 3).to_uint32() or 0)
+
 			for si in 0..sub_ast.spans.length() {
-				sub_ast.spans[si] = span.clone()
+				at := sub_ast.spans[si]
+				sub_ast.spans[si] = Span(span.file, base + at.start, base + at.end)
 			}
 
 			if not sub_ast.decls.is_empty() {
@@ -5044,6 +5133,10 @@ fn check_call(
 			) {
 				target_sid = exp_idx.to_uint32() or 0
 			}
+		}
+
+		if target_sid == s_id {
+			target_sid = infer_generic_struct(cx, s_id, ast, ex)
 		}
 
 		st := cx.hir.structs[target_sid.to_int()].clone()

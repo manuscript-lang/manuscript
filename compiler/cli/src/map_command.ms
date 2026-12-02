@@ -25,25 +25,57 @@ VIEWS := [
 
 type MapOptions {
 	target String
-	view String = "calls"
-	entity String = ""
+	view, entity String = ""
 	depth Int = 0
-	format String = "text"
-	output String = ""
-	json Bool = false
+	format, output String = ""
+	json, all Bool = false
+	explain, effect String = ""
 }
 
 fn say(text String) Void {
 	void stderr().write(f"{text}\n").get()
 }
 
-fn run_map(options MapOptions) Int! {
-	if not VIEWS.contains(options.view) {
-		say(
-			f"unknown --view \"{options.view}\" for ms map; use overview, calls, effects, errors, modules, flow, scope, tasks, types, ownership"
-		)
+// What is wrong with the combination of options, as the C `ms map` words it, or null.
+fn option_problem(options MapOptions) String? {
+	if not options.view.is_empty() and not VIEWS.contains(options.view) {
+		return f"unknown --view \"{options.view}\" for ms map; use overview, calls, effects, errors, modules, flow, scope, tasks, types, ownership"
+	}
+	if (
+		not options.format.is_empty()
+		and not ["text", "mermaid", "html"].contains(options.format)
+	) {
+		return f"unknown --format \"{options.format}\" for ms map; use text, mermaid, or html"
+	}
+
+	review_only := (
+		options.all
+		or not options.explain.is_empty()
+		or not options.effect.is_empty()
+	)
+	if review_only and options.view != "review" {
+		return "--all, --explain, and --effect are valid only for ms map --view review, not ms map; run 'ms help map' for its options"
+	}
+	if options.json and not options.format.is_empty() {
+		return "--json and --format cannot be combined; --json emits the diagram tree"
+	}
+	if options.depth != 0 and options.view.is_empty() and options.entity.is_empty() {
+		return "--depth needs --view or --entity; run 'ms help map' for examples"
+	}
+
+	return null
+}
+
+fn run_map(given MapOptions) Int! {
+	problem := option_problem(given)
+
+	if problem != null {
+		say(problem)
 		return ok(2)
 	}
+
+	var options = given.clone()
+	if options.view.is_empty() { options.view = "calls" }
 
 	report := check_file_report(options.target, options.json, false)
 
@@ -54,7 +86,7 @@ fn run_map(options MapOptions) Int! {
 	}
 
 	manifest := options.target.ends_with("ms.toml")
-	loaded := load_checked(options.target)
+	loaded := load_checked(options.target, false)
 
 	if loaded.is_error() {
 		say(f"ms map: {loaded.err().message}")
@@ -78,7 +110,7 @@ fn run_map(options MapOptions) Int! {
 
 	if not rendered.ok {
 		say(f"ms map: {rendered.text}")
-		return ok(1)
+		return ok(if rendered.text.starts_with("no entity named") { 2 } else { 1 })
 	}
 
 	if options.output.is_empty() {
@@ -89,9 +121,7 @@ fn run_map(options MapOptions) Int! {
 	written := write_file(options.output.clone(), rendered.text.clone(), true).wait()
 
 	if written.is_error() {
-		say(
-			f"ms map: cannot write {options.output}; check that the directory exists and is writable"
-		)
+		say(f"cannot write {options.output}")
 		return ok(1)
 	}
 
@@ -105,7 +135,7 @@ export fn map_command() Command {
 		flags: [
 			Flag(
 				"view",
-				default: "calls",
+				default: "",
 				help: "overview, calls, effects, errors, modules, types or world",
 			),
 			Flag(
@@ -121,9 +151,8 @@ export fn map_command() Command {
 			),
 			Flag(
 				"format",
-				default: "text",
-				help: "text (default) or mermaid",
-				choices: ["text", "mermaid"],
+				default: "",
+				help: "text (default), mermaid or html",
 			),
 			Flag(
 				"output",
@@ -135,6 +164,21 @@ export fn map_command() Command {
 				"json",
 				FlagKind.Bool,
 				help: "Emit a versioned diagram tree",
+			),
+			Flag(
+				"all",
+				FlagKind.Bool,
+				help: "With --view review, list every entity",
+			),
+			Flag(
+				"explain",
+				default: "",
+				help: "With --view review, explain one entity",
+			),
+			Flag(
+				"effect",
+				default: "",
+				help: "With --view review, show what reaches one effect",
 			),
 		],
 		args: [Arg("target", help: "The .ms file or ms.toml")],

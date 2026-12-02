@@ -165,6 +165,21 @@ export fn emit_equal(
 	if depth >= 8 {
 		return cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span)
 	}
+
+	// A type that declares its own `equals` compares through it.
+	if is_struct_ty(ty) or is_enum_ty(ty) {
+		own := cx.lookup_method_fn(ty, "equals")
+
+		if own != null {
+			cx.pending_funcs.append(own)
+
+			cex := cx.hir.push_extra(2)
+			_l := cx.hir.push_extra(lhs)
+			_r := cx.hir.push_extra(rhs)
+			return cx.hir.add_node(HK_CALL, TY_BOOL, own, cex, span)
+		}
+	}
+
 	if ty == TY_STRING {
 		return cx.hir.add_node(HK_STR_EQ, TY_BOOL, lhs, rhs, span)
 	}
@@ -577,7 +592,8 @@ export fn emit_to_string(
 		mkey := f"{st.name}__to_string"
 		mfid := cx.fn_index.get(mkey)
 
-		if mfid != null {
+		// Only a `to_string()` that answers a String is the text form.
+		if mfid != null and cx.hir.funcs[mfid.to_int()].ret_type == TY_STRING {
 			cx.pending_funcs.append(mfid)
 
 			cex := cx.hir.push_extra(1)

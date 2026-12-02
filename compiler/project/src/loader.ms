@@ -271,6 +271,28 @@ fn topo_visit(
 	order.append(u.to_uint32() or 0)
 }
 
+// The packages the project of `target_path` attaches; none when it has no manifest or
+// its packages cannot be attached (loading reports that).
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn attached_packages(target_path String) List[Package] {
+	canon := canonicalize(target_path).get_or(normalize(target_path))
+	manifest := if canon.ends_with("ms.toml") {
+		canon.clone()
+	} else {
+		find_enclosing_manifest(dirname(canon)) or ""
+	}
+	if manifest.is_empty() { return [] }
+
+	project := read_manifest(manifest)
+	if project.is_error() { return [] }
+
+	attached := attach_packages(project.get())
+	if attached.is_error() { return [] }
+
+	return attached.get().packages.clone()
+}
+
 export fn load_project(target_path String) ProjectGraph! => load_project_opts(
 	target_path,
 	false,
@@ -310,6 +332,13 @@ fn load_project_opts(
 	if include_tests and not stdlib_root.is_empty() {
 		runner := resolve_stdlib_import(stdlib_root, "@std/internal/test_runner.ms")
 		if runner != null { seeds.append(runner) }
+	}
+
+	// The prelude's methods on built-in types (`String.capitalize`) are declared in the
+	// bundled core modules, so every program loads them.
+	if not stdlib_root.is_empty() {
+		core := resolve_stdlib_import(stdlib_root, "@std/core/string.ms")
+		if core != null { seeds.append(core) }
 	}
 
 	var state = LoadState(Map[String, Manifest](), [], [])
