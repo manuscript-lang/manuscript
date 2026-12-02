@@ -367,6 +367,7 @@ test "records opaque declarations and receiver type parameter counts" {
 test "records parameter passing modes of functions and function types" {
 	src := """
 		fn f(move a Int, hold b String, var c Int, d Int) Void {
+			return
 		}
 
 		type Handler = fn(move Int, var String, hold Bool, Int) Void
@@ -451,4 +452,150 @@ test "parses arrow function and arrow lambda with bare return" {
 	ast := parse(0, src)
 	expect_equal(ast.diags.length(), 0)?
 	expect_equal(ast.decls.length(), 2)?
+}
+
+test "lexer stops on first error and reports delimiter and character diagnostics with fixes" {
+	mismatched0 := parse(0, "fn f() Void { ) }\n")
+	expect_equal(mismatched0.diags.length(), 1)?
+	expect_true(not mismatched0.diags[0].has_end)?
+	expect_true(
+		mismatched0.diags[0].message.starts_with(
+			"mismatched closing delimiter ')'"
+		)
+	)?
+
+	unmatched2 := parse(0, ")\n")
+	expect_equal(unmatched2.diags.length(), 1)?
+	expect_true(unmatched2.diags[0].has_end)?
+	expect_true(
+		unmatched2.diags[0].message.starts_with(
+			"unmatched closing delimiter ')'"
+		)
+	)?
+
+	mismatched := parse(0, "fn f() Void { ( ] }\n")
+	expect_equal(mismatched.diags.length(), 1)?
+	expect_true(not mismatched.diags[0].has_end)?
+	expect_true(
+		mismatched.diags[0].message.starts_with(
+			"mismatched closing delimiter ']'"
+		)
+	)?
+
+	unterm := parse(0, "fn f() Void {\n\tx := (1 + 2\n")
+	expect_equal(unterm.diags.length(), 1)?
+	expect_true(not unterm.diags[0].has_end)?
+	expect_true(unterm.diags[0].message.starts_with("unterminated delimiter '('"))?
+
+	semi := parse(0, "fn f() Int {\n\treturn 1;\n}\n")
+	expect_equal(semi.diags.length(), 1)?
+	expect_true(semi.diags[0].has_end)?
+	expect_true(semi.diags[0].has_fix)?
+	expect_equal(semi.diags[0].fix_replacement, "")?
+
+	bang := parse(0, "fn f(a Bool) Bool => !a\n")
+	expect_equal(bang.diags.length(), 1)?
+	expect_true(bang.diags[0].has_fix)?
+	expect_equal(bang.diags[0].fix_replacement, "not ")?
+
+	non_ascii := parse(0, "fn café() Void => return\n")
+	expect_equal(non_ascii.diags.length(), 1)?
+	expect_true(not non_ascii.diags[0].has_end)?
+	expect_true(non_ascii.diags[0].message.contains("non-ASCII characters"))?
+}
+
+test "lexer reports MS1001 string, escape, and number literal errors" {
+	unterm_str := parse(0, "fn f() String => \"abc\n")
+	expect_equal(unterm_str.diags.length(), 1)?
+	expect_equal(
+		classify_diag(unterm_str.diags[0].phase, unterm_str.diags[0].message),
+		"MS1001",
+	)?
+
+	bad_esc := parse(0, "fn f() String => \"\\q\"\n")
+	expect_equal(bad_esc.diags.length(), 1)?
+	expect_equal(
+		classify_diag(bad_esc.diags[0].phase, bad_esc.diags[0].message),
+		"MS1001",
+	)?
+
+	lead_zero := parse(0, "fn f() Int => 042\n")
+	expect_equal(lead_zero.diags.length(), 1)?
+	expect_equal(
+		classify_diag(lead_zero.diags[0].phase, lead_zero.diags[0].message),
+		"MS1001",
+	)?
+
+	bad_hex := parse(0, "fn f() Int => 0x\n")
+	expect_equal(bad_hex.diags.length(), 1)?
+	expect_equal(
+		classify_diag(bad_hex.diags[0].phase, bad_hex.diags[0].message),
+		"MS1001",
+	)?
+}
+
+test "parser reports removed syntax, fixes, pipe steps, and empty blocks" {
+	impl_ast := parse(0, "impl Foo {\n\tfn bar() Void => return\n}\n")
+	expect_equal(impl_ast.diags.length(), 1)?
+	expect_true(impl_ast.diags[0].message.starts_with("'impl' was removed:"))?
+
+	colon_ast := parse(0, "fn f(x: Int) Int => x\n")
+	expect_equal(colon_ast.diags.length(), 1)?
+	expect_true(colon_ast.diags[0].has_fix)?
+	expect_equal(colon_ast.diags[0].fix_replacement, "")?
+	expect_true(colon_ast.diags[0].message.starts_with("remove the ':' between 'x'"))?
+
+	try_ast := parse(0, "fn f() Int! => try g(1)\n")
+	expect_equal(try_ast.diags.length(), 1)?
+	expect_true(try_ast.diags[0].has_fix)?
+	expect_equal(try_ast.diags[0].fix_replacement, "g(1)?")?
+
+	arrow_ast := parse(0, "fn f() -> Int => 1\n")
+	expect_equal(arrow_ast.diags.length(), 1)?
+	expect_true(arrow_ast.diags[0].has_fix)?
+	expect_equal(arrow_ast.diags[0].fix_replacement, "")?
+
+	empty_ast := parse(0, "fn f() Void {}\n")
+	expect_equal(empty_ast.diags.length(), 1)?
+	expect_true(empty_ast.diags[0].message.starts_with("a block cannot be empty;"))?
+
+	pipe_ast := parse(0, "fn f(x Int) Int => x | 1\n")
+	expect_equal(pipe_ast.diags.length(), 1)?
+	expect_true(pipe_ast.diags[0].message.starts_with("a pipe step is a function name"))?
+
+	or_ast := parse(0, "fn f(a, b Bool) Bool => a || b\n")
+	expect_equal(or_ast.diags.length(), 1)?
+	expect_true(or_ast.diags[0].has_fix)?
+	expect_equal(or_ast.diags[0].fix_replacement, "or")?
+}
+
+test "lexer enforces MS1002 layout rules for mid-line tabs and lone carriage returns" {
+	ok_indent := parse(0, "fn f() Int {\r\n\treturn 1\r\n}\r\n")
+	expect_equal(ok_indent.diags.length(), 0)?
+
+	mid_tab := parse(0, "fn f() Void {\n\tx :=\t1\n\tvoid x\n}\n")
+	expect_equal(mid_tab.diags.length(), 1)?
+	expect_true(not mid_tab.diags[0].has_end)?
+	expect_equal(
+		classify_diag(mid_tab.diags[0].phase, mid_tab.diags[0].message),
+		"MS1002",
+	)?
+	expect_true(
+		mid_tab.diags[0].message.starts_with(
+			"tabs are allowed only in indentation"
+		)
+	)?
+
+	lone_cr := parse(0, "fn f() Void {\r\treturn\n}\n")
+	expect_equal(lone_cr.diags.length(), 1)?
+	expect_true(not lone_cr.diags[0].has_end)?
+	expect_equal(
+		classify_diag(lone_cr.diags[0].phase, lone_cr.diags[0].message),
+		"MS1002",
+	)?
+	expect_true(
+		lone_cr.diags[0].message.starts_with(
+			"tabs are allowed only in indentation"
+		)
+	)?
 }
