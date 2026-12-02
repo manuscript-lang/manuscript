@@ -454,14 +454,10 @@ fn check_lambda(
 
 	var ptypes = List[UInt32]()
 	var pvars = List[Bool]()
-	var_at := ex + 3 + 2 * pcount
+	var_at := if has_types { ex + 3 + 2 * pcount } else { ex + 2 + pcount }
 
 	for k in 0..pcount {
-		pvars.append(
-			has_types and var_at + k < ast.extra.length() and ast.extra[
-				var_at + k
-			] == 1
-		)
+		pvars.append(var_at + k < ast.extra.length() and ast.extra[var_at + k] == 1)
 
 		var pt = TY_ERROR
 
@@ -796,7 +792,12 @@ export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
 		)
 	)
 
-	fn_ty := cx.intern_fn_ty(target.param_types, target.ret_type)
+	var sig_vars = List[Bool]()
+	for k in 0..target.param_types.length() {
+		sig_vars.append(k < target.param_is_var.length() and target.param_is_var[k])
+	}
+
+	fn_ty := cx.intern_fn_ty_vars(target.param_types, sig_vars, target.ret_type)
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, wfid, HIR_NONE, span.clone())
 }
 
