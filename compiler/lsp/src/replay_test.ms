@@ -160,7 +160,7 @@ test "definitions of members replay across files" {
 
 	for i in 0..result.expected.length() {
 		line := result.expected[i]
-		if not [2, 3, 4].any(n => line.contains(f"\"id\":{n},")) { continue }
+		if not [2, 3, 4, 5, 6, 7, 8, 10].any(n => line.contains(f"\"id\":{n},")) { continue }
 
 		expect_true(result.actual[i] == line)?
 	}
@@ -172,7 +172,9 @@ test "import paths and names replay" {
 
 	for i in 0..result.expected.length() {
 		line := result.expected[i]
-		if not [2, 3, 4, 5, 6, 7, 8, 9, 10].any(n => line.contains(f"\"id\":{n},")) { continue }
+		if not [2, 3, 4, 5, 6, 7, 8, 9, 10].any(
+			n => line.contains(f"\"id\":{n},")
+		) { continue }
 
 		expect_true(result.actual[i] == line)?
 	}
