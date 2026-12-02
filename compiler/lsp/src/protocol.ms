@@ -62,6 +62,42 @@ export type TextEdit {
 	newText String
 }
 
+export type Location {
+	uri String
+	range Range
+}
+
+export type Highlight {
+	range Range
+	kind Int
+}
+
+export type PrepareRename {
+	range Range
+	placeholder String
+}
+
+// A document at a version; the version is written even when it is `null`, as the
+// protocol requires.
+export type VersionedDocument {
+	uri String
+	version JsonValue
+}
+
+export fn versioned(uri String, version Int?) VersionedDocument => VersionedDocument(
+	uri.clone(),
+	raw(if version == null { "null" } else { f"{version or 0}" }),
+)
+
+export type DocumentEdit {
+	textDocument VersionedDocument
+	edits List[TextEdit]
+}
+
+export type WorkspaceEdit {
+	documentChanges List[DocumentEdit]
+}
+
 export type RenameOptions {
 	prepareProvider Bool
 }
