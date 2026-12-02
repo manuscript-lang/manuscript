@@ -45,6 +45,7 @@ import (
 	MOP_CMP_LT,
 	MOP_CMP_NE,
 	MOP_DIV_CHK,
+	MOP_DROP,
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
@@ -351,10 +352,10 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		}
 
 		if op == MOP_STR_EQ {
-			// Identical words are equal; two inline strings (kind bits 01) with different
-			// words are not; strings of different lengths are not; anything else
-			// compares bytes in the runtime. An inline length sits in bits 56..59, any
-			// other in the low 62 bits.
+			// Identical words are equal; two inline strings (kind bits 01) with
+			// different words are not; strings of different lengths are not; anything
+			// else compares bytes in the runtime. An inline length sits in bits 56..59,
+			// any other in the low 62 bits.
 			lines.append(f"  %ap{id} = extractvalue %MsString %v{a}, 0")
 			lines.append(f"  %bp{id} = extractvalue %MsString %v{b}, 0")
 			lines.append(f"  %al{id} = ptrtoint ptr %ap{id} to i64")
@@ -374,7 +375,9 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 			for side in ["a", "b"] {
 				lines.append(f"  %{side}n_0_{id} = lshr i64 %{side}t{id}, 56")
 				lines.append(f"  %{side}n_1_{id} = and i64 %{side}n_0_{id}, 15")
-				lines.append(f"  %{side}n_2_{id} = and i64 %{side}t{id}, 4611686018427387903")
+				lines.append(
+					f"  %{side}n_2_{id} = and i64 %{side}t{id}, 4611686018427387903"
+				)
 				lines.append(
 					f"  %{side}n_{id} = select i1 %{side}i{id}, i64 %{side}n_1_{id}, i64 %{side}n_2_{id}"
 				)
@@ -1480,6 +1483,28 @@ fn emit_inst(
 			f"  %fp{id} = getelementptr inbounds {sty}, ptr %l{a}, i32 0, i32 {fidx}"
 		)
 		lines.append(f"  store {fty} %v{val_id}, ptr %fp{id}")
+		return
+	}
+
+	if op == MOP_DROP {
+		// Frees what the value owns, when the flag (if there is one) is set.
+		lines.append(f"  %dv{id} = alloca {llvm_ty(module, f.tys[a.to_int()])}")
+		lines.append(f"  store {llvm_ty(module, f.tys[a.to_int()])} %v{a}, ptr %dv{id}")
+
+		if b != 0 {
+			lines.append(f"  br i1 %v{b}, label %dd{id}, label %dj{id}")
+			lines.append(f"dd{id}:")
+		}
+
+		lines.append(
+			f"  call void @msrt_slot_drop(ptr {type_desc_sym(f.tys[a.to_int()])}, ptr %dv{id})"
+		)
+
+		if b != 0 {
+			lines.append(f"  br label %dj{id}")
+			lines.append(f"dj{id}:")
+		}
+
 		return
 	}
 
@@ -2654,6 +2679,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare i8 @msrt_string_starts_with(ptr, ptr)")
 		lines.append("declare i8 @msrt_string_ends_with(ptr, ptr)")
 		lines.append("declare void @msrt_string_slice(ptr, i64, i64, ptr)")
+		lines.append("declare void @msrt_slot_drop(ptr, ptr)")
 		lines.append("declare void @msrt_string_view_bytes(ptr, ptr)")
 		lines.append("declare void @msrt_string_split(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_string_replace(ptr, ptr, ptr, ptr)")

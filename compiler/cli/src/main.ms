@@ -17,7 +17,9 @@
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
-	arguments, working_directory from "@std/os/env.ms",
+	arguments,
+	environment as process_environment,
+	working_directory from "@std/os/env.ms",
 	canonicalize,
 	read_file,
 	remove,
@@ -121,7 +123,14 @@ fn compile_to_object(
 		return 0
 	}
 
-	var mir = lower_hir(hir)
+	var moves = hir.funcs.map(f => List[UInt32]())
+	for facts in own.funcs {
+		if facts.fn_id.to_int() < moves.length() {
+			moves[facts.fn_id.to_int()] = facts.moves.clone()
+		}
+	}
+
+	var mir = lower_hir(hir, moves, drops_enabled())
 
 	if opt {
 		opt_res := optimize_mir(mir)
@@ -261,6 +270,12 @@ fn build_hir(
 	)
 }
 
+// Drops are off until they free everything they should: `MS_DROPS=1` turns them on.
+fn drops_enabled() Bool {
+	vars := process_environment().get_or(Map[String, String]())
+	return (vars.get("MS_DROPS") or "") == "1"
+}
+
 fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String]) Int {
 	hir := unit.hir
 	debug := level == "debug"
@@ -281,7 +296,14 @@ fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String
 		return 1
 	}
 
-	var mir = lower_hir(hir)
+	var moves = hir.funcs.map(f => List[UInt32]())
+	for facts in own.funcs {
+		if facts.fn_id.to_int() < moves.length() {
+			moves[facts.fn_id.to_int()] = facts.moves.clone()
+		}
+	}
+
+	var mir = lower_hir(hir, moves, not debug and drops_enabled())
 
 	if not debug {
 		opt_res := optimize_mir(mir)

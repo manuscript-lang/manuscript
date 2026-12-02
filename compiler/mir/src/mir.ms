@@ -133,6 +133,7 @@ export MOP_FLOAT_TO_STR UInt8 := 100  // a=float_val, b=0 (ty=MIR_TY_STRING)
 export MOP_CLOSURE UInt8 := 101  // a=lifted_fn_id, b=env_val_or_none (ty=MIR_TY_FN_BASE+idx)
 export MOP_INDIRECT_CALL UInt8 := 102  // a=callee_val, b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
 export MOP_LIST_INSERT UInt8 := 103  // a=list_ptr_val, b=extra_idx -> [idx_val, val_val] (ty=MIR_TY_VOID)
+export MOP_DROP UInt8 := 104  // a=val_id, b=cond_val_id or 0: frees what the value owns (when cond is true)
 
 export type MirStruct {
 	name String
@@ -277,6 +278,14 @@ fn var MirFunc.terminate(blk UInt32, op UInt8, a, b UInt32, move span Span) Void
 	self.b.append(b)
 	self.spans.append(span)
 	self.blocks[blk.to_int()].term = id
+}
+
+// Frees the owner `local` when its flag `flag` says it still holds the value.
+fn var MirFunc.drop_owner(cur, local, flag UInt32, span Span) Void {
+	ty := self.local_types[local.to_int()]
+	v := self.emit(cur, MOP_LOCAL_LOAD, ty, local, 0, span.clone())
+	c := self.emit(cur, MOP_LOCAL_LOAD, MIR_TY_BOOL, flag, 0, span.clone())
+	_d := self.emit(cur, MOP_DROP, MIR_TY_VOID, v, c, span.clone())
 }
 
 fn MirFunc.is_terminated(blk UInt32) Bool => self.blocks[blk.to_int()].term != MIR_NONE
