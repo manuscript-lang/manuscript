@@ -915,7 +915,7 @@ fn try_bound_method(
 	} else if is_enum_ty(tty) {
 		rname = cx.hir.enums[enum_idx(tty)].name.clone()
 	} else {
-		rname = type_display(tty)
+		rname = type_show(cx.hir, tty)
 	}
 
 	fid := lookup_bound_method_fid(cx, rname, fname)
