@@ -15,7 +15,7 @@
 
 // `ms1`: self-hosted Manuscript compiler CLI (Stage 1a vertical slice).
 import (
-	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
+	Arg, Command, Flag, FlagKind, UsageStyle, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
 	arguments, working_directory from "@std/os/env.ms",
 	canonicalize,
@@ -821,6 +821,11 @@ fn commands() Command {
 	return Command(
 		name: "ms1",
 		about: "Self-hosted Manuscript compiler",
+		usage: UsageStyle(
+			unknown_flag: "unknown option {flag} for ms {command}; run 'ms help {command}' for its options",
+			missing_value: "{flag} requires a value; run 'ms help {command}' for examples",
+			no_hint: true,
+		),
 		children: [
 			fmt_command(),
 			init_command(),

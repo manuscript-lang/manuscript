@@ -1,6 +1,8 @@
 // Checks one input and renders its diagnostics as text or format-1 JSON, as
 // `ms check --only types` does.
 import (
+	quote_text from "@std/data/quote.ms",
+
 	check_project_hir,
 	check_project_hir_std,
 	check_project_hir_tests from "@hir/check_project.ms",
@@ -18,75 +20,10 @@ import (
 	Diagnostic from "@syntax/span.ms",
 )
 
-fn hex_digit(v Int) String {
-	digits := "0123456789abcdef"
-	if v >= 0 and v < 16 { return digits.slice(v, v + 1) }
-
-	return "0"
-}
-
-fn json_u_escape(b Int) String {
-	hi := (b / 16) % 16
-	lo := b % 16
-	return f"\\u00{hex_digit(hi)}{hex_digit(lo)}"
-}
-
+// `text` escaped for the inside of a JSON string, safe to embed in HTML.
 export fn json_escape(text String) String {
-	var out = List[String]()
-	bytes := text.view_bytes()
-	n := bytes.length()
-	var i = 0
-
-	while i < n {
-		b := bytes.get(i).to_int()
-
-		if b == 34 {
-			out.append("\\\"")
-			i += 1
-		} else if b == 92 {
-			out.append("\\\\")
-			i += 1
-		} else if b == 10 {
-			out.append("\\n")
-			i += 1
-		} else if b == 13 {
-			out.append("\\r")
-			i += 1
-		} else if b == 9 {
-			out.append("\\t")
-			i += 1
-		} else if b == 8 {
-			out.append("\\b")
-			i += 1
-		} else if b == 12 {
-			out.append("\\f")
-			i += 1
-		} else if b == 60 or b == 62 or b == 38 or b < 32 {
-			out.append(json_u_escape(b))
-			i += 1
-		} else if (
-			b == 0xE2
-			and i + 2 < n
-			and bytes.get(i + 1).to_int() == 0x80
-			and (
-				bytes.get(i + 2).to_int() == 0xA8
-				or bytes.get(i + 2).to_int() == 0xA9
-			)
-		) {
-			if bytes.get(i + 2).to_int() == 0xA8 {
-				out.append("\\u2028")
-			} else {
-				out.append("\\u2029")
-			}
-
-			i += 3
-		} else {
-			out.append(text.slice(i, i + 1))
-			i += 1
-		}
-	}
-
-	return out.join("")
+	quoted := quote_text(text, false, true)
+	return quoted.slice(1, quoted.length() - 1)
 }
 
 fn base_name(path String) String {
