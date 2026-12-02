@@ -115,6 +115,30 @@ export fn hover_result(source String, start, end Int, text String) String => enc
 	)
 )
 
+export type CompletionItem {
+	label String
+	kind Int
+	sortText, filterText String
+	insertTextFormat Int
+	textEdit TextEdit
+	detail String? = null
+	additionalTextEdits List[TextEdit]? = null
+	documentation Markup? = null
+}
+
+// What an action reports as the problem it fixes.
+export type ActionDiagnostic {
+	range Range
+	message, code, source String
+}
+
+export type CodeAction {
+	title, kind String
+	edit WorkspaceEdit
+	diagnostics List[ActionDiagnostic]? = null
+	isPreferred Bool? = null
+}
+
 export type RenameOptions {
 	prepareProvider Bool
 }
