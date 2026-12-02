@@ -333,6 +333,8 @@ type Expander {
 // Whether the view shows `f`: the effects view only the callables that reach an effect.
 fn relevant(view String, f MapFact) Bool {
 	if view == "effects" { return not f.effects.is_empty() }
+	if view == "errors" { return not f.error.is_empty() or f.tries > 0 }
+
 	return true
 }
 
@@ -346,6 +348,17 @@ fn effects_joined(effects List[String]) String {
 
 fn expander_label(model MapModel, x Expander, f MapFact) String {
 	if x.view == "effects" { return f"{f.name}  effects: {effects_joined(f.effects)}" }
+
+	if x.view == "errors" {
+		fails := if f.error.is_empty() { "" } else { f"  can fail with {f.error}" }
+		places := if f.tries == 0 {
+			""
+		} else {
+			f"  passes errors up with ? in {f.tries} {if f.tries == 1 { "place" } else { "places" }}"
+		}
+		return f"{f.name}{fails}{places}"
+	}
+
 	return f"{f.name}  [{f.kind}] {f.file}:{f.line}"
 }
 
@@ -403,6 +416,8 @@ fn expand(
 	}
 
 	for e in f.external {
+		if x.view == "errors" { break }
+
 		effects := model.library_effects.get(e) or []
 		if x.view == "effects" and effects.is_empty() { continue }
 
