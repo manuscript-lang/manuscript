@@ -447,3 +447,8 @@ test "a void statement is one statement when blocks are paragraphed" {
 	src := "fn a(x Bool) Int {\n\tif x {\n\t\tvoid stderr().write(\"a\").get()\n\t}\n\treturn 1\n}\n\nfn b(x Bool) Int {\n\tvoid foo()\n\treturn 1\n}\n"
 	expect_equal(format_source(src).text, src)?
 }
+
+test "a nested fn with a body and a destructuring binding are paragraphs like C" {
+	src := "fn a(red Int) Int {\n\tlevels := [0, 95]\n\n\tfn nearest(value Int) Int {\n\t\tvar best = 0\n\t\tbest += value\n\t\treturn best\n\t}\n\n\treturn nearest(red)\n}\n\nfn b(x Int) Int {\n\t{value, source} := draw(x)\n\tfraction := value / 2\n\tspan := x - 1\n\treturn span\n}\n"
+	expect_equal(format_source(src).text, src)?
+}
