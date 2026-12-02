@@ -3515,6 +3515,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			}
 
 			if mname == "clone" {
+				cx.hir.cloned_nodes.append(recv_val)
 				return recv_val
 			}
 

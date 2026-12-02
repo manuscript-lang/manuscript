@@ -208,6 +208,9 @@ export type HirModule {
 	fn_sig_params List[List[UInt32]] = []
 	fn_sig_param_vars List[List[Bool]] = []
 	fn_sig_rets List[UInt32] = []
+	// Operand nodes that an explicit `.clone()` returns unchanged: reading them copies
+	// the value instead of moving it.
+	cloned_nodes List[UInt32] = []
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
 	// The `file::name` of each test of a test build, by test index.

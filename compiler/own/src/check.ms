@@ -104,6 +104,8 @@ type Again {
 
 type OwnChecker {
 	hir &HirModule
+	// The nodes of `hir` that an explicit `.clone()` copies.
+	cloned &List[Bool]
 	func &HirFunc
 	state List[UInt8]
 	exit_drops List[DropSite]
@@ -285,7 +287,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	tag := self.hir.tag(id)
 
 	if tag == HK_LOCAL_GET {
-		self.use_local(id, self.hir.lhs(id), move_target)
+		self.use_local(
+			id,
+			self.hir.lhs(id),
+			move_target and not self.cloned[id.to_int()],
+		)
 		return
 	}
 
@@ -601,6 +607,7 @@ fn check_func_ownership(
 	func HirFunc,
 	var diags List[Diagnostic],
 	tables List[LineTable],
+	cloned List[Bool],
 ) FnOwnFacts {
 	if func.is_extern or func.body == HIR_NONE {
 		return FnOwnFacts(func.id, [], [], [])
@@ -636,6 +643,7 @@ fn check_func_ownership(
 
 	var checker = OwnChecker(
 		hir: hir,
+		cloned: cloned,
 		func: func,
 		state: state,
 		exit_drops: List[DropSite](),
@@ -684,8 +692,12 @@ fn check_func_ownership(
 export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult {
 	var funcs = List[FnOwnFacts]()
 	var diags = List[Diagnostic]()
+	var cloned = hir.tags.map(t => false)
+	for node in hir.cloned_nodes {
+		cloned[node.to_int()] = true
+	}
 	for f in hir.funcs {
-		funcs.append(check_func_ownership(hir, f, diags, tables))
+		funcs.append(check_func_ownership(hir, f, diags, tables, cloned))
 	}
 	return OwnResult(funcs: funcs, diags: diags)
 }

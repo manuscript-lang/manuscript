@@ -231,3 +231,26 @@ test "changing a list while a binding of it is read later is rejected" {
 		)
 	)?
 }
+
+test "a clone of a record leaves the original usable" {
+	src := """
+		type Span {
+			file, start UInt32
+		}
+
+		fn take(move span Span) UInt32 {
+			return span.start
+		}
+
+		fn go(move span Span) UInt32 {
+			a := take(span.clone())
+			b := take(span.clone())
+			return take(span) + a + b
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+}
