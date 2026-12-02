@@ -36,3 +36,15 @@ test "draws the effects view: where each effect enters" {
 		"EFFECTS VIEW\n`- main  effects: std.console.write\n   `- core.print  effects: std.console.write\n",
 	)?
 }
+
+test "draws the errors view: who can fail and where ? passes errors up" {
+	path := canonicalize("../../tests/commands/map/diagram-errors/input/ms.toml")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	model := map_project(graph, hir, dirname(path))
+	view := call_view(model, "errors", "", 3)
+	expect_equal(
+		view_ascii(view.root),
+		"ERRORS VIEW\n|- main total  passes errors up with ? in 1 place\n`- read_number  can fail with Failure\n",
+	)?
+}
