@@ -828,6 +828,9 @@ bool fn_take_place(LowerFn *fn, const MsExpr *base, MirValue *out) {
     return false;
   }
   *out = fn_implicit_clone(fn, inner, true);
+  if (*out == MIR_NONE) {
+    return false; /* the copy was refused and said why: there is no value to change */
+  }
   fn_disown(fn, *out);
   return true;
 }

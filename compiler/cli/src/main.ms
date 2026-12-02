@@ -15,7 +15,7 @@
 
 // `ms1`: self-hosted Manuscript compiler CLI (Stage 1a vertical slice).
 import (
-	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
+	Arg, Command, Flag, FlagKind, UsageStyle, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
 	arguments, working_directory from "@std/os/env.ms",
 	canonicalize,
@@ -27,16 +27,30 @@ import (
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
-	milliseconds, monotonic from "@std/time.ms",
+	milliseconds, monotonic, now from "@std/time.ms",
 
 	check_command from "./check_command.ms",
-	check_file_report, json_escape from "./check_file.ms",
+	check_file_report from "./check_file.ms",
 	explain_command, looks_like_code from "./explain_command.ms",
 	fmt_command from "./fmt_command.ms",
 	dev_command, search_command from "./guide_command.ms",
+	help_route from "./help_command.ms",
 	init_command from "./init_command.ms",
 	discover, use_installed_stdlib from "./layout.ms",
+	map_command from "./map_command.ms",
 	add_command, install_command, remove_command from "./package_commands.ms",
+	ProfileRequest,
+	discard_bundle,
+	new_bundle,
+	profile_failure,
+	profile_program from "./profile_command.ms",
+	DEFAULT_TOP from "./profile_folded.ms",
+	BuildArtifact,
+	BuildDocument,
+	BuildMetadata,
+	JsonDiag,
+	RunDocument,
+	render from "./report_json.ms",
 	TestOptions,
 	report_tests,
 	select_tests,
@@ -261,6 +275,12 @@ fn build_hir(
 	)
 }
 
+// The runtime archives for the chosen libc: `runtime-static` sits beside `runtime`.
+fn runtime_directory(runtime String, static Bool) String {
+	if not static or runtime.is_empty() { return runtime.clone() }
+	return join([dirname(runtime), "runtime-static"])
+}
+
 fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String]) Int {
 	hir := unit.hir
 	debug := level == "debug"
@@ -312,7 +332,7 @@ fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String
 	if level == "minsizerel" { extra_libs.append("-s") }
 
 	if mir.uses_runtime {
-		rt_dir := files.runtime.clone()
+		rt_dir := runtime_directory(files.runtime, link_libs.contains("--static"))
 
 		if rt_dir == "" {
 			note(
@@ -448,12 +468,14 @@ type BuildOptions {
 	file, build_type, emit String
 	link List[String]
 	output String
-	opt, tests, json Bool
+	opt, tests, json, static Bool
 }
 
 type RunFlags {
 	file, build_type String
-	json, watch Bool
+	json, watch, static, profile, allocs Bool
+	out_dir String
+	top Int
 	link List[String]
 	args List[String]
 }
@@ -542,6 +564,8 @@ fn bad_build_type(text String) Int {
 }
 
 fn cmd_build(options BuildOptions) Int {
+	if static_unsupported(options.static) { return 2 }
+
 	level := level_of(options.build_type) or ""
 	if level == "" { return bad_build_type(options.build_type) }
 	if options.emit != "" {
@@ -576,12 +600,17 @@ fn cmd_build(options BuildOptions) Int {
 				absolute,
 				level,
 				"compile_error",
-				checked.diagnostics,
+				checked.diagnostics.clone(),
 			)
 		}
 	}
 
-	var code = build_file(options.file, out_path, level, options.link.clone())
+	var code = build_file(
+		options.file,
+		out_path,
+		level,
+		link_inputs(options.link, options.static),
+	)
 
 	if code == 0 and not write_build_metadata(absolute, level) {
 		note(
@@ -592,7 +621,7 @@ fn cmd_build(options BuildOptions) Int {
 
 	if options.json {
 		reason := if code == 0 { "" } else { "build_error" }
-		return say_build_json(options, absolute, level, reason, "[]")
+		return say_build_json(options, absolute, level, reason, [])
 	}
 
 	if code == 0 { print(f"Built {out_path}") }
@@ -621,31 +650,171 @@ fn build_type_name(level String) String {
 
 // The `<output>.ms-build.json` file beside a built executable.
 fn write_build_metadata(output, level String) Bool {
-	text := f"\{\n  \"format\": 1,\n  \"version\": \"{MS_VERSION}\",\n  \"backend\": \"llvm\",\n  \"build_type\": \"{build_type_name(level)}\"\n\}\n"
+	text := f"{render(BuildMetadata(1, MS_VERSION.clone(), "llvm", build_type_name(level)))}\n"
 	return not write_file(f"{output}.ms-build.json", text, replace: true).wait().is_error()
 }
 
 // The `ms build --json` document: the artifact inventory, or the reason the build
 // failed.
-fn say_build_json(options BuildOptions, output, level, reason, diagnostics String) Int {
+fn say_build_json(
+	options BuildOptions,
+	output,
+	level,
+	reason String,
+	diagnostics List[JsonDiag],
+) Int {
 	root := dirname(canonicalize(options.file).get_or(options.file.clone()))
 	done := reason.is_empty()
-	why := if done { "" } else { f"  \"reason\": \"{reason}\",\n" }
 	state := if done { "verified" } else { "missing" }
 	print(
-		f"\{\n  \"format\": 1,\n  \"command\": \"build\",\n  \"build_type\": \"{build_type_name(level)}\",\n  \"source_root\": \"{json_escape(root)}\",\n  \"output\": \"{json_escape(output)}\",\n  \"completed\": {done},\n  \"exit_code\": {if done { 0 } else { 1 }},\n{why}  \"artifacts\": [\n    \{\n      \"kind\": \"executable\",\n      \"path\": \"{json_escape(output)}\",\n      \"state\": \"{state}\"\n    \},\n    \{\n      \"kind\": \"build_metadata\",\n      \"path\": \"{json_escape(output)}.ms-build.json\",\n      \"state\": \"{state}\"\n    \}\n  ],\n  \"stdout\": \"\",\n  \"diagnostics\": {diagnostics}\n\}"
+		render(
+			BuildDocument(
+				1,
+				"build",
+				build_type_name(level),
+				root,
+				output.clone(),
+				done,
+				if done { 0 } else { 1 },
+				[
+					BuildArtifact(
+						"executable",
+						output.clone(),
+						state.clone(),
+					),
+					BuildArtifact(
+						"build_metadata",
+						f"{output}.ms-build.json",
+						state.clone(),
+					),
+				],
+				"",
+				diagnostics.clone(),
+				if done { null } else { reason.clone() },
+			)
+		)
 	)
 	return if done { 0 } else { 1 }
 }
 
 // The `ms run --json` document; `reason` is empty for a program that ran.
-fn say_run_json(file String, code Int, out, err, reason, diagnostics String) Int {
+fn say_run_json(
+	file String,
+	code Int,
+	out,
+	err,
+	reason String,
+	diagnostics List[JsonDiag],
+) Int {
 	root := dirname(canonicalize(file).get_or(file.clone()))
-	why := if reason.is_empty() { "" } else { f"  \"reason\": \"{reason}\",\n" }
 	print(
-		f"\{\n  \"format\": 1,\n  \"source_root\": \"{json_escape(root)}\",\n  \"exit_code\": {code},\n  \"stdout\": \"{json_escape(out)}\",\n  \"stderr\": \"{json_escape(err)}\",\n{why}  \"diagnostics\": {diagnostics}\n\}"
+		render(
+			RunDocument(
+				1,
+				root,
+				code,
+				out.clone(),
+				err.clone(),
+				diagnostics.clone(),
+				if reason.is_empty() { null } else { reason.clone() },
+			)
+		)
 	)
 	return code
+}
+
+// The message for a `--profile` option used without `--profile`, or an empty one.
+fn profile_option_misuse(options RunFlags) String {
+	hint := "run; run 'ms help run' for its options"
+	if options.allocs { return f"--allocs is valid only for ms run --profile, not ms {hint}" }
+	if options.top != -1 { return f"--top is valid only for ms run --profile, not ms {hint}" }
+	if not options.out_dir.is_empty() {
+		return "--out-dir is valid only for ms run --profile, not ms run; use -o for commands that write a file"
+	}
+
+	return ""
+}
+
+// `ms1 run --profile`: builds into a new bundle directory, runs with the sampling
+// profiler on and reports the busiest functions.
+fn cmd_profile(options RunFlags, level String) Int {
+	if options.watch {
+		note(
+			"--watch requires check, run, or test, not run --profile; use ms check --only types <file> --watch or ms run <file> --watch"
+		)
+		return 2
+	}
+
+	if not options.link.is_empty() {
+		note(
+			"--link requires build, run, test, or bench, not run --profile; remove the flag"
+		)
+		return 2
+	}
+
+	if options.static {
+		note(
+			"--static requires build, run, test, or bench, not run --profile; remove the flag"
+		)
+		return 2
+	}
+
+	if options.top == 0 or options.top < -1 {
+		note("invalid --top; use a positive integer")
+		return 2
+	}
+
+	request := ProfileRequest(
+		options.file.clone(),
+		build_type_name(level),
+		options.json,
+		options.allocs,
+		if options.top == -1 { DEFAULT_TOP } else { options.top },
+		options.args.clone(),
+	)
+	absolute := absolute_path(
+		if options.out_dir.is_empty() { "profile" } else { options.out_dir.clone() }
+	)
+	made := new_bundle(options.out_dir, absolute)
+	if made.is_error() {
+		return profile_failure(request, absolute, "artifact", made.err().message, false)
+	}
+
+	bundle := made.get()
+
+	if options.json {
+		checked := check_file_report(options.file, true, false)
+
+		if checked.code != 0 {
+			discard_bundle(bundle)
+			return say_run_json(
+				options.file,
+				checked.code,
+				"",
+				"",
+				"compile_error",
+				checked.diagnostics.clone(),
+			)
+		}
+	}
+
+	if build_file(options.file, bundle.program, level, []) != 0 {
+		discard_bundle(bundle)
+		return profile_failure(request, absolute, "build", "the build failed", true)
+	}
+
+	if not write_build_metadata(bundle.program, level) {
+		return profile_failure(
+			request,
+			absolute,
+			"build",
+			"cannot write the build metadata beside the program",
+			false,
+		)
+	}
+
+	stamp := now()
+	return profile_program(bundle, request, stamp.seconds * 1000000000 + stamp.nanos)
 }
 
 // `ms1 run --watch`: builds and starts the program, and after each saved change stops it and runs
@@ -658,7 +827,14 @@ fn watch_run(options RunFlags, level String) Int {
 		before := watch_signature(paths)
 		started := monotonic()
 		bin := f"{temporary_directory("ms1-run-").get_or("/tmp")}/prog"
-		built := build_file(options.file, bin, level, options.link.clone()) == 0
+		built := (
+			build_file(
+				options.file,
+				bin,
+				level,
+				link_inputs(options.link, options.static),
+			) == 0
+		)
 		var changed = false
 
 		if built {
@@ -718,8 +894,23 @@ fn run_until_change(bin String, args, paths List[String], before String) Bool {
 }
 
 fn cmd_run(options RunFlags) Int {
-	level := level_of(options.build_type) or ""
-	if level == "" { return bad_build_type(options.build_type) }
+	if static_unsupported(options.static) { return 2 }
+
+	chosen := if options.build_type.is_empty() {
+		if options.profile { "release" } else { "debug" }
+	} else {
+		options.build_type.clone()
+	}
+	level := level_of(chosen) or ""
+	if level == "" { return bad_build_type(chosen) }
+	if options.profile { return cmd_profile(options, level) }
+
+	misuse := profile_option_misuse(options)
+
+	if misuse != "" {
+		note(misuse)
+		return 2
+	}
 
 	if options.watch {
 		if options.json {
@@ -746,13 +937,18 @@ fn cmd_run(options RunFlags) Int {
 				"",
 				"",
 				"compile_error",
-				report.diagnostics,
+				report.diagnostics.clone(),
 			)
 		}
 	}
 
 	bin := f"{tmp_res.get()}/prog"
-	code := build_file(options.file, bin, level, options.link.clone())
+	code := build_file(
+		options.file,
+		bin,
+		level,
+		link_inputs(options.link, options.static),
+	)
 	if code != 0 { return code }
 
 	run_res := run(bin, options.args.clone()).wait()
@@ -771,7 +967,7 @@ fn cmd_run(options RunFlags) Int {
 			res.stdout.decode_utf8() or "",
 			res.stderr.decode_utf8() or "",
 			"",
-			"[]",
+			[],
 		)
 	}
 
@@ -796,12 +992,45 @@ fn build_type_flag(fallback String) Flag {
 	)
 }
 
+// `run` builds Debug, or Release when profiling, unless told otherwise.
+fn run_build_type_flag() Flag {
+	return Flag(
+		"build-type",
+		FlagKind.String,
+		default: "",
+		help: "Debug (Cranelift), Release or MinSizeRel (LLVM); default Debug, Release with --profile",
+	)
+}
+
 fn link_flag() Flag {
 	return Flag(
 		"link",
 		FlagKind.List,
 		help: "Object or static library defining extern symbols (repeatable)",
 	)
+}
+
+// `--static` links musl, which only Linux has: the usage error C prints elsewhere.
+fn static_unsupported(static Bool) Bool {
+	if not static or os() == Os.Linux { return false }
+
+	note("--static links static musl, which only Linux has; remove the flag")
+	return true
+}
+
+fn static_flag() Flag {
+	return Flag(
+		"static",
+		FlagKind.Bool,
+		help: "Linux: link a static musl executable instead of the system glibc",
+	)
+}
+
+// The `--link` files, plus the `--static` marker `link_objects` reads to choose musl.
+fn link_inputs(link List[String], static Bool) List[String] {
+	var inputs = link.clone()
+	if static { inputs.append("--static") }
+	return inputs
 }
 
 fn file_arg() Arg {
@@ -821,6 +1050,11 @@ fn commands() Command {
 	return Command(
 		name: "ms1",
 		about: "Self-hosted Manuscript compiler",
+		usage: UsageStyle(
+			unknown_flag: "unknown option {flag} for ms {command}; run 'ms help {command}' for its options",
+			missing_value: "{flag} requires a value; run 'ms help {command}' for examples",
+			no_hint: true,
+		),
 		children: [
 			fmt_command(),
 			init_command(),
@@ -829,6 +1063,7 @@ fn commands() Command {
 			remove_command(),
 			lsp_command(MS_VERSION),
 			check_command(),
+			map_command(),
 			search_command(),
 			dev_command(),
 			command[BuildOptions](
@@ -837,6 +1072,7 @@ fn commands() Command {
 				flags: [
 					build_type_flag("Release"),
 					link_flag(),
+					static_flag(),
 					Flag(
 						"json",
 						FlagKind.Bool,
@@ -873,8 +1109,9 @@ fn commands() Command {
 				name: "run",
 				about: "Build and run a program",
 				flags: [
-					build_type_flag("Debug"),
+					run_build_type_flag(),
 					link_flag(),
+					static_flag(),
 					Flag(
 						"json",
 						FlagKind.Bool,
@@ -884,6 +1121,27 @@ fn commands() Command {
 						"watch",
 						FlagKind.Bool,
 						help: "Rebuild and restart after each saved source change",
+					),
+					Flag(
+						"profile",
+						FlagKind.Bool,
+						help: "Run with the sampling profiler and write a profile bundle",
+					),
+					Flag(
+						"out-dir",
+						help: "With --profile, the new bundle directory (default ./profile)",
+						default: "",
+					),
+					Flag(
+						"top",
+						FlagKind.Int,
+						help: "With --profile, rows in the text report (default 20)",
+						default: "-1",
+					),
+					Flag(
+						"allocs",
+						FlagKind.Bool,
+						help: "With --profile, also sample allocations",
 					),
 				],
 				args: [file_arg(), program_args()],
@@ -895,6 +1153,7 @@ fn commands() Command {
 				flags: [
 					build_type_flag("Debug"),
 					link_flag(),
+					static_flag(),
 					Flag(
 						"json",
 						FlagKind.Bool,
@@ -1012,6 +1271,10 @@ fn main() Int {
 			return explain_command(args.slice(1, args.length()).get().clone())
 		}
 	}
+
+	routed := help_route(args)
+	if routed != null { return routed }
+
 	return commands().execute(args)
 }
 
@@ -1030,6 +1293,8 @@ fn run_test(options TestOptions) Int {
 }
 
 fn cmd_test(options TestOptions) Int {
+	if static_unsupported(options.static) { return 2 }
+
 	level := level_of(options.build_type) or ""
 	if level == "" { return bad_build_type(options.build_type) }
 
@@ -1121,7 +1386,13 @@ fn cmd_test(options TestOptions) Int {
 
 	bin := f"{tmp_res.get()}/tests"
 	records := f"{tmp_res.get()}/results"
-	code := build_hir(hir, options.file, bin, level, options.link.clone())
+	code := build_hir(
+		hir,
+		options.file,
+		bin,
+		level,
+		link_inputs(options.link, options.static),
+	)
 	if code != 0 { return code }
 
 	var env = environment.get()
