@@ -642,7 +642,13 @@ fn emit_str_bytes_op(
 	}
 
 	if op == MOP_FLOAT_TO_STR {
-		fn_id := rt_declare(rt, "msrt_float_to_string", [CL_F64, CL_I64], CL_NO_RET)
+		// A Float32 prints its shortest binary32 digits, not the widened double's.
+		sym := if f.tys[a.to_int()] == MIR_TY_FLOAT32 {
+			"msrt_float32_to_string"
+		} else {
+			"msrt_float_to_string"
+		}
+		fn_id := rt_declare(rt, sym, [CL_F64, CL_I64], CL_NO_RET)
 		fv := if f.tys[a.to_int()] == MIR_TY_FLOAT32 {
 			ms_cl_cast(b, CL_FPROMOTE, CL_F64, cx.vals[a.to_int()])
 		} else {
