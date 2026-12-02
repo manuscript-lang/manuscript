@@ -705,7 +705,7 @@ fn check_lambda(
 	cx.loop_depth = saved_loop
 
 	fn_ty := cx.intern_fn_ty(ptypes, actual_ret)
-	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, span)
+	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
 // A closure value for the function `fid`: a lifted wrapper that takes the closure

@@ -196,6 +196,18 @@ fn var OwnChecker.report_again(tables List[LineTable]) Void {
 		} else {
 			f" at {pos}"
 		}
+
+		if self.hir.tag(a.moved) == HK_CLOSURE {
+			self.diags.append(
+				Diagnostic(
+					phase: "ownership",
+					span: self.hir.span(a.moved).clone(),
+					message: f"this closure outlives the statement, so it takes `{name}` with it, but `{name}` is used again{later}; capture `{name}.clone()` to keep the original",
+				)
+			)
+			continue
+		}
+
 		self.diags.append(
 			Diagnostic(
 				phase: "ownership",
@@ -425,6 +437,11 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 	var parts = 0
 
 	while self.hir.tag(base) == HK_FIELD_GET or self.hir.tag(base) == HK_LIST_GET {
+		// A `&` field looks at a value its record does not own.
+		if self.hir.tag(
+			base
+		) == HK_FIELD_GET and self.looks_at(base) { return }
+
 		base = self.hir.lhs(base)
 		parts += 1
 	}
@@ -455,6 +472,65 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 		report,
 		f"the closure's result is a part of `{self.func.local_names[root]}`, but a closure returns a new value; return a `.clone()` of the part",
 	)
+}
+
+// A closure reads what it captures; one that outlives the statement (passed to a
+// `move` parameter, returned or stored) takes owned captures with it and cannot hold
+// borrowed ones.
+fn var OwnChecker.check_closure(id UInt32, escapes Bool) Void {
+	env := self.hir.rhs(id)
+	if env == HIR_NONE { return }
+
+	ex := self.hir.rhs(env).to_int()
+	argc := self.hir.extra[ex].to_int()
+
+	for i in 0..argc {
+		cap := self.hir.extra[ex + 1 + i]
+
+		if self.hir.tag(cap) != HK_LOCAL_GET {
+			self.check_expr(cap, false)
+			continue
+		}
+
+		lo := self.hir.lhs(cap)
+		taken := escapes and not is_copy_type(self.hir.ty(cap))
+
+		if not taken {
+			self.use_local(cap, lo, false)
+			continue
+		}
+
+		idx := self.root[lo.to_int()]
+		name := self.func.local_names[lo.to_int()]
+
+		if self.views[idx] or self.views[lo.to_int()] {
+			self.err(
+				id,
+				f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead",
+			)
+			continue
+		}
+
+		if self.holds_look(self.hir.ty(cap)) {
+			self.err(
+				id,
+				f"this closure outlives the statement but captures `{name}`, which looks at a value another binding owns; capture a `.clone()` of the part it needs, or keep the closure local",
+			)
+			continue
+		}
+
+		self.use_local(id, lo, true)
+	}
+}
+
+// Whether a record type has a field written `&`.
+fn OwnChecker.holds_look(ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	for look in self.hir.structs[struct_idx(ty)].field_borrows {
+		if look { return true }
+	}
+	return false
 }
 
 fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
@@ -588,6 +664,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		ex := self.hir.rhs(id).to_int()
 		self.check_expr(self.hir.extra[ex], false)
 		self.closure_result(self.hir.extra[ex + 1], id, self.hir.lhs(id))
+		return
+	}
+
+	if tag == HK_CLOSURE {
+		self.check_closure(id, move_target)
 		return
 	}
 
@@ -767,8 +848,11 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 		// A name bound to `place or d` looks at the place, as `place` alone would.
 		looks := (
-			self.hir.tag(rhs) == HK_NULLABLE_OR
-			and self.hir.tag(self.hir.lhs(rhs)) == HK_FIELD_GET
+			(
+				self.hir.tag(rhs) == HK_NULLABLE_OR
+				and self.hir.tag(self.hir.lhs(rhs)) == HK_FIELD_GET
+			)
+			or self.hir.tag(rhs) == HK_CLOSURE
 		)
 		self.check_expr(rhs, not looks)
 		self.root[lid.to_int()] = lid.to_int()
