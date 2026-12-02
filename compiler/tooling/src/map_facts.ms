@@ -1,0 +1,328 @@
+// What the diagram views read about a project: its data types, as the syntax tree
+// declares them (src/tooling/facts.c). Each fact names its fields, cases or operations
+// as slots, and the project types those slots hold.
+import (
+	FieldRef,
+	decl_name,
+	enum_cases,
+	fn_result,
+	interface_methods,
+	is_exported,
+	is_mutating,
+	type_fields from "./guide.ms",
+	GuideFile, Receiver, guide_file, name_of, type_text from "./guide_text.ms",
+	extras from "./lint_walk.ms",
+	ModuleImports from "./view_tree.ms",
+	AST_NONE,
+	NK_ENUM_DECL,
+	NK_INTERFACE_DECL,
+	NK_TYPE_DECL,
+	NK_TYPE_FN,
+	NK_TYPE_REF from "@syntax/ast.ms",
+	parse from "@syntax/parser.ms",
+)
+
+// One source file of the project, by its project-relative path.
+export type MapSource {
+	path, text String
+}
+
+// A typed position of a declaration: a field, a case payload or an operation, and the
+// keys of the project types its type names.
+export type MapSlot {
+	name, ty String
+	mutating Bool = false
+	refs List[String] = []
+}
+
+export type MapFact {
+	key, file, kind, name String
+	exported Bool
+	line Int
+	slots List[MapSlot] = []
+}
+
+export type MapModel {
+	facts List[MapFact]
+	imports List[ModuleImports]
+}
+
+type Parsed {
+	path String
+	file GuideFile
+}
+
+fn line_of(source String, offset Int) Int {
+	bytes := source.to_bytes()
+	var line = 1
+	for i in 0..offset {
+		if bytes[i] == 10 { line += 1 }
+	}
+	return line
+}
+
+fn kind_of(tag UInt8) String {
+	if tag == NK_TYPE_DECL { return "type" }
+	if tag == NK_ENUM_DECL { return "alternative" }
+
+	return "interface"
+}
+
+fn is_data_decl(tag UInt8) Bool {
+	return tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL
+}
+
+export fn fact_key(file, kind, name String) String => f"{file}#{kind}#{name}"
+
+// The names a written type mentions, in the order it spells them.
+fn type_names(file GuideFile, node UInt32, var out List[String]) Void {
+	if node == AST_NONE { return }
+
+	ast := file.ast
+	tag := ast.tag(node)
+
+	if tag == NK_TYPE_FN {
+		fex := ast.lhs(node).to_int()
+		for i in 0..ast.extra[fex].to_int() {
+			type_names(file, ast.extra[fex + 1 + i], out)
+		}
+		type_names(file, ast.rhs(node), out)
+		return
+	}
+
+	if tag != NK_TYPE_REF { return }
+
+	ex := ast.rhs(node).to_int()
+	name_id := ast.lhs(node)
+
+	if name_id == 0 {
+		type_names(file, ast.extra[ex + 1], out)
+		if ast.extra[ex] == 3 { type_names(file, ast.extra[ex + 2], out) }
+		return
+	}
+
+	out.append(name_of(ast, name_id))
+	for arg in extras(ast, ex + 2, ast.extra[ex + 1].to_int()) {
+		type_names(file, arg, out)
+	}
+}
+
+fn field_slot(file GuideFile, f FieldRef) MapSlot {
+	return MapSlot(name_of(file.ast, f.name), type_text(file, f.type_node, Receiver()))
+}
+
+fn field_text(file GuideFile, f FieldRef) String {
+	return f"{name_of(file.ast, f.name)}: {type_text(file, f.type_node, Receiver())}"
+}
+
+fn data_slots(file GuideFile, decl UInt32) List[MapSlot] {
+	ast := file.ast
+	tag := ast.tag(decl)
+	if tag == NK_TYPE_DECL {
+		return type_fields(file, decl).map(f => field_slot(file, f))
+	}
+	if tag == NK_ENUM_DECL {
+		return enum_cases(file, decl).map(
+			c => MapSlot(
+				name_of(ast, c.name),
+				if c.fields.is_empty() {
+					""
+				} else {
+					f"({c.fields.map(f => field_text(file, f)).join(", ")})"
+				}
+			)
+		)
+	}
+
+	return interface_methods(file, decl).map(m => operation_slot(file, m))
+}
+
+fn operation_slot(file GuideFile, m UInt32) MapSlot {
+	ast := file.ast
+	ex := ast.rhs(m).to_int()
+	count := ast.extra[ex + 2].to_int()
+	params := (0..count).map(
+		i => f"{name_of(ast, ast.extra[ex + 3 + 2 * i])}: {type_text(file, ast.extra[ex + 6 + 2 * count + i], Receiver())}"
+	)
+	result := type_text(file, fn_result(ast, m), Receiver())
+	return MapSlot(
+		name_of(ast, ast.lhs(m)),
+		f"({params.join(", ")}) {result}",
+		is_mutating(ast, m),
+	)
+}
+
+// The type nodes a declaration's slots hold, one list per slot.
+fn slot_types(file GuideFile, decl UInt32) List[List[UInt32]] {
+	ast := file.ast
+	tag := ast.tag(decl)
+	if tag == NK_TYPE_DECL {
+		return type_fields(file, decl).map(f => [f.type_node])
+	}
+	if tag == NK_ENUM_DECL {
+		return enum_cases(file, decl).map(c => c.fields.map(f => f.type_node))
+	}
+
+	return interface_methods(file, decl).map(
+		m => {
+			ex := ast.rhs(m).to_int()
+			count := ast.extra[ex + 2].to_int()
+			var nodes = (0..count).map(i => ast.extra[ex + 6 + 2 * count + i])
+			nodes.append(fn_result(ast, m))
+			return nodes
+		}
+	)
+}
+
+fn directory(path String) String {
+	cut := path.last_index_of("/")
+	if cut == null { return "" }
+
+	return path.slice(0, cut + 1)
+}
+
+// `./shapes.ms` imported from `src/main.ms` names `src/shapes.ms`.
+fn resolve_path(from, path String) String {
+	var parts = List[String]()
+
+	for p in (directory(from) + path).split("/") {
+		if p == "." or p.is_empty() { continue }
+
+		if p == ".." and not parts.is_empty() and parts[parts.length() - 1] != ".." {
+			parts.pop()
+		} else {
+			parts.append(p)
+		}
+	}
+
+	return parts.join("/")
+}
+
+fn sorted_unique(paths List[String]) List[String] {
+	sorted := paths.sorted()
+	firsts := (0..sorted.length()).filter(i => i == 0 or sorted[i] != sorted[i - 1])
+	return firsts.map(i => sorted[i].clone())
+}
+
+// The key of the project type `name` names inside `file`: one it declares, or one it
+// imports from another project file.
+fn resolve_name(files List[Parsed], at Int, name String, known Set[String]) String {
+	own := fact_key(files[at].path, "type", name)
+	if known.contains(own) { return own }
+
+	for kind in ["alternative", "interface"] {
+		key := fact_key(files[at].path, kind, name)
+		if known.contains(key) { return key }
+	}
+
+	for b in files[at].file.ast.imports() {
+		bound := if b.alias.is_empty() { b.orig.clone() } else { b.alias.clone() }
+		if bound != name { continue }
+
+		target := resolve_path(files[at].path, b.path)
+
+		for kind in ["type", "alternative", "interface"] {
+			key := fact_key(target, kind, b.orig)
+			if known.contains(key) { return key }
+		}
+	}
+
+	return ""
+}
+
+fn declared_facts(parsed Parsed) List[MapFact] {
+	file := parsed.file
+	ast := file.ast
+	var out = List[MapFact]()
+
+	for decl in ast.decls {
+		tag := ast.tag(decl)
+		if not is_data_decl(tag) { continue }
+
+		kind := kind_of(tag)
+		name := decl_name(ast, decl)
+		out.append(
+			MapFact(
+				fact_key(parsed.path, kind, name),
+				parsed.path.clone(),
+				kind,
+				name,
+				is_exported(ast, decl),
+				line_of(file.source, ast.span(decl).start.to_int()),
+				data_slots(file, decl),
+			)
+		)
+	}
+
+	return out
+}
+
+fn fact_index(facts List[MapFact], key String) Int {
+	for i in 0..facts.length() {
+		if facts[i].key == key { return i }
+	}
+	return 0
+}
+
+fn attach_refs(files List[Parsed], var facts List[MapFact]) Void {
+	var known = Set[String]()
+	for f in facts {
+		known.add(f.key.clone())
+	}
+
+	for at in 0..files.length() {
+		file := files[at].file
+		ast := file.ast
+
+		for decl in ast.decls {
+			tag := ast.tag(decl)
+			if not is_data_decl(tag) { continue }
+
+			key := fact_key(files[at].path, kind_of(tag), decl_name(ast, decl))
+			types := slot_types(file, decl)
+			at_fact := fact_index(facts, key)
+
+			for s in 0..types.length() {
+				var names = List[String]()
+				for node in types[s] {
+					type_names(file, node, names)
+				}
+
+				var refs = List[String]()
+
+				for n in names {
+					target := resolve_name(files, at, n, known)
+					if not target.is_empty() and not refs.contains(target) {
+						refs.append(target)
+					}
+				}
+
+				facts[at_fact].slots[s].refs = refs
+			}
+		}
+	}
+}
+
+// The facts of the project's files, sorted by key, and what each file imports. A file
+// that does not parse contributes nothing.
+export fn map_facts(sources List[MapSource]) MapModel {
+	var files = List[Parsed]()
+	var facts = List[MapFact]()
+	var imports = List[ModuleImports]()
+
+	for s in sources {
+		ast := parse(0, s.text)
+		if not ast.diags.is_empty() { continue }
+
+		paths := sorted_unique(ast.import_paths())
+		parsed := Parsed(s.path.clone(), guide_file(s.path, s.text, ast))
+		facts.extend(declared_facts(parsed))
+		imports.append(ModuleImports(s.path.clone(), paths))
+		files.append(parsed)
+	}
+
+	attach_refs(files, facts)
+	facts.sort((a, b) => a.key.compare(b.key))
+	imports.sort((a, b) => a.file.compare(b.file))
+	return MapModel(facts, imports)
+}
