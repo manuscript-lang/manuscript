@@ -5,6 +5,7 @@ import (
 	eval_const_int from "./check_const.ms",
 	check_block, check_expr, resolve_type_node from "./check_expr.ms",
 	is_extern_flag,
+	is_recv_hold_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
 	read_fn_param_default,
@@ -385,7 +386,15 @@ export fn check_ast_impl(ast Ast) HirModule {
 			ptypes.append(cx.resolve_type(rname))
 			cx.type_subst["Self"] = ptypes[0]
 			pvars.append(recv_var)
-			pmodes.append(0)
+			pmodes.append(
+				if is_recv_move_flag(flags) {
+					1
+				} else if is_recv_hold_flag(flags) {
+					2
+				} else {
+					0
+				}
+			)
 			pdefs.append(HIR_NONE)
 		}
 

@@ -2942,6 +2942,11 @@ export fn emit_list_method(
 		d_k := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, k_id, ln, span.clone())
 		p0 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_v0 := cx.hir.add_node(HK_LOCAL_GET, ety, val_id, 0, span.clone())
+
+		// The appended slot is a placeholder the shifting overwrites: the value moves
+		// in at the final set, not here.
+		cx.hir.cloned_nodes.append(g_v0)
+
 		app_h := cx.hir.add_node(HK_LIST_APPEND, TY_VOID, p0, g_v0, span.clone())
 		g_k0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, k_id, 0, span.clone())
 		g_p0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, pos_id, 0, span.clone())
