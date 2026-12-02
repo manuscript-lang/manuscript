@@ -249,7 +249,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 		var offs = List[UInt32]()
 
 		for fi in 0..st.field_types.length() {
-			ft := if fi < st.field_borrows.length() and st.field_borrows[fi] {
+			ft := if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
 				MIR_TY_INT
 			} else {
 				st.field_types[fi]

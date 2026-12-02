@@ -145,8 +145,8 @@ export type MirStruct {
 	iface_methods List[UInt32] = []
 	// One runtime word that natives take and return by value (BigInt).
 	is_word Bool = false
-	// Fields that borrow a caller slot by pointer (non-escaping closure var captures).
-	field_borrows List[Bool] = []
+	// Fields stored as a pointer to a caller slot (non-escaping closure var captures).
+	field_is_ptr List[Bool] = []
 }
 
 export type MirEnum {

@@ -2323,7 +2323,7 @@ export fn lower_hir(hir HirModule) MirModule {
 			is_iface: s.is_iface,
 			iface_methods: s.iface_methods.clone(),
 			is_word: s.is_word,
-			field_borrows: s.field_borrows.clone(),
+			field_is_ptr: s.field_is_ptr.clone(),
 		)
 	)
 	enums := hir.enums.map(

@@ -246,7 +246,7 @@ fn is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 
 	fi := f.b[vi].to_int()
 	st := module.structs[si]
-	return fi < st.field_borrows.length() and st.field_borrows[fi]
+	return fi < st.field_is_ptr.length() and st.field_is_ptr[fi]
 }
 
 fn is_extern_direct(ty UInt32) Bool {
@@ -1448,7 +1448,7 @@ fn emit_inst(
 
 		while fi < fc {
 			val_id := f.extra[ex + 1 + fi]
-			fty := if fi < st.field_borrows.length() and st.field_borrows[fi] {
+			fty := if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
 				"ptr"
 			} else {
 				field_ty(module, st.field_types[fi])
@@ -2673,9 +2673,7 @@ export fn emit_llvm_ir(module MirModule) String {
 
 	for st in module.structs {
 		ftys := (0..st.field_types.length()).map(
-			fi => if fi < st.field_borrows.length() and st.field_borrows[
-				fi
-			] {
+			fi => if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
 				"ptr"
 			} else {
 				field_ty(module, st.field_types[fi])

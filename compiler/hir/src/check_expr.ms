@@ -729,7 +729,8 @@ fn check_lambda(
 		}
 
 		if any_borrow {
-			cx.hir.structs[env_sid.to_int()].field_borrows = cap_borrows
+			cx.hir.structs[env_sid.to_int()].field_borrows = cap_borrows.clone()
+			cx.hir.structs[env_sid.to_int()].field_is_ptr = cap_borrows
 		}
 	}
 

@@ -145,6 +145,8 @@ export type HirStruct {
 	field_defaults List[UInt32] = []
 	// Fields declared with a `&` type: they look at a value instead of owning one.
 	field_borrows List[Bool] = []
+	// Fields stored as a pointer to a caller slot (closure env var captures).
+	field_is_ptr List[Bool] = []
 	is_iface Bool = false
 	// Declared with `// ms: data`: a plain value that copies instead of moving.
 	is_data Bool = false
