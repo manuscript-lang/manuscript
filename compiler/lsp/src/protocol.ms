@@ -5,7 +5,7 @@ import (
 	Data from "@std/core.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
 
-	Position, Range from "./text.ms",
+	Range from "./text.ms",
 )
 
 // `value` as JSON text; `null` for a value with no JSON form.
