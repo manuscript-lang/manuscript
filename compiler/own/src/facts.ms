@@ -60,11 +60,6 @@ export type FnOwnFacts {
 	exit_drops List[DropSite]
 	overwrite_drops List[DropSite]
 	needs_drop_flag List[Bool]
-	// The nodes that hand an owner's value on (a move), in visit order.
-	moves List[UInt32] = []
-	// For each local, the local that owns the value it names: itself for an owner, the
-	// owner for a view. Locals that never own (copy types) name themselves.
-	roots List[Int] = []
 }
 
 export type OwnResult {

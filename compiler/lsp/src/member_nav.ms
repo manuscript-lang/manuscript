@@ -6,9 +6,9 @@
 import (
 	Checked, checked from "./hover.ms",
 	member_at, receiver_name, receiver_type from "./members.ms",
-	json_quote from "./rpc.ms",
+	Location, encode from "./protocol.ms",
 	receiver_of from "./std_index.ms",
-	Position, line_starts, offset_at, position_at from "./text.ms",
+	Position, line_starts, offset_at, range_between from "./text.ms",
 	Open, uri_of_file from "./workspace.ms",
 	type_show from "@hir/type_show.ms",
 	is_struct_ty from "@hir/types.ms",
@@ -82,20 +82,19 @@ fn method_site(done Checked, receiver, name String) MemberSite? {
 	return null
 }
 
-fn location(docs List[Open], site MemberSite, name String) String {
-	starts := line_starts(site.text)
-	a := position_at(site.text, starts, site.start)
-	b := position_at(site.text, starts, site.start + name.length())
-	return (
-		"[{\"uri\":"
-		+ json_quote(uri_of_file(docs, site.path))
-		+ ",\"range\":{\"start\":{\"line\":"
-		+ f"{a.line},\"character\":{a.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{b.line},\"character\":{b.character}"
-		+ "}}}]"
-	)
-}
+fn location(docs List[Open], site MemberSite, name String) String => encode(
+	[
+		Location(
+			uri_of_file(docs, site.path),
+			range_between(
+				site.text,
+				line_starts(site.text),
+				site.start,
+				site.start + name.length(),
+			),
+		)
+	]
+)
 
 // The declaration of the member whose name is written at `offset`, or `null` when it is
 // not a member of a project type.

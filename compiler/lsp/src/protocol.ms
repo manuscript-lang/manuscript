@@ -5,7 +5,7 @@ import (
 	Data from "@std/core.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
 
-	Range from "./text.ms",
+	Position, Range, line_starts, range_between from "./text.ms",
 )
 
 // `value` as JSON text; `null` for a value with no JSON form.
@@ -96,6 +96,101 @@ export type DocumentEdit {
 
 export type WorkspaceEdit {
 	documentChanges List[DocumentEdit]
+}
+
+export type Markup {
+	kind, value String
+}
+
+export type Hover {
+	contents Markup
+	range Range
+}
+
+// The hover result showing `text` for bytes `start` to `end` of `source`.
+export fn hover_result(source String, start, end Int, text String) String => encode(
+	Hover(
+		Markup("markdown", text.clone()),
+		range_between(source, line_starts(source), start, end),
+	)
+)
+
+export type CompletionItem {
+	label String
+	kind Int
+	sortText, filterText String
+	insertTextFormat Int
+	textEdit TextEdit
+	detail String? = null
+	additionalTextEdits List[TextEdit]? = null
+	documentation Markup? = null
+}
+
+// What an action reports as the problem it fixes.
+export type ActionDiagnostic {
+	range Range
+	message, code, source String
+}
+
+export type CodeAction {
+	title, kind String
+	edit WorkspaceEdit
+	diagnostics List[ActionDiagnostic]? = null
+	isPreferred Bool? = null
+}
+
+export type InlayHint {
+	position Position
+	label String
+	kind Int
+	paddingLeft, paddingRight Bool
+}
+
+export type ParameterInformation {
+	label String
+}
+
+export type SignatureInformation {
+	label String
+	parameters List[ParameterInformation]
+	documentation JsonValue
+}
+
+export type SignatureHelp {
+	signatures List[SignatureInformation]
+	activeSignature, activeParameter Int
+}
+
+// A symbol of the outline, with its members already written (a field, a case or a
+// method, each its own shape).
+export type DocumentSymbol {
+	name, detail String
+	kind Int
+	range, selectionRange Range
+	children List[JsonValue]? = null
+}
+
+// A field or enum case: it has no detail text.
+export type Member {
+	name String
+	kind Int
+	range, selectionRange Range
+}
+
+export type Method {
+	name, detail String
+	kind Int
+	range, selectionRange Range
+}
+
+export type SymbolInformation {
+	name String
+	kind Int
+	location Location
+}
+
+export type SemanticTokens {
+	data List[Int]
 }
 
 export type RenameOptions {

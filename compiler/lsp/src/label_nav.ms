@@ -4,10 +4,10 @@
 // A label written in a call: `scale: 2` names a parameter of the function, `x: 1` a
 // field of the record, `radius: 3` a field of the enum case.
 import (
-	is_word, range_json from "./completion_item.ms",
+	is_word from "./completion_item.ms",
 	member_declaration_text, param_type_text from "./hover.ms",
 	site_array, spec_path from "./navigation.ms",
-	json_quote from "./rpc.ms",
+	hover_result from "./protocol.ms",
 	StdIndex from "./std_index.ms",
 	Position, offset_at from "./text.ms",
 	Open, text_of_file, uri_of_file from "./workspace.ms",
@@ -255,13 +255,7 @@ export fn label_hover(
 	if text == null { return null }
 
 	at := find_name(source, offset - use.name.length() - 1, use.name)
-	return (
-		"{\"contents\":{\"kind\":\"markdown\",\"value\":"
-		+ json_quote(text)
-		+ "},\"range\":"
-		+ range_json(source, at, at + use.name.length())
-		+ "}"
-	)
+	return hover_result(source, at, at + use.name.length(), text)
 }
 
 // A case of an enum of this document written without its enum, as in a `match` pattern.
@@ -325,11 +319,10 @@ export fn case_hover(source String, position Position) String? {
 	use := case_use(parse(0, source), source, offset)
 	if use == null { return null }
 
-	return (
-		"{\"contents\":{\"kind\":\"markdown\",\"value\":"
-		+ json_quote(f"```manuscript\n{use.name} {use.owner}\n```")
-		+ "},\"range\":"
-		+ range_json(source, use.start, use.end)
-		+ "}"
+	return hover_result(
+		source,
+		use.start,
+		use.end,
+		f"```manuscript\n{use.name} {use.owner}\n```",
 	)
 }

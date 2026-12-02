@@ -11,7 +11,7 @@ import (
 	bundled_effects, effects_block, with_effects from "./effects.ms",
 	enclosing_type, expression_hover from "./expression_hover.ms",
 	member_at, member_text from "./members.ms",
-	json_quote from "./rpc.ms",
+	hover_result from "./protocol.ms",
 	StdIndex, site_declaration from "./std_index.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
 	read_fn_param_type_node, read_fn_ret_node from "@hir/check_helpers.ms",
@@ -508,23 +508,6 @@ export fn binding_type(done Checked?, ast Ast, source String, hit Occurrence) St
 	return loop_type_text(done, hit.def_start)
 }
 
-fn range_json(source String, a, b Int) String {
-	starts := line_starts(source)
-	from := position_at(source, starts, a)
-	to := position_at(source, starts, b)
-	return (
-		"{\"start\":{\"line\":"
-		+ f"{from.line}"
-		+ ",\"character\":"
-		+ f"{from.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{to.line}"
-		+ ",\"character\":"
-		+ f"{to.character}"
-		+ "}}"
-	)
-}
-
 fn occurrence_at(found List[Occurrence], offset Int) Occurrence? {
 	for item in found {
 		if item.start <= offset and offset <= item.end { return item.clone() }
@@ -549,13 +532,7 @@ fn member_hover(
 	text := member_text(done.graph, done.hir, std, done.file, ast, hit)
 	if text == null { return "null" }
 
-	return (
-		"{\"contents\":{\"kind\":\"markdown\",\"value\":"
-		+ json_quote(text)
-		+ "},\"range\":"
-		+ range_json(source, hit.start, hit.end)
-		+ "}"
-	)
+	return hover_result(source, hit.start, hit.end, text)
 }
 
 // The declaration of a built-in type or prelude function, which the bundled modules
@@ -650,13 +627,7 @@ fn prelude_hover(source String, std StdIndex, offset Int) String {
 		text := std_type_text(std, source.slice(a, b))
 		if text == null { return "null" }
 
-		return (
-			"{\"contents\":{\"kind\":\"markdown\",\"value\":"
-			+ json_quote(text)
-			+ "},\"range\":"
-			+ range_json(source, a, b)
-			+ "}"
-		)
+		return hover_result(source, a, b, text)
 	}
 
 	return "null"
@@ -734,11 +705,5 @@ export fn hover(
 }
 
 fn result_json(source String, hit Occurrence, text String) String {
-	return (
-		"{\"contents\":{\"kind\":\"markdown\",\"value\":"
-		+ json_quote(text)
-		+ "},\"range\":"
-		+ range_json(source, hit.start, hit.end)
-		+ "}"
-	)
+	return hover_result(source, hit.start, hit.end, text)
 }
