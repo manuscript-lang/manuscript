@@ -10,7 +10,8 @@ import (
 	read_fn_param_default,
 	read_fn_param_type_node,
 	read_fn_param_var,
-	read_fn_ret_node from "./check_helpers.ms",
+	read_fn_ret_node,
+	ret_is_borrow from "./check_helpers.ms",
 	Checker, MethodDeclRef from "./check_state.ms",
 	coerce_expr from "./check_types.ms",
 	FnSummary,
@@ -333,6 +334,11 @@ export fn check_ast_impl(ast Ast) HirModule {
 						param_names: mpnames,
 						param_types: mptypes,
 						ret_type: mret_ty,
+						ret_borrow: ret_is_borrow(
+							ast,
+							mex,
+							mpcount,
+						),
 						local_names: [],
 						local_types: [],
 						local_mut: [],
@@ -444,6 +450,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 				param_names: pnames,
 				param_types: ptypes,
 				ret_type: ret_ty,
+				ret_borrow: ret_is_borrow(ast, ex, pcount),
 				local_names: [],
 				local_types: [],
 				local_mut: [],
@@ -462,8 +469,8 @@ export fn check_ast_impl(ast Ast) HirModule {
 	while i < cx.hir.funcs.length() {
 		decl_i := cx.fn_decl_nodes[i]
 
-		// A lambda's body was checked where it is written.
-		if cx.body_nodes[i] == AST_NONE and not cx.hir.funcs[i].is_extern {
+		// A closure body lifted while checking another function is already complete.
+		if decl_i == AST_NONE and cx.body_nodes[i] == AST_NONE {
 			i += 1
 			continue
 		}

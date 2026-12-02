@@ -254,3 +254,123 @@ test "a clone of a record leaves the original usable" {
 	own := check_ownership(hir)
 	expect_equal(own.diags.length(), 0)?
 }
+
+test "a loop variable is a fresh value on every iteration" {
+	src := """
+		fn eat(move text String) Int {
+			return text.length()
+		}
+
+		fn each(seeds List[String]) Int {
+			var total = 0
+			for s in seeds.clone() {
+				total += eat(s)
+			}
+			return total
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+}
+
+test "a field of a borrowed parameter handed to a new owner needs a clone" {
+	src := """
+		type Slot {
+			value String
+		}
+
+		type Box {
+			text String
+		}
+
+		fn bad(slot Slot) Box {
+			return Box(slot.value)
+		}
+
+		fn good(slot Slot) Box {
+			return Box(slot.value.clone())
+		}
+
+		fn named(slot Slot) Int {
+			text := slot.value
+			return text.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 1)?
+	expect_true(own.diags[0].message.starts_with("`slot.value` belongs to `slot`"))?
+}
+
+test "an element of a list used after the loop is borrowed" {
+	src := """
+		type Slot {
+			value String
+		}
+
+		fn used_after() String {
+			taken := [Slot("a")]
+			var out = ""
+			for s in taken {
+				out = s.value
+			}
+			print(taken.length())
+			return out
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 1)?
+}
+
+test "a closure must not move a capture nor return a part of one" {
+	src := """
+		type Job {
+			name String
+		}
+
+		fn work(move j Job) Int {
+			return j.name.length()
+		}
+
+		fn make() fn() Int {
+			copy := Job("abc")
+			return () => work(copy)
+		}
+
+		fn part(job Job) String {
+			f := () => job.name
+			return f()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 2)?
+}
+
+test "a closure result that is a part of its parameter needs a clone" {
+	src := """
+		type Person {
+			name String
+		}
+
+		fn names(people List[Person]) Int {
+			ns := people.map(p => p.name)
+			return ns.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 1)?
+}
