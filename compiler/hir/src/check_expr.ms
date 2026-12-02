@@ -6,12 +6,12 @@ import (
 	block_always_exits,
 	branch_value_ty,
 	collect_non_null_vars,
+	collect_null_vars,
 	find_enum_case,
 	find_param_index,
 	infer_if_ty,
 	is_extern_flag,
 	is_recv_var_flag,
-	null_check_var,
 	read_fn_param_default,
 	read_fn_param_type_node,
 	read_fn_param_var,
@@ -115,6 +115,7 @@ import (
 	report_unknown_binding,
 	report_unknown_member,
 	report_unknown_type from "./resolve_diag.ms",
+	type_show from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
 	TY_BYTES,
@@ -147,8 +148,7 @@ import (
 	map_idx,
 	nullable_inner,
 	result_ok,
-	struct_idx,
-	type_display from "./types.ms",
+	struct_idx from "./types.ms",
 	AST_NONE,
 	Ast,
 	BOP_AND,
@@ -321,6 +321,33 @@ fn collect_ident_names(ast Ast, node UInt32, var out Map[String, Bool]) Void {
 	}
 }
 
+// Narrows each named nullable local to its inner type for the code that follows.
+fn narrow_non_null(var cx Checker, names List[String]) Void {
+	for nv in names {
+		lid := cx.locals.get(nv)
+
+		if lid != null {
+			lty := cx.local_types[lid.to_int()]
+			if is_nullable_ty(lty) { cx.narrowed[nv.clone()] = nullable_inner(lty) }
+		}
+	}
+}
+
+fn capture_get(var cx Checker, lid, ty UInt32, narrowed Bool, move span Span) UInt32 {
+	if not narrowed {
+		return cx.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span)
+	}
+
+	get_n := cx.hir.add_node(
+		HK_LOCAL_GET,
+		cx.local_types[lid.to_int()],
+		lid,
+		0,
+		span.clone(),
+	)
+	return cx.hir.add_node(HK_NULLABLE_UNWRAP, ty, get_n, 0, span)
+}
+
 fn check_lambda(
 	var cx Checker,
 	ast Ast,
@@ -393,6 +420,7 @@ fn check_lambda(
 	var cap_lids = List[UInt32]()
 	var cap_types = List[UInt32]()
 	var cap_muts = List[Bool]()
+	var cap_narrowed = List[Bool]()
 
 	for e in used.entries() {
 		if pname_set.contains(e.key) { continue }
@@ -400,9 +428,19 @@ fn check_lambda(
 		lid := cx.locals.get(e.key)
 		if lid == null { continue }
 
+		// A narrowed immutable capture keeps its narrowed type: the closure's copy
+		// is taken inside the branch that proved it present.
+		lty := cx.local_types[lid.to_int()]
+		nt := cx.narrowed.get(e.key)
+		is_narrowed := (
+			nt != null
+			and is_nullable_ty(lty)
+			and not cx.local_mut[lid.to_int()]
+		)
 		cap_names.append(e.key.clone())
 		cap_lids.append(lid)
-		cap_types.append(cx.local_types[lid.to_int()])
+		cap_types.append(if is_narrowed { nt or lty } else { lty })
+		cap_narrowed.append(is_narrowed)
 		cap_muts.append(cx.local_mut[lid.to_int()])
 	}
 
@@ -426,11 +464,11 @@ fn check_lambda(
 		env_ty = TY_STRUCT_BASE + env_sid
 
 		cap_gets := (0..cap_lids.length()).map(
-			k => cx.hir.add_node(
-				HK_LOCAL_GET,
-				cap_types[k],
+			k => capture_get(
+				cx,
 				cap_lids[k],
-				0,
+				cap_types[k],
+				cap_narrowed[k],
 				span.clone(),
 			)
 		)
@@ -1091,6 +1129,24 @@ fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 
 	return mono_fid
 }
 
+// Resolves a type node written in module `mi` (a type parameter's default) with that
+// module's names in scope.
+fn resolve_in_module(var cx Checker, mi Int, ast Ast, node UInt32) UInt32 {
+	saved_si := cx.struct_index
+	saved_ei := cx.enum_index
+	if mi < cx.mod_struct_scopes.length() {
+		cx.struct_index = cx.mod_struct_scopes[mi].clone()
+	}
+	if mi < cx.mod_enum_scopes.length() {
+		cx.enum_index = cx.mod_enum_scopes[mi].clone()
+	}
+
+	ty := resolve_type_node(cx, ast, node)
+	cx.struct_index = saved_si
+	cx.enum_index = saved_ei
+	return ty
+}
+
 fn infer_generic_fn_call(
 	var cx Checker,
 	base_fid UInt32,
@@ -1177,7 +1233,21 @@ fn infer_generic_fn_call(
 		}
 	}
 
-	targs := tparams.map(tp => inferred.get(tp) or TY_INT)
+	infos := callee_ast.type_param_info(decl)
+	var targs = List[UInt32]()
+
+	for k in 0..tparams.length() {
+		bound := inferred.get(tparams[k])
+
+		if bound != null {
+			targs.append(bound)
+		} else if k < infos.length() and infos[k].default != AST_NONE {
+			targs.append(resolve_in_module(cx, mi, callee_ast, infos[k].default))
+		} else {
+			targs.append(TY_INT)
+		}
+	}
+
 	return instantiate_func(cx, base_fid, targs)
 }
 
@@ -1308,17 +1378,11 @@ export fn check_block(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		if ast.tag(st_ast) == NK_EXPR_STMT and ast.tag(ast.lhs(st_ast)) == NK_IF {
 			if_n := ast.lhs(st_ast)
-			nv := null_check_var(ast, ast.lhs(if_n), false)
+			var nvs = List[String]()
+			collect_null_vars(ast, ast.lhs(if_n), nvs)
+
 			if_ex := ast.rhs(if_n).to_int()
-
-			if not nv.is_empty() and block_always_exits(ast, ast.extra[if_ex]) {
-				lid := cx.locals.get(nv)
-
-				if lid != null {
-					lty := cx.local_types[lid.to_int()]
-					if is_nullable_ty(lty) { cx.narrowed[nv] = nullable_inner(lty) }
-				}
-			}
+			if block_always_exits(ast, ast.extra[if_ex]) { narrow_non_null(cx, nvs) }
 		}
 	}
 
@@ -1383,7 +1447,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			) {
 				cx.report(
 					span.clone(),
-					f"expected return value of type {type_display(cx.current_ret)}",
+					f"expected return value of type {type_show(cx.hir, cx.current_ret)}",
 				)
 			}
 
@@ -1424,7 +1488,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		) {
 			cx.report(
 				span.clone(),
-				f"expected {type_display(cx.current_ret)}, found {type_display(ety)} in return",
+				f"expected {type_show(cx.hir, cx.current_ret)}, found {type_show(cx.hir, ety)} in return",
 			)
 		}
 
@@ -1475,7 +1539,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if not cx.has_error_ty(ann_ty) and not cx.has_error_ty(ity) and ann_ty != ity {
 			cx.report(
 				span.clone(),
-				f"expected {type_display(ann_ty)}, found {type_display(ity)} in `{name}`",
+				f"expected {type_show(cx.hir, ann_ty)}, found {type_show(cx.hir, ity)} in `{name}`",
 			)
 		}
 
@@ -1512,7 +1576,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and lty != rty {
 			cx.report(
 				span.clone(),
-				f"cannot assign {type_display(rty)} to `{name}` of type {type_display(lty)}",
+				f"cannot assign {type_show(cx.hir, rty)} to `{name}` of type {type_show(cx.hir, lty)}",
 			)
 		}
 		return cx.hir.add_node(HK_LOCAL_SET, TY_VOID, id, rhs, span)
@@ -1600,7 +1664,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if cty != TY_ERROR and cty != TY_BOOL {
 			cx.report(
 				span.clone(),
-				f"while condition must be Bool, found {type_display(cty)}",
+				f"while condition must be Bool, found {type_show(cx.hir, cty)}",
 			)
 		}
 		cx.loop_depth += 1
@@ -1947,7 +2011,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			) {
 				cx.report(
 					span.clone(),
-					f"unary `-` requires Int or Float, found {type_display(oty)}",
+					f"unary `-` requires Int or Float, found {type_show(cx.hir, oty)}",
 				)
 			}
 			cx.bump_purity(PURITY_PARTIAL)
@@ -1955,7 +2019,10 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		if oty != TY_ERROR and oty != TY_BOOL {
-			cx.report(span.clone(), f"`not` requires Bool, found {type_display(oty)}")
+			cx.report(
+				span.clone(),
+				f"`not` requires Bool, found {type_show(cx.hir, oty)}",
+			)
 		}
 		return cx.hir.add_node(HK_NOT, TY_BOOL, operand, 0, span)
 	}
@@ -2081,6 +2148,23 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			}
 
 			ex := ast.rhs(node).to_int()
+
+			// `Promise[T](id: id)` wraps a runtime slot id, which a promise value is.
+			if tname == "Promise" and tc == 1 and all_ok and ast.extra[ex] == 1 {
+				id_arg := ast.extra[ex + 1]
+				id_h := check_expr(
+					cx,
+					ast,
+					if ast.tag(id_arg) == NK_NAMED_ARG {
+						ast.rhs(id_arg)
+					} else {
+						id_arg
+					}
+				)
+				pty := cx.intern_promise_ty(targs[0])
+				return cx.hir.add_node(HK_CAST, pty, id_h, 0, span)
+			}
+
 			s_id := cx.struct_index.get(tname)
 
 			if s_id != null {
@@ -2952,7 +3036,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if rty != TY_ERROR and not is_result_ty(rty) {
 			cx.report(
 				span.clone(),
-				f"`?` requires a Result type, found {type_display(rty)}",
+				f"`?` requires a Result type, found {type_show(cx.hir, rty)}",
 			)
 		}
 		return cx.hir.add_node(HK_TRY, ok_ty, rv, 0, span)
@@ -3058,22 +3142,14 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if cty != TY_ERROR and cty != TY_BOOL {
 			cx.report(
 				span.clone(),
-				f"if condition must be Bool, found {type_display(cty)}",
+				f"if condition must be Bool, found {type_show(cx.hir, cty)}",
 			)
 		}
 
 		saved_n := cx.narrowed.clone()
 		var nvs = List[String]()
 		collect_non_null_vars(ast, cond_ast, nvs)
-
-		for nv in nvs {
-			lid := cx.locals.get(nv)
-
-			if lid != null {
-				lty := cx.local_types[lid.to_int()]
-				if is_nullable_ty(lty) { cx.narrowed[nv] = nullable_inner(lty) }
-			}
-		}
+		narrow_non_null(cx, nvs)
 
 		then_hir := check_block(cx, ast, then_ast)
 		cx.narrowed = saved_n
@@ -3082,16 +3158,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		if else_ast != AST_NONE {
 			saved_en := cx.narrowed.clone()
-			env := null_check_var(ast, cond_ast, false)
-
-			if not env.is_empty() {
-				lid := cx.locals.get(env)
-
-				if lid != null {
-					lty := cx.local_types[lid.to_int()]
-					if is_nullable_ty(lty) { cx.narrowed[env] = nullable_inner(lty) }
-				}
-			}
+			var envs = List[String]()
+			collect_null_vars(ast, cond_ast, envs)
+			narrow_non_null(cx, envs)
 
 			if ast.tag(else_ast) == NK_IF {
 				else_hir = check_expr(cx, ast, else_ast)
@@ -3504,8 +3573,13 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	var rhs_raw = HIR_NONE
 
 	if (
-		(op == BOP_EQ or op == BOP_NE)
-		and ast.tag(rhs_ast) == NK_NULL_LIT
+		(
+			(
+				(op == BOP_EQ or op == BOP_NE)
+				and ast.tag(rhs_ast) == NK_NULL_LIT
+			)
+			or op == BOP_OR
+		)
 		and ast.tag(lhs_ast) == NK_IDENT
 	) {
 		saved_n := cx.narrowed.clone()
@@ -3523,31 +3597,14 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		saved_n := cx.narrowed.clone()
 		var nvs = List[String]()
 		collect_non_null_vars(ast, lhs_ast, nvs)
-
-		for nv in nvs {
-			lid := cx.locals.get(nv)
-
-			if lid != null {
-				lty := cx.local_types[lid.to_int()]
-				if is_nullable_ty(lty) { cx.narrowed[nv] = nullable_inner(lty) }
-			}
-		}
-
+		narrow_non_null(cx, nvs)
 		rhs_raw = check_expr(cx, ast, rhs_ast)
 		cx.narrowed = saved_n
 	} else if op == BOP_OR {
 		saved_n := cx.narrowed.clone()
-		nv := null_check_var(ast, lhs_ast, false)
-
-		if not nv.is_empty() {
-			lid := cx.locals.get(nv)
-
-			if lid != null {
-				lty := cx.local_types[lid.to_int()]
-				if is_nullable_ty(lty) { cx.narrowed[nv] = nullable_inner(lty) }
-			}
-		}
-
+		var nvs = List[String]()
+		collect_null_vars(ast, lhs_ast, nvs)
+		narrow_non_null(cx, nvs)
 		rhs_raw = check_expr(cx, ast, rhs_ast)
 		cx.narrowed = saved_n
 	} else if (
@@ -3623,7 +3680,7 @@ fn check_var_expr(
 	) {
 		cx.report(
 			span.clone(),
-			f"argument `{label}`: expected {type_display(expected_ty)}, found {type_display(lty)}",
+			f"argument `{label}`: expected {type_show(cx.hir, expected_ty)}, found {type_show(cx.hir, lty)}",
 		)
 	}
 	return ptr_h
@@ -3660,7 +3717,7 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 			) {
 				cx.report(
 					elem_span,
-					f"expected {type_display(exp_elem)}, found {type_display(ety)}",
+					f"expected {type_show(cx.hir, exp_elem)}, found {type_show(cx.hir, ety)}",
 				)
 			}
 			elems.append(coerced)
@@ -3824,7 +3881,7 @@ fn resolve_call_args(
 			) {
 				cx.report(
 					span.clone(),
-					f"argument `{param_names[p_idx]}` to `{callee_name}`: expected {type_display(pty)}, found {type_display(aty)}",
+					f"argument `{param_names[p_idx]}` to `{callee_name}`: expected {type_show(cx.hir, pty)}, found {type_show(cx.hir, aty)}",
 				)
 			}
 		}
@@ -4072,6 +4129,7 @@ fn check_call(
 		}
 	}
 
+	// `Promise[T](id: id)` wraps a runtime slot id, which a promise value is.
 	s_id := cx.struct_index.get(name)
 
 	if s_id != null {

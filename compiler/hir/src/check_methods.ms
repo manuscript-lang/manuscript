@@ -101,6 +101,7 @@ import (
 	HK_WHILE,
 	HirStruct,
 	PURITY_PARTIAL from "./hir.ms",
+	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_BYTES,
 	TY_ERROR,
@@ -137,8 +138,7 @@ import (
 	map_idx,
 	nullable_inner,
 	result_ok,
-	struct_idx,
-	type_display from "./types.ms",
+	struct_idx from "./types.ms",
 	BOP_ADD,
 	BOP_AND,
 	BOP_DIV,
@@ -540,6 +540,52 @@ export fn emit_to_string(
 	return HIR_NONE
 }
 
+// `slice(start, end)` on a list or Bytes: a copy of [start, end), or an Error when
+// the bounds fall outside 0 <= start <= end <= length().
+fn emit_slice_result(
+	var cx Checker,
+	recv_val,
+	rty,
+	start_h,
+	end_h UInt32,
+	move span Span,
+) UInt32 {
+	res_ty := make_result_ty(rty)
+	tag_n := cx.hir.tags.length()
+	src_id := cx.declare_local(f"__lsl_s_{tag_n}", rty, false)
+	st_id := cx.declare_local(f"__lsl_a_{tag_n}", TY_INT, false)
+	en_id := cx.declare_local(f"__lsl_b_{tag_n}", TY_INT, false)
+	len_id := cx.declare_local(f"__lsl_l_{tag_n}", TY_INT, false)
+	d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
+	d_st := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, st_id, start_h, span.clone())
+	d_en := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, en_id, end_h, span.clone())
+	g_s0 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+	ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_s0, 0, span.clone())
+	d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone())
+	g_a0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
+	z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
+	c1 := cx.hir.add_node(HK_CMP_GE, TY_BOOL, g_a0, z0, span.clone())
+	g_a1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
+	g_b0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
+	c2 := cx.hir.add_node(HK_CMP_LE, TY_BOOL, g_a1, g_b0, span.clone())
+	g_b1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
+	g_l0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+	c3 := cx.hir.add_node(HK_CMP_LE, TY_BOOL, g_b1, g_l0, span.clone())
+	c12 := cx.hir.add_node(HK_AND, TY_BOOL, c1, c2, span.clone())
+	ok_c := cx.hir.add_node(HK_AND, TY_BOOL, c12, c3, span.clone())
+	g_s1 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+	g_a2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
+	g_b2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
+	sl := emit_list_slice_copy(cx, g_s1, rty, g_a2, g_b2, span.clone())
+	ok_h := cx.hir.add_node(HK_RES_OK, res_ty, sl, 0, span.clone())
+	err_s := cx.emit_str_lit("slice out of range", span.clone())
+	err_h := cx.hir.add_node(HK_RES_ERR, res_ty, err_s, 0, span.clone())
+	ie := cx.hir.push_extra(ok_h)
+	_eb := cx.hir.push_extra(err_h)
+	if_h := cx.hir.add_node(HK_IF, res_ty, ok_c, ie, span.clone())
+	return cx.emit_block_expr(res_ty, [d_src, d_st, d_en, d_len, if_h], span)
+}
+
 fn emit_list_slice_copy(
 	var cx Checker,
 	recv_val,
@@ -548,7 +594,11 @@ fn emit_list_slice_copy(
 	end_h UInt32,
 	move span Span,
 ) UInt32 {
-	ety := cx.list_elem(rty)
+	ety := if rty == TY_BYTES {
+		TY_UINT8
+	} else {
+		cx.list_elem(rty)
+	}
 	tag_n := cx.hir.tags.length()
 	src_id := cx.declare_local(f"__sl_s_{tag_n}", rty, false)
 	out_id := cx.declare_local(f"__sl_o_{tag_n}", rty, true)
@@ -1605,7 +1655,11 @@ export fn emit_bytes_method(
 		)
 	}
 
-	if (mname == "view" or mname == "slice") and argc == 2 {
+	if mname == "slice" and argc == 2 {
+		return emit_slice_result(cx, recv_val, TY_BYTES, args[0], args[1], span)
+	}
+
+	if mname == "view" and argc == 2 {
 		st_h := args[0]
 		en_h := args[1]
 		hex := cx.hir.push_extra(st_h)
@@ -1725,6 +1779,19 @@ export fn emit_bytes_method(
 	return HIR_NONE
 }
 
+// A read of the list being mutated: its local, or the place expression when it is a
+// path.
+fn list_read(var cx Checker, recv_local, recv_val, rty UInt32, move span Span) UInt32 {
+	if recv_local == HIR_NONE { return recv_val }
+	return cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span)
+}
+
+// The address of the list being mutated.
+fn list_place(var cx Checker, recv_local, ptr_h, rty UInt32, move span Span) UInt32 {
+	if recv_local == HIR_NONE { return ptr_h }
+	return cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span)
+}
+
 export fn emit_list_method(
 	var cx Checker,
 	recv_val,
@@ -1735,6 +1802,9 @@ export fn emit_list_method(
 	args List[UInt32],
 	move span Span,
 ) UInt32 {
+	// The mutators below read and write the receiver again, so they need a place: a
+	// local or an address (a field or element path such as `self.items`).
+	has_place := recv_local != HIR_NONE or ptr_h != HIR_NONE
 	if mname == "length" {
 		return cx.hir.add_node(HK_LIST_LEN, TY_INT, recv_val, 0, span)
 	}
@@ -2148,40 +2218,7 @@ export fn emit_list_method(
 	}
 
 	if mname == "slice" and argc == 2 {
-		res_ty := make_result_ty(rty)
-		tag_n := cx.hir.tags.length()
-		src_id := cx.declare_local(f"__lsl_s_{tag_n}", rty, false)
-		st_id := cx.declare_local(f"__lsl_a_{tag_n}", TY_INT, false)
-		en_id := cx.declare_local(f"__lsl_b_{tag_n}", TY_INT, false)
-		len_id := cx.declare_local(f"__lsl_l_{tag_n}", TY_INT, false)
-		d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
-		d_st := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, st_id, args[0], span.clone())
-		d_en := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, en_id, args[1], span.clone())
-		g_s0 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
-		ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_s0, 0, span.clone())
-		d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone())
-		g_a0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
-		z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
-		c1 := cx.hir.add_node(HK_CMP_GE, TY_BOOL, g_a0, z0, span.clone())
-		g_a1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
-		g_b0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
-		c2 := cx.hir.add_node(HK_CMP_LE, TY_BOOL, g_a1, g_b0, span.clone())
-		g_b1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
-		g_l0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
-		c3 := cx.hir.add_node(HK_CMP_LE, TY_BOOL, g_b1, g_l0, span.clone())
-		c12 := cx.hir.add_node(HK_AND, TY_BOOL, c1, c2, span.clone())
-		ok_c := cx.hir.add_node(HK_AND, TY_BOOL, c12, c3, span.clone())
-		g_s1 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
-		g_a2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
-		g_b2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
-		sl := emit_list_slice_copy(cx, g_s1, rty, g_a2, g_b2, span.clone())
-		ok_h := cx.hir.add_node(HK_RES_OK, res_ty, sl, 0, span.clone())
-		err_s := cx.emit_str_lit("slice out of range", span.clone())
-		err_h := cx.hir.add_node(HK_RES_ERR, res_ty, err_s, 0, span.clone())
-		ie := cx.hir.push_extra(ok_h)
-		_eb := cx.hir.push_extra(err_h)
-		if_h := cx.hir.add_node(HK_IF, res_ty, ok_c, ie, span.clone())
-		return cx.emit_block_expr(res_ty, [d_src, d_st, d_en, d_len, if_h], span)
+		return emit_slice_result(cx, recv_val, rty, args[0], args[1], span)
 	}
 
 	if (
@@ -2537,13 +2574,13 @@ export fn emit_list_method(
 		return cx.hir.add_node(HK_LIST_INSERT, TY_VOID, ptr_h, hex, span)
 	}
 
-	if mname == "replace" and argc == 2 and recv_local != HIR_NONE {
+	if mname == "replace" and argc == 2 and has_place {
 		ety := cx.list_elem(rty)
 		tag_n := cx.hir.tags.length()
 		idx_id := cx.declare_local(f"__lrp_i_{tag_n}", TY_INT, false)
 		old_id := cx.declare_local(f"__lrp_o_{tag_n}", ety, false)
 		d_idx := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, args[0], span.clone())
-		g_l0 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l0 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		old_v := cx.hir.add_node(HK_LIST_GET, ety, g_l0, g_i0, span.clone())
 		d_old := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, old_id, old_v, span.clone())
@@ -2557,7 +2594,7 @@ export fn emit_list_method(
 		return cx.emit_block_expr(ety, [d_idx, d_old, set_h, fin], span)
 	}
 
-	if mname == "swap" and argc == 2 and recv_local != HIR_NONE {
+	if mname == "swap" and argc == 2 and has_place {
 		ety := cx.list_elem(rty)
 		tag_n := cx.hir.tags.length()
 		i_id := cx.declare_local(f"__lsw_i_{tag_n}", TY_INT, false)
@@ -2566,21 +2603,21 @@ export fn emit_list_method(
 		b_id := cx.declare_local(f"__lsw_b_{tag_n}", ety, false)
 		d_i := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, i_id, args[0], span.clone())
 		d_j := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, j_id, args[1], span.clone())
-		g_l0 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l0 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
 		av := cx.hir.add_node(HK_LIST_GET, ety, g_l0, g_i0, span.clone())
 		d_a := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, a_id, av, span.clone())
-		g_l1 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l1 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		g_j0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 		bv := cx.hir.add_node(HK_LIST_GET, ety, g_l1, g_j0, span.clone())
 		d_b := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, b_id, bv, span.clone())
-		p1 := cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span.clone())
+		p1 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
 		g_b := cx.hir.add_node(HK_LOCAL_GET, ety, b_id, 0, span.clone())
 		h1 := cx.hir.push_extra(g_i1)
 		_v1 := cx.hir.push_extra(g_b)
 		s1 := cx.hir.add_node(HK_LIST_SET, TY_VOID, p1, h1, span.clone())
-		p2 := cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span.clone())
+		p2 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_j1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 		g_a := cx.hir.add_node(HK_LOCAL_GET, ety, a_id, 0, span.clone())
 		h2 := cx.hir.push_extra(g_j1)
@@ -2589,14 +2626,14 @@ export fn emit_list_method(
 		return cx.emit_block_expr(TY_VOID, [d_i, d_j, d_a, d_b, s1, s2], span)
 	}
 
-	if mname == "reverse" and recv_local != HIR_NONE {
+	if mname == "reverse" and has_place {
 		ety := cx.list_elem(rty)
 		tag_n := cx.hir.tags.length()
 		lo_id := cx.declare_local(f"__lrv_l_{tag_n}", TY_INT, true)
 		hi_id := cx.declare_local(f"__lrv_h_{tag_n}", TY_INT, true)
 		z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
 		d_lo := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, lo_id, z0, span.clone())
-		g_l0 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l0 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_l0, 0, span.clone())
 		one0 := cx.emit_int_lit(TY_INT, 1, span.clone())
 		lm1 := cx.hir.add_node(HK_SUB_CHECKED, TY_INT, ln, one0, span.clone())
@@ -2605,19 +2642,19 @@ export fn emit_list_method(
 		g_hi0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, hi_id, 0, span.clone())
 		cond := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_lo0, g_hi0, span.clone())
 		tmp_id := cx.declare_local(f"__lrv_t_{tag_n}", ety, false)
-		g_l1 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l1 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		g_lo1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, lo_id, 0, span.clone())
 		tv := cx.hir.add_node(HK_LIST_GET, ety, g_l1, g_lo1, span.clone())
 		d_tmp := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, tmp_id, tv, span.clone())
-		g_l2 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l2 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		g_hi1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, hi_id, 0, span.clone())
 		hv := cx.hir.add_node(HK_LIST_GET, ety, g_l2, g_hi1, span.clone())
-		p1 := cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span.clone())
+		p1 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_lo2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, lo_id, 0, span.clone())
 		h1 := cx.hir.push_extra(g_lo2)
 		_v1 := cx.hir.push_extra(hv)
 		s1 := cx.hir.add_node(HK_LIST_SET, TY_VOID, p1, h1, span.clone())
-		p2 := cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span.clone())
+		p2 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_hi2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, hi_id, 0, span.clone())
 		g_t := cx.hir.add_node(HK_LOCAL_GET, ety, tmp_id, 0, span.clone())
 		h2 := cx.hir.push_extra(g_hi2)
@@ -2642,7 +2679,7 @@ export fn emit_list_method(
 
 	if (
 		(mname == "insert" and argc == 2 or mname == "prepend" and argc == 1)
-		and recv_local != HIR_NONE
+		and has_place
 	) {
 		ety := cx.list_elem(rty)
 		idx_arg := if mname == "prepend" {
@@ -2662,10 +2699,10 @@ export fn emit_list_method(
 		k_id := cx.declare_local(f"__lin_k_{tag_n}", TY_INT, true)
 		d_pos := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, pos_id, idx_arg, span.clone())
 		d_val := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, val_id, val_arg, span.clone())
-		g_l0 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l0 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_l0, 0, span.clone())
 		d_k := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, k_id, ln, span.clone())
-		p0 := cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span.clone())
+		p0 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_v0 := cx.hir.add_node(HK_LOCAL_GET, ety, val_id, 0, span.clone())
 		app_h := cx.hir.add_node(HK_LIST_APPEND, TY_VOID, p0, g_v0, span.clone())
 		g_k0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, k_id, 0, span.clone())
@@ -2674,9 +2711,9 @@ export fn emit_list_method(
 		g_k1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, k_id, 0, span.clone())
 		one0 := cx.emit_int_lit(TY_INT, 1, span.clone())
 		km1 := cx.hir.add_node(HK_SUB_CHECKED, TY_INT, g_k1, one0, span.clone())
-		g_l1 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l1 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		prev_el := cx.hir.add_node(HK_LIST_GET, ety, g_l1, km1, span.clone())
-		p1 := cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span.clone())
+		p1 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_k2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, k_id, 0, span.clone())
 		h1 := cx.hir.push_extra(g_k2)
 		_v1 := cx.hir.push_extra(prev_el)
@@ -2687,7 +2724,7 @@ export fn emit_list_method(
 		upd_k := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, k_id, dec_k, span.clone())
 		wbody := cx.emit_block_expr(TY_VOID, [set_k, upd_k], span.clone())
 		wloop := cx.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone())
-		p2 := cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span.clone())
+		p2 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_p1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, pos_id, 0, span.clone())
 		g_v1 := cx.hir.add_node(HK_LOCAL_GET, ety, val_id, 0, span.clone())
 		h2 := cx.hir.push_extra(g_p1)
@@ -2700,15 +2737,15 @@ export fn emit_list_method(
 		)
 	}
 
-	if mname == "truncate" and argc == 1 and recv_local != HIR_NONE {
+	if mname == "truncate" and argc == 1 and has_place {
 		tag_n := cx.hir.tags.length()
 		tgt_id := cx.declare_local(f"__ltr_n_{tag_n}", TY_INT, false)
 		d_tgt := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, tgt_id, args[0], span.clone())
-		g_l0 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l0 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_l0, 0, span.clone())
 		g_t0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, tgt_id, 0, span.clone())
 		cond := cx.hir.add_node(HK_CMP_GT, TY_BOOL, ln, g_t0, span.clone())
-		p0 := cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span.clone())
+		p0 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		ety := cx.list_elem(rty)
 		pop_h := cx.hir.add_node(
 			HK_LIST_POP,
@@ -2725,7 +2762,7 @@ export fn emit_list_method(
 
 	if (
 		(mname == "splice" and argc == 3 or mname == "drain" and argc == 2)
-		and recv_local != HIR_NONE
+		and has_place
 	) {
 		tag_n := cx.hir.tags.length()
 		st_id := cx.declare_local(f"__lsp_s_{tag_n}", TY_INT, false)
@@ -2749,7 +2786,7 @@ export fn emit_list_method(
 		}
 
 		d_en := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, en_id, en_expr, span.clone())
-		g_l0 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l0 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_l0, 0, span.clone())
 		d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone())
 		var stmts = [d_st, d_en, d_len]
@@ -2758,7 +2795,7 @@ export fn emit_list_method(
 		if mname == "drain" {
 			ret_id = cx.declare_local(f"__lsp_r_{tag_n}", rty, false)
 
-			g_lr := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+			g_lr := list_read(cx, recv_local, recv_val, rty, span.clone())
 			g_sr := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
 			g_er := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
 			dr := emit_list_slice_copy(cx, g_lr, rty, g_sr, g_er, span.clone())
@@ -2773,7 +2810,7 @@ export fn emit_list_method(
 			)
 		}
 
-		g_l1 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l1 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
 		g_s0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
 		head := emit_list_slice_copy(cx, g_l1, rty, z0, g_s0, span.clone())
@@ -2792,7 +2829,7 @@ export fn emit_list_method(
 			)
 		}
 
-		g_l2 := cx.hir.add_node(HK_LOCAL_GET, rty, recv_local, 0, span.clone())
+		g_l2 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		g_e0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
 		g_ln := cx.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
 		tail := emit_list_slice_copy(cx, g_l2, rty, g_e0, g_ln, span.clone())
@@ -2807,10 +2844,10 @@ export fn emit_list_method(
 			)
 		)
 
-		p_clr := cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span.clone())
+		p_clr := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		stmts.append(cx.hir.add_node(HK_LIST_CLEAR, TY_VOID, p_clr, 0, span.clone()))
 
-		p_ext := cx.hir.add_node(HK_LOCAL_ADDR, rty, recv_local, 0, span.clone())
+		p_ext := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_o := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
 		stmts.append(cx.hir.add_node(HK_LIST_EXTEND, TY_VOID, p_ext, g_o, span.clone()))
 
@@ -4216,13 +4253,13 @@ export fn emit_binary_op(
 		if not cx.has_error_ty(lty_raw) and lty_raw != TY_BOOL {
 			cx.report(
 				span.clone(),
-				f"logical operator requires Bool, found {type_display(lty_raw)}",
+				f"logical operator requires Bool, found {type_show(cx.hir, lty_raw)}",
 			)
 		}
 		if not cx.has_error_ty(rty_raw) and rty_raw != TY_BOOL {
 			cx.report(
 				span.clone(),
-				f"logical operator requires Bool, found {type_display(rty_raw)}",
+				f"logical operator requires Bool, found {type_show(cx.hir, rty_raw)}",
 			)
 		}
 
@@ -4311,7 +4348,7 @@ export fn emit_binary_op(
 		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and lty != rty {
 			cx.report(
 				span.clone(),
-				f"cannot compare {type_display(lty)} and {type_display(rty)}",
+				f"cannot compare {type_show(cx.hir, lty)} and {type_show(cx.hir, rty)}",
 			)
 		}
 
@@ -4343,7 +4380,7 @@ export fn emit_binary_op(
 		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and not ok_ord {
 			cx.report(
 				span.clone(),
-				f"ordering comparison requires Int, found {type_display(lty)}",
+				f"ordering comparison requires Int, found {type_show(cx.hir, lty)}",
 			)
 		}
 
@@ -4362,10 +4399,16 @@ export fn emit_binary_op(
 
 	// Arithmetic ops: explicit checked operations in HIR.
 	if not cx.has_error_ty(lty) and not is_int_type(lty) and not is_float_type(lty) {
-		cx.report(span.clone(), f"arithmetic requires Int, found {type_display(lty)}")
+		cx.report(
+			span.clone(),
+			f"arithmetic requires Int, found {type_show(cx.hir, lty)}",
+		)
 	}
 	if not cx.has_error_ty(rty) and not is_int_type(rty) and not is_float_type(rty) {
-		cx.report(span.clone(), f"arithmetic requires Int, found {type_display(rty)}")
+		cx.report(
+			span.clone(),
+			f"arithmetic requires Int, found {type_show(cx.hir, rty)}",
+		)
 	}
 	cx.bump_purity(PURITY_PARTIAL)
 
