@@ -130,6 +130,11 @@ import (
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
+	NS_ADDR_IN,
+	NS_ADDR_MUT,
+	NS_ERR_SLOT,
+	NS_VALUE_DESC,
+	native_sigs from "@natives/native_sigs.ms",
 )
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1
@@ -138,6 +143,55 @@ STATIC_STR_TAG Int := -9223372036854775807 - 1
 fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 	if lty == MIR_TY_BYTES { return MIR_TY_UINT8 }
 	return module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+}
+
+// A struct field's LLVM type; a `Void` field (`Slot[Void]`) keeps a byte so the struct
+// stays valid.
+fn field_ty(module MirModule, ty UInt32) String {
+	if ty == MIR_TY_VOID { return "i8" }
+	return llvm_ty(module, ty)
+}
+
+// The runtime function a generic extern instance (`msrt_promise_put__M3`) stands for.
+fn native_symbol(name String) String {
+	parts := name.split("__M")
+	return parts[0].clone()
+}
+
+// The native's parameter kinds when it takes a type descriptor of a generic value
+// (`msrt_promise_put[T]`), else none: such a call passes the value's address and the
+// descriptor, which the written operands do not carry.
+fn described_kinds(name String) List[Int] {
+	if not name.contains("__M") { return [] }
+
+	symbol := native_symbol(name)
+	for sig in native_sigs() {
+		if sig.name == symbol and sig.kinds.contains(NS_VALUE_DESC) {
+			return sig.kinds.clone()
+		}
+	}
+	return []
+}
+
+// How many of `kinds` take a written operand or descriptor: the out slot and error slot
+// of a `T?` or `T!` result come after them.
+fn described_count(kinds List[Int], ret UInt32) Int {
+	var n = kinds.length()
+	if ret < MIR_TY_NULLABLE_BASE or n == 0 { return n }
+
+	if kinds[n - 1] == NS_ERR_SLOT { n -= 1 }
+	if n > 0 and kinds[n - 1] == NS_ADDR_MUT { n -= 1 }
+	return n
+}
+
+// The type a generic native's descriptor stands for: the last value passed by address,
+// else the payload of its optional or result.
+fn described_type(has_addressed Bool, addressed, ret UInt32) UInt32 {
+	if has_addressed { return addressed }
+	if ret >= MIR_TY_RESULT_BASE { return ret - MIR_TY_RESULT_BASE }
+	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
+
+	return ret
 }
 
 fn llvm_ty(module MirModule, ty UInt32) String {
@@ -1288,9 +1342,10 @@ fn emit_inst(
 
 		while fi < fc {
 			val_id := f.extra[ex + 1 + fi]
-			fty := llvm_ty(module, st.field_types[fi])
+			fty := field_ty(module, st.field_types[fi])
 			dst := if fi + 1 == fc { f"%v{id}" } else { f"%si_{id}_{fi}" }
-			lines.append(f"  {dst} = insertvalue {sty} {cur}, {fty} %v{val_id}, {fi}")
+			fval := if st.field_types[fi] == MIR_TY_VOID { "0" } else { f"%v{val_id}" }
+			lines.append(f"  {dst} = insertvalue {sty} {cur}, {fty} {fval}, {fi}")
 			cur = dst
 			fi += 1
 		}
@@ -1302,6 +1357,8 @@ fn emit_inst(
 	}
 
 	if op == MOP_FIELD_GET {
+		if ty == MIR_TY_VOID { return }
+
 		sty := llvm_ty(module, f.tys[a.to_int()])
 		lines.append(f"  %v{id} = extractvalue {sty} %v{a}, {b}")
 		return
@@ -1312,6 +1369,8 @@ fn emit_inst(
 		ex := b.to_int()
 		fidx := f.extra[ex]
 		val_id := f.extra[ex + 1]
+		if f.tys[val_id.to_int()] == MIR_TY_VOID { return }
+
 		fty := llvm_ty(module, f.tys[val_id.to_int()])
 		lines.append(
 			f"  %fp{id} = getelementptr inbounds {sty}, ptr %l{a}, i32 0, i32 {fidx}"
@@ -1344,6 +1403,8 @@ fn emit_inst(
 	}
 
 	if op == MOP_LOCAL_LOAD {
+		if ty == MIR_TY_VOID { return }
+
 		lty := llvm_ty(module, f.local_types[a.to_int()])
 		lines.append(f"  %v{id} = load {lty}, ptr %l{a}")
 		return
@@ -1590,6 +1651,16 @@ fn emit_inst(
 		if callee.is_extern {
 			var arg_strs = List[String]()
 			var ai = 0
+			kinds := described_kinds(callee.name)
+			limit := described_count(kinds, ty)
+			var ki = 0
+			var has_addressed = false
+			var addressed = MIR_TY_VOID
+			callee_name := if kinds.is_empty() {
+				callee.name.clone()
+			} else {
+				native_symbol(callee.name)
+			}
 
 			while ai < argc {
 				arg_id := f.extra[ex + 1 + ai]
@@ -1600,7 +1671,51 @@ fn emit_inst(
 					f.tys[arg_id.to_int()]
 				}
 
-				if is_var {
+				while ki < limit and kinds[ki] == NS_VALUE_DESC {
+					arg_strs.append(
+						f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+					)
+					ki += 1
+				}
+
+				by_address := (
+					ki < limit
+					and (
+						kinds[ki] == NS_ADDR_MUT
+						or kinds[ki] == NS_ADDR_IN
+					)
+				)
+				if ki < limit { ki += 1 }
+
+				if pty >= MIR_TY_FN_BASE and pty < MIR_TY_NULLABLE_BASE and not is_var {
+					cty := llvm_ty(module, pty)
+					lines.append(f"  %nc_{id}_{ai} = call ptr @malloc(i64 40)")
+					lines.append(f"  store ptr null, ptr %nc_{id}_{ai}")
+					lines.append(
+						f"  %ncd_{id}_{ai} = getelementptr i8, ptr %nc_{id}_{ai}, i64 8"
+					)
+					lines.append(
+						f"  store ptr @.ms_native_closure_drop, ptr %ncd_{id}_{ai}"
+					)
+					lines.append(
+						f"  %ncc_{id}_{ai} = getelementptr i8, ptr %nc_{id}_{ai}, i64 16"
+					)
+					lines.append(
+						f"  store ptr @.ms_native_closure_run, ptr %ncc_{id}_{ai}"
+					)
+					lines.append(
+						f"  %ncp_{id}_{ai} = getelementptr i8, ptr %nc_{id}_{ai}, i64 24"
+					)
+					lines.append(f"  store {cty} %v{arg_id}, ptr %ncp_{id}_{ai}")
+					arg_strs.append(f"ptr %nc_{id}_{ai}")
+				} else if by_address {
+					aty := llvm_ty(module, pty)
+					lines.append(f"  %ea_{id}_{ai} = alloca {aty}")
+					lines.append(f"  store {aty} %v{arg_id}, ptr %ea_{id}_{ai}")
+					arg_strs.append(f"ptr %ea_{id}_{ai}")
+					has_addressed = true
+					addressed = pty
+				} else if is_var {
 					arg_strs.append(f"ptr %v{arg_id}")
 				} else if is_extern_direct(pty) {
 					if pty == MIR_TY_BOOL {
@@ -1644,17 +1759,24 @@ fn emit_inst(
 				ai += 1
 			}
 
+			while ki < limit and kinds[ki] == NS_VALUE_DESC {
+				arg_strs.append(
+					f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+				)
+				ki += 1
+			}
+
 			if ty == MIR_TY_VOID {
-				lines.append(f"  call void @{callee.name}({arg_strs.join(", ")})")
+				lines.append(f"  call void @{callee_name}({arg_strs.join(", ")})")
 			} else if is_extern_direct(ty) {
 				if ty == MIR_TY_BOOL {
 					lines.append(
-						f"  %er_{id} = call i8 @{callee.name}({arg_strs.join(", ")})"
+						f"  %er_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
 					)
 					lines.append(f"  %v{id} = icmp ne i8 %er_{id}, 0")
 				} else {
 					lines.append(
-						f"  %v{id} = call {llvm_ty(module, ty)} @{callee.name}({arg_strs.join(", ")})"
+						f"  %v{id} = call {llvm_ty(module, ty)} @{callee_name}({arg_strs.join(", ")})"
 					)
 				}
 			} else if ty >= MIR_TY_RESULT_BASE {
@@ -1666,7 +1788,7 @@ fn emit_inst(
 				if ok_id == MIR_TY_VOID {
 					arg_strs.append(f"ptr %ee_{id}")
 					lines.append(
-						f"  %eok_{id} = call i8 @{callee.name}({arg_strs.join(", ")})"
+						f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
 					)
 					lines.append(f"  %eb_{id} = icmp eq i8 %eok_{id}, 0")
 					lines.append(f"  %ev_{id} = load %MsString, ptr %ee_{id}")
@@ -1683,7 +1805,7 @@ fn emit_inst(
 					arg_strs.append(f"ptr %eo_{id}")
 					arg_strs.append(f"ptr %ee_{id}")
 					lines.append(
-						f"  %eok_{id} = call i8 @{callee.name}({arg_strs.join(", ")})"
+						f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
 					)
 					lines.append(f"  %eb_{id} = icmp eq i8 %eok_{id}, 0")
 					lines.append(f"  %ov_{id} = load {ok_ty}, ptr %eo_{id}")
@@ -1705,7 +1827,7 @@ fn emit_inst(
 				lines.append(f"  store {inner_ty} zeroinitializer, ptr %eo_{id}")
 				arg_strs.append(f"ptr %eo_{id}")
 				lines.append(
-					f"  %eok_{id} = call i8 @{callee.name}({arg_strs.join(", ")})"
+					f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
 				)
 				lines.append(f"  %eb_{id} = icmp ne i8 %eok_{id}, 0")
 				lines.append(f"  %ev_{id} = load {inner_ty}, ptr %eo_{id}")
@@ -1720,7 +1842,7 @@ fn emit_inst(
 				lines.append(f"  %eo_{id} = alloca {rty}")
 				lines.append(f"  store {rty} zeroinitializer, ptr %eo_{id}")
 				arg_strs.append(f"ptr %eo_{id}")
-				lines.append(f"  call void @{callee.name}({arg_strs.join(", ")})")
+				lines.append(f"  call void @{callee_name}({arg_strs.join(", ")})")
 				lines.append(f"  %v{id} = load {rty}, ptr %eo_{id}")
 			}
 
@@ -2128,7 +2250,7 @@ fn emit_func_with_dbg(
 	for l in 0..f.local_types.length() {
 		if l < f.param_is_var.length() and f.param_is_var[l] { continue }
 
-		lines.append(f"  %l{l} = alloca {llvm_ty(module, f.local_types[l])}")
+		lines.append(f"  %l{l} = alloca {field_ty(module, f.local_types[l])}")
 	}
 
 	for p in 0..f.param_count.to_int() {
@@ -2274,7 +2396,7 @@ export fn emit_llvm_ir(module MirModule) String {
 	)
 
 	for st in module.structs {
-		ftys := st.field_types.map(ft => llvm_ty(module, ft))
+		ftys := st.field_types.map(ft => field_ty(module, ft))
 		lines.append(f"%struct.{st.name} = type \{ {ftys.join(", ")} \}")
 	}
 
@@ -2337,6 +2459,25 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_list_repeat(ptr, ptr, i64, ptr)")
 		lines.append("declare void @msrt_list_sort_ints(ptr, i64)")
 		lines.append("declare void @msrt_list_sort_in_place(ptr, ptr, ptr, ptr)")
+
+		// A closure the runtime runs (a promise's work): a 16-byte object header, the
+		// code the runtime calls with the closure and the promise id, then the closure
+		// pair.
+		lines.append("declare void @free(ptr)")
+		lines.append("define internal void @.ms_native_closure_drop(ptr %obj) {")
+		lines.append("  call void @free(ptr %obj)")
+		lines.append("  ret void")
+		lines.append("}")
+		lines.append(
+			"define internal void @.ms_native_closure_run(ptr %obj, i64 %id) {"
+		)
+		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
+		lines.append("  %fp = load ptr, ptr %fpp")
+		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
+		lines.append("  %ep = load ptr, ptr %epp")
+		lines.append("  call void %fp(ptr %ep, i64 %id)")
+		lines.append("  ret void")
+		lines.append("}")
 		lines.append("define internal i64 @.ms_cmp_str(ptr %env, ptr %a, ptr %b) {")
 		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
 		lines.append("  ret i64 %r")
@@ -2454,17 +2595,41 @@ export fn emit_llvm_ir(module MirModule) String {
 		f := module.funcs[f_idx]
 
 		if f.is_extern {
-			if declared.contains(f.name) or f.name.contains("__") { continue }
+			kinds := described_kinds(f.name)
+			symbol := if kinds.is_empty() {
+				f.name.clone()
+			} else {
+				native_symbol(f.name)
+			}
+			if declared.contains(symbol) or (kinds.is_empty() and f.name.contains("__")) { continue }
 
-			declared[f.name.clone()] = true
+			declared[symbol.clone()] = true
 
 			var ptys = List[String]()
+			limit := described_count(kinds, f.ret_type)
+			var ki = 0
 
 			for p in 0..f.param_count.to_int() {
 				pty := f.local_types[p]
 				is_var := p < f.param_is_var.length() and f.param_is_var[p]
 
-				if is_var {
+				while ki < limit and kinds[ki] == NS_VALUE_DESC {
+					ptys.append("ptr")
+					ki += 1
+				}
+
+				by_address := (
+					ki < limit
+					and (
+						kinds[ki] == NS_ADDR_MUT
+						or kinds[ki] == NS_ADDR_IN
+					)
+				)
+				if ki < limit { ki += 1 }
+
+				if by_address {
+					ptys.append("ptr")
+				} else if is_var {
 					ptys.append("ptr")
 				} else if is_extern_direct(pty) {
 					ptys.append(
@@ -2494,6 +2659,11 @@ export fn emit_llvm_ir(module MirModule) String {
 				}
 			}
 
+			while ki < limit and kinds[ki] == NS_VALUE_DESC {
+				ptys.append("ptr")
+				ki += 1
+			}
+
 			var rty_s = "void"
 
 			if f.ret_type == MIR_TY_VOID {
@@ -2521,7 +2691,7 @@ export fn emit_llvm_ir(module MirModule) String {
 				ptys.append("ptr")
 			}
 
-			lines.append(f"declare {rty_s} @{f.name}({ptys.join(", ")})")
+			lines.append(f"declare {rty_s} @{symbol}({ptys.join(", ")})")
 			continue
 		}
 

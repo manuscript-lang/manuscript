@@ -6,6 +6,7 @@ import (
 	MIR_TY_STRING,
 	MIR_TY_VOID,
 	MOP_ADD_CHK,
+	MOP_CALL,
 	MOP_FIELD_GET,
 	MOP_ICONST,
 	MOP_PRINT_INT,
@@ -147,4 +148,32 @@ test "emits %MsMap, %MsTypeDesc, and msrt_map_add for Map[String, UInt32]" {
 	expect_true(ir.contains("%MsTypeDesc = type"))?
 	expect_true(ir.contains("@.desc_map.0"))?
 	expect_true(ir.contains("@msrt_map_add"))?
+}
+
+test "emits a generic native with the value's address and its type descriptor" {
+	var put = mir_func_new(
+		"msrt_promise_put__M1",
+		false,
+		3,
+		[MIR_TY_INT, MIR_TY_INT, MIR_TY_INT],
+		MIR_TY_VOID,
+	)
+	put.is_extern = true
+
+	var f = mir_func_new("main", false, 0, [], MIR_TY_VOID)
+	bb := f.new_block()
+	a := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(7), 0, span_none())
+	b := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(8), 0, span_none())
+	c := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
+	ex := f.push_extra(3)
+	_x0 := f.push_extra(a)
+	_x1 := f.push_extra(b)
+	_x2 := f.push_extra(c)
+	_call := f.emit(bb, MOP_CALL, MIR_TY_VOID, 1, ex, span_none())
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(MirModule(funcs: [f, put], uses_runtime: true))
+	expect_true(ir.contains("declare void @msrt_promise_put(i64, ptr, ptr, i64)"))?
+	expect_true(ir.contains("call void @msrt_promise_put(i64 %v"))?
+	expect_true(ir.contains("ptr @msrt_desc_int, i64 %v"))?
 }
