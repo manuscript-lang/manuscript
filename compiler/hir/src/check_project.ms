@@ -228,7 +228,7 @@ fn register_project_structs(
 				ftypes.append(ft)
 				fdefs.append(
 					if fd_node != AST_NONE and (
-						not mod.path.contains("/stdlib/")
+						not mod.is_stdlib
 						or is_simple_default(mod.ast, fd_node)
 					) {
 						coerce_expr(
@@ -467,10 +467,7 @@ fn register_project_funcs(
 				raw_pd := read_fn_param_default(mod.ast, ex, pcount, i)
 
 				if raw_pd != AST_NONE {
-					is_simp := (
-						not mod.path.contains("/stdlib/")
-						or is_simple_default(mod.ast, raw_pd)
-					)
+					is_simp := (not mod.is_stdlib or is_simple_default(mod.ast, raw_pd))
 
 					if is_simp {
 						pdefs.append(
@@ -738,9 +735,7 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 		for mid_u in graph.topo_order {
 			mi := mid_u.to_int()
 			mod := graph.modules[mi]
-			if mod.is_stdlib or mod.path.contains(
-				"/stdlib/"
-			) { continue }
+			if mod.is_stdlib { continue }
 
 			flabel := test_file_label(mod.path)
 
@@ -780,10 +775,8 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 	}
 
 	var checked = cx.hir.funcs.map(_f => false)
-
 	for i in 0..cx.hir.funcs.length() {
-		mod_path := graph.modules[cx.body_mod_ids[i]].path
-		if not mod_path.contains("/stdlib/") {
+		if not graph.modules[cx.body_mod_ids[i]].is_stdlib {
 			cx.pending_funcs.append(i.to_uint32() or 0)
 		}
 	}

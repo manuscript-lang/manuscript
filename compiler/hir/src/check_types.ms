@@ -15,30 +15,45 @@ import (
 	HK_RES_ERR,
 	HK_RES_OK from "./hir.ms",
 	TY_ANY,
+	TY_BOOL,
 	TY_ERROR,
 	TY_ERROR_VAL,
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
 	TY_NULL,
+	TY_SET_BASE,
 	TY_STRING,
+	fn_ty_idx,
 	is_float_type,
+	is_fn_ty,
 	is_int_type,
 	is_list_ty,
 	is_map_ty,
 	is_nullable_ty,
+	is_promise_ty,
 	is_result_ty,
+	is_set_ty,
 	is_struct_ty,
+	map_idx,
 	nullable_inner,
 	result_ok,
+	set_idx,
 	struct_idx from "./types.ms",
-	AST_NONE, Ast, NK_TYPE_REF from "@syntax/ast.ms",
+	AST_NONE, Ast, NK_TYPE_FN, NK_TYPE_REF from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
 
 export fn targs_key(
 	targs List[UInt32]
 ) String => targs.map(t => f"{t.to_int()}").join("_")
+
+export fn intern_set_ty(var cx Checker, elem UInt32) UInt32 {
+	mty := cx.intern_map_ty(elem, TY_BOOL)
+	return TY_SET_BASE + (map_idx(mty).to_uint32() or 0)
+}
+
+export fn set_elem(cx Checker, sty UInt32) UInt32 => cx.hir.map_keys[set_idx(sty)]
 
 export fn infer_type_bindings(
 	var cx Checker,
@@ -49,6 +64,35 @@ export fn infer_type_bindings(
 	var inferred Map[String, UInt32],
 ) Void {
 	if pt_node == AST_NONE or actual_ty == TY_ERROR { return }
+
+	if pt_ast.tag(pt_node) == NK_TYPE_FN {
+		if not is_fn_ty(actual_ty) { return }
+
+		fi := fn_ty_idx(actual_ty)
+		fparams := cx.hir.fn_sig_params[fi].clone()
+		fret := cx.hir.fn_sig_rets[fi]
+		fex := pt_ast.lhs(pt_node).to_int()
+		pc := pt_ast.extra[fex].to_int()
+		for k in 0..pc {
+			if k < fparams.length() {
+				infer_type_bindings(
+					cx,
+					pt_ast,
+					pt_ast.extra[fex + 1 + k],
+					fparams[k],
+					tparam_set,
+					inferred,
+				)
+			}
+		}
+
+		rt_node := pt_ast.rhs(pt_node)
+		if rt_node != AST_NONE {
+			infer_type_bindings(cx, pt_ast, rt_node, fret, tparam_set, inferred)
+		}
+		return
+	}
+
 	if pt_ast.tag(pt_node) != NK_TYPE_REF { return }
 
 	name_id := pt_ast.lhs(pt_node)
@@ -87,6 +131,8 @@ export fn infer_type_bindings(
 	tname := pt_ast.strings.get(name_id).clone()
 
 	if tparam_set.contains(tname) {
+		if actual_ty == TY_NULL or actual_ty == TY_ANY { return }
+
 		if not inferred.contains(tname) {
 			inferred[tname] = actual_ty
 		}
@@ -99,6 +145,34 @@ export fn infer_type_bindings(
 			pt_ast,
 			pt_ast.extra[ex + 2],
 			cx.list_elem(actual_ty),
+			tparam_set,
+			inferred,
+		)
+		return
+	}
+
+	if tname == "Set" and ex + 2 < pt_ast.extra.length() and is_set_ty(actual_ty) {
+		infer_type_bindings(
+			cx,
+			pt_ast,
+			pt_ast.extra[ex + 2],
+			set_elem(cx, actual_ty),
+			tparam_set,
+			inferred,
+		)
+		return
+	}
+
+	if (
+		tname == "Promise"
+		and ex + 2 < pt_ast.extra.length()
+		and is_promise_ty(actual_ty)
+	) {
+		infer_type_bindings(
+			cx,
+			pt_ast,
+			pt_ast.extra[ex + 2],
+			cx.promise_inner(actual_ty),
 			tparam_set,
 			inferred,
 		)
@@ -134,6 +208,42 @@ export fn infer_type_bindings(
 			tparam_set,
 			inferred,
 		)
+		return
+	}
+
+	if (
+		is_struct_ty(actual_ty)
+		and ex + 1 < pt_ast.extra.length()
+		and pt_ast.extra[ex + 1] > 0
+	) {
+		st_name := cx.hir.structs[struct_idx(actual_ty)].name.clone()
+		prefix := f"{tname}__M"
+
+		if st_name.starts_with(prefix) {
+			suffix := st_name.slice(prefix.length(), st_name.length())
+			parts := suffix.split("_")
+			tc := pt_ast.extra[ex + 1].to_int()
+
+			for k in 0..tc {
+				if k >= parts.length() { break }
+
+				parsed := parts[k].parse_int()
+
+				if parsed != null {
+					at := parsed.to_uint32() or 0
+					if at != TY_ERROR {
+						infer_type_bindings(
+							cx,
+							pt_ast,
+							pt_ast.extra[ex + 2 + k],
+							at,
+							tparam_set,
+							inferred,
+						)
+					}
+				}
+			}
+		}
 	}
 }
 
