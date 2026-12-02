@@ -669,6 +669,7 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 	self.use_local(rhs, place.to_uint32() or 0, false)
 	self.root[lid.to_int()] = self.root[place]
 	self.mutable[lid.to_int()] = true
+	self.views[lid.to_int()] = true
 	self.bound_at[lid.to_int()] = stmt
 	self.broken[lid.to_int()] = HIR_NONE
 	self.state[lid.to_int()] = OWN_LIVE
@@ -746,6 +747,11 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 
 	self.use_local(rhs, source.to_uint32() or 0, false)
 	self.root[lid.to_int()] = self.root[source]
+
+	// A `var` of an entry is a mutable view of it in place.
+	if self.func.local_mut[lid.to_int()] and tag == HK_LIST_GET {
+		self.views[lid.to_int()] = true
+	}
 	self.bound_at[lid.to_int()] = stmt
 	self.broken[lid.to_int()] = HIR_NONE
 	self.state[lid.to_int()] = OWN_LIVE
@@ -1869,11 +1875,19 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		// A name bound to `place or d` looks at the place, as `place` alone would.
 		looks := (
 			(
-				self.hir.tag(rhs) == HK_NULLABLE_OR
-				and self.hir.tag(self.hir.lhs(rhs)) == HK_FIELD_GET
+				(
+					self.hir.tag(rhs) == HK_NULLABLE_OR
+					and self.hir.tag(
+						self.hir.lhs(rhs)
+					) == HK_FIELD_GET
+				)
+				or self.hir.tag(rhs) == HK_CLOSURE
+				or self.synthetic(lid.to_int())
 			)
-			or self.hir.tag(rhs) == HK_CLOSURE
-			or self.synthetic(lid.to_int())
+			and not (
+				self.hir.tag(rhs) == HK_CLOSURE
+				and self.func.local_names[lid.to_int()] == "__ret"
+			)
 		)
 		self.check_expr(rhs, not looks)
 		self.root[lid.to_int()] = lid.to_int()
