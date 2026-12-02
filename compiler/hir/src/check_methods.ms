@@ -809,6 +809,7 @@ fn emit_list_sort_body(
 	rty,
 	cmp_h UInt32,
 	move span Span,
+	by_key Bool = false,
 ) List[UInt32] {
 	ety := cx.list_elem(rty)
 	tag_n := cx.hir.tags.length()
@@ -861,6 +862,39 @@ fn emit_list_sort_body(
 		cmp_res := cx.hir.add_node(HK_INDIRECT_CALL, TY_INT, g_cmp, cex, span.clone())
 		z1 := cx.emit_int_lit(TY_INT, 0, span.clone())
 		cmp_gt0 = cx.hir.add_node(HK_CMP_GT, TY_BOOL, cmp_res, z1, span.clone())
+
+		if by_key {
+			// The comparator is a key function: the elements order by their keys.
+			kty := cx.hir.fn_sig_rets[fn_ty_idx(cmp_ty)]
+			g_ka := cx.hir.add_node(HK_LOCAL_GET, cmp_ty, cmp_id, 0, span.clone())
+			ex_a := cx.hir.push_extra(1)
+			_ka0 := cx.hir.push_extra(oj)
+			key_a := cx.hir.add_node(HK_INDIRECT_CALL, kty, g_ka, ex_a, span.clone())
+			g_kb := cx.hir.add_node(HK_LOCAL_GET, cmp_ty, cmp_id, 0, span.clone())
+			ex_b := cx.hir.push_extra(1)
+			_kb0 := cx.hir.push_extra(g_key0)
+			key_b := cx.hir.add_node(HK_INDIRECT_CALL, kty, g_kb, ex_b, span.clone())
+
+			if kty == TY_STRING {
+				order := cx.extern_runtime_call(
+					"msrt_string_compare",
+					[TY_STRING, TY_STRING],
+					TY_INT,
+					[key_a, key_b],
+					span.clone(),
+				)
+				z2 := cx.emit_int_lit(TY_INT, 0, span.clone())
+				cmp_gt0 = cx.hir.add_node(HK_CMP_GT, TY_BOOL, order, z2, span.clone())
+			} else {
+				cmp_gt0 = cx.hir.add_node(
+					HK_CMP_GT,
+					TY_BOOL,
+					key_a,
+					key_b,
+					span.clone(),
+				)
+			}
+		}
 	}
 
 	inner_cond := cx.hir.add_node(HK_AND, TY_BOOL, j_ge0, cmp_gt0, span.clone())
@@ -1140,6 +1174,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 				or mname == "find"
 				or mname == "find_index"
 				or mname == "flat_map"
+				or mname == "sorted_by_key"
 			)
 			and argc == 1
 		) {
@@ -2264,6 +2299,31 @@ export fn emit_list_method(
 			stmts.append(cx.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone()))
 			return cx.emit_block_expr(rty, stmts, span)
 		}
+	}
+
+	if mname == "sorted_by_key" and argc == 1 {
+		key_h := args[0]
+		tag_n := cx.hir.tags.length()
+		out_id := cx.declare_local(f"__sd_{tag_n}", rty, true)
+		cloned := cx.hir.add_node(HK_LIST_CLONE, rty, recv_val, 0, span.clone())
+		d_out := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, cloned, span.clone())
+		var stmts = [d_out]
+		stmts.append_all(
+			emit_list_sort_body(
+				cx,
+				out_id,
+				HIR_NONE,
+				HIR_NONE,
+				rty,
+				key_h,
+				span.clone(),
+				true,
+			)
+		)
+
+		g_out := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
+		stmts.append(cx.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone()))
+		return cx.emit_block_expr(rty, stmts, span)
 	}
 
 	if (mname == "contains" or mname == "index_of") and argc == 1 {

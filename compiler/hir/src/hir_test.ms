@@ -9,7 +9,7 @@ import (
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
-	TY_INT, TY_NEVER, TY_STRING, type_pool_new from "./types.ms",
+	TY_ANY, TY_INT, TY_NEVER, TY_STRING, type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
@@ -1035,4 +1035,69 @@ test "== on a type with its own equals calls it" {
 
 	expect_equal(by_name.get("same"), 1)?
 	expect_equal(by_name.get("plain"), 0)?
+}
+
+test "an empty list or an error literal in an if branch takes the other branch's type" {
+	src := """
+		type Info {
+			n Int
+		}
+
+		fn read(path String) Info! => ok(Info(1))
+
+		fn names(flag Bool, xs List[String]) Int {
+			picked := if flag { xs.clone() } else { [] }
+			return picked.length()
+		}
+
+		fn info(flag Bool) Int {
+			found := if flag { read("a") } else { error(Error("none")) }
+			return if found.is_ok() { found.get().n } else { 0 }
+		}
+
+		fn again(flag Bool, text String) Int {
+			found := if flag { read("a") } else { ok(Info(text.length())) }
+			return found.get().n
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "a list sorts by a key function" {
+	src := """
+		fn order(names List[String]) List[String] {
+			return names.sorted_by_key(n => n.clone())
+		}
+
+		fn by_length(names List[String]) List[String] {
+			return names.sorted_by_key(n => n.length())
+		}
+
+		fn indices() List[Int] {
+			return (0..3).sorted_by_key(i => 3 - i)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "an empty list handed to a var parameter takes the parameter's type" {
+	src := """
+		fn walk(n Int, var path List[String]) Int {
+			path.append("x")
+			return n + path.length()
+		}
+
+		fn run() Int {
+			return walk(1, [])
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	run := hir.funcs[1]
+	at := run.local_names.index_of("__tmp_var") or -1
+	expect_true(at >= 0)?
+	expect_true(run.local_types[at] != TY_ANY)?
 }

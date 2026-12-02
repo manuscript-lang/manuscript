@@ -20,6 +20,7 @@ import (
 	read_fn_param_var,
 	read_fn_ret_node,
 	ret_is_borrow,
+	takes_type_of,
 	unescape_str from "./check_helpers.ms",
 	builtin_param_names,
 	emit_binary_op,
@@ -3399,7 +3400,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 								exp_fn = cx.intern_fn_ty([ety], TY_BOOL)
 							} else if mname == "for_each" {
 								exp_fn = cx.intern_fn_ty([ety], TY_VOID)
-							} else if mname == "flat_map" {
+							} else if mname == "flat_map" or mname == "sorted_by_key" {
 								exp_fn = cx.intern_fn_ty([ety], TY_ERROR)
 							} else if (
 								mname == "fold"
@@ -3885,19 +3886,19 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		_e := cx.hir.push_extra(else_hir)
 		var res_ty = infer_if_ty(cx.hir, then_hir, else_hir)
 
-		// A bare `error(..)` has no value type of its own: beside a branch that has one
-		// it takes that branch's result type.
-		then_val := branch_value_node(cx.hir, then_hir)
-		else_val := branch_value_node(cx.hir, else_hir)
-		then_ty := branch_value_ty(cx.hir, then_hir)
-		else_ty := branch_value_ty(cx.hir, else_hir)
+		if res_ty == TY_VOID and else_hir != HIR_NONE {
+			// A literal that has no type of its own (an empty list, an `ok(...)` or
+			// `error(...)`) takes the type of the other branch.
+			then_v := branch_value_node(cx.hir, then_hir)
+			else_v := branch_value_node(cx.hir, else_hir)
+			then_ty := branch_value_ty(cx.hir, then_hir)
+			else_ty := branch_value_ty(cx.hir, else_hir)
 
-		if is_result_ty(then_ty) and is_result_ty(else_ty) and then_ty != else_ty {
-			if else_val != HIR_NONE and cx.hir.tag(else_val) == HK_RES_ERR {
-				cx.hir.tys[else_val.to_int()] = then_ty
+			if takes_type_of(cx.hir, else_v, else_ty, then_ty) {
+				cx.hir.tys[else_v.to_int()] = then_ty
 				res_ty = then_ty
-			} else if then_val != HIR_NONE and cx.hir.tag(then_val) == HK_RES_ERR {
-				cx.hir.tys[then_val.to_int()] = else_ty
+			} else if takes_type_of(cx.hir, then_v, then_ty, else_ty) {
+				cx.hir.tys[then_v.to_int()] = else_ty
 				res_ty = else_ty
 			}
 		}
@@ -4552,7 +4553,22 @@ fn check_var_expr(
 		is_place := atag == NK_IDENT or atag == NK_MEMBER or atag == NK_INDEX
 
 		if label == "self" or not is_place {
-			rv := check_expr(cx, ast, arg_ast)
+			// A literal such as `[]` takes the type the parameter declares.
+			rv := if expected_ty != TY_ERROR {
+				coerce_expr(
+					cx,
+					check_expr_expected(
+						cx,
+						ast,
+						arg_ast,
+						expected_ty,
+					),
+					expected_ty,
+					span.clone(),
+				)
+			} else {
+				check_expr(cx, ast, arg_ast)
+			}
 			rty := cx.hir.ty(rv)
 			tid := cx.declare_local("__tmp_var", rty, true)
 			tdef := cx.hir.add_node(HK_LOCAL_DEF, rty, tid, rv, span.clone())
