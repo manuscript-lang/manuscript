@@ -725,3 +725,60 @@ test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, pr
 	expect_true(hir.diags[6].has_fix)?
 	expect_equal(hir.diags[6].fix_replacement, "null")?
 }
+
+test "checks narrowing through closures, or-chains and defaults" {
+	src := """
+		fn keep(exclude (fn(Int) Bool)?) (fn(Int) Bool)? {
+			if exclude != null {
+				return fn(x Int) Bool { return exclude(x) }
+			}
+			return null
+		}
+
+		fn both(a, b Int?) Int? {
+			if a == null or b == null { return null }
+			return a + b
+		}
+
+		fn order(a String, b String?) Bool {
+			if b == null { return true }
+			return a < (b or "")
+		}
+
+		fn pairs(f fn(String, String, Bool) Bool) Bool {
+			return f("a", "b", true)
+		}
+
+		fn main() Int {
+			ok := pairs(fn(left, right String, flag Bool) Bool { return flag })
+			return if ok { 0 } else { 1 }
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "checks list mutators on field receivers and Bytes slice results" {
+	src := """
+		type Box[T] {
+			items List[T?] = []
+		}
+
+		fn var Box[T].take(at Int) T? {
+			return self.items.replace(at, null)
+		}
+
+		fn tail(b Bytes) Bytes! {
+			return b.slice(1, b.length())
+		}
+
+		fn main() Int {
+			var box = Box[Int]()
+			taken := box.take(0)
+			rest := tail("abc".to_bytes())
+			return if taken == null or rest.is_error() { 1 } else { 0 }
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}

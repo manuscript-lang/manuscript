@@ -49,6 +49,7 @@ import (
 	report_intrinsic_reuse,
 	report_prelude_reuse,
 	report_unknown_type from "./resolve_diag.ms",
+	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_ERROR,
 	TY_INT,
@@ -63,8 +64,7 @@ import (
 	is_nullable_ty,
 	is_struct_ty,
 	make_result_ty,
-	struct_idx,
-	type_display from "./types.ms",
+	struct_idx from "./types.ms",
 	AST_NONE,
 	Ast,
 	NK_CONST_DECL,
@@ -280,7 +280,7 @@ fn check_default_val(
 		) {
 			cx.report(
 				ast.span(def_node).clone(),
-				f"expected {type_display(target_ty)}, found {type_display(vty)}",
+				f"expected {type_show(cx.hir, target_ty)}, found {type_show(cx.hir, vty)}",
 			)
 		}
 		return val

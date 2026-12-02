@@ -3109,6 +3109,28 @@ fn var Parser.parse_short_lambda() UInt32 {
 	)
 }
 
+// True when the comma-separated bare names at the cursor end in a typed name,
+// as in `fn(row, col Int)`: the whole run is one parameter group.
+fn var Parser.bare_names_start_group() Bool {
+	var at = 0
+	while (
+		(
+			is_contextual_name(self.peek_at(at))
+			or self.peek_at(at) == TK_UNDERSCORE
+		)
+		and self.peek_at(at + 1) == TK_COMMA
+	) {
+		at += 2
+	}
+
+	nxt := self.peek_at(at + 1)
+	return (
+		is_contextual_name(self.peek_at(at))
+		and nxt != TK_COMMA
+		and nxt != TK_RPAREN
+	)
+}
+
 fn var Parser.parse_fn_lambda() UInt32 {
 	start := self.cur_span().start
 	self.pos += 1  // `fn`
@@ -3133,6 +3155,7 @@ fn var Parser.parse_fn_lambda() UInt32 {
 				self.peek_at(1) == TK_COMMA
 				or self.peek_at(1) == TK_RPAREN
 			)
+			and not self.bare_names_start_group()
 		) {
 			pnames.append(self.intern_advance())
 			ptn.append(AST_NONE)
