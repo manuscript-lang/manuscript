@@ -6,6 +6,7 @@ import (
 	dead_code_sweep from "./dce.ms",
 	forward_fold from "./forward.ms",
 	inline_module, prune_dead_funcs from "./inline.ms",
+	range_elide_func from "./range.ms",
 	MirEnum, MirFunc, MirModule, mir_func_new from "@mir/mir.ms",
 )
 
@@ -23,6 +24,8 @@ fn optimize_func_in_place(var f MirFunc, enums List[MirEnum]) Void {
 		forward_fold(f, enums)
 		dead_code_sweep(f)
 	}
+
+	range_elide_func(f)
 }
 
 fn optimize_batch(batch List[IndexedFunc], enums List[MirEnum]) List[IndexedFunc]! {

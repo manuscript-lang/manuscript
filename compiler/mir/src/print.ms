@@ -1,6 +1,7 @@
 // Deterministic canonical text printer for MIR (`--emit mir`).
 import (
 	MIR_NONE,
+	MOP_ADD,
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
@@ -18,11 +19,13 @@ import (
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_MOD_CHK,
+	MOP_MUL,
 	MOP_MUL_CHK,
 	MOP_NEG_CHK,
 	MOP_NOT,
 	MOP_OR,
 	MOP_RET,
+	MOP_SUB,
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "./mir.ms",
@@ -30,6 +33,9 @@ import (
 )
 
 fn op_name(op UInt8) String {
+	if op == MOP_ADD { return "add" }
+	if op == MOP_SUB { return "sub" }
+	if op == MOP_MUL { return "mul" }
 	if op == MOP_ADD_CHK { return "add.chk" }
 	if op == MOP_SUB_CHK { return "sub.chk" }
 	if op == MOP_MUL_CHK { return "mul.chk" }

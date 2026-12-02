@@ -2,6 +2,7 @@
 // opcodes across forward folding, DCE liveness, call inlining and drop placement).
 import (
 	MIR_NONE,
+	MOP_ADD,
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BRIF,
@@ -51,6 +52,7 @@ import (
 	MOP_MAP_SET,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
+	MOP_MUL,
 	MOP_NEG_CHK,
 	MOP_NOT,
 	MOP_NULLABLE_UNWRAP,
@@ -88,6 +90,7 @@ import (
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
+	MOP_SUB,
 	MirFunc
 ) from "./mir.ms"
 
@@ -143,6 +146,9 @@ export fn is_unary_val_op(op UInt8) Bool {
 export fn is_binary_val_op(op UInt8) Bool {
 	return (
 		(op >= MOP_ADD_CHK and op <= MOP_MOD_CHK)
+		or op == MOP_ADD
+		or op == MOP_SUB
+		or op == MOP_MUL
 		or (op >= MOP_CMP_EQ and op <= MOP_CMP_GE)
 		or op == MOP_AND
 		or op == MOP_OR

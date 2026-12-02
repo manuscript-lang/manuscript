@@ -2,8 +2,9 @@
 // (src/cli/): the package commands name their own mistakes, `init` and `dev` print
 // their own usage. Known options come from each command's declared flags.
 import (
-	Command, FlagKind from "@std/cli/command.ms",
+	Command from "@std/cli/command.ms",
 
+	child_of, known, takes_value from "./flags.ms",
 	help_page_text from "./help_command.ms",
 )
 
@@ -22,29 +23,6 @@ fn value_hint(flag String) String {
 	if flag == "sha" { return "a full commit" }
 
 	return "a value"
-}
-
-fn child_of(root Command, name String) Command? {
-	for child in root.children {
-		if child.name == name { return child.clone() }
-	}
-	return null
-}
-
-fn known(command Command, arg String) Bool {
-	for flag in command.flags {
-		if arg == f"--{flag.name}" { return true }
-		if not flag.short.is_empty() and arg == f"-{flag.short}" { return true }
-	}
-
-	return false
-}
-
-fn takes_value(command Command, arg String) Bool {
-	for flag in command.flags {
-		if arg == f"--{flag.name}" and flag.kind != FlagKind.Bool { return true }
-	}
-	return false
 }
 
 fn problem(text String, status Int) UsageProblem? {

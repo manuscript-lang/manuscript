@@ -30,6 +30,7 @@ import (
 	MIR_TY_UINT64,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
+	MOP_ADD,
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
@@ -91,6 +92,7 @@ import (
 	MOP_MAP_SET,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
+	MOP_MUL,
 	MOP_MUL_CHK,
 	MOP_NEG_CHK,
 	MOP_NOT,
@@ -131,6 +133,7 @@ import (
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
+	MOP_SUB,
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule,
@@ -1723,6 +1726,21 @@ fn emit_inst(
 			)
 		}
 
+		return
+	}
+
+	if op == MOP_ADD {
+		lines.append(f"  %v{id} = add nsw {llvm_ty(module, ty)} %v{a}, %v{b}")
+		return
+	}
+
+	if op == MOP_SUB {
+		lines.append(f"  %v{id} = sub nsw {llvm_ty(module, ty)} %v{a}, %v{b}")
+		return
+	}
+
+	if op == MOP_MUL {
+		lines.append(f"  %v{id} = mul nsw {llvm_ty(module, ty)} %v{a}, %v{b}")
 		return
 	}
 

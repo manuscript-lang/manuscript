@@ -263,6 +263,139 @@ type ManifestPlace {
 	snippet String
 }
 
+// Why an input could not be loaded: where the error is shown, the input as named, the
+// message, and the snippet that follows it, with the line, column and byte offset the
+// snippet points at.
+export type LoadFailure {
+	shown, file, message, snippet String
+	at LineCol = LineCol(1, 1)
+	offset Int = 0
+}
+
+// What one check of an input found, before any rendering. The module lists are indexed
+// by module id, so a diagnostic's file number reads them directly.
+export type CheckedInput {
+	file String
+	manifest Bool
+	// Set when the input could not be loaded; nothing else is filled then.
+	failure LoadFailure?
+	paths, sources List[String] = []
+	// Which modules are bundled standard-library modules.
+	stdlib List[Bool] = []
+	// The ids of the user modules, in load order.
+	user_ids List[Int] = []
+	// The directory debug info is relative to.
+	dir String = ""
+	// The checker's facts; null when the project graph's own diagnostics stopped the
+	// check.
+	hir HirModule?
+	diags List[Diagnostic] = []
+}
+
+// Whether the check found something to report.
+fn CheckedInput.failed() Bool => self.failure != null or not self.diags.is_empty()
+
+// ms: allow_effect std.env.read
+fn load_failure(file String, missing Bool, message String) LoadFailure {
+	shown := if missing and not is_absolute(file) {
+		join([working_directory().get_or(""), file.clone()])
+	} else {
+		file.clone()
+	}
+	return LoadFailure(shown, file.clone(), message.clone(), "")
+}
+
+// Loads `file` and runs the checks once: the graph's own diagnostics, else the checker
+// and the ownership pass. `all_std` also checks every bundled standard-library body.
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn check_input(file String, all_std Bool) CheckedInput {
+	// A manifest names the whole project: its sources and its discovered tests.
+	manifest := file.ends_with("ms.toml")
+	missing := not exists(file.clone()).get_or(true)
+	graph_res := load_input(file, manifest, missing)
+
+	if graph_res.is_error() {
+		msg := if missing {
+			f"file not found: {file}; check the path, pass a .ms file or a project ms.toml, and run from the directory that contains it"
+		} else {
+			graph_res.err().message.clone()
+		}
+		return CheckedInput(file.clone(), manifest, load_failure(file, missing, msg))
+	}
+
+	manifest_problems := graph_res.get().problems.filter(
+		p => (p.file.ends_with("ms.toml"))
+	)
+
+	if not manifest_problems.is_empty() {
+		problem := manifest_problems[0].clone()
+		place := manifest_place(problem.file, problem.offset)
+		return CheckedInput(
+			file.clone(),
+			manifest,
+			LoadFailure(
+				problem.file.clone(),
+				problem.file.clone(),
+				problem.message.clone(),
+				place.snippet.clone(),
+				place.at.clone(),
+				problem.offset,
+			),
+		)
+	}
+
+	graph := graph_res.get()
+	var max_id = -1
+	for m in graph.modules {
+		if m.id.to_int() > max_id { max_id = m.id.to_int() }
+	}
+
+	var input = CheckedInput(file.clone(), manifest, null)
+	input.paths = [""].repeated(max_id + 1)
+	input.sources = [""].repeated(max_id + 1)
+	input.stdlib = [false].repeated(max_id + 1)
+	input.dir = if graph.modules.is_empty() {
+		dirname(file)
+	} else {
+		dirname(graph.modules[0].path)
+	}
+
+	for m in graph.modules {
+		id := m.id.to_int()
+		input.paths[id] = m.path.clone()
+		input.sources[id] = m.source.clone()
+		input.stdlib[id] = m.is_stdlib
+		if not m.is_stdlib { input.user_ids.append(id) }
+	}
+
+	tables := input.sources.map(source => build_line_table(source))
+	var graph_diags = collect_graph_diags(graph)
+
+	if not graph_diags.is_empty() {
+		sort_diags_in_place(graph_diags, input.paths, tables, file)
+		input.diags = graph_diags
+		return input
+	}
+
+	hir := if manifest {
+		check_project_hir_tests(graph)
+	} else if all_std {
+		check_project_hir_std(graph)
+	} else {
+		check_project_hir(graph)
+	}
+	input.diags = hir.diags.clone()
+
+	if input.diags.is_empty() {
+		own := check_ownership(hir, tables)
+		input.diags.append_all(own.diags.clone())
+	}
+
+	input.hir = hir
+	return input
+}
+
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn check_file_report(
@@ -279,84 +412,30 @@ export fn check_file_report_std(
 	json_mode,
 	with_text,
 	all_std Bool,
-) CheckReport {
-	// A manifest names the whole project: its sources and its discovered tests.
-	manifest := file.ends_with("ms.toml")
-	missing := not exists(file.clone()).get_or(true)
-	graph_res := load_input(file, manifest, missing)
+) CheckReport => render_input(check_input(file, all_std), json_mode, with_text)
 
-	if graph_res.is_error() {
-		msg := if missing {
-			f"file not found: {file}; check the path, pass a .ms file or a project ms.toml, and run from the directory that contains it"
-		} else {
-			graph_res.err().message.clone()
-		}
-		shown := if missing and not is_absolute(file) {
-			join([working_directory().get_or(""), file.clone()])
-		} else {
-			file.clone()
-		}
+// The report of a check: its diagnostics as text, or as the format-1 JSON document.
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn render_input(input CheckedInput, json_mode, with_text Bool) CheckReport {
+	file := input.file.clone()
+	failure := input.failure
+	if failure != null {
 		return resolution_failure(
-			shown,
-			file,
-			msg,
-			"",
-			LineCol(1, 1),
-			0,
+			failure.shown,
+			failure.file,
+			failure.message,
+			failure.snippet,
+			failure.at,
+			failure.offset.to_uint32() or 0,
 			json_mode,
 			with_text,
 		)
 	}
 
-	manifest_problems := graph_res.get().problems.filter(
-		p => (p.file.ends_with("ms.toml"))
-	)
-
-	if not manifest_problems.is_empty() {
-		problem := manifest_problems[0].clone()
-		place := manifest_place(problem.file, problem.offset)
-		return resolution_failure(
-			problem.file,
-			problem.file,
-			problem.message,
-			place.snippet,
-			place.at,
-			problem.offset.to_uint32() or 0,
-			json_mode,
-			with_text,
-		)
-	}
-
-	graph := graph_res.get()
-	paths := graph.modules.map(m => m.path.clone())
-	tables := graph.modules.map(m => build_line_table(m.source))
-	var user_mods = 0
-	for m in graph.modules {
-		if not m.is_stdlib { user_mods += 1 }
-	}
-
-	var graph_diags = collect_graph_diags(graph)
-	var all_diags = List[Diagnostic]()
-
-	if not graph_diags.is_empty() {
-		sort_diags_in_place(graph_diags, paths, tables, file)
-		all_diags = graph_diags
-	} else {
-		hir := if manifest {
-			check_project_hir_tests(graph)
-		} else if all_std {
-			check_project_hir_std(graph)
-		} else {
-			check_project_hir(graph)
-		}
-		all_diags = hir.diags.clone()
-
-		if all_diags.is_empty() {
-			own := check_ownership(hir, tables)
-			all_diags.append_all(own.diags.clone())
-		}
-	}
-
+	paths := input.paths
+	tables := input.sources.map(source => build_line_table(source))
+	all_diags := input.diags
 	var text_lines = List[String]()
 	var compact = List[String]()
 	var diag_jsons = List[JsonDiag]()
@@ -400,7 +479,7 @@ export fn check_file_report_std(
 		)
 		entry.subcode = subcode
 		if d.has_end { entry.end = json_pos(fdisp, end_lc, d.span.end) }
-		if d.has_fix and has_mod and not graph.modules[fi].is_stdlib {
+		if d.has_fix and has_mod and not input.stdlib[fi] {
 			fixes.append(
 				SourceFix(
 					fpath.clone(),
@@ -429,10 +508,10 @@ export fn check_file_report_std(
 	}
 
 	ok_check := all_diags.is_empty()
-	mod_noun := if user_mods == 1 { "module" } else { "modules" }
+	mod_noun := if input.user_ids.length() == 1 { "module" } else { "modules" }
 	stdout_txt := if ok_check {
 		if file.ends_with("ms.toml") {
-			f"Checked {file} ({user_mods} {mod_noun})\n"
+			f"Checked {file} ({input.user_ids.length()} {mod_noun})\n"
 		} else {
 			f"Checked {file}\n"
 		}
@@ -448,10 +527,8 @@ export fn check_file_report_std(
 	}
 	var files = List[CheckedFile]()
 	if ok_check {
-		for m in graph.modules {
-			if not m.is_stdlib {
-				files.append(CheckedFile(m.path.clone(), m.source.clone()))
-			}
+		for id in input.user_ids {
+			files.append(CheckedFile(paths[id].clone(), input.sources[id].clone()))
 		}
 	}
 
