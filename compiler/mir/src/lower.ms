@@ -2274,7 +2274,7 @@ export fn lower_hir(hir HirModule) MirModule {
 			case_flat_offsets: e.case_flat_offsets.clone(),
 		)
 	)
-	var uses_rt = false
+	var uses_rt = not hir.source_files.is_empty()
 	for f in funcs {
 		if (
 			func_uses_runtime(f)
