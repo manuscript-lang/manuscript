@@ -2,7 +2,11 @@
 // Emits checked overflow/division traps (exit 134), nominal struct types,
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
-	Layout, map_or_set_idx, shape_table_ir, type_desc_sym from "./shape.ms",
+	Layout,
+	is_json_tree,
+	map_or_set_idx,
+	shape_table_ir,
+	type_desc_sym from "./shape.ms",
 	MS_EXIT_ABORT from "@abi/abi.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -136,6 +140,7 @@ import (
 	NS_HAS_RAW,
 	NS_SHAPE,
 	NS_STR_MUT,
+	NS_TREE_CTOR,
 	NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
@@ -1682,21 +1687,35 @@ fn emit_inst(
 	if op == MOP_CALL {
 		callee := module.funcs[a.to_int()]
 		ex := b.to_int()
-		argc := f.extra[ex].to_int()
+		var argc = f.extra[ex].to_int()
 
 		if callee.is_extern {
 			var arg_strs = List[String]()
 			var ai = 0
-			kinds := described_kinds(module, callee.name)
+
+			// `json.parse` of the untyped value goes through the tree parser, which has
+			// no `ignore_unknown_fields` operand.
+			tree := (
+				ty >= MIR_TY_RESULT_BASE
+				and native_symbol(callee.name) == "msstd_json_decode"
+				and is_json_tree(module, ty - MIR_TY_RESULT_BASE)
+			)
+			kinds := described_kinds(
+				module,
+				if tree { "msstd_json_parse_tree" } else { callee.name.clone() },
+			)
 			limit := described_count(kinds, ty)
 			var ki = 0
 			var has_addressed = false
 			var addressed = MIR_TY_VOID
-			callee_name := if kinds.is_empty() {
+			callee_name := if tree {
+				"msstd_json_parse_tree"
+			} else if kinds.is_empty() {
 				callee.name.clone()
 			} else {
 				native_symbol(callee.name)
 			}
+			if tree { argc -= 1 }
 
 			while ai < argc {
 				arg_id := f.extra[ex + 1 + ai]
@@ -1842,9 +1861,18 @@ fn emit_inst(
 				ai += 1
 			}
 
-			while ki < limit and (kinds[ki] == NS_VALUE_DESC or kinds[ki] == NS_SHAPE) {
+			while (
+				ki < limit
+				and (
+					kinds[ki] == NS_VALUE_DESC
+					or kinds[ki] == NS_SHAPE
+					or kinds[ki] == NS_TREE_CTOR
+				)
+			) {
 				arg_strs.append(
-					if kinds[ki] == NS_SHAPE {
+					if kinds[ki] == NS_TREE_CTOR {
+						f"ptr @.json_tree_ctor.{ty - MIR_TY_RESULT_BASE}"
+					} else if kinds[ki] == NS_SHAPE {
 						f"ptr @.shape.{shape_type_of(module, callee, ty)}"
 					} else {
 						f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
@@ -2683,8 +2711,14 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 
 		var opt_descs = Map[UInt32, Layout]()
+		var ctors = Map[UInt32, Bool]()
 		for st in shape_types {
-			shape_table_ir(module, st, opt_descs, lines)
+			shape_table_ir(module, st, opt_descs, ctors, lines)
+		}
+		if not ctors.is_empty() {
+			lines.append(
+				"declare i8 @msstd_json_parse_tree(ptr, i8, i64, i8, i64, i8, i64, ptr, ptr, ptr, ptr)"
+			)
 		}
 
 		for ot in opt_descs.keys() {

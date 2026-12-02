@@ -78,6 +78,75 @@ export fn type_desc_sym(ty UInt32) String {
 	return "@msrt_desc_int"
 }
 
+// The untyped JSON value: an alternative named `JsonValue` of six cases, `Null` and
+// five with one payload (Bool, String, String, List, Map). The runtime builds it
+// through a constructor thunk instead of reading its shape.
+export fn is_json_tree(module MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
+
+	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
+	if not en.name.ends_with(
+		"JsonValue"
+	) or en.case_names.length() != 6 { return false }
+	if en.flat_field_types.length() != 5 { return false }
+
+	for c in 0..6 {
+		if en.case_flat_offsets[c].to_int() != (if c == 0 { 0 } else { c - 1 }) {
+			return false
+		}
+	}
+	return true
+}
+
+// `@.json_tree_ctor.N`: moves the payload the runtime parsed into the case `kind` of the
+// value at `out`.
+fn tree_ctor_ir(module MirModule, ty UInt32, var lines List[String]) Void {
+	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
+	ety := f"%enum.{en.name}"
+	lines.append(
+		f"define internal i64 @.json_tree_ctor.{ty}(i64 %kind, ptr %payload, ptr %out) \{"
+	)
+
+	var targets = List[String]()
+	for c in 0..6 {
+		targets.append(f"i64 {c}, label %c{c}")
+	}
+	lines.append(f"  switch i64 %kind, label %c0 [{targets.join(" ")}]")
+
+	for c in 0..6 {
+		lines.append(f"c{c}:")
+
+		if c == 0 {
+			lines.append(f"  %e{c} = insertvalue {ety} zeroinitializer, i64 0, 0")
+		} else {
+			fty := en.flat_field_types[c - 1]
+
+			if fty == MIR_TY_BOOL {
+				lines.append(f"  %b{c} = load i8, ptr %payload")
+				lines.append(f"  %v{c} = icmp ne i8 %b{c}, 0")
+				lines.append(f"  %t{c} = insertvalue {ety} zeroinitializer, i64 {c}, 0")
+				lines.append(f"  %e{c} = insertvalue {ety} %t{c}, i1 %v{c}, {c}")
+			} else {
+				lty := if fty == MIR_TY_STRING {
+					"%MsString"
+				} else if fty >= MIR_TY_MAP_BASE {
+					"%MsMap"
+				} else {
+					"%MsList"
+				}
+				lines.append(f"  %v{c} = load {lty}, ptr %payload")
+				lines.append(f"  %t{c} = insertvalue {ety} zeroinitializer, i64 {c}, 0")
+				lines.append(f"  %e{c} = insertvalue {ety} %t{c}, {lty} %v{c}, {c}")
+			}
+		}
+
+		lines.append(f"  store {ety} %e{c}, ptr %out")
+		lines.append("  ret i64 0")
+	}
+
+	lines.append("}")
+}
+
 export type Layout {
 	size, align Int
 }
@@ -318,6 +387,7 @@ fn alternative_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) 
 	var s = base.clone()
 	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].clone()
 	s.kind = SK_ALTERNATIVE
+	if is_json_tree(module, ty) { s.flags = 16 }
 	s.name = add_name(b, en.name)
 
 	offs := offsets_of(module, en.flat_field_types.map(t => slot_ty(t)), 8)
@@ -438,6 +508,8 @@ fn wants_descriptor(b ShapeBuild, at Int) Bool {
 	}
 
 	s := b.shapes[at]
+	if s.flags == 16 { return true }
+
 	return s.kind == SK_LIST or s.kind == SK_SET or s.kind == SK_MAP
 }
 
@@ -448,6 +520,7 @@ export fn shape_table_ir(
 	module MirModule,
 	ty UInt32,
 	var opts Map[UInt32, Layout],
+	var ctors Map[UInt32, Bool],
 	var lines List[String],
 ) Void {
 	var b = ShapeBuild()
@@ -479,7 +552,19 @@ export fn shape_table_ir(
 			}
 		}
 
-		entries.append(f"[5 x ptr] [ptr {sym}, ptr null, ptr null, ptr null, ptr null]")
+		ctor := if b.shapes[at].flags == 16 {
+			f"@.json_tree_ctor.{b.types[at]}"
+		} else {
+			"null"
+		}
+		entries.append(
+			f"[5 x ptr] [ptr {sym}, ptr null, ptr null, ptr null, ptr {ctor}]"
+		)
+
+		if ctor != "null" and not ctors.contains(b.types[at]) {
+			ctors[b.types[at]] = true
+			tree_ctor_ir(module, b.types[at], lines)
+		}
 	}
 
 	lines.append(
