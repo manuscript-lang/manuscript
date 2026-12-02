@@ -1,19 +1,382 @@
 // ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 // ms: allow_effect std.process.run
 // ms: allow_effect std.system.read
 
-// Native object linker with Manuscript runtime archive support.
+// Native executable linker using child `lld` across all 6 targets
+// (Linux amd64/arm64 glibc + static musl, macOS amd64/arm64, Windows amd64/arm64).
+// Mirrors src/compiler/link/{link,link_job,link_linux,link_macos,link_windows}.c.
 import (
 	Bytes from "@std/bytes.ms",
-	exists, read_file, remove, write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
-	run from "@std/os/process.ms",
-	Os, os from "@std/os/system.ms",
+	canonicalize,
+	exists,
+	read_file,
+	remove,
+	rename,
+	temporary_directory,
+	write_file from "@std/os/fs.ms",
+	basename, dirname, join from "@std/os/path.ms",
+	RunOptions, process_info, run from "@std/os/process.ms",
+	Os, os, system_info from "@std/os/system.ms",
+
+	ensure_glibc_stubs, glibc_libraries from "./glibc_table.ms",
+	collect_macho_symbols, new_macho_symbols from "./macho.ms",
+	write_sdk_stubs from "./sdk_stubs.ms",
 )
 
-// Reads `<runtime_dir>/archives` and returns linker flags for the Manuscript runtime.
+export type LinkOptions {
+	lld, files String
+	strip, quick, musl Bool = false
+	target_os Os? = null
+	target_arch String? = null
+}
+
+export type LinkRequest {
+	object String
+	inputs List[String]
+	output String
+	temporary Bool = false
+}
+
+fn is_arm64(arch String) Bool {
+	return arch == "arm64" or arch == "aarch64"
+}
+
+fn darwin_arch_name(arch String) String {
+	if is_arm64(arch) { return "arm64" }
+	return "x86_64"
+}
+
+fn directory_with_separator(path String) String {
+	slash := path.last_index_of("/")
+	if slash == null { return "" }
+
+	return path.view(0, slash + 1).clone()
+}
+
+fn has_extension(path String) Bool {
+	name := basename(path)
+	return name.index_of(".") != null
+}
+
+fn is_runtime_symbol(name String) Bool {
+	return name.starts_with("msrt_") or name.starts_with("msstd_")
+}
+
+// Formats actionable linker failure advice from `lld` output (mirrors link_job.c &
+// link_linux.c).
+export fn format_link_advice(detail String, is_linux, musl Bool) String {
+	marker := "undefined symbol: "
+	marker_len := marker.length()
+	var pos = 0
+	var foreign = ""
+	detail_len := detail.length()
+
+	while pos < detail_len {
+		rest := detail.view(pos, detail_len)
+		found := rest.index_of(marker)
+		if found == null { break }
+
+		start := pos + found + marker_len
+		var end = start
+		raw := detail.to_bytes()
+		while end < detail_len and raw[end] != 10 and raw[end] != 13 {
+			end += 1
+		}
+
+		var trimmed_end = end
+		while trimmed_end > start and raw[trimmed_end - 1] == 32 {
+			trimmed_end -= 1
+		}
+
+		name := detail.view(start, trimmed_end).clone()
+		pos = end
+
+		if not name.is_empty() and not is_runtime_symbol(name) {
+			foreign = name
+			break
+		}
+	}
+
+	advice := if not foreign.is_empty() {
+		f"{foreign} is not part of the Manuscript runtime; if an extern fn declares it, pass the object or static library that defines it with --link <file>"
+	} else {
+		"A missing symbol or library usually means the Manuscript runtime does not match this compiler, not a mistake in your source; reinstall ms"
+	}
+	if is_linux and not musl {
+		return f"{advice}. Programs link against glibc 2.28, so an object built against a newer glibc may need symbols it lacks; pass --static to link musl instead"
+	}
+
+	return advice
+}
+
+// Builds `lld` argument vector for Linux amd64/arm64 (glibc 2.28 stubs or static musl).
+export fn build_linux_args(
+	options LinkOptions,
+	req LinkRequest,
+	arch,
+	stubs_dir String,
+) List[String] {
+	var args = [
+		"-flavor",
+		"gnu",
+		"--gc-sections",
+		"--eh-frame-hdr",
+		"-o",
+		req.output.clone(),
+	]
+	if options.strip {
+		args.append("--strip-all")
+	}
+	if options.quick { args.append("-O0") }
+
+	if options.musl {
+		args.append("-static")
+		args.append("--no-dependent-libraries")
+		args.append(join([options.files.clone(), "crt1.o"]))
+		args.append(join([options.files.clone(), "crti.o"]))
+	} else {
+		loader := if is_arm64(arch) {
+			"/lib/ld-linux-aarch64.so.1"
+		} else {
+			"/lib64/ld-linux-x86-64.so.2"
+		}
+		args.append("--dynamic-linker")
+		args.append(loader.clone())
+		args.append("-z")
+		args.append("now")
+		args.append("-z")
+		args.append("relro")
+	}
+
+	args.append(req.object.clone())
+	args.append("--start-group")
+	args.extend(req.inputs.clone())
+	args.append(join([options.files.clone(), "libunwind.a"]))
+	if is_arm64(arch) {
+		args.append(join([options.files.clone(), "libgcc.a"]))
+	}
+	if options.musl {
+		args.append(join([options.files.clone(), "libc.a"]))
+	}
+	args.append("--end-group")
+
+	if options.musl {
+		args.append(join([options.files.clone(), "crtn.o"]))
+		return args
+	}
+
+	args.append("--as-needed")
+	for lib in glibc_libraries(arch) {
+		args.append(join([stubs_dir.clone(), lib.clone()]))
+	}
+	return args
+}
+
+// Builds `lld` argument vector for macOS amd64/arm64 using generated TBD v4 SDK stubs.
+export fn build_macos_args(
+	options LinkOptions,
+	req LinkRequest,
+	arch,
+	scratch_dir String,
+) List[String] {
+	var args = [
+		"-flavor",
+		"darwin",
+		"-arch",
+		darwin_arch_name(arch),
+		"-platform_version",
+		"macos",
+		"12.0",
+		"12.0",
+		"-syslibroot",
+		scratch_dir.clone(),
+		"-dead_strip",
+		"-ignore_optimization_hints",
+	]
+	if options.strip { args.append("-x") }
+	args.append("-oso_prefix")
+	args.append(directory_with_separator(req.object))
+	args.append("-o")
+	args.append(req.output.clone())
+	args.append(req.object.clone())
+	args.extend(req.inputs.clone())
+	args.append("-lSystem")
+	args.append("-framework")
+	args.append("Security")
+	args.append("-framework")
+	args.append("CoreFoundation")
+	args.append("-framework")
+	args.append("SystemConfiguration")
+	return args
+}
+
+fn windows_libraries() List[String] {
+	return [
+		"libmingw32.a", "libunwind.a", "libmoldname.a", "libmingwex.a", "libucrt.a",
+		"libadvapi32.a", "libbcrypt.a", "libcrypt32.a", "libdbghelp.a", "libntdll.a",
+		"libsecur32.a", "libshell32.a", "libuser32.a", "libuserenv.a", "libiphlpapi.a",
+		"libpsapi.a", "libole32.a", "libws2_32.a", "libsynchronization.a",
+		"libclang_rt.builtins.a", "libkernel32.a"
+	]
+}
+
+// Builds `lld` argument vector for Windows amd64/arm64 over mingw-w64 CRT and import
+// libs.
+export fn build_windows_args(
+	options LinkOptions,
+	req LinkRequest,
+	arch String,
+) List[String] {
+	machine := if is_arm64(arch) { "arm64pe" } else { "i386pep" }
+	var args = [
+		"-flavor",
+		"gnu",
+		"-m",
+		machine.clone(),
+		"--gc-sections",
+		"--subsystem",
+		"console",
+		"--no-insert-timestamp",
+		"-o",
+		req.output.clone(),
+	]
+	if options.strip {
+		args.append("--strip-all")
+	}
+	args.append(join([options.files.clone(), "crt2.o"]))
+	args.append(req.object.clone())
+	args.append("--start-group")
+	args.extend(req.inputs.clone())
+	for lib in windows_libraries() {
+		args.append(join([options.files.clone(), lib.clone()]))
+	}
+	args.append("--end-group")
+	return args
+}
+
+fn run_lld(lld String, args List[String], is_linux, musl Bool) Void! {
+	res := run(lld, args).wait()?
+	if res.exit_code == 0 { return ok(void) }
+
+	var detail = res.stderr.decode_utf8() or ""
+	if detail.is_empty() {
+		detail = res.stdout.decode_utf8() or "linker failed"
+	}
+
+	advice := format_link_advice(detail, is_linux, musl)
+	return error(
+		Error(f"linking failed; the linker output follows. {advice}:\n{detail}")
+	)
+}
+
+fn absolute_posix(path String) String {
+	if path.starts_with(
+		"/"
+	) { return path.clone() }
+
+	cwd := canonicalize(".").get_or(".")
+	return join([cwd, path.clone()])
+}
+
+fn link_macos(options LinkOptions, req LinkRequest, arch String) Void! {
+	scratch := temporary_directory("ms-sdk-")?
+	var symbols = new_macho_symbols()
+	obj_bytes := read_file(req.object).wait()
+
+	if obj_bytes.is_error() {
+		void remove(scratch, recursive: true)
+		return error(Error(f"cannot read {req.object}"))
+	}
+
+	collect_macho_symbols(obj_bytes.get(), symbols)
+
+	for input in req.inputs {
+		in_bytes := read_file(input).wait()
+
+		if in_bytes.is_error() {
+			void remove(scratch, recursive: true)
+			return error(Error(f"cannot read {input}"))
+		}
+
+		collect_macho_symbols(in_bytes.get(), symbols)
+	}
+
+	wrote := write_sdk_stubs(scratch, darwin_arch_name(arch), symbols)
+
+	if wrote.is_error() {
+		void remove(scratch, recursive: true)
+		return error(wrote.err().clone())
+	}
+
+	abs_obj := absolute_posix(req.object)
+	abs_out := absolute_posix(req.output)
+	abs_inputs := req.inputs.map(input => absolute_posix(input))
+	abs_req := LinkRequest(
+		object: abs_obj.clone(),
+		inputs: abs_inputs,
+		output: abs_out.clone(),
+		temporary: req.temporary,
+	)
+	args := build_macos_args(options, abs_req, arch, scratch)
+	linked := run_lld(options.lld, args, false, false)
+	void remove(scratch, recursive: true)
+	if linked.is_error() { return error(linked.err().clone()) }
+
+	if symbols.debug and not req.temporary {
+		companion := f"{abs_out}.dSYM"
+		dsym := run(
+			"dsymutil",
+			[abs_out.clone(), "-o", companion],
+			options: RunOptions(cwd: dirname(abs_obj)),
+		).wait()
+
+		if dsym.is_ok() and dsym.get().exit_code != 0 {
+			msg := dsym.get().stderr.decode_utf8() or "dsymutil failed"
+			return error(Error(f"dsymutil failed: {msg}"))
+		}
+	}
+}
+
+fn link_windows(options LinkOptions, req LinkRequest, arch String) Void! {
+	args := build_windows_args(options, req, arch)
+	run_lld(options.lld, args, false, false)?
+
+	if not exists(req.output).get_or(false) and not has_extension(req.output) {
+		suffixed := f"{req.output}.exe"
+
+		if exists(suffixed).get_or(false) {
+			renamed := rename(suffixed, req.output)
+			if renamed.is_error() {
+				return error(Error(f"cannot place the executable {req.output}"))
+			}
+		}
+	}
+}
+
+// Links `req.object` and `req.inputs` into `req.output` using child `lld`.
+export fn link_executable(options LinkOptions, req LinkRequest) Void! {
+	target_os := options.target_os or os()
+	target_arch := options.target_arch.clone() or system_info().architecture
+	if target_os == Os.Macos {
+		return link_macos(options, req, target_arch)
+	}
+	if target_os == Os.Windows {
+		return link_windows(options, req, target_arch)
+	}
+
+	stubs_dir := if not options.musl {
+		ensure_glibc_stubs(options.lld, options.files, target_arch)?
+	} else {
+		""
+	}
+	args := build_linux_args(options, req, target_arch, stubs_dir)
+	return run_lld(options.lld, args, true, options.musl)
+}
+
+// Reads `<runtime_dir>/archives` and returns runtime archive paths for `lld`.
 export fn runtime_link_args(runtime_dir String) List[String]! {
 	manifest := join([runtime_dir.clone(), "archives"])
 	if not exists(manifest).get_or(false) {
@@ -23,35 +386,108 @@ export fn runtime_link_args(runtime_dir String) List[String]! {
 	raw := read_file(manifest).wait()?
 	text := ok_or(raw.into_string(), Error(f"invalid UTF-8 in {manifest}"))?
 	var args = List[String]()
-	fam := os()
-
-	if fam == Os.Linux {
-		args.append("-no-pie")
-		args.append("-Wl,--start-group")
-	}
 
 	for line in text.lines() {
 		name := line.trim()
-		if not name.is_empty() and name != "libms_glibc_compat.a" {
+		if not name.is_empty() {
 			args.append(join([runtime_dir.clone(), name.clone()]))
 		}
-	}
-
-	if fam == Os.Linux {
-		args.append("-Wl,--end-group")
-		args.append("-lpthread")
-		args.append("-ldl")
-		args.append("-lm")
-	} else if fam == Os.Macos {
-		args.append("-framework")
-		args.append("CoreFoundation")
-		args.append("-framework")
-		args.append("Security")
 	}
 
 	return ok(args)
 }
 
+fn lld_filename() String {
+	if os() == Os.Windows { return "lld.exe" }
+	return "lld"
+}
+
+fn upward_ms_root(start String) String? {
+	var dir = canonicalize(start).get_or(start.clone())
+
+	for _step in 0..32 {
+		candidate := join([dir.clone(), ".artifacts", "bootstrap", "ms", "lib", "ms"])
+		if exists(join([candidate.clone(), "files"])).get_or(false) {
+			return candidate
+		}
+
+		parent := dirname(dir)
+		if parent == dir or parent.is_empty() { return null }
+
+		dir = parent
+	}
+
+	return null
+}
+
+fn discover_ms_root() String? {
+	info := process_info()
+
+	if info.is_ok() {
+		bin := dirname(info.get().executable)
+		installed := join([dirname(bin), "lib", "ms"])
+		if exists(join([installed.clone(), "files"])).get_or(false) {
+			return installed
+		}
+
+		found := upward_ms_root(bin)
+		if found != null { return found }
+	}
+
+	return upward_ms_root(".")
+}
+
+fn resolve_lld(lld_path String) String {
+	if not lld_path.is_empty() {
+		if os() == Os.Windows and not exists(lld_path).get_or(false) {
+			with_exe := f"{lld_path}.exe"
+			if exists(with_exe).get_or(
+				false
+			) { return with_exe }
+		}
+
+		return lld_path.clone()
+	}
+
+	root := discover_ms_root()
+
+	if root != null {
+		candidate := join([root.clone(), "bin", lld_filename()])
+		if exists(candidate).get_or(false) { return candidate }
+	}
+
+	return lld_filename()
+}
+
+fn resolve_files_dir(lld String, inputs List[String]) String {
+	if lld.contains("/") or lld.contains("\\") {
+		from_lld := join([dirname(dirname(lld)), "files"])
+		if exists(from_lld).get_or(false) { return from_lld }
+	}
+
+	for item in inputs {
+		if item.contains("/") or item.contains("\\") {
+			from_input := join([dirname(dirname(item)), "files"])
+			if exists(from_input).get_or(
+				false
+			) { return from_input }
+		}
+	}
+
+	root := discover_ms_root()
+	if root != null { return join([root.clone(), "files"]) }
+
+	return ""
+}
+
+fn has_glibc_compat(inputs List[String]) Bool {
+	for item in inputs {
+		if item.ends_with("libms_glibc_compat.a") { return true }
+	}
+	return false
+}
+
+// Backwards-compatible wrapper called by `compiler/cli/src/main.ms`.
 export fn link_objects(
 	obj Bytes,
 	output,
@@ -61,18 +497,57 @@ export fn link_objects(
 	obj_path := f"{output}.o"
 	write_file(obj_path, obj, replace: true).wait()?
 
-	_lld := lld_path
-	var args = [obj_path.clone(), "-o", output.clone()]
-	args.extend(extra_libs)
+	var strip = false
+	var musl = false
+	var quick = false
+	var inputs = List[String]()
 
-	cc := if os() == Os.Windows { "clang.exe" } else { "clang" }
-	res := run(cc, args).wait()?
-	void remove(obj_path)
-
-	if res.exit_code != 0 {
-		msg := res.stderr.decode_utf8() or "linker failed"
-		return error(Error(f"link failed ({res.exit_code}): {msg}"))
+	for item in extra_libs {
+		if item == "-s" or item == "--strip-all" {
+			strip = true
+		} else if item == "-static" or item == "--static" {
+			musl = true
+		} else if item == "-O0" {
+			quick = true
+		} else {
+			inputs.append(item.clone())
+		}
 	}
+
+	lld := resolve_lld(lld_path)
+	files_dir := resolve_files_dir(lld, inputs)
+
+	// When a program has `uses_runtime == false`, `compiler/cli` omits
+	// `runtime_link_args`. On Linux glibc we still need `libms_glibc_compat.a` to
+	// define `_start`; `--gc-sections` drops everything else.
+	if (
+		os() == Os.Linux
+		and not musl
+		and not has_glibc_compat(inputs)
+		and not files_dir.is_empty()
+	) {
+		compat := join([dirname(files_dir), "runtime", "libms_glibc_compat.a"])
+		if exists(compat).get_or(false) {
+			inputs.append(compat)
+		}
+	}
+
+	res := link_executable(
+		LinkOptions(
+			lld: lld,
+			files: files_dir,
+			strip: strip,
+			quick: quick,
+			musl: musl,
+		),
+		LinkRequest(
+			object: obj_path.clone(),
+			inputs: inputs,
+			output: output.clone(),
+		),
+	)
+	void remove(obj_path)
+	return res
 }
 
 export fn link_object(obj Bytes, output, lld_path String) Void! => link_objects(
