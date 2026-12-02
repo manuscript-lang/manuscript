@@ -40,7 +40,7 @@ fn verb_said(verb String) String {
 
 // Whether `f` reaches `effect` by calling the standard library itself, not only through
 // a function of the project.
-fn is_own(model MapModel, f MapFact, effect String) Bool {
+export fn is_own(model MapModel, f MapFact, effect String) Bool {
 	for e in f.external {
 		if (model.library_effects.get(e) or []).contains(
 			effect
