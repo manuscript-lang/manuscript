@@ -2,6 +2,8 @@
 // single-predecessor block merging), unreachable-block pruning, and backward
 // dead-code elimination (preserving all side-effecting and trapping ops).
 import (
+	Queue from "@std/collections/queue.ms",
+
 	mark_inst_operands, mark_live from "./ops.ms",
 	MIR_NONE,
 	MOP_AND,
@@ -159,15 +161,15 @@ fn compute_reachable(f MirFunc) List[Bool] {
 	var reach = f.blocks.map(b => false)
 	if n == 0 { return reach }
 
-	var queue = [0]
+	var queue = Queue[Int]()
+	void queue.enqueue(0)
 	reach[0] = true
 
-	var qhead = 0
+	while true {
+		next := queue.dequeue()
+		if next == null { break }
 
-	while qhead < queue.length() {
-		b := queue[qhead]
-		qhead += 1
-
+		b := next
 		term := f.blocks[b].term
 		if term == MIR_NONE { continue }
 
@@ -179,7 +181,7 @@ fn compute_reachable(f MirFunc) List[Bool] {
 
 			if not reach[t] {
 				reach[t] = true
-				queue.append(t)
+				void queue.enqueue(t)
 			}
 		} else if op == MOP_BRIF {
 			ex := f.b[ti].to_int()
@@ -188,12 +190,12 @@ fn compute_reachable(f MirFunc) List[Bool] {
 
 			if not reach[t1] {
 				reach[t1] = true
-				queue.append(t1)
+				void queue.enqueue(t1)
 			}
 
 			if not reach[t2] {
 				reach[t2] = true
-				queue.append(t2)
+				void queue.enqueue(t2)
 			}
 		}
 	}
