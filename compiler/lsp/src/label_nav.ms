@@ -18,6 +18,7 @@ import (
 	NK_ENUM_DECL,
 	NK_FN_DECL,
 	NK_IDENT,
+	NK_IMPORT_DECL,
 	NK_INTERFACE_DECL,
 	NK_MEMBER,
 	NK_NAMED_ARG,
@@ -113,7 +114,10 @@ fn site_in(path, text String, use LabelUse) LabelSite? {
 	ast := parse(0, text)
 
 	for decl in ast.decls {
-		if ast.lhs(decl) == 0 or ast.strings.get(
+		if ast.tag(
+			decl
+		) == NK_IMPORT_DECL or ast.lhs(decl) == 0 { continue }
+		if ast.strings.get(
 			ast.lhs(decl)
 		) != use.callee { continue }
 
