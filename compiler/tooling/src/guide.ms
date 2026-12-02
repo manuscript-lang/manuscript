@@ -108,7 +108,7 @@ fn fn_body(ast Ast, decl UInt32) UInt32 {
 	return ast.extra[ex + 3 + 2 * ast.extra[ex + 2].to_int()]
 }
 
-fn fn_result(ast Ast, decl UInt32) UInt32 {
+export fn fn_result(ast Ast, decl UInt32) UInt32 {
 	ex := ast.rhs(decl).to_int()
 	return ast.extra[ex + 5 + 2 * ast.extra[ex + 2].to_int()]
 }
@@ -119,7 +119,7 @@ fn bodiless(ast Ast, decl UInt32) Bool {
 	return body == AST_NONE or ast.rhs(body) == 0
 }
 
-fn is_mutating(ast Ast, decl UInt32) Bool {
+export fn is_mutating(ast Ast, decl UInt32) Bool {
 	return (fn_flags(ast, decl) / 4) % 2 == 1 or ast.interface_method_mode(decl) == 4
 }
 
@@ -127,7 +127,7 @@ fn is_consuming(ast Ast, decl UInt32) Bool {
 	return (fn_flags(ast, decl) / 8) % 2 == 1 or ast.interface_method_mode(decl) == 8
 }
 
-fn decl_name(ast Ast, decl UInt32) String => name_of(ast, ast.lhs(decl))
+export fn decl_name(ast Ast, decl UInt32) String => name_of(ast, ast.lhs(decl))
 
 fn is_type_decl(ast Ast, decl UInt32) Bool {
 	tag := ast.tag(decl)
@@ -140,7 +140,7 @@ fn is_type_decl(ast Ast, decl UInt32) Bool {
 	)
 }
 
-fn is_exported(ast Ast, decl UInt32) Bool {
+export fn is_exported(ast Ast, decl UInt32) Bool {
 	tag := ast.tag(decl)
 	ex := ast.rhs(decl).to_int()
 	if tag == NK_FN_DECL { return fn_flags(ast, decl) % 2 == 1 }
@@ -431,11 +431,11 @@ fn symbol_opaque(guide Guide, s Symbol) Bool {
 }
 
 // A type's fields: name, type node, default node and name offset, in source order.
-type FieldRef {
+export type FieldRef {
 	name, type_node, def, start UInt32
 }
 
-fn type_fields(file GuideFile, decl UInt32) List[FieldRef] {
+export fn type_fields(file GuideFile, decl UInt32) List[FieldRef] {
 	ast := file.ast
 	ex := ast.rhs(decl).to_int()
 	var out = List[FieldRef]()
@@ -455,13 +455,13 @@ fn type_fields(file GuideFile, decl UInt32) List[FieldRef] {
 }
 
 // An enum case: its name, field refs and own offset.
-type CaseRef {
+export type CaseRef {
 	name UInt32
 	fields List[FieldRef]
 	start UInt32
 }
 
-fn enum_cases(file GuideFile, decl UInt32) List[CaseRef] {
+export fn enum_cases(file GuideFile, decl UInt32) List[CaseRef] {
 	ast := file.ast
 	ex := ast.rhs(decl).to_int()
 	var out = List[CaseRef]()
@@ -497,7 +497,7 @@ fn case_parameters(file GuideFile, fields List[FieldRef]) String {
 	return f"({parts.join(", ")})"
 }
 
-fn interface_methods(file GuideFile, decl UInt32) List[UInt32] {
+export fn interface_methods(file GuideFile, decl UInt32) List[UInt32] {
 	ex := file.ast.rhs(decl).to_int()
 	return extras(file.ast, ex + 2, file.ast.extra[ex + 1].to_int())
 }

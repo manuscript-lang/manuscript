@@ -1,0 +1,318 @@
+// The diagram views over the facts of a project and their own renderings
+// (src/tooling/views.c, views_custom.c): the types view as a tree and as boxes.
+import (
+	MapFact, MapModel from "./map_facts.ms",
+	NODE_CAP, ViewNode, ViewResult, view_leaf from "./view_tree.ms",
+)
+
+// The fact `name` (a declaration name, `file::name` or a full key) names, or the reason
+// it names none.
+export type EntityResult {
+	index Int
+	error String = ""
+}
+
+fn qualified(f MapFact) String => f"{f.file}::{f.name}"
+
+export fn find_entity(model MapModel, name String) EntityResult {
+	var found = List[Int]()
+
+	for i in 0..model.facts.length() {
+		f := model.facts[i]
+		if f.key == name { return EntityResult(i) }
+
+		if f.name == name or qualified(f) == name {
+			found.append(i)
+		}
+	}
+
+	if found.length() == 1 { return EntityResult(found[0]) }
+	if found.is_empty() {
+		return EntityResult(
+			-1,
+			f"no entity named {name}; use a declaration name, file::name, or full entity ID file#kind#name (ms map --view review lists the public surface)",
+		)
+	}
+
+	names := found.map(i => qualified(model.facts[i]))
+	return EntityResult(-1, f"{name} is ambiguous; use one of: {names.join(", ")}")
+}
+
+fn fact_of(model MapModel, key String) Int {
+	for i in 0..model.facts.length() {
+		if model.facts[i].key == key { return i }
+	}
+	return -1
+}
+
+fn head_node(f MapFact) ViewNode {
+	return ViewNode(
+		label: f"{f.name}  [{f.kind}] {f.file}:{f.line}",
+		kind: f.kind.clone(),
+		reference: f.key.clone(),
+		file: f.file.clone(),
+		line: f.line,
+	)
+}
+
+fn is_data_type(f MapFact) Bool {
+	return f.kind == "type" or f.kind == "alternative" or f.kind == "interface"
+}
+
+fn slot_label(f MapFact, i Int) String {
+	s := f.slots[i]
+	if f.kind == "alternative" and (s.ty.is_empty() or s.ty.starts_with("(")) {
+		return f"case {s.name}{s.ty}"
+	}
+
+	return f"{s.name}: {s.ty}"
+}
+
+// Counts the nodes a view has drawn, to stop at NODE_CAP.
+type Budget {
+	count Int = 0
+}
+
+fn type_node(
+	model MapModel,
+	f MapFact,
+	level,
+	depth Int,
+	var path List[String],
+	var budget Budget,
+) ViewNode {
+	var node = head_node(f)
+	budget.count += 1
+	if level >= depth { return node }
+
+	path.append(f.key.clone())
+
+	for i in 0..f.slots.length() {
+		if budget.count >= NODE_CAP { break }
+
+		budget.count += 1
+
+		var child = view_leaf(slot_label(f, i))
+
+		for r in f.slots[i].refs {
+			at := fact_of(model, r)
+			if at < 0 { continue }
+
+			target := model.facts[at]
+
+			if path.contains(r) {
+				child.kids.append(
+					ViewNode(
+						label: f"{target.name}  (cycle)",
+						kind: "cycle",
+						reference: r.clone(),
+					)
+				)
+			} else if budget.count < NODE_CAP {
+				child.kids.append(
+					type_node(
+						model,
+						target,
+						level + 1,
+						depth,
+						path,
+						budget,
+					)
+				)
+			}
+		}
+
+		node.kids.append(child)
+	}
+
+	path.pop()
+	return node
+}
+
+// Roots of the types view: the data types nothing else holds, else all of them.
+fn type_roots(model MapModel) List[Int] {
+	var held = List[String]()
+
+	for f in model.facts {
+		if f.kind != "type" and f.kind != "alternative" { continue }
+
+		for s in f.slots {
+			held.extend(s.refs.clone())
+		}
+	}
+
+	var all = List[Int]()
+	var roots = List[Int]()
+
+	for i in 0..model.facts.length() {
+		f := model.facts[i]
+		if not is_data_type(f) { continue }
+
+		all.append(i)
+		if not held.contains(
+			f.key
+		) { roots.append(i) }
+	}
+
+	return if roots.is_empty() { all } else { roots }
+}
+
+// The types view: each data type with what its fields and cases hold, to `depth`
+// levels.
+export fn types_view(model MapModel, entity String, depth Int) ViewResult {
+	var roots = List[Int]()
+
+	if entity.is_empty() {
+		roots = type_roots(model)
+	} else {
+		found := find_entity(model, entity)
+		if found.index < 0 { return ViewResult(view_leaf(""), found.error) }
+
+		roots.append(found.index)
+	}
+
+	var root = view_leaf("TYPES VIEW")
+	var budget = Budget()
+	var skipped = 0
+
+	for r in roots {
+		if budget.count >= NODE_CAP {
+			skipped += 1
+			continue
+		}
+
+		root.kids.append(type_node(model, model.facts[r], 0, depth, [], budget))
+	}
+
+	if roots.is_empty() { root.kids.append(view_leaf("none")) }
+
+	if skipped > 0 {
+		root.omitted = skipped
+		root.kids.append(
+			view_leaf(
+				f"+{skipped} more (output capped at {NODE_CAP} nodes)"
+			)
+		)
+	}
+
+	return ViewResult(root, "")
+}
+
+// ---- the boxes of the types view ----
+
+// The data types a types view draws: all of them, or the entity and what it holds to
+// `depth` levels. Empty when the entity is not a data type.
+fn class_set(model MapModel, entity String, depth Int) List[Int] {
+	var chosen = List[Int]()
+
+	if entity.is_empty() {
+		for i in 0..model.facts.length() {
+			if is_data_type(model.facts[i]) { chosen.append(i) }
+		}
+		return chosen
+	}
+
+	found := find_entity(model, entity)
+	if found.index < 0 or not is_data_type(model.facts[found.index]) { return chosen }
+
+	chosen.append(found.index)
+
+	var frontier = [found.index]
+
+	for _level in 0..depth {
+		var next = List[Int]()
+
+		for at in frontier {
+			for s in model.facts[at].slots {
+				for r in s.refs {
+					t := fact_of(model, r)
+
+					if (
+						t >= 0
+						and is_data_type(model.facts[t])
+						and not chosen.contains(t)
+					) {
+						chosen.append(t)
+						next.append(t)
+					}
+				}
+			}
+		}
+
+		frontier = next
+	}
+
+	return chosen
+}
+
+fn member_text(f MapFact, i Int) String {
+	s := f.slots[i]
+	return if f.kind == "type" { f"{s.name}: {s.ty}" } else { s.name + s.ty }
+}
+
+fn in_chosen(chosen List[Int], t Int) Bool {
+	for i in 0..chosen.length() {
+		if i >= NODE_CAP { break }
+		if chosen[i] == t { return true }
+	}
+
+	return false
+}
+
+fn rule(width Int) String => "+-" + "-".repeat(width) + "-+\n"
+
+fn padded(text String, width Int) String {
+	return (
+		text
+		+ " ".repeat(
+			if width > text.length() { width - text.length() } else { 0 }
+		)
+	)
+}
+
+// The types view as boxes: a title, the members, and `<>--` lines to the held types.
+export fn types_ascii(model MapModel, entity String, depth Int) String {
+	chosen := class_set(model, entity, if depth <= 0 { 3 } else { depth })
+	if chosen.is_empty() { return "none\n" }
+
+	var out = ""
+
+	for c in 0..chosen.length() {
+		if c >= NODE_CAP { break }
+
+		f := model.facts[chosen[c]]
+		title := if f.kind == "type" { f.name.clone() } else { f"<<{f.kind}>> {f.name}" }
+		var width = title.length()
+
+		for i in 0..f.slots.length() {
+			n := member_text(f, i).length()
+			if n > width { width = n }
+		}
+
+		out += rule(width) + f"| {padded(title, width)} |\n"
+
+		if not f.slots.is_empty() {
+			out += rule(width)
+			for i in 0..f.slots.length() {
+				out += f"| {padded(member_text(f, i), width)} |\n"
+			}
+		}
+
+		out += rule(width)
+
+		for s in f.slots {
+			for r in s.refs {
+				t := fact_of(model, r)
+				if t < 0 or not in_chosen(chosen, t) {
+					continue
+				}
+
+				out += f"  <>-- {s.name} --> {model.facts[t].name}\n"
+			}
+		}
+
+		out += "\n"
+	}
+
+	return out
+}
