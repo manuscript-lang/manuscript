@@ -184,7 +184,7 @@ fn match_delimiter_pairs(tokens List[FmtTok]) List[Int] {
 	return pairs
 }
 
-fn group_start_of(tokens List[FmtTok], offset Int) Int {
+fn group_start_of(tokens List[FmtTok], offset Int) Int? {
 	var lo = 0
 	var hi = tokens.length()
 
@@ -199,7 +199,7 @@ fn group_start_of(tokens List[FmtTok], offset Int) Int {
 	}
 
 	if lo == 0 or tokens[lo - 1].lo.to_int() != offset {
-		return -1
+		return null
 	}
 
 	return lo - 1
@@ -703,7 +703,7 @@ export fn fmt_group_statement_expressions(src String, strip Bool) String? {
 
 			if init != AST_NONE and not is_suite_expr(ast, init) {
 				start := group_start_of(tokens, ast.span(init).start.to_int())
-				if start >= 0 {
+				if start != null {
 					group_wrap(
 						src,
 						tokens,
@@ -724,13 +724,16 @@ export fn fmt_group_statement_expressions(src String, strip Bool) String? {
 		if val != AST_NONE and not is_suite_expr(ast, val) {
 			start := group_start_of(tokens, ast.span(id).start.to_int())
 			inline_in_block := (
-				start > 0
-				and tokens[start - 1].kind == FTK_BLOCK_OPEN
-				and tokens[start - 1].line == tokens[start].line
+				start != null
+				and (
+					start > 0
+					and tokens[start - 1].kind == FTK_BLOCK_OPEN
+					and tokens[start - 1].line == tokens[start].line
+				)
 			)
 
 			if (
-				start >= 0
+				start != null
 				and not inline_in_block
 				and not fmt_is_string_kind(tokens[start].kind)
 				and tokens[start].kind != TK_FN
