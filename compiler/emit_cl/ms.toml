@@ -6,3 +6,4 @@ effects = ["ffi"]
 [dependencies]
 "@abi" = { path = "../abi" }
 "@mir" = { path = "../mir" }
+"@natives" = { path = "../natives" }
