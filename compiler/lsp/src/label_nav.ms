@@ -18,9 +18,11 @@ import (
 	NK_ENUM_DECL,
 	NK_FN_DECL,
 	NK_IDENT,
+	NK_IMPORT_DECL,
 	NK_INTERFACE_DECL,
 	NK_MEMBER,
 	NK_NAMED_ARG,
+	NK_TYPE_APPLY,
 	NK_TYPE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 	OCC_CASE,
@@ -53,7 +55,10 @@ fn callee_of(ast Ast, call UInt32) LabelUse? {
 		)
 	}
 
-	target := ast.lhs(call)
+	var target = ast.lhs(call)
+	if ast.tag(
+		target
+	) == NK_TYPE_APPLY { target = ast.lhs(target) }
 	if ast.tag(target) == NK_IDENT {
 		return LabelUse(
 			name: "",
@@ -109,7 +114,10 @@ fn site_in(path, text String, use LabelUse) LabelSite? {
 	ast := parse(0, text)
 
 	for decl in ast.decls {
-		if ast.lhs(decl) == 0 or ast.strings.get(
+		if ast.tag(
+			decl
+		) == NK_IMPORT_DECL or ast.lhs(decl) == 0 { continue }
+		if ast.strings.get(
 			ast.lhs(decl)
 		) != use.callee { continue }
 

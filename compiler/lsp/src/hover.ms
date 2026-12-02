@@ -7,13 +7,18 @@ import (
 	read_file from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
 
-	declaration_text from "./declaration_text.ms",
+	constant_declaration, declaration_text, replace_word from "./declaration_text.ms",
 	bundled_effects, effects_block, with_effects from "./effects.ms",
 	enclosing_type, expression_hover from "./expression_hover.ms",
-	member_at, member_text from "./members.ms",
+	MemberHit,
+	member_at,
+	member_receiver,
+	member_text,
+	receiver_name from "./members.ms",
 	hover_result from "./protocol.ms",
 	StdIndex, site_declaration from "./std_index.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
+	text_of_file from "./workspace.ms",
 	read_fn_param_type_node, read_fn_ret_node from "@hir/check_helpers.ms",
 	check_project_hir_focus from "@hir/check_project.ms",
 	HK_FOR_LIST, HK_FOR_RANGE, HK_LOCAL_DEF, HK_MATCH, HirModule from "@hir/hir.ms",
@@ -25,6 +30,7 @@ import (
 	NK_ENUM_DECL,
 	NK_FN_DECL,
 	NK_IMPORT_DECL,
+	NK_INTERFACE_DECL,
 	NK_TYPE_DECL from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	lex from "@syntax/lexer.ms",
@@ -95,6 +101,24 @@ fn function_around(ast Ast, node UInt32, at Int) UInt32 {
 	return if ast.tag(node) == NK_FN_DECL { node } else { AST_NONE }
 }
 
+// `fn(P, Q) R` for the function `decl` declares.
+fn signature_text(ast Ast, source String, decl UInt32) String? {
+	ex := ast.rhs(decl).to_int()
+	count := ast.extra[ex + 2].to_int()
+	var params = List[String]()
+
+	for i in 0..count {
+		node := read_fn_param_type_node(ast, ex, count, i)
+		if node == AST_NONE { return null }
+
+		params.append(node_text(ast, source, node))
+	}
+
+	ret := read_fn_ret_node(ast, ex, count)
+	shown := if ret == AST_NONE { "Void" } else { node_text(ast, source, ret) }
+	return f"fn({params.join(", ")}) {shown}"
+}
+
 // `fn(P, Q) R` for the function declared in a block with its name at `at`.
 fn local_fn_text(ast Ast, source String, at Int, name String) String? {
 	for top in ast.decls {
@@ -103,20 +127,7 @@ fn local_fn_text(ast Ast, source String, at Int, name String) String? {
 			ast.lhs(decl)
 		) != name { continue }
 
-		ex := ast.rhs(decl).to_int()
-		count := ast.extra[ex + 2].to_int()
-		var params = List[String]()
-
-		for i in 0..count {
-			node := read_fn_param_type_node(ast, ex, count, i)
-			if node == AST_NONE { return null }
-
-			params.append(node_text(ast, source, node))
-		}
-
-		ret := read_fn_ret_node(ast, ex, count)
-		shown := if ret == AST_NONE { "Void" } else { node_text(ast, source, ret) }
-		return f"fn({params.join(", ")}) {shown}"
+		return signature_text(ast, source, decl)
 	}
 
 	return null
@@ -309,10 +320,30 @@ fn import_text(
 	target := import_target(path, source, overlay, ast, at)
 	if target == null { return null }
 
-	text := declaration_text(target.source, target.ast, target.at)
-	if text == null { return null }
-
 	done := checked(path, overlay)
+	text := declaration_text(target.source, target.ast, target.at)
+
+	if text == null {
+		// A constant: shown as its name and type, the type read in its own module.
+		var owner Checked? = null
+
+		if done != null {
+			module := done.graph.path_to_id.get(target.path)
+			if module != null {
+				owner = Checked(
+					graph: done.graph.clone(),
+					hir: done.hir.clone(),
+					file: module,
+				)
+			}
+		}
+
+		found := constant_text(owner, target.source, target.ast, target.at)
+		if found == null { return null }
+
+		return constant_declaration(target.source, target.ast, target.at, found)
+	}
+
 	if done == null { return text }
 
 	block := effects_block(
@@ -466,7 +497,9 @@ fn pattern_type_text(done Checked, at Int, name String) String? {
 	return found
 }
 
-// The type of the local declared at `at`, from its definition in the checked project.
+// The type of the local declared at `at`, from its definition in the checked project. A
+// generic's method may be checked once per instance, some leaving a type unbound; the
+// first instance that made the type out gives it.
 fn local_type_text(done Checked, at Int) String? {
 	hir := done.hir
 
@@ -478,7 +511,8 @@ fn local_type_text(done Checked, at Int) String? {
 			continue
 		}
 
-		return type_show(hir, hir.tys[hir.b[id].to_int()])
+		shown := type_show(hir, hir.tys[hir.b[id].to_int()])
+		if not shown.contains("<error>") { return shown }
 	}
 
 	return null
@@ -515,6 +549,84 @@ fn occurrence_at(found List[Occurrence], offset Int) Occurrence? {
 	return null
 }
 
+// A bound's name; the parser measures it up to the `&` that follows (#7598).
+fn bound_name(text String) String {
+	if not text.ends_with("&") { return text.clone() }
+	return text.slice(0, text.length() - 1).trim().clone()
+}
+
+// The bounds written for each type parameter of the declaration around `at`.
+fn bounds_around(ast Ast, source String, at Int) Map[String, List[String]] {
+	var found = Map[String, List[String]]()
+
+	for decl in ast.decls {
+		span := ast.span(decl)
+		if at < span.start.to_int() or at >= span.end.to_int() { continue }
+
+		for info in ast.type_param_info(decl) {
+			found[info.name.clone()] = info.bounds.map(
+				b => bound_name(node_text(ast, source, b))
+			)
+		}
+	}
+
+	return found
+}
+
+// The method `hit` of a type variable, as `name fn(P) R` of the interface that bounds
+// it.
+fn bound_text(
+	done Checked,
+	std StdIndex,
+	ast Ast,
+	source String,
+	hit MemberHit,
+) String? {
+	ty := member_receiver(done.hir, done.file, ast, hit)
+	if ty == null { return null }
+
+	shown := receiver_name(type_show(done.hir, ty))
+	bounds := bounds_around(ast, source, hit.start).get(shown)
+	if bounds == null { return null }
+
+	for bound in bounds {
+		site := std.methods.get(f"{bound}.{hit.name}")
+		if site == null { continue }
+
+		text := text_of_file([], site.path)
+		if text == null { continue }
+
+		found := interface_signature(text, bound, hit.name)
+		if found != null {
+			return f"```manuscript\n{hit.name} {replace_word(found, "Self", shown)}\n```"
+		}
+	}
+
+	return null
+}
+
+// `fn(P) R` of member `name` of the interface `bound` declared in `text`.
+fn interface_signature(text, bound, name String) String? {
+	ast := parse(0, text)
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_INTERFACE_DECL or ast.strings.get(
+			ast.lhs(decl)
+		) != bound { continue }
+
+		iex := ast.rhs(decl).to_int()
+
+		for k in 0..ast.extra[iex + 1].to_int() {
+			member := ast.extra[iex + 2 + k]
+			if ast.strings.get(ast.lhs(member)) == name {
+				return signature_text(ast, text, member)
+			}
+		}
+	}
+
+	return null
+}
+
 fn member_hover(
 	path,
 	source String,
@@ -529,7 +641,10 @@ fn member_hover(
 	done := checked(path, overlay)
 	if done == null { return "null" }
 
-	text := member_text(done.graph, done.hir, std, done.file, ast, hit)
+	text := (
+		member_text(done.graph, done.hir, std, done.file, ast, hit)
+		or bound_text(done, std, ast, source, hit)
+	)
 	if text == null { return "null" }
 
 	return hover_result(source, hit.start, hit.end, text)
@@ -554,7 +669,6 @@ fn std_type_text(std StdIndex, name String) String? {
 	)
 }
 
-// The declaration at `at` of this document, with the effects of a function.
 // The `name Type` of the top-level constant whose name starts at `at`: its annotation,
 // else the type of its checked initialiser (a plain integer constant is an `Int`).
 fn constant_text(done Checked?, source String, ast Ast, at Int) String? {
@@ -587,6 +701,7 @@ fn constant_text(done Checked?, source String, ast Ast, at Int) String? {
 	return null
 }
 
+// The declaration at `at` of this document, with the effects of a function.
 fn own_text(path, source String, overlay Map[String, String], ast Ast, at Int) String? {
 	text := declaration_text(source, ast, at)
 
@@ -594,7 +709,7 @@ fn own_text(path, source String, overlay Map[String, String], ast Ast, at Int) S
 		found := constant_text(checked(path, overlay), source, ast, at)
 		if found == null { return null }
 
-		return f"```manuscript\n{found}\n```"
+		return constant_declaration(source, ast, at, found)
 	}
 
 	done := checked(path, overlay)

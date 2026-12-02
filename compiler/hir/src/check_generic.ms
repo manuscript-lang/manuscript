@@ -44,6 +44,10 @@ fn arguments(var cx Checker, ast Ast, decl UInt32, mi Int) List[UInt32] {
 	return ast.type_param_info(decl).map(info => argument(cx, ast, info, mi))
 }
 
+// Whether a function was made from a generic: its substitution names a type
+// parameter, not only `Self`.
+fn is_instance(subst Map[String, UInt32]) Bool => subst.keys().any(k => k != "Self")
+
 fn has_instance(keys List[String], index Int) Bool {
 	prefix := f"{index}__"
 	return keys.any(k => k.starts_with(prefix))
@@ -89,7 +93,7 @@ export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 	for fid in 0..cx.fn_decl_nodes.length() {
 		decl := cx.fn_decl_nodes[fid]
 		if decl == AST_NONE or cx.body_mod_ids[fid] != mi { continue }
-		if not cx.fn_substs[fid].is_empty() or has_instance(funcs, fid) { continue }
+		if is_instance(cx.fn_substs[fid]) or has_instance(funcs, fid) { continue }
 		if ast.tag(
 			decl
 		) != NK_FN_DECL or ast.type_params(

@@ -43,6 +43,58 @@ test "rejects mutation of immutable binding and type mismatch" {
 	expect_equal(hir.diags.length(), 2)?
 }
 
+test "checks the capacity hint of a collection constructor" {
+	good := check_ast(
+		parse(
+			0,
+			"fn f(n Int) Void {\n\tout := List[Int](reserve: n + 1)\n\tprint(out.length())\n}\n",
+		)
+	)
+	expect_equal(good.diags.length(), 0)?
+
+	bad := check_ast(
+		parse(
+			0,
+			"fn f() Void {\n\tout := List[Int](reserve: \"x\")\n\tprint(out.length())\n}\n",
+		)
+	)
+	expect_equal(bad.diags.length(), 1)?
+}
+
+test "a constant takes only constants and a cycle is reported" {
+	call := check_ast(parse(0, "fn make() Int => 1\nbig := make()\n"))
+	expect_equal(call.diags.length(), 1)?
+	expect_true(call.diags[0].message.contains("a constant takes literals"))?
+
+	cycle := check_ast(parse(0, "A Int := B + 1\nB Int := A + 1\n"))
+	expect_equal(cycle.diags.length(), 1)?
+	expect_true(cycle.diags[0].message.contains("constant A depends on itself"))?
+
+	fine := check_ast(parse(0, "N := 3\nM := N * 2 + 1\nS := [N, M]\nT := \"a\"\n"))
+	expect_equal(fine.diags.length(), 0)?
+}
+
+test "a function returning a value ends every path with a return" {
+	bad := check_ast(parse(0, "fn missing() Int { ... }\n"))
+	expect_equal(bad.diags.length(), 1)?
+	expect_true(
+		bad.diags[0].message.contains(
+			"reachable fallthrough in function returning Int"
+		)
+	)?
+
+	partial := check_ast(parse(0, "fn pick(a Int) Int {\n\tif a > 0 { return 1 }\n}\n"))
+	expect_equal(partial.diags.length(), 1)?
+
+	fine := check_ast(
+		parse(
+			0,
+			"fn pick(a Int) Int {\n\tif a > 0 { return 1 } else { return 2 }\n}\nfn spin() Int {\n\twhile true { print(1) }\n}\nfn arms(a Int) Int {\n\tmatch a { \n\t\t1 => return 1\n\t\t_ => return 2\n\t}\n}\n",
+		)
+	)
+	expect_equal(fine.diags.length(), 0)?
+}
+
 test "TypePool interns compound types deterministically" {
 	var pool = type_pool_new()
 	l1 := pool.list(TY_INT)
@@ -688,11 +740,12 @@ test "rejects unknown field assignment and non-assignable const/fn/enum field ta
 		}
 	"""
 	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.length(), 4)?
-	expect_equal(hir.diags[0].phase, "resolution")?
-	expect_equal(hir.diags[1].phase, "type")?
+	expect_equal(hir.diags.length(), 5)?
+	expect_true(hir.diags[0].message.contains("a constant takes literals"))?
+	expect_equal(hir.diags[1].phase, "resolution")?
 	expect_equal(hir.diags[2].phase, "type")?
 	expect_equal(hir.diags[3].phase, "type")?
+	expect_equal(hir.diags[4].phase, "type")?
 }
 
 test "suggest_closest and suggest_list match C suggest.c behavior" {
@@ -1119,6 +1172,37 @@ test "only a & result is a borrowed result, not a Result, an Optional or a union
 	expect_equal(borrowed.get("viewed"), true)?
 	expect_equal(borrowed.get("failing"), false)?
 	expect_equal(borrowed.get("maybe"), false)?
+}
+
+test "a match over an enum names every case or ends in a catch-all" {
+	head := "enum S {\n\tA\n\tB\n}\n\n"
+	missing := check_ast(
+		parse(
+			0,
+			head
+			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t}\n\treturn 0\n}\n",
+		)
+	)
+	expect_equal(missing.diags.length(), 1)?
+	expect_true(missing.diags[0].message.contains("missing cases: B"))?
+
+	every := check_ast(
+		parse(
+			0,
+			head
+			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t\tB => return 2\n\t}\n\treturn 0\n}\n",
+		)
+	)
+	expect_equal(every.diags.length(), 0)?
+
+	fallback := check_ast(
+		parse(
+			0,
+			head
+			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t\t_ => return 2\n\t}\n\treturn 0\n}\n",
+		)
+	)
+	expect_equal(fallback.diags.length(), 0)?
 }
 
 test "a generic type instance is shown with its arguments" {

@@ -3,12 +3,14 @@
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
 	eval_const_int from "./check_const.ms",
+	check_constants from "./check_constants.ms",
 	populate_enum_cases from "./check_decl.ms",
 	check_block,
 	check_expr,
 	check_expr_expected,
 	fn_ref_closure,
 	resolve_type_node from "./check_expr.ms",
+	check_fallthrough from "./check_fallthrough.ms",
 	specialise_unused_generics from "./check_generic.ms",
 	is_extern_flag,
 	is_recv_hold_flag,
@@ -117,6 +119,8 @@ fn register_project_structs(
 		mi := mid_u.to_int()
 		ast := graph.modules[mi].ast
 		cx.hir.diags.append_all(ast.diags.clone())
+		check_constants(cx, ast)
+		if not graph.modules[mi].is_stdlib { check_fallthrough(cx, ast) }
 
 		for decl in ast.decls {
 			tag := ast.tag(decl)
@@ -343,6 +347,7 @@ fn check_default_val(
 		) {
 			cx.report(
 				ast.span(def_node).clone(),
+				"MS3001",
 				f"expected {type_show(cx.hir, target_ty)}, found {type_show(cx.hir, vty)}",
 			)
 		}
