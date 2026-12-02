@@ -73,7 +73,8 @@ import (
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
 	NK_TEST_DECL,
-	NK_TYPE_DECL from "@syntax/ast.ms",
+	NK_TYPE_DECL,
+	NK_TYPE_REF from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	Span, span_none from "@syntax/span.ms",
 )
@@ -224,6 +225,7 @@ fn register_project_structs(
 			var fnames = List[String]()
 			var ftypes = List[UInt32]()
 			var fdefs = List[UInt32]()
+			var fborrows = List[Bool]()
 			var fi = 0
 
 			while fi < fc {
@@ -243,6 +245,13 @@ fn register_project_structs(
 					check_type_node_unknowns(cx, mod.ast, ft_node)
 				}
 				ftypes.append(ft)
+				fborrows.append(
+					ft_node != AST_NONE and mod.ast.tag(
+						ft_node
+					) == NK_TYPE_REF and mod.ast.extra[
+						mod.ast.rhs(ft_node).to_int()
+					] % 2 == 1
+				)
 				fdefs.append(HIR_NONE)
 				fi += 1
 			}
@@ -250,6 +259,7 @@ fn register_project_structs(
 			cx.hir.structs[sid.to_int()].field_names = fnames
 			cx.hir.structs[sid.to_int()].field_types = ftypes
 			cx.hir.structs[sid.to_int()].field_defaults = fdefs
+			cx.hir.structs[sid.to_int()].field_borrows = fborrows
 		}
 	}
 }
@@ -709,6 +719,8 @@ fn check_all_defaults(
 		}
 	}
 
+	var loaded = -1
+
 	for fid in 0..cx.hir.funcs.length() {
 		decl := cx.fn_decl_nodes[fid]
 		if decl == AST_NONE { continue }
@@ -720,17 +732,23 @@ fn check_all_defaults(
 		) != NK_FN_DECL { continue }
 		if not mod.ast.type_params(decl).is_empty() { continue }
 
-		load_module_scope(
-			cx,
-			graph,
-			mi,
-			mod_fns,
-			mod_structs,
-			mod_enums,
-			mod_consts,
-			mod_const_types,
-			mod_const_exprs,
-		)
+		// A module's scope is built once for the run of its functions, not once per
+		// function.
+		if mi != loaded {
+			load_module_scope(
+				cx,
+				graph,
+				mi,
+				mod_fns,
+				mod_structs,
+				mod_enums,
+				mod_consts,
+				mod_const_types,
+				mod_const_exprs,
+			)
+			loaded = mi
+		}
+
 		cx.type_subst = cx.fn_substs[fid].clone()
 		cx.locals.clear()
 		cx.local_names.clear()
@@ -1161,6 +1179,7 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 	}
 
 	var head = 0
+	var loaded = -1
 
 	while head < cx.pending_funcs.length() {
 		i := cx.pending_funcs[head].to_int()
@@ -1182,42 +1201,22 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 			continue
 		}
 
-		cx.fn_index = cx.method_fns.clone()
-		for e in mod_fns[mi].entries() { cx.fn_index[e.key.clone()] = e.value }
-		cx.struct_index = mod_structs[mi].clone()
-		cx.enum_index = mod_enums[mi].clone()
-		cx.consts = mod_consts[mi].clone()
-		cx.const_types = mod_const_types[mi].clone()
-		cx.const_exprs = mod_const_exprs[mi].clone()
-		cx.type_subst = cx.fn_substs[i].clone()
-
-		for imp in mod.ast.imports() {
-			dep := mod.spec_to_dep.get(imp.path)
-			if dep == null { continue }
-
-			di := dep.to_int()
-			fid := mod_fns[di].get(imp.orig)
-			if fid != null { cx.fn_index[imp.alias.clone()] = fid }
-
-			sid := mod_structs[di].get(imp.orig)
-			if sid != null { cx.struct_index[imp.alias.clone()] = sid }
-
-			eid := mod_enums[di].get(imp.orig)
-			if eid != null { cx.enum_index[imp.alias.clone()] = eid }
-
-			cv := mod_consts[di].get(imp.orig)
-
-			if cv != null {
-				cx.consts[imp.alias.clone()] = cv
-
-				ct := mod_const_types[di].get(imp.orig)
-				if ct != null { cx.const_types[imp.alias.clone()] = ct }
-			}
-
-			ce := mod_const_exprs[di].get(imp.orig)
-			if ce != null { cx.const_exprs[imp.alias.clone()] = ce.clone() }
+		if mi != loaded {
+			load_module_scope(
+				cx,
+				graph,
+				mi,
+				mod_fns,
+				mod_structs,
+				mod_enums,
+				mod_consts,
+				mod_const_types,
+				mod_const_exprs,
+			)
+			loaded = mi
 		}
 
+		cx.type_subst = cx.fn_substs[i].clone()
 		cx.locals.clear()
 		cx.narrowed.clear()
 		cx.local_names.clear()

@@ -18,13 +18,14 @@ import (
 
 	check_file_report, check_file_report_std, json_escape from "./check_file.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
+	FixRun, apply_fixes, lint_run from "./lint_command.ms",
 	watch_loop from "./watch.ms",
 	render_fmt_json from "@tooling/fmt_report.ms",
 )
 
 type CheckOptions {
 	only String
-	json, with_text, watch, each, std Bool
+	json, with_text, watch, each, std, fix, deny_warnings Bool
 	test Bool
 	targets List[String]
 }
@@ -36,6 +37,8 @@ type Step {
 	// The step's own JSON document and the lines naming what failed.
 	document String
 	lines List[String]
+	// Lint warnings, which pass unless they are denied.
+	warnings Int = 0
 }
 
 fn passed(code Int) String => if code == 0 { "passed" } else { "failed" }
@@ -75,8 +78,18 @@ fn fmt_step(target String) Step! {
 	return ok(Step("fmt", passed(code), code, render_fmt_json(outcomes), lines))
 }
 
-fn lint_step(skipped Bool) Step {
-	return Step("lint", "skipped", 0, "", [])
+fn lint_step(target String, skipped, deny Bool) Step {
+	if skipped { return Step("lint", "skipped", 0, "", []) }
+
+	found := lint_run([target.clone()], true, deny)
+	return Step(
+		"lint",
+		passed(found.code),
+		found.code,
+		found.document.clone(),
+		found.lines.clone(),
+		found.warnings,
+	)
 }
 
 fn step_json(step Step) String {
@@ -107,10 +120,10 @@ fn test_step(target String, skipped Bool) Step {
 	return Step("test", passed(done.exit_code), done.exit_code, document, [])
 }
 
-fn run_all(target String, json, with_test Bool) Int! {
+fn run_all(target String, json, with_test, deny Bool) Int! {
 	types := types_step(target)
 	fmt := fmt_step(target)?
-	lint := lint_step(types.code != 0)
+	lint := lint_step(target, types.code != 0, deny)
 	var steps = [types, fmt, lint]
 	if with_test {
 		steps.append(test_step(target, steps[0].code != 0))
@@ -124,6 +137,13 @@ fn run_all(target String, json, with_test Bool) Int! {
 			f"\{\n  \"format\": 1,\n  \"target\": \"{target}\",\n  \"ok\": {not failed},\n  \"steps\": [\n{body}\n  ]\n\}"
 		)
 		return ok(if failed { 1 } else { 0 })
+	}
+
+	for step in steps {
+		if step.code != 0 or step.warnings == 0 { continue }
+
+		for line in step.lines { say(f"  {line}") }
+		say("lint warnings do not fail ms check; pass --deny-warnings to fail on them")
 	}
 
 	for step in steps {
@@ -164,6 +184,45 @@ fn run_each(options CheckOptions, targets List[String]) Int! {
 	return ok(code)
 }
 
+// `--only lint`: lint after a clean check, with `--fix` rounds until no fix applies.
+fn run_lint(options CheckOptions, targets List[String]) Int! {
+	var found = lint_run(targets, options.json, options.deny_warnings)
+	var fixed = FixRun(0)
+	var history = Map[String, List[String]]()
+
+	if options.fix {
+		for _pass in 0..64 {
+			if found.fixes.is_empty() { break }
+			if apply_fixes(found.fixes.clone(), fixed, history) == 0 { break }
+
+			found = lint_run(targets, options.json, options.deny_warnings)
+		}
+	}
+
+	var code = found.code
+
+	if options.json {
+		print(found.document.clone())
+	} else {
+		void stderr().write(found.err.clone()).get()
+	}
+
+	for problem in fixed.problems {
+		code = 1
+		say(f"{problem}")
+	}
+
+	if fixed.applied > 0 {
+		fix_noun := if fixed.applied == 1 { "fix" } else { "fixes" }
+		file_noun := if fixed.edited.length() == 1 { "file" } else { "files" }
+		say(
+			f"ms: applied {fixed.applied} {fix_noun} in {fixed.edited.length()} {file_noun}"
+		)
+	}
+
+	return ok(code)
+}
+
 fn run_only(options CheckOptions, targets List[String]) Int! {
 	if options.each {
 		if (
@@ -180,10 +239,7 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 		return run_each(options, targets)
 	}
 
-	if options.only == "lint" {
-		say("ms check --only lint is not available in ms1 yet")
-		return ok(1)
-	}
+	if options.only == "lint" { return run_lint(options, targets) }
 
 	var code = 0
 
@@ -255,7 +311,12 @@ fn check_once(options CheckOptions) Int! {
 			return ok(2)
 		}
 
-		return run_all(targets[0].clone(), options.json, options.test)
+		return run_all(
+			targets[0].clone(),
+			options.json,
+			options.test,
+			options.deny_warnings,
+		)
 	}
 
 	return run_only(options, targets)
@@ -301,6 +362,11 @@ export fn check_command() Command {
 				"test",
 				FlagKind.Bool,
 				help: "Also run the tests once the checks pass",
+			),
+			Flag(
+				"fix",
+				FlagKind.Bool,
+				help: "With --only lint, apply the fixes the checker and lint rules offer",
 			),
 			Flag(
 				"deny-warnings",
