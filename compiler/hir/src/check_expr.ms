@@ -50,7 +50,6 @@ import (
 	HK_BOOL_LIT,
 	HK_BREAK,
 	HK_CALL,
-	HK_CAST,
 	HK_CLOSURE,
 	HK_CMP_LT,
 	HK_CONTINUE,
@@ -129,7 +128,6 @@ import (
 	TY_BYTES,
 	TY_ENUM_BASE,
 	TY_ERROR,
-	TY_ERROR_VAL,
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
@@ -152,10 +150,8 @@ import (
 	is_set_ty,
 	is_struct_ty,
 	make_nullable_ty,
-	make_result_ty,
 	map_idx,
 	nullable_inner,
-	result_ok,
 	struct_idx from "./types.ms",
 	AST_NONE,
 	Ast,
@@ -2020,11 +2016,25 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 
 	if name_id == 0 and ex + 1 < ast.extra.length() and ast.extra[ex] == 3 {
 		inner := resolve_type_node(cx, ast, ast.extra[ex + 1])
-		return if inner != TY_ERROR { make_result_ty(inner) } else { TY_ERROR }
+		if inner == TY_ERROR { return TY_ERROR }
+
+		if ex + 2 < ast.extra.length() and ast.extra[ex + 2] != AST_NONE {
+			err_t := resolve_type_node(cx, ast, ast.extra[ex + 2])
+			return if err_t != TY_ERROR {
+				cx.intern_result_ty(inner, err_t)
+			} else {
+				TY_ERROR
+			}
+		}
+
+		return cx.make_result_ty(inner)
 	}
 
 	if name_id != 0 {
 		name := ast.strings.get(name_id).clone()
+		if name == "Error" and (ex + 1 >= ast.extra.length() or ast.extra[ex + 1] == 0) {
+			return cx.error_ty()
+		}
 
 		if name == "List" and ex + 2 < ast.extra.length() and ast.extra[ex + 1] == 1 {
 			elem := resolve_type_node(cx, ast, ast.extra[ex + 2])
@@ -2036,8 +2046,22 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		}
 
 		if name == "Result" and ex + 2 < ast.extra.length() and ast.extra[ex + 1] >= 1 {
-			inner := resolve_type_node(cx, ast, ast.extra[ex + 2])
-			return if inner != TY_ERROR { make_result_ty(inner) } else { TY_ERROR }
+			ok_t := resolve_type_node(cx, ast, ast.extra[ex + 2])
+
+			if ast.extra[ex + 1] >= 2 and ex + 3 < ast.extra.length() {
+				err_t := resolve_type_node(cx, ast, ast.extra[ex + 3])
+				return if ok_t != TY_ERROR and err_t != TY_ERROR {
+					cx.intern_result_ty(ok_t, err_t)
+				} else {
+					TY_ERROR
+				}
+			}
+
+			return if ok_t != TY_ERROR {
+				cx.make_result_ty(ok_t)
+			} else {
+				TY_ERROR
+			}
 		}
 
 		if name == "Map" and ex + 3 < ast.extra.length() and ast.extra[ex + 1] == 2 {
@@ -2170,7 +2194,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			is_void_result := (
 				is_result_ty(cx.current_ret)
-				and result_ok(cx.current_ret) == TY_VOID
+				and cx.result_ok(cx.current_ret) == TY_VOID
 			)
 			if (
 				cx.current_ret != TY_VOID
@@ -2864,26 +2888,6 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		target := check_expr(cx, ast, lhs_ast)
 		tty := cx.hir.ty(target)
-
-		if tty == TY_STRING or tty == TY_ERROR_VAL {
-			if fname == "message" {
-				return if tty == TY_STRING {
-					target
-				} else {
-					cx.hir.add_node(HK_CAST, TY_STRING, target, 0, span)
-				}
-			}
-			if fname == "kind" {
-				return cx.emit_str_lit("EIO", span)
-			}
-
-			if fname == "details" {
-				mty := cx.intern_map_ty(TY_STRING, TY_STRING)
-				return cx.hir.add_node(HK_MAP_NEW, mty, 0, 0, span)
-			}
-		}
-
-		tty := cx.hir.ty(target)
 		if tty == TY_ERROR {
 			return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
 		}
@@ -3572,16 +3576,17 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 								exp_fn = cx.intern_fn_ty([acc_t, ety], acc_t)
 							}
 						} else if is_result_ty(rty) {
-							ok_ty := result_ok(rty)
+							ok_ty := cx.result_ok(rty)
+							err_ty := cx.result_err(rty)
 
 							if mname == "map" or mname == "and_then" {
 								exp_fn = cx.intern_fn_ty([ok_ty], TY_ERROR)
 							} else if mname == "map_error" {
-								exp_fn = cx.intern_fn_ty([TY_STRING], TY_ERROR)
+								exp_fn = cx.intern_fn_ty([err_ty], TY_ERROR)
 							} else if mname == "or_else" {
-								exp_fn = cx.intern_fn_ty([TY_STRING], rty)
+								exp_fn = cx.intern_fn_ty([err_ty], rty)
 							} else if mname == "get_or_else" {
-								exp_fn = cx.intern_fn_ty([TY_STRING], ok_ty)
+								exp_fn = cx.intern_fn_ty([err_ty], ok_ty)
 							}
 						} else if is_map_ty(rty) {
 							kt := cx.map_key(rty)
@@ -3865,7 +3870,11 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return guarded_value(cx, guard, payload, span)
 		}
 
-		ok_ty := if is_result_ty(rty) { result_ok(rty) } else { TY_ERROR }
+		ok_ty := if is_result_ty(rty) {
+			cx.result_ok(rty)
+		} else {
+			TY_ERROR
+		}
 		if rty != TY_ERROR and not is_result_ty(rty) {
 			cx.report(
 				span.clone(),
@@ -3905,7 +3914,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			var inner_ty = vty
 
 			if is_result_ty(vty) {
-				inner_ty = result_ok(vty)
+				inner_ty = cx.result_ok(vty)
 				cond_h = cx.hir.add_node(
 					HK_RES_IS_OK,
 					TY_BOOL,
@@ -4177,7 +4186,11 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 			if is_result_ty(scrut_ty) and (cname == "ok" or cname == "error") {
 				pkind = if cname == "ok" { PAT_OK } else { PAT_ERR }
 
-				bty := if cname == "ok" { result_ok(scrut_ty) } else { TY_STRING }
+				bty := if cname == "ok" {
+					cx.result_ok(scrut_ty)
+				} else {
+					cx.result_err(scrut_ty)
+				}
 
 				if pargc > 0 {
 					bp := ast.extra[pex + 1]
@@ -5210,7 +5223,7 @@ fn check_call(
 			} else if is_result_ty(cx.current_ret) {
 				cx.current_ret
 			} else {
-				make_result_ty(TY_VOID)
+				cx.make_result_ty(TY_VOID)
 			}
 			return cx.hir.add_node(HK_RES_OK, rty, HIR_NONE, 0, span)
 		}
@@ -5223,13 +5236,15 @@ fn check_call(
 		// `String!`.
 		rty := if is_result_ty(expected_ret) {
 			expected_ret
-		} else if is_result_ty(cx.current_ret) and result_ok(cx.current_ret) == arg_ty {
+		} else if is_result_ty(cx.current_ret) and cx.result_ok(
+			cx.current_ret
+		) == arg_ty {
 			cx.current_ret
 		} else {
-			make_result_ty(arg_ty)
+			cx.make_result_ty(arg_ty)
 		}
 		coerced := if is_result_ty(rty) {
-			coerce_expr(cx, arg0, result_ok(rty), span.clone())
+			coerce_expr(cx, arg0, cx.result_ok(rty), span.clone())
 		} else {
 			arg0
 		}
@@ -5246,14 +5261,24 @@ fn check_call(
 		} else {
 			HIR_NONE
 		}
+		arg_ty := if arg0 != HIR_NONE {
+			cx.hir.ty(arg0)
+		} else {
+			cx.error_ty()
+		}
 		rty := if is_result_ty(expected_ret) {
 			expected_ret
 		} else if is_result_ty(cx.current_ret) {
 			cx.current_ret
 		} else {
-			make_result_ty(TY_VOID)
+			cx.intern_result_ty(TY_VOID, arg_ty)
 		}
-		return cx.hir.add_node(HK_RES_ERR, rty, arg0, 0, span)
+		coerced := if arg0 != HIR_NONE and is_result_ty(rty) {
+			coerce_expr(cx, arg0, cx.result_err(rty), span.clone())
+		} else {
+			arg0
+		}
+		return cx.hir.add_node(HK_RES_ERR, rty, coerced, 0, span)
 	}
 
 	if name == "BytesBuilder" {
@@ -5287,33 +5312,34 @@ fn check_call(
 		}
 	}
 
-	if name == "Error" {
-		if argc >= 1 {
-			raw_a := ast.extra[ex + 1]
-			val_a := if ast.tag(
-				raw_a
-			) == NK_NAMED_ARG { ast.rhs(raw_a) } else { raw_a }
-			return check_expr(cx, ast, val_a)
-		}
-
-		sid := cx.hir.strings.intern("error")
-		return cx.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
-	}
-
 	if name == "ok_or" and argc == 2 {
 		opt_h := check_expr(cx, ast, ast.extra[ex + 1])
 		err_h := check_expr(cx, ast, ast.extra[ex + 2])
 		opt_ty := cx.hir.ty(opt_h)
 		inner := if is_nullable_ty(opt_ty) { nullable_inner(opt_ty) } else { opt_ty }
-		return cx.hir.add_node(HK_OK_OR, make_result_ty(inner), opt_h, err_h, span)
+		err_c := if is_result_ty(expected_ret) {
+			coerce_expr(cx, err_h, cx.result_err(expected_ret), span.clone())
+		} else {
+			err_h
+		}
+		res_ty := cx.intern_result_ty(inner, cx.hir.ty(err_c))
+		return cx.hir.add_node(HK_OK_OR, res_ty, opt_h, err_c, span)
 	}
 
-	s_id := cx.struct_index.get(name)
+	s_id := if cx.struct_index.get(name) != null {
+		cx.struct_index.get(name)
+	} else if name == "Error" {
+		cx.error_ty() - TY_STRUCT_BASE
+	} else {
+		null
+	}
 
 	if s_id != null {
 		var target_sid = s_id
 		var exp_s = expected_ret
-		if is_result_ty(exp_s) { exp_s = result_ok(exp_s) }
+		if is_result_ty(exp_s) {
+			exp_s = cx.result_ok(exp_s)
+		}
 		if is_nullable_ty(exp_s) { exp_s = nullable_inner(exp_s) }
 
 		if is_struct_ty(exp_s) {

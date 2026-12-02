@@ -24,15 +24,19 @@ import (
 	HK_LOCAL_SET,
 	HK_MAP_GET,
 	HK_MAP_KEYS,
+	HK_MAP_NEW,
+	HK_NULL,
 	HK_NULLABLE_UNWRAP,
 	HK_RES_IS_OK,
 	HK_RES_UNWRAP_OK,
 	HK_RETURN,
+	HK_STRUCT_INIT,
 	HK_STR_LIT,
 	HK_SUB_CHECKED,
 	HK_WHILE,
 	HirFunc,
 	HirModule,
+	HirStruct,
 	PURITY_EFFECTFUL from "./hir.ms",
 	StdExportIndex, std_export_index_new from "./std_exports.ms",
 	TY_BOOL,
@@ -45,6 +49,7 @@ import (
 	TY_MAP_BASE,
 	TY_NEVER,
 	TY_PROMISE_BASE,
+	TY_RESULT_BASE,
 	TY_STRING,
 	TY_STRUCT_BASE,
 	TY_VOID,
@@ -62,11 +67,11 @@ import (
 	nullable_inner,
 	promise_idx,
 	resolve_primitive_type,
-	result_ok,
+	result_idx,
 	struct_idx,
 	type_display from "./types.ms",
 	AST_NONE, Ast from "@syntax/ast.ms",
-	Diagnostic, Span from "@syntax/span.ms",
+	Diagnostic, Span, span_none from "@syntax/span.ms",
 )
 
 export type MethodDeclRef {
@@ -122,6 +127,7 @@ export type Checker {
 	writebacks List[UInt32] = []
 	writeback_loops List[Int] = []
 	moved_locals Map[UInt32, Bool] = Map[UInt32, Bool]()
+	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
 	stdlib_root String = ""
 	std_exports StdExportIndex = std_export_index_new()
@@ -297,7 +303,7 @@ fn var Checker.needs_close(ty UInt32, depth Int = 0) Bool {
 		return self.needs_close(self.map_val(ty), depth + 1)
 	}
 	if is_result_ty(ty) {
-		return self.needs_close(result_ok(ty), depth + 1)
+		return self.needs_close(self.result_ok(ty), depth + 1)
 	}
 
 	if is_enum_ty(ty) {
@@ -514,7 +520,7 @@ fn var Checker.emit_close_for_val(
 	}
 
 	if is_result_ty(ty) {
-		ok_ty := result_ok(ty)
+		ok_ty := self.result_ok(ty)
 		g0 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 		is_ok := self.hir.add_node(HK_RES_IS_OK, TY_BOOL, g0, 0, span.clone())
 		var ok_cl = HIR_NONE
@@ -663,9 +669,89 @@ fn Checker.resolve_type(name String) UInt32 {
 
 	s := self.struct_index.get(name)
 	if s != null { return TY_STRUCT_BASE + s }
+	if name == "Error" and self.hir.error_struct_ty != TY_ERROR {
+		return self.hir.error_struct_ty
+	}
 
 	e := self.enum_index.get(name)
 	if e != null { return TY_ENUM_BASE + e }
+
+	return TY_ERROR
+}
+
+fn var Checker.error_ty() UInt32 {
+	if self.hir.error_struct_ty != TY_ERROR { return self.hir.error_struct_ty }
+
+	s := self.struct_index.get("Error")
+
+	if s != null {
+		self.hir.error_struct_ty = TY_STRUCT_BASE + s
+		return self.hir.error_struct_ty
+	}
+
+	sid := self.hir.structs.length().to_uint32() or 0
+	kind_ty := make_nullable_ty(TY_STRING)
+	details_ty := self.intern_map_ty(TY_STRING, TY_STRING)
+	kind_def := self.hir.add_node(HK_NULL, kind_ty, 0, 0, span_none())
+	details_def := self.hir.add_node(HK_MAP_NEW, details_ty, 0, 0, span_none())
+	self.hir.structs.append(
+		HirStruct(
+			sid,
+			"Error",
+			["message", "kind", "details"],
+			[TY_STRING, kind_ty, details_ty],
+			field_defaults: [HIR_NONE, kind_def, details_def],
+		)
+	)
+	self.struct_decl_nodes.append(AST_NONE)
+	self.struct_mod_ids.append(0)
+	self.struct_method_decls.append([])
+	self.struct_index["Error"] = sid
+	self.hir.error_struct_ty = TY_STRUCT_BASE + sid
+	return self.hir.error_struct_ty
+}
+
+fn var Checker.emit_error_msg(msg String, move span Span) UInt32 {
+	err_ty := self.error_ty()
+	sid := struct_idx(err_ty)
+	kind_ty := make_nullable_ty(TY_STRING)
+	details_ty := self.intern_map_ty(TY_STRING, TY_STRING)
+	msg_h := self.emit_str_lit(msg, span.clone())
+	kind_h := self.hir.add_node(HK_NULL, kind_ty, 0, 0, span.clone())
+	det_h := self.hir.add_node(HK_MAP_NEW, details_ty, 0, 0, span.clone())
+	ex := self.hir.push_extra(3)
+	_m := self.hir.push_extra(msg_h)
+	_k := self.hir.push_extra(kind_h)
+	_d := self.hir.push_extra(det_h)
+	return self.hir.add_node(HK_STRUCT_INIT, err_ty, sid.to_uint32() or 0, ex, span)
+}
+
+fn var Checker.intern_result_ty(ok_ty, err_ty UInt32) UInt32 {
+	key := f"{ok_ty}_{err_ty}"
+	existing := self.result_index.get(key)
+	if existing != null { return TY_RESULT_BASE + existing }
+
+	idx := self.hir.result_oks.length().to_uint32() or 0
+	self.hir.result_oks.append(ok_ty)
+	self.hir.result_errs.append(err_ty)
+	self.result_index[key] = idx
+	return TY_RESULT_BASE + idx
+}
+
+fn var Checker.make_result_ty(ok_ty UInt32) UInt32 {
+	return self.intern_result_ty(ok_ty, self.error_ty())
+}
+
+fn Checker.result_ok(ty UInt32) UInt32 {
+	idx := result_idx(ty)
+	if idx < self.hir.result_oks.length() { return self.hir.result_oks[idx] }
+
+	return TY_ERROR
+}
+
+fn Checker.result_err(ty UInt32) UInt32 {
+	idx := result_idx(ty)
+	if idx < self.hir.result_errs.length() { return self.hir.result_errs[idx] }
 
 	return TY_ERROR
 }
@@ -693,7 +779,10 @@ fn var Checker.report_resolution(move span Span, code, message String) Void {
 fn Checker.has_error_ty(ty UInt32) Bool {
 	if ty == TY_ERROR { return true }
 	if is_result_ty(ty) {
-		return self.has_error_ty(result_ok(ty))
+		return (
+			self.has_error_ty(self.result_ok(ty))
+			or self.has_error_ty(self.result_err(ty))
+		)
 	}
 	if is_nullable_ty(ty) {
 		return self.has_error_ty(nullable_inner(ty))

@@ -68,7 +68,6 @@ import (
 	is_map_ty,
 	is_nullable_ty,
 	is_struct_ty,
-	make_result_ty,
 	struct_idx from "./types.ms",
 	native_reprs from "@natives/native_sigs.ms",
 	AST_NONE,
@@ -183,6 +182,13 @@ fn register_project_structs(
 				cx.struct_decl_nodes.append(decl)
 				cx.struct_mod_ids.append(mi)
 				cx.struct_method_decls.append([])
+				if (
+					graph.modules[mi].is_stdlib
+					and sname == "Error"
+					and cx.hir.error_struct_ty == TY_ERROR
+				) {
+					cx.hir.error_struct_ty = TY_STRUCT_BASE + sid
+				}
 				if tag == NK_INTERFACE_DECL { cx.iface_types[TY_STRUCT_BASE + sid] = true }
 			} else if tag == NK_ENUM_DECL {
 				ename := ast.strings.get(ast.lhs(decl)).clone()
@@ -211,7 +217,11 @@ fn register_project_structs(
 	cx.mod_enum_scopes = []
 
 	for mi in 0..graph.modules.length() {
-		cx.mod_struct_scopes.append(load_import_structs(graph, mi, mod_structs))
+		var scope = load_import_structs(graph, mi, mod_structs)
+		if cx.hir.error_struct_ty != TY_ERROR and scope.get("Error") == null {
+			scope["Error"] = cx.hir.error_struct_ty - TY_STRUCT_BASE
+		}
+		cx.mod_struct_scopes.append(scope)
 		cx.mod_enum_scopes.append(load_import_structs(graph, mi, mod_enums))
 	}
 
@@ -697,6 +707,9 @@ fn load_module_scope(
 		cx.fn_index[e.key.clone()] = e.value
 	}
 	cx.struct_index = mod_structs[mi].clone()
+	if cx.hir.error_struct_ty != TY_ERROR and cx.struct_index.get("Error") == null {
+		cx.struct_index["Error"] = cx.hir.error_struct_ty - TY_STRUCT_BASE
+	}
 	cx.enum_index = mod_enums[mi].clone()
 	cx.consts = mod_consts[mi].clone()
 	cx.const_types = mod_const_types[mi].clone()
@@ -947,7 +960,7 @@ fn synthesize_file_runner(
 ) UInt32 {
 	sp := span_none()
 	int_list := cx.intern_list_ty(TY_INT)
-	test_list := cx.intern_list_ty(cx.intern_fn_ty([], make_result_ty(TY_VOID)))
+	test_list := cx.intern_list_ty(cx.intern_fn_ty([], cx.make_result_ty(TY_VOID)))
 	runner_ty := cx.intern_fn_ty([int_list, TY_STRING], TY_VOID)
 	closures := tests.map(t => fn_ref_closure(cx, t, sp.clone()))
 	tests_ex := cx.hir.push_extra(closures.length().to_uint32() or 0)
@@ -1218,7 +1231,7 @@ fn check_project_hir_opts(
 			}
 		}
 
-		res_void := make_result_ty(TY_VOID)
+		res_void := cx.make_result_ty(TY_VOID)
 
 		for mid_u in graph.topo_order {
 			mi := mid_u.to_int()

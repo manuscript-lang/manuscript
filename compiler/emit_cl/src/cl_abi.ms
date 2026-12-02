@@ -37,7 +37,9 @@ import (
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MirFunc,
-	MirModule from "@mir/mir.ms",
+	MirModule,
+	mir_result_err,
+	mir_result_ok from "@mir/mir.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
@@ -118,7 +120,7 @@ export fn int_bits(ty UInt32) UInt32 {
 }
 
 export fn result_ok_type(module MirModule, ty UInt32) UInt32 {
-	if ty >= MIR_TY_RESULT_BASE { return ty - MIR_TY_RESULT_BASE }
+	if ty >= MIR_TY_RESULT_BASE { return mir_result_ok(module, ty) }
 
 	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_NULLABLE_BASE {
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
@@ -126,6 +128,17 @@ export fn result_ok_type(module MirModule, ty UInt32) UInt32 {
 	}
 
 	return MIR_TY_VOID
+}
+
+export fn result_err_type(module MirModule, ty UInt32) UInt32 {
+	if ty >= MIR_TY_RESULT_BASE {
+		e := mir_result_err(module, ty)
+		return if e == 0 { MIR_TY_STRING } else { e }
+	}
+
+	if module.error_struct_ty != 0 { return module.error_struct_ty }
+
+	return MIR_TY_STRING
 }
 
 fn u32_list2(a, b UInt32) List[UInt32] {
@@ -143,7 +156,7 @@ fn u32_list3(a, b, c UInt32) List[UInt32] {
 	return out
 }
 
-fn result_layout(module MirModule, ok_id UInt32) TypeLayout {
+fn result_layout(module MirModule, ok_id, err_id UInt32) TypeLayout {
 	ok_sz UInt32 := if ok_id == MIR_TY_VOID {
 		1
 	} else {
@@ -154,10 +167,22 @@ fn result_layout(module MirModule, ok_id UInt32) TypeLayout {
 	} else {
 		type_layout(module, ok_id).align
 	}
+	e_id := if err_id == 0 { MIR_TY_STRING } else { err_id }
+	err_sz UInt32 := if e_id == MIR_TY_VOID {
+		1
+	} else {
+		type_layout(module, e_id).size
+	}
+	err_al UInt32 := if e_id == MIR_TY_VOID {
+		1
+	} else {
+		type_layout(module, e_id).align
+	}
 	off1 := align_up(1, ok_al)
-	off2 := align_up(off1 + ok_sz, 8)
-	al UInt32 := if ok_al > 8 { ok_al } else { 8 }
-	sz := align_up(off2 + 16, al)
+	off2 := align_up(off1 + ok_sz, err_al)
+	al0 UInt32 := if ok_al > err_al { ok_al } else { err_al }
+	al UInt32 := if al0 > 1 { al0 } else { 1 }
+	sz := align_up(off2 + err_sz, al)
 	return TypeLayout(sz, al, u32_list3(0, off1, off2))
 }
 
@@ -215,7 +240,11 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 		return TypeLayout(16, 8, u32_list2(0, 8))
 	}
 	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_FN_BASE {
-		return result_layout(module, result_ok_type(module, ty))
+		return result_layout(
+			module,
+			result_ok_type(module, ty),
+			result_err_type(module, ty),
+		)
 	}
 
 	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
@@ -232,7 +261,11 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 	}
 
 	if ty >= MIR_TY_RESULT_BASE {
-		return result_layout(module, ty - MIR_TY_RESULT_BASE)
+		return result_layout(
+			module,
+			result_ok_type(module, ty),
+			result_err_type(module, ty),
+		)
 	}
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
@@ -432,7 +465,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 	}
 
 	if f.ret_type >= MIR_TY_RESULT_BASE {
-		ok_id := f.ret_type - MIR_TY_RESULT_BASE
+		ok_id := result_ok_type(module, f.ret_type)
 		if ok_id != MIR_TY_VOID {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		}

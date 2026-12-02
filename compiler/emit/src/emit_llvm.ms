@@ -133,7 +133,9 @@ import (
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB_CHK,
 	MirFunc,
-	MirModule from "@mir/mir.ms",
+	MirModule,
+	mir_result_err,
+	mir_result_ok from "@mir/mir.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,
 	NS_HAS_RAW,
@@ -204,7 +206,7 @@ fn shape_type_of(module MirModule, callee MirFunc, ret UInt32) UInt32 {
 	) {
 		return callee.local_types[0]
 	}
-	return described_type(false, MIR_TY_VOID, ret)
+	return described_type(module, false, MIR_TY_VOID, ret)
 }
 
 fn takes_shape(kinds List[Int]) Bool => kinds.contains(NS_SHAPE)
@@ -216,9 +218,9 @@ fn result_in_place(kinds List[Int]) Bool {
 
 // The type a generic native's descriptor stands for: the last value passed by address,
 // else the payload of its optional or result.
-fn described_type(has_addressed Bool, addressed, ret UInt32) UInt32 {
+fn described_type(module MirModule, has_addressed Bool, addressed, ret UInt32) UInt32 {
 	if has_addressed { return addressed }
-	if ret >= MIR_TY_RESULT_BASE { return ret - MIR_TY_RESULT_BASE }
+	if ret >= MIR_TY_RESULT_BASE { return mir_result_ok(module, ret) }
 	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
 
 	return ret
@@ -1346,7 +1348,7 @@ fn emit_inst(
 	if op == MOP_RES_OK {
 		rty := llvm_ty(module, ty)
 
-		if a == MIR_NONE or (ty - MIR_TY_RESULT_BASE) == MIR_TY_VOID {
+		if a == MIR_NONE or mir_result_ok(module, ty) == MIR_TY_VOID {
 			lines.append(f"  %v{id} = insertvalue {rty} zeroinitializer, i1 true, 0")
 			return
 		}
@@ -1372,8 +1374,22 @@ fn emit_inst(
 			return
 		}
 
+		err_id := mir_result_err(module, ty)
+		err_t := if err_id == MIR_TY_VOID {
+			"i8"
+		} else if err_id == 0 {
+			"%MsString"
+		} else {
+			llvm_ty(module, err_id)
+		}
 		lines.append(f"  %re_{id} = insertvalue {rty} zeroinitializer, i1 false, 0")
-		lines.append(f"  %v{id} = insertvalue {rty} %re_{id}, %MsString %v{a}, 2")
+
+		if a == MIR_NONE or err_id == MIR_TY_VOID {
+			lines.append(f"  %v{id} = select i1 true, {rty} %re_{id}, {rty} %re_{id}")
+		} else {
+			lines.append(f"  %v{id} = insertvalue {rty} %re_{id}, {err_t} %v{a}, 2")
+		}
+
 		return
 	}
 
@@ -1802,7 +1818,7 @@ fn emit_inst(
 			tree := (
 				ty >= MIR_TY_RESULT_BASE
 				and native_symbol(callee.name) == "msstd_json_decode"
-				and is_json_tree(module, ty - MIR_TY_RESULT_BASE)
+				and is_json_tree(module, mir_result_ok(module, ty))
 			)
 			kinds := described_kinds(
 				module,
@@ -1841,7 +1857,7 @@ fn emit_inst(
 						if kinds[ki] == NS_SHAPE {
 							f"ptr @.shape.{shape_type_of(module, callee, ty)}"
 						} else {
-							f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+							f"ptr {type_desc_sym(described_type(module, has_addressed, addressed, ty))}"
 						}
 					)
 					ki += 1
@@ -1980,11 +1996,11 @@ fn emit_inst(
 			) {
 				arg_strs.append(
 					if kinds[ki] == NS_TREE_CTOR {
-						f"ptr @.json_tree_ctor.{ty - MIR_TY_RESULT_BASE}"
+						f"ptr @.json_tree_ctor.{mir_result_ok(module, ty)}"
 					} else if kinds[ki] == NS_SHAPE {
 						f"ptr @.shape.{shape_type_of(module, callee, ty)}"
 					} else {
-						f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+						f"ptr {type_desc_sym(described_type(module, has_addressed, addressed, ty))}"
 					}
 				)
 				ki += 1
@@ -2011,7 +2027,17 @@ fn emit_inst(
 					f"  %v{id} = insertvalue {llvm_ty(module, ty)} undef, i64 %ew_{id}, 0"
 				)
 			} else if ty >= MIR_TY_RESULT_BASE {
-				ok_id := ty - MIR_TY_RESULT_BASE
+				ok_id := mir_result_ok(module, ty)
+				err_id := mir_result_err(module, ty)
+				use_err_struct := (
+					module.error_struct_ty != 0
+					and err_id == module.error_struct_ty
+				)
+				err_llty := if use_err_struct {
+					llvm_ty(module, err_id)
+				} else {
+					"%MsString"
+				}
 				rty := llvm_ty(module, ty)
 				lines.append(f"  %ee_{id} = alloca %MsString")
 				lines.append(f"  store %MsString zeroinitializer, ptr %ee_{id}")
@@ -2026,9 +2052,19 @@ fn emit_inst(
 					lines.append(
 						f"  %e0_{id} = insertvalue {rty} zeroinitializer, i1 %eb_{id}, 0"
 					)
-					lines.append(
-						f"  %v{id} = insertvalue {rty} %e0_{id}, %MsString %ev_{id}, 2"
-					)
+
+					if use_err_struct {
+						lines.append(
+							f"  %ec_{id} = call {err_llty} @.ms_status_to_error(i8 %eok_{id}, %MsString %ev_{id})"
+						)
+						lines.append(
+							f"  %v{id} = insertvalue {rty} %e0_{id}, {err_llty} %ec_{id}, 2"
+						)
+					} else {
+						lines.append(
+							f"  %v{id} = insertvalue {rty} %e0_{id}, %MsString %ev_{id}, 2"
+						)
+					}
 				} else {
 					ok_ty := llvm_ty(module, ok_id)
 					lines.append(f"  %eo_{id} = alloca {ok_ty}")
@@ -2049,9 +2085,19 @@ fn emit_inst(
 					lines.append(
 						f"  %e1_{id} = insertvalue {rty} %e0_{id}, {ok_ty} %ov_{id}, 1"
 					)
-					lines.append(
-						f"  %v{id} = insertvalue {rty} %e1_{id}, %MsString %ev_{id}, 2"
-					)
+
+					if use_err_struct {
+						lines.append(
+							f"  %ec_{id} = call {err_llty} @.ms_status_to_error(i8 %eok_{id}, %MsString %ev_{id})"
+						)
+						lines.append(
+							f"  %v{id} = insertvalue {rty} %e1_{id}, {err_llty} %ec_{id}, 2"
+						)
+					} else {
+						lines.append(
+							f"  %v{id} = insertvalue {rty} %e1_{id}, %MsString %ev_{id}, 2"
+						)
+					}
 				}
 			} else if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
 				inner_ty := llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)
@@ -3012,7 +3058,7 @@ export fn emit_llvm_ir(module MirModule) String {
 				rty_s = "i64"
 			} else if f.ret_type >= MIR_TY_RESULT_BASE {
 				rty_s = "i8"
-				if (f.ret_type - MIR_TY_RESULT_BASE) != MIR_TY_VOID {
+				if mir_result_ok(module, f.ret_type) != MIR_TY_VOID {
 					ptys.append("ptr")
 				}
 				if not result_in_place(kinds) { ptys.append("ptr") }
@@ -3041,6 +3087,10 @@ export fn emit_llvm_ir(module MirModule) String {
 		emit_func_with_dbg(module, f, f_idx, dbg, lines)
 	}
 
+	if module.error_struct_ty != 0 {
+		emit_status_to_error_helper(module, lines)
+	}
+
 	if has_main {
 		if module.uses_runtime {
 			lines.append("define internal i64 @ms_entry_thunk() {")
@@ -3050,7 +3100,8 @@ export fn emit_llvm_ir(module MirModule) String {
 				lines.append("  ret i64 0")
 			} else if main_ret >= MIR_TY_RESULT_BASE {
 				rty := llvm_ty(module, main_ret)
-				ok_id := main_ret - MIR_TY_RESULT_BASE
+				ok_id := mir_result_ok(module, main_ret)
+				err_id := mir_result_err(module, main_ret)
 				lines.append(f"  %r = call {rty} @ms_fn_main()")
 				lines.append(f"  %ok = extractvalue {rty} %r, 0")
 				lines.append("  br i1 %ok, label %main_ok, label %main_err")
@@ -3078,7 +3129,18 @@ export fn emit_llvm_ir(module MirModule) String {
 				lines.append(
 					f"  store %MsString \{ ptr @.ms_err_prefix, i64 {STATIC_STR_TAG + 7} \}, ptr %pp"
 				)
-				lines.append("  store %MsString %err, ptr %ep")
+
+				if module.error_struct_ty != 0 and err_id == module.error_struct_ty {
+					lines.append(
+						f"  %emsg = extractvalue {llvm_ty(module, err_id)} %err, 0"
+					)
+					lines.append("  store %MsString %emsg, ptr %ep")
+				} else if err_id == MIR_TY_STRING {
+					lines.append("  store %MsString %err, ptr %ep")
+				} else {
+					lines.append("  store %MsString zeroinitializer, ptr %ep")
+				}
+
 				lines.append(
 					f"  store %MsString \{ ptr @.ms_err_nl, i64 {STATIC_STR_TAG + 1} \}, ptr %np"
 				)
@@ -3209,4 +3271,77 @@ export fn emit_llvm_ir(module MirModule) String {
 	}
 
 	return lines.join("\n")
+}
+
+fn inline_str_const(s String) String {
+	raw := s.view_bytes()
+	var low = 0
+	var high = 0
+	var scale = 1
+
+	for bi in 0..raw.length() {
+		byte := raw.get(bi).to_int()
+		weight := if bi == 7 and byte >= 128 { byte - 256 } else { byte }
+
+		if bi < 8 {
+			low += weight * scale
+		} else {
+			high += byte * scale
+		}
+
+		scale = if bi == 7 { 1 } else { scale * 256 }
+	}
+
+	tag := 4611686018427387904 + raw.length() * 72057594037927936 + high
+	return f"\{ ptr inttoptr (i64 {low} to ptr), i64 {tag} \}"
+}
+
+fn emit_status_to_error_helper(module MirModule, var lines List[String]) Void {
+	err_ty := llvm_ty(module, module.error_struct_ty)
+	codes := [
+		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23,
+		24
+	]
+	kinds := [
+		"EINVAL", "ERANGE", "EOVERFLOW", "EBADMSG", "ENOENT", "EEXIST", "ENOTEMPTY",
+		"EACCES", "ENOTSUP", "EBADF", "EIO", "EAGAIN", "ETIMEDOUT", "EOVERFLOW",
+		"ENOTTY", "EBUSY", "EAUTH", "ENAMETOOLONG", "ELOOP", "ENOSPC", "EROFS", "EXDEV",
+		"EMFILE"
+	]
+	lines.append(
+		f"define internal {err_ty} @.ms_status_to_error(i8 %st, %MsString %msg) nounwind \{"
+	)
+	lines.append("entry:")
+	lines.append("  %is_ok = icmp eq i8 %st, 0")
+	lines.append("  br i1 %is_ok, label %ok_ret, label %err_sw")
+	lines.append("ok_ret:")
+	lines.append(f"  ret {err_ty} zeroinitializer")
+	lines.append("err_sw:")
+	lines.append("  switch i8 %st, label %k_def [")
+	for c in codes {
+		lines.append(f"    i8 {c}, label %k_{c}")
+	}
+	lines.append("  ]")
+
+	for c in codes {
+		lines.append(f"k_{c}:")
+		lines.append("  br label %done")
+	}
+
+	lines.append("k_def:")
+	lines.append("  br label %done")
+	lines.append("done:")
+
+	var phis = [f"[ {inline_str_const("EIO")}, %k_def ]"]
+	for i in 0..codes.length() {
+		phis.append(f"[ {inline_str_const(kinds[i])}, %k_{codes[i]} ]")
+	}
+	lines.append(f"  %kind_s = phi %MsString {phis.join(", ")}")
+	lines.append("  %kopt0 = insertvalue { i1, %MsString } zeroinitializer, i1 true, 0")
+	lines.append("  %kopt = insertvalue { i1, %MsString } %kopt0, %MsString %kind_s, 1")
+	lines.append(f"  %e0 = insertvalue {err_ty} zeroinitializer, %MsString %msg, 0")
+	lines.append(f"  %e1 = insertvalue {err_ty} %e0, \{ i1, %MsString \} %kopt, 1")
+	lines.append(f"  ret {err_ty} %e1")
+	lines.append("}")
+	lines.append("")
 }

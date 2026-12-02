@@ -104,7 +104,6 @@ import (
 	TY_BOOL,
 	TY_BYTES,
 	TY_ERROR,
-	TY_ERROR_VAL,
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
@@ -133,10 +132,8 @@ import (
 	is_struct_ty,
 	is_unsigned_int,
 	make_nullable_ty,
-	make_result_ty,
 	map_idx,
 	nullable_inner,
-	result_ok,
 	struct_idx from "./types.ms",
 	native_sigs from "@natives/native_sigs.ms",
 	BOP_ADD,
@@ -316,7 +313,8 @@ export fn emit_equal(
 	}
 
 	if is_result_ty(ty) {
-		ok_ty := result_ok(ty)
+		ok_ty := cx.result_ok(ty)
+		err_ty := cx.result_err(ty)
 		tag_n := cx.hir.tags.length()
 		a_id := cx.declare_local(f"__eqa_{tag_n}", ty, false)
 		b_id := cx.declare_local(f"__eqb_{tag_n}", ty, false)
@@ -326,7 +324,6 @@ export fn emit_equal(
 		gb0 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
 		oa := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, ga0, 0, span.clone())
 		ob := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, gb0, 0, span.clone())
-		both := cx.hir.add_node(HK_AND, TY_BOOL, oa, ob, span.clone())
 		ga1 := cx.hir.add_node(HK_LOCAL_GET, ty, a_id, 0, span.clone())
 		gb1 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
 		ua := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, ga1, 0, span.clone())
@@ -336,10 +333,24 @@ export fn emit_equal(
 		} else {
 			emit_equal(cx, ua, ub, ok_ty, span.clone(), depth + 1)
 		}
-		f_lit := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span.clone())
-		iex := cx.hir.push_extra(eq_ok)
-		_e := cx.hir.push_extra(f_lit)
-		res := cx.hir.add_node(HK_IF, TY_BOOL, both, iex, span.clone())
+		f_lit0 := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span.clone())
+		iex_ok := cx.hir.push_extra(eq_ok)
+		_e0 := cx.hir.push_extra(f_lit0)
+		when_oa := cx.hir.add_node(HK_IF, TY_BOOL, ob, iex_ok, span.clone())
+		gb2 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
+		ob2 := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, gb2, 0, span.clone())
+		ga3 := cx.hir.add_node(HK_LOCAL_GET, ty, a_id, 0, span.clone())
+		gb3 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
+		ea := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, ga3, 0, span.clone())
+		eb := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, gb3, 0, span.clone())
+		eq_err := emit_equal(cx, ea, eb, err_ty, span.clone(), depth + 1)
+		f_lit1 := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span.clone())
+		iex_err := cx.hir.push_extra(f_lit1)
+		_e1 := cx.hir.push_extra(eq_err)
+		when_not_oa := cx.hir.add_node(HK_IF, TY_BOOL, ob2, iex_err, span.clone())
+		iex := cx.hir.push_extra(when_oa)
+		_e2 := cx.hir.push_extra(when_not_oa)
+		res := cx.hir.add_node(HK_IF, TY_BOOL, oa, iex, span.clone())
 		return cx.emit_block_expr(TY_BOOL, [d_a, d_b, res], span)
 	}
 
@@ -384,8 +395,8 @@ export fn emit_to_string(
 	}
 
 	if is_result_ty(ety) {
-		ok_ty := result_ok(ety)
-		err_ty := TY_ERROR_VAL
+		ok_ty := cx.result_ok(ety)
+		err_ty := cx.result_err(ety)
 		tag_n := cx.hir.tags.length()
 		res_id := cx.declare_local(f"__rs_{tag_n}", ety, false)
 		d_res := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, res_id, eh, span.clone())
@@ -704,7 +715,7 @@ fn emit_slice_result(
 	end_h UInt32,
 	move span Span,
 ) UInt32 {
-	res_ty := make_result_ty(rty)
+	res_ty := cx.make_result_ty(rty)
 	tag_n := cx.hir.tags.length()
 	src_id := cx.declare_local(f"__lsl_s_{tag_n}", rty, false)
 	st_id := cx.declare_local(f"__lsl_a_{tag_n}", TY_INT, false)
@@ -732,7 +743,7 @@ fn emit_slice_result(
 	g_b2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
 	sl := emit_list_slice_copy(cx, g_s1, rty, g_a2, g_b2, span.clone())
 	ok_h := cx.hir.add_node(HK_RES_OK, res_ty, sl, 0, span.clone())
-	err_s := cx.emit_str_lit("slice out of range", span.clone())
+	err_s := cx.emit_error_msg("slice out of range", span.clone())
 	err_h := cx.hir.add_node(HK_RES_ERR, res_ty, err_s, 0, span.clone())
 	ie := cx.hir.push_extra(ok_h)
 	_eb := cx.hir.push_extra(err_h)
@@ -4455,14 +4466,14 @@ export fn emit_result_method(
 	}
 
 	if mname == "get" {
-		return cx.hir.add_node(HK_RES_UNWRAP_OK, result_ok(rty), recv_val, 0, span)
+		return cx.hir.add_node(HK_RES_UNWRAP_OK, cx.result_ok(rty), recv_val, 0, span)
 	}
 	if mname == "err" {
-		return cx.hir.add_node(HK_RES_UNWRAP_ERR, TY_STRING, recv_val, 0, span)
+		return cx.hir.add_node(HK_RES_UNWRAP_ERR, cx.result_err(rty), recv_val, 0, span)
 	}
 
 	if mname == "to_optional" {
-		ok_ty := result_ok(rty)
+		ok_ty := cx.result_ok(rty)
 		opt_ty := make_nullable_ty(ok_ty)
 		tag_n := cx.hir.tags.length()
 		r_id := cx.declare_local(f"__ro_{tag_n}", rty, false)
@@ -4480,13 +4491,14 @@ export fn emit_result_method(
 	}
 
 	if mname == "get_or" and args.length() == 1 {
-		ok_ty := result_ok(rty)
+		ok_ty := cx.result_ok(rty)
 		fb := coerce_expr(cx, args[0], ok_ty, span.clone())
 		return cx.hir.add_node(HK_NULLABLE_OR, ok_ty, recv_val, fb, span)
 	}
 
 	if mname == "get_or_else" and args.length() == 1 {
-		ok_ty := result_ok(rty)
+		ok_ty := cx.result_ok(rty)
+		err_ty := cx.result_err(rty)
 		fn_h := args[0]
 		tag_n := cx.hir.tags.length()
 		r_id := cx.declare_local(f"__rge_{tag_n}", rty, false)
@@ -4496,7 +4508,7 @@ export fn emit_result_method(
 		g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		cond := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, span.clone())
 		ok_v := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r1, 0, span.clone())
-		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, TY_STRING, g_r2, 0, span.clone())
+		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
 		fty := cx.hir.ty(fn_h)
 		argc_f := if is_fn_ty(fty) {
 			cx.hir.fn_sig_params[fn_ty_idx(fty)].length()
@@ -4514,11 +4526,12 @@ export fn emit_result_method(
 	}
 
 	if mname == "map" and args.length() == 1 {
-		ok_ty := result_ok(rty)
+		ok_ty := cx.result_ok(rty)
+		err_ty := cx.result_err(rty)
 		fn_h := args[0]
 		fty := cx.hir.ty(fn_h)
 		out_ok := if is_fn_ty(fty) { cx.hir.fn_sig_rets[fn_ty_idx(fty)] } else { ok_ty }
-		out_rty := make_result_ty(out_ok)
+		out_rty := cx.intern_result_ty(out_ok, err_ty)
 		tag_n := cx.hir.tags.length()
 		r_id := cx.declare_local(f"__rmap_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
@@ -4531,7 +4544,7 @@ export fn emit_result_method(
 		_a := cx.hir.push_extra(ok_v)
 		mapped := cx.hir.add_node(HK_INDIRECT_CALL, out_ok, fn_h, cex, span.clone())
 		ok_res := cx.hir.add_node(HK_RES_OK, out_rty, mapped, 0, span.clone())
-		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, TY_STRING, g_r2, 0, span.clone())
+		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
 		err_res := cx.hir.add_node(HK_RES_ERR, out_rty, err_v, 0, span.clone())
 		iex := cx.hir.push_extra(ok_res)
 		_e := cx.hir.push_extra(err_res)
@@ -4540,8 +4553,12 @@ export fn emit_result_method(
 	}
 
 	if mname == "map_error" and args.length() == 1 {
-		ok_ty := result_ok(rty)
+		ok_ty := cx.result_ok(rty)
+		err_ty := cx.result_err(rty)
 		fn_h := args[0]
+		fty := cx.hir.ty(fn_h)
+		out_err := if is_fn_ty(fty) { cx.hir.fn_sig_rets[fn_ty_idx(fty)] } else { err_ty }
+		out_rty := cx.intern_result_ty(ok_ty, out_err)
 		tag_n := cx.hir.tags.length()
 		r_id := cx.declare_local(f"__rme_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
@@ -4550,26 +4567,21 @@ export fn emit_result_method(
 		g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		cond := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, span.clone())
 		ok_v := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r1, 0, span.clone())
-		ok_res := cx.hir.add_node(HK_RES_OK, rty, ok_v, 0, span.clone())
-		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, TY_STRING, g_r2, 0, span.clone())
+		ok_res := cx.hir.add_node(HK_RES_OK, out_rty, ok_v, 0, span.clone())
+		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
 		cex := cx.hir.push_extra(1)
 		_a := cx.hir.push_extra(err_v)
-		mapped_e := cx.hir.add_node(
-			HK_INDIRECT_CALL,
-			TY_STRING,
-			fn_h,
-			cex,
-			span.clone(),
-		)
-		err_res := cx.hir.add_node(HK_RES_ERR, rty, mapped_e, 0, span.clone())
+		mapped_e := cx.hir.add_node(HK_INDIRECT_CALL, out_err, fn_h, cex, span.clone())
+		err_res := cx.hir.add_node(HK_RES_ERR, out_rty, mapped_e, 0, span.clone())
 		iex := cx.hir.push_extra(ok_res)
 		_e := cx.hir.push_extra(err_res)
-		if_h := cx.hir.add_node(HK_IF, rty, cond, iex, span.clone())
-		return cx.emit_block_expr(rty, [d_r, if_h], span)
+		if_h := cx.hir.add_node(HK_IF, out_rty, cond, iex, span.clone())
+		return cx.emit_block_expr(out_rty, [d_r, if_h], span)
 	}
 
 	if mname == "and_then" and args.length() == 1 {
-		ok_ty := result_ok(rty)
+		ok_ty := cx.result_ok(rty)
+		err_ty := cx.result_err(rty)
 		fn_h := args[0]
 		fty := cx.hir.ty(fn_h)
 		out_rty := if is_fn_ty(fty) and is_result_ty(cx.hir.fn_sig_rets[fn_ty_idx(fty)]) {
@@ -4588,7 +4600,7 @@ export fn emit_result_method(
 		cex := cx.hir.push_extra(1)
 		_a := cx.hir.push_extra(ok_v)
 		next_r := cx.hir.add_node(HK_INDIRECT_CALL, out_rty, fn_h, cex, span.clone())
-		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, TY_STRING, g_r2, 0, span.clone())
+		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
 		err_res := cx.hir.add_node(HK_RES_ERR, out_rty, err_v, 0, span.clone())
 		iex := cx.hir.push_extra(next_r)
 		_e := cx.hir.push_extra(err_res)
@@ -4597,6 +4609,7 @@ export fn emit_result_method(
 	}
 
 	if mname == "or_else" and args.length() == 1 {
+		err_ty := cx.result_err(rty)
 		fn_h := args[0]
 		tag_n := cx.hir.tags.length()
 		r_id := cx.declare_local(f"__roe_{tag_n}", rty, false)
@@ -4605,7 +4618,7 @@ export fn emit_result_method(
 		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		cond := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, span.clone())
-		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, TY_STRING, g_r2, 0, span.clone())
+		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
 		fty := cx.hir.ty(fn_h)
 		argc_f := if is_fn_ty(fty) {
 			cx.hir.fn_sig_params[fn_ty_idx(fty)].length()
@@ -4756,7 +4769,7 @@ export fn emit_binary_op(
 	}
 
 	if op == BOP_OR and is_result_ty(lty_raw) {
-		inner := result_ok(lty_raw)
+		inner := cx.result_ok(lty_raw)
 		rhs := coerce_expr(cx, rhs_raw, inner, span.clone())
 		return cx.hir.add_node(HK_NULLABLE_OR, inner, lhs_raw, rhs, span)
 	}

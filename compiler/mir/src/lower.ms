@@ -807,14 +807,15 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		self.func.terminate(self.cur, MOP_BRIF, is_ok, bex, span.clone())
 		self.cur = err_blk
 
-		ev := self.func.emit(
-			self.cur,
-			MOP_RES_UNWRAP_ERR,
-			TY_STRING,
-			rv,
-			0,
-			span.clone(),
-		)
+		rty := hir.ty(hir.lhs(node))
+		var err_ty = TY_STRING
+
+		if rty >= MIR_TY_RESULT_BASE {
+			idx := (rty - MIR_TY_RESULT_BASE).to_int()
+			if idx < hir.result_errs.length() { err_ty = hir.result_errs[idx] }
+		}
+
+		ev := self.func.emit(self.cur, MOP_RES_UNWRAP_ERR, err_ty, rv, 0, span.clone())
 		er := self.func.emit(
 			self.cur,
 			MOP_RES_ERR,
@@ -1407,7 +1408,13 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		self.func.terminate(self.cur, MOP_BRIF, is_s, bex, span.clone())
 		self.cur = hit_blk
 
-		ok_ty := ty - 40000
+		var ok_ty = TY_VOID
+
+		if ty >= MIR_TY_RESULT_BASE {
+			idx := (ty - MIR_TY_RESULT_BASE).to_int()
+			if idx < hir.result_oks.length() { ok_ty = hir.result_oks[idx] }
+		}
+
 		uv := self.func.emit(self.cur, MOP_NULLABLE_UNWRAP, ok_ty, ov, 0, span.clone())
 		rv := self.func.emit(self.cur, MOP_RES_OK, ty, uv, 0, span.clone())
 		_s0 := self.func.emit(
@@ -2234,7 +2241,18 @@ fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
 	lf.lower_stmt(hir, f.body)
 
 	if not lf.func.is_terminated(lf.cur) {
-		if f.ret_type >= 40000 and (f.ret_type - 40000) == TY_VOID {
+		is_void_res := (
+			f.ret_type >= MIR_TY_RESULT_BASE
+			and (
+				f.ret_type
+				- MIR_TY_RESULT_BASE
+			).to_int() < hir.result_oks.length()
+			and hir.result_oks[
+				(f.ret_type - MIR_TY_RESULT_BASE).to_int()
+			] == TY_VOID
+		)
+
+		if is_void_res {
 			ok_v := lf.func.emit(
 				lf.cur,
 				MOP_RES_OK,
@@ -2353,6 +2371,9 @@ export fn lower_hir(hir HirModule) MirModule {
 		map_keys: hir.map_keys.clone(),
 		map_vals: hir.map_vals.clone(),
 		promise_inners: hir.promise_inners.clone(),
+		result_oks: hir.result_oks.clone(),
+		result_errs: hir.result_errs.clone(),
+		error_struct_ty: hir.error_struct_ty,
 		described_natives: described_natives(),
 		source_files: hir.source_files.clone(),
 		source_line_starts: hir.source_line_starts.clone(),

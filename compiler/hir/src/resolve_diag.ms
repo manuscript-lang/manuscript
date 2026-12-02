@@ -23,7 +23,6 @@ import (
 	is_result_ty,
 	is_struct_ty,
 	nullable_inner,
-	result_ok,
 	struct_idx,
 	type_display from "./types.ms",
 	AST_NONE,
@@ -653,7 +652,14 @@ fn unmangle_name(mangled String) String {
 }
 
 fn show_receiver_ty(cx Checker, ty UInt32) String {
-	if is_result_ty(ty) { return f"{show_receiver_ty(cx, result_ok(ty))}!" }
+	if is_result_ty(ty) {
+		ok_s := show_receiver_ty(cx, cx.result_ok(ty))
+		err_ty := cx.result_err(ty)
+		if err_ty == cx.hir.error_struct_ty { return f"{ok_s}!" }
+
+		return f"Result[{ok_s}, {show_receiver_ty(cx, err_ty)}]"
+	}
+
 	if is_nullable_ty(ty) { return f"{show_receiver_ty(cx, nullable_inner(ty))}?" }
 
 	if is_struct_ty(ty) {
