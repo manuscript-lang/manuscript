@@ -15,13 +15,13 @@
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	arguments, working_directory from "@std/os/env.ms",
 	canonicalize,
 	read_file,
 	remove,
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
-	dirname from "@std/os/path.ms",
+	dirname, join, normalize from "@std/os/path.ms",
 	RunOptions, run from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
@@ -441,7 +441,7 @@ type BuildOptions {
 	file, build_type, emit String
 	link List[String]
 	output String
-	opt, tests Bool
+	opt, tests, json Bool
 }
 
 type RunFlags {
@@ -559,9 +559,76 @@ fn cmd_build(options BuildOptions) Int {
 	} else {
 		"./program"
 	}
-	code := build_file(options.file, out_path, level, options.link.clone())
+	absolute := absolute_path(out_path)
+
+	if options.json {
+		checked := check_file_report(options.file, true, false)
+		if checked.code != 0 {
+			return say_build_json(
+				options,
+				absolute,
+				level,
+				"compile_error",
+				checked.diagnostics,
+			)
+		}
+	}
+
+	var code = build_file(options.file, out_path, level, options.link.clone())
+
+	if code == 0 and not write_build_metadata(absolute, level) {
+		note(
+			f"cannot write build metadata {absolute}.ms-build.json; choose an output path whose directory is writable"
+		)
+		code = 1
+	}
+
+	if options.json {
+		reason := if code == 0 { "" } else { "build_error" }
+		return say_build_json(options, absolute, level, reason, "[]")
+	}
+
 	if code == 0 { print(f"Built {out_path}") }
 	return code
+}
+
+// The path made absolute against the working directory.
+fn absolute_path(path String) String {
+	if path.starts_with(
+		"/"
+	) or path.contains(
+		":"
+	) { return path.clone() }
+
+	here := working_directory().get_or(".")
+	return normalize(join([here, path.clone()]))
+}
+
+// The build type as the C `ms` names it.
+fn build_type_name(level String) String {
+	if level == "debug" { return "Debug" }
+	if level == "minsizerel" { return "MinSizeRel" }
+
+	return "Release"
+}
+
+// The `<output>.ms-build.json` file beside a built executable.
+fn write_build_metadata(output, level String) Bool {
+	text := f"\{\n  \"format\": 1,\n  \"version\": \"{MS_VERSION}\",\n  \"backend\": \"llvm\",\n  \"build_type\": \"{build_type_name(level)}\"\n\}\n"
+	return not write_file(f"{output}.ms-build.json", text, replace: true).wait().is_error()
+}
+
+// The `ms build --json` document: the artifact inventory, or the reason the build
+// failed.
+fn say_build_json(options BuildOptions, output, level, reason, diagnostics String) Int {
+	root := dirname(canonicalize(options.file).get_or(options.file.clone()))
+	done := reason.is_empty()
+	why := if done { "" } else { f"  \"reason\": \"{reason}\",\n" }
+	state := if done { "verified" } else { "missing" }
+	print(
+		f"\{\n  \"format\": 1,\n  \"command\": \"build\",\n  \"build_type\": \"{build_type_name(level)}\",\n  \"source_root\": \"{json_escape(root)}\",\n  \"output\": \"{json_escape(output)}\",\n  \"completed\": {done},\n  \"exit_code\": {if done { 0 } else { 1 }},\n{why}  \"artifacts\": [\n    \{\n      \"kind\": \"executable\",\n      \"path\": \"{json_escape(output)}\",\n      \"state\": \"{state}\"\n    \},\n    \{\n      \"kind\": \"build_metadata\",\n      \"path\": \"{json_escape(output)}.ms-build.json\",\n      \"state\": \"{state}\"\n    \}\n  ],\n  \"stdout\": \"\",\n  \"diagnostics\": {diagnostics}\n\}"
+	)
+	return if done { 0 } else { 1 }
 }
 
 // The `ms run --json` document; `reason` is empty for a program that ran.
@@ -680,6 +747,11 @@ fn commands() Command {
 				flags: [
 					build_type_flag("Release"),
 					link_flag(),
+					Flag(
+						"json",
+						FlagKind.Bool,
+						help: "Emit one versioned build result and artifact inventory",
+					),
 					Flag(
 						"opt",
 						FlagKind.Bool,
