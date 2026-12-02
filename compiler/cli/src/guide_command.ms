@@ -12,8 +12,8 @@ import (
 	list, read_file from "@std/os/fs.ms",
 	join from "@std/os/path.ms",
 
+	SearchDocument, SearchMatch, render from "./report_json.ms",
 	find_stdlib_root from "@project/stdlib.ms",
-	json_escape_string from "@tooling/diag_fmt.ms",
 	ApiModule, StdSource, guide_build from "@tooling/guide.ms",
 	guide_json from "@tooling/guide_json.ms",
 	guide_index, guide_page from "@tooling/guide_pages.ms",
@@ -103,22 +103,24 @@ fn print_text(matches List[LibraryMatch]) String {
 }
 
 fn print_json(query String, matches List[LibraryMatch]) String {
-	var entries = List[String]()
+	found := matches.map(
+		m => SearchMatch(
+			m.name.clone(),
+			m.kind.clone(),
+			m.definition.clone(),
+			"std",
+			present(m.signature),
+			present(m.doc),
+			present(m.effects),
+		)
+	)
+	return f"{render(SearchDocument(1, query.clone(), 0, found))}\n"
+}
 
-	for m in matches {
-		var entry = f"    \{\n      \"name\": {json_escape_string(m.name)},\n      \"kind\": {json_escape_string(m.kind)},\n      \"definition\": {json_escape_string(m.definition)}"
-		if not m.signature.is_empty() {
-			entry += f",\n      \"type\": {json_escape_string(m.signature)}"
-		}
-		if not m.doc.is_empty() { entry += f",\n      \"doc\": {json_escape_string(m.doc)}" }
-		if not m.effects.is_empty() {
-			entry += f",\n      \"effects\": {json_escape_string(m.effects)}"
-		}
-		entries.append(f"{entry},\n      \"origin\": \"std\"\n    \}")
-	}
-
-	body := if entries.is_empty() { "[]" } else { f"[\n{entries.join(",\n")}\n  ]" }
-	return f"\{\n  \"format\": 1,\n  \"query\": {json_escape_string(query)},\n  \"project_total\": 0,\n  \"matches\": {body}\n\}\n"
+// `text`, or null when it is empty, for a JSON field that is left out then.
+fn present(text String) String? {
+	if text.is_empty() { return null }
+	return text.clone()
 }
 
 fn search_command_run(options SearchOptions) Int! {
