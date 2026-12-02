@@ -37,8 +37,6 @@ fn locate(root, path String, deleted Bool, present fn(String) Bool) String {
 
 		dir = parent
 	}
-
-	return join([root.clone(), path.clone()])
 }
 
 fn count_lines(file DiffFile, prefix String) Int {
