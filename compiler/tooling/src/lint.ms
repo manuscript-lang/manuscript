@@ -6,6 +6,7 @@ import (
 	lint_imports from "./lint_imports.ms",
 	lint_matches from "./lint_match.ms",
 	lint_is_error from "./lint_rules.ms",
+	lint_terse from "./lint_terse.ms",
 	lint_text from "./lint_text.ms",
 	Span from "@syntax/span.ms",
 )
@@ -20,6 +21,7 @@ export fn lint_source(file, source String) List[LintFinding] {
 	var findings = lint_text(source)
 	findings.extend(lint_imports(source))
 	findings.extend(lint_matches(file, source))
+	findings.extend(lint_terse(source))
 	findings.sort((a, b) => a.start.to_int() - b.start.to_int())
 	return findings
 }

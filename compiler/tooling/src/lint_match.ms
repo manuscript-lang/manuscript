@@ -2,115 +2,15 @@
 // Markdown file (src/tooling/lint_matches.c, lint_syntax.c). A line
 // `// manuscript:allow-nested-match <reason>` before a match allows it.
 import (
-	min from "@std/math/math.ms",
-
 	fmt_slice, fmt_split_lines from "./fmt_text.ms",
 	LintFinding, lint_finding from "./lint_finding.ms",
-	AST_NONE,
-	Ast,
-	NK_ASSIGN,
-	NK_ASSIGN_TARGET,
-	NK_BINARY,
-	NK_BLOCK,
-	NK_CALL,
-	NK_CALL_EXPR,
-	NK_CONST_DECL,
-	NK_EXPR_STMT,
-	NK_FN_DECL,
-	NK_FOR,
-	NK_IF,
-	NK_INDEX,
-	NK_INTERFACE_DECL,
-	NK_LAMBDA,
-	NK_LET,
-	NK_LIST_LIT,
-	NK_MAP_LIT,
-	NK_MATCH,
-	NK_MEMBER,
-	NK_NAMED_ARG,
-	NK_RANGE,
-	NK_RETURN,
-	NK_TEST_DECL,
-	NK_TRY,
-	NK_TYPED_BIND,
-	NK_TYPE_APPLY,
-	NK_UNARY,
-	NK_VAR,
-	NK_VOID_STMT,
-	NK_WHILE from "@syntax/ast.ms",
+	children from "./lint_walk.ms",
+	AST_NONE, Ast, NK_MATCH from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 )
 
 ALLOWANCE String := "// manuscript:allow-nested-match "
 MESSAGE String := "Nested match obscures control flow; bind the outer payload with an early exit, use a compatible trailing '?', or call a small helper"
-
-// The extra-pool entries `[from, from + count)` of `ast`.
-fn extras(ast Ast, from, count Int) List[UInt32] {
-	end := min(from + count, ast.extra.length())
-	return (from..end).map(i => ast.extra[i].clone())
-}
-
-// The child nodes of `id`, in source order (layouts are in @syntax/ast.ms).
-fn children(ast Ast, id UInt32) List[UInt32] {
-	tag := ast.tag(id)
-	a := ast.lhs(id)
-	b := ast.rhs(id)
-	bi := b.to_int()
-	if tag == NK_BLOCK { return extras(ast, a.to_int(), bi) }
-	if tag == NK_LIST_LIT { return extras(ast, a.to_int(), bi) }
-	if tag == NK_MAP_LIT { return extras(ast, a.to_int(), bi * 2) }
-	if (
-		tag == NK_RETURN
-		or tag == NK_EXPR_STMT
-		or tag == NK_VOID_STMT
-		or tag == NK_MEMBER
-		or tag == NK_TRY
-	) { return [a] }
-	if (
-		tag == NK_LET
-		or tag == NK_VAR
-		or tag == NK_ASSIGN
-		or tag == NK_UNARY
-		or tag == NK_NAMED_ARG
-	) { return [b] }
-	if tag == NK_WHILE or tag == NK_ASSIGN_TARGET or tag == NK_INDEX or tag == NK_RANGE {
-		return [a, b]
-	}
-	if tag == NK_TYPE_APPLY { return [a] }
-	if tag == NK_LAMBDA { return [b] }
-	if tag == NK_TEST_DECL { return [b] }
-	if tag == NK_FOR { return extras(ast, bi, 2) }
-	if tag == NK_BINARY { return extras(ast, bi, 2) }
-	if tag == NK_IF {
-		return [a].concat(extras(ast, bi, 2))
-	}
-	if tag == NK_TYPED_BIND { return extras(ast, bi + 2, 1) }
-	if tag == NK_CONST_DECL { return extras(ast, bi + 2, 1) }
-
-	if tag == NK_CALL or tag == NK_CALL_EXPR {
-		count := ast.extra[bi].to_int()
-		args := extras(ast, bi + 1, count)
-		return if tag == NK_CALL_EXPR {
-			[a].concat(args)
-		} else {
-			args
-		}
-	}
-
-	if tag == NK_MATCH {
-		count := ast.extra[bi].to_int()
-		return [a].concat(extras(ast, bi + 1, count * 2))
-	}
-
-	if tag == NK_INTERFACE_DECL { return extras(ast, bi + 2, ast.extra[bi + 1].to_int()) }
-
-	if tag == NK_FN_DECL {
-		count := ast.extra[bi + 2].to_int()
-		return extras(ast, bi + 3 + count * 2, 1)
-	}
-
-	return []
-}
 
 // The offsets of the matches nested in another match, in walk order.
 fn nested_matches(ast Ast, id UInt32, depth Int, var out List[UInt32]) Void {
