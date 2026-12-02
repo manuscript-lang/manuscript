@@ -1,5 +1,7 @@
 // Pure AST/HIR helper functions shared by single-file and multi-module type checking.
 import (
+	BytesBuilder from "@std/bytes.ms",
+
 	HIR_NONE, HK_BLOCK, HK_EXPR_STMT, HK_IF, HirEnum, HirModule from "./hir.ms",
 	TY_INT,
 	TY_NULL,
@@ -138,6 +140,36 @@ export fn find_enum_case(en HirEnum, cname String) Int {
 	return -1
 }
 
+fn encode_utf8_scalar(cp Int) String {
+	var bb = BytesBuilder()
+
+	if cp < 128 {
+		bb.append(cp.to_uint8() or 0)
+	} else if cp < 2048 {
+		bb.append((192 + cp / 64).to_uint8() or 0)
+		bb.append((128 + cp % 64).to_uint8() or 0)
+	} else if cp < 65536 {
+		bb.append((224 + cp / 4096).to_uint8() or 0)
+		bb.append((128 + (cp / 64) % 64).to_uint8() or 0)
+		bb.append((128 + cp % 64).to_uint8() or 0)
+	} else {
+		bb.append((240 + cp / 262144).to_uint8() or 0)
+		bb.append((128 + (cp / 4096) % 64).to_uint8() or 0)
+		bb.append((128 + (cp / 64) % 64).to_uint8() or 0)
+		bb.append((128 + cp % 64).to_uint8() or 0)
+	}
+
+	return bb.build().decode_utf8() or ""
+}
+
+fn hex_digit_val(b Int) Int {
+	if b >= 48 and b <= 57 { return b - 48 }
+	if b >= 65 and b <= 70 { return b - 55 }
+	if b >= 97 and b <= 102 { return b - 87 }
+
+	return -1
+}
+
 export fn unescape_str(raw String) String {
 	bytes := raw.view_bytes()
 	n := bytes.length()
@@ -153,23 +185,58 @@ export fn unescape_str(raw String) String {
 
 			if nx == 110 {
 				parts.append("\n")
+				i += 2
 			} else if nx == 114 {
 				parts.append("\r")
+				i += 2
 			} else if nx == 116 {
 				parts.append("\t")
+				i += 2
 			} else if nx == 92 {
 				parts.append("\\")
+				i += 2
 			} else if nx == 34 {
 				parts.append("\"")
+				i += 2
 			} else if nx == 123 {
 				parts.append("{")
+				i += 2
 			} else if nx == 125 {
 				parts.append("}")
+				i += 2
+			} else if nx == 48 {
+				parts.append(encode_utf8_scalar(0))
+				i += 2
+			} else if nx == 117 and i + 2 < n and bytes.get(i + 2).to_int() == 123 {
+				var j = i + 3
+				var cp = 0
+				var ok_hex = false
+
+				while j < n and bytes.get(j).to_int() != 125 {
+					d := hex_digit_val(bytes.get(j).to_int())
+
+					if d < 0 {
+						ok_hex = false
+						break
+					}
+
+					cp = cp * 16 + d
+					ok_hex = true
+					j += 1
+				}
+
+				if ok_hex and j < n and bytes.get(j).to_int() == 125 {
+					parts.append(encode_utf8_scalar(cp))
+					i = j + 1
+				} else {
+					parts.append(raw.slice(i, i + 2))
+					i += 2
+				}
 			} else {
 				parts.append(raw.slice(i, i + 2))
+				i += 2
 			}
 
-			i += 2
 			run = i
 			continue
 		}

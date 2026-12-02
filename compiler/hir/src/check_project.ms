@@ -6,7 +6,6 @@ import (
 	is_extern_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
-	is_simple_default,
 	read_fn_param_default,
 	read_fn_param_type_node,
 	read_fn_param_var,
@@ -47,6 +46,8 @@ import (
 	TY_STRING,
 	TY_STRUCT_BASE,
 	TY_VOID,
+	enum_idx,
+	is_enum_ty,
 	is_int_type,
 	is_list_ty,
 	is_map_ty,
@@ -55,6 +56,7 @@ import (
 	make_result_ty,
 	struct_idx from "./types.ms",
 	AST_NONE,
+	Ast,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_EXTERN_TYPE,
@@ -227,23 +229,14 @@ fn register_project_structs(
 				}
 				ftypes.append(ft)
 				fdefs.append(
-					if fd_node != AST_NONE and (
-						not mod.is_stdlib
-						or is_simple_default(mod.ast, fd_node)
-					) {
-						coerce_expr(
-							cx,
-							check_expr(
-								cx,
-								mod.ast,
-								fd_node,
-							),
-							ft,
-							mod.ast.span(decl).clone(),
-						)
-					} else {
-						HIR_NONE
-					}
+					check_default_val(
+						cx,
+						mod.is_stdlib,
+						mod.ast,
+						fd_node,
+						ft,
+						mod.ast.span(decl).clone(),
+					)
 				)
 				fi += 1
 			}
@@ -253,6 +246,31 @@ fn register_project_structs(
 			cx.hir.structs[sid.to_int()].field_defaults = fdefs
 		}
 	}
+}
+
+fn check_default_val(
+	var cx Checker,
+	mod_is_stdlib Bool,
+	ast Ast,
+	def_node,
+	target_ty UInt32,
+	move span Span,
+) UInt32 {
+	if def_node == AST_NONE { return HIR_NONE }
+	if not mod_is_stdlib {
+		return coerce_expr(cx, check_expr(cx, ast, def_node), target_ty, span)
+	}
+
+	d0 := cx.hir.diags.length()
+	val := coerce_expr(cx, check_expr(cx, ast, def_node), target_ty, span.clone())
+	if cx.hir.diags.length() == d0 and val != HIR_NONE and cx.hir.ty(val) != TY_ERROR {
+		return val
+	}
+
+	while cx.hir.diags.length() > d0 {
+		void cx.hir.diags.pop()
+	}
+	return synth_default_for_ty(cx, target_ty, span)
 }
 
 fn mangle_project_fn(
@@ -266,6 +284,8 @@ fn mangle_project_fn(
 		rty := cx.resolve_type(recv_name)
 		sname := if is_struct_ty(rty) {
 			cx.hir.structs[struct_idx(rty)].name.clone()
+		} else if is_enum_ty(rty) {
+			cx.hir.enums[enum_idx(rty)].name.clone()
 		} else {
 			recv_name.clone()
 		}
@@ -465,39 +485,16 @@ fn register_project_funcs(
 				pvars.append(read_fn_param_var(mod.ast, ex, pcount, i))
 
 				raw_pd := read_fn_param_default(mod.ast, ex, pcount, i)
-
-				if raw_pd != AST_NONE {
-					is_simp := (not mod.is_stdlib or is_simple_default(mod.ast, raw_pd))
-
-					if is_simp {
-						pdefs.append(
-							coerce_expr(
-								cx,
-								check_expr(
-									cx,
-									mod.ast,
-									raw_pd,
-								),
-								pt,
-								mod.ast.span(
-									decl
-								).clone(),
-							)
-						)
-					} else {
-						pdefs.append(
-							synth_default_for_ty(
-								cx,
-								pt,
-								mod.ast.span(
-									decl
-								).clone(),
-							)
-						)
-					}
-				} else {
-					pdefs.append(HIR_NONE)
-				}
+				pdefs.append(
+					check_default_val(
+						cx,
+						mod.is_stdlib,
+						mod.ast,
+						raw_pd,
+						pt,
+						mod.ast.span(decl).clone(),
+					)
+				)
 			}
 
 			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)

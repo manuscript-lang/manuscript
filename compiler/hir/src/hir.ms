@@ -127,6 +127,7 @@ export HK_FLOAT_LIT UInt8 := 126  // a=str_id, b=0 (ty=TY_FLOAT64|TY_FLOAT32)
 export HK_FLOAT_TO_STR UInt8 := 127  // a=float_expr, b=0 (ty=TY_STRING)
 export HK_CLOSURE UInt8 := 128  // a=lifted_fn_id, b=env_expr_or_none (ty=TY_FN_BASE+idx)
 export HK_INDIRECT_CALL UInt8 := 129  // a=callee_expr, b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
+export HK_LIST_INSERT UInt8 := 130  // a=list_ptr_expr, b=extra_idx -> [idx_expr, val_expr] (ty=TY_VOID)
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1

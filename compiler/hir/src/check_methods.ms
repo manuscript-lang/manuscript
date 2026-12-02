@@ -35,6 +35,7 @@ import (
 	HK_LIST_EXTEND,
 	HK_LIST_GET,
 	HK_LIST_GET_OPT,
+	HK_LIST_INSERT,
 	HK_LIST_JOIN,
 	HK_LIST_LEN,
 	HK_LIST_LIT,
@@ -379,7 +380,22 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		g_lst1 := cx.hir.add_node(HK_LOCAL_GET, ety, lst_id, 0, span.clone())
 		g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		el := cx.hir.add_node(HK_LIST_GET, elem_ty, g_lst1, g_i2, span.clone())
-		el_s := emit_to_string(cx, el, elem_ty, span.clone())
+		el_raw := emit_to_string(cx, el, elem_ty, span.clone())
+		var el_s = el_raw
+
+		if elem_ty == TY_STRING {
+			es_id := cx.declare_local(f"__les_{tag_n}", TY_STRING, false)
+			d_es := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, es_id, el_raw, span.clone())
+			ges0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, es_id, 0, span.clone())
+			is_em := cx.hir.add_node(HK_STR_IS_EMPTY, TY_BOOL, ges0, 0, span.clone())
+			qq := cx.emit_str_lit("\"\"", span.clone())
+			ges1 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, es_id, 0, span.clone())
+			qex := cx.hir.push_extra(qq)
+			_qe := cx.hir.push_extra(ges1)
+			qif := cx.hir.add_node(HK_IF, TY_STRING, is_em, qex, span.clone())
+			el_s = cx.emit_block_expr(TY_STRING, [d_es, qif], span.clone())
+		}
+
 		g_acc1 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, acc_id, 0, span.clone())
 		cat_e := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, g_acc1, el_s, span.clone())
 		set_e := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, acc_id, cat_e, span.clone())
@@ -742,6 +758,8 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 				mname == "scalar_at"
 				or mname == "pad_start"
 				or mname == "pad_end"
+				or mname == "cut_prefix"
+				or mname == "cut_suffix"
 			)
 			and argc >= 1
 		) {
@@ -1414,6 +1432,48 @@ export fn emit_str_method(
 		_e := cx.hir.push_extra(gs2)
 		res := cx.hir.add_node(HK_IF, TY_STRING, gt0, iex, span.clone())
 		return cx.emit_block_expr(TY_STRING, [d_s, d_n, res], span)
+	}
+
+	if (mname == "cut_prefix" or mname == "cut_suffix") and argc == 1 {
+		opt_ty := make_nullable_ty(TY_STRING)
+		tag_n := cx.hir.tags.length()
+		s_id := cx.declare_local(f"__cp_s_{tag_n}", TY_STRING, false)
+		p_id := cx.declare_local(f"__cp_p_{tag_n}", TY_STRING, false)
+		d_s := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, s_id, recv_val, span.clone())
+		d_p := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, p_id, args[0], span.clone())
+		gs0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, s_id, 0, span.clone())
+		gp0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, p_id, 0, span.clone())
+		hk_chk := if mname == "cut_prefix" {
+			HK_STR_STARTS_WITH
+		} else {
+			HK_STR_ENDS_WITH
+		}
+		cond := cx.hir.add_node(hk_chk, TY_BOOL, gs0, gp0, span.clone())
+		gs1 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, s_id, 0, span.clone())
+		gs2 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, s_id, 0, span.clone())
+		gp1 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, p_id, 0, span.clone())
+		slen := cx.hir.add_node(HK_STR_LEN, TY_INT, gs2, 0, span.clone())
+		plen := cx.hir.add_node(HK_STR_LEN, TY_INT, gp1, 0, span.clone())
+		var st_h = HIR_NONE
+		var en_h = HIR_NONE
+
+		if mname == "cut_prefix" {
+			st_h = plen
+			en_h = slen
+		} else {
+			st_h = cx.emit_int_lit(TY_INT, 0, span.clone())
+			en_h = cx.hir.add_node(HK_SUB_CHECKED, TY_INT, slen, plen, span.clone())
+		}
+
+		sex := cx.hir.push_extra(st_h)
+		_e0 := cx.hir.push_extra(en_h)
+		sl := cx.hir.add_node(HK_STR_SLICE, TY_STRING, gs1, sex, span.clone())
+		wrapped := cx.hir.add_node(HK_NULLABLE_WRAP, opt_ty, sl, 0, span.clone())
+		null_h := cx.hir.add_node(HK_NULL, opt_ty, 0, 0, span.clone())
+		iex := cx.hir.push_extra(wrapped)
+		_e1 := cx.hir.push_extra(null_h)
+		res := cx.hir.add_node(HK_IF, opt_ty, cond, iex, span.clone())
+		return cx.emit_block_expr(opt_ty, [d_s, d_p, res], span)
 	}
 
 	return HIR_NONE
@@ -2426,6 +2486,15 @@ export fn emit_list_method(
 		hex := cx.hir.push_extra(idx_h)
 		_v := cx.hir.push_extra(val_h)
 		return cx.hir.add_node(HK_LIST_SET, TY_VOID, ptr_h, hex, span)
+	}
+
+	if mname == "insert" and argc == 2 {
+		ety := cx.list_elem(rty)
+		idx_h := args[0]
+		val_h := coerce_expr(cx, args[1], ety, span.clone())
+		hex := cx.hir.push_extra(idx_h)
+		_v := cx.hir.push_extra(val_h)
+		return cx.hir.add_node(HK_LIST_INSERT, TY_VOID, ptr_h, hex, span)
 	}
 
 	if mname == "replace" and argc == 2 and recv_local != HIR_NONE {
