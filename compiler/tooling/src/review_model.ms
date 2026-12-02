@@ -12,6 +12,9 @@ fn signature(f MapFact) String {
 	return f"fn({f.slots.map(s => s.ty.clone()).join(", ")}) {f.result.ty}"
 }
 
+// A test reaches no effects here: review tracks what the program's functions and
+// methods can do, as the C facts do (a test's effects are not part of a change's
+// reach).
 fn review_fact(f MapFact) ReviewFact {
 	return ReviewFact(
 		f.key.clone(),
@@ -23,7 +26,7 @@ fn review_fact(f MapFact) ReviewFact {
 		line: f.line,
 		first: f.line,
 		last: f.last,
-		reach: f.effects.clone(),
+		reach: if f.kind == "test" { [] } else { f.effects.clone() },
 		calls: f.calls.clone(),
 		external: f.external.clone(),
 		error: f.error.clone(),

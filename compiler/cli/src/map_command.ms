@@ -27,14 +27,20 @@ import (
 	PageChanges, PageSource, page_data, page_html from "@tooling/map_html.ms",
 	PAGE_BODY from "@tooling/map_page.ms",
 	MapOutput, map_render from "@tooling/map_render.ms",
-	ReviewModel, compare_facts from "@tooling/review.ms",
+	diff_report,
+	project_report,
+	report_render,
+	review_explain,
+	review_explain_json from "@tooling/report.ms",
+	ReviewOptions from "@tooling/report_text.ms",
+	DiffInput, ReviewModel, compare_facts from "@tooling/review.ms",
 	diff_setup from "@tooling/review_diff.ms",
 	review_model from "@tooling/review_model.ms",
 )
 
 VIEWS := [
 	"overview", "calls", "effects", "errors", "modules", "flow", "scope", "tasks",
-	"types", "world", "ownership", "class", "mutability"
+	"types", "world", "ownership", "class", "mutability", "review"
 ]
 
 type MapOptions {
@@ -43,8 +49,8 @@ type MapOptions {
 	entity String = ""
 	depth Int = 0
 	format String = "text"
-	output, diff String = ""
-	json Bool = false
+	output, diff, explain, effect String = ""
+	all, json Bool = false
 }
 
 fn say(text String) Void {
@@ -68,6 +74,8 @@ fn read_stdin() String! {
 // What a diff changed, or the status of a problem already said.
 type DiffOutcome {
 	changes PageChanges = PageChanges()
+	base ReviewModel = ReviewModel()
+	input DiffInput = DiffInput()
 	status Int = 0
 }
 
@@ -138,8 +146,46 @@ fn diff_changes(options MapOptions, root String, head MapModel) DiffOutcome {
 		PageChanges(
 			compare_facts(base, review_model(head), input),
 			input.touched.clone(),
-		)
+		),
+		base,
+		input,
 	)
+}
+
+// The review view: what a change did to the program (or the program's own summary
+// without a diff), as text, Markdown or JSON, or one finding in full with `--explain`.
+fn review_text(options MapOptions, model MapModel, outcome DiffOutcome) MapOutput {
+	format := if options.json {
+		"json"
+	} else if options.format == "markdown" or options.format == "json" {
+		options.format.clone()
+	} else {
+		"ascii"
+	}
+	review := ReviewOptions(options.all or options.json, options.effect.clone())
+	head := review_model(model)
+	if options.diff.is_empty() {
+		return MapOutput(true, report_render(project_report(head, review), format))
+	}
+	if options.explain.is_empty() {
+		return MapOutput(
+			true,
+			report_render(
+				diff_report(outcome.base, head, outcome.input, review),
+				format,
+			),
+		)
+	}
+
+	findings := compare_facts(outcome.base, head, outcome.input)
+	explained := if format == "json" {
+		review_explain_json(findings, head, options.explain)
+	} else {
+		review_explain(findings, head, options.explain)
+	}
+	if not explained.error.is_empty() { return MapOutput(false, explained.error.clone()) }
+
+	return MapOutput(true, explained.text.clone())
 }
 
 // The whole program as one page; with a diff, the entities and findings it changed.
@@ -162,6 +208,13 @@ fn run_map(options MapOptions) Int! {
 	if not VIEWS.contains(options.view) {
 		say(
 			f"unknown --view \"{options.view}\" for ms map; use overview, calls, effects, errors, modules, flow, scope, tasks, types, ownership"
+		)
+		return ok(2)
+	}
+
+	if not options.effect.is_empty() and options.diff.is_empty() {
+		say(
+			"--effect needs --diff; it keeps the findings that reach or permit one effect, e.g. ms map ms.toml --view review --diff change.patch --effect std.net.*"
 		)
 		return ok(2)
 	}
@@ -190,15 +243,18 @@ fn run_map(options MapOptions) Int! {
 	}
 	model := map_project(project.graph.clone(), project.hir.clone(), root)
 	var changes PageChanges? = null
+	var outcome = DiffOutcome()
 
 	if not options.diff.is_empty() {
-		outcome := diff_changes(options, root, model)
+		outcome = diff_changes(options, root, model)
 		if outcome.status != 0 { return ok(outcome.status) }
 
-		changes = outcome.changes.clone()
+		if options.view != "review" { changes = outcome.changes.clone() }
 	}
 
-	rendered := if options.format == "html" {
+	rendered := if options.view == "review" {
+		review_text(options, model, outcome)
+	} else if options.format == "html" {
 		html_page(project, model, root, changes)?
 	} else {
 		map_render(
@@ -258,8 +314,8 @@ export fn map_command() Command {
 			Flag(
 				"format",
 				default: "text",
-				help: "text (default), mermaid or html",
-				choices: ["text", "mermaid", "html"],
+				help: "text (default), mermaid, html, or markdown or json for the review view",
+				choices: ["text", "mermaid", "html", "markdown", "json"],
 			),
 			Flag(
 				"output",
@@ -271,6 +327,21 @@ export fn map_command() Command {
 				"diff",
 				default: "",
 				help: "Mark what a unified diff changed (- reads standard input)",
+			),
+			Flag(
+				"explain",
+				default: "",
+				help: "Show one finding of a diff review in full (its number or entity)",
+			),
+			Flag(
+				"effect",
+				default: "",
+				help: "Review only the changes that reach this effect",
+			),
+			Flag(
+				"all",
+				FlagKind.Bool,
+				help: "Review every change, not only the first few",
 			),
 			Flag(
 				"json",
