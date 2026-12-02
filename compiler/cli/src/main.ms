@@ -16,6 +16,7 @@
 // `ms1`: self-hosted Manuscript compiler CLI (Stage 1a vertical slice).
 import (
 	Arg, Command, Flag, FlagKind, UsageStyle, command from "@std/cli/command.ms",
+	panic from "@std/core.ms",
 	stderr, stdout from "@std/io/io.ms",
 	arguments, working_directory from "@std/os/env.ms",
 	exists, read_file, remove, temporary_directory, write_file from "@std/os/fs.ms",
@@ -26,7 +27,11 @@ import (
 	milliseconds, monotonic, now from "@std/time.ms",
 
 	check_command from "./check_command.ms",
-	check_file_report, json_file_name from "./check_file.ms",
+	CheckedInput,
+	check_file_report,
+	check_input,
+	json_file_name,
+	render_input from "./check_file.ms",
 	explain_command, looks_like_code from "./explain_command.ms",
 	fmt_command from "./fmt_command.ms",
 	dev_command, search_command from "./guide_command.ms",
@@ -64,7 +69,7 @@ import (
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
 	emit_cranelift_object_with_debug from "@emit_cl/emit_cl.ms",
 	check_ast from "@hir/check.ms",
-	check_project_hir, check_project_hir_tests from "@hir/check_project.ms",
+	check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
 	check_workspace from "@hir/workspace.ms",
 	link_objects, runtime_link_args from "@link/link.ms",
@@ -180,45 +185,28 @@ type LoadedUnit {
 	file_sources List[String]
 }
 
+// The unit to build from a clean check.
+fn unit_of(move input CheckedInput) LoadedUnit {
+	return LoadedUnit(
+		hir: (input.hir or panic("a clean check has facts")).clone(),
+		dwarf_dir: input.dir.clone(),
+		file_paths: input.paths.clone(),
+		file_sources: input.sources.clone(),
+	)
+}
+
+// The unit of `path`, checked once; a failed check is the error, worded as `ms check`
+// words it.
 fn load_unit_for(path String) LoadedUnit! {
 	if path != "/dev/stdin" {
-		graph := load_project(path)?
+		input := check_input(path, false)
 
-		if not graph.diags.is_empty() {
-			for d in graph.diags { note(d) }
-			return error(Error("project load failed"))
+		if input.failed() {
+			report := render_input(input, false, false)
+			return error(Error(report.err.trim_end().clone()))
 		}
 
-		var max_id = 0
-
-		for m in graph.modules {
-			mid := m.id.to_int()
-			if mid > max_id { max_id = mid }
-		}
-
-		n := if graph.modules.is_empty() { 0 } else { max_id + 1 }
-		var file_paths = [""].repeated(n)
-		var file_sources = [""].repeated(n)
-
-		for m in graph.modules {
-			mid := m.id.to_int()
-			file_paths[mid] = m.path.clone()
-			file_sources[mid] = m.source.clone()
-		}
-
-		dir := if not graph.modules.is_empty() {
-			dirname(graph.modules[0].path)
-		} else {
-			dirname(path)
-		}
-		return ok(
-			LoadedUnit(
-				hir: check_project_hir(graph),
-				dwarf_dir: dir,
-				file_paths: file_paths,
-				file_sources: file_sources,
-			)
-		)
+		return ok(unit_of(input))
 	}
 
 	src := read_source(path)?
@@ -431,6 +419,10 @@ fn parse_dir(root String) Int {
 	return if passed == total { 0 } else { 1 }
 }
 
+type DirectoryOptions {
+	directory String
+}
+
 type FileOptions {
 	file String
 }
@@ -574,26 +566,37 @@ fn cmd_build(options BuildOptions) Int {
 		"program"
 	}
 	absolute := absolute_path(out_path)
+	var checked = CheckedInput(options.file.clone(), false, null)
 
 	if options.json {
-		checked := check_file_report(options.file, true, false)
-		if checked.code != 0 {
+		checked = check_input(options.file, false)
+		if checked.failed() {
 			return say_build_json(
 				options,
 				absolute,
 				level,
 				"compile_error",
-				checked.diagnostics.clone(),
+				render_input(checked, true, false).diagnostics.clone(),
 			)
 		}
 	}
 
-	built := build_file(
-		options.file,
-		out_path,
-		level,
-		link_inputs(options.link, options.static),
-	)
+	built := if options.json {
+		build_unit(
+			unit_of(checked),
+			options.file,
+			out_path,
+			level,
+			link_inputs(options.link, options.static),
+		)
+	} else {
+		build_file(
+			options.file,
+			out_path,
+			level,
+			link_inputs(options.link, options.static),
+		)
+	}
 	var failure = ""
 
 	if built.is_error() {
@@ -809,24 +812,29 @@ fn cmd_profile(options RunFlags, level String) Int {
 	}
 
 	bundle := made.get()
+	var checked = CheckedInput(options.file.clone(), false, null)
 
 	if options.json {
-		checked := check_file_report(options.file, true, false)
+		checked = check_input(options.file, false)
 
-		if checked.code != 0 {
+		if checked.failed() {
 			discard_bundle(bundle)
 			return say_run_json(
 				options.file,
-				checked.code,
+				1,
 				"",
 				"",
 				"compile_error",
-				checked.diagnostics.clone(),
+				render_input(checked, true, false).diagnostics.clone(),
 			)
 		}
 	}
 
-	built := build_file(options.file, bundle.program, level, [])
+	built := if options.json {
+		build_unit(unit_of(checked), options.file, bundle.program, level, [])
+	} else {
+		build_file(options.file, bundle.program, level, [])
+	}
 
 	if built.is_error() {
 		note(built.err().message)
@@ -958,27 +966,34 @@ fn cmd_run(options RunFlags) Int {
 		return 1
 	}
 
+	var checked = CheckedInput(options.file.clone(), false, null)
+
 	if options.json {
-		report := check_file_report(options.file, true, false)
-		if report.code != 0 {
+		checked = check_input(options.file, false)
+		if checked.failed() {
 			return say_run_json(
 				options.file,
-				report.code,
+				1,
 				"",
 				"",
 				"compile_error",
-				report.diagnostics.clone(),
+				render_input(checked, true, false).diagnostics.clone(),
 			)
 		}
 	}
 
 	bin := f"{tmp_res.get()}/prog"
-	built := build_file(
-		options.file,
-		bin,
-		level,
-		link_inputs(options.link, options.static),
-	)
+	built := if options.json {
+		build_unit(
+			unit_of(checked),
+			options.file,
+			bin,
+			level,
+			link_inputs(options.link, options.static),
+		)
+	} else {
+		build_file(options.file, bin, level, link_inputs(options.link, options.static))
+	}
 
 	if built.is_error() {
 		if options.json {
@@ -1283,11 +1298,11 @@ fn commands() Command {
 				args: [file_arg()],
 				run: o => ok(cmd_load(o.file)),
 			),
-			command[FileOptions](
+			command[DirectoryOptions](
 				name: "parse-dir",
 				about: "Parse every .ms file under a directory",
-				args: [Arg("file", help: "The directory")],
-				run: o => ok(parse_dir(o.file)),
+				args: [Arg("directory", help: "The directory")],
+				run: o => ok(parse_dir(o.directory)),
 			),
 		],
 	)
@@ -1332,7 +1347,7 @@ fn main() Int {
 		return misuse.status
 	}
 
-	resolved := resolve_invocation(args)
+	resolved := resolve_invocation(root, args)
 
 	if resolved.is_error() {
 		note(resolved.err().message.trim_end())
