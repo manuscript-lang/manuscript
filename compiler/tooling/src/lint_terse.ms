@@ -3,8 +3,18 @@
 // every element (MSL125) (src/tooling/lint_terse_stmts.c).
 import (
 	LintFinding, lint_finding, lint_fix from "./lint_finding.ms",
-	children, exact_end, extras, interpolation_words from "./lint_walk.ms",
-	Ast,
+	Scan,
+	balanced_line,
+	first_start,
+	is_ident,
+	last_end,
+	member_call,
+	name_of,
+	scan_of,
+	start_of,
+	stmts_of,
+	text_between from "./lint_scan.ms",
+	children, interpolation_words from "./lint_walk.ms",
 	BOP_ADD,
 	BOP_RANGE,
 	NK_ASSIGN,
@@ -31,26 +41,7 @@ import (
 	NK_TYPE_APPLY,
 	NK_VAR,
 	NK_VOID_LIT from "@syntax/ast.ms",
-	lex from "@syntax/lexer.ms",
-	parse from "@syntax/parser.ms",
 )
-
-// What the rules need while walking one file.
-type Scan {
-	ast Ast
-	source, enclosing String
-	starts, ends List[UInt32]
-	kinds List[UInt8]
-}
-
-fn name_of(scan Scan, id UInt32) String => scan.ast.strings.get(id).clone()
-
-// The span start of a node.
-fn start_of(scan Scan, id UInt32) UInt32 => scan.ast.span(id).start
-
-fn is_ident(scan Scan, id UInt32, name String) Bool {
-	return scan.ast.tag(id) == NK_IDENT and name_of(scan, scan.ast.lhs(id)) == name
-}
 
 // A `var` binding of a plain name: its name and initializer, or null.
 type Bound {
@@ -98,18 +89,6 @@ fn has_probe(scan Scan, id UInt32) Bool {
 	return false
 }
 
-// `callee.name(args)` as the call node `id`: its receiver node when `id` is a member call of `method` with `count` arguments.
-fn member_call(scan Scan, id UInt32, method String, count Int) UInt32 {
-	ast := scan.ast
-	if ast.tag(id) != NK_CALL_EXPR { return 0 }
-
-	callee := ast.lhs(id)
-	if ast.tag(callee) != NK_MEMBER or name_of(scan, ast.rhs(callee)) != method { return 0 }
-	if ast.extra[ast.rhs(id).to_int()].to_int() != count + 0 { return 0 }
-
-	return ast.lhs(callee)
-}
-
 // The call of a statement `name.append(x)`: its argument, or 0.
 fn appended(scan Scan, stmt UInt32, name String) UInt32 {
 	ast := scan.ast
@@ -133,10 +112,6 @@ fn body_of(
 ) UInt32 => (scan.ast.extra[scan.ast.rhs(loop).to_int() + 1])
 
 fn iter_of(scan Scan, loop UInt32) UInt32 => scan.ast.extra[scan.ast.rhs(loop).to_int()]
-
-fn stmts_of(scan Scan, block UInt32) List[UInt32] {
-	return extras(scan.ast, scan.ast.lhs(block).to_int(), scan.ast.rhs(block).to_int())
-}
 
 // How often `pattern` occurs in `text`, without overlaps.
 fn count_in(text, pattern String) Int {
@@ -295,63 +270,6 @@ fn accumulate_loop(
 		message := "Total with `xs.sum()` or `xs.map(...).sum()` instead of a loop that adds"
 		findings.append(lint_finding("MSL124", start_of(scan, body[at]), message))
 	}
-}
-
-// The leftmost offset written in a node: a binary node's own span starts at its
-// operator.
-fn first_start(scan Scan, id UInt32) UInt32 {
-	var first = start_of(scan, id)
-
-	for child in children(scan.ast, id) {
-		if child != 0 {
-			at := first_start(scan, child)
-			if at < first { first = at }
-		}
-	}
-
-	return first
-}
-
-fn end_of(scan Scan, id UInt32) UInt32 => exact_end(
-	scan.starts,
-	scan.ends,
-	scan.kinds,
-	scan.ast.span(id).start,
-	scan.ast.span(id).end,
-)
-
-// The rightmost offset written in a node (a binary node's own span is its operator).
-fn last_end(scan Scan, id UInt32) UInt32 {
-	var last = end_of(scan, id)
-
-	for child in children(scan.ast, id) {
-		if child != 0 {
-			at := last_end(scan, child)
-			if at > last { last = at }
-		}
-	}
-
-	return last
-}
-
-fn text_between(scan Scan, from, to UInt32) String {
-	if from > to { return "" }
-	return scan.source.to_bytes().view(from.to_int(), to.to_int()).decode_utf8() or ""
-}
-
-// Whether the delimiters in `text` pair up and it fits on one line.
-fn balanced_line(text String) Bool {
-	if text.contains("\n") { return false }
-
-	var open = 0
-
-	for b in text.to_bytes().values() {
-		if b == 40 or b == 91 or b == 123 { open += 1 }
-		if b == 41 or b == 93 or b == 125 { open -= 1 }
-		if open < 0 { return false }
-	}
-
-	return open == 0
 }
 
 // `x := e` directly followed by `return x` is `return e`.
@@ -577,18 +495,10 @@ fn lint_blocks(scan Scan, id UInt32, var findings List[LintFinding]) Void {
 // The statement rules (MSL123 to MSL126, MSL128) of a file.
 export fn lint_terse(source String) List[LintFinding] {
 	var findings = List[LintFinding]()
-	ast := parse(0, source)
-	if not ast.diags.is_empty() { return findings }
+	loaded := scan_of(source)
+	if loaded == null { return findings }
 
-	lexed := lex(0, source)
-	var scan = Scan(
-		ast,
-		source.clone(),
-		"",
-		lexed.tokens.starts.clone(),
-		lexed.tokens.ends.clone(),
-		lexed.tokens.kinds.clone(),
-	)
+	var scan = loaded
 
 	for decl in scan.ast.decls.clone() {
 		scan.enclosing = if scan.ast.tag(decl) == NK_FN_DECL {

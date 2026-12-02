@@ -1,0 +1,56 @@
+import (
+	canonicalize from "@std/os/fs.ms",
+	expect_equal from "@std/test/test.ms",
+
+	lint_typed from "./lint_typed.ms",
+	type_indexes from "./lint_types.ms",
+	check_project_hir_tests from "@hir/check_project.ms",
+	load_project_with_tests from "@project/loader.ms",
+)
+
+// `CODE line:column` of a finding at `offset` of `source`; a tab counts four columns.
+fn placed(source, code String, offset UInt32) String {
+	bytes := source.to_bytes()
+	var line = 1
+	var column = 1
+
+	for i in 0..offset.to_int() {
+		if bytes[i] == 10 {
+			line += 1
+			column = 1
+		} else if bytes[i] == 9 {
+			column += 4
+		} else {
+			column += 1
+		}
+	}
+
+	return f"{code} {line}:{column}"
+}
+
+// The typed rules report what the C lint recorded in `tests/commands/check/lint-terse`.
+test "reports the terse rules that need types where the C lint does" {
+	path := canonicalize("../../tests/commands/check/lint-terse/input/main.ms")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	indexes := type_indexes(hir)
+	source := graph.modules[0].source.clone()
+	found := lint_typed(source, indexes[0].clone())
+	expect_equal(
+		found.map(f => placed(source, f.code, f.start)),
+		[
+			"MSL118 7:20", "MSL118 8:19", "MSL118 10:26", "MSL134 58:14",
+			"MSL134 59:14", "MSL135 69:14", "MSL132 81:35", "MSL130 86:7", "MSL131 87:5"
+		],
+	)?
+}
+
+test "rewrites length comparisons to is_empty" {
+	path := canonicalize("../../tests/commands/check/lint-terse/input/main.ms")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	indexes := type_indexes(hir)
+	found := lint_typed(graph.modules[0].source.clone(), indexes[0].clone())
+	fixes := found.filter(f => f.has_fix).map(f => f.replacement.clone())
+	expect_equal(fixes, ["xs.is_empty()", "not m.is_empty()", "text.is_empty()"])?
+}
