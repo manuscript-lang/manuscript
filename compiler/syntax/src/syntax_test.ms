@@ -1,6 +1,7 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
+	AST_NONE,
 	NK_ENUM_DECL,
 	NK_FN_DECL,
 	NK_IMPORT_DECL,
@@ -283,4 +284,43 @@ test "parse_radix handles max UInt64 hex literal without overflow" {
 	ast := parse(0, src)
 	expect_equal(ast.diags.length(), 0)?
 	expect_equal(ast.decls.length(), 1)?
+}
+
+test "type parameters keep their bounds and defaults" {
+	src := """
+		type Box[T Clonable & Equatable, U = Int] {
+			value T
+		}
+
+		fn Map[K Hashable, V].get[D Data = Void](key K) V? => null
+
+		interface Reader[T] {
+			fn read() T
+		}
+	"""
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+
+	box := ast.type_param_info(ast.decls[0])
+	expect_equal(box.length(), 2)?
+	expect_equal(box[0].name, "T")?
+	expect_equal(box[0].bounds.length(), 2)?
+	expect_equal(box[0].default, AST_NONE)?
+	expect_equal(box[1].name, "U")?
+	expect_equal(box[1].bounds.length(), 0)?
+	expect_true(box[1].default != AST_NONE)?
+
+	get := ast.type_param_info(ast.decls[1])
+	expect_equal(get.length(), 3)?
+	expect_equal(get[0].name, "K")?
+	expect_equal(get[0].bounds.length(), 1)?
+	expect_equal(get[1].name, "V")?
+	expect_equal(get[1].bounds.length(), 0)?
+	expect_equal(get[2].name, "D")?
+	expect_equal(get[2].bounds.length(), 1)?
+	expect_true(get[2].default != AST_NONE)?
+
+	reader := ast.type_param_info(ast.decls[2])
+	expect_equal(reader.length(), 1)?
+	expect_equal(reader[0].bounds.length(), 0)?
 }

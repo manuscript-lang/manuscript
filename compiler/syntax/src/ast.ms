@@ -88,6 +88,25 @@ export type Ast {
 	tparam_starts List[UInt32] = []
 	tparam_counts List[UInt32] = []
 	tparam_names List[UInt32] = []
+	tparam_bound_counts List[UInt32] = []
+	tparam_bounds List[UInt32] = []
+	tparam_defaults List[UInt32] = []
+}
+
+// Declared type parameters of one declaration: the name ids, then per name the
+// bound type nodes (`counts` of them, flat in `bounds`) and the default type node
+// (0 when absent).
+export type TypeParamList {
+	names List[UInt32] = []
+	counts List[UInt32] = []
+	bounds List[UInt32] = []
+	defaults List[UInt32] = []
+}
+
+export type TypeParamInfo {
+	name String
+	bounds List[UInt32]
+	default UInt32
 }
 
 export fn ast_new() Ast {
@@ -101,14 +120,56 @@ export fn ast_new() Ast {
 	return ast
 }
 
-fn var Ast.add_type_params(decl UInt32, names List[UInt32]) Void {
-	if names.is_empty() { return }
+fn var Ast.add_type_params(decl UInt32, params TypeParamList) Void {
+	if params.names.is_empty() { return }
 
 	start := self.tparam_names.length().to_uint32() or 0
 	self.tparam_decls.append(decl)
 	self.tparam_starts.append(start)
-	self.tparam_counts.append(names.length().to_uint32() or 0)
-	self.tparam_names.extend(names)
+	self.tparam_counts.append(params.names.length().to_uint32() or 0)
+	self.tparam_names.extend(params.names)
+	self.tparam_bound_counts.extend(params.counts)
+	self.tparam_bounds.extend(params.bounds)
+	self.tparam_defaults.extend(params.defaults)
+}
+
+// Type parameters of `decl` with their bound and default type nodes.
+fn Ast.type_param_info(decl UInt32) List[TypeParamInfo] {
+	var out = List[TypeParamInfo]()
+
+	for i in 0..self.tparam_decls.length() {
+		if self.tparam_decls[i] != decl { continue }
+
+		start := self.tparam_starts[i].to_int()
+		cnt := self.tparam_counts[i].to_int()
+		var cursor = 0
+		for k in 0..start {
+			cursor += self.tparam_bound_counts[k].to_int()
+		}
+
+		for j in 0..cnt {
+			var bounds = List[UInt32]()
+
+			for _b in 0..self.tparam_bound_counts[start + j].to_int() {
+				bounds.append(self.tparam_bounds[cursor])
+				cursor += 1
+			}
+
+			out.append(
+				TypeParamInfo(
+					self.strings.get(
+						self.tparam_names[start + j]
+					).clone(),
+					bounds,
+					self.tparam_defaults[start + j],
+				)
+			)
+		}
+
+		return out
+	}
+
+	return out
 }
 
 fn Ast.type_params(decl UInt32) List[String] {
