@@ -67,7 +67,7 @@ export fn type_over(hir HirModule, file, start, end UInt32) UInt32? {
 }
 
 // `List[Int]?` is received by `List`.
-fn receiver_name(shown String) String {
+export fn receiver_name(shown String) String {
 	var name = shown.clone()
 	while name.ends_with("?") or name.ends_with("!") {
 		name = name.slice(0, name.length() - 1).clone()

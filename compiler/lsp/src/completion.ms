@@ -8,7 +8,9 @@ import (
 	function_detail from "./declaration_text.ms",
 	Checked, binding_type, checked, import_target, node_text from "./hover.ms",
 	type_over from "./members.ms",
+	methods_of from "./methods.ms",
 	json_quote from "./rpc.ms",
+	StdIndex from "./std_index.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
 	read_fn_param_default from "@hir/check_helpers.ms",
 	type_show from "@hir/type_show.ms",
@@ -446,7 +448,13 @@ fn in_type_position(source String, start Int) Bool {
 }
 
 // The members of the value written before the marked member name.
-fn var Completer.add_members(source String, ast Ast, done Checked, target UInt32) Void {
+fn var Completer.add_members(
+	source String,
+	ast Ast,
+	done Checked,
+	std StdIndex,
+	target UInt32,
+) Void {
 	span := ast.span(target)
 	ty := type_over(done.hir, done.file, span.start, span.end)
 	if ty == null { return }
@@ -456,6 +464,15 @@ fn var Completer.add_members(source String, ast Ast, done Checked, target UInt32
 
 	if is_struct_ty(ty) or is_enum_ty(ty) {
 		self.add_derived(shown)
+	}
+
+	for item in methods_of(done.graph, std, shown) {
+		insert := if self.snippets {
+			call_text(item.name, [], item.labels, item.skip)
+		} else {
+			item.name.clone()
+		}
+		self.add(item.name, KIND_METHOD, item.detail, 0, insert, item.docs)
 	}
 
 	if is_struct_ty(ty) {
@@ -603,6 +620,7 @@ export fn completion(
 	path,
 	source String,
 	overlay Map[String, String],
+	std StdIndex,
 	position Position,
 	snippets Bool,
 ) String {
@@ -649,7 +667,7 @@ export fn completion(
 		if target != 0 and not c.add_enum_cases(marked, ast, target) {
 			checked_here := done.clone()
 			if checked_here != null {
-				c.add_members(marked, ast, checked_here, target)
+				c.add_members(marked, ast, checked_here, std, target)
 			}
 		}
 	} else {

@@ -460,12 +460,14 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 			return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters")
 		}
 
+		if not self.std.built { self.std = std_index_build() }
 		return reply_result(
 			id,
 			completion(
 				doc.path,
 				doc.text,
 				self.overlay(),
+				self.std,
 				position,
 				self.snippets,
 			),
