@@ -1214,6 +1214,9 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 
 		checked[i] = true
 
+		// A lambda's body was checked where it is written.
+		if cx.body_nodes[i] == AST_NONE and not cx.hir.funcs[i].is_extern { continue }
+
 		mi := cx.body_mod_ids[i]
 		mod := graph.modules[mi]
 		if (

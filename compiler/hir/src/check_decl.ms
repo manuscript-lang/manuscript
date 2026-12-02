@@ -462,6 +462,12 @@ export fn check_ast_impl(ast Ast) HirModule {
 	while i < cx.hir.funcs.length() {
 		decl_i := cx.fn_decl_nodes[i]
 
+		// A lambda's body was checked where it is written.
+		if cx.body_nodes[i] == AST_NONE and not cx.hir.funcs[i].is_extern {
+			i += 1
+			continue
+		}
+
 		if (
 			decl_i != AST_NONE
 			and not ast.type_params(decl_i).is_empty()
