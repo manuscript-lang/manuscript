@@ -61,7 +61,7 @@ KIND_KEYWORD Int := 14
 KIND_ENUM_MEMBER Int := 20
 KIND_CONSTANT Int := 21
 
-type Item {
+export type Item {
 	label, detail, documentation, sort, insert String
 	kind, format Int
 }
@@ -74,7 +74,7 @@ type Completer {
 	seen Set[String] = Set[String]()
 }
 
-fn is_word(b UInt8) Bool {
+export fn is_word(b UInt8) Bool {
 	return (
 		b == 95
 		or (b >= 48 and b <= 57)
@@ -87,7 +87,7 @@ fn is_word(b UInt8) Bool {
 fn lower(b UInt8) UInt8 => if b >= 65 and b <= 90 { b + 32 } else { b }
 
 // Whether the letters of `query` appear in `name` in order, ignoring case.
-fn name_matches(name, query String) Bool {
+export fn name_matches(name, query String) Bool {
 	q := query.to_bytes()
 	var at = 0
 	for b in name.to_bytes().values() {
@@ -530,7 +530,7 @@ fn marked_target(ast Ast) UInt32 {
 	return 0
 }
 
-fn range_json(source String, a, b Int) String {
+export fn range_json(source String, a, b Int) String {
 	starts := line_starts(source)
 	from := position_at(source, starts, a)
 	to := position_at(source, starts, b)
@@ -544,14 +544,14 @@ fn range_json(source String, a, b Int) String {
 }
 
 // By sort text, then detail.
-fn item_order(a, b Item) Int {
+export fn item_order(a, b Item) Int {
 	if a.sort != b.sort { return if a.sort < b.sort { -1 } else { 1 } }
 	if a.detail != b.detail { return if a.detail < b.detail { -1 } else { 1 } }
 
 	return 0
 }
 
-fn item_json(item Item, range String) String {
+export fn item_json(item Item, range String) String {
 	var out = (
 		"{\"label\":"
 		+ json_quote(item.label)

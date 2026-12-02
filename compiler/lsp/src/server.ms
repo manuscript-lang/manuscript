@@ -13,6 +13,7 @@ import (
 	Fold, folding_ranges from "./folding.ms",
 	inlay_hints, type_definition from "./hints.ms",
 	hover from "./hover.ms",
+	import_completion from "./import_completion.ms",
 	member_definition from "./member_nav.ms",
 	cross_definition,
 	cross_references,
@@ -658,6 +659,9 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		if position == null {
 			return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters")
 		}
+
+		importing := import_completion(doc.path, doc.text, self.overlay(), position)
+		if importing != null { return reply_result(id, importing) }
 
 		if not self.std.built { self.std = std_index_build() }
 		return reply_result(
