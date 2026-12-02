@@ -7,6 +7,7 @@ import (
 	NK_INTERFACE_DECL,
 	NK_TYPE_DECL from "./ast.ms",
 	parse from "./parser.ms",
+	DiagNote, Diagnostic, Span from "./span.ms",
 )
 
 test "parses arrow function and block function with control flow" {
@@ -108,4 +109,30 @@ test "parses decimals, compound bounds, destructuring, and extern structs" {
 	ast := parse(0, src)
 	expect_equal(ast.diags.length(), 0)?
 	expect_equal(ast.decls.length(), 2)?
+}
+
+test "Diagnostic defaults code and notes and accepts explicit values" {
+	d_default := Diagnostic("parse", Span(0, 1, 2), "unexpected token")
+	expect_equal(d_default.phase, "parse")?
+	expect_equal(d_default.code, "")?
+	expect_equal(d_default.notes.length(), 0)?
+
+	note := DiagNote(Span(0, 0, 1), "opened here")
+	d_full := Diagnostic(
+		phase: "type",
+		span: Span(1, 10, 15),
+		message: "type mismatch",
+		code: "MS3001",
+		notes: [note],
+	)
+	expect_equal(d_full.phase, "type")?
+	expect_equal(d_full.code, "MS3001")?
+	expect_equal(d_full.notes.length(), 1)?
+	expect_equal(d_full.notes[0].message, "opened here")?
+
+	diags := [d_default, d_full]
+	cloned := diags.clone()
+	expect_equal(cloned.length(), 2)?
+	expect_equal(cloned[1].code, "MS3001")?
+	expect_equal(cloned[1].notes.length(), 1)?
 }

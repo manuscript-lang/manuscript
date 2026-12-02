@@ -2175,7 +2175,11 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 
 		if has_val {
 			av := self.lower_branch_val(hir, body_h)
-			if not self.func.is_terminated(self.cur) and av != MIR_NONE {
+			if (
+				not self.func.is_terminated(self.cur)
+				and av != MIR_NONE
+				and self.func.tys[av.to_int()] != TY_VOID
+			) {
 				_s := self.func.emit(
 					self.cur,
 					MOP_LOCAL_STORE,

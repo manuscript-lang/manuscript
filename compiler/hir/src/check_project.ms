@@ -1,7 +1,8 @@
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
-	Checker, MethodDeclRef, populate_enum_cases from "./check.ms",
-	eval_const_int,
+	eval_const_int from "./check_const.ms",
+	populate_enum_cases from "./check_decl.ms",
+	check_block, check_expr, resolve_type_node from "./check_expr.ms",
 	is_extern_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
@@ -10,6 +11,8 @@ import (
 	read_fn_param_type_node,
 	read_fn_param_var,
 	read_fn_ret_node from "./check_helpers.ms",
+	Checker, MethodDeclRef from "./check_state.ms",
+	coerce_expr from "./check_types.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_BLOCK,
@@ -105,7 +108,7 @@ fn register_project_structs(
 				if val != null {
 					mod_consts[mi][cname.clone()] = val
 
-					cty := cx.resolve_type_node(ast, ast.extra[ex + 1])
+					cty := resolve_type_node(cx, ast, ast.extra[ex + 1])
 					mod_const_types[mi][cname] = (
 						if cty != TY_ERROR { cty } else { TY_INT }
 					)
@@ -208,7 +211,7 @@ fn register_project_structs(
 				ft_node := mod.ast.extra[ex + 2 + fi * 3 + 1]
 				fd_node := mod.ast.extra[ex + 2 + fi * 3 + 2]
 				ft := if ft_node != AST_NONE {
-					cx.resolve_type_node(mod.ast, ft_node)
+					resolve_type_node(cx, mod.ast, ft_node)
 				} else {
 					TY_INT
 				}
@@ -218,8 +221,13 @@ fn register_project_structs(
 						not mod.path.contains("/stdlib/")
 						or is_simple_default(mod.ast, fd_node)
 					) {
-						cx.coerce_expr(
-							cx.check_expr(mod.ast, fd_node),
+						coerce_expr(
+							cx,
+							check_expr(
+								cx,
+								mod.ast,
+								fd_node,
+							),
 							ft,
 							mod.ast.span(decl).clone(),
 						)
@@ -348,7 +356,7 @@ fn register_project_funcs(
 						).clone()
 						pt_node := read_fn_param_type_node(mod.ast, mex, mpcount, pi)
 						pt := if pt_node != AST_NONE {
-							cx.resolve_type_node(mod.ast, pt_node)
+							resolve_type_node(cx, mod.ast, pt_node)
 						} else {
 							cx.resolve_type(pt_name)
 						}
@@ -360,7 +368,7 @@ fn register_project_funcs(
 
 					mret_node := read_fn_ret_node(mod.ast, mex, mpcount)
 					mret_ty := if mret_node != AST_NONE {
-						cx.resolve_type_node(mod.ast, mret_node)
+						resolve_type_node(cx, mod.ast, mret_node)
 					} else {
 						cx.resolve_type(mret_name)
 					}
@@ -438,7 +446,7 @@ fn register_project_funcs(
 				pt_name := mod.ast.strings.get(mod.ast.extra[ex + 4 + i * 2]).clone()
 				pt_node := read_fn_param_type_node(mod.ast, ex, pcount, i)
 				pt := if pt_node != AST_NONE {
-					cx.resolve_type_node(mod.ast, pt_node)
+					resolve_type_node(cx, mod.ast, pt_node)
 				} else {
 					cx.resolve_type(pt_name)
 				}
@@ -456,8 +464,10 @@ fn register_project_funcs(
 
 					if is_simp {
 						pdefs.append(
-							cx.coerce_expr(
-								cx.check_expr(
+							coerce_expr(
+								cx,
+								check_expr(
+									cx,
 									mod.ast,
 									raw_pd,
 								),
@@ -486,7 +496,7 @@ fn register_project_funcs(
 			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
 			ret_node := read_fn_ret_node(mod.ast, ex, pcount)
 			ret_ty := if ret_node != AST_NONE {
-				cx.resolve_type_node(mod.ast, ret_node)
+				resolve_type_node(cx, mod.ast, ret_node)
 			} else {
 				cx.resolve_type(ret_name)
 			}
@@ -849,7 +859,7 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 		}
 
 		if not cx.hir.funcs[i].is_extern {
-			cx.hir.funcs[i].body = cx.check_block(mod.ast, cx.body_nodes[i])
+			cx.hir.funcs[i].body = check_block(cx, mod.ast, cx.body_nodes[i])
 		}
 		cx.type_subst = Map[String, UInt32]()
 		cx.hir.funcs[i].purity = cx.current_purity
