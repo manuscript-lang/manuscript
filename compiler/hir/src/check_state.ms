@@ -439,7 +439,7 @@ fn var Checker.emit_return_with_closes(
 		value = self.hir.add_node(HK_LOCAL_GET, ety, tmp, 0, span.clone())
 	}
 
-	for st in closes { stmts.append(st) }
+	stmts.extend(closes)
 	stmts.append(self.hir.add_node(HK_RETURN, TY_VOID, value, 0, span.clone()))
 	closes = stmts
 
