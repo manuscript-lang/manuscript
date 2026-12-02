@@ -406,20 +406,6 @@ fn drop_label_cuts(src String, from, to, name_len Int, var edits List[FmtEdit]) 
 	edits.append(FmtEdit(from + colon, from + spaces, ""))
 }
 
-fn find_param_index(params List[String], label String) Int {
-	var i = 0
-
-	while i < params.length() {
-		if params[i] == label {
-			return i
-		}
-
-		i += 1
-	}
-
-	return -1
-}
-
 fn var LabelWalker.check_call(hir HirModule, call_id UInt32) Void {
 	params := self.resolve_callee_params(hir, call_id)
 	if params == null or params.length() > MAX_PARAMS {
@@ -449,9 +435,9 @@ fn var LabelWalker.check_call(hir HirModule, call_id UInt32) Void {
 		if self.ast.tag(arg) == NK_NAMED_ARG {
 			lbl := self.ast.strings.get(self.ast.lhs(arg))
 			val := self.ast.rhs(arg)
-			p := find_param_index(params, lbl)
+			p := params.index_of(lbl)
 
-			if p >= 0 {
+			if p != null {
 				if first == p and val != AST_NONE and self.ast.tag(val) == NK_IDENT {
 					vname := self.ast.strings.get(self.ast.lhs(val))
 					from := self.ast.span(arg).start.to_int()
