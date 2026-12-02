@@ -383,6 +383,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 			name = f"{rname}__{name}"
 			pnames.append("self")
 			ptypes.append(cx.resolve_type(rname))
+			cx.type_subst["Self"] = ptypes[0]
 			pvars.append(recv_var)
 			pmodes.append(0)
 			pdefs.append(HIR_NONE)
@@ -439,7 +440,8 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.body_nodes.append(body_node)
 		cx.body_mod_ids.append(0)
 		cx.fn_decl_nodes.append(decl)
-		cx.fn_substs.append(Map[String, UInt32]())
+		cx.fn_substs.append(cx.type_subst.clone())
+		cx.type_subst = Map[String, UInt32]()
 
 		id := cx.hir.funcs.length().to_uint32() or 0
 		cx.fn_index[name.clone()] = id

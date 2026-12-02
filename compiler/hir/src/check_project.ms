@@ -66,6 +66,7 @@ import (
 	is_struct_ty,
 	make_result_ty,
 	struct_idx from "./types.ms",
+	native_reprs from "@natives/native_sigs.ms",
 	AST_NONE,
 	Ast,
 	NK_CONST_DECL,
@@ -108,6 +109,8 @@ fn register_project_structs(
 	var mod_const_types List[Map[String, UInt32]],
 	var mod_const_exprs List[Map[String, ConstDeclRef]],
 ) Void {
+	reprs := native_reprs()
+
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		ast := graph.modules[mi].ast
@@ -143,7 +146,7 @@ fn register_project_structs(
 				sname := ast.strings.get(ast.lhs(decl)).clone()
 				mangled := f"m{mi}__{sname}"
 				sid := cx.hir.structs.length().to_uint32() or 0
-				mod_structs[mi][sname] = sid
+				mod_structs[mi][sname.clone()] = sid
 				cx.hir.structs.append(
 					HirStruct(
 						sid,
@@ -151,8 +154,19 @@ fn register_project_structs(
 						[],
 						[],
 						is_iface: tag == NK_INTERFACE_DECL,
+						is_data: has_data_directive(
+							graph.modules[mi].source,
+							ast.span(decl).start,
+						),
 					)
 				)
+
+				if tag == NK_EXTERN_TYPE and reprs.get(sname) == "inline24" {
+					// Three words the runtime owns, so a copy moves all of them.
+					cx.hir.structs[sid.to_int()].field_names = ["w0", "w1", "w2"]
+					cx.hir.structs[sid.to_int()].field_types = [TY_INT, TY_INT, TY_INT]
+				}
+
 				cx.struct_decl_nodes.append(decl)
 				cx.struct_mod_ids.append(mi)
 				cx.struct_method_decls.append([])
@@ -263,6 +277,22 @@ fn register_project_structs(
 			cx.hir.structs[sid.to_int()].field_borrows = fborrows
 		}
 	}
+}
+
+// Whether the comment lines just above the declaration at `offset` hold `// ms: data`.
+fn has_data_directive(source String, offset UInt32) Bool {
+	lines := source.slice(0, offset.to_int()).split("\n")
+	var i = lines.length() - 2
+
+	while i >= 0 {
+		text := lines[i].trim()
+		if text == "// ms: data" { return true }
+		if not text.starts_with("//") { return false }
+
+		i -= 1
+	}
+
+	return false
 }
 
 fn check_default_val(
@@ -510,6 +540,7 @@ fn register_project_funcs(
 			if recv_id != 0 {
 				pnames.append("self")
 				ptypes.append(cx.resolve_type(recv_name))
+				cx.type_subst["Self"] = ptypes[0]
 				pvars.append(recv_var)
 				pmodes.append(0)
 				pdefs.append(HIR_NONE)
@@ -567,7 +598,8 @@ fn register_project_funcs(
 			cx.body_nodes.append(body_node)
 			cx.body_mod_ids.append(mi)
 			cx.fn_decl_nodes.append(decl)
-			cx.fn_substs.append(Map[String, UInt32]())
+			cx.fn_substs.append(cx.type_subst.clone())
+			cx.type_subst = Map[String, UInt32]()
 			cx.hir.funcs.append(
 				HirFunc(
 					id: id,

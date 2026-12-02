@@ -146,6 +146,8 @@ export type HirStruct {
 	// Fields declared with a `&` type: they look at a value instead of owning one.
 	field_borrows List[Bool] = []
 	is_iface Bool = false
+	// Declared with `// ms: data`: a plain value that copies instead of moving.
+	is_data Bool = false
 	iface_methods List[UInt32] = []
 }
 
