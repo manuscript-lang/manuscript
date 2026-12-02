@@ -336,12 +336,14 @@ fn Checker.find_field(sty UInt32, field_name String) Int {
 	return -1
 }
 
-fn var Checker.report(move span Span, message String) Void {
-	self.hir.diags.append(Diagnostic("type", span, message.clone()))
+fn var Checker.report(move span Span, code, message String) Void {
+	self.hir.diags.append(Diagnostic("type", span, message.clone(), code: code.clone()))
 }
 
-fn var Checker.report_resolution(move span Span, message String) Void {
-	self.hir.diags.append(Diagnostic("resolution", span, message.clone()))
+fn var Checker.report_resolution(move span Span, code, message String) Void {
+	self.hir.diags.append(
+		Diagnostic("resolution", span, message.clone(), code: code.clone())
+	)
 }
 
 fn Checker.has_error_ty(ty UInt32) Bool {

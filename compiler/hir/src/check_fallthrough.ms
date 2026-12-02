@@ -114,6 +114,7 @@ export fn check_fallthrough(var cx Checker, ast Ast) Void {
 
 		cx.report(
 			ast.span(decl).clone(),
+			"MS3000",
 			f"reachable fallthrough in function returning {ret}; end every path with 'return <{ret}>' (or make the last branch return)",
 		)
 	}
