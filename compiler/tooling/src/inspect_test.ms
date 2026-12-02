@@ -66,3 +66,21 @@ test "the inspect document lists constants, aliases, impls and cleanup sites" {
 	missing := wanted.filter(w => not doc.contains(w))
 	expect_equal(missing, [])?
 }
+
+// A method call is reported at its name, and a method of a built-in type as
+// `Receiver.name` of kind operation, as the C command does.
+test "the inspect document lists operations of built-in types" {
+	path := canonicalize("../../tests/commands/map/inspect-operations/input/main.ms")?
+	graph := load_project(path)?
+	hir := check_project_hir(graph)
+	root := path.slice(0, path.length() - "main.ms".length())
+	model := map_project(graph, hir, root)
+	doc := inspect_document(graph, hir, model, root)?
+	wanted := [
+		"\"target\": \"List[Int].append\"", "\"id\": \"main.ms#call#91\"",
+		"\"target\": \"List[Int].length\"", "\"target\": \"String.upper\"",
+		"\"target\": \"main.ms#method#P.bump\""
+	]
+	missing := wanted.filter(w => not doc.contains(w))
+	expect_equal(missing, [])?
+}

@@ -11,6 +11,7 @@ import (
 
 	directives_above, directives_header, source_lines from "./effect_directives.ms",
 	decl_name, is_exported from "./guide.ms",
+	type_at, type_indexes from "./lint_types.ms",
 	children from "./lint_walk.ms",
 	declared_at, owner_of, relative, written_name from "./map_calls.ms",
 	MapFact, MapModel, fact_key from "./map_facts.ms",
@@ -19,7 +20,9 @@ import (
 	HK_ENUM_INIT,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
+	HK_LIST_NEW,
 	HK_LOCAL_DEF,
+	HK_MAP_NEW,
 	HK_PRINT,
 	HK_RES_ERR,
 	HK_RES_OK,
@@ -29,10 +32,12 @@ import (
 	type_show from "@hir/type_show.ms",
 	Ast,
 	NK_BLOCK,
+	NK_CALL_EXPR,
 	NK_CONST_DECL,
 	NK_FN_DECL,
 	NK_IDENT,
 	NK_IMPORT_DECL,
+	NK_MEMBER,
 	NK_TEST_DECL,
 	NK_TYPE_ALIAS,
 	NK_VOID_STMT from "@syntax/ast.ms",
@@ -294,6 +299,8 @@ fn collect_calls(
 	var out List[Site],
 ) Void {
 	var seen = Set[String]()
+	var reached = Set[String]()
+	names := member_names(graph, paths)
 
 	for n in 1..hir.tags.length() {
 		tag := hir.tags[n]
@@ -304,6 +311,8 @@ fn collect_calls(
 			and tag != HK_ENUM_INIT
 			and tag != HK_RES_OK
 			and tag != HK_RES_ERR
+			and tag != HK_LIST_NEW
+			and tag != HK_MAP_NEW
 		) {
 			continue
 		}
@@ -312,7 +321,9 @@ fn collect_calls(
 		file := site.file.to_int()
 		if file >= paths.length() or paths[file].is_empty() { continue }
 
-		offset := site.start.to_int()
+		// A call written `x.name(..)` is at its name.
+		key := f"{file}:{site.start}"
+		offset := names.get(key) or site.start.to_int()
 		owner := owner_of(model, paths[file], offset)
 		if owner < 0 { continue }
 
@@ -330,7 +341,9 @@ fn collect_calls(
 
 			if cfile < paths.length() and not paths[cfile].is_empty() {
 				at := declared_at(model, paths[cfile], callee.span.start.to_int())
-				target = if at >= 0 { model.facts[at].key.clone() } else { "indirect" }
+				if at < 0 { continue }
+
+				target = model.facts[at].key.clone()
 				if at >= 0 and model.facts[at].kind == "method" { kind = "operation" }
 			} else {
 				target = f"{library_path(graph, graph.modules[cfile].path)}#fn#{written_name(callee.name)}"
@@ -341,6 +354,9 @@ fn collect_calls(
 		}
 
 		seen.add(id.clone())
+		if tag == HK_CALL {
+			reached.add(key.clone())
+		}
 		out.append(
 			Site(
 				id,
@@ -352,6 +368,84 @@ fn collect_calls(
 				offset,
 			)
 		)
+	}
+
+	collect_operations(graph, hir, model, paths, names, reached, out)
+}
+
+// The call nodes written `receiver.name(..)`, by file and call start: the offset of the
+// name after the dot, where the C command reports the call.
+fn member_names(graph ProjectGraph, paths List[String]) Map[String, Int] {
+	var names = Map[String, Int]()
+
+	for m in 0..graph.modules.length() {
+		if paths[m].is_empty() { continue }
+
+		ast := graph.modules[m].ast
+
+		for i in 1..ast.tags.length() {
+			node := i.to_uint32() or 0
+			if ast.tag(node) != NK_CALL_EXPR or ast.tag(
+				ast.lhs(node)
+			) != NK_MEMBER { continue }
+
+			names[f"{m}:{ast.span(node).start}"] = ast.span(
+				ast.lhs(node)
+			).start.to_int()
+		}
+	}
+
+	return names
+}
+
+// The method calls the checker resolved to no function: operations of built-in types,
+// reported as `Receiver.name`.
+fn collect_operations(
+	graph ProjectGraph,
+	hir HirModule,
+	model MapModel,
+	paths List[String],
+	names Map[String, Int],
+	reached Set[String],
+	var out List[Site],
+) Void {
+	indexes := type_indexes(hir)
+
+	for m in 0..graph.modules.length() {
+		if paths[m].is_empty() or m >= indexes.length() { continue }
+
+		ast := graph.modules[m].ast
+
+		for i in 1..ast.tags.length() {
+			node := i.to_uint32() or 0
+			if ast.tag(node) != NK_CALL_EXPR or ast.tag(
+				ast.lhs(node)
+			) != NK_MEMBER { continue }
+
+			span := ast.span(node)
+			if reached.contains(f"{m}:{span.start}") { continue }
+
+			receiver := ast.span(ast.lhs(ast.lhs(node)))
+			ty := type_at(indexes[m], receiver.start, receiver.end)
+			if ty.is_empty() { continue }
+
+			offset := ast.span(ast.lhs(node)).start.to_int()
+			owner := owner_of(model, paths[m], offset)
+			if owner < 0 { continue }
+
+			name := ast.strings.get(ast.rhs(ast.lhs(node))).clone()
+			out.append(
+				Site(
+					f"{paths[m]}#call#{offset}",
+					model.facts[owner].key.clone(),
+					f"{ty}.{name}",
+					"operation",
+					paths[m].clone(),
+					graph.modules[m].source.clone(),
+					offset,
+				)
+			)
+		}
 	}
 }
 
