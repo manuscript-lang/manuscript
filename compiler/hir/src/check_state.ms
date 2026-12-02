@@ -95,6 +95,8 @@ export type Checker {
 	mono_structs Map[String, UInt32] = Map[String, UInt32]()
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
 	scope_locals List[List[UInt32]] = []
+	writebacks List[UInt32] = []
+	writeback_loops List[Int] = []
 	moved_locals Map[UInt32, Bool] = Map[UInt32, Bool]()
 	inferring_ret Bool = false
 	stdlib_root String = ""
@@ -381,6 +383,13 @@ fn var Checker.emit_return_with_closes(
 	move span Span,
 ) UInt32 {
 	var closes = List[UInt32]()
+	var wi = self.writebacks.length() - 1
+
+	while wi >= 0 {
+		closes.append(self.writebacks[wi])
+		wi -= 1
+	}
+
 	var si = self.scope_locals.length() - 1
 
 	while si >= 0 {
@@ -413,6 +422,34 @@ fn var Checker.emit_return_with_closes(
 		TY_VOID,
 		bex,
 		closes.length().to_uint32() or 0,
+		span,
+	)
+}
+
+// A `break` or `continue` leaves the loop body, so it puts back the `if var`
+// entries opened inside that body first.
+fn var Checker.exit_with_writebacks(exit_h UInt32, move span Span) UInt32 {
+	var stmts = List[UInt32]()
+	var wi = self.writebacks.length() - 1
+
+	while wi >= 0 {
+		if self.writeback_loops[wi] == self.loop_depth {
+			stmts.append(self.writebacks[wi])
+		}
+		wi -= 1
+	}
+
+	if stmts.is_empty() { return exit_h }
+
+	stmts.append(exit_h)
+
+	bex := self.hir.extra.length().to_uint32() or 0
+	for st in stmts { _p := self.hir.push_extra(st) }
+	return self.hir.add_node(
+		HK_BLOCK,
+		TY_VOID,
+		bex,
+		stmts.length().to_uint32() or 0,
 		span,
 	)
 }
