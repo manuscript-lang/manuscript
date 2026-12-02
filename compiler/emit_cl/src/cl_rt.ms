@@ -22,6 +22,7 @@ import (
 	ms_cl_block_param,
 	ms_cl_brif,
 	ms_cl_call,
+	ms_cl_call_indirect,
 	ms_cl_cast,
 	ms_cl_cold,
 	ms_cl_data_addr,
@@ -56,6 +57,7 @@ export type ClRt {
 	funcs Map[String, UInt32]
 	exit_id, cmp_str_id UInt32
 	has_cmp_str, runtime Bool
+	closure_drop_id, closure_run_id UInt32
 }
 
 export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) UInt32 {
@@ -81,6 +83,8 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool) ClRt {
 		funcs: Map[String, UInt32](),
 		exit_id: 0,
 		cmp_str_id: 0,
+		closure_drop_id: 0,
+		closure_run_id: 0,
 		has_cmp_str: false,
 		runtime: uses_runtime,
 	)
@@ -94,6 +98,27 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool) ClRt {
 		ms_cl_sig_ret(c, sig, CL_I64, CL_EXT_NONE)
 		rt.cmp_str_id = ms_cl_declare_func(c, ".ms_cmp_str", sig, CL_LOCAL)
 		rt.has_cmp_str = true
+
+		// A closure the runtime runs (a promise's work): the code it frees the object
+		// with and the code it runs it with.
+		drop_sig := ms_cl_sig_new(c)
+		ms_cl_sig_param(c, drop_sig, CL_I64, CL_EXT_NONE)
+		rt.closure_drop_id = ms_cl_declare_func(
+			c,
+			".ms_native_closure_drop",
+			drop_sig,
+			CL_LOCAL,
+		)
+
+		run_sig := ms_cl_sig_new(c)
+		ms_cl_sig_param(c, run_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_sig, CL_I64, CL_EXT_NONE)
+		rt.closure_run_id = ms_cl_declare_func(
+			c,
+			".ms_native_closure_run",
+			run_sig,
+			CL_LOCAL,
+		)
 	}
 
 	return rt
@@ -225,6 +250,45 @@ export fn emit_cmp_str_body(b UInt64, var rt ClRt) String? {
 	ms_cl_seal_all(b)
 	if ms_cl_fn_end(b) != 0 {
 		return f"cranelift helper `.ms_cmp_str` failed: {ms_cl_fn_error(b)}"
+	}
+
+	return null
+}
+
+// The object a closure handed to a native lives in: a 16-byte header (a drop hook and
+// the code that runs it), then the closure pair. `drop` frees it; `run` calls the
+// closure with the object's environment and the promise id.
+export fn emit_native_closure_bodies(b UInt64, var rt ClRt) String? {
+	if not rt.runtime { return null }
+
+	free_fn := rt_declare(rt, "free", [CL_I64], CL_NO_RET)
+	ms_cl_fn_begin(b, rt.closure_drop_id)
+
+	obj := ms_cl_block_param(b, ms_cl_entry(b), 0)
+	empty List[UInt32] := []
+	_f := ms_cl_call(b, free_fn, [obj], 0)
+	ms_cl_ret(b, empty)
+	ms_cl_seal_all(b)
+	if ms_cl_fn_end(b) != 0 {
+		return f"cranelift helper `.ms_native_closure_drop` failed: {ms_cl_fn_error(b)}"
+	}
+
+	ms_cl_fn_begin(b, rt.closure_run_id)
+
+	ent := ms_cl_entry(b)
+	robj := ms_cl_block_param(b, ent, 0)
+	id := ms_cl_block_param(b, ent, 1)
+	code := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, robj, 24)
+	env := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, robj, 32)
+	sig := ms_cl_sig_new(rt.c)
+	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+	_r := ms_cl_call_indirect(b, sig, code, [env, id], 0)
+	ms_cl_ret(b, empty)
+	ms_cl_seal_all(b)
+	if ms_cl_fn_end(b) != 0 {
+		return f"cranelift helper `.ms_native_closure_run` failed: {ms_cl_fn_error(b)}"
 	}
 
 	return null

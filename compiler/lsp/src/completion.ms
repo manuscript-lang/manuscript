@@ -10,18 +10,18 @@ import (
 	import_edit, import_spec from "./actions.ms",
 	Item,
 	call_text,
+	completion_item,
 	function_snippet,
 	is_word,
-	item_json,
 	item_order,
-	name_matches,
-	range_json from "./completion_item.ms",
+	name_matches from "./completion_item.ms",
 	function_detail from "./declaration_text.ms",
 	Checked, binding_type, checked, import_target, node_text from "./hover.ms",
-	type_over from "./members.ms",
+	receiver_type from "./members.ms",
 	methods_of from "./methods.ms",
+	encode from "./protocol.ms",
 	Importable, StdIndex, importables from "./std_index.ms",
-	Position, offset_at from "./text.ms",
+	Position, line_starts, offset_at, range_between from "./text.ms",
 	Open, text_of_file, workspace_files from "./workspace.ms",
 	type_show from "@hir/type_show.ms",
 	is_enum_ty, is_struct_ty, struct_idx from "@hir/types.ms",
@@ -133,7 +133,7 @@ fn var Completer.offer(item Importable, source String) Void {
 			insert: insert,
 			kind: item.kind,
 			format: if snippet { 2 } else { 1 },
-			additional: import_edit(source, statement),
+			additional: [import_edit(source, statement)],
 		)
 	)
 }
@@ -446,11 +446,18 @@ fn var Completer.add_members(
 	target UInt32,
 ) Void {
 	span := ast.span(target)
-	ty := type_over(done.hir, done.file, span.start, span.end)
+	ty := receiver_type(done.hir, done.file, span.start, span.end)
 	if ty == null { return }
 
 	shown := type_show(done.hir, ty)
 	if shown.contains("<error>") { return }
+
+	// A type parameter standing in a generic body (an interface without operations)
+	// offers nothing.
+	if is_struct_ty(ty) {
+		item := done.hir.structs[struct_idx(ty)]
+		if item.is_iface and item.iface_methods.is_empty() { return }
+	}
 
 	if is_struct_ty(ty) or is_enum_ty(ty) {
 		self.add_derived(shown)
@@ -625,6 +632,6 @@ export fn completion(
 
 	c.items.sort(item_order)
 
-	range := range_json(source, start, end)
-	return "[" + c.items.map(i => item_json(i, range)).join(",") + "]"
+	range := range_between(source, line_starts(source), start, end)
+	return encode(c.items.map(i => completion_item(i, range.clone())))
 }

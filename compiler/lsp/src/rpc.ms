@@ -1,6 +1,5 @@
 // JSON-RPC framing for the language server: `Content-Length` headers over a byte
-// stream, and the JSON text helpers the handlers write replies with. Port of
-// src/lsp/lsp_frame.c.
+// stream. Port of src/lsp/lsp_frame.c.
 import Bytes from "@std/bytes.ms"
 
 HEADER_END String := "\r\n\r\n"
@@ -82,27 +81,4 @@ fn var FrameReader.next() String? {
 // The framed bytes of `body`: header, blank line, then the text.
 export fn frame(body String) String {
 	return f"Content-Length: {body.to_bytes().length()}\r\n\r\n{body}"
-}
-
-// `text` as a JSON string literal, escaped the way the C server writes it.
-export fn json_quote(text String) String {
-	var out = "\""
-
-	for ch in text.chars() {
-		if ch == "\"" {
-			out += "\\\""
-		} else if ch == "\\" {
-			out += "\\\\"
-		} else if ch == "\n" {
-			out += "\\n"
-		} else if ch == "\r" {
-			out += "\\r"
-		} else if ch == "\t" {
-			out += "\\t"
-		} else {
-			out += ch
-		}
-	}
-
-	return out + "\""
 }
