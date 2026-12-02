@@ -130,11 +130,7 @@ import (
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
-	NS_ADDR_IN,
-	NS_ADDR_MUT,
-	NS_ERR_SLOT,
-	NS_VALUE_DESC,
-	native_sigs from "@natives/native_sigs.ms",
+	NS_ADDR_IN, NS_ADDR_MUT, NS_ERR_SLOT, NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1
@@ -161,16 +157,9 @@ fn native_symbol(name String) String {
 // The native's parameter kinds when it takes a type descriptor of a generic value
 // (`msrt_promise_put[T]`), else none: such a call passes the value's address and the
 // descriptor, which the written operands do not carry.
-fn described_kinds(name String) List[Int] {
-	if not name.contains("__M") { return [] }
-
-	symbol := native_symbol(name)
-	for sig in native_sigs() {
-		if sig.name == symbol and sig.kinds.contains(NS_VALUE_DESC) {
-			return sig.kinds.clone()
-		}
-	}
-	return []
+fn described_kinds(module MirModule, name String) List[Int] {
+	kinds := module.described_natives.get(native_symbol(name)) or []
+	return kinds.clone()
 }
 
 // How many of `kinds` take a written operand or descriptor: the out slot and error slot
@@ -609,8 +598,18 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		lines.append(f"  store %MsList %v{a}, ptr %ba{id}")
 		lines.append(f"  %io{id} = alloca i64")
 		lines.append(f"  store i64 0, ptr %io{id}")
+
+		vty := f.tys[val_id.to_int()]
+		var byte_ref = f"%v{val_id}"
+
+		if int_bits(vty) < 64 {
+			ext := if is_unsigned(vty) { "zext" } else { "sext" }
+			lines.append(f"  %bx{id} = {ext} i{int_bits(vty)} %v{val_id} to i64")
+			byte_ref = f"%bx{id}"
+		}
+
 		lines.append(
-			f"  %ok{id} = call i8 @msrt_bytes_index_of_byte(ptr %ba{id}, i64 %v{val_id}, i64 %v{st_id}, ptr %io{id})"
+			f"  %ok{id} = call i8 @msrt_bytes_index_of_byte(ptr %ba{id}, i64 {byte_ref}, i64 %v{st_id}, ptr %io{id})"
 		)
 		lines.append(f"  %ob{id} = icmp ne i8 %ok{id}, 0")
 		lines.append(f"  %iv{id} = load i64, ptr %io{id}")
@@ -1651,7 +1650,7 @@ fn emit_inst(
 		if callee.is_extern {
 			var arg_strs = List[String]()
 			var ai = 0
-			kinds := described_kinds(callee.name)
+			kinds := described_kinds(module, callee.name)
 			limit := described_count(kinds, ty)
 			var ki = 0
 			var has_addressed = false
@@ -1708,6 +1707,13 @@ fn emit_inst(
 					)
 					lines.append(f"  store {cty} %v{arg_id}, ptr %ncp_{id}_{ai}")
 					arg_strs.append(f"ptr %nc_{id}_{ai}")
+				} else if by_address and pty == MIR_TY_VOID {
+					// A `Void` value has no bits; the native copies a word of zeros.
+					lines.append(f"  %ea_{id}_{ai} = alloca i64")
+					lines.append(f"  store i64 0, ptr %ea_{id}_{ai}")
+					arg_strs.append(f"ptr %ea_{id}_{ai}")
+					has_addressed = true
+					addressed = pty
 				} else if by_address {
 					aty := llvm_ty(module, pty)
 					lines.append(f"  %ea_{id}_{ai} = alloca {aty}")
@@ -2595,7 +2601,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		f := module.funcs[f_idx]
 
 		if f.is_extern {
-			kinds := described_kinds(f.name)
+			kinds := described_kinds(module, f.name)
 			symbol := if kinds.is_empty() {
 				f.name.clone()
 			} else {
