@@ -10,9 +10,8 @@ import (
 	load_project_with_tests from "@project/loader.ms",
 )
 
-// The project calls match `tests/commands/map/diagram-ascii`; the standard and built-in
-// uses (`print`, constructions, methods such as `String.clone`) are not in the HIR the
-// checker keeps, so only calls to standard functions it resolves appear.
+// The project calls (and, with `uses:`, the standard operations and constructors each uses)
+// as `ms map` draws them; the `Int!` for `Result[Int, Failure]` is #7719.
 test "draws the calls view of a checked project" {
 	path := canonicalize("../../tests/commands/map/diagram-ascii/input/ms.toml")?
 	graph := load_project_with_tests(path)?
@@ -21,7 +20,7 @@ test "draws the calls view of a checked project" {
 	view := call_view(model, "calls", "", 3)
 	expect_equal(
 		view_ascii(view.root),
-		"CALLS VIEW\n|- main  [fn] src/main.ms:7\n|  |- parse_total  [fn] src/shapes.ms:20\n|  |  |- area  [fn] src/shapes.ms:9\n|  |  `- read_number  [fn] src/shapes.ms:13\n|  `- core.print  effects: std.console.write\n`- main total  [test] src/main.ms:13\n   |- parse_total  [fn] src/shapes.ms:20\n   |  |- area  [fn] src/shapes.ms:9\n   |  `- read_number  [fn] src/shapes.ms:13\n   `- test.expect_equal\n",
+		"CALLS VIEW\n|- main  [fn] src/main.ms:7\n|  |- parse_total  [fn] src/shapes.ms:20\n|  |  |- area  [fn] src/shapes.ms:9\n|  |  |- read_number  [fn] src/shapes.ms:13\n|  |  |  `- uses: Failure, Int!, String.clone, String.parse_int\n|  |  `- uses: Int!.get_or, Shape\n|  `- core.print  effects: std.console.write\n`- main total  [test] src/main.ms:13\n   |- parse_total  [fn] src/shapes.ms:20\n   |  |- area  [fn] src/shapes.ms:9\n   |  |- read_number  [fn] src/shapes.ms:13\n   |  |  `- uses: Failure, Int!, String.clone, String.parse_int\n   |  `- uses: Int!.get_or, Shape\n   `- test.expect_equal\n",
 	)?
 }
 
