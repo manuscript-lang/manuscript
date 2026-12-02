@@ -43,9 +43,6 @@ fn reached(fixture String) List[String]! {
 	)
 }
 
-// The C lint also reports 25:14 `compare_loud -> Loud.equals`: the checker lowers `==`
-// on a type to its fields and never calls the type's own `equals`, so that edge is
-// missing.
 test "reports the effects the call graph reaches where the C lint does" {
 	found := reached("lint-effects-completeness")?
 	expect_equal(
@@ -53,6 +50,7 @@ test "reports the effects the call graph reaches where the C lint does" {
 		[
 			"12:12 `caller_uses_default` reaches std.console.write: caller_uses_default -> log_val -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter",
 			"20:5 `Loud.equals` reaches std.console.write: Loud.equals -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter",
+			"25:14 `compare_loud` reaches std.console.write: compare_loud -> Loud.equals -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter",
 			"31:12 `call_native` reaches ffi: call_native -> native_probe; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter"
 		],
 	)?
