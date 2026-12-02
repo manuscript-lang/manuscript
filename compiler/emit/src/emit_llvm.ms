@@ -609,8 +609,18 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		lines.append(f"  store %MsList %v{a}, ptr %ba{id}")
 		lines.append(f"  %io{id} = alloca i64")
 		lines.append(f"  store i64 0, ptr %io{id}")
+
+		vty := f.tys[val_id.to_int()]
+		var byte_ref = f"%v{val_id}"
+
+		if int_bits(vty) < 64 {
+			ext := if is_unsigned(vty) { "zext" } else { "sext" }
+			lines.append(f"  %bx{id} = {ext} i{int_bits(vty)} %v{val_id} to i64")
+			byte_ref = f"%bx{id}"
+		}
+
 		lines.append(
-			f"  %ok{id} = call i8 @msrt_bytes_index_of_byte(ptr %ba{id}, i64 %v{val_id}, i64 %v{st_id}, ptr %io{id})"
+			f"  %ok{id} = call i8 @msrt_bytes_index_of_byte(ptr %ba{id}, i64 {byte_ref}, i64 %v{st_id}, ptr %io{id})"
 		)
 		lines.append(f"  %ob{id} = icmp ne i8 %ok{id}, 0")
 		lines.append(f"  %iv{id} = load i64, ptr %io{id}")
@@ -1708,6 +1718,13 @@ fn emit_inst(
 					)
 					lines.append(f"  store {cty} %v{arg_id}, ptr %ncp_{id}_{ai}")
 					arg_strs.append(f"ptr %nc_{id}_{ai}")
+				} else if by_address and pty == MIR_TY_VOID {
+					// A `Void` value has no bits; the native copies a word of zeros.
+					lines.append(f"  %ea_{id}_{ai} = alloca i64")
+					lines.append(f"  store i64 0, ptr %ea_{id}_{ai}")
+					arg_strs.append(f"ptr %ea_{id}_{ai}")
+					has_addressed = true
+					addressed = pty
 				} else if by_address {
 					aty := llvm_ty(module, pty)
 					lines.append(f"  %ea_{id}_{ai} = alloca {aty}")
