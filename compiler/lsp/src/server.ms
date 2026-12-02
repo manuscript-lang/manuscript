@@ -12,6 +12,7 @@ import (
 	hover from "./hover.ms",
 	definition, highlights, prepare_rename, references, rename from "./navigation.ms",
 	json_quote from "./rpc.ms",
+	StdIndex, std_index_build from "./std_index.ms",
 	standard_library_source from "./stdlib_source.ms",
 	document_symbols from "./symbols.ms",
 	Position, Range, apply_edit, line_starts, position_at from "./text.ms",
@@ -52,6 +53,7 @@ export type Server {
 	initialized, shutdown Bool = false
 	docs Map[String, Doc] = Map[String, Doc]()
 	unpublished Bool = false
+	std StdIndex = StdIndex()
 }
 
 // The `.msversion` text the server reports as its version.
@@ -418,7 +420,7 @@ fn format_reply(id String, doc Doc) String {
 
 // The reply to a request about one document (`textDocument/<kind>`), or `null` for a
 // kind this server does not serve.
-fn Server.document_reply(id, kind String, params JsonValue) String? {
+fn var Server.document_reply(id, kind String, params JsonValue) String? {
 	if not SERVED.contains(kind) { return null }
 
 	uri := document_uri(params)
@@ -448,9 +450,21 @@ fn Server.document_reply(id, kind String, params JsonValue) String? {
 		if kind == "definition" {
 			return reply_result(id, definition(doc.uri, doc.text, position))
 		}
+
 		if kind == "hover" {
-			return reply_result(id, hover(doc.path, doc.text, self.overlay(), position))
+			if not self.std.built { self.std = std_index_build() }
+			return reply_result(
+				id,
+				hover(
+					doc.path,
+					doc.text,
+					self.overlay(),
+					self.std,
+					position,
+				),
+			)
 		}
+
 		if kind == "documentHighlight" {
 			return reply_result(id, highlights(doc.text, position))
 		}

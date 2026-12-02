@@ -4,11 +4,14 @@
 // `textDocument/hover` on a declared value: a parameter reads as its annotation, a
 // local as the type the checker gave its initializer.
 import (
+	declaration_text from "./declaration_text.ms",
+	member_at, member_text from "./members.ms",
 	json_quote from "./rpc.ms",
+	StdIndex from "./std_index.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
 	read_fn_param_type_node from "@hir/check_helpers.ms",
 	check_project_hir from "@hir/check_project.ms",
-	HK_LOCAL_DEF from "@hir/hir.ms",
+	HK_LOCAL_DEF, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	load_project_overlay from "@project/loader.ms",
 	AST_NONE,
@@ -18,6 +21,7 @@ import (
 	NK_FN_DECL,
 	NK_IMPORT_DECL,
 	NK_INTERFACE_DECL from "@syntax/ast.ms",
+	ProjectGraph from "@syntax/graph.ms",
 	lex from "@syntax/lexer.ms",
 	parse from "@syntax/parser.ms",
 	TK_ARROW,
@@ -86,81 +90,6 @@ fn param_type_text(ast Ast, source String, at Int, name String) String? {
 	return null
 }
 
-// Where the header of a function declared at `start` ends: before its body or, with
-// none, at the end of its line.
-fn header_end(source String, start Int) Int {
-	tokens := lex(0, source).tokens
-	var depth = 0
-
-	for i in 0..tokens.kinds.length() {
-		if tokens.starts[i].to_int() < start { continue }
-
-		kind := tokens.kinds[i]
-		if kind == TK_LPAREN or kind == TK_LBRACKET { depth += 1 }
-		if kind == TK_RPAREN or kind == TK_RBRACKET { depth -= 1 }
-		if depth > 0 { continue }
-		if kind == TK_LBRACE or kind == TK_ARROW or kind == TK_NEWLINE or kind == TK_EOF {
-			return tokens.starts[i].to_int()
-		}
-	}
-
-	return source.length()
-}
-
-// The text of a type's hover: its keyword and name, with the type parameters that
-// follow the name.
-fn type_header(source String, ast Ast, decl UInt32, name_start Int) String {
-	tag := ast.tag(decl)
-	keyword := if tag == NK_ENUM_DECL {
-		"enum"
-	} else if tag == NK_INTERFACE_DECL {
-		"interface"
-	} else {
-		"type"
-	}
-	var end = name_start + ast.strings.get(ast.lhs(decl)).length()
-
-	if source.slice(end, end + 1) == "[" {
-		close := end + (source.slice(end, source.length()).index_of("]") or 0)
-		end = close + 1
-	}
-
-	return f"{keyword} {source.slice(name_start, end)}"
-}
-
-// The hover of the top-level declaration whose name starts at `at`: its header and the
-// comment above it.
-fn declaration_text(source String, ast Ast, at Int) String? {
-	for decl in ast.decls {
-		span := ast.span(decl)
-		if at < span.start.to_int() or at >= span.end.to_int() { continue }
-
-		tag := ast.tag(decl)
-		var start = span.start.to_int()
-		if start >= 7 and source.slice(start - 7, start) == "export " {
-			start -= 7
-		}
-
-		var header = ""
-
-		if tag == NK_FN_DECL {
-			header = source.slice(start, header_end(source, start)).trim().clone()
-		} else if tag == NK_CONST_DECL {
-			return null
-		} else {
-			header = type_header(source, ast, decl, at)
-		}
-
-		starts := line_starts(source)
-		line := position_at(source, starts, start).line + 1
-		docs := declaration_comment(source, start, line)
-		text := f"```manuscript\n{header}\n```"
-		return if docs.is_empty() { text } else { f"{text}\n\n{docs}" }
-	}
-
-	return null
-}
-
 // The declaration an imported name comes from, shown as in its own module.
 fn import_text(
 	path,
@@ -215,8 +144,15 @@ fn import_text(
 	return null
 }
 
-// The type of the local declared at `at`, from its definition in the checked project.
-fn local_type_text(path String, overlay Map[String, String], at Int) String? {
+// The project around `path`, checked with the document as a whole module of it (the
+// checker reaches the bodies of bundled modules only from their callers).
+type Checked {
+	graph ProjectGraph
+	hir HirModule
+	file UInt32
+}
+
+fn checked(path String, overlay Map[String, String]) Checked? {
 	loaded := load_project_overlay(path, overlay)
 	if loaded.is_error() { return null }
 
@@ -224,17 +160,19 @@ fn local_type_text(path String, overlay Map[String, String], at Int) String? {
 	file := graph.path_to_id.get(path)
 	if file == null { return null }
 
-	// A bundled module opened on its own is checked whole, as a module of the project
-	// (the checker reaches the bodies of bundled modules only from their callers).
 	graph.modules[file.to_int()].is_stdlib = false
+	return Checked(graph: graph.clone(), hir: check_project_hir(graph), file: file)
+}
 
-	hir := check_project_hir(graph)
+// The type of the local declared at `at`, from its definition in the checked project.
+fn local_type_text(done Checked, at Int) String? {
+	hir := done.hir
 
 	for id in 1..hir.tags.length() {
 		if hir.tags[id] != HK_LOCAL_DEF { continue }
 
 		span := hir.spans[id]
-		if span.file != file or span.start.to_int() > at or span.end.to_int() <= at {
+		if span.file != done.file or span.start.to_int() > at or span.end.to_int() <= at {
 			continue
 		}
 
@@ -268,17 +206,44 @@ fn occurrence_at(found List[Occurrence], offset Int) Occurrence? {
 	return null
 }
 
+fn member_hover(
+	path,
+	source String,
+	overlay Map[String, String],
+	ast Ast,
+	std StdIndex,
+	offset Int,
+) String {
+	hit := member_at(ast, source, offset)
+	if hit == null { return "null" }
+
+	done := checked(path, overlay)
+	if done == null { return "null" }
+
+	text := member_text(done.graph, done.hir, std, done.file, ast, hit)
+	if text == null { return "null" }
+
+	return (
+		"{\"contents\":{\"kind\":\"markdown\",\"value\":"
+		+ json_quote(text)
+		+ "},\"range\":"
+		+ range_json(source, hit.start, hit.end)
+		+ "}"
+	)
+}
+
 // The `textDocument/hover` result.
 export fn hover(
 	path,
 	source String,
 	overlay Map[String, String],
+	std StdIndex,
 	position Position,
 ) String {
 	offset := offset_at(source, position, true) or 0
 	ast := parse(0, source)
 	hit := occurrence_at(occurrences(ast, source), offset)
-	if hit == null { return "null" }
+	if hit == null { return member_hover(path, source, overlay, ast, std, offset) }
 
 	var shown String? = null
 
@@ -291,7 +256,8 @@ export fn hover(
 		shown = import_text(path, source, overlay, ast, hit.def_start)
 		if shown != null { return result_json(source, hit, shown or "") }
 	} else if hit.kind == OCC_LOCAL {
-		shown = local_type_text(path, overlay, hit.def_start)
+		done := checked(path, overlay)
+		if done != null { shown = local_type_text(done, hit.def_start) }
 	}
 
 	if shown == null { return "null" }

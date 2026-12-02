@@ -7,6 +7,7 @@ import (
 
 	canonical_path from "./analysis.ms",
 	hover from "./hover.ms",
+	StdIndex, std_index_build from "./std_index.ms",
 	Position from "./text.ms",
 )
 
@@ -14,7 +15,7 @@ fn shown(source String, line, character Int) String {
 	path := canonical_path(f"{working_directory().get_or(".")}/src/hover_probe.ms")
 	var overlay = Map[String, String]()
 	overlay[path.clone()] = source.clone()
-	return hover(path, source, overlay, Position(line, character))
+	return hover(path, source, overlay, StdIndex(), Position(line, character))
 }
 
 test "a parameter reads as its annotation and a local as its initializer's type" {
@@ -35,4 +36,20 @@ test "a function reads as its header with the comment above it, a type as its ke
 test "an imported name reads as the declaration it comes from" {
 	source := "import Bytes from \"@std/bytes.ms\"\n\nfn main() Void {\n\tx := Bytes\n}\n"
 	expect_true(shown(source, 0, 8).contains("type Bytes"))?
+}
+
+test "a field reads as its type and a method as its declaration" {
+	source := "type Box {\n\titem Int\n}\n\nfn Box.size() Int {\n\treturn self.item\n}\n\nfn main() Void {\n\tb := Box(item: 1)\n\tprint(b.item)\n\tprint(b.size())\n}\n"
+	expect_true(shown(source, 10, 10).contains("item Int"))?
+	expect_true(shown(source, 11, 10).contains("fn Box.size() Int"))?
+}
+
+test "a method of a bundled type reads as the declaration the standard library gives" {
+	source := "fn main() Void {\n\titems := [1, 2]\n\tprint(items.length())\n}\n"
+	path := canonical_path(f"{working_directory().get_or(".")}/src/hover_probe.ms")
+	var overlay = Map[String, String]()
+	overlay[path.clone()] = source.clone()
+
+	text := hover(path, source, overlay, std_index_build(), Position(2, 15))
+	expect_true(text.contains("fn List[T].length() Int"))?
 }
