@@ -11,6 +11,8 @@ test "JSON-style quoting uses short and hexadecimal control escapes" {
 	expect_equal(quote_text("\n\t\r\u{8}\u{c}", false), "\"\\n\\t\\r\\b\\f\"")?
 	expect_equal(quote_text("\u{1}\u{7f}\u{80}", false), "\"\\u0001\\u007f\u{80}\"")?
 	expect_equal(quote_text("\u{80}", true), "\"\\u0080\"")?
+	expect_equal(quote_text("a<b>&c\u{2028}\u{2029}d", false, true), "\"a\\u003cb\\u003e\\u0026c\\u2028\\u2029d\"")?
+	expect_equal(quote_text("a<b>&c"), "\"a<b>&c\"")?
 }
 
 test "buffered response metadata is already an independent copy" {
