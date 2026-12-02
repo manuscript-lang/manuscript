@@ -6,6 +6,7 @@ import (
 	TY_FLOAT64,
 	TY_INT,
 	TY_INT8,
+	TY_NEVER,
 	TY_NULL,
 	TY_UINT64,
 	TY_VOID,
@@ -22,7 +23,13 @@ export OWN_MAYBE_MOVED UInt8 := 3
 
 // Copyable scalar types never transfer ownership or require runtime drops.
 export fn is_copy_type(ty UInt32) Bool {
-	if ty == TY_ERROR or ty == TY_VOID or ty == TY_BOOL or ty == TY_NULL {
+	if (
+		ty == TY_ERROR
+		or ty == TY_NEVER
+		or ty == TY_VOID
+		or ty == TY_BOOL
+		or ty == TY_NULL
+	) {
 		return true
 	}
 	if ty == TY_INT or (ty >= TY_INT8 and ty <= TY_UINT64) { return true }

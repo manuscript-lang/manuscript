@@ -203,6 +203,12 @@ test "an integer interpolated into text reads as a quantifier" {
 	)?
 }
 
+test "a code point escape in an f-string is not an interpolation" {
+	src := "fn go(n Int) String {\n\treturn f\"{n}\\u{2026}\"\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.length(), 0)?
+}
+
 test "effect directives that are unknown or use a reserved name" {
 	src := "// ms: allow_efect std.console.write\nfn typo() Void {\n\treturn\n}\n\n// ms: effect std.fake\nfn reserved() Void {\n\treturn\n}\n\n// ms: effect db.write\nfn fine() Void {\n\treturn\n}\n"
 	found := lint_source("main.ms", src)
