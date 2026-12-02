@@ -306,3 +306,26 @@ test "a field of a borrowed parameter handed to a new owner needs a clone" {
 	expect_equal(own.diags.length(), 1)?
 	expect_true(own.diags[0].message.starts_with("`slot.value` belongs to `slot`"))?
 }
+
+test "an element of a list used after the loop is borrowed" {
+	src := """
+		type Slot {
+			value String
+		}
+
+		fn used_after() String {
+			taken := [Slot("a")]
+			var out = ""
+			for s in taken {
+				out = s.value
+			}
+			print(taken.length())
+			return out
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 1)?
+}
