@@ -5,12 +5,15 @@
 // declaration that gives it, found from the type of the value in front of the dot.
 import (
 	declaration_text from "./declaration_text.ms",
-	StdIndex, receiver_of, site_declaration from "./std_index.ms",
+	bundled_effects, with_effects from "./effects.ms",
+	MethodSite, StdIndex, receiver_of, site_declaration from "./std_index.ms",
+	text_of_file from "./workspace.ms",
 	HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	is_nullable_ty, is_struct_ty, nullable_inner, struct_idx from "@hir/types.ms",
 	Ast, NK_FN_DECL, NK_IDENT, NK_MEMBER from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
+	parse from "@syntax/parser.ms",
 	find_name from "@tooling/occurrences.ms",
 )
 
@@ -109,6 +112,18 @@ export fn receiver_name(shown String) String {
 	return name
 }
 
+// The declaration of a bundled method, with the effects of one the standard library
+// writes in Manuscript.
+fn bundled_method(site MethodSite, receiver String) String? {
+	shown := site_declaration(site, receiver)
+	if shown == null or site.operation { return shown }
+
+	text := text_of_file([], site.path)
+	if text == null { return shown }
+
+	return with_effects(shown, bundled_effects(text, parse(0, text), site.name_start))
+}
+
 // The declaration of method `receiver.name` in a module of the project or in the
 // bundled modules.
 fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? {
@@ -128,10 +143,10 @@ fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? 
 	}
 
 	exact := std.methods.get(f"{receiver}.{name}")
-	if exact != null { return site_declaration(exact, receiver) }
+	if exact != null { return bundled_method(exact, receiver) }
 
 	any := std.methods.get(f"*.{name}")
-	if any != null { return site_declaration(any, receiver) }
+	if any != null { return bundled_method(any, receiver) }
 
 	// The checker gives `BytesBuilder` the type of `Bytes` (issue 7683); remove this
 	// fallback once it keeps them apart.
