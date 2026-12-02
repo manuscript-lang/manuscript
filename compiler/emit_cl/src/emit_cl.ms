@@ -17,6 +17,7 @@ import (
 	ms_cl_block_param,
 	ms_cl_call,
 	ms_cl_copy,
+	ms_cl_declare_data,
 	ms_cl_declare_func,
 	ms_cl_dwarf_dir,
 	ms_cl_dwarf_file,
@@ -53,6 +54,7 @@ import (
 	emit_entry_wrapper,
 	emit_srcloc_span,
 	rt_declare from "./cl_rt.ms",
+	define_tables from "./cl_tables.ms",
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_STRING,
@@ -411,6 +413,13 @@ export fn emit_cranelift_object_with_debug(
 		return error(Error(thunk_err))
 	}
 
+	has_tables := main_idx >= 0 and module.uses_runtime
+	tables_id UInt32 := if has_tables {
+		ms_cl_declare_data(c, ".ms_tables", CL_LOCAL, false, false)
+	} else {
+		0
+	}
+
 	if main_idx >= 0 {
 		entry_err := emit_entry_wrapper(
 			c,
@@ -420,6 +429,7 @@ export fn emit_cranelift_object_with_debug(
 			rt,
 			fn_ids[main_idx],
 			module.funcs[main_idx].ret_type,
+			tables_id,
 		)
 
 		if entry_err != null {
@@ -430,6 +440,7 @@ export fn emit_cranelift_object_with_debug(
 	}
 
 	ms_cl_fn_free(b)
+	if has_tables { define_tables(c, module, fn_ids, tables_id) }
 
 	obj := ms_cl_finish(c)
 

@@ -55,7 +55,7 @@ export type ClRt {
 	c UInt64
 	funcs Map[String, UInt32]
 	exit_id, cmp_str_id UInt32
-	has_cmp_str Bool
+	has_cmp_str, runtime Bool
 }
 
 export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) UInt32 {
@@ -82,6 +82,7 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool) ClRt {
 		exit_id: 0,
 		cmp_str_id: 0,
 		has_cmp_str: false,
+		runtime: uses_runtime,
 	)
 	rt.exit_id = rt_declare(rt, "exit", [CL_I32], CL_NO_RET)
 
@@ -111,6 +112,46 @@ export fn rt_fmodf(
 export fn emit_trap_here(b UInt64, rt ClRt) Void {
 	code := ms_cl_iconst(b, CL_I32, MS_EXIT_ABORT)
 	_r := ms_cl_call(b, rt.exit_id, [code], 0)
+	ms_cl_trap(b, 1)
+}
+
+export FAULT_OVERFLOW Int := 0
+export FAULT_RANGE Int := 1
+export FAULT_DIV_ZERO Int := 2
+export FAULT_REM_ZERO Int := 3
+export FAULT_INDEX Int := 4
+
+// The fault of a failed check: with the runtime, it names the failure and ends the
+// program as the Release build does; without one, it exits. `x` and `y` are the index
+// and length of FAULT_INDEX.
+export fn emit_fault_here(b UInt64, var rt ClRt, kind Int, x, y UInt32) Void {
+	if not rt.runtime {
+		emit_trap_here(b, rt)
+		return
+	}
+
+	empty List[UInt32] := []
+
+	if kind == FAULT_OVERFLOW or kind == FAULT_RANGE {
+		name := if kind == FAULT_OVERFLOW { "msrt_fault_int_overflow" } else { "msrt_fault_int_range" }
+		_r := ms_cl_call(b, rt_declare(rt, name, [], CL_NO_RET), empty, 0)
+		ms_cl_trap(b, 1)
+		return
+	}
+
+	if kind == FAULT_INDEX {
+		_r := ms_cl_call(
+			b,
+			rt_declare(rt, "msrt_post_index", [CL_I64, CL_I64], CL_NO_RET),
+			[x, y],
+			0,
+		)
+	} else {
+		name := if kind == FAULT_DIV_ZERO { "msrt_post_div_zero" } else { "msrt_post_rem_zero" }
+		_r := ms_cl_call(b, rt_declare(rt, name, [], CL_NO_RET), empty, 0)
+	}
+
+	_p := ms_cl_call(b, rt_declare(rt, "msrt_fault_posted", [], CL_NO_RET), empty, 0)
 	ms_cl_trap(b, 1)
 }
 
@@ -212,7 +253,8 @@ export fn emit_entry_wrapper(
 	dt ClDataTable,
 	var rt ClRt,
 	main_id,
-	main_ret UInt32,
+	main_ret,
+	tables UInt32,
 ) String? {
 	empty List[UInt32] := []
 
@@ -320,8 +362,8 @@ export fn emit_entry_wrapper(
 		argc := ms_cl_block_param(b, ment, 0)
 		argv := ms_cl_block_param(b, ment, 1)
 		taddr := ms_cl_func_addr(b, thunk_id)
-		zero_p := ms_cl_iconst(b, CL_I64, 0)
-		res := ms_cl_call(b, start_fn, [taddr, zero_p, argc, argv], 1)
+		taddr_tables := ms_cl_data_addr(b, tables)
+		res := ms_cl_call(b, start_fn, [taddr, taddr_tables, argc, argv], 1)
 		ms_cl_ret(b, [res[0]])
 		ms_cl_seal_all(b)
 		if ms_cl_fn_end(b) != 0 {
