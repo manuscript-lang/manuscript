@@ -8,7 +8,7 @@ import (
 	StdIndex, receiver_of, site_declaration from "./std_index.ms",
 	HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
-	is_struct_ty, struct_idx from "@hir/types.ms",
+	is_nullable_ty, is_struct_ty, nullable_inner, struct_idx from "@hir/types.ms",
 	Ast, NK_FN_DECL, NK_MEMBER from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	find_name from "@tooling/occurrences.ms",
@@ -66,6 +66,15 @@ export fn type_over(hir HirModule, file, start, end UInt32) UInt32? {
 	return null
 }
 
+// The type of the value written over `start..end` that a member is taken from: a
+// nullable value has been tested by then, so it is the type inside.
+export fn receiver_type(hir HirModule, file, start, end UInt32) UInt32? {
+	ty := type_over(hir, file, start, end)
+	if ty == null { return null }
+
+	return if is_nullable_ty(ty) { nullable_inner(ty) } else { ty }
+}
+
 // `List[Int]?` is received by `List`.
 export fn receiver_name(shown String) String {
 	var name = shown.clone()
@@ -100,9 +109,14 @@ fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? 
 	if exact != null { return site_declaration(exact, receiver) }
 
 	any := std.methods.get(f"*.{name}")
-	if any == null { return null }
+	if any != null { return site_declaration(any, receiver) }
 
-	return site_declaration(any, receiver)
+	// The checker gives `BytesBuilder` the type of `Bytes` (issue 7683); remove this
+	// fallback once it keeps them apart.
+	builder := std.methods.get(f"BytesBuilder.{name}")
+	if receiver != "Bytes" or builder == null { return null }
+
+	return site_declaration(builder, "BytesBuilder")
 }
 
 // The hover of the member `hit` of the module `file` of `graph`, checked as `hir`.
@@ -115,7 +129,7 @@ export fn member_text(
 	hit MemberHit,
 ) String? {
 	target := ast.span(ast.lhs(hit.node))
-	ty := type_over(hir, file, target.start, target.end)
+	ty := receiver_type(hir, file, target.start, target.end)
 	if ty == null { return null }
 
 	receiver := receiver_name(type_show(hir, ty))

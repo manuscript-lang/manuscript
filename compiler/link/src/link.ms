@@ -265,6 +265,7 @@ fn run_lld(lld String, args List[String], is_linux, musl Bool) Void! {
 	if detail.is_empty() {
 		detail = res.stdout.decode_utf8() or "linker failed"
 	}
+	detail = f"the bundled linker failed: {detail.trim_end()}"
 
 	advice := format_link_advice(detail, is_linux, musl)
 	return error(
