@@ -938,3 +938,34 @@ test "checks List.index_of as a nullable position" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "a match over an enum names every case or ends in a catch-all" {
+	head := "enum S {\n\tA\n\tB\n}\n\n"
+	missing := check_ast(
+		parse(
+			0,
+			head
+			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t}\n\treturn 0\n}\n",
+		)
+	)
+	expect_equal(missing.diags.length(), 1)?
+	expect_true(missing.diags[0].message.contains("missing cases: B"))?
+
+	every := check_ast(
+		parse(
+			0,
+			head
+			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t\tB => return 2\n\t}\n\treturn 0\n}\n",
+		)
+	)
+	expect_equal(every.diags.length(), 0)?
+
+	fallback := check_ast(
+		parse(
+			0,
+			head
+			+ "fn f(s S) Int {\n\tmatch s {\n\t\tA => return 1\n\t\t_ => return 2\n\t}\n\treturn 0\n}\n",
+		)
+	)
+	expect_equal(fallback.diags.length(), 0)?
+}
