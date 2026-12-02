@@ -32,7 +32,8 @@ import (
 	NK_EXTERN_TYPE,
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
-	NK_TYPE_DECL from "@syntax/ast.ms",
+	NK_TYPE_DECL,
+	NK_TYPE_REF from "@syntax/ast.ms",
 	Diagnostic from "@syntax/span.ms",
 )
 
@@ -231,6 +232,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		var fnames = List[String]()
 		var ftypes = List[UInt32]()
 		var fdefs = List[UInt32]()
+		var fborrows = List[Bool]()
 		var fi = 0
 
 		while fi < fc {
@@ -244,6 +246,11 @@ export fn check_ast_impl(ast Ast) HirModule {
 			}
 			fnames.append(fn_name)
 			ftypes.append(ft)
+			fborrows.append(
+				ft_node != AST_NONE and ast.tag(
+					ft_node
+				) == NK_TYPE_REF and ast.extra[ast.rhs(ft_node).to_int()] % 2 == 1
+			)
 			fdefs.append(
 				if fd_node != AST_NONE {
 					coerce_expr(
@@ -262,6 +269,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.hir.structs[sid.to_int()].field_names = fnames
 		cx.hir.structs[sid.to_int()].field_types = ftypes
 		cx.hir.structs[sid.to_int()].field_defaults = fdefs
+		cx.hir.structs[sid.to_int()].field_borrows = fborrows
 	}
 
 	// Pass 1: declare all function and method signatures.

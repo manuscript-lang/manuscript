@@ -73,7 +73,8 @@ import (
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
 	NK_TEST_DECL,
-	NK_TYPE_DECL from "@syntax/ast.ms",
+	NK_TYPE_DECL,
+	NK_TYPE_REF from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	Span, span_none from "@syntax/span.ms",
 )
@@ -224,6 +225,7 @@ fn register_project_structs(
 			var fnames = List[String]()
 			var ftypes = List[UInt32]()
 			var fdefs = List[UInt32]()
+			var fborrows = List[Bool]()
 			var fi = 0
 
 			while fi < fc {
@@ -243,6 +245,13 @@ fn register_project_structs(
 					check_type_node_unknowns(cx, mod.ast, ft_node)
 				}
 				ftypes.append(ft)
+				fborrows.append(
+					ft_node != AST_NONE and mod.ast.tag(
+						ft_node
+					) == NK_TYPE_REF and mod.ast.extra[
+						mod.ast.rhs(ft_node).to_int()
+					] % 2 == 1
+				)
 				fdefs.append(HIR_NONE)
 				fi += 1
 			}
@@ -250,6 +259,7 @@ fn register_project_structs(
 			cx.hir.structs[sid.to_int()].field_names = fnames
 			cx.hir.structs[sid.to_int()].field_types = ftypes
 			cx.hir.structs[sid.to_int()].field_defaults = fdefs
+			cx.hir.structs[sid.to_int()].field_borrows = fborrows
 		}
 	}
 }
