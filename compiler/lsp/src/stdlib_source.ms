@@ -30,3 +30,26 @@ export fn standard_library_source(module String) StandardSource? {
 
 	return StandardSource(path: path.clone(), text: source.clone())
 }
+
+// The `manuscript-stdlib:` URI of the bundled module read from `path`, or `null` for a
+// file that is not one.
+export fn standard_uri(path String) String? {
+	root := find_stdlib_root(working_directory().get_or("."))
+	if root == null { return null }
+
+	prefix := root + "/"
+	if not path.starts_with(prefix) { return null }
+
+	// A module of `core/` is named without the directory.
+	module := path.slice(prefix.length(), path.length())
+	return (
+		"manuscript-stdlib:///"
+		+ (
+			if module.starts_with("core/") {
+				module.slice(5, module.length())
+			} else {
+				module.clone()
+			}
+		)
+	)
+}

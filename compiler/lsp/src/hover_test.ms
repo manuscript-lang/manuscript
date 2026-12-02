@@ -29,7 +29,11 @@ test "a parameter reads as its annotation and a local as its initializer's type"
 test "a function reads as its header with the comment above it, a type as its keyword" {
 	source := "// Doubles.\nexport fn double(value Int) Int {\n\treturn value * 2\n}\n\ntype Box[T] {\n\titem T\n}\n\nfn main() Void {\n\tprint(double(1))\n}\n"
 	fn_text := shown(source, 10, 8)
-	expect_true(fn_text.contains("export fn double(value Int) Int\\n```\\n\\nDoubles."))?
+	expect_true(
+		fn_text.contains(
+			"export fn double(value Int) Int\\n```\\n\\neffects: pure (ambient authority only)\\n\\nDoubles."
+		)
+	)?
 	expect_true(shown(source, 5, 6).contains("type Box[T]"))?
 }
 

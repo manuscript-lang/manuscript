@@ -106,19 +106,47 @@ test "inlay hints and type definitions replay every result" {
 	}
 }
 
-test "workspace symbols replay" {
+test "workspace replay" {
 	result := replay(cases_root() + "/workspace", "$VERSION")
 	expect_true(result.failed == "")?
 
 	for i in 0..result.expected.length() {
 		line := result.expected[i]
-		if not line.contains(
-			"\"id\":4,"
-		) and not line.contains(
-			"\"id\":5,"
+		if not [2, 3, 4, 5, 7, 8, 9].any(
+			n => line.contains(f"\"id\":{n},")
 		) { continue }
 
 		if result.actual[i] != line { print(f"EXP {line}\nGOT {result.actual[i]}") }
 		expect_true(result.actual[i] == line)?
+	}
+}
+
+test "code actions replay every result" {
+	result := replay(cases_root() + "/actions", "$VERSION")
+	expect_true(result.failed == "")?
+
+	for i in 0..result.expected.length() {
+		line := result.expected[i]
+		if not line.contains(
+			"\"result\":["
+		) { continue }
+
+		if result.actual[i] != line { print(f"EXP {line}\nGOT {result.actual[i]}") }
+		expect_true(result.actual[i] == line)?
+	}
+}
+
+test "survey" {
+	base := cases_root()
+
+	for name in ["stdlib_navigation", "stdlib", "stdlib_normalized_uri"] {
+		result := replay(base + "/" + name, "$VERSION")
+
+		for i in 0..result.expected.length() {
+			if i >= result.actual.length() or result.actual[i] != result.expected[i] {
+				got := if i < result.actual.length() { result.actual[i].clone() } else { "" }
+				print(f"DIFF {name} {i}\nEXP {result.expected[i]}\nGOT {got}")
+			}
+		}
 	}
 }

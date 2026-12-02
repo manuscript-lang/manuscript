@@ -8,6 +8,7 @@ import (
 
 	json_quote from "./rpc.ms",
 	receiver_of from "./std_index.ms",
+	standard_uri from "./stdlib_source.ms",
 	line_starts, position_at from "./text.ms",
 	path_to_uri from "./uri.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
@@ -25,6 +26,35 @@ import (
 // A document the editor has open.
 export type Open {
 	path, uri, text String
+	version Int = -1
+}
+
+// The text of the file at `path`: the open document's, else the file's.
+export fn text_of_file(docs List[Open], path String) String? {
+	for doc in docs {
+		if doc.path == path { return doc.text.clone() }
+	}
+
+	raw := read_file(path).wait()
+	if raw.is_error() { return null }
+
+	return raw.get().into_string()
+}
+
+// The uri of the file at `path`: the open document's, else the file uri.
+export fn uri_of_file(docs List[Open], path String) String {
+	for doc in docs {
+		if doc.path == path { return doc.uri.clone() }
+	}
+	return standard_uri(path) or path_to_uri(path)
+}
+
+// The version of the open document at `path`, or -1 when it is not open.
+export fn version_of(docs List[Open], path String) Int {
+	for doc in docs {
+		if doc.path == path { return doc.version }
+	}
+	return -1
 }
 
 // The nearest ancestor of `dir` holding `ms.toml`, or `dir`.

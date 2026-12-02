@@ -9,7 +9,7 @@ import (
 
 	function_detail from "./declaration_text.ms",
 	receiver_name from "./members.ms",
-	MethodSite, StdIndex, receiver_of from "./std_index.ms",
+	MethodSite, StdIndex, prelude_path, receiver_of from "./std_index.ms",
 	line_starts, position_at from "./text.ms",
 	read_fn_param_default from "@hir/check_helpers.ms",
 	Ast, NK_FN_DECL, NK_INTERFACE_DECL from "@syntax/ast.ms",
@@ -199,14 +199,6 @@ fn site_item(
 	return null
 }
 
-// Whether the bundled module at `path` is loaded into every program.
-fn is_prelude(path String) Bool {
-	return (
-		path.contains("/stdlib/core/")
-		or path.ends_with("/collections/collections.ms")
-	)
-}
-
 // The methods of a value of type `shown`, the project's first.
 export fn methods_of(graph ProjectGraph, std StdIndex, shown String) List[MethodItem] {
 	base := receiver_name(shown)
@@ -232,7 +224,7 @@ export fn methods_of(graph ProjectGraph, std StdIndex, shown String) List[Method
 
 	for e in std.methods.entries() {
 		dot := e.key.index_of(".")
-		if dot == null or not (e.value.operation or is_prelude(e.value.path)) { continue }
+		if dot == null or not (e.value.operation or prelude_path(e.value.path)) { continue }
 
 		receiver := e.key.slice(0, dot)
 		if receiver != base and receiver != "*" { continue }
