@@ -148,8 +148,7 @@ import (
 	map_idx,
 	nullable_inner,
 	result_ok,
-	struct_idx,
-	type_display from "./types.ms",
+	struct_idx from "./types.ms",
 	AST_NONE,
 	Ast,
 	BOP_AND,
@@ -916,7 +915,7 @@ fn try_bound_method(
 	} else if is_enum_ty(tty) {
 		rname = cx.hir.enums[enum_idx(tty)].name.clone()
 	} else {
-		rname = type_display(tty)
+		rname = type_show(cx.hir, tty)
 	}
 
 	fid := lookup_bound_method_fid(cx, rname, fname)
@@ -2449,16 +2448,18 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				c_expr := cref.expr_node
 				c_ty := cref.ty_node
 				cast_ast := cx.mod_asts[c_mod].clone()
-				val_h := check_expr(cx, cast_ast, c_expr)
-
-				if c_ty != AST_NONE {
-					cty := resolve_type_node(cx, cast_ast, c_ty)
-					if cty != TY_ERROR {
-						return coerce_expr(cx, val_h, cty, span)
-					}
+				cty := if c_ty != AST_NONE {
+					resolve_type_node(cx, cast_ast, c_ty)
+				} else {
+					TY_ERROR
 				}
 
-				return val_h
+				if cty != TY_ERROR {
+					val_h := check_expr_expected(cx, cast_ast, c_expr, cty)
+					return coerce_expr(cx, val_h, cty, span)
+				}
+
+				return check_expr(cx, cast_ast, c_expr)
 			}
 
 			fid := cx.fn_index.get(name)

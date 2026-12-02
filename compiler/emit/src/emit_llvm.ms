@@ -134,6 +134,12 @@ import (
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1
 
+// The element type of a list type; Bytes is a list of UInt8.
+fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
+	if lty == MIR_TY_BYTES { return MIR_TY_UINT8 }
+	return module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+}
+
 fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty >= MIR_TY_RESULT_BASE {
 		ok_id := ty - MIR_TY_RESULT_BASE
@@ -600,7 +606,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_APPEND {
 		lty := f.tys[a.to_int()]
-		ety := llvm_ty(module, module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
+		ety := llvm_ty(module, list_elem_ty(module, lty))
 		lines.append(
 			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
 		)
@@ -659,7 +665,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_SET {
 		lty := f.tys[a.to_int()]
-		ety := llvm_ty(module, module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
+		ety := llvm_ty(module, list_elem_ty(module, lty))
 		ex := b.to_int()
 		idx_v := f.extra[ex]
 		val_v := f.extra[ex + 1]
@@ -727,7 +733,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_JOIN {
 		lty := f.tys[a.to_int()]
-		ed := type_desc_sym(module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
+		ed := type_desc_sym(list_elem_ty(module, lty))
 		lines.append(f"  %la{id} = alloca %MsList")
 		lines.append(f"  store %MsList %v{a}, ptr %la{id}")
 		lines.append(f"  %sb{id} = alloca %MsString")
@@ -741,7 +747,7 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_CLONE {
-		ed := type_desc_sym(module.list_elems[(ty - MIR_TY_LIST_BASE).to_int()])
+		ed := type_desc_sym(list_elem_ty(module, ty))
 		lines.append(f"  %la{id} = alloca %MsList")
 		lines.append(f"  store %MsList %v{a}, ptr %la{id}")
 		lines.append(f"  %lo{id} = alloca %MsList")
@@ -752,7 +758,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_EXTEND {
 		lty := f.tys[a.to_int()]
-		ed := type_desc_sym(module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
+		ed := type_desc_sym(list_elem_ty(module, lty))
 		lines.append(f"  %lb{id} = alloca %MsList")
 		lines.append(f"  store %MsList %v{b}, ptr %lb{id}")
 		lines.append(f"  call void @msrt_list_extend(ptr %v{a}, ptr {ed}, ptr %lb{id})")
@@ -761,7 +767,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_SORT {
 		lty := f.tys[a.to_int()]
-		et := module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+		et := list_elem_ty(module, lty)
 
 		if et == MIR_TY_STRING {
 			lines.append(
@@ -776,14 +782,14 @@ fn emit_list_op(
 
 	if op == MOP_LIST_REMOVE {
 		lty := f.tys[a.to_int()]
-		ed := type_desc_sym(module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
+		ed := type_desc_sym(list_elem_ty(module, lty))
 		lines.append(f"  call void @msrt_list_remove(ptr %v{a}, ptr {ed}, i64 %v{b})")
 		return true
 	}
 
 	if op == MOP_LIST_INSERT {
 		lty := f.tys[a.to_int()]
-		elem_ty := module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+		elem_ty := list_elem_ty(module, lty)
 		ed := type_desc_sym(elem_ty)
 		ety := llvm_ty(module, elem_ty)
 		ex := b.to_int()
@@ -798,7 +804,7 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_REPEAT {
-		ed := type_desc_sym(module.list_elems[(ty - MIR_TY_LIST_BASE).to_int()])
+		ed := type_desc_sym(list_elem_ty(module, ty))
 		lines.append(f"  %la{id} = alloca %MsList")
 		lines.append(f"  store %MsList %v{a}, ptr %la{id}")
 		lines.append(f"  %lo{id} = alloca %MsList")
