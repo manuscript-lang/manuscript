@@ -33,7 +33,7 @@ import (
 // encloses it, else by its file name alone.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-fn json_file_name(path String) String {
+export fn json_file_name(path String) String {
 	manifest := find_enclosing_manifest(dirname(path))
 	if manifest == null { return base_name(path) }
 

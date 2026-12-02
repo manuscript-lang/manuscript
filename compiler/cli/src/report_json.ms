@@ -126,7 +126,7 @@ export type TestSummary {
 
 // The document of `ms test --json`.
 export type TestDocument {
-	repeat, format Int
+	format Int
 	source_root String
 	tests List[TestEntry]
 	summary TestSummary
@@ -135,6 +135,8 @@ export type TestDocument {
 	stdout String
 	diagnostics List[JsonDiag]
 	reason String?
+	listed Bool?
+	repeat Int?
 }
 
 // A parsed document to nest in another one; a document that does not parse is left out.

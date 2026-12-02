@@ -12,8 +12,8 @@ import (
 	compile from "@std/regex.ms",
 	parse_duration from "@std/time.ms",
 
-	TestDocument, TestEntry, TestSummary from "./report_json.ms",
-	render from "@tooling/json_document.ms",
+	JsonDiag, TestDocument, TestEntry, TestSummary from "./report_json.ms",
+	JsonPos, render from "@tooling/json_document.ms",
 )
 
 export type TestOptions {
@@ -37,13 +37,16 @@ export type TestReport {
 	text, summary, reason String
 	entries List[TestEntry]
 	failed, total, passed, skipped, not_run, available Int
+	// False when the run stopped before any test ran, with `problems` saying why.
+	completed Bool = true
+	listed Bool = false
+	problems List[JsonDiag] = []
 }
 
 // The JSON result of a run (format 1).
 fn TestReport.json(file String, repeat, exit_code Int) String {
 	return render(
 		TestDocument(
-			repeat,
 			1,
 			file.clone(),
 			self.entries.clone(),
@@ -56,11 +59,13 @@ fn TestReport.json(file String, repeat, exit_code Int) String {
 				self.not_run,
 				0,
 			),
-			true,
+			self.completed,
 			exit_code,
 			self.summary.clone(),
-			[],
+			self.problems.clone(),
 			if self.reason.is_empty() { null } else { self.reason.clone() },
+			if self.listed { true } else { null },
+			if repeat > 0 { repeat } else { null },
 		)
 	)
 }
@@ -100,18 +105,34 @@ export fn select_tests(names List[String], options TestOptions) List[Int]! {
 	return ok(out)
 }
 
-fn count_text(flag, text String) Int! {
-	count := text.parse_int()
-	if count == null or count < 0 {
-		return error(
-			Error(
-				f"--{flag} expects a whole number, got {text}",
-				kind: "EINVAL",
-			)
-		)
+// The first option of `options` whose value is unusable, as the message `ms test`
+// refuses it with.
+export fn option_problem(options TestOptions) String? {
+	if not options.timeout.is_empty() and parse_duration(options.timeout).is_error() {
+		return f"invalid --timeout \"{options.timeout}\"; use a duration such as 30s or 2m, or 0 to disable"
 	}
 
-	return ok(count)
+	if not options.fuzz.is_empty() {
+		fuzz := parse_duration(options.fuzz)
+		if fuzz.is_error() or fuzz.get().nanos <= 0 {
+			return f"invalid --fuzz \"{options.fuzz}\"; use a positive duration such as 30s or 5m"
+		}
+	}
+
+	if not options.shuffle.is_empty() and options.shuffle.parse_int() == null {
+		return "invalid --shuffle; use an integer seed"
+	}
+	if not options.repeat.is_empty() and (options.repeat.parse_int() or 0) < 1 {
+		return "invalid --repeat; use a positive integer"
+	}
+	if not options.runs.is_empty() and (options.runs.parse_int() or 0) < 1 {
+		return "invalid --runs; use a positive integer"
+	}
+	if not options.seed.is_empty() and options.seed.parse_int() == null {
+		return "invalid --seed; use an integer seed"
+	}
+
+	return null
 }
 
 // The variables the test runner reads: the selection, the timeout (60s unless fuzzing
@@ -139,10 +160,10 @@ export fn test_environment(
 		env.add("MS_TEST_FUZZ_MS", f"{parse_duration(options.fuzz)?.nanos / 1000000}")
 	}
 	if not options.runs.is_empty() {
-		env.add("MS_TEST_RUNS", f"{count_text("runs", options.runs)?}")
+		env.add("MS_TEST_RUNS", options.runs.clone())
 	}
 	if not options.seed.is_empty() {
-		env.add("MS_TEST_SEED", f"{count_text("seed", options.seed)?}")
+		env.add("MS_TEST_SEED", options.seed.clone())
 	}
 	return ok(env)
 }
@@ -338,5 +359,62 @@ export fn empty_report(available Int) TestReport {
 		skipped: 0,
 		not_run: 0,
 		available: available,
+	)
+}
+
+// The result of a selection that matches no test.
+export fn no_match_report(available Int) TestReport {
+	text := f"no tests match selection ({available} tests available); use --list to find full module::name identities\n"
+	return TestReport(
+		text: text.clone(),
+		summary: text.clone(),
+		reason: "no_match",
+		entries: [],
+		failed: 0,
+		total: 0,
+		passed: 0,
+		skipped: 0,
+		not_run: 0,
+		available: available,
+	)
+}
+
+// The result of `--list`: the selected tests, none run.
+export fn listing_report(names List[String], selected List[Int]) TestReport {
+	listing := selected.map(k => f"{names[k]}\n").join("")
+	entries := (0..selected.length()).map(
+		i => test_json(i, names[selected[i]], 0, "not_run", "")
+	)
+	return TestReport(
+		text: listing.clone(),
+		summary: listing.clone(),
+		reason: "listed",
+		listed: true,
+		entries: entries,
+		failed: 0,
+		total: selected.length(),
+		passed: 0,
+		skipped: 0,
+		not_run: selected.length(),
+		available: names.length(),
+	)
+}
+
+// The result of a selection that names a test that does not exist.
+export fn unknown_test_report(message String) TestReport {
+	problem := JsonDiag("MST001", "execution", message.clone(), JsonPos("", 0, 0, 0))
+	return TestReport(
+		text: "",
+		summary: "",
+		reason: "no_match",
+		completed: false,
+		problems: [problem],
+		entries: [],
+		failed: 0,
+		total: 0,
+		passed: 0,
+		skipped: 0,
+		not_run: 0,
+		available: 0,
 	)
 }
