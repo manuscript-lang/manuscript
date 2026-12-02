@@ -236,6 +236,14 @@ fn load_project_opts(
 	}
 
 	stdlib_root := find_stdlib_root(dirname(canon)) or ""
+
+	// The test entry calls the runtime's test runner, so a test build loads it with the
+	// project.
+	if include_tests and not stdlib_root.is_empty() {
+		runner := resolve_stdlib_import(stdlib_root, "@std/internal/test_runner.ms")
+		if runner != null { seeds.append(runner) }
+	}
+
 	var cache = Map[String, Manifest]()
 	var path_to_id = Map[String, UInt32]()
 	var modules = List[Module]()

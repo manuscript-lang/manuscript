@@ -22,6 +22,7 @@ import (
 	CL_BOR,
 	CL_BXOR,
 	CL_EQ,
+	CL_EXT_NONE,
 	CL_F32,
 	CL_F64,
 	CL_FADD,
@@ -92,6 +93,9 @@ import (
 	ms_cl_load_mem,
 	ms_cl_ovf,
 	ms_cl_ret,
+	ms_cl_sig_new,
+	ms_cl_sig_param,
+	ms_cl_sig_ret,
 	ms_cl_stack_addr,
 	ms_cl_stack_slot,
 	ms_cl_store,
@@ -131,6 +135,7 @@ import (
 	MOP_BYTES_VIEW,
 	MOP_CALL,
 	MOP_CAST,
+	MOP_CLOSURE,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
 	MOP_CMP_GT,
@@ -149,6 +154,7 @@ import (
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
 	MOP_IS_NOT_NULL,
@@ -1371,6 +1377,65 @@ fn emit_internal_call(
 	}
 }
 
+// Calls the function a closure holds: its environment pointer comes first, then the
+// arguments, as in the lifted function's own signature.
+fn emit_indirect_call(
+	module MirModule,
+	f MirFunc,
+	var cx ClFnCx,
+	c UInt64,
+	i Int,
+	ty,
+	a,
+	bv UInt32,
+) Void {
+	b := cx.b
+	closure := cx.vals[a.to_int()]
+	fn_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 0)
+	env_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+	ex := bv.to_int()
+	argc := f.extra[ex].to_int()
+	sig := ms_cl_sig_new(c)
+	var cargs = List[UInt32]()
+	var sret UInt32 = 0
+
+	if has_sret(ty) {
+		sret = alloc_slot_addr(b, module, ty)
+		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		cargs.append(sret)
+	}
+
+	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+	cargs.append(env_ptr)
+
+	for ai in 0..argc {
+		av := f.extra[ex + 1 + ai]
+		aty := f.tys[av.to_int()]
+
+		if is_scalar_ty(aty) {
+			ms_cl_sig_param(c, sig, cl_scalar_ty(aty), CL_EXT_NONE)
+		} else {
+			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		}
+
+		cargs.append(cx.vals[av.to_int()])
+	}
+
+	if ty != MIR_TY_VOID and is_scalar_ty(ty) {
+		ms_cl_sig_ret(c, sig, cl_scalar_ty(ty), CL_EXT_NONE)
+	}
+
+	if has_sret(ty) {
+		_r := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 0)
+		cx.vals[i] = sret
+	} else if ty == MIR_TY_VOID {
+		_r := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 0)
+	} else {
+		rets := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 1)
+		cx.vals[i] = rets[0]
+	}
+}
+
 export fn emit_inst(
 	module MirModule,
 	f MirFunc,
@@ -1840,6 +1905,41 @@ export fn emit_inst(
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, p, fp, 0)
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, vt, fp, 8)
 		cx.vals[i] = fp
+		return
+	}
+
+	if op == MOP_CLOSURE {
+		slot := alloc_slot_addr(b, module, ty)
+		ms_cl_store(
+			b,
+			CL_NOTRAP_ALIGNED,
+			ms_cl_func_addr(b, cx.fn_ids[a.to_int()]),
+			slot,
+			0,
+		)
+
+		if bv == MIR_NONE {
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), slot, 8)
+		} else {
+			ety := f.tys[bv.to_int()]
+			lay := type_layout(module, ety)
+			size UInt32 := if lay.size == 0 { 1 } else { lay.size }
+			rets := ms_cl_call(
+				b,
+				rt_malloc(rt),
+				[ms_cl_iconst(b, CL_I64, size.to_int())],
+				1,
+			)
+			store_val(b, module, ety, cx.vals[bv.to_int()], rets[0], 0)
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, rets[0], slot, 8)
+		}
+
+		cx.vals[i] = slot
+		return
+	}
+
+	if op == MOP_INDIRECT_CALL {
+		emit_indirect_call(module, f, cx, rt.c, i, ty, a, bv)
 		return
 	}
 

@@ -206,6 +206,8 @@ export type HirModule {
 	fn_sig_rets List[UInt32] = []
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
+	// The `file::name` of each test of a test build, by test index.
+	test_names List[String] = []
 }
 
 export fn hir_module_new() HirModule {
