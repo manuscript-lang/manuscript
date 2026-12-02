@@ -141,7 +141,7 @@ fn payload_type(ast Ast, source String, decl UInt32, at Int, name String) String
 
 // The hover of the field or enum case declared at `at`: `name Type` or `Case Enum`,
 // with the comment above it.
-fn member_declaration_text(
+export fn member_declaration_text(
 	source String,
 	ast Ast,
 	at Int,
