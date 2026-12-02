@@ -1573,6 +1573,29 @@ export fn instantiate_struct(
 	return TY_STRUCT_BASE + mono_sid
 }
 
+// The capacity hint of a collection constructor (`List[Int](reserve: n)`), checked as
+// an
+// `Int?`; `HIR_NONE` when none is written.
+fn reserve_hint(var cx Checker, ast Ast, call UInt32) UInt32 {
+	ex := ast.rhs(call).to_int()
+	if ast.extra[ex] != 1 { return HIR_NONE }
+
+	arg := ast.extra[ex + 1]
+	if ast.tag(arg) != NK_NAMED_ARG { return HIR_NONE }
+
+	value := check_expr(cx, ast, ast.rhs(arg))
+	wanted := make_nullable_ty(TY_INT)
+	hint := coerce_expr(cx, value, wanted, ast.span(arg).clone())
+	found := cx.hir.ty(hint)
+	if found != wanted and not cx.has_error_ty(found) {
+		cx.report(
+			ast.span(arg).clone(),
+			f"expected {type_show(cx.hir, wanted)}, found {type_show(cx.hir, found)} in `reserve`",
+		)
+	}
+	return hint
+}
+
 export fn instantiate_func(
 	var cx Checker,
 	base_fid UInt32,
@@ -2788,7 +2811,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 				if elem_ty != TY_ERROR {
 					lty := cx.intern_list_ty(elem_ty)
-					return cx.hir.add_node(HK_LIST_NEW, lty, 0, 0, span)
+					hint := reserve_hint(cx, ast, node)
+					return cx.hir.add_node(HK_LIST_NEW, lty, hint, 0, span)
 				}
 			}
 
@@ -2798,7 +2822,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 				if kt != TY_ERROR and vt != TY_ERROR {
 					mty := cx.intern_map_ty(kt, vt)
-					return cx.hir.add_node(HK_MAP_NEW, mty, 0, 0, span)
+					hint := reserve_hint(cx, ast, node)
+					return cx.hir.add_node(HK_MAP_NEW, mty, hint, 0, span)
 				}
 			}
 
@@ -2807,7 +2832,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 				if elem_ty != TY_ERROR {
 					sty := intern_set_ty(cx, elem_ty)
-					return cx.hir.add_node(HK_MAP_NEW, sty, 0, 0, span)
+					hint := reserve_hint(cx, ast, node)
+					return cx.hir.add_node(HK_MAP_NEW, sty, hint, 0, span)
 				}
 			}
 
