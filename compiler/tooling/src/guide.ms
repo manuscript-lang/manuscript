@@ -224,7 +224,7 @@ fn var Guide.load(sources List[StdSource]) Void {
 
 // ---- symbols ----
 
-fn find_symbol(guide Guide, file Int, name String, types_only Bool) Int {
+fn find_symbol(guide Guide, file Int, name String, types_only Bool) Int? {
 	for i in 0..guide.symbols.length() {
 		s := guide.symbols[i]
 		if s.file != file or s.name != name { continue }
@@ -233,46 +233,46 @@ fn find_symbol(guide Guide, file Int, name String, types_only Bool) Int {
 		}
 	}
 
-	return -1
+	return null
 }
 
-fn find_file(guide Guide, path String) Int {
+fn find_file(guide Guide, path String) Int? {
 	for i in 0..guide.files.length() {
 		if guide.files[i].path == path { return i }
 	}
-	return -1
+	return null
 }
 
 // The type a receiver names: declared in the file, imported by it, a primitive, or a
 // prelude type.
-fn resolve_receiver(guide Guide, file Int, name String) Int {
+fn resolve_receiver(guide Guide, file Int, name String) Int? {
 	own := find_symbol(guide, file, name, true)
-	if own >= 0 { return own }
+	if own != null { return own }
 
 	for binding in guide.files[file].ast.imports() {
 		if binding.alias != name { continue }
 
 		target := find_file(guide, binding.path)
-		if target < 0 { continue }
+		if target == null { continue }
 
 		found := find_symbol(guide, target, binding.orig, true)
-		if found >= 0 { return found }
+		if found != null { return found }
 	}
 
 	primitive := find_symbol(guide, -1, name, true)
-	if primitive >= 0 { return primitive }
+	if primitive != null { return primitive }
 	if not prelude_types().contains(
 		name
-	) { return -1 }
+	) { return null }
 
 	for f in 0..guide.files.length() {
 		found := find_symbol(guide, f, name, true)
-		if found >= 0 and is_exported(guide.files[f].ast, guide.symbols[found].decl) {
+		if found != null and is_exported(guide.files[f].ast, guide.symbols[found].decl) {
 			return found
 		}
 	}
 
-	return -1
+	return null
 }
 
 fn var Guide.collect_symbols() Void {
@@ -305,7 +305,7 @@ fn var Guide.collect_methods() Void {
 				f,
 				name_of(file.ast, recv_of(file.ast, decl)),
 			)
-			if receiver < 0 { continue }
+			if receiver == null { continue }
 
 			folds := (
 				self.symbols[receiver].file == f
@@ -714,7 +714,7 @@ fn operations_of(guide Guide, iface Symbol, name String) Bool {
 		type_text(file, params[0].bounds[0], no_receiver()),
 		true,
 	)
-	if set < 0 or file.ast.tag(
+	if set == null or file.ast.tag(
 		guide.symbols[set].decl
 	) != NK_TYPE_ALIAS { return false }
 
@@ -919,6 +919,8 @@ export fn guide_build(sources List[StdSource]) List[ApiModule] {
 
 	for name in primitive_types() {
 		i := find_symbol(guide, -1, name, true)
+		if i == null { continue }
+
 		guide.document_symbol(i)
 		prelude.decls.append(guide.symbols[i].api.clone())
 	}
@@ -926,7 +928,7 @@ export fn guide_build(sources List[StdSource]) List[ApiModule] {
 	for name in prelude_types() {
 		for f in 0..guide.files.length() {
 			i := find_symbol(guide, f, name, true)
-			if i < 0 or not is_exported(guide.files[f].ast, guide.symbols[i].decl) { continue }
+			if i == null or not is_exported(guide.files[f].ast, guide.symbols[i].decl) { continue }
 
 			guide.document_symbol(i)
 			prelude.decls.append(guide.symbols[i].api.clone())
