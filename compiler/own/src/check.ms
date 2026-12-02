@@ -1581,6 +1581,28 @@ fn var OwnChecker.check_block(block_id UInt32) Void {
 	self.depth -= 1
 }
 
+// A resource's close at the end of its scope does not run again for a value that moved.
+fn OwnChecker.moved_before_scope_close(stmt UInt32) Bool {
+	if not self.hir.scope_closes.contains(
+		stmt
+	) { return false }
+
+	call := self.hir.lhs(stmt)
+	ex := self.hir.rhs(call).to_int()
+	recv := self.hir.extra[ex + 1]
+	if self.hir.tag(
+		recv
+	) != HK_LOCAL_GET and self.hir.tag(
+		recv
+	) != HK_LOCAL_ADDR { return false }
+
+	lo := self.hir.lhs(recv).to_int()
+	if lo >= self.state.length() { return false }
+
+	st := self.state[self.root[lo]]
+	return st == OWN_MOVED or st == OWN_MAYBE_MOVED
+}
+
 fn var OwnChecker.check_stmt(id UInt32) Void {
 	if id == HIR_NONE { return }
 
@@ -1758,6 +1780,8 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 	}
 
 	if tag == HK_EXPR_STMT {
+		if self.moved_before_scope_close(id) { return }
+
 		self.stmt = id
 		self.check_expr(self.hir.lhs(id), false)
 		self.stmt = HIR_NONE

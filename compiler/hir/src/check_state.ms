@@ -266,7 +266,9 @@ fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 	ex := self.hir.push_extra(1)
 	_r := self.hir.push_extra(recv)
 	call_h := self.hir.add_node(HK_CALL, cf.ret_type, cfid, ex, span.clone())
-	return self.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span)
+	stmt := self.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span)
+	self.hir.scope_closes.append(stmt)
+	return stmt
 }
 
 fn var Checker.emit_int_lit(ty UInt32, v Int, move span Span) UInt32 {
