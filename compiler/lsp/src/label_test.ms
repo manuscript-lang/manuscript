@@ -106,3 +106,19 @@ test "a method called on a bounded type variable shows the bound's declaration" 
 	expect_true(found.contains("compare"))?
 	expect_true(found.contains("fn(T) Int"))?
 }
+
+test "a label of a call in a module that imports names finds its field" {
+	path := "/home/user/manuscript/src/stdlib/collections/collections.ms"
+	source := read_file(path).wait()?.decode_utf8() or ""
+	at := source.index_of("kind: \"EINVAL\"") or 0
+	line := source.slice(0, at).split("\n").length() - 1
+	column := source.slice(0, at).split("\n").last() or ""
+	found := label_hover(
+		[],
+		std_index_build(),
+		path,
+		source,
+		Position(line, column.length() + 1),
+	)
+	expect_true(found != null)?
+}
