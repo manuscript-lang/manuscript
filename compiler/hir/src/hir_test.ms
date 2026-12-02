@@ -5,7 +5,7 @@ import (
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
+	HIR_NONE, PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
@@ -843,5 +843,80 @@ test "checks a default that names a function of the declaring module in another 
 		stdlib_root: "",
 	)
 	hir := check_project_hir(graph)
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "keeps the body of a lambda in a field default" {
+	lib_src := """
+		export type Cmd {
+			name String
+			exec fn(Int) Int! = m => ok(0)
+		}
+		export fn run(c Cmd) Int {
+			return c.exec(3) or 9
+		}
+	"""
+	main_src := """
+		import Cmd, run from "./lib.ms"
+		fn main() Void {
+			print(run(Cmd(name: "a")))
+		}
+	"""
+	var spec_map = Map[String, UInt32]()
+	spec_map.add("./lib.ms", 0)
+
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "lib.ms",
+				source: lib_src.clone(),
+				ast: parse(0, lib_src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			),
+			Module(
+				id: 1,
+				path: "main.ms",
+				source: main_src.clone(),
+				ast: parse(1, main_src),
+				deps: [0],
+				spec_to_dep: spec_map,
+				is_stdlib: false,
+			),
+		],
+		topo_order: [0, 1],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.diags.length(), 0)?
+
+	var lambdas = 0
+
+	for f in hir.funcs {
+		if not f.name.starts_with("__lam_") { continue }
+
+		lambdas += 1
+		expect_true(f.body != HIR_NONE)?
+	}
+
+	expect_equal(lambdas, 1)?
+}
+
+test "checks List.index_of as a nullable position" {
+	src := """
+		fn find(words List[String], word String) Int {
+			return words.index_of(word) or -1
+		}
+		fn main() Int {
+			a := [4, 5, 6].index_of(5)
+			if a == null { return 1 }
+			return find(["x", "y"], "y") + a
+		}
+	"""
+	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }

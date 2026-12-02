@@ -95,6 +95,7 @@ export fn optimize_mir(mir MirModule) MirModule! {
 		map_keys: mir.map_keys.clone(),
 		map_vals: mir.map_vals.clone(),
 		promise_inners: mir.promise_inners.clone(),
+		described_natives: mir.described_natives.clone(),
 		source_files: mir.source_files.clone(),
 		source_line_starts: mir.source_line_starts.clone(),
 	)
