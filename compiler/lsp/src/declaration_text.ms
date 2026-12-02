@@ -95,8 +95,31 @@ export fn declaration_text(source String, ast Ast, at Int) String? {
 	return null
 }
 
+// The hover of the top-level constant whose name starts at `at`, shown as `name Type`
+// (`shown`), with the comment above it.
+export fn constant_declaration(source String, ast Ast, at Int, shown String) String {
+	var docs = ""
+
+	for decl in ast.decls {
+		span := ast.span(decl)
+		if at < span.start.to_int() or at >= span.end.to_int() { continue }
+
+		var start = span.start.to_int()
+		if start >= 7 and source.slice(
+			start - 7,
+			start,
+		) == "export " { start -= 7 }
+
+		line := position_at(source, line_starts(source), start).line + 1
+		docs = declaration_comment(source, start, line)
+	}
+
+	text := f"```manuscript\n{shown}\n```"
+	return if docs.is_empty() { text } else { f"{text}\n\n{docs}" }
+}
+
 // `text` with each whole word `from` written as `to`.
-fn replace_word(text, from, to String) String {
+export fn replace_word(text, from, to String) String {
 	var out = text.clone()
 	var at = find_name(out, 0, from)
 
@@ -110,7 +133,8 @@ fn replace_word(text, from, to String) String {
 
 // The hover of an operation an `...Operations` interface lists, shown for `receiver`:
 // `fn starts_with(prefix String) Bool` reads `fn String.starts_with(prefix String) Bool`,
-// and `T` stands for the receiver.
+// and `T` stands for the receiver. With an empty `receiver` the line is shown as
+// written.
 export fn operation_text(source String, name_start Int, receiver String) String {
 	var line_start = name_start
 	while line_start > 0 and source.slice(line_start - 1, line_start) != "\n" {
@@ -121,7 +145,7 @@ export fn operation_text(source String, name_start Int, receiver String) String 
 	fn_at := find_name(written, 0, "fn")
 	var header = written.clone()
 
-	if fn_at >= 0 {
+	if fn_at >= 0 and not receiver.is_empty() {
 		modes := written.slice(0, fn_at).trim()
 		rest := written.slice(fn_at + 3, written.length())
 		header = if modes.is_empty() {
@@ -133,7 +157,12 @@ export fn operation_text(source String, name_start Int, receiver String) String 
 
 	line := position_at(source, line_starts(source), line_start).line + 1
 	docs := declaration_comment(source, line_start, line)
-	text := f"```manuscript\n{replace_word(header, "T", receiver)}\n```"
+	shown := if receiver.is_empty() {
+		header
+	} else {
+		replace_word(header, "T", receiver)
+	}
+	text := f"```manuscript\n{shown}\n```"
 	return if docs.is_empty() { text } else { f"{text}\n\n{docs}" }
 }
 

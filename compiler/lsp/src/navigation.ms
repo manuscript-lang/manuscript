@@ -7,10 +7,22 @@ import (
 	dirname, join, normalize from "@std/os/path.ms",
 
 	member_site from "./member_nav.ms",
-	json_quote from "./rpc.ms",
+	DocumentEdit,
+	Highlight,
+	Location,
+	PrepareRename,
+	TextEdit,
+	WorkspaceEdit,
+	encode,
+	versioned from "./protocol.ms",
 	MethodSite, StdIndex from "./std_index.ms",
 	standard_library_source, standard_uri from "./stdlib_source.ms",
-	Position, line_starts, offset_at, position_at from "./text.ms",
+	Position,
+	Range,
+	line_starts,
+	offset_at,
+	position_at,
+	range_between from "./text.ms",
 	Open, text_of_file, uri_of_file, version_of, workspace_files from "./workspace.ms",
 	lex from "@syntax/lexer.ms",
 	parse from "@syntax/parser.ms",
@@ -40,21 +52,12 @@ fn index_of(source String) Index {
 	)
 }
 
-fn Index.range(start, end Int) String {
-	a := position_at(self.source, self.starts, start)
-	b := position_at(self.source, self.starts, end)
-	return (
-		"{\"start\":{\"line\":"
-		+ f"{a.line}"
-		+ ",\"character\":"
-		+ f"{a.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{b.line}"
-		+ ",\"character\":"
-		+ f"{b.character}"
-		+ "}}"
-	)
-}
+fn Index.range(start, end Int) Range => range_between(
+	self.source,
+	self.starts,
+	start,
+	end,
+)
 
 // The occurrence the cursor at `position` touches, if any.
 fn Index.at(position Position) Occurrence? {
@@ -89,15 +92,10 @@ fn Index.of(def_start Int, with_declaration Bool) List[Occurrence] {
 	return items
 }
 
-fn location(uri String, o Index, item Occurrence) String {
-	return (
-		"{\"uri\":"
-		+ json_quote(uri)
-		+ ",\"range\":"
-		+ o.range(item.start, item.end)
-		+ "}"
-	)
-}
+fn location(uri String, o Index, item Occurrence) Location => Location(
+	uri.clone(),
+	o.range(item.start, item.end),
+)
 
 // The `textDocument/definition` result.
 export fn definition(uri, source String, position Position) String {
@@ -105,13 +103,7 @@ export fn definition(uri, source String, position Position) String {
 	hit := o.at(position)
 	if hit == null { return "null" }
 
-	return (
-		"[{\"uri\":"
-		+ json_quote(uri)
-		+ ",\"range\":"
-		+ o.range(hit.def_start, hit.def_end)
-		+ "}]"
-	)
+	return encode([Location(uri.clone(), o.range(hit.def_start, hit.def_end))])
 }
 
 // The `textDocument/references` result.
@@ -125,12 +117,10 @@ export fn references(
 	hit := o.at(position)
 	if hit == null { return "null" }
 
-	return (
-		"["
-		+ o.of(hit.def_start, with_declaration).map(
+	return encode(
+		o.of(hit.def_start, with_declaration).map(
 			item => location(uri, o, item)
-		).join(",")
-		+ "]"
+		)
 	)
 }
 
@@ -140,10 +130,11 @@ export fn highlights(source String, position Position) String {
 	hit := o.at(position)
 	if hit == null { return "null" }
 
-	items := o.of(hit.def_start, true).map(
-		item => "{\"range\":" + o.range(item.start, item.end) + ",\"kind\":2}"
+	return encode(
+		o.of(hit.def_start, true).map(
+			item => Highlight(o.range(item.start, item.end), 2)
+		)
 	)
-	return "[" + items.join(",") + "]"
 }
 
 // The `textDocument/prepareRename` result: the range and current name, or `null`.
@@ -152,13 +143,7 @@ export fn prepare_rename(source String, position Position) String {
 	hit := o.at(position)
 	if hit == null or hit.kind == OCC_IMPORT { return "null" }
 
-	return (
-		"{\"range\":"
-		+ o.range(hit.start, hit.end)
-		+ ",\"placeholder\":"
-		+ json_quote(hit.name)
-		+ "}"
-	)
+	return encode(PrepareRename(o.range(hit.start, hit.end), hit.name.clone()))
 }
 
 fn is_identifier(name String) Bool {
@@ -202,7 +187,7 @@ export fn rename(
 	if not is_identifier(new_name) {
 		return error(Error("new name must be a Manuscript identifier"))
 	}
-	if new_name == hit.name { return ok("{\"documentChanges\":[]}") }
+	if new_name == hit.name { return ok(encode(WorkspaceEdit([]))) }
 
 	target := target_of(docs, path, source, hit)
 	if target != null {
@@ -220,16 +205,9 @@ export fn rename(
 	items.sort((a, b) => b.start - a.start)
 
 	edits := items.map(
-		item => "{\"range\":" + o.range(
-			item.start,
-			item.end,
-		) + ",\"newText\":" + json_quote(new_name) + "}"
+		item => TextEdit(o.range(item.start, item.end), new_name.clone())
 	)
-	return ok(
-		"{\"documentChanges\":[{\"textDocument\":{\"uri\":" + json_quote(
-			uri
-		) + f",\"version\":{version}" + "},\"edits\":[" + edits.join(",") + "]}]}"
-	)
+	return ok(encode(WorkspaceEdit([DocumentEdit(versioned(uri, version), edits)])))
 }
 
 // ---- names that cross files ----
@@ -245,7 +223,7 @@ type Target {
 }
 
 // The module a relative import spec names, from the file at `from`.
-fn spec_path(from, spec String) String? {
+export fn spec_path(from, spec String) String? {
 	if spec.starts_with("@std/") {
 		source := standard_library_source(spec.slice(5, spec.length()))
 		if source == null { return null }
@@ -434,17 +412,10 @@ fn member_uses(
 	return out
 }
 
-fn site_json(docs List[Open], item Site) String {
-	return (
-		"{\"uri\":"
-		+ json_quote(uri_of_file(docs, item.path))
-		+ ",\"range\":{\"start\":{\"line\":"
-		+ f"{item.line},\"character\":{item.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{item.line},\"character\":{item.end}"
-		+ "}}}"
-	)
-}
+fn site_json(docs List[Open], item Site) Location => Location(
+	uri_of_file(docs, item.path),
+	Range(Position(item.line, item.character), Position(item.line, item.end)),
+)
 
 // The references of the name at `position` across the workspace, or `null` when it does
 // not cross files.
@@ -475,7 +446,7 @@ export fn cross_references(
 			0
 		}
 	)
-	return "[" + sites.map(s => site_json(docs, s)).join(",") + "]"
+	return encode(sites.map(s => site_json(docs, s)))
 }
 
 // The declaration an imported name stands for, in its own module, or `null`.
@@ -507,7 +478,7 @@ export fn cross_definition(
 			kind: OCC_TOP,
 		),
 	)
-	return "[" + site_json(docs, site) + "]"
+	return encode([site_json(docs, site)])
 }
 
 // The edits that rename `target` in every workspace file, one entry per file in path
@@ -529,7 +500,7 @@ fn rename_everywhere(
 		}
 	)
 
-	var entries = List[String]()
+	var entries = List[DocumentEdit]()
 	var at = 0
 
 	while at < sites.length() {
@@ -543,33 +514,35 @@ fn rename_everywhere(
 			)
 		}
 
-		var edits = List[String]()
+		var edits = List[TextEdit]()
 
 		while at < sites.length() and sites[at].path == file {
 			item := sites[at]
 			edits.append(
-				"{\"range\":{\"start\":{\"line\":"
-				+ f"{item.line},\"character\":{item.character}"
-				+ "},\"end\":{\"line\":"
-				+ f"{item.line},\"character\":{item.end}"
-				+ "}},\"newText\":"
-				+ json_quote(new_name)
-				+ "}"
+				TextEdit(
+					Range(
+						Position(item.line, item.character),
+						Position(item.line, item.end),
+					),
+					new_name.clone(),
+				)
 			)
 			at += 1
 		}
 
 		version := version_of(docs, file)
 		entries.append(
-			"{\"textDocument\":{\"uri\":" + json_quote(
-				uri_of_file(docs, file)
-			) + ",\"version\":" + (
-				if version < 0 { "null" } else { f"{version}" }
-			) + "},\"edits\":[" + edits.join(",") + "]}"
+			DocumentEdit(
+				versioned(
+					uri_of_file(docs, file),
+					if version < 0 { null } else { version },
+				),
+				edits,
+			)
 		)
 	}
 
-	return ok("{\"documentChanges\":[" + entries.join(",") + "]}")
+	return ok(encode(WorkspaceEdit(entries)))
 }
 
 fn std_site(std StdIndex, name String) MethodSite? {
@@ -614,29 +587,16 @@ export fn std_definition(std StdIndex, source String, position Position) String?
 	uri := standard_uri(site.path)
 	if text == null or uri == null { return null }
 
-	return (
-		"["
-		+ site_json_at(
-			uri,
-			text,
-			site.name_start,
-			site.name_start + name.length(),
-		)
-		+ "]"
-	)
+	return site_array(uri, text, site.name_start, site.name_start + name.length())
 }
 
-fn site_json_at(uri, text String, start, end Int) String {
-	starts := line_starts(text)
-	a := position_at(text, starts, start)
-	b := position_at(text, starts, end)
-	return (
-		"{\"uri\":"
-		+ json_quote(uri)
-		+ ",\"range\":{\"start\":{\"line\":"
-		+ f"{a.line},\"character\":{a.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{b.line},\"character\":{b.character}"
-		+ "}}}"
-	)
-}
+// The place at bytes `start` to `end` of `text`, which is the document `uri`.
+fn site_at(uri, text String, start, end Int) Location => Location(
+	uri.clone(),
+	range_between(text, line_starts(text), start, end),
+)
+
+// A definition result holding that one place.
+export fn site_array(uri, text String, start, end Int) String => encode(
+	[site_at(uri, text, start, end)]
+)

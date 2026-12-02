@@ -2,8 +2,9 @@
 // its effects in `// ms: effect NAME` comments above it; a project function has those
 // of the standard functions it reaches (`@tooling/map_calls.ms`).
 import (
+	is_extern_flag from "@hir/check_helpers.ms",
 	HirModule from "@hir/hir.ms",
-	Ast, NK_FN_DECL from "@syntax/ast.ms",
+	AST_NONE, Ast, NK_FN_DECL from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	declared_effects from "@tooling/doc_comment.ms",
 	map_project from "@tooling/map_calls.ms",
@@ -36,6 +37,26 @@ fn relative(root, path String) String {
 	}
 
 	return path.clone()
+}
+
+fn is_extern_function(ast Ast, at Int) Bool {
+	for decl in ast.decls {
+		span := ast.span(decl)
+		if ast.tag(
+			decl
+		) != NK_FN_DECL or at < span.start.to_int() { continue }
+		if at >= span.end.to_int() { continue }
+
+		ex := ast.rhs(decl).to_int()
+		body := ast.extra[ex + 3 + ast.extra[ex + 2].to_int() * 2]
+		return (
+			body == AST_NONE
+			or ast.rhs(body) == 0
+			or is_extern_flag(ast.extra[ex + 1])
+		)
+	}
+
+	return false
 }
 
 // The start of the function declared around `at`, or -1.
@@ -96,10 +117,11 @@ export fn effects_block(
 	return render(names, source)
 }
 
-// The effects block of the bundled function declared at `at`, read from its comments.
+// The effects block of the bundled function declared at `at`, read from its comments;
+// empty for a function the runtime provides (`extern`, or written `{ ... }`).
 export fn bundled_effects(source String, ast Ast, at Int) String {
 	start := function_start(ast, at)
-	if start < 0 { return "" }
+	if start < 0 or is_extern_function(ast, at) { return "" }
 
 	return render(declared_effects(source, start), source)
 }

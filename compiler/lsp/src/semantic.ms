@@ -2,6 +2,7 @@
 // lexeme and, for names, from what the occurrence index says they denote. Port of
 // src/lsp/lsp_semantic.c; like it, text that lexes loses its comments.
 import (
+	SemanticTokens, encode from "./protocol.ms",
 	line_starts, position_at from "./text.ms",
 	Ast, NK_CONST_DECL, NK_FN_DECL from "@syntax/ast.ms",
 	lex from "@syntax/lexer.ms",
@@ -217,7 +218,7 @@ export fn semantic_tokens(source String) String {
 	}
 
 	starts := line_starts(source)
-	var out = List[String]()
+	var out = List[Int]()
 	var line = 0
 	var character = 0
 
@@ -263,8 +264,14 @@ export fn semantic_tokens(source String) String {
 
 			if finish.character > begin.character {
 				delta := if begin.line == line { begin.character - character } else { begin.character }
-				out.append(
-					f"{begin.line - line},{delta},{finish.character - begin.character},{legend},0"
+				out.extend(
+					[
+						begin.line - line,
+						delta,
+						finish.character - begin.character,
+						legend,
+						0,
+					]
 				)
 				line = begin.line
 				character = begin.character
@@ -274,5 +281,5 @@ export fn semantic_tokens(source String) String {
 		}
 	}
 
-	return "{\"data\":[" + out.join(",") + "]}"
+	return encode(SemanticTokens(out))
 }

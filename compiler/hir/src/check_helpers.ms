@@ -2,13 +2,24 @@
 import (
 	BytesBuilder from "@std/bytes.ms",
 
-	HIR_NONE, HK_BLOCK, HK_EXPR_STMT, HK_IF, HirEnum, HirModule from "./hir.ms",
+	HIR_NONE,
+	HK_BLOCK,
+	HK_EXPR_STMT,
+	HK_IF,
+	HK_LIST_NEW,
+	HK_RES_ERR,
+	HK_RES_OK,
+	HirEnum,
+	HirModule from "./hir.ms",
+	TY_ANY,
 	TY_INT,
 	TY_NEVER,
 	TY_NULL,
 	TY_VOID,
 	is_int_type,
+	is_list_ty,
 	is_nullable_ty,
+	is_result_ty,
 	make_nullable_ty,
 	nullable_inner from "./types.ms",
 	AST_NONE,
@@ -128,6 +139,36 @@ export fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
 	if is_nullable_ty(ety) and nullable_inner(ety) == tty { return ety }
 
 	return TY_VOID
+}
+
+// The node that gives a branch its value: the branch itself, or the last expression of
+// its block.
+export fn branch_value_node(hir HirModule, node UInt32) UInt32 {
+	if node == HIR_NONE or hir.tag(
+		node
+	) != HK_BLOCK { return node }
+
+	cnt := hir.rhs(node).to_int()
+	if cnt == 0 { return HIR_NONE }
+
+	last := hir.extra[hir.lhs(node).to_int() + cnt - 1]
+	if hir.tag(last) == HK_EXPR_STMT { return hir.lhs(last) }
+
+	return HIR_NONE
+}
+
+// Whether the literal `node` of type `ty` has no type of its own and can take `other`.
+export fn takes_type_of(hir HirModule, node, ty, other UInt32) Bool {
+	if node == HIR_NONE { return false }
+	if hir.tag(
+		node
+	) == HK_LIST_NEW { return ty == TY_ANY and is_list_ty(other) }
+
+	return (
+		(hir.tag(node) == HK_RES_ERR or hir.tag(node) == HK_RES_OK)
+		and is_result_ty(ty)
+		and is_result_ty(other)
+	)
 }
 
 export fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
@@ -276,6 +317,8 @@ export fn is_recv_var_flag(flags UInt32) Bool => ((flags / 4) % 2) == 1
 
 export fn is_recv_move_flag(flags UInt32) Bool => ((flags / 8) % 2) == 1
 
+export fn is_recv_hold_flag(flags UInt32) Bool => ((flags / 16) % 2) == 1
+
 export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
 	idx := ex + 5 + pcount * 2
 	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
@@ -284,12 +327,17 @@ export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
 // Whether the declared result type is written with `&`: the result looks at an
 // argument.
 export fn ret_is_borrow(ast Ast, ex, pcount Int) Bool {
-	node := read_fn_ret_node(ast, ex, pcount)
-	if node == AST_NONE or ast.tag(
-		node
-	) != NK_TYPE_REF { return false }
+	var node = read_fn_ret_node(ast, ex, pcount)
 
-	return ast.extra[ast.rhs(node).to_int()] % 2 == 1
+	// `T?` and `T!` wrap the type they follow: flags 2 and 3 with the inner type next.
+	while node != AST_NONE and ast.tag(node) == NK_TYPE_REF {
+		flags := ast.extra[ast.rhs(node).to_int()]
+		if ast.lhs(node) != 0 or flags < 2 { return flags % 2 == 1 }
+
+		node = ast.extra[ast.rhs(node).to_int() + 1]
+	}
+
+	return false
 }
 
 export fn read_fn_param_type_node(ast Ast, ex, pcount, i Int) UInt32 {

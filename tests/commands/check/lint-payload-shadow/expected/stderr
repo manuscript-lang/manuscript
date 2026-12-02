@@ -1,0 +1,12 @@
+<DIR>/main.ms:16:16: MSL106: Match arm binding 'Shape' creates a fresh binding instead of matching a type or case; rename it to a lowercase name, or match the case in a helper
+    |
+ 16 |         Circle(Shape) => Shape
+    |                ^
+<DIR>/main.ms:17:17: MSL106: Match arm binding 'Color' creates a fresh binding instead of matching a type or case; rename it to a lowercase name, or match the case in a helper
+    |
+ 17 |         Wrapped(Color) => Color
+    |                 ^
+<DIR>/main.ms:18:15: MSL106: Match arm binding 'Big' creates a fresh binding instead of matching a type or case; rename it to a lowercase name, or match the case in a helper
+    |
+ 18 |         Plain(Big) => if Big == Inner.Small { 4 } else { 5 }
+    |               ^
