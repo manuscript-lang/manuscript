@@ -60,6 +60,19 @@ test "checks the capacity hint of a collection constructor" {
 	expect_equal(bad.diags.length(), 1)?
 }
 
+test "a constant takes only constants and a cycle is reported" {
+	call := check_ast(parse(0, "fn make() Int => 1\nbig := make()\n"))
+	expect_equal(call.diags.length(), 1)?
+	expect_true(call.diags[0].message.contains("a constant takes literals"))?
+
+	cycle := check_ast(parse(0, "A Int := B + 1\nB Int := A + 1\n"))
+	expect_equal(cycle.diags.length(), 1)?
+	expect_true(cycle.diags[0].message.contains("constant A depends on itself"))?
+
+	fine := check_ast(parse(0, "N := 3\nM := N * 2 + 1\nS := [N, M]\nT := \"a\"\n"))
+	expect_equal(fine.diags.length(), 0)?
+}
+
 test "TypePool interns compound types deterministically" {
 	var pool = type_pool_new()
 	l1 := pool.list(TY_INT)
@@ -705,11 +718,12 @@ test "rejects unknown field assignment and non-assignable const/fn/enum field ta
 		}
 	"""
 	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.length(), 4)?
-	expect_equal(hir.diags[0].phase, "resolution")?
-	expect_equal(hir.diags[1].phase, "type")?
+	expect_equal(hir.diags.length(), 5)?
+	expect_true(hir.diags[0].message.contains("a constant takes literals"))?
+	expect_equal(hir.diags[1].phase, "resolution")?
 	expect_equal(hir.diags[2].phase, "type")?
 	expect_equal(hir.diags[3].phase, "type")?
+	expect_equal(hir.diags[4].phase, "type")?
 }
 
 test "suggest_closest and suggest_list match C suggest.c behavior" {
