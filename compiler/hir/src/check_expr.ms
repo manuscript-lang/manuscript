@@ -1732,6 +1732,85 @@ fn infer_generic_fn_call(
 	return instantiate_func(cx, base_fid, targs)
 }
 
+// The instance of the generic record `base_sid` that `Name(args)` builds when the
+// expected type names none: each type parameter is read from the argument for a field
+// declared with it. A record without type parameters answers itself.
+fn infer_generic_struct(
+	var cx Checker,
+	base_sid UInt32,
+	call_ast Ast,
+	call_ex Int,
+) UInt32 {
+	bi := base_sid.to_int()
+	if bi >= cx.struct_decl_nodes.length() { return base_sid }
+
+	decl := cx.struct_decl_nodes[bi]
+	mi := cx.struct_mod_ids[bi]
+	if decl == AST_NONE or mi >= cx.mod_asts.length() { return base_sid }
+
+	decl_ast := cx.mod_asts[mi].clone()
+	tparams := decl_ast.type_params(decl)
+	if tparams.is_empty() or decl_ast.tag(
+		decl
+	) != NK_TYPE_DECL { return base_sid }
+
+	var tparam_set = Map[String, Bool]()
+	for tp in tparams {
+		tparam_set[tp.clone()] = true
+	}
+
+	sex := decl_ast.rhs(decl).to_int()
+	fc := decl_ast.extra[sex + 1].to_int()
+	argc := call_ast.extra[call_ex].to_int()
+	var inferred = Map[String, UInt32]()
+	var pos_idx = 0
+
+	for ai in 0..argc {
+		raw_a := call_ast.extra[call_ex + 1 + ai]
+		var slot = pos_idx
+		var val_a = raw_a
+
+		if call_ast.tag(raw_a) == NK_NAMED_ARG {
+			lbl := call_ast.strings.get(call_ast.lhs(raw_a)).clone()
+			val_a = call_ast.rhs(raw_a)
+			slot = -1
+
+			for fi in 0..fc {
+				if decl_ast.strings.get(decl_ast.extra[sex + 2 + fi * 3]) == lbl {
+					slot = fi
+					break
+				}
+			}
+		} else {
+			pos_idx += 1
+		}
+
+		if slot < 0 or slot >= fc { continue }
+
+		ft_node := decl_ast.extra[sex + 2 + slot * 3 + 1]
+		if ft_node == AST_NONE { continue }
+
+		saved_diags := cx.hir.diags.length()
+		arg_h := check_expr(cx, call_ast, val_a)
+		aty := cx.hir.ty(arg_h)
+		while cx.hir.diags.length() > saved_diags {
+			void cx.hir.diags.pop()
+		}
+		infer_type_bindings(cx, decl_ast, ft_node, aty, tparam_set, inferred)
+	}
+
+	var targs = List[UInt32]()
+
+	for tp in tparams {
+		bound := inferred.get(tp)
+		if bound == null { return base_sid }
+
+		targs.append(bound)
+	}
+
+	return struct_idx(instantiate_struct(cx, base_sid, targs)).to_uint32() or base_sid
+}
+
 export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 	if ty_node == AST_NONE { return TY_ERROR }
 
@@ -4929,6 +5008,10 @@ fn check_call(
 			) {
 				target_sid = exp_idx.to_uint32() or 0
 			}
+		}
+
+		if target_sid == s_id {
+			target_sid = infer_generic_struct(cx, s_id, ast, ex)
 		}
 
 		st := cx.hir.structs[target_sid.to_int()].clone()
