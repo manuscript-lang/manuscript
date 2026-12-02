@@ -40,18 +40,16 @@ test "the recorded sessions in PLACES replay with the same diagnostic places" {
 	}
 }
 
-// Completion answers every request of its session but the method list of a built-in
-// type (`"id":100`), which waits for the bundled declarations to be indexed.
-test "completion replays except the built-in method list" {
+// Completion answers every request of its session; the diagnostics around it are
+// compared in PLACES.
+test "completion replays every result" {
 	base := cases_root()
 	result := replay(base + "/completion", "$VERSION")
 	expect_true(result.failed == "")?
 
 	for i in 0..result.expected.length() {
 		line := result.expected[i]
-		if not line.contains(
-			"\"result\":["
-		) or line.contains("\"id\":100,") { continue }
+		if not line.contains("\"result\":[") { continue }
 
 		expect_true(result.actual[i] == line)?
 	}
