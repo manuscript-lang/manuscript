@@ -4687,11 +4687,14 @@ fn resolve_call_args(
 				if out[k] != HIR_NONE and cx.hir.tag(out[k]) == HK_LOCAL_GET {
 					cx.locals[param_names[pk].clone()] = cx.hir.lhs(out[k])
 				} else {
+					// A temporary for the argument: it borrows what the caller passed
+					// and is not a scope local that closes.
 					pl := cx.declare_local(
-						param_names[pk].clone(),
+						f"__{param_names[pk]}",
 						param_types[pk],
 						false,
 					)
+					cx.locals[param_names[pk].clone()] = pl
 					bound_slots.append(k)
 					bound_lids.append(pl)
 				}

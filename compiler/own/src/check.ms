@@ -103,7 +103,15 @@ import (
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
-	is_fn_ty, is_list_ty, is_struct_ty, list_idx, struct_idx from "@hir/types.ms",
+	enum_idx,
+	is_enum_ty,
+	is_fn_ty,
+	is_list_ty,
+	is_nullable_ty,
+	is_struct_ty,
+	list_idx,
+	nullable_inner,
+	struct_idx from "@hir/types.ms",
 	LineTable from "@syntax/diag.ms",
 	Diagnostic from "@syntax/span.ms",
 )
@@ -273,6 +281,31 @@ fn OwnChecker.used_later(owner Int) Bool => (
 	and self.last_use[owner] > self.clock
 )
 
+// Whether `local` is, or looks at, a `hold` parameter, which outlives the call.
+fn OwnChecker.holds_param(local Int) Bool {
+	return (
+		local < self.func.param_modes.length()
+		and local < self.func.param_names.length()
+		and self.func.param_modes[local] == 2
+	)
+}
+
+// An interface value is a view of what it wraps, so it may stand for a part.
+fn OwnChecker.is_iface(ty UInt32) Bool => (
+	is_struct_ty(ty)
+	and self.hir.structs[struct_idx(ty)].is_iface
+)
+
+// Scalars, and enums whose cases carry nothing, copy.
+fn OwnChecker.copies(ty UInt32) Bool {
+	if is_nullable_ty(ty) {
+		return self.copies(nullable_inner(ty))
+	}
+	if is_enum_ty(ty) { return self.hir.enums[enum_idx(ty)].flat_field_types.is_empty() }
+
+	return is_copy_type(ty)
+}
+
 fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	if local_id.to_int() >= self.state.length() { return }
 
@@ -296,7 +329,7 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	}
 
 	ty := self.func.local_types[idx]
-	if is_copy_type(ty) { return }
+	if self.copies(ty) { return }
 
 	st := self.state[idx]
 
@@ -309,6 +342,11 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	// A binding of a value that is still used afterwards is a view, not an owner.
 	if (
 		is_move
+		and not (
+			self.returning
+			and self.is_iface(self.hir.ty(node))
+			and self.holds_param(idx)
+		)
 		and (
 			self.views[idx]
 			or self.views[lo]
@@ -388,7 +426,7 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 			)
 			held := borrows or (i < held_modes.length() and held_modes[i] == 2)
 
-			if local and held and source < 0 and not is_copy_type(self.hir.ty(arg)) {
+			if local and held and source < 0 and not self.copies(self.hir.ty(arg)) {
 				source = self.hir.lhs(arg).to_int()
 				at = i
 			}
@@ -584,7 +622,9 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 // A binding from a bare name views that value instead of taking it: `lid` names what
 // `rhs` names. Returns false when `rhs` is anything else.
 fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
-	if rhs == HIR_NONE or is_copy_type(self.func.local_types[lid.to_int()]) { return false }
+	if rhs == HIR_NONE or self.copies(
+		self.func.local_types[lid.to_int()]
+	) { return false }
 
 	// Compiler temporaries (`__sd`, `__sk`) copy elements for sorting and the like:
 	// only a bare name is a view for them.
@@ -597,7 +637,7 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	if places and self.hir.tag(rhs) == HK_IFACE_BOX {
 		// `g Greeter := p` is an interface view of `p`: never an owner.
 		inner := self.hir.lhs(rhs)
-		if self.hir.tag(inner) != HK_LOCAL_GET { return false }
+		if self.hir.tag(inner) != HK_LOCAL_GET or self.cloned[inner.to_int()] { return false }
 
 		self.views[lid.to_int()] = true
 		return self.bind_view(lid, inner, stmt, false)
@@ -821,7 +861,7 @@ fn OwnChecker.looks_at(id UInt32) Bool {
 // A field of a value someone else owns, handed to a new owner, would be copied
 // without a written `.clone()`.
 fn var OwnChecker.field_handed_on(id UInt32) Void {
-	if is_copy_type(self.hir.ty(id)) or self.cloned[id.to_int()] { return }
+	if self.copies(self.hir.ty(id)) or self.cloned[id.to_int()] { return }
 
 	root := self.path_root(id)
 	if root < 0 or self.synthetic(
@@ -910,7 +950,7 @@ fn OwnChecker.takes_from_env(rhs UInt32) Bool {
 // A closure returns a new value: a part of a captured value or of its own parameter
 // needs a `.clone()`.
 fn var OwnChecker.closure_result(value, report, item UInt32) Void {
-	if is_copy_type(self.hir.ty(value)) or self.cloned[value.to_int()] { return }
+	if self.copies(self.hir.ty(value)) or self.cloned[value.to_int()] { return }
 
 	var base = value
 	var parts = 0
@@ -958,7 +998,7 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 fn var OwnChecker.check_try(id UInt32) Void {
 	operand := self.hir.lhs(id)
 	self.check_expr(operand, false)
-	if is_copy_type(self.hir.ty(operand)) or self.cloned[operand.to_int()] { return }
+	if self.copies(self.hir.ty(operand)) or self.cloned[operand.to_int()] { return }
 
 	tag := self.hir.tag(operand)
 
@@ -1038,7 +1078,7 @@ fn var OwnChecker.check_closure(id UInt32, escapes Bool) Void {
 		}
 
 		lo := self.hir.lhs(cap)
-		taken := escapes and not is_copy_type(self.hir.ty(cap))
+		taken := escapes and not self.copies(self.hir.ty(cap))
 
 		if not taken {
 			self.use_local(cap, lo, false)
@@ -1071,7 +1111,10 @@ fn var OwnChecker.check_closure(id UInt32, escapes Bool) Void {
 // A result handed out as an owned value that is really a part of an argument: the
 // signature has to say so.
 fn var OwnChecker.result_part(value UInt32) Void {
-	if self.reported_result or is_copy_type(self.hir.ty(value)) { return }
+	if self.reported_result or self.copies(
+		self.hir.ty(value)
+	) { return }
+	if self.is_iface(self.hir.ty(value)) { return }
 
 	var base = value
 	if self.hir.tag(
@@ -1156,7 +1199,7 @@ fn OwnChecker.holds_look(ty UInt32) Bool {
 fn var OwnChecker.var_takes(lid, rhs UInt32) Bool {
 	if (
 		not self.func.local_mut[lid.to_int()]
-		or is_copy_type(self.func.local_types[lid.to_int()])
+		or self.copies(self.func.local_types[lid.to_int()])
 	) {
 		return false
 	}
@@ -1173,7 +1216,9 @@ fn var OwnChecker.var_takes(lid, rhs UInt32) Bool {
 
 		for i in 0..self.hir.extra[ex].to_int() {
 			arg := self.hir.extra[ex + 1 + i]
-			if self.hir.tag(arg) != HK_LOCAL_GET or is_copy_type(self.hir.ty(arg)) { continue }
+			if self.hir.tag(arg) != HK_LOCAL_GET or self.copies(
+				self.hir.ty(arg)
+			) { continue }
 
 			var shown = self.hir.funcs[callee].name.clone()
 			sep := shown.index_of("__")
@@ -1237,7 +1282,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		// `x or d` handed to a new owner takes the payload of `x`; a scalar payload is copied.
 		self.check_expr(
 			self.hir.lhs(id),
-			move_target and not is_copy_type(self.hir.ty(id)),
+			move_target and not self.copies(self.hir.ty(id)),
 		)
 		self.check_expr(self.hir.rhs(id), false)
 		return
@@ -1556,7 +1601,9 @@ fn var OwnChecker.check_loop(body UInt32, item Int) Void {
 	}
 
 	for i in 0..self.state.length() {
-		if is_copy_type(self.func.local_types[i]) { continue }
+		if self.copies(
+			self.func.local_types[i]
+		) { continue }
 
 		if before[i] == OWN_LIVE and self.state[i] != OWN_LIVE {
 			self.again.append(Again(i, self.moved_at[i], HIR_NONE))
@@ -1685,7 +1732,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 		self.stores_look(lid, self.hir.rhs(id), id)
 
-		if not is_copy_type(self.func.local_types[idx]) and self.root[idx] == idx {
+		if not self.copies(self.func.local_types[idx]) and self.root[idx] == idx {
 			st := self.state[idx]
 			if st == OWN_LIVE or st == OWN_MAYBE_MOVED {
 				self.overwrite_drops.append(
@@ -1886,7 +1933,9 @@ fn check_func_ownership(
 
 		// Elaborate scope-exit drops for every still-live or maybe-moved owned local.
 		for i in 0..checker.state.length() {
-			if is_copy_type(checker.func.local_types[i]) or checker.root[i] != i { continue }
+			if checker.copies(
+				checker.func.local_types[i]
+			) or checker.root[i] != i { continue }
 
 			st := checker.state[i]
 			if st == OWN_LIVE or st == OWN_MAYBE_MOVED {
