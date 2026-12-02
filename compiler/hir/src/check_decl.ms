@@ -357,6 +357,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		var pnames = List[String]()
 		var ptypes = List[UInt32]()
 		var pvars = List[Bool]()
+		var pmodes = List[UInt32]()
 		var pdefs = List[UInt32]()
 		var name = raw_name
 
@@ -366,6 +367,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 			pnames.append("self")
 			ptypes.append(cx.resolve_type(rname))
 			pvars.append(recv_var)
+			pmodes.append(0)
 			pdefs.append(HIR_NONE)
 		}
 
@@ -390,6 +392,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 			pnames.append(pn)
 			ptypes.append(pt)
 			pvars.append(read_fn_param_var(ast, ex, pcount, i))
+			pmodes.append(ast.fn_param_mode(decl, i))
 
 			pd := read_fn_param_default(ast, ex, pcount, i)
 			pdefs.append(
@@ -439,6 +442,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 				body: HIR_NONE,
 				span: ast.span(decl).clone(),
 				param_is_var: pvars,
+				param_modes: pmodes,
 				param_defaults: pdefs,
 			)
 		)

@@ -181,6 +181,9 @@ export type HirFunc {
 	body UInt32
 	span Span
 	param_is_var List[Bool] = []
+	// How each parameter takes its argument: 0 borrow, 1 `move`, 2 `hold`; empty means
+	// all borrow.
+	param_modes List[UInt32] = []
 	param_defaults List[UInt32] = []
 }
 

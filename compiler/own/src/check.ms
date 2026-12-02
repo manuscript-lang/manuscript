@@ -32,14 +32,25 @@ import (
 	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
 	HK_NOT,
+	HK_NULLABLE_OR,
 	HK_OR,
+	HK_PRINT,
 	HK_RETURN,
+	HK_STRUCT_INIT,
 	HK_SUB_CHECKED,
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
+	LineTable from "@syntax/diag.ms",
 	Diagnostic from "@syntax/span.ms",
 )
+
+// A moved value that is used again; `used` is the later use, or HIR_NONE for the next
+// iteration of a loop.
+type Again {
+	local Int
+	moved, used UInt32
+}
 
 type OwnChecker {
 	hir HirModule
@@ -49,6 +60,10 @@ type OwnChecker {
 	overwrite_drops List[DropSite]
 	needs_drop_flag List[Bool]
 	diags List[Diagnostic]
+	// The node that last moved each local, and the line tables of the modules (by
+	// file).
+	moved_at List[UInt32]
+	again List[Again]
 	unreachable Bool = false
 }
 
@@ -62,6 +77,38 @@ fn var OwnChecker.err(node UInt32, move msg String) Void {
 	)
 }
 
+// `line:column` of `node`, or empty when the module's line table is not at hand.
+fn where(hir HirModule, tables List[LineTable], node UInt32) String {
+	span := hir.span(node)
+	file := span.file.to_int()
+	if file >= tables.length() { return "" }
+
+	at := tables[file].line_col(span.start)
+	return f"{at.line}:{at.column}"
+}
+
+// Reports, at each move, where the moved value is used again.
+fn var OwnChecker.report_again(tables List[LineTable]) Void {
+	for a in self.again {
+		name := self.func.local_names[a.local]
+		pos := if a.used == HIR_NONE { "" } else { where(self.hir, tables, a.used) }
+		later := if a.used == HIR_NONE {
+			" on the next loop iteration"
+		} else if pos.is_empty() {
+			""
+		} else {
+			f" at {pos}"
+		}
+		self.diags.append(
+			Diagnostic(
+				phase: "ownership",
+				span: self.hir.span(a.moved).clone(),
+				message: f"`{name}` is moved here but used again{later}; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed",
+			)
+		)
+	}
+}
+
 fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	idx := local_id.to_int()
 	if idx >= self.state.length() { return }
@@ -70,26 +117,16 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	if is_copy_type(ty) { return }
 
 	st := self.state[idx]
-	name := self.func.local_names[idx]
 
-	if st == OWN_MOVED {
-		self.err(
-			node,
-			f"`{name}` was already moved; use `{name}.clone()` if you still need it",
-		)
-		return
-	}
-
-	if st == OWN_MAYBE_MOVED {
-		self.err(
-			node,
-			f"`{name}` may have been moved on another branch; use `{name}.clone()`",
-		)
+	if st == OWN_MOVED or st == OWN_MAYBE_MOVED {
+		self.again.append(Again(idx, self.moved_at[idx], node))
+		self.state[idx] = OWN_LIVE
 		return
 	}
 
 	if is_move {
 		self.state[idx] = OWN_MOVED
+		self.moved_at[idx] = node
 	}
 }
 
@@ -103,7 +140,23 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
-	if tag == HK_NEG_CHECKED or tag == HK_NOT {
+	if tag == HK_NULLABLE_OR {
+		// `x or d` takes the payload of `x`.
+		self.check_expr(self.hir.lhs(id), true)
+		self.check_expr(self.hir.rhs(id), false)
+		return
+	}
+
+	if tag == HK_STRUCT_INIT {
+		// Each field takes its argument.
+		ex := self.hir.rhs(id).to_int()
+		for i in 0..self.hir.extra[ex].to_int() {
+			self.check_expr(self.hir.extra[ex + 1 + i], true)
+		}
+		return
+	}
+
+	if tag == HK_NEG_CHECKED or tag == HK_NOT or tag == HK_PRINT {
 		self.check_expr(self.hir.lhs(id), false)
 		return
 	}
@@ -131,11 +184,19 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if tag == HK_CALL {
 		ex := self.hir.rhs(id).to_int()
 		ac := self.hir.extra[ex].to_int()
-		for i in 0..ac {
-			// Function arguments default to borrow unless explicitly moved;
-			// Stage 2 will inspect parameter modes (`move` vs borrow).
-			self.check_expr(self.hir.extra[ex + 1 + i], false)
+		callee := self.hir.lhs(id).to_int()
+		modes := if callee < self.hir.funcs.length() {
+			self.hir.funcs[callee].param_modes.clone()
+		} else {
+			List[UInt32]()
 		}
+
+		for i in 0..ac {
+			// An argument is borrowed unless its parameter is declared `move`.
+			takes := i < modes.length() and modes[i] == 1
+			self.check_expr(self.hir.extra[ex + 1 + i], takes)
+		}
+
 		return
 	}
 
@@ -251,11 +312,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			if is_copy_type(self.func.local_types[i]) { continue }
 
 			if before[i] == OWN_LIVE and self.state[i] != OWN_LIVE {
-				name := self.func.local_names[i]
-				self.err(
-					id,
-					f"`{name}` is moved inside loop body and would be unavailable on the next iteration",
-				)
+				self.again.append(Again(i, self.moved_at[i], HIR_NONE))
 				self.needs_drop_flag[i] = true
 			}
 
@@ -279,6 +336,7 @@ fn check_func_ownership(
 	move hir HirModule,
 	move func HirFunc,
 	var diags List[Diagnostic],
+	tables List[LineTable],
 ) FnOwnFacts {
 	if func.is_extern or func.body == HIR_NONE {
 		return FnOwnFacts(func.id, [], [], [])
@@ -286,6 +344,7 @@ fn check_func_ownership(
 
 	var state = func.local_types.map(t => OWN_UNINIT)
 	var flags = func.local_types.map(t => false)
+	var moved_at = func.local_types.map(t => HIR_NONE)
 
 	// Parameters start live at function entry.
 	for i in 0..func.param_names.length() {
@@ -300,8 +359,11 @@ fn check_func_ownership(
 		overwrite_drops: List[DropSite](),
 		needs_drop_flag: flags,
 		diags: List[Diagnostic](),
+		moved_at: moved_at,
+		again: List[Again](),
 	)
 	checker.check_block(checker.func.body)
+	checker.report_again(tables)
 
 	// Elaborate scope-exit drops for every still-live or maybe-moved owned local.
 	for i in 0..checker.state.length() {
@@ -330,11 +392,12 @@ fn check_func_ownership(
 	)
 }
 
-export fn check_ownership(hir HirModule) OwnResult {
+// `tables` are the line tables of the modules, by file; messages that name a position need them.
+export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult {
 	var funcs = List[FnOwnFacts]()
 	var diags = List[Diagnostic]()
 	for f in hir.funcs {
-		funcs.append(check_func_ownership(hir.clone(), f.clone(), diags))
+		funcs.append(check_func_ownership(hir.clone(), f.clone(), diags, tables))
 	}
 	return OwnResult(funcs: funcs, diags: diags)
 }
