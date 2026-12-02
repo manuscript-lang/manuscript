@@ -511,3 +511,23 @@ test "optimizes 20 functions via parallel batching path" {
 		expect_equal(f.ints[f.a[rv.to_int()].to_int()], k + 10)?
 	}
 }
+
+test "preserves faulting callee frames when source_files is non-empty while inlining non-faulting callees" {
+	src := """
+		fn probe(x Int) Int => x + 1
+		fn is_pos(x Int) Bool => x > 0
+		export fn call_probe(x Int) Int => probe(x)
+		export fn call_pos(x Int) Bool => is_pos(x)
+	"""
+	var mir = lower_hir(check_ast(parse(0, src)))
+	mir.source_files = ["probe.ms"]
+
+	opt := optimize_mir(mir)?
+	expect_equal(verify_mir(opt).length(), 0)?
+
+	// Faulting callee (MOP_ADD_CHK) keeps its call frame.
+	expect_true(has_op(opt.funcs[find_func(opt, "call_probe")], MOP_CALL))?
+
+	// Non-faulting callee (MOP_CMP_GT only) still inlines.
+	expect_false(has_op(opt.funcs[find_func(opt, "call_pos")], MOP_CALL))?
+}

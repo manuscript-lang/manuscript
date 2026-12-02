@@ -45,12 +45,11 @@ VIEWS := [
 
 type MapOptions {
 	target String
-	view String = "calls"
-	entity String = ""
+	view, entity String = ""
 	depth Int = 0
-	format String = "text"
-	output, diff, explain, effect String = ""
-	all, json Bool = false
+	format, output, diff String = ""
+	json, all Bool = false
+	explain, effect String = ""
 }
 
 fn say(text String) Void {
@@ -154,7 +153,7 @@ fn diff_changes(options MapOptions, root String, head MapModel) DiffOutcome {
 
 // The review view: what a change did to the program (or the program's own summary
 // without a diff), as text, Markdown or JSON, or one finding in full with `--explain`.
-fn review_text(options MapOptions, model MapModel, outcome DiffOutcome) MapOutput {
+fn review_text(options MapOptions, model MapModel, outcome DiffOutcome) MapOutput! {
 	format := if options.json {
 		"json"
 	} else if options.format == "markdown" or options.format == "json" {
@@ -165,15 +164,22 @@ fn review_text(options MapOptions, model MapModel, outcome DiffOutcome) MapOutpu
 	review := ReviewOptions(options.all or options.json, options.effect.clone())
 	head := review_model(model)
 	if options.diff.is_empty() {
-		return MapOutput(true, report_render(project_report(head, review), format))
+		return ok(MapOutput(true, report_render(project_report(head, review), format)?))
 	}
 	if options.explain.is_empty() {
-		return MapOutput(
-			true,
-			report_render(
-				diff_report(outcome.base, head, outcome.input, review),
-				format,
-			),
+		return ok(
+			MapOutput(
+				true,
+				report_render(
+					diff_report(
+						outcome.base,
+						head,
+						outcome.input,
+						review,
+					),
+					format,
+				)?,
+			)
 		)
 	}
 
@@ -183,9 +189,11 @@ fn review_text(options MapOptions, model MapModel, outcome DiffOutcome) MapOutpu
 	} else {
 		review_explain(findings, head, options.explain)
 	}
-	if not explained.error.is_empty() { return MapOutput(false, explained.error.clone()) }
+	if not explained.error.is_empty() {
+		return ok(MapOutput(false, explained.error.clone()))
+	}
 
-	return MapOutput(true, explained.text.clone())
+	return ok(MapOutput(true, explained.text.clone()))
 }
 
 // The whole program as one page; with a diff, the entities and findings it changed.
@@ -204,20 +212,52 @@ fn html_page(
 	return ok(MapOutput(true, page_html(PAGE_BODY, data)))
 }
 
-fn run_map(options MapOptions) Int! {
-	if not VIEWS.contains(options.view) {
-		say(
-			f"unknown --view \"{options.view}\" for ms map; use overview, calls, effects, errors, modules, flow, scope, tasks, types, ownership"
-		)
+// What is wrong with the combination of options, as the C `ms map` words it, or null.
+fn option_problem(options MapOptions) String? {
+	if not options.view.is_empty() and not VIEWS.contains(options.view) {
+		return f"unknown --view \"{options.view}\" for ms map; use overview, calls, effects, errors, modules, flow, scope, tasks, types, ownership"
+	}
+
+	review_formats := if options.view == "review" { ["markdown", "json"] } else { [] }
+	if (
+		not options.format.is_empty()
+		and not ["text", "mermaid", "html"].contains(options.format)
+		and not review_formats.contains(options.format)
+	) {
+		return f"unknown --format \"{options.format}\" for ms map; use text, mermaid, or html"
+	}
+
+	review_only := (
+		options.all
+		or not options.explain.is_empty()
+		or not options.effect.is_empty()
+	)
+	if review_only and options.view != "review" {
+		return "--all, --explain, and --effect are valid only for ms map --view review, not ms map; run 'ms help map' for its options"
+	}
+	if not options.effect.is_empty() and options.diff.is_empty() {
+		return "--effect needs --diff; it keeps the findings that reach or permit one effect, e.g. ms map ms.toml --view review --diff change.patch --effect std.net.*"
+	}
+	if options.json and not options.format.is_empty() {
+		return "--json and --format cannot be combined; --json emits the diagram tree"
+	}
+	if options.depth != 0 and options.view.is_empty() and options.entity.is_empty() {
+		return "--depth needs --view or --entity; run 'ms help map' for examples"
+	}
+
+	return null
+}
+
+fn run_map(given MapOptions) Int! {
+	problem := option_problem(given)
+
+	if problem != null {
+		say(problem)
 		return ok(2)
 	}
 
-	if not options.effect.is_empty() and options.diff.is_empty() {
-		say(
-			"--effect needs --diff; it keeps the findings that reach or permit one effect, e.g. ms map ms.toml --view review --diff change.patch --effect std.net.*"
-		)
-		return ok(2)
-	}
+	var options = given.clone()
+	if options.view.is_empty() { options.view = "calls" }
 
 	report := check_file_report(options.target, options.json, false)
 
@@ -228,7 +268,7 @@ fn run_map(options MapOptions) Int! {
 	}
 
 	manifest := options.target.ends_with("ms.toml")
-	loaded := load_checked(options.target)
+	loaded := load_checked(options.target, true)
 
 	if loaded.is_error() {
 		say(f"ms map: {loaded.err().message}")
@@ -253,7 +293,7 @@ fn run_map(options MapOptions) Int! {
 	}
 
 	rendered := if options.view == "review" {
-		review_text(options, model, outcome)
+		review_text(options, model, outcome)?
 	} else if options.format == "html" {
 		html_page(project, model, root, changes)?
 	} else {
@@ -270,7 +310,7 @@ fn run_map(options MapOptions) Int! {
 
 	if not rendered.ok {
 		say(f"ms map: {rendered.text}")
-		return ok(1)
+		return ok(if rendered.text.starts_with("no entity named") { 2 } else { 1 })
 	}
 
 	if options.output.is_empty() {
@@ -281,9 +321,7 @@ fn run_map(options MapOptions) Int! {
 	written := write_file(options.output.clone(), rendered.text.clone(), true).wait()
 
 	if written.is_error() {
-		say(
-			f"ms map: cannot write {options.output}; check that the directory exists and is writable"
-		)
+		say(f"cannot write {options.output}")
 		return ok(1)
 	}
 
@@ -297,7 +335,7 @@ export fn map_command() Command {
 		flags: [
 			Flag(
 				"view",
-				default: "calls",
+				default: "",
 				help: "overview, calls, effects, errors, modules, types or world",
 			),
 			Flag(
@@ -313,9 +351,8 @@ export fn map_command() Command {
 			),
 			Flag(
 				"format",
-				default: "text",
-				help: "text (default), mermaid, html, or markdown or json for the review view",
-				choices: ["text", "mermaid", "html", "markdown", "json"],
+				default: "",
+				help: "text (default), mermaid or html; markdown or json with --view review",
 			),
 			Flag(
 				"output",
@@ -329,24 +366,24 @@ export fn map_command() Command {
 				help: "Mark what a unified diff changed (- reads standard input)",
 			),
 			Flag(
-				"explain",
-				default: "",
-				help: "Show one finding of a diff review in full (its number or entity)",
-			),
-			Flag(
-				"effect",
-				default: "",
-				help: "Review only the changes that reach this effect",
+				"json",
+				FlagKind.Bool,
+				help: "Emit a versioned diagram tree",
 			),
 			Flag(
 				"all",
 				FlagKind.Bool,
-				help: "Review every change, not only the first few",
+				help: "With --view review, list every entity",
 			),
 			Flag(
-				"json",
-				FlagKind.Bool,
-				help: "Emit a versioned diagram tree",
+				"explain",
+				default: "",
+				help: "With --view review, explain one entity",
+			),
+			Flag(
+				"effect",
+				default: "",
+				help: "With --view review, show what reaches one effect",
 			),
 		],
 		args: [Arg("target", help: "The .ms file or ms.toml")],

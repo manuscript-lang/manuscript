@@ -5,8 +5,9 @@ import (
 
 	format_source from "./fmt.ms",
 	drop_redundant_labels, format_drop_labels_error from "./fmt_labels.ms",
-	format_file_outcome, render_fmt_json from "./fmt_report.ms",
+	fmt_document, format_file_outcome from "./fmt_report.ms",
 	fmt_slice, fmt_split_lines from "./fmt_text.ms",
+	render from "./json_document.ms",
 	check_ast from "@hir/check.ms",
 	parse from "@syntax/parser.ms",
 	Diagnostic, Span from "@syntax/span.ms",
@@ -65,17 +66,17 @@ test "fmt format-1 JSON report matches ms fmt --check --json schema" {
 	o1 := format_file_outcome("main.ms", clean_src, true, null, null)
 	expect_equal(o1.status, "clean")?
 
-	j1 := render_fmt_json([o1])
+	j1 := render(fmt_document([o1]))
 	expect_equal(
 		j1,
-		"{\n  \"format\": 1,\n  \"files\": [\n    {\n      \"path\": \"main.ms\",\n      \"status\": \"clean\"\n    }\n  ],\n  \"diagnostics\": []\n}\n",
+		"{\n  \"format\": 1,\n  \"files\": [\n    {\n      \"path\": \"main.ms\",\n      \"status\": \"clean\"\n    }\n  ],\n  \"diagnostics\": []\n}",
 	)?
 
 	dirty_src := "fn main() Int!Error => 1\n"
 	o2 := format_file_outcome("b.ms", dirty_src, true, null, null)
 	expect_equal(o2.status, "needs_formatting")?
 
-	j2 := render_fmt_json([o2])
+	j2 := render(fmt_document([o2]))
 	expect_true(j2.contains("\"code\": \"MSF001\""))?
 	expect_true(j2.contains("\"phase\": \"format\""))?
 
@@ -84,7 +85,7 @@ test "fmt format-1 JSON report matches ms fmt --check --json schema" {
 	expect_equal(o3.status, "error")?
 	expect_true(o3.console.contains("fmt only formats source that parses"))?
 
-	j3 := render_fmt_json([o3])
+	j3 := render(fmt_document([o3]))
 	expect_true(j3.contains("\"phase\": \"parse\""))?
 }
 
@@ -445,5 +446,10 @@ test "format_source succeeds and is idempotent across all src/stdlib/ .ms files"
 
 test "a void statement is one statement when blocks are paragraphed" {
 	src := "fn a(x Bool) Int {\n\tif x {\n\t\tvoid stderr().write(\"a\").get()\n\t}\n\treturn 1\n}\n\nfn b(x Bool) Int {\n\tvoid foo()\n\treturn 1\n}\n"
+	expect_equal(format_source(src).text, src)?
+}
+
+test "a nested fn with a body and a destructuring binding are paragraphs like C" {
+	src := "fn a(red Int) Int {\n\tlevels := [0, 95]\n\n\tfn nearest(value Int) Int {\n\t\tvar best = 0\n\t\tbest += value\n\t\treturn best\n\t}\n\n\treturn nearest(red)\n}\n\nfn b(x Int) Int {\n\t{value, source} := draw(x)\n\tfraction := value / 2\n\tspan := x - 1\n\treturn span\n}\n"
 	expect_equal(format_source(src).text, src)?
 }

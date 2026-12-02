@@ -3,8 +3,8 @@
 import (
 	sha256 from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
+	JsonValue, StringifyOptions, stringify from "@std/data/json.ms",
 
-	json_escape_string from "./diag_fmt.ms",
 	effect_matches from "./effect_directives.ms",
 	Report,
 	ReviewOptions,
@@ -523,60 +523,93 @@ export fn review_explain(
 
 // ---- JSON ----
 
-fn indent(depth Int) String => "  ".repeat(depth)
+fn num(n Int) JsonValue => JsonValue.NumberValue(f"{n}")
 
-fn json_strings(items List[String], depth Int) String {
-	if items.is_empty() { return "[]" }
+fn text(s String) JsonValue => JsonValue.StringValue(s.clone())
 
-	lines := items.map(i => f"{indent(depth + 1)}{json_escape_string(i)}")
-	return f"[\n{lines.join(",\n")}\n{indent(depth)}]"
+fn list(items List[JsonValue]) JsonValue => JsonValue.ArrayValue(items.clone())
+
+fn texts(items List[String]) JsonValue => list(items.map(s => text(s)))
+
+fn texts_or_null(items List[String]) JsonValue {
+	return if items.is_empty() { JsonValue.Null } else { texts(items) }
 }
 
-fn json_strings_or_null(items List[String], depth Int) String {
-	return if items.is_empty() { "null" } else { json_strings(items, depth) }
+fn object(keys List[String], values List[JsonValue]) JsonValue {
+	var members = Map[String, JsonValue]()
+	for i in 0..keys.length() {
+		members.add(keys[i].clone(), values[i].clone())
+	}
+	return JsonValue.ObjectValue(members)
 }
 
-fn json_section(s Section) String {
-	var out = f"{indent(2)}\{\n{indent(3)}\"title\": {json_escape_string(s.title)}"
+// The document as the encoder writes it: two spaces a level, strings escaped for HTML.
+fn encoded(document JsonValue) String! {
+	return stringify(document, StringifyOptions(indent: 2, html_safe: true))
+}
+
+fn json_section(s Section) JsonValue {
+	var keys = ["title"]
+	var values = [text(s.title)]
+
 	if not s.headers.is_empty() {
-		out += f",\n{indent(3)}\"headers\": {json_strings(s.headers, 3)}"
+		keys.append("headers")
+		values.append(texts(s.headers))
 	}
 
 	if not s.cells.is_empty() {
 		columns := s.headers.length()
 		rows := s.cells.length() / columns
-		rendered := (0..rows).map(
-			r => f"{indent(4)}{json_strings(s.cells.drop(r * columns).take(columns), 4)}"
+		keys.append("rows")
+		values.append(
+			list(
+				(0..rows).map(
+					r => texts(
+						s.cells.drop(r * columns).take(columns)
+					)
+				)
+			)
 		)
-		out += f",\n{indent(3)}\"rows\": [\n{rendered.join(",\n")}\n{indent(3)}]"
 	}
 
 	if not s.lines.is_empty() {
-		out += f",\n{indent(3)}\"lines\": {json_strings(s.lines, 3)}"
+		keys.append("lines")
+		values.append(texts(s.lines))
 	}
-	if s.more > 0 { out += f",\n{indent(3)}\"more\": {s.more}" }
-	return f"{out}\n{indent(2)}\}"
+
+	if s.more > 0 {
+		keys.append("more")
+		values.append(num(s.more))
+	}
+
+	return object(keys, values)
 }
 
-// A finding as an object whose braces sit at `depth` levels; `number` 0 reads null.
-fn json_finding(f Finding, number, depth Int, with_number Bool) String {
-	pad := indent(depth + 1)
-	var out = "{\n"
-	out += f"{pad}\"id\": {json_escape_string(f.id)},\n"
-	out += f"{pad}\"tier\": {json_escape_string(f.tier)},\n"
-	out += f"{pad}\"entity\": {json_escape_string(f.entity)},\n"
-	out += f"{pad}\"where\": {json_escape_string(f.location)},\n"
-	out += f"{pad}\"changes\": {json_strings_or_null(f.changes, depth + 1)},\n"
-	out += f"{pad}\"reach\": {f.reach},\n"
-	out += f"{pad}\"score\": {f.score},\n"
-	out += f"{pad}\"terms\": {json_strings_or_null(f.terms, depth + 1)}"
+// A finding; `number` 0 reads null.
+fn json_finding(f Finding, number Int, with_number Bool) JsonValue {
+	var keys = ["id", "tier", "entity", "where", "changes", "reach", "score", "terms"]
+	var values = [
+		text(f.id),
+		text(f.tier),
+		text(f.entity),
+		text(f.location),
+		texts_or_null(f.changes),
+		num(f.reach),
+		num(f.score),
+		texts_or_null(f.terms),
+	]
+
 	if not f.evidence.is_empty() {
-		out += f",\n{pad}\"evidence\": {json_strings(f.evidence, depth + 1)}"
+		keys.append("evidence")
+		values.append(texts(f.evidence))
 	}
+
 	if with_number {
-		out += f",\n{pad}\"number\": {if number == 0 { "null" } else { f"{number}" }}"
+		keys.append("number")
+		values.append(if number == 0 { JsonValue.Null } else { num(number) })
 	}
-	return f"{out}\n{indent(depth)}\}"
+
+	return object(keys, values)
 }
 
 // One finding as its JSON document, or why none was selected.
@@ -589,57 +622,71 @@ export fn review_explain_json(
 	if not picked.error.is_empty() { return Explained("", picked.error.clone()) }
 
 	found := picked.finding
-	number := if picked.number == 0 { "null" } else { f"{picked.number}" }
-	var out = f"\{\n  \"format\": {REPORT_FORMAT},\n  \"number\": {number},\n  \"finding\": {json_finding(found, 0, 1, false)},\n  \"callers\": "
-	callers := callers_of(found, head)
-
-	if callers.is_empty() {
-		out += "[]"
-	} else {
-		items := callers.map(
-			f => f"    \{\n      \"id\": {json_escape_string(f.key)},\n      \"entity\": {json_escape_string(f.name)},\n      \"file\": {json_escape_string(f.file)},\n      \"line\": {f.line}\n    \}"
+	callers := callers_of(found, head).map(
+		f => object(
+			["id", "entity", "file", "line"],
+			[text(f.key), text(f.name), text(f.file), num(f.line)],
 		)
-		out += f"[\n{items.join(",\n")}\n  ]"
-	}
-
-	out += ",\n  \"diagram\": "
-
-	if diagram_available(found, head) {
-		out += f"\{\n    \"view\": \"flow\",\n    \"entity\": {json_escape_string(found.id)}\n  \}"
-	} else {
-		out += "null"
-	}
-
-	return Explained(f"{out}\n\}\n\n", "")
-}
-
-fn json_findings(report Report) String {
-	if report.findings.is_empty() { return "[]" }
-
-	items := (0..report.findings.length()).map(
-		i => f"{indent(2)}{json_finding(report.findings[i], finding_number(report.findings, i), 2, true)}"
 	)
-	return f"[\n{items.join(",\n")}\n{indent(1)}]"
+	diagram := if diagram_available(found, head) {
+		object(["view", "entity"], [text("flow"), text(found.id)])
+	} else {
+		JsonValue.Null
+	}
+	document := object(
+		["format", "number", "finding", "callers", "diagram"],
+		[
+			num(REPORT_FORMAT),
+			if picked.number == 0 {
+				JsonValue.Null
+			} else {
+				num(picked.number)
+			},
+			json_finding(found, 0, false),
+			list(callers),
+			diagram,
+		],
+	)
+	written := encoded(document)
+	if written.is_error() { return Explained("", written.err().message.clone()) }
+
+	return Explained(f"{written.get()}\n\n", "")
 }
 
-fn render_json(report Report) String {
+fn render_json(report Report) String! {
 	base_checked := if not report.has_base {
-		"null"
-	} else if report.base_checked {
-		"true"
+		JsonValue.Null
 	} else {
-		"false"
+		JsonValue.BoolValue(report.base_checked)
 	}
-	sections := report.sections.map(s => json_section(s))
-	var out = f"\{\n  \"format\": {REPORT_FORMAT},\n  \"mode\": {json_escape_string(report.mode)},\n"
-	out += f"  \"input\": {json_escape_string(report.input)},\n  \"result\": {json_escape_string(report.result)},\n"
-	out += f"  \"base_checked\": {base_checked},\n  \"sections\": [\n{sections.join(",\n")}\n  ],\n"
-	out += f"  \"findings\": {json_findings(report)},\n  \"digest\": {json_escape_string(report.digest)}\n\}\n"
-	return out
+	findings := (0..report.findings.length()).map(
+		i => json_finding(
+			report.findings[i],
+			finding_number(report.findings, i),
+			true,
+		)
+	)
+	document := object(
+		[
+			"format", "mode", "input", "result", "base_checked", "sections", "findings",
+			"digest"
+		],
+		[
+			num(REPORT_FORMAT),
+			text(report.mode),
+			text(report.input),
+			text(report.result),
+			base_checked,
+			list(report.sections.map(s => json_section(s))),
+			list(findings),
+			text(report.digest),
+		],
+	)
+	return ok(f"{encoded(document)?}\n")
 }
 
 // `ascii`, `markdown` or `json`, ending in a newline.
-export fn report_render(report Report, format String) String {
+export fn report_render(report Report, format String) String! {
 	if format == "json" { return render_json(report) }
-	return f"{report_text(report, format == "markdown")}\ndigest {report.digest}\n"
+	return ok(f"{report_text(report, format == "markdown")}\ndigest {report.digest}\n")
 }

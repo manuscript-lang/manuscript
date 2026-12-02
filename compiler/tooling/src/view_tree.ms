@@ -113,27 +113,24 @@ export fn view_mermaid(root ViewNode) String {
 	return out
 }
 
-// A node as the `--json` tree object lists it.
-export type ViewJson {
+// A node as the `--json` tree object shows it.
+export type TreeJson {
 	label, kind, reference, file String
 	line, omitted Int
-	children List[ViewJson]
+	children List[TreeJson]
 }
 
-fn view_object(node ViewNode) ViewJson {
-	return ViewJson(
+export fn view_json(node ViewNode) TreeJson {
+	return TreeJson(
 		node.label.clone(),
 		node.kind.clone(),
 		node.reference.clone(),
 		node.file.clone(),
 		node.line,
 		node.omitted,
-		node.kids.map(k => view_object(k)),
+		node.kids.map(view_json),
 	)
 }
-
-// The `--json` tree object, with a document around it when `wrap` is given.
-export fn view_json(node ViewNode) ViewJson => view_object(node)
 
 // Adds the cap note to a root when the output cap skipped `skipped` nodes.
 fn capped(var root ViewNode, skipped Int) Void {

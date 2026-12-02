@@ -17,6 +17,6 @@ test "prints the snapshot of one function as versioned JSON" {
 	text := guide_snapshot(modules.filter(m => m.path == "@std/math/plus.ms"))?
 	expect_equal(
 		text,
-		"{\n  \"format\": 2,\n  \"modules\": [\n    {\n      \"path\": \"@std/math/plus.ms\",\n      \"declarations\": [\n        {\n          \"name\": \"plus_one\",\n          \"kind\": \"fn\",\n          \"doc\": \"Adds one.\",\n          \"declaration\": \"fn plus_one(n Int) Int { ... }\\n\",\n          \"effects\": [\n            \"std.fs.read\"\n          ]\n        }\n      ]\n    }\n  ]\n}\n",
+		"{\n  \"format\": 2,\n  \"modules\": [\n    {\n      \"path\": \"@std/math/plus.ms\",\n      \"declarations\": [\n        {\n          \"name\": \"plus_one\",\n          \"kind\": \"fn\",\n          \"declaration\": \"fn plus_one(n Int) Int { ... }\\n\",\n          \"doc\": \"Adds one.\",\n          \"effects\": [\n            \"std.fs.read\"\n          ]\n        }\n      ]\n    }\n  ]\n}",
 	)?
 }

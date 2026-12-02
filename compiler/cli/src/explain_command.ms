@@ -5,8 +5,9 @@
 import (
 	stderr, stdout from "@std/io/io.ms",
 
-	ExplainDocument, ExplainEntry, render from "./report_json.ms",
+	ExplainDocument, ExplainEntry from "./report_json.ms",
 	explain_code from "@tooling/diag_fmt.ms",
+	render from "@tooling/json_document.ms",
 	lint_rule from "@tooling/lint_rules.ms",
 )
 

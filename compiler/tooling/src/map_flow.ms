@@ -8,7 +8,7 @@ import (
 	type_at,
 	type_indexes from "./lint_types.ms",
 	children from "./lint_walk.ms",
-	MapModel, written_name from "./map_facts.ms",
+	MapModel, fact_at, written_name from "./map_facts.ms",
 	find_entity, head_node from "./map_views.ms",
 	NODE_CAP, ViewNode, ViewResult, view_leaf from "./view_tree.ms",
 	HK_INDIRECT_CALL, HirModule from "@hir/hir.ms",
@@ -531,10 +531,10 @@ type Expander {
 }
 
 fn fact_flow(model MapModel, key String) List[ViewNode] {
-	for f in model.facts {
-		if f.key == key { return f.flow.clone() }
-	}
-	return []
+	at := fact_at(model, key)
+	if at == null { return [] }
+
+	return model.facts[at].flow.clone()
 }
 
 fn expand(

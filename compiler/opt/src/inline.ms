@@ -8,15 +8,38 @@ import (
 	MIR_TY_ENUM_BASE,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
+	MOP_ADD_CHK,
 	MOP_BRIF,
+	MOP_BYTES_VIEW,
 	MOP_CALL,
+	MOP_CAST,
 	MOP_CLOSURE,
+	MOP_DIV_CHK,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_INDIRECT_CALL,
+	MOP_INT_TO_U32,
 	MOP_JMP,
+	MOP_LIST_ELEM_ADDR,
+	MOP_LIST_GET,
+	MOP_LIST_INSERT,
+	MOP_LIST_POP,
+	MOP_LIST_REMOVE,
+	MOP_LIST_REPEAT,
+	MOP_LIST_SET,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_MAP_GET,
+	MOP_MOD_CHK,
+	MOP_MUL_CHK,
+	MOP_NEG_CHK,
+	MOP_NULLABLE_UNWRAP,
+	MOP_RES_UNWRAP_ERR,
+	MOP_RES_UNWRAP_OK,
 	MOP_RET,
+	MOP_STR_REPEAT,
+	MOP_STR_SLICE,
+	MOP_SUB_CHK,
 	MirBlock,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
@@ -34,6 +57,48 @@ fn has_var_param(f MirFunc) Bool {
 	for pv in f.param_is_var {
 		if pv { return true }
 	}
+	return false
+}
+
+// Whether a callee can raise a runtime fault (directly or through a call).
+// Until emit_llvm emits MsTables/MsScopeEntry inline frames, inlining a
+// potentially-faulting callee drops its frame from fault stack traces.
+fn callee_can_fault(f MirFunc) Bool {
+	for b in f.blocks {
+		for id in b.insts {
+			op := f.ops[id.to_int()]
+			if (
+				op == MOP_ADD_CHK
+				or op == MOP_SUB_CHK
+				or op == MOP_MUL_CHK
+				or op == MOP_DIV_CHK
+				or op == MOP_MOD_CHK
+				or op == MOP_NEG_CHK
+				or op == MOP_CAST
+				or op == MOP_INT_TO_U32
+				or op == MOP_LIST_ELEM_ADDR
+				or op == MOP_LIST_GET
+				or op == MOP_LIST_SET
+				or op == MOP_LIST_REMOVE
+				or op == MOP_LIST_INSERT
+				or op == MOP_LIST_POP
+				or op == MOP_LIST_REPEAT
+				or op == MOP_MAP_GET
+				or op == MOP_STR_SLICE
+				or op == MOP_STR_REPEAT
+				or op == MOP_BYTES_VIEW
+				or op == MOP_NULLABLE_UNWRAP
+				or op == MOP_RES_UNWRAP_OK
+				or op == MOP_RES_UNWRAP_ERR
+				or op == MOP_CALL
+				or op == MOP_INDIRECT_CALL
+				or op == MOP_IFACE_CALL
+			) {
+				return true
+			}
+		}
+	}
+
 	return false
 }
 
@@ -275,11 +340,13 @@ fn is_call_eligible(
 	addr_taken List[Bool],
 	cur_caller_insts,
 	orig_caller_insts Int,
+	preserve_frames Bool,
 ) Bool {
 	if callee_id == caller_id { return false }
 	if callee.is_extern or callee.blocks.is_empty() { return false }
 	if is_cyclic[callee_id] { return false }
 	if has_var_param(callee) { return false }
+	if preserve_frames and callee_can_fault(callee) { return false }
 
 	ci := call_id.to_int()
 	if caller.tys[ci] != callee.ret_type { return false }
@@ -505,6 +572,7 @@ export fn inline_module(var module MirModule) Void {
 					cg.addr_taken,
 					cur_insts,
 					orig_insts,
+					not module.source_files.is_empty(),
 				) {
 					inst_pos += 1
 					continue

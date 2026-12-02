@@ -1,7 +1,7 @@
 // The items of `textDocument/completion` and how they are written.
 import (
-	json_quote from "./rpc.ms",
-	line_starts, position_at from "./text.ms",
+	CompletionItem, Markup, TextEdit from "./protocol.ms",
+	Range from "./text.ms",
 	read_fn_param_default from "@hir/check_helpers.ms",
 	Ast from "@syntax/ast.ms",
 )
@@ -9,8 +9,8 @@ import (
 export type Item {
 	label, detail, documentation, sort, insert String
 	kind, format Int
-	// Edits elsewhere in the document, as JSON, when the item is accepted.
-	additional String = ""
+	// Edits elsewhere in the document when the item is accepted.
+	additional List[TextEdit] = []
 }
 
 export fn is_word(b UInt8) Bool {
@@ -90,19 +90,6 @@ export fn function_snippet(ast Ast, decl UInt32, name String) String {
 	return call_text(name, ast.type_params(decl), labels, skip)
 }
 
-export fn range_json(source String, a, b Int) String {
-	starts := line_starts(source)
-	from := position_at(source, starts, a)
-	to := position_at(source, starts, b)
-	return (
-		"{\"start\":{\"line\":"
-		+ f"{from.line},\"character\":{from.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{to.line},\"character\":{to.character}"
-		+ "}}"
-	)
-}
-
 // By sort text, then detail.
 export fn item_order(a, b Item) Int {
 	if a.sort != b.sort { return if a.sort < b.sort { -1 } else { 1 } }
@@ -111,31 +98,19 @@ export fn item_order(a, b Item) Int {
 	return 0
 }
 
-export fn item_json(item Item, range String) String {
-	var out = (
-		"{\"label\":"
-		+ json_quote(item.label)
-		+ f",\"kind\":{item.kind},\"sortText\":"
-		+ json_quote(item.sort)
-		+ ",\"filterText\":"
-		+ json_quote(item.label)
-		+ f",\"insertTextFormat\":{item.format},\"textEdit\":"
-		+ "{\"range\":"
-		+ range
-		+ ",\"newText\":"
-		+ json_quote(item.insert)
-		+ "}"
-	)
-	if not item.detail.is_empty() { out += ",\"detail\":" + json_quote(item.detail) }
-	if not item.additional.is_empty() {
-		out += ",\"additionalTextEdits\":[" + item.additional + "]"
+// `item` as the protocol's completion item, replacing `range` with its text.
+export fn completion_item(item Item, range Range) CompletionItem => CompletionItem(
+	item.label.clone(),
+	item.kind,
+	item.sort.clone(),
+	item.label.clone(),
+	item.format,
+	TextEdit(range.clone(), item.insert.clone()),
+	if item.detail.is_empty() { null } else { item.detail.clone() },
+	if item.additional.is_empty() { null } else { item.additional.clone() },
+	if item.documentation.is_empty() {
+		null
+	} else {
+		Markup("markdown", item.documentation.clone())
 	}
-	if not item.documentation.is_empty() {
-		out += (
-			",\"documentation\":{\"kind\":\"markdown\",\"value\":"
-			+ json_quote(item.documentation)
-			+ "}"
-		)
-	}
-	return out + "}"
-}
+)

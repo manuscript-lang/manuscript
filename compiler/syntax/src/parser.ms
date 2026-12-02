@@ -853,6 +853,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	_fn_tok := self.advance()
 	var recv_var = false
 	var recv_move = false
+	var recv_hold = false
 
 	while (
 		(self.peek() == TK_VAR or is_mode_word(self.peek_word()))
@@ -860,6 +861,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	) {
 		if self.peek() == TK_VAR { recv_var = true }
 		if self.peek_word() == "move" { recv_move = true }
+		if self.peek_word() == "hold" { recv_hold = true }
 		self.pos += 1
 	}
 
@@ -1043,6 +1045,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		+ (if is_extern { 2 } else { 0 })
 		+ (if recv_var { 4 } else { 0 })
 		+ (if recv_move { 8 } else { 0 })
+		+ (if recv_hold { 16 } else { 0 })
 	)
 	flags := flags_int.to_uint32() or 0
 	extra_idx := self.ast.push_extra(ret_id)
@@ -2929,6 +2932,7 @@ fn var Parser.parse_primary() UInt32 {
 		ex := self.ast.push_extra(1)
 		_p := self.ast.push_extra(pname)
 		_ht := self.ast.push_extra(0)
+		_pf := self.ast.push_extra(0)
 		return self.ast.add_node(
 			NK_LAMBDA,
 			ex,
@@ -3024,10 +3028,14 @@ fn var Parser.parse_short_lambda() UInt32 {
 	self.pos += 1  // `(`
 
 	var params = List[UInt32]()
+	var pvars = List[UInt32]()
 	self.skip_newlines()
 
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
+		var is_var UInt32 = 0
+
 		if self.peek() == TK_VAR or is_mode_word(self.peek_word()) {
+			if self.peek() == TK_VAR { is_var = 1 }
 			self.pos += 1
 		}
 
@@ -3045,8 +3053,10 @@ fn var Parser.parse_short_lambda() UInt32 {
 			}
 
 			params.append(0)
+			pvars.append(is_var)
 		} else if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
 			params.append(self.intern_advance())
+			pvars.append(is_var)
 		}
 
 		self.skip_newlines()
@@ -3104,6 +3114,9 @@ fn var Parser.parse_short_lambda() UInt32 {
 	}
 
 	_ht := self.ast.push_extra(0)
+	for flag in pvars {
+		_pf := self.ast.push_extra(flag)
+	}
 	return self.ast.add_node(
 		NK_LAMBDA,
 		ex,
@@ -3162,6 +3175,7 @@ fn var Parser.parse_fn_lambda() UInt32 {
 		) {
 			pnames.append(self.intern_advance())
 			ptn.append(AST_NONE)
+			pv.append(0)
 		} else {
 			self.parse_param_group(pnames, ptypes, ptn, pv, pd, pm, ps)
 		}
@@ -3235,6 +3249,9 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	}
 
 	_rn := self.ast.push_extra(ret_node)
+	for flag in pv {
+		_pf := self.ast.push_extra(flag)
+	}
 	return self.ast.add_node(
 		NK_LAMBDA,
 		ex,

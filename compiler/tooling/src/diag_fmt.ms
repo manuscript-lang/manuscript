@@ -5,7 +5,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	from_scalars from "@std/string.ms",
 
-	json_nested, json_pretty from "./json_out.ms",
+	FindingsDocument, JsonEntry, JsonFix, JsonPos, JsonText from "./json_document.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
 
@@ -1066,7 +1066,13 @@ export fn render_findings_terminal(
 			SourcePos(pos.line, pos.column, pos.offset)
 		}
 		loc := format_display_path(root, d.file)
-		snip := render_snippet(src, pos, has_end, end_pos)
+
+		// `@<package>/<file>` names a package copy, not a file to quote.
+		snip := if d.file.starts_with("@") {
+			""
+		} else {
+			render_snippet(src, pos, has_end, end_pos)
+		}
 
 		if not d.phase.is_empty() {
 			out.append(f"{loc}:{pos.line}:{pos.column}: {d.phase}: {d.message}{snip}\n")
@@ -1111,147 +1117,29 @@ export fn render_findings_terminal(
 	return out.join("")
 }
 
-// --- JSON rendering (src/compiler/syntax/diag_json.c) ---
+// --- JSON documents (src/compiler/syntax/diag_json.c) ---
 
-fn hex_nibble(n Int) String {
-	v := n % 16
-	if v == 0 { return "0" }
-	if v == 1 { return "1" }
-	if v == 2 { return "2" }
-	if v == 3 { return "3" }
-	if v == 4 { return "4" }
-	if v == 5 { return "5" }
-	if v == 6 { return "6" }
-	if v == 7 { return "7" }
-	if v == 8 { return "8" }
-	if v == 9 { return "9" }
-	if v == 10 { return "a" }
-	if v == 11 { return "b" }
-	if v == 12 { return "c" }
-	if v == 13 { return "d" }
-	if v == 14 { return "e" }
-
-	return "f"
-}
-
-fn unicode_escape(cp UInt32) String {
-	v := cp.to_int()
-	h0 := hex_nibble(v / 4096)
-	h1 := hex_nibble(v / 256)
-	h2 := hex_nibble(v / 16)
-	h3 := hex_nibble(v)
-	return f"\\u{h0}{h1}{h2}{h3}"
-}
-
-export fn json_escape_string(text String) String {
-	bs := text.to_bytes()
-	var parts = List[String]()
-	parts.append("\"")
-
-	var at = 0
-
-	while at < bs.length() {
-		r := utf8_decode(bs, at)
-		c := r.rune
-
-		if c == 34 {
-			parts.append("\\\"")
-		} else if c == 92 {
-			parts.append("\\\\")
-		} else if c == 10 {
-			parts.append("\\n")
-		} else if c == 13 {
-			parts.append("\\r")
-		} else if c == 9 {
-			parts.append("\\t")
-		} else if c == 8 {
-			parts.append("\\b")
-		} else if c == 12 {
-			parts.append("\\f")
-		} else if (
-			c == 60
-			or c == 62
-			or c == 38
-			or c == 0x2028
-			or c == 0x2029
-			or c < 0x20
-		) {
-			parts.append(unicode_escape(c))
-		} else {
-			parts.append(bs.view(at, at + r.width).decode_utf8() or "")
-		}
-
-		at += r.width
-	}
-
-	parts.append("\"")
-	return parts.join("")
-}
-
-type JsonPosition {
-	file String
-	line, column, offset UInt32
-}
-
-type JsonFix {
-	position, end JsonPosition
-	replacement String
-}
-
-// One diagnostic of a format-1 document. Every member after the first optional one has
-// a default, so the optional ones can be left out.
-type JsonDiag {
-	code String
-	subcode, phase, severity String? = null
-	message String = ""
-	position JsonPosition = JsonPosition("", 0, 0, 0)
-	end JsonPosition? = null
-	fix JsonFix? = null
-}
-
-type JsonText {
-	stdout, stderr String
-}
-
-type JsonDiagDocument {
-	format Int
-	diagnostics List[JsonDiag]
-}
-
-type JsonFindings {
-	format Int
-	diagnostics List[JsonDiag]
-	text JsonText? = null
-}
-
-fn json_position(file String, pos SourcePos) JsonPosition {
-	return JsonPosition(file.clone(), pos.line, pos.column, pos.offset)
-}
-
-export fn render_json_position(file String, pos SourcePos, depth Int) String {
-	return json_nested(json_position(file, pos), depth).get_or("")
+fn json_position(file String, pos SourcePos) JsonPos {
+	return JsonPos(
+		file.clone(),
+		pos.line.to_int(),
+		pos.column.to_int(),
+		pos.offset.to_int(),
+	)
 }
 
 fn json_fix(file String, fix TextFix, src String, plain Bool) JsonFix {
-	fpos := if plain { plain_pos(src, fix.start) } else { offset_to_pos(src, fix.start) }
-	fend := if plain { plain_pos(src, fix.end) } else { offset_to_pos(src, fix.end) }
+	start := if plain { plain_pos(src, fix.start) } else { offset_to_pos(src, fix.start) }
+	end := if plain { plain_pos(src, fix.end) } else { offset_to_pos(src, fix.end) }
 	return JsonFix(
-		json_position(file, fpos),
-		json_position(file, fend),
+		json_position(file, start),
+		json_position(file, end),
 		fix.replacement.clone(),
 	)
 }
 
-fn shown_fix(file String, fix TextFix?, src String, plain Bool) JsonFix? {
-	if fix == null { return null }
-	return json_fix(file, fix, src, plain)
-}
-
-// A diagnostic entry of a document, indented as the members of its `diagnostics` list.
-fn diag_entry(diag JsonDiag) String => "    " + json_nested(diag, 2).get_or("")
-
-// A classified diagnostic of a phase.
-fn classified_diag(
+// A diagnostic of a phase, its code and subcode classified from the message.
+export fn phase_entry(
 	file,
 	phase,
 	message String,
@@ -1260,46 +1148,25 @@ fn classified_diag(
 	end_pos SourcePos,
 	fix TextFix?,
 	src String,
-) JsonDiag {
+) JsonEntry {
 	family := classify_diag(phase, message)
-	return JsonDiag(
-		family.clone(),
-		subcode: classify_subcode(family, message),
-		phase: phase.clone(),
-		message: message.clone(),
-		position: json_position(file, pos),
-		end: if has_end { json_position(file, end_pos) } else { null },
-		fix: shown_fix(file, fix, src, false),
-	)
+	var entry = JsonEntry(family.clone(), message.clone(), json_position(file, pos))
+	entry.phase = phase.clone()
+	entry.subcode = classify_subcode(family, message)
+	if has_end { entry.end = json_position(file, end_pos) }
+	if fix != null { entry.fix = json_fix(file, fix, src, false) }
+	return entry
 }
 
-export fn format_diag_json(
-	file,
-	phase,
-	message String,
-	pos SourcePos,
-	has_end Bool,
-	end_pos SourcePos,
-	fix TextFix?,
-	src String,
-) String {
-	return diag_entry(
-		classified_diag(file, phase, message, pos, has_end, end_pos, fix, src)
-	)
+// A diagnostic of a given code at the top of `file`.
+export fn plain_entry(code, phase, message, file String) JsonEntry {
+	var entry = JsonEntry(code.clone(), message.clone(), JsonPos(file.clone(), 1, 1, 0))
+	entry.phase = phase.clone()
+	return entry
 }
 
-export fn render_json_plain_diag(code, phase, message, file String) String {
-	return diag_entry(
-		JsonDiag(
-			code.clone(),
-			phase: phase.clone(),
-			message: message.clone(),
-			position: json_position(file, SourcePos(1, 1, 0)),
-		)
-	)
-}
-
-fn printable_diag(d PrintableDiag, src String) JsonDiag {
+// One finding or diagnostic of `ms check` and `ms lint`.
+export fn finding_entry(d PrintableDiag, src String) JsonEntry {
 	pos := pos_for(d, src, d.span.start)
 	has_end := d.has_end and d.span.end > d.span.start
 	end_pos := if has_end {
@@ -1308,7 +1175,7 @@ fn printable_diag(d PrintableDiag, src String) JsonDiag {
 		SourcePos(pos.line, pos.column, pos.offset)
 	}
 	if not d.phase.is_empty() and d.code.is_empty() {
-		return classified_diag(
+		return phase_entry(
 			d.file,
 			d.phase,
 			d.message,
@@ -1320,63 +1187,42 @@ fn printable_diag(d PrintableDiag, src String) JsonDiag {
 		)
 	}
 
-	return (
-		JsonDiag(
-			d.code.clone(),
-			phase: if d.phase.is_empty() { null } else { d.phase.clone() },
-			severity: if not d.phase.is_empty() {
-				null
-			} else if d.warning {
-				"warning"
-			} else {
-				"error"
-			},
-			message: d.message.clone(),
-			position: json_position(d.file, pos),
-			end: if has_end {
-				json_position(d.file, end_pos)
-			} else {
-				null
-			},
-			fix: shown_fix(d.file, d.fix, src, d.phase.is_empty()),
-		)
-	)
+	var entry = JsonEntry(d.code.clone(), d.message.clone(), json_position(d.file, pos))
+
+	if not d.phase.is_empty() {
+		entry.phase = d.phase.clone()
+	} else {
+		entry.severity = if d.warning { "warning" } else { "error" }
+	}
+
+	if has_end { entry.end = json_position(d.file, end_pos) }
+
+	fix := d.fix
+	if fix != null { entry.fix = json_fix(d.file, fix, src, d.phase.is_empty()) }
+	return entry
 }
 
-export fn render_json_diag_entry(d PrintableDiag, src String) String {
-	return diag_entry(printable_diag(d, src))
-}
-
-// The diagnostics of a parse or check as a format-1 document.
-export fn render_diags_json(diags List[Diagnostic]) String {
+export fn diags_document(diags List[Diagnostic]) FindingsDocument {
 	entries := diags.map(
-		d => JsonDiag(
-			classify_diag(d.phase, d.message),
-			subcode: classify_subcode(
-				classify_diag(d.phase, d.message),
-				d.message,
-			),
-			phase: d.phase.clone(),
-			message: d.message.clone(),
-			position: json_position("", SourcePos(1, 1, d.span.start)),
-			end: if d.span.end > d.span.start {
-				json_position("", SourcePos(1, 1, d.span.end))
-			} else {
-				null
-			}
+		d => phase_entry(
+			"",
+			d.phase,
+			d.message,
+			SourcePos(1, 1, d.span.start),
+			d.span.end > d.span.start,
+			SourcePos(1, 1, d.span.end),
+			null,
+			"",
 		)
 	)
-	return json_pretty(JsonDiagDocument(1, entries)).get_or("") + "\n"
+	return FindingsDocument(1, entries)
 }
 
-export fn render_findings_json(
+export fn findings_document(
 	diags List[PrintableDiag],
 	sources Map[String, String],
-	with_text Bool,
-	std_out,
-	std_err String,
-) String {
-	entries := diags.map(d => printable_diag(d, sources.get(d.file) or ""))
-	text JsonText? := if with_text { JsonText(std_out.clone(), std_err.clone()) } else { null }
-	return json_pretty(JsonFindings(1, entries, text)).get_or("") + "\n"
+	text JsonText? = null,
+) FindingsDocument {
+	entries := diags.map(d => finding_entry(d, sources.get(d.file) or ""))
+	return FindingsDocument(1, entries, text.clone())
 }

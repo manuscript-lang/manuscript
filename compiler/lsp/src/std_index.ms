@@ -149,6 +149,26 @@ fn is_exported_at(
 	start Int,
 ) Bool => (start >= 7 and text.slice(start - 7, start) == "export ")
 
+// The types each alias of a union (`type Ordered = Int | String`) of the module stands
+// for.
+fn union_members(ast Ast, text String) Map[String, List[String]] {
+	var found = Map[String, List[String]]()
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_TYPE_ALIAS { continue }
+
+		span := ast.span(ast.rhs(decl))
+		shown := text.slice(span.start.to_int(), span.end.to_int())
+		if not shown.contains("|") { continue }
+
+		found[ast.strings.get(ast.lhs(decl)).clone()] = shown
+			.split("|")
+			.map(part => part.trim().clone())
+	}
+
+	return found
+}
+
 export fn std_index_build() StdIndex {
 	var index = StdIndex(built: true)
 	root := find_stdlib_root(working_directory().get_or("."))
@@ -170,6 +190,8 @@ export fn std_index_build() StdIndex {
 		if spec != null {
 			index.importable.extend(importables(ast, text, spec))
 		}
+
+		unions := union_members(ast, text)
 
 		for decl in ast.decls {
 			tag := ast.tag(decl)
@@ -196,7 +218,10 @@ export fn std_index_build() StdIndex {
 					)
 					if member_at < 0 { continue }
 
-					for receiver in operation_receivers(iface) {
+					// A type variable bounded by the interface is received by its name.
+					var receivers = operation_receivers(iface)
+					receivers.append(iface.clone())
+					for receiver in receivers {
 						index.methods[f"{receiver}.{member_name}"] = MethodSite(
 							path: path.clone(),
 							name_start: member_at,
@@ -230,10 +255,15 @@ export fn std_index_build() StdIndex {
 			at := find_name(text, ast.span(decl).start.to_int(), name)
 			if at < 0 { continue }
 
-			index.methods[if is_type { f"type {name}" } else { f"{recv}.{name}" }] = MethodSite(
-				path: path.clone(),
-				name_start: at,
-			)
+			site := MethodSite(path: path.clone(), name_start: at)
+			index.methods[if is_type { f"type {name}" } else { f"{recv}.{name}" }] = site.clone()
+
+			// A method of a set of types (`fn Ordered.max`) is each member's.
+			if is_type { continue }
+
+			for member in unions.get(recv) or [] {
+				index.methods[f"{member}.{name}"] = site.clone()
+			}
 		}
 	}
 

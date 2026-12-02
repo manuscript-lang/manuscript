@@ -7,6 +7,7 @@ import (
 	HK_IF,
 	HK_IFACE_BOX,
 	HK_INT_LIT,
+	HK_LIST_LIT,
 	HK_LIST_NEW,
 	HK_MAP_NEW,
 	HK_NEG_CHECKED,
@@ -14,8 +15,10 @@ import (
 	HK_NULLABLE_WRAP,
 	HK_RES_ERR,
 	HK_RES_OK from "./hir.ms",
+	declared_name from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
+	TY_BYTES,
 	TY_ERROR,
 	TY_ERROR_VAL,
 	TY_FLOAT32,
@@ -25,6 +28,7 @@ import (
 	TY_NULL,
 	TY_SET_BASE,
 	TY_STRING,
+	TY_UINT8,
 	fn_ty_idx,
 	is_float_type,
 	is_fn_ty,
@@ -218,10 +222,10 @@ export fn infer_type_bindings(
 		and pt_ast.extra[ex + 1] > 0
 	) {
 		st_name := cx.hir.structs[struct_idx(actual_ty)].name.clone()
-		prefix := f"{tname}__M"
+		cut := st_name.index_of("__M")
 
-		if st_name.starts_with(prefix) {
-			suffix := st_name.slice(prefix.length(), st_name.length())
+		if cut != null and declared_name(st_name) == tname {
+			suffix := st_name.slice(cut + 3, st_name.length())
 			parts := suffix.split("_")
 			tc := pt_ast.extra[ex + 1].to_int()
 
@@ -303,9 +307,41 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 		)
 	}
 
-	if is_list_ty(expected) and cx.hir.tag(node) == HK_LIST_NEW and ety == TY_ANY {
+	if (
+		(is_list_ty(expected) or expected == TY_BYTES)
+		and cx.hir.tag(node) == HK_LIST_NEW
+		and ety == TY_ANY
+	) {
 		return cx.hir.add_node(HK_LIST_NEW, expected, 0, 0, span)
 	}
+
+	if (
+		(is_list_ty(expected) or expected == TY_BYTES)
+		and cx.hir.tag(node) == HK_LIST_LIT
+	) {
+		exp_elem := if expected == TY_BYTES {
+			TY_UINT8
+		} else {
+			cx.list_elem(expected)
+		}
+		ex := cx.hir.lhs(node).to_int()
+		cnt := cx.hir.extra[ex].to_int()
+		var new_elems = List[UInt32]()
+		var all_ok = true
+
+		for k in 0..cnt {
+			ce := coerce_expr(cx, cx.hir.extra[ex + 1 + k], exp_elem, span.clone())
+			if cx.hir.ty(ce) != exp_elem { all_ok = false }
+			new_elems.append(ce)
+		}
+
+		if all_ok {
+			hir_ex := cx.hir.push_extra(new_elems.length().to_uint32() or 0)
+			for e in new_elems { _p := cx.hir.push_extra(e) }
+			return cx.hir.add_node(HK_LIST_LIT, expected, hir_ex, 0, span)
+		}
+	}
+
 	if is_map_ty(expected) and cx.hir.tag(node) == HK_MAP_NEW and ety == TY_ANY {
 		return cx.hir.add_node(HK_MAP_NEW, expected, 0, 0, span)
 	}

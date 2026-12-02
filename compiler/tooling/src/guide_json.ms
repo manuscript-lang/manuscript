@@ -2,84 +2,75 @@
 // (src/cli/doc_command.c): every importable module with its declarations, their source
 // excerpts, descriptions, effects and members.
 import (
+	StringifyOptions, stringify from "@std/data/json.ms",
+
 	ApiDecl, ApiMember, ApiModule from "./guide.ms",
-	json_pretty from "./json_out.ms",
 )
 
 DOC_FORMAT Int := 2
 
-type JsonMember {
+// A field that is left out when it is empty.
+fn present(text String) String? => if text.is_empty() { null } else { text.clone() }
+
+type MemberDocument {
 	name, kind, signature, doc String
-	contract String? = null
+	contract String?
 }
 
-// Every member after the first optional one has a default so the optional ones can be
-// left out.
-type JsonDecl {
-	name, kind String
-	doc String? = null
-	opaque Bool? = null
-	declaration String = ""
-	effects List[String]? = null
-	members List[JsonMember]? = null
+type DeclarationDocument {
+	name, kind, declaration String
+	doc String?
+	opaque Bool?
+	effects List[String]?
+	members List[MemberDocument]?
 }
 
-type JsonModule {
+type ModuleDocument {
 	path String
-	declarations List[JsonDecl]
+	declarations List[DeclarationDocument]
 }
 
-type JsonSnapshot {
+type SnapshotDocument {
 	format Int
-	modules List[JsonModule]
+	modules List[ModuleDocument]
 }
 
-fn text_or_null(
-	text String
-) String? => if text.is_empty() { null } else { text.clone() }
-
-fn member_object(m ApiMember) JsonMember {
-	return JsonMember(
+fn member_document(m ApiMember) MemberDocument {
+	return MemberDocument(
 		m.name.clone(),
 		m.kind.clone(),
 		m.signature.clone(),
 		m.doc.clone(),
-		contract: text_or_null(m.contract),
+		present(m.contract),
 	)
 }
 
-fn declaration_object(d ApiDecl) JsonDecl {
-	return JsonDecl(
-		d.name.clone(),
-		d.kind.clone(),
-		doc: text_or_null(d.doc),
-		opaque: if d.opaque { true } else { null },
+fn declaration_document(d ApiDecl) DeclarationDocument {
+	return DeclarationDocument(
+		name: d.name.clone(),
+		kind: d.kind.clone(),
 		declaration: d.declaration.clone(),
+		doc: present(d.doc),
+		opaque: if d.opaque { true } else { null },
 		effects: if d.effects.is_empty() { null } else { d.effects.clone() },
 		members: if d.members.is_empty() {
 			null
 		} else {
-			d.members.map(m => member_object(m))
+			d.members.map(member_document)
 		}
 	)
 }
 
-// `ms dev doc`: the whole snapshot as JSON.
+// `ms dev doc`: the whole snapshot as indented JSON.
 export fn guide_snapshot(modules List[ApiModule]) String! {
-	snapshot := JsonSnapshot(
+	document := SnapshotDocument(
 		DOC_FORMAT,
 		modules.map(
-			m => JsonModule(
+			m => ModuleDocument(
 				m.path.clone(),
-				m.decls.map(d => declaration_object(d)),
+				m.decls.map(declaration_document),
 			)
 		),
 	)
-	return ok(json_pretty(snapshot)? + "\n")
+	return stringify(document, StringifyOptions(indent: 2))
 }
-
-// The snapshot for callers that cannot take a Result yet (the CLI's `ms dev doc`): an
-// empty text when the encoder fails, which it cannot for these types.
-export fn guide_json(
-	modules List[ApiModule]
-) String => guide_snapshot(modules).get_or("")

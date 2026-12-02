@@ -944,7 +944,7 @@ fn at_stmt_start(tokens List[FmtTok], i Int) Bool {
 	)
 }
 
-fn fn_params_open(tokens List[FmtTok], i Int) Int {
+fn fn_params_open(tokens List[FmtTok], i Int) Int? {
 	var depth = 0
 	var j = i + 1
 
@@ -958,16 +958,16 @@ fn fn_params_open(tokens List[FmtTok], i Int) Int {
 		} else if depth == 0 and k == TK_LPAREN {
 			return j
 		} else if depth == 0 and k != TK_IDENT and k != TK_DOT and k != TK_VAR {
-			return -1
+			return null
 		}
 
 		j += 1
 	}
 
-	return -1
+	return null
 }
 
-fn type_body_open(tokens List[FmtTok], i Int) Int {
+fn type_body_open(tokens List[FmtTok], i Int) Int? {
 	var depth = 0
 	var j = i + 1
 
@@ -982,13 +982,13 @@ fn type_body_open(tokens List[FmtTok], i Int) Int {
 		} else if k == TK_RBRACKET and depth > 0 {
 			depth -= 1
 		} else if k == TK_NEWLINE or k == TK_EOF or k == TK_EQ {
-			return -1
+			return null
 		}
 
 		j += 1
 	}
 
-	return -1
+	return null
 }
 
 export fn fmt_group_names(text String, tokens List[FmtTok]) String? {
@@ -1000,12 +1000,12 @@ export fn fmt_group_names(text String, tokens List[FmtTok]) String? {
 
 		if k == TK_FN {
 			open := fn_params_open(tokens, i)
-			if open >= 0 {
+			if open != null {
 				void join_name_list(text, tokens, open, edits)
 			}
 		} else if (k == TK_TYPE or k == TK_ENUM) and at_stmt_start(tokens, i) {
 			open := type_body_open(tokens, i)
-			if open >= 0 {
+			if open != null {
 				void join_name_block(text, tokens, open, k == TK_ENUM, edits)
 			}
 		}

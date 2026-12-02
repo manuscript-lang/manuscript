@@ -83,6 +83,15 @@ export fn is_float_ty(ty UInt32) Bool => ty == MIR_TY_FLOAT32 or ty == MIR_TY_FL
 
 export fn is_unsigned_ty(ty UInt32) Bool => (ty >= MIR_TY_UINT8 and ty <= MIR_TY_UINT64)
 
+// A runtime object held as one word (BigInt): natives take and return it by value.
+export fn is_word_ty(module MirModule, ty UInt32) Bool {
+	return (
+		ty >= MIR_TY_STRUCT_BASE
+		and ty < MIR_TY_ENUM_BASE
+		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
+	)
+}
+
 export fn is_extern_direct(ty UInt32) Bool => (ty == MIR_TY_VOID or is_scalar_ty(ty))
 
 export fn has_sret(ret_type UInt32) Bool => (
@@ -409,6 +418,11 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 
 	if is_extern_direct(f.ret_type) {
 		ms_cl_sig_ret(c, sig, cl_scalar_ty(f.ret_type), CL_EXT_NONE)
+		return sig
+	}
+
+	if is_word_ty(module, f.ret_type) {
+		ms_cl_sig_ret(c, sig, CL_I64, CL_EXT_NONE)
 		return sig
 	}
 

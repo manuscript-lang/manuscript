@@ -56,6 +56,12 @@ export fn line_starts(source String) List[Int] {
 	return starts
 }
 
+// The range of bytes `start` to `end` of `source`.
+export fn range_between(source String, starts List[Int], start, end Int) Range => Range(
+	position_at(source, starts, start),
+	position_at(source, starts, end),
+)
+
 // The position of byte `offset` of `source`; an offset past the end is the end.
 export fn position_at(source String, starts List[Int], offset Int) Position {
 	at := if offset > source.view_bytes().length() { source.view_bytes().length() } else { offset }

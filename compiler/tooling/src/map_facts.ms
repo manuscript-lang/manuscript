@@ -100,6 +100,8 @@ export type MapModel {
 	imports List[ModuleImports]
 	// The declared effects of the standard functions the facts use, by their label.
 	library_effects Map[String, List[String]] = Map[String, List[String]]()
+	// The entity ID of each standard function a label names, `@std/os/fs.ms#fn#exists`.
+	library_refs Map[String, String] = Map[String, String]()
 }
 
 // A parsed source file of the project, by its project-relative path.
@@ -465,6 +467,14 @@ fn declared_facts(parsed Parsed) List[MapFact] {
 	}
 
 	return out
+}
+
+// The position of the fact `key` names, or none.
+export fn fact_at(model MapModel, key String) Int? {
+	for i in 0..model.facts.length() {
+		if model.facts[i].key == key { return i }
+	}
+	return null
 }
 
 fn fact_index(facts List[MapFact], key String) Int {
