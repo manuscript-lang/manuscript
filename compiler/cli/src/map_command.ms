@@ -1,3 +1,5 @@
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
@@ -25,7 +27,7 @@ import (
 	PageChanges, PageSource, page_data, page_html from "@tooling/map_html.ms",
 	PAGE_BODY from "@tooling/map_page.ms",
 	MapOutput, map_render from "@tooling/map_render.ms",
-	DiffInput, ReviewModel, compare_facts from "@tooling/review.ms",
+	ReviewModel, compare_facts from "@tooling/review.ms",
 	diff_setup from "@tooling/review_diff.ms",
 	review_model from "@tooling/review_model.ms",
 )

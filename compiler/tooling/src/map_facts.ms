@@ -474,6 +474,40 @@ fn fact_index(facts List[MapFact], key String) Int {
 	return 0
 }
 
+// The keys of the project types the written types `nodes` name, in the order they
+// appear.
+fn refs_of(
+	files List[Parsed],
+	at Int,
+	nodes List[UInt32],
+	known Set[String],
+) List[String] {
+	var names = List[String]()
+	for node in nodes {
+		type_names(files[at].file, node, names)
+	}
+
+	var refs = List[String]()
+
+	for n in names {
+		target := resolve_name(files, at, n, known)
+		if not target.is_empty() and not refs.contains(target) {
+			refs.append(target)
+		}
+	}
+
+	return refs
+}
+
+// The key of the function or method fact of `decl`.
+fn callable_key(parsed Parsed, decl UInt32) String {
+	ast := parsed.file.ast
+	name := decl_name(ast, decl)
+	if not is_method(ast, decl) { return fact_key(parsed.path, "fn", name) }
+
+	return fact_key(parsed.path, "method", f"{name_of(ast, recv_of(ast, decl))}.{name}")
+}
+
 fn attach_refs(files List[Parsed], var facts List[MapFact]) Void {
 	var known = Set[String]()
 	for f in facts {
@@ -491,24 +525,33 @@ fn attach_refs(files List[Parsed], var facts List[MapFact]) Void {
 			key := fact_key(files[at].path, kind_of(tag), decl_name(ast, decl))
 			types := slot_types(file, decl)
 			at_fact := fact_index(facts, key)
-
 			for s in 0..types.length() {
-				var names = List[String]()
-				for node in types[s] {
-					type_names(file, node, names)
-				}
-
-				var refs = List[String]()
-
-				for n in names {
-					target := resolve_name(files, at, n, known)
-					if not target.is_empty() and not refs.contains(target) {
-						refs.append(target)
-					}
-				}
-
-				facts[at_fact].slots[s].refs = refs
+				facts[at_fact].slots[s].refs = refs_of(files, at, types[s], known)
 			}
+		}
+
+		for decl in ast.decls {
+			if ast.tag(decl) != NK_FN_DECL { continue }
+
+			at_fact := fact_index(facts, callable_key(files[at], decl))
+			ex := ast.rhs(decl).to_int()
+			count := ast.extra[ex + 2].to_int()
+			var slots = facts[at_fact].slots.clone()
+
+			for i in 0..count {
+				node := ast.extra[ex + 6 + 2 * count + i]
+				slots[i].refs = refs_of(files, at, [node], known)
+			}
+
+			facts[at_fact].slots = slots
+
+			result_refs := refs_of(files, at, [fn_result(ast, decl)], known)
+			facts[at_fact].result = MapSlot(
+				"",
+				facts[at_fact].result.ty.clone(),
+				false,
+				result_refs,
+			)
 		}
 	}
 }

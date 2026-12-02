@@ -52,7 +52,6 @@ fn run() Void! {
 	}
 
 	write_file(OUT, text, true).wait()?
-	return ok()
 }
 
 fn main() Int {
