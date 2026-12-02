@@ -1502,6 +1502,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if tag == NK_ASSIGN_TARGET {
 		target := ast.lhs(node)
 		raw_rhs := check_expr(cx, ast, ast.rhs(node))
+		diags_before := cx.hir.diags.length()
 
 		if ast.tag(target) == NK_INDEX {
 			base_ptr := check_lvalue_ptr(cx, ast, ast.lhs(target), span.clone())
@@ -1533,6 +1534,14 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 					return cx.hir.add_node(HK_MAP_SET, TY_VOID, base_ptr, ex, span)
 				}
 			}
+
+			if cx.hir.diags.length() == diags_before {
+				cx.report(
+					span.clone(),
+					"cannot assign to immutable or non-assignable target",
+				)
+			}
+			return HIR_NONE
 		}
 
 		tptr := check_lvalue_ptr(cx, ast, target, span.clone())
@@ -1543,6 +1552,12 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return cx.hir.add_node(HK_PTR_STORE, TY_VOID, tptr, rhs, span)
 		}
 
+		if cx.hir.diags.length() == diags_before {
+			cx.report(
+				span.clone(),
+				"cannot assign to immutable or non-assignable target",
+			)
+		}
 		return HIR_NONE
 	}
 
@@ -3433,7 +3448,11 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 
 		fname := ast.strings.get(ast.rhs(expr)).clone()
 		fidx := cx.find_field(sty, fname)
-		if fidx < 0 { return HIR_NONE }
+
+		if fidx < 0 {
+			cx.report_resolution(ast.span(expr).clone(), f"unknown field `{fname}`")
+			return HIR_NONE
+		}
 
 		fty := cx.hir.structs[struct_idx(sty)].field_types[fidx]
 		return cx.hir.add_node(

@@ -614,3 +614,31 @@ test "rejects mismatched default parameter and field values in check_project_hir
 	hir := check_project_hir(graph)
 	expect_equal(hir.diags.length(), 2)?
 }
+
+test "rejects unknown field assignment and non-assignable const/fn/enum field targets" {
+	src := """
+		type Point {
+			x Int
+		}
+		enum Color {
+			Red
+		}
+		C Point := Point(1)
+		fn helper() Void {
+			return
+		}
+		fn f() Void {
+			var p = Point(1)
+			p.missing = 2
+			C.x = 2
+			helper.x = 1
+			Color.x = 1
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 4)?
+	expect_equal(hir.diags[0].phase, "resolution")?
+	expect_equal(hir.diags[1].phase, "type")?
+	expect_equal(hir.diags[2].phase, "type")?
+	expect_equal(hir.diags[3].phase, "type")?
+}
