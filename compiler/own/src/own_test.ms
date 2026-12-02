@@ -175,3 +175,59 @@ test "a binding from a bare name views the value and does not move it" {
 	expect_equal(own.diags.length(), 0)?
 	expect_equal(own.funcs[0].exit_drops.length(), 0)?
 }
+
+test "moving a value while a binding of it is read later is rejected" {
+	src := """
+		fn eat(move text String) Int {
+			return text.length()
+		}
+
+		fn bad() Int {
+			var source = "hello"
+			view := source
+			n := eat(source)
+			print(view)
+			return n
+		}
+
+		fn fine() Int {
+			var source = "hello"
+			view := source
+			print(view)
+			return eat(source)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 1)?
+	expect_true(
+		own.diags[0].message.starts_with(
+			"cannot move `source` while `view` borrows it"
+		)
+	)?
+}
+
+test "changing a list while a binding of it is read later is rejected" {
+	src := """
+		fn bad() Int {
+			var xs = ["a"]
+			ys := xs
+			for i in [1, 2] {
+				xs.append("b")
+			}
+			return ys.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 1)?
+	expect_true(
+		own.diags[0].message.starts_with(
+			"cannot change `xs` while `ys` borrows it"
+		)
+	)?
+}
