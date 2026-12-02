@@ -12,6 +12,7 @@ import (
 	hover from "./hover.ms",
 	definition, highlights, prepare_rename, references, rename from "./navigation.ms",
 	json_quote from "./rpc.ms",
+	semantic_tokens from "./semantic.ms",
 	StdIndex, std_index_build from "./std_index.ms",
 	standard_library_source from "./stdlib_source.ms",
 	document_symbols from "./symbols.ms",
@@ -27,8 +28,8 @@ ERROR_NOT_FOUND Int := -32601
 ERROR_INVALID_PARAMS Int := -32602
 ERROR_NOT_INITIALIZED Int := -32002
 SERVED List[String] := [
-	"hover", "foldingRange", "formatting", "documentSymbol", "definition", "references",
-	"documentHighlight", "prepareRename", "rename"
+	"hover", "semanticTokens/full", "foldingRange", "formatting", "documentSymbol",
+	"definition", "references", "documentHighlight", "prepareRename", "rename"
 ]
 TOKEN_LEGEND String := "\"keyword\",\"variable\",\"number\",\"string\",\"comment\",\"function\",\"type\",\"property\",\"parameter\",\"enumMember\",\"typeParameter\""
 
@@ -434,6 +435,9 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		return reply_result(id, "[]")
 	}
 	if kind == "documentSymbol" { return reply_result(id, document_symbols(doc.text)) }
+	if kind == "semanticTokens/full" {
+		return reply_result(id, semantic_tokens(doc.text))
+	}
 
 	if (
 		kind == "definition"
