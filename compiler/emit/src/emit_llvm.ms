@@ -3,6 +3,10 @@
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
 	MS_EXIT_ABORT from "@abi/abi.ms",
+	described_count,
+	described_kinds,
+	described_type,
+	native_symbol from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -130,7 +134,7 @@ import (
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
-	NS_ADDR_IN, NS_ADDR_MUT, NS_ERR_SLOT, NS_VALUE_DESC from "@natives/native_sigs.ms",
+	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1
@@ -146,41 +150,6 @@ fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 fn field_ty(module MirModule, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "i8" }
 	return llvm_ty(module, ty)
-}
-
-// The runtime function a generic extern instance (`msrt_promise_put__M3`) stands for.
-fn native_symbol(name String) String {
-	parts := name.split("__M")
-	return parts[0].clone()
-}
-
-// The native's parameter kinds when it takes a type descriptor of a generic value
-// (`msrt_promise_put[T]`), else none: such a call passes the value's address and the
-// descriptor, which the written operands do not carry.
-fn described_kinds(module MirModule, name String) List[Int] {
-	kinds := module.described_natives.get(native_symbol(name)) or []
-	return kinds.clone()
-}
-
-// How many of `kinds` take a written operand or descriptor: the out slot and error slot
-// of a `T?` or `T!` result come after them.
-fn described_count(kinds List[Int], ret UInt32) Int {
-	var n = kinds.length()
-	if ret < MIR_TY_NULLABLE_BASE or n == 0 { return n }
-
-	if kinds[n - 1] == NS_ERR_SLOT { n -= 1 }
-	if n > 0 and kinds[n - 1] == NS_ADDR_MUT { n -= 1 }
-	return n
-}
-
-// The type a generic native's descriptor stands for: the last value passed by address,
-// else the payload of its optional or result.
-fn described_type(has_addressed Bool, addressed, ret UInt32) UInt32 {
-	if has_addressed { return addressed }
-	if ret >= MIR_TY_RESULT_BASE { return ret - MIR_TY_RESULT_BASE }
-	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
-
-	return ret
 }
 
 fn llvm_ty(module MirModule, ty UInt32) String {
