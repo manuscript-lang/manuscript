@@ -182,6 +182,23 @@ export type Command {
 	children List[Command] = []
 	// Runs after a successful parse; the returned Int is the exit status.
 	exec fn(Matches) Int! = m => ok(0)
+	// How usage errors read. Set it on the root; the default keeps the `cli:` wording.
+	usage UsageStyle = UsageStyle()
+}
+
+// Wording of usage errors, for a program that has its own house style. Each text may
+// use
+// `{flag}`, the offending option, and `{command}`, the words that selected the command
+// without the program name. An empty text keeps the default message.
+export type UsageStyle {
+	// An option that no command in the chain declares.
+	unknown_flag String = ""
+	// A flag that needs a value but was last on the line.
+	missing_value String = ""
+	// Printed after a usage error in place of "Run '<program> --help' for usage.".
+	hint String = ""
+	// True prints nothing after a usage error, whatever `hint` says.
+	no_hint Bool = false
 }
 
 // Checks the command tree, resolves the subcommand chain, and validates flags and
@@ -199,9 +216,14 @@ fn Command.execute(argv List[String]) Int {
 	parsed := self.parse(argv)
 
 	if parsed.is_error() {
-		stderr().write(
-			parsed.err().message + f"\nRun '{self.name} --help' for usage.\n"
-		).get()
+		hint := if self.usage.no_hint {
+			""
+		} else if self.usage.hint.is_empty() {
+			f"\nRun '{self.name} --help' for usage."
+		} else {
+			f"\n{self.usage.hint}"
+		}
+		stderr().write(f"{parsed.err().message}{hint}\n").get()
 		return 2
 	}
 
@@ -614,6 +636,7 @@ fn walk(root Command, argv List[String]) Parsed! {
 		[root.name.clone()],
 		[],
 		Map[String, List[String]](),
+		root.usage.clone(),
 	)
 }
 
@@ -628,6 +651,7 @@ fn walk_from(
 	path List[String],
 	inherited List[Flag],
 	given Map[String, List[String]],
+	style UsageStyle,
 ) Parsed! {
 	var values = given.clone()
 	var words List[String] = []
@@ -673,7 +697,7 @@ fn walk_from(
 				}
 			}
 
-			chosen := ok_or(flag, cli_unknown_flag(token))?
+			chosen := ok_or(flag, unknown_flag_error(style, token, path))?
 
 			if is_bool(chosen.kind) {
 				if negated {
@@ -697,7 +721,9 @@ fn walk_from(
 				continue
 			}
 
-			if index >= argv.length() { return error(cli_missing_value(token)) }
+			if index >= argv.length() {
+				return error(missing_value_error(style, token, path))
+			}
 
 			store(values, chosen, argv[index].clone())?
 			index += 1
@@ -714,6 +740,7 @@ fn walk_from(
 					path.concat([token.clone()]),
 					inherited.concat(persistent_flags(node.flags)),
 					values,
+					style,
 				)
 			}
 			if token == "help" and not node.children.is_empty() {
@@ -877,6 +904,20 @@ fn flag_section(title String, flags List[Flag]) String {
 fn help_row(var table Table, row List[String]) Void {
 	var cells = row.map(cell => cell.replace_each({"\n": " ", "\t": " ", "\r": " "}))
 	if table.add(cells).is_error() { return }
+}
+
+fn styled(text, flag String, path List[String]) String {
+	return text.replace("{flag}", flag).replace("{command}", path.drop(1).join(" "))
+}
+
+fn unknown_flag_error(style UsageStyle, name String, path List[String]) Error {
+	if style.unknown_flag.is_empty() { return cli_unknown_flag(name) }
+	return Error(styled(style.unknown_flag, name, path), kind: "EINVAL")
+}
+
+fn missing_value_error(style UsageStyle, name String, path List[String]) Error {
+	if style.missing_value.is_empty() { return cli_missing_value(name) }
+	return Error(styled(style.missing_value, name, path), kind: "EINVAL")
 }
 
 fn cli_unknown_flag(name String) Error {
