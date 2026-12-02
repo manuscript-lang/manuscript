@@ -425,6 +425,7 @@ typedef struct IlRun {
   MsArena *arena;
   uint32_t fi;
   const bool *cyc;
+  const uint32_t *comp; /* the strongly connected component of each function */
   const uint32_t *sites; /* call sites of each function in the module */
   IlInfo *info;          /* per-function cached properties, invalidated on modification */
   bool only_self, has_unroll;
@@ -586,6 +587,11 @@ static bool il_choose(IlRun *r, uint32_t bi, const MirInst *inst) {
   if (gi == r->fi || (r->cyc[gi] && il_has_check(callee)) || !inlinable_kind) {
     return false;
   }
+  /* A callee on a cycle copies its own recursive calls with it, and each later round would copy them again: from
+   * outside its cycle it inlines only on request (`inline(always)`), so a recursion is never peeled without bound. */
+  if (r->cyc[gi] && r->comp[gi] != r->comp[r->fi] && callee->inline_hint != MINL_ALWAYS) {
+    return false;
+  }
   const IlInfo *info = il_func_info(r, gi);
   bool ok = false;
   if (callee->inline_hint == MINL_ALWAYS) {
@@ -657,9 +663,9 @@ static bool il_unrollable(const MirModule *m, uint32_t fi) {
 
 /* Inlines the call sites of `fi` its heuristics choose; with `only_self`, only its own calls (the
  * unrolling). */
-static bool il_inline_sites(MirModule *m, MsArena *arena, uint32_t fi, const bool *cyc,
+static bool il_inline_sites(MirModule *m, MsArena *arena, uint32_t fi, const bool *cyc, const uint32_t *comp,
               const uint32_t *sites, IlInfo *info, bool only_self) {
-  IlRun r = {.m = m, .arena = arena, .fi = fi, .cyc = cyc, .sites = sites, .info = info,
+  IlRun r = {.m = m, .arena = arena, .fi = fi, .cyc = cyc, .comp = comp, .sites = sites, .info = info,
        .only_self = only_self};
   r.has_unroll = il_unrollable(m, fi);
   if (r.has_unroll) {
@@ -683,12 +689,12 @@ static bool il_inline_sites(MirModule *m, MsArena *arena, uint32_t fi, const boo
   return changed;
 }
 
-static bool il_inline_into(MirModule *m, MsArena *arena, uint32_t fi, const bool *cyc,
+static bool il_inline_into(MirModule *m, MsArena *arena, uint32_t fi, const bool *cyc, const uint32_t *comp,
              const uint32_t *sites, IlInfo *info) {
-  bool changed = il_inline_sites(m, arena, fi, cyc, sites, info, false);
+  bool changed = il_inline_sites(m, arena, fi, cyc, comp, sites, info, false);
   /* Inlining a sibling on the cycle can leave the function directly self-recursive and small. */
   if (m->funcs.ptr[fi].inline_hint == MINL_AUTO && il_unrollable(m, fi)) {
-    changed |= il_inline_sites(m, arena, fi, cyc, sites, info, true);
+    changed |= il_inline_sites(m, arena, fi, cyc, comp, sites, info, true);
   }
   return changed;
 }
@@ -698,6 +704,12 @@ static bool il_inline_calls(MirModule *m) {
   const OptInlineGraph g = opt_inline_direct_graph(&arena, m);
   const IlSccs s = il_sccs(&arena, &g);
   const bool *cyc = il_cyclic_from_sccs(&arena, &g, &s);
+  uint32_t *comp = MS_ARENA_NEW_ARRAY(&arena, uint32_t, m->funcs.len);
+  for (uint32_t c = 0; c < s.ncomps; c++) {
+    for (uint32_t j = s.start[c]; j < s.start[c + 1]; j++) {
+      comp[s.nodes[j]] = c;
+    }
+  }
   uint32_t *sites = MS_ARENA_NEW_ARRAY(&arena, uint32_t, m->funcs.len);
   IlInfo *info = MS_ARENA_NEW_ARRAY(&arena, IlInfo, m->funcs.len);
   for (uint32_t i = 0; i < g.off[g.n]; i++) {
@@ -705,7 +717,7 @@ static bool il_inline_calls(MirModule *m) {
   }
   bool changed = false;
   for (uint32_t j = 0; j < g.n; j++) {
-    changed |= il_inline_into(m, &arena, s.nodes[j], cyc, sites, info);
+    changed |= il_inline_into(m, &arena, s.nodes[j], cyc, comp, sites, info);
   }
   ms_arena_free(&arena);
   return changed;
