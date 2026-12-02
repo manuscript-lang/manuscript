@@ -13,7 +13,7 @@ import (
 	item_json,
 	item_order,
 	name_matches,
-	range_json from "./completion.ms",
+	range_json from "./completion_item.ms",
 	is_exported from "./navigation.ms",
 	Position, offset_at from "./text.ms",
 	project_root from "./workspace.ms",

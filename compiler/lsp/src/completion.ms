@@ -5,13 +5,19 @@
 // the document is checked: the scope walk shows the bindings visible at the marker and
 // the checker the type of what a member is taken from.
 import (
+	Item,
+	call_text,
+	is_word,
+	item_json,
+	item_order,
+	name_matches,
+	range_json from "./completion_item.ms",
 	function_detail from "./declaration_text.ms",
 	Checked, binding_type, checked, import_target, node_text from "./hover.ms",
 	type_over from "./members.ms",
 	methods_of from "./methods.ms",
-	json_quote from "./rpc.ms",
 	StdIndex from "./std_index.ms",
-	Position, line_starts, offset_at, position_at from "./text.ms",
+	Position, offset_at from "./text.ms",
 	read_fn_param_default from "@hir/check_helpers.ms",
 	type_show from "@hir/type_show.ms",
 	is_enum_ty, is_struct_ty, struct_idx from "@hir/types.ms",
@@ -61,39 +67,12 @@ KIND_KEYWORD Int := 14
 KIND_ENUM_MEMBER Int := 20
 KIND_CONSTANT Int := 21
 
-export type Item {
-	label, detail, documentation, sort, insert String
-	kind, format Int
-}
-
 type Completer {
 	snippets Bool
 	prefix String
 	type_context Bool
 	items List[Item] = []
 	seen Set[String] = Set[String]()
-}
-
-export fn is_word(b UInt8) Bool {
-	return (
-		b == 95
-		or (b >= 48 and b <= 57)
-		or (b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
-		or b >= 128
-	)
-}
-
-fn lower(b UInt8) UInt8 => if b >= 65 and b <= 90 { b + 32 } else { b }
-
-// Whether the letters of `query` appear in `name` in order, ignoring case.
-export fn name_matches(name, query String) Bool {
-	q := query.to_bytes()
-	var at = 0
-	for b in name.to_bytes().values() {
-		if at < q.length() and lower(b) == lower(q[at]) { at += 1 }
-	}
-	return at == q.length()
 }
 
 fn var Completer.add(
@@ -128,40 +107,6 @@ fn var Completer.add(
 
 // The text a callable inserts: with placeholders for the parameters that have no
 // default, when snippets are supported.
-fn call_text(name String, variables, labels List[String], skip List[Bool]) String {
-	var out = name.clone()
-
-	if not variables.is_empty() {
-		out += "["
-
-		for i in 0..variables.length() {
-			if i > 0 { out += ", " }
-			out += "${" + f"{i + 1}:" + variables[i] + "}"
-		}
-
-		out += "]"
-	}
-
-	out += "("
-
-	var at = variables.length() + 1
-	var written = 0
-
-	for i in 0..labels.length() {
-		if skip[i] { continue }
-
-		if written > 0 { out += ", " }
-		if labels.length() != 1 and not labels[i].is_empty() {
-			out += labels[i] + ": "
-		}
-		out += "${" + f"{at}:" + labels[i] + "}"
-		at += 1
-		written += 1
-	}
-
-	return out + ")$0"
-}
-
 fn var Completer.add_function(
 	source String,
 	ast Ast,
@@ -528,53 +473,6 @@ fn marked_target(ast Ast) UInt32 {
 	}
 
 	return 0
-}
-
-export fn range_json(source String, a, b Int) String {
-	starts := line_starts(source)
-	from := position_at(source, starts, a)
-	to := position_at(source, starts, b)
-	return (
-		"{\"start\":{\"line\":"
-		+ f"{from.line},\"character\":{from.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{to.line},\"character\":{to.character}"
-		+ "}}"
-	)
-}
-
-// By sort text, then detail.
-export fn item_order(a, b Item) Int {
-	if a.sort != b.sort { return if a.sort < b.sort { -1 } else { 1 } }
-	if a.detail != b.detail { return if a.detail < b.detail { -1 } else { 1 } }
-
-	return 0
-}
-
-export fn item_json(item Item, range String) String {
-	var out = (
-		"{\"label\":"
-		+ json_quote(item.label)
-		+ f",\"kind\":{item.kind},\"sortText\":"
-		+ json_quote(item.sort)
-		+ ",\"filterText\":"
-		+ json_quote(item.label)
-		+ f",\"insertTextFormat\":{item.format},\"textEdit\":"
-		+ "{\"range\":"
-		+ range
-		+ ",\"newText\":"
-		+ json_quote(item.insert)
-		+ "}"
-	)
-	if not item.detail.is_empty() { out += ",\"detail\":" + json_quote(item.detail) }
-	if not item.documentation.is_empty() {
-		out += (
-			",\"documentation\":{\"kind\":\"markdown\",\"value\":"
-			+ json_quote(item.documentation)
-			+ "}"
-		)
-	}
-	return out + "}"
 }
 
 // Whether `offset` is inside a comment or a string literal of its line: 1 for a
