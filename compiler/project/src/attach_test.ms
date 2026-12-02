@@ -105,3 +105,23 @@ test "a project without a lock entry is told to install" {
 	expect_contains(graph.problems[0].message, "ms.lock has no copy of")?
 	void remove(root, true)
 }
+
+test "a manifest error is placed at the entry it names" {
+	root := temporary_directory("ms-attach-")?
+	create_directory(join([root.clone(), "src"]))?
+
+	manifest := join([root.clone(), "ms.toml"])
+	write_file(
+		manifest.clone(),
+		"[project]\nname = \"app\"\nsource = \"src\"\n  colour = \"red\"\n",
+	).wait()?
+
+	graph := load_project(manifest)?
+	expect_equal(graph.problems.length(), 1)?
+	expect_equal(graph.problems[0].offset, 40)?
+	expect_equal(
+		graph.problems[0].message,
+		"unknown project key colour; [project] accepts name, source, entry, version, and effects",
+	)?
+	void remove(root, true)
+}

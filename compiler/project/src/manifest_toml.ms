@@ -57,12 +57,18 @@ export type TomlDocument {
 	entries List[TomlEntry] = []
 }
 
-// The error for `why` at `at`, which carries the position as the `line` and `column`
-// details and as the start of its message.
+// The error for `why` at `at`. The message starts with the line and column. The
+// details hold them, the byte offset and `why` alone, for a reader that places the
+// error itself.
 export fn error_at(at Pos, why String) Error {
 	return Error(
 		f"{at.line}:{at.column}: {why}",
-		details: {"line": at.line.to_string(), "column": at.column.to_string()},
+		details: {
+			"line": at.line.to_string(),
+			"column": at.column.to_string(),
+			"offset": at.offset.to_string(),
+			"reason": why.clone()
+		},
 	)
 }
 

@@ -218,39 +218,49 @@ fn resolution_failure(
 	file,
 	msg,
 	snippet String,
+	at LineCol,
+	offset UInt32,
 	json_mode,
 	with_text Bool,
 ) CheckReport {
-	stderr_txt := f"{shown}:1:1: resolution: {msg}{snippet}\n1 error; fix them and re-run\n"
+	place := f"{at.line}:{at.column}"
+	stderr_txt := f"{shown}:{place}: resolution: {msg}{snippet}\n1 error; fix them and re-run\n"
 	if not json_mode {
-		return CheckReport(1, "", stderr_txt, [f"{file}:1:1: {msg}"])
+		return CheckReport(1, "", stderr_txt, [f"{file}:{place}: {msg}"])
 	}
 
 	entry := JsonDiag(
 		classify_diag("resolution", msg),
 		"resolution",
 		msg.clone(),
-		json_pos(json_file_name(file), LineCol(1, 1), 0),
+		json_pos(json_file_name(file), at.clone(), offset),
 	)
 	text JsonText? := if with_text { JsonText("", stderr_txt) } else { null }
 	return CheckReport(
 		1,
 		render(diagnostics_document([entry.clone()], text)),
 		"",
-		[f"{file}:1:1: {msg}"],
+		[f"{file}:{place}: {msg}"],
 		[entry],
 	)
 }
 
-// The first line of a manifest under a caret, as a diagnostic shows it.
+// The line of a manifest at `offset` under a caret, as a diagnostic shows it, and the
+// line and column of the offset.
 // ms: allow_effect std.fs.read
-fn manifest_snippet(path String) String {
+fn manifest_place(path String, offset Int) ManifestPlace {
 	raw := read_file(path).wait()
-	if raw.is_error() { return "" }
+	if raw.is_error() { return ManifestPlace(LineCol(1, 1), "") }
 
 	text := raw.get().into_string() or ""
 	table := build_line_table(text)
-	return render_snippet(table, LineCol(1, 1), LineCol(1, 1), false)
+	at := table.line_col(offset.to_uint32() or 0)
+	return ManifestPlace(at.clone(), render_snippet(table, at.clone(), at, false))
+}
+
+type ManifestPlace {
+	at LineCol
+	snippet String
 }
 
 // ms: allow_effect std.env.read
@@ -286,7 +296,16 @@ export fn check_file_report_std(
 		} else {
 			file.clone()
 		}
-		return resolution_failure(shown, file, msg, "", json_mode, with_text)
+		return resolution_failure(
+			shown,
+			file,
+			msg,
+			"",
+			LineCol(1, 1),
+			0,
+			json_mode,
+			with_text,
+		)
 	}
 
 	manifest_problems := graph_res.get().problems.filter(
@@ -295,11 +314,14 @@ export fn check_file_report_std(
 
 	if not manifest_problems.is_empty() {
 		problem := manifest_problems[0].clone()
+		place := manifest_place(problem.file, problem.offset)
 		return resolution_failure(
 			problem.file,
 			problem.file,
 			problem.message,
-			manifest_snippet(problem.file),
+			place.snippet,
+			place.at,
+			problem.offset.to_uint32() or 0,
 			json_mode,
 			with_text,
 		)
