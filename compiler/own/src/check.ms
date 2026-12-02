@@ -154,6 +154,8 @@ type OwnChecker {
 	scope List[Int] = []
 	def_at List[UInt32] = []
 	depth Int = 0
+	// Whether the value of a `return` is being checked: nothing after it runs.
+	returning Bool = false
 	// Loop items over a list someone else owns: not owners of what they hold.
 	item_of_local List[Bool] = []
 	reported_result, unreachable Bool = false
@@ -244,9 +246,11 @@ fn var OwnChecker.break_views(owner, except Int, node UInt32, by_move Bool) Void
 }
 
 // Whether the first pass saw `owner` used after the current point.
-fn OwnChecker.used_later(
-	owner Int
-) Bool => (owner < self.last_use.length() and self.last_use[owner] > self.clock)
+fn OwnChecker.used_later(owner Int) Bool => (
+	not self.returning
+	and owner < self.last_use.length()
+	and self.last_use[owner] > self.clock
+)
 
 fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	if local_id.to_int() >= self.state.length() { return }
@@ -531,6 +535,14 @@ fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	if rhs == HIR_NONE or is_copy_type(self.func.local_types[lid.to_int()]) { return false }
 
+	// Compiler temporaries (`__sd`, `__sk`) copy elements for sorting and the like:
+	// only a bare name is a view for them.
+	if self.synthetic(
+		lid.to_int()
+	) and self.hir.tag(
+		rhs
+	) != HK_LOCAL_GET { return false }
+
 	if places and self.hir.tag(rhs) == HK_IFACE_BOX {
 		// `g Greeter := p` is an interface view of `p`: never an owner.
 		inner := self.hir.lhs(rhs)
@@ -596,6 +608,32 @@ fn var OwnChecker.change(target, node UInt32) Void {
 		false,
 	)
 }
+
+// Whether a list element on the path of `id` is picked by a desugaring temporary.
+fn OwnChecker.synthetic_index(id UInt32) Bool {
+	tag := self.hir.tag(id)
+
+	if tag == HK_LIST_GET {
+		at := self.hir.rhs(id)
+		if (
+			self.hir.tag(at) == HK_LOCAL_GET
+			and self.synthetic(self.hir.lhs(at).to_int())
+		) {
+			return true
+		}
+	}
+
+	if tag == HK_FIELD_GET or tag == HK_LIST_GET or tag == HK_NULLABLE_UNWRAP {
+		return self.synthetic_index(self.hir.lhs(id))
+	}
+
+	return false
+}
+
+// Whether `local` is a temporary made by desugaring.
+fn OwnChecker.synthetic(
+	local Int
+) Bool => (self.func.local_names[local].starts_with("__"))
 
 // The written form of a field path (`pair.first`) and the local it starts at, or an
 // empty text when the path is not a plain name and fields.
@@ -666,7 +704,10 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	if is_copy_type(self.hir.ty(id)) or self.cloned[id.to_int()] { return }
 
 	root := self.path_root(id)
-	if root < 0 { return }
+	if root < 0 or self.synthetic(
+		root
+	) { return }
+	if self.synthetic_index(id) { return }
 
 	path := self.path_text(id)
 	if path.is_empty() { return }
@@ -708,7 +749,11 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 		step = self.hir.lhs(step)
 	}
 
-	later := owner < self.last_use.length() and self.last_use[owner] > own_read
+	later := (
+		not self.returning
+		and owner < self.last_use.length()
+		and self.last_use[owner] > own_read
+	)
 
 	if not viewed and later and owner == root {
 		self.err(
@@ -1052,9 +1097,6 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if (tag == HK_FIELD_GET or tag == HK_LIST_GET) and move_target {
 		self.field_handed_on(id)
 	}
-	if tag == HK_STR_TRIM and move_target and not self.cloned[id.to_int()] {
-		self.trim_of_temporary(id)
-	}
 
 	if tag == HK_LOCAL_ADDR {
 		// A place handed to an operation that reads or changes it in place.
@@ -1217,6 +1259,12 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if tag == HK_LIST_APPEND or tag == HK_LIST_EXTEND {
 		self.change(self.hir.lhs(id), id)
 		self.check_expr(self.hir.rhs(id), tag == HK_LIST_APPEND)
+		if tag == HK_LIST_APPEND and self.hir.tag(self.hir.rhs(id)) == HK_STR_TRIM {
+			// The list would keep a view of what `trim` borrows.
+			if not self.cloned[self.hir.rhs(id).to_int()] {
+				self.trim_of_temporary(self.hir.rhs(id))
+			}
+		}
 		if self.hir.tag(self.hir.lhs(id)) == HK_LOCAL_ADDR {
 			self.stores_look(self.hir.lhs(self.hir.lhs(id)), self.hir.rhs(id), id)
 		}
@@ -1272,11 +1320,17 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 		else_u := self.unreachable
 
-		for i in 0..self.broken.length() {
-			if self.broken[i] == HIR_NONE { self.broken[i] = broken_then[i] }
+		if else_u and not then_u {
+			// Only the then path continues.
+			self.broken = broken_then
+			self.root = root_then
+		} else if not then_u {
+			for i in 0..self.broken.length() {
+				if self.broken[i] == HIR_NONE { self.broken[i] = broken_then[i] }
 
-			// A local that names different values on the two paths owns its own.
-			if self.root[i] != root_then[i] { self.root[i] = i }
+				// A local that names different values on the two paths owns its own.
+				if self.root[i] != root_then[i] { self.root[i] = i }
+			}
 		}
 
 		if then_u and else_u {
@@ -1390,6 +1444,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 				and self.hir.tag(self.hir.lhs(rhs)) == HK_FIELD_GET
 			)
 			or self.hir.tag(rhs) == HK_CLOSURE
+			or self.synthetic(lid.to_int())
 		)
 		self.check_expr(rhs, not looks)
 		self.root[lid.to_int()] = lid.to_int()
@@ -1465,7 +1520,9 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			(self.func.ret_borrow and self.hir.tag(value) != HK_NULLABLE_OR)
 			or self.reported_result
 		)
+		self.returning = true
 		self.check_expr(value, not views)
+		self.returning = false
 		self.unreachable = true
 		return
 	}
