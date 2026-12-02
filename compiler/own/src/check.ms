@@ -97,7 +97,7 @@ import (
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
-	is_fn_ty, is_struct_ty, struct_idx from "@hir/types.ms",
+	is_fn_ty, is_list_ty, is_struct_ty, list_idx, struct_idx from "@hir/types.ms",
 	LineTable from "@syntax/diag.ms",
 	Diagnostic from "@syntax/span.ms",
 )
@@ -346,7 +346,14 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 		}
 	} else {
 		callee := self.hir.lhs(rhs).to_int()
-		if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow { return false }
+		if callee >= self.hir.funcs.length() { return false }
+
+		borrows := self.hir.funcs[callee].ret_borrow
+		if not borrows and not self.holds_look(self.hir.funcs[callee].ret_type) {
+			return false
+		}
+
+		held_modes := self.hir.funcs[callee].param_modes
 
 		for i in 0..argc {
 			arg := self.hir.extra[ex + 1 + i]
@@ -354,8 +361,9 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 				self.hir.tag(arg) == HK_LOCAL_GET
 				or self.hir.tag(arg) == HK_LOCAL_ADDR
 			)
+			held := borrows or (i < held_modes.length() and held_modes[i] == 2)
 
-			if local and source < 0 and not is_copy_type(self.hir.ty(arg)) {
+			if local and held and source < 0 and not is_copy_type(self.hir.ty(arg)) {
 				source = self.hir.lhs(arg).to_int()
 				at = i
 			}
@@ -796,12 +804,9 @@ fn var OwnChecker.check_try(id UInt32) Void {
 // starts at a name.
 fn OwnChecker.chain_text(id UInt32) String {
 	tag := self.hir.tag(id)
-	if tag == HK_LOCAL_GET { return (
-		self
-		.func
-		.local_names[self.hir.lhs(id).to_int()]
-		.clone()
-	) }
+	if tag == HK_LOCAL_GET {
+		return self.func.local_names[self.hir.lhs(id).to_int()].clone()
+	}
 	if tag == HK_STR_TRIM { return f"{self.chain_text(self.hir.lhs(id))}.trim(..)" }
 	if tag == HK_STR_SLICE { return f"{self.chain_text(self.hir.lhs(id))}.slice(..)" }
 
@@ -943,6 +948,9 @@ fn var OwnChecker.result_part(value UInt32) Void {
 
 // Whether a record type has a field written `&`.
 fn OwnChecker.holds_look(ty UInt32) Bool {
+	if is_list_ty(ty) { return self.holds_look(
+		self.hir.list_elems[list_idx(ty)]
+	) }
 	if not is_struct_ty(ty) { return false }
 
 	for look in self.hir.structs[struct_idx(ty)].field_borrows {
