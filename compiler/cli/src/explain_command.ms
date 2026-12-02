@@ -5,7 +5,9 @@
 import (
 	stderr, stdout from "@std/io/io.ms",
 
-	explain_code, json_escape_string from "@tooling/diag_fmt.ms",
+	ExplainDocument, ExplainEntry from "./report_json.ms",
+	explain_code from "@tooling/diag_fmt.ms",
+	render from "@tooling/json_document.ms",
 	lint_rule from "@tooling/lint_rules.ms",
 )
 
@@ -38,13 +40,13 @@ fn print_entry(entry Entry) String {
 	return f"{entry.code}: {entry.family} ({entry.severity})\n  repair: {entry.repair}\n"
 }
 
-fn json_entry(entry Entry) String {
-	severity := if entry.severity.is_empty() {
-		""
-	} else {
-		f"      \"severity\": {json_escape_string(entry.severity)},\n"
-	}
-	return f"    \{\n      \"code\": {json_escape_string(entry.code)},\n      \"family\": {json_escape_string(entry.family)},\n{severity}      \"repair\": {json_escape_string(entry.repair)}\n    \}"
+fn json_entry(entry Entry) ExplainEntry {
+	return ExplainEntry(
+		entry.code.clone(),
+		entry.family.clone(),
+		entry.repair.clone(),
+		if entry.severity.is_empty() { null } else { entry.severity.clone() },
+	)
 }
 
 // A diagnostic or lint code such as MS2001 or MSL110.
@@ -62,7 +64,7 @@ export fn explain_command(args List[String]) Int {
 	json := args.contains("--json")
 	var status = 0
 	var codes = 0
-	var entries = List[String]()
+	var entries = List[ExplainEntry]()
 	var text = ""
 
 	for arg in args {
@@ -94,10 +96,8 @@ export fn explain_command(args List[String]) Int {
 	}
 
 	if json {
-		body := if entries.is_empty() { "" } else { f"\n{entries.join(",\n")}\n  " }
-		text = f"\{\n  \"format\": 1,\n  \"codes\": [{body}]\n\}\n"
+		text = f"{render(ExplainDocument(1, entries.clone()))}\n"
 	}
-
 	void stdout().write(text).get()
 	return status
 }

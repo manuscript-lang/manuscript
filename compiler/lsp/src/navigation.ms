@@ -245,7 +245,7 @@ type Target {
 }
 
 // The module a relative import spec names, from the file at `from`.
-fn spec_path(from, spec String) String? {
+export fn spec_path(from, spec String) String? {
 	if spec.starts_with("@std/") {
 		source := standard_library_source(spec.slice(5, spec.length()))
 		if source == null { return null }
@@ -626,7 +626,7 @@ export fn std_definition(std StdIndex, source String, position Position) String?
 	)
 }
 
-fn site_json_at(uri, text String, start, end Int) String {
+export fn site_json_at(uri, text String, start, end Int) String {
 	starts := line_starts(text)
 	a := position_at(text, starts, start)
 	b := position_at(text, starts, end)

@@ -92,6 +92,7 @@ fn attach_calls(
 
 			add_unique(model.facts[print_owner].external, "core.print")
 			model.library_effects.add("core.print", ["std.console.write"])
+			model.library_refs.add("core.print", "@std/core.ms#fn#print")
 			continue
 		}
 
@@ -125,6 +126,14 @@ fn attach_calls(
 		}
 		label := f"{stem}.{written_name(callee.name)}"
 		add_unique(model.facts[owner].external, label)
+
+		if cfile < graph.modules.length() {
+			shown := graph.modules[cfile].path.replace(f"{graph.stdlib_root}/", "")
+			model.library_refs.add(
+				label.clone(),
+				f"@std/{shown}#fn#{written_name(callee.name)}",
+			)
+		}
 
 		if cfile < graph.modules.length() {
 			effects := declared_effects(

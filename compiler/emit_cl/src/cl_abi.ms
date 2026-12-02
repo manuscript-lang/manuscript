@@ -12,6 +12,7 @@ import (
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret from "./cl_ffi.ms",
+	described_count, described_kinds from "@mir/described.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
@@ -37,6 +38,7 @@ import (
 	MIR_TY_VOID,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
+	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
 export TY_ERROR_VAL UInt32 := 15
@@ -349,12 +351,36 @@ export fn declare_thunk_sig(c UInt64, module MirModule, mf MirFunc) UInt32 {
 // Extern "C" / msrt_* / msstd_* signature matching emit_llvm.ms:1950-2013.
 export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 	sig := ms_cl_sig_new(c)
+	kinds := described_kinds(module, f.name)
+	limit := described_count(kinds, f.ret_type)
+	var ki = 0
 
 	for p in 0..f.param_count.to_int() {
 		pty := f.local_types[p]
 		is_var := p < f.param_is_var.length() and f.param_is_var[p]
 
-		if is_var {
+		// A generic native's type descriptors come before the operand they describe.
+		while ki < limit and kinds[ki] == NS_VALUE_DESC {
+			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+			ki += 1
+		}
+
+		by_address := (
+			ki < limit
+			and (kinds[ki] == NS_ADDR_MUT or kinds[ki] == NS_ADDR_IN)
+		)
+		if ki < limit { ki += 1 }
+
+		if (
+			by_address
+			or (
+				pty >= MIR_TY_FN_BASE
+				and pty < MIR_TY_NULLABLE_BASE
+				and not is_var
+			)
+		) {
+			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		} else if is_var {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		} else if is_extern_direct(pty) {
 			ms_cl_sig_param(c, sig, cl_scalar_ty(pty), CL_EXT_NONE)
@@ -370,6 +396,11 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		} else {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		}
+	}
+
+	while ki < limit and kinds[ki] == NS_VALUE_DESC {
+		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		ki += 1
 	}
 
 	if f.ret_type == MIR_TY_VOID {

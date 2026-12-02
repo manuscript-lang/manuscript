@@ -556,7 +556,7 @@ static IcKnown ic_known_with_fields(MsArena *arena, const MirModule *m, const Mi
         fld_id = in->imm.b;
       } else if (in->op == MOP_Load && in->nargs == 1) {
         const MirInst *p = defs[in->args[0]];
-        if (p != NULL && p->op == MOP_PtrField && p->imm.tag == MI_FIELD) {
+        if (p != NULL && p->op == MOP_PtrField && p->imm.tag == MI_FIELD && p->imm.c == 0) {
           ty_id = p->imm.a;
           fld_id = p->imm.b;
         }
