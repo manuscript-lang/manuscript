@@ -1,0 +1,9 @@
+<DIR>/main.ms:6:12: warning MSL108: Matching an Optional with only a payload arm and null; bind it with 'v := x' and test 'if v != null { ... }', or use `x or default` or an Optional method such as map
+   |
+ 6 |     return match xs.first() {
+   |            ^
+<DIR>/main.ms:13:12: warning MSL109: Matching a Result with only ok and error; use a trailing '?', 'if value := ... { ... }' with 'else { ... }', or a Result method such as get_or(default), is_error, or err
+    |
+ 13 |     return match parse(text) {
+    |            ^
+2 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

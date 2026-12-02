@@ -491,6 +491,34 @@ fn unresolved(message String) String? {
 	return null
 }
 
+// How a file at `file` is written in an import of a file in directory `base`, or `null`
+// when no path names it.
+export fn import_spec(base, file String) String? {
+	rel := relative(base, file)
+	if rel.is_error() { return null }
+
+	spec := rel.get()
+	if spec.contains(
+		"\""
+	) or spec.contains(
+		"\\"
+	) or spec == "" { return null }
+
+	return if spec.starts_with("../") { spec.clone() } else { "./" + spec }
+}
+
+// The edit that adds the import statement `statement` to the document `source`.
+export fn import_edit(source, statement String) String {
+	starts := line_starts(source)
+	site := import_site(source, rows_of(source), starts)
+	text := (
+		(if site.break_first { site.newline } else { "" })
+		+ statement
+		+ site.newline
+	)
+	return edit_json(site.at, site.at, text)
+}
+
 // The import statements of other project files that export `name`, sorted.
 fn project_imports(
 	docs List[Open],
@@ -533,19 +561,9 @@ fn project_imports(
 
 		if not exported { continue }
 
-		rel := relative(base, file)
-		if rel.is_error() { continue }
+		shown := import_spec(base, file)
+		if shown == null { continue }
 
-		spec := rel.get()
-		if spec.contains(
-			"\""
-		) or spec.contains(
-			"\\"
-		) or spec == "" { continue }
-
-		shown := if spec.starts_with(
-			"../"
-		) { spec } else { "./" + spec }
 		out.append(f"import {name} from \"{shown}\"")
 	}
 

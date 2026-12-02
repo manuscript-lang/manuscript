@@ -21,6 +21,7 @@ import (
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
+	TY_NEVER,
 	TY_NULL,
 	TY_SET_BASE,
 	TY_STRING,
@@ -251,7 +252,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 	if node == HIR_NONE or expected == TY_ERROR { return node }
 
 	ety := cx.hir.ty(node)
-	if ety == expected or ety == TY_ERROR { return node }
+	if ety == expected or ety == TY_ERROR or ety == TY_NEVER { return node }
 	if (
 		(ety == TY_STRING and expected == TY_ERROR_VAL)
 		or (ety == TY_ERROR_VAL and expected == TY_STRING)
