@@ -2,6 +2,7 @@
 // ms: allow_effect std.env.read
 
 import (
+	read_file from "@std/os/fs.ms",
 	expect_true from "@std/test/test.ms",
 
 	hover from "./hover.ms",
@@ -86,4 +87,14 @@ test "a label of a built-in collection constructor shows its field" {
 	)
 	expect_true(found != null)?
 	expect_true((found or "").contains("reserve Int?"))?
+}
+
+test "a local of a generic method of the collections shows its type" {
+	path := "/home/user/manuscript/src/stdlib/collections/collections.ms"
+	source := read_file(path).wait()?.decode_utf8() or ""
+	files := {path.clone(): source.clone()}
+	at := source.index_of("var acc = initial") or 0
+	line := source.slice(0, at).split("\n").length() - 1
+	found := hover(path, source, files, std_index_build(), Position(line, 5))
+	expect_true(found.contains("acc A"))?
 }
