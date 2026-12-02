@@ -137,7 +137,6 @@ STATIC_STR_TAG Int := -9223372036854775807 - 1
 // The element type of a list type; Bytes is a list of UInt8.
 fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 	if lty == MIR_TY_BYTES { return MIR_TY_UINT8 }
-
 	return module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
 }
 
