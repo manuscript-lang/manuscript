@@ -11,7 +11,6 @@ import (
 	is_struct_ty, struct_idx from "@hir/types.ms",
 	Ast, NK_FN_DECL, NK_MEMBER from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
-	parse from "@syntax/parser.ms",
 	find_name from "@tooling/occurrences.ms",
 )
 
@@ -97,10 +96,13 @@ fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? 
 		}
 	}
 
-	site := std.methods.get(f"{receiver}.{name}")
-	if site == null { return null }
+	exact := std.methods.get(f"{receiver}.{name}")
+	if exact != null { return site_declaration(exact, receiver) }
 
-	return site_declaration(site)
+	any := std.methods.get(f"*.{name}")
+	if any == null { return null }
+
+	return site_declaration(any, receiver)
 }
 
 // The hover of the member `hit` of the module `file` of `graph`, checked as `hir`.

@@ -67,3 +67,32 @@ test "a type parameter reads as itself and a built-in type as its declaration" {
 	built_in := hover(path, source, overlay, index, Position(0, 19))
 	expect_true(built_in.contains("type List[T]"))?
 }
+
+test "an operation of a built-in type reads as a method of that type" {
+	source := "fn main() Void {\n\tname := \"ab\"\n\tprint(name.starts_with(\"a\"))\n\tprint(name.clone())\n}\n"
+	path := canonical_path(f"{working_directory().get_or(".")}/src/hover_probe.ms")
+	var overlay = Map[String, String]()
+	overlay[path.clone()] = source.clone()
+
+	index := std_index_build()
+	starts := hover(path, source, overlay, index, Position(2, 18))
+	expect_true(starts.contains("fn String.starts_with(prefix String) Bool"))?
+
+	cloned := hover(path, source, overlay, index, Position(3, 15))
+	expect_true(cloned.contains("fn String.clone() String"))?
+}
+
+test "a field and an enum case read where they are declared" {
+	source := "type Box {\n\t// The item.\n\titem Int\n}\n\nenum Kind {\n\tBig\n\tSmall(size Int)\n}\n\nfn main() Void {\n}\n"
+	field := shown(source, 2, 2)
+	expect_true(field.contains("item Int"))?
+	expect_true(field.contains("The item."))?
+	expect_true(shown(source, 7, 2).contains("Small Kind"))?
+}
+
+test "a loop variable reads as the type of what the loop walks" {
+	source := "fn main() Void {\n\titems := [\"a\"]\n\tfor item in items {\n\t\tprint(item)\n\t}\n\tfor i in 0..2 {\n\t\tprint(i)\n\t}\n}\n"
+	expect_true(shown(source, 2, 6).contains("item String"))?
+	expect_true(shown(source, 5, 6).contains("i Int"))?
+	expect_true(shown(source, 3, 9).contains("item String"))?
+}

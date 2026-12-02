@@ -10,29 +10,22 @@ import (
 	StdIndex, site_declaration from "./std_index.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
 	read_fn_param_type_node from "@hir/check_helpers.ms",
-	check_project_hir from "@hir/check_project.ms",
-	HK_LOCAL_DEF, HirModule from "@hir/hir.ms",
+	check_project_hir, check_project_hir_std from "@hir/check_project.ms",
+	HK_FOR_LIST, HK_FOR_RANGE, HK_LOCAL_DEF, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	load_project_overlay from "@project/loader.ms",
 	AST_NONE,
 	Ast,
-	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_FN_DECL,
 	NK_IMPORT_DECL,
-	NK_INTERFACE_DECL from "@syntax/ast.ms",
+	NK_TYPE_DECL from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	lex from "@syntax/lexer.ms",
 	parse from "@syntax/parser.ms",
-	TK_ARROW,
-	TK_EOF,
-	TK_LBRACE,
-	TK_LBRACKET,
-	TK_LPAREN,
-	TK_NEWLINE,
-	TK_RBRACKET,
-	TK_RPAREN from "@syntax/token.ms",
 	declaration_comment from "@tooling/doc_comment.ms",
+	OCC_CASE,
+	OCC_FIELD,
 	OCC_IMPORT,
 	OCC_LOCAL,
 	OCC_METHOD,
@@ -92,6 +85,60 @@ fn param_type_text(ast Ast, source String, at Int, name String) String? {
 	return null
 }
 
+// The hover of the field or enum case declared at `at`: `name Type` or `Case Enum`,
+// with the comment above it.
+fn member_declaration_text(
+	source String,
+	ast Ast,
+	at Int,
+	name String,
+	is_case Bool,
+) String? {
+	for decl in ast.decls {
+		span := ast.span(decl)
+		if at < span.start.to_int() or at >= span.end.to_int() { continue }
+
+		tag := ast.tag(decl)
+		if tag != NK_TYPE_DECL and tag != NK_ENUM_DECL { continue }
+
+		var shown = ""
+
+		if is_case {
+			shown = ast.strings.get(ast.lhs(decl)).clone()
+		} else {
+			ex := ast.rhs(decl).to_int()
+
+			for i in 0..ast.extra[ex + 1].to_int() {
+				if ast.strings.get(
+					ast.extra[ex + 2 + i * 3]
+				) != name { continue }
+
+				node := ast.extra[ex + 3 + i * 3]
+				if node == AST_NONE { return null }
+
+				t := ast.span(node)
+				shown = source.slice(
+					t.start.to_int(),
+					type_end(
+						source,
+						t.start.to_int(),
+						t.end.to_int(),
+					),
+				).clone()
+			}
+		}
+
+		if shown.is_empty() { return null }
+
+		line := position_at(source, line_starts(source), at).line + 1
+		docs := declaration_comment(source, at, line)
+		text := f"```manuscript\n{name} {shown}\n```"
+		return if docs.is_empty() { text } else { f"{text}\n\n{docs}" }
+	}
+
+	return null
+}
+
 // The declaration an imported name comes from, shown as in its own module.
 fn import_text(
 	path,
@@ -146,8 +193,8 @@ fn import_text(
 	return null
 }
 
-// The project around `path`, checked with the document as a whole module of it (the
-// checker reaches the bodies of bundled modules only from their callers).
+// The project around `path`, checked. A bundled module opened on its own has all its
+// bodies checked: the checker reaches those of bundled modules only from their callers.
 type Checked {
 	graph ProjectGraph
 	hir HirModule
@@ -158,12 +205,52 @@ fn checked(path String, overlay Map[String, String]) Checked? {
 	loaded := load_project_overlay(path, overlay)
 	if loaded.is_error() { return null }
 
-	var graph = loaded.get().clone()
+	graph := loaded.get().clone()
 	file := graph.path_to_id.get(path)
 	if file == null { return null }
 
-	graph.modules[file.to_int()].is_stdlib = false
-	return Checked(graph: graph.clone(), hir: check_project_hir(graph), file: file)
+	hir := if graph.modules[file.to_int()].is_stdlib {
+		check_project_hir_std(graph)
+	} else {
+		check_project_hir(graph)
+	}
+	return Checked(graph: graph.clone(), hir: hir, file: file)
+}
+
+// The type of the variable of the `for` statement written at `at`, from the locals of
+// the function around it.
+fn loop_type_text(done Checked, at Int) String? {
+	hir := done.hir
+	var best = 0
+
+	for id in 1..hir.tags.length() {
+		if hir.tags[id] != HK_FOR_RANGE and hir.tags[id] != HK_FOR_LIST { continue }
+
+		span := hir.spans[id]
+		if span.file != done.file or span.start.to_int() > at or span.end.to_int() <= at {
+			continue
+		}
+
+		if best == 0 or span.start > hir.spans[best].start { best = id }
+	}
+
+	if best == 0 { return null }
+
+	span := hir.spans[best]
+
+	for func in hir.funcs {
+		inside := (
+			func.span.file == span.file
+			and func.span.start <= span.start
+			and func.span.end >= span.end
+		)
+		local := hir.a[best].to_int()
+		if inside and local < func.local_types.length() {
+			return type_show(hir, func.local_types[local])
+		}
+	}
+
+	return null
 }
 
 // The type of the local declared at `at`, from its definition in the checked project.
@@ -239,7 +326,7 @@ fn std_type_text(std StdIndex, name String) String? {
 	site := std.methods.get(f"type {name}")
 	if site == null { return null }
 
-	return site_declaration(site)
+	return site_declaration(site, name)
 }
 
 // The `textDocument/hover` result.
@@ -259,6 +346,15 @@ export fn hover(
 
 	if hit.kind == OCC_PARAM {
 		shown = param_type_text(ast, source, hit.def_start, hit.name)
+	} else if hit.kind == OCC_FIELD or hit.kind == OCC_CASE {
+		shown = member_declaration_text(
+			source,
+			ast,
+			hit.def_start,
+			hit.name,
+			hit.kind == OCC_CASE,
+		)
+		if shown != null { return result_json(source, hit, shown or "") }
 	} else if hit.kind == OCC_TYPE_PARAM {
 		shown = hit.name.clone()
 	} else if hit.kind == OCC_TOP or hit.kind == OCC_METHOD {
@@ -273,10 +369,17 @@ export fn hover(
 		if shown != null { return result_json(source, hit, shown or "") }
 	} else if hit.kind == OCC_LOCAL {
 		done := checked(path, overlay)
-		if done != null { shown = local_type_text(done, hit.def_start) }
+
+		if done != null {
+			shown = local_type_text(done, hit.def_start)
+			if shown == null { shown = loop_type_text(done, hit.def_start) }
+		}
 	}
 
-	if shown == null { return "null" }
+	// A type the checker could not make out is not shown.
+	if shown == null or (shown or "").contains(
+		"<error>"
+	) { return "null" }
 
 	return result_json(source, hit, f"```manuscript\n{hit.name} {shown or ""}\n```")
 }

@@ -1,7 +1,7 @@
 // The hover text of a declaration: its header as written, the keyword of a type, and
 // the comment above it.
 import (
-	Position, line_starts, position_at from "./text.ms",
+	line_starts, position_at from "./text.ms",
 	Ast,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
@@ -17,6 +17,7 @@ import (
 	TK_RBRACKET,
 	TK_RPAREN from "@syntax/token.ms",
 	declaration_comment from "@tooling/doc_comment.ms",
+	find_name from "@tooling/occurrences.ms",
 )
 
 // Where the header of a function declared at `start` ends: before its body or, with
@@ -92,4 +93,46 @@ export fn declaration_text(source String, ast Ast, at Int) String? {
 	}
 
 	return null
+}
+
+// `text` with each whole word `from` written as `to`.
+fn replace_word(text, from, to String) String {
+	var out = text.clone()
+	var at = find_name(out, 0, from)
+
+	while at >= 0 {
+		out = out.slice(0, at) + to + out.slice(at + from.length(), out.length())
+		at = find_name(out, at + to.length(), from)
+	}
+
+	return out
+}
+
+// The hover of an operation an `...Operations` interface lists, shown for `receiver`:
+// `fn starts_with(prefix String) Bool` reads `fn String.starts_with(prefix String) Bool`,
+// and `T` stands for the receiver.
+export fn operation_text(source String, name_start Int, receiver String) String {
+	var line_start = name_start
+	while line_start > 0 and source.slice(line_start - 1, line_start) != "\n" {
+		line_start -= 1
+	}
+
+	written := source.slice(line_start, header_end(source, line_start)).trim().clone()
+	fn_at := find_name(written, 0, "fn")
+	var header = written.clone()
+
+	if fn_at >= 0 {
+		modes := written.slice(0, fn_at).trim()
+		rest := written.slice(fn_at + 3, written.length())
+		header = if modes.is_empty() {
+			f"fn {receiver}.{rest}"
+		} else {
+			f"fn {modes} {receiver}.{rest}"
+		}
+	}
+
+	line := position_at(source, line_starts(source), line_start).line + 1
+	docs := declaration_comment(source, line_start, line)
+	text := f"```manuscript\n{replace_word(header, "T", receiver)}\n```"
+	return if docs.is_empty() { text } else { f"{text}\n\n{docs}" }
 }

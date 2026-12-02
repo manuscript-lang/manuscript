@@ -9,7 +9,7 @@ import (
 	working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
 
-	declaration_text from "./declaration_text.ms",
+	declaration_text, operation_text from "./declaration_text.ms",
 	find_stdlib_root from "@project/stdlib.ms",
 	Ast,
 	NK_ENUM_DECL,
@@ -26,6 +26,9 @@ import (
 export type MethodSite {
 	path String
 	name_start Int
+	// Written in an `...Operations` interface, which stands for the receiver types it
+	// lists: the receiver is put into the declaration when it is shown.
+	operation Bool = false
 }
 
 export type StdIndex {
@@ -40,6 +43,20 @@ export fn receiver_of(ast Ast, decl UInt32) String {
 	if idx >= ast.extra.length() or ast.extra[idx] == 0 { return "" }
 
 	return ast.strings.get(ast.extra[idx]).clone()
+}
+
+// The receivers an operations interface describes: `*` for every type.
+fn operation_receivers(name String) List[String] {
+	if name == "ValueOperations" or name == "CloneOperations" { return ["*"] }
+
+	integers := ["Int", "Int8", "Int16", "Int32", "UInt8", "UInt16", "UInt32", "UInt64"]
+	if name == "IntegerOperations" { return integers }
+	if name == "SignedIntegerOperations" { return ["Int", "Int8", "Int16", "Int32"] }
+	if name.ends_with("Operations") {
+		return [name.slice(0, name.length() - 10).clone()]
+	}
+
+	return []
 }
 
 export fn std_index_build() StdIndex {
@@ -71,6 +88,30 @@ export fn std_index_build() StdIndex {
 			)
 			if tag != NK_FN_DECL and not is_type { continue }
 
+			if tag == NK_INTERFACE_DECL {
+				iface := ast.strings.get(ast.lhs(decl)).clone()
+				ex := ast.rhs(decl).to_int()
+
+				for k in 0..ast.extra[ex + 1].to_int() {
+					member := ast.extra[ex + 2 + k]
+					member_name := ast.strings.get(ast.lhs(member)).clone()
+					member_at := find_name(
+						text,
+						ast.span(member).start.to_int(),
+						member_name,
+					)
+					if member_at < 0 { continue }
+
+					for receiver in operation_receivers(iface) {
+						index.methods[f"{receiver}.{member_name}"] = MethodSite(
+							path: path.clone(),
+							name_start: member_at,
+							operation: true,
+						)
+					}
+				}
+			}
+
 			recv := if is_type { "type" } else { receiver_of(ast, decl) }
 			if recv.is_empty() { continue }
 
@@ -88,13 +129,14 @@ export fn std_index_build() StdIndex {
 	return index
 }
 
-// The hover text of the declaration at `site`.
-export fn site_declaration(site MethodSite) String? {
+// The hover text of the declaration at `site`; `receiver` is the type it is shown for.
+export fn site_declaration(site MethodSite, receiver String) String? {
 	raw := read_file(site.path).wait()
 	if raw.is_error() { return null }
 
 	text := raw.get().into_string()
 	if text == null { return null }
+	if site.operation { return operation_text(text, site.name_start, receiver) }
 
 	return declaration_text(text, parse(0, text), site.name_start)
 }

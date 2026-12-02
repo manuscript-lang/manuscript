@@ -23,6 +23,8 @@ import (
 	NK_TYPE_DECL,
 	NK_TYPE_REF,
 	NK_VAR from "@syntax/ast.ms",
+	lex from "@syntax/lexer.ms",
+	TK_IDENT, TokenList from "@syntax/token.ms",
 )
 
 export OCC_TOP UInt8 := 0
@@ -32,6 +34,9 @@ export OCC_IMPORT UInt8 := 3
 export OCC_TYPE_PARAM UInt8 := 4
 // A method name where its declaration writes it; calls are not tied to it.
 export OCC_METHOD UInt8 := 5
+// A field of a record type, and a case of an enum, where their declarations write them.
+export OCC_FIELD UInt8 := 6
+export OCC_CASE UInt8 := 7
 
 // One name an import brings in: where the import path names it (`orig`), and where it
 // is bound here (`local`, after `as` when there is one).
@@ -120,6 +125,22 @@ fn is_word(b UInt8) Bool {
 		or (b >= 97 and b <= 122)
 		or b == 95
 	)
+}
+
+// The offset of the first identifier token spelled `name` at or after `from`, or -1:
+// unlike `find_name`, it does not stop at the name in a comment or string.
+export fn find_identifier(source String, from Int, name String) Int {
+	return identifier_in(lex(0, source).tokens, source, from, name)
+}
+
+fn identifier_in(tokens TokenList, source String, from Int, name String) Int {
+	for i in 0..tokens.kinds.length() {
+		a := tokens.starts[i].to_int()
+		if a < from or tokens.kinds[i] != TK_IDENT { continue }
+		if source.slice(a, tokens.ends[i].to_int()) == name { return a }
+	}
+
+	return -1
 }
 
 // The offset of the first whole-word `name` at or after `from`, or -1.
@@ -400,6 +421,54 @@ fn var Resolver.walk_methods() Void {
 	}
 }
 
+// The fields of every record type and the cases of every enum, where they are written.
+fn var Resolver.walk_members() Void {
+	tokens := lex(0, self.source).tokens
+
+	for decl in self.ast.decls.clone() {
+		tag := self.ast.tag(decl)
+		if tag != NK_TYPE_DECL and tag != NK_ENUM_DECL { continue }
+
+		ex := self.ast.rhs(decl).to_int()
+		count := self.ast.extra[ex + 1].to_int()
+		var from = self.ast.span(decl).start.to_int()
+		from = find_name(
+			self.source,
+			from,
+			self.ast.strings.get(self.ast.lhs(decl)).clone(),
+		)
+		if from < 0 { continue }
+
+		var at = ex + 2
+
+		for _i in 0..count {
+			name := self.ast.strings.get(self.ast.extra[at]).clone()
+			first := identifier_in(tokens, self.source, from, name)
+			if first < 0 { break }
+
+			from = first + name.view_bytes().length()
+			self.out.append(
+				Occurrence(
+					start: first,
+					end: from,
+					name: name,
+					def_start: first,
+					def_end: from,
+					kind: if tag == NK_TYPE_DECL { OCC_FIELD } else { OCC_CASE },
+				)
+			)
+
+			if tag == NK_TYPE_DECL {
+				at += 3
+			} else {
+				// A case: its name, its field count, and what the fields take.
+				fields := self.ast.extra[at + 1].to_int()
+				at += 2 + fields * 2
+			}
+		}
+	}
+}
+
 // The top-level declaration whose text holds `at`, or 0.
 fn Resolver.decl_around(at Int) UInt32 {
 	for decl in self.ast.decls {
@@ -490,5 +559,6 @@ export fn occurrences(ast Ast, source String) List[Occurrence] {
 
 	r.walk_types()
 	r.walk_methods()
+	r.walk_members()
 	return r.out
 }

@@ -6,6 +6,8 @@ import (
 	lex from "@syntax/lexer.ms",
 	parse from "@syntax/parser.ms",
 	TK_IDENT from "@syntax/token.ms",
+	OCC_CASE,
+	OCC_FIELD,
 	OCC_IMPORT,
 	OCC_METHOD,
 	OCC_TOP,
@@ -51,7 +53,12 @@ fn Index.at(position Position) Occurrence? {
 	for item in self.found {
 		// Only names tied to a declaration of this module navigate: a built-in type
 		// has none, and a call is not tied to the method it calls.
-		if item.def_start < 0 or item.kind == OCC_METHOD { continue }
+		if (
+			item.def_start < 0
+			or item.kind == OCC_METHOD
+			or item.kind == OCC_FIELD
+			or item.kind == OCC_CASE
+		) { continue }
 		if item.start <= offset and offset <= item.end { return item.clone() }
 	}
 
