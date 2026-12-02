@@ -109,9 +109,14 @@ fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? 
 	if exact != null { return site_declaration(exact, receiver) }
 
 	any := std.methods.get(f"*.{name}")
-	if any == null { return null }
+	if any != null { return site_declaration(any, receiver) }
 
-	return site_declaration(any, receiver)
+	// The checker gives `BytesBuilder` the type of `Bytes` (issue 7683); remove this
+	// fallback once it keeps them apart.
+	builder := std.methods.get(f"BytesBuilder.{name}")
+	if receiver != "Bytes" or builder == null { return null }
+
+	return site_declaration(builder, "BytesBuilder")
 }
 
 // The hover of the member `hit` of the module `file` of `graph`, checked as `hir`.
