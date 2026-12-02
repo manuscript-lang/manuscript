@@ -152,3 +152,15 @@ test "survey" {
 		}
 	}
 }
+
+test "definitions of members replay across files" {
+	result := replay(cases_root() + "/multi_file_navigation", "$VERSION")
+	expect_true(result.failed == "")?
+
+	for i in 0..result.expected.length() {
+		line := result.expected[i]
+		if not [2, 3, 4].any(n => line.contains(f"\"id\":{n},")) { continue }
+
+		expect_true(result.actual[i] == line)?
+	}
+}
