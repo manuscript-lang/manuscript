@@ -2,7 +2,7 @@
 // what a receiver is (`s.length() == 0` on a String) read it here, as the C lint reads
 // the type facts of the checked program (src/tooling/lint.c).
 import (
-	HK_CALL, HirModule from "@hir/hir.ms",
+	HK_CALL, HK_EXPR_STMT, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 )
 
@@ -33,7 +33,9 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 
 		key := span_key(span.start, span.end)
 
-		if span.end > span.start {
+		// A statement shares its span with the expression it holds, whose type is the
+		// one the rules want.
+		if span.end > span.start and hir.tags[i] != HK_EXPR_STMT {
 			ty := hir.tys[i].to_int()
 			if not shown.contains(ty) { shown[ty] = type_show(hir, hir.tys[i]) }
 			files[span.file.to_int()].names[key] = shown[ty].clone()
