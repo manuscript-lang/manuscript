@@ -16,10 +16,11 @@ import (
 	discover_files from "@project/discover.ms",
 	load_project from "@project/loader.ms",
 	Manifest, load_manifest from "@project/manifest.ms",
-	render_json_plain_diag from "@tooling/diag_fmt.ms",
+	plain_entry from "@tooling/diag_fmt.ms",
 	format_source from "@tooling/fmt.ms",
 	drop_redundant_labels, format_drop_labels_error from "@tooling/fmt_labels.ms",
-	FmtFileOutcome, format_file_outcome, render_fmt_json from "@tooling/fmt_report.ms",
+	FmtFileOutcome, fmt_document, format_file_outcome from "@tooling/fmt_report.ms",
+	JsonEntry, render from "@tooling/json_document.ms",
 )
 
 type FmtOptions {
@@ -98,8 +99,8 @@ fn target_files(target String) List[String]! {
 	return ok(found)
 }
 
-fn unreadable(message, path String) String {
-	return render_json_plain_diag("MSF002", "format", message, path)
+fn unreadable(message, path String) JsonEntry {
+	return plain_entry("MSF002", "format", message, path)
 }
 
 fn failed(display, message String) FmtFileOutcome {
@@ -107,8 +108,8 @@ fn failed(display, message String) FmtFileOutcome {
 		display.clone(),
 		"error",
 		true,
-		unreadable(message, display),
 		message.clone(),
+		unreadable(message, display),
 	)
 }
 
@@ -182,8 +183,8 @@ export fn fmt_outcomes(
 					target.clone(),
 					"error",
 					false,
+					message.clone(),
 					unreadable(message, target),
-					message,
 				)
 			)
 			continue
@@ -238,7 +239,7 @@ fn run_fmt(options FmtOptions) Int! {
 	}
 
 	if options.json {
-		void stdout().write(render_fmt_json(outcomes)).get()
+		void stdout().write(render(fmt_document(outcomes))).get()
 	}
 	return ok(status)
 }

@@ -9,14 +9,23 @@ import (
 	working_directory from "@std/os/env.ms",
 	read_file, write_file from "@std/os/fs.ms",
 
-	SourceFix, check_file_report from "./check_file.ms",
+	SourceFix, check_file_report, load_checked from "./check_file.ms",
 	display_of from "./fmt_command.ms",
+	JsonDiag, diagnostics_document from "./report_json.ms",
+	Package from "@project/attach.ms",
 	PrintableDiag,
+	findings_document,
+	offset_to_pos,
 	plain_pos,
-	render_findings_json,
 	render_findings_terminal from "@tooling/diag_fmt.ms",
-	lint_printable, lint_source from "@tooling/lint.ms",
+	render from "@tooling/json_document.ms",
+	lint_printable from "@tooling/lint.ms",
+	lint_project from "@tooling/lint_project.ms",
 )
+
+// The rules that read the source text alone, whose columns count plain characters; the
+// others read the checker's facts.
+PLAIN_RULES := ["MSL001", "MSL002", "MSL133"]
 
 // What one lint run produced.
 export type LintRun {
@@ -49,6 +58,20 @@ fn fix_less(a, b SourceFix) Int {
 	return a.replacement.compare(b.replacement)
 }
 
+// What diagnostics call a file of a fetched package: `@<id>/<path below the package>`.
+fn package_display(packages List[Package], path String) String? {
+	for package in packages {
+		if package.member or not path.starts_with(
+			f"{package.root}/"
+		) { continue }
+
+		relative := path.slice(package.root.length() + 1, path.length())
+		return f"@{package.id}/{relative}"
+	}
+
+	return null
+}
+
 // One run over `targets`: the type errors of an input that does not check, else the
 // lint findings of its user modules.
 export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
@@ -57,7 +80,7 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 	var sources = Map[String, String]()
 	var fixes = List[SourceFix]()
 	var failed = List[String]()
-	var failed_entries = List[String]()
+	var failed_entries = List[JsonDiag]()
 	var seen = List[String]()
 
 	for target in targets {
@@ -66,24 +89,37 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 
 		if report.code != 0 {
 			failed.append(report.err.clone())
-			failed_entries.extend(report.entries.clone())
+			failed_entries.extend(report.diagnostics.clone())
 			continue
 		}
 
-		for file in report.files {
-			if seen.contains(file.path) { continue }
+		loaded := load_checked(target, true)
+		if loaded.is_error() { continue }
 
-			seen.append(file.path.clone())
+		project := loaded.get().clone()
 
-			shown := display_of(file.path, cwd)
-			sources.add(shown.clone(), file.source.clone())
+		for found in lint_project(
+			project.graph.clone(),
+			project.hir.clone(),
+			project.packages.clone(),
+		) {
+			module := project.graph.modules[found.module].clone()
+			if seen.contains(module.path) { continue }
 
-			for finding in lint_source(file.path, file.source) {
-				diags.append(lint_printable(shown, finding.clone()))
+			seen.append(module.path.clone())
+
+			package_name := package_display(project.packages, module.path)
+			shown := package_name.clone() or display_of(module.path, cwd)
+			sources.add(shown.clone(), module.source.clone())
+
+			for finding in found.findings {
+				var printable = lint_printable(shown, finding.clone())
+				printable.semantic = not PLAIN_RULES.contains(finding.code)
+				diags.append(printable)
 				if finding.has_fix {
 					fixes.append(
 						SourceFix(
-							file.path.clone(),
+							module.path.clone(),
 							finding.fix_start.to_int(),
 							finding.fix_end.to_int(),
 							finding.replacement.clone(),
@@ -95,11 +131,7 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 	}
 
 	if not failed.is_empty() {
-		document := if failed_entries.is_empty() {
-			"{\n  \"format\": 1,\n  \"diagnostics\": []\n}"
-		} else {
-			f"\{\n  \"format\": 1,\n  \"diagnostics\": [\n{failed_entries.join(",\n")}\n  ]\n\}"
-		}
+		document := render(diagnostics_document(failed_entries.clone()))
 		return LintRun(1, failed.join(""), document, [], 0, fixes)
 	}
 
@@ -108,12 +140,12 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 	lines := diags.map(
 		d => f"{d.file}:{position_text(sources.get(d.file) or "", d)}: {d.message}"
 	)
-	json_text := render_findings_json(diags, sources, false, "", "")
+	json_text := render(findings_document(diags, sources))
 	code := if errors > 0 or (deny_warnings and warnings > 0) { 1 } else { 0 }
 	return LintRun(
 		code,
 		render_findings_terminal(cwd, diags, sources, deny_warnings),
-		json_text.trim_end().clone(),
+		json_text,
 		lines,
 		warnings,
 		fixes,
@@ -121,7 +153,11 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 }
 
 fn position_text(source String, d PrintableDiag) String {
-	pos := plain_pos(source, d.span.start)
+	pos := if d.semantic {
+		offset_to_pos(source, d.span.start)
+	} else {
+		plain_pos(source, d.span.start)
+	}
 	return f"{pos.line}:{pos.column}"
 }
 

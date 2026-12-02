@@ -15,6 +15,7 @@ import (
 	line_of_offset from "./lint_effects.ms",
 	LintFinding, lint_fix from "./lint_finding.ms",
 	HK_CALL, HK_PRINT, HirModule from "@hir/hir.ms",
+	Package from "@project/attach.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
 
@@ -97,7 +98,24 @@ type Site {
 }
 
 // Every MSL116 finding of the project modules of `graph`.
-export fn lint_project_effects(graph ProjectGraph, hir HirModule) List[ProjectFinding] {
+// The effects the fetched package holding `path` declares, or an absent scope for a
+// file of the project itself or of a workspace member.
+fn package_cap(packages List[Package], path String) ReachScope {
+	for package in packages {
+		if not package.member and path.starts_with(f"{package.root}/") {
+			return ReachScope(true, package.manifest.effects.clone())
+		}
+	}
+	return ReachScope()
+}
+
+// `packages` are the ones the project attached: a callable of a fetched package may
+// reach only the effects that package's manifest declares.
+export fn lint_project_effects(
+	graph ProjectGraph,
+	hir HirModule,
+	packages List[Package] = [],
+) List[ProjectFinding] {
 	var lines = List[SourceLines]()
 	var headers = List[Directives]()
 
@@ -136,6 +154,7 @@ export fn lint_project_effects(graph ProjectGraph, hir HirModule) List[ProjectFi
 			continue
 		}
 
+		cap := package_cap(packages, module.path)
 		above := directives_above(
 			lines[file],
 			line_of_offset(lines[file], f.span.start.to_int()),
@@ -150,10 +169,11 @@ export fn lint_project_effects(graph ProjectGraph, hir HirModule) List[ProjectFi
 				file: module.path.clone(),
 				pos: f.span.start,
 				project: true,
-				entry: label == "main",
+				entry: label == "main" and not cap.present,
 				declared: declared,
 				allow_fn: scope_of(above),
 				allow_file: scope_of(headers[file]),
+				cap: cap,
 			)
 		)
 	}
