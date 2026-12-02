@@ -54,3 +54,39 @@ test "completion replays every result" {
 		expect_true(result.actual[i] == line)?
 	}
 }
+
+// Signature help of the recorded sessions. Not yet answered: a generic call with its
+// type arguments inferred (`first[Int]`), a prelude function, and a function value.
+SIGNATURE_GAPS List[String] := [
+	"signature:7", "signature_forms:2", "signature_forms:4", "signature_forms:12"
+]
+
+test "signature help replays every result but the known gaps" {
+	base := cases_root()
+
+	for name in ["signature", "signature_forms"] {
+		result := replay(base + "/" + name, "$VERSION")
+		expect_true(result.failed == "")?
+
+		for i in 0..result.expected.length() {
+			line := result.expected[i]
+			if not line.contains(
+				"\"result\":"
+			) or not line.contains(
+				"\"id\":"
+			) { continue }
+
+			skipped := SIGNATURE_GAPS.filter(
+				gap => (
+					gap.starts_with(f"{name}:")
+					and line.contains(
+						f"\"id\":{gap.slice(name.length() + 1, gap.length())},"
+					)
+				)
+			)
+			if not skipped.is_empty() { continue }
+
+			expect_true(result.actual[i] == line)?
+		}
+	}
+}
