@@ -14,6 +14,7 @@ import (
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT64,
 	MIR_TY_VOID,
+	MOP_ADD,
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BRIF,
@@ -530,4 +531,28 @@ test "preserves faulting callee frames when source_files is non-empty while inli
 
 	// Non-faulting callee (MOP_CMP_GT only) still inlines.
 	expect_false(has_op(opt.funcs[find_func(opt, "call_pos")], MOP_CALL))?
+}
+
+test "range analysis elides checked addition in bounded loops while keeping unbounded checks" {
+	src := """
+		export fn sum_1000() Int {
+			var t = 0
+			for i in 0..1000 {
+				t += i
+			}
+			return t
+		}
+
+		export fn add_param(x Int) Int => x + 1
+	"""
+	mir := lower_hir(check_ast(parse(0, src)))
+	opt := optimize_mir(mir)?
+	expect_equal(verify_mir(opt).length(), 0)?
+
+	// Bounded loop counter and accumulator elide all checked additions.
+	expect_false(has_op(opt.funcs[find_func(opt, "sum_1000")], MOP_ADD_CHK))?
+	expect_true(has_op(opt.funcs[find_func(opt, "sum_1000")], MOP_ADD))?
+
+	// Unbounded parameter addition retains overflow check.
+	expect_true(has_op(opt.funcs[find_func(opt, "add_param")], MOP_ADD_CHK))?
 }

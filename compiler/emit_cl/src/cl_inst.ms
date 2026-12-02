@@ -144,6 +144,7 @@ import (
 	MIR_TY_UINT16,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
+	MOP_ADD,
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
@@ -206,6 +207,7 @@ import (
 	MOP_MAP_SET,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
+	MOP_MUL,
 	MOP_MUL_CHK,
 	MOP_NEG_CHK,
 	MOP_NOT,
@@ -246,6 +248,7 @@ import (
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
+	MOP_SUB,
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
@@ -1763,6 +1766,21 @@ export fn emit_inst(
 			cx.vals[a.to_int()],
 			ms_cl_iconst(b, CL_I8, 1),
 		)
+		return
+	}
+
+	if op == MOP_ADD {
+		cx.vals[i] = ms_cl_binary(b, CL_IADD, cx.vals[a.to_int()], cx.vals[bv.to_int()])
+		return
+	}
+
+	if op == MOP_SUB {
+		cx.vals[i] = ms_cl_binary(b, CL_ISUB, cx.vals[a.to_int()], cx.vals[bv.to_int()])
+		return
+	}
+
+	if op == MOP_MUL {
+		cx.vals[i] = ms_cl_binary(b, CL_IMUL, cx.vals[a.to_int()], cx.vals[bv.to_int()])
 		return
 	}
 
