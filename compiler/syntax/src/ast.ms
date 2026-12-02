@@ -92,6 +92,12 @@ export type Ast {
 	tparam_bounds List[UInt32] = []
 	tparam_defaults List[UInt32] = []
 	opaque_decls List[UInt32] = []
+	exported_aliases List[UInt32] = []
+	extern_decls List[UInt32] = []
+	union_types List[UInt32] = []
+	iface_method_decls List[UInt32] = []
+	iface_method_modes List[UInt32] = []
+	iface_method_starts List[UInt32] = []
 	receiver_decls List[UInt32] = []
 	receiver_param_counts List[UInt32] = []
 }
@@ -136,6 +142,104 @@ fn var Ast.add_type_params(decl UInt32, params TypeParamList) Void {
 	self.tparam_defaults.extend(params.defaults)
 }
 
+// Passing mode of parameter `i` of function `decl`: 1 for `move`, 2 for `hold`, 0
+// otherwise (`var` is recorded separately).
+fn Ast.fn_param_mode(decl UInt32, i Int) UInt32 {
+	ex := self.b[decl.to_int()].to_int()
+	pcount := self.extra[ex + 2].to_int()
+	idx := ex + 6 + pcount * 5 + i
+	return if idx < self.extra.length() { self.extra[idx] } else { 0 }
+}
+
+// Source offset of the name of parameter `i` of function `decl`.
+fn Ast.fn_param_start(decl UInt32, i Int) UInt32 {
+	ex := self.b[decl.to_int()].to_int()
+	pcount := self.extra[ex + 2].to_int()
+	idx := ex + 6 + pcount * 6 + i
+	return if idx < self.extra.length() { self.extra[idx] } else { 0 }
+}
+
+// Passing mode of parameter `i` of function type `node`: 1 `move`, 2 `hold`, 4 `var`.
+fn Ast.fn_type_param_mode(node UInt32, i Int) UInt32 {
+	ex := self.a[node.to_int()].to_int()
+	count := self.extra[ex].to_int()
+	idx := ex + 1 + count + i
+	return if idx < self.extra.length() { self.extra[idx] } else { 0 }
+}
+
+// Source offset of field `i` of type declaration `decl`.
+fn Ast.type_field_start(decl UInt32, i Int) UInt32 {
+	ex := self.b[decl.to_int()].to_int()
+	count := self.extra[ex + 1].to_int()
+	return self.extra[ex + 2 + count * 3 + i]
+}
+
+// Source offset of case `c` of enum declaration `decl`, or of field `f` of that case
+// when `f` is not negative.
+fn Ast.enum_member_start(decl UInt32, c, f Int) UInt32 {
+	ex := self.b[decl.to_int()].to_int()
+	cases := self.extra[ex + 1].to_int()
+	var counts = List[Int]()
+	var cursor = ex + 2
+
+	for _i in 0..cases {
+		cnt := self.extra[cursor + 1].to_int()
+		counts.append(cnt)
+		cursor += 2 + cnt * 2
+	}
+
+	for i in 0..cases {
+		if i == c {
+			return if f < 0 { self.extra[cursor] } else { self.extra[cursor + 1 + f] }
+		}
+
+		cursor += 1 + counts[i]
+	}
+
+	return 0
+}
+
+// Whether the type alias `decl` was written `export type`.
+fn Ast.is_exported_alias(decl UInt32) Bool {
+	for d in self.exported_aliases {
+		if d == decl { return true }
+	}
+	return false
+}
+
+// How an interface method is written before its `fn`: 4 for `var`, 8 for `move`
+// (the receiver bits of a function's flags), 0 otherwise.
+fn Ast.interface_method_mode(decl UInt32) UInt32 {
+	for i in 0..self.iface_method_decls.length() {
+		if self.iface_method_decls[i] == decl { return self.iface_method_modes[i] }
+	}
+	return 0
+}
+
+// Where an interface method starts, including a mode word before its `fn`.
+fn Ast.interface_method_start(decl UInt32) UInt32 {
+	for i in 0..self.iface_method_decls.length() {
+		if self.iface_method_decls[i] == decl { return self.iface_method_starts[i] }
+	}
+	return self.spans[decl.to_int()].start
+}
+
+// Whether type node `node` is a union `A | B` (its extra holds the two sides).
+fn Ast.is_union_type(node UInt32) Bool {
+	for n in self.union_types {
+		if n == node { return true }
+	}
+	return false
+}
+
+// Whether `decl` was written `extern type`.
+fn Ast.is_extern_decl(decl UInt32) Bool {
+	for d in self.extern_decls {
+		if d == decl { return true }
+	}
+	return false
+}
+
 // Whether `decl` was written `opaque type` or `opaque enum`.
 fn Ast.is_opaque(decl UInt32) Bool {
 	for d in self.opaque_decls {
@@ -156,7 +260,13 @@ fn Ast.receiver_type_param_count(decl UInt32) Int {
 }
 
 // Type parameters of `decl` with their bound and default type nodes.
-fn Ast.type_param_info(decl UInt32) List[TypeParamInfo] {
+fn Ast.type_param_info(decl UInt32) List[TypeParamInfo] => self.type_param_info_after(
+	decl,
+	0,
+)
+
+// Those after the first `skip` (a method's own, past its receiver's).
+fn Ast.type_param_info_after(decl UInt32, skip Int) List[TypeParamInfo] {
 	var out = List[TypeParamInfo]()
 
 	for i in 0..self.tparam_decls.length() {
@@ -176,6 +286,8 @@ fn Ast.type_param_info(decl UInt32) List[TypeParamInfo] {
 				bounds.append(self.tparam_bounds[cursor])
 				cursor += 1
 			}
+
+			if j < skip { continue }
 
 			out.append(
 				TypeParamInfo(
