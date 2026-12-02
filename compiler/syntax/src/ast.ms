@@ -84,6 +84,7 @@ export type Ast {
 	strings StringTable
 	decls List[UInt32]
 	diags List[Diagnostic]
+	name_spans Map[UInt32, Span] = Map[UInt32, Span]()
 	tparam_decls List[UInt32] = []
 	tparam_starts List[UInt32] = []
 	tparam_counts List[UInt32] = []
@@ -351,6 +352,14 @@ fn Ast.lhs(id UInt32) UInt32 => self.a[id.to_int()]
 fn Ast.rhs(id UInt32) UInt32 => self.b[id.to_int()]
 
 fn hold Ast.span(id UInt32) &Span => self.spans[id.to_int()]
+
+// The span of a binding's name (`v` in `var v = e`), else the binding's own span.
+fn Ast.name_span(id UInt32) Span {
+	found := self.name_spans.get(id)
+	if found != null { return found.clone() }
+
+	return self.spans[id.to_int()].clone()
+}
 
 export type ImportBinding {
 	path, orig, alias String

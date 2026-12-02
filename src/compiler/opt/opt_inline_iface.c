@@ -381,7 +381,7 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
               defs[box]->nargs == 1) {
             next = origin[defs[box]->args[0]];
           }
-        } else if (in->op == MOP_PtrField && in->imm.tag == MI_FIELD && in->nargs == 1) {
+        } else if (in->op == MOP_PtrField && in->imm.tag == MI_FIELD && in->imm.c == 0 && in->nargs == 1) {
           const MirValue base = in->args[0];
           if (!ptr_mutated[base] && !ptr_mutated[in->res] && origin[base] != base) {
             const MirInst *src = defs[origin[base]];
@@ -521,7 +521,7 @@ static uint32_t *ii_known_vtables(MsArena *arena, const MirModule *m, const MirF
         }
       } else if (in->op == MOP_Load && in->nargs == 1) {
         const MirInst *p = defs[in->args[0]];
-        if (p != NULL && p->op == MOP_PtrField && p->imm.tag == MI_FIELD) {
+        if (p != NULL && p->op == MOP_PtrField && p->imm.tag == MI_FIELD && p->imm.c == 0) {
           if (seed_param_val != MIR_NONE && seed_field != MIR_NONE && p->imm.b == seed_field &&
               !non_load[p->res] && origin[p->args[0]] == seed_param_val) {
             vt[in->res] = seed_vt;
