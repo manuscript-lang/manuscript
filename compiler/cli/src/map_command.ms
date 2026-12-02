@@ -44,7 +44,7 @@ VIEWS := [
 ]
 
 type MapOptions {
-	target String
+	file String
 	view, entity String = ""
 	depth Int = 0
 	format, output, diff String = ""
@@ -134,7 +134,7 @@ fn diff_changes(options MapOptions, root String, head MapModel) DiffOutcome {
 
 	var input = setup.input.clone()
 	var base = ReviewModel()
-	loaded := load_checked_overlay(options.target, setup.overlay)
+	loaded := load_checked_overlay(options.file, setup.overlay)
 
 	if not loaded.is_error() and loaded.get().clean {
 		input.base_checked = true
@@ -259,7 +259,7 @@ fn run_map(given MapOptions) Int! {
 	var options = given.clone()
 	if options.view.is_empty() { options.view = "calls" }
 
-	report := check_file_report(options.target, options.json, false)
+	report := check_file_report(options.file, options.json, false)
 
 	if report.code != 0 {
 		if options.json { print(report.out.clone()) }
@@ -267,8 +267,8 @@ fn run_map(given MapOptions) Int! {
 		return ok(report.code)
 	}
 
-	manifest := options.target.ends_with("ms.toml")
-	loaded := load_checked(options.target, true)
+	manifest := options.file.ends_with("ms.toml")
+	loaded := load_checked(options.file, true)
 
 	if loaded.is_error() {
 		say(f"ms map: {loaded.err().message}")
@@ -277,7 +277,7 @@ fn run_map(given MapOptions) Int! {
 
 	project := loaded.get().clone()
 	root := if manifest {
-		dirname(canonicalize(options.target.clone()).get_or(options.target.clone()))
+		dirname(canonicalize(options.file.clone()).get_or(options.file.clone()))
 	} else {
 		working_directory().get_or("")
 	}
@@ -386,7 +386,7 @@ export fn map_command() Command {
 				help: "With --view review, show what reaches one effect",
 			),
 		],
-		args: [Arg("target", help: "The .ms file or ms.toml")],
+		args: [Arg("file", help: "The .ms file or ms.toml")],
 		run: options => run_map(options),
 	)
 }

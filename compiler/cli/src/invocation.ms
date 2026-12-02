@@ -2,21 +2,12 @@
 // (src/cli/invocation_rules.c): a missing file names ./ms.toml, a directory stands for
 // its manifest, and an empty or option-like file is a usage error.
 import (
+	Command from "@std/cli/command.ms",
 	FileKind, exists, stat from "@std/os/fs.ms",
 
+	child_of, takes_file, takes_value from "./flags.ms",
 	help_page_text from "./help_command.ms",
 )
-
-// Commands that take a file argument.
-FILE_COMMANDS := ["build", "run", "test", "map"]
-// Options that consume the next argument as their value.
-VALUE_OPTIONS := [
-	"-o", "--output", "--out-dir", "--build-type", "--timeout", "--filter", "--test",
-	"--bench", "--match", "--exclude", "--repeat", "--shuffle", "--runs", "--seed",
-	"--fuzz", "--time", "--samples", "--iterations", "--baseline", "--fail-over",
-	"--format", "--view", "--entity", "--depth", "--diff", "--top", "--link",
-	"--explain", "--effect", "--limit"
-]
 
 // The manifest of directory `path`, written as it was named.
 fn manifest_of(path String) String {
@@ -32,7 +23,7 @@ fn needs_default(args List[String]) Bool {
 // The arguments with the file first: the first argument that is not an option or its
 // value, or ./ms.toml when there is none and it exists.
 // ms: allow_effect std.fs.read
-fn with_default_target(args List[String]) List[String] {
+fn with_default_target(command Command, args List[String]) List[String] {
 	var first = -1
 	var at = 0
 
@@ -41,7 +32,7 @@ fn with_default_target(args List[String]) List[String] {
 		if arg == "--" { break }
 
 		if arg.starts_with("-") {
-			at += if VALUE_OPTIONS.contains(arg) { 2 } else { 1 }
+			at += if takes_value(command, arg) { 2 } else { 1 }
 			continue
 		}
 
@@ -73,7 +64,7 @@ fn is_directory(path String) Bool {
 // `ms check` takes its target as given, except that a directory stands for its manifest
 // and an empty target is refused.
 // ms: allow_effect std.fs.read
-fn resolve_check_target(all List[String]) List[String]! {
+fn resolve_check_target(command Command, all List[String]) List[String]! {
 	var at = 1
 
 	while at < all.length() {
@@ -83,9 +74,7 @@ fn resolve_check_target(all List[String]) List[String]! {
 			return resolve_check_target_at(all, at)
 		}
 
-		at += if VALUE_OPTIONS.contains(
-			arg
-		) or arg == "--only" { 2 } else { 1 }
+		at += if takes_value(command, arg) { 2 } else { 1 }
 	}
 
 	return ok(all.clone())
@@ -117,15 +106,24 @@ fn resolve_check_target_at(all List[String], at Int) List[String]! {
 	return ok(out)
 }
 
-// The command line `all` with the file resolved, or the usage error to print.
+// The command line `all` with the file resolved, or the usage error to print. A command
+// takes a file when `root` declares its first argument as `file`.
 // ms: allow_effect std.fs.read
-export fn resolve_invocation(all List[String]) List[String]! {
-	if not all.is_empty() and all[0] == "check" { return resolve_check_target(all) }
-	if all.is_empty() or not FILE_COMMANDS.contains(all[0]) { return ok(all.clone()) }
+export fn resolve_invocation(root Command, all List[String]) List[String]! {
+	if all.is_empty() { return ok(all.clone()) }
+
+	found := child_of(root, all[0])
+	if found == null { return ok(all.clone()) }
+	if all[0] == "check" { return resolve_check_target(found, all) }
+	if not takes_file(found) { return ok(all.clone()) }
 
 	command := all[0].clone()
 	args := all.slice(1, all.length()).get().clone()
-	resolved := if needs_default(args) { with_default_target(args) } else { args.clone() }
+	resolved := if needs_default(args) {
+		with_default_target(found, args)
+	} else {
+		args.clone()
+	}
 
 	if resolved.is_empty() {
 		page := help_page_text(command)
