@@ -6,8 +6,8 @@
 import (
 	binding_type, checked from "./hover.ms",
 	receiver_name from "./members.ms",
-	json_quote from "./rpc.ms",
-	Position, line_starts, offset_at, position_at from "./text.ms",
+	InlayHint, Location, encode from "./protocol.ms",
+	Position, line_starts, offset_at, position_at, range_between from "./text.ms",
 	NK_ENUM_DECL, NK_INTERFACE_DECL, NK_TYPE_ALIAS, NK_TYPE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 	OCC_LOCAL, Occurrence, find_name, occurrences from "@tooling/occurrences.ms",
@@ -42,15 +42,13 @@ fn after(line, character Int, than Position) Bool {
 	return line > than.line or (line == than.line and character >= than.character)
 }
 
-fn hint_json(item Hint) String {
-	return (
-		"{\"position\":{\"line\":"
-		+ f"{item.line},\"character\":{item.character}"
-		+ "},\"label\":"
-		+ json_quote(item.label)
-		+ ",\"kind\":1,\"paddingLeft\":false,\"paddingRight\":false}"
-	)
-}
+fn hint_of(item Hint) InlayHint => InlayHint(
+	Position(item.line, item.character),
+	item.label.clone(),
+	1,
+	false,
+	false,
+)
 
 // The `textDocument/inlayHint` result for the bindings inside `from..to`.
 export fn inlay_hints(
@@ -91,20 +89,7 @@ export fn inlay_hints(
 			b,
 		) => if a.line != b.line { a.line - b.line } else { a.character - b.character }
 	)
-	return "[" + hints.map(h => hint_json(h)).join(",") + "]"
-}
-
-fn range_json(source String, a, b Int) String {
-	starts := line_starts(source)
-	from := position_at(source, starts, a)
-	to := position_at(source, starts, b)
-	return (
-		"{\"start\":{\"line\":"
-		+ f"{from.line},\"character\":{from.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{to.line},\"character\":{to.character}"
-		+ "}}"
-	)
+	return encode(hints.map(hint_of))
 }
 
 // The `textDocument/typeDefinition` result: where the type of the binding under the
@@ -149,12 +134,18 @@ export fn type_definition(
 		at := find_name(source, ast.span(decl).start.to_int(), name)
 		if at < 0 { continue }
 
-		return (
-			"[{\"uri\":"
-			+ json_quote(uri)
-			+ ",\"range\":"
-			+ range_json(source, at, at + name.length())
-			+ "}]"
+		return encode(
+			[
+				Location(
+					uri.clone(),
+					range_between(
+						source,
+						line_starts(source),
+						at,
+						at + name.length(),
+					),
+				)
+			]
 		)
 	}
 
