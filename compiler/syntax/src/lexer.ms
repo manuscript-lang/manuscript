@@ -1,9 +1,21 @@
-// Zero-copy byte lexer scanning UTF-8 source text into a packed SoA TokenList. Supports
-// decimal/hex/binary/octal ints, floats, plain/f/r single & multi-line strings, nested
-// interpolations, comments, and all Manuscript operators and keywords.
+// Zero-copy byte lexer scanning UTF-8 source text into a packed SoA TokenList.
+// Stops on the first lexical diagnostic and matches src/compiler/syntax/lex*.c parity.
 import (
 	Bytes from "@std/bytes.ms",
 
+	BRACE_HINT,
+	COMMENT_BIDI,
+	COMMENT_CR,
+	TEXT_BIDI,
+	TEXT_PLAIN_BRACE,
+	TEXT_UNMATCHED_BRACE,
+	ascii_char,
+	hex_digit_value,
+	is_bidi_control,
+	lex_character_hint,
+	lex_closer_of,
+	quote_rune_at,
+	utf8_invalid_at from "./lex_helpers.ms",
 	Diagnostic, Span from "./span.ms",
 	TK_AMP,
 	TK_AND,
@@ -86,17 +98,47 @@ export type LexResult {
 	diags List[Diagnostic]
 }
 
+type Lexer {
+	file UInt32
+	source String
+	bytes Bytes
+	pos, line, col Int
+	at_line_start Bool
+	tokens TokenList
+	diags List[Diagnostic]
+	delims List[UInt8]
+	delim_lines List[Int]
+	delim_cols List[Int]
+	failed Bool
+}
+
 fn is_ident_start(b UInt8) Bool {
-	return (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 or b >= 128
+	return (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95
 }
 
 fn is_digit(b UInt8) Bool => b >= 48 and b <= 57
+
+fn is_binary_digit(b UInt8) Bool => b == 48 or b == 49
 
 fn is_hex_digit(b UInt8) Bool {
 	return is_digit(b) or (b >= 65 and b <= 70) or (b >= 97 and b <= 102)
 }
 
 fn is_ident_cont(b UInt8) Bool => is_ident_start(b) or is_digit(b)
+
+fn is_graphic(b UInt8) Bool => b > 32 and b < 127
+
+fn is_simple_escape(b UInt8) Bool {
+	return (
+		b == 34
+		or b == 92
+		or b == 110
+		or b == 114
+		or b == 116
+		or b == 123
+		or b == 125
+	)
+}
 
 fn keyword_kind(word String) UInt8 {
 	if word == "_" { return TK_UNDERSCORE }
@@ -131,302 +173,1055 @@ fn keyword_kind(word String) UInt8 {
 	return TK_IDENT
 }
 
-fn peek_byte(bytes Bytes, pos Int) UInt8 {
-	if pos >= bytes.length() { return 0 }
-	return bytes.get(pos)
+fn Lexer.peek_at(offset Int) UInt8 {
+	if offset < 0 or offset >= self.bytes.length() { return 0 }
+	return self.bytes.get(offset)
 }
 
-fn scan_string(
-	bytes Bytes,
-	start,
-	open_pos Int,
-	raw,
-	interp,
-	triple Bool,
-	file UInt32,
-	var diags List[Diagnostic],
-) Int {
-	n := bytes.length()
-	var i = open_pos + (if triple { 3 } else { 1 })
-	var closed = false
+fn var Lexer.advance() UInt8 {
+	b := self.bytes.get(self.pos)
+	self.pos += 1
 
-	while i < n {
-		c := bytes.get(i)
-
-		if not raw and c == 92 {
-			// Escape sequence: skip backslash + next byte
-			i += 2
-			continue
-		}
-
-		if interp and not raw and c == 123 {
-			// Nested `{ ... }` interpolation (respecting nested strings and braces)
-			i = scan_interpolation(bytes, i + 1)
-			continue
-		}
-
-		if c == 34 {
-			if triple {
-				if peek_byte(bytes, i + 1) == 34 and peek_byte(bytes, i + 2) == 34 {
-					i += 3
-					closed = true
-					break
-				}
-
-				i += 1
-				continue
-			}
-
-			i += 1
-			closed = true
-			break
-		}
-
-		i += 1
+	if b == 10 {
+		self.line += 1
+		self.col = 1
+		self.at_line_start = true
+	} else if b == 9 and self.at_line_start {
+		self.col += 4
+	} else {
+		self.col += 1
+		if b != 32 and b != 9 { self.at_line_start = false }
 	}
 
-	if not closed {
-		diags.append(
+	return b
+}
+
+fn var Lexer.fail_at(offset Int, message String) Void {
+	if self.failed { return }
+
+	off := offset.to_uint32() or 0
+	self.diags.append(Diagnostic("parse", Span(self.file, off, off), message.clone()))
+	self.failed = true
+}
+
+fn var Lexer.fail(message String) Void {
+	self.fail_at(self.pos, message)
+}
+
+fn var Lexer.fail_char(offset Int, message String, fix_rep String?) Void {
+	if self.failed { return }
+
+	lo := offset.to_uint32() or 0
+	hi := (offset + 1).to_uint32() or 0
+	sp := Span(self.file, lo, hi)
+
+	if fix_rep != null {
+		self.diags.append(
 			Diagnostic(
 				"parse",
-				Span(file, start.to_uint32() or 0, n.to_uint32() or 0),
-				"unterminated string literal",
+				sp.clone(),
+				message.clone(),
+				has_end: true,
+				has_fix: true,
+				fix_span: sp,
+				fix_replacement: fix_rep.clone(),
 			)
 		)
+	} else {
+		self.diags.append(Diagnostic("parse", sp, message.clone(), has_end: true))
 	}
-	return i
+
+	self.failed = true
 }
 
-fn scan_interpolation(bytes Bytes, start Int) Int {
-	n := bytes.length()
-	var i = start
-	var depth = 1
+fn var Lexer.fail_range(start, end Int, message String) Void {
+	if self.failed { return }
 
-	while i < n and depth > 0 {
-		c := bytes.get(i)
-
-		if c == 123 {
-			depth += 1
-			i += 1
-		} else if c == 125 {
-			depth -= 1
-			i += 1
-		} else if c == 34 {
-			// Nested string literal inside interpolation
-			i += 1
-
-			while i < n {
-				sc := bytes.get(i)
-
-				if sc == 92 {
-					i += 2
-				} else if sc == 34 {
-					i += 1
-					break
-				} else {
-					i += 1
-				}
-			}
-		} else {
-			i += 1
-		}
-	}
-
-	return i
+	lo := start.to_uint32() or 0
+	hi := end.to_uint32() or 0
+	self.diags.append(
+		Diagnostic(
+			"parse",
+			Span(self.file, lo, hi),
+			message.clone(),
+			has_end: true,
+		)
+	)
+	self.failed = true
 }
 
-fn scan_number(bytes Bytes, start Int) Int {
-	n := bytes.length()
-	var i = start
-
-	if bytes.get(i) == 48 {
-		nxt := peek_byte(bytes, i + 1)
-
-		if nxt == 120 or nxt == 88 {
-			i += 2
-			while i < n and (is_hex_digit(bytes.get(i)) or bytes.get(i) == 95) {
-				i += 1
-			}
-			return i
-		}
-
-		if nxt == 98 or nxt == 66 or nxt == 111 or nxt == 79 {
-			i += 2
-			while i < n and (is_digit(bytes.get(i)) or bytes.get(i) == 95) {
-				i += 1
-			}
-			return i
-		}
-	}
-
-	while i < n and (is_digit(bytes.get(i)) or bytes.get(i) == 95) {
-		i += 1
-	}
-
-	// Fractional part: `.` followed by a digit (not `..` range!)
-	if peek_byte(bytes, i) == 46 and is_digit(peek_byte(bytes, i + 1)) {
-		i += 1
-		while i < n and (is_digit(bytes.get(i)) or bytes.get(i) == 95) {
-			i += 1
-		}
-	}
-
-	// Scientific exponent: `e`/`E` with optional `+`/`-`
-	ec := peek_byte(bytes, i)
-
-	if ec == 101 or ec == 69 {
-		var j = i + 1
-		sc := peek_byte(bytes, j)
-		if sc == 43 or sc == 45 { j += 1 }
-
-		if is_digit(peek_byte(bytes, j)) {
-			i = j
-			while i < n and (is_digit(bytes.get(i)) or bytes.get(i) == 95) {
-				i += 1
-			}
-		}
-	}
-
-	// Decimal literal suffix: `d` / `D`
-	if peek_byte(bytes, i) == 100 or peek_byte(bytes, i) == 68 {
-		i += 1
-	}
-	return i
+fn Lexer.last_tok_kind() UInt8 {
+	if self.tokens.length() == 0 { return TK_INVALID }
+	return self.tokens.kinds[self.tokens.length() - 1]
 }
 
-fn is_float_span(bytes Bytes, start, end Int) Bool {
-	if end - start >= 2 and bytes.get(start) == 48 {
-		nxt := bytes.get(start + 1)
-		if nxt == 120 or nxt == 88 or nxt == 98 or nxt == 66 or nxt == 111 or nxt == 79 {
-			return false
-		}
-	}
+fn Lexer.bang_is_result_suffix() Bool {
+	if self.pos == 0 or self.tokens.length() == 0 { return false }
 
-	for i in start..end {
-		c := bytes.get(i)
-		if c == 46 or c == 101 or c == 69 or c == 100 or c == 68 { return true }
+	last := self.last_tok_kind()
+	before := self.bytes.get(self.pos - 1)
+	after_type := (
+		last == TK_IDENT
+		or last == TK_RBRACKET
+		or last == TK_RPAREN
+		or last == TK_QUESTION
+		or last == TK_BANG
+	)
+	if not after_type { return false }
+
+	return (
+		is_ident_cont(before)
+		or before == 93
+		or before == 41
+		or before == 63
+		or before == 33
+	)
+}
+
+fn Lexer.trailing_semicolon() Bool {
+	n := self.bytes.length()
+	var i = self.pos + 1
+	while i < n and (self.bytes.get(i) == 32 or self.bytes.get(i) == 9) {
+		i += 1
+	}
+	if i >= n or self.bytes.get(
+		i
+	) == 10 { return true }
+	if self.bytes.get(i) == 47 and self.peek_at(
+		i + 1
+	) == 47 { return true }
+	if self.bytes.get(i) == 13 and (i + 1 >= n or self.bytes.get(i + 1) == 10) {
+		return true
 	}
 
 	return false
 }
 
-export fn lex(file UInt32, source String) LexResult {
-	bytes := source.view_bytes()
-	n := bytes.length()
-	var tokens = token_list_new()
-	var diags = List[Diagnostic]()
-	var i = 0
+fn var Lexer.fail_unexpected_char(b UInt8) Void {
+	if b >= 128 {
+		quoted := quote_rune_at(self.bytes, self.source, self.pos)
+		self.fail(
+			f"unexpected source character {quoted}; non-ASCII characters are only allowed inside text and comments, and identifiers are ASCII"
+		)
+		return
+	}
 
-	while i < n {
+	quoted := quote_rune_at(self.bytes, self.source, self.pos)
+	var rep String? = null
+
+	if b == 59 and self.trailing_semicolon() {
+		rep = ""
+	} else if b == 33 {
+		rep = "not "
+	} else if b == 35 {
+		rep = "//"
+	}
+
+	hint := lex_character_hint(b)
+	self.fail_char(self.pos, f"unexpected source character {quoted}{hint}", rep)
+}
+
+fn var Lexer.open_delim(b UInt8) Void {
+	self.delims.append(b)
+	self.delim_lines.append(self.line)
+	self.delim_cols.append(self.col)
+}
+
+fn var Lexer.close_delim(b UInt8) Bool {
+	if self.delims.is_empty() {
+		ch := ascii_char(b)
+		self.fail_char(
+			self.pos,
+			f"unmatched closing delimiter '{ch}'; remove it or add the matching opener before it",
+			null,
+		)
+		return false
+	}
+
+	top := self.delims.length() - 1
+	open := self.delims[top]
+	expected := lex_closer_of(open)
+
+	if b != expected {
+		ch := ascii_char(b)
+		och := ascii_char(open)
+		ech := ascii_char(expected)
+		ol := self.delim_lines[top]
+		oc := self.delim_cols[top]
+		self.fail(
+			f"mismatched closing delimiter '{ch}'; the '{och}' opened at line {ol}:{oc} needs '{ech}'"
+		)
+		return false
+	}
+
+	void self.delims.pop()
+	void self.delim_lines.pop()
+	void self.delim_cols.pop()
+	return true
+}
+
+fn var Lexer.skip_line_comment() Void {
+	n := self.bytes.length()
+
+	while self.pos < n and self.bytes.get(self.pos) != 10 {
+		b := self.bytes.get(self.pos)
+
+		if b == 13 and self.peek_at(self.pos + 1) != 10 {
+			self.fail(COMMENT_CR)
+			return
+		}
+
+		if b == 226 and is_bidi_control(self.bytes, self.pos) {
+			self.fail(COMMENT_BIDI)
+			return
+		}
+
+		void self.advance()
+	}
+}
+
+fn var Lexer.skip_block_comment() Void {
+	open_off := self.pos
+	n := self.bytes.length()
+	void self.advance()
+	void self.advance()
+
+	var closed = false
+
+	while self.pos < n {
+		b := self.bytes.get(self.pos)
+
+		if b == 42 and self.peek_at(self.pos + 1) == 47 {
+			void self.advance()
+			void self.advance()
+			closed = true
+			break
+		}
+
+		if b == 47 and self.peek_at(self.pos + 1) == 42 {
+			self.fail("block comments do not nest; remove the inner '/*'")
+			return
+		}
+
+		if b == 13 and self.peek_at(self.pos + 1) != 10 {
+			self.fail(COMMENT_CR)
+			return
+		}
+
+		if b == 226 and is_bidi_control(self.bytes, self.pos) {
+			self.fail(COMMENT_BIDI)
+			return
+		}
+
+		void self.advance()
+	}
+
+	if not closed {
+		self.fail_at(open_off, "unterminated block comment; close it with '*/'")
+		return
+	}
+
+	while self.pos < n and self.bytes.get(self.pos) == 32 {
+		void self.advance()
+	}
+
+	if (
+		self.pos < n
+		and self.bytes.get(self.pos) == 47
+		and self.peek_at(self.pos + 1) == 47
+	) {
+		self.skip_line_comment()
+		return
+	}
+
+	if (
+		self.pos < n
+		and self.bytes.get(self.pos) != 10
+		and not (
+			self.bytes.get(self.pos) == 13
+			and self.peek_at(self.pos + 1) == 10
+		)
+	) {
+		self.fail(
+			"code cannot follow a block comment on the same line; start a new line"
+		)
+	}
+}
+
+fn var Lexer.scan_escape(interpolating Bool) Bool {
+	n := self.bytes.length()
+	backslash_off := self.pos - 1
+
+	if self.pos >= n {
+		self.fail(
+			"unterminated text escape; a backslash needs a following character, e.g. \\n"
+		)
+		return false
+	}
+
+	c := self.advance()
+
+	if c == 117 {
+		if self.pos >= n {
+			self.fail(
+				"Unicode escapes use \\u{H}; write 1 to 6 hexadecimal digits in braces, e.g. \\u{1F600}"
+			)
+			return false
+		}
+
+		brace := self.advance()
+
+		if brace != 123 {
+			var err_off = self.pos
+			if brace >= 128 { err_off = self.pos - 1 }
+			self.fail_at(
+				err_off,
+				"Unicode escapes use \\u{H}; write 1 to 6 hexadecimal digits in braces, e.g. \\u{1F600}",
+			)
+			return false
+		}
+
+		start := self.pos
+		var val = 0
+		var overflow = false
+
+		while self.pos < n and self.bytes.get(self.pos) != 125 {
+			ch := self.advance()
+			d := hex_digit_value(ch)
+
+			if d < 0 {
+				var err_off = self.pos
+				if ch >= 128 { err_off = self.pos - 1 }
+				self.fail_at(
+					err_off,
+					"invalid Unicode scalar escape; use only hexadecimal digits 0-9 and a-f inside \\u{...}",
+				)
+				return false
+			}
+
+			if val > 1114111 {
+				overflow = true
+			} else {
+				val = val * 16 + d
+			}
+		}
+
+		digits := self.pos - start
+
+		if (
+			self.pos >= n
+			or digits < 1
+			or digits > 6
+			or overflow
+			or val > 1114111
+			or (val >= 55296 and val <= 57343)
+		) {
+			self.fail(
+				"invalid Unicode scalar escape; use 1 to 6 hexadecimal digits for a value up to 10FFFF that is not a surrogate (D800-DFFF)"
+			)
+			return false
+		}
+
+		void self.advance()
+		return true
+	}
+
+	if not interpolating and (c == 123 or c == 125) {
+		self.fail_at(backslash_off, TEXT_PLAIN_BRACE)
+		return false
+	}
+
+	if not is_simple_escape(c) {
+		var esc = ""
+
+		if is_graphic(c) {
+			ch := self.source.slice(self.pos - 1, self.pos)
+			esc = f" \\{ch}"
+		} else {
+			q := quote_rune_at(self.bytes, self.source, self.pos - 1)
+			esc = f": a backslash followed by {q}"
+		}
+
+		braces := if interpolating { "\\{ \\} (f text only) " } else { "" }
+		self.fail_at(
+			backslash_off,
+			f"unknown text escape{esc}; valid escapes are \\n \\t \\r \\\\ \\\" {braces}and \\u\{H\}",
+		)
+		return false
+	}
+
+	return true
+}
+
+fn is_blank_slice(bytes Bytes, start, end Int) Bool {
+	var i = start
+
+	while i < end {
 		b := bytes.get(i)
+		if b != 32 and b != 9 { return false }
 
-		if b == 32 or b == 9 or b == 13 {
-			i += 1
+		i += 1
+	}
+
+	return true
+}
+
+fn var Lexer.scan_interpolation(open_off Int) Bool {
+	n := self.bytes.length()
+	var depth = 1
+	start := self.pos
+
+	while self.pos < n {
+		b := self.bytes.get(self.pos)
+
+		if (
+			b == 10
+			or b == 13
+			or (b == 47 and self.peek_at(self.pos + 1) == 47)
+			or (b == 47 and self.peek_at(self.pos + 1) == 42)
+		) {
+			self.fail_at(
+				open_off,
+				f"newlines and comments are not allowed inside interpolation; keep the expression on one line, or bind it to a name first and interpolate the name ({BRACE_HINT})",
+			)
+			return false
+		}
+
+		if b == 92 {
+			self.fail_at(
+				open_off,
+				f"a backslash cannot appear in the interpolated expression ({BRACE_HINT})",
+			)
+			return false
+		}
+
+		if b == 34 {
+			if not self.scan_single_string(false, open_off) { return false }
+
 			continue
 		}
 
+		after_word := self.pos > 0 and is_ident_cont(self.bytes.get(self.pos - 1))
+
+		if b == 102 and self.peek_at(self.pos + 1) == 34 and not after_word {
+			void self.advance()
+			if not self.scan_single_string(true, open_off) { return false }
+
+			continue
+		}
+
+		if (
+			b == 114
+			and self.peek_at(self.pos + 1) == 34
+			and not (
+				self.peek_at(self.pos + 2) == 34
+				and self.peek_at(self.pos + 3) == 34
+			)
+			and not after_word
+		) {
+			if not self.scan_raw_line() { return false }
+
+			continue
+		}
+
+		void self.advance()
+		if b == 123 { depth += 1 }
+
+		if b == 125 {
+			depth -= 1
+
+			if depth == 0 {
+				if is_blank_slice(self.bytes, start, self.pos - 1) {
+					self.fail(
+						"empty interpolation; put an expression between the braces, or write \\{ for a literal brace"
+					)
+					return false
+				}
+
+				return true
+			}
+		}
+	}
+
+	self.fail_at(
+		open_off,
+		f"unterminated interpolation; add the closing \} before the closing quote ({BRACE_HINT})",
+	)
+	return false
+}
+
+fn var Lexer.scan_single_string(interpolating Bool, outer_interp_off Int) Bool {
+	n := self.bytes.length()
+	opened := self.pos
+	void self.advance()
+
+	while self.pos < n {
+		b := self.advance()
+		if b == 34 { return true }
+
 		if b == 10 {
-			tokens.push(TK_NEWLINE, i.to_uint32() or 0, (i + 1).to_uint32() or 0)
-			i += 1
+			if outer_interp_off >= 0 {
+				self.fail_at(
+					outer_interp_off,
+					f"unterminated interpolation; the quote after this '\{' opens a nested text that never closes ({BRACE_HINT})",
+				)
+				return false
+			}
+
+			self.fail_at(
+				opened,
+				"unterminated text literal; text must close with '\"' on the same line, so add the quote or write \\n for a line break",
+			)
+			return false
+		}
+
+		if b == 13 and self.peek_at(self.pos) == 10 {
+			if outer_interp_off >= 0 {
+				self.fail_at(
+					outer_interp_off,
+					f"unterminated interpolation; the quote after this '\{' opens a nested text that never closes ({BRACE_HINT})",
+				)
+				return false
+			}
+
+			self.fail_at(
+				opened,
+				"unterminated text literal; text must close with '\"' on the same line, so add the quote or write \\n for a line break",
+			)
+			return false
+		}
+
+		if b < 32 {
+			self.fail(
+				"literal control characters are not allowed in text; write an escape such as \\t, \\r, or \\u{H}"
+			)
+			return false
+		}
+
+		if b == 226 and is_bidi_control(self.bytes, self.pos - 1) {
+			self.fail_at(self.pos - 1, TEXT_BIDI)
+			return false
+		}
+
+		if b == 92 {
+			if not self.scan_escape(
+				interpolating
+			) { return false }
+		} else if interpolating and b == 123 {
+			if not self.scan_interpolation(
+				self.pos - 1
+			) { return false }
+		} else if interpolating and b == 125 {
+			self.fail(TEXT_UNMATCHED_BRACE)
+			return false
+		}
+	}
+
+	self.fail_at(
+		opened,
+		"unterminated text literal; add the closing '\"' on the same line",
+	)
+	return false
+}
+
+fn var Lexer.scan_raw_line() Bool {
+	n := self.bytes.length()
+	opened := self.pos
+	void self.advance()
+	void self.advance()
+
+	while self.pos < n {
+		b := self.advance()
+		if b == 34 { return true }
+
+		if b == 10 or (b == 13 and self.peek_at(self.pos) == 10) {
+			self.fail_at(
+				opened,
+				"unterminated raw text literal; r\"...\" must close on the same line and cannot hold a quote, so add the quote or use r\"\"\" multi-line raw text",
+			)
+			return false
+		}
+
+		if b < 32 {
+			self.fail(
+				"literal control characters are not allowed in text; use r\"\"\" raw text for tabs, or write an escape such as \\t in non-raw text"
+			)
+			return false
+		}
+
+		if b == 226 and is_bidi_control(self.bytes, self.pos - 1) {
+			self.fail_at(self.pos - 1, TEXT_BIDI)
+			return false
+		}
+	}
+
+	self.fail_at(
+		opened,
+		"unterminated raw text literal; add the closing '\"' on the same line",
+	)
+	return false
+}
+
+fn var Lexer.scan_multiline(raw, interpolating Bool) Bool {
+	n := self.bytes.length()
+	opened := self.pos
+	prefix_len := if raw { 4 } else { 3 }
+	for _k in 0..prefix_len { void self.advance() }
+	if (
+		self.pos < n
+		and self.bytes.get(self.pos) == 13
+		and self.peek_at(self.pos + 1) == 10
+	) {
+		void self.advance()
+	}
+
+	if self.pos >= n or self.bytes.get(self.pos) != 10 {
+		self.fail_at(
+			opened,
+			"multi-line text must start on the line after its opening '\"\"\"'; add a line break after the opening quotes",
+		)
+		return false
+	}
+
+	var line_starts = List[Int]()
+	var line_start = self.pos + 1
+
+	while self.pos < n {
+		b := self.advance()
+
+		if b == 10 {
+			line_start = self.pos
+			line_starts.append(line_start)
+		} else if (
+			b == 34
+			and self.peek_at(self.pos) == 34
+			and self.peek_at(self.pos + 1) == 34
+		) {
+			quote := self.pos - 1
+			indent_len := quote - line_start
+
+			if not is_blank_slice(self.bytes, line_start, quote) {
+				self.fail_at(
+					quote,
+					"multi-line text closes with '\"\"\"' alone on its own line; move the closing quotes to a new line (a '\"\"\"' inside the text is not allowed, so write \\\" for a quote in non-raw text)",
+				)
+				return false
+			}
+
+			for ls in line_starts {
+				if ls >= quote { continue }
+
+				var le = ls
+				while le < n and self.bytes.get(
+					le
+				) != 10 { le += 1 }
+				if le > ls and self.bytes.get(
+					le - 1
+				) == 13 { le -= 1 }
+				if is_blank_slice(self.bytes, ls, le) { continue }
+
+				var has_prefix = le - ls >= indent_len
+
+				if has_prefix {
+					var k = 0
+
+					while k < indent_len {
+						if self.bytes.get(ls + k) != self.bytes.get(line_start + k) {
+							has_prefix = false
+							break
+						}
+
+						k += 1
+					}
+				}
+
+				if not has_prefix {
+					self.fail_at(
+						ls,
+						"text line is indented less than the closing '\"\"\"'; indent it to the closing quotes' column, or move the closing quotes left",
+					)
+					return false
+				}
+			}
+
+			void self.advance()
+			void self.advance()
+			return true
+		} else if b == 13 and self.peek_at(self.pos) == 10 {
+			continue
+		} else if b < 32 and b != 9 {
+			self.fail(
+				"literal control characters are not allowed in text; write an escape such as \\t, \\r, or \\u{H}"
+			)
+			return false
+		} else if b == 226 and is_bidi_control(self.bytes, self.pos - 1) {
+			self.fail_at(self.pos - 1, TEXT_BIDI)
+			return false
+		} else if raw {
+			continue
+		} else if b == 92 {
+			if not self.scan_escape(
+				interpolating
+			) { return false }
+		} else if interpolating and b == 123 {
+			if not self.scan_interpolation(
+				self.pos - 1
+			) { return false }
+		} else if interpolating and b == 125 {
+			self.fail(TEXT_UNMATCHED_BRACE)
+			return false
+		}
+	}
+
+	self.fail_at(
+		opened,
+		"unterminated multi-line text; close it with '\"\"\"' alone on its own line",
+	)
+	return false
+}
+
+fn var Lexer.scan_digits(radix Int, after_digit_init Bool) Bool {
+	n := self.bytes.length()
+	var after_digit = after_digit_init
+
+	while self.pos < n {
+		b := self.bytes.get(self.pos)
+		ok := (
+			(radix == 10 and is_digit(b))
+			or (radix == 16 and is_hex_digit(b))
+			or (radix == 2 and is_binary_digit(b))
+		)
+
+		if ok {
+			after_digit = true
+		} else if b == 95 {
+			nb := self.peek_at(self.pos + 1)
+			next_ok := (
+				self.pos + 1 < n
+				and (
+					(radix == 10 and is_digit(nb))
+					or (radix == 16 and is_hex_digit(nb))
+					or (radix == 2 and is_binary_digit(nb))
+				)
+			)
+
+			if not after_digit or not next_ok {
+				self.fail(
+					"a digit separator goes between two digits; write e.g. 1_000_000 or 0xFF_FF"
+				)
+				return false
+			}
+
+			after_digit = false
+		} else {
+			break
+		}
+
+		void self.advance()
+	}
+
+	return true
+}
+
+fn var Lexer.fail_number_suffix(start Int) Void {
+	n := self.bytes.length()
+	while self.pos < n and is_ident_cont(self.bytes.get(self.pos)) {
+		void self.advance()
+	}
+
+	word := self.source.slice(start, self.pos)
+
+	if word.starts_with("0X") or word.starts_with("0B") {
+		low := if word.starts_with("0B") { "b" } else { "x" }
+		rest := word.slice(2, word.length())
+		self.fail_range(
+			start,
+			self.pos,
+			f"invalid number {word}; the prefix is lowercase, so write 0{low}{rest}",
+		)
+		return
+	}
+
+	var reason = "the only numeric suffix is d for Decimal (1.5d), so put a space or operator after the number"
+
+	if word.starts_with("0o") or word.starts_with("0O") {
+		reason = "octal literals do not exist, so write the value in decimal, hexadecimal (0x) or binary (0b)"
+	} else if word.contains("_") {
+		reason = "a digit separator goes between two digits of the integer or fraction part, e.g. 1_000_000"
+	}
+
+	self.fail_range(start, self.pos, f"invalid number {word}; {reason}")
+}
+
+fn var Lexer.scan_number() Void {
+	n := self.bytes.length()
+	start := self.pos
+	first := self.advance()
+	zero := first == 48 and self.pos < n
+
+	if zero and (self.bytes.get(self.pos) == 120 or self.bytes.get(self.pos) == 98) {
+		radix := if self.bytes.get(self.pos) == 98 { 2 } else { 16 }
+		void self.advance()
+
+		nb := self.peek_at(self.pos)
+		first_ok := (
+			self.pos < n
+			and (
+				(radix == 16 and is_hex_digit(nb))
+				or (radix == 2 and is_binary_digit(nb))
+			)
+		)
+
+		if not first_ok {
+			self.fail(
+				"a hexadecimal or binary literal requires digits after the prefix; write e.g. 0xFF or 0b1010"
+			)
+			return
+		}
+
+		if not self.scan_digits(
+			radix,
+			false,
+		) { return }
+
+		if self.pos < n and is_ident_cont(self.bytes.get(self.pos)) {
+			self.fail(
+				"invalid digit in a hexadecimal or binary literal; 0x takes 0-9 and a-f, 0b takes 0 and 1"
+			)
+			return
+		}
+
+		self.tokens.push(TK_INT, start.to_uint32() or 0, self.pos.to_uint32() or 0)
+		return
+	}
+
+	if zero and (is_digit(self.bytes.get(self.pos)) or self.bytes.get(self.pos) == 95) {
+		self.fail(
+			"leading zeros are not allowed in numeric literals; write the number without them, e.g. 42 instead of 042"
+		)
+		return
+	}
+
+	if not self.scan_digits(10, true) { return }
+
+	var is_float = false
+
+	if (
+		self.pos + 1 < n
+		and self.bytes.get(self.pos) == 46
+		and is_digit(self.bytes.get(self.pos + 1))
+	) {
+		is_float = true
+		void self.advance()
+		if not self.scan_digits(10, false) { return }
+	}
+
+	if (
+		self.pos < n
+		and (self.bytes.get(self.pos) == 101 or self.bytes.get(self.pos) == 69)
+	) {
+		is_float = true
+		void self.advance()
+		if (
+			self.pos < n
+			and (
+				self.bytes.get(self.pos) == 43
+				or self.bytes.get(self.pos) == 45
+			)
+		) {
+			void self.advance()
+		}
+
+		if self.pos >= n or not is_digit(self.bytes.get(self.pos)) {
+			self.fail("an exponent requires digits; write e.g. 1e3 or 2.5e-4")
+			return
+		}
+
+		while self.pos < n and is_digit(self.bytes.get(self.pos)) {
+			void self.advance()
+		}
+	}
+
+	if self.pos < n and self.bytes.get(self.pos) == 100 {
+		is_float = true
+		void self.advance()
+	}
+
+	if self.pos < n and is_ident_start(self.bytes.get(self.pos)) {
+		self.fail_number_suffix(start)
+		return
+	}
+
+	var kind = TK_INT
+	if is_float { kind = TK_FLOAT }
+	self.tokens.push(kind, start.to_uint32() or 0, self.pos.to_uint32() or 0)
+}
+
+export fn lex(file UInt32, source String) LexResult {
+	bytes := source.view_bytes()
+	n := bytes.length()
+	var lx = Lexer(
+		file: file,
+		source: source.clone(),
+		bytes: bytes,
+		pos: 0,
+		line: 1,
+		col: 1,
+		at_line_start: true,
+		tokens: token_list_new(),
+		diags: [],
+		delims: [],
+		delim_lines: [],
+		delim_cols: [],
+		failed: false,
+	)
+
+	if (
+		n >= 3
+		and lx.bytes.get(0) == 239
+		and lx.bytes.get(1) == 187
+		and lx.bytes.get(2) == 191
+	) {
+		lx.fail_at(
+			0,
+			"a byte-order mark is not allowed; save the file as UTF-8 without BOM",
+		)
+		return LexResult(lx.tokens.clone(), lx.diags.clone())
+	}
+
+	bad_utf8 := utf8_invalid_at(lx.bytes)
+
+	if bad_utf8 < n {
+		lx.fail_at(
+			bad_utf8,
+			"source must be valid UTF-8; re-save the file with UTF-8 encoding",
+		)
+		return LexResult(lx.tokens.clone(), lx.diags.clone())
+	}
+
+	while lx.pos < n and not lx.failed {
+		b := lx.bytes.get(lx.pos)
+
+		if b == 32 or b == 9 {
+			void lx.advance()
+			continue
+		}
+
+		if b == 13 {
+			if lx.peek_at(lx.pos + 1) == 10 {
+				void lx.advance()
+				continue
+			}
+
+			lx.fail_unexpected_char(b)
+			break
+		}
+
+		if b == 10 {
+			lo := lx.pos.to_uint32() or 0
+			void lx.advance()
+			lx.tokens.push(TK_NEWLINE, lo, lo)
 			continue
 		}
 
 		// Line comment //
-		if b == 47 and peek_byte(bytes, i + 1) == 47 {
-			i += 2
-			while i < n and bytes.get(i) != 10 {
-				i += 1
-			}
+		if b == 47 and lx.peek_at(lx.pos + 1) == 47 {
+			void lx.advance()
+			void lx.advance()
+			lx.skip_line_comment()
 			continue
 		}
 
 		// Block comment /* ... */
-		if b == 47 and peek_byte(bytes, i + 1) == 42 {
-			start := i
-			i += 2
+		if b == 47 and lx.peek_at(lx.pos + 1) == 42 {
+			lx.skip_block_comment()
+			continue
+		}
 
-			var closed = false
+		// Prefixed strings: f"...", r"...", f"""...""", r"""..."""
+		if (b == 102 or b == 114) and lx.peek_at(lx.pos + 1) == 34 {
+			start := lx.pos
+			raw := b == 114
+			triple := lx.peek_at(lx.pos + 2) == 34 and lx.peek_at(lx.pos + 3) == 34
 
-			while i + 1 < n {
-				if bytes.get(i) == 42 and bytes.get(i + 1) == 47 {
-					i += 2
-					closed = true
-					break
+			if raw {
+				if triple {
+					if not lx.scan_multiline(true, false) { break }
+				} else {
+					if not lx.scan_raw_line() { break }
 				}
 
-				i += 1
-			}
+				lx.tokens.push(
+					TK_RSTRING,
+					start.to_uint32() or 0,
+					lx.pos.to_uint32() or 0,
+				)
+			} else {
+				void lx.advance()
 
-			if not closed {
-				i = n
-				diags.append(
-					Diagnostic(
-						"parse",
-						Span(
-							file,
-							start.to_uint32() or 0,
-							n.to_uint32() or 0,
-						),
-						"unterminated block comment",
-					)
+				if triple {
+					if not lx.scan_multiline(false, true) { break }
+				} else {
+					if not lx.scan_single_string(true, -1) { break }
+				}
+
+				lx.tokens.push(
+					TK_FSTRING,
+					start.to_uint32() or 0,
+					lx.pos.to_uint32() or 0,
 				)
 			}
 
 			continue
 		}
 
-		// Prefixed strings: f"...", r"...", f"""...""", r"""..."""
-		if (b == 102 or b == 114) and peek_byte(bytes, i + 1) == 34 {
-			start := i
-			raw := b == 114
-			interp := b == 102
-			triple := peek_byte(bytes, i + 2) == 34 and peek_byte(bytes, i + 3) == 34
-			i = scan_string(bytes, start, i + 1, raw, interp, triple, file, diags)
-
-			kind := if raw { TK_RSTRING } else { TK_FSTRING }
-			tokens.push(kind, start.to_uint32() or 0, i.to_uint32() or 0)
-			continue
-		}
-
 		// Plain single or triple string literal
 		if b == 34 {
-			start := i
-			triple := peek_byte(bytes, i + 1) == 34 and peek_byte(bytes, i + 2) == 34
-			i = scan_string(bytes, start, i, false, false, triple, file, diags)
-			tokens.push(TK_STRING, start.to_uint32() or 0, i.to_uint32() or 0)
-			continue
-		}
+			start := lx.pos
+			triple := lx.peek_at(lx.pos + 1) == 34 and lx.peek_at(lx.pos + 2) == 34
 
-		// Identifier or keyword
-		if is_ident_start(b) {
-			start := i
-			i += 1
-			while i < n and is_ident_cont(bytes.get(i)) {
-				i += 1
+			if triple {
+				if not lx.scan_multiline(false, false) { break }
+			} else {
+				if not lx.scan_single_string(false, -1) { break }
 			}
 
-			word := source.view(start, i)
-			tokens.push(keyword_kind(word), start.to_uint32() or 0, i.to_uint32() or 0)
+			lx.tokens.push(TK_STRING, start.to_uint32() or 0, lx.pos.to_uint32() or 0)
 			continue
 		}
 
-		// Number literal (int or float)
-		if is_digit(b) {
-			start := i
-			i = scan_number(bytes, i)
+		// Identifier or keyword (ASCII only)
+		if is_ident_start(b) {
+			start := lx.pos
+			void lx.advance()
+			while lx.pos < n and is_ident_cont(lx.bytes.get(lx.pos)) {
+				void lx.advance()
+			}
 
-			kind := if is_float_span(bytes, start, i) { TK_FLOAT } else { TK_INT }
-			tokens.push(kind, start.to_uint32() or 0, i.to_uint32() or 0)
+			word := source.view(start, lx.pos)
+			lx.tokens.push(
+				keyword_kind(word),
+				start.to_uint32() or 0,
+				lx.pos.to_uint32() or 0,
+			)
+			continue
+		}
+
+		// Number literal
+		if is_digit(b) {
+			lx.scan_number()
 			continue
 		}
 
 		// Three-character operator: ...
-		next := peek_byte(bytes, i + 1)
-		start := i.to_uint32() or 0
+		next := lx.peek_at(lx.pos + 1)
+		start_u := lx.pos.to_uint32() or 0
 
-		if b == 46 and next == 46 and peek_byte(bytes, i + 2) == 46 {
-			tokens.push(TK_ELLIPSIS, start, (i + 3).to_uint32() or 0)
-			i += 3
+		if b == 46 and next == 46 and lx.peek_at(lx.pos + 2) == 46 {
+			void lx.advance()
+			void lx.advance()
+			void lx.advance()
+			lx.tokens.push(TK_ELLIPSIS, start_u, lx.pos.to_uint32() or 0)
 			continue
 		}
 
@@ -434,31 +1229,46 @@ export fn lex(file UInt32, source String) LexResult {
 		two_kind := two_byte_kind(b, next)
 
 		if two_kind != TK_INVALID {
-			tokens.push(two_kind, start, (i + 2).to_uint32() or 0)
-			i += 2
+			void lx.advance()
+			void lx.advance()
+			lx.tokens.push(two_kind, start_u, lx.pos.to_uint32() or 0)
 			continue
 		}
 
 		// Single-character punctuation & operators
-		one := (i + 1).to_uint32() or 0
-		kind := single_byte_kind(b)
+		var kind = single_byte_kind(b)
+		if b == 33 and lx.bang_is_result_suffix() { kind = TK_BANG }
+
 		if kind == TK_INVALID {
-			diags.append(
-				Diagnostic(
-					"parse",
-					Span(file, start, one),
-					"unexpected character",
-					has_end: true,
-				)
-			)
+			lx.fail_unexpected_char(b)
+			break
 		}
-		tokens.push(kind, start, one)
-		i += 1
+
+		if b == 40 or b == 91 or b == 123 {
+			lx.open_delim(b)
+		} else if b == 41 or b == 93 or b == 125 {
+			if not lx.close_delim(b) { break }
+		}
+
+		void lx.advance()
+		lx.tokens.push(kind, start_u, lx.pos.to_uint32() or 0)
+	}
+
+	if not lx.failed and not lx.delims.is_empty() {
+		top := lx.delims.length() - 1
+		open := lx.delims[top]
+		och := ascii_char(open)
+		ech := ascii_char(lex_closer_of(open))
+		ol := lx.delim_lines[top]
+		oc := lx.delim_cols[top]
+		lx.fail(
+			f"unterminated delimiter '{och}' opened at line {ol}:{oc}; add the matching '{ech}' before the end of the file"
+		)
 	}
 
 	eof := n.to_uint32() or 0
-	tokens.push(TK_EOF, eof, eof)
-	return LexResult(tokens, diags)
+	lx.tokens.push(TK_EOF, eof, eof)
+	return LexResult(lx.tokens.clone(), lx.diags.clone())
 }
 
 fn two_byte_kind(b, next UInt8) UInt8 {
@@ -498,7 +1308,6 @@ fn single_byte_kind(b UInt8) UInt8 {
 	if b == 47 { return TK_SLASH }
 	if b == 37 { return TK_PERCENT }
 	if b == 63 { return TK_QUESTION }
-	if b == 33 { return TK_BANG }
 	if b == 38 { return TK_AMP }
 	if b == 124 { return TK_PIPE }
 
