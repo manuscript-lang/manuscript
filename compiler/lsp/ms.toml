@@ -1,7 +1,6 @@
 [project]
 name = "compiler-lsp"
 source = "src"
-entry = "src/main.ms"
 effects = ["std.env.read", "std.fs.read"]
 
 [dependencies]
