@@ -57,10 +57,11 @@ test "the inspect document lists constants, aliases, impls and cleanup sites" {
 	wanted := [
 		"\"id\": \"main.ms#alias#Id\"", "\"id\": \"main.ms#constant#LIMIT\"",
 		"\"id\": \"main.ms#impl#Conn\"", "\"id\": \"main.ms#method#Conn.close\"",
-		"\"id\": \"main.ms#cleanup#176\"", "\"target\": \"main.ms#method#Conn.close\"",
-		"\"kind\": \"cleanup\"", "\"target\": \"main.ms#constant#LIMIT\"",
-		"\"kind\": \"constant\"", "\"id\": \"main.ms#call#189\"",
-		"\"target\": \"Void!\""
+		"\"id\": \"main.ms#cleanup#215\"", "\"target\": \"main.ms#method#Conn.close\"",
+		"\"kind\": \"cleanup\"",
+		"\"permits\": [\n        \"std.console.write\"\n      ]",
+		"\"target\": \"main.ms#constant#LIMIT\"", "\"kind\": \"constant\"",
+		"\"id\": \"main.ms#call#228\"", "\"target\": \"Void!\""
 	]
 	missing := wanted.filter(w => not doc.contains(w))
 	expect_equal(missing, [])?

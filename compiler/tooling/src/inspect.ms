@@ -9,6 +9,7 @@ import (
 	hex_encode from "@std/data/encoding.ms",
 
 	json_escape_string from "./diag_fmt.ms",
+	directives_above, directives_header, source_lines from "./effect_directives.ms",
 	decl_name, is_exported from "./guide.ms",
 	children from "./lint_walk.ms",
 	declared_at, owner_of, relative, written_name from "./map_calls.ms",
@@ -31,6 +32,7 @@ import (
 	NK_CONST_DECL,
 	NK_FN_DECL,
 	NK_IDENT,
+	NK_IMPORT_DECL,
 	NK_TEST_DECL,
 	NK_TYPE_ALIAS,
 	NK_VOID_STMT from "@syntax/ast.ms",
@@ -453,6 +455,63 @@ fn collect_closes(
 	}
 }
 
+// The constants a module can read by name, each with the id of its entity: its own, and
+// the ones it imports.
+fn constant_targets(graph ProjectGraph, paths List[String], m Int) Map[String, String] {
+	var targets = Map[String, String]()
+	ast := graph.modules[m].ast
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_CONST_DECL { continue }
+
+		name := decl_name(ast, decl)
+		targets[name.clone()] = fact_key(paths[m], "constant", name)
+	}
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_IMPORT_DECL { continue }
+
+		at := ast.lhs(decl).to_int()
+		var cursor = at + 1
+
+		for _group in 0..ast.extra[at].to_int() {
+			spec := ast.strings.get(ast.extra[cursor]).clone()
+			count := ast.extra[cursor + 1].to_int()
+			target := graph.modules[m].spec_to_dep.get(spec)
+
+			for i in 0..count {
+				orig := ast.strings.get(ast.extra[cursor + 2 + i * 2]).clone()
+				alias_id := ast.extra[cursor + 3 + i * 2]
+				alias := if alias_id == 0 {
+					orig.clone()
+				} else {
+					ast.strings.get(alias_id).clone()
+				}
+				if target == null { continue }
+
+				found := graph.modules[target.to_int()].ast
+				file := if paths[target.to_int()].is_empty() {
+					library_path(graph, graph.modules[target.to_int()].path)
+				} else {
+					paths[target.to_int()].clone()
+				}
+				for other in found.decls {
+					if (
+						found.tag(other) == NK_CONST_DECL
+						and decl_name(found, other) == orig
+					) {
+						targets[alias.clone()] = fact_key(file, "constant", orig)
+					}
+				}
+			}
+
+			cursor += 2 + count * 2
+		}
+	}
+
+	return targets
+}
+
 // The reads of a module-level constant of the same file in the bodies of its callables.
 fn collect_constants(
 	graph ProjectGraph,
@@ -465,13 +524,8 @@ fn collect_constants(
 		if paths[m].is_empty() { continue }
 
 		ast := graph.modules[m].ast
-		var names = Set[String]()
-		for decl in ast.decls {
-			if ast.tag(decl) == NK_CONST_DECL {
-				names.add(decl_name(ast, decl))
-			}
-		}
-		if names.is_empty() { continue }
+		targets := constant_targets(graph, paths, m)
+		if targets.is_empty() { continue }
 
 		for id in 1..ast.tags.length() {
 			if ast.tag(
@@ -480,9 +534,8 @@ fn collect_constants(
 
 			node := id.to_uint32() or 0
 			name := ast.strings.get(ast.lhs(node)).clone()
-			if not names.contains(
-				name
-			) { continue }
+			target := targets.get(name)
+			if target == null { continue }
 
 			offset := ast.span(node).start.to_int()
 			owner := owner_of(model, paths[m], offset)
@@ -497,7 +550,7 @@ fn collect_constants(
 				Site(
 					f"{paths[m]}#call#{offset}",
 					model.facts[owner].key.clone(),
-					fact_key(paths[m], "constant", name),
+					target.clone(),
 					"constant",
 					paths[m].clone(),
 					graph.modules[m].source.clone(),
@@ -615,6 +668,19 @@ fn plain_entities(graph ProjectGraph, paths List[String]) List[MapFact] {
 	return out
 }
 
+// The `allow_effect` patterns of a callable's own scope, as written: the ones above its
+// declaration, else the ones of its file's header.
+fn permits_of(f MapFact, text String) List[String] {
+	if f.kind != "fn" and f.kind != "method" { return [] }
+
+	lines := source_lines(text)
+	own := directives_above(lines, f.line)
+	if own.has_allow { return own.allow.clone() }
+
+	header := directives_header(lines)
+	return if header.has_allow { header.allow.clone() } else { [] }
+}
+
 // Where an entity is reported: a method at its name, not at its `fn`.
 fn entity_offset(f MapFact, text String) Int {
 	if f.kind != "method" { return f.from }
@@ -702,6 +768,10 @@ fn write_document(
 			json.strings_member("reach", f.effects)
 		}
 
+		permits := permits_of(f, text)
+		if not permits.is_empty() {
+			json.strings_member("permits", permits)
+		}
 		json.close("}")
 	}
 

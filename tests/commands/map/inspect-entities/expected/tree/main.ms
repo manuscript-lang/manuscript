@@ -1,3 +1,5 @@
+// ms: allow_effect std.console.write
+
 LIMIT Int := 3
 
 type Id = Int
