@@ -2,7 +2,7 @@
 name = "compiler-cli"
 source = "src"
 entry = "src/main.ms"
-effects = ["ffi", "std.console.write", "std.env.read", "std.fs.delete", "std.fs.read", "std.fs.write", "std.process.read", "std.process.run", "std.system.read"]
+effects = ["ffi", "std.clock.read", "std.console.read", "std.console.write", "std.env.read", "std.fs.delete", "std.fs.read", "std.fs.write", "std.process.read", "std.process.run", "std.system.read"]
 
 [dependencies]
 "@abi" = { path = "../abi" }
@@ -16,9 +16,11 @@ effects = ["ffi", "std.console.write", "std.env.read", "std.fs.delete", "std.fs.
 "@emit_cl" = { path = "../emit_cl" }
 "@link" = { path = "../link" }
 "@tooling" = { path = "../tooling" }
+"@lsp" = { path = "../lsp" }
 
 [effects]
 "@tooling" = ["std.env.read", "std.fs.read"]
+"@lsp" = ["std.env.read", "std.fs.read"]
 "@project" = ["std.env.read", "std.fs.read"]
 "@emit" = ["ffi"]
 "@emit_cl" = ["ffi"]
