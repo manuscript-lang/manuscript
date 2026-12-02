@@ -154,6 +154,10 @@ type OwnChecker {
 	scope List[Int] = []
 	def_at List[UInt32] = []
 	depth Int = 0
+	// Locals that borrow an entry in place (`if var v = place[key]?`), and the place
+	// each entry probe reads.
+	mutable List[Bool] = []
+	probe_of List[Int] = []
 	// Whether the value of a `return` is being checked: nothing after it runs.
 	returning Bool = false
 	// Loop items over a list someone else owns: not owners of what they hold.
@@ -193,11 +197,12 @@ fn var OwnChecker.report_again(tables List[LineTable]) Void {
 			verb := if a.kind == 1 { "move" } else { "change" }
 			alias := self.func.local_names[a.alias]
 			at := where(self.hir, tables, a.bound)
+			how := if self.mutable[a.alias] { "mutable borrow" } else { "binding of a part of it" }
 			self.diags.append(
 				Diagnostic(
 					phase: "ownership",
 					span: self.hir.span(a.moved).clone(),
-					message: f"cannot {verb} `{name}` while `{alias}` borrows it (binding of a part of it, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
+					message: f"cannot {verb} `{name}` while `{alias}` borrows it ({how}, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
 				)
 			)
 			continue
@@ -528,6 +533,36 @@ fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 		node,
 		f"this stores a value that looks at `{name}` (bound at {at}) in a place that is used after `{name}` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need",
 	)
+}
+
+// `if var v = place[key]? { .. }` lowers to `probe := place[key]` and `v := probe!`: `v`
+// borrows the entry of `place` in place, whatever its type, until the body ends.
+fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
+	if self.func.local_names[lid.to_int()] == "__if_let" {
+		tag := self.hir.tag(rhs)
+		if tag != HK_MAP_GET and tag != HK_LIST_GET_OPT { return false }
+
+		self.probe_of[lid.to_int()] = self.path_root(self.hir.lhs(rhs))
+		return false
+	}
+
+	if self.hir.tag(
+		rhs
+	) != HK_NULLABLE_UNWRAP { return false }
+
+	probe := self.hir.lhs(rhs)
+	if self.hir.tag(probe) != HK_LOCAL_GET { return false }
+
+	place := self.probe_of[self.hir.lhs(probe).to_int()]
+	if place < 0 { return false }
+
+	self.use_local(rhs, place.to_uint32() or 0, false)
+	self.root[lid.to_int()] = self.root[place]
+	self.mutable[lid.to_int()] = true
+	self.bound_at[lid.to_int()] = stmt
+	self.broken[lid.to_int()] = HIR_NONE
+	self.state[lid.to_int()] = OWN_LIVE
+	return true
 }
 
 // A binding from a bare name views that value instead of taking it: `lid` names what
@@ -1421,6 +1456,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		if self.closure_at != HIR_NONE and self.takes_from_env(self.hir.rhs(id)) {
 			self.captured[lid.to_int()] = true
 		}
+		if self.bind_entry(lid, self.hir.rhs(id), id) { return }
 
 		if self.var_takes(lid, self.hir.rhs(id)) {
 			self.check_expr(self.hir.rhs(id), false)
@@ -1652,6 +1688,8 @@ fn check_func_ownership(
 			scope: func.local_types.map(t => 0),
 			def_at: func.local_types.map(t => HIR_NONE),
 			item_of_local: func.local_types.map(t => false),
+			mutable: func.local_types.map(t => false),
+			probe_of: func.local_types.map(t => -1),
 			closure_at: closures.get(func.id) or HIR_NONE,
 		)
 		checker.check_block(checker.func.body)
