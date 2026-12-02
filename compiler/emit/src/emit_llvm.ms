@@ -351,8 +351,10 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		}
 
 		if op == MOP_STR_EQ {
-			// Identical words are equal, and two inline strings (kind bits 01) with
-			// different words are not; anything else compares bytes in the runtime.
+			// Identical words are equal; two inline strings (kind bits 01) with different
+			// words are not; strings of different lengths are not; anything else
+			// compares bytes in the runtime. An inline length sits in bits 56..59, any
+			// other in the low 62 bits.
 			lines.append(f"  %ap{id} = extractvalue %MsString %v{a}, 0")
 			lines.append(f"  %bp{id} = extractvalue %MsString %v{b}, 0")
 			lines.append(f"  %al{id} = ptrtoint ptr %ap{id} to i64")
@@ -367,7 +369,19 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 			lines.append(f"  %ai{id} = icmp eq i64 %ak{id}, 1")
 			lines.append(f"  %bi{id} = icmp eq i64 %bk{id}, 1")
 			lines.append(f"  %both{id} = and i1 %ai{id}, %bi{id}")
-			lines.append(f"  %done{id} = or i1 %same{id}, %both{id}")
+			lines.append(f"  %done0{id} = or i1 %same{id}, %both{id}")
+
+			for side in ["a", "b"] {
+				lines.append(f"  %{side}n_0_{id} = lshr i64 %{side}t{id}, 56")
+				lines.append(f"  %{side}n_1_{id} = and i64 %{side}n_0_{id}, 15")
+				lines.append(f"  %{side}n_2_{id} = and i64 %{side}t{id}, 4611686018427387903")
+				lines.append(
+					f"  %{side}n_{id} = select i1 %{side}i{id}, i64 %{side}n_1_{id}, i64 %{side}n_2_{id}"
+				)
+			}
+
+			lines.append(f"  %diff{id} = icmp ne i64 %an_{id}, %bn_{id}")
+			lines.append(f"  %done{id} = or i1 %done0{id}, %diff{id}")
 			lines.append(f"  br label %se_pre{id}")
 			lines.append(f"se_pre{id}:")
 			lines.append(f"  br i1 %done{id}, label %se_join{id}, label %se_call{id}")

@@ -360,24 +360,37 @@ fn var Lexer.close_delim(b UInt8) Bool {
 	return true
 }
 
+// A run of bytes with no newline or tab: the position and column move together, so a
+// comment, an identifier or a run of spaces is one step instead of one per byte.
+fn var Lexer.skip_plain(to Int) Void {
+	self.col += to - self.pos
+	self.pos = to
+}
+
 fn var Lexer.skip_line_comment() Void {
 	n := self.bytes.length()
+	var i = self.pos
 
-	while self.pos < n and self.bytes.get(self.pos) != 10 {
-		b := self.bytes.get(self.pos)
+	while i < n {
+		b := self.bytes.get(i)
+		if b == 10 { break }
 
-		if b == 13 and self.peek_at(self.pos + 1) != 10 {
+		if b == 13 and self.peek_at(i + 1) != 10 {
+			self.skip_plain(i)
 			self.fail(COMMENT_CR)
 			return
 		}
 
-		if b == 226 and is_bidi_control(self.bytes, self.pos) {
+		if b == 226 and is_bidi_control(self.bytes, i) {
+			self.skip_plain(i)
 			self.fail(COMMENT_BIDI)
 			return
 		}
 
-		void self.advance()
+		i += 1
 	}
+
+	self.skip_plain(i)
 }
 
 fn var Lexer.skip_block_comment() Void {
@@ -1103,7 +1116,10 @@ export fn lex(file UInt32, source String) LexResult {
 		b := lx.bytes.get(lx.pos)
 
 		if b == 32 {
-			void lx.advance()
+			var end = lx.pos + 1
+			while end < n and lx.bytes.get(end) == 32 { end += 1 }
+
+			lx.skip_plain(end)
 			continue
 		}
 
@@ -1207,10 +1223,11 @@ export fn lex(file UInt32, source String) LexResult {
 		// Identifier or keyword (ASCII only)
 		if is_ident_start(b) {
 			start := lx.pos
-			void lx.advance()
-			while lx.pos < n and is_ident_cont(lx.bytes.get(lx.pos)) {
-				void lx.advance()
-			}
+			var end = start + 1
+			while end < n and is_ident_cont(lx.bytes.get(end)) { end += 1 }
+
+			lx.at_line_start = false
+			lx.skip_plain(end)
 
 			word := source.view(start, lx.pos)
 			lx.tokens.push(
