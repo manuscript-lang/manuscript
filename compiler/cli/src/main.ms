@@ -30,7 +30,9 @@ import (
 
 	check_command from "./check_command.ms",
 	check_file_report, json_escape from "./check_file.ms",
+	explain_command, looks_like_code from "./explain_command.ms",
 	fmt_command from "./fmt_command.ms",
+	dev_command, search_command from "./guide_command.ms",
 	init_command from "./init_command.ms",
 	discover, use_installed_stdlib from "./layout.ms",
 	TestOptions,
@@ -822,6 +824,8 @@ fn commands() Command {
 			init_command(),
 			lsp_command(MS_VERSION),
 			check_command(),
+			search_command(),
+			dev_command(),
 			command[BuildOptions](
 				name: "build",
 				about: "Compile to a native executable",
@@ -991,6 +995,18 @@ fn main() Int {
 		return 0
 	}
 
+	if not args.is_empty() and args[0] == "help" and args.length() > 1 {
+		if (
+			looks_like_code(args[1])
+			or (
+				args[1] == "--json"
+				and args.length() > 2
+				and looks_like_code(args[2])
+			)
+		) {
+			return explain_command(args.slice(1, args.length()).get().clone())
+		}
+	}
 	return commands().execute(args)
 }
 
