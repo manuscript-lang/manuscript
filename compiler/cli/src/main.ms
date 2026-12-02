@@ -27,7 +27,7 @@ import (
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
-	milliseconds, monotonic from "@std/time.ms",
+	milliseconds, monotonic, now from "@std/time.ms",
 
 	check_command from "./check_command.ms",
 	check_file_report from "./check_file.ms",
@@ -38,7 +38,18 @@ import (
 	discover, use_installed_stdlib from "./layout.ms",
 	map_command from "./map_command.ms",
 	add_command, install_command, remove_command from "./package_commands.ms",
-	BuildArtifact, BuildDocument, JsonDiag, RunDocument, render from "./report_json.ms",
+	ProfileRequest,
+	discard_bundle,
+	new_bundle,
+	profile_failure,
+	profile_program from "./profile_command.ms",
+	DEFAULT_TOP from "./profile_folded.ms",
+	BuildArtifact,
+	BuildDocument,
+	BuildMetadata,
+	JsonDiag,
+	RunDocument,
+	render from "./report_json.ms",
 	TestOptions,
 	report_tests,
 	select_tests,
@@ -461,7 +472,9 @@ type BuildOptions {
 
 type RunFlags {
 	file, build_type String
-	json, watch, static Bool
+	json, watch, static, profile, allocs Bool
+	out_dir String
+	top Int
 	link List[String]
 	args List[String]
 }
@@ -636,7 +649,7 @@ fn build_type_name(level String) String {
 
 // The `<output>.ms-build.json` file beside a built executable.
 fn write_build_metadata(output, level String) Bool {
-	text := f"\{\n  \"format\": 1,\n  \"version\": \"{MS_VERSION}\",\n  \"backend\": \"llvm\",\n  \"build_type\": \"{build_type_name(level)}\"\n\}\n"
+	text := f"{render(BuildMetadata(1, MS_VERSION.clone(), "llvm", build_type_name(level)))}\n"
 	return not write_file(f"{output}.ms-build.json", text, replace: true).wait().is_error()
 }
 
@@ -707,6 +720,100 @@ fn say_run_json(
 		)
 	)
 	return code
+}
+
+// The message for a `--profile` option used without `--profile`, or an empty one.
+fn profile_option_misuse(options RunFlags) String {
+	hint := "run; run 'ms help run' for its options"
+	if options.allocs { return f"--allocs is valid only for ms run --profile, not ms {hint}" }
+	if options.top != -1 { return f"--top is valid only for ms run --profile, not ms {hint}" }
+	if not options.out_dir.is_empty() {
+		return "--out-dir is valid only for ms run --profile, not ms run; use -o for commands that write a file"
+	}
+
+	return ""
+}
+
+// `ms1 run --profile`: builds into a new bundle directory, runs with the sampling
+// profiler on and reports the busiest functions.
+fn cmd_profile(options RunFlags, level String) Int {
+	if options.watch {
+		note(
+			"--watch requires check, run, or test, not run --profile; use ms check --only types <file> --watch or ms run <file> --watch"
+		)
+		return 2
+	}
+
+	if not options.link.is_empty() {
+		note(
+			"--link requires build, run, test, or bench, not run --profile; remove the flag"
+		)
+		return 2
+	}
+
+	if options.static {
+		note(
+			"--static requires build, run, test, or bench, not run --profile; remove the flag"
+		)
+		return 2
+	}
+
+	if options.top == 0 or options.top < -1 {
+		note("invalid --top; use a positive integer")
+		return 2
+	}
+
+	request := ProfileRequest(
+		options.file.clone(),
+		build_type_name(level),
+		options.json,
+		options.allocs,
+		if options.top == -1 { DEFAULT_TOP } else { options.top },
+		options.args.clone(),
+	)
+	absolute := absolute_path(
+		if options.out_dir.is_empty() { "profile" } else { options.out_dir.clone() }
+	)
+	made := new_bundle(options.out_dir, absolute)
+	if made.is_error() {
+		return profile_failure(request, absolute, "artifact", made.err().message, false)
+	}
+
+	bundle := made.get()
+
+	if options.json {
+		checked := check_file_report(options.file, true, false)
+
+		if checked.code != 0 {
+			discard_bundle(bundle)
+			return say_run_json(
+				options.file,
+				checked.code,
+				"",
+				"",
+				"compile_error",
+				checked.diagnostics.clone(),
+			)
+		}
+	}
+
+	if build_file(options.file, bundle.program, level, []) != 0 {
+		discard_bundle(bundle)
+		return profile_failure(request, absolute, "build", "the build failed", true)
+	}
+
+	if not write_build_metadata(bundle.program, level) {
+		return profile_failure(
+			request,
+			absolute,
+			"build",
+			"cannot write the build metadata beside the program",
+			false,
+		)
+	}
+
+	stamp := now()
+	return profile_program(bundle, request, stamp.seconds * 1000000000 + stamp.nanos)
 }
 
 // `ms1 run --watch`: builds and starts the program, and after each saved change stops it and runs
@@ -788,8 +895,21 @@ fn run_until_change(bin String, args, paths List[String], before String) Bool {
 fn cmd_run(options RunFlags) Int {
 	if static_unsupported(options.static) { return 2 }
 
-	level := level_of(options.build_type) or ""
-	if level == "" { return bad_build_type(options.build_type) }
+	chosen := if options.build_type.is_empty() {
+		if options.profile { "release" } else { "debug" }
+	} else {
+		options.build_type.clone()
+	}
+	level := level_of(chosen) or ""
+	if level == "" { return bad_build_type(chosen) }
+	if options.profile { return cmd_profile(options, level) }
+
+	misuse := profile_option_misuse(options)
+
+	if misuse != "" {
+		note(misuse)
+		return 2
+	}
 
 	if options.watch {
 		if options.json {
@@ -868,6 +988,16 @@ fn build_type_flag(fallback String) Flag {
 		FlagKind.String,
 		default: fallback.clone(),
 		help: f"Debug (Cranelift), Release or MinSizeRel (LLVM); default {fallback}",
+	)
+}
+
+// `run` builds Debug, or Release when profiling, unless told otherwise.
+fn run_build_type_flag() Flag {
+	return Flag(
+		"build-type",
+		FlagKind.String,
+		default: "",
+		help: "Debug (Cranelift), Release or MinSizeRel (LLVM); default Debug, Release with --profile",
 	)
 }
 
@@ -978,7 +1108,7 @@ fn commands() Command {
 				name: "run",
 				about: "Build and run a program",
 				flags: [
-					build_type_flag("Debug"),
+					run_build_type_flag(),
 					link_flag(),
 					static_flag(),
 					Flag(
@@ -990,6 +1120,27 @@ fn commands() Command {
 						"watch",
 						FlagKind.Bool,
 						help: "Rebuild and restart after each saved source change",
+					),
+					Flag(
+						"profile",
+						FlagKind.Bool,
+						help: "Run with the sampling profiler and write a profile bundle",
+					),
+					Flag(
+						"out-dir",
+						help: "With --profile, the new bundle directory (default ./profile)",
+						default: "",
+					),
+					Flag(
+						"top",
+						FlagKind.Int,
+						help: "With --profile, rows in the text report (default 20)",
+						default: "-1",
+					),
+					Flag(
+						"allocs",
+						FlagKind.Bool,
+						help: "With --profile, also sample allocations",
 					),
 				],
 				args: [file_arg(), program_args()],

@@ -38,6 +38,12 @@ export type DiagnosticsDocument {
 	text JsonText?
 }
 
+// The `<output>.ms-build.json` beside a built program.
+export type BuildMetadata {
+	format Int
+	version, backend, build_type String
+}
+
 // A file `ms build --json` reports on.
 export type BuildArtifact {
 	kind, path, state String
