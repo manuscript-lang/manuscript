@@ -2,11 +2,19 @@
 // which standard functions it uses, read from the checker's HIR (src/tooling/facts.c).
 import (
 	declared_effects from "./doc_comment.ms",
-	guide_file from "./guide_text.ms",
+	guide_file, name_of from "./guide_text.ms",
+	callee_at, tag_at, type_at, type_indexes from "./lint_types.ms",
 	MapFact, MapModel, Parsed, map_facts_of, written_name from "./map_facts.ms",
 	attach_flow from "./map_flow.ms",
 	attach_ownership from "./map_ownership.ms",
-	HK_CALL, HK_PRINT, HirModule from "@hir/hir.ms",
+	HK_CALL,
+	HK_ENUM_INIT,
+	HK_PRINT,
+	HK_RES_ERR,
+	HK_RES_OK,
+	HK_STRUCT_INIT,
+	HirModule from "@hir/hir.ms",
+	NK_CALL, NK_CALL_EXPR, NK_MEMBER from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
 
@@ -119,11 +127,70 @@ fn attach_calls(
 		}
 	}
 
+	attach_operations(model, graph, hir, paths)
 	spread_effects(model)
 
 	for i in 0..model.facts.length() {
 		model.facts[i].calls = model.facts[i].calls.sorted()
 		model.facts[i].external = model.facts[i].external.sorted()
+	}
+}
+
+// The standard operations a project callable uses by their written calls, as C labels
+// them: `Receiver.name` for a method or built-in operation (the receiver's checked type
+// as shown), and the type for a value built by a constructor (`Shape(1, 1)`,
+// `Failure.Bad(..)`, `ok(..)`). A method the project declares is a call edge instead.
+fn attach_operations(
+	var model MapModel,
+	graph ProjectGraph,
+	hir HirModule,
+	paths List[String],
+) Void {
+	indexes := type_indexes(hir)
+
+	for m in graph.modules {
+		at := m.id.to_int()
+		if m.is_stdlib or paths[at].is_empty() or at >= indexes.length() { continue }
+
+		ast := m.ast
+		index := indexes[at]
+
+		for n in 1..ast.tags.length() {
+			node := n.to_uint32() or 0
+			tag := ast.tag(node)
+			if tag != NK_CALL_EXPR and tag != NK_CALL { continue }
+
+			site := ast.span(node)
+			owner := owner_of(model, paths[at], site.start.to_int())
+			if owner < 0 { continue }
+
+			hir_tag := tag_at(index, site.start, site.end)
+			shown := type_at(index, site.start, site.end)
+
+			if (
+				hir_tag == HK_STRUCT_INIT
+				or hir_tag == HK_ENUM_INIT
+				or hir_tag == HK_RES_OK
+				or hir_tag == HK_RES_ERR
+			) {
+				if not shown.is_empty() { add_unique(model.facts[owner].external, shown) }
+				continue
+			}
+
+			if tag != NK_CALL_EXPR or callee_at(index, site.start, site.end) != null { continue }
+
+			callee := ast.lhs(node)
+			if ast.tag(callee) != NK_MEMBER { continue }
+
+			receiver := ast.span(ast.lhs(callee))
+			receiver_type := type_at(index, receiver.start, receiver.end)
+			if receiver_type.is_empty() { continue }
+
+			add_unique(
+				model.facts[owner].external,
+				f"{receiver_type}.{name_of(ast, ast.rhs(callee))}",
+			)
+		}
 	}
 }
 
