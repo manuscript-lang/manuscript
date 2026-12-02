@@ -5,8 +5,12 @@
 // the document is checked: the scope walk shows the bindings visible at the marker and
 // the checker the type of what a member is taken from.
 import (
+	dirname from "@std/os/path.ms",
+
+	import_edit, import_spec from "./actions.ms",
 	Item,
 	call_text,
+	function_snippet,
 	is_word,
 	item_json,
 	item_order,
@@ -16,9 +20,9 @@ import (
 	Checked, binding_type, checked, import_target, node_text from "./hover.ms",
 	type_over from "./members.ms",
 	methods_of from "./methods.ms",
-	StdIndex from "./std_index.ms",
+	Importable, StdIndex, importables from "./std_index.ms",
 	Position, offset_at from "./text.ms",
-	read_fn_param_default from "@hir/check_helpers.ms",
+	Open, text_of_file, workspace_files from "./workspace.ms",
 	type_show from "@hir/type_show.ms",
 	is_enum_ty, is_struct_ty, struct_idx from "@hir/types.ms",
 	Ast,
@@ -107,6 +111,61 @@ fn var Completer.add(
 
 // The text a callable inserts: with placeholders for the parameters that have no
 // default, when snippets are supported.
+// Offers `item`, a name another module exports, with the edit that imports it.
+fn var Completer.offer(item Importable, source String) Void {
+	name := item.name
+	if not name_matches(name, self.prefix) or self.seen.contains(
+		name
+	) { return }
+	if self.type_context and not item.is_type { return }
+
+	self.seen.add(name.clone())
+
+	insert := if self.snippets { item.call.clone() } else { item.plain.clone() }
+	snippet := self.snippets and (insert.contains("${") or insert.contains("$0"))
+	statement := f"import {name} from \"{item.path}\""
+	self.items.append(
+		Item(
+			label: name.clone(),
+			detail: f"— {item.path}",
+			documentation: item.documentation.clone(),
+			sort: f"04_{name}",
+			insert: insert,
+			kind: item.kind,
+			format: if snippet { 2 } else { 1 },
+			additional: import_edit(source, statement),
+		)
+	)
+}
+
+// Offers the names the bundled library and the project's other files export, which the
+// document does not import yet.
+fn var Completer.add_offers(
+	path,
+	source String,
+	std StdIndex,
+	docs List[Open],
+	roots List[String],
+) Void {
+	for item in std.importable { self.offer(item, source) }
+
+	base := dirname(path)
+
+	for file in workspace_files(docs, roots) {
+		if file == path { continue }
+
+		spec := import_spec(base, file)
+		if spec == null { continue }
+
+		text := text_of_file(docs, file)
+		if text == null or not name_matches(text, self.prefix) { continue }
+
+		for item in importables(parse(0, text), text, spec) {
+			self.offer(item, source)
+		}
+	}
+}
+
 fn var Completer.add_function(
 	source String,
 	ast Ast,
@@ -116,21 +175,7 @@ fn var Completer.add_function(
 	docs String,
 	priority Int,
 ) Void {
-	ex := ast.rhs(decl).to_int()
-	count := ast.extra[ex + 2].to_int()
-	var labels = List[String]()
-	var skip = List[Bool]()
-
-	for i in 0..count {
-		labels.append(ast.strings.get(ast.extra[ex + 3 + i * 2]).clone())
-		skip.append(read_fn_param_default(ast, ex, count, i) != 0)
-	}
-
-	insert := if self.snippets {
-		call_text(name, ast.type_params(decl), labels, skip)
-	} else {
-		name.clone()
-	}
+	insert := if self.snippets { function_snippet(ast, decl, name) } else { name.clone() }
 	self.add(
 		name,
 		KIND_FUNCTION,
@@ -521,6 +566,8 @@ export fn completion(
 	std StdIndex,
 	position Position,
 	snippets Bool,
+	docs List[Open],
+	roots List[String],
 ) String {
 	offset := offset_at(source, position, false)
 	if offset == null or literal_at(source, offset) != 0 { return "[]" }
@@ -573,6 +620,7 @@ export fn completion(
 
 		bound := found.map(h => h.name.clone())
 		c.add_keywords(source, start, bound)
+		c.add_offers(path, source, std, docs, roots)
 	}
 
 	c.items.sort(item_order)

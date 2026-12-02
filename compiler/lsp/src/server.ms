@@ -673,6 +673,8 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 				self.std,
 				position,
 				self.snippets,
+				self.open_docs(),
+				self.roots.clone(),
 			),
 		)
 	}

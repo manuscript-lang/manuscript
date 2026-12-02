@@ -2,6 +2,8 @@
 import (
 	json_quote from "./rpc.ms",
 	line_starts, position_at from "./text.ms",
+	read_fn_param_default from "@hir/check_helpers.ms",
+	Ast from "@syntax/ast.ms",
 )
 
 export type Item {
@@ -70,6 +72,22 @@ export fn call_text(
 	}
 
 	return out + ")$0"
+}
+
+// The text a call of function `decl` inserts, with a placeholder for each parameter
+// that has no default.
+export fn function_snippet(ast Ast, decl UInt32, name String) String {
+	ex := ast.rhs(decl).to_int()
+	count := ast.extra[ex + 2].to_int()
+	var labels = List[String]()
+	var skip = List[Bool]()
+
+	for i in 0..count {
+		labels.append(ast.strings.get(ast.extra[ex + 3 + i * 2]).clone())
+		skip.append(read_fn_param_default(ast, ex, count, i) != 0)
+	}
+
+	return call_text(name, ast.type_params(decl), labels, skip)
 }
 
 export fn range_json(source String, a, b Int) String {
