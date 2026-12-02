@@ -11,7 +11,7 @@
 import (
 	Flag, FlagKind, command from "@std/cli/command.ms",
 	Align, Table from "@std/cli/table.ms",
-	StringifyOptions, stringify from "@std/data/json.ms",
+	StringifyOptions, parse, stringify from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
 	arguments from "@std/os/env.ms",
 	exists, temporary from "@std/os/fs.ms",
@@ -174,20 +174,62 @@ fn tail_text(text String, max_lines Int) String {
 	return trimmed.clone()
 }
 
+type Payload {
+	program String
+	args List[String]
+	env Map[String, String]
+	timeout Int
+}
+
+type Measured {
+	exit_code, wall_ms, max_rss_bytes Int
+	failure, stderr String
+}
+
+// Runs one command and reports its wall time and peak memory. This runs in a helper
+// process of its own (see `measure_once`): the host reports a child's peak as the
+// largest of any child this process has reaped, so only a process that reaped nothing
+// else measures one child exactly.
+fn measure_here(payload Payload) Measured {
+	start := monotonic()
+	out := run(
+		payload.program,
+		payload.args.clone(),
+		RunOptions(env: payload.env.clone(), timeout: seconds(payload.timeout)),
+	).wait()
+	wall_ms := monotonic().difference(start).to_milliseconds()
+	if out.is_error() {
+		return Measured(0, wall_ms, 0, out.err().message.clone(), "")
+	}
+
+	completed := out.get()
+	return Measured(
+		completed.exit_code,
+		wall_ms,
+		completed.max_resident_bytes,
+		"",
+		completed.stderr.decode_utf8() or "",
+	)
+}
+
 fn measure_once(
 	label,
 	program String,
 	args List[String],
 	proc_env Map[String, String],
 	timeout_secs Int,
+	helper String,
 ) Sample! {
-	start := monotonic()
+	payload := Payload(program.clone(), args.clone(), proc_env.clone(), timeout_secs)
+	text := stringify(payload, StringifyOptions())?
+	var helper_env = Map[String, String]()
+	helper_env.add("MS_BENCH_PAYLOAD", text)
+
 	out := run(
-		program,
-		args.clone(),
-		RunOptions(env: proc_env.clone(), timeout: seconds(timeout_secs)),
+		helper,
+		["run", "tools/selfhost-bench.ms"],
+		RunOptions(env: helper_env, timeout: seconds(timeout_secs + 60)),
 	).wait()
-	wall_ms := monotonic().difference(start).to_milliseconds()
 	if out.is_error() {
 		return error(
 			Error(
@@ -196,24 +238,42 @@ fn measure_once(
 		)
 	}
 
-	completed := out.get()
+	helper_out := out.get()
 
-	if completed.exit_code != 0 {
-		err_tail := tail_text(completed.stderr.decode_utf8() or "", 20)
-		var detail = f"selfhost-bench: {label} ({program}) exited with code {completed.exit_code}"
-		if not err_tail.is_empty() { detail += f"\n--- stderr ---\n{err_tail}" }
-		return error(Error(detail))
-	}
-
-	if host() != "windows" and completed.max_resident_bytes <= 0 {
+	if helper_out.exit_code != 0 {
+		err_tail := tail_text(helper_out.stderr.decode_utf8() or "", 20)
 		return error(
 			Error(
-				f"selfhost-bench: {label} ({program}) reported non-positive RSS ({completed.max_resident_bytes})"
+				f"selfhost-bench: {label} measuring helper failed\n{err_tail}"
 			)
 		)
 	}
 
-	return ok(Sample(wall_ms: wall_ms, max_rss_bytes: completed.max_resident_bytes))
+	measured := parse[Measured](helper_out.stdout.decode_utf8() or "")?
+	if not measured.failure.is_empty() {
+		return error(
+			Error(
+				f"selfhost-bench: {label} ({program}) failed: {measured.failure}"
+			)
+		)
+	}
+
+	if measured.exit_code != 0 {
+		err_tail := tail_text(measured.stderr, 20)
+		var detail = f"selfhost-bench: {label} ({program}) exited with code {measured.exit_code}"
+		if not err_tail.is_empty() { detail += f"\n--- stderr ---\n{err_tail}" }
+		return error(Error(detail))
+	}
+
+	if host() != "windows" and measured.max_rss_bytes <= 0 {
+		return error(
+			Error(
+				f"selfhost-bench: {label} ({program}) reported non-positive RSS ({measured.max_rss_bytes})"
+			)
+		)
+	}
+
+	return ok(Sample(wall_ms: measured.wall_ms, max_rss_bytes: measured.max_rss_bytes))
 }
 
 fn median_int(values List[Int]) Int {
@@ -278,6 +338,7 @@ fn run_workload(
 			spec.args,
 			oracle_env,
 			options.timeout,
+			options.oracle,
 		)?
 		void measure_once(
 			f"{spec.name} warmup target",
@@ -285,6 +346,7 @@ fn run_workload(
 			spec.args,
 			target_env,
 			options.timeout,
+			options.oracle,
 		)?
 	}
 
@@ -301,6 +363,7 @@ fn run_workload(
 				spec.args,
 				oracle_env,
 				options.timeout,
+				options.oracle,
 			)?
 			t := measure_once(
 				f"{spec.name} target",
@@ -308,6 +371,7 @@ fn run_workload(
 				spec.args,
 				target_env,
 				options.timeout,
+				options.oracle,
 			)?
 			oracle_times.append(o.wall_ms)
 			oracle_rss.append(o.max_rss_bytes)
@@ -320,6 +384,7 @@ fn run_workload(
 				spec.args,
 				target_env,
 				options.timeout,
+				options.oracle,
 			)?
 			o := measure_once(
 				f"{spec.name} oracle",
@@ -327,6 +392,7 @@ fn run_workload(
 				spec.args,
 				oracle_env,
 				options.timeout,
+				options.oracle,
 			)?
 			target_times.append(t.wall_ms)
 			target_rss.append(t.max_rss_bytes)
@@ -489,7 +555,27 @@ fn run_bench(options BenchOptions) Int! {
 	return ok(0)
 }
 
+// The measuring helper: one command, one JSON result on standard output.
+fn measure_main(text String) Int {
+	parsed := parse[Payload](text)
+
+	if parsed.is_error() {
+		note("selfhost-bench: bad measuring payload")
+		return 1
+	}
+
+	payload := parsed.get()
+	result := stringify(measure_here(payload), StringifyOptions())
+	if result.is_error() { return 1 }
+
+	void stdout().write(result.get() + "\n").get()
+	return 0
+}
+
 export fn main() Int {
+	payload_text := env("MS_BENCH_PAYLOAD", "")
+	if not payload_text.is_empty() { return measure_main(payload_text) }
+
 	cmd := command[BenchOptions](
 		name: "selfhost-bench",
 		about: "Benchmark self-hosted ms against C ms for wall-time and peak RSS",
