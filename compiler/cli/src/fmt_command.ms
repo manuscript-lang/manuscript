@@ -4,66 +4,97 @@
 // ms: allow_effect std.fs.write
 
 // `ms1 fmt <file.ms|directory|ms.toml>... [--check [--json]]`: formats files in place or reports the ones that
-// differ. Parity with src/cli/fmt_command.c, except `--drop-labels` and workspace
-// roots, which are not wired yet.
+// differ. Parity with src/cli/fmt_command.c, with `--drop-labels`.
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
-	exists, read_file, stat, write_file from "@std/os/fs.ms",
-	host_tree, walk from "@std/os/tree.ms",
+	working_directory from "@std/os/env.ms",
+	canonicalize, exists, read_file, stat, write_file from "@std/os/fs.ms",
+	join, normalize from "@std/os/path.ms",
 
-	load_project_with_tests from "@project/loader.ms",
+	check_project_hir from "@hir/check_project.ms",
+	discover_files from "@project/discover.ms",
+	load_project from "@project/loader.ms",
+	Manifest, load_manifest from "@project/manifest.ms",
 	render_json_plain_diag from "@tooling/diag_fmt.ms",
 	format_source from "@tooling/fmt.ms",
+	drop_redundant_labels, format_drop_labels_error from "@tooling/fmt_labels.ms",
 	FmtFileOutcome, format_file_outcome, render_fmt_json from "@tooling/fmt_report.ms",
 )
 
 type FmtOptions {
-	check, json Bool
+	check, json, drop_labels Bool
 	targets List[String]
 }
 
-// Directories `ms fmt` never descends into: hidden, vendored or installed code.
-fn skipped(relative String) Bool {
-	for part in relative.split("/") {
-		if part.starts_with(
-			"."
-		) or part == "vendor" or part == "node_modules" { return true }
+// A path as the report shows it: relative to the working directory when it is below it.
+fn display_of(path, cwd String) String {
+	prefix := f"{cwd}/"
+	if path.starts_with(prefix) {
+		return path.slice(prefix.length(), path.length())
 	}
-	return false
+
+	return path.clone()
 }
 
-// The `.ms` files one target names, or why it names none.
+fn not_found(target String) Error {
+	return Error(
+		f"file not found: {target}; check the path and run from the directory that contains it"
+	)
+}
+
+// The manifests a target stands for: the members of a workspace root (a manifest with
+// `[workspace]` and no `[project]` name), else the target's own manifest; null when the
+// target is not a manifest or a project directory.
+fn manifests_of(target String, directory Bool) List[Manifest]! {
+	manifest := if directory { join([target.clone(), "ms.toml"]) } else { target.clone() }
+	var found = List[Manifest]()
+	if not manifest.ends_with(
+		"ms.toml"
+	) or not exists(manifest).get_or(
+		false
+	) { return ok(found) }
+
+	loaded := load_manifest(manifest)?
+
+	if not (loaded.is_workspace and loaded.name.is_empty()) {
+		found.append(loaded)
+		return ok(found)
+	}
+
+	for member in loaded.workspace_members {
+		found.extend(manifests_of(member, false)?)
+	}
+	return ok(found)
+}
+
+// The `.ms` files one target names, as absolute paths, or why it names none.
 fn target_files(target String) List[String]! {
-	info := stat(target).map_error(
-		cause => Error(
-			f"file not found: {target}; check the path and run from the directory that contains it"
-		)
-	)?
+	info := stat(target).map_error(cause => not_found(target))?
 	var found = List[String]()
 
-	if info.is_directory() {
-		for entry in walk(host_tree(target))? {
-			if (
-				not entry.directory
-				and entry.path.ends_with(".ms")
-				and not skipped(entry.path)
-			) {
-				found.append(f"{target}/{entry.path}")
-			}
+	if not info.is_directory() and not target.ends_with("ms.toml") {
+		found.append(canonicalize(target).get_or(target.clone()))
+		return ok(found)
+	}
+
+	manifests := manifests_of(target, info.is_directory())?
+
+	if manifests.is_empty() {
+		root := canonicalize(target)?
+		return discover_files(root, root, true)
+	}
+
+	for manifest in manifests {
+		source := normalize(join([manifest.root_dir.clone(), manifest.source.clone()]))
+		found.extend(discover_files(manifest.root_dir, source, true)?)
+
+		entry := normalize(join([manifest.root_dir.clone(), manifest.entry.clone()]))
+		if exists(entry).get_or(false) {
+			found.append(canonicalize(entry).get_or(entry))
 		}
-		return ok(found)
 	}
 
-	if not target.ends_with("ms.toml") {
-		found.append(target.clone())
-		return ok(found)
-	}
-
-	graph := load_project_with_tests(target)?
-	for module in graph.modules {
-		if not module.is_stdlib { found.append(module.path.clone()) }
-	}
 	return ok(found)
 }
 
@@ -71,37 +102,55 @@ fn unreadable(message, path String) String {
 	return render_json_plain_diag("MSF002", "format", message, path)
 }
 
-fn fmt_one(path String, check Bool) FmtFileOutcome {
-	raw := read_file(path).wait()
+fn failed(display, message String) FmtFileOutcome {
+	return FmtFileOutcome(
+		display.clone(),
+		"error",
+		true,
+		unreadable(message, display),
+		message.clone(),
+	)
+}
 
-	if raw.is_error() {
-		message := f"ms fmt: cannot read {path}"
-		return FmtFileOutcome(
-			path.clone(),
-			"error",
-			true,
-			unreadable(message, path),
-			message,
-		)
+// The source with its redundant argument labels dropped, or the message saying why that
+// needs checked source.
+fn dropped_labels(path, display, source String) Result[String, String] {
+	graph := load_project(path)
+	if graph.is_error() { return error(f"{display}: {graph.err().message}") }
+
+	hir := check_project_hir(graph.get())
+	if not hir.diags.is_empty() {
+		return error(format_drop_labels_error(display, source, hir.diags))
 	}
+
+	return ok(drop_redundant_labels(hir, source))
+}
+
+fn fmt_one(path, display String, options FmtOptions) FmtFileOutcome {
+	raw := read_file(path).wait()
+	if raw.is_error() { return failed(display, f"ms fmt: cannot read {display}") }
 
 	source := raw.get().decode_utf8() or ""
-	outcome := format_file_outcome(path, source, check, null, null)
+	var input = source.clone()
+	var problem String? = null
+
+	if options.drop_labels {
+		dropped := dropped_labels(path, display, source)
+
+		if dropped.is_error() { problem = dropped.err() } else { input = dropped.get() }
+	}
+
+	outcome := format_file_outcome(
+		display,
+		source,
+		options.check,
+		if options.drop_labels { input } else { null },
+		problem,
+	)
 	if outcome.status != "formatted" { return outcome }
 
-	text := format_source(source).text
-	written := write_file(path, text, replace: true).wait()
-
-	if written.is_error() {
-		message := f"ms fmt: cannot write {path}"
-		return FmtFileOutcome(
-			path.clone(),
-			"error",
-			true,
-			unreadable(message, path),
-			message,
-		)
-	}
+	written := write_file(path, format_source(input).text, replace: true).wait()
+	if written.is_error() { return failed(display, f"ms fmt: cannot write {display}") }
 
 	return outcome
 }
@@ -128,6 +177,7 @@ fn run_fmt(options FmtOptions) Int! {
 		)
 	}
 
+	cwd := working_directory()?
 	var seen = Set[String]()
 	var outcomes = List[FmtFileOutcome]()
 	var status = 0
@@ -153,8 +203,17 @@ fn run_fmt(options FmtOptions) Int! {
 			if seen.contains(path) { continue }
 
 			seen.add(path.clone())
-			outcomes.append(fmt_one(path, options.check))
+			outcomes.append(fmt_one(path, display_of(path, cwd), options))
 		}
+	}
+
+	if outcomes.is_empty() and not options.json {
+		void (
+			stderr()
+			.write(f"ms fmt: no .ms files found in {targets.join(", ")}\n")
+			.get()
+		)
+		return ok(1)
 	}
 
 	for outcome in outcomes {
@@ -186,6 +245,11 @@ export fn fmt_command() Command {
 				"json",
 				FlagKind.Bool,
 				help: "Emit versioned file statuses and diagnostics; requires --check",
+			),
+			Flag(
+				"drop-labels",
+				FlagKind.Bool,
+				help: "Also remove redundant argument labels such as key: key; needs source that checks",
 			),
 		],
 		args: [
