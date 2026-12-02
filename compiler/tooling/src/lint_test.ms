@@ -190,3 +190,15 @@ test "a default overridden by a one-line if is MSL121 with a rewrite" {
 	later := "fn pick(flag Bool) Int {\n\tvar x = 1\n\tif flag {\n\t\tx = 2\n\t}\n\tx = 3\n\treturn x\n}\n"
 	expect_equal(codes("main.ms", later).length(), 0)?
 }
+
+test "an integer interpolated into text reads as a quantifier" {
+	src := "fn go(n Int) Void {\n\tx := f\"d{4} \\{3\\} {n} {12}{n} {0x10} {n + 4}\"\n\ty := r\"{9}\"\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.map(f => f.code.clone()), ["MSL117", "MSL117"])?
+	expect_equal(found[0].start, 30)?
+	expect_equal(found[1].start, 44)?
+	expect_equal(
+		found[0].message,
+		"`{4}` interpolates the number 4, not a literal brace; write `\\{4\\}` for braces (a regex quantifier), or use `r\"...\"` raw text",
+	)?
+}
