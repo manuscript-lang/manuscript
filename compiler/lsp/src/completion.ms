@@ -452,6 +452,13 @@ fn var Completer.add_members(
 	shown := type_show(done.hir, ty)
 	if shown.contains("<error>") { return }
 
+	// A type parameter standing in a generic body (an interface without operations)
+	// offers nothing.
+	if is_struct_ty(ty) {
+		item := done.hir.structs[struct_idx(ty)]
+		if item.is_iface and item.iface_methods.is_empty() { return }
+	}
+
 	if is_struct_ty(ty) or is_enum_ty(ty) {
 		self.add_derived(shown)
 	}

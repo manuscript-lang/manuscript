@@ -20,11 +20,7 @@ import (
 	arguments,
 	environment as process_environment,
 	working_directory from "@std/os/env.ms",
-	canonicalize,
-	read_file,
-	remove,
-	temporary_directory,
-	write_file from "@std/os/fs.ms",
+	exists, read_file, remove, temporary_directory, write_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
@@ -32,12 +28,13 @@ import (
 	milliseconds, monotonic, now from "@std/time.ms",
 
 	check_command from "./check_command.ms",
-	check_file_report from "./check_file.ms",
+	check_file_report, json_file_name from "./check_file.ms",
 	explain_command, looks_like_code from "./explain_command.ms",
 	fmt_command from "./fmt_command.ms",
 	dev_command, search_command from "./guide_command.ms",
 	help_route from "./help_command.ms",
 	init_command from "./init_command.ms",
+	resolve_invocation from "./invocation.ms",
 	discover, use_installed_stdlib from "./layout.ms",
 	map_command from "./map_command.ms",
 	add_command, install_command, remove_command from "./package_commands.ms",
@@ -51,13 +48,18 @@ import (
 	BuildDocument,
 	BuildMetadata,
 	JsonDiag,
-	RunDocument,
-	render from "./report_json.ms",
+	RunDocument from "./report_json.ms",
 	TestOptions,
+	empty_report,
+	listing_report,
+	no_match_report,
+	option_problem,
 	report_tests,
 	select_tests,
 	shuffle_plan,
-	test_environment from "./test_report.ms",
+	test_environment,
+	unknown_test_report from "./test_report.ms",
+	usage_problem from "./usage.ms",
 	MS_VERSION from "./version.ms",
 	wait_for_change, watch_loop, watch_signature, watched_paths from "./watch.ms",
 	emit_llvm_ir from "@emit/emit_llvm.ms",
@@ -75,7 +77,9 @@ import (
 	optimize_mir from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
 	load_project, load_project_with_tests from "@project/loader.ms",
+	find_enclosing_manifest from "@project/manifest.ms",
 	parse from "@syntax/parser.ms",
+	JsonPos, render from "@tooling/json_document.ms",
 )
 
 fn note(msg String) Void {
@@ -97,7 +101,7 @@ fn read_source(path String) String! {
 	return ok(ok_or(raw.decode_utf8(), Error(f"invalid UTF-8 in {path}"))?)
 }
 
-// Prints the lowered program: `mir`, `ir` (LLVM IR) or `check`; to `out_file` when it
+// Prints the lowered program: `mir` or `ir` (LLVM IR); to `out_file` when it
 // is not empty. `opt` runs the optimizer first, so the text is what the back end
 // receives; `tests` lowers the test executable instead of main.
 fn compile_to_object(
@@ -130,11 +134,6 @@ fn compile_to_object(
 			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
 		}
 		return 1
-	}
-
-	if emit_kind == "check" {
-		print(f"Checked {path}")
-		return 0
 	}
 
 	var moves = hir.funcs.map(f => List[UInt32]())
@@ -251,15 +250,10 @@ fn load_hir_for(path String, tests Bool) HirModule! {
 	return ok(unit.hir)
 }
 
-fn build_file(path, output, level String, link_libs List[String]) Int {
-	unit_res := load_unit_for(path)
-
-	if unit_res.is_error() {
-		note(unit_res.err().message)
-		return 1
-	}
-
-	return build_unit(unit_res.get(), path, output, level, link_libs)
+// Builds `path` into the executable `output`; the error says why it could not.
+fn build_file(path, output, level String, link_libs List[String]) Void! {
+	unit := load_unit_for(path)?
+	return build_unit(unit, path, output, level, link_libs)
 }
 
 fn build_hir(
@@ -268,7 +262,7 @@ fn build_hir(
 	output,
 	level String,
 	link_libs List[String],
-) Int {
+) Void! {
 	fpaths := hir.source_files.clone()
 	return build_unit(
 		LoadedUnit(
@@ -296,24 +290,34 @@ fn runtime_directory(runtime String, static Bool) String {
 	return join([dirname(runtime), "runtime-static"])
 }
 
-fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String]) Int {
+fn build_unit(
+	unit LoadedUnit,
+	path,
+	output,
+	level String,
+	link_libs List[String],
+) Void! {
 	hir := unit.hir
 	debug := level == "debug"
-
 	if not hir.diags.is_empty() {
-		for d in hir.diags {
-			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
-		}
-		return 1
+		return error(
+			Error(
+				hir.diags.map(
+					d => f"{path}:{d.span.start}: {d.phase}: {d.message}"
+				).join("\n")
+			)
+		)
 	}
 
 	own := check_ownership(hir)
-
 	if not own.diags.is_empty() {
-		for d in own.diags {
-			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
-		}
-		return 1
+		return error(
+			Error(
+				own.diags.map(
+					d => f"{path}:{d.span.start}: {d.phase}: {d.message}"
+				).join("\n")
+			)
+		)
 	}
 
 	var moves = hir.funcs.map(f => List[UInt32]())
@@ -327,22 +331,20 @@ fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String
 
 	if not debug {
 		opt_res := optimize_mir(mir)
-
-		if opt_res.is_error() {
-			note(opt_res.err().message)
-			return 1
-		}
+		if opt_res.is_error() { return error(opt_res.err().clone()) }
 
 		mir = opt_res.get()
 	}
 
 	verrs := verify_mir(mir)
-
 	if not verrs.is_empty() {
-		for e in verrs {
-			note(f"internal mir verify error: {e}")
-		}
-		return 1
+		return error(
+			Error(
+				verrs.map(
+					e => f"internal mir verify error: {e}"
+				).join("\n")
+			)
+		)
 	}
 
 	files := discover()
@@ -355,32 +357,28 @@ fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String
 
 	if mir.uses_runtime {
 		rt_dir := runtime_directory(files.runtime, link_libs.contains("--static"))
-
 		if rt_dir == "" {
-			note(
-				"the runtime archives were not found; set MS_RUNTIME_DIR or install ms1 under a prefix with lib/ms"
+			return error(
+				Error(
+					"the runtime archives were not found; set MS_RUNTIME_DIR or install ms1 under a prefix with lib/ms"
+				)
 			)
-			return 1
 		}
 
 		rt_res := runtime_link_args(rt_dir)
-
-		if rt_res.is_error() {
-			note(rt_res.err().message)
-			return 1
-		}
+		if rt_res.is_error() { return error(rt_res.err().clone()) }
 
 		extra_libs.extend(rt_res.get())
 	}
 
 	if debug {
 		cl_lib := files.cranelift.clone()
-
 		if cl_lib == "" {
-			note(
-				"the Cranelift library was not found; set MS_CRANELIFT or install ms1 under a prefix with lib/ms"
+			return error(
+				Error(
+					"the Cranelift library was not found; set MS_CRANELIFT or install ms1 under a prefix with lib/ms"
+				)
 			)
-			return 1
 		}
 
 		obj_res := emit_cranelift_object_with_debug(
@@ -390,47 +388,25 @@ fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String
 			unit.file_paths,
 			unit.file_sources,
 		)
+		if obj_res.is_error() { return error(obj_res.err().clone()) }
 
-		if obj_res.is_error() {
-			note(obj_res.err().message)
-			return 1
-		}
-
-		linked := link_objects(obj_res.get(), output, lld_path, extra_libs)
-
-		if linked.is_error() {
-			note(linked.err().message)
-			return 1
-		}
-
-		return 0
+		return link_objects(obj_res.get(), output, lld_path, extra_libs)
 	}
 
 	llvm_lib := files.llvm.clone()
-
 	if llvm_lib == "" {
-		note(
-			"the LLVM library was not found; set MS_LLVM or install ms1 under a prefix with lib/ms"
+		return error(
+			Error(
+				"the LLVM library was not found; set MS_LLVM or install ms1 under a prefix with lib/ms"
+			)
 		)
-		return 1
 	}
 
 	ir := emit_llvm_ir(mir)
 	obj_res := compile_llvm_ir(llvm_lib, host_triple(), "default<O2>", 2, ir)
+	if obj_res.is_error() { return error(obj_res.err().clone()) }
 
-	if obj_res.is_error() {
-		note(obj_res.err().message)
-		return 1
-	}
-
-	linked := link_objects(obj_res.get(), output, lld_path, extra_libs)
-
-	if linked.is_error() {
-		note(linked.err().message)
-		return 1
-	}
-
-	return 0
+	return link_objects(obj_res.get(), output, lld_path, extra_libs)
 }
 
 fn parse_dir(root String) Int {
@@ -590,6 +566,12 @@ fn cmd_build(options BuildOptions) Int {
 
 	level := level_of(options.build_type) or ""
 	if level == "" { return bad_build_type(options.build_type) }
+
+	if options.emit != "" and options.emit != "mir" and options.emit != "ir" {
+		note(f"ms build: unknown --emit {options.emit}; use mir or ir")
+		return 2
+	}
+
 	if options.emit != "" {
 		return compile_to_object(
 			options.file,
@@ -601,16 +583,17 @@ fn cmd_build(options BuildOptions) Int {
 	}
 
 	if options.opt or options.tests {
-		note("--opt and --tests need --emit")
+		flag := if options.opt { "--opt" } else { "--tests" }
+		note(f"unknown option {flag} for ms build; run 'ms help build' for its options")
 		return 2
 	}
 
 	out_path := if options.output != "" {
 		options.output.clone()
 	} else if os() == Os.Windows {
-		"./program.exe"
+		"program.exe"
 	} else {
-		"./program"
+		"program"
 	}
 	absolute := absolute_path(out_path)
 
@@ -627,27 +610,64 @@ fn cmd_build(options BuildOptions) Int {
 		}
 	}
 
-	var code = build_file(
+	built := build_file(
 		options.file,
 		out_path,
 		level,
 		link_inputs(options.link, options.static),
 	)
+	var failure = ""
 
-	if code == 0 and not write_build_metadata(absolute, level) {
-		note(
-			f"cannot write build metadata {absolute}.ms-build.json; choose an output path whose directory is writable"
-		)
-		code = 1
+	if built.is_error() {
+		failure = built.err().message.clone()
+	} else if not write_build_metadata(absolute, level) {
+		failure = f"cannot write build metadata {absolute}.ms-build.json; choose an output path whose directory is writable"
 	}
 
 	if options.json {
-		reason := if code == 0 { "" } else { "build_error" }
-		return say_build_json(options, absolute, level, reason, [])
+		reason := if failure.is_empty() { "" } else { "build_error" }
+		if not failure.is_empty() { note(failure) }
+		return say_build_json(
+			options,
+			absolute,
+			level,
+			reason,
+			build_problems(options.file, failure),
+		)
 	}
 
-	if code == 0 { print(f"Built {out_path}") }
-	return code
+	if not failure.is_empty() {
+		note(failure)
+		return 1
+	}
+
+	print(f"Built {out_path}")
+	return 0
+}
+
+// The diagnostics of a build that failed with `message`, none for one that did not.
+fn build_problems(file, message String) List[JsonDiag] {
+	if message.is_empty() { return [] }
+	return [
+		JsonDiag(
+			"MSN001",
+			"build",
+			message.clone(),
+			JsonPos(json_file_name(absolute_path(file)), 1, 1, 0),
+		)
+	]
+}
+
+// The directory of the file or manifest a test run was asked for.
+fn source_root(file String) String => dirname(absolute_path(file))
+
+// The project directory of a file, else the directory of the file.
+fn project_root(file String) String {
+	absolute := absolute_path(file)
+	manifest := find_enclosing_manifest(dirname(absolute))
+	if manifest == null { return dirname(absolute) }
+
+	return dirname(manifest)
 }
 
 // The path made absolute against the working directory.
@@ -676,6 +696,12 @@ fn write_build_metadata(output, level String) Bool {
 	return not write_file(f"{output}.ms-build.json", text, replace: true).wait().is_error()
 }
 
+// What became of a build artifact: made now, left from before, or absent.
+fn artifact_state(path String, built Bool) String {
+	if built { return "verified" }
+	return if exists(path).get_or(false) { "preserved" } else { "missing" }
+}
+
 // The `ms build --json` document: the artifact inventory, or the reason the build
 // failed.
 fn say_build_json(
@@ -685,9 +711,8 @@ fn say_build_json(
 	reason String,
 	diagnostics List[JsonDiag],
 ) Int {
-	root := dirname(canonicalize(options.file).get_or(options.file.clone()))
+	root := project_root(options.file)
 	done := reason.is_empty()
-	state := if done { "verified" } else { "missing" }
 	print(
 		render(
 			BuildDocument(
@@ -702,12 +727,15 @@ fn say_build_json(
 					BuildArtifact(
 						"executable",
 						output.clone(),
-						state.clone(),
+						artifact_state(output, done),
 					),
 					BuildArtifact(
 						"build_metadata",
 						f"{output}.ms-build.json",
-						state.clone(),
+						artifact_state(
+							f"{output}.ms-build.json",
+							done,
+						),
 					),
 				],
 				"",
@@ -728,7 +756,7 @@ fn say_run_json(
 	reason String,
 	diagnostics List[JsonDiag],
 ) Int {
-	root := dirname(canonicalize(file).get_or(file.clone()))
+	root := project_root(file)
 	print(
 		render(
 			RunDocument(
@@ -820,7 +848,10 @@ fn cmd_profile(options RunFlags, level String) Int {
 		}
 	}
 
-	if build_file(options.file, bundle.program, level, []) != 0 {
+	built := build_file(options.file, bundle.program, level, [])
+
+	if built.is_error() {
+		note(built.err().message)
 		discard_bundle(bundle)
 		return profile_failure(request, absolute, "build", "the build failed", true)
 	}
@@ -849,17 +880,16 @@ fn watch_run(options RunFlags, level String) Int {
 		before := watch_signature(paths)
 		started := monotonic()
 		bin := f"{temporary_directory("ms1-run-").get_or("/tmp")}/prog"
-		built := (
-			build_file(
-				options.file,
-				bin,
-				level,
-				link_inputs(options.link, options.static),
-			) == 0
+		built := build_file(
+			options.file,
+			bin,
+			level,
+			link_inputs(options.link, options.static),
 		)
 		var changed = false
+		if built.is_error() { note(built.err().message) }
 
-		if built {
+		if not built.is_error() {
 			millis := monotonic().difference(started).nanos / 1000000
 			void stderr().write(f"ms: {reason} run in {millis} ms\n").get()
 			changed = run_until_change(bin, options.args.clone(), paths, before)
@@ -965,13 +995,28 @@ fn cmd_run(options RunFlags) Int {
 	}
 
 	bin := f"{tmp_res.get()}/prog"
-	code := build_file(
+	built := build_file(
 		options.file,
 		bin,
 		level,
 		link_inputs(options.link, options.static),
 	)
-	if code != 0 { return code }
+
+	if built.is_error() {
+		if options.json {
+			return say_run_json(
+				options.file,
+				1,
+				"",
+				"",
+				"build_error",
+				build_problems(options.file, built.err().message),
+			)
+		}
+
+		note(built.err().message)
+		return 1
+	}
 
 	run_res := run(bin, options.args.clone()).wait()
 	void remove(bin)
@@ -1113,15 +1158,14 @@ fn commands() Command {
 					Flag(
 						"emit",
 						default: "",
-						help: "Print the lowered program instead of building: mir or ir (or check)",
-						choices: ["", "check", "mir", "ir"],
+						help: "Print the lowered program instead of building: mir or ir",
 					),
 					Flag(
 						"output",
 						FlagKind.String,
 						"o",
 						default: "",
-						help: "Executable path (default ./program); with --emit, the file for the text",
+						help: "Executable path (default program); with --emit, the file for the text",
 					),
 				],
 				args: [file_arg()],
@@ -1297,7 +1341,27 @@ fn main() Int {
 	routed := help_route(args)
 	if routed != null { return routed }
 
-	return commands().execute(args)
+	root := commands()
+	misuse := usage_problem(root, args)
+
+	if misuse != null {
+		if misuse.to_stdout {
+			void stdout().write(misuse.text.clone()).get()
+		} else {
+			void (stderr().write(misuse.text.clone()).get())
+		}
+
+		return misuse.status
+	}
+
+	resolved := resolve_invocation(args)
+
+	if resolved.is_error() {
+		note(resolved.err().message.trim_end())
+		return 2
+	}
+
+	return root.execute(resolved.get())
 }
 
 // `ms1 test`; with --watch it reruns after each saved change.
@@ -1320,6 +1384,13 @@ fn cmd_test(options TestOptions) Int {
 	level := level_of(options.build_type) or ""
 	if level == "" { return bad_build_type(options.build_type) }
 
+	problem := option_problem(options)
+
+	if problem != null {
+		note(problem)
+		return 2
+	}
+
 	graph_res := load_project_with_tests(options.file)
 
 	if graph_res.is_error() {
@@ -1340,6 +1411,15 @@ fn cmd_test(options TestOptions) Int {
 
 	if picked.is_error() {
 		note(picked.err().message)
+		if options.json {
+			print(
+				unknown_test_report(picked.err().message).json(
+					source_root(options.file),
+					0,
+					1,
+				)
+			)
+		}
 		return 1
 	}
 
@@ -1365,14 +1445,26 @@ fn cmd_test(options TestOptions) Int {
 	)
 
 	if selected.is_empty() and filtered {
-		print(
-			f"no tests match selection ({names.length()} tests available); use --list to find full module::name identities"
-		)
+		report := no_match_report(names.length())
+
+		if options.json {
+			print(report.json(source_root(options.file), 1, 1))
+		} else {
+			void stdout().write(report.text.clone()).get()
+		}
+
 		return 1
 	}
 
 	if options.list {
-		for k in selected { print(names[k]) }
+		report := listing_report(names, selected)
+
+		if options.json {
+			print(report.json(source_root(options.file), 1, 0))
+		} else {
+			void stdout().write(report.text.clone()).get()
+		}
+
 		return 0
 	}
 
@@ -1395,7 +1487,14 @@ fn cmd_test(options TestOptions) Int {
 	}
 
 	if selected.is_empty() {
-		print("0 tests, 0 failed")
+		report := empty_report(names.length())
+
+		if options.json {
+			print(report.json(source_root(options.file), repeat, 0))
+		} else {
+			void stdout().write(report.text.clone()).get()
+		}
+
 		return 0
 	}
 
@@ -1408,14 +1507,18 @@ fn cmd_test(options TestOptions) Int {
 
 	bin := f"{tmp_res.get()}/tests"
 	records := f"{tmp_res.get()}/results"
-	code := build_hir(
+	built := build_hir(
 		hir,
 		options.file,
 		bin,
 		level,
 		link_inputs(options.link, options.static),
 	)
-	if code != 0 { return code }
+
+	if built.is_error() {
+		note(built.err().message)
+		return 1
+	}
 
 	var env = environment.get()
 	env.add("MS_TEST_RESULTS", records.clone())
@@ -1450,7 +1553,7 @@ fn cmd_test(options TestOptions) Int {
 
 		if options.json {
 			if round == repeat - 1 {
-				print(report.json(options.file, repeat, status))
+				print(report.json(source_root(options.file), repeat, status))
 			}
 		} else {
 			void stdout().write(report.text.clone()).get()

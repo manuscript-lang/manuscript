@@ -7,6 +7,7 @@ import (
 	lint_typed from "./lint_typed.ms",
 	type_indexes from "./lint_types.ms",
 	HirModule from "@hir/hir.ms",
+	Package from "@project/attach.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
 
@@ -17,9 +18,14 @@ export type ModuleFindings {
 }
 
 // The findings of every project (non-standard) module, in module order.
-export fn lint_project(graph ProjectGraph, hir HirModule) List[ModuleFindings] {
+// `packages` are the ones the project attached, whose manifests cap their effects.
+export fn lint_project(
+	graph ProjectGraph,
+	hir HirModule,
+	packages List[Package] = [],
+) List[ModuleFindings] {
 	indexes := type_indexes(hir)
-	reached := lint_project_effects(graph, hir)
+	reached := lint_project_effects(graph, hir, packages)
 	var all = List[ModuleFindings]()
 
 	for i in 0..graph.modules.length() {

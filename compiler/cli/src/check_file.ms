@@ -3,22 +3,20 @@
 import (
 	working_directory from "@std/os/env.ms",
 	exists, read_file from "@std/os/fs.ms",
-	is_absolute, join from "@std/os/path.ms",
+	dirname, is_absolute, join from "@std/os/path.ms",
 
-	JsonDiag,
-	JsonFix,
-	JsonPos,
-	JsonText,
-	diagnostics_document,
-	render from "./report_json.ms",
+	JsonDiag, diagnostics_document from "./report_json.ms",
 	check_project_hir,
 	check_project_hir_std,
 	check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
 	check_ownership from "@own/check.ms",
+	Package from "@project/attach.ms",
+	attached_packages,
 	collect_graph_diags,
 	load_project,
 	load_project_with_tests from "@project/loader.ms",
+	find_enclosing_manifest from "@project/manifest.ms",
 	LineCol,
 	LineTable,
 	build_line_table,
@@ -28,7 +26,22 @@ import (
 	render_snippet from "@syntax/diag.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	Diagnostic from "@syntax/span.ms",
+	JsonFix, JsonPos, JsonText, render from "@tooling/json_document.ms",
 )
+
+// How a JSON diagnostic names `path`: below the project directory when a manifest
+// encloses it, else by its file name alone.
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn json_file_name(path String) String {
+	manifest := find_enclosing_manifest(dirname(path))
+	if manifest == null { return base_name(path) }
+
+	root := f"{dirname(manifest)}/"
+	if not path.starts_with(root) { return base_name(path) }
+
+	return path.slice(root.length(), path.length())
+}
 
 fn base_name(path String) String {
 	var last = -1
@@ -152,24 +165,27 @@ fn load_input(file String, manifest, missing Bool) ProjectGraph! {
 export type CheckedProject {
 	graph ProjectGraph
 	hir HirModule
+	packages List[Package]
 }
 
 // Loads and checks an input for the passes that read the checker's facts (lint rules
-// that need types, `ms map`).
+// that need types, `ms map`). A manifest brings its tests along when `tests` is true.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-export fn load_checked(file String) CheckedProject! {
-	manifest := file.ends_with("ms.toml")
+export fn load_checked(file String, tests Bool) CheckedProject! {
+	manifest := file.ends_with("ms.toml") and tests
 	graph := load_input(file, manifest, not exists(file.clone()).get_or(true))?
 	hir := if manifest {
 		check_project_hir_tests(graph.clone())
 	} else {
 		check_project_hir(graph.clone())
 	}
-	return ok(CheckedProject(graph, hir))
+	return ok(CheckedProject(graph, hir, attached_packages(file)))
 }
 
 // The report of a check that stops at one resolution error at the top of `shown`.
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
 fn resolution_failure(
 	shown,
 	file,
@@ -187,7 +203,7 @@ fn resolution_failure(
 		classify_diag("resolution", msg),
 		"resolution",
 		msg.clone(),
-		json_pos(base_name(file), LineCol(1, 1), 0),
+		json_pos(json_file_name(file), LineCol(1, 1), 0),
 	)
 	text JsonText? := if with_text { JsonText("", stderr_txt) } else { null }
 	return CheckReport(
@@ -302,7 +318,7 @@ export fn check_file_report_std(
 		fi := d.span.file.to_int()
 		has_mod := fi >= 0 and fi < paths.length()
 		fpath := if has_mod { paths[fi].clone() } else { file.clone() }
-		fdisp := base_name(fpath)
+		fdisp := json_file_name(fpath)
 		tbl := if has_mod { tables[fi].clone() } else { empty_table.clone() }
 		norm_phase := normalize_diag_phase(d.phase)
 		code := if d.code != "" {

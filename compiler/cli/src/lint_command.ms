@@ -11,12 +11,14 @@ import (
 
 	SourceFix, check_file_report, load_checked from "./check_file.ms",
 	display_of from "./fmt_command.ms",
-	JsonDiag, diagnostics_document, render from "./report_json.ms",
+	JsonDiag, diagnostics_document from "./report_json.ms",
+	Package from "@project/attach.ms",
 	PrintableDiag,
+	findings_document,
 	offset_to_pos,
 	plain_pos,
-	render_findings_json,
 	render_findings_terminal from "@tooling/diag_fmt.ms",
+	render from "@tooling/json_document.ms",
 	lint_printable from "@tooling/lint.ms",
 	lint_project from "@tooling/lint_project.ms",
 )
@@ -56,6 +58,20 @@ fn fix_less(a, b SourceFix) Int {
 	return a.replacement.compare(b.replacement)
 }
 
+// What diagnostics call a file of a fetched package: `@<id>/<path below the package>`.
+fn package_display(packages List[Package], path String) String? {
+	for package in packages {
+		if package.member or not path.starts_with(
+			f"{package.root}/"
+		) { continue }
+
+		relative := path.slice(package.root.length() + 1, path.length())
+		return f"@{package.id}/{relative}"
+	}
+
+	return null
+}
+
 // One run over `targets`: the type errors of an input that does not check, else the
 // lint findings of its user modules.
 export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
@@ -77,18 +93,23 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 			continue
 		}
 
-		loaded := load_checked(target)
+		loaded := load_checked(target, true)
 		if loaded.is_error() { continue }
 
 		project := loaded.get().clone()
 
-		for found in lint_project(project.graph.clone(), project.hir.clone()) {
+		for found in lint_project(
+			project.graph.clone(),
+			project.hir.clone(),
+			project.packages.clone(),
+		) {
 			module := project.graph.modules[found.module].clone()
 			if seen.contains(module.path) { continue }
 
 			seen.append(module.path.clone())
 
-			shown := display_of(module.path, cwd)
+			package_name := package_display(project.packages, module.path)
+			shown := package_name.clone() or display_of(module.path, cwd)
 			sources.add(shown.clone(), module.source.clone())
 
 			for finding in found.findings {
@@ -119,12 +140,12 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 	lines := diags.map(
 		d => f"{d.file}:{position_text(sources.get(d.file) or "", d)}: {d.message}"
 	)
-	json_text := render_findings_json(diags, sources, false, "", "")
+	json_text := render(findings_document(diags, sources))
 	code := if errors > 0 or (deny_warnings and warnings > 0) { 1 } else { 0 }
 	return LintRun(
 		code,
 		render_findings_terminal(cwd, diags, sources, deny_warnings),
-		json_text.trim_end().clone(),
+		json_text,
 		lines,
 		warnings,
 		fixes,
