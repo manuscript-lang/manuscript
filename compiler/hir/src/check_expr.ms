@@ -4488,8 +4488,8 @@ fn resolve_call_args(
 				and not cx.iface_types.contains(pty)
 			) {
 				cx.report(
-					span.clone(),
-					f"argument `{param_names[p_idx]}` to `{callee_name}`: expected {type_show(cx.hir, pty)}, found {type_show(cx.hir, aty)}",
+					ast.span(val_ast).clone(),
+					f"expected {type_show(cx.hir, pty)}, found {type_show(cx.hir, aty)} (in argument '{param_names[p_idx]}' of {callee_name})",
 				)
 			}
 		}
