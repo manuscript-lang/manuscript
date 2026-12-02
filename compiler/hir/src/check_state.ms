@@ -37,7 +37,9 @@ import (
 	HirFunc,
 	HirModule,
 	HirStruct,
-	PURITY_EFFECTFUL from "./hir.ms",
+	PURITY_EFFECTFUL,
+	PURITY_TOTAL,
+	hir_module_new from "./hir.ms",
 	StdExportIndex, std_export_index_new from "./std_exports.ms",
 	TY_BOOL,
 	TY_BYTES,
@@ -133,6 +135,20 @@ export type Checker {
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
 }
+
+export fn checker_new() Checker => Checker(
+	hir_module_new(),
+	Map[String, UInt32](),
+	Map[String, UInt32](),
+	Map[String, Int](),
+	Map[String, UInt32](),
+	[],
+	[],
+	[],
+	TY_VOID,
+	PURITY_TOTAL,
+	0,
+)
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
 	for i in 0..self.hir.list_elems.length() {

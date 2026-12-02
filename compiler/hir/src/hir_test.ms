@@ -1396,3 +1396,24 @@ test "real Error record and typed Result[T, E] preserve error types" {
 		expect_equal(type_show(hir, fs.ret_type), "Result[Int, String]")?
 	}
 }
+
+test "checks List.join on non-String, chunks/windows, truncate/drain bounds, and Float.abs/sign" {
+	src := """
+		fn demo() String {
+			nums := [1, 2, 3, 4]
+			joined := nums.join("-")
+			ch := nums.chunks(2)
+			win := nums.windows(2)
+			var mut = [1, 2, 3]
+			mut.truncate(2)
+			drained := mut.drain(0, 1)
+			x := -0.0
+			a := x.abs()
+			s := x.sign()
+			return f"{joined}:{ch.length()}:{win.length()}:{drained.length()}:{a}:{s}"
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+	expect_true(hir.funcs.any(f => f.name == "msrt_panic"))?
+}
