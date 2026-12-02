@@ -140,6 +140,13 @@ fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 	return module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
 }
 
+// A struct field's LLVM type; a `Void` field (`Slot[Void]`) keeps a byte so the struct
+// stays valid.
+fn field_ty(module MirModule, ty UInt32) String {
+	if ty == MIR_TY_VOID { return "i8" }
+	return llvm_ty(module, ty)
+}
+
 fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty >= MIR_TY_RESULT_BASE {
 		ok_id := ty - MIR_TY_RESULT_BASE
@@ -1288,9 +1295,10 @@ fn emit_inst(
 
 		while fi < fc {
 			val_id := f.extra[ex + 1 + fi]
-			fty := llvm_ty(module, st.field_types[fi])
+			fty := field_ty(module, st.field_types[fi])
 			dst := if fi + 1 == fc { f"%v{id}" } else { f"%si_{id}_{fi}" }
-			lines.append(f"  {dst} = insertvalue {sty} {cur}, {fty} %v{val_id}, {fi}")
+			fval := if st.field_types[fi] == MIR_TY_VOID { "0" } else { f"%v{val_id}" }
+			lines.append(f"  {dst} = insertvalue {sty} {cur}, {fty} {fval}, {fi}")
 			cur = dst
 			fi += 1
 		}
@@ -1302,6 +1310,8 @@ fn emit_inst(
 	}
 
 	if op == MOP_FIELD_GET {
+		if ty == MIR_TY_VOID { return }
+
 		sty := llvm_ty(module, f.tys[a.to_int()])
 		lines.append(f"  %v{id} = extractvalue {sty} %v{a}, {b}")
 		return
@@ -1312,6 +1322,8 @@ fn emit_inst(
 		ex := b.to_int()
 		fidx := f.extra[ex]
 		val_id := f.extra[ex + 1]
+		if f.tys[val_id.to_int()] == MIR_TY_VOID { return }
+
 		fty := llvm_ty(module, f.tys[val_id.to_int()])
 		lines.append(
 			f"  %fp{id} = getelementptr inbounds {sty}, ptr %l{a}, i32 0, i32 {fidx}"
@@ -1344,6 +1356,8 @@ fn emit_inst(
 	}
 
 	if op == MOP_LOCAL_LOAD {
+		if ty == MIR_TY_VOID { return }
+
 		lty := llvm_ty(module, f.local_types[a.to_int()])
 		lines.append(f"  %v{id} = load {lty}, ptr %l{a}")
 		return
@@ -2128,7 +2142,7 @@ fn emit_func_with_dbg(
 	for l in 0..f.local_types.length() {
 		if l < f.param_is_var.length() and f.param_is_var[l] { continue }
 
-		lines.append(f"  %l{l} = alloca {llvm_ty(module, f.local_types[l])}")
+		lines.append(f"  %l{l} = alloca {field_ty(module, f.local_types[l])}")
 	}
 
 	for p in 0..f.param_count.to_int() {
@@ -2274,7 +2288,7 @@ export fn emit_llvm_ir(module MirModule) String {
 	)
 
 	for st in module.structs {
-		ftys := st.field_types.map(ft => llvm_ty(module, ft))
+		ftys := st.field_types.map(ft => field_ty(module, ft))
 		lines.append(f"%struct.{st.name} = type \{ {ftys.join(", ")} \}")
 	}
 
