@@ -130,6 +130,21 @@ export fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
 	return TY_VOID
 }
 
+// The expression a branch yields: the node itself, or the last expression of its block.
+export fn branch_value_node(hir HirModule, node UInt32) UInt32 {
+	if node == HIR_NONE or hir.tag(
+		node
+	) != HK_BLOCK { return node }
+
+	cnt := hir.rhs(node).to_int()
+	if cnt == 0 { return HIR_NONE }
+
+	last := hir.extra[hir.lhs(node).to_int() + cnt - 1]
+	if hir.tag(last) == HK_EXPR_STMT { return hir.lhs(last) }
+
+	return HIR_NONE
+}
+
 export fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
 	if node == HIR_NONE { return TY_VOID }
 	if hir.tag(node) == HK_IF {
@@ -276,6 +291,8 @@ export fn is_recv_var_flag(flags UInt32) Bool => ((flags / 4) % 2) == 1
 
 export fn is_recv_move_flag(flags UInt32) Bool => ((flags / 8) % 2) == 1
 
+export fn is_recv_hold_flag(flags UInt32) Bool => ((flags / 16) % 2) == 1
+
 export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
 	idx := ex + 5 + pcount * 2
 	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
@@ -284,11 +301,17 @@ export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
 // Whether the declared result type is written with `&`: the result looks at an
 // argument.
 export fn ret_is_borrow(ast Ast, ex, pcount Int) Bool {
-	node := read_fn_ret_node(ast, ex, pcount)
-	if node == AST_NONE or ast.tag(node) != NK_TYPE_REF { return false }
+	var node = read_fn_ret_node(ast, ex, pcount)
 
-	// An optional, result or union wrapper has no name; its flags word is its kind.
-	return ast.lhs(node) != 0 and ast.extra[ast.rhs(node).to_int()] % 2 == 1
+	// `T?` and `T!` wrap the type they follow: flags 2 and 3 with the inner type next.
+	while node != AST_NONE and ast.tag(node) == NK_TYPE_REF {
+		flags := ast.extra[ast.rhs(node).to_int()]
+		if ast.lhs(node) != 0 or flags < 2 { return flags % 2 == 1 }
+
+		node = ast.extra[ast.rhs(node).to_int() + 1]
+	}
+
+	return false
 }
 
 export fn read_fn_param_type_node(ast Ast, ex, pcount, i Int) UInt32 {

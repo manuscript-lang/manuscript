@@ -153,6 +153,37 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	expect_equal(hir.funcs.length(), 2)?
 }
 
+test "marks a type declared under // ms: data as a copying value" {
+	src := """
+		// An exact value.
+		// ms: data
+		export extern type Dec
+
+		export extern type Handle
+	"""
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "dec.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.structs.length(), 2)?
+	expect_true(hir.structs[0].is_data)?
+	expect_true(not hir.structs[1].is_data)?
+}
+
 test "checks var receivers, var params, named args, and defaults" {
 	src := """
 		type Counter {
@@ -921,6 +952,20 @@ test "checks List.index_of as a nullable position" {
 	expect_equal(hir.diags.length(), 0)?
 }
 
+test "an if with ok or error beside a result takes that result type" {
+	src := """
+		fn name() String! { return ok("a") }
+		fn run(flag Bool) Int! {
+			found := if flag { name() } else { ok("b") }
+			other := if flag { name() } else { error(Error("none")) }
+			if found.is_error() or other.is_error() { return error(Error("failed")) }
+			return ok(found.get().length() + other.get().length())
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
 test "a call of a Never function has type Never and fits any expected type" {
 	src := """
 		fn stop(message String) Never { ... }
@@ -950,6 +995,15 @@ test "a Never arm does not decide the type of a match" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "a call inside an f-string keeps the offset it is written at" {
+	src := "fn id(x Int) Int => x\nfn main() String => f\"a{id(1)}\"\n"
+	hir := check_ast(parse(0, src))
+	calls := (1..hir.tags.length()).filter(n => hir.tags[n] == HK_CALL)
+	starts := calls.map(n => hir.spans[n].start)
+	at := src.index_of("id(1)") or 0
+	expect_equal(starts, [at.to_uint32() or 0])?
 }
 
 test "== on a type with its own equals calls it" {

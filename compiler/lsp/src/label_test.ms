@@ -1,0 +1,62 @@
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.env.read
+
+import (
+	expect_true from "@std/test/test.ms",
+
+	hover from "./hover.ms",
+	label_hover from "./label_nav.ms",
+	std_index_build from "./std_index.ms",
+	Position from "./text.ms",
+)
+
+test "a label of a call of a prelude type shows its field" {
+	source := "fn main() Void {\n\tfailed := Error(\"x\", kind: \"K\")\n}\n"
+	found := label_hover(
+		[],
+		std_index_build(),
+		"/tmp/probe.ms",
+		source,
+		Position(1, 24),
+	)
+	expect_true(found != null)?
+	expect_true((found or "").contains("kind String"))?
+}
+
+test "a label of a call of a local function shows its parameter" {
+	source := "fn make(n Int, scale Int = 1) Int {\n\treturn n * scale\n}\n\nfn main() Void {\n\tprint(make(1, scale: 2))\n}\n"
+	found := label_hover(
+		[],
+		std_index_build(),
+		"/tmp/probe.ms",
+		source,
+		Position(5, 17),
+	)
+	expect_true(found != null)?
+	expect_true((found or "").contains("scale Int"))?
+}
+
+test "a top-level constant and a function declared in a block show their types" {
+	source := "esc := \"x\"\n\nfn main() Void {\n\tfn twice(n Int) Int {\n\t\treturn n + n\n\t}\n\tprint(twice(1))\n\tprint(esc)\n}\n"
+	std := std_index_build()
+	files := {"/tmp/probe.ms": source.clone()}
+	constant := hover("/tmp/probe.ms", source, files, std, Position(0, 0))
+	expect_true(constant.contains("esc String"))?
+
+	local := hover("/tmp/probe.ms", source, files, std, Position(6, 8))
+	expect_true(local.contains("twice fn(Int) Int"))?
+
+	param := hover("/tmp/probe.ms", source, files, std, Position(4, 10))
+	expect_true(param.contains("n Int"))?
+}
+
+test "a generic body that nothing instantiates still shows its types" {
+	source := "type Box[T] {\n\titems List[T?] = []\n\tsize Int = 0\n}\n\nfn Box[T].count() Int {\n\treturn self.size + self.items.length()\n}\n\nfn first[T](items List[T]) T {\n\treturn items[0]\n}\n"
+	std := std_index_build()
+	files := {"/tmp/probe.ms": source.clone()}
+	field := hover("/tmp/probe.ms", source, files, std, Position(6, 14))
+	expect_true(field.contains("size Int"))?
+
+	items := hover("/tmp/probe.ms", source, files, std, Position(10, 9))
+	expect_true(items.contains("items List[T]"))?
+}
