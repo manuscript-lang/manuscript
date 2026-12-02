@@ -8,6 +8,7 @@ effects = ["std.env.read", "std.fs.read"]
 "@project" = { path = "../project" }
 "@hir" = { path = "../hir" }
 "@own" = { path = "../own" }
+"@abi" = { path = "../abi" }
 
 [effects]
 "@project" = ["std.env.read", "std.fs.read"]
