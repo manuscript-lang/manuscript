@@ -21,7 +21,6 @@ import (
 	NK_IMPORT_DECL,
 	NK_TYPE_DECL from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
-	lex from "@syntax/lexer.ms",
 	parse from "@syntax/parser.ms",
 	declaration_comment from "@tooling/doc_comment.ms",
 	OCC_CASE,
@@ -38,25 +37,42 @@ import (
 	occurrences from "@tooling/occurrences.ms",
 )
 
-// Where the type written at `start` ends. A type node's span runs to the end of the
-// token after the type (the parser measures it once the cursor has moved on), so the
-// type ends at the last token before that one. Workaround for the span:
-// manuscript-lang/manuscript#7598.
-fn type_end(source String, start, span_end Int) Int {
-	tokens := lex(0, source).tokens
-	var end = start
+// How many times `byte` is in `text`.
+fn count_of(text String, byte UInt8) Int {
+	var n = 0
+	for b in text.to_bytes().values() {
+		if b == byte { n += 1 }
+	}
+	return n
+}
 
-	for i in 0..tokens.kinds.length() {
-		a := tokens.starts[i].to_int()
-		b := tokens.ends[i].to_int()
-		if a >= start and b < span_end { end = b }
+// The text of the type written at `node`. The parser measures a type's span once the
+// cursor has moved on, so it can take in the `)`, `,`, `=` or `{` after it (see
+// manuscript-lang/manuscript#7598): those are cut when no bracket opened inside the
+// type is closed by them.
+export fn node_text(ast Ast, source String, node UInt32) String {
+	t := ast.span(node)
+	var text = source.slice(t.start.to_int(), t.end.to_int()).trim().clone()
+
+	while not text.is_empty() {
+		last := text.slice(text.length() - 1, text.length())
+		extra := (
+			last == ","
+			or last == "{"
+			or last == "="
+			or (last == ")" and count_of(text, 40) < count_of(text, 41))
+			or (last == "]" and count_of(text, 91) < count_of(text, 93))
+		)
+		if not extra { break }
+
+		text = text.slice(0, text.length() - 1).trim().clone()
 	}
 
-	return end
+	return text
 }
 
 // The annotation of parameter `name` of the function declared around `at`.
-fn param_type_text(ast Ast, source String, at Int, name String) String? {
+export fn param_type_text(ast Ast, source String, at Int, name String) String? {
 	for decl in ast.decls {
 		if ast.tag(decl) != NK_FN_DECL { continue }
 
@@ -74,11 +90,7 @@ fn param_type_text(ast Ast, source String, at Int, name String) String? {
 			node := read_fn_param_type_node(ast, ex, count, i)
 			if node == AST_NONE { return null }
 
-			t := ast.span(node)
-			return source.slice(
-				t.start.to_int(),
-				type_end(source, t.start.to_int(), t.end.to_int()),
-			)
+			return node_text(ast, source, node)
 		}
 	}
 
@@ -116,15 +128,7 @@ fn member_declaration_text(
 				node := ast.extra[ex + 3 + i * 3]
 				if node == AST_NONE { return null }
 
-				t := ast.span(node)
-				shown = source.slice(
-					t.start.to_int(),
-					type_end(
-						source,
-						t.start.to_int(),
-						t.end.to_int(),
-					),
-				).clone()
+				shown = node_text(ast, source, node)
 			}
 		}
 
@@ -139,14 +143,21 @@ fn member_declaration_text(
 	return null
 }
 
-// The declaration an imported name comes from, shown as in its own module.
-fn import_text(
+// Where an imported name is declared: the module it comes from and its name there.
+export type ImportTarget {
+	source String
+	ast Ast
+	at Int
+	decl UInt32
+}
+
+export fn import_target(
 	path,
 	source String,
 	overlay Map[String, String],
 	ast Ast,
 	at Int,
-) String? {
+) ImportTarget? {
 	var spec = ""
 	var orig = ""
 
@@ -187,21 +198,40 @@ fn import_text(
 		)
 		if name_start < 0 { continue }
 
-		return declaration_text(target.source, target.ast, name_start)
+		return ImportTarget(
+			source: target.source.clone(),
+			ast: target.ast.clone(),
+			at: name_start,
+			decl: decl,
+		)
 	}
 
 	return null
 }
 
+// The declaration an imported name comes from, shown as in its own module.
+fn import_text(
+	path,
+	source String,
+	overlay Map[String, String],
+	ast Ast,
+	at Int,
+) String? {
+	target := import_target(path, source, overlay, ast, at)
+	if target == null { return null }
+
+	return declaration_text(target.source, target.ast, target.at)
+}
+
 // The project around `path`, checked. A bundled module opened on its own has all its
 // bodies checked: the checker reaches those of bundled modules only from their callers.
-type Checked {
+export type Checked {
 	graph ProjectGraph
 	hir HirModule
 	file UInt32
 }
 
-fn checked(path String, overlay Map[String, String]) Checked? {
+export fn checked(path String, overlay Map[String, String]) Checked? {
 	loaded := load_project_overlay(path, overlay)
 	if loaded.is_error() { return null }
 
@@ -300,6 +330,24 @@ fn local_type_text(done Checked, at Int) String? {
 	return null
 }
 
+// The type shown for a parameter or local: its annotation, else what the checker gave
+// it.
+export fn binding_type(done Checked?, ast Ast, source String, hit Occurrence) String? {
+	if hit.kind == OCC_PARAM {
+		shown := param_type_text(ast, source, hit.def_start, hit.name)
+		if shown != null or done == null { return shown }
+
+		return lambda_param_text(done, hit.def_start, hit.name)
+	}
+
+	if done == null { return null }
+
+	shown := local_type_text(done, hit.def_start)
+	if shown != null { return shown }
+
+	return loop_type_text(done, hit.def_start)
+}
+
 fn range_json(source String, a, b Int) String {
 	starts := line_starts(source)
 	from := position_at(source, starts, a)
@@ -373,13 +421,19 @@ export fn hover(
 
 	var shown String? = null
 
-	if hit.kind == OCC_PARAM {
-		shown = param_type_text(ast, source, hit.def_start, hit.name)
-
-		if shown == null {
-			done := checked(path, overlay)
-			if done != null { shown = lambda_param_text(done, hit.def_start, hit.name) }
-		}
+	if hit.kind == OCC_PARAM or hit.kind == OCC_LOCAL {
+		var done Checked? = null
+		annotated := (
+			hit.kind == OCC_PARAM
+			and param_type_text(
+				ast,
+				source,
+				hit.def_start,
+				hit.name,
+			) != null
+		)
+		if not annotated { done = checked(path, overlay) }
+		shown = binding_type(done, ast, source, hit)
 	} else if hit.kind == OCC_FIELD or hit.kind == OCC_CASE {
 		shown = member_declaration_text(
 			source,
@@ -401,13 +455,6 @@ export fn hover(
 	} else if hit.kind == OCC_IMPORT {
 		shown = import_text(path, source, overlay, ast, hit.def_start)
 		if shown != null { return result_json(source, hit, shown or "") }
-	} else if hit.kind == OCC_LOCAL {
-		done := checked(path, overlay)
-
-		if done != null {
-			shown = local_type_text(done, hit.def_start)
-			if shown == null { shown = loop_type_text(done, hit.def_start) }
-		}
 	}
 
 	// A type the checker could not make out is not shown.

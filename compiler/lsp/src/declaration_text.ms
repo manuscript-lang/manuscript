@@ -136,3 +136,10 @@ export fn operation_text(source String, name_start Int, receiver String) String 
 	text := f"```manuscript\n{replace_word(header, "T", receiver)}\n```"
 	return if docs.is_empty() { text } else { f"{text}\n\n{docs}" }
 }
+
+// What follows the name of the function declared at `name_start`, up to its body:
+// `(p Point) Int`.
+export fn function_detail(source String, name_start Int, name String) String {
+	from := name_start + name.length()
+	return source.slice(from, header_end(source, name_start)).trim().clone()
+}

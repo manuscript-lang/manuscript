@@ -55,7 +55,7 @@ export fn member_at(ast Ast, source String, offset Int) MemberHit? {
 }
 
 // The first checked expression written exactly over `start..end`, its type.
-fn type_over(hir HirModule, file, start, end UInt32) UInt32? {
+export fn type_over(hir HirModule, file, start, end UInt32) UInt32? {
 	for id in 1..hir.tags.length() {
 		span := hir.spans[id]
 		if span.file == file and span.start == start and span.end == end {
