@@ -45,10 +45,11 @@ export fn standard_uri(path String) String? {
 	return (
 		"manuscript-stdlib:///"
 		+ (
-			if module
-			.starts_with("core/") { module
-			.slice(5, module.length()) } else { module
-			.clone() }
+			if module.starts_with("core/") {
+				module.slice(5, module.length())
+			} else {
+				module.clone()
+			}
 		)
 	)
 }
