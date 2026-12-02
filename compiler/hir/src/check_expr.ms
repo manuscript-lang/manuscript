@@ -4,6 +4,7 @@
 import (
 	check_match_exhaustiveness from "./check_exhaust.ms",
 	block_always_exits,
+	branch_value_node,
 	branch_value_ty,
 	collect_non_null_vars,
 	collect_null_vars,
@@ -3875,7 +3876,25 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		hir_ex := cx.hir.push_extra(then_hir)
 		_e := cx.hir.push_extra(else_hir)
-		res_ty := infer_if_ty(cx.hir, then_hir, else_hir)
+		var res_ty = infer_if_ty(cx.hir, then_hir, else_hir)
+
+		// A bare `error(..)` has no value type of its own: beside a branch that has one
+		// it takes that branch's result type.
+		then_val := branch_value_node(cx.hir, then_hir)
+		else_val := branch_value_node(cx.hir, else_hir)
+		then_ty := branch_value_ty(cx.hir, then_hir)
+		else_ty := branch_value_ty(cx.hir, else_hir)
+
+		if is_result_ty(then_ty) and is_result_ty(else_ty) and then_ty != else_ty {
+			if else_val != HIR_NONE and cx.hir.tag(else_val) == HK_RES_ERR {
+				cx.hir.tys[else_val.to_int()] = then_ty
+				res_ty = then_ty
+			} else if then_val != HIR_NONE and cx.hir.tag(then_val) == HK_RES_ERR {
+				cx.hir.tys[then_val.to_int()] = else_ty
+				res_ty = else_ty
+			}
+		}
+
 		return cx.hir.add_node(HK_IF, res_ty, cond, hir_ex, span)
 	}
 
@@ -5002,12 +5021,17 @@ fn check_call(
 		}
 
 		arg0 := check_expr(cx, ast, ast.extra[ex + 1])
+		arg_ty := cx.hir.ty(arg0)
+
+		// With no expected type, the function's own result type stands only when the
+		// argument is its value; `ok(path)` beside a `String!` in an `if` is a
+		// `String!`.
 		rty := if is_result_ty(expected_ret) {
 			expected_ret
-		} else if is_result_ty(cx.current_ret) {
+		} else if is_result_ty(cx.current_ret) and result_ok(cx.current_ret) == arg_ty {
 			cx.current_ret
 		} else {
-			make_result_ty(cx.hir.ty(arg0))
+			make_result_ty(arg_ty)
 		}
 		coerced := if is_result_ty(rty) {
 			coerce_expr(cx, arg0, result_ok(rty), span.clone())

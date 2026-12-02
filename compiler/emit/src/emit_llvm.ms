@@ -46,6 +46,7 @@ import (
 	MOP_CMP_LT,
 	MOP_CMP_NE,
 	MOP_DIV_CHK,
+	MOP_DROP,
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
@@ -324,6 +325,59 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		} else {
 			"msrt_string_ends_with"
 		}
+
+		if op == MOP_STR_EQ {
+			// Identical words are equal; two inline strings (kind bits 01) with
+			// different words are not; strings of different lengths are not; anything
+			// else compares bytes in the runtime. An inline length sits in bits 56..59,
+			// any other in the low 62 bits.
+			lines.append(f"  %ap{id} = extractvalue %MsString %v{a}, 0")
+			lines.append(f"  %bp{id} = extractvalue %MsString %v{b}, 0")
+			lines.append(f"  %al{id} = ptrtoint ptr %ap{id} to i64")
+			lines.append(f"  %bl{id} = ptrtoint ptr %bp{id} to i64")
+			lines.append(f"  %at{id} = extractvalue %MsString %v{a}, 1")
+			lines.append(f"  %bt{id} = extractvalue %MsString %v{b}, 1")
+			lines.append(f"  %e0{id} = icmp eq i64 %al{id}, %bl{id}")
+			lines.append(f"  %e1{id} = icmp eq i64 %at{id}, %bt{id}")
+			lines.append(f"  %same{id} = and i1 %e0{id}, %e1{id}")
+			lines.append(f"  %ak{id} = lshr i64 %at{id}, 62")
+			lines.append(f"  %bk{id} = lshr i64 %bt{id}, 62")
+			lines.append(f"  %ai{id} = icmp eq i64 %ak{id}, 1")
+			lines.append(f"  %bi{id} = icmp eq i64 %bk{id}, 1")
+			lines.append(f"  %both{id} = and i1 %ai{id}, %bi{id}")
+			lines.append(f"  %done0{id} = or i1 %same{id}, %both{id}")
+
+			for side in ["a", "b"] {
+				lines.append(f"  %{side}n_0_{id} = lshr i64 %{side}t{id}, 56")
+				lines.append(f"  %{side}n_1_{id} = and i64 %{side}n_0_{id}, 15")
+				lines.append(
+					f"  %{side}n_2_{id} = and i64 %{side}t{id}, 4611686018427387903"
+				)
+				lines.append(
+					f"  %{side}n_{id} = select i1 %{side}i{id}, i64 %{side}n_1_{id}, i64 %{side}n_2_{id}"
+				)
+			}
+
+			lines.append(f"  %diff{id} = icmp ne i64 %an_{id}, %bn_{id}")
+			lines.append(f"  %done{id} = or i1 %done0{id}, %diff{id}")
+			lines.append(f"  br label %se_pre{id}")
+			lines.append(f"se_pre{id}:")
+			lines.append(f"  br i1 %done{id}, label %se_join{id}, label %se_call{id}")
+			lines.append(f"se_call{id}:")
+			lines.append(f"  %sa{id} = alloca %MsString")
+			lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+			lines.append(f"  %sb{id} = alloca %MsString")
+			lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
+			lines.append(f"  %sr{id} = call i8 @{sym}(ptr %sa{id}, ptr %sb{id})")
+			lines.append(f"  %sc{id} = icmp ne i8 %sr{id}, 0")
+			lines.append(f"  br label %se_join{id}")
+			lines.append(f"se_join{id}:")
+			lines.append(
+				f"  %v{id} = phi i1 [ %same{id}, %se_pre{id} ], [ %sc{id}, %se_call{id} ]"
+			)
+			return true
+		}
+
 		lines.append(f"  %sa{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
 		lines.append(f"  %sb{id} = alloca %MsString")
@@ -630,8 +684,30 @@ fn emit_list_op(
 		lines.append(
 			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
 		)
+
+		// A list that owns a buffer with room takes no call; only a full one or a view
+		// (capacity 0) goes to the runtime.
+		lines.append(f"  %lnp{id} = getelementptr %MsList, ptr %v{a}, i32 0, i32 1")
+		lines.append(f"  %cpp{id} = getelementptr %MsList, ptr %v{a}, i32 0, i32 2")
+		lines.append(f"  %len{id} = load i64, ptr %lnp{id}")
+		lines.append(f"  %cap{id} = load i64, ptr %cpp{id}")
+		lines.append(f"  %full{id} = icmp uge i64 %len{id}, %cap{id}")
+		lines.append(f"  br i1 %full{id}, label %la_grow{id}, label %la_fast{id}")
+		lines.append(f"la_fast{id}:")
+		lines.append(f"  %dpp{id} = getelementptr %MsList, ptr %v{a}, i32 0, i32 0")
+		lines.append(f"  %dat{id} = load ptr, ptr %dpp{id}")
+		lines.append(f"  %fs{id} = getelementptr {ety}, ptr %dat{id}, i64 %len{id}")
+		lines.append(f"  %nl{id} = add i64 %len{id}, 1")
+		lines.append(f"  store i64 %nl{id}, ptr %lnp{id}")
+		lines.append(f"  br label %la_join{id}")
+		lines.append(f"la_grow{id}:")
 		lines.append(
-			f"  %sl{id} = call ptr @ms_list_extend_grow(ptr %v{a}, i64 %sz{id}, i64 1)"
+			f"  %gs{id} = call ptr @ms_list_extend_grow(ptr %v{a}, i64 %sz{id}, i64 1)"
+		)
+		lines.append(f"  br label %la_join{id}")
+		lines.append(f"la_join{id}:")
+		lines.append(
+			f"  %sl{id} = phi ptr [ %fs{id}, %la_fast{id} ], [ %gs{id}, %la_grow{id} ]"
 		)
 		lines.append(f"  store {ety} %v{b}, ptr %sl{id}")
 		return true
@@ -1297,7 +1373,40 @@ fn emit_inst(
 
 	if op == MOP_SCONST {
 		s := f.strings[a.to_int()]
-		tagged := STATIC_STR_TAG + s.view_bytes().length()
+		raw := s.view_bytes()
+
+		// Up to 15 bytes are the value itself (the runtime's inline form: the bytes in
+		// both words, the length in bits 56 to 59), so comparing one with a short slice
+		// is a word compare.
+		if raw.length() <= 15 {
+			var low = 0
+			var high = 0
+			var scale = 1
+
+			for bi in 0..raw.length() {
+				byte := raw.get(bi).to_int()
+
+				// The top byte of the low word is signed in an `i64` constant.
+				weight := if bi == 7 and byte >= 128 { byte - 256 } else { byte }
+
+				if bi < 8 {
+					low += weight * scale
+				} else {
+					high += byte * scale
+				}
+
+				scale = if bi == 7 { 1 } else { scale * 256 }
+			}
+
+			tag := 4611686018427387904 + raw.length() * 72057594037927936 + high
+			lines.append(
+				f"  %s0_{id} = insertvalue %MsString undef, ptr inttoptr (i64 {low} to ptr), 0"
+			)
+			lines.append(f"  %v{id} = insertvalue %MsString %s0_{id}, i64 {tag}, 1")
+			return
+		}
+
+		tagged := STATIC_STR_TAG + raw.length()
 		lines.append(
 			f"  %s0_{id} = insertvalue %MsString undef, ptr @.str.{f_idx}.{a}, 0"
 		)
@@ -1349,6 +1458,28 @@ fn emit_inst(
 			f"  %fp{id} = getelementptr inbounds {sty}, ptr %l{a}, i32 0, i32 {fidx}"
 		)
 		lines.append(f"  store {fty} %v{val_id}, ptr %fp{id}")
+		return
+	}
+
+	if op == MOP_DROP {
+		// Frees what the value owns, when the flag (if there is one) is set.
+		lines.append(f"  %dv{id} = alloca {llvm_ty(module, f.tys[a.to_int()])}")
+		lines.append(f"  store {llvm_ty(module, f.tys[a.to_int()])} %v{a}, ptr %dv{id}")
+
+		if b != 0 {
+			lines.append(f"  br i1 %v{b}, label %dd{id}, label %dj{id}")
+			lines.append(f"dd{id}:")
+		}
+
+		lines.append(
+			f"  call void @msrt_slot_drop(ptr {type_desc_sym(f.tys[a.to_int()])}, ptr %dv{id})"
+		)
+
+		if b != 0 {
+			lines.append(f"  br label %dj{id}")
+			lines.append(f"dj{id}:")
+		}
+
 		return
 	}
 
@@ -2523,6 +2654,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare i8 @msrt_string_starts_with(ptr, ptr)")
 		lines.append("declare i8 @msrt_string_ends_with(ptr, ptr)")
 		lines.append("declare void @msrt_string_slice(ptr, i64, i64, ptr)")
+		lines.append("declare void @msrt_slot_drop(ptr, ptr)")
 		lines.append("declare void @msrt_string_view_bytes(ptr, ptr)")
 		lines.append("declare void @msrt_string_split(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_string_replace(ptr, ptr, ptr, ptr)")
