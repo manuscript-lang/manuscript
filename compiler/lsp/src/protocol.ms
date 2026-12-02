@@ -5,7 +5,7 @@ import (
 	Data from "@std/core.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
 
-	Range from "./text.ms",
+	Range, line_starts, range_between from "./text.ms",
 )
 
 // `value` as JSON text; `null` for a value with no JSON form.
@@ -97,6 +97,23 @@ export type DocumentEdit {
 export type WorkspaceEdit {
 	documentChanges List[DocumentEdit]
 }
+
+export type Markup {
+	kind, value String
+}
+
+export type Hover {
+	contents Markup
+	range Range
+}
+
+// The hover result showing `text` for bytes `start` to `end` of `source`.
+export fn hover_result(source String, start, end Int, text String) String => encode(
+	Hover(
+		Markup("markdown", text.clone()),
+		range_between(source, line_starts(source), start, end),
+	)
+)
 
 export type RenameOptions {
 	prepareProvider Bool
