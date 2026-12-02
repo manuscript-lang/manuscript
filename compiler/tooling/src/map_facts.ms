@@ -15,7 +15,7 @@ import (
 	type_fields from "./guide.ms",
 	GuideFile, Receiver, guide_file, name_of, type_text from "./guide_text.ms",
 	extras from "./lint_walk.ms",
-	ModuleImports from "./view_tree.ms",
+	ModuleImports, ViewNode from "./view_tree.ms",
 	AST_NONE,
 	Ast,
 	NK_ENUM_DECL,
@@ -28,6 +28,26 @@ import (
 	NK_TYPE_REF from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 )
+
+// The name a declared function is written with: the checker prefixes it with its module
+// (`m0__area`) and suffixes an instance with its arguments (`__M3`).
+export fn written_name(name String) String {
+	var shown = name.clone()
+
+	if shown.starts_with("m") {
+		marker := shown.index_of("__")
+		if marker != null and marker > 1 and shown.slice(
+			1,
+			marker,
+		).parse_int() != null {
+			shown = shown.slice(marker + 2, shown.length()).clone()
+		}
+	}
+
+	cut := shown.index_of("__M")
+	if cut != null { shown = shown.slice(0, cut).clone() }
+	return shown
+}
 
 // One source file of the project, by its project-relative path.
 export type MapSource {
@@ -68,6 +88,8 @@ export type MapFact {
 	// at a value it does not own.
 	scopes Int = 0
 	result_borrow Bool = false
+	// The steps of its body, in order.
+	flow List[ViewNode] = []
 }
 
 export type MapModel {

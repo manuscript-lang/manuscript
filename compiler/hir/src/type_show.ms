@@ -41,11 +41,30 @@ fn declared_name(name String) String {
 	return shown
 }
 
+// A declared type with the arguments of its instance: `Box__M3_4` is
+// `Box[Int, String]`.
+fn instance_show(hir HirModule, name String) String {
+	shown := declared_name(name)
+	cut := name.index_of("__M")
+	if cut == null { return shown }
+
+	var args = List[String]()
+
+	for part in name.slice(cut + 3, name.length()).split("_") {
+		id := part.parse_int()
+		if id == null { return shown }
+
+		args.append(type_show(hir, id.to_uint32() or 0))
+	}
+
+	return f"{shown}[{args.join(", ")}]"
+}
+
 export fn type_show(hir HirModule, ty UInt32) String {
 	if is_result_ty(ty) { return f"{type_show(hir, result_ok(ty))}!" }
 	if is_nullable_ty(ty) { return f"{type_show(hir, nullable_inner(ty))}?" }
-	if is_struct_ty(ty) { return declared_name(hir.structs[struct_idx(ty)].name) }
-	if is_enum_ty(ty) { return declared_name(hir.enums[enum_idx(ty)].name) }
+	if is_struct_ty(ty) { return instance_show(hir, hir.structs[struct_idx(ty)].name) }
+	if is_enum_ty(ty) { return instance_show(hir, hir.enums[enum_idx(ty)].name) }
 	if is_list_ty(ty) { return f"List[{type_show(hir, hir.list_elems[list_idx(ty)])}]" }
 	if is_set_ty(ty) { return f"Set[{type_show(hir, hir.map_keys[set_idx(ty)])}]" }
 	if is_promise_ty(ty) {

@@ -3,6 +3,7 @@
 import (
 	json_escape_string from "./diag_fmt.ms",
 	MapModel from "./map_facts.ms",
+	flow_view from "./map_flow.ms",
 	overview_ascii,
 	overview_mermaid,
 	overview_modules,
@@ -22,6 +23,9 @@ fn view_guide(view String) String {
 	if view == "world" { return "what the program does outside itself, and which functions do it" }
 	if view == "overview" { return "modules, their effects, and how many calls cross between them" }
 	if view == "types" or view == "class" { return "types, with the project types their fields and cases hold" }
+	if view == "flow" { return "the steps of one function, in order" }
+	if view == "scope" { return "where one function closes its resources, and its exits" }
+	if view == "tasks" { return "the tasks one function starts, and the work each does" }
 	if view == "ownership" { return "how each function takes its parameters (borrow, copy, move or var) and returns its result" }
 
 	return ""
@@ -31,7 +35,7 @@ fn view_guide(view String) String {
 export fn is_built_view(view String) Bool {
 	return [
 		"calls", "effects", "errors", "modules", "overview", "types", "world", "class",
-		"ownership"
+		"ownership", "flow", "scope", "tasks"
 	].contains(view)
 }
 
@@ -41,6 +45,9 @@ fn build_view(model MapModel, view, entity String, depth Int) ViewResult {
 		return ViewResult(overview_tree(overview_modules(model)), "")
 	}
 	if view == "modules" { return modules_view(model.imports, entity) }
+	if view == "flow" or view == "scope" or view == "tasks" {
+		return flow_view(model, view, entity, if depth <= 0 { 1 } else { depth })
+	}
 	if view == "ownership" {
 		return ownership_view(model, entity, if depth <= 0 { 1 } else { depth })
 	}
