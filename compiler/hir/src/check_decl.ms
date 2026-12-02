@@ -1,3 +1,5 @@
+// ms: allow_effect std.fs.read
+
 // Single-file AST declaration registration and top-level type checking.
 import (
 	eval_const_int from "./check_const.ms",

@@ -291,21 +291,23 @@ fn load_project_opts(
 			var deps = List[String]()
 			var specs = List[String]()
 
-			for spec in pf.ast.import_paths() {
-				target := resolve_import_spec(pf.path, spec, stdlib_root, cache)
+			if pf.ast.diags.is_empty() {
+				for spec in pf.ast.import_paths() {
+					target := resolve_import_spec(pf.path, spec, stdlib_root, cache)
 
-				if target == null {
-					diags.append(f"{pf.path}: cannot resolve import `{spec}`")
-				} else {
-					specs.append(spec.clone())
-					deps.append(target.clone())
+					if target == null {
+						diags.append(f"{pf.path}: cannot resolve import `{spec}`")
+					} else {
+						specs.append(spec.clone())
+						deps.append(target.clone())
 
-					if path_to_id.get(target) == null {
-						path_to_id.add(
-							target.clone(),
-							path_to_id.length().to_uint32() or 0,
-						)
-						next_wave.append(target)
+						if path_to_id.get(target) == null {
+							path_to_id.add(
+								target.clone(),
+								path_to_id.length().to_uint32() or 0,
+							)
+							next_wave.append(target)
+						}
 					}
 				}
 			}
@@ -362,20 +364,34 @@ fn load_project_opts(
 	)
 }
 
-fn unresolved_import_message(spec String) String {
-	if spec.starts_with("@std/") {
-		return f"unknown standard module {spec}"
+fn spec_basename(spec String) String {
+	bytes := spec.view_bytes()
+	var last_slash = -1
+	for i in 0..bytes.length() {
+		if bytes.get(
+			i
+		) == 47 { last_slash = i }
+	}
+	if last_slash >= 0 and last_slash + 1 < bytes.length() {
+		return spec.view(last_slash + 1, bytes.length()).clone()
 	}
 
+	return spec.clone()
+}
+
+fn unresolved_import_message(spec String) String {
 	if spec.starts_with("@") {
 		slash := spec.find_char(c => c == "/")
-		if slash == null { return f"unknown import alias {spec}" }
+		if slash == null {
+			return f"unknown import alias {spec}; this project declares none, so add one under [aliases] in ms.toml, e.g. \"{spec}\" = \"./src/\""
+		}
 
 		alias := spec.slice(0, slash)
-		return f"unknown import alias {alias}"
+		return f"unknown import alias {alias}; this project declares none, so add one under [aliases] in ms.toml, e.g. \"{alias}\" = \"./src/\""
 	}
 
-	return f"cannot find module {spec}"
+	base := spec_basename(spec)
+	return f"cannot find module {spec} (looked for {base}); check the spelling, make sure the file exists, and that the path is relative to the importing file"
 }
 
 export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
@@ -395,7 +411,10 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 			}
 		}
 
-		out.append_all(m.ast.diags.clone())
+		if not m.ast.diags.is_empty() {
+			out.append_all(m.ast.diags.clone())
+			continue
+		}
 
 		var reported_specs = Map[String, Bool]()
 
@@ -419,18 +438,22 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 				if path_id == 0 { continue }
 
 				spec := m.ast.strings.get(path_id).clone()
+				if spec.starts_with(
+					"@std/"
+				) { continue }
 				if m.spec_to_dep.get(
 					spec
 				) != null { continue }
 				if reported_specs.contains(spec) { continue }
 
 				reported_specs[spec.clone()] = true
+
+				sp := m.ast.span(decl)
 				out.append(
 					Diagnostic(
 						"resolution",
-						m.ast.span(decl).clone(),
+						Span(m.id, sp.start, sp.start),
 						unresolved_import_message(spec),
-						has_end: true,
 					)
 				)
 			}

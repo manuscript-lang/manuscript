@@ -1,3 +1,5 @@
+// ms: allow_effect std.fs.read
+
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
 	eval_const_int from "./check_const.ms",
@@ -40,6 +42,11 @@ import (
 	hir_module_new from "./hir.ms",
 	attach_message_fixes from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
+	check_module_imports,
+	check_type_node_unknowns,
+	is_prelude_type_name,
+	report_prelude_reuse,
+	report_unknown_type from "./resolve_diag.ms",
 	TY_BOOL,
 	TY_ERROR,
 	TY_INT,
@@ -208,6 +215,7 @@ fn register_project_structs(
 			if tag != NK_TYPE_DECL { continue }
 
 			sname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+			is_gen := not mod.ast.type_params(decl).is_empty()
 			sid := mod_structs[mi].get(sname) or 0
 			ex := mod.ast.rhs(decl).to_int()
 			fc := mod.ast.extra[ex + 1].to_int()
@@ -228,6 +236,9 @@ fn register_project_structs(
 					resolve_type_node(cx, mod.ast, ft_node)
 				} else {
 					TY_INT
+				}
+				if not mod.is_stdlib and not is_gen and ft_node != AST_NONE {
+					check_type_node_unknowns(cx, mod.ast, ft_node)
 				}
 				ftypes.append(ft)
 				fdefs.append(HIR_NONE)
@@ -475,6 +486,7 @@ fn register_project_funcs(
 			var ptypes = List[UInt32]()
 			var pvars = List[Bool]()
 			var pdefs = List[UInt32]()
+			is_gen_fn := not mod.ast.type_params(decl).is_empty()
 
 			if recv_id != 0 {
 				pnames.append("self")
@@ -492,6 +504,15 @@ fn register_project_funcs(
 				} else {
 					cx.resolve_type(pt_name)
 				}
+
+				if not mod.is_stdlib and not is_gen_fn {
+					if pt_node != AST_NONE {
+						check_type_node_unknowns(cx, mod.ast, pt_node)
+					} else if pt == TY_ERROR and not pt_name.is_empty() {
+						report_unknown_type(cx, mod.ast.span(decl).clone(), pt_name)
+					}
+				}
+
 				pnames.append(pn)
 				ptypes.append(pt)
 				pvars.append(read_fn_param_var(mod.ast, ex, pcount, i))
@@ -505,6 +526,15 @@ fn register_project_funcs(
 			} else {
 				cx.resolve_type(ret_name)
 			}
+
+			if not mod.is_stdlib and not is_gen_fn {
+				if ret_node != AST_NONE {
+					check_type_node_unknowns(cx, mod.ast, ret_node)
+				} else if ret_ty == TY_ERROR and not ret_name.is_empty() {
+					report_unknown_type(cx, mod.ast.span(decl).clone(), ret_name)
+				}
+			}
+
 			id := cx.hir.funcs.length().to_uint32() or 0
 
 			if recv_id != 0 {
@@ -963,9 +993,48 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 		PURITY_TOTAL,
 		0,
 	)
+	cx.stdlib_root = graph.stdlib_root.clone()
 	cx.mod_asts = graph.modules.map(m => m.ast.clone())
 	cx.hir.source_files = graph.modules.map(m => m.path.clone())
 	cx.hir.source_line_starts = graph.modules.map(m => compute_line_starts(m.source))
+
+	for mi in 0..graph.modules.length() {
+		mod := graph.modules[mi]
+		if mod.is_stdlib { continue }
+
+		check_module_imports(cx, graph, mi)
+
+		for decl in mod.ast.decls {
+			tag := mod.ast.tag(decl)
+
+			if (
+				tag == NK_TYPE_DECL
+				or tag == NK_ENUM_DECL
+				or tag == NK_INTERFACE_DECL
+				or tag == NK_CONST_DECL
+			) {
+				dname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+				if is_prelude_type_name(dname) {
+					report_prelude_reuse(cx, mod.ast.span(decl).clone(), dname)
+				}
+			} else if tag == NK_FN_DECL {
+				ex := mod.ast.rhs(decl).to_int()
+				pcount := mod.ast.extra[ex + 2].to_int()
+				recv_idx := ex + 3 + pcount * 2 + 1
+				has_recv := (
+					recv_idx < mod.ast.extra.length()
+					and mod.ast.extra[recv_idx] != 0
+				)
+
+				if not has_recv {
+					dname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+					if is_prelude_type_name(dname) {
+						report_prelude_reuse(cx, mod.ast.span(decl).clone(), dname)
+					}
+				}
+			}
+		}
+	}
 
 	var mod_structs = graph.modules.map(m => Map[String, UInt32]())
 	var mod_enums = graph.modules.map(m => Map[String, UInt32]())

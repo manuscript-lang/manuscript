@@ -16,6 +16,7 @@ import (
 	HirFunc,
 	HirModule,
 	PURITY_EFFECTFUL from "./hir.ms",
+	StdExportIndex, std_export_index_new from "./std_exports.ms",
 	TY_BOOL,
 	TY_BYTES,
 	TY_ENUM_BASE,
@@ -93,6 +94,8 @@ export type Checker {
 	scope_locals List[List[UInt32]] = []
 	moved_locals Map[UInt32, Bool] = Map[UInt32, Bool]()
 	inferring_ret Bool = false
+	stdlib_root String = ""
+	std_exports StdExportIndex = std_export_index_new()
 }
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {

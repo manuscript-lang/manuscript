@@ -1,3 +1,5 @@
+// ms: allow_effect std.fs.read
+
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
@@ -6,6 +8,7 @@ import (
 	PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
+	suggest_closest, suggest_list from "./suggest.ms",
 	TY_INT, TY_STRING, type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
@@ -641,4 +644,54 @@ test "rejects unknown field assignment and non-assignable const/fn/enum field ta
 	expect_equal(hir.diags[1].phase, "type")?
 	expect_equal(hir.diags[2].phase, "type")?
 	expect_equal(hir.diags[3].phase, "type")?
+}
+
+test "suggest_closest and suggest_list match C suggest.c behavior" {
+	cands := ["count", "counter", "print", "apple"]
+	expect_equal(suggest_closest("cont", cands) or "", "count")?
+	expect_equal(suggest_closest("xy", cands) or "", "")?
+	expect_equal(suggest_list(["b", "a", "b", "c"], 2), "a, b, ...")?
+}
+
+test "reports MS2001 unknown binding habits, unknown type, prelude reuse, and MS2003 redundant prelude import with fix" {
+	src := """
+		import List from "@std/core.ms"
+		type Map {
+			x Int
+		}
+		fn bad(a DoesNotExist) Int {
+			return None
+		}
+	"""
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "main.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.diags.length(), 4)?
+	expect_true(hir.diags[0].message.starts_with("redundant prelude import List;"))?
+	expect_true(hir.diags[0].has_fix)?
+	expect_equal(hir.diags[0].fix_replacement, "")?
+	expect_true(
+		hir.diags[1].message.starts_with(
+			"declaration Map reuses a prelude name;"
+		)
+	)?
+	expect_true(hir.diags[2].message.starts_with("unknown type DoesNotExist;"))?
+	expect_true(hir.diags[3].message.starts_with("unknown binding None;"))?
+	expect_true(hir.diags[3].has_fix)?
+	expect_equal(hir.diags[3].fix_replacement, "null")?
 }
