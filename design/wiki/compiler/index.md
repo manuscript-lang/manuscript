@@ -37,6 +37,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Compiler change checklist](compiler-change-checklist.md): syntax, checking, lowering, MIR, LLVM/Cranelift, and build rules.
 - [LLVM resolves interface calls only from vtables it can read](llvm-resolves-interface-calls-from-vtables-it-can-read.md): `available_externally` vtables enable Release devirtualization.
 - [Values above eight leaves live in memory cells, not leaf bags](direct-llvm-records-are-memory-not-leaf-bags-above-eight-leaves.md): stack cell thresholds, `memcpy`, and sret/pointer params.
+- [Self-hosted LLVM emitter: entry-block allocas, own-layout shape tables](self-hosted-llvm-emits-allocas-in-the-entry-block-and-shape-tables-of-its-own-layout.md): `hoist_allocas`, `shape.ms`, caller defaults.
 - [LLVM facts need pointer provenance, and TBAA stays coarse](llvm-facts-need-pointer-provenance-and-tbaa-stays-coarse.md): TBAA classes and vectorization constraints.
 - [Debug frames are allocas plus one spill per cross-block value](debug-frames-are-allocas-plus-one-spill-per-cross-block-value.md): slot sharing, wide cells, stack stubs, and in-place `var` cells.
 - [There are no function-size tiers in the emitter](there-are-no-function-size-tiers-in-the-emitter.md): compile large functions normally; diagnose slow passes with `-time-passes`.
@@ -53,3 +54,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Lowering tables grow; a fixed cap turns a view into a copy](lowering-tables-grow-instead-of-capping.md): grow view-tracking tables dynamically.
 - [The inliner does not peel a recursive callee from outside its cycle](the-inliner-does-not-peel-a-recursive-callee-from-outside-its-cycle.md): repeated inlining of a check-free recursive callee exploded `load_manifest`.
 - [`m.get(k) or d` answers a view of the entry or of `d`](a-map-get-or-answers-a-view-of-the-entry-or-the-fallback.md): `Map.get_or` returns a borrowed view without copying.
+- [The self-hosted ownership checker follows aliases, scopes and last uses](the-self-hosted-ownership-checker-follows-aliases-not-types.md): `compiler/own/src/check.ms` two-pass walk and the HIR facts it needs.

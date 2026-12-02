@@ -2,8 +2,10 @@
 // of a type, enum, interface or method as children. Port of `lsp_document_symbols` in
 // src/lsp/lsp_symbols.c.
 import (
-	json_quote from "./rpc.ms",
-	line_starts, position_at from "./text.ms",
+	JsonValue from "@std/data/json.ms",
+
+	DocumentSymbol, Member, Method, encode, raw from "./protocol.ms",
+	Range, line_starts, range_between from "./text.ms",
 	Ast,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
@@ -70,24 +72,15 @@ fn Outline.name_at(from Int, name String) Int? {
 	return null
 }
 
-fn Outline.range(start, end Int) String {
-	a := position_at(self.source, self.starts, start)
-	b := position_at(self.source, self.starts, end)
-	return (
-		"{\"start\":{\"line\":"
-		+ f"{a.line}"
-		+ ",\"character\":"
-		+ f"{a.character}"
-		+ "},\"end\":{\"line\":"
-		+ f"{b.line}"
-		+ ",\"character\":"
-		+ f"{b.character}"
-		+ "}}"
-	)
-}
+fn Outline.range(start, end Int) Range => range_between(
+	self.source,
+	self.starts,
+	start,
+	end,
+)
 
 // The range of `name` on the line of `offset`, else an empty range at the offset.
-fn Outline.selection(offset Int, name String) String {
+fn Outline.selection(offset Int, name String) Range {
 	at := self.name_at(offset, name)
 	if at == null { return self.range(offset, offset) }
 
@@ -176,50 +169,35 @@ fn symbol(
 	detail String,
 	kind Int,
 	range,
-	selection String,
-	children List[String],
-) String {
-	var out = (
-		"{\"name\":"
-		+ json_quote(name)
-		+ ",\"detail\":"
-		+ json_quote(detail)
-		+ f",\"kind\":{kind},\"range\":"
-		+ range
-		+ ",\"selectionRange\":"
-		+ selection
-	)
-	if not children.is_empty() {
-		out += ",\"children\":[" + children.join(",") + "]"
-	}
-	return out + "}"
-}
+	selection Range,
+	children List[JsonValue],
+) DocumentSymbol => DocumentSymbol(
+	name.clone(),
+	detail.clone(),
+	kind,
+	range.clone(),
+	selection.clone(),
+	if children.is_empty() { null } else { children.clone() },
+)
 
-fn child(name String, kind Int, range, selection String) String {
-	return (
-		"{\"name\":"
-		+ json_quote(name)
-		+ f",\"kind\":{kind},\"range\":"
-		+ range
-		+ ",\"selectionRange\":"
-		+ selection
-		+ "}"
-	)
-}
+// A member of the symbol above it, without detail text.
+fn child(name String, kind Int, range, selection Range) JsonValue => raw(
+	encode(Member(name.clone(), kind, range.clone(), selection.clone()))
+)
 
-fn method_child(o Outline, name String, from, end Int) String {
+fn method_child(o Outline, name String, from, end Int) JsonValue {
 	at := o.name_at(from, name) or from
 	stop := if end > at { end } else { at }
-	return (
-		"{\"name\":"
-		+ json_quote(name)
-		+ ",\"detail\":\"\",\"kind\":"
-		+ f"{KIND_METHOD}"
-		+ ",\"range\":"
-		+ o.range(at, stop)
-		+ ",\"selectionRange\":"
-		+ o.selection(from, name)
-		+ "}"
+	return raw(
+		encode(
+			Method(
+				name.clone(),
+				"",
+				KIND_METHOD,
+				o.range(at, stop),
+				o.selection(from, name),
+			)
+		)
 	)
 }
 
@@ -233,7 +211,7 @@ fn receiver_of(ast Ast, decl UInt32) String {
 	return if id == 0 { "" } else { ast.strings.get(id).clone() }
 }
 
-fn declaration(o Outline, ast Ast, decl UInt32, end Int) String {
+fn declaration(o Outline, ast Ast, decl UInt32, end Int) DocumentSymbol {
 	tag := ast.tag(decl)
 	start := ast.span(decl).start.to_int()
 	name := ast.strings.get(ast.lhs(decl)).clone()
@@ -275,7 +253,7 @@ fn declaration(o Outline, ast Ast, decl UInt32, end Int) String {
 	}
 
 	if tag == NK_TYPE_DECL {
-		var fields = List[String]()
+		var fields = List[JsonValue]()
 		var from = start
 		count := ast.extra[ex + 1].to_int()
 
@@ -299,7 +277,7 @@ fn declaration(o Outline, ast Ast, decl UInt32, end Int) String {
 	}
 
 	if tag == NK_ENUM_DECL {
-		var cases = List[String]()
+		var cases = List[JsonValue]()
 		var from = start
 		count := ast.extra[ex + 1].to_int()
 		var cursor = ex + 2
@@ -320,7 +298,7 @@ fn declaration(o Outline, ast Ast, decl UInt32, end Int) String {
 	}
 
 	if tag == NK_INTERFACE_DECL {
-		var methods = List[String]()
+		var methods = List[JsonValue]()
 		count := ast.extra[ex + 1].to_int()
 
 		for i in 0..count {
@@ -373,7 +351,7 @@ fn Outline.find_after(from Int, name String) Int? {
 export fn document_symbols(source String) String {
 	ast := parse(0, source)
 	o := Outline(source: source.clone(), starts: line_starts(source))
-	var out = List[String]()
+	var out = List[DocumentSymbol]()
 
 	for i in 0..ast.decls.length() {
 		decl := ast.decls[i]
@@ -414,5 +392,5 @@ export fn document_symbols(source String) String {
 		out.append(declaration(o, ast, decl, if end < start { start } else { end }))
 	}
 
-	return "[" + out.join(",") + "]"
+	return encode(out)
 }

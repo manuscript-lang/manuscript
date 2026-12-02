@@ -9,9 +9,13 @@ import (
 	working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
 
+	function_snippet from "./completion_item.ms",
 	declaration_text, operation_text from "./declaration_text.ms",
+	line_starts, position_at from "./text.ms",
+	is_prelude_type_name from "@hir/resolve_diag.ms",
 	find_stdlib_root from "@project/stdlib.ms",
 	Ast,
+	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_EXTERN_TYPE,
 	NK_FN_DECL,
@@ -19,6 +23,7 @@ import (
 	NK_TYPE_ALIAS,
 	NK_TYPE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
+	declaration_comment from "@tooling/doc_comment.ms",
 	find_name from "@tooling/occurrences.ms",
 )
 
@@ -31,9 +36,81 @@ export type MethodSite {
 	operation Bool = false
 }
 
+// A name a bundled module exports, offered with the import that makes it visible.
+export type Importable {
+	name, path, documentation, plain, call String
+	kind Int
+	is_type Bool
+}
+
 export type StdIndex {
 	built Bool = false
 	methods Map[String, MethodSite] = Map[String, MethodSite]()
+	importable List[Importable] = []
+}
+
+// The path a bundled module is imported by, or `null` for an internal one.
+fn module_spec(relative String) String? {
+	if relative.starts_with(
+		"internal/"
+	) { return null }
+
+	name := if relative.starts_with("core/") {
+		relative.slice(5, relative.length()).clone()
+	} else {
+		relative.clone()
+	}
+	return f"@std/{name}"
+}
+
+fn is_prelude_module(spec String) Bool {
+	return spec == "@std/core.ms" or spec == "@std/collections/collections.ms"
+}
+
+// The exported names of module `text`, imported as `spec`.
+export fn importables(ast Ast, text, spec String) List[Importable] {
+	var out = List[Importable]()
+	starts := line_starts(text)
+
+	for decl in ast.decls {
+		tag := ast.tag(decl)
+		start := ast.span(decl).start.to_int()
+		if ast.lhs(decl) == 0 or not is_exported_at(text, start) { continue }
+
+		is_type := (
+			tag == NK_TYPE_DECL
+			or tag == NK_ENUM_DECL
+			or tag == NK_INTERFACE_DECL
+			or tag == NK_TYPE_ALIAS
+			or tag == NK_EXTERN_TYPE
+		)
+		is_fn := tag == NK_FN_DECL
+		if not is_type and not is_fn and tag != NK_CONST_DECL { continue }
+		if is_fn and not receiver_of(ast, decl).is_empty() { continue }
+
+		name := ast.strings.get(ast.lhs(decl)).clone()
+		if is_prelude_module(spec) and is_prelude_type_name(name) { continue }
+		if name.starts_with("__") { continue }
+
+		line := position_at(text, starts, start).line + 1
+		out.append(
+			Importable(
+				name: name.clone(),
+				path: spec.clone(),
+				documentation: declaration_comment(text, start, line),
+				plain: name.clone(),
+				call: if is_fn {
+					function_snippet(ast, decl, name)
+				} else {
+					name.clone()
+				},
+				kind: if is_type { 7 } else if is_fn { 3 } else { 21 },
+				is_type: is_type,
+			)
+		)
+	}
+
+	return out
 }
 
 // The receiver written before the method name of fn declaration `decl`, or empty.
@@ -72,6 +149,26 @@ fn is_exported_at(
 	start Int,
 ) Bool => (start >= 7 and text.slice(start - 7, start) == "export ")
 
+// The types each alias of a union (`type Ordered = Int | String`) of the module stands
+// for.
+fn union_members(ast Ast, text String) Map[String, List[String]] {
+	var found = Map[String, List[String]]()
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_TYPE_ALIAS { continue }
+
+		span := ast.span(ast.rhs(decl))
+		shown := text.slice(span.start.to_int(), span.end.to_int())
+		if not shown.contains("|") { continue }
+
+		found[ast.strings.get(ast.lhs(decl)).clone()] = shown
+			.split("|")
+			.map(part => part.trim().clone())
+	}
+
+	return found
+}
+
 export fn std_index_build() StdIndex {
 	var index = StdIndex(built: true)
 	root := find_stdlib_root(working_directory().get_or("."))
@@ -89,6 +186,12 @@ export fn std_index_build() StdIndex {
 		if text == null { continue }
 
 		ast := parse(0, text)
+		spec := module_spec(entry.path)
+		if spec != null {
+			index.importable.extend(importables(ast, text, spec))
+		}
+
+		unions := union_members(ast, text)
 
 		for decl in ast.decls {
 			tag := ast.tag(decl)
@@ -115,7 +218,10 @@ export fn std_index_build() StdIndex {
 					)
 					if member_at < 0 { continue }
 
-					for receiver in operation_receivers(iface) {
+					// A type variable bounded by the interface is received by its name.
+					var receivers = operation_receivers(iface)
+					receivers.append(iface.clone())
+					for receiver in receivers {
 						index.methods[f"{receiver}.{member_name}"] = MethodSite(
 							path: path.clone(),
 							name_start: member_at,
@@ -149,10 +255,15 @@ export fn std_index_build() StdIndex {
 			at := find_name(text, ast.span(decl).start.to_int(), name)
 			if at < 0 { continue }
 
-			index.methods[if is_type { f"type {name}" } else { f"{recv}.{name}" }] = MethodSite(
-				path: path.clone(),
-				name_start: at,
-			)
+			site := MethodSite(path: path.clone(), name_start: at)
+			index.methods[if is_type { f"type {name}" } else { f"{recv}.{name}" }] = site.clone()
+
+			// A method of a set of types (`fn Ordered.max`) is each member's.
+			if is_type { continue }
+
+			for member in unions.get(recv) or [] {
+				index.methods[f"{member}.{name}"] = site.clone()
+			}
 		}
 	}
 

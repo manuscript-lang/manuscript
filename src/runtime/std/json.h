@@ -95,6 +95,9 @@ uint8_t msstd_json_dec_float(const MsString *text, double *out);
 /* ms-sig: msstd_json_writer_new(has_max_bytes: HasRaw, max_bytes: i64, has_indent: HasRaw, indent: i64) ->
  * *mut ObjCell<Writer> @end */
 void *msstd_json_writer_new(uint8_t has_max_bytes, int64_t max_bytes, uint8_t has_indent, int64_t indent);
+
+/* Makes the writer escape `<`, `>`, `&`, U+2028 and U+2029 in strings as `\\uXXXX`, so the text can sit in an HTML page. */
+void msstd_json_w_html_safe(void *writer);
 /* ms-sig: msstd_json_w_item(handle w: *mut ObjCell<Writer>) @end */
 void msstd_json_w_item(void *w);
 /* ms-sig: msstd_json_w_key(handle w: *mut ObjCell<Writer>, key: *const StrVal) @end */

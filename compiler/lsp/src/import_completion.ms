@@ -9,13 +9,13 @@ import (
 	dirname, join, normalize from "@std/os/path.ms",
 
 	Item,
+	completion_item,
 	is_word,
-	item_json,
 	item_order,
-	name_matches,
-	range_json from "./completion.ms",
+	name_matches from "./completion_item.ms",
 	is_exported from "./navigation.ms",
-	Position, offset_at from "./text.ms",
+	encode from "./protocol.ms",
+	Position, line_starts, offset_at, range_between from "./text.ms",
 	project_root from "./workspace.ms",
 	is_prelude_type_name from "@hir/resolve_diag.ms",
 	find_enclosing_manifest, load_manifest from "@project/manifest.ms",
@@ -515,8 +515,8 @@ export fn import_completion(
 		}
 
 		items := path_items(path, source.slice(opened, offset))
-		range := range_json(source, opened, close)
-		return "[" + items.map(i => item_json(i, range)).join(",") + "]"
+		range := range_between(source, line_starts(source), opened, close)
+		return encode(items.map(i => completion_item(i, range.clone())))
 	}
 
 	bytes := source.view_bytes()
@@ -551,6 +551,6 @@ export fn import_completion(
 
 	items.sort(item_order)
 
-	range := range_json(source, start, end)
-	return "[" + items.map(i => item_json(i, range)).join(",") + "]"
+	range := range_between(source, line_starts(source), start, end)
+	return encode(items.map(i => completion_item(i, range.clone())))
 }

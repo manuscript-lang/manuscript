@@ -166,6 +166,15 @@ bool fn_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
  * for a store where the record lies: the element stays in its container, so nothing is copied or put back. False, with
  * nothing emitted, when `place` is not a field path below such an element or some record on it lays its field out
  * differently in a cell of its own. */
+/* Whether a field's leaves lie at the same offsets from its first leaf in any record around it: one leaf, or whole
+ * words. Such a field is stored through the address of its first leaf wherever its record sits. */
+static bool field_leaves_stand_alone(const MirModule *module, uint32_t record, uint32_t field) {
+  const MirTypeDef *def = &module->type_defs.ptr[record];
+  const MirTyData *own = mir_ty_data(module, def->fields[field].ty);
+  return mir_is_scalar(module, def->fields[field].ty) || own->kind == MK_LIST || own->kind == MK_PTR ||
+         (own->kind == MK_OBJ && own->obj_class == MIR_OBJ_HANDLE) || word_leaves(module, def->fields[field].ty, 4);
+}
+
 bool fn_element_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
   const MsExpr *chain[FIELD_PATH_MAX];
   uint32_t length = 0;
@@ -184,13 +193,26 @@ bool fn_element_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) 
     return false;
   }
   MirTy record_ty = fn_type(fn, ms_facts_type(fn->facts, base->id));
+  bool inexact = false; /* a record's field lies elsewhere in the record around it than in a cell of its own */
   for (uint32_t index = length; index-- > 0;) { /* outermost field first: judge every layout before emitting anything */
     const MirTyData *data = mir_ty_data(fn->cx->module, record_ty);
     const MsRef *ref = ms_facts_ref(fn->facts, chain[index]->id);
-    if (data->kind != MK_TYPE || !field_cell_exact(fn->cx->module, data->id, ref->index)) {
+    if (data->kind != MK_TYPE) {
       return false;
     }
+    inexact = inexact || !field_cell_exact(fn->cx->module, data->id, ref->index);
     record_ty = fn_type(fn, ms_facts_type(fn->facts, chain[index]->id));
+  }
+  if (inexact) {
+    /* A field of the one record inside the element is addressed by its place in the element's leaf run, which is right
+     * for a field whose leaves stand alone. */
+    const MirTyData *outer = mir_ty_data(fn->cx->module, fn_type(fn, ms_facts_type(fn->facts, base->id)));
+    const MirTyData *inner = mir_ty_data(fn->cx->module, fn_type(fn, ms_facts_type(fn->facts, chain[1 % length]->id)));
+    const MsRef *last = ms_facts_ref(fn->facts, chain[0]->id);
+    if (length != 2 || inner->kind != MK_TYPE || fn->cx->module->type_defs.ptr[outer->id].indirect ||
+        fn->cx->module->type_defs.ptr[inner->id].indirect || !field_leaves_stand_alone(fn->cx->module, inner->id, last->index)) {
+      return false;
+    }
   }
   MirTy element_ty = MIR_VOID;
   MirValue at = MIR_NONE;
@@ -198,6 +220,14 @@ bool fn_element_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) 
     return false;
   }
   record_ty = element_ty;
+  if (inexact) {
+    const MirTyData *outer = mir_ty_data(fn->cx->module, record_ty);
+    const MsRef *first = ms_facts_ref(fn->facts, chain[1]->id);
+    const MsRef *second = ms_facts_ref(fn->facts, chain[0]->id);
+    const MirImm imm = {.tag = MI_FIELD, .a = outer->id, .b = first->index, .c = second->index + 1};
+    *addr = mir_b_emit(&fn->b, MOP_PtrField, &at, 1, imm, MIR_PTR);
+    return true;
+  }
   for (uint32_t index = length; index-- > 0;) {
     const MirTyData *data = mir_ty_data(fn->cx->module, record_ty);
     const MsRef *ref = ms_facts_ref(fn->facts, chain[index]->id);

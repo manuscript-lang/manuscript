@@ -137,14 +137,22 @@ export MOP_LIST_INSERT UInt8 := 103  // a=list_ptr_val, b=extra_idx -> [idx_val,
 export type MirStruct {
 	name String
 	field_types List[UInt32]
+	field_names List[String] = []
+	// The function that builds each field's default (its index + 1), 0 for none; the
+	// runtime calls it to fill an omitted field when it builds the value by shape.
+	field_default_funcs List[UInt32] = []
 	is_iface Bool = false
 	iface_methods List[UInt32] = []
+	// One runtime word that natives take and return by value (BigInt).
+	is_word Bool = false
 }
 
 export type MirEnum {
 	name String
 	flat_field_types List[UInt32]
 	case_flat_offsets List[UInt32]
+	case_names List[String] = []
+	flat_field_names List[String] = []
 }
 
 export type MirBlock {

@@ -349,8 +349,11 @@ uint8_t msstd_json_w_value(void *writer, const MsShapeTable *table, const void *
 
 uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8_t has_max_bytes,
                              int64_t max_bytes, uint8_t has_indent, int64_t indent, uint8_t strict,
-                             MsString *out) {
+                             uint8_t html_safe, MsString *out) {
   void *writer = msstd_json_writer_new(has_max_bytes, max_bytes, has_indent, indent);
+  if (html_safe != 0) {
+    msstd_json_w_html_safe(writer);
+  }
   Encode state = {.table = table, .writer = writer};
   const int written = encode(&state, table->image->root, value, 0);
   uint8_t status = MS_STATUS_OK;

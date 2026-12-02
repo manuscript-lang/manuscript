@@ -1,6 +1,7 @@
 import (
 	expect_equal from "@std/test/test.ms",
 
+	render from "./json_document.ms",
 	ModuleImports,
 	ViewNode,
 	modules_view,
@@ -48,7 +49,7 @@ test "writes the mermaid flowchart and the json tree" {
 		"flowchart TD\n    n0[\"MODULES VIEW\"]\n    n1[\"a.ms\"]\n    n2[\"b.ms\"]\n    n1 --> n2\n    n0 --> n1\n",
 	)?
 
-	json := view_json(view_leaf("x"), 0)
+	json := render(view_json(view_leaf("x")))
 	expect_equal(
 		json,
 		"{\n  \"label\": \"x\",\n  \"kind\": \"\",\n  \"reference\": \"\",\n  \"file\": \"\",\n  \"line\": 0,\n  \"omitted\": 0,\n  \"children\": []\n}",

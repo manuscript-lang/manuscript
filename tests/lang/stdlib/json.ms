@@ -659,5 +659,18 @@ test "stringify escapes a special byte at every position of short and long strin
 
 	expect_equal(stringify("ab\"cdefghijklmnop\\")?, "\"ab\\\"cdefghijklmnop\\\\\"")?
 }
+
+test "html_safe escapes angle brackets, ampersands and line separators" {
+	text := "a<b>&c\u{2028}d\u{2029}e\"f\u{1}\u{e9}"
+	expect_equal(
+		stringify(text, StringifyOptions(html_safe: true))?,
+		"\"a\\u003cb\\u003e\\u0026c\\u2028d\\u2029e\\\"f\\u0001\u{e9}\"",
+	)?
+	expect_equal(stringify("<>&")?, "\"<>&\"")?
+	expect_equal(
+		stringify(["x<"], StringifyOptions(html_safe: true))?,
+		"[\"x\\u003c\"]",
+	)?
+}
 // expect-exit: 0
-// expect-tests: passed=35 failed=0
+// expect-tests: passed=36 failed=0

@@ -1,7 +1,7 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	FrameReader, frame, json_quote from "./rpc.ms",
+	FrameReader, frame from "./rpc.ms",
 	server_new from "./server.ms",
 )
 
@@ -23,10 +23,6 @@ test "a bad Content-Length fails the reader" {
 	reader.push("Content-Length: x\r\n\r\n".to_bytes())
 	expect_true(reader.next() == null)?
 	expect_equal(reader.failed, "invalid Content-Length")?
-}
-
-test "json_quote escapes control characters" {
-	expect_equal(json_quote("a\"b\\c\nd\te"), "\"a\\\"b\\\\c\\nd\\te\"")?
 }
 
 test "a request before initialize is refused, shutdown then exit ends with 0" {

@@ -2,7 +2,14 @@
 // Emits checked overflow/division traps (exit 134), nominal struct types,
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
+	Layout,
+	is_json_tree,
+	llvm_ty,
+	map_or_set_idx,
+	shape_table_ir,
+	type_desc_sym from "./shape.ms",
 	MS_EXIT_ABORT from "@abi/abi.ms",
+	described_count, described_kinds, native_symbol from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -14,11 +21,8 @@ import (
 	MIR_TY_INT32,
 	MIR_TY_INT8,
 	MIR_TY_LIST_BASE,
-	MIR_TY_MAP_BASE,
 	MIR_TY_NULLABLE_BASE,
-	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
-	MIR_TY_SET_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
@@ -130,7 +134,13 @@ import (
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
-	NS_ADDR_IN, NS_ADDR_MUT, NS_ERR_SLOT, NS_VALUE_DESC from "@natives/native_sigs.ms",
+	NS_ADDR_IN,
+	NS_ADDR_MUT,
+	NS_HAS_RAW,
+	NS_SHAPE,
+	NS_STR_MUT,
+	NS_TREE_CTOR,
+	NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1
@@ -148,29 +158,60 @@ fn field_ty(module MirModule, ty UInt32) String {
 	return llvm_ty(module, ty)
 }
 
-// The runtime function a generic extern instance (`msrt_promise_put__M3`) stands for.
-fn native_symbol(name String) String {
-	parts := name.split("__M")
-	return parts[0].clone()
+// How many parameter kinds the written parameter `pty` takes from `ki`: a
+// `(has, value)` pair for an optional, one pair per field for a record of optionals.
+fn kind_span(module MirModule, kinds List[Int], ki, limit Int, pty UInt32) Int {
+	if ki >= limit { return 0 }
+	if kinds[ki] != NS_HAS_RAW { return 1 }
+	if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE { return 2 }
+	if is_raw_record(kinds, ki, limit, pty) {
+		return (
+			2
+			* module.structs[
+				(pty - MIR_TY_STRUCT_BASE).to_int()
+			].field_types.length()
+		)
+	}
+
+	return 1
 }
 
-// The native's parameter kinds when it takes a type descriptor of a generic value
-// (`msrt_promise_put[T]`), else none: such a call passes the value's address and the
-// descriptor, which the written operands do not carry.
-fn described_kinds(module MirModule, name String) List[Int] {
-	kinds := module.described_natives.get(native_symbol(name)) or []
-	return kinds.clone()
+fn is_raw_record(kinds List[Int], ki, limit Int, pty UInt32) Bool {
+	return (
+		ki < limit
+		and kinds[ki] == NS_HAS_RAW
+		and pty >= MIR_TY_STRUCT_BASE
+		and pty < MIR_TY_ENUM_BASE
+	)
 }
 
-// How many of `kinds` take a written operand or descriptor: the out slot and error slot
-// of a `T?` or `T!` result come after them.
-fn described_count(kinds List[Int], ret UInt32) Int {
-	var n = kinds.length()
-	if ret < MIR_TY_NULLABLE_BASE or n == 0 { return n }
+// The `(has, value)` LLVM parameter types of one optional.
+fn raw_pair_types(module MirModule, pty UInt32) List[String] {
+	inner := pty - MIR_TY_NULLABLE_BASE
+	if is_extern_direct(inner) {
+		return ["i8", if inner == MIR_TY_BOOL { "i8" } else { llvm_ty(module, inner) }]
+	}
 
-	if kinds[n - 1] == NS_ERR_SLOT { n -= 1 }
-	if n > 0 and kinds[n - 1] == NS_ADDR_MUT { n -= 1 }
-	return n
+	return ["i8", "ptr"]
+}
+
+// The type a shape-reading native's table describes: its first parameter's, else the
+// payload of its result.
+fn shape_type_of(module MirModule, callee MirFunc, ret UInt32) UInt32 {
+	if (
+		callee.param_count > 0
+		and described_kinds(module, callee.name).contains(NS_ADDR_IN)
+	) {
+		return callee.local_types[0]
+	}
+	return described_type(false, MIR_TY_VOID, ret)
+}
+
+fn takes_shape(kinds List[Int]) Bool => kinds.contains(NS_SHAPE)
+
+// Whether a `T!` native's last parameter is the String it fills, with no error slot.
+fn result_in_place(kinds List[Int]) Bool {
+	return not kinds.is_empty() and kinds[kinds.length() - 1] == NS_STR_MUT
 }
 
 // The type a generic native's descriptor stands for: the last value passed by address,
@@ -183,46 +224,14 @@ fn described_type(has_addressed Bool, addressed, ret UInt32) UInt32 {
 	return ret
 }
 
-fn llvm_ty(module MirModule, ty UInt32) String {
-	if ty >= MIR_TY_RESULT_BASE {
-		ok_id := ty - MIR_TY_RESULT_BASE
-		ok_t := if ok_id == MIR_TY_VOID { "i8" } else { llvm_ty(module, ok_id) }
-		return f"\{ i1, {ok_t}, %MsString \}"
-	}
-
-	if ty >= MIR_TY_NULLABLE_BASE {
-		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
-	}
-	if ty >= MIR_TY_FN_BASE { return "{ ptr, ptr }" }
-
-	if ty >= MIR_TY_PROMISE_BASE {
-		inner := module.promise_inners[(ty - MIR_TY_PROMISE_BASE).to_int()]
-		return llvm_ty(module, MIR_TY_RESULT_BASE + inner)
-	}
-
-	if ty >= MIR_TY_MAP_BASE { return "%MsMap" }
-	if ty >= MIR_TY_LIST_BASE { return "%MsList" }
-	if ty >= MIR_TY_ENUM_BASE {
-		return f"%enum.{module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].name}"
-	}
-	if ty == MIR_TY_VOID { return "void" }
-	if ty == MIR_TY_BOOL { return "i1" }
-	if ty == MIR_TY_STRING or ty == 15 { return "%MsString" }
-	if ty == MIR_TY_BYTES { return "%MsList" }
-	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "i8" }
-	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "i16" }
-	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "i32" }
-	if ty == MIR_TY_FLOAT32 { return "float" }
-	if ty == MIR_TY_FLOAT64 { return "double" }
-
-	if ty >= MIR_TY_STRUCT_BASE {
-		st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
-		if st.is_iface { return "{ ptr, ptr }" }
-
-		return f"%struct.{st.name}"
-	}
-
-	return "i64"
+// Whether `ty` is a runtime object held as one word (BigInt): natives take and return
+// it by value, not through a pointer.
+fn is_word(module MirModule, ty UInt32) Bool {
+	return (
+		ty >= MIR_TY_STRUCT_BASE
+		and ty < MIR_TY_ENUM_BASE
+		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
+	)
 }
 
 fn is_extern_direct(ty UInt32) Bool {
@@ -231,38 +240,6 @@ fn is_extern_direct(ty UInt32) Bool {
 		or ty == MIR_TY_BOOL
 		or (ty >= 3 and ty <= 13 and ty != MIR_TY_STRING)
 	)
-}
-
-fn map_or_set_idx(ty UInt32) Int {
-	if ty >= MIR_TY_SET_BASE and ty < MIR_TY_PROMISE_BASE {
-		return (ty - MIR_TY_SET_BASE).to_int()
-	}
-	return (ty - MIR_TY_MAP_BASE).to_int()
-}
-
-fn type_desc_sym(ty UInt32) String {
-	if ty == MIR_TY_STRING { return "@msrt_desc_string" }
-	if ty == MIR_TY_BYTES { return "@msrt_desc_bytes" }
-	if ty == MIR_TY_BOOL { return "@msrt_desc_bool" }
-	if ty == MIR_TY_FLOAT64 { return "@msrt_desc_float" }
-	if ty == MIR_TY_FLOAT32 { return "@msrt_desc_float32" }
-	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "@.desc_i8" }
-	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "@.desc_i16" }
-	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "@.desc_i32" }
-	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
-		return f"@.desc_map.{map_or_set_idx(ty)}"
-	}
-	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
-		return f"@.desc_list.{ty - MIR_TY_LIST_BASE}"
-	}
-	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
-		return f"@.desc_enum.{ty - MIR_TY_ENUM_BASE}"
-	}
-	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
-		return f"@.desc_struct.{ty - MIR_TY_STRUCT_BASE}"
-	}
-
-	return "@msrt_desc_int"
 }
 
 fn int_bits(ty UInt32) Int {
@@ -357,6 +334,59 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		} else {
 			"msrt_string_ends_with"
 		}
+
+		if op == MOP_STR_EQ {
+			// Identical words are equal; two inline strings (kind bits 01) with
+			// different words are not; strings of different lengths are not; anything
+			// else compares bytes in the runtime. An inline length sits in bits 56..59,
+			// any other in the low 62 bits.
+			lines.append(f"  %ap{id} = extractvalue %MsString %v{a}, 0")
+			lines.append(f"  %bp{id} = extractvalue %MsString %v{b}, 0")
+			lines.append(f"  %al{id} = ptrtoint ptr %ap{id} to i64")
+			lines.append(f"  %bl{id} = ptrtoint ptr %bp{id} to i64")
+			lines.append(f"  %at{id} = extractvalue %MsString %v{a}, 1")
+			lines.append(f"  %bt{id} = extractvalue %MsString %v{b}, 1")
+			lines.append(f"  %e0{id} = icmp eq i64 %al{id}, %bl{id}")
+			lines.append(f"  %e1{id} = icmp eq i64 %at{id}, %bt{id}")
+			lines.append(f"  %same{id} = and i1 %e0{id}, %e1{id}")
+			lines.append(f"  %ak{id} = lshr i64 %at{id}, 62")
+			lines.append(f"  %bk{id} = lshr i64 %bt{id}, 62")
+			lines.append(f"  %ai{id} = icmp eq i64 %ak{id}, 1")
+			lines.append(f"  %bi{id} = icmp eq i64 %bk{id}, 1")
+			lines.append(f"  %both{id} = and i1 %ai{id}, %bi{id}")
+			lines.append(f"  %done0{id} = or i1 %same{id}, %both{id}")
+
+			for side in ["a", "b"] {
+				lines.append(f"  %{side}n_0_{id} = lshr i64 %{side}t{id}, 56")
+				lines.append(f"  %{side}n_1_{id} = and i64 %{side}n_0_{id}, 15")
+				lines.append(
+					f"  %{side}n_2_{id} = and i64 %{side}t{id}, 4611686018427387903"
+				)
+				lines.append(
+					f"  %{side}n_{id} = select i1 %{side}i{id}, i64 %{side}n_1_{id}, i64 %{side}n_2_{id}"
+				)
+			}
+
+			lines.append(f"  %diff{id} = icmp ne i64 %an_{id}, %bn_{id}")
+			lines.append(f"  %done{id} = or i1 %done0{id}, %diff{id}")
+			lines.append(f"  br label %se_pre{id}")
+			lines.append(f"se_pre{id}:")
+			lines.append(f"  br i1 %done{id}, label %se_join{id}, label %se_call{id}")
+			lines.append(f"se_call{id}:")
+			lines.append(f"  %sa{id} = alloca %MsString")
+			lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+			lines.append(f"  %sb{id} = alloca %MsString")
+			lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
+			lines.append(f"  %sr{id} = call i8 @{sym}(ptr %sa{id}, ptr %sb{id})")
+			lines.append(f"  %sc{id} = icmp ne i8 %sr{id}, 0")
+			lines.append(f"  br label %se_join{id}")
+			lines.append(f"se_join{id}:")
+			lines.append(
+				f"  %v{id} = phi i1 [ %same{id}, %se_pre{id} ], [ %sc{id}, %se_call{id} ]"
+			)
+			return true
+		}
+
 		lines.append(f"  %sa{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
 		lines.append(f"  %sb{id} = alloca %MsString")
@@ -663,8 +693,30 @@ fn emit_list_op(
 		lines.append(
 			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
 		)
+
+		// A list that owns a buffer with room takes no call; only a full one or a view
+		// (capacity 0) goes to the runtime.
+		lines.append(f"  %lnp{id} = getelementptr %MsList, ptr %v{a}, i32 0, i32 1")
+		lines.append(f"  %cpp{id} = getelementptr %MsList, ptr %v{a}, i32 0, i32 2")
+		lines.append(f"  %len{id} = load i64, ptr %lnp{id}")
+		lines.append(f"  %cap{id} = load i64, ptr %cpp{id}")
+		lines.append(f"  %full{id} = icmp uge i64 %len{id}, %cap{id}")
+		lines.append(f"  br i1 %full{id}, label %la_grow{id}, label %la_fast{id}")
+		lines.append(f"la_fast{id}:")
+		lines.append(f"  %dpp{id} = getelementptr %MsList, ptr %v{a}, i32 0, i32 0")
+		lines.append(f"  %dat{id} = load ptr, ptr %dpp{id}")
+		lines.append(f"  %fs{id} = getelementptr {ety}, ptr %dat{id}, i64 %len{id}")
+		lines.append(f"  %nl{id} = add i64 %len{id}, 1")
+		lines.append(f"  store i64 %nl{id}, ptr %lnp{id}")
+		lines.append(f"  br label %la_join{id}")
+		lines.append(f"la_grow{id}:")
 		lines.append(
-			f"  %sl{id} = call ptr @ms_list_extend_grow(ptr %v{a}, i64 %sz{id}, i64 1)"
+			f"  %gs{id} = call ptr @ms_list_extend_grow(ptr %v{a}, i64 %sz{id}, i64 1)"
+		)
+		lines.append(f"  br label %la_join{id}")
+		lines.append(f"la_join{id}:")
+		lines.append(
+			f"  %sl{id} = phi ptr [ %fs{id}, %la_fast{id} ], [ %gs{id}, %la_grow{id} ]"
 		)
 		lines.append(f"  store {ety} %v{b}, ptr %sl{id}")
 		return true
@@ -934,9 +986,15 @@ fn emit_map_op(
 		lines.append(f"  br i1 %mb{id}, label %mg_hit{id}, label %mg_miss{id}")
 		lines.append(f"mg_hit{id}:")
 		lines.append(f"  %mv{id} = load {vty}, ptr %mo{id}")
-		lines.append(f"  %m0_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
-		lines.append(f"  %m1_{id} = insertvalue {oty} %m0_{id}, {vty} %mv{id}, 1")
-		lines.append(f"  store {oty} %m1_{id}, ptr %mr{id}")
+
+		if vty == oty {
+			lines.append(f"  store {oty} %mv{id}, ptr %mr{id}")
+		} else {
+			lines.append(f"  %m0_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
+			lines.append(f"  %m1_{id} = insertvalue {oty} %m0_{id}, {vty} %mv{id}, 1")
+			lines.append(f"  store {oty} %m1_{id}, ptr %mr{id}")
+		}
+
 		lines.append(f"  br label %mg_done{id}")
 		lines.append(f"mg_miss{id}:")
 		lines.append(f"  store {oty} zeroinitializer, ptr %mr{id}")
@@ -1230,13 +1288,13 @@ fn emit_inst(
 
 		if argc == 0 {
 			lines.append(
-				f"  %v{id} = insertvalue {ety} zeroinitializer, i32 {tag_idx}, 0"
+				f"  %v{id} = insertvalue {ety} zeroinitializer, i64 {tag_idx}, 0"
 			)
 			return
 		}
 
 		lines.append(
-			f"  %ei_{id}_t = insertvalue {ety} zeroinitializer, i32 {tag_idx}, 0"
+			f"  %ei_{id}_t = insertvalue {ety} zeroinitializer, i64 {tag_idx}, 0"
 		)
 
 		var cur = f"%ei_{id}_t"
@@ -1259,7 +1317,8 @@ fn emit_inst(
 
 	if op == MOP_ENUM_TAG {
 		ety := llvm_ty(module, f.tys[a.to_int()])
-		lines.append(f"  %v{id} = extractvalue {ety} %v{a}, 0")
+		lines.append(f"  %et_{id} = extractvalue {ety} %v{a}, 0")
+		lines.append(f"  %v{id} = trunc i64 %et_{id} to i32")
 		return
 	}
 
@@ -1323,7 +1382,40 @@ fn emit_inst(
 
 	if op == MOP_SCONST {
 		s := f.strings[a.to_int()]
-		tagged := STATIC_STR_TAG + s.view_bytes().length()
+		raw := s.view_bytes()
+
+		// Up to 15 bytes are the value itself (the runtime's inline form: the bytes in
+		// both words, the length in bits 56 to 59), so comparing one with a short slice
+		// is a word compare.
+		if raw.length() <= 15 {
+			var low = 0
+			var high = 0
+			var scale = 1
+
+			for bi in 0..raw.length() {
+				byte := raw.get(bi).to_int()
+
+				// The top byte of the low word is signed in an `i64` constant.
+				weight := if bi == 7 and byte >= 128 { byte - 256 } else { byte }
+
+				if bi < 8 {
+					low += weight * scale
+				} else {
+					high += byte * scale
+				}
+
+				scale = if bi == 7 { 1 } else { scale * 256 }
+			}
+
+			tag := 4611686018427387904 + raw.length() * 72057594037927936 + high
+			lines.append(
+				f"  %s0_{id} = insertvalue %MsString undef, ptr inttoptr (i64 {low} to ptr), 0"
+			)
+			lines.append(f"  %v{id} = insertvalue %MsString %s0_{id}, i64 {tag}, 1")
+			return
+		}
+
+		tagged := STATIC_STR_TAG + raw.length()
 		lines.append(
 			f"  %s0_{id} = insertvalue %MsString undef, ptr @.str.{f_idx}.{a}, 0"
 		)
@@ -1463,7 +1555,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_FCONST {
-		s := f.strings[a.to_int()]
+		s := f.strings[a.to_int()].replace("_", "")
 
 		if ty == MIR_TY_FLOAT32 {
 			lines.append(f"  %fd{id} = fadd double 0.0, {s}")
@@ -1482,7 +1574,7 @@ fn emit_inst(
 		if aty == MIR_TY_FLOAT32 {
 			lines.append(f"  %fe{id} = fpext float %v{a} to double")
 			lines.append(
-				f"  call void @msrt_float_to_string(double %fe{id}, ptr %fs{id})"
+				f"  call void @msrt_float32_to_string(double %fe{id}, ptr %fs{id})"
 			)
 		} else {
 			lines.append(
@@ -1645,21 +1737,35 @@ fn emit_inst(
 	if op == MOP_CALL {
 		callee := module.funcs[a.to_int()]
 		ex := b.to_int()
-		argc := f.extra[ex].to_int()
+		var argc = f.extra[ex].to_int()
 
 		if callee.is_extern {
 			var arg_strs = List[String]()
 			var ai = 0
-			kinds := described_kinds(module, callee.name)
+
+			// `json.parse` of the untyped value goes through the tree parser, which has
+			// no `ignore_unknown_fields` operand.
+			tree := (
+				ty >= MIR_TY_RESULT_BASE
+				and native_symbol(callee.name) == "msstd_json_decode"
+				and is_json_tree(module, ty - MIR_TY_RESULT_BASE)
+			)
+			kinds := described_kinds(
+				module,
+				if tree { "msstd_json_parse_tree" } else { callee.name.clone() },
+			)
 			limit := described_count(kinds, ty)
 			var ki = 0
 			var has_addressed = false
 			var addressed = MIR_TY_VOID
-			callee_name := if kinds.is_empty() {
+			callee_name := if tree {
+				"msstd_json_parse_tree"
+			} else if kinds.is_empty() {
 				callee.name.clone()
 			} else {
 				native_symbol(callee.name)
 			}
+			if tree { argc -= 1 }
 
 			while ai < argc {
 				arg_id := f.extra[ex + 1 + ai]
@@ -1670,13 +1776,25 @@ fn emit_inst(
 					f.tys[arg_id.to_int()]
 				}
 
-				while ki < limit and kinds[ki] == NS_VALUE_DESC {
+				while (
+					ki < limit
+					and (
+						kinds[ki] == NS_VALUE_DESC
+						or kinds[ki] == NS_SHAPE
+					)
+				) {
 					arg_strs.append(
-						f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+						if kinds[ki] == NS_SHAPE {
+							f"ptr @.shape.{shape_type_of(module, callee, ty)}"
+						} else {
+							f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+						}
 					)
 					ki += 1
 				}
 
+				raw_record := is_raw_record(kinds, ki, limit, pty)
+				span := kind_span(module, kinds, ki, limit, pty)
 				by_address := (
 					ki < limit
 					and (
@@ -1684,9 +1802,37 @@ fn emit_inst(
 						or kinds[ki] == NS_ADDR_IN
 					)
 				)
-				if ki < limit { ki += 1 }
+				ki += span
 
-				if pty >= MIR_TY_FN_BASE and pty < MIR_TY_NULLABLE_BASE and not is_var {
+				if raw_record {
+					st := module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()]
+					sty := llvm_ty(module, pty)
+
+					for fi in 0..st.field_types.length() {
+						fty := st.field_types[fi]
+						oty := llvm_ty(module, fty)
+						lines.append(
+							f"  %rf_{id}_{ai}_{fi} = extractvalue {sty} %v{arg_id}, {fi}"
+						)
+						lines.append(
+							f"  %rh_{id}_{ai}_{fi} = extractvalue {oty} %rf_{id}_{ai}_{fi}, 0"
+						)
+						lines.append(
+							f"  %rz_{id}_{ai}_{fi} = zext i1 %rh_{id}_{ai}_{fi} to i8"
+						)
+						lines.append(
+							f"  %rv_{id}_{ai}_{fi} = extractvalue {oty} %rf_{id}_{ai}_{fi}, 1"
+						)
+						arg_strs.append(f"i8 %rz_{id}_{ai}_{fi}")
+
+						inner := fty - MIR_TY_NULLABLE_BASE
+						arg_strs.append(f"{llvm_ty(module, inner)} %rv_{id}_{ai}_{fi}")
+					}
+				} else if (
+					pty >= MIR_TY_FN_BASE
+					and pty < MIR_TY_NULLABLE_BASE
+					and not is_var
+				) {
 					cty := llvm_ty(module, pty)
 					lines.append(f"  %nc_{id}_{ai} = call ptr @malloc(i64 40)")
 					lines.append(f"  store ptr null, ptr %nc_{id}_{ai}")
@@ -1723,6 +1869,11 @@ fn emit_inst(
 					addressed = pty
 				} else if is_var {
 					arg_strs.append(f"ptr %v{arg_id}")
+				} else if is_word(module, pty) {
+					lines.append(
+						f"  %ew_{id}_{ai} = extractvalue {llvm_ty(module, pty)} %v{arg_id}, 0"
+					)
+					arg_strs.append(f"i64 %ew_{id}_{ai}")
 				} else if is_extern_direct(pty) {
 					if pty == MIR_TY_BOOL {
 						lines.append(f"  %eb_{id}_{ai} = zext i1 %v{arg_id} to i8")
@@ -1765,9 +1916,22 @@ fn emit_inst(
 				ai += 1
 			}
 
-			while ki < limit and kinds[ki] == NS_VALUE_DESC {
+			while (
+				ki < limit
+				and (
+					kinds[ki] == NS_VALUE_DESC
+					or kinds[ki] == NS_SHAPE
+					or kinds[ki] == NS_TREE_CTOR
+				)
+			) {
 				arg_strs.append(
-					f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+					if kinds[ki] == NS_TREE_CTOR {
+						f"ptr @.json_tree_ctor.{ty - MIR_TY_RESULT_BASE}"
+					} else if kinds[ki] == NS_SHAPE {
+						f"ptr @.shape.{shape_type_of(module, callee, ty)}"
+					} else {
+						f"ptr {type_desc_sym(described_type(has_addressed, addressed, ty))}"
+					}
 				)
 				ki += 1
 			}
@@ -1785,6 +1949,13 @@ fn emit_inst(
 						f"  %v{id} = call {llvm_ty(module, ty)} @{callee_name}({arg_strs.join(", ")})"
 					)
 				}
+			} else if is_word(module, ty) {
+				lines.append(
+					f"  %ew_{id} = call i64 @{callee_name}({arg_strs.join(", ")})"
+				)
+				lines.append(
+					f"  %v{id} = insertvalue {llvm_ty(module, ty)} undef, i64 %ew_{id}, 0"
+				)
 			} else if ty >= MIR_TY_RESULT_BASE {
 				ok_id := ty - MIR_TY_RESULT_BASE
 				rty := llvm_ty(module, ty)
@@ -1809,7 +1980,9 @@ fn emit_inst(
 					lines.append(f"  %eo_{id} = alloca {ok_ty}")
 					lines.append(f"  store {ok_ty} zeroinitializer, ptr %eo_{id}")
 					arg_strs.append(f"ptr %eo_{id}")
-					arg_strs.append(f"ptr %ee_{id}")
+					if not result_in_place(kinds) {
+						arg_strs.append(f"ptr %ee_{id}")
+					}
 					lines.append(
 						f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
 					)
@@ -1899,7 +2072,7 @@ fn emit_inst(
 	if op_ty_id >= MIR_TY_ENUM_BASE and op_ty_id < MIR_TY_LIST_BASE {
 		lines.append(f"  %et0_{id} = extractvalue {op_ty} %v{a}, 0")
 		lines.append(f"  %et1_{id} = extractvalue {op_ty} %v{b}, 0")
-		lines.append(f"  %v{id} = icmp {pred} i32 %et0_{id}, %et1_{id}")
+		lines.append(f"  %v{id} = icmp {pred} i64 %et0_{id}, %et1_{id}")
 		return
 	}
 
@@ -1945,6 +2118,33 @@ fn find_concrete_method(module MirModule, name String) Int {
 	}
 
 	return -1
+}
+
+// Every `alloca` of a function body moves to its entry block, where LLVM can promote
+// it to a register and where a loop does not grow the stack with each pass.
+fn hoist_allocas(var lines List[String], at, from Int) Void {
+	var hoisted = List[String]()
+	var kept = List[String]()
+
+	for k in from..lines.length() {
+		ln := lines[k].clone()
+
+		if ln.starts_with("  %") and ln.contains(" = alloca ") {
+			hoisted.append(ln)
+		} else {
+			kept.append(ln)
+		}
+	}
+
+	if hoisted.is_empty() { return }
+
+	middle := (at..from).map(k => lines[k].clone())
+	while lines.length() > at {
+		_d := lines.pop()
+	}
+	lines.extend(hoisted)
+	lines.extend(middle)
+	lines.extend(kept)
 }
 
 fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
@@ -2244,12 +2444,18 @@ fn emit_func_with_dbg(
 	sp_id := dbg.alloc_sp(module, f.name, f.span.file, f.span.start)
 	sp_sfx := if sp_id != 0 { f" !dbg !{sp_id}" } else { "" }
 	fp_attr := if dbg.enabled {
-		" uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
+		" nounwind noinline uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
 	} else {
 		""
 	}
+
+	// A field default is only reached through a shape table, so LLVM drops it when none
+	// names it.
+	linkage := if f.name.starts_with(
+		"__default_"
+	) { "internal " } else { "" }
 	lines.append(
-		f"define {llvm_ty(module, f.ret_type)} @ms_fn_{f.name}({params.join(", ")}){fp_attr}{sp_sfx} \{"
+		f"define {linkage}{llvm_ty(module, f.ret_type)} @ms_fn_{f.name}({params.join(", ")}){fp_attr}{sp_sfx} \{"
 	)
 	lines.append("entry:")
 
@@ -2259,6 +2465,8 @@ fn emit_func_with_dbg(
 		lines.append(f"  %l{l} = alloca {field_ty(module, f.local_types[l])}")
 	}
 
+	entry_end := lines.length()
+
 	for p in 0..f.param_count.to_int() {
 		if p < f.param_is_var.length() and f.param_is_var[p] { continue }
 
@@ -2266,6 +2474,9 @@ fn emit_func_with_dbg(
 	}
 
 	lines.append("  br label %bb0")
+
+	entry_allocas_at := entry_end
+	body_from := lines.length()
 
 	for b_idx in 0..f.blocks.length() {
 		blk := f.blocks[b_idx]
@@ -2365,6 +2576,7 @@ fn emit_func_with_dbg(
 		}
 	}
 
+	hoist_allocas(lines, entry_allocas_at, body_from)
 	lines.append("}")
 	lines.append("")
 }
@@ -2407,7 +2619,7 @@ export fn emit_llvm_ir(module MirModule) String {
 	}
 
 	for en in module.enums {
-		var parts = ["i32"]
+		var parts = ["i64"]
 		for ft in en.flat_field_types {
 			parts.append(llvm_ty(module, ft))
 		}
@@ -2431,6 +2643,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("@.ms_err_nl = private unnamed_addr constant [1 x i8] c\"\\0A\"")
 		lines.append("declare void @msrt_int_to_string(i64, ptr)")
 		lines.append("declare void @msrt_float_to_string(double, ptr)")
+		lines.append("declare void @msrt_float32_to_string(double, ptr)")
 		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
 		lines.append("declare i64 @msrt_string_length(ptr)")
@@ -2548,6 +2761,41 @@ export fn emit_llvm_ir(module MirModule) String {
 			)
 		}
 
+		var shape_types = List[UInt32]()
+
+		for sf in module.funcs {
+			for si in 0..sf.ops.length() {
+				if sf.ops[si] != MOP_CALL { continue }
+
+				callee := module.funcs[sf.a[si].to_int()]
+				if not callee.is_extern { continue }
+				if not takes_shape(described_kinds(module, callee.name)) { continue }
+
+				st := shape_type_of(module, callee, sf.tys[si])
+				if not shape_types.contains(
+					st
+				) { shape_types.append(st) }
+			}
+		}
+
+		var opt_descs = Map[UInt32, Layout]()
+		var ctors = Map[UInt32, Bool]()
+		for st in shape_types {
+			shape_table_ir(module, st, opt_descs, ctors, lines)
+		}
+		if not ctors.is_empty() {
+			lines.append(
+				"declare i8 @msstd_json_parse_tree(ptr, i8, i64, i8, i64, i8, i64, ptr, ptr, ptr, ptr)"
+			)
+		}
+
+		for ot in opt_descs.keys() {
+			l := opt_descs[ot]
+			lines.append(
+				f"@.desc_opt.{ot} = private unnamed_addr constant %MsTypeDesc \{ i32 {l.size}, i32 {l.align}, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+			)
+		}
+
 		lines.append("@.ms_nl_bytes = private unnamed_addr constant [1 x i8] c\"\\0A\"")
 
 		nl_tag := STATIC_STR_TAG + 1
@@ -2580,19 +2828,20 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_fault_int_range", "msrt_fault_posted", "msrt_post_index",
 		"msrt_post_div_zero", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
 		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_float_to_string",
-		"msrt_string_concat", "msrt_string_eq", "msrt_string_length",
-		"msrt_string_is_empty", "msrt_string_clone", "msrt_string_contains",
-		"msrt_string_starts_with", "msrt_string_ends_with", "msrt_string_slice",
-		"msrt_string_view_bytes", "msrt_string_split", "msrt_string_replace",
-		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
-		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
-		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
-		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
-		"msrt_bytes_view", "ms_list_extend_grow", "msrt_list_join_fast",
-		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_insert",
-		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
-		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
-		"msrt_map_remove", "msrt_map_copy", "msrt_map_keys", "msrt_map_values"
+		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_eq",
+		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
+		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
+		"msrt_string_slice", "msrt_string_view_bytes", "msrt_string_split",
+		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
+		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
+		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
+		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
+		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
+		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
+		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
+		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
+		"msrt_map_clear", "msrt_map_remove", "msrt_map_copy", "msrt_map_keys",
+		"msrt_map_values"
 	] {
 		declared[rt_sym] = true
 	}
@@ -2619,11 +2868,19 @@ export fn emit_llvm_ir(module MirModule) String {
 				pty := f.local_types[p]
 				is_var := p < f.param_is_var.length() and f.param_is_var[p]
 
-				while ki < limit and kinds[ki] == NS_VALUE_DESC {
+				while (
+					ki < limit
+					and (
+						kinds[ki] == NS_VALUE_DESC
+						or kinds[ki] == NS_SHAPE
+					)
+				) {
 					ptys.append("ptr")
 					ki += 1
 				}
 
+				raw_record := is_raw_record(kinds, ki, limit, pty)
+				span := kind_span(module, kinds, ki, limit, pty)
 				by_address := (
 					ki < limit
 					and (
@@ -2631,12 +2888,19 @@ export fn emit_llvm_ir(module MirModule) String {
 						or kinds[ki] == NS_ADDR_IN
 					)
 				)
-				if ki < limit { ki += 1 }
+				ki += span
 
-				if by_address {
+				if raw_record {
+					st := module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()]
+					for fty in st.field_types {
+						ptys.extend(raw_pair_types(module, fty))
+					}
+				} else if by_address {
 					ptys.append("ptr")
 				} else if is_var {
 					ptys.append("ptr")
+				} else if is_word(module, pty) {
+					ptys.append("i64")
 				} else if is_extern_direct(pty) {
 					ptys.append(
 						if pty == MIR_TY_BOOL {
@@ -2665,7 +2929,7 @@ export fn emit_llvm_ir(module MirModule) String {
 				}
 			}
 
-			while ki < limit and kinds[ki] == NS_VALUE_DESC {
+			while ki < limit and (kinds[ki] == NS_VALUE_DESC or kinds[ki] == NS_SHAPE) {
 				ptys.append("ptr")
 				ki += 1
 			}
@@ -2680,12 +2944,14 @@ export fn emit_llvm_ir(module MirModule) String {
 				} else {
 					llvm_ty(module, f.ret_type)
 				}
+			} else if is_word(module, f.ret_type) {
+				rty_s = "i64"
 			} else if f.ret_type >= MIR_TY_RESULT_BASE {
 				rty_s = "i8"
 				if (f.ret_type - MIR_TY_RESULT_BASE) != MIR_TY_VOID {
 					ptys.append("ptr")
 				}
-				ptys.append("ptr")
+				if not result_in_place(kinds) { ptys.append("ptr") }
 			} else if (
 				f.ret_type >= MIR_TY_NULLABLE_BASE
 				and f.ret_type < MIR_TY_RESULT_BASE
