@@ -4,7 +4,7 @@
 // A label written in a call: `scale: 2` names a parameter of the function, `x: 1` a
 // field of the record, `radius: 3` a field of the enum case.
 import (
-	range_json from "./completion_item.ms",
+	is_word, range_json from "./completion_item.ms",
 	member_declaration_text, param_type_text from "./hover.ms",
 	site_json_at, spec_path from "./navigation.ms",
 	json_quote from "./rpc.ms",
@@ -230,6 +230,76 @@ export fn label_hover(docs List[Open], path, source String, position Position) S
 		+ json_quote(text)
 		+ "},\"range\":"
 		+ range_json(source, at, at + use.name.length())
+		+ "}"
+	)
+}
+
+// A case of an enum of this document written without its enum, as in a `match` pattern.
+type CaseUse {
+	name, owner String
+	at, start, end Int
+}
+
+fn case_use(ast Ast, source String, offset Int) CaseUse? {
+	bytes := source.view_bytes()
+	var start = offset
+	while start > 0 and is_word(bytes.get(start - 1)) { start -= 1 }
+
+	var end = offset
+	while end < bytes.length() and is_word(bytes.get(end)) { end += 1 }
+	if start == end or (start > 0 and bytes.get(start - 1) == 46) { return null }
+
+	name := source.slice(start, end)
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_ENUM_DECL { continue }
+
+		span := ast.span(decl)
+
+		for item in occurrences(ast, source) {
+			inside := (
+				item.start >= span.start.to_int()
+				and item.start < span.end.to_int()
+			)
+			if inside and item.kind == OCC_CASE and item.name == name {
+				return CaseUse(
+					name: name.clone(),
+					owner: ast.strings.get(ast.lhs(decl)).clone(),
+					at: item.def_start,
+					start: start,
+					end: end,
+				)
+			}
+		}
+	}
+
+	return null
+}
+
+// The `textDocument/definition` result for a case written in a pattern.
+export fn case_definition(uri, source String, position Position) String? {
+	offset := offset_at(source, position, false)
+	if offset == null { return null }
+
+	use := case_use(parse(0, source), source, offset)
+	if use == null { return null }
+
+	return "[" + site_json_at(uri, source, use.at, use.at + use.name.length()) + "]"
+}
+
+// The `textDocument/hover` result for a case written in a pattern.
+export fn case_hover(source String, position Position) String? {
+	offset := offset_at(source, position, false)
+	if offset == null { return null }
+
+	use := case_use(parse(0, source), source, offset)
+	if use == null { return null }
+
+	return (
+		"{\"contents\":{\"kind\":\"markdown\",\"value\":"
+		+ json_quote(f"```manuscript\n{use.name} {use.owner}\n```")
+		+ "},\"range\":"
+		+ range_json(source, use.start, use.end)
 		+ "}"
 	)
 }
