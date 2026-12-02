@@ -41,6 +41,7 @@ import (
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
+	MOP_LIST_INSERT,
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
@@ -156,6 +157,7 @@ import (
 	HK_LIST_FILTER,
 	HK_LIST_GET,
 	HK_LIST_GET_OPT,
+	HK_LIST_INSERT,
 	HK_LIST_JOIN,
 	HK_LIST_LEN,
 	HK_LIST_LIT,
@@ -1354,14 +1356,15 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		return self.func.emit(self.cur, MOP_LIST_REMOVE, TY_VOID, pv, iv, span)
 	}
 
-	if tag == HK_LIST_SET {
+	if tag == HK_LIST_SET or tag == HK_LIST_INSERT {
 		pv := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
 		iv := self.lower_expr(hir, hir.extra[ex])
 		vv := self.lower_expr(hir, hir.extra[ex + 1])
 		mex := self.func.push_extra(iv)
 		_v := self.func.push_extra(vv)
-		return self.func.emit(self.cur, MOP_LIST_SET, TY_VOID, pv, mex, span)
+		op := if tag == HK_LIST_INSERT { MOP_LIST_INSERT } else { MOP_LIST_SET }
+		return self.func.emit(self.cur, op, TY_VOID, pv, mex, span)
 	}
 
 	if tag == HK_LIST_REPEAT {

@@ -132,6 +132,7 @@ export MOP_FCONST UInt8 := 99  // a=strings_idx, b=0 (ty=MIR_TY_FLOAT64|MIR_TY_F
 export MOP_FLOAT_TO_STR UInt8 := 100  // a=float_val, b=0 (ty=MIR_TY_STRING)
 export MOP_CLOSURE UInt8 := 101  // a=lifted_fn_id, b=env_val_or_none (ty=MIR_TY_FN_BASE+idx)
 export MOP_INDIRECT_CALL UInt8 := 102  // a=callee_val, b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
+export MOP_LIST_INSERT UInt8 := 103  // a=list_ptr_val, b=extra_idx -> [idx_val, val_val] (ty=MIR_TY_VOID)
 
 export type MirStruct {
 	name String

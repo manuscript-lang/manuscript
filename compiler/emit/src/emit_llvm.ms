@@ -64,6 +64,7 @@ import (
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
+	MOP_LIST_INSERT,
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
@@ -777,6 +778,22 @@ fn emit_list_op(
 		lty := f.tys[a.to_int()]
 		ed := type_desc_sym(module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()])
 		lines.append(f"  call void @msrt_list_remove(ptr %v{a}, ptr {ed}, i64 %v{b})")
+		return true
+	}
+
+	if op == MOP_LIST_INSERT {
+		lty := f.tys[a.to_int()]
+		elem_ty := module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+		ed := type_desc_sym(elem_ty)
+		ety := llvm_ty(module, elem_ty)
+		ex := b.to_int()
+		idx_v := f.extra[ex]
+		val_v := f.extra[ex + 1]
+		lines.append(f"  %li{id} = alloca {ety}")
+		lines.append(f"  store {ety} %v{val_v}, ptr %li{id}")
+		lines.append(
+			f"  call void @msrt_list_insert(ptr %v{a}, ptr {ed}, i64 %v{idx_v}, ptr %li{id})"
+		)
 		return true
 	}
 
@@ -2280,6 +2297,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_list_copy(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_extend(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_remove(ptr, ptr, i64)")
+		lines.append("declare void @msrt_list_insert(ptr, ptr, i64, ptr)")
 		lines.append("declare void @msrt_list_repeat(ptr, ptr, i64, ptr)")
 		lines.append("declare void @msrt_list_sort_ints(ptr, i64)")
 		lines.append("declare void @msrt_list_sort_in_place(ptr, ptr, ptr, ptr)")
@@ -2388,10 +2406,10 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
 		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
 		"msrt_bytes_view", "ms_list_extend_grow", "msrt_list_join_fast",
-		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_repeat",
-		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
-		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
-		"msrt_map_copy", "msrt_map_keys", "msrt_map_values"
+		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_insert",
+		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
+		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
+		"msrt_map_remove", "msrt_map_copy", "msrt_map_keys", "msrt_map_values"
 	] {
 		declared[rt_sym] = true
 	}

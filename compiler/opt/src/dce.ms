@@ -36,6 +36,7 @@ import (
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
+	MOP_LIST_INSERT,
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
@@ -184,6 +185,7 @@ fn mark_operands(
 
 	if (
 		op == MOP_LIST_SET
+		or op == MOP_LIST_INSERT
 		or op == MOP_MAP_SET
 		or op == MOP_STR_SLICE
 		or op == MOP_STR_REPLACE

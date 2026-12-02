@@ -1723,16 +1723,22 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				for k in 0..target.param_names.length() {
 					pn := target.param_names[k].clone()
 					pt := target.param_types[k]
+					p_is_var := (
+						k < target.param_is_var.length()
+						and target.param_is_var[k]
+					)
 					wpnames.append(pn.clone())
 					wptypes.append(pt)
-					wpvars.append(false)
+					wpvars.append(p_is_var)
 					wpdefs.append(HIR_NONE)
 					wlnames.append(pn)
 					wltypes.append(pt)
-					wlmut.append(false)
+					wlmut.append(p_is_var)
+
+					hk_arg := if p_is_var { HK_LOCAL_ADDR } else { HK_LOCAL_GET }
 					call_args.append(
 						cx.hir.add_node(
-							HK_LOCAL_GET,
+							hk_arg,
 							pt,
 							(k + 1).to_uint32() or 0,
 							0,
