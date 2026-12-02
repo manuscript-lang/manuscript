@@ -95,13 +95,13 @@ fn primitive_documentation(name String) String {
 // ---- reading declarations ----
 
 // Whether the function `decl` has a receiver (it is a method).
-fn recv_of(ast Ast, decl UInt32) UInt32 {
+export fn recv_of(ast Ast, decl UInt32) UInt32 {
 	ex := ast.rhs(decl).to_int()
 	pcount := ast.extra[ex + 2].to_int()
 	return ast.extra[ex + 4 + 2 * pcount]
 }
 
-fn fn_flags(ast Ast, decl UInt32) UInt32 => ast.extra[ast.rhs(decl).to_int() + 1]
+export fn fn_flags(ast Ast, decl UInt32) UInt32 => ast.extra[ast.rhs(decl).to_int() + 1]
 
 fn fn_body(ast Ast, decl UInt32) UInt32 {
 	ex := ast.rhs(decl).to_int()
@@ -161,7 +161,7 @@ fn is_named(ast Ast, decl UInt32) Bool {
 	return tag == NK_CONST_DECL or is_type_decl(ast, decl)
 }
 
-fn is_method(ast Ast, decl UInt32) Bool {
+export fn is_method(ast Ast, decl UInt32) Bool {
 	return ast.tag(decl) == NK_FN_DECL and recv_of(ast, decl) != 0
 }
 

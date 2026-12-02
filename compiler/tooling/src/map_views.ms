@@ -316,3 +316,183 @@ export fn types_ascii(model MapModel, entity String, depth Int) String {
 
 	return out
 }
+
+// ---- the calls view ----
+
+fn is_callable(
+	f MapFact
+) Bool => (f.kind == "fn" or f.kind == "method" or f.kind == "test")
+
+// The callables the expansion has drawn and those it left out at the cap.
+type Expander {
+	depth Int
+	count, skipped Int = 0
+}
+
+fn expand(
+	model MapModel,
+	f MapFact,
+	level Int,
+	var path List[String],
+	var x Expander,
+) ViewNode {
+	var node = ViewNode(
+		label: f"{f.name}  [{f.kind}] {f.file}:{f.line}",
+		kind: f.kind.clone(),
+		reference: f.key.clone(),
+		file: f.file.clone(),
+		line: f.line,
+	)
+	x.count += 1
+	if level >= x.depth { return node }
+
+	path.append(f.key.clone())
+
+	for key in f.calls {
+		at := fact_of(model, key)
+		if at < 0 { continue }
+
+		callee := model.facts[at]
+
+		if path.contains(key) {
+			if x.count >= NODE_CAP {
+				x.skipped += 1
+				continue
+			}
+
+			x.count += 1
+			node.kids.append(
+				ViewNode(
+					label: f"{callee.name}  (cycle)",
+					kind: "cycle",
+					reference: callee.key.clone(),
+					file: callee.file.clone(),
+					line: callee.line,
+				)
+			)
+			continue
+		}
+
+		if x.count >= NODE_CAP {
+			x.skipped += 1
+			continue
+		}
+
+		node.kids.append(expand(model, callee, level + 1, path, x))
+	}
+
+	for e in f.external {
+		if x.count >= NODE_CAP {
+			x.skipped += 1
+			continue
+		}
+
+		x.count += 1
+		node.kids.append(
+			ViewNode(
+				label: e.clone(),
+				kind: "external",
+				reference: e.clone(),
+			)
+		)
+	}
+
+	path.pop()
+	return node
+}
+
+fn mark_reachable(model MapModel, start String, var seen List[String]) Void {
+	var pending = [start.clone()]
+
+	while not pending.is_empty() {
+		key := pending.pop() or ""
+		if seen.contains(key) { continue }
+
+		seen.append(key.clone())
+
+		at := fact_of(model, key)
+		if at < 0 { continue }
+
+		for c in model.facts[at].calls {
+			if fact_of(model, c) >= 0 { pending.append(c.clone()) }
+		}
+	}
+}
+
+// Roots of the calls view: the callables nobody calls, then any left unreached (a
+// disconnected recursive group).
+fn call_roots(model MapModel) List[Int] {
+	var called = List[String]()
+	for f in model.facts {
+		for c in f.calls {
+			if fact_of(model, c) >= 0 {
+				called.append(c.clone())
+			}
+		}
+	}
+
+	var roots = List[Int]()
+
+	for i in 0..model.facts.length() {
+		f := model.facts[i]
+		if is_callable(f) and not called.contains(
+			f.key
+		) { roots.append(i) }
+	}
+
+	var reached = List[String]()
+	for r in roots {
+		mark_reachable(model, model.facts[r].key, reached)
+	}
+
+	for i in 0..model.facts.length() {
+		f := model.facts[i]
+
+		if is_callable(f) and not reached.contains(f.key) {
+			roots.append(i)
+			mark_reachable(model, f.key, reached)
+		}
+	}
+
+	return roots
+}
+
+// The calls view: who each callable calls, `depth` levels down, from `entity` or from
+// every root.
+export fn calls_view(model MapModel, entity String, depth Int) ViewResult {
+	var roots = List[Int]()
+
+	if entity.is_empty() {
+		roots = call_roots(model)
+	} else {
+		found := find_entity(model, entity)
+		if found.index < 0 { return ViewResult(view_leaf(""), found.error) }
+
+		roots.append(found.index)
+	}
+
+	var root = view_leaf("CALLS VIEW")
+	var x = Expander(if depth <= 0 { 3 } else { depth })
+
+	for r in roots {
+		if x.count >= NODE_CAP {
+			x.skipped += 1
+			continue
+		}
+
+		root.kids.append(expand(model, model.facts[r], 0, [], x))
+	}
+
+	if roots.is_empty() { root.kids.append(view_leaf("none")) }
+
+	if x.skipped > 0 {
+		root.omitted = x.skipped
+		root.kids.append(
+			view_leaf(
+				f"+{x.skipped} more (output capped at {NODE_CAP} nodes)"
+			)
+		)
+	}
+
+	return ViewResult(root, "")
+}

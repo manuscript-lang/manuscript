@@ -5,17 +5,22 @@ import (
 	FieldRef,
 	decl_name,
 	enum_cases,
+	fn_flags,
 	fn_result,
 	interface_methods,
 	is_exported,
+	is_method,
 	is_mutating,
+	recv_of,
 	type_fields from "./guide.ms",
 	GuideFile, Receiver, guide_file, name_of, type_text from "./guide_text.ms",
 	extras from "./lint_walk.ms",
 	ModuleImports from "./view_tree.ms",
 	AST_NONE,
 	NK_ENUM_DECL,
+	NK_FN_DECL,
 	NK_INTERFACE_DECL,
+	NK_TEST_DECL,
 	NK_TYPE_DECL,
 	NK_TYPE_FN,
 	NK_TYPE_REF from "@syntax/ast.ms",
@@ -40,6 +45,15 @@ export type MapFact {
 	exported Bool
 	line Int
 	slots List[MapSlot] = []
+	// A callable's result, its receiver (`var`, `move` or `borrow`) and the offsets of
+	// its declaration in the file.
+	has_result Bool = false
+	result MapSlot = MapSlot("", "")
+	receiver String = ""
+	from, to Int = 0
+	// The keys of the project callables it calls, and the standard functions it uses.
+	calls List[String] = []
+	external List[String] = []
 }
 
 export type MapModel {
@@ -47,7 +61,8 @@ export type MapModel {
 	imports List[ModuleImports]
 }
 
-type Parsed {
+// A parsed source file of the project, by its project-relative path.
+export type Parsed {
 	path String
 	file GuideFile
 }
@@ -230,6 +245,77 @@ fn resolve_name(files List[Parsed], at Int, name String, known Set[String]) Stri
 	return ""
 }
 
+fn param_slots(file GuideFile, decl UInt32) List[MapSlot] {
+	ast := file.ast
+	ex := ast.rhs(decl).to_int()
+	count := ast.extra[ex + 2].to_int()
+	return (0..count).map(
+		i => MapSlot(
+			name_of(ast, ast.extra[ex + 3 + 2 * i]),
+			type_text(file, ast.extra[ex + 6 + 2 * count + i], Receiver()),
+			ast.extra[ex + 6 + 3 * count + i] != 0,
+		)
+	)
+}
+
+// A function, method or test: its parameters, result and receiver.
+fn callable_fact(parsed Parsed, decl UInt32) MapFact {
+	file := parsed.file
+	ast := file.ast
+	span := ast.span(decl)
+	line := line_of(file.source, span.start.to_int())
+
+	if ast.tag(decl) == NK_TEST_DECL {
+		quoted := name_of(ast, ast.lhs(decl))
+		name := if quoted.length() >= 2 and quoted.starts_with("\"") {
+			quoted.slice(1, quoted.length() - 1)
+		} else {
+			quoted.clone()
+		}
+		return MapFact(
+			fact_key(parsed.path, "test", name),
+			parsed.path.clone(),
+			"test",
+			name,
+			false,
+			line,
+			from: span.start.to_int(),
+			to: span.end.to_int(),
+		)
+	}
+
+	name := decl_name(ast, decl)
+	recv := recv_of(ast, decl)
+	method := is_method(ast, decl)
+	flags := fn_flags(ast, decl)
+	owner := if method { name_of(ast, recv) } else { "" }
+	shown := if method { f"{owner}.{name}" } else { name.clone() }
+	kind := if method { "method" } else { "fn" }
+	receiver := if not method {
+		""
+	} else if (flags / 4) % 2 == 1 {
+		"var"
+	} else if (flags / 8) % 2 == 1 {
+		"move"
+	} else {
+		"borrow"
+	}
+	return MapFact(
+		fact_key(parsed.path, kind, shown),
+		parsed.path.clone(),
+		kind.clone(),
+		shown.clone(),
+		flags % 2 == 1,
+		line,
+		param_slots(file, decl),
+		true,
+		MapSlot("", type_text(file, fn_result(ast, decl), Receiver())),
+		receiver,
+		span.start.to_int(),
+		span.end.to_int(),
+	)
+}
+
 fn declared_facts(parsed Parsed) List[MapFact] {
 	file := parsed.file
 	ast := file.ast
@@ -237,6 +323,12 @@ fn declared_facts(parsed Parsed) List[MapFact] {
 
 	for decl in ast.decls {
 		tag := ast.tag(decl)
+
+		if tag == NK_FN_DECL or tag == NK_TEST_DECL {
+			out.append(callable_fact(parsed, decl))
+			continue
+		}
+
 		if not is_data_decl(tag) { continue }
 
 		kind := kind_of(tag)
@@ -250,6 +342,8 @@ fn declared_facts(parsed Parsed) List[MapFact] {
 				is_exported(ast, decl),
 				line_of(file.source, ast.span(decl).start.to_int()),
 				data_slots(file, decl),
+				from: ast.span(decl).start.to_int(),
+				to: ast.span(decl).end.to_int(),
 			)
 		)
 	}
@@ -303,26 +397,37 @@ fn attach_refs(files List[Parsed], var facts List[MapFact]) Void {
 	}
 }
 
-// The facts of the project's files, sorted by key, and what each file imports. A file
-// that does not parse contributes nothing.
-export fn map_facts(sources List[MapSource]) MapModel {
-	var files = List[Parsed]()
+// The facts of parsed project files, sorted by key, and what each file imports.
+export fn map_facts_of(files List[Parsed]) MapModel {
 	var facts = List[MapFact]()
 	var imports = List[ModuleImports]()
 
-	for s in sources {
-		ast := parse(0, s.text)
-		if not ast.diags.is_empty() { continue }
-
-		paths := sorted_unique(ast.import_paths())
-		parsed := Parsed(s.path.clone(), guide_file(s.path, s.text, ast))
+	for parsed in files {
 		facts.extend(declared_facts(parsed))
-		imports.append(ModuleImports(s.path.clone(), paths))
-		files.append(parsed)
+		imports.append(
+			ModuleImports(
+				parsed.path.clone(),
+				sorted_unique(parsed.file.ast.import_paths()),
+			)
+		)
 	}
 
 	attach_refs(files, facts)
 	facts.sort((a, b) => a.key.compare(b.key))
 	imports.sort((a, b) => a.file.compare(b.file))
 	return MapModel(facts, imports)
+}
+
+// The facts of the project's files. A file that does not parse contributes nothing.
+export fn map_facts(sources List[MapSource]) MapModel {
+	var files = List[Parsed]()
+
+	for s in sources {
+		ast := parse(0, s.text)
+		if not ast.diags.is_empty() { continue }
+
+		files.append(Parsed(s.path.clone(), guide_file(s.path, s.text, ast)))
+	}
+
+	return map_facts_of(files)
 }
