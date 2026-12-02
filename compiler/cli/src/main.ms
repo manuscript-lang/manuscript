@@ -57,6 +57,7 @@ import (
 	shuffle_plan,
 	test_environment,
 	unknown_test_report from "./test_report.ms",
+	usage_problem from "./usage.ms",
 	MS_VERSION from "./version.ms",
 	wait_for_change, watch_loop, watch_signature, watched_paths from "./watch.ms",
 	emit_llvm_ir from "@emit/emit_llvm.ms",
@@ -1318,6 +1319,19 @@ fn main() Int {
 	routed := help_route(args)
 	if routed != null { return routed }
 
+	root := commands()
+	misuse := usage_problem(root, args)
+
+	if misuse != null {
+		if misuse.to_stdout {
+			void stdout().write(misuse.text.clone()).get()
+		} else {
+			void (stderr().write(misuse.text.clone()).get())
+		}
+
+		return misuse.status
+	}
+
 	resolved := resolve_invocation(args)
 
 	if resolved.is_error() {
@@ -1325,7 +1339,7 @@ fn main() Int {
 		return 2
 	}
 
-	return commands().execute(resolved.get())
+	return root.execute(resolved.get())
 }
 
 // `ms1 test`; with --watch it reruns after each saved change.

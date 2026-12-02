@@ -157,6 +157,11 @@ export fn help_route(args List[String]) Int? {
 }
 
 fn help_command(args List[String]) Int {
+	if help_requested(args) {
+		void stdout().write(shown(page_of("help"))).get()
+		return 0
+	}
+
 	if args.is_empty() {
 		void stdout().write(top_text()).get()
 		return 0
