@@ -22,11 +22,30 @@ import (
 	type_display from "./types.ms",
 )
 
+// The name a declared type is written with: the checker prefixes it with its module
+// (`m0__Box`) and suffixes an instance with its arguments (`__M3`).
+fn declared_name(name String) String {
+	var shown = name.clone()
+
+	if shown.starts_with("m") {
+		marker := shown.index_of("__")
+		if marker != null and marker > 1 {
+			if shown.slice(1, marker).parse_int() != null {
+				shown = shown.slice(marker + 2, shown.length()).clone()
+			}
+		}
+	}
+
+	cut := shown.index_of("__M")
+	if cut != null { shown = shown.slice(0, cut).clone() }
+	return shown
+}
+
 export fn type_show(hir HirModule, ty UInt32) String {
 	if is_result_ty(ty) { return f"{type_show(hir, result_ok(ty))}!" }
 	if is_nullable_ty(ty) { return f"{type_show(hir, nullable_inner(ty))}?" }
-	if is_struct_ty(ty) { return hir.structs[struct_idx(ty)].name.clone() }
-	if is_enum_ty(ty) { return hir.enums[enum_idx(ty)].name.clone() }
+	if is_struct_ty(ty) { return declared_name(hir.structs[struct_idx(ty)].name) }
+	if is_enum_ty(ty) { return declared_name(hir.enums[enum_idx(ty)].name) }
 	if is_list_ty(ty) { return f"List[{type_show(hir, hir.list_elems[list_idx(ty)])}]" }
 	if is_set_ty(ty) { return f"Set[{type_show(hir, hir.map_keys[set_idx(ty)])}]" }
 	if is_promise_ty(ty) {

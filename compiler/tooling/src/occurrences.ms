@@ -6,8 +6,10 @@
 import (
 	children from "./lint_walk.ms",
 	Ast,
+	NK_ASSIGN,
 	NK_BLOCK,
 	NK_CALL,
+	NK_CALL_EXPR,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_EXTERN_TYPE,
@@ -18,16 +20,26 @@ import (
 	NK_INTERFACE_DECL,
 	NK_LAMBDA,
 	NK_LET,
+	NK_MATCH,
 	NK_TYPED_BIND,
 	NK_TYPE_ALIAS,
 	NK_TYPE_DECL,
+	NK_TYPE_REF,
 	NK_VAR from "@syntax/ast.ms",
+	lex from "@syntax/lexer.ms",
+	TK_IDENT, TokenList from "@syntax/token.ms",
 )
 
 export OCC_TOP UInt8 := 0
 export OCC_PARAM UInt8 := 1
 export OCC_LOCAL UInt8 := 2
 export OCC_IMPORT UInt8 := 3
+export OCC_TYPE_PARAM UInt8 := 4
+// A method name where its declaration writes it; calls are not tied to it.
+export OCC_METHOD UInt8 := 5
+// A field of a record type, and a case of an enum, where their declarations write them.
+export OCC_FIELD UInt8 := 6
+export OCC_CASE UInt8 := 7
 
 // One name an import brings in: where the import path names it (`orig`), and where it
 // is bound here (`local`, after `as` when there is one).
@@ -118,6 +130,22 @@ fn is_word(b UInt8) Bool {
 	)
 }
 
+// The offset of the first identifier token spelled `name` at or after `from`, or -1:
+// unlike `find_name`, it does not stop at the name in a comment or string.
+export fn find_identifier(source String, from Int, name String) Int {
+	return identifier_in(lex(0, source).tokens, source, from, name)
+}
+
+fn identifier_in(tokens TokenList, source String, from Int, name String) Int {
+	for i in 0..tokens.kinds.length() {
+		a := tokens.starts[i].to_int()
+		if a < from or tokens.kinds[i] != TK_IDENT { continue }
+		if source.slice(a, tokens.ends[i].to_int()) == name { return a }
+	}
+
+	return -1
+}
+
 // The offset of the first whole-word `name` at or after `from`, or -1.
 export fn find_name(source String, from Int, name String) Int {
 	bytes := source.view_bytes()
@@ -154,8 +182,11 @@ export fn find_name(source String, from Int, name String) Int {
 type Resolver {
 	ast Ast
 	source String
+	tokens TokenList
 	scopes List[Map[String, Binding]]
 	out List[Occurrence]
+	// The type parameters met so far, by declaration and name.
+	type_params Map[String, Binding] = Map[String, Binding]()
 }
 
 fn var Resolver.declare(name String, start, end Int, kind UInt8) Void {
@@ -227,6 +258,24 @@ fn var Resolver.walk(node UInt32) Void {
 		return
 	}
 
+	if tag == NK_MATCH {
+		self.walk_match(node)
+		return
+	}
+
+	if tag == NK_ASSIGN and self.ast.lhs(node) != 0 {
+		name := self.ast.strings.get(self.ast.lhs(node)).clone()
+		start := identifier_in(
+			self.tokens,
+			self.source,
+			self.ast.span(node).start.to_int(),
+			name,
+		)
+		if start >= 0 {
+			self.use(name, start, start + name.view_bytes().length())
+		}
+	}
+
 	if tag == NK_LAMBDA {
 		self.walk_lambda(node)
 		return
@@ -256,6 +305,54 @@ fn var Resolver.walk(node UInt32) Void {
 	}
 }
 
+// The names a pattern binds: the identifiers inside the parentheses of a case pattern.
+fn Resolver.bindings(pattern UInt32, inside Bool, var out List[UInt32]) Void {
+	if pattern == 0 { return }
+
+	tag := self.ast.tag(pattern)
+
+	if tag == NK_IDENT and inside and self.ast.lhs(pattern) != 0 {
+		out.append(pattern)
+		return
+	}
+
+	if tag == NK_CALL_EXPR {
+		ex := self.ast.rhs(pattern).to_int()
+		for k in 0..self.ast.extra[ex].to_int() {
+			self.bindings(self.ast.extra[ex + 1 + k], true, out)
+		}
+	}
+}
+
+fn var Resolver.walk_match(node UInt32) Void {
+	ex := self.ast.rhs(node).to_int()
+	self.walk(self.ast.lhs(node))
+
+	for arm in 0..self.ast.extra[ex].to_int() {
+		pattern := self.ast.extra[ex + 1 + arm * 2]
+		body := self.ast.extra[ex + 2 + arm * 2]
+		self.scopes.append(Map[String, Binding]())
+
+		var bound = List[UInt32]()
+		self.bindings(pattern, false, bound)
+
+		for id in bound {
+			span := self.ast.span(id)
+			self.declare(
+				self.ast.strings.get(self.ast.lhs(id)).clone(),
+				span.start.to_int(),
+				span.start.to_int() + self.ast.strings.get(
+					self.ast.lhs(id)
+				).view_bytes().length(),
+				OCC_LOCAL,
+			)
+		}
+
+		self.walk(body)
+		void self.scopes.pop()
+	}
+}
+
 fn var Resolver.walk_for(node UInt32) Void {
 	ex := self.ast.rhs(node).to_int()
 	self.walk(self.ast.extra[ex])
@@ -282,6 +379,174 @@ fn var Resolver.walk_lambda(node UInt32) Void {
 
 	self.walk(self.ast.rhs(node))
 	void self.scopes.pop()
+}
+
+// Every named type written in the module: a type parameter of the declaration around
+// it, a top-level or imported name, or a name nothing declares here (a built-in type;
+// its `def_start` is -1).
+fn var Resolver.walk_types() Void {
+	for id in 1..self.ast.tags.length() {
+		node := id.to_uint32() or 0
+		if self.ast.tag(
+			node
+		) != NK_TYPE_REF or self.ast.lhs(
+			node
+		) == 0 { continue }
+
+		name := self.ast.strings.get(self.ast.lhs(node)).clone()
+		start := self.ast.span(node).start.to_int()
+		at := find_name(self.source, start, name)
+		if at < 0 or at > start + 2 { continue }
+
+		self.type_use(name, at, self.decl_around(start))
+	}
+}
+
+// A use of type `name` written at `at` inside top-level declaration `decl` (or 0): a
+// type parameter of it, a top-level or imported name, or a name nothing declares here
+// (a built-in type; its `def_start` is -1).
+fn var Resolver.type_use(name String, at Int, decl UInt32) Void {
+	end := at + name.view_bytes().length()
+	var def = Binding(start: -1, end: -1, kind: OCC_TOP)
+	found := self.scopes[0].get(name)
+	if found != null { def = found.clone() }
+
+	if decl != 0 and self.ast.type_params(decl).contains(name) {
+		key := f"{decl}:{name}"
+		bound := self.type_params.get(key)
+
+		if bound == null {
+			first := find_name(self.source, self.ast.span(decl).start.to_int(), name)
+			if first < 0 { return }
+
+			fresh := Binding(
+				start: first,
+				end: first + name.view_bytes().length(),
+				kind: OCC_TYPE_PARAM,
+			)
+			self.type_params[key] = fresh.clone()
+			self.out.append(
+				Occurrence(
+					start: fresh.start,
+					end: fresh.end,
+					name: name.clone(),
+					def_start: fresh.start,
+					def_end: fresh.end,
+					kind: OCC_TYPE_PARAM,
+				)
+			)
+			def = fresh
+		} else {
+			def = bound.clone()
+		}
+	}
+
+	if at == def.start { return }
+
+	self.out.append(
+		Occurrence(
+			start: at,
+			end: end,
+			name: name.clone(),
+			def_start: def.start,
+			def_end: def.end,
+			kind: def.kind,
+		)
+	)
+}
+
+// The receiver type and the name of every method declaration, where they are written.
+fn var Resolver.walk_methods() Void {
+	for decl in self.ast.decls.clone() {
+		if self.ast.tag(
+			decl
+		) != NK_FN_DECL { continue }
+
+		ex := self.ast.rhs(decl).to_int()
+		idx := ex + 4 + self.ast.extra[ex + 2].to_int() * 2
+		if idx >= self.ast.extra.length() or self.ast.extra[idx] == 0 { continue }
+
+		recv := self.ast.strings.get(self.ast.extra[idx]).clone()
+		name := self.ast.strings.get(self.ast.lhs(decl)).clone()
+		start := self.ast.span(decl).start.to_int()
+		recv_at := find_name(self.source, start, recv)
+		if recv_at < 0 { continue }
+
+		self.type_use(recv, recv_at, decl)
+
+		name_at := find_name(self.source, recv_at + recv.view_bytes().length(), name)
+		if name_at < 0 { continue }
+
+		end := name_at + name.view_bytes().length()
+		self.out.append(
+			Occurrence(
+				start: name_at,
+				end: end,
+				name: name,
+				def_start: name_at,
+				def_end: end,
+				kind: OCC_METHOD,
+			)
+		)
+	}
+}
+
+// The fields of every record type and the cases of every enum, where they are written.
+fn var Resolver.walk_members() Void {
+	tokens := self.tokens
+
+	for decl in self.ast.decls.clone() {
+		tag := self.ast.tag(decl)
+		if tag != NK_TYPE_DECL and tag != NK_ENUM_DECL { continue }
+
+		ex := self.ast.rhs(decl).to_int()
+		count := self.ast.extra[ex + 1].to_int()
+		var from = self.ast.span(decl).start.to_int()
+		from = find_name(
+			self.source,
+			from,
+			self.ast.strings.get(self.ast.lhs(decl)).clone(),
+		)
+		if from < 0 { continue }
+
+		var at = ex + 2
+
+		for _i in 0..count {
+			name := self.ast.strings.get(self.ast.extra[at]).clone()
+			first := identifier_in(tokens, self.source, from, name)
+			if first < 0 { break }
+
+			from = first + name.view_bytes().length()
+			self.out.append(
+				Occurrence(
+					start: first,
+					end: from,
+					name: name,
+					def_start: first,
+					def_end: from,
+					kind: if tag == NK_TYPE_DECL { OCC_FIELD } else { OCC_CASE },
+				)
+			)
+
+			if tag == NK_TYPE_DECL {
+				at += 3
+			} else {
+				// A case: its name, its field count, and what the fields take.
+				fields := self.ast.extra[at + 1].to_int()
+				at += 2 + fields * 2
+			}
+		}
+	}
+}
+
+// The top-level declaration whose text holds `at`, or 0.
+fn Resolver.decl_around(at Int) UInt32 {
+	for decl in self.ast.decls {
+		span := self.ast.span(decl)
+		if at >= span.start.to_int() and at < span.end.to_int() { return decl }
+	}
+
+	return 0
 }
 
 fn var Resolver.walk_fn(decl UInt32) Void {
@@ -318,6 +583,7 @@ export fn occurrences(ast Ast, source String) List[Occurrence] {
 	var r = Resolver(
 		ast: ast.clone(),
 		source: source.clone(),
+		tokens: lex(0, source).tokens,
 		scopes: [Map[String, Binding]()],
 		out: [],
 	)
@@ -362,5 +628,8 @@ export fn occurrences(ast Ast, source String) List[Occurrence] {
 		}
 	}
 
+	r.walk_types()
+	r.walk_methods()
+	r.walk_members()
 	return r.out
 }
