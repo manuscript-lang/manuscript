@@ -58,6 +58,7 @@ type Walker {
 fn Walker.reject(var cx Checker, node UInt32) Void {
 	cx.report(
 		self.ast.span(node).clone(),
+		"MS3070",
 		"a constant takes literals, operators, collections, and other constants; compute this value in a function",
 	)
 }
@@ -129,6 +130,7 @@ fn Walker.acceptable(var cx Checker, node UInt32) Bool {
 
 		cx.report(
 			self.ast.span(node).clone(),
+			"MS3000",
 			f"a constant can refer only to other constants, but {name} is {describe(kind)}; compute the value in a function",
 		)
 		return false
@@ -201,6 +203,7 @@ fn var Walker.visit(var cx Checker, name String) Void {
 		decl := self.decls.get(name) or 0
 		cx.report(
 			self.ast.span(decl).clone(),
+			"MS3000",
 			f"constant {name} depends on itself; break the cycle or compute the value in a function",
 		)
 		return

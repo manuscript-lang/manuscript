@@ -296,6 +296,7 @@ fn check_default_val(
 		) {
 			cx.report(
 				ast.span(def_node).clone(),
+				"MS3001",
 				f"expected {type_show(cx.hir, target_ty)}, found {type_show(cx.hir, vty)}",
 			)
 		}

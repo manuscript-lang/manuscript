@@ -4488,12 +4488,14 @@ export fn emit_binary_op(
 		if not cx.has_error_ty(lty_raw) and lty_raw != TY_BOOL {
 			cx.report(
 				span.clone(),
+				"MS3000",
 				f"logical operator requires Bool, found {type_show(cx.hir, lty_raw)}",
 			)
 		}
 		if not cx.has_error_ty(rty_raw) and rty_raw != TY_BOOL {
 			cx.report(
 				span.clone(),
+				"MS3000",
 				f"logical operator requires Bool, found {type_show(cx.hir, rty_raw)}",
 			)
 		}
@@ -4583,6 +4585,7 @@ export fn emit_binary_op(
 		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and lty != rty {
 			cx.report(
 				span.clone(),
+				"MS3000",
 				f"cannot compare {type_show(cx.hir, lty)} and {type_show(cx.hir, rty)}",
 			)
 		}
@@ -4615,6 +4618,7 @@ export fn emit_binary_op(
 		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and not ok_ord {
 			cx.report(
 				span.clone(),
+				"MS3000",
 				f"ordering comparison requires Int, found {type_show(cx.hir, lty)}",
 			)
 		}
@@ -4636,12 +4640,14 @@ export fn emit_binary_op(
 	if not cx.has_error_ty(lty) and not is_int_type(lty) and not is_float_type(lty) {
 		cx.report(
 			span.clone(),
+			"MS3000",
 			f"arithmetic requires Int, found {type_show(cx.hir, lty)}",
 		)
 	}
 	if not cx.has_error_ty(rty) and not is_int_type(rty) and not is_float_type(rty) {
 		cx.report(
 			span.clone(),
+			"MS3000",
 			f"arithmetic requires Int, found {type_show(cx.hir, rty)}",
 		)
 	}

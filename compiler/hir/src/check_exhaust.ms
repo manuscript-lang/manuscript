@@ -64,6 +64,7 @@ export fn check_match_exhaustiveness(
 	arms := missing.map(name => f"'{name} => ...'").join(", ")
 	cx.report(
 		span,
+		"MS3050",
 		f"non-exhaustive match; missing cases: {missing.join(", ")}, or add a final '_ => ...' arm; add the arms {arms}",
 	)
 }

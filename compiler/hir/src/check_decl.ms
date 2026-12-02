@@ -407,6 +407,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 						"resolution",
 						ast.span(decl).clone(),
 						f"unknown type `{pt_name}`",
+						code: "MS2001",
 					)
 				)
 			}
@@ -437,6 +438,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 					"resolution",
 					ast.span(decl).clone(),
 					f"unknown return type `{ret_name}`",
+					code: "MS2001",
 				)
 			)
 		}
