@@ -649,7 +649,12 @@ fn build_line_starts(bs Bytes) List[Int] {
 	return starts
 }
 
-fn offset_line_col(starts List[Int], bs Bytes, offset Int) List[UInt32] {
+// A 1-based line and column.
+type LineCol {
+	line, col UInt32
+}
+
+fn offset_line_col(starts List[Int], bs Bytes, offset Int) LineCol {
 	// Binary search for line
 	var lo = 0
 	var hi = starts.length()
@@ -684,7 +689,16 @@ fn offset_line_col(starts List[Int], bs Bytes, offset Int) List[UInt32] {
 		i += 1
 	}
 
-	return [(lo + 1).to_uint32() or 1, col.to_uint32() or 1]
+	return LineCol((lo + 1).to_uint32() or 1, col.to_uint32() or 1)
+}
+
+// The line and column where the token `lo..hi` ends: a token on one line moves the
+// column by its length, so only one that spans lines is looked up again.
+fn token_end_col(starts List[Int], bs Bytes, at LineCol, lo, hi Int) LineCol {
+	for i in lo..hi {
+		if bs[i] == 10 { return offset_line_col(starts, bs, hi) }
+	}
+	return LineCol(at.line, at.col + ((hi - lo).to_uint32() or 0))
 }
 
 export fn build_fmt_tokens(src String) FmtLexed {
@@ -727,10 +741,10 @@ export fn build_fmt_tokens(src String) FmtLexed {
 								TK_NEWLINE,
 								lo.to_uint32() or 0,
 								hi.to_uint32() or 0,
-								lc[0],
-								lc[1],
-								lc[0],
-								lc[1],
+								lc.line,
+								lc.col,
+								lc.line,
+								lc.col,
 							)
 						)
 						last_kind = TK_NEWLINE
@@ -742,10 +756,10 @@ export fn build_fmt_tokens(src String) FmtLexed {
 							TK_NEWLINE,
 							lo.to_uint32() or 0,
 							hi.to_uint32() or 0,
-							lc[0],
-							lc[1],
-							lc[0],
-							lc[1],
+							lc.line,
+							lc.col,
+							lc.line,
+							lc.col,
 						)
 					)
 					last_kind = TK_NEWLINE
@@ -802,16 +816,16 @@ export fn build_fmt_tokens(src String) FmtLexed {
 		}
 
 		s_lc := offset_line_col(starts, bs, lo)
-		e_lc := offset_line_col(starts, bs, hi)
+		e_lc := token_end_col(starts, bs, s_lc, lo, hi)
 		out.append(
 			FmtTok(
 				out_kind,
 				lo.to_uint32() or 0,
 				hi.to_uint32() or 0,
-				s_lc[0],
-				s_lc[1],
-				e_lc[0],
-				e_lc[1],
+				s_lc.line,
+				s_lc.col,
+				e_lc.line,
+				e_lc.col,
 			)
 		)
 		if out_kind != TK_EOF {

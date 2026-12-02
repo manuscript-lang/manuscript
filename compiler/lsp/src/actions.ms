@@ -9,8 +9,14 @@ import (
 
 	Finding, analyze from "./analysis.ms",
 	is_exported from "./navigation.ms",
-	json_quote from "./rpc.ms",
-	Position, line_starts, position_at from "./text.ms",
+	ActionDiagnostic,
+	CodeAction,
+	DocumentEdit,
+	TextEdit,
+	WorkspaceEdit,
+	encode,
+	versioned from "./protocol.ms",
+	Position, Range, line_starts, position_at from "./text.ms",
 	Open, text_of_file, workspace_files from "./workspace.ms",
 	NK_ENUM_DECL,
 	NK_IMPORT_DECL,
@@ -46,40 +52,22 @@ fn eligible(request Request, line Int) Bool => (
 	and line <= request.last
 )
 
-fn point(at Position) String => (
-	"{\"line\":"
-	+ f"{at.line}"
-	+ ",\"character\":"
-	+ f"{at.character}"
-	+ "}"
+fn edit_json(from, to Position, text String) TextEdit => TextEdit(
+	Range(from.clone(), to.clone()),
+	text.clone(),
 )
 
-fn range_json(from, to Position) String => (
-	"{\"start\":"
-	+ point(from)
-	+ ",\"end\":"
-	+ point(to)
-	+ "}"
-)
-
-fn edit_json(from, to Position, text String) String => (
-	"{\"range\":"
-	+ range_json(from, to)
-	+ ",\"newText\":"
-	+ json_quote(text)
-	+ "}"
-)
-
-fn diagnostic_json(from, to Position, message, code, source String) String => (
-	"{\"range\":"
-	+ range_json(from, to)
-	+ ",\"message\":"
-	+ json_quote(message)
-	+ ",\"code\":"
-	+ json_quote(code)
-	+ ",\"source\":"
-	+ json_quote(source)
-	+ "}"
+fn diagnostic_json(
+	from,
+	to Position,
+	message,
+	code,
+	source String,
+) ActionDiagnostic => ActionDiagnostic(
+	Range(from.clone(), to.clone()),
+	message.clone(),
+	code.clone(),
+	source.clone(),
 )
 
 // One action, or nothing when its kind was not asked for.
@@ -87,43 +75,39 @@ fn action(
 	request Request,
 	title,
 	kind String,
-	edits List[String],
-	diagnostic String,
+	move edits List[TextEdit],
+	diagnostic ActionDiagnostic?,
 	preferred Bool,
-) String? {
+) CodeAction? {
 	if not wanted(request, kind) { return null }
 
-	version := if request.version < 0 { "null" } else { f"{request.version}" }
-	var out = (
-		"{\"title\":"
-		+ json_quote(title)
-		+ ",\"kind\":"
-		+ json_quote(kind)
-		+ ",\"edit\":{\"documentChanges\":[{\"textDocument\":{\"uri\":"
-		+ json_quote(request.uri)
-		+ ",\"version\":"
-		+ version
-		+ "},\"edits\":["
-		+ edits.join(",")
-		+ "]}]}"
-	)
-	if diagnostic != "" {
-		out += (
-			",\"diagnostics\":["
-			+ diagnostic
-			+ (
-				if preferred { "],\"isPreferred\":true" } else { "],\"isPreferred\":false" }
+	edit := WorkspaceEdit(
+		[
+			DocumentEdit(
+				versioned(
+					request.uri,
+					if request.version < 0 { null } else { request.version },
+				),
+				edits,
 			)
-		)
-	}
-	return out + "}"
+		]
+	)
+	if diagnostic == null { return CodeAction(title.clone(), kind.clone(), edit) }
+
+	return CodeAction(
+		title.clone(),
+		kind.clone(),
+		edit,
+		[diagnostic.clone()],
+		preferred,
+	)
 }
 
-fn push(var out List[String], item String?) Void {
+fn push(var out List[CodeAction], item CodeAction?) Void {
 	if item != null { out.append(item.clone()) }
 }
 
-fn format_action(request Request, end Position) String? {
+fn format_action(request Request, end Position) CodeAction? {
 	formatted := format_source(request.source)
 	if not formatted.ok or formatted.text == request.source { return null }
 
@@ -132,13 +116,13 @@ fn format_action(request Request, end Position) String? {
 		"Format Manuscript document",
 		"source.fixAll.manuscript",
 		[edit_json(Position(0, 0), end, formatted.text)],
-		"",
+		null,
 		true,
 	)
 }
 
 // Trailing whitespace and the missing final newline.
-fn lexical_fixes(request Request, starts List[Int], var out List[String]) Void {
+fn lexical_fixes(request Request, starts List[Int], var out List[CodeAction]) Void {
 	bytes := request.source.view_bytes()
 
 	for item in lint_source(request.path, request.source) {
@@ -184,7 +168,7 @@ fn lexical_fixes(request Request, starts List[Int], var out List[String]) Void {
 	}
 }
 
-fn unused_imports(request Request, starts List[Int], var out List[String]) Void {
+fn unused_imports(request Request, starts List[Int], var out List[CodeAction]) Void {
 	for item in lint_source(request.path, request.source) {
 		if item.code != "MSL102" or not item.has_fix { continue }
 
@@ -306,13 +290,13 @@ fn organize_imports(
 	request Request,
 	rows,
 	starts List[Int],
-	var out List[String],
+	var out List[CodeAction],
 ) Void {
 	source := request.source
 	lines := rows.length() - 1
 	ends := import_ends(source, rows)
 	crlf := is_crlf(source)
-	var edits = List[String]()
+	var edits = List[TextEdit]()
 	var at = 0
 
 	while at < lines {
@@ -384,7 +368,7 @@ fn organize_imports(
 			"Organize imports",
 			"source.organizeImports",
 			edits,
-			"",
+			null,
 			true,
 		),
 	)
@@ -508,7 +492,7 @@ export fn import_spec(base, file String) String? {
 }
 
 // The edit that adds the import statement `statement` to the document `source`.
-export fn import_edit(source, statement String) String {
+export fn import_edit(source, statement String) TextEdit {
 	starts := line_starts(source)
 	site := import_site(source, rows_of(source), starts)
 	text := (
@@ -585,7 +569,7 @@ fn add_imports(
 	findings List[Finding],
 	rows,
 	starts List[Int],
-	var out List[String],
+	var out List[CodeAction],
 ) Void {
 	site := import_site(request.source, rows, starts)
 
@@ -668,7 +652,7 @@ export fn code_actions(
 	)
 	rows := rows_of(source)
 	starts := line_starts(source)
-	var out = List[String]()
+	var out = List[CodeAction]()
 	push(
 		out,
 		format_action(
@@ -682,5 +666,5 @@ export fn code_actions(
 	lexical_fixes(request, starts, out)
 	unused_imports(request, starts, out)
 	organize_imports(request, rows, starts, out)
-	return "[" + out.join(",") + "]"
+	return encode(out)
 }

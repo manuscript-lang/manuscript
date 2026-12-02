@@ -27,7 +27,7 @@ fn module_stem(path String) String {
 }
 
 // The fact of `file` whose declaration holds `offset`, or -1.
-fn owner_of(model MapModel, file String, offset Int) Int {
+export fn owner_of(model MapModel, file String, offset Int) Int {
 	for i in 0..model.facts.length() {
 		f := model.facts[i]
 		if f.file == file and f.from <= offset and offset < f.to and is_callable(f) {
@@ -42,7 +42,7 @@ fn is_callable(
 	f MapFact
 ) Bool => (f.kind == "fn" or f.kind == "method" or f.kind == "test")
 
-fn declared_at(model MapModel, file String, offset Int) Int {
+export fn declared_at(model MapModel, file String, offset Int) Int {
 	for i in 0..model.facts.length() {
 		f := model.facts[i]
 		if f.file == file and f.from == offset and is_callable(f) { return i }
@@ -79,6 +79,7 @@ fn attach_calls(
 
 			add_unique(model.facts[print_owner].external, "core.print")
 			model.library_effects.add("core.print", ["std.console.write"])
+			model.library_refs.add("core.print", "@std/core.ms#fn#print")
 			continue
 		}
 
@@ -112,6 +113,14 @@ fn attach_calls(
 		}
 		label := f"{stem}.{written_name(callee.name)}"
 		add_unique(model.facts[owner].external, label)
+
+		if cfile < graph.modules.length() {
+			shown := graph.modules[cfile].path.replace(f"{graph.stdlib_root}/", "")
+			model.library_refs.add(
+				label.clone(),
+				f"@std/{shown}#fn#{written_name(callee.name)}",
+			)
+		}
 
 		if cfile < graph.modules.length() {
 			effects := declared_effects(
@@ -168,7 +177,7 @@ fn spread_effects(var model MapModel) Void {
 	}
 }
 
-fn relative(root, path String) String {
+export fn relative(root, path String) String {
 	prefix := if root.ends_with(
 		"/"
 	) { root.clone() } else { root + "/" }

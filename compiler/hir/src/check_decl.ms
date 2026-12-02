@@ -3,8 +3,11 @@
 // Single-file AST declaration registration and top-level type checking.
 import (
 	eval_const_int from "./check_const.ms",
+	check_constants from "./check_constants.ms",
 	check_block, check_expr, resolve_type_node from "./check_expr.ms",
+	check_fallthrough from "./check_fallthrough.ms",
 	is_extern_flag,
+	is_recv_hold_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
 	read_fn_param_default,
@@ -146,6 +149,8 @@ export fn check_ast_impl(ast Ast) HirModule {
 		0,
 	)
 	cx.hir.diags.append_all(ast.diags.clone())
+	check_constants(cx, ast)
+	check_fallthrough(cx, ast)
 
 	// Pass 0: register constants, nominal structs, extern types, and enums.
 	var non_int_const_decls = List[UInt32]()
@@ -383,8 +388,17 @@ export fn check_ast_impl(ast Ast) HirModule {
 			name = f"{rname}__{name}"
 			pnames.append("self")
 			ptypes.append(cx.resolve_type(rname))
+			cx.type_subst["Self"] = ptypes[0]
 			pvars.append(recv_var)
-			pmodes.append(0)
+			pmodes.append(
+				if is_recv_move_flag(flags) {
+					1
+				} else if is_recv_hold_flag(flags) {
+					2
+				} else {
+					0
+				}
+			)
 			pdefs.append(HIR_NONE)
 		}
 
@@ -403,6 +417,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 						"resolution",
 						ast.span(decl).clone(),
 						f"unknown type `{pt_name}`",
+						code: "MS2001",
 					)
 				)
 			}
@@ -433,13 +448,15 @@ export fn check_ast_impl(ast Ast) HirModule {
 					"resolution",
 					ast.span(decl).clone(),
 					f"unknown return type `{ret_name}`",
+					code: "MS2001",
 				)
 			)
 		}
 		cx.body_nodes.append(body_node)
 		cx.body_mod_ids.append(0)
 		cx.fn_decl_nodes.append(decl)
-		cx.fn_substs.append(Map[String, UInt32]())
+		cx.fn_substs.append(cx.type_subst.clone())
+		cx.type_subst = Map[String, UInt32]()
 
 		id := cx.hir.funcs.length().to_uint32() or 0
 		cx.fn_index[name.clone()] = id
