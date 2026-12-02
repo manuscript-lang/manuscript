@@ -50,17 +50,21 @@ import (
 	HK_LIST_LEN,
 	HK_LIST_LIT,
 	HK_LIST_MAP,
+	HK_LIST_POP,
+	HK_LIST_REMOVE,
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_LOCAL_SET,
+	HK_MAP_CLEAR,
 	HK_MAP_CLONE,
 	HK_MAP_CONTAINS,
 	HK_MAP_GET,
 	HK_MAP_KEYS,
 	HK_MAP_LEN,
+	HK_MAP_REMOVE,
 	HK_MAP_VALUES,
 	HK_MATCH,
 	HK_MOD_CHECKED,
@@ -1308,14 +1312,34 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 	if tag == HK_LIST_SET {
 		ex := self.hir.rhs(id).to_int()
-		self.change(self.hir.lhs(id), id)
+
+		// Writing an entry binding back to its own place ends the borrow, not breaks
+		// it.
+		put := self.hir.extra[ex + 1]
+		writes_back := (
+			self.hir.tag(put) == HK_LOCAL_GET
+			and self.hir.lhs(put).to_int() < self.mutable.length()
+			and self.mutable[self.hir.lhs(put).to_int()]
+		)
+		if not writes_back { self.change(self.hir.lhs(id), id) }
 		self.check_expr(self.hir.extra[ex], false)
-		self.check_expr(self.hir.extra[ex + 1], true)
+		self.check_expr(put, not writes_back)
 		return
 	}
 
 	if tag == HK_LIST_CLEAR {
 		self.change(self.hir.lhs(id), id)
+		return
+	}
+
+	if tag == HK_LIST_POP or tag == HK_MAP_CLEAR {
+		self.change(self.hir.lhs(id), id)
+		return
+	}
+
+	if tag == HK_LIST_REMOVE or tag == HK_MAP_REMOVE {
+		self.change(self.hir.lhs(id), id)
+		self.check_expr(self.hir.rhs(id), false)
 		return
 	}
 

@@ -3499,6 +3499,7 @@ fn var Parser.parse_if() UInt32 {
 		bstart := self.cur_span().start
 		self.pos += 1
 
+		name_sp := self.cur_span()
 		name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
 		_eq := self.expect(TK_EQ, "`=`")
 		val := self.parse_expr(1)
@@ -3508,6 +3509,7 @@ fn var Parser.parse_if() UInt32 {
 			val,
 			Span(self.file, bstart, self.cur_span().end),
 		)
+		self.ast.name_spans[cond] = name_sp
 	} else if (
 		(self.peek() == TK_IDENT or self.peek() == TK_UNDERSCORE)
 		and self.peek_at(1) == TK_COLON_EQ
