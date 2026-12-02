@@ -46,7 +46,6 @@ import (
 	MOP_CMP_LT,
 	MOP_CMP_NE,
 	MOP_DIV_CHK,
-	MOP_DROP,
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
@@ -1471,28 +1470,6 @@ fn emit_inst(
 		return
 	}
 
-	if op == MOP_DROP {
-		// Frees what the value owns, when the flag (if there is one) is set.
-		lines.append(f"  %dv{id} = alloca {llvm_ty(module, f.tys[a.to_int()])}")
-		lines.append(f"  store {llvm_ty(module, f.tys[a.to_int()])} %v{a}, ptr %dv{id}")
-
-		if b != 0 {
-			lines.append(f"  br i1 %v{b}, label %dd{id}, label %dj{id}")
-			lines.append(f"dd{id}:")
-		}
-
-		lines.append(
-			f"  call void @msrt_slot_drop(ptr {type_desc_sym(f.tys[a.to_int()])}, ptr %dv{id})"
-		)
-
-		if b != 0 {
-			lines.append(f"  br label %dj{id}")
-			lines.append(f"dj{id}:")
-		}
-
-		return
-	}
-
 	if op == MOP_PRINT_STR {
 		lines.append(f"  %ps{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %ps{id}")
@@ -2676,7 +2653,6 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare i8 @msrt_string_starts_with(ptr, ptr)")
 		lines.append("declare i8 @msrt_string_ends_with(ptr, ptr)")
 		lines.append("declare void @msrt_string_slice(ptr, i64, i64, ptr)")
-		lines.append("declare void @msrt_slot_drop(ptr, ptr)")
 		lines.append("declare void @msrt_string_view_bytes(ptr, ptr)")
 		lines.append("declare void @msrt_string_split(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_string_replace(ptr, ptr, ptr, ptr)")

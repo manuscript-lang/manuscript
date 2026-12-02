@@ -2,7 +2,7 @@
 
 * Status: **Proposed, revision 3** (2026-12-02). Revision 1 chose runtime flags and scope stacks; revision 2 ran the dataflow over MIR. The plan (`self-hosting.md`, item 2) puts ownership and drops on one HIR control-flow graph (CFG) with explicit place operations, shared with `compiler/own`; this revision does that. Nothing in it is built yet.
 * Authors: Claude
-* Implementation: the flag-based string drops on PR #7687 are the throwaway first cut; this design replaces them.
+* Implementation: none yet; the flag-based first cut was removed.
 * Supersedes / Extracted from: stage 2 of `self-hosting.md` (`leak_check` gate)
 
 ## Summary

@@ -52,28 +52,3 @@ test "lowers for-range, break, continue, value if, and extern fn" {
 	expect_equal(verify_mir(mir).length(), 0)?
 	expect_true(mir.funcs[0].is_extern)?
 }
-
-test "drops free an owned string at the end of its scope and after a read-only use" {
-	src := """
-		fn make(n Int) String => f"value {n} with enough text to own"
-
-		fn main() Int {
-			s := make(1)
-			t := make(2)
-			return s.length() + make(3).length() + t.length()
-		}
-	"""
-	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.length(), 0)?
-
-	mir := lower_hir(hir, [], true)
-	expect_equal(verify_mir(mir).length(), 0)?
-
-	var drops = 0
-	for op in mir.funcs[1].ops {
-		if op == 104 { drops += 1 }
-	}
-
-	// Two owners at the return, and one temporary.
-	expect_equal(drops, 3)?
-}
