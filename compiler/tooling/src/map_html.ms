@@ -348,7 +348,12 @@ export fn page_data(
 // The page with its data in place of `__DATA__`.
 export fn page_html(template, data String) String {
 	at := template.index_of("__DATA__")
-	if at == null { return template.clone() }
+	if at == null { return template + "\n" }
 
-	return template.slice(0, at) + data + template.slice(at + 8, template.length())
+	return (
+		template.slice(0, at)
+		+ data
+		+ template.slice(at + 8, template.length())
+		+ "\n"
+	)
 }

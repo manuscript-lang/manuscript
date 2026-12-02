@@ -7,15 +7,27 @@
 // a view of the checked program as an outline, Mermaid or JSON
 // (src/cli/diagram_command.c).
 import (
+	BytesBuilder from "@std/bytes.ms",
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
-	stderr, stdout from "@std/io/io.ms",
+	stderr, stdin, stdout from "@std/io/io.ms",
 	working_directory from "@std/os/env.ms",
-	canonicalize, write_file from "@std/os/fs.ms",
+	canonicalize, exists, read_file, write_file from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
 
-	check_file_report, load_checked from "./check_file.ms",
-	map_project from "@tooling/map_calls.ms",
-	map_render from "@tooling/map_render.ms",
+	CheckedProject,
+	check_file_report,
+	load_checked,
+	load_checked_overlay from "./check_file.ms",
+	diff_parse from "@tooling/diff.ms",
+	map_project, module_paths from "@tooling/map_calls.ms",
+	MapModel from "@tooling/map_facts.ms",
+	map_hints from "@tooling/map_hints.ms",
+	PageChanges, PageSource, page_data, page_html from "@tooling/map_html.ms",
+	PAGE_BODY from "@tooling/map_page.ms",
+	MapOutput, map_render from "@tooling/map_render.ms",
+	DiffInput, ReviewModel, compare_facts from "@tooling/review.ms",
+	diff_setup from "@tooling/review_diff.ms",
+	review_model from "@tooling/review_model.ms",
 )
 
 VIEWS := [
@@ -29,12 +41,119 @@ type MapOptions {
 	entity String = ""
 	depth Int = 0
 	format String = "text"
-	output String = ""
+	output, diff String = ""
 	json Bool = false
 }
 
 fn say(text String) Void {
 	void stderr().write(f"{text}\n").get()
+}
+
+fn read_stdin() String! {
+	var input = stdin()
+	var all = BytesBuilder()
+
+	while true {
+		chunk := input.next()?
+		if chunk == null { break }
+
+		all.append_bytes(chunk)
+	}
+
+	return ok(all.drain_string() or "")
+}
+
+// What a diff changed, or the status of a problem already said.
+type DiffOutcome {
+	changes PageChanges = PageChanges()
+	status Int = 0
+}
+
+fn diff_failed(message String) DiffOutcome {
+	say(f"ms map --view review: {message}")
+	return DiffOutcome(status: 2)
+}
+
+fn present(path String) Bool => exists(path.clone()).get_or(false)
+
+fn read_text(path String) String? {
+	raw := read_file(path.clone()).wait()
+	if raw.is_error() { return null }
+
+	return raw.get().into_string()
+}
+
+fn diff_text(source String) String? {
+	if source != "-" { return read_text(source) }
+
+	read := read_stdin()
+	if read.is_error() { return null }
+
+	return read.get().clone()
+}
+
+fn project_model(checked CheckedProject, root String) MapModel {
+	return map_project(checked.graph.clone(), checked.hir.clone(), root)
+}
+
+// What the diff in `options.diff` changed in the project at `root`, whose head program
+// is
+// `head`: the findings and the changed lines, as a diff review ranks them.
+fn diff_changes(options MapOptions, root String, head MapModel) DiffOutcome {
+	text := diff_text(options.diff)
+
+	if text == null {
+		say(f"ms map --view review: cannot read the diff: cannot open {options.diff}")
+		return DiffOutcome(status: 2)
+	}
+
+	parsed := diff_parse(text)
+
+	if not parsed.error.is_empty() {
+		say(
+			f"ms map --view review: {parsed.error}; pass a unified diff such as git diff --no-renames main..."
+		)
+		return DiffOutcome(status: 2)
+	}
+
+	setup := diff_setup(parsed.files, root, present, read_text)
+	if not setup.error.is_empty() {
+		return diff_failed(
+			f"diff does not match the tree: {setup.error}; run it from the checkout the diff was made against"
+		)
+	}
+
+	var input = setup.input.clone()
+	var base = ReviewModel()
+	loaded := load_checked_overlay(options.target, setup.overlay)
+
+	if not loaded.is_error() and loaded.get().clean {
+		input.base_checked = true
+		base = review_model(project_model(loaded.get().project, root))
+	}
+
+	return DiffOutcome(
+		PageChanges(
+			compare_facts(base, review_model(head), input),
+			input.touched.clone(),
+		)
+	)
+}
+
+// The whole program as one page; with a diff, the entities and findings it changed.
+fn html_page(
+	project CheckedProject,
+	model MapModel,
+	root String,
+	changes PageChanges?,
+) MapOutput! {
+	paths := module_paths(project.graph.clone(), root)
+	sources := project.graph.modules.filter(m => not m.is_stdlib).map(
+		m => PageSource(paths[m.id.to_int()].clone(), m.source.clone())
+	)
+	hints := map_hints(project.graph.clone(), project.hir.clone(), paths)
+	data := page_data(model, sources, hints, changes)?
+	return ok(MapOutput(true, page_html(PAGE_BODY, data)))
 }
 
 fn run_map(options MapOptions) Int! {
@@ -67,14 +186,29 @@ fn run_map(options MapOptions) Int! {
 	} else {
 		working_directory().get_or("")
 	}
-	rendered := map_render(
-		map_project(project.graph.clone(), project.hir.clone(), root),
-		options.view,
-		options.entity,
-		options.depth,
-		if options.format == "mermaid" { "mermaid" } else { "ascii" },
-		options.json,
-	)
+	model := map_project(project.graph.clone(), project.hir.clone(), root)
+	var changes PageChanges? = null
+
+	if not options.diff.is_empty() {
+		outcome := diff_changes(options, root, model)
+		if outcome.status != 0 { return ok(outcome.status) }
+
+		changes = outcome.changes.clone()
+	}
+
+	rendered := if options.format == "html" {
+		html_page(project, model, root, changes)?
+	} else {
+		map_render(
+			model,
+			options.view,
+			options.entity,
+			options.depth,
+			if options.format == "mermaid" { "mermaid" } else { "ascii" },
+			options.json,
+			changes,
+		)
+	}
 
 	if not rendered.ok {
 		say(f"ms map: {rendered.text}")
@@ -122,14 +256,19 @@ export fn map_command() Command {
 			Flag(
 				"format",
 				default: "text",
-				help: "text (default) or mermaid",
-				choices: ["text", "mermaid"],
+				help: "text (default), mermaid or html",
+				choices: ["text", "mermaid", "html"],
 			),
 			Flag(
 				"output",
 				short: "o",
 				default: "",
 				help: "Write the view to a file",
+			),
+			Flag(
+				"diff",
+				default: "",
+				help: "Mark what a unified diff changed (- reads standard input)",
 			),
 			Flag(
 				"json",

@@ -181,20 +181,22 @@ fn relative(root, path String) String {
 	return path.clone()
 }
 
+// The path each module of `graph` is shown by: relative to `root`, or empty for the
+// standard library.
+export fn module_paths(graph ProjectGraph, root String) List[String] {
+	return graph.modules.map(m => if m.is_stdlib { "" } else { relative(root, m.path) })
+}
+
 // The facts of the project modules of `graph` (those under `root`, shown relative to
 // it), with the call edges `hir` records.
 export fn map_project(graph ProjectGraph, hir HirModule, root String) MapModel {
 	var files = List[Parsed]()
-	var paths = List[String]()
+	paths := module_paths(graph, root)
 
 	for m in graph.modules {
-		if m.is_stdlib {
-			paths.append("")
-			continue
-		}
+		if m.is_stdlib { continue }
 
-		shown := relative(root, m.path)
-		paths.append(shown.clone())
+		shown := paths[m.id.to_int()]
 		files.append(Parsed(shown.clone(), guide_file(shown, m.source, m.ast.clone())))
 	}
 
