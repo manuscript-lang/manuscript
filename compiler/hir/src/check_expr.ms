@@ -3188,7 +3188,11 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					if rlid != null { recv_local = rlid }
 				}
 
-				if need_ptr and ptr_h == HIR_NONE {
+				// A sort with a comparator works on a local; a field's list is read
+				// into one.
+				sort_by := mname == "sort" and argc_m == 1 and recv_local == HIR_NONE
+
+				if need_ptr and (ptr_h == HIR_NONE or sort_by) {
 					tag_n := cx.hir.tags.length()
 					tmp_id := cx.declare_local(f"__tmp_mut_{tag_n}", rty, true)
 					tmp_def = cx.hir.add_node(
