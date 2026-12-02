@@ -16,6 +16,7 @@ import (
 	read_fn_param_type_node,
 	read_fn_param_var,
 	read_fn_ret_node,
+	ret_is_borrow,
 	unescape_str from "./check_helpers.ms",
 	builtin_param_names,
 	emit_binary_op,
@@ -1368,6 +1369,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 					param_names: mpnames,
 					param_types: mptypes,
 					ret_type: mret_ty,
+					ret_borrow: ret_is_borrow(ast, mex, mpcount),
 					local_names: [],
 					local_types: [],
 					local_mut: [],
@@ -1471,6 +1473,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 					param_names: mpnames,
 					param_types: mptypes,
 					ret_type: mret_ty,
+					ret_borrow: ret_is_borrow(mast, mex, mpcount),
 					local_names: [],
 					local_types: [],
 					local_mut: [],
@@ -1579,6 +1582,7 @@ fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 
 			param_names: pnames,
 			param_types: ptypes,
 			ret_type: ret_ty,
+			ret_borrow: ret_is_borrow(ast, ex, pcount),
 			local_names: [],
 			local_types: [],
 			local_mut: [],
@@ -2876,7 +2880,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 							out_lty,
 							item_loc,
 							hex,
-							span,
+							ast.span(lam).clone(),
 						)
 					}
 
