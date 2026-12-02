@@ -249,7 +249,8 @@ static bool emit_ptr_field(EmitCx *cx, const MirInst *inst) {
     return false;
   }
   ms_strbuild_printf(cx->out, "  %%v%u = add i64 %%v%u, %u\n", inst->res, inst->args[0],
-                     mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b));
+                     inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b)
+                                      : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1));
   return true;
 }
 
