@@ -5,11 +5,11 @@ import (
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	HIR_NONE, PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
+	HIR_NONE, HK_CALL, PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
-	TY_INT, TY_STRING, type_pool_new from "./types.ms",
+	TY_INT, TY_NEVER, TY_STRING, type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
@@ -919,4 +919,35 @@ test "checks List.index_of as a nullable position" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a call of a Never function has type Never and fits any expected type" {
+	src := """
+		fn stop(message String) Never { ... }
+		fn pick(c Bool) Int {
+			return if c { 1 } else { stop("no") }
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var never_calls = 0
+	for n in 1..hir.tags.length() {
+		if hir.tags[n] == HK_CALL and hir.tys[n] == TY_NEVER { never_calls += 1 }
+	}
+	expect_equal(never_calls, 1)?
+}
+
+test "a Never arm does not decide the type of a match" {
+	src := """
+		fn stop(message String) Never { ... }
+		fn pick(x Int) Int {
+			return match x {
+				0 => stop("zero")
+				_ => x
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
