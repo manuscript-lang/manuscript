@@ -164,6 +164,20 @@ fn Matches.float_or_null(name String) Float? {
 	return null
 }
 
+// Wording of usage errors, for a program with its own house style. A text may use
+// `{flag}`, the offending option, and `{command}`, the words that selected the command
+// without the program name. An empty text keeps the default message.
+export type UsageStyle {
+	// An option that no command in the chain declares.
+	unknown_flag String = ""
+	// A flag that needs a value but was last on the line.
+	missing_value String = ""
+	// Printed after a usage error in place of "Run '<program> --help' for usage.".
+	hint String = ""
+	// True prints nothing after a usage error, whatever `hint` says.
+	no_hint Bool = false
+}
+
 /*
 A command or command group: its schema, subcommands and handler.
 
@@ -184,21 +198,6 @@ export type Command {
 	exec fn(Matches) Int! = m => ok(0)
 	// How usage errors read. Set it on the root; the default keeps the `cli:` wording.
 	usage UsageStyle = UsageStyle()
-}
-
-// Wording of usage errors, for a program that has its own house style. Each text may
-// use
-// `{flag}`, the offending option, and `{command}`, the words that selected the command
-// without the program name. An empty text keeps the default message.
-export type UsageStyle {
-	// An option that no command in the chain declares.
-	unknown_flag String = ""
-	// A flag that needs a value but was last on the line.
-	missing_value String = ""
-	// Printed after a usage error in place of "Run '<program> --help' for usage.".
-	hint String = ""
-	// True prints nothing after a usage error, whatever `hint` says.
-	no_hint Bool = false
 }
 
 // Checks the command tree, resolves the subcommand chain, and validates flags and
@@ -223,7 +222,7 @@ fn Command.execute(argv List[String]) Int {
 		} else {
 			f"\n{self.usage.hint}"
 		}
-		stderr().write(f"{parsed.err().message}{hint}\n").get()
+		void stderr().write(f"{parsed.err().message}{hint}\n").get()
 		return 2
 	}
 
