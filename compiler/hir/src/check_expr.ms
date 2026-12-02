@@ -16,6 +16,7 @@ import (
 	read_fn_param_type_node,
 	read_fn_param_var,
 	read_fn_ret_node,
+	ret_is_borrow,
 	unescape_str from "./check_helpers.ms",
 	builtin_param_names,
 	emit_binary_op,
@@ -25,7 +26,6 @@ import (
 	emit_int_method,
 	emit_list_method,
 	emit_map_method,
-	emit_promise_method,
 	emit_result_method,
 	emit_set_method,
 	emit_str_method,
@@ -85,7 +85,6 @@ import (
 	HK_NULLABLE_UNWRAP,
 	HK_OK_OR,
 	HK_PRINT,
-	HK_PROMISE_WAIT,
 	HK_PTR_STORE,
 	HK_RANGE_MAP,
 	HK_RES_ERR,
@@ -139,7 +138,6 @@ import (
 	is_list_ty,
 	is_map_ty,
 	is_nullable_ty,
-	is_promise_ty,
 	is_result_ty,
 	is_set_ty,
 	is_struct_ty,
@@ -1343,20 +1341,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 				mpnames.append(pn)
 				mptypes.append(pt)
 				mpvars.append(read_fn_param_var(ast, mex, mpcount, pi))
-
-				mpd := read_fn_param_default(ast, mex, mpcount, pi)
-				mpdefs.append(
-					if mpd != AST_NONE {
-						coerce_expr(
-							cx,
-							check_expr(cx, ast, mpd),
-							pt,
-							ast.span(mdecl).clone(),
-						)
-					} else {
-						HIR_NONE
-					}
-				)
+				mpdefs.append(HIR_NONE)
 			}
 
 			mret_node := read_fn_ret_node(ast, mex, mpcount)
@@ -1384,6 +1369,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 					param_names: mpnames,
 					param_types: mptypes,
 					ret_type: mret_ty,
+					ret_borrow: ret_is_borrow(ast, mex, mpcount),
 					local_names: [],
 					local_types: [],
 					local_mut: [],
@@ -1460,20 +1446,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 				mpnames.append(pn)
 				mptypes.append(pt)
 				mpvars.append(read_fn_param_var(mast, mex, mpcount, pi))
-
-				mpd := read_fn_param_default(mast, mex, mpcount, pi)
-				mpdefs.append(
-					if mpd != AST_NONE {
-						coerce_expr(
-							cx,
-							check_expr(cx, mast, mpd),
-							pt,
-							mast.span(mdecl).clone(),
-						)
-					} else {
-						HIR_NONE
-					}
-				)
+				mpdefs.append(HIR_NONE)
 			}
 
 			mret_node := read_fn_ret_node(mast, mex, mpcount)
@@ -1500,6 +1473,7 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 					param_names: mpnames,
 					param_types: mptypes,
 					ret_type: mret_ty,
+					ret_borrow: ret_is_borrow(mast, mex, mpcount),
 					local_names: [],
 					local_types: [],
 					local_mut: [],
@@ -1580,14 +1554,9 @@ fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 
 		pvars.append(read_fn_param_var(ast, ex, pcount, pi))
 		pmodes.append(ast.fn_param_mode(decl, pi))
 
-		pd := read_fn_param_default(ast, ex, pcount, pi)
-		pdefs.append(
-			if pd != AST_NONE {
-				coerce_expr(cx, check_expr(cx, ast, pd), pt, ast.span(decl).clone())
-			} else {
-				HIR_NONE
-			}
-		)
+		// A default is checked at each call, in the scope of the module that declares
+		// it.
+		pdefs.append(HIR_NONE)
 	}
 
 	ret_node := read_fn_ret_node(ast, ex, pcount)
@@ -1613,6 +1582,7 @@ fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 
 			param_names: pnames,
 			param_types: ptypes,
 			ret_type: ret_ty,
+			ret_borrow: ret_is_borrow(ast, ex, pcount),
 			local_names: [],
 			local_types: [],
 			local_mut: [],
@@ -1789,15 +1759,6 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 			elem := resolve_type_node(cx, ast, ast.extra[ex + 2])
 			return if elem != TY_ERROR {
 				cx.intern_list_ty(elem)
-			} else {
-				TY_ERROR
-			}
-		}
-
-		if name == "Promise" and ex + 2 < ast.extra.length() and ast.extra[ex + 1] == 1 {
-			inner := resolve_type_node(cx, ast, ast.extra[ex + 2])
-			return if inner != TY_ERROR {
-				cx.intern_promise_ty(inner)
 			} else {
 				TY_ERROR
 			}
@@ -2653,23 +2614,6 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			}
 
 			ex := ast.rhs(node).to_int()
-
-			// `Promise[T](id: id)` wraps a runtime slot id, which a promise value is.
-			if tname == "Promise" and tc == 1 and all_ok and ast.extra[ex] == 1 {
-				id_arg := ast.extra[ex + 1]
-				id_h := check_expr(
-					cx,
-					ast,
-					if ast.tag(id_arg) == NK_NAMED_ARG {
-						ast.rhs(id_arg)
-					} else {
-						id_arg
-					}
-				)
-				pty := cx.intern_promise_ty(targs[0])
-				return cx.hir.add_node(HK_CAST, pty, id_h, 0, span)
-			}
-
 			s_id := cx.struct_index.get(tname)
 
 			if s_id != null {
@@ -2936,7 +2880,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 							out_lty,
 							item_loc,
 							hex,
-							span,
+							ast.span(lam).clone(),
 						)
 					}
 
@@ -3404,14 +3348,6 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 						rty,
 						mname,
 						margs,
-						span.clone(),
-					)
-				} else if is_promise_ty(rty) {
-					builtin_res = emit_promise_method(
-						cx,
-						recv_val,
-						rty,
-						mname,
 						span.clone(),
 					)
 				}
@@ -4316,7 +4252,32 @@ fn eval_lazy_default(
 		cx.enum_index = cx.mod_enum_scopes[decl_mod_id].clone()
 	}
 
+	// The default names functions as its own module does, not as the caller's.
+	var shadowed = List[String]()
+	var shadowed_ids = List[UInt32]()
+	var absent = List[String]()
+
+	if decl_mod_id < cx.mod_fn_scopes.length() {
+		for e in cx.mod_fn_scopes[decl_mod_id].entries() {
+			old := cx.fn_index.get(e.key)
+			if old == e.value { continue }
+
+			if old == null {
+				absent.append(e.key.clone())
+			} else {
+				shadowed.append(e.key.clone())
+				shadowed_ids.append(old)
+			}
+
+			cx.fn_index[e.key.clone()] = e.value
+		}
+	}
+
 	val_h := coerce_expr(cx, check_expr_expected(cx, d_ast, fd_node, pty), pty, span)
+	for name in absent {
+		cx.fn_index.remove(name)
+	}
+	for i in 0..shadowed.length() { cx.fn_index[shadowed[i].clone()] = shadowed_ids[i] }
 	cx.struct_index = saved_si
 	cx.enum_index = saved_ei
 	return val_h
@@ -4648,24 +4609,6 @@ fn check_call(
 		return cx.hir.add_node(HK_OK_OR, make_result_ty(inner), opt_h, err_h, span)
 	}
 
-	if (name == "promise" or name == "promise_when_idle") and argc >= 1 {
-		lam := ast.extra[ex + 1]
-
-		if ast.tag(lam) == NK_LAMBDA {
-			body_h := check_expr(cx, ast, ast.rhs(lam))
-			bty := cx.hir.ty(body_h)
-
-			if is_result_ty(bty) {
-				pty := cx.intern_promise_ty(result_ok(bty))
-				return cx.hir.add_node(HK_PROMISE_WAIT, pty, body_h, 0, span)
-			}
-
-			pty := cx.intern_promise_ty(bty)
-			return cx.hir.add_node(HK_RES_OK, pty, body_h, 0, span)
-		}
-	}
-
-	// `Promise[T](id: id)` wraps a runtime slot id, which a promise value is.
 	s_id := cx.struct_index.get(name)
 
 	if s_id != null {

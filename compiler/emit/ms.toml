@@ -7,3 +7,4 @@ effects = ["ffi"]
 "@abi" = { path = "../abi" }
 "@syntax" = { path = "../syntax" }
 "@mir" = { path = "../mir" }
+"@natives" = { path = "../natives" }
