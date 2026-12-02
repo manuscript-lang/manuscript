@@ -212,11 +212,9 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	expect_equal(hir.funcs.length(), 2)?
 }
 
-test "marks a type declared under // ms: data as a copying value" {
+test "marks stdlib schema data types and repr word counts without comment scraping" {
 	src := """
-		// An exact value.
-		// ms: data
-		export extern type Dec
+		export extern type Decimal
 
 		export extern type Handle
 	"""
@@ -229,7 +227,7 @@ test "marks a type declared under // ms: data as a copying value" {
 				ast: parse(0, src),
 				deps: [],
 				spec_to_dep: Map[String, UInt32](),
-				is_stdlib: false,
+				is_stdlib: true,
 			)
 		],
 		topo_order: [0],
@@ -240,6 +238,7 @@ test "marks a type declared under // ms: data as a copying value" {
 	hir := check_project_hir(graph)
 	expect_equal(hir.structs.length(), 2)?
 	expect_true(hir.structs[0].is_data)?
+	expect_equal(hir.structs[0].field_names.length(), 3)?
 	expect_true(not hir.structs[1].is_data)?
 }
 

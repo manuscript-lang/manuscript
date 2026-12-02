@@ -13,7 +13,8 @@ import (
 	Manifest, find_enclosing_manifest, load_manifest from "./manifest.ms",
 	read_manifest from "./package_manifest.ms",
 	find_stdlib_root, resolve_stdlib_import from "./stdlib.ms",
-	Ast, NK_IMPORT_DECL, ast_new from "@syntax/ast.ms",
+	native_intrinsic_modules from "@natives/native_sigs.ms",
+	Ast, NK_IMPORT_DECL, NK_MEMBER, ast_new from "@syntax/ast.ms",
 	ManifestProblem, Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
 	Diagnostic, Span from "@syntax/span.ms",
@@ -418,21 +419,27 @@ fn load_project_opts(
 
 			is_std := not stdlib_root.is_empty() and pf.path.starts_with(stdlib_root)
 
-			// `to_decimal()` on an integer answers a Decimal, so a program that calls it
-			// loads the type even when it never imports it.
-			if (
-				not is_std
-				and not stdlib_root.is_empty()
-				and pf.source.contains(".to_decimal(")
-			) {
-				decimal := resolve_stdlib_import(stdlib_root, "@std/math/decimal.ms")
+			// Intrinsic methods whose result type lives in a stdlib module (declared in
+			// `native_intrinsic_modules()`) load that module from the parsed AST.
+			if not is_std and not stdlib_root.is_empty() {
+				intrinsic_mods := native_intrinsic_modules()
 
-				if decimal != null and path_to_id.get(decimal) == null {
-					path_to_id.add(
-						decimal.clone(),
-						path_to_id.length().to_uint32() or 0,
-					)
-					next_wave.append(decimal)
+				for ni in 1..pf.ast.tags.length() {
+					if pf.ast.tags[ni] != NK_MEMBER { continue }
+
+					mname := pf.ast.strings.get(pf.ast.b[ni])
+					spec := intrinsic_mods.get(mname)
+					if spec == null { continue }
+
+					target := resolve_stdlib_import(stdlib_root, spec)
+
+					if target != null and path_to_id.get(target) == null {
+						path_to_id.add(
+							target.clone(),
+							path_to_id.length().to_uint32() or 0,
+						)
+						next_wave.append(target)
+					}
 				}
 			}
 

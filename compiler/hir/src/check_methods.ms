@@ -4110,9 +4110,7 @@ fn emit_checked_int_narrow(
 // The exactly equal Decimal: an unsigned 64-bit value keeps its range, every other
 // integer widens to Int first.
 fn emit_int_to_decimal(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 {
-	found := cx.hir.structs.find(st => st.name.ends_with("__Decimal"))
-	var dty = TY_ERROR
-	if found != null { dty = TY_STRUCT_BASE + found.id }
+	dty := cx.intrinsic_type_ids.get("Decimal") or TY_ERROR
 	if rty == TY_UINT64 {
 		return cx.extern_runtime_call(
 			"msstd_decimal_from_uint",

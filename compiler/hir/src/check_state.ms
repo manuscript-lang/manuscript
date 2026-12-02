@@ -131,6 +131,7 @@ export type Checker {
 	inferring_ret Bool = false
 	stdlib_root String = ""
 	std_exports StdExportIndex = std_export_index_new()
+	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
 }
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
