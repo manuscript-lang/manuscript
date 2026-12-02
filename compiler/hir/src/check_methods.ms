@@ -571,7 +571,7 @@ export fn emit_to_string(
 
 	if is_struct_ty(ety) {
 		st := cx.hir.structs[struct_idx(ety).to_int()].clone()
-		mkey := f"{st.name}.to_string"
+		mkey := f"{st.name}__to_string"
 		mfid := cx.fn_index.get(mkey)
 
 		if mfid != null {
@@ -1202,6 +1202,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 			or mname == "to_uint64"
 			or mname == "to_float"
 			or mname == "to_float32"
+			or mname == "to_decimal"
 			or mname == "to_string"
 			or mname == "to_hex"
 			or mname == "to_binary"
@@ -3946,6 +3947,30 @@ fn emit_checked_int_narrow(
 	return cx.emit_block_expr(res_ty, [d_v, if_h], span)
 }
 
+// The exactly equal Decimal: an unsigned 64-bit value keeps its range, every other
+// integer widens to Int first.
+fn emit_int_to_decimal(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 {
+	found := cx.hir.structs.find(st => st.name.ends_with("__Decimal"))
+	var dty = TY_ERROR
+	if found != null { dty = TY_STRUCT_BASE + found.id }
+	if rty == TY_UINT64 {
+		return cx.extern_runtime_call(
+			"msstd_decimal_from_uint",
+			[TY_UINT64],
+			dty,
+			[recv_val],
+			span,
+		)
+	}
+
+	wide := if rty == TY_INT {
+		recv_val
+	} else {
+		cx.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span.clone())
+	}
+	return cx.extern_runtime_call("msstd_decimal_from_int", [TY_INT], dty, [wide], span)
+}
+
 export fn emit_int_method(
 	var cx Checker,
 	recv_val,
@@ -3980,6 +4005,9 @@ export fn emit_int_method(
 	}
 	if mname == "to_float" {
 		return cx.hir.add_node(HK_CAST, TY_FLOAT64, recv_val, 0, span)
+	}
+	if mname == "to_decimal" {
+		return emit_int_to_decimal(cx, recv_val, rty, span)
 	}
 
 	if (mname == "min" or mname == "max") and args.length() == 1 {
