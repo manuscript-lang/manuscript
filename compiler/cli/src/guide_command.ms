@@ -15,7 +15,7 @@ import (
 	SearchDocument, SearchMatch, render from "./report_json.ms",
 	find_stdlib_root from "@project/stdlib.ms",
 	ApiModule, StdSource, guide_build from "@tooling/guide.ms",
-	guide_json from "@tooling/guide_json.ms",
+	guide_snapshot from "@tooling/guide_json.ms",
 	guide_index, guide_page from "@tooling/guide_pages.ms",
 	LibraryMatch, library_matches from "@tooling/guide_search.ms",
 	one_spaced from "@tooling/search_text.ms",
@@ -74,7 +74,7 @@ fn say(text String) Void {
 	void stdout().write(text.clone()).get()
 }
 
-fn doc_text() String! => ok(guide_json(load_guide()?))
+fn doc_text() String! => ok(f"{guide_snapshot(load_guide()?)?}\n")
 
 // `text` cut to `limit` characters with an ellipsis.
 fn clip(text String, limit Int) String {
