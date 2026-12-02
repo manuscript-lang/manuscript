@@ -8,16 +8,16 @@ import (
 	TextFix,
 	classify_diag,
 	classify_subcode,
+	diags_document,
 	explain_code,
-	format_diag_json,
-	json_escape_string,
+	findings_document,
 	offset_to_pos,
+	phase_entry,
 	plain_pos,
 	render_diag_terminal,
 	render_diag_with_notes,
-	render_diags_json,
-	render_findings_json,
 	render_findings_terminal from "./diag_fmt.ms",
+	JsonText, render from "./json_document.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
 
@@ -132,22 +132,21 @@ test "classify_diag, classify_subcode, and explain_code cover family codes and s
 	}
 }
 
-test "json_escape_string and render_diags_json emit HTML-safe format-1 JSON" {
-	ls := from_scalars([0x2028]).get_or("")
-	ps := from_scalars([0x2029]).get_or("")
-	escaped := json_escape_string(f"<tag>&{ls}{ps}\"\\")
-	expect_equal(escaped, "\"\\u003ctag\\u003e\\u0026\\u2028\\u2029\\\"\\\\\"")?
+test "diagnostic documents are format-1 JSON" {
+	d0 := Diagnostic("type", Span(0, 5, 8), "a \"quoted\" \\ name")
+	escaped := render(diags_document([d0]))
+	expect_true(escaped.contains("\"message\": \"a \\\"quoted\\\" \\\\ name\""))?
 
-	empty_json := render_diags_json(List[Diagnostic]())
-	expect_equal(empty_json, "{\n  \"format\": 1,\n  \"diagnostics\": []\n}\n")?
+	empty_json := render(diags_document(List[Diagnostic]()))
+	expect_equal(empty_json, "{\n  \"format\": 1,\n  \"diagnostics\": []\n}")?
 
 	d := Diagnostic("type", Span(0, 5, 8), "expected Int, found String")
-	one_json := render_diags_json([d])
+	one_json := render(diags_document([d]))
 	expect_true(one_json.contains("\"code\": \"MS3001\""))?
 	expect_true(one_json.contains("\"subcode\": \"MS3001.1\""))?
 	expect_true(one_json.contains("\"phase\": \"type\""))?
 
-	// Findings JSON with fix and --with-text
+	// A finding with a fix and the command's text
 	src := "var x = 1\n"
 	pd := PrintableDiag(
 		"main.ms",
@@ -163,14 +162,14 @@ test "json_escape_string and render_diags_json emit HTML-safe format-1 JSON" {
 	var sources = Map[String, String]()
 	sources["main.ms"] = src
 
-	fjson := render_findings_json([pd.clone()], sources, true, "ok", "")
+	fjson := render(findings_document([pd.clone()], sources, JsonText("ok", "")))
 	expect_true(fjson.contains("\"fix\": {"))?
 	expect_true(fjson.contains("\"text\": {"))?
 	expect_true(fjson.contains("\"replacement\": \"y\""))?
 
 	fterm := render_findings_terminal("", [pd], sources, false)
 	expect_true(fterm.contains("1 error; fix them and re-run\n"))?
-	void format_diag_json(
+	void phase_entry(
 		"a.ms",
 		"parse",
 		"err",
