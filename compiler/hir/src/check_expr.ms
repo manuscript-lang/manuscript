@@ -2177,6 +2177,13 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		name := ast.strings.get(ast.lhs(node)).clone()
 		init := check_expr(cx, ast, ast.rhs(node))
 		ity := cx.hir.ty(init)
+		if cx.hir.tag(init) == HK_LOCAL_GET and cx.needs_close(ity) {
+			cx.moved_locals[cx.hir.lhs(init)] = true
+		}
+		if name == "_" {
+			return cx.emit_discard_close(init, span)
+		}
+
 		id := cx.declare_local(name, ity, tag == NK_VAR)
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
 	}
@@ -2215,6 +2222,11 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 				f"expected {type_show(cx.hir, ann_ty)}, found {type_show(cx.hir, ity)} (in the initializer of '{name}')",
 			)
 		}
+		if cx.hir.tag(raw_init) == HK_LOCAL_GET and cx.needs_close(
+			cx.hir.ty(raw_init)
+		) {
+			cx.moved_locals[cx.hir.lhs(raw_init)] = true
+		}
 
 		final_ty := if ann_ty != TY_ERROR { ann_ty } else { ity }
 		id := cx.declare_local(name, final_ty, is_mut)
@@ -2225,7 +2237,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		name := ast.strings.get(ast.lhs(node)).clone()
 		raw_rhs := check_expr(cx, ast, ast.rhs(node))
 		if name == "_" {
-			return cx.hir.add_node(HK_EXPR_STMT, TY_VOID, raw_rhs, 0, span)
+			return cx.emit_discard_close(raw_rhs, span)
 		}
 
 		found := cx.locals.get(name)
@@ -2254,6 +2266,22 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 				f"cannot assign {type_show(cx.hir, rty)} to `{name}` of type {type_show(cx.hir, lty)}",
 			)
 		}
+		if cx.hir.tag(raw_rhs) == HK_LOCAL_GET and cx.needs_close(cx.hir.ty(raw_rhs)) {
+			cx.moved_locals[cx.hir.lhs(raw_rhs)] = true
+		}
+
+		if cx.needs_close(lty) and not cx.moved_locals.contains(id) {
+			tag_n := cx.hir.tags.length()
+			tmp_id := cx.declare_local(f"__re_{tag_n}", lty, false)
+			cx.moved_locals[tmp_id] = true
+
+			d_tmp := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, tmp_id, rhs, span.clone())
+			close_old := cx.emit_close_for_local(id, span.clone())
+			g_tmp := cx.hir.add_node(HK_LOCAL_GET, lty, tmp_id, 0, span.clone())
+			set_n := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, id, g_tmp, span.clone())
+			return cx.emit_block_expr(TY_VOID, [d_tmp, close_old, set_n], span)
+		}
+
 		return cx.hir.add_node(HK_LOCAL_SET, TY_VOID, id, rhs, span)
 	}
 
@@ -2444,7 +2472,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_EXPR_STMT or tag == NK_VOID_STMT {
 		expr := check_expr(cx, ast, ast.lhs(node))
-		return cx.hir.add_node(HK_EXPR_STMT, TY_VOID, expr, 0, span)
+		return cx.emit_discard_close(expr, span)
 	}
 
 	return HIR_NONE
@@ -2898,7 +2926,15 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					true,
 				)
 				hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
-				for a in args { _p := cx.hir.push_extra(a) }
+
+				for a in args {
+					if cx.hir.tag(a) == HK_LOCAL_GET and cx.needs_close(cx.hir.ty(a)) {
+						cx.moved_locals[cx.hir.lhs(a)] = true
+					}
+
+					_p := cx.hir.push_extra(a)
+				}
+
 				return cx.hir.add_node(HK_STRUCT_INIT, mono_ty, mono_sid, hir_ex, span)
 			}
 
@@ -5262,7 +5298,15 @@ fn check_call(
 			true,
 		)
 		hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
-		for a in args { _p := cx.hir.push_extra(a) }
+
+		for a in args {
+			if cx.hir.tag(a) == HK_LOCAL_GET and cx.needs_close(cx.hir.ty(a)) {
+				cx.moved_locals[cx.hir.lhs(a)] = true
+			}
+
+			_p := cx.hir.push_extra(a)
+		}
+
 		return cx.hir.add_node(
 			HK_STRUCT_INIT,
 			TY_STRUCT_BASE + target_sid,
