@@ -2,7 +2,7 @@
 // `ms check --only types` does.
 import (
 	working_directory from "@std/os/env.ms",
-	exists from "@std/os/fs.ms",
+	exists, read_file from "@std/os/fs.ms",
 	is_absolute, join from "@std/os/path.ms",
 
 	JsonDiag,
@@ -169,6 +169,47 @@ export fn load_checked(file String) CheckedProject! {
 	return ok(CheckedProject(graph, hir))
 }
 
+// The report of a check that stops at one resolution error at the top of `shown`.
+fn resolution_failure(
+	shown,
+	file,
+	msg,
+	snippet String,
+	json_mode,
+	with_text Bool,
+) CheckReport {
+	stderr_txt := f"{shown}:1:1: resolution: {msg}{snippet}\n1 error; fix them and re-run\n"
+	if not json_mode {
+		return CheckReport(1, "", stderr_txt, [f"{file}:1:1: {msg}"])
+	}
+
+	entry := JsonDiag(
+		classify_diag("resolution", msg),
+		"resolution",
+		msg.clone(),
+		json_pos(base_name(file), LineCol(1, 1), 0),
+	)
+	text JsonText? := if with_text { JsonText("", stderr_txt) } else { null }
+	return CheckReport(
+		1,
+		render(diagnostics_document([entry.clone()], text)),
+		"",
+		[f"{file}:1:1: {msg}"],
+		[entry],
+	)
+}
+
+// The first line of a manifest under a caret, as a diagnostic shows it.
+// ms: allow_effect std.fs.read
+fn manifest_snippet(path String) String {
+	raw := read_file(path).wait()
+	if raw.is_error() { return "" }
+
+	text := raw.get().into_string() or ""
+	table := build_line_table(text)
+	return render_snippet(table, LineCol(1, 1), LineCol(1, 1), false)
+}
+
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn check_file_report(
@@ -197,32 +238,28 @@ export fn check_file_report_std(
 		} else {
 			graph_res.err().message.clone()
 		}
-		code := classify_diag("resolution", msg)
 		shown := if missing and not is_absolute(file) {
 			join([working_directory().get_or(""), file.clone()])
 		} else {
 			file.clone()
 		}
-		stderr_txt := f"{shown}:1:1: resolution: {msg}\n1 error; fix them and re-run\n"
+		return resolution_failure(shown, file, msg, "", json_mode, with_text)
+	}
 
-		if json_mode {
-			entry := JsonDiag(
-				code,
-				"resolution",
-				msg.clone(),
-				json_pos(base_name(file), LineCol(1, 1), 0),
-			)
-			text JsonText? := if with_text { JsonText("", stderr_txt) } else { null }
-			return CheckReport(
-				1,
-				render(diagnostics_document([entry.clone()], text)),
-				"",
-				[f"{file}:1:1: {msg}"],
-				[entry],
-			)
-		}
+	manifest_problems := graph_res.get().problems.filter(
+		p => (p.file.ends_with("ms.toml"))
+	)
 
-		return CheckReport(1, "", stderr_txt, [f"{file}:1:1: {msg}"])
+	if not manifest_problems.is_empty() {
+		problem := manifest_problems[0].clone()
+		return resolution_failure(
+			problem.file,
+			problem.file,
+			problem.message,
+			manifest_snippet(problem.file),
+			json_mode,
+			with_text,
+		)
 	}
 
 	graph := graph_res.get()
