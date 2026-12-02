@@ -935,9 +935,15 @@ fn emit_map_op(
 		lines.append(f"  br i1 %mb{id}, label %mg_hit{id}, label %mg_miss{id}")
 		lines.append(f"mg_hit{id}:")
 		lines.append(f"  %mv{id} = load {vty}, ptr %mo{id}")
-		lines.append(f"  %m0_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
-		lines.append(f"  %m1_{id} = insertvalue {oty} %m0_{id}, {vty} %mv{id}, 1")
-		lines.append(f"  store {oty} %m1_{id}, ptr %mr{id}")
+
+		if vty == oty {
+			lines.append(f"  store {oty} %mv{id}, ptr %mr{id}")
+		} else {
+			lines.append(f"  %m0_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
+			lines.append(f"  %m1_{id} = insertvalue {oty} %m0_{id}, {vty} %mv{id}, 1")
+			lines.append(f"  store {oty} %m1_{id}, ptr %mr{id}")
+		}
+
 		lines.append(f"  br label %mg_done{id}")
 		lines.append(f"mg_miss{id}:")
 		lines.append(f"  store {oty} zeroinitializer, ptr %mr{id}")
@@ -1464,7 +1470,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_FCONST {
-		s := f.strings[a.to_int()]
+		s := f.strings[a.to_int()].replace("_", "")
 
 		if ty == MIR_TY_FLOAT32 {
 			lines.append(f"  %fd{id} = fadd double 0.0, {s}")
@@ -1483,7 +1489,7 @@ fn emit_inst(
 		if aty == MIR_TY_FLOAT32 {
 			lines.append(f"  %fe{id} = fpext float %v{a} to double")
 			lines.append(
-				f"  call void @msrt_float_to_string(double %fe{id}, ptr %fs{id})"
+				f"  call void @msrt_float32_to_string(double %fe{id}, ptr %fs{id})"
 			)
 		} else {
 			lines.append(
@@ -2425,6 +2431,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("@.ms_err_nl = private unnamed_addr constant [1 x i8] c\"\\0A\"")
 		lines.append("declare void @msrt_int_to_string(i64, ptr)")
 		lines.append("declare void @msrt_float_to_string(double, ptr)")
+		lines.append("declare void @msrt_float32_to_string(double, ptr)")
 		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
 		lines.append("declare i64 @msrt_string_length(ptr)")
@@ -2574,19 +2581,20 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_fault_int_range", "msrt_fault_posted", "msrt_post_index",
 		"msrt_post_div_zero", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
 		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_float_to_string",
-		"msrt_string_concat", "msrt_string_eq", "msrt_string_length",
-		"msrt_string_is_empty", "msrt_string_clone", "msrt_string_contains",
-		"msrt_string_starts_with", "msrt_string_ends_with", "msrt_string_slice",
-		"msrt_string_view_bytes", "msrt_string_split", "msrt_string_replace",
-		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
-		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
-		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
-		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
-		"msrt_bytes_view", "ms_list_extend_grow", "msrt_list_join_fast",
-		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_insert",
-		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
-		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
-		"msrt_map_remove", "msrt_map_copy", "msrt_map_keys", "msrt_map_values"
+		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_eq",
+		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
+		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
+		"msrt_string_slice", "msrt_string_view_bytes", "msrt_string_split",
+		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
+		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
+		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
+		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
+		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
+		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
+		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
+		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
+		"msrt_map_clear", "msrt_map_remove", "msrt_map_copy", "msrt_map_keys",
+		"msrt_map_values"
 	] {
 		declared[rt_sym] = true
 	}
