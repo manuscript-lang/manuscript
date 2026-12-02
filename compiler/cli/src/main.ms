@@ -22,7 +22,7 @@ import (
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
-	run from "@std/os/process.ms",
+	RunOptions, run from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
 
@@ -439,7 +439,7 @@ type BuildOptions {
 	opt, tests Bool
 }
 
-type RunOptions {
+type RunFlags {
 	file, build_type String
 	json Bool
 	link List[String]
@@ -576,7 +576,7 @@ fn say_run_json(file String, code Int, out, err, reason, diagnostics String) Int
 	return code
 }
 
-fn cmd_run(options RunOptions) Int {
+fn cmd_run(options RunFlags) Int {
 	level := level_of(options.build_type) or ""
 	if level == "" { return bad_build_type(options.build_type) }
 
@@ -709,7 +709,7 @@ fn commands() Command {
 				args: [file_arg()],
 				run: o => ok(cmd_build(o)),
 			),
-			command[RunOptions](
+			command[RunFlags](
 				name: "run",
 				about: "Build and run a program",
 				flags: [
@@ -801,6 +801,7 @@ fn cmd_test(
 	}
 
 	hir := check_project_hir_tests(graph)
+	names := hir.test_names.clone()
 	tmp_res := temporary_directory("ms1-test-")
 
 	if tmp_res.is_error() {
@@ -809,10 +810,11 @@ fn cmd_test(
 	}
 
 	bin := f"{tmp_res.get()}/tests"
+	records := f"{tmp_res.get()}/results"
 	code := build_hir(hir, file, bin, level, link_libs)
 	if code != 0 { return code }
 
-	run_res := run(bin, run_args).wait()
+	run_res := run(bin, run_args, RunOptions(env: {"MS_TEST_RESULTS": records.clone()})).wait()
 	void remove(bin)
 
 	if run_res.is_error() {
@@ -823,42 +825,54 @@ fn cmd_test(
 	res := run_res.get()
 	out_txt := res.stdout.decode_utf8() or ""
 	err_txt := res.stderr.decode_utf8() or ""
+	recorded := read_file(records).wait()
+	void remove(records)
+
+	run_text := if recorded.is_error() { "" } else { recorded.get().into_string() or "" }
+	outcomes := parse_test_records(run_text, names.length())
 	var passed = 0
 	var failed = 0
+	var skipped = 0
 	var test_jsons = List[String]()
 	var human_lines = List[String]()
 
-	for line in out_txt.lines() {
-		if line.starts_with("__MS_TEST_PASS__\t") {
-			parts := line.split("\t")
-			idx := if parts.length() > 1 { parts[1].clone() } else { "0" }
-			tname := if parts.length() > 2 { parts[2].clone() } else { "" }
+	for idx in 0..names.length() {
+		outcome := outcomes[idx]
+		tname := names[idx].clone()
+		if outcome.status == "" { continue }
+
+		failure := if outcome.site.is_empty() {
+			outcome.message.clone()
+		} else {
+			f"{outcome.message}\n  at {outcome.site}"
+		}
+
+		if outcome.status == "pass" {
 			passed += 1
-			test_jsons.append(
-				f"    \{\"index\": {idx}, \"duration_ns\": 0, \"name\": \"{json_escape(tname)}\", \"status\": \"passed\"\}"
-			)
-		} else if line.starts_with("__MS_TEST_FAIL__\t") {
-			parts := line.split("\t")
-			idx := if parts.length() > 1 { parts[1].clone() } else { "0" }
-			tname := if parts.length() > 2 { parts[2].clone() } else { "" }
-			emsg := if parts.length() > 3 { parts[3].clone() } else { "" }
+			test_jsons.append(test_json(idx, tname, outcome.nanos, "passed", ""))
+		} else if outcome.status == "skip" {
+			skipped += 1
+			test_jsons.append(test_json(idx, tname, outcome.nanos, "skipped", ""))
+		} else {
 			failed += 1
-			human_lines.append(f"FAIL {tname}: {emsg}")
-			test_jsons.append(
-				f"    \{\"index\": {idx}, \"duration_ns\": 0, \"name\": \"{json_escape(tname)}\", \"status\": \"failed\", \"message\": \"{json_escape(emsg)}\"\}"
-			)
-		} else if not line.is_empty() {
-			human_lines.append(line.clone())
+			human_lines.append(f"FAIL {tname}: {failure}")
+			test_jsons.append(test_json(idx, tname, outcome.nanos, "failed", failure))
 		}
 	}
 
-	total := passed + failed
+	for fault in test_faults(run_text) {
+		failed += 1
+		human_lines.append(f"FAIL {fault}")
+	}
+
+	total := names.length()
 	summary_line := f"{total} tests, {failed} failed\n"
 	human_out := if human_lines.is_empty() {
 		summary_line.clone()
 	} else {
 		f"{human_lines.join("\n")}\n{summary_line}"
 	}
+	exit_c := if failed == 0 and res.exit_code == 0 { 0 } else { 1 }
 
 	if json_mode {
 		tests_body := if test_jsons.is_empty() {
@@ -866,9 +880,8 @@ fn cmd_test(
 		} else {
 			f"[\n{test_jsons.join(",\n")}\n  ]"
 		}
-		exit_c := if failed == 0 and res.exit_code == 0 { 0 } else { 1 }
 		print(
-			f"\{\n  \"repeat\": 1,\n  \"format\": 1,\n  \"source_root\": \"{json_escape(file)}\",\n  \"tests\": {tests_body},\n  \"summary\": \{\"available\": {total}, \"selected\": {total}, \"passed\": {passed}, \"failed\": {failed}, \"skipped\": 0, \"not_run\": 0, \"duration_ns\": 0\},\n  \"completed\": true,\n  \"exit_code\": {exit_c},\n  \"stdout\": \"{json_escape(human_out)}\",\n  \"diagnostics\": []\n\}"
+			f"\{\n  \"repeat\": 1,\n  \"format\": 1,\n  \"source_root\": \"{json_escape(file)}\",\n  \"tests\": {tests_body},\n  \"summary\": \{\"available\": {total}, \"selected\": {total}, \"passed\": {passed}, \"failed\": {failed}, \"skipped\": {skipped}, \"not_run\": 0, \"duration_ns\": 0\},\n  \"completed\": true,\n  \"exit_code\": {exit_c},\n  \"stdout\": \"{json_escape(human_out)}\",\n  \"diagnostics\": []\n\}"
 		)
 		if not err_txt.is_empty() {
 			void stderr().write(err_txt).get()
@@ -876,6 +889,7 @@ fn cmd_test(
 		return exit_c
 	}
 
+	void stdout().write(out_txt).get()
 	void stdout().write(human_out).get()
 	if not err_txt.is_empty() {
 		void stderr().write(err_txt).get()
@@ -883,7 +897,64 @@ fn cmd_test(
 	if res.exit_code < 0 or res.exit_code > 125 {
 		exit(res.exit_code.to_uint32() or 1)
 	}
-	return if failed == 0 and res.exit_code == 0 { 0 } else { 1 }
+	return exit_c
+}
+
+// What the runner recorded for one test.
+type TestOutcome {
+	status, message, site String
+	nanos Int
+}
+
+fn test_json(index Int, name String, nanos Int, status, failure String) String {
+	tail := if failure.is_empty() { "" } else { f", \"failure\": \"{json_escape(failure)}\"" }
+	return f"    \{\"index\": {index}, \"duration_ns\": {nanos}, \"name\": \"{json_escape(name)}\", \"status\": \"{status}\"{tail}\}"
+}
+
+// The records of a run, by test index: records separate fields with U+0001, so a test's
+// `MSTEST` header is followed by its message and its site.
+fn parse_test_records(text String, count Int) List[TestOutcome] {
+	var outcomes = (0..count).map(
+		_i => TestOutcome(status: "", message: "", site: "", nanos: 0)
+	)
+	pieces := text.split("\u{1}")
+	var at = 0
+
+	while at < pieces.length() {
+		head := pieces[at].split(" ")
+		at += 1
+		if head.length() < 4 or head[0] != "MSTEST" { continue }
+		if at + 1 >= pieces.length() { break }
+
+		index := head[1].parse_int() or (-1)
+		if index < 0 or index >= count { continue }
+
+		outcomes[index] = TestOutcome(
+			status: head[2].clone(),
+			message: pieces[at].replace("\u{2}", "\n"),
+			site: pieces[at + 1].trim_end().clone(),
+			nanos: head[3].parse_int() or 0,
+		)
+		at += 2
+	}
+
+	return outcomes
+}
+
+// The fault messages of files whose tests faulted.
+fn test_faults(text String) List[String] {
+	var faults = List[String]()
+	pieces := text.split("\u{1}")
+
+	for at in 0..pieces.length() {
+		if not pieces[at].starts_with(
+			"MSFAULT "
+		) or at + 1 >= pieces.length() { continue }
+
+		faults.append(pieces[at + 1].trim_end().replace("\u{2}", "\n"))
+	}
+
+	return faults
 }
 
 extern fn exit(code UInt32) Void

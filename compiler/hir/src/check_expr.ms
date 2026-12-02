@@ -581,6 +581,88 @@ fn check_lambda(
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, span)
 }
 
+// A closure value for the function `fid`: a lifted wrapper that takes the closure
+// environment first and forwards the remaining parameters to it. The wrapper checks
+// `fid` too.
+export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
+	cx.pending_funcs.append(fid)
+
+	target := cx.hir.funcs[fid.to_int()].clone()
+	var wpnames = ["__env"]
+	var wptypes = [TY_INT]
+	var wpvars = [true]
+	var wpdefs = [HIR_NONE]
+	var wlnames = ["__env"]
+	var wltypes = [TY_INT]
+	var wlmut = [true]
+	var call_args = List[UInt32]()
+
+	for k in 0..target.param_names.length() {
+		pn := target.param_names[k].clone()
+		pt := target.param_types[k]
+		p_is_var := (k < target.param_is_var.length() and target.param_is_var[k])
+		wpnames.append(pn.clone())
+		wptypes.append(pt)
+		wpvars.append(p_is_var)
+		wpdefs.append(HIR_NONE)
+		wlnames.append(pn)
+		wltypes.append(pt)
+		wlmut.append(p_is_var)
+
+		hk_arg := if p_is_var { HK_LOCAL_ADDR } else { HK_LOCAL_GET }
+		call_args.append(
+			cx.hir.add_node(
+				hk_arg,
+				pt,
+				(k + 1).to_uint32() or 0,
+				0,
+				span.clone(),
+			)
+		)
+	}
+
+	cex := cx.hir.push_extra(call_args.length().to_uint32() or 0)
+	for ca in call_args {
+		_p := cx.hir.push_extra(ca)
+	}
+
+	call_h := cx.hir.add_node(HK_CALL, target.ret_type, fid, cex, span.clone())
+	stmt_h := if target.ret_type == TY_VOID {
+		cx.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span.clone())
+	} else {
+		cx.hir.add_node(HK_RETURN, TY_VOID, call_h, 0, span.clone())
+	}
+	bex := cx.hir.push_extra(stmt_h)
+	blk_h := cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 1, span.clone())
+	wfid := cx.hir.funcs.length().to_uint32() or 0
+	cx.body_nodes.append(AST_NONE)
+	cx.body_mod_ids.append(0)
+	cx.fn_decl_nodes.append(AST_NONE)
+	cx.fn_substs.append(Map[String, UInt32]())
+	cx.hir.funcs.append(
+		HirFunc(
+			id: wfid,
+			name: f"__fnref_{wfid}",
+			exported: false,
+			is_extern: false,
+			purity: target.purity,
+			param_names: wpnames,
+			param_types: wptypes,
+			ret_type: target.ret_type,
+			local_names: wlnames,
+			local_types: wltypes,
+			local_mut: wlmut,
+			body: blk_h,
+			span: span.clone(),
+			param_is_var: wpvars,
+			param_defaults: wpdefs,
+		)
+	)
+
+	fn_ty := cx.intern_fn_ty(target.param_types, target.ret_type)
+	return cx.hir.add_node(HK_CLOSURE, fn_ty, wfid, HIR_NONE, span.clone())
+}
+
 fn emit_indirect_call(
 	var cx Checker,
 	ast Ast,
@@ -1706,93 +1788,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			}
 
 			fid := cx.fn_index.get(name)
-
 			if fid != null {
-				cx.pending_funcs.append(fid)
-
-				target := cx.hir.funcs[fid.to_int()].clone()
-				var wpnames = ["__env"]
-				var wptypes = [TY_INT]
-				var wpvars = [true]
-				var wpdefs = [HIR_NONE]
-				var wlnames = ["__env"]
-				var wltypes = [TY_INT]
-				var wlmut = [true]
-				var call_args = List[UInt32]()
-
-				for k in 0..target.param_names.length() {
-					pn := target.param_names[k].clone()
-					pt := target.param_types[k]
-					p_is_var := (
-						k < target.param_is_var.length()
-						and target.param_is_var[k]
-					)
-					wpnames.append(pn.clone())
-					wptypes.append(pt)
-					wpvars.append(p_is_var)
-					wpdefs.append(HIR_NONE)
-					wlnames.append(pn)
-					wltypes.append(pt)
-					wlmut.append(p_is_var)
-
-					hk_arg := if p_is_var { HK_LOCAL_ADDR } else { HK_LOCAL_GET }
-					call_args.append(
-						cx.hir.add_node(
-							hk_arg,
-							pt,
-							(k + 1).to_uint32() or 0,
-							0,
-							span.clone(),
-						)
-					)
-				}
-
-				cex := cx.hir.push_extra(call_args.length().to_uint32() or 0)
-				for ca in call_args {
-					_p := cx.hir.push_extra(ca)
-				}
-
-				call_h := cx.hir.add_node(
-					HK_CALL,
-					target.ret_type,
-					fid,
-					cex,
-					span.clone(),
-				)
-				stmt_h := if target.ret_type == TY_VOID {
-					cx.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span.clone())
-				} else {
-					cx.hir.add_node(HK_RETURN, TY_VOID, call_h, 0, span.clone())
-				}
-				bex := cx.hir.push_extra(stmt_h)
-				blk_h := cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 1, span.clone())
-				wfid := cx.hir.funcs.length().to_uint32() or 0
-				cx.body_nodes.append(AST_NONE)
-				cx.body_mod_ids.append(0)
-				cx.fn_decl_nodes.append(AST_NONE)
-				cx.fn_substs.append(Map[String, UInt32]())
-				cx.hir.funcs.append(
-					HirFunc(
-						id: wfid,
-						name: f"__fnref_{wfid}",
-						exported: false,
-						is_extern: false,
-						purity: target.purity,
-						param_names: wpnames,
-						param_types: wptypes,
-						ret_type: target.ret_type,
-						local_names: wlnames,
-						local_types: wltypes,
-						local_mut: wlmut,
-						body: blk_h,
-						span: span.clone(),
-						param_is_var: wpvars,
-						param_defaults: wpdefs,
-					)
-				)
-
-				fn_ty := cx.intern_fn_ty(target.param_types, target.ret_type)
-				return cx.hir.add_node(HK_CLOSURE, fn_ty, wfid, HIR_NONE, span)
+				return fn_ref_closure(cx, fid, span.clone())
 			}
 
 			for e in cx.enum_index.entries() {
@@ -3143,7 +3140,16 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 		b := bytes.get(i).to_int()
 
 		if b == 92 and i + 1 < n {
+			// `\u{..}` is one escape: its braces are not an interpolation.
+			is_scalar := (
+				bytes.get(i + 1).to_int() == 117
+				and i + 2 < n
+				and bytes.get(i + 2).to_int() == 123
+			)
 			i += 2
+			while is_scalar and i < n and bytes.get(i - 1).to_int() != 125 {
+				i += 1
+			}
 			continue
 		}
 

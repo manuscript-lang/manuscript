@@ -17,6 +17,7 @@ import (
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
+	MIR_TY_FN_BASE,
 	MIR_TY_INT,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
@@ -190,7 +191,11 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 		return TypeLayout(56, 8, offs)
 	}
 
-	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_NULLABLE_BASE {
+	// A closure is its function address and its environment pointer.
+	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE {
+		return TypeLayout(16, 8, u32_list2(0, 8))
+	}
+	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_FN_BASE {
 		return result_layout(module, result_ok_type(module, ty))
 	}
 

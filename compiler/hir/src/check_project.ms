@@ -2,7 +2,7 @@
 import (
 	eval_const_int from "./check_const.ms",
 	bind_non_int_const, populate_enum_cases, prepend_const_defs from "./check_decl.ms",
-	check_block, check_expr, resolve_type_node from "./check_expr.ms",
+	check_block, check_expr, fn_ref_closure, resolve_type_node from "./check_expr.ms",
 	is_extern_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
@@ -13,25 +13,19 @@ import (
 	Checker, MethodDeclRef from "./check_state.ms",
 	coerce_expr from "./check_types.ms",
 	HIR_NONE,
-	HK_ADD_CHECKED,
 	HK_BLOCK,
 	HK_BOOL_LIT,
 	HK_CALL,
-	HK_CMP_EQ,
-	HK_IF,
+	HK_CLOSURE,
+	HK_EXPR_STMT,
 	HK_INT_LIT,
+	HK_LIST_LIT,
 	HK_LIST_NEW,
-	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
-	HK_LOCAL_SET,
 	HK_MAP_NEW,
 	HK_NULL,
-	HK_PRINT,
-	HK_RES_IS_OK,
-	HK_RES_UNWRAP_ERR,
 	HK_RETURN,
 	HK_STRUCT_INIT,
-	HK_STR_CONCAT,
 	HK_STR_LIT,
 	HirEnum,
 	HirFunc,
@@ -575,83 +569,130 @@ fn test_file_label(path String) String {
 	return path.clone()
 }
 
+// The runner closure of one test file: calls the runtime's `run_plain_file` with the
+// file's tests, as closures, and their indices; the entry hands one such closure per
+// file to `run_test_files`.
+fn synthesize_file_runner(
+	var cx Checker,
+	file Int,
+	tests,
+	indices List[UInt32],
+	run_plain UInt32,
+) UInt32 {
+	sp := span_none()
+	int_list := cx.intern_list_ty(TY_INT)
+	test_list := cx.intern_list_ty(cx.intern_fn_ty([], make_result_ty(TY_VOID)))
+	runner_ty := cx.intern_fn_ty([int_list, TY_STRING], TY_VOID)
+	closures := tests.map(t => fn_ref_closure(cx, t, sp.clone()))
+	tests_ex := cx.hir.push_extra(closures.length().to_uint32() or 0)
+	for c in closures { _p := cx.hir.push_extra(c) }
+
+	tests_lit := cx.hir.add_node(HK_LIST_LIT, test_list, tests_ex, 0, sp.clone())
+	indices_ex := cx.hir.push_extra(indices.length().to_uint32() or 0)
+	for n in indices { _p := cx.hir.push_extra(n) }
+
+	indices_lit := cx.hir.add_node(HK_LIST_LIT, int_list, indices_ex, 0, sp.clone())
+	file_id := cx.hir.add_int(file)
+	file_lit := cx.hir.add_node(HK_INT_LIT, TY_INT, file_id, 0, sp.clone())
+	selected := cx.hir.add_node(HK_LOCAL_GET, int_list, 1, 0, sp.clone())
+	results := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, 2, 0, sp.clone())
+	args := [file_lit, tests_lit, indices_lit, selected, results]
+	call_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
+	for a in args { _p := cx.hir.push_extra(a) }
+
+	call := cx.hir.add_node(
+		HK_CALL,
+		cx.hir.funcs[run_plain.to_int()].ret_type,
+		run_plain,
+		call_ex,
+		sp.clone(),
+	)
+	stmt := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, call, 0, sp.clone())
+	body_ex := cx.hir.push_extra(stmt)
+	body := cx.hir.add_node(HK_BLOCK, TY_VOID, body_ex, 1, sp.clone())
+	rid := cx.hir.funcs.length().to_uint32() or 0
+	cx.body_nodes.append(AST_NONE)
+	cx.body_mod_ids.append(0)
+	cx.fn_decl_nodes.append(AST_NONE)
+	cx.fn_substs.append(Map[String, UInt32]())
+	cx.hir.funcs.append(
+		HirFunc(
+			id: rid,
+			name: f"__ms_runner_{file}",
+			exported: false,
+			is_extern: false,
+			purity: PURITY_EFFECTFUL,
+			param_names: ["__env", "selected", "results"],
+			param_types: [TY_INT, int_list, TY_STRING],
+			ret_type: TY_VOID,
+			local_names: ["__env", "selected", "results"],
+			local_types: [TY_INT, int_list, TY_STRING],
+			local_mut: [true, false, false],
+			body: body,
+			span: sp.clone(),
+			param_is_var: [true, false, false],
+			param_defaults: [HIR_NONE, HIR_NONE, HIR_NONE],
+		)
+	)
+	return cx.hir.add_node(HK_CLOSURE, runner_ty, rid, HIR_NONE, sp)
+}
+
+// The test entry: `main` returns `run_test_files([runner, ...])`, one runner per file
+// with tests, in module order.
+// `test_mods[k]` is the module of test `k`; the tests of a module are consecutive.
 fn synthesize_test_main(
 	var cx Checker,
 	test_fids List[UInt32],
-	test_names List[String],
+	test_mods List[Int],
+	run_files,
+	run_plain UInt32,
 ) Void {
 	sp := span_none()
-	res_ty := make_result_ty(TY_VOID)
-	var lnames = ["__failed", "__res"]
-	var ltypes = [TY_INT, res_ty]
-	var lmut = [true, true]
-	iz0 := cx.hir.add_int(0)
-	z0 := cx.hir.add_node(HK_INT_LIT, TY_INT, iz0, 0, sp.clone())
-	var stmts = [cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, 0, z0, sp.clone())]
+	var runners = List[UInt32]()
+	var k = 0
+	var file = 0
 
-	for k in 0..test_fids.length() {
-		fid := test_fids[k]
-		tname := test_names[k]
-		cex := cx.hir.push_extra(0)
-		call_t := cx.hir.add_node(HK_CALL, res_ty, fid, cex, sp.clone())
-		stmts.append(cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, 1, call_t, sp.clone()))
+	while k < test_fids.length() {
+		module := test_mods[k]
+		var tests = List[UInt32]()
+		var indices = List[UInt32]()
 
-		g_res0 := cx.hir.add_node(HK_LOCAL_GET, res_ty, 1, 0, sp.clone())
-		is_ok := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_res0, 0, sp.clone())
-		pass_sid := cx.hir.strings.intern(f"__MS_TEST_PASS__\t{k}\t{tname}")
-		pass_str := cx.hir.add_node(HK_STR_LIT, TY_STRING, pass_sid, 0, sp.clone())
-		pass_pr := cx.hir.add_node(HK_PRINT, TY_VOID, pass_str, 0, sp.clone())
-		pex := cx.hir.push_extra(pass_pr)
-		then_b := cx.hir.add_node(HK_BLOCK, TY_VOID, pex, 1, sp.clone())
-		fail_sid := cx.hir.strings.intern(f"__MS_TEST_FAIL__\t{k}\t{tname}\t")
-		fail_pre := cx.hir.add_node(HK_STR_LIT, TY_STRING, fail_sid, 0, sp.clone())
-		g_res1 := cx.hir.add_node(HK_LOCAL_GET, res_ty, 1, 0, sp.clone())
-		err_msg := cx.hir.add_node(HK_RES_UNWRAP_ERR, TY_STRING, g_res1, 0, sp.clone())
-		fail_str := cx.hir.add_node(
-			HK_STR_CONCAT,
-			TY_STRING,
-			fail_pre,
-			err_msg,
-			sp.clone(),
-		)
-		fail_pr := cx.hir.add_node(HK_PRINT, TY_VOID, fail_str, 0, sp.clone())
-		g_f0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, 0, 0, sp.clone())
-		i1 := cx.hir.add_int(1)
-		one := cx.hir.add_node(HK_INT_LIT, TY_INT, i1, 0, sp.clone())
-		inc := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_f0, one, sp.clone())
-		set_f := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, 0, inc, sp.clone())
-		fex := cx.hir.push_extra(fail_pr)
-		_sf := cx.hir.push_extra(set_f)
-		else_b := cx.hir.add_node(HK_BLOCK, TY_VOID, fex, 2, sp.clone())
-		ie := cx.hir.push_extra(then_b)
-		_eb := cx.hir.push_extra(else_b)
-		stmts.append(cx.hir.add_node(HK_IF, TY_VOID, is_ok, ie, sp.clone()))
+		while k < test_fids.length() and test_mods[k] == module {
+			tests.append(test_fids[k])
+
+			index_id := cx.hir.add_int(k)
+			indices.append(cx.hir.add_node(HK_INT_LIT, TY_INT, index_id, 0, sp.clone()))
+			k += 1
+		}
+
+		runners.append(synthesize_file_runner(cx, file, tests, indices, run_plain))
+		file += 1
 	}
 
-	g_f1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, 0, 0, sp.clone())
-	iz1 := cx.hir.add_int(0)
-	z1 := cx.hir.add_node(HK_INT_LIT, TY_INT, iz1, 0, sp.clone())
-	is_zero := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, g_f1, z1, sp.clone())
-	ir0 := cx.hir.add_int(0)
-	r0 := cx.hir.add_node(HK_INT_LIT, TY_INT, ir0, 0, sp.clone())
-	ir1 := cx.hir.add_int(1)
-	r1 := cx.hir.add_node(HK_INT_LIT, TY_INT, ir1, 0, sp.clone())
-	rie := cx.hir.push_extra(r0)
-	_re := cx.hir.push_extra(r1)
-	code_e := cx.hir.add_node(HK_IF, TY_INT, is_zero, rie, sp.clone())
-	stmts.append(cx.hir.add_node(HK_RETURN, TY_VOID, code_e, 0, sp.clone()))
+	runner_list := cx.intern_list_ty(
+		cx.intern_fn_ty([cx.intern_list_ty(TY_INT), TY_STRING], TY_VOID)
+	)
+	list_ex := cx.hir.push_extra(runners.length().to_uint32() or 0)
+	for r in runners { _p := cx.hir.push_extra(r) }
 
-	bex := cx.hir.extra.length().to_uint32() or 0
-	for st in stmts { _p := cx.hir.push_extra(st) }
-
-	body := cx.hir.add_node(
-		HK_BLOCK,
-		TY_VOID,
-		bex,
-		stmts.length().to_uint32() or 0,
+	runners_lit := cx.hir.add_node(HK_LIST_LIT, runner_list, list_ex, 0, sp.clone())
+	call_ex := cx.hir.push_extra(1)
+	_arg := cx.hir.push_extra(runners_lit)
+	call := cx.hir.add_node(
+		HK_CALL,
+		cx.hir.funcs[run_files.to_int()].ret_type,
+		run_files,
+		call_ex,
 		sp.clone(),
 	)
+	ret := cx.hir.add_node(HK_RETURN, TY_VOID, call, 0, sp.clone())
+	body_ex := cx.hir.push_extra(ret)
+	body := cx.hir.add_node(HK_BLOCK, TY_VOID, body_ex, 1, sp.clone())
 	mfid := cx.hir.funcs.length().to_uint32() or 0
+	cx.body_nodes.append(AST_NONE)
+	cx.body_mod_ids.append(0)
+	cx.fn_decl_nodes.append(AST_NONE)
+	cx.fn_substs.append(Map[String, UInt32]())
 	cx.hir.funcs.append(
 		HirFunc(
 			id: mfid,
@@ -662,9 +703,9 @@ fn synthesize_test_main(
 			param_names: [],
 			param_types: [],
 			ret_type: TY_INT,
-			local_names: lnames,
-			local_types: ltypes,
-			local_mut: lmut,
+			local_names: [],
+			local_types: [],
+			local_mut: [],
 			body: body,
 			span: sp,
 		)
@@ -719,8 +760,20 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 
 	var test_fids = List[UInt32]()
 	var test_names = List[String]()
+	var test_mods = List[Int]()
+	var run_files = HIR_NONE
+	var run_plain = HIR_NONE
 
 	if include_tests {
+		for mi in 0..graph.modules.length() {
+			if not graph.modules[mi].path.ends_with(
+				"/internal/test_runner.ms"
+			) { continue }
+
+			run_files = mod_fns[mi].get("run_test_files") or HIR_NONE
+			run_plain = mod_fns[mi].get("run_plain_file") or HIR_NONE
+		}
+
 		for i in 0..cx.hir.funcs.length() {
 			if cx.hir.funcs[i].name == "main" {
 				cx.hir.funcs[i].name = "__ms_user_main"
@@ -741,7 +794,12 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 					decl
 				) != NK_TEST_DECL { continue }
 
-				tname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+				raw_name := mod.ast.strings.get(mod.ast.lhs(decl))
+				tname := if raw_name.starts_with("\"") and raw_name.length() >= 2 {
+					raw_name.slice(1, raw_name.length() - 1)
+				} else {
+					raw_name.clone()
+				}
 				tid := cx.hir.funcs.length().to_uint32() or 0
 				t_sym := f"__ms_test_{test_fids.length()}"
 				cx.body_nodes.append(mod.ast.rhs(decl))
@@ -767,8 +825,14 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 				)
 				test_fids.append(tid)
 				test_names.append(f"{flabel}::{tname}")
+				test_mods.append(mi)
 			}
 		}
+	}
+
+	if include_tests and not test_fids.is_empty() {
+		cx.pending_funcs.append(run_files)
+		cx.pending_funcs.append(run_plain)
 	}
 
 	var checked = cx.hir.funcs.map(_f => false)
@@ -934,7 +998,9 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 	}
 
 	if include_tests {
-		synthesize_test_main(cx, test_fids, test_names)
+		cx.hir.test_names = test_names
+		synthesize_test_main(cx, test_fids, test_mods, run_files, run_plain)
 	}
+
 	return cx.hir
 }
