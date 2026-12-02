@@ -56,7 +56,7 @@ export HK_RES_OK UInt8 := 55  // a=val_expr (or 0), b=0 (ty=T!)
 export HK_RES_ERR UInt8 := 56  // a=err_expr, b=0 (ty=T!)
 export HK_RES_IS_OK UInt8 := 57  // a=res_expr, b=0 (ty=TY_BOOL)
 export HK_RES_UNWRAP_OK UInt8 := 58  // a=res_expr, b=0 (ty=T)
-export HK_RES_UNWRAP_ERR UInt8 := 59  // a=res_expr, b=0 (ty=TY_STRING)
+export HK_RES_UNWRAP_ERR UInt8 := 59  // a=res_expr, b=0 (ty=E)
 export HK_TRY UInt8 := 60  // a=res_expr, b=0 (ty=T)
 export HK_MATCH UInt8 := 61  // a=scrutinee, b=extra_idx -> [arms, (pkind, pval, bc, (lid, fidx)..., body)...]
 export HK_STR_CONCAT UInt8 := 62  // a=lhs, b=rhs
@@ -136,6 +136,7 @@ export PAT_NULL UInt32 := 3
 export PAT_ENUM UInt32 := 4
 export PAT_OK UInt32 := 5
 export PAT_ERR UInt32 := 6
+export PAT_NOT_NULL UInt32 := 7
 
 export type HirStruct {
 	id UInt32
@@ -207,6 +208,9 @@ export type HirModule {
 	map_keys List[UInt32] = []
 	map_vals List[UInt32] = []
 	promise_inners List[UInt32] = []
+	result_oks List[UInt32] = []
+	result_errs List[UInt32] = []
+	error_struct_ty UInt32 = 0
 	fn_sig_params List[List[UInt32]] = []
 	fn_sig_param_vars List[List[Bool]] = []
 	fn_sig_rets List[UInt32] = []

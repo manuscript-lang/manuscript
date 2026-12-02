@@ -237,10 +237,17 @@ import (
 	PAT_ENUM,
 	PAT_ERR,
 	PAT_INT,
+	PAT_NOT_NULL,
 	PAT_NULL,
 	PAT_OK,
 	PAT_WILD from "@hir/hir.ms",
-	TY_BOOL, TY_INT, TY_INT32, TY_STRING, TY_VOID from "@hir/types.ms",
+	TY_BOOL,
+	TY_INT,
+	TY_INT32,
+	TY_STRING,
+	TY_VOID,
+	is_result_ty,
+	result_idx from "@hir/types.ms",
 	Span, span_none from "@syntax/span.ms",
 )
 
@@ -797,7 +804,14 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_TRY {
-		rv := self.lower_expr(hir, hir.lhs(node))
+		rv_hir := hir.lhs(node)
+		rv_ty := hir.ty(rv_hir)
+		err_ty := if is_result_ty(rv_ty) {
+			hir.result_errs[result_idx(rv_ty)]
+		} else {
+			TY_STRING
+		}
+		rv := self.lower_expr(hir, rv_hir)
 		is_ok := self.func.emit(self.cur, MOP_RES_IS_OK, TY_BOOL, rv, 0, span.clone())
 		ok_blk := self.func.new_block()
 		err_blk := self.func.new_block()
@@ -806,14 +820,7 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		self.func.terminate(self.cur, MOP_BRIF, is_ok, bex, span.clone())
 		self.cur = err_blk
 
-		ev := self.func.emit(
-			self.cur,
-			MOP_RES_UNWRAP_ERR,
-			TY_STRING,
-			rv,
-			0,
-			span.clone(),
-		)
+		ev := self.func.emit(self.cur, MOP_RES_UNWRAP_ERR, err_ty, rv, 0, span.clone())
 		er := self.func.emit(
 			self.cur,
 			MOP_RES_ERR,
@@ -1406,7 +1413,7 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		self.func.terminate(self.cur, MOP_BRIF, is_s, bex, span.clone())
 		self.cur = hit_blk
 
-		ok_ty := ty - 40000
+		ok_ty := hir.result_oks[result_idx(ty)]
 		uv := self.func.emit(self.cur, MOP_NULLABLE_UNWRAP, ok_ty, ov, 0, span.clone())
 		rv := self.func.emit(self.cur, MOP_RES_OK, ty, uv, 0, span.clone())
 		_s0 := self.func.emit(
@@ -2076,6 +2083,15 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 					span.clone(),
 				)
 				cond = self.func.emit(self.cur, MOP_NOT, TY_BOOL, is_s, 0, span.clone())
+			} else if pkind == PAT_NOT_NULL {
+				cond = self.func.emit(
+					self.cur,
+					MOP_IS_NOT_NULL,
+					TY_BOOL,
+					scrut_v,
+					0,
+					span.clone(),
+				)
 			} else if pkind == PAT_ENUM {
 				tv := self.func.emit(
 					self.cur,
@@ -2162,6 +2178,17 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 					0,
 					span.clone(),
 				)
+			} else if pkind == PAT_NOT_NULL {
+				ext_v = self.func.emit(
+					self.cur,
+					MOP_NULLABLE_UNWRAP,
+					lty,
+					scrut_v,
+					0,
+					span.clone(),
+				)
+			} else if pkind == PAT_WILD {
+				ext_v = scrut_v
 			}
 
 			if ext_v != MIR_NONE {
@@ -2232,7 +2259,10 @@ fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
 	lf.lower_stmt(hir, f.body)
 
 	if not lf.func.is_terminated(lf.cur) {
-		if f.ret_type >= 40000 and (f.ret_type - 40000) == TY_VOID {
+		if (
+			is_result_ty(f.ret_type)
+			and hir.result_oks[result_idx(f.ret_type)] == TY_VOID
+		) {
 			ok_v := lf.func.emit(
 				lf.cur,
 				MOP_RES_OK,
@@ -2301,6 +2331,9 @@ export fn lower_hir(hir HirModule) MirModule {
 		map_keys: hir.map_keys.clone(),
 		map_vals: hir.map_vals.clone(),
 		promise_inners: hir.promise_inners.clone(),
+		result_oks: hir.result_oks.clone(),
+		result_errs: hir.result_errs.clone(),
+		error_struct_ty: hir.error_struct_ty,
 		source_files: hir.source_files.clone(),
 		source_line_starts: hir.source_line_starts.clone(),
 	)

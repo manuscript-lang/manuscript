@@ -7,7 +7,6 @@ import (
 	environment from "@std/os/env.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	TY_ERROR_VAL,
 	align_shift,
 	align_up,
 	has_sret,
@@ -137,7 +136,6 @@ test "cl_abi C-ABI layouts match runtime structs" {
 
 	// Runtime builtins
 	expect_equal(type_layout(mod, MIR_TY_STRING).size, 16)?
-	expect_equal(type_layout(mod, TY_ERROR_VAL).size, 16)?
 	expect_equal(type_layout(mod, MIR_TY_BYTES).size, 24)?
 	expect_equal(type_layout(mod, MIR_TY_LIST_BASE).size, 24)?
 	expect_equal(type_layout(mod, MIR_TY_MAP_BASE).size, 56)?
@@ -178,13 +176,18 @@ test "cl_abi C-ABI layouts match runtime structs" {
 	expect_equal(nb.offsets[1], 1)?
 
 	// Result[Int, String] and Result[Void, String]
-	ri := type_layout(mod, MIR_TY_RESULT_BASE + MIR_TY_INT)
+	mod_r := MirModule(
+		funcs: [],
+		result_oks: [MIR_TY_INT, MIR_TY_VOID],
+		result_errs: [MIR_TY_STRING, MIR_TY_STRING],
+	)
+	ri := type_layout(mod_r, MIR_TY_RESULT_BASE)
 	expect_equal(ri.size, 32)?
 	expect_equal(ri.offsets[0], 0)?
 	expect_equal(ri.offsets[1], 8)?
 	expect_equal(ri.offsets[2], 16)?
 
-	rv := type_layout(mod, MIR_TY_RESULT_BASE + MIR_TY_VOID)
+	rv := type_layout(mod_r, MIR_TY_RESULT_BASE + 1)
 	expect_equal(rv.size, 24)?
 	expect_equal(rv.offsets[0], 0)?
 	expect_equal(rv.offsets[1], 1)?
@@ -233,14 +236,7 @@ test "emit_cranelift_object emits valid object for aggregates and runtime" {
 		f.spans[0].clone(),
 	)
 	nu := f.emit(b0, MOP_NULLABLE_UNWRAP, MIR_TY_INT, nw, 0, f.spans[0].clone())
-	ro := f.emit(
-		b0,
-		MOP_RES_OK,
-		MIR_TY_RESULT_BASE + MIR_TY_INT,
-		nu,
-		0,
-		f.spans[0].clone(),
-	)
+	ro := f.emit(b0, MOP_RES_OK, MIR_TY_RESULT_BASE, nu, 0, f.spans[0].clone())
 	_rok := f.emit(b0, MOP_RES_IS_OK, MIR_TY_BOOL, ro, 0, f.spans[0].clone())
 	ex := f.push_extra(1)
 	_e1 := f.push_extra(nu)
@@ -253,6 +249,8 @@ test "emit_cranelift_object emits valid object for aggregates and runtime" {
 		uses_runtime: true,
 		list_elems: [MIR_TY_INT],
 		map_keys: [MIR_TY_STRING],
+		result_oks: [MIR_TY_INT],
+		result_errs: [MIR_TY_STRING],
 		map_vals: [MIR_TY_INT],
 	)
 	obj_res := emit_cranelift_object(cl_lib, mod)
@@ -361,7 +359,7 @@ test "MsTypeDesc registers distinct descriptors for Nullable, Result, and Promis
 	if cl_lib == "" { return }
 
 	ty_opt_i := MIR_TY_NULLABLE_BASE + MIR_TY_INT
-	ty_res_i := MIR_TY_RESULT_BASE + MIR_TY_INT
+	ty_res_i := MIR_TY_RESULT_BASE
 	ty_prom_i := MIR_TY_PROMISE_BASE
 	mod := MirModule(
 		funcs: [],
@@ -370,6 +368,8 @@ test "MsTypeDesc registers distinct descriptors for Nullable, Result, and Promis
 		map_keys: [MIR_TY_STRING],
 		map_vals: [ty_opt_i],
 		promise_inners: [MIR_TY_INT],
+		result_oks: [MIR_TY_INT],
+		result_errs: [MIR_TY_STRING],
 	)
 	expect_equal(type_layout(mod, ty_opt_i).size, 16)?
 	expect_equal(type_layout(mod, ty_res_i).size, 32)?

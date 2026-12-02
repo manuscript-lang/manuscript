@@ -140,11 +140,92 @@ fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 	return module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
 }
 
+fn mir_result_ok(module MirModule, ty UInt32) UInt32 {
+	if ty >= MIR_TY_RESULT_BASE {
+		idx := (ty - MIR_TY_RESULT_BASE).to_int()
+		if idx < module.result_oks.length() { return module.result_oks[idx] }
+	}
+
+	return MIR_TY_VOID
+}
+
+fn mir_result_err(module MirModule, ty UInt32) UInt32 {
+	if ty >= MIR_TY_RESULT_BASE {
+		idx := (ty - MIR_TY_RESULT_BASE).to_int()
+		if idx < module.result_errs.length() { return module.result_errs[idx] }
+	}
+
+	if module.error_struct_ty != 0 { return module.error_struct_ty }
+
+	return MIR_TY_STRING
+}
+
+fn emit_extern_error_helper(module MirModule, var lines List[String]) Void {
+	if module.error_struct_ty == 0 or not module.uses_runtime { return }
+
+	err_t := llvm_ty(module, module.error_struct_ty)
+	kinds := [
+		"EAUTH", "EINVAL", "ERANGE", "EOVERFLOW", "EBADMSG", "ENOENT", "EEXIST",
+		"ENOTEMPTY", "EACCES", "ENOTSUP", "EBADF", "EIO", "EAGAIN", "ETIMEDOUT",
+		"EOVERFLOW", "ENOTTY", "EAUTH", "EBUSY", "EAUTH", "ENAMETOOLONG", "ELOOP",
+		"ENOSPC", "EROFS", "EXDEV", "EMFILE"
+	]
+
+	for k in 0..kinds.length() {
+		ks := kinds[k]
+		lines.append(
+			f"@.ms_sk_{k} = private unnamed_addr constant [{ks.length()} x i8] c\"{ks}\""
+		)
+	}
+
+	lines.append(
+		f"define internal {err_t} @__ms_extern_error(i8 %st, %MsString %msg) \{"
+	)
+	lines.append("entry:")
+	lines.append("  %is_ok = icmp eq i8 %st, 0")
+	lines.append("  br i1 %is_ok, label %ok_ret, label %err_path")
+	lines.append("ok_ret:")
+	lines.append(f"  ret {err_t} zeroinitializer")
+	lines.append("err_path:")
+	lines.append("  call void @msrt_native_failed(i8 %st)")
+	lines.append("  switch i8 %st, label %k_0 [")
+	for k in 1..kinds.length() {
+		lines.append(f"    i8 {k}, label %k_{k}")
+	}
+	lines.append("  ]")
+
+	for k in 0..kinds.length() {
+		lines.append(f"k_{k}:")
+		lines.append("  br label %done")
+	}
+
+	lines.append("done:")
+
+	var phi_parts = List[String]()
+
+	for k in 0..kinds.length() {
+		ks := kinds[k]
+		phi_parts.append(
+			f"[ \{ ptr @.ms_sk_{k}, i64 {STATIC_STR_TAG + ks.length()} \}, %k_{k} ]"
+		)
+	}
+
+	lines.append(f"  %ks = phi %MsString {phi_parts.join(", ")}")
+	lines.append("  %k0 = insertvalue { i1, %MsString } zeroinitializer, i1 true, 0")
+	lines.append("  %k1 = insertvalue { i1, %MsString } %k0, %MsString %ks, 1")
+	lines.append(f"  %e0 = insertvalue {err_t} zeroinitializer, %MsString %msg, 0")
+	lines.append(f"  %e1 = insertvalue {err_t} %e0, \{ i1, %MsString \} %k1, 1")
+	lines.append(f"  ret {err_t} %e1")
+	lines.append("}")
+}
+
 fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty >= MIR_TY_RESULT_BASE {
-		ok_id := ty - MIR_TY_RESULT_BASE
+		ok_id := mir_result_ok(module, ty)
+		err_id := mir_result_err(module, ty)
 		ok_t := if ok_id == MIR_TY_VOID { "i8" } else { llvm_ty(module, ok_id) }
-		return f"\{ i1, {ok_t}, %MsString \}"
+		err_t := if err_id == MIR_TY_VOID { "i8" } else { llvm_ty(module, err_id) }
+		return f"\{ i1, {ok_t}, {err_t} \}"
 	}
 
 	if ty >= MIR_TY_NULLABLE_BASE {
@@ -154,7 +235,13 @@ fn llvm_ty(module MirModule, ty UInt32) String {
 
 	if ty >= MIR_TY_PROMISE_BASE {
 		inner := module.promise_inners[(ty - MIR_TY_PROMISE_BASE).to_int()]
-		return llvm_ty(module, MIR_TY_RESULT_BASE + inner)
+		ok_t := if inner == MIR_TY_VOID { "i8" } else { llvm_ty(module, inner) }
+		err_t := if module.error_struct_ty != 0 {
+			llvm_ty(module, module.error_struct_ty)
+		} else {
+			"%MsString"
+		}
+		return f"\{ i1, {ok_t}, {err_t} \}"
 	}
 
 	if ty >= MIR_TY_MAP_BASE { return "%MsMap" }
@@ -164,7 +251,7 @@ fn llvm_ty(module MirModule, ty UInt32) String {
 	}
 	if ty == MIR_TY_VOID { return "void" }
 	if ty == MIR_TY_BOOL { return "i1" }
-	if ty == MIR_TY_STRING or ty == 15 { return "%MsString" }
+	if ty == MIR_TY_STRING { return "%MsString" }
 	if ty == MIR_TY_BYTES { return "%MsList" }
 	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "i8" }
 	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "i16" }
@@ -1219,7 +1306,7 @@ fn emit_inst(
 	if op == MOP_RES_OK {
 		rty := llvm_ty(module, ty)
 
-		if a == MIR_NONE or (ty - MIR_TY_RESULT_BASE) == MIR_TY_VOID {
+		if a == MIR_NONE or mir_result_ok(module, ty) == MIR_TY_VOID {
 			lines.append(f"  %v{id} = insertvalue {rty} zeroinitializer, i1 true, 0")
 			return
 		}
@@ -1245,8 +1332,16 @@ fn emit_inst(
 			return
 		}
 
+		err_id := mir_result_err(module, ty)
+
+		if a == MIR_NONE or err_id == MIR_TY_VOID {
+			lines.append(f"  %v{id} = insertvalue {rty} zeroinitializer, i1 false, 0")
+			return
+		}
+
+		err_t := llvm_ty(module, err_id)
 		lines.append(f"  %re_{id} = insertvalue {rty} zeroinitializer, i1 false, 0")
-		lines.append(f"  %v{id} = insertvalue {rty} %re_{id}, %MsString %v{a}, 2")
+		lines.append(f"  %v{id} = insertvalue {rty} %re_{id}, {err_t} %v{a}, 2")
 		return
 	}
 
@@ -1658,7 +1753,8 @@ fn emit_inst(
 					)
 				}
 			} else if ty >= MIR_TY_RESULT_BASE {
-				ok_id := ty - MIR_TY_RESULT_BASE
+				ok_id := mir_result_ok(module, ty)
+				err_id := mir_result_err(module, ty)
 				rty := llvm_ty(module, ty)
 				lines.append(f"  %ee_{id} = alloca %MsString")
 				lines.append(f"  store %MsString zeroinitializer, ptr %ee_{id}")
@@ -1673,9 +1769,24 @@ fn emit_inst(
 					lines.append(
 						f"  %e0_{id} = insertvalue {rty} zeroinitializer, i1 %eb_{id}, 0"
 					)
-					lines.append(
-						f"  %v{id} = insertvalue {rty} %e0_{id}, %MsString %ev_{id}, 2"
-					)
+
+					if err_id == module.error_struct_ty and module.error_struct_ty != 0 {
+						err_t := llvm_ty(module, err_id)
+						lines.append(
+							f"  %es_{id} = call {err_t} @__ms_extern_error(i8 %eok_{id}, %MsString %ev_{id})"
+						)
+						lines.append(
+							f"  %v{id} = insertvalue {rty} %e0_{id}, {err_t} %es_{id}, 2"
+						)
+					} else if err_id == MIR_TY_STRING {
+						lines.append(
+							f"  %v{id} = insertvalue {rty} %e0_{id}, %MsString %ev_{id}, 2"
+						)
+					} else {
+						lines.append(
+							f"  %v{id} = select i1 true, {rty} %e0_{id}, {rty} %e0_{id}"
+						)
+					}
 				} else {
 					ok_ty := llvm_ty(module, ok_id)
 					lines.append(f"  %eo_{id} = alloca {ok_ty}")
@@ -1694,9 +1805,24 @@ fn emit_inst(
 					lines.append(
 						f"  %e1_{id} = insertvalue {rty} %e0_{id}, {ok_ty} %ov_{id}, 1"
 					)
-					lines.append(
-						f"  %v{id} = insertvalue {rty} %e1_{id}, %MsString %ev_{id}, 2"
-					)
+
+					if err_id == module.error_struct_ty and module.error_struct_ty != 0 {
+						err_t := llvm_ty(module, err_id)
+						lines.append(
+							f"  %es_{id} = call {err_t} @__ms_extern_error(i8 %eok_{id}, %MsString %ev_{id})"
+						)
+						lines.append(
+							f"  %v{id} = insertvalue {rty} %e1_{id}, {err_t} %es_{id}, 2"
+						)
+					} else if err_id == MIR_TY_STRING {
+						lines.append(
+							f"  %v{id} = insertvalue {rty} %e1_{id}, %MsString %ev_{id}, 2"
+						)
+					} else {
+						lines.append(
+							f"  %v{id} = select i1 true, {rty} %e1_{id}, {rty} %e1_{id}"
+						)
+					}
 				}
 			} else if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
 				inner_ty := llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)
@@ -2297,6 +2423,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_post_rem_zero()")
 		lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
 		lines.append("declare void @msrt_io_write_stderr(ptr)")
+		lines.append("declare void @msrt_native_failed(i8)")
 		lines.append(
 			"@.ms_err_prefix = private unnamed_addr constant [7 x i8] c\"error: \""
 		)
@@ -2432,20 +2559,21 @@ export fn emit_llvm_ir(module MirModule) String {
 		"exit", "malloc", "msrt_start", "msrt_fault_int_overflow",
 		"msrt_fault_int_range", "msrt_fault_posted", "msrt_post_index",
 		"msrt_post_div_zero", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
-		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_float_to_string",
-		"msrt_string_concat", "msrt_string_eq", "msrt_string_length",
-		"msrt_string_is_empty", "msrt_string_clone", "msrt_string_contains",
-		"msrt_string_starts_with", "msrt_string_ends_with", "msrt_string_slice",
-		"msrt_string_view_bytes", "msrt_string_split", "msrt_string_replace",
-		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
-		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
-		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
-		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
-		"msrt_bytes_view", "ms_list_extend_grow", "msrt_list_join_fast",
-		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_insert",
-		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
-		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
-		"msrt_map_remove", "msrt_map_copy", "msrt_map_keys", "msrt_map_values"
+		"msrt_io_write_stderr", "msrt_native_failed", "msrt_int_to_string",
+		"msrt_float_to_string", "msrt_string_concat", "msrt_string_eq",
+		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
+		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
+		"msrt_string_slice", "msrt_string_view_bytes", "msrt_string_split",
+		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
+		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
+		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
+		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
+		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
+		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
+		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
+		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
+		"msrt_map_clear", "msrt_map_remove", "msrt_map_copy", "msrt_map_keys",
+		"msrt_map_values"
 	] {
 		declared[rt_sym] = true
 	}
@@ -2506,7 +2634,7 @@ export fn emit_llvm_ir(module MirModule) String {
 				}
 			} else if f.ret_type >= MIR_TY_RESULT_BASE {
 				rty_s = "i8"
-				if (f.ret_type - MIR_TY_RESULT_BASE) != MIR_TY_VOID {
+				if mir_result_ok(module, f.ret_type) != MIR_TY_VOID {
 					ptys.append("ptr")
 				}
 				ptys.append("ptr")
@@ -2535,6 +2663,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		emit_func_with_dbg(module, f, f_idx, dbg, lines)
 	}
 
+	emit_extern_error_helper(module, lines)
+
 	if has_main {
 		if module.uses_runtime {
 			lines.append("define internal i64 @ms_entry_thunk() {")
@@ -2544,7 +2674,8 @@ export fn emit_llvm_ir(module MirModule) String {
 				lines.append("  ret i64 0")
 			} else if main_ret >= MIR_TY_RESULT_BASE {
 				rty := llvm_ty(module, main_ret)
-				ok_id := main_ret - MIR_TY_RESULT_BASE
+				ok_id := mir_result_ok(module, main_ret)
+				err_id := mir_result_err(module, main_ret)
 				lines.append(f"  %r = call {rty} @ms_fn_main()")
 				lines.append(f"  %ok = extractvalue {rty} %r, 0")
 				lines.append("  br i1 %ok, label %main_ok, label %main_err")
@@ -2565,19 +2696,33 @@ export fn emit_llvm_ir(module MirModule) String {
 				}
 
 				lines.append("main_err:")
-				lines.append(f"  %err = extractvalue {rty} %r, 2")
 				lines.append("  %pp = alloca %MsString")
-				lines.append("  %ep = alloca %MsString")
 				lines.append("  %np = alloca %MsString")
 				lines.append(
 					f"  store %MsString \{ ptr @.ms_err_prefix, i64 {STATIC_STR_TAG + 7} \}, ptr %pp"
 				)
-				lines.append("  store %MsString %err, ptr %ep")
 				lines.append(
 					f"  store %MsString \{ ptr @.ms_err_nl, i64 {STATIC_STR_TAG + 1} \}, ptr %np"
 				)
 				lines.append("  call void @msrt_io_write_stderr(ptr %pp)")
-				lines.append("  call void @msrt_io_write_stderr(ptr %ep)")
+
+				if err_id == MIR_TY_STRING {
+					lines.append(f"  %err = extractvalue {rty} %r, 2")
+					lines.append("  %ep = alloca %MsString")
+					lines.append("  store %MsString %err, ptr %ep")
+					lines.append("  call void @msrt_io_write_stderr(ptr %ep)")
+				} else if (
+					err_id == module.error_struct_ty
+					and module.error_struct_ty != 0
+				) {
+					err_t := llvm_ty(module, err_id)
+					lines.append(f"  %err = extractvalue {rty} %r, 2")
+					lines.append(f"  %emsg = extractvalue {err_t} %err, 0")
+					lines.append("  %ep = alloca %MsString")
+					lines.append("  store %MsString %emsg, ptr %ep")
+					lines.append("  call void @msrt_io_write_stderr(ptr %ep)")
+				}
+
 				lines.append("  call void @msrt_io_write_stderr(ptr %np)")
 				lines.append("  ret i64 1")
 			} else if main_ret >= MIR_TY_NULLABLE_BASE {

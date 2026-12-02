@@ -5,7 +5,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	TY_ERROR_VAL, declare_thunk_sig, map_or_set_idx, type_layout from "./cl_abi.ms",
+	declare_thunk_sig, map_or_set_idx, type_layout from "./cl_abi.ms",
 	CL_IMPORT,
 	CL_LOCAL,
 	CL_RELOC_DATA,
@@ -126,7 +126,7 @@ fn define_type_desc(
 }
 
 export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
-	if ty == MIR_TY_STRING or ty == TY_ERROR_VAL { return dt.desc_string }
+	if ty == MIR_TY_STRING { return dt.desc_string }
 	if ty == MIR_TY_BOOL { return dt.desc_bool }
 	if ty == MIR_TY_BYTES { return dt.desc_bytes }
 	if ty == MIR_TY_FLOAT64 { return dt.desc_float }

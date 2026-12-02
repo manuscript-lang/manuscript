@@ -72,7 +72,7 @@ export MOP_JMP UInt8 := 40  // a=target_blk, b=0
 export MOP_BRIF UInt8 := 41  // a=cond_val, b=extra_idx -> [then_blk, else_blk]
 export MOP_RET UInt8 := 42  // a=val_id (or 0 for Void), b=0
 // Additional value ops
-export MOP_RES_UNWRAP_ERR UInt8 := 43  // a=res_val, b=0 (ty=MIR_TY_STRING)
+export MOP_RES_UNWRAP_ERR UInt8 := 43  // a=res_val, b=0 (ty=E)
 export MOP_STR_CONCAT UInt8 := 44  // a=lhs, b=rhs (ty=MIR_TY_STRING)
 export MOP_STR_EQ UInt8 := 45  // a=lhs, b=rhs (ty=MIR_TY_BOOL)
 export MOP_STR_LEN UInt8 := 46  // a=str_val, b=0 (ty=MIR_TY_INT)
@@ -180,6 +180,9 @@ export type MirModule {
 	map_keys List[UInt32] = []
 	map_vals List[UInt32] = []
 	promise_inners List[UInt32] = []
+	result_oks List[UInt32] = []
+	result_errs List[UInt32] = []
+	error_struct_ty UInt32 = 0
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
 }

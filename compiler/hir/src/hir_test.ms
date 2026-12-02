@@ -149,7 +149,7 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	)
 	hir := check_project_hir(graph)
 	expect_equal(hir.diags.length(), 0)?
-	expect_equal(hir.structs.length(), 1)?
+	expect_equal(hir.structs.length(), 2)?
 	expect_equal(hir.funcs.length(), 2)?
 }
 
@@ -287,8 +287,8 @@ test "checks Map[K, V], Bytes (view_bytes), and List join/clone/append_all" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
-	expect_equal(hir.map_keys.length(), 1)?
-	expect_equal(hir.map_vals.length(), 1)?
+	expect_equal(hir.map_keys.length(), 2)?
+	expect_equal(hir.map_vals.length(), 2)?
 }
 
 test "checks List.map/filter, Range.map, nested lvalues, String split/replace/trim, Int.to_uint32" {

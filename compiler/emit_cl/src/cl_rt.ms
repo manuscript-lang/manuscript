@@ -3,7 +3,11 @@
 // Lazy runtime/C function declarations, cold fault/trap blocks, entry wrapper
 // (`msrt_start` + `ms_entry_thunk` + `main`), and DWARF srcloc helpers.
 import (
-	STATIC_STR_TAG, align_shift, result_ok_type, type_layout from "./cl_abi.ms",
+	STATIC_STR_TAG,
+	align_shift,
+	result_err_type,
+	result_ok_type,
+	type_layout from "./cl_abi.ms",
 	ClDataTable from "./cl_data.ms",
 	CL_EXPORT,
 	CL_EXT_NONE,
@@ -46,7 +50,11 @@ import (
 	ms_cl_store,
 	ms_cl_trap from "./cl_ffi.ms",
 	MS_EXIT_ABORT from "@abi/abi.ms",
-	MIR_TY_NULLABLE_BASE, MIR_TY_RESULT_BASE, MIR_TY_VOID, MirModule from "@mir/mir.ms",
+	MIR_TY_NULLABLE_BASE,
+	MIR_TY_RESULT_BASE,
+	MIR_TY_STRING,
+	MIR_TY_VOID,
+	MirModule from "@mir/mir.ms",
 )
 
 export CL_NO_RET UInt32 := 255
@@ -315,8 +323,19 @@ export fn emit_entry_wrapper(
 			write_err := rt_declare(rt, "msrt_io_write_stderr", [CL_I64], CL_NO_RET)
 			emit_write_static_stderr(b, write_err, dt.err_prefix_id, 7)
 
-			err_ptr := rt_ptr_add(b, sret, lay.offsets[2])
-			_e1 := ms_cl_call(b, write_err, [err_ptr], 0)
+			err_id := result_err_type(module, main_ret)
+
+			if (
+				err_id == MIR_TY_STRING
+				or (
+					err_id == module.error_struct_ty
+					and module.error_struct_ty != 0
+				)
+			) {
+				err_ptr := rt_ptr_add(b, sret, lay.offsets[2])
+				_e1 := ms_cl_call(b, write_err, [err_ptr], 0)
+			}
+
 			emit_write_static_stderr(b, write_err, dt.err_nl_id, 1)
 			ms_cl_ret(b, [ms_cl_iconst(b, CL_I64, 1)])
 		} else if main_ret >= MIR_TY_NULLABLE_BASE {

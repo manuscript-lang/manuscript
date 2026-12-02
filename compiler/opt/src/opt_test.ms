@@ -221,8 +221,8 @@ test "folds nullable, result, struct, and enum wrapper/aggregate identities" {
 		}
 
 		enum Shape {
-			Circle(Int)
-			Rect(Int, Int)
+			Circle(r Int)
+			Rect(w Int, h Int)
 		}
 
 		export fn fold_agg(a, b Int) Int {
@@ -451,7 +451,7 @@ test "prunes dead functions while preserving main, exported, closure, and iface 
 		export fn exported_fn() Int => 10
 
 		fn main() Void {
-			f := (x Int) => used_in_closure(x)
+			f := fn(x Int) Int => used_in_closure(x)
 			_r := f(3)
 			g Greeter := Dog(4)
 			_a := g.greet()

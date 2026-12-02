@@ -63,7 +63,6 @@ import (
 	is_map_ty,
 	is_nullable_ty,
 	is_struct_ty,
-	make_result_ty,
 	struct_idx from "./types.ms",
 	AST_NONE,
 	Ast,
@@ -107,6 +106,9 @@ fn register_project_structs(
 	var mod_const_types List[Map[String, UInt32]],
 	var mod_const_exprs List[Map[String, ConstDeclRef]],
 ) Void {
+	err_ty := cx.ensure_error_struct()
+	err_sid := struct_idx(err_ty).to_uint32() or 0
+
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		ast := graph.modules[mi].ast
@@ -140,6 +142,19 @@ fn register_project_structs(
 				or tag == NK_EXTERN_TYPE
 			) {
 				sname := ast.strings.get(ast.lhs(decl)).clone()
+
+				if (
+					tag == NK_TYPE_DECL
+					and sname == "Error"
+					and graph.modules[mi].is_stdlib
+					and graph.modules[mi].path.ends_with(
+						"/core/core.ms"
+					)
+				) {
+					mod_structs[mi][sname] = err_sid
+					continue
+				}
+
 				mangled := f"m{mi}__{sname}"
 				sid := cx.hir.structs.length().to_uint32() or 0
 				mod_structs[mi][sname] = sid
@@ -170,7 +185,11 @@ fn register_project_structs(
 	cx.mod_enum_scopes = []
 
 	for mi in 0..graph.modules.length() {
-		cx.mod_struct_scopes.append(load_import_structs(graph, mi, mod_structs))
+		var scope = load_import_structs(graph, mi, mod_structs)
+		if not scope.contains(
+			"Error"
+		) { scope["Error"] = err_sid }
+		cx.mod_struct_scopes.append(scope)
 		cx.mod_enum_scopes.append(load_import_structs(graph, mi, mod_enums))
 	}
 
@@ -220,6 +239,8 @@ fn register_project_structs(
 			sname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
 			is_gen := not mod.ast.type_params(decl).is_empty()
 			sid := mod_structs[mi].get(sname) or 0
+			if sid == err_sid { continue }
+
 			ex := mod.ast.rhs(decl).to_int()
 			fc := mod.ast.extra[ex + 1].to_int()
 			var fnames = List[String]()
@@ -854,7 +875,9 @@ fn synthesize_file_runner(
 ) UInt32 {
 	sp := span_none()
 	int_list := cx.intern_list_ty(TY_INT)
-	test_list := cx.intern_list_ty(cx.intern_fn_ty([], make_result_ty(TY_VOID)))
+	test_list := cx.intern_list_ty(
+		cx.intern_fn_ty([], cx.intern_default_result_ty(TY_VOID))
+	)
 	runner_ty := cx.intern_fn_ty([int_list, TY_STRING], TY_VOID)
 	closures := tests.map(t => fn_ref_closure(cx, t, sp.clone()))
 	tests_ex := cx.hir.push_extra(closures.length().to_uint32() or 0)
@@ -1105,7 +1128,7 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 			}
 		}
 
-		res_void := make_result_ty(TY_VOID)
+		res_void := cx.intern_default_result_ty(TY_VOID)
 
 		for mid_u in graph.topo_order {
 			mi := mid_u.to_int()
@@ -1213,6 +1236,12 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirMo
 				mod_const_types,
 				mod_const_exprs,
 			)
+			if not cx.struct_index.contains("Error") and cx.error_struct_ty != 0 {
+				cx.struct_index["Error"] = (
+					struct_idx(cx.error_struct_ty).to_uint32()
+					or 0
+				)
+			}
 			loaded = mi
 		}
 

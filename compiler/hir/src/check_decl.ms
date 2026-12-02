@@ -143,6 +143,9 @@ export fn check_ast_impl(ast Ast) HirModule {
 	)
 	cx.hir.diags.append_all(ast.diags.clone())
 
+	err_ty := cx.ensure_error_struct()
+	cx.struct_index["Error"] = struct_idx(err_ty).to_uint32() or 0
+
 	// Pass 0: register constants, nominal structs, extern types, and enums.
 	var non_int_const_decls = List[UInt32]()
 

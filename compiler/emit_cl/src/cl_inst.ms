@@ -4,7 +4,6 @@
 // Cranelift IR with direct scalars and stack-slot-backed aggregates.
 import (
 	STATIC_STR_TAG,
-	TY_ERROR_VAL,
 	align_shift,
 	cl_scalar_ty,
 	declare_thunk_sig,
@@ -15,6 +14,7 @@ import (
 	is_scalar_ty,
 	is_unsigned_ty,
 	map_or_set_idx,
+	result_err_type,
 	result_ok_type,
 	same_abi_ty,
 	type_layout from "./cl_abi.ms",
@@ -481,7 +481,7 @@ fn emit_cmp_op(b UInt64, var rt ClRt, op UInt8, op_ty, lhs, rhs UInt32) UInt32 {
 		return ms_cl_fcmp(b, cc, lhs, rhs)
 	}
 
-	if op_ty == MIR_TY_STRING or op_ty == TY_ERROR_VAL {
+	if op_ty == MIR_TY_STRING {
 		cmp_fn := rt_declare(rt, "msrt_string_compare", [CL_I64, CL_I64], CL_I64)
 		rets := ms_cl_call(b, cmp_fn, [lhs, rhs], 1)
 		z := ms_cl_iconst(b, CL_I64, 0)
@@ -1273,6 +1273,7 @@ fn emit_extern_call(
 	module MirModule,
 	f MirFunc,
 	var cx ClFnCx,
+	var rt ClRt,
 	i Int,
 	ty,
 	a,
@@ -1334,7 +1335,8 @@ fn emit_extern_call(
 	}
 
 	if ty >= MIR_TY_RESULT_BASE {
-		ok_id := ty - MIR_TY_RESULT_BASE
+		ok_id := result_ok_type(module, ty)
+		err_id := result_err_type(module, ty)
 		lay := type_layout(module, ty)
 		out := zero_val(b, module, ty)
 		if ok_id != MIR_TY_VOID {
@@ -1347,6 +1349,20 @@ fn emit_extern_call(
 		// C extern T! returns 0 == Ok
 		ok_b := ms_cl_icmp(b, CL_EQ, rets[0], ms_cl_iconst(b, CL_I8, 0))
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+
+		if err_id == module.error_struct_ty and module.error_struct_ty != 0 {
+			fail_blk := ms_cl_block_new(b)
+			cont_blk := ms_cl_block_new(b)
+			empty List[UInt32] := []
+			ms_cl_brif(b, ok_b, cont_blk, empty, fail_blk, empty)
+			ms_cl_enter(b, fail_blk)
+
+			nf_fn := rt_declare(rt, "msrt_native_failed", [CL_I8], CL_NO_RET)
+			_nf := ms_cl_call(b, nf_fn, [rets[0]], 0)
+			ms_cl_jump(b, cont_blk, empty)
+			ms_cl_enter(b, cont_blk)
+		}
+
 		cx.vals[i] = out
 		return
 	}
@@ -1714,7 +1730,7 @@ export fn emit_inst(
 
 	if op == MOP_CALL {
 		if module.funcs[a.to_int()].is_extern {
-			emit_extern_call(module, f, cx, i, ty, a, bv)
+			emit_extern_call(module, f, cx, rt, i, ty, a, bv)
 		} else {
 			emit_internal_call(module, f, cx, i, ty, a, bv)
 		}
@@ -1895,7 +1911,10 @@ export fn emit_inst(
 
 		lay := type_layout(module, ty)
 		out := zero_val(b, module, ty)
-		store_val(b, module, MIR_TY_STRING, cx.vals[a.to_int()], out, lay.offsets[2])
+		err_id := result_err_type(module, ty)
+		if a != MIR_NONE and err_id != MIR_TY_VOID {
+			store_val(b, module, err_id, cx.vals[a.to_int()], out, lay.offsets[2])
+		}
 		cx.vals[i] = out
 		return
 	}
@@ -1912,14 +1931,10 @@ export fn emit_inst(
 	}
 
 	if op == MOP_RES_UNWRAP_ERR {
-		lay := type_layout(module, f.tys[a.to_int()])
-		cx.vals[i] = load_val(
-			b,
-			module,
-			MIR_TY_STRING,
-			cx.vals[a.to_int()],
-			lay.offsets[2],
-		)
+		src_ty := f.tys[a.to_int()]
+		lay := type_layout(module, src_ty)
+		err_id := result_err_type(module, src_ty)
+		cx.vals[i] = load_val(b, module, err_id, cx.vals[a.to_int()], lay.offsets[2])
 		return
 	}
 

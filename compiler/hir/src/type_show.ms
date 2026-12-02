@@ -16,7 +16,7 @@ import (
 	map_idx,
 	nullable_inner,
 	promise_idx,
-	result_ok,
+	result_idx,
 	set_idx,
 	struct_idx,
 	type_display from "./types.ms",
@@ -42,7 +42,17 @@ fn declared_name(name String) String {
 }
 
 export fn type_show(hir HirModule, ty UInt32) String {
-	if is_result_ty(ty) { return f"{type_show(hir, result_ok(ty))}!" }
+	if is_result_ty(ty) {
+		i := result_idx(ty)
+		ok_s := type_show(hir, hir.result_oks[i])
+		err_id := hir.result_errs[i]
+		if err_id == hir.error_struct_ty and hir.error_struct_ty != 0 {
+			return f"{ok_s}!"
+		}
+
+		return f"{ok_s}!{type_show(hir, err_id)}"
+	}
+
 	if is_nullable_ty(ty) { return f"{type_show(hir, nullable_inner(ty))}?" }
 	if is_struct_ty(ty) { return declared_name(hir.structs[struct_idx(ty)].name) }
 	if is_enum_ty(ty) { return declared_name(hir.enums[enum_idx(ty)].name) }
