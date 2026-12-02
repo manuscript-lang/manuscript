@@ -792,6 +792,37 @@ fn var OwnChecker.check_try(id UInt32) Void {
 	)
 }
 
+// The written form of a chain of string operations on a temporary, or empty when it
+// starts at a name.
+fn OwnChecker.chain_text(id UInt32) String {
+	tag := self.hir.tag(id)
+	if tag == HK_LOCAL_GET { return (
+		self
+		.func
+		.local_names[self.hir.lhs(id).to_int()]
+		.clone()
+	) }
+	if tag == HK_STR_TRIM { return f"{self.chain_text(self.hir.lhs(id))}.trim(..)" }
+	if tag == HK_STR_SLICE { return f"{self.chain_text(self.hir.lhs(id))}.slice(..)" }
+
+	return ""
+}
+
+// `trim` borrows its receiver; when that is built by `slice` and dropped at the end of
+// the statement, a new owner would keep a view of freed text.
+fn var OwnChecker.trim_of_temporary(id UInt32) Void {
+	receiver := self.hir.lhs(id)
+	if self.hir.tag(receiver) != HK_STR_SLICE { return }
+
+	text := self.chain_text(id)
+	if text.is_empty() { return }
+
+	self.err(
+		id,
+		f"`{text}` borrows a temporary value that is gone when this statement ends; store `.clone()` of it",
+	)
+}
+
 // A closure reads what it captures; one that outlives the statement (passed to a
 // `move` parameter, returned or stored) takes owned captures with it and cannot hold
 // borrowed ones.
@@ -986,6 +1017,9 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	tag := self.hir.tag(id)
 	if (tag == HK_FIELD_GET or tag == HK_LIST_GET) and move_target {
 		self.field_handed_on(id)
+	}
+	if tag == HK_STR_TRIM and move_target and not self.cloned[id.to_int()] {
+		self.trim_of_temporary(id)
 	}
 
 	if tag == HK_LOCAL_ADDR {
