@@ -442,3 +442,8 @@ test "format_source succeeds and is idempotent across all compiler/ .ms files" {
 test "format_source succeeds and is idempotent across all src/stdlib/ .ms files" {
 	verify_corpus_dir("../../src/stdlib", 100)?
 }
+
+test "a void statement is one statement when blocks are paragraphed" {
+	src := "fn a(x Bool) Int {\n\tif x {\n\t\tvoid stderr().write(\"a\").get()\n\t}\n\treturn 1\n}\n\nfn b(x Bool) Int {\n\tvoid foo()\n\treturn 1\n}\n"
+	expect_equal(format_source(src).text, src)?
+}
