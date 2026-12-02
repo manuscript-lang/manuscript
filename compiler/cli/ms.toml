@@ -2,7 +2,7 @@
 name = "compiler-cli"
 source = "src"
 entry = "src/main.ms"
-effects = ["ffi", "std.clock.read", "std.console.read", "std.console.write", "std.env.read", "std.fs.delete", "std.fs.read", "std.fs.write", "std.process.read", "std.process.run", "std.system.read"]
+effects = ["ffi", "std.clock.read", "std.console.read", "std.console.write", "std.env.read", "std.env.write", "std.fs.delete", "std.fs.read", "std.fs.write", "std.process.read", "std.process.run", "std.system.read"]
 
 [dependencies]
 "@abi" = { path = "../abi" }

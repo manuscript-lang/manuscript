@@ -26,6 +26,8 @@ file(MAKE_DIRECTORY "${stage}/bin" "${lib}/bin" "${lib}/lib" "${lib}/runtime" "$
 get_filename_component(exe_name "${MS_EXE}" NAME)
 file(COPY "${MS_EXE}" DESTINATION "${stage}/bin")
 file(COPY "${FILES}/" DESTINATION "${lib}/files")
+# The standard library sources, for the self-hosted compiler, which reads them from disk rather than from an embedded copy.
+file(COPY "${SOURCE_DIR}/src/stdlib/" DESTINATION "${lib}/stdlib")
 
 # The runtime archives keep their link order in `archives`, one name per line.
 foreach(variant runtime runtime-static)

@@ -4,6 +4,7 @@
 // ms: allow_effect std.fs.delete
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.env.write
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
@@ -23,7 +24,7 @@ import (
 
 	fmt_command from "./fmt_command.ms",
 	init_command from "./init_command.ms",
-	discover from "./layout.ms",
+	discover, use_installed_stdlib from "./layout.ms",
 	MS_VERSION from "./version.ms",
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
@@ -997,6 +998,8 @@ fn commands() Command {
 }
 
 fn main() Int {
+	use_installed_stdlib()
+
 	args := arguments()
 
 	if args.length() == 1 and (args[0] == "--version" or args[0] == "-V") {
