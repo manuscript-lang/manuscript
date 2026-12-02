@@ -3,15 +3,18 @@
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+// ms: allow_effect std.process.run
 
 // `ms1 check [--only types|lint|fmt] [--json] [--deny-warnings] [target...]`. Without `--only` one target runs the types
 // and fmt steps and reports them together, as src/cli/check_command.c does. Not yet
-// wired: the lint step, `--test`,
+// wired: the lint step,
 // `--watch`, `--fix`, `--std`, `--syntax` and `--each`.
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
 	working_directory from "@std/os/env.ms",
+	process_info, run from "@std/os/process.ms",
 
 	check_file_report, check_file_report_std, json_escape from "./check_file.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
@@ -22,6 +25,7 @@ import (
 type CheckOptions {
 	only String
 	json, with_text, watch, each, std Bool
+	test Bool
 	targets List[String]
 }
 
@@ -88,11 +92,30 @@ fn say(text String) Void {
 	void stderr().write(f"{text}\n").get()
 }
 
-fn run_all(target String, json Bool) Int! {
+// The test step: this executable's `test --json`, run only when the types step passed.
+fn test_step(target String, skipped Bool) Step {
+	if skipped { return Step("test", "skipped", 0, "", []) }
+
+	info := process_info().get()
+	out := run(info.executable.clone(), ["test", "--json", target.clone()]).wait()
+	if out.is_error() {
+		return Step("test", "failed", 1, "", [out.err().message.clone()])
+	}
+
+	done := out.get()
+	document := done.stdout.decode_utf8() or ""
+	return Step("test", passed(done.exit_code), done.exit_code, document, [])
+}
+
+fn run_all(target String, json, with_test Bool) Int! {
 	types := types_step(target)
 	fmt := fmt_step(target)?
 	lint := lint_step(types.code != 0)
-	steps := [types, fmt, lint]
+	var steps = [types, fmt, lint]
+	if with_test {
+		steps.append(test_step(target, steps[0].code != 0))
+	}
+
 	failed := steps.any(step => step.code != 0)
 
 	if json {
@@ -232,7 +255,7 @@ fn check_once(options CheckOptions) Int! {
 			return ok(2)
 		}
 
-		return run_all(targets[0].clone(), options.json)
+		return run_all(targets[0].clone(), options.json, options.test)
 	}
 
 	return run_only(options, targets)
@@ -273,6 +296,11 @@ export fn check_command() Command {
 				"watch",
 				FlagKind.Bool,
 				help: "Recheck after each saved change to an input or loaded module (no --json)",
+			),
+			Flag(
+				"test",
+				FlagKind.Bool,
+				help: "Also run the tests once the checks pass",
 			),
 			Flag(
 				"deny-warnings",
