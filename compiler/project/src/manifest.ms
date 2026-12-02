@@ -15,7 +15,7 @@ export type Manifest {
 	is_workspace Bool
 }
 
-fn as_str(v TomlValue?) String? {
+export fn as_str(v TomlValue?) String? {
 	if v == null { return null }
 
 	match v {
@@ -24,7 +24,7 @@ fn as_str(v TomlValue?) String? {
 	}
 }
 
-fn as_table(v TomlValue?) Map[String, TomlValue]? {
+export fn as_table(v TomlValue?) Map[String, TomlValue]? {
 	if v == null { return null }
 
 	match v {
