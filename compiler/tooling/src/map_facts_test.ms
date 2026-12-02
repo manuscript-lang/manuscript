@@ -47,7 +47,8 @@ test "lists the data types of every file with their line and slots" {
 		keys,
 		[
 			"src/main.ms#interface#Named", "src/main.ms#type#Holder",
-			"src/shapes.ms#alternative#Failure", "src/shapes.ms#type#Shape"
+			"src/shapes.ms#alternative#Failure", "src/shapes.ms#fn#parse_total",
+			"src/shapes.ms#type#Shape"
 		],
 	)?
 
@@ -56,7 +57,7 @@ test "lists the data types of every file with their line and slots" {
 	expect_equal(failure.slots[0].name, "Bad")?
 	expect_equal(failure.slots[0].ty, "(text: String)")?
 	expect_equal(
-		facts[3].slots.map(s => f"{s.name}: {s.ty}"),
+		facts[4].slots.map(s => f"{s.name}: {s.ty}"),
 		["width: Int", "height: Int"],
 	)?
 }
@@ -81,4 +82,43 @@ test "collects the imports of each file" {
 	imports := model().imports
 	expect_equal(imports.map(i => i.file.clone()), ["src/main.ms", "src/shapes.ms"])?
 	expect_equal(imports[0].paths, ["./shapes.ms"])?
+}
+
+test "reads functions, methods and tests with their parameters and result" {
+	source := """
+		type Box {
+			n Int
+		}
+
+		export fn total(items List[Int], var out List[Int]) Int {
+			return 0
+		}
+
+		fn var Box.bump(by Int) Void {
+			self.n += by
+		}
+
+		test "sums" {
+			return
+		}
+	"""
+	facts := map_facts([MapSource("a.ms", source)]).facts
+	keys := facts.map(f => f.key.clone())
+	expect_equal(
+		keys,
+		[
+			"a.ms#fn#total", "a.ms#method#Box.bump", "a.ms#test#sums", "a.ms#type#Box"
+		],
+	)?
+
+	total := facts[0]
+	expect_equal(total.exported, true)?
+	expect_equal(
+		total.slots.map(s => f"{s.name} {s.ty} {s.mutating}"),
+		["items List[Int] false", "out List[Int] true"],
+	)?
+	expect_equal(total.result.ty, "Int")?
+	expect_equal(facts[1].receiver, "var")?
+	expect_equal(facts[1].result.ty, "Void")?
+	expect_equal(facts[2].kind, "test")?
 }
