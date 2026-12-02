@@ -36,6 +36,7 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_IFACE_BOX,
+	HK_INT_LIT,
 	HK_INT_TO_STR,
 	HK_IS_NOT_NULL,
 	HK_LIST_APPEND,
@@ -316,7 +317,12 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	}
 
 	tag := self.hir.tag(rhs)
-	if tag != HK_LOCAL_GET and not (places and tag == HK_FIELD_GET) { return false }
+	if (
+		tag != HK_LOCAL_GET
+		and not (places and (tag == HK_FIELD_GET or tag == HK_LIST_GET))
+	) {
+		return false
+	}
 
 	// `.clone()` of a place answers the place; the copy is a new owner.
 	if self.cloned[rhs.to_int()] { return false }
@@ -357,6 +363,21 @@ fn OwnChecker.path_text(id UInt32) String {
 	if tag == HK_LOCAL_GET {
 		return self.func.local_names[self.hir.lhs(id).to_int()].clone()
 	}
+
+	if tag == HK_LIST_GET {
+		base := self.path_text(self.hir.lhs(id))
+		at := self.hir.rhs(id)
+		if base.is_empty() { return "" }
+		if self.hir.tag(at) == HK_INT_LIT {
+			return f"{base}[{self.hir.ints[self.hir.lhs(at).to_int()]}]"
+		}
+		if self.hir.tag(at) == HK_LOCAL_GET {
+			return f"{base}[{self.func.local_names[self.hir.lhs(at).to_int()]}]"
+		}
+
+		return ""
+	}
+
 	if tag != HK_FIELD_GET { return "" }
 
 	target := self.hir.lhs(id)
@@ -377,7 +398,9 @@ fn OwnChecker.path_root(id UInt32) Int {
 	if tag == HK_LOCAL_GET {
 		return self.hir.lhs(id).to_int()
 	}
-	if tag == HK_FIELD_GET { return self.path_root(self.hir.lhs(id)) }
+	if tag == HK_FIELD_GET or tag == HK_LIST_GET {
+		return self.path_root(self.hir.lhs(id))
+	}
 
 	return -1
 }
@@ -404,7 +427,7 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	path := self.path_text(id)
 	if path.is_empty() { return }
 
-	if self.looks_at(id) {
+	if self.hir.tag(id) == HK_FIELD_GET and self.looks_at(id) {
 		self.err(
 			id,
 			f"`{path}` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; write `{path}.clone()` to copy it",
@@ -533,13 +556,71 @@ fn OwnChecker.holds_look(ty UInt32) Bool {
 	return false
 }
 
+// A `var` is a value of its own: it cannot start as a part of something the caller
+// keeps, nor as a `&` result that points into an argument. Returns whether it
+// reported.
+fn var OwnChecker.var_takes(lid, rhs UInt32) Bool {
+	if (
+		not self.func.local_mut[lid.to_int()]
+		or is_copy_type(self.func.local_types[lid.to_int()])
+	) {
+		return false
+	}
+
+	tag := self.hir.tag(rhs)
+
+	if tag == HK_CALL and not self.cloned[rhs.to_int()] {
+		callee := self.hir.lhs(rhs).to_int()
+		if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow {
+			return false
+		}
+
+		ex := self.hir.rhs(rhs).to_int()
+
+		for i in 0..self.hir.extra[ex].to_int() {
+			arg := self.hir.extra[ex + 1 + i]
+			if self.hir.tag(arg) != HK_LOCAL_GET or is_copy_type(self.hir.ty(arg)) { continue }
+
+			var shown = self.hir.funcs[callee].name.clone()
+			sep := shown.index_of("__")
+			if shown.starts_with("m") and sep != null {
+				shown = shown.slice(sep + 2, shown.length())
+			}
+			self.err(
+				rhs,
+				f"`{shown}` returns a reference into `{self.path_text(arg)}`, which this position would keep; store `.clone()` of it, or use it in place",
+			)
+			return true
+		}
+
+		return false
+	}
+
+	if tag != HK_FIELD_GET and tag != HK_LIST_GET { return false }
+	if self.cloned[rhs.to_int()] { return false }
+	if self.closure_at != HIR_NONE and self.takes_from_env(
+		rhs
+	) { return false }
+
+	root := self.path_root(rhs)
+	path := self.path_text(rhs)
+	if root < 0 or path.is_empty() or root >= self.func.param_names.length() { return false }
+	if root < self.func.param_modes.length() and self.func.param_modes[root] == 1 { return false }
+
+	self.err(
+		rhs,
+		f"`var {self.func.local_names[lid.to_int()]}` cannot take `{path}`: the caller keeps it, and a `var` is a value of its own; copy it with `{path}.clone()`, or change it in place through `{self.func.local_names[root]}`",
+	)
+	return true
+}
+
 fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if id == HIR_NONE { return }
 
 	self.clock += 1
 
 	tag := self.hir.tag(id)
-	if tag == HK_FIELD_GET and move_target {
+	if (tag == HK_FIELD_GET or tag == HK_LIST_GET) and move_target {
 		self.field_handed_on(id)
 	}
 
@@ -837,6 +918,13 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		if self.closure_at != HIR_NONE and self.takes_from_env(self.hir.rhs(id)) {
 			self.captured[lid.to_int()] = true
 		}
+
+		if self.var_takes(lid, self.hir.rhs(id)) {
+			self.check_expr(self.hir.rhs(id), false)
+			self.state[lid.to_int()] = OWN_LIVE
+			return
+		}
+
 		if self.bind_view(
 			lid,
 			self.hir.rhs(id),
@@ -869,7 +957,15 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			and self.hir.tag(self.hir.rhs(id)) == HK_LOCAL_GET
 			and not self.cloned[self.hir.rhs(id).to_int()]
 		)
-		if not viewed { self.check_expr(self.hir.rhs(id), true) }
+
+		if (
+			self.hir.tag(self.hir.rhs(id)) == HK_CALL
+			and self.var_takes(lid, self.hir.rhs(id))
+		) {
+			self.check_expr(self.hir.rhs(id), false)
+		} else if not viewed {
+			self.check_expr(self.hir.rhs(id), true)
+		}
 
 		if not is_copy_type(self.func.local_types[idx]) and self.root[idx] == idx {
 			st := self.state[idx]
