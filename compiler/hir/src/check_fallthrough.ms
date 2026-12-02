@@ -106,7 +106,7 @@ export fn check_fallthrough(var cx Checker, ast Ast) Void {
 
 		ex := ast.rhs(decl).to_int()
 		ret := ast.strings.get(ast.extra[ex]).clone()
-		if ret.is_empty() or ret == "Void" { continue }
+		if ret.is_empty() or ret == "Void" or ret == "Never" { continue }
 		if is_extern_flag(ast.extra[ex + 1]) { continue }
 
 		body := ast.extra[ex + 3 + ast.extra[ex + 2].to_int() * 2]
