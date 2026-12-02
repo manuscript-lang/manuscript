@@ -35,10 +35,11 @@ fn mark_node(
 	touched List[TouchedFile],
 ) ViewNode {
 	var out = node.clone()
-	mark := if node.reference.is_empty() { "" } else { finding_mark(
-		findings,
-		node.reference,
-	) }
+	mark := if node.reference.is_empty() {
+		""
+	} else {
+		finding_mark(findings, node.reference)
+	}
 
 	if not mark.is_empty() {
 		out.label = node.label + mark
