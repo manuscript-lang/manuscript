@@ -9,18 +9,19 @@ import (
 
 	declaration_text from "./declaration_text.ms",
 	bundled_effects, effects_block, with_effects from "./effects.ms",
-	expression_hover from "./expression_hover.ms",
+	enclosing_type, expression_hover from "./expression_hover.ms",
 	member_at, member_text from "./members.ms",
 	json_quote from "./rpc.ms",
 	StdIndex, site_declaration from "./std_index.ms",
 	Position, line_starts, offset_at, position_at from "./text.ms",
-	read_fn_param_type_node from "@hir/check_helpers.ms",
+	read_fn_param_type_node, read_fn_ret_node from "@hir/check_helpers.ms",
 	check_project_hir, check_project_hir_std from "@hir/check_project.ms",
 	HK_FOR_LIST, HK_FOR_RANGE, HK_LOCAL_DEF, HK_MATCH, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	load_project_overlay from "@project/loader.ms",
 	AST_NONE,
 	Ast,
+	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_FN_DECL,
 	NK_IMPORT_DECL,
@@ -30,6 +31,7 @@ import (
 	parse from "@syntax/parser.ms",
 	TK_IDENT from "@syntax/token.ms",
 	declaration_comment from "@tooling/doc_comment.ms",
+	children from "@tooling/lint_walk.ms",
 	OCC_CASE,
 	OCC_FIELD,
 	OCC_IMPORT,
@@ -78,13 +80,53 @@ export fn node_text(ast Ast, source String, node UInt32) String {
 	return text
 }
 
+// The innermost function declaration around `at` inside `node`, or `AST_NONE`.
+fn function_around(ast Ast, node UInt32, at Int) UInt32 {
+	if node == AST_NONE { return AST_NONE }
+
+	span := ast.span(node)
+	if at < span.start.to_int() or at >= span.end.to_int() { return AST_NONE }
+
+	for child in children(ast, node) {
+		inner := function_around(ast, child, at)
+		if inner != AST_NONE { return inner }
+	}
+
+	return if ast.tag(node) == NK_FN_DECL { node } else { AST_NONE }
+}
+
+// `fn(P, Q) R` for the function declared in a block with its name at `at`.
+fn local_fn_text(ast Ast, source String, at Int, name String) String? {
+	for top in ast.decls {
+		decl := function_around(ast, top, at)
+		if decl == AST_NONE or ast.strings.get(
+			ast.lhs(decl)
+		) != name { continue }
+
+		ex := ast.rhs(decl).to_int()
+		count := ast.extra[ex + 2].to_int()
+		var params = List[String]()
+
+		for i in 0..count {
+			node := read_fn_param_type_node(ast, ex, count, i)
+			if node == AST_NONE { return null }
+
+			params.append(node_text(ast, source, node))
+		}
+
+		ret := read_fn_ret_node(ast, ex, count)
+		shown := if ret == AST_NONE { "Void" } else { node_text(ast, source, ret) }
+		return f"fn({params.join(", ")}) {shown}"
+	}
+
+	return null
+}
+
 // The annotation of parameter `name` of the function declared around `at`.
 export fn param_type_text(ast Ast, source String, at Int, name String) String? {
-	for decl in ast.decls {
-		if ast.tag(decl) != NK_FN_DECL { continue }
-
-		span := ast.span(decl)
-		if at < span.start.to_int() or at >= span.end.to_int() { continue }
+	for top in ast.decls {
+		decl := function_around(ast, top, at)
+		if decl == AST_NONE { continue }
 
 		ex := ast.rhs(decl).to_int()
 		count := ast.extra[ex + 2].to_int()
@@ -454,6 +496,9 @@ export fn binding_type(done Checked?, ast Ast, source String, hit Occurrence) St
 
 	if done == null { return null }
 
+	declared := local_fn_text(ast, source, hit.def_start, hit.name)
+	if declared != null { return declared }
+
 	matched := pattern_type_text(done, hit.def_start, hit.name)
 	if matched != null { return matched }
 
@@ -533,9 +578,47 @@ fn std_type_text(std StdIndex, name String) String? {
 }
 
 // The declaration at `at` of this document, with the effects of a function.
+// The `name Type` of the top-level constant whose name starts at `at`: its annotation,
+// else the type of its checked initialiser (a plain integer constant is an `Int`).
+fn constant_text(done Checked?, source String, ast Ast, at Int) String? {
+	for decl in ast.decls {
+		span := ast.span(decl)
+		if ast.tag(
+			decl
+		) != NK_CONST_DECL or at < span.start.to_int() { continue }
+		if at >= span.end.to_int() { continue }
+
+		name := ast.strings.get(ast.lhs(decl)).clone()
+		ex := ast.rhs(decl).to_int()
+		annotation := ast.extra[ex + 1]
+		if annotation != 0 { return f"{name} {node_text(ast, source, annotation)}" }
+
+		init := ast.span(ast.extra[ex + 2])
+		if done == null { return f"{name} Int" }
+
+		ty := enclosing_type(
+			done.hir,
+			done.file,
+			init.start.to_int(),
+			init.end.to_int() - 1,
+		)
+		if ty == null { return f"{name} Int" }
+
+		return f"{name} {type_show(done.hir, ty)}"
+	}
+
+	return null
+}
+
 fn own_text(path, source String, overlay Map[String, String], ast Ast, at Int) String? {
 	text := declaration_text(source, ast, at)
-	if text == null { return null }
+
+	if text == null {
+		found := constant_text(checked(path, overlay), source, ast, at)
+		if found == null { return null }
+
+		return f"```manuscript\n{found}\n```"
+	}
 
 	done := checked(path, overlay)
 	if done == null { return text }

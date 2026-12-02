@@ -313,6 +313,13 @@ fn var Resolver.walk(node UInt32) Void {
 		return
 	}
 
+	// A function declared in a block is a local the body can call itself through.
+	if tag == NK_FN_DECL {
+		self.declare_local(node, self.ast.lhs(node), OCC_LOCAL)
+		self.walk_fn(node)
+		return
+	}
+
 	if tag == NK_IDENT {
 		span := self.ast.span(node)
 		self.use(
