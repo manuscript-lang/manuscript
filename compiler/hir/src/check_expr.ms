@@ -3528,6 +3528,19 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if tag == NK_TRY {
 		rv := check_expr(cx, ast, ast.lhs(node))
 		rty := cx.hir.ty(rv)
+
+		if is_nullable_ty(rty) {
+			guard := absent_guard(cx, rv, span.clone())
+			payload := cx.hir.add_node(
+				HK_NULLABLE_UNWRAP,
+				nullable_inner(rty),
+				rv,
+				0,
+				span.clone(),
+			)
+			return guarded_value(cx, guard, payload, span)
+		}
+
 		ok_ty := if is_result_ty(rty) { result_ok(rty) } else { TY_ERROR }
 		if rty != TY_ERROR and not is_result_ty(rty) {
 			cx.report(
@@ -4137,8 +4150,60 @@ fn entry_writeback(
 	return cx.hir.add_node(op, TY_VOID, base_ptr, ex, span)
 }
 
+// `if opt == null { return }`: what postfix `?` does when the optional is absent. The
+// function leaves with `null`, or with nothing when it returns `Void`.
+fn absent_guard(var cx Checker, opt_h UInt32, move span Span) UInt32 {
+	var ret_val = HIR_NONE
+
+	if is_nullable_ty(cx.current_ret) {
+		ret_val = cx.hir.add_node(HK_NULL, cx.current_ret, 0, 0, span.clone())
+	} else if cx.current_ret != TY_VOID and not cx.has_error_ty(cx.current_ret) {
+		cx.report(
+			span.clone(),
+			f"`?` on an optional needs the function to return an Optional or Void, found {type_show(cx.hir, cx.current_ret)}",
+		)
+	}
+
+	leave := cx.emit_return_with_closes(ret_val, 0, false, span.clone())
+	present := cx.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, opt_h, 0, span.clone())
+	absent := cx.hir.add_node(HK_NOT, TY_BOOL, present, 0, span.clone())
+	then_ex := cx.hir.push_extra(leave)
+	then_h := cx.hir.add_node(HK_BLOCK, TY_VOID, then_ex, 1, span.clone())
+	iex := cx.hir.push_extra(then_h)
+	_e := cx.hir.push_extra(HIR_NONE)
+	return cx.hir.add_node(HK_IF, TY_VOID, absent, iex, span)
+}
+
+// A block that runs `guard` and then yields `value`.
+fn guarded_value(var cx Checker, guard, value UInt32, move span Span) UInt32 {
+	vty := cx.hir.ty(value)
+	stmt := cx.hir.add_node(HK_EXPR_STMT, vty, value, 0, span.clone())
+	ex := cx.hir.push_extra(guard)
+	_v := cx.hir.push_extra(stmt)
+	return cx.hir.add_node(HK_BLOCK, vty, ex, 2, span)
+}
+
 fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32 {
 	t := ast.tag(expr)
+
+	if t == NK_TRY {
+		inner_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		if inner_ptr == HIR_NONE { return HIR_NONE }
+
+		oty := cx.hir.ty(inner_ptr)
+		if not is_nullable_ty(oty) { return HIR_NONE }
+
+		read := check_expr(cx, ast, ast.lhs(expr))
+		guard := absent_guard(cx, read, span.clone())
+		payload_ptr := cx.hir.add_node(
+			HK_FIELD_ADDR,
+			nullable_inner(oty),
+			inner_ptr,
+			1,
+			span.clone(),
+		)
+		return guarded_value(cx, guard, payload_ptr, span)
+	}
 
 	if t == NK_IDENT {
 		vname := ast.strings.get(ast.lhs(expr)).clone()
