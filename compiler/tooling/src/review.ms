@@ -19,8 +19,15 @@ export type ReviewFact {
 
 // The facts of a program, sorted by key, and the effects the standard functions they
 // use declare.
+export type ReviewImports {
+	file String
+	paths List[String] = []
+}
+
 export type ReviewModel {
 	facts List[ReviewFact] = []
+	// What each file imports, sorted by file.
+	imports List[ReviewImports] = []
 	library_effects Map[String, List[String]] = Map[String, List[String]]()
 }
 
@@ -36,6 +43,8 @@ export type DiffInput {
 	added List[String] = []
 	touched List[TouchedFile] = []
 	base_checked Bool = false
+	// The size of the change, for reports.
+	files, sources, insertions, deletions Int = 0
 }
 
 // One ranked change. `said` holds each change as a sentence, a line break separating
@@ -88,7 +97,7 @@ fn was_now(what, before, after String) String => f"{what}\nwas  {before}\nnow  {
 
 // What a documented effect lets code do, as a verb phrase; the name itself for any
 // other.
-fn effect_words(effect String) String {
+export fn effect_words(effect String) String {
 	words := [
 		["std.fs.read", "read files"],
 		["std.fs.write", "write files"],
