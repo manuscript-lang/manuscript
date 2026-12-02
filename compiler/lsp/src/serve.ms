@@ -7,6 +7,7 @@
 // Runs the language server over standard input and output: reads framed messages, hands
 // each to the `Server`, and writes its replies. Returns the process status.
 import (
+	Queue from "@std/collections/queue.ms",
 	stderr, stdin, stdout_bytes from "@std/io/io.ms",
 
 	FrameReader, frame from "./rpc.ms",
@@ -18,8 +19,7 @@ export fn serve(version String) Int {
 	var output = stdout_bytes()
 	var reader = FrameReader()
 	var server = server_new(version)
-	var queue = List[String]()
-	var head = 0
+	var queue = Queue[String]()
 
 	while true {
 		// Everything already read is queued, so an edit knows whether another message
@@ -27,16 +27,15 @@ export fn serve(version String) Int {
 		next := reader.next()
 
 		if next != null {
-			queue.append(next)
+			queue.enqueue(next)
 			continue
 		}
 
 		if reader.failed != "" { return fail(reader.failed) }
 
-		if head >= queue.length() {
-			queue.clear()
-			head = 0
+		body := queue.dequeue()
 
+		if body == null {
 			chunk := input.next().get_or(null)
 			if chunk == null { return 0 }
 
@@ -44,12 +43,7 @@ export fn serve(version String) Int {
 			continue
 		}
 
-		body := queue[head].clone()
-		head += 1
-
-		var after String? = null
-		if head < queue.length() { after = queue[head].clone() }
-
+		after := queue.peek().clone()
 		out := server.handle(body, after)
 		for message in out.messages {
 			output.write(frame(message).to_bytes()).get_or(void)
