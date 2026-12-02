@@ -4,6 +4,7 @@
 import (
 	HK_CALL, HK_EXPR_STMT, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
+	TY_ENUM_BASE, TY_STRUCT_BASE from "@hir/types.ms",
 )
 
 // The type of the last HIR node written at each span of one source file, as shown. The
@@ -16,19 +17,48 @@ export type TypeIndex {
 	// written at a span declares, by function id.
 	callees Map[Int, UInt32] = Map[Int, UInt32]()
 	decls Map[Int, UInt32] = Map[Int, UInt32]()
+	// The project's enums by shown name: their case names and, per case, the shown type
+	// of each payload field; and every struct and enum name.
+	cases Map[String, List[String]] = Map[String, List[String]]()
+	payloads Map[String, List[List[String]]] = Map[String, List[List[String]]]()
+	type_names Set[String] = Set[String]()
 }
 
 fn span_key(start, end UInt32) Int => start.to_int() * 4294967296 + end.to_int()
 
 // One index per module of the checked project, by module index.
 export fn type_indexes(hir HirModule) List[TypeIndex] {
+	var cases = Map[String, List[String]]()
+	var payloads = Map[String, List[List[String]]]()
+	var type_names = Set[String]()
+	for sid in 0..hir.structs.length() {
+		type_names.add(type_show(hir, TY_STRUCT_BASE + (sid.to_uint32() or 0)))
+	}
+
+	for eid in 0..hir.enums.length() {
+		def := hir.enums[eid]
+		name := type_show(hir, TY_ENUM_BASE + (eid.to_uint32() or 0))
+		type_names.add(name.clone())
+		cases[name.clone()] = def.case_names.clone()
+		payloads[name] = def.case_field_types.map(
+			fields => fields.map(ty => type_show(hir, ty))
+		)
+	}
+
 	var files = List[TypeIndex]()
 	var shown = Map[Int, String]()
 
 	for i in 1..hir.tags.length() {
 		span := hir.spans[i]
 		while files.length() <= span.file.to_int() {
-			files.append(TypeIndex(Map[Int, String]()))
+			files.append(
+				TypeIndex(
+					Map[Int, String](),
+					cases: cases.clone(),
+					payloads: payloads.clone(),
+					type_names: type_names.clone(),
+				)
+			)
 		}
 
 		key := span_key(span.start, span.end)
@@ -49,7 +79,14 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 	for fn_id in 0..hir.funcs.length() {
 		span := hir.funcs[fn_id].span
 		while files.length() <= span.file.to_int() {
-			files.append(TypeIndex(Map[Int, String]()))
+			files.append(
+				TypeIndex(
+					Map[Int, String](),
+					cases: cases.clone(),
+					payloads: payloads.clone(),
+					type_names: type_names.clone(),
+				)
+			)
 		}
 		files[span.file.to_int()].decls[span_key(span.start, span.end)] = (
 			fn_id.to_uint32()
