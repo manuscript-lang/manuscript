@@ -148,7 +148,8 @@ import (
 	map_idx,
 	nullable_inner,
 	result_ok,
-	struct_idx from "./types.ms",
+	struct_idx,
+	type_display from "./types.ms",
 	AST_NONE,
 	Ast,
 	BOP_AND,
@@ -1563,6 +1564,7 @@ fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 
 	var pnames = List[String]()
 	var ptypes = List[UInt32]()
 	var pvars = List[Bool]()
+	var pmodes = List[UInt32]()
 	var pdefs = List[UInt32]()
 
 	for pi in 0..pcount {
@@ -1577,6 +1579,7 @@ fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 
 		pnames.append(pn)
 		ptypes.append(pt)
 		pvars.append(read_fn_param_var(ast, ex, pcount, pi))
+		pmodes.append(ast.fn_param_mode(decl, pi))
 
 		pd := read_fn_param_default(ast, ex, pcount, pi)
 		pdefs.append(
@@ -1617,6 +1620,7 @@ fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 
 			body: HIR_NONE,
 			span: ast.span(decl).clone(),
 			param_is_var: pvars,
+			param_modes: pmodes,
 			param_defaults: pdefs,
 		)
 	)

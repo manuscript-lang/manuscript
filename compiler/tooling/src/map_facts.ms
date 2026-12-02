@@ -54,11 +54,15 @@ export type MapFact {
 	// The keys of the project callables it calls, and the standard functions it uses.
 	calls List[String] = []
 	external List[String] = []
+	// The effects it performs or reaches, sorted.
+	effects List[String] = []
 }
 
 export type MapModel {
 	facts List[MapFact]
 	imports List[ModuleImports]
+	// The declared effects of the standard functions the facts use, by their label.
+	library_effects Map[String, List[String]] = Map[String, List[String]]()
 }
 
 // A parsed source file of the project, by its project-relative path.
