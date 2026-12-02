@@ -31,6 +31,7 @@ import (
 	fmt_command from "./fmt_command.ms",
 	init_command from "./init_command.ms",
 	discover, use_installed_stdlib from "./layout.ms",
+	TestOptions, report_tests, select_tests, test_environment from "./test_report.ms",
 	MS_VERSION from "./version.ms",
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
@@ -446,13 +447,6 @@ type RunFlags {
 	args List[String]
 }
 
-type TestOptions {
-	file, build_type String
-	json Bool
-	link List[String]
-	args List[String]
-}
-
 fn cmd_load(file String) Int {
 	graph_res := load_project(file)
 
@@ -735,17 +729,64 @@ fn commands() Command {
 						FlagKind.Bool,
 						help: "Emit a JSON report",
 					),
+					Flag(
+						"filter",
+						help: "Run only tests whose module::name contains text",
+						default: "",
+					),
+					Flag(
+						"timeout",
+						help: "Fail a test that runs longer (default 60s; 0 disables)",
+						default: "",
+					),
+					Flag(
+						"test",
+						FlagKind.List,
+						help: "Select exact module::name (repeatable)",
+					),
+					Flag(
+						"match",
+						help: "Include names matching a regular expression",
+						default: "",
+					),
+					Flag(
+						"exclude",
+						help: "Exclude names matching a regular expression",
+						default: "",
+					),
+					Flag(
+						"list",
+						FlagKind.Bool,
+						help: "List selected tests without running them",
+					),
+					Flag(
+						"verbose",
+						FlagKind.Bool,
+						help: "Print a RUN and PASS line for every test",
+					),
+					Flag(
+						"repeat",
+						help: "Run the selected tests count times",
+						default: "",
+					),
+					Flag(
+						"runs",
+						help: "Cases per property test (default 100)",
+						default: "",
+					),
+					Flag(
+						"seed",
+						help: "Start property tests at this integer seed",
+						default: "",
+					),
+					Flag(
+						"fuzz",
+						help: "Run each property for this long instead of a case count",
+						default: "",
+					),
 				],
 				args: [file_arg(), program_args()],
-				run: o => ok(
-					cmd_test(
-						o.file,
-						o.build_type,
-						o.json,
-						o.link.clone(),
-						o.args.clone(),
-					)
-				),
+				run: o => ok(cmd_test(o)),
 			),
 			command[FileOptions](
 				name: "load",
@@ -776,17 +817,11 @@ fn main() Int {
 	return commands().execute(args)
 }
 
-fn cmd_test(
-	file,
-	build_type String,
-	json_mode Bool,
-	link_libs,
-	run_args List[String],
-) Int {
-	level := level_of(build_type) or ""
-	if level == "" { return bad_build_type(build_type) }
+fn cmd_test(options TestOptions) Int {
+	level := level_of(options.build_type) or ""
+	if level == "" { return bad_build_type(options.build_type) }
 
-	graph_res := load_project_with_tests(file)
+	graph_res := load_project_with_tests(options.file)
 
 	if graph_res.is_error() {
 		note(graph_res.err().message)
@@ -802,6 +837,43 @@ fn cmd_test(
 
 	hir := check_project_hir_tests(graph)
 	names := hir.test_names.clone()
+	picked := select_tests(names, options)
+
+	if picked.is_error() {
+		note(picked.err().message)
+		return 1
+	}
+
+	selected := picked.get()
+
+	if options.list {
+		for k in selected { print(names[k]) }
+		return 0
+	}
+
+	environment := test_environment(
+		options,
+		selected.length() < names.length(),
+		selected,
+	)
+
+	if environment.is_error() {
+		note(environment.err().message)
+		return 1
+	}
+
+	repeat := if options.repeat.is_empty() { 1 } else { options.repeat.parse_int() or 0 }
+
+	if repeat < 1 {
+		note(f"--repeat expects a positive count, got {options.repeat}")
+		return 1
+	}
+
+	if selected.is_empty() {
+		print("0 tests, 0 failed")
+		return 0
+	}
+
 	tmp_res := temporary_directory("ms1-test-")
 
 	if tmp_res.is_error() {
@@ -811,150 +883,61 @@ fn cmd_test(
 
 	bin := f"{tmp_res.get()}/tests"
 	records := f"{tmp_res.get()}/results"
-	code := build_hir(hir, file, bin, level, link_libs)
+	code := build_hir(hir, options.file, bin, level, options.link.clone())
 	if code != 0 { return code }
 
-	run_res := run(bin, run_args, RunOptions(env: {"MS_TEST_RESULTS": records.clone()})).wait()
-	void remove(bin)
+	var env = environment.get()
+	env.add("MS_TEST_RESULTS", records.clone())
 
-	if run_res.is_error() {
-		note(run_res.err().message)
-		return 1
-	}
+	var status = 0
 
-	res := run_res.get()
-	out_txt := res.stdout.decode_utf8() or ""
-	err_txt := res.stderr.decode_utf8() or ""
-	recorded := read_file(records).wait()
-	void remove(records)
+	for round in 0..repeat {
+		void remove(records)
 
-	run_text := if recorded.is_error() { "" } else { recorded.get().into_string() or "" }
-	outcomes := parse_test_records(run_text, names.length())
-	var passed = 0
-	var failed = 0
-	var skipped = 0
-	var test_jsons = List[String]()
-	var human_lines = List[String]()
+		run_res := run(bin, options.args.clone(), RunOptions(env: env.clone())).wait()
 
-	for idx in 0..names.length() {
-		outcome := outcomes[idx]
-		tname := names[idx].clone()
-		if outcome.status == "" { continue }
-
-		failure := if outcome.site.is_empty() {
-			outcome.message.clone()
-		} else {
-			f"{outcome.message}\n  at {outcome.site}"
+		if run_res.is_error() {
+			note(run_res.err().message)
+			return 1
 		}
 
-		if outcome.status == "pass" {
-			passed += 1
-			test_jsons.append(test_json(idx, tname, outcome.nanos, "passed", ""))
-		} else if outcome.status == "skip" {
-			skipped += 1
-			test_jsons.append(test_json(idx, tname, outcome.nanos, "skipped", ""))
-		} else {
-			failed += 1
-			human_lines.append(f"FAIL {tname}: {failure}")
-			test_jsons.append(test_json(idx, tname, outcome.nanos, "failed", failure))
-		}
-	}
-
-	for fault in test_faults(run_text) {
-		failed += 1
-		human_lines.append(f"FAIL {fault}")
-	}
-
-	total := names.length()
-	summary_line := f"{total} tests, {failed} failed\n"
-	human_out := if human_lines.is_empty() {
-		summary_line.clone()
-	} else {
-		f"{human_lines.join("\n")}\n{summary_line}"
-	}
-	exit_c := if failed == 0 and res.exit_code == 0 { 0 } else { 1 }
-
-	if json_mode {
-		tests_body := if test_jsons.is_empty() {
-			"[]"
-		} else {
-			f"[\n{test_jsons.join(",\n")}\n  ]"
-		}
-		print(
-			f"\{\n  \"repeat\": 1,\n  \"format\": 1,\n  \"source_root\": \"{json_escape(file)}\",\n  \"tests\": {tests_body},\n  \"summary\": \{\"available\": {total}, \"selected\": {total}, \"passed\": {passed}, \"failed\": {failed}, \"skipped\": {skipped}, \"not_run\": 0, \"duration_ns\": 0\},\n  \"completed\": true,\n  \"exit_code\": {exit_c},\n  \"stdout\": \"{json_escape(human_out)}\",\n  \"diagnostics\": []\n\}"
+		res := run_res.get()
+		recorded := read_file(records).wait()
+		run_text := if recorded.is_error() { "" } else { recorded.get().into_string() or "" }
+		report := report_tests(
+			names,
+			selected,
+			run_text,
+			res.stdout.decode_utf8() or "",
+			options.verbose,
 		)
+		exit_c := if report.failed == 0 and res.exit_code == 0 { 0 } else { 1 }
+		if exit_c != 0 { status = exit_c }
+
+		err_txt := res.stderr.decode_utf8() or ""
+
+		if options.json {
+			if round == repeat - 1 {
+				print(report.json(options.file, repeat, status))
+			}
+		} else {
+			void stdout().write(report.text).get()
+		}
+
 		if not err_txt.is_empty() {
 			void stderr().write(err_txt).get()
 		}
-		return exit_c
+
+		if res.exit_code < 0 or res.exit_code > 125 {
+			void remove(bin)
+			void remove(records)
+			exit(res.exit_code.to_uint32() or 1)
+		}
 	}
 
-	void stdout().write(out_txt).get()
-	void stdout().write(human_out).get()
-	if not err_txt.is_empty() {
-		void stderr().write(err_txt).get()
-	}
-	if res.exit_code < 0 or res.exit_code > 125 {
-		exit(res.exit_code.to_uint32() or 1)
-	}
-	return exit_c
-}
-
-// What the runner recorded for one test.
-type TestOutcome {
-	status, message, site String
-	nanos Int
-}
-
-fn test_json(index Int, name String, nanos Int, status, failure String) String {
-	tail := if failure.is_empty() { "" } else { f", \"failure\": \"{json_escape(failure)}\"" }
-	return f"    \{\"index\": {index}, \"duration_ns\": {nanos}, \"name\": \"{json_escape(name)}\", \"status\": \"{status}\"{tail}\}"
-}
-
-// The records of a run, by test index: records separate fields with U+0001, so a test's
-// `MSTEST` header is followed by its message and its site.
-fn parse_test_records(text String, count Int) List[TestOutcome] {
-	var outcomes = (0..count).map(
-		_i => TestOutcome(status: "", message: "", site: "", nanos: 0)
-	)
-	pieces := text.split("\u{1}")
-	var at = 0
-
-	while at < pieces.length() {
-		head := pieces[at].split(" ")
-		at += 1
-		if head.length() < 4 or head[0] != "MSTEST" { continue }
-		if at + 1 >= pieces.length() { break }
-
-		index := head[1].parse_int() or (-1)
-		if index < 0 or index >= count { continue }
-
-		outcomes[index] = TestOutcome(
-			status: head[2].clone(),
-			message: pieces[at].replace("\u{2}", "\n"),
-			site: pieces[at + 1].trim_end().clone(),
-			nanos: head[3].parse_int() or 0,
-		)
-		at += 2
-	}
-
-	return outcomes
-}
-
-// The fault messages of files whose tests faulted.
-fn test_faults(text String) List[String] {
-	var faults = List[String]()
-	pieces := text.split("\u{1}")
-
-	for at in 0..pieces.length() {
-		if not pieces[at].starts_with(
-			"MSFAULT "
-		) or at + 1 >= pieces.length() { continue }
-
-		faults.append(pieces[at + 1].trim_end().replace("\u{2}", "\n"))
-	}
-
-	return faults
+	void remove(bin)
+	void remove(records)
+	return status
 }
 
 extern fn exit(code UInt32) Void
