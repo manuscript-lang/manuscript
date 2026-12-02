@@ -61,13 +61,15 @@ fn Index.at(position Position) Occurrence? {
 
 	for item in self.found {
 		// Only names tied to a declaration of this module navigate: a built-in type
-		// has none, and a call is not tied to the method it calls.
-		if (
-			item.def_start < 0
-			or item.kind == OCC_METHOD
+		// has none, and a use of a member is not tied to the member it names.
+		is_member := (
+			item.kind == OCC_METHOD
 			or item.kind == OCC_FIELD
 			or item.kind == OCC_CASE
-		) { continue }
+		)
+		if item.def_start < 0 or (is_member and item.start != item.def_start) {
+			continue
+		}
 		if item.start <= offset and offset <= item.end { return item.clone() }
 	}
 
