@@ -153,6 +153,37 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	expect_equal(hir.funcs.length(), 2)?
 }
 
+test "marks a type declared under // ms: data as a copying value" {
+	src := """
+		// An exact value.
+		// ms: data
+		export extern type Dec
+
+		export extern type Handle
+	"""
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "dec.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.structs.length(), 2)?
+	expect_true(hir.structs[0].is_data)?
+	expect_true(not hir.structs[1].is_data)?
+}
+
 test "checks var receivers, var params, named args, and defaults" {
 	src := """
 		type Counter {
