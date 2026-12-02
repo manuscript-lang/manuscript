@@ -981,4 +981,11 @@ test "== on a type with its own equals calls it" {
 
 	expect_equal(by_name.get("same"), 1)?
 	expect_equal(by_name.get("plain"), 0)?
+test "a call inside an f-string keeps the offset it is written at" {
+	src := "fn id(x Int) Int => x\nfn main() String => f\"a{id(1)}\"\n"
+	hir := check_ast(parse(0, src))
+	calls := (1..hir.tags.length()).filter(n => hir.tags[n] == HK_CALL)
+	starts := calls.map(n => hir.spans[n].start)
+	at := src.index_of("id(1)") or 0
+	expect_equal(starts, [at.to_uint32() or 0])?
 }
