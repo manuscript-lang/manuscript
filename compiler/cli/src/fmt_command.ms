@@ -28,7 +28,7 @@ type FmtOptions {
 }
 
 // A path as the report shows it: relative to the working directory when it is below it.
-fn display_of(path, cwd String) String {
+export fn display_of(path, cwd String) String {
 	prefix := f"{cwd}/"
 	if path.starts_with(prefix) {
 		return path.slice(prefix.length(), path.length())
@@ -126,7 +126,7 @@ fn dropped_labels(path, display, source String) Result[String, String] {
 	return ok(drop_redundant_labels(hir, source))
 }
 
-fn fmt_one(path, display String, options FmtOptions) FmtFileOutcome {
+fn fmt_one(path, display String, check, drop_labels Bool) FmtFileOutcome {
 	raw := read_file(path).wait()
 	if raw.is_error() { return failed(display, f"ms fmt: cannot read {display}") }
 
@@ -134,7 +134,7 @@ fn fmt_one(path, display String, options FmtOptions) FmtFileOutcome {
 	var input = source.clone()
 	var problem String? = null
 
-	if options.drop_labels {
+	if drop_labels {
 		dropped := dropped_labels(path, display, source)
 
 		if dropped.is_error() { problem = dropped.err() } else { input = dropped.get() }
@@ -143,8 +143,8 @@ fn fmt_one(path, display String, options FmtOptions) FmtFileOutcome {
 	outcome := format_file_outcome(
 		display,
 		source,
-		options.check,
-		if options.drop_labels { input } else { null },
+		check,
+		if drop_labels { input } else { null },
 		problem,
 	)
 	if outcome.status != "formatted" { return outcome }
@@ -161,26 +161,16 @@ fn usage(message String) Int! {
 	return ok(2)
 }
 
-fn run_fmt(options FmtOptions) Int! {
-	var targets = options.targets.clone()
-	if targets.is_empty() and exists("ms.toml").get_or(
-		false
-	) { targets.append("ms.toml") }
-	if targets.is_empty() {
-		return usage(
-			"ms fmt: missing a target; pass .ms files, directories, or ms.toml"
-		)
-	}
-	if options.json and not options.check {
-		return usage(
-			"--json requires ms fmt --check; remove --json to format files in place"
-		)
-	}
-
+// Formats, or with `check` only inspects, the files the targets name; one outcome per
+// file, and one per target that names none.
+export fn fmt_outcomes(
+	targets List[String],
+	check,
+	drop_labels Bool,
+) List[FmtFileOutcome]! {
 	cwd := working_directory()?
 	var seen = Set[String]()
 	var outcomes = List[FmtFileOutcome]()
-	var status = 0
 
 	for target in targets.sorted() {
 		files := target_files(target)
@@ -203,9 +193,31 @@ fn run_fmt(options FmtOptions) Int! {
 			if seen.contains(path) { continue }
 
 			seen.add(path.clone())
-			outcomes.append(fmt_one(path, display_of(path, cwd), options))
+			outcomes.append(fmt_one(path, display_of(path, cwd), check, drop_labels))
 		}
 	}
+
+	return ok(outcomes)
+}
+
+fn run_fmt(options FmtOptions) Int! {
+	var targets = options.targets.clone()
+	if targets.is_empty() and exists("ms.toml").get_or(
+		false
+	) { targets.append("ms.toml") }
+	if targets.is_empty() {
+		return usage(
+			"ms fmt: missing a target; pass .ms files, directories, or ms.toml"
+		)
+	}
+	if options.json and not options.check {
+		return usage(
+			"--json requires ms fmt --check; remove --json to format files in place"
+		)
+	}
+
+	outcomes := fmt_outcomes(targets, options.check, options.drop_labels)?
+	var status = 0
 
 	if outcomes.is_empty() and not options.json {
 		void (

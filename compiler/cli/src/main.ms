@@ -16,12 +16,18 @@ import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
 	arguments from "@std/os/env.ms",
-	read_file, remove, temporary_directory from "@std/os/fs.ms",
+	canonicalize,
+	read_file,
+	remove,
+	temporary_directory,
+	write_file from "@std/os/fs.ms",
 	dirname from "@std/os/path.ms",
 	run from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
 
+	check_command from "./check_command.ms",
+	check_file_report, json_escape from "./check_file.ms",
 	fmt_command from "./fmt_command.ms",
 	init_command from "./init_command.ms",
 	discover, use_installed_stdlib from "./layout.ms",
@@ -40,18 +46,8 @@ import (
 	verify_mir from "@mir/verify.ms",
 	optimize_mir from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
-	collect_graph_diags,
-	load_project,
-	load_project_with_tests from "@project/loader.ms",
-	LineCol,
-	LineTable,
-	build_line_table,
-	classify_diag,
-	classify_subcode,
-	normalize_diag_phase,
-	render_snippet from "@syntax/diag.ms",
+	load_project, load_project_with_tests from "@project/loader.ms",
 	parse from "@syntax/parser.ms",
-	Diagnostic from "@syntax/span.ms",
 )
 
 fn note(msg String) Void {
@@ -73,8 +69,17 @@ fn read_source(path String) String! {
 	return ok(ok_or(raw.decode_utf8(), Error(f"invalid UTF-8 in {path}"))?)
 }
 
-fn compile_to_object(path String, debug Bool, emit_kind String) Int {
-	hir_res := load_hir_for(path)
+// Prints the lowered program: `mir`, `ir` (LLVM IR) or `check`; to `out_file` when it
+// is not empty. `opt` runs the optimizer first, so the text is what the back end
+// receives; `tests` lowers the test executable instead of main.
+fn compile_to_object(
+	path String,
+	opt Bool,
+	emit_kind String,
+	tests Bool,
+	out_file String,
+) Int {
+	hir_res := load_hir_for(path, tests)
 
 	if hir_res.is_error() {
 		note(hir_res.err().message)
@@ -106,7 +111,7 @@ fn compile_to_object(path String, debug Bool, emit_kind String) Int {
 
 	var mir = lower_hir(hir)
 
-	if not debug {
+	if opt {
 		opt_res := optimize_mir(mir)
 
 		if opt_res.is_error() {
@@ -126,14 +131,18 @@ fn compile_to_object(path String, debug Bool, emit_kind String) Int {
 		return 1
 	}
 
-	if emit_kind == "mir" {
-		print(print_mir(mir))
+	text := if emit_kind == "mir" { print_mir(mir) } else { emit_llvm_ir(mir) }
+
+	if out_file == "" {
+		print(text)
 		return 0
 	}
 
-	if emit_kind == "ir" {
-		print(emit_llvm_ir(mir))
-		return 0
+	written := write_file(out_file, f"{text}\n", replace: true).wait()
+
+	if written.is_error() {
+		note(written.err().message)
+		return 1
 	}
 
 	return 0
@@ -198,12 +207,16 @@ fn load_unit_for(path String) LoadedUnit! {
 	)
 }
 
-fn load_hir_for(path String) HirModule! {
+fn load_hir_for(path String, tests Bool) HirModule! {
+	if tests {
+		return ok(check_project_hir_tests(load_project_with_tests(path)?))
+	}
+
 	unit := load_unit_for(path)?
 	return ok(unit.hir)
 }
 
-fn build_file(path, output String, debug Bool, link_libs List[String]) Int {
+fn build_file(path, output, level String, link_libs List[String]) Int {
 	unit_res := load_unit_for(path)
 
 	if unit_res.is_error() {
@@ -211,14 +224,14 @@ fn build_file(path, output String, debug Bool, link_libs List[String]) Int {
 		return 1
 	}
 
-	return build_unit(unit_res.get(), path, output, debug, link_libs)
+	return build_unit(unit_res.get(), path, output, level, link_libs)
 }
 
 fn build_hir(
 	move hir HirModule,
 	path,
-	output String,
-	debug Bool,
+	output,
+	level String,
 	link_libs List[String],
 ) Int {
 	fpaths := hir.source_files.clone()
@@ -231,19 +244,14 @@ fn build_hir(
 		),
 		path,
 		output,
-		debug,
+		level,
 		link_libs,
 	)
 }
 
-fn build_unit(
-	unit LoadedUnit,
-	path,
-	output String,
-	debug Bool,
-	link_libs List[String],
-) Int {
+fn build_unit(unit LoadedUnit, path, output, level String, link_libs List[String]) Int {
 	hir := unit.hir
+	debug := level == "debug"
 
 	if not hir.diags.is_empty() {
 		for d in hir.diags {
@@ -287,6 +295,9 @@ fn build_unit(
 	lld_path := files.lld.clone()
 	var extra_libs = List[String]()
 	extra_libs.extend(link_libs)
+
+	// MinSizeRel is Release with the symbols stripped from the executable.
+	if level == "minsizerel" { extra_libs.append("-s") }
 
 	if mir.uses_runtime {
 		rt_dir := files.runtime.clone()
@@ -412,323 +423,6 @@ fn parse_dir(root String) Int {
 	return if passed == total { 0 } else { 1 }
 }
 
-fn hex_digit(v Int) String {
-	digits := "0123456789abcdef"
-	if v >= 0 and v < 16 { return digits.slice(v, v + 1) }
-
-	return "0"
-}
-
-fn json_u_escape(b Int) String {
-	hi := (b / 16) % 16
-	lo := b % 16
-	return f"\\u00{hex_digit(hi)}{hex_digit(lo)}"
-}
-
-fn json_escape(text String) String {
-	var out = List[String]()
-	bytes := text.view_bytes()
-	n := bytes.length()
-	var i = 0
-
-	while i < n {
-		b := bytes.get(i).to_int()
-
-		if b == 34 {
-			out.append("\\\"")
-			i += 1
-		} else if b == 92 {
-			out.append("\\\\")
-			i += 1
-		} else if b == 10 {
-			out.append("\\n")
-			i += 1
-		} else if b == 13 {
-			out.append("\\r")
-			i += 1
-		} else if b == 9 {
-			out.append("\\t")
-			i += 1
-		} else if b == 8 {
-			out.append("\\b")
-			i += 1
-		} else if b == 12 {
-			out.append("\\f")
-			i += 1
-		} else if b == 60 or b == 62 or b == 38 or b < 32 {
-			out.append(json_u_escape(b))
-			i += 1
-		} else if (
-			b == 0xE2
-			and i + 2 < n
-			and bytes.get(i + 1).to_int() == 0x80
-			and (
-				bytes.get(i + 2).to_int() == 0xA8
-				or bytes.get(i + 2).to_int() == 0xA9
-			)
-		) {
-			if bytes.get(i + 2).to_int() == 0xA8 {
-				out.append("\\u2028")
-			} else {
-				out.append("\\u2029")
-			}
-
-			i += 3
-		} else {
-			out.append(text.slice(i, i + 1))
-			i += 1
-		}
-	}
-
-	return out.join("")
-}
-
-fn base_name(path String) String {
-	var last = -1
-	bytes := path.view_bytes()
-
-	for i in 0..bytes.length() {
-		b := bytes.get(i)
-		if b == 47 or b == 92 { last = i }
-	}
-
-	if last >= 0 and last + 1 < path.length() {
-		return path.slice(last + 1, path.length())
-	}
-
-	return path.clone()
-}
-
-fn json_pos_obj(file_disp String, lc LineCol, offset UInt32, outer_pad String) String {
-	inner := f"{outer_pad}  "
-	return (
-		f"\{\n{inner}\"file\": \"{json_escape(file_disp)}\",\n"
-		+ f"{inner}\"line\": {lc.line},\n"
-		+ f"{inner}\"column\": {lc.column},\n"
-		+ f"{inner}\"offset\": {offset}\n{outer_pad}\}"
-	)
-}
-
-fn diag_less(
-	a,
-	b Diagnostic,
-	paths List[String],
-	tables List[LineTable],
-	fallback String,
-) Bool {
-	af := a.span.file.to_int()
-	bf := b.span.file.to_int()
-	ap := if af >= 0 and af < paths.length() {
-		base_name(paths[af])
-	} else {
-		base_name(fallback)
-	}
-	bp := if bf >= 0 and bf < paths.length() {
-		base_name(paths[bf])
-	} else {
-		base_name(fallback)
-	}
-	if ap != bp { return ap < bp }
-
-	alc := if af >= 0 and af < tables.length() {
-		tables[af].line_col(a.span.start)
-	} else {
-		LineCol(1, 1)
-	}
-	blc := if bf >= 0 and bf < tables.length() {
-		tables[bf].line_col(b.span.start)
-	} else {
-		LineCol(1, 1)
-	}
-	if alc.line != blc.line { return alc.line < blc.line }
-
-	return alc.column < blc.column
-}
-
-fn sort_diags_in_place(
-	var diags List[Diagnostic],
-	paths List[String],
-	tables List[LineTable],
-	fallback String,
-) Void {
-	var i = 1
-
-	while i < diags.length() {
-		var j = i
-
-		while j > 0 and diag_less(diags[j], diags[j - 1], paths, tables, fallback) {
-			tmp := diags[j].clone()
-			diags[j] = diags[j - 1].clone()
-			diags[j - 1] = tmp
-			j -= 1
-		}
-
-		i += 1
-	}
-}
-
-fn cmd_check_file(file String, json_mode, with_text Bool) Int {
-	graph_res := load_project(file)
-
-	if graph_res.is_error() {
-		msg := graph_res.err().message.clone()
-		code := classify_diag("resolution", msg)
-		stderr_txt := f"{file}:1:1: resolution: {msg}\n1 error; fix them and re-run\n"
-
-		if json_mode {
-			pos := json_pos_obj(base_name(file), LineCol(1, 1), 0, "      ")
-			entry := (
-				f"    \{\n      \"code\": \"{code}\",\n"
-				+ f"      \"phase\": \"resolution\",\n"
-				+ f"      \"message\": \"{json_escape(msg)}\",\n"
-				+ f"      \"position\": {pos}\n    \}"
-			)
-			text_part := if with_text {
-				f",\n  \"text\": \{\n    \"stdout\": \"\",\n    \"stderr\": \"{json_escape(stderr_txt)}\"\n  \}"
-			} else {
-				""
-			}
-			print(
-				f"\{\n  \"format\": 1,\n  \"diagnostics\": [\n{entry}\n  ]{text_part}\n\}"
-			)
-		} else {
-			void stderr().write(stderr_txt).get()
-		}
-
-		return 1
-	}
-
-	graph := graph_res.get()
-	paths := graph.modules.map(m => m.path.clone())
-	tables := graph.modules.map(m => build_line_table(m.source))
-	var user_mods = 0
-	for m in graph.modules {
-		if not m.is_stdlib { user_mods += 1 }
-	}
-
-	var graph_diags = collect_graph_diags(graph)
-	var all_diags = List[Diagnostic]()
-
-	if not graph_diags.is_empty() {
-		sort_diags_in_place(graph_diags, paths, tables, file)
-		all_diags = graph_diags
-	} else {
-		hir := check_project_hir(graph)
-		all_diags = hir.diags.clone()
-
-		if all_diags.is_empty() {
-			own := check_ownership(hir)
-			all_diags.append_all(own.diags.clone())
-		}
-	}
-
-	var text_lines = List[String]()
-	var diag_jsons = List[String]()
-	empty_table := build_line_table("")
-
-	for d in all_diags {
-		fi := d.span.file.to_int()
-		has_mod := fi >= 0 and fi < paths.length()
-		fpath := if has_mod { paths[fi].clone() } else { file.clone() }
-		fdisp := base_name(fpath)
-		tbl := if has_mod { tables[fi].clone() } else { empty_table.clone() }
-		norm_phase := normalize_diag_phase(d.phase)
-		code := if d.code != "" {
-			d.code.clone()
-		} else {
-			classify_diag(norm_phase, d.message)
-		}
-		subcode := classify_subcode(code, d.message)
-		start_lc := tbl.line_col(d.span.start)
-		end_lc := if d.has_end {
-			tbl.line_col(d.span.end)
-		} else {
-			start_lc.clone()
-		}
-		snip := if has_mod {
-			render_snippet(tbl, start_lc, end_lc, d.has_end)
-		} else {
-			""
-		}
-		text_lines.append(
-			f"{fpath}:{start_lc.line}:{start_lc.column}: {norm_phase}: {d.message}{snip}"
-		)
-
-		var fields = List[String]()
-		fields.append(f"      \"code\": \"{json_escape(code)}\"")
-		if subcode != null {
-			fields.append(f"      \"subcode\": \"{json_escape(subcode)}\"")
-		}
-		fields.append(f"      \"phase\": \"{json_escape(norm_phase)}\"")
-		fields.append(f"      \"message\": \"{json_escape(d.message)}\"")
-		fields.append(
-			f"      \"position\": {json_pos_obj(fdisp, start_lc, d.span.start, "      ")}"
-		)
-		if d.has_end {
-			fields.append(
-				f"      \"end\": {json_pos_obj(fdisp, end_lc, d.span.end, "      ")}"
-			)
-		}
-
-		if d.has_fix {
-			fix_start_lc := tbl.line_col(d.fix_span.start)
-			fix_end_lc := tbl.line_col(d.fix_span.end)
-			fix_json := (
-				f"      \"fix\": \{\n"
-				+ f"        \"position\": {json_pos_obj(fdisp, fix_start_lc, d.fix_span.start, "        ")},\n"
-				+ f"        \"end\": {json_pos_obj(fdisp, fix_end_lc, d.fix_span.end, "        ")},\n"
-				+ f"        \"replacement\": \"{json_escape(d.fix_replacement)}\"\n"
-				+ "      }"
-			)
-			fields.append(fix_json)
-		}
-
-		diag_jsons.append(f"    \{\n{fields.join(",\n")}\n    \}")
-	}
-
-	ok_check := all_diags.is_empty()
-	mod_noun := if user_mods == 1 { "module" } else { "modules" }
-	stdout_txt := if ok_check {
-		if file.ends_with("ms.toml") {
-			f"Checked {file} ({user_mods} {mod_noun})\n"
-		} else {
-			f"Checked {file}\n"
-		}
-	} else {
-		""
-	}
-	err_count := all_diags.length()
-	err_noun := if err_count == 1 { "error" } else { "errors" }
-	stderr_txt := if ok_check {
-		""
-	} else {
-		f"{text_lines.join("\n")}\n{err_count} {err_noun}; fix them and re-run\n"
-	}
-
-	if json_mode {
-		diags_body := if diag_jsons.is_empty() {
-			"[]"
-		} else {
-			f"[\n{diag_jsons.join(",\n")}\n  ]"
-		}
-		text_part := if with_text {
-			f",\n  \"text\": \{\n    \"stdout\": \"{json_escape(stdout_txt)}\",\n    \"stderr\": \"{json_escape(stderr_txt)}\"\n  \}"
-		} else {
-			""
-		}
-		print(f"\{\n  \"format\": 1,\n  \"diagnostics\": {diags_body}{text_part}\n\}")
-		return if ok_check { 0 } else { 1 }
-	}
-
-	if ok_check {
-		void stdout().write(stdout_txt).get()
-		return 0
-	}
-
-	void stderr().write(stderr_txt).get()
-	return 1
-}
-
 type FileOptions {
 	file String
 }
@@ -742,10 +436,12 @@ type BuildOptions {
 	file, build_type, emit String
 	link List[String]
 	output String
+	opt, tests Bool
 }
 
 type RunOptions {
 	file, build_type String
+	json Bool
 	link List[String]
 	args List[String]
 }
@@ -784,6 +480,21 @@ fn cmd_load(file String) Int {
 	return if graph.diags.is_empty() { 0 } else { 1 }
 }
 
+fn cmd_check_file(file String, json_mode, with_text Bool) Int {
+	report := check_file_report(file, json_mode, with_text)
+
+	if json_mode {
+		print(report.out.clone())
+	} else if not report.out.is_empty() {
+		void (stdout().write(report.out.clone()).get())
+	}
+
+	if not report.err.is_empty() {
+		void stderr().write(report.err.clone()).get()
+	}
+	return report.code
+}
+
 fn cmd_check(file String, json_mode, with_text Bool) Int {
 	if file.ends_with("ms.toml") and not json_mode {
 		graph_res := load_project(file)
@@ -811,19 +522,64 @@ fn cmd_check(file String, json_mode, with_text Bool) Int {
 	return cmd_check_file(file, json_mode, with_text)
 }
 
+// The build type in the spelling the compiler uses (`debug`, `release`, `minsizerel`),
+// or null for another word.
+fn level_of(text String) String? {
+	level := text.lower()
+	if level == "debug" or level == "release" or level == "minsizerel" { return level }
+
+	return null
+}
+
+fn bad_build_type(text String) Int {
+	note(f"unknown build type {text}; use Debug, Release, or MinSizeRel")
+	return 2
+}
+
 fn cmd_build(options BuildOptions) Int {
-	debug := options.build_type != "Release"
+	level := level_of(options.build_type) or ""
+	if level == "" { return bad_build_type(options.build_type) }
 	if options.emit != "" {
-		return compile_to_object(options.file, debug, options.emit)
+		return compile_to_object(
+			options.file,
+			options.opt,
+			options.emit,
+			options.tests,
+			options.output,
+		)
 	}
 
-	out_path := if options.output != "" { options.output.clone() } else { "a.out" }
-	code := build_file(options.file, out_path, debug, options.link.clone())
+	if options.opt or options.tests {
+		note("--opt and --tests need --emit")
+		return 2
+	}
+
+	out_path := if options.output != "" {
+		options.output.clone()
+	} else if os() == Os.Windows {
+		"./program.exe"
+	} else {
+		"./program"
+	}
+	code := build_file(options.file, out_path, level, options.link.clone())
 	if code == 0 { print(f"Built {out_path}") }
 	return code
 }
 
+// The `ms run --json` document; `reason` is empty for a program that ran.
+fn say_run_json(file String, code Int, out, err, reason, diagnostics String) Int {
+	root := dirname(canonicalize(file).get_or(file.clone()))
+	why := if reason.is_empty() { "" } else { f"  \"reason\": \"{reason}\",\n" }
+	print(
+		f"\{\n  \"format\": 1,\n  \"source_root\": \"{json_escape(root)}\",\n  \"exit_code\": {code},\n  \"stdout\": \"{json_escape(out)}\",\n  \"stderr\": \"{json_escape(err)}\",\n{why}  \"diagnostics\": {diagnostics}\n\}"
+	)
+	return code
+}
+
 fn cmd_run(options RunOptions) Int {
+	level := level_of(options.build_type) or ""
+	if level == "" { return bad_build_type(options.build_type) }
+
 	tmp_res := temporary_directory("ms1-run-")
 
 	if tmp_res.is_error() {
@@ -831,13 +587,22 @@ fn cmd_run(options RunOptions) Int {
 		return 1
 	}
 
+	if options.json {
+		report := check_file_report(options.file, true, false)
+		if report.code != 0 {
+			return say_run_json(
+				options.file,
+				report.code,
+				"",
+				"",
+				"compile_error",
+				report.diagnostics,
+			)
+		}
+	}
+
 	bin := f"{tmp_res.get()}/prog"
-	code := build_file(
-		options.file,
-		bin,
-		options.build_type != "Release",
-		options.link.clone(),
-	)
+	code := build_file(options.file, bin, level, options.link.clone())
 	if code != 0 { return code }
 
 	run_res := run(bin, options.args.clone()).wait()
@@ -849,6 +614,17 @@ fn cmd_run(options RunOptions) Int {
 	}
 
 	res := run_res.get()
+	if options.json {
+		return say_run_json(
+			options.file,
+			res.exit_code,
+			res.stdout.decode_utf8() or "",
+			res.stderr.decode_utf8() or "",
+			"",
+			"[]",
+		)
+	}
+
 	if not res.stdout.is_empty() {
 		void stdout().write(res.stdout.decode_utf8() or "").get()
 	}
@@ -861,13 +637,12 @@ fn cmd_run(options RunOptions) Int {
 	return res.exit_code
 }
 
-fn build_type_flag() Flag {
+fn build_type_flag(fallback String) Flag {
 	return Flag(
 		"build-type",
 		FlagKind.String,
-		default: "Debug",
-		help: "Debug (Cranelift) or Release (LLVM)",
-		choices: ["Debug", "Release"],
+		default: fallback.clone(),
+		help: f"Debug (Cranelift), Release or MinSizeRel (LLVM); default {fallback}",
 	)
 }
 
@@ -900,44 +675,27 @@ fn commands() Command {
 			fmt_command(),
 			init_command(),
 			lsp_command(MS_VERSION),
-			command[CheckOptions](
-				name: "check",
-				about: "Type-check a file, project or workspace",
-				flags: [
-					Flag(
-						"json",
-						FlagKind.Bool,
-						help: "Emit versioned JSON diagnostics",
-					),
-					Flag(
-						"with-text",
-						FlagKind.Bool,
-						help: "Include the text output in the JSON",
-					),
-					Flag(
-						"only",
-						default: "",
-						help: "Accepted for compatibility; ignored",
-					),
-					Flag(
-						"deny-warnings",
-						FlagKind.Bool,
-						help: "Accepted for compatibility; ignored",
-					),
-				],
-				args: [file_arg()],
-				run: o => ok(cmd_check(o.file, o.json, o.with_text)),
-			),
+			check_command(),
 			command[BuildOptions](
 				name: "build",
 				about: "Compile to a native executable",
 				flags: [
-					build_type_flag(),
+					build_type_flag("Release"),
 					link_flag(),
+					Flag(
+						"opt",
+						FlagKind.Bool,
+						help: "With --emit, optimize first",
+					),
+					Flag(
+						"tests",
+						FlagKind.Bool,
+						help: "With --emit, emit the test executable",
+					),
 					Flag(
 						"emit",
 						default: "",
-						help: "Stop after check, mir or ir and print it",
+						help: "Print the lowered program instead of building: mir or ir (or check)",
 						choices: ["", "check", "mir", "ir"],
 					),
 					Flag(
@@ -945,7 +703,7 @@ fn commands() Command {
 						FlagKind.String,
 						"o",
 						default: "",
-						help: "Executable path (default a.out)",
+						help: "Executable path (default ./program); with --emit, the file for the text",
 					),
 				],
 				args: [file_arg()],
@@ -954,7 +712,15 @@ fn commands() Command {
 			command[RunOptions](
 				name: "run",
 				about: "Build and run a program",
-				flags: [build_type_flag(), link_flag()],
+				flags: [
+					build_type_flag("Debug"),
+					link_flag(),
+					Flag(
+						"json",
+						FlagKind.Bool,
+						help: "Capture output and emit one versioned result",
+					),
+				],
 				args: [file_arg(), program_args()],
 				run: o => ok(cmd_run(o)),
 			),
@@ -962,7 +728,7 @@ fn commands() Command {
 				name: "test",
 				about: "Build and run a project's tests",
 				flags: [
-					build_type_flag(),
+					build_type_flag("Debug"),
 					link_flag(),
 					Flag(
 						"json",
@@ -974,7 +740,7 @@ fn commands() Command {
 				run: o => ok(
 					cmd_test(
 						o.file,
-						o.build_type != "Release",
+						o.build_type,
 						o.json,
 						o.link.clone(),
 						o.args.clone(),
@@ -1010,7 +776,16 @@ fn main() Int {
 	return commands().execute(args)
 }
 
-fn cmd_test(file String, debug, json_mode Bool, link_libs, run_args List[String]) Int {
+fn cmd_test(
+	file,
+	build_type String,
+	json_mode Bool,
+	link_libs,
+	run_args List[String],
+) Int {
+	level := level_of(build_type) or ""
+	if level == "" { return bad_build_type(build_type) }
+
 	graph_res := load_project_with_tests(file)
 
 	if graph_res.is_error() {
@@ -1034,7 +809,7 @@ fn cmd_test(file String, debug, json_mode Bool, link_libs, run_args List[String]
 	}
 
 	bin := f"{tmp_res.get()}/tests"
-	code := build_hir(hir, file, bin, debug, link_libs)
+	code := build_hir(hir, file, bin, level, link_libs)
 	if code != 0 { return code }
 
 	run_res := run(bin, run_args).wait()
