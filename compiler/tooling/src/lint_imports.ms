@@ -6,6 +6,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	LintFinding, lint_finding from "./lint_finding.ms",
+	interpolation_words from "./lint_walk.ms",
 	lex from "@syntax/lexer.ms",
 	TK_COMMA,
 	TK_EOF,
@@ -45,46 +46,6 @@ fn word(bs Bytes, tokens TokenList, i Int) String {
 		).decode_utf8()
 		or ""
 	)
-}
-
-fn is_name_char(b UInt8) Bool {
-	return (
-		(b >= 97 and b <= 122)
-		or (b >= 65 and b <= 90)
-		or (b >= 48 and b <= 57)
-		or b == 95
-	)
-}
-
-// The identifier words written inside the `{...}` interpolations of an f-string token.
-fn interpolated_words(text String, var used Set[String]) Void {
-	bs := text.to_bytes()
-	var depth = 0
-	var i = 0
-
-	while i < bs.length() {
-		b := bs[i]
-
-		if b == 92 {
-			i += 2
-			continue
-		}
-
-		if b == 123 { depth += 1 }
-		if b == 125 and depth > 0 { depth -= 1 }
-
-		if depth > 0 and is_name_char(b) {
-			var j = i
-			while j < bs.length() and is_name_char(bs[j]) {
-				j += 1
-			}
-			used.add(bs.view(i, j).decode_utf8() or "")
-			i = j
-			continue
-		}
-
-		i += 1
-	}
 }
 
 // Parses one clause `a, b as c from "path"` starting at token `at`; returns the index
@@ -257,7 +218,9 @@ fn used_words(
 		kind := tokens.kinds[i]
 
 		if kind == TK_FSTRING {
-			interpolated_words(word(bs, tokens, i), used)
+			for found in interpolation_words(word(bs, tokens, i)) {
+				used.add(found)
+			}
 		} else if is_contextual_name(kind) {
 			used.add(word(bs, tokens, i))
 		}

@@ -121,3 +121,59 @@ test "grouped imports drop an unused clause or the whole group" {
 	expect_equal(every.length(), 2)?
 	expect_equal(apply(all, every[0]), "\nfn main() Void {\n}\n")?
 }
+
+test "an index loop that only reads xs[i] is MSL123" {
+	src := "fn f(xs List[Int]) Int {\n\tvar total = 0\n\tfor i in 0..xs.length() {\n\t\ttotal += xs[i]\n\t}\n\treturn total\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.map(f => f.code.clone()), ["MSL123"])?
+	expect_equal(
+		found[0].message,
+		"Loop over the list directly: `for item in xs:` instead of indexing xs[i]",
+	)?
+
+	other := "fn f(xs List[Int]) Int {\n\tvar total = 0\n\tfor i in 0..xs.length() {\n\t\ttotal += xs[i] * i\n\t}\n\treturn total\n}\n"
+	expect_equal(codes("main.ms", other).length(), 0)?
+}
+
+test "an index read in an f-string counts as a use of the counter" {
+	src := "fn f(xs List[String]) Void {\n\tfor i in 0..xs.length() {\n\t\tprint(f\"{i}: {xs[i]}\")\n\t}\n}\n"
+	expect_equal(codes("main.ms", src).length(), 0)?
+}
+
+test "accumulating loops are MSL124 and appending loops are MSL125" {
+	build := "fn f(xs List[Int]) List[Int] {\n\tvar out List[Int] = []\n\tfor x in xs {\n\t\tif x > 0 {\n\t\t\tout.append(x)\n\t\t}\n\t}\n\treturn out\n}\n"
+	expect_equal(codes("main.ms", build), ["MSL124"])?
+
+	sum := "fn f(xs List[Int]) Int {\n\tvar total = 0\n\tfor x in xs {\n\t\ttotal += x\n\t}\n\treturn total\n}\n"
+	expect_equal(codes("main.ms", sum), ["MSL124"])?
+
+	every := "fn f(xs List[Int], out List[Int]) Void {\n\tfor x in xs {\n\t\tout.append(x.clone())\n\t}\n}\n"
+	expect_equal(codes("main.ms", every), ["MSL125"])?
+
+	early := "fn f(xs List[Int]) List[Int]! {\n\tvar out = List[Int]()\n\tfor x in xs {\n\t\tout.append(check(x)?)\n\t}\n\treturn out\n}\n"
+	expect_equal(codes("main.ms", early).length(), 0)?
+}
+
+test "a binding returned on the next line is MSL126 with a rewrite" {
+	src := "fn f(a, b Int) Int {\n\ttotal := a + b\n\treturn total\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.map(f => f.code.clone()), ["MSL126"])?
+	expect_equal(apply(src, found[0]), "fn f(a, b Int) Int {\n\treturn a + b\n}\n")?
+}
+
+test "a final return the function already makes is MSL128 with its line removed" {
+	src := "fn f() Void {\n\tprint(\"x\")\n\treturn\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.map(f => f.code.clone()), ["MSL128"])?
+	expect_equal(apply(src, found[0]), "fn f() Void {\n\tprint(\"x\")\n}\n")?
+
+	result := "fn g() Void! {\n\tprint(\"x\")\n\treturn ok()\n}\n"
+	expect_equal(codes("main.ms", result), ["MSL128"])?
+	expect_equal(
+		codes(
+			"main.ms",
+			"fn h() Int {\n\tprint(\"x\")\n\treturn 1\n}\n",
+		).length(),
+		0,
+	)?
+}
