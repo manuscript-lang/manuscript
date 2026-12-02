@@ -14,7 +14,9 @@ import (
 // `ms test` runs in the package directory; the cases are two levels up.
 fn cases_root() String => canonicalize(working_directory().get() + "/../../tests/lsp").get()
 
-PASSING List[String] := ["double_initialize", "outline", "navigate"]
+PASSING List[String] := [
+	"double_initialize", "outline", "navigate", "hover_declarations"
+]
 
 test "the recorded sessions in PASSING replay exactly" {
 	base := cases_root()
@@ -148,5 +150,17 @@ test "survey" {
 				print(f"DIFF {name} {i}\nEXP {result.expected[i]}\nGOT {got}")
 			}
 		}
+	}
+}
+
+test "definitions of members replay across files" {
+	result := replay(cases_root() + "/multi_file_navigation", "$VERSION")
+	expect_true(result.failed == "")?
+
+	for i in 0..result.expected.length() {
+		line := result.expected[i]
+		if not [2, 3, 4].any(n => line.contains(f"\"id\":{n},")) { continue }
+
+		expect_true(result.actual[i] == line)?
 	}
 }

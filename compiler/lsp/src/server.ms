@@ -13,6 +13,7 @@ import (
 	Fold, folding_ranges from "./folding.ms",
 	inlay_hints, type_definition from "./hints.ms",
 	hover from "./hover.ms",
+	member_definition from "./member_nav.ms",
 	cross_definition,
 	cross_references,
 	definition,
@@ -694,7 +695,17 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 			bundled := std_definition(self.std, doc.text, position)
 			if bundled != null { return reply_result(id, bundled) }
 
-			return reply_result(id, definition(doc.uri, doc.text, position))
+			own := definition(doc.uri, doc.text, position)
+			if own != "null" { return reply_result(id, own) }
+
+			member := member_definition(
+				self.open_docs(),
+				doc.path,
+				doc.text,
+				self.overlay(),
+				position,
+			)
+			return reply_result(id, member or "null")
 		}
 
 		if kind == "hover" {

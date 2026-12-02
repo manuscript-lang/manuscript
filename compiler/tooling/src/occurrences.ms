@@ -450,7 +450,9 @@ fn var Resolver.type_use(name String, at Int, decl UInt32) Void {
 		bound := self.type_params.get(key)
 
 		if bound == null {
-			first := find_name(self.source, self.ast.span(decl).start.to_int(), name)
+			own := find_name(self.source, self.ast.span(decl).start.to_int(), name)
+			declared := self.receiver_param(decl, name)
+			first := if declared >= 0 { declared } else { own }
 			if first < 0 { return }
 
 			fresh := Binding(
@@ -487,6 +489,42 @@ fn var Resolver.type_use(name String, at Int, decl UInt32) Void {
 			kind: def.kind,
 		)
 	)
+}
+
+// Where the type declared in this file gives the parameter that method `decl` names
+// `name` in its receiver (`fn Box[T].keep()` for `type Box[T]`), or -1.
+fn Resolver.receiver_param(decl UInt32, name String) Int {
+	if self.ast.tag(decl) != NK_FN_DECL { return -1 }
+
+	ex := self.ast.rhs(decl).to_int()
+	idx := ex + 4 + self.ast.extra[ex + 2].to_int() * 2
+	if idx >= self.ast.extra.length() or self.ast.extra[idx] == 0 { return -1 }
+
+	recv := self.ast.strings.get(self.ast.extra[idx]).clone()
+	position := self.ast.type_params(decl).index_of(name)
+	if position == null { return -1 }
+
+	for owner in self.ast.decls {
+		tag := self.ast.tag(owner)
+		if tag != NK_TYPE_DECL and tag != NK_ENUM_DECL { continue }
+		if self.ast.strings.get(
+			self.ast.lhs(owner)
+		) != recv { continue }
+
+		given := self.ast.type_params(owner)
+		if position >= given.length() { return -1 }
+
+		named := find_name(self.source, self.ast.span(owner).start.to_int(), recv)
+		if named < 0 { return -1 }
+
+		return find_name(
+			self.source,
+			named + recv.view_bytes().length(),
+			given[position],
+		)
+	}
+
+	return -1
 }
 
 // The receiver type and the name of every method declaration, where they are written.
@@ -669,7 +707,15 @@ fn resolve(ast Ast, source, probe String) Resolver {
 		if tag == NK_FN_DECL {
 			r.walk_fn(decl)
 		} else if tag == NK_CONST_DECL {
-			for child in children(ast, decl) { r.walk(child) }
+			for child in children(ast, decl) {
+				r.walk(child)
+			}
+		} else if tag == NK_INTERFACE_DECL {
+			// A member is a signature: its parameters have no body to be read in.
+			ex := ast.rhs(decl).to_int()
+			for k in 0..ast.extra[ex + 1].to_int() {
+				r.walk_fn(ast.extra[ex + 2 + k])
+			}
 		}
 	}
 
