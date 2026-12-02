@@ -7,6 +7,7 @@
 import (
 	JsonValue, parse from "@std/data/json.ms",
 
+	code_actions from "./actions.ms",
 	Finding, analyze, canonical_path from "./analysis.ms",
 	completion from "./completion.ms",
 	Fold, folding_ranges from "./folding.ms",
@@ -40,7 +41,7 @@ ERROR_NOT_INITIALIZED Int := -32002
 SERVED List[String] := [
 	"hover", "completion", "signatureHelp", "inlayHint", "typeDefinition",
 	"semanticTokens/full", "foldingRange", "formatting", "documentSymbol", "definition",
-	"references", "documentHighlight", "prepareRename", "rename"
+	"references", "documentHighlight", "prepareRename", "rename", "codeAction"
 ]
 TOKEN_LEGEND String := "\"keyword\",\"variable\",\"number\",\"string\",\"comment\",\"function\",\"type\",\"property\",\"parameter\",\"enumMember\",\"typeParameter\""
 
@@ -190,6 +191,20 @@ fn int_of(value JsonValue?) Int? {
 	match value.clone() {
 		NumberValue(text) => return text.parse_int()
 		_ => return null
+	}
+}
+
+// The kinds a code action request is limited to; empty for any.
+fn only_kinds(context JsonValue?) List[String] {
+	if context == null { return List[String]() }
+
+	only := member(context, "only")
+	if only == null { return List[String]() }
+
+	// ms#7574: clone until match on a narrowed optional compiles.
+	match only.clone() {
+		ArrayValue(items) => return items.map(i => text_of(i) or "")
+		_ => return List[String]()
 	}
 }
 
@@ -519,6 +534,31 @@ fn var Server.document_reply(id, kind String, params JsonValue) String? {
 		return reply_result(
 			id,
 			inlay_hints(doc.path, doc.text, self.overlay(), from, to),
+		)
+	}
+
+	if kind == "codeAction" {
+		range := member(params, "range") or JsonValue.Null
+		from := position_of(member(range, "start"))
+		to := position_of(member(range, "end"))
+		if from == null or to == null {
+			return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters")
+		}
+
+		return reply_result(
+			id,
+			code_actions(
+				self.open_docs(),
+				self.roots.clone(),
+				doc.uri,
+				doc.version,
+				doc.path,
+				doc.text,
+				self.overlay(),
+				from.line,
+				to.line,
+				only_kinds(member(params, "context")),
+			),
 		)
 	}
 

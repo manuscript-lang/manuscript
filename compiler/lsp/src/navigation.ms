@@ -242,7 +242,7 @@ fn spec_path(from, spec String) String? {
 }
 
 // Whether the declaration written at `start` is exported.
-fn is_exported(source String, start Int) Bool {
+export fn is_exported(source String, start Int) Bool {
 	var from = start
 	while from > 0 and source.slice(
 		from - 1,
