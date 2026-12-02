@@ -1,7 +1,7 @@
 // The overview view: each module with its entities, effects and the calls that cross
 // into other modules (src/tooling/views.c).
 import (
-	MapFact, MapModel from "./map_facts.ms",
+	MapFact, MapModel, fact_at from "./map_facts.ms",
 	NODE_CAP, ViewNode, view_leaf from "./view_tree.ms",
 )
 
@@ -29,13 +29,6 @@ fn count_call(var m ModuleSummary, file String) Void {
 	}
 
 	m.call_counts[at] += 1
-}
-
-fn fact_at(model MapModel, key String) Int {
-	for i in 0..model.facts.length() {
-		if model.facts[i].key == key { return i }
-	}
-	return -1
 }
 
 fn sorted_calls(m ModuleSummary) ModuleSummary {
@@ -79,7 +72,7 @@ export fn overview_modules(model MapModel) List[ModuleSummary] {
 
 		for c in f.calls {
 			target := fact_at(model, c)
-			if target >= 0 and model.facts[target].file != f.file {
+			if target != null and model.facts[target].file != f.file {
 				count_call(modules[found], model.facts[target].file)
 			}
 		}

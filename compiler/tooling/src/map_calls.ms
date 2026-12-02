@@ -3,7 +3,12 @@
 import (
 	declared_effects from "./doc_comment.ms",
 	guide_file from "./guide_text.ms",
-	MapFact, MapModel, Parsed, map_facts_of, written_name from "./map_facts.ms",
+	MapFact,
+	MapModel,
+	Parsed,
+	fact_at,
+	map_facts_of,
+	written_name from "./map_facts.ms",
 	attach_flow from "./map_flow.ms",
 	attach_ownership from "./map_ownership.ms",
 	HK_CALL, HK_PRINT, HirModule from "@hir/hir.ms",
@@ -145,8 +150,8 @@ fn spread_effects(var model MapModel) Void {
 
 		for i in 0..model.facts.length() {
 			for key in model.facts[i].calls {
-				at := declared_key(model, key)
-				if at < 0 { continue }
+				at := fact_at(model, key)
+				if at == null { continue }
 
 				for e in model.facts[at].effects.clone() {
 					if not model.facts[i].effects.contains(e) {
@@ -161,13 +166,6 @@ fn spread_effects(var model MapModel) Void {
 	for i in 0..model.facts.length() {
 		model.facts[i].effects = model.facts[i].effects.sorted()
 	}
-}
-
-fn declared_key(model MapModel, key String) Int {
-	for i in 0..model.facts.length() {
-		if model.facts[i].key == key { return i }
-	}
-	return -1
 }
 
 fn relative(root, path String) String {
