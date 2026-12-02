@@ -4,7 +4,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 
 	map_project from "./map_calls.ms",
-	calls_view from "./map_views.ms",
+	call_view from "./map_views.ms",
 	view_ascii from "./view_tree.ms",
 	check_project_hir_tests from "@hir/check_project.ms",
 	load_project_with_tests from "@project/loader.ms",
@@ -18,9 +18,21 @@ test "draws the calls view of a checked project" {
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
 	model := map_project(graph, hir, dirname(path))
-	view := calls_view(model, "", 3)
+	view := call_view(model, "calls", "", 3)
 	expect_equal(
 		view_ascii(view.root),
-		"CALLS VIEW\n|- main  [fn] src/main.ms:7\n|  `- parse_total  [fn] src/shapes.ms:20\n|     |- area  [fn] src/shapes.ms:9\n|     `- read_number  [fn] src/shapes.ms:13\n`- main total  [test] src/main.ms:13\n   |- parse_total  [fn] src/shapes.ms:20\n   |  |- area  [fn] src/shapes.ms:9\n   |  `- read_number  [fn] src/shapes.ms:13\n   `- test.expect_equal\n",
+		"CALLS VIEW\n|- main  [fn] src/main.ms:7\n|  |- parse_total  [fn] src/shapes.ms:20\n|  |  |- area  [fn] src/shapes.ms:9\n|  |  `- read_number  [fn] src/shapes.ms:13\n|  `- core.print  effects: std.console.write\n`- main total  [test] src/main.ms:13\n   |- parse_total  [fn] src/shapes.ms:20\n   |  |- area  [fn] src/shapes.ms:9\n   |  `- read_number  [fn] src/shapes.ms:13\n   `- test.expect_equal\n",
+	)?
+}
+
+test "draws the effects view: where each effect enters" {
+	path := canonicalize("../../tests/commands/map/diagram-effects/input/ms.toml")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	model := map_project(graph, hir, dirname(path))
+	view := call_view(model, "effects", "", 3)
+	expect_equal(
+		view_ascii(view.root),
+		"EFFECTS VIEW\n`- main  effects: std.console.write\n   `- core.print  effects: std.console.write\n",
 	)?
 }
