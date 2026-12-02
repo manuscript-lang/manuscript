@@ -2,13 +2,24 @@
 import (
 	BytesBuilder from "@std/bytes.ms",
 
-	HIR_NONE, HK_BLOCK, HK_EXPR_STMT, HK_IF, HirEnum, HirModule from "./hir.ms",
+	HIR_NONE,
+	HK_BLOCK,
+	HK_EXPR_STMT,
+	HK_IF,
+	HK_LIST_NEW,
+	HK_RES_ERR,
+	HK_RES_OK,
+	HirEnum,
+	HirModule from "./hir.ms",
+	TY_ANY,
 	TY_INT,
 	TY_NEVER,
 	TY_NULL,
 	TY_VOID,
 	is_int_type,
+	is_list_ty,
 	is_nullable_ty,
+	is_result_ty,
 	make_nullable_ty,
 	nullable_inner from "./types.ms",
 	AST_NONE,
@@ -128,6 +139,36 @@ export fn infer_if_ty(hir HirModule, then_h, else_h UInt32) UInt32 {
 	if is_nullable_ty(ety) and nullable_inner(ety) == tty { return ety }
 
 	return TY_VOID
+}
+
+// The node that gives a branch its value: the branch itself, or the last expression of
+// its block.
+export fn branch_value_node(hir HirModule, node UInt32) UInt32 {
+	if node == HIR_NONE or hir.tag(
+		node
+	) != HK_BLOCK { return node }
+
+	cnt := hir.rhs(node).to_int()
+	if cnt == 0 { return HIR_NONE }
+
+	last := hir.extra[hir.lhs(node).to_int() + cnt - 1]
+	if hir.tag(last) == HK_EXPR_STMT { return hir.lhs(last) }
+
+	return HIR_NONE
+}
+
+// Whether the literal `node` of type `ty` has no type of its own and can take `other`.
+export fn takes_type_of(hir HirModule, node, ty, other UInt32) Bool {
+	if node == HIR_NONE { return false }
+	if hir.tag(
+		node
+	) == HK_LIST_NEW { return ty == TY_ANY and is_list_ty(other) }
+
+	return (
+		(hir.tag(node) == HK_RES_ERR or hir.tag(node) == HK_RES_OK)
+		and is_result_ty(ty)
+		and is_result_ty(other)
+	)
 }
 
 export fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
