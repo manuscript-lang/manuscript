@@ -1,8 +1,9 @@
 // A function that returns a value ends every path with a return (C:
 // `check/fallthrough.c`).
 import (
-	is_extern_flag from "./check_helpers.ms",
+	is_extern_flag, read_fn_ret_node from "./check_helpers.ms",
 	Checker from "./check_state.ms",
+	AST_NONE,
 	Ast,
 	NK_BLOCK,
 	NK_BOOL_LIT,
@@ -13,6 +14,7 @@ import (
 	NK_IF,
 	NK_MATCH,
 	NK_RETURN,
+	NK_TYPE_REF,
 	NK_WHILE from "@syntax/ast.ms",
 )
 
@@ -98,6 +100,39 @@ fn flow_of(ast Ast, node UInt32) Flow {
 	return falls()
 }
 
+fn is_void_result_ret(ast Ast, ret_node UInt32) Bool {
+	if ret_node == AST_NONE or ast.tag(
+		ret_node
+	) != NK_TYPE_REF { return false }
+
+	rex := ast.rhs(ret_node).to_int()
+
+	if (ast.lhs(ret_node) == 0 and rex + 1 < ast.extra.length() and ast.extra[rex] == 3) {
+		inner := ast.extra[rex + 1]
+		return (
+			ast.tag(inner) == NK_TYPE_REF
+			and ast.lhs(inner) != 0
+			and ast.strings.get(ast.lhs(inner)) == "Void"
+		)
+	}
+
+	if (
+		ast.lhs(ret_node) != 0
+		and ast.strings.get(ast.lhs(ret_node)) == "Result"
+		and rex + 2 < ast.extra.length()
+		and ast.extra[rex + 1] >= 1
+	) {
+		inner := ast.extra[rex + 2]
+		return (
+			ast.tag(inner) == NK_TYPE_REF
+			and ast.lhs(inner) != 0
+			and ast.strings.get(ast.lhs(inner)) == "Void"
+		)
+	}
+
+	return false
+}
+
 export fn check_fallthrough(var cx Checker, ast Ast) Void {
 	for decl in ast.decls {
 		if ast.tag(
@@ -109,8 +144,15 @@ export fn check_fallthrough(var cx Checker, ast Ast) Void {
 		if ret.is_empty() or ret == "Void" or ret == "Never" { continue }
 		if is_extern_flag(ast.extra[ex + 1]) { continue }
 
-		body := ast.extra[ex + 3 + ast.extra[ex + 2].to_int() * 2]
-		if body == 0 or block_flow(ast, body).reach != REACH_YES { continue }
+		pcount := ast.extra[ex + 2].to_int()
+		if is_void_result_ret(ast, read_fn_ret_node(ast, ex, pcount)) { continue }
+
+		body := ast.extra[ex + 3 + pcount * 2]
+		if (
+			body == 0
+			or ast.tag(body) != NK_BLOCK
+			or block_flow(ast, body).reach != REACH_YES
+		) { continue }
 
 		cx.report(
 			ast.span(decl).clone(),
