@@ -41,6 +41,7 @@ import (
 	NK_CONST_DECL,
 	NK_CONTINUE,
 	NK_EXPR_STMT,
+	NK_FN_DECL,
 	NK_FOR,
 	NK_IF,
 	NK_IMPORT_DECL,
@@ -169,8 +170,26 @@ fn para_leading_comment(lines List[String], line Int) Bool {
 	return false
 }
 
+// Whether `id` is the block the parser makes for a destructuring binding: a temporary
+// and one binding per name. The formatter reads it as the single binding it was written
+// as.
+fn is_destructure_block(ast Ast, id UInt32) Bool {
+	if ast.tag(id) != NK_BLOCK or ast.rhs(id) == 0 {
+		return false
+	}
+
+	first := ast.extra[ast.lhs(id).to_int()]
+	return (
+		ast.tag(first) == NK_LET
+		and ast.strings.get(ast.lhs(first)).starts_with("__ds_")
+	)
+}
+
 fn para_is_binding(ast Ast, id UInt32) Bool {
 	tag := ast.tag(id)
+	if is_destructure_block(ast, id) {
+		return true
+	}
 
 	if tag == NK_LET or tag == NK_VAR or tag == NK_TYPED_BIND {
 		name_id := ast.lhs(id)
@@ -313,6 +332,18 @@ fn para_block(ast Ast, raw_id UInt32) Bool {
 	}
 
 	tag := ast.tag(id)
+
+	// A nested `fn` reads as a binding of a lambda: a block when its body has several
+	// statements.
+	if tag == NK_FN_DECL {
+		ex := ast.rhs(id).to_int()
+		body := ast.extra[ex + 3 + 2 * ast.extra[ex + 2].to_int()]
+		return (
+			body != AST_NONE
+			and ast.tag(body) == NK_BLOCK
+			and block_stmt_count(ast, body) > 1
+		)
+	}
 
 	if tag == NK_IF {
 		if para_guard_stmt(ast, id) {
