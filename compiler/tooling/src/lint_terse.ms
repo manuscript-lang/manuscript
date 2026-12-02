@@ -10,6 +10,7 @@ import (
 	NK_ASSIGN,
 	NK_BINARY,
 	NK_BLOCK,
+	NK_BOOL_LIT,
 	NK_CALL,
 	NK_CALL_EXPR,
 	NK_EXPR_STMT,
@@ -24,6 +25,7 @@ import (
 	NK_LIST_LIT,
 	NK_MEMBER,
 	NK_RETURN,
+	NK_STR_LIT,
 	NK_TRY,
 	NK_TYPED_BIND,
 	NK_TYPE_APPLY,
@@ -388,6 +390,110 @@ fn temp_return(
 	findings.append(lint_fix("MSL126", from, message, from, to, f"return {expr}"))
 }
 
+// How many times `name` is assigned below `id`.
+fn writes_to(scan Scan, id UInt32, name String) Int {
+	var total = if scan.ast.tag(id) == NK_ASSIGN and name_of(scan, scan.ast.lhs(id)) == name { 1 } else { 0 }
+	for child in children(scan.ast, id) {
+		total += writes_to(scan, child, name)
+	}
+	return total
+}
+
+// A literal a name can be defaulted to: a number, a boolean or text without
+// interpolation.
+fn is_simple_literal(scan Scan, id UInt32) Bool {
+	tag := scan.ast.tag(id)
+	return (
+		tag == NK_INT_LIT
+		or tag == NK_FLOAT_LIT
+		or tag == NK_BOOL_LIT
+		or tag == NK_STR_LIT
+	)
+}
+
+// `var x = a` then `if c { x = b }` is `x := if c { b } else { a }`.
+fn default_then_reassign(
+	scan Scan,
+	body List[UInt32],
+	at Int,
+	var findings List[LintFinding],
+) Void {
+	if at + 1 >= body.length() { return }
+
+	ast := scan.ast
+	first := body[at]
+	if ast.tag(
+		first
+	) != NK_VAR or ast.tag(
+		body[at + 1]
+	) != NK_EXPR_STMT { return }
+
+	branch := ast.lhs(body[at + 1])
+	if ast.tag(branch) != NK_IF or ast.tag(
+		ast.lhs(branch)
+	) == NK_LET { return }
+
+	at_branch := ast.rhs(branch).to_int()
+	then_stmts := stmts_of(scan, ast.extra[at_branch])
+	if ast.extra[at_branch + 1] != 0 or then_stmts.length() != 1 { return }
+
+	name := name_of(scan, ast.lhs(first))
+	only := then_stmts[0]
+	def := ast.rhs(first)
+	cond := ast.lhs(branch)
+	replacement := ast.rhs(only)
+	if (
+		ast.tag(only) != NK_ASSIGN
+		or name_of(scan, ast.lhs(only)) != name
+		or not is_simple_literal(scan, def)
+	) { return }
+
+	later := (at + 2..body.length()).map(i => writes_to(scan, body[i], name)).sum()
+	reads := reads_of(scan, cond, name) + reads_of(scan, replacement, name)
+	if later > 0 or reads > 0 { return }
+
+	from := start_of(scan, first)
+	bytes := scan.source.to_bytes()
+	var to = last_end(scan, replacement).to_int()
+	while (
+		to < bytes.length()
+		and (
+			bytes[to] == 32
+			or bytes[to] == 9
+			or bytes[to] == 10
+			or bytes[to] == 13
+		)
+	) {
+		to += 1
+	}
+	if to >= bytes.length() or bytes[to] != 125 { return }
+
+	to += 1
+
+	end := to.to_uint32() or 0
+	a := text_between(scan, first_start(scan, def), last_end(scan, def))
+	c := text_between(scan, first_start(scan, cond), last_end(scan, cond))
+	b := text_between(scan, first_start(scan, replacement), last_end(scan, replacement))
+	if (
+		text_between(scan, from, end).contains("//")
+		or not balanced_line(a)
+		or not balanced_line(c)
+		or not balanced_line(b)
+	) { return }
+
+	message := "Write the default and the override as one `x := if c { b } else { a }`"
+	findings.append(
+		lint_fix(
+			"MSL121",
+			from,
+			message,
+			from,
+			end,
+			f"{name} := if {c} \{ {b} \} else \{ {a} \}",
+		)
+	)
+}
+
 // `ok()` or `ok(void)`.
 fn ok_unit(scan Scan, id UInt32) Bool {
 	ast := scan.ast
@@ -457,6 +563,7 @@ fn lint_blocks(scan Scan, id UInt32, var findings List[LintFinding]) Void {
 		for at in 0..body.length() {
 			accumulate_loop(scan, body, at, findings)
 			temp_return(scan, body, at, findings)
+			default_then_reassign(scan, body, at, findings)
 			index_loop(scan, body[at], findings)
 			append_all(scan, body[at], findings)
 		}
