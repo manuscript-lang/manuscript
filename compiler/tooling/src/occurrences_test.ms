@@ -1,0 +1,38 @@
+import (
+	expect_equal, expect_true from "@std/test/test.ms",
+
+	OCC_LOCAL, OCC_PARAM, OCC_TOP, occurrences from "./occurrences.ms",
+	parse from "@syntax/parser.ms",
+)
+
+test "uses resolve to params, locals and top-level names; shadowing and scopes are respected" {
+	source := "fn twice(n Int) Int {\n\treturn n + n\n}\n\nfn main() Void {\n\tx := twice(1)\n\tif true {\n\t\tx := 2\n\t\tprint(x)\n\t}\n\tprint(x)\n}\n"
+	found := occurrences(parse(0, source), source)
+
+	// twice: declaration at 3, call at line 5 resolves to it.
+	call := found.filter(o => o.name == "twice" and o.start != o.def_start)
+	expect_equal(call.length(), 1)?
+	expect_equal(call[0].def_start, 3)?
+	expect_equal(call[0].kind, OCC_TOP)?
+
+	// both uses of `n` resolve to the parameter.
+	uses := found.filter(o => o.name == "n" and o.start != o.def_start)
+	expect_equal(uses.length(), 2)?
+	expect_true(uses.all(o => o.kind == OCC_PARAM and o.def_start == 9))?
+
+	// the inner `x` shadows the outer one only inside its block.
+	xs := found.filter(o => o.name == "x" and o.start != o.def_start)
+	expect_equal(xs.length(), 2)?
+	expect_true(xs[0].def_start != xs[1].def_start)?
+	expect_true(xs.all(o => o.kind == OCC_LOCAL))?
+}
+
+test "a name that resolves to nothing has no occurrence" {
+	source := "fn main() Void {\n\tprint(missing)\n}\n"
+	expect_equal(
+		occurrences(parse(0, source), source).filter(
+			o => o.name == "missing"
+		).length(),
+		0,
+	)?
+}

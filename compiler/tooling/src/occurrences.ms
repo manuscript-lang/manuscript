@@ -1,0 +1,294 @@
+// Name occurrences of one module: every declaration and use of a name, each use tied to
+// the declaration it refers to, by walking scopes over the packed AST. Editors build
+// go-to-definition, references and highlights on it; the lint rules and the checker can
+// ask the same question. Names the module imports, members (`a.b`) and match pattern
+// bindings are not resolved here.
+import (
+	children from "./lint_walk.ms",
+	Ast,
+	NK_BLOCK,
+	NK_CALL,
+	NK_CONST_DECL,
+	NK_ENUM_DECL,
+	NK_EXTERN_TYPE,
+	NK_FN_DECL,
+	NK_FOR,
+	NK_IDENT,
+	NK_INTERFACE_DECL,
+	NK_LAMBDA,
+	NK_LET,
+	NK_TYPED_BIND,
+	NK_TYPE_ALIAS,
+	NK_TYPE_DECL,
+	NK_VAR from "@syntax/ast.ms",
+)
+
+export OCC_TOP UInt8 := 0
+export OCC_PARAM UInt8 := 1
+export OCC_LOCAL UInt8 := 2
+
+// One occurrence: the bytes it covers and the declaration it names. A declaration
+// refers to itself (`start == def_start`); a name that resolves to nothing has
+// `def_start == -1`.
+export type Occurrence {
+	start, end Int
+	name String
+	def_start, def_end Int
+	kind UInt8
+}
+
+type Binding {
+	start, end Int
+	kind UInt8
+}
+
+fn is_word(b UInt8) Bool {
+	return (
+		(b >= 48 and b <= 57)
+		or (b >= 65 and b <= 90)
+		or (b >= 97 and b <= 122)
+		or b == 95
+	)
+}
+
+// The offset of the first whole-word `name` at or after `from`, or -1.
+export fn find_name(source String, from Int, name String) Int {
+	bytes := source.view_bytes()
+	want := name.view_bytes()
+	if want.length() == 0 { return -1 }
+
+	var i = from
+
+	while i + want.length() <= bytes.length() {
+		var same = true
+
+		for k in 0..want.length() {
+			if bytes.get(i + k) != want.get(k) {
+				same = false
+				break
+			}
+		}
+
+		after := i + want.length()
+		if (
+			same
+			and (i == 0 or not is_word(bytes.get(i - 1)))
+			and (after >= bytes.length() or not is_word(bytes.get(after)))
+		) {
+			return i
+		}
+
+		i += 1
+	}
+
+	return -1
+}
+
+type Resolver {
+	ast Ast
+	source String
+	scopes List[Map[String, Binding]]
+	out List[Occurrence]
+}
+
+fn var Resolver.declare(name String, start, end Int, kind UInt8) Void {
+	self.out.append(
+		Occurrence(
+			start: start,
+			end: end,
+			name: name.clone(),
+			def_start: start,
+			def_end: end,
+			kind: kind,
+		)
+	)
+
+	top := self.scopes.length() - 1
+	self.scopes[top].add(name.clone(), Binding(start: start, end: end, kind: kind))
+}
+
+fn var Resolver.use(name String, start, end Int) Void {
+	var i = self.scopes.length() - 1
+
+	while i >= 0 {
+		found := self.scopes[i].get(name)
+
+		if found != null {
+			self.out.append(
+				Occurrence(
+					start: start,
+					end: end,
+					name: name.clone(),
+					def_start: found.start,
+					def_end: found.end,
+					kind: found.kind,
+				)
+			)
+			return
+		}
+
+		i -= 1
+	}
+}
+
+fn var Resolver.declare_local(node, name_id UInt32, kind UInt8) Void {
+	if name_id == 0 { return }
+
+	name := self.ast.strings.get(name_id).clone()
+	at := find_name(self.source, self.ast.span(node).start.to_int(), name)
+	if at < 0 { return }
+
+	self.declare(name, at, at + name.view_bytes().length(), kind)
+}
+
+fn var Resolver.walk(node UInt32) Void {
+	if node == 0 { return }
+
+	tag := self.ast.tag(node)
+
+	if tag == NK_BLOCK {
+		self.scopes.append(Map[String, Binding]())
+		for child in children(self.ast, node) {
+			self.walk(child)
+		}
+		void self.scopes.pop()
+		return
+	}
+
+	if tag == NK_FOR {
+		self.walk_for(node)
+		return
+	}
+
+	if tag == NK_LAMBDA {
+		self.walk_lambda(node)
+		return
+	}
+
+	if tag == NK_IDENT {
+		span := self.ast.span(node)
+		self.use(
+			self.ast.strings.get(self.ast.lhs(node)).clone(),
+			span.start.to_int(),
+			span.end.to_int(),
+		)
+		return
+	}
+
+	if tag == NK_CALL {
+		name := self.ast.strings.get(self.ast.lhs(node)).clone()
+		start := self.ast.span(node).start.to_int()
+		self.use(name, start, start + name.view_bytes().length())
+	}
+
+	for child in children(self.ast, node) { self.walk(child) }
+
+	// A binding is visible after its initialiser.
+	if tag == NK_LET or tag == NK_VAR or tag == NK_TYPED_BIND {
+		self.declare_local(node, self.ast.lhs(node), OCC_LOCAL)
+	}
+}
+
+fn var Resolver.walk_for(node UInt32) Void {
+	ex := self.ast.rhs(node).to_int()
+	self.walk(self.ast.extra[ex])
+	self.scopes.append(Map[String, Binding]())
+	self.declare_local(node, self.ast.lhs(node), OCC_LOCAL)
+	self.walk(self.ast.extra[ex + 1])
+	void self.scopes.pop()
+}
+
+fn var Resolver.walk_lambda(node UInt32) Void {
+	ex := self.ast.lhs(node).to_int()
+	self.scopes.append(Map[String, Binding]())
+
+	var from = self.ast.span(node).start.to_int()
+
+	for i in 0..self.ast.extra[ex].to_int() {
+		name := self.ast.strings.get(self.ast.extra[ex + 1 + i]).clone()
+		at := find_name(self.source, from, name)
+		if at < 0 { continue }
+
+		self.declare(name, at, at + name.view_bytes().length(), OCC_PARAM)
+		from = at + name.view_bytes().length()
+	}
+
+	self.walk(self.ast.rhs(node))
+	void self.scopes.pop()
+}
+
+fn var Resolver.walk_fn(decl UInt32) Void {
+	ex := self.ast.rhs(decl).to_int()
+	count := self.ast.extra[ex + 2].to_int()
+	self.scopes.append(Map[String, Binding]())
+
+	var from = self.ast.span(decl).start.to_int()
+	from = (
+		find_name(
+			self.source,
+			from,
+			self.ast.strings.get(self.ast.lhs(decl)).clone(),
+		)
+		+ 1
+	)
+
+	for i in 0..count {
+		name := self.ast.strings.get(self.ast.extra[ex + 3 + i * 2]).clone()
+		at := find_name(self.source, from, name)
+		if at < 0 { continue }
+
+		self.declare(name, at, at + name.view_bytes().length(), OCC_PARAM)
+		from = at + name.view_bytes().length()
+	}
+
+	self.walk(self.ast.extra[ex + 3 + count * 2])
+	void self.scopes.pop()
+}
+
+// Every occurrence of a name in `ast` (parsed from `source`), in source order of
+// discovery.
+export fn occurrences(ast Ast, source String) List[Occurrence] {
+	var r = Resolver(
+		ast: ast.clone(),
+		source: source.clone(),
+		scopes: [Map[String, Binding]()],
+		out: [],
+	)
+
+	for decl in ast.decls {
+		tag := ast.tag(decl)
+		is_named := (
+			tag == NK_TYPE_DECL
+			or tag == NK_ENUM_DECL
+			or tag == NK_INTERFACE_DECL
+			or tag == NK_TYPE_ALIAS
+			or tag == NK_CONST_DECL
+			or tag == NK_EXTERN_TYPE
+		)
+
+		if is_named or tag == NK_FN_DECL {
+			if tag == NK_FN_DECL {
+				ex := ast.rhs(decl).to_int()
+				pc := ast.extra[ex + 2].to_int()
+				if (
+					ex + 3 + pc * 2 + 1 < ast.extra.length()
+					and ast.extra[ex + 3 + pc * 2 + 1] != 0
+				) { continue }
+			}
+
+			r.declare_local(decl, ast.lhs(decl), OCC_TOP)
+		}
+	}
+
+	for decl in ast.decls {
+		tag := ast.tag(decl)
+
+		if tag == NK_FN_DECL {
+			r.walk_fn(decl)
+		} else if tag == NK_CONST_DECL {
+			for child in children(ast, decl) { r.walk(child) }
+		}
+	}
+
+	return r.out
+}

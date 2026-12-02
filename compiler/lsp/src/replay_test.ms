@@ -14,7 +14,7 @@ import (
 // `ms test` runs in the package directory; the cases are two levels up.
 fn cases_root() String => canonicalize(working_directory().get() + "/../../tests/lsp").get()
 
-PASSING List[String] := ["double_initialize", "outline"]
+PASSING List[String] := ["double_initialize", "outline", "navigate"]
 
 test "the recorded sessions in PASSING replay exactly" {
 	base := cases_root()
