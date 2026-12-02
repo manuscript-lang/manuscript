@@ -510,6 +510,7 @@ fn register_project_funcs(
 			if recv_id != 0 {
 				pnames.append("self")
 				ptypes.append(cx.resolve_type(recv_name))
+				cx.type_subst["Self"] = ptypes[0]
 				pvars.append(recv_var)
 				pmodes.append(0)
 				pdefs.append(HIR_NONE)
@@ -567,7 +568,8 @@ fn register_project_funcs(
 			cx.body_nodes.append(body_node)
 			cx.body_mod_ids.append(mi)
 			cx.fn_decl_nodes.append(decl)
-			cx.fn_substs.append(Map[String, UInt32]())
+			cx.fn_substs.append(cx.type_subst.clone())
+			cx.type_subst = Map[String, UInt32]()
 			cx.hir.funcs.append(
 				HirFunc(
 					id: id,

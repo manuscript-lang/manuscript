@@ -1427,6 +1427,8 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 
 		mrefs := cx.struct_method_decls[bi].clone()
 		rty := TY_STRUCT_BASE + mono_sid
+		new_subst["Self"] = rty
+		cx.type_subst["Self"] = rty
 
 		for mref in mrefs {
 			mast := cx.mod_asts[mref.mod_id].clone()
