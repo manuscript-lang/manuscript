@@ -42,6 +42,24 @@ test "rejects mutation of immutable binding and type mismatch" {
 	expect_equal(hir.diags.length(), 2)?
 }
 
+test "checks the capacity hint of a collection constructor" {
+	good := check_ast(
+		parse(
+			0,
+			"fn f(n Int) Void {\n\tout := List[Int](reserve: n + 1)\n\tprint(out.length())\n}\n",
+		)
+	)
+	expect_equal(good.diags.length(), 0)?
+
+	bad := check_ast(
+		parse(
+			0,
+			"fn f() Void {\n\tout := List[Int](reserve: \"x\")\n\tprint(out.length())\n}\n",
+		)
+	)
+	expect_equal(bad.diags.length(), 1)?
+}
+
 test "TypePool interns compound types deterministically" {
 	var pool = type_pool_new()
 	l1 := pool.list(TY_INT)
