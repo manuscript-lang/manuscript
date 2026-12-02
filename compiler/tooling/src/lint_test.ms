@@ -177,3 +177,16 @@ test "a final return the function already makes is MSL128 with its line removed"
 		0,
 	)?
 }
+
+test "a default overridden by a one-line if is MSL121 with a rewrite" {
+	src := "fn pick(flag Bool) Int {\n\tvar x = 1\n\tif flag {\n\t\tx = 2\n\t}\n\treturn x\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.map(f => f.code.clone()), ["MSL121"])?
+	expect_equal(
+		apply(src, found[0]),
+		"fn pick(flag Bool) Int {\n\tx := if flag { 2 } else { 1 }\n\treturn x\n}\n",
+	)?
+
+	later := "fn pick(flag Bool) Int {\n\tvar x = 1\n\tif flag {\n\t\tx = 2\n\t}\n\tx = 3\n\treturn x\n}\n"
+	expect_equal(codes("main.ms", later).length(), 0)?
+}
