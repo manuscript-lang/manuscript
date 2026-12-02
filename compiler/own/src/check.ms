@@ -147,6 +147,10 @@ type OwnChecker {
 	// this function is a closure body.
 	captured List[Bool] = []
 	closure_at UInt32 = HIR_NONE
+	// The block depth each local is declared at (parameters: 0), and its definition.
+	scope List[Int] = []
+	def_at List[UInt32] = []
+	depth Int = 0
 	reported_result, unreachable Bool = false
 	clock Int = 0
 	// The statement being checked: a change is reported at its start.
@@ -388,6 +392,51 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 	self.broken[lid.to_int()] = HIR_NONE
 	self.state[lid.to_int()] = OWN_LIVE
 	return true
+}
+
+// `value` stored into `place` looks at a local of an inner block; the place is used
+// after that block ends.
+fn var OwnChecker.stores_look(place, value, node UInt32) Void {
+	if place.to_int() >= self.root.length() { return }
+
+	var owner = -1
+	tag := self.hir.tag(value)
+
+	if tag == HK_STRUCT_INIT and self.holds_look(self.hir.ty(value)) {
+		ex := self.hir.rhs(value).to_int()
+		looks := self.hir.structs[struct_idx(self.hir.ty(value))].field_borrows
+
+		for i in 0..self.hir.extra[ex].to_int() {
+			arg := self.hir.extra[ex + 1 + i]
+			if i < looks.length() and looks[i] and self.hir.tag(arg) == HK_LOCAL_GET {
+				owner = self.root[self.hir.lhs(arg).to_int()]
+			}
+		}
+	}
+
+	if owner < 0 or owner >= self.scope.length() { return }
+
+	held := self.root[place.to_int()]
+	if self.scope[owner] <= self.scope[held] { return }
+
+	kept := (
+		held < self.func.param_names.length()
+		or (
+			held < self.last_use.length()
+			and (
+				self.last_use[held] > self.clock
+				or self.last_use[place.to_int()] > self.clock
+			)
+		)
+	)
+	if not kept or self.def_at[owner] == HIR_NONE { return }
+
+	name := self.func.local_names[owner]
+	at := where(self.hir, self.tables, self.def_at[owner])
+	self.err(
+		node,
+		f"this stores a value that looks at `{name}` (bound at {at}) in a place that is used after `{name}` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need",
+	)
 }
 
 // A binding from a bare name views that value instead of taking it: `lid` names what
@@ -973,6 +1022,9 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if tag == HK_LIST_APPEND or tag == HK_LIST_EXTEND {
 		self.change(self.hir.lhs(id), id)
 		self.check_expr(self.hir.rhs(id), tag == HK_LIST_APPEND)
+		if self.hir.tag(self.hir.lhs(id)) == HK_LOCAL_ADDR {
+			self.stores_look(self.hir.lhs(self.hir.lhs(id)), self.hir.rhs(id), id)
+		}
 		return
 	}
 
@@ -1096,9 +1148,11 @@ fn var OwnChecker.check_block(block_id UInt32) Void {
 
 	ex := self.hir.lhs(block_id).to_int()
 	count := self.hir.rhs(block_id).to_int()
+	self.depth += 1
 	for i in 0..count {
 		self.check_stmt(self.hir.extra[ex + i])
 	}
+	self.depth -= 1
 }
 
 fn var OwnChecker.check_stmt(id UInt32) Void {
@@ -1113,6 +1167,8 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 	if tag == HK_LOCAL_DEF {
 		lid := self.hir.lhs(id)
+		self.scope[lid.to_int()] = self.depth
+		self.def_at[lid.to_int()] = id
 		if self.closure_at != HIR_NONE and self.takes_from_env(self.hir.rhs(id)) {
 			self.captured[lid.to_int()] = true
 		}
@@ -1164,6 +1220,8 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		} else if not viewed {
 			self.check_expr(self.hir.rhs(id), true)
 		}
+
+		self.stores_look(lid, self.hir.rhs(id), id)
 
 		if not is_copy_type(self.func.local_types[idx]) and self.root[idx] == idx {
 			st := self.state[idx]
@@ -1333,6 +1391,8 @@ fn check_func_ownership(
 			loop_end: loop_end.clone(),
 			ends: Map[UInt32, Int](),
 			captured: func.local_types.map(t => false),
+			scope: func.local_types.map(t => 0),
+			def_at: func.local_types.map(t => HIR_NONE),
 			closure_at: closures.get(func.id) or HIR_NONE,
 		)
 		checker.check_block(checker.func.body)
