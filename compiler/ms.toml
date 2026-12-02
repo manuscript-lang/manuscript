@@ -12,5 +12,6 @@ members = [
 	"emit_cl",
 	"link",
 	"tooling",
+	"lsp",
 	"cli",
 ]

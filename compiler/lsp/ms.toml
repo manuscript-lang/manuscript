@@ -1,0 +1,14 @@
+[project]
+name = "compiler-lsp"
+source = "src"
+effects = ["std.env.read", "std.fs.read"]
+
+[dependencies]
+"@syntax" = { path = "../syntax" }
+"@project" = { path = "../project" }
+"@hir" = { path = "../hir" }
+"@tooling" = { path = "../tooling" }
+
+[effects]
+"@project" = ["std.env.read", "std.fs.read"]
+"@tooling" = ["std.env.read", "std.fs.read"]
