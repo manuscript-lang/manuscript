@@ -276,6 +276,8 @@ export fn is_recv_var_flag(flags UInt32) Bool => ((flags / 4) % 2) == 1
 
 export fn is_recv_move_flag(flags UInt32) Bool => ((flags / 8) % 2) == 1
 
+export fn is_recv_hold_flag(flags UInt32) Bool => ((flags / 16) % 2) == 1
+
 export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
 	idx := ex + 5 + pcount * 2
 	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
@@ -284,12 +286,17 @@ export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
 // Whether the declared result type is written with `&`: the result looks at an
 // argument.
 export fn ret_is_borrow(ast Ast, ex, pcount Int) Bool {
-	node := read_fn_ret_node(ast, ex, pcount)
-	if node == AST_NONE or ast.tag(
-		node
-	) != NK_TYPE_REF { return false }
+	var node = read_fn_ret_node(ast, ex, pcount)
 
-	return ast.extra[ast.rhs(node).to_int()] % 2 == 1
+	// `T?` and `T!` wrap the type they follow: flags 2 and 3 with the inner type next.
+	while node != AST_NONE and ast.tag(node) == NK_TYPE_REF {
+		flags := ast.extra[ast.rhs(node).to_int()]
+		if ast.lhs(node) != 0 or flags < 2 { return flags % 2 == 1 }
+
+		node = ast.extra[ast.rhs(node).to_int() + 1]
+	}
+
+	return false
 }
 
 export fn read_fn_param_type_node(ast Ast, ex, pcount, i Int) UInt32 {

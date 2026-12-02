@@ -12,7 +12,7 @@ import (
 	compile from "@std/regex.ms",
 	parse_duration from "@std/time.ms",
 
-	json_escape from "./check_file.ms",
+	TestDocument, TestEntry, TestSummary, render from "./report_json.ms",
 )
 
 export type TestOptions {
@@ -22,7 +22,7 @@ export type TestOptions {
 	match String
 	test List[String]
 	link, args List[String]
-	fail_fast Bool
+	fail_fast, static Bool
 }
 
 // What the runner recorded for one test.
@@ -34,19 +34,33 @@ type TestOutcome {
 // One run's results: the text `ms test` prints and the pieces of its JSON form.
 export type TestReport {
 	text, summary String
-	entries List[String]
+	entries List[TestEntry]
 	failed, total, passed, skipped, not_run, available Int
 }
 
 // The JSON result of a run (format 1).
 fn TestReport.json(file String, repeat, exit_code Int) String {
-	body := if self.entries.is_empty() {
-		"[]"
-	} else {
-		f"[\n{self.entries.join(",\n")}\n  ]"
-	}
-	shown := self.summary
-	return f"\{\n  \"repeat\": {repeat},\n  \"format\": 1,\n  \"source_root\": \"{json_escape(file)}\",\n  \"tests\": {body},\n  \"summary\": \{\"available\": {self.available}, \"selected\": {self.total}, \"passed\": {self.passed}, \"failed\": {self.failed}, \"skipped\": {self.skipped}, \"not_run\": {self.not_run}, \"duration_ns\": 0\},\n  \"completed\": true,\n  \"exit_code\": {exit_code},\n  \"stdout\": \"{json_escape(shown)}\",\n  \"diagnostics\": []\n\}"
+	return render(
+		TestDocument(
+			repeat,
+			1,
+			file.clone(),
+			self.entries.clone(),
+			TestSummary(
+				self.available,
+				self.total,
+				self.passed,
+				self.failed,
+				self.skipped,
+				self.not_run,
+				0,
+			),
+			true,
+			exit_code,
+			self.summary.clone(),
+			[],
+		)
+	)
 }
 
 // The indices of the tests the options select, in order.
@@ -131,9 +145,14 @@ export fn test_environment(
 	return ok(env)
 }
 
-fn test_json(index Int, name String, nanos Int, status, failure String) String {
-	tail := if failure.is_empty() { "" } else { f", \"failure\": \"{json_escape(failure)}\"" }
-	return f"    \{\"index\": {index}, \"duration_ns\": {nanos}, \"name\": \"{json_escape(name)}\", \"status\": \"{status}\"{tail}\}"
+fn test_json(index Int, name String, nanos Int, status, failure String) TestEntry {
+	return TestEntry(
+		index,
+		nanos,
+		name.clone(),
+		status.clone(),
+		if failure.is_empty() { null } else { failure.clone() },
+	)
 }
 
 // The report of a run: `selected` are the test indices in the order to report them,
@@ -153,7 +172,7 @@ export fn report_tests(
 	var failed = 0
 	var skipped = 0
 	var not_run = 0
-	var entries = List[String]()
+	var entries = List[TestEntry]()
 	var lines = List[String]()
 
 	for idx in selected {

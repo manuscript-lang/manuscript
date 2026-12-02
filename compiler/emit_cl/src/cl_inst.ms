@@ -7,6 +7,7 @@ import (
 	TY_ERROR_VAL,
 	align_shift,
 	cl_scalar_ty,
+	declare_extern_sig,
 	declare_thunk_sig,
 	has_sret,
 	int_bits,
@@ -47,6 +48,7 @@ import (
 	CL_I64,
 	CL_I8,
 	CL_IADD,
+	CL_IMPORT,
 	CL_IMUL,
 	CL_IREDUCE,
 	CL_ISUB,
@@ -82,6 +84,7 @@ import (
 	ms_cl_cold,
 	ms_cl_copy,
 	ms_cl_data_addr,
+	ms_cl_declare_func,
 	ms_cl_enter,
 	ms_cl_f32const,
 	ms_cl_f64const,
@@ -114,12 +117,17 @@ import (
 	rt_fmod,
 	rt_fmodf,
 	rt_malloc from "./cl_rt.ms",
+	described_count,
+	described_kinds,
+	described_type,
+	native_symbol from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
+	MIR_TY_FN_BASE,
 	MIR_TY_INT,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
@@ -237,6 +245,7 @@ import (
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
+	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
 export type ClFnCx {
@@ -633,7 +642,13 @@ fn emit_str_bytes_op(
 	}
 
 	if op == MOP_FLOAT_TO_STR {
-		fn_id := rt_declare(rt, "msrt_float_to_string", [CL_F64, CL_I64], CL_NO_RET)
+		// A Float32 prints its shortest binary32 digits, not the widened double's.
+		sym := if f.tys[a.to_int()] == MIR_TY_FLOAT32 {
+			"msrt_float32_to_string"
+		} else {
+			"msrt_float_to_string"
+		}
+		fn_id := rt_declare(rt, sym, [CL_F64, CL_I64], CL_NO_RET)
 		fv := if f.tys[a.to_int()] == MIR_TY_FLOAT32 {
 			ms_cl_cast(b, CL_FPROMOTE, CL_F64, cx.vals[a.to_int()])
 		} else {
@@ -1269,10 +1284,68 @@ fn emit_map_op(
 	return true
 }
 
+// A zeroed word to point a native at in place of a `Void` value.
+fn zero_slot(b UInt64) UInt32 {
+	slot := ms_cl_stack_slot(b, 8, 3)
+	addr := ms_cl_stack_addr(b, slot, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), addr, 0)
+	return addr
+}
+
+// A closure the runtime runs: a heap object holding a 16-byte header (a drop hook and
+// the code that runs it) and the closure pair, which the runtime frees through the
+// hook.
+fn emit_native_closure(b UInt64, var rt ClRt, closure UInt32) UInt32 {
+	obj := ms_cl_call(b, rt_malloc(rt), [ms_cl_iconst(b, CL_I64, 40)], 1)[0]
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), obj, 0)
+
+	drop := ms_cl_func_addr(b, rt.closure_drop_id)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, drop, obj, 8)
+
+	run := ms_cl_func_addr(b, rt.closure_run_id)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, run, obj, 16)
+	ms_cl_copy(b, ptr_add_const(b, obj, 24), closure, 16)
+	return obj
+}
+
+// The import of a native, declared where it is first called with the signature of that
+// call. Every instance of a generic native is the one runtime function.
+fn extern_id(module MirModule, var rt ClRt, callee MirFunc, described Bool) UInt32 {
+	symbol := if described { native_symbol(callee.name) } else { callee.name.clone() }
+	cached := rt.funcs.get(symbol)
+	if cached != null { return cached }
+
+	sig := declare_extern_sig(rt.c, module, callee)
+	fid := ms_cl_declare_func(rt.c, symbol, sig, CL_IMPORT)
+	rt.funcs[symbol] = fid
+	return fid
+}
+
+// Calls a native. The instances of a generic native share one declaration whose
+// signature is the first instance's, so each call states its own signature and goes
+// through the address.
+fn call_native(
+	b UInt64,
+	module MirModule,
+	rt ClRt,
+	callee MirFunc,
+	callee_id UInt32,
+	described Bool,
+	args List[UInt32],
+	nrets UInt32,
+) List[UInt32] {
+	if not described { return ms_cl_call(b, callee_id, args, nrets) }
+
+	sig := declare_extern_sig(rt.c, module, callee)
+	return ms_cl_call_indirect(b, sig, ms_cl_func_addr(b, callee_id), args, nrets)
+}
+
 fn emit_extern_call(
 	module MirModule,
 	f MirFunc,
 	var cx ClFnCx,
+	dt ClDataTable,
+	var rt ClRt,
 	i Int,
 	ty,
 	a,
@@ -1280,10 +1353,16 @@ fn emit_extern_call(
 ) Void {
 	b := cx.b
 	callee := module.funcs[a.to_int()]
-	callee_id := cx.fn_ids[a.to_int()]
 	ex := bv.to_int()
 	argc := f.extra[ex].to_int()
 	var cargs = List[UInt32]()
+	kinds := described_kinds(module, callee.name)
+	described := not kinds.is_empty()
+	callee_id := extern_id(module, rt, callee, described)
+	limit := described_count(kinds, ty)
+	var ki = 0
+	var has_addressed = false
+	var addressed = MIR_TY_VOID
 
 	for ai in 0..argc {
 		arg_id := f.extra[ex + 1 + ai]
@@ -1295,7 +1374,31 @@ fn emit_extern_call(
 		}
 		av := cx.vals[arg_id.to_int()]
 
-		if is_var {
+		// A generic native's type descriptors come before the operand they describe.
+		while ki < limit and kinds[ki] == NS_VALUE_DESC {
+			dty := described_type(has_addressed, addressed, ty)
+			cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
+			ki += 1
+		}
+
+		by_address := (
+			ki < limit
+			and (kinds[ki] == NS_ADDR_MUT or kinds[ki] == NS_ADDR_IN)
+		)
+		if ki < limit { ki += 1 }
+
+		if pty >= MIR_TY_FN_BASE and pty < MIR_TY_NULLABLE_BASE and not is_var {
+			cargs.append(emit_native_closure(b, rt, av))
+		} else if by_address and pty == MIR_TY_VOID {
+			// A `Void` value has no bits; the native copies a word of zeros.
+			cargs.append(zero_slot(b))
+			has_addressed = true
+			addressed = pty
+		} else if by_address {
+			cargs.append(spill_to_ptr(b, module, pty, av))
+			has_addressed = true
+			addressed = pty
+		} else if is_var {
 			cargs.append(av)
 		} else if is_extern_direct(pty) {
 			cargs.append(av)
@@ -1316,13 +1419,19 @@ fn emit_extern_call(
 		}
 	}
 
+	while ki < limit and kinds[ki] == NS_VALUE_DESC {
+		dty := described_type(has_addressed, addressed, ty)
+		cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
+		ki += 1
+	}
+
 	if ty == MIR_TY_VOID {
-		_r := ms_cl_call(b, callee_id, cargs, 0)
+		_r := call_native(b, module, rt, callee, callee_id, described, cargs, 0)
 		return
 	}
 
 	if is_extern_direct(ty) {
-		rets := ms_cl_call(b, callee_id, cargs, 1)
+		rets := call_native(b, module, rt, callee, callee_id, described, cargs, 1)
 
 		if ty == MIR_TY_BOOL {
 			cx.vals[i] = ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
@@ -1342,7 +1451,7 @@ fn emit_extern_call(
 		}
 		cargs.append(ptr_add_const(b, out, lay.offsets[2]))
 
-		rets := ms_cl_call(b, callee_id, cargs, 1)
+		rets := call_native(b, module, rt, callee, callee_id, described, cargs, 1)
 
 		// C extern T! returns 0 == Ok
 		ok_b := ms_cl_icmp(b, CL_EQ, rets[0], ms_cl_iconst(b, CL_I8, 0))
@@ -1356,7 +1465,7 @@ fn emit_extern_call(
 		out := zero_val(b, module, ty)
 		cargs.append(ptr_add_const(b, out, lay.offsets[1]))
 
-		rets := ms_cl_call(b, callee_id, cargs, 1)
+		rets := call_native(b, module, rt, callee, callee_id, described, cargs, 1)
 		has_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, has_b, out, 0)
 		cx.vals[i] = out
@@ -1366,7 +1475,7 @@ fn emit_extern_call(
 	out := zero_val(b, module, ty)
 	cargs.append(out)
 
-	_r := ms_cl_call(b, callee_id, cargs, 0)
+	_r := call_native(b, module, rt, callee, callee_id, described, cargs, 0)
 	cx.vals[i] = out
 }
 
@@ -1714,7 +1823,7 @@ export fn emit_inst(
 
 	if op == MOP_CALL {
 		if module.funcs[a.to_int()].is_extern {
-			emit_extern_call(module, f, cx, i, ty, a, bv)
+			emit_extern_call(module, f, cx, dt, rt, i, ty, a, bv)
 		} else {
 			emit_internal_call(module, f, cx, i, ty, a, bv)
 		}
