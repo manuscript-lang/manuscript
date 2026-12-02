@@ -1,7 +1,9 @@
 // Checks one input and renders its diagnostics as text or format-1 JSON, as
 // `ms check --only types` does.
 import (
-	check_project_hir, check_project_hir_tests from "@hir/check_project.ms",
+	check_project_hir,
+	check_project_hir_std,
+	check_project_hir_tests from "@hir/check_project.ms",
 	check_ownership from "@own/check.ms",
 	collect_graph_diags,
 	load_project,
@@ -185,7 +187,21 @@ export type CheckReport {
 
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-export fn check_file_report(file String, json_mode, with_text Bool) CheckReport {
+export fn check_file_report(
+	file String,
+	json_mode,
+	with_text Bool,
+) CheckReport => check_file_report_std(file, json_mode, with_text, false)
+
+// As `check_file_report`; `all_std` also checks every bundled standard-library body.
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn check_file_report_std(
+	file String,
+	json_mode,
+	with_text,
+	all_std Bool,
+) CheckReport {
 	// A manifest names the whole project: its sources and its discovered tests.
 	manifest := file.ends_with("ms.toml")
 	graph_res := if manifest { load_project_with_tests(file) } else { load_project(file) }
@@ -237,6 +253,8 @@ export fn check_file_report(file String, json_mode, with_text Bool) CheckReport 
 	} else {
 		hir := if manifest {
 			check_project_hir_tests(graph)
+		} else if all_std {
+			check_project_hir_std(graph)
 		} else {
 			check_project_hir(graph)
 		}

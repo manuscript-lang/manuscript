@@ -717,13 +717,22 @@ fn synthesize_test_main(
 export fn check_project_hir(graph ProjectGraph) HirModule => check_project_hir_opts(
 	graph,
 	false,
+	false,
+)
+
+// As `check_project_hir`, but checks every bundled standard-library body, not only
+// those the program reaches.
+export fn check_project_hir_std(graph ProjectGraph) HirModule => check_project_hir_opts(
+	graph,
+	false,
+	true,
 )
 
 export fn check_project_hir_tests(
 	graph ProjectGraph
-) HirModule => check_project_hir_opts(graph, true)
+) HirModule => check_project_hir_opts(graph, true, false)
 
-fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
+fn check_project_hir_opts(graph ProjectGraph, include_tests, all_std Bool) HirModule {
 	var cx = Checker(
 		hir_module_new(),
 		Map[String, UInt32](),
@@ -837,7 +846,7 @@ fn check_project_hir_opts(graph ProjectGraph, include_tests Bool) HirModule {
 
 	var checked = cx.hir.funcs.map(_f => false)
 	for i in 0..cx.hir.funcs.length() {
-		if not graph.modules[cx.body_mod_ids[i]].is_stdlib {
+		if all_std or not graph.modules[cx.body_mod_ids[i]].is_stdlib {
 			cx.pending_funcs.append(i.to_uint32() or 0)
 		}
 	}

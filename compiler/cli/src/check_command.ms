@@ -13,7 +13,7 @@ import (
 	stderr, stdout from "@std/io/io.ms",
 	working_directory from "@std/os/env.ms",
 
-	check_file_report from "./check_file.ms",
+	check_file_report, check_file_report_std, json_escape from "./check_file.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
 	watch_loop from "./watch.ms",
 	render_fmt_json from "@tooling/fmt_report.ms",
@@ -21,7 +21,7 @@ import (
 
 type CheckOptions {
 	only String
-	json, with_text, watch Bool
+	json, with_text, watch, each, std Bool
 	targets List[String]
 }
 
@@ -124,7 +124,39 @@ fn run_all(target String, json Bool) Int! {
 	return ok(if failed { 1 } else { 0 })
 }
 
+// `--each`: every input as its own result, from one run.
+fn run_each(options CheckOptions, targets List[String]) Int! {
+	var code = 0
+	var results = List[String]()
+
+	for target in targets {
+		report := check_file_report(target, true, true)
+		if report.code != 0 { code = report.code }
+		results.append(
+			f"    \{\n      \"target\": \"{json_escape(target)}\",\n      \"exit_code\": {report.code},\n      \"document\": {indented(report.out, "      ")},\n      \"stderr\": \"{json_escape(report.err)}\"\n    \}"
+		)
+	}
+
+	say(f"\{\n  \"results\": [\n{results.join(",\n")}\n  ]\n\}")
+	return ok(code)
+}
+
 fn run_only(options CheckOptions, targets List[String]) Int! {
+	if options.each {
+		if (
+			options.only != "types"
+			or not (options.json and options.with_text)
+			or options.watch
+		) {
+			say(
+				"--each requires --only types --json --with-text without --watch or --fix; use ms check a.ms b.ms --only types --json --with-text --each"
+			)
+			return ok(2)
+		}
+
+		return run_each(options, targets)
+	}
+
 	if options.only == "lint" {
 		say("ms check --only lint is not available in ms1 yet")
 		return ok(1)
@@ -149,7 +181,12 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 			continue
 		}
 
-		report := check_file_report(target, options.json, options.with_text)
+		report := check_file_report_std(
+			target,
+			options.json,
+			options.with_text,
+			options.std,
+		)
 
 		if options.json {
 			print(report.out.clone())
@@ -221,6 +258,16 @@ export fn check_command() Command {
 				"with-text",
 				FlagKind.Bool,
 				help: "With --only types --json, also carry the terminal output as text",
+			),
+			Flag(
+				"std",
+				FlagKind.Bool,
+				help: "With --only types, check every bundled standard-library body",
+			),
+			Flag(
+				"each",
+				FlagKind.Bool,
+				help: "With --json --with-text, report every input as its own result",
 			),
 			Flag(
 				"watch",
