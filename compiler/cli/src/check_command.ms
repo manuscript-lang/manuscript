@@ -1,3 +1,4 @@
+// ms: allow_effect std.clock.sleep
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
@@ -14,12 +15,13 @@ import (
 
 	check_file_report from "./check_file.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
+	watch_loop from "./watch.ms",
 	render_fmt_json from "@tooling/fmt_report.ms",
 )
 
 type CheckOptions {
 	only String
-	json, with_text Bool
+	json, with_text, watch Bool
 	targets List[String]
 }
 
@@ -165,6 +167,20 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 }
 
 fn run_check(options CheckOptions) Int! {
+	if not options.watch { return check_once(options) }
+
+	if options.json {
+		say("ms check: --watch does not take --json")
+		return ok(2)
+	}
+
+	target := if options.targets.is_empty() { "ms.toml" } else { options.targets[0].clone() }
+	again := options.clone()
+	watch_loop(target, () => void check_once(again))
+	return ok(0)
+}
+
+fn check_once(options CheckOptions) Int! {
 	var targets = options.targets.clone()
 	if targets.is_empty() { targets.append("ms.toml") }
 
@@ -205,6 +221,11 @@ export fn check_command() Command {
 				"with-text",
 				FlagKind.Bool,
 				help: "With --only types --json, also carry the terminal output as text",
+			),
+			Flag(
+				"watch",
+				FlagKind.Bool,
+				help: "Recheck after each saved change to an input or loaded module (no --json)",
 			),
 			Flag(
 				"deny-warnings",

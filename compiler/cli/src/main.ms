@@ -1,3 +1,4 @@
+// ms: allow_effect std.clock.sleep
 // ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.read
@@ -22,9 +23,10 @@ import (
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
+	milliseconds, monotonic from "@std/time.ms",
 
 	check_command from "./check_command.ms",
 	check_file_report, json_escape from "./check_file.ms",
@@ -37,6 +39,7 @@ import (
 	shuffle_plan,
 	test_environment from "./test_report.ms",
 	MS_VERSION from "./version.ms",
+	wait_for_change, watch_loop, watch_signature, watched_paths from "./watch.ms",
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
 	emit_cranelift_object_with_debug from "@emit_cl/emit_cl.ms",
@@ -446,7 +449,7 @@ type BuildOptions {
 
 type RunFlags {
 	file, build_type String
-	json Bool
+	json, watch Bool
 	link List[String]
 	args List[String]
 }
@@ -641,9 +644,87 @@ fn say_run_json(file String, code Int, out, err, reason, diagnostics String) Int
 	return code
 }
 
+// `ms1 run --watch`: builds and starts the program, and after each saved change stops it and runs
+// the new build. A build that fails only reports; the loop ends with the process.
+fn watch_run(options RunFlags, level String) Int {
+	var reason = "started"
+
+	while true {
+		paths := watched_paths(options.file)
+		before := watch_signature(paths)
+		started := monotonic()
+		bin := f"{temporary_directory("ms1-run-").get_or("/tmp")}/prog"
+		built := build_file(options.file, bin, level, options.link.clone()) == 0
+		var changed = false
+
+		if built {
+			millis := monotonic().difference(started).nanos / 1000000
+			void stderr().write(f"ms: {reason} run in {millis} ms\n").get()
+			changed = run_until_change(bin, options.args.clone(), paths, before)
+			void remove(bin)
+		} else {
+			void stderr().write("ms: waiting for changes\n").get()
+		}
+
+		if not changed { wait_for_change(paths, before) }
+		reason = "restarted"
+	}
+}
+
+// Runs the program until it exits or a watched file changes (true: it was stopped).
+fn run_until_change(bin String, args, paths List[String], before String) Bool {
+	started := spawn(
+		bin,
+		args,
+		SpawnOptions(
+			stdin: Stdio.Inherit,
+			stdout: Stdio.Inherit,
+			stderr: Stdio.Inherit,
+		),
+	)
+
+	if started.is_error() {
+		note(started.err().message)
+		return false
+	}
+
+	var child = started.get()
+
+	while true {
+		status := child.wait(timeout: milliseconds(10))
+
+		if not status.is_error() {
+			void (
+				stderr()
+				.write(
+					f"ms: exited with status {status.get()}; waiting for changes\n"
+				)
+				.get()
+			)
+			return false
+		}
+
+		if watch_signature(paths) != before {
+			void child.kill()
+			void child.wait()
+			wait_for_change(paths, before)
+			return true
+		}
+	}
+}
+
 fn cmd_run(options RunFlags) Int {
 	level := level_of(options.build_type) or ""
 	if level == "" { return bad_build_type(options.build_type) }
+
+	if options.watch {
+		if options.json {
+			note("--watch does not take --json")
+			return 2
+		}
+
+		return watch_run(options, level)
+	}
 
 	tmp_res := temporary_directory("ms1-run-")
 
@@ -790,6 +871,11 @@ fn commands() Command {
 						FlagKind.Bool,
 						help: "Capture output and emit one versioned result",
 					),
+					Flag(
+						"watch",
+						FlagKind.Bool,
+						help: "Rebuild and restart after each saved source change",
+					),
 				],
 				args: [file_arg(), program_args()],
 				run: o => ok(cmd_run(o)),
@@ -846,6 +932,11 @@ fn commands() Command {
 						help: "List selected tests without running them",
 					),
 					Flag(
+						"watch",
+						FlagKind.Bool,
+						help: "Rebuild and rerun after each saved source change",
+					),
+					Flag(
 						"verbose",
 						FlagKind.Bool,
 						help: "Print a RUN and PASS line for every test",
@@ -872,7 +963,7 @@ fn commands() Command {
 					),
 				],
 				args: [file_arg(), program_args()],
-				run: o => ok(cmd_test(o)),
+				run: o => ok(run_test(o)),
 			),
 			command[FileOptions](
 				name: "load",
@@ -901,6 +992,20 @@ fn main() Int {
 	}
 
 	return commands().execute(args)
+}
+
+// `ms1 test`; with --watch it reruns after each saved change.
+fn run_test(options TestOptions) Int {
+	if not options.watch { return cmd_test(options) }
+
+	if options.json or options.list {
+		note("--watch does not take --json or --list")
+		return 2
+	}
+
+	again := options.clone()
+	watch_loop(options.file, () => void cmd_test(again))
+	return 0
 }
 
 fn cmd_test(options TestOptions) Int {
