@@ -24,7 +24,7 @@ import (
 
 // The name a declared type is written with: the checker prefixes it with its module
 // (`m0__Box`) and suffixes an instance with its arguments (`__M3`).
-fn declared_name(name String) String {
+export fn declared_name(name String) String {
 	var shown = name.clone()
 
 	if shown.starts_with("m") {

@@ -97,6 +97,8 @@ export type MapModel {
 	imports List[ModuleImports]
 	// The declared effects of the standard functions the facts use, by their label.
 	library_effects Map[String, List[String]] = Map[String, List[String]]()
+	// The entity ID of each standard function a label names, `@std/os/fs.ms#fn#exists`.
+	library_refs Map[String, String] = Map[String, String]()
 }
 
 // A parsed source file of the project, by its project-relative path.

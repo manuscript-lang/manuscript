@@ -1,7 +1,13 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
-	Arg, Command, Flag, FlagKind, Matches, command from "@std/cli/command.ms",
+	Arg,
+	Command,
+	Flag,
+	FlagKind,
+	Matches,
+	UsageStyle,
+	command from "@std/cli/command.ms",
 	expect_contains,
 	expect_equal,
 	expect_error,
@@ -320,5 +326,21 @@ test "help rows without text carry no trailing spaces" {
 		line | expect_equal(line.trim_end())?
 	}
 }
+
+test "a usage style replaces the unknown-option and missing-value wording" {
+	tool := Command(
+		name: "tool",
+		usage: UsageStyle(
+			unknown_flag: "unknown option {flag} for tool {command}",
+			missing_value: "{flag} needs a value for tool {command}",
+		),
+		children: [Command(name: "sub", flags: [Flag("name")])],
+	)
+	unknown := tool.parse(["sub", "--bogus"])
+	unknown.err().message | expect_equal("unknown option --bogus for tool sub")?
+
+	missing := tool.parse(["sub", "--name"])
+	missing.err().message | expect_equal("--name needs a value for tool sub")?
+}
 // expect-exit: 0
-// expect-tests: passed=12 failed=0
+// expect-tests: passed=13 failed=0

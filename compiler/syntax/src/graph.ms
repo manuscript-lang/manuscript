@@ -11,10 +11,18 @@ export type Module {
 	is_stdlib Bool
 }
 
+// A problem with a manifest or the packages it names: reported at `offset` of `file`,
+// the manifest or the module that imports the bad package file.
+export type ManifestProblem {
+	file, message String
+	offset Int
+}
+
 export type ProjectGraph {
 	modules List[Module]
 	topo_order List[UInt32]
 	path_to_id Map[String, UInt32]
 	diags List[String]
 	stdlib_root String
+	problems List[ManifestProblem] = []
 }

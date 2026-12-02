@@ -124,7 +124,6 @@ import (
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
-	TY_NEVER,
 	TY_NULL,
 	TY_STRING,
 	TY_STRUCT_BASE,
@@ -1256,7 +1255,11 @@ fn emit_indirect_call(
 	return cx.hir.add_node(HK_INDIRECT_CALL, ret_ty, callee_h, hir_ex, span)
 }
 
-fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt32 {
+export fn instantiate_struct(
+	var cx Checker,
+	base_sid UInt32,
+	targs List[UInt32],
+) UInt32 {
 	bi := base_sid.to_int()
 	if bi >= cx.struct_decl_nodes.length() { return TY_STRUCT_BASE + base_sid }
 
@@ -1493,7 +1496,20 @@ fn instantiate_struct(var cx Checker, base_sid UInt32, targs List[UInt32]) UInt3
 	return TY_STRUCT_BASE + mono_sid
 }
 
-fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 {
+export fn instantiate_func(
+	var cx Checker,
+	base_fid UInt32,
+	targs List[UInt32],
+) UInt32 => instantiate_method(cx, base_fid, targs, null)
+
+// As `instantiate_func`; a method of a built-in generic (`fn List[T].count`) has no
+// record to take its receiver type from, so the caller gives it as `recv_ty`.
+export fn instantiate_method(
+	var cx Checker,
+	base_fid UInt32,
+	targs List[UInt32],
+	recv_ty UInt32?,
+) UInt32 {
 	fi := base_fid.to_int()
 	if fi >= cx.fn_decl_nodes.length() { return base_fid }
 
@@ -1540,6 +1556,14 @@ fn instantiate_func(var cx Checker, base_fid UInt32, targs List[UInt32]) UInt32 
 	var pvars = List[Bool]()
 	var pmodes = List[UInt32]()
 	var pdefs = List[UInt32]()
+
+	if recv_ty != null {
+		pnames.append("self")
+		ptypes.append(recv_ty)
+		pvars.append(is_recv_var_flag(flags))
+		pmodes.append(0)
+		pdefs.append(HIR_NONE)
+	}
 
 	for pi in 0..pcount {
 		pn := ast.strings.get(ast.extra[ex + 3 + pi * 2]).clone()
@@ -3828,7 +3852,7 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		cx.locals = saved_locals
 
 		bty := branch_value_ty(cx.hir, body_hir)
-		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID { res_ty = bty }
+		if res_ty == TY_VOID and bty != TY_VOID { res_ty = bty }
 
 		if bare_bind_def != HIR_NONE {
 			wex := cx.hir.push_extra(bare_bind_def)
