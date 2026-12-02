@@ -45,7 +45,18 @@ fn blank(value JsonValue) JsonValue {
 	match value.clone() {
 		ArrayValue(items) => return JsonValue.ArrayValue(items.map(item => blank(item)))
 		ObjectValue(members) => {
-			is_diagnostic := members.contains("range") and members.contains("severity")
+			is_error := (
+				members.contains("code")
+				and members.contains("message")
+				and not members.contains("range")
+			)
+			is_diagnostic := (
+				is_error
+				or (
+					members.contains("range")
+					and members.contains("severity")
+				)
+			)
 			var out = Map[String, JsonValue]()
 
 			for key in members.keys() {

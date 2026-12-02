@@ -14,6 +14,8 @@ import (
 	classify_diag, normalize_diag_phase from "@syntax/diag.ms",
 	lex from "@syntax/lexer.ms",
 	TK_FSTRING, TK_RSTRING, TK_STRING from "@syntax/token.ms",
+	lint_source from "@tooling/lint.ms",
+	lint_is_error from "@tooling/lint_rules.ms",
 )
 
 // One finding in a document: the byte offsets of the token it names, an error code and
@@ -21,6 +23,8 @@ import (
 export type Finding {
 	start, end Int
 	code, message String
+	severity Int = 1
+	source String = "manuscript"
 }
 
 // The path a document is keyed by: what the project loader makes of it.
@@ -107,6 +111,20 @@ export fn analyze(path String, overlay Map[String, String]) List[Finding] {
 				end: finding_end(source, offset),
 				code: code,
 				message: d.message.clone(),
+			)
+		)
+	}
+
+	for item in lint_source(path, source) {
+		offset := item.start.to_int()
+		out.append(
+			Finding(
+				start: offset,
+				end: finding_end(source, offset),
+				code: item.code.clone(),
+				message: item.message.clone(),
+				severity: if lint_is_error(item.code) { 1 } else { 2 },
+				source: "manuscript-lint",
 			)
 		)
 	}

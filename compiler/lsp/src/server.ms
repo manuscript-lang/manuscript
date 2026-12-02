@@ -8,9 +8,12 @@ import (
 	JsonValue, parse from "@std/data/json.ms",
 
 	Finding, analyze, canonical_path from "./analysis.ms",
+	Fold, folding_ranges from "./folding.ms",
 	json_quote from "./rpc.ms",
 	Position, Range, apply_edit, line_starts, position_at from "./text.ms",
 	is_standard_library, uri_to_path from "./uri.ms",
+	build_line_table from "@syntax/diag.ms",
+	format_source from "@tooling/fmt.ms",
 )
 
 ERROR_PARSE Int := -32700
@@ -166,7 +169,9 @@ fn diagnostic_json(source String, starts List[Int], finding Finding) String {
 	return (
 		"{\"range\":"
 		+ range_json(source, starts, finding.start, finding.end)
-		+ ",\"severity\":1,\"source\":\"manuscript\",\"code\":"
+		+ f",\"severity\":{finding.severity},\"source\":"
+		+ json_quote(finding.source)
+		+ ",\"code\":"
 		+ json_quote(finding.code)
 		+ ",\"message\":"
 		+ json_quote(finding.message)
@@ -324,6 +329,78 @@ fn var Server.sync(open Bool, params JsonValue) Bool {
 	return true
 }
 
+fn fold_json(fold Fold) String {
+	kind := if fold.imports { "imports" } else { "region" }
+	return (
+		"{\"startLine\":"
+		+ f"{fold.start}"
+		+ ",\"endLine\":"
+		+ f"{fold.end}"
+		+ ",\"kind\":\""
+		+ kind
+		+ "\"}"
+	)
+}
+
+// The edit that replaces the whole text of `doc` by its formatted text, or the error
+// message.
+fn format_reply(id String, doc Doc) String {
+	formatted := format_source(doc.text)
+
+	if not formatted.ok {
+		d := formatted.diag
+		var place = doc.path.clone() + ": parse: cannot format"
+
+		if d != null {
+			at := build_line_table(doc.text).line_col(d.span.start)
+			place = doc.path + f":{at.line}:{at.column}: parse: " + d.message
+		}
+
+		return reply_error(id, ERROR_INVALID_PARAMS, place)
+	}
+
+	starts := line_starts(doc.text)
+	end := position_at(doc.text, starts, doc.text.view_bytes().length())
+	range := (
+		"{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":"
+		+ f"{end.line}"
+		+ ",\"character\":"
+		+ f"{end.character}"
+		+ "}}"
+	)
+	return reply_result(
+		id,
+		"[{\"range\":" + range + ",\"newText\":" + json_quote(
+			formatted.text
+		) + "}]",
+	)
+}
+
+// The reply to a request about one document (`textDocument/<kind>`), or `null` for a
+// kind this server does not serve.
+fn Server.document_reply(id, kind String, params JsonValue) String? {
+	if kind != "foldingRange" and kind != "formatting" { return null }
+
+	uri := document_uri(params)
+	if uri == null { return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters") }
+
+	doc := self.docs.get(uri)
+	if doc == null { return reply_result(id, "null") }
+	if is_standard_library(doc.uri) and kind == "formatting" {
+		return reply_result(id, "[]")
+	}
+	if kind == "foldingRange" {
+		return reply_result(
+			id,
+			"[" + folding_ranges(doc.text).map(
+				f => fold_json(f)
+			).join(",") + "]",
+		)
+	}
+
+	return format_reply(id, doc)
+}
+
 // Handles one message body. `next` is the message queued behind it, if any: an edit
 // waits for it.
 fn var Server.handle(body String, next String?) Outcome {
@@ -437,7 +514,19 @@ fn var Server.handle(body String, next String?) Outcome {
 			out.messages.append(reply_result(id, "null"))
 		}
 	} else if id != null {
-		if method.starts_with("textDocument/") or method == "initialized" {
+		reply := if method.starts_with("textDocument/") {
+			self.document_reply(
+				id,
+				method.slice(13, method.length()),
+				member(message, "params") or JsonValue.Null,
+			)
+		} else {
+			null
+		}
+
+		if reply != null {
+			out.messages.append(reply)
+		} else if method.starts_with("textDocument/") or method == "initialized" {
 			out.messages.append(reply_result(id, "null"))
 		} else {
 			out.messages.append(

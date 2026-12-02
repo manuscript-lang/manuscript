@@ -31,7 +31,7 @@ test "the recorded sessions in PASSING replay exactly" {
 
 // Sessions whose diagnostics agree on where they are reported, not yet on their
 // wording.
-PLACES List[String] := ["basic"]
+PLACES List[String] := ["basic", "editing"]
 
 test "the recorded sessions in PLACES replay with the same diagnostic places" {
 	base := cases_root()
