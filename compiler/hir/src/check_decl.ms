@@ -509,6 +509,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 			decl_i != AST_NONE
 			and is_recv_move_flag(ast.extra[ast.rhs(decl_i).to_int() + 1])
 		)
+		cx.hir.funcs[i].recv_move = recv_is_move
 
 		for p in 0..pcount {
 			pname := cx.hir.funcs[i].param_names[p].clone()
