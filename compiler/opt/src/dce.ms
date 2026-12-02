@@ -1,105 +1,60 @@
-// Pass 2: unreachable-block pruning and backward dead-code elimination
-// (preserving all side-effecting and potentially trapping instructions).
+// Pass 2: CFG cleanup (same-target BRIF collapse, trampoline jump threading,
+// single-predecessor block merging), unreachable-block pruning, and backward
+// dead-code elimination (preserving all side-effecting and trapping ops).
 import (
+	mark_inst_operands, mark_live from "./ops.ms",
 	MIR_NONE,
-	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
 	MOP_BRIF,
 	MOP_BYTES_DECODE_UTF8,
 	MOP_BYTES_INDEX_OF_BYTE,
-	MOP_BYTES_VIEW,
-	MOP_CALL,
 	MOP_CAST,
 	MOP_CLOSURE,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
-	MOP_ENUM_FIELD,
-	MOP_ENUM_INIT,
-	MOP_ENUM_TAG,
 	MOP_FCONST,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
-	MOP_FIELD_SET,
 	MOP_FLOAT_TO_STR,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
-	MOP_IFACE_CALL,
-	MOP_INDIRECT_CALL,
-	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
-	MOP_IS_NOT_NULL,
 	MOP_JMP,
-	MOP_LIST_APPEND,
-	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
-	MOP_LIST_ELEM_ADDR,
-	MOP_LIST_EXTEND,
-	MOP_LIST_GET,
-	MOP_LIST_INSERT,
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
-	MOP_LIST_POP,
-	MOP_LIST_REMOVE,
-	MOP_LIST_REPEAT,
-	MOP_LIST_SET,
-	MOP_LIST_SORT,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
-	MOP_LOCAL_STORE,
-	MOP_MAP_CLEAR,
 	MOP_MAP_CLONE,
 	MOP_MAP_CONTAINS,
 	MOP_MAP_GET,
 	MOP_MAP_KEYS,
 	MOP_MAP_LEN,
 	MOP_MAP_NEW,
-	MOP_MAP_REMOVE,
-	MOP_MAP_SET,
 	MOP_MAP_VALUES,
-	MOP_MOD_CHK,
-	MOP_NEG_CHK,
 	MOP_NOT,
 	MOP_NULL,
-	MOP_NULLABLE_UNWRAP,
-	MOP_NULLABLE_WRAP,
 	MOP_OR,
-	MOP_PRINT_INT,
-	MOP_PRINT_STR,
-	MOP_PROMISE_WAIT,
-	MOP_PTR_STORE,
-	MOP_RES_ERR,
-	MOP_RES_IS_OK,
-	MOP_RES_OK,
 	MOP_RES_UNWRAP_ERR,
 	MOP_RES_UNWRAP_OK,
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
-	MOP_STR_CLONE,
-	MOP_STR_CONCAT,
-	MOP_STR_CONTAINS,
-	MOP_STR_ENDS_WITH,
-	MOP_STR_EQ,
 	MOP_STR_INDEX_OF,
-	MOP_STR_IS_EMPTY,
 	MOP_STR_LAST_INDEX_OF,
-	MOP_STR_LEN,
 	MOP_STR_LINES,
 	MOP_STR_LOWER,
 	MOP_STR_PARSE_INT,
-	MOP_STR_REPEAT,
 	MOP_STR_REPLACE,
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
-	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
-	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
-	MirFunc
-) from "@mir/mir.ms"
+	MirFunc from "@mir/mir.ms",
+)
 
 fn is_pure_op(op UInt8) Bool {
 	if (
@@ -131,16 +86,13 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_INT_TO_U32
 		or op == MOP_BYTES_DECODE_UTF8
 		or op == MOP_BYTES_INDEX_OF_BYTE
-		or op == MOP_BYTES_VIEW
 		or op == MOP_STR_PARSE_INT
 		or op == MOP_STR_SCALAR_AT
 		or op == MOP_STR_LINES
 		or op == MOP_STR_LAST_INDEX_OF
-		or op == MOP_STR_REPEAT
 		or op == MOP_STR_SCALAR_LEN
 		or op == MOP_STR_INDEX_OF
 		or op == MOP_STR_LOWER
-		or op == MOP_LIST_REPEAT
 		or op == MOP_IFACE_BOX
 		or op == MOP_FCONST
 		or op == MOP_FLOAT_TO_STR
@@ -153,184 +105,60 @@ fn is_pure_op(op UInt8) Bool {
 	return op >= MOP_CMP_EQ and op <= MOP_CMP_GE
 }
 
-fn mark_live(id UInt32, var live List[Bool], var work List[UInt32]) Void {
-	if id != MIR_NONE and not live[id.to_int()] {
-		live[id.to_int()] = true
-		work.append(id)
+fn resolve_trampoline(f MirFunc, target UInt32) UInt32 {
+	var cur = target
+	var steps = 0
+	limit := f.blocks.length()
+
+	while steps < limit {
+		blk := f.blocks[cur.to_int()]
+		if not blk.insts.is_empty() or blk.term == MIR_NONE { break }
+		if f.ops[blk.term.to_int()] != MOP_JMP { break }
+
+		next := f.a[blk.term.to_int()]
+		if next == cur { break }
+
+		cur = next
+		steps += 1
+	}
+
+	return cur
+}
+
+fn simplify_branches_and_thread(var f MirFunc) Void {
+	for b in 0..f.blocks.length() {
+		term := f.blocks[b].term
+		if term == MIR_NONE { continue }
+
+		ti := term.to_int()
+		op := f.ops[ti]
+
+		if op == MOP_JMP {
+			f.a[ti] = resolve_trampoline(f, f.a[ti])
+			continue
+		}
+
+		if op == MOP_BRIF {
+			ex := f.b[ti].to_int()
+			t1 := resolve_trampoline(f, f.extra[ex])
+			t2 := resolve_trampoline(f, f.extra[ex + 1])
+			f.extra[ex] = t1
+			f.extra[ex + 1] = t2
+
+			if t1 == t2 {
+				f.ops[ti] = MOP_JMP
+				f.a[ti] = t1
+				f.b[ti] = 0
+			}
+		}
 	}
 }
 
-fn mark_operands(
-	f MirFunc,
-	id UInt32,
-	var live List[Bool],
-	var work List[UInt32],
-) Void {
-	if id == MIR_NONE { return }
-
-	i := id.to_int()
-	op := f.ops[i]
-	la := f.a[i]
-	rb := f.b[i]
-
-	if op == MOP_LOCAL_STORE {
-		mark_live(rb, live, work)
-		return
-	}
-
-	if op == MOP_FIELD_SET {
-		mark_live(f.extra[rb.to_int() + 1], live, work)
-		return
-	}
-
-	if (
-		op == MOP_LIST_SET
-		or op == MOP_LIST_INSERT
-		or op == MOP_MAP_SET
-		or op == MOP_STR_SLICE
-		or op == MOP_STR_REPLACE
-		or op == MOP_BYTES_INDEX_OF_BYTE
-		or op == MOP_BYTES_VIEW
-		or op == MOP_STR_SCALAR_AT
-	) {
-		mark_live(la, live, work)
-
-		ex := rb.to_int()
-		mark_live(f.extra[ex], live, work)
-		mark_live(f.extra[ex + 1], live, work)
-		return
-	}
-
-	if op == MOP_CALL or op == MOP_STRUCT_INIT {
-		ex := rb.to_int()
-		argc := f.extra[ex].to_int()
-		for k in 0..argc {
-			mark_live(f.extra[ex + 1 + k], live, work)
-		}
-		return
-	}
-
-	if op == MOP_CLOSURE {
-		mark_live(rb, live, work)
-		return
-	}
-
-	if op == MOP_INDIRECT_CALL {
-		mark_live(la, live, work)
-
-		ex := rb.to_int()
-		argc := f.extra[ex].to_int()
-		for k in 0..argc {
-			mark_live(f.extra[ex + 1 + k], live, work)
-		}
-		return
-	}
-
-	if op == MOP_IFACE_CALL {
-		mark_live(la, live, work)
-
-		ex := rb.to_int()
-		argc := f.extra[ex + 2].to_int()
-		for k in 0..argc {
-			mark_live(f.extra[ex + 3 + k], live, work)
-		}
-		return
-	}
-
-	if op == MOP_ENUM_INIT {
-		ex := rb.to_int()
-		argc := f.extra[ex + 1].to_int()
-		for k in 0..argc {
-			mark_live(f.extra[ex + 2 + k], live, work)
-		}
-		return
-	}
-
-	if (
-		op == MOP_NEG_CHK
-		or op == MOP_NOT
-		or op == MOP_RET
-		or op == MOP_BRIF
-		or op == MOP_PRINT_STR
-		or op == MOP_PRINT_INT
-		or op == MOP_FIELD_GET
-		or op == MOP_FIELD_ADDR
-		or op == MOP_CAST
-		or op == MOP_NULLABLE_WRAP
-		or op == MOP_IS_NOT_NULL
-		or op == MOP_NULLABLE_UNWRAP
-		or op == MOP_ENUM_TAG
-		or op == MOP_ENUM_FIELD
-		or op == MOP_RES_OK
-		or op == MOP_RES_ERR
-		or op == MOP_RES_IS_OK
-		or op == MOP_RES_UNWRAP_OK
-		or op == MOP_RES_UNWRAP_ERR
-		or op == MOP_STR_LEN
-		or op == MOP_STR_IS_EMPTY
-		or op == MOP_STR_CLONE
-		or op == MOP_INT_TO_STR
-		or op == MOP_INT_TO_U32
-		or op == MOP_LIST_LEN
-		or op == MOP_LIST_CLEAR
-		or op == MOP_LIST_POP
-		or op == MOP_STR_VIEW_BYTES
-		or op == MOP_STR_TRIM
-		or op == MOP_LIST_CLONE
-		or op == MOP_MAP_LEN
-		or op == MOP_MAP_CLEAR
-		or op == MOP_MAP_CLONE
-		or op == MOP_MAP_KEYS
-		or op == MOP_MAP_VALUES
-		or op == MOP_BYTES_DECODE_UTF8
-		or op == MOP_STR_PARSE_INT
-		or op == MOP_STR_LINES
-		or op == MOP_PROMISE_WAIT
-		or op == MOP_LIST_SORT
-		or op == MOP_STR_SCALAR_LEN
-		or op == MOP_STR_LOWER
-		or op == MOP_IFACE_BOX
-		or op == MOP_FLOAT_TO_STR
-	) {
-		mark_live(la, live, work)
-		return
-	}
-
-	if (
-		(op >= MOP_ADD_CHK and op <= MOP_MOD_CHK)
-		or (op >= MOP_CMP_EQ and op <= MOP_CMP_GE)
-		or op == MOP_AND
-		or op == MOP_OR
-		or op == MOP_STR_CONCAT
-		or op == MOP_STR_EQ
-		or op == MOP_STR_CONTAINS
-		or op == MOP_STR_STARTS_WITH
-		or op == MOP_STR_ENDS_WITH
-		or op == MOP_STR_SPLIT
-		or op == MOP_STR_LAST_INDEX_OF
-		or op == MOP_STR_REPEAT
-		or op == MOP_STR_INDEX_OF
-		or op == MOP_LIST_GET
-		or op == MOP_LIST_APPEND
-		or op == MOP_LIST_EXTEND
-		or op == MOP_LIST_ELEM_ADDR
-		or op == MOP_LIST_JOIN
-		or op == MOP_LIST_REMOVE
-		or op == MOP_LIST_REPEAT
-		or op == MOP_MAP_GET
-		or op == MOP_MAP_CONTAINS
-		or op == MOP_MAP_REMOVE
-		or op == MOP_PTR_STORE
-	) {
-		mark_live(la, live, work)
-		mark_live(rb, live, work)
-	}
-}
-
-export fn dead_code_sweep(var f MirFunc) Void {
-	if f.blocks.is_empty() { return }
-
+fn compute_reachable(f MirFunc) List[Bool] {
+	n := f.blocks.length()
 	var reach = f.blocks.map(b => false)
+	if n == 0 { return reach }
+
 	var queue = [0]
 	reach[0] = true
 
@@ -343,17 +171,18 @@ export fn dead_code_sweep(var f MirFunc) Void {
 		term := f.blocks[b].term
 		if term == MIR_NONE { continue }
 
-		op := f.ops[term.to_int()]
+		ti := term.to_int()
+		op := f.ops[ti]
 
 		if op == MOP_JMP {
-			t := f.a[term.to_int()].to_int()
+			t := f.a[ti].to_int()
 
 			if not reach[t] {
 				reach[t] = true
 				queue.append(t)
 			}
 		} else if op == MOP_BRIF {
-			ex := f.b[term.to_int()].to_int()
+			ex := f.b[ti].to_int()
 			t1 := f.extra[ex].to_int()
 			t2 := f.extra[ex + 1].to_int()
 
@@ -369,25 +198,113 @@ export fn dead_code_sweep(var f MirFunc) Void {
 		}
 	}
 
-	var live = f.ops.map(o => false)
-	var work = List[UInt32]()
+	return reach
+}
+
+fn merge_single_pred_blocks(var f MirFunc) Bool {
+	n := f.blocks.length()
+	if n <= 1 { return false }
+
+	var merged = false
+	var reach = compute_reachable(f)
+	var pred_count = f.blocks.map(b => 0)
+
+	for b in 0..n {
+		if not reach[b] { continue }
+
+		term := f.blocks[b].term
+		if term == MIR_NONE { continue }
+
+		ti := term.to_int()
+		op := f.ops[ti]
+
+		if op == MOP_JMP {
+			t := f.a[ti].to_int()
+			pred_count[t] += 1
+		} else if op == MOP_BRIF {
+			ex := f.b[ti].to_int()
+			t1 := f.extra[ex].to_int()
+			t2 := f.extra[ex + 1].to_int()
+			pred_count[t1] += 1
+			pred_count[t2] += 1
+		}
+	}
+
+	for a in 0..n {
+		if not reach[a] { continue }
+
+		while true {
+			term := f.blocks[a].term
+			if term == MIR_NONE { break }
+
+			ti := term.to_int()
+			if f.ops[ti] != MOP_JMP { break }
+
+			b := f.a[ti].to_int()
+			if b == 0 or b == a or not reach[b] or pred_count[b] != 1 { break }
+
+			b_insts := f.blocks[b].insts.clone()
+			f.blocks[a].insts.extend(b_insts)
+			f.blocks[a].term = f.blocks[b].term
+			f.blocks[b].insts = List[UInt32]()
+			f.blocks[b].term = MIR_NONE
+			f.terminate(
+				b.to_uint32() or 0,
+				MOP_RET,
+				MIR_NONE,
+				MIR_NONE,
+				f.spans[ti].clone(),
+			)
+			reach[b] = false
+			pred_count[b] = 0
+			merged = true
+		}
+	}
+
+	return merged
+}
+
+export fn dead_code_sweep(var f MirFunc) Bool {
+	if f.blocks.is_empty() { return false }
+
+	simplify_branches_and_thread(f)
+
+	merged := merge_single_pred_blocks(f)
+	simplify_branches_and_thread(f)
+
+	reach := compute_reachable(f)
+	var dummy_terms = List[UInt32]()
 
 	for b in 0..f.blocks.length() {
-		if not reach[b] {
-			f.blocks[b].insts = List[UInt32]()
+		if reach[b] { continue }
 
-			old_term := f.blocks[b].term
-			if old_term != MIR_NONE {
-				f.terminate(
-					b.to_uint32() or 0,
-					MOP_RET,
-					MIR_NONE,
-					MIR_NONE,
-					f.spans[old_term.to_int()].clone(),
-				)
+		f.blocks[b].insts = List[UInt32]()
+
+		old_term := f.blocks[b].term
+
+		if old_term != MIR_NONE {
+			if (
+				f.ops[old_term.to_int()] == MOP_RET
+				and f.a[old_term.to_int()] == MIR_NONE
+			) {
+				dummy_terms.append(old_term)
+			} else {
+				old_span := f.spans[old_term.to_int()].clone()
+				f.blocks[b].term = MIR_NONE
+				f.terminate(b.to_uint32() or 0, MOP_RET, MIR_NONE, MIR_NONE, old_span)
+				dummy_terms.append(f.blocks[b].term)
 			}
-			continue
 		}
+	}
+
+	var live = f.ops.map(o => false)
+	var work = List[UInt32]()
+	for dt in dummy_terms {
+		if dt != MIR_NONE { live[dt.to_int()] = true }
+	}
+
+	for b in 0..f.blocks.length() {
+		if not reach[b] { continue }
 
 		for id in f.blocks[b].insts {
 			if not is_pure_op(f.ops[id.to_int()]) {
@@ -400,7 +317,7 @@ export fn dead_code_sweep(var f MirFunc) Void {
 	var whead = 0
 
 	while whead < work.length() {
-		mark_operands(f, work[whead], live, work)
+		mark_inst_operands(f, work[whead], live, work)
 		whead += 1
 	}
 
@@ -409,4 +326,11 @@ export fn dead_code_sweep(var f MirFunc) Void {
 
 		f.blocks[b].insts = f.blocks[b].insts.filter(id => live[id.to_int()])
 	}
+
+	// Zero eliminated instruction opcodes so backend scans over f.ops
+	// (e.g. MOP_IFACE_BOX vtable discovery) never see ghost instructions.
+	for i in 1..f.ops.length() {
+		if not live[i] { f.ops[i] = 0 }
+	}
+	return merged
 }

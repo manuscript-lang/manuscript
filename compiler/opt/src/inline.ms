@@ -1,0 +1,631 @@
+// Bottom-up direct call inlining (Tarjan SCC order) and safe dead-function
+// body pruning (preserving module.funcs indices and all indirect/iface roots).
+import (
+	dead_code_sweep from "./dce.ms",
+	forward_fold from "./forward.ms",
+	clone_inst_into, rewrite_inst_operands from "./ops.ms",
+	MIR_NONE,
+	MIR_TY_ENUM_BASE,
+	MIR_TY_STRUCT_BASE,
+	MIR_TY_VOID,
+	MOP_BRIF,
+	MOP_CALL,
+	MOP_CLOSURE,
+	MOP_IFACE_BOX,
+	MOP_IFACE_CALL,
+	MOP_JMP,
+	MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE,
+	MOP_RET,
+	MirBlock,
+	MirFunc,
+	MirModule from "@mir/mir.ms",
+	span_none from "@syntax/span.ms",
+)
+
+INLINE_BASE_THRESHOLD Int := 60
+INLINE_SINGLE_CALLER_THRESHOLD Int := 400
+INLINE_GROWTH_FACTOR Int := 4
+INLINE_GROWTH_SLACK Int := 200
+
+fn count_live_insts(f MirFunc) Int => f.blocks.map(b => b.insts.length()).sum()
+
+fn has_var_param(f MirFunc) Bool {
+	for pv in f.param_is_var {
+		if pv { return true }
+	}
+	return false
+}
+
+fn method_short_name(full_name String) String {
+	sep := full_name.last_index_of("__") or -1
+	if sep >= 0 {
+		return full_name.slice(sep + 2, full_name.length())
+	}
+
+	return full_name.clone()
+}
+
+fn build_concrete_method_map(module MirModule) Map[String, Int] {
+	var by_name = Map[String, Int]()
+
+	for fi in 0..module.funcs.length() {
+		f := module.funcs[fi]
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		if not by_name.contains(f.name) {
+			by_name.add(f.name.clone(), fi)
+		}
+	}
+
+	return by_name
+}
+
+fn collect_iface_box_targets(
+	module MirModule,
+	f MirFunc,
+	id UInt32,
+	by_name Map[String, Int],
+	var out List[Int],
+) Void {
+	i := id.to_int()
+	cty := f.tys[f.a[i].to_int()]
+	isid := f.b[i].to_int()
+	if isid >= module.structs.length() { return }
+	if cty < MIR_TY_STRUCT_BASE or cty >= MIR_TY_ENUM_BASE { return }
+
+	cs_idx := (cty - MIR_TY_STRUCT_BASE).to_int()
+	if cs_idx >= module.structs.length() { return }
+
+	cs_name := module.structs[cs_idx].name
+	iface := module.structs[isid]
+
+	for mf_id in iface.iface_methods {
+		mfi := mf_id.to_int()
+		if mfi >= module.funcs.length() { continue }
+
+		mname := method_short_name(module.funcs[mfi].name)
+		target := by_name.get(f"{cs_name}__{mname}")
+		if target != null { out.append(target) }
+	}
+}
+
+type CallGraph {
+	edges List[List[Int]]
+	call_sites List[Int]
+	addr_taken List[Bool]
+}
+
+fn build_call_graph(module MirModule) CallGraph {
+	n := module.funcs.length()
+	var edges = List[List[Int]]()
+	var call_sites = List[Int]()
+	var addr_taken = List[Bool]()
+
+	for fi in 0..n {
+		edges.append(List[Int]())
+		call_sites.append(0)
+
+		f := module.funcs[fi]
+		addr_taken.append(f.exported or f.is_extern or f.name == "main")
+	}
+
+	for st in module.structs {
+		for mf_id in st.iface_methods {
+			mfi := mf_id.to_int()
+			if mfi < n { addr_taken[mfi] = true }
+		}
+	}
+
+	by_name := build_concrete_method_map(module)
+
+	for fi in 0..n {
+		f := module.funcs[fi]
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		var seen_edge = Map[Int, Bool]()
+
+		for blk in f.blocks {
+			for id in blk.insts {
+				i := id.to_int()
+				op := f.ops[i]
+
+				if op == MOP_CALL {
+					callee := f.a[i].to_int()
+
+					if callee < n {
+						call_sites[callee] += 1
+
+						if not seen_edge.contains(callee) {
+							seen_edge.add(callee, true)
+							edges[fi].append(callee)
+						}
+					}
+				} else if op == MOP_CLOSURE {
+					lifted := f.a[i].to_int()
+					if lifted < n { addr_taken[lifted] = true }
+				} else if op == MOP_IFACE_CALL {
+					ex := f.b[i].to_int()
+					mf_id := f.extra[ex + 1].to_int()
+					if mf_id < n { addr_taken[mf_id] = true }
+				} else if op == MOP_IFACE_BOX {
+					var targets = List[Int]()
+					collect_iface_box_targets(module, f, id, by_name, targets)
+					for t in targets {
+						if t < n { addr_taken[t] = true }
+					}
+				}
+			}
+		}
+	}
+
+	return CallGraph(edges, call_sites, addr_taken)
+}
+
+type SccOrder {
+	order List[Int]
+	is_cyclic List[Bool]
+}
+
+fn compute_tarjan_sccs(edges List[List[Int]]) SccOrder {
+	n := edges.length()
+	var idx_arr = List[Int]()
+	var low_arr = List[Int]()
+	var on_stack = List[Bool]()
+	var is_cyclic = List[Bool]()
+
+	for idx in 0..n {
+		idx_arr.append(-1)
+		low_arr.append(0)
+		on_stack.append(false)
+		is_cyclic.append(false)
+	}
+
+	var order = List[Int]()
+	var tstack = List[Int]()
+	var frame_node = List[Int]()
+	var frame_edge = List[Int]()
+	var next_idx = 0
+
+	for start in 0..n {
+		if idx_arr[start] >= 0 { continue }
+
+		idx_arr[start] = next_idx
+		low_arr[start] = next_idx
+		next_idx += 1
+		tstack.append(start)
+		on_stack[start] = true
+		frame_node.append(start)
+		frame_edge.append(0)
+
+		while not frame_node.is_empty() {
+			top := frame_node.length() - 1
+			v := frame_node[top]
+			ei := frame_edge[top]
+
+			if ei < edges[v].length() {
+				frame_edge[top] = ei + 1
+
+				w := edges[v][ei]
+
+				if idx_arr[w] < 0 {
+					idx_arr[w] = next_idx
+					low_arr[w] = next_idx
+					next_idx += 1
+					tstack.append(w)
+					on_stack[w] = true
+					frame_node.append(w)
+					frame_edge.append(0)
+				} else if on_stack[w] {
+					if idx_arr[w] < low_arr[v] { low_arr[v] = idx_arr[w] }
+				}
+
+				continue
+			}
+
+			frame_node.pop()
+			frame_edge.pop()
+
+			if not frame_node.is_empty() {
+				parent := frame_node[frame_node.length() - 1]
+				if low_arr[v] < low_arr[parent] { low_arr[parent] = low_arr[v] }
+			}
+
+			if low_arr[v] == idx_arr[v] {
+				var scc = List[Int]()
+
+				while not tstack.is_empty() {
+					w := tstack.pop() or 0
+					on_stack[w] = false
+					scc.append(w)
+					if w == v { break }
+				}
+
+				if scc.length() > 1 {
+					for u in scc {
+						is_cyclic[u] = true
+					}
+				} else if scc.length() == 1 {
+					u := scc[0]
+
+					for dst in edges[u] {
+						if dst == u {
+							is_cyclic[u] = true
+							break
+						}
+					}
+				}
+
+				order.extend(scc)
+			}
+		}
+	}
+
+	return SccOrder(order, is_cyclic)
+}
+
+fn is_call_eligible(
+	caller MirFunc,
+	caller_id Int,
+	call_id UInt32,
+	callee MirFunc,
+	callee_id Int,
+	is_cyclic List[Bool],
+	call_sites List[Int],
+	addr_taken List[Bool],
+	cur_caller_insts,
+	orig_caller_insts Int,
+) Bool {
+	if callee_id == caller_id { return false }
+	if callee.is_extern or callee.blocks.is_empty() { return false }
+	if is_cyclic[callee_id] { return false }
+	if has_var_param(callee) { return false }
+
+	ci := call_id.to_int()
+	if caller.tys[ci] != callee.ret_type { return false }
+
+	ex := caller.b[ci].to_int()
+	argc := caller.extra[ex].to_int()
+	if argc != callee.param_count.to_int() or argc > callee.local_types.length() {
+		return false
+	}
+
+	for k in 0..argc {
+		arg_id := caller.extra[ex + 1 + k]
+		if arg_id == MIR_NONE or caller.tys[arg_id.to_int()] != callee.local_types[k] {
+			return false
+		}
+	}
+
+	callee_insts := count_live_insts(callee)
+	single := call_sites[callee_id] == 1 and not addr_taken[callee_id]
+	if callee_insts > INLINE_BASE_THRESHOLD {
+		if not single or callee_insts > INLINE_SINGLE_CALLER_THRESHOLD {
+			return false
+		}
+	}
+
+	max_caller := orig_caller_insts * INLINE_GROWTH_FACTOR + INLINE_GROWTH_SLACK
+	return cur_caller_insts + callee_insts <= max_caller
+}
+
+fn reserve_inst(var f MirFunc, blk UInt32) UInt32 {
+	id := f.ops.length().to_uint32() or 0
+	f.ops.append(0)
+	f.tys.append(0)
+	f.a.append(0)
+	f.b.append(0)
+	f.spans.append(span_none())
+	f.blocks[blk.to_int()].insts.append(id)
+	return id
+}
+
+fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Void {
+	call_id := caller.blocks[blk_idx].insts[inst_pos]
+	ci := call_id.to_int()
+	ex := caller.b[ci].to_int()
+	argc := caller.extra[ex].to_int()
+	args := (0..argc).map(k => caller.extra[ex + 1 + k])
+	call_span := caller.spans[ci].clone()
+
+	// Allocate fresh locals for callee locals + optional return local.
+	local_base := caller.local_types.length().to_uint32() or 0
+	caller.local_types.extend(callee.local_types)
+
+	has_ret := callee.ret_type != MIR_TY_VOID
+	var ret_loc = MIR_NONE
+	if has_ret { ret_loc = caller.add_local(callee.ret_type) }
+
+	// Split caller.blocks[blk_idx] at inst_pos.
+	head_insts := (0..inst_pos).map(k => caller.blocks[blk_idx].insts[k])
+	tail_insts := ((inst_pos + 1)..caller.blocks[blk_idx].insts.length()).map(
+		k => caller.blocks[blk_idx].insts[k]
+	)
+	orig_term := caller.blocks[blk_idx].term
+	caller.blocks[blk_idx].insts = head_insts
+	caller.blocks[blk_idx].term = MIR_NONE
+	caller.ops[ci] = 0
+
+	// Allocate callee blocks + continuation block.
+	blk_base := caller.blocks.length().to_uint32() or 0
+	for idx in 0..callee.blocks.length() {
+		caller.new_block()
+	}
+
+	cont_blk := caller.new_block()
+
+	// Store call arguments into callee parameter locals and jump to callee entry.
+	blk_u32 := blk_idx.to_uint32() or 0
+
+	for k in 0..argc {
+		k_u32 := k.to_uint32() or 0
+		caller.emit(
+			blk_u32,
+			MOP_LOCAL_STORE,
+			MIR_TY_VOID,
+			local_base + k_u32,
+			args[k],
+			call_span.clone(),
+		)
+	}
+
+	caller.terminate(blk_u32, MOP_JMP, blk_base, 0, call_span.clone())
+
+	// Pass 1: reserve instruction IDs for all callee instructions so cross-block
+	// operand references resolve regardless of block order.
+	var inst_map = callee.ops.map(o => MIR_NONE)
+
+	for cb in 0..callee.blocks.length() {
+		dst_blk := blk_base + (cb.to_uint32() or 0)
+		for cid in callee.blocks[cb].insts {
+			inst_map[cid.to_int()] = reserve_inst(caller, dst_blk)
+		}
+	}
+
+	// Pass 2: clone callee instructions and terminators into caller.
+	for cb in 0..callee.blocks.length() {
+		dst_blk := blk_base + (cb.to_uint32() or 0)
+		for cid in callee.blocks[cb].insts {
+			clone_inst_into(
+				caller,
+				inst_map[cid.to_int()],
+				callee,
+				cid,
+				inst_map,
+				local_base,
+			)
+		}
+
+		cterm := callee.blocks[cb].term
+		if cterm == MIR_NONE { continue }
+
+		cti := cterm.to_int()
+		top := callee.ops[cti]
+		tspan := callee.spans[cti].clone()
+
+		if top == MOP_JMP {
+			caller.terminate(dst_blk, MOP_JMP, blk_base + callee.a[cti], 0, tspan)
+		} else if top == MOP_BRIF {
+			var cond = MIR_NONE
+			if callee.a[cti] != MIR_NONE { cond = inst_map[callee.a[cti].to_int()] }
+
+			cex := callee.b[cti].to_int()
+			t1 := blk_base + callee.extra[cex]
+			t2 := blk_base + callee.extra[cex + 1]
+			nex := caller.push_extra(t1)
+			caller.push_extra(t2)
+			caller.terminate(dst_blk, MOP_BRIF, cond, nex, tspan)
+		} else if top == MOP_RET {
+			var rval = MIR_NONE
+			if callee.a[cti] != MIR_NONE { rval = inst_map[callee.a[cti].to_int()] }
+			if has_ret and rval != MIR_NONE {
+				caller.emit(
+					dst_blk,
+					MOP_LOCAL_STORE,
+					MIR_TY_VOID,
+					ret_loc,
+					rval,
+					tspan.clone(),
+				)
+			}
+			caller.terminate(dst_blk, MOP_JMP, cont_blk, 0, tspan)
+		}
+	}
+
+	// Populate continuation block and substitute call_id -> ret_val across caller.
+	var ret_val = MIR_NONE
+	if has_ret {
+		ret_val = caller.emit(
+			cont_blk,
+			MOP_LOCAL_LOAD,
+			callee.ret_type,
+			ret_loc,
+			0,
+			call_span,
+		)
+	}
+	caller.blocks[cont_blk.to_int()].insts.extend(tail_insts)
+	caller.blocks[cont_blk.to_int()].term = orig_term
+
+	if has_ret and ret_val != MIR_NONE {
+		var subst = caller.ops.map(o => MIR_NONE)
+		subst[ci] = ret_val
+
+		for b in 0..caller.blocks.length() {
+			b_insts := caller.blocks[b].insts.clone()
+			for id in b_insts {
+				rewrite_inst_operands(caller, id, subst)
+			}
+			if caller.blocks[b].term != MIR_NONE {
+				rewrite_inst_operands(caller, caller.blocks[b].term, subst)
+			}
+		}
+	}
+}
+
+export fn inline_module(var module MirModule) Void {
+	cg := build_call_graph(module)
+	scc := compute_tarjan_sccs(cg.edges)
+
+	for fi in scc.order {
+		if module.funcs[fi].is_extern or module.funcs[fi].blocks.is_empty() { continue }
+
+		orig_insts := count_live_insts(module.funcs[fi])
+		var cur_insts = orig_insts
+		var did_inline = false
+		var blk_idx = 0
+
+		while blk_idx < module.funcs[fi].blocks.length() {
+			var inst_pos = 0
+			var spliced = false
+
+			while inst_pos < module.funcs[fi].blocks[blk_idx].insts.length() {
+				id := module.funcs[fi].blocks[blk_idx].insts[inst_pos]
+
+				if module.funcs[fi].ops[id.to_int()] != MOP_CALL {
+					inst_pos += 1
+					continue
+				}
+
+				callee_id := module.funcs[fi].a[id.to_int()].to_int()
+
+				if callee_id >= module.funcs.length() {
+					inst_pos += 1
+					continue
+				}
+
+				if not is_call_eligible(
+					module.funcs[fi],
+					fi,
+					id,
+					module.funcs[callee_id],
+					callee_id,
+					scc.is_cyclic,
+					cg.call_sites,
+					cg.addr_taken,
+					cur_insts,
+					orig_insts,
+				) {
+					inst_pos += 1
+					continue
+				}
+
+				callee_copy := module.funcs[callee_id].clone()
+				callee_size := count_live_insts(callee_copy)
+				inline_call_at(module.funcs[fi], blk_idx, inst_pos, callee_copy)
+				cur_insts += callee_size
+				did_inline = true
+				spliced = true
+				break
+			}
+
+			if not spliced { blk_idx += 1 }
+		}
+
+		if did_inline {
+			// Two quick passes: pass 1 folds constants + merges spliced entry/exit
+			// blocks, pass 2 forwards parameter/return stores across the newly merged
+			// blocks.
+			forward_fold(module.funcs[fi], module.enums)
+			dead_code_sweep(module.funcs[fi])
+			forward_fold(module.funcs[fi], module.enums)
+			dead_code_sweep(module.funcs[fi])
+		}
+	}
+}
+
+export fn prune_dead_funcs(var module MirModule) Void {
+	n := module.funcs.length()
+	if n == 0 { return }
+
+	var has_entry = false
+
+	for f in module.funcs {
+		if f.exported or f.name == "main" {
+			has_entry = true
+			break
+		}
+	}
+
+	if not has_entry { return }
+
+	var is_live = module.funcs.map(f => false)
+	var queue = List[Int]()
+
+	for fi in 0..n {
+		f := module.funcs[fi]
+
+		if f.exported or f.is_extern or f.name == "main" {
+			if not is_live[fi] {
+				is_live[fi] = true
+				queue.append(fi)
+			}
+		}
+	}
+
+	for st in module.structs {
+		for mf_id in st.iface_methods {
+			mfi := mf_id.to_int()
+
+			if mfi < n and not is_live[mfi] {
+				is_live[mfi] = true
+				queue.append(mfi)
+			}
+		}
+	}
+
+	by_name := build_concrete_method_map(module)
+	var qhead = 0
+
+	while qhead < queue.length() {
+		fi := queue[qhead]
+		qhead += 1
+
+		f := module.funcs[fi]
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		for blk in f.blocks {
+			for id in blk.insts {
+				i := id.to_int()
+				op := f.ops[i]
+
+				if op == MOP_CALL or op == MOP_CLOSURE {
+					target := f.a[i].to_int()
+
+					if target < n and not is_live[target] {
+						is_live[target] = true
+						queue.append(target)
+					}
+				} else if op == MOP_IFACE_CALL {
+					ex := f.b[i].to_int()
+					target := f.extra[ex + 1].to_int()
+
+					if target < n and not is_live[target] {
+						is_live[target] = true
+						queue.append(target)
+					}
+				} else if op == MOP_IFACE_BOX {
+					var targets = List[Int]()
+					collect_iface_box_targets(module, f, id, by_name, targets)
+
+					for t in targets {
+						if t < n and not is_live[t] {
+							is_live[t] = true
+							queue.append(t)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	for fi in 0..n {
+		if (
+			not is_live[fi]
+			and not module.funcs[fi].is_extern
+			and not module.funcs[fi].blocks.is_empty()
+		) {
+			module.funcs[fi].blocks = List[MirBlock]()
+		}
+	}
+}
