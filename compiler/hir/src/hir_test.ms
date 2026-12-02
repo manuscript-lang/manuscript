@@ -1254,3 +1254,48 @@ test "Bytes([...]) and List[UInt8] coerce list literal elements to UInt8" {
 
 	expect_equal(bytes_lits, 1)?
 }
+
+test "recursively closes resource fields in structs and discarded temporaries" {
+	src := """
+		type Handle {
+			id Int
+		}
+
+		fn move Handle.close() Void {
+			void self.id
+		}
+
+		type Pair {
+			first Handle
+			second Handle
+		}
+
+		fn make(id Int) Handle => Handle(id)
+
+		fn run() Void {
+			void make(1)
+			p := Pair(make(2), make(3))
+			void p.first.id
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	// Verify close() is called at least 3 times in run (discarded temp + both Pair
+	// fields).
+	var close_fid UInt32? = null
+	for f in hir.funcs {
+		if f.name.ends_with("__close") or f.name == "Handle__close" {
+			close_fid = f.id
+		}
+	}
+	expect_true(close_fid != null)?
+
+	var close_calls = 0
+	for n in 1..hir.tags.length() {
+		if hir.tags[n] == HK_CALL and hir.lhs(n.to_uint32() or 0) == close_fid {
+			close_calls += 1
+		}
+	}
+	expect_true(close_calls >= 3)?
+}

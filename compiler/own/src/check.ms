@@ -2036,6 +2036,8 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		return
 	}
 
+	if self.hir.scope_closes.contains(id) { return }
+
 	self.check_expr(id, false)
 }
 

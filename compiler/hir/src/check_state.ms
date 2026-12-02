@@ -1,19 +1,36 @@
 // Shared type-checker state, type interning, and leaf HIR emitters.
 import (
 	HIR_NONE,
+	HK_ADD_CHECKED,
 	HK_BLOCK,
 	HK_CALL,
+	HK_CMP_EQ,
+	HK_CMP_GE,
 	HK_CMP_GT,
 	HK_CMP_LT,
+	HK_ENUM_FIELD,
+	HK_ENUM_TAG,
 	HK_EXPR_STMT,
+	HK_FIELD_GET,
 	HK_FLOAT_LIT,
 	HK_IF,
 	HK_INT_LIT,
+	HK_IS_NOT_NULL,
+	HK_LIST_GET,
+	HK_LIST_LEN,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
+	HK_LOCAL_SET,
+	HK_MAP_GET,
+	HK_MAP_KEYS,
+	HK_NULLABLE_UNWRAP,
+	HK_RES_IS_OK,
+	HK_RES_UNWRAP_OK,
 	HK_RETURN,
 	HK_STR_LIT,
+	HK_SUB_CHECKED,
+	HK_WHILE,
 	HirFunc,
 	HirModule,
 	PURITY_EFFECTFUL from "./hir.ms",
@@ -40,6 +57,7 @@ import (
 	is_result_ty,
 	is_struct_ty,
 	list_idx,
+	make_nullable_ty,
 	map_idx,
 	nullable_inner,
 	promise_idx,
@@ -239,40 +257,366 @@ fn var Checker.extern_runtime_call(
 	return self.hir.add_node(HK_CALL, rty, fid, ex, span)
 }
 
-fn var Checker.resource_close_fn(ty UInt32) UInt32 {
-	if not is_struct_ty(ty) { return 0 }
+fn var Checker.resource_close_fn(ty UInt32) UInt32? {
+	if not is_struct_ty(ty) { return null }
 
 	st := self.hir.structs[struct_idx(ty)]
-	if st.is_iface { return 0 }
+	if st.is_iface { return null }
 
 	cfid := self.fn_index.get(f"{st.name}__close")
-	if cfid == null { return 0 }
+	if cfid == null { return null }
 
 	self.pending_funcs.append(cfid)
 	return cfid
+}
+
+fn var Checker.needs_close(ty UInt32, depth Int = 0) Bool {
+	if depth >= 8 { return false }
+
+	if is_struct_ty(ty) {
+		if self.resource_close_fn(
+			ty
+		) != null { return true }
+
+		st := self.hir.structs[struct_idx(ty)].clone()
+		if st.is_iface { return false }
+
+		for ft in st.field_types {
+			if self.needs_close(ft, depth + 1) { return true }
+		}
+		return false
+	}
+
+	if is_nullable_ty(ty) {
+		return self.needs_close(nullable_inner(ty), depth + 1)
+	}
+	if is_list_ty(ty) {
+		return self.needs_close(self.list_elem(ty), depth + 1)
+	}
+	if is_map_ty(ty) {
+		return self.needs_close(self.map_val(ty), depth + 1)
+	}
+	if is_result_ty(ty) {
+		return self.needs_close(result_ok(ty), depth + 1)
+	}
+
+	if is_enum_ty(ty) {
+		en := self.hir.enums[enum_idx(ty)].clone()
+		for cfts in en.case_field_types {
+			for ft in cfts {
+				if self.needs_close(ft, depth + 1) { return true }
+			}
+		}
+		return false
+	}
+
+	return false
+}
+
+fn var Checker.emit_close_for_val(
+	val_h,
+	ty,
+	local_lid UInt32,
+	has_local Bool,
+	move span Span,
+	depth Int = 0,
+) UInt32 {
+	if depth >= 8 or not self.needs_close(
+		ty,
+		depth,
+	) { return HIR_NONE }
+
+	var lid = local_lid
+	var pre = List[UInt32]()
+
+	if not has_local {
+		tag_n := self.hir.tags.length()
+		lid = self.declare_local(f"__cl_{tag_n}", ty, true)
+		self.moved_locals[lid] = true
+		pre.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, lid, val_h, span.clone()))
+	}
+
+	if is_struct_ty(ty) {
+		cfid := self.resource_close_fn(ty)
+
+		if cfid != null {
+			cf := self.hir.funcs[cfid.to_int()].clone()
+
+			if cf.param_types.length() == 1 {
+				recv := if not cf.param_is_var.is_empty() and cf.param_is_var[0] {
+					self.hir.add_node(HK_LOCAL_ADDR, ty, lid, 0, span.clone())
+				} else {
+					self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+				}
+				ex := self.hir.push_extra(1)
+				_r := self.hir.push_extra(recv)
+				call_h := self.hir.add_node(
+					HK_CALL,
+					cf.ret_type,
+					cfid,
+					ex,
+					span.clone(),
+				)
+				pre.append(
+					self.hir.add_node(
+						HK_EXPR_STMT,
+						TY_VOID,
+						call_h,
+						0,
+						span.clone(),
+					)
+				)
+				if pre.length() == 1 { return pre[0] }
+
+				return self.emit_block_expr(TY_VOID, pre, span)
+			}
+		}
+
+		st := self.hir.structs[struct_idx(ty)].clone()
+		var fi = st.field_types.length() - 1
+
+		while fi >= 0 {
+			fty := st.field_types[fi]
+
+			if self.needs_close(fty, depth + 1) {
+				g_s := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+				fval := self.hir.add_node(
+					HK_FIELD_GET,
+					fty,
+					g_s,
+					fi.to_uint32() or 0,
+					span.clone(),
+				)
+				fc := self.emit_close_for_val(
+					fval,
+					fty,
+					0,
+					false,
+					span.clone(),
+					depth + 1,
+				)
+				if fc != HIR_NONE { pre.append(fc) }
+			}
+
+			fi -= 1
+		}
+
+		if pre.is_empty() { return HIR_NONE }
+		if pre.length() == 1 { return pre[0] }
+
+		return self.emit_block_expr(TY_VOID, pre, span)
+	}
+
+	if is_nullable_ty(ty) {
+		inner := nullable_inner(ty)
+		g0 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+		has_v := self.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, g0, 0, span.clone())
+		g1 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+		unw := self.hir.add_node(HK_NULLABLE_UNWRAP, inner, g1, 0, span.clone())
+		cl_in := self.emit_close_for_val(unw, inner, 0, false, span.clone(), depth + 1)
+		if cl_in == HIR_NONE { return HIR_NONE }
+
+		t_blk := self.emit_block_expr(TY_VOID, [cl_in], span.clone())
+		ie := self.hir.push_extra(t_blk)
+		_e := self.hir.push_extra(HIR_NONE)
+		pre.append(self.hir.add_node(HK_IF, TY_VOID, has_v, ie, span.clone()))
+		if pre.length() == 1 { return pre[0] }
+
+		return self.emit_block_expr(TY_VOID, pre, span)
+	}
+
+	if is_list_ty(ty) {
+		ety := self.list_elem(ty)
+		tag_n := self.hir.tags.length()
+		idx_id := self.declare_local(f"__cli_{tag_n}", TY_INT, true)
+		self.moved_locals[idx_id] = true
+
+		g_l0 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+		ln := self.hir.add_node(HK_LIST_LEN, TY_INT, g_l0, 0, span.clone())
+		one0 := self.emit_int_lit(TY_INT, 1, span.clone())
+		start_i := self.hir.add_node(HK_SUB_CHECKED, TY_INT, ln, one0, span.clone())
+		pre.append(
+			self.hir.add_node(
+				HK_LOCAL_DEF,
+				TY_VOID,
+				idx_id,
+				start_i,
+				span.clone(),
+			)
+		)
+
+		g_i0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		z0 := self.emit_int_lit(TY_INT, 0, span.clone())
+		cond := self.hir.add_node(HK_CMP_GE, TY_BOOL, g_i0, z0, span.clone())
+		g_l1 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+		g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		el := self.hir.add_node(HK_LIST_GET, ety, g_l1, g_i1, span.clone())
+		cl_el := self.emit_close_for_val(el, ety, 0, false, span.clone(), depth + 1)
+		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		one1 := self.emit_int_lit(TY_INT, 1, span.clone())
+		dec := self.hir.add_node(HK_SUB_CHECKED, TY_INT, g_i2, one1, span.clone())
+		s_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, dec, span.clone())
+		wb := self.emit_block_expr(TY_VOID, [cl_el, s_i], span.clone())
+		pre.append(self.hir.add_node(HK_WHILE, TY_VOID, cond, wb, span.clone()))
+		return self.emit_block_expr(TY_VOID, pre, span)
+	}
+
+	if is_map_ty(ty) {
+		kt := self.map_key(ty)
+		vt := self.map_val(ty)
+		klty := self.intern_list_ty(kt)
+		tag_n := self.hir.tags.length()
+		ks_id := self.declare_local(f"__cmk_{tag_n}", klty, false)
+		idx_id := self.declare_local(f"__cmi_{tag_n}", TY_INT, true)
+		len_id := self.declare_local(f"__cml_{tag_n}", TY_INT, false)
+		self.moved_locals[ks_id] = true
+		self.moved_locals[idx_id] = true
+		self.moved_locals[len_id] = true
+
+		g_m0 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+		kh := self.hir.add_node(HK_MAP_KEYS, klty, g_m0, 0, span.clone())
+		pre.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, ks_id, kh, span.clone()))
+
+		z0 := self.emit_int_lit(TY_INT, 0, span.clone())
+		pre.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, z0, span.clone()))
+
+		g_k0 := self.hir.add_node(HK_LOCAL_GET, klty, ks_id, 0, span.clone())
+		ln := self.hir.add_node(HK_LIST_LEN, TY_INT, g_k0, 0, span.clone())
+		pre.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone()))
+
+		g_i0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		g_l0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+		cond := self.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_l0, span.clone())
+		g_k1 := self.hir.add_node(HK_LOCAL_GET, klty, ks_id, 0, span.clone())
+		g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		kv := self.hir.add_node(HK_LIST_GET, kt, g_k1, g_i1, span.clone())
+		g_m1 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+		gv := self.hir.add_node(
+			HK_MAP_GET,
+			make_nullable_ty(vt),
+			g_m1,
+			kv,
+			span.clone(),
+		)
+		vv := if is_nullable_ty(vt) {
+			gv
+		} else {
+			self.hir.add_node(HK_NULLABLE_UNWRAP, vt, gv, 0, span.clone())
+		}
+		cl_v := self.emit_close_for_val(vv, vt, 0, false, span.clone(), depth + 1)
+		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		one := self.emit_int_lit(TY_INT, 1, span.clone())
+		inc := self.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i2, one, span.clone())
+		s_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
+		wb := self.emit_block_expr(TY_VOID, [cl_v, s_i], span.clone())
+		pre.append(self.hir.add_node(HK_WHILE, TY_VOID, cond, wb, span.clone()))
+		return self.emit_block_expr(TY_VOID, pre, span)
+	}
+
+	if is_result_ty(ty) {
+		ok_ty := result_ok(ty)
+		g0 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+		is_ok := self.hir.add_node(HK_RES_IS_OK, TY_BOOL, g0, 0, span.clone())
+		var ok_cl = HIR_NONE
+
+		if self.needs_close(ok_ty, depth + 1) {
+			g1 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+			uok := self.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g1, 0, span.clone())
+			c := self.emit_close_for_val(uok, ok_ty, 0, false, span.clone(), depth + 1)
+			if c != HIR_NONE {
+				ok_cl = self.emit_block_expr(TY_VOID, [c], span.clone())
+			}
+		}
+
+		err_cl := HIR_NONE
+		ie := self.hir.push_extra(ok_cl)
+		_e := self.hir.push_extra(err_cl)
+		pre.append(self.hir.add_node(HK_IF, TY_VOID, is_ok, ie, span.clone()))
+		if pre.length() == 1 { return pre[0] }
+
+		return self.emit_block_expr(TY_VOID, pre, span)
+	}
+
+	if is_enum_ty(ty) {
+		en := self.hir.enums[enum_idx(ty)].clone()
+
+		for cidx in 0..en.case_field_types.length() {
+			cfts := en.case_field_types[cidx]
+			var c_stmts = List[UInt32]()
+			var fi = cfts.length() - 1
+
+			while fi >= 0 {
+				fty := cfts[fi]
+
+				if self.needs_close(fty, depth + 1) {
+					g_e := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+					ef := self.hir.add_node(
+						HK_ENUM_FIELD,
+						fty,
+						g_e,
+						en.case_flat_offsets[cidx] + (
+							fi.to_uint32()
+							or 0
+						),
+						span.clone(),
+					)
+					fc := self.emit_close_for_val(
+						ef,
+						fty,
+						0,
+						false,
+						span.clone(),
+						depth + 1,
+					)
+					if fc != HIR_NONE { c_stmts.append(fc) }
+				}
+
+				fi -= 1
+			}
+
+			if not c_stmts.is_empty() {
+				g_t := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
+				tv := self.hir.add_node(HK_ENUM_TAG, TY_INT, g_t, 0, span.clone())
+				cv := self.emit_int_lit(TY_INT, cidx, span.clone())
+				eq := self.hir.add_node(HK_CMP_EQ, TY_BOOL, tv, cv, span.clone())
+				tb := self.emit_block_expr(TY_VOID, c_stmts, span.clone())
+				ie := self.hir.push_extra(tb)
+				_e := self.hir.push_extra(HIR_NONE)
+				pre.append(self.hir.add_node(HK_IF, TY_VOID, eq, ie, span.clone()))
+			}
+		}
+
+		if pre.is_empty() { return HIR_NONE }
+		if pre.length() == 1 { return pre[0] }
+
+		return self.emit_block_expr(TY_VOID, pre, span)
+	}
+
+	return HIR_NONE
 }
 
 fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 	if self.moved_locals.contains(lid) { return HIR_NONE }
 
 	lty := self.local_types[lid.to_int()]
-	cfid := self.resource_close_fn(lty)
-	if cfid == 0 { return HIR_NONE }
+	if not self.needs_close(lty) { return HIR_NONE }
 
-	cf := self.hir.funcs[cfid.to_int()].clone()
-	if cf.param_types.length() != 1 { return HIR_NONE }
-
-	recv := if not cf.param_is_var.is_empty() and cf.param_is_var[0] {
-		self.hir.add_node(HK_LOCAL_ADDR, lty, lid, 0, span.clone())
-	} else {
-		self.hir.add_node(HK_LOCAL_GET, lty, lid, 0, span.clone())
-	}
-	ex := self.hir.push_extra(1)
-	_r := self.hir.push_extra(recv)
-	call_h := self.hir.add_node(HK_CALL, cf.ret_type, cfid, ex, span.clone())
-	stmt := self.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span)
-	self.hir.scope_closes.append(stmt)
+	stmt := self.emit_close_for_val(HIR_NONE, lty, lid, true, span, 0)
+	if stmt != HIR_NONE { self.hir.scope_closes.append(stmt) }
 	return stmt
+}
+
+fn var Checker.emit_discard_close(expr UInt32, move span Span) UInt32 {
+	if expr == HIR_NONE { return HIR_NONE }
+
+	ety := self.hir.ty(expr)
+
+	if self.hir.tag(expr) != HK_LOCAL_GET and self.needs_close(ety) {
+		cl := self.emit_close_for_val(expr, ety, 0, false, span.clone(), 0)
+		if cl != HIR_NONE { return cl }
+	}
+
+	return self.hir.add_node(HK_EXPR_STMT, TY_VOID, expr, 0, span)
 }
 
 fn var Checker.emit_int_lit(ty UInt32, v Int, move span Span) UInt32 {
