@@ -9,6 +9,7 @@ import (
 
 	Finding, analyze, canonical_path from "./analysis.ms",
 	Fold, folding_ranges from "./folding.ms",
+	hover from "./hover.ms",
 	definition, highlights, prepare_rename, references, rename from "./navigation.ms",
 	json_quote from "./rpc.ms",
 	document_symbols from "./symbols.ms",
@@ -24,7 +25,7 @@ ERROR_NOT_FOUND Int := -32601
 ERROR_INVALID_PARAMS Int := -32602
 ERROR_NOT_INITIALIZED Int := -32002
 SERVED List[String] := [
-	"foldingRange", "formatting", "documentSymbol", "definition", "references",
+	"hover", "foldingRange", "formatting", "documentSymbol", "definition", "references",
 	"documentHighlight", "prepareRename", "rename"
 ]
 TOKEN_LEGEND String := "\"keyword\",\"variable\",\"number\",\"string\",\"comment\",\"function\",\"type\",\"property\",\"parameter\",\"enumMember\",\"typeParameter\""
@@ -413,6 +414,7 @@ fn Server.document_reply(id, kind String, params JsonValue) String? {
 		kind == "definition"
 		or kind == "references"
 		or kind == "documentHighlight"
+		or kind == "hover"
 		or kind == "prepareRename"
 		or kind == "rename"
 	) {
@@ -423,18 +425,11 @@ fn Server.document_reply(id, kind String, params JsonValue) String? {
 		if kind == "definition" {
 			return reply_result(id, definition(doc.uri, doc.text, position))
 		}
+		if kind == "hover" {
+			return reply_result(id, hover(doc.path, doc.text, self.overlay(), position))
+		}
 		if kind == "documentHighlight" {
 			return reply_result(id, highlights(doc.text, position))
-		}
-
-		if kind == "rename" {
-			new_name := text_of(member(params, "newName")) or ""
-			done := rename(doc.uri, doc.version, doc.path, doc.text, position, new_name)
-			if done.is_error() {
-				return reply_error(id, ERROR_INVALID_PARAMS, done.err().message)
-			}
-
-			return reply_result(id, done.get())
 		}
 
 		if kind == "rename" {
