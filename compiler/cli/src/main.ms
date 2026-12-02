@@ -144,18 +144,22 @@ fn load_unit_for(path String) LoadedUnit! {
 		}
 
 		var max_id = 0
+
 		for m in graph.modules {
 			mid := m.id.to_int()
 			if mid > max_id { max_id = mid }
 		}
+
 		n := if graph.modules.is_empty() { 0 } else { max_id + 1 }
 		var file_paths = [""].repeated(n)
 		var file_sources = [""].repeated(n)
+
 		for m in graph.modules {
 			mid := m.id.to_int()
 			file_paths[mid] = m.path.clone()
 			file_sources[mid] = m.source.clone()
 		}
+
 		dir := if not graph.modules.is_empty() {
 			dirname(graph.modules[0].path)
 		} else {
@@ -199,7 +203,7 @@ fn build_file(path, output String, debug Bool, link_libs List[String]) Int {
 }
 
 fn build_hir(
-	hir HirModule,
+	move hir HirModule,
 	path,
 	output String,
 	debug Bool,
@@ -207,7 +211,12 @@ fn build_hir(
 ) Int {
 	fpaths := hir.source_files.clone()
 	return build_unit(
-		LoadedUnit(hir: hir, dwarf_dir: ".", file_paths: fpaths, file_sources: []),
+		LoadedUnit(
+			hir: hir,
+			dwarf_dir: ".",
+			file_paths: fpaths,
+			file_sources: [],
+		),
 		path,
 		output,
 		debug,
@@ -223,6 +232,7 @@ fn build_unit(
 	link_libs List[String],
 ) Int {
 	hir := unit.hir
+
 	if not hir.diags.is_empty() {
 		for d in hir.diags {
 			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")

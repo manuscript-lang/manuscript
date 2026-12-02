@@ -9,25 +9,21 @@ export CL_I32 UInt32 := 2
 export CL_I64 UInt32 := 3
 export CL_F32 UInt32 := 4
 export CL_F64 UInt32 := 5
-
 // ABI parameter/return extensions (cl_ext)
 export CL_EXT_NONE UInt32 := 0
 export CL_EXT_U UInt32 := 1
 export CL_EXT_S UInt32 := 2
-
 // Linkage (cl_linkage)
 export CL_IMPORT UInt32 := 0
 export CL_EXPORT UInt32 := 1
 export CL_LOCAL UInt32 := 2
 export CL_PREEMPTIBLE UInt32 := 3
-
 // Memory flags (cl_mem)
 export CL_NOTRAP UInt32 := 1
 export CL_ALIGNED UInt32 := 2
 export CL_NOTRAP_ALIGNED UInt32 := 3
 export CL_READONLY UInt32 := 4
 export CL_CAN_MOVE UInt32 := 8
-
 // Unary ops (cl_unop)
 export CL_INEG UInt32 := 0
 export CL_BNOT UInt32 := 1
@@ -44,7 +40,6 @@ export CL_CEIL UInt32 := 11
 export CL_FLOOR UInt32 := 12
 export CL_TRUNC UInt32 := 13
 export CL_NEAREST UInt32 := 14
-
 // Binary ops (cl_binop)
 export CL_IADD UInt32 := 0
 export CL_ISUB UInt32 := 1
@@ -77,7 +72,6 @@ export CL_UMAX UInt32 := 27
 export CL_BAND_NOT UInt32 := 28
 export CL_BOR_NOT UInt32 := 29
 export CL_BXOR_NOT UInt32 := 30
-
 // Overflow ops (cl_ovfop)
 export CL_SADD_OVF UInt32 := 0
 export CL_UADD_OVF UInt32 := 1
@@ -85,7 +79,6 @@ export CL_SSUB_OVF UInt32 := 2
 export CL_USUB_OVF UInt32 := 3
 export CL_SMUL_OVF UInt32 := 4
 export CL_UMUL_OVF UInt32 := 5
-
 // Casts (cl_castop)
 export CL_UEXTEND UInt32 := 0
 export CL_SEXTEND UInt32 := 1
@@ -99,7 +92,6 @@ export CL_FCVT_TO_UINT UInt32 := 8
 export CL_FCVT_TO_SINT_SAT UInt32 := 9
 export CL_FCVT_TO_UINT_SAT UInt32 := 10
 export CL_BITCAST UInt32 := 11
-
 // Integer comparisons (cl_icmp_cc)
 export CL_EQ UInt32 := 0
 export CL_NE UInt32 := 1
@@ -111,7 +103,6 @@ export CL_ULT UInt32 := 6
 export CL_UGE UInt32 := 7
 export CL_UGT UInt32 := 8
 export CL_ULE UInt32 := 9
-
 // Float comparisons (cl_fcmp_cc)
 export CL_FEQ UInt32 := 0
 export CL_FNE UInt32 := 1
@@ -127,7 +118,6 @@ export CL_FULT UInt32 := 10
 export CL_FULE UInt32 := 11
 export CL_FUGT UInt32 := 12
 export CL_FUGE UInt32 := 13
-
 // Atomic RMW ops (cl_rmwop)
 export CL_RMW_ADD UInt32 := 0
 export CL_RMW_SUB UInt32 := 1
@@ -140,7 +130,6 @@ export CL_RMW_UMIN UInt32 := 7
 export CL_RMW_UMAX UInt32 := 8
 export CL_RMW_SMIN UInt32 := 9
 export CL_RMW_SMAX UInt32 := 10
-
 // Data relocation kinds (cl_reloc.kind)
 export CL_RELOC_FUNC UInt32 := 0
 export CL_RELOC_DATA UInt32 := 1
@@ -170,15 +159,19 @@ export extern fn ms_cl_declare_data(
 	c UInt64,
 	name String,
 	link UInt32,
-	writable, tls Bool,
+	writable,
+	tls Bool,
 ) UInt32
 
 export extern fn ms_cl_define_data(
 	c UInt64,
 	data UInt32,
 	bytes Bytes,
-	len, align UInt32,
-	reloc_offsets, reloc_kinds, reloc_targets List[UInt32],
+	len,
+	align UInt32,
+	reloc_offsets,
+	reloc_kinds,
+	reloc_targets List[UInt32],
 	reloc_addends List[Int],
 ) Void
 
@@ -206,8 +199,10 @@ export extern fn ms_cl_srcloc(f UInt64, file, line, column UInt32) Void
 export extern fn ms_cl_var(
 	f UInt64,
 	value UInt32,
-	name, type_name String,
-	size, encoding UInt32,
+	name,
+	type_name String,
+	size,
+	encoding UInt32,
 	param Int32,
 ) Void
 
@@ -224,7 +219,8 @@ export extern fn ms_cl_call(
 
 export extern fn ms_cl_call_indirect(
 	f UInt64,
-	sig, callee UInt32,
+	sig,
+	callee UInt32,
 	args List[UInt32],
 	nrets UInt32,
 ) List[UInt32]
@@ -276,25 +272,19 @@ export extern fn ms_cl_fcmp(f UInt64, cc, x, y UInt32) UInt32
 export extern fn ms_cl_select(f UInt64, cond, a, b UInt32) UInt32
 
 // Memory operations
-export extern fn ms_cl_load_mem(
-	f UInt64,
-	ty, flags, base UInt32,
-	off Int32,
-) UInt32
+export extern fn ms_cl_load_mem(f UInt64, ty, flags, base UInt32, off Int32) UInt32
 
 export extern fn ms_cl_load_ext(
 	f UInt64,
 	bits UInt32,
 	is_signed Bool,
-	ty, flags, base UInt32,
+	ty,
+	flags,
+	base UInt32,
 	off Int32,
 ) UInt32
 
-export extern fn ms_cl_store(
-	f UInt64,
-	flags, v, base UInt32,
-	off Int32,
-) Void
+export extern fn ms_cl_store(f UInt64, flags, v, base UInt32, off Int32) Void
 
 export extern fn ms_cl_copy(f UInt64, dst, src, bytes UInt32) Void
 
@@ -304,7 +294,10 @@ export extern fn ms_cl_fill(f UInt64, dst UInt32, byte UInt8, bytes UInt32) Void
 
 export extern fn ms_cl_store_trunc(
 	f UInt64,
-	bits, flags, v, base UInt32,
+	bits,
+	flags,
+	v,
+	base UInt32,
 	off Int32,
 ) Void
 
@@ -313,15 +306,9 @@ export extern fn ms_cl_atomic_load(f UInt64, ty, flags, addr UInt32) UInt32
 
 export extern fn ms_cl_atomic_store(f UInt64, flags, v, addr UInt32) Void
 
-export extern fn ms_cl_atomic_rmw(
-	f UInt64,
-	op, ty, flags, addr, x UInt32,
-) UInt32
+export extern fn ms_cl_atomic_rmw(f UInt64, op, ty, flags, addr, x UInt32) UInt32
 
-export extern fn ms_cl_atomic_cas(
-	f UInt64,
-	flags, addr, expected, repl UInt32,
-) UInt32
+export extern fn ms_cl_atomic_cas(f UInt64, flags, addr, expected, repl UInt32) UInt32
 
 export extern fn ms_cl_fence(f UInt64) Void
 
@@ -339,7 +326,8 @@ export extern fn ms_cl_brif(
 
 export extern fn ms_cl_switch(
 	f UInt64,
-	v, dflt UInt32,
+	v,
+	dflt UInt32,
 	keys List[UInt64],
 	targets List[UInt32],
 ) Void

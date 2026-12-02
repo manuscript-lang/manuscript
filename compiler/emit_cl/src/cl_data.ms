@@ -4,9 +4,8 @@
 // vtables with Cranelift data/function relocations.
 import (
 	Bytes from "@std/bytes.ms",
-	TY_ERROR_VAL,
-	declare_thunk_sig,
-	type_layout from "./cl_abi.ms",
+
+	TY_ERROR_VAL, declare_thunk_sig, type_layout from "./cl_abi.ms",
 	CL_IMPORT,
 	CL_LOCAL,
 	CL_RELOC_DATA,
@@ -37,27 +36,13 @@ import (
 )
 
 export type ClIfaceVtable {
-	cty UInt32
-	isid UInt32
-	data_id UInt32
+	cty, isid, data_id UInt32
 	thunk_ids List[UInt32]
 }
 
 export type ClDataTable {
 	str_data Map[String, UInt32]
-	nl_bytes_id UInt32
-	nl_str_id UInt32
-	err_prefix_id UInt32
-	err_nl_id UInt32
-	desc_int UInt32
-	desc_bool UInt32
-	desc_string UInt32
-	desc_bytes UInt32
-	desc_float UInt32
-	desc_float32 UInt32
-	desc_i8 UInt32
-	desc_i16 UInt32
-	desc_i32 UInt32
+	nl_bytes_id, nl_str_id, err_prefix_id, err_nl_id, desc_int, desc_bool, desc_string, desc_bytes, desc_float, desc_float32, desc_i8, desc_i16, desc_i32 UInt32
 	desc_structs List[UInt32]
 	desc_enums List[UInt32]
 	desc_lists List[UInt32]
@@ -70,15 +55,19 @@ export type ClDataTable {
 fn int_to_u8(v Int) UInt8 {
 	var rem = v % 256
 	if rem < 0 { rem += 256 }
+
 	var out UInt8 = 0
+
 	while rem >= 16 {
 		out += 16
 		rem -= 16
 	}
+
 	while rem > 0 {
 		out += 1
 		rem -= 1
 	}
+
 	return out
 }
 
@@ -98,7 +87,10 @@ fn push_zeros(var out List[UInt8], count Int) Void {
 
 fn define_type_desc(
 	c UInt64,
-	data_id, size, align, kind UInt32,
+	data_id,
+	size,
+	align,
+	kind UInt32,
 	has_inner0 Bool,
 	inner0 UInt32,
 	has_inner1 Bool,
@@ -122,6 +114,7 @@ fn define_type_desc(
 		rtargets.append(inner0)
 		raddends.append(0)
 	}
+
 	if has_inner1 {
 		roffs.append(24)
 		rkinds.append(CL_RELOC_DATA)
@@ -129,17 +122,7 @@ fn define_type_desc(
 		raddends.append(0)
 	}
 
-	ms_cl_define_data(
-		c,
-		data_id,
-		Bytes(raw),
-		64,
-		8,
-		roffs,
-		rkinds,
-		rtargets,
-		raddends,
-	)
+	ms_cl_define_data(c, data_id, Bytes(raw), 64, 8, roffs, rkinds, rtargets, raddends)
 }
 
 export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
@@ -152,37 +135,39 @@ export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
 	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return dt.desc_i16 }
 	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return dt.desc_i32 }
 	if ty == MIR_TY_INT or ty == MIR_TY_UINT64 { return dt.desc_int }
+
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		idx := (ty - MIR_TY_STRUCT_BASE).to_int()
 		if idx < dt.desc_structs.length() { return dt.desc_structs[idx] }
 	}
+
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		idx := (ty - MIR_TY_ENUM_BASE).to_int()
 		if idx < dt.desc_enums.length() { return dt.desc_enums[idx] }
 	}
+
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		idx := (ty - MIR_TY_LIST_BASE).to_int()
 		if idx < dt.desc_lists.length() { return dt.desc_lists[idx] }
 	}
+
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
 		idx := (ty - MIR_TY_MAP_BASE).to_int()
 		if idx < dt.desc_maps.length() { return dt.desc_maps[idx] }
 	}
+
 	if ty >= MIR_TY_PROMISE_BASE {
 		found := dt.desc_extra.get(ty)
 		if found != null { return found }
 	}
+
 	return dt.desc_int
 }
 
-fn ensure_extra_desc(
-	c UInt64,
-	module MirModule,
-	var dt ClDataTable,
-	ty UInt32,
-) Void {
+fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) Void {
 	if ty < MIR_TY_PROMISE_BASE { return }
 	if dt.desc_extra.contains(ty) { return }
+
 	lay := type_layout(module, ty)
 	did := ms_cl_declare_data(c, f".desc_ty.{ty}", CL_LOCAL, false, false)
 	dt.desc_extra[ty] = did
@@ -193,7 +178,6 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 	empty_u32 List[UInt32] := []
 	empty_i64 List[Int] := []
 	empty_bytes := "".view_bytes()
-
 	var dt = ClDataTable(
 		str_data: Map[String, UInt32](),
 		nl_bytes_id: 0,
@@ -222,17 +206,30 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		// Runtime newline & error strings
 		nl_raw := "\n".view_bytes()
 		dt.nl_bytes_id = ms_cl_declare_data(c, ".ms_nl_bytes", CL_LOCAL, false, false)
-		ms_cl_define_data(c, dt.nl_bytes_id, nl_raw, 1, 1, empty_u32, empty_u32, empty_u32, empty_i64)
-
+		ms_cl_define_data(
+			c,
+			dt.nl_bytes_id,
+			nl_raw,
+			1,
+			1,
+			empty_u32,
+			empty_u32,
+			empty_u32,
+			empty_i64,
+		)
 		dt.nl_str_id = ms_cl_declare_data(c, ".ms_nl", CL_LOCAL, false, false)
+
 		var nl_hdr = List[UInt8]()
 		push_zeros(nl_hdr, 8)
+
 		// Little-endian (STATIC_STR_TAG | 1) = 0x8000000000000001
 		nl_hdr.append(1)
 		push_zeros(nl_hdr, 6)
 		nl_hdr.append(128)
+
 		var nl_offs = List[UInt32]()
 		nl_offs.append(0)
+
 		nl_kinds List[UInt32] := [CL_RELOC_DATA]
 		nl_targets List[UInt32] := [dt.nl_bytes_id]
 		nl_addends List[Int] := [0]
@@ -247,8 +244,13 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			nl_targets,
 			nl_addends,
 		)
-
-		dt.err_prefix_id = ms_cl_declare_data(c, ".ms_err_prefix", CL_LOCAL, false, false)
+		dt.err_prefix_id = ms_cl_declare_data(
+			c,
+			".ms_err_prefix",
+			CL_LOCAL,
+			false,
+			false,
+		)
 		ms_cl_define_data(
 			c,
 			dt.err_prefix_id,
@@ -260,25 +262,56 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			empty_u32,
 			empty_i64,
 		)
-
 		dt.err_nl_id = ms_cl_declare_data(c, ".ms_err_nl", CL_LOCAL, false, false)
-		ms_cl_define_data(c, dt.err_nl_id, nl_raw, 1, 1, empty_u32, empty_u32, empty_u32, empty_i64)
+		ms_cl_define_data(
+			c,
+			dt.err_nl_id,
+			nl_raw,
+			1,
+			1,
+			empty_u32,
+			empty_u32,
+			empty_u32,
+			empty_i64,
+		)
 
 		// Builtin imported type descriptors
 		dt.desc_int = ms_cl_declare_data(c, "msrt_desc_int", CL_IMPORT, false, false)
 		dt.desc_bool = ms_cl_declare_data(c, "msrt_desc_bool", CL_IMPORT, false, false)
-		dt.desc_string = ms_cl_declare_data(c, "msrt_desc_string", CL_IMPORT, false, false)
-		dt.desc_bytes = ms_cl_declare_data(c, "msrt_desc_bytes", CL_IMPORT, false, false)
-		dt.desc_float = ms_cl_declare_data(c, "msrt_desc_float", CL_IMPORT, false, false)
-		dt.desc_float32 = ms_cl_declare_data(c, "msrt_desc_float32", CL_IMPORT, false, false)
+		dt.desc_string = ms_cl_declare_data(
+			c,
+			"msrt_desc_string",
+			CL_IMPORT,
+			false,
+			false,
+		)
+		dt.desc_bytes = ms_cl_declare_data(
+			c,
+			"msrt_desc_bytes",
+			CL_IMPORT,
+			false,
+			false,
+		)
+		dt.desc_float = ms_cl_declare_data(
+			c,
+			"msrt_desc_float",
+			CL_IMPORT,
+			false,
+			false,
+		)
+		dt.desc_float32 = ms_cl_declare_data(
+			c,
+			"msrt_desc_float32",
+			CL_IMPORT,
+			false,
+			false,
+		)
 
 		// Local POD type descriptors
 		dt.desc_i8 = ms_cl_declare_data(c, ".desc_i8", CL_LOCAL, false, false)
 		define_type_desc(c, dt.desc_i8, 1, 1, 6, false, 0, false, 0)
-
 		dt.desc_i16 = ms_cl_declare_data(c, ".desc_i16", CL_LOCAL, false, false)
 		define_type_desc(c, dt.desc_i16, 2, 2, 6, false, 0, false, 0)
-
 		dt.desc_i32 = ms_cl_declare_data(c, ".desc_i32", CL_LOCAL, false, false)
 		define_type_desc(c, dt.desc_i32, 4, 4, 6, false, 0, false, 0)
 
@@ -286,6 +319,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			st := module.structs[si]
 			did := ms_cl_declare_data(c, f".desc_struct.{si}", CL_LOCAL, false, false)
 			dt.desc_structs.append(did)
+
 			lay := type_layout(module, MIR_TY_STRUCT_BASE + (si.to_uint32() or 0))
 			sz UInt32 := if st.is_iface { 16 } else { lay.size }
 			al UInt32 := if st.is_iface { 8 } else { lay.align }
@@ -295,11 +329,13 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		for ei in 0..module.enums.length() {
 			did := ms_cl_declare_data(c, f".desc_enum.{ei}", CL_LOCAL, false, false)
 			dt.desc_enums.append(did)
+
 			lay := type_layout(module, MIR_TY_ENUM_BASE + (ei.to_uint32() or 0))
 			define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
 		}
 
-		// Emit POD descriptors for Nullable, Result, and Promise types used in collections or promises
+		// Emit POD descriptors for Nullable, Result, and Promise types used in
+		// collections or promises
 		for ty in module.list_elems {
 			ensure_extra_desc(c, module, dt, ty)
 		}
@@ -310,18 +346,36 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			ensure_extra_desc(c, module, dt, ty)
 		}
 		for pi in 0..module.promise_inners.length() {
-			ensure_extra_desc(c, module, dt, MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0))
+			ensure_extra_desc(
+				c,
+				module,
+				dt,
+				MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0),
+			)
 		}
 
-		// Declare list/map descriptors first so nested lists/maps can reference each other
+		// Declare list/map descriptors first so nested lists/maps can reference each
+		// other
 		for li in 0..module.list_elems.length() {
 			dt.desc_lists.append(
-				ms_cl_declare_data(c, f".desc_list.{li}", CL_LOCAL, false, false)
+				ms_cl_declare_data(
+					c,
+					f".desc_list.{li}",
+					CL_LOCAL,
+					false,
+					false,
+				)
 			)
 		}
 		for mi in 0..module.map_keys.length() {
 			dt.desc_maps.append(
-				ms_cl_declare_data(c, f".desc_map.{mi}", CL_LOCAL, false, false)
+				ms_cl_declare_data(
+					c,
+					f".desc_map.{mi}",
+					CL_LOCAL,
+					false,
+					false,
+				)
 			)
 		}
 
@@ -329,6 +383,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			ed := type_desc_data_id(dt, module.list_elems[li])
 			define_type_desc(c, dt.desc_lists[li], 24, 8, 7, true, ed, false, 0)
 		}
+
 		for mi in 0..module.map_keys.length() {
 			kd := type_desc_data_id(dt, module.map_keys[mi])
 			vd := type_desc_data_id(dt, module.map_vals[mi])
@@ -338,6 +393,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		// String literal byte blobs
 		for f_idx in 0..module.funcs.length() {
 			f := module.funcs[f_idx]
+
 			for s_idx in 0..f.strings.length() {
 				s := f.strings[s_idx]
 				raw := s.view_bytes()
@@ -349,6 +405,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 					false,
 					false,
 				)
+
 				if n == 0 {
 					ms_cl_define_data(
 						c,
@@ -374,6 +431,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 						empty_i64,
 					)
 				}
+
 				dt.str_data[f"{f_idx}_{s_idx}"] = did
 			}
 		}
@@ -382,8 +440,10 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 	// Interface vtables & thunk declarations
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
+
 		for i in 0..f.ops.length() {
 			if f.ops[i] != MOP_IFACE_BOX { continue }
+
 			cty := f.tys[f.a[i].to_int()]
 			isid := f.b[i]
 			key := f"{cty}_{isid}"

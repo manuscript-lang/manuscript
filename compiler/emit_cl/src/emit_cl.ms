@@ -3,13 +3,13 @@
 // Packed SoA MIR -> Cranelift native object emitter (Debug backend).
 import (
 	Bytes from "@std/bytes.ms",
+
 	declare_extern_sig,
 	declare_internal_sig,
 	has_sret,
 	same_abi_ty,
 	type_layout from "./cl_abi.ms",
-	ClDataTable,
-	emit_static_data from "./cl_data.ms",
+	ClDataTable, emit_static_data from "./cl_data.ms",
 	CL_I64,
 	CL_IMPORT,
 	CL_LOCAL,
@@ -69,21 +69,25 @@ fn find_concrete_method(module MirModule, name String) Int {
 			return i
 		}
 	}
+
 	return -1
 }
 
 fn emit_thunk_return_zero(b UInt64, module MirModule, ret_type, sret_p UInt32) Void {
 	empty List[UInt32] := []
+
 	if ret_type == MIR_TY_VOID {
 		ms_cl_ret(b, empty)
 		return
 	}
+
 	if has_sret(ret_type) {
 		lay := type_layout(module, ret_type)
 		if lay.size > 0 { ms_cl_fill(b, sret_p, 0, lay.size) }
 		ms_cl_ret(b, empty)
 		return
 	}
+
 	ms_cl_ret(b, [zero_val(b, module, ret_type)])
 }
 
@@ -98,15 +102,16 @@ fn emit_iface_thunks(
 
 	for vt in dt.vtables {
 		iface := module.structs[vt.isid.to_int()]
+
 		for mi in 0..vt.thunk_ids.length() {
 			mf := module.funcs[iface.iface_methods[mi].to_int()]
 			ms_cl_fn_begin(b, vt.thunk_ids[mi])
+
 			ent := ms_cl_entry(b)
 			ret_sret := has_sret(mf.ret_type)
 			sret_p UInt32 := if ret_sret { ms_cl_block_param(b, ent, 0) } else { 0 }
 			p_off UInt32 := if ret_sret { 1 } else { 0 }
 			self_ptr := ms_cl_block_param(b, ent, p_off)
-
 			sep := mf.name.last_index_of("__") or -1
 			mname := if sep >= 0 {
 				mf.name.slice(sep + 2, mf.name.length())
@@ -134,22 +139,33 @@ fn emit_iface_thunks(
 					cf := module.funcs[cfi]
 					var cargs = List[UInt32]()
 					var c_sret UInt32 = 0
+
 					if has_sret(cf.ret_type) {
 						c_sret = alloc_slot_addr(b, module, cf.ret_type)
 						cargs.append(c_sret)
 					}
+
 					cargs.append(self_ptr)
+
 					for pi in 1..cf.param_count.to_int() {
 						cpty := cf.local_types[pi]
+
 						if (
 							pi < mf.param_count.to_int()
-							and same_abi_ty(module, mf.local_types[pi], cpty)
+							and same_abi_ty(
+								module,
+								mf.local_types[pi],
+								cpty,
+							)
 						) {
 							cargs.append(
 								ms_cl_block_param(
 									b,
 									ent,
-									p_off + (pi.to_uint32() or 0),
+									p_off + (
+										pi.to_uint32()
+										or 0
+									),
 								)
 							)
 						} else {
@@ -159,6 +175,7 @@ fn emit_iface_thunks(
 
 					if has_sret(cf.ret_type) {
 						_r := ms_cl_call(b, fn_ids[cfi], cargs, 0)
+
 						if ret_sret and same_abi_ty(module, cf.ret_type, mf.ret_type) {
 							lay := type_layout(module, mf.ret_type)
 							if lay.size > 0 { ms_cl_copy(b, sret_p, c_sret, lay.size) }
@@ -171,10 +188,15 @@ fn emit_iface_thunks(
 						emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
 					} else {
 						rets := ms_cl_call(b, fn_ids[cfi], cargs, 1)
+
 						if (
 							mf.ret_type != MIR_TY_VOID
 							and not ret_sret
-							and same_abi_ty(module, cf.ret_type, mf.ret_type)
+							and same_abi_ty(
+								module,
+								cf.ret_type,
+								mf.ret_type,
+							)
 						) {
 							ms_cl_ret(b, [rets[0]])
 						} else {
@@ -194,6 +216,7 @@ fn emit_iface_thunks(
 			}
 		}
 	}
+
 	return null
 }
 
@@ -209,16 +232,17 @@ fn emit_cl_func(
 	tables List[LineTable],
 ) String? {
 	ms_cl_fn_begin(b, my_id)
+
 	ent := ms_cl_entry(b)
 	empty List[UInt32] := []
-
 	ret_sret := has_sret(f.ret_type)
 	sret_ptr UInt32 := if ret_sret { ms_cl_block_param(b, ent, 0) } else { 0 }
 	p_off UInt32 := if ret_sret { 1 } else { 0 }
-
 	var local_ptrs = List[UInt32]()
+
 	for l in 0..f.local_types.length() {
 		is_var := l < f.param_is_var.length() and f.param_is_var[l]
+
 		if is_var {
 			local_ptrs.append(ms_cl_block_param(b, ent, p_off + (l.to_uint32() or 0)))
 		} else if f.local_types[l] == MIR_TY_VOID {
@@ -231,6 +255,7 @@ fn emit_cl_func(
 	for p in 0..f.param_count.to_int() {
 		is_var := p < f.param_is_var.length() and f.param_is_var[p]
 		if is_var or f.local_types[p] == MIR_TY_VOID { continue }
+
 		pv := ms_cl_block_param(b, ent, p_off + (p.to_uint32() or 0))
 		store_val(b, module, f.local_types[p], pv, local_ptrs[p], 0)
 	}
@@ -251,20 +276,27 @@ fn emit_cl_func(
 
 	for b_idx in 0..f.blocks.length() {
 		ms_cl_enter(b, cx.blks[b_idx])
+
 		blk := f.blocks[b_idx]
+
 		for id in blk.insts {
 			idx := id.to_int()
+
 			if idx < f.spans.length() {
 				sp := f.spans[idx]
 				emit_srcloc_span(b, tables, sp.file, sp.start, sp.end)
 			}
+
 			emit_inst(module, f, cx, dt, rt, id)
 		}
+
 		t_idx := blk.term.to_int()
+
 		if t_idx < f.spans.length() {
 			sp := f.spans[t_idx]
 			emit_srcloc_span(b, tables, sp.file, sp.start, sp.end)
 		}
+
 		emit_term(module, f, cx, blk.term)
 	}
 
@@ -272,6 +304,7 @@ fn emit_cl_func(
 	if ms_cl_fn_end(b) != 0 {
 		return f"cranelift fn `{f.name}` failed: {ms_cl_fn_error(b)}"
 	}
+
 	return null
 }
 
@@ -283,7 +316,7 @@ export fn emit_cranelift_object_with_debug(
 	library String,
 	module MirModule,
 	dwarf_dir String,
-	file_paths List[String],
+	file_paths,
 	file_sources List[String],
 ) Bytes! {
 	if ms_cl_load(library) != 0 {
@@ -303,8 +336,8 @@ export fn emit_cranelift_object_with_debug(
 			ms_cl_dwarf_file(c, fi.to_uint32() or 0, file_paths[fi])
 		}
 	}
-	tables := file_sources.map(src => build_line_table(src))
 
+	tables := file_sources.map(src => build_line_table(src))
 	dt := emit_static_data(c, module)
 	var rt = cl_rt_new(c, module.uses_runtime)
 
@@ -314,16 +347,20 @@ export fn emit_cranelift_object_with_debug(
 
 	for i in 0..module.funcs.length() {
 		f := module.funcs[i]
+
 		if f.is_extern {
 			if f.name.contains("__") {
 				fn_ids.append(0)
 				continue
 			}
+
 			cached := rt.funcs.get(f.name)
+
 			if cached != null {
 				fn_ids.append(cached)
 				continue
 			}
+
 			sig := declare_extern_sig(c, module, f)
 			fid := ms_cl_declare_func(c, f.name, sig, CL_IMPORT)
 			rt.funcs[f.name.clone()] = fid
@@ -337,6 +374,7 @@ export fn emit_cranelift_object_with_debug(
 		}
 
 		if f.name == "main" { main_idx = i }
+
 		sig := declare_internal_sig(c, module, f)
 		fid := ms_cl_declare_func(c, f"ms_fn_{f.name}", sig, CL_LOCAL)
 		ms_cl_func_name(c, fid, f.name)
@@ -345,6 +383,7 @@ export fn emit_cranelift_object_with_debug(
 
 	b := ms_cl_fn_new(c)
 	cmp_err := emit_cmp_str_body(b, rt)
+
 	if cmp_err != null {
 		ms_cl_fn_free(b)
 		ms_cl_free(c)
@@ -354,7 +393,9 @@ export fn emit_cranelift_object_with_debug(
 	for i in 0..module.funcs.length() {
 		f := module.funcs[i]
 		if f.is_extern or f.blocks.is_empty() { continue }
+
 		err := emit_cl_func(b, module, f, i, dt, rt, fn_ids, fn_ids[i], tables)
+
 		if err != null {
 			ms_cl_fn_free(b)
 			ms_cl_free(c)
@@ -363,6 +404,7 @@ export fn emit_cranelift_object_with_debug(
 	}
 
 	thunk_err := emit_iface_thunks(b, module, dt, rt, fn_ids)
+
 	if thunk_err != null {
 		ms_cl_fn_free(b)
 		ms_cl_free(c)
@@ -379,6 +421,7 @@ export fn emit_cranelift_object_with_debug(
 			fn_ids[main_idx],
 			module.funcs[main_idx].ret_type,
 		)
+
 		if entry_err != null {
 			ms_cl_fn_free(b)
 			ms_cl_free(c)
@@ -387,6 +430,7 @@ export fn emit_cranelift_object_with_debug(
 	}
 
 	ms_cl_fn_free(b)
+
 	obj := ms_cl_finish(c)
 
 	if obj.is_empty() {

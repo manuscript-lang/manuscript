@@ -41,15 +41,16 @@ export TY_ERROR_VAL UInt32 := 15
 export STATIC_STR_TAG Int := -9223372036854775807 - 1
 
 export type TypeLayout {
-	size UInt32
-	align UInt32
+	size, align UInt32
 	offsets List[UInt32]
 }
 
 export fn align_up(off, align UInt32) UInt32 {
 	if align <= 1 { return off }
+
 	rem := off % align
 	if rem == 0 { return off }
+
 	return off + (align - rem)
 }
 
@@ -57,6 +58,7 @@ export fn align_shift(align UInt32) UInt8 {
 	if align >= 8 { return 3 }
 	if align >= 4 { return 2 }
 	if align >= 2 { return 1 }
+
 	return 0
 }
 
@@ -75,16 +77,13 @@ export fn is_scalar_ty(ty UInt32) Bool {
 
 export fn is_float_ty(ty UInt32) Bool => ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64
 
-export fn is_unsigned_ty(ty UInt32) Bool => (
-	ty >= MIR_TY_UINT8 and ty <= MIR_TY_UINT64
-)
+export fn is_unsigned_ty(ty UInt32) Bool => (ty >= MIR_TY_UINT8 and ty <= MIR_TY_UINT64)
 
-export fn is_extern_direct(ty UInt32) Bool => (
-	ty == MIR_TY_VOID or is_scalar_ty(ty)
-)
+export fn is_extern_direct(ty UInt32) Bool => (ty == MIR_TY_VOID or is_scalar_ty(ty))
 
 export fn has_sret(ret_type UInt32) Bool => (
-	ret_type != MIR_TY_VOID and not is_scalar_ty(ret_type)
+	ret_type != MIR_TY_VOID
+	and not is_scalar_ty(ret_type)
 )
 
 export fn cl_scalar_ty(ty UInt32) UInt32 {
@@ -93,6 +92,7 @@ export fn cl_scalar_ty(ty UInt32) UInt32 {
 	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return CL_I32 }
 	if ty == MIR_TY_FLOAT32 { return CL_F32 }
 	if ty == MIR_TY_FLOAT64 { return CL_F64 }
+
 	return CL_I64
 }
 
@@ -100,15 +100,18 @@ export fn int_bits(ty UInt32) UInt32 {
 	if ty == MIR_TY_BOOL or ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return 8 }
 	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return 16 }
 	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return 32 }
+
 	return 64
 }
 
 export fn result_ok_type(module MirModule, ty UInt32) UInt32 {
 	if ty >= MIR_TY_RESULT_BASE { return ty - MIR_TY_RESULT_BASE }
+
 	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_NULLABLE_BASE {
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
 		if idx < module.promise_inners.length() { return module.promise_inners[idx] }
 	}
+
 	return MIR_TY_VOID
 }
 
@@ -159,7 +162,12 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 		ty == MIR_TY_INT
 		or ty == MIR_TY_UINT64
 		or ty == MIR_TY_FLOAT64
-		or (ty < MIR_TY_STRUCT_BASE and ty != MIR_TY_STRING and ty != MIR_TY_BYTES and ty != TY_ERROR_VAL)
+		or (
+			ty < MIR_TY_STRUCT_BASE
+			and ty != MIR_TY_STRING
+			and ty != MIR_TY_BYTES
+			and ty != TY_ERROR_VAL
+		)
 	) {
 		return TypeLayout(8, 8, empty)
 	}
@@ -169,6 +177,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 	if ty == MIR_TY_BYTES or (ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE) {
 		return TypeLayout(24, 8, u32_list3(0, 8, 16))
 	}
+
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
 		var offs = List[UInt32]()
 		offs.append(0)
@@ -180,33 +189,41 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 		offs.append(48)
 		return TypeLayout(56, 8, offs)
 	}
+
 	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_NULLABLE_BASE {
 		return result_layout(module, result_ok_type(module, ty))
 	}
+
 	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
 		inner_id := ty - MIR_TY_NULLABLE_BASE
 		if inner_id == MIR_TY_VOID {
 			return TypeLayout(1, 1, u32_list2(0, 1))
 		}
+
 		il := type_layout(module, inner_id)
 		off1 := align_up(1, il.align)
 		al UInt32 := if il.align > 1 { il.align } else { 1 }
 		sz := align_up(off1 + il.size, al)
 		return TypeLayout(sz, al, u32_list2(0, off1))
 	}
+
 	if ty >= MIR_TY_RESULT_BASE {
 		return result_layout(module, ty - MIR_TY_RESULT_BASE)
 	}
+
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		idx := (ty - MIR_TY_STRUCT_BASE).to_int()
 		if idx >= module.structs.length() { return TypeLayout(0, 1, empty) }
+
 		st := module.structs[idx]
 		if st.is_iface {
 			return TypeLayout(16, 8, u32_list2(0, 8))
 		}
+
 		var off UInt32 = 0
 		var max_al UInt32 = 1
 		var offs = List[UInt32]()
+
 		for ft in st.field_types {
 			fl := type_layout(module, ft)
 			off = align_up(off, fl.align)
@@ -214,20 +231,25 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 			off += fl.size
 			if fl.align > max_al { max_al = fl.align }
 		}
+
 		return TypeLayout(align_up(off, max_al), max_al, offs)
 	}
+
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		idx := (ty - MIR_TY_ENUM_BASE).to_int()
+
 		if idx >= module.enums.length() {
 			var offs = List[UInt32]()
 			offs.append(0)
 			return TypeLayout(4, 4, offs)
 		}
+
 		en := module.enums[idx]
 		var off UInt32 = 4
 		var max_al UInt32 = 4
 		var offs = List[UInt32]()
 		offs.append(0)
+
 		for ft in en.flat_field_types {
 			fl := type_layout(module, ft)
 			off = align_up(off, fl.align)
@@ -235,8 +257,10 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 			off += fl.size
 			if fl.align > max_al { max_al = fl.align }
 		}
+
 		return TypeLayout(align_up(off, max_al), max_al, offs)
 	}
+
 	return TypeLayout(8, 8, empty)
 }
 
@@ -247,6 +271,7 @@ export fn same_abi_ty(module MirModule, a, b UInt32) Bool {
 		return cl_scalar_ty(a) == cl_scalar_ty(b)
 	}
 	if is_scalar_ty(a) or is_scalar_ty(b) { return false }
+
 	la := type_layout(module, a)
 	lb := type_layout(module, b)
 	return la.size == lb.size and la.align == lb.align
@@ -262,15 +287,18 @@ export fn declare_internal_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 	if has_sret(f.ret_type) {
 		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	}
+
 	for p in 0..f.param_count.to_int() {
 		pty := f.local_types[p]
 		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+
 		if is_var or not is_scalar_ty(pty) {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		} else {
 			ms_cl_sig_param(c, sig, cl_scalar_ty(pty), CL_EXT_NONE)
 		}
 	}
+
 	if f.ret_type != MIR_TY_VOID and is_scalar_ty(f.ret_type) {
 		ms_cl_sig_ret(c, sig, cl_scalar_ty(f.ret_type), CL_EXT_NONE)
 	}
@@ -287,15 +315,18 @@ export fn declare_thunk_sig(c UInt64, module MirModule, mf MirFunc) UInt32 {
 		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	}
 	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+
 	for p in 1..mf.param_count.to_int() {
 		pty := mf.local_types[p]
 		is_var := p < mf.param_is_var.length() and mf.param_is_var[p]
+
 		if is_var or not is_scalar_ty(pty) {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		} else {
 			ms_cl_sig_param(c, sig, cl_scalar_ty(pty), CL_EXT_NONE)
 		}
 	}
+
 	if mf.ret_type != MIR_TY_VOID and is_scalar_ty(mf.ret_type) {
 		ms_cl_sig_ret(c, sig, cl_scalar_ty(mf.ret_type), CL_EXT_NONE)
 	}
@@ -305,9 +336,11 @@ export fn declare_thunk_sig(c UInt64, module MirModule, mf MirFunc) UInt32 {
 // Extern "C" / msrt_* / msstd_* signature matching emit_llvm.ms:1950-2013.
 export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 	sig := ms_cl_sig_new(c)
+
 	for p in 0..f.param_count.to_int() {
 		pty := f.local_types[p]
 		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+
 		if is_var {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		} else if is_extern_direct(pty) {
@@ -315,6 +348,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
 			inner_id := pty - MIR_TY_NULLABLE_BASE
 			ms_cl_sig_param(c, sig, CL_I8, CL_EXT_NONE)
+
 			if is_extern_direct(inner_id) {
 				ms_cl_sig_param(c, sig, cl_scalar_ty(inner_id), CL_EXT_NONE)
 			} else {
@@ -324,13 +358,16 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		}
 	}
+
 	if f.ret_type == MIR_TY_VOID {
 		return sig
 	}
+
 	if is_extern_direct(f.ret_type) {
 		ms_cl_sig_ret(c, sig, cl_scalar_ty(f.ret_type), CL_EXT_NONE)
 		return sig
 	}
+
 	if f.ret_type >= MIR_TY_RESULT_BASE {
 		ok_id := f.ret_type - MIR_TY_RESULT_BASE
 		if ok_id != MIR_TY_VOID {
@@ -340,11 +377,13 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		ms_cl_sig_ret(c, sig, CL_I8, CL_EXT_NONE)
 		return sig
 	}
+
 	if f.ret_type >= MIR_TY_NULLABLE_BASE and f.ret_type < MIR_TY_RESULT_BASE {
 		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		ms_cl_sig_ret(c, sig, CL_I8, CL_EXT_NONE)
 		return sig
 	}
+
 	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 	return sig
 }
