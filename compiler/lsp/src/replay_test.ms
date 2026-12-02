@@ -198,3 +198,18 @@ test "expression hover replays literals and operators" {
 		expect_true(result.actual[i] == line)?
 	}
 }
+
+test "hover forms replay members and labels" {
+	result := replay(cases_root() + "/hover_forms", "$VERSION")
+	expect_true(result.failed == "")?
+
+	for i in 0..result.expected.length() {
+		line := result.expected[i]
+		if not [2, 3, 4, 5, 18, 19, 20, 21, 22, 23].any(
+			n => line.contains(f"\"id\":{n},")
+		) { continue }
+
+		if result.actual[i] != line { print(f"EXP {line}\nGOT {result.actual[i]}") }
+		expect_true(result.actual[i] == line)?
+	}
+}

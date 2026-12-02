@@ -104,9 +104,44 @@ export fn param_type_text(ast Ast, source String, at Int, name String) String? {
 	return null
 }
 
+// The type of the payload field `name` of a case of enum `decl`, written at `at`: the
+// first field of that name whose type follows it.
+fn payload_type(ast Ast, source String, decl UInt32, at Int, name String) String {
+	ex := ast.rhs(decl).to_int()
+	var cursor = ex + 2
+	var best = ""
+	var best_start = -1
+
+	for _case in 0..ast.extra[ex + 1].to_int() {
+		fields := ast.extra[cursor + 1].to_int()
+
+		for k in 0..fields {
+			node := ast.extra[cursor + 3 + k * 2]
+			if (
+				node == AST_NONE
+				or ast.strings.get(
+					ast.extra[cursor + 2 + k * 2]
+				) != name
+			) {
+				continue
+			}
+
+			start := ast.span(node).start.to_int()
+			if start < at or (best_start >= 0 and start >= best_start) { continue }
+
+			best = node_text(ast, source, node)
+			best_start = start
+		}
+
+		cursor += 2 + fields * 2
+	}
+
+	return best
+}
+
 // The hover of the field or enum case declared at `at`: `name Type` or `Case Enum`,
 // with the comment above it.
-fn member_declaration_text(
+export fn member_declaration_text(
 	source String,
 	ast Ast,
 	at Int,
@@ -127,15 +162,19 @@ fn member_declaration_text(
 		} else {
 			ex := ast.rhs(decl).to_int()
 
-			for i in 0..ast.extra[ex + 1].to_int() {
-				if ast.strings.get(
-					ast.extra[ex + 2 + i * 3]
-				) != name { continue }
+			if tag == NK_ENUM_DECL {
+				shown = payload_type(ast, source, decl, at, name)
+			} else {
+				for i in 0..ast.extra[ex + 1].to_int() {
+					if ast.strings.get(
+						ast.extra[ex + 2 + i * 3]
+					) != name { continue }
 
-				node := ast.extra[ex + 3 + i * 3]
-				if node == AST_NONE { return null }
+					node := ast.extra[ex + 3 + i * 3]
+					if node == AST_NONE { return null }
 
-				shown = node_text(ast, source, node)
+					shown = node_text(ast, source, node)
+				}
 			}
 		}
 

@@ -146,10 +146,9 @@ export type HirStruct {
 	// Fields declared with a `&` type: they look at a value instead of owning one.
 	field_borrows List[Bool] = []
 	is_iface Bool = false
-	iface_methods List[UInt32] = []
-	// A bundled type declared with a `// ms: data` comment: an immutable value that
-	// copies instead of moving.
+	// Declared with `// ms: data`: a plain value that copies instead of moving.
 	is_data Bool = false
+	iface_methods List[UInt32] = []
 }
 
 export type HirEnum {
