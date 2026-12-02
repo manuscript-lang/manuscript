@@ -103,7 +103,12 @@ import (
 	ms_cl_unary from "./cl_ffi.ms",
 	CL_NO_RET,
 	ClRt,
-	emit_trap_here,
+	FAULT_DIV_ZERO,
+	FAULT_INDEX,
+	FAULT_OVERFLOW,
+	FAULT_RANGE,
+	FAULT_REM_ZERO,
+	emit_fault_here,
 	rt_declare,
 	rt_fmod,
 	rt_fmodf,
@@ -309,22 +314,22 @@ fn widen_to_i64(b UInt64, ty, val UInt32) UInt32 {
 	return ms_cl_cast(b, cop, CL_I64, val)
 }
 
-fn emit_bounds_trap(b UInt64, rt ClRt, cond UInt32) Void {
+fn emit_bounds_trap(b UInt64, var rt ClRt, cond UInt32, kind Int, x, y UInt32) Void {
 	empty List[UInt32] := []
 	trap_blk := ms_cl_block_new(b)
 	ok_blk := ms_cl_block_new(b)
 	ms_cl_brif(b, cond, trap_blk, empty, ok_blk, empty)
 	ms_cl_cold(b, trap_blk)
 	ms_cl_enter(b, trap_blk)
-	emit_trap_here(b, rt)
+	emit_fault_here(b, rt, kind, x, y)
 	ms_cl_enter(b, ok_blk)
 }
 
-fn emit_ovf_64(b UInt64, rt ClRt, op, x, y UInt32) UInt32 {
+fn emit_ovf_64(b UInt64, var rt ClRt, op, x, y UInt32, kind Int) UInt32 {
 	packed := ms_cl_ovf(b, op, x, y)
 	res := (packed % 4294967296).to_uint32() or 0
 	flag := (packed / 4294967296).to_uint32() or 0
-	emit_bounds_trap(b, rt, flag)
+	emit_bounds_trap(b, rt, flag, kind, 0, 0)
 	return res
 }
 
@@ -346,7 +351,7 @@ fn narrow_max(ty UInt32) Int {
 	return 4294967295
 }
 
-fn emit_checked_arith(b UInt64, rt ClRt, op UInt8, ty, x, y UInt32) UInt32 {
+fn emit_checked_arith(b UInt64, var rt ClRt, op UInt8, ty, x, y UInt32) UInt32 {
 	if is_float_ty(ty) {
 		if op == MOP_ADD_CHK { return ms_cl_binary(b, CL_FADD, x, y) }
 		if op == MOP_SUB_CHK { return ms_cl_binary(b, CL_FSUB, x, y) }
@@ -364,7 +369,8 @@ fn emit_checked_arith(b UInt64, rt ClRt, op UInt8, ty, x, y UInt32) UInt32 {
 		} else {
 			if uns { CL_UMUL_OVF } else { CL_SMUL_OVF }
 		}
-		return emit_ovf_64(b, rt, cop, x, y)
+		kind := if uns { FAULT_RANGE } else { FAULT_OVERFLOW }
+		return emit_ovf_64(b, rt, cop, x, y, kind)
 	}
 
 	wx := widen_to_i64(b, ty, x)
@@ -380,7 +386,7 @@ fn emit_checked_arith(b UInt64, rt ClRt, op UInt8, ty, x, y UInt32) UInt32 {
 	lo_bad := ms_cl_icmp(b, CL_SLT, res64, ms_cl_iconst(b, CL_I64, narrow_min(ty)))
 	hi_bad := ms_cl_icmp(b, CL_SGT, res64, ms_cl_iconst(b, CL_I64, narrow_max(ty)))
 	bad := ms_cl_binary(b, CL_BOR, lo_bad, hi_bad)
-	emit_bounds_trap(b, rt, bad)
+	emit_bounds_trap(b, rt, bad, FAULT_RANGE, 0, 0)
 	return ms_cl_cast(b, CL_IREDUCE, cl_scalar_ty(ty), res64)
 }
 
@@ -396,7 +402,8 @@ fn emit_checked_div_mod(b UInt64, var rt ClRt, op UInt8, ty, x, y UInt32) UInt32
 	cty := cl_scalar_ty(ty)
 	zero := ms_cl_iconst(b, cty, 0)
 	is_z := ms_cl_icmp(b, CL_EQ, y, zero)
-	emit_bounds_trap(b, rt, is_z)
+	zero_kind := if op == MOP_DIV_CHK { FAULT_DIV_ZERO } else { FAULT_REM_ZERO }
+	emit_bounds_trap(b, rt, is_z, zero_kind, 0, 0)
 
 	if is_unsigned_ty(ty) {
 		cop := if op == MOP_DIV_CHK { CL_UDIV } else { CL_UREM }
@@ -414,7 +421,7 @@ fn emit_checked_div_mod(b UInt64, var rt ClRt, op UInt8, ty, x, y UInt32) UInt32
 		}
 		is_min := ms_cl_icmp(b, CL_EQ, x, ms_cl_iconst(b, cty, min_v))
 		ovf := ms_cl_binary(b, CL_BAND, is_min, is_m1)
-		emit_bounds_trap(b, rt, ovf)
+		emit_bounds_trap(b, rt, ovf, FAULT_OVERFLOW, 0, 0)
 		return ms_cl_binary(b, CL_SDIV, x, y)
 	}
 
@@ -837,14 +844,14 @@ fn list_elem_ty(module MirModule, list_ty UInt32) UInt32 {
 fn emit_list_elem_ptr(
 	b UInt64,
 	module MirModule,
-	rt ClRt,
+	var rt ClRt,
 	list_ptr,
 	idx_val,
 	elem_ty UInt32,
 ) UInt32 {
 	len_v := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 8)
 	oob := ms_cl_icmp(b, CL_UGE, idx_val, len_v)
-	emit_bounds_trap(b, rt, oob)
+	emit_bounds_trap(b, rt, oob, FAULT_INDEX, idx_val, len_v)
 
 	data_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 0)
 	elem_sz := type_layout(module, elem_ty).size
