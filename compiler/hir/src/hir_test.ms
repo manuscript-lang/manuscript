@@ -1101,3 +1101,21 @@ test "an empty list handed to a var parameter takes the parameter's type" {
 	expect_true(at >= 0)?
 	expect_true(run.local_types[at] != TY_ANY)?
 }
+
+test "only a & result is a borrowed result, not a Result, an Optional or a union" {
+	src := """
+		fn viewed(hold s String) &String => s
+		fn failing() Int! => ok(1)
+		fn maybe() Int? => null
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var borrowed = Map[String, Bool]()
+	for f in hir.funcs {
+		borrowed.add(f.name.clone(), f.ret_borrow)
+	}
+	expect_equal(borrowed.get("viewed"), true)?
+	expect_equal(borrowed.get("failing"), false)?
+	expect_equal(borrowed.get("maybe"), false)?
+}

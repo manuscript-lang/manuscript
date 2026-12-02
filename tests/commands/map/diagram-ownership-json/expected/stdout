@@ -1,0 +1,118 @@
+{
+  "format": 1,
+  "view": "ownership",
+  "entity": "",
+  "tree": {
+    "label": "OWNERSHIP VIEW",
+    "kind": "",
+    "reference": "",
+    "file": "",
+    "line": 0,
+    "omitted": 0,
+    "children": [
+      {
+        "label": "bump  [fn] src/main.ms:17",
+        "kind": "fn",
+        "reference": "src/main.ms#fn#bump",
+        "file": "src/main.ms",
+        "line": 17,
+        "omitted": 0,
+        "children": [
+          {
+            "label": "counter: Int  var (exclusive borrow)",
+            "kind": "",
+            "reference": "",
+            "file": "",
+            "line": 0,
+            "omitted": 0,
+            "children": []
+          },
+          {
+            "label": "step: Int  copy",
+            "kind": "",
+            "reference": "",
+            "file": "",
+            "line": 0,
+            "omitted": 0,
+            "children": []
+          },
+          {
+            "label": "label: String  borrow",
+            "kind": "",
+            "reference": "",
+            "file": "",
+            "line": 0,
+            "omitted": 0,
+            "children": []
+          },
+          {
+            "label": "returns Void  owned",
+            "kind": "",
+            "reference": "",
+            "file": "",
+            "line": 0,
+            "omitted": 0,
+            "children": []
+          }
+        ]
+      },
+      {
+        "label": "open  [fn] src/main.ms:21",
+        "kind": "fn",
+        "reference": "src/main.ms#fn#open",
+        "file": "src/main.ms",
+        "line": 21,
+        "omitted": 0,
+        "children": [
+          {
+            "label": "returns Void!  owned",
+            "kind": "",
+            "reference": "",
+            "file": "",
+            "line": 0,
+            "omitted": 0,
+            "children": []
+          },
+          {
+            "label": "closes 1 resource scope(s)",
+            "kind": "",
+            "reference": "",
+            "file": "",
+            "line": 0,
+            "omitted": 0,
+            "children": []
+          },
+          {
+            "label": "Sink.close  [method] src/main.ms:9",
+            "kind": "method",
+            "reference": "src/main.ms#method#Sink.close",
+            "file": "src/main.ms",
+            "line": 9,
+            "omitted": 0,
+            "children": [
+              {
+                "label": "returns Void!  owned",
+                "kind": "",
+                "reference": "",
+                "file": "",
+                "line": 0,
+                "omitted": 0,
+                "children": []
+              },
+              {
+                "label": "self  move",
+                "kind": "",
+                "reference": "",
+                "file": "",
+                "line": 0,
+                "omitted": 0,
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
+

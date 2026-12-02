@@ -15,12 +15,12 @@ FIXTURES String := "../../tests/commands/map"
 // recorded output.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-fn check_fixture(name, view String) Void! {
+fn check_fixture(name, view String, depth Int = 0, json Bool = false) Void! {
 	root := canonicalize(f"{FIXTURES}/{name}/input/ms.toml")?
 	graph := load_project_with_tests(root)?
 	hir := check_project_hir_tests(graph)
 	model := map_project(graph, hir, dirname(root))
-	out := map_render(model, view, "", 0, "ascii", false)
+	out := map_render(model, view, "", depth, "ascii", json)
 	expected := (
 		read_file(f"{FIXTURES}/{name}/expected/stdout").wait()?.decode_utf8()
 		or ""
@@ -35,4 +35,10 @@ test "renders the modules, types, effects and errors views as the recorded fixtu
 	check_fixture("diagram-errors", "errors")?
 	check_fixture("diagram-overview", "overview")?
 	check_fixture("diagram-world", "world")?
+}
+
+test "renders the ownership view as the recorded fixtures" {
+	check_fixture("diagram-ownership", "ownership")?
+	check_fixture("diagram-ownership-vars", "ownership", 2)?
+	check_fixture("diagram-ownership-json", "ownership", 2, true)?
 }

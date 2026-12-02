@@ -7,6 +7,7 @@ import (
 	overview_mermaid,
 	overview_modules,
 	overview_tree from "./map_overview.ms",
+	ownership_ascii, ownership_view from "./map_ownership.ms",
 	call_view, types_ascii, types_mermaid, types_view from "./map_views.ms",
 	world_view from "./map_world.ms",
 	TreeJson,
@@ -26,6 +27,7 @@ fn view_guide(view String) String {
 	if view == "world" { return "what the program does outside itself, and which functions do it" }
 	if view == "overview" { return "modules, their effects, and how many calls cross between them" }
 	if view == "types" or view == "class" { return "types, with the project types their fields and cases hold" }
+	if view == "ownership" { return "how each function takes its parameters (borrow, copy, move or var) and returns its result" }
 
 	return ""
 }
@@ -33,7 +35,8 @@ fn view_guide(view String) String {
 // The views the self-hosted `ms map` builds so far.
 export fn is_built_view(view String) Bool {
 	return [
-		"calls", "effects", "errors", "modules", "overview", "types", "world", "class"
+		"calls", "effects", "errors", "modules", "overview", "types", "world", "class",
+		"ownership"
 	].contains(view)
 }
 
@@ -43,6 +46,9 @@ fn build_view(model MapModel, view, entity String, depth Int) ViewResult {
 		return ViewResult(overview_tree(overview_modules(model)), "")
 	}
 	if view == "modules" { return modules_view(model.imports, entity) }
+	if view == "ownership" {
+		return ownership_view(model, entity, if depth <= 0 { 1 } else { depth })
+	}
 	if view == "types" or view == "class" {
 		return types_view(model, entity, if depth <= 0 { 3 } else { depth })
 	}
@@ -100,6 +106,13 @@ export fn map_render(
 	}
 
 	guide := view_guide(view)
+	if view == "ownership" {
+		return MapOutput(
+			true,
+			f"{built.root.label}: {guide}\n{ownership_ascii(model, entity, depth)}",
+		)
+	}
+
 	var head = built.root.clone()
 	if not guide.is_empty() { head.label = f"{built.root.label}: {guide}" }
 	if view == "overview" {
