@@ -5,6 +5,10 @@
 // from `type_index` of the project's HIR.
 import (
 	LintFinding, lint_finding, lint_fix from "./lint_finding.ms",
+	lint_unreachable from "./lint_flow.ms",
+	shadowed_payloads from "./lint_payload.ms",
+	lint_recursion from "./lint_recursion.ms",
+	lint_resources from "./lint_resource.ms",
 	Scan,
 	balanced_line,
 	end_of,
@@ -24,6 +28,7 @@ import (
 	BOP_NE,
 	BOP_OR,
 	NK_BINARY,
+	NK_BLOCK,
 	NK_BOOL_LIT,
 	NK_BREAK,
 	NK_CALL,
@@ -389,6 +394,61 @@ fn forever_loop(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	)
 }
 
+fn is_promise(typed Typed, id UInt32) Bool {
+	ty := type_of(typed, id)
+	return ty == "Promise" or ty.starts_with("Promise[")
+}
+
+// A promise dropped the moment it is made is cancelled: a statement of one, or
+// `_ := p`.
+fn dropped_promise(typed Typed, id UInt32, var findings List[LintFinding]) Void {
+	scan := typed.scan
+	ast := scan.ast
+	tag := ast.tag(id)
+	statement := tag == NK_EXPR_STMT
+	value := if statement {
+		ast.lhs(id)
+	} else {
+		ast.rhs(id)
+	}
+	if statement and not is_promise(typed, value) { return }
+	if (
+		not statement
+		and (name_of(scan, ast.lhs(id)) != "_" or not is_promise(typed, value))
+	) { return }
+
+	message := "This promise is dropped as soon as it is made, which cancels it; bind it and call wait() on it, or pass it to wait_all"
+	at := start_of(scan, value)
+	is_call := ast.tag(value) == NK_CALL or ast.tag(value) == NK_CALL_EXPR
+
+	if not is_call {
+		findings.append(lint_finding("MSL115", at, message))
+		return
+	}
+
+	// A call that used to wait for its result and ignored it: wait for it, still
+	// ignoring the result.
+	if statement {
+		from := start_of(scan, id)
+		to := end_of(scan, value)
+		text := text_between(scan, from, to)
+		findings.append(
+			lint_fix(
+				"MSL115",
+				at,
+				message,
+				from,
+				to,
+				f"void {text} | .wait()",
+			)
+		)
+		return
+	}
+
+	to := end_of(scan, value)
+	findings.append(lint_fix("MSL115", at, message, to, to, " | .wait()"))
+}
+
 // Every rule at node `id` and below.
 fn visit(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	ast := typed.scan.ast
@@ -408,12 +468,25 @@ fn visit(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 		printed_result(typed, ast.lhs(id), findings)
 	}
 
+	if tag == NK_EXPR_STMT or tag == NK_LET { dropped_promise(typed, id, findings) }
 	if tag == NK_WHILE { forever_loop(typed, id, findings) }
 	if tag == NK_LET { bound_void(typed, id, findings) }
-	if tag == NK_MATCH { two_arm(typed, id, findings) }
+
+	if tag == NK_MATCH {
+		two_arm(typed, id, findings)
+		shadowed_payloads(
+			typed.scan,
+			typed.index,
+			id,
+			type_of(typed, ast.lhs(id)),
+			findings,
+		)
+	}
+
 	slice_fallback(typed, id, findings)
 	printed_void(typed, id, findings)
 	bytes_to_string(typed, id, findings)
+	if tag == NK_BLOCK { lint_resources(typed.scan, typed.index, id, findings) }
 	for child in children(ast, id) {
 		if child != 0 { visit(typed, child, findings) }
 	}
@@ -437,5 +510,7 @@ export fn lint_typed(source String, index TypeIndex) List[LintFinding] {
 		visit(typed, decl, findings)
 	}
 
+	findings.extend(lint_unreachable(typed.scan, index))
+	findings.extend(lint_recursion(typed.scan, index))
 	return findings
 }

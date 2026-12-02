@@ -6,6 +6,7 @@ import (
 	TY_FLOAT64,
 	TY_INT,
 	TY_INT8,
+	TY_NEVER,
 	TY_NULL,
 	TY_UINT64,
 	TY_VOID,
@@ -22,7 +23,13 @@ export OWN_MAYBE_MOVED UInt8 := 3
 
 // Copyable scalar types never transfer ownership or require runtime drops.
 export fn is_copy_type(ty UInt32) Bool {
-	if ty == TY_ERROR or ty == TY_VOID or ty == TY_BOOL or ty == TY_NULL {
+	if (
+		ty == TY_ERROR
+		or ty == TY_NEVER
+		or ty == TY_VOID
+		or ty == TY_BOOL
+		or ty == TY_NULL
+	) {
 		return true
 	}
 	if ty == TY_INT or (ty >= TY_INT8 and ty <= TY_UINT64) { return true }
@@ -53,6 +60,11 @@ export type FnOwnFacts {
 	exit_drops List[DropSite]
 	overwrite_drops List[DropSite]
 	needs_drop_flag List[Bool]
+	// The nodes that hand an owner's value on (a move), in visit order.
+	moves List[UInt32] = []
+	// For each local, the local that owns the value it names: itself for an owner, the
+	// owner for a view. Locals that never own (copy types) name themselves.
+	roots List[Int] = []
 }
 
 export type OwnResult {
