@@ -2225,6 +2225,7 @@ fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
 	)
 	mf.is_extern = f.is_extern
 	mf.param_is_var = f.param_is_var.clone()
+	mf.local_is_ptr = f.local_is_ptr.clone()
 	mf.span = f.span.clone()
 	if f.is_extern or f.body == HIR_NONE { return mf }
 
@@ -2322,6 +2323,7 @@ export fn lower_hir(hir HirModule) MirModule {
 			is_iface: s.is_iface,
 			iface_methods: s.iface_methods.clone(),
 			is_word: s.is_word,
+			field_borrows: s.field_borrows.clone(),
 		)
 	)
 	enums := hir.enums.map(

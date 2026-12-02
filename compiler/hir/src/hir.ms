@@ -200,6 +200,8 @@ export type HirFunc {
 	param_defaults List[UInt32] = []
 	// A method written `fn move Type.name()`: it takes its receiver and ends it.
 	recv_move Bool = false
+	// Locals backed by a borrowed pointer slot (non-escaping closure var captures).
+	local_is_ptr List[Bool] = []
 }
 
 export type HirModule {

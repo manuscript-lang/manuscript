@@ -248,7 +248,12 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 		var max_al UInt32 = 1
 		var offs = List[UInt32]()
 
-		for ft in st.field_types {
+		for fi in 0..st.field_types.length() {
+			ft := if fi < st.field_borrows.length() and st.field_borrows[fi] {
+				MIR_TY_INT
+			} else {
+				st.field_types[fi]
+			}
 			fl := type_layout(module, ft)
 			off = align_up(off, fl.align)
 			offs.append(off)
