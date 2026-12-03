@@ -1636,7 +1636,7 @@ fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 			method_start := self.cur_span().start
 			var method_mode UInt32 = 0
 
-			if self.peek() == TK_VAR or is_mode_word(self.peek_word()) {
+			while self.peek() == TK_VAR or is_mode_word(self.peek_word()) {
 				if self.peek() == TK_VAR { method_mode = 4 }
 				if self.peek_word() == "move" { method_mode = 8 }
 				self.pos += 1
