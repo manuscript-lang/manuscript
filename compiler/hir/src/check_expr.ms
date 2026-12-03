@@ -85,6 +85,7 @@ import (
 	HK_IS_NOT_NULL,
 	HK_LIST_APPEND,
 	HK_LIST_CLONE,
+	HK_VALUE_CLONE,
 	HK_LIST_ELEM_ADDR,
 	HK_LIST_FILTER,
 	HK_LIST_GET,
@@ -5392,7 +5393,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			if mname == "clone" {
 				cx.hir.cloned_nodes.append(recv_val)
-				return recv_val
+				return cx.hir.add_node(HK_VALUE_CLONE, rty, recv_val, 0, span)
 			}
 
 			if is_struct_ty(rty) {

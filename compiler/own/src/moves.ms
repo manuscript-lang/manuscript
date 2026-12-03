@@ -257,5 +257,15 @@ export fn check_moves(
 		}
 	}
 
+	for at in flow.held_borrows {
+		diags.append(
+			Diagnostic(
+				"ownership",
+				hir.span(at).clone(),
+				"a `var` or field owns its value and cannot hold a borrow of another one; take the owner with `move`, or write `.clone()`",
+			)
+		)
+	}
+
 	return Moves(diags, captures_changed(flow))
 }

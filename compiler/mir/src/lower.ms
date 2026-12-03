@@ -7,7 +7,9 @@ import (
 	MIR_TY_MAP_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_SET_BASE,
+	MIR_TY_BYTES,
 	MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE,
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
@@ -45,6 +47,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_VALUE_COPY,
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
@@ -169,6 +172,7 @@ import (
 	HK_LIST_APPEND,
 	HK_LIST_CLEAR,
 	HK_LIST_CLONE,
+	HK_VALUE_CLONE,
 	HK_LIST_ELEM_ADDR,
 	HK_LIST_EXTEND,
 	HK_LIST_FILTER,
@@ -1642,6 +1646,15 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		lv := self.lower_expr(hir, hir.lhs(node))
 		sv := self.lower_expr(hir, hir.rhs(node))
 		return self.func.emit(self.cur, MOP_LIST_JOIN, ty, lv, sv, span)
+	}
+
+	if tag == HK_VALUE_CLONE {
+		v := self.lower_expr(hir, hir.lhs(node))
+
+		// A scalar is its own copy.
+		if ty != MIR_TY_STRING and ty != MIR_TY_BYTES and ty < MIR_TY_STRUCT_BASE { return v }
+
+		return self.func.emit(self.cur, MOP_VALUE_COPY, ty, v, 0, span)
 	}
 
 	if tag == HK_LIST_CLONE {

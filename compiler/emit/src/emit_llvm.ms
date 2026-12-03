@@ -96,6 +96,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_VALUE_COPY,
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
@@ -1206,6 +1207,23 @@ fn emit_list_op(
 			f"  %jr{id} = call i8 @msrt_list_join_fast(ptr %la{id}, ptr {ed}, ptr %sb{id}, ptr %so{id})"
 		)
 		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
+		return true
+	}
+
+	if op == MOP_VALUE_COPY {
+		vty := llvm_ty(module, ty)
+		lines.append(f"  %ca{id} = alloca {vty}")
+		lines.append(f"  store {vty} %v{a}, ptr %ca{id}")
+		lines.append(f"  %co{id} = alloca {vty}")
+		if type_needs_drop(module, ty, 0) {
+			lines.append(
+				f"  call void @msrt_slot_copy(ptr {type_desc_sym(ty)}, ptr %ca{id}, ptr %co{id})"
+			)
+		} else {
+			lines.append(f"  store {vty} %v{a}, ptr %co{id}")
+		}
+
+		lines.append(f"  %v{id} = load {vty}, ptr %co{id}")
 		return true
 	}
 

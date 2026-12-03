@@ -25,6 +25,7 @@ import (
 	MOP_INT_TO_U32,
 	MOP_JMP,
 	MOP_LIST_CLONE,
+	MOP_VALUE_COPY,
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
@@ -89,6 +90,7 @@ export fn is_pure_op(op UInt8) Bool {
 		or op == MOP_STR_VIEW_BYTES
 		or op == MOP_LIST_JOIN
 		or op == MOP_LIST_CLONE
+		or op == MOP_VALUE_COPY
 		or op == MOP_MAP_NEW
 		or op == MOP_MAP_GET
 		or op == MOP_MAP_CONTAINS

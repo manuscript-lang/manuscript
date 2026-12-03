@@ -31,6 +31,7 @@ import (
 	HK_INT_TO_U32,
 	HK_IS_NOT_NULL,
 	HK_LIST_APPEND,
+	HK_VALUE_CLONE,
 	HK_LIST_CLEAR,
 	HK_LIST_CLONE,
 	HK_LIST_EXTEND,
@@ -1104,7 +1105,8 @@ fn emit_list_slice_copy(
 	g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 	el := cx.hir.add_node(HK_LIST_GET, ety, g_src, g_i1, span.clone())
 	out_ptr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
-	app := cx.hir.add_node(HK_LIST_APPEND, TY_VOID, out_ptr, el, span.clone())
+	copy := cx.hir.add_node(HK_VALUE_CLONE, ety, el, 0, span.clone())
+	app := cx.hir.add_node(HK_LIST_APPEND, TY_VOID, out_ptr, copy, span.clone())
 	g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 	one := cx.emit_int_lit(TY_INT, 1, span.clone())
 	inc := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i2, one, span.clone())
@@ -2613,7 +2615,8 @@ export fn emit_list_method(
 		g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		el := cx.hir.add_node(HK_LIST_GET, ety, g_s1, g_i1, span.clone())
 		optr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
-		app := cx.hir.add_node(HK_LIST_APPEND, TY_VOID, optr, el, span.clone())
+		copy := cx.hir.add_node(HK_VALUE_CLONE, ety, el, 0, span.clone())
+		app := cx.hir.add_node(HK_LIST_APPEND, TY_VOID, optr, copy, span.clone())
 		g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one1 := cx.emit_int_lit(TY_INT, 1, span.clone())
 		dec := cx.hir.add_node(HK_SUB_CHECKED, TY_INT, g_i2, one1, span.clone())

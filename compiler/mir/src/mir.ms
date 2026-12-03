@@ -184,6 +184,7 @@ export fn is_scalar_unop(op UInt8) Bool {
 	return op >= MOP_BIT_POPCNT and op <= MOP_FTRUNC
 }
 
+export MOP_VALUE_COPY UInt8 := 140  // a=value (ty=its type): a deep copy through the type's descriptor
 export MOP_LIST_SORT_CMP UInt8 := 111  // a=list_ptr_val, b=compare_closure_val (ty=MIR_TY_VOID): stable sort by the closure
 // The unwind stage inserts it (design/proposals/self-hosted-unwinding.md).
 export MOP_UNWINDING UInt8 := 112  // a=0, b=0 (ty=MIR_TY_BOOL): the running task is leaving for a posted fault or a cancel

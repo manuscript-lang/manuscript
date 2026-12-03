@@ -50,6 +50,7 @@ import (
 	HK_LIST_APPEND,
 	HK_LIST_CLEAR,
 	HK_LIST_CLONE,
+	HK_VALUE_CLONE,
 	HK_LIST_EXTEND,
 	HK_LIST_GET,
 	HK_LIST_GET_OPT,
@@ -1405,6 +1406,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		or tag == HK_INT_TO_STR
 		or tag == HK_LIST_LEN
 		or tag == HK_LIST_CLONE
+		or tag == HK_VALUE_CLONE
 		or tag == HK_CAST
 		or tag == HK_IS_NOT_NULL
 		or tag == HK_NULLABLE_UNWRAP

@@ -30,6 +30,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_VALUE_COPY,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
@@ -140,6 +141,7 @@ export fn is_unary_val_op(op UInt8) Bool {
 		or op == MOP_STR_VIEW_BYTES
 		or op == MOP_STR_TRIM
 		or op == MOP_LIST_CLONE
+		or op == MOP_VALUE_COPY
 		or op == MOP_MAP_LEN
 		or op == MOP_MAP_CLEAR
 		or op == MOP_MAP_CLONE

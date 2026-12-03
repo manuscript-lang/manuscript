@@ -81,6 +81,7 @@ export HK_LIST_POP UInt8 := 79  // a=local_id, b=0 (ty=T?)
 export HK_FOR_LIST UInt8 := 80  // a=var_local_id, b=extra_idx -> [list_expr, body_block]
 export HK_STR_VIEW_BYTES UInt8 := 81  // a=str_expr, b=0 (ty=TY_BYTES)
 export HK_LIST_JOIN UInt8 := 82  // a=list_expr, b=sep_expr (ty=TY_STRING)
+export HK_VALUE_CLONE UInt8 := 136  // a=value_expr, b=0 (ty=the value's): a deep copy of a value the owner keeps
 export HK_LIST_CLONE UInt8 := 83  // a=list_expr, b=0 (ty=List[T])
 export HK_LIST_EXTEND UInt8 := 84  // a=local_id, b=other_list_expr (ty=TY_VOID)
 export HK_MAP_NEW UInt8 := 85  // a=0, b=0 (ty=Map[K, V])

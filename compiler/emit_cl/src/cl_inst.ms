@@ -227,6 +227,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_VALUE_COPY,
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
@@ -1246,6 +1247,12 @@ fn emit_list_op(
 			1,
 		)
 		cx.vals[i] = out
+		return true
+	}
+
+	// The Debug build does not free what it owns, so a copy of the value is the value.
+	if op == MOP_VALUE_COPY {
+		cx.vals[i] = cx.vals[a.to_int()]
 		return true
 	}
 
