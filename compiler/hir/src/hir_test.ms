@@ -1711,4 +1711,15 @@ test "an Optional pattern reads a nullable's value and its null" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
+
+test "a map literal takes the value type it is written for" {
+	src := """
+		export fn main() Int {
+			m Map[String, Int?] := {"a": 1, "b": null}
+			l List[Int?] := [1, null]
+			return l.length() + m.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }

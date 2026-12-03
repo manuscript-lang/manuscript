@@ -3668,61 +3668,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_MAP_LIT {
-		ex := ast.lhs(node).to_int()
-		cnt := ast.rhs(node).to_int()
-		if cnt == 0 {
-			return cx.hir.add_node(HK_MAP_NEW, TY_ANY, 0, 0, span)
-		}
-
-		k0 := check_expr(cx, ast, ast.extra[ex])
-		v0 := check_expr(cx, ast, ast.extra[ex + 1])
-		kt := cx.hir.ty(k0)
-		vt := cx.hir.ty(v0)
-		mty := cx.intern_map_ty(kt, vt)
-		mlid := cx.declare_local(f"__mlit_{cx.hir.tags.length()}", mty, true)
-		mnew := cx.hir.add_node(HK_MAP_NEW, mty, 0, 0, span.clone())
-		mdef := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, mlid, mnew, span.clone())
-		var stmts = [mdef]
-
-		for i in 0..cnt {
-			kh := if i == 0 {
-				k0
-			} else {
-				coerce_expr(
-					cx,
-					check_expr(cx, ast, ast.extra[ex + i * 2]),
-					kt,
-					span.clone(),
-				)
-			}
-			vh := if i == 0 {
-				v0
-			} else {
-				coerce_expr(
-					cx,
-					check_expr(cx, ast, ast.extra[ex + i * 2 + 1]),
-					vt,
-					span.clone(),
-				)
-			}
-			mptr := cx.hir.add_node(HK_LOCAL_ADDR, mty, mlid, 0, span.clone())
-			mex := cx.hir.push_extra(kh)
-			_mv := cx.hir.push_extra(vh)
-			stmts.append(cx.hir.add_node(HK_MAP_SET, TY_VOID, mptr, mex, span.clone()))
-		}
-
-		mget := cx.hir.add_node(HK_LOCAL_GET, mty, mlid, 0, span.clone())
-		stmts.append(cx.hir.add_node(HK_EXPR_STMT, mty, mget, 0, span.clone()))
-
-		bex := cx.hir.extra.length().to_uint32() or 0
-		for st in stmts { _p := cx.hir.push_extra(st) }
-		return cx.hir.add_node(
-			HK_BLOCK,
-			mty,
-			bex,
-			stmts.length().to_uint32() or 0,
-			span,
-		)
+		return check_map_lit(cx, ast, node, TY_ERROR, span)
 	}
 
 	if tag == NK_TYPE_APPLY and ast.tag(ast.lhs(node)) == NK_MEMBER {
@@ -6072,6 +6018,100 @@ fn check_var_expr(
 	return ptr_h
 }
 
+// A map literal; `expected` is the map type it is written for, or TY_ERROR.
+fn check_map_lit(
+	var cx Checker,
+	ast Ast,
+	node,
+	expected UInt32,
+	move span Span,
+) UInt32 {
+	ex := ast.lhs(node).to_int()
+	cnt := ast.rhs(node).to_int()
+	if cnt == 0 {
+		return cx.hir.add_node(
+			HK_MAP_NEW,
+			if is_map_ty(expected) { expected } else { TY_ANY },
+			0,
+			0,
+			span,
+		)
+	}
+
+	exp_k := if is_map_ty(expected) {
+		cx.map_key(expected)
+	} else {
+		TY_ERROR
+	}
+	exp_v := if is_map_ty(expected) {
+		cx.map_val(expected)
+	} else {
+		TY_ERROR
+	}
+	k0 := coerce_expr(
+		cx,
+		check_expr_expected(cx, ast, ast.extra[ex], exp_k),
+		exp_k,
+		span.clone(),
+	)
+	v0 := coerce_expr(
+		cx,
+		check_expr_expected(cx, ast, ast.extra[ex + 1], exp_v),
+		exp_v,
+		span.clone(),
+	)
+	kt := if exp_k != TY_ERROR {
+		exp_k
+	} else {
+		cx.hir.ty(k0)
+	}
+	vt := if exp_v != TY_ERROR { exp_v } else { cx.hir.ty(v0) }
+	mty := cx.intern_map_ty(kt, vt)
+	mlid := cx.declare_local(f"__mlit_{cx.hir.tags.length()}", mty, true)
+	mnew := cx.hir.add_node(HK_MAP_NEW, mty, 0, 0, span.clone())
+	mdef := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, mlid, mnew, span.clone())
+	var stmts = [mdef]
+
+	for i in 0..cnt {
+		kh := if i == 0 {
+			k0
+		} else {
+			coerce_expr(
+				cx,
+				check_expr_expected(cx, ast, ast.extra[ex + i * 2], kt),
+				kt,
+				span.clone(),
+			)
+		}
+		vh := if i == 0 {
+			v0
+		} else {
+			coerce_expr(
+				cx,
+				check_expr_expected(
+					cx,
+					ast,
+					ast.extra[ex + i * 2 + 1],
+					vt,
+				),
+				vt,
+				span.clone(),
+			)
+		}
+		mptr := cx.hir.add_node(HK_LOCAL_ADDR, mty, mlid, 0, span.clone())
+		mex := cx.hir.push_extra(kh)
+		_mv := cx.hir.push_extra(vh)
+		stmts.append(cx.hir.add_node(HK_MAP_SET, TY_VOID, mptr, mex, span.clone()))
+	}
+
+	mget := cx.hir.add_node(HK_LOCAL_GET, mty, mlid, 0, span.clone())
+	stmts.append(cx.hir.add_node(HK_EXPR_STMT, mty, mget, 0, span.clone()))
+
+	bex := cx.hir.extra.length().to_uint32() or 0
+	for st in stmts { _p := cx.hir.push_extra(st) }
+	return cx.hir.add_node(HK_BLOCK, mty, bex, stmts.length().to_uint32() or 0, span)
+}
+
 export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UInt32 {
 	if node == AST_NONE { return check_expr(cx, ast, node) }
 	if ast.tag(node) == NK_CALL {
@@ -6079,6 +6119,9 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 	}
 	if ast.tag(node) == NK_LAMBDA and is_fn_context(expected) {
 		return check_lambda(cx, ast, node, expected, ast.span(node).clone())
+	}
+	if ast.tag(node) == NK_MAP_LIT and is_map_ty(expected) {
+		return check_map_lit(cx, ast, node, expected, ast.span(node).clone())
 	}
 
 	if ast.tag(node) == NK_LIST_LIT and is_list_ty(expected) {
