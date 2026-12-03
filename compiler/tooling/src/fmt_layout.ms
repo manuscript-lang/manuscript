@@ -154,13 +154,13 @@ type WrapScan {
 	wrappable Bool
 }
 
-fn match_delimiter_pairs(tokens List[FmtTok]) List[Int] {
+fn match_delimiter_pairs(tokens List[FmtTok]) List[Int?] {
 	n := tokens.length()
-	var pairs = List[Int]()
+	var pairs = List[Int?]()
 	var z = 0
 
 	while z < n {
-		pairs.append(-1)
+		pairs.append(null)
 		z += 1
 	}
 
@@ -234,12 +234,12 @@ fn group_flat_text(src String, tokens List[FmtTok], from, to Int) String {
 fn group_unwrap_chain(
 	src String,
 	tokens List[FmtTok],
-	pairs List[Int],
+	pairs List[Int?],
 	start Int,
 	var remove List[FmtEdit],
 ) Void {
 	close := pairs[start]
-	if close < 0 or tokens[start].kind != TK_LPAREN {
+	if close == null or tokens[start].kind != TK_LPAREN {
 		return
 	}
 
@@ -328,7 +328,7 @@ fn group_unwrap_chain(
 
 fn group_scan(
 	tokens List[FmtTok],
-	pairs List[Int],
+	pairs List[Int?],
 	start,
 	limit Int,
 	var inserts List[InsertOp],
@@ -345,7 +345,7 @@ fn group_scan(
 		at := end
 		close := pairs[at]
 
-		if close >= 0 {
+		if close != null {
 			if tokens[at].kind == TK_LPAREN and close > at + 3 {
 				calls.append(CallSpan(at, close))
 			}
@@ -428,7 +428,7 @@ fn group_hugs(tokens List[FmtTok], start, column Int, calls List[CallSpan]) Bool
 fn group_wrap(
 	src String,
 	tokens List[FmtTok],
-	pairs List[Int],
+	pairs List[Int?],
 	start,
 	limit Int,
 	var inserts List[InsertOp],
@@ -479,7 +479,7 @@ fn group_wrap(
 
 fn group_value_start(
 	tokens List[FmtTok],
-	pairs List[Int],
+	pairs List[Int?],
 	tag UInt8,
 	start,
 	end_offset Int,
@@ -524,7 +524,7 @@ fn group_value_start(
 			and tokens[at].kind != TK_COLON_EQ
 		) {
 			p := pairs[at]
-			if p >= 0 {
+			if p != null {
 				at = p
 			}
 			at += 1
@@ -544,7 +544,7 @@ fn group_value_start(
 			and tokens[at].kind != TK_IN
 		) {
 			p := pairs[at]
-			if p >= 0 {
+			if p != null {
 				at = p
 			}
 			at += 1
@@ -766,8 +766,8 @@ export fn fmt_group_statement_expressions(src String, strip Bool) String? {
 
 type LayNode {
 	tok FmtTok
-	group Int
 	space Bool
+	group Int?
 }
 
 type LayGroup {
@@ -871,12 +871,12 @@ fn lay_sequence_tree(
 	tokens List[FmtTok],
 	var at List[Int],
 	var code List[FmtTok],
-	close_kind Int,
+	close_kind UInt8?,
 ) List[LayNode] {
 	var nodes = List[LayNode]()
 	ntok := tokens.length()
 
-	while at[0] < ntok and tokens[at[0]].kind.to_int() != close_kind {
+	while at[0] < ntok and tokens[at[0]].kind != close_kind {
 		tok := tokens[at[0]]
 		at[0] += 1
 
@@ -889,19 +889,19 @@ fn lay_sequence_tree(
 			space = nc > 1 and fmt_token_space(code, nc - 1)
 		}
 
-		var end_kind = -1
+		var end_kind UInt8? = null
 
 		if tok.kind == TK_LPAREN {
-			end_kind = TK_RPAREN.to_int()
+			end_kind = TK_RPAREN
 		} else if tok.kind == TK_LBRACKET {
-			end_kind = TK_RBRACKET.to_int()
+			end_kind = TK_RBRACKET
 		} else if tok.kind == TK_LBRACE {
-			end_kind = TK_RBRACE.to_int()
+			end_kind = TK_RBRACE
 		}
 
-		var grp = -1
+		var grp Int? = null
 
-		if end_kind >= 0 {
+		if end_kind != null {
 			var items = tok.kind != TK_LPAREN
 			nc := code.length()
 
@@ -960,7 +960,7 @@ fn lay_sequence_tree(
 			grp = gid
 		}
 
-		nodes.append(LayNode(tok.clone(), grp, space))
+		nodes.append(LayNode(tok.clone(), space, grp))
 	}
 
 	return nodes
@@ -1148,8 +1148,8 @@ fn mark_layout_flags(var l Layout, ast Ast, tokens List[FmtTok]) Void {
 // --- Rendering helpers (src/compiler/syntax/format_render.c) ---
 
 type FlowState {
-	previous Int
 	has_pipe Bool
+	previous UInt8?
 }
 
 fn flow_step(var state FlowState, node LayNode, last_line UInt32) Bool {
@@ -1158,14 +1158,14 @@ fn flow_step(var state FlowState, node LayNode, last_line UInt32) Bool {
 		and last_line != 0
 		and last_line != node.tok.line
 		and state.has_pipe
-		and state.previous != TK_PIPE.to_int()
+		and state.previous != TK_PIPE
 	)
 
-	if node.group < 0 and node.tok.kind == TK_COMMA {
-		state.previous = -1
+	if node.group == null and node.tok.kind == TK_COMMA {
+		state.previous = null
 		state.has_pipe = false
 	} else if not is_layout_token(node.tok.kind) and node.tok.kind != FTK_COMMENT {
-		state.previous = node.tok.kind.to_int()
+		state.previous = node.tok.kind
 		if node.tok.kind == TK_PIPE {
 			state.has_pipe = true
 		}
@@ -1186,7 +1186,7 @@ fn lay_flat(l Layout, nodes List[LayNode]) String {
 	var parts = List[String]()
 	var has_output = false
 	var last_line UInt32 = 0
-	var flow = FlowState(-1, false)
+	var flow = FlowState(false, null)
 	var i = 0
 
 	while i < nodes.length() {
@@ -1204,8 +1204,10 @@ fn lay_flat(l Layout, nodes List[LayNode]) String {
 			parts.append(" ")
 		}
 
-		if node.group >= 0 {
-			g := l.groups[node.group]
+		gid := node.group
+
+		if gid != null {
+			g := l.groups[gid]
 			last_line = g.close.line
 			parts.append(lay_tok_text(l, g.open))
 			parts.append(lay_flat(l, g.nodes))
@@ -1255,7 +1257,7 @@ fn lay_split(nodes List[LayNode], sep UInt8) List[List[LayNode]] {
 		node := nodes[i]
 
 		if (
-			node.group >= 0
+			node.group != null
 			or not lay_sep_matches(node.tok.kind, sep)
 			or lay_optional_dot(nodes, i)
 		) {
@@ -1308,7 +1310,7 @@ fn lay_simple_items(parts List[List[LayNode]]) Bool {
 				continue
 			}
 
-			if node.group >= 0 or node.tok.kind == FTK_COMMENT {
+			if node.group != null or node.tok.kind == FTK_COMMENT {
 				return false
 			}
 
@@ -1357,7 +1359,7 @@ fn lay_trim_trailing_comma(nodes List[LayNode]) List[LayNode] {
 	while last >= 0 and is_layout_token(nodes[last].tok.kind) {
 		last -= 1
 	}
-	if last < 0 or nodes[last].group >= 0 or nodes[last].tok.kind != TK_COMMA {
+	if last < 0 or nodes[last].group != null or nodes[last].tok.kind != TK_COMMA {
 		return nodes.clone()
 	}
 
@@ -1374,7 +1376,7 @@ fn lay_trim_trailing_comma(nodes List[LayNode]) List[LayNode] {
 	return slice_nodes(nodes, 0, last)
 }
 
-fn lay_precedence(nodes List[LayNode], index Int) Int {
+fn lay_precedence(nodes List[LayNode], index Int) Int? {
 	k := nodes[index].tok.kind
 	if k == TK_PIPE { return 0 }
 	if k == TK_OR { return 1 }
@@ -1385,20 +1387,21 @@ fn lay_precedence(nodes List[LayNode], index Int) Int {
 
 	if k == TK_DOT {
 		if lay_optional_dot(nodes, index) {
-			return -1
+			return null
 		}
 		return 6
 	}
 
-	return -1
+	return null
 }
 
 type OpPick {
-	kind, count Int
+	count Int
+	kind UInt8?
 }
 
 fn lay_layout_operators(nodes List[LayNode]) OpPick {
-	var selected = -1
+	var selected UInt8? = null
 	var level = 7
 	var count = 0
 	var i = 0
@@ -1406,19 +1409,19 @@ fn lay_layout_operators(nodes List[LayNode]) OpPick {
 	while i < nodes.length() {
 		node := nodes[i]
 		if node.tok.kind == TK_NEWLINE or node.tok.kind == TK_FN {
-			return OpPick(-1, 0)
+			return OpPick(0, null)
 		}
 
-		if node.group >= 0 {
+		if node.group != null {
 			i += 1
 			continue
 		}
 
 		p := lay_precedence(nodes, i)
 
-		if p >= 0 {
+		if p != null {
 			if p < level {
-				selected = node.tok.kind.to_int()
+				selected = node.tok.kind
 				level = p
 				count = 1
 			} else if p == level {
@@ -1429,7 +1432,7 @@ fn lay_layout_operators(nodes List[LayNode]) OpPick {
 		i += 1
 	}
 
-	return OpPick(selected, count)
+	return OpPick(count, selected)
 }
 
 fn lay_has_comment(nodes List[LayNode]) Bool {
@@ -1460,11 +1463,13 @@ fn lay_following_width(l Layout, nodes List[LayNode], from Int, clause Bool) Int
 			break
 		}
 
-		if next.group >= 0 {
-			ng := l.groups[next.group]
+		next_gid := next.group
+
+		if next_gid != null {
+			ng := l.groups[next_gid]
 
 			if not ng.nodes.is_empty() and not (clause and ng.nodes.length() <= 2) {
-				tail.append(LayNode(next.tok.clone(), -1, next.space))
+				tail.append(LayNode(next.tok.clone(), next.space, null))
 				break
 			}
 		}
@@ -1533,7 +1538,7 @@ fn lay_packed(l Layout, g LayGroup, parts List[List[LayNode]], indent Int) Strin
 
 fn lay_item(l Layout, nodes List[LayNode], indent Int) String {
 	pick := lay_layout_operators(nodes)
-	if pick.kind < 0 {
+	if pick.kind == null {
 		return lay_sequence(l, nodes, indent, indent, true)
 	}
 
@@ -1551,8 +1556,11 @@ fn lay_item(l Layout, nodes List[LayNode], indent Int) String {
 		i += 1
 	}
 
-	bk := pick.kind.to_uint8() or 0
-	if not long_line or (bk == TK_DOT and pick.count < 2) or is_comparison(bk) {
+	bk := pick.kind
+	if bk == null or not long_line {
+		return rendered
+	}
+	if (bk == TK_DOT and pick.count < 2) or is_comparison(bk) {
 		return rendered
 	}
 
@@ -1636,18 +1644,20 @@ fn lay_group(l Layout, gid, indent, column, following Int) String {
 	var force = g.force or column + fmt_chars(flat) + suffix > FMT_WIDTH
 	pick := lay_layout_operators(nodes)
 	var breaker = pick.kind
-	if g.items or (breaker == TK_DOT.to_int() and pick.count < 2) {
-		breaker = -1
+	if g.items or (breaker == TK_DOT and pick.count < 2) {
+		breaker = null
 	}
-	if breaker >= 0 and is_comparison(breaker.to_uint8() or 0) {
-		breaker = -1
+
+	picked := breaker
+	if picked != null and is_comparison(picked) {
+		breaker = null
 	}
 
 	var pipes = 0
 	var pi = 0
 
 	while pi < nodes.length() {
-		if nodes[pi].group < 0 and nodes[pi].tok.kind == TK_PIPE {
+		if nodes[pi].group == null and nodes[pi].tok.kind == TK_PIPE {
 			pipes += 1
 		}
 		pi += 1
@@ -1661,12 +1671,13 @@ fn lay_group(l Layout, gid, indent, column, following Int) String {
 		and column + fmt_chars(flat) > FMT_FLOW_WIDTH
 	)
 	if flow {
-		breaker = TK_PIPE.to_int()
+		breaker = TK_PIPE
 	}
 	if flow or lay_has_comment(nodes) {
 		force = true
 	}
 
+	split_kind := breaker
 	var parts = lay_split(nodes, TK_COMMA)
 	if parts.is_empty() {
 		return flat
@@ -1689,8 +1700,8 @@ fn lay_group(l Layout, gid, indent, column, following Int) String {
 		force = true
 	}
 
-	if force and parts.length() == 1 and breaker >= 0 {
-		parts = lay_split(nodes, breaker.to_uint8() or 0)
+	if force and parts.length() == 1 and split_kind != null {
+		parts = lay_split(nodes, split_kind)
 	}
 	if g.is_list and not g.force and lay_simple_items(parts) {
 		return lay_packed(l, g, parts, indent)
@@ -1709,8 +1720,8 @@ fn lay_group(l Layout, gid, indent, column, following Int) String {
 
 		remaining := slice_nodes(nodes, 1, nodes.length())
 		parts = lay_split(remaining, TK_COMMA)
-		if parts.length() == 1 and breaker >= 0 {
-			parts = lay_split(remaining, breaker.to_uint8() or 0)
+		if parts.length() == 1 and split_kind != null {
+			parts = lay_split(remaining, split_kind)
 		}
 	}
 
@@ -1768,7 +1779,7 @@ fn lay_sequence(
 	var pending = false
 	var suite = false
 	var last_line UInt32 = 0
-	var flow = FlowState(-1, false)
+	var flow = FlowState(false, null)
 	var idx = 0
 
 	while idx < nodes.length() {
@@ -1844,13 +1855,15 @@ fn lay_sequence(
 			col += 1
 		}
 
-		if node.group >= 0 {
+		gid := node.group
+
+		if gid != null {
 			following := lay_following_width(l, nodes, idx + 1, false)
-			rendered := lay_group(l, node.group, line_indent, col, following)
+			rendered := lay_group(l, gid, line_indent, col, following)
 			col = measure_tail_col(rendered, col)
 			line_indent = measure_tail_indent(rendered, line_indent)
 			out.append(rendered)
-			last_line = l.groups[node.group].close.line
+			last_line = l.groups[gid].close.line
 		} else {
 			txt := lay_tok_text(l, node.tok)
 			col = measure_tail_col(txt, col)
@@ -1948,7 +1961,7 @@ export fn fmt_expression_layout(source String) String? {
 	with_comments := lay_layout_tokens(l.lines, lexed.tokens)
 	var at = [0]
 	var code = List[FmtTok]()
-	nodes := lay_sequence_tree(l, with_comments, at, code, -1)
+	nodes := lay_sequence_tree(l, with_comments, at, code, null)
 	mark_layout_flags(l, ast, lexed.tokens)
 
 	var acc = ""
@@ -1956,12 +1969,13 @@ export fn fmt_expression_layout(source String) String? {
 	var idx = 0
 
 	while idx < nodes.length() {
-		if nodes[idx].group < 0 {
+		gid := nodes[idx].group
+
+		if gid == null {
 			idx += 1
 			continue
 		}
 
-		gid := nodes[idx].group
 		g := l.groups[gid]
 
 		if (
