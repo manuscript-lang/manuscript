@@ -6,3 +6,5 @@ ms1 built a `List[String]` of every scalar for each `text.chars()` loop. The `ch
 
 - Matches C `ms` (`src/compiler/lower/lower_for.c`, `source_chars`). `split` loops still build a list.
 - Fixture: `tests/lang/strings/chars-loop-reads-in-place.ms` (multi-byte scalars, empty text, `continue`, `break`, heap and inline text).
+
+Name LLVM locals `name{digit}_{id}`, never `name{digit}{id}`: `%cs4` + op 93 and `%cs` + op 493 both print `%cs493` and LLVM rejects the module. Only the ms1 build shows it; CI uses C `ms`, so run `tests/lang/strings/string-chars-loop.ms` with ms1.

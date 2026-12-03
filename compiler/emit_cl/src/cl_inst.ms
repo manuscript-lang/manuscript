@@ -334,8 +334,12 @@ fn ptr_add_const(b UInt64, ptr, off UInt32) UInt32 {
 	return ms_cl_binary(b, CL_IADD, ptr, ms_cl_iconst(b, CL_I64, off.to_int()))
 }
 
+// Whether `val_id` is a pointer that a pointer-backed local takes as its target: a
+// borrowed field of a record, or the address of a local, which is what the field holds
+// once the optimizer has folded the read away.
 fn cl_is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 	vi := val_id.to_int()
+	if vi > 0 and vi < f.ops.length() and f.ops[vi] == MOP_LOCAL_ADDR { return true }
 	if vi <= 0 or vi >= f.ops.length() or f.ops[vi] != MOP_FIELD_GET { return false }
 
 	sty := f.tys[f.a[vi].to_int()]
