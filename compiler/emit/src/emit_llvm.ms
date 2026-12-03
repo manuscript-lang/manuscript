@@ -862,9 +862,16 @@ fn emit_list_op(
 		lines.append(f"  store i64 %nl{id}, ptr %lnp{id}")
 		lines.append(f"  br label %la_join{id}")
 		lines.append(f"la_grow{id}:")
+		// The runtime grows a copy, so the list's own storage never has its address
+		// passed on: LLVM keeps a list local in registers.
+		lines.append(f"  %gt{id} = alloca %MsList")
+		lines.append(f"  %go{id} = load %MsList, ptr %v{a}")
+		lines.append(f"  store %MsList %go{id}, ptr %gt{id}")
 		lines.append(
-			f"  %gs{id} = call ptr @ms_list_extend_grow(ptr %v{a}, i64 %sz{id}, i64 1)"
+			f"  %gs{id} = call ptr @ms_list_extend_grow(ptr %gt{id}, i64 %sz{id}, i64 1)"
 		)
+		lines.append(f"  %gn{id} = load %MsList, ptr %gt{id}")
+		lines.append(f"  store %MsList %gn{id}, ptr %v{a}")
 		lines.append(f"  br label %la_join{id}")
 		lines.append(f"la_join{id}:")
 		lines.append(
