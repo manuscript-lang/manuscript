@@ -6,10 +6,14 @@ import (
 	begin_alias,
 	finish_alias,
 	resolved_alias from "./check_alias.ms",
+<<<<<<< HEAD
 	hashable,
 	missing_member_parameter,
 	not_hashable,
 	unmet_member_bound from "./check_bounds.ms",
+=======
+	hashable, not_hashable, unmet_member_bound from "./check_bounds.ms",
+>>>>>>> origin/main
 	report_duplicate_argument,
 	report_extra_argument,
 	report_missing_argument,
@@ -5320,6 +5324,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					)
 				} else if (
 					is_list_ty(rty)
+<<<<<<< HEAD
 					and missing_member_parameter(
 						cx,
 						rty,
@@ -5346,6 +5351,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 				} else if (
 					is_list_ty(rty)
+=======
+>>>>>>> origin/main
 					and unmet_member_bound(
 						cx,
 						rty,

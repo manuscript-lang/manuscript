@@ -5,9 +5,13 @@
 // design/proposals/self-hosted-bound-checking.md.
 import (
 	Checker from "./check_state.ms",
+<<<<<<< HEAD
 	receiver_bounds,
 	receiver_first_params,
 	type_set_members from "./intrinsic_members.ms",
+=======
+	receiver_bounds, type_set_members from "./intrinsic_members.ms",
+>>>>>>> origin/main
 	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_FLOAT32,
@@ -183,6 +187,7 @@ export fn unmet_member_bound(
 	}
 	return f"; {member} requires {shown} to be {wanted}; {unsatisfied(cx, elem, bound, "use a type that implements it")}"
 }
+<<<<<<< HEAD
 
 // Whether `c` can be part of a written name.
 fn is_word_char(c String) Bool {
@@ -251,3 +256,5 @@ export fn missing_member_parameter(
 	shown := substitute_word(parts[1], parts[2], type_show(cx.hir, cx.list_elem(recv)))
 	return f"{parts[0]}\t{shown}"
 }
+=======
+>>>>>>> origin/main

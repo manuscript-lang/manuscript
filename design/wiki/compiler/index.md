@@ -72,6 +72,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Call-argument errors share one wording module](call-argument-errors-share-one-wording-module.md): C's argument wording, return position, unknown-type reporting, std module hints.
 - [Map.update probes once in the self-hosted compiler](map-update-probes-once-in-the-self-hosted-compiler.md): `HK_MAP_UPDATE`, `MOP_MAP_UPDATE`, why a hit hashes once.
 - [Sorting with a closure calls the runtime sort](sorting-with-a-closure-calls-the-runtime-sort.md): `HK_LIST_SORT_CMP`, the compare thunk, why the HIR insertion sort was 65x slower.
+- [A sort by a closure built in place calls its code directly](a-sort-by-a-closure-built-in-place-calls-its-code-directly.md): `emit_sort.ms`; comparator not inlined until LLVM may inline.
 - [Methods with their own type parameters are instantiated at the call](methods-with-their-own-type-parameters-are-instantiated-at-the-call.md): `fn T.m[U]` was never checked; the call now infers `U` and instantiates.
 - [Parse errors recover per statement and per chunk](parse-errors-recover-per-statement-and-per-chunk.md): panic state, statement and declaration resync, lexer recovery, and which errors a chunk reports.
 - [`for` over a value with `next` calls it until null](for-over-iterators-calls-next-until-null.md): iterator loops were silently empty; the desugar, sets and `BytesBuilder.drain`.
