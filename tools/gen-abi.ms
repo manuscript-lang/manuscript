@@ -11,6 +11,7 @@
 //   ms run tools/gen-abi.ms -- --out <dir>
 //   ms run tools/gen-abi.ms -- --check <dir>
 import (
+	parse from "@std/data/json.ms",
 	arguments from "@std/os/env.ms",
 	create_directory, read_file, write_file from "@std/os/fs.ms",
 	host_tree, walk from "@std/os/tree.ms",
@@ -29,6 +30,22 @@ type NativeSigRow {
 	method, domain, inline_op String
 	borrows, keeps, leaf Bool
 	checks, twin String
+}
+
+// `src/abi/native_types.json`: the one declaration of the native types and intrinsic
+// methods, read here and by the C build.
+type NativeType {
+	name, repr String
+	data Bool
+}
+
+type Intrinsic {
+	method, module, result String
+}
+
+type NativeSchema {
+	types List[NativeType]
+	intrinsics List[Intrinsic]
 }
 
 type PairRow {
@@ -254,10 +271,9 @@ fn extract_tag_value(tail, tag String) String {
 fn parse_runtime_header(
 	text String,
 	var sigs List[NativeSigRow],
-	var ops,
-	reprs List[PairRow],
+	var ops List[PairRow],
 ) Void {
-	// Collapse multi-line C block comments to single lines for ms-sig/ms-op/ms-repr
+	// Collapse multi-line C block comments to single lines for ms-sig/ms-op
 	// scanning.
 	var joined = ""
 
@@ -274,26 +290,15 @@ fn parse_runtime_header(
 	}
 
 	for line in joined.lines() {
-		scan_comment_line(line, sigs, ops, reprs)
+		scan_comment_line(line, sigs, ops)
 	}
 }
 
 fn scan_comment_line(
 	line String,
 	var sigs List[NativeSigRow],
-	var ops,
-	reprs List[PairRow],
+	var ops List[PairRow],
 ) Void {
-	repr_at := line.index_of("ms-repr: ")
-
-	if repr_at != null {
-		rest := strip_c_end(line.slice(repr_at + 9, line.length()))
-		parts := rest.split(" ")
-		if parts.length() >= 2 {
-			reprs.append(PairRow(parts[0].clone(), parts[1].clone()))
-		}
-	}
-
 	op_at := line.index_of("ms-op: ")
 
 	if op_at != null {
@@ -356,50 +361,6 @@ fn strip_c_end(s String) String {
 	return s.trim().clone()
 }
 
-fn extract_stdlib_data_types(text String, var out List[String]) Void {
-	raw_lines := text.lines()
-	var i = 0
-
-	while i < raw_lines.length() {
-		if raw_lines[i].trim() == "// ms: data" {
-			var j = i + 1
-			while j < raw_lines.length() and raw_lines[j].trim().is_empty() {
-				j += 1
-			}
-
-			if j < raw_lines.length() {
-				var decl = raw_lines[j].trim().clone()
-				if decl.starts_with("export ") {
-					decl = decl.slice(7, decl.length()).trim().clone()
-				}
-				if decl.starts_with("extern ") {
-					decl = decl.slice(7, decl.length()).trim().clone()
-				}
-
-				if decl.starts_with("type ") {
-					decl = decl.slice(5, decl.length()).trim().clone()
-				} else if decl.starts_with("enum ") {
-					decl = decl.slice(5, decl.length()).trim().clone()
-				}
-
-				var end = decl.length()
-
-				for sep in [" ", "{", "[", "("] {
-					idx := decl.index_of(sep)
-					if idx != null and idx < end { end = idx }
-				}
-
-				name := decl.slice(0, end).trim().clone()
-				if not name.is_empty() and not out.contains(name) {
-					out.append(name)
-				}
-			}
-		}
-
-		i += 1
-	}
-}
-
 fn repr_word_count(repr String) Int {
 	if repr == "value" { return 1 }
 
@@ -418,7 +379,6 @@ fn generate_native_sigs() String! {
 	entries := walk(tree)?
 	var sigs = List[NativeSigRow]()
 	var ops = List[PairRow]()
-	var reprs = List[PairRow]()
 
 	for entry in entries {
 		if entry.directory or not entry.path.ends_with(
@@ -426,26 +386,17 @@ fn generate_native_sigs() String! {
 		) { continue }
 
 		text := read_text(f"src/runtime/{entry.path}")?
-		parse_runtime_header(text, sigs, ops, reprs)
-	}
-
-	std_tree := host_tree("src/stdlib")
-	std_entries := walk(std_tree)?
-	var data_types = List[String]()
-
-	for entry in std_entries {
-		if entry.directory or not entry.path.ends_with(
-			".ms"
-		) { continue }
-
-		text := read_text(f"src/stdlib/{entry.path}")?
-		extract_stdlib_data_types(text, data_types)
+		parse_runtime_header(text, sigs, ops)
 	}
 
 	sigs.sort((a, b) => a.name.compare(b.name))
 	ops.sort((a, b) => a.key.compare(b.key))
-	reprs.sort((a, b) => a.key.compare(b.key))
-	data_types.sort((a, b) => a.compare(b))
+
+	schema := parse[NativeSchema](read_text("src/abi/native_types.json")?)?
+	var types = schema.types
+	var intrinsics = schema.intrinsics
+	types.sort((a, b) => a.name.compare(b.name))
+	intrinsics.sort((a, b) => a.method.compare(b.method))
 
 	var lines = List[String]()
 	lines.append(
@@ -509,19 +460,23 @@ fn generate_native_sigs() String! {
 	lines.append("")
 	lines.append("export fn native_reprs() Map[String, String] {")
 	lines.append("\tvar out = Map[String, String]()")
-	for r in reprs {
-		lines.append(f"\tout[\"{r.key}\"] = \"{r.value}\"")
+
+	for t in types {
+		if t.repr.is_empty() { continue }
+
+		lines.append(f"\tout[\"{t.name}\"] = \"{t.repr}\"")
 	}
+
 	lines.append("\treturn out")
 	lines.append("}")
 	lines.append("")
 	lines.append("export fn native_repr_words() Map[String, Int] {")
 	lines.append("\tvar out = Map[String, Int]()")
 
-	for r in reprs {
-		words := repr_word_count(r.value)
+	for t in types {
+		words := repr_word_count(t.repr)
 		if words > 0 {
-			lines.append(f"\tout[\"{r.key}\"] = {words}")
+			lines.append(f"\tout[\"{t.name}\"] = {words}")
 		}
 	}
 
@@ -530,21 +485,27 @@ fn generate_native_sigs() String! {
 	lines.append("")
 	lines.append("export fn native_data_types() Map[String, Bool] {")
 	lines.append("\tvar out = Map[String, Bool]()")
-	for dt in data_types {
-		lines.append(f"\tout[\"{dt}\"] = true")
+	for t in types {
+		if t.data {
+			lines.append(f"\tout[\"{t.name}\"] = true")
+		}
 	}
 	lines.append("\treturn out")
 	lines.append("}")
 	lines.append("")
 	lines.append("export fn native_intrinsic_modules() Map[String, String] {")
 	lines.append("\tvar out = Map[String, String]()")
-	lines.append("\tout[\"to_decimal\"] = \"@std/math/decimal.ms\"")
+	for i in intrinsics {
+		lines.append(f"\tout[\"{i.method}\"] = \"{i.module}\"")
+	}
 	lines.append("\treturn out")
 	lines.append("}")
 	lines.append("")
 	lines.append("export fn native_intrinsic_types() Map[String, String] {")
 	lines.append("\tvar out = Map[String, String]()")
-	lines.append("\tout[\"to_decimal\"] = \"Decimal\"")
+	for i in intrinsics {
+		lines.append(f"\tout[\"{i.method}\"] = \"{i.result}\"")
+	}
 	lines.append("\treturn out")
 	lines.append("}")
 	lines.append("")

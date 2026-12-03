@@ -148,7 +148,8 @@ export type HirStruct {
 	// Fields stored as a pointer to a caller slot (closure env var captures).
 	field_is_ptr List[Bool] = []
 	is_iface Bool = false
-	// Declared with `// ms: data`: a plain value that copies instead of moving.
+	// Listed as data in `src/abi/native_types.json`: a plain value that copies instead
+	// of moving.
 	is_data Bool = false
 	// A runtime object the program holds as one word it passes to the runtime as is
 	// (BigInt).
@@ -169,7 +170,7 @@ export type HirEnum {
 	case_flat_offsets List[UInt32]
 	// The name of each payload field in `flat_field_types` order, for shape tables.
 	flat_field_names List[String] = []
-	// Declared with a `// ms: data` comment: copies instead of moving.
+	// Listed as data in `src/abi/native_types.json`: copies instead of moving.
 	is_data Bool = false
 }
 
