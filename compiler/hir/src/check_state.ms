@@ -169,6 +169,13 @@ export type Checker {
 	native_names Map[String, Bool] = Map[String, Bool]()
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
 	scope_locals List[List[UInt32]] = []
+	// Written bindings that may go unread: the local's declaring site, and what reads
+	// there saw.
+	local_sites List[String] = []
+	binding_sites List[Span] = []
+	binding_names List[String] = []
+	site_reads Map[String, UInt8] = Map[String, UInt8]()
+	feeding List[String] = []
 	writebacks List[UInt32] = []
 	writeback_loops List[Int] = []
 	moved_locals Map[UInt32, Bool] = Map[UInt32, Bool]()
@@ -204,6 +211,8 @@ export type Checker {
 	// `Head.method` (`List.max` is `Comparable`); read once from the declarations.
 	member_bounds Map[String, String] = Map[String, String]()
 	member_bounds_read Bool = false
+	member_params Map[String, String] = Map[String, String]()
+	member_params_read Bool = false
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
 	// `name :=` of each immutable local, for the fix on an assignment to it.
@@ -371,6 +380,16 @@ fn var Checker.note_status_call(fid UInt32) Void {
 		self.result_ok(callee.ret_type),
 		self.native_failure_ty(),
 	)
+}
+
+// Whether the runtime has a native called `name`.
+fn var Checker.has_native(name String) Bool {
+	if self.native_names.is_empty() {
+		for sig in native_sigs() {
+			self.native_names[sig.name.clone()] = true
+		}
+	}
+	return self.native_names.contains(name)
 }
 
 // The function of the runtime symbol `sym`, made on first use: no source declares it,
@@ -1073,6 +1092,13 @@ fn var Checker.bump_purity(p UInt8) Void {
 fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
 	id := self.local_names.length().to_uint32() or 0
 	self.local_names.append(name.clone())
+
+	if id.to_int() < self.local_sites.length() {
+		self.local_sites[id.to_int()] = ""
+	} else {
+		self.local_sites.append("")
+	}
+
 	self.local_types.append(ty)
 	self.local_mut.append(mutable)
 	self.locals[name.clone()] = id
@@ -1080,6 +1106,77 @@ fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
 		self.scope_locals[self.scope_locals.length() - 1].append(id)
 	}
 	return id
+}
+
+fn var Checker.track_binding(lid UInt32, move stmt_span Span) Void {
+	name := self.local_names[lid.to_int()].clone()
+	if name.starts_with("_") { return }
+
+	// The name follows a `var` keyword and the blanks after it.
+	var at = stmt_span.start
+
+	if self.local_mut[lid.to_int()] and stmt_span.file.to_int() < self.sources.length() {
+		bytes := self.sources[stmt_span.file.to_int()].view_bytes()
+
+		if bytes.get_or(at.to_int(), 0) == 118 {
+			at += 3
+			while (
+				bytes.get_or(at.to_int(), 0) == 32
+				or bytes.get_or(at.to_int(), 0) == 9
+			) { at += 1 }
+		}
+	}
+
+	span := Span(stmt_span.file, at, at + (name.length().to_uint32() or 0))
+	key := f"{span.file}:{span.start}"
+	self.local_sites[lid.to_int()] = key.clone()
+	if self.site_reads.contains(key) { return }
+
+	self.site_reads[key] = 0
+	self.binding_sites.append(span)
+	self.binding_names.append(self.local_names[lid.to_int()].clone())
+}
+
+// The local a written name denotes, which counts as read there (0 unread, 1 only
+// feeding its own assignment, 2 read).
+fn var Checker.local_read(name String) UInt32? {
+	found := self.locals.get(name)
+	if found == null { return null }
+
+	lid := found
+	key := self.local_sites[lid.to_int()].clone()
+	if key.is_empty() { return found }
+
+	if self.feeding.contains(key) {
+		if (self.site_reads.get(key) or 0) == 0 { self.site_reads[key.clone()] = 1 }
+		return found
+	}
+
+	self.site_reads[key.clone()] = 2
+	return found
+}
+
+fn var Checker.report_unread_bindings(is_stdlib List[Bool]) Void {
+	if not self.hir.diags.is_empty() { return }
+
+	for k in 0..self.binding_sites.length() {
+		span := self.binding_sites[k].clone()
+		file := span.file.to_int()
+		if file < is_stdlib.length() and is_stdlib[file] { continue }
+
+		state := self.site_reads.get(f"{span.file}:{span.start}") or 2
+		if state == 2 { continue }
+
+		name := self.binding_names[k].clone()
+		tail := "remove it, use it, or name it with a leading '_' to ignore it"
+		message := if state == 1 {
+			f"local binding {name} is never read: it is only read to compute its own next value, so nothing observes it; remove it, use it elsewhere, or name it with a leading '_' to ignore it"
+		} else {
+			f"local binding {name} is never read; {tail}"
+		}
+		self.report(span.clone(), "MS3000", message)
+		self.hir.diags[self.hir.diags.length() - 1].late = true
+	}
 }
 
 fn var Checker.emit_return_with_closes(

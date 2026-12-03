@@ -151,9 +151,12 @@ import (
 	MS_STACK_CELL_HDR,
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
+	collection_desc_type,
 	described_count,
 	described_kinds,
 	described_type,
+	is_collection_desc,
+	is_collection_ty,
 	native_symbol from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -1760,6 +1763,9 @@ fn emit_extern_call(
 	var has_addressed = false
 	var addressed = MIR_TY_VOID
 
+	// The first collection operand: what an element, key or value descriptor describes.
+	var coll_ty = MIR_TY_VOID
+
 	for ai in 0..argc {
 		arg_id := f.extra[ex + 1 + ai]
 		is_var := ai < callee.param_is_var.length() and callee.param_is_var[ai]
@@ -1771,11 +1777,23 @@ fn emit_extern_call(
 		av := cx.vals[arg_id.to_int()]
 
 		// A generic native's type descriptors come before the operand they describe.
-		while ki < limit and kinds[ki] == NS_VALUE_DESC {
-			dty := described_type(module, has_addressed, addressed, ty)
+		while (
+			ki < limit
+			and (
+				kinds[ki] == NS_VALUE_DESC
+				or is_collection_desc(kinds[ki])
+			)
+		) {
+			dty := if is_collection_desc(kinds[ki]) {
+				collection_desc_type(module, kinds[ki], coll_ty)
+			} else {
+				described_type(module, has_addressed, addressed, ty)
+			}
 			cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
 			ki += 1
 		}
+
+		if coll_ty == MIR_TY_VOID and is_collection_ty(pty) { coll_ty = pty }
 
 		by_address := (
 			ki < limit
@@ -1821,8 +1839,12 @@ fn emit_extern_call(
 		}
 	}
 
-	while ki < limit and kinds[ki] == NS_VALUE_DESC {
-		dty := described_type(module, has_addressed, addressed, ty)
+	while ki < limit and (kinds[ki] == NS_VALUE_DESC or is_collection_desc(kinds[ki])) {
+		dty := if is_collection_desc(kinds[ki]) {
+			collection_desc_type(module, kinds[ki], coll_ty)
+		} else {
+			described_type(module, has_addressed, addressed, ty)
+		}
 		cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
 		ki += 1
 	}

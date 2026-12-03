@@ -4,10 +4,15 @@
 // src/compiler/check/{bounds,properties}.c; see
 // design/proposals/self-hosted-bound-checking.md.
 import (
+	data_blocker, data_message from "./check_data.ms",
 	Checker from "./check_state.ms",
-	receiver_bounds, type_set_members from "./intrinsic_members.ms",
+	receiver_bounds,
+	receiver_first_params,
+	type_set_members from "./intrinsic_members.ms",
+	member_names from "./member_hint.ms",
 	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
+	TY_ERROR,
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_STRING,
@@ -23,6 +28,8 @@ import (
 	is_struct_ty,
 	nullable_inner,
 	struct_idx from "./types.ms",
+	Ast, TypeParamInfo from "@syntax/ast.ms",
+	Span from "@syntax/span.ms",
 )
 
 // Whether every part of `ty` is Hashable. A type under test is not: a recursive value
@@ -96,6 +103,7 @@ export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 	if bound == "Clonable" {
 		return not cx.needs_close(ty)
 	}
+	if bound == "Data" { return data_blocker(cx, ty) == null }
 	if bound == "Equal" { return not is_fn_ty(ty) and not holds_function(cx, ty) }
 	if bound == "Numeric" { return in_type_set(cx, ty, "Numeric") }
 	if bound == "Comparable" {
@@ -106,6 +114,38 @@ export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 			or ty == TY_BOOL
 			or declares(cx, ty, "compare")
 		)
+	}
+
+	return meets_interface(cx, ty, bound)
+}
+
+// Whether `ty` has every operation of the interface `bound` names by its own
+// methods; a bound that names no interface, or a type whose operations are not
+// listed here (a collection, a function), counts as met.
+fn meets_interface(var cx Checker, ty UInt32, bound String) Bool {
+	iface := cx.resolve_type(bound)
+	if iface == TY_ERROR or not cx.iface_types.contains(
+		iface
+	) { return true }
+
+	known := (
+		is_struct_ty(ty)
+		or is_enum_ty(ty)
+		or is_int_type(ty)
+		or is_float_type(ty)
+		or ty == TY_STRING
+		or ty == TY_BOOL
+	)
+	if not known or cx.iface_types.contains(ty) { return true }
+
+	have := member_names(cx, ty)
+
+	for fid in cx.hir.structs[struct_idx(iface)].iface_methods {
+		name := cx.hir.funcs[fid.to_int()].name
+		at := name.last_index_of("__") or 0
+		if not have.contains(
+			name.slice(at + 2, name.length())
+		) { return false }
 	}
 
 	return true
@@ -120,7 +160,7 @@ fn holds_function(var cx Checker, ty UInt32) Bool {
 }
 
 // C's words for a type that does not meet `bound`.
-fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) String {
+export fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) String {
 	shown := type_show(cx.hir, ty)
 
 	if bound == "Numeric" {
@@ -129,6 +169,11 @@ fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) String {
 	}
 
 	if bound == "Hashable" { return not_hashable(cx, ty, alternative) }
+
+	if bound == "Data" {
+		why := data_blocker(cx, ty)
+		if why != null { return data_message(cx, ty, why) }
+	}
 
 	lead := f"{shown} does not satisfy {bound}; "
 
@@ -180,4 +225,124 @@ export fn unmet_member_bound(
 		bound.clone()
 	}
 	return f"; {member} requires {shown} to be {wanted}; {unsatisfied(cx, elem, bound, "use a type that implements it")}"
+}
+
+// Whether `c` can be part of a written name.
+fn is_word_char(c String) Bool {
+	return (
+		(c >= "a" and c <= "z")
+		or (c >= "A" and c <= "Z")
+		or (c >= "0" and c <= "9")
+		or c == "_"
+	)
+}
+
+// `text` with the name `word` replaced by `with` wherever it stands alone.
+fn substitute_word(text, word, with String) String {
+	var out = ""
+	var i = 0
+	n := text.length()
+	w := word.length()
+
+	while i < n {
+		before := if i == 0 {
+			""
+		} else {
+			text.slice(i - 1, i)
+		}
+		after := if i + w >= n { "" } else { text.slice(i + w, i + w + 1) }
+		hit := (
+			i + w <= n
+			and text.slice(i, i + w) == word
+			and not is_word_char(before)
+			and not is_word_char(after)
+		)
+
+		if hit {
+			out += with
+			i += w
+		} else {
+			out += text.slice(i, i + 1)
+			i += 1
+		}
+	}
+
+	return out
+}
+
+// When `member` called with `argc` arguments fails the bound of its list element but
+// the library also has a form that takes one more, the parameter that form needs:
+// `sort()` on a list of a type with no `compare` is missing `compare`. The name and the
+// type shown for this list, tab separated; null otherwise.
+export fn missing_member_parameter(
+	var cx Checker,
+	recv UInt32,
+	member String,
+	argc Int,
+) String? {
+	if unmet_member_bound(cx, recv, member, argc) == null { return null }
+
+	if not cx.member_params_read {
+		cx.member_params = receiver_first_params(cx.stdlib_root)
+		cx.member_params_read = true
+	}
+
+	found := cx.member_params.get(f"List.{member}/{argc + 1}")
+	if found == null { return null }
+
+	parts := found.split("\t")
+	shown := substitute_word(parts[1], parts[2], type_show(cx.hir, cx.list_elem(recv)))
+	return f"{parts[0]}\t{shown}"
+}
+
+// Why `clone` does not apply to a value of type `ty`, as the text that follows the
+// unknown-member message: "" for a type that is itself or holds a resource (it simply
+// has no `clone`), the bound sentence for an optional, which borrows `clone` from its
+// payload. Null when `ty` can be cloned.
+export fn unmet_clone(var cx Checker, ty UInt32) String? {
+	if is_nullable_ty(ty) {
+		inner := nullable_inner(ty)
+		if satisfies(cx, inner, "Clonable") { return null }
+
+		shown := type_show(cx.hir, inner)
+		return f"; clone requires {shown} to be Clonable; {unsatisfied(cx, inner, "Clonable", "use a type that implements it")}"
+	}
+
+	if satisfies(cx, ty, "Clonable") { return null }
+
+	return ""
+}
+
+// Reports the first type argument of the call at `span` that fails the bound its type
+// parameter declares (`fn twice[T Clonable]` called with a resource), and answers
+// whether one did.
+export fn report_unmet_type_bounds(
+	var cx Checker,
+	callee_ast Ast,
+	infos List[TypeParamInfo],
+	targs List[UInt32],
+	move span Span,
+) Bool {
+	for k in 0..infos.length() {
+		if k >= targs.length() or targs[k] == TY_ERROR { continue }
+
+		for node in infos[k].bounds {
+			bound := callee_ast.strings.get(callee_ast.lhs(node)).clone()
+			if satisfies(cx, targs[k], bound) { continue }
+
+			cx.report(
+				span,
+				"MS3000",
+				unsatisfied(
+					cx,
+					targs[k],
+					bound,
+					"pass a type that already implements it",
+				),
+			)
+			return true
+		}
+	}
+
+	return false
 }

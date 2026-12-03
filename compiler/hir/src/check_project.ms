@@ -83,6 +83,7 @@ import (
 	native_reprs from "@natives/native_sigs.ms",
 	AST_NONE,
 	Ast,
+	NK_BLOCK,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_EXTERN_TYPE,
@@ -620,10 +621,9 @@ fn register_project_funcs(
 			ex := mod.ast.rhs(decl).to_int()
 			ret_name := mod.ast.strings.get(mod.ast.extra[ex]).clone()
 			flags := mod.ast.extra[ex + 1]
-			is_ext := is_extern_flag(flags)
-			recv_var := is_recv_var_flag(flags)
 			pcount := mod.ast.extra[ex + 2].to_int()
 			body_node := mod.ast.extra[ex + 3 + pcount * 2]
+			recv_var := is_recv_var_flag(flags)
 			recv_idx := ex + 3 + pcount * 2 + 1
 			recv_id := if recv_idx < mod.ast.extra.length() {
 				mod.ast.extra[recv_idx]
@@ -635,6 +635,27 @@ fn register_project_funcs(
 			} else {
 				""
 			}
+
+			// A stdlib stub (`fn panic(...) Never { ... }`,
+			// `fn List[T].fill(...) { ... }`) of something the runtime has under
+			// `msrt_` or `msstd_` followed by
+			// `<name>` or `<receiver>_<method>` is that native.
+			recv_base := recv_name.slice(
+				0,
+				recv_name.index_of("[") or recv_name.length(),
+			)
+			stem := if recv_id == 0 { raw_name.clone() } else { f"{recv_base.lower()}_{raw_name}" }
+			native_sym := if cx.has_native(
+				f"msrt_{stem}"
+			) { f"msrt_{stem}" } else { f"msstd_{stem}" }
+			is_native_stub := (
+				mod.is_stdlib
+				and not is_extern_flag(flags)
+				and mod.ast.tag(body_node) == NK_BLOCK
+				and mod.ast.rhs(body_node) == 0
+				and cx.has_native(native_sym)
+			)
+			is_ext := is_extern_flag(flags) or is_native_stub
 			var pnames = List[String]()
 			var ptypes = List[UInt32]()
 			var pvars = List[Bool]()
@@ -689,6 +710,7 @@ fn register_project_funcs(
 			}
 
 			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
+			fn_name := if is_native_stub { native_sym.clone() } else { mangled.clone() }
 			ret_node := read_fn_ret_node(mod.ast, ex, pcount)
 			ret_ty := if ret_node != AST_NONE {
 				resolve_type_node(cx, mod.ast, ret_node)
@@ -724,7 +746,7 @@ fn register_project_funcs(
 			cx.hir.funcs.append(
 				HirFunc(
 					id: id,
-					name: mangled,
+					name: fn_name,
 					exported: (flags % 2) == 1,
 					is_extern: is_ext,
 					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
@@ -1748,6 +1770,8 @@ fn check_project_hir_opts(
 			bodies.append(stop)
 		}
 	}
+
+	cx.report_unread_bindings(graph.modules.map(m => m.is_stdlib))
 
 	// The ownership pass runs only on a program that has no other error.
 	if cx.hir.diags.any(

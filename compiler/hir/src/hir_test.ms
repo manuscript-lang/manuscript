@@ -1866,3 +1866,47 @@ test "a case written with its type arguments names the instance" {
 	hir := check_ast(parse(0, src))
 	expect_true(hir.diags.length() >= 1)?
 }
+
+test "a local binding nothing reads is reported" {
+	src := """
+		fn lap(x Int) Int => x + 1
+
+		fn f(flag Bool) Int {
+			unused := [1, 2]
+			_ignored := 3
+			read := 4
+			var fed = 0
+			fed = lap(fed)
+			if flag {
+				return read
+			}
+			return 0
+		}
+	"""
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "a.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	msgs := hir.diags.map(d => d.message.clone())
+	expect_equal(msgs.length(), 2)?
+	expect_true(msgs[0].starts_with("local binding unused is never read; remove it"))?
+	expect_true(
+		msgs[1].starts_with(
+			"local binding fed is never read: it is only read to compute its own next value"
+		)
+	)?
+}

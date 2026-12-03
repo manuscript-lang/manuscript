@@ -1,0 +1,70 @@
+// Stdlib stubs (`fn List.fill(...) { ... }`) the compiler has no lowering for have an
+// empty body: a call that reached one would do nothing and the program would go on as
+// if it had worked. A program that can call one is an error instead.
+import MOP_CALL, MOP_CLOSURE, MirModule from "./mir.ms"
+
+// The display names of the stubs reachable from the program's entry points.
+export fn reachable_stubs(module MirModule) List[String] {
+	n := module.funcs.length()
+	var seen = module.funcs.map(f => false)
+	var queue = List[Int]()
+
+	for fi in 0..n {
+		f := module.funcs[fi]
+
+		if f.exported or f.name == "main" {
+			seen[fi] = true
+			queue.append(fi)
+		}
+	}
+
+	for st in module.structs {
+		for mf_id in st.iface_methods {
+			mfi := mf_id.to_int()
+
+			if mfi < n and not seen[mfi] {
+				seen[mfi] = true
+				queue.append(mfi)
+			}
+		}
+
+		for df in st.field_default_funcs {
+			dfi := df.to_int() - 1
+
+			if dfi >= 0 and dfi < n and not seen[dfi] {
+				seen[dfi] = true
+				queue.append(dfi)
+			}
+		}
+	}
+
+	var found = List[String]()
+	var head = 0
+
+	while head < queue.length() {
+		f := module.funcs[queue[head]]
+		head += 1
+
+		if f.is_stub {
+			// `List__fill__M3` is the instance of `List.fill`.
+			found.append(f.name.split("__M")[0].replace("__", "."))
+			continue
+		}
+
+		for blk in f.blocks {
+			for id in blk.insts {
+				i := id.to_int()
+				if f.ops[i] != MOP_CALL and f.ops[i] != MOP_CLOSURE { continue }
+
+				target := f.a[i].to_int()
+
+				if target < n and not seen[target] {
+					seen[target] = true
+					queue.append(target)
+				}
+			}
+		}
+	}
+
+	return found
+}

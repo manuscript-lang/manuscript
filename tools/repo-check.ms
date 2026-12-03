@@ -12,6 +12,7 @@
 //   - .msversion is a calendar version and the VS Code extension carries it,
 //   - src/abi/native_types.json agrees with the `ms-repr:` and `// ms: data` comments C `ms` reads,
 //   - ci.yml runs on every pull request without path filters,
+//   - no file keeps a merge conflict marker (`<<<<<<< ` or `>>>>>>> ` at the start of a line),
 //   - design/wiki/ domain indexes, index.yml paths, and wiki/skill relative links stay valid.
 // `licenses` writes documentation/contributing/dependency-licenses.json from
 // src/third_party/c-libs.lock and the bundled notice files; `licenses --check` fails
@@ -117,6 +118,37 @@ fn sources(files, extensions List[String]) List[String] {
 	}
 
 	return found
+}
+
+// ---- merge conflict markers ----
+
+// The lines of our text files that a failed merge left behind.
+fn conflict_marker_issues(files List[String]) List[String] {
+	var issues = List[String]()
+	extensions := [
+		".ms", ".md", ".c", ".h", ".yml", ".yaml", ".toml", ".json", ".txt", ".cmake",
+		".sh"
+	]
+
+	for path in files {
+		if path.contains(
+			"/third_party/"
+		) or path.starts_with("vendor/") { continue }
+		if not extensions.any(e => path.ends_with(e)) { continue }
+
+		var number = 0
+
+		for line in text_of(path.clone()).split("\n") {
+			number += 1
+			if line.starts_with("<<<<<<< ") or line.starts_with(">>>>>>> ") {
+				issues.append(
+					f"{path}:{number}: merge conflict marker; resolve the merge"
+				)
+			}
+		}
+	}
+
+	return issues
 }
 
 // ---- release pins ----
@@ -684,13 +716,14 @@ fn main() Int {
 	issues = issues.concat(native_type_issues(files.clone()))
 	issues = issues.concat(workflow_triggers())
 	issues = issues.concat(wiki_issues(files.clone()))
+	issues = issues.concat(conflict_marker_issues(files.clone()))
 	for issue in issues {
 		note(issue.clone())
 	}
 	if failing != 0 or not issues.is_empty() { return 1 }
 
 	print(
-		"Formatting, lint, nested matches, release pins, workflow triggers and wiki agree."
+		"Formatting, lint, nested matches, release pins, workflow triggers, conflict markers and wiki agree."
 	)
 	return 0
 }
