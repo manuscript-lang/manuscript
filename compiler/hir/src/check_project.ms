@@ -1468,6 +1468,10 @@ fn check_project_hir_opts(
 	var kept = 0
 	var funcs_kept = 0
 	var structs_kept = 0
+	var nodes_kept = 0
+	var cloned_kept = 0
+	var closes_kept = 0
+	var unwind_kept = 0
 
 	while true {
 		while head < cx.pending_funcs.length() {
@@ -1573,6 +1577,10 @@ fn check_project_hir_opts(
 		kept = cx.hir.diags.length()
 		funcs_kept = cx.hir.funcs.length()
 		structs_kept = cx.hir.structs.length()
+		nodes_kept = cx.hir.tags.length()
+		cloned_kept = cx.hir.cloned_nodes.length()
+		closes_kept = cx.hir.scope_closes.length()
+		unwind_kept = cx.hir.unwind_closes.length()
 		loaded = -1
 
 		// A program's generics are checked in every module of its own: a mistake in one
@@ -1594,6 +1602,19 @@ fn check_project_hir_opts(
 	if focus < 0 {
 		cx.hir.funcs.truncate(funcs_kept)
 		cx.hir.structs.truncate(structs_kept)
+		cx.hir.tags.truncate(nodes_kept)
+		cx.hir.tys.truncate(nodes_kept)
+		cx.hir.a.truncate(nodes_kept)
+		cx.hir.b.truncate(nodes_kept)
+		cx.hir.spans.truncate(nodes_kept)
+		cx.hir.cloned_nodes.truncate(cloned_kept)
+		cx.hir.scope_closes.truncate(closes_kept)
+		cx.hir.unwind_closes.truncate(unwind_kept)
+		for key in cx.hir.operations.keys().clone() {
+			if key.to_int() >= nodes_kept {
+				cx.hir.operations.remove(key)
+			}
+		}
 	}
 
 	if include_tests {
