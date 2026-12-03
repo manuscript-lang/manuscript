@@ -29,8 +29,6 @@ check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-4
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
 check diagnostics/names/ms2002-module-does-not-export-read-line-std-2
-check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-5
-check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-7
 check diagnostics/names/testbytessplitrejectsinvalidcontracts-1
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-4
 check diagnostics/names/testdecimaloverflowdiagnostics-2
@@ -199,8 +197,6 @@ check diagnostics/types/ms3000-a-generic-method-value-requires-explicit-speciali
 check diagnostics/types/ms3000-a-is-a-constant-not-a-function
 check diagnostics/types/ms3000-a-method-value-cannot-hand-out-a-resource-twice
 check diagnostics/types/ms3000-a-method-value-that-changes-its-receiver
-check diagnostics/types/ms3000-a-nullable-has-no-method-and-then
-check diagnostics/types/ms3000-a-nullable-has-no-method-ok-or
 check diagnostics/types/ms3000-a-var-cannot-take-a-resource-field-of-a-local-var
 check diagnostics/types/ms3000-a-view-of-a-part-of-a-closing-temporary-cannot-be-bound
 check diagnostics/types/ms3000-bare-return-requires-void-or-void-this
@@ -291,7 +287,6 @@ check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-15
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-3
 check diagnostics/types/testconstantdiagnostics-7
 check diagnostics/types/testconstantdiagnostics-8
-check diagnostics/types/testconversionsandqueriesrejectinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-2
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-3

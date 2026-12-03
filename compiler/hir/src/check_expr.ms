@@ -5717,6 +5717,15 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			}
 
 			report_unknown_member(cx, span.clone(), rty, mname)
+			if is_nullable_ty(rty) and mname == "ok_or" {
+				attach_ok_or_fix(
+					cx,
+					span.file,
+					written_start(ast, recv_ast),
+					span.start,
+					ast.span(node).end,
+				)
+			}
 			return HIR_NONE
 		}
 
@@ -8096,7 +8105,54 @@ fn starts_uppercase(name String) Bool {
 INTERPOLATION_ADVICE String := "starts an interpolation in f\"...\" text; write \\{ and \\} for literal braces, or drop the f)"
 
 // The column of the byte at `offset` in file `file`, counted as the lexer does: a tab
-// in the indentation is four columns.
+// in the indentation is four columns. Where an expression is written: a postfix chain
+// starts at its leftmost operand, as its own span is that of its last token.
+fn written_start(ast Ast, expr UInt32) UInt32 {
+	var at = expr
+
+	while true {
+		tag := ast.tag(at)
+		if (
+			tag != NK_CALL_EXPR
+			and tag != NK_MEMBER
+			and tag != NK_INDEX
+			and tag != NK_TRY
+		) { break }
+
+		at = ast.lhs(at)
+	}
+
+	return ast.span(at).start
+}
+
+// The fix for `x.ok_or(cause)` on a nullable, which is `ok_or(x, cause)`: the written
+// receiver and argument texts are moved, so a receiver of any shape stays as written.
+fn attach_ok_or_fix(
+	var cx Checker,
+	file,
+	recv_start,
+	name_start,
+	call_end UInt32,
+) Void {
+	if file.to_int() >= cx.sources.length() { return }
+
+	source := cx.sources[file.to_int()].clone()
+	open := name_start.to_int() + "ok_or".length()
+	end := call_end.to_int()
+	if recv_start >= name_start or end > source.length() or end <= open + 1 { return }
+	if source.slice(open, open + 1) != "(" { return }
+	if source.slice(end - 1, end) != ")" { return }
+
+	receiver := source.slice(recv_start.to_int(), name_start.to_int() - 1)
+	cause := source.slice(open + 1, end - 1)
+	last := cx.hir.diags.length() - 1
+	if last < 0 { return }
+
+	cx.hir.diags[last].has_fix = true
+	cx.hir.diags[last].fix_span = Span(file, recv_start, call_end)
+	cx.hir.diags[last].fix_replacement = f"ok_or({receiver}, {cause})"
+}
+
 fn column_at(cx Checker, file, offset UInt32) Int {
 	if file.to_int() >= cx.sources.length() { return 1 }
 
