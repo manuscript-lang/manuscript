@@ -13,6 +13,8 @@ export type StdExportIndex {
 	any_map Map[String, String]
 	type_map Map[String, String]
 	modules List[String]
+	// The names each module exports, by module (`@std/os/env.ms`).
+	exported Map[String, Set[String]] = Map[String, Set[String]]()
 }
 
 export fn std_export_index_new() StdExportIndex {
@@ -129,6 +131,10 @@ fn scan_std_exports(var idx StdExportIndex, spec, src String) Void {
 				}
 
 				if not name.is_empty() {
+					if not idx.exported.contains(spec) {
+						idx.exported[spec.clone()] = Set[String]()
+					}
+					idx.exported[spec].add(name.clone())
 					if not idx.any_map.contains(name) {
 						idx.any_map[name.clone()] = spec.clone()
 					}
@@ -154,7 +160,14 @@ export fn ensure_std_exports(var idx StdExportIndex, stdlib_root String) Void {
 	files.sort()
 
 	for rel in files {
-		spec := f"@std/{rel}"
+		// The implicit prelude is bundled under flat names: `core/core.ms` is
+		// `@std/core.ms`.
+		written := if rel.starts_with("core/") {
+			rel.slice(5, rel.length())
+		} else {
+			rel.clone()
+		}
+		spec := f"@std/{written}"
 		idx.modules.append(spec.clone())
 
 		full := join([stdlib_root.clone(), rel.clone()])
