@@ -503,10 +503,17 @@ fn register_project_funcs(
 
 				for m_i in 0..mc {
 					mdecl := mod.ast.extra[iex + 2 + m_i]
-					if mod.ast.tag(
-						mdecl
-					) != NK_FN_DECL { continue }
+					if mod.ast.tag(mdecl) != NK_FN_DECL { continue }
 
+					// A generic interface or method names type parameters that are
+					// not types of the module.
+					names_unknowns := (
+						not mod.is_stdlib
+						and mod.ast.type_params(decl).is_empty()
+						and mod.ast.type_params(
+							mdecl
+						).is_empty()
+					)
 					mname := mod.ast.strings.get(mod.ast.lhs(mdecl)).clone()
 					mex := mod.ast.rhs(mdecl).to_int()
 					mret_name := mod.ast.strings.get(mod.ast.extra[mex]).clone()
@@ -533,6 +540,9 @@ fn register_project_funcs(
 						} else {
 							cx.resolve_type(pt_name)
 						}
+						if pt_node != AST_NONE and names_unknowns {
+							check_type_node_unknowns(cx, mod.ast, pt_node)
+						}
 						mpnames.append(pn)
 						mptypes.append(pt)
 						mpvars.append(read_fn_param_var(mod.ast, mex, mpcount, pi))
@@ -540,6 +550,10 @@ fn register_project_funcs(
 					}
 
 					mret_node := read_fn_ret_node(mod.ast, mex, mpcount)
+					if mret_node != AST_NONE and names_unknowns {
+						check_type_node_unknowns(cx, mod.ast, mret_node)
+					}
+
 					mret_ty := if mret_node != AST_NONE {
 						resolve_type_node(cx, mod.ast, mret_node)
 					} else {
@@ -930,8 +944,9 @@ fn check_all_defaults(
 
 		ex := mod.ast.rhs(decl).to_int()
 		pcount := mod.ast.extra[ex + 2].to_int()
-		recv_idx := ex + 3 + pcount * 2 + 1
-		has_recv := recv_idx < mod.ast.extra.length() and mod.ast.extra[recv_idx] != 0
+
+		// A method has `self` before its parameters, a method of an interface too.
+		has_recv := cx.hir.funcs[fid].param_types.length() > pcount
 		var slot_offset = 0
 
 		if has_recv {
