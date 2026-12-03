@@ -3938,6 +3938,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		} else {
 			"_"
 		}
+		saved_locals := cx.locals.clone()
 
 		if ast.tag(iter_ast) == NK_BINARY and ast.lhs(iter_ast) == BOP_RANGE {
 			rex := ast.rhs(iter_ast).to_int()
@@ -3948,6 +3949,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			body_h := check_block(cx, ast, body_ast)
 			cx.loop_depth -= 1
+			cx.locals = saved_locals
 
 			fex := cx.hir.push_extra(start_h)
 			_e1 := cx.hir.push_extra(end_h)
@@ -3965,6 +3967,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			body_h := check_block(cx, ast, body_ast)
 			cx.loop_depth -= 1
+			cx.locals = saved_locals
 
 			fex := cx.hir.push_extra(iter_h)
 			_b := cx.hir.push_extra(body_h)
@@ -4006,6 +4009,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			body_h := check_block(cx, ast, body_ast)
 			cx.loop_depth -= 1
+			cx.locals = saved_locals
 
 			fex := cx.hir.push_extra(entries_h)
 			_b := cx.hir.push_extra(body_h)
@@ -4021,6 +4025,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			body_h := check_block(cx, ast, body_ast)
 			cx.loop_depth -= 1
+			cx.locals = saved_locals
 
 			fex := cx.hir.push_extra(members)
 			_b := cx.hir.push_extra(body_h)
@@ -4028,7 +4033,9 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		if ity != TY_ERROR {
-			return check_for_iterator(cx, ast, iter_ast, iter_h, vname, body_ast, span)
+			res := check_for_iterator(cx, ast, iter_ast, iter_h, vname, body_ast, span)
+			cx.locals = saved_locals
+			return res
 		}
 
 		// What it iterates is unknown, so the element is: the body is still read for
@@ -4037,6 +4044,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		cx.loop_depth += 1
 		void check_block(cx, ast, body_ast)
 		cx.loop_depth -= 1
+		cx.locals = saved_locals
 		return HIR_NONE
 	}
 
@@ -7324,6 +7332,15 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 	}
 	if ast.tag(node) == NK_MAP_LIT and is_map_ty(expected) {
 		return check_map_lit(cx, ast, node, expected, ast.span(node).clone())
+	}
+
+	if (is_int_type(expected) and expected != TY_INT and ast.tag(node) == NK_BINARY) {
+		cval := eval_const_int(ast, node)
+
+		if cval != null {
+			idx := cx.hir.add_int(cval)
+			return cx.hir.add_node(HK_INT_LIT, expected, idx, 0, ast.span(node).clone())
+		}
 	}
 
 	if is_enum_ty(expected) and cx.hir.enums[enum_idx(expected)].generic_base != null {
