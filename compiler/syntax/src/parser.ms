@@ -83,6 +83,7 @@ import (
 	ENUM_EMPTY_MSG,
 	EXPORT_MISUSE_MSG,
 	EXTERN_BODY_MSG,
+	FOR_COMMA_MSG,
 	FOR_VAR_MSG,
 	IF_LET_MSG,
 	IMPL_REMOVED,
@@ -1097,6 +1098,21 @@ fn var Parser.parse_param_group(
 			)
 		}
 
+		return
+	}
+
+	next := self.peek()
+
+	if not (
+		next == TK_IDENT
+		or next == TK_FN
+		or next == TK_LPAREN
+		or next == TK_AMP
+		or is_contextual_name(next)
+	) {
+		self.error(
+			f"expected the type of '{last_name}' after its name, e.g. {last_name} Int"
+		)
 		return
 	}
 
@@ -2422,10 +2438,9 @@ fn var Parser.parse_stmt() UInt32 {
 		} else if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
 			name_id = self.intern_advance()
 
-			// `for k, v in m`
-			while self.peek() == TK_COMMA {
-				self.pos += 1
-				if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE { self.pos += 1 }
+			if self.peek() == TK_COMMA {
+				self.error(FOR_COMMA_MSG)
+				return AST_NONE
 			}
 		}
 

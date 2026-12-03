@@ -120,8 +120,6 @@ check diagnostics/syntax/ms1000-expected-found-number-1-block-headers-fn
 check diagnostics/syntax/ms1000-expected-found-number-1-block-headers-fn-2
 check diagnostics/syntax/ms1000-expected-text-in-double-quotes-found
 check diagnostics/syntax/ms1000-expected-text-in-double-quotes-found-2
-check diagnostics/syntax/ms1000-expected-the-type-of-cause-after-its
-check diagnostics/syntax/ms1000-for-binds-one-name-or-one-pattern
 check diagnostics/syntax/ms1000-function-types-and-case-payloads-cannot-have
 check diagnostics/syntax/ms1000-impl-was-removed-declare-each-method-beside-81
 check diagnostics/syntax/ms1000-let-is-not-a-manuscript-declaration-keyword
