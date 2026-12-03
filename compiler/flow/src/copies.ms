@@ -16,8 +16,10 @@ import (
 	TY_VOID,
 	enum_idx,
 	is_enum_ty,
+	is_list_ty,
 	is_nullable_ty,
 	is_struct_ty,
+	list_idx,
 	nullable_inner,
 	struct_idx from "@hir/types.ms",
 )
@@ -48,4 +50,16 @@ export fn type_copies(hir HirModule, ty UInt32) Bool {
 	}
 
 	return scalar_copies(ty)
+}
+
+// A type that holds a `&` field (or a list of them): a value of it looks at what it was
+// built from.
+export fn type_looks(hir HirModule, ty UInt32) Bool {
+	if is_list_ty(ty) { return type_looks(hir, hir.list_elems[list_idx(ty)]) }
+	if not is_struct_ty(ty) { return false }
+
+	for look in hir.structs[struct_idx(ty)].field_borrows {
+		if look { return true }
+	}
+	return false
 }

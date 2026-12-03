@@ -11,6 +11,7 @@ import (
 	FE_BIND,
 	FE_DEF,
 	FE_END,
+	FE_LOOK,
 	FE_MOVE,
 	FE_MUTATE,
 	FE_READ,
@@ -72,7 +73,7 @@ export fn step(
 		set_below(flow, state, event.place, ST_MOVED)
 	} else if event.kind == FE_END {
 		set_below(flow, state, event.place, ST_UNINIT)
-	} else if event.kind == FE_BIND {
+	} else if event.kind == FE_BIND or event.kind == FE_LOOK {
 		set_below(flow, state, event.into, ST_LIVE)
 		if taken.get(event.node) or false {
 			set_below(flow, state, event.place, ST_MOVED)
@@ -108,7 +109,7 @@ export fn back_step(
 			row[local] = NO_USE
 			row[locals + local] = NO_USE
 		}
-	} else if event.kind == FE_BIND {
+	} else if event.kind == FE_BIND or event.kind == FE_LOOK {
 		into := event.into.to_int()
 
 		if alias[into] == event.into {
@@ -214,7 +215,13 @@ fn resolve_views(flow Flow) Facts {
 	// Pass 1: every binding that is not a `var` is a view.
 	for block in flow.blocks {
 		for event in block.events {
-			if event.kind != FE_BIND or flow.mutable[event.into.to_int()] { continue }
+			if (
+				(event.kind != FE_BIND and event.kind != FE_LOOK)
+				or (
+					event.kind == FE_BIND
+					and flow.mutable[event.into.to_int()]
+				)
+			) { continue }
 
 			owner := owner_of(alias, flow.places.root(event.place))
 			into := event.into.to_int()

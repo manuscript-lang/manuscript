@@ -3,7 +3,7 @@
 // HIR again and neither matches names. `build` reports every HIR tag it has no rule
 // for in `Flow.unhandled`, so a new construct is never silently ignored.
 import (
-	type_copies from "./copies.ms",
+	type_copies, type_looks from "./copies.ms",
 	NO_PLACE, Places, places_new from "./places.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
@@ -139,6 +139,7 @@ export FE_MUTATE UInt8 := 4  // the value is changed in place
 export FE_END UInt8 := 5  // the scope of the local ends (a drop point for an owner)
 export FE_CLOSE UInt8 := 7  // the resource in `place` is closed at its scope's end, unless it was handed on
 export FE_SET UInt8 := 8  // a new value replaces the old one in the place (an assignment)
+export FE_LOOK UInt8 := 9  // like FE_BIND, always a view: a call result or record that looks at `place`
 export FE_BIND UInt8 := 6  // `into` is bound to `place`: a view of it, or (a `var` at its last use) its new owner
 // How an operand is used.
 export USE_READ UInt8 := 0
@@ -739,6 +740,11 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 fn var Builder.bind(into, value, node UInt32) Bool {
 	if self.flow.copies[into.to_int()] or self.cloned[value.to_int()] { return false }
 
+	vtag := self.hir.tag(value)
+	if vtag == HK_STRUCT_INIT or vtag == HK_CALL {
+		return self.bind_looking(into, value, node)
+	}
+
 	var shown = value
 
 	// An interface value is a view of what it wraps.
@@ -759,6 +765,80 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	if src == NO_PLACE { return false }
 
 	self.flow.blocks[self.cur].events.append(Event(FE_BIND, src, node, into))
+	return true
+}
+
+// A record built with a `&` field, or a call whose result is a `&` borrow or holds one,
+// looks at the first argument that names a place; the other arguments are used as
+// usual.
+fn var Builder.bind_looking(into, value, node UInt32) Bool {
+	ex := self.hir.rhs(value).to_int()
+	count := self.hir.extra[ex].to_int()
+	var at = -1
+	var modes = List[UInt32]()
+	var looks = List[Bool]()
+
+	if self.hir.tag(value) == HK_STRUCT_INIT {
+		if not type_looks(self.hir, self.hir.ty(value)) { return false }
+
+		looks = self.hir.structs[self.hir.lhs(value).to_int()].field_borrows.clone()
+
+		for i in 0..count {
+			arg := self.hir.extra[ex + 1 + i]
+			if (
+				at < 0
+				and i < looks.length()
+				and looks[i]
+				and self.hir.tag(arg) == HK_LOCAL_GET
+			) {
+				at = i
+			}
+		}
+	} else {
+		callee := self.hir.lhs(value).to_int()
+		if callee >= self.hir.funcs.length() { return false }
+
+		borrows := self.hir.funcs[callee].ret_borrow
+		if not borrows and not type_looks(self.hir, self.hir.funcs[callee].ret_type) { return false }
+
+		modes = self.hir.funcs[callee].param_modes.clone()
+
+		for i in 0..count {
+			arg := self.hir.extra[ex + 1 + i]
+			is_name := (
+				self.hir.tag(arg) == HK_LOCAL_GET
+				or self.hir.tag(arg) == HK_LOCAL_ADDR
+			)
+			held := borrows or (i < modes.length() and modes[i] == 2)
+			if (
+				at < 0
+				and is_name
+				and held
+				and not type_copies(self.hir, self.hir.ty(arg))
+			) {
+				at = i
+			}
+		}
+	}
+
+	if at < 0 { return false }
+
+	for i in 0..count {
+		if i == at { continue }
+
+		takes := if self.hir.tag(value) == HK_STRUCT_INIT {
+			i >= looks.length() or not looks[i]
+		} else {
+			i < modes.length() and modes[i] == 1
+		}
+		self.operand(
+			self.hir.extra[ex + 1 + i],
+			if takes { USE_TAKE } else { USE_READ },
+		)
+	}
+
+	src := self.place_of(self.hir.extra[ex + 1 + at])
+	self.flow.blocks[self.cur].events.append(Event(FE_LOOK, src, node, into))
 	return true
 }
 
