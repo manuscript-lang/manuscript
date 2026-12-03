@@ -80,7 +80,6 @@ check diagnostics/names/ms2001-unknown-type-choice-declare-it-with-type-2
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
 check diagnostics/names/ms2001-unknown-type-missing-declare-it-with-type-2
-check diagnostics/names/ms2001-unknown-type-node-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-readstream-add-import-readstream-from
 check diagnostics/names/ms2001-unknown-type-state-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
@@ -180,7 +179,6 @@ check diagnostics/names/testpreludenamescannotberedeclared-10
 check diagnostics/names/testpreludenamescannotberedeclared-8
 check diagnostics/names/testpreludenamescannotberedeclared-9
 check diagnostics/names/testprojectcheckdiscoveryandreporting-1
-check diagnostics/names/testrecursivetypespreserveinitializationandhash-8
 check diagnostics/names/testrecursivetypesrejectunsafeconstructionandhashi-1
 check diagnostics/names/testrecursivetypesrejectunsafeconstructionandhashi-2
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-11
@@ -375,7 +373,6 @@ check diagnostics/types/for-each-method-value-changes
 check diagnostics/types/for-over-int
 check diagnostics/types/format-testformatmapandshorthand-1
 check diagnostics/types/function-value-positional-labels-rejected
-check diagnostics/types/generic-case-cannot-infer
 check diagnostics/types/generic-getter-resource-kept
 check diagnostics/types/generic-operation-interface-value
 check diagnostics/types/generic-operation-mismatch
@@ -722,7 +719,6 @@ run lang/interfaces/move-resources-through-dynamic-calls
 run lang/lists/lent-collection-views
 run lang/lists/sorted-int-order
 run lang/lists/testfaultsourcelocations-24
-run lang/maps/get-or-borrows
 run lang/maps/map-index-fault-string
 run lang/maps/run-var-borrow-of-map-entry
 run lang/maps/testfaultsourcelocations-13

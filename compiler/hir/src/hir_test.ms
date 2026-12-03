@@ -1713,6 +1713,41 @@ test "an Optional pattern reads a nullable's value and its null" {
 	expect_equal(hir.diags.length(), 0)?
 }
 
+test "two instances of a generic enum are different types" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn show(o Opt[String]) Int {
+			return match o {
+				Opt.Has(v) => v.length()
+				Opt.None => 0
+			}
+		}
+		fn main() Int {
+			return show(Opt.Has(3))
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_true(hir.diags.length() >= 1)?
+}
+
+test "a generic enum case that nothing fixes reports its missing type arguments" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn main() Int {
+			x := Opt.None
+			return 0
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 1)?
+}
+
 test "a map literal takes the value type it is written for" {
 	src := """
 		export fn main() Int {
