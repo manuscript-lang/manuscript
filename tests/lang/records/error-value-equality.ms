@@ -24,6 +24,19 @@ test "a map compares by contents, whatever its order" {
 	expect_true(left != {"a": "1", "c": "2"})?
 }
 
+test "a set compares by contents, whatever its order" {
+	var left = Set[Int]()
+	left.add(1)
+	left.add(2)
+	var same = Set[Int]()
+	same.add(2)
+	same.add(1)
+	var other = Set[Int]()
+	other.add(1)
+	expect_true(left == same)?
+	expect_true(left != other)?
+}
+
 test "a record holding a map compares the map" {
 	expect_true(Tagged("x", {"k": "v"}) == Tagged("x", {"k": "v"}))?
 	expect_true(Tagged("x", {"k": "v"}) != Tagged("x", {"k": "w"}))?
@@ -43,4 +56,4 @@ test "a failed native names its subject in the message" {
 	expect_equal(failed.err().kind, "EBADMSG")?
 }
 // expect-exit: 0
-// expect-tests: passed=4 failed=0
+// expect-tests: passed=5 failed=0
