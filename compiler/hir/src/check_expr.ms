@@ -426,7 +426,7 @@ fn collect_ident_names(ast Ast, node UInt32, var out Map[String, Bool]) Void {
 // Narrows each named nullable local to its inner type for the code that follows.
 fn narrow_non_null(var cx Checker, names List[String]) Void {
 	for nv in names {
-		lid := cx.locals.get(nv)
+		lid := cx.local_read(nv)
 
 		if lid != null {
 			lty := cx.local_types[lid.to_int()]
@@ -527,6 +527,20 @@ fn check_lambda(
 	pcount := ast.extra[ex].to_int()
 	body_ast := ast.rhs(node)
 
+	// A default is read where the literal is called, so what it names is read.
+	if ast.lambda_has_default(node) {
+		var in_defaults = Map[String, Bool]()
+
+		for k in 0..pcount {
+			default_node := ast.extra[ex + 4 * pcount + 3 + k]
+			if default_node != AST_NONE {
+				collect_ident_names(ast, default_node, in_defaults)
+			}
+		}
+
+		for name in in_defaults.keys() { void cx.local_read(name) }
+	}
+
 	// A function literal where an optional function is wanted takes its context from
 	// the function type inside.
 	ctx_fn_ty := if is_nullable_ty(expected_fn_ty) {
@@ -624,7 +638,7 @@ fn check_lambda(
 	for e in used.entries() {
 		if pname_set.contains(e.key) { continue }
 
-		lid := cx.locals.get(e.key)
+		lid := cx.local_read(e.key)
 		if lid == null { continue }
 
 		// A narrowed immutable capture keeps its narrowed type: the closure's copy
@@ -682,6 +696,7 @@ fn check_lambda(
 
 	saved_locals := cx.locals
 	saved_lnames := cx.local_names
+	saved_lsites := cx.local_sites
 	saved_ltypes := cx.local_types
 	saved_lmut := cx.local_mut
 	saved_narrowed := cx.narrowed
@@ -695,6 +710,7 @@ fn check_lambda(
 	cx.in_lambda = true
 	cx.locals = Map[String, UInt32]()
 	cx.local_names = []
+	cx.local_sites = []
 	cx.local_types = []
 	cx.local_mut = []
 	cx.narrowed = Map[String, UInt32]()
@@ -894,6 +910,7 @@ fn check_lambda(
 	)
 	cx.locals = saved_locals
 	cx.local_names = saved_lnames
+	cx.local_sites = saved_lsites
 	cx.local_types = saved_ltypes
 	cx.local_mut = saved_lmut
 	cx.narrowed = saved_narrowed
@@ -1335,6 +1352,7 @@ fn try_bound_method(
 
 	saved_locals := cx.locals
 	saved_lnames := cx.local_names
+	saved_lsites := cx.local_sites
 	saved_ltypes := cx.local_types
 	saved_lmut := cx.local_mut
 	saved_narrowed := cx.narrowed
@@ -1345,6 +1363,7 @@ fn try_bound_method(
 	saved_loop := cx.loop_depth
 	cx.locals = Map[String, UInt32]()
 	cx.local_names = []
+	cx.local_sites = []
 	cx.local_types = []
 	cx.local_mut = []
 	cx.narrowed = Map[String, UInt32]()
@@ -1451,6 +1470,7 @@ fn try_bound_method(
 	)
 	cx.locals = saved_locals
 	cx.local_names = saved_lnames
+	cx.local_sites = saved_lsites
 	cx.local_types = saved_ltypes
 	cx.local_mut = saved_lmut
 	cx.narrowed = saved_narrowed
@@ -2049,6 +2069,7 @@ export fn instantiate_struct(
 		// is checked in a scope of its own and left to the call when it reads one.
 		saved_locals := cx.locals
 		saved_lnames := cx.local_names
+		saved_lsites := cx.local_sites
 		saved_ltypes := cx.local_types
 		saved_lmut := cx.local_mut
 		saved_narrowed := cx.narrowed
@@ -2056,6 +2077,7 @@ export fn instantiate_struct(
 		saved_moved := cx.moved_locals
 		cx.locals = Map[String, UInt32]()
 		cx.local_names = []
+		cx.local_sites = []
 		cx.local_types = []
 		cx.local_mut = []
 		cx.narrowed = Map[String, UInt32]()
@@ -2095,6 +2117,7 @@ export fn instantiate_struct(
 
 		cx.locals = saved_locals
 		cx.local_names = saved_lnames
+		cx.local_sites = saved_lsites
 		cx.local_types = saved_ltypes
 		cx.local_mut = saved_lmut
 		cx.narrowed = saved_narrowed
@@ -3306,7 +3329,7 @@ fn report_uninferred_result(var cx Checker, ast Ast, init UInt32) Void {
 
 	callee := ast.strings.get(ast.lhs(init)).clone()
 	if callee != "ok" and callee != "error" { return }
-	if cx.locals.get(
+	if cx.local_read(
 		callee
 	) != null or cx.fn_id(
 		callee
@@ -3491,6 +3514,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		id := cx.declare_local(name, ity, tag == NK_VAR)
+		cx.track_binding(id, span.clone())
+
 		head := ast.let_head_spans.get(node)
 		if head != null { cx.let_fix_spans[id] = head.clone() }
 		if ast.tag(ast.rhs(node)) == NK_LAMBDA and ast.lambda_has_default(
@@ -3543,6 +3568,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		final_ty := if ann_ty != TY_ERROR { ann_ty } else { ity }
 		id := cx.declare_local(name, final_ty, is_mut)
+		cx.track_binding(id, span.clone())
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
 	}
 
@@ -3560,7 +3586,13 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			report_immutable_assign(cx, name, target_id or 0, span.clone())
 		}
 
+		// Reads of the target inside its own new value only feed it.
+		if target_id != null {
+			cx.feeding.append(cx.local_sites[target_id.to_int()].clone())
+		}
+
 		raw_rhs := check_expr(cx, ast, ast.rhs(node))
+		if target_id != null { void cx.feeding.pop() }
 		if name == "_" {
 			return cx.emit_discard_close(raw_rhs, span)
 		}
@@ -4252,7 +4284,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_IDENT {
 		name := ast.strings.get(ast.lhs(node)).clone()
-		found := cx.locals.get(name)
+		found := cx.local_read(name)
 
 		if found == null {
 			cval := cx.scopes[cx.scope_mod].consts.get(name)
@@ -4689,7 +4721,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			// `name[Type](..)` where nothing is called `name`.
 			if (
-				cx.locals.get(tname) == null
+				cx.local_read(tname) == null
 				and cx.enum_id(tname) == null
 				and cx.alias_id(tname) == null
 				and not is_prelude_type_name(tname)
@@ -5200,7 +5232,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 				if ast.tag(recv_ast) == NK_IDENT {
 					rname := ast.strings.get(ast.lhs(recv_ast)).clone()
-					rlid := cx.locals.get(rname)
+					rlid := cx.local_read(rname)
 					if rlid != null { recv_local = rlid }
 				}
 
@@ -6715,7 +6747,7 @@ fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UI
 
 	if t == NK_IDENT {
 		vname := ast.strings.get(ast.lhs(expr)).clone()
-		lid := cx.locals.get(vname)
+		lid := cx.local_read(vname)
 
 		if lid == null {
 			if (
@@ -6912,7 +6944,7 @@ fn check_var_expr(
 		if ast.tag(arg_ast) == NK_IDENT {
 			vname := ast.strings.get(ast.lhs(arg_ast)).clone()
 			if (
-				cx.locals.get(vname) == null
+				cx.local_read(vname) == null
 				and not cx.scopes[cx.scope_mod].consts.contains(vname)
 				and not cx.scopes[cx.scope_mod].const_exprs.contains(
 					vname
@@ -7497,7 +7529,7 @@ fn check_call(
 	if (
 		argc == 0
 		and (name == "List" or name == "Set" or name == "Map")
-		and cx.locals.get(name) == null
+		and cx.local_read(name) == null
 		and cx.fn_id(name) == null
 		and cx.struct_id(name) == null
 	) {
@@ -7525,7 +7557,7 @@ fn check_call(
 	if (
 		argc == 1
 		and name == "Set"
-		and cx.locals.get(name) == null
+		and cx.local_read(name) == null
 		and cx.fn_id(name) == null
 		and cx.struct_id(name) == null
 		and ast.tag(ast.extra[ex + 1]) != NK_NAMED_ARG
@@ -7538,7 +7570,7 @@ fn check_call(
 		return set_from_list(cx, ast, ast.extra[ex + 1], elem, span)
 	}
 
-	if name == "ok" and cx.locals.get("ok") == null and cx.fn_id("ok") == null {
+	if name == "ok" and cx.local_read("ok") == null and cx.fn_id("ok") == null {
 		if argc == 0 {
 			rty := if is_result_ty(expected_ret) {
 				expected_ret
@@ -7575,7 +7607,7 @@ fn check_call(
 
 	if (
 		name == "error"
-		and cx.locals.get("error") == null
+		and cx.local_read("error") == null
 		and cx.fn_id("error") == null
 	) {
 		arg0 := if argc > 0 {
@@ -7755,7 +7787,7 @@ fn check_call(
 		)
 	}
 
-	local_fn := cx.locals.get(name)
+	local_fn := cx.local_read(name)
 	known := if local_fn != null {
 		cx.known_callees.get(f"{cx.current_fn}#{local_fn or 0}")
 	} else {
