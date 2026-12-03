@@ -153,6 +153,8 @@ export type HirStruct {
 	// Fields stored as a pointer to a caller slot (closure env var captures).
 	field_is_ptr List[Bool] = []
 	is_iface Bool = false
+	// Stands for a type parameter that has no bound, so it has no operations.
+	unbounded Bool = false
 	// Listed as data in `src/abi/native_types.json`: a plain value that copies instead
 	// of moving.
 	is_data Bool = false

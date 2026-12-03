@@ -5377,11 +5377,19 @@ export fn emit_binary_op(
 			or (is_float_type(lty) and is_float_type(rty))
 			or (lty == TY_STRING and rty == TY_STRING)
 		)
+
 		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and not ok_ord {
+			shown := type_show(cx.hir, lty)
+			own := is_struct_ty(lty) or is_enum_ty(lty)
+			why := if own {
+				f"{shown} has no order; compare a field that has one, or give it 'fn {shown}.compare(other {shown}) Int'"
+			} else {
+				f"{shown} has no order; compare values that have one, such as numbers or text"
+			}
 			cx.report(
 				span.clone(),
 				"MS3000",
-				f"ordering comparison requires Int, found {type_show(cx.hir, lty)}",
+				f"ordering requires Comparable operands; {why}",
 			)
 		}
 

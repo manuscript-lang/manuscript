@@ -29,6 +29,7 @@ import (
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
+	MOP_LIST_NEW_CAP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_MAP_CLONE,
@@ -86,6 +87,7 @@ export fn is_pure_op(op UInt8) Bool {
 		or (op >= MOP_NULL and op <= MOP_RES_UNWRAP_OK)
 		or (op >= MOP_RES_UNWRAP_ERR and op <= MOP_LIST_NEW)
 		or op == MOP_LIST_LEN
+		or op == MOP_LIST_NEW_CAP
 		or op == MOP_STR_VIEW_BYTES
 		or op == MOP_LIST_JOIN
 		or op == MOP_LIST_CLONE
