@@ -208,7 +208,6 @@ check diagnostics/types/diag-missing-generic-argument
 check diagnostics/types/diag-none-into-interface
 check diagnostics/types/diag-none-plain-value
 check diagnostics/types/diag-promise-entry-needs-result
-check diagnostics/types/diag-resource-set-element
 check diagnostics/types/diag-return-mismatch-site
 check diagnostics/types/diag-shadows-enclosing-for-variable
 check diagnostics/types/diag-shadows-enclosing-if-block
@@ -389,9 +388,7 @@ check diagnostics/types/string-view-assigned
 check diagnostics/types/string-view-source-changed
 check diagnostics/types/string-view-stored
 check diagnostics/types/testcollectionpreludeandshadowing-14
-check diagnostics/types/testcollectionpreludeandshadowing-15
 check diagnostics/types/testcollectionpreludeandshadowing-8
-check diagnostics/types/testcollectionpreludeandshadowing-9
 check diagnostics/types/testcollectionsupportshadowingandcaselookup-6
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-10
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-15
@@ -407,9 +404,6 @@ check diagnostics/types/testdefaultargumentboundaries-7
 check diagnostics/types/testdefaulttypeargumentrules-2
 check diagnostics/types/testdefaulttypeargumentrules-4
 check diagnostics/types/testdiagnosticfixes-10
-check diagnostics/types/testdiagnosticfixes-5
-check diagnostics/types/testdiagnosticfixes-6
-check diagnostics/types/testdiagnosticfixes-7
 check diagnostics/types/testdiagnosticfixes-8
 check diagnostics/types/testdiagnosticfixes-9
 check diagnostics/types/testdiagnosticsstatecauseandfix-10

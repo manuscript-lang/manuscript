@@ -130,3 +130,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [An import-removal edit follows the statement's tokens](an-import-removal-edit-follows-the-statements-tokens.md): `import_fix.ms` ports C's comma, comment and line rules for the MS2003 fix.
 - [An expression body is ordered as a body](an-expression-body-is-ordered-as-a-body.md): `=> value` bodies run to the end of their declaration for diagnostic order.
 - [A match on an unknown name reads no names in its arms](a-match-on-an-unknown-name-reads-no-names-in-its-arms.md): arms of a match on an unknown name add no unknown-binding errors; `self` is never unknown.
+- [A set element or map key must be Hashable](a-set-element-or-map-key-must-be-hashable.md): `check_bounds.ms`, MS3021 for a Float, collection, function or resource key.
