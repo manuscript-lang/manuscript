@@ -18,19 +18,29 @@
           "index": 1,
           "name": "map-values-that-are-functions.ms::function values in an Int-keyed map are found by key",
           "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "map-values-that-are-functions.ms::nullable values keep their size in a map",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "map-values-that-are-functions.ms::owning nullable values are found and dropped",
+          "status": "passed"
         }
       ],
       "summary": {
-        "available": 2,
-        "selected": 2,
-        "passed": 2,
+        "available": 4,
+        "selected": 4,
+        "passed": 4,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "2 tests, 0 failed\n",
+      "stdout": "4 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [

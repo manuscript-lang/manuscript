@@ -8,6 +8,7 @@ import (
 	boxed_field_offsets,
 	is_boxed_enum,
 	is_json_tree,
+	layout_of,
 	llvm_ty,
 	map_or_set_idx,
 	shape_table_ir,
@@ -3370,11 +3371,6 @@ export fn emit_llvm_ir(module MirModule) String {
 			"@.desc_i32 = private unnamed_addr constant %MsTypeDesc { i32 4, i32 4, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
 		)
 
-		// A function value is a code pointer and an environment pointer.
-		lines.append(
-			"@.desc_fn = private unnamed_addr constant %MsTypeDesc { i32 16, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
-		)
-
 		for si in 0..module.structs.length() {
 			st := module.structs[si]
 
@@ -3754,6 +3750,8 @@ export fn emit_llvm_ir(module MirModule) String {
 			lines.append("}")
 		}
 	}
+
+	if module.uses_runtime { emit_type_descs(module, lines) }
 
 	if dbg.enabled {
 		if has_main {
@@ -4232,4 +4230,58 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		lines.append("  ret void")
 		lines.append("}")
 	}
+}
+
+// Defines the `@.desc_t.N` descriptors the code names: the types `type_desc_sym` has no
+// fixed descriptor for. The runtime lays maps, lists and sets out from these, so each
+// holds the type's true size, alignment and drop.
+fn emit_type_descs(module MirModule, var lines List[String]) Void {
+	var done = Set[UInt32]()
+	var start = 0
+
+	while start < lines.length() {
+		fresh := (start..lines.length()).map(at => lines[at].clone())
+		start = lines.length()
+
+		parts := fresh.join("\n").split("@.desc_t.")
+
+		for pi in 1..parts.length() {
+			ty := leading_number(parts[pi])
+			if done.contains(ty) { continue }
+
+			done.add(ty)
+			emit_type_desc(module, ty, lines)
+		}
+	}
+}
+
+fn leading_number(text String) UInt32 {
+	var digits = ""
+
+	for c in text.chars() {
+		if not "0123456789".contains(c) { break }
+
+		digits += c
+	}
+
+	return (digits.parse_int() or 0).to_uint32() or 0
+}
+
+fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Void {
+	lay := layout_of(module, ty)
+	var drop = "ptr null"
+	var kind = 6
+
+	if type_needs_drop(module, ty, 0) {
+		lines.append(f"define internal void @.drop_t.{ty}(ptr %slot) \{")
+		emit_drop_slot(module, ty, "%slot", f"t{ty}", lines)
+		lines.append("  ret void")
+		lines.append("}")
+		drop = f"ptr @.drop_t.{ty}"
+		kind = 10
+	}
+
+	lines.append(
+		f"@.desc_t.{ty} = private unnamed_addr constant %MsTypeDesc \{ i32 {lay.size}, i32 {lay.align}, i32 {kind}, i32 0, ptr null, ptr null, {drop}, ptr null, ptr null, ptr null \}"
+	)
 }

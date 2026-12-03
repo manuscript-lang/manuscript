@@ -1,3 +1,0 @@
-# Function values have their own type descriptor
-
-`type_desc_sym` fell back to the `Int` descriptor (8 bytes) for any type it did not list, including function values (two words). The runtime lays out a map from its descriptors, while the inline `.probe_*` lookup uses the true value size, so `{"a": f, "b": g}["b"]` used a 40-byte stride in the probe and 32 in the table and missed in Release/LLVM (Debug was right). Function types now use `@.desc_fn` (16 bytes, plain copy). Nullable, result and promise types still hit the fallback; give them a descriptor when one is first stored in a map, list or set. Fixture: `tests/lang/maps/map-values-that-are-functions.ms`.
