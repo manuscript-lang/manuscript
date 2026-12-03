@@ -784,11 +784,12 @@ fn check_lambda(
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
-// A closure value for the function `fid`: a lifted wrapper that takes the closure
-// environment first and forwards the remaining parameters to it. The wrapper checks
-// `fid` too.
-export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
-	cx.pending_funcs.append(fid)
+// The adapter of the function `fid`: a lifted function that takes the closure
+// environment first, which a plain function has no use for, and forwards the remaining
+// parameters to `fid`. There is one per function, however often it is used as a value.
+fn fn_adapter(var cx Checker, fid UInt32, span Span) UInt32 {
+	known := cx.fn_adapters.get(fid)
+	if known != null { return known }
 
 	target := cx.hir.funcs[fid.to_int()].clone()
 	var wpnames = ["__env"]
@@ -862,9 +863,20 @@ export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
 			span: span.clone(),
 			param_is_var: wpvars,
 			param_defaults: wpdefs,
+			adapter_of: fid.to_int(),
 		)
 	)
+	cx.fn_adapters[fid] = wfid
+	return wfid
+}
 
+// A closure value for the function `fid`, through its adapter. The checker checks `fid`
+// too.
+export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
+	cx.pending_funcs.append(fid)
+
+	target := cx.hir.funcs[fid.to_int()].clone()
+	wfid := fn_adapter(cx, fid, span.clone())
 	sig_vars := (0..target.param_types.length()).map(
 		k => k < target.param_is_var.length() and target.param_is_var[k]
 	)

@@ -120,6 +120,8 @@ export type Checker {
 	narrowed Map[String, UInt32] = Map[String, UInt32]()
 	enum_index Map[String, UInt32] = Map[String, UInt32]()
 	pending_funcs List[UInt32] = []
+	// The adapter of each plain function used as a value, by function id.
+	fn_adapters Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	// The function of `@std/core` that builds the `Error` of a failed native status
 	// (`-2` before it is looked up, `-1` when core is not loaded).
 	status_error_fid Int = -2
