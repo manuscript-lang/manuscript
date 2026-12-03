@@ -690,6 +690,11 @@ export fn check_type_node_unknowns(var cx Checker, ast Ast, ty_node UInt32) Void
 	if name_id == 0 {
 		if ex + 1 < ast.extra.length() and (ast.extra[ex] == 2 or ast.extra[ex] == 3) {
 			check_type_node_unknowns(cx, ast, ast.extra[ex + 1])
+
+			// `T!E` names the error type too.
+			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
+				check_type_node_unknowns(cx, ast, ast.extra[ex + 2])
+			}
 			return
 		}
 
