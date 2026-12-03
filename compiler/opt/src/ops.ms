@@ -16,6 +16,7 @@ import (
 	MOP_LOCAL_STORE,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
+	MOP_STR_JOIN,
 	MirFunc from "@mir/mir.ms",
 	is_binary_val_op,
 	is_extra_pair_val_op,
@@ -91,7 +92,7 @@ export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Vo
 		return
 	}
 
-	if op == MOP_CALL or op == MOP_STRUCT_INIT {
+	if op == MOP_CALL or op == MOP_STRUCT_INIT or op == MOP_STR_JOIN {
 		ex := f.b[i].to_int()
 		argc := f.extra[ex].to_int()
 		for k in 0..argc {
@@ -230,7 +231,7 @@ export fn clone_inst_into(
 		return
 	}
 
-	if op == MOP_CALL or op == MOP_STRUCT_INIT {
+	if op == MOP_CALL or op == MOP_STRUCT_INIT or op == MOP_STR_JOIN {
 		ex := rb.to_int()
 		argc := src.extra[ex]
 		nex := dst.push_extra(argc)

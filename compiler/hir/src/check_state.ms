@@ -169,6 +169,24 @@ export type Checker {
 	known_callees Map[String, UInt32] = Map[String, UInt32]()
 	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
+	// Inside a lambda body: its result is not the enclosing function's.
+	in_lambda Bool = false
+	// The statement being checked follows a bare `void`, which drops its value on
+	// purpose.
+	after_void Bool = false
+	// The function whose body is being checked (index into `hir.funcs`), -1 outside
+	// one; the instance each generic instance was first asked for from; where the call
+	// that asks is.
+	active_fn Int = -1
+	mono_parent Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	call_span Span = span_none()
+	// Locals holding a function literal with parameter defaults: a call may leave those
+	// out.
+	lenient_calls Map[String, Bool] = Map[String, Bool]()
+	// The block of the function body being checked: its last call is a statement, while
+	// the last call of any other block may be the value of an `if` or `match`.
+	body_block UInt32 = 0
+	value_tail Bool = false
 	stdlib_root String = ""
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()

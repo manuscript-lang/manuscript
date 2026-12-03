@@ -517,6 +517,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.type_subst = cx.fn_substs[i].clone()
 		cx.current_ret = cx.hir.funcs[i].ret_type
 		cx.current_fn = cx.hir.funcs[i].name.clone()
+		cx.active_fn = i
 		cx.current_purity = if cx.hir.funcs[i].is_extern {
 			PURITY_EFFECTFUL
 		} else {
@@ -554,6 +555,8 @@ export fn check_ast_impl(ast Ast) HirModule {
 					const_defs.append(def_h)
 				}
 			}
+
+			cx.body_block = cx.body_nodes[i]
 
 			body_hir := check_block(cx, ast, cx.body_nodes[i])
 			cx.hir.funcs[i].body = prepend_const_defs(cx, const_defs, body_hir)

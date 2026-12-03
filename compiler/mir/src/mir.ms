@@ -142,6 +142,7 @@ export MOP_DROP UInt8 := 107  // a=local_id, b=flag_local_id or MIR_NONE, ty=dro
 export MOP_STACK_LOW UInt8 := 108  // a=headroom bytes, b=0 (ty=MIR_TY_BOOL): the stack pointer is within a of the segment limit
 export MOP_MAP_UPDATE UInt8 := 110  // a=map_ptr_val, b=extra_idx -> [key_val, initial_val, change_fn_val] (ty=MIR_TY_VOID): one probe; the change runs on the value in place
 export MOP_STR_SCALAR_TEXT UInt8 := 113  // a=str, b=byte_offset (ty=MIR_TY_STRING): the scalar that starts at the offset
+export MOP_STR_JOIN UInt8 := 114  // a=0, b=extra_idx -> [n, part0, ...] (ty=MIR_TY_STRING): the parts (strings, or integers in decimal) in one allocation
 export MOP_LIST_SORT_CMP UInt8 := 111  // a=list_ptr_val, b=compare_closure_val (ty=MIR_TY_VOID): stable sort by the closure
 // The unwind stage inserts it (design/proposals/self-hosted-unwinding.md).
 export MOP_UNWINDING UInt8 := 112  // a=0, b=0 (ty=MIR_TY_BOOL): the running task is leaving for a posted fault or a cancel

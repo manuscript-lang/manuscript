@@ -20,6 +20,8 @@ uint8_t *msrt_string_open(size_t total, MsString *out);
 uint8_t *msrt_string_extend(MsJoinFrame *frame, size_t extra);
 /* Releases the block `msrt_string_extend` left behind. */
 void msrt_string_close(MsJoinFrame *frame);
+/* Copies the bytes of `*s` to `dst` and returns the address after them. */
+uint8_t *msrt_string_write(const MsString *s, uint8_t *dst);
 /* Writes `v` in decimal to `buffer` (at least 20 bytes) and returns its length. */
 size_t msrt_int_format(int64_t v, uint8_t *buffer);
 

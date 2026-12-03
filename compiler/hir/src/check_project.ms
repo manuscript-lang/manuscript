@@ -1567,6 +1567,7 @@ fn check_project_hir_opts(
 			cx.moved_locals.clear()
 			cx.current_ret = cx.hir.funcs[i].ret_type
 			cx.current_fn = cx.hir.funcs[i].name.clone()
+			cx.active_fn = i
 			cx.current_purity = if cx.hir.funcs[i].is_extern {
 				PURITY_EFFECTFUL
 			} else {
@@ -1603,6 +1604,7 @@ fn check_project_hir_opts(
 			}
 
 			if not cx.hir.funcs[i].is_extern {
+				cx.body_block = cx.body_nodes[i]
 				cx.hir.funcs[i].body = check_block(cx, mod.ast, cx.body_nodes[i])
 				if not mod.is_stdlib {
 					check_hir_fallthrough(cx, i, mod.ast, cx.body_nodes[i])

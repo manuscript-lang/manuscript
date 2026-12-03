@@ -155,6 +155,16 @@ export fn check_hir_fallthrough(
 	) == TY_VOID { return }
 	if hir_block_flow(cx, f.body).reach != REACH_YES { return }
 
+	// A body with an error of its own has no trustworthy flow: the error stands in for
+	// the paths it hid.
+	for d in cx.hir.diags {
+		if (
+			d.span.file == f.span.file
+			and d.span.start >= f.span.start
+			and d.span.end <= f.span.end
+		) { return }
+	}
+
 	ret := type_show(cx.hir, f.ret_type)
 	cx.report(
 		f.span.clone(),

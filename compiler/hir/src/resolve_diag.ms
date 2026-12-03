@@ -313,6 +313,19 @@ fn emit_point_resolution(
 	)
 }
 
+export fn report_ambiguous_case(var cx Checker, move span Span, name String) Void {
+	emit_point_resolution(
+		cx,
+		span.file,
+		span.start,
+		"MS2001",
+		f"ambiguous alternative case {name}; qualify it with its type, e.g. Type.{name}",
+		false,
+		Span(span.file, 0, 0),
+		"",
+	)
+}
+
 export fn report_unknown_binding(var cx Checker, move span Span, name String) Void {
 	file := span.file
 	off := span.start
@@ -644,7 +657,6 @@ fn is_known_type_name(cx Checker, name String) Bool {
 		or name == "String"
 		or name == "Void"
 		or name == "Never"
-		or name == "Bytes"
 		or name == "Promise"
 		or name == "Range"
 		or name == "?"

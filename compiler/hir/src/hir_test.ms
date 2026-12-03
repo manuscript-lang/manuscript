@@ -1666,3 +1666,61 @@ test "a method value of a user generic receiver keeps the receiver's copy" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "a method written over a receiver pattern serves the instances that fit it" {
+	src := """
+		type Box[T] {
+			value T
+		}
+		fn Box[fn(Int) T].apply(x Int) T {
+			return self.value(x)
+		}
+		fn render(value Int) String => f"{value}"
+		fn main() String {
+			return Box(render).apply(3)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a receiver pattern does not serve an instance it does not match" {
+	src := """
+		type Box[T] {
+			value T
+		}
+		fn Box[fn(Int) T].apply(x Int) T {
+			return self.value(x)
+		}
+		fn main() Int {
+			return Box(3).apply(3)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_true(hir.diags.length() >= 1)?
+}
+
+test "an Optional pattern reads a nullable's value and its null" {
+	src := """
+		fn f(o Int?) Int {
+			match o {
+				Optional.some(n) => return n
+				Optional.null => return 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a map literal takes the value type it is written for" {
+	src := """
+		export fn main() Int {
+			m Map[String, Int?] := {"a": 1, "b": null}
+			l List[Int?] := [1, null]
+			return l.length() + m.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}

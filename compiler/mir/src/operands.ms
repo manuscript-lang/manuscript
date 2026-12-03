@@ -78,6 +78,7 @@ import (
 	MOP_STR_EQ,
 	MOP_STR_INDEX_OF,
 	MOP_STR_IS_EMPTY,
+	MOP_STR_JOIN,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
@@ -235,7 +236,7 @@ export fn operands_of(f MirFunc, id UInt32) List[UInt32] {
 		return out
 	}
 
-	if op == MOP_CALL or op == MOP_STRUCT_INIT {
+	if op == MOP_CALL or op == MOP_STRUCT_INIT or op == MOP_STR_JOIN {
 		ex := rb.to_int()
 		argc := f.extra[ex].to_int()
 		for k in 0..argc {

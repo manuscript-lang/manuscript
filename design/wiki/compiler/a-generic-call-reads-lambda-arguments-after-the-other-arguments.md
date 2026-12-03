@@ -14,4 +14,6 @@
 
 - `Set(items)` and `Set[T](items)` call the stdlib's `List.to_set` (`set_from_list`); a bound method value the builtin table does not list, and which does not change its receiver, is the stdlib declaration specialised to the receiver (`builtin_method_instance`), with a list receiver copied.
 
-Open: receivers like `fn Box[fn(Int) T].apply` (the parser keeps no pattern for a non-name receiver argument), and binding type parameters through generic enum arguments.
+- A method whose receiver names a pattern (`fn Box[fn(Int) T].apply`) keeps the written type nodes (`Ast.receiver_args`); `instantiate_struct` matches them against the instance's arguments (`match_receiver_patterns`) and the names left open become the method's type parameters. A name that is already a known type binds nothing, but only for such methods: a plain `T` may resolve in the caller's scope.
+
+Open: binding type parameters through generic enum arguments.
