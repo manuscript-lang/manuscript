@@ -754,7 +754,11 @@ test "rejects unknown field assignment and non-assignable const/fn/enum field ta
 	expect_equal(hir.diags.length(), 6)?
 	expect_true(hir.diags[0].message.contains("a constant takes literals"))?
 	expect_equal(hir.diags[1].phase, "resolution")?
-	expect_true(hir.diags.any(d => d.message.contains("assignment requires a type field")))?
+	expect_true(
+		hir.diags.any(
+			d => (d.message.contains("assignment requires a type field"))
+		)
+	)?
 }
 
 test "suggest_closest and suggest_list match C suggest.c behavior" {
