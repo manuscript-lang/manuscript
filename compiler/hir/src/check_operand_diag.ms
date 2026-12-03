@@ -1,0 +1,137 @@
+// The diagnostic for binary operands that do not share one type, worded as C's
+// `check/exprs_mismatch.c`. Only pairs that cannot be told apart from a mistake are
+// reported: two different primitives, or an Optional, a Result or a function beside a
+// primitive. Everything else stays with the later operator checks.
+import (
+	Checker from "./check_state.ms",
+	type_show from "./type_show.ms",
+	TY_BOOL,
+	TY_INT,
+	TY_STRING,
+	fn_ty_idx,
+	is_float_type,
+	is_fn_ty,
+	is_int_type,
+	is_nullable_ty,
+	is_result_ty,
+	nullable_inner from "./types.ms",
+	BOP_ADD,
+	BOP_DIV,
+	BOP_EQ,
+	BOP_GE,
+	BOP_GT,
+	BOP_LE,
+	BOP_LT,
+	BOP_MUL,
+	BOP_NE,
+	BOP_SUB from "@syntax/ast.ms",
+	Span from "@syntax/span.ms",
+)
+
+fn is_simple(ty UInt32) Bool {
+	return is_int_type(ty) or is_float_type(ty) or ty == TY_BOOL or ty == TY_STRING
+}
+
+// A function, an Optional or a Result: nothing a primitive operand can meet.
+fn is_odd(ty UInt32) Bool {
+	return is_fn_ty(ty) or is_nullable_ty(ty) or is_result_ty(ty)
+}
+
+fn operands_differ(cx Checker, op, left, right UInt32) Bool {
+	if left == right { return false }
+	if is_simple(left) and is_simple(right) { return true }
+
+	equality := op == BOP_EQ or op == BOP_NE
+	if equality and is_nullable_ty(left) and nullable_inner(left) == right { return false }
+	if equality and is_nullable_ty(right) and nullable_inner(right) == left { return false }
+
+	return (is_simple(right) and is_odd(left)) or (is_simple(left) and is_odd(right))
+}
+
+fn operator_text(op UInt32) String {
+	if op == BOP_EQ { return "==" }
+	if op == BOP_NE { return "!=" }
+	if op == BOP_LT { return "<" }
+	if op == BOP_GT { return ">" }
+	if op == BOP_LE { return "<=" }
+	if op == BOP_GE { return ">=" }
+	if op == BOP_ADD { return "+" }
+	if op == BOP_SUB { return "-" }
+	if op == BOP_MUL { return "*" }
+	if op == BOP_DIV { return "/" }
+
+	return "%"
+}
+
+// A method named without its call, beside the type it returns.
+fn uncalled_function(cx Checker, function, other UInt32) Bool {
+	if not is_fn_ty(function) or is_fn_ty(other) { return false }
+
+	i := fn_ty_idx(function)
+	return cx.hir.fn_sig_params[i].is_empty() and cx.hir.fn_sig_rets[i] == other
+}
+
+fn optional_hint(cx Checker, actual, other UInt32) String? {
+	if not is_nullable_ty(actual) or is_nullable_ty(other) { return null }
+	return f"{type_show(cx.hir, actual)} may be absent; test it first with 'if x != null', or give a default with 'x or default'"
+}
+
+fn result_hint(cx Checker, actual, other UInt32) String? {
+	if not is_result_ty(actual) or cx.result_ok(
+		actual
+	) != other { return null }
+	return "unwrap it with a trailing '?' inside a function that returns a compatible Result, with 'if value := x', or with '.get()'"
+}
+
+fn int_float_mix(a, b UInt32) Bool {
+	return (
+		(is_int_type(a) and is_float_type(b))
+		or (is_float_type(a) and is_int_type(b))
+	)
+}
+
+fn text_times_int(a, b UInt32) Bool {
+	return (a == TY_STRING and b == TY_INT) or (a == TY_INT and b == TY_STRING)
+}
+
+fn operand_hint(cx Checker, op, a, b UInt32) String {
+	if uncalled_function(cx, a, b) or uncalled_function(cx, b, a) {
+		return "this is a method, not a property; call it with parentheses, as in `xs.length()`"
+	}
+
+	optional := optional_hint(cx, a, b) or optional_hint(cx, b, a)
+	if optional != null { return optional }
+
+	result := result_hint(cx, a, b) or result_hint(cx, b, a)
+	if result != null { return result }
+	if int_float_mix(a, b) {
+		return "convert the Int with value.to_float(), or the Float with value.truncate_to_int() (returns Int?)"
+	}
+	if op == BOP_MUL and text_times_int(a, b) {
+		return "to repeat text write text.repeat(count), which returns a String"
+	}
+
+	return "convert one side so both have one type (e.g. interpolate into text with f\"{value}\", or convert between Int and Float)"
+}
+
+// Reports operands that differ; true when it did, so the operator's own checks skip.
+export fn report_operand_mismatch(
+	var cx Checker,
+	op,
+	left,
+	right UInt32,
+	move at Span,
+) Bool {
+	if cx.has_error_ty(
+		left
+	) or cx.has_error_ty(right) { return false }
+	if not operands_differ(cx, op, left, right) { return false }
+
+	hint := operand_hint(cx, op, left, right)
+	cx.report(
+		at,
+		"MS3001",
+		f"operator operands require the same independently known type, found {type_show(cx.hir, left)} {operator_text(op)} {type_show(cx.hir, right)}; {hint}",
+	)
+	return true
+}
