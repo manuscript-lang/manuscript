@@ -3816,11 +3816,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return cx.hir.add_node(HK_LIST_NEW, TY_ANY, 0, 0, span)
 		}
 
-		var checked = List[UInt32]()
-		for i in 0..cnt {
-			checked.append(check_expr(cx, ast, ast.extra[ex + i]))
-		}
-
+		checked := (0..cnt).map(i => check_expr(cx, ast, ast.extra[ex + i]))
 		ety := settle_enum_ty(cx, checked.map(h => cx.hir.ty(h)))
 		var elems = [coerce_expr(cx, checked[0], ety, span.clone())]
 
