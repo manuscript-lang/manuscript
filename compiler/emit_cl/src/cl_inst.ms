@@ -322,7 +322,7 @@ import (
 	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop from "@mir/mir.ms",
-	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
+	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sig_types.ms",
 )
 
 export type ClFnCx {

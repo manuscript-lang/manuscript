@@ -7,6 +7,8 @@
 import (
 	Checker from "./check_state.ms",
 	ImportItem, import_fix from "./import_fix.ms",
+	import_point, unknown_module_hint from "./resolve_modules.ms",
+	is_prelude_type_name from "./resolve_prelude.ms",
 	ensure_std_exports from "./std_exports.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
 	AST_NONE,
@@ -24,87 +26,6 @@ import (
 	ProjectGraph from "@syntax/graph.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
-
-// Exact MS_PRELUDE_TYPES list from src/abi/prelude.h.
-export fn is_prelude_type_name(name String) Bool {
-	return (
-		name == "Equal"
-		or name == "Stringable"
-		or name == "Comparable"
-		or name == "Hashable"
-		or name == "Clonable"
-		or name == "Optional"
-		or name == "Result"
-		or name == "Error"
-		or name == "List"
-		or name == "Map"
-		or name == "Set"
-		or name == "ListEntry"
-		or name == "MapEntry"
-	)
-}
-
-export fn is_intrinsic_name(name String) Bool {
-	return (
-		name == "Bool"
-		or name == "Int"
-		or name == "Float"
-		or name == "Int8"
-		or name == "Int16"
-		or name == "Int32"
-		or name == "Int64"
-		or name == "UInt8"
-		or name == "UInt16"
-		or name == "UInt32"
-		or name == "UInt64"
-		or name == "Float32"
-		or name == "Float64"
-		or name == "String"
-		or name == "Void"
-		or name == "Never"
-	)
-}
-
-export fn report_intrinsic_reuse(var cx Checker, move span Span, name String) Void {
-	pt := Span(span.file, span.start, span.start)
-	cx.hir.diags.append(
-		Diagnostic(
-			"resolution",
-			pt,
-			f"duplicate or intrinsic name {name}; this name is already declared, imported, or built in, so rename one of them",
-			code: "MS2001",
-		)
-	)
-}
-
-// The prelude's constructor names: a declaration cannot reuse one.
-export fn is_prelude_constructor_name(name String) Bool {
-	return name == "some" or name == "null" or name == "ok" or name == "error"
-}
-
-export fn report_constructor_reuse(var cx Checker, move span Span, name String) Void {
-	pt := Span(span.file, span.start, span.start)
-	cx.hir.diags.append(
-		Diagnostic(
-			"resolution",
-			pt,
-			f"declaration {name} reuses a prelude constructor name; rename it, because {name} always refers to the prelude case",
-			code: "MS2001",
-		)
-	)
-}
-
-export fn report_prelude_reuse(var cx Checker, move span Span, name String) Void {
-	pt := Span(span.file, span.start, span.start)
-	cx.hir.diags.append(
-		Diagnostic(
-			"resolution",
-			pt,
-			f"declaration {name} reuses a prelude name; rename it, because {name} always refers to the standard declaration",
-			code: "MS2001",
-		)
-	)
-}
 
 type BindingHabit {
 	text String
@@ -467,101 +388,6 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 		Span(0, 0, 0),
 		"",
 	)
-}
-
-// The module name below `@std/` without its package folder and extension: `net/http.ms`
-// is `http`.
-fn module_stem(name String) String {
-	path := if name.ends_with(".ms") {
-		name.slice(0, name.length() - 3)
-	} else {
-		name.clone()
-	}
-	if path == "test/test" or path == "test/bench" { return after_last_slash(path) }
-
-	for package in [
-		"collections/", "concurrency/", "data/", "io/", "math/", "net/", "os/"
-	] {
-		if path.starts_with(package) {
-			return path.slice(package.length(), path.length())
-		}
-	}
-	return path
-}
-
-fn after_last_slash(text String) String {
-	at := text.last_index_of("/")
-	if at == null { return text.clone() }
-
-	return text.slice(at + 1, text.length())
-}
-
-// The bundled module a missing module path most likely meant: the same file under
-// another folder, else the one whose stem is closest. `written` is the path below
-// `@std/`.
-fn suggest_module(cx Checker, written String) String? {
-	names := cx.std_exports.modules.map(sm => sm.slice(5, sm.length()).clone())
-	stems := names.map(n => module_stem(n))
-	closest := suggest_closest(module_stem(written), stems)
-	base := after_last_slash(written)
-	for n in names {
-		if after_last_slash(n) == base { return n.clone() }
-	}
-	if closest == null { return null }
-
-	for n in names {
-		if module_stem(n) == closest { return n.clone() }
-	}
-	return null
-}
-
-// What follows "unknown standard module" for a path no bundled module has, when `name`
-// was imported from it: the module that fits it, else the one that exports `name`.
-fn unknown_module_hint(cx Checker, spec, name String) String {
-	written := if spec.starts_with("@std/") {
-		spec.slice(5, spec.length())
-	} else {
-		spec.clone()
-	}
-	chosen := suggest_module(cx, written)
-	var fits = false
-	if chosen != null {
-		fits = (cx.std_exports.exported.get(f"@std/{chosen}") or Set[String]()).contains(
-			name
-		)
-	}
-
-	elsewhere := cx.std_exports.any_map.get(name)
-	if not fits and elsewhere != null and not is_prelude_type_name(name) {
-		return f"; {name} is exported by another standard module, so write: import {name} from \"{elsewhere}\""
-	}
-	if chosen != null { return f"; did you mean '@std/{chosen}'?" }
-
-	return ""
-}
-
-// Where a new import goes: the top of the module, or below a leading comment block (a
-// header) set apart by a blank line.
-fn import_point(source String) Int {
-	bytes := source.view_bytes()
-	n := bytes.length()
-	var offset = 0
-	var lines = 0
-
-	while offset + 1 < n and bytes.get(offset) == 47 and bytes.get(offset + 1) == 47 {
-		while offset < n and bytes.get(
-			offset
-		) != 10 { offset += 1 }
-		if offset < n { offset += 1 }
-		lines += 1
-	}
-
-	if lines == 0 or offset >= n or bytes.get(
-		offset
-	) != 10 { return 0 }
-
-	while offset < n and bytes.get(offset) == 10 { offset += 1 }
-	return offset
 }
 
 export fn report_unknown_type(var cx Checker, move span Span, name String) Void {
