@@ -31,6 +31,7 @@ import (
 	TK_LPAREN,
 	TK_MINUS,
 	TK_NEWLINE,
+	TK_NULL,
 	TK_PIPE,
 	TK_QUESTION,
 	TK_RBRACE,
@@ -165,12 +166,13 @@ export fn fmt_token_space(tokens List[FmtTok], at Int) Bool {
 		cur == TK_LPAREN
 		and (
 			prev == TK_IDENT
+			or prev == TK_NULL
 			or prev == TK_RPAREN
 			or prev == TK_RBRACKET
 			or prev == TK_FN
 		)
 	) {
-		if prev == TK_IDENT {
+		if prev == TK_IDENT or prev == TK_NULL {
 			return tokens[at].lo != tokens[at - 1].hi
 		}
 		if prev != TK_RPAREN {

@@ -591,8 +591,25 @@ export fn fmt_paragraph_breaks(
 						block_stmt_count(ast, id) == 2
 						and ast.tag(cur) == NK_RETURN
 					)
-					need := (
+					prev_in_var_group := (
+						var_groups.get(
+							line_of_offset(
+								starts,
+								ast.span(
+									prev
+								).start.to_int(),
+							)
+						) != null
+					)
+					prev_blocks := (
 						para_block(ast, prev)
+						and not (
+							prev_in_var_group
+							and para_is_binding(ast, cur)
+						)
+					)
+					need := (
+						prev_blocks
 						or para_block(ast, cur)
 						or (
 							para_guard_stmt(ast, prev)

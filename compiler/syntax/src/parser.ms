@@ -4187,6 +4187,12 @@ fn var Parser.parse_single_pattern() UInt32 {
 				if is_contextual_name(self.peek()) and self.peek_at(1) == TK_COLON {
 					self.pos += 2
 				}
+
+				if not is_contextual_name(self.peek()) and self.peek() != TK_UNDERSCORE {
+					_bad := self.expect_name()
+					break
+				}
+
 				sub_pats.append(self.parse_pattern())
 				self.skip_newlines()
 
