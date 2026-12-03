@@ -1,6 +1,6 @@
 # Generated sorts for a known comparator in the self-hosted compiler
 
-* Status: **Proposed** (2026-12-03). Matches C `ms` (`src/compiler/opt/opt_sortgen*.c`); no language change.
+* Status: **Stage 1 implemented** (2026-12-03); stage 2 waits for `self-host-llvm-inlining.md`. Follows C `ms` (`src/compiler/opt/opt_sortgen*.c`); no language change.
 * Authors: [Claude](https://claude.ai/code)
 * Implementation: the PR that adds this file
 * Supersedes / Extracted from: follows `self-hosted-known-closures.md`; algorithm from `opt_sortgen_drift.c`
@@ -16,6 +16,10 @@
 Instruction counts for 1M records (callgrind): C `ms` 1.42 G, ms1 3.27 G. The sort part is 0.82 G in C `ms` (`sort.part.closure`, `sort.ins.closure`, the comparator inlined) and about 1.75 G in ms1: `merge_halves` 815 M, the `.sortcmp` thunk 288 M, the lambda 230 M, `memcpy` 215 M, `ms_unwinding` 134 M. The thunk, the closure call and the unwinding tests are the cost of not knowing the comparator; the merge sort also does more moves than C's quicksort on random data.
 
 Today `ms1` already has the other half: `specialise_closure_args` gives a known closure passed to a function its own copy. The sort is the one higher-order operation that leaves for the runtime, so no copy exists to specialise.
+
+## What changed after measuring
+
+Stage 1 is written as LLVM IR in `compiler/emit/src/emit_sort.ms`, not as MIR: the runtime's own merge sort (same steps, same comparison order) for one element type and one comparator, called directly. It needs no new MIR ops. Cranelift keeps the runtime sort (Debug only). Result on 1M records: 3.27 G to 2.24 G instructions, wall 347 to 323 ms against 215 ms for C `ms`. The comparator still is not inlined: its blocks have their address taken for the trace tables, so LLVM refuses, and C gets inlining from its MIR inliner and scopes. Stage 2 (inline the comparator, then quicksort for random data) therefore waits for `self-host-llvm-inlining.md`.
 
 ## Proposed solution
 

@@ -3,6 +3,7 @@
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
 	is_plain_scalar, probe_definitions, probe_sym from "./emit_probe.ms",
+	emit_sort_functions from "./emit_sort.ms",
 	Layout,
 	boxed_case_size,
 	boxed_field_offsets,
@@ -1247,6 +1248,17 @@ fn emit_list_op(
 			lines.append(f"  call void @msrt_list_sort_ints(ptr %v{a}, i64 {b})")
 		}
 
+		return true
+	}
+
+	if op == MOP_LIST_SORT_CMP and f.ops[b.to_int()] == MOP_CLOSURE {
+		// The closure is built here, so its code is known: the sort made for it calls the
+		// code directly (`emit_generated_sorts`).
+		et := list_elem_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %sce{id} = extractvalue \{ ptr, ptr \} %v{b}, 1")
+		lines.append(
+			f"  call void @.sort.{et}.{f.a[b.to_int()]}(ptr %v{a}, ptr %sce{id})"
+		)
 		return true
 	}
 
@@ -3989,6 +4001,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		body := lines.join("\n")
 		emit_scalar_cmps(body, lines)
 		emit_sort_thunks(module, body, lines)
+		emit_generated_sorts(module, lines)
 	}
 
 	if dbg.enabled {
@@ -4171,6 +4184,44 @@ fn emit_float_cmp(body String, var lines List[String], sym, ty String) Void {
 	lines.append("  %r = sub i64 %g64, %l64")
 	lines.append("  ret i64 %r")
 	lines.append("}")
+}
+
+// The sort of each (element type, comparator code) a `list.sort_cmp` of a closure built in
+// the same function asks for.
+fn emit_generated_sorts(module MirModule, var lines List[String]) Void {
+	var done = Set[String]()
+
+	for f in module.funcs {
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		for blk in f.blocks {
+			for id in blk.insts {
+				i := id.to_int()
+				if f.ops[i] != MOP_LIST_SORT_CMP { continue }
+
+				cv := f.b[i].to_int()
+				if f.ops[cv] != MOP_CLOSURE { continue }
+
+				et := list_elem_ty(module, f.tys[f.a[i].to_int()])
+				g := f.a[cv]
+				k := f"{et}.{g}"
+				if done.contains(k) { continue }
+
+				done.add(k.clone())
+
+				var prelude = List[String]()
+				emit_stack_region(prelude)
+				emit_unwinding_address(prelude)
+				emit_sort_functions(
+					k,
+					llvm_ty(module, et),
+					f"@ms_fn_{module.funcs[g.to_int()].name}",
+					prelude,
+					lines,
+				)
+			}
+		}
+	}
 }
 
 // For each list element type, the function the runtime sort calls with the compare
