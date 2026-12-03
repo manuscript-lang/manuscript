@@ -137,3 +137,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A call checks the bounds of its inferred type arguments](a-call-checks-the-bounds-of-its-inferred-type-arguments.md): `report_unmet_type_bounds`, MS3000 for `twice(handle)`, `max(Point, Point)`, interface bounds.
 - [A Data bound walks a type for what cannot be sent](a-data-bound-walks-a-type-for-what-cannot-be-sent.md): `check_data.ms`, MS3000 "does not satisfy Data" for functions, resources, non-String keys.
 - [A failing line is left out of the delimiter count](a-failing-line-is-left-out-of-the-delimiter-count.md): `Lexer.resync` ignores the delimiters a failing line opens, so a later stray `}` is reported.
+- [A statement ends at its line](a-statement-ends-at-its-line.md): `Parser.end_statement` and `end_hint`, "expected end of statement" with C's advice.

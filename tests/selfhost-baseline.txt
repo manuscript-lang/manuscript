@@ -115,17 +115,11 @@ check diagnostics/syntax/ms1000-expected-a-name-found
 check diagnostics/syntax/ms1000-expected-a-name-found-interface-interface-is
 check diagnostics/syntax/ms1000-expected-an-expression-found-and-write-a
 check diagnostics/syntax/ms1000-expected-an-expression-found-else-else-continues
-check diagnostics/syntax/ms1000-expected-end-of-statement-found-commas-separate
-check diagnostics/syntax/ms1000-expected-end-of-statement-found-commas-separate-2
-check diagnostics/syntax/ms1000-expected-end-of-statement-found-else-put
-check diagnostics/syntax/ms1000-expected-end-of-statement-found-else-put-2
 check diagnostics/syntax/ms1000-expected-found-3
 check diagnostics/syntax/ms1000-expected-found-number-1-block-headers-fn
 check diagnostics/syntax/ms1000-expected-found-number-1-block-headers-fn-2
 check diagnostics/syntax/ms1000-expected-text-in-double-quotes-found
 check diagnostics/syntax/ms1000-expected-text-in-double-quotes-found-2
-check diagnostics/syntax/ms1000-expected-the-type-of-cause-after-its
-check diagnostics/syntax/ms1000-for-binds-one-name-or-one-pattern
 check diagnostics/syntax/ms1000-function-types-and-case-payloads-cannot-have
 check diagnostics/syntax/ms1000-impl-was-removed-declare-each-method-beside-81
 check diagnostics/syntax/ms1000-let-is-not-a-manuscript-declaration-keyword
@@ -142,7 +136,6 @@ check diagnostics/syntax/ms1001-unknown-text-escape-q-valid-escapes-are-3
 check diagnostics/syntax/ms1001-unterminated-text-literal-text-must-close-with-7
 check diagnostics/syntax/ms1001-unterminated-text-literal-text-must-close-with-8
 check diagnostics/syntax/reserved-word-as-variable-name
-check diagnostics/syntax/ternary-conditional
 check diagnostics/syntax/var-self-parameter
 check diagnostics/types/assigned-element-needs-clone
 check diagnostics/types/borrowed-place-into-var-needs-clone
