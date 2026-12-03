@@ -8,8 +8,10 @@ import (
 	receiver_bounds,
 	receiver_first_params,
 	type_set_members from "./intrinsic_members.ms",
+	member_names from "./member_hint.ms",
 	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
+	TY_ERROR,
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_STRING,
@@ -25,6 +27,8 @@ import (
 	is_struct_ty,
 	nullable_inner,
 	struct_idx from "./types.ms",
+	Ast, TypeParamInfo from "@syntax/ast.ms",
+	Span from "@syntax/span.ms",
 )
 
 // Whether every part of `ty` is Hashable. A type under test is not: a recursive value
@@ -110,6 +114,38 @@ export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 		)
 	}
 
+	return meets_interface(cx, ty, bound)
+}
+
+// Whether `ty` has every operation of the interface `bound` names by its own
+// methods; a bound that names no interface, or a type whose operations are not
+// listed here (a collection, a function), counts as met.
+fn meets_interface(var cx Checker, ty UInt32, bound String) Bool {
+	iface := cx.resolve_type(bound)
+	if iface == TY_ERROR or not cx.iface_types.contains(
+		iface
+	) { return true }
+
+	known := (
+		is_struct_ty(ty)
+		or is_enum_ty(ty)
+		or is_int_type(ty)
+		or is_float_type(ty)
+		or ty == TY_STRING
+		or ty == TY_BOOL
+	)
+	if not known or cx.iface_types.contains(ty) { return true }
+
+	have := member_names(cx, ty)
+
+	for fid in cx.hir.structs[struct_idx(iface)].iface_methods {
+		name := cx.hir.funcs[fid.to_int()].name
+		at := name.last_index_of("__") or 0
+		if not have.contains(
+			name.slice(at + 2, name.length())
+		) { return false }
+	}
+
 	return true
 }
 
@@ -122,7 +158,7 @@ fn holds_function(var cx Checker, ty UInt32) Bool {
 }
 
 // C's words for a type that does not meet `bound`.
-fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) String {
+export fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) String {
 	shown := type_show(cx.hir, ty)
 
 	if bound == "Numeric" {
@@ -268,4 +304,38 @@ export fn unmet_clone(var cx Checker, ty UInt32) String? {
 	if satisfies(cx, ty, "Clonable") { return null }
 
 	return ""
+}
+
+// Reports the first type argument of the call at `span` that fails the bound its type
+// parameter declares (`fn twice[T Clonable]` called with a resource), and answers
+// whether one did.
+export fn report_unmet_type_bounds(
+	var cx Checker,
+	callee_ast Ast,
+	infos List[TypeParamInfo],
+	targs List[UInt32],
+	move span Span,
+) Bool {
+	for k in 0..infos.length() {
+		if k >= targs.length() or targs[k] == TY_ERROR { continue }
+
+		for node in infos[k].bounds {
+			bound := callee_ast.strings.get(callee_ast.lhs(node)).clone()
+			if satisfies(cx, targs[k], bound) { continue }
+
+			cx.report(
+				span,
+				"MS3000",
+				unsatisfied(
+					cx,
+					targs[k],
+					bound,
+					"pass a type that already implements it",
+				),
+			)
+			return true
+		}
+	}
+
+	return false
 }

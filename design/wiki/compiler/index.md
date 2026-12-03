@@ -133,3 +133,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A match on an unknown name reads no names in its arms](a-match-on-an-unknown-name-reads-no-names-in-its-arms.md): arms of a match on an unknown name add no unknown-binding errors; `self` is never unknown.
 - [A set element or map key must be Hashable](a-set-element-or-map-key-must-be-hashable.md): `check_bounds.ms`, MS3021 for a Float, collection, function or resource key.
 - [A list method missing its bound asks for the next form's argument](a-list-method-missing-its-bound-asks-for-the-next-form.md): `missing_member_parameter`, MS3003 for `sort()`/`sorted()` on a type with no `compare`.
+- [A call checks the bounds of its inferred type arguments](a-call-checks-the-bounds-of-its-inferred-type-arguments.md): `report_unmet_type_bounds`, MS3000 for `twice(handle)`, `max(Point, Point)`, interface bounds.
