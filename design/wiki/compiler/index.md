@@ -89,6 +89,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [List append grows a copy of the header](list-append-grows-a-copy-of-the-header.md): keeps the list header in registers; 53 M to 44 M instructions on push/pop.
 - [Interface vtable slots are MIR thunks the inliner folds](interface-vtable-slots-are-mir-thunks-the-inliner-folds.md): `thunks.ms`; var receivers and large methods keep the text thunk.
 - [Calls through a known closure become direct calls](known-closure-calls-become-direct-calls.md): a closure built and called in one function inlines; leftover `unwinding` tests go; the stack-check wrapper is not a trace frame.
+- [Dropping the stack-check add does not speed fib](dropping-the-stack-check-add-does-not-speed-fib.md): -5.5% instructions, no wall-time gain; do not build the guard gap.
 - [A list read once fuses into the loop that builds it](a-list-read-once-fuses-into-its-builder-loop.md): `opt/fuse.ms` removes the temporary lists of `map`/`filter`/`sum` chains.
 - [Concat chains become one join](concat-chains-become-one-join.md): `strjoin.ms` fuses f-string chains into `MOP_STR_JOIN`; one allocation.
 - [An Int sort by the plain order uses the integer sort](an-int-sort-by-the-plain-order-uses-the-integer-sort.md): `sort_order.ms` recognizes the comparator; sort_1M to C parity.
