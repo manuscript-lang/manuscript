@@ -881,3 +881,31 @@ test "interface operation defaults work through generic bounds, views, and bound
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
+
+test "derived hash works on primitives, structs, enums, optionals, and Hashable generics" {
+	src := """
+		type P {
+			x Int
+			name String
+		}
+
+		enum Shape {
+			Dot(x Int)
+			Line(a Int, b Int?)
+		}
+
+		fn code[T Hashable](value T) Int {
+			return value.hash()
+		}
+
+		fn demo() Int {
+			a := code(P(1, "a"))
+			b := code(Line(1, 2))
+			c := code(Dot(1))
+			d := "abc".hash() + 7.hash() + code(true)
+			return a + b + c + d
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
