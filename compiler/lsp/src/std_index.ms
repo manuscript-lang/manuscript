@@ -13,7 +13,7 @@ import (
 	declaration_text, operation_text from "./declaration_text.ms",
 	line_starts, position_at from "./text.ms",
 	fn_receiver from "@hir/intrinsic_members.ms",
-	is_prelude_type_name from "@hir/resolve_diag.ms",
+	is_prelude_type_name from "@hir/resolve_prelude.ms",
 	find_stdlib_root from "@project/stdlib.ms",
 	Ast,
 	NK_CONST_DECL,

@@ -292,6 +292,23 @@ fn free_variable_hint(cx Checker, shown, member String) String {
 	return f"; {shown} has no bound, so it has no operations: bound it where it is declared, as in `fn f[{shown} {named}]` for a function or `fn var Repository[{shown} {named}].add` for a method of a generic type"
 }
 
+// The rewrite for a method a nullable once had, or null when it never had one.
+fn removed_nullable_write(member String) String? {
+	if member == "map" or member == "and_then" or member == "ok_or_else" {
+		return "if x != null { ... }` and use `x"
+	}
+	if member == "get" {
+		return "if x != null { ... }` and use `x`, `x or d` for a fallback, or `x or panic(\"...\")"
+	}
+	if member == "ok_or" { return "ok_or(x, cause)" }
+	if member == "is_none" { return "x == null" }
+	if member == "is_some" { return "x != null" }
+	if member == "get_or" { return "x or d" }
+	if member == "get_or_else" or member == "or_else" { return "x or compute()" }
+
+	return null
+}
+
 export fn report_unknown_member(
 	var cx Checker,
 	move span Span,
@@ -300,6 +317,17 @@ export fn report_unknown_member(
 	on_field Bool = false,
 	unmet String = "",
 ) Void {
+	removed := if is_nullable_ty(ty) { removed_nullable_write(member) } else { null }
+
+	if removed != null {
+		cx.report(
+			span,
+			"MS3000",
+			f"a nullable has no method `{member}`; write `{removed}`",
+		)
+		return
+	}
+
 	names := member_names(cx, ty)
 	var hint = ""
 	before := habit_before_payload(cx, ty, member)
