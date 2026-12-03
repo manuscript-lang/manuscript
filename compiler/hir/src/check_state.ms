@@ -64,6 +64,7 @@ import (
 	is_nullable_ty,
 	is_promise_ty,
 	is_result_ty,
+	is_set_ty,
 	is_struct_ty,
 	list_idx,
 	make_nullable_ty,
@@ -1127,6 +1128,12 @@ fn Checker.lookup_method_fn(rty UInt32, mname String) UInt32? {
 		self.hir.structs[struct_idx(rty)].name.clone()
 	} else if is_enum_ty(rty) {
 		self.hir.enums[enum_idx(rty)].name.clone()
+	} else if is_list_ty(rty) {
+		"List"
+	} else if is_map_ty(rty) {
+		"Map"
+	} else if is_set_ty(rty) {
+		"Set"
 	} else {
 		type_display(rty)
 	}
