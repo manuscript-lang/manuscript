@@ -329,28 +329,27 @@ fn llvm_escape_bytes(text String) String {
 // never changes while the frame lives, so LLVM may move that load to where it is used.
 INVARIANT_NODE Int := 2000000000
 
-// The address of the running task's `unwinding` byte, into `%ubp<tag>`: the stack
-// region's cell holds the header pointer, and the byte sits at a fixed offset. Each
-// test makes the address itself; the header load is invariant and the rest is pure, so
-// LLVM shares it between tests and moves it to where the first one is. The empty asm
-// hides the frame address's low bits from the compiler (on Windows x64 a leaf
-// function's frame pointer is only 8-aligned, and the folded mask would read the wrong
-// word).
-fn emit_unwinding_address(var lines List[String], tag String) Void {
-	lines.append(f"  %ubf{tag} = call ptr @llvm.frameaddress.p0(i32 0)")
-	lines.append(f"  %ubs{tag} = ptrtoint ptr %ubf{tag} to i64")
-	lines.append(f"  %ubo{tag} = call i64 asm \"\", \"=r,0\"(i64 %ubs{tag})")
-	lines.append(f"  %ubm{tag} = and i64 %ubo{tag}, {-MS_STACK_REGION}")
-	lines.append(
-		f"  %ubc{tag} = add i64 %ubm{tag}, {MS_STACK_REGION - MS_STACK_CELL_HDR}"
-	)
-	lines.append(f"  %ubh{tag} = inttoptr i64 %ubc{tag} to ptr")
-	lines.append(
-		f"  %ubq{tag} = load ptr, ptr %ubh{tag}, !invariant.load !{INVARIANT_NODE}"
-	)
-	lines.append(
-		f"  %ubp{tag} = getelementptr i8, ptr %ubq{tag}, i64 {MS_HDR_UNWINDING}"
-	)
+// The function's frame address, `%fsp`, and the base of its stack region, `%frg`. A
+// region is aligned to its size, so one mask of the frame address finds the cell at its
+// end, which holds the recursion limit and the header pointer; the stack check and the
+// `unwinding` tests share the one mask. The empty asm hides the frame address's low bits
+// from the compiler (on Windows x64 a leaf function's frame pointer is only 8-aligned,
+// and the folded mask would read the wrong word).
+fn emit_stack_region(var lines List[String]) Void {
+	lines.append("  %ffa = call ptr @llvm.frameaddress.p0(i32 0)")
+	lines.append("  %ffi = ptrtoint ptr %ffa to i64")
+	lines.append("  %fsp = call i64 asm \"\", \"=r,0\"(i64 %ffi)")
+	lines.append(f"  %frg = and i64 %fsp, {-MS_STACK_REGION}")
+}
+
+// The address of the running task's `unwinding` byte, into `%ubp`: the cell holds the
+// header pointer, and the byte sits at a fixed offset. The header load is invariant, so
+// LLVM moves it to where it is used.
+fn emit_unwinding_address(var lines List[String]) Void {
+	lines.append(f"  %ubc = add i64 %frg, {MS_STACK_REGION - MS_STACK_CELL_HDR}")
+	lines.append("  %ubh = inttoptr i64 %ubc to ptr")
+	lines.append(f"  %ubq = load ptr, ptr %ubh, !invariant.load !{INVARIANT_NODE}")
+	lines.append(f"  %ubp = getelementptr i8, ptr %ubq, i64 {MS_HDR_UNWINDING}")
 }
 
 // The instruction that leaves the function from a trap path: the fault is posted, so
@@ -1968,17 +1967,13 @@ fn emit_inst(
 		// The limit is the word at the end of the stack's region, which is aligned to
 		// its size, so one mask of the frame address finds it. The empty asm hides the
 		// frame address's low bits from the compiler.
-		lines.append(f"  %fa{id} = call ptr @llvm.frameaddress.p0(i32 0)")
-		lines.append(f"  %sp{id} = ptrtoint ptr %fa{id} to i64")
-		lines.append(f"  %so{id} = call i64 asm \"\", \"=r,0\"(i64 %sp{id})")
-		lines.append(f"  %sm{id} = and i64 %so{id}, {-MS_STACK_REGION}")
 		lines.append(
-			f"  %lc{id} = add i64 %sm{id}, {MS_STACK_REGION - MS_STACK_CELL_LIMIT}"
+			f"  %lc{id} = add i64 %frg, {MS_STACK_REGION - MS_STACK_CELL_LIMIT}"
 		)
 		lines.append(f"  %lp{id} = inttoptr i64 %lc{id} to ptr")
 		lines.append(f"  %lv{id} = load i64, ptr %lp{id}")
 		lines.append(f"  %lm{id} = add i64 %lv{id}, {a}")
-		lines.append(f"  %v{id} = icmp ult i64 %sp{id}, %lm{id}")
+		lines.append(f"  %v{id} = icmp ult i64 %fsp, %lm{id}")
 		return
 	}
 
@@ -3070,7 +3065,14 @@ fn emit_func_with_dbg(
 		lines.append(f"  store {llvm_ty(module, f.local_types[p])} %p{p}, ptr %l{p}")
 	}
 
-	if f.ops.contains(MOP_UNWINDING) { emit_unwinding_address(lines, "") }
+	if f.ops.contains(
+		MOP_UNWINDING
+	) or f.ops.contains(
+		MOP_STACK_LOW
+	) { emit_stack_region(lines) }
+	if f.ops.contains(
+		MOP_UNWINDING
+	) { emit_unwinding_address(lines) }
 	lines.append("  br label %bb0")
 
 	entry_allocas_at := entry_end
