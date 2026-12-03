@@ -40,8 +40,9 @@ No language change. Every function that can recurse starts with a stack check; b
 
 ## Measured benefit
 
-- `fib(42)`, Release, median of 7 runs, one machine: self-hosted before 1.39 s, after 1.63 s (+17%), C 1.08 s. The check is the same few instructions as C's (mask, load, add, compare); the gap to C was already 29% before this change and comes from the optimizer (C inlines `fib` into itself). `fib` is the worst case: it does nothing but call.
-- Stack cost: each checked frame grows by the frame record (8 bytes for `fib`), kept on the cold path only in what it executes, not in frame size.
+- `fib(42)`, Release, median of 7 runs, one machine: self-hosted before 1.39 s, after 1.63 s (+17%); C 1.08 s with its check, 1.02 s with the check switched off (+6%).
+- Why: the check is the same six instructions as C's (mask, load, add, compare, branch), verified in the disassembly of both; `fib` does nothing but call, so each call pays about two cycles. C pays less per run because its optimizer unrolls `fib` into itself and checks about a third as often. Removing the frame slot (a build with no slot at all) and a `sub`-then-compare form of the check gave the same 1.63 s, so neither is the cost; a dynamic slot was slower (2.1 s).
+- Stack cost: each checked frame grows by the frame record (16 bytes for `fib`); no measurable time cost.
 
 ## Components touched
 
