@@ -1,6 +1,7 @@
 // HIR -> packed SoA MIR lowering with explicit CFG blocks and checked arithmetic ops.
 import (
 	boxed_enums from "./boxing.ms",
+	name_closures from "./display.ms",
 	MIR_NONE,
 	MIR_TY_RESULT_BASE,
 	MOP_ADD_CHK,
@@ -40,6 +41,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
@@ -308,6 +310,32 @@ fn LowerFn.scalar_call_fits(op UInt8, vals List[UInt32], ty UInt32) Bool {
 		if self.func.tys[v.to_int()] != want { return false }
 	}
 	return true
+}
+
+// A list literal of Int literals that is only read (indexed) is a borrowed view of
+// constant data, not a list built at run time: a module constant such as a table of
+// round constants is read this way at every use (MIR_NONE when `node` is anything
+// else).
+fn var LowerFn.const_list_view(hir HirModule, node UInt32, move span Span) UInt32 {
+	if hir.tag(node) != HK_LIST_LIT { return MIR_NONE }
+
+	ex := hir.lhs(node).to_int()
+	cnt := hir.extra[ex].to_int()
+	if cnt == 0 { return MIR_NONE }
+
+	var values = List[Int]()
+
+	for i in 0..cnt {
+		item := hir.extra[ex + 1 + i]
+		if hir.tag(
+			item
+		) != HK_INT_LIT or hir.ty(item) != TY_INT { return MIR_NONE }
+
+		values.append(hir.ints[hir.lhs(item).to_int()])
+	}
+
+	id := self.func.add_list_const(values)
+	return self.func.emit(self.cur, MOP_LIST_CONST_VIEW, hir.ty(node), id, 0, span)
 }
 
 fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UInt32 {
@@ -1291,7 +1319,11 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_LIST_GET {
-		lv := self.lower_expr(hir, hir.lhs(node))
+		var lv = self.const_list_view(hir, hir.lhs(node), span.clone())
+		if lv == MIR_NONE {
+			lv = self.lower_expr(hir, hir.lhs(node))
+		}
+
 		iv := self.lower_expr(hir, hir.rhs(node))
 		return self.func.emit(self.cur, MOP_LIST_GET, ty, lv, iv, span)
 	}
@@ -2968,6 +3000,7 @@ export fn lower_hir_with_own(
 	for target in adapted {
 		funcs.append(lower_adapter(hir, target))
 	}
+	name_closures(funcs)
 
 	var default_funcs = List[List[UInt32]]()
 

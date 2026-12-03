@@ -146,6 +146,7 @@ export MOP_STR_JOIN UInt8 := 114  // a=0, b=extra_idx -> [n, part0, ...] (ty=MIR
 // Scalar operations the runtime's `ms-op` annotations name (scalar_ops.ms): a=lhs,
 // b=rhs for the first eleven (ty=MIR_TY_INT, wrapping), a=value for the rest (the bit
 // counts give Int, the last five Float64).
+export MOP_LIST_CONST_VIEW UInt8 := 134  // a=list_consts_idx, b=0 (ty=List[Int]): a borrowed view of constant data, capacity 0, nothing frees it
 export MOP_BIT_AND UInt8 := 115
 export MOP_BIT_OR UInt8 := 116
 export MOP_BIT_XOR UInt8 := 117
@@ -243,10 +244,15 @@ export type MirFunc {
 	strings List[String]
 	blocks List[MirBlock]
 	param_is_var List[Bool] = []
+	// The values of each constant list a MOP_LIST_CONST_VIEW names.
+	list_consts List[List[Int]] = []
 	// The function this one only calls, with its own parameters, and returns what it
 	// returns: the stack check of a function whose code moved to `<name>.body`. The call
 	// reuses the frame, so the check is not a frame of its own in a fault trace.
 	tail_callee Int = -1
+	// What a fault trace calls the function when its name does not say (a lambda):
+	// empty otherwise.
+	display String = ""
 	local_is_ptr List[Bool] = []
 	scopes List[MirScope] = []
 	// The scope of each instruction, as long as the last instruction that has one; a
@@ -350,6 +356,12 @@ fn var MirFunc.new_block() UInt32 {
 fn var MirFunc.add_int(value Int) UInt32 {
 	id := self.ints.length().to_uint32() or 0
 	self.ints.append(value)
+	return id
+}
+
+fn var MirFunc.add_list_const(move values List[Int]) UInt32 {
+	id := self.list_consts.length().to_uint32() or 0
+	self.list_consts.append(values)
 	return id
 }
 
