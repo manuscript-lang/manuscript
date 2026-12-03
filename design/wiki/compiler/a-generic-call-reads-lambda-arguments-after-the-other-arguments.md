@@ -16,4 +16,6 @@
 
 - A method whose receiver names a pattern (`fn Box[fn(Int) T].apply`) keeps the written type nodes (`Ast.receiver_args`); `instantiate_struct` matches them against the instance's arguments (`match_receiver_patterns`) and the names left open become the method's type parameters. A name that is already a known type binds nothing, but only for such methods: a plain `T` may resolve in the caller's scope.
 
-Open: binding type parameters through generic enum arguments.
+- A generic enum applied to arguments is one `HirEnum` per argument list (`instantiate_enum`, `generic_base`/`type_args`, `mono_enums`), so `Opt[Int]` and `Opt[String]` differ. A case takes its instance from the expected type (`cx.expected_enum`), else from its payloads (`enum_case_instance`); a case that fixes nothing keeps the base enum's type until a list literal or `match` settles on a sibling's instance (`settle_enum_ty`, `retype_unfixed_case`) or `coerce_expr` retypes it. Proposal: `design/proposals/ms1-generic-enum-instances.md`.
+
+Open: MS3080 for a case nothing fixes, `Choice[String].Found(v)` patterns, and `if`/`else` joins of an unfixed case.

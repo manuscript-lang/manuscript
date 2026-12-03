@@ -1712,3 +1712,23 @@ test "an Optional pattern reads a nullable's value and its null" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "two instances of a generic enum are different types" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn show(o Opt[String]) Int {
+			return match o {
+				Opt.Has(v) => v.length()
+				Opt.None => 0
+			}
+		}
+		fn main() Int {
+			return show(Opt.Has(3))
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_true(hir.diags.length() >= 1)?
+}

@@ -3,6 +3,7 @@ import (
 	Checker from "./check_state.ms",
 	HIR_NONE,
 	HK_CAST,
+	HK_ENUM_INIT,
 	HK_FLOAT_LIT,
 	HK_IF,
 	HK_IFACE_BOX,
@@ -26,7 +27,9 @@ import (
 	TY_NULL,
 	TY_SET_BASE,
 	TY_UINT8,
+	enum_idx,
 	fn_ty_idx,
+	is_enum_ty,
 	is_float_type,
 	is_fn_ty,
 	is_int_type,
@@ -301,6 +304,23 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 
 	ety := cx.hir.ty(node)
 	if ety == expected or ety == TY_ERROR or ety == TY_NEVER { return node }
+	if (
+		is_enum_ty(ety)
+		and is_enum_ty(expected)
+		and cx.hir.tag(node) == HK_ENUM_INIT
+		and cx.hir.enums[enum_idx(expected)].generic_base == enum_idx(
+			ety
+		).to_uint32()
+	) {
+		// A case that fixed none of its enum's arguments takes the expected instance.
+		return cx.hir.add_node(
+			HK_ENUM_INIT,
+			expected,
+			enum_idx(expected).to_uint32() or 0,
+			cx.hir.rhs(node),
+			span,
+		)
+	}
 	if (
 		ety == TY_FLOAT64
 		and expected == TY_FLOAT32
