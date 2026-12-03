@@ -2,6 +2,7 @@
 // Enforces Manuscript's one-owner model (use-after-move, loop-carried move,
 // branch-conditional drop flags, and overwrite drops on `var` reassignment).
 import (
+	plan_drops from "./drops.ms",
 	DropSite,
 	FnOwnFacts,
 	OWN_LIVE,
@@ -12,6 +13,8 @@ import (
 	is_copy_type,
 	join_state from "./facts.ms",
 	check_moves from "./moves.ms",
+	analyze from "@flow/facts.ms",
+	build from "@flow/flow.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_AND,
@@ -2023,7 +2026,6 @@ fn check_func_ownership(
 	var field_last = Map[String, Int]()
 	var whole_last = List[Int]()
 	var last_by = List[Int]()
-	var facts = FnOwnFacts(func.id, [], [], [])
 
 	for pass in 0..2 {
 		var checker = own_checker_new(
@@ -2050,25 +2052,27 @@ fn check_func_ownership(
 			continue
 		}
 
-		owners := (0..checker.state.length()).map(i => checker.is_owned_local(i))
 		diags.extend(checker.diags)
-		facts = FnOwnFacts(
-			fn_id: checker.func.id,
-			exit_drops: checker.exit_drops.clone(),
-			overwrite_drops: checker.overwrite_drops.clone(),
-			needs_drop_flag: checker.needs_drop_flag.clone(),
-			move_nodes: checker.move_nodes.clone(),
-			skip_closes: checker.skip_closes.clone(),
-			cond_closes: checker.cond_closes.clone(),
-			owner_locals: owners,
-		)
 	}
 
 	closure_at := closures.get(func.id) or HIR_NONE
-	moved := check_moves(hir, func, cloned, tables, closure_at, mutates)
+	flow := build(hir, func, cloned.clone(), mutates, closure_at)
+	graph := analyze(flow)
+	moved := check_moves(hir, func, flow, graph, tables, closure_at)
 	diags.extend(moved.diags)
+
+	plan := plan_drops(func, flow, graph)
 	if closure_at != HIR_NONE { mutates[func.id] = moved.changed.clone() }
-	return facts
+	return FnOwnFacts(
+		fn_id: func.id,
+		exit_drops: plan.exit_drops.clone(),
+		overwrite_drops: plan.overwrite_drops.clone(),
+		needs_drop_flag: plan.needs_drop_flag.clone(),
+		move_nodes: plan.move_nodes.clone(),
+		skip_closes: plan.skip_closes.clone(),
+		cond_closes: plan.cond_closes.clone(),
+		owner_locals: plan.owner_locals.clone(),
+	)
 }
 
 // `tables` are the line tables of the modules, by file; messages that name a position need them.

@@ -4,14 +4,8 @@
 // carried the same state by hand.
 import (
 	type_looks from "@flow/copies.ms",
-	Facts, NO_USE, analyze, back_step, live_out, overlap_use from "@flow/facts.ms",
-	FE_BIND,
-	FE_MOVE,
-	FE_MUTATE,
-	FE_SET,
-	Flow,
-	build,
-	captures_changed from "@flow/flow.ms",
+	Facts, NO_USE, back_step, live_out, overlap_use from "@flow/facts.ms",
+	FE_BIND, FE_MOVE, FE_MUTATE, FE_SET, Flow, captures_changed from "@flow/flow.ms",
 	NO_PLACE from "@flow/places.ms",
 	HIR_NONE, HK_CLOSURE, HirFunc, HirModule from "@hir/hir.ms",
 	is_struct_ty, struct_idx from "@hir/types.ms",
@@ -57,14 +51,12 @@ export type Moves {
 export fn check_moves(
 	hir HirModule,
 	func HirFunc,
-	cloned List[Bool],
+	flow Flow,
+	facts Facts,
 	tables List[LineTable],
 	closure_at UInt32,
-	hold mutates Map[UInt32, List[UInt32]],
 ) Moves {
 	var diags = List[Diagnostic]()
-	flow := build(hir, func, cloned.clone(), mutates, closure_at)
-	facts := analyze(flow)
 	locals := flow.places.locals
 	places := flow.places.count()
 

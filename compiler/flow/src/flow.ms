@@ -151,6 +151,10 @@ export type Event {
 	place, node UInt32
 	// For FE_BIND: the local that views or takes `place`.
 	into UInt32 = NO_PLACE
+	// The expression that reads the place (for a take that is not `node` itself, such
+	// as a closure's capture or the source of a binding), or HIR_NONE when it is
+	// `node`.
+	reader UInt32 = HIR_NONE
 }
 
 export type FlowBlock {
@@ -393,7 +397,9 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 		)
 
 		if takes {
-			self.emit(FE_MOVE, place, id)
+			self.flow.blocks[self.cur].events.append(
+				Event(FE_MOVE, place, id, NO_PLACE, cap)
+			)
 		} else {
 			self.operand(cap, USE_READ)
 		}
@@ -880,7 +886,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	entry := self.hir.tag(shown) == HK_LIST_GET
 	kind := if entry or boxed { FE_LOOK } else { FE_BIND }
 	if entry { self.entry_views.append(into) }
-	self.flow.blocks[self.cur].events.append(Event(kind, src, node, into))
+	self.flow.blocks[self.cur].events.append(Event(kind, src, node, into, shown))
 	return true
 }
 
