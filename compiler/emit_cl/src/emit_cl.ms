@@ -35,6 +35,7 @@ import (
 	ms_cl_new,
 	ms_cl_ret,
 	ms_cl_seal_all from "./cl_ffi.ms",
+	emit_cl_glue_funcs from "./cl_glue.ms",
 	ClFnCx,
 	alloc_slot_addr,
 	emit_inst,
@@ -454,6 +455,14 @@ export fn emit_cranelift_object_with_debug(
 		ms_cl_fn_free(b)
 		ms_cl_free(c)
 		return error(Error(thunk_err))
+	}
+
+	glue_err := emit_cl_glue_funcs(b, module, dt, rt)
+
+	if glue_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(glue_err))
 	}
 
 	has_tables := main_idx >= 0 and module.uses_runtime

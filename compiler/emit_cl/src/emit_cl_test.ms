@@ -31,6 +31,7 @@ import (
 	ms_cl_new from "./cl_ffi.ms",
 	build_line_table from "./cl_rt.ms",
 	emit_cranelift_object, emit_cranelift_object_with_debug from "./emit_cl.ms",
+	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
@@ -52,6 +53,7 @@ import (
 	MIR_TY_VOID,
 	MOP_ADD_CHK,
 	MOP_CAST,
+	MOP_DROP,
 	MOP_FCONST,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
@@ -73,6 +75,7 @@ import (
 	MOP_STRUCT_INIT,
 	MOP_STR_JOIN,
 	MOP_STR_JOIN_GROW,
+	MOP_VALUE_COPY,
 	MirEnum,
 	MirModule,
 	MirStruct,
@@ -539,6 +542,47 @@ test "emits MOP_STR_JOIN and MOP_STR_JOIN_GROW in Cranelift" {
 	f.terminate(bb, MOP_RET, j1, 0, msp)
 
 	mod := MirModule(funcs: [f], uses_runtime: true)
+	obj_res := emit_cranelift_object(cl_lib, mod)
+	expect_true(not obj_res.is_error())?
+	expect_true(obj_res.get().length() > 100)?
+}
+
+test "emits drop and copy glue for structs, enums, and nullables in Cranelift" {
+	cl_lib := environment().get_or(Map[String, String]()).get("MS_CRANELIFT") or ""
+	if cl_lib.is_empty() { return }
+
+	rec_ty := MIR_TY_STRUCT_BASE
+	en_ty := MIR_TY_ENUM_BASE
+	opt_ty := MIR_TY_NULLABLE_BASE + MIR_TY_STRING
+	var f = mir_func_new("glue_demo", false, 0, [rec_ty, en_ty, opt_ty], MIR_TY_VOID)
+	bb := f.new_block()
+	msp := f.spans[0].clone()
+	rv := f.emit(bb, MOP_LOCAL_LOAD, rec_ty, 0, 0, msp.clone())
+	_rc := f.emit(bb, MOP_VALUE_COPY, rec_ty, rv, 0, msp.clone())
+	_d0 := f.emit(bb, MOP_DROP, rec_ty, 0, MIR_NONE, msp.clone())
+	_d1 := f.emit(bb, MOP_DROP, en_ty, 1, MIR_NONE, msp.clone())
+	_d2 := f.emit(bb, MOP_DROP, opt_ty, 2, MIR_NONE, msp.clone())
+	f.terminate(bb, MOP_RET, 0, 0, msp)
+
+	mod := MirModule(
+		funcs: [f],
+		structs: [
+			MirStruct(
+				name: "Holder",
+				field_types: [MIR_TY_STRING, MIR_TY_INT],
+			)
+		],
+		enums: [
+			MirEnum(
+				name: "Choice",
+				flat_field_types: [MIR_TY_STRING],
+				case_flat_offsets: [0, 1],
+				case_names: ["Text", "Empty"],
+				flat_field_names: ["s"],
+			)
+		],
+		uses_runtime: true,
+	)
 	obj_res := emit_cranelift_object(cl_lib, mod)
 	expect_true(not obj_res.is_error())?
 	expect_true(obj_res.get().length() > 100)?
