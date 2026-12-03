@@ -127,14 +127,7 @@ export fn analyze(flow Flow) Facts {
 // it a new value.
 fn liveness(flow Flow) List[List[Bool]] {
 	locals := flow.places.locals
-	var live = List[List[Bool]]()
-
-	for _b in 0..flow.blocks.length() {
-		var row = List[Bool]()
-		for _l in 0..locals { row.append(false) }
-		live.append(row)
-	}
-
+	var live = flow.blocks.map(b => (0..locals).map(l => false))
 	var changed = true
 
 	while changed {
@@ -145,8 +138,7 @@ fn liveness(flow Flow) List[List[Bool]] {
 		while b > 0 {
 			b -= 1
 
-			var row = List[Bool]()
-			for l in 0..locals { row.append(false) }
+			var row = (0..locals).map(l => false)
 			for next in flow.blocks[b].succs {
 				for l in 0..locals {
 					if live[next][l] { row[l] = true }
