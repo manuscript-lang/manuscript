@@ -91,7 +91,7 @@ import (
 )
 
 fn drops_enabled() Bool => (
-	environment().get_or(Map[String, String]()).get("MS_DROPS") == "1"
+	environment().get_or(Map[String, String]()).get("MS_DROPS") != "0"
 )
 
 fn note(msg String) Void {

@@ -1206,7 +1206,16 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	// never takes ownership from it (the closure can run again).
 	entry := self.hir.tag(entry_node) == HK_LIST_GET
 	capture := self.closure_at != HIR_NONE and self.flow.places.root(src) == 0
-	kind := if entry or boxed or unwrapped or capture { FE_LOOK } else { FE_BIND }
+	kind := if (
+		entry
+		or boxed
+		or (unwrapped and not self.flow.mutable[into.to_int()])
+		or capture
+	) {
+		FE_LOOK
+	} else {
+		FE_BIND
+	}
 	if entry { self.entry_views.append(into) }
 	self.flow.blocks[self.cur].events.append(Event(kind, src, node, into, shown))
 	return true
