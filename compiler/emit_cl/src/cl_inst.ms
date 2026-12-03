@@ -1216,10 +1216,14 @@ fn emit_list_op(
 		ep := ms_cl_binary(b, CL_IADD, data_ptr, off)
 		ev := load_val(b, module, elem_ty, ep, 0)
 
+<<<<<<< HEAD
 		if elem_ty == ty {
 			// A list of optionals pops an optional: the element is the answer.
 			store_val(b, module, elem_ty, ev, out, 0)
 		} else if is_boxed_opt(module, ty) {
+=======
+		if is_boxed_opt(module, ty) {
+>>>>>>> origin/main
 			store_boxed_some(b, module, rt, ty, ev, out)
 		} else {
 			ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
@@ -1509,6 +1513,7 @@ fn emit_map_op(
 		return true
 	}
 
+<<<<<<< HEAD
 	if op == MOP_MAP_GET and val_ty == ty {
 		// A map of optionals answers an optional: the value is written as it is, and an
 		// absent key leaves the zero optional.
@@ -1525,6 +1530,8 @@ fn emit_map_op(
 		return true
 	}
 
+=======
+>>>>>>> origin/main
 	if op == MOP_MAP_GET and is_boxed_opt(module, ty) {
 		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
 		inner := ty - MIR_TY_NULLABLE_BASE
