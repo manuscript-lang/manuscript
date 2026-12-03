@@ -326,6 +326,7 @@ import (
 	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop from "@mir/mir.ms",
+	type_needs_drop from "@mir/needs_drop.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sig_types.ms",
 )
 
@@ -1335,7 +1336,17 @@ fn emit_list_op(
 
 	// The Debug build does not free what it owns, so a copy of the value is the value.
 	if op == MOP_VALUE_COPY {
-		cx.vals[i] = cx.vals[a.to_int()]
+		if not type_needs_drop(module, ty) {
+			cx.vals[i] = cx.vals[a.to_int()]
+			return true
+		}
+
+		src := spill_to_ptr(b, module, ty, cx.vals[a.to_int()])
+		out := alloc_slot_addr(b, module, ty)
+		desc := ms_cl_data_addr(b, type_desc_data_id(dt, ty))
+		fn_id := rt_declare(rt, "msrt_slot_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+		_r := ms_cl_call(b, fn_id, [desc, src, out], 0)
+		cx.vals[i] = if is_scalar_ty(ty) { load_val(b, module, ty, out, 0) } else { out }
 		return true
 	}
 
@@ -3048,6 +3059,13 @@ fn emit_cl_drop_slot(
 		_r := ms_cl_call(b, fn_id, [obj], 0)
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
+		return
+	}
+
+	if type_needs_drop(module, ty) {
+		desc := ms_cl_data_addr(b, type_desc_data_id(dt, ty))
+		fn_id := rt_declare(rt, "msrt_slot_drop", [CL_I64, CL_I64], CL_NO_RET)
+		_r := ms_cl_call(b, fn_id, [desc, slot], 0)
 	}
 }
 

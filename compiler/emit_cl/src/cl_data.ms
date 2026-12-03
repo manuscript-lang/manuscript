@@ -7,24 +7,30 @@ import (
 	bit_and, shift_right_unsigned from "@std/math/math.ms",
 
 	TY_ERROR_VAL, declare_thunk_sig, map_or_set_idx, type_layout from "./cl_abi.ms",
+	CL_EXT_NONE,
+	CL_I64,
 	CL_IMPORT,
 	CL_LOCAL,
 	CL_RELOC_DATA,
 	CL_RELOC_FUNC,
 	ms_cl_declare_data,
 	ms_cl_declare_func,
-	ms_cl_define_data from "./cl_ffi.ms",
+	ms_cl_define_data,
+	ms_cl_sig_new,
+	ms_cl_sig_param from "./cl_ffi.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
+	MIR_TY_FN_BASE,
 	MIR_TY_INT,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
 	MIR_TY_INT8,
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
+	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
@@ -32,8 +38,11 @@ import (
 	MIR_TY_UINT32,
 	MIR_TY_UINT64,
 	MIR_TY_UINT8,
+	MOP_DROP,
 	MOP_IFACE_BOX,
+	MOP_VALUE_COPY,
 	MirModule from "@mir/mir.ms",
+	enum_needs_drop, struct_needs_drop, type_needs_drop from "@mir/needs_drop.ms",
 )
 
 export type ClIfaceVtable {
@@ -51,6 +60,9 @@ export type ClDataTable {
 	desc_lists List[UInt32]
 	desc_maps List[UInt32]
 	desc_extra Map[UInt32, UInt32]
+	drop_fns Map[UInt32, UInt32]
+	copy_fns Map[UInt32, UInt32]
+	glue_tys List[UInt32]
 	vtables List[ClIfaceVtable]
 	vtable_map Map[String, UInt32]
 }
@@ -94,7 +106,7 @@ fn push_zeros(var out List[UInt8], count Int) Void {
 	}
 }
 
-fn define_type_desc(
+fn define_type_desc_glue(
 	c UInt64,
 	data_id,
 	size,
@@ -104,6 +116,10 @@ fn define_type_desc(
 	inner0 UInt32,
 	has_inner1 Bool,
 	inner1 UInt32,
+	has_drop Bool,
+	drop_fn UInt32,
+	has_copy Bool,
+	copy_fn UInt32,
 ) Void {
 	var raw = List[UInt8]()
 	push_u32_le(raw, size)
@@ -131,7 +147,66 @@ fn define_type_desc(
 		raddends.append(0)
 	}
 
+	if has_drop {
+		roffs.append(32)
+		rkinds.append(CL_RELOC_FUNC)
+		rtargets.append(drop_fn)
+		raddends.append(0)
+	}
+
+	if has_copy {
+		roffs.append(40)
+		rkinds.append(CL_RELOC_FUNC)
+		rtargets.append(copy_fn)
+		raddends.append(0)
+	}
+
 	ms_cl_define_data(c, data_id, Bytes(raw), 64, 8, roffs, rkinds, rtargets, raddends)
+}
+
+fn define_type_desc(
+	c UInt64,
+	data_id,
+	size,
+	align,
+	kind UInt32,
+	has_inner0 Bool,
+	inner0 UInt32,
+	has_inner1 Bool,
+	inner1 UInt32,
+) Void {
+	define_type_desc_glue(
+		c,
+		data_id,
+		size,
+		align,
+		kind,
+		has_inner0,
+		inner0,
+		has_inner1,
+		inner1,
+		false,
+		0,
+		false,
+		0,
+	)
+}
+
+fn register_glue_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
+	if dt.drop_fns.contains(ty) { return }
+
+	dsig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+
+	dfid := ms_cl_declare_func(c, f".drop_ty.{ty}", dsig, CL_LOCAL)
+	csig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+
+	cfid := ms_cl_declare_func(c, f".copy_ty.{ty}", csig, CL_LOCAL)
+	dt.drop_fns[ty] = dfid
+	dt.copy_fns[ty] = cfid
+	dt.glue_tys.append(ty)
 }
 
 export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
@@ -180,7 +255,34 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 	lay := type_layout(module, ty)
 	did := ms_cl_declare_data(c, f".desc_ty.{ty}", CL_LOCAL, false, false)
 	dt.desc_extra[ty] = did
-	define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
+
+	if (
+		ty >= MIR_TY_NULLABLE_BASE
+		and ty < MIR_TY_FN_BASE
+		and type_needs_drop(module, ty)
+	) {
+		register_glue_fns(c, dt, ty)
+
+		dfid := dt.drop_fns.get(ty) or 0
+		cfid := dt.copy_fns.get(ty) or 0
+		define_type_desc_glue(
+			c,
+			did,
+			lay.size,
+			lay.align,
+			10,
+			false,
+			0,
+			false,
+			0,
+			true,
+			dfid,
+			true,
+			cfid,
+		)
+	} else {
+		define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
+	}
 }
 
 export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
@@ -208,6 +310,9 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		desc_lists: [],
 		desc_maps: [],
 		desc_extra: Map[UInt32, UInt32](),
+		drop_fns: Map[UInt32, UInt32](),
+		copy_fns: Map[UInt32, UInt32](),
+		glue_tys: [],
 		vtables: [],
 		vtable_map: Map[String, UInt32](),
 	)
@@ -333,20 +438,69 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			lay := type_layout(module, MIR_TY_STRUCT_BASE + (si.to_uint32() or 0))
 			sz UInt32 := if st.is_iface { 16 } else { lay.size }
 			al UInt32 := if st.is_iface { 8 } else { lay.align }
-			kind UInt32 := if st.is_word { 5 } else { 6 }
-			define_type_desc(c, did, sz, al, kind, false, 0, false, 0)
+
+			if st.is_word {
+				define_type_desc(c, did, sz, al, 5, false, 0, false, 0)
+			} else if not st.is_iface and struct_needs_drop(module, si) {
+				sty := MIR_TY_STRUCT_BASE + (si.to_uint32() or 0)
+				register_glue_fns(c, dt, sty)
+
+				dfid := dt.drop_fns.get(sty) or 0
+				cfid := dt.copy_fns.get(sty) or 0
+				define_type_desc_glue(
+					c,
+					did,
+					sz,
+					al,
+					10,
+					false,
+					0,
+					false,
+					0,
+					true,
+					dfid,
+					true,
+					cfid,
+				)
+			} else {
+				define_type_desc(c, did, sz, al, 6, false, 0, false, 0)
+			}
 		}
 
 		for ei in 0..module.enums.length() {
 			did := ms_cl_declare_data(c, f".desc_enum.{ei}", CL_LOCAL, false, false)
 			dt.desc_enums.append(did)
 
-			lay := type_layout(module, MIR_TY_ENUM_BASE + (ei.to_uint32() or 0))
-			define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
+			ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
+			lay := type_layout(module, ety)
+
+			if enum_needs_drop(module, ei) {
+				register_glue_fns(c, dt, ety)
+
+				dfid := dt.drop_fns.get(ety) or 0
+				cfid := dt.copy_fns.get(ety) or 0
+				define_type_desc_glue(
+					c,
+					did,
+					lay.size,
+					lay.align,
+					10,
+					false,
+					0,
+					false,
+					0,
+					true,
+					dfid,
+					true,
+					cfid,
+				)
+			} else {
+				define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
+			}
 		}
 
-		// Emit POD descriptors for Nullable, Result, and Promise types used in
-		// collections or promises
+		// Emit descriptors for Nullable, Result, and Promise types used in
+		// collections, aggregates, promises, drops, or value copies.
 		for ty in module.list_elems {
 			ensure_extra_desc(c, module, dt, ty)
 		}
@@ -356,6 +510,16 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		for ty in module.map_vals {
 			ensure_extra_desc(c, module, dt, ty)
 		}
+		for st in module.structs {
+			for ft in st.field_types {
+				ensure_extra_desc(c, module, dt, ft)
+			}
+		}
+		for en in module.enums {
+			for ft in en.flat_field_types {
+				ensure_extra_desc(c, module, dt, ft)
+			}
+		}
 		for pi in 0..module.promise_inners.length() {
 			ensure_extra_desc(
 				c,
@@ -363,6 +527,13 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				dt,
 				MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0),
 			)
+		}
+		for f in module.funcs {
+			for i in 0..f.ops.length() {
+				if f.ops[i] == MOP_DROP or f.ops[i] == MOP_VALUE_COPY {
+					ensure_extra_desc(c, module, dt, f.tys[i])
+				}
+			}
 		}
 
 		// Declare list/map descriptors first so nested lists/maps can reference each

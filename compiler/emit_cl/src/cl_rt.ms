@@ -232,6 +232,15 @@ export fn rt_malloc(var rt ClRt) UInt32 {
 	)
 }
 
+export fn rt_free(var rt ClRt) UInt32 {
+	return rt_declare(
+		rt,
+		if rt.runtime { "msrt_free" } else { "free" },
+		[CL_I64],
+		CL_NO_RET,
+	)
+}
+
 export fn rt_fmod(
 	var rt ClRt
 ) UInt32 => rt_declare(rt, "fmod", [CL_F64, CL_F64], CL_F64)
