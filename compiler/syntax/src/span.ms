@@ -21,6 +21,11 @@ export type Diagnostic {
 	has_end, has_fix Bool = false
 	fix_span Span = Span(0, 0, 0)
 	fix_replacement String = ""
+	// An edit that keeps the source text of `fix_span` and appends `fix_suffix`, in
+	// parentheses when `fix_parens`; `attach_message_fixes` writes `fix_replacement`
+	// once it can read the module source.
+	fix_suffix String = ""
+	fix_parens Bool = false
 }
 
 export type StringTable {

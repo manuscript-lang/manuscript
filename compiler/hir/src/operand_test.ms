@@ -82,3 +82,12 @@ test "assigning to an immutable binding offers var as the fix" {
 	expect_equal(hir.diags[0].fix_replacement, "var value =")?
 	expect_equal(hir.diags[0].fix_span.end - hir.diags[0].fix_span.start, 8)?
 }
+
+test "an Int beside a Float is offered to_float, an uncalled method its parentheses" {
+	mixed := check_ast(parse(0, "fn f(a Float, b Int) Float {\n\treturn a * b\n}\n"))
+	expect_equal(mixed.diags[0].fix_suffix, ".to_float()")?
+	expect_equal(mixed.diags[0].fix_span.end - mixed.diags[0].fix_span.start, 1)?
+
+	literal := check_ast(parse(0, "fn f(a Float) Float {\n\treturn a * 2\n}\n"))
+	expect_equal(literal.diags[0].fix_suffix, ".0")?
+}

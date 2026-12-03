@@ -33,8 +33,41 @@ export fn single_suggestion(message String) String {
 	return rest.slice(0, close_q)
 }
 
+fn all_digits(text String) Bool {
+	if text.is_empty() { return false }
+
+	bytes := text.view_bytes()
+	for i in 0..bytes.length() {
+		if bytes.get(i) < 48 or bytes.get(i) > 57 { return false }
+	}
+	return true
+}
+
+// The edit of a diagnostic that appends to the text it blames: the source text of the
+// span, wrapped in parentheses when asked, then the suffix. A `.0` suffix only follows
+// a literal made of digits.
+fn attach_suffix_fix(move diag Diagnostic, graph ProjectGraph) Diagnostic {
+	mid := diag.fix_span.file.to_int()
+	if mid < 0 or mid >= graph.modules.length() { return diag }
+
+	raw := graph.modules[mid].source
+	lo := diag.fix_span.start.to_int()
+	hi := diag.fix_span.end.to_int()
+	if lo < 0 or hi > raw.length() or lo >= hi { return diag }
+
+	text := raw.slice(lo, hi)
+	if diag.fix_suffix == ".0" and not all_digits(text) { return diag }
+
+	shown := if diag.fix_parens { f"({text})" } else { text }
+	var out = diag.clone()
+	out.has_fix = true
+	out.fix_replacement = f"{shown}{diag.fix_suffix}"
+	return out
+}
+
 fn attach_fix_to_diag(move diag Diagnostic, graph ProjectGraph) Diagnostic {
 	if diag.has_fix { return diag }
+	if not diag.fix_suffix.is_empty() { return attach_suffix_fix(diag, graph) }
 	if diag.phase == "parse" { return diag }
 	if (
 		diag.message.starts_with("unknown case ")

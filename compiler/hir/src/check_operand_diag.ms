@@ -17,6 +17,8 @@ import (
 	is_nullable_ty,
 	is_result_ty,
 	nullable_inner from "./types.ms",
+	AST_NONE,
+	Ast,
 	BOP_ADD,
 	BOP_DIV,
 	BOP_EQ,
@@ -24,10 +26,20 @@ import (
 	BOP_GT,
 	BOP_LE,
 	BOP_LT,
+	BOP_MOD,
 	BOP_MUL,
 	BOP_NE,
 	BOP_OR,
-	BOP_SUB from "@syntax/ast.ms",
+	BOP_SUB,
+	NK_BOOL_LIT,
+	NK_CALL,
+	NK_CALL_EXPR,
+	NK_FLOAT_LIT,
+	NK_IDENT,
+	NK_INDEX,
+	NK_INT_LIT,
+	NK_MEMBER,
+	NK_STR_LIT from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -183,4 +195,72 @@ export fn bare_return_message(cx Checker, ret UInt32) String {
 		"so write 'return <value>'"
 	}
 	return f"bare return requires Void or Void!; this function returns {shown}, {fix}"
+}
+
+// Whether an expression binds tighter than a suffix such as `()` or `.to_float()`.
+fn is_atomic(ast Ast, node UInt32) Bool {
+	tag := ast.tag(node)
+	return (
+		tag == NK_IDENT
+		or tag == NK_MEMBER
+		or tag == NK_CALL
+		or tag == NK_CALL_EXPR
+		or tag == NK_INDEX
+		or tag == NK_INT_LIT
+		or tag == NK_FLOAT_LIT
+		or tag == NK_STR_LIT
+		or tag == NK_BOOL_LIT
+	)
+}
+
+// Marks the mismatch diagnostic at `at` with the repairing edit C attaches: call an
+// uncalled method, or turn the Int beside a Float into a Float.
+export fn attach_operand_fix(
+	var cx Checker,
+	ast Ast,
+	node UInt32,
+	at Int,
+	left,
+	right UInt32,
+) Void {
+	ex := ast.rhs(node).to_int()
+	left_ast := ast.extra[ex]
+	right_ast := ast.extra[ex + 1]
+	op := ast.lhs(node)
+	compound := (
+		(
+			op == BOP_ADD
+			or op == BOP_SUB
+			or op == BOP_MUL
+			or op == BOP_DIV
+			or op == BOP_MOD
+		)
+		and ast.span(node).end - ast.span(node).start == 2
+	)
+	var target = AST_NONE
+	var suffix = ""
+
+	if uncalled_function(cx, left, right) {
+		if is_atomic(ast, left_ast) { target = left_ast }
+		suffix = "()"
+	} else if uncalled_function(cx, right, left) {
+		if is_atomic(ast, right_ast) { target = right_ast }
+		suffix = "()"
+	} else if is_int_type(left) and is_float_type(right) {
+		if not compound { target = left_ast }
+		suffix = if ast.tag(
+			left_ast
+		) == NK_INT_LIT { ".0" } else { ".to_float()" }
+	} else if is_float_type(left) and is_int_type(right) {
+		target = right_ast
+		suffix = if ast.tag(
+			right_ast
+		) == NK_INT_LIT { ".0" } else { ".to_float()" }
+	}
+
+	if target == AST_NONE { return }
+
+	cx.hir.diags[at].fix_span = ast.span(target).clone()
+	cx.hir.diags[at].fix_parens = suffix == ".to_float()" and not is_atomic(ast, target)
+	cx.hir.diags[at].fix_suffix = suffix
 }

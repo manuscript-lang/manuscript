@@ -5,3 +5,5 @@
 `not`, `and` and `or` over a non-Bool, an `if` or `while` condition that is not Bool (`expected Bool, found T (in an if condition)`, blamed on the condition), and a bare `return` in a function that returns a value use C's wording and spans (`check/operands.c`, `bodies.c`, `returns.c`). The `or` hint tells an index (`m[key]`, `xs[i]`) from a Result by the left operand's HIR tag.
 
 `check_constant.ms` ports C's constant-arithmetic check: a division or remainder by a literal zero, and a result outside the integer type, are reported (`division by zero always faults`, `A op B overflows T and always faults`). Only literals and `+ - * / %` over them fold, not named constants, as in C. ms1's `Int` is 64 bits, so the 64-bit overflow guards are explicit; `UInt64` is not folded.
+
+The repairing edits C attaches are ported too. The checker marks the diagnostic with the operand's span and a `fix_suffix` (`()`, `.to_float()`, or `.0` after a digit-only literal), and `attach_message_fixes` writes the replacement once it can read the module source. The edit for `x := ...` followed by an assignment is `var x =`, over the `x :=` the parser records in `Ast.let_head_spans`.

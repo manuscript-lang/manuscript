@@ -47,7 +47,7 @@ import (
 	is_builtin_method,
 	is_word_ty,
 	needs_lvalue_ptr from "./check_methods.ms",
-	bare_return_message from "./check_operand_diag.ms",
+	attach_operand_fix, bare_return_message from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
 	coerce_expr,
 	infer_type_bindings,
@@ -4949,7 +4949,23 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		rhs_raw = check_expr(cx, ast, rhs_ast)
 	}
 
+	reported := cx.hir.diags.length()
 	result := emit_binary_op(cx, op, lhs_raw, rhs_raw, span.clone())
+	if (
+		cx.hir.diags.length() > reported
+		and cx.hir.diags[reported].message.starts_with(
+			"operator operands require"
+		)
+	) {
+		attach_operand_fix(
+			cx,
+			ast,
+			node,
+			reported,
+			cx.hir.ty(lhs_raw),
+			cx.hir.ty(rhs_raw),
+		)
+	}
 	if cx.hir.tag(result) != HK_BLOCK and is_int_type(cx.hir.ty(result)) {
 		report_constant_arithmetic(cx, ast, node, cx.hir.ty(result), span)
 	}
