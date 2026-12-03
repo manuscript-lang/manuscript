@@ -202,9 +202,8 @@ import (
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1
 
-// The element type of a list type; Bytes is a list of UInt8. The allocator of boxed
-// values: the runtime's, so a block is freed by the allocator that made it (mimalloc),
-// not by libc; a program with no runtime has only libc.
+// The allocator of boxed values: the runtime's, so a block is freed by the allocator
+// that made it (mimalloc), not by libc; a program with no runtime has only libc.
 fn alloc_fn(module MirModule) String {
 	return if module.uses_runtime { "msrt_alloc" } else { "malloc" }
 }
@@ -213,6 +212,7 @@ fn free_fn(module MirModule) String {
 	return if module.uses_runtime { "msrt_free" } else { "free" }
 }
 
+// The element type of a list type; Bytes is a list of UInt8.
 fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 	if lty == MIR_TY_BYTES { return MIR_TY_UINT8 }
 	return module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
@@ -3809,27 +3809,13 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
 		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
 		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
-		"exit", "malloc", "msrt_start", "msrt_post_int_overflow", "msrt_post_int_range",
-		"msrt_post_index", "msrt_post_div_zero", "msrt_post_rem_zero",
-		"msrt_io_write_stdout_end", "msrt_io_write_stderr", "msrt_int_to_string",
-		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
-		"msrt_string_append", "msrt_string_extend", "msrt_string_close",
-		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
-		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
-		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view",
-		"msrt_string_view_bytes", "msrt_string_split_view",
-		"msrt_string_split_view_into", "msrt_string_split_at", "msrt_string_replace",
-		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
-		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
-		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
-		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
-		"msrt_bytes_view", "ms_list_extend_grow", "ms_list_reserve",
-		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
-		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
-		"msrt_map_clear", "msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy",
-		"msrt_map_keys", "msrt_map_values", "msrt_string_free", "msrt_bytes_drop",
-		"msrt_list_drop", "msrt_map_drop", "msrt_obj_drop"
+		"ms_list_reserve", "msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend",
+		"msrt_list_remove", "msrt_list_insert", "msrt_list_repeat",
+		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
+		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
+		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
+		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_map_drop",
+		"msrt_obj_drop"
 	] {
 		declared[rt_sym] = true
 	}
