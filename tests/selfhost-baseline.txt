@@ -43,7 +43,6 @@ check diagnostics/names/ms2001-other-is-not-a-case-of-s
 check diagnostics/names/ms2001-unknown-binding-affine-declare-it-with-affine-2
 check diagnostics/names/ms2001-unknown-binding-entries-declare-it-with-entries
 check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it
-check diagnostics/names/ms2001-unknown-binding-node-declare-it-with-node
 check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-3
 check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-4
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-append-on-void
@@ -65,7 +64,6 @@ check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-3
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-4
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-5
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-7
-check diagnostics/names/ms2002-unknown-standard-module-std-queues-ms-did-3
 check diagnostics/names/ms2003-redundant-prelude-import-list-remove-list-from-5
 check diagnostics/names/optional-literal-arm
 check diagnostics/names/optional-qualified-case
@@ -106,7 +104,6 @@ check diagnostics/names/testpatternbindingadvisory-8
 check diagnostics/names/testpreludenamescannotberedeclared-10
 check diagnostics/names/testpreludenamescannotberedeclared-8
 check diagnostics/names/testpreludenamescannotberedeclared-9
-check diagnostics/names/testrecursivetypesrejectunsafeconstructionandhashi-1
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-11
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-6
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-7
@@ -471,7 +468,6 @@ check diagnostics/types/testduplicateparameterreportsonce-1
 check diagnostics/types/testduplicateparameterreportsonce-2
 check diagnostics/types/testequalityinterfacesandhashconsistency-1
 check diagnostics/types/testexpressionconveniencerejections-2
-check diagnostics/types/testexpressionconveniencerejections-3
 check diagnostics/types/testexpressionconveniencerejections-4
 check diagnostics/types/testexpressionconveniencerejections-5
 check diagnostics/types/testexpressionconveniencerejections-6
@@ -528,13 +524,6 @@ check diagnostics/types/unsigned-uint64-reject
 check diagnostics/types/var-entry-borrow-overlap
 check diagnostics/types/var-function-for-reader-function
 check diagnostics/types/var-parameter-moved-out
-check lang/fuzz/types/seed-0063
-check lang/fuzz/types/seed-0084
-check lang/fuzz/types/seed-0104
-check lang/fuzz/types/seed-0133
-check lang/fuzz/types/seed-0136
-check lang/fuzz/types/seed-0194
-check lang/fuzz/types/seed-0208
 check lang/projects/library
 check lang/projects/library-main
 check lang/projects/opaque-reject-case-build
