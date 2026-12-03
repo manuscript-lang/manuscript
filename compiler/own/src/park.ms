@@ -19,6 +19,7 @@ import (
 	HK_LIST_REMOVE,
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
+	HK_MAP_ELEM_ADDR,
 	HK_MOD_CHECKED,
 	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
@@ -77,6 +78,7 @@ fn faults_alone(tag UInt8) Bool {
 		or tag == HK_LIST_GET
 		or tag == HK_LIST_SET
 		or tag == HK_LIST_ELEM_ADDR
+		or tag == HK_MAP_ELEM_ADDR
 		or tag == HK_LIST_INSERT
 		or tag == HK_LIST_REMOVE
 		or tag == HK_STR_CONCAT

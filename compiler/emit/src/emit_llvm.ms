@@ -123,6 +123,7 @@ import (
 	MOP_MAP_CLEAR,
 	MOP_MAP_CLONE,
 	MOP_MAP_CONTAINS,
+	MOP_MAP_ELEM_ADDR,
 	MOP_MAP_GET,
 	MOP_MAP_KEYS,
 	MOP_MAP_LEN,
@@ -352,7 +353,19 @@ fn is_int_record(module MirModule, ty UInt32) Bool {
 // once the optimizer has folded the read away.
 fn is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 	vi := val_id.to_int()
-	if vi > 0 and vi < f.ops.length() and f.ops[vi] == MOP_LOCAL_ADDR { return true }
+
+	if vi > 0 and vi < f.ops.length() {
+		op := f.ops[vi]
+		if (
+			op == MOP_LOCAL_ADDR
+			or op == MOP_FIELD_ADDR
+			or op == MOP_LIST_ELEM_ADDR
+			or op == MOP_MAP_ELEM_ADDR
+		) {
+			return true
+		}
+	}
+
 	if vi <= 0 or vi >= f.ops.length() or f.ops[vi] != MOP_FIELD_GET { return false }
 
 	sty := f.tys[f.a[vi].to_int()]
@@ -1376,6 +1389,29 @@ fn emit_map_op(
 		return true
 	}
 
+	if op == MOP_MAP_ELEM_ADDR {
+		mi := map_or_set_idx(f.tys[a.to_int()])
+		kt := module.map_keys[mi]
+		vt := module.map_vals[mi]
+		kty := llvm_ty(module, kt)
+		kd := type_desc_sym(kt)
+		vd := type_desc_sym(vt)
+		lines.append(f"  %mk{id} = alloca {kty}")
+		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
+
+		probe := probe_sym(module, f.tys[a.to_int()])
+
+		if probe.is_empty() {
+			lines.append(
+				f"  %v{id} = call ptr @msrt_map_get_ptr(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id})"
+			)
+		} else {
+			lines.append(f"  %v{id} = call ptr {probe}(ptr %v{a}, ptr %mk{id})")
+		}
+
+		return true
+	}
+
 	if op == MOP_MAP_UPDATE {
 		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
@@ -2390,6 +2426,7 @@ fn emit_inst(
 			f.ops[b.to_int()] == MOP_LOCAL_ADDR
 			or f.ops[b.to_int()] == MOP_FIELD_ADDR
 			or f.ops[b.to_int()] == MOP_LIST_ELEM_ADDR
+			or f.ops[b.to_int()] == MOP_MAP_ELEM_ADDR
 		) {
 			lines.append(
 				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr @ms_fn_{fn_name}, 0"
@@ -2430,6 +2467,7 @@ fn emit_inst(
 				av_op == MOP_LOCAL_ADDR
 				or av_op == MOP_FIELD_ADDR
 				or av_op == MOP_LIST_ELEM_ADDR
+				or av_op == MOP_MAP_ELEM_ADDR
 			) {
 				cargs.append(f"ptr %v{av}")
 			} else {

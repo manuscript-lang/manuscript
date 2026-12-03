@@ -100,6 +100,7 @@ import (
 	HK_LOCAL_GET,
 	HK_LOCAL_SET,
 	HK_MAP_CONTAINS,
+	HK_MAP_ELEM_ADDR,
 	HK_MAP_ENTRIES,
 	HK_MAP_GET,
 	HK_MAP_KEYS,
@@ -699,6 +700,7 @@ fn check_lambda(
 	saved_ltypes := cx.local_types
 	saved_lmut := cx.local_mut
 	saved_ltemp := cx.local_temp
+	saved_lptr := cx.local_is_ptr
 	saved_narrowed := cx.narrowed
 	saved_scope_locals := cx.scope_locals
 	saved_moved := cx.moved_locals
@@ -715,6 +717,7 @@ fn check_lambda(
 	cx.local_types = []
 	cx.local_mut = []
 	cx.local_temp = []
+	cx.local_is_ptr = []
 	cx.narrowed = Map[String, UInt32]()
 	cx.scope_locals = []
 	cx.moved_locals = Map[UInt32, Bool]()
@@ -878,10 +881,18 @@ fn check_lambda(
 		}
 	}
 
-	lam_local_is_ptr := if ptr_lids.is_empty() {
+	lam_local_is_ptr := if ptr_lids.is_empty() and cx.local_is_ptr.is_empty() {
 		List[Bool]()
 	} else {
-		(0..cx.local_names.length()).map(li => ptr_lids.contains(li.to_uint32() or 0))
+		(0..cx.local_names.length()).map(
+			li => (
+				ptr_lids.contains(li.to_uint32() or 0)
+				or (
+					li < cx.local_is_ptr.length()
+					and cx.local_is_ptr[li]
+				)
+			)
+		)
 	}
 	lam_fid := cx.hir.funcs.length().to_uint32() or 0
 	lam_name := f"__lam_{lam_fid}"
@@ -918,6 +929,7 @@ fn check_lambda(
 	cx.local_types = saved_ltypes
 	cx.local_mut = saved_lmut
 	cx.local_temp = saved_ltemp
+	cx.local_is_ptr = saved_lptr
 	cx.narrowed = saved_narrowed
 	cx.scope_locals = saved_scope_locals
 	cx.moved_locals = saved_moved
@@ -1406,6 +1418,7 @@ fn try_bound_method(
 	saved_ltypes := cx.local_types
 	saved_lmut := cx.local_mut
 	saved_ltemp := cx.local_temp
+	saved_lptr := cx.local_is_ptr
 	saved_narrowed := cx.narrowed
 	saved_scope_locals := cx.scope_locals
 	saved_moved := cx.moved_locals
@@ -1419,6 +1432,7 @@ fn try_bound_method(
 	cx.local_types = []
 	cx.local_mut = []
 	cx.local_temp = []
+	cx.local_is_ptr = []
 	cx.narrowed = Map[String, UInt32]()
 	cx.scope_locals = []
 	cx.moved_locals = Map[UInt32, Bool]()
@@ -1520,6 +1534,7 @@ fn try_bound_method(
 			span: span.clone(),
 			param_is_var: wpvars,
 			param_defaults: wpdefs,
+			local_is_ptr: cx.local_is_ptr.clone(),
 		)
 	)
 	cx.locals = saved_locals
@@ -1529,6 +1544,7 @@ fn try_bound_method(
 	cx.local_types = saved_ltypes
 	cx.local_mut = saved_lmut
 	cx.local_temp = saved_ltemp
+	cx.local_is_ptr = saved_lptr
 	cx.narrowed = saved_narrowed
 	cx.scope_locals = saved_scope_locals
 	cx.moved_locals = saved_moved
@@ -3566,6 +3582,34 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_LET or tag == NK_VAR {
 		name := ast.strings.get(ast.lhs(node)).clone()
+
+		// `var x = xs[i]` and `var x = m[k]` borrow non-scalar entries in place.
+		if (tag == NK_VAR and name != "_" and ast.tag(ast.rhs(node)) == NK_INDEX) {
+			elem_ty := mutable_index_elem_ty(cx, ast, ast.rhs(node))
+
+			if (
+				elem_ty != TY_ERROR
+				and elem_ty != TY_VOID
+				and elem_ty != TY_BOOL
+				and not is_int_type(elem_ty)
+				and not is_float_type(elem_ty)
+			) {
+				ptr_h := check_lvalue_ptr(cx, ast, ast.rhs(node), span.clone())
+
+				if ptr_h != HIR_NONE {
+					cx.check_shadow(name, cx.block_depth(), span.clone(), true)
+
+					id := cx.declare_local(name, cx.hir.ty(ptr_h), true)
+					cx.mark_local_ptr(id)
+					cx.track_binding(id, span.clone())
+
+					head := ast.let_head_spans.get(node)
+					if head != null { cx.let_fix_spans[id] = head.clone() }
+					return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, ptr_h, span)
+				}
+			}
+		}
+
 		init := check_expr(cx, ast, ast.rhs(node))
 		report_uninferred_result(cx, ast, ast.rhs(node))
 		if ast.tag(ast.rhs(node)) == NK_NULL_LIT {
@@ -6782,16 +6826,102 @@ fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UI
 		if base_ptr == HIR_NONE { return HIR_NONE }
 
 		lty := cx.hir.ty(base_ptr)
-		if not is_list_ty(lty) { return HIR_NONE }
 
-		idx_h := check_expr(cx, ast, ast.rhs(expr))
-		ety := cx.list_elem(lty)
-		return cx.hir.add_node(HK_LIST_ELEM_ADDR, ety, base_ptr, idx_h, span)
+		if is_list_ty(lty) {
+			idx_h := check_expr(cx, ast, ast.rhs(expr))
+			ety := cx.list_elem(lty)
+			return cx.hir.add_node(HK_LIST_ELEM_ADDR, ety, base_ptr, idx_h, span)
+		}
+
+		if is_map_ty(lty) {
+			kt := cx.map_key(lty)
+			vt := cx.map_val(lty)
+			raw_k := check_expr_expected(cx, ast, ast.rhs(expr), kt)
+			idx_h := coerce_expr(cx, raw_k, kt, span.clone())
+			mp_id := cx.declare_temp("__mp_b", lty, true)
+			cx.mark_local_ptr(mp_id)
+
+			k_id := cx.declare_temp("__mk_b", kt, false)
+			d_mp := cx.hir.add_node(
+				HK_LOCAL_DEF,
+				TY_VOID,
+				mp_id,
+				base_ptr,
+				span.clone(),
+			)
+			d_k := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, k_id, idx_h, span.clone())
+			g_m0 := cx.hir.add_node(HK_LOCAL_GET, lty, mp_id, 0, span.clone())
+			g_k0 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
+			has_k := cx.hir.add_node(HK_MAP_CONTAINS, TY_BOOL, g_m0, g_k0, span.clone())
+			miss := cx.hir.add_node(HK_NOT, TY_BOOL, has_k, 0, span.clone())
+			g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
+			k_str := if kt == TY_STRING {
+				cx.extern_runtime_call(
+					"msrt_string_quote",
+					[TY_STRING],
+					TY_STRING,
+					[g_k1],
+					span.clone(),
+				)
+			} else {
+				emit_to_string(cx, g_k1, kt, span.clone())
+			}
+			pref := cx.emit_str_lit("map key not found: ", span.clone())
+			msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, pref, k_str, span.clone())
+			panic_h := cx.panic_call(msg, span.clone())
+			iex := cx.hir.push_extra(panic_h)
+			_ie := cx.hir.push_extra(HIR_NONE)
+			chk := cx.hir.add_node(HK_IF, TY_VOID, miss, iex, span.clone())
+			g_mp := cx.hir.add_node(HK_LOCAL_ADDR, lty, mp_id, 0, span.clone())
+			g_k2 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
+			elem := cx.hir.add_node(HK_MAP_ELEM_ADDR, vt, g_mp, g_k2, span.clone())
+			return cx.emit_block_expr(vt, [d_mp, d_k, chk, elem], span)
+		}
+
+		return HIR_NONE
 	}
 
 	// Not a place: it is read as a value, so its own names are still checked.
 	void check_expr(cx, ast, expr)
 	return HIR_NONE
+}
+
+// Purely resolves the element type of a mutable place (`xs[i]`, `m[k]`, `m[k1][k2]`,
+// `obj.m[k]`) without emitting diagnostics or HIR nodes, or returns `TY_ERROR` if the
+// root binding is not mutable or the path is not a list/map index place.
+fn mutable_index_elem_ty(cx Checker, ast Ast, expr UInt32) UInt32 {
+	t := ast.tag(expr)
+
+	if t == NK_IDENT {
+		vname := ast.strings.get(ast.lhs(expr)).clone()
+		lid := cx.locals.get(vname)
+		if lid == null or not cx.local_mut[lid.to_int()] { return TY_ERROR }
+
+		return cx.local_types[lid.to_int()]
+	}
+
+	if t == NK_MEMBER {
+		sty := mutable_index_elem_ty(cx, ast, ast.lhs(expr))
+		if sty == TY_ERROR { return TY_ERROR }
+
+		fname := ast.strings.get(ast.rhs(expr)).clone()
+		fidx := cx.find_field(sty, fname)
+		if fidx < 0 { return TY_ERROR }
+
+		return cx.hir.structs[struct_idx(sty)].field_types[fidx]
+	}
+
+	if t == NK_INDEX {
+		base := mutable_index_elem_ty(cx, ast, ast.lhs(expr))
+		if is_list_ty(base) {
+			return cx.list_elem(base)
+		}
+		if is_map_ty(base) { return cx.map_val(base) }
+
+		return TY_ERROR
+	}
+
+	return TY_ERROR
 }
 
 fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {

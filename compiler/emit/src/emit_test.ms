@@ -27,7 +27,9 @@ import (
 	MOP_LIST_SORT,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE,
 	MOP_MAP_CONTAINS,
+	MOP_MAP_ELEM_ADDR,
 	MOP_MAP_NEW,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
@@ -492,4 +494,30 @@ test "a lines walk asks the runtime once for a line and the next offset" {
 
 	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: true))
 	expect_true(ir.contains("call void @msrt_string_line_at("))?
+}
+
+test "emits MOP_MAP_ELEM_ADDR and stores entry pointer into pointer-backed var local" {
+	mty := MIR_TY_MAP_BASE
+	var f = mir_func_new("borrow_entry", false, 1, [mty], MIR_TY_VOID)
+	f.local_types.append(MIR_TY_STRING)
+	f.local_is_ptr = [false, true]
+
+	bb := f.new_block()
+	mp := f.emit(bb, MOP_LOCAL_ADDR, mty, 0, 0, span_none())
+	kv := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(1), 0, span_none())
+	ep := f.emit(bb, MOP_MAP_ELEM_ADDR, MIR_TY_STRING, mp, kv, span_none())
+	_st := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, 1, ep, span_none())
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [f],
+			map_keys: [MIR_TY_INT],
+			map_vals: [MIR_TY_STRING],
+			uses_runtime: true,
+		)
+	)
+	expect_true(ir.contains("call ptr @.probe_int."))?
+	expect_true(ir.contains("define internal ptr @.probe_int."))?
+	expect_true(ir.contains("store ptr %v"))?
 }
