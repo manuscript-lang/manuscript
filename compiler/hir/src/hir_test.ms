@@ -1620,3 +1620,31 @@ test "a Never initializer fits any declared type" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "a call that leaves type arguments unbound is reported with its lambda parameters" {
+	src := """
+		fn compose[A, B, C](f fn(A) B, g fn(B) C) fn(A) C => x => g(f(x))
+		fn main() Void {
+			e := compose(x => x + 1, y => f"{y}")
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 3)?
+	expect_true(hir.diags[0].message.starts_with("cannot infer type arguments A, B, C"))?
+}
+
+test "a method value takes explicit type arguments" {
+	src := """
+		type Marker {
+			id Int
+		}
+		fn Marker.generic[T](_value T) Int => self.id
+		fn main() Int {
+			m := Marker(3)
+			g := m.generic[Int]
+			return g(1)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
