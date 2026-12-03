@@ -88,3 +88,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [`for c in text.chars()` reads the text in place](for-over-chars-reads-the-text-in-place.md): no list of scalars; `String.length` and `is_empty` inline.
 - [Interface vtable slots are MIR thunks the inliner folds](interface-vtable-slots-are-mir-thunks-the-inliner-folds.md): `thunks.ms`; var receivers and large methods keep the text thunk.
 - [Calls through a known closure become direct calls](known-closure-calls-become-direct-calls.md): a closure built and called in one function inlines; leftover `unwinding` tests go; the stack-check wrapper is not a trace frame.
+- [A list read once fuses into the loop that builds it](a-list-read-once-fuses-into-its-builder-loop.md): `opt/fuse.ms` removes the temporary lists of `map`/`filter`/`sum` chains.
