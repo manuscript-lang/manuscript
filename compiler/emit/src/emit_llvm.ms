@@ -12,7 +12,11 @@ import (
 	map_or_set_idx,
 	shape_table_ir,
 	type_desc_sym from "./shape.ms",
-	MS_EXIT_ABORT, MS_STACK_CELL_LIMIT, MS_STACK_REGION from "@abi/abi.ms",
+	MS_EXIT_ABORT,
+	MS_HDR_UNWINDING,
+	MS_STACK_CELL_HDR,
+	MS_STACK_CELL_LIMIT,
+	MS_STACK_REGION from "@abi/abi.ms",
 	described_count, described_kinds, native_symbol from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -147,6 +151,7 @@ import (
 	MOP_SUB,
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
+	MOP_UNWINDING,
 	MirFunc,
 	MirModule,
 	mir_result_err,
@@ -314,8 +319,34 @@ fn llvm_escape_bytes(text String) String {
 	return parts.join("")
 }
 
+// The address of the running task's `unwinding` byte, into `%ubp`: the stack region's
+// cell holds the header pointer, and the byte sits at a fixed offset. The frame, hence
+// its region and cell, stay the same while the function runs, so the entry block makes
+// the address once and every site is one load. The empty asm hides the frame address's
+// low bits from the compiler (on Windows x64 a leaf function's frame pointer is only
+// 8-aligned, and the folded mask would read the wrong word).
+fn emit_unwinding_address(var lines List[String]) Void {
+	lines.append("  %ubf = call ptr @llvm.frameaddress.p0(i32 0)")
+	lines.append("  %ubs = ptrtoint ptr %ubf to i64")
+	lines.append("  %ubo = call i64 asm \"\", \"=r,0\"(i64 %ubs)")
+	lines.append(f"  %ubm = and i64 %ubo, {-MS_STACK_REGION}")
+	lines.append(f"  %ubc = add i64 %ubm, {MS_STACK_REGION - MS_STACK_CELL_HDR}")
+	lines.append("  %ubh = inttoptr i64 %ubc to ptr")
+	lines.append("  %ubq = load ptr, ptr %ubh")
+	lines.append(f"  %ubp = getelementptr i8, ptr %ubq, i64 {MS_HDR_UNWINDING}")
+}
+
+// The instruction that leaves the function from a trap path: the fault is posted, so
+// the function returns an undefined value and its caller, which tests `unwinding` after
+// the call, leaves too.
+fn leave_text(module MirModule, f MirFunc) String {
+	if f.ret_type == MIR_TY_VOID { return "  ret void" }
+	return f"  ret {llvm_ty(module, f.ret_type)} zeroinitializer"
+}
+
 fn emit_checked_binop(
 	uses_runtime Bool,
+	leave,
 	op_name String,
 	ty,
 	id,
@@ -335,16 +366,17 @@ fn emit_checked_binop(
 
 	if uses_runtime {
 		ffn := if int_bits(ty) == 64 and not is_unsigned(ty) {
-			"msrt_fault_int_overflow"
+			"msrt_post_int_overflow"
 		} else {
-			"msrt_fault_int_range"
+			"msrt_post_int_range"
 		}
-		lines.append(f"  call void @{ffn}() nomerge")
+		lines.append(f"  notail call void @{ffn}() nomerge")
+		lines.append(leave.clone())
 	} else {
 		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		lines.append("  unreachable")
 	}
 
-	lines.append("  unreachable")
 	lines.append(f"ok{id}:")
 }
 
@@ -771,13 +803,15 @@ fn emit_list_op(
 		lines.append(f"trap{id}:")
 
 		if module.uses_runtime {
-			lines.append(f"  call void @msrt_post_index(i64 %v{b}, i64 %ln{id})")
-			lines.append("  call void @msrt_fault_posted() nomerge")
+			lines.append(
+				f"  notail call void @msrt_post_index(i64 %v{b}, i64 %ln{id}) nomerge"
+			)
+			lines.append(leave_text(module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
 		}
 
-		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		lines.append(f"  %dp{id} = extractvalue %MsList %v{a}, 0")
 		lines.append(
@@ -796,13 +830,15 @@ fn emit_list_op(
 		lines.append(f"trap{id}:")
 
 		if module.uses_runtime {
-			lines.append(f"  call void @msrt_post_index(i64 %v{b}, i64 %ln{id})")
-			lines.append("  call void @msrt_fault_posted() nomerge")
+			lines.append(
+				f"  notail call void @msrt_post_index(i64 %v{b}, i64 %ln{id}) nomerge"
+			)
+			lines.append(leave_text(module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
 		}
 
-		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(f"  %v{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %v{b}")
@@ -822,13 +858,15 @@ fn emit_list_op(
 		lines.append(f"trap{id}:")
 
 		if module.uses_runtime {
-			lines.append(f"  call void @msrt_post_index(i64 %v{idx_v}, i64 %ln{id})")
-			lines.append("  call void @msrt_fault_posted() nomerge")
+			lines.append(
+				f"  notail call void @msrt_post_index(i64 %v{idx_v}, i64 %ln{id}) nomerge"
+			)
+			lines.append(leave_text(module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
 		}
 
-		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(
@@ -1787,16 +1825,17 @@ fn emit_inst(
 
 		if module.uses_runtime {
 			ffn := if int_bits(ty) == 64 and not is_unsigned(ty) {
-				"msrt_fault_int_overflow"
+				"msrt_post_int_overflow"
 			} else {
-				"msrt_fault_int_range"
+				"msrt_post_int_range"
 			}
-			lines.append(f"  call void @{ffn}() nomerge")
+			lines.append(f"  notail call void @{ffn}() nomerge")
+			lines.append(leave_text(module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
 		}
 
-		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		return
 	}
@@ -1853,6 +1892,13 @@ fn emit_inst(
 		lines.append(f"  %lv{id} = load i64, ptr %lp{id}")
 		lines.append(f"  %lm{id} = add i64 %lv{id}, {a}")
 		lines.append(f"  %v{id} = icmp ult i64 %sp{id}, %lm{id}")
+		return
+	}
+
+	if op == MOP_UNWINDING {
+		// `%ubp` is the byte's address, made once in the entry block.
+		lines.append(f"  %ubb{id} = load i8, ptr %ubp")
+		lines.append(f"  %v{id} = icmp ne i8 %ubb{id}, 0")
 		return
 	}
 
@@ -1954,7 +2000,16 @@ fn emit_inst(
 			return
 		}
 
-		emit_checked_binop(module.uses_runtime, "add", ty, id, a, b, lines)
+		emit_checked_binop(
+			module.uses_runtime,
+			leave_text(module, f),
+			"add",
+			ty,
+			id,
+			a,
+			b,
+			lines,
+		)
 		return
 	}
 
@@ -1964,7 +2019,16 @@ fn emit_inst(
 			return
 		}
 
-		emit_checked_binop(module.uses_runtime, "sub", ty, id, a, b, lines)
+		emit_checked_binop(
+			module.uses_runtime,
+			leave_text(module, f),
+			"sub",
+			ty,
+			id,
+			a,
+			b,
+			lines,
+		)
 		return
 	}
 
@@ -1974,7 +2038,16 @@ fn emit_inst(
 			return
 		}
 
-		emit_checked_binop(module.uses_runtime, "mul", ty, id, a, b, lines)
+		emit_checked_binop(
+			module.uses_runtime,
+			leave_text(module, f),
+			"mul",
+			ty,
+			id,
+			a,
+			b,
+			lines,
+		)
 		return
 	}
 
@@ -1997,13 +2070,13 @@ fn emit_inst(
 			} else {
 				"msrt_post_rem_zero"
 			}
-			lines.append(f"  call void @{fn_dz}()")
-			lines.append("  call void @msrt_fault_posted() nomerge")
+			lines.append(f"  notail call void @{fn_dz}() nomerge")
+			lines.append(leave_text(module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
 		}
 
-		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 
 		uns := is_unsigned(ty)
@@ -2704,11 +2777,18 @@ fn var DebugMeta.intern_str(text String) UInt32 {
 	return off
 }
 
+// An instruction line that calls: a plain, value-returning or `notail` call.
+fn is_call_line(ln String) Bool {
+	return (
+		ln.starts_with("  call ")
+		or ln.starts_with("  notail call ")
+		or ln.contains(" = call ")
+	)
+}
+
 fn is_non_intrinsic_call(ln String) Bool {
-	if ln.contains(
-		"@llvm."
-	) { return false }
-	return ln.starts_with("  call ") or ln.contains(" = call ")
+	if ln.contains("@llvm.") { return false }
+	return is_call_line(ln)
 }
 
 fn var DebugMeta.alloc_sp(
@@ -2857,6 +2937,9 @@ fn emit_func_with_dbg(
 		lines.append(f"  store {llvm_ty(module, f.local_types[p])} %p{p}, ptr %l{p}")
 	}
 
+	if f.ops.contains(
+		MOP_UNWINDING
+	) { emit_unwinding_address(lines) }
 	lines.append("  br label %bb0")
 
 	entry_allocas_at := entry_end
@@ -2889,7 +2972,7 @@ fn emit_func_with_dbg(
 					ln := lines[k].clone()
 					if ln == f"trap{id}:" { trap_lbl = f"trap{id}" }
 
-					if ln.starts_with("  call ") or ln.contains(" = call ") {
+					if is_call_line(ln) {
 						lines[k] = f"{ln}{sfx}"
 						if is_non_intrinsic_call(ln) { has_call = true }
 					}
@@ -3048,9 +3131,8 @@ export fn emit_llvm_ir(module MirModule) String {
 	if module.uses_runtime {
 		lines.append("declare ptr @malloc(i64)")
 		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
-		lines.append("declare void @msrt_fault_int_overflow() noreturn")
-		lines.append("declare void @msrt_fault_int_range() noreturn")
-		lines.append("declare void @msrt_fault_posted() noreturn")
+		lines.append("declare void @msrt_post_int_overflow()")
+		lines.append("declare void @msrt_post_int_range()")
 		lines.append("declare void @msrt_post_index(i64, i64)")
 		lines.append("declare void @msrt_post_div_zero()")
 		lines.append("declare void @msrt_post_rem_zero()")
@@ -3275,25 +3357,25 @@ export fn emit_llvm_ir(module MirModule) String {
 	var main_ret UInt32 = MIR_TY_VOID
 	var declared = Map[String, Bool]()
 	for rt_sym in [
-		"exit", "malloc", "msrt_start", "msrt_fault_int_overflow",
-		"msrt_fault_int_range", "msrt_fault_posted", "msrt_post_index",
-		"msrt_post_div_zero", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
-		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_float_to_string",
-		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_eq",
-		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
-		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
-		"msrt_string_slice", "msrt_string_view_bytes", "msrt_string_split",
-		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
-		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
-		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
-		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
-		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
-		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
-		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
-		"msrt_map_clear", "msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy",
-		"msrt_map_keys", "msrt_map_values", "msrt_string_free", "msrt_bytes_drop",
-		"msrt_list_drop", "msrt_map_drop", "msrt_obj_drop"
+		"exit", "malloc", "msrt_start", "msrt_post_int_overflow", "msrt_post_int_range",
+		"msrt_post_index", "msrt_post_div_zero", "msrt_post_rem_zero",
+		"msrt_io_write_stdout_end", "msrt_io_write_stderr", "msrt_int_to_string",
+		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
+		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
+		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
+		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view_bytes",
+		"msrt_string_split", "msrt_string_replace", "msrt_string_trim",
+		"msrt_string_parse_int", "msrt_string_lines", "msrt_string_scalar_at",
+		"msrt_string_last_index_of", "msrt_string_repeat", "msrt_string_compare",
+		"msrt_string_scalar_length", "msrt_string_index_of", "msrt_string_lower",
+		"msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte", "msrt_bytes_view",
+		"ms_list_extend_grow", "msrt_list_join_fast", "msrt_list_copy",
+		"msrt_list_extend", "msrt_list_remove", "msrt_list_insert", "msrt_list_repeat",
+		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
+		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
+		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
+		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_map_drop",
+		"msrt_obj_drop"
 	] {
 		declared[rt_sym] = true
 	}

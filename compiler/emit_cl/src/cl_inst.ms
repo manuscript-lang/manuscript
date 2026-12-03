@@ -131,7 +131,10 @@ import (
 	rt_fmodf,
 	rt_malloc,
 	sort_thunk from "./cl_rt.ms",
-	MS_STACK_CELL_LIMIT, MS_STACK_REGION from "@abi/abi.ms",
+	MS_HDR_UNWINDING,
+	MS_STACK_CELL_HDR,
+	MS_STACK_CELL_LIMIT,
+	MS_STACK_REGION from "@abi/abi.ms",
 	described_count,
 	described_kinds,
 	described_type,
@@ -268,6 +271,7 @@ import (
 	MOP_SUB,
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
+	MOP_UNWINDING,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
@@ -281,6 +285,28 @@ export type ClFnCx {
 	vals List[UInt32]
 	blks List[UInt32]
 	fn_ids List[UInt32]
+	// The address of the running task's `unwinding` byte, made once in the entry block
+	// of a function that asks for it.
+	unwind_ptr UInt32 = 0
+}
+
+// The address of the running task's `unwinding` byte: the stack region's cell holds the
+// header pointer, and the byte sits at a fixed offset.
+export fn unwinding_address(b UInt64) UInt32 {
+	region := ms_cl_binary(
+		b,
+		CL_BAND,
+		ms_cl_sp(b),
+		ms_cl_iconst(b, CL_I64, -MS_STACK_REGION),
+	)
+	cell := ms_cl_binary(
+		b,
+		CL_IADD,
+		region,
+		ms_cl_iconst(b, CL_I64, MS_STACK_REGION - MS_STACK_CELL_HDR),
+	)
+	header := ms_cl_load_mem(b, CL_I64, CL_NOTRAP, cell, 0)
+	return ms_cl_binary(b, CL_IADD, header, ms_cl_iconst(b, CL_I64, MS_HDR_UNWINDING))
 }
 
 export fn alloc_slot_addr(b UInt64, module MirModule, ty UInt32) UInt32 {
@@ -2418,6 +2444,12 @@ export fn emit_inst(
 		limit := ms_cl_load_mem(b, CL_I64, CL_NOTRAP, cell, 0)
 		near := ms_cl_binary(b, CL_IADD, limit, ms_cl_iconst(b, CL_I64, a.to_int()))
 		cx.vals[i] = ms_cl_icmp(b, CL_ULT, sp, near)
+		return
+	}
+
+	if op == MOP_UNWINDING {
+		flag := ms_cl_load_mem(b, CL_I8, CL_NOTRAP, cx.unwind_ptr, 0)
+		cx.vals[i] = ms_cl_icmp(b, CL_NE, flag, ms_cl_iconst(b, CL_I8, 0))
 		return
 	}
 

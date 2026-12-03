@@ -1,21 +1,36 @@
 // Which functions may park their task. A cancelled task leaves a function at the call
 // that parks or faults, so only the calls to these functions are followed by a test of
 // the task's
-// `unwinding` byte (design/proposals/ms1-cancel-unwinding.md). A native parks when its
-// domain can wait on something outside the program; every other native, and every
-// function that calls none of the parking ones, does not. An indirect or interface call
-// has no known target and counts as parking.
+// `unwinding` byte (design/proposals/ms1-cancel-unwinding.md, self-hosted-unwinding.md).
+// A native does unless the table marks it `leaf`, and so does a function with a checked
+// operation or an index; a function that calls none of those does not. An indirect or
+// interface call has no known target and counts as parking.
 import (
 	root_at, roots_by_file from "@hir/func_roots.ms",
-	HK_CALL, HK_IFACE_CALL, HK_INDIRECT_CALL, HirModule from "@hir/hir.ms",
+	HK_ADD_CHECKED,
+	HK_CALL,
+	HK_DIV_CHECKED,
+	HK_IFACE_CALL,
+	HK_INDIRECT_CALL,
+	HK_LIST_ELEM_ADDR,
+	HK_LIST_GET,
+	HK_LIST_INSERT,
+	HK_LIST_JOIN,
+	HK_LIST_REMOVE,
+	HK_LIST_REPEAT,
+	HK_LIST_SET,
+	HK_MOD_CHECKED,
+	HK_MUL_CHECKED,
+	HK_NEG_CHECKED,
+	HK_STR_CONCAT,
+	HK_STR_LOWER,
+	HK_STR_REPEAT,
+	HK_STR_REPLACE,
+	HK_STR_SPLIT,
+	HK_SUB_CHECKED,
+	HirModule from "@hir/hir.ms",
 	native_sigs from "@natives/native_sigs.ms",
 )
-
-// The native domains whose calls can park the task.
-PARKING_DOMAINS List[String] := [
-	"promise", "cancel", "task", "time", "network", "HTTP", "WebSocket", "TLS",
-	"process", "pipe", "terminal", "filesystem", "I/O", "system"
-]
 
 // The functions and nodes of `hir` by their outermost holder: every instance of a
 // generic function and every closure answers to the function that holds its source.
@@ -48,15 +63,39 @@ fn holders(hir HirModule) Holders {
 	)
 }
 
-// The natives that post a fault and return, so the caller leaves as it does on a
-// cancel.
-FAULTING_NATIVES List[String] := ["msrt_panic"]
+// The HIR nodes that fault on their own: a checked operation, an index, or a string or
+// list builder past its size limit posts the fault and leaves its function at once, so
+// the function counts as one that may fault and its callers test after the call.
+fn faults_alone(tag UInt8) Bool {
+	return (
+		tag == HK_NEG_CHECKED
+		or tag == HK_ADD_CHECKED
+		or tag == HK_SUB_CHECKED
+		or tag == HK_MUL_CHECKED
+		or tag == HK_DIV_CHECKED
+		or tag == HK_MOD_CHECKED
+		or tag == HK_LIST_GET
+		or tag == HK_LIST_SET
+		or tag == HK_LIST_ELEM_ADDR
+		or tag == HK_LIST_INSERT
+		or tag == HK_LIST_REMOVE
+		or tag == HK_STR_CONCAT
+		or tag == HK_STR_REPEAT
+		or tag == HK_STR_REPLACE
+		or tag == HK_STR_SPLIT
+		or tag == HK_STR_LOWER
+		or tag == HK_LIST_JOIN
+		or tag == HK_LIST_REPEAT
+	)
+}
 
-// For each function of `hir` by id, whether a call to it may park the task.
+// For each function of `hir` by id, whether a call to it may park the task or post a
+// fault. A native does unless the table marks it `leaf`, as in C: many post a fault
+// (a slice out of range, a list index) and which ones is not kept apart from the rest.
 export fn parking_funcs(hir HirModule) List[Bool] {
 	var parking_natives = Set[String]()
 	for sig in native_sigs() {
-		if PARKING_DOMAINS.contains(sig.domain) or FAULTING_NATIVES.contains(sig.name) {
+		if not sig.leaf {
 			parking_natives.add(sig.name.clone())
 		}
 	}
@@ -64,6 +103,10 @@ export fn parking_funcs(hir HirModule) List[Bool] {
 	var parks = hir.funcs.map(f => f.is_extern and parking_natives.contains(f.name))
 	held := holders(hir)
 	holder := held.node
+	for n in 1..hir.tags.length() {
+		if faults_alone(hir.tags[n]) and holder[n] >= 0 { parks[holder[n]] = true }
+	}
+
 	var changed = true
 
 	while changed {
