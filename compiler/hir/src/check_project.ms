@@ -636,12 +636,20 @@ fn register_project_funcs(
 				""
 			}
 
-			// A stdlib stub (`fn panic(...) Never { ... }`) of a plain function the
-			// runtime has under `msrt_<name>` is that native.
-			native_sym := f"msrt_{raw_name}"
+			// A stdlib stub (`fn panic(...) Never { ... }`,
+			// `fn List[T].fill(...) { ... }`) of something the runtime has under
+			// `msrt_` or `msstd_` followed by
+			// `<name>` or `<receiver>_<method>` is that native.
+			recv_base := recv_name.slice(
+				0,
+				recv_name.index_of("[") or recv_name.length(),
+			)
+			stem := if recv_id == 0 { raw_name.clone() } else { f"{recv_base.lower()}_{raw_name}" }
+			native_sym := if cx.has_native(
+				f"msrt_{stem}"
+			) { f"msrt_{stem}" } else { f"msstd_{stem}" }
 			is_native_stub := (
 				mod.is_stdlib
-				and recv_id == 0
 				and not is_extern_flag(flags)
 				and mod.ast.tag(body_node) == NK_BLOCK
 				and mod.ast.rhs(body_node) == 0
@@ -701,11 +709,8 @@ fn register_project_funcs(
 				pdefs.append(HIR_NONE)
 			}
 
-			mangled := if is_native_stub {
-				native_sym.clone()
-			} else {
-				mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
-			}
+			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
+			fn_name := if is_native_stub { native_sym.clone() } else { mangled.clone() }
 			ret_node := read_fn_ret_node(mod.ast, ex, pcount)
 			ret_ty := if ret_node != AST_NONE {
 				resolve_type_node(cx, mod.ast, ret_node)
@@ -741,7 +746,7 @@ fn register_project_funcs(
 			cx.hir.funcs.append(
 				HirFunc(
 					id: id,
-					name: mangled,
+					name: fn_name,
 					exported: (flags % 2) == 1,
 					is_extern: is_ext,
 					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },

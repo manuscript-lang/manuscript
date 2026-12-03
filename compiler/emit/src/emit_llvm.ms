@@ -18,7 +18,12 @@ import (
 	MS_STACK_CELL_HDR,
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
-	described_count, described_kinds, native_symbol from "@mir/described.ms",
+	collection_desc_type,
+	described_count,
+	described_kinds,
+	is_collection_desc,
+	is_collection_ty,
+	native_symbol from "@mir/described.ms",
 	display_fn_name from "@mir/display.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -2439,6 +2444,10 @@ fn emit_inst(
 			var ki = 0
 			var has_addressed = false
 			var addressed = MIR_TY_VOID
+
+			// The first collection operand: what an element, key or value descriptor
+			// describes.
+			var coll_ty = MIR_TY_VOID
 			callee_name := if tree {
 				"msstd_json_parse_tree"
 			} else if kinds.is_empty() {
@@ -2462,17 +2471,22 @@ fn emit_inst(
 					and (
 						kinds[ki] == NS_VALUE_DESC
 						or kinds[ki] == NS_SHAPE
+						or is_collection_desc(kinds[ki])
 					)
 				) {
 					arg_strs.append(
 						if kinds[ki] == NS_SHAPE {
 							f"ptr @.shape.{shape_type_of(module, callee, ty)}"
+						} else if is_collection_desc(kinds[ki]) {
+							f"ptr {type_desc_sym(collection_desc_type(module, kinds[ki], coll_ty))}"
 						} else {
 							f"ptr {type_desc_sym(described_type(module, has_addressed, addressed, ty))}"
 						}
 					)
 					ki += 1
 				}
+
+				if coll_ty == MIR_TY_VOID and is_collection_ty(pty) { coll_ty = pty }
 
 				raw_record := is_raw_record(kinds, ki, limit, pty)
 				span := kind_span(module, kinds, ki, limit, pty)
@@ -2609,10 +2623,13 @@ fn emit_inst(
 					kinds[ki] == NS_VALUE_DESC
 					or kinds[ki] == NS_SHAPE
 					or kinds[ki] == NS_TREE_CTOR
+					or is_collection_desc(kinds[ki])
 				)
 			) {
 				arg_strs.append(
-					if kinds[ki] == NS_TREE_CTOR {
+					if is_collection_desc(kinds[ki]) {
+						f"ptr {type_desc_sym(collection_desc_type(module, kinds[ki], coll_ty))}"
+					} else if kinds[ki] == NS_TREE_CTOR {
 						f"ptr @.json_tree_ctor.{mir_result_ok(module, ty)}"
 					} else if kinds[ki] == NS_SHAPE {
 						f"ptr @.shape.{shape_type_of(module, callee, ty)}"

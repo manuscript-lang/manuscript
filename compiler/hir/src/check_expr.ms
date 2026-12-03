@@ -2364,7 +2364,9 @@ export fn instantiate_method(
 	flags := ast.extra[ex + 1]
 	pcount := ast.extra[ex + 2].to_int()
 	body := ast.extra[ex + 3 + pcount * 2]
-	is_ext := is_extern_flag(flags)
+
+	// A stub bound to a native is that native at each instance.
+	is_ext := is_extern_flag(flags) or cx.hir.funcs[fi].is_extern
 	var pnames = List[String]()
 	var ptypes = List[UInt32]()
 	var pvars = List[Bool]()
