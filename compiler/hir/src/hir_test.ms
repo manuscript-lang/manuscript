@@ -1035,7 +1035,11 @@ test "an if with ok or error beside a result takes that result type" {
 
 test "a call of a Never function has type Never and fits any expected type" {
 	src := """
-		fn stop(message String) Never { ... }
+		fn stop(message String) Never {
+			while true {
+				continue
+			}
+		}
 		fn pick(c Bool) Int {
 			return if c { 1 } else { stop("no") }
 		}
@@ -1052,7 +1056,11 @@ test "a call of a Never function has type Never and fits any expected type" {
 
 test "a Never arm does not decide the type of a match" {
 	src := """
-		fn stop(message String) Never { ... }
+		fn stop(message String) Never {
+			while true {
+				continue
+			}
+		}
 		fn pick(x Int) Int {
 			return match x {
 				0 => stop("zero")
@@ -1234,6 +1242,14 @@ test "a generic type instance is shown with its arguments" {
 		if f.name == "keep" { shown = f.param_types.map(t => type_show(hir, t)) }
 	}
 	expect_equal(shown, ["Box[Int]"])?
+}
+
+test "Bytes([]) takes an empty list literal" {
+	src := """
+		fn empty() Bytes => Bytes([])
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
 
 test "Bytes([...]) and List[UInt8] coerce list literal elements to UInt8" {
@@ -1713,6 +1729,41 @@ test "an Optional pattern reads a nullable's value and its null" {
 	expect_equal(hir.diags.length(), 0)?
 }
 
+test "two instances of a generic enum are different types" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn show(o Opt[String]) Int {
+			return match o {
+				Opt.Has(v) => v.length()
+				Opt.None => 0
+			}
+		}
+		fn main() Int {
+			return show(Opt.Has(3))
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_true(hir.diags.length() >= 1)?
+}
+
+test "a generic enum case that nothing fixes reports its missing type arguments" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn main() Int {
+			x := Opt.None
+			return 0
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 1)?
+}
+
 test "a map literal takes the value type it is written for" {
 	src := """
 		export fn main() Int {
@@ -1723,4 +1774,54 @@ test "a map literal takes the value type it is written for" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "a pattern that names another instance of the matched enum is reported" {
+	src := """
+		enum Choice[T] {
+			Found(value T)
+			Missing
+		}
+		fn f(c Choice[Int]) Int {
+			match c {
+				Choice[String].Found(v) => return 1
+				Choice[String].Missing => return 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 2)?
+}
+
+test "an if whose branches are an unfixed case and an instance takes the instance" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn main() Int {
+			x := if true { Opt.None } else { Opt.Has(1) }
+			return match x {
+				Opt.Has(v) => v
+				Opt.None => 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "a case written with its type arguments names the instance" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn show(o Opt[String]) Int => 0
+		fn main() Int {
+			return show(Opt[Int].None)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_true(hir.diags.length() >= 1)?
 }

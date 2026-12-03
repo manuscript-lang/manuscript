@@ -148,24 +148,13 @@ export fn check_hir_fallthrough(
 
 	f := cx.hir.funcs[fn_idx].clone()
 	if f.is_extern or f.body == HIR_NONE { return }
-	if f.ret_type == TY_VOID or f.ret_type == TY_NEVER or f.ret_type == TY_ERROR {
+	if f.ret_type == TY_VOID or f.ret_type == TY_ERROR {
 		return
 	}
 	if is_result_ty(f.ret_type) and cx.result_ok(
 		f.ret_type
 	) == TY_VOID { return }
 	if hir_block_flow(cx, f.body).reach != REACH_YES { return }
-
-	// A body with an error of its own has no trustworthy flow: the error stands in for
-	// the paths it hid.
-	body := ast.span(body_ast)
-	for d in cx.hir.diags {
-		if (
-			d.span.file == body.file
-			and d.span.start >= body.start
-			and d.span.end <= body.end
-		) { return }
-	}
 
 	// A result type that is itself an error is no type a path could return.
 	decl := cx.fn_decl_nodes[fn_idx]

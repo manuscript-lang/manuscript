@@ -862,12 +862,12 @@ export fn report_unknown_member(
 		hint = "; this type has no fields or operations"
 	} else {
 		near := suggest_closest(member, members)
-		avail := suggest_list(members, 12)
+		avail := available_members(members, member)
 
 		if near != null {
-			hint = f"; did you mean '{near}'?; available: {avail}"
+			hint = f"; did you mean '{near}'?{avail}"
 		} else {
-			hint = f"; available: {avail}"
+			hint = avail
 		}
 	}
 
@@ -1314,4 +1314,20 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 			}
 		}
 	}
+}
+
+// C's wording for the member list: everything up to 40 names, otherwise the
+// names sharing the written name's first letter and the total count.
+fn available_members(members List[String], member String) String {
+	total := members.distinct().length()
+	all := f"; available: {suggest_list(members, 40)}"
+	if total <= 40 {
+		return all
+	}
+
+	first := member.slice(0, 1)
+	same := members.filter(n => n.starts_with(first))
+	if same.is_empty() { return all }
+
+	return f"; available starting with '{first}': {suggest_list(same, same.length() + 1)}; {total} members in total"
 }
