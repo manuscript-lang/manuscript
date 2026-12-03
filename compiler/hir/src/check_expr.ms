@@ -2303,6 +2303,9 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		id := cx.declare_local(name, ity, tag == NK_VAR)
 		head := ast.let_head_spans.get(node)
 		if head != null { cx.let_fix_spans[id] = head.clone() }
+		if tag == NK_LET and cx.hir.tag(init) == HK_FN_VALUE {
+			cx.known_callees[f"{cx.current_fn}#{id}"] = cx.hir.lhs(init)
+		}
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
 	}
 
@@ -5711,8 +5714,17 @@ fn check_call(
 	}
 
 	local_fn := cx.locals.get(name)
+	known := if local_fn != null {
+		cx.known_callees.get(f"{cx.current_fn}#{local_fn or 0}")
+	} else {
+		null
+	}
 
-	if local_fn != null and is_fn_ty(cx.local_types[local_fn.to_int()]) {
+	if (
+		local_fn != null
+		and known == null
+		and is_fn_ty(cx.local_types[local_fn.to_int()])
+	) {
 		callee_h := cx.hir.add_node(
 			HK_LOCAL_GET,
 			cx.local_types[local_fn.to_int()],
@@ -5723,7 +5735,7 @@ fn check_call(
 		return emit_indirect_call(cx, ast, callee_h, ex, span)
 	}
 
-	found := cx.fn_id(name)
+	found := if known != null { known } else { cx.fn_id(name) }
 
 	if found == null {
 		for e in cx.scopes[cx.scope_mod].enums.entries() {
