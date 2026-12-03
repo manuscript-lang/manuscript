@@ -1,9 +1,12 @@
 // Bottom-up direct call inlining (Tarjan SCC order) and safe dead-function
 // body pruning (preserving module.funcs indices and all indirect/iface roots).
 import (
+	call_known_closures, specialise_closure_args from "./closure.ms",
 	dead_code_sweep from "./dce.ms",
 	forward_fold from "./forward.ms",
+	fuse_lists from "./fuse.ms",
 	clone_inst_into, rewrite_inst_operands from "./ops.ms",
+	prune_unwind_tests from "./unwind.ms",
 	MIR_NONE,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_STRUCT_BASE,
@@ -14,13 +17,16 @@ import (
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
 	MOP_JMP,
+	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_RET,
+	MOP_UNWINDING,
 	MirBlock,
 	MirFunc,
 	MirModule,
 	MirScope,
+	is_iface_thunk,
 	mir_scope_of from "@mir/mir.ms",
 	span_none from "@syntax/span.ms",
 )
@@ -37,6 +43,33 @@ fn has_var_param(f MirFunc) Bool {
 		if pv { return true }
 	}
 	return false
+}
+
+// The caller local a `var` parameter's argument names, or MIR_NONE: an address of a
+// local lets the inlined body use that local itself, as the call does through the
+// pointer.
+fn aliased_local(caller MirFunc, arg, param_ty UInt32) UInt32 {
+	if arg == MIR_NONE or caller.ops[arg.to_int()] != MOP_LOCAL_ADDR { return MIR_NONE }
+
+	loc := caller.a[arg.to_int()]
+	if loc.to_int() >= caller.local_types.length() { return MIR_NONE }
+	if caller.local_types[loc.to_int()] != param_ty { return MIR_NONE }
+
+	return loc
+}
+
+// Whether every `var` parameter of `callee` gets the address of a local of the caller.
+fn var_args_alias(caller MirFunc, call_id UInt32, callee MirFunc) Bool {
+	ex := caller.b[call_id.to_int()].to_int()
+
+	for k in 0..callee.param_is_var.length() {
+		if not callee.param_is_var[k] { continue }
+
+		arg := caller.extra[ex + 1 + k]
+		if aliased_local(caller, arg, callee.local_types[k]) == MIR_NONE { return false }
+	}
+
+	return true
 }
 
 fn method_short_name(full_name String) String {
@@ -82,9 +115,17 @@ fn collect_iface_box_targets(
 	cs_name := module.structs[cs_idx].name
 	iface := module.structs[isid]
 
-	for mf_id in iface.iface_methods {
-		mfi := mf_id.to_int()
+	for mi in 0..iface.iface_methods.length() {
+		mfi := iface.iface_methods[mi].to_int()
 		if mfi >= module.funcs.length() { continue }
+
+		// A slot with a thunk is reached through it; the thunk calls the method.
+		thunk := module.vtable_thunks.get(f"{cty}.{isid}.{mi}")
+
+		if thunk != null {
+			out.append(thunk.to_int())
+			continue
+		}
 
 		mname := method_short_name(module.funcs[mfi].name)
 		target := by_name.get(f"{cs_name}__{mname}")
@@ -145,7 +186,17 @@ fn build_call_graph(module MirModule) CallGraph {
 					}
 				} else if op == MOP_CLOSURE {
 					lifted := f.a[i].to_int()
-					if lifted < n { addr_taken[lifted] = true }
+
+					if lifted < n {
+						addr_taken[lifted] = true
+
+						// The body is a callee once a call through the closure is
+						// direct.
+						if not seen_edge.contains(lifted) {
+							seen_edge.add(lifted, true)
+							edges[fi].append(lifted)
+						}
+					}
 				} else if op == MOP_IFACE_CALL {
 					ex := f.b[i].to_int()
 					mf_id := f.extra[ex + 1].to_int()
@@ -365,8 +416,8 @@ fn is_call_eligible(
 	if callee_id == caller_id { return false }
 	if callee.is_extern or callee.blocks.is_empty() { return false }
 	if is_cyclic[callee_id] { return false }
-	if has_var_param(callee) { return false }
 	if not call_matches(caller, call_id, callee) { return false }
+	if not var_args_alias(caller, call_id, callee) { return false }
 
 	callee_insts := count_live_insts(callee)
 	single := call_sites[callee_id] == 1 and not addr_taken[callee_id]
@@ -401,6 +452,16 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 
 	// Allocate fresh locals for callee locals + optional return local.
 	local_base := caller.local_types.length().to_uint32() or 0
+
+	// A local the callee holds by pointer stays one in the caller.
+	while caller.local_is_ptr.length() < local_base.to_int() {
+		caller.local_is_ptr.append(false)
+	}
+	for l in 0..callee.local_types.length() {
+		caller.local_is_ptr.append(
+			l < callee.local_is_ptr.length() and callee.local_is_ptr[l]
+		)
+	}
 	caller.local_types.extend(callee.local_types)
 
 	has_ret := callee.ret_type != MIR_TY_VOID
@@ -408,21 +469,32 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	if has_ret { ret_loc = caller.add_local(callee.ret_type) }
 
 	// The callee's body is a scope of the caller; its own scopes nest under it.
-	body_scope := (caller.scopes.length().to_uint32() or 0) + 1
-	caller.scopes.append(
-		MirScope(
-			callee.name.clone(),
-			callee.span.file,
-			mir_scope_of(caller, call_id),
-			call_span.clone(),
+	// A vtable thunk is the frame of its method already, so the method's body is no
+	// scope of its own there.
+	scopes_before := caller.scopes.length().to_uint32() or 0
+	into_thunk := is_iface_thunk(caller.name)
+	body_scope := if into_thunk { mir_scope_of(caller, call_id) } else { scopes_before + 1 }
+	scope_off := if into_thunk { scopes_before } else { scopes_before + 1 }
+	if not into_thunk {
+		caller.scopes.append(
+			MirScope(
+				if callee.display.is_empty() {
+					callee.name.clone()
+				} else {
+					callee.display.clone()
+				},
+				callee.span.file,
+				mir_scope_of(caller, call_id),
+				call_span.clone(),
+			)
 		)
-	)
+	}
 	for sc in callee.scopes {
 		caller.scopes.append(
 			MirScope(
 				sc.name.clone(),
 				sc.file,
-				if sc.parent == 0 { body_scope } else { body_scope + sc.parent },
+				if sc.parent == 0 { body_scope } else { scope_off + sc.parent },
 				sc.call.clone(),
 			)
 		)
@@ -438,18 +510,53 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	caller.blocks[blk_idx].term = MIR_NONE
 	caller.ops[ci] = 0
 
+	// The call is followed by its unwinding test: a callee exit that leaves with the
+	// byte set goes to that test's leave block, as the test would send it.
+	var leave_to = MIR_NONE
+	if (
+		tail_insts.length() == 1
+		and orig_term != MIR_NONE
+		and caller.ops[tail_insts[0].to_int()] == MOP_UNWINDING
+		and caller.ops[orig_term.to_int()] == MOP_BRIF
+		and caller.a[orig_term.to_int()] == tail_insts[0]
+	) {
+		leave_to = caller.extra[caller.b[orig_term.to_int()].to_int()]
+	}
+
 	// Allocate callee blocks + continuation block.
 	blk_base := caller.blocks.length().to_uint32() or 0
+
 	for idx in 0..callee.blocks.length() {
-		caller.new_block()
+		made_blk := caller.new_block()
+		caller.blocks[made_blk.to_int()].cold = callee.blocks[idx].cold
+		caller.blocks[made_blk.to_int()].leaves = callee.blocks[idx].leaves
 	}
 
 	cont_blk := caller.new_block()
+
+	// A `var` parameter is the caller's local its argument addresses; any other callee
+	// local is a fresh one.
+	var local_map = (0..callee.local_types.length()).map(
+		l => (local_base + (l.to_uint32() or 0))
+	)
+	var by_alias = [false].repeated(argc)
+
+	for k in 0..callee.param_is_var.length() {
+		if not callee.param_is_var[k] { continue }
+
+		loc := aliased_local(caller, args[k], callee.local_types[k])
+		if loc == MIR_NONE { continue }
+
+		local_map[k] = loc
+		by_alias[k] = true
+	}
 
 	// Store call arguments into callee parameter locals and jump to callee entry.
 	blk_u32 := blk_idx.to_uint32() or 0
 
 	for k in 0..argc {
+		if by_alias[k] { continue }
+
 		k_u32 := k.to_uint32() or 0
 		caller.emit(
 			blk_u32,
@@ -477,7 +584,7 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 			inner := mir_scope_of(callee, cid)
 			caller.set_scope(
 				new_id,
-				if inner == 0 { body_scope } else { body_scope + inner },
+				if inner == 0 { body_scope } else { scope_off + inner },
 			)
 		}
 	}
@@ -493,7 +600,7 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 				callee,
 				cid,
 				inst_map,
-				local_base,
+				local_map,
 			)
 
 			// An instruction with no source position stands at the call.
@@ -533,7 +640,9 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 					tspan.clone(),
 				)
 			}
-			caller.terminate(dst_blk, MOP_JMP, cont_blk, 0, tspan)
+
+			target := if callee.blocks[cb].leaves and leave_to != MIR_NONE { leave_to } else { cont_blk }
+			caller.terminate(dst_blk, MOP_JMP, target, 0, tspan)
 		}
 	}
 
@@ -569,9 +678,12 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 }
 
 export fn inline_module(var module MirModule) Void {
+	specialise_closure_args(module)
+
 	cg := build_call_graph(module)
 	scc := compute_tarjan_sccs(cg.edges)
 	var unrolled = [false].repeated(module.funcs.length())
+	parks := module.parks.clone()
 
 	for fi in scc.order {
 		if module.funcs[fi].is_extern or module.funcs[fi].blocks.is_empty() { continue }
@@ -579,11 +691,11 @@ export fn inline_module(var module MirModule) Void {
 		// The snapshot an unroll copies is taken before the function inlines anything,
 		// as C
 		// does: its calls stay calls, and each copy is the function as written.
+		var did_inline = call_known_closures(module, fi)
 		start_copy := module.funcs[fi].clone()
 		start_unrollable := is_unrollable(start_copy, fi, unrolled)
 		orig_insts := count_live_insts(module.funcs[fi])
 		var cur_insts = orig_insts
-		var did_inline = false
 		var blk_idx = 0
 
 		while blk_idx < module.funcs[fi].blocks.length() {
@@ -641,6 +753,8 @@ export fn inline_module(var module MirModule) Void {
 		}
 
 		if did_inline {
+			void prune_unwind_tests(module.funcs[fi], parks)
+
 			// Two quick passes: pass 1 folds constants + merges spliced entry/exit
 			// blocks, pass 2 forwards parameter/return stores across the newly merged
 			// blocks.
@@ -648,6 +762,7 @@ export fn inline_module(var module MirModule) Void {
 			dead_code_sweep(module.funcs[fi])
 			forward_fold(module.funcs[fi], module.enums)
 			dead_code_sweep(module.funcs[fi])
+			void fuse_lists(module.funcs[fi], module.enums)
 		}
 	}
 }

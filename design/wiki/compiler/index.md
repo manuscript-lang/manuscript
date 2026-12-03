@@ -80,7 +80,41 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Generic bodies are checked where nothing calls them](generic-bodies-are-checked-where-nothing-calls-them.md): unused generics report like C; type-variable rules.
 - [Prelude methods on built-in collections](prelude-methods-on-built-in-collections.md): List/Map/Set methods the prelude writes resolve like C.
 - [Test bodies are checked with the program](test-bodies-are-checked-with-the-program.md): plain check reports errors inside test blocks.
+- [Assigning to a non-field has its own message](assigning-a-non-field-has-its-own-message.md): MS3000 after the cause; interface signature unknowns.
+- [Unknown types are reported wherever a type is written](unknown-types-are-reported-everywhere-a-type-is-written.md): `T!E`, generic signatures, lambda annotations.
 - [An inferred copy of a function keeps its defaults](an-inferred-copy-of-a-function-keeps-its-defaults.md): `alias := f` calls `f` directly; bound-method copies still lack defaults.
 - [Standard-library constants resolve like any other constant](stdlib-constants-are-not-special-cased-by-name.md): the `infinity`/`nan` name special case gave wrong values.
 - [Lookups in `Map[Int, V]` and `Map[String, V]` run as an inline probe](int-keyed-map-lookups-probe-in-line.md): one `alwaysinline` probe per slot shape in the LLVM emitter; sets still call the runtime.
 - [`for c in text.chars()` reads the text in place](for-over-chars-reads-the-text-in-place.md): no list of scalars; `String.length` and `is_empty` inline.
+- [List append grows a copy of the header](list-append-grows-a-copy-of-the-header.md): keeps the list header in registers; 53 M to 44 M instructions on push/pop.
+- [Interface vtable slots are MIR thunks the inliner folds](interface-vtable-slots-are-mir-thunks-the-inliner-folds.md): `thunks.ms`; var receivers and large methods keep the text thunk.
+- [Calls through a known closure become direct calls](known-closure-calls-become-direct-calls.md): a closure built and called in one function inlines; leftover `unwinding` tests go; the stack-check wrapper is not a trace frame.
+- [A list or map of optionals answers the optional itself](a-list-or-map-of-optionals-answers-the-optional-itself.md): `pop` and `get` do not wrap a flattened optional.
+- [A self-referencing optional is one pointer to a block](a-self-referencing-optional-is-one-pointer-to-a-block.md): `boxed_opts`; objgraph builds on both back ends.
+- [List take and slice results alias their source](list-take-and-slice-results-must-be-cloned-before-the-source-drops.md): clone before the source drops; this broke fusion for four fuzz seeds.
+- [Dropping the stack-check add does not speed fib](dropping-the-stack-check-add-does-not-speed-fib.md): -5.5% instructions, no wall-time gain; do not build the guard gap.
+- [A trace names a closure by its enclosing function](a-trace-names-a-closure-by-its-enclosing-function.md): `MirFunc.display`; `__fnref_` adapters are not frames.
+- [A list read once fuses into the loop that builds it](a-list-read-once-fuses-into-its-builder-loop.md): `opt/fuse.ms` removes the temporary lists of `map`/`filter`/`sum` chains.
+- [Concat chains become one join](concat-chains-become-one-join.md): `strjoin.ms` fuses f-string chains into `MOP_STR_JOIN`; one allocation.
+- [An Int sort by the plain order uses the integer sort](an-int-sort-by-the-plain-order-uses-the-integer-sort.md): `sort_order.ms` recognizes the comparator; sort_1M to C parity.
+- [A bound must name an interface](a-bound-must-name-an-interface.md): `check_bounds` rejects type-parameter, record and built-in bounds.
+- [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, same error type, standalone `?`, dropped Result calls.
+- [A negative list index counts from the end in both backends](a-negative-list-index-counts-from-the-end.md): the check resolves `i + len`; emit it as a weighted branch, not a select.
+- [Every type has a type descriptor made from its layout](every-type-has-a-descriptor-from-its-layout.md): function, nullable, result and promise values no longer use the `Int` descriptor; Release map lookups missed.
+- [A match needs a matchable scrutinee](a-match-needs-a-matchable-scrutinee.md): `unmatchable` scrutinee types; no fallthrough report in a body with errors.
+- [LLVM compare and sort helpers are defined only where used](llvm-helpers-are-defined-only-where-used.md): `emit_scalar_cmps`/`emit_sort_thunks` run after the bodies and skip unused ones.
+- [Calls through function values leave out no argument](calls-through-function-values-miss-no-arguments.md): positional missing-argument message; literals with defaults are lenient.
+- [An expanding generic call is rejected, not followed](an-expanding-generic-call-is-rejected-not-followed.md): MS3040 for generic functions; no endless instances.
+- [A literal takes the type it is written for](a-literal-takes-the-type-it-is-written-for.md): map literals follow the annotation, so `Int?` values keep their type.
+- [Runtime scalar operations are MIR instructions, not calls](runtime-scalar-ops-are-mir-instructions.md): `scalar_ops.ms` replaces annotated bit, wrapping and Float rounding natives; hashing 30x gap.
+- [An indexed Int list literal is static data](an-indexed-int-list-literal-is-static-data.md): `MOP_LIST_CONST_VIEW`; module list constants are no longer rebuilt and leaked per read.
+- [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
+- [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
+- [Diagnostics are listed declaration by declaration](diagnostics-are-listed-declaration-by-declaration.md): body findings in walk order, fallthrough last, signatures first.
+- [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
+- [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
+- [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.
+- [A dying string grows in place](a-dying-string-grows-in-place.md): `strgrow` turns `s += x` into an append or a growing join when the old `s` is dropped right after.
+- [A built-in type's members come from the standard library](a-built-in-types-members-come-from-the-standard-library.md): `intrinsic_members` replaces the hand-written String, Int and Float lists.
+- [A constant without a written type has its value checked](a-constant-without-a-type-has-its-value-checked.md): untyped module constants report unknown names; inlined references stay silent.
+- [`String.view` borrows the text](string-view-borrows-the-text.md): `HK_STR_VIEW` calls `msrt_string_view`; a long view is no longer copied.

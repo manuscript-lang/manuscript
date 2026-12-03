@@ -11,11 +11,14 @@ import (
 	MOP_ICONST,
 	MOP_IFACE_CALL,
 	MOP_INDIRECT_CALL,
+	MOP_LIST_CONST_VIEW,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
+	MOP_STR_JOIN,
+	MOP_STR_JOIN_GROW,
 	MirFunc from "@mir/mir.ms",
 	is_binary_val_op,
 	is_extra_pair_val_op,
@@ -91,7 +94,12 @@ export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Vo
 		return
 	}
 
-	if op == MOP_CALL or op == MOP_STRUCT_INIT {
+	if (
+		op == MOP_CALL
+		or op == MOP_STRUCT_INIT
+		or op == MOP_STR_JOIN
+		or op == MOP_STR_JOIN_GROW
+	) {
 		ex := f.b[i].to_int()
 		argc := f.extra[ex].to_int()
 		for k in 0..argc {
@@ -152,8 +160,8 @@ export fn clone_inst_into(
 	dst_id UInt32,
 	src MirFunc,
 	src_id UInt32,
-	inst_map List[UInt32],
-	local_base UInt32,
+	inst_map,
+	local_map List[UInt32],
 ) Void {
 	si := src_id.to_int()
 	di := dst_id.to_int()
@@ -171,6 +179,13 @@ export fn clone_inst_into(
 		return
 	}
 
+	if op == MOP_LIST_CONST_VIEW {
+		idx := dst.add_list_const(src.list_consts[la.to_int()].clone())
+		dst.a[di] = idx
+		dst.b[di] = 0
+		return
+	}
+
 	if op == MOP_SCONST or op == MOP_FCONST {
 		idx := dst.add_string(src.strings[la.to_int()].clone())
 		dst.a[di] = idx
@@ -179,19 +194,19 @@ export fn clone_inst_into(
 	}
 
 	if op == MOP_LOCAL_LOAD or op == MOP_LOCAL_ADDR {
-		dst.a[di] = la + local_base
+		dst.a[di] = local_map[la.to_int()]
 		dst.b[di] = 0
 		return
 	}
 
 	if op == MOP_DROP {
-		dst.a[di] = la + local_base
-		dst.b[di] = if rb == MIR_NONE { MIR_NONE } else { rb + local_base }
+		dst.a[di] = local_map[la.to_int()]
+		dst.b[di] = if rb == MIR_NONE { MIR_NONE } else { local_map[rb.to_int()] }
 		return
 	}
 
 	if op == MOP_LOCAL_STORE {
-		dst.a[di] = la + local_base
+		dst.a[di] = local_map[la.to_int()]
 		dst.b[di] = remap_val(inst_map, rb)
 		return
 	}
@@ -200,7 +215,7 @@ export fn clone_inst_into(
 		ex := rb.to_int()
 		nex := dst.push_extra(src.extra[ex])
 		dst.push_extra(remap_val(inst_map, src.extra[ex + 1]))
-		dst.a[di] = la + local_base
+		dst.a[di] = local_map[la.to_int()]
 		dst.b[di] = nex
 		return
 	}
@@ -230,7 +245,12 @@ export fn clone_inst_into(
 		return
 	}
 
-	if op == MOP_CALL or op == MOP_STRUCT_INIT {
+	if (
+		op == MOP_CALL
+		or op == MOP_STRUCT_INIT
+		or op == MOP_STR_JOIN
+		or op == MOP_STR_JOIN_GROW
+	) {
 		ex := rb.to_int()
 		argc := src.extra[ex]
 		nex := dst.push_extra(argc)

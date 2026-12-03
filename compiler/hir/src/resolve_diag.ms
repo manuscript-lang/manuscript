@@ -6,16 +6,16 @@
 // src/compiler/check/{names_hint,names_habit,resolve,members,import_errors,import_fix}.c.
 import (
 	Checker from "./check_state.ms",
+	intrinsic_members from "./intrinsic_members.ms",
 	ensure_std_exports from "./std_exports.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
 	TY_BOOL,
 	TY_BYTES,
-	TY_FLOAT32,
-	TY_FLOAT64,
 	TY_STRING,
 	TY_VOID,
 	enum_idx,
 	is_enum_ty,
+	is_float_type,
 	is_int_type,
 	is_list_ty,
 	is_map_ty,
@@ -310,6 +310,19 @@ fn emit_point_resolution(
 			fix_span: fix_span.clone(),
 			fix_replacement: fix_rep.clone(),
 		)
+	)
+}
+
+export fn report_ambiguous_case(var cx Checker, move span Span, name String) Void {
+	emit_point_resolution(
+		cx,
+		span.file,
+		span.start,
+		"MS2001",
+		f"ambiguous alternative case {name}; qualify it with its type, e.g. Type.{name}",
+		false,
+		Span(span.file, 0, 0),
+		"",
 	)
 }
 
@@ -644,7 +657,6 @@ fn is_known_type_name(cx Checker, name String) Bool {
 		or name == "String"
 		or name == "Void"
 		or name == "Never"
-		or name == "Bytes"
 		or name == "Promise"
 		or name == "Range"
 		or name == "?"
@@ -690,6 +702,11 @@ export fn check_type_node_unknowns(var cx Checker, ast Ast, ty_node UInt32) Void
 	if name_id == 0 {
 		if ex + 1 < ast.extra.length() and (ast.extra[ex] == 2 or ast.extra[ex] == 3) {
 			check_type_node_unknowns(cx, ast, ast.extra[ex + 1])
+
+			// `T!E` names the error type too.
+			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
+				check_type_node_unknowns(cx, ast, ast.extra[ex + 2])
+			}
 			return
 		}
 
@@ -788,31 +805,20 @@ export fn report_unknown_member(
 				}
 			}
 		}
-	} else if is_int_type(recv_ty) {
-		members.extend(
-			[
-				"abs", "clamp", "compare", "max", "min", "sign", "to_float", "to_int",
-				"to_int8", "to_int16", "to_int32", "to_int64", "to_string", "to_uint8",
-				"to_uint16", "to_uint32", "to_uint64"
-			]
-		)
-	} else if recv_ty == TY_FLOAT64 or recv_ty == TY_FLOAT32 {
-		members.extend(
-			[
-				"abs", "ceil", "clamp", "compare", "floor", "is_finite", "is_nan",
-				"max", "min", "round", "sign", "to_string", "truncate_to_int"
-			]
-		)
-	} else if recv_ty == TY_STRING {
-		members.extend(
-			[
-				"chars", "compare", "contains", "ends_with", "find_char", "index_of",
-				"is_empty", "length", "lower", "parse_int", "replace", "reverse",
-				"scalar_length", "scalar_values", "slice", "split", "starts_with",
-				"to_bytes", "trim", "trim_end", "trim_start", "upper", "view",
-				"view_bytes"
-			]
-		)
+	} else if is_int_type(recv_ty) or is_float_type(recv_ty) or recv_ty == TY_STRING {
+		members.extend(intrinsic_members(cx.stdlib_root, tname))
+
+		prefix := f"{tname}__"
+		for fk in cx.fn_names() {
+			if fk.starts_with(prefix) {
+				members.append(fk.slice(prefix.length(), fk.length()))
+			}
+		}
+
+		// A String is its own text, so `to_string` is not listed.
+		if recv_ty == TY_STRING {
+			members = members.filter(n => n != "to_string")
+		}
 	} else if recv_ty == TY_BOOL {
 		members.extend(["compare", "to_string"])
 	} else if recv_ty == TY_BYTES {
@@ -845,12 +851,12 @@ export fn report_unknown_member(
 		hint = "; this type has no fields or operations"
 	} else {
 		near := suggest_closest(member, members)
-		avail := suggest_list(members, 12)
+		avail := available_members(members, member)
 
 		if near != null {
-			hint = f"; did you mean '{near}'?; available: {avail}"
+			hint = f"; did you mean '{near}'?{avail}"
 		} else {
-			hint = f"; available: {avail}"
+			hint = avail
 		}
 	}
 
@@ -1297,4 +1303,20 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 			}
 		}
 	}
+}
+
+// C's wording for the member list: everything up to 40 names, otherwise the
+// names sharing the written name's first letter and the total count.
+fn available_members(members List[String], member String) String {
+	total := members.distinct().length()
+	all := f"; available: {suggest_list(members, 40)}"
+	if total <= 40 {
+		return all
+	}
+
+	first := member.slice(0, 1)
+	same := members.filter(n => n.starts_with(first))
+	if same.is_empty() { return all }
+
+	return f"; available starting with '{first}': {suggest_list(same, same.length() + 1)}; {total} members in total"
 }

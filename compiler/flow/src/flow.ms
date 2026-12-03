@@ -125,6 +125,7 @@ import (
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
 	HK_STR_TRIM,
+	HK_STR_VIEW,
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
@@ -600,6 +601,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	// An operand and a pair in the extra list, all read.
 	if (
 		tag == HK_STR_SLICE
+		or tag == HK_STR_VIEW
 		or tag == HK_STR_REPLACE
 		or tag == HK_STR_SCALAR_AT
 		or tag == HK_BYTES_INDEX_OF_BYTE

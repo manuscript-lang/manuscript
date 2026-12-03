@@ -142,6 +142,48 @@ export MOP_DROP UInt8 := 107  // a=local_id, b=flag_local_id or MIR_NONE, ty=dro
 export MOP_STACK_LOW UInt8 := 108  // a=headroom bytes, b=0 (ty=MIR_TY_BOOL): the stack pointer is within a of the segment limit
 export MOP_MAP_UPDATE UInt8 := 110  // a=map_ptr_val, b=extra_idx -> [key_val, initial_val, change_fn_val] (ty=MIR_TY_VOID): one probe; the change runs on the value in place
 export MOP_STR_SCALAR_TEXT UInt8 := 113  // a=str, b=byte_offset (ty=MIR_TY_STRING): the scalar that starts at the offset
+export MOP_STR_JOIN UInt8 := 114  // a=0, b=extra_idx -> [n, part0, ...] (ty=MIR_TY_STRING): the parts (strings, or integers in decimal) in one allocation
+// Scalar operations the runtime's `ms-op` annotations name (scalar_ops.ms): a=lhs,
+// b=rhs for the first eleven (ty=MIR_TY_INT, wrapping), a=value for the rest (the bit
+// counts give Int, the last five Float64).
+export MOP_LIST_CONST_VIEW UInt8 := 134  // a=list_consts_idx, b=0 (ty=List[Int]): a borrowed view of constant data, capacity 0, nothing frees it
+export MOP_BIT_AND UInt8 := 115
+export MOP_BIT_OR UInt8 := 116
+export MOP_BIT_XOR UInt8 := 117
+export MOP_BIT_SHL UInt8 := 118
+export MOP_BIT_SSHR UInt8 := 119
+export MOP_BIT_USHR UInt8 := 120
+export MOP_BIT_ROTL UInt8 := 121
+export MOP_BIT_ROTR UInt8 := 122
+export MOP_WRAP_ADD UInt8 := 123
+export MOP_WRAP_SUB UInt8 := 124
+export MOP_WRAP_MUL UInt8 := 125
+export MOP_BIT_POPCNT UInt8 := 126
+export MOP_BIT_CLZ UInt8 := 127
+export MOP_BIT_CTZ UInt8 := 128
+export MOP_FABS UInt8 := 129
+export MOP_FSQRT UInt8 := 130
+export MOP_FFLOOR UInt8 := 131
+export MOP_FCEIL UInt8 := 132
+export MOP_FTRUNC UInt8 := 133
+export MOP_STR_SPLIT_AT UInt8 := 136  // a=str_val, b=extra_idx -> [sep_val, at_val] (ty=String): the piece of a split that starts at byte `at`, a view
+export MOP_STR_APPEND UInt8 := 138  // a=str_val (taken: grown in place when it owns its block), b=str_val (ty=String): a + b where a dies
+export MOP_STR_JOIN_GROW UInt8 := 139  // a=0, b=extra_idx -> [n, part0, ...] (ty=String): a join whose first part is a string it takes and grows
+export MOP_STR_VIEW UInt8 := 137  // a=str_val, b=extra_idx -> [start_val, end_val] (ty=String): a borrowed part of the text, nothing copied
+export MOP_STR_SPLIT_FRAME UInt8 := 135  // a=str_val, b=sep_val (ty=List[String]): a split whose pieces go to a frame buffer when few
+
+// Whether `op` is a scalar operation on two operands (`MOP_BIT_AND` through
+// `MOP_WRAP_MUL`).
+export fn is_scalar_binop(op UInt8) Bool {
+	return op >= MOP_BIT_AND and op <= MOP_WRAP_MUL
+}
+
+// Whether `op` is a scalar operation on one operand (`MOP_BIT_POPCNT` through
+// `MOP_FTRUNC`).
+export fn is_scalar_unop(op UInt8) Bool {
+	return op >= MOP_BIT_POPCNT and op <= MOP_FTRUNC
+}
+
 export MOP_LIST_SORT_CMP UInt8 := 111  // a=list_ptr_val, b=compare_closure_val (ty=MIR_TY_VOID): stable sort by the closure
 // The unwind stage inserts it (design/proposals/self-hosted-unwinding.md).
 export MOP_UNWINDING UInt8 := 112  // a=0, b=0 (ty=MIR_TY_BOOL): the running task is leaving for a posted fault or a cancel
@@ -177,6 +219,9 @@ export type MirBlock {
 	term UInt32
 	// Rarely run: the backends lay it out of the way.
 	cold Bool = false
+	// The exit a call's unwinding test takes: it closes what the function owns and
+	// returns with the byte still set, so the caller's own test leaves too.
+	leaves Bool = false
 }
 
 // A callee body inlined into a function: fault traces show it as a frame of its own,
@@ -204,6 +249,15 @@ export type MirFunc {
 	strings List[String]
 	blocks List[MirBlock]
 	param_is_var List[Bool] = []
+	// The values of each constant list a MOP_LIST_CONST_VIEW names.
+	list_consts List[List[Int]] = []
+	// The function this one only calls, with its own parameters, and returns what it
+	// returns: the stack check of a function whose code moved to `<name>.body`. The call
+	// reuses the frame, so the check is not a frame of its own in a fault trace.
+	tail_callee Int = -1
+	// What a fault trace calls the function when its name does not say (a lambda):
+	// empty otherwise.
+	display String = ""
 	local_is_ptr List[Bool] = []
 	scopes List[MirScope] = []
 	// The scope of each instruction, as long as the last instruction that has one; a
@@ -229,8 +283,27 @@ export type MirModule {
 	native_failure_ty UInt32 = 0
 	// Natives that take a generic value by address with its type descriptor, by name.
 	described_natives Map[String, List[Int]] = Map[String, List[Int]]()
+	// The thunk of a vtable slot, a function of this module
+	// (`<type>.<interface>.<method
+	// index>` to its index), where the optimizer built one and kept it.
+	vtable_thunks Map[String, UInt32] = Map[String, UInt32]()
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
+	// By function: whether a call to it may park the task or post a fault. A function
+	// past the end of the list, or a module without the list, is taken to.
+	parks List[Bool] = []
+	// The inner types whose optional contains itself by value (`Node` for
+	// `type Node { next Node? }`): that optional is one pointer, null when absent, to a
+	// heap block holding the payload.
+	boxed_opts List[UInt32] = []
+}
+
+export fn is_boxed_opt(m MirModule, ty UInt32) Bool {
+	return (
+		ty >= MIR_TY_NULLABLE_BASE
+		and ty < MIR_TY_RESULT_BASE
+		and m.boxed_opts.contains(ty - MIR_TY_NULLABLE_BASE)
+	)
 }
 
 export fn mir_result_ok(m MirModule, ty UInt32) UInt32 {
@@ -303,6 +376,12 @@ fn var MirFunc.add_int(value Int) UInt32 {
 	return id
 }
 
+fn var MirFunc.add_list_const(move values List[Int]) UInt32 {
+	id := self.list_consts.length().to_uint32() or 0
+	self.list_consts.append(values)
+	return id
+}
+
 fn var MirFunc.add_string(move value String) UInt32 {
 	id := self.strings.length().to_uint32() or 0
 	self.strings.append(value)
@@ -354,3 +433,24 @@ fn var MirFunc.set_scope(id, scope UInt32) Void {
 }
 
 fn MirFunc.is_terminated(blk UInt32) Bool => self.blocks[blk.to_int()].term != MIR_NONE
+
+export THUNK_MARK String := "__iface"
+
+// Whether a function is a vtable thunk: its name is its method's and `__iface` and the
+// interface's number.
+export fn is_iface_thunk(name String) Bool {
+	at := name.last_index_of(THUNK_MARK) or -1
+	if at < 0 { return false }
+
+	digits := name.slice(at + THUNK_MARK.length(), name.length())
+	if digits.is_empty() { return false }
+
+	bytes := digits.view_bytes()
+
+	for k in 0..bytes.length() {
+		b := bytes.get(k)
+		if b < 48 or b > 57 { return false }
+	}
+
+	return true
+}

@@ -8,6 +8,7 @@ import (
 	boxed_field_offsets,
 	is_boxed_enum,
 	is_json_tree,
+	layout_of,
 	llvm_ty,
 	map_or_set_idx,
 	shape_table_ir,
@@ -18,6 +19,7 @@ import (
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
 	described_count, described_kinds, native_symbol from "@mir/described.ms",
+	display_fn_name from "@mir/display.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -45,6 +47,17 @@ import (
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
+	MOP_BIT_AND,
+	MOP_BIT_CLZ,
+	MOP_BIT_CTZ,
+	MOP_BIT_OR,
+	MOP_BIT_POPCNT,
+	MOP_BIT_ROTL,
+	MOP_BIT_ROTR,
+	MOP_BIT_SHL,
+	MOP_BIT_SSHR,
+	MOP_BIT_USHR,
+	MOP_BIT_XOR,
 	MOP_BRIF,
 	MOP_BYTES_DECODE_UTF8,
 	MOP_BYTES_INDEX_OF_BYTE,
@@ -62,11 +75,16 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_FABS,
+	MOP_FCEIL,
 	MOP_FCONST,
+	MOP_FFLOOR,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_FLOAT_TO_STR,
+	MOP_FSQRT,
+	MOP_FTRUNC,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
@@ -78,6 +96,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
@@ -127,6 +146,7 @@ import (
 	MOP_SCONST,
 	MOP_STACK_LOW,
 	MOP_STRUCT_INIT,
+	MOP_STR_APPEND,
 	MOP_STR_CLONE,
 	MOP_STR_CONCAT,
 	MOP_STR_CONTAINS,
@@ -134,6 +154,8 @@ import (
 	MOP_STR_EQ,
 	MOP_STR_INDEX_OF,
 	MOP_STR_IS_EMPTY,
+	MOP_STR_JOIN,
+	MOP_STR_JOIN_GROW,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
@@ -146,15 +168,24 @@ import (
 	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
+	MOP_STR_SPLIT_AT,
+	MOP_STR_SPLIT_FRAME,
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
+	MOP_STR_VIEW,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
 	MOP_UNWINDING,
+	MOP_WRAP_ADD,
+	MOP_WRAP_MUL,
+	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
+	is_boxed_opt,
+	is_scalar_binop,
+	is_scalar_unop,
 	mir_result_err,
 	mir_result_ok,
 	mir_scope_of from "@mir/mir.ms",
@@ -191,6 +222,31 @@ fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 
 // A struct field's LLVM type; a `Void` field (`Slot[Void]`) keeps a byte so the struct
 // stays valid.
+// The optional `name` of type `opt_ty` that holds `payload` (an LLVM value of type
+// `pty`). A boxed optional is the address of a heap block holding the payload.
+fn emit_some(
+	module MirModule,
+	opt_ty UInt32,
+	pty,
+	payload,
+	name String,
+	var lines List[String],
+) Void {
+	oty := llvm_ty(module, opt_ty)
+
+	if is_boxed_opt(module, opt_ty) {
+		size := layout_of(module, opt_ty - MIR_TY_NULLABLE_BASE).size
+		lines.append(
+			f"  {name} = call ptr @malloc(i64 {if size > 0 { size } else { 1 }})"
+		)
+		lines.append(f"  store {pty} {payload}, ptr {name}")
+		return
+	}
+
+	lines.append(f"  {name}_h = insertvalue {oty} zeroinitializer, i1 true, 0")
+	lines.append(f"  {name} = insertvalue {oty} {name}_h, {pty} {payload}, 1")
+}
+
 fn field_ty(module MirModule, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "i8" }
 	return llvm_ty(module, ty)
@@ -282,8 +338,12 @@ fn is_int_record(module MirModule, ty UInt32) Bool {
 	return fields.length() == 1 and fields[0] == MIR_TY_INT
 }
 
+// Whether `val_id` is a pointer that a pointer-backed local takes as its target: a
+// borrowed field of a record, or the address of a local, which is what the field holds
+// once the optimizer has folded the read away.
 fn is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 	vi := val_id.to_int()
+	if vi > 0 and vi < f.ops.length() and f.ops[vi] == MOP_LOCAL_ADDR { return true }
 	if vi <= 0 or vi >= f.ops.length() or f.ops[vi] != MOP_FIELD_GET { return false }
 
 	sty := f.tys[f.a[vi].to_int()]
@@ -334,20 +394,32 @@ fn llvm_escape_bytes(text String) String {
 	return parts.join("")
 }
 
-// The address of the running task's `unwinding` byte, into `%ubp`: the stack region's
-// cell holds the header pointer, and the byte sits at a fixed offset. The frame, hence
-// its region and cell, stay the same while the function runs, so the entry block makes
-// the address once and every site is one load. The empty asm hides the frame address's
-// low bits from the compiler (on Windows x64 a leaf function's frame pointer is only
-// 8-aligned, and the folded mask would read the wrong word).
+// The metadata node `!invariant.load` points at: the stack region's header pointer
+// never changes while the frame lives, so LLVM may move that load to where it is used.
+INVARIANT_NODE Int := 2000000000
+// Branch weights for a branch whose first target is the usual one.
+LIKELY_NODE Int := 2000000001
+
+// The function's frame address, `%fsp`, and the base of its stack region, `%frg`. A
+// region is aligned to its size, so one mask of the frame address finds the cell at its
+// end, which holds the recursion limit and the header pointer; the stack check and the
+// `unwinding` tests share the one mask. The empty asm hides the frame address's low bits
+// from the compiler (on Windows x64 a leaf function's frame pointer is only 8-aligned,
+// and the folded mask would read the wrong word).
+fn emit_stack_region(var lines List[String]) Void {
+	lines.append("  %ffa = call ptr @llvm.frameaddress.p0(i32 0)")
+	lines.append("  %ffi = ptrtoint ptr %ffa to i64")
+	lines.append("  %fsp = call i64 asm \"\", \"=r,0\"(i64 %ffi)")
+	lines.append(f"  %frg = and i64 %fsp, {-MS_STACK_REGION}")
+}
+
+// The address of the running task's `unwinding` byte, into `%ubp`: the cell holds the
+// header pointer, and the byte sits at a fixed offset. The header load is invariant, so
+// LLVM moves it to where it is used.
 fn emit_unwinding_address(var lines List[String]) Void {
-	lines.append("  %ubf = call ptr @llvm.frameaddress.p0(i32 0)")
-	lines.append("  %ubs = ptrtoint ptr %ubf to i64")
-	lines.append("  %ubo = call i64 asm \"\", \"=r,0\"(i64 %ubs)")
-	lines.append(f"  %ubm = and i64 %ubo, {-MS_STACK_REGION}")
-	lines.append(f"  %ubc = add i64 %ubm, {MS_STACK_REGION - MS_STACK_CELL_HDR}")
+	lines.append(f"  %ubc = add i64 %frg, {MS_STACK_REGION - MS_STACK_CELL_HDR}")
 	lines.append("  %ubh = inttoptr i64 %ubc to ptr")
-	lines.append("  %ubq = load ptr, ptr %ubh")
+	lines.append(f"  %ubq = load ptr, ptr %ubh, !invariant.load !{INVARIANT_NODE}")
 	lines.append(f"  %ubp = getelementptr i8, ptr %ubq, i64 {MS_HDR_UNWINDING}")
 }
 
@@ -395,16 +467,103 @@ fn emit_checked_binop(
 	lines.append(f"ok{id}:")
 }
 
+// The parts of a `MOP_STR_JOIN` in one allocation: each string's length and each
+// integer's digits are found first, the result is opened at the total, and every part
+// is written after the one before.
+fn emit_str_join(f MirFunc, id, b UInt32, grow Bool, var lines List[String]) Void {
+	ex := b.to_int()
+	n := f.extra[ex].to_int()
+	var total = "0"
+	first := if grow { 1 } else { 0 }
+
+	for k in first..n {
+		v := f.extra[ex + 1 + k]
+		vty := f.tys[v.to_int()]
+		len_k := f"%jl{id}_{k}"
+
+		if vty == MIR_TY_STRING {
+			lines.append(f"  %jt{id}_{k} = extractvalue %MsString %v{v}, 1")
+			lines.append(f"  %jk{id}_{k} = lshr i64 %jt{id}_{k}, 62")
+			lines.append(f"  %ji{id}_{k} = icmp eq i64 %jk{id}_{k}, 1")
+			lines.append(f"  %js{id}_{k} = lshr i64 %jt{id}_{k}, 56")
+			lines.append(f"  %jn{id}_{k} = and i64 %js{id}_{k}, 15")
+			lines.append(f"  %jo{id}_{k} = and i64 %jt{id}_{k}, 2147483647")
+			lines.append(
+				f"  {len_k} = select i1 %ji{id}_{k}, i64 %jn{id}_{k}, i64 %jo{id}_{k}"
+			)
+			lines.append(f"  %jp{id}_{k} = alloca %MsString")
+			lines.append(f"  store %MsString %v{v}, ptr %jp{id}_{k}")
+		} else {
+			bits := int_bits(vty)
+			val_ref := if bits < 64 { f"%jx{id}_{k}" } else { f"%v{v}" }
+
+			if bits < 64 {
+				ext := if is_unsigned(vty) { "zext" } else { "sext" }
+				lines.append(f"  %jx{id}_{k} = {ext} i{bits} %v{v} to i64")
+			}
+
+			lines.append(f"  %jp{id}_{k} = alloca [24 x i8]")
+			lines.append(
+				f"  {len_k} = call i64 @msrt_int_format(i64 {val_ref}, ptr %jp{id}_{k})"
+			)
+		}
+
+		lines.append(f"  %jc{id}_{k} = add i64 {total}, {len_k}")
+		total = f"%jc{id}_{k}"
+	}
+
+	lines.append(f"  %jr{id} = alloca %MsJoinFrame")
+
+	if grow {
+		// The first part is taken and grown in place: the frame keeps the block it
+		// moves out of until the parts have been copied, as a part may view it.
+		lines.append(f"  store %MsString %v{f.extra[ex + 1]}, ptr %jr{id}")
+		lines.append(
+			f"  %jd{id}_{first} = call ptr @msrt_string_extend(ptr %jr{id}, i64 {total})"
+		)
+	} else {
+		lines.append(
+			f"  %jd{id}_0 = call ptr @msrt_string_open(i64 {total}, ptr %jr{id})"
+		)
+	}
+
+	for k in first..n {
+		v := f.extra[ex + 1 + k]
+
+		if f.tys[v.to_int()] == MIR_TY_STRING {
+			lines.append(
+				f"  %jd{id}_{k + 1} = call ptr @msrt_string_write(ptr %jp{id}_{k}, ptr %jd{id}_{k})"
+			)
+		} else {
+			lines.append(
+				f"  call void @llvm.memcpy.p0.p0.i64(ptr %jd{id}_{k}, ptr %jp{id}_{k}, i64 %jl{id}_{k}, i1 false)"
+			)
+			lines.append(
+				f"  %jd{id}_{k + 1} = getelementptr i8, ptr %jd{id}_{k}, i64 %jl{id}_{k}"
+			)
+		}
+	}
+
+	if grow {
+		lines.append(f"  call void @msrt_string_close(ptr %jr{id})")
+	}
+	lines.append(f"  %v{id} = load %MsString, ptr %jr{id}")
+}
+
 fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Bool {
-	if op == MOP_STR_CONCAT {
+	if op == MOP_STR_JOIN or op == MOP_STR_JOIN_GROW {
+		emit_str_join(f, id, b, op == MOP_STR_JOIN_GROW, lines)
+		return true
+	}
+
+	if op == MOP_STR_CONCAT or op == MOP_STR_APPEND {
+		sym := if op == MOP_STR_APPEND { "msrt_string_append" } else { "msrt_string_concat" }
 		lines.append(f"  %sa{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
 		lines.append(f"  %sb{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
 		lines.append(f"  %so{id} = alloca %MsString")
-		lines.append(
-			f"  call void @msrt_string_concat(ptr %sa{id}, ptr %sb{id}, ptr %so{id})"
-		)
+		lines.append(f"  call void @{sym}(ptr %sa{id}, ptr %sb{id}, ptr %so{id})")
 		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
 		return true
 	}
@@ -511,7 +670,8 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		return true
 	}
 
-	if op == MOP_STR_SLICE {
+	if op == MOP_STR_SLICE or op == MOP_STR_VIEW {
+		sym := if op == MOP_STR_VIEW { "msrt_string_view" } else { "msrt_string_slice" }
 		ex := b.to_int()
 		s_id := f.extra[ex]
 		e_id := f.extra[ex + 1]
@@ -519,7 +679,7 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
 		lines.append(f"  %so{id} = alloca %MsString")
 		lines.append(
-			f"  call void @msrt_string_slice(ptr %sa{id}, i64 %v{s_id}, i64 %v{e_id}, ptr %so{id})"
+			f"  call void @{sym}(ptr %sa{id}, i64 %v{s_id}, i64 %v{e_id}, ptr %so{id})"
 		)
 		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
 		return true
@@ -557,7 +717,37 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
 		lines.append(f"  %lo{id} = alloca %MsList")
 		lines.append(
-			f"  call void @msrt_string_split(ptr %sa{id}, ptr %sb{id}, ptr %lo{id})"
+			f"  call void @msrt_string_split_view(ptr %sa{id}, ptr %sb{id}, ptr %lo{id})"
+		)
+		lines.append(f"  %v{id} = load %MsList, ptr %lo{id}")
+		return true
+	}
+
+	if op == MOP_STR_SPLIT_AT {
+		ex := b.to_int()
+		sep_id := f.extra[ex]
+		at_id := f.extra[ex + 1]
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %sb{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{sep_id}, ptr %sb{id}")
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(
+			f"  call void @msrt_string_split_at(ptr %sa{id}, ptr %sb{id}, i64 %v{at_id}, ptr %so{id})"
+		)
+		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
+		return true
+	}
+
+	if op == MOP_STR_SPLIT_FRAME {
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %sb{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
+		lines.append(f"  %fb{id} = alloca [8 x %MsString]")
+		lines.append(f"  %lo{id} = alloca %MsList")
+		lines.append(
+			f"  call void @msrt_string_split_view_into(ptr %sa{id}, ptr %sb{id}, ptr %fb{id}, ptr %lo{id})"
 		)
 		lines.append(f"  %v{id} = load %MsList, ptr %lo{id}")
 		return true
@@ -706,31 +896,31 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		lines.append(f"  %ch{id} = and i64 %ct{id}, 72057594037927935")
 		lines.append(f"  br i1 %ci{id}, label %sc_in{id}, label %sc_heap{id}")
 		lines.append(f"sc_in{id}:")
-		lines.append(f"  %cs2{id} = sub i64 %v{b}, 8")
-		lines.append(f"  %cs3{id} = mul i64 %cs2{id}, 8")
-		lines.append(f"  %cs4{id} = select i1 %cx{id}, i64 0, i64 %cs3{id}")
-		lines.append(f"  %cl2{id} = lshr i64 %ch{id}, %cs4{id}")
-		lines.append(f"  %cb0{id} = select i1 %cx{id}, i64 %cl{id}, i64 %cl2{id}")
+		lines.append(f"  %cs2_{id} = sub i64 %v{b}, 8")
+		lines.append(f"  %cs3_{id} = mul i64 %cs2_{id}, 8")
+		lines.append(f"  %cs4_{id} = select i1 %cx{id}, i64 0, i64 %cs3_{id}")
+		lines.append(f"  %cl2_{id} = lshr i64 %ch{id}, %cs4_{id}")
+		lines.append(f"  %cb0_{id} = select i1 %cx{id}, i64 %cl{id}, i64 %cl2_{id}")
 		lines.append(f"  br label %sc_join{id}")
 		lines.append(f"sc_heap{id}:")
 		lines.append(f"  %cq{id} = getelementptr i8, ptr %cp{id}, i64 %v{b}")
 		lines.append(f"  %cb1x{id} = load i8, ptr %cq{id}")
-		lines.append(f"  %cb1{id} = zext i8 %cb1x{id} to i64")
+		lines.append(f"  %cb1_{id} = zext i8 %cb1x{id} to i64")
 		lines.append(f"  br label %sc_join{id}")
 		lines.append(f"sc_join{id}:")
 		lines.append(
-			f"  %cb2{id} = phi i64 [ %cb0{id}, %sc_in{id} ], [ %cb1{id}, %sc_heap{id} ]"
+			f"  %cb2_{id} = phi i64 [ %cb0_{id}, %sc_in{id} ], [ %cb1_{id}, %sc_heap{id} ]"
 		)
-		lines.append(f"  %cb{id} = and i64 %cb2{id}, 255")
+		lines.append(f"  %cb{id} = and i64 %cb2_{id}, 255")
 		lines.append(f"  %cascii{id} = icmp ult i64 %cb{id}, 128")
 		lines.append(f"  br i1 %cascii{id}, label %sc_fast{id}, label %sc_slow{id}")
 		lines.append(f"sc_fast{id}:")
 		lines.append(f"  %cfp{id} = inttoptr i64 %cb{id} to ptr")
 		lines.append(
-			f"  %cf0{id} = insertvalue %MsString zeroinitializer, ptr %cfp{id}, 0"
+			f"  %cf0_{id} = insertvalue %MsString zeroinitializer, ptr %cfp{id}, 0"
 		)
 		lines.append(
-			f"  %cf{id} = insertvalue %MsString %cf0{id}, i64 4683743612465315840, 1"
+			f"  %cf{id} = insertvalue %MsString %cf0_{id}, i64 4683743612465315840, 1"
 		)
 		lines.append(f"  br label %sc_done{id}")
 		lines.append(f"sc_slow{id}:")
@@ -817,6 +1007,41 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 	return false
 }
 
+// The index check of a list access: an index counts from the end when it is negative,
+// and one still outside the list faults. Leaves `%ri<id>` the index to use and the
+// access's `ok<id>` block open. `idx` is the index operand, `ln` the list's length.
+fn emit_index_check(
+	module MirModule,
+	f MirFunc,
+	id UInt32,
+	idx,
+	ln String,
+	var lines List[String],
+) Void {
+	lines.append(f"  %il{id} = icmp ult i64 {idx}, {ln}")
+	lines.append(f"  br i1 %il{id}, label %in{id}, label %wr{id}, !prof !{LIKELY_NODE}")
+	lines.append(f"in{id}:")
+	lines.append(f"  br label %ok{id}")
+	lines.append(f"wr{id}:")
+	lines.append(f"  %iw{id} = add nsw i64 {idx}, {ln}")
+	lines.append(f"  %iv{id} = icmp ult i64 %iw{id}, {ln}")
+	lines.append(f"  br i1 %iv{id}, label %ok{id}, label %trap{id}")
+	lines.append(f"trap{id}:")
+
+	if module.uses_runtime {
+		lines.append(
+			f"  notail call void @msrt_post_index(i64 {idx}, i64 {ln}) nomerge"
+		)
+		lines.append(leave_text(module, f))
+	} else {
+		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		lines.append("  unreachable")
+	}
+
+	lines.append(f"ok{id}:")
+	lines.append(f"  %ri{id} = phi i64 [ {idx}, %in{id} ], [ %iw{id}, %wr{id} ]")
+}
+
 fn emit_list_op(
 	module MirModule,
 	f MirFunc,
@@ -860,9 +1085,17 @@ fn emit_list_op(
 		lines.append(f"  store i64 %nl{id}, ptr %lnp{id}")
 		lines.append(f"  br label %la_join{id}")
 		lines.append(f"la_grow{id}:")
+
+		// The runtime grows a copy of the header, so the list's own slot never has its
+		// address taken and stays in registers across the loop.
+		lines.append(f"  %gh{id} = alloca %MsList")
+		lines.append(f"  %go{id} = load %MsList, ptr %v{a}")
+		lines.append(f"  store %MsList %go{id}, ptr %gh{id}")
 		lines.append(
-			f"  %gs{id} = call ptr @ms_list_extend_grow(ptr %v{a}, i64 %sz{id}, i64 1)"
+			f"  %gs{id} = call ptr @ms_list_extend_grow(ptr %gh{id}, i64 %sz{id}, i64 1)"
 		)
+		lines.append(f"  %gn{id} = load %MsList, ptr %gh{id}")
+		lines.append(f"  store %MsList %gn{id}, ptr %v{a}")
 		lines.append(f"  br label %la_join{id}")
 		lines.append(f"la_join{id}:")
 		lines.append(
@@ -875,24 +1108,10 @@ fn emit_list_op(
 	if op == MOP_LIST_GET {
 		ety := llvm_ty(module, ty)
 		lines.append(f"  %ln{id} = extractvalue %MsList %v{a}, 1")
-		lines.append(f"  %oob{id} = icmp uge i64 %v{b}, %ln{id}")
-		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
-		lines.append(f"trap{id}:")
-
-		if module.uses_runtime {
-			lines.append(
-				f"  notail call void @msrt_post_index(i64 %v{b}, i64 %ln{id}) nomerge"
-			)
-			lines.append(leave_text(module, f))
-		} else {
-			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
-			lines.append("  unreachable")
-		}
-
-		lines.append(f"ok{id}:")
+		emit_index_check(module, f, id, f"%v{b}", f"%ln{id}", lines)
 		lines.append(f"  %dp{id} = extractvalue %MsList %v{a}, 0")
 		lines.append(
-			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %v{b}"
+			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
 		)
 		lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
 		return true
@@ -902,23 +1121,11 @@ fn emit_list_op(
 		ety := llvm_ty(module, ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
-		lines.append(f"  %oob{id} = icmp uge i64 %v{b}, %ln{id}")
-		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
-		lines.append(f"trap{id}:")
-
-		if module.uses_runtime {
-			lines.append(
-				f"  notail call void @msrt_post_index(i64 %v{b}, i64 %ln{id}) nomerge"
-			)
-			lines.append(leave_text(module, f))
-		} else {
-			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
-			lines.append("  unreachable")
-		}
-
-		lines.append(f"ok{id}:")
+		emit_index_check(module, f, id, f"%v{b}", f"%ln{id}", lines)
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
-		lines.append(f"  %v{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %v{b}")
+		lines.append(
+			f"  %v{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
+		)
 		return true
 	}
 
@@ -930,24 +1137,10 @@ fn emit_list_op(
 		val_v := f.extra[ex + 1]
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
-		lines.append(f"  %oob{id} = icmp uge i64 %v{idx_v}, %ln{id}")
-		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
-		lines.append(f"trap{id}:")
-
-		if module.uses_runtime {
-			lines.append(
-				f"  notail call void @msrt_post_index(i64 %v{idx_v}, i64 %ln{id}) nomerge"
-			)
-			lines.append(leave_text(module, f))
-		} else {
-			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
-			lines.append("  unreachable")
-		}
-
-		lines.append(f"ok{id}:")
+		emit_index_check(module, f, id, f"%v{idx_v}", f"%ln{id}", lines)
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(
-			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %v{idx_v}"
+			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
 		)
 		lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
 		return true
@@ -963,7 +1156,11 @@ fn emit_list_op(
 
 	if op == MOP_LIST_POP {
 		oty := llvm_ty(module, ty)
-		ety := llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)
+
+		// A list of optionals pops an optional: the element is the answer, as an
+		// optional of an optional is the optional itself.
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		ety := llvm_ty(module, elem_ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
 		lines.append(f"  %em{id} = icmp eq i64 %ln{id}, 0")
@@ -983,9 +1180,14 @@ fn emit_list_op(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %nl{id}"
 		)
 		lines.append(f"  %ev{id} = load {ety}, ptr %ep{id}")
-		lines.append(f"  %p0_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
-		lines.append(f"  %p1_{id} = insertvalue {oty} %p0_{id}, {ety} %ev{id}, 1")
-		lines.append(f"  store {oty} %p1_{id}, ptr %pr{id}")
+
+		if elem_ty == ty {
+			lines.append(f"  store {oty} %ev{id}, ptr %pr{id}")
+		} else {
+			emit_some(module, ty, ety, f"%ev{id}", f"%p1_{id}", lines)
+			lines.append(f"  store {oty} %p1_{id}, ptr %pr{id}")
+		}
+
 		lines.append(f"  br label %pop_done{id}")
 		lines.append(f"pop_done{id}:")
 		lines.append(f"  %v{id} = load {oty}, ptr %pr{id}")
@@ -1037,7 +1239,7 @@ fn emit_list_op(
 				f"  call void @msrt_list_sort_in_place(ptr %v{a}, ptr {ed}, ptr {cmp}, ptr null)"
 			)
 		} else {
-			lines.append(f"  call void @msrt_list_sort_ints(ptr %v{a}, i64 0)")
+			lines.append(f"  call void @msrt_list_sort_ints(ptr %v{a}, i64 {b})")
 		}
 
 		return true
@@ -1222,11 +1424,10 @@ fn emit_map_op(
 		lines.append(f"mg_hit{id}:")
 		lines.append(f"  %mv{id} = load {vty}, ptr {found_from}")
 
-		if vty == oty {
+		if vt == ty {
 			lines.append(f"  store {oty} %mv{id}, ptr %mr{id}")
 		} else {
-			lines.append(f"  %m0_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
-			lines.append(f"  %m1_{id} = insertvalue {oty} %m0_{id}, {vty} %mv{id}, 1")
+			emit_some(module, ty, vty, f"%mv{id}", f"%m1_{id}", lines)
 			lines.append(f"  store {oty} %m1_{id}, ptr %mr{id}")
 		}
 
@@ -1335,6 +1536,13 @@ fn emit_inst(
 	if emit_str_op(f, op, id, a, b, lines) { return }
 	if emit_list_op(module, f, op, ty, id, a, b, lines) { return }
 	if emit_map_op(module, f, op, ty, id, a, b, lines) { return }
+
+	if op == MOP_FIELD_ADDR and is_boxed_opt(module, f.tys[a.to_int()]) {
+		// The payload of a boxed optional lies in its block: the slot holds the
+		// address.
+		lines.append(f"  %v{id} = load ptr, ptr %v{a}")
+		return
+	}
 
 	if op == MOP_FIELD_ADDR {
 		sty := llvm_ty(module, f.tys[a.to_int()])
@@ -1498,26 +1706,42 @@ fn emit_inst(
 
 	if op == MOP_NULL {
 		oty := llvm_ty(module, ty)
+
+		if is_boxed_opt(module, ty) {
+			lines.append(f"  %v{id} = select i1 true, ptr null, ptr null")
+			return
+		}
+
 		lines.append(f"  %v{id} = insertvalue {oty} zeroinitializer, i1 false, 0")
 		return
 	}
 
 	if op == MOP_NULLABLE_WRAP {
-		oty := llvm_ty(module, ty)
 		ity := llvm_ty(module, f.tys[a.to_int()])
-		lines.append(f"  %os_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
-		lines.append(f"  %v{id} = insertvalue {oty} %os_{id}, {ity} %v{a}, 1")
+		emit_some(module, ty, ity, f"%v{a}", f"%v{id}", lines)
 		return
 	}
 
 	if op == MOP_IS_NOT_NULL {
 		oty := llvm_ty(module, f.tys[a.to_int()])
+
+		if is_boxed_opt(module, f.tys[a.to_int()]) {
+			lines.append(f"  %v{id} = icmp ne ptr %v{a}, null")
+			return
+		}
+
 		lines.append(f"  %v{id} = extractvalue {oty} %v{a}, 0")
 		return
 	}
 
 	if op == MOP_NULLABLE_UNWRAP {
 		oty := llvm_ty(module, f.tys[a.to_int()])
+
+		if is_boxed_opt(module, f.tys[a.to_int()]) {
+			lines.append(f"  %v{id} = load {llvm_ty(module, ty)}, ptr %v{a}")
+			return
+		}
+
 		lines.append(f"  %v{id} = extractvalue {oty} %v{a}, 1")
 		return
 	}
@@ -1922,8 +2146,18 @@ fn emit_inst(
 		return
 	}
 
+	if op == MOP_LIST_CONST_VIEW {
+		n := f.list_consts[a.to_int()].length()
+		lines.append(
+			f"  %lv0_{id} = insertvalue %MsList undef, ptr @.lc.{f_idx}.{a}, 0"
+		)
+		lines.append(f"  %lv1_{id} = insertvalue %MsList %lv0_{id}, i64 {n}, 1")
+		lines.append(f"  %v{id} = insertvalue %MsList %lv1_{id}, i64 0, 2")
+		return
+	}
+
 	if op == MOP_FCONST {
-		s := f.strings[a.to_int()].replace("_", "")
+		s := llvm_float_text(f.strings[a.to_int()])
 
 		if ty == MIR_TY_FLOAT32 {
 			lines.append(f"  %fd{id} = fadd double 0.0, {s}")
@@ -1958,22 +2192,17 @@ fn emit_inst(
 		// The limit is the word at the end of the stack's region, which is aligned to
 		// its size, so one mask of the frame address finds it. The empty asm hides the
 		// frame address's low bits from the compiler.
-		lines.append(f"  %fa{id} = call ptr @llvm.frameaddress.p0(i32 0)")
-		lines.append(f"  %sp{id} = ptrtoint ptr %fa{id} to i64")
-		lines.append(f"  %so{id} = call i64 asm \"\", \"=r,0\"(i64 %sp{id})")
-		lines.append(f"  %sm{id} = and i64 %so{id}, {-MS_STACK_REGION}")
 		lines.append(
-			f"  %lc{id} = add i64 %sm{id}, {MS_STACK_REGION - MS_STACK_CELL_LIMIT}"
+			f"  %lc{id} = add i64 %frg, {MS_STACK_REGION - MS_STACK_CELL_LIMIT}"
 		)
 		lines.append(f"  %lp{id} = inttoptr i64 %lc{id} to ptr")
 		lines.append(f"  %lv{id} = load i64, ptr %lp{id}")
 		lines.append(f"  %lm{id} = add i64 %lv{id}, {a}")
-		lines.append(f"  %v{id} = icmp ult i64 %sp{id}, %lm{id}")
+		lines.append(f"  %v{id} = icmp ult i64 %fsp, %lm{id}")
 		return
 	}
 
 	if op == MOP_UNWINDING {
-		// `%ubp` is the byte's address, made once in the entry block.
 		lines.append(f"  %ubb{id} = load i8, ptr %ubp")
 		lines.append(f"  %v{id} = icmp ne i8 %ubb{id}, 0")
 		return
@@ -2053,6 +2282,11 @@ fn emit_inst(
 			)
 		}
 
+		return
+	}
+
+	if is_scalar_binop(op) or is_scalar_unop(op) {
+		emit_scalar_op(id, op, a, b, lines)
 		return
 	}
 
@@ -2530,11 +2764,24 @@ fn emit_inst(
 
 		joined := arg_strs.join(", ")
 
+		// The call of a stack check to the body it guards reuses the check's frame.
+		// Only a value the registers carry can be handed back: a larger one returns
+		// through memory the check's own caller owns.
+		reuse := (
+			f.tail_callee == a.to_int()
+			and (
+				is_extern_direct(ty)
+				or ty == MIR_TY_FLOAT32
+				or ty == MIR_TY_FLOAT64
+			)
+		)
+		kind := if reuse { "musttail call" } else { "call" }
+
 		if ty == MIR_TY_VOID {
-			lines.append(f"  call void @ms_fn_{callee.name}({joined})")
+			lines.append(f"  {kind} void @ms_fn_{callee.name}({joined})")
 		} else {
 			lines.append(
-				f"  %v{id} = call {llvm_ty(module, ty)} @ms_fn_{callee.name}({joined})"
+				f"  %v{id} = {kind} {llvm_ty(module, ty)} @ms_fn_{callee.name}({joined})"
 			)
 		}
 
@@ -2656,6 +2903,13 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 			var vt_entries = List[String]()
 
 			for mi in 0..iface.iface_methods.length() {
+				built := module.vtable_thunks.get(f"{cty}.{isid}.{mi}")
+
+				if built != null {
+					vt_entries.append(f"ptr @ms_fn_{module.funcs[built.to_int()].name}")
+					continue
+				}
+
 				mf := module.funcs[iface.iface_methods[mi].to_int()]
 				rty_s := llvm_ty(module, mf.ret_type)
 				tsym := f"@.thunk.{cty}.{isid}.{mi}"
@@ -2808,19 +3062,6 @@ fn span_line(module MirModule, file_id, offset UInt32) Int {
 	return lo + 1
 }
 
-fn display_fn_name(name String) String {
-	var clean = name.clone()
-
-	if clean.starts_with("m") {
-		sep := clean.index_of("__")
-		if sep != null {
-			clean = clean.slice(sep + 2, clean.length())
-		}
-	}
-
-	return clean.replace("__", ".")
-}
-
 fn base_filename(path String) String {
 	if path.starts_with("@std/") { return path.clone() }
 
@@ -2861,7 +3102,9 @@ fn is_call_line(ln String) Bool {
 	return (
 		ln.starts_with("  call ")
 		or ln.starts_with("  notail call ")
+		or ln.starts_with("  musttail call ")
 		or ln.contains(" = call ")
+		or ln.contains(" = musttail call ")
 	)
 }
 
@@ -2872,7 +3115,8 @@ fn is_non_intrinsic_call(ln String) Bool {
 
 fn var DebugMeta.alloc_sp(
 	module MirModule,
-	name String,
+	name,
+	shown String,
 	file_id,
 	offset UInt32,
 ) UInt32 {
@@ -2888,7 +3132,7 @@ fn var DebugMeta.alloc_sp(
 		1
 	}
 	line := span_line(module, file_id, offset)
-	dname := display_fn_name(name)
+	dname := display_fn_name(shown)
 	fname := if fi >= 0 and fi < module.source_files.length() {
 		base_filename(module.source_files[fi])
 	} else {
@@ -2896,13 +3140,18 @@ fn var DebugMeta.alloc_sp(
 	}
 	name_off := self.intern_str(dname)
 	file_off := self.intern_str(fname)
-	(
-		self
-		.func_entries
-		.append(
-			f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 1048576, i32 {name_off}, i32 {file_off}, i32 {line} \}"
+
+	// The adapter of a function used as a value is no frame of its own in a trace: the
+	// function it forwards to is the one that ran.
+	if not name.starts_with("__fnref_") {
+		(
+			self
+			.func_entries
+			.append(
+				f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 1048576, i32 {name_off}, i32 {file_off}, i32 {line} \}"
+			)
 		)
-	)
+	}
 	(
 		self
 		.nodes
@@ -2975,7 +3224,13 @@ fn emit_func_with_dbg(
 			f"{llvm_ty(module, f.local_types[p])} %p{p}"
 		}
 	)
-	sp_id := dbg.alloc_sp(module, f.name, f.span.file, f.span.start)
+	sp_id := dbg.alloc_sp(
+		module,
+		f.name,
+		if f.display.is_empty() { f.name.clone() } else { f.display.clone() },
+		f.span.file,
+		f.span.start,
+	)
 	scope_base := dbg.scope_entries.length()
 	if sp_id != 0 {
 		dbg.add_scopes(module, f, scope_base)
@@ -3016,6 +3271,11 @@ fn emit_func_with_dbg(
 		lines.append(f"  store {llvm_ty(module, f.local_types[p])} %p{p}, ptr %l{p}")
 	}
 
+	if f.ops.contains(
+		MOP_UNWINDING
+	) or f.ops.contains(
+		MOP_STACK_LOW
+	) { emit_stack_region(lines) }
 	if f.ops.contains(
 		MOP_UNWINDING
 	) { emit_unwinding_address(lines) }
@@ -3142,6 +3402,7 @@ export fn emit_llvm_ir(module MirModule) String {
 	var lines = List[String]()
 	lines.append("declare void @exit(i32) noreturn")
 	lines.append("declare ptr @llvm.frameaddress.p0(i32)")
+	lines.extend(SCALAR_INTRINSICS.clone())
 	lines.append("declare void @msrt_task_grow(ptr, ptr) cold")
 	for w in ["i8", "i16", "i32", "i64"] {
 		for s in ["s", "u"] {
@@ -3153,6 +3414,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 	lines.append("%MsString = type { ptr, i64 }")
+	lines.append("%MsJoinFrame = type { %MsString, ptr }")
 	lines.append("%MsList = type { ptr, i64, i64 }")
 	lines.append("%MsMap = type { ptr, ptr, i64, i64, i64, i64, ptr }")
 	lines.append(
@@ -3202,6 +3464,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 
+	if not module.boxed_opts.is_empty() { any_boxed = true }
+
 	if any_boxed and not module.uses_runtime {
 		lines.append("declare ptr @malloc(i64)")
 		lines.append("declare void @free(ptr)")
@@ -3225,8 +3489,15 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_float_to_string(double, ptr)")
 		lines.append("declare void @msrt_float32_to_string(double, ptr)")
 		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_string_append(ptr, ptr, ptr)")
+		lines.append("declare ptr @msrt_string_extend(ptr, i64)")
+		lines.append("declare void @msrt_string_close(ptr)")
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
 		lines.append("declare i64 @msrt_string_hash(ptr)")
+		lines.append("declare i64 @msrt_int_format(i64, ptr)")
+		lines.append("declare ptr @msrt_string_open(i64, ptr)")
+		lines.append("declare ptr @msrt_string_write(ptr, ptr)")
+		lines.append("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
 		lines.append("declare i64 @msrt_string_length(ptr)")
 		lines.append("declare void @msrt_string_scalar_text(ptr, i64, ptr)")
 		lines.append("declare i8 @msrt_string_is_empty(ptr)")
@@ -3235,8 +3506,11 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare i8 @msrt_string_starts_with(ptr, ptr)")
 		lines.append("declare i8 @msrt_string_ends_with(ptr, ptr)")
 		lines.append("declare void @msrt_string_slice(ptr, i64, i64, ptr)")
+		lines.append("declare void @msrt_string_view(ptr, i64, i64, ptr)")
 		lines.append("declare void @msrt_string_view_bytes(ptr, ptr)")
-		lines.append("declare void @msrt_string_split(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_string_split_view(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_string_split_view_into(ptr, ptr, ptr, ptr)")
+		lines.append("declare void @msrt_string_split_at(ptr, ptr, i64, ptr)")
 		lines.append("declare void @msrt_string_replace(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_string_trim(ptr, ptr)")
 		lines.append("declare i8 @msrt_string_parse_int(ptr, ptr)")
@@ -3283,8 +3557,6 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
 		lines.append("  ret i64 %r")
 		lines.append("}")
-		emit_scalar_cmps(lines)
-		emit_sort_thunks(module, lines)
 		lines.extend(probe_definitions(module))
 		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
@@ -3427,6 +3699,13 @@ export fn emit_llvm_ir(module MirModule) String {
 					f"@.str.{f_idx}.{s_idx} = private unnamed_addr constant [{n} x i8] c\"{esc}\""
 				)
 			}
+
+			for k in 0..f.list_consts.length() {
+				items := f.list_consts[k].map(v => f"i64 {v}").join(", ")
+				lines.append(
+					f"@.lc.{f_idx}.{k} = private unnamed_addr constant [{f.list_consts[k].length()} x i64] [{items}]"
+				)
+			}
 		}
 	}
 
@@ -3437,25 +3716,27 @@ export fn emit_llvm_ir(module MirModule) String {
 	var main_ret UInt32 = MIR_TY_VOID
 	var declared = Map[String, Bool]()
 	for rt_sym in [
-		"exit", "malloc", "msrt_alloc", "msrt_free", "msrt_start",
-		"msrt_post_int_overflow", "msrt_post_int_range", "msrt_post_index",
-		"msrt_post_div_zero", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
-		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_float_to_string",
-		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_eq",
-		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
-		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
-		"msrt_string_slice", "msrt_string_view_bytes", "msrt_string_split",
-		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
-		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
-		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
-		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
-		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
-		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
-		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
-		"msrt_map_clear", "msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy",
-		"msrt_map_keys", "msrt_map_values", "msrt_string_free", "msrt_bytes_drop",
-		"msrt_list_drop", "msrt_map_drop", "msrt_obj_drop"
+		"exit", "malloc", "msrt_alloc", "msrt_free", "msrt_start", "msrt_post_int_overflow", "msrt_post_int_range",
+		"msrt_post_index", "msrt_post_div_zero", "msrt_post_rem_zero",
+		"msrt_io_write_stdout_end", "msrt_io_write_stderr", "msrt_int_to_string",
+		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
+		"msrt_string_append", "msrt_string_extend", "msrt_string_close",
+		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
+		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
+		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view",
+		"msrt_string_view_bytes", "msrt_string_split_view",
+		"msrt_string_split_view_into", "msrt_string_split_at", "msrt_string_replace",
+		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
+		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
+		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
+		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
+		"msrt_bytes_view", "ms_list_extend_grow", "msrt_list_join_fast",
+		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_insert",
+		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
+		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
+		"msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
+		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
+		"msrt_map_drop", "msrt_obj_drop"
 	] {
 		declared[rt_sym] = true
 	}
@@ -3696,6 +3977,14 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 
+	if module.uses_runtime {
+		emit_type_descs(module, lines)
+
+		body := lines.join("\n")
+		emit_scalar_cmps(body, lines)
+		emit_sort_thunks(module, body, lines)
+	}
+
 	if dbg.enabled {
 		if has_main {
 			(
@@ -3791,6 +4080,9 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append_all(dbg.nodes.clone())
 	}
 
+	// The node a header-pointer load names as invariant.
+	lines.append(f"!{INVARIANT_NODE} = !\{\}")
+	lines.append(f"!{LIKELY_NODE} = !\{!\"branch_weights\", i32 2000, i32 1\}")
 	return lines.join("\n")
 }
 
@@ -3832,7 +4124,16 @@ fn scalar_cmp_sym(et UInt32) String {
 	return ""
 }
 
-fn emit_int_cmp(var lines List[String], sym, ty, lt_op, gt_op String) Void {
+fn emit_int_cmp(
+	body String,
+	var lines List[String],
+	sym,
+	ty,
+	lt_op,
+	gt_op String,
+) Void {
+	if not refers_to(body, sym) { return }
+
 	lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
 	lines.append(f"  %va = load {ty}, ptr %a")
 	lines.append(f"  %vb = load {ty}, ptr %b")
@@ -3845,7 +4146,9 @@ fn emit_int_cmp(var lines List[String], sym, ty, lt_op, gt_op String) Void {
 	lines.append("}")
 }
 
-fn emit_float_cmp(var lines List[String], sym, ty String) Void {
+fn emit_float_cmp(body String, var lines List[String], sym, ty String) Void {
+	if not refers_to(body, sym) { return }
+
 	lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
 	lines.append(f"  %va = load {ty}, ptr %a")
 	lines.append(f"  %vb = load {ty}, ptr %b")
@@ -3866,11 +4169,12 @@ fn emit_float_cmp(var lines List[String], sym, ty String) Void {
 
 // For each list element type, the function the runtime sort calls with the compare
 // closure: it loads the two elements and calls `compare(a, b)`.
-fn emit_sort_thunks(module MirModule, var lines List[String]) Void {
+fn emit_sort_thunks(module MirModule, body String, var lines List[String]) Void {
 	var done = Set[UInt32]()
 
 	for et in module.list_elems {
 		if et == MIR_TY_VOID or done.contains(et) { continue }
+		if not refers_to(body, f"@.sortcmp.{et}") { continue }
 
 		done.add(et)
 
@@ -3887,16 +4191,22 @@ fn emit_sort_thunks(module MirModule, var lines List[String]) Void {
 	}
 }
 
-fn emit_scalar_cmps(var lines List[String]) Void {
-	emit_int_cmp(lines, "@.ms_cmp_i8", "i8", "slt", "sgt")
-	emit_int_cmp(lines, "@.ms_cmp_i16", "i16", "slt", "sgt")
-	emit_int_cmp(lines, "@.ms_cmp_i32", "i32", "slt", "sgt")
-	emit_int_cmp(lines, "@.ms_cmp_u8", "i8", "ult", "ugt")
-	emit_int_cmp(lines, "@.ms_cmp_u16", "i16", "ult", "ugt")
-	emit_int_cmp(lines, "@.ms_cmp_u32", "i32", "ult", "ugt")
-	emit_int_cmp(lines, "@.ms_cmp_u64", "i64", "ult", "ugt")
-	emit_float_cmp(lines, "@.ms_cmp_f32", "float")
-	emit_float_cmp(lines, "@.ms_cmp_f64", "double")
+// A helper is defined only when the code above refers to it.
+fn emit_scalar_cmps(body String, var lines List[String]) Void {
+	emit_int_cmp(body, lines, "@.ms_cmp_i8", "i8", "slt", "sgt")
+	emit_int_cmp(body, lines, "@.ms_cmp_i16", "i16", "slt", "sgt")
+	emit_int_cmp(body, lines, "@.ms_cmp_i32", "i32", "slt", "sgt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u8", "i8", "ult", "ugt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u16", "i16", "ult", "ugt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u32", "i32", "ult", "ugt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u64", "i64", "ult", "ugt")
+	emit_float_cmp(body, lines, "@.ms_cmp_f32", "float")
+	emit_float_cmp(body, lines, "@.ms_cmp_f64", "double")
+}
+
+// True when `body` passes `sym` as an argument.
+fn refers_to(body, sym String) Bool {
+	return body.contains(f"{sym},")
 }
 
 fn type_needs_drop(module MirModule, ty UInt32, depth Int) Bool {
@@ -4014,6 +4324,20 @@ fn emit_drop_slot(
 	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
 		if not type_needs_drop(module, inner, 0) { return }
+
+		// A boxed optional is the address of a block: drop the payload there, then free
+		// it.
+		if is_boxed_opt(module, ty) {
+			lines.append(f"  %nb_{uid} = load ptr, ptr {ptr_expr}")
+			lines.append(f"  %nz_{uid} = icmp ne ptr %nb_{uid}, null")
+			lines.append(f"  br i1 %nz_{uid}, label %nr_{uid}, label %nd_{uid}")
+			lines.append(f"nr_{uid}:")
+			emit_drop_slot(module, inner, f"%nb_{uid}", f"{uid}_n", lines)
+			lines.append(f"  call void @free(ptr %nb_{uid})")
+			lines.append(f"  br label %nd_{uid}")
+			lines.append(f"nd_{uid}:")
+			return
+		}
 
 		nt := llvm_ty(module, ty)
 		lines.append(f"  %nt_{uid} = getelementptr {nt}, ptr {ptr_expr}, i32 0, i32 0")
@@ -4171,4 +4495,158 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		lines.append("  ret void")
 		lines.append("}")
 	}
+}
+
+// Defines the `@.desc_t.N` descriptors the code names: the types `type_desc_sym` has no
+// fixed descriptor for. The runtime lays maps, lists and sets out from these, so each
+// holds the type's true size, alignment and drop.
+fn emit_type_descs(module MirModule, var lines List[String]) Void {
+	var done = Set[UInt32]()
+	var start = 0
+
+	while start < lines.length() {
+		fresh := (start..lines.length()).map(at => lines[at].clone())
+		start = lines.length()
+
+		parts := fresh.join("\n").split("@.desc_t.")
+
+		for pi in 1..parts.length() {
+			ty := leading_number(parts[pi])
+			if done.contains(ty) { continue }
+
+			done.add(ty)
+			emit_type_desc(module, ty, lines)
+		}
+	}
+}
+
+fn leading_number(text String) UInt32 {
+	var digits = ""
+
+	for c in text.chars() {
+		if not "0123456789".contains(c) { break }
+
+		digits += c
+	}
+
+	return (digits.parse_int() or 0).to_uint32() or 0
+}
+
+fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Void {
+	lay := layout_of(module, ty)
+	var drop = "ptr null"
+	var kind = 6
+
+	if type_needs_drop(module, ty, 0) {
+		lines.append(f"define internal void @.drop_t.{ty}(ptr %slot) \{")
+		emit_drop_slot(module, ty, "%slot", f"t{ty}", lines)
+		lines.append("  ret void")
+		lines.append("}")
+		drop = f"ptr @.drop_t.{ty}"
+		kind = 10
+	}
+
+	lines.append(
+		f"@.desc_t.{ty} = private unnamed_addr constant %MsTypeDesc \{ i32 {lay.size}, i32 {lay.align}, i32 {kind}, i32 0, ptr null, ptr null, {drop}, ptr null, ptr null, ptr null \}"
+	)
+}
+
+// Declarations of the LLVM intrinsics `emit_scalar_op` calls.
+SCALAR_INTRINSICS := [
+	"declare i64 @llvm.fshl.i64(i64, i64, i64)",
+	"declare i64 @llvm.fshr.i64(i64, i64, i64)", "declare i64 @llvm.ctpop.i64(i64)",
+	"declare i64 @llvm.ctlz.i64(i64, i1)", "declare i64 @llvm.cttz.i64(i64, i1)",
+	"declare double @llvm.sqrt.f64(double)", "declare double @llvm.fabs.f64(double)",
+	"declare double @llvm.floor.f64(double)", "declare double @llvm.ceil.f64(double)",
+	"declare double @llvm.trunc.f64(double)"
+]
+
+// One runtime operation as a single LLVM instruction or intrinsic (scalar_ops.ms). A
+// shift takes its count modulo 64, as the runtime's wrapper has already checked it.
+fn emit_scalar_op(id UInt32, op UInt8, a, b UInt32, var lines List[String]) Void {
+	if op == MOP_BIT_AND or op == MOP_BIT_OR or op == MOP_BIT_XOR {
+		name := if op == MOP_BIT_AND {
+			"and"
+		} else if op == MOP_BIT_OR {
+			"or"
+		} else {
+			"xor"
+		}
+		lines.append(f"  %v{id} = {name} i64 %v{a}, %v{b}")
+		return
+	}
+
+	if op == MOP_BIT_SHL or op == MOP_BIT_SSHR or op == MOP_BIT_USHR {
+		name := if op == MOP_BIT_SHL {
+			"shl"
+		} else if op == MOP_BIT_SSHR {
+			"ashr"
+		} else {
+			"lshr"
+		}
+		lines.append(f"  %sm{id} = and i64 %v{b}, 63")
+		lines.append(f"  %v{id} = {name} i64 %v{a}, %sm{id}")
+		return
+	}
+
+	if op == MOP_BIT_ROTL or op == MOP_BIT_ROTR {
+		name := if op == MOP_BIT_ROTL { "fshl" } else { "fshr" }
+		lines.append(
+			f"  %v{id} = call i64 @llvm.{name}.i64(i64 %v{a}, i64 %v{a}, i64 %v{b})"
+		)
+		return
+	}
+
+	if op == MOP_WRAP_ADD or op == MOP_WRAP_SUB or op == MOP_WRAP_MUL {
+		name := if op == MOP_WRAP_ADD {
+			"add"
+		} else if op == MOP_WRAP_SUB {
+			"sub"
+		} else {
+			"mul"
+		}
+		lines.append(f"  %v{id} = {name} i64 %v{a}, %v{b}")
+		return
+	}
+
+	if op == MOP_BIT_POPCNT {
+		lines.append(f"  %v{id} = call i64 @llvm.ctpop.i64(i64 %v{a})")
+		return
+	}
+
+	if op == MOP_BIT_CLZ or op == MOP_BIT_CTZ {
+		name := if op == MOP_BIT_CLZ { "ctlz" } else { "cttz" }
+		lines.append(f"  %v{id} = call i64 @llvm.{name}.i64(i64 %v{a}, i1 false)")
+		return
+	}
+
+	name := if op == MOP_FABS {
+		"fabs"
+	} else if op == MOP_FSQRT {
+		"sqrt"
+	} else if op == MOP_FFLOOR {
+		"floor"
+	} else if op == MOP_FCEIL {
+		"ceil"
+	} else if op == MOP_FTRUNC {
+		"trunc"
+	} else {
+		""
+	}
+	if name.is_empty() { return }
+
+	lines.append(f"  %v{id} = call double @llvm.{name}.f64(double %v{a})")
+}
+
+// A float literal as LLVM IR spells a double: digits with a point before any exponent
+// (`1e300` is not valid IR, `1.0e300` is), without separators.
+fn llvm_float_text(text String) String {
+	s := text.replace("_", "").lower()
+	at := s.index_of("e") or s.length()
+	mantissa := s.slice(0, at)
+	tail := s.slice(at, s.length())
+	point := if mantissa.contains(
+		"."
+	) { "" } else { ".0" }
+	return f"{mantissa}{point}{tail}"
 }

@@ -1,0 +1,168 @@
+// A split whose list the function only reads in place needs no heap list: its pieces go
+// to a buffer in the frame. The runtime does that for the same text
+// (`msrt_string_split_view_into`); this pass picks it where the list never leaves the
+// function (design/wiki/compiler/a-read-only-split-needs-no-heap-list.md).
+import (
+	MIR_NONE,
+	MOP_FIELD_SET,
+	MOP_LIST_APPEND,
+	MOP_LIST_CLEAR,
+	MOP_LIST_EXTEND,
+	MOP_LIST_GET,
+	MOP_LIST_LEN,
+	MOP_LIST_POP,
+	MOP_LIST_SET,
+	MOP_LOCAL_ADDR,
+	MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE,
+	MOP_MAP_CLEAR,
+	MOP_MAP_SET,
+	MOP_STR_SPLIT,
+	MOP_STR_SPLIT_FRAME,
+	MirFunc from "@mir/mir.ms",
+	operands_of from "@mir/operands.ms",
+)
+
+// How the values and locals of a function are used.
+type SplitUses {
+	// Per value: reads of it as a list (its length or an element), the element-0 read
+	// when there is one, and every other use.
+	reads List[Int]
+	others List[Int]
+	// Per value: the local it is stored into, and how many stores take it.
+	stored_to List[Int]
+	stored List[Int]
+	// Per local: the stores into it, the loads from it, and whether an op that can
+	// change it or let it escape names it.
+	stores List[Int]
+	loads List[List[UInt32]]
+	pinned List[Bool]
+}
+
+// Whether `op` names its local in `a` and may change it or let it escape.
+fn names_local_unsafely(op UInt8) Bool {
+	return (
+		op == MOP_LOCAL_ADDR
+		or op == MOP_FIELD_SET
+		or op == MOP_LIST_APPEND
+		or op == MOP_LIST_SET
+		or op == MOP_LIST_CLEAR
+		or op == MOP_LIST_POP
+		or op == MOP_LIST_EXTEND
+		or op == MOP_MAP_SET
+		or op == MOP_MAP_CLEAR
+	)
+}
+
+fn count_uses(f MirFunc) SplitUses {
+	var u = SplitUses(
+		reads: f.ops.map(o => 0),
+		others: f.ops.map(o => 0),
+		stored_to: f.ops.map(o => -1),
+		stored: f.ops.map(o => 0),
+		stores: f.local_types.map(t => 0),
+		loads: f.local_types.map(t => List[UInt32]()),
+		pinned: f.local_types.map(t => false),
+	)
+
+	for blk in f.blocks {
+		for id in blk.insts {
+			i := id.to_int()
+			op := f.ops[i]
+
+			if op == MOP_LOCAL_LOAD {
+				u.loads[f.a[i].to_int()].append(id)
+				continue
+			}
+
+			if op == MOP_LOCAL_STORE {
+				l := f.a[i].to_int()
+				u.stores[l] += 1
+
+				// A load of a local stored on is an alias of it: the list escapes.
+				if f.b[i] != MIR_NONE and f.ops[f.b[i].to_int()] == MOP_LOCAL_LOAD {
+					u.others[f.b[i].to_int()] = u.others[f.b[i].to_int()] + 1
+				}
+
+				if f.b[i] != MIR_NONE {
+					u.stored[f.b[i].to_int()] = u.stored[f.b[i].to_int()] + 1
+					u.stored_to[f.b[i].to_int()] = l
+				}
+
+				continue
+			}
+
+			// `a` names a local here, or a value that points at one: either way the index is
+			// only a guess at the local, which makes pinning it the safe reading.
+			if names_local_unsafely(op) and f.a[i].to_int() < u.pinned.length() {
+				u.pinned[f.a[i].to_int()] = true
+			}
+
+			is_read := op == MOP_LIST_LEN or op == MOP_LIST_GET
+			var at = 0
+
+			for x in operands_of(f, id) {
+				if x == MIR_NONE { continue }
+
+				xi := x.to_int()
+				if xi >= u.reads.length() { continue }
+
+				if is_read and at == 0 {
+					u.reads[xi] += 1
+				} else {
+					u.others[xi] += 1
+				}
+
+				at += 1
+			}
+		}
+
+		for x in operands_of(f, blk.term) {
+			if x != MIR_NONE { u.others[x.to_int()] = u.others[x.to_int()] + 1 }
+		}
+	}
+
+	return u
+}
+
+// Whether local `l` holds only the list `v`, and everything that loads it only reads
+// it.
+fn local_only_read(f MirFunc, u SplitUses, l Int, v UInt32) Bool {
+	if u.pinned[l] or u.stores[l] != 1 or u.stored[v.to_int()] != 1 { return false }
+	if l < f.local_is_ptr.length() and f.local_is_ptr[l] { return false }
+
+	return u.loads[l].all(ld => u.others[ld.to_int()] == 0)
+}
+
+// Gives each split of `f` the form its uses allow: the pieces in the frame when the
+// list is only read, the first piece alone when that is all that is read. Answers
+// whether it changed anything; the list values left unused are for the dead-code sweep.
+export fn view_splits(var f MirFunc) Bool {
+	u := count_uses(f)
+	var changed = false
+
+	for blk in f.blocks {
+		for id in blk.insts {
+			i := id.to_int()
+			if f.ops[i] != MOP_STR_SPLIT or u.others[i] != 0 { continue }
+
+			// The list itself is only read: the first piece alone, or the frame buffer.
+			if u.stored[i] == 0 {
+				if u.reads[i] > 0 {
+					f.ops[i] = MOP_STR_SPLIT_FRAME
+					changed = true
+				}
+
+				continue
+			}
+
+			// Stored once, to a local that is only read.
+			if u.stored[i] == 1 and local_only_read(f, u, u.stored_to[i], id) {
+				f.ops[i] = MOP_STR_SPLIT_FRAME
+				changed = true
+			}
+		}
+	}
+
+	return changed
+}

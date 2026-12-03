@@ -1,6 +1,7 @@
 // ms: allow_effect std.fs.read
 
 import (
+	exists from "@std/os/fs.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	check_ast from "./check.ms",
@@ -676,8 +677,9 @@ test "rejects mismatched list elements, arrow-lambda bare return, undef lvalue, 
 		}
 	"""
 	lval_hir := check_ast(parse(0, bad_lval))
-	expect_equal(lval_hir.diags.length(), 1)?
+	expect_equal(lval_hir.diags.length(), 2)?
 	expect_equal(lval_hir.diags[0].phase, "resolution")?
+	expect_true(lval_hir.diags[1].message.contains("assignment requires a type field"))?
 
 	bad_margs := """
 		fn f() Void {
@@ -750,12 +752,14 @@ test "rejects unknown field assignment and non-assignable const/fn/enum field ta
 		}
 	"""
 	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.length(), 5)?
+	expect_equal(hir.diags.length(), 6)?
 	expect_true(hir.diags[0].message.contains("a constant takes literals"))?
 	expect_equal(hir.diags[1].phase, "resolution")?
-	expect_equal(hir.diags[2].phase, "type")?
-	expect_equal(hir.diags[3].phase, "type")?
-	expect_equal(hir.diags[4].phase, "type")?
+	expect_true(
+		hir.diags.any(
+			d => (d.message.contains("assignment requires a type field"))
+		)
+	)?
 }
 
 test "suggest_closest and suggest_list match C suggest.c behavior" {
@@ -763,6 +767,22 @@ test "suggest_closest and suggest_list match C suggest.c behavior" {
 	expect_equal(suggest_closest("cont", cands) or "", "count")?
 	expect_equal(suggest_closest("xy", cands) or "", "")?
 	expect_equal(suggest_list(["b", "a", "b", "c"], 2), "a, b, ...")?
+}
+
+// The checkout's `src/stdlib`, found from the test's working directory upward.
+fn test_stdlib_root() String {
+	var prefix = ""
+
+	for _step in 0..8 {
+		root := f"{prefix}src/stdlib"
+		if exists(f"{root}/core/intrinsics.ms").get_or(
+			false
+		) { return root }
+
+		prefix = f"{prefix}../"
+	}
+
+	return ""
 }
 
 test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, primitive members, and MS2003 redundant prelude import with fix" {
@@ -808,7 +828,7 @@ test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, pr
 		topo_order: [1, 0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
-		stdlib_root: "",
+		stdlib_root: test_stdlib_root(),
 	)
 	hir := check_project_hir(graph)
 	expect_equal(hir.diags.length(), 7)?
@@ -1032,7 +1052,11 @@ test "an if with ok or error beside a result takes that result type" {
 
 test "a call of a Never function has type Never and fits any expected type" {
 	src := """
-		fn stop(message String) Never { ... }
+		fn stop(message String) Never {
+			while true {
+				continue
+			}
+		}
 		fn pick(c Bool) Int {
 			return if c { 1 } else { stop("no") }
 		}
@@ -1049,7 +1073,11 @@ test "a call of a Never function has type Never and fits any expected type" {
 
 test "a Never arm does not decide the type of a match" {
 	src := """
-		fn stop(message String) Never { ... }
+		fn stop(message String) Never {
+			while true {
+				continue
+			}
+		}
 		fn pick(x Int) Int {
 			return match x {
 				0 => stop("zero")
@@ -1231,6 +1259,38 @@ test "a generic type instance is shown with its arguments" {
 		if f.name == "keep" { shown = f.param_types.map(t => type_show(hir, t)) }
 	}
 	expect_equal(shown, ["Box[Int]"])?
+}
+
+test "a constant without a written type has its value checked" {
+	src := "X := nope\n"
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "main.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.diags.length(), 1)?
+	expect_true(hir.diags[0].message.starts_with("unknown binding nope;"))?
+}
+
+test "Bytes([]) takes an empty list literal" {
+	src := """
+		fn empty() Bytes => Bytes([])
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
 
 test "Bytes([...]) and List[UInt8] coerce list literal elements to UInt8" {
@@ -1619,4 +1679,190 @@ test "a Never initializer fits any declared type" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a call that leaves type arguments unbound is reported with its lambda parameters" {
+	src := """
+		fn compose[A, B, C](f fn(A) B, g fn(B) C) fn(A) C => x => g(f(x))
+		fn main() Void {
+			e := compose(x => x + 1, y => f"{y}")
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 3)?
+	expect_true(hir.diags[0].message.starts_with("cannot infer type arguments A, B, C"))?
+}
+
+test "a method value takes explicit type arguments" {
+	src := """
+		type Marker {
+			id Int
+		}
+		fn Marker.generic[T](_value T) Int => self.id
+		fn main() Int {
+			m := Marker(3)
+			g := m.generic[Int]
+			return g(1)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a method value of a user generic receiver keeps the receiver's copy" {
+	src := """
+		type Box[T] {
+			value T
+		}
+		fn Box[T].get() T => self.value
+		fn main() Int {
+			g := Box(3).get
+			return g()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a method written over a receiver pattern serves the instances that fit it" {
+	src := """
+		type Box[T] {
+			value T
+		}
+		fn Box[fn(Int) T].apply(x Int) T {
+			return self.value(x)
+		}
+		fn render(value Int) String => f"{value}"
+		fn main() String {
+			return Box(render).apply(3)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a receiver pattern does not serve an instance it does not match" {
+	src := """
+		type Box[T] {
+			value T
+		}
+		fn Box[fn(Int) T].apply(x Int) T {
+			return self.value(x)
+		}
+		fn main() Int {
+			return Box(3).apply(3)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_true(hir.diags.length() >= 1)?
+}
+
+test "an Optional pattern reads a nullable's value and its null" {
+	src := """
+		fn f(o Int?) Int {
+			match o {
+				Optional.some(n) => return n
+				Optional.null => return 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "two instances of a generic enum are different types" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn show(o Opt[String]) Int {
+			return match o {
+				Opt.Has(v) => v.length()
+				Opt.None => 0
+			}
+		}
+		fn main() Int {
+			return show(Opt.Has(3))
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_true(hir.diags.length() >= 1)?
+}
+
+test "a generic enum case that nothing fixes reports its missing type arguments" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn main() Int {
+			x := Opt.None
+			return 0
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 1)?
+}
+
+test "a map literal takes the value type it is written for" {
+	src := """
+		export fn main() Int {
+			m Map[String, Int?] := {"a": 1, "b": null}
+			l List[Int?] := [1, null]
+			return l.length() + m.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "a pattern that names another instance of the matched enum is reported" {
+	src := """
+		enum Choice[T] {
+			Found(value T)
+			Missing
+		}
+		fn f(c Choice[Int]) Int {
+			match c {
+				Choice[String].Found(v) => return 1
+				Choice[String].Missing => return 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 2)?
+}
+
+test "an if whose branches are an unfixed case and an instance takes the instance" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn main() Int {
+			x := if true { Opt.None } else { Opt.Has(1) }
+			return match x {
+				Opt.Has(v) => v
+				Opt.None => 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "a case written with its type arguments names the instance" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn show(o Opt[String]) Int => 0
+		fn main() Int {
+			return show(Opt[Int].None)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_true(hir.diags.length() >= 1)?
 }

@@ -157,6 +157,15 @@ export type Checker {
 	fn_decl_nodes List[UInt32] = []
 	fn_substs List[Map[String, UInt32]] = []
 	mono_structs Map[String, UInt32] = Map[String, UInt32]()
+	// A declared enum's AST node and module, by enum id; its instances by `base__args`.
+	enum_decl_nodes Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	enum_mod_ids Map[UInt32, Int] = Map[UInt32, Int]()
+	mono_enums Map[String, UInt32] = Map[String, UInt32]()
+	// The enum instance a case written as `Opt.Has(..)` is checked against, set by the
+	// caller.
+	expected_enum UInt32 = TY_ERROR
+	// Cases written with no type arguments that nothing had fixed when they were built.
+	unfixed_cases List[UInt32] = []
 	// The runtime natives by name, read from the signature table on first use.
 	native_names Map[String, Bool] = Map[String, Bool]()
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
@@ -170,11 +179,34 @@ export type Checker {
 	known_callees Map[String, UInt32] = Map[String, UInt32]()
 	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
+	// Inside a lambda body: its result is not the enclosing function's.
+	in_lambda Bool = false
+	// The statement being checked follows a bare `void`, which drops its value on
+	// purpose.
+	after_void Bool = false
+	// The text of each module that is not the standard library, for messages that quote
+	// it.
+	sources List[String] = []
+	// The function whose body is being checked (index into `hir.funcs`), -1 outside
+	// one; the instance each generic instance was first asked for from; where the call
+	// that asks is.
+	active_fn Int = -1
+	mono_parent Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	call_span Span = span_none()
+	// Locals holding a function literal with parameter defaults: a call may leave those
+	// out.
+	lenient_calls Map[String, Bool] = Map[String, Bool]()
+	// The block of the function body being checked: its last call is a statement, while
+	// the last call of any other block may be the value of an `if` or `match`.
+	body_block UInt32 = 0
+	value_tail Bool = false
 	stdlib_root String = ""
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
 	// `name :=` of each immutable local, for the fix on an assignment to it.
 	let_fix_spans Map[UInt32, Span] = Map[UInt32, Span]()
+	// The constants whose values are being checked, so a cycle is not followed.
+	const_active Map[String, Bool] = Map[String, Bool]()
 }
 
 export fn checker_new() Checker => Checker(

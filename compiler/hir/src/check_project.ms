@@ -5,12 +5,13 @@ import (
 	register_module_aliases, resolved_alias from "./check_alias.ms",
 	eval_const_int from "./check_const.ms",
 	check_constants from "./check_constants.ms",
-	populate_enum_cases from "./check_decl.ms",
 	check_alias_decl,
 	check_block,
 	check_expr,
 	check_expr_expected,
 	fn_value,
+	populate_enum_cases,
+	report_unfixed_cases,
 	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
 	report_finite_types from "./check_finite.ms",
@@ -227,6 +228,8 @@ fn register_project_structs(
 				mangled := f"m{mi}__{ename}"
 				eid := cx.hir.enums.length().to_uint32() or 0
 				mod_enums[mi][ename.clone()] = eid
+				cx.enum_decl_nodes[eid] = decl
+				cx.enum_mod_ids[eid] = mi
 				cx.hir.enums.append(
 					HirEnum(
 						eid,
@@ -483,6 +486,17 @@ fn synth_default_for_ty(var cx Checker, ty UInt32, move span Span) UInt32 {
 	return cx.hir.add_node(HK_INT_LIT, ty, idx, 0, span)
 }
 
+// Reports the unknown types of a signature node of `decl`; the type parameters of a
+// generic are known names there.
+fn check_signature_unknowns(var cx Checker, mod Module, decl, node UInt32) Void {
+	saved := cx.type_subst.clone()
+	for tp in mod.ast.type_params(decl) {
+		cx.type_subst[tp.clone()] = TY_ERROR
+	}
+	check_type_node_unknowns(cx, mod.ast, node)
+	cx.type_subst = saved
+}
+
 fn register_project_funcs(
 	var cx Checker,
 	graph ProjectGraph,
@@ -504,10 +518,17 @@ fn register_project_funcs(
 
 				for m_i in 0..mc {
 					mdecl := mod.ast.extra[iex + 2 + m_i]
-					if mod.ast.tag(
-						mdecl
-					) != NK_FN_DECL { continue }
+					if mod.ast.tag(mdecl) != NK_FN_DECL { continue }
 
+					// A generic interface or method names type parameters that are
+					// not types of the module.
+					names_unknowns := (
+						not mod.is_stdlib
+						and mod.ast.type_params(decl).is_empty()
+						and mod.ast.type_params(
+							mdecl
+						).is_empty()
+					)
 					mname := mod.ast.strings.get(mod.ast.lhs(mdecl)).clone()
 					mex := mod.ast.rhs(mdecl).to_int()
 					mret_name := mod.ast.strings.get(mod.ast.extra[mex]).clone()
@@ -534,6 +555,9 @@ fn register_project_funcs(
 						} else {
 							cx.resolve_type(pt_name)
 						}
+						if pt_node != AST_NONE and names_unknowns {
+							check_type_node_unknowns(cx, mod.ast, pt_node)
+						}
 						mpnames.append(pn)
 						mptypes.append(pt)
 						mpvars.append(read_fn_param_var(mod.ast, mex, mpcount, pi))
@@ -541,6 +565,10 @@ fn register_project_funcs(
 					}
 
 					mret_node := read_fn_ret_node(mod.ast, mex, mpcount)
+					if mret_node != AST_NONE and names_unknowns {
+						check_type_node_unknowns(cx, mod.ast, mret_node)
+					}
+
 					mret_ty := if mret_node != AST_NONE {
 						resolve_type_node(cx, mod.ast, mret_node)
 					} else {
@@ -643,10 +671,14 @@ fn register_project_funcs(
 					cx.resolve_type(pt_name)
 				}
 
-				if not mod.is_stdlib and not is_gen_fn {
+				if not mod.is_stdlib {
 					if pt_node != AST_NONE {
-						check_type_node_unknowns(cx, mod.ast, pt_node)
-					} else if pt == TY_ERROR and not pt_name.is_empty() {
+						check_signature_unknowns(cx, mod, decl, pt_node)
+					} else if (
+						pt == TY_ERROR
+						and not pt_name.is_empty()
+						and not is_gen_fn
+					) {
 						report_unknown_type(cx, mod.ast.span(decl).clone(), pt_name)
 					}
 				}
@@ -666,10 +698,14 @@ fn register_project_funcs(
 				cx.resolve_type(ret_name)
 			}
 
-			if not mod.is_stdlib and not is_gen_fn {
+			if not mod.is_stdlib {
 				if ret_node != AST_NONE {
-					check_type_node_unknowns(cx, mod.ast, ret_node)
-				} else if ret_ty == TY_ERROR and not ret_name.is_empty() {
+					check_signature_unknowns(cx, mod, decl, ret_node)
+				} else if (
+					ret_ty == TY_ERROR
+					and not ret_name.is_empty()
+					and not is_gen_fn
+				) {
 					report_unknown_type(cx, mod.ast.span(decl).clone(), ret_name)
 				}
 			}
@@ -830,6 +866,117 @@ fn record_decl_types(var cx Checker, mod Module, known Map[String, UInt32]) Void
 	}
 }
 
+// A type parameter's bound names an interface: not a type parameter of the same
+// declaration, a record, or a built-in. Unknown names are reported where types are.
+fn check_bounds(var cx Checker, mod Module) Void {
+	for decl in mod.ast.decls {
+		tag := mod.ast.tag(decl)
+		if tag != NK_FN_DECL and tag != NK_TYPE_DECL { continue }
+
+		names := mod.ast.type_params(decl)
+		if names.is_empty() { continue }
+
+		saved := cx.type_subst.clone()
+		for name in names {
+			cx.type_subst[name.clone()] = TY_ERROR
+		}
+
+		for info in mod.ast.type_param_info(decl) {
+			for bound in info.bounds {
+				if mod.ast.tag(
+					bound
+				) != NK_TYPE_REF { continue }
+
+				name := mod.ast.strings.get(mod.ast.lhs(bound)).clone()
+				at := mod.ast.span(bound).clone()
+
+				if names.contains(name) {
+					cx.report(
+						at,
+						"MS3000",
+						f"a bound must be an interface, but {name} resolves to a type parameter; rename the type parameter or name an interface",
+					)
+					continue
+				}
+
+				check_type_node_unknowns(cx, mod.ast, bound)
+
+				found := resolve_type_node(cx, mod.ast, bound)
+				if found == TY_ERROR or cx.iface_types.contains(
+					found
+				) { continue }
+
+				cx.report(
+					at,
+					"MS3000",
+					"a bound must be an interface; write [T SomeInterface], where SomeInterface is declared with 'interface'",
+				)
+			}
+		}
+
+		cx.type_subst = saved
+	}
+}
+
+// Whether the constant walker already rejected a part of the value at `span`
+// (MS3070), which C reports without checking the value's names.
+fn rejected_as_constant(cx Checker, span Span) Bool {
+	for d in cx.hir.diags {
+		if (
+			d.code == "MS3070"
+			and d.span.file == span.file
+			and d.span.start >= span.start
+			and d.span.start < span.end
+		) {
+			return true
+		}
+	}
+	return false
+}
+
+// A constant's value has the type written for it (`A Int := "x"` is a mismatch).
+fn check_const_values(var cx Checker, mod Module) Void {
+	for decl in mod.ast.decls {
+		if mod.ast.tag(
+			decl
+		) != NK_CONST_DECL or mod.ast.lhs(
+			decl
+		) == 0 { continue }
+
+		ex := mod.ast.rhs(decl).to_int()
+		type_node := mod.ast.extra[ex + 1]
+		cx.locals.clear()
+		cx.local_names.clear()
+		cx.local_types.clear()
+		cx.local_mut.clear()
+		cx.narrowed.clear()
+		cx.scope_locals.clear()
+		cx.moved_locals.clear()
+
+		// The type a constant without one has is inferred from its value, which is
+		// checked here so the value's own errors are reported.
+		if type_node == AST_NONE {
+			value := mod.ast.extra[ex + 2]
+			if not rejected_as_constant(cx, mod.ast.span(decl).clone()) {
+				void check_expr(cx, mod.ast, value)
+			}
+			continue
+		}
+
+		ty := resolve_type_node(cx, mod.ast, type_node)
+		if ty == TY_ERROR { continue }
+
+		void check_default_val(
+			cx,
+			false,
+			mod.ast,
+			mod.ast.extra[ex + 2],
+			ty,
+			mod.ast.span(decl).clone(),
+		)
+	}
+}
+
 fn check_all_defaults(
 	var cx Checker,
 	graph ProjectGraph,
@@ -841,7 +988,12 @@ fn check_all_defaults(
 		mod := graph.modules[mi]
 		cx.scope_mod = mi
 		cx.type_subst = Map[String, UInt32]()
-		if not mod.is_stdlib { record_decl_types(cx, mod, mod_const_types[mi]) }
+
+		if not mod.is_stdlib {
+			record_decl_types(cx, mod, mod_const_types[mi])
+			check_const_values(cx, mod)
+			check_bounds(cx, mod)
+		}
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(
@@ -935,8 +1087,9 @@ fn check_all_defaults(
 
 		ex := mod.ast.rhs(decl).to_int()
 		pcount := mod.ast.extra[ex + 2].to_int()
-		recv_idx := ex + 3 + pcount * 2 + 1
-		has_recv := recv_idx < mod.ast.extra.length() and mod.ast.extra[recv_idx] != 0
+
+		// A method has `self` before its parameters, a method of an interface too.
+		has_recv := cx.hir.funcs[fid].param_types.length() > pcount
 		var slot_offset = 0
 
 		if has_recv {
@@ -1280,6 +1433,7 @@ fn check_project_hir_opts(
 	cx.mod_asts = graph.modules.map(m => m.ast.clone())
 	cx.hir.source_files = graph.modules.map(m => m.path.clone())
 	cx.hir.source_line_starts = graph.modules.map(m => compute_line_starts(m.source))
+	cx.sources = graph.modules.map(m => if m.is_stdlib { "" } else { m.source.clone() })
 
 	for mi in 0..graph.modules.length() {
 		mod := graph.modules[mi]
@@ -1399,6 +1553,12 @@ fn check_project_hir_opts(
 	var loaded = -1
 	var specialised = false
 	var kept = 0
+	var funcs_kept = 0
+	var structs_kept = 0
+	var nodes_kept = 0
+	var cloned_kept = 0
+	var closes_kept = 0
+	var unwind_kept = 0
 
 	while true {
 		while head < cx.pending_funcs.length() {
@@ -1442,6 +1602,7 @@ fn check_project_hir_opts(
 			cx.moved_locals.clear()
 			cx.current_ret = cx.hir.funcs[i].ret_type
 			cx.current_fn = cx.hir.funcs[i].name.clone()
+			cx.active_fn = i
 			cx.current_purity = if cx.hir.funcs[i].is_extern {
 				PURITY_EFFECTFUL
 			} else {
@@ -1478,10 +1639,12 @@ fn check_project_hir_opts(
 			}
 
 			if not cx.hir.funcs[i].is_extern {
+				cx.body_block = cx.body_nodes[i]
 				cx.hir.funcs[i].body = check_block(cx, mod.ast, cx.body_nodes[i])
 				if not mod.is_stdlib {
 					check_hir_fallthrough(cx, i, mod.ast, cx.body_nodes[i])
 				}
+				report_unfixed_cases(cx)
 			}
 
 			cx.type_subst = Map[String, UInt32]()
@@ -1504,6 +1667,12 @@ fn check_project_hir_opts(
 		// without reporting on them.
 		specialised = true
 		kept = cx.hir.diags.length()
+		funcs_kept = cx.hir.funcs.length()
+		structs_kept = cx.hir.structs.length()
+		nodes_kept = cx.hir.tags.length()
+		cloned_kept = cx.hir.cloned_nodes.length()
+		closes_kept = cx.hir.scope_closes.length()
+		unwind_kept = cx.hir.unwind_closes.length()
 		loaded = -1
 
 		// A program's generics are checked in every module of its own: a mistake in one
@@ -1520,6 +1689,26 @@ fn check_project_hir_opts(
 
 	if focus >= 0 { cx.hir.diags.truncate(kept) }
 
+	// The instances made to check the generics nothing instantiates are not part of the
+	// program: lowering and the emitter see only what the program reaches.
+	if focus < 0 {
+		cx.hir.funcs.truncate(funcs_kept)
+		cx.hir.structs.truncate(structs_kept)
+		cx.hir.tags.truncate(nodes_kept)
+		cx.hir.tys.truncate(nodes_kept)
+		cx.hir.a.truncate(nodes_kept)
+		cx.hir.b.truncate(nodes_kept)
+		cx.hir.spans.truncate(nodes_kept)
+		cx.hir.cloned_nodes.truncate(cloned_kept)
+		cx.hir.scope_closes.truncate(closes_kept)
+		cx.hir.unwind_closes.truncate(unwind_kept)
+		for key in cx.hir.operations.keys().clone() {
+			if key.to_int() >= nodes_kept {
+				cx.hir.operations.remove(key)
+			}
+		}
+	}
+
 	if include_tests {
 		cx.hir.test_names = test_names
 		synthesize_test_main(cx, test_fids, test_mods, run_files, run_plain)
@@ -1532,7 +1721,34 @@ fn check_project_hir_opts(
 	_r := cx.runtime_fn("msrt_unwinding_resume", [], TY_VOID, here.clone())
 	_s := cx.runtime_fn("msrt_shield_enter", [], TY_VOID, here.clone())
 	_x := cx.runtime_fn("msrt_shield_exit", [], TY_VOID, here)
-	order_diagnostics(cx.hir.diags)
+	var bodies = List[UInt32]()
+
+	for mod in graph.modules {
+		if mod.is_stdlib { continue }
+
+		for decl in mod.ast.decls {
+			tag := mod.ast.tag(decl)
+			body := if tag == NK_FN_DECL {
+				mod.ast.extra[
+					mod.ast.rhs(decl).to_int() + 3 + mod.ast.extra[
+						mod.ast.rhs(decl).to_int() + 2
+					].to_int() * 2
+				]
+			} else if tag == NK_TEST_DECL {
+				mod.ast.rhs(decl)
+			} else {
+				AST_NONE
+			}
+			if body == AST_NONE { continue }
+
+			at := mod.ast.span(body)
+			bodies.append(at.file)
+			bodies.append(at.start)
+			bodies.append(at.end)
+		}
+	}
+
+	order_diagnostics(cx.hir.diags, bodies)
 	attach_message_fixes(cx.hir.diags, graph)
 	return cx.hir
 }

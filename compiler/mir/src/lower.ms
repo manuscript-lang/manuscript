@@ -1,6 +1,7 @@
 // HIR -> packed SoA MIR lowering with explicit CFG blocks and checked arithmetic ops.
 import (
-	boxed_enums from "./boxing.ms",
+	boxed_enums, boxed_opts from "./boxing.ms",
+	name_closures from "./display.ms",
 	MIR_NONE,
 	MIR_TY_RESULT_BASE,
 	MOP_ADD_CHK,
@@ -40,6 +41,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
@@ -106,8 +108,10 @@ import (
 	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
+	MOP_STR_SPLIT_AT,
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
+	MOP_STR_VIEW,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB_CHK,
 	MOP_UNWINDING,
@@ -115,7 +119,9 @@ import (
 	MirFunc,
 	MirModule,
 	MirStruct,
+	is_scalar_binop,
 	mir_func_new from "./mir.ms",
+	is_float_scalar_op, scalar_op_table from "./scalar_ops.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_AND,
@@ -237,6 +243,7 @@ import (
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
 	HK_STR_TRIM,
+	HK_STR_VIEW,
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
@@ -251,7 +258,13 @@ import (
 	PAT_OK,
 	PAT_WILD,
 	UnwindClose from "@hir/hir.ms",
-	TY_BOOL, TY_INT, TY_INT32, TY_STRING, TY_UINT8, TY_VOID from "@hir/types.ms",
+	TY_BOOL,
+	TY_FLOAT64,
+	TY_INT,
+	TY_INT32,
+	TY_STRING,
+	TY_UINT8,
+	TY_VOID from "@hir/types.ms",
 	described_natives from "@natives/described.ms",
 	DropSite, FnOwnFacts, OwnResult from "@own/facts.ms",
 	Span, span_none from "@syntax/span.ms",
@@ -282,6 +295,9 @@ type LowerFn {
 	pend_local List[UInt32] = []
 	pend_ty List[UInt32] = []
 	unwinding_fns List[UInt32] = []
+	// The instruction that replaces a call of each runtime function, by function id
+	// (scalar_ops.ms).
+	scalar_fns Map[UInt32, UInt8] = Map[UInt32, UInt8]()
 	// The statement that closes each resource local of the function, by local.
 	unwind_closes Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 }
@@ -290,7 +306,46 @@ type LowerFn {
 // the task's `unwinding` byte is tested and, when set, the locals live at the call are
 // closed as at a `return`, the cancel is set aside while they close, and the function
 // returns an undefined value. The callee that unwound returned an undefined result, so
-// it is not closed here. Answers `result`.
+// it is not closed here. Answers `result`. Whether a call of the runtime function that
+// `op` replaces has the operand and result types the instruction takes: Int operands
+// for the bit operations, Float64 for the float ones.
+fn LowerFn.scalar_call_fits(op UInt8, vals List[UInt32], ty UInt32) Bool {
+	want := if is_float_scalar_op(op) { TY_FLOAT64 } else { TY_INT }
+	count := if is_scalar_binop(op) { 2 } else { 1 }
+	if vals.length() != count or ty != want { return false }
+
+	for v in vals {
+		if self.func.tys[v.to_int()] != want { return false }
+	}
+	return true
+}
+
+// A list literal of Int literals that is only read (indexed) is a borrowed view of
+// constant data, not a list built at run time: a module constant such as a table of
+// round constants is read this way at every use (MIR_NONE when `node` is anything
+// else).
+fn var LowerFn.const_list_view(hir HirModule, node UInt32, move span Span) UInt32 {
+	if hir.tag(node) != HK_LIST_LIT { return MIR_NONE }
+
+	ex := hir.lhs(node).to_int()
+	cnt := hir.extra[ex].to_int()
+	if cnt == 0 { return MIR_NONE }
+
+	var values = List[Int]()
+
+	for i in 0..cnt {
+		item := hir.extra[ex + 1 + i]
+		if hir.tag(
+			item
+		) != HK_INT_LIT or hir.ty(item) != TY_INT { return MIR_NONE }
+
+		values.append(hir.ints[hir.lhs(item).to_int()])
+	}
+
+	id := self.func.add_list_const(values)
+	return self.func.emit(self.cur, MOP_LIST_CONST_VIEW, hir.ty(node), id, 0, span)
+}
+
 fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UInt32 {
 	if not self.unwind_nodes.contains(
 		node
@@ -307,6 +362,7 @@ fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UI
 	_e := self.func.push_extra(go_on)
 	self.func.terminate(self.cur, MOP_BRIF, set, bex, span.clone())
 	self.cur = exit_blk
+	self.func.blocks[exit_blk.to_int()].leaves = true
 
 	_p := self.func.emit(self.cur, MOP_CALL, TY_VOID, pause_fn, none_ex, span.clone())
 	for site in sites {
@@ -428,6 +484,146 @@ fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Vo
 		}
 		_d := self.func.emit(self.cur, MOP_DROP, lty, lid, fid, span.clone())
 	}
+}
+
+// `for piece in text.split(sep) { body }` visits the pieces by byte offset, so no list is
+// built: each step asks the runtime for the piece that starts at `at`, a view of `text`,
+// and moves `at` past it and its separator. An empty separator cuts after each scalar
+// and ends at the end of the text; any other separator also yields the piece after the
+// last separator, which may be empty
+// (design/wiki/compiler/a-read-only-split-needs-no-heap-list.md).
+fn var LowerFn.lower_for_split(
+	hir HirModule,
+	vid,
+	split_h,
+	body_h UInt32,
+	span Span,
+) Void {
+	text_v := self.lower_expr(hir, hir.lhs(split_h))
+	sep_v := self.lower_expr(hir, hir.rhs(split_h))
+	text_loc := self.func.add_local(TY_STRING)
+	sep_loc := self.func.add_local(TY_STRING)
+	len_loc := self.func.add_local(TY_INT)
+	step_loc := self.func.add_local(TY_INT)
+	more_loc := self.func.add_local(TY_BOOL)
+	at_loc := self.func.add_local(TY_INT)
+	piece_len_loc := self.func.add_local(TY_INT)
+	_st := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		text_loc,
+		text_v,
+		span.clone(),
+	)
+	_ss := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		sep_loc,
+		sep_v,
+		span.clone(),
+	)
+	len_v := self.func.emit(self.cur, MOP_STR_LEN, TY_INT, text_v, 0, span.clone())
+	_sl := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		len_loc,
+		len_v,
+		span.clone(),
+	)
+	sep_len := self.func.emit(self.cur, MOP_STR_LEN, TY_INT, sep_v, 0, span.clone())
+	_sp := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		step_loc,
+		sep_len,
+		span.clone(),
+	)
+	z_idx := self.func.add_int(0)
+	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, z_idx, 0, span.clone())
+	more_v := self.func.emit(self.cur, MOP_CMP_GT, TY_BOOL, sep_len, zero, span.clone())
+	_sm := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		more_loc,
+		more_v,
+		span.clone(),
+	)
+	_sa := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		at_loc,
+		zero,
+		span.clone(),
+	)
+	head := self.func.new_block()
+	body := self.func.new_block()
+	step := self.func.new_block()
+	exit := self.func.new_block()
+	self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
+	self.cur = head
+
+	// More pieces while `at` is inside the text, or at its end after a nonempty
+	// separator.
+	at := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
+	len_h := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, len_loc, 0, span.clone())
+	inside := self.func.emit(self.cur, MOP_CMP_LT, TY_BOOL, at, len_h, span.clone())
+	at_end := self.func.emit(self.cur, MOP_CMP_EQ, TY_BOOL, at, len_h, span.clone())
+	more := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_BOOL, more_loc, 0, span.clone())
+	last := self.func.emit(self.cur, MOP_AND, TY_BOOL, at_end, more, span.clone())
+	cond := self.func.emit(self.cur, MOP_OR, TY_BOOL, inside, last, span.clone())
+	bex := self.func.push_extra(body)
+	_b2 := self.func.push_extra(exit)
+	self.func.terminate(self.cur, MOP_BRIF, cond, bex, span.clone())
+	self.cur = body
+
+	tv := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_STRING, text_loc, 0, span.clone())
+	sv := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_STRING, sep_loc, 0, span.clone())
+	at_b := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
+	ex := self.func.push_extra(sv)
+	_e := self.func.push_extra(at_b)
+	piece := self.func.emit(self.cur, MOP_STR_SPLIT_AT, TY_STRING, tv, ex, span.clone())
+	_sv := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, vid, piece, span.clone())
+	plen := self.func.emit(self.cur, MOP_STR_LEN, TY_INT, piece, 0, span.clone())
+	_sq := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		piece_len_loc,
+		plen,
+		span.clone(),
+	)
+	self.loop_continues.append(step)
+	self.loop_exits.append(exit)
+	self.lower_stmt(hir, body_h)
+	void self.loop_continues.pop()
+	void self.loop_exits.pop()
+	if not self.func.is_terminated(self.cur) {
+		self.func.terminate(self.cur, MOP_JMP, step, 0, span.clone())
+	}
+	self.cur = step
+
+	// `at` moves past the piece and its separator.
+	plen_s := self.func.emit(
+		self.cur,
+		MOP_LOCAL_LOAD,
+		TY_INT,
+		piece_len_loc,
+		0,
+		span.clone(),
+	)
+	at_s := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
+	sl := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, step_loc, 0, span.clone())
+	t1 := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, at_s, plen_s, span.clone())
+	t2 := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, t1, sl, span.clone())
+	_su := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, at_loc, t2, span.clone())
+	self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
+	self.cur = exit
 }
 
 // A statement; a scope's close of a resource that was handed on is not lowered, and one
@@ -702,6 +898,12 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		ex := hir.rhs(node).to_int()
 		list_h := hir.extra[ex]
 		body_h := hir.extra[ex + 1]
+
+		if hir.tag(list_h) == HK_STR_SPLIT {
+			self.lower_for_split(hir, vid, list_h, body_h, span.clone())
+			return
+		}
+
 		list_v := self.lower_expr(hir, list_h)
 		list_loc := self.func.add_local(hir.ty(list_h))
 		_sl := self.func.emit(
@@ -1296,14 +1498,15 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		return self.func.emit(self.cur, op, ty, v, 0, span)
 	}
 
-	if tag == HK_STR_SLICE {
+	if tag == HK_STR_SLICE or tag == HK_STR_VIEW {
 		sv := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
 		st_v := self.lower_expr(hir, hir.extra[ex])
 		en_v := self.lower_expr(hir, hir.extra[ex + 1])
 		mex := self.func.push_extra(st_v)
 		_e := self.func.push_extra(en_v)
-		return self.func.emit(self.cur, MOP_STR_SLICE, ty, sv, mex, span)
+		op := if tag == HK_STR_VIEW { MOP_STR_VIEW } else { MOP_STR_SLICE }
+		return self.func.emit(self.cur, op, ty, sv, mex, span)
 	}
 
 	if tag == HK_LIST_NEW {
@@ -1352,7 +1555,11 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_LIST_GET {
-		lv := self.lower_expr(hir, hir.lhs(node))
+		var lv = self.const_list_view(hir, hir.lhs(node), span.clone())
+		if lv == MIR_NONE {
+			lv = self.lower_expr(hir, hir.lhs(node))
+		}
+
 		iv := self.lower_expr(hir, hir.rhs(node))
 		return self.func.emit(self.cur, MOP_LIST_GET, ty, lv, iv, span)
 	}
@@ -2288,6 +2495,20 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 		raw_ty := hir.funcs[callee.to_int()].raw_ret_type
 
+		if raw_ty == 0 and self.scalar_fns.contains(callee) {
+			sop := self.scalar_fns[callee]
+			if self.scalar_call_fits(sop, vals, ty) {
+				return self.func.emit(
+					self.cur,
+					sop,
+					ty,
+					vals[0],
+					if vals.length() > 1 { vals[1] } else { 0 },
+					span,
+				)
+			}
+		}
+
 		if raw_ty == 0 {
 			made := self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span.clone())
 			return self.after_call(hir, node, made, span)
@@ -2700,6 +2921,7 @@ fn lower_one_func(
 	enable_drops Bool,
 	adapters Map[UInt32, UInt32],
 	unwinding_fns List[UInt32],
+	scalar_fns Map[UInt32, UInt8],
 	closes List[UnwindClose],
 ) MirFunc {
 	ltypes := if f.is_extern { f.param_types.clone() } else { f.local_types.clone() }
@@ -2725,6 +2947,7 @@ fn lower_one_func(
 		drops_enabled: enable_drops,
 		adapters: adapters.clone(),
 		unwinding_fns: unwinding_fns.clone(),
+		scalar_fns: scalar_fns.clone(),
 	)
 	for n in facts.temp_nodes {
 		lf.temp_nodes.add(n)
@@ -2989,6 +3212,13 @@ export fn lower_hir_with_own(
 		}
 	}
 
+	// The runtime functions with a MIR instruction of their own (scalar_ops.ms).
+	var scalar_fns = Map[UInt32, UInt8]()
+	table := scalar_op_table()
+	for f in hir.funcs {
+		if f.is_extern and table.contains(f.name) { scalar_fns[f.id] = table[f.name] }
+	}
+
 	var closes_of = Map[UInt32, List[UnwindClose]]()
 
 	for uc in hir.unwind_closes {
@@ -3010,6 +3240,7 @@ export fn lower_hir_with_own(
 				enable_drops,
 				adapters,
 				unwinding_fns,
+				scalar_fns,
 				(closes_of.get(f.id) or List[UnwindClose]()).clone(),
 			)
 		}
@@ -3018,6 +3249,7 @@ export fn lower_hir_with_own(
 	for target in adapted {
 		funcs.append(lower_adapter(hir, target))
 	}
+	name_closures(funcs)
 
 	var default_funcs = List[List[UInt32]]()
 
@@ -3095,10 +3327,12 @@ export fn lower_hir_with_own(
 		described_natives: described_natives(),
 		source_files: hir.source_files.clone(),
 		source_line_starts: hir.source_line_starts.clone(),
+		parks: own.parks.clone(),
 	)
 	boxed := boxed_enums(module)
 	for i in 0..boxed.length() {
 		module.enums[i].boxed = boxed[i]
 	}
+	module.boxed_opts = boxed_opts(module)
 	return module
 }

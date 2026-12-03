@@ -28,10 +28,14 @@ import (
 	CL_BAND,
 	CL_BOR,
 	CL_BXOR,
+	CL_CEIL,
+	CL_CLZ,
+	CL_CTZ,
 	CL_EQ,
 	CL_EXT_NONE,
 	CL_F32,
 	CL_F64,
+	CL_FABS,
 	CL_FADD,
 	CL_FCVT_FROM_SINT,
 	CL_FCVT_FROM_UINT,
@@ -43,6 +47,7 @@ import (
 	CL_FGE,
 	CL_FGT,
 	CL_FLE,
+	CL_FLOOR,
 	CL_FLT,
 	CL_FMUL,
 	CL_FNE,
@@ -56,10 +61,14 @@ import (
 	CL_IMPORT,
 	CL_IMUL,
 	CL_IREDUCE,
+	CL_ISHL,
 	CL_ISUB,
 	CL_NE,
 	CL_NOTRAP,
 	CL_NOTRAP_ALIGNED,
+	CL_POPCNT,
+	CL_ROTL,
+	CL_ROTR,
 	CL_SADD_OVF,
 	CL_SDIV,
 	CL_SEXTEND,
@@ -68,8 +77,11 @@ import (
 	CL_SLE,
 	CL_SLT,
 	CL_SMUL_OVF,
+	CL_SQRT,
 	CL_SREM,
+	CL_SSHR,
 	CL_SSUB_OVF,
+	CL_TRUNC,
 	CL_UADD_OVF,
 	CL_UDIV,
 	CL_UEXTEND,
@@ -79,6 +91,7 @@ import (
 	CL_ULT,
 	CL_UMUL_OVF,
 	CL_UREM,
+	CL_USHR,
 	CL_USUB_OVF,
 	ms_cl_binary,
 	ms_cl_block_new,
@@ -109,6 +122,7 @@ import (
 	ms_cl_ovf,
 	ms_cl_ret,
 	ms_cl_seal_all,
+	ms_cl_select,
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret,
@@ -164,6 +178,17 @@ import (
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
+	MOP_BIT_AND,
+	MOP_BIT_CLZ,
+	MOP_BIT_CTZ,
+	MOP_BIT_OR,
+	MOP_BIT_POPCNT,
+	MOP_BIT_ROTL,
+	MOP_BIT_ROTR,
+	MOP_BIT_SHL,
+	MOP_BIT_SSHR,
+	MOP_BIT_USHR,
+	MOP_BIT_XOR,
 	MOP_BRIF,
 	MOP_BYTES_DECODE_UTF8,
 	MOP_BYTES_INDEX_OF_BYTE,
@@ -182,11 +207,15 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_FABS,
+	MOP_FCEIL,
 	MOP_FCONST,
+	MOP_FFLOOR,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_FLOAT_TO_STR,
+	MOP_FSQRT,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
@@ -198,6 +227,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
@@ -247,6 +277,7 @@ import (
 	MOP_SCONST,
 	MOP_STACK_LOW,
 	MOP_STRUCT_INIT,
+	MOP_STR_APPEND,
 	MOP_STR_CLONE,
 	MOP_STR_CONCAT,
 	MOP_STR_CONTAINS,
@@ -266,15 +297,24 @@ import (
 	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
+	MOP_STR_SPLIT_AT,
+	MOP_STR_SPLIT_FRAME,
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
+	MOP_STR_VIEW,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
 	MOP_UNWINDING,
+	MOP_WRAP_ADD,
+	MOP_WRAP_MUL,
+	MOP_WRAP_SUB,
 	MirFunc,
-	MirModule from "@mir/mir.ms",
+	MirModule,
+	is_boxed_opt,
+	is_scalar_binop,
+	is_scalar_unop from "@mir/mir.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
@@ -334,8 +374,12 @@ fn ptr_add_const(b UInt64, ptr, off UInt32) UInt32 {
 	return ms_cl_binary(b, CL_IADD, ptr, ms_cl_iconst(b, CL_I64, off.to_int()))
 }
 
+// Whether `val_id` is a pointer that a pointer-backed local takes as its target: a
+// borrowed field of a record, or the address of a local, which is what the field holds
+// once the optimizer has folded the read away.
 fn cl_is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 	vi := val_id.to_int()
+	if vi > 0 and vi < f.ops.length() and f.ops[vi] == MOP_LOCAL_ADDR { return true }
 	if vi <= 0 or vi >= f.ops.length() or f.ops[vi] != MOP_FIELD_GET { return false }
 
 	sty := f.tys[f.a[vi].to_int()]
@@ -382,6 +426,28 @@ export fn store_val(b UInt64, module MirModule, ty, val, ptr, off UInt32) Void {
 
 	lay := type_layout(module, ty)
 	if lay.size > 0 { ms_cl_copy(b, dst, val, lay.size) }
+}
+
+// Stores `payload` of the inner type of the boxed optional `opt_ty` in a new heap block
+// and the block's address in the one-word slot `out`.
+fn store_boxed_some(
+	b UInt64,
+	module MirModule,
+	var rt ClRt,
+	opt_ty,
+	payload,
+	out UInt32,
+) Void {
+	inner := opt_ty - MIR_TY_NULLABLE_BASE
+	size := type_layout(module, inner).size.to_int()
+	blk := ms_cl_call(
+		b,
+		rt_malloc(rt),
+		[ms_cl_iconst(b, CL_I64, if size > 0 { size } else { 1 })],
+		1,
+	)[0]
+	store_val(b, module, inner, payload, blk, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, blk, out, 0)
 }
 
 fn spill_to_ptr(b UInt64, module MirModule, ty, val UInt32) UInt32 {
@@ -627,13 +693,9 @@ fn emit_str_bytes_op(
 		return true
 	}
 
-	if op == MOP_STR_CONCAT {
-		fn_id := rt_declare(
-			rt,
-			"msrt_string_concat",
-			[CL_I64, CL_I64, CL_I64],
-			CL_NO_RET,
-		)
+	if op == MOP_STR_CONCAT or op == MOP_STR_APPEND {
+		sym := if op == MOP_STR_APPEND { "msrt_string_append" } else { "msrt_string_concat" }
+		fn_id := rt_declare(rt, sym, [CL_I64, CL_I64, CL_I64], CL_NO_RET)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
 		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
 		cx.vals[i] = out
@@ -695,14 +757,10 @@ fn emit_str_bytes_op(
 		return true
 	}
 
-	if op == MOP_STR_SLICE {
+	if op == MOP_STR_SLICE or op == MOP_STR_VIEW {
 		ex := bv.to_int()
-		fn_id := rt_declare(
-			rt,
-			"msrt_string_slice",
-			[CL_I64, CL_I64, CL_I64, CL_I64],
-			CL_NO_RET,
-		)
+		sym := if op == MOP_STR_VIEW { "msrt_string_view" } else { "msrt_string_slice" }
+		fn_id := rt_declare(rt, sym, [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
 		_r := ms_cl_call(
 			b,
@@ -763,12 +821,57 @@ fn emit_str_bytes_op(
 	if op == MOP_STR_SPLIT {
 		fn_id := rt_declare(
 			rt,
-			"msrt_string_split",
+			"msrt_string_split_view",
 			[CL_I64, CL_I64, CL_I64],
 			CL_NO_RET,
 		)
 		out := alloc_slot_addr(b, module, ty)
 		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		cx.vals[i] = out
+		return true
+	}
+
+	if op == MOP_STR_SPLIT_AT {
+		ex := bv.to_int()
+		fn_id := rt_declare(
+			rt,
+			"msrt_string_split_at",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[
+				cx.vals[a.to_int()],
+				cx.vals[f.extra[ex].to_int()],
+				cx.vals[f.extra[ex + 1].to_int()],
+				out,
+			],
+			0,
+		)
+		cx.vals[i] = out
+		return true
+	}
+
+	if op == MOP_STR_SPLIT_FRAME {
+		fn_id := rt_declare(
+			rt,
+			"msrt_string_split_view_into",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+
+		// Room for the eight pieces the runtime puts in the frame.
+		buf := ms_cl_stack_addr(b, ms_cl_stack_slot(b, 8 * 16, 3), 0)
+		out := alloc_slot_addr(b, module, ty)
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[cx.vals[a.to_int()], cx.vals[bv.to_int()], buf, out],
+			0,
+		)
 		cx.vals[i] = out
 		return true
 	}
@@ -954,14 +1057,26 @@ fn emit_list_elem_ptr(
 	elem_ty UInt32,
 ) UInt32 {
 	len_v := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 8)
-	oob := ms_cl_icmp(b, CL_UGE, idx_val, len_v)
-	emit_bounds_trap(b, rt, oob, FAULT_INDEX, idx_val, len_v)
 
+	// A negative index counts from the end; one still outside the list faults.
+	wrapped := ms_cl_binary(b, CL_IADD, idx_val, len_v)
+	outside := ms_cl_icmp(b, CL_UGE, idx_val, len_v)
+	still := ms_cl_icmp(b, CL_UGE, wrapped, len_v)
+	emit_bounds_trap(
+		b,
+		rt,
+		ms_cl_binary(b, CL_BAND, outside, still),
+		FAULT_INDEX,
+		idx_val,
+		len_v,
+	)
+
+	idx := ms_cl_select(b, outside, wrapped, idx_val)
 	data_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 0)
 	elem_sz := type_layout(module, elem_ty).size
-	if elem_sz == 1 { return ms_cl_binary(b, CL_IADD, data_ptr, idx_val) }
+	if elem_sz == 1 { return ms_cl_binary(b, CL_IADD, data_ptr, idx) }
 
-	off := ms_cl_binary(b, CL_IMUL, idx_val, ms_cl_iconst(b, CL_I64, elem_sz.to_int()))
+	off := ms_cl_binary(b, CL_IMUL, idx, ms_cl_iconst(b, CL_I64, elem_sz.to_int()))
 	return ms_cl_binary(b, CL_IADD, data_ptr, off)
 }
 
@@ -1096,10 +1211,18 @@ fn emit_list_op(
 			ms_cl_iconst(b, CL_I64, elem_sz.to_int()),
 		)
 		ep := ms_cl_binary(b, CL_IADD, data_ptr, off)
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
-
 		ev := load_val(b, module, elem_ty, ep, 0)
-		store_val(b, module, elem_ty, ev, out, lay.offsets[1])
+
+		if elem_ty == ty {
+			// A list of optionals pops an optional: the element is the answer.
+			store_val(b, module, elem_ty, ev, out, 0)
+		} else if is_boxed_opt(module, ty) {
+			store_boxed_some(b, module, rt, ty, ev, out)
+		} else {
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
+			store_val(b, module, elem_ty, ev, out, lay.offsets[1])
+		}
+
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
 		cx.vals[i] = out
@@ -1380,6 +1503,47 @@ fn emit_map_op(
 			CL_NO_RET,
 		)
 		_r := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp], 0)
+		return true
+	}
+
+	if op == MOP_MAP_GET and val_ty == ty {
+		// A map of optionals answers an optional: the value is written as it is, and an
+		// absent key leaves the zero optional.
+		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
+		out := zero_val(b, module, ty)
+		fn_id := rt_declare(
+			rt,
+			"msrt_map_get",
+			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I8,
+		)
+		_found := ms_cl_call(b, fn_id, [mp, kd, vd, kp, out], 1)
+		cx.vals[i] = out
+		return true
+	}
+
+	if op == MOP_MAP_GET and is_boxed_opt(module, ty) {
+		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
+		inner := ty - MIR_TY_NULLABLE_BASE
+		out := zero_val(b, module, ty)
+		vp := alloc_slot_addr(b, module, inner)
+		fn_id := rt_declare(
+			rt,
+			"msrt_map_get",
+			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I8,
+		)
+		rets := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp], 1)
+		ok_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		empty List[UInt32] := []
+		some_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		ms_cl_brif(b, ok_b, some_blk, empty, done_blk, empty)
+		ms_cl_enter(b, some_blk)
+		store_boxed_some(b, module, rt, ty, load_val(b, module, inner, vp, 0), out)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+		cx.vals[i] = out
 		return true
 	}
 
@@ -1912,6 +2076,19 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_LIST_CONST_VIEW {
+		did := dt.list_data.get(f"{cx.f_idx}_{a}") or 0
+		out := alloc_slot_addr(b, module, ty)
+		ptr := ms_cl_data_addr(b, did)
+		len := ms_cl_iconst(b, CL_I64, f.list_consts[a.to_int()].length())
+		zero := ms_cl_iconst(b, CL_I64, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ptr, out, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, len, out, 8)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, zero, out, 16)
+		cx.vals[i] = out
+		return
+	}
+
 	if op == MOP_LOCAL_LOAD {
 		lid := a.to_int()
 		lty := f.local_types[lid]
@@ -1969,6 +2146,19 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_FIELD_ADDR and is_boxed_opt(module, f.tys[a.to_int()]) {
+		// The payload of a boxed optional lies in its block: the slot holds the
+		// address.
+		cx.vals[i] = ms_cl_load_mem(
+			b,
+			CL_I64,
+			CL_NOTRAP_ALIGNED,
+			cx.vals[a.to_int()],
+			0,
+		)
+		return
+	}
+
 	if op == MOP_FIELD_ADDR {
 		lay := type_layout(module, f.tys[a.to_int()])
 		off := lay.offsets[bv.to_int()]
@@ -2009,6 +2199,11 @@ export fn emit_inst(
 			cx.vals[a.to_int()],
 			ms_cl_iconst(b, CL_I8, 1),
 		)
+		return
+	}
+
+	if is_scalar_binop(op) or is_scalar_unop(op) {
+		cx.vals[i] = emit_scalar_op(b, op, cx.vals[a.to_int()], cx.vals[bv.to_int()])
 		return
 	}
 
@@ -2266,6 +2461,13 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_NULLABLE_WRAP and is_boxed_opt(module, ty) {
+		out := zero_val(b, module, ty)
+		store_boxed_some(b, module, rt, ty, cx.vals[a.to_int()], out)
+		cx.vals[i] = out
+		return
+	}
+
 	if op == MOP_NULLABLE_WRAP {
 		lay := type_layout(module, ty)
 		out := zero_val(b, module, ty)
@@ -2277,8 +2479,20 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_IS_NOT_NULL and is_boxed_opt(module, f.tys[a.to_int()]) {
+		blk := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 0)
+		cx.vals[i] = ms_cl_icmp(b, CL_NE, blk, ms_cl_iconst(b, CL_I64, 0))
+		return
+	}
+
 	if op == MOP_IS_NOT_NULL {
 		cx.vals[i] = ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 0)
+		return
+	}
+
+	if op == MOP_NULLABLE_UNWRAP and is_boxed_opt(module, f.tys[a.to_int()]) {
+		blk := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 0)
+		cx.vals[i] = load_val(b, module, ty, blk, 0)
 		return
 	}
 
@@ -2724,4 +2938,29 @@ fn emit_cl_drop_slot(
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
 	}
+}
+
+// One runtime operation as a Cranelift instruction (scalar_ops.ms). Cranelift takes a
+// shift count modulo the width, as the runtime's wrapper has already checked it.
+fn emit_scalar_op(b UInt64, op UInt8, x, y UInt32) UInt32 {
+	if op == MOP_BIT_AND { return ms_cl_binary(b, CL_BAND, x, y) }
+	if op == MOP_BIT_OR { return ms_cl_binary(b, CL_BOR, x, y) }
+	if op == MOP_BIT_XOR { return ms_cl_binary(b, CL_BXOR, x, y) }
+	if op == MOP_BIT_SHL { return ms_cl_binary(b, CL_ISHL, x, y) }
+	if op == MOP_BIT_SSHR { return ms_cl_binary(b, CL_SSHR, x, y) }
+	if op == MOP_BIT_USHR { return ms_cl_binary(b, CL_USHR, x, y) }
+	if op == MOP_BIT_ROTL { return ms_cl_binary(b, CL_ROTL, x, y) }
+	if op == MOP_BIT_ROTR { return ms_cl_binary(b, CL_ROTR, x, y) }
+	if op == MOP_WRAP_ADD { return ms_cl_binary(b, CL_IADD, x, y) }
+	if op == MOP_WRAP_SUB { return ms_cl_binary(b, CL_ISUB, x, y) }
+	if op == MOP_WRAP_MUL { return ms_cl_binary(b, CL_IMUL, x, y) }
+	if op == MOP_BIT_POPCNT { return ms_cl_unary(b, CL_POPCNT, x) }
+	if op == MOP_BIT_CLZ { return ms_cl_unary(b, CL_CLZ, x) }
+	if op == MOP_BIT_CTZ { return ms_cl_unary(b, CL_CTZ, x) }
+	if op == MOP_FABS { return ms_cl_unary(b, CL_FABS, x) }
+	if op == MOP_FSQRT { return ms_cl_unary(b, CL_SQRT, x) }
+	if op == MOP_FFLOOR { return ms_cl_unary(b, CL_FLOOR, x) }
+	if op == MOP_FCEIL { return ms_cl_unary(b, CL_CEIL, x) }
+
+	return ms_cl_unary(b, CL_TRUNC, x)
 }

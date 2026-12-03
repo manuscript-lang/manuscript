@@ -6,6 +6,7 @@ import (
 
 	mark_inst_operands, mark_live from "./ops.ms",
 	MIR_NONE,
+	MOP_ADD,
 	MOP_AND,
 	MOP_BCONST,
 	MOP_BRIF,
@@ -24,6 +25,7 @@ import (
 	MOP_INT_TO_U32,
 	MOP_JMP,
 	MOP_LIST_CLONE,
+	MOP_LIST_CONST_VIEW,
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
@@ -36,6 +38,7 @@ import (
 	MOP_MAP_LEN,
 	MOP_MAP_NEW,
 	MOP_MAP_VALUES,
+	MOP_MUL,
 	MOP_NOT,
 	MOP_NULL,
 	MOP_OR,
@@ -45,6 +48,7 @@ import (
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
 	MOP_STR_INDEX_OF,
+	MOP_STR_JOIN,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LINES,
 	MOP_STR_LOWER,
@@ -53,20 +57,30 @@ import (
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
 	MOP_STR_SPLIT,
+	MOP_STR_SPLIT_FRAME,
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
-	MirFunc from "@mir/mir.ms",
+	MOP_SUB,
+	MirFunc,
+	is_scalar_binop,
+	is_scalar_unop from "@mir/mir.ms",
 )
 
-fn is_pure_op(op UInt8) Bool {
+export fn is_pure_op(op UInt8) Bool {
+	if is_scalar_binop(op) or is_scalar_unop(op) or op == MOP_LIST_CONST_VIEW { return true }
+	if is_scalar_binop(op) or is_scalar_unop(op) { return true }
 	if (
 		op == MOP_ICONST
+		or op == MOP_ADD
+		or op == MOP_SUB
+		or op == MOP_MUL
 		or op == MOP_BCONST
 		or op == MOP_SCONST
 		or op == MOP_LOCAL_LOAD
 		or op == MOP_LOCAL_ADDR
 		or op == MOP_FIELD_ADDR
 		or op == MOP_STRUCT_INIT
+		or op == MOP_STR_JOIN
 		or op == MOP_FIELD_GET
 		or op == MOP_CAST
 		or (op >= MOP_NULL and op <= MOP_RES_UNWRAP_OK)
@@ -83,6 +97,7 @@ fn is_pure_op(op UInt8) Bool {
 		or op == MOP_MAP_KEYS
 		or op == MOP_MAP_VALUES
 		or op == MOP_STR_SPLIT
+		or op == MOP_STR_SPLIT_FRAME
 		or op == MOP_STR_REPLACE
 		or op == MOP_STR_TRIM
 		or op == MOP_INT_TO_U32

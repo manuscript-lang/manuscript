@@ -71,6 +71,7 @@ import (
 	MOP_RES_UNWRAP_OK,
 	MOP_RET,
 	MOP_STRUCT_INIT,
+	MOP_STR_APPEND,
 	MOP_STR_CLONE,
 	MOP_STR_CONCAT,
 	MOP_STR_CONTAINS,
@@ -78,6 +79,8 @@ import (
 	MOP_STR_EQ,
 	MOP_STR_INDEX_OF,
 	MOP_STR_IS_EMPTY,
+	MOP_STR_JOIN,
+	MOP_STR_JOIN_GROW,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
@@ -90,17 +93,23 @@ import (
 	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
+	MOP_STR_SPLIT_AT,
+	MOP_STR_SPLIT_FRAME,
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
+	MOP_STR_VIEW,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
 	MOP_TASK_GROW,
-	MirFunc
+	MirFunc,
+	is_scalar_binop,
+	is_scalar_unop
 ) from "./mir.ms"
 
 export fn is_unary_val_op(op UInt8) Bool {
 	return (
-		op == MOP_NEG_CHK
+		is_scalar_unop(op)
+		or op == MOP_NEG_CHK
 		or op == MOP_NOT
 		or op == MOP_RET
 		or op == MOP_BRIF
@@ -150,7 +159,8 @@ export fn is_unary_val_op(op UInt8) Bool {
 
 export fn is_binary_val_op(op UInt8) Bool {
 	return (
-		(op >= MOP_ADD_CHK and op <= MOP_MOD_CHK)
+		is_scalar_binop(op)
+		or (op >= MOP_ADD_CHK and op <= MOP_MOD_CHK)
 		or op == MOP_ADD
 		or op == MOP_SUB
 		or op == MOP_MUL
@@ -158,12 +168,14 @@ export fn is_binary_val_op(op UInt8) Bool {
 		or op == MOP_AND
 		or op == MOP_OR
 		or op == MOP_STR_CONCAT
+		or op == MOP_STR_APPEND
 		or op == MOP_STR_EQ
 		or op == MOP_STR_CONTAINS
 		or op == MOP_STR_STARTS_WITH
 		or op == MOP_STR_ENDS_WITH
 		or op == MOP_STR_SCALAR_TEXT
 		or op == MOP_STR_SPLIT
+		or op == MOP_STR_SPLIT_FRAME
 		or op == MOP_STR_LAST_INDEX_OF
 		or op == MOP_STR_REPEAT
 		or op == MOP_STR_INDEX_OF
@@ -191,6 +203,8 @@ export fn is_extra_pair_val_op(op UInt8) Bool {
 		or op == MOP_LIST_INSERT
 		or op == MOP_MAP_SET
 		or op == MOP_STR_SLICE
+		or op == MOP_STR_VIEW
+		or op == MOP_STR_SPLIT_AT
 		or op == MOP_STR_REPLACE
 		or op == MOP_BYTES_INDEX_OF_BYTE
 		or op == MOP_BYTES_VIEW
@@ -235,7 +249,12 @@ export fn operands_of(f MirFunc, id UInt32) List[UInt32] {
 		return out
 	}
 
-	if op == MOP_CALL or op == MOP_STRUCT_INIT {
+	if (
+		op == MOP_CALL
+		or op == MOP_STRUCT_INIT
+		or op == MOP_STR_JOIN
+		or op == MOP_STR_JOIN_GROW
+	) {
 		ex := rb.to_int()
 		argc := f.extra[ex].to_int()
 		for k in 0..argc {
