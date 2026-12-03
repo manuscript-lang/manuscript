@@ -174,6 +174,8 @@ export type Checker {
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
 	// `name :=` of each immutable local, for the fix on an assignment to it.
 	let_fix_spans Map[UInt32, Span] = Map[UInt32, Span]()
+	// The constants whose values are being checked, so a cycle is not followed.
+	const_active Map[String, Bool] = Map[String, Bool]()
 }
 
 export fn checker_new() Checker => Checker(

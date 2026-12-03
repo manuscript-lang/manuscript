@@ -841,6 +841,40 @@ fn record_decl_types(var cx Checker, mod Module, known Map[String, UInt32]) Void
 	}
 }
 
+// A constant's value has the type written for it (`A Int := "x"` is a mismatch).
+fn check_const_values(var cx Checker, mod Module) Void {
+	for decl in mod.ast.decls {
+		if mod.ast.tag(
+			decl
+		) != NK_CONST_DECL or mod.ast.lhs(
+			decl
+		) == 0 { continue }
+
+		ex := mod.ast.rhs(decl).to_int()
+		type_node := mod.ast.extra[ex + 1]
+		if type_node == AST_NONE { continue }
+
+		ty := resolve_type_node(cx, mod.ast, type_node)
+		if ty == TY_ERROR { continue }
+
+		cx.locals.clear()
+		cx.local_names.clear()
+		cx.local_types.clear()
+		cx.local_mut.clear()
+		cx.narrowed.clear()
+		cx.scope_locals.clear()
+		cx.moved_locals.clear()
+		void check_default_val(
+			cx,
+			false,
+			mod.ast,
+			mod.ast.extra[ex + 2],
+			ty,
+			mod.ast.span(decl).clone(),
+		)
+	}
+}
+
 fn check_all_defaults(
 	var cx Checker,
 	graph ProjectGraph,
@@ -852,7 +886,11 @@ fn check_all_defaults(
 		mod := graph.modules[mi]
 		cx.scope_mod = mi
 		cx.type_subst = Map[String, UInt32]()
-		if not mod.is_stdlib { record_decl_types(cx, mod, mod_const_types[mi]) }
+
+		if not mod.is_stdlib {
+			record_decl_types(cx, mod, mod_const_types[mi])
+			check_const_values(cx, mod)
+		}
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(
