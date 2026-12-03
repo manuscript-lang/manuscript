@@ -1244,6 +1244,14 @@ test "a generic type instance is shown with its arguments" {
 	expect_equal(shown, ["Box[Int]"])?
 }
 
+test "Bytes([]) takes an empty list literal" {
+	src := """
+		fn empty() Bytes => Bytes([])
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
 test "Bytes([...]) and List[UInt8] coerce list literal elements to UInt8" {
 	src := """
 		fn make_bytes() Bytes => Bytes([1, 2, 255])

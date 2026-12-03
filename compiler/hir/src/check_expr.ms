@@ -7181,7 +7181,12 @@ fn check_call(
 		}
 
 		if argc >= 1 {
-			arg0 := check_expr(cx, ast, ast.extra[ex + 1])
+			arg0 := check_expr_expected(
+				cx,
+				ast,
+				ast.extra[ex + 1],
+				cx.intern_list_ty(TY_UINT8),
+			)
 			aty := cx.hir.ty(arg0)
 
 			for k in 1..argc {
