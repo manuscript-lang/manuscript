@@ -1,4 +1,4 @@
-// conform: tags=control-flow,iterators,tier-core
+// conform: tags=control-flow,tier-core
 // conform: phase=run
 import (
 	BytesBuilder from "@std/bytes.ms",
