@@ -3334,10 +3334,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_TYPE_APPLY and ast.tag(ast.lhs(node)) == NK_MEMBER {
 		tex := ast.rhs(node).to_int()
-		var written = List[UInt32]()
-		for k in 0..ast.extra[tex].to_int() {
-			written.append(resolve_type_node(cx, ast, ast.extra[tex + 1 + k]))
-		}
+		written := (0..ast.extra[tex].to_int()).map(
+			k => resolve_type_node(cx, ast, ast.extra[tex + 1 + k])
+		)
 
 		if not written.any(t => t == TY_ERROR) {
 			value := method_value_with_targs(
