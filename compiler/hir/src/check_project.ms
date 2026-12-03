@@ -915,6 +915,22 @@ fn check_bounds(var cx Checker, mod Module) Void {
 	}
 }
 
+// Whether the constant walker already rejected a part of the value at `span`
+// (MS3070), which C reports without checking the value's names.
+fn rejected_as_constant(cx Checker, span Span) Bool {
+	for d in cx.hir.diags {
+		if (
+			d.code == "MS3070"
+			and d.span.file == span.file
+			and d.span.start >= span.start
+			and d.span.start < span.end
+		) {
+			return true
+		}
+	}
+	return false
+}
+
 // A constant's value has the type written for it (`A Int := "x"` is a mismatch).
 fn check_const_values(var cx Checker, mod Module) Void {
 	for decl in mod.ast.decls {
@@ -926,11 +942,6 @@ fn check_const_values(var cx Checker, mod Module) Void {
 
 		ex := mod.ast.rhs(decl).to_int()
 		type_node := mod.ast.extra[ex + 1]
-		if type_node == AST_NONE { continue }
-
-		ty := resolve_type_node(cx, mod.ast, type_node)
-		if ty == TY_ERROR { continue }
-
 		cx.locals.clear()
 		cx.local_names.clear()
 		cx.local_types.clear()
@@ -938,6 +949,20 @@ fn check_const_values(var cx Checker, mod Module) Void {
 		cx.narrowed.clear()
 		cx.scope_locals.clear()
 		cx.moved_locals.clear()
+
+		// The type a constant without one has is inferred from its value, which is
+		// checked here so the value's own errors are reported.
+		if type_node == AST_NONE {
+			value := mod.ast.extra[ex + 2]
+			if not rejected_as_constant(cx, mod.ast.span(decl).clone()) {
+				void check_expr(cx, mod.ast, value)
+			}
+			continue
+		}
+
+		ty := resolve_type_node(cx, mod.ast, type_node)
+		if ty == TY_ERROR { continue }
+
 		void check_default_val(
 			cx,
 			false,

@@ -105,15 +105,12 @@ check diagnostics/names/testambiguouscasereportsonce-2
 check diagnostics/names/testanalysisstandalonedirectoryboundariesandemp-3
 check diagnostics/names/testboundedmatchnative-1
 check diagnostics/names/testbytessplitrejectsinvalidcontracts-1
-check diagnostics/names/testclosedbuildergrouping-1
-check diagnostics/names/testclosedrangegrouping-1
 check diagnostics/names/testcollectionpreludeandshadowing-10
 check diagnostics/names/testcollectionpreludeandshadowing-16
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-2
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-4
 check diagnostics/names/testconstantdiagnostics-10
 check diagnostics/names/testconversionsandqueriesrejectinvalidcontracts-2
-check diagnostics/names/testcounteraggregateprivatecellselection-1
 check diagnostics/names/testdecimaloverflowdiagnostics-2
 check diagnostics/names/testdefaulttypeargumentrules-3
 check diagnostics/names/testdiagnosticfixes-3
@@ -122,7 +119,6 @@ check diagnostics/names/testdiagnosticsstatecauseandfix-14
 check diagnostics/names/testdiagnosticsstatecauseandfix-15
 check diagnostics/names/testdiagnosticsstatecauseandfix-18
 check diagnostics/names/testdiagnosticsstatecauseandfix-38
-check diagnostics/names/testdiagnosticsstatecauseandfix-39
 check diagnostics/names/testdiagnosticsstatecauseandfix-43
 check diagnostics/names/testdiscardedresultlint-10
 check diagnostics/names/testdiscardedresultlint-6
@@ -140,7 +136,6 @@ check diagnostics/names/testinterfaceandreceiverhints-10
 check diagnostics/names/testinterfaceandreceiverhints-9
 check diagnostics/names/testinterfaceviewhintusesvisibleimplementations-2
 check diagnostics/names/testinvalidcallbackpreservesindependentdiagnost-1
-check diagnostics/names/testinvalidoperandsreportonce-2
 check diagnostics/names/testinvalidoperandsreportonce-4
 check diagnostics/names/testlistparityrejectinvalidcontracts-1
 check diagnostics/names/testlisttakedropfaultlocations-1
@@ -167,7 +162,6 @@ check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-11
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-6
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-7
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-9
-check diagnostics/names/testsuccessfulresultintbounds-1
 check diagnostics/names/testtypedcodecselectorsrejectinvalidcasesandtyp-1
 check diagnostics/names/testtypedcodecselectorsrejectinvalidcasesandtyp-3
 check diagnostics/names/testtypedcodecselectorsrejectinvalidcasesandtyp-4
@@ -442,7 +436,6 @@ check diagnostics/types/ms3000-trio-takes-2-to-3-type-arguments
 check diagnostics/types/ms3001-expected-b-found-a-in-the-return
 check diagnostics/types/ms3001-expected-fn-string-int-int-found-fn
 check diagnostics/types/ms3001-expected-int-found-int-in-the-return
-check diagnostics/types/ms3001-expected-int-found-string-in-entry-2
 check diagnostics/types/ms3001-expected-set-int-found-void-in-the
 check diagnostics/types/ms3001-expected-set-t-found-void-in-the
 check diagnostics/types/ms3001-expected-shape-found-fn-int-in-the
@@ -614,16 +607,11 @@ check diagnostics/types/var-function-for-reader-function
 check diagnostics/types/var-parameter-moved-out
 check lang/fuzz/types/seed-0063
 check lang/fuzz/types/seed-0084
-check lang/fuzz/types/seed-0089
-check lang/fuzz/types/seed-0098
 check lang/fuzz/types/seed-0104
 check lang/fuzz/types/seed-0133
 check lang/fuzz/types/seed-0136
-check lang/fuzz/types/seed-0161
-check lang/fuzz/types/seed-0175
 check lang/fuzz/types/seed-0194
 check lang/fuzz/types/seed-0208
-check lang/fuzz/types/seed-0222
 check lang/projects/error-boundaries-conformance-test
 check lang/projects/library
 check lang/projects/library-main
