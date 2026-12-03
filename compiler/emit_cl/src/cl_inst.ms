@@ -291,6 +291,8 @@ import (
 	MOP_STR_EQ,
 	MOP_STR_INDEX_OF,
 	MOP_STR_IS_EMPTY,
+	MOP_STR_JOIN,
+	MOP_STR_JOIN_GROW,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
@@ -706,6 +708,11 @@ fn emit_str_bytes_op(
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
 		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
 		cx.vals[i] = out
+		return true
+	}
+
+	if op == MOP_STR_JOIN or op == MOP_STR_JOIN_GROW {
+		cx.vals[i] = emit_str_join(b, rt, f, cx, bv, op == MOP_STR_JOIN_GROW)
 		return true
 	}
 
@@ -3055,4 +3062,82 @@ fn emit_scalar_op(b UInt64, op UInt8, x, y UInt32) UInt32 {
 	if op == MOP_FCEIL { return ms_cl_unary(b, CL_CEIL, x) }
 
 	return ms_cl_unary(b, CL_TRUNC, x)
+}
+
+fn emit_str_join(
+	b UInt64,
+	var rt ClRt,
+	f MirFunc,
+	cx ClFnCx,
+	bv UInt32,
+	grow Bool,
+) UInt32 {
+	ex := bv.to_int()
+	n := f.extra[ex].to_int()
+	first := if grow { 1 } else { 0 }
+	len_fn := rt_declare(rt, "msrt_string_length", [CL_I64], CL_I64)
+	fmt_fn := rt_declare(rt, "msrt_int_format", [CL_I64, CL_I64], CL_I64)
+	write_fn := rt_declare(rt, "msrt_string_write", [CL_I64, CL_I64], CL_I64)
+	memcpy_fn := rt_declare(rt, "memcpy", [CL_I64, CL_I64, CL_I64], CL_I64)
+	var total = ms_cl_iconst(b, CL_I64, 0)
+	var part_ptrs = List[UInt32]()
+	var part_lens = List[UInt32]()
+
+	for k in first..n {
+		v := f.extra[ex + 1 + k]
+		vty := f.tys[v.to_int()]
+
+		if vty == MIR_TY_STRING {
+			sp := cx.vals[v.to_int()]
+			lk := ms_cl_call(b, len_fn, [sp], 1)[0]
+			part_ptrs.append(sp)
+			part_lens.append(lk)
+			total = ms_cl_binary(b, CL_IADD, total, lk)
+		} else {
+			iv := widen_to_i64(b, vty, cx.vals[v.to_int()])
+			buf := ms_cl_stack_addr(b, ms_cl_stack_slot(b, 24, 3), 0)
+			lk := ms_cl_call(b, fmt_fn, [iv, buf], 1)[0]
+			part_ptrs.append(buf)
+			part_lens.append(lk)
+			total = ms_cl_binary(b, CL_IADD, total, lk)
+		}
+	}
+
+	// MsJoinFrame = { MsString (16 bytes), ptr (8 bytes) }; result MsString is at
+	// offset 0.
+	frame := ms_cl_stack_addr(b, ms_cl_stack_slot(b, 24, 3), 0)
+	var dst = ms_cl_iconst(b, CL_I64, 0)
+
+	if grow {
+		src := cx.vals[f.extra[ex + 1].to_int()]
+		w0 := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 0)
+		w1 := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 8)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, w0, frame, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, w1, frame, 8)
+
+		ext_fn := rt_declare(rt, "msrt_string_extend", [CL_I64, CL_I64], CL_I64)
+		dst = ms_cl_call(b, ext_fn, [frame, total], 1)[0]
+	} else {
+		open_fn := rt_declare(rt, "msrt_string_open", [CL_I64, CL_I64], CL_I64)
+		dst = ms_cl_call(b, open_fn, [total, frame], 1)[0]
+	}
+
+	for k in first..n {
+		idx := k - first
+		v := f.extra[ex + 1 + k]
+
+		if f.tys[v.to_int()] == MIR_TY_STRING {
+			dst = ms_cl_call(b, write_fn, [part_ptrs[idx], dst], 1)[0]
+		} else {
+			_mc := ms_cl_call(b, memcpy_fn, [dst, part_ptrs[idx], part_lens[idx]], 1)
+			dst = ms_cl_binary(b, CL_IADD, dst, part_lens[idx])
+		}
+	}
+
+	if grow {
+		close_fn := rt_declare(rt, "msrt_string_close", [CL_I64], CL_NO_RET)
+		_cl := ms_cl_call(b, close_fn, [frame], 0)
+	}
+
+	return frame
 }
