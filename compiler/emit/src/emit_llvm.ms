@@ -1149,7 +1149,6 @@ fn emit_list_op(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %nl{id}"
 		)
 		lines.append(f"  %ev{id} = load {ety}, ptr %ep{id}")
-<<<<<<< HEAD
 
 		if elem_ty == ty {
 			lines.append(f"  store {oty} %ev{id}, ptr %pr{id}")
@@ -1158,10 +1157,6 @@ fn emit_list_op(
 			lines.append(f"  store {oty} %p1_{id}, ptr %pr{id}")
 		}
 
-=======
-		emit_some(module, ty, ety, f"%ev{id}", f"%p1_{id}", lines)
-		lines.append(f"  store {oty} %p1_{id}, ptr %pr{id}")
->>>>>>> origin/main
 		lines.append(f"  br label %pop_done{id}")
 		lines.append(f"pop_done{id}:")
 		lines.append(f"  %v{id} = load {oty}, ptr %pr{id}")
@@ -1398,11 +1393,7 @@ fn emit_map_op(
 		lines.append(f"mg_hit{id}:")
 		lines.append(f"  %mv{id} = load {vty}, ptr {found_from}")
 
-<<<<<<< HEAD
 		if vt == ty {
-=======
-		if vty == oty and not is_boxed_opt(module, ty) {
->>>>>>> origin/main
 			lines.append(f"  store {oty} %mv{id}, ptr %mr{id}")
 		} else {
 			emit_some(module, ty, vty, f"%mv{id}", f"%m1_{id}", lines)
