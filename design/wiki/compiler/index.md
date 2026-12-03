@@ -119,6 +119,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
 - [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
 - [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.
+- [Derived equality and text are one function per type](derived-equality-and-text-are-one-function-per-type.md): a recursive record's `==` and `to_string` call a function made once per type, with no depth cutoff.
 - [A dying string grows in place](a-dying-string-grows-in-place.md): `strgrow` turns `s += x` into an append or a growing join when the old `s` is dropped right after.
 - [`chars()`, `split` and `lines()` loops walk the text by offset](a-lines-loop-walks-the-text-by-offset.md): one shared walk; `lines` asks the runtime once per line for the line and the next offset.
 - [`scalar_at` without a default faults](scalar-at-without-a-default-faults.md): the default is no longer invented; the runtime fault leaves the function. Runtime-posted faults elsewhere still do not.
