@@ -8,3 +8,5 @@ C goes on reading what an error leaves, and reports only what is new:
 
 - A binding whose written type is unknown (`xs Vec[Int] := []`) is of unknown type, not of its initializer's type, so `xs.length()` adds nothing.
 - The import an unknown type suggests goes at the top of the module, or below a leading comment block set apart by a blank line (`import_point` in `resolve_diag.ms`).
+- A line never continues onto the next after a trailing `and` or `or`; "expected an expression, found end of line" names what is missing (`expression_hint` in `parse_diag.ms`).
+- A parse error inside an `f"..."` interpolation is reported at its place in the text, the end of the interpolation reading as "end of line", with the column of its `{` and the escape advice.
