@@ -4,7 +4,8 @@
 // declares effects keeps just those; a closure's body belongs to the function that
 // holds it.
 import (
-	declared_effects from "./doc_comment.ms",
+	declared_effects_in from "./doc_comment.ms",
+	SourceLines, source_lines from "./effect_directives.ms",
 	HK_CALL, HK_FN_VALUE, HK_PRINT, HirModule from "@hir/hir.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
@@ -79,16 +80,20 @@ export fn std_effects(graph ProjectGraph, hir HirModule) List[List[String]] {
 	var reached = hir.funcs.map(_f => List[String]())
 	var edges = hir.funcs.map(_f => List[Int]())
 	var declares = hir.funcs.map(_f => false)
+	lines := graph.modules.map(
+		m => if m.is_stdlib {
+			source_lines(m.source)
+		} else {
+			SourceLines([], [], 0)
+		}
+	)
 
 	for i in 0..hir.funcs.length() {
 		span := hir.funcs[i].span
 		file := span.file.to_int()
 
 		if file < graph.modules.length() and graph.modules[file].is_stdlib {
-			reached[i] = declared_effects(
-				graph.modules[file].source,
-				span.start.to_int(),
-			)
+			reached[i] = declared_effects_in(lines[file], span.start.to_int())
 			declares[i] = not reached[i].is_empty()
 		}
 	}

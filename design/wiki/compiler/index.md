@@ -60,6 +60,8 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [The finite generic pass reports growing recursion](the-finite-generic-pass-mirrors-recursion-c-and-keeps-unbounded-types-uninstantiated.md): `check_finite.ms`, MS3040, `unbounded_structs`.
 - [The self-hosted checker resolves type aliases on first use](the-self-hosted-checker-resolves-aliases-on-first-use-in-their-own-module.md): `check_alias.ms`, `enter_module`, MS2002.
 - [The self-hosted ownership checker follows aliases, scopes and last uses](the-self-hosted-ownership-checker-follows-aliases-not-types.md): `compiler/own/src/check.ms` two-pass walk and the HIR facts it needs.
+- [Self-hosted checks read shared data instead of copying it](self-hosted-checks-read-shared-data-instead-of-copying-it.md): module scopes, one check per input, per-file line index, `view_bytes`.
 - [Ownership and drops read one flow graph per function](ownership-and-drops-read-one-flow-graph-per-function.md): `compiler/flow` events, move states and liveness; the single source for diagnostics and drops.
 - [An extern type with no repr line is a one-word runtime handle](an-extern-type-without-a-repr-line-is-a-one-word-runtime-handle.md): why a handle read back empty or freed is a representation bug, not a drop bug.
+- [Self-hosted enums that contain themselves are boxed](self-hosted-enums-that-contain-themselves-are-boxed.md): `boxing.ms`, one pointer per boxed enum, drop glue loop, Cranelift word.
 - [List methods are hardcoded in check_methods](list-methods-are-hardcoded-in-check-methods.md): a stdlib method ms1 rejects must be added in three places.

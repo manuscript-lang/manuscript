@@ -30,6 +30,7 @@ import (
 	CheckedInput,
 	check_file_report,
 	check_input,
+	check_input_tests,
 	json_file_name,
 	render_input from "./check_file.ms",
 	explain_command, looks_like_code from "./explain_command.ms",
@@ -206,7 +207,7 @@ fn unit_of(move input CheckedInput) LoadedUnit {
 // words it.
 fn load_unit_for(path String) LoadedUnit! {
 	if path != "/dev/stdin" {
-		input := check_input(path, false)
+		input := check_input_tests(path, false, false)
 
 		if input.failed() {
 			report := render_input(input, false, false)

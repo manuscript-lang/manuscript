@@ -36,7 +36,7 @@ export fn split_words(text String) List[String] {
 	var current = BytesBuilder()
 	var length = 0
 	var previous UInt8 = 0
-	bytes := text.to_bytes()
+	bytes := text.view_bytes()
 
 	for i in 0..bytes.length() {
 		c := bytes[i]
@@ -71,7 +71,7 @@ fn first_block(text String) String {
 	if at != null { s = s.slice(0, at) }
 
 	var to = s.length()
-	bytes := s.to_bytes()
+	bytes := s.view_bytes()
 	while to > 0 and bytes[to - 1] == 10 {
 		to -= 1
 	}
@@ -84,7 +84,7 @@ fn first_block(text String) String {
 }
 
 fn trim_text(text String) String {
-	bytes := text.to_bytes()
+	bytes := text.view_bytes()
 	var from = 0
 	var to = bytes.length()
 	while (
@@ -194,8 +194,8 @@ fn score_word(token, word String, weight Int) Int {
 	// prose matches must be exact words or prefixes
 	if weight < 50 { return 0 }
 
-	tb := token.to_bytes()
-	wb := word.to_bytes()
+	tb := token.view_bytes()
+	wb := word.view_bytes()
 	if (
 		token.length() >= 3
 		and not word.is_empty()

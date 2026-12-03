@@ -1,18 +1,18 @@
 // MSL116 for a checked project: the effect reach of its callables, read from the call
 // edges the checker's HIR records (src/tooling/lint_effects.c).
 import (
-	declared_effects from "./doc_comment.ms",
+	declared_effects_in from "./doc_comment.ms",
 	Directives,
 	SourceLines,
 	directives_above,
 	directives_header,
+	line_of_offset,
 	source_lines from "./effect_directives.ms",
 	ReachEdge,
 	ReachNode,
 	ReachScope,
 	reach_message,
 	reach_violations from "./effects_reach.ms",
-	line_of_offset from "./lint_effects.ms",
 	LintFinding, lint_fix from "./lint_finding.ms",
 	HK_CALL, HK_PRINT, HirModule from "@hir/hir.ms",
 	Package from "@project/attach.ms",
@@ -139,7 +139,7 @@ export fn lint_project_effects(
 		label := written_name(f.name)
 
 		if module.is_stdlib {
-			declared := declared_effects(module.source, f.span.start.to_int())
+			declared := declared_effects_in(lines[file], f.span.start.to_int())
 			by_func.add(f.id, nodes.length())
 			nodes.append(
 				ReachNode(

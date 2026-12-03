@@ -363,7 +363,7 @@ fn drop_label_cuts(src String, from, to, name_len Int, var edits List[FmtEdit]) 
 		return
 	}
 
-	gbs := gap.to_bytes()
+	gbs := gap.view_bytes()
 	glen := gbs.length()
 	var colon = name_len
 
@@ -443,13 +443,7 @@ fn var LabelWalker.check_call(hir HirModule, call_id UInt32) Void {
 					from := self.ast.span(arg).start.to_int()
 					to := self.ast.span(val).start.to_int()
 					if vname == lbl and from < to and to <= self.src_len {
-						drop_label_cuts(
-							self.src,
-							from,
-							to,
-							lbl.to_bytes().length(),
-							self.edits,
-						)
+						drop_label_cuts(self.src, from, to, lbl.length(), self.edits)
 					}
 				}
 
@@ -657,7 +651,7 @@ export fn drop_redundant_labels(hir HirModule, src String) String {
 	var walker = LabelWalker(
 		ast: ast,
 		src: src.clone(),
-		src_len: src.to_bytes().length(),
+		src_len: src.length(),
 		hir_calls: build_hir_call_index(hir),
 		scopes: List[List[String]](),
 		edits: List[FmtEdit](),

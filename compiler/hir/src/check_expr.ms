@@ -900,10 +900,10 @@ fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
 }
 
 fn lookup_bound_method_fid(cx Checker, rname, fname String) UInt32? {
-	fid := cx.fn_index.get(f"{rname}__{fname}")
+	fid := cx.fn_id(f"{rname}__{fname}")
 	if fid != null { return fid }
 
-	return cx.fn_index.get(f"{rname}.{fname}")
+	return cx.fn_id(f"{rname}.{fname}")
 }
 
 fn try_bound_method(
@@ -1369,8 +1369,9 @@ export fn instantiate_struct(
 	}
 
 	saved_subst := cx.type_subst
-	saved_scope := cx.enter_module(mi)
+	saved_mod := cx.scope_mod
 	cx.type_subst = new_subst.clone()
+	if mi < cx.scopes.length() { cx.scope_mod = mi }
 
 	if base_st.is_iface and ast.tag(decl) == NK_INTERFACE_DECL {
 		iex := ast.rhs(decl).to_int()
@@ -1414,7 +1415,6 @@ export fn instantiate_struct(
 			mmangled := f"{mono_name}__{mname}"
 			mid_fn := cx.hir.funcs.length().to_uint32() or 0
 			cx.method_fns[mmangled.clone()] = mid_fn
-			cx.fn_index[mmangled.clone()] = mid_fn
 			cx.hir.structs[mono_sid.to_int()].iface_methods.append(mid_fn)
 			cx.body_nodes.append(AST_NONE)
 			cx.body_mod_ids.append(mi)
@@ -1532,7 +1532,6 @@ export fn instantiate_struct(
 			mmangled := f"{mono_name}__{raw_mname}"
 			mid_fn := cx.hir.funcs.length().to_uint32() or 0
 			cx.method_fns[mmangled.clone()] = mid_fn
-			cx.fn_index[mmangled.clone()] = mid_fn
 			cx.body_nodes.append(mbody)
 			cx.body_mod_ids.append(mref.mod_id)
 			cx.fn_decl_nodes.append(mdecl)
@@ -1562,7 +1561,7 @@ export fn instantiate_struct(
 	}
 
 	cx.type_subst = saved_subst
-	cx.leave_module(saved_scope)
+	cx.scope_mod = saved_mod
 	return TY_STRUCT_BASE + mono_sid
 }
 
@@ -1629,8 +1628,9 @@ export fn instantiate_method(
 	}
 
 	saved_subst := cx.type_subst
-	saved_scope := cx.enter_module(mi)
+	saved_mod := cx.scope_mod
 	cx.type_subst = new_subst.clone()
+	if mi < cx.scopes.length() { cx.scope_mod = mi }
 
 	ex := ast.rhs(decl).to_int()
 	ret_name := ast.strings.get(ast.extra[ex]).clone()
@@ -1706,16 +1706,18 @@ export fn instantiate_method(
 		)
 	)
 	cx.type_subst = saved_subst
-	cx.leave_module(saved_scope)
+	cx.scope_mod = saved_mod
 	return mono_fid
 }
 
 // Resolves a type node written in module `mi` (a type parameter's default) with that
 // module's names in scope.
 fn resolve_in_module(var cx Checker, mi Int, ast Ast, node UInt32) UInt32 {
-	saved_scope := cx.enter_module(mi)
+	saved_mod := cx.scope_mod
+	if mi < cx.scopes.length() { cx.scope_mod = mi }
+
 	ty := resolve_type_node(cx, ast, node)
-	cx.leave_module(saved_scope)
+	cx.scope_mod = saved_mod
 	return ty
 }
 
@@ -1942,13 +1944,14 @@ fn resolve_alias_target(var cx Checker, id UInt32, args List[UInt32]) UInt32 {
 	}
 
 	saved_subst := cx.type_subst.clone()
-	saved_scope := cx.enter_module(info.mod_id)
+	saved_mod := cx.scope_mod
+	if info.mod_id < cx.scopes.length() { cx.scope_mod = info.mod_id }
 	cx.type_subst = subst
 	begin_alias(cx, id)
 
 	ty := resolve_type_node(cx, decl_ast, decl_ast.rhs(info.decl))
 	finish_alias(cx, id, ty)
-	cx.leave_module(saved_scope)
+	cx.scope_mod = saved_mod
 	cx.type_subst = saved_subst
 	return ty
 }
@@ -2086,7 +2089,7 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 			return if elem != TY_ERROR { intern_set_ty(cx, elem) } else { TY_ERROR }
 		}
 
-		alias_id := cx.alias_index.get(name)
+		alias_id := cx.alias_id(name)
 		if alias_id != null and cx.type_subst.get(name) == null {
 			return resolve_alias_use(cx, ast, ty_node, alias_id)
 		}
@@ -2102,7 +2105,7 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 				targs.append(at)
 			}
 
-			s_id := cx.struct_index.get(name)
+			s_id := cx.struct_id(name)
 			if all_ok and s_id != null {
 				return instantiate_struct(cx, s_id, targs)
 			}
@@ -2742,15 +2745,15 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				return cx.emit_float_lit(TY_FLOAT64, "0x7FF8000000000000", span)
 			}
 
-			cval := cx.consts.get(name)
+			cval := cx.scopes[cx.scope_mod].consts.get(name)
 
 			if cval != null {
 				id := cx.hir.add_int(cval)
-				cty := cx.const_types.get(name) or TY_INT
+				cty := cx.scopes[cx.scope_mod].const_types.get(name) or TY_INT
 				return cx.hir.add_node(HK_INT_LIT, cty, id, 0, span)
 			}
 
-			cref := cx.const_exprs.get(name)
+			cref := cx.scopes[cx.scope_mod].const_exprs.get(name)
 
 			if cref != null and cref.mod_id < cx.mod_asts.length() {
 				c_mod := cref.mod_id
@@ -2771,12 +2774,12 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				return check_expr(cx, cast_ast, c_expr)
 			}
 
-			fid := cx.fn_index.get(name)
+			fid := cx.fn_id(name)
 			if fid != null {
 				return fn_value(cx, fid, span.clone())
 			}
 
-			for e in cx.enum_index.entries() {
+			for e in cx.scopes[cx.scope_mod].enums.entries() {
 				eid := e.value
 				en := cx.hir.enums[eid.to_int()]
 				cidx := find_enum_case(en, name)
@@ -2868,7 +2871,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		if ast.tag(lhs_ast) == NK_IDENT {
 			ename := ast.strings.get(ast.lhs(lhs_ast)).clone()
-			eid := cx.enum_index.get(ename)
+			eid := cx.enum_id(ename)
 
 			if eid != null {
 				cidx := find_enum_case(cx.hir.enums[eid.to_int()], fname)
@@ -2965,7 +2968,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			}
 
 			ex := ast.rhs(node).to_int()
-			s_id := cx.struct_index.get(tname)
+			s_id := cx.struct_id(tname)
 
 			if s_id != null {
 				mono_ty := if all_ok {
@@ -3023,7 +3026,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				return cx.hir.add_node(HK_STRUCT_INIT, mono_ty, mono_sid, hir_ex, span)
 			}
 
-			f_id := cx.fn_index.get(tname)
+			f_id := cx.fn_id(tname)
 
 			if f_id != null {
 				mono_fid := if all_ok {
@@ -3126,7 +3129,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			if ast.tag(recv_ast) == NK_IDENT {
 				ename := ast.strings.get(ast.lhs(recv_ast)).clone()
-				eid := cx.enum_index.get(ename)
+				eid := cx.enum_id(ename)
 
 				if eid != null {
 					en := cx.hir.enums[eid.to_int()].clone()
@@ -4612,10 +4615,12 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 
 		if lid == null {
 			if (
-				not cx.consts.contains(vname)
-				and not cx.const_exprs.contains(vname)
-				and not cx.enum_index.contains(vname)
-				and not cx.fn_index.contains(vname)
+				not cx.scopes[cx.scope_mod].consts.contains(vname)
+				and not cx.scopes[cx.scope_mod].const_exprs.contains(
+					vname
+				)
+				and cx.enum_id(vname) == null
+				and cx.fn_id(vname) == null
 			) {
 				report_unknown_binding(cx, ast.span(expr).clone(), vname)
 			}
@@ -4785,10 +4790,12 @@ fn check_var_expr(
 			vname := ast.strings.get(ast.lhs(arg_ast)).clone()
 			if (
 				cx.locals.get(vname) == null
-				and not cx.consts.contains(vname)
-				and not cx.const_exprs.contains(vname)
-				and not cx.enum_index.contains(vname)
-				and not cx.fn_index.contains(vname)
+				and not cx.scopes[cx.scope_mod].consts.contains(vname)
+				and not cx.scopes[cx.scope_mod].const_exprs.contains(
+					vname
+				)
+				and cx.enum_id(vname) == null
+				and cx.fn_id(vname) == null
 			) {
 				return HIR_NONE
 			}
@@ -4947,28 +4954,9 @@ fn eval_lazy_default(
 
 	if fd_node == AST_NONE { return HIR_NONE }
 
-	saved_scope := cx.enter_module(decl_mod_id)
-
-	// The default names functions as its own module does, not as the caller's.
-	var shadowed = List[String]()
-	var shadowed_ids = List[UInt32]()
-	var absent = List[String]()
-
-	if decl_mod_id < cx.mod_fn_scopes.length() {
-		for e in cx.mod_fn_scopes[decl_mod_id].entries() {
-			old := cx.fn_index.get(e.key)
-			if old == e.value { continue }
-
-			if old == null {
-				absent.append(e.key.clone())
-			} else {
-				shadowed.append(e.key.clone())
-				shadowed_ids.append(old)
-			}
-
-			cx.fn_index[e.key.clone()] = e.value
-		}
-	}
+	// The default names things as its own module does, not as the caller's.
+	saved_mod := cx.scope_mod
+	if decl_mod_id < cx.scopes.length() { cx.scope_mod = decl_mod_id }
 
 	caller_text := caller_default_text(cx, d_ast, fd_node, decl_mod_id, span)
 	var val_h = HIR_NONE
@@ -4980,11 +4968,7 @@ fn eval_lazy_default(
 		val_h = coerce_expr(cx, check_expr_expected(cx, d_ast, fd_node, pty), pty, span)
 	}
 
-	for name in absent {
-		cx.fn_index.remove(name)
-	}
-	for i in 0..shadowed.length() { cx.fn_index[shadowed[i].clone()] = shadowed_ids[i] }
-	cx.leave_module(saved_scope)
+	cx.scope_mod = saved_mod
 	return val_h
 }
 
@@ -5236,7 +5220,7 @@ fn check_call(
 		return cx.hir.add_node(HK_PRINT, TY_VOID, str_arg, 0, span)
 	}
 
-	if name == "ok" and cx.locals.get("ok") == null and cx.fn_index.get("ok") == null {
+	if name == "ok" and cx.locals.get("ok") == null and cx.fn_id("ok") == null {
 		if argc == 0 {
 			rty := if is_result_ty(expected_ret) {
 				expected_ret
@@ -5274,7 +5258,7 @@ fn check_call(
 	if (
 		name == "error"
 		and cx.locals.get("error") == null
-		and cx.fn_index.get("error") == null
+		and cx.fn_id("error") == null
 	) {
 		arg0 := if argc > 0 {
 			check_expr(cx, ast, ast.extra[ex + 1])
@@ -5346,8 +5330,8 @@ fn check_call(
 		return cx.hir.add_node(HK_OK_OR, res_ty, opt_h, err_c, span)
 	}
 
-	s_id := if cx.struct_index.get(name) != null {
-		cx.struct_index.get(name)
+	s_id := if cx.struct_id(name) != null {
+		cx.struct_id(name)
 	} else if name == "Error" {
 		cx.error_ty() - TY_STRUCT_BASE
 	} else {
@@ -5445,10 +5429,10 @@ fn check_call(
 		return emit_indirect_call(cx, ast, callee_h, ex, span)
 	}
 
-	found := cx.fn_index.get(name)
+	found := cx.fn_id(name)
 
 	if found == null {
-		for e in cx.enum_index.entries() {
+		for e in cx.scopes[cx.scope_mod].enums.entries() {
 			eid := e.value
 			en := cx.hir.enums[eid.to_int()].clone()
 			cidx := find_enum_case(en, name)

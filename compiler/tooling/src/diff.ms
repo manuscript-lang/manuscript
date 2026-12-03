@@ -110,7 +110,7 @@ type PathParse {
 
 fn quoted_path(path String) PathParse {
 	malformed := PathParse("", "malformed Git quoted path")
-	bytes := path.to_bytes()
+	bytes := path.view_bytes()
 	if bytes.length() < 2 or bytes[0] != 34 or bytes[bytes.length() - 1] != 34 { return malformed }
 
 	var out = BytesBuilder()

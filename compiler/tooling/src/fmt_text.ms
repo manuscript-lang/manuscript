@@ -93,7 +93,7 @@ export type FmtLexed {
 // --- Basic UTF-8 & string helpers ---
 
 export fn fmt_slice(s String, lo, hi Int) String {
-	bs := s.to_bytes()
+	bs := s.view_bytes()
 	n := bs.length()
 	var a = lo
 	var b = hi
@@ -105,7 +105,7 @@ export fn fmt_slice(s String, lo, hi Int) String {
 }
 
 export fn fmt_chars(s String) Int {
-	bs := s.to_bytes()
+	bs := s.view_bytes()
 	var count = 0
 	var i = 0
 	n := bs.length()
@@ -138,7 +138,7 @@ export fn fmt_spaces(count Int) String {
 }
 
 export fn fmt_indent_of(line String) Int {
-	bs := line.to_bytes()
+	bs := line.view_bytes()
 	var i = 0
 	while i < bs.length() and bs[i] == 32 {
 		i += 1
@@ -147,7 +147,7 @@ export fn fmt_indent_of(line String) Int {
 }
 
 export fn indent_columns(line String) Int {
-	bs := line.to_bytes()
+	bs := line.view_bytes()
 	var cols = 0
 	var i = 0
 
@@ -169,7 +169,7 @@ export fn indent_columns(line String) Int {
 }
 
 export fn fmt_is_blank(line String) Bool {
-	bs := line.to_bytes()
+	bs := line.view_bytes()
 	var i = 0
 
 	while i < bs.length() {
@@ -185,7 +185,7 @@ export fn fmt_is_blank(line String) Bool {
 }
 
 export fn fmt_trim_start_spaces(line String) String {
-	bs := line.to_bytes()
+	bs := line.view_bytes()
 	var i = 0
 	while i < bs.length() and bs[i] == 32 {
 		i += 1
@@ -194,7 +194,7 @@ export fn fmt_trim_start_spaces(line String) String {
 }
 
 export fn fmt_trim_start_ws(line String) String {
-	bs := line.to_bytes()
+	bs := line.view_bytes()
 	var i = 0
 	while i < bs.length() and (bs[i] == 32 or bs[i] == 9) {
 		i += 1
@@ -203,7 +203,7 @@ export fn fmt_trim_start_ws(line String) String {
 }
 
 export fn fmt_trim_end_ws(line String) String {
-	bs := line.to_bytes()
+	bs := line.view_bytes()
 	var end = bs.length()
 	while end > 0 and (bs[end - 1] == 32 or bs[end - 1] == 9 or bs[end - 1] == 13) {
 		end -= 1
@@ -228,7 +228,7 @@ export fn fmt_normalize_crlf(text String) String {
 		return text.clone()
 	}
 
-	bs := text.to_bytes()
+	bs := text.view_bytes()
 	var parts = List[String]()
 	var seg_start = 0
 	var i = 0
@@ -252,7 +252,7 @@ export fn fmt_normalize_crlf(text String) String {
 }
 
 export fn fmt_split_lines(text String) List[String] {
-	bs := text.to_bytes()
+	bs := text.view_bytes()
 	var lines = List[String]()
 	var start = 0
 	var i = 0
@@ -295,7 +295,7 @@ export fn fmt_tabify(text String) String {
 				t += 1
 			}
 
-			prefix.append(fmt_slice(line, tabs * 4, line.to_bytes().length()))
+			prefix.append(fmt_slice(line, tabs * 4, line.length()))
 			out.append(prefix.join(""))
 		}
 
@@ -340,7 +340,7 @@ export fn fmt_apply_edits(src String, edits List[FmtEdit]) String {
 		idx += 1
 	}
 
-	n := src.to_bytes().length()
+	n := src.length()
 	if copied < n {
 		out.append(fmt_slice(src, copied, n))
 	}
@@ -444,7 +444,7 @@ fn skip_quoted_string(bs Bytes, start Int, is_raw, is_fstr Bool) Int {
 }
 
 export fn fmt_scan_block_comments(src String) List[ByteRange] {
-	bs := src.to_bytes()
+	bs := src.view_bytes()
 	n := bs.length()
 	var blocks = List[ByteRange]()
 	var i = 0
@@ -677,7 +677,7 @@ export fn build_fmt_tokens(src String) FmtLexed {
 		return FmtLexed(List[FmtTok](), List[ByteRange](), false)
 	}
 
-	bs := src.to_bytes()
+	bs := src.view_bytes()
 	starts := build_line_starts(bs)
 	blocks := fmt_scan_block_comments(src)
 	var out = List[FmtTok]()
@@ -826,7 +826,7 @@ export fn fmt_expand_indent_tabs(text String, lexed FmtLexed) String {
 		i += 1
 	}
 
-	bs := text.to_bytes()
+	bs := text.view_bytes()
 	n := bs.length()
 	var si = 0
 	var bi = 0
@@ -858,7 +858,7 @@ export fn fmt_expand_indent_tabs(text String, lexed FmtLexed) String {
 			parts.append(line)
 		} else {
 			body := fmt_trim_start_ws(line)
-			lead_len := line.to_bytes().length() - body.to_bytes().length()
+			lead_len := line.length() - body.length()
 			var j = 0
 
 			while j < lead_len {
@@ -881,7 +881,7 @@ export fn fmt_expand_indent_tabs(text String, lexed FmtLexed) String {
 }
 
 fn strip_columns(line String, columns Int) String? {
-	bs := line.to_bytes()
+	bs := line.view_bytes()
 	var taken = 0
 	var at = 0
 
@@ -971,7 +971,7 @@ export fn fmt_find_marker(text String) String {
 }
 
 fn has_code_after_on_line(src String, offset Int) Bool {
-	bs := src.to_bytes()
+	bs := src.view_bytes()
 	n := bs.length()
 	var i = offset
 
@@ -1101,7 +1101,7 @@ export fn fmt_mask_spans(src, marker String, spans List[LitSpan]) String {
 		i += 1
 	}
 
-	n := src.to_bytes().length()
+	n := src.length()
 	if copied < n {
 		parts.append(fmt_slice(src, copied, n))
 	}
@@ -1121,7 +1121,7 @@ fn line_start_before(bs Bytes, before Int) Int {
 }
 
 export fn fmt_unmask_spans(src, formatted, marker String, spans List[LitSpan]) String {
-	src_bs := src.to_bytes()
+	src_bs := src.view_bytes()
 	var acc = ""
 	var copied = 0
 	var i = 0
@@ -1132,7 +1132,7 @@ export fn fmt_unmask_spans(src, formatted, marker String, spans List[LitSpan]) S
 		line_start := line_start_before(src_bs, sp.lo)
 		before := fmt_indent_of(fmt_slice(src, line_start, src_bs.length()))
 		ph := fmt_placeholder(marker, i, sp.kind)
-		tail := fmt_slice(formatted, copied, formatted.to_bytes().length())
+		tail := fmt_slice(formatted, copied, formatted.length())
 		rel := tail.index_of(ph)
 
 		if rel == null {
@@ -1143,15 +1143,15 @@ export fn fmt_unmask_spans(src, formatted, marker String, spans List[LitSpan]) S
 		at := copied + rel
 		acc += fmt_slice(formatted, copied, at)
 
-		acc_bs := acc.to_bytes()
+		acc_bs := acc.view_bytes()
 		res_line_start := line_start_before(acc_bs, acc_bs.length())
 		after := indent_columns(fmt_slice(acc, res_line_start, acc_bs.length()))
 		acc += shift_lines(orig, before, after)
-		copied = at + ph.to_bytes().length()
+		copied = at + ph.length()
 		i += 1
 	}
 
-	acc += fmt_slice(formatted, copied, formatted.to_bytes().length())
+	acc += fmt_slice(formatted, copied, formatted.length())
 	return acc
 }
 
@@ -1324,7 +1324,7 @@ fn is_ascii_space(b UInt8) Bool {
 }
 
 fn is_directive_key(body String) Bool {
-	bs := body.to_bytes()
+	bs := body.view_bytes()
 	var start = 0
 	while start < bs.length() and is_ascii_space(bs[start]) {
 		start += 1
@@ -1341,7 +1341,7 @@ fn is_directive_key(body String) Bool {
 		return false
 	}
 
-	wbs := word.to_bytes()
+	wbs := word.view_bytes()
 	var i = 0
 
 	while i < colon {
@@ -1382,12 +1382,12 @@ fn prose_comment_body(line String) String? {
 		return null
 	}
 
-	body := fmt_slice(trimmed, 3, trimmed.to_bytes().length())
+	body := fmt_slice(trimmed, 3, trimmed.length())
 	if body.is_empty() {
 		return null
 	}
 
-	bbs := body.to_bytes()
+	bbs := body.view_bytes()
 	c := bbs[0]
 	if is_ascii_space(c) {
 		return null
@@ -1435,7 +1435,7 @@ fn prose_comment_body(line String) String? {
 }
 
 fn append_comment_words(text String, var words List[String]) Void {
-	bs := text.to_bytes()
+	bs := text.view_bytes()
 	n := bs.length()
 	var open = false
 	var at = 0

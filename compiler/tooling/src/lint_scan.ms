@@ -79,7 +79,7 @@ export fn last_end(scan Scan, id UInt32) UInt32 {
 
 export fn text_between(scan Scan, from, to UInt32) String {
 	if from > to { return "" }
-	return scan.source.to_bytes().view(from.to_int(), to.to_int()).decode_utf8() or ""
+	return scan.source.view_bytes().view(from.to_int(), to.to_int()).decode_utf8() or ""
 }
 
 // Whether the delimiters in `text` pair up and it fits on one line.

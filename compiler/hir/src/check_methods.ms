@@ -711,7 +711,7 @@ export fn emit_to_string(
 	if is_struct_ty(ety) {
 		st := cx.hir.structs[struct_idx(ety).to_int()].clone()
 		mkey := f"{st.name}__to_string"
-		mfid := cx.fn_index.get(mkey)
+		mfid := cx.fn_id(mkey)
 
 		// Only a `to_string()` that answers a String is the text form.
 		if mfid != null and cx.hir.funcs[mfid.to_int()].ret_type == TY_STRING {
@@ -790,7 +790,7 @@ export fn emit_to_string(
 	if is_enum_ty(ety) {
 		en := cx.hir.enums[enum_idx(ety)].clone()
 		mkey := f"{en.name}__to_string"
-		mfid := cx.fn_index.get(mkey)
+		mfid := cx.fn_id(mkey)
 
 		if mfid != null {
 			cx.pending_funcs.append(mfid)

@@ -54,7 +54,7 @@ type Place {
 }
 
 fn place_of(source String, offset Int) Place {
-	bytes := source.to_bytes()
+	bytes := source.view_bytes()
 	var line = 1
 	var column = 1
 
@@ -74,7 +74,7 @@ fn place_of(source String, offset Int) Place {
 
 // The offset of the first line break at or after `start`, or the end of the text.
 fn line_end(source String, start Int) Int {
-	bytes := source.to_bytes()
+	bytes := source.view_bytes()
 	var at = if start < bytes.length() { start } else { bytes.length() }
 	while at < bytes.length() and bytes[at] != 10 and bytes[at] != 13 {
 		at += 1
@@ -178,7 +178,7 @@ fn library_path(graph ProjectGraph, path String) String {
 
 // The offset of the first whole word `name` at or after `from` in `bytes`, or -1.
 fn find_word(bytes Bytes, name String, from Int) Int {
-	want := name.to_bytes()
+	want := name.view_bytes()
 	var at = from
 
 	while at + want.length() <= bytes.length() {
@@ -202,7 +202,7 @@ fn find_word(bytes Bytes, name String, from Int) Int {
 // order, inside the first parenthesized list.
 fn param_offsets(source String, from Int, names List[String]) List[Int] {
 	var found = List[Int]()
-	bytes := source.to_bytes()
+	bytes := source.view_bytes()
 	var at = from
 	while at < bytes.length() and bytes[at] != 40 {
 		at += 1

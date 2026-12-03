@@ -250,10 +250,10 @@ export fn infer_type_bindings(
 		and pt_ast.extra[ex + 1] > 0
 	) {
 		st := cx.hir.structs[struct_idx(actual_ty)].clone()
-		expected_base := if pt_mod >= 0 and pt_mod < cx.mod_struct_scopes.length() {
-			cx.mod_struct_scopes[pt_mod].get(tname)
+		expected_base := if pt_mod >= 0 and pt_mod < cx.scopes.length() {
+			cx.scopes[pt_mod].structs.get(tname)
 		} else {
-			cx.struct_index.get(tname)
+			cx.struct_id(tname)
 		}
 
 		if expected_base != null and st.generic_base == expected_base {
@@ -305,7 +305,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 
 				if sep != null {
 					mname := full.slice(sep + 2, full.length())
-					cfid := cx.fn_index.get(f"{cs_name}__{mname}")
+					cfid := cx.fn_id(f"{cs_name}__{mname}")
 					if cfid != null {
 						cx.pending_funcs.append(cfid)
 					}

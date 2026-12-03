@@ -5,30 +5,13 @@ import (
 	SourceLines,
 	directives_above,
 	directives_header,
+	line_of_offset,
 	source_lines from "./effect_directives.ms",
 	is_method from "./guide.ms",
 	LintFinding, lint_finding from "./lint_finding.ms",
 	scan_of from "./lint_scan.ms",
 	Ast, NK_CONST_DECL, NK_ENUM_DECL, NK_FN_DECL, NK_TYPE_DECL from "@syntax/ast.ms",
 )
-
-// The 1-based line of `offset`.
-export fn line_of_offset(lines SourceLines, offset Int) Int {
-	var low = 0
-	var high = lines.starts.length()
-
-	while low < high {
-		middle := low + (high - low) / 2
-
-		if lines.starts[middle] <= offset {
-			low = middle + 1
-		} else {
-			high = middle
-		}
-	}
-
-	return low
-}
 
 fn bad_message(text String) String {
 	return f"unknown or incomplete `// ms:` directive `{text}`; use `// ms: allow_effect <pattern>` or `// ms: effect <name>`"

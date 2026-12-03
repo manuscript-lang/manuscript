@@ -67,7 +67,7 @@ fn scalar_prefix(text String, count Int) String {
 fn is_blank_byte(b UInt8) Bool => b == 32 or b == 9 or b == 10 or b == 13
 
 fn trimmed(text String) String {
-	bytes := text.to_bytes()
+	bytes := text.view_bytes()
 	var from = 0
 	var to = bytes.length()
 	while from < to and is_blank_byte(bytes[from]) {
@@ -90,7 +90,7 @@ export fn first_line(doc String, limit Int) String {
 
 		head := scalar_prefix(line, limit - 1)
 		var cut = -1
-		headb := head.to_bytes()
+		headb := head.view_bytes()
 
 		for i in 0..headb.length() {
 			if headb[headb.length() - 1 - i] == 32 {
@@ -146,7 +146,7 @@ fn clip_lines(text String, limit Int) String {
 
 fn trim_newlines_end(text String) String {
 	var to = text.length()
-	bytes := text.to_bytes()
+	bytes := text.view_bytes()
 	while to > 0 and bytes[to - 1] == 10 {
 		to -= 1
 	}
@@ -202,7 +202,7 @@ fn append_lossy(var out BytesBuilder, s Bytes) Void {
 
 // Keeps the head and tail of long text, where errors and summaries usually sit.
 fn clip_text(s String, limit Int) String {
-	bytes := s.to_bytes()
+	bytes := s.view_bytes()
 	if bytes.length() <= limit { return s.clone() }
 
 	room := if limit > 48 { limit - 48 } else { 0 }
@@ -381,7 +381,7 @@ fn split_path(raw String) List[String] {
 	var from = 0
 	var i = 0
 	count := path.length()
-	bytes := path.to_bytes()
+	bytes := path.view_bytes()
 
 	while i <= count {
 		if i == count or (bytes[i] == 46 and parts.length() < 2) {

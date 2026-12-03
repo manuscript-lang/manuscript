@@ -14,7 +14,7 @@ fn message(digits String) String {
 
 // The `{digits}` interpolations of the f-string text `raw` that starts at `start`.
 fn quantifiers(raw String, start UInt32, var findings List[LintFinding]) Void {
-	bytes := raw.to_bytes()
+	bytes := raw.view_bytes()
 	var i = 0
 
 	while i < bytes.length() {

@@ -46,7 +46,7 @@ fn allowed(lines List[String], line Int) Bool {
 
 // The 1-based line of byte `offset` in `source`.
 fn line_at(source String, offset Int) Int {
-	bs := source.to_bytes()
+	bs := source.view_bytes()
 	var line = 1
 	for i in 0..offset {
 		if i < bs.length() and bs[i] == 10 { line += 1 }
@@ -68,7 +68,7 @@ fn nested_offsets(source String) List[UInt32] {
 
 // The leading spaces and tabs of `line`.
 fn indent_of(line String) Int {
-	bs := line.to_bytes()
+	bs := line.view_bytes()
 	var n = 0
 	while n < bs.length() and (bs[n] == 32 or bs[n] == 9) {
 		n += 1
@@ -102,7 +102,7 @@ fn unit_offsets(code String) List[UInt32] {
 		wrapped.append("    " + fmt_slice(line, skip, line.length()) + "\n")
 		starts.append(cursor)
 		skips.append(skip)
-		cursor += line.to_bytes().length() + 1
+		cursor += line.length() + 1
 	}
 
 	text := "fn fragment() Void {\n" + wrapped.join("") + "}\n"
@@ -114,7 +114,7 @@ fn unit_offsets(code String) List[UInt32] {
 // The offset in the unwrapped code of byte `offset` of the wrapped `text`; `starts` and
 // `skips` give, per code line, its offset in the code and the indent dropped from it.
 fn unmap(text String, offset Int, starts, skips List[Int]) UInt32 {
-	bs := text.to_bytes()
+	bs := text.view_bytes()
 	var line = 0
 	var line_start = 0
 
@@ -155,7 +155,7 @@ fn is_code_fence(line String) Bool => line == "```manuscript" or line == "```ms"
 // unit.
 fn fence_findings(source String) List[LintFinding] {
 	var findings = List[LintFinding]()
-	bs := source.to_bytes()
+	bs := source.view_bytes()
 	var offset = 0
 	var body_start = 0
 	var open = false

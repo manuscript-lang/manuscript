@@ -25,6 +25,7 @@ import (
 	MIR_TY_UINT64,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
+	MirEnum,
 	MirModule,
 	mir_result_err,
 	mir_result_ok
@@ -179,9 +180,12 @@ export fn llvm_ty(module MirModule, ty UInt32) String {
 
 	if ty >= MIR_TY_MAP_BASE { return "%MsMap" }
 	if ty >= MIR_TY_LIST_BASE { return "%MsList" }
+
 	if ty >= MIR_TY_ENUM_BASE {
-		return f"%enum.{module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].name}"
+		en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
+		return if en.boxed { "ptr" } else { f"%enum.{en.name}" }
 	}
+
 	if ty == MIR_TY_VOID { return "void" }
 	if ty == MIR_TY_BOOL { return "i1" }
 	if ty == MIR_TY_STRING or ty == 15 { return "%MsString" }
@@ -239,6 +243,20 @@ fn offsets_of(module MirModule, tys List[UInt32], start Int) List[Int] {
 
 fn slot_ty(ty UInt32) UInt32 => if ty == MIR_TY_VOID { MIR_TY_UINT8 } else { ty }
 
+// The tag and every case's fields, as `%enum.T` lays them out: the value of an inline
+// enum, and the heap block a boxed enum points to.
+export fn enum_block_layout(module MirModule, en MirEnum) Layout {
+	return place(module, en.flat_field_types.map(t => slot_ty(t)), 8, 8)
+}
+
+// Whether `ty` is an enum stored as one pointer to a heap block.
+export fn is_boxed_enum(module MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
+
+	idx := (ty - MIR_TY_ENUM_BASE).to_int()
+	return idx < module.enums.length() and module.enums[idx].boxed
+}
+
 // Size and alignment of `llvm_ty(ty)` under LLVM's default data layout.
 export fn layout_of(module MirModule, ty UInt32) Layout {
 	if ty >= MIR_TY_RESULT_BASE {
@@ -268,7 +286,9 @@ export fn layout_of(module MirModule, ty UInt32) Layout {
 
 	if ty >= MIR_TY_ENUM_BASE {
 		en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
-		return place(module, en.flat_field_types.map(t => slot_ty(t)), 8, 8)
+		if en.boxed { return Layout(8, 8) }
+
+		return enum_block_layout(module, en)
 	}
 
 	if ty == MIR_TY_BOOL or ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 or ty == MIR_TY_VOID {
@@ -470,6 +490,13 @@ fn alternative_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) 
 	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].clone()
 	s.kind = SK_ALTERNATIVE
 	if is_json_tree(module, ty) { s.flags = 16 }
+
+	if en.boxed {
+		// The slot holds a pointer to a block laid out as the inline value would be.
+		s.flags = 1
+		s.value = enum_block_layout(module, en).size
+	}
+
 	s.name = add_name(b, en.name)
 
 	offs := offsets_of(module, en.flat_field_types.map(t => slot_ty(t)), 8)

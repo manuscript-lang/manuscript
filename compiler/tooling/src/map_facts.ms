@@ -114,7 +114,7 @@ export type Parsed {
 }
 
 fn line_of(source String, offset Int) Int {
-	bytes := source.to_bytes()
+	bytes := source.view_bytes()
 	var line = 1
 	for i in 0..offset {
 		if bytes[i] == 10 { line += 1 }
