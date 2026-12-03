@@ -1557,3 +1557,27 @@ test "a plain argument binds the type parameter of an optional parameter" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "a call result that owns a resource and is borrowed gets a closing local" {
+	src := """
+		type Res {
+			n Int
+		}
+
+		fn move Res.close() Void {
+			void self.n
+		}
+
+		fn Res.size() Int => self.n
+
+		fn make() Res => Res(n: 1)
+
+		fn run() Int => make().size()
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	run := hir.funcs.filter(f => f.name == "run")[0]
+	expect_true(run.local_names.any(n => n.starts_with("__recv_")))?
+	expect_true(hir.scope_closes.length() >= 1)?
+}
