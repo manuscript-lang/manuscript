@@ -6,16 +6,16 @@
 // src/compiler/check/{names_hint,names_habit,resolve,members,import_errors,import_fix}.c.
 import (
 	Checker from "./check_state.ms",
+	intrinsic_members from "./intrinsic_members.ms",
 	ensure_std_exports from "./std_exports.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
 	TY_BOOL,
 	TY_BYTES,
-	TY_FLOAT32,
-	TY_FLOAT64,
 	TY_STRING,
 	TY_VOID,
 	enum_idx,
 	is_enum_ty,
+	is_float_type,
 	is_int_type,
 	is_list_ty,
 	is_map_ty,
@@ -805,31 +805,15 @@ export fn report_unknown_member(
 				}
 			}
 		}
-	} else if is_int_type(recv_ty) {
-		members.extend(
-			[
-				"abs", "clamp", "compare", "max", "min", "sign", "to_float", "to_int",
-				"to_int8", "to_int16", "to_int32", "to_int64", "to_string", "to_uint8",
-				"to_uint16", "to_uint32", "to_uint64"
-			]
-		)
-	} else if recv_ty == TY_FLOAT64 or recv_ty == TY_FLOAT32 {
-		members.extend(
-			[
-				"abs", "ceil", "clamp", "compare", "floor", "is_finite", "is_nan",
-				"max", "min", "round", "sign", "to_string", "truncate_to_int"
-			]
-		)
-	} else if recv_ty == TY_STRING {
-		members.extend(
-			[
-				"chars", "compare", "contains", "ends_with", "find_char", "index_of",
-				"is_empty", "length", "lower", "parse_int", "replace", "reverse",
-				"scalar_length", "scalar_values", "slice", "split", "starts_with",
-				"to_bytes", "trim", "trim_end", "trim_start", "upper", "view",
-				"view_bytes"
-			]
-		)
+	} else if is_int_type(recv_ty) or is_float_type(recv_ty) or recv_ty == TY_STRING {
+		members.extend(intrinsic_members(cx.stdlib_root, tname))
+
+		prefix := f"{tname}__"
+		for fk in cx.fn_names() {
+			if fk.starts_with(prefix) {
+				members.append(fk.slice(prefix.length(), fk.length()))
+			}
+		}
 	} else if recv_ty == TY_BOOL {
 		members.extend(["compare", "to_string"])
 	} else if recv_ty == TY_BYTES {

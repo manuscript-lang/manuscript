@@ -1,6 +1,7 @@
 // ms: allow_effect std.fs.read
 
 import (
+	exists from "@std/os/fs.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	check_ast from "./check.ms",
@@ -768,6 +769,22 @@ test "suggest_closest and suggest_list match C suggest.c behavior" {
 	expect_equal(suggest_list(["b", "a", "b", "c"], 2), "a, b, ...")?
 }
 
+// The checkout's `src/stdlib`, found from the test's working directory upward.
+fn test_stdlib_root() String {
+	var prefix = ""
+
+	for _step in 0..8 {
+		root := f"{prefix}src/stdlib"
+		if exists(f"{root}/core/intrinsics.ms").get_or(
+			false
+		) { return root }
+
+		prefix = f"{prefix}../"
+	}
+
+	return ""
+}
+
 test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, primitive members, and MS2003 redundant prelude import with fix" {
 	src := """
 		import List from "@std/collections/collections.ms"  // keep
@@ -811,7 +828,7 @@ test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, pr
 		topo_order: [1, 0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
-		stdlib_root: "",
+		stdlib_root: test_stdlib_root(),
 	)
 	hir := check_project_hir(graph)
 	expect_equal(hir.diags.length(), 7)?
