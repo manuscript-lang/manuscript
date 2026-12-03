@@ -676,96 +676,6 @@ fn emit_cmp_op(b UInt64, var rt ClRt, op UInt8, op_ty, lhs, rhs UInt32) UInt32 {
 	return ms_cl_icmp(b, cc, lhs, rhs)
 }
 
-// A `MOP_STR_JOIN` or `MOP_STR_JOIN_GROW`: the length of every part (a string's, or an
-// integer's digits formatted into a scratch buffer) is added up first, the result is
-// opened (or the first part grown) at the total, and each part is written after the one
-// before it, as the LLVM emitter does.
-fn emit_str_join(
-	module MirModule,
-	f MirFunc,
-	var cx ClFnCx,
-	var rt ClRt,
-	i Int,
-	grow Bool,
-	bv UInt32,
-) Void {
-	b := cx.b
-	ex := bv.to_int()
-	n := f.extra[ex].to_int()
-	first := if grow { 1 } else { 0 }
-	len_fn := rt_declare(rt, "msrt_string_length", [CL_I64], CL_I64)
-	fmt_fn := rt_declare(rt, "msrt_int_format", [CL_I64, CL_I64], CL_I64)
-	var lens List[UInt32] = []
-	var bufs List[UInt32] = []
-	var total = ms_cl_iconst(b, CL_I64, 0)
-
-	for k in 0..n {
-		v := f.extra[ex + 1 + k].to_int()
-		vty := f.tys[v]
-
-		if k < first {
-			lens.append(0)
-			bufs.append(0)
-			continue
-		}
-
-		if vty == MIR_TY_STRING {
-			rets := ms_cl_call(b, len_fn, [cx.vals[v]], 1)
-			lens.append(rets[0])
-			bufs.append(0)
-		} else {
-			buf := ms_cl_stack_addr(b, ms_cl_stack_slot(b, 24, 3), 0)
-			rets := ms_cl_call(b, fmt_fn, [widen_to_i64(b, vty, cx.vals[v]), buf], 1)
-			lens.append(rets[0])
-			bufs.append(buf)
-		}
-
-		total = ms_cl_binary(b, CL_IADD, total, lens[k])
-	}
-
-	var dst UInt32 = 0
-	var result UInt32 = 0
-
-	if grow {
-		frame := ms_cl_stack_addr(b, ms_cl_stack_slot(b, 24, 3), 0)
-		first_ptr := cx.vals[f.extra[ex + 1].to_int()]
-		lo := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, first_ptr, 0)
-		hi := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, first_ptr, 8)
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, lo, frame, 0)
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, hi, frame, 8)
-
-		extend_fn := rt_declare(rt, "msrt_string_extend", [CL_I64, CL_I64], CL_I64)
-		dst = ms_cl_call(b, extend_fn, [frame, total], 1)[0]
-		result = frame
-	} else {
-		result = alloc_slot_addr(b, module, MIR_TY_STRING)
-
-		open_fn := rt_declare(rt, "msrt_string_open", [CL_I64, CL_I64], CL_I64)
-		dst = ms_cl_call(b, open_fn, [total, result], 1)[0]
-	}
-
-	write_fn := rt_declare(rt, "msrt_string_write", [CL_I64, CL_I64], CL_I64)
-	copy_fn := rt_declare(rt, "memcpy", [CL_I64, CL_I64, CL_I64], CL_I64)
-
-	for k in first..n {
-		v := f.extra[ex + 1 + k].to_int()
-
-		if f.tys[v] == MIR_TY_STRING {
-			dst = ms_cl_call(b, write_fn, [cx.vals[v], dst], 1)[0]
-		} else {
-			_c := ms_cl_call(b, copy_fn, [dst, bufs[k], lens[k]], 1)
-			dst = ms_cl_binary(b, CL_IADD, dst, lens[k])
-		}
-	}
-
-	if grow {
-		close_fn := rt_declare(rt, "msrt_string_close", [CL_I64], CL_NO_RET)
-		_r := ms_cl_call(b, close_fn, [result], 0)
-	}
-
-	cx.vals[i] = result
-}
-
 fn emit_str_bytes_op(
 	module MirModule,
 	f MirFunc,
@@ -789,11 +699,6 @@ fn emit_str_bytes_op(
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
 		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
 		cx.vals[i] = out
-		return true
-	}
-
-	if op == MOP_STR_JOIN or op == MOP_STR_JOIN_GROW {
-		emit_str_join(module, f, cx, rt, i, op == MOP_STR_JOIN_GROW, bv)
 		return true
 	}
 
