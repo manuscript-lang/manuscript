@@ -103,6 +103,8 @@ export type SearchMatch {
 	name, kind, definition, origin String
 	type String?
 	doc, effects String?
+	// The places a project symbol is used; absent for a standard-library one.
+	uses List[String]?
 }
 
 // The document of `ms search --json`.
