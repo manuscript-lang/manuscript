@@ -711,6 +711,14 @@ fn var Parser.parse_type_atom() UInt32 {
 		var targs = List[UInt32]()
 
 		if self.peek() == TK_LBRACKET {
+			if self.ast.strings.get(name_id) == "Callable" {
+				self.error_at(
+					self.cur_span(),
+					"there is no Callable[...] type; a function type is written fn(Int) Int: parameter types in parentheses, then the result type",
+				)
+				return AST_NONE
+			}
+
 			self.pos += 1
 			self.skip_newlines()
 
@@ -1203,6 +1211,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	start := self.cur_span().start
 	_fn_tok := self.advance()
 	var recv_var = false
+	var recv_var_sp = self.cur_span()
 	var recv_move = false
 	var recv_hold = false
 
@@ -1210,7 +1219,11 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		(self.peek() == TK_VAR or is_mode_word(self.peek_word()))
 		and is_contextual_name(self.peek_at(1))
 	) {
-		if self.peek() == TK_VAR { recv_var = true }
+		if self.peek() == TK_VAR {
+			recv_var = true
+			recv_var_sp = self.cur_span()
+		}
+
 		if self.peek_word() == "move" { recv_move = true }
 		if self.peek_word() == "hold" { recv_hold = true }
 		self.pos += 1
@@ -1316,6 +1329,12 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	}
 
 	self.fn_is_method = recv_id != 0
+	if recv_var and not self.fn_is_method {
+		self.error_at(
+			recv_var_sp,
+			"'fn var' marks a method that changes its receiver, as in 'fn var Counter.add(n Int) Void { ... }'; a free function takes 'var' on the parameter instead: 'fn add(var counter Counter, n Int) Void { ... }'",
+		)
+	}
 
 	recv_tparam_count := fn_tparams.names.length().to_uint32() or 0
 	own_tparams := self.parse_type_params()
@@ -1422,6 +1441,19 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 					}
 				} else {
 					expr = self.parse_expr(1)
+
+					if (
+						self.peek() != TK_NEWLINE
+						and self.peek() != TK_EOF
+						and self.peek() != TK_RBRACE
+					) {
+						found := describe_token(self.peek(), self.peek_word())
+						hint := end_hint(false, "", self.peek(), self.peek_word())
+						self.error_at(
+							self.cur_span(),
+							f"expected end of expression, found {found}; '=>' takes one expression; for more statements, write the body in braces{hint}",
+						)
+					}
 				}
 
 				rnode := self.ast.add_node(NK_RETURN, expr, 0, arrow_span.clone())
@@ -2350,6 +2382,19 @@ fn var Parser.parse_stmt() UInt32 {
 			)
 			return AST_NONE
 		}
+	}
+
+	if k == TK_IDENT and self.peek_word() == "try" and self.peek_at(1) == TK_LBRACE {
+		self.error_at(self.cur_span(), TRY_REMOVED)
+		return AST_NONE
+	}
+
+	if k == TK_IDENT and self.peek_at(1) == TK_COMMA {
+		self.error_at(
+			self.cur_span(),
+			"a statement cannot start with a comma-separated list of names: write one binding per line ('a := f()'), or destructure one value with '[a, b] := value'",
+		)
+		return AST_NONE
 	}
 
 	if k == TK_IDENT and self.peek_at(1) == TK_COLON {
@@ -3524,9 +3569,20 @@ fn var Parser.parse_primary() UInt32 {
 			return self.parse_short_lambda()
 		}
 
+		lp_sp := self.cur_span()
 		self.pos += 1
 		self.paren_depth += 1
 		self.skip_newlines()
+
+		if self.peek() == TK_RPAREN {
+			self.pos += 1
+			self.paren_depth -= 1
+			self.error_at(
+				lp_sp,
+				"'()' is not a value; the Void value is written 'void'",
+			)
+			return AST_NONE
+		}
 
 		inner := self.parse_expr(1)
 		self.skip_newlines()
@@ -4070,6 +4126,26 @@ fn var Parser.parse_match() UInt32 {
 	while self.peek() != TK_RBRACE and self.peek() != TK_EOF {
 		before := self.pos
 		self.tainted = false
+
+		if (
+			self.peek() == TK_IDENT
+			and self.peek_word() == "case"
+			and self.peek_at(1) != TK_ARROW
+			and self.peek_at(1) != TK_LPAREN
+		) {
+			case_sp := self.cur_span()
+			next_start := if self.pos + 1 < self.tokens.length() {
+				self.tokens.starts[self.pos + 1]
+			} else {
+				case_sp.end
+			}
+			self.error_fix(
+				Span(self.file, case_sp.start, next_start),
+				"match arms use bare variant names, e.g. Paid(receipt) => value or Missing => value; remove the legacy 'case' prefix",
+				"",
+			)
+			self.pos += 1
+		}
 
 		pat := self.parse_pattern()
 
