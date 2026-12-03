@@ -1348,6 +1348,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 				or mname == "view"
 				or mname == "slice"
 				or mname == "with_value"
+				or mname == "set"
 			)
 			and argc == 2
 		) {
@@ -1614,6 +1615,7 @@ export fn needs_lvalue_ptr(rty UInt32, mname String) Bool {
 			or mname == "append_bytes"
 			or mname == "append_string"
 			or mname == "clear"
+			or mname == "set"
 		)
 	}
 	if is_list_ty(rty) {
@@ -2201,6 +2203,7 @@ export fn emit_bytes_method(
 		or mname == "append_bytes"
 		or mname == "append_string"
 		or mname == "clear"
+		or mname == "set"
 	) {
 		if ptr_h == HIR_NONE { return HIR_NONE }
 
@@ -2223,9 +2226,86 @@ export fn emit_bytes_method(
 		if mname == "clear" and argc == 0 {
 			return cx.hir.add_node(HK_LIST_CLEAR, TY_VOID, ptr_h, 0, span)
 		}
+		if mname == "set" and argc == 2 {
+			return emit_bytes_set(cx, recv_val, ptr_h, args[0], args[1], span)
+		}
 	}
 
 	return HIR_NONE
+}
+
+fn emit_bytes_set(
+	var cx Checker,
+	recv_val,
+	ptr_h,
+	idx_h,
+	val_raw UInt32,
+	move span Span,
+) UInt32 {
+	val_h := coerce_expr(cx, val_raw, TY_UINT8, span.clone())
+	tag_n := cx.hir.tags.length()
+	i_id := cx.declare_local(f"__bs_i_{tag_n}", TY_INT, false)
+	l_id := cx.declare_local(f"__bs_l_{tag_n}", TY_INT, false)
+	v_id := cx.declare_local(f"__bs_v_{tag_n}", TY_UINT8, false)
+	d_i := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, i_id, idx_h, span.clone())
+	ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, recv_val, 0, span.clone())
+	d_l := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, l_id, ln, span.clone())
+	d_v := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, v_id, val_h, span.clone())
+	g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
+	is_neg := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, z0, span.clone())
+	g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	g_l0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, l_id, 0, span.clone())
+	shifted := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i1, g_l0, span.clone())
+	g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	aex := cx.hir.push_extra(shifted)
+	_ae := cx.hir.push_extra(g_i2)
+	adj_v := cx.hir.add_node(HK_IF, TY_INT, is_neg, aex, span.clone())
+	a_id := cx.declare_local(f"__bs_a_{tag_n}", TY_INT, false)
+	d_a := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, a_id, adj_v, span.clone())
+	g_a0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, a_id, 0, span.clone())
+	z1 := cx.emit_int_lit(TY_INT, 0, span.clone())
+	b_lo := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_a0, z1, span.clone())
+	g_a1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, a_id, 0, span.clone())
+	g_l1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, l_id, 0, span.clone())
+	b_hi := cx.hir.add_node(HK_CMP_GE, TY_BOOL, g_a1, g_l1, span.clone())
+	bad := cx.hir.add_node(HK_OR, TY_BOOL, b_lo, b_hi, span.clone())
+	g_l2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, l_id, 0, span.clone())
+	neg_l := cx.hir.add_node(HK_NEG_CHECKED, TY_INT, g_l2, 0, span.clone())
+	nl_s := cx.hir.add_node(HK_INT_TO_STR, TY_STRING, neg_l, 0, span.clone())
+	g_l3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, l_id, 0, span.clone())
+	one := cx.emit_int_lit(TY_INT, 1, span.clone())
+	lm1 := cx.hir.add_node(HK_SUB_CHECKED, TY_INT, g_l3, one, span.clone())
+	lm1_s := cx.hir.add_node(HK_INT_TO_STR, TY_STRING, lm1, 0, span.clone())
+	g_i3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	i_s := cx.hir.add_node(HK_INT_TO_STR, TY_STRING, g_i3, 0, span.clone())
+	m0 := cx.emit_str_lit("BytesBuilder.set: index must be between ", span.clone())
+	m1 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m0, nl_s, span.clone())
+	m2 := cx.emit_str_lit(" and ", span.clone())
+	m3 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m1, m2, span.clone())
+	m4 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m3, lm1_s, span.clone())
+	m5 := cx.emit_str_lit(
+		" (negative indexes count from the end), found ",
+		span.clone(),
+	)
+	m6 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m4, m5, span.clone())
+	m7 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m6, i_s, span.clone())
+	panic_h := cx.extern_runtime_call(
+		"msrt_panic",
+		[TY_STRING],
+		TY_VOID,
+		[m7],
+		span.clone(),
+	)
+	pex := cx.hir.push_extra(panic_h)
+	_pe := cx.hir.push_extra(HIR_NONE)
+	chk := cx.hir.add_node(HK_IF, TY_VOID, bad, pex, span.clone())
+	g_a2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, a_id, 0, span.clone())
+	g_v0 := cx.hir.add_node(HK_LOCAL_GET, TY_UINT8, v_id, 0, span.clone())
+	sex := cx.hir.push_extra(g_a2)
+	_se := cx.hir.push_extra(g_v0)
+	set_h := cx.hir.add_node(HK_LIST_SET, TY_VOID, ptr_h, sex, span.clone())
+	return cx.emit_block_expr(TY_VOID, [d_i, d_l, d_v, d_a, chk, set_h], span)
 }
 
 // A read of the list being mutated: its local, or the place expression when it is a
@@ -4720,6 +4800,37 @@ export fn emit_bool_method(
 	return HIR_NONE
 }
 
+fn emit_result_get(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 {
+	ok_ty := cx.result_ok(rty)
+	err_ty := cx.result_err(rty)
+	tag_n := cx.hir.tags.length()
+	r_id := cx.declare_local(f"__rg_r_{tag_n}", rty, false)
+	d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
+	g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
+	is_ok := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, span.clone())
+	is_err := cx.hir.add_node(HK_NOT, TY_BOOL, is_ok, 0, span.clone())
+	g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
+	err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r1, 0, span.clone())
+	err_s := emit_to_string(cx, err_v, err_ty, span.clone())
+	m0 := cx.emit_str_lit("called Result.get() on error: ", span.clone())
+	m1 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m0, err_s, span.clone())
+	m2 := cx.emit_str_lit("; check is_ok first, or use get_or(default)", span.clone())
+	msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m1, m2, span.clone())
+	panic_h := cx.extern_runtime_call(
+		"msrt_panic",
+		[TY_STRING],
+		TY_VOID,
+		[msg],
+		span.clone(),
+	)
+	pex := cx.hir.push_extra(panic_h)
+	_pe := cx.hir.push_extra(HIR_NONE)
+	chk := cx.hir.add_node(HK_IF, TY_VOID, is_err, pex, span.clone())
+	g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
+	unw := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r2, 0, span.clone())
+	return cx.emit_block_expr(ok_ty, [d_r, chk, unw], span)
+}
+
 export fn emit_result_method(
 	var cx Checker,
 	recv_val,
@@ -4738,7 +4849,7 @@ export fn emit_result_method(
 	}
 
 	if mname == "get" {
-		return cx.hir.add_node(HK_RES_UNWRAP_OK, cx.result_ok(rty), recv_val, 0, span)
+		return emit_result_get(cx, recv_val, rty, span)
 	}
 	if mname == "err" {
 		return cx.hir.add_node(HK_RES_UNWRAP_ERR, cx.result_err(rty), recv_val, 0, span)
