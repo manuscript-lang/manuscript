@@ -136,9 +136,7 @@ check diagnostics/types/diag-none-plain-value
 check diagnostics/types/diag-promise-entry-needs-result
 check diagnostics/types/diag-return-mismatch-site
 check diagnostics/types/diag-shadows-enclosing-for-variable
-check diagnostics/types/diag-shadows-enclosing-if-block
 check diagnostics/types/diag-shadows-enclosing-lambda-parameter
-check diagnostics/types/diag-shadows-enclosing-parameter
 check diagnostics/types/diag-string-index-explains
 check diagnostics/types/diag-try-in-lambda-needs-result
 check diagnostics/types/diag-type-set-as-value
@@ -257,7 +255,6 @@ check diagnostics/types/result-or-default
 check diagnostics/types/return-bytes-view
 check diagnostics/types/return-string-view
 check diagnostics/types/return-view-of-temporary
-check diagnostics/types/scripts-repo-check-teststandardsyntaxgate-2
 check diagnostics/types/self-type-in-result
 check diagnostics/types/self-type-mismatch
 check diagnostics/types/shape-interface-mismatch
@@ -309,7 +306,6 @@ check diagnostics/types/testgenericrecursionandnamespacerules-2
 check diagnostics/types/testgenericrecursionandnamespacerules-7
 check diagnostics/types/testinherentimplrejections-4
 check diagnostics/types/testinherentimplrejections-5
-check diagnostics/types/testinherentimplrejections-7
 check diagnostics/types/testinterfacehintdoesnotrecommendinvalidimplemen-1
 check diagnostics/types/testinterfacehintdoesnotrecommendinvalidimplemen-2
 check diagnostics/types/testinterfacehintdoesnotrecommendinvalidimplemen-3
