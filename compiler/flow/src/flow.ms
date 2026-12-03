@@ -34,6 +34,7 @@ import (
 	HK_FIELD_SET,
 	HK_FLOAT_LIT,
 	HK_FLOAT_TO_STR,
+	HK_FN_VALUE,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
 	HK_IF,
@@ -536,6 +537,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_BOOL_LIT
 		or tag == HK_STR_LIT
 		or tag == HK_FLOAT_LIT
+		or tag == HK_FN_VALUE
 		or tag == HK_NULL
 		or tag == HK_LIST_NEW
 		or tag == HK_MAP_NEW
