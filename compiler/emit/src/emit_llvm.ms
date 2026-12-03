@@ -95,6 +95,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
@@ -2023,6 +2024,16 @@ fn emit_inst(
 		return
 	}
 
+	if op == MOP_LIST_CONST_VIEW {
+		n := f.list_consts[a.to_int()].length()
+		lines.append(
+			f"  %lv0_{id} = insertvalue %MsList undef, ptr @.lc.{f_idx}.{a}, 0"
+		)
+		lines.append(f"  %lv1_{id} = insertvalue %MsList %lv0_{id}, i64 {n}, 1")
+		lines.append(f"  %v{id} = insertvalue %MsList %lv1_{id}, i64 0, 2")
+		return
+	}
+
 	if op == MOP_FCONST {
 		s := llvm_float_text(f.strings[a.to_int()])
 
@@ -3579,6 +3590,13 @@ export fn emit_llvm_ir(module MirModule) String {
 				esc := llvm_escape_bytes(s)
 				lines.append(
 					f"@.str.{f_idx}.{s_idx} = private unnamed_addr constant [{n} x i8] c\"{esc}\""
+				)
+			}
+
+			for k in 0..f.list_consts.length() {
+				items := f.list_consts[k].map(v => f"i64 {v}").join(", ")
+				lines.append(
+					f"@.lc.{f_idx}.{k} = private unnamed_addr constant [{f.list_consts[k].length()} x i64] [{items}]"
 				)
 			}
 		}

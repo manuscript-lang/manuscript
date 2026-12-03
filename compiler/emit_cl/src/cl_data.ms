@@ -4,6 +4,7 @@
 // vtables with Cranelift data/function relocations.
 import (
 	Bytes from "@std/bytes.ms",
+	bit_and, shift_right_unsigned from "@std/math/math.ms",
 
 	TY_ERROR_VAL, declare_thunk_sig, map_or_set_idx, type_layout from "./cl_abi.ms",
 	CL_IMPORT,
@@ -42,6 +43,8 @@ export type ClIfaceVtable {
 
 export type ClDataTable {
 	str_data Map[String, UInt32]
+	// The data of each constant list, by function and list (`MOP_LIST_CONST_VIEW`).
+	list_data Map[String, UInt32]
 	nl_bytes_id, nl_str_id, err_prefix_id, err_nl_id, desc_int, desc_bool, desc_string, desc_bytes, desc_float, desc_float32, desc_i8, desc_i16, desc_i32 UInt32
 	desc_structs List[UInt32]
 	desc_enums List[UInt32]
@@ -77,6 +80,12 @@ fn push_u32_le(var out List[UInt8], v UInt32) Void {
 	out.append(int_to_u8(vi / 256))
 	out.append(int_to_u8(vi / 65536))
 	out.append(int_to_u8(vi / 16777216))
+}
+
+fn push_i64_le(var out List[UInt8], v Int) Void {
+	for k in 0..8 {
+		out.append(int_to_u8(bit_and(shift_right_unsigned(v, 8 * k), 255)))
+	}
 }
 
 fn push_zeros(var out List[UInt8], count Int) Void {
@@ -180,6 +189,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 	empty_bytes := "".view_bytes()
 	var dt = ClDataTable(
 		str_data: Map[String, UInt32](),
+		list_data: Map[String, UInt32](),
 		nl_bytes_id: 0,
 		nl_str_id: 0,
 		err_prefix_id: 0,
@@ -434,6 +444,28 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				}
 
 				dt.str_data[f"{f_idx}_{s_idx}"] = did
+			}
+
+			for k in 0..f.list_consts.length() {
+				var raw = List[UInt8]()
+				for v in f.list_consts[k] {
+					push_i64_le(raw, v)
+				}
+
+				size := raw.length().to_uint32() or 0
+				did := ms_cl_declare_data(c, f".lc.{f_idx}.{k}", CL_LOCAL, false, false)
+				ms_cl_define_data(
+					c,
+					did,
+					Bytes(raw),
+					size,
+					8,
+					empty_u32,
+					empty_u32,
+					empty_u32,
+					empty_i64,
+				)
+				dt.list_data[f"{f_idx}_{k}"] = did
 			}
 		}
 	}
