@@ -47,6 +47,7 @@ import (
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
 	MOP_STR_INDEX_OF,
+	MOP_STR_JOIN,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LINES,
 	MOP_STR_LOWER,
@@ -73,6 +74,7 @@ export fn is_pure_op(op UInt8) Bool {
 		or op == MOP_LOCAL_ADDR
 		or op == MOP_FIELD_ADDR
 		or op == MOP_STRUCT_INIT
+		or op == MOP_STR_JOIN
 		or op == MOP_FIELD_GET
 		or op == MOP_CAST
 		or (op >= MOP_NULL and op <= MOP_RES_UNWRAP_OK)
