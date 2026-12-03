@@ -2,6 +2,7 @@
 // `check/fallthrough.c`), using checked HIR types so `Never` calls stop flow
 // and unresolved calls (`TY_ERROR`) produce `REACH_MAYBE`.
 import (
+	read_fn_ret_node from "./check_helpers.ms",
 	Checker from "./check_state.ms",
 	HIR_NONE,
 	HK_BLOCK,
@@ -157,12 +158,29 @@ export fn check_hir_fallthrough(
 
 	// A body with an error of its own has no trustworthy flow: the error stands in for
 	// the paths it hid.
+	body := ast.span(body_ast)
 	for d in cx.hir.diags {
 		if (
-			d.span.file == f.span.file
-			and d.span.start >= f.span.start
-			and d.span.end <= f.span.end
+			d.span.file == body.file
+			and d.span.start >= body.start
+			and d.span.end <= body.end
 		) { return }
+	}
+
+	// A result type that is itself an error is no type a path could return.
+	decl := cx.fn_decl_nodes[fn_idx]
+	ex := ast.rhs(decl).to_int()
+	ret_node := read_fn_ret_node(ast, ex, ast.extra[ex + 2].to_int())
+
+	if ret_node != AST_NONE {
+		ret := ast.span(ret_node)
+		for d in cx.hir.diags {
+			if (
+				d.span.file == ret.file
+				and d.span.start >= ret.start
+				and d.span.start <= ret.end
+			) { return }
+		}
 	}
 
 	ret := type_show(cx.hir, f.ret_type)

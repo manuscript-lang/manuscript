@@ -124,7 +124,6 @@ import (
 	HK_STR_LEN,
 	HK_STR_LIT,
 	HK_STR_SCALAR_TEXT,
-	HK_STR_VIEW_BYTES,
 	HK_TRY,
 	HK_WHILE,
 	HirFunc,
@@ -1870,6 +1869,17 @@ export fn instantiate_struct(
 // `Int?`; `HIR_NONE` when none is written.
 fn reserve_hint(var cx Checker, ast Ast, call UInt32) UInt32 {
 	ex := ast.rhs(call).to_int()
+
+	// Only `reserve:` is taken; a positional argument has no parameter to fill.
+	for k in 0..ast.extra[ex].to_int() {
+		extra := ast.extra[ex + 1 + k]
+
+		if ast.tag(extra) != NK_NAMED_ARG {
+			void check_expr(cx, ast, extra)
+			report_extra_argument(cx, ast.span(extra).clone())
+		}
+	}
+
 	if ast.extra[ex] != 1 { return HIR_NONE }
 
 	arg := ast.extra[ex + 1]
@@ -6018,6 +6028,17 @@ fn check_var_expr(
 	return ptr_h
 }
 
+// Whether `Bytes(x)` takes an argument of this type: a list of bytes or of Ints.
+fn bytes_argument_ok(cx Checker, ty UInt32) Bool {
+	if ty == TY_ERROR or cx.has_error_ty(
+		ty
+	) or ty == TY_BYTES { return true }
+	if not is_list_ty(ty) { return false }
+
+	elem := cx.list_elem(ty)
+	return elem == TY_INT or elem == TY_UINT8 or elem == TY_ERROR
+}
+
 // A map literal; `expected` is the map type it is written for, or TY_ERROR.
 fn check_map_lit(
 	var cx Checker,
@@ -6647,11 +6668,27 @@ fn check_call(
 			return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
 		}
 
-		if argc == 1 {
+		if argc >= 1 {
 			arg0 := check_expr(cx, ast, ast.extra[ex + 1])
 			aty := cx.hir.ty(arg0)
-			if aty == TY_STRING {
-				return cx.hir.add_node(HK_STR_VIEW_BYTES, TY_BYTES, arg0, 0, span)
+
+			for k in 1..argc {
+				void check_expr(cx, ast, ast.extra[ex + 1 + k])
+				report_extra_argument(cx, ast.span(ast.extra[ex + 1 + k]).clone())
+			}
+
+			if not bytes_argument_ok(cx, aty) {
+				note := if aty == TY_STRING {
+					"; to encode a String as UTF-8 bytes, call `.to_bytes()`"
+				} else {
+					""
+				}
+				cx.report(
+					ast.span(ast.extra[ex + 1]).clone(),
+					"MS3001",
+					f"expected List[UInt8] or List[Int], found {type_show(cx.hir, aty)} (in argument of Bytes){note}",
+				)
+				return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
 			}
 
 			coerced := coerce_expr(cx, arg0, TY_BYTES, span.clone())

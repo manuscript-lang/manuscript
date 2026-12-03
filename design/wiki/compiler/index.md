@@ -94,9 +94,11 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [An Int sort by the plain order uses the integer sort](an-int-sort-by-the-plain-order-uses-the-integer-sort.md): `sort_order.ms` recognizes the comparator; sort_1M to C parity.
 - [A bound must name an interface](a-bound-must-name-an-interface.md): `check_bounds` rejects type-parameter, record and built-in bounds.
 - [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, same error type, standalone `?`, dropped Result calls.
+- [A negative list index counts from the end in both backends](a-negative-list-index-counts-from-the-end.md): the check resolves `i + len`; emit it as a weighted branch, not a select.
 - [Every type has a type descriptor made from its layout](every-type-has-a-descriptor-from-its-layout.md): function, nullable, result and promise values no longer use the `Int` descriptor; Release map lookups missed.
 - [A match needs a matchable scrutinee](a-match-needs-a-matchable-scrutinee.md): `unmatchable` scrutinee types; no fallthrough report in a body with errors.
 - [LLVM compare and sort helpers are defined only where used](llvm-helpers-are-defined-only-where-used.md): `emit_scalar_cmps`/`emit_sort_thunks` run after the bodies and skip unused ones.
 - [Calls through function values leave out no argument](calls-through-function-values-miss-no-arguments.md): positional missing-argument message; literals with defaults are lenient.
 - [An expanding generic call is rejected, not followed](an-expanding-generic-call-is-rejected-not-followed.md): MS3040 for generic functions; no endless instances.
 - [A literal takes the type it is written for](a-literal-takes-the-type-it-is-written-for.md): map literals follow the annotation, so `Int?` values keep their type.
+- [Runtime scalar operations are MIR instructions, not calls](runtime-scalar-ops-are-mir-instructions.md): `scalar_ops.ms` replaces annotated bit, wrapping and Float rounding natives; hashing 30x gap.
