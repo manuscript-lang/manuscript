@@ -87,6 +87,7 @@ import (
 	MOP_STR_REPLACE,
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
+	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
@@ -161,6 +162,7 @@ export fn is_binary_val_op(op UInt8) Bool {
 		or op == MOP_STR_CONTAINS
 		or op == MOP_STR_STARTS_WITH
 		or op == MOP_STR_ENDS_WITH
+		or op == MOP_STR_SCALAR_TEXT
 		or op == MOP_STR_SPLIT
 		or op == MOP_STR_LAST_INDEX_OF
 		or op == MOP_STR_REPEAT

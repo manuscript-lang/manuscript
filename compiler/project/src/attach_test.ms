@@ -65,7 +65,9 @@ test "an import of a locked package finds the cached copy" {
 	manifest := project_with_package(root, "export fn answer() Int => 42\n")?
 	graph := load_project(manifest)?
 	expect_equal(graph.diags.length(), 0)?
-	expect_equal(graph.modules.length(), 2)?
+
+	// The prelude's modules come with every program; the project is two files.
+	expect_equal(graph.modules.filter(m => not m.is_stdlib).length(), 2)?
 	void remove(root, true)
 }
 

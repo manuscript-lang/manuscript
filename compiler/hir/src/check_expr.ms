@@ -50,6 +50,7 @@ import (
 	report_mismatch from "./check_mismatch.ms",
 	attach_operand_fix, bare_return_message from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
+	builtin_type_args,
 	coerce_expr,
 	infer_type_bindings,
 	intern_set_ty,
@@ -119,7 +120,9 @@ import (
 	HK_STR_CLONE,
 	HK_STR_CONCAT,
 	HK_STR_FIND_CHAR,
+	HK_STR_LEN,
 	HK_STR_LIT,
+	HK_STR_SCALAR_TEXT,
 	HK_STR_VIEW_BYTES,
 	HK_TRY,
 	HK_WHILE,
@@ -1516,8 +1519,26 @@ export fn instantiate_struct(
 		var ftypes = List[UInt32]()
 		var fdefs = List[UInt32]()
 
+		// A default may name the fields before it, as a declared record's does; it
+		// is checked in a scope of its own and left to the call when it reads one.
+		saved_locals := cx.locals
+		saved_lnames := cx.local_names
+		saved_ltypes := cx.local_types
+		saved_lmut := cx.local_mut
+		saved_narrowed := cx.narrowed
+		saved_scope_locals := cx.scope_locals
+		saved_moved := cx.moved_locals
+		cx.locals = Map[String, UInt32]()
+		cx.local_names = []
+		cx.local_types = []
+		cx.local_mut = []
+		cx.narrowed = Map[String, UInt32]()
+		cx.scope_locals = []
+		cx.moved_locals = Map[UInt32, Bool]()
+
 		for fi in 0..fc {
-			fnames.append(ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone())
+			fname := ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone()
+			fnames.append(fname.clone())
 
 			ft_node := ast.extra[ex + 2 + fi * 3 + 1]
 			fd_node := ast.extra[ex + 2 + fi * 3 + 2]
@@ -1527,20 +1548,32 @@ export fn instantiate_struct(
 				TY_INT
 			}
 			ftypes.append(ft)
-			fdefs.append(
-				if fd_node != AST_NONE {
-					coerce_expr(
-						cx,
-						check_expr(cx, ast, fd_node),
-						ft,
-						ast.span(decl).clone(),
-					)
-				} else {
-					HIR_NONE
-				}
-			)
+
+			start_n := cx.hir.tags.length()
+			var val = HIR_NONE
+			if fd_node != AST_NONE {
+				val = coerce_expr(
+					cx,
+					check_expr(cx, ast, fd_node),
+					ft,
+					ast.span(decl).clone(),
+				)
+			}
+			for ni in start_n..cx.hir.tags.length() {
+				if cx.hir.tags[ni] == HK_LOCAL_GET { val = HIR_NONE }
+			}
+			fdefs.append(val)
+
+			_lid := cx.declare_local(fname, ft, false)
 		}
 
+		cx.locals = saved_locals
+		cx.local_names = saved_lnames
+		cx.local_types = saved_ltypes
+		cx.local_mut = saved_lmut
+		cx.narrowed = saved_narrowed
+		cx.scope_locals = saved_scope_locals
+		cx.moved_locals = saved_moved
 		cx.hir.structs[mono_sid.to_int()].field_names = fnames
 		cx.hir.structs[mono_sid.to_int()].field_types = ftypes
 		cx.hir.structs[mono_sid.to_int()].field_defaults = fdefs
@@ -1553,6 +1586,32 @@ export fn instantiate_struct(
 		for mref in mrefs {
 			mast := cx.mod_asts[mref.mod_id].clone()
 			mdecl := mref.decl
+
+			// A method names the receiver's arguments its own way: `fn Box[U].get`
+			// reads the first as `U`, and `fn Box[Int].get` serves only a `Box[Int]`.
+			var msubst = new_subst.clone()
+			var serves = true
+			cx.type_subst = new_subst.clone()
+
+			mrecv := mast.type_params(mdecl)
+
+			for ri in 0..mast.receiver_type_param_count(mdecl) {
+				if ri >= mrecv.length() or ri >= targs.length() { break }
+
+				rname := mrecv[ri].clone()
+				known := cx.resolve_type(rname)
+
+				if new_subst.contains(rname) or known == TY_ERROR {
+					msubst[rname] = targs[ri]
+				} else if known != targs[ri] {
+					serves = false
+				}
+			}
+
+			if not serves { continue }
+
+			cx.type_subst = msubst.clone()
+
 			raw_mname := mast.strings.get(mast.lhs(mdecl)).clone()
 			mex := mast.rhs(mdecl).to_int()
 			mret_name := mast.strings.get(mast.extra[mex]).clone()
@@ -1603,7 +1662,7 @@ export fn instantiate_struct(
 			cx.body_nodes.append(mbody)
 			cx.body_mod_ids.append(mref.mod_id)
 			cx.fn_decl_nodes.append(mdecl)
-			cx.fn_substs.append(new_subst.clone())
+			cx.fn_substs.append(msubst.clone())
 			cx.hir.funcs.append(
 				HirFunc(
 					id: mid_fn,
@@ -1870,6 +1929,17 @@ fn infer_generic_fn_call(
 	var lambda_args = List[UInt32]()
 	var lambda_nodes = List[UInt32]()
 	var pos_idx = 0
+
+	// A method of a built-in generic reads the receiver's own parameters from the
+	// receiver (`fn List[T].to_set` takes `T` from the list).
+	if recv_ty != null {
+		rargs := builtin_type_args(cx, recv_ty)
+		for k in 0..rargs.length() {
+			if k < callee_ast.receiver_type_param_count(decl) and k < tparams.length() {
+				inferred[tparams[k].clone()] = rargs[k]
+			}
+		}
+	}
 
 	for ai in 0..argc {
 		raw_a := call_ast.extra[call_ex + 1 + ai]
@@ -2662,6 +2732,10 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		iter_h := check_expr(cx, ast, iter_ast)
 		ity := cx.hir.ty(iter_h)
+		recv_text := chars_receiver(cx, iter_h)
+		if recv_text != HIR_NONE {
+			return check_for_chars(cx, ast, recv_text, vname, body_ast, span)
+		}
 
 		if is_list_ty(ity) {
 			ety := cx.list_elem(ity)
@@ -2745,6 +2819,62 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	return HIR_NONE
+}
+
+// The text a `for` over `text.chars()` reads in place, or HIR_NONE when the source is
+// anything else.
+fn chars_receiver(cx Checker, iter_h UInt32) UInt32 {
+	if cx.hir.tag(iter_h) != HK_CALL { return HIR_NONE }
+	if cx.hir.funcs[cx.hir.lhs(iter_h).to_int()].name != "msrt_string_chars" { return HIR_NONE }
+
+	return cx.hir.extra[cx.hir.rhs(iter_h).to_int() + 1]
+}
+
+// `for c in text.chars()`: the loop reads each scalar from the text by byte offset, so no list
+// of them is built. The offset moves past the scalar before the body runs, so
+// `continue` needs no step of its own.
+fn check_for_chars(
+	var cx Checker,
+	ast Ast,
+	text_h UInt32,
+	vname String,
+	body_ast UInt32,
+	move span Span,
+) UInt32 {
+	n := cx.hir.tags.length()
+	t_id := cx.declare_local(f"__chars_t_{n}", TY_STRING, false)
+	p_id := cx.declare_local(f"__chars_p_{n}", TY_INT, true)
+	vid := cx.declare_local(vname, TY_STRING, false)
+	t_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, t_id, text_h, span.clone())
+	zero := cx.emit_int_lit(TY_INT, 0, span.clone())
+	p_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, p_id, zero, span.clone())
+	t_get := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, t_id, 0, span.clone())
+	size := cx.hir.add_node(HK_STR_LEN, TY_INT, t_get, 0, span.clone())
+	p_get := cx.hir.add_node(HK_LOCAL_GET, TY_INT, p_id, 0, span.clone())
+	more := cx.hir.add_node(HK_CMP_LT, TY_BOOL, p_get, size, span.clone())
+	t_get2 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, t_id, 0, span.clone())
+	p_get2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, p_id, 0, span.clone())
+	scalar := cx.hir.add_node(
+		HK_STR_SCALAR_TEXT,
+		TY_STRING,
+		t_get2,
+		p_get2,
+		span.clone(),
+	)
+	v_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, vid, scalar, span.clone())
+	v_get := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, vid, 0, span.clone())
+	width := cx.hir.add_node(HK_STR_LEN, TY_INT, v_get, 0, span.clone())
+	p_get3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, p_id, 0, span.clone())
+	next := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, p_get3, width, span.clone())
+	p_set := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, p_id, next, span.clone())
+	cx.loop_depth += 1
+
+	body_h := check_block(cx, ast, body_ast)
+	cx.loop_depth -= 1
+
+	loop_body := cx.emit_block_expr(TY_VOID, [v_def, p_set, body_h], span.clone())
+	loop_h := cx.hir.add_node(HK_WHILE, TY_VOID, more, loop_body, span.clone())
+	return cx.emit_block_expr(TY_VOID, [t_def, p_def, loop_h], span)
 }
 
 // The position of method `fid` among the methods of interface type `ity`.

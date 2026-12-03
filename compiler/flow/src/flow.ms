@@ -119,6 +119,7 @@ import (
 	HK_STR_REPLACE,
 	HK_STR_SCALAR_AT,
 	HK_STR_SCALAR_LEN,
+	HK_STR_SCALAR_TEXT,
 	HK_STR_SLICE,
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
@@ -416,6 +417,7 @@ fn var Builder.expr(id UInt32) Void {
 		or tag == HK_STR_CONTAINS
 		or tag == HK_STR_STARTS_WITH
 		or tag == HK_STR_ENDS_WITH
+		or tag == HK_STR_SCALAR_TEXT
 		or tag == HK_LIST_GET
 		or tag == HK_MAP_GET
 		or tag == HK_MAP_CONTAINS

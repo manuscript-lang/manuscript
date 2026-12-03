@@ -100,6 +100,7 @@ import (
 	HK_STR_LOWER,
 	HK_STR_REPEAT,
 	HK_STR_SCALAR_LEN,
+	HK_STR_SCALAR_TEXT,
 	HK_STR_SLICE,
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
@@ -1627,6 +1628,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		or tag == HK_STR_CONTAINS
 		or tag == HK_STR_STARTS_WITH
 		or tag == HK_STR_ENDS_WITH
+		or tag == HK_STR_SCALAR_TEXT
 		or tag == HK_LIST_GET
 		or tag == HK_LIST_JOIN
 		or tag == HK_MAP_GET

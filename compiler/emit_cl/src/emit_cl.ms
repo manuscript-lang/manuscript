@@ -41,6 +41,7 @@ import (
 	emit_sort_thunk_bodies,
 	emit_term,
 	store_val,
+	unwinding_address,
 	zero_val from "./cl_inst.ms",
 	CL_NO_RET,
 	ClRt,
@@ -61,6 +62,7 @@ import (
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
 	MOP_LIST_SORT_CMP,
+	MOP_UNWINDING,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
 )
@@ -270,11 +272,21 @@ fn emit_cl_func(
 	for bi in 0..f.blocks.length() {
 		if f.blocks[bi].cold { ms_cl_cold(b, blks[bi]) }
 	}
+
+	unwind_ptr UInt32 := if f.ops.contains(
+		MOP_UNWINDING
+	) { unwinding_address(b) } else { 0 }
 	ms_cl_jump(b, blks[0], empty)
+
+	// The block a failed check leaves by: it returns an undefined value.
+	leave_blk := ms_cl_block_new(b)
+	ms_cl_cold(b, leave_blk)
+	rt.leave_blk = leave_blk
 
 	vals := [0.to_uint32() or 0].repeated(f.ops.length())
 	var cx = ClFnCx(
 		b: b,
+		unwind_ptr: unwind_ptr,
 		f_idx: f_idx,
 		sret_ptr: sret_ptr,
 		local_ptrs: local_ptrs,
@@ -309,6 +321,8 @@ fn emit_cl_func(
 		emit_term(module, f, cx, blk.term)
 	}
 
+	ms_cl_enter(b, leave_blk)
+	emit_thunk_return_zero(b, module, f.ret_type, sret_ptr)
 	ms_cl_seal_all(b)
 	if ms_cl_fn_end(b) != 0 {
 		return f"cranelift fn `{f.name}` failed: {ms_cl_fn_error(b)}"

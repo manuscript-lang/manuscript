@@ -103,12 +103,14 @@ import (
 	MOP_STR_REPLACE,
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
+	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB_CHK,
+	MOP_UNWINDING,
 	MirEnum,
 	MirFunc,
 	MirModule,
@@ -230,6 +232,7 @@ import (
 	HK_STR_REPLACE,
 	HK_STR_SCALAR_AT,
 	HK_STR_SCALAR_LEN,
+	HK_STR_SCALAR_TEXT,
 	HK_STR_SLICE,
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
@@ -289,11 +292,10 @@ fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UI
 	) or self.unwinding_fns.length() < 5 { return result }
 
 	sites := (self.unwind_drops.get(node) or List[DropSite]()).clone()
-	test_fn := self.unwinding_fns[0]
 	pause_fn := self.unwinding_fns[1]
 	resume_fn := self.unwinding_fns[2]
 	none_ex := self.func.push_extra(0)
-	set := self.func.emit(self.cur, MOP_CALL, TY_BOOL, test_fn, none_ex, span.clone())
+	set := self.func.emit(self.cur, MOP_UNWINDING, TY_BOOL, 0, 0, span.clone())
 	exit_blk := self.func.new_block()
 	go_on := self.func.new_block()
 	bex := self.func.push_extra(exit_blk)
@@ -1166,6 +1168,7 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		or tag == HK_STR_CONTAINS
 		or tag == HK_STR_STARTS_WITH
 		or tag == HK_STR_ENDS_WITH
+		or tag == HK_STR_SCALAR_TEXT
 	) {
 		lv := self.lower_expr(hir, hir.lhs(node))
 		rv := self.lower_expr(hir, hir.rhs(node))
@@ -1177,6 +1180,8 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 			MOP_STR_CONTAINS
 		} else if tag == HK_STR_STARTS_WITH {
 			MOP_STR_STARTS_WITH
+		} else if tag == HK_STR_SCALAR_TEXT {
+			MOP_STR_SCALAR_TEXT
 		} else {
 			MOP_STR_ENDS_WITH
 		}

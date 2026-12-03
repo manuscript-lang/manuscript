@@ -21,6 +21,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A failed native becomes an `Error` in MIR, through core's one builder](native-failures-become-errors-in-mir-through-core.md): status, domain and words are built once in `core.ms`; back ends only return the raw failure.
 - [Stack growth is one MIR stage with two ops, run in every build](stack-growth-is-one-mir-stage-with-two-ops.md): `depth.ms` adds `stack.low` and `task.grow`; the backends only lower the ops.
 - [Inlined bodies are MIR scopes, so a fault trace keeps every frame](inlined-bodies-are-scopes-so-faults-keep-every-frame.md): `inline.ms` records scopes, LLVM writes ABI 3 tables, and a small recursive function unrolls once.
+- [A fault leaves by the same exit as a cancel, tested by an inline op](faults-leave-by-the-same-exit-as-cancels.md): promise faults give an error; trap paths post and return; `park.ms` seeds faults.
 - [Error is an indirect record, one pointer wide](error-is-an-indirect-record-one-pointer-wide.md): Rust-port design; the C port keeps `Error` inline, and why a re-enable was rejected.
 - [Evaluation order: receivers and operands are captured before later calls](evaluation-order-receivers-and-operands-are-captured-before.md): order local reads before mutating later calls.
 - [Fault locations name the failing operation's statement, without columns](fault-locations-name-the-failing-operation-s-statement-witho.md): fault capture and scope-end cleanup on unwind.
@@ -76,5 +77,9 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [`for` over a value with `next` calls it until null](for-over-iterators-calls-next-until-null.md): iterator loops were silently empty; the desugar, sets and `BytesBuilder.drain`.
 - [Bytes print as `Bytes(1, 255)`](bytes-print-as-bytes-with-their-elements.md): the missing case in `emit_to_string`; `Bytes.split` still missing.
 - [Operands of different types have their own diagnostic](operand-mismatch-has-its-own-diagnostic.md): MS3001 pair message and hints, ported from C.
+- [Generic bodies are checked where nothing calls them](generic-bodies-are-checked-where-nothing-calls-them.md): unused generics report like C; type-variable rules.
+- [Prelude methods on built-in collections](prelude-methods-on-built-in-collections.md): List/Map/Set methods the prelude writes resolve like C.
 - [An inferred copy of a function keeps its defaults](an-inferred-copy-of-a-function-keeps-its-defaults.md): `alias := f` calls `f` directly; bound-method copies still lack defaults.
 - [Standard-library constants resolve like any other constant](stdlib-constants-are-not-special-cased-by-name.md): the `infinity`/`nan` name special case gave wrong values.
+- [Lookups in `Map[Int, V]` and `Map[String, V]` run as an inline probe](int-keyed-map-lookups-probe-in-line.md): one `alwaysinline` probe per slot shape in the LLVM emitter; sets still call the runtime.
+- [`for c in text.chars()` reads the text in place](for-over-chars-reads-the-text-in-place.md): no list of scalars; `String.length` and `is_empty` inline.

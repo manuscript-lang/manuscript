@@ -29,12 +29,20 @@ fn type_variable(var cx Checker, name String, mi Int) UInt32 {
 	return TY_STRUCT_BASE + sid
 }
 
-// What a type parameter stands for: the first primitive of its bound, else a type
+// What a type parameter stands for: the first primitive of its bound, else the first
+// interface it must implement (its members are what the body may use), else a type
 // variable.
 fn argument(var cx Checker, ast Ast, info TypeParamInfo, mi Int) UInt32 {
 	for bound in info.bounds {
 		found := resolve_type_node(cx, ast, bound)
 		if found != TY_ERROR and found < TY_STRUCT_BASE { return found }
+	}
+
+	for bound in info.bounds {
+		found := resolve_type_node(cx, ast, bound)
+		if found != TY_ERROR and cx.iface_types.contains(
+			found
+		) { return found }
 	}
 
 	return type_variable(cx, info.name, mi)

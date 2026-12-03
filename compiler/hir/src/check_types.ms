@@ -37,6 +37,7 @@ import (
 	is_result_ty,
 	is_set_ty,
 	is_struct_ty,
+	list_idx,
 	map_idx,
 	nullable_inner,
 	set_idx,
@@ -55,6 +56,17 @@ export fn intern_set_ty(var cx Checker, elem UInt32) UInt32 {
 }
 
 export fn set_elem(cx Checker, sty UInt32) UInt32 => cx.hir.map_keys[set_idx(sty)]
+
+// The type arguments of a built-in generic: `List[T]` has one, `Map[K, V]` two.
+export fn builtin_type_args(cx Checker, ty UInt32) List[UInt32] {
+	if is_list_ty(ty) { return [cx.hir.list_elems[list_idx(ty)]] }
+	if is_set_ty(ty) { return [set_elem(cx, ty)] }
+	if is_map_ty(ty) {
+		return [cx.hir.map_keys[map_idx(ty)], cx.hir.map_vals[map_idx(ty)]]
+	}
+
+	return []
+}
 
 export fn infer_type_bindings(
 	var cx Checker,

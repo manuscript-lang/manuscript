@@ -47,6 +47,7 @@ import (
 	ms_cl_func_addr,
 	ms_cl_icmp,
 	ms_cl_iconst,
+	ms_cl_jump,
 	ms_cl_load_mem,
 	ms_cl_ret,
 	ms_cl_seal_all,
@@ -86,6 +87,9 @@ export type ClRt {
 	scalar_cmps Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	// The compare thunk of each list element type sorted by a closure, by type.
 	sort_thunks Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	// The block of the function being emitted that returns an undefined value: a failed
+	// check posts its fault and jumps here, and the caller leaves too.
+	leave_blk UInt32 = 0
 }
 
 export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) UInt32 {
@@ -252,9 +256,9 @@ export fn emit_fault_here(b UInt64, var rt ClRt, kind Int, x, y UInt32) Void {
 	empty List[UInt32] := []
 
 	if kind == FAULT_OVERFLOW or kind == FAULT_RANGE {
-		name := if kind == FAULT_OVERFLOW { "msrt_fault_int_overflow" } else { "msrt_fault_int_range" }
+		name := if kind == FAULT_OVERFLOW { "msrt_post_int_overflow" } else { "msrt_post_int_range" }
 		_r := ms_cl_call(b, rt_declare(rt, name, [], CL_NO_RET), empty, 0)
-		ms_cl_trap(b, 1)
+		ms_cl_jump(b, rt.leave_blk, empty)
 		return
 	}
 
@@ -270,8 +274,7 @@ export fn emit_fault_here(b UInt64, var rt ClRt, kind Int, x, y UInt32) Void {
 		_r := ms_cl_call(b, rt_declare(rt, name, [], CL_NO_RET), empty, 0)
 	}
 
-	_p := ms_cl_call(b, rt_declare(rt, "msrt_fault_posted", [], CL_NO_RET), empty, 0)
-	ms_cl_trap(b, 1)
+	ms_cl_jump(b, rt.leave_blk, empty)
 }
 
 export fn emit_cold_trap_block(b UInt64, rt ClRt) UInt32 {
