@@ -95,6 +95,11 @@ fn attach_calls(
 		by_id.add(hir.funcs[i].id, i)
 	}
 
+	var synthetic = Set[UInt32]()
+	for call in hir.synthetic_calls {
+		synthetic.add(call)
+	}
+
 	for n in 1..hir.tags.length() {
 		if hir.tags[n] == HK_PRINT {
 			print_site := hir.spans[n]
@@ -110,7 +115,9 @@ fn attach_calls(
 			continue
 		}
 
-		if hir.tags[n] != HK_CALL { continue }
+		if hir.tags[n] != HK_CALL or synthetic.contains(
+			n.to_uint32() or 0
+		) { continue }
 
 		site := hir.spans[n]
 		file := site.file.to_int()
