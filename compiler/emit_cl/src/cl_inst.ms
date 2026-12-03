@@ -28,10 +28,14 @@ import (
 	CL_BAND,
 	CL_BOR,
 	CL_BXOR,
+	CL_CEIL,
+	CL_CLZ,
+	CL_CTZ,
 	CL_EQ,
 	CL_EXT_NONE,
 	CL_F32,
 	CL_F64,
+	CL_FABS,
 	CL_FADD,
 	CL_FCVT_FROM_SINT,
 	CL_FCVT_FROM_UINT,
@@ -43,6 +47,7 @@ import (
 	CL_FGE,
 	CL_FGT,
 	CL_FLE,
+	CL_FLOOR,
 	CL_FLT,
 	CL_FMUL,
 	CL_FNE,
@@ -56,10 +61,14 @@ import (
 	CL_IMPORT,
 	CL_IMUL,
 	CL_IREDUCE,
+	CL_ISHL,
 	CL_ISUB,
 	CL_NE,
 	CL_NOTRAP,
 	CL_NOTRAP_ALIGNED,
+	CL_POPCNT,
+	CL_ROTL,
+	CL_ROTR,
 	CL_SADD_OVF,
 	CL_SDIV,
 	CL_SEXTEND,
@@ -68,8 +77,11 @@ import (
 	CL_SLE,
 	CL_SLT,
 	CL_SMUL_OVF,
+	CL_SQRT,
 	CL_SREM,
+	CL_SSHR,
 	CL_SSUB_OVF,
+	CL_TRUNC,
 	CL_UADD_OVF,
 	CL_UDIV,
 	CL_UEXTEND,
@@ -79,6 +91,7 @@ import (
 	CL_ULT,
 	CL_UMUL_OVF,
 	CL_UREM,
+	CL_USHR,
 	CL_USUB_OVF,
 	ms_cl_binary,
 	ms_cl_block_new,
@@ -164,6 +177,17 @@ import (
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
+	MOP_BIT_AND,
+	MOP_BIT_CLZ,
+	MOP_BIT_CTZ,
+	MOP_BIT_OR,
+	MOP_BIT_POPCNT,
+	MOP_BIT_ROTL,
+	MOP_BIT_ROTR,
+	MOP_BIT_SHL,
+	MOP_BIT_SSHR,
+	MOP_BIT_USHR,
+	MOP_BIT_XOR,
 	MOP_BRIF,
 	MOP_BYTES_DECODE_UTF8,
 	MOP_BYTES_INDEX_OF_BYTE,
@@ -182,11 +206,15 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_FABS,
+	MOP_FCEIL,
 	MOP_FCONST,
+	MOP_FFLOOR,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_FLOAT_TO_STR,
+	MOP_FSQRT,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
@@ -273,8 +301,13 @@ import (
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
 	MOP_UNWINDING,
+	MOP_WRAP_ADD,
+	MOP_WRAP_MUL,
+	MOP_WRAP_SUB,
 	MirFunc,
-	MirModule from "@mir/mir.ms",
+	MirModule,
+	is_scalar_binop,
+	is_scalar_unop from "@mir/mir.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
@@ -2016,6 +2049,11 @@ export fn emit_inst(
 		return
 	}
 
+	if is_scalar_binop(op) or is_scalar_unop(op) {
+		cx.vals[i] = emit_scalar_op(b, op, cx.vals[a.to_int()], cx.vals[bv.to_int()])
+		return
+	}
+
 	if op == MOP_ADD {
 		cx.vals[i] = ms_cl_binary(b, CL_IADD, cx.vals[a.to_int()], cx.vals[bv.to_int()])
 		return
@@ -2728,4 +2766,29 @@ fn emit_cl_drop_slot(
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
 	}
+}
+
+// One runtime operation as a Cranelift instruction (scalar_ops.ms). Cranelift takes a
+// shift count modulo the width, as the runtime's wrapper has already checked it.
+fn emit_scalar_op(b UInt64, op UInt8, x, y UInt32) UInt32 {
+	if op == MOP_BIT_AND { return ms_cl_binary(b, CL_BAND, x, y) }
+	if op == MOP_BIT_OR { return ms_cl_binary(b, CL_BOR, x, y) }
+	if op == MOP_BIT_XOR { return ms_cl_binary(b, CL_BXOR, x, y) }
+	if op == MOP_BIT_SHL { return ms_cl_binary(b, CL_ISHL, x, y) }
+	if op == MOP_BIT_SSHR { return ms_cl_binary(b, CL_SSHR, x, y) }
+	if op == MOP_BIT_USHR { return ms_cl_binary(b, CL_USHR, x, y) }
+	if op == MOP_BIT_ROTL { return ms_cl_binary(b, CL_ROTL, x, y) }
+	if op == MOP_BIT_ROTR { return ms_cl_binary(b, CL_ROTR, x, y) }
+	if op == MOP_WRAP_ADD { return ms_cl_binary(b, CL_IADD, x, y) }
+	if op == MOP_WRAP_SUB { return ms_cl_binary(b, CL_ISUB, x, y) }
+	if op == MOP_WRAP_MUL { return ms_cl_binary(b, CL_IMUL, x, y) }
+	if op == MOP_BIT_POPCNT { return ms_cl_unary(b, CL_POPCNT, x) }
+	if op == MOP_BIT_CLZ { return ms_cl_unary(b, CL_CLZ, x) }
+	if op == MOP_BIT_CTZ { return ms_cl_unary(b, CL_CTZ, x) }
+	if op == MOP_FABS { return ms_cl_unary(b, CL_FABS, x) }
+	if op == MOP_FSQRT { return ms_cl_unary(b, CL_SQRT, x) }
+	if op == MOP_FFLOOR { return ms_cl_unary(b, CL_FLOOR, x) }
+	if op == MOP_FCEIL { return ms_cl_unary(b, CL_CEIL, x) }
+
+	return ms_cl_unary(b, CL_TRUNC, x)
 }

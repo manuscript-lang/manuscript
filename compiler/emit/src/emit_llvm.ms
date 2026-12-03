@@ -46,6 +46,17 @@ import (
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
+	MOP_BIT_AND,
+	MOP_BIT_CLZ,
+	MOP_BIT_CTZ,
+	MOP_BIT_OR,
+	MOP_BIT_POPCNT,
+	MOP_BIT_ROTL,
+	MOP_BIT_ROTR,
+	MOP_BIT_SHL,
+	MOP_BIT_SSHR,
+	MOP_BIT_USHR,
+	MOP_BIT_XOR,
 	MOP_BRIF,
 	MOP_BYTES_DECODE_UTF8,
 	MOP_BYTES_INDEX_OF_BYTE,
@@ -63,11 +74,16 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_FABS,
+	MOP_FCEIL,
 	MOP_FCONST,
+	MOP_FFLOOR,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_FLOAT_TO_STR,
+	MOP_FSQRT,
+	MOP_FTRUNC,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
@@ -155,9 +171,14 @@ import (
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
 	MOP_UNWINDING,
+	MOP_WRAP_ADD,
+	MOP_WRAP_MUL,
+	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
 	is_iface_thunk,
+	is_scalar_binop,
+	is_scalar_unop,
 	mir_result_err,
 	mir_result_ok,
 	mir_scope_of from "@mir/mir.ms",
@@ -2006,7 +2027,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_FCONST {
-		s := f.strings[a.to_int()].replace("_", "")
+		s := llvm_float_text(f.strings[a.to_int()])
 
 		if ty == MIR_TY_FLOAT32 {
 			lines.append(f"  %fd{id} = fadd double 0.0, {s}")
@@ -2131,6 +2152,11 @@ fn emit_inst(
 			)
 		}
 
+		return
+	}
+
+	if is_scalar_binop(op) or is_scalar_unop(op) {
+		emit_scalar_op(id, op, a, b, lines)
 		return
 	}
 
@@ -3270,6 +3296,7 @@ export fn emit_llvm_ir(module MirModule) String {
 	var lines = List[String]()
 	lines.append("declare void @exit(i32) noreturn")
 	lines.append("declare ptr @llvm.frameaddress.p0(i32)")
+	lines.extend(SCALAR_INTRINSICS.clone())
 	lines.append("declare void @msrt_task_grow(ptr, ptr) cold")
 	for w in ["i8", "i16", "i32", "i64"] {
 		for s in ["s", "u"] {
@@ -4383,4 +4410,104 @@ fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Void {
 	lines.append(
 		f"@.desc_t.{ty} = private unnamed_addr constant %MsTypeDesc \{ i32 {lay.size}, i32 {lay.align}, i32 {kind}, i32 0, ptr null, ptr null, {drop}, ptr null, ptr null, ptr null \}"
 	)
+}
+
+// Declarations of the LLVM intrinsics `emit_scalar_op` calls.
+SCALAR_INTRINSICS := [
+	"declare i64 @llvm.fshl.i64(i64, i64, i64)",
+	"declare i64 @llvm.fshr.i64(i64, i64, i64)", "declare i64 @llvm.ctpop.i64(i64)",
+	"declare i64 @llvm.ctlz.i64(i64, i1)", "declare i64 @llvm.cttz.i64(i64, i1)",
+	"declare double @llvm.sqrt.f64(double)", "declare double @llvm.fabs.f64(double)",
+	"declare double @llvm.floor.f64(double)", "declare double @llvm.ceil.f64(double)",
+	"declare double @llvm.trunc.f64(double)"
+]
+
+// One runtime operation as a single LLVM instruction or intrinsic (scalar_ops.ms). A
+// shift takes its count modulo 64, as the runtime's wrapper has already checked it.
+fn emit_scalar_op(id UInt32, op UInt8, a, b UInt32, var lines List[String]) Void {
+	if op == MOP_BIT_AND or op == MOP_BIT_OR or op == MOP_BIT_XOR {
+		name := if op == MOP_BIT_AND {
+			"and"
+		} else if op == MOP_BIT_OR {
+			"or"
+		} else {
+			"xor"
+		}
+		lines.append(f"  %v{id} = {name} i64 %v{a}, %v{b}")
+		return
+	}
+
+	if op == MOP_BIT_SHL or op == MOP_BIT_SSHR or op == MOP_BIT_USHR {
+		name := if op == MOP_BIT_SHL {
+			"shl"
+		} else if op == MOP_BIT_SSHR {
+			"ashr"
+		} else {
+			"lshr"
+		}
+		lines.append(f"  %sm{id} = and i64 %v{b}, 63")
+		lines.append(f"  %v{id} = {name} i64 %v{a}, %sm{id}")
+		return
+	}
+
+	if op == MOP_BIT_ROTL or op == MOP_BIT_ROTR {
+		name := if op == MOP_BIT_ROTL { "fshl" } else { "fshr" }
+		lines.append(
+			f"  %v{id} = call i64 @llvm.{name}.i64(i64 %v{a}, i64 %v{a}, i64 %v{b})"
+		)
+		return
+	}
+
+	if op == MOP_WRAP_ADD or op == MOP_WRAP_SUB or op == MOP_WRAP_MUL {
+		name := if op == MOP_WRAP_ADD {
+			"add"
+		} else if op == MOP_WRAP_SUB {
+			"sub"
+		} else {
+			"mul"
+		}
+		lines.append(f"  %v{id} = {name} i64 %v{a}, %v{b}")
+		return
+	}
+
+	if op == MOP_BIT_POPCNT {
+		lines.append(f"  %v{id} = call i64 @llvm.ctpop.i64(i64 %v{a})")
+		return
+	}
+
+	if op == MOP_BIT_CLZ or op == MOP_BIT_CTZ {
+		name := if op == MOP_BIT_CLZ { "ctlz" } else { "cttz" }
+		lines.append(f"  %v{id} = call i64 @llvm.{name}.i64(i64 %v{a}, i1 false)")
+		return
+	}
+
+	name := if op == MOP_FABS {
+		"fabs"
+	} else if op == MOP_FSQRT {
+		"sqrt"
+	} else if op == MOP_FFLOOR {
+		"floor"
+	} else if op == MOP_FCEIL {
+		"ceil"
+	} else if op == MOP_FTRUNC {
+		"trunc"
+	} else {
+		""
+	}
+	if name.is_empty() { return }
+
+	lines.append(f"  %v{id} = call double @llvm.{name}.f64(double %v{a})")
+}
+
+// A float literal as LLVM IR spells a double: digits with a point before any exponent
+// (`1e300` is not valid IR, `1.0e300` is), without separators.
+fn llvm_float_text(text String) String {
+	s := text.replace("_", "").lower()
+	at := s.index_of("e") or s.length()
+	mantissa := s.slice(0, at)
+	tail := s.slice(at, s.length())
+	point := if mantissa.contains(
+		"."
+	) { "" } else { ".0" }
+	return f"{mantissa}{point}{tail}"
 }

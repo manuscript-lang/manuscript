@@ -13,12 +13,17 @@ import (
 	MIR_TY_UINT64,
 	MIR_TY_VOID,
 	MOP_ADD_CHK,
+	MOP_BIT_POPCNT,
+	MOP_BIT_ROTL,
+	MOP_BIT_SHL,
+	MOP_BIT_XOR,
 	MOP_CALL,
 	MOP_DROP,
 	MOP_FIELD_GET,
 	MOP_ICONST,
 	MOP_LIST_SORT,
 	MOP_LOCAL_ADDR,
+	MOP_LOCAL_LOAD,
 	MOP_MAP_CONTAINS,
 	MOP_MAP_NEW,
 	MOP_PRINT_INT,
@@ -26,6 +31,7 @@ import (
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
+	MOP_WRAP_MUL,
 	MirModule,
 	MirStruct,
 	mir_func_new from "@mir/mir.ms",
@@ -354,4 +360,25 @@ test "emits MOP_DROP calls and MsTypeDesc drop glue for strings, collections, is
 		)
 	)?
 	expect_true(ir.contains("ptr @.drop_struct.1, ptr null"))?
+}
+
+test "scalar runtime operations are one instruction or intrinsic each" {
+	var f = mir_func_new("bits_demo", false, 2, [MIR_TY_INT, MIR_TY_INT], MIR_TY_INT)
+	bb := f.new_block()
+	x := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 0, 0, span_none())
+	y := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, span_none())
+	_a := f.emit(bb, MOP_BIT_XOR, MIR_TY_INT, x, y, span_none())
+	_b := f.emit(bb, MOP_BIT_SHL, MIR_TY_INT, x, y, span_none())
+	_c := f.emit(bb, MOP_BIT_ROTL, MIR_TY_INT, x, y, span_none())
+	_d := f.emit(bb, MOP_BIT_POPCNT, MIR_TY_INT, x, 0, span_none())
+	r := f.emit(bb, MOP_WRAP_MUL, MIR_TY_INT, x, y, span_none())
+	f.terminate(bb, MOP_RET, r, 0, span_none())
+
+	ir := emit_llvm_ir(MirModule(funcs: [f]))
+	expect_true(ir.contains("xor i64 %v"))?
+	expect_true(ir.contains(", 63\n"))?
+	expect_true(ir.contains("shl i64 %v"))?
+	expect_true(ir.contains("call i64 @llvm.fshl.i64(i64 %v"))?
+	expect_true(ir.contains("call i64 @llvm.ctpop.i64(i64 %v"))?
+	expect_true(ir.contains("= mul i64 %v"))?
 }
