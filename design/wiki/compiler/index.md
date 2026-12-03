@@ -97,3 +97,5 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A match needs a matchable scrutinee](a-match-needs-a-matchable-scrutinee.md): `unmatchable` scrutinee types; no fallthrough report in a body with errors.
 - [LLVM compare and sort helpers are defined only where used](llvm-helpers-are-defined-only-where-used.md): `emit_scalar_cmps`/`emit_sort_thunks` run after the bodies and skip unused ones.
 - [Calls through function values leave out no argument](calls-through-function-values-miss-no-arguments.md): positional missing-argument message; literals with defaults are lenient.
+- [An expanding generic call is rejected, not followed](an-expanding-generic-call-is-rejected-not-followed.md): MS3040 for generic functions; no endless instances.
+- [A literal takes the type it is written for](a-literal-takes-the-type-it-is-written-for.md): map literals follow the annotation, so `Int?` values keep their type.

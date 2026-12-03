@@ -657,7 +657,6 @@ fn is_known_type_name(cx Checker, name String) Bool {
 		or name == "String"
 		or name == "Void"
 		or name == "Never"
-		or name == "Bytes"
 		or name == "Promise"
 		or name == "Range"
 		or name == "?"
