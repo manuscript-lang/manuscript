@@ -47,7 +47,6 @@ import (
 	HK_LIST_APPEND,
 	HK_LIST_CLEAR,
 	HK_LIST_CLONE,
-	HK_VALUE_CLONE,
 	HK_LIST_ELEM_ADDR,
 	HK_LIST_EXTEND,
 	HK_LIST_FILTER,
@@ -130,6 +129,7 @@ import (
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
+	HK_VALUE_CLONE,
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
@@ -316,7 +316,9 @@ fn var Builder.fresh(id UInt32) Bool {
 
 		// A lender hands back the fresh value it was given: that is the result.
 		lent := self.lent_arg(id)
-		if lent >= 0 { return self.fresh(self.hir.extra[self.hir.rhs(id).to_int() + 1 + lent]) }
+		if lent >= 0 {
+			return self.fresh(self.hir.extra[self.hir.rhs(id).to_int() + 1 + lent])
+		}
 
 		return (
 			not self.hir.funcs[callee].ret_borrow
@@ -352,8 +354,8 @@ fn var Builder.fresh(id UInt32) Bool {
 	)
 }
 
-// The argument of the call `id` that comes back whole as its `&` result (the first one that is not
-// a copy), or -1 when the result does not look at an argument.
+// The argument of the call `id` that comes back whole as its `&` result (the first one
+// that is not a copy), or -1 when the result does not look at an argument.
 fn Builder.lent_arg(id UInt32) Int {
 	callee := self.hir.lhs(id).to_int()
 	if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow {
@@ -361,6 +363,7 @@ fn Builder.lent_arg(id UInt32) Int {
 	}
 
 	ex := self.hir.rhs(id).to_int()
+
 	for i in 0..self.hir.extra[ex].to_int() {
 		arg := self.hir.extra[ex + 1 + i]
 		if type_copies(self.hir, self.hir.ty(arg)) { continue }
@@ -402,11 +405,9 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 	self.expr(id, use)
 
 	// A fresh value that is only read is used in place and dies with its statement.
-	if use == USE_READ and self.fresh(id) { self.emit(
-		FE_TEMP,
-		NO_PLACE,
-		id,
-	) }
+	if use == USE_READ and self.fresh(id) {
+		self.emit(FE_TEMP, NO_PLACE, id)
+	}
 }
 
 fn var Builder.operands(ex, count Int, use UInt8) Void {
@@ -507,6 +508,11 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 			self.operand(cap, USE_READ)
 		}
 	}
+}
+
+// A branch of an `if` or `match`: a value when the whole has one, else a statement.
+fn var Builder.branch(id UInt32, valued Bool, use UInt8) Void {
+	if valued { self.operand(id, use) } else { self.stmt(id) }
 }
 
 fn var Builder.expr(id UInt32, use UInt8) Void {
@@ -710,7 +716,6 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 	if tag == HK_LIST_SET or tag == HK_MAP_SET or tag == HK_LIST_INSERT {
 		ex := rhs.to_int()
-
 		key := self.hir.extra[ex]
 
 		if tag != HK_MAP_SET {
@@ -833,6 +838,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_IFACE_CALL {
 		ex := rhs.to_int()
 		self.operand(lhs, USE_READ)
+
 		fid := self.hir.extra[ex + 1].to_int()
 		modes := if fid < self.hir.funcs.length() {
 			self.hir.funcs[fid].param_modes.clone()
@@ -884,11 +890,15 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		join := self.new_block()
 		self.edge(self.cur, then_block)
 		self.edge(self.cur, else_block)
+
+		// A branch of an `if` that has a value is used as the `if` is: a new owner
+		// takes what the branch hands on.
+		valued := self.hir.ty(id) != TY_VOID
 		self.cur = then_block
-		self.stmt(self.hir.extra[ex])
+		self.branch(self.hir.extra[ex], valued, use)
 		self.edge(self.cur, join)
 		self.cur = else_block
-		self.stmt(self.hir.extra[ex + 1])
+		self.branch(self.hir.extra[ex + 1], valued, use)
 		self.edge(self.cur, join)
 		self.cur = join
 		return
@@ -1179,9 +1189,14 @@ fn var Builder.note_held_borrow(value, at UInt32) Void {
 		} else if tag == HK_BLOCK and self.hir.rhs(shown) > 0 {
 			// A value block is its last statement's value.
 			block = shown
+
 			ex := self.hir.lhs(shown).to_int()
 			last := self.hir.extra[ex + self.hir.rhs(shown).to_int() - 1]
-			shown = if self.hir.tag(last) == HK_EXPR_STMT { self.hir.lhs(last) } else { last }
+			shown = if self.hir.tag(last) == HK_EXPR_STMT {
+				self.hir.lhs(last)
+			} else {
+				last
+			}
 		} else if tag == HK_LOCAL_GET and block != HIR_NONE {
 			// A name the block made for the value stands for what it was given.
 			init := self.block_init(block, self.hir.lhs(shown))
@@ -1211,6 +1226,7 @@ fn var Builder.note_held_borrow(value, at UInt32) Void {
 // What the value block `block` first gives to `local`, or HIR_NONE.
 fn Builder.block_init(block, local UInt32) UInt32 {
 	ex := self.hir.lhs(block).to_int()
+
 	for i in 0..self.hir.rhs(block).to_int() {
 		stmt := self.hir.extra[ex + i]
 		if self.hir.tag(stmt) == HK_LOCAL_DEF and self.hir.lhs(stmt) == local {
@@ -1380,7 +1396,6 @@ fn var Builder.stmt(id UInt32) Void {
 		if self.flow.temps[lhs.to_int()] and self.place_of(rhs) != NO_PLACE {
 			self.flow.copies[lhs.to_int()] = true
 		}
-
 		self.emit(FE_DEF, lhs, id)
 		return
 	}
