@@ -130,9 +130,9 @@ fn compile_to_object(
 
 	hir := hir_res.get()
 
-	if not hir.diags.is_empty() {
+	if hir.diags.any(d => not d.late) {
 		for d in hir.diags {
-			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
+			if not d.late { note(f"{path}:{d.span.start}: {d.phase}: {d.message}") }
 		}
 		return 1
 	}
@@ -141,6 +141,13 @@ fn compile_to_object(
 
 	if not own.diags.is_empty() {
 		for d in own.diags {
+			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
+		}
+		return 1
+	}
+
+	if not hir.diags.is_empty() {
+		for d in hir.diags {
 			note(f"{path}:{d.span.start}: {d.phase}: {d.message}")
 		}
 		return 1
