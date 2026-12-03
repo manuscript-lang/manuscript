@@ -9,6 +9,7 @@ import (
 	range_elide_func from "./range.ms",
 	specialize_int_sorts from "./sort_order.ms",
 	view_splits from "./splitview.ms",
+	grow_strings from "./strgrow.ms",
 	fuse_string_joins from "./strjoin.ms",
 	add_iface_thunks, drop_uninlined_thunks from "./thunks.ms",
 	MirEnum, MirFunc, MirModule, mir_func_new from "@mir/mir.ms",
@@ -30,6 +31,7 @@ fn optimize_func_in_place(var f MirFunc, enums List[MirEnum]) Void {
 	}
 
 	if fuse_string_joins(f) { dead_code_sweep(f) }
+	grow_strings(f)
 	if view_splits(f) { dead_code_sweep(f) }
 	range_elide_func(f)
 }
@@ -44,6 +46,16 @@ fn optimize_batch(batch List[IndexedFunc], enums List[MirEnum]) List[IndexedFunc
 	}
 
 	return ok(out)
+}
+
+// The one rewrite that also runs without the optimizer, so a string built in a loop is
+// linear in every build.
+export fn grow_module_strings(var mir MirModule) Void {
+	for idx in 0..mir.funcs.length() {
+		if mir.funcs[idx].is_extern or mir.funcs[idx].blocks.is_empty() { continue }
+
+		grow_strings(mir.funcs[idx])
+	}
 }
 
 export fn optimize_mir(mir MirModule) MirModule! {

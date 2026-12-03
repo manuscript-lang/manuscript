@@ -146,6 +146,7 @@ import (
 	MOP_SCONST,
 	MOP_STACK_LOW,
 	MOP_STRUCT_INIT,
+	MOP_STR_APPEND,
 	MOP_STR_CLONE,
 	MOP_STR_CONCAT,
 	MOP_STR_CONTAINS,
@@ -154,6 +155,7 @@ import (
 	MOP_STR_INDEX_OF,
 	MOP_STR_IS_EMPTY,
 	MOP_STR_JOIN,
+	MOP_STR_JOIN_GROW,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
@@ -427,12 +429,13 @@ fn emit_checked_binop(
 // The parts of a `MOP_STR_JOIN` in one allocation: each string's length and each
 // integer's digits are found first, the result is opened at the total, and every part
 // is written after the one before.
-fn emit_str_join(f MirFunc, id, b UInt32, var lines List[String]) Void {
+fn emit_str_join(f MirFunc, id, b UInt32, grow Bool, var lines List[String]) Void {
 	ex := b.to_int()
 	n := f.extra[ex].to_int()
 	var total = "0"
+	first := if grow { 1 } else { 0 }
 
-	for k in 0..n {
+	for k in first..n {
 		v := f.extra[ex + 1 + k]
 		vty := f.tys[v.to_int()]
 		len_k := f"%jl{id}_{k}"
@@ -468,10 +471,22 @@ fn emit_str_join(f MirFunc, id, b UInt32, var lines List[String]) Void {
 		total = f"%jc{id}_{k}"
 	}
 
-	lines.append(f"  %jr{id} = alloca %MsString")
-	lines.append(f"  %jd{id}_0 = call ptr @msrt_string_open(i64 {total}, ptr %jr{id})")
+	lines.append(f"  %jr{id} = alloca %MsJoinFrame")
 
-	for k in 0..n {
+	if grow {
+		// The first part is taken and grown in place: the frame keeps the block it
+		// moves out of until the parts have been copied, as a part may view it.
+		lines.append(f"  store %MsString %v{f.extra[ex + 1]}, ptr %jr{id}")
+		lines.append(
+			f"  %jd{id}_{first} = call ptr @msrt_string_extend(ptr %jr{id}, i64 {total})"
+		)
+	} else {
+		lines.append(
+			f"  %jd{id}_0 = call ptr @msrt_string_open(i64 {total}, ptr %jr{id})"
+		)
+	}
+
+	for k in first..n {
 		v := f.extra[ex + 1 + k]
 
 		if f.tys[v.to_int()] == MIR_TY_STRING {
@@ -488,24 +503,26 @@ fn emit_str_join(f MirFunc, id, b UInt32, var lines List[String]) Void {
 		}
 	}
 
+	if grow {
+		lines.append(f"  call void @msrt_string_close(ptr %jr{id})")
+	}
 	lines.append(f"  %v{id} = load %MsString, ptr %jr{id}")
 }
 
 fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Bool {
-	if op == MOP_STR_JOIN {
-		emit_str_join(f, id, b, lines)
+	if op == MOP_STR_JOIN or op == MOP_STR_JOIN_GROW {
+		emit_str_join(f, id, b, op == MOP_STR_JOIN_GROW, lines)
 		return true
 	}
 
-	if op == MOP_STR_CONCAT {
+	if op == MOP_STR_CONCAT or op == MOP_STR_APPEND {
+		sym := if op == MOP_STR_APPEND { "msrt_string_append" } else { "msrt_string_concat" }
 		lines.append(f"  %sa{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
 		lines.append(f"  %sb{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
 		lines.append(f"  %so{id} = alloca %MsString")
-		lines.append(
-			f"  call void @msrt_string_concat(ptr %sa{id}, ptr %sb{id}, ptr %so{id})"
-		)
+		lines.append(f"  call void @{sym}(ptr %sa{id}, ptr %sb{id}, ptr %so{id})")
 		lines.append(f"  %v{id} = load %MsString, ptr %so{id}")
 		return true
 	}
@@ -3322,6 +3339,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 	lines.append("%MsString = type { ptr, i64 }")
+	lines.append("%MsJoinFrame = type { %MsString, ptr }")
 	lines.append("%MsList = type { ptr, i64, i64 }")
 	lines.append("%MsMap = type { ptr, ptr, i64, i64, i64, i64, ptr }")
 	lines.append(
@@ -3394,6 +3412,9 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_float_to_string(double, ptr)")
 		lines.append("declare void @msrt_float32_to_string(double, ptr)")
 		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_string_append(ptr, ptr, ptr)")
+		lines.append("declare ptr @msrt_string_extend(ptr, i64)")
+		lines.append("declare void @msrt_string_close(ptr)")
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
 		lines.append("declare i64 @msrt_string_hash(ptr)")
 		lines.append("declare i64 @msrt_int_format(i64, ptr)")
@@ -3621,6 +3642,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_post_index", "msrt_post_div_zero", "msrt_post_rem_zero",
 		"msrt_io_write_stdout_end", "msrt_io_write_stderr", "msrt_int_to_string",
 		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
+		"msrt_string_append", "msrt_string_extend", "msrt_string_close",
 		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
 		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
 		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view_bytes",

@@ -277,6 +277,7 @@ import (
 	MOP_SCONST,
 	MOP_STACK_LOW,
 	MOP_STRUCT_INIT,
+	MOP_STR_APPEND,
 	MOP_STR_CLONE,
 	MOP_STR_CONCAT,
 	MOP_STR_CONTAINS,
@@ -668,13 +669,9 @@ fn emit_str_bytes_op(
 		return true
 	}
 
-	if op == MOP_STR_CONCAT {
-		fn_id := rt_declare(
-			rt,
-			"msrt_string_concat",
-			[CL_I64, CL_I64, CL_I64],
-			CL_NO_RET,
-		)
+	if op == MOP_STR_CONCAT or op == MOP_STR_APPEND {
+		sym := if op == MOP_STR_APPEND { "msrt_string_append" } else { "msrt_string_concat" }
+		fn_id := rt_declare(rt, sym, [CL_I64, CL_I64, CL_I64], CL_NO_RET)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
 		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
 		cx.vals[i] = out

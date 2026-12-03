@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "2288890\n0 line\n1 line\n2 line\n256\nabcdef-abcdef-abcdef-abcdefcdef-ab[34]cdef-ab[45]cdef-ab[56]\n667\n50006\n2043\n((((((((279 1 310) 0 (310 2 341)) 6 ((31\n",
+    "stderr": ""
+  }
+}
