@@ -208,7 +208,7 @@ import (
 	NS_SHAPE,
 	NS_STR_MUT,
 	NS_TREE_CTOR,
-	NS_VALUE_DESC from "@natives/native_sigs.ms",
+	NS_VALUE_DESC from "@natives/native_sig_types.ms",
 )
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1

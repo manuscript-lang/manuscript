@@ -42,7 +42,7 @@ import (
 	is_boxed_opt,
 	mir_result_err,
 	mir_result_ok from "@mir/mir.ms",
-	NS_ADDR_IN, NS_ADDR_MUT from "@natives/native_sigs.ms",
+	NS_ADDR_IN, NS_ADDR_MUT from "@natives/native_sig_types.ms",
 )
 
 export TY_ERROR_VAL UInt32 := 15
