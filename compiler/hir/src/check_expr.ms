@@ -2938,13 +2938,6 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		found := cx.locals.get(name)
 
 		if found == null {
-			if name == "infinity" {
-				return cx.emit_float_lit(TY_FLOAT64, "0x7FF0000000000000", span)
-			}
-			if name == "nan" {
-				return cx.emit_float_lit(TY_FLOAT64, "0x7FF8000000000000", span)
-			}
-
 			cval := cx.scopes[cx.scope_mod].consts.get(name)
 
 			if cval != null {
