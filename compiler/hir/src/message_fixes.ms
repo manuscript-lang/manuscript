@@ -2,7 +2,12 @@
 // (port of src/compiler/check/message_fixes.c).
 import (
 	ProjectGraph from "@syntax/graph.ms",
-	Diagnostic, Span from "@syntax/span.ms",
+	Diagnostic,
+	FIX_CALL,
+	FIX_FLOAT_OPERAND,
+	FIX_FLOAT_VALUE,
+	FIX_TEXT,
+	Span from "@syntax/span.ms",
 )
 
 fn is_word_byte(b UInt8) Bool {
@@ -43,10 +48,41 @@ fn all_digits(text String) Bool {
 	return true
 }
 
-// The edit of a diagnostic that appends to the text it blames: the source text of the
-// span, wrapped in parentheses when asked, then the suffix. A `.0` suffix only follows
-// a literal made of digits.
-fn attach_suffix_fix(move diag Diagnostic, graph ProjectGraph) Diagnostic {
+fn is_plain_text(text String) Bool {
+	bytes := text.view_bytes()
+
+	for i in 0..bytes.length() {
+		b := bytes.get(i)
+		if b == 34 or b == 123 or b == 125 or b == 10 { return false }
+	}
+
+	return true
+}
+
+// The replacement a rewrite rule gives the source text of a diagnostic's span, or null
+// when the rule does not apply to that text.
+fn rewrite_text(diag Diagnostic, text String) String? {
+	method := if diag.fix_atomic { text.clone() } else { f"({text})" }
+	digits := diag.fix_literal and all_digits(text)
+	if diag.fix_kind == FIX_CALL { return f"{text}()" }
+
+	if diag.fix_kind == FIX_FLOAT_OPERAND {
+		if diag.fix_literal { return if digits { f"{text}.0" } else { null } }
+		return f"{method}.to_float()"
+	}
+
+	if diag.fix_kind == FIX_FLOAT_VALUE {
+		return if digits { f"{text}.0" } else { f"{method}.to_float()" }
+	}
+	if diag.fix_kind != FIX_TEXT { return null }
+	if digits { return f"\"{text}\"" }
+
+	return if is_plain_text(text) { f"f\"\{{text}\}\"" } else { null }
+}
+
+// The edit of a diagnostic that rewrites the text it blames by a rule: the source text
+// of the span is read from the module.
+fn attach_rewrite_fix(move diag Diagnostic, graph ProjectGraph) Diagnostic {
 	mid := diag.fix_span.file.to_int()
 	if mid < 0 or mid >= graph.modules.length() { return diag }
 
@@ -55,19 +91,18 @@ fn attach_suffix_fix(move diag Diagnostic, graph ProjectGraph) Diagnostic {
 	hi := diag.fix_span.end.to_int()
 	if lo < 0 or hi > raw.length() or lo >= hi { return diag }
 
-	text := raw.slice(lo, hi)
-	if diag.fix_suffix == ".0" and not all_digits(text) { return diag }
+	replacement := rewrite_text(diag, raw.slice(lo, hi))
+	if replacement == null { return diag }
 
-	shown := if diag.fix_parens { f"({text})" } else { text }
 	var out = diag.clone()
 	out.has_fix = true
-	out.fix_replacement = f"{shown}{diag.fix_suffix}"
+	out.fix_replacement = replacement
 	return out
 }
 
 fn attach_fix_to_diag(move diag Diagnostic, graph ProjectGraph) Diagnostic {
 	if diag.has_fix { return diag }
-	if not diag.fix_suffix.is_empty() { return attach_suffix_fix(diag, graph) }
+	if diag.fix_kind != 0 { return attach_rewrite_fix(diag, graph) }
 	if diag.phase == "parse" { return diag }
 	if (
 		diag.message.starts_with("unknown case ")
