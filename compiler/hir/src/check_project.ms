@@ -1371,7 +1371,7 @@ fn check_project_hir_opts(
 
 	var head = 0
 	var loaded = -1
-	var specialised = focus < 0
+	var specialised = false
 	var kept = 0
 
 	while true {
@@ -1478,8 +1478,16 @@ fn check_project_hir_opts(
 		kept = cx.hir.diags.length()
 		loaded = -1
 
-		generics := specialise_unused_generics(cx, focus)
-		cx.pending_funcs.extend(generics)
+		// A program's generics are checked in every module of its own: a mistake in one
+		// is reported though nothing calls it. Tooling asks for one module only, and
+		// hears nothing of it.
+		for mi in 0..graph.modules.length() {
+			if focus >= 0 and mi != focus { continue }
+			if focus < 0 and graph.modules[mi].is_stdlib { continue }
+
+			generics := specialise_unused_generics(cx, mi)
+			cx.pending_funcs.extend(generics)
+		}
 	}
 
 	if focus >= 0 { cx.hir.diags.truncate(kept) }
