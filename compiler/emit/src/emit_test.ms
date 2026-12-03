@@ -152,6 +152,7 @@ test "emits %MsList and ms_list_extend_grow for List[Int] append" {
 	)
 	expect_true(ir.contains("%MsList = type { ptr, i64, i64 }"))?
 	expect_true(ir.contains("@ms_list_extend_grow"))?
+	expect_true(ir.contains("call ptr @ms_list_extend_grow(ptr %gh"))?
 }
 
 test "emits %MsMap, %MsTypeDesc, and msrt_map_add for Map[String, UInt32]" {

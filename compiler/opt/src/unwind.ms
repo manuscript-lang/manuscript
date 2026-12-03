@@ -5,27 +5,28 @@
 // caller. This pass makes each one the constant false, and the branch folder removes it
 // and its exit.
 import (
-	is_pure_op from "./dce.ms",
 	MIR_NONE,
-	MOP_ADD_CHK,
 	MOP_BCONST,
 	MOP_BRIF,
 	MOP_CALL,
-	MOP_DIV_CHK,
-	MOP_FIELD_SET,
+	MOP_DROP,
+	MOP_IFACE_CALL,
+	MOP_INDIRECT_CALL,
 	MOP_JMP,
-	MOP_LOCAL_STORE,
-	MOP_MOD_CHK,
-	MOP_MUL_CHK,
-	MOP_NEG_CHK,
-	MOP_SUB_CHK,
+	MOP_LIST_SORT,
+	MOP_LIST_SORT_CMP,
+	MOP_MAP_UPDATE,
+	MOP_PROMISE_WAIT,
+	MOP_TASK_GROW,
 	MOP_UNWINDING,
-	MirFunc from "@mir/mir.ms",
-)
+	MirFunc
+) from "@mir/mir.ms"
 
-// Whether running `op` can leave the byte set for the instructions after it. A call
-// can, when its callee may park or fault. So can anything that is not plainly local: it
-// may run a closure or wait.
+// Whether running instruction `id` can leave the byte set for the instructions after
+// it: only a park delivers a cancel. A call does when its callee may park; an indirect
+// or interface call has no known callee; and an operation that runs a callback, drops a
+// value through its glue, or waits does too. Every other operation, a checked one or an
+// index included, faults by leaving the function at once and never parks.
 fn may_set_unwinding(f MirFunc, id Int, parks List[Bool]) Bool {
 	op := f.ops[id]
 
@@ -34,15 +35,15 @@ fn may_set_unwinding(f MirFunc, id Int, parks List[Bool]) Bool {
 		return callee >= parks.length() or parks[callee]
 	}
 
-	if is_pure_op(op) or op == MOP_LOCAL_STORE or op == MOP_FIELD_SET { return false }
-
-	return not (
-		op == MOP_ADD_CHK
-		or op == MOP_SUB_CHK
-		or op == MOP_MUL_CHK
-		or op == MOP_DIV_CHK
-		or op == MOP_MOD_CHK
-		or op == MOP_NEG_CHK
+	return (
+		op == MOP_INDIRECT_CALL
+		or op == MOP_IFACE_CALL
+		or op == MOP_PROMISE_WAIT
+		or op == MOP_LIST_SORT
+		or op == MOP_LIST_SORT_CMP
+		or op == MOP_MAP_UPDATE
+		or op == MOP_DROP
+		or op == MOP_TASK_GROW
 	)
 }
 

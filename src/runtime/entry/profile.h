@@ -12,6 +12,8 @@
 /* Reads the environment and prepares the sample buffer. The calling thread stops taking part in sampling (it is not the
  * thread that runs `main`). Call before the first thread starts. */
 void ms_profile_start(void);
+/* Makes the frame tables once they are installed, when profiling is on (a sample cannot allocate). */
+void ms_profile_prepare(void);
 
 /* Starts sampling the calling thread, which must be the one that runs the program's `main`. No effect unless
  * ms_profile_start enabled profiling. */
