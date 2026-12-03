@@ -1,3 +1,5 @@
+// ms: allow_effect std.fs.read
+
 // Whether a type satisfies a bound, and C's words when it does not. Port of
 // src/compiler/check/{bounds,properties}.c; see
 // design/proposals/self-hosted-bound-checking.md.
@@ -19,7 +21,6 @@ import (
 	is_nullable_ty,
 	is_set_ty,
 	is_struct_ty,
-	list_idx,
 	nullable_inner,
 	struct_idx from "./types.ms",
 )
