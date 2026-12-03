@@ -427,3 +427,31 @@ export fn end_hint(
 
 	return "; put one statement per line, and join operands with an operator or a comma inside brackets"
 }
+
+// What to say about a token `found_kind` that cannot start an expression; `before` is
+// the token ahead of it.
+export fn expression_hint(found_kind, before UInt8) String {
+	if found_kind == TK_ELSE {
+		return "'else' continues an 'if' block: write it on the line of the closing '}' as '} else {'"
+	}
+	if found_kind == TK_GT and before == TK_LT {
+		return "'<>' is not an operator; write '!=' for inequality"
+	}
+	if (
+		(found_kind == TK_LT and before == TK_LT)
+		or (found_kind == TK_GT and before == TK_GT)
+	) {
+		return NO_BITWISE_HINT.clone()
+	}
+	if found_kind == TK_STAR and before == TK_STAR {
+		return "there is no '**' power operator; multiply explicitly or call a function from @std/math/math.ms"
+	}
+	if (found_kind == TK_COMMA or found_kind == TK_RPAREN) and before == TK_COLON {
+		return "a label before ':' needs a value, e.g. count: 1"
+	}
+	if found_kind == TK_COMMA {
+		return "remove the extra comma or add the missing value before it"
+	}
+
+	return "write a value, name, call, or literal here"
+}

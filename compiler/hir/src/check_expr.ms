@@ -3567,7 +3567,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.moved_locals[cx.hir.lhs(raw_init)] = true
 		}
 
-		final_ty := if ann_ty != TY_ERROR { ann_ty } else { ity }
+		final_ty := ann_ty
 		id := cx.declare_local(name, final_ty, is_mut)
 		cx.track_binding(id, span.clone())
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
@@ -6471,7 +6471,27 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 				sub_ast.spans[si] = Span(span.file, base + at.start, base + at.end)
 			}
 
-			if not sub_ast.decls.is_empty() {
+			if not sub_ast.diags.is_empty() {
+				var found = sub_ast.diags[0].clone()
+				found.span = Span(
+					span.file,
+					base + found.span.start,
+					base + found.span.end,
+				)
+
+				open_col := column_at(cx, span.file, base - 1)
+				found.message = (
+					found.message.replace(
+						"found end of file",
+						"found end of line",
+					)
+					+ " ('{' at column "
+					+ open_col.to_string()
+					+ " "
+					+ INTERPOLATION_ADVICE
+				)
+				cx.hir.diags.append(found)
+			} else if not sub_ast.decls.is_empty() {
 				eh := check_expr(cx, sub_ast, sub_ast.decls[0])
 				ety := cx.hir.ty(eh)
 				sh := emit_to_string(cx, eh, ety, span.clone())
@@ -8063,4 +8083,38 @@ fn starts_uppercase(name String) Bool {
 
 	b := name.view_bytes().get(0)
 	return b >= 65 and b <= 90
+}
+
+// What follows the column in an interpolation's error: where the braces came from.
+INTERPOLATION_ADVICE String := "starts an interpolation in f\"...\" text; write \\{ and \\} for literal braces, or drop the f)"
+
+// The column of the byte at `offset` in file `file`, counted as the lexer does: a tab
+// in the indentation is four columns.
+fn column_at(cx Checker, file, offset UInt32) Int {
+	if file.to_int() >= cx.sources.length() { return 1 }
+
+	bytes := cx.sources[file.to_int()].view_bytes()
+	var at = offset.to_int()
+	if at > bytes.length() { at = bytes.length() }
+
+	var line_start = at
+	while line_start > 0 and bytes.get(
+		line_start - 1
+	) != 10 { line_start -= 1 }
+
+	var col = 1
+	var indent = true
+
+	for k in line_start..at {
+		b := bytes.get(k)
+
+		if b == 9 and indent {
+			col += 4
+		} else {
+			col += 1
+			if b != 32 and b != 9 { indent = false }
+		}
+	}
+
+	return col
 }
