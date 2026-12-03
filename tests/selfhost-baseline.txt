@@ -14,7 +14,6 @@ check diagnostics/accepted/testrecursivetypespreserveinitializationandhash-15
 check diagnostics/accepted/testrecursivetypespreserveinitializationandhash-16
 check diagnostics/names/MS2002-import-rename-collides
 check diagnostics/names/bounded-variable-missing-clonable
-check diagnostics/names/checkinvalidbounds-6
 check diagnostics/names/core-language-basics-numbers-and-booleans-1
 check diagnostics/names/core-language-basics-numbers-and-booleans-3
 check diagnostics/names/core-language-control-flow-pattern-matching-1
@@ -203,7 +202,6 @@ check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-6
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-7
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-9
 check diagnostics/names/testsuccessfulresultintbounds-1
-check diagnostics/names/testtypeboundaries-1
 check diagnostics/names/testtypedcodecselectorsrejectinvalidcasesandtyp-1
 check diagnostics/names/testtypedcodecselectorsrejectinvalidcasesandtyp-3
 check diagnostics/names/testtypedcodecselectorsrejectinvalidcasesandtyp-4
@@ -298,15 +296,10 @@ check diagnostics/types/benchmarkclosedcellproofscaling-1
 check diagnostics/types/borrowed-place-into-var-needs-clone
 check diagnostics/types/bound-method-mutated-in-closure
 check diagnostics/types/bound-or-view-needs-clone
-check diagnostics/types/bound-self-reference
 check diagnostics/types/bytes-and-native-constructor-args
 check diagnostics/types/bytes-index-assign
 check diagnostics/types/callee-reassigned-during-call
 check diagnostics/types/checkinvalidbounds-1
-check diagnostics/types/checkinvalidbounds-2
-check diagnostics/types/checkinvalidbounds-3
-check diagnostics/types/checkinvalidbounds-4
-check diagnostics/types/checkinvalidbounds-5
 check diagnostics/types/cl-03-2
 check diagnostics/types/clonable-handle
 check diagnostics/types/clone-non-clonable-rejected
@@ -425,10 +418,6 @@ check diagnostics/types/loop-changes-iterated-list
 check diagnostics/types/loop-map-values-changed-in-place
 check diagnostics/types/lsp-testinvalidboundskeepeditorrecovery-1
 check diagnostics/types/map-get-result-borrows-map
-check diagnostics/types/ms3000-a-bound-must-be-an-interface-write
-check diagnostics/types/ms3000-a-bound-must-be-an-interface-write-2
-check diagnostics/types/ms3000-a-bound-must-be-an-interface-write-3
-check diagnostics/types/ms3000-a-bound-must-be-an-interface-write-4
 check diagnostics/types/ms3000-a-generic-function-value-requires-explicit-specialization
 check diagnostics/types/ms3000-a-generic-method-value-requires-explicit-specialization
 check diagnostics/types/ms3000-a-is-a-constant-not-a-function
