@@ -8,6 +8,8 @@ Verified (2026-11-25): a YAML parse and print program builds in Debug in 0.50 s 
 
 Verified (2026-12-02): the self-hosted `compiler/emit_cl` must emit the same runtime fault output as Release: `ms_tables` (function and line tables read from the library's code ranges, `cl_tables.ms`) and the `msrt_fault_*` / `msrt_post_*` calls for failed checks. A bare trap printed nothing and moved the Debug `run` conformance count 94 below its Release count.
 
+Verified (2026-12-03): `tools/selfhost-check.ms` replays `parse`, `check`, `run` and `test` with the self-hosted compiler, `run` and `test` once per back end (`<phase>-debug` lines of `tests/selfhost-baseline.txt` are Cranelift). Before it did, Debug `test` passed 36 of 805 fixtures against 416 in Release: `msrt_panic` was a native with two MIR result types (`Never` from the standard library, `Void` from the checker), Cranelift declares a native once from its first call, and a call that wrote a result its signature did not reserve crashed the compiler. `mir_ty_of` now maps `Never` to `Void` where MIR is built. Two functions that share a source name get distinct symbols in `emit_cl`, and `MOP_STR_JOIN` and `MOP_STR_JOIN_GROW` lower there. Drop glue is not ported by hand: the MIR glue thread builds it once for both back ends.
+
 Apply when: changing `src/compiler/emit_cl`, the bundle's C API, or anything that decides how Debug objects are written.
 Evidence: [proposal](../../proposals/cranelift-debug-backend.md), `src/compiler/emit_cl/`.
 Verify: `MS_CRANELIFT=<libcranelift> ms test <fixture>` builds and matches the LLVM output.
