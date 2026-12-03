@@ -5254,6 +5254,27 @@ fn unmatchable(cx Checker, ty UInt32) Bool {
 	return not cx.iface_types.contains(ty)
 }
 
+// Whether two arms of a match give values of kinds that cannot be one type: text,
+// a number, a Bool. Anything that converts (Optional, Result, widths, interfaces)
+// is left to the conversion.
+fn arms_disagree(first, other UInt32) Bool {
+	if first == other { return false }
+	return (
+		value_kind(first) != 0
+		and value_kind(other) != 0
+		and value_kind(first) != value_kind(other)
+	)
+}
+
+fn value_kind(ty UInt32) Int {
+	if ty == TY_STRING { return 1 }
+	if ty == TY_BOOL { return 2 }
+	if is_int_type(ty) { return 3 }
+	if ty == TY_FLOAT64 or ty == TY_FLOAT32 { return 4 }
+
+	return 0
+}
+
 fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
@@ -5450,7 +5471,16 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		cx.locals = saved_locals
 
 		bty := branch_value_ty(cx.hir, body_hir)
-		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID { res_ty = bty }
+
+		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID {
+			res_ty = bty
+		} else if arms_disagree(res_ty, bty) {
+			cx.report(
+				ast.span(body_ast).clone(),
+				"MS3001",
+				f"expected {type_show(cx.hir, res_ty)}, found {type_show(cx.hir, bty)}",
+			)
+		}
 
 		if bare_bind_def != HIR_NONE {
 			wex := cx.hir.push_extra(bare_bind_def)
