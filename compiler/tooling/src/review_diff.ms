@@ -24,16 +24,16 @@ export type DiffSetup {
 
 // The diff's repository-relative path at or above the project root; the project may sit
 // below the checkout root.
-fn locate(root, path String, deleted Bool, present fn(String) Bool) String {
+fn locate(root, path String, deleted Bool, present fn(String) Bool!) String! {
 	var dir = root.clone()
 
 	while true {
 		candidate := join([dir.clone(), path.clone()])
 		probe := if deleted { dirname(candidate) } else { candidate.clone() }
-		if present(probe) { return candidate }
+		if present(probe)? { return ok(candidate) }
 
 		parent := dirname(dir)
-		if parent == dir { return join([root.clone(), path.clone()]) }
+		if parent == dir { return ok(join([root.clone(), path.clone()])) }
 
 		dir = parent
 	}
@@ -65,7 +65,7 @@ fn touched_of(file DiffFile, shown String) TouchedFile {
 export fn diff_setup(
 	files List[DiffFile],
 	root String,
-	present fn(String) Bool,
+	present fn(String) Bool!,
 	read fn(String) String?
 ) DiffSetup {
 	var setup = DiffSetup()
@@ -78,7 +78,10 @@ export fn diff_setup(
 		if extension(name) != ".ms" { continue }
 
 		deleted := file.new.is_empty()
-		absolute := locate(root, name, deleted, present)
+		located := locate(root, name, deleted, present)
+		if located.is_error() { return failed(f"{name}: {located.err().message}") }
+
+		absolute := located.get().clone()
 
 		// a path with no form relative to the project is outside it, like `..` below
 		shown := relative(root, absolute).get_or("")
@@ -91,7 +94,9 @@ export fn diff_setup(
 		var head = ""
 
 		if deleted {
-			if present(absolute) {
+			still := present(absolute)
+			if still.is_error() { return failed(f"{name}: {still.err().message}") }
+			if still.get() {
 				return failed(
 					f"{name}: deleted source still exists in the working tree"
 				)
