@@ -19,6 +19,7 @@ import (
 	is_recv_hold_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
+	iface_param_modes,
 	read_fn_param_default,
 	read_fn_param_type_node,
 	read_fn_param_var,
@@ -576,6 +577,7 @@ fn register_project_funcs(
 								mdecl
 							).clone(),
 							param_is_var: mpvars,
+							param_modes: iface_param_modes(mod.ast, mdecl, mpcount),
 							param_defaults: mpdefs,
 						)
 					)

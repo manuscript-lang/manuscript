@@ -350,6 +350,16 @@ export fn read_fn_param_var(ast Ast, ex, pcount, i Int) Bool {
 	return idx < ast.extra.length() and ast.extra[idx] != 0
 }
 
+// The modes of an interface method's parameters, the receiver first: a call through the
+// interface hands an argument on only where the method declares it `move`.
+export fn iface_param_modes(ast Ast, mdecl UInt32, pcount Int) List[UInt32] {
+	var modes = [0]
+	for i in 0..pcount {
+		modes.append(ast.fn_param_mode(mdecl, i))
+	}
+	return modes
+}
+
 export fn read_fn_param_default(ast Ast, ex, pcount, i Int) UInt32 {
 	idx := ex + 6 + pcount * 4 + i
 	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }

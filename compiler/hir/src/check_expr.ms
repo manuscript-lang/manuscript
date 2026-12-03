@@ -24,6 +24,7 @@ import (
 	is_recv_hold_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
+	iface_param_modes,
 	read_fn_param_default,
 	read_fn_param_type_node,
 	read_fn_param_var,
@@ -1516,6 +1517,7 @@ export fn instantiate_struct(
 					body: HIR_NONE,
 					span: ast.span(mdecl).clone(),
 					param_is_var: mpvars,
+					param_modes: iface_param_modes(ast, mdecl, mpcount),
 					param_defaults: mpdefs,
 				)
 			)

@@ -783,7 +783,23 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_IFACE_CALL {
 		ex := rhs.to_int()
 		self.operand(lhs, USE_READ)
-		self.operands(ex + 3, self.hir.extra[ex + 2].to_int(), USE_READ)
+		fid := self.hir.extra[ex + 1].to_int()
+		modes := if fid < self.hir.funcs.length() {
+			self.hir.funcs[fid].param_modes.clone()
+		} else {
+			List[UInt32]()
+		}
+		argc := self.hir.extra[ex + 2].to_int()
+
+		for i in 0..argc {
+			// Arguments follow the receiver, which is parameter 0.
+			takes := i + 1 < modes.length() and modes[i + 1] == 1
+			how := if takes { USE_TAKE } else { USE_READ }
+			self.operand(self.hir.extra[ex + 3 + i], how)
+			self.run(self.hir.extra[ex + 3 + i])
+		}
+
+		self.run(lhs)
 		self.emit(FE_UNWIND, NO_PLACE, id)
 		return
 	}
