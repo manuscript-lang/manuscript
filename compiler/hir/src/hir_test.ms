@@ -1759,3 +1759,20 @@ test "a map literal takes the value type it is written for" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
+
+test "a pattern that names another instance of the matched enum is reported" {
+	src := """
+		enum Choice[T] {
+			Found(value T)
+			Missing
+		}
+		fn f(c Choice[Int]) Int {
+			match c {
+				Choice[String].Found(v) => return 1
+				Choice[String].Missing => return 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 2)?
+}

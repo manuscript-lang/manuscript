@@ -4049,6 +4049,11 @@ fn var Parser.parse_single_pattern() UInt32 {
 		first_id := self.intern_advance()
 		var node = self.ast.add_node(NK_IDENT, first_id, 0, span.clone())
 
+		// `Choice[String].Found(v)` names the instance a case belongs to.
+		if self.peek() == TK_LBRACKET and self.looks_like_type_args(false) {
+			node = self.parse_bracket_postfix(node)
+		}
+
 		while self.peek() == TK_DOT {
 			self.pos += 1
 

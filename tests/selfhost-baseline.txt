@@ -459,7 +459,6 @@ check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-2
 check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-3
 check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-4
 check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-5
-check diagnostics/types/ms3000-pattern-belongs-to-a-different-alternative-qualify
 check diagnostics/types/ms3000-reachable-fallthrough-in-function-returning-int-end
 check diagnostics/types/ms3000-requires-a-result-or-an-optional-found
 check diagnostics/types/ms3000-requires-an-enclosing-result-declare-this-function
@@ -585,7 +584,6 @@ check diagnostics/types/testdiagnosticsstatecauseandfix-25
 check diagnostics/types/testdiagnosticsstatecauseandfix-27
 check diagnostics/types/testdiagnosticsstatecauseandfix-28
 check diagnostics/types/testdiagnosticsstatecauseandfix-31
-check diagnostics/types/testdiagnosticsstatecauseandfix-33
 check diagnostics/types/testdiagnosticsstatecauseandfix-35
 check diagnostics/types/testdiagnosticsstatecauseandfix-7
 check diagnostics/types/testdiagnosticsstatecauseandfix-9
@@ -689,7 +687,6 @@ check lang/projects/result-argument-scope-second
 check lang/projects/same_name_types
 run lang/closures/closure-closes-captured-resource
 run lang/closures/temp-resource-closes-in-returned-call
-run lang/closures/testfaultsourcelocations-21
 run lang/control-flow/call-depth-runaway
 run lang/control-flow/stack-overflow
 run lang/control-flow/testfaultsourcelocations-23

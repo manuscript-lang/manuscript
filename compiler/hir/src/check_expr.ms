@@ -1662,6 +1662,50 @@ export fn report_unfixed_cases(var cx Checker) Void {
 	cx.unfixed_cases = []
 }
 
+// The enum instance a written `Choice[String]` names, or an error type when it names no
+// generic enum.
+fn written_enum_ty(var cx Checker, ast Ast, apply UInt32) UInt32 {
+	target := ast.lhs(apply)
+	if ast.tag(target) != NK_IDENT { return TY_ERROR }
+
+	eid := cx.enum_id(ast.strings.get(ast.lhs(target)).clone())
+	if eid == null { return TY_ERROR }
+
+	ex := ast.rhs(apply).to_int()
+	targs := (0..ast.extra[ex].to_int()).map(
+		k => resolve_type_node(cx, ast, ast.extra[ex + 1 + k])
+	)
+	if targs.any(t => t == TY_ERROR) { return TY_ERROR }
+
+	return instantiate_enum(cx, eid, targs)
+}
+
+// The declared name of the enum `ty` is, or an instance of.
+fn enum_decl_name(cx Checker, ty UInt32) String {
+	en := cx.hir.enums[enum_idx(ty)]
+	base := en.generic_base or enum_idx(ty).to_uint32() or 0
+	return declared_name(cx.hir.enums[base.to_int()].name)
+}
+
+// Whether a pattern written `Choice[String].Found(v)` names an instance other than the
+// one matched.
+fn pattern_names_other_instance(var cx Checker, ast Ast, pat, scrut_ty UInt32) Bool {
+	var recv = AST_NONE
+
+	if ast.tag(pat) == NK_MEMBER {
+		recv = ast.lhs(pat)
+	} else if ast.tag(pat) == NK_CALL_EXPR and ast.tag(ast.lhs(pat)) == NK_MEMBER {
+		recv = ast.lhs(ast.lhs(pat))
+	}
+
+	if recv == AST_NONE or ast.tag(
+		recv
+	) != NK_TYPE_APPLY { return false }
+
+	written := written_enum_ty(cx, ast, recv)
+	return written != TY_ERROR and written != scrut_ty
+}
+
 // The written payload type of each field of case `cidx`, as nodes of the enum's AST.
 fn enum_case_payload_nodes(ast Ast, decl UInt32, cidx Int) List[UInt32] {
 	ex := ast.rhs(decl).to_int()
@@ -5607,7 +5651,20 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		pat_ast := ast.extra[ex + 1 + ai * 2]
 		body_ast := ast.extra[ex + 1 + ai * 2 + 1]
 		saved_locals := cx.locals.clone()
-		ptag := ast.tag(pat_ast)
+		var ptag = ast.tag(pat_ast)
+
+		if (
+			is_enum_ty(scrut_ty)
+			and pattern_names_other_instance(cx, ast, pat_ast, scrut_ty)
+		) {
+			cx.report(
+				ast.span(pat_ast).clone(),
+				"MS3000",
+				f"pattern belongs to a different alternative; qualify arms with the matched type, {enum_decl_name(cx, scrut_ty)}.<case>",
+			)
+			ptag = 0
+		}
+
 		var pkind = PAT_WILD
 		var pval UInt32 = 0
 		var bind_lids = List[UInt32]()
