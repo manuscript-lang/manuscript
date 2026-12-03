@@ -1,0 +1,50 @@
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+
+import (
+	canonicalize from "@std/os/fs.ms",
+	dirname from "@std/os/path.ms",
+	expect_equal from "@std/test/test.ms",
+
+	map_project from "./map_calls.ms",
+	ProjectMatch, project_matches from "./search_project.ms",
+	check_project_hir_tests from "@hir/check_project.ms",
+	load_project_with_tests from "@project/loader.ms",
+)
+
+// The matches of `query` in the project of the `ms map` fixture, as `ms search` words
+// them.
+fn fixture_matches(query String) List[ProjectMatch]! {
+	path := canonicalize("../../tests/commands/map/diagram-ascii/input/ms.toml")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph.clone())
+	model := map_project(graph.clone(), hir.clone(), dirname(path))
+	return ok(project_matches(graph, hir, model, dirname(path), query))
+}
+
+test "lists a function with its header, place and the calls that use it" {
+	found := fixture_matches("read_number")?
+	expect_equal(found.length(), 1)?
+
+	m := found[0]
+	expect_equal(
+		f"{m.name} {m.kind} {m.path}:{m.line}:{m.column}",
+		"read_number fn src/shapes.ms:13:4",
+	)?
+	expect_equal(m.signature, "fn read_number(text String) Int!Failure")?
+	expect_equal(m.effects, "effects: pure (ambient authority only)")?
+	expect_equal(m.uses.length(), 1)?
+}
+
+test "lists a type with its uses in its own module and in another" {
+	found := fixture_matches("Shape")?
+	expect_equal(found.length(), 1)?
+
+	m := found[0]
+	expect_equal(f"{m.kind} {m.kind_number}", "type 5")?
+	expect_equal(m.uses.length() > 1, true)?
+}
+
+test "lists nothing for a name no declaration fits" {
+	expect_equal(fixture_matches("zzzzqq")?.length(), 0)?
+}
