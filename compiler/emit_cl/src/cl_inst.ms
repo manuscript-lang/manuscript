@@ -294,6 +294,7 @@ import (
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
+	MOP_STR_LINE_AT,
 	MOP_STR_LOWER,
 	MOP_STR_PARSE_INT,
 	MOP_STR_REPEAT,
@@ -837,6 +838,30 @@ fn emit_str_bytes_op(
 		return true
 	}
 
+	if op == MOP_STR_LINE_AT {
+		ex := bv.to_int()
+		fn_id := rt_declare(
+			rt,
+			"msrt_string_line_at",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[
+				cx.vals[a.to_int()],
+				cx.vals[f.extra[ex].to_int()],
+				out,
+				cx.vals[f.extra[ex + 1].to_int()],
+			],
+			0,
+		)
+		cx.vals[i] = out
+		return true
+	}
+
 	if op == MOP_STR_SPLIT_AT {
 		ex := bv.to_int()
 		fn_id := rt_declare(
@@ -933,11 +958,24 @@ fn emit_str_bytes_op(
 			[
 				cx.vals[a.to_int()],
 				cx.vals[f.extra[ex].to_int()],
-				ms_cl_iconst(b, CL_I8, 1),
+				ms_cl_icmp(
+					b,
+					CL_NE,
+					cx.vals[f.extra[ex + 2].to_int()],
+					ms_cl_iconst(b, CL_I64, 0),
+				),
 				cx.vals[f.extra[ex + 1].to_int()],
 			],
 			1,
 		)
+
+		// Without a default the runtime posts a fault: leave at once.
+		flag := ms_cl_load_mem(b, CL_I8, CL_NOTRAP, cx.unwind_ptr, 0)
+		set := ms_cl_icmp(b, CL_NE, flag, ms_cl_iconst(b, CL_I8, 0))
+		empty List[UInt32] := []
+		go_on := ms_cl_block_new(b)
+		ms_cl_brif(b, set, rt.leave_blk, empty, go_on, empty)
+		ms_cl_enter(b, go_on)
 		cx.vals[i] = rets[0]
 		return true
 	}

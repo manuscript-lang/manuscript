@@ -85,6 +85,7 @@ import (
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
+	MOP_STR_LINE_AT,
 	MOP_STR_LOWER,
 	MOP_STR_PARSE_INT,
 	MOP_STR_REPEAT,
@@ -197,7 +198,9 @@ export fn is_binary_val_op(op UInt8) Bool {
 }
 
 // The map pointer in `a` and three operands in the extra table.
-export fn is_extra_triple_val_op(op UInt8) Bool => op == MOP_MAP_UPDATE
+export fn is_extra_triple_val_op(op UInt8) Bool {
+	return op == MOP_MAP_UPDATE or op == MOP_STR_SCALAR_AT
+}
 
 export fn is_extra_pair_val_op(op UInt8) Bool {
 	return (
@@ -207,10 +210,10 @@ export fn is_extra_pair_val_op(op UInt8) Bool {
 		or op == MOP_STR_SLICE
 		or op == MOP_STR_VIEW
 		or op == MOP_STR_SPLIT_AT
+		or op == MOP_STR_LINE_AT
 		or op == MOP_STR_REPLACE
 		or op == MOP_BYTES_INDEX_OF_BYTE
 		or op == MOP_BYTES_VIEW
-		or op == MOP_STR_SCALAR_AT
 	)
 }
 

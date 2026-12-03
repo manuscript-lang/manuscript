@@ -127,9 +127,7 @@ import (
 	HK_STR_CLONE,
 	HK_STR_CONCAT,
 	HK_STR_FIND_CHAR,
-	HK_STR_LEN,
 	HK_STR_LIT,
-	HK_STR_SCALAR_TEXT,
 	HK_TRY,
 	HK_WHILE,
 	HirEnum,
@@ -3800,10 +3798,6 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		iter_h := check_expr(cx, ast, iter_ast)
 		ity := cx.hir.ty(iter_h)
-		recv_text := chars_receiver(cx, iter_h)
-		if recv_text != HIR_NONE {
-			return check_for_chars(cx, ast, recv_text, vname, body_ast, span)
-		}
 
 		if is_list_ty(ity) {
 			ety := cx.list_elem(ity)
@@ -3960,62 +3954,6 @@ fn check_try_enclosing(var cx Checker, operand UInt32, move span Span) Void {
 		"MS3000",
 		f"'?' requires the same error type; this function returns {type_show(cx.hir, ret)} but the operand fails with {type_show(cx.hir, failed)}, so change the return error type or translate the error with map_error",
 	)
-}
-
-// The text a `for` over `text.chars()` reads in place, or HIR_NONE when the source is
-// anything else.
-fn chars_receiver(cx Checker, iter_h UInt32) UInt32 {
-	if cx.hir.tag(iter_h) != HK_CALL { return HIR_NONE }
-	if cx.hir.funcs[cx.hir.lhs(iter_h).to_int()].name != "msrt_string_chars" { return HIR_NONE }
-
-	return cx.hir.extra[cx.hir.rhs(iter_h).to_int() + 1]
-}
-
-// `for c in text.chars()`: the loop reads each scalar from the text by byte offset, so no list
-// of them is built. The offset moves past the scalar before the body runs, so
-// `continue` needs no step of its own.
-fn check_for_chars(
-	var cx Checker,
-	ast Ast,
-	text_h UInt32,
-	vname String,
-	body_ast UInt32,
-	move span Span,
-) UInt32 {
-	n := cx.hir.tags.length()
-	t_id := cx.declare_local(f"__chars_t_{n}", TY_STRING, false)
-	p_id := cx.declare_local(f"__chars_p_{n}", TY_INT, true)
-	vid := cx.declare_local(vname, TY_STRING, false)
-	t_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, t_id, text_h, span.clone())
-	zero := cx.emit_int_lit(TY_INT, 0, span.clone())
-	p_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, p_id, zero, span.clone())
-	t_get := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, t_id, 0, span.clone())
-	size := cx.hir.add_node(HK_STR_LEN, TY_INT, t_get, 0, span.clone())
-	p_get := cx.hir.add_node(HK_LOCAL_GET, TY_INT, p_id, 0, span.clone())
-	more := cx.hir.add_node(HK_CMP_LT, TY_BOOL, p_get, size, span.clone())
-	t_get2 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, t_id, 0, span.clone())
-	p_get2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, p_id, 0, span.clone())
-	scalar := cx.hir.add_node(
-		HK_STR_SCALAR_TEXT,
-		TY_STRING,
-		t_get2,
-		p_get2,
-		span.clone(),
-	)
-	v_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, vid, scalar, span.clone())
-	v_get := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, vid, 0, span.clone())
-	width := cx.hir.add_node(HK_STR_LEN, TY_INT, v_get, 0, span.clone())
-	p_get3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, p_id, 0, span.clone())
-	next := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, p_get3, width, span.clone())
-	p_set := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, p_id, next, span.clone())
-	cx.loop_depth += 1
-
-	body_h := check_block(cx, ast, body_ast)
-	cx.loop_depth -= 1
-
-	loop_body := cx.emit_block_expr(TY_VOID, [v_def, p_set, body_h], span.clone())
-	loop_h := cx.hir.add_node(HK_WHILE, TY_VOID, more, loop_body, span.clone())
-	return cx.emit_block_expr(TY_VOID, [t_def, p_def, loop_h], span)
 }
 
 // The position of method `fid` among the methods of interface type `ity`.

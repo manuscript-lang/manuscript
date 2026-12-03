@@ -1949,12 +1949,8 @@ export fn emit_str_method(
 		off_h := args[0]
 		var def_h = HIR_NONE
 
-		if argc >= 2 {
-			def_h = args[1]
-		} else {
-			z_idx := cx.hir.add_int(-1)
-			def_h = cx.hir.add_node(HK_INT_LIT, TY_INT, z_idx, 0, span.clone())
-		}
+		// Without a default an offset that starts no scalar faults (`HIR_NONE`).
+		if argc >= 2 { def_h = args[1] }
 
 		hex := cx.hir.push_extra(off_h)
 		_d := cx.hir.push_extra(def_h)
