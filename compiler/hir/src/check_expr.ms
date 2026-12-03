@@ -2458,6 +2458,27 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 	return TY_ERROR
 }
 
+// `x := ok(1)` or `x := error(...)` with no annotation: the other half of the `Result`
+// is fixed by nothing, and C asks for it to be written.
+fn report_uninferred_result(var cx Checker, ast Ast, init UInt32) Void {
+	if ast.tag(init) != NK_CALL { return }
+
+	callee := ast.strings.get(ast.lhs(init)).clone()
+	if callee != "ok" and callee != "error" { return }
+	if cx.locals.get(
+		callee
+	) != null or cx.fn_id(
+		callee
+	) != null { return }
+
+	var_name := if callee == "ok" { "E" } else { "T" }
+	cx.report(
+		ast.span(init).clone(),
+		"MS3080",
+		f"cannot infer constructor type argument {var_name}; write the type arguments, e.g. Box[Int](...), or annotate the binding",
+	)
+}
+
 export fn check_block(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if node == AST_NONE { return HIR_NONE }
 
@@ -2615,6 +2636,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if tag == NK_LET or tag == NK_VAR {
 		name := ast.strings.get(ast.lhs(node)).clone()
 		init := check_expr(cx, ast, ast.rhs(node))
+		report_uninferred_result(cx, ast, ast.rhs(node))
+
 		ity := cx.hir.ty(init)
 		if cx.hir.tag(init) == HK_LOCAL_GET and cx.needs_close(ity) {
 			cx.moved_locals[cx.hir.lhs(init)] = true
@@ -5963,6 +5986,34 @@ fn check_call(
 
 		cx.bump_purity(PURITY_EFFECTFUL)
 		return cx.hir.add_node(HK_PRINT, TY_VOID, str_arg, 0, span)
+	}
+
+	if (
+		argc == 0
+		and (name == "List" or name == "Set" or name == "Map")
+		and cx.locals.get(name) == null
+		and cx.fn_id(name) == null
+		and cx.struct_id(name) == null
+	) {
+		// A collection written without type arguments takes them from the context.
+		if name == "List" and is_list_ty(expected_ret) {
+			return cx.hir.add_node(HK_LIST_NEW, expected_ret, HIR_NONE, 0, span)
+		}
+		if (
+			(name == "Set" and is_set_ty(expected_ret))
+			or (name == "Map" and is_map_ty(expected_ret))
+		) {
+			return cx.hir.add_node(HK_MAP_NEW, expected_ret, HIR_NONE, 0, span)
+		}
+
+		for var_name in (if name == "Map" { ["T", "U"] } else { ["T"] }) {
+			cx.report(
+				span.clone(),
+				"MS3080",
+				f"cannot infer constructor type argument {var_name}; write the type arguments, e.g. Box[Int](...), or annotate the binding",
+			)
+		}
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 	}
 
 	if name == "ok" and cx.locals.get("ok") == null and cx.fn_id("ok") == null {
