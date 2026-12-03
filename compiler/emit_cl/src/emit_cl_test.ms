@@ -71,6 +71,8 @@ import (
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
+	MOP_STR_JOIN,
+	MOP_STR_JOIN_GROW,
 	MirEnum,
 	MirModule,
 	MirStruct,
@@ -503,6 +505,40 @@ test "interface thunk with narrow var scalar param lowers cleanly" {
 		],
 		uses_runtime: false,
 	)
+	obj_res := emit_cranelift_object(cl_lib, mod)
+	expect_true(not obj_res.is_error())?
+	expect_true(obj_res.get().length() > 100)?
+}
+
+test "emits MOP_STR_JOIN and MOP_STR_JOIN_GROW in Cranelift" {
+	cl_lib := environment().get_or(Map[String, String]()).get("MS_CRANELIFT") or ""
+	if cl_lib.is_empty() { return }
+
+	var f = mir_func_new(
+		"str_join_demo",
+		false,
+		0,
+		[MIR_TY_STRING, MIR_TY_INT],
+		MIR_TY_STRING,
+	)
+	bb := f.new_block()
+	msp := f.spans[0].clone()
+	sp := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, msp.clone())
+	iv := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, msp.clone())
+	si := f.add_string("=")
+	sc := f.emit(bb, MOP_SCONST, MIR_TY_STRING, si, 0, msp.clone())
+	ex0 := f.push_extra(3)
+	_e0 := f.push_extra(sp)
+	_e1 := f.push_extra(sc)
+	_e2 := f.push_extra(iv)
+	j0 := f.emit(bb, MOP_STR_JOIN, MIR_TY_STRING, 0, ex0, msp.clone())
+	ex1 := f.push_extra(2)
+	_e3 := f.push_extra(j0)
+	_e4 := f.push_extra(sc)
+	j1 := f.emit(bb, MOP_STR_JOIN_GROW, MIR_TY_STRING, 0, ex1, msp.clone())
+	f.terminate(bb, MOP_RET, j1, 0, msp)
+
+	mod := MirModule(funcs: [f], uses_runtime: true)
 	obj_res := emit_cranelift_object(cl_lib, mod)
 	expect_true(not obj_res.is_error())?
 	expect_true(obj_res.get().length() > 100)?

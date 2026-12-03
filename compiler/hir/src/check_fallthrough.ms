@@ -22,6 +22,7 @@ import (
 	type_show from "./type_show.ms",
 	TY_ERROR, TY_NEVER, TY_VOID, is_result_ty from "./types.ms",
 	AST_NONE, Ast, NK_BLOCK from "@syntax/ast.ms",
+	Span from "@syntax/span.ms",
 )
 
 // Whether control can reach the end of a statement.
@@ -135,6 +136,24 @@ fn hir_flow_of(cx Checker, node UInt32) Flow {
 	return falls()
 }
 
+// A plain function is reported at its `fn`, a method at its name after the receiver's
+// dot.
+fn fallthrough_at(cx Checker, at Span) Span {
+	file := at.file.to_int()
+	if file >= cx.sources.length() { return at.clone() }
+
+	bytes := cx.sources[file].view_bytes()
+	var pos = at.start.to_int()
+	while (
+		pos < at.end.to_int()
+		and bytes.get_or(pos, 0) != 46
+		and bytes.get_or(pos, 0) != 40
+	) { pos += 1 }
+	if bytes.get_or(pos, 0) != 46 { return at.clone() }
+
+	return Span(at.file, (pos + 1).to_uint32() or 0, at.end)
+}
+
 export fn check_hir_fallthrough(
 	var cx Checker,
 	fn_idx Int,
@@ -174,7 +193,7 @@ export fn check_hir_fallthrough(
 
 	ret := type_show(cx.hir, f.ret_type)
 	cx.report(
-		f.span.clone(),
+		fallthrough_at(cx, f.span),
 		"MS3000",
 		f"reachable fallthrough in function returning {ret}; end every path with 'return <{ret}>' (or make the last branch return)",
 	)

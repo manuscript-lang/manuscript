@@ -695,6 +695,7 @@ fn check_lambda(
 	saved_locals := cx.locals
 	saved_lnames := cx.local_names
 	saved_lsites := cx.local_sites
+	saved_ldepths := cx.local_depths
 	saved_ltypes := cx.local_types
 	saved_lmut := cx.local_mut
 	saved_ltemp := cx.local_temp
@@ -710,6 +711,7 @@ fn check_lambda(
 	cx.locals = Map[String, UInt32]()
 	cx.local_names = []
 	cx.local_sites = []
+	cx.local_depths = []
 	cx.local_types = []
 	cx.local_mut = []
 	cx.local_temp = []
@@ -912,6 +914,7 @@ fn check_lambda(
 	cx.locals = saved_locals
 	cx.local_names = saved_lnames
 	cx.local_sites = saved_lsites
+	cx.local_depths = saved_ldepths
 	cx.local_types = saved_ltypes
 	cx.local_mut = saved_lmut
 	cx.local_temp = saved_ltemp
@@ -1355,6 +1358,7 @@ fn try_bound_method(
 	saved_locals := cx.locals
 	saved_lnames := cx.local_names
 	saved_lsites := cx.local_sites
+	saved_ldepths := cx.local_depths
 	saved_ltypes := cx.local_types
 	saved_lmut := cx.local_mut
 	saved_ltemp := cx.local_temp
@@ -1367,6 +1371,7 @@ fn try_bound_method(
 	cx.locals = Map[String, UInt32]()
 	cx.local_names = []
 	cx.local_sites = []
+	cx.local_depths = []
 	cx.local_types = []
 	cx.local_mut = []
 	cx.local_temp = []
@@ -1476,6 +1481,7 @@ fn try_bound_method(
 	cx.locals = saved_locals
 	cx.local_names = saved_lnames
 	cx.local_sites = saved_lsites
+	cx.local_depths = saved_ldepths
 	cx.local_types = saved_ltypes
 	cx.local_mut = saved_lmut
 	cx.local_temp = saved_ltemp
@@ -2081,6 +2087,7 @@ export fn instantiate_struct(
 		saved_locals := cx.locals
 		saved_lnames := cx.local_names
 		saved_lsites := cx.local_sites
+		saved_ldepths := cx.local_depths
 		saved_ltypes := cx.local_types
 		saved_lmut := cx.local_mut
 		saved_narrowed := cx.narrowed
@@ -2089,6 +2096,7 @@ export fn instantiate_struct(
 		cx.locals = Map[String, UInt32]()
 		cx.local_names = []
 		cx.local_sites = []
+		cx.local_depths = []
 		cx.local_types = []
 		cx.local_mut = []
 		cx.narrowed = Map[String, UInt32]()
@@ -2129,6 +2137,7 @@ export fn instantiate_struct(
 		cx.locals = saved_locals
 		cx.local_names = saved_lnames
 		cx.local_sites = saved_lsites
+		cx.local_depths = saved_ldepths
 		cx.local_types = saved_ltypes
 		cx.local_mut = saved_lmut
 		cx.narrowed = saved_narrowed
@@ -3531,6 +3540,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return cx.emit_discard_close(init, span)
 		}
 
+		cx.check_shadow(name, cx.block_depth(), span.clone(), tag == NK_VAR)
+
 		id := cx.declare_local(name, ity, tag == NK_VAR)
 		cx.track_binding(id, span.clone())
 
@@ -3585,6 +3596,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		final_ty := ann_ty
+		cx.check_shadow(name, cx.block_depth(), span.clone(), is_mut)
+
 		id := cx.declare_local(name, final_ty, is_mut)
 		cx.track_binding(id, span.clone())
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
@@ -3801,7 +3814,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			rex := ast.rhs(iter_ast).to_int()
 			start_h := check_expr(cx, ast, ast.extra[rex])
 			end_h := check_expr(cx, ast, ast.extra[rex + 1])
-			vid := cx.declare_local(vname, TY_INT, false)
+			vid := cx.declare_loop_var(vname, TY_INT, span.clone())
 			cx.loop_depth += 1
 
 			body_h := check_block(cx, ast, body_ast)
@@ -3818,7 +3831,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		if is_list_ty(ity) {
 			ety := cx.list_elem(ity)
-			vid := cx.declare_local(vname, ety, false)
+			vid := cx.declare_loop_var(vname, ety, span.clone())
 			cx.loop_depth += 1
 
 			body_h := check_block(cx, ast, body_ast)
@@ -3859,7 +3872,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			ety := TY_STRUCT_BASE + esid
 			lt := cx.intern_list_ty(ety)
 			entries_h := cx.hir.add_node(HK_MAP_ENTRIES, lt, iter_h, esid, span.clone())
-			vid := cx.declare_local(vname, ety, false)
+			vid := cx.declare_loop_var(vname, ety, span.clone())
 			cx.loop_depth += 1
 
 			body_h := check_block(cx, ast, body_ast)
@@ -3874,7 +3887,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			ety := set_elem(cx, ity)
 			lt := cx.intern_list_ty(ety)
 			members := cx.hir.add_node(HK_MAP_KEYS, lt, iter_h, 0, span.clone())
-			vid := cx.declare_local(vname, ety, false)
+			vid := cx.declare_loop_var(vname, ety, span.clone())
 			cx.loop_depth += 1
 
 			body_h := check_block(cx, ast, body_ast)
@@ -4095,7 +4108,7 @@ fn check_for_iterator(
 	}
 
 	vty := nullable_inner(opt_ty)
-	vid := cx.declare_local(vname, vty, false)
+	vid := cx.declare_loop_var(vname, vty, span.clone())
 	r_id := cx.declare_compiler(f"__for_r_{cx.hir.tags.length()}", opt_ty, false)
 	recv_arg := if recv_ptr != HIR_NONE {
 		recv_ptr

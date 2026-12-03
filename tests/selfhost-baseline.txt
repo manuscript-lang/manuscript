@@ -72,11 +72,9 @@ check diagnostics/syntax/format-testformatexpressionlayouts-25
 check diagnostics/syntax/format-testformatexpressionlayouts-26
 check diagnostics/syntax/ms1000-a-pipe-step-is-a-function-name-11
 check diagnostics/syntax/ms1000-an-arm-value-must-be-its-final
-check diagnostics/syntax/ms1000-assignment-requires-a-local-binding-name-or
 check diagnostics/syntax/ms1000-expected-a-module-declaration-or-import-found
 check diagnostics/syntax/ms1000-expected-found-number-1-block-headers-fn
 check diagnostics/syntax/ms1000-expected-found-number-1-block-headers-fn-2
-check diagnostics/syntax/ms1000-function-types-and-case-payloads-cannot-have
 check diagnostics/syntax/ms1000-impl-was-removed-declare-each-method-beside-81
 check diagnostics/syntax/ms1000-let-is-not-a-manuscript-declaration-keyword
 check diagnostics/syntax/ms1000-module-level-holds-only-constants-name-value-3
@@ -90,8 +88,6 @@ check diagnostics/syntax/ms1001-invalid-unicode-scalar-escape-use-1-to-2
 check diagnostics/syntax/ms1001-unknown-text-escape-q-valid-escapes-are-3
 check diagnostics/syntax/ms1001-unterminated-text-literal-text-must-close-with-7
 check diagnostics/syntax/ms1001-unterminated-text-literal-text-must-close-with-8
-check diagnostics/syntax/reserved-word-as-variable-name
-check diagnostics/syntax/var-self-parameter
 check diagnostics/types/assigned-element-needs-clone
 check diagnostics/types/borrowed-place-into-var-needs-clone
 check diagnostics/types/bound-method-mutated-in-closure
@@ -136,9 +132,7 @@ check diagnostics/types/diag-none-plain-value
 check diagnostics/types/diag-promise-entry-needs-result
 check diagnostics/types/diag-return-mismatch-site
 check diagnostics/types/diag-shadows-enclosing-for-variable
-check diagnostics/types/diag-shadows-enclosing-if-block
 check diagnostics/types/diag-shadows-enclosing-lambda-parameter
-check diagnostics/types/diag-shadows-enclosing-parameter
 check diagnostics/types/diag-string-index-explains
 check diagnostics/types/diag-try-in-lambda-needs-result
 check diagnostics/types/diag-type-set-as-value
@@ -257,7 +251,6 @@ check diagnostics/types/result-or-default
 check diagnostics/types/return-bytes-view
 check diagnostics/types/return-string-view
 check diagnostics/types/return-view-of-temporary
-check diagnostics/types/scripts-repo-check-teststandardsyntaxgate-2
 check diagnostics/types/self-type-in-result
 check diagnostics/types/self-type-mismatch
 check diagnostics/types/shape-interface-mismatch
@@ -309,7 +302,6 @@ check diagnostics/types/testgenericrecursionandnamespacerules-2
 check diagnostics/types/testgenericrecursionandnamespacerules-7
 check diagnostics/types/testinherentimplrejections-4
 check diagnostics/types/testinherentimplrejections-5
-check diagnostics/types/testinherentimplrejections-7
 check diagnostics/types/testinterfacehintdoesnotrecommendinvalidimplemen-1
 check diagnostics/types/testinterfacehintdoesnotrecommendinvalidimplemen-2
 check diagnostics/types/testinterfacehintdoesnotrecommendinvalidimplemen-3
