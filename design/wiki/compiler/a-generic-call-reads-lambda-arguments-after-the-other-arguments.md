@@ -7,4 +7,7 @@
 - An optional function context (`(fn(T) U)?`) types the lambda from the function inside; an expression-bodied lambda checks its body against the expected result.
 - A `Never` initializer fits any declared type.
 
-Open: explicit type arguments on a method value (`recv.generic[Int]`), receivers like `fn Box[fn(Int) T].apply`, and `MS3080` "cannot infer type arguments" for a call whose lambdas bind nothing.
+- `recv.generic[Int]` parses as an index when no `(` or `.` follows; `generic_method_value` reads an index that names a type as the method's type argument.
+- A free-function call that leaves a type parameter unbound while a lambda parameter waited on it reports `MS3080` "cannot infer type arguments" and each waiting lambda parameter; such a lambda binds nothing. Other unbound parameters still default to `Int`, because generic enum arguments bind nothing yet.
+
+Open: receivers like `fn Box[fn(Int) T].apply` (the parser keeps no pattern for a non-name receiver argument), and binding type parameters through generic enum arguments.

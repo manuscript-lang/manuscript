@@ -395,7 +395,6 @@ check diagnostics/types/diag-generic-argument-shape
 check diagnostics/types/diag-generic-callback-arity
 check diagnostics/types/diag-idiom-int-constructor
 check diagnostics/types/diag-idiom-string-constructor
-check diagnostics/types/diag-infer-callbacks-no-invalid
 check diagnostics/types/diag-map-callback-mismatch-named
 check diagnostics/types/diag-map-callback-mismatch-positional
 check diagnostics/types/diag-match-missing-arm
@@ -808,7 +807,6 @@ run lang/faults/testfaultsourcelocations-11
 run lang/faults/testfaultsourcelocations-22
 run lang/faults/testfaultsourcelocations-9
 run lang/faults/testnativeprofileexitandflush-2
-run lang/faults/var-local-lent-callee-fault-closes
 run lang/functions/testfaultsourcelocations-20
 run lang/functions/testlistinsertfaultlocations-3
 run lang/functions/testparameterlessentrysignature-2
@@ -817,6 +815,7 @@ run lang/functions/testparameterlessentrysignature-6
 run lang/functions/testrunawayrecursionisafault-1
 run lang/fuzz/run/seed-0045
 run lang/generics/generic-getter-resource-closes-at-scope-end
+run lang/generics/self-in-methods
 run lang/interfaces/interface-box-freed-with-resource
 run lang/interfaces/interface-operation-default
 run lang/interfaces/interface-value-closes-resource-payload
@@ -868,7 +867,6 @@ run lang/records/close-var-param-reassign
 run lang/records/map-get-resource-read-in-place
 run lang/records/move-receiver-assigns-and-closes
 run lang/sets/testfaultsourcelocations-14
-run lang/stdlib/bigint-divide-by-zero
 run lang/stdlib/close-conditional-move
 run lang/stdlib/close-interface-parameter-temporary
 run lang/stdlib/close-move-parameter-unused
@@ -895,4 +893,5 @@ run lang/stdlib/map-handle-values
 run lang/stdlib/sorted-map-uncopyable-values
 run lang/stdlib/stdin-successive-handles-one-stream
 run lang/stdlib/task-stack-overflow
+run lang/strings/string-chars-loop
 run lang/try-result/entry-ranges-ok
