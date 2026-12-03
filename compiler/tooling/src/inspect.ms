@@ -233,7 +233,8 @@ fn func_at(hir HirModule, file, at Int) Int {
 	for i in 0..hir.funcs.length() {
 		f := hir.funcs[i]
 		if (
-			f.span.file.to_int() == file
+			f.adapter_of < 0
+			and f.span.file.to_int() == file
 			and f.span.start.to_int() <= at
 			and at < f.span.end.to_int()
 		) {
@@ -272,6 +273,9 @@ fn collect_locals(
 		f := hir.funcs[i]
 		file := f.span.file.to_int()
 		if file >= paths.length() or paths[file].is_empty() { continue }
+
+		// An adapter's locals are not written anywhere in the source.
+		if f.adapter_of >= 0 { continue }
 
 		source := graph.modules[file].source
 		owner := written_name(f.name)

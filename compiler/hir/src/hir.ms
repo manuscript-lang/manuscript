@@ -217,6 +217,10 @@ export type HirFunc {
 	raw_ret_type UInt32 = 0
 	// What the extern's failures name as their subject (`filesystem`).
 	status_domain String = "runtime"
+	// A function value's adapter: the function it forwards to, or -1. Every function
+	// value takes its environment first, so a plain function used as a value is reached
+	// through one adapter of this kind, shared by every reference to it.
+	adapter_of Int = -1
 }
 
 // The checked type of a module-level constant, by the module's file index and the name.

@@ -1526,3 +1526,18 @@ test "checks match exhaustiveness on Optional, Result, Bool, Int, and interfaces
 	expect_true(msgs[2].contains("non-exhaustive match on Bool"))?
 	expect_true(msgs[3].contains("non-exhaustive match on Int"))?
 }
+
+// A function used as a value is reached through one adapter, however often it is used.
+test "shares one adapter among the references to a function" {
+	src := """
+		fn double(x Int) Int => x * 2
+		fn apply(f fn(Int) Int, x Int) Int => f(x)
+		fn main() Int => apply(double, 3) + apply(double, 4)
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	adapters := hir.funcs.filter(f => f.adapter_of >= 0)
+	expect_equal(adapters.length(), 1)?
+	expect_equal(hir.funcs[adapters[0].adapter_of].name, "double")?
+}
