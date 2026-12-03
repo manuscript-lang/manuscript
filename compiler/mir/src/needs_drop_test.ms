@@ -86,3 +86,17 @@ test "a boxed enum owns even with no owned payload" {
 	module := MirModule(funcs: [], enums: [en])
 	expect_true(type_needs_drop(module, 10000))?
 }
+
+test "a boxed optional owns its block even when the payload is plain" {
+	module := MirModule(
+		funcs: [],
+		structs: [
+			record(
+				"Node",
+				[MIR_TY_INT, MIR_TY_NULLABLE_BASE + struct_ty(0)],
+			)
+		],
+		boxed_opts: [struct_ty(0)],
+	)
+	expect_true(type_needs_drop(module, struct_ty(0)))?
+}

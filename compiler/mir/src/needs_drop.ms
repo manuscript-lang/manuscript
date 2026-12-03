@@ -13,6 +13,7 @@ import (
 	MIR_TY_STRUCT_BASE,
 	MirModule,
 	MirStruct,
+	is_boxed_opt,
 	mir_result_err,
 	mir_result_ok
 ) from "./mir.ms"
@@ -39,8 +40,12 @@ fn owns_under(module MirModule, structs, enums List[Bool], ty UInt32) Bool {
 	}
 
 	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+		// A boxed optional is a heap block whatever it holds: dropping it frees the
+		// block.
+		if is_boxed_opt(module, ty) { return true }
 		return owns_under(module, structs, enums, ty - MIR_TY_NULLABLE_BASE)
 	}
+
 	if ty >= MIR_TY_RESULT_BASE {
 		return (
 			owns_under(module, structs, enums, mir_result_ok(module, ty))
@@ -130,6 +135,7 @@ export fn type_needs_drop(module MirModule, ty UInt32) Bool {
 		result_oks: module.result_oks.clone(),
 		result_errs: module.result_errs.clone(),
 		error_struct_ty: module.error_struct_ty,
+		boxed_opts: module.boxed_opts.clone(),
 	)
 	mark_owners(copy)
 	return owns_under(copy, copy.owns_structs, copy.owns_enums, ty)
