@@ -9,7 +9,7 @@
 
 - Problem: ms1 never frees anything, so a program it builds uses about 4x the memory of C `ms` (74 vs 18 MB to check one file).
 - Change: extend `compiler/own`'s `FnOwnFacts` (`move_nodes`, `skip_closes`, `cond_closes`, `owner_locals`, block/return/break/continue `exit_drops`) and pass `OwnResult` into `lower_hir_with_own`, emitting `MOP_DROP` plus real `%MsTypeDesc` drop/copy glue in `emit` and `emit_cl`.
-- Decision: accepted after skeptical review; no new `compiler/flow` package needed.
+- Decision: accepted after skeptical review. Drops, closes and the ownership diagnostics are read from one flow graph per function in `compiler/flow` (see the wiki page on that graph).
 
 ## Motivation
 

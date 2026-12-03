@@ -506,10 +506,14 @@ export fn analyze(flow Flow) Facts {
 	var entry = flow.blocks.map(b => List[UInt8]())
 	entry[0] = (0..count).map(p => ST_UNINIT)
 
+	// A block waits in the list once however many of its predecessors changed.
 	var work = [0]
+	var queued = flow.blocks.map(b => false)
+	queued[0] = true
 
 	while not work.is_empty() {
 		block := work.pop() or 0
+		queued[block] = false
 		var state = entry[block].clone()
 		for event in flow.blocks[block].events {
 			step(flow, views.taken, state, event)
@@ -518,7 +522,10 @@ export fn analyze(flow Flow) Facts {
 		for next in flow.blocks[block].succs {
 			if entry[next].is_empty() {
 				entry[next] = state.clone()
-				work.append(next)
+				if not queued[next] {
+					queued[next] = true
+					work.append(next)
+				}
 				continue
 			}
 
@@ -533,7 +540,10 @@ export fn analyze(flow Flow) Facts {
 				}
 			}
 
-			if changed { work.append(next) }
+			if changed and not queued[next] {
+				queued[next] = true
+				work.append(next)
+			}
 		}
 	}
 
