@@ -749,6 +749,7 @@ fn check_lambda(
 	}
 	lam_fid := cx.hir.funcs.length().to_uint32() or 0
 	lam_name := f"__lam_{lam_fid}"
+	cx.record_unwind_closes(lam_fid, span.clone())
 	cx.body_nodes.append(AST_NONE)
 	cx.body_mod_ids.append(0)
 	cx.fn_decl_nodes.append(AST_NONE)

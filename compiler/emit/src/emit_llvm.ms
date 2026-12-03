@@ -20,6 +20,7 @@ import (
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
 	MIR_TY_FN_BASE,
+	MIR_TY_INT,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
 	MIR_TY_INT8,
@@ -206,6 +207,7 @@ fn raw_pair_types(module MirModule, pty UInt32) List[String] {
 	if is_extern_direct(inner) {
 		return ["i8", if inner == MIR_TY_BOOL { "i8" } else { llvm_ty(module, inner) }]
 	}
+	if is_int_record(module, inner) { return ["i8", "i64"] }
 
 	return ["i8", "ptr"]
 }
@@ -247,6 +249,15 @@ fn is_word(module MirModule, ty UInt32) Bool {
 		and ty < MIR_TY_ENUM_BASE
 		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
 	)
+}
+
+// A record of one `Int` (`Duration`), which a native takes as that `Int` where it is
+// optional.
+fn is_int_record(module MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
+
+	fields := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].field_types
+	return fields.length() == 1 and fields[0] == MIR_TY_INT
 }
 
 fn is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
@@ -2149,6 +2160,12 @@ fn emit_inst(
 								f"{llvm_ty(module, inner_id)} %ev_{id}_{ai}"
 							)
 						}
+					} else if is_int_record(module, inner_id) {
+						// A record of one `Int` (`Duration?`) passes that `Int`.
+						lines.append(
+							f"  %evw_{id}_{ai} = extractvalue {llvm_ty(module, inner_id)} %ev_{id}_{ai}, 0"
+						)
+						arg_strs.append(f"i64 %evw_{id}_{ai}")
 					} else {
 						ity := llvm_ty(module, inner_id)
 						lines.append(f"  %eva_{id}_{ai} = alloca {ity}")
@@ -3286,6 +3303,8 @@ export fn emit_llvm_ir(module MirModule) String {
 								llvm_ty(module, inner_id)
 							}
 						)
+					} else if is_int_record(module, inner_id) {
+						ptys.append("i64")
 					} else {
 						ptys.append("ptr")
 					}

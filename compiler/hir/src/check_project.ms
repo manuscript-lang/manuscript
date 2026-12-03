@@ -1458,6 +1458,12 @@ fn check_project_hir_opts(
 			}
 
 			cx.type_subst = Map[String, UInt32]()
+			if not cx.hir.funcs[i].is_extern {
+				cx.record_unwind_closes(
+					i.to_uint32() or 0,
+					cx.hir.funcs[i].span.clone(),
+				)
+			}
 			cx.hir.funcs[i].purity = cx.current_purity
 			cx.hir.funcs[i].local_names = cx.local_names.clone()
 			cx.hir.funcs[i].local_types = cx.local_types.clone()
@@ -1483,6 +1489,13 @@ fn check_project_hir_opts(
 		synthesize_test_main(cx, test_fids, test_mods, run_files, run_plain)
 	}
 
+	// The runtime's cancel state, which lowering tests after a call that may park.
+	here := cx.hir.spans[0].clone()
+	_u := cx.runtime_fn("msrt_unwinding", [], TY_BOOL, here.clone())
+	_p := cx.runtime_fn("msrt_unwinding_pause", [], TY_VOID, here.clone())
+	_r := cx.runtime_fn("msrt_unwinding_resume", [], TY_VOID, here.clone())
+	_s := cx.runtime_fn("msrt_shield_enter", [], TY_VOID, here.clone())
+	_x := cx.runtime_fn("msrt_shield_exit", [], TY_VOID, here)
 	order_diagnostics(cx.hir.diags)
 	attach_message_fixes(cx.hir.diags, graph)
 	return cx.hir

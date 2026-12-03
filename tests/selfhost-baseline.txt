@@ -1018,6 +1018,8 @@ check lang/fuzz/types/seed-0249
 check lang/projects/error-boundaries-conformance-test
 check lang/projects/library
 check lang/projects/library-main
+check lang/projects/logging
+check lang/projects/logging-records
 check lang/projects/map-remove-conformance-test
 check lang/projects/opaque-reject-case-build
 check lang/projects/opaque-reject-case-match
@@ -1066,12 +1068,9 @@ run lang/interfaces/interface-operation-default
 run lang/interfaces/interface-value-closes-resource-payload
 run lang/interfaces/move-resources-through-dynamic-calls
 run lang/lists/lent-collection-views
-run lang/lists/sort-known-comparator-1
 run lang/lists/sorted-int-order
 run lang/lists/testfaultsourcelocations-24
-run lang/lists/truncate-negative-fault
 run lang/maps/get-or-borrows
-run lang/maps/map-index-fault-int
 run lang/maps/map-index-fault-string
 run lang/maps/run-var-borrow-of-map-entry
 run lang/maps/testfaultsourcelocations-13
@@ -1109,7 +1108,6 @@ run lang/ownership/rebound-resource-closes-once
 run lang/ownership/resource-close-if-let
 run lang/ownership/resource-parameter-closed-when-not-moved
 run lang/ownership/var-record-resource-field-last-use
-run lang/projects/agent-templates-ms
 run lang/projects/lifecycle
 run lang/projects/stream_writers
 run lang/projects/tooling-demo-run
@@ -1142,9 +1140,6 @@ run lang/stdlib/http-request-deadline
 run lang/stdlib/main-bigint-temporaries-free-at-last-use
 run lang/stdlib/main-temporaries-free-at-statement-end
 run lang/stdlib/map-handle-values
-run lang/stdlib/net-close-releases-socket
-run lang/stdlib/promise-cancel-grown-stack
-run lang/stdlib/promise-cancel-release
 run lang/stdlib/sorted-map-uncopyable-values
 run lang/stdlib/stdin-successive-handles-one-stream
 run lang/stdlib/task-stack-overflow

@@ -11,6 +11,7 @@ import (
 	OwnResult,
 	is_copy_type,
 	join_state from "./facts.ms",
+	parking_funcs from "./park.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_AND,
@@ -37,6 +38,7 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_IFACE_BOX,
+	HK_IFACE_CALL,
 	HK_INDIRECT_CALL,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
@@ -147,6 +149,11 @@ type OwnChecker {
 	state List[UInt8]
 	exit_drops List[DropSite]
 	overwrite_drops List[DropSite]
+	// Per call that may park, what to close when its task is cancelled there.
+	unwind_drops List[DropSite]
+	unwind_nodes List[UInt32]
+	// Whether a call to each function may park its task (park.ms), by function id.
+	parks &List[Bool]
 	needs_drop_flag List[Bool]
 	diags List[Diagnostic]
 	// The node that last moved each local, and the line tables of the modules (by
@@ -235,6 +242,30 @@ fn OwnChecker.is_owned_local(i Int) Bool {
 }
 
 fn var OwnChecker.emit_drops_from(node UInt32, min_depth Int) Void {
+	self.exit_drops.extend(self.live_drops(node, min_depth))
+}
+
+// A call that may park is followed by a test of the task's `unwinding` byte; the exit
+// it takes closes what is live at the call, as a `return` there would.
+fn var OwnChecker.unwind_at(node UInt32) Void {
+	if self.unreachable { return }
+
+	self.unwind_nodes.append(node)
+
+	for site in self.live_drops(node, 0) {
+		// A local that may have moved is closed only if its flag says it is live.
+		if site.conditional { self.needs_drop_flag[site.local_id.to_int()] = true }
+		self.unwind_drops.append(site)
+	}
+}
+
+fn var OwnChecker.parks_call(
+	callee Int
+) Bool => (callee >= 0 and callee < self.parks.length() and self.parks[callee])
+
+// The owned locals live, or maybe moved, at `node` and at least `min_depth` deep.
+fn OwnChecker.live_drops(node UInt32, min_depth Int) List[DropSite] {
+	var sites = List[DropSite]()
 	var i = self.state.length()
 
 	while i > 0 {
@@ -245,7 +276,7 @@ fn var OwnChecker.emit_drops_from(node UInt32, min_depth Int) Void {
 
 		st := self.state[i]
 		if st == OWN_LIVE or st == OWN_MAYBE_MOVED {
-			self.exit_drops.append(
+			sites.append(
 				DropSite(
 					hir_node: node,
 					local_id: i.to_uint32() or 0,
@@ -256,6 +287,8 @@ fn var OwnChecker.emit_drops_from(node UInt32, min_depth Int) Void {
 			)
 		}
 	}
+
+	return sites
 }
 
 fn var OwnChecker.err(node UInt32, move msg String) Void {
@@ -1652,6 +1685,13 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		}
 
 		self.run_closure(self.hir.lhs(id), self.hir.lhs(id))
+		self.unwind_at(id)
+		return
+	}
+
+	if tag == HK_IFACE_CALL {
+		// The target is not known: it may park.
+		self.unwind_at(id)
 		return
 	}
 
@@ -1672,6 +1712,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			self.run_closure(self.hir.extra[ex + 1 + i], self.hir.extra[ex + 1 + i])
 		}
 
+		if self.parks_call(callee) { self.unwind_at(id) }
 		return
 	}
 
@@ -2113,7 +2154,10 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		if close_root >= 0 {
 			st := self.state[close_root]
 
-			if st == OWN_MOVED {
+			// A local that no path gave a value, or whose value left on every path
+			// (`connection` of an `if connection := result` that was not taken), has
+			// nothing to close.
+			if st == OWN_MOVED or st == OWN_UNINIT {
 				self.skip_closes.append(id)
 				return
 			}
@@ -2151,6 +2195,7 @@ fn own_checker_new(
 	move loop_end Map[UInt32, Int],
 	move mutates Map[UInt32, List[UInt32]],
 	closure_at UInt32,
+	hold parks List[Bool],
 ) OwnChecker {
 	var state = func.local_types.map(t => OWN_UNINIT)
 	var views = func.local_types.map(t => false)
@@ -2177,6 +2222,9 @@ fn own_checker_new(
 		state: state,
 		exit_drops: List[DropSite](),
 		overwrite_drops: List[DropSite](),
+		unwind_drops: List[DropSite](),
+		unwind_nodes: List[UInt32](),
+		parks: parks,
 		needs_drop_flag: func.local_types.map(t => false),
 		diags: List[Diagnostic](),
 		moved_at: func.local_types.map(t => HIR_NONE),
@@ -2218,6 +2266,7 @@ fn check_func_ownership(
 	closures Map[UInt32, UInt32],
 	resources List[Bool],
 	var mutates Map[UInt32, List[UInt32]],
+	parks List[Bool],
 ) FnOwnFacts {
 	if func.is_extern or func.body == HIR_NONE {
 		return FnOwnFacts(func.id, [], [], [])
@@ -2246,6 +2295,7 @@ fn check_func_ownership(
 			loop_end.clone(),
 			mutates.clone(),
 			closures.get(func.id) or HIR_NONE,
+			parks,
 		)
 		checker.check_block(checker.func.body)
 
@@ -2269,6 +2319,8 @@ fn check_func_ownership(
 			fn_id: checker.func.id,
 			exit_drops: checker.exit_drops.clone(),
 			overwrite_drops: checker.overwrite_drops.clone(),
+			unwind_drops: checker.unwind_drops.clone(),
+			unwind_nodes: checker.unwind_nodes.clone(),
 			needs_drop_flag: checker.needs_drop_flag.clone(),
 			move_nodes: checker.move_nodes.clone(),
 			skip_closes: checker.skip_closes.clone(),
@@ -2306,6 +2358,7 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 	}
 
 	var mutates = Map[UInt32, List[UInt32]]()
+	parks := parking_funcs(hir)
 
 	for f in hir.funcs {
 		if not closures.contains(f.id) { continue }
@@ -2320,6 +2373,7 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 			closures,
 			resources,
 			mutates,
+			parks,
 		)
 	}
 
@@ -2334,6 +2388,7 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 				closures,
 				resources,
 				mutates,
+				parks,
 			)
 		)
 	}

@@ -561,6 +561,9 @@ export fn check_ast_impl(ast Ast) HirModule {
 		}
 
 		cx.type_subst = Map[String, UInt32]()
+		if not cx.hir.funcs[i].is_extern {
+			cx.record_unwind_closes(i.to_uint32() or 0, cx.hir.funcs[i].span.clone())
+		}
 		cx.hir.funcs[i].purity = cx.current_purity
 		cx.hir.funcs[i].local_names = cx.local_names.clone()
 		cx.hir.funcs[i].local_types = cx.local_types.clone()

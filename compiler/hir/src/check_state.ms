@@ -39,6 +39,7 @@ import (
 	HirStruct,
 	PURITY_EFFECTFUL,
 	PURITY_TOTAL,
+	UnwindClose,
 	hir_module_new from "./hir.ms",
 	StdExportIndex, std_export_index_new from "./std_exports.ms",
 	TY_BOOL,
@@ -314,6 +315,49 @@ fn var Checker.note_status_call(fid UInt32) Void {
 	)
 }
 
+// The function of the runtime symbol `sym`, made on first use: no source declares it,
+// and its span is the first use.
+fn var Checker.runtime_fn(
+	sym String,
+	ptypes List[UInt32],
+	rty UInt32,
+	move span Span,
+) UInt32 {
+	existing := self.fn_id(sym)
+	if existing != null { return existing }
+
+	fid := self.hir.funcs.length().to_uint32() or 0
+	pnames := (0..ptypes.length()).map(k => f"p{k}")
+	pvars := ptypes.map(_t => false)
+	pdefs := ptypes.map(_t => HIR_NONE)
+	self.method_fns[sym.clone()] = fid
+	self.body_nodes.append(AST_NONE)
+	self.body_mod_ids.append(0)
+	self.fn_decl_nodes.append(AST_NONE)
+	self.fn_substs.append(Map[String, UInt32]())
+	self.hir.funcs.append(
+		HirFunc(
+			id: fid,
+			name: sym.clone(),
+			exported: false,
+			is_extern: true,
+			purity: PURITY_EFFECTFUL,
+			param_names: pnames,
+			param_types: ptypes.clone(),
+			ret_type: rty,
+			local_names: [],
+			local_types: [],
+			local_mut: [],
+			body: HIR_NONE,
+			span: span,
+			param_is_var: pvars,
+			param_defaults: pdefs,
+			synthetic: true,
+		)
+	)
+	return fid
+}
+
 fn var Checker.extern_runtime_call(
 	sym String,
 	ptypes List[UInt32],
@@ -321,44 +365,7 @@ fn var Checker.extern_runtime_call(
 	args List[UInt32],
 	move span Span,
 ) UInt32 {
-	var fid UInt32 = 0
-	existing := self.fn_id(sym)
-
-	if existing != null {
-		fid = existing
-	} else {
-		fid = self.hir.funcs.length().to_uint32() or 0
-
-		pnames := (0..ptypes.length()).map(k => f"p{k}")
-		pvars := ptypes.map(_t => false)
-		pdefs := ptypes.map(_t => HIR_NONE)
-		self.method_fns[sym.clone()] = fid
-		self.body_nodes.append(AST_NONE)
-		self.body_mod_ids.append(0)
-		self.fn_decl_nodes.append(AST_NONE)
-		self.fn_substs.append(Map[String, UInt32]())
-		self.hir.funcs.append(
-			HirFunc(
-				id: fid,
-				name: sym.clone(),
-				exported: false,
-				is_extern: true,
-				purity: PURITY_EFFECTFUL,
-				param_names: pnames,
-				param_types: ptypes.clone(),
-				ret_type: rty,
-				local_names: [],
-				local_types: [],
-				local_mut: [],
-				body: HIR_NONE,
-				span: span.clone(),
-				param_is_var: pvars,
-				param_defaults: pdefs,
-				synthetic: true,
-			)
-		)
-	}
-
+	fid := self.runtime_fn(sym, ptypes, rty, span.clone())
 	self.bump_purity(PURITY_EFFECTFUL)
 
 	ex := self.hir.push_extra(args.length().to_uint32() or 0)
@@ -714,6 +721,30 @@ fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 	stmt := self.emit_close_for_val(HIR_NONE, lty, lid, true, span, 0)
 	if stmt != HIR_NONE { self.hir.scope_closes.append(stmt) }
 	return stmt
+}
+
+// Makes, for each resource local of function `fid` that is so far declared, the
+// statement that closes it, for the exit a cancelled task takes (see `UnwindClose`).
+fn var Checker.record_unwind_closes(fid UInt32, span Span) Void {
+	for lid in 0..self.local_types.length() {
+		lu := lid.to_uint32() or 0
+		if self.moved_locals.contains(lu) { continue }
+		if not self.needs_close(
+			self.local_types[lid]
+		) { continue }
+
+		stmt := self.emit_close_for_val(
+			HIR_NONE,
+			self.local_types[lid],
+			lu,
+			true,
+			span.clone(),
+			0,
+		)
+		if stmt == HIR_NONE { continue }
+
+		self.hir.unwind_closes.append(UnwindClose(fid, lu, stmt))
+	}
 }
 
 // The statement that ends a discarded expression `expr`: closing a result that owns a

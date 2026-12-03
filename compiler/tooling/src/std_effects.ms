@@ -6,71 +6,10 @@
 import (
 	declared_effects_in from "./doc_comment.ms",
 	SourceLines, source_lines from "./effect_directives.ms",
+	root_at, roots_by_file from "@hir/func_roots.ms",
 	HK_CALL, HK_FN_VALUE, HK_PRINT, HirModule from "@hir/hir.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
-
-// The functions of one file that no other function of the file contains, by start.
-type Roots {
-	starts, ends, funcs List[Int]
-}
-
-fn contains(outer, inner Int, hir HirModule) Bool {
-	a := hir.funcs[outer].span
-	b := hir.funcs[inner].span
-	return (
-		a.file == b.file
-		and a.start <= b.start
-		and b.end <= a.end
-		and (a.start != b.start or a.end != b.end or outer < inner)
-	)
-}
-
-// The outermost functions of each file of `hir`.
-fn roots_by_file(hir HirModule, files Int) List[Roots] {
-	var roots = (0..files).map(_f => Roots([], [], []))
-	var order = (0..hir.funcs.length()).map(i => i)
-	order.sort(
-		(
-			a,
-			b,
-		) => hir.funcs[a].span.start.to_int() - hir.funcs[b].span.start.to_int()
-	)
-
-	for i in order {
-		span := hir.funcs[i].span
-		file := span.file.to_int()
-		if file >= files { continue }
-
-		last := roots[file].funcs.length() - 1
-		if last >= 0 and contains(roots[file].funcs[last], i, hir) { continue }
-
-		roots[file].starts.append(span.start.to_int())
-		roots[file].ends.append(span.end.to_int())
-		roots[file].funcs.append(i)
-	}
-
-	return roots
-}
-
-// The outermost function of `file` that holds `offset`, or -1.
-fn root_at(roots List[Roots], file, offset Int) Int {
-	if file >= roots.length() { return -1 }
-
-	r := roots[file]
-	var lo = 0
-	var hi = r.funcs.length()
-
-	while lo < hi {
-		mid := (lo + hi) / 2
-
-		if r.starts[mid] <= offset { lo = mid + 1 } else { hi = mid }
-	}
-
-	if lo == 0 or offset >= r.ends[lo - 1] { return -1 }
-
-	return r.funcs[lo - 1]
-}
 
 // For each function of `hir` by index, the effects it reaches, sorted. Only functions
 // of the standard library are followed; a project function's own effects are the map

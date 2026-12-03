@@ -64,6 +64,11 @@ export type FnOwnFacts {
 	skip_closes List[UInt32] = []
 	cond_closes Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	owner_locals List[Bool] = []
+	// What a call that may park closes when its task is cancelled, by the call node:
+	// the locals live there, as a `return` there would close them.
+	unwind_drops List[DropSite] = []
+	// The calls that may park, which are tested even when nothing is live to close.
+	unwind_nodes List[UInt32] = []
 }
 
 export type OwnResult {

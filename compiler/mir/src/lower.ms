@@ -246,7 +246,8 @@ import (
 	PAT_INT,
 	PAT_NULL,
 	PAT_OK,
-	PAT_WILD from "@hir/hir.ms",
+	PAT_WILD,
+	UnwindClose from "@hir/hir.ms",
 	TY_BOOL, TY_INT, TY_INT32, TY_STRING, TY_UINT8, TY_VOID from "@hir/types.ms",
 	described_natives from "@natives/described.ms",
 	DropSite, FnOwnFacts, OwnResult from "@own/facts.ms",
@@ -267,6 +268,120 @@ type LowerFn {
 	overwrite_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
 	// The adapter of each plain function used as a value, by function id.
 	adapters Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	// What each call that may park closes when its task is cancelled there, and the
+	// runtime's test, pause and resume of that state and the shield around a close
+	// (empty when the program has none).
+	unwind_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
+	unwind_nodes Set[UInt32] = Set[UInt32]()
+	unwinding_fns List[UInt32] = []
+	// The statement that closes each resource local of the function, by local.
+	unwind_closes Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+}
+
+// Ends the function as a cancelled task leaves it: after the call `result` of `node`,
+// the task's `unwinding` byte is tested and, when set, the locals live at the call are
+// closed as at a `return`, the cancel is set aside while they close, and the function
+// returns an undefined value. The callee that unwound returned an undefined result, so
+// it is not closed here. Answers `result`.
+fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UInt32 {
+	if not self.unwind_nodes.contains(
+		node
+	) or self.unwinding_fns.length() < 5 { return result }
+
+	sites := (self.unwind_drops.get(node) or List[DropSite]()).clone()
+	test_fn := self.unwinding_fns[0]
+	pause_fn := self.unwinding_fns[1]
+	resume_fn := self.unwinding_fns[2]
+	none_ex := self.func.push_extra(0)
+	set := self.func.emit(self.cur, MOP_CALL, TY_BOOL, test_fn, none_ex, span.clone())
+	exit_blk := self.func.new_block()
+	go_on := self.func.new_block()
+	bex := self.func.push_extra(exit_blk)
+	_e := self.func.push_extra(go_on)
+	self.func.terminate(self.cur, MOP_BRIF, set, bex, span.clone())
+	self.cur = exit_blk
+
+	_p := self.func.emit(self.cur, MOP_CALL, TY_VOID, pause_fn, none_ex, span.clone())
+	for site in sites {
+		self.close_at_unwind(hir, site, span.clone())
+	}
+
+	for site in sites {
+		lid := site.local_id
+		if not self.drops_enabled or lid.to_int() >= self.func.local_types.length() { continue }
+
+		fid := if site.conditional {
+			self.drop_flags.get(lid) or MIR_NONE
+		} else {
+			MIR_NONE
+		}
+		_d := self.func.emit(
+			self.cur,
+			MOP_DROP,
+			self.func.local_types[lid.to_int()],
+			lid,
+			fid,
+			span.clone(),
+		)
+	}
+
+	_r := self.func.emit(self.cur, MOP_CALL, TY_VOID, resume_fn, none_ex, span.clone())
+	ret_ty := self.func.ret_type
+
+	if ret_ty == TY_VOID {
+		self.func.terminate(self.cur, MOP_RET, MIR_NONE, 0, span.clone())
+	} else {
+		unset := self.func.add_local(ret_ty)
+		undef := self.func.emit(
+			self.cur,
+			MOP_LOCAL_LOAD,
+			ret_ty,
+			unset,
+			0,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_RET, undef, 0, span.clone())
+	}
+
+	self.cur = go_on
+	return result
+}
+
+// Closes the resource `site` names, if it is one, as the end of its scope would, with
+// the cancel shielded so the close itself runs to its end; a local that may have moved
+// is closed only when its flag says it is still live.
+fn var LowerFn.close_at_unwind(hir HirModule, site DropSite, move span Span) Void {
+	stmt := self.unwind_closes.get(site.local_id)
+	if stmt == null { return }
+
+	shield_in := self.unwinding_fns[3]
+	shield_out := self.unwinding_fns[4]
+	none_ex := self.func.push_extra(0)
+	run_blk := self.func.new_block()
+	done_blk := self.func.new_block()
+	flag := if site.conditional {
+		self.drop_flags.get(site.local_id) or MIR_NONE
+	} else {
+		MIR_NONE
+	}
+
+	if flag == MIR_NONE {
+		self.func.terminate(self.cur, MOP_JMP, run_blk, 0, span.clone())
+	} else {
+		live := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_BOOL, flag, 0, span.clone())
+		bex := self.func.push_extra(run_blk)
+		_e := self.func.push_extra(done_blk)
+		self.func.terminate(self.cur, MOP_BRIF, live, bex, span.clone())
+	}
+
+	self.cur = run_blk
+
+	_i := self.func.emit(self.cur, MOP_CALL, TY_VOID, shield_in, none_ex, span.clone())
+	self.lower_stmt(hir, stmt)
+
+	_o := self.func.emit(self.cur, MOP_CALL, TY_VOID, shield_out, none_ex, span.clone())
+	self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span)
+	self.cur = done_blk
 }
 
 fn var LowerFn.set_drop_flag(local_id UInt32, live Bool, move span Span) Void {
@@ -1621,7 +1736,9 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		for av in arg_vals {
 			_p := self.func.push_extra(av)
 		}
-		return self.func.emit(self.cur, MOP_IFACE_CALL, ty, iv, mex, span)
+
+		made := self.func.emit(self.cur, MOP_IFACE_CALL, ty, iv, mex, span.clone())
+		return self.after_call(hir, node, made, span)
 	}
 
 	if tag == HK_OK_OR {
@@ -2018,7 +2135,16 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		argv := (0..argc).map(k => self.lower_expr(hir, hir.extra[ex + 1 + k]))
 		mex := self.func.push_extra(argc.to_uint32() or 0)
 		for av in argv { _p := self.func.push_extra(av) }
-		return self.func.emit(self.cur, MOP_INDIRECT_CALL, ty, callee_v, mex, span)
+
+		made := self.func.emit(
+			self.cur,
+			MOP_INDIRECT_CALL,
+			ty,
+			callee_v,
+			mex,
+			span.clone(),
+		)
+		return self.after_call(hir, node, made, span)
 	}
 
 	if tag == HK_PRINT {
@@ -2070,11 +2196,14 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		}
 
 		raw_ty := hir.funcs[callee.to_int()].raw_ret_type
+
 		if raw_ty == 0 {
-			return self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span)
+			made := self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span.clone())
+			return self.after_call(hir, node, made, span)
 		}
 
-		return self.lower_status_call(hir, callee, mex, raw_ty, ty, span)
+		made := self.lower_status_call(hir, callee, mex, raw_ty, ty, span.clone())
+		return self.after_call(hir, node, made, span)
 	}
 
 	if tag == HK_IF {
@@ -2469,6 +2598,8 @@ fn lower_one_func(
 	facts FnOwnFacts,
 	enable_drops Bool,
 	adapters Map[UInt32, UInt32],
+	unwinding_fns List[UInt32],
+	closes List[UnwindClose],
 ) MirFunc {
 	ltypes := if f.is_extern { f.param_types.clone() } else { f.local_types.clone() }
 	var mf = mir_func_new(
@@ -2492,7 +2623,23 @@ fn lower_one_func(
 		List[UInt32](),
 		drops_enabled: enable_drops,
 		adapters: adapters.clone(),
+		unwinding_fns: unwinding_fns.clone(),
 	)
+	for n in facts.unwind_nodes {
+		lf.unwind_nodes.add(n)
+	}
+
+	for site in facts.unwind_drops {
+		key := site.hir_node
+		kept := lf.unwind_drops.get(key) or List[DropSite]()
+		var list = kept.clone()
+		list.append(site.clone())
+		lf.unwind_drops[key] = list
+	}
+
+	for uc in closes {
+		lf.unwind_closes[uc.local] = uc.stmt
+	}
 	for mn in facts.move_nodes {
 		lf.move_nodes[mn] = true
 	}
@@ -2724,13 +2871,43 @@ export fn lower_hir_with_own(
 		adapted.append(hir.funcs[hir.a[n].to_int()].clone())
 	}
 
+	// The runtime's test, pause and resume of the cancel state, when the checker made
+	// them.
+	var unwinding_fns = List[UInt32]()
+	for name in [
+		"msrt_unwinding", "msrt_unwinding_pause", "msrt_unwinding_resume",
+		"msrt_shield_enter", "msrt_shield_exit"
+	] {
+		for f in hir.funcs {
+			if f.is_extern and f.name == name {
+				unwinding_fns.append(f.id)
+			}
+		}
+	}
+
+	var closes_of = Map[UInt32, List[UnwindClose]]()
+
+	for uc in hir.unwind_closes {
+		var mine = (closes_of.get(uc.func) or List[UnwindClose]()).clone()
+		mine.append(uc.clone())
+		closes_of[uc.func] = mine
+	}
+
 	var funcs = hir.funcs.map(
 		f => {
 			var facts = FnOwnFacts(f.id, [], [], [])
 			fi := facts_by_fn.get(f.id)
 			if fi != null {
 				facts = own.funcs[fi].clone()
-			} return lower_one_func(hir, f, facts, enable_drops, adapters)
+			} return lower_one_func(
+				hir,
+				f,
+				facts,
+				enable_drops,
+				adapters,
+				unwinding_fns,
+				(closes_of.get(f.id) or List[UnwindClose]()).clone(),
+			)
 		}
 	)
 

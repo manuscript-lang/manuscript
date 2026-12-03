@@ -214,7 +214,7 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	hir := check_project_hir(graph)
 	expect_equal(hir.diags.length(), 0)?
 	expect_equal(hir.structs.length(), 1)?
-	expect_equal(hir.funcs.length(), 2)?
+	expect_equal(hir.funcs.filter(f => not f.synthetic).length(), 2)?
 }
 
 test "marks stdlib schema data types and repr word counts without comment scraping" {
