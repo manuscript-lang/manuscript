@@ -35,9 +35,9 @@ fn module_stem(path String) String {
 	return stem
 }
 
-// How a standard function is shown: `module.name` for a function, `Receiver.name` for a
-// method (the receiver's checked type as shown, as for a built-in operation).
-fn callee_label(hir HirModule, callee HirFunc, stem String) String {
+// How a standard method is shown, `Receiver.name` with the receiver's checked type as
+// shown, or null for a function.
+export fn method_label(hir HirModule, callee HirFunc) String? {
 	// The checker names a method `m3__Type__name`, and an instance of a generic one
 	// `m3__Type__M5__name`.
 	pieces := callee.name.split("__").filter(
@@ -46,11 +46,15 @@ fn callee_label(hir HirModule, callee HirFunc, stem String) String {
 			and p.slice(1, p.length()).parse_int() != null
 		)
 	)
-	if pieces.length() < 3 or callee.param_types.is_empty() {
-		return f"{stem}.{written_name(callee.name)}"
-	}
+	if pieces.length() < 3 or callee.param_types.is_empty() { return null }
 
 	return f"{type_show(hir, callee.param_types[0])}.{pieces[pieces.length() - 1]}"
+}
+
+// How a standard function is shown: `module.name` for a function, `Receiver.name` for
+// a method.
+fn callee_label(hir HirModule, callee HirFunc, stem String) String {
+	return method_label(hir, callee) or f"{stem}.{written_name(callee.name)}"
 }
 
 // The fact of `file` whose declaration holds `offset`, or -1.
@@ -178,7 +182,7 @@ fn attach_calls(
 
 // A call through an interface value: the interface as shown and the method the checker
 // resolved (`HttpExchange.upgrade`).
-fn interface_label(hir HirModule, node Int) String {
+export fn interface_label(hir HirModule, node Int) String {
 	callee := hir.funcs[hir.extra[hir.b[node].to_int() + 1].to_int()]
 	pieces := callee.name.split("__")
 	return f"{type_show(hir, hir.tys[hir.a[node].to_int()])}.{pieces[pieces.length() - 1]}"
