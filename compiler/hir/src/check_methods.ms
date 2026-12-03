@@ -900,6 +900,28 @@ export fn emit_binary_op(
 	// Arithmetic ops: explicit checked operations in HIR. An operand already in error
 	// leaves the other unjudged, as C gives the whole operation no type.
 	operands_known := not cx.has_error_ty(lty) and not cx.has_error_ty(rty)
+
+	if (
+		operands_known
+		and lty == rty
+		and is_struct_ty(lty)
+		and declared_name(cx.hir.structs[struct_idx(lty)].name) == "Decimal"
+		and (op == BOP_ADD or op == BOP_SUB or op == BOP_MUL or op == BOP_DIV)
+	) {
+		cx.bump_purity(PURITY_PARTIAL)
+
+		dname := if op == BOP_ADD {
+			"msstd_decimal_add"
+		} else if op == BOP_SUB {
+			"msstd_decimal_subtract"
+		} else if op == BOP_MUL {
+			"msstd_decimal_multiply"
+		} else {
+			"msstd_decimal_divide"
+		}
+		return cx.extern_runtime_call(dname, [lty, rty], lty, [lhs, rhs], span)
+	}
+
 	if operands_known and not is_int_type(lty) and not is_float_type(lty) {
 		cx.report(
 			span.clone(),
