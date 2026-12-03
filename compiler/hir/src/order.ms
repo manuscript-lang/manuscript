@@ -2,9 +2,11 @@
 // src/compiler/check/order.c).
 import Diagnostic from "@syntax/span.ms"
 
-fn diag_comes_before(a, b Diagnostic) Bool {
-	if a.span.file != b.span.file { return a.span.file < b.span.file }
-	return a.span.start < b.span.start
+fn diag_compare(a, b Diagnostic) Int {
+	by_file := a.span.file.compare(b.span.file)
+	if by_file != 0 { return by_file }
+
+	return a.span.start.compare(b.span.start)
 }
 
 fn diag_same(a, b Diagnostic) Bool {
@@ -21,18 +23,8 @@ export fn order_diagnostics(var diags List[Diagnostic]) Void {
 	n := diags.length()
 	if n <= 1 { return }
 
-	// Stable insertion sort preserves relative emission order for identical positions.
-	for i in 1..n {
-		key := diags[i].clone()
-		var j = i - 1
-
-		while j >= 0 and diag_comes_before(key, diags[j]) {
-			diags[j + 1] = diags[j].clone()
-			j -= 1
-		}
-
-		diags[j + 1] = key
-	}
+	// The sort is stable, so identical positions keep their emission order.
+	diags.sort(diag_compare)
 
 	var kept = List[Diagnostic]()
 

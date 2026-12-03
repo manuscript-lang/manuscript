@@ -43,20 +43,6 @@ fn collect_std_files(root, rel_dir String, var out List[String]) Void {
 	}
 }
 
-fn sort_strings(var items List[String]) Void {
-	for i in 1..items.length() {
-		key := items[i].clone()
-		var j = i - 1
-
-		while j >= 0 and key < items[j] {
-			items[j + 1] = items[j].clone()
-			j -= 1
-		}
-
-		items[j + 1] = key
-	}
-}
-
 fn is_ident_ch(b UInt8) Bool {
 	return (
 		(b >= 65 and b <= 90)
@@ -165,7 +151,7 @@ export fn ensure_std_exports(var idx StdExportIndex, stdlib_root String) Void {
 
 	var files = List[String]()
 	collect_std_files(stdlib_root, "", files)
-	sort_strings(files)
+	files.sort()
 
 	for rel in files {
 		spec := f"@std/{rel}"

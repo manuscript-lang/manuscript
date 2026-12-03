@@ -104,18 +104,7 @@ export fn suggest_list(names List[String], limit Int) String {
 		}
 	}
 
-	// Insertion sort (small candidate sets)
-	for i in 1..unique.length() {
-		key := unique[i].clone()
-		var j = i - 1
-
-		while j >= 0 and key < unique[j] {
-			unique[j + 1] = unique[j].clone()
-			j -= 1
-		}
-
-		unique[j + 1] = key
-	}
+	unique.sort()
 
 	var shown = unique.length()
 	if shown > limit { shown = limit }

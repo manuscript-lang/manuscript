@@ -1045,29 +1045,7 @@ type ImportStmt {
 }
 
 fn sort_and_dedup_strings(items List[String]) List[String] {
-	var arr = List[String]()
-	var i = 0
-
-	while i < items.length() {
-		arr.append(items[i].clone())
-		i += 1
-	}
-
-	var k = 1
-
-	while k < arr.length() {
-		cur := arr[k].clone()
-		var j = k
-
-		while j > 0 and arr[j - 1] > cur {
-			arr[j] = arr[j - 1].clone()
-			j -= 1
-		}
-
-		arr[j] = cur
-		k += 1
-	}
-
+	arr := items.sorted()
 	var out = List[String]()
 	var m = 0
 
@@ -1200,14 +1178,11 @@ fn read_import_stmt(src String, tokens List[FmtTok], first, end Int) ImportStmt 
 	return ImportStmt(lo, hi, clauses, commented)
 }
 
-fn clause_less(a, b ImportClause) Bool {
-	sa := fmt_import_section(a.path)
-	sb := fmt_import_section(b.path)
-	if sa != sb {
-		return sa < sb
-	}
+fn clause_compare(a, b ImportClause) Int {
+	by_section := fmt_import_section(a.path).compare(fmt_import_section(b.path))
+	if by_section != 0 { return by_section }
 
-	return a.path < b.path
+	return a.path.compare(b.path)
 }
 
 fn render_import_run(stmts List[ImportStmt], from, to Int) String {
@@ -1259,24 +1234,7 @@ fn render_import_run(stmts List[ImportStmt], from, to Int) String {
 	}
 
 	// Sort merged clauses by (section, path)
-	var k = 1
-
-	while k < merged.length() {
-		cur := ImportClause(merged[k].names.clone(), merged[k].path.clone())
-		var j = k
-
-		while j > 0 and clause_less(cur, merged[j - 1]) {
-			merged[j] = ImportClause(
-				merged[j - 1].names.clone(),
-				merged[j - 1].path.clone(),
-			)
-			j -= 1
-		}
-
-		merged[j] = cur
-		k += 1
-	}
-
+	merged.sort(clause_compare)
 	return render_merged_imports(merged)
 }
 

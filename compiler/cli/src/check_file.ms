@@ -64,13 +64,13 @@ fn json_pos(file String, lc LineCol, offset UInt32) JsonPos {
 	return JsonPos(file.clone(), lc.line, lc.column, offset.to_int())
 }
 
-fn diag_less(
+fn diag_compare(
 	a,
 	b Diagnostic,
 	paths List[String],
 	tables List[LineTable],
 	fallback String,
-) Bool {
+) Int {
 	af := a.span.file.to_int()
 	bf := b.span.file.to_int()
 	ap := if af >= 0 and af < paths.length() {
@@ -83,7 +83,8 @@ fn diag_less(
 	} else {
 		base_name(fallback)
 	}
-	if ap != bp { return ap < bp }
+	by_name := ap.compare(bp)
+	if by_name != 0 { return by_name }
 
 	alc := if af >= 0 and af < tables.length() {
 		tables[af].line_col(a.span.start)
@@ -95,9 +96,10 @@ fn diag_less(
 	} else {
 		LineCol(1, 1)
 	}
-	if alc.line != blc.line { return alc.line < blc.line }
+	by_line := alc.line.compare(blc.line)
+	if by_line != 0 { return by_line }
 
-	return alc.column < blc.column
+	return alc.column.compare(blc.column)
 }
 
 fn sort_diags_in_place(
@@ -106,20 +108,7 @@ fn sort_diags_in_place(
 	tables List[LineTable],
 	fallback String,
 ) Void {
-	var i = 1
-
-	while i < diags.length() {
-		var j = i
-
-		while j > 0 and diag_less(diags[j], diags[j - 1], paths, tables, fallback) {
-			tmp := diags[j].clone()
-			diags[j] = diags[j - 1].clone()
-			diags[j - 1] = tmp
-			j -= 1
-		}
-
-		i += 1
-	}
+	diags.sort((a, b) => diag_compare(a, b, paths, tables, fallback))
 }
 
 // One edit a diagnostic or lint finding offers: replace `source[start, end)` of the
