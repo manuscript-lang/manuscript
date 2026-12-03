@@ -4,7 +4,7 @@
 // carried the same state by hand.
 import (
 	type_looks from "@flow/copies.ms",
-	NO_USE, analyze, back_step, live_out from "@flow/facts.ms",
+	NO_USE, analyze, back_step, live_out, overlap_use from "@flow/facts.ms",
 	FE_BIND,
 	FE_MOVE,
 	FE_MUTATE,
@@ -13,6 +13,7 @@ import (
 	build,
 	captures_changed,
 	cloned_of from "@flow/flow.ms",
+	NO_PLACE from "@flow/places.ms",
 	HIR_NONE, HK_CLOSURE, HirFunc, HirModule from "@hir/hir.ms",
 	LineTable from "@syntax/diag.ms",
 	Diagnostic from "@syntax/span.ms",
@@ -46,6 +47,7 @@ export fn check_moves(
 	flow := build(hir, func, cloned.clone(), mutates, closure_at)
 	facts := analyze(flow)
 	locals := flow.places.locals
+	places := flow.places.count()
 
 	for b in 0..flow.blocks.length() {
 		if facts.entry[b].is_empty() { continue }
@@ -105,6 +107,15 @@ export fn check_moves(
 					taking
 					and event.place == whole
 					and (owner != whole or flow.kept[local])
+					// A record that holds a `&` field is its own value: it can move,
+					// but not outlive what it looks at.
+					and (
+						flow.kept[local]
+						or not type_looks(
+							hir,
+							func.local_types[local],
+						)
+					)
 					and not (
 						flow.kept[local]
 						and func.param_modes[local] == 2
@@ -133,7 +144,24 @@ export fn check_moves(
 							].to_int() != local
 							or flow.temps[view]
 						) { continue }
-						if row[locals + view] == NO_USE { continue }
+						if row[places + view] == NO_USE { continue }
+
+						// A view of one field survives a change of another.
+						at := facts.source[view]
+						if (
+							at != NO_PLACE
+							and flow.places.root(
+								at
+							) == whole
+							and not flow.places.within(
+								at,
+								event.place,
+							)
+							and not flow.places.within(
+								event.place,
+								at,
+							)
+						) { continue }
 
 						verb := if taking { "move" } else { "change" }
 						alias := func.local_names[view]
@@ -150,7 +178,7 @@ export fn check_moves(
 						)
 					}
 
-					used := row[local]
+					used := overlap_use(flow, row, event.place)
 
 					if taking and event.place == whole and used != NO_USE {
 						pos := where(hir, tables, used)

@@ -7,6 +7,7 @@
 // Consumers replay a block's events with `step` and `back_step`; nothing here emits a
 // diagnostic or a drop.
 import (
+	EXIT_BLOCK,
 	Event,
 	FE_BIND,
 	FE_DEF,
@@ -45,6 +46,9 @@ export type Facts {
 	taken Map[UInt32, Bool]
 	// The binding statement that last made each view, or NO_USE.
 	bound List[UInt32]
+	// The place each view was bound from, so a change elsewhere in the owner is not a
+	// change of the view.
+	source List[UInt32]
 	// The state of each place when control enters each block; empty for a block no
 	// path reaches.
 	entry List[List[UInt8]]
@@ -81,33 +85,68 @@ export fn step(
 	}
 }
 
-// A liveness row holds, for each local, the earliest later use of it by its own name
-// when it owns its value (index `local`) or as a view (index `locals + local`).
+// A liveness row holds, for each place, the earliest later use of it by its own name
+// (index `place`), and for each view local the earliest later use of the view (index
+// `places + local`).
+fn row_size(flow Flow) Int => (flow.places.count() + flow.places.locals)
+
 fn use_slot(flow Flow, alias List[UInt32], place UInt32) Int {
 	local := flow.places.root(place)
-	if alias[local.to_int()] == local { return local.to_int() }
+	if alias[local.to_int()] == local { return place.to_int() }
 
-	return flow.places.locals + local.to_int()
+	return flow.places.count() + local.to_int()
 }
 
-// Applies one event, walking backward, to the earliest later use of each owner.
+fn first_of(a, b UInt32) UInt32 => if a < b { a } else { b }
+
+// Forgets the uses of `place` and of every field path below it.
+fn kill_below(flow Flow, var row List[UInt32], place UInt32) Void {
+	row[place.to_int()] = NO_USE
+	for child in flow.places.children[place.to_int()] {
+		kill_below(flow, row, child)
+	}
+}
+
+fn first_below(flow Flow, row List[UInt32], place UInt32) UInt32 {
+	var found = row[place.to_int()]
+	for child in flow.places.children[place.to_int()] {
+		found = first_of(found, first_below(flow, row, child))
+	}
+	return found
+}
+
+// The earliest use in `row` of anything that overlaps `place`: the place itself, a
+// path it is part of, or a path below it.
+export fn overlap_use(flow Flow, row List[UInt32], place UInt32) UInt32 {
+	var found = first_below(flow, row, place)
+	var up = flow.places.parent[place.to_int()]
+
+	while up != NO_PLACE {
+		found = first_of(found, row[up.to_int()])
+		up = flow.places.parent[up.to_int()]
+	}
+
+	return found
+}
+
+// Applies one event, walking backward, to the earliest later use of each place.
 export fn back_step(
 	flow Flow,
 	alias List[UInt32],
 	var row List[UInt32],
 	event Event,
 ) Void {
-	locals := flow.places.locals
+	places := flow.places.count()
 
 	if event.kind == FE_DEF or event.kind == FE_SET {
+		kill_below(flow, row, event.place)
 		if event.place == flow.places.root(event.place) {
-			row[event.place.to_int()] = NO_USE
-			row[locals + event.place.to_int()] = NO_USE
+			row[places + event.place.to_int()] = NO_USE
 		}
 	} else if event.kind == FE_BIND or event.kind == FE_LOOK {
 		into := event.into.to_int()
-		row[into] = NO_USE
-		row[locals + into] = NO_USE
+		kill_below(flow, row, event.into)
+		row[places + into] = NO_USE
 		row[use_slot(flow, alias, event.place)] = event.node
 	} else if event.kind == FE_READ or event.kind == FE_MOVE or event.kind == FE_MUTATE {
 		row[use_slot(flow, alias, event.place)] = event.node
@@ -116,7 +155,7 @@ export fn back_step(
 
 // The earliest use after the end of `block`: what its successors need.
 export fn live_out(flow Flow, live List[List[UInt32]], block Int) List[UInt32] {
-	size := flow.places.locals * 2
+	size := row_size(flow)
 	var row = (0..size).map(l => NO_USE)
 	for next in flow.blocks[block].succs {
 		for l in 0..size {
@@ -126,16 +165,14 @@ export fn live_out(flow Flow, live List[List[UInt32]], block Int) List[UInt32] {
 	return row
 }
 
-// The earliest use of `owner` by its own name after event `index` of `block`, or
-// NO_USE.
-export fn next_use(
+// The row after event `index` of `block`, walking backward from the block's end.
+fn row_after(
 	flow Flow,
 	alias List[UInt32],
 	live List[List[UInt32]],
 	block,
 	index Int,
-	owner UInt32,
-) UInt32 {
+) List[UInt32] {
 	var row = live_out(flow, live, block)
 	var e = flow.blocks[block].events.length()
 
@@ -144,12 +181,25 @@ export fn next_use(
 		back_step(flow, alias, row, flow.blocks[block].events[e])
 	}
 
-	return row[owner.to_int()]
+	return row
+}
+
+// The earliest use of anything overlapping `place` after event `index` of `block`, or
+// NO_USE.
+export fn next_use(
+	flow Flow,
+	alias List[UInt32],
+	live List[List[UInt32]],
+	block,
+	index Int,
+	place UInt32,
+) UInt32 {
+	return overlap_use(flow, row_after(flow, alias, live, block, index), place)
 }
 
 // Backward liveness to a fixed point.
 fn liveness(flow Flow, alias List[UInt32]) List[List[UInt32]] {
-	size := flow.places.locals * 2
+	size := row_size(flow)
 	var live = flow.blocks.map(b => (0..size).map(l => NO_USE))
 	var changed = true
 
@@ -184,6 +234,86 @@ fn liveness(flow Flow, alias List[UInt32]) List[List[UInt32]] {
 	return live
 }
 
+// For each block start, whether each place is assigned again on every path before the
+// function returns. A field bound and refilled is a partial move, not a view.
+fn refills(flow Flow) List[List[Bool]] {
+	count := flow.places.count()
+	var filled = flow.blocks.map(b => (0..count).map(p => true))
+	filled[EXIT_BLOCK] = (0..count).map(p => false)
+
+	var changed = true
+
+	while changed {
+		changed = false
+
+		var b = flow.blocks.length()
+
+		while b > 0 {
+			b -= 1
+			if b == EXIT_BLOCK { continue }
+
+			var row = refill_out(flow, filled, b)
+			var e = flow.blocks[b].events.length()
+
+			while e > 0 {
+				e -= 1
+				refill_step(flow, row, flow.blocks[b].events[e])
+			}
+
+			if row != filled[b] {
+				filled[b] = row
+				changed = true
+			}
+		}
+	}
+
+	return filled
+}
+
+fn refill_out(flow Flow, filled List[List[Bool]], block Int) List[Bool] {
+	var row = (0..flow.places.count()).map(p => true)
+	for next in flow.blocks[block].succs {
+		for p in 0..row.length() {
+			row[p] = row[p] and filled[next][p]
+		}
+	}
+	return row
+}
+
+fn refill_step(flow Flow, var row List[Bool], event Event) Void {
+	if event.kind != FE_SET and event.kind != FE_DEF { return }
+
+	row[event.place.to_int()] = true
+}
+
+// Whether `place` (or a path it is part of) is assigned again on every path after event
+// `index` of `block`.
+fn refilled_after(
+	flow Flow,
+	filled List[List[Bool]],
+	block,
+	index Int,
+	place UInt32,
+) Bool {
+	var row = refill_out(flow, filled, block)
+	var e = flow.blocks[block].events.length()
+
+	while e > index + 1 {
+		e -= 1
+		refill_step(flow, row, flow.blocks[block].events[e])
+	}
+
+	var at = place
+
+	while at != NO_PLACE {
+		if row[at.to_int()] { return true }
+
+		at = flow.places.parent[at.to_int()]
+	}
+
+	return false
+}
+
 // Follows aliases to the owner.
 fn owner_of(alias List[UInt32], local UInt32) UInt32 {
 	var at = local
@@ -191,6 +321,55 @@ fn owner_of(alias List[UInt32], local UInt32) UInt32 {
 		at = alias[at.to_int()]
 	}
 	return at
+}
+
+// Whether the value at `place`, as event `index` of `block` leaves it, is used again
+// before the place is assigned: on some path the path itself or one below it is used
+// first. A use of the whole record in between (a call with the record as its receiver)
+// does not count: the field is refilled before anything depends on it.
+fn used_before_set(flow Flow, block, index Int, place UInt32) Bool {
+	var seen = flow.blocks.map(b => false)
+	var work = [block]
+	var from = [index + 1]
+
+	while not work.is_empty() {
+		at := work.pop() or 0
+		var e = from.pop() or 0
+		var closed = false
+		events := flow.blocks[at].events
+
+		while e < events.length() and not closed {
+			event := events[e]
+			e += 1
+
+			if event.kind == FE_SET or event.kind == FE_DEF {
+				if flow.places.within(event.place, place) { closed = true }
+			} else if (
+				(
+					event.kind == FE_READ
+					or event.kind == FE_MOVE
+					or event.kind == FE_MUTATE
+					or event.kind == FE_BIND
+					or event.kind == FE_LOOK
+				)
+				and flow.places.within(place, event.place)
+			) {
+				return true
+			}
+		}
+
+		if closed { continue }
+
+		for next in flow.blocks[at].succs {
+			if not seen[next] {
+				seen[next] = true
+				work.append(next)
+				from.append(0)
+			}
+		}
+	}
+
+	return false
 }
 
 // Which locals view which owner. A binding views its source unless it is a `var`
@@ -202,6 +381,7 @@ fn resolve_views(flow Flow) Facts {
 	var taken = Map[UInt32, Bool]()
 	var conflict = (0..locals).map(l => false)
 	var bound = (0..locals).map(l => NO_USE)
+	var source = (0..locals).map(l => NO_PLACE)
 
 	// Pass 1: every binding that is not a `var` is a view.
 	for block in flow.blocks {
@@ -223,37 +403,59 @@ fn resolve_views(flow Flow) Facts {
 			} else if owner != event.into {
 				alias[into] = owner
 				bound[into] = event.node
+				source[into] = event.place
 			}
 		}
 	}
 
-	// Pass 2: a `var` binding takes its source when nothing reads the source later.
+	// Pass 2: a binding takes its source when nothing reads the source later. A `var`
+	// takes a whole value or a field at its last use; any binding takes a field that
+	// is assigned again before it is used (`d := r.door`, then `r.door = ..`).
 	first := liveness(flow, alias)
+	filled := refills(flow)
 
 	for b in 0..flow.blocks.length() {
 		for i in 0..flow.blocks[b].events.length() {
 			event := flow.blocks[b].events[i]
-			if event.kind != FE_BIND or not flow.mutable[event.into.to_int()] { continue }
+			if event.kind != FE_BIND { continue }
 
+			into := event.into.to_int()
+			mutable := flow.mutable[into]
 			owner := owner_of(alias, flow.places.root(event.place))
+			whole := event.place == owner
+			refilled := not whole and refilled_after(flow, filled, b, i, event.place)
 			can_take := (
 				alias[owner.to_int()] == owner
 				and not flow.kept[owner.to_int()]
-				and event.place == owner
+				and (
+					if mutable {
+						whole or not flow.parts_kept[owner.to_int()] or refilled
+					} else {
+						refilled
+					}
+				)
 			)
+			free := if refilled {
+				not used_before_set(flow, b, i, event.place)
+			} else {
+				next_use(flow, alias, first, b, i, event.place) == NO_USE
+			}
 
-			if can_take and next_use(flow, alias, first, b, i, owner) == NO_USE {
+			if can_take and free {
 				taken[event.node] = true
+				alias[into] = event.into
 			} else if (
-				owner != event.into
+				mutable
+				and owner != event.into
 				and not flow.kept[owner.to_int()]
 				and not (
 					event.place != owner
 					and flow.parts_kept[owner.to_int()]
 				)
 			) {
-				alias[event.into.to_int()] = owner
-				bound[event.into.to_int()] = event.node
+				alias[into] = owner
+				bound[into] = event.node
+				source[into] = event.place
 			}
 		}
 	}
@@ -262,7 +464,7 @@ fn resolve_views(flow Flow) Facts {
 	for l in 0..locals {
 		alias[l] = owner_of(alias, l.to_uint32() or 0)
 	}
-	return Facts(alias, taken, bound, List[List[UInt8]](), List[List[UInt32]]())
+	return Facts(alias, taken, bound, source, List[List[UInt8]](), List[List[UInt32]]())
 }
 
 export fn analyze(flow Flow) Facts {

@@ -134,3 +134,31 @@ test "an owner never moved stays live" {
 	)
 	expect_equal(state_at_exit(flow, local(hir, 0, "s")), ST_LIVE)?
 }
+
+test "a field bound and assigned again is a partial move" {
+	hir := checked("""
+	type Cx {
+		names List[String]
+		n Int
+	}
+
+	fn run(var cx Cx) Void {
+		saved := cx.names
+		cx.names = []
+		cx.names = saved
+		cx.n = 1
+	}
+""")
+	flow := build(
+		hir,
+		hir.funcs[0],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	saved := local(hir, 0, "saved")
+	expect_equal(facts.alias[saved.to_int()], saved)?
+}

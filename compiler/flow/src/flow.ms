@@ -273,7 +273,7 @@ fn var Builder.place_of(id UInt32) UInt32 {
 		return self.hir.lhs(id)
 	}
 
-	if tag == HK_FIELD_GET {
+	if tag == HK_FIELD_GET or tag == HK_FIELD_ADDR {
 		base := self.place_of(self.hir.lhs(id))
 		if base == NO_PLACE { return NO_PLACE }
 
@@ -292,7 +292,12 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 
 	if place != NO_PLACE {
 		// A field path reads the record through it; only the path itself is taken.
-		kind := if use == USE_TAKE and not self.cloned[id.to_int()] {
+		takes := (
+			use == USE_TAKE
+			and not self.cloned[id.to_int()]
+			and not type_copies(self.hir, self.hir.ty(id))
+		)
+		kind := if takes {
 			FE_MOVE
 		} else if use == USE_MUTATE {
 			FE_MUTATE
@@ -300,6 +305,10 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 			FE_READ
 		}
 		self.emit(kind, place, if kind == FE_MUTATE { self.at } else { id })
+
+		// A name that holds a closure hands the captures on with it.
+		held := self.closure_of.get(place) or HIR_NONE
+		if kind == FE_MOVE and held != HIR_NONE { self.capture(held, USE_TAKE) }
 		return
 	}
 
@@ -349,6 +358,33 @@ fn var Builder.loop_over(body, node UInt32, item Int) Void {
 	void self.loops.pop()
 	self.edge(self.cur, head)
 	self.cur = after
+}
+
+// A closure builds its environment from the captured names. One that outlives the
+// statement (its value goes to a new owner) takes each capture that does not copy; the
+// move is the closure's, so diagnostics name the closure.
+fn var Builder.capture(id UInt32, use UInt8) Void {
+	rhs := self.hir.rhs(id)
+	if rhs == HIR_NONE { return }
+
+	ex := self.hir.rhs(rhs).to_int()
+
+	for i in 0..self.hir.extra[ex].to_int() {
+		cap := self.hir.extra[ex + 1 + i]
+		place := self.place_of(cap)
+		takes := (
+			use == USE_TAKE
+			and place != NO_PLACE
+			and self.hir.tag(cap) == HK_LOCAL_GET
+			and not type_copies(self.hir, self.hir.ty(cap))
+		)
+
+		if takes {
+			self.emit(FE_MOVE, place, id)
+		} else {
+			self.operand(cap, USE_READ)
+		}
+	}
 }
 
 fn var Builder.expr(id UInt32, use UInt8) Void {
@@ -420,14 +456,15 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
-	// An operand a new owner keeps.
+	// A wrapper keeps its operand as the wrapper is kept: a new owner takes it, a call
+	// that only borrows the wrapper only reads it.
 	if (
 		tag == HK_NULLABLE_WRAP
 		or tag == HK_IFACE_BOX
 		or tag == HK_RES_OK
 		or tag == HK_RES_ERR
 	) {
-		self.operand(lhs, USE_TAKE)
+		self.operand(lhs, if use == USE_TAKE { USE_TAKE } else { USE_READ })
 		return
 	}
 
@@ -501,8 +538,17 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	}
 
 	if tag == HK_PTR_STORE {
-		self.operand(lhs, USE_MUTATE)
+		// A store through a named place replaces what was there.
 		self.operand(rhs, USE_TAKE)
+
+		place := self.place_of(lhs)
+
+		if place != NO_PLACE {
+			self.emit(FE_SET, place, id)
+			return
+		}
+
+		self.operand(lhs, USE_MUTATE)
 		return
 	}
 
@@ -559,7 +605,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_FIELD_SET {
 		ex := rhs.to_int()
 		self.operand(self.hir.extra[ex + 1], USE_TAKE)
-		self.emit(FE_MUTATE, self.flow.places.field_of(lhs, self.hir.extra[ex]), id)
+		self.emit(FE_SET, self.flow.places.field_of(lhs, self.hir.extra[ex]), id)
 		return
 	}
 
@@ -629,31 +675,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
-	// A closure builds its environment from the captured names. One that outlives the
-	// statement (its value goes to a new owner) takes each capture that does not copy;
-	// the move is the closure's, so diagnostics name the closure.
+	// A closure builds its environment from the captured names.
 	if tag == HK_CLOSURE {
-		if rhs == HIR_NONE { return }
-
-		ex := self.hir.rhs(rhs).to_int()
-
-		for i in 0..self.hir.extra[ex].to_int() {
-			cap := self.hir.extra[ex + 1 + i]
-			place := self.place_of(cap)
-			takes := (
-				use == USE_TAKE
-				and place != NO_PLACE
-				and self.hir.tag(cap) == HK_LOCAL_GET
-				and not type_copies(self.hir, self.hir.ty(cap))
-			)
-
-			if takes {
-				self.emit(FE_MOVE, place, id)
-			} else {
-				self.operand(cap, USE_READ)
-			}
-		}
-
+		self.capture(id, use)
 		return
 	}
 
@@ -1028,9 +1052,11 @@ fn var Builder.stmt(id UInt32) Void {
 		self.note_closure(lhs, rhs)
 		if self.bind(lhs, rhs, id) { return }
 
-		// A closure kept in a name looks at what it captures, as the name does; one
-		// the compiler holds on its way out (a result) is handed on.
-		looks := self.hir.tag(rhs) == HK_CLOSURE and not self.flow.temps[lhs.to_int()]
+		// A closure kept in a name looks at what it captures; the captures are handed
+		// on when the name is.
+		//
+		// A temporary the compiler made holds a value only to use it in place.
+		looks := self.hir.tag(rhs) == HK_CLOSURE or self.flow.temps[lhs.to_int()]
 		self.operand(rhs, if looks { USE_READ } else { USE_TAKE })
 		self.emit(FE_DEF, lhs, id)
 		return
