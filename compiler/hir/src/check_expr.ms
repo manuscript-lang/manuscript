@@ -44,7 +44,7 @@ import (
 	emit_word_negate,
 	is_builtin_method,
 	needs_lvalue_ptr from "./check_methods.ms",
-	emit_to_string, is_word_ty from "./check_methods_eq.ms",
+	emit_hash, emit_to_string, is_word_ty from "./check_methods_eq.ms",
 	emit_list_method from "./check_methods_list.ms",
 	emit_map_method, emit_set_method from "./check_methods_map.ms",
 	emit_bool_method, emit_float_method, emit_int_method from "./check_methods_num.ms",
@@ -5269,6 +5269,13 @@ fn check_member_call(
 
 	if mname == "to_string" and ast.extra[ast.rhs(node).to_int()].to_int() == 0 {
 		return emit_to_string(cx, recv_val, rty, span)
+	}
+	if (
+		mname == "hash"
+		and ast.extra[ast.rhs(node).to_int()].to_int() == 0
+		and hashable(cx, rty)
+	) {
+		return emit_hash(cx, recv_val, rty, span)
 	}
 
 	report_unknown_member(cx, span.clone(), rty, mname)
