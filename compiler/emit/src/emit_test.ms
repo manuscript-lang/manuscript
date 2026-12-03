@@ -21,6 +21,8 @@ import (
 	MOP_DROP,
 	MOP_FIELD_GET,
 	MOP_ICONST,
+	MOP_LIST_CONST_VIEW,
+	MOP_LIST_GET,
 	MOP_LIST_SORT,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -381,4 +383,26 @@ test "scalar runtime operations are one instruction or intrinsic each" {
 	expect_true(ir.contains("call i64 @llvm.fshl.i64(i64 %v"))?
 	expect_true(ir.contains("call i64 @llvm.ctpop.i64(i64 %v"))?
 	expect_true(ir.contains("= mul i64 %v"))?
+}
+
+test "an indexed Int list literal is constant data, not a built list" {
+	lty := MIR_TY_LIST_BASE
+	var f = mir_func_new("table_demo", false, 0, [], MIR_TY_INT)
+	bb := f.new_block()
+	id := f.add_list_const([5, -3, 7])
+	view := f.emit(bb, MOP_LIST_CONST_VIEW, lty, id, 0, span_none())
+	i0 := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(1), 0, span_none())
+	got := f.emit(bb, MOP_LIST_GET, MIR_TY_INT, view, i0, span_none())
+	f.terminate(bb, MOP_RET, got, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(funcs: [f], list_elems: [MIR_TY_INT], uses_runtime: true)
+	)
+	expect_true(
+		ir.contains(
+			"@.lc.0.0 = private unnamed_addr constant [3 x i64] [i64 5, i64 -3, i64 7]"
+		)
+	)?
+	expect_true(ir.contains("insertvalue %MsList undef, ptr @.lc.0.0, 0"))?
+	expect_true(not ir.contains("msrt_list_append"))?
 }

@@ -11,6 +11,7 @@ import (
 	MOP_ICONST,
 	MOP_IFACE_CALL,
 	MOP_INDIRECT_CALL,
+	MOP_LIST_CONST_VIEW,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -167,6 +168,13 @@ export fn clone_inst_into(
 
 	if op == MOP_ICONST {
 		idx := dst.add_int(src.ints[la.to_int()])
+		dst.a[di] = idx
+		dst.b[di] = 0
+		return
+	}
+
+	if op == MOP_LIST_CONST_VIEW {
+		idx := dst.add_list_const(src.list_consts[la.to_int()].clone())
 		dst.a[di] = idx
 		dst.b[di] = 0
 		return

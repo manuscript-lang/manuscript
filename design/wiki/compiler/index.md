@@ -102,3 +102,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [An expanding generic call is rejected, not followed](an-expanding-generic-call-is-rejected-not-followed.md): MS3040 for generic functions; no endless instances.
 - [A literal takes the type it is written for](a-literal-takes-the-type-it-is-written-for.md): map literals follow the annotation, so `Int?` values keep their type.
 - [Runtime scalar operations are MIR instructions, not calls](runtime-scalar-ops-are-mir-instructions.md): `scalar_ops.ms` replaces annotated bit, wrapping and Float rounding natives; hashing 30x gap.
+- [An indexed Int list literal is static data](an-indexed-int-list-literal-is-static-data.md): `MOP_LIST_CONST_VIEW`; module list constants are no longer rebuilt and leaked per read.

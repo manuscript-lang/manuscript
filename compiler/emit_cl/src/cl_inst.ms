@@ -227,6 +227,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
@@ -1958,6 +1959,19 @@ export fn emit_inst(
 		tag := ms_cl_iconst(b, CL_I64, STATIC_STR_TAG + s.view_bytes().length())
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, ptr, out, 0)
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, tag, out, 8)
+		cx.vals[i] = out
+		return
+	}
+
+	if op == MOP_LIST_CONST_VIEW {
+		did := dt.list_data.get(f"{cx.f_idx}_{a}") or 0
+		out := alloc_slot_addr(b, module, ty)
+		ptr := ms_cl_data_addr(b, did)
+		len := ms_cl_iconst(b, CL_I64, f.list_consts[a.to_int()].length())
+		zero := ms_cl_iconst(b, CL_I64, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ptr, out, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, len, out, 8)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, zero, out, 16)
 		cx.vals[i] = out
 		return
 	}

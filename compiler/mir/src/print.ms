@@ -33,6 +33,7 @@ import (
 	MOP_FTRUNC,
 	MOP_ICONST,
 	MOP_JMP,
+	MOP_LIST_CONST_VIEW,
 	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -58,6 +59,7 @@ import (
 )
 
 fn op_name(op UInt8) String {
+	if op == MOP_LIST_CONST_VIEW { return "list.const.view" }
 	if op == MOP_BIT_AND { return "and" }
 	if op == MOP_BIT_OR { return "or" }
 	if op == MOP_BIT_XOR { return "xor" }
