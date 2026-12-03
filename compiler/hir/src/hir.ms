@@ -134,7 +134,7 @@ export HK_MAP_UPDATE UInt8 := 132  // a=map_ptr_expr, b=extra_idx -> [key_expr, 
 export HK_STR_SCALAR_TEXT UInt8 := 134  // a=str, b=byte_offset (ty=TY_STRING): the scalar that starts at the offset, as a string
 export HK_LIST_SORT_CMP UInt8 := 133  // a=list_ptr_expr, b=compare_fn_expr (ty=TY_VOID): sorts in place, stable, by `compare(a, b)`
 export HK_LIST_INSERT UInt8 := 130  // a=list_ptr_expr, b=extra_idx -> [idx_expr, val_expr] (ty=TY_VOID)
-export HK_MAP_ELEM_ADDR UInt8 := 135  // a=map_ptr_expr, b=key_expr (ty=val_ty)
+export HK_MAP_ELEM_ADDR UInt8 := 137  // a=map_ptr_expr, b=key_expr (ty=val_ty)
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1

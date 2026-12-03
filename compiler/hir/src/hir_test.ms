@@ -909,3 +909,40 @@ test "derived hash works on primitives, structs, enums, optionals, and Hashable 
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
+
+test "index assignment on immutable Bytes or String reports MS3000" {
+	src := """
+		fn demo() Int {
+			var data = "abc".to_bytes()
+			data[0] = 1
+			return 0
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 1)?
+	expect_equal(hir.diags[0].code, "MS3000")?
+	expect_equal(
+		hir.diags[0].message,
+		"index assignment requires a List[T] or Map[K, V]; Bytes and String are immutable, build a new value instead",
+	)?
+}
+
+test "generic function call skips uninstantiated generic struct argument" {
+	src := """
+		type Box[T] {
+			value T
+		}
+
+		fn select[T](hold first T, second T) &T {
+			return first
+		}
+
+		fn demo() Bool {
+			provided Int? := 3
+			selected := select(Box(null), Box(provided))
+			return selected.value == null
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}

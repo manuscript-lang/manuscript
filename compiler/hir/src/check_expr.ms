@@ -2824,6 +2824,21 @@ fn count_text(
 	count Int
 ) String => if count == 1 { "1 parameter" } else { f"{count} parameters" }
 
+fn is_uninstantiated_generic_struct(cx Checker, ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	si := struct_idx(ty)
+	if si >= cx.struct_decl_nodes.length() { return false }
+
+	decl := cx.struct_decl_nodes[si]
+	if decl == AST_NONE { return false }
+
+	mi := cx.struct_mod_ids[si]
+	if mi >= cx.mod_asts.length() { return false }
+
+	return not cx.mod_asts[mi].type_params(decl).is_empty()
+}
+
 fn infer_generic_fn_call(
 	var cx Checker,
 	base_fid UInt32,
@@ -2951,6 +2966,10 @@ fn infer_generic_fn_call(
 			call_ast.span(val_a).clone(),
 		) {
 			arg_failed = true
+			continue
+		}
+
+		if (cx.has_error_ty(aty) or is_uninstantiated_generic_struct(cx, aty)) {
 			continue
 		}
 
@@ -3820,6 +3839,15 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 					ex := cx.hir.push_extra(kh)
 					_r := cx.hir.push_extra(vh)
 					return cx.hir.add_node(HK_MAP_SET, TY_VOID, base_ptr, ex, span)
+				}
+
+				if lty == TY_BYTES or lty == TY_STRING {
+					cx.report(
+						span.clone(),
+						"MS3000",
+						"index assignment requires a List[T] or Map[K, V]; Bytes and String are immutable, build a new value instead",
+					)
+					return HIR_NONE
 				}
 			}
 
