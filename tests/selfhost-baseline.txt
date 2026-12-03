@@ -22,7 +22,6 @@ check diagnostics/names/core-language-control-flow-pattern-matching-1
 check diagnostics/names/core-language-errors-results-4
 check diagnostics/names/core-language-modules-declarations-4
 check diagnostics/names/core-language-types-alternatives-3
-check diagnostics/names/core-language-types-contracts-1
 check diagnostics/names/core-language-types-contracts-8
 check diagnostics/names/developer-tooling-builds-project-configuration-1
 check diagnostics/names/diag-field-needs-self
@@ -35,8 +34,6 @@ check diagnostics/names/diag-idiom-result-unwrap
 check diagnostics/names/diag-idiom-starts-with
 check diagnostics/names/diag-idiom-to-upper-case
 check diagnostics/names/diag-invalid-callback-slot-conflict
-check diagnostics/names/diag-invalid-callback-type-1
-check diagnostics/names/diag-invalid-callback-type-2
 check diagnostics/names/diag-map-set-wrong-key
 check diagnostics/names/diag-primitive-static-member
 check diagnostics/names/diag-type-static-member
@@ -45,8 +42,6 @@ check diagnostics/names/diag-wait-on-result
 check diagnostics/names/foreign-vec-type
 check diagnostics/names/format-testformatexpressionlayouts-13
 check diagnostics/names/format-testformatexpressionlayouts-14
-check diagnostics/names/format-testformatexpressionlayouts-35
-check diagnostics/names/format-testformatexpressionlayouts-36
 check diagnostics/names/format-testformatexpressionlayouts-51
 check diagnostics/names/format-testformatexpressionlayouts-52
 check diagnostics/names/format-testformatexpressionlayouts-7
@@ -75,7 +70,6 @@ check diagnostics/names/ms2001-fixture-is-available-only-in-tests-with
 check diagnostics/names/ms2001-item-has-no-member-value-a-type
 check diagnostics/names/ms2001-other-is-not-a-case-of-s
 check diagnostics/names/ms2001-unknown-binding-affine-declare-it-with-affine-2
-check diagnostics/names/ms2001-unknown-binding-box-declare-it-with-box
 check diagnostics/names/ms2001-unknown-binding-entries-declare-it-with-entries
 check diagnostics/names/ms2001-unknown-binding-from-callback-declare-it-with
 check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it
@@ -106,7 +100,6 @@ check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-10
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-12
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-13
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
-check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-7
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-8
 check diagnostics/names/ms2001-unknown-type-missing-declare-it-with-type-2
 check diagnostics/names/ms2001-unknown-type-missingerror-declare-it-with-type
@@ -213,7 +206,6 @@ check diagnostics/names/testmutationrejections-12
 check diagnostics/names/testmutationrejections-17
 check diagnostics/names/testmutationrejections-2
 check diagnostics/names/testmutationrejections-3
-check diagnostics/names/testmutationrejections-4
 check diagnostics/names/testmutationrejections-5
 check diagnostics/names/testnamedimports-4
 check diagnostics/names/testnativedefaultsarecheckedinparameterscope-3
@@ -602,7 +594,6 @@ check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-a
 check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-and-40
 check diagnostics/types/ms3070-a-match-on-int-takes-literal-arms
 check diagnostics/types/ms3080-callback-result-leaves-type-argument-open
-check diagnostics/types/ms3080-cannot-infer-callback-parameter-x-provide-a
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-f
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-f-2
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-g
@@ -754,7 +745,6 @@ check diagnostics/types/testrecursivetypespreserveinitializationandhash-13
 check diagnostics/types/testresulttypefollowsparameterswithoutarrow-3
 check diagnostics/types/testresulttypefollowsparameterswithoutarrow-6
 check diagnostics/types/testreturnonlytypeparametercontext-2
-check diagnostics/types/testsafetyadvisoriesdonotbecomecheckerrors-4
 check diagnostics/types/teststandalonetry-2
 check diagnostics/types/teststandalonetry-3
 check diagnostics/types/teststandalonetry-4

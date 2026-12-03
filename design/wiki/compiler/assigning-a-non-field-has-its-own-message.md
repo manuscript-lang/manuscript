@@ -1,0 +1,5 @@
+# Assigning to a non-field has its own message
+
+C reports `assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'` at the member name whenever an `x.name = ...` target is not a field: the base is unknown, or the name is a method, a case or nothing. It follows the error that explains why (unknown binding, unknown member). ms1 reports it from the assignment, not from the lvalue walk, so a nested `a.b.c = 1` gets one message.
+
+Interface methods report unknown parameter and return types like functions do (not for generic interfaces or methods). A method of an interface has `self` before its parameters, so a default is checked against `param_types[slot]` with that offset.
