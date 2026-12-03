@@ -1125,7 +1125,11 @@ fn emit_list_op(
 
 	if op == MOP_LIST_POP {
 		oty := llvm_ty(module, ty)
-		ety := llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)
+
+		// A list of optionals pops an optional: the element is the answer, as an
+		// optional of an optional is the optional itself.
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		ety := llvm_ty(module, elem_ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
 		lines.append(f"  %em{id} = icmp eq i64 %ln{id}, 0")
@@ -1145,8 +1149,14 @@ fn emit_list_op(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %nl{id}"
 		)
 		lines.append(f"  %ev{id} = load {ety}, ptr %ep{id}")
-		emit_some(module, ty, ety, f"%ev{id}", f"%p1_{id}", lines)
-		lines.append(f"  store {oty} %p1_{id}, ptr %pr{id}")
+
+		if elem_ty == ty {
+			lines.append(f"  store {oty} %ev{id}, ptr %pr{id}")
+		} else {
+			emit_some(module, ty, ety, f"%ev{id}", f"%p1_{id}", lines)
+			lines.append(f"  store {oty} %p1_{id}, ptr %pr{id}")
+		}
+
 		lines.append(f"  br label %pop_done{id}")
 		lines.append(f"pop_done{id}:")
 		lines.append(f"  %v{id} = load {oty}, ptr %pr{id}")
@@ -1383,7 +1393,7 @@ fn emit_map_op(
 		lines.append(f"mg_hit{id}:")
 		lines.append(f"  %mv{id} = load {vty}, ptr {found_from}")
 
-		if vty == oty and not is_boxed_opt(module, ty) {
+		if vt == ty {
 			lines.append(f"  store {oty} %mv{id}, ptr %mr{id}")
 		} else {
 			emit_some(module, ty, vty, f"%mv{id}", f"%m1_{id}", lines)
