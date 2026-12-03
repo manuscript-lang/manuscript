@@ -177,6 +177,7 @@ import (
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
+	MIR_TY_UINT64,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MOP_ADD,
@@ -793,8 +794,10 @@ fn emit_str_bytes_op(
 	}
 
 	if op == MOP_INT_TO_STR {
-		fn_id := rt_declare(rt, "msrt_int_to_string", [CL_I64, CL_I64], CL_NO_RET)
-		w := widen_to_i64(b, f.tys[a.to_int()], cx.vals[a.to_int()])
+		aty := f.tys[a.to_int()]
+		sym := if aty == MIR_TY_UINT64 { "msrt_uint_to_string" } else { "msrt_int_to_string" }
+		fn_id := rt_declare(rt, sym, [CL_I64, CL_I64], CL_NO_RET)
+		w := widen_to_i64(b, aty, cx.vals[a.to_int()])
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
 		_r := ms_cl_call(b, fn_id, [w, out], 0)
 		cx.vals[i] = out
@@ -2477,9 +2480,11 @@ export fn emit_inst(
 	}
 
 	if op == MOP_PRINT_INT {
-		itos := rt_declare(rt, "msrt_int_to_string", [CL_I64, CL_I64], CL_NO_RET)
+		aty := f.tys[a.to_int()]
+		sym := if aty == MIR_TY_UINT64 { "msrt_uint_to_string" } else { "msrt_int_to_string" }
+		itos := rt_declare(rt, sym, [CL_I64, CL_I64], CL_NO_RET)
 		wfn := rt_declare(rt, "msrt_io_write_stdout_end", [CL_I64, CL_I64], CL_NO_RET)
-		w := widen_to_i64(b, f.tys[a.to_int()], cx.vals[a.to_int()])
+		w := widen_to_i64(b, aty, cx.vals[a.to_int()])
 		tmp := alloc_slot_addr(b, module, MIR_TY_STRING)
 		_r1 := ms_cl_call(b, itos, [w, tmp], 0)
 		nl := ms_cl_data_addr(b, dt.nl_str_id)
