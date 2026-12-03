@@ -3,7 +3,6 @@
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
 	Layout,
-	enum_block_layout,
 	is_boxed_enum,
 	is_json_tree,
 	llvm_ty,

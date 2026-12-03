@@ -9,8 +9,10 @@ import (
 	cl_scalar_ty,
 	declare_extern_sig,
 	declare_thunk_sig,
+	enum_block_layout,
 	has_sret,
 	int_bits,
+	is_boxed_enum,
 	is_extern_direct,
 	is_float_ty,
 	is_scalar_ty,
@@ -303,6 +305,13 @@ fn cl_is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 	fi := f.b[vi].to_int()
 	st := module.structs[si]
 	return fi < st.field_is_ptr.length() and st.field_is_ptr[fi]
+}
+
+// Where the tag and fields of an enum value are: the value itself, or for a boxed enum
+// the block its word points to.
+fn enum_block_addr(b UInt64, module MirModule, ty, val UInt32) UInt32 {
+	if not is_boxed_enum(module, ty) { return val }
+	return ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, val, 0)
 }
 
 export fn load_val(b UInt64, module MirModule, ty, ptr, off UInt32) UInt32 {
@@ -1855,8 +1864,18 @@ export fn emit_inst(
 			rt,
 			op,
 			f.tys[a.to_int()],
-			cx.vals[a.to_int()],
-			cx.vals[bv.to_int()],
+			enum_block_addr(
+				b,
+				module,
+				f.tys[a.to_int()],
+				cx.vals[a.to_int()],
+			),
+			enum_block_addr(
+				b,
+				module,
+				f.tys[a.to_int()],
+				cx.vals[bv.to_int()],
+			),
 		)
 		return
 	}
@@ -2068,12 +2087,27 @@ export fn emit_inst(
 
 	if op == MOP_ENUM_INIT {
 		en := module.enums[a.to_int()]
-		lay := type_layout(module, ty)
+		lay := enum_block_layout(module, en)
 		out := zero_val(b, module, ty)
 		ex := bv.to_int()
 		tag_idx := f.extra[ex].to_int()
 		argc := f.extra[ex + 1].to_int()
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I32, tag_idx), out, 0)
+
+		// A boxed enum's value is a word holding the address of a new block.
+		var blk = out
+
+		if en.boxed {
+			blk = ms_cl_call(
+				b,
+				rt_malloc(rt),
+				[ms_cl_iconst(b, CL_I64, lay.size.to_int())],
+				1,
+			)[0]
+			ms_cl_fill(b, blk, 0, lay.size)
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, blk, out, 0)
+		}
+
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I32, tag_idx), blk, 0)
 
 		base_off := en.case_flat_offsets[tag_idx].to_int()
 
@@ -2085,7 +2119,7 @@ export fn emit_inst(
 				module,
 				en.flat_field_types[flat_i],
 				cx.vals[vid.to_int()],
-				out,
+				blk,
 				lay.offsets[flat_i + 1],
 			)
 		}
@@ -2099,19 +2133,28 @@ export fn emit_inst(
 			b,
 			CL_I32,
 			CL_NOTRAP_ALIGNED,
-			cx.vals[a.to_int()],
+			enum_block_addr(
+				b,
+				module,
+				f.tys[a.to_int()],
+				cx.vals[a.to_int()],
+			),
 			0,
 		)
 		return
 	}
 
 	if op == MOP_ENUM_FIELD {
-		lay := type_layout(module, f.tys[a.to_int()])
+		ety := f.tys[a.to_int()]
+		lay := enum_block_layout(
+			module,
+			module.enums[(ety - MIR_TY_ENUM_BASE).to_int()],
+		)
 		cx.vals[i] = load_val(
 			b,
 			module,
 			ty,
-			cx.vals[a.to_int()],
+			enum_block_addr(b, module, ety, cx.vals[a.to_int()]),
 			lay.offsets[bv.to_int() + 1],
 		)
 		return
