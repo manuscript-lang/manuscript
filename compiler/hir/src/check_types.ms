@@ -43,6 +43,7 @@ import (
 	list_idx,
 	map_idx,
 	nullable_inner,
+	resolve_primitive_type,
 	set_idx,
 	struct_idx from "./types.ms",
 	AST_NONE, Ast, NK_TYPE_FN, NK_TYPE_REF from "@syntax/ast.ms",
@@ -71,6 +72,40 @@ export fn builtin_type_args(cx Checker, ty UInt32) List[UInt32] {
 	return []
 }
 
+// Whether `node` names a primitive type outright (no type parameter, no arguments) that
+// is not `actual`.
+fn concrete_part_differs(
+	var cx Checker,
+	pt_ast Ast,
+	node,
+	actual UInt32,
+	tparam_set Map[String, Bool],
+) Bool {
+	if node == AST_NONE or pt_ast.tag(
+		node
+	) != NK_TYPE_REF { return false }
+	if actual == TY_ERROR or pt_ast.lhs(
+		node
+	) == 0 { return false }
+
+	ex := pt_ast.rhs(node).to_int()
+	if (
+		ex + 1 >= pt_ast.extra.length()
+		or pt_ast.extra[ex] != 0
+		or pt_ast.extra[ex + 1] != 0
+	) {
+		return false
+	}
+
+	tname := pt_ast.strings.get(pt_ast.lhs(node)).clone()
+	if tparam_set.contains(
+		tname
+	) { return false }
+
+	resolved := resolve_primitive_type(tname)
+	return resolved != TY_ERROR and resolved != actual
+}
+
 export fn infer_type_bindings(
 	var cx Checker,
 	pt_ast Ast,
@@ -90,23 +125,39 @@ export fn infer_type_bindings(
 		fret := cx.hir.fn_sig_rets[fi]
 		fex := pt_ast.lhs(pt_node).to_int()
 		pc := pt_ast.extra[fex].to_int()
+
+		// A function that does not have the shape written binds nothing: a part with no
+		// type parameter in it must be the argument's own.
+		var parts = List[UInt32]()
+		var actuals = List[UInt32]()
+
 		for k in 0..pc {
 			if k < fparams.length() {
-				infer_type_bindings(
-					cx,
-					pt_ast,
-					pt_mod,
-					pt_ast.extra[fex + 1 + k],
-					fparams[k],
-					tparam_set,
-					inferred,
-				)
+				parts.append(pt_ast.extra[fex + 1 + k])
+				actuals.append(fparams[k])
 			}
 		}
 
 		rt_node := pt_ast.rhs(pt_node)
+
 		if rt_node != AST_NONE {
-			infer_type_bindings(cx, pt_ast, pt_mod, rt_node, fret, tparam_set, inferred)
+			parts.append(rt_node)
+			actuals.append(fret)
+		}
+
+		for k in 0..parts.length() {
+			if concrete_part_differs(cx, pt_ast, parts[k], actuals[k], tparam_set) { return }
+		}
+		for k in 0..parts.length() {
+			infer_type_bindings(
+				cx,
+				pt_ast,
+				pt_mod,
+				parts[k],
+				actuals[k],
+				tparam_set,
+				inferred,
+			)
 		}
 		return
 	}

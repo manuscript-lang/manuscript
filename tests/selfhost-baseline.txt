@@ -134,10 +134,6 @@ check diagnostics/types/diag-constant-fault-index-before-start
 check diagnostics/types/diag-constant-fault-index-past-end
 check diagnostics/types/diag-error-needs-error-value
 check diagnostics/types/diag-fix-var-fn-receiver
-check diagnostics/types/diag-fixed-callback-mismatch-1-named
-check diagnostics/types/diag-fixed-callback-mismatch-1-positional
-check diagnostics/types/diag-fixed-callback-mismatch-2-named
-check diagnostics/types/diag-fixed-callback-mismatch-2-positional
 check diagnostics/types/diag-for-read-stream-requires-result
 check diagnostics/types/diag-generic-argument-shape
 check diagnostics/types/diag-idiom-int-constructor
@@ -249,7 +245,6 @@ check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-a
 check diagnostics/types/ms3070-a-match-on-int-takes-literal-arms
 check diagnostics/types/ms3080-callback-result-leaves-type-argument-open
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-f-2
-check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-g
 check diagnostics/types/ms3080-conflicting-generic-inference-arguments-imply-different-types
 check diagnostics/types/none-compare-on-int-has-no-fix
 check diagnostics/types/nullable-or-types
@@ -307,9 +302,7 @@ check diagnostics/types/testdefaulttypeargumentrules-4
 check diagnostics/types/testdiagnosticfixes-10
 check diagnostics/types/testdiagnosticfixes-8
 check diagnostics/types/testdiagnosticfixes-9
-check diagnostics/types/testdiagnosticsstatecauseandfix-10
 check diagnostics/types/testdiagnosticsstatecauseandfix-25
-check diagnostics/types/testdiagnosticsstatecauseandfix-27
 check diagnostics/types/testdiagnosticsstatecauseandfix-28
 check diagnostics/types/testdiagnosticsstatecauseandfix-31
 check diagnostics/types/testdiagnosticsstatecauseandfix-9
@@ -339,17 +332,14 @@ check diagnostics/types/testmaptransformcontracts-4
 check diagnostics/types/testmutationrejections-10
 check diagnostics/types/testnativedefaultsarecheckedinparameterscope-5
 check diagnostics/types/testnestedmatchlint-5
-check diagnostics/types/testnesteduninferableconstructorreportsonce-1
 check diagnostics/types/testoperatoroninvalidoperandreportsonce-1
 check diagnostics/types/testoptionalargumentboundaries-10
-check diagnostics/types/testoptionalargumentboundaries-11
 check diagnostics/types/testoptionalargumentboundaries-12
 check diagnostics/types/testoptionalargumentscompose-1
 check diagnostics/types/testoptionalmethodsrejectinvalidcontracts-1
 check diagnostics/types/testparameterlessentrysignature-4
 check diagnostics/types/testpatternbindingadvisory-12
 check diagnostics/types/testpatternbindingadvisory-3
-check diagnostics/types/testpreluderetainscaseinferenceandlookuprules-1
 check diagnostics/types/testpreluderetainscaseinferenceandlookuprules-4
 check diagnostics/types/testrecursivedataandfinitetypeapplications-19
 check diagnostics/types/testrecursivetypespreserveinitializationandhash-10
