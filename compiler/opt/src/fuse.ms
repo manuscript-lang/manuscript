@@ -616,7 +616,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 
 		for id in f.blocks[b].insts {
 			i := id.to_int()
-			if f.ops[i] == MOP_DROP and aliases.contains(f.a[i].to_int()) { continue }
+			if f.ops[i] == MOP_DROP and aliases.contains(
+				f.a[i].to_int()
+			) { continue }
 
 			left.append(id)
 		}

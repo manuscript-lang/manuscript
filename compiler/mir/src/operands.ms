@@ -30,7 +30,6 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
-	MOP_VALUE_COPY,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
@@ -104,6 +103,7 @@ import (
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
 	MOP_TASK_GROW,
+	MOP_VALUE_COPY,
 	MirFunc,
 	is_scalar_binop,
 	is_scalar_unop

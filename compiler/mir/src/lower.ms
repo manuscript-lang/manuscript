@@ -3,11 +3,11 @@ import (
 	boxed_enums, boxed_opts from "./boxing.ms",
 	name_closures from "./display.ms",
 	MIR_NONE,
+	MIR_TY_BYTES,
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_SET_BASE,
-	MIR_TY_BYTES,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MOP_ADD_CHK,
@@ -47,7 +47,6 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
-	MOP_VALUE_COPY,
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
@@ -124,6 +123,7 @@ import (
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB_CHK,
 	MOP_UNWINDING,
+	MOP_VALUE_COPY,
 	MirEnum,
 	MirFunc,
 	MirModule,
@@ -174,7 +174,6 @@ import (
 	HK_LIST_APPEND,
 	HK_LIST_CLEAR,
 	HK_LIST_CLONE,
-	HK_VALUE_CLONE,
 	HK_LIST_ELEM_ADDR,
 	HK_LIST_EXTEND,
 	HK_LIST_FILTER,
@@ -257,6 +256,7 @@ import (
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
+	HK_VALUE_CLONE,
 	HK_WHILE,
 	HirFunc,
 	HirModule,
@@ -758,10 +758,9 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 fn var LowerFn.lower_stmt_node(hir HirModule, node UInt32) Void {
 	mark := self.pend_local.length()
 	self.lower_stmt_body(hir, node)
-	if node != HIR_NONE { self.drop_temps(
-		mark,
-		hir.span(node).clone(),
-	) }
+	if node != HIR_NONE {
+		self.drop_temps(mark, hir.span(node).clone())
+	}
 }
 
 fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
@@ -1240,19 +1239,24 @@ fn var LowerFn.lower_status_call(
 	return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, tmp, 0, span)
 }
 
-// The value `v` the consumer at `node` is handed, copied when the flow graph says its owner
-// keeps the original. A string, list or map is copied by its own operation.
+// The value `v` the consumer at `node` is handed, copied when the flow graph says its
+// owner keeps the original. A string, list or map is copied by its own operation.
 fn var LowerFn.keep_copy(node, v UInt32, span Span) UInt32 {
-	if not self.drops_enabled or not self.copy_nodes.contains(node) { return v }
+	if not self.drops_enabled or not self.copy_nodes.contains(
+		node
+	) { return v }
 
 	ty := self.func.tys[v.to_int()]
-	if ty == MIR_TY_STRING { return self.func.emit(self.cur, MOP_STR_CLONE, ty, v, 0, span.clone()) }
+	if ty == MIR_TY_STRING {
+		return self.func.emit(self.cur, MOP_STR_CLONE, ty, v, 0, span.clone())
+	}
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
 		return self.func.emit(self.cur, MOP_LIST_CLONE, ty, v, 0, span.clone())
 	}
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_SET_BASE {
 		return self.func.emit(self.cur, MOP_MAP_CLONE, ty, v, 0, span.clone())
 	}
+
 	return v
 }
 
@@ -1305,11 +1309,9 @@ fn var LowerFn.release_temps(mark, keep Int, move span Span) Void {
 
 // Drops the temporaries made since `mark`: their expression is done.
 fn var LowerFn.drop_temps(mark Int, move span Span) Void {
-	if not self.func.is_terminated(self.cur) { self.release_temps(
-		mark,
-		0,
-		span,
-	) }
+	if not self.func.is_terminated(self.cur) {
+		self.release_temps(mark, 0, span)
+	}
 	self.forget_temps(mark)
 }
 

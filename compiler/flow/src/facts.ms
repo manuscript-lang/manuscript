@@ -514,6 +514,7 @@ export fn analyze(flow Flow) Facts {
 	while not work.is_empty() {
 		block := work.pop() or 0
 		queued[block] = false
+
 		var state = entry[block].clone()
 		for event in flow.blocks[block].events {
 			step(flow, views.taken, state, event)
@@ -522,10 +523,12 @@ export fn analyze(flow Flow) Facts {
 		for next in flow.blocks[block].succs {
 			if entry[next].is_empty() {
 				entry[next] = state.clone()
+
 				if not queued[next] {
 					queued[next] = true
 					work.append(next)
 				}
+
 				continue
 			}
 

@@ -209,10 +209,9 @@ export fn plan_drops(
 		}
 	}
 
-	var move_nodes = List[UInt32]()
-	for i in 0..moved.length() {
-		if flagged[moved[i]] { move_nodes.append(moved_at[i]) }
-	}
+	move_nodes := (0..moved.length()).filter(
+		i => flagged[moved[i]]
+	).map(i => moved_at[i])
 	return DropPlan(
 		exit_drops: flag_sites(ends, flagged),
 		overwrite_drops: flag_sites(sets, flagged),

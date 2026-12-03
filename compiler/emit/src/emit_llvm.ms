@@ -102,7 +102,6 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
-	MOP_VALUE_COPY,
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
@@ -187,6 +186,7 @@ import (
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
 	MOP_UNWINDING,
+	MOP_VALUE_COPY,
 	MOP_WRAP_ADD,
 	MOP_WRAP_MUL,
 	MOP_WRAP_SUB,
@@ -1240,6 +1240,7 @@ fn emit_list_op(
 		lines.append(f"  %ca{id} = alloca {vty}")
 		lines.append(f"  store {vty} %v{a}, ptr %ca{id}")
 		lines.append(f"  %co{id} = alloca {vty}")
+
 		if type_needs_drop(module, ty, 0) {
 			lines.append(
 				f"  call void @msrt_slot_copy(ptr {type_desc_sym(ty)}, ptr %ca{id}, ptr %co{id})"
@@ -1427,7 +1428,9 @@ fn emit_map_op(
 
 		if type_needs_drop(module, kt, 0) {
 			lines.append(f"  %mc{id} = alloca {kty}")
-			lines.append(f"  call void @msrt_slot_copy(ptr {kd}, ptr %mk{id}, ptr %mc{id})")
+			lines.append(
+				f"  call void @msrt_slot_copy(ptr {kd}, ptr %mk{id}, ptr %mc{id})"
+			)
 			stored = f"%mc{id}"
 		}
 
@@ -4436,12 +4439,14 @@ fn type_needs_drop(module MirModule, ty UInt32, depth Int) Bool {
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		return enum_needs_drop(module, (ty - MIR_TY_ENUM_BASE).to_int(), depth + 1)
 	}
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
-		// A boxed optional is a heap block whatever it holds: dropping it frees the block.
-		if is_boxed_opt(module, ty) { return true }
 
+	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+		// A boxed optional is a heap block whatever it holds: dropping it frees the
+		// block.
+		if is_boxed_opt(module, ty) { return true }
 		return type_needs_drop(module, ty - MIR_TY_NULLABLE_BASE, depth + 1)
 	}
+
 	if ty >= MIR_TY_RESULT_BASE {
 		return (
 			type_needs_drop(module, mir_result_ok(module, ty), depth + 1)
@@ -4459,7 +4464,6 @@ fn type_needs_drop(module MirModule, ty UInt32, depth Int) Bool {
 // Whether field `fi` is stored by address or only looks at a value another owner drops.
 fn struct_field_unowned(st MirStruct, fi Int) Bool {
 	if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { return true }
-
 	return fi < st.field_looks.length() and st.field_looks[fi]
 }
 
@@ -4636,7 +4640,8 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		lines.append("  ret void")
 		lines.append("}")
 
-		// A copy is bitwise except for what a field owns, which its own descriptor copies.
+		// A copy is bitwise except for what a field owns, which its own descriptor
+		// copies.
 		lines.append(f"define internal void @.copy_struct.{si}(ptr %src, ptr %dst) \{")
 		lines.append(f"  %whole = load %struct.{st.name}, ptr %src")
 		lines.append(f"  store %struct.{st.name} %whole, ptr %dst")
@@ -4747,21 +4752,23 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		lines.append("done:")
 		lines.append("  ret void")
 		lines.append("}")
-
 		emit_enum_copy(module, ei, lines)
 	}
 }
 
 // Copies the field in `src` of type `ty` into `dst` through the type's own descriptor.
 fn emit_field_copy(ty UInt32, src, dst String, var lines List[String]) Void {
-	lines.append(f"  call void @msrt_slot_copy(ptr {type_desc_sym(ty)}, ptr {src}, ptr {dst})")
+	lines.append(
+		f"  call void @msrt_slot_copy(ptr {type_desc_sym(ty)}, ptr {src}, ptr {dst})"
+	)
 }
 
-// The copy of a value of enum `ei`: what its payloads own is copied by their descriptors,
-// and a boxed enum gets a block of its own.
+// The copy of a value of enum `ei`: what its payloads own is copied by their
+// descriptors, and a boxed enum gets a block of its own.
 fn emit_enum_copy(module MirModule, ei Int, var lines List[String]) Void {
 	en := module.enums[ei]
 	lines.append(f"define internal void @.copy_enum.{ei}(ptr %src, ptr %dst) \{")
+
 	foffs := if en.boxed { boxed_field_offsets(module, en) } else { [] }
 	var from = "%src"
 	var to = "%dst"
@@ -4790,6 +4797,7 @@ fn emit_enum_copy(module MirModule, ei Int, var lines List[String]) Void {
 
 	for ci in 0..en.case_names.length() {
 		lines.append(f"c{ci}:")
+
 		start := en.case_flat_offsets[ci].to_int()
 		end := if ci + 1 < en.case_flat_offsets.length() {
 			en.case_flat_offsets[ci + 1].to_int()
@@ -4812,7 +4820,9 @@ fn emit_enum_copy(module MirModule, ei Int, var lines List[String]) Void {
 			if not type_needs_drop(module, ft, 0) { continue }
 
 			if en.boxed {
-				lines.append(f"  %cs{fi} = getelementptr i8, ptr {from}, i64 {foffs[fi]}")
+				lines.append(
+					f"  %cs{fi} = getelementptr i8, ptr {from}, i64 {foffs[fi]}"
+				)
 				lines.append(f"  %cd{fi} = getelementptr i8, ptr {to}, i64 {foffs[fi]}")
 			} else {
 				lines.append(
