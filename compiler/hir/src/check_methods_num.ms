@@ -82,7 +82,7 @@ fn emit_checked_int_narrow(
 	}
 
 	tag_n := cx.hir.tags.length()
-	v_id := cx.declare_local(f"__nw_{tag_n}", rty, false)
+	v_id := cx.declare_compiler(f"__nw_{tag_n}", rty, false)
 	d_v := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, v_id, recv_val, span.clone())
 	g_v := cx.hir.add_node(HK_LOCAL_GET, rty, v_id, 0, span.clone())
 	var cond = HIR_NONE
@@ -230,8 +230,8 @@ export fn emit_int_method(
 	if (mname == "min" or mname == "max") and args.length() == 1 {
 		other := coerce_expr(cx, args[0], rty, span.clone())
 		tag_n := cx.hir.tags.length()
-		a_id := cx.declare_local(f"__imn_a_{tag_n}", rty, false)
-		b_id := cx.declare_local(f"__imn_b_{tag_n}", rty, false)
+		a_id := cx.declare_compiler(f"__imn_a_{tag_n}", rty, false)
+		b_id := cx.declare_compiler(f"__imn_b_{tag_n}", rty, false)
 		da := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, a_id, recv_val, span.clone())
 		db := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, b_id, other, span.clone())
 		ga0 := cx.hir.add_node(HK_LOCAL_GET, rty, a_id, 0, span.clone())
@@ -353,8 +353,8 @@ export fn emit_float_method(
 	if (mname == "min" or mname == "max") and args.length() == 1 {
 		other := coerce_expr(cx, args[0], rty, span.clone())
 		tag_n := cx.hir.tags.length()
-		a_id := cx.declare_local(f"__fmn_a_{tag_n}", rty, false)
-		b_id := cx.declare_local(f"__fmn_b_{tag_n}", rty, false)
+		a_id := cx.declare_compiler(f"__fmn_a_{tag_n}", rty, false)
+		b_id := cx.declare_compiler(f"__fmn_b_{tag_n}", rty, false)
 		da := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, a_id, recv_val, span.clone())
 		db := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, b_id, other, span.clone())
 		var cmp_op = HK_CMP_GT

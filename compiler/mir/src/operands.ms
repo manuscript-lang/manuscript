@@ -103,6 +103,7 @@ import (
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
 	MOP_TASK_GROW,
+	MOP_VALUE_COPY,
 	MirFunc,
 	is_scalar_binop,
 	is_scalar_unop
@@ -143,6 +144,7 @@ export fn is_unary_val_op(op UInt8) Bool {
 		or op == MOP_STR_VIEW_BYTES
 		or op == MOP_STR_TRIM
 		or op == MOP_LIST_CLONE
+		or op == MOP_VALUE_COPY
 		or op == MOP_MAP_LEN
 		or op == MOP_MAP_CLEAR
 		or op == MOP_MAP_CLONE

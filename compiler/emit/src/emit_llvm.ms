@@ -186,6 +186,7 @@ import (
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
 	MOP_UNWINDING,
+	MOP_VALUE_COPY,
 	MOP_WRAP_ADD,
 	MOP_WRAP_MUL,
 	MOP_WRAP_SUB,
@@ -197,6 +198,10 @@ import (
 	mir_result_err,
 	mir_result_ok,
 	mir_scope_of from "@mir/mir.ms",
+	enum_needs_drop,
+	struct_field_unowned,
+	struct_needs_drop,
+	type_needs_drop from "@mir/needs_drop.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,
 	NS_HAS_RAW,
@@ -1233,6 +1238,24 @@ fn emit_list_op(
 		return true
 	}
 
+	if op == MOP_VALUE_COPY {
+		vty := llvm_ty(module, ty)
+		lines.append(f"  %ca{id} = alloca {vty}")
+		lines.append(f"  store {vty} %v{a}, ptr %ca{id}")
+		lines.append(f"  %co{id} = alloca {vty}")
+
+		if type_needs_drop(module, ty) {
+			lines.append(
+				f"  call void @msrt_slot_copy(ptr {type_desc_sym(ty)}, ptr %ca{id}, ptr %co{id})"
+			)
+		} else {
+			lines.append(f"  store {vty} %v{a}, ptr %co{id}")
+		}
+
+		lines.append(f"  %v{id} = load {vty}, ptr %co{id}")
+		return true
+	}
+
 	if op == MOP_LIST_CLONE {
 		ed := type_desc_sym(list_elem_ty(module, ty))
 		lines.append(f"  %la{id} = alloca %MsList")
@@ -1389,13 +1412,33 @@ fn emit_map_op(
 		lines.append(f"  %mo{id} = load {vty}, ptr %mp{id}")
 		lines.append(f"  %mn{id} = call {vty} %mfp{id}(ptr %mep{id}, {vty} %mo{id})")
 		lines.append(f"  store {vty} %mn{id}, ptr %mp{id}")
+
+		// `initial` is always evaluated and handed over: a present key does not use it.
+		if type_needs_drop(module, vt) {
+			lines.append(f"  %mi{id} = alloca {vty}")
+			lines.append(f"  store {vty} %v{iv}, ptr %mi{id}")
+			lines.append(f"  call void @msrt_slot_drop(ptr {vd}, ptr %mi{id})")
+		}
+
 		lines.append(f"  br label %mu_done{id}")
 		lines.append(f"mu_miss{id}:")
 		lines.append(f"  %mm{id} = call {vty} %mfp{id}(ptr %mep{id}, {vty} %v{iv})")
 		lines.append(f"  %mv{id} = alloca {vty}")
 		lines.append(f"  store {vty} %mm{id}, ptr %mv{id}")
+
+		// The key is the caller's: the entry holds a copy.
+		var stored = f"%mk{id}"
+
+		if type_needs_drop(module, kt) {
+			lines.append(f"  %mc{id} = alloca {kty}")
+			lines.append(
+				f"  call void @msrt_slot_copy(ptr {kd}, ptr %mk{id}, ptr %mc{id})"
+			)
+			stored = f"%mc{id}"
+		}
+
 		lines.append(
-			f"  call void @msrt_map_add(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mv{id})"
+			f"  call void @msrt_map_add(ptr %v{a}, ptr {kd}, ptr {vd}, ptr {stored}, ptr %mv{id})"
 		)
 		lines.append(f"  br label %mu_done{id}")
 		lines.append(f"mu_done{id}:")
@@ -2210,7 +2253,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_DROP {
-		if not type_needs_drop(module, ty, 0) { return }
+		if not type_needs_drop(module, ty) { return }
 
 		if b != MIR_NONE {
 			lines.append(f"  %df{id} = load i1, ptr %l{b}")
@@ -3601,8 +3644,8 @@ export fn emit_llvm_ir(module MirModule) String {
 	if not module.boxed_opts.is_empty() { any_boxed = true }
 
 	if any_boxed and not module.uses_runtime {
-		lines.append("declare ptr @malloc(i64)")
-		lines.append("declare void @free(ptr)")
+		lines.append("declare ptr @malloc(i64)")  // allocator: the libc fallback of a program without the runtime
+		lines.append("declare void @free(ptr)")  // allocator: the libc fallback of a program without the runtime
 	}
 
 	if module.uses_runtime {
@@ -3708,6 +3751,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_list_drop(ptr, ptr)")
 		lines.append("declare void @msrt_map_drop(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_obj_drop(ptr)")
+		lines.append("declare void @msrt_slot_copy(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_slot_drop(ptr, ptr)")
 		lines.append("@msrt_desc_int = external constant %MsTypeDesc")
 		lines.append("@msrt_desc_bool = external constant %MsTypeDesc")
 		lines.append("@msrt_desc_string = external constant %MsTypeDesc")
@@ -3735,9 +3780,9 @@ export fn emit_llvm_ir(module MirModule) String {
 				lines.append(
 					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 8, i32 8, i32 5, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
 				)
-			} else if struct_needs_drop(module, si, 0) {
+			} else if struct_needs_drop(module, si) {
 				lines.append(
-					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{st.name}, ptr null, i32 1) to i32), i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_struct.{si}, ptr null, ptr null, ptr null \}"
+					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{st.name}, ptr null, i32 1) to i32), i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_struct.{si}, ptr @.copy_struct.{si}, ptr null, ptr null \}"
 				)
 			} else {
 				lines.append(
@@ -3754,9 +3799,9 @@ export fn emit_llvm_ir(module MirModule) String {
 				f"ptrtoint (ptr getelementptr (%enum.{ename}, ptr null, i32 1) to i32)"
 			}
 
-			if enum_needs_drop(module, ei, 0) {
+			if enum_needs_drop(module, ei) {
 				lines.append(
-					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_enum.{ei}, ptr null, ptr null, ptr null \}"
+					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_enum.{ei}, ptr @.copy_enum.{ei}, ptr null, ptr null \}"
 				)
 			} else {
 				lines.append(
@@ -3873,7 +3918,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
 		"msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
 		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
-		"msrt_map_drop", "msrt_obj_drop"
+		"msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
 	] {
 		declared[rt_sym] = true
 	}
@@ -4336,6 +4381,8 @@ fn emit_generated_sorts(module MirModule, var lines List[String]) Void {
 					llvm_ty(module, et),
 					f"@ms_fn_{module.funcs[g.to_int()].name}",
 					prelude,
+					alloc_fn(module),
+					free_fn(module),
 					lines,
 				)
 			}
@@ -4385,60 +4432,6 @@ fn refers_to(body, sym String) Bool {
 	return body.contains(f"{sym},")
 }
 
-fn type_needs_drop(module MirModule, ty UInt32, depth Int) Bool {
-	if depth > 16 { return false }
-	if ty == MIR_TY_STRING or ty == MIR_TY_BYTES { return true }
-	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_PROMISE_BASE { return true }
-	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
-		return struct_needs_drop(module, (ty - MIR_TY_STRUCT_BASE).to_int(), depth + 1)
-	}
-	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
-		return enum_needs_drop(module, (ty - MIR_TY_ENUM_BASE).to_int(), depth + 1)
-	}
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
-		return type_needs_drop(module, ty - MIR_TY_NULLABLE_BASE, depth + 1)
-	}
-	if ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_FN_BASE {
-		return (
-			type_needs_drop(module, mir_result_ok(module, ty), depth + 1)
-			or type_needs_drop(
-				module,
-				mir_result_err(module, ty),
-				depth + 1,
-			)
-		)
-	}
-
-	return false
-}
-
-fn struct_needs_drop(module MirModule, si, depth Int) Bool {
-	if depth > 16 or si < 0 or si >= module.structs.length() { return false }
-
-	st := module.structs[si]
-	if st.is_iface { return false }
-	if st.is_word { return true }
-
-	for fi in 0..st.field_types.length() {
-		if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { continue }
-		if type_needs_drop(module, st.field_types[fi], depth + 1) { return true }
-	}
-
-	return false
-}
-
-fn enum_needs_drop(module MirModule, ei, depth Int) Bool {
-	if depth > 16 or ei < 0 or ei >= module.enums.length() { return false }
-
-	en := module.enums[ei]
-	if en.boxed { return true }
-
-	for ft in en.flat_field_types {
-		if type_needs_drop(module, ft, depth + 1) { return true }
-	}
-	return false
-}
-
 fn emit_drop_slot(
 	module MirModule,
 	ty UInt32,
@@ -4482,7 +4475,7 @@ fn emit_drop_slot(
 			lines.append(f"  call void @msrt_obj_drop(ptr %dw_{uid})")
 			lines.append(f"  br label %dwd_{uid}")
 			lines.append(f"dwd_{uid}:")
-		} else if struct_needs_drop(module, si, 0) {
+		} else if struct_needs_drop(module, si) {
 			lines.append(f"  call void @.drop_struct.{si}(ptr {ptr_expr})")
 		}
 
@@ -4491,7 +4484,7 @@ fn emit_drop_slot(
 
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if enum_needs_drop(module, ei, 0) {
+		if enum_needs_drop(module, ei) {
 			lines.append(f"  call void @.drop_enum.{ei}(ptr {ptr_expr})")
 		}
 		return
@@ -4499,11 +4492,12 @@ fn emit_drop_slot(
 
 	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
-		if not type_needs_drop(module, inner, 0) { return }
+		boxed := is_boxed_opt(module, ty)
+		if not boxed and not type_needs_drop(module, inner) { return }
 
 		// A boxed optional is the address of a block: drop the payload there, then free
 		// it.
-		if is_boxed_opt(module, ty) {
+		if boxed {
 			lines.append(f"  %nb_{uid} = load ptr, ptr {ptr_expr}")
 			lines.append(f"  %nz_{uid} = icmp ne ptr %nb_{uid}, null")
 			lines.append(f"  br i1 %nz_{uid}, label %nr_{uid}, label %nd_{uid}")
@@ -4527,11 +4521,11 @@ fn emit_drop_slot(
 		return
 	}
 
-	if ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_FN_BASE {
+	if ty >= MIR_TY_RESULT_BASE {
 		ok_ty := mir_result_ok(module, ty)
 		err_ty := mir_result_err(module, ty)
-		ok_d := type_needs_drop(module, ok_ty, 0)
-		err_d := type_needs_drop(module, err_ty, 0)
+		ok_d := type_needs_drop(module, ok_ty)
+		err_d := type_needs_drop(module, err_ty)
 		if not ok_d and not err_d { return }
 
 		rt := llvm_ty(module, ty)
@@ -4565,15 +4559,15 @@ fn emit_drop_slot(
 fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 	for si in 0..module.structs.length() {
 		st := module.structs[si]
-		if st.is_iface or st.is_word or not struct_needs_drop(module, si, 0) { continue }
+		if st.is_iface or st.is_word or not struct_needs_drop(module, si) { continue }
 
 		lines.append(f"define internal void @.drop_struct.{si}(ptr %slot) \{")
 
 		for fi in 0..st.field_types.length() {
-			if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { continue }
+			if struct_field_unowned(st, fi) { continue }
 
 			ft := st.field_types[fi]
-			if not type_needs_drop(module, ft, 0) { continue }
+			if not type_needs_drop(module, ft) { continue }
 
 			lines.append(
 				f"  %f{fi} = getelementptr %struct.{st.name}, ptr %slot, i32 0, i32 {fi}"
@@ -4583,10 +4577,36 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 
 		lines.append("  ret void")
 		lines.append("}")
+
+		// A copy is bitwise except for what a field owns, which its own descriptor
+		// copies.
+		lines.append(f"define internal void @.copy_struct.{si}(ptr %src, ptr %dst) \{")
+		lines.append(f"  %whole = load %struct.{st.name}, ptr %src")
+		lines.append(f"  store %struct.{st.name} %whole, ptr %dst")
+
+		for fi in 0..st.field_types.length() {
+			if struct_field_unowned(st, fi) { continue }
+
+			ft := st.field_types[fi]
+			if not type_needs_drop(module, ft) { continue }
+
+			lines.append(
+				f"  %cs{fi} = getelementptr %struct.{st.name}, ptr %src, i32 0, i32 {fi}"
+			)
+			lines.append(
+				f"  %cd{fi} = getelementptr %struct.{st.name}, ptr %dst, i32 0, i32 {fi}"
+			)
+			lines.append(
+				f"  call void @msrt_slot_copy(ptr {type_desc_sym(ft)}, ptr %cs{fi}, ptr %cd{fi})"
+			)
+		}
+
+		lines.append("  ret void")
+		lines.append("}")
 	}
 
 	for ei in 0..module.enums.length() {
-		if not enum_needs_drop(module, ei, 0) { continue }
+		if not enum_needs_drop(module, ei) { continue }
 
 		en := module.enums[ei]
 		lines.append(f"define internal void @.drop_enum.{ei}(ptr %slot) \{")
@@ -4636,7 +4656,7 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 
 			for fi in start..end {
 				ft := en.flat_field_types[fi]
-				if fi == tail or not type_needs_drop(module, ft, 0) { continue }
+				if fi == tail or not type_needs_drop(module, ft) { continue }
 
 				if en.boxed {
 					lines.append(
@@ -4670,7 +4690,169 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		lines.append("done:")
 		lines.append("  ret void")
 		lines.append("}")
+		emit_enum_copy(module, ei, lines)
 	}
+}
+
+// Copies the field in `src` of type `ty` into `dst` through the type's own descriptor.
+fn emit_field_copy(ty UInt32, src, dst String, var lines List[String]) Void {
+	lines.append(
+		f"  call void @msrt_slot_copy(ptr {type_desc_sym(ty)}, ptr {src}, ptr {dst})"
+	)
+}
+
+// The copy of a value of enum `ei`: what its payloads own is copied by their
+// descriptors, and a boxed enum gets a block of its own.
+fn emit_enum_copy(module MirModule, ei Int, var lines List[String]) Void {
+	en := module.enums[ei]
+	lines.append(f"define internal void @.copy_enum.{ei}(ptr %src, ptr %dst) \{")
+
+	foffs := if en.boxed { boxed_field_offsets(module, en) } else { [] }
+	var from = "%src"
+	var to = "%dst"
+
+	if en.boxed {
+		lines.append("  %first = load ptr, ptr %src")
+		lines.append("  %isnull = icmp eq ptr %first, null")
+		lines.append("  br i1 %isnull, label %empty, label %live")
+		lines.append("empty:")
+		lines.append("  store ptr null, ptr %dst")
+		lines.append("  ret void")
+		lines.append("live:")
+		from = "%first"
+	} else {
+		lines.append(f"  %whole = load %enum.{en.name}, ptr %src")
+		lines.append(f"  store %enum.{en.name} %whole, ptr %dst")
+	}
+
+	lines.append(f"  %tp = getelementptr %enum.{en.name}, ptr {from}, i32 0, i32 0")
+	lines.append("  %tag = load i32, ptr %tp")
+	lines.append("  switch i32 %tag, label %done [")
+	for ci in 0..en.case_names.length() {
+		lines.append(f"    i32 {ci}, label %c{ci}")
+	}
+	lines.append("  ]")
+
+	for ci in 0..en.case_names.length() {
+		lines.append(f"c{ci}:")
+
+		start := en.case_flat_offsets[ci].to_int()
+		end := if ci + 1 < en.case_flat_offsets.length() {
+			en.case_flat_offsets[ci + 1].to_int()
+		} else {
+			en.flat_field_types.length()
+		}
+
+		if en.boxed {
+			size := boxed_case_size(module, en, ci)
+			lines.append(f"  %nb{ci} = call ptr @{alloc_fn(module)}(i64 {size})")
+			lines.append(
+				f"  call void @llvm.memcpy.p0.p0.i64(ptr %nb{ci}, ptr {from}, i64 {size}, i1 false)"
+			)
+			to = f"%nb{ci}"
+			lines.append(f"  store ptr %nb{ci}, ptr %dst")
+		}
+
+		for fi in start..end {
+			ft := en.flat_field_types[fi]
+			if not type_needs_drop(module, ft) { continue }
+
+			if en.boxed {
+				lines.append(
+					f"  %cs{fi} = getelementptr i8, ptr {from}, i64 {foffs[fi]}"
+				)
+				lines.append(f"  %cd{fi} = getelementptr i8, ptr {to}, i64 {foffs[fi]}")
+			} else {
+				lines.append(
+					f"  %cs{fi} = getelementptr %enum.{en.name}, ptr {from}, i32 0, i32 {fi + 1}"
+				)
+				lines.append(
+					f"  %cd{fi} = getelementptr %enum.{en.name}, ptr {to}, i32 0, i32 {fi + 1}"
+				)
+			}
+
+			emit_field_copy(ft, f"%cs{fi}", f"%cd{fi}", lines)
+		}
+
+		lines.append("  br label %done")
+	}
+
+	lines.append("done:")
+	lines.append("  ret void")
+	lines.append("}")
+}
+
+// The copy of a nullable or result value: the payload that is present is copied by its
+// descriptor.
+fn emit_option_copy(module MirModule, ty UInt32, var lines List[String]) Void {
+	lines.append(f"define internal void @.copy_t.{ty}(ptr %src, ptr %dst) \{")
+
+	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+		inner := ty - MIR_TY_NULLABLE_BASE
+
+		if is_boxed_opt(module, ty) {
+			size := layout_of(module, inner).size
+			lines.append("  %blk = load ptr, ptr %src")
+			lines.append("  %isnull = icmp eq ptr %blk, null")
+			lines.append("  br i1 %isnull, label %empty, label %live")
+			lines.append("empty:")
+			lines.append("  store ptr null, ptr %dst")
+			lines.append("  ret void")
+			lines.append("live:")
+			lines.append(f"  %nb = call ptr @{alloc_fn(module)}(i64 {size})")
+			emit_field_copy(inner, "%blk", "%nb", lines)
+			lines.append("  store ptr %nb, ptr %dst")
+			lines.append("  ret void")
+			lines.append("}")
+			return
+		}
+
+		nt := llvm_ty(module, ty)
+		lines.append(f"  %whole = load {nt}, ptr %src")
+		lines.append(f"  store {nt} %whole, ptr %dst")
+		lines.append(f"  %ft = getelementptr {nt}, ptr %src, i32 0, i32 0")
+		lines.append("  %has = load i1, ptr %ft")
+		lines.append("  br i1 %has, label %some, label %done")
+		lines.append("some:")
+		lines.append(f"  %vs = getelementptr {nt}, ptr %src, i32 0, i32 1")
+		lines.append(f"  %vd = getelementptr {nt}, ptr %dst, i32 0, i32 1")
+		emit_field_copy(inner, "%vs", "%vd", lines)
+		lines.append("  br label %done")
+		lines.append("done:")
+		lines.append("  ret void")
+		lines.append("}")
+		return
+	}
+
+	ok_ty := mir_result_ok(module, ty)
+	err_ty := mir_result_err(module, ty)
+	rt := llvm_ty(module, ty)
+	lines.append(f"  %whole = load {rt}, ptr %src")
+	lines.append(f"  store {rt} %whole, ptr %dst")
+	lines.append(f"  %ft = getelementptr {rt}, ptr %src, i32 0, i32 0")
+	lines.append("  %ok = load i1, ptr %ft")
+	lines.append("  br i1 %ok, label %rok, label %rer")
+	lines.append("rok:")
+
+	if type_needs_drop(module, ok_ty) {
+		lines.append(f"  %os = getelementptr {rt}, ptr %src, i32 0, i32 1")
+		lines.append(f"  %od = getelementptr {rt}, ptr %dst, i32 0, i32 1")
+		emit_field_copy(ok_ty, "%os", "%od", lines)
+	}
+
+	lines.append("  br label %done")
+	lines.append("rer:")
+
+	if type_needs_drop(module, err_ty) {
+		lines.append(f"  %es = getelementptr {rt}, ptr %src, i32 0, i32 2")
+		lines.append(f"  %ed = getelementptr {rt}, ptr %dst, i32 0, i32 2")
+		emit_field_copy(err_ty, "%es", "%ed", lines)
+	}
+
+	lines.append("  br label %done")
+	lines.append("done:")
+	lines.append("  ret void")
+	lines.append("}")
 }
 
 // Defines the `@.desc_t.N` descriptors the code names: the types `type_desc_sym` has no
@@ -4711,19 +4893,25 @@ fn leading_number(text String) UInt32 {
 fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Void {
 	lay := layout_of(module, ty)
 	var drop = "ptr null"
+	var copy = "ptr null"
 	var kind = 6
 
-	if type_needs_drop(module, ty, 0) {
+	if type_needs_drop(module, ty) {
 		lines.append(f"define internal void @.drop_t.{ty}(ptr %slot) \{")
 		emit_drop_slot(module, ty, "%slot", f"t{ty}", lines)
 		lines.append("  ret void")
 		lines.append("}")
 		drop = f"ptr @.drop_t.{ty}"
 		kind = 10
+
+		if ty >= MIR_TY_NULLABLE_BASE {
+			emit_option_copy(module, ty, lines)
+			copy = f"ptr @.copy_t.{ty}"
+		}
 	}
 
 	lines.append(
-		f"@.desc_t.{ty} = private unnamed_addr constant %MsTypeDesc \{ i32 {lay.size}, i32 {lay.align}, i32 {kind}, i32 0, ptr null, ptr null, {drop}, ptr null, ptr null, ptr null \}"
+		f"@.desc_t.{ty} = private unnamed_addr constant %MsTypeDesc \{ i32 {lay.size}, i32 {lay.align}, i32 {kind}, i32 0, ptr null, ptr null, {drop}, {copy}, ptr null, ptr null \}"
 	)
 }
 

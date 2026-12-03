@@ -3,6 +3,7 @@
 // HIR again and neither matches names. `build` reports every HIR tag it has no rule
 // for in `Flow.unhandled`, so a new construct is never silently ignored.
 import (
+	type_copies, type_looks from "./copies.ms",
 	NO_PLACE, Places, places_new from "./places.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
@@ -33,6 +34,7 @@ import (
 	HK_FIELD_SET,
 	HK_FLOAT_LIT,
 	HK_FLOAT_TO_STR,
+	HK_FN_VALUE,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
 	HK_IF,
@@ -128,9 +130,11 @@ import (
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
+	HK_VALUE_CLONE,
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
+	TY_VOID, is_fn_ty from "@hir/types.ms",
 )
 
 // What an event does to its place.
@@ -139,6 +143,13 @@ export FE_READ UInt8 := 2  // the value is read or borrowed; it stays where it i
 export FE_MOVE UInt8 := 3  // the value is handed to a new owner
 export FE_MUTATE UInt8 := 4  // the value is changed in place
 export FE_END UInt8 := 5  // the scope of the local ends (a drop point for an owner)
+export FE_CLOSE UInt8 := 7  // the resource in `place` is closed at its scope's end, unless it was handed on
+export FE_SET UInt8 := 8  // a new value replaces the old one in the place (an assignment)
+export FE_LOOK UInt8 := 9  // like FE_BIND, always a view: a call result or record that looks at `place`
+export FE_UNWIND UInt8 := 10  // a call that may park: a cancelled task leaves here, closing what it owns
+export FE_TEMP UInt8 := 11  // a fresh value is used in place and dies with its statement (`node`)
+export FE_COPY UInt8 := 12  // the consumer at `node` keeps a copy of the value it is handed, which stays with its owner
+export FE_BIND UInt8 := 6  // `into` is bound to `place`: a view of it, or (a `var` at its last use) its new owner
 // How an operand is used.
 export USE_READ UInt8 := 0
 export USE_TAKE UInt8 := 1
@@ -147,6 +158,12 @@ export USE_MUTATE UInt8 := 2
 export type Event {
 	kind UInt8
 	place, node UInt32
+	// For FE_BIND: the local that views or takes `place`.
+	into UInt32 = NO_PLACE
+	// The expression that reads the place (for a take that is not `node` itself, such
+	// as a closure's capture or the source of a binding), or HIR_NONE when it is
+	// `node`.
+	reader UInt32 = HIR_NONE
 }
 
 export type FlowBlock {
@@ -159,10 +176,31 @@ export type Flow {
 	blocks List[FlowBlock]
 	// HIR tags `build` has no rule for, by node.
 	unhandled List[UInt32]
+	// By local: its value copies (scalars, data records), it is declared `var`, and it
+	// is a parameter the caller keeps (borrowed, so only ever viewed).
+	copies List[Bool]
+	mutable List[Bool]
+	kept List[Bool]
+	// Parameters whose parts the caller keeps: every one not taken with `move`. A `var`
+	// cannot start as a part of one.
+	parts_kept List[Bool]
+	// Locals the compiler made for itself.
+	temps List[Bool]
+	// Values handed back as the function's result.
+	returned List[UInt32]
+	// By local: the closure environment field it was read from, or -1.
+	env_fields List[Int]
+	// By local: for a loop name over a list, the block after the loop, or -1.
+	item_after List[Int]
+	// The statements that store a call's `&` result in a `var` or a field: the stored
+	// value would outlive the borrow.
+	held_borrows List[UInt32] = []
 }
 
 // The block control reaches by returning; it has no events.
 export EXIT_BLOCK Int := 1
+// The whole closure environment, as a field number.
+export ENV_SELF UInt32 := 4294967295
 
 type Loop {
 	brk, cont, scopes Int
@@ -177,6 +215,19 @@ type Builder {
 	scopes List[List[UInt32]]
 	loops List[Loop]
 	cloned List[Bool]
+	closes List[Bool]
+	// The local each scope-close statement closes, by node.
+	close_of Map[UInt32, UInt32]
+	// What each closure function changes of its captures, by function.
+	mutates Map[UInt32, List[UInt32]]
+	// The closure this function is the body of.
+	closure_at UInt32
+	// The statement being built: a change is reported at its start.
+	at UInt32 = HIR_NONE
+	// Locals that view an entry of a list or map in place.
+	entry_views List[UInt32] = []
+	// The closure each local holds.
+	closure_of Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 }
 
 fn var Builder.new_block() Int {
@@ -242,7 +293,7 @@ fn var Builder.place_of(id UInt32) UInt32 {
 		return self.hir.lhs(id)
 	}
 
-	if tag == HK_FIELD_GET {
+	if tag == HK_FIELD_GET or tag == HK_FIELD_ADDR {
 		base := self.place_of(self.hir.lhs(id))
 		if base == NO_PLACE { return NO_PLACE }
 
@@ -253,7 +304,88 @@ fn var Builder.place_of(id UInt32) UInt32 {
 }
 
 // Visits an operand: a named place is read, taken or changed, anything else is
-// evaluated and its operands used the same way.
+// evaluated and its operands used the same way. Whether `id` makes a value of its own
+// (a call's result, a literal, a copy) rather than naming one that already has an
+// owner.
+fn var Builder.fresh(id UInt32) Bool {
+	tag := self.hir.tag(id)
+	if type_copies(self.hir, self.hir.ty(id)) { return false }
+
+	if tag == HK_CALL {
+		callee := self.hir.lhs(id).to_int()
+		if callee >= self.hir.funcs.length() { return false }
+
+		// A lender hands back the fresh value it was given: that is the result.
+		lent := self.lent_arg(id)
+		if lent >= 0 {
+			return self.fresh(self.hir.extra[self.hir.rhs(id).to_int() + 1 + lent])
+		}
+
+		return (
+			not self.hir.funcs[callee].ret_borrow
+			and not type_looks(self.hir, self.hir.funcs[callee].ret_type)
+		)
+	}
+
+	if tag == HK_STRUCT_INIT { return not type_looks(self.hir, self.hir.ty(id)) }
+
+	// A method of an interface that answers a `&` borrow hands back no new value.
+	if tag == HK_IFACE_CALL {
+		fid := self.hir.extra[self.hir.rhs(id).to_int() + 1].to_int()
+		if fid >= self.hir.funcs.length() { return true }
+
+		return (
+			not self.hir.funcs[fid].ret_borrow
+			and not type_looks(self.hir, self.hir.funcs[fid].ret_type)
+		)
+	}
+
+	return (
+		tag == HK_INDIRECT_CALL
+		or tag == HK_LIST_LIT
+		or tag == HK_LIST_NEW
+		or tag == HK_MAP_NEW
+		or tag == HK_STR_CONCAT
+		or tag == HK_STR_SPLIT
+		or tag == HK_STR_LINES
+		or tag == HK_STR_REPLACE
+		or tag == HK_STR_LOWER
+		or tag == HK_STR_REPEAT
+		or tag == HK_STR_CLONE
+		or tag == HK_LIST_CLONE
+		or tag == HK_VALUE_CLONE
+		or tag == HK_LIST_JOIN
+		or tag == HK_LIST_REPEAT
+		or tag == HK_MAP_CLONE
+		or tag == HK_MAP_KEYS
+		or tag == HK_MAP_VALUES
+		or tag == HK_MAP_ENTRIES
+		or tag == HK_INT_TO_STR
+		or tag == HK_FLOAT_TO_STR
+	)
+}
+
+// The argument of the call `id` that comes back whole as its `&` result (the first one
+// that is not a copy), or -1 when the result does not look at an argument.
+fn Builder.lent_arg(id UInt32) Int {
+	callee := self.hir.lhs(id).to_int()
+	if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow {
+		return -1
+	}
+
+	ex := self.hir.rhs(id).to_int()
+
+	for i in 0..self.hir.extra[ex].to_int() {
+		arg := self.hir.extra[ex + 1 + i]
+		if type_copies(self.hir, self.hir.ty(arg)) { continue }
+
+		// Only a lender that hands the value back whole makes the result that value.
+		return if self.hir.ty(arg) == self.hir.ty(id) { i } else { -1 }
+	}
+
+	return -1
+}
+
 fn var Builder.operand(id UInt32, use UInt8) Void {
 	if id == HIR_NONE { return }
 
@@ -261,18 +393,32 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 
 	if place != NO_PLACE {
 		// A field path reads the record through it; only the path itself is taken.
-		kind := if use == USE_TAKE and not self.cloned[id.to_int()] {
+		takes := (
+			use == USE_TAKE
+			and not self.cloned[id.to_int()]
+			and not type_copies(self.hir, self.hir.ty(id))
+		)
+		kind := if takes {
 			FE_MOVE
 		} else if use == USE_MUTATE {
 			FE_MUTATE
 		} else {
 			FE_READ
 		}
-		self.emit(kind, place, id)
+		self.emit(kind, place, if kind == FE_MUTATE { self.at } else { id })
+
+		// A name that holds a closure hands the captures on with it.
+		held := self.closure_of.get(place) or HIR_NONE
+		if kind == FE_MOVE and held != HIR_NONE { self.capture(held, USE_TAKE) }
 		return
 	}
 
-	self.expr(id)
+	self.expr(id, use)
+
+	// A fresh value that is only read is used in place and dies with its statement.
+	if use == USE_READ and self.fresh(id) {
+		self.emit(FE_TEMP, NO_PLACE, id)
+	}
 }
 
 fn var Builder.operands(ex, count Int, use UInt8) Void {
@@ -297,10 +443,20 @@ fn var Builder.maybe(node, body UInt32, use UInt8) Void {
 }
 
 // A loop whose condition is `head`: the body may run any number of times.
-fn var Builder.loop_over(body, node UInt32, item Int) Void {
+fn var Builder.loop_over(body, node UInt32, item Int, source UInt32) Void {
 	head := self.new_block()
 	run := self.new_block()
 	after := self.new_block()
+
+	// The items of a list are views of it, or its owner's own when the loop is the
+	// list's last use (facts decide, reading what follows `after`).
+	if item >= 0 and source != NO_PLACE and not self.flow.copies[item] {
+		self.flow.item_after[item] = after
+		self.flow.blocks[self.cur].events.append(
+			Event(FE_BIND, source, node, item.to_uint32() or 0)
+		)
+	}
+
 	self.goto_block(head)
 	self.edge(head, run)
 	self.edge(head, after)
@@ -309,8 +465,9 @@ fn var Builder.loop_over(body, node UInt32, item Int) Void {
 	self.open_scope()
 
 	if item >= 0 {
-		self.declare(item.to_uint32() or 0)
-		self.emit(FE_DEF, item.to_uint32() or 0, node)
+		local := item.to_uint32() or 0
+		self.declare(local)
+		self.emit(FE_DEF, local, node)
 	}
 
 	self.stmt(body)
@@ -320,7 +477,56 @@ fn var Builder.loop_over(body, node UInt32, item Int) Void {
 	self.cur = after
 }
 
-fn var Builder.expr(id UInt32) Void {
+// Whether every capture of the closure `id` is a value that copies.
+fn var Builder.captures_copy(id UInt32) Bool {
+	rhs := self.hir.rhs(id)
+	if rhs == HIR_NONE { return true }
+
+	ex := self.hir.rhs(rhs).to_int()
+
+	for i in 0..self.hir.extra[ex].to_int() {
+		cap := self.hir.extra[ex + 1 + i]
+		if not type_copies(self.hir, self.hir.ty(cap)) { return false }
+	}
+
+	return true
+}
+
+// A closure builds its environment from the captured names. One that outlives the
+// statement (its value goes to a new owner) takes each capture that does not copy; the
+// move is the closure's, so diagnostics name the closure.
+fn var Builder.capture(id UInt32, use UInt8) Void {
+	rhs := self.hir.rhs(id)
+	if rhs == HIR_NONE { return }
+
+	ex := self.hir.rhs(rhs).to_int()
+
+	for i in 0..self.hir.extra[ex].to_int() {
+		cap := self.hir.extra[ex + 1 + i]
+		place := self.place_of(cap)
+		takes := (
+			use == USE_TAKE
+			and place != NO_PLACE
+			and self.hir.tag(cap) == HK_LOCAL_GET
+			and not type_copies(self.hir, self.hir.ty(cap))
+		)
+
+		if takes {
+			self.flow.blocks[self.cur].events.append(
+				Event(FE_MOVE, place, id, NO_PLACE, cap)
+			)
+		} else {
+			self.operand(cap, USE_READ)
+		}
+	}
+}
+
+// A branch of an `if` or `match`: a value when the whole has one, else a statement.
+fn var Builder.branch(id UInt32, valued Bool, use UInt8) Void {
+	if valued { self.operand(id, use) } else { self.stmt(id) }
+}
+
+fn var Builder.expr(id UInt32, use UInt8) Void {
 	if id == HIR_NONE { return }
 
 	tag := self.hir.tag(id)
@@ -331,6 +537,7 @@ fn var Builder.expr(id UInt32) Void {
 		or tag == HK_BOOL_LIT
 		or tag == HK_STR_LIT
 		or tag == HK_FLOAT_LIT
+		or tag == HK_FN_VALUE
 		or tag == HK_NULL
 		or tag == HK_LIST_NEW
 		or tag == HK_MAP_NEW
@@ -360,8 +567,6 @@ fn var Builder.expr(id UInt32) Void {
 		or tag == HK_ENUM_TAG
 		or tag == HK_ENUM_FIELD
 		or tag == HK_RES_IS_OK
-		or tag == HK_RES_UNWRAP_OK
-		or tag == HK_RES_UNWRAP_ERR
 		or tag == HK_STR_LEN
 		or tag == HK_STR_IS_EMPTY
 		or tag == HK_STR_CLONE
@@ -369,6 +574,7 @@ fn var Builder.expr(id UInt32) Void {
 		or tag == HK_LIST_LEN
 		or tag == HK_STR_VIEW_BYTES
 		or tag == HK_LIST_CLONE
+		or tag == HK_VALUE_CLONE
 		or tag == HK_MAP_LEN
 		or tag == HK_MAP_CLONE
 		or tag == HK_MAP_KEYS
@@ -389,14 +595,19 @@ fn var Builder.expr(id UInt32) Void {
 		return
 	}
 
-	// An operand a new owner keeps.
+	// A wrapper (or the unwrapping of one) keeps its operand as the value is kept: a
+	// new owner takes it, a call that only borrows the wrapper only reads it.
 	if (
 		tag == HK_NULLABLE_WRAP
 		or tag == HK_IFACE_BOX
 		or tag == HK_RES_OK
 		or tag == HK_RES_ERR
+		or tag == HK_RES_UNWRAP_OK
+		or tag == HK_RES_UNWRAP_ERR
 	) {
-		self.operand(lhs, USE_TAKE)
+		// A copy of the value takes nothing from its source.
+		kept := use == USE_TAKE and not self.cloned[id.to_int()]
+		self.operand(lhs, if kept { USE_TAKE } else { USE_READ })
 		return
 	}
 
@@ -459,7 +670,8 @@ fn var Builder.expr(id UInt32) Void {
 	// `x or d`: the payload of `x` is taken when the whole is, and `d` runs only when
 	// `x` is empty.
 	if tag == HK_NULLABLE_OR {
-		self.operand(lhs, USE_READ)
+		takes := use == USE_TAKE and not type_copies(self.hir, self.hir.ty(id))
+		self.operand(lhs, if takes { USE_TAKE } else { USE_READ })
 		self.maybe(id, rhs, USE_TAKE)
 		return
 	}
@@ -471,8 +683,17 @@ fn var Builder.expr(id UInt32) Void {
 	}
 
 	if tag == HK_PTR_STORE {
-		self.operand(lhs, USE_MUTATE)
+		// A store through a named place replaces what was there.
 		self.operand(rhs, USE_TAKE)
+
+		place := self.place_of(lhs)
+
+		if place != NO_PLACE {
+			self.emit(FE_SET, place, id)
+			return
+		}
+
+		self.operand(lhs, USE_MUTATE)
 		return
 	}
 
@@ -507,8 +728,32 @@ fn var Builder.expr(id UInt32) Void {
 
 	if tag == HK_LIST_SET or tag == HK_MAP_SET or tag == HK_LIST_INSERT {
 		ex := rhs.to_int()
-		self.operand(self.hir.extra[ex], USE_READ)
-		self.operand(self.hir.extra[ex + 1], USE_TAKE)
+		key := self.hir.extra[ex]
+
+		if tag != HK_MAP_SET {
+			self.operand(key, USE_READ)
+		} else if self.fresh(key) {
+			// A map keeps the key it is given: a fresh one is handed over.
+			self.operand(key, USE_TAKE)
+		} else {
+			// What already has an owner stays with it: the map keeps a copy.
+			self.operand(key, USE_READ)
+			self.emit(FE_COPY, NO_PLACE, id)
+		}
+
+		// Writing an entry view back to its own place ends the borrow, not breaks it.
+		put := self.hir.extra[ex + 1]
+
+		if (
+			tag != HK_LIST_INSERT
+			and self.hir.tag(put) == HK_LOCAL_GET
+			and self.entry_views.contains(self.hir.lhs(put))
+		) {
+			self.operand(put, USE_READ)
+			return
+		}
+
+		self.operand(put, USE_TAKE)
 		self.operand(lhs, USE_MUTATE)
 		return
 	}
@@ -524,8 +769,9 @@ fn var Builder.expr(id UInt32) Void {
 
 	if tag == HK_FIELD_SET {
 		ex := rhs.to_int()
+		self.note_held_borrow(self.hir.extra[ex + 1], id)
 		self.operand(self.hir.extra[ex + 1], USE_TAKE)
-		self.emit(FE_MUTATE, self.flow.places.field_of(lhs, self.hir.extra[ex]), id)
+		self.emit(FE_SET, self.flow.places.field_of(lhs, self.hir.extra[ex]), id)
 		return
 	}
 
@@ -543,8 +789,8 @@ fn var Builder.expr(id UInt32) Void {
 		for i in 0..count {
 			// A field written `&` looks at its argument; any other takes it.
 			looked := tag == HK_STRUCT_INIT and i < looks.length() and looks[i]
-			use := if looked { USE_READ } else { USE_TAKE }
-			self.operand(self.hir.extra[first + 1 + i], use)
+			how := if looked { USE_READ } else { USE_TAKE }
+			self.operand(self.hir.extra[first + 1 + i], how)
 		}
 
 		return
@@ -569,8 +815,21 @@ fn var Builder.expr(id UInt32) Void {
 		for i in 0..count {
 			// An argument is borrowed unless its parameter is declared `move`.
 			takes := i < modes.length() and modes[i] == 1
-			use := if takes { USE_TAKE } else { USE_READ }
-			self.operand(self.hir.extra[ex + 1 + i], use)
+			arg := self.hir.extra[ex + 1 + i]
+
+			// A fresh value given to a lender becomes its result.
+			handed := i == self.lent_arg(id) and self.fresh(arg)
+			how := if takes or handed { USE_TAKE } else { USE_READ }
+			self.operand(arg, how)
+			self.run(arg)
+		}
+
+		self.emit(FE_UNWIND, NO_PLACE, id)
+
+		// A call that never returns leaves the function.
+		if callee < self.hir.funcs.length() and self.hir.funcs[callee].diverges {
+			self.edge(self.cur, EXIT_BLOCK)
+			self.dead()
 		}
 
 		return
@@ -580,24 +839,48 @@ fn var Builder.expr(id UInt32) Void {
 		ex := rhs.to_int()
 		self.operand(lhs, USE_READ)
 		self.operands(ex + 1, self.hir.extra[ex].to_int(), USE_READ)
+		for i in 0..self.hir.extra[ex].to_int() {
+			self.run(self.hir.extra[ex + 1 + i])
+		}
+		self.run(lhs)
+		self.emit(FE_UNWIND, NO_PLACE, id)
 		return
 	}
 
 	if tag == HK_IFACE_CALL {
 		ex := rhs.to_int()
 		self.operand(lhs, USE_READ)
-		self.operands(ex + 3, self.hir.extra[ex + 2].to_int(), USE_READ)
+
+		fid := self.hir.extra[ex + 1].to_int()
+		modes := if fid < self.hir.funcs.length() {
+			self.hir.funcs[fid].param_modes.clone()
+		} else {
+			List[UInt32]()
+		}
+		argc := self.hir.extra[ex + 2].to_int()
+
+		for i in 0..argc {
+			// Arguments follow the receiver, which is parameter 0.
+			takes := i + 1 < modes.length() and modes[i + 1] == 1
+			how := if takes { USE_TAKE } else { USE_READ }
+			self.operand(self.hir.extra[ex + 3 + i], how)
+			self.run(self.hir.extra[ex + 3 + i])
+		}
+
+		self.run(lhs)
+		self.emit(FE_UNWIND, NO_PLACE, id)
 		return
 	}
 
+	// A closure builds its environment from the captured names.
 	if tag == HK_CLOSURE {
-		self.operand(rhs, USE_READ)
+		self.capture(id, use)
 		return
 	}
 
 	if tag == HK_TRY {
 		// An error leaves the function.
-		self.operand(lhs, USE_TAKE)
+		self.operand(lhs, use)
 
 		fail := self.new_block()
 		rest := self.new_block()
@@ -619,11 +902,15 @@ fn var Builder.expr(id UInt32) Void {
 		join := self.new_block()
 		self.edge(self.cur, then_block)
 		self.edge(self.cur, else_block)
+
+		// A branch of an `if` that has a value is used as the `if` is: a new owner
+		// takes what the branch hands on.
+		valued := self.hir.ty(id) != TY_VOID
 		self.cur = then_block
-		self.stmt(self.hir.extra[ex])
+		self.branch(self.hir.extra[ex], valued, use)
 		self.edge(self.cur, join)
 		self.cur = else_block
-		self.stmt(self.hir.extra[ex + 1])
+		self.branch(self.hir.extra[ex + 1], valued, use)
 		self.edge(self.cur, join)
 		self.cur = join
 		return
@@ -701,20 +988,401 @@ fn var Builder.expr(id UInt32) Void {
 		return
 	}
 
+	// A block with a value hands its last expression on as the block is used.
 	if tag == HK_BLOCK {
-		self.stmt(id)
+		count := rhs.to_int()
+		last := if count > 0 { self.hir.extra[lhs.to_int() + count - 1] } else { HIR_NONE }
+		var value = last
+		if (
+			last != HIR_NONE
+			and self.hir.tag(last) == HK_EXPR_STMT
+			and not self.closes[last.to_int()]
+		) {
+			value = self.hir.lhs(last)
+		}
+
+		valued := (
+			last != HIR_NONE
+			and self.hir.ty(id) != TY_VOID
+			and self.hir.ty(value) != TY_VOID
+		)
+
+		if not valued {
+			self.stmt(id)
+			return
+		}
+
+		// What the block declares lives on in the scope around it: its value may refer
+		// to it, and the statement that uses the value is not done yet.
+		for i in 0..count - 1 {
+			self.stmt(self.hir.extra[lhs.to_int() + i])
+		}
+		self.operand(value, use)
 		return
 	}
 
 	self.unknown(id)
 }
 
+// `into := value` where `value` names a place and the type does not copy: the new name
+// views the place (or, for a `var` at the place's last use, takes it); which one is
+// decided from liveness in `facts.ms`.
+fn var Builder.bind(into, value, node UInt32) Bool {
+	if self.cloned[value.to_int()] { return false }
+
+	vtag := self.hir.tag(value)
+
+	// `if var v = place[key]? { .. }` lowers to `probe := place[key]` and `v := probe!`:
+	// the probe looks at the entry of the place and `v` at the probe.
+	if (
+		self.flow.temps[into.to_int()]
+		and (vtag == HK_MAP_GET or vtag == HK_LIST_GET_OPT)
+	) {
+		at := self.place_of(self.hir.lhs(value))
+		if at == NO_PLACE { return false }
+
+		self.operand(self.hir.rhs(value), USE_READ)
+		self.flow.blocks[self.cur].events.append(Event(FE_LOOK, at, node, into))
+		self.entry_views.append(into)
+		return true
+	}
+
+	if vtag == HK_NULLABLE_UNWRAP and self.hir.tag(
+		self.hir.lhs(value)
+	) == HK_LOCAL_GET {
+		probe := self.place_of(self.hir.lhs(value))
+
+		if probe != NO_PLACE and self.entry_views.contains(
+			self.flow.places.root(probe)
+		) {
+			self.flow.blocks[self.cur].events.append(Event(FE_LOOK, probe, node, into))
+			self.entry_views.append(into)
+			return true
+		}
+	}
+
+	if self.flow.copies[into.to_int()] { return false }
+
+	// A record or call result that looks at an argument is a view whatever the name is.
+	if vtag == HK_STRUCT_INIT or vtag == HK_CALL {
+		return self.bind_looking(into, value, node)
+	}
+
+	// A compiler temporary copies elements for sorting and the like: only a bare name
+	// is a view for it.
+	if self.flow.temps[into.to_int()] and vtag != HK_LOCAL_GET { return false }
+
+	var shown = value
+
+	// An interface value is a view of what it wraps.
+	var boxed = false
+
+	if self.hir.tag(shown) == HK_IFACE_BOX {
+		boxed = true
+		shown = self.hir.lhs(shown)
+		if self.cloned[shown.to_int()] { return false }
+	}
+
+	// The payload of a result is viewed through the result.
+	if (
+		self.hir.tag(shown) == HK_RES_UNWRAP_OK
+		or self.hir.tag(shown) == HK_RES_UNWRAP_ERR
+	) {
+		shown = self.hir.lhs(shown)
+		if self.cloned[shown.to_int()] { return false }
+	}
+
+	// An entry of a list, or a field of one, is viewed in place: the view is of the
+	// list.
+	var src = NO_PLACE
+	var entry_node = shown
+
+	for _step in 0..8 {
+		if self.hir.tag(
+			entry_node
+		) != HK_FIELD_GET { break }
+
+		entry_node = self.hir.lhs(entry_node)
+	}
+
+	if self.hir.tag(entry_node) == HK_LIST_GET {
+		src = self.place_of(self.hir.lhs(entry_node))
+	} else if self.hir.tag(shown) != HK_LOCAL_ADDR {
+		src = self.place_of(shown)
+	}
+
+	if src == NO_PLACE { return false }
+
+	// An entry is viewed in place, whether or not the name is a `var`.
+	entry := self.hir.tag(entry_node) == HK_LIST_GET
+	kind := if entry or boxed { FE_LOOK } else { FE_BIND }
+	if entry { self.entry_views.append(into) }
+	self.flow.blocks[self.cur].events.append(Event(kind, src, node, into, shown))
+	return true
+}
+
+// A record built with a `&` field, or a call whose result is a `&` borrow or holds one,
+// looks at the first argument that names a place; the other arguments are used as
+// usual.
+fn var Builder.bind_looking(into, value, node UInt32) Bool {
+	ex := self.hir.rhs(value).to_int()
+	count := self.hir.extra[ex].to_int()
+	var at = -1
+	var modes = List[UInt32]()
+	var looks = List[Bool]()
+
+	if self.hir.tag(value) == HK_STRUCT_INIT {
+		if not type_looks(self.hir, self.hir.ty(value)) { return false }
+
+		looks = self.hir.structs[self.hir.lhs(value).to_int()].field_borrows.clone()
+
+		for i in 0..count {
+			arg := self.hir.extra[ex + 1 + i]
+			if (
+				at < 0
+				and i < looks.length()
+				and looks[i]
+				and self.hir.tag(arg) == HK_LOCAL_GET
+			) {
+				at = i
+			}
+		}
+	} else {
+		callee := self.hir.lhs(value).to_int()
+		if callee >= self.hir.funcs.length() { return false }
+
+		borrows := self.hir.funcs[callee].ret_borrow
+		if not borrows and not type_looks(self.hir, self.hir.funcs[callee].ret_type) { return false }
+
+		modes = self.hir.funcs[callee].param_modes.clone()
+
+		for i in 0..count {
+			arg := self.hir.extra[ex + 1 + i]
+			is_name := (
+				self.hir.tag(arg) == HK_LOCAL_GET
+				or self.hir.tag(arg) == HK_LOCAL_ADDR
+			)
+			held := borrows or (i < modes.length() and modes[i] == 2)
+			if (
+				at < 0
+				and is_name
+				and held
+				and not type_copies(self.hir, self.hir.ty(arg))
+			) {
+				at = i
+			}
+		}
+	}
+
+	if at < 0 { return false }
+
+	for i in 0..count {
+		if i == at { continue }
+
+		takes := if self.hir.tag(value) == HK_STRUCT_INIT {
+			i >= looks.length() or not looks[i]
+		} else {
+			i < modes.length() and modes[i] == 1
+		}
+		self.operand(
+			self.hir.extra[ex + 1 + i],
+			if takes { USE_TAKE } else { USE_READ },
+		)
+	}
+
+	src := self.place_of(self.hir.extra[ex + 1 + at])
+	self.flow.blocks[self.cur].events.append(Event(FE_LOOK, src, node, into))
+	return true
+}
+
+// Notes the statement `at` when it stores the `&` result of a call: a `var` or a field
+// owns what it holds, so it cannot keep a borrow of another value.
+fn var Builder.note_held_borrow(value, at UInt32) Void {
+	var shown = value
+	var block = HIR_NONE
+
+	for _step in 0..16 {
+		tag := self.hir.tag(shown)
+
+		if (
+			tag == HK_RES_UNWRAP_OK
+			or tag == HK_RES_UNWRAP_ERR
+			or tag == HK_NULLABLE_UNWRAP
+		) {
+			shown = self.hir.lhs(shown)
+		} else if tag == HK_BLOCK and self.hir.rhs(shown) > 0 {
+			// A value block is its last statement's value.
+			block = shown
+
+			ex := self.hir.lhs(shown).to_int()
+			last := self.hir.extra[ex + self.hir.rhs(shown).to_int() - 1]
+			shown = if self.hir.tag(last) == HK_EXPR_STMT {
+				self.hir.lhs(last)
+			} else {
+				last
+			}
+		} else if tag == HK_LOCAL_GET and block != HIR_NONE {
+			// A name the block made for the value stands for what it was given.
+			init := self.block_init(block, self.hir.lhs(shown))
+			if init == HIR_NONE { return }
+
+			shown = init
+		} else {
+			break
+		}
+	}
+
+	if self.hir.tag(shown) != HK_CALL or self.cloned[shown.to_int()] { return }
+
+	callee := self.hir.lhs(shown).to_int()
+	if callee >= self.hir.funcs.length() { return }
+
+	func := self.hir.funcs[callee]
+	if not func.ret_borrow and not type_looks(self.hir, func.ret_type) { return }
+	if type_copies(self.hir, self.hir.ty(shown)) { return }
+
+	// A lender that hands a fresh value back whole gives its binder that value.
+	if self.fresh(shown) { return }
+
+	self.flow.held_borrows.append(at)
+}
+
+// What the value block `block` first gives to `local`, or HIR_NONE.
+fn Builder.block_init(block, local UInt32) UInt32 {
+	ex := self.hir.lhs(block).to_int()
+
+	for i in 0..self.hir.rhs(block).to_int() {
+		stmt := self.hir.extra[ex + i]
+		if self.hir.tag(stmt) == HK_LOCAL_DEF and self.hir.lhs(stmt) == local {
+			return self.hir.rhs(stmt)
+		}
+	}
+
+	return HIR_NONE
+}
+
+// Notes what a new name holds: a closure it can run later, or a field of this closure's
+// environment (a capture).
+fn var Builder.note_closure(local, value UInt32) Void {
+	if self.hir.tag(value) == HK_CLOSURE {
+		self.closure_of[local] = value
+
+		// A closure that captures nothing that needs an owner is a plain function
+		// value: handing it on leaves the name usable.
+		if not self.flow.mutable[local.to_int()] and self.captures_copy(value) {
+			self.flow.copies[local.to_int()] = true
+		}
+	}
+
+	if self.closure_at == HIR_NONE or self.hir.tag(
+		value
+	) != HK_FIELD_GET { return }
+
+	env := self.hir.lhs(value)
+	if self.hir.tag(
+		env
+	) != HK_LOCAL_GET or self.hir.lhs(env) != 0 { return }
+
+	self.flow.env_fields[local.to_int()] = self.hir.rhs(value).to_int()
+}
+
+// Running a closure value (calling it, or handing it to a callee) changes whatever its
+// body changes of the captures.
+fn var Builder.run(value UInt32) Void {
+	var closure = value
+	if self.hir.tag(value) == HK_LOCAL_GET {
+		closure = self.closure_of.get(self.hir.lhs(value)) or HIR_NONE
+	}
+	if (
+		closure == HIR_NONE
+		or self.hir.tag(closure) != HK_CLOSURE
+		or self.hir.rhs(closure) == HIR_NONE
+	) { return }
+
+	env := self.hir.rhs(closure)
+	changed := (self.mutates.get(self.hir.lhs(closure)) or List[UInt32]()).clone()
+
+	for field in changed {
+		var cap = HIR_NONE
+
+		if self.hir.tag(env) == HK_LOCAL_ADDR {
+			// The environment is the address of the receiver itself.
+			cap = env
+		} else if self.hir.tag(env) == HK_STRUCT_INIT and field != ENV_SELF {
+			cap = self.hir.extra[self.hir.rhs(env).to_int() + 1 + field.to_int()]
+		}
+
+		if cap == HIR_NONE { continue }
+
+		tag := self.hir.tag(cap)
+		if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR {
+			self.emit(FE_MUTATE, self.place_of(cap), value)
+		}
+	}
+}
+
+// The closure environment fields (`ENV_SELF` for the environment itself) this closure
+// body changes: what running it changes of what it captured.
+export fn captures_changed(flow Flow) List[UInt32] {
+	var changed = List[UInt32]()
+
+	for block in flow.blocks {
+		for event in block.events {
+			if event.kind != FE_MUTATE { continue }
+
+			local := flow.places.root(event.place).to_int()
+			var field = ENV_SELF
+
+			if flow.env_fields[local] >= 0 {
+				field = flow.env_fields[local].to_uint32() or 0
+			} else if local != 0 {
+				continue
+			}
+
+			if not changed.contains(field) { changed.append(field) }
+		}
+	}
+
+	return changed
+}
+
+// Whether a value is a part of something that exists apart from it: a name or field
+// path, an entry of a collection, or the `&` result of a call.
+fn Builder.is_part(id UInt32) Bool {
+	tag := self.hir.tag(id)
+	if tag == HK_LOCAL_GET or tag == HK_FIELD_GET { return true }
+	if tag == HK_MAP_GET or tag == HK_LIST_GET or tag == HK_LIST_GET_OPT { return true }
+	if tag != HK_CALL { return false }
+
+	callee := self.hir.lhs(id).to_int()
+	return callee < self.hir.funcs.length() and self.hir.funcs[callee].ret_borrow
+}
+
 fn var Builder.stmt(id UInt32) Void {
 	if id == HIR_NONE { return }
+
+	// The scope's close of a resource: not a use of the value, and skipped when the
+	// value was handed on.
+	closing := self.close_of.get(id)
+
+	if closing != null {
+		self.emit(FE_CLOSE, closing, id)
+		return
+	}
 
 	tag := self.hir.tag(id)
 	lhs := self.hir.lhs(id)
 	rhs := self.hir.rhs(id)
+	if (
+		tag != HK_BLOCK
+		and tag != HK_IF
+		and tag != HK_WHILE
+		and tag != HK_FOR_LIST
+		and tag != HK_FOR_RANGE
+		and tag != HK_MATCH
+	) {
+		self.at = id
+	}
 
 	if tag == HK_BLOCK {
 		self.open_scope()
@@ -728,15 +1396,53 @@ fn var Builder.stmt(id UInt32) Void {
 	}
 
 	if tag == HK_LOCAL_DEF {
-		self.operand(rhs, USE_TAKE)
 		self.declare(lhs)
+		self.note_closure(lhs, rhs)
+		if self.flow.mutable[lhs.to_int()] and not self.flow.temps[lhs.to_int()] {
+			self.note_held_borrow(rhs, id)
+		}
+		if self.bind(lhs, rhs, id) { return }
+
+		// A closure kept in a name looks at what it captures; the captures are handed
+		// on when the name is.
+		//
+		// A temporary the compiler made holds a value only to use it in place.
+		looks := (
+			self.hir.tag(rhs) == HK_CLOSURE
+			or (
+				self.flow.temps[lhs.to_int()]
+				and self.place_of(rhs) != NO_PLACE
+			)
+		)
+		self.operand(rhs, if looks { USE_READ } else { USE_TAKE })
+
+		// A temporary that reads a place in place does not own what it holds.
+		if self.flow.temps[lhs.to_int()] and self.place_of(rhs) != NO_PLACE {
+			self.flow.copies[lhs.to_int()] = true
+		}
 		self.emit(FE_DEF, lhs, id)
 		return
 	}
 
-	if tag == HK_LOCAL_SET {
+	if tag == HK_LOCAL_SET and self.entry_views.contains(lhs) {
+		// Assigning to an entry view writes through to the place it looks at.
 		self.operand(rhs, USE_TAKE)
-		self.emit(FE_DEF, lhs, id)
+		self.emit(FE_READ, lhs, id)
+		return
+	}
+
+	if tag == HK_LOCAL_SET {
+		if not self.flow.temps[lhs.to_int()] { self.note_held_borrow(rhs, id) }
+
+		// A name assigned a bare name views it, as a binding does.
+		if self.hir.tag(rhs) == HK_LOCAL_GET and self.bind(
+			lhs,
+			rhs,
+			id,
+		) { return }
+
+		self.operand(rhs, USE_TAKE)
+		self.emit(FE_SET, lhs, id)
 		return
 	}
 
@@ -746,7 +1452,32 @@ fn var Builder.stmt(id UInt32) Void {
 	}
 
 	if tag == HK_RETURN {
-		self.operand(lhs, USE_TAKE)
+		// A `&` result looks at what it returns; any other result is a new owner.
+		var value = lhs
+		if self.hir.tag(value) == HK_NULLABLE_WRAP {
+			value = self.hir.lhs(value)
+		}
+		self.flow.returned.append(value)
+
+		// `a or b` hands back either operand: a `&` result is a part of what it looks
+		// at only when both are parts of something; a new value among them makes the
+		// whole a new value.
+		var looks = self.func.ret_borrow
+
+		if self.hir.tag(value) == HK_NULLABLE_OR {
+			parts := (
+				self.is_part(self.hir.lhs(value))
+				and self.is_part(self.hir.rhs(value))
+			)
+			looks = looks and parts
+
+			if parts {
+				self.flow.returned.append(self.hir.lhs(value))
+				self.flow.returned.append(self.hir.rhs(value))
+			}
+		}
+
+		self.operand(lhs, if looks { USE_READ } else { USE_TAKE })
 		self.end_scopes(0, id)
 		self.edge(self.cur, EXIT_BLOCK)
 		self.dead()
@@ -782,7 +1513,12 @@ fn var Builder.stmt(id UInt32) Void {
 	if tag == HK_FOR_LIST {
 		ex := rhs.to_int()
 		self.operand(self.hir.extra[ex], USE_READ)
-		self.loop_over(self.hir.extra[ex + 1], id, lhs.to_int())
+		self.loop_over(
+			self.hir.extra[ex + 1],
+			id,
+			lhs.to_int(),
+			self.place_of(self.hir.extra[ex]),
+		)
 		return
 	}
 
@@ -790,19 +1526,58 @@ fn var Builder.stmt(id UInt32) Void {
 		ex := rhs.to_int()
 		self.operand(self.hir.extra[ex], USE_READ)
 		self.operand(self.hir.extra[ex + 1], USE_READ)
-		self.loop_over(self.hir.extra[ex + 2], id, lhs.to_int())
+		self.loop_over(self.hir.extra[ex + 2], id, lhs.to_int(), NO_PLACE)
 		return
 	}
 
-	self.expr(id)
+	self.expr(id, USE_READ)
 }
 
 fn move Builder.finish() Flow {
 	return self.flow
 }
 
+fn close_map(hir HirModule) Map[UInt32, UInt32] {
+	var found = Map[UInt32, UInt32]()
+	for i in 0..hir.scope_closes.length() {
+		found[hir.scope_closes[i]] = hir.scope_close_locals[i]
+	}
+	return found
+}
+
+// The statements that close a resource at the end of its scope, by node.
+fn closes_of(hir HirModule) List[Bool] {
+	var closes = hir.tags.map(t => false)
+	for node in hir.scope_closes {
+		closes[node.to_int()] = true
+	}
+	return closes
+}
+
+// A parameter the caller keeps: borrowed, not `var`, not a function value.
+fn is_kept_param(func HirFunc, i Int) Bool {
+	if i >= func.param_names.length() or func.param_modes.is_empty() { return false }
+
+	is_var := i < func.param_is_var.length() and func.param_is_var[i]
+	mode := if i < func.param_modes.length() { func.param_modes[i] } else { 0 }
+	return not is_var and mode != 1 and not is_fn_ty(func.param_types[i])
+}
+
+fn keeps_parts(func HirFunc, i Int) Bool {
+	if i >= func.param_names.length() or func.param_modes.is_empty() { return false }
+
+	mode := if i < func.param_modes.length() { func.param_modes[i] } else { 0 }
+	return mode != 1 and not is_fn_ty(func.param_types[i])
+}
+
 // The graph of `func`: block 0 is the entry, `EXIT_BLOCK` the return.
-export fn build(hold hir HirModule, hold func HirFunc, move cloned List[Bool]) Flow {
+export fn build(
+	hold hir HirModule,
+	hold func HirFunc,
+	move cloned List[Bool],
+	hold mutates Map[UInt32, List[UInt32]],
+	closure_at UInt32,
+) Flow {
 	var b = Builder(
 		hir: hir,
 		func: func,
@@ -810,11 +1585,28 @@ export fn build(hold hir HirModule, hold func HirFunc, move cloned List[Bool]) F
 			places_new(func.local_types.length()),
 			List[FlowBlock](),
 			List[UInt32](),
+			func.local_types.map(t => type_copies(hir, t)),
+			func.local_mut.clone(),
+			(0..func.local_types.length()).map(i => is_kept_param(func, i)),
+			(0..func.local_types.length()).map(i => keeps_parts(func, i)),
+			(0..func.local_types.length()).map(
+				i => (
+					i < func.local_temp.length()
+					and func.local_temp[i]
+				)
+			),
+			List[UInt32](),
+			func.local_types.map(t => -1),
+			func.local_types.map(t => -1),
 		),
 		cur: 0,
 		scopes: List[List[UInt32]](),
 		loops: List[Loop](),
 		cloned: cloned,
+		closes: closes_of(hir),
+		close_of: close_map(hir),
+		mutates: mutates.clone(),
+		closure_at: closure_at,
 	)
 	void b.new_block()
 	void b.new_block()

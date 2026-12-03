@@ -358,8 +358,8 @@ export fn emit_str_method(
 			cx.emit_str_lit(" ", span.clone())
 		}
 		tag_n := cx.hir.tags.length()
-		s_id := cx.declare_local(f"__ps_{tag_n}", TY_STRING, false)
-		n_id := cx.declare_local(f"__pn_{tag_n}", TY_INT, false)
+		s_id := cx.declare_compiler(f"__ps_{tag_n}", TY_STRING, false)
+		n_id := cx.declare_compiler(f"__pn_{tag_n}", TY_INT, false)
 		d_s := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, s_id, recv_val, span.clone())
 		gs0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, s_id, 0, span.clone())
 		slen := cx.hir.add_node(HK_STR_SCALAR_LEN, TY_INT, gs0, 0, span.clone())
@@ -386,8 +386,8 @@ export fn emit_str_method(
 	if (mname == "cut_prefix" or mname == "cut_suffix") and argc == 1 {
 		opt_ty := make_nullable_ty(TY_STRING)
 		tag_n := cx.hir.tags.length()
-		s_id := cx.declare_local(f"__cp_s_{tag_n}", TY_STRING, false)
-		p_id := cx.declare_local(f"__cp_p_{tag_n}", TY_STRING, false)
+		s_id := cx.declare_compiler(f"__cp_s_{tag_n}", TY_STRING, false)
+		p_id := cx.declare_compiler(f"__cp_p_{tag_n}", TY_STRING, false)
 		d_s := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, s_id, recv_val, span.clone())
 		d_p := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, p_id, args[0], span.clone())
 		gs0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, s_id, 0, span.clone())
@@ -534,7 +534,11 @@ export fn emit_bytes_method(
 	if (mname == "drain" or mname == "drain_string") and argc == 0 {
 		if ptr_h == HIR_NONE { return HIR_NONE }
 
-		taken_id := cx.declare_local(f"__drain_{cx.hir.tags.length()}", TY_BYTES, false)
+		taken_id := cx.declare_compiler(
+			f"__drain_{cx.hir.tags.length()}",
+			TY_BYTES,
+			false,
+		)
 		d_taken := cx.hir.add_node(
 			HK_LOCAL_DEF,
 			TY_VOID,
@@ -562,7 +566,7 @@ export fn emit_bytes_method(
 	if mname == "concat" and argc == 1 {
 		other_h := args[0]
 		tag_n := cx.hir.tags.length()
-		out_id := cx.declare_local(f"__bc_{tag_n}", TY_BYTES, true)
+		out_id := cx.declare_compiler(f"__bc_{tag_n}", TY_BYTES, true)
 		cl := cx.hir.add_node(HK_LIST_CLONE, TY_BYTES, recv_val, 0, span.clone())
 		d_out := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, cl, span.clone())
 		p_out := cx.hir.add_node(HK_LOCAL_ADDR, TY_BYTES, out_id, 0, span.clone())
@@ -681,9 +685,9 @@ fn emit_bytes_set(
 ) UInt32 {
 	val_h := coerce_expr(cx, val_raw, TY_UINT8, span.clone())
 	tag_n := cx.hir.tags.length()
-	i_id := cx.declare_local(f"__bs_i_{tag_n}", TY_INT, false)
-	l_id := cx.declare_local(f"__bs_l_{tag_n}", TY_INT, false)
-	v_id := cx.declare_local(f"__bs_v_{tag_n}", TY_UINT8, false)
+	i_id := cx.declare_compiler(f"__bs_i_{tag_n}", TY_INT, false)
+	l_id := cx.declare_compiler(f"__bs_l_{tag_n}", TY_INT, false)
+	v_id := cx.declare_compiler(f"__bs_v_{tag_n}", TY_UINT8, false)
 	d_i := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, i_id, idx_h, span.clone())
 	ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, recv_val, 0, span.clone())
 	d_l := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, l_id, ln, span.clone())
@@ -698,7 +702,7 @@ fn emit_bytes_set(
 	aex := cx.hir.push_extra(shifted)
 	_ae := cx.hir.push_extra(g_i2)
 	adj_v := cx.hir.add_node(HK_IF, TY_INT, is_neg, aex, span.clone())
-	a_id := cx.declare_local(f"__bs_a_{tag_n}", TY_INT, false)
+	a_id := cx.declare_compiler(f"__bs_a_{tag_n}", TY_INT, false)
 	d_a := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, a_id, adj_v, span.clone())
 	g_a0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, a_id, 0, span.clone())
 	z1 := cx.emit_int_lit(TY_INT, 0, span.clone())

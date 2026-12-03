@@ -316,6 +316,7 @@ import (
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
 	MOP_UNWINDING,
+	MOP_VALUE_COPY,
 	MOP_WRAP_ADD,
 	MOP_WRAP_MUL,
 	MOP_WRAP_SUB,
@@ -1326,6 +1327,12 @@ fn emit_list_op(
 			1,
 		)
 		cx.vals[i] = out
+		return true
+	}
+
+	// The Debug build does not free what it owns, so a copy of the value is the value.
+	if op == MOP_VALUE_COPY {
+		cx.vals[i] = cx.vals[a.to_int()]
 		return true
 	}
 

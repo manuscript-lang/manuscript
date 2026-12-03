@@ -66,6 +66,7 @@ import (
 	MOP_STR_VIEW,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
+	MOP_VALUE_COPY,
 	MirFunc,
 	is_scalar_binop,
 	is_scalar_unop from "@mir/mir.ms",
@@ -95,6 +96,7 @@ export fn is_pure_op(op UInt8) Bool {
 		or op == MOP_STR_VIEW_BYTES
 		or op == MOP_LIST_JOIN
 		or op == MOP_LIST_CLONE
+		or op == MOP_VALUE_COPY
 		or op == MOP_MAP_NEW
 		or op == MOP_MAP_GET
 		or op == MOP_MAP_CONTAINS

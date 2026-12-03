@@ -32,7 +32,7 @@ fn emit_result_get(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 
 	ok_ty := cx.result_ok(rty)
 	err_ty := cx.result_err(rty)
 	tag_n := cx.hir.tags.length()
-	r_id := cx.declare_local(f"__rg_r_{tag_n}", rty, false)
+	r_id := cx.declare_compiler(f"__rg_r_{tag_n}", rty, false)
 	d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
 	g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 	is_ok := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, span.clone())
@@ -87,7 +87,7 @@ export fn emit_result_method(
 		ok_ty := cx.result_ok(rty)
 		opt_ty := make_nullable_ty(ok_ty)
 		tag_n := cx.hir.tags.length()
-		r_id := cx.declare_local(f"__ro_{tag_n}", rty, false)
+		r_id := cx.declare_compiler(f"__ro_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
 		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
@@ -112,7 +112,7 @@ export fn emit_result_method(
 		err_ty := cx.result_err(rty)
 		fn_h := args[0]
 		tag_n := cx.hir.tags.length()
-		r_id := cx.declare_local(f"__rge_{tag_n}", rty, false)
+		r_id := cx.declare_compiler(f"__rge_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
 		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
@@ -144,7 +144,7 @@ export fn emit_result_method(
 		out_ok := if is_fn_ty(fty) { cx.hir.fn_sig_rets[fn_ty_idx(fty)] } else { ok_ty }
 		out_rty := cx.intern_result_ty(out_ok, err_ty)
 		tag_n := cx.hir.tags.length()
-		r_id := cx.declare_local(f"__rmap_{tag_n}", rty, false)
+		r_id := cx.declare_compiler(f"__rmap_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
 		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
@@ -171,7 +171,7 @@ export fn emit_result_method(
 		out_err := if is_fn_ty(fty) { cx.hir.fn_sig_rets[fn_ty_idx(fty)] } else { err_ty }
 		out_rty := cx.intern_result_ty(ok_ty, out_err)
 		tag_n := cx.hir.tags.length()
-		r_id := cx.declare_local(f"__rme_{tag_n}", rty, false)
+		r_id := cx.declare_compiler(f"__rme_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
 		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
@@ -201,7 +201,7 @@ export fn emit_result_method(
 			rty
 		}
 		tag_n := cx.hir.tags.length()
-		r_id := cx.declare_local(f"__rat_{tag_n}", rty, false)
+		r_id := cx.declare_compiler(f"__rat_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
 		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
@@ -223,7 +223,7 @@ export fn emit_result_method(
 		err_ty := cx.result_err(rty)
 		fn_h := args[0]
 		tag_n := cx.hir.tags.length()
-		r_id := cx.declare_local(f"__roe_{tag_n}", rty, false)
+		r_id := cx.declare_compiler(f"__roe_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
 		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())

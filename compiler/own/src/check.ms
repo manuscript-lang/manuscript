@@ -2,6 +2,7 @@
 // Enforces Manuscript's one-owner model (use-after-move, loop-carried move,
 // branch-conditional drop flags, and overwrite drops on `var` reassignment).
 import (
+	plan_drops from "./drops.ms",
 	DropSite,
 	FnOwnFacts,
 	OWN_LIVE,
@@ -11,7 +12,10 @@ import (
 	OwnResult,
 	is_copy_type,
 	join_state from "./facts.ms",
+	check_moves from "./moves.ms",
 	parking_funcs from "./park.ms",
+	analyze from "@flow/facts.ms",
+	build from "@flow/flow.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_AND,
@@ -38,7 +42,6 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_IFACE_BOX,
-	HK_IFACE_CALL,
 	HK_INDIRECT_CALL,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
@@ -109,6 +112,7 @@ import (
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
+	HK_VALUE_CLONE,
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
@@ -126,20 +130,6 @@ import (
 	Diagnostic from "@syntax/span.ms",
 )
 
-// A moved value that is used again; `used` is the later use, or HIR_NONE for the next
-// iteration of a loop.
-type Again {
-	local Int
-	moved, used UInt32
-	// 0: moved then used; 1: moved while `alias` views it; 2: changed while `alias`
-	// views it (`bound` is where `alias` was bound).
-	kind, alias Int = 0
-	bound UInt32 = 0
-}
-
-// The `__env` parameter of a closure body, as a changed capture.
-ENV_SELF UInt32 := 4294967295
-
 type OwnChecker {
 	hir &HirModule
 	// The nodes of `hir` that an explicit `.clone()` copies.
@@ -151,17 +141,11 @@ type OwnChecker {
 	state List[UInt8]
 	exit_drops List[DropSite]
 	overwrite_drops List[DropSite]
-	// Per call that may park, what to close when its task is cancelled there.
-	unwind_drops List[DropSite]
-	unwind_nodes List[UInt32]
-	// Whether a call to each function may park its task (park.ms), by function id.
-	parks &List[Bool]
 	needs_drop_flag List[Bool]
 	diags List[Diagnostic]
 	// The node that last moved each local, and the line tables of the modules (by
 	// file).
 	moved_at List[UInt32]
-	again List[Again]
 	// Parameters the caller keeps: borrowed, not `var`. Handing one on as an owner is
 	// an error.
 	views List[Bool]
@@ -207,13 +191,10 @@ type OwnChecker {
 	// The owner of the list each loop item came from, else -1.
 	item_src List[Int] = []
 	mutable List[Bool] = []
-	// For a closure body: the env field each local reads, and the env fields it
-	// changes.
+	// For a closure body: the env field each local reads.
 	env_field List[Int] = []
-	env_changed List[UInt32] = []
 	// The local each closure value is bound to, by local.
 	closure_of List[UInt32] = []
-	mutates Map[UInt32, List[UInt32]] = Map[UInt32, List[UInt32]]()
 	probe_of List[Int] = []
 	// Whether the value of a `return` is being checked: nothing after it runs.
 	returning Bool = false
@@ -246,24 +227,6 @@ fn OwnChecker.is_owned_local(i Int) Bool {
 fn var OwnChecker.emit_drops_from(node UInt32, min_depth Int) Void {
 	self.exit_drops.extend(self.live_drops(node, min_depth))
 }
-
-// A call that may park is followed by a test of the task's `unwinding` byte; the exit
-// it takes closes what is live at the call, as a `return` there would.
-fn var OwnChecker.unwind_at(node UInt32) Void {
-	if self.unreachable { return }
-
-	self.unwind_nodes.append(node)
-
-	for site in self.live_drops(node, 0) {
-		// A local that may have moved is closed only if its flag says it is live.
-		if site.conditional { self.needs_drop_flag[site.local_id.to_int()] = true }
-		self.unwind_drops.append(site)
-	}
-}
-
-fn var OwnChecker.parks_call(
-	callee Int
-) Bool => (callee >= 0 and callee < self.parks.length() and self.parks[callee])
 
 // The owned locals live, or maybe moved, at `node` and at least `min_depth` deep.
 fn OwnChecker.live_drops(node UInt32, min_depth Int) List[DropSite] {
@@ -311,56 +274,6 @@ fn where(hir HirModule, tables List[LineTable], node UInt32) String {
 
 	at := tables[file].line_col(span.start)
 	return f"{at.line}:{at.column}"
-}
-
-// Reports, at each move, where the moved value is used again.
-fn var OwnChecker.report_again(tables List[LineTable]) Void {
-	for a in self.again {
-		name := self.func.local_names[a.local]
-
-		if a.kind > 0 {
-			verb := if a.kind == 1 { "move" } else { "change" }
-			alias := self.func.local_names[a.alias]
-			at := where(self.hir, tables, a.bound)
-			how := if self.mutable[a.alias] { "mutable borrow" } else { "binding of a part of it" }
-			self.diags.append(
-				Diagnostic(
-					phase: "ownership",
-					span: self.hir.span(a.moved).clone(),
-					message: f"cannot {verb} `{name}` while `{alias}` borrows it ({how}, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
-				)
-			)
-			continue
-		}
-
-		pos := if a.used == HIR_NONE { "" } else { where(self.hir, tables, a.used) }
-		later := if a.used == HIR_NONE {
-			" on the next loop iteration"
-		} else if pos.is_empty() {
-			""
-		} else {
-			f" at {pos}"
-		}
-
-		if self.hir.tag(a.moved) == HK_CLOSURE {
-			self.diags.append(
-				Diagnostic(
-					phase: "ownership",
-					span: self.hir.span(a.moved).clone(),
-					message: f"this closure outlives the statement, so it takes `{name}` with it, but `{name}` is used again{later}; capture `{name}.clone()` to keep the original",
-				)
-			)
-			continue
-		}
-
-		self.diags.append(
-			Diagnostic(
-				phase: "ownership",
-				span: self.hir.span(a.moved).clone(),
-				message: f"`{name}` is moved here but used again{later}; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed",
-			)
-		)
-	}
 }
 
 // The views of `owner` (other than `except`) cannot be read after `node` moved or
@@ -451,16 +364,6 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	if not self.in_field and not self.closing { self.whole_seen[idx] = self.clock }
 
 	if self.broken[lo] != HIR_NONE {
-		self.again.append(
-			Again(
-				idx,
-				self.broken[lo],
-				node,
-				if self.broke_by_move[lo] { 1 } else { 2 },
-				lo,
-				self.bound_at[lo],
-			)
-		)
 		self.broken[lo] = HIR_NONE
 		return
 	}
@@ -471,39 +374,7 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	st := self.state[idx]
 
 	if st == OWN_MOVED or st == OWN_MAYBE_MOVED {
-		self.again.append(Again(idx, self.moved_at[idx], node))
 		self.state[idx] = OWN_LIVE
-		return
-	}
-
-	// A binding of a value that is still used afterwards is a view, not an owner.
-	if (
-		is_move
-		and not (
-			self.returning
-			and self.is_iface(self.hir.ty(node))
-			and self.holds_param(idx)
-		)
-		and (
-			self.views[idx]
-			or self.views[lo]
-			or (lo != idx and self.used_later_other(idx, lo))
-		)
-	) {
-		name := self.func.local_names[lo]
-		self.err(
-			node,
-			f"`{name}` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `{name}.clone()`",
-		)
-		return
-	}
-
-	if is_move and self.captured[lo] and self.hir.tag(node) == HK_LOCAL_GET {
-		name := self.func.local_names[lo]
-		self.err(
-			node,
-			f"`{name}` is moved here but used again when the closure at {where(self.hir, self.tables, self.closure_at)} that captures it runs again; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed",
-		)
 		return
 	}
 
@@ -854,46 +725,6 @@ fn var OwnChecker.note_env_field(lid, rhs UInt32) Void {
 	self.env_field[lid.to_int()] = self.hir.rhs(rhs).to_int()
 }
 
-// Running a closure value (calling it, or handing it to a callee) changes whatever its
-// body changes of the captures.
-fn var OwnChecker.run_closure(value, at UInt32) Void {
-	var closure = value
-	if self.hir.tag(value) == HK_LOCAL_GET {
-		closure = self.closure_of[self.hir.lhs(value).to_int()]
-	}
-	if (
-		closure == HIR_NONE
-		or self.hir.tag(closure) != HK_CLOSURE
-		or self.hir.rhs(closure) == HIR_NONE
-	) { return }
-
-	env := self.hir.rhs(closure)
-	changed := (self.mutates.get(self.hir.lhs(closure)) or List[UInt32]()).clone()
-
-	for field in changed {
-		var cap = HIR_NONE
-
-		if self.hir.tag(env) == HK_LOCAL_ADDR {
-			// The environment is the address of the receiver itself.
-			cap = env
-		} else if self.hir.tag(env) == HK_STRUCT_INIT and field != ENV_SELF {
-			cap = self.hir.extra[self.hir.rhs(env).to_int() + 1 + field.to_int()]
-		}
-
-		if cap == HIR_NONE or self.hir.lhs(
-			cap
-		).to_int() >= self.root.length() { continue }
-		if self.hir.tag(
-			cap
-		) != HK_LOCAL_GET and self.hir.tag(
-			cap
-		) != HK_LOCAL_ADDR { continue }
-
-		idx := self.root[self.hir.lhs(cap).to_int()]
-		self.break_views(idx, idx, at, false)
-	}
-}
-
 // `node` changes the value `local` names, which every other view of it cannot survive.
 fn var OwnChecker.change(target, node UInt32) Void {
 	if self.hir.tag(
@@ -902,21 +733,6 @@ fn var OwnChecker.change(target, node UInt32) Void {
 
 	idx := self.hir.lhs(target).to_int()
 	if idx >= self.root.length() { return }
-
-	if (
-		self.closure_at != HIR_NONE
-		and idx == 0
-		and not self.env_changed.contains(ENV_SELF)
-	) {
-		self.env_changed.append(ENV_SELF)
-	}
-
-	if self.closure_at != HIR_NONE and self.env_field[idx] >= 0 {
-		field := self.env_field[idx].to_uint32() or 0
-		if not self.env_changed.contains(
-			field
-		) { self.env_changed.append(field) }
-	}
 
 	self.break_views(
 		self.root[idx],
@@ -1241,24 +1057,7 @@ fn var OwnChecker.check_closure(id UInt32, escapes Bool) Void {
 			continue
 		}
 
-		idx := self.root[lo.to_int()]
-		name := self.func.local_names[lo.to_int()]
-
-		if self.views[idx] or self.views[lo.to_int()] {
-			self.err(
-				id,
-				f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead",
-			)
-			continue
-		}
-
-		if self.holds_look(self.hir.ty(cap)) {
-			self.err(
-				id,
-				f"this closure outlives the statement but captures `{name}`, which looks at a value another binding owns; capture a `.clone()` of the part it needs, or keep the closure local",
-			)
-			continue
-		}
+		if self.holds_look(self.hir.ty(cap)) { continue }
 
 		self.use_local(id, lo, true)
 	}
@@ -1606,6 +1405,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		or tag == HK_INT_TO_STR
 		or tag == HK_LIST_LEN
 		or tag == HK_LIST_CLONE
+		or tag == HK_VALUE_CLONE
 		or tag == HK_CAST
 		or tag == HK_IS_NOT_NULL
 		or tag == HK_NULLABLE_UNWRAP
@@ -1690,17 +1490,8 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		for i in 0..self.hir.extra[ex].to_int() {
 			arg := self.hir.extra[ex + 1 + i]
 			self.check_expr(arg, false)
-			self.run_closure(arg, arg)
 		}
 
-		self.run_closure(self.hir.lhs(id), self.hir.lhs(id))
-		self.unwind_at(id)
-		return
-	}
-
-	if tag == HK_IFACE_CALL {
-		// The target is not known: it may park.
-		self.unwind_at(id)
 		return
 	}
 
@@ -1718,10 +1509,8 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			// An argument is borrowed unless its parameter is declared `move`.
 			takes := i < modes.length() and modes[i] == 1
 			self.check_expr(self.hir.extra[ex + 1 + i], takes)
-			self.run_closure(self.hir.extra[ex + 1 + i], self.hir.extra[ex + 1 + i])
 		}
 
-		if self.parks_call(callee) { self.unwind_at(id) }
 		return
 	}
 
@@ -1785,7 +1574,6 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		self.check_expr(self.hir.extra[ex], false)
 		self.check_expr(self.hir.extra[ex + 1], true)
 		self.check_expr(self.hir.extra[ex + 2], false)
-		self.run_closure(self.hir.extra[ex + 2], self.hir.extra[ex + 2])
 		return
 	}
 
@@ -1808,7 +1596,6 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if tag == HK_LIST_SORT_CMP {
 		self.change(self.hir.lhs(id), id)
 		self.check_expr(self.hir.rhs(id), false)
-		self.run_closure(self.hir.rhs(id), self.hir.rhs(id))
 		return
 	}
 
@@ -1914,7 +1701,6 @@ fn var OwnChecker.check_loop(body UInt32, item Int) Void {
 		) { continue }
 
 		if before[i] == OWN_LIVE and self.state[i] != OWN_LIVE {
-			self.again.append(Again(i, self.moved_at[i], HIR_NONE))
 			self.needs_drop_flag[i] = true
 		}
 
@@ -2202,9 +1988,7 @@ fn own_checker_new(
 	move field_last Map[String, Int],
 	move whole_last List[Int],
 	move loop_end Map[UInt32, Int],
-	move mutates Map[UInt32, List[UInt32]],
 	closure_at UInt32,
-	hold parks List[Bool],
 ) OwnChecker {
 	var state = func.local_types.map(t => OWN_UNINIT)
 	var views = func.local_types.map(t => false)
@@ -2231,13 +2015,9 @@ fn own_checker_new(
 		state: state,
 		exit_drops: List[DropSite](),
 		overwrite_drops: List[DropSite](),
-		unwind_drops: List[DropSite](),
-		unwind_nodes: List[UInt32](),
-		parks: parks,
 		needs_drop_flag: func.local_types.map(t => false),
 		diags: List[Diagnostic](),
 		moved_at: func.local_types.map(t => HIR_NONE),
-		again: List[Again](),
 		views: views,
 		root: root,
 		bound_at: func.local_types.map(t => HIR_NONE),
@@ -2260,7 +2040,6 @@ fn own_checker_new(
 		item_src: func.local_types.map(t => -1),
 		env_field: func.local_types.map(t => -1),
 		closure_of: func.local_types.map(t => HIR_NONE),
-		mutates: mutates,
 		probe_of: func.local_types.map(t => -1),
 		closure_at: closure_at,
 	)
@@ -2288,7 +2067,6 @@ fn check_func_ownership(
 	var field_last = Map[String, Int]()
 	var whole_last = List[Int]()
 	var last_by = List[Int]()
-	var facts = FnOwnFacts(func.id, [], [], [])
 
 	for pass in 0..2 {
 		var checker = own_checker_new(
@@ -2302,9 +2080,7 @@ fn check_func_ownership(
 			field_last.clone(),
 			whole_last.clone(),
 			loop_end.clone(),
-			mutates.clone(),
 			closures.get(func.id) or HIR_NONE,
-			parks,
 		)
 		checker.check_block(checker.func.body)
 
@@ -2317,28 +2093,31 @@ fn check_func_ownership(
 			continue
 		}
 
-		checker.report_again(tables)
-
-		owners := (0..checker.state.length()).map(i => checker.is_owned_local(i))
 		diags.extend(checker.diags)
-		if checker.closure_at != HIR_NONE {
-			mutates[func.id] = checker.env_changed.clone()
-		}
-		facts = FnOwnFacts(
-			fn_id: checker.func.id,
-			exit_drops: checker.exit_drops.clone(),
-			overwrite_drops: checker.overwrite_drops.clone(),
-			unwind_drops: checker.unwind_drops.clone(),
-			unwind_nodes: checker.unwind_nodes.clone(),
-			needs_drop_flag: checker.needs_drop_flag.clone(),
-			move_nodes: checker.move_nodes.clone(),
-			skip_closes: checker.skip_closes.clone(),
-			cond_closes: checker.cond_closes.clone(),
-			owner_locals: owners,
-		)
 	}
 
-	return facts
+	closure_at := closures.get(func.id) or HIR_NONE
+	flow := build(hir, func, cloned.clone(), mutates, closure_at)
+	graph := analyze(flow)
+	moved := check_moves(hir, func, flow, graph, tables, closure_at)
+	diags.extend(moved.diags)
+
+	plan := plan_drops(hir, func, flow, graph, parks)
+	if closure_at != HIR_NONE { mutates[func.id] = moved.changed.clone() }
+	return FnOwnFacts(
+		fn_id: func.id,
+		exit_drops: plan.exit_drops.clone(),
+		overwrite_drops: plan.overwrite_drops.clone(),
+		unwind_drops: plan.unwind_drops.clone(),
+		unwind_nodes: plan.unwind_nodes.clone(),
+		temp_nodes: plan.temp_nodes.clone(),
+		copy_nodes: plan.copy_nodes.clone(),
+		needs_drop_flag: plan.needs_drop_flag.clone(),
+		move_nodes: plan.move_nodes.clone(),
+		skip_closes: plan.skip_closes.clone(),
+		cond_closes: plan.cond_closes.clone(),
+		owner_locals: plan.owner_locals.clone(),
+	)
 }
 
 // `tables` are the line tables of the modules, by file; messages that name a position need them.

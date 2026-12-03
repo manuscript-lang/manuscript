@@ -65,6 +65,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [The self-hosted compiler unwinds a cancelled task at the calls that may park](the-self-hosted-compiler-unwinds-a-cancelled-task-at-parking-calls.md): park analysis, the exit block, and what is not closed.
 - [A generic call reads lambda arguments after the other arguments](a-generic-call-reads-lambda-arguments-after-the-other-arguments.md): MS3080, optional function contexts, and what is still open.
 - [Self-hosted checks read shared data instead of copying it](self-hosted-checks-read-shared-data-instead-of-copying-it.md): module scopes, one check per input, per-file line index, `view_bytes`.
+- [Whether a type needs a drop is decided once in MIR](whether-a-type-needs-a-drop-is-decided-once-in-mir.md): exact fixed point in `compiler/mir/src/needs_drop.ms`; no per-backend depth cutoff.
 - [Ownership and drops read one flow graph per function](ownership-and-drops-read-one-flow-graph-per-function.md): `compiler/flow` events, move states and liveness; the single source for diagnostics and drops.
 - [An extern type with no repr line is a one-word runtime handle](an-extern-type-without-a-repr-line-is-a-one-word-runtime-handle.md): why a handle read back empty or freed is a representation bug, not a drop bug.
 - [Self-hosted enums that contain themselves are boxed](self-hosted-enums-that-contain-themselves-are-boxed.md): `boxing.ms`, one pointer per boxed enum, drop glue loop, Cranelift word.
@@ -149,5 +150,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A declaration may not reuse a name](a-declaration-may-not-reuse-a-name.md): `report_declared_name`, prelude constructors, duplicates, ambiguous cases in calls.
 - [An arm names a case its type has](an-arm-names-a-case-its-type-has.md): unknown Optional cases, literal arms, lone lowercase names over an enum.
 - [An error leaves the rest of a statement to be read](an-error-leaves-the-rest-of-a-statement-to-be-read.md): for over an unknown name, assignment order, arithmetic beside an error.
+- [A valued `if` hands its branches on](a-valued-if-hands-its-branches-on.md): a branch value is an operand of the `if`, so `Ok(out)` takes `out`; fixes the `slice(..)?` double free.
+- [A view is never dropped by its holder](a-view-is-never-dropped-by-its-holder.md): borrowed struct fields, `for` items from a borrowing `next`, `&` interface results and fields of list entries are views, not owners.
 - [A nullable has no methods and says what to write](a-nullable-has-no-methods-and-says-what-to-write.md)
 - [A foreign keyword or reserved word says what to write](a-foreign-keyword-or-reserved-word-says-what-to-write.md)

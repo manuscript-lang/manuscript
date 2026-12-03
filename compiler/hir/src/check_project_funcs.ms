@@ -3,6 +3,7 @@
 // Registers a project's functions, methods, and extern signatures.
 import (
 	resolve_type_node from "./check_expr.ms",
+	iface_param_modes,
 	is_extern_flag,
 	is_recv_hold_flag,
 	is_recv_move_flag,
@@ -128,6 +129,11 @@ export fn register_project_funcs(
 								mdecl
 							).clone(),
 							param_is_var: mpvars,
+							param_modes: iface_param_modes(
+								mod.ast,
+								mdecl,
+								mpcount,
+							),
 							param_defaults: mpdefs,
 						)
 					)

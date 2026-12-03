@@ -667,7 +667,7 @@ export fn emit_binary_op(
 	if op == BOP_OR and is_nullable_ty(lty_raw) {
 		if rty_raw == lty_raw or rty_raw == TY_NULL {
 			tag_n := cx.hir.tags.length()
-			t_id := cx.declare_local(f"__nor_{tag_n}", lty_raw, false)
+			t_id := cx.declare_compiler(f"__nor_{tag_n}", lty_raw, false)
 			d_t := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, t_id, lhs_raw, span.clone())
 			g_t0 := cx.hir.add_node(HK_LOCAL_GET, lty_raw, t_id, 0, span.clone())
 			g_t1 := cx.hir.add_node(HK_LOCAL_GET, lty_raw, t_id, 0, span.clone())
@@ -715,9 +715,9 @@ export fn emit_binary_op(
 	if op == BOP_RANGE {
 		lty := cx.intern_list_ty(TY_INT)
 		tag_n := cx.hir.tags.length()
-		out_id := cx.declare_local(f"__rg_o_{tag_n}", lty, true)
-		idx_id := cx.declare_local(f"__rg_i_{tag_n}", TY_INT, true)
-		end_id := cx.declare_local(f"__rg_e_{tag_n}", TY_INT, false)
+		out_id := cx.declare_compiler(f"__rg_o_{tag_n}", lty, true)
+		idx_id := cx.declare_compiler(f"__rg_i_{tag_n}", TY_INT, true)
+		end_id := cx.declare_compiler(f"__rg_e_{tag_n}", TY_INT, false)
 		lex := cx.hir.push_extra(0)
 		empty_l := cx.hir.add_node(HK_LIST_LIT, lty, lex, 0, span.clone())
 		d_out := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, empty_l, span.clone())

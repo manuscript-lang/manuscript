@@ -130,6 +130,7 @@ export type Checker {
 	current_ret UInt32
 	current_purity UInt8
 	loop_depth Int
+	local_temp List[Bool] = []
 	narrowed Map[String, UInt32] = Map[String, UInt32]()
 	pending_funcs List[UInt32] = []
 	// The function of `@std/core` that builds the `Error` of a failed native status
@@ -454,6 +455,19 @@ fn var Checker.extern_runtime_call(
 	return self.hir.add_node(HK_CALL, rty, fid, ex, span)
 }
 
+// A call that panics with `message`: the runtime's panic never returns.
+fn var Checker.panic_call(message UInt32, move span Span) UInt32 {
+	call := self.extern_runtime_call(
+		"msrt_panic",
+		[TY_STRING],
+		TY_VOID,
+		[message],
+		span,
+	)
+	self.hir.funcs[self.hir.lhs(call).to_int()].diverges = true
+	return call
+}
+
 fn var Checker.resource_close_fn(ty UInt32) UInt32? {
 	if not is_struct_ty(ty) { return null }
 
@@ -534,7 +548,7 @@ fn var Checker.emit_close_for_val(
 
 	if not has_local {
 		tag_n := self.hir.tags.length()
-		lid = self.declare_local(f"__cl_{tag_n}", ty, true)
+		lid = self.declare_temp(f"__cl_{tag_n}", ty, true)
 		self.moved_locals[lid] = true
 		pre.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, lid, val_h, span.clone()))
 	}
@@ -631,7 +645,7 @@ fn var Checker.emit_close_for_val(
 	if is_list_ty(ty) {
 		ety := self.list_elem(ty)
 		tag_n := self.hir.tags.length()
-		idx_id := self.declare_local(f"__cli_{tag_n}", TY_INT, true)
+		idx_id := self.declare_temp(f"__cli_{tag_n}", TY_INT, true)
 		self.moved_locals[idx_id] = true
 
 		g_l0 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
@@ -669,9 +683,9 @@ fn var Checker.emit_close_for_val(
 		vt := self.map_val(ty)
 		klty := self.intern_list_ty(kt)
 		tag_n := self.hir.tags.length()
-		ks_id := self.declare_local(f"__cmk_{tag_n}", klty, false)
-		idx_id := self.declare_local(f"__cmi_{tag_n}", TY_INT, true)
-		len_id := self.declare_local(f"__cml_{tag_n}", TY_INT, false)
+		ks_id := self.declare_temp(f"__cmk_{tag_n}", klty, false)
+		idx_id := self.declare_temp(f"__cmi_{tag_n}", TY_INT, true)
+		len_id := self.declare_temp(f"__cml_{tag_n}", TY_INT, false)
 		self.moved_locals[ks_id] = true
 		self.moved_locals[idx_id] = true
 		self.moved_locals[len_id] = true
@@ -805,7 +819,12 @@ fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 	if not self.needs_close(lty) { return HIR_NONE }
 
 	stmt := self.emit_close_for_val(HIR_NONE, lty, lid, true, span, 0)
-	if stmt != HIR_NONE { self.hir.scope_closes.append(stmt) }
+
+	if stmt != HIR_NONE {
+		self.hir.scope_closes.append(stmt)
+		self.hir.scope_close_locals.append(lid)
+	}
+
 	return stmt
 }
 
@@ -1093,6 +1112,22 @@ fn var Checker.bump_purity(p UInt8) Void {
 }
 
 fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
+	return self.declare(name, ty, mutable, false, true)
+}
+
+// A local the compiler makes for itself that a scope still closes: no name in the
+// program refers to it, and its value is read in place.
+fn var Checker.declare_compiler(name String, ty UInt32, mutable Bool) UInt32 {
+	return self.declare(name, ty, mutable, true, true)
+}
+
+// A local the compiler makes for itself: no name in the program refers to it, and no
+// scope closes it.
+fn var Checker.declare_temp(name String, ty UInt32, mutable Bool) UInt32 {
+	return self.declare(name, ty, mutable, true, false)
+}
+
+fn var Checker.declare(name String, ty UInt32, mutable, temp, scoped Bool) UInt32 {
 	id := self.local_names.length().to_uint32() or 0
 	self.local_names.append(name.clone())
 	while self.local_sites.length() <= id.to_int() {
@@ -1105,8 +1140,9 @@ fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
 	self.local_depths[id.to_int()] = self.scope_locals.length()
 	self.local_types.append(ty)
 	self.local_mut.append(mutable)
+	self.local_temp.append(temp)
 	self.locals[name.clone()] = id
-	if not self.scope_locals.is_empty() and not name.starts_with("__") {
+	if not self.scope_locals.is_empty() and scoped {
 		self.scope_locals[self.scope_locals.length() - 1].append(id)
 	}
 	return id
@@ -1284,7 +1320,7 @@ fn var Checker.emit_return_with_closes(
 		and etag != HK_INT_LIT
 		and etag != HK_STR_LIT
 	) {
-		tmp := self.declare_local("__ret", ety, false)
+		tmp := self.declare_temp("__ret", ety, false)
 		stmts.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, tmp, expr, span.clone()))
 		value = self.hir.add_node(HK_LOCAL_GET, ety, tmp, 0, span.clone())
 	}

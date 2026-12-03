@@ -81,6 +81,7 @@ export HK_LIST_POP UInt8 := 79  // a=local_id, b=0 (ty=T?)
 export HK_FOR_LIST UInt8 := 80  // a=var_local_id, b=extra_idx -> [list_expr, body_block]
 export HK_STR_VIEW_BYTES UInt8 := 81  // a=str_expr, b=0 (ty=TY_BYTES)
 export HK_LIST_JOIN UInt8 := 82  // a=list_expr, b=sep_expr (ty=TY_STRING)
+export HK_VALUE_CLONE UInt8 := 136  // a=value_expr, b=0 (ty=the value's): a deep copy of a value the owner keeps
 export HK_LIST_CLONE UInt8 := 83  // a=list_expr, b=0 (ty=List[T])
 export HK_LIST_EXTEND UInt8 := 84  // a=local_id, b=other_list_expr (ty=TY_VOID)
 export HK_MAP_NEW UInt8 := 85  // a=0, b=0 (ty=Map[K, V])
@@ -224,6 +225,9 @@ export type HirFunc {
 	recv_move Bool = false
 	// Locals backed by a borrowed pointer slot (non-escaping closure var captures).
 	local_is_ptr List[Bool] = []
+	// Locals the compiler made for itself (a scrutinee, a loop counter, a return slot):
+	// no name in the program refers to them. Empty means none.
+	local_temp List[Bool] = []
 	// An extern: the `// ms: words NUMBER TEXT` header lines of the file that declares
 	// it, one per line, which word a failed status differently from the usual.
 	status_words String = ""
@@ -236,6 +240,8 @@ export type HirFunc {
 	// declares it, and its span is the first call site. Tooling that lists declarations
 	// skips it.
 	synthetic Bool = false
+	// A call never returns (the runtime's panic): control does not continue after it.
+	diverges Bool = false
 }
 
 // The checked type of a module-level constant or of a type alias's target, by the
@@ -282,6 +288,8 @@ export type HirModule {
 	// The statements that close a resource local when its scope ends; the ownership
 	// pass skips one whose local was already moved.
 	scope_closes List[UInt32] = []
+	// The local each of those statements closes, in the same order.
+	scope_close_locals List[UInt32] = []
 	// The statement that closes a resource local of a function, as at the end of its
 	// scope but outside the function's body: a cancelled task runs it where it leaves
 	// the function, if the local is live there.

@@ -41,6 +41,7 @@ import (
 	HK_NULLABLE_WRAP,
 	HK_STR_EQ,
 	HK_SUB_CHECKED,
+	HK_VALUE_CLONE,
 	HK_WHILE from "./hir.ms",
 	TY_BOOL,
 	TY_INT,
@@ -64,11 +65,11 @@ fn emit_list_search(
 	ety := cx.list_elem(rty)
 	needle_h := coerce_expr(cx, needle, ety, span.clone())
 	tag_n := cx.hir.tags.length()
-	src_id := cx.declare_local(f"__cn_s_{tag_n}", rty, false)
-	ndl_id := cx.declare_local(f"__cn_n_{tag_n}", ety, false)
-	res_id := cx.declare_local(f"__cn_r_{tag_n}", TY_BOOL, true)
-	idx_id := cx.declare_local(f"__cn_i_{tag_n}", TY_INT, true)
-	len_id := cx.declare_local(f"__cn_l_{tag_n}", TY_INT, false)
+	src_id := cx.declare_compiler(f"__cn_s_{tag_n}", rty, false)
+	ndl_id := cx.declare_compiler(f"__cn_n_{tag_n}", ety, false)
+	res_id := cx.declare_compiler(f"__cn_r_{tag_n}", TY_BOOL, true)
+	idx_id := cx.declare_compiler(f"__cn_i_{tag_n}", TY_INT, true)
+	len_id := cx.declare_compiler(f"__cn_l_{tag_n}", TY_INT, false)
 	d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
 	d_ndl := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, ndl_id, needle_h, span.clone())
 	bf := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span.clone())
@@ -195,9 +196,9 @@ export fn emit_list_method(
 	if mname == "reversed" {
 		ety := cx.list_elem(rty)
 		tag_n := cx.hir.tags.length()
-		src_id := cx.declare_local(f"__rv_s_{tag_n}", rty, false)
-		out_id := cx.declare_local(f"__rv_o_{tag_n}", rty, true)
-		idx_id := cx.declare_local(f"__rv_i_{tag_n}", TY_INT, true)
+		src_id := cx.declare_compiler(f"__rv_s_{tag_n}", rty, false)
+		out_id := cx.declare_compiler(f"__rv_o_{tag_n}", rty, true)
+		idx_id := cx.declare_compiler(f"__rv_i_{tag_n}", TY_INT, true)
 		d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
 		lex := cx.hir.push_extra(0)
 		empty_l := cx.hir.add_node(HK_LIST_LIT, rty, lex, 0, span.clone())
@@ -214,7 +215,8 @@ export fn emit_list_method(
 		g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		el := cx.hir.add_node(HK_LIST_GET, ety, g_s1, g_i1, span.clone())
 		optr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
-		app := cx.hir.add_node(HK_LIST_APPEND, TY_VOID, optr, el, span.clone())
+		copy := cx.hir.add_node(HK_VALUE_CLONE, ety, el, 0, span.clone())
+		app := cx.hir.add_node(HK_LIST_APPEND, TY_VOID, optr, copy, span.clone())
 		g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one1 := cx.emit_int_lit(TY_INT, 1, span.clone())
 		dec := cx.hir.add_node(HK_SUB_CHECKED, TY_INT, g_i2, one1, span.clone())
@@ -231,8 +233,8 @@ export fn emit_list_method(
 	if mname == "take" and argc == 1 {
 		cnt_h := args[0]
 		tag_n := cx.hir.tags.length()
-		src_id := cx.declare_local(f"__tk_s_{tag_n}", rty, false)
-		cnt_id := cx.declare_local(f"__tk_c_{tag_n}", TY_INT, false)
+		src_id := cx.declare_compiler(f"__tk_s_{tag_n}", rty, false)
+		cnt_id := cx.declare_compiler(f"__tk_c_{tag_n}", TY_INT, false)
 		d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
 		d_cnt := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, cnt_id, cnt_h, span.clone())
 		g_s0 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
@@ -249,9 +251,9 @@ export fn emit_list_method(
 	if mname == "drop" and argc == 1 {
 		cnt_h := args[0]
 		tag_n := cx.hir.tags.length()
-		src_id := cx.declare_local(f"__dr_s_{tag_n}", rty, false)
-		cnt_id := cx.declare_local(f"__dr_c_{tag_n}", TY_INT, false)
-		len_id := cx.declare_local(f"__dr_n_{tag_n}", TY_INT, false)
+		src_id := cx.declare_compiler(f"__dr_s_{tag_n}", rty, false)
+		cnt_id := cx.declare_compiler(f"__dr_c_{tag_n}", TY_INT, false)
+		len_id := cx.declare_compiler(f"__dr_n_{tag_n}", TY_INT, false)
 		d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
 		d_cnt := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, cnt_id, cnt_h, span.clone())
 		g_s0 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
@@ -270,7 +272,7 @@ export fn emit_list_method(
 	if mname == "concat" and argc == 1 {
 		other_h := args[0]
 		tag_n := cx.hir.tags.length()
-		out_id := cx.declare_local(f"__cc_{tag_n}", rty, true)
+		out_id := cx.declare_compiler(f"__cc_{tag_n}", rty, true)
 		cloned := cx.hir.add_node(HK_LIST_CLONE, rty, recv_val, 0, span.clone())
 		d_out := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, cloned, span.clone())
 		optr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
@@ -283,7 +285,7 @@ export fn emit_list_method(
 	if mname == "sorted" {
 		if argc == 0 {
 			tag_n := cx.hir.tags.length()
-			out_id := cx.declare_local(f"__sd_{tag_n}", rty, true)
+			out_id := cx.declare_compiler(f"__sd_{tag_n}", rty, true)
 			cloned := cx.hir.add_node(HK_LIST_CLONE, rty, recv_val, 0, span.clone())
 			d_out := cx.hir.add_node(
 				HK_LOCAL_DEF,
@@ -302,7 +304,7 @@ export fn emit_list_method(
 		if argc == 1 {
 			cmp_h := args[0]
 			tag_n := cx.hir.tags.length()
-			out_id := cx.declare_local(f"__sd_{tag_n}", rty, true)
+			out_id := cx.declare_compiler(f"__sd_{tag_n}", rty, true)
 			cloned := cx.hir.add_node(HK_LIST_CLONE, rty, recv_val, 0, span.clone())
 			d_out := cx.hir.add_node(
 				HK_LOCAL_DEF,
@@ -322,7 +324,7 @@ export fn emit_list_method(
 	if mname == "sorted_by_key" and argc == 1 {
 		key_h := args[0]
 		tag_n := cx.hir.tags.length()
-		out_id := cx.declare_local(f"__sd_{tag_n}", rty, true)
+		out_id := cx.declare_compiler(f"__sd_{tag_n}", rty, true)
 		cloned := cx.hir.add_node(HK_LIST_CLONE, rty, recv_val, 0, span.clone())
 		d_out := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, cloned, span.clone())
 		var stmts = [d_out]
@@ -395,9 +397,9 @@ export fn emit_list_method(
 	if mname == "keys" {
 		out_lty := cx.intern_list_ty(TY_INT)
 		tag_n := cx.hir.tags.length()
-		out_id := cx.declare_local(f"__lk_o_{tag_n}", out_lty, true)
-		idx_id := cx.declare_local(f"__lk_i_{tag_n}", TY_INT, true)
-		len_id := cx.declare_local(f"__lk_l_{tag_n}", TY_INT, false)
+		out_id := cx.declare_compiler(f"__lk_o_{tag_n}", out_lty, true)
+		idx_id := cx.declare_compiler(f"__lk_i_{tag_n}", TY_INT, true)
+		len_id := cx.declare_compiler(f"__lk_l_{tag_n}", TY_INT, false)
 		empty_o := cx.hir.add_node(HK_LIST_NEW, out_lty, 0, 0, span.clone())
 		d_out := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, empty_o, span.clone())
 		z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
@@ -424,10 +426,10 @@ export fn emit_list_method(
 	if mname == "sum" {
 		ety := cx.list_elem(rty)
 		tag_n := cx.hir.tags.length()
-		src_id := cx.declare_local(f"__ls_s_{tag_n}", rty, false)
-		acc_id := cx.declare_local(f"__ls_a_{tag_n}", ety, true)
-		idx_id := cx.declare_local(f"__ls_i_{tag_n}", TY_INT, true)
-		len_id := cx.declare_local(f"__ls_l_{tag_n}", TY_INT, false)
+		src_id := cx.declare_compiler(f"__ls_s_{tag_n}", rty, false)
+		acc_id := cx.declare_compiler(f"__ls_a_{tag_n}", ety, true)
+		idx_id := cx.declare_compiler(f"__ls_i_{tag_n}", TY_INT, true)
+		len_id := cx.declare_compiler(f"__ls_l_{tag_n}", TY_INT, false)
 		d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
 		init_a := if is_float_type(ety) {
 			cx.emit_float_lit(ety, "0.0", span.clone())
@@ -464,8 +466,8 @@ export fn emit_list_method(
 		ety := cx.list_elem(rty)
 		opt_ty := make_nullable_ty(ety)
 		tag_n := cx.hir.tags.length()
-		src_id := cx.declare_local(f"__lmm_s_{tag_n}", rty, false)
-		len_id := cx.declare_local(f"__lmm_l_{tag_n}", TY_INT, false)
+		src_id := cx.declare_compiler(f"__lmm_s_{tag_n}", rty, false)
+		len_id := cx.declare_compiler(f"__lmm_l_{tag_n}", TY_INT, false)
 		d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
 		g_s0 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
 		ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_s0, 0, span.clone())
@@ -474,8 +476,8 @@ export fn emit_list_method(
 		z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
 		is_emp := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, g_l0, z0, span.clone())
 		nil_h := cx.hir.add_node(HK_NULL, opt_ty, 0, 0, span.clone())
-		best_id := cx.declare_local(f"__lmm_b_{tag_n}", ety, true)
-		idx_id := cx.declare_local(f"__lmm_i_{tag_n}", TY_INT, true)
+		best_id := cx.declare_compiler(f"__lmm_b_{tag_n}", ety, true)
+		idx_id := cx.declare_compiler(f"__lmm_i_{tag_n}", TY_INT, true)
 		g_s1 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
 		z1 := cx.emit_int_lit(TY_INT, 0, span.clone())
 		first_el := cx.hir.add_node(HK_LIST_GET, ety, g_s1, z1, span.clone())
@@ -494,7 +496,7 @@ export fn emit_list_method(
 		g_s2 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
 		g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		el := cx.hir.add_node(HK_LIST_GET, ety, g_s2, g_i1, span.clone())
-		el_id := cx.declare_local(f"__lmm_e_{tag_n}", ety, false)
+		el_id := cx.declare_compiler(f"__lmm_e_{tag_n}", ety, false)
 		d_el := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, el_id, el, span.clone())
 		g_e0 := cx.hir.add_node(HK_LOCAL_GET, ety, el_id, 0, span.clone())
 		g_b0 := cx.hir.add_node(HK_LOCAL_GET, ety, best_id, 0, span.clone())

@@ -21,6 +21,7 @@ import (
 	MOP_CMP_GE,
 	MOP_CMP_LT,
 	MOP_DIV_CHK,
+	MOP_DROP,
 	MOP_FCONST,
 	MOP_FIELD_GET,
 	MOP_ICONST,
@@ -608,6 +609,23 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 
 	// The builder's exit goes straight to the reader's.
 	f.a[xterm.to_int()] = exit.to_uint32() or 0
+
+	// The reader's list no longer exists: the drops of its names go with it.
+	for b in 0..f.blocks.length() {
+		var left = List[UInt32]()
+
+		for id in f.blocks[b].insts {
+			i := id.to_int()
+			if f.ops[i] == MOP_DROP and aliases.contains(
+				f.a[i].to_int()
+			) { continue }
+
+			left.append(id)
+		}
+
+		f.blocks[b].insts = left
+	}
+
 	return true
 }
 

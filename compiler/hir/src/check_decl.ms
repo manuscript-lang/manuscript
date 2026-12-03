@@ -13,6 +13,7 @@ import (
 	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
 	report_finite_types from "./check_finite.ms",
+	iface_param_modes,
 	is_extern_flag,
 	is_recv_hold_flag,
 	is_recv_move_flag,
@@ -314,6 +315,11 @@ export fn check_ast_impl(ast Ast) HirModule {
 						body: HIR_NONE,
 						span: ast.span(mdecl).clone(),
 						param_is_var: mpvars,
+						param_modes: iface_param_modes(
+							ast,
+							mdecl,
+							mpcount,
+						),
 						param_defaults: mpdefs,
 					)
 				)
@@ -476,6 +482,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.local_names.clear()
 		cx.local_types.clear()
 		cx.local_mut.clear()
+		cx.local_temp.clear()
 		cx.scope_locals.clear()
 		cx.moved_locals.clear()
 		cx.type_subst = cx.fn_substs[i].clone()
@@ -536,6 +543,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.hir.funcs[i].local_names = cx.local_names.clone()
 		cx.hir.funcs[i].local_types = cx.local_types.clone()
 		cx.hir.funcs[i].local_mut = cx.local_mut.clone()
+		cx.hir.funcs[i].local_temp = cx.local_temp.clone()
 		if cx.hir.funcs[i].exported {
 			cx.hir.summary.exports.append(
 				FnSummary(
