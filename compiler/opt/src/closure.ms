@@ -4,10 +4,12 @@
 import (
 	collect_addr_taken from "./forward.ms",
 	MIR_NONE,
+	MIR_TY_INT,
 	MIR_TY_VOID,
 	MOP_CALL,
 	MOP_CLOSURE,
 	MOP_DROP,
+	MOP_ICONST,
 	MOP_INDIRECT_CALL,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -67,14 +69,13 @@ fn known_closure(f MirFunc, bound List[UInt32], callee UInt32) UInt32 {
 
 // What the closure's body takes: its environment first when it has one, then the call's
 // own arguments. Null when the body does not take exactly these, by count and type.
-fn direct_args(f MirFunc, call_id, closure UInt32, body MirFunc) List[UInt32]? {
+fn direct_args(f MirFunc, call_id, env UInt32, body MirFunc) List[UInt32]? {
 	ci := call_id.to_int()
 	if body.is_extern or body.blocks.is_empty() { return null }
 	if f.tys[ci] != body.ret_type { return null }
 
 	ex := f.b[ci].to_int()
 	argc := f.extra[ex].to_int()
-	env := f.b[closure.to_int()]
 	var args = List[UInt32]()
 	if env != MIR_NONE { args.append(env) }
 	for k in 0..argc {
@@ -97,6 +98,19 @@ fn emit_before(var f MirFunc, blk, pos Int, op UInt8, ty, a, b, call UInt32) UIn
 	f.blocks[blk].insts.insert(pos, id)
 	f.set_scope(id, mir_scope_of(f, call))
 	return id
+}
+
+// Whether a closure without an environment has a body that still takes one, first and
+// by
+// address: every lifted body does, a plain integer it never reads. The call passes a
+// zero for it.
+fn takes_dummy_env(body MirFunc) Bool {
+	return (
+		not body.local_types.is_empty()
+		and body.local_types[0] == MIR_TY_INT
+		and not body.param_is_var.is_empty()
+		and body.param_is_var[0]
+	)
 }
 
 // Whether the body's first parameter, its environment, is passed by address.
@@ -174,7 +188,24 @@ export fn call_known_closures(var module MirModule, fi Int) Bool {
 			target := module.funcs[fi].a[closure.to_int()].to_int()
 			if target >= module.funcs.length() { continue }
 
-			found := direct_args(module.funcs[fi], id, closure, module.funcs[target])
+			var env = module.funcs[fi].b[closure.to_int()]
+
+			if env == MIR_NONE and takes_dummy_env(module.funcs[target]) {
+				zero := module.funcs[fi].add_int(0)
+				env = emit_before(
+					module.funcs[fi],
+					b,
+					pos - 1,
+					MOP_ICONST,
+					MIR_TY_INT,
+					zero,
+					0,
+					id,
+				)
+				pos += 1
+			}
+
+			found := direct_args(module.funcs[fi], id, env, module.funcs[target])
 			if found == null { continue }
 
 			pos += call_directly(
@@ -429,10 +460,11 @@ fn specialise_call(
 	var module MirModule,
 	fi,
 	b,
-	pos Int,
+	start Int,
 	bound List[UInt32],
 	var made Map[String, Int],
 ) Int {
+	var pos = start
 	id := module.funcs[fi].blocks[b].insts[pos]
 	i := id.to_int()
 	callee := module.funcs[fi].a[i].to_int()
@@ -447,7 +479,23 @@ fn specialise_call(
 		target := module.funcs[fi].a[closure.to_int()].to_int()
 		if target >= module.funcs.length() { continue }
 
-		env := module.funcs[fi].b[closure.to_int()]
+		var env = module.funcs[fi].b[closure.to_int()]
+
+		if env == MIR_NONE and takes_dummy_env(module.funcs[target]) {
+			zero := module.funcs[fi].add_int(0)
+			env = emit_before(
+				module.funcs[fi],
+				b,
+				pos,
+				MOP_ICONST,
+				MIR_TY_INT,
+				zero,
+				0,
+				id,
+			)
+			pos += 1
+		}
+
 		env_ty := if env == MIR_NONE {
 			MIR_NONE
 		} else {
@@ -503,15 +551,15 @@ fn specialise_call(
 					id,
 				)
 				set_call(module.funcs[fi], b, pos + 2, spec, passed)
-				return 3
+				return pos - start + 3
 			}
 
 			passed[k] = env
 		}
 
 		set_call(module.funcs[fi], b, pos, spec, passed)
-		return 1
+		return pos - start + 1
 	}
 
-	return 1
+	return pos - start + 1
 }
