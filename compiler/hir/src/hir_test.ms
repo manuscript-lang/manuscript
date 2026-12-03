@@ -1699,3 +1699,16 @@ test "a receiver pattern does not serve an instance it does not match" {
 	hir := check_ast(parse(0, src))
 	expect_true(hir.diags.length() >= 1)?
 }
+
+test "an Optional pattern reads a nullable's value and its null" {
+	src := """
+		fn f(o Int?) Int {
+			match o {
+				Optional.some(n) => return n
+				Optional.null => return 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
