@@ -122,7 +122,6 @@ check diagnostics/names/testdiagnosticsstatecauseandfix-14
 check diagnostics/names/testdiagnosticsstatecauseandfix-15
 check diagnostics/names/testdiagnosticsstatecauseandfix-18
 check diagnostics/names/testdiagnosticsstatecauseandfix-38
-check diagnostics/names/testdiagnosticsstatecauseandfix-39
 check diagnostics/names/testdiagnosticsstatecauseandfix-43
 check diagnostics/names/testdiscardedresultlint-10
 check diagnostics/names/testdiscardedresultlint-6
@@ -614,16 +613,11 @@ check diagnostics/types/var-function-for-reader-function
 check diagnostics/types/var-parameter-moved-out
 check lang/fuzz/types/seed-0063
 check lang/fuzz/types/seed-0084
-check lang/fuzz/types/seed-0089
-check lang/fuzz/types/seed-0098
 check lang/fuzz/types/seed-0104
 check lang/fuzz/types/seed-0133
 check lang/fuzz/types/seed-0136
-check lang/fuzz/types/seed-0161
-check lang/fuzz/types/seed-0175
 check lang/fuzz/types/seed-0194
 check lang/fuzz/types/seed-0208
-check lang/fuzz/types/seed-0222
 check lang/projects/error-boundaries-conformance-test
 check lang/projects/library
 check lang/projects/library-main

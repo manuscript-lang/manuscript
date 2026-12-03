@@ -814,6 +814,11 @@ export fn report_unknown_member(
 				members.append(fk.slice(prefix.length(), fk.length()))
 			}
 		}
+
+		// A String is its own text, so `to_string` is not listed.
+		if recv_ty == TY_STRING {
+			members = members.filter(n => n != "to_string")
+		}
 	} else if recv_ty == TY_BOOL {
 		members.extend(["compare", "to_string"])
 	} else if recv_ty == TY_BYTES {

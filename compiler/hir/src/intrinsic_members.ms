@@ -7,7 +7,7 @@ import (
 	read_file from "@std/os/fs.ms",
 	join from "@std/os/path.ms",
 
-	NK_INTERFACE_DECL from "@syntax/ast.ms",
+	Ast, NK_FN_DECL, NK_INTERFACE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -29,15 +29,55 @@ fn describes(name, receiver String) Bool {
 	return name == f"{receiver}Operations"
 }
 
-// The names of the operations the standard library declares for `receiver`
-// (`String`, `Int32`); empty when it has no intrinsics file or no interface.
+// The receiver written before the name of the function declared at `decl`
+// (`Ordered` in `fn Ordered.max`), or "" for a plain function.
+export fn fn_receiver(ast Ast, decl UInt32) String {
+	ex := ast.rhs(decl).to_int()
+	idx := ex + 4 + ast.extra[ex + 2].to_int() * 2
+	if idx >= ast.extra.length() or ast.extra[idx] == 0 { return "" }
+
+	return ast.strings.get(ast.extra[idx]).clone()
+}
+
+// The source of the bundled module `rel` under the standard-library root.
+fn bundled_source(stdlib_root, rel String) String {
+	raw := read_file(join([stdlib_root.clone(), rel.clone()]))
+	return raw.wait().get_or(Bytes()).decode_utf8() or ""
+}
+
+// Whether `receiver` is a member of `Ordered` in `collections/ordering.ms`: the
+// integers, the floats and String.
+fn is_ordered(receiver String) Bool {
+	return (
+		receiver.starts_with("Int")
+		or receiver.starts_with("UInt")
+		or receiver.starts_with("Float")
+		or receiver == "String"
+	)
+}
+
+// The names of the operations the standard library declares for `receiver` (`String`,
+// `Int32`), which are all primitives: the interfaces of `core/intrinsics.ms` and the
+// functions
+// `collections/ordering.ms` writes once for every ordered type. Empty when the
+// standard library is not found.
 export fn intrinsic_members(stdlib_root, receiver String) List[String] {
 	var names = List[String]()
 	if stdlib_root.is_empty() { return names }
 
-	raw := read_file(join([stdlib_root.clone(), "core", "intrinsics.ms"]))
-	text := raw.wait().get_or(Bytes()).decode_utf8() or ""
+	text := bundled_source(stdlib_root, "core/intrinsics.ms")
 	if text.is_empty() { return names }
+
+	if is_ordered(receiver) {
+		ordering := parse(0, bundled_source(stdlib_root, "collections/ordering.ms"))
+
+		for decl in ordering.decls {
+			if ordering.tag(decl) != NK_FN_DECL { continue }
+			if fn_receiver(ordering, decl) != "Ordered" { continue }
+
+			names.append(ordering.strings.get(ordering.lhs(decl)).clone())
+		}
+	}
 
 	ast := parse(0, text)
 
@@ -49,7 +89,12 @@ export fn intrinsic_members(stdlib_root, receiver String) List[String] {
 
 		for k in 0..ast.extra[ex + 1].to_int() {
 			member := ast.extra[ex + 2 + k]
-			names.append(ast.strings.get(ast.lhs(member)).clone())
+			name := ast.strings.get(ast.lhs(member)).clone()
+
+			// A primitive is copied, so it has no `clone`.
+			if name == "clone" { continue }
+
+			names.append(name)
 		}
 	}
 

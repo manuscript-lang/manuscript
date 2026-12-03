@@ -12,6 +12,7 @@ import (
 	function_snippet from "./completion_item.ms",
 	declaration_text, operation_text from "./declaration_text.ms",
 	line_starts, position_at from "./text.ms",
+	fn_receiver from "@hir/intrinsic_members.ms",
 	is_prelude_type_name from "@hir/resolve_diag.ms",
 	find_stdlib_root from "@project/stdlib.ms",
 	Ast,
@@ -114,13 +115,7 @@ export fn importables(ast Ast, text, spec String) List[Importable] {
 }
 
 // The receiver written before the method name of fn declaration `decl`, or empty.
-export fn receiver_of(ast Ast, decl UInt32) String {
-	ex := ast.rhs(decl).to_int()
-	idx := ex + 4 + ast.extra[ex + 2].to_int() * 2
-	if idx >= ast.extra.length() or ast.extra[idx] == 0 { return "" }
-
-	return ast.strings.get(ast.extra[idx]).clone()
-}
+export fn receiver_of(ast Ast, decl UInt32) String => fn_receiver(ast, decl)
 
 // The receivers an operations interface describes: `*` for every type.
 fn operation_receivers(name String) List[String] {
