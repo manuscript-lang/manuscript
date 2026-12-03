@@ -53,8 +53,6 @@ check diagnostics/names/lsp-testlocalextensioncompletionandnavigation-2
 check diagnostics/names/lsp-testredundantpreludeimporteditorfix-4
 check diagnostics/names/lsp-testsnapshotlibrarydiscoverstests-3
 check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with
-check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with-2
-check diagnostics/names/ms2001-ambiguous-alternative-case-x-qualify-it-with
 check diagnostics/names/ms2001-ambiguous-alternative-case-x-qualify-it-with-2
 check diagnostics/names/ms2001-box-has-no-member-value-a-type
 check diagnostics/names/ms2001-declaration-listentry-reuses-a-prelude-name-rename
@@ -96,7 +94,6 @@ check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard
 check diagnostics/names/ms2002-module-does-not-export-file-std-io-2
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
 check diagnostics/names/ms2002-module-does-not-export-jsonerror-std-data
-check diagnostics/names/ms2002-module-does-not-export-jsonerror-std-data-2
 check diagnostics/names/ms2002-module-does-not-export-listbuilder-std-collections
 check diagnostics/names/ms2002-module-does-not-export-read-line-std
 check diagnostics/names/ms2002-module-does-not-export-read-line-std-2
@@ -119,7 +116,6 @@ check diagnostics/names/ms2003-redundant-prelude-import-list-remove-list-from-5
 check diagnostics/names/optional-field-not-narrowed
 check diagnostics/names/optional-literal-arm
 check diagnostics/names/optional-qualified-case
-check diagnostics/names/testambiguouscasereportsonce-1
 check diagnostics/names/testambiguouscasereportsonce-2
 check diagnostics/names/testanalysisstandalonedirectoryboundariesandemp-3
 check diagnostics/names/testboundedmatchnative-1
@@ -185,7 +181,6 @@ check diagnostics/names/testnativedefaultsarecheckedinparameterscope-4
 check diagnostics/names/testnativemethodretainsgenericreceiverbounds-4
 check diagnostics/names/testoptionalmethodsrejectinvalidcontracts-3
 check diagnostics/names/testpatternbindingadvisory-2
-check diagnostics/names/testpatternbindingadvisory-5
 check diagnostics/names/testpatternbindingadvisory-8
 check diagnostics/names/testpipenextlinedotappliestostepresult-1
 check diagnostics/names/testpreludeimportpolicyusesresolvedidentity-1
@@ -481,12 +476,6 @@ check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-2
 check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-3
 check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-4
 check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-5
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int-2
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int-3
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int-4
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int-5
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int-6
 check diagnostics/types/ms3000-pattern-belongs-to-a-different-alternative-qualify
 check diagnostics/types/ms3000-reachable-fallthrough-in-function-returning-int-end
 check diagnostics/types/ms3000-requires-a-result-or-an-optional-found
@@ -764,6 +753,7 @@ run lang/maps/get-or-borrows
 run lang/maps/map-index-fault-string
 run lang/maps/run-var-borrow-of-map-entry
 run lang/maps/testfaultsourcelocations-13
+run lang/maps/testfaultsourcelocations-7
 run lang/match/match-moves-resource-payload-of-loop-item
 run lang/misc/resource-read-from-collection-in-place
 run lang/modules/testfaultsourcelocations-12

@@ -140,6 +140,7 @@ import (
 	PURITY_TOTAL from "./hir.ms",
 	check_type_node_unknowns,
 	is_prelude_type_name,
+	report_ambiguous_case,
 	report_unknown_binding,
 	report_unknown_member from "./resolve_diag.ms",
 	type_show from "./type_show.ms",
@@ -1439,6 +1440,62 @@ fn emit_indirect_call(
 	return cx.hir.add_node(HK_INDIRECT_CALL, ret_ty, callee_h, hir_ex, span)
 }
 
+// A method written over a receiver pattern (`fn Box[fn(Int) T].apply`) serves an
+// instance whose type arguments fit the pattern; the names the pattern leaves open are
+// what the instance's arguments bind. Answers the substitution, or null when the
+// instance is not one the method serves.
+fn match_receiver_patterns(
+	var cx Checker,
+	mast Ast,
+	mod_id Int,
+	patterns List[UInt32],
+	names List[String],
+	targs List[UInt32],
+	base_subst Map[String, UInt32],
+) Map[String, UInt32]? {
+	cx.type_subst = base_subst.clone()
+
+	var open_names = Map[String, Bool]()
+	for name in names {
+		if base_subst.contains(name) or cx.resolve_type(name) == TY_ERROR {
+			open_names[name.clone()] = true
+		}
+	}
+
+	var inferred = Map[String, UInt32]()
+
+	for pi in 0..patterns.length() {
+		if pi >= targs.length() { return null }
+
+		infer_type_bindings(
+			cx,
+			mast,
+			mod_id,
+			patterns[pi],
+			targs[pi],
+			open_names,
+			inferred,
+		)
+	}
+
+	if open_names.keys().any(n => not inferred.contains(n)) { return null }
+
+	var subst = base_subst.clone()
+	for entry in inferred.entries() {
+		subst[entry.key.clone()] = entry.value
+	}
+
+	// The pattern, read under what it bound, must be the instance's own argument.
+	cx.type_subst = subst.clone()
+
+	for pi in 0..patterns.length() {
+		if pi >= targs.length() { return null }
+		if resolve_type_node(cx, mast, patterns[pi]) != targs[pi] { return null }
+	}
+
+	return subst
+}
+
 export fn instantiate_struct(
 	var cx Checker,
 	base_sid UInt32,
@@ -1648,8 +1705,30 @@ export fn instantiate_struct(
 			cx.type_subst = new_subst.clone()
 
 			mrecv := mast.type_params(mdecl)
+			rpatterns := mast.receiver_args(mdecl)
 
-			for ri in 0..mast.receiver_type_param_count(mdecl) {
+			if not rpatterns.is_empty() {
+				matched := match_receiver_patterns(
+					cx,
+					mast,
+					mref.mod_id,
+					rpatterns,
+					mrecv,
+					targs,
+					new_subst,
+				)
+				if matched == null { continue }
+
+				msubst = matched
+			}
+
+			for ri in 0..(
+				if rpatterns.is_empty() {
+					mast.receiver_type_param_count(mdecl)
+				} else {
+					0
+				}
+			) {
 				if ri >= mrecv.length() or ri >= targs.length() { break }
 
 				rname := mrecv[ri].clone()
@@ -2145,7 +2224,20 @@ fn infer_generic_fn_call(
 	if tparams.is_empty() { return base_fid }
 
 	// A method of a generic type is already an instance: its parameters are bound.
-	if recv_ty != null and tparams.all(tp => cx.fn_substs[fi].contains(tp)) {
+	// (A name the receiver pattern mentions that is a known type, like the `Int` of
+	// `fn Box[fn(Int) T].apply`, binds nothing.)
+	if (
+		recv_ty != null
+		and tparams.all(
+			tp => (
+				cx.fn_substs[fi].contains(tp)
+				or (
+					not callee_ast.receiver_args(decl).is_empty()
+					and cx.resolve_type(tp) != TY_ERROR
+				)
+			)
+		)
+	) {
 		return base_fid
 	}
 
@@ -3642,6 +3734,16 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				return fn_value(cx, fid, span.clone())
 			}
 
+			var owners = 0
+			for e in cx.scopes[cx.scope_mod].enums.entries() {
+				if find_enum_case(cx.hir.enums[e.value.to_int()], name) >= 0 { owners += 1 }
+			}
+
+			if owners > 1 {
+				report_ambiguous_case(cx, span.clone(), name)
+				return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+			}
+
 			for e in cx.scopes[cx.scope_mod].enums.entries() {
 				eid := e.value
 				en := cx.hir.enums[eid.to_int()]
@@ -4801,6 +4903,12 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				if fidx >= 0 {
 					fty := cx.hir.structs[struct_idx(rty)].field_types[fidx]
 
+					// A field whose type is still unresolved (a generic's own body) is
+					// no unknown member.
+					if fty == TY_ERROR {
+						return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+					}
+
 					if is_fn_ty(fty) {
 						fget := cx.hir.add_node(
 							HK_FIELD_GET,
@@ -5065,9 +5173,31 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	return HIR_NONE
 }
 
+// Whether a known type cannot be matched: only an enum, an interface value, an
+// Optional, a Result, Int, String or Bool can.
+fn unmatchable(cx Checker, ty UInt32) Bool {
+	if ty == TY_ERROR or cx.has_error_ty(
+		ty
+	) { return false }
+	if is_enum_ty(ty) or is_nullable_ty(ty) or is_result_ty(ty) { return false }
+	if ty == TY_INT or ty == TY_STRING or ty == TY_BOOL or ty == TY_VOID { return false }
+
+	return not cx.iface_types.contains(ty)
+}
+
 fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
+
+	if unmatchable(cx, scrut_ty) {
+		cx.report(
+			span,
+			"MS3000",
+			f"match requires an alternative, contract view, Int, String or Bool, found {type_show(cx.hir, scrut_ty)}; match on a type with cases, or use if/else",
+		)
+		return HIR_NONE
+	}
+
 	scrut_lid := cx.declare_local("__match_scrut", scrut_ty, false)
 	scrut_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, scrut_lid, scrut, span.clone())
 	scrut_ref := cx.hir.add_node(HK_LOCAL_GET, scrut_ty, scrut_lid, 0, span.clone())

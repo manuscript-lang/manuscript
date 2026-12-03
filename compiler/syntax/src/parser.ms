@@ -746,6 +746,52 @@ fn var Parser.parse_type_atom() UInt32 {
 	return node
 }
 
+// Whether a type node is one bare name (`T`, `Int`), not a written type such as
+// `List[T]`, `fn(Int) T` or `T?`.
+fn Parser.is_plain_type_name(node UInt32) Bool {
+	if self.ast.tag(
+		node
+	) != NK_TYPE_REF or self.ast.lhs(
+		node
+	) == 0 { return false }
+
+	ex := self.ast.rhs(node).to_int()
+	return self.ast.extra[ex + 1] == 0
+}
+
+// The name ids a written type mentions, each once, so a receiver pattern can declare
+// them as type parameters.
+fn type_names(ast Ast, node UInt32, var out List[UInt32]) Void {
+	if node == AST_NONE { return }
+
+	if ast.tag(node) == NK_TYPE_FN {
+		ex := ast.lhs(node).to_int()
+		for k in 0..ast.extra[ex].to_int() {
+			type_names(ast, ast.extra[ex + 1 + k], out)
+		}
+		type_names(ast, ast.rhs(node), out)
+		return
+	}
+
+	if ast.tag(node) != NK_TYPE_REF { return }
+
+	ex := ast.rhs(node).to_int()
+	name := ast.lhs(node)
+
+	if name == 0 {
+		// `T?` and `T!E` wrap their inner type; a union holds two.
+		kind := ast.extra[ex]
+		if kind == 2 or kind == 3 { type_names(ast, ast.extra[ex + 1], out) }
+		if kind == 3 { type_names(ast, ast.extra[ex + 2], out) }
+		return
+	}
+
+	if not out.contains(name) { out.append(name) }
+	for k in 0..ast.extra[ex + 1].to_int() {
+		type_names(ast, ast.extra[ex + 2 + k], out)
+	}
+}
+
 fn var Parser.parse_type_params() TypeParamList {
 	var out = TypeParamList()
 	if self.peek() != TK_LBRACKET { return out }
@@ -1107,6 +1153,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	var name_id = self.intern_advance()
 	var recv_id UInt32 = 0
 	var fn_tparams = TypeParamList()
+	var recv_nodes = List[UInt32]()
 
 	if self.peek() == TK_LBRACKET {
 		saved := self.pos
@@ -1114,11 +1161,29 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		self.skip_newlines()
 
 		var rtps = TypeParamList()
+		var rnodes = List[UInt32]()
+		var has_pattern = false
 
 		while self.peek() != TK_RBRACKET and self.peek() != TK_EOF {
 			t_node := self.parse_type()
+			rnodes.append(t_node)
 
-			if (
+			if t_node != AST_NONE and not self.is_plain_type_name(t_node) {
+				// A receiver argument that is not one name: its names are the method's
+				// type parameters, matched against the receiver's actual arguments.
+				has_pattern = true
+
+				var seen = List[UInt32]()
+				type_names(self.ast, t_node, seen)
+
+				for nm in seen {
+					if rtps.names.contains(nm) { continue }
+
+					rtps.names.append(nm)
+					rtps.defaults.append(AST_NONE)
+					rtps.counts.append(0)
+				}
+			} else if (
 				t_node != AST_NONE
 				and self.ast.tag(t_node) == NK_TYPE_REF
 				and self.ast.lhs(t_node) != 0
@@ -1166,6 +1231,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 			self.pos = saved
 		} else {
 			fn_tparams = rtps
+			if has_pattern { recv_nodes = rnodes }
 		}
 	}
 
@@ -1324,6 +1390,11 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	if recv_tparam_count > 0 {
 		self.ast.receiver_decls.append(decl_id)
 		self.ast.receiver_param_counts.append(recv_tparam_count)
+	}
+
+	if not recv_nodes.is_empty() {
+		self.ast.receiver_arg_decls.append(decl_id)
+		self.ast.receiver_arg_nodes.append(recv_nodes)
 	}
 
 	return decl_id
