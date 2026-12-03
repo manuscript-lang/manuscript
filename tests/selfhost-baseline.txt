@@ -1074,7 +1074,6 @@ run lang/maps/run-var-borrow-of-map-entry
 run lang/maps/testfaultsourcelocations-13
 run lang/maps/testfaultsourcelocations-7
 run lang/match/match-moves-resource-payload-of-loop-item
-run lang/match/move-parameter-payload-field-leaves
 run lang/misc/resource-read-from-collection-in-place
 run lang/modules/testfaultsourcelocations-12
 run lang/mutation/loop-map-keys-changes-values
