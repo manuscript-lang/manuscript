@@ -198,6 +198,9 @@ export type MirModule {
 	result_oks List[UInt32] = []
 	result_errs List[UInt32] = []
 	error_struct_ty UInt32 = 0
+	// The record a failed native answers (its status and its text); zero when no call
+	// needs it.
+	native_failure_ty UInt32 = 0
 	// Natives that take a generic value by address with its type descriptor, by name.
 	described_natives Map[String, List[Int]] = Map[String, List[Int]]()
 	source_files List[String] = []

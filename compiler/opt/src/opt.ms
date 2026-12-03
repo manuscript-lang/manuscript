@@ -101,6 +101,7 @@ export fn optimize_mir(mir MirModule) MirModule! {
 		result_oks: mir.result_oks.clone(),
 		result_errs: mir.result_errs.clone(),
 		error_struct_ty: mir.error_struct_ty,
+		native_failure_ty: mir.native_failure_ty,
 		described_natives: mir.described_natives.clone(),
 		source_files: mir.source_files.clone(),
 		source_line_starts: mir.source_line_starts.clone(),

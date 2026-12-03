@@ -241,7 +241,7 @@ import (
 	PAT_NULL,
 	PAT_OK,
 	PAT_WILD from "@hir/hir.ms",
-	TY_BOOL, TY_INT, TY_INT32, TY_STRING, TY_VOID from "@hir/types.ms",
+	TY_BOOL, TY_INT, TY_INT32, TY_STRING, TY_UINT8, TY_VOID from "@hir/types.ms",
 	described_natives from "@natives/described.ms",
 	DropSite, FnOwnFacts, OwnResult from "@own/facts.ms",
 	Span, span_none from "@syntax/span.ms",
@@ -672,6 +672,96 @@ fn map_bin_op(tag UInt8) UInt8 {
 	if tag == HK_AND { return MOP_AND }
 
 	return MOP_OR
+}
+
+// A call of an extern that returns `T!`: the runtime answers
+// `Result[T, NativeFailure]`, and a failure becomes the `Error` through the one builder
+// in core, which words the status from the native's domain and the file's
+// `// ms: words` lines.
+fn var LowerFn.lower_status_call(
+	hir HirModule,
+	callee,
+	mex,
+	raw_ty,
+	ty UInt32,
+	move span Span,
+) UInt32 {
+	raw := self.func.emit(self.cur, MOP_CALL, raw_ty, callee, mex, span.clone())
+	is_ok := self.func.emit(self.cur, MOP_RES_IS_OK, TY_BOOL, raw, 0, span.clone())
+	ok_blk := self.func.new_block()
+	err_blk := self.func.new_block()
+	join_blk := self.func.new_block()
+	tmp := self.func.add_local(ty)
+	bex := self.func.push_extra(ok_blk)
+	_e := self.func.push_extra(err_blk)
+	self.func.terminate(self.cur, MOP_BRIF, is_ok, bex, span.clone())
+	self.cur = ok_blk
+
+	ok_ty := hir.result_oks[(ty - MIR_TY_RESULT_BASE).to_int()]
+	var payload UInt32 = 0
+	if ok_ty != TY_VOID {
+		payload = self.func.emit(
+			self.cur,
+			MOP_RES_UNWRAP_OK,
+			ok_ty,
+			raw,
+			0,
+			span.clone(),
+		)
+	}
+
+	good := self.func.emit(self.cur, MOP_RES_OK, ty, payload, 0, span.clone())
+	_s0 := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, tmp, good, span.clone())
+	self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span.clone())
+	self.cur = err_blk
+
+	failure := self.func.emit(
+		self.cur,
+		MOP_RES_UNWRAP_ERR,
+		hir.native_failure_ty,
+		raw,
+		0,
+		span.clone(),
+	)
+	status := self.func.emit(
+		self.cur,
+		MOP_FIELD_GET,
+		TY_UINT8,
+		failure,
+		0,
+		span.clone(),
+	)
+	said := self.func.emit(self.cur, MOP_FIELD_GET, TY_STRING, failure, 1, span.clone())
+	domain_text := hir.funcs[callee.to_int()].status_domain.clone()
+	domain_idx := self.func.add_string(domain_text)
+	domain := self.func.emit(
+		self.cur,
+		MOP_SCONST,
+		TY_STRING,
+		domain_idx,
+		0,
+		span.clone(),
+	)
+	words_idx := self.func.add_string(hir.funcs[callee.to_int()].status_words.clone())
+	words := self.func.emit(self.cur, MOP_SCONST, TY_STRING, words_idx, 0, span.clone())
+	build := self.func.push_extra(4)
+	_a0 := self.func.push_extra(status)
+	_a1 := self.func.push_extra(domain)
+	_a2 := self.func.push_extra(said)
+	_a3 := self.func.push_extra(words)
+	error := self.func.emit(
+		self.cur,
+		MOP_CALL,
+		hir.error_struct_ty,
+		hir.status_error_fn.to_uint32() or 0,
+		build,
+		span.clone(),
+	)
+	bad := self.func.emit(self.cur, MOP_RES_ERR, ty, error, 0, span.clone())
+	_s1 := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, tmp, bad, span.clone())
+	self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span.clone())
+	self.cur = join_blk
+	return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, tmp, 0, span)
 }
 
 fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
@@ -1947,7 +2037,13 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		for v in vals {
 			_p := self.func.push_extra(v)
 		}
-		return self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span)
+
+		raw_ty := hir.funcs[callee.to_int()].raw_ret_type
+		if raw_ty == 0 {
+			return self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span)
+		}
+
+		return self.lower_status_call(hir, callee, mex, raw_ty, ty, span)
 	}
 
 	if tag == HK_IF {
@@ -2106,6 +2202,9 @@ fn var LowerFn.lower_branch_val(hir HirModule, node UInt32) UInt32 {
 	if hir.tag(last) == HK_EXPR_STMT {
 		return self.lower_expr(hir, hir.lhs(last))
 	}
+
+	// A block that has a type ends in the expression it answers, whatever its node.
+	if hir.ty(node) != TY_VOID { return self.lower_expr(hir, last) }
 
 	self.lower_stmt(hir, last)
 	return MIR_NONE
@@ -2568,6 +2667,7 @@ export fn lower_hir_with_own(
 		result_oks: hir.result_oks.clone(),
 		result_errs: hir.result_errs.clone(),
 		error_struct_ty: hir.error_struct_ty,
+		native_failure_ty: hir.native_failure_ty,
 		described_natives: described_natives(),
 		source_files: hir.source_files.clone(),
 		source_line_starts: hir.source_line_starts.clone(),

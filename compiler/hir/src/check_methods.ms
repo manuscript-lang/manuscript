@@ -354,6 +354,96 @@ export fn emit_equal(
 		return cx.emit_block_expr(TY_BOOL, [d_a, d_b, res], span)
 	}
 
+	// A map compares by contents, regardless of order: the same length, and every key
+	// of the left is in the right with an equal value.
+	if is_map_ty(ty) {
+		kt := cx.map_key(ty)
+		vt := cx.map_val(ty)
+		klty := cx.intern_list_ty(kt)
+		tag_n := cx.hir.tags.length()
+		a_id := cx.declare_local(f"__eqa_{tag_n}", ty, false)
+		b_id := cx.declare_local(f"__eqb_{tag_n}", ty, false)
+		ks_id := cx.declare_local(f"__eqk_{tag_n}", klty, false)
+		len_id := cx.declare_local(f"__eqn_{tag_n}", TY_INT, false)
+		idx_id := cx.declare_local(f"__eqi_{tag_n}", TY_INT, true)
+		ok_id := cx.declare_local(f"__eqr_{tag_n}", TY_BOOL, true)
+		d_a := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, a_id, lhs, span.clone())
+		d_b := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, b_id, rhs, span.clone())
+		ga0 := cx.hir.add_node(HK_LOCAL_GET, ty, a_id, 0, span.clone())
+		keys_h := cx.hir.add_node(HK_MAP_KEYS, klty, ga0, 0, span.clone())
+		d_ks := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, ks_id, keys_h, span.clone())
+		gk0 := cx.hir.add_node(HK_LOCAL_GET, klty, ks_id, 0, span.clone())
+		len_h := cx.hir.add_node(HK_LIST_LEN, TY_INT, gk0, 0, span.clone())
+		d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, len_h, span.clone())
+		ga1 := cx.hir.add_node(HK_LOCAL_GET, ty, a_id, 0, span.clone())
+		gb1 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
+		la := cx.hir.add_node(HK_MAP_LEN, TY_INT, ga1, 0, span.clone())
+		lb := cx.hir.add_node(HK_MAP_LEN, TY_INT, gb1, 0, span.clone())
+		same_len := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, la, lb, span.clone())
+		d_ok := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, ok_id, same_len, span.clone())
+		z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
+		d_i := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, z0, span.clone())
+		g_ok0 := cx.hir.add_node(HK_LOCAL_GET, TY_BOOL, ok_id, 0, span.clone())
+		gi0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		gn0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+		lt_n := cx.hir.add_node(HK_CMP_LT, TY_BOOL, gi0, gn0, span.clone())
+		wcond := cx.hir.add_node(HK_AND, TY_BOOL, g_ok0, lt_n, span.clone())
+		gk1 := cx.hir.add_node(HK_LOCAL_GET, klty, ks_id, 0, span.clone())
+		gi1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		key_v := cx.hir.add_node(HK_LIST_GET, kt, gk1, gi1, span.clone())
+		k_id := cx.declare_local(f"__eqkv_{tag_n}", kt, false)
+		d_kv := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, k_id, key_v, span.clone())
+		gb2 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
+		gkv0 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
+		has := cx.hir.add_node(HK_MAP_CONTAINS, TY_BOOL, gb2, gkv0, span.clone())
+		ga2 := cx.hir.add_node(HK_LOCAL_GET, ty, a_id, 0, span.clone())
+		gkv1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
+		got_a := cx.hir.add_node(
+			HK_MAP_GET,
+			make_nullable_ty(vt),
+			ga2,
+			gkv1,
+			span.clone(),
+		)
+		gb3 := cx.hir.add_node(HK_LOCAL_GET, ty, b_id, 0, span.clone())
+		gkv2 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
+		got_b := cx.hir.add_node(
+			HK_MAP_GET,
+			make_nullable_ty(vt),
+			gb3,
+			gkv2,
+			span.clone(),
+		)
+		va := if is_nullable_ty(vt) {
+			got_a
+		} else {
+			cx.hir.add_node(HK_NULLABLE_UNWRAP, vt, got_a, 0, span.clone())
+		}
+		vb := if is_nullable_ty(vt) {
+			got_b
+		} else {
+			cx.hir.add_node(HK_NULLABLE_UNWRAP, vt, got_b, 0, span.clone())
+		}
+		eq_v := emit_equal(cx, va, vb, vt, span.clone(), depth + 1)
+		f_lit := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span.clone())
+		iex := cx.hir.push_extra(eq_v)
+		_e := cx.hir.push_extra(f_lit)
+		both := cx.hir.add_node(HK_IF, TY_BOOL, has, iex, span.clone())
+		s_ok := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, ok_id, both, span.clone())
+		gi2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		one := cx.emit_int_lit(TY_INT, 1, span.clone())
+		inc := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, gi2, one, span.clone())
+		s_i := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
+		wb := cx.emit_block_expr(TY_VOID, [d_kv, s_ok, s_i], span.clone())
+		wloop := cx.hir.add_node(HK_WHILE, TY_VOID, wcond, wb, span.clone())
+		res_g := cx.hir.add_node(HK_LOCAL_GET, TY_BOOL, ok_id, 0, span.clone())
+		return cx.emit_block_expr(
+			TY_BOOL,
+			[d_a, d_b, d_ks, d_len, d_ok, d_i, wloop, res_g],
+			span,
+		)
+	}
+
 	return cx.hir.add_node(HK_CMP_EQ, TY_BOOL, lhs, rhs, span)
 }
 
@@ -5233,6 +5323,7 @@ export fn emit_binary_op(
 
 		if (
 			is_list_ty(lty)
+			or is_map_ty(lty)
 			or lty == TY_BYTES
 			or is_nullable_ty(lty)
 			or is_struct_ty(lty)

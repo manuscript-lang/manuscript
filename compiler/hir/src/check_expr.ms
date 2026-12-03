@@ -824,6 +824,7 @@ export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
 	for ca in call_args {
 		_p := cx.hir.push_extra(ca)
 	}
+	cx.note_status_call(fid)
 
 	call_h := cx.hir.add_node(HK_CALL, target.ret_type, fid, cex, span.clone())
 	cx.hir.synthetic_calls.append(call_h)
@@ -1116,6 +1117,7 @@ fn try_bound_method(
 			for ca in call_args {
 				_p := cx.hir.push_extra(ca)
 			}
+			cx.note_status_call(fid)
 
 			call_h := cx.hir.add_node(HK_CALL, mf.ret_type, fid, cex, span.clone())
 			var stmt_h UInt32 = 0
@@ -3047,7 +3049,10 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					false,
 				)
 				hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
-				for a in args { _p := cx.hir.push_extra(a) }
+				for a in args {
+					_p := cx.hir.push_extra(a)
+				}
+				cx.note_status_call(mono_fid)
 				return cx.hir.add_node(
 					HK_CALL,
 					fn_info.ret_type,
@@ -3812,6 +3817,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				for a in rest {
 					_p := cx.hir.push_extra(a)
 				}
+				cx.note_status_call(fid)
 				return cx.hir.add_node(HK_CALL, fn_info.ret_type, fid, hir_ex, span)
 			}
 
@@ -5504,6 +5510,7 @@ fn check_call(
 	for a in args {
 		_p := cx.hir.push_extra(a)
 	}
+	cx.note_status_call(fn_id)
 	return cx.hir.add_node(HK_CALL, fn_info.ret_type, fn_id, hir_ex, span)
 }
 
