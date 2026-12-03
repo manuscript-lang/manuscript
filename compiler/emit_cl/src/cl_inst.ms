@@ -109,6 +109,7 @@ import (
 	ms_cl_ovf,
 	ms_cl_ret,
 	ms_cl_seal_all,
+	ms_cl_select,
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret,
@@ -958,14 +959,26 @@ fn emit_list_elem_ptr(
 	elem_ty UInt32,
 ) UInt32 {
 	len_v := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 8)
-	oob := ms_cl_icmp(b, CL_UGE, idx_val, len_v)
-	emit_bounds_trap(b, rt, oob, FAULT_INDEX, idx_val, len_v)
 
+	// A negative index counts from the end; one still outside the list faults.
+	wrapped := ms_cl_binary(b, CL_IADD, idx_val, len_v)
+	outside := ms_cl_icmp(b, CL_UGE, idx_val, len_v)
+	still := ms_cl_icmp(b, CL_UGE, wrapped, len_v)
+	emit_bounds_trap(
+		b,
+		rt,
+		ms_cl_binary(b, CL_BAND, outside, still),
+		FAULT_INDEX,
+		idx_val,
+		len_v,
+	)
+
+	idx := ms_cl_select(b, outside, wrapped, idx_val)
 	data_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 0)
 	elem_sz := type_layout(module, elem_ty).size
-	if elem_sz == 1 { return ms_cl_binary(b, CL_IADD, data_ptr, idx_val) }
+	if elem_sz == 1 { return ms_cl_binary(b, CL_IADD, data_ptr, idx) }
 
-	off := ms_cl_binary(b, CL_IMUL, idx_val, ms_cl_iconst(b, CL_I64, elem_sz.to_int()))
+	off := ms_cl_binary(b, CL_IMUL, idx, ms_cl_iconst(b, CL_I64, elem_sz.to_int()))
 	return ms_cl_binary(b, CL_IADD, data_ptr, off)
 }
 

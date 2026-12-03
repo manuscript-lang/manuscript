@@ -330,6 +330,8 @@ fn llvm_escape_bytes(text String) String {
 // The metadata node `!invariant.load` points at: the stack region's header pointer
 // never changes while the frame lives, so LLVM may move that load to where it is used.
 INVARIANT_NODE Int := 2000000000
+// Branch weights for a branch whose first target is the usual one.
+LIKELY_NODE Int := 2000000001
 
 // The function's frame address, `%fsp`, and the base of its stack region, `%frg`. A
 // region is aligned to its size, so one mask of the frame address finds the cell at its
@@ -892,6 +894,41 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 	return false
 }
 
+// The index check of a list access: an index counts from the end when it is negative,
+// and one still outside the list faults. Leaves `%ri<id>` the index to use and the
+// access's `ok<id>` block open. `idx` is the index operand, `ln` the list's length.
+fn emit_index_check(
+	module MirModule,
+	f MirFunc,
+	id UInt32,
+	idx,
+	ln String,
+	var lines List[String],
+) Void {
+	lines.append(f"  %il{id} = icmp ult i64 {idx}, {ln}")
+	lines.append(f"  br i1 %il{id}, label %in{id}, label %wr{id}, !prof !{LIKELY_NODE}")
+	lines.append(f"in{id}:")
+	lines.append(f"  br label %ok{id}")
+	lines.append(f"wr{id}:")
+	lines.append(f"  %iw{id} = add nsw i64 {idx}, {ln}")
+	lines.append(f"  %iv{id} = icmp ult i64 %iw{id}, {ln}")
+	lines.append(f"  br i1 %iv{id}, label %ok{id}, label %trap{id}")
+	lines.append(f"trap{id}:")
+
+	if module.uses_runtime {
+		lines.append(
+			f"  notail call void @msrt_post_index(i64 {idx}, i64 {ln}) nomerge"
+		)
+		lines.append(leave_text(module, f))
+	} else {
+		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		lines.append("  unreachable")
+	}
+
+	lines.append(f"ok{id}:")
+	lines.append(f"  %ri{id} = phi i64 [ {idx}, %in{id} ], [ %iw{id}, %wr{id} ]")
+}
+
 fn emit_list_op(
 	module MirModule,
 	f MirFunc,
@@ -958,24 +995,10 @@ fn emit_list_op(
 	if op == MOP_LIST_GET {
 		ety := llvm_ty(module, ty)
 		lines.append(f"  %ln{id} = extractvalue %MsList %v{a}, 1")
-		lines.append(f"  %oob{id} = icmp uge i64 %v{b}, %ln{id}")
-		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
-		lines.append(f"trap{id}:")
-
-		if module.uses_runtime {
-			lines.append(
-				f"  notail call void @msrt_post_index(i64 %v{b}, i64 %ln{id}) nomerge"
-			)
-			lines.append(leave_text(module, f))
-		} else {
-			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
-			lines.append("  unreachable")
-		}
-
-		lines.append(f"ok{id}:")
+		emit_index_check(module, f, id, f"%v{b}", f"%ln{id}", lines)
 		lines.append(f"  %dp{id} = extractvalue %MsList %v{a}, 0")
 		lines.append(
-			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %v{b}"
+			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
 		)
 		lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
 		return true
@@ -985,23 +1008,11 @@ fn emit_list_op(
 		ety := llvm_ty(module, ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
-		lines.append(f"  %oob{id} = icmp uge i64 %v{b}, %ln{id}")
-		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
-		lines.append(f"trap{id}:")
-
-		if module.uses_runtime {
-			lines.append(
-				f"  notail call void @msrt_post_index(i64 %v{b}, i64 %ln{id}) nomerge"
-			)
-			lines.append(leave_text(module, f))
-		} else {
-			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
-			lines.append("  unreachable")
-		}
-
-		lines.append(f"ok{id}:")
+		emit_index_check(module, f, id, f"%v{b}", f"%ln{id}", lines)
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
-		lines.append(f"  %v{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %v{b}")
+		lines.append(
+			f"  %v{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
+		)
 		return true
 	}
 
@@ -1013,24 +1024,10 @@ fn emit_list_op(
 		val_v := f.extra[ex + 1]
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
-		lines.append(f"  %oob{id} = icmp uge i64 %v{idx_v}, %ln{id}")
-		lines.append(f"  br i1 %oob{id}, label %trap{id}, label %ok{id}")
-		lines.append(f"trap{id}:")
-
-		if module.uses_runtime {
-			lines.append(
-				f"  notail call void @msrt_post_index(i64 %v{idx_v}, i64 %ln{id}) nomerge"
-			)
-			lines.append(leave_text(module, f))
-		} else {
-			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
-			lines.append("  unreachable")
-		}
-
-		lines.append(f"ok{id}:")
+		emit_index_check(module, f, id, f"%v{idx_v}", f"%ln{id}", lines)
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(
-			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %v{idx_v}"
+			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
 		)
 		lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
 		return true
@@ -3931,6 +3928,7 @@ export fn emit_llvm_ir(module MirModule) String {
 
 	// The node a header-pointer load names as invariant.
 	lines.append(f"!{INVARIANT_NODE} = !\{\}")
+	lines.append(f"!{LIKELY_NODE} = !\{!\"branch_weights\", i32 2000, i32 1\}")
 	return lines.join("\n")
 }
 
