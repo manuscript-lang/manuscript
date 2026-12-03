@@ -1018,8 +1018,6 @@ check lang/fuzz/types/seed-0249
 check lang/projects/error-boundaries-conformance-test
 check lang/projects/library
 check lang/projects/library-main
-check lang/projects/logging
-check lang/projects/logging-records
 check lang/projects/map-remove-conformance-test
 check lang/projects/opaque-reject-case-build
 check lang/projects/opaque-reject-case-match

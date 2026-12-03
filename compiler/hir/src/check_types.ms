@@ -102,13 +102,16 @@ export fn infer_type_bindings(
 	ex := pt_ast.rhs(pt_node).to_int()
 
 	if name_id == 0 and ex + 1 < pt_ast.extra.length() {
-		if pt_ast.extra[ex] == 2 and is_nullable_ty(actual_ty) {
+		// `T?` takes an optional or a plain `T`, which converts to it.
+		if pt_ast.extra[ex] == 2 {
 			infer_type_bindings(
 				cx,
 				pt_ast,
 				pt_mod,
 				pt_ast.extra[ex + 1],
-				nullable_inner(actual_ty),
+				if is_nullable_ty(actual_ty) { nullable_inner(
+					actual_ty
+				) } else { actual_ty },
 				tparam_set,
 				inferred,
 			)

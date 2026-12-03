@@ -1547,3 +1547,13 @@ test "a function used as a value is one node and no extra function" {
 	expect_equal(nodes.length(), 2)?
 	expect_equal(hir.funcs[hir.a[nodes[0]].to_int()].name, "double")?
 }
+
+test "a plain argument binds the type parameter of an optional parameter" {
+	src := """
+		fn show[F = Void](label String, extra F? = null) String => label
+
+		fn main() String => show("a", 5)
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
