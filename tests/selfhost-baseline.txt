@@ -41,7 +41,6 @@ check diagnostics/names/testdecimaloverflowdiagnostics-2
 check diagnostics/names/testdefaulttypeargumentrules-3
 check diagnostics/names/testdiagnosticfixes-3
 check diagnostics/names/testdiagnosticfixes-4
-check diagnostics/names/testdiagnosticsstatecauseandfix-18
 check diagnostics/names/testemptyfunctiondeclarations-2
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testimplementationdeclarationparameters-5

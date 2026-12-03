@@ -481,7 +481,7 @@ export fn report_unknown_optional_case(
 	name String,
 ) Void {
 	close := suggest_closest(name, ["null", "some"])
-	hint := if close == null { "" } else { f"; did you mean '{close}'?" }
+	hint := if close == null { "" } else { f"; did you mean '{close or ""}'?" }
 	emit_point_resolution(
 		cx,
 		span.file,
