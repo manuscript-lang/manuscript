@@ -176,10 +176,7 @@ check diagnostics/types/core-language-types-collections-3
 check diagnostics/types/core-language-types-compatibility-3
 check diagnostics/types/core-language-types-generics-8
 check diagnostics/types/core-language-types-named-types-7
-check diagnostics/types/data-function
-check diagnostics/types/data-map
 check diagnostics/types/data-resource
-check diagnostics/types/data-set
 check diagnostics/types/data-unbounded
 check diagnostics/types/destructured-view-needs-clone
 check diagnostics/types/diag-alias-exports-private-type
