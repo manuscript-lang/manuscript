@@ -368,6 +368,8 @@ export FOR_COMMA_MSG String := "for binds one name or one pattern; to read posit
 export FOR_VAR_MSG String := "a loop element is read-only, so 'for' takes no 'var'; to change the elements, loop over their positions: 'for i in 0..items.length() { items[i].update() }'"
 export IF_LET_MSG String := "'if let' was removed; test an Optional with 'if value != null { ... }', or unwrap a Result with 'if value := result { ... }'"
 export ENUM_BODY_MSG String := "enum variants have no field or method bodies; write 'Name' or 'Name(field: Type)', use 'type' for type fields, and write methods after the enum as 'fn Name.method(...)'"
+export NO_DEFAULT_MSG String := "function types and case payloads cannot have defaults; put the default on a named function parameter or a type field instead"
+export ASSIGN_TARGET_MSG String := "assignment requires a local binding name or type field; the left side of '=' must be a name or a.field; to change a collection element, write xs[index] = value on a List or m[key] = value on a Map"
 export ENUM_DEFAULT_MSG String := "enum variants cannot have defaults; write 'Name' or 'Name(field Type)' and supply payload values when constructing a variant"
 export ENUM_ELLIPSIS_MSG String := "an enum must declare at least one variant; replace '...' with 'Name' or 'Name(field Type)'"
 export ENUM_EMPTY_MSG String := "an enum must declare at least one variant; write 'Name' or 'Name(field Type)' inside the braces"
@@ -476,7 +478,11 @@ export fn end_hint(
 
 // What to say about a token `found_kind` that cannot start an expression; `before` is
 // the token ahead of it.
-export fn expression_hint(found_kind, before UInt8) String {
+export fn expression_hint(found_kind, before UInt8, word String) String {
+	// Words that read as names (`type`, `test`) are the ones written as variables.
+	if found_kind == TK_TYPE or found_kind == TK_TEST or found_kind == TK_FIXTURE {
+		return f"'{word}' is a reserved word and cannot be used as a name: pick another name for the variable, field or parameter"
+	}
 	if found_kind == TK_ELSE {
 		return "'else' continues an 'if' block: write it on the line of the closing '}' as '} else {'"
 	}

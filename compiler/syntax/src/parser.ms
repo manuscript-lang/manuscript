@@ -70,6 +70,7 @@ import (
 	ast_new from "./ast.ms",
 	NO_BITWISE_HINT from "./lex_helpers.ms",
 	lex from "./lexer.ms",
+	ASSIGN_TARGET_MSG,
 	CLOSURE_FN_ARROW_MSG,
 	CLOSURE_FN_BLOCK_MSG,
 	CLOSURE_ONE_LINE_MSG,
@@ -91,6 +92,7 @@ import (
 	INTERFACE_EMPTY_MSG,
 	INTERFACE_MEMBER_MSG,
 	MATCH_GUARD_MSG,
+	NO_DEFAULT_MSG,
 	PATTERN_PIPE_MSG,
 	RANGE_CHAIN_MSG,
 	SLICE_MSG,
@@ -1055,6 +1057,7 @@ fn var Parser.parse_param_group(
 	pdefaults,
 	pmodes,
 	pstarts List[UInt32],
+	defaults Bool = true,
 ) Void {
 	var is_var = false
 	var mode UInt32 = 0
@@ -1069,6 +1072,11 @@ fn var Parser.parse_param_group(
 	var names = List[UInt32]()
 	var starts = List[UInt32]()
 	var last_name_idx = self.pos
+
+	if self.peek() == TK_SELF {
+		_reserved := self.expect_name()
+		return
+	}
 
 	if is_contextual_name(self.peek()) {
 		last_name_idx = self.pos
@@ -1171,6 +1179,7 @@ fn var Parser.parse_param_group(
 	var def_node = AST_NONE
 
 	if self.peek() == TK_EQ {
+		if not defaults { self.error(NO_DEFAULT_MSG) }
 		self.pos += 1
 		def_node = self.parse_expr(1)
 	}
@@ -1670,7 +1679,7 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 
 				while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
 					pbefore := self.pos
-					self.parse_param_group(pn, pt, ptn, pv, pd, pm, ps)
+					self.parse_param_group(pn, pt, ptn, pv, pd, pm, ps, false)
 					self.skip_newlines()
 
 					if self.peek() == TK_COMMA {
@@ -2643,6 +2652,17 @@ fn var Parser.parse_stmt() UInt32 {
 
 		rhs := self.parse_expr(1)
 		var value = rhs
+		target_tag := self.ast.tag(lhs)
+
+		if (
+			lhs != AST_NONE
+			and target_tag != NK_IDENT
+			and target_tag != NK_MEMBER
+			and target_tag != NK_INDEX
+		) {
+			self.error_at(self.tok_span(start_tok), ASSIGN_TARGET_MSG)
+			return AST_NONE
+		}
 
 		if op_tok != TK_EQ {
 			ex := self.ast.push_extra(lhs)
@@ -3574,7 +3594,7 @@ fn var Parser.parse_primary() UInt32 {
 	found_str := describe_token(self.peek(), self.peek_word())
 	before := if self.pos > 0 { self.tokens.kinds[self.pos - 1] } else { TK_EOF }
 	self.error(
-		f"expected an expression, found {found_str}; {expression_hint(self.peek(), before)}"
+		f"expected an expression, found {found_str}; {expression_hint(self.peek(), before, self.peek_word())}"
 	)
 	self.pos += 1
 	return AST_NONE
