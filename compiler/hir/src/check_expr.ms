@@ -9,6 +9,7 @@ import (
 	report_duplicate_argument,
 	report_extra_argument,
 	report_missing_argument,
+	report_missing_positional,
 	report_unknown_argument from "./check_call_diag.ms",
 	report_constant_arithmetic from "./check_constant.ms",
 	check_match_exhaustiveness from "./check_exhaust.ms",
@@ -1398,6 +1399,8 @@ fn emit_indirect_call(
 	ast Ast,
 	callee_h UInt32,
 	ex Int,
+	callee String,
+	lenient Bool,
 	move span Span,
 ) UInt32 {
 	cty := cx.hir.ty(callee_h)
@@ -1433,6 +1436,16 @@ fn emit_indirect_call(
 		}
 
 		args.append(ah)
+	}
+
+	for k in argc..(if lenient { 0 } else { ptypes.length() }) {
+		report_missing_positional(
+			cx,
+			span.clone(),
+			k + 1,
+			type_show(cx.hir, ptypes[k]),
+			callee,
+		)
 	}
 
 	hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
@@ -2897,6 +2910,11 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		id := cx.declare_local(name, ity, tag == NK_VAR)
 		head := ast.let_head_spans.get(node)
 		if head != null { cx.let_fix_spans[id] = head.clone() }
+		if ast.tag(ast.rhs(node)) == NK_LAMBDA and ast.lambda_has_default(
+			ast.rhs(node)
+		) {
+			cx.lenient_calls[f"{cx.current_fn}#{id}"] = true
+		}
 		if tag == NK_LET and cx.hir.tag(init) == HK_FN_VALUE {
 			cx.known_callees[f"{cx.current_fn}#{id}"] = cx.hir.lhs(init)
 		}
@@ -4949,6 +4967,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 							ast,
 							fget,
 							ast.rhs(node).to_int(),
+							mname,
+							false,
 							span,
 						)
 					}
@@ -4965,7 +4985,19 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		callee_h := check_expr(cx, ast, callee)
 		if is_fn_ty(cx.hir.ty(callee_h)) {
-			return emit_indirect_call(cx, ast, callee_h, ast.rhs(node).to_int(), span)
+			return emit_indirect_call(
+				cx,
+				ast,
+				callee_h,
+				ast.rhs(node).to_int(),
+				if ast.tag(callee) == NK_IDENT {
+					ast.strings.get(ast.lhs(callee)).clone()
+				} else {
+					""
+				},
+				false,
+				span,
+			)
 		}
 
 		return HIR_NONE
@@ -6659,7 +6691,15 @@ fn check_call(
 			0,
 			span.clone(),
 		)
-		return emit_indirect_call(cx, ast, callee_h, ex, span)
+		return emit_indirect_call(
+			cx,
+			ast,
+			callee_h,
+			ex,
+			name,
+			cx.lenient_calls.contains(f"{cx.current_fn}#{local_fn}"),
+			span,
+		)
 	}
 
 	found := if known != null { known } else { cx.fn_id(name) }

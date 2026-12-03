@@ -61,7 +61,6 @@ check diagnostics/names/ms2001-item-has-no-member-value-a-type
 check diagnostics/names/ms2001-other-is-not-a-case-of-s
 check diagnostics/names/ms2001-unknown-binding-affine-declare-it-with-affine-2
 check diagnostics/names/ms2001-unknown-binding-entries-declare-it-with-entries
-check diagnostics/names/ms2001-unknown-binding-from-callback-declare-it-with
 check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it
 check diagnostics/names/ms2001-unknown-binding-node-declare-it-with-node
 check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-3
@@ -143,8 +142,6 @@ check diagnostics/names/testdiscardedresultlint-6
 check diagnostics/names/testdiscardedresultlint-9
 check diagnostics/names/testdocumentationusesmanuscriptdeclarations-1
 check diagnostics/names/testemptyfunctiondeclarations-2
-check diagnostics/names/testexpectedresultgenericinferencerejects-3
-check diagnostics/names/testexpectedresultgenericinferencerejects-4
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testgenericrecursionandnamespacerules-6
 check diagnostics/names/testgraphdeduplicatesimportsindependencyorder-4
@@ -324,10 +321,6 @@ check diagnostics/types/diag-borrowed-entry-held-across-remove
 check diagnostics/types/diag-callback-arity
 check diagnostics/types/diag-constant-fault-index-before-start
 check diagnostics/types/diag-constant-fault-index-past-end
-check diagnostics/types/diag-erased-default-missing-argument-lambda-result
-check diagnostics/types/diag-erased-default-missing-argument-list
-check diagnostics/types/diag-erased-default-missing-argument-map
-check diagnostics/types/diag-erased-default-missing-argument-variable
 check diagnostics/types/diag-error-needs-error-value
 check diagnostics/types/diag-failed-bound-reported-once
 check diagnostics/types/diag-fix-var-fn-receiver
@@ -492,12 +485,6 @@ check diagnostics/types/ms3001-expected-set-t-found-void-in-the
 check diagnostics/types/ms3001-expected-shape-found-fn-int-in-the
 check diagnostics/types/ms3001-expected-shape-found-int-in-the-return
 check diagnostics/types/ms3001-expected-shape-found-t-in-the-return
-check diagnostics/types/ms3003-missing-argument-1-int-in-call-to
-check diagnostics/types/ms3003-missing-argument-1-int-in-call-to-2
-check diagnostics/types/ms3003-missing-argument-1-int-in-call-to-3
-check diagnostics/types/ms3003-missing-argument-1-int-in-call-to-4
-check diagnostics/types/ms3003-missing-argument-1-int-in-call-to-5
-check diagnostics/types/ms3003-missing-argument-1-int-pass-it-positionally
 check diagnostics/types/ms3003-missing-argument-value-int-in-call-to-2
 check diagnostics/types/ms3004-unknown-argument-amunt-did-you-mean-amount
 check diagnostics/types/ms3004-unknown-argument-data-parameters-of-write-value
@@ -585,15 +572,10 @@ check diagnostics/types/testconversionsandqueriesrejectinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-2
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-3
-check diagnostics/types/testdefaultargumentboundaries-10
-check diagnostics/types/testdefaultargumentboundaries-11
-check diagnostics/types/testdefaultargumentboundaries-12
-check diagnostics/types/testdefaultargumentboundaries-13
 check diagnostics/types/testdefaultargumentboundaries-14
 check diagnostics/types/testdefaultargumentboundaries-15
 check diagnostics/types/testdefaultargumentboundaries-17
 check diagnostics/types/testdefaultargumentboundaries-7
-check diagnostics/types/testdefaultargumentboundaries-9
 check diagnostics/types/testdefaulttypeargumentrules-2
 check diagnostics/types/testdefaulttypeargumentrules-4
 check diagnostics/types/testdefaulttypeargumentrules-5
@@ -619,7 +601,6 @@ check diagnostics/types/testdisjointimplementations-1
 check diagnostics/types/testduplicateparameterreportsonce-1
 check diagnostics/types/testduplicateparameterreportsonce-2
 check diagnostics/types/testequalityinterfacesandhashconsistency-1
-check diagnostics/types/testexpressionconveniencerejections-1
 check diagnostics/types/testexpressionconveniencerejections-10
 check diagnostics/types/testexpressionconveniencerejections-2
 check diagnostics/types/testexpressionconveniencerejections-3
