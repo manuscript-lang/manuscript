@@ -334,6 +334,7 @@ fn split_body(var mod MirModule, f MirFunc) MirFunc {
 		f.ret_type,
 	)
 	stub.param_is_var = f.param_is_var.clone()
+	stub.tail_callee = body_id.to_int()
 	stub.span = f.span.clone()
 
 	b := stub.new_block()

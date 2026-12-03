@@ -268,8 +268,12 @@ fn is_int_record(module MirModule, ty UInt32) Bool {
 	return fields.length() == 1 and fields[0] == MIR_TY_INT
 }
 
+// Whether `val_id` is a pointer that a pointer-backed local takes as its target: a
+// borrowed field of a record, or the address of a local, which is what the field holds
+// once the optimizer has folded the read away.
 fn is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 	vi := val_id.to_int()
+	if vi > 0 and vi < f.ops.length() and f.ops[vi] == MOP_LOCAL_ADDR { return true }
 	if vi <= 0 or vi >= f.ops.length() or f.ops[vi] != MOP_FIELD_GET { return false }
 
 	sty := f.tys[f.a[vi].to_int()]
@@ -2514,11 +2518,24 @@ fn emit_inst(
 
 		joined := arg_strs.join(", ")
 
+		// The call of a stack check to the body it guards reuses the check's frame.
+		// Only a value the registers carry can be handed back: a larger one returns
+		// through memory the check's own caller owns.
+		reuse := (
+			f.tail_callee == a.to_int()
+			and (
+				is_extern_direct(ty)
+				or ty == MIR_TY_FLOAT32
+				or ty == MIR_TY_FLOAT64
+			)
+		)
+		kind := if reuse { "musttail call" } else { "call" }
+
 		if ty == MIR_TY_VOID {
-			lines.append(f"  call void @ms_fn_{callee.name}({joined})")
+			lines.append(f"  {kind} void @ms_fn_{callee.name}({joined})")
 		} else {
 			lines.append(
-				f"  %v{id} = call {llvm_ty(module, ty)} @ms_fn_{callee.name}({joined})"
+				f"  %v{id} = {kind} {llvm_ty(module, ty)} @ms_fn_{callee.name}({joined})"
 			)
 		}
 
@@ -2802,6 +2819,11 @@ fn display_fn_name(name String) String {
 		}
 	}
 
+	// The code of a function that moved to `<name>.body` for its stack check is still
+	// `<name>`.
+	if clean.ends_with(".body") {
+		clean = clean.slice(0, clean.length() - 5)
+	}
 	return clean.replace("__", ".")
 }
 
@@ -2845,7 +2867,9 @@ fn is_call_line(ln String) Bool {
 	return (
 		ln.starts_with("  call ")
 		or ln.starts_with("  notail call ")
+		or ln.starts_with("  musttail call ")
 		or ln.contains(" = call ")
+		or ln.contains(" = musttail call ")
 	)
 }
 

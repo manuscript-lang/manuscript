@@ -531,7 +531,7 @@ fn fold_inst(
 	}
 }
 
-fn collect_addr_taken(f MirFunc) List[Bool] {
+export fn collect_addr_taken(f MirFunc) List[Bool] {
 	n := f.local_types.length()
 	var addr_taken = f.local_types.map(t => false)
 	for p in 0..f.param_is_var.length() {

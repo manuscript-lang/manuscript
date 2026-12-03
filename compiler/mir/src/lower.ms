@@ -2996,6 +2996,7 @@ export fn lower_hir_with_own(
 		described_natives: described_natives(),
 		source_files: hir.source_files.clone(),
 		source_line_starts: hir.source_line_starts.clone(),
+		parks: own.parks.clone(),
 	)
 	boxed := boxed_enums(module)
 	for i in 0..boxed.length() {

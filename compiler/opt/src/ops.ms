@@ -152,8 +152,8 @@ export fn clone_inst_into(
 	dst_id UInt32,
 	src MirFunc,
 	src_id UInt32,
-	inst_map List[UInt32],
-	local_base UInt32,
+	inst_map,
+	local_map List[UInt32],
 ) Void {
 	si := src_id.to_int()
 	di := dst_id.to_int()
@@ -179,19 +179,19 @@ export fn clone_inst_into(
 	}
 
 	if op == MOP_LOCAL_LOAD or op == MOP_LOCAL_ADDR {
-		dst.a[di] = la + local_base
+		dst.a[di] = local_map[la.to_int()]
 		dst.b[di] = 0
 		return
 	}
 
 	if op == MOP_DROP {
-		dst.a[di] = la + local_base
-		dst.b[di] = if rb == MIR_NONE { MIR_NONE } else { rb + local_base }
+		dst.a[di] = local_map[la.to_int()]
+		dst.b[di] = if rb == MIR_NONE { MIR_NONE } else { local_map[rb.to_int()] }
 		return
 	}
 
 	if op == MOP_LOCAL_STORE {
-		dst.a[di] = la + local_base
+		dst.a[di] = local_map[la.to_int()]
 		dst.b[di] = remap_val(inst_map, rb)
 		return
 	}
@@ -200,7 +200,7 @@ export fn clone_inst_into(
 		ex := rb.to_int()
 		nex := dst.push_extra(src.extra[ex])
 		dst.push_extra(remap_val(inst_map, src.extra[ex + 1]))
-		dst.a[di] = la + local_base
+		dst.a[di] = local_map[la.to_int()]
 		dst.b[di] = nex
 		return
 	}
