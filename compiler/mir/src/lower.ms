@@ -2858,6 +2858,8 @@ fn lower_one_func(
 	mf.span = f.span.clone()
 	if f.is_extern or f.body == HIR_NONE { return mf }
 
+	mf.is_stub = hir.tags[f.body.to_int()] == HK_BLOCK and hir.b[f.body.to_int()] == 0
+
 	entry := mf.new_block()
 	var lf = LowerFn(
 		mf,

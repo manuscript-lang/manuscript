@@ -11,6 +11,8 @@ import (
 	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_BYTES,
+	TY_ERROR,
+	TY_INT,
 	TY_STRING,
 	TY_VOID,
 	enum_idx,
@@ -23,6 +25,7 @@ import (
 	is_result_ty,
 	is_set_ty,
 	is_struct_ty,
+	make_nullable_ty,
 	nullable_inner,
 	struct_idx from "./types.ms",
 	AST_NONE from "@syntax/ast.ms",
@@ -42,7 +45,7 @@ fn declared_on(cx Checker, head String) List[String] {
 }
 
 // The names a value of type `ty` has: fields, then the operations declared for it.
-fn member_names(cx Checker, ty UInt32) List[String] {
+export fn member_names(cx Checker, ty UInt32) List[String] {
 	var names = List[String]()
 
 	if is_struct_ty(ty) {
@@ -380,6 +383,69 @@ export fn report_unknown_case(
 		span.start,
 		"MS2001",
 		f"{kind} {case_name} of {enum_name}; cases: {suggest_list(cases, 12)}{tail}",
+		false,
+		Span(0, 0, 0),
+		"",
+	)
+}
+
+// The type a name stands for when it is written before `.member` and nothing else of
+// that name is in scope (no local, constant or function): the name of a type is not a
+// value, so what follows it can only be an enum case.
+export fn type_named_before_member(var cx Checker, name String) UInt32? {
+	if cx.locals.get(
+		name
+	) != null { return null }
+	if cx.fn_id(name) != null { return null }
+	if cx.scopes[cx.scope_mod].consts.get(name) != null { return null }
+	if cx.scopes[cx.scope_mod].const_exprs.get(
+		name
+	) != null { return null }
+	if name == "Optional" { return make_nullable_ty(TY_INT) }
+
+	owner := cx.resolve_type(name)
+	return if owner == TY_ERROR { null } else { owner }
+}
+
+// MS2001 for `Type.member` (`call` false) or `Type.member(...)` where `Type` is not an
+// enum with that case: a type with no cases has no static members, an interface or
+// Optional is not an alternative, and any other type is followed only by a case.
+export fn report_type_member(
+	var cx Checker,
+	move span Span,
+	owner UInt32,
+	name,
+	member String,
+	call Bool,
+) Void {
+	primitive := (
+		is_int_type(owner)
+		or is_float_type(owner)
+		or owner == TY_STRING
+		or owner == TY_BOOL
+	)
+	has_cases := is_enum_ty(owner)
+	var text = ""
+
+	if name == "Optional" {
+		text = "Optional has no qualified cases; write null or the plain value where a T? is expected, and put the type on the binding, e.g. x Int? := null"
+	} else if cx.iface_types.contains(owner) {
+		text = f"{name} is an interface, not an alternative; declare a concrete type with the methods {name} lists, then construct that concrete type"
+	} else if primitive or (call and not has_cases) {
+		shape := if call { f"{name}.{member}(...)" } else { f"{name}.{member}" }
+		text = f"{name} has no cases or static members, so `{shape}` does not exist; if {member} is a module function, import it and call {member}(...); if it is a method, call it on a value"
+	} else if call {
+		return
+	} else {
+		text = f"{name} has no member {member}; a type name is followed only by an enum case"
+	}
+
+	emit_point_resolution(
+		cx,
+		span.file,
+		span.start,
+		"MS2001",
+		text,
 		false,
 		Span(0, 0, 0),
 		"",

@@ -204,6 +204,8 @@ export type Checker {
 	// `Head.method` (`List.max` is `Comparable`); read once from the declarations.
 	member_bounds Map[String, String] = Map[String, String]()
 	member_bounds_read Bool = false
+	member_params Map[String, String] = Map[String, String]()
+	member_params_read Bool = false
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
 	// `name :=` of each immutable local, for the fix on an assignment to it.
@@ -371,6 +373,16 @@ fn var Checker.note_status_call(fid UInt32) Void {
 		self.result_ok(callee.ret_type),
 		self.native_failure_ty(),
 	)
+}
+
+// Whether the runtime has a native called `name`.
+fn var Checker.has_native(name String) Bool {
+	if self.native_names.is_empty() {
+		for sig in native_sigs() {
+			self.native_names[sig.name.clone()] = true
+		}
+	}
+	return self.native_names.contains(name)
 }
 
 // The function of the runtime symbol `sym`, made on first use: no source declares it,
