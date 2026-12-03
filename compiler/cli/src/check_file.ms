@@ -17,10 +17,8 @@ import (
 	TY_VOID,
 	is_nullable_ty,
 	is_result_ty,
-	is_struct_ty,
 	nullable_inner,
-	result_idx,
-	struct_idx from "@hir/types.ms",
+	result_idx from "@hir/types.ms",
 	check_ownership from "@own/check.ms",
 	Package from "@project/attach.ms",
 	attached_packages,
@@ -337,14 +335,7 @@ fn main_result_ok(hir HirModule, ret UInt32) Bool {
 
 	ok_ty := hir.result_oks[ri]
 	err_ty := hir.result_errs[ri]
-	err_ok := (
-		err_ty == TY_ERROR_VAL
-		or (
-			is_struct_ty(err_ty)
-			and struct_idx(err_ty) < hir.structs.length()
-			and hir.structs[struct_idx(err_ty)].name == "Error"
-		)
-	)
+	err_ok := err_ty == TY_ERROR_VAL or type_show(hir, err_ty) == "Error"
 	if not err_ok { return false }
 	if ok_ty == TY_VOID { return true }
 

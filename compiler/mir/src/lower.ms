@@ -1332,6 +1332,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		ex := hir.lhs(node).to_int()
 		count := hir.rhs(node).to_int()
 		mark := self.pend_local.length()
+		var last_mark = mark
 		var last = MIR_NONE
 
 		for i in 0..count {
@@ -1340,17 +1341,37 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			st := hir.extra[ex + i]
 
 			if i + 1 == count and hir.tag(st) == HK_EXPR_STMT {
+				last_mark = self.pend_local.length()
 				last = self.lower_expr(hir, hir.lhs(st))
 			} else if i + 1 == count and ty != TY_VOID {
+				last_mark = self.pend_local.length()
 				last = self.lower_expr(hir, st)
 			} else {
 				self.lower_stmt_body(hir, st)
+				last_mark = self.pend_local.length()
 			}
 		}
 
 		if not self.func.is_terminated(self.cur) {
 			self.emit_drops_for(node, false, span.clone())
-			self.drop_temps(mark, span)
+
+			keep := self.pend_local.length() - last_mark
+			self.release_temps(mark, keep, span)
+
+			var kept_locals = List[UInt32]()
+			var kept_tys = List[UInt32]()
+
+			for k in last_mark..self.pend_local.length() {
+				kept_locals.append(self.pend_local[k])
+				kept_tys.append(self.pend_ty[k])
+			}
+
+			self.forget_temps(mark)
+
+			for k in 0..kept_locals.length() {
+				self.pend_local.append(kept_locals[k])
+				self.pend_ty.append(kept_tys[k])
+			}
 		}
 
 		return last
