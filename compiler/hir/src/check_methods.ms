@@ -543,9 +543,11 @@ export fn emit_to_string(
 	if is_list_ty(ety) or ety == TY_BYTES {
 		// Bytes read as `Bytes(1, 255)`, a list as `[1, 2]`.
 		is_bytes := ety == TY_BYTES
-		elem_ty := if is_bytes { TY_UINT8 } else { cx.list_elem(
-			ety
-		) }
+		elem_ty := if is_bytes {
+			TY_UINT8
+		} else {
+			cx.list_elem(ety)
+		}
 		tag_n := cx.hir.tags.length()
 		lst_id := cx.declare_local(f"__ls_{tag_n}", ety, false)
 		acc_id := cx.declare_local(f"__la_{tag_n}", TY_STRING, true)
