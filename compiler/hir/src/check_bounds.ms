@@ -84,9 +84,18 @@ export fn not_hashable(var cx Checker, ty UInt32, alternative String) String {
 	return f"{lead}{alternative}"
 }
 
+fn cached_type_set(var cx Checker, name String) List[String] {
+	found := cx.type_sets.get(name)
+	if found != null { return found.clone() }
+
+	members := type_set_members(cx.stdlib_root, name)
+	cx.type_sets[name.clone()] = members.clone()
+	return members
+}
+
 // Whether `ty` is a member of the type set `name` (`Numeric`).
 fn in_type_set(var cx Checker, ty UInt32, name String) Bool {
-	return type_set_members(cx.stdlib_root, name).contains(type_show(cx.hir, ty))
+	return cached_type_set(cx, name).contains(type_show(cx.hir, ty))
 }
 
 // Whether a type has an operation of its own: `compare` for Comparable.
@@ -164,7 +173,7 @@ export fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) Stri
 	shown := type_show(cx.hir, ty)
 
 	if bound == "Numeric" {
-		members := type_set_members(cx.stdlib_root, "Numeric").join(", ")
+		members := cached_type_set(cx, "Numeric").join(", ")
 		return f"{shown} is not a member of the type set Numeric; its members are {members}"
 	}
 
@@ -220,7 +229,7 @@ export fn unmet_member_bound(
 
 	shown := type_show(cx.hir, elem)
 	wanted := if bound == "Numeric" {
-		f"Numeric[{type_set_members(cx.stdlib_root, "Numeric").join(", ")}]"
+		f"Numeric[{cached_type_set(cx, "Numeric").join(", ")}]"
 	} else {
 		bound.clone()
 	}
