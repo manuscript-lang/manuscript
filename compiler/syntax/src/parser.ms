@@ -1181,7 +1181,9 @@ fn var Parser.parse_param_group(
 	if self.peek() == TK_EQ {
 		if not defaults { self.error(NO_DEFAULT_MSG) }
 		self.pos += 1
+		self.paren_depth += 1
 		def_node = self.parse_expr(1)
+		self.paren_depth -= 1
 	}
 
 	var_flag UInt32 := if is_var { 1 } else { 0 }
@@ -1391,22 +1393,41 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 			arrow_span := self.cur_span()
 			self.pos += 1
 
-			var expr = AST_NONE
+			nxt := self.peek()
+			is_stmt := (
+				nxt == TK_VAR
+				or nxt == TK_VOID
+				or (
+					(nxt == TK_IDENT or nxt == TK_UNDERSCORE)
+					and (
+						self.peek_at(1) == TK_COLON_EQ
+						or self.peek_at(1) == TK_EQ
+					)
+				)
+			)
 
-			if self.peek() == TK_RETURN {
-				self.pos += 1
+			if is_stmt {
+				snode := self.parse_stmt()
+				ex := self.ast.push_extra(snode)
+				body = self.ast.add_node(NK_BLOCK, ex, 1, arrow_span)
+			} else {
+				var expr = AST_NONE
 
-				nxt := self.peek()
-				if nxt != TK_NEWLINE and nxt != TK_EOF and nxt != TK_RBRACE {
+				if nxt == TK_RETURN {
+					self.pos += 1
+
+					after := self.peek()
+					if after != TK_NEWLINE and after != TK_EOF and after != TK_RBRACE {
+						expr = self.parse_expr(1)
+					}
+				} else {
 					expr = self.parse_expr(1)
 				}
-			} else {
-				expr = self.parse_expr(1)
-			}
 
-			rnode := self.ast.add_node(NK_RETURN, expr, 0, arrow_span.clone())
-			ex := self.ast.push_extra(rnode)
-			body = self.ast.add_node(NK_BLOCK, ex, 1, arrow_span)
+				rnode := self.ast.add_node(NK_RETURN, expr, 0, arrow_span.clone())
+				ex := self.ast.push_extra(rnode)
+				body = self.ast.add_node(NK_BLOCK, ex, 1, arrow_span)
+			}
 		} else {
 			body = self.parse_block()
 		}

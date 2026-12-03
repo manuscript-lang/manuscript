@@ -368,6 +368,8 @@ fn find_var_group_lines(tokens List[FmtTok]) Map[Int, Int] {
 	while i + 1 < ntok {
 		if tokens[i].kind == TK_VAR and tokens[i + 1].kind == TK_LPAREN {
 			var_line := tokens[i].line.to_int()
+			mapping[var_line] = var_line
+
 			var depth = 1
 			var j = i + 2
 
