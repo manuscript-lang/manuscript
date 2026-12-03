@@ -1201,6 +1201,69 @@ export fn check_project_hir_tests(
 	graph ProjectGraph
 ) HirModule => check_project_hir_opts(graph, true, false, -1)
 
+// Registers each test block of the program's own modules as a function, so its body is
+// checked with the rest of the program, as C does; a test build also runs them.
+fn register_tests(
+	var cx Checker,
+	graph ProjectGraph,
+	var test_fids List[UInt32],
+	var test_names List[String],
+	var test_mods List[Int],
+) Void {
+	var res_void = TY_ERROR
+
+	for mid_u in graph.topo_order {
+		mi := mid_u.to_int()
+		mod := graph.modules[mi]
+		if mod.is_stdlib { continue }
+
+		flabel := test_file_label(mod.path)
+
+		for decl in mod.ast.decls {
+			if mod.ast.tag(
+				decl
+			) != NK_TEST_DECL { continue }
+
+			raw_name := mod.ast.strings.get(mod.ast.lhs(decl))
+			tname := if raw_name.starts_with("\"") and raw_name.length() >= 2 {
+				raw_name.slice(1, raw_name.length() - 1)
+			} else {
+				raw_name.clone()
+			}
+			if res_void == TY_ERROR { res_void = cx.make_result_ty(
+				TY_VOID
+			) }
+
+			tid := cx.hir.funcs.length().to_uint32() or 0
+			t_sym := f"__ms_test_{test_fids.length()}"
+			cx.body_nodes.append(mod.ast.rhs(decl))
+			cx.body_mod_ids.append(mi)
+			cx.fn_decl_nodes.append(AST_NONE)
+			cx.fn_substs.append(Map[String, UInt32]())
+			cx.hir.funcs.append(
+				HirFunc(
+					id: tid,
+					name: t_sym,
+					exported: false,
+					is_extern: false,
+					purity: PURITY_EFFECTFUL,
+					param_names: [],
+					param_types: [],
+					ret_type: res_void,
+					local_names: [],
+					local_types: [],
+					local_mut: [],
+					body: HIR_NONE,
+					span: mod.ast.span(decl).clone(),
+				)
+			)
+			test_fids.append(tid)
+			test_names.append(f"{flabel}::{tname}")
+			test_mods.append(mi)
+		}
+	}
+}
+
 fn check_project_hir_opts(
 	graph ProjectGraph,
 	include_tests,
@@ -1298,57 +1361,9 @@ fn check_project_hir_opts(
 				cx.hir.funcs[i].name = "__ms_user_main"
 			}
 		}
-
-		res_void := cx.make_result_ty(TY_VOID)
-
-		for mid_u in graph.topo_order {
-			mi := mid_u.to_int()
-			mod := graph.modules[mi]
-			if mod.is_stdlib { continue }
-
-			flabel := test_file_label(mod.path)
-
-			for decl in mod.ast.decls {
-				if mod.ast.tag(
-					decl
-				) != NK_TEST_DECL { continue }
-
-				raw_name := mod.ast.strings.get(mod.ast.lhs(decl))
-				tname := if raw_name.starts_with("\"") and raw_name.length() >= 2 {
-					raw_name.slice(1, raw_name.length() - 1)
-				} else {
-					raw_name.clone()
-				}
-				tid := cx.hir.funcs.length().to_uint32() or 0
-				t_sym := f"__ms_test_{test_fids.length()}"
-				cx.body_nodes.append(mod.ast.rhs(decl))
-				cx.body_mod_ids.append(mi)
-				cx.fn_decl_nodes.append(AST_NONE)
-				cx.fn_substs.append(Map[String, UInt32]())
-				cx.hir.funcs.append(
-					HirFunc(
-						id: tid,
-						name: t_sym,
-						exported: false,
-						is_extern: false,
-						purity: PURITY_EFFECTFUL,
-						param_names: [],
-						param_types: [],
-						ret_type: res_void,
-						local_names: [],
-						local_types: [],
-						local_mut: [],
-						body: HIR_NONE,
-						span: mod.ast.span(decl).clone(),
-					)
-				)
-				test_fids.append(tid)
-				test_names.append(f"{flabel}::{tname}")
-				test_mods.append(mi)
-			}
-		}
 	}
 
+	register_tests(cx, graph, test_fids, test_names, test_mods)
 	check_all_defaults(cx, graph, mod_structs, mod_const_types)
 
 	if include_tests and not test_fids.is_empty() {
