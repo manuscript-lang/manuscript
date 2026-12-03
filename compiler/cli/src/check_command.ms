@@ -18,6 +18,7 @@ import (
 	process_info, run from "@std/os/process.ms",
 
 	check_file_report, check_file_report_std from "./check_file.ms",
+	known from "./flags.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
 	FixRun, apply_fixes, lint_run from "./lint_command.ms",
 	CheckDocument,
@@ -299,48 +300,139 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 	return ok(code)
 }
 
-// The options a step does not take, as the C `ms check` refuses them: the extra options
-// need `--only`, and `--only fmt` hands them to `ms fmt`, which has none of them.
-fn flag_problem(options CheckOptions) String? {
+// Every flag of `ms check`, declared once; each step's command below takes a subset.
+fn check_flags() List[Flag] {
+	return [
+		Flag(
+			"json",
+			FlagKind.Bool,
+			help: "Emit versioned JSON instead of terminal messages",
+		),
+		Flag(
+			"with-text",
+			FlagKind.Bool,
+			help: "With --only types --json, also carry the terminal output as text",
+		),
+		Flag(
+			"std",
+			FlagKind.Bool,
+			help: "With --only types, check every bundled standard-library body",
+		),
+		Flag(
+			"each",
+			FlagKind.Bool,
+			help: "With --json --with-text, report every input as its own result",
+		),
+		Flag(
+			"watch",
+			FlagKind.Bool,
+			help: "Recheck after each saved change to an input or loaded module (no --json)",
+		),
+		Flag(
+			"test",
+			FlagKind.Bool,
+			help: "Also run the tests once the checks pass",
+		),
+		Flag(
+			"fix",
+			FlagKind.Bool,
+			help: "With --only lint, apply the fixes the checker and lint rules offer",
+		),
+		Flag(
+			"deny-warnings",
+			FlagKind.Bool,
+			help: "Treat lint warnings as errors (CI)",
+		),
+	]
+}
+
+// A step of `ms check` as a command: the flags it accepts, taken from `check_flags`.
+fn step_command(name String, accepts List[String]) Command {
+	return Command(
+		name: name.clone(),
+		flags: check_flags().filter(flag => accepts.contains(flag.name)),
+	)
+}
+
+// The combined run takes no extra options, and `--only fmt` hands the rest to `ms fmt`,
+// which has none of them.
+fn step_of(only String) Command {
+	if only == "types" {
+		return step_command(
+			"types",
+			[
+				"json", "with-text", "std", "each", "watch", "fix", "deny-warnings"
+			],
+		)
+	}
+	if only == "lint" {
+		return step_command("lint", ["json", "each", "watch", "fix", "deny-warnings"])
+	}
+	if only == "fmt" { return step_command("fmt", ["json", "deny-warnings"]) }
+
+	return step_command("check", ["json", "test", "deny-warnings"])
+}
+
+// The flags the command line used, as the long names `check_flags` declares.
+fn given_flags(options CheckOptions) List[String] {
 	var given = List[String]()
 	if options.watch {
-		given.append("--watch")
+		given.append("watch")
 	}
 	if options.fix {
-		given.append("--fix")
+		given.append("fix")
 	}
 	if options.std {
-		given.append("--std")
+		given.append("std")
 	}
 	if options.each {
-		given.append("--each")
+		given.append("each")
 	}
 	if options.with_text {
-		given.append("--with-text")
+		given.append("with-text")
 	}
-	if options.test {
-		given.append("--test")
-	}
-	if given.is_empty() { return null }
+	if options.test { given.append("test") }
+	return given
+}
 
-	if options.only.is_empty() {
-		first := given.filter(name => name != "--test")
-		if first.is_empty() { return null }
+// What `--with-text` and `--std` need to be used: the step that takes them and how the
+// command line spells it.
+fn needs_hint(flag String) String {
+	if flag == "with-text" { return "--json --with-text" }
+	return f"--{flag}"
+}
 
-		return f"unknown option {first[0]} for ms check; run 'ms help check'"
+// The usage error for a flag the chosen step does not take, as the C `ms check` words
+// it.
+fn refusal(only, flag String) String {
+	if only.is_empty() {
+		return f"unknown option --{flag} for ms check; run 'ms help check'"
+	}
+	if only == "fmt" {
+		return f"unknown option --{flag} for ms fmt; run 'ms help fmt' for its options"
+	}
+	if known(step_of("types"), f"--{flag}") {
+		return f"--{flag} needs --only types; use ms check <file> --only types {needs_hint(flag)}"
 	}
 
-	if options.only == "fmt" {
-		return f"unknown option {given[0]} for ms fmt; run 'ms help fmt' for its options"
+	return f"unknown option --{flag} for ms check --only {only}; run 'ms help check' for its options (put -- before a file name that starts with '-')"
+}
+
+// The first flag the chosen step does not take, `--test` first as C reports it.
+fn flag_problem(options CheckOptions) String? {
+	step := step_of(options.only)
+	given := given_flags(options)
+	ordered := if options.only.is_empty() or options.only == "fmt" {
+		given
+	} else {
+		given.filter(flag => flag == "test").concat(
+			given.filter(flag => flag != "test")
+		)
 	}
-	if given.contains("--test") {
-		return f"unknown option --test for ms check --only {options.only}; run 'ms help check' for its options (put -- before a file name that starts with '-')"
-	}
-	if options.only == "lint" and options.std {
-		return "--std needs --only types; use ms check <file> --only types --std"
-	}
-	if options.only == "lint" and options.with_text {
-		return "--with-text needs --only types; use ms check <file> --only types --json --with-text"
+	for flag in ordered {
+		if not known(step, f"--{flag}") {
+			return refusal(options.only, flag)
+		}
 	}
 	if options.with_text and not options.json {
 		return "ms check: --with-text requires --json"
@@ -396,48 +488,8 @@ export fn check_command() Command {
 				default: "",
 				help: "Run one step: types, lint or fmt",
 				choices: ["", "types", "lint", "fmt"],
-			),
-			Flag(
-				"json",
-				FlagKind.Bool,
-				help: "Emit versioned JSON instead of terminal messages",
-			),
-			Flag(
-				"with-text",
-				FlagKind.Bool,
-				help: "With --only types --json, also carry the terminal output as text",
-			),
-			Flag(
-				"std",
-				FlagKind.Bool,
-				help: "With --only types, check every bundled standard-library body",
-			),
-			Flag(
-				"each",
-				FlagKind.Bool,
-				help: "With --json --with-text, report every input as its own result",
-			),
-			Flag(
-				"watch",
-				FlagKind.Bool,
-				help: "Recheck after each saved change to an input or loaded module (no --json)",
-			),
-			Flag(
-				"test",
-				FlagKind.Bool,
-				help: "Also run the tests once the checks pass",
-			),
-			Flag(
-				"fix",
-				FlagKind.Bool,
-				help: "With --only lint, apply the fixes the checker and lint rules offer",
-			),
-			Flag(
-				"deny-warnings",
-				FlagKind.Bool,
-				help: "Treat lint warnings as errors (CI)",
-			),
-		],
+			)
+		].concat(check_flags()),
 		args: [
 			Arg(
 				"targets",
