@@ -2,9 +2,8 @@
 // (src/cli/doc_command.c): every importable module with its declarations, their source
 // excerpts, descriptions, effects and members.
 import (
-	StringifyOptions, stringify from "@std/data/json.ms",
-
 	ApiDecl, ApiMember, ApiModule from "./guide.ms",
+	json_pretty from "./json_out.ms",
 )
 
 DOC_FORMAT Int := 2
@@ -72,5 +71,5 @@ export fn guide_snapshot(modules List[ApiModule]) String! {
 			)
 		),
 	)
-	return stringify(document, StringifyOptions(indent: 2))
+	return json_pretty(document)
 }

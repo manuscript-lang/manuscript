@@ -2,7 +2,8 @@
 // with the standard-library encoder. Optional fields follow the required ones.
 import (
 	Data from "@std/core.ms",
-	StringifyOptions, stringify from "@std/data/json.ms",
+
+	json_pretty from "./json_out.ms",
 )
 
 // A place in a source file.
@@ -41,5 +42,5 @@ export type FindingsDocument {
 
 // `value` as indented JSON, the layout every command document uses.
 export fn render[T Data](value T) String {
-	return stringify(value, StringifyOptions(indent: 2)).get()
+	return json_pretty(value).get()
 }

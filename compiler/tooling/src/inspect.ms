@@ -7,10 +7,10 @@ import (
 	Bytes from "@std/bytes.ms",
 	sha256 from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
-	StringifyOptions, stringify from "@std/data/json.ms",
 
 	directives_above, directives_header, source_lines from "./effect_directives.ms",
 	decl_name, is_exported from "./guide.ms",
+	json_compact, json_pretty from "./json_out.ms",
 	type_at, type_indexes from "./lint_types.ms",
 	children from "./lint_walk.ms",
 	declared_at, owner_of, relative from "./map_calls.ms",
@@ -876,11 +876,8 @@ export fn inspect_document(
 	facts.sort((a, b) => a.key.compare(b.key))
 
 	inspection := Inspection(sources, locals, facts, texts, calls, statements)
-	compact := stringify(document_of("", inspection, hir, model, paths))?
+	compact := json_compact(document_of("", inspection, hir, model, paths))?
 	build_id := hex_encode(sha256(compact.to_bytes()))
-	pretty := stringify(
-		document_of(build_id, inspection, hir, model, paths),
-		StringifyOptions(indent: 2),
-	)?
+	pretty := json_pretty(document_of(build_id, inspection, hir, model, paths))?
 	return ok(pretty + "\n")
 }
