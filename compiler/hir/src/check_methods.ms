@@ -140,7 +140,6 @@ import (
 	map_idx,
 	nullable_inner,
 	struct_idx from "./types.ms",
-	native_sigs from "@natives/native_sigs.ms",
 	BOP_ADD,
 	BOP_AND,
 	BOP_DIV,
