@@ -955,10 +955,58 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		ex := b.to_int()
 		off_id := f.extra[ex]
 		def_id := f.extra[ex + 1]
+
+		// An offset inside the text whose byte is ASCII is that byte, read in line (as
+		// C's `scalar_at_inline`); any other offset, a multibyte scalar, an offset out
+		// of range or a default to answer goes to the runtime. A string's bytes are in
+		// its words when it is inline, else behind its pointer.
+		o := f"%v{off_id}"
+		lines.append(f"  %at{id} = extractvalue %MsString %v{a}, 1")
+		lines.append(f"  %ak{id} = lshr i64 %at{id}, 62")
+		lines.append(f"  %ai{id} = icmp eq i64 %ak{id}, 1")
+		lines.append(f"  %as{id} = lshr i64 %at{id}, 56")
+		lines.append(f"  %an{id} = and i64 %as{id}, 15")
+		lines.append(f"  %ao{id} = and i64 %at{id}, 2147483647")
+		lines.append(f"  %al{id} = select i1 %ai{id}, i64 %an{id}, i64 %ao{id}")
+		lines.append(f"  %aok{id} = icmp ult i64 {o}, %al{id}")
+		lines.append(f"  br i1 %aok{id}, label %sa_probe{id}, label %sa_slow{id}")
+		lines.append(f"sa_probe{id}:")
+		lines.append(f"  %ap{id} = extractvalue %MsString %v{a}, 0")
+		lines.append(f"  %aw{id} = ptrtoint ptr %ap{id} to i64")
+		lines.append(f"  %ab{id} = mul i64 {o}, 8")
+		lines.append(f"  %ax{id} = icmp ult i64 {o}, 8")
+		lines.append(f"  %ac{id} = lshr i64 %aw{id}, %ab{id}")
+		lines.append(f"  %ah{id} = and i64 %at{id}, 72057594037927935")
+		lines.append(f"  br i1 %ai{id}, label %sa_in{id}, label %sa_heap{id}")
+		lines.append(f"sa_in{id}:")
+		lines.append(f"  %ad{id} = sub i64 {o}, 8")
+		lines.append(f"  %ae{id} = mul i64 %ad{id}, 8")
+		lines.append(f"  %af{id} = select i1 %ax{id}, i64 0, i64 %ae{id}")
+		lines.append(f"  %ag{id} = lshr i64 %ah{id}, %af{id}")
+		lines.append(f"  %ay{id} = select i1 %ax{id}, i64 %ac{id}, i64 %ag{id}")
+		lines.append(f"  br label %sa_join{id}")
+		lines.append(f"sa_heap{id}:")
+		lines.append(f"  %aq{id} = getelementptr i8, ptr %ap{id}, i64 {o}")
+		lines.append(f"  %az{id} = load i8, ptr %aq{id}")
+		lines.append(f"  %aza{id} = zext i8 %az{id} to i64")
+		lines.append(f"  br label %sa_join{id}")
+		lines.append(f"sa_join{id}:")
+		lines.append(
+			f"  %ar{id} = phi i64 [ %ay{id}, %sa_in{id} ], [ %aza{id}, %sa_heap{id} ]"
+		)
+		lines.append(f"  %abyte{id} = and i64 %ar{id}, 255")
+		lines.append(f"  %aascii{id} = icmp ult i64 %abyte{id}, 128")
+		lines.append(f"  br i1 %aascii{id}, label %sa_done{id}, label %sa_slow{id}")
+		lines.append(f"sa_slow{id}:")
 		lines.append(f"  %sa{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
 		lines.append(
-			f"  %v{id} = call i64 @msrt_string_scalar_at(ptr %sa{id}, i64 %v{off_id}, i8 1, i64 %v{def_id})"
+			f"  %acall{id} = call i64 @msrt_string_scalar_at(ptr %sa{id}, i64 %v{off_id}, i8 1, i64 %v{def_id})"
+		)
+		lines.append(f"  br label %sa_done{id}")
+		lines.append(f"sa_done{id}:")
+		lines.append(
+			f"  %v{id} = phi i64 [ %abyte{id}, %sa_join{id} ], [ %acall{id}, %sa_slow{id} ]"
 		)
 		return true
 	}
