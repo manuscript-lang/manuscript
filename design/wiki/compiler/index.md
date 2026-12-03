@@ -92,3 +92,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [An Int sort by the plain order uses the integer sort](an-int-sort-by-the-plain-order-uses-the-integer-sort.md): `sort_order.ms` recognizes the comparator; sort_1M to C parity.
 - [A bound must name an interface](a-bound-must-name-an-interface.md): `check_bounds` rejects type-parameter, record and built-in bounds.
 - [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, same error type, standalone `?`, dropped Result calls.
+- [A negative list index counts from the end in both backends](a-negative-list-index-counts-from-the-end.md): the check resolves `i + len`; emit it as a weighted branch, not a select.
