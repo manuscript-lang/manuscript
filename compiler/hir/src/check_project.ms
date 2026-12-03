@@ -83,6 +83,7 @@ import (
 	native_reprs from "@natives/native_sigs.ms",
 	AST_NONE,
 	Ast,
+	NK_BLOCK,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_EXTERN_TYPE,
@@ -620,10 +621,9 @@ fn register_project_funcs(
 			ex := mod.ast.rhs(decl).to_int()
 			ret_name := mod.ast.strings.get(mod.ast.extra[ex]).clone()
 			flags := mod.ast.extra[ex + 1]
-			is_ext := is_extern_flag(flags)
-			recv_var := is_recv_var_flag(flags)
 			pcount := mod.ast.extra[ex + 2].to_int()
 			body_node := mod.ast.extra[ex + 3 + pcount * 2]
+			recv_var := is_recv_var_flag(flags)
 			recv_idx := ex + 3 + pcount * 2 + 1
 			recv_id := if recv_idx < mod.ast.extra.length() {
 				mod.ast.extra[recv_idx]
@@ -635,6 +635,19 @@ fn register_project_funcs(
 			} else {
 				""
 			}
+
+			// A stdlib stub (`fn panic(...) Never { ... }`) of a plain function the
+			// runtime has under `msrt_<name>` is that native.
+			native_sym := f"msrt_{raw_name}"
+			is_native_stub := (
+				mod.is_stdlib
+				and recv_id == 0
+				and not is_extern_flag(flags)
+				and mod.ast.tag(body_node) == NK_BLOCK
+				and mod.ast.rhs(body_node) == 0
+				and cx.has_native(native_sym)
+			)
+			is_ext := is_extern_flag(flags) or is_native_stub
 			var pnames = List[String]()
 			var ptypes = List[UInt32]()
 			var pvars = List[Bool]()
@@ -688,7 +701,11 @@ fn register_project_funcs(
 				pdefs.append(HIR_NONE)
 			}
 
-			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
+			mangled := if is_native_stub {
+				native_sym.clone()
+			} else {
+				mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
+			}
 			ret_node := read_fn_ret_node(mod.ast, ex, pcount)
 			ret_ty := if ret_node != AST_NONE {
 				resolve_type_node(cx, mod.ast, ret_node)

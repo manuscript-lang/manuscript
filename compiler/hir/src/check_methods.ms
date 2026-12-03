@@ -5113,14 +5113,7 @@ export fn emit_word_negate(var cx Checker, operand, ty UInt32, move span Span) U
 }
 
 // Whether the runtime has a native called `name`.
-fn has_native(var cx Checker, name String) Bool {
-	if cx.native_names.is_empty() {
-		for sig in native_sigs() {
-			cx.native_names[sig.name.clone()] = true
-		}
-	}
-	return cx.native_names.contains(name)
-}
+fn has_native(var cx Checker, name String) Bool => cx.has_native(name)
 
 // `left op right` on a word type, as C lowers it: the runtime's `msstd_<type>_<word>`,
 // or the word a type without it has instead. A comparison reads `compare` against

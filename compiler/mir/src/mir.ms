@@ -249,6 +249,9 @@ export type MirFunc {
 	ints List[Int]
 	strings List[String]
 	blocks List[MirBlock]
+	// A stdlib stub (`{ ... }`) the compiler has no lowering for: its body is empty, so
+	// a call that reaches it is an error (`reachable_stubs`).
+	is_stub Bool = false
 	param_is_var List[Bool] = []
 	// The values of each constant list a MOP_LIST_CONST_VIEW names.
 	list_consts List[List[Int]] = []

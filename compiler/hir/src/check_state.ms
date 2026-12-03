@@ -369,6 +369,16 @@ fn var Checker.note_status_call(fid UInt32) Void {
 	)
 }
 
+// Whether the runtime has a native called `name`.
+fn var Checker.has_native(name String) Bool {
+	if self.native_names.is_empty() {
+		for sig in native_sigs() {
+			self.native_names[sig.name.clone()] = true
+		}
+	}
+	return self.native_names.contains(name)
+}
+
 // The function of the runtime symbol `sym`, made on first use: no source declares it,
 // and its span is the first use.
 fn var Checker.runtime_fn(
