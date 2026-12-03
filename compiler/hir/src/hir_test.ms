@@ -1453,3 +1453,26 @@ test "generic record constructor infers through nested type shapes and checks ar
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 	expect_equal(hir.funcs.length(), 2)?
 }
+
+test "a Never call ends fallthrough in a value-returning function" {
+	src := """
+		extern fn die() Never
+
+		fn ok_never(flag Bool) Int {
+			if flag {
+				return 1
+			}
+			die()
+		}
+
+		fn still_bad(flag Bool) Int {
+			if flag {
+				return 1
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	msgs := hir.diags.map(d => d.message.clone())
+	expect_equal(msgs.length(), 1)?
+	expect_true(msgs[0].contains("reachable fallthrough in function returning Int"))?
+}

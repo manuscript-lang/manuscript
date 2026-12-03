@@ -1,35 +1,41 @@
 // A function that returns a value ends every path with a return (C:
-// `check/fallthrough.c`).
+// `check/fallthrough.c`), using checked HIR types so `Never` calls stop flow
+// and unresolved calls (`TY_ERROR`) produce `REACH_MAYBE`.
 import (
-	is_extern_flag, read_fn_ret_node from "./check_helpers.ms",
 	Checker from "./check_state.ms",
-	AST_NONE,
-	Ast,
-	NK_BLOCK,
-	NK_BOOL_LIT,
-	NK_BREAK,
-	NK_CONTINUE,
-	NK_EXPR_STMT,
-	NK_FN_DECL,
-	NK_IF,
-	NK_MATCH,
-	NK_RETURN,
-	NK_TYPE_REF,
-	NK_WHILE from "@syntax/ast.ms",
+	HIR_NONE,
+	HK_BLOCK,
+	HK_BOOL_LIT,
+	HK_BREAK,
+	HK_CALL,
+	HK_CONTINUE,
+	HK_EXPR_STMT,
+	HK_IF,
+	HK_IFACE_CALL,
+	HK_INDIRECT_CALL,
+	HK_LOCAL_DEF,
+	HK_LOCAL_SET,
+	HK_MATCH,
+	HK_RETURN,
+	HK_WHILE from "./hir.ms",
+	type_show from "./type_show.ms",
+	TY_ERROR, TY_NEVER, TY_VOID, is_result_ty from "./types.ms",
+	AST_NONE, Ast, NK_BLOCK from "@syntax/ast.ms",
 )
 
 // Whether control can reach the end of a statement.
 REACH_NO Int := 0
+REACH_MAYBE Int := 1
 REACH_YES Int := 2
 
-// Where control goes after a statement or expression: whether it reaches the next
-// one, and whether a `break` of the enclosing loop is reachable inside.
 type Flow {
 	reach Int
 	breaks Bool = false
 }
 
 fn falls() Flow => Flow(reach: REACH_YES)
+
+fn maybe() Flow => Flow(reach: REACH_MAYBE)
 
 fn stops() Flow => Flow(reach: REACH_NO)
 
@@ -38,126 +44,121 @@ fn join(a, b Flow) Flow => Flow(
 	breaks: a.breaks or b.breaks,
 )
 
-// One statement after another: a later one is reached only while the earlier ones
-// fall through.
 fn sequence(before, next Flow) Flow {
 	if before.reach == REACH_NO {
 		return Flow(reach: REACH_NO, breaks: before.breaks)
 	}
+	if before.reach == REACH_MAYBE and next.reach == REACH_YES {
+		return Flow(reach: REACH_MAYBE, breaks: before.breaks or next.breaks)
+	}
+
 	return Flow(reach: next.reach, breaks: before.breaks or next.breaks)
 }
 
-fn block_flow(ast Ast, node UInt32) Flow {
-	if ast.tag(node) != NK_BLOCK { return flow_of(ast, node) }
+fn hir_block_flow(cx Checker, node UInt32) Flow {
+	if node == HIR_NONE { return falls() }
+	if cx.hir.tag(node) != HK_BLOCK { return hir_flow_of(cx, node) }
 
 	var flow = falls()
-	first := ast.lhs(node).to_int()
-	for i in 0..ast.rhs(node).to_int() {
-		flow = sequence(flow, flow_of(ast, ast.extra[first + i]))
+	ex := cx.hir.lhs(node).to_int()
+	count := cx.hir.rhs(node).to_int()
+	for i in 0..count {
+		flow = sequence(flow, hir_flow_of(cx, cx.hir.extra[ex + i]))
 	}
 	return flow
 }
 
-// A match falls through when an arm does; one without arms never does.
-fn match_flow(ast Ast, node UInt32) Flow {
-	ex := ast.rhs(node).to_int()
+fn hir_if_flow(cx Checker, node UInt32) Flow {
+	ex := cx.hir.rhs(node).to_int()
+	then_f := hir_block_flow(cx, cx.hir.extra[ex])
+	else_n := cx.hir.extra[ex + 1]
+	if else_n == HIR_NONE { return join(then_f, falls()) }
+
+	return join(then_f, hir_block_flow(cx, else_n))
+}
+
+fn hir_match_flow(cx Checker, node UInt32) Flow {
+	ex := cx.hir.rhs(node).to_int()
+	arm_count := cx.hir.extra[ex].to_int()
 	var flow = stops()
-	for ai in 0..ast.extra[ex].to_int() {
-		flow = join(flow, block_flow(ast, ast.extra[ex + 1 + ai * 2 + 1]))
+	var pos = ex + 1
+
+	for _ai in 0..arm_count {
+		bind_count := cx.hir.extra[pos + 2].to_int()
+		body := cx.hir.extra[pos + 3 + bind_count * 2]
+		flow = join(flow, hir_block_flow(cx, body))
+		pos += 4 + bind_count * 2
 	}
+
 	return flow
 }
 
-fn branch_flow(ast Ast, node UInt32) Flow {
-	ex := ast.rhs(node).to_int()
-	then_flow := block_flow(ast, ast.extra[ex])
-	else_node := ast.extra[ex + 1]
-	if else_node == 0 { return join(then_flow, falls()) }
-
-	return join(then_flow, block_flow(ast, else_node))
-}
-
-// `while true` leaves only through a break; any other loop may run zero times.
-fn while_flow(ast Ast, node UInt32) Flow {
-	cond := ast.lhs(node)
-	forever := ast.tag(cond) == NK_BOOL_LIT and ast.lhs(cond) == 1
-	body := block_flow(ast, ast.rhs(node))
+fn hir_while_flow(cx Checker, node UInt32) Flow {
+	cond := cx.hir.lhs(node)
+	forever := cx.hir.tag(cond) == HK_BOOL_LIT and cx.hir.lhs(cond) == 1
+	body := hir_block_flow(cx, cx.hir.rhs(node))
 	if not forever or body.breaks { return falls() }
 
 	return stops()
 }
 
-fn flow_of(ast Ast, node UInt32) Flow {
-	tag := ast.tag(node)
-	if tag == NK_RETURN or tag == NK_CONTINUE { return stops() }
-	if tag == NK_BREAK { return Flow(reach: REACH_NO, breaks: true) }
-	if tag == NK_EXPR_STMT { return flow_of(ast, ast.lhs(node)) }
-	if tag == NK_IF { return branch_flow(ast, node) }
-	if tag == NK_MATCH { return match_flow(ast, node) }
-	if tag == NK_WHILE { return while_flow(ast, node) }
-	if tag == NK_BLOCK { return block_flow(ast, node) }
+fn hir_flow_of(cx Checker, node UInt32) Flow {
+	if node == HIR_NONE { return falls() }
+
+	ty := cx.hir.ty(node)
+	if ty == TY_NEVER { return stops() }
+
+	tag := cx.hir.tag(node)
+	if tag == HK_RETURN or tag == HK_CONTINUE { return stops() }
+	if tag == HK_BREAK { return Flow(reach: REACH_NO, breaks: true) }
+	if tag == HK_EXPR_STMT { return hir_flow_of(cx, cx.hir.lhs(node)) }
+
+	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
+		rhs_f := hir_flow_of(cx, cx.hir.rhs(node))
+		if rhs_f.reach != REACH_YES { return rhs_f }
+
+		return falls()
+	}
+
+	if tag == HK_IF { return hir_if_flow(cx, node) }
+	if tag == HK_MATCH { return hir_match_flow(cx, node) }
+	if tag == HK_WHILE { return hir_while_flow(cx, node) }
+	if tag == HK_BLOCK { return hir_block_flow(cx, node) }
+	if (
+		ty == TY_ERROR
+		and (tag == HK_CALL or tag == HK_INDIRECT_CALL or tag == HK_IFACE_CALL)
+	) {
+		return maybe()
+	}
 
 	return falls()
 }
 
-fn is_void_result_ret(ast Ast, ret_node UInt32) Bool {
-	if ret_node == AST_NONE or ast.tag(
-		ret_node
-	) != NK_TYPE_REF { return false }
+export fn check_hir_fallthrough(
+	var cx Checker,
+	fn_idx Int,
+	ast Ast,
+	body_ast UInt32,
+) Void {
+	if fn_idx < 0 or fn_idx >= cx.hir.funcs.length() { return }
+	if body_ast == AST_NONE or ast.tag(
+		body_ast
+	) != NK_BLOCK { return }
 
-	rex := ast.rhs(ret_node).to_int()
-
-	if (ast.lhs(ret_node) == 0 and rex + 1 < ast.extra.length() and ast.extra[rex] == 3) {
-		inner := ast.extra[rex + 1]
-		return (
-			ast.tag(inner) == NK_TYPE_REF
-			and ast.lhs(inner) != 0
-			and ast.strings.get(ast.lhs(inner)) == "Void"
-		)
+	f := cx.hir.funcs[fn_idx].clone()
+	if f.is_extern or f.body == HIR_NONE { return }
+	if f.ret_type == TY_VOID or f.ret_type == TY_NEVER or f.ret_type == TY_ERROR {
+		return
 	}
+	if is_result_ty(f.ret_type) and cx.result_ok(
+		f.ret_type
+	) == TY_VOID { return }
+	if hir_block_flow(cx, f.body).reach != REACH_YES { return }
 
-	if (
-		ast.lhs(ret_node) != 0
-		and ast.strings.get(ast.lhs(ret_node)) == "Result"
-		and rex + 2 < ast.extra.length()
-		and ast.extra[rex + 1] >= 1
-	) {
-		inner := ast.extra[rex + 2]
-		return (
-			ast.tag(inner) == NK_TYPE_REF
-			and ast.lhs(inner) != 0
-			and ast.strings.get(ast.lhs(inner)) == "Void"
-		)
-	}
-
-	return false
-}
-
-export fn check_fallthrough(var cx Checker, ast Ast) Void {
-	for decl in ast.decls {
-		if ast.tag(
-			decl
-		) != NK_FN_DECL or ast.lhs(decl) == 0 { continue }
-
-		ex := ast.rhs(decl).to_int()
-		ret := ast.strings.get(ast.extra[ex]).clone()
-		if ret.is_empty() or ret == "Void" or ret == "Never" { continue }
-		if is_extern_flag(ast.extra[ex + 1]) { continue }
-
-		pcount := ast.extra[ex + 2].to_int()
-		if is_void_result_ret(ast, read_fn_ret_node(ast, ex, pcount)) { continue }
-
-		body := ast.extra[ex + 3 + pcount * 2]
-		if (
-			body == 0
-			or ast.tag(body) != NK_BLOCK
-			or block_flow(ast, body).reach != REACH_YES
-		) { continue }
-
-		cx.report(
-			ast.span(decl).clone(),
-			"MS3000",
-			f"reachable fallthrough in function returning {ret}; end every path with 'return <{ret}>' (or make the last branch return)",
-		)
-	}
+	ret := type_show(cx.hir, f.ret_type)
+	cx.report(
+		f.span.clone(),
+		"MS3000",
+		f"reachable fallthrough in function returning {ret}; end every path with 'return <{ret}>' (or make the last branch return)",
+	)
 }
