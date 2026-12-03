@@ -148,3 +148,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [An arm names a case its type has](an-arm-names-a-case-its-type-has.md): unknown Optional cases, literal arms, lone lowercase names over an enum.
 - [An error leaves the rest of a statement to be read](an-error-leaves-the-rest-of-a-statement-to-be-read.md): for over an unknown name, assignment order, arithmetic beside an error.
 - [A valued `if` hands its branches on](a-valued-if-hands-its-branches-on.md): a branch value is an operand of the `if`, so `Ok(out)` takes `out`; fixes the `slice(..)?` double free.
+- [A view is never dropped by its holder](a-view-is-never-dropped-by-its-holder.md): borrowed struct fields, `for` items from a borrowing `next`, `&` interface results and fields of list entries are views, not owners.
