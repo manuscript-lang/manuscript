@@ -4764,6 +4764,14 @@ fn emit_enum_copy(module MirModule, ei Int, var lines List[String]) Void {
 			en.flat_field_types.length()
 		}
 
+		// A case with no fields is a shared static block the drop never frees, so a
+		// copy reuses it.
+		if en.boxed and end == start {
+			lines.append(f"  store ptr {from}, ptr %dst")
+			lines.append("  br label %done")
+			continue
+		}
+
 		if en.boxed {
 			size := boxed_case_size(module, en, ci)
 			lines.append(f"  %nb{ci} = call ptr @{alloc_fn(module)}(i64 {size})")

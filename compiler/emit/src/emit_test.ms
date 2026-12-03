@@ -4,6 +4,7 @@ import (
 	emit_llvm_ir from "./emit_llvm.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
+	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT64,
 	MIR_TY_INT,
 	MIR_TY_LIST_BASE,
@@ -40,6 +41,7 @@ import (
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SPLIT_FRAME,
 	MOP_WRAP_MUL,
+	MirEnum,
 	MirModule,
 	MirStruct,
 	mir_func_new from "@mir/mir.ms",
@@ -520,4 +522,36 @@ test "emits MOP_MAP_ELEM_ADDR and stores entry pointer into pointer-backed var l
 	expect_true(ir.contains("call ptr @.probe_int."))?
 	expect_true(ir.contains("define internal ptr @.probe_int."))?
 	expect_true(ir.contains("store ptr %v"))?
+}
+
+test "a copy of a boxed enum's case with no fields shares the static block, as the drop leaves it alone" {
+	enum_ty := MIR_TY_ENUM_BASE
+	var f = mir_func_new("copy_demo", false, 0, [enum_ty], MIR_TY_VOID)
+	bb := f.new_block()
+	_d := f.emit(bb, MOP_DROP, enum_ty, 0, MIR_NONE, span_none())
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [f],
+			enums: [
+				MirEnum(
+					name: "Chain",
+					flat_field_types: [MIR_TY_STRING, enum_ty],
+					case_flat_offsets: [0, 0],
+					case_names: ["End", "Link"],
+					boxed: true,
+				)
+			],
+			uses_runtime: true,
+		)
+	)
+	start := ir.index_of("define internal void @.copy_enum.0") or 0
+	body := ir.slice(start, ir.length())
+	unit := body.slice(body.index_of("c0:") or 0, body.index_of("c1:") or 0)
+	expect_true(unit.contains("store ptr %first, ptr %dst"))?
+	expect_true(not unit.contains("call ptr @"))?
+
+	payload := body.slice(body.index_of("c1:") or 0, body.index_of("done:") or 0)
+	expect_true(payload.contains("call ptr @msrt_alloc"))?
 }
