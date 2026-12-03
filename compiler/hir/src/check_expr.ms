@@ -3062,7 +3062,7 @@ fn resolve_alias_use(var cx Checker, ast Ast, use_node, id UInt32) UInt32 {
 		}
 		cx.report(
 			ast.span(use_node).clone(),
-			"MS2001",
+			"MS3000",
 			f"alias {info.name} takes {info.params.length()} type arguments, found {written}; write {sketch}",
 		)
 		return TY_ERROR
@@ -3087,6 +3087,47 @@ export fn check_alias_decl(var cx Checker, id UInt32) Void {
 	if not cx.aliases[id.to_int()].params.is_empty() { return }
 
 	void resolve_alias_target(cx, id, [])
+}
+
+// A generic type written with too few or too many type arguments (none at all
+// included); reports it and returns true.
+fn wrong_type_arity(var cx Checker, ast Ast, ty_node UInt32, name String) Bool {
+	if cx.type_subst.get(name) != null { return false }
+
+	ex := ast.rhs(ty_node).to_int()
+	written := if ex + 1 < ast.extra.length() { ast.extra[ex + 1].to_int() } else { 0 }
+	e_id := cx.enum_id(name)
+	s_id := cx.struct_id(name)
+	var decl = AST_NONE
+	var mod_id = 0
+
+	if e_id != null and cx.enum_decl_nodes.contains(e_id) {
+		decl = cx.enum_decl_nodes[e_id]
+		mod_id = cx.enum_mod_ids[e_id]
+	} else if s_id != null and s_id.to_int() < cx.struct_decl_nodes.length() {
+		decl = cx.struct_decl_nodes[s_id.to_int()]
+		mod_id = cx.struct_mod_ids[s_id.to_int()]
+	}
+
+	if decl == AST_NONE { return false }
+
+	params := cx.mod_asts[mod_id].type_param_info(decl)
+	required := params.filter(p => p.default == AST_NONE).length()
+	if params.is_empty() or (written >= required and written <= params.length()) { return false }
+
+	arity := params.length()
+	sketch := f"{name}[{(1..arity + 1).map(k => f"T{k}").join(", ")}]"
+	shape := if required < arity {
+		f"takes {required} to {arity} type arguments"
+	} else {
+		f"requires {arity} type arguments"
+	}
+	cx.report(
+		ast.span(ty_node).clone(),
+		"MS3000",
+		f"{name} {shape}, found {written}; write {sketch}",
+	)
+	return true
 }
 
 export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
@@ -3185,6 +3226,7 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		if alias_id != null and cx.type_subst.get(name) == null {
 			return resolve_alias_use(cx, ast, ty_node, alias_id)
 		}
+		if wrong_type_arity(cx, ast, ty_node, name) { return TY_ERROR }
 
 		if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
 			tc := ast.extra[ex + 1].to_int()

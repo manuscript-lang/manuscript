@@ -56,7 +56,6 @@ check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
 check diagnostics/names/ms2002-module-does-not-export-jsonerror-std-data
 check diagnostics/names/ms2002-module-does-not-export-listbuilder-std-collections
-check diagnostics/names/ms2002-module-does-not-export-read-line-std
 check diagnostics/names/ms2002-module-does-not-export-read-line-std-2
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-10
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-2
@@ -216,7 +215,6 @@ check diagnostics/types/data-resource
 check diagnostics/types/data-set
 check diagnostics/types/data-unbounded
 check diagnostics/types/destructured-view-needs-clone
-check diagnostics/types/diag-alias-argument-count
 check diagnostics/types/diag-alias-exports-private-type
 check diagnostics/types/diag-borrow-mixed-with-new-value
 check diagnostics/types/diag-borrowed-entry-held-across-remove
@@ -359,7 +357,6 @@ check diagnostics/types/ms3000-requires-the-same-error-type-this-function
 check diagnostics/types/ms3000-the-body-keeps-value-so-the-signature
 check diagnostics/types/ms3000-too-many-positional-arguments-every-parameter-is
 check diagnostics/types/ms3000-too-many-positional-arguments-every-parameter-is-2
-check diagnostics/types/ms3000-trio-takes-2-to-3-type-arguments
 check diagnostics/types/ms3001-expected-b-found-a-in-the-return
 check diagnostics/types/ms3001-expected-set-t-found-void-in-the
 check diagnostics/types/ms3001-expected-shape-found-fn-int-in-the
@@ -441,7 +438,6 @@ check diagnostics/types/testdefaultargumentboundaries-17
 check diagnostics/types/testdefaultargumentboundaries-7
 check diagnostics/types/testdefaulttypeargumentrules-2
 check diagnostics/types/testdefaulttypeargumentrules-4
-check diagnostics/types/testdefaulttypeargumentrules-5
 check diagnostics/types/testdiagnosticfixes-10
 check diagnostics/types/testdiagnosticfixes-5
 check diagnostics/types/testdiagnosticfixes-6
