@@ -1730,13 +1730,19 @@ fn written_enum_ty(var cx Checker, ast Ast, apply UInt32) UInt32 {
 	if ast.tag(target) != NK_IDENT { return TY_ERROR }
 
 	eid := cx.enum_id(ast.strings.get(ast.lhs(target)).clone())
-	if eid == null { return TY_ERROR }
-
 	ex := ast.rhs(apply).to_int()
 	targs := (0..ast.extra[ex].to_int()).map(
 		k => resolve_type_node(cx, ast, ast.extra[ex + 1 + k])
 	)
-	if targs.any(t => t == TY_ERROR) { return TY_ERROR }
+
+	// An argument that names nothing is reported where it is written, whatever the
+	// head is.
+	for k in 0..targs.length() {
+		if targs[k] == TY_ERROR {
+			check_type_node_unknowns(cx, ast, ast.extra[ex + 1 + k])
+		}
+	}
+	if eid == null or targs.any(t => t == TY_ERROR) { return TY_ERROR }
 
 	return instantiate_enum(cx, eid, targs)
 }
@@ -3088,6 +3094,12 @@ export fn check_alias_decl(var cx Checker, id UInt32) Void {
 
 	void resolve_alias_target(cx, id, [])
 }
+
+// The expression of a call argument, without the `name:` it may be written with.
+fn argument_value(
+	ast Ast,
+	raw UInt32,
+) UInt32 => if ast.tag(raw) == NK_NAMED_ARG { ast.rhs(raw) } else { raw }
 
 // A generic type written with too few or too many type arguments (none at all
 // included); reports it and returns true.
@@ -7381,7 +7393,7 @@ fn check_call(
 			return cx.hir.add_node(HK_RES_OK, rty, HIR_NONE, 0, span)
 		}
 
-		arg0 := check_expr(cx, ast, ast.extra[ex + 1])
+		arg0 := check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1]))
 		arg_ty := cx.hir.ty(arg0)
 
 		// With no expected type, the function's own result type stands only when the
@@ -7410,7 +7422,7 @@ fn check_call(
 		and cx.fn_id("error") == null
 	) {
 		arg0 := if argc > 0 {
-			check_expr(cx, ast, ast.extra[ex + 1])
+			check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1]))
 		} else {
 			HIR_NONE
 		}
