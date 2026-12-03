@@ -19,9 +19,18 @@ import (
 	AST_NONE, Ast, NK_FN_DECL, TypeParamInfo from "@syntax/ast.ms",
 )
 
-fn type_variable(var cx Checker, name String, mi Int) UInt32 {
+fn type_variable(var cx Checker, name String, mi Int, unbounded Bool) UInt32 {
 	sid := cx.hir.structs.length().to_uint32() or 0
-	cx.hir.structs.append(HirStruct(sid, name.clone(), [], [], is_iface: true))
+	cx.hir.structs.append(
+		HirStruct(
+			sid,
+			name.clone(),
+			[],
+			[],
+			is_iface: true,
+			unbounded: unbounded,
+		)
+	)
 	cx.iface_types[TY_STRUCT_BASE + sid] = true
 	cx.struct_decl_nodes.append(AST_NONE)
 	cx.struct_mod_ids.append(mi)
@@ -45,7 +54,7 @@ fn argument(var cx Checker, ast Ast, info TypeParamInfo, mi Int) UInt32 {
 		) { return found }
 	}
 
-	return type_variable(cx, info.name, mi)
+	return type_variable(cx, info.name, mi, info.bounds.is_empty())
 }
 
 fn arguments(var cx Checker, ast Ast, decl UInt32, mi Int) List[UInt32] {

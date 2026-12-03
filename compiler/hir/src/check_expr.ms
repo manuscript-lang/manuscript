@@ -5482,7 +5482,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				return cx.emit_block_expr(fn_info.ret_type, [recv_def, call_h], span)
 			}
 
-			if mname == "clone" {
+			if mname == "clone" and not cx.is_free_type_variable(rty) {
 				cx.hir.cloned_nodes.append(recv_val)
 				return recv_val
 			}
