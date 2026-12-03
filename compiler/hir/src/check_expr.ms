@@ -50,6 +50,7 @@ import (
 	report_mismatch from "./check_mismatch.ms",
 	attach_operand_fix, bare_return_message from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
+	builtin_type_args,
 	coerce_expr,
 	infer_type_bindings,
 	intern_set_ty,
@@ -1926,6 +1927,17 @@ fn infer_generic_fn_call(
 	var lambda_args = List[UInt32]()
 	var lambda_nodes = List[UInt32]()
 	var pos_idx = 0
+
+	// A method of a built-in generic reads the receiver's own parameters from the
+	// receiver (`fn List[T].to_set` takes `T` from the list).
+	if recv_ty != null {
+		rargs := builtin_type_args(cx, recv_ty)
+		for k in 0..rargs.length() {
+			if k < callee_ast.receiver_type_param_count(decl) and k < tparams.length() {
+				inferred[tparams[k].clone()] = rargs[k]
+			}
+		}
+	}
 
 	for ai in 0..argc {
 		raw_a := call_ast.extra[call_ex + 1 + ai]

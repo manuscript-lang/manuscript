@@ -420,7 +420,13 @@ fn mangle_project_fn(
 ) String {
 	if not recv_name.is_empty() {
 		rty := cx.resolve_type(recv_name)
-		sname := if is_struct_ty(rty) {
+
+		// The prelude declares `List`, `Map` and `Set` as extern types, but a value of
+		// one is the built-in collection: its methods are found by the plain name.
+		builtin := recv_name == "List" or recv_name == "Map" or recv_name == "Set"
+		sname := if builtin {
+			recv_name.clone()
+		} else if is_struct_ty(rty) {
 			cx.hir.structs[struct_idx(rty)].name.clone()
 		} else if is_enum_ty(rty) {
 			cx.hir.enums[enum_idx(rty)].name.clone()
