@@ -523,3 +523,53 @@ test "the close of a binding not taken is skipped" {
 	own := check_ownership(hir)
 	expect_true(own.funcs[with_name(hir, "run")].skip_closes.length() >= 1)?
 }
+
+test "bound or-view cannot be moved without clone" {
+	src := """
+		type Box {
+			s String
+		}
+
+		fn first_box(xs List[String]) Box {
+			v := xs.first() or "none"
+			return Box(v)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 1)?
+	expect_true(own.diags[0].message.starts_with("`v` is a view of another value"))?
+}
+
+test "assigning list element to var or field requires clone" {
+	src := """
+		type Box {
+			s String
+		}
+
+		fn last(xs List[String]) String {
+			var best = ""
+			best = xs[xs.length() - 1]
+			return best
+		}
+
+		fn boxed(xs List[String]) Box {
+			var b = Box("")
+			b.s = xs[0]
+			return b
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 2)?
+	expect_true(
+		own.diags[0].message.starts_with(
+			"`xs[xs.length() - 1]` belongs to `xs`"
+		)
+	)?
+	expect_true(own.diags[1].message.starts_with("`xs[0]` belongs to `xs`"))?
+}

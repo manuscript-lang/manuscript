@@ -85,6 +85,7 @@ import (
 	HK_NULLABLE_WRAP,
 	HK_OR,
 	HK_PRINT,
+	HK_PTR_STORE,
 	HK_RES_ERR,
 	HK_RES_OK,
 	HK_RETURN,
@@ -137,6 +138,7 @@ type OwnChecker {
 	// The record types with a `close` method, by struct index.
 	resources &List[Bool]
 	tables &List[LineTable]
+	sources &List[String]
 	func &HirFunc
 	state List[UInt8]
 	exit_drops List[DropSite]
@@ -788,6 +790,18 @@ fn OwnChecker.path_text(id UInt32) String {
 		}
 		if self.hir.tag(at) == HK_LOCAL_GET {
 			return f"{base}[{self.func.local_names[self.hir.lhs(at).to_int()]}]"
+		}
+
+		sp := self.hir.span(id)
+		file := sp.file.to_int()
+
+		if file < self.sources.length() {
+			src := self.sources[file]
+			s := sp.start.to_int()
+			e := sp.end.to_int()
+			if s >= 0 and e > s and e <= src.length() {
+				return src.slice(s, e).clone()
+			}
 		}
 
 		return ""
@@ -1529,6 +1543,12 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
+	if tag == HK_PTR_STORE {
+		self.change(self.hir.lhs(id), id)
+		self.check_expr(self.hir.rhs(id), true)
+		return
+	}
+
 	if tag == HK_LIST_SET {
 		ex := self.hir.rhs(id).to_int()
 
@@ -1982,6 +2002,7 @@ fn own_checker_new(
 	hold cloned,
 	resources List[Bool],
 	hold tables List[LineTable],
+	hold sources List[String],
 	hold func HirFunc,
 	move last_use,
 	last_by List[Int],
@@ -2011,6 +2032,7 @@ fn own_checker_new(
 		cloned: cloned,
 		resources: resources,
 		tables: tables,
+		sources: sources,
 		func: func,
 		state: state,
 		exit_drops: List[DropSite](),
@@ -2050,6 +2072,7 @@ fn check_func_ownership(
 	func HirFunc,
 	var diags List[Diagnostic],
 	tables List[LineTable],
+	sources List[String],
 	cloned List[Bool],
 	closures Map[UInt32, UInt32],
 	resources List[Bool],
@@ -2074,6 +2097,7 @@ fn check_func_ownership(
 			cloned,
 			resources,
 			tables,
+			sources,
 			func,
 			last_use.clone(),
 			last_by.clone(),
@@ -2121,7 +2145,11 @@ fn check_func_ownership(
 }
 
 // `tables` are the line tables of the modules, by file; messages that name a position need them.
-export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult {
+export fn check_ownership(
+	hir HirModule,
+	tables List[LineTable] = [],
+	sources List[String] = [],
+) OwnResult {
 	var funcs = List[FnOwnFacts]()
 	var diags = List[Diagnostic]()
 	var cloned = hir.tags.map(t => false)
@@ -2157,6 +2185,7 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 			f,
 			scratch,
 			tables,
+			sources,
 			cloned,
 			closures,
 			resources,
@@ -2172,6 +2201,7 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 				f,
 				diags,
 				tables,
+				sources,
 				cloned,
 				closures,
 				resources,

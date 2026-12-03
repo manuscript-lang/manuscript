@@ -1077,6 +1077,45 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		return self.bind_looking(into, value, node)
 	}
 
+	// `v := xs.first()` / `v := m.get(k)` views an entry of the collection.
+	if (
+		not self.flow.mutable[into.to_int()]
+		and (vtag == HK_MAP_GET or vtag == HK_LIST_GET_OPT)
+	) {
+		at := self.place_of(self.hir.lhs(value))
+
+		if at != NO_PLACE {
+			self.operand(self.hir.rhs(value), USE_READ)
+			self.flow.blocks[self.cur].events.append(Event(FE_LOOK, at, node, into))
+			return true
+		}
+	}
+
+	// `v := xs.first() or d` views the part of `xs` or a default its scope keeps.
+	if vtag == HK_NULLABLE_OR and not self.flow.mutable[into.to_int()] {
+		lhs := self.hir.lhs(value)
+		ltag := self.hir.tag(lhs)
+
+		if (
+			(ltag == HK_STRUCT_INIT or ltag == HK_CALL)
+			and self.bind_looking(into, lhs, node)
+		) {
+			self.maybe(value, self.hir.rhs(value), USE_READ)
+			return true
+		}
+
+		if ltag == HK_MAP_GET or ltag == HK_LIST_GET_OPT {
+			at := self.place_of(self.hir.lhs(lhs))
+
+			if at != NO_PLACE {
+				self.operand(self.hir.rhs(lhs), USE_READ)
+				self.maybe(value, self.hir.rhs(value), USE_READ)
+				self.flow.blocks[self.cur].events.append(Event(FE_LOOK, at, node, into))
+				return true
+			}
+		}
+	}
+
 	// A compiler temporary copies elements for sorting and the like: only a bare name
 	// is a view for it.
 	if self.flow.temps[into.to_int()] and vtag != HK_LOCAL_GET { return false }
