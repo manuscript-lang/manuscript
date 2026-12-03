@@ -982,15 +982,24 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			self.cur = arm
 			self.open_scope()
 
-			// A pattern binding views the scrutinee: it never owns the payload on its
-			// own.
+			// A pattern binding views a named scrutinee, or takes from a fresh temp
+			// scrutinee (`match x.clone() { Help(t) => ... }`) via FE_BIND.
+			scrut_temp := (
+				scrut != NO_PLACE
+				and bc == 1
+				and self.flow.temps[
+					self.flow.places.root(scrut).to_int()
+				]
+			)
+
 			for b in 0..bc {
 				bound := self.hir.extra[at + 3 + b * 2]
 				self.declare(bound)
 
 				if scrut != NO_PLACE and not self.flow.copies[bound.to_int()] {
+					kind := if scrut_temp { FE_BIND } else { FE_LOOK }
 					self.flow.blocks[self.cur].events.append(
-						Event(FE_LOOK, scrut, id, bound)
+						Event(kind, scrut, id, bound)
 					)
 				} else {
 					self.flow.copies[bound.to_int()] = true
@@ -1379,7 +1388,7 @@ fn var Builder.note_held_borrow(value, at UInt32) Void {
 	if callee >= self.hir.funcs.length() { return }
 
 	func := self.hir.funcs[callee]
-	if not func.ret_borrow and not type_looks(self.hir, func.ret_type) { return }
+	if not func.ret_borrow { return }
 	if type_copies(self.hir, self.hir.ty(shown)) { return }
 
 	// A lender that hands a fresh value back whole gives its binder that value.
@@ -1561,6 +1570,7 @@ fn var Builder.stmt(id UInt32) Void {
 				or rtag == HK_RES_UNWRAP_OK
 				or rtag == HK_RES_UNWRAP_ERR
 				or rtag == HK_NULLABLE_UNWRAP
+				or rtag == HK_NULLABLE_WRAP
 			)
 		)
 		looks := rtag == HK_CLOSURE or temp_view
