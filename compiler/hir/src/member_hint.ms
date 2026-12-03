@@ -451,3 +451,59 @@ export fn report_type_member(
 		"",
 	)
 }
+
+// MS2001 for an arm that names a lowercase binding where the matched enum has no such
+// case: only an Optional's arm binds its payload with a lone name.
+export fn report_binding_not_a_case(
+	var cx Checker,
+	move span Span,
+	name,
+	enum_name String,
+	cases List[String],
+) Void {
+	emit_point_resolution(
+		cx,
+		span.file,
+		span.start,
+		"MS2001",
+		f"'{name}' is not a case of {enum_name}; a lone lowercase name binds an Optional's payload, but this is not an Optional; use '_' for a catch-all arm, or one of the cases: {suggest_list(cases, 12)}",
+		false,
+		Span(0, 0, 0),
+		"",
+	)
+}
+
+// MS2001 for an arm over an Optional that names a case it does not have (`Some(v)`,
+// `None`); a close name is suggested.
+export fn report_unknown_optional_case(
+	var cx Checker,
+	move span Span,
+	name String,
+) Void {
+	close := suggest_closest(name, ["null", "some"])
+	hint := if close == null { "" } else { f"; did you mean '{close or ""}'?" }
+	emit_point_resolution(
+		cx,
+		span.file,
+		span.start,
+		"MS2001",
+		f"unknown case {name} of Optional; cases: null, some{hint}",
+		false,
+		Span(0, 0, 0),
+		"",
+	)
+}
+
+// MS2001 for a literal arm over an Optional.
+export fn report_optional_literal_arm(var cx Checker, move span Span) Void {
+	emit_point_resolution(
+		cx,
+		span.file,
+		span.start,
+		"MS2001",
+		"a literal pattern cannot match Optional; literals match only Int, String or Bool, so match one of the cases: null, some",
+		false,
+		Span(0, 0, 0),
+		"",
+	)
+}
