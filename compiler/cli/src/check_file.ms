@@ -286,6 +286,10 @@ export type CheckedInput {
 	// The checker's facts; null when the project graph's own diagnostics stopped the
 	// check.
 	hir HirModule?
+	// The graph `hir` was made from and the packages attached to it, for the passes
+	// that read both (lint); null with `hir`.
+	graph ProjectGraph?
+	packages List[Package] = []
 	diags List[Diagnostic] = []
 }
 
@@ -432,6 +436,8 @@ export fn check_input(file String, all_std Bool) CheckedInput {
 	}
 
 	input.hir = hir
+	input.graph = graph.clone()
+	input.packages = attached_packages(file)
 	return input
 }
 

@@ -5,7 +5,7 @@
 // `occurrences.ms` within a module, from the imports that bring a name into another,
 // and from the calls the checker resolved to a function.
 import (
-	declaration_comment from "./doc_comment.ms",
+	declaration_comment_in from "./doc_comment.ms",
 	directives_above, directives_header, source_lines from "./effect_directives.ms",
 	format_source from "./fmt.ms",
 	decl_name, interface_methods from "./guide.ms",
@@ -364,6 +364,7 @@ export fn project_matches(
 		if shown[m].is_empty() { continue }
 
 		source := graph.modules[m].source
+		lines := source_lines(source)
 
 		for d in declared_in(graph, m) {
 			rank := symbol_name_rank(d.name, query)
@@ -400,8 +401,8 @@ export fn project_matches(
 					header,
 					one_spaced(
 						first_sentence(
-							declaration_comment(
-								source,
+							declaration_comment_in(
+								lines,
 								d.at,
 								at.line,
 							)

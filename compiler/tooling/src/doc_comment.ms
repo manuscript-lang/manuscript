@@ -1,9 +1,8 @@
 // The doc comments of a declaration: the `//` lines and block comments directly above
 // it, or a trailing `//` on its line (src/tooling/doc_comment.c).
 import (
-	min from "@std/math/math.ms",
-
-	fmt_slice, fmt_split_lines, indent_columns from "./fmt_text.ms",
+	SourceLines, line_of_offset, source_lines from "./effect_directives.ms",
+	fmt_slice, indent_columns from "./fmt_text.ms",
 )
 
 ANY_INDENT Int := -1
@@ -13,10 +12,7 @@ fn strip_cr(line String) String {
 	return line.clone()
 }
 
-fn drop_prefix(
-	text String,
-	n Int,
-) String => fmt_slice(text, n, text.to_bytes().length())
+fn drop_prefix(text String, n Int) String => fmt_slice(text, n, text.length())
 
 // The text of a block comment given as whole lines (top to bottom): markers removed,
 // the common indentation of the interior lines removed, and the blank lines next to the
@@ -187,16 +183,6 @@ fn trailing_comment(line_text String) String {
 	return ""
 }
 
-// The 0-based line of byte `offset` in `source`, and the offset where that line starts.
-fn line_of(source String, offset Int) Int {
-	bs := source.to_bytes()
-	var line = 0
-	for i in 0..min(offset, bs.length()) {
-		if bs[i] == 10 { line += 1 }
-	}
-	return line
-}
-
 fn words_among(prefix String, words List[String]) Bool {
 	for word in prefix.split(" ") {
 		w := word.trim()
@@ -206,19 +192,16 @@ fn words_among(prefix String, words List[String]) Bool {
 	return true
 }
 
+// The 0-based line of byte `offset`, and the offset where that line starts.
+fn position_in(lines SourceLines, offset Int) Int => line_of_offset(lines, offset) - 1
+
 // The comment text above the declaration containing `offset`, or empty.
-export fn leading_comment(source String, offset Int) String {
-	bs := source.to_bytes()
-	if offset > bs.length() { return "" }
+export fn leading_comment_in(lines SourceLines, offset Int) String {
+	if offset > lines.length { return "" }
 
-	lines := fmt_split_lines(source)
-	line := line_of(source, offset)
-	var line_start = offset
-	while line_start > 0 and bs[line_start - 1] != 10 {
-		line_start -= 1
-	}
-
-	own_line := fmt_slice(source, line_start, offset)
+	line := position_in(lines, offset)
+	line_start := lines.starts[line]
+	own_line := fmt_slice(lines.texts[line], 0, offset - line_start)
 	prefix := own_line.trim()
 
 	// Names of cases and operations follow their keyword; inline payload fields do not
@@ -235,24 +218,22 @@ export fn leading_comment(source String, offset Int) String {
 	)
 	if not lead and not receiver_method { return "" }
 
-	above := comments_above(lines, line, indent_columns(own_line))
+	above := comments_above(lines.texts, line, indent_columns(own_line))
 	if not above.is_empty() { return above }
 
-	return trailing_comment(lines[line])
+	return trailing_comment(lines.texts[line])
 }
 
 // The names on `// ms: effect NAME` lines in the comment block directly above the
 // declaration at `offset`.
-export fn declared_effects(source String, offset Int) List[String] {
-	bs := source.to_bytes()
-	if offset > bs.length() { return [] }
+export fn declared_effects_in(lines SourceLines, offset Int) List[String] {
+	if offset > lines.length { return [] }
 
-	lines := fmt_split_lines(source)
 	var found = List[String]()
-	var j = line_of(source, offset) - 1
+	var j = position_in(lines, offset) - 1
 
 	while j >= 0 {
-		line := strip_cr(lines[j]).trim_start()
+		line := strip_cr(lines.texts[j]).trim_start()
 		if not line.starts_with("//") { break }
 
 		if line.starts_with("// ms: effect ") {
@@ -267,30 +248,43 @@ export fn declared_effects(source String, offset Int) List[String] {
 // The documentation of the declaration that starts at `offset` (on `line`, 1-based):
 // the comment block directly above its line at any indentation, else its trailing
 // comment; trimmed.
-export fn declaration_comment(source String, offset, line Int) String {
-	bs := source.to_bytes()
-	if line <= 1 or offset > bs.length() { return "" }
+export fn declaration_comment_in(lines SourceLines, offset, line Int) String {
+	if line <= 1 or offset > lines.length { return "" }
 
-	lines := fmt_split_lines(source)
-	var line_start = offset
-	while line_start > 0 and bs[line_start - 1] != 10 {
-		line_start -= 1
-	}
+	at_line := position_in(lines, offset)
 
 	// A name inside a parameter or type-parameter list written on the declaration's own
 	// line belongs to that list; the comment above the line documents the declaration,
 	// not the parameter.
 	var depth = 0
+	before := fmt_slice(lines.texts[at_line], 0, offset - lines.starts[at_line])
 
-	for at in line_start..offset {
-		b := bs[at]
-		if b == 40 or b == 91 { depth += 1 }
-		if b == 41 or b == 93 { depth -= 1 }
+	for ch in before.chars() {
+		if ch == "(" or ch == "[" { depth += 1 }
+		if ch == ")" or ch == "]" { depth -= 1 }
 	}
 
 	if depth > 0 { return "" }
 
-	above := comments_above(lines, line_of(source, offset), ANY_INDENT)
-	docs := if above.is_empty() { trailing_comment(lines[line_of(source, offset)]) } else { above }
+	above := comments_above(lines.texts, at_line, ANY_INDENT)
+	docs := if above.is_empty() { trailing_comment(lines.texts[at_line]) } else { above }
 	return docs.trim().clone()
 }
+
+// The same, for code that reads one declaration of `source`; a loop over a file's
+// declarations splits it once with `source_lines` and calls the `_in` forms.
+export fn leading_comment(source String, offset Int) String => leading_comment_in(
+	source_lines(source),
+	offset,
+)
+
+export fn declared_effects(
+	source String,
+	offset Int,
+) List[String] => declared_effects_in(source_lines(source), offset)
+
+export fn declaration_comment(
+	source String,
+	offset,
+	line Int,
+) String => declaration_comment_in(source_lines(source), offset, line)

@@ -17,10 +17,14 @@ import (
 	working_directory from "@std/os/env.ms",
 	process_info, run from "@std/os/process.ms",
 
-	check_file_report, check_file_report_std from "./check_file.ms",
+	CheckedInput,
+	check_file_report,
+	check_file_report_std,
+	check_input,
+	render_input from "./check_file.ms",
 	known from "./flags.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
-	FixRun, apply_fixes, lint_run from "./lint_command.ms",
+	FixRun, apply_fixes, lint_checked, lint_run from "./lint_command.ms",
 	CheckDocument,
 	EachDocument,
 	EachResult,
@@ -53,8 +57,8 @@ type Step {
 
 fn passed(code Int) String => if code == 0 { "passed" } else { "failed" }
 
-fn types_step(target String) Step {
-	report := check_file_report(target, true, false)
+fn types_step(input CheckedInput) Step {
+	report := render_input(input, true, false)
 	cwd := working_directory().get_or("")
 	shown := report.lines.map(line => display_of(line, cwd))
 	return Step("types", passed(report.code), report.code, report.out.clone(), shown)
@@ -83,10 +87,10 @@ fn fmt_step(target String) Step! {
 	return ok(Step("fmt", passed(code), code, render(fmt_document(outcomes)), lines))
 }
 
-fn lint_step(target String, skipped, deny Bool) Step {
+fn lint_step(inputs List[CheckedInput], skipped, deny Bool) Step {
 	if skipped { return Step("lint", "skipped", 0, "", [], 0, "types failed") }
 
-	found := lint_run([target.clone()], true, deny)
+	found := lint_checked(inputs, true, deny)
 	return Step(
 		"lint",
 		passed(found.code),
@@ -128,9 +132,11 @@ fn test_step(target String, skipped Bool) Step {
 }
 
 fn run_all(target String, json, with_test, deny Bool) Int! {
-	types := types_step(target)
+	// One load and check of the input serves the types and lint steps.
+	inputs := [check_input(target, false)]
+	types := types_step(inputs[0])
 	fmt := fmt_step(target)?
-	lint := lint_step(target, types.code != 0, deny)
+	lint := lint_step(inputs, types.code != 0, deny)
 	var steps = [types, fmt, lint]
 	if with_test {
 		steps.append(test_step(target, steps[0].code != 0))

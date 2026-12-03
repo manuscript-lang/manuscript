@@ -1,6 +1,7 @@
 // Written declarations of the standard library read back from the syntax tree: types,
 // parameters and `fn` headers, as the API reference prints them (src/tooling/guide.c).
 import (
+	SourceLines, source_lines from "./effect_directives.ms",
 	extras from "./lint_walk.ms",
 	AST_NONE,
 	Ast,
@@ -26,6 +27,9 @@ export type GuideFile {
 	ast Ast
 	starts List[UInt32]
 	kinds List[UInt8]
+	// The source's lines, split once for the comments and effects read above
+	// declarations.
+	lines SourceLines
 	mixed, inherent_body Bool = false
 }
 
@@ -43,6 +47,7 @@ export fn guide_file(path, source String, move ast Ast) GuideFile {
 		ast: ast,
 		starts: lexed.tokens.starts.clone(),
 		kinds: lexed.tokens.kinds.clone(),
+		lines: source_lines(source),
 	)
 }
 

@@ -9,7 +9,7 @@ import (
 	working_directory from "@std/os/env.ms",
 	read_file, write_file from "@std/os/fs.ms",
 
-	SourceFix, check_file_report, load_checked from "./check_file.ms",
+	CheckedInput, SourceFix, check_input, render_input from "./check_file.ms",
 	display_of from "./fmt_command.ms",
 	JsonDiag, diagnostics_document from "./report_json.ms",
 	Package from "@project/attach.ms",
@@ -74,7 +74,21 @@ fn package_display(packages List[Package], path String) String? {
 
 // One run over `targets`: the type errors of an input that does not check, else the
 // lint findings of its user modules.
-export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn lint_run(
+	targets List[String],
+	json,
+	deny_warnings Bool,
+) LintRun => lint_checked(
+	targets.map(target => check_input(target, false)),
+	json,
+	deny_warnings,
+)
+
+// As `lint_run`, over inputs already checked, which `ms check` shares with its types
+// step.
+export fn lint_checked(inputs List[CheckedInput], json, deny_warnings Bool) LintRun {
 	cwd := working_directory().get_or("")
 	var diags = List[PrintableDiag]()
 	var sources = Map[String, String]()
@@ -83,8 +97,8 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 	var failed_entries = List[JsonDiag]()
 	var seen = List[String]()
 
-	for target in targets {
-		report := check_file_report(target, json, false)
+	for input in inputs {
+		report := render_input(input, json, false)
 		fixes.extend(report.fixes.clone())
 
 		if report.code != 0 {
@@ -93,22 +107,17 @@ export fn lint_run(targets List[String], json, deny_warnings Bool) LintRun {
 			continue
 		}
 
-		loaded := load_checked(target, true)
-		if loaded.is_error() { continue }
+		graph := input.graph
+		hir := input.hir
+		if graph == null or hir == null { continue }
 
-		project := loaded.get().clone()
-
-		for found in lint_project(
-			project.graph.clone(),
-			project.hir.clone(),
-			project.packages.clone(),
-		) {
-			module := project.graph.modules[found.module].clone()
+		for found in lint_project(graph, hir, input.packages) {
+			module := graph.modules[found.module]
 			if seen.contains(module.path) { continue }
 
 			seen.append(module.path.clone())
 
-			package_name := package_display(project.packages, module.path)
+			package_name := package_display(input.packages, module.path)
 			shown := package_name.clone() or display_of(module.path, cwd)
 			sources.add(shown.clone(), module.source.clone())
 
