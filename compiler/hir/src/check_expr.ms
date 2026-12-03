@@ -2795,10 +2795,6 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		ty := cx.local_types[found.to_int()]
 		get_n := cx.hir.add_node(HK_LOCAL_GET, ty, found, 0, span.clone())
-		if is_struct_ty(ty) and cx.hir.structs[struct_idx(ty)].is_data {
-			cx.hir.cloned_nodes.append(get_n)
-		}
-
 		nt := cx.narrowed.get(name)
 		if nt != null and is_nullable_ty(ty) {
 			return cx.hir.add_node(HK_NULLABLE_UNWRAP, nt, get_n, 0, span)

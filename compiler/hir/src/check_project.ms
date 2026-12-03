@@ -10,7 +10,7 @@ import (
 	check_expr_expected,
 	fn_ref_closure,
 	resolve_type_node from "./check_expr.ms",
-	check_fallthrough from "./check_fallthrough.ms",
+	check_hir_fallthrough from "./check_fallthrough.ms",
 	specialise_unused_generics from "./check_generic.ms",
 	is_extern_flag,
 	is_recv_hold_flag,
@@ -129,7 +129,6 @@ fn register_project_structs(
 		is_std := graph.modules[mi].is_stdlib
 		cx.hir.diags.append_all(ast.diags.clone())
 		check_constants(cx, ast)
-		if not is_std { check_fallthrough(cx, ast) }
 
 		for decl in ast.decls {
 			tag := ast.tag(decl)
@@ -1389,7 +1388,11 @@ fn check_project_hir_opts(
 
 			if not cx.hir.funcs[i].is_extern {
 				cx.hir.funcs[i].body = check_block(cx, mod.ast, cx.body_nodes[i])
+				if not mod.is_stdlib {
+					check_hir_fallthrough(cx, i, mod.ast, cx.body_nodes[i])
+				}
 			}
+
 			cx.type_subst = Map[String, UInt32]()
 			cx.hir.funcs[i].purity = cx.current_purity
 			cx.hir.funcs[i].local_names = cx.local_names.clone()
