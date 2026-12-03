@@ -81,9 +81,11 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Prelude methods on built-in collections](prelude-methods-on-built-in-collections.md): List/Map/Set methods the prelude writes resolve like C.
 - [Test bodies are checked with the program](test-bodies-are-checked-with-the-program.md): plain check reports errors inside test blocks.
 - [Assigning to a non-field has its own message](assigning-a-non-field-has-its-own-message.md): MS3000 after the cause; interface signature unknowns.
+- [Unknown types are reported wherever a type is written](unknown-types-are-reported-everywhere-a-type-is-written.md): `T!E`, generic signatures, lambda annotations.
 - [An inferred copy of a function keeps its defaults](an-inferred-copy-of-a-function-keeps-its-defaults.md): `alias := f` calls `f` directly; bound-method copies still lack defaults.
 - [Standard-library constants resolve like any other constant](stdlib-constants-are-not-special-cased-by-name.md): the `infinity`/`nan` name special case gave wrong values.
 - [Lookups in `Map[Int, V]` and `Map[String, V]` run as an inline probe](int-keyed-map-lookups-probe-in-line.md): one `alwaysinline` probe per slot shape in the LLVM emitter; sets still call the runtime.
 - [`for c in text.chars()` reads the text in place](for-over-chars-reads-the-text-in-place.md): no list of scalars; `String.length` and `is_empty` inline.
+- [Interface vtable slots are MIR thunks the inliner folds](interface-vtable-slots-are-mir-thunks-the-inliner-folds.md): `thunks.ms`; var receivers and large methods keep the text thunk.
 - [Calls through a known closure become direct calls](known-closure-calls-become-direct-calls.md): a closure built and called in one function inlines; leftover `unwinding` tests go; the stack-check wrapper is not a trace frame.
 - [An Int sort by the plain order uses the integer sort](an-int-sort-by-the-plain-order-uses-the-integer-sort.md): `sort_order.ms` recognizes the comparator; sort_1M to C parity.

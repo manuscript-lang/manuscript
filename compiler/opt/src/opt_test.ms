@@ -469,21 +469,30 @@ test "prunes dead functions while preserving main, exported, closure, and iface 
 	opt := optimize_mir(mir)?
 	expect_equal(verify_mir(opt).length(), 0)?
 
-	// Module function table indices must stay stable.
-	expect_equal(opt.funcs.length(), orig_len)?
+	// Module function table indices stay stable; the one interface slot adds its thunk.
+	expect_equal(opt.funcs.length(), orig_len + 1)?
 
 	// Unreachable private helper is pruned.
 	dh := find_func(opt, "dead_helper")
 	expect_true(dh >= 0)?
 	expect_true(opt.funcs[dh].blocks.is_empty())?
 
-	// main, exported_fn, and Dog__greet (iface concrete method) are preserved.
+	// main and exported_fn are preserved.
 	expect_false(opt.funcs[find_func(opt, "main")].blocks.is_empty())?
 	expect_false(opt.funcs[find_func(opt, "exported_fn")].blocks.is_empty())?
 
+	// The vtable slot holds a thunk that has the method folded in, so the method itself
+	// is dead.
+	expect_equal(opt.vtable_thunks.length(), 1)?
+
+	th := find_func(opt, "Dog__greet__iface0")
+	expect_true(th >= 0)?
+	expect_false(opt.funcs[th].blocks.is_empty())?
+	expect_false(opt.funcs[th].ops.contains(MOP_CALL))?
+
 	dg := find_func(opt, "Dog__greet")
 	expect_true(dg >= 0)?
-	expect_false(opt.funcs[dg].blocks.is_empty())?
+	expect_true(opt.funcs[dg].blocks.is_empty())?
 }
 
 test "optimizes 20 functions via parallel batching path" {

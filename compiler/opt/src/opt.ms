@@ -8,6 +8,7 @@ import (
 	inline_module, prune_dead_funcs from "./inline.ms",
 	range_elide_func from "./range.ms",
 	specialize_int_sorts from "./sort_order.ms",
+	add_iface_thunks, drop_uninlined_thunks from "./thunks.ms",
 	MirEnum, MirFunc, MirModule, mir_func_new from "@mir/mir.ms",
 )
 
@@ -104,12 +105,15 @@ export fn optimize_mir(mir MirModule) MirModule! {
 		error_struct_ty: mir.error_struct_ty,
 		native_failure_ty: mir.native_failure_ty,
 		described_natives: mir.described_natives.clone(),
+		vtable_thunks: mir.vtable_thunks.clone(),
 		source_files: mir.source_files.clone(),
 		source_line_starts: mir.source_line_starts.clone(),
 		parks: mir.parks.clone(),
 	)
+	add_iface_thunks(mod)
 	inline_module(mod)
 	specialize_int_sorts(mod)
+	drop_uninlined_thunks(mod)
 	prune_dead_funcs(mod)
 	return ok(mod)
 }

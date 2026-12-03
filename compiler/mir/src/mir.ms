@@ -177,6 +177,9 @@ export type MirBlock {
 	term UInt32
 	// Rarely run: the backends lay it out of the way.
 	cold Bool = false
+	// The exit a call's unwinding test takes: it closes what the function owns and
+	// returns with the byte still set, so the caller's own test leaves too.
+	leaves Bool = false
 }
 
 // A callee body inlined into a function: fault traces show it as a frame of its own,
@@ -233,6 +236,10 @@ export type MirModule {
 	native_failure_ty UInt32 = 0
 	// Natives that take a generic value by address with its type descriptor, by name.
 	described_natives Map[String, List[Int]] = Map[String, List[Int]]()
+	// The thunk of a vtable slot, a function of this module
+	// (`<type>.<interface>.<method
+	// index>` to its index), where the optimizer built one and kept it.
+	vtable_thunks Map[String, UInt32] = Map[String, UInt32]()
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
 	// By function: whether a call to it may park the task or post a fault. A function
@@ -361,3 +368,24 @@ fn var MirFunc.set_scope(id, scope UInt32) Void {
 }
 
 fn MirFunc.is_terminated(blk UInt32) Bool => self.blocks[blk.to_int()].term != MIR_NONE
+
+export THUNK_MARK String := "__iface"
+
+// Whether a function is a vtable thunk: its name is its method's and `__iface` and the
+// interface's number.
+export fn is_iface_thunk(name String) Bool {
+	at := name.last_index_of(THUNK_MARK) or -1
+	if at < 0 { return false }
+
+	digits := name.slice(at + THUNK_MARK.length(), name.length())
+	if digits.is_empty() { return false }
+
+	bytes := digits.view_bytes()
+
+	for k in 0..bytes.length() {
+		b := bytes.get(k)
+		if b < 48 or b > 57 { return false }
+	}
+
+	return true
+}

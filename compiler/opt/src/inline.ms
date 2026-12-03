@@ -20,10 +20,12 @@ import (
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_RET,
+	MOP_UNWINDING,
 	MirBlock,
 	MirFunc,
 	MirModule,
 	MirScope,
+	is_iface_thunk,
 	mir_scope_of from "@mir/mir.ms",
 	span_none from "@syntax/span.ms",
 )
@@ -112,9 +114,17 @@ fn collect_iface_box_targets(
 	cs_name := module.structs[cs_idx].name
 	iface := module.structs[isid]
 
-	for mf_id in iface.iface_methods {
-		mfi := mf_id.to_int()
+	for mi in 0..iface.iface_methods.length() {
+		mfi := iface.iface_methods[mi].to_int()
 		if mfi >= module.funcs.length() { continue }
+
+		// A slot with a thunk is reached through it; the thunk calls the method.
+		thunk := module.vtable_thunks.get(f"{cty}.{isid}.{mi}")
+
+		if thunk != null {
+			out.append(thunk.to_int())
+			continue
+		}
 
 		mname := method_short_name(module.funcs[mfi].name)
 		target := by_name.get(f"{cs_name}__{mname}")
@@ -458,21 +468,28 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	if has_ret { ret_loc = caller.add_local(callee.ret_type) }
 
 	// The callee's body is a scope of the caller; its own scopes nest under it.
-	body_scope := (caller.scopes.length().to_uint32() or 0) + 1
-	caller.scopes.append(
-		MirScope(
-			callee.name.clone(),
-			callee.span.file,
-			mir_scope_of(caller, call_id),
-			call_span.clone(),
+	// A vtable thunk is the frame of its method already, so the method's body is no
+	// scope of its own there.
+	scopes_before := caller.scopes.length().to_uint32() or 0
+	into_thunk := is_iface_thunk(caller.name)
+	body_scope := if into_thunk { mir_scope_of(caller, call_id) } else { scopes_before + 1 }
+	scope_off := if into_thunk { scopes_before } else { scopes_before + 1 }
+	if not into_thunk {
+		caller.scopes.append(
+			MirScope(
+				callee.name.clone(),
+				callee.span.file,
+				mir_scope_of(caller, call_id),
+				call_span.clone(),
+			)
 		)
-	)
+	}
 	for sc in callee.scopes {
 		caller.scopes.append(
 			MirScope(
 				sc.name.clone(),
 				sc.file,
-				if sc.parent == 0 { body_scope } else { body_scope + sc.parent },
+				if sc.parent == 0 { body_scope } else { scope_off + sc.parent },
 				sc.call.clone(),
 			)
 		)
@@ -488,10 +505,26 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	caller.blocks[blk_idx].term = MIR_NONE
 	caller.ops[ci] = 0
 
+	// The call is followed by its unwinding test: a callee exit that leaves with the
+	// byte set goes to that test's leave block, as the test would send it.
+	var leave_to = MIR_NONE
+	if (
+		tail_insts.length() == 1
+		and orig_term != MIR_NONE
+		and caller.ops[tail_insts[0].to_int()] == MOP_UNWINDING
+		and caller.ops[orig_term.to_int()] == MOP_BRIF
+		and caller.a[orig_term.to_int()] == tail_insts[0]
+	) {
+		leave_to = caller.extra[caller.b[orig_term.to_int()].to_int()]
+	}
+
 	// Allocate callee blocks + continuation block.
 	blk_base := caller.blocks.length().to_uint32() or 0
+
 	for idx in 0..callee.blocks.length() {
-		caller.new_block()
+		made_blk := caller.new_block()
+		caller.blocks[made_blk.to_int()].cold = callee.blocks[idx].cold
+		caller.blocks[made_blk.to_int()].leaves = callee.blocks[idx].leaves
 	}
 
 	cont_blk := caller.new_block()
@@ -546,7 +579,7 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 			inner := mir_scope_of(callee, cid)
 			caller.set_scope(
 				new_id,
-				if inner == 0 { body_scope } else { body_scope + inner },
+				if inner == 0 { body_scope } else { scope_off + inner },
 			)
 		}
 	}
@@ -602,7 +635,9 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 					tspan.clone(),
 				)
 			}
-			caller.terminate(dst_blk, MOP_JMP, cont_blk, 0, tspan)
+
+			target := if callee.blocks[cb].leaves and leave_to != MIR_NONE { leave_to } else { cont_blk }
+			caller.terminate(dst_blk, MOP_JMP, target, 0, tspan)
 		}
 	}
 
