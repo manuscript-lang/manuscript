@@ -1,7 +1,9 @@
+// ms: allow_effect std.fs.read
+
 import (
 	expect_equal from "@std/test/test.ms",
 
-	ST_LIVE, ST_MAYBE, ST_MOVED, analyze, step, unusable from "./facts.ms",
+	ST_LIVE, ST_MAYBE, ST_MOVED, analyze, step from "./facts.ms",
 	FE_DEF, FE_END, FE_MOVE, Flow, build, cloned_of from "./flow.ms",
 	check_ast from "@hir/check.ms",
 	HirModule from "@hir/hir.ms",
@@ -60,10 +62,7 @@ test "a returned owner is defined, moved, then its scope ends" {
 	expect_equal(flow.unhandled.length(), 0)?
 
 	s := local(hir, 0, "s")
-	var kinds = List[UInt8]()
-	for event in flow.blocks[0].events {
-		if event.place == s { kinds.append(event.kind) }
-	}
+	kinds := flow.blocks[0].events.filter(e => e.place == s).map(e => e.kind)
 	expect_equal(kinds, [FE_DEF, FE_MOVE, FE_END])?
 }
 

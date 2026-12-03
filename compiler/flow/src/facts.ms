@@ -82,14 +82,8 @@ fn run(flow Flow, block Int, var state List[UInt8]) Void {
 
 export fn analyze(flow Flow) Facts {
 	count := flow.places.count()
-	var entry = List[List[UInt8]]()
-	for _b in 0..flow.blocks.length() {
-		entry.append(List[UInt8]())
-	}
-
-	var start = List[UInt8]()
-	for _p in 0..count { start.append(ST_UNINIT) }
-	entry[0] = start
+	var entry = flow.blocks.map(b => List[UInt8]())
+	entry[0] = (0..count).map(p => ST_UNINIT)
 
 	var work = [0]
 

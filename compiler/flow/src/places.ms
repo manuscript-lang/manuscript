@@ -59,9 +59,8 @@ fn Places.root(place UInt32) UInt32 {
 fn Places.within(outer, inner UInt32) Bool {
 	var at = inner
 
-	while true {
+	while at != NO_PLACE {
 		if at == outer { return true }
-		if self.parent[at.to_int()] == NO_PLACE { return false }
 
 		at = self.parent[at.to_int()]
 	}
