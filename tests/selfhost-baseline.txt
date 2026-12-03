@@ -26,8 +26,6 @@ check diagnostics/names/format-testformatexpressionlayouts-7
 check diagnostics/names/format-testformatexpressionlayouts-8
 check diagnostics/names/format-testformatparagraphs-10
 check diagnostics/names/format-testformatparagraphs-9
-check diagnostics/names/format-testformatpipedotstep-1
-check diagnostics/names/format-testformatpipedotstep-2
 check diagnostics/names/list-max-not-comparable
 check diagnostics/names/list-sum-strings
 check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with
@@ -41,7 +39,6 @@ check diagnostics/names/ms2001-unknown-binding-affine-declare-it-with-affine-2
 check diagnostics/names/ms2001-unknown-binding-entries-declare-it-with-entries
 check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-append-on-void
-check diagnostics/names/ms2001-unknown-or-ambiguous-member-foo-on-int
 check diagnostics/names/ms2001-unknown-type-choice-declare-it-with-type-2
 check diagnostics/names/ms2001-unknown-type-state-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
@@ -81,8 +78,6 @@ check diagnostics/names/testpatternbindingadvisory-8
 check diagnostics/names/testpreludenamescannotberedeclared-10
 check diagnostics/names/testpreludenamescannotberedeclared-8
 check diagnostics/names/testpreludenamescannotberedeclared-9
-check diagnostics/names/testunknownmemberreportsonce-2
-check diagnostics/names/testunknownmemberreportsonce-3
 check diagnostics/names/testvisitorincludesassignmenttargetbeforevalue-1
 check diagnostics/names/unknown-member-on-function-or-bounded-variable
 check diagnostics/ownership/borrow-of-temporary-copy
@@ -381,7 +376,6 @@ check diagnostics/types/scripts-repo-check-teststandardsyntaxgate-2
 check diagnostics/types/self-type-in-result
 check diagnostics/types/self-type-mismatch
 check diagnostics/types/shape-interface-mismatch
-check diagnostics/types/sized-conversions-reject
 check diagnostics/types/sized-int-literal-range
 check diagnostics/types/sized-mixed-operands
 check diagnostics/types/slice-get-default-borrows-list

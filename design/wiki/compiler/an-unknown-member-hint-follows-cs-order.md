@@ -5,3 +5,5 @@
 Names come from `member_names`: struct fields, `intrinsic_members` for built-in scalars and String, and the functions the prelude declares on List, Map, Set, Result and Optional, found through `fn_names`. Not yet ported: the bound-based hints for a type variable, and the removed nullable methods.
 
 A `for` over a non-iterable, unary `-` on a non-number and `<` on a type with no order use C's wording ("for requires List, Set, Map, a ReadStream, or an Iterator"; "unary - requires a numeric operand, found T"; "ordering requires Comparable operands").
+
+The `available:` list of a number omits `to_string` and `clone`, as C does (a String's own `to_string` is omitted too).
