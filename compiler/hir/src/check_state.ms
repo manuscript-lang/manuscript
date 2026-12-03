@@ -139,6 +139,9 @@ export type Checker {
 	alias_index Map[String, UInt32] = Map[String, UInt32]()
 	mod_alias_scopes List[Map[String, UInt32]] = []
 	aliases List[AliasInfo] = []
+	// Records and interfaces whose generic applications never end (`check_finite.ms`):
+	// they are not instantiated.
+	unbounded_structs Set[UInt32] = Set[UInt32]()
 	// The functions each module names (its own and its imports), for defaults evaluated
 	// at a call elsewhere.
 	mod_fn_scopes List[Map[String, UInt32]] = []
