@@ -1517,6 +1517,9 @@ fn var Builder.stmt(id UInt32) Void {
 				or rtag == HK_LIST_GET_OPT
 				or rtag == HK_MAP_GET
 				or rtag == HK_ENUM_FIELD
+				or rtag == HK_RES_UNWRAP_OK
+				or rtag == HK_RES_UNWRAP_ERR
+				or rtag == HK_NULLABLE_UNWRAP
 			)
 		)
 		looks := rtag == HK_CLOSURE or temp_view
