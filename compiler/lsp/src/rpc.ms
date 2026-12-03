@@ -80,5 +80,5 @@ fn var FrameReader.next() String? {
 
 // The framed bytes of `body`: header, blank line, then the text.
 export fn frame(body String) String {
-	return f"Content-Length: {body.to_bytes().length()}\r\n\r\n{body}"
+	return f"Content-Length: {body.length()}\r\n\r\n{body}"
 }

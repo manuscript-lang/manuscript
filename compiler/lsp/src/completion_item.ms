@@ -27,7 +27,7 @@ fn lower(b UInt8) UInt8 => if b >= 65 and b <= 90 { b + 32 } else { b }
 
 // Whether the letters of `query` appear in `name` in order, ignoring case.
 export fn name_matches(name, query String) Bool {
-	q := query.to_bytes()
+	q := query.view_bytes()
 	var at = 0
 	for b in name.to_bytes().values() {
 		if at < q.length() and lower(b) == lower(q[at]) { at += 1 }

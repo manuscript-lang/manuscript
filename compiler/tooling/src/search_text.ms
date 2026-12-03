@@ -11,8 +11,8 @@ export fn one_spaced(text String) String {
 // Whether the bytes of `needle` appear in `haystack` in order, not necessarily next to
 // each other.
 export fn is_subsequence(needle, haystack String) Bool {
-	n := needle.to_bytes()
-	h := haystack.to_bytes()
+	n := needle.view_bytes()
+	h := haystack.view_bytes()
 	var i = 0
 	for byte in h.values() {
 		if i < n.length() and n[i] == byte { i += 1 }
@@ -23,8 +23,8 @@ export fn is_subsequence(needle, haystack String) Bool {
 // The edit distance of `a` and `b` (insert, delete, replace, swap of neighbors);
 // `limit + 1` when the lengths already differ by more than `limit`.
 export fn edit_distance(a, b String, limit Int) Int {
-	x := a.to_bytes()
-	y := b.to_bytes()
+	x := a.view_bytes()
+	y := b.view_bytes()
 	diff := if x.length() > y.length() { x.length() - y.length() } else { y.length() - x.length() }
 	if diff > limit { return limit + 1 }
 
@@ -58,7 +58,7 @@ fn fold(text String) String {
 }
 
 fn prefix_bytes(text String, n Int) String {
-	return text.to_bytes().view(0, n).decode_utf8() or ""
+	return text.view_bytes().view(0, n).decode_utf8() or ""
 }
 
 fn loose_rank(name, query String) Int {
@@ -69,8 +69,8 @@ fn loose_rank(name, query String) Int {
 	) { return 1 }
 	if name.contains(query) { return 2 }
 
-	nb := name.to_bytes()
-	qb := query.to_bytes()
+	nb := name.view_bytes()
+	qb := query.view_bytes()
 	if (
 		qb.length() >= 3
 		and nb.length() > 0

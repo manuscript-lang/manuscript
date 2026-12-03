@@ -89,7 +89,7 @@ fn module_hints(
 	shown String,
 	found List[Occurrence],
 ) List[TypeHint] {
-	bytes := source.to_bytes()
+	bytes := source.view_bytes()
 	var out = List[TypeHint]()
 	var line = 0
 	var line_start = 0

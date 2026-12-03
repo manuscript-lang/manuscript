@@ -23,14 +23,14 @@ fn block_text(lines List[String]) String {
 	first := if first0.starts_with("/*") { drop_prefix(first0, 2) } else { "" }
 	last0 := strip_cr(lines[count - 1].trim_end())
 	last := if last0.ends_with("*/") {
-		fmt_slice(last0, 0, last0.to_bytes().length() - 2)
+		fmt_slice(last0, 0, last0.length() - 2)
 	} else {
 		last0.clone()
 	}
 
 	if count == 1 {
 		one := if first.ends_with("*/") {
-			fmt_slice(first, 0, first.to_bytes().length() - 2)
+			fmt_slice(first, 0, first.length() - 2)
 		} else {
 			first.clone()
 		}
@@ -123,7 +123,7 @@ fn comments_above(lines List[String], line, indent Int) String {
 // The end of the text literal that opens at `start` of `line` (a quote, or `f"`), or 0
 // when it never closes.
 fn quoted_end(line String, start Int) Int {
-	bs := line.to_bytes()
+	bs := line.view_bytes()
 	var i = start
 	if bs[i] == 102 { i += 1 }
 	i += 1
@@ -152,7 +152,7 @@ fn is_word_byte(b UInt8) Bool => (
 // The `//` comment that follows code on `line`; text literals on the line are skipped.
 fn trailing_comment(line_text String) String {
 	line := strip_cr(line_text)
-	bs := line.to_bytes()
+	bs := line.view_bytes()
 	var i = 0
 
 	while i < bs.length() {

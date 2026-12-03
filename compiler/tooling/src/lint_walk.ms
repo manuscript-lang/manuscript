@@ -116,7 +116,7 @@ fn is_name_char(b UInt8) Bool {
 
 // The identifier words written inside the `{...}` interpolations of an f-string's text.
 export fn interpolation_words(text String) List[String] {
-	bs := text.to_bytes()
+	bs := text.view_bytes()
 	var words = List[String]()
 	var depth = 0
 	var i = 0

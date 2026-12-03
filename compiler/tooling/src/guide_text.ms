@@ -172,7 +172,7 @@ export fn type_arguments(file GuideFile, decl UInt32) String {
 fn trimmed(text String) String {
 	var from = 0
 	var to = text.length()
-	bytes := text.to_bytes()
+	bytes := text.view_bytes()
 	while from < to and is_blank(bytes[from]) {
 		from += 1
 	}
