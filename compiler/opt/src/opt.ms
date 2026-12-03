@@ -105,6 +105,7 @@ export fn optimize_mir(mir MirModule) MirModule! {
 		described_natives: mir.described_natives.clone(),
 		source_files: mir.source_files.clone(),
 		source_line_starts: mir.source_line_starts.clone(),
+		parks: mir.parks.clone(),
 	)
 	inline_module(mod)
 	prune_dead_funcs(mod)

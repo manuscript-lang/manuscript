@@ -204,6 +204,10 @@ export type MirFunc {
 	strings List[String]
 	blocks List[MirBlock]
 	param_is_var List[Bool] = []
+	// The function this one only calls, with its own parameters, and returns what it
+	// returns: the stack check of a function whose code moved to `<name>.body`. The call
+	// reuses the frame, so the check is not a frame of its own in a fault trace.
+	tail_callee Int = -1
 	local_is_ptr List[Bool] = []
 	scopes List[MirScope] = []
 	// The scope of each instruction, as long as the last instruction that has one; a
@@ -231,6 +235,9 @@ export type MirModule {
 	described_natives Map[String, List[Int]] = Map[String, List[Int]]()
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
+	// By function: whether a call to it may park the task or post a fault. A function
+	// past the end of the list, or a module without the list, is taken to.
+	parks List[Bool] = []
 }
 
 export fn mir_result_ok(m MirModule, ty UInt32) UInt32 {
