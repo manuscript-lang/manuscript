@@ -181,6 +181,13 @@ static void start_allocs(void) {
   alloc_sizes = ms_alloc_zeroed(MAX_SAMPLES * sizeof *alloc_sizes);
 }
 
+/* Called once the tables are installed: a sample reads them where nothing may allocate, so they are made now. */
+void ms_profile_prepare(void) {
+  if (atomic_load(&active)) {
+    (void)ms_frames_tables();
+  }
+}
+
 void ms_profile_start(void) {
   MsString path;
   if (!ms_env_get("MS_PROFILE", &path)) {
