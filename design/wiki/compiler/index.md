@@ -141,3 +141,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A statement ends at its line](a-statement-ends-at-its-line.md): `Parser.end_statement` and `end_hint`, "expected end of statement" with C's advice.
 - [A type name is followed only by an enum case](a-type-name-is-followed-only-by-an-enum-case.md): `report_type_member`, `Box.value`, `Int.parse(...)`, `Optional[Int].null`.
 - [A declaration may not reuse a name](a-declaration-may-not-reuse-a-name.md): `report_declared_name`, prelude constructors, duplicates, ambiguous cases in calls.
+- [An arm names a case its type has](an-arm-names-a-case-its-type-has.md): unknown Optional cases, literal arms, lone lowercase names over an enum.

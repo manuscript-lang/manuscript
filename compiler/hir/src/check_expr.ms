@@ -145,9 +145,12 @@ import (
 	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
 	PURITY_TOTAL from "./hir.ms",
+	report_binding_not_a_case,
+	report_optional_literal_arm,
 	report_type_member,
 	report_unknown_case,
 	report_unknown_member,
+	report_unknown_optional_case,
 	type_named_before_member from "./member_hint.ms",
 	check_type_node_unknowns,
 	is_prelude_type_name,
@@ -6091,12 +6094,37 @@ fn check_match_arms(
 	var other_packed = List[UInt32]()
 	var res_ty = TY_VOID
 	var arm_bodies = List[UInt32]()
+	var bad_arm = false
 
 	for ai in 0..arm_count {
 		pat_ast := ast.extra[ex + 1 + ai * 2]
 		body_ast := ast.extra[ex + 1 + ai * 2 + 1]
 		saved_locals := cx.locals.clone()
 		var ptag = ast.tag(pat_ast)
+		var arm_mark = -1
+
+		// An arm over an Optional that names no case of it is reported once; its
+		// body reads no names, as C walks it for its types only.
+		if is_nullable_ty(scrut_ty) {
+			written := optional_arm_name(ast, pat_ast)
+
+			if ptag == NK_INT_LIT or ptag == NK_STR_LIT or ptag == NK_BOOL_LIT {
+				report_optional_literal_arm(cx, ast.span(pat_ast).clone())
+				bad_arm = true
+				arm_mark = cx.hir.diags.length()
+				ptag = 0
+			} else if (
+				not written.is_empty()
+				and written != "null"
+				and written != "some"
+				and starts_uppercase(written)
+			) {
+				report_unknown_optional_case(cx, ast.span(pat_ast).clone(), written)
+				bad_arm = true
+				arm_mark = cx.hir.diags.length()
+				ptag = 0
+			}
+		}
 
 		if (
 			is_enum_ty(scrut_ty)
@@ -6169,6 +6197,17 @@ fn check_match_arms(
 						span.clone(),
 					)
 				} else {
+					if is_enum_ty(scrut_ty) and starts_lowercase(cname) {
+						en := cx.hir.enums[enum_idx(scrut_ty)].clone()
+						report_binding_not_a_case(
+							cx,
+							ast.span(pat_ast).clone(),
+							cname,
+							type_show(cx.hir, scrut_ty),
+							en.case_names.clone(),
+						)
+					}
+
 					lid := cx.declare_local(cname, scrut_ty, false)
 					sget := cx.hir.add_node(
 						HK_LOCAL_GET,
@@ -6277,6 +6316,16 @@ fn check_match_arms(
 		}
 
 		cx.locals = saved_locals
+		if arm_mark >= 0 {
+			cx.hir.diags = (0..cx.hir.diags.length()).filter(
+				k => (
+					k < arm_mark
+					or not cx.hir.diags[k].message.starts_with(
+						"unknown binding "
+					)
+				)
+			).map(k => cx.hir.diags[k].clone())
+		}
 
 		bty := branch_value_ty(cx.hir, body_hir)
 
@@ -6341,8 +6390,10 @@ fn check_match_arms(
 	for v in null_packed {
 		_p := cx.hir.push_extra(v)
 	}
-	for v in other_packed { _p := cx.hir.push_extra(v) }
-	check_match_exhaustiveness(cx, ast, scrut_ty, node, span.clone())
+	for v in other_packed {
+		_p := cx.hir.push_extra(v)
+	}
+	if not bad_arm { check_match_exhaustiveness(cx, ast, scrut_ty, node, span.clone()) }
 
 	match_h := cx.hir.add_node(HK_MATCH, res_ty, scrut_ref, hir_ex, span.clone())
 	bex := cx.hir.push_extra(scrut_def)
@@ -7975,4 +8026,36 @@ fn emit_map_index(var cx Checker, target, tty, idx UInt32, move span Span) UInt3
 		cx.hir.add_node(HK_NULLABLE_UNWRAP, vt, got, 0, span.clone())
 	}
 	return cx.emit_block_expr(vt, [d_m, d_k, chk, unw], span)
+}
+
+// Whether `name` starts with a lowercase letter.
+fn starts_lowercase(name String) Bool {
+	if name.is_empty() { return false }
+
+	b := name.view_bytes().get(0)
+	return b >= 97 and b <= 122
+}
+
+// The name an arm pattern writes: a bare name, a call of one, or a qualified one.
+fn optional_arm_name(ast Ast, pat UInt32) String {
+	tag := ast.tag(pat)
+	if tag == NK_IDENT {
+		return ast.strings.get(ast.lhs(pat)).clone()
+	}
+	if tag == NK_MEMBER {
+		return ast.strings.get(ast.rhs(pat)).clone()
+	}
+	if tag == NK_CALL_EXPR and ast.tag(ast.lhs(pat)) == NK_IDENT {
+		return ast.strings.get(ast.lhs(ast.lhs(pat))).clone()
+	}
+
+	return ""
+}
+
+// Whether `name` starts with an uppercase letter.
+fn starts_uppercase(name String) Bool {
+	if name.is_empty() { return false }
+
+	b := name.view_bytes().get(0)
+	return b >= 65 and b <= 90
 }

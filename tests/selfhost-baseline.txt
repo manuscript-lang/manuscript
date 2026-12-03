@@ -23,7 +23,6 @@ check diagnostics/names/format-testformatexpressionlayouts-7
 check diagnostics/names/format-testformatexpressionlayouts-8
 check diagnostics/names/ms2001-declaration-listentry-reuses-a-prelude-name-rename
 check diagnostics/names/ms2001-fixture-is-available-only-in-tests-with
-check diagnostics/names/ms2001-other-is-not-a-case-of-s
 check diagnostics/names/ms2001-unknown-binding-affine-declare-it-with-affine-2
 check diagnostics/names/ms2001-unknown-binding-entries-declare-it-with-entries
 check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it
@@ -36,7 +35,6 @@ check diagnostics/names/ms2002-module-does-not-export-read-line-std-2
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-10
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-5
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-7
-check diagnostics/names/optional-literal-arm
 check diagnostics/names/testbytessplitrejectsinvalidcontracts-1
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-4
 check diagnostics/names/testdecimaloverflowdiagnostics-2
@@ -44,7 +42,6 @@ check diagnostics/names/testdefaulttypeargumentrules-3
 check diagnostics/names/testdiagnosticfixes-3
 check diagnostics/names/testdiagnosticfixes-4
 check diagnostics/names/testdiagnosticsstatecauseandfix-18
-check diagnostics/names/testdiagnosticsstatecauseandfix-43
 check diagnostics/names/testemptyfunctiondeclarations-2
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testimplementationdeclarationparameters-5
