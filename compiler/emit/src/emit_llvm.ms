@@ -155,6 +155,7 @@ import (
 	MOP_UNWINDING,
 	MirFunc,
 	MirModule,
+	is_iface_thunk,
 	mir_result_err,
 	mir_result_ok,
 	mir_scope_of from "@mir/mir.ms",
@@ -2657,6 +2658,13 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 			var vt_entries = List[String]()
 
 			for mi in 0..iface.iface_methods.length() {
+				built := module.vtable_thunks.get(f"{cty}.{isid}.{mi}")
+
+				if built != null {
+					vt_entries.append(f"ptr @ms_fn_{module.funcs[built.to_int()].name}")
+					continue
+				}
+
 				mf := module.funcs[iface.iface_methods[mi].to_int()]
 				rty_s := llvm_ty(module, mf.ret_type)
 				tsym := f"@.thunk.{cty}.{isid}.{mi}"
@@ -2809,8 +2817,22 @@ fn span_line(module MirModule, file_id, offset UInt32) Int {
 	return lo + 1
 }
 
+fn is_number(text String) Bool {
+	if text.is_empty() { return false }
+
+	for c in text.chars() {
+		if not "0123456789".contains(c) { return false }
+	}
+	return true
+}
+
 fn display_fn_name(name String) String {
 	var clean = name.clone()
+
+	// A vtable thunk shows as its method.
+	if is_iface_thunk(name) {
+		clean = name.slice(0, name.last_index_of("__iface") or name.length())
+	}
 
 	if clean.starts_with("m") {
 		sep := clean.index_of("__")
@@ -2823,6 +2845,12 @@ fn display_fn_name(name String) String {
 	// `<name>`.
 	if clean.ends_with(".body") {
 		clean = clean.slice(0, clean.length() - 5)
+	}
+
+	// A copy made for one closure argument is the function it copies.
+	spec := clean.last_index_of(".spec") or -1
+	if spec >= 0 and is_number(clean.slice(spec + 5, clean.length())) {
+		clean = clean.slice(0, spec)
 	}
 	return clean.replace("__", ".")
 }

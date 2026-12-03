@@ -2,7 +2,7 @@
 
 * Status: **Proposed** (2026-12-03)
 * Authors: [Claude](https://claude.ai/code)
-* Implementation: the same-function case, in one change (`compiler/opt/src/closure.ms`, `unwind.ms`); closures passed to a callee follow
+* Implementation: the same-function case (#7877, `compiler/opt/src/closure.ms`, `unwind.ms`), then closures passed to a function
 * Direction: "the new compiler needs to be better organized and structured than c compiler" and "pretty much all the output needs to be as fast as previous" (Chinmay, 2026-12-03)
 
 ## Summary
@@ -24,7 +24,8 @@
 - **Backends**: a pointer-backed local takes the address of a local as its target, as it takes a borrowed field: the optimizer folds a read of that field into the address (`is_borrowed_field_get`, both emitters).
 - **Unwinding tests** (`unwind.ms`, run after inlining): a test is the constant false when no call that may park or fault ran since the last test, on any path to it. Checked operations in this function's own code do not count: their trap leaves the function. Calls count by `MirModule.parks`, which the lowering takes from the ownership facts (`OwnResult.parks`); an unknown callee, an indirect call and any op not plainly local count too. This is `opt_unwind_sites.c`.
 - **Stack-check wrapper**: a function whose frame is large moves to `<name>.body` behind a check named `<name>`. Inlining closures makes more frames large, so more functions split, and a fault trace then showed `main.body` and `main`. The check now calls its body as a tail call (`MirFunc.tail_callee`, `musttail` for values the registers carry), and the body shows under the check's name.
-- **Not here**: closures passed to a callee (a private copy of the callee that calls the body directly; needed for a sort generic over its comparator) and loop fusion (`map`/`filter`/`sum` without the lists in between).
+- **Closure passed to a function** (`specialise_closure_args`, before the call graph is built): a direct call that passes a known closure to a function that only calls that parameter (every read of it is the callee of a call, and it is never stored, addressed or dropped) gets a private copy of the function. In the copy the parameter holds the closure's environment (by address, as the body takes it), and each call of it is a direct call of the body, which then inlines. The copy is made once per function, parameter, body and environment type, at most 1500 instructions, and shows in fault traces under the original's name. This is what a sort generic over its comparator needs.
+- **Not here**: loop fusion (`map`/`filter`/`sum` without the lists in between) and a closure that the callee passes on.
 
 ## Fit with the language
 
