@@ -5638,6 +5638,7 @@ fn value_kind(ty UInt32) Int {
 	return 0
 }
 
+<<<<<<< HEAD
 // `x = value` where `x` is not `var`.
 fn report_immutable_assign(
 	var cx Checker,
@@ -5656,6 +5657,8 @@ fn report_immutable_assign(
 	cx.report(span, "MS3060", message)
 }
 
+=======
+>>>>>>> 39d1668d2eaa9571704676eafe73aed192693ee3
 fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
@@ -5871,10 +5874,16 @@ fn check_match_arms(
 		cx.locals = saved_locals
 
 		bty := branch_value_ty(cx.hir, body_hir)
+<<<<<<< HEAD
 		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID {
 			res_ty = bty
 		} else if is_unfixed_enum(cx, res_ty) and is_instance_of_enum(cx, bty, res_ty) {
 			res_ty = bty
+=======
+
+		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID {
+			res_ty = bty
+>>>>>>> 39d1668d2eaa9571704676eafe73aed192693ee3
 		} else if arms_disagree(res_ty, bty) {
 			cx.report(
 				ast.span(body_ast).clone(),
@@ -5882,7 +5891,10 @@ fn check_match_arms(
 				f"expected {type_show(cx.hir, res_ty)}, found {type_show(cx.hir, bty)}",
 			)
 		}
+<<<<<<< HEAD
 		arm_bodies.append(body_hir)
+=======
+>>>>>>> 39d1668d2eaa9571704676eafe73aed192693ee3
 
 		if bare_bind_def != HIR_NONE {
 			wex := cx.hir.push_extra(bare_bind_def)
