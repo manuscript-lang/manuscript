@@ -109,6 +109,15 @@ add_custom_target(count-check
   USES_TERMINAL
   COMMENT "Checking ownership counts")
 
+# The self-hosted compiler against the conformance corpus: builds ms1 into an unpacked distribution archive, replays
+# the run and check phases with it and fails on a fixture tests/selfhost-baseline.txt does not list as failing.
+add_custom_target(selfhost-check
+  COMMAND $<TARGET_FILE:ms> run tools/selfhost-check.ms
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  DEPENDS ms dist
+  USES_TERMINAL
+  COMMENT "Replaying the conformance corpus with the self-hosted compiler")
+
 # Every standard declaration and member has a description that passes the structural checks (tools/docgen.ms), and every
 # embedded `manuscript` example still parses and checks (tools/example-check.ms), so a syntax change cannot leave one stale.
 # `git` lists the files, as for repo-check.
