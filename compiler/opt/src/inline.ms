@@ -4,6 +4,7 @@ import (
 	call_known_closures, specialise_closure_args from "./closure.ms",
 	dead_code_sweep from "./dce.ms",
 	forward_fold from "./forward.ms",
+	fuse_lists from "./fuse.ms",
 	clone_inst_into, rewrite_inst_operands from "./ops.ms",
 	prune_unwind_tests from "./unwind.ms",
 	MIR_NONE,
@@ -477,7 +478,11 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	if not into_thunk {
 		caller.scopes.append(
 			MirScope(
-				callee.name.clone(),
+				if callee.display.is_empty() {
+					callee.name.clone()
+				} else {
+					callee.display.clone()
+				},
 				callee.span.file,
 				mir_scope_of(caller, call_id),
 				call_span.clone(),
@@ -757,6 +762,7 @@ export fn inline_module(var module MirModule) Void {
 			dead_code_sweep(module.funcs[fi])
 			forward_fold(module.funcs[fi], module.enums)
 			dead_code_sweep(module.funcs[fi])
+			void fuse_lists(module.funcs[fi], module.enums)
 		}
 	}
 }

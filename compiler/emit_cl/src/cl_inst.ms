@@ -28,10 +28,14 @@ import (
 	CL_BAND,
 	CL_BOR,
 	CL_BXOR,
+	CL_CEIL,
+	CL_CLZ,
+	CL_CTZ,
 	CL_EQ,
 	CL_EXT_NONE,
 	CL_F32,
 	CL_F64,
+	CL_FABS,
 	CL_FADD,
 	CL_FCVT_FROM_SINT,
 	CL_FCVT_FROM_UINT,
@@ -43,6 +47,7 @@ import (
 	CL_FGE,
 	CL_FGT,
 	CL_FLE,
+	CL_FLOOR,
 	CL_FLT,
 	CL_FMUL,
 	CL_FNE,
@@ -56,10 +61,14 @@ import (
 	CL_IMPORT,
 	CL_IMUL,
 	CL_IREDUCE,
+	CL_ISHL,
 	CL_ISUB,
 	CL_NE,
 	CL_NOTRAP,
 	CL_NOTRAP_ALIGNED,
+	CL_POPCNT,
+	CL_ROTL,
+	CL_ROTR,
 	CL_SADD_OVF,
 	CL_SDIV,
 	CL_SEXTEND,
@@ -68,8 +77,11 @@ import (
 	CL_SLE,
 	CL_SLT,
 	CL_SMUL_OVF,
+	CL_SQRT,
 	CL_SREM,
+	CL_SSHR,
 	CL_SSUB_OVF,
+	CL_TRUNC,
 	CL_UADD_OVF,
 	CL_UDIV,
 	CL_UEXTEND,
@@ -79,6 +91,7 @@ import (
 	CL_ULT,
 	CL_UMUL_OVF,
 	CL_UREM,
+	CL_USHR,
 	CL_USUB_OVF,
 	ms_cl_binary,
 	ms_cl_block_new,
@@ -109,6 +122,7 @@ import (
 	ms_cl_ovf,
 	ms_cl_ret,
 	ms_cl_seal_all,
+	ms_cl_select,
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret,
@@ -164,6 +178,17 @@ import (
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
+	MOP_BIT_AND,
+	MOP_BIT_CLZ,
+	MOP_BIT_CTZ,
+	MOP_BIT_OR,
+	MOP_BIT_POPCNT,
+	MOP_BIT_ROTL,
+	MOP_BIT_ROTR,
+	MOP_BIT_SHL,
+	MOP_BIT_SSHR,
+	MOP_BIT_USHR,
+	MOP_BIT_XOR,
 	MOP_BRIF,
 	MOP_BYTES_DECODE_UTF8,
 	MOP_BYTES_INDEX_OF_BYTE,
@@ -182,11 +207,15 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_FABS,
+	MOP_FCEIL,
 	MOP_FCONST,
+	MOP_FFLOOR,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
 	MOP_FLOAT_TO_STR,
+	MOP_FSQRT,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
@@ -198,6 +227,7 @@ import (
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
+	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
 	MOP_LIST_GET,
@@ -273,8 +303,13 @@ import (
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
 	MOP_UNWINDING,
+	MOP_WRAP_ADD,
+	MOP_WRAP_MUL,
+	MOP_WRAP_SUB,
 	MirFunc,
-	MirModule from "@mir/mir.ms",
+	MirModule,
+	is_scalar_binop,
+	is_scalar_unop from "@mir/mir.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
 )
 
@@ -958,14 +993,26 @@ fn emit_list_elem_ptr(
 	elem_ty UInt32,
 ) UInt32 {
 	len_v := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 8)
-	oob := ms_cl_icmp(b, CL_UGE, idx_val, len_v)
-	emit_bounds_trap(b, rt, oob, FAULT_INDEX, idx_val, len_v)
 
+	// A negative index counts from the end; one still outside the list faults.
+	wrapped := ms_cl_binary(b, CL_IADD, idx_val, len_v)
+	outside := ms_cl_icmp(b, CL_UGE, idx_val, len_v)
+	still := ms_cl_icmp(b, CL_UGE, wrapped, len_v)
+	emit_bounds_trap(
+		b,
+		rt,
+		ms_cl_binary(b, CL_BAND, outside, still),
+		FAULT_INDEX,
+		idx_val,
+		len_v,
+	)
+
+	idx := ms_cl_select(b, outside, wrapped, idx_val)
 	data_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 0)
 	elem_sz := type_layout(module, elem_ty).size
-	if elem_sz == 1 { return ms_cl_binary(b, CL_IADD, data_ptr, idx_val) }
+	if elem_sz == 1 { return ms_cl_binary(b, CL_IADD, data_ptr, idx) }
 
-	off := ms_cl_binary(b, CL_IMUL, idx_val, ms_cl_iconst(b, CL_I64, elem_sz.to_int()))
+	off := ms_cl_binary(b, CL_IMUL, idx, ms_cl_iconst(b, CL_I64, elem_sz.to_int()))
 	return ms_cl_binary(b, CL_IADD, data_ptr, off)
 }
 
@@ -1916,6 +1963,19 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_LIST_CONST_VIEW {
+		did := dt.list_data.get(f"{cx.f_idx}_{a}") or 0
+		out := alloc_slot_addr(b, module, ty)
+		ptr := ms_cl_data_addr(b, did)
+		len := ms_cl_iconst(b, CL_I64, f.list_consts[a.to_int()].length())
+		zero := ms_cl_iconst(b, CL_I64, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ptr, out, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, len, out, 8)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, zero, out, 16)
+		cx.vals[i] = out
+		return
+	}
+
 	if op == MOP_LOCAL_LOAD {
 		lid := a.to_int()
 		lty := f.local_types[lid]
@@ -2013,6 +2073,11 @@ export fn emit_inst(
 			cx.vals[a.to_int()],
 			ms_cl_iconst(b, CL_I8, 1),
 		)
+		return
+	}
+
+	if is_scalar_binop(op) or is_scalar_unop(op) {
+		cx.vals[i] = emit_scalar_op(b, op, cx.vals[a.to_int()], cx.vals[bv.to_int()])
 		return
 	}
 
@@ -2728,4 +2793,29 @@ fn emit_cl_drop_slot(
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
 	}
+}
+
+// One runtime operation as a Cranelift instruction (scalar_ops.ms). Cranelift takes a
+// shift count modulo the width, as the runtime's wrapper has already checked it.
+fn emit_scalar_op(b UInt64, op UInt8, x, y UInt32) UInt32 {
+	if op == MOP_BIT_AND { return ms_cl_binary(b, CL_BAND, x, y) }
+	if op == MOP_BIT_OR { return ms_cl_binary(b, CL_BOR, x, y) }
+	if op == MOP_BIT_XOR { return ms_cl_binary(b, CL_BXOR, x, y) }
+	if op == MOP_BIT_SHL { return ms_cl_binary(b, CL_ISHL, x, y) }
+	if op == MOP_BIT_SSHR { return ms_cl_binary(b, CL_SSHR, x, y) }
+	if op == MOP_BIT_USHR { return ms_cl_binary(b, CL_USHR, x, y) }
+	if op == MOP_BIT_ROTL { return ms_cl_binary(b, CL_ROTL, x, y) }
+	if op == MOP_BIT_ROTR { return ms_cl_binary(b, CL_ROTR, x, y) }
+	if op == MOP_WRAP_ADD { return ms_cl_binary(b, CL_IADD, x, y) }
+	if op == MOP_WRAP_SUB { return ms_cl_binary(b, CL_ISUB, x, y) }
+	if op == MOP_WRAP_MUL { return ms_cl_binary(b, CL_IMUL, x, y) }
+	if op == MOP_BIT_POPCNT { return ms_cl_unary(b, CL_POPCNT, x) }
+	if op == MOP_BIT_CLZ { return ms_cl_unary(b, CL_CLZ, x) }
+	if op == MOP_BIT_CTZ { return ms_cl_unary(b, CL_CTZ, x) }
+	if op == MOP_FABS { return ms_cl_unary(b, CL_FABS, x) }
+	if op == MOP_FSQRT { return ms_cl_unary(b, CL_SQRT, x) }
+	if op == MOP_FFLOOR { return ms_cl_unary(b, CL_FLOOR, x) }
+	if op == MOP_FCEIL { return ms_cl_unary(b, CL_CEIL, x) }
+
+	return ms_cl_unary(b, CL_TRUNC, x)
 }

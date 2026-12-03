@@ -25,6 +25,7 @@ import (
 	MOP_INT_TO_U32,
 	MOP_JMP,
 	MOP_LIST_CLONE,
+	MOP_LIST_CONST_VIEW,
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
@@ -59,10 +60,14 @@ import (
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
-	MirFunc from "@mir/mir.ms",
+	MirFunc,
+	is_scalar_binop,
+	is_scalar_unop from "@mir/mir.ms",
 )
 
 export fn is_pure_op(op UInt8) Bool {
+	if is_scalar_binop(op) or is_scalar_unop(op) or op == MOP_LIST_CONST_VIEW { return true }
+	if is_scalar_binop(op) or is_scalar_unop(op) { return true }
 	if (
 		op == MOP_ICONST
 		or op == MOP_ADD

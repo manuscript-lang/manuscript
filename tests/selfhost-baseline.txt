@@ -77,7 +77,6 @@ check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-nfc
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-sha257
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-tar
 check diagnostics/names/ms2001-unknown-type-choice-declare-it-with-type-2
-check diagnostics/names/ms2001-unknown-type-duration-add-import-duration-from
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
 check diagnostics/names/ms2001-unknown-type-missing-declare-it-with-type-2
@@ -139,7 +138,6 @@ check diagnostics/names/testdiagnosticsstatecauseandfix-43
 check diagnostics/names/testdiscardedresultlint-10
 check diagnostics/names/testdiscardedresultlint-6
 check diagnostics/names/testdiscardedresultlint-9
-check diagnostics/names/testdocumentationusesmanuscriptdeclarations-1
 check diagnostics/names/testemptyfunctiondeclarations-2
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testgenericrecursionandnamespacerules-6
@@ -148,7 +146,6 @@ check diagnostics/names/testhtmlunescaperejectsinvalidcontracts-1
 check diagnostics/names/testimplementationdeclarationparameters-5
 check diagnostics/names/testimplementationdeclarationparameters-8
 check diagnostics/names/testimportusesstaywithintheirmodule-3
-check diagnostics/names/testinheritednativedefaultsrejectdependenciesand-4
 check diagnostics/names/testinlinesuites-7
 check diagnostics/names/testinterfaceandreceiverhints-10
 check diagnostics/names/testinterfaceandreceiverhints-9
@@ -283,7 +280,6 @@ check diagnostics/types/benchmarkclosedcellproofscaling-1
 check diagnostics/types/borrowed-place-into-var-needs-clone
 check diagnostics/types/bound-method-mutated-in-closure
 check diagnostics/types/bound-or-view-needs-clone
-check diagnostics/types/bytes-and-native-constructor-args
 check diagnostics/types/bytes-index-assign
 check diagnostics/types/callee-reassigned-during-call
 check diagnostics/types/checkinvalidbounds-1
@@ -304,7 +300,6 @@ check diagnostics/types/core-language-modules-declarations-5
 check diagnostics/types/core-language-types-collections-3
 check diagnostics/types/core-language-types-compatibility-3
 check diagnostics/types/core-language-types-generics-8
-check diagnostics/types/core-language-types-generics-9
 check diagnostics/types/core-language-types-named-types-7
 check diagnostics/types/data-function
 check diagnostics/types/data-map
@@ -606,7 +601,6 @@ check diagnostics/types/testexpressionconveniencerejections-5
 check diagnostics/types/testexpressionconveniencerejections-6
 check diagnostics/types/testexpressionconveniencerejections-8
 check diagnostics/types/testfielddefaultboundaries-5
-check diagnostics/types/testgenericrecursionandnamespacerules-1
 check diagnostics/types/testgenericrecursionandnamespacerules-2
 check diagnostics/types/testgenericrecursionandnamespacerules-7
 check diagnostics/types/testinherentimplrejections-4

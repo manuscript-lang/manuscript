@@ -124,7 +124,6 @@ import (
 	HK_STR_LEN,
 	HK_STR_LIT,
 	HK_STR_SCALAR_TEXT,
-	HK_STR_VIEW_BYTES,
 	HK_TRY,
 	HK_WHILE,
 	HirEnum,
@@ -2126,6 +2125,17 @@ export fn instantiate_struct(
 // `Int?`; `HIR_NONE` when none is written.
 fn reserve_hint(var cx Checker, ast Ast, call UInt32) UInt32 {
 	ex := ast.rhs(call).to_int()
+
+	// Only `reserve:` is taken; a positional argument has no parameter to fill.
+	for k in 0..ast.extra[ex].to_int() {
+		extra := ast.extra[ex + 1 + k]
+
+		if ast.tag(extra) != NK_NAMED_ARG {
+			void check_expr(cx, ast, extra)
+			report_extra_argument(cx, ast.span(extra).clone())
+		}
+	}
+
 	if ast.extra[ex] != 1 { return HIR_NONE }
 
 	arg := ast.extra[ex + 1]
@@ -2143,6 +2153,51 @@ fn reserve_hint(var cx Checker, ast Ast, call UInt32) UInt32 {
 		)
 	}
 	return hint
+}
+
+// Whether instantiating `decl` over `subst` repeats, deeper in a cycle of instances, an
+// instance of the same generic that is being checked with other type arguments: its
+// instances would never end (`grow[T]` calling `grow[List[T]]`).
+fn expands_active_instance(
+	cx Checker,
+	decl UInt32,
+	mi Int,
+	tparams List[String],
+	subst Map[String, UInt32],
+) Bool {
+	var at = cx.active_fn
+	var hops = 0
+
+	while at >= 0 and at < cx.fn_decl_nodes.length() and hops < 64 {
+		if cx.fn_decl_nodes[at] == decl and cx.body_mod_ids[at] == mi {
+			active := cx.fn_substs[at]
+			for name in tparams {
+				if (active.get(name) or TY_ERROR) != (subst.get(name) or TY_ERROR) { return true }
+			}
+			return false
+		}
+
+		parent := cx.mono_parent.get(at.to_uint32() or 0)
+		if parent == null { return false }
+
+		at = parent.to_int()
+		hops += 1
+	}
+
+	return false
+}
+
+fn report_expanding_application(var cx Checker, move at Span) Void {
+	if at.start == 0 and at.end == 0 { return }
+
+	for d in cx.hir.diags {
+		if d.span.file == at.file and d.span.start == at.start and d.code == "MS3040" { return }
+	}
+	cx.report(
+		at,
+		"MS3040",
+		"recursive generic applications must preserve their parameters; a type may refer to itself only with the same type arguments (e.g. List[Node[T]] inside Node[T])",
+	)
 }
 
 export fn instantiate_func(
@@ -2181,6 +2236,11 @@ export fn instantiate_method(
 	while k < tparams.length() and k < targs.length() {
 		new_subst[tparams[k].clone()] = targs[k]
 		k += 1
+	}
+
+	if expands_active_instance(cx, decl, mi, tparams, new_subst) {
+		report_expanding_application(cx, cx.call_span.clone())
+		return base_fid
 	}
 
 	saved_subst := cx.type_subst
@@ -2236,6 +2296,7 @@ export fn instantiate_method(
 	base_name := cx.hir.funcs[fi].name.clone()
 	mono_fid := cx.hir.funcs.length().to_uint32() or 0
 	cx.mono_funcs[cache_key] = mono_fid
+	if cx.active_fn >= 0 { cx.mono_parent[mono_fid] = cx.active_fn.to_uint32() or 0 }
 	cx.body_nodes.append(body)
 	cx.body_mod_ids.append(mi)
 	cx.fn_decl_nodes.append(decl)
@@ -2685,6 +2746,7 @@ fn infer_generic_fn_call(
 			call_span.clone(),
 		)
 	}
+	if call_span != null { cx.call_span = call_span.clone() }
 	return instantiate_method(cx, base_fid, targs, recv_ty)
 }
 
@@ -3884,61 +3946,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_MAP_LIT {
-		ex := ast.lhs(node).to_int()
-		cnt := ast.rhs(node).to_int()
-		if cnt == 0 {
-			return cx.hir.add_node(HK_MAP_NEW, TY_ANY, 0, 0, span)
-		}
-
-		k0 := check_expr(cx, ast, ast.extra[ex])
-		v0 := check_expr(cx, ast, ast.extra[ex + 1])
-		kt := cx.hir.ty(k0)
-		vt := cx.hir.ty(v0)
-		mty := cx.intern_map_ty(kt, vt)
-		mlid := cx.declare_local(f"__mlit_{cx.hir.tags.length()}", mty, true)
-		mnew := cx.hir.add_node(HK_MAP_NEW, mty, 0, 0, span.clone())
-		mdef := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, mlid, mnew, span.clone())
-		var stmts = [mdef]
-
-		for i in 0..cnt {
-			kh := if i == 0 {
-				k0
-			} else {
-				coerce_expr(
-					cx,
-					check_expr(cx, ast, ast.extra[ex + i * 2]),
-					kt,
-					span.clone(),
-				)
-			}
-			vh := if i == 0 {
-				v0
-			} else {
-				coerce_expr(
-					cx,
-					check_expr(cx, ast, ast.extra[ex + i * 2 + 1]),
-					vt,
-					span.clone(),
-				)
-			}
-			mptr := cx.hir.add_node(HK_LOCAL_ADDR, mty, mlid, 0, span.clone())
-			mex := cx.hir.push_extra(kh)
-			_mv := cx.hir.push_extra(vh)
-			stmts.append(cx.hir.add_node(HK_MAP_SET, TY_VOID, mptr, mex, span.clone()))
-		}
-
-		mget := cx.hir.add_node(HK_LOCAL_GET, mty, mlid, 0, span.clone())
-		stmts.append(cx.hir.add_node(HK_EXPR_STMT, mty, mget, 0, span.clone()))
-
-		bex := cx.hir.extra.length().to_uint32() or 0
-		for st in stmts { _p := cx.hir.push_extra(st) }
-		return cx.hir.add_node(
-			HK_BLOCK,
-			mty,
-			bex,
-			stmts.length().to_uint32() or 0,
-			span,
-		)
+		return check_map_lit(cx, ast, node, TY_ERROR, span)
 	}
 
 	if tag == NK_TYPE_APPLY and ast.tag(ast.lhs(node)) == NK_MEMBER {
@@ -4322,6 +4330,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			f_id := cx.fn_id(tname)
 
 			if f_id != null {
+				cx.call_span = span.clone()
+
 				mono_fid := if all_ok {
 					instantiate_func(cx, f_id, targs)
 				} else {
@@ -6355,6 +6365,111 @@ fn check_var_expr(
 	return ptr_h
 }
 
+// Whether `Bytes(x)` takes an argument of this type: a list of bytes or of Ints.
+fn bytes_argument_ok(cx Checker, ty UInt32) Bool {
+	if ty == TY_ERROR or cx.has_error_ty(
+		ty
+	) or ty == TY_BYTES { return true }
+	if not is_list_ty(ty) { return false }
+
+	elem := cx.list_elem(ty)
+	return elem == TY_INT or elem == TY_UINT8 or elem == TY_ERROR
+}
+
+// A map literal; `expected` is the map type it is written for, or TY_ERROR.
+fn check_map_lit(
+	var cx Checker,
+	ast Ast,
+	node,
+	expected UInt32,
+	move span Span,
+) UInt32 {
+	ex := ast.lhs(node).to_int()
+	cnt := ast.rhs(node).to_int()
+	if cnt == 0 {
+		return cx.hir.add_node(
+			HK_MAP_NEW,
+			if is_map_ty(expected) { expected } else { TY_ANY },
+			0,
+			0,
+			span,
+		)
+	}
+
+	exp_k := if is_map_ty(expected) {
+		cx.map_key(expected)
+	} else {
+		TY_ERROR
+	}
+	exp_v := if is_map_ty(expected) {
+		cx.map_val(expected)
+	} else {
+		TY_ERROR
+	}
+	k0 := coerce_expr(
+		cx,
+		check_expr_expected(cx, ast, ast.extra[ex], exp_k),
+		exp_k,
+		span.clone(),
+	)
+	v0 := coerce_expr(
+		cx,
+		check_expr_expected(cx, ast, ast.extra[ex + 1], exp_v),
+		exp_v,
+		span.clone(),
+	)
+	kt := if exp_k != TY_ERROR {
+		exp_k
+	} else {
+		cx.hir.ty(k0)
+	}
+	vt := if exp_v != TY_ERROR { exp_v } else { cx.hir.ty(v0) }
+	mty := cx.intern_map_ty(kt, vt)
+	mlid := cx.declare_local(f"__mlit_{cx.hir.tags.length()}", mty, true)
+	mnew := cx.hir.add_node(HK_MAP_NEW, mty, 0, 0, span.clone())
+	mdef := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, mlid, mnew, span.clone())
+	var stmts = [mdef]
+
+	for i in 0..cnt {
+		kh := if i == 0 {
+			k0
+		} else {
+			coerce_expr(
+				cx,
+				check_expr_expected(cx, ast, ast.extra[ex + i * 2], kt),
+				kt,
+				span.clone(),
+			)
+		}
+		vh := if i == 0 {
+			v0
+		} else {
+			coerce_expr(
+				cx,
+				check_expr_expected(
+					cx,
+					ast,
+					ast.extra[ex + i * 2 + 1],
+					vt,
+				),
+				vt,
+				span.clone(),
+			)
+		}
+		mptr := cx.hir.add_node(HK_LOCAL_ADDR, mty, mlid, 0, span.clone())
+		mex := cx.hir.push_extra(kh)
+		_mv := cx.hir.push_extra(vh)
+		stmts.append(cx.hir.add_node(HK_MAP_SET, TY_VOID, mptr, mex, span.clone()))
+	}
+
+	mget := cx.hir.add_node(HK_LOCAL_GET, mty, mlid, 0, span.clone())
+	stmts.append(cx.hir.add_node(HK_EXPR_STMT, mty, mget, 0, span.clone()))
+
+	bex := cx.hir.extra.length().to_uint32() or 0
+	for st in stmts { _p := cx.hir.push_extra(st) }
+	return cx.hir.add_node(HK_BLOCK, mty, bex, stmts.length().to_uint32() or 0, span)
+}
+
 export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UInt32 {
 	if node == AST_NONE { return check_expr(cx, ast, node) }
 	if ast.tag(node) == NK_CALL {
@@ -6362,6 +6477,9 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 	}
 	if ast.tag(node) == NK_LAMBDA and is_fn_context(expected) {
 		return check_lambda(cx, ast, node, expected, ast.span(node).clone())
+	}
+	if ast.tag(node) == NK_MAP_LIT and is_map_ty(expected) {
+		return check_map_lit(cx, ast, node, expected, ast.span(node).clone())
 	}
 
 	if is_enum_ty(expected) and cx.hir.enums[enum_idx(expected)].generic_base != null {
@@ -6895,11 +7013,27 @@ fn check_call(
 			return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
 		}
 
-		if argc == 1 {
+		if argc >= 1 {
 			arg0 := check_expr(cx, ast, ast.extra[ex + 1])
 			aty := cx.hir.ty(arg0)
-			if aty == TY_STRING {
-				return cx.hir.add_node(HK_STR_VIEW_BYTES, TY_BYTES, arg0, 0, span)
+
+			for k in 1..argc {
+				void check_expr(cx, ast, ast.extra[ex + 1 + k])
+				report_extra_argument(cx, ast.span(ast.extra[ex + 1 + k]).clone())
+			}
+
+			if not bytes_argument_ok(cx, aty) {
+				note := if aty == TY_STRING {
+					"; to encode a String as UTF-8 bytes, call `.to_bytes()`"
+				} else {
+					""
+				}
+				cx.report(
+					ast.span(ast.extra[ex + 1]).clone(),
+					"MS3001",
+					f"expected List[UInt8] or List[Int], found {type_show(cx.hir, aty)} (in argument of Bytes){note}",
+				)
+				return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
 			}
 
 			coerced := coerce_expr(cx, arg0, TY_BYTES, span.clone())

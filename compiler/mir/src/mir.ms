@@ -143,6 +143,42 @@ export MOP_STACK_LOW UInt8 := 108  // a=headroom bytes, b=0 (ty=MIR_TY_BOOL): th
 export MOP_MAP_UPDATE UInt8 := 110  // a=map_ptr_val, b=extra_idx -> [key_val, initial_val, change_fn_val] (ty=MIR_TY_VOID): one probe; the change runs on the value in place
 export MOP_STR_SCALAR_TEXT UInt8 := 113  // a=str, b=byte_offset (ty=MIR_TY_STRING): the scalar that starts at the offset
 export MOP_STR_JOIN UInt8 := 114  // a=0, b=extra_idx -> [n, part0, ...] (ty=MIR_TY_STRING): the parts (strings, or integers in decimal) in one allocation
+// Scalar operations the runtime's `ms-op` annotations name (scalar_ops.ms): a=lhs,
+// b=rhs for the first eleven (ty=MIR_TY_INT, wrapping), a=value for the rest (the bit
+// counts give Int, the last five Float64).
+export MOP_LIST_CONST_VIEW UInt8 := 134  // a=list_consts_idx, b=0 (ty=List[Int]): a borrowed view of constant data, capacity 0, nothing frees it
+export MOP_BIT_AND UInt8 := 115
+export MOP_BIT_OR UInt8 := 116
+export MOP_BIT_XOR UInt8 := 117
+export MOP_BIT_SHL UInt8 := 118
+export MOP_BIT_SSHR UInt8 := 119
+export MOP_BIT_USHR UInt8 := 120
+export MOP_BIT_ROTL UInt8 := 121
+export MOP_BIT_ROTR UInt8 := 122
+export MOP_WRAP_ADD UInt8 := 123
+export MOP_WRAP_SUB UInt8 := 124
+export MOP_WRAP_MUL UInt8 := 125
+export MOP_BIT_POPCNT UInt8 := 126
+export MOP_BIT_CLZ UInt8 := 127
+export MOP_BIT_CTZ UInt8 := 128
+export MOP_FABS UInt8 := 129
+export MOP_FSQRT UInt8 := 130
+export MOP_FFLOOR UInt8 := 131
+export MOP_FCEIL UInt8 := 132
+export MOP_FTRUNC UInt8 := 133
+
+// Whether `op` is a scalar operation on two operands (`MOP_BIT_AND` through
+// `MOP_WRAP_MUL`).
+export fn is_scalar_binop(op UInt8) Bool {
+	return op >= MOP_BIT_AND and op <= MOP_WRAP_MUL
+}
+
+// Whether `op` is a scalar operation on one operand (`MOP_BIT_POPCNT` through
+// `MOP_FTRUNC`).
+export fn is_scalar_unop(op UInt8) Bool {
+	return op >= MOP_BIT_POPCNT and op <= MOP_FTRUNC
+}
+
 export MOP_LIST_SORT_CMP UInt8 := 111  // a=list_ptr_val, b=compare_closure_val (ty=MIR_TY_VOID): stable sort by the closure
 // The unwind stage inserts it (design/proposals/self-hosted-unwinding.md).
 export MOP_UNWINDING UInt8 := 112  // a=0, b=0 (ty=MIR_TY_BOOL): the running task is leaving for a posted fault or a cancel
@@ -208,10 +244,15 @@ export type MirFunc {
 	strings List[String]
 	blocks List[MirBlock]
 	param_is_var List[Bool] = []
+	// The values of each constant list a MOP_LIST_CONST_VIEW names.
+	list_consts List[List[Int]] = []
 	// The function this one only calls, with its own parameters, and returns what it
 	// returns: the stack check of a function whose code moved to `<name>.body`. The call
 	// reuses the frame, so the check is not a frame of its own in a fault trace.
 	tail_callee Int = -1
+	// What a fault trace calls the function when its name does not say (a lambda):
+	// empty otherwise.
+	display String = ""
 	local_is_ptr List[Bool] = []
 	scopes List[MirScope] = []
 	// The scope of each instruction, as long as the last instruction that has one; a
@@ -315,6 +356,12 @@ fn var MirFunc.new_block() UInt32 {
 fn var MirFunc.add_int(value Int) UInt32 {
 	id := self.ints.length().to_uint32() or 0
 	self.ints.append(value)
+	return id
+}
+
+fn var MirFunc.add_list_const(move values List[Int]) UInt32 {
+	id := self.list_consts.length().to_uint32() or 0
+	self.list_consts.append(values)
 	return id
 }
 

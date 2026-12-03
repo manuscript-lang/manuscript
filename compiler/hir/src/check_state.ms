@@ -183,6 +183,12 @@ export type Checker {
 	// The statement being checked follows a bare `void`, which drops its value on
 	// purpose.
 	after_void Bool = false
+	// The function whose body is being checked (index into `hir.funcs`), -1 outside
+	// one; the instance each generic instance was first asked for from; where the call
+	// that asks is.
+	active_fn Int = -1
+	mono_parent Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	call_span Span = span_none()
 	// Locals holding a function literal with parameter defaults: a call may leave those
 	// out.
 	lenient_calls Map[String, Bool] = Map[String, Bool]()

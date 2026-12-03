@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "199985\n\n9223372036854775807 -9223372036854775808 20\n\n99 3 10\n\n24\n\n",
+    "stderr": ""
+  }
+}
