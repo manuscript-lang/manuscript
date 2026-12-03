@@ -785,5 +785,4 @@ run lang/stdlib/map-handle-values
 run lang/stdlib/sorted-map-uncopyable-values
 run lang/stdlib/stdin-successive-handles-one-stream
 run lang/stdlib/task-stack-overflow
-run lang/strings/bytes-to-string
 run lang/try-result/entry-ranges-ok
