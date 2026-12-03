@@ -283,7 +283,7 @@ fn check_all_defaults(
 					}
 				}
 
-				_lid := cx.declare_local(fname, ft, false)
+				_lid := cx.declare_local(fname, ft, true)
 				fi += 1
 			}
 		}

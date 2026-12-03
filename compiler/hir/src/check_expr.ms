@@ -2195,7 +2195,7 @@ export fn instantiate_struct(
 			}
 			fdefs.append(val)
 
-			_lid := cx.declare_local(fname, ft, false)
+			_lid := cx.declare_local(fname, ft, true)
 		}
 
 		cx.locals = saved_locals
@@ -7622,7 +7622,7 @@ fn resolve_call_args(
 					pl := cx.declare_temp(
 						f"__{param_names[pk]}",
 						param_types[pk],
-						false,
+						is_struct,
 					)
 					cx.locals[param_names[pk].clone()] = pl
 					bound_slots.append(k)

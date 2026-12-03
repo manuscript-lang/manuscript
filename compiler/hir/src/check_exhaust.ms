@@ -73,7 +73,10 @@ fn report_missing_arms(
 }
 
 fn is_wildcard_pattern(ast Ast, pattern UInt32) Bool {
-	return ast.tag(pattern) == NK_IDENT and pattern_name(ast, pattern) == "_"
+	return (
+		ast.tag(pattern) == NK_IDENT
+		and (ast.lhs(pattern) == 0 or pattern_name(ast, pattern) == "_")
+	)
 }
 
 export fn check_match_exhaustiveness(

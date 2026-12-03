@@ -7,6 +7,7 @@ import (
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_AND,
+	HK_CALL,
 	HK_CMP_EQ,
 	HK_CMP_GE,
 	HK_CMP_GT,
@@ -828,6 +829,50 @@ export fn emit_binary_op(
 	}
 
 	if op == BOP_LT or op == BOP_LE or op == BOP_GT or op == BOP_GE {
+		var ord_hk = HK_CMP_GE
+
+		if op == BOP_LT {
+			ord_hk = HK_CMP_LT
+		} else if op == BOP_LE {
+			ord_hk = HK_CMP_LE
+		} else if op == BOP_GT {
+			ord_hk = HK_CMP_GT
+		}
+
+		if (lty == rty and (is_struct_ty(lty) or is_enum_ty(lty))) {
+			cmp_fid := cx.lookup_method_fn(lty, "compare")
+
+			if cmp_fid != null {
+				cf := cx.hir.funcs[cmp_fid.to_int()]
+
+				if (
+					cf.param_types.length() == 2
+					and cf.param_types[1] == lty
+					and cf.ret_type == TY_INT
+				) {
+					cex := cx.hir.push_extra(2)
+					_a0 := cx.hir.push_extra(lhs)
+					_a1 := cx.hir.push_extra(rhs)
+					call_h := cx.hir.add_node(
+						HK_CALL,
+						TY_INT,
+						cmp_fid,
+						cex,
+						span.clone(),
+					)
+					z_idx := cx.hir.add_int(0)
+					zero_h := cx.hir.add_node(
+						HK_INT_LIT,
+						TY_INT,
+						z_idx,
+						0,
+						span.clone(),
+					)
+					return cx.hir.add_node(ord_hk, TY_BOOL, call_h, zero_h, span)
+				}
+			}
+		}
+
 		ok_ord := (
 			(is_int_type(lty) and is_int_type(rty))
 			or (is_float_type(lty) and is_float_type(rty))
@@ -847,16 +892,6 @@ export fn emit_binary_op(
 				"MS3000",
 				f"ordering requires Comparable operands; {why}",
 			)
-		}
-
-		var ord_hk = HK_CMP_GE
-
-		if op == BOP_LT {
-			ord_hk = HK_CMP_LT
-		} else if op == BOP_LE {
-			ord_hk = HK_CMP_LE
-		} else if op == BOP_GT {
-			ord_hk = HK_CMP_GT
 		}
 
 		return cx.hir.add_node(ord_hk, TY_BOOL, lhs, rhs, span)
