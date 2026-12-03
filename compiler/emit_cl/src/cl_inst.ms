@@ -300,6 +300,7 @@ import (
 	MOP_STR_SPLIT_FRAME,
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
+	MOP_STR_VIEW,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
 	MOP_SUB_CHK,
@@ -759,14 +760,10 @@ fn emit_str_bytes_op(
 		return true
 	}
 
-	if op == MOP_STR_SLICE {
+	if op == MOP_STR_SLICE or op == MOP_STR_VIEW {
 		ex := bv.to_int()
-		fn_id := rt_declare(
-			rt,
-			"msrt_string_slice",
-			[CL_I64, CL_I64, CL_I64, CL_I64],
-			CL_NO_RET,
-		)
+		sym := if op == MOP_STR_VIEW { "msrt_string_view" } else { "msrt_string_slice" }
+		fn_id := rt_declare(rt, sym, [CL_I64, CL_I64, CL_I64, CL_I64], CL_NO_RET)
 		out := alloc_slot_addr(b, module, MIR_TY_STRING)
 		_r := ms_cl_call(
 			b,

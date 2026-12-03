@@ -576,14 +576,14 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	// runs, and its latch goes on with what followed the append.
 	sblk := f.blocks[s].clone()
 	at := pos_in(f, s, app)
-	rest := sblk.insts.slice(at + 1, sblk.insts.length()).get()
+	rest := sblk.insts.slice(at + 1, sblk.insts.length()).get().clone()
 	after := f.new_block()
 	f.blocks[after.to_int()].insts = rest
 	f.blocks[after.to_int()].term = f.blocks[s].term
 	f.blocks[after.to_int()].cold = f.blocks[s].cold
 	f.blocks[after.to_int()].leaves = f.blocks[s].leaves
 
-	var kept = sblk.insts.take(at)
+	var kept = sblk.insts.take(at).clone()
 	kept.append(app)
 	f.blocks[s].insts = kept
 	f.blocks[s].term = MIR_NONE
