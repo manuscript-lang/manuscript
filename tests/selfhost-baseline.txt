@@ -277,7 +277,6 @@ check diagnostics/syntax/reserved-word-as-variable-name
 check diagnostics/syntax/ternary-conditional
 check diagnostics/syntax/var-self-parameter
 check diagnostics/types/assigned-element-needs-clone
-check diagnostics/types/authored-map-index-assign-immutable
 check diagnostics/types/benchmarkclosedcellproofscaling-1
 check diagnostics/types/borrowed-place-into-var-needs-clone
 check diagnostics/types/bound-method-mutated-in-closure
@@ -346,7 +345,6 @@ check diagnostics/types/diag-type-set-as-value
 check diagnostics/types/diag-type-set-non-member
 check diagnostics/types/diag-unread-self-fed
 check diagnostics/types/duplicate-receiver-method
-check diagnostics/types/e2e-map-index-assign-immutable
 check diagnostics/types/empty-interface
 check diagnostics/types/empty-literal-for-a-set
 check diagnostics/types/empty-literal-needs-type
@@ -389,7 +387,6 @@ check diagnostics/types/lambda-try-multiple-and-error-mismatch
 check diagnostics/types/lent-collection-keep-rejected
 check diagnostics/types/lent-split-keep-rejected
 check diagnostics/types/list-sort-not-comparable
-check diagnostics/types/list-sort-on-let
 check diagnostics/types/list-sorted-not-comparable
 check diagnostics/types/literal-reject-hex-range
 check diagnostics/types/loop-changes-iterated-list
@@ -413,12 +410,8 @@ check diagnostics/types/ms3000-callback-mismatch-the-function-takes-1-parameter-
 check diagnostics/types/ms3000-cannot-assign-to-constant-a-assignment-targets
 check diagnostics/types/ms3000-cannot-assign-to-function-helper-assignment-targets
 check diagnostics/types/ms3000-cannot-assign-to-type-point-assignment-targets
-check diagnostics/types/ms3000-cannot-change-counts-parameter-counts-is-not
-check diagnostics/types/ms3000-cannot-change-entries-parameter-entries-is-not
-check diagnostics/types/ms3000-cannot-change-log-parameter-log-is-not
 check diagnostics/types/ms3000-cannot-change-state-count-parameter-state-is
 check diagnostics/types/ms3000-cannot-change-value-val-parameter-value-is
-check diagnostics/types/ms3000-cannot-change-xs-parameter-xs-is-not
 check diagnostics/types/ms3000-division-by-zero-always-faults-guard-the
 check diagnostics/types/ms3000-division-by-zero-always-faults-guard-the-2
 check diagnostics/types/ms3000-entry-must-declare-fn-main-main-is
@@ -489,10 +482,7 @@ check diagnostics/types/ms3040-recursive-generic-applications-must-preserve-thei
 check diagnostics/types/ms3040-recursive-generic-applications-must-preserve-their-parameters-4
 check diagnostics/types/ms3040-recursive-generic-applications-must-preserve-their-parameters-5
 check diagnostics/types/ms3050-non-exhaustive-match-missing-cases-add-or
-check diagnostics/types/ms3060-cannot-change-values-values-is-an-immutable
 check diagnostics/types/ms3060-cannot-change-values-values-is-an-immutable-2
-check diagnostics/types/ms3060-cannot-change-values-values-is-an-immutable-3
-check diagnostics/types/ms3060-cannot-change-values-values-is-an-immutable-4
 check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-and-15
 check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-and-28
 check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-and-29

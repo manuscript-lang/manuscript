@@ -1400,6 +1400,7 @@ fn check_project_hir_opts(
 	cx.mod_asts = graph.modules.map(m => m.ast.clone())
 	cx.hir.source_files = graph.modules.map(m => m.path.clone())
 	cx.hir.source_line_starts = graph.modules.map(m => compute_line_starts(m.source))
+	cx.sources = graph.modules.map(m => if m.is_stdlib { "" } else { m.source.clone() })
 
 	for mi in 0..graph.modules.length() {
 		mod := graph.modules[mi]

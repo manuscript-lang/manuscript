@@ -174,6 +174,9 @@ export type Checker {
 	// The statement being checked follows a bare `void`, which drops its value on
 	// purpose.
 	after_void Bool = false
+	// The text of each module that is not the standard library, for messages that quote
+	// it.
+	sources List[String] = []
 	// The function whose body is being checked (index into `hir.funcs`), -1 outside
 	// one; the instance each generic instance was first asked for from; where the call
 	// that asks is.
