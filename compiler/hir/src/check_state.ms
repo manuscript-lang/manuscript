@@ -212,7 +212,7 @@ export type Checker {
 	// The block of the function body being checked: its last call is a statement, while
 	// the last call of any other block may be the value of an `if` or `match`.
 	body_block UInt32 = 0
-	value_tail Bool = false
+	value_tail, keep_tail Bool = false
 	stdlib_root String = ""
 	// The bound a standard-library method puts on its receiver's element, by
 	// `Head.method` (`List.max` is `Comparable`); read once from the declarations.

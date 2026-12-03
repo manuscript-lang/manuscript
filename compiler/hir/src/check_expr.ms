@@ -3446,7 +3446,12 @@ fn report_uninferred_result(var cx Checker, ast Ast, init UInt32) Void {
 	)
 }
 
-export fn check_block(var cx Checker, ast Ast, node UInt32) UInt32 {
+export fn check_block(
+	var cx Checker,
+	ast Ast,
+	node UInt32,
+	value_branch Bool = false,
+) UInt32 {
 	if node == AST_NONE { return HIR_NONE }
 
 	if ast.tag(node) != NK_BLOCK {
@@ -3473,6 +3478,7 @@ export fn check_block(var cx Checker, ast Ast, node UInt32) UInt32 {
 		st_ast := ast.extra[ex + i]
 		cx.after_void = i > 0 and ast.tag(ast.extra[ex + i - 1]) == NK_VOID_STMT
 		cx.value_tail = i == count - 1 and node != cx.body_block
+		cx.keep_tail = value_branch and i == count - 1
 
 		s := check_stmt(cx, ast, st_ast)
 		if s != HIR_NONE {
@@ -4035,9 +4041,11 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_EXPR_STMT or tag == NK_VOID_STMT {
+		keep_tail := cx.keep_tail
 		dropped := cx.after_void or cx.value_tail
 		cx.after_void = false
 		cx.value_tail = false
+		cx.keep_tail = false
 
 		expr := check_expr(cx, ast, ast.lhs(node))
 		shape := ast.tag(ast.lhs(node))
@@ -4053,6 +4061,10 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		) {
 			check_discarded(cx, shape == NK_TRY, cx.hir.ty(expr), span.clone())
 		}
+		if keep_tail and tag == NK_EXPR_STMT {
+			return cx.hir.add_node(HK_EXPR_STMT, TY_VOID, expr, 0, span)
+		}
+
 		return cx.emit_discard_close(expr, span)
 	}
 
@@ -4417,7 +4429,7 @@ fn check_if_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	collect_non_null_vars(ast, cond_ast, nvs)
 	narrow_non_null(cx, nvs)
 
-	then_hir := check_block(cx, ast, then_ast)
+	then_hir := check_block(cx, ast, then_ast, else_ast != AST_NONE)
 	cx.narrowed = saved_n
 
 	var else_hir = HIR_NONE
@@ -4431,7 +4443,7 @@ fn check_if_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		if ast.tag(else_ast) == NK_IF {
 			else_hir = check_expr(cx, ast, else_ast)
 		} else {
-			else_hir = check_block(cx, ast, else_ast)
+			else_hir = check_block(cx, ast, else_ast, true)
 		}
 
 		cx.narrowed = saved_en
