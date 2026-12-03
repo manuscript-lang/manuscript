@@ -52,15 +52,32 @@ type Index {
 	keys Map[String, Int] = Map[String, Int]()
 }
 
-fn file_index(ix Index, file String) Int => ix.files.find_index(f => f == file) or 0
+// Every file of a fact or import is in `ix.files` (`page_index` builds it from them),
+// so a miss is a bug in the page data, not a default to hide.
+fn file_index(ix Index, file String) Int! {
+	at := ix.files.find_index(f => f == file)
+	if at == null {
+		return error(Error(f"map html: {file} is not in the page's file table"))
+	}
 
-fn entity_index(ix Index, key String) Int => ix.keys.get(key) or -1
+	return ok(at)
+}
+
+// The page's reference to an entity: its index, or -1 for a name that is not one of the
+// map's entities (a standard-library or external callee), which the page reads as no
+// link.
+fn entity_ref(ix Index, key String) Int {
+	at := ix.keys.get(key)
+	if at == null { return -1 }
+
+	return at
+}
 
 fn indices(ix Index, keys List[String]) JsonValue {
 	return list(
 		keys.filter(
-			k => entity_index(ix, k) >= 0
-		).map(k => num(entity_index(ix, k)))
+			k => ix.keys.contains(k)
+		).map(k => entity_ref(ix, k)).map(n => num(n))
 	)
 }
 
@@ -92,7 +109,7 @@ fn flow_json(ix Index, nodes List[ViewNode]) JsonValue {
 				[
 					text(n.kind),
 					text(capped(n.label)),
-					num(entity_index(ix, n.reference)),
+					num(entity_ref(ix, n.reference)),
 					flow_json(ix, n.kids),
 					num(n.line),
 				]
@@ -101,7 +118,8 @@ fn flow_json(ix Index, nodes List[ViewNode]) JsonValue {
 	)
 }
 
-fn entity_json(model MapModel, ix Index, f MapFact) JsonValue {
+fn entity_json(model MapModel, ix Index, f MapFact) JsonValue! {
+	file := file_index(ix, f.file)?
 	callable := f.kind == "fn" or f.kind == "method"
 	result := if f.has_result {
 		list(
@@ -114,37 +132,39 @@ fn entity_json(model MapModel, ix Index, f MapFact) JsonValue {
 	} else {
 		num(0)
 	}
-	return list(
-		[
-			num(file_index(ix, f.file)),
-			text(f.kind),
-			text(f.name),
-			num(f.line),
-			flag(f.exported),
-			texts(f.effects),
-			text(f.error),
-			num(f.scopes),
-			indices(ix, f.calls),
-			texts(f.external),
-			list(f.slots.map(s => slot_json(ix, s, callable))),
-			result,
-			flow_json(ix, f.flow),
-			num(f.line),
-			num(f.last),
-			text(f.name),
-			texts(f.effects.filter(e => is_own(model, f, e))),
-		]
+	return ok(
+		list(
+			[
+				num(file),
+				text(f.kind),
+				text(f.name),
+				num(f.line),
+				flag(f.exported),
+				texts(f.effects),
+				text(f.error),
+				num(f.scopes),
+				indices(ix, f.calls),
+				texts(f.external),
+				list(f.slots.map(s => slot_json(ix, s, callable))),
+				result,
+				flow_json(ix, f.flow),
+				num(f.line),
+				num(f.last),
+				text(f.name),
+				texts(f.effects.filter(e => is_own(model, f, e))),
+			]
+		)
 	)
 }
 
 // `file#kind#name` of a standard function as code that imports it writes it: `fs.read_file`.
 fn readable_id(id String) String {
-	first := id.index_of("#") or 0
-	if first == 0 { return id.clone() }
+	first := id.index_of("#")
+	if first == null or first == 0 { return id.clone() }
 
 	rest := id.slice(first + 1, id.length())
-	second := rest.index_of("#") or 0
-	if second == 0 or second + 1 >= rest.length() { return id.clone() }
+	second := rest.index_of("#")
+	if second == null or second == 0 or second + 1 >= rest.length() { return id.clone() }
 
 	var file = id.slice(0, first).clone()
 	if file.ends_with("+source") {
@@ -187,10 +207,12 @@ fn hints_json(ix Index, hints List[TypeHint]) JsonValue {
 		file := ix.files.find_index(f => f == hint.file)
 		if file == null { continue }
 
-		var at = table.find_index(t => t == hint.ty) or -1
+		found := table.find_index(t => t == hint.ty)
+		var at = table.length()
 
-		if at < 0 {
-			at = table.length()
+		if found != null {
+			at = found
+		} else {
 			table.append(hint.ty.clone())
 		}
 
@@ -208,18 +230,27 @@ fn hints_json(ix Index, hints List[TypeHint]) JsonValue {
 
 HINT_CAP Int := 200000
 
+// The index of the finding that caused finding `i`, or -1 for none, as the page reads
+// it.
+fn cause_ref(changes List[Finding], i Int) Int {
+	cause := review_cause(changes, i)
+	if cause == null { return -1 }
+
+	return cause
+}
+
 fn findings_json(ix Index, changes List[Finding]) JsonValue {
 	return list(
 		(0..changes.length()).map(
 			i => list(
 				[
-					num(entity_index(ix, changes[i].id)),
+					num(entity_ref(ix, changes[i].id)),
 					text(changes[i].entity),
 					text(changes[i].tier),
 					texts(changes[i].said),
 					num(changes[i].reach),
 					texts(changes[i].changes),
-					num(review_cause(changes, i) or -1),
+					num(cause_ref(changes, i)),
 				]
 			)
 		)
@@ -292,16 +323,22 @@ export fn page_data(
 	changes PageChanges?,
 ) String! {
 	ix := page_index(model)
+	var imports = List[JsonValue]()
+	for m in model.imports {
+		imports.append(list([num(file_index(ix, m.file)?), texts(m.paths)]))
+	}
+
+	var entities = List[JsonValue]()
+	for f in model.facts {
+		entities.append(entity_json(model, ix, f)?)
+	}
+
 	var keys = ["f", "s", "m", "e", "t"]
 	var values = [
 		texts(ix.files),
 		list(ix.files.map(f => text(source_of(sources, f)))),
-		list(
-			model.imports.map(
-				m => list([num(file_index(ix, m.file)), texts(m.paths)])
-			)
-		),
-		list(model.facts.map(f => entity_json(model, ix, f))),
+		list(imports),
+		list(entities),
 		hints_json(ix, hints),
 	]
 
