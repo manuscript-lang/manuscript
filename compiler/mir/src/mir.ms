@@ -176,6 +176,15 @@ export type MirBlock {
 	cold Bool = false
 }
 
+// A callee body inlined into a function: fault traces show it as a frame of its own,
+// called at `call` inside scope `parent`. A scope number is 0 for the function itself,
+// else one plus an index into `MirFunc.scopes`.
+export type MirScope {
+	name String
+	file, parent UInt32
+	call Span
+}
+
 export type MirFunc {
 	name String
 	exported, is_extern Bool
@@ -193,6 +202,10 @@ export type MirFunc {
 	blocks List[MirBlock]
 	param_is_var List[Bool] = []
 	local_is_ptr List[Bool] = []
+	scopes List[MirScope] = []
+	// The scope of each instruction, as long as the last instruction that has one; a
+	// shorter list means scope 0, so a pass that adds instructions needs no change.
+	inst_scopes List[UInt32] = []
 	span Span = Span(0, 0, 0)
 }
 
@@ -320,6 +333,21 @@ fn var MirFunc.terminate(blk UInt32, op UInt8, a, b UInt32, move span Span) Void
 	self.b.append(b)
 	self.spans.append(span)
 	self.blocks[blk.to_int()].term = id
+}
+
+export fn mir_scope_of(f MirFunc, id UInt32) UInt32 {
+	i := id.to_int()
+	if i < f.inst_scopes.length() { return f.inst_scopes[i] }
+
+	return 0
+}
+
+fn var MirFunc.set_scope(id, scope UInt32) Void {
+	i := id.to_int()
+	while self.inst_scopes.length() <= i {
+		self.inst_scopes.append(0)
+	}
+	self.inst_scopes[i] = scope
 }
 
 fn MirFunc.is_terminated(blk UInt32) Bool => self.blocks[blk.to_int()].term != MIR_NONE

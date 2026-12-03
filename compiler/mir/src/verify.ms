@@ -19,6 +19,21 @@ export fn verify_mir(module MirModule) List[String] {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
 		blk_count := f.blocks.length()
+		for k in 0..f.scopes.length() {
+			if f.scopes[k].parent.to_int() > k {
+				errors.append(
+					f"{f.name}: scope {k + 1} has parent {f.scopes[k].parent} that is not before it"
+				)
+			}
+		}
+		for k in 0..f.inst_scopes.length() {
+			if f.inst_scopes[k].to_int() > f.scopes.length() {
+				errors.append(
+					f"{f.name}: inst {k} has scope {f.inst_scopes[k]} out of range"
+				)
+			}
+		}
+
 		loc_count := f.local_types.length()
 
 		for b_idx in 0..blk_count {

@@ -149,7 +149,8 @@ import (
 	MirFunc,
 	MirModule,
 	mir_result_err,
-	mir_result_ok from "@mir/mir.ms",
+	mir_result_ok,
+	mir_scope_of from "@mir/mir.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,
 	NS_HAS_RAW,
@@ -2594,6 +2595,10 @@ type DebugMeta {
 	str_len Int
 	func_entries List[String]
 	line_entries List[String]
+	// One per line entry: 0 for the function itself, else the module-wide scope number.
+	line_scopes List[Int]
+	// The inlined callees of every function (`MsScopeEntry`), numbered from 1.
+	scope_entries List[String]
 	site_seq Int
 }
 
@@ -2737,6 +2742,35 @@ fn var DebugMeta.loc_suffix(module MirModule, sp_id, file_id, offset UInt32) Str
 	return f", !dbg !{loc_id}"
 }
 
+// Registers the inlined bodies of `f`; `base` is the number of scopes before them, so
+// the scope s of `f` is `base + s` in the module.
+fn var DebugMeta.add_scopes(module MirModule, f MirFunc, base Int) Void {
+	for sc in f.scopes {
+		name_off := self.intern_str(display_fn_name(sc.name))
+		fi := sc.file.to_int()
+		file_off := if fi >= 0 and fi < module.source_files.length() {
+			self.intern_str(base_filename(module.source_files[fi]))
+		} else {
+			4294967295
+		}
+		parent := if sc.parent == 0 { 0 } else { base + sc.parent.to_int() }
+		call_line := span_line(module, sc.call.file, sc.call.start)
+		(
+			self
+			.scope_entries
+			.append(
+				f"  %MsScopeEntry \{ i32 {name_off}, i32 {file_off}, i32 {parent}, i32 {call_line} \}"
+			)
+		)
+	}
+}
+
+// One line entry, with the scope of the instruction it names.
+fn var DebugMeta.add_line(move entry String, scope Int) Void {
+	self.line_entries.append(entry)
+	self.line_scopes.append(scope)
+}
+
 fn emit_func_with_dbg(
 	module MirModule,
 	f MirFunc,
@@ -2752,6 +2786,11 @@ fn emit_func_with_dbg(
 		}
 	)
 	sp_id := dbg.alloc_sp(module, f.name, f.span.file, f.span.start)
+	scope_base := dbg.scope_entries.length()
+	if sp_id != 0 {
+		dbg.add_scopes(module, f, scope_base)
+	}
+
 	sp_sfx := if sp_id != 0 { f" !dbg !{sp_id}" } else { "" }
 	fp_attr := if dbg.enabled {
 		" nounwind noinline uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
@@ -2812,6 +2851,8 @@ fn emit_func_with_dbg(
 				sfx := dbg.loc_suffix(module, sp_id, sp.file, sp.start)
 				var has_call = false
 				var trap_lbl = ""
+				inner_scope := mir_scope_of(f, id).to_int()
+				line_scope := if inner_scope == 0 { 0 } else { scope_base + inner_scope }
 
 				for k in before..lines.length() {
 					ln := lines[k].clone()
@@ -2825,12 +2866,9 @@ fn emit_func_with_dbg(
 
 				if has_call {
 					if not trap_lbl.is_empty() {
-						(
-							dbg
-							.line_entries
-							.append(
-								f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %{trap_lbl}), i32 {line}, i32 {file_off} \}"
-							)
+						dbg.add_line(
+							f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %{trap_lbl}), i32 {line}, i32 {file_off} \}",
+							line_scope,
 						)
 					} else {
 						site := dbg.site_seq
@@ -2843,12 +2881,9 @@ fn emit_func_with_dbg(
 						lines.append(f"  br label %ms_loc_{site}")
 						lines.append(f"ms_loc_{site}:")
 						lines.append_all(tail)
-						(
-							dbg
-							.line_entries
-							.append(
-								f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %ms_loc_{site}), i32 {line}, i32 {file_off} \}"
-							)
+						dbg.add_line(
+							f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %ms_loc_{site}), i32 {line}, i32 {file_off} \}",
+							line_scope,
 						)
 					}
 				}
@@ -2907,6 +2942,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		str_len: 0,
 		func_entries: [],
 		line_entries: [],
+		line_scopes: [],
+		scope_entries: [],
 		site_seq: 0,
 	)
 	var lines = List[String]()
@@ -3513,8 +3550,27 @@ export fn emit_llvm_ir(module MirModule) String {
 			l_ptr = "@.ms_tbl_lines"
 		}
 
+		// ABI 3 adds the inlined callees; a program with none keeps ABI 2.
+		ns := dbg.scope_entries.length()
+		var abi = 2
+		var ls_ptr = "null"
+		var sc_ptr = "null"
+
+		if ns > 0 {
+			abi = 3
+			lines.append("%MsScopeEntry = type { i32, i32, i32, i32 }")
+			lines.append(
+				f"@.ms_tbl_lscopes = private constant [{nl} x i32] [{dbg.line_scopes.map(k => f"i32 {k}").join(", ")}]"
+			)
+			lines.append(
+				f"@.ms_tbl_scopes = private constant [{ns} x %MsScopeEntry] [\n{dbg.scope_entries.join(",\n")}\n]"
+			)
+			ls_ptr = "@.ms_tbl_lscopes"
+			sc_ptr = "@.ms_tbl_scopes"
+		}
+
 		lines.append(
-			f"@.ms_tables_unit = private constant %MsTables \{ i32 2, i32 0, ptr {f_ptr}, i64 {nf}, ptr {l_ptr}, i64 {nl}, ptr @.ms_tbl_strs, i64 {dbg.str_len}, ptr null, ptr null, i64 0 \}"
+			f"@.ms_tables_unit = private constant %MsTables \{ i32 {abi}, i32 0, ptr {f_ptr}, i64 {nf}, ptr {l_ptr}, i64 {nl}, ptr @.ms_tbl_strs, i64 {dbg.str_len}, ptr {ls_ptr}, ptr {sc_ptr}, i64 {ns} \}"
 		)
 		lines.append(
 			"@ms_tables = private constant { i32, i32, [1 x ptr] } { i32 4, i32 1, [1 x ptr] [ ptr @.ms_tables_unit ] }"
