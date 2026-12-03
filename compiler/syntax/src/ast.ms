@@ -45,7 +45,7 @@ export NK_INDEX UInt8 := 43  // a=target_expr, b=index_expr
 export NK_TRY UInt8 := 44  // a=operand, b=0 (postfix `?`)
 export NK_LIST_LIT UInt8 := 45  // a=extra_idx, b=elem_count
 export NK_MAP_LIT UInt8 := 46  // a=extra_idx -> [(k, v)...], b=pair_count
-export NK_LAMBDA UInt8 := 47  // a=extra_idx -> [param_count, params...], b=body_expr_or_block
+export NK_LAMBDA UInt8 := 47  // a=extra_idx -> [param_count, params..., has_types, types..., ret, flags..., starts..., defaults...], b=body_expr_or_block
 export NK_MATCH UInt8 := 48  // a=scrutinee, b=extra_idx -> [arm_count, (pat_node, body_node)...]
 export NK_CALL_EXPR UInt8 := 49  // a=callee_expr, b=extra_idx -> [arg_count, arg0, ...]
 export NK_TYPE_APPLY UInt8 := 50  // a=target_expr, b=extra_idx -> [targ_count, targs...]
@@ -445,4 +445,17 @@ fn Ast.import_paths() List[String] {
 	}
 
 	return paths
+}
+
+// Whether a function literal gives any parameter a default.
+fn Ast.lambda_has_default(node UInt32) Bool {
+	ex := self.lhs(node).to_int()
+	pc := self.extra[ex].to_int()
+	at := ex + 4 * pc + 3
+	if at + pc > self.extra.length() { return false }
+
+	for k in 0..pc {
+		if self.extra[at + k] != AST_NONE { return true }
+	}
+	return false
 }

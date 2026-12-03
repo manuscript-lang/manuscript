@@ -174,6 +174,9 @@ export type Checker {
 	// The statement being checked follows a bare `void`, which drops its value on
 	// purpose.
 	after_void Bool = false
+	// Locals holding a function literal with parameter defaults: a call may leave those
+	// out.
+	lenient_calls Map[String, Bool] = Map[String, Bool]()
 	// The block of the function body being checked: its last call is a statement, while
 	// the last call of any other block may be the value of an `if` or `match`.
 	body_block UInt32 = 0

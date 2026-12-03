@@ -135,6 +135,7 @@ import (
 	MOP_STR_EQ,
 	MOP_STR_INDEX_OF,
 	MOP_STR_IS_EMPTY,
+	MOP_STR_JOIN,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
@@ -397,7 +398,79 @@ fn emit_checked_binop(
 	lines.append(f"ok{id}:")
 }
 
+// The parts of a `MOP_STR_JOIN` in one allocation: each string's length and each
+// integer's digits are found first, the result is opened at the total, and every part
+// is written after the one before.
+fn emit_str_join(f MirFunc, id, b UInt32, var lines List[String]) Void {
+	ex := b.to_int()
+	n := f.extra[ex].to_int()
+	var total = "0"
+
+	for k in 0..n {
+		v := f.extra[ex + 1 + k]
+		vty := f.tys[v.to_int()]
+		len_k := f"%jl{id}_{k}"
+
+		if vty == MIR_TY_STRING {
+			lines.append(f"  %jt{id}_{k} = extractvalue %MsString %v{v}, 1")
+			lines.append(f"  %jk{id}_{k} = lshr i64 %jt{id}_{k}, 62")
+			lines.append(f"  %ji{id}_{k} = icmp eq i64 %jk{id}_{k}, 1")
+			lines.append(f"  %js{id}_{k} = lshr i64 %jt{id}_{k}, 56")
+			lines.append(f"  %jn{id}_{k} = and i64 %js{id}_{k}, 15")
+			lines.append(f"  %jo{id}_{k} = and i64 %jt{id}_{k}, 2147483647")
+			lines.append(
+				f"  {len_k} = select i1 %ji{id}_{k}, i64 %jn{id}_{k}, i64 %jo{id}_{k}"
+			)
+			lines.append(f"  %jp{id}_{k} = alloca %MsString")
+			lines.append(f"  store %MsString %v{v}, ptr %jp{id}_{k}")
+		} else {
+			bits := int_bits(vty)
+			val_ref := if bits < 64 { f"%jx{id}_{k}" } else { f"%v{v}" }
+
+			if bits < 64 {
+				ext := if is_unsigned(vty) { "zext" } else { "sext" }
+				lines.append(f"  %jx{id}_{k} = {ext} i{bits} %v{v} to i64")
+			}
+
+			lines.append(f"  %jp{id}_{k} = alloca [24 x i8]")
+			lines.append(
+				f"  {len_k} = call i64 @msrt_int_format(i64 {val_ref}, ptr %jp{id}_{k})"
+			)
+		}
+
+		lines.append(f"  %jc{id}_{k} = add i64 {total}, {len_k}")
+		total = f"%jc{id}_{k}"
+	}
+
+	lines.append(f"  %jr{id} = alloca %MsString")
+	lines.append(f"  %jd{id}_0 = call ptr @msrt_string_open(i64 {total}, ptr %jr{id})")
+
+	for k in 0..n {
+		v := f.extra[ex + 1 + k]
+
+		if f.tys[v.to_int()] == MIR_TY_STRING {
+			lines.append(
+				f"  %jd{id}_{k + 1} = call ptr @msrt_string_write(ptr %jp{id}_{k}, ptr %jd{id}_{k})"
+			)
+		} else {
+			lines.append(
+				f"  call void @llvm.memcpy.p0.p0.i64(ptr %jd{id}_{k}, ptr %jp{id}_{k}, i64 %jl{id}_{k}, i1 false)"
+			)
+			lines.append(
+				f"  %jd{id}_{k + 1} = getelementptr i8, ptr %jd{id}_{k}, i64 %jl{id}_{k}"
+			)
+		}
+	}
+
+	lines.append(f"  %v{id} = load %MsString, ptr %jr{id}")
+}
+
 fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Bool {
+	if op == MOP_STR_JOIN {
+		emit_str_join(f, id, b, lines)
+		return true
+	}
+
 	if op == MOP_STR_CONCAT {
 		lines.append(f"  %sa{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
@@ -3282,6 +3355,10 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
 		lines.append("declare i64 @msrt_string_hash(ptr)")
+		lines.append("declare i64 @msrt_int_format(i64, ptr)")
+		lines.append("declare ptr @msrt_string_open(i64, ptr)")
+		lines.append("declare ptr @msrt_string_write(ptr, ptr)")
+		lines.append("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
 		lines.append("declare i64 @msrt_string_length(ptr)")
 		lines.append("declare void @msrt_string_scalar_text(ptr, i64, ptr)")
 		lines.append("declare i8 @msrt_string_is_empty(ptr)")

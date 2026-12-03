@@ -3819,6 +3819,14 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	for at in pstarts {
 		_pp := self.ast.push_extra(at)
 	}
+
+	// The defaults, one per parameter (AST_NONE where none is written), when every
+	// parameter has an entry.
+	if pd.length() == pnames.length() {
+		for d in pd {
+			_pd := self.ast.push_extra(d)
+		}
+	}
 	return self.ast.add_node(
 		NK_LAMBDA,
 		ex,

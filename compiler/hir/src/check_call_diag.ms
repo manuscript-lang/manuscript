@@ -59,3 +59,20 @@ export fn report_missing_argument(
 		f"missing argument {name}: {shown}{to}; add '{name}: <{shown}>'",
 	)
 }
+
+// A positional parameter (of a function value, which has no names) that the call at
+// `at` leaves out.
+export fn report_missing_positional(
+	var cx Checker,
+	move at Span,
+	index Int,
+	shown,
+	callee String,
+) Void {
+	to := if callee.is_empty() { "" } else { f" in call to {callee}" }
+	cx.report(
+		at,
+		"MS3003",
+		f"missing argument {index}: {shown}{to}; pass it positionally, without a label",
+	)
+}
