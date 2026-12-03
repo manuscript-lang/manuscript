@@ -696,31 +696,31 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		lines.append(f"  %ch{id} = and i64 %ct{id}, 72057594037927935")
 		lines.append(f"  br i1 %ci{id}, label %sc_in{id}, label %sc_heap{id}")
 		lines.append(f"sc_in{id}:")
-		lines.append(f"  %cs2{id} = sub i64 %v{b}, 8")
-		lines.append(f"  %cs3{id} = mul i64 %cs2{id}, 8")
-		lines.append(f"  %cs4{id} = select i1 %cx{id}, i64 0, i64 %cs3{id}")
-		lines.append(f"  %cl2{id} = lshr i64 %ch{id}, %cs4{id}")
-		lines.append(f"  %cb0{id} = select i1 %cx{id}, i64 %cl{id}, i64 %cl2{id}")
+		lines.append(f"  %cs2_{id} = sub i64 %v{b}, 8")
+		lines.append(f"  %cs3_{id} = mul i64 %cs2_{id}, 8")
+		lines.append(f"  %cs4_{id} = select i1 %cx{id}, i64 0, i64 %cs3_{id}")
+		lines.append(f"  %cl2_{id} = lshr i64 %ch{id}, %cs4_{id}")
+		lines.append(f"  %cb0_{id} = select i1 %cx{id}, i64 %cl{id}, i64 %cl2_{id}")
 		lines.append(f"  br label %sc_join{id}")
 		lines.append(f"sc_heap{id}:")
 		lines.append(f"  %cq{id} = getelementptr i8, ptr %cp{id}, i64 %v{b}")
 		lines.append(f"  %cb1x{id} = load i8, ptr %cq{id}")
-		lines.append(f"  %cb1{id} = zext i8 %cb1x{id} to i64")
+		lines.append(f"  %cb1_{id} = zext i8 %cb1x{id} to i64")
 		lines.append(f"  br label %sc_join{id}")
 		lines.append(f"sc_join{id}:")
 		lines.append(
-			f"  %cb2{id} = phi i64 [ %cb0{id}, %sc_in{id} ], [ %cb1{id}, %sc_heap{id} ]"
+			f"  %cb2_{id} = phi i64 [ %cb0_{id}, %sc_in{id} ], [ %cb1_{id}, %sc_heap{id} ]"
 		)
-		lines.append(f"  %cb{id} = and i64 %cb2{id}, 255")
+		lines.append(f"  %cb{id} = and i64 %cb2_{id}, 255")
 		lines.append(f"  %cascii{id} = icmp ult i64 %cb{id}, 128")
 		lines.append(f"  br i1 %cascii{id}, label %sc_fast{id}, label %sc_slow{id}")
 		lines.append(f"sc_fast{id}:")
 		lines.append(f"  %cfp{id} = inttoptr i64 %cb{id} to ptr")
 		lines.append(
-			f"  %cf0{id} = insertvalue %MsString zeroinitializer, ptr %cfp{id}, 0"
+			f"  %cf0_{id} = insertvalue %MsString zeroinitializer, ptr %cfp{id}, 0"
 		)
 		lines.append(
-			f"  %cf{id} = insertvalue %MsString %cf0{id}, i64 4683743612465315840, 1"
+			f"  %cf{id} = insertvalue %MsString %cf0_{id}, i64 4683743612465315840, 1"
 		)
 		lines.append(f"  br label %sc_done{id}")
 		lines.append(f"sc_slow{id}:")
