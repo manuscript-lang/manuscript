@@ -1354,13 +1354,31 @@ fn emit_map_op(
 		lines.append(f"  %mo{id} = load {vty}, ptr %mp{id}")
 		lines.append(f"  %mn{id} = call {vty} %mfp{id}(ptr %mep{id}, {vty} %mo{id})")
 		lines.append(f"  store {vty} %mn{id}, ptr %mp{id}")
+
+		// `initial` is always evaluated and handed over: a present key does not use it.
+		if type_needs_drop(module, vt, 0) {
+			lines.append(f"  %mi{id} = alloca {vty}")
+			lines.append(f"  store {vty} %v{iv}, ptr %mi{id}")
+			lines.append(f"  call void @msrt_slot_drop(ptr {vd}, ptr %mi{id})")
+		}
+
 		lines.append(f"  br label %mu_done{id}")
 		lines.append(f"mu_miss{id}:")
 		lines.append(f"  %mm{id} = call {vty} %mfp{id}(ptr %mep{id}, {vty} %v{iv})")
 		lines.append(f"  %mv{id} = alloca {vty}")
 		lines.append(f"  store {vty} %mm{id}, ptr %mv{id}")
+
+		// The key is the caller's: the entry holds a copy.
+		var stored = f"%mk{id}"
+
+		if type_needs_drop(module, kt, 0) {
+			lines.append(f"  %mc{id} = alloca {kty}")
+			lines.append(f"  call void @msrt_slot_copy(ptr {kd}, ptr %mk{id}, ptr %mc{id})")
+			stored = f"%mc{id}"
+		}
+
 		lines.append(
-			f"  call void @msrt_map_add(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mv{id})"
+			f"  call void @msrt_map_add(ptr %v{a}, ptr {kd}, ptr {vd}, ptr {stored}, ptr %mv{id})"
 		)
 		lines.append(f"  br label %mu_done{id}")
 		lines.append(f"mu_done{id}:")
@@ -3572,6 +3590,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_list_drop(ptr, ptr)")
 		lines.append("declare void @msrt_map_drop(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_obj_drop(ptr)")
+		lines.append("declare void @msrt_slot_copy(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_slot_drop(ptr, ptr)")
 		lines.append("@msrt_desc_int = external constant %MsTypeDesc")
 		lines.append("@msrt_desc_bool = external constant %MsTypeDesc")
 		lines.append("@msrt_desc_string = external constant %MsTypeDesc")
@@ -3601,7 +3621,7 @@ export fn emit_llvm_ir(module MirModule) String {
 				)
 			} else if struct_needs_drop(module, si, 0) {
 				lines.append(
-					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{st.name}, ptr null, i32 1) to i32), i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_struct.{si}, ptr null, ptr null, ptr null \}"
+					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{st.name}, ptr null, i32 1) to i32), i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_struct.{si}, ptr @.copy_struct.{si}, ptr null, ptr null \}"
 				)
 			} else {
 				lines.append(
@@ -3736,7 +3756,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
 		"msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
 		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
-		"msrt_map_drop", "msrt_obj_drop"
+		"msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
 	] {
 		declared[rt_sym] = true
 	}
@@ -4403,6 +4423,31 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 				f"  %f{fi} = getelementptr %struct.{st.name}, ptr %slot, i32 0, i32 {fi}"
 			)
 			emit_drop_slot(module, ft, f"%f{fi}", f"s{si}_{fi}", lines)
+		}
+
+		lines.append("  ret void")
+		lines.append("}")
+
+		// A copy is bitwise except for what a field owns, which its own descriptor copies.
+		lines.append(f"define internal void @.copy_struct.{si}(ptr %src, ptr %dst) \{")
+		lines.append(f"  %whole = load %struct.{st.name}, ptr %src")
+		lines.append(f"  store %struct.{st.name} %whole, ptr %dst")
+
+		for fi in 0..st.field_types.length() {
+			if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { continue }
+
+			ft := st.field_types[fi]
+			if not type_needs_drop(module, ft, 0) { continue }
+
+			lines.append(
+				f"  %cs{fi} = getelementptr %struct.{st.name}, ptr %src, i32 0, i32 {fi}"
+			)
+			lines.append(
+				f"  %cd{fi} = getelementptr %struct.{st.name}, ptr %dst, i32 0, i32 {fi}"
+			)
+			lines.append(
+				f"  call void @msrt_slot_copy(ptr {type_desc_sym(ft)}, ptr %cs{fi}, ptr %cd{fi})"
+			)
 		}
 
 		lines.append("  ret void")

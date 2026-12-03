@@ -10,6 +10,7 @@ import (
 	Facts, ST_LIVE, ST_MAYBE, ST_MOVED, ST_UNINIT, step from "@flow/facts.ms",
 	FE_BIND,
 	FE_CLOSE,
+	FE_COPY,
 	FE_END,
 	FE_MOVE,
 	FE_SET,
@@ -29,6 +30,8 @@ export type DropPlan {
 	unwind_nodes List[UInt32]
 	// The fresh values used in place, which die with the statement that makes them.
 	temp_nodes List[UInt32]
+	// The nodes whose consumer keeps a copy of a value that stays with its owner.
+	copy_nodes List[UInt32]
 	needs_drop_flag List[Bool]
 	// The nodes that read a flagged owner and hand it on: each clears the flag.
 	move_nodes List[UInt32]
@@ -88,6 +91,7 @@ export fn plan_drops(
 	var unwinds = List[DropSite]()
 	var unwind_nodes = List[UInt32]()
 	var temps = List[UInt32]()
+	var copies = List[UInt32]()
 	var flagged = (0..locals).map(l => false)
 	var skips = List[UInt32]()
 	var conds = Map[UInt32, UInt32]()
@@ -102,6 +106,11 @@ export fn plan_drops(
 		for event in flow.blocks[b].events {
 			if event.kind == FE_TEMP {
 				temps.append(event.node)
+				continue
+			}
+
+			if event.kind == FE_COPY {
+				copies.append(event.node)
 				continue
 			}
 
@@ -210,6 +219,7 @@ export fn plan_drops(
 		unwind_drops: flag_sites(unwinds, flagged),
 		unwind_nodes: unwind_nodes,
 		temp_nodes: temps,
+		copy_nodes: copies,
 		needs_drop_flag: flagged,
 		move_nodes: move_nodes,
 		owner_locals: owners,

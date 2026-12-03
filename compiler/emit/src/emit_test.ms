@@ -362,7 +362,7 @@ test "emits MOP_DROP calls and MsTypeDesc drop glue for strings, collections, is
 			"@.desc_struct.0 = private unnamed_addr constant %MsTypeDesc { i32 8, i32 8, i32 5,"
 		)
 	)?
-	expect_true(ir.contains("ptr @.drop_struct.1, ptr null"))?
+	expect_true(ir.contains("ptr @.drop_struct.1, ptr @.copy_struct.1"))?
 }
 
 test "scalar runtime operations are one instruction or intrinsic each" {

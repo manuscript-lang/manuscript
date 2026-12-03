@@ -146,6 +146,7 @@ export FE_SET UInt8 := 8  // a new value replaces the old one in the place (an a
 export FE_LOOK UInt8 := 9  // like FE_BIND, always a view: a call result or record that looks at `place`
 export FE_UNWIND UInt8 := 10  // a call that may park: a cancelled task leaves here, closing what it owns
 export FE_TEMP UInt8 := 11  // a fresh value is used in place and dies with its statement (`node`)
+export FE_COPY UInt8 := 12  // the consumer at `node` keeps a copy of the value it is handed, which stays with its owner
 export FE_BIND UInt8 := 6  // `into` is bound to `place`: a view of it, or (a `var` at its last use) its new owner
 // How an operand is used.
 export USE_READ UInt8 := 0
@@ -679,7 +680,19 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 	if tag == HK_LIST_SET or tag == HK_MAP_SET or tag == HK_LIST_INSERT {
 		ex := rhs.to_int()
-		self.operand(self.hir.extra[ex], USE_READ)
+
+		key := self.hir.extra[ex]
+
+		if tag != HK_MAP_SET {
+			self.operand(key, USE_READ)
+		} else if self.fresh(key) {
+			// A map keeps the key it is given: a fresh one is handed over.
+			self.operand(key, USE_TAKE)
+		} else {
+			// What already has an owner stays with it: the map keeps a copy.
+			self.operand(key, USE_READ)
+			self.emit(FE_COPY, NO_PLACE, id)
+		}
 
 		// Writing an entry view back to its own place ends the borrow, not breaks it.
 		put := self.hir.extra[ex + 1]

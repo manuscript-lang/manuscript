@@ -3,7 +3,11 @@ import (
 	boxed_enums, boxed_opts from "./boxing.ms",
 	name_closures from "./display.ms",
 	MIR_NONE,
+	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
 	MIR_TY_RESULT_BASE,
+	MIR_TY_SET_BASE,
+	MIR_TY_STRING,
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
@@ -292,6 +296,8 @@ type LowerFn {
 	// The fresh values used in place (by node), and those made so far in the statement
 	// being lowered: a local and its type, in the order they must die.
 	temp_nodes Set[UInt32] = Set[UInt32]()
+	// The nodes whose consumer keeps a copy of a value that stays with its owner.
+	copy_nodes Set[UInt32] = Set[UInt32]()
 	pend_local List[UInt32] = []
 	pend_ty List[UInt32] = []
 	unwinding_fns List[UInt32] = []
@@ -878,7 +884,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	if tag == HK_MAP_SET {
 		ptr_v := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
-		kv := self.lower_expr(hir, hir.extra[ex])
+		kv := self.keep_copy(node, self.lower_expr(hir, hir.extra[ex]), span.clone())
 		vv := self.lower_expr(hir, hir.extra[ex + 1])
 		mex := self.func.push_extra(kv)
 		_v := self.func.push_extra(vv)
@@ -1109,6 +1115,22 @@ fn var LowerFn.lower_status_call(
 	self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span.clone())
 	self.cur = join_blk
 	return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, tmp, 0, span)
+}
+
+// The value `v` the consumer at `node` is handed, copied when the flow graph says its owner
+// keeps the original. A string, list or map is copied by its own operation.
+fn var LowerFn.keep_copy(node, v UInt32, span Span) UInt32 {
+	if not self.drops_enabled or not self.copy_nodes.contains(node) { return v }
+
+	ty := self.func.tys[v.to_int()]
+	if ty == MIR_TY_STRING { return self.func.emit(self.cur, MOP_STR_CLONE, ty, v, 0, span.clone()) }
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		return self.func.emit(self.cur, MOP_LIST_CLONE, ty, v, 0, span.clone())
+	}
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_SET_BASE {
+		return self.func.emit(self.cur, MOP_MAP_CLONE, ty, v, 0, span.clone())
+	}
+	return v
 }
 
 fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
@@ -1883,7 +1905,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_MAP_SET {
 		ptr_v := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
-		kv := self.lower_expr(hir, hir.extra[ex])
+		kv := self.keep_copy(node, self.lower_expr(hir, hir.extra[ex]), span.clone())
 		vv := self.lower_expr(hir, hir.extra[ex + 1])
 		mex := self.func.push_extra(kv)
 		_v := self.func.push_extra(vv)
@@ -2951,6 +2973,9 @@ fn lower_one_func(
 	)
 	for n in facts.temp_nodes {
 		lf.temp_nodes.add(n)
+	}
+	for n in facts.copy_nodes {
+		lf.copy_nodes.add(n)
 	}
 	for n in facts.unwind_nodes {
 		lf.unwind_nodes.add(n)

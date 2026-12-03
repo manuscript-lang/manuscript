@@ -71,6 +71,8 @@ export type FnOwnFacts {
 	unwind_nodes List[UInt32] = []
 	// The fresh values used in place: each dies with its statement.
 	temp_nodes List[UInt32] = []
+	// The consumers that keep a copy of a value that stays with its owner.
+	copy_nodes List[UInt32] = []
 }
 
 export type OwnResult {

@@ -9,6 +9,7 @@ import (
 	FE_MOVE,
 	FE_MUTATE,
 	FE_SET,
+	FE_COPY,
 	FE_TEMP,
 	FE_UNWIND,
 	Flow,
@@ -77,7 +78,11 @@ export fn check_moves(
 			e -= 1
 
 			event := flow.blocks[b].events[e]
-			if event.kind == FE_UNWIND or event.kind == FE_TEMP { continue }
+			if (
+				event.kind == FE_UNWIND
+				or event.kind == FE_TEMP
+				or event.kind == FE_COPY
+			) { continue }
 
 			whole := flow.places.root(event.place)
 			local := whole.to_int()
