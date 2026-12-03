@@ -530,8 +530,10 @@ fn check_lambda(
 
 		if has_types and ex + 2 + pcount + k < ast.extra.length() {
 			tn := ast.extra[ex + 2 + pcount + k]
+
 			if tn != AST_NONE {
 				pt = resolve_type_node(cx, ast, tn)
+				if pt == TY_ERROR { check_type_node_unknowns(cx, ast, tn) }
 			}
 		}
 
@@ -553,7 +555,12 @@ fn check_lambda(
 
 		if rn != AST_NONE {
 			rt := resolve_type_node(cx, ast, rn)
-			if rt != TY_ERROR { ann_ret = rt }
+
+			if rt != TY_ERROR {
+				ann_ret = rt
+			} else {
+				check_type_node_unknowns(cx, ast, rn)
+			}
 		}
 	}
 
