@@ -1172,6 +1172,11 @@ fn var Lexer.resync(token_start Int) Void {
 
 	var in_comment = false
 
+	// What the rest of the line opens and closes among itself is left out, as C leaves
+	// a line that fails to lex out of its delimiter count; only a closer that matches
+	// an opener of an earlier line closes it.
+	var local = 0
+
 	while self.pos < n and self.bytes.get(self.pos) != 10 {
 		b := self.bytes.get(self.pos)
 		if b == 47 and self.peek_at(
@@ -1183,8 +1188,9 @@ fn var Lexer.resync(token_start Int) Void {
 			closes := self.opener_index_of(b)
 
 			if b == 40 or b == 91 or b == 123 {
-				self.open_delim(b)
-				self.tokens.push(single_byte_kind(b), at, at + 1)
+				local += 1
+			} else if closes >= 0 and local > 0 {
+				local -= 1
 			} else if closes >= 0 {
 				while self.delims.length() > closes {
 					void self.delims.pop()

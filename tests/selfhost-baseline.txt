@@ -1,5 +1,3 @@
-check diagnostics/accepted/accept-fn-apply-item-int-int
-check diagnostics/accepted/accept-fn-apply-value-int-int
 check diagnostics/accepted/accept-type-box-t-3
 check diagnostics/accepted/accept-type-pair
 check diagnostics/accepted/core-language-basics-expressions-2
@@ -28,10 +26,6 @@ check diagnostics/names/format-testformatexpressionlayouts-7
 check diagnostics/names/format-testformatexpressionlayouts-8
 check diagnostics/names/format-testformatparagraphs-10
 check diagnostics/names/format-testformatparagraphs-9
-check diagnostics/names/format-testformatpipedotstep-1
-check diagnostics/names/format-testformatpipedotstep-2
-check diagnostics/names/list-max-not-comparable
-check diagnostics/names/list-sum-strings
 check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with
 check diagnostics/names/ms2001-ambiguous-alternative-case-x-qualify-it-with-2
 check diagnostics/names/ms2001-box-has-no-member-value-a-type
@@ -42,10 +36,7 @@ check diagnostics/names/ms2001-other-is-not-a-case-of-s
 check diagnostics/names/ms2001-unknown-binding-affine-declare-it-with-affine-2
 check diagnostics/names/ms2001-unknown-binding-entries-declare-it-with-entries
 check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it
-check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-3
-check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-4
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-append-on-void
-check diagnostics/names/ms2001-unknown-or-ambiguous-member-foo-on-int
 check diagnostics/names/ms2001-unknown-type-choice-declare-it-with-type-2
 check diagnostics/names/ms2001-unknown-type-state-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
@@ -67,9 +58,6 @@ check diagnostics/names/testdiagnosticfixes-3
 check diagnostics/names/testdiagnosticfixes-4
 check diagnostics/names/testdiagnosticsstatecauseandfix-18
 check diagnostics/names/testdiagnosticsstatecauseandfix-43
-check diagnostics/names/testdiscardedresultlint-10
-check diagnostics/names/testdiscardedresultlint-6
-check diagnostics/names/testdiscardedresultlint-9
 check diagnostics/names/testemptyfunctiondeclarations-2
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testgenericrecursionandnamespacerules-6
@@ -80,8 +68,6 @@ check diagnostics/names/testinterfaceandreceiverhints-10
 check diagnostics/names/testinterfaceandreceiverhints-9
 check diagnostics/names/testinvalidcallbackpreservesindependentdiagnost-1
 check diagnostics/names/testinvalidoperandsreportonce-4
-check diagnostics/names/testlistparityrejectinvalidcontracts-1
-check diagnostics/names/testmatcharmpayloadbindingsarelinted-3
 check diagnostics/names/testmutationrejections-12
 check diagnostics/names/testnativemethodretainsgenericreceiverbounds-4
 check diagnostics/names/testpatternbindingadvisory-2
@@ -89,8 +75,6 @@ check diagnostics/names/testpatternbindingadvisory-8
 check diagnostics/names/testpreludenamescannotberedeclared-10
 check diagnostics/names/testpreludenamescannotberedeclared-8
 check diagnostics/names/testpreludenamescannotberedeclared-9
-check diagnostics/names/testunknownmemberreportsonce-2
-check diagnostics/names/testunknownmemberreportsonce-3
 check diagnostics/names/testvisitorincludesassignmenttargetbeforevalue-1
 check diagnostics/names/unknown-member-on-function-or-bounded-variable
 check diagnostics/ownership/borrow-of-temporary-copy
@@ -136,7 +120,6 @@ check diagnostics/syntax/ms1000-expected-end-of-statement-found-commas-separate-
 check diagnostics/syntax/ms1000-expected-end-of-statement-found-else-put
 check diagnostics/syntax/ms1000-expected-end-of-statement-found-else-put-2
 check diagnostics/syntax/ms1000-expected-found-3
-check diagnostics/syntax/ms1000-expected-found-name-struct-block-headers-fn
 check diagnostics/syntax/ms1000-expected-found-number-1-block-headers-fn
 check diagnostics/syntax/ms1000-expected-found-number-1-block-headers-fn-2
 check diagnostics/syntax/ms1000-expected-text-in-double-quotes-found
@@ -153,14 +136,6 @@ check diagnostics/syntax/ms1000-try-was-replaced-by-a-postfix-write-10
 check diagnostics/syntax/ms1000-try-was-replaced-by-a-postfix-write-9
 check diagnostics/syntax/ms1000-unexpected-source-character-manuscript-ends-a-statement-4
 check diagnostics/syntax/ms1000-unexpected-source-character-manuscript-ends-a-statement-5
-check diagnostics/syntax/ms1000-unexpected-source-character-non-ascii-characters-are
-check diagnostics/syntax/ms1000-unexpected-source-character-this-character-is-not
-check diagnostics/syntax/ms1000-unexpected-source-character-this-character-is-not-2
-check diagnostics/syntax/ms1000-unexpected-source-character-this-character-is-not-3
-check diagnostics/syntax/ms1000-unexpected-source-character-this-character-is-not-5
-check diagnostics/syntax/ms1000-unexpected-source-character-u-feff-non-ascii
-check diagnostics/syntax/ms1000-unmatched-closing-delimiter-remove-it-or-add-5
-check diagnostics/syntax/ms1000-unmatched-closing-delimiter-remove-it-or-add-6
 check diagnostics/syntax/ms1000-unterminated-delimiter-opened-at-line-3-10-2
 check diagnostics/syntax/ms1001-invalid-unicode-scalar-escape-use-1-to-2
 check diagnostics/syntax/ms1001-unknown-text-escape-q-valid-escapes-are-3
@@ -177,8 +152,6 @@ check diagnostics/types/bytes-index-assign
 check diagnostics/types/callee-reassigned-during-call
 check diagnostics/types/checkinvalidbounds-1
 check diagnostics/types/cl-03-2
-check diagnostics/types/clonable-handle
-check diagnostics/types/clone-non-clonable-rejected
 check diagnostics/types/close-twice
 check diagnostics/types/close-use-after-close
 check diagnostics/types/close-var-parameter
@@ -194,10 +167,7 @@ check diagnostics/types/core-language-types-collections-3
 check diagnostics/types/core-language-types-compatibility-3
 check diagnostics/types/core-language-types-generics-8
 check diagnostics/types/core-language-types-named-types-7
-check diagnostics/types/data-function
-check diagnostics/types/data-map
 check diagnostics/types/data-resource
-check diagnostics/types/data-set
 check diagnostics/types/data-unbounded
 check diagnostics/types/destructured-view-needs-clone
 check diagnostics/types/diag-alias-exports-private-type
@@ -207,7 +177,6 @@ check diagnostics/types/diag-callback-arity
 check diagnostics/types/diag-constant-fault-index-before-start
 check diagnostics/types/diag-constant-fault-index-past-end
 check diagnostics/types/diag-error-needs-error-value
-check diagnostics/types/diag-failed-bound-reported-once
 check diagnostics/types/diag-fix-var-fn-receiver
 check diagnostics/types/diag-fixed-callback-mismatch-1-named
 check diagnostics/types/diag-fixed-callback-mismatch-1-positional
@@ -221,7 +190,6 @@ check diagnostics/types/diag-missing-generic-argument
 check diagnostics/types/diag-none-into-interface
 check diagnostics/types/diag-none-plain-value
 check diagnostics/types/diag-promise-entry-needs-result
-check diagnostics/types/diag-resource-set-element
 check diagnostics/types/diag-return-mismatch-site
 check diagnostics/types/diag-shadows-enclosing-for-variable
 check diagnostics/types/diag-shadows-enclosing-if-block
@@ -270,8 +238,6 @@ check diagnostics/types/index-store-value-moves-key
 check diagnostics/types/lambda-try-multiple-and-error-mismatch
 check diagnostics/types/lent-collection-keep-rejected
 check diagnostics/types/lent-split-keep-rejected
-check diagnostics/types/list-sort-not-comparable
-check diagnostics/types/list-sorted-not-comparable
 check diagnostics/types/literal-reject-hex-range
 check diagnostics/types/loop-changes-iterated-list
 check diagnostics/types/loop-map-values-changed-in-place
@@ -286,9 +252,6 @@ check diagnostics/types/ms3000-a-nullable-has-no-method-and-then
 check diagnostics/types/ms3000-a-nullable-has-no-method-ok-or
 check diagnostics/types/ms3000-a-var-cannot-take-a-resource-field-of-a-local-var
 check diagnostics/types/ms3000-a-view-of-a-part-of-a-closing-temporary-cannot-be-bound
-check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields
-check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields-2
-check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields-3
 check diagnostics/types/ms3000-bare-return-requires-void-or-void-this
 check diagnostics/types/ms3000-cannot-assign-to-constant-a-assignment-targets
 check diagnostics/types/ms3000-cannot-assign-to-function-helper-assignment-targets
@@ -367,7 +330,6 @@ check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-f-2
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-g
 check diagnostics/types/ms3080-conflicting-generic-inference-arguments-imply-different-types
 check diagnostics/types/none-compare-on-int-has-no-fix
-check diagnostics/types/not-comparable
 check diagnostics/types/nullable-or-types
 check diagnostics/types/optional-some-constructor
 check diagnostics/types/ordering-requires-comparable
@@ -392,7 +354,6 @@ check diagnostics/types/scripts-repo-check-teststandardsyntaxgate-2
 check diagnostics/types/self-type-in-result
 check diagnostics/types/self-type-mismatch
 check diagnostics/types/shape-interface-mismatch
-check diagnostics/types/sized-conversions-reject
 check diagnostics/types/sized-int-literal-range
 check diagnostics/types/sized-mixed-operands
 check diagnostics/types/slice-get-default-borrows-list
@@ -406,9 +367,7 @@ check diagnostics/types/string-view-assigned
 check diagnostics/types/string-view-source-changed
 check diagnostics/types/string-view-stored
 check diagnostics/types/testcollectionpreludeandshadowing-14
-check diagnostics/types/testcollectionpreludeandshadowing-15
 check diagnostics/types/testcollectionpreludeandshadowing-8
-check diagnostics/types/testcollectionpreludeandshadowing-9
 check diagnostics/types/testcollectionsupportshadowingandcaselookup-6
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-10
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-15
@@ -424,9 +383,6 @@ check diagnostics/types/testdefaultargumentboundaries-7
 check diagnostics/types/testdefaulttypeargumentrules-2
 check diagnostics/types/testdefaulttypeargumentrules-4
 check diagnostics/types/testdiagnosticfixes-10
-check diagnostics/types/testdiagnosticfixes-5
-check diagnostics/types/testdiagnosticfixes-6
-check diagnostics/types/testdiagnosticfixes-7
 check diagnostics/types/testdiagnosticfixes-8
 check diagnostics/types/testdiagnosticfixes-9
 check diagnostics/types/testdiagnosticsstatecauseandfix-10

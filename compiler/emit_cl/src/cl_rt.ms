@@ -222,7 +222,15 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool) ClRt {
 	return rt
 }
 
-export fn rt_malloc(var rt ClRt) UInt32 => rt_declare(rt, "malloc", [CL_I64], CL_I64)
+// Boxed values come from the runtime's allocator (mimalloc) when one is linked.
+export fn rt_malloc(var rt ClRt) UInt32 {
+	return rt_declare(
+		rt,
+		if rt.runtime { "msrt_alloc" } else { "malloc" },
+		[CL_I64],
+		CL_I64,
+	)
+}
 
 export fn rt_fmod(
 	var rt ClRt
@@ -430,7 +438,7 @@ fn emit_cl_float_cmp(b UInt64, fn_id, cl_ty UInt32) String? {
 export fn emit_native_closure_bodies(b UInt64, var rt ClRt) String? {
 	if not rt.runtime { return null }
 
-	free_fn := rt_declare(rt, "free", [CL_I64], CL_NO_RET)
+	free_fn := rt_declare(rt, "msrt_free", [CL_I64], CL_NO_RET)
 	ms_cl_fn_begin(b, rt.closure_drop_id)
 
 	obj := ms_cl_block_param(b, ms_cl_entry(b), 0)

@@ -7,6 +7,7 @@ import (
 	read_file from "@std/os/fs.ms",
 	join from "@std/os/path.ms",
 
+	read_fn_param_type_node from "./check_helpers.ms",
 	Ast, NK_FN_DECL, NK_INTERFACE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 )
@@ -120,4 +121,108 @@ export fn intrinsic_members(stdlib_root, receiver String) List[String] {
 	}
 
 	return names
+}
+
+// The bound each method of `collections/collections.ms` puts on the first type
+// parameter of its receiver, by `Head.method`: `fn List[T Comparable].max` gives
+// `List.max/0` -> `Comparable` (the count is of parameters after the receiver, as `sort` has a form with and one without a bound). A method with no bound is absent.
+export fn receiver_bounds(stdlib_root String) Map[String, String] {
+	var out = Map[String, String]()
+	if stdlib_root.is_empty() { return out }
+
+	text := bundled_source(stdlib_root, "collections/collections.ms")
+	if text.is_empty() { return out }
+
+	ast := parse(0, text)
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_FN_DECL { continue }
+
+		receiver := fn_receiver(ast, decl)
+		open := receiver.index_of("[") or receiver.length()
+		head := receiver.slice(0, open)
+		if head.is_empty() { continue }
+
+		info := ast.type_param_info(decl)
+		if info.is_empty() or info[0].bounds.is_empty() { continue }
+
+		bound := ast.strings.get(ast.lhs(info[0].bounds[0])).clone()
+		arity := ast.extra[ast.rhs(decl).to_int() + 2]
+		out[f"{head}.{ast.strings.get(ast.lhs(decl))}/{arity}"] = bound
+	}
+
+	return out
+}
+
+// `text` without the closing parenthesis a type's span takes from the parameter list
+// around it.
+fn without_stray_close(text String) String {
+	var depth = 0
+
+	for i in 0..text.length() {
+		c := text.slice(i, i + 1)
+		if c == "(" { depth += 1 }
+		if c == ")" and depth == 0 {
+			return text.slice(0, i).clone()
+		}
+
+		if c == ")" { depth -= 1 }
+	}
+
+	return text.clone()
+}
+
+// The first parameter of each method of `collections/collections.ms` that takes one, by
+// `Head.method/arity`, as `name`, the type as written and the receiver's first type
+// parameter, tab separated: `fn var List[T].sort(compare fn(T, T) Int)` gives
+// `List.sort/1` -> `compare\tfn(T, T) Int\tT`.
+export fn receiver_first_params(stdlib_root String) Map[String, String] {
+	var out = Map[String, String]()
+	if stdlib_root.is_empty() { return out }
+
+	text := bundled_source(stdlib_root, "collections/collections.ms")
+	if text.is_empty() { return out }
+
+	ast := parse(0, text)
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_FN_DECL { continue }
+
+		receiver := fn_receiver(ast, decl)
+		open := receiver.index_of("[") or receiver.length()
+		head := receiver.slice(0, open)
+		ex := ast.rhs(decl).to_int()
+		arity := ast.extra[ex + 2]
+		if head.is_empty() or arity == 0 { continue }
+
+		name := ast.strings.get(ast.extra[ex + 3]).clone()
+		node := read_fn_param_type_node(ast, ex, arity.to_int(), 0)
+		at := ast.spans[node.to_int()]
+		written := without_stray_close(text.slice(at.start.to_int(), at.end.to_int()))
+		params := ast.type_params(decl)
+		if params.is_empty() { continue }
+
+		out[f"{head}.{ast.strings.get(ast.lhs(decl))}/{arity}"] = f"{name}\t{written}\t{params[0]}"
+	}
+
+	return out
+}
+
+// The types a type set declared in `collections/collections.ms` admits (`Numeric`), in
+// order.
+export fn type_set_members(stdlib_root, name String) List[String] {
+	var members = List[String]()
+	if stdlib_root.is_empty() { return members }
+
+	for line in bundled_source(stdlib_root, "collections/collections.ms").split("\n") {
+		marker := f"type {name} = "
+		at := line.index_of(marker)
+		if at == null { continue }
+
+		for part in line.slice(at + marker.length(), line.length()).split("|") {
+			members.append(part.trim().clone())
+		}
+	}
+
+	return members
 }

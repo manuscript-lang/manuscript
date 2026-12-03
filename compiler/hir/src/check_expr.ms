@@ -6,6 +6,12 @@ import (
 	begin_alias,
 	finish_alias,
 	resolved_alias from "./check_alias.ms",
+	hashable,
+	missing_member_parameter,
+	not_hashable,
+	report_unmet_type_bounds,
+	unmet_clone,
+	unmet_member_bound from "./check_bounds.ms",
 	report_duplicate_argument,
 	report_extra_argument,
 	report_missing_argument,
@@ -2922,7 +2928,14 @@ fn infer_generic_fn_call(
 			call_span.clone(),
 		)
 	}
-	if call_span != null { cx.call_span = call_span.clone() }
+
+	if call_span != null {
+		cx.call_span = call_span.clone()
+		if report_unmet_type_bounds(cx, callee_ast, infos, targs, call_span.clone()) {
+			return base_fid
+		}
+	}
+
 	return instantiate_method(cx, base_fid, targs, recv_ty)
 }
 
@@ -3144,6 +3157,17 @@ fn wrong_type_arity(var cx Checker, ast Ast, ty_node UInt32, name String) Bool {
 	return true
 }
 
+// A set element or map key that is not Hashable (MS3021), reported at its type.
+fn report_unhashable(var cx Checker, ast Ast, node, ty UInt32) Void {
+	if ty == TY_ERROR or cx.has_error_ty(ty) or hashable(cx, ty) { return }
+
+	cx.report(
+		ast.span(node).clone(),
+		"MS3021",
+		not_hashable(cx, ty, "use a type that implements it"),
+	)
+}
+
 export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 	if ty_node == AST_NONE { return TY_ERROR }
 
@@ -3224,6 +3248,7 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		if name == "Map" and ex + 3 < ast.extra.length() and ast.extra[ex + 1] == 2 {
 			kt := resolve_type_node(cx, ast, ast.extra[ex + 2])
 			vt := resolve_type_node(cx, ast, ast.extra[ex + 3])
+			report_unhashable(cx, ast, ty_node, kt)
 			return if kt != TY_ERROR and vt != TY_ERROR {
 				cx.intern_map_ty(kt, vt)
 			} else {
@@ -3233,6 +3258,7 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 
 		if name == "Set" and ex + 2 < ast.extra.length() and ast.extra[ex + 1] == 1 {
 			elem := resolve_type_node(cx, ast, ast.extra[ex + 2])
+			report_unhashable(cx, ast, ty_node, elem)
 			return if elem != TY_ERROR { intern_set_ty(cx, elem) } else { TY_ERROR }
 		}
 
@@ -4482,6 +4508,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			if tname == "Map" and ast.extra[tex] == 2 {
 				kt := resolve_type_node(cx, ast, ast.extra[tex + 1])
 				vt := resolve_type_node(cx, ast, ast.extra[tex + 2])
+				report_unhashable(cx, ast, callee, kt)
 
 				if kt != TY_ERROR and vt != TY_ERROR {
 					mty := cx.intern_map_ty(kt, vt)
@@ -4492,6 +4519,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			if tname == "Set" and ast.extra[tex] == 1 {
 				elem_ty := resolve_type_node(cx, ast, ast.extra[tex + 1])
+				report_unhashable(cx, ast, callee, elem_ty)
+
 				call_ex := ast.rhs(node).to_int()
 				if (
 					elem_ty != TY_ERROR
@@ -5300,6 +5329,54 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 						margs,
 						span.clone(),
 					)
+				} else if (
+					is_list_ty(rty)
+					and missing_member_parameter(
+						cx,
+						rty,
+						mname,
+						margs.length(),
+					) != null
+				) {
+					missing := (
+						missing_member_parameter(
+							cx,
+							rty,
+							mname,
+							margs.length(),
+						)
+						or ""
+					).split("\t")
+					report_missing_argument(
+						cx,
+						span.clone(),
+						missing[0],
+						missing[1],
+						written_callee(ast, ast.lhs(node)),
+					)
+					return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+				} else if (
+					is_list_ty(rty)
+					and unmet_member_bound(
+						cx,
+						rty,
+						mname,
+						margs.length(),
+					) != null
+				) {
+					report_unknown_member(
+						cx,
+						span.clone(),
+						rty,
+						mname,
+						unmet: unmet_member_bound(
+							cx,
+							rty,
+							mname,
+							margs.length(),
+						) or "",
+					)
+					return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 				} else if is_list_ty(rty) {
 					builtin_res = emit_list_method(
 						cx,
@@ -5539,8 +5616,21 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			}
 
 			if mname == "clone" and not cx.is_free_type_variable(rty) {
-				cx.hir.cloned_nodes.append(recv_val)
-				return recv_val
+				unmet := unmet_clone(cx, rty)
+
+				if unmet == null {
+					cx.hir.cloned_nodes.append(recv_val)
+					return recv_val
+				}
+
+				report_unknown_member(
+					cx,
+					span.clone(),
+					rty,
+					mname,
+					unmet: unmet.clone(),
+				)
+				return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 			}
 
 			if is_struct_ty(rty) {
@@ -5897,8 +5987,30 @@ fn report_immutable_assign(
 }
 
 fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
+	before := cx.hir.diags.length()
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
+
+	// A match on a name nothing declares has arms that cannot be understood: C walks
+	// them for their types but reads no names in them.
+	scrut_tag := ast.tag(ast.lhs(node))
+	unknown_scrutinee := (
+		(scrut_tag == NK_CALL or scrut_tag == NK_IDENT)
+		and cx.hir.diags.length() > before
+		and cx.hir.diags[before].message.starts_with("unknown binding ")
+	)
+
+	if unknown_scrutinee {
+		mark := cx.hir.diags.length()
+		arms := check_match_arms(cx, ast, node, scrut, span.clone())
+		kept := (0..cx.hir.diags.length()).filter(
+			k => k < mark or not cx.hir.diags[k].message.starts_with(
+				"unknown binding "
+			)
+		).map(k => cx.hir.diags[k].clone())
+		cx.hir.diags = kept
+		return arms
+	}
 
 	if unmatchable(cx, scrut_ty) {
 		// The arms are checked for their flow only: C leaves their own errors

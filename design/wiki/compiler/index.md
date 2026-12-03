@@ -73,6 +73,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Map.update probes once in the self-hosted compiler](map-update-probes-once-in-the-self-hosted-compiler.md): `HK_MAP_UPDATE`, `MOP_MAP_UPDATE`, why a hit hashes once.
 - [Sorting with a closure calls the runtime sort](sorting-with-a-closure-calls-the-runtime-sort.md): `HK_LIST_SORT_CMP`, the compare thunk, why the HIR insertion sort was 65x slower.
 - [A stdlib stub is its native, or a build error](a-stub-with-a-native-is-that-native-and-one-without-is-an-error.md): `panic` did nothing in ms1; `reachable_stubs`; `List.fill` still unlowered.
+- [A sort by a closure built in place calls its code directly](a-sort-by-a-closure-built-in-place-calls-its-code-directly.md): `emit_sort.ms`; comparator not inlined until LLVM may inline.
 - [Methods with their own type parameters are instantiated at the call](methods-with-their-own-type-parameters-are-instantiated-at-the-call.md): `fn T.m[U]` was never checked; the call now infers `U` and instantiates.
 - [Parse errors recover per statement and per chunk](parse-errors-recover-per-statement-and-per-chunk.md): panic state, statement and declaration resync, lexer recovery, and which errors a chunk reports.
 - [`for` over a value with `next` calls it until null](for-over-iterators-calls-next-until-null.md): iterator loops were silently empty; the desugar, sets and `BytesBuilder.drain`.
@@ -116,6 +117,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
 - [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.
 - [A dying string grows in place](a-dying-string-grows-in-place.md): `strgrow` turns `s += x` into an append or a growing join when the old `s` is dropped right after.
+- [Boxed values use the runtime allocator](boxed-values-use-the-runtime-allocator.md): enum, optional, closure and interface boxes come from `msrt_alloc` (mimalloc), not libc.
 - [`List[T](reserve: n)` sets the starting capacity](list-reserve-sets-the-starting-capacity.md): lowering turns the hint into `MOP_LIST_NEW_CAP`, clamped like C.
 - [A built-in type's members come from the standard library](a-built-in-types-members-come-from-the-standard-library.md): `intrinsic_members` replaces the hand-written String, Int and Float lists.
 - [A constant without a written type has its value checked](a-constant-without-a-type-has-its-value-checked.md): untyped module constants report unknown names; inlined references stay silent.
@@ -130,3 +132,9 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A generic type needs its type arguments](a-generic-type-needs-its-type-arguments.md): MS3000 arity error for a bare or mis-sized generic type, defaults counted.
 - [An import-removal edit follows the statement's tokens](an-import-removal-edit-follows-the-statements-tokens.md): `import_fix.ms` ports C's comma, comment and line rules for the MS2003 fix.
 - [An expression body is ordered as a body](an-expression-body-is-ordered-as-a-body.md): `=> value` bodies run to the end of their declaration for diagnostic order.
+- [A match on an unknown name reads no names in its arms](a-match-on-an-unknown-name-reads-no-names-in-its-arms.md): arms of a match on an unknown name add no unknown-binding errors; `self` is never unknown.
+- [A set element or map key must be Hashable](a-set-element-or-map-key-must-be-hashable.md): `check_bounds.ms`, MS3021 for a Float, collection, function or resource key.
+- [A list method missing its bound asks for the next form's argument](a-list-method-missing-its-bound-asks-for-the-next-form.md): `missing_member_parameter`, MS3003 for `sort()`/`sorted()` on a type with no `compare`.
+- [A call checks the bounds of its inferred type arguments](a-call-checks-the-bounds-of-its-inferred-type-arguments.md): `report_unmet_type_bounds`, MS3000 for `twice(handle)`, `max(Point, Point)`, interface bounds.
+- [A Data bound walks a type for what cannot be sent](a-data-bound-walks-a-type-for-what-cannot-be-sent.md): `check_data.ms`, MS3000 "does not satisfy Data" for functions, resources, non-String keys.
+- [A failing line is left out of the delimiter count](a-failing-line-is-left-out-of-the-delimiter-count.md): `Lexer.resync` ignores the delimiters a failing line opens, so a later stray `}` is reported.
