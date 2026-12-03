@@ -2,13 +2,17 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	insert_stack_checks from "./depth.ms",
+	frame_bound from "./frame.ms",
+	MIR_TY_ENUM_BASE,
 	MIR_TY_INT,
+	MIR_TY_NULLABLE_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MOP_CALL,
 	MOP_ICONST,
 	MOP_LOCAL_LOAD,
 	MOP_RET,
+	MirEnum,
 	MirFunc,
 	MirModule,
 	MirStruct,
@@ -107,4 +111,71 @@ test "a function with a large frame is checked, and a very large one splits into
 	expect_true(text.contains("fn @huge.body"))?
 	expect_equal(text.contains("fn @mid.body"), false)?
 	expect_equal(text.split("stack.low").length(), 3)?
+}
+
+// A tower of `levels` records: the bottom holds `width` ints and each higher one holds
+// two of the one below.
+fn tower(levels, width Int) MirModule {
+	var structs = [MirStruct(name: "L0", field_types: [MIR_TY_INT].repeated(width))]
+
+	for level in 1..levels {
+		below := MIR_TY_STRUCT_BASE + ((level - 1).to_uint32() or 0)
+		structs.append(MirStruct(name: f"L{level}", field_types: [below, below]))
+	}
+
+	return MirModule(
+		funcs: [
+			sized_frame(
+				"top",
+				MIR_TY_STRUCT_BASE + ((levels - 1).to_uint32() or 0),
+			)
+		],
+		structs: structs,
+	)
+}
+
+test "a frame bound counts a tower of records exactly however deep it is" {
+	// The top holds 2^39 bottoms of 4 words; the function's one constant adds a word.
+	mir := tower(40, 4)
+	expect_equal(frame_bound(mir, mir.funcs[0]), 4 * 8 * 549755813888 + 8)?
+}
+
+test "a boxed enum is one word wherever it is held" {
+	var mir = MirModule(
+		funcs: [sized_frame("holder", MIR_TY_STRUCT_BASE)],
+		structs: [
+			MirStruct(
+				name: "Holder",
+				field_types: [MIR_TY_ENUM_BASE, MIR_TY_ENUM_BASE],
+			)
+		],
+		enums: [
+			MirEnum(
+				name: "Tree",
+				boxed: true,
+				case_flat_offsets: [0],
+				flat_field_types: [MIR_TY_ENUM_BASE, MIR_TY_ENUM_BASE],
+			)
+		],
+	)
+
+	// Two words for the two pointers, one for the function's constant.
+	expect_equal(frame_bound(mir, mir.funcs[0]), 24)?
+}
+
+test "a boxed optional is one word wherever it is held" {
+	// `type Node { next Node? }`: the optional of the record itself is one pointer.
+	var mir = MirModule(
+		funcs: [sized_frame("node", MIR_TY_STRUCT_BASE)],
+		structs: [
+			MirStruct(
+				name: "Node",
+				field_types: [MIR_TY_NULLABLE_BASE + MIR_TY_STRUCT_BASE],
+			)
+		],
+		boxed_opts: [MIR_TY_STRUCT_BASE],
+	)
+
+	// One word for the pointer, one for the function's constant.
+	expect_equal(frame_bound(mir, mir.funcs[0]), 16)?
 }
