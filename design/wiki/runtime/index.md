@@ -64,3 +64,4 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [A BigInt compares by value inside a list, a map or an optional](a-bigint-compares-by-value-inside-collections.md): descriptor/shape walk compares BigInt values.
 - [A rebind test takes its port from the kernel for the protocol it rebinds](a-test-that-rebinds-a-port-takes-one-from-the-kernel-per-protocol.md): allocate ephemeral ports per protocol.
 - [UTF-8 validation retries the ASCII word check after every scalar](utf8-validation-retries-the-ascii-word-check-after-every-scalar.md): rejected validation and `ascii_decode` fast paths, with numbers.
+- [Set and Bool-map inserts copy the entry by constant size](set-and-bool-map-inserts-copy-the-entry-by-constant-size.md): constant-size Int/String insert paths in `map.c`; 460 M to 281 M instructions.
