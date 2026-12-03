@@ -147,3 +147,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A declaration may not reuse a name](a-declaration-may-not-reuse-a-name.md): `report_declared_name`, prelude constructors, duplicates, ambiguous cases in calls.
 - [An arm names a case its type has](an-arm-names-a-case-its-type-has.md): unknown Optional cases, literal arms, lone lowercase names over an enum.
 - [An error leaves the rest of a statement to be read](an-error-leaves-the-rest-of-a-statement-to-be-read.md): for over an unknown name, assignment order, arithmetic beside an error.
+- [A nullable has no methods and says what to write](a-nullable-has-no-methods-and-says-what-to-write.md)

@@ -661,6 +661,9 @@ export fn emit_binary_op(
 	lty_raw := cx.hir.ty(lhs_raw)
 	rty_raw := cx.hir.ty(rhs_raw)
 
+	// A fallback for a value already in error is of unknown type, not Bool.
+	if op == BOP_OR and lty_raw == TY_ERROR { return lhs_raw }
+
 	if op == BOP_OR and is_nullable_ty(lty_raw) {
 		if rty_raw == lty_raw or rty_raw == TY_NULL {
 			tag_n := cx.hir.tags.length()

@@ -29,8 +29,6 @@ check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-4
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
 check diagnostics/names/ms2002-module-does-not-export-read-line-std-2
-check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-5
-check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-7
 check diagnostics/names/testbytessplitrejectsinvalidcontracts-1
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-4
 check diagnostics/names/testdecimaloverflowdiagnostics-2
@@ -134,10 +132,6 @@ check diagnostics/types/diag-constant-fault-index-before-start
 check diagnostics/types/diag-constant-fault-index-past-end
 check diagnostics/types/diag-error-needs-error-value
 check diagnostics/types/diag-fix-var-fn-receiver
-check diagnostics/types/diag-fixed-callback-mismatch-1-named
-check diagnostics/types/diag-fixed-callback-mismatch-1-positional
-check diagnostics/types/diag-fixed-callback-mismatch-2-named
-check diagnostics/types/diag-fixed-callback-mismatch-2-positional
 check diagnostics/types/diag-for-read-stream-requires-result
 check diagnostics/types/diag-generic-argument-shape
 check diagnostics/types/diag-idiom-int-constructor
@@ -203,8 +197,6 @@ check diagnostics/types/ms3000-a-generic-method-value-requires-explicit-speciali
 check diagnostics/types/ms3000-a-is-a-constant-not-a-function
 check diagnostics/types/ms3000-a-method-value-cannot-hand-out-a-resource-twice
 check diagnostics/types/ms3000-a-method-value-that-changes-its-receiver
-check diagnostics/types/ms3000-a-nullable-has-no-method-and-then
-check diagnostics/types/ms3000-a-nullable-has-no-method-ok-or
 check diagnostics/types/ms3000-a-var-cannot-take-a-resource-field-of-a-local-var
 check diagnostics/types/ms3000-a-view-of-a-part-of-a-closing-temporary-cannot-be-bound
 check diagnostics/types/ms3000-bare-return-requires-void-or-void-this
@@ -249,7 +241,6 @@ check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-a
 check diagnostics/types/ms3070-a-match-on-int-takes-literal-arms
 check diagnostics/types/ms3080-callback-result-leaves-type-argument-open
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-f-2
-check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-g
 check diagnostics/types/ms3080-conflicting-generic-inference-arguments-imply-different-types
 check diagnostics/types/none-compare-on-int-has-no-fix
 check diagnostics/types/nullable-or-types
@@ -296,7 +287,6 @@ check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-15
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-3
 check diagnostics/types/testconstantdiagnostics-7
 check diagnostics/types/testconstantdiagnostics-8
-check diagnostics/types/testconversionsandqueriesrejectinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-2
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-3
@@ -307,9 +297,7 @@ check diagnostics/types/testdefaulttypeargumentrules-4
 check diagnostics/types/testdiagnosticfixes-10
 check diagnostics/types/testdiagnosticfixes-8
 check diagnostics/types/testdiagnosticfixes-9
-check diagnostics/types/testdiagnosticsstatecauseandfix-10
 check diagnostics/types/testdiagnosticsstatecauseandfix-25
-check diagnostics/types/testdiagnosticsstatecauseandfix-27
 check diagnostics/types/testdiagnosticsstatecauseandfix-28
 check diagnostics/types/testdiagnosticsstatecauseandfix-31
 check diagnostics/types/testdiagnosticsstatecauseandfix-9
@@ -339,17 +327,14 @@ check diagnostics/types/testmaptransformcontracts-4
 check diagnostics/types/testmutationrejections-10
 check diagnostics/types/testnativedefaultsarecheckedinparameterscope-5
 check diagnostics/types/testnestedmatchlint-5
-check diagnostics/types/testnesteduninferableconstructorreportsonce-1
 check diagnostics/types/testoperatoroninvalidoperandreportsonce-1
 check diagnostics/types/testoptionalargumentboundaries-10
-check diagnostics/types/testoptionalargumentboundaries-11
 check diagnostics/types/testoptionalargumentboundaries-12
 check diagnostics/types/testoptionalargumentscompose-1
 check diagnostics/types/testoptionalmethodsrejectinvalidcontracts-1
 check diagnostics/types/testparameterlessentrysignature-4
 check diagnostics/types/testpatternbindingadvisory-12
 check diagnostics/types/testpatternbindingadvisory-3
-check diagnostics/types/testpreluderetainscaseinferenceandlookuprules-1
 check diagnostics/types/testpreluderetainscaseinferenceandlookuprules-4
 check diagnostics/types/testrecursivedataandfinitetypeapplications-19
 check diagnostics/types/testrecursivetypespreserveinitializationandhash-10
