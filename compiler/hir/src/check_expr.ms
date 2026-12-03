@@ -3505,6 +3505,13 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		name := ast.strings.get(ast.lhs(node)).clone()
 		init := check_expr(cx, ast, ast.rhs(node))
 		report_uninferred_result(cx, ast, ast.rhs(node))
+		if ast.tag(ast.rhs(node)) == NK_NULL_LIT {
+			cx.report(
+				ast.span(ast.rhs(node)).clone(),
+				"MS3080",
+				"cannot infer the type of null; give it a target, e.g. `x Int? := null`, or pass a value",
+			)
+		}
 
 		ity := cx.hir.ty(init)
 		if cx.hir.tag(init) == HK_LOCAL_GET and cx.needs_close(ity) {
@@ -7507,7 +7514,7 @@ fn resolve_call_args(
 			out[s] = def_h
 		} else if is_nullable_ty(param_types[p_idx]) {
 			out[s] = cx.hir.add_node(HK_NULL, param_types[p_idx], 0, 0, span.clone())
-		} else {
+		} else if not cx.has_error_ty(param_types[p_idx]) {
 			report_missing_argument(
 				cx,
 				span.clone(),
