@@ -870,6 +870,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		return AST_NONE
 	}
 
+	name_sp := self.cur_span()
 	var name_id = self.intern_advance()
 	var recv_id UInt32 = 0
 	var fn_tparams = TypeParamList()
@@ -1083,6 +1084,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		Span(self.file, start, self.cur_span().end),
 	)
 	self.ast.add_type_params(decl_id, fn_tparams)
+	self.ast.name_spans[decl_id] = name_sp
 
 	if recv_tparam_count > 0 {
 		self.ast.receiver_decls.append(decl_id)

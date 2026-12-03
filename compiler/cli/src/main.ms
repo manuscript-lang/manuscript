@@ -74,6 +74,7 @@ import (
 	check_workspace from "@hir/workspace.ms",
 	link_objects, runtime_link_args from "@link/link.ms",
 	lsp_command from "@lsp/command.ms",
+	insert_stack_checks from "@mir/depth.ms",
 	lower_hir_with_own from "@mir/lower.ms",
 	print_mir from "@mir/print.ms",
 	verify_mir from "@mir/verify.ms",
@@ -154,6 +155,8 @@ fn compile_to_object(
 		}
 
 		mir = opt_res.get()
+
+		_checked := insert_stack_checks(mir)
 	}
 
 	verrs := verify_mir(mir)
@@ -306,6 +309,8 @@ fn build_unit(
 		mir = opt_res.get()
 	}
 
+	// A stage of every build, not an optimization: Debug skips the optimizer.
+	_checked := insert_stack_checks(mir)
 	verrs := verify_mir(mir)
 	if not verrs.is_empty() {
 		return error(
