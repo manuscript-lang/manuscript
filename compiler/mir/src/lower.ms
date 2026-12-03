@@ -115,7 +115,9 @@ import (
 	MirFunc,
 	MirModule,
 	MirStruct,
+	is_scalar_binop,
 	mir_func_new from "./mir.ms",
+	is_float_scalar_op, scalar_op_table from "./scalar_ops.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_AND,
@@ -251,7 +253,13 @@ import (
 	PAT_OK,
 	PAT_WILD,
 	UnwindClose from "@hir/hir.ms",
-	TY_BOOL, TY_INT, TY_INT32, TY_STRING, TY_UINT8, TY_VOID from "@hir/types.ms",
+	TY_BOOL,
+	TY_FLOAT64,
+	TY_INT,
+	TY_INT32,
+	TY_STRING,
+	TY_UINT8,
+	TY_VOID from "@hir/types.ms",
 	described_natives from "@natives/described.ms",
 	DropSite, FnOwnFacts, OwnResult from "@own/facts.ms",
 	Span, span_none from "@syntax/span.ms",
@@ -277,6 +285,9 @@ type LowerFn {
 	unwind_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
 	unwind_nodes Set[UInt32] = Set[UInt32]()
 	unwinding_fns List[UInt32] = []
+	// The instruction that replaces a call of each runtime function, by function id
+	// (scalar_ops.ms).
+	scalar_fns Map[UInt32, UInt8] = Map[UInt32, UInt8]()
 	// The statement that closes each resource local of the function, by local.
 	unwind_closes Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 }
@@ -285,7 +296,20 @@ type LowerFn {
 // the task's `unwinding` byte is tested and, when set, the locals live at the call are
 // closed as at a `return`, the cancel is set aside while they close, and the function
 // returns an undefined value. The callee that unwound returned an undefined result, so
-// it is not closed here. Answers `result`.
+// it is not closed here. Answers `result`. Whether a call of the runtime function that
+// `op` replaces has the operand and result types the instruction takes: Int operands
+// for the bit operations, Float64 for the float ones.
+fn LowerFn.scalar_call_fits(op UInt8, vals List[UInt32], ty UInt32) Bool {
+	want := if is_float_scalar_op(op) { TY_FLOAT64 } else { TY_INT }
+	count := if is_scalar_binop(op) { 2 } else { 1 }
+	if vals.length() != count or ty != want { return false }
+
+	for v in vals {
+		if self.func.tys[v.to_int()] != want { return false }
+	}
+	return true
+}
+
 fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UInt32 {
 	if not self.unwind_nodes.contains(
 		node
@@ -2203,6 +2227,20 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 
 		raw_ty := hir.funcs[callee.to_int()].raw_ret_type
 
+		if raw_ty == 0 and self.scalar_fns.contains(callee) {
+			sop := self.scalar_fns[callee]
+			if self.scalar_call_fits(sop, vals, ty) {
+				return self.func.emit(
+					self.cur,
+					sop,
+					ty,
+					vals[0],
+					if vals.length() > 1 { vals[1] } else { 0 },
+					span,
+				)
+			}
+		}
+
 		if raw_ty == 0 {
 			made := self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span.clone())
 			return self.after_call(hir, node, made, span)
@@ -2605,6 +2643,7 @@ fn lower_one_func(
 	enable_drops Bool,
 	adapters Map[UInt32, UInt32],
 	unwinding_fns List[UInt32],
+	scalar_fns Map[UInt32, UInt8],
 	closes List[UnwindClose],
 ) MirFunc {
 	ltypes := if f.is_extern { f.param_types.clone() } else { f.local_types.clone() }
@@ -2630,6 +2669,7 @@ fn lower_one_func(
 		drops_enabled: enable_drops,
 		adapters: adapters.clone(),
 		unwinding_fns: unwinding_fns.clone(),
+		scalar_fns: scalar_fns.clone(),
 	)
 	for n in facts.unwind_nodes {
 		lf.unwind_nodes.add(n)
@@ -2891,6 +2931,13 @@ export fn lower_hir_with_own(
 		}
 	}
 
+	// The runtime functions with a MIR instruction of their own (scalar_ops.ms).
+	var scalar_fns = Map[UInt32, UInt8]()
+	table := scalar_op_table()
+	for f in hir.funcs {
+		if f.is_extern and table.contains(f.name) { scalar_fns[f.id] = table[f.name] }
+	}
+
 	var closes_of = Map[UInt32, List[UnwindClose]]()
 
 	for uc in hir.unwind_closes {
@@ -2912,6 +2959,7 @@ export fn lower_hir_with_own(
 				enable_drops,
 				adapters,
 				unwinding_fns,
+				scalar_fns,
 				(closes_of.get(f.id) or List[UnwindClose]()).clone(),
 			)
 		}

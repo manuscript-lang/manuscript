@@ -96,12 +96,15 @@ import (
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
 	MOP_TASK_GROW,
-	MirFunc
+	MirFunc,
+	is_scalar_binop,
+	is_scalar_unop
 ) from "./mir.ms"
 
 export fn is_unary_val_op(op UInt8) Bool {
 	return (
-		op == MOP_NEG_CHK
+		is_scalar_unop(op)
+		or op == MOP_NEG_CHK
 		or op == MOP_NOT
 		or op == MOP_RET
 		or op == MOP_BRIF
@@ -151,7 +154,8 @@ export fn is_unary_val_op(op UInt8) Bool {
 
 export fn is_binary_val_op(op UInt8) Bool {
 	return (
-		(op >= MOP_ADD_CHK and op <= MOP_MOD_CHK)
+		is_scalar_binop(op)
+		or (op >= MOP_ADD_CHK and op <= MOP_MOD_CHK)
 		or op == MOP_ADD
 		or op == MOP_SUB
 		or op == MOP_MUL

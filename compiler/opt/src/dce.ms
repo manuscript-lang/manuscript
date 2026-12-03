@@ -59,10 +59,13 @@ import (
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
-	MirFunc from "@mir/mir.ms",
+	MirFunc,
+	is_scalar_binop,
+	is_scalar_unop from "@mir/mir.ms",
 )
 
 export fn is_pure_op(op UInt8) Bool {
+	if is_scalar_binop(op) or is_scalar_unop(op) { return true }
 	if (
 		op == MOP_ICONST
 		or op == MOP_ADD
