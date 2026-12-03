@@ -8,7 +8,14 @@
 import (
 	DropSite from "./facts.ms",
 	Facts, ST_LIVE, ST_MAYBE, ST_MOVED, ST_UNINIT, step from "@flow/facts.ms",
-	FE_BIND, FE_CLOSE, FE_END, FE_MOVE, FE_SET, FE_UNWIND, Flow from "@flow/flow.ms",
+	FE_BIND,
+	FE_CLOSE,
+	FE_END,
+	FE_MOVE,
+	FE_SET,
+	FE_TEMP,
+	FE_UNWIND,
+	Flow from "@flow/flow.ms",
 	HIR_NONE, HK_CALL, HirFunc, HirModule from "@hir/hir.ms",
 	is_fn_ty from "@hir/types.ms",
 )
@@ -20,6 +27,8 @@ export type DropPlan {
 	// What a call that may park closes when its task is cancelled there, and the calls.
 	unwind_drops List[DropSite]
 	unwind_nodes List[UInt32]
+	// The fresh values used in place, which die with the statement that makes them.
+	temp_nodes List[UInt32]
 	needs_drop_flag List[Bool]
 	// The nodes that read a flagged owner and hand it on: each clears the flag.
 	move_nodes List[UInt32]
@@ -78,6 +87,7 @@ export fn plan_drops(
 	var sets = List[DropSite]()
 	var unwinds = List[DropSite]()
 	var unwind_nodes = List[UInt32]()
+	var temps = List[UInt32]()
 	var flagged = (0..locals).map(l => false)
 	var skips = List[UInt32]()
 	var conds = Map[UInt32, UInt32]()
@@ -90,6 +100,11 @@ export fn plan_drops(
 		var state = facts.entry[b].clone()
 
 		for event in flow.blocks[b].events {
+			if event.kind == FE_TEMP {
+				temps.append(event.node)
+				continue
+			}
+
 			if event.kind == FE_UNWIND {
 				if may_park(hir, parks, event.node) {
 					unwind_nodes.append(event.node)
@@ -194,6 +209,7 @@ export fn plan_drops(
 		overwrite_drops: flag_sites(sets, flagged),
 		unwind_drops: flag_sites(unwinds, flagged),
 		unwind_nodes: unwind_nodes,
+		temp_nodes: temps,
 		needs_drop_flag: flagged,
 		move_nodes: move_nodes,
 		owner_locals: owners,

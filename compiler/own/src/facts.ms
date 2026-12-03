@@ -69,6 +69,8 @@ export type FnOwnFacts {
 	unwind_drops List[DropSite] = []
 	// The calls that may park, which are tested even when nothing is live to close.
 	unwind_nodes List[UInt32] = []
+	// The fresh values used in place: each dies with its statement.
+	temp_nodes List[UInt32] = []
 }
 
 export type OwnResult {

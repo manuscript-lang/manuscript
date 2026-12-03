@@ -2102,6 +2102,7 @@ fn check_func_ownership(
 		overwrite_drops: plan.overwrite_drops.clone(),
 		unwind_drops: plan.unwind_drops.clone(),
 		unwind_nodes: plan.unwind_nodes.clone(),
+		temp_nodes: plan.temp_nodes.clone(),
 		needs_drop_flag: plan.needs_drop_flag.clone(),
 		move_nodes: plan.move_nodes.clone(),
 		skip_closes: plan.skip_closes.clone(),

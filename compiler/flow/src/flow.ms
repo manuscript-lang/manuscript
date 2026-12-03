@@ -144,6 +144,7 @@ export FE_CLOSE UInt8 := 7  // the resource in `place` is closed at its scope's 
 export FE_SET UInt8 := 8  // a new value replaces the old one in the place (an assignment)
 export FE_LOOK UInt8 := 9  // like FE_BIND, always a view: a call result or record that looks at `place`
 export FE_UNWIND UInt8 := 10  // a call that may park: a cancelled task leaves here, closing what it owns
+export FE_TEMP UInt8 := 11  // a fresh value is used in place and dies with its statement (`node`)
 export FE_BIND UInt8 := 6  // `into` is bound to `place`: a view of it, or (a `var` at its last use) its new owner
 // How an operand is used.
 export USE_READ UInt8 := 0
@@ -296,7 +297,50 @@ fn var Builder.place_of(id UInt32) UInt32 {
 }
 
 // Visits an operand: a named place is read, taken or changed, anything else is
-// evaluated and its operands used the same way.
+// evaluated and its operands used the same way. Whether `id` makes a value of its own
+// (a call's result, a literal, a copy) rather than naming one that already has an
+// owner.
+fn var Builder.fresh(id UInt32) Bool {
+	tag := self.hir.tag(id)
+	if type_copies(self.hir, self.hir.ty(id)) { return false }
+
+	if tag == HK_CALL {
+		callee := self.hir.lhs(id).to_int()
+		if callee >= self.hir.funcs.length() { return false }
+
+		return (
+			not self.hir.funcs[callee].ret_borrow
+			and not type_looks(self.hir, self.hir.funcs[callee].ret_type)
+		)
+	}
+
+	if tag == HK_STRUCT_INIT { return not type_looks(self.hir, self.hir.ty(id)) }
+
+	return (
+		tag == HK_INDIRECT_CALL
+		or tag == HK_IFACE_CALL
+		or tag == HK_LIST_LIT
+		or tag == HK_LIST_NEW
+		or tag == HK_MAP_NEW
+		or tag == HK_STR_CONCAT
+		or tag == HK_STR_SPLIT
+		or tag == HK_STR_LINES
+		or tag == HK_STR_REPLACE
+		or tag == HK_STR_LOWER
+		or tag == HK_STR_REPEAT
+		or tag == HK_STR_CLONE
+		or tag == HK_LIST_CLONE
+		or tag == HK_LIST_JOIN
+		or tag == HK_LIST_REPEAT
+		or tag == HK_MAP_CLONE
+		or tag == HK_MAP_KEYS
+		or tag == HK_MAP_VALUES
+		or tag == HK_MAP_ENTRIES
+		or tag == HK_INT_TO_STR
+		or tag == HK_FLOAT_TO_STR
+	)
+}
+
 fn var Builder.operand(id UInt32, use UInt8) Void {
 	if id == HIR_NONE { return }
 
@@ -325,6 +369,13 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 	}
 
 	self.expr(id, use)
+
+	// A fresh value that is only read is used in place and dies with its statement.
+	if use == USE_READ and self.fresh(id) { self.emit(
+		FE_TEMP,
+		NO_PLACE,
+		id,
+	) }
 }
 
 fn var Builder.operands(ex, count Int, use UInt8) Void {
@@ -381,6 +432,21 @@ fn var Builder.loop_over(body, node UInt32, item Int, source UInt32) Void {
 	void self.loops.pop()
 	self.edge(self.cur, head)
 	self.cur = after
+}
+
+// Whether every capture of the closure `id` is a value that copies.
+fn var Builder.captures_copy(id UInt32) Bool {
+	rhs := self.hir.rhs(id)
+	if rhs == HIR_NONE { return true }
+
+	ex := self.hir.rhs(rhs).to_int()
+
+	for i in 0..self.hir.extra[ex].to_int() {
+		cap := self.hir.extra[ex + 1 + i]
+		if not type_copies(self.hir, self.hir.ty(cap)) { return false }
+	}
+
+	return true
 }
 
 // A closure builds its environment from the captured names. One that outlives the
@@ -489,7 +555,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_RES_UNWRAP_OK
 		or tag == HK_RES_UNWRAP_ERR
 	) {
-		self.operand(lhs, if use == USE_TAKE { USE_TAKE } else { USE_READ })
+		// A copy of the value takes nothing from its source.
+		kept := use == USE_TAKE and not self.cloned[id.to_int()]
+		self.operand(lhs, if kept { USE_TAKE } else { USE_READ })
 		return
 	}
 
@@ -856,12 +924,12 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			return
 		}
 
-		self.open_scope()
+		// What the block declares lives on in the scope around it: its value may refer
+		// to it, and the statement that uses the value is not done yet.
 		for i in 0..count - 1 {
 			self.stmt(self.hir.extra[lhs.to_int() + i])
 		}
 		self.operand(value, use)
-		self.close_scope(id)
 		return
 	}
 
@@ -921,6 +989,15 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 	if self.hir.tag(shown) == HK_IFACE_BOX {
 		boxed = true
+		shown = self.hir.lhs(shown)
+		if self.cloned[shown.to_int()] { return false }
+	}
+
+	// The payload of a result is viewed through the result.
+	if (
+		self.hir.tag(shown) == HK_RES_UNWRAP_OK
+		or self.hir.tag(shown) == HK_RES_UNWRAP_ERR
+	) {
 		shown = self.hir.lhs(shown)
 		if self.cloned[shown.to_int()] { return false }
 	}
@@ -1021,9 +1098,16 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 // Notes what a new name holds: a closure it can run later, or a field of this closure's
 // environment (a capture).
 fn var Builder.note_closure(local, value UInt32) Void {
-	if self.hir.tag(
-		value
-	) == HK_CLOSURE { self.closure_of[local] = value }
+	if self.hir.tag(value) == HK_CLOSURE {
+		self.closure_of[local] = value
+
+		// A closure that captures nothing that needs an owner is a plain function
+		// value: handing it on leaves the name usable.
+		if not self.flow.mutable[local.to_int()] and self.captures_copy(value) {
+			self.flow.copies[local.to_int()] = true
+		}
+	}
+
 	if self.closure_at == HIR_NONE or self.hir.tag(
 		value
 	) != HK_FIELD_GET { return }
@@ -1154,7 +1238,13 @@ fn var Builder.stmt(id UInt32) Void {
 		// on when the name is.
 		//
 		// A temporary the compiler made holds a value only to use it in place.
-		looks := self.hir.tag(rhs) == HK_CLOSURE or self.flow.temps[lhs.to_int()]
+		looks := (
+			self.hir.tag(rhs) == HK_CLOSURE
+			or (
+				self.flow.temps[lhs.to_int()]
+				and self.place_of(rhs) != NO_PLACE
+			)
+		)
 		self.operand(rhs, if looks { USE_READ } else { USE_TAKE })
 		self.emit(FE_DEF, lhs, id)
 		return
