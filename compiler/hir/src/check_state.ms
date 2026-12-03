@@ -252,6 +252,19 @@ fn Checker.map_key(mty UInt32) UInt32 => self.hir.map_keys[map_idx(mty)]
 
 fn Checker.map_val(mty UInt32) UInt32 => self.hir.map_vals[map_idx(mty)]
 
+// Whether `ty` stands for a type parameter nothing bounds (`T` in `fn f[T]`): an
+// interface of its own with no declaration and no members.
+fn Checker.is_free_type_variable(ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	sid := struct_idx(ty)
+	return (
+		sid >= 0
+		and sid < self.hir.structs.length()
+		and self.hir.structs[sid].unbounded
+	)
+}
+
 fn var Checker.intern_promise_ty(inner UInt32) UInt32 {
 	for i in 0..self.hir.promise_inners.length() {
 		if self.hir.promise_inners[i] == inner {

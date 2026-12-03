@@ -8,7 +8,7 @@ import (
 	declared_methods, intrinsic_members from "./intrinsic_members.ms",
 	emit_point_resolution from "./resolve_diag.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
-	type_show from "./type_show.ms",
+	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_BYTES,
 	TY_STRING,
@@ -25,6 +25,7 @@ import (
 	is_struct_ty,
 	nullable_inner,
 	struct_idx from "./types.ms",
+	AST_NONE from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -270,6 +271,29 @@ fn habit_after_payload(
 
 // MS2001 for `member`, which a value of type `ty` does not have. `on_field` is true
 // when the receiver is itself a field access (an Optional field is not narrowed).
+// The interface that declares a method called `member`, which a bound could name.
+fn declaring_interface(cx Checker, member String) String? {
+	for sid in 0..cx.hir.structs.length() {
+		st := cx.hir.structs[sid]
+		if not st.is_iface or cx.struct_decl_nodes[sid] == AST_NONE { continue }
+
+		for fid in st.iface_methods {
+			full := cx.hir.funcs[fid.to_int()].name
+			if full == member or full.ends_with(f"__{member}") {
+				return declared_name(st.name)
+			}
+		}
+	}
+
+	return null
+}
+
+// What to say of a member on a type parameter with no bound.
+fn free_variable_hint(cx Checker, shown, member String) String {
+	named := declaring_interface(cx, member) or "Contract"
+	return f"; {shown} has no bound, so it has no operations: bound it where it is declared, as in `fn f[{shown} {named}]` for a function or `fn var Repository[{shown} {named}].add` for a method of a generic type"
+}
+
 export fn report_unknown_member(
 	var cx Checker,
 	move span Span,
@@ -301,6 +325,8 @@ export fn report_unknown_member(
 			if names.distinct().length() <= 40 { hint = f"{hint}{available_members(names, member)}" }
 		} else if not names.is_empty() and ty != TY_VOID {
 			hint = available_members(names, member)
+		} else if cx.is_free_type_variable(ty) {
+			hint = free_variable_hint(cx, type_show(cx.hir, ty), member)
 		} else {
 			hint = "; this type has no fields or operations"
 		}

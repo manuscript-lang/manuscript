@@ -48,15 +48,11 @@ check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operati
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-append-on-void
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-foo-on-int
 check diagnostics/names/ms2001-unknown-type-choice-declare-it-with-type-2
-check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type
-check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
 check diagnostics/names/ms2001-unknown-type-state-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-4
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
-check diagnostics/names/ms2002-module-does-not-export-jsonerror-std-data
 check diagnostics/names/ms2002-module-does-not-export-listbuilder-std-collections
-check diagnostics/names/ms2002-module-does-not-export-read-line-std
 check diagnostics/names/ms2002-module-does-not-export-read-line-std-2
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-10
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-2
@@ -84,7 +80,6 @@ check diagnostics/names/testdiscardedresultlint-9
 check diagnostics/names/testemptyfunctiondeclarations-2
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testgenericrecursionandnamespacerules-6
-check diagnostics/names/testhtmlunescaperejectsinvalidcontracts-1
 check diagnostics/names/testimplementationdeclarationparameters-5
 check diagnostics/names/testimplementationdeclarationparameters-8
 check diagnostics/names/testinlinesuites-7
@@ -93,8 +88,6 @@ check diagnostics/names/testinterfaceandreceiverhints-9
 check diagnostics/names/testinvalidcallbackpreservesindependentdiagnost-1
 check diagnostics/names/testinvalidoperandsreportonce-4
 check diagnostics/names/testlistparityrejectinvalidcontracts-1
-check diagnostics/names/testlisttakedropfaultlocations-2
-check diagnostics/names/testlisttakedroprejectinvalidcontracts-1
 check diagnostics/names/testmatcharmpayloadbindingsarelinted-3
 check diagnostics/names/testmutationrejections-12
 check diagnostics/names/testnamedimports-4
@@ -108,11 +101,9 @@ check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-11
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-6
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-7
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-9
-check diagnostics/names/testunknownmemberreportsonce-1
 check diagnostics/names/testunknownmemberreportsonce-2
 check diagnostics/names/testunknownmemberreportsonce-3
 check diagnostics/names/testvisitorincludesassignmenttargetbeforevalue-1
-check diagnostics/names/unbounded-variable-names-its-interface
 check diagnostics/names/unknown-member-on-function-or-bounded-variable
 check diagnostics/ownership/borrow-of-temporary-copy
 check diagnostics/ownership/borrowed-trim-closure-and-local-rejected
@@ -221,7 +212,6 @@ check diagnostics/types/data-resource
 check diagnostics/types/data-set
 check diagnostics/types/data-unbounded
 check diagnostics/types/destructured-view-needs-clone
-check diagnostics/types/diag-alias-argument-count
 check diagnostics/types/diag-alias-exports-private-type
 check diagnostics/types/diag-borrow-mixed-with-new-value
 check diagnostics/types/diag-borrowed-entry-held-across-remove
@@ -273,8 +263,6 @@ check diagnostics/types/extern-type-with-fields
 check diagnostics/types/field-take-needs-refill
 check diagnostics/types/file-handle-moved-into-list
 check diagnostics/types/fix-method-without-parens
-check diagnostics/types/fn-var-type-mismatch
-check diagnostics/types/fn-var-with-default-value
 check diagnostics/types/for-destructuring
 check diagnostics/types/for-each-callback-touches-receiver
 check diagnostics/types/for-each-changes-let-list
@@ -366,7 +354,6 @@ check diagnostics/types/ms3000-requires-the-same-error-type-this-function
 check diagnostics/types/ms3000-the-body-keeps-value-so-the-signature
 check diagnostics/types/ms3000-too-many-positional-arguments-every-parameter-is
 check diagnostics/types/ms3000-too-many-positional-arguments-every-parameter-is-2
-check diagnostics/types/ms3000-trio-takes-2-to-3-type-arguments
 check diagnostics/types/ms3001-expected-b-found-a-in-the-return
 check diagnostics/types/ms3001-expected-set-t-found-void-in-the
 check diagnostics/types/ms3001-expected-shape-found-fn-int-in-the
@@ -448,7 +435,6 @@ check diagnostics/types/testdefaultargumentboundaries-17
 check diagnostics/types/testdefaultargumentboundaries-7
 check diagnostics/types/testdefaulttypeargumentrules-2
 check diagnostics/types/testdefaulttypeargumentrules-4
-check diagnostics/types/testdefaulttypeargumentrules-5
 check diagnostics/types/testdiagnosticfixes-10
 check diagnostics/types/testdiagnosticfixes-5
 check diagnostics/types/testdiagnosticfixes-6
@@ -521,7 +507,6 @@ check diagnostics/types/unsigned-append-range
 check diagnostics/types/unsigned-ints-reject
 check diagnostics/types/unsigned-uint64-reject
 check diagnostics/types/var-entry-borrow-overlap
-check diagnostics/types/var-function-for-reader-function
 check diagnostics/types/var-parameter-moved-out
 check lang/projects/library
 check lang/projects/library-main

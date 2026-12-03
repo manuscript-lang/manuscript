@@ -125,3 +125,5 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [An unknown case and a missing arm are worded as in C](an-unknown-case-and-a-missing-arm-are-worded-as-in-c.md): payload names in the arms, sorted case lists, Result members.
 - [An unresolved import names the path that failed](an-unresolved-import-names-the-path-that-failed.md): `looked for` is the first missing part; one report per project.
 - [An index is an Int, and a failed call's written types are still looked up](an-index-is-an-int-and-a-failed-calls-types-are-still-looked-up.md): `checked_index`, lambda types under an unknown callee.
+- [A function type shows its var parameters](a-function-type-shows-its-var-parameters.md): `fn(var T) U` display; a var parameter with a default cannot be a function value.
+- [A generic type needs its type arguments](a-generic-type-needs-its-type-arguments.md): MS3000 arity error for a bare or mis-sized generic type, defaults counted.

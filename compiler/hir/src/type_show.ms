@@ -101,8 +101,16 @@ export fn type_show(hir HirModule, ty UInt32) String {
 
 	if is_fn_ty(ty) {
 		i := fn_ty_idx(ty)
-		params := hir.fn_sig_params[i].map(p => type_show(hir, p)).join(", ")
-		return f"fn({params}) {type_show(hir, hir.fn_sig_rets[i])}"
+		vars := hir.fn_sig_param_vars[i]
+		shown := hir.fn_sig_params[i]
+		var params List[String] = []
+
+		for k in 0..shown.length() {
+			mark := if k < vars.length() and vars[k] { "var " } else { "" }
+			params.append(mark + type_show(hir, shown[k]))
+		}
+
+		return f"fn({params.join(", ")}) {type_show(hir, hir.fn_sig_rets[i])}"
 	}
 
 	return type_display(ty)

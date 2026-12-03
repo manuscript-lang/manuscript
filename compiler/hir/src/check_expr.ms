@@ -900,9 +900,34 @@ fn check_lambda(
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
+// Whether `fid` has a `var` parameter and a parameter default: a function value fills
+// defaults in a thunk that cannot also pass a changed parameter.
+fn changes_and_defaults(cx Checker, fid UInt32) Bool {
+	at := fid.to_int()
+	decl := cx.fn_decl_nodes[at]
+	if decl == AST_NONE or not cx.hir.funcs[at].param_is_var.any(
+		v => v
+	) { return false }
+
+	ast := cx.mod_asts[cx.body_mod_ids[at]]
+	ex := ast.rhs(decl).to_int()
+	pcount := ast.extra[ex + 2].to_int()
+	return (0..pcount).any(i => read_fn_param_default(ast, ex, pcount, i) != AST_NONE)
+}
+
 // A value for the plain function `fid`. The checker checks `fid` too. Lowering gives
 // the value the closure shape every function value has.
 export fn fn_value(var cx Checker, fid UInt32, span Span) UInt32 {
+	if changes_and_defaults(cx, fid) {
+		name := declared_name(cx.hir.funcs[fid.to_int()].name)
+		cx.report(
+			span.clone(),
+			"MS3000",
+			f"{name} has both a var parameter and a parameter default, so it cannot be a function value; call {name} from a closure that supplies the default",
+		)
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span.clone())
+	}
+
 	cx.pending_funcs.append(fid)
 	cx.note_status_call(fid)
 
@@ -1705,13 +1730,19 @@ fn written_enum_ty(var cx Checker, ast Ast, apply UInt32) UInt32 {
 	if ast.tag(target) != NK_IDENT { return TY_ERROR }
 
 	eid := cx.enum_id(ast.strings.get(ast.lhs(target)).clone())
-	if eid == null { return TY_ERROR }
-
 	ex := ast.rhs(apply).to_int()
 	targs := (0..ast.extra[ex].to_int()).map(
 		k => resolve_type_node(cx, ast, ast.extra[ex + 1 + k])
 	)
-	if targs.any(t => t == TY_ERROR) { return TY_ERROR }
+
+	// An argument that names nothing is reported where it is written, whatever the
+	// head is.
+	for k in 0..targs.length() {
+		if targs[k] == TY_ERROR {
+			check_type_node_unknowns(cx, ast, ast.extra[ex + 1 + k])
+		}
+	}
+	if eid == null or targs.any(t => t == TY_ERROR) { return TY_ERROR }
 
 	return instantiate_enum(cx, eid, targs)
 }
@@ -3037,7 +3068,7 @@ fn resolve_alias_use(var cx Checker, ast Ast, use_node, id UInt32) UInt32 {
 		}
 		cx.report(
 			ast.span(use_node).clone(),
-			"MS2001",
+			"MS3000",
 			f"alias {info.name} takes {info.params.length()} type arguments, found {written}; write {sketch}",
 		)
 		return TY_ERROR
@@ -3062,6 +3093,53 @@ export fn check_alias_decl(var cx Checker, id UInt32) Void {
 	if not cx.aliases[id.to_int()].params.is_empty() { return }
 
 	void resolve_alias_target(cx, id, [])
+}
+
+// The expression of a call argument, without the `name:` it may be written with.
+fn argument_value(
+	ast Ast,
+	raw UInt32,
+) UInt32 => if ast.tag(raw) == NK_NAMED_ARG { ast.rhs(raw) } else { raw }
+
+// A generic type written with too few or too many type arguments (none at all
+// included); reports it and returns true.
+fn wrong_type_arity(var cx Checker, ast Ast, ty_node UInt32, name String) Bool {
+	if cx.type_subst.get(name) != null { return false }
+
+	ex := ast.rhs(ty_node).to_int()
+	written := if ex + 1 < ast.extra.length() { ast.extra[ex + 1].to_int() } else { 0 }
+	e_id := cx.enum_id(name)
+	s_id := cx.struct_id(name)
+	var decl = AST_NONE
+	var mod_id = 0
+
+	if e_id != null and cx.enum_decl_nodes.contains(e_id) {
+		decl = cx.enum_decl_nodes[e_id]
+		mod_id = cx.enum_mod_ids[e_id]
+	} else if s_id != null and s_id.to_int() < cx.struct_decl_nodes.length() {
+		decl = cx.struct_decl_nodes[s_id.to_int()]
+		mod_id = cx.struct_mod_ids[s_id.to_int()]
+	}
+
+	if decl == AST_NONE { return false }
+
+	params := cx.mod_asts[mod_id].type_param_info(decl)
+	required := params.filter(p => p.default == AST_NONE).length()
+	if params.is_empty() or (written >= required and written <= params.length()) { return false }
+
+	arity := params.length()
+	sketch := f"{name}[{(1..arity + 1).map(k => f"T{k}").join(", ")}]"
+	shape := if required < arity {
+		f"takes {required} to {arity} type arguments"
+	} else {
+		f"requires {arity} type arguments"
+	}
+	cx.report(
+		ast.span(ty_node).clone(),
+		"MS3000",
+		f"{name} {shape}, found {written}; write {sketch}",
+	)
+	return true
 }
 
 export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
@@ -3160,6 +3238,7 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		if alias_id != null and cx.type_subst.get(name) == null {
 			return resolve_alias_use(cx, ast, ty_node, alias_id)
 		}
+		if wrong_type_arity(cx, ast, ty_node, name) { return TY_ERROR }
 
 		if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
 			tc := ast.extra[ex + 1].to_int()
@@ -5457,7 +5536,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				return cx.emit_block_expr(fn_info.ret_type, [recv_def, call_h], span)
 			}
 
-			if mname == "clone" {
+			if mname == "clone" and not cx.is_free_type_variable(rty) {
 				cx.hir.cloned_nodes.append(recv_val)
 				return recv_val
 			}
@@ -7314,7 +7393,7 @@ fn check_call(
 			return cx.hir.add_node(HK_RES_OK, rty, HIR_NONE, 0, span)
 		}
 
-		arg0 := check_expr(cx, ast, ast.extra[ex + 1])
+		arg0 := check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1]))
 		arg_ty := cx.hir.ty(arg0)
 
 		// With no expected type, the function's own result type stands only when the
@@ -7343,7 +7422,7 @@ fn check_call(
 		and cx.fn_id("error") == null
 	) {
 		arg0 := if argc > 0 {
-			check_expr(cx, ast, ast.extra[ex + 1])
+			check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1]))
 		} else {
 			HIR_NONE
 		}
@@ -7547,6 +7626,25 @@ fn check_call(
 			cx.lenient_calls.contains(f"{cx.current_fn}#{local_fn}"),
 			span,
 		)
+	}
+
+	// A local whose type failed to check was reported where it was bound: calling it
+	// adds nothing, but its arguments are still checked.
+	if local_fn != null and cx.local_types[local_fn.to_int()] == TY_ERROR {
+		for ai in 0..ast.extra[ex].to_int() {
+			raw_a := ast.extra[ex + 1 + ai]
+			void check_expr(
+				cx,
+				ast,
+				if ast.tag(raw_a) == NK_NAMED_ARG {
+					ast.rhs(raw_a)
+				} else {
+					raw_a
+				}
+			)
+		}
+
+		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 	}
 
 	found := if known != null { known } else { cx.fn_id(name) }
