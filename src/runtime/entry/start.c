@@ -335,6 +335,7 @@ int msrt_start(MsMainFn main_fn, const MsTables *tables, int argc, const char *c
   ms_map_set_unwinding(ms_unwinding);
   ms_obj_install_bounded_drop();
   ms_frames_install(tables); /* without them a report simply has no source frames */
+  ms_profile_prepare();
   /* libuv keeps a private copy of the arguments, which set_title may overwrite in place: read them from the copy. */
   argv = (const char *const *)uv_setup_args(argc, (char **)(uintptr_t)argv);
   ms_entry_set_arguments(argc, argv);

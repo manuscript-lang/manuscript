@@ -860,6 +860,58 @@ fn record_decl_types(var cx Checker, mod Module, known Map[String, UInt32]) Void
 	}
 }
 
+// A type parameter's bound names an interface: not a type parameter of the same
+// declaration, a record, or a built-in. Unknown names are reported where types are.
+fn check_bounds(var cx Checker, mod Module) Void {
+	for decl in mod.ast.decls {
+		tag := mod.ast.tag(decl)
+		if tag != NK_FN_DECL and tag != NK_TYPE_DECL { continue }
+
+		names := mod.ast.type_params(decl)
+		if names.is_empty() { continue }
+
+		saved := cx.type_subst.clone()
+		for name in names {
+			cx.type_subst[name.clone()] = TY_ERROR
+		}
+
+		for info in mod.ast.type_param_info(decl) {
+			for bound in info.bounds {
+				if mod.ast.tag(
+					bound
+				) != NK_TYPE_REF { continue }
+
+				name := mod.ast.strings.get(mod.ast.lhs(bound)).clone()
+				at := mod.ast.span(bound).clone()
+
+				if names.contains(name) {
+					cx.report(
+						at,
+						"MS3000",
+						f"a bound must be an interface, but {name} resolves to a type parameter; rename the type parameter or name an interface",
+					)
+					continue
+				}
+
+				check_type_node_unknowns(cx, mod.ast, bound)
+
+				found := resolve_type_node(cx, mod.ast, bound)
+				if found == TY_ERROR or cx.iface_types.contains(
+					found
+				) { continue }
+
+				cx.report(
+					at,
+					"MS3000",
+					"a bound must be an interface; write [T SomeInterface], where SomeInterface is declared with 'interface'",
+				)
+			}
+		}
+
+		cx.type_subst = saved
+	}
+}
+
 // A constant's value has the type written for it (`A Int := "x"` is a mismatch).
 fn check_const_values(var cx Checker, mod Module) Void {
 	for decl in mod.ast.decls {
@@ -909,6 +961,7 @@ fn check_all_defaults(
 		if not mod.is_stdlib {
 			record_decl_types(cx, mod, mod_const_types[mi])
 			check_const_values(cx, mod)
+			check_bounds(cx, mod)
 		}
 
 		for decl in mod.ast.decls {
@@ -1468,6 +1521,10 @@ fn check_project_hir_opts(
 	var kept = 0
 	var funcs_kept = 0
 	var structs_kept = 0
+	var nodes_kept = 0
+	var cloned_kept = 0
+	var closes_kept = 0
+	var unwind_kept = 0
 
 	while true {
 		while head < cx.pending_funcs.length() {
@@ -1573,6 +1630,10 @@ fn check_project_hir_opts(
 		kept = cx.hir.diags.length()
 		funcs_kept = cx.hir.funcs.length()
 		structs_kept = cx.hir.structs.length()
+		nodes_kept = cx.hir.tags.length()
+		cloned_kept = cx.hir.cloned_nodes.length()
+		closes_kept = cx.hir.scope_closes.length()
+		unwind_kept = cx.hir.unwind_closes.length()
 		loaded = -1
 
 		// A program's generics are checked in every module of its own: a mistake in one
@@ -1594,6 +1655,19 @@ fn check_project_hir_opts(
 	if focus < 0 {
 		cx.hir.funcs.truncate(funcs_kept)
 		cx.hir.structs.truncate(structs_kept)
+		cx.hir.tags.truncate(nodes_kept)
+		cx.hir.tys.truncate(nodes_kept)
+		cx.hir.a.truncate(nodes_kept)
+		cx.hir.b.truncate(nodes_kept)
+		cx.hir.spans.truncate(nodes_kept)
+		cx.hir.cloned_nodes.truncate(cloned_kept)
+		cx.hir.scope_closes.truncate(closes_kept)
+		cx.hir.unwind_closes.truncate(unwind_kept)
+		for key in cx.hir.operations.keys().clone() {
+			if key.to_int() >= nodes_kept {
+				cx.hir.operations.remove(key)
+			}
+		}
 	}
 
 	if include_tests {

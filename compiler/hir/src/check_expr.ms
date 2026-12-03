@@ -139,6 +139,7 @@ import (
 	PURITY_PARTIAL,
 	PURITY_TOTAL from "./hir.ms",
 	check_type_node_unknowns,
+	is_prelude_type_name,
 	report_unknown_binding,
 	report_unknown_member from "./resolve_diag.ms",
 	type_show from "./type_show.ms",
@@ -3960,6 +3961,18 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					hir_ex,
 					span,
 				)
+			}
+
+			// `name[Type](..)` where nothing is called `name`.
+			if (
+				cx.locals.get(tname) == null
+				and cx.enum_id(tname) == null
+				and cx.alias_id(tname) == null
+				and not is_prelude_type_name(tname)
+				and cx.resolve_type(tname) == TY_ERROR
+			) {
+				report_unknown_binding(cx, ast.span(ast.lhs(callee)).clone(), tname)
+				return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 			}
 		}
 

@@ -7,6 +7,7 @@ import (
 	forward_fold from "./forward.ms",
 	inline_module, prune_dead_funcs from "./inline.ms",
 	range_elide_func from "./range.ms",
+	specialize_int_sorts from "./sort_order.ms",
 	add_iface_thunks, drop_uninlined_thunks from "./thunks.ms",
 	MirEnum, MirFunc, MirModule, mir_func_new from "@mir/mir.ms",
 )
@@ -111,6 +112,7 @@ export fn optimize_mir(mir MirModule) MirModule! {
 	)
 	add_iface_thunks(mod)
 	inline_module(mod)
+	specialize_int_sorts(mod)
 	drop_uninlined_thunks(mod)
 	prune_dead_funcs(mod)
 	return ok(mod)
