@@ -599,3 +599,38 @@ test "lexer enforces MS1002 layout rules for mid-line tabs and lone carriage ret
 		)
 	)?
 }
+
+test "recovers after a parse error: one report per broken statement, in source order" {
+	src := "fn f() Int {\n\tx := * 1\n\ty := / 2\n\treturn 3\n}\nfn g() Int {\n\treturn * 1\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 3)?
+	expect_equal(ast.diags[0].span.start < ast.diags[1].span.start, true)?
+	expect_equal(ast.diags[1].span.start < ast.diags[2].span.start, true)?
+}
+
+test "a broken declaration is skipped and the next one is still parsed" {
+	src := "fn broken(\nvalue Int\n) Int {\n\treturn value +\n}\nfn good() Int {\n\treturn 1\n}\nfn alsogood() Int {\n\treturn 2 +\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 2)?
+	expect_equal(ast.decls.length() >= 2, true)?
+}
+
+test "an error inside a nested block does not repeat in the statement around it" {
+	src := "fn f() Int {\n\treturn apply(\n\t\tfn(v Int) Int {\n\t\t\treturn v +,\n\t\t}\n\t\t3\n\t)\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 1)?
+}
+
+test "a lexical error and a parse error in one function are both reported, in source order" {
+	src := "fn f() Int {\n\tx := 1 $\n\ty := 2 +\n\treturn 3\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 2)?
+	expect_true(ast.diags[0].message.starts_with("unexpected source character"))?
+	expect_equal(ast.diags[0].span.start < ast.diags[1].span.start, true)?
+}
+
+test "a stray line inside a chunk does not unbalance the brackets after it" {
+	src := "fn f() Int {\n\tprint(0o17)\n\treturn 1\n}\nfn g() Int {\n\tx := (1 $)\n\treturn 2\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 2)?
+}

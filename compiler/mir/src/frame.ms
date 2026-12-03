@@ -27,22 +27,29 @@ export WORD Int := 8
 // A value of more than two words crosses a call by address, so a copy of it sits in the
 // caller's frame.
 BY_ADDRESS Int := 16
-// Deeper than any real type nests; keeps a bound finite if a type names itself.
+// Deeper than any real type nests, so a bound stays finite.
 MAX_DEPTH Int := 16
 
 fn round_up(n Int) Int => (n + WORD - 1) / WORD * WORD
 
-fn sum_bounds(module MirModule, tys List[UInt32], depth Int) Int {
-	return tys.map(ty => size_bound(module, ty, depth)).sum()
+fn sum_bounds(module MirModule, tys, path List[UInt32]) Int {
+	return tys.map(ty => size_bound(module, ty, path)).sum()
 }
 
 // The bytes a value of `ty` takes in memory, at most. Every part is rounded up to a
-// word, which covers the padding of any backend's layout.
-export fn size_bound(module MirModule, ty UInt32, depth Int) Int {
+// word, which covers the padding of any backend's layout. `path` holds the types being
+// measured: a type that contains itself holds itself behind a box, so reaching it again
+// takes one word, not its size again (which a recursive tree would repeat at every
+// level).
+export fn size_bound(module MirModule, ty UInt32, path List[UInt32]) Int {
 	if ty == MIR_TY_VOID { return 0 }
-	if depth > MAX_DEPTH { return 2 * WORD }
+	if path.contains(
+		ty
+	) { return WORD }
+	if path.length() > MAX_DEPTH { return 2 * WORD }
 
-	next := depth + 1
+	var next = path.clone()
+	next.append(ty)
 
 	if ty >= MIR_TY_RESULT_BASE {
 		ok := size_bound(module, mir_result_ok(module, ty), next)
@@ -89,7 +96,7 @@ export fn size_bound(module MirModule, ty UInt32, depth Int) Int {
 // value (a register allocator may spill each one), every local's slot, and the copy of
 // each call argument or result that crosses by address.
 export fn frame_bound(module MirModule, f MirFunc) Int {
-	var bytes = sum_bounds(module, f.local_types, 0)
+	var bytes = sum_bounds(module, f.local_types, [])
 
 	for blk in f.blocks {
 		for id in blk.insts {
@@ -99,12 +106,12 @@ export fn frame_bound(module MirModule, f MirFunc) Int {
 			op := f.ops[i]
 			if op != MOP_CALL and op != MOP_INDIRECT_CALL and op != MOP_IFACE_CALL { continue }
 
-			if size_bound(module, f.tys[i], 0) > BY_ADDRESS {
-				bytes += size_bound(module, f.tys[i], 0)
+			if size_bound(module, f.tys[i], []) > BY_ADDRESS {
+				bytes += size_bound(module, f.tys[i], [])
 			}
 
 			for arg in call_args(f, i) {
-				copy := size_bound(module, f.tys[arg.to_int()], 0)
+				copy := size_bound(module, f.tys[arg.to_int()], [])
 				if copy > BY_ADDRESS { bytes += copy }
 			}
 		}
