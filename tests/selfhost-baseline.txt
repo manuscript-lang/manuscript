@@ -282,7 +282,6 @@ check diagnostics/types/benchmarkclosedcellproofscaling-1
 check diagnostics/types/borrowed-place-into-var-needs-clone
 check diagnostics/types/bound-method-mutated-in-closure
 check diagnostics/types/bound-or-view-needs-clone
-check diagnostics/types/bytes-and-native-constructor-args
 check diagnostics/types/bytes-index-assign
 check diagnostics/types/callee-reassigned-during-call
 check diagnostics/types/checkinvalidbounds-1
