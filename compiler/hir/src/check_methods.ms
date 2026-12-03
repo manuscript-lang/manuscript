@@ -357,9 +357,11 @@ export fn emit_equal(
 	// A map or set compares by contents, regardless of order: the same length, and
 	// every key of the left is in the right, with an equal value for a map.
 	if is_map_ty(ty) or is_set_ty(ty) {
-		kt := if is_set_ty(ty) { set_elem(cx, ty) } else { cx.map_key(
-			ty
-		) }
+		kt := if is_set_ty(ty) {
+			set_elem(cx, ty)
+		} else {
+			cx.map_key(ty)
+		}
 		klty := cx.intern_list_ty(kt)
 		tag_n := cx.hir.tags.length()
 		a_id := cx.declare_local(f"__eqa_{tag_n}", ty, false)
