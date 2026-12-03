@@ -76,7 +76,7 @@ ms map ms.toml
 ms map ms.toml --format mermaid -o calls.mmd
 ```
 
-These need no linker. `build --emit` checks and lowers the program, then prints MIR (or the LLVM IR with `--emit ir`); it does not emit an executable. `map --view inspect` keeps symbols, local names, call sites, source hashes, statement spans, and declared effects. `map` presents checked program relationships as ASCII (default), Mermaid, or an [interactive HTML code map](#interactive-code-map). `map --view review` and the call graph views describe project declarations; standard-library calls remain boundary leaves and imports remain visible dependencies.
+These need no linker. `build --emit` checks and lowers the program, then prints MIR (or the LLVM IR with `--emit ir`); it does not emit an executable. `map --view inspect` keeps symbols, local names, call sites, source hashes, statement spans, and declared effects. `map` presents checked program relationships as ASCII (default), Mermaid, or an [interactive HTML code map](#interactive-code-map). `map --view review` and the call graph views describe project declarations, and a test or bench carries no effects because it checks the program and is not part of it; standard-library calls remain boundary leaves and imports remain visible dependencies.
 
 ```sh
 ms map ms.toml --view effects --entity save

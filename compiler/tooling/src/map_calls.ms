@@ -208,11 +208,18 @@ fn attach_operations(
 	}
 }
 
-// Gives each callable the effects of the standard functions it uses and of every
-// project callable it reaches.
+// A test or bench: code that checks the program rather than being part of it.
+fn is_check_fact(f MapFact) Bool => f.kind == "test" or f.kind == "bench"
+
+// Gives each function and method the effects of the standard functions it uses and of
+// every project callable it reaches. A test or bench has none: effects describe what
+// the program does when it runs, and they are not part of it (the C facts follow the
+// same rule).
 fn spread_effects(var model MapModel) Void {
 	for i in 0..model.facts.length() {
 		var own = List[String]()
+		if is_check_fact(model.facts[i]) { continue }
+
 		for e in model.facts[i].external {
 			own.extend((model.library_effects.get(e) or []).clone())
 		}
@@ -225,6 +232,8 @@ fn spread_effects(var model MapModel) Void {
 		changed = false
 
 		for i in 0..model.facts.length() {
+			if is_check_fact(model.facts[i]) { continue }
+
 			for key in model.facts[i].calls {
 				at := fact_at(model, key)
 				if at == null { continue }
