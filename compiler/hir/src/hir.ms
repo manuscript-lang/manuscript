@@ -218,6 +218,10 @@ export type HirFunc {
 	raw_ret_type UInt32 = 0
 	// What the extern's failures name as their subject (`filesystem`).
 	status_domain String = "runtime"
+	// The checker made this function for a runtime call (`msrt_panic`): no source
+	// declares it, and its span is the first call site. Tooling that lists declarations
+	// skips it.
+	synthetic Bool = false
 }
 
 // The checked type of a module-level constant or of a type alias's target, by the
