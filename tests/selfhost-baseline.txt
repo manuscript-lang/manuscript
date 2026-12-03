@@ -20,14 +20,6 @@ check diagnostics/names/core-language-modules-declarations-4
 check diagnostics/names/core-language-types-alternatives-3
 check diagnostics/names/developer-tooling-builds-project-configuration-1
 check diagnostics/names/diag-field-needs-self
-check diagnostics/names/diag-free-function-as-method
-check diagnostics/names/diag-idiom-first-unwrap
-check diagnostics/names/diag-idiom-first-unwrap-or
-check diagnostics/names/diag-idiom-includes
-check diagnostics/names/diag-idiom-reduce
-check diagnostics/names/diag-idiom-result-unwrap
-check diagnostics/names/diag-idiom-starts-with
-check diagnostics/names/diag-idiom-to-upper-case
 check diagnostics/names/diag-invalid-callback-slot-conflict
 check diagnostics/names/diag-map-set-wrong-key
 check diagnostics/names/diag-primitive-static-member
@@ -44,7 +36,6 @@ check diagnostics/names/format-testformatparagraphs-9
 check diagnostics/names/format-testformatpipedotstep-1
 check diagnostics/names/format-testformatpipedotstep-2
 check diagnostics/names/list-max-not-comparable
-check diagnostics/names/list-some-renamed
 check diagnostics/names/list-sum-strings
 check diagnostics/names/lsp-testlocalextensioncompletionandnavigation-2
 check diagnostics/names/lsp-testredundantpreludeimporteditorfix-4
@@ -65,13 +56,9 @@ check diagnostics/names/ms2001-unknown-binding-node-declare-it-with-node
 check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-3
 check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-4
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-append-on-void
-check diagnostics/names/ms2001-unknown-or-ambiguous-member-every-on-map
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-foo-on-int
-check diagnostics/names/ms2001-unknown-or-ambiguous-member-freeze-on-list
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-hash-on-node
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-is-some-on
-check diagnostics/names/ms2001-unknown-or-ambiguous-member-read-on-readstream
-check diagnostics/names/ms2001-unknown-or-ambiguous-member-write-bytes-on
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-nfc
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-sha257
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-tar
@@ -80,7 +67,6 @@ check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
 check diagnostics/names/ms2001-unknown-type-state-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
-check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-3
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-4
 check diagnostics/names/ms2002-module-does-not-export-file-std-io-2
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
@@ -97,7 +83,6 @@ check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-7
 check diagnostics/names/ms2002-unknown-standard-module-std-faults-ms-panic
 check diagnostics/names/ms2002-unknown-standard-module-std-queues-ms-did-3
 check diagnostics/names/ms2003-redundant-prelude-import-list-remove-list-from-5
-check diagnostics/names/optional-field-not-narrowed
 check diagnostics/names/optional-literal-arm
 check diagnostics/names/optional-qualified-case
 check diagnostics/names/testambiguouscasereportsonce-2
@@ -109,15 +94,11 @@ check diagnostics/names/testcollectionpreludeandshadowing-16
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-2
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-4
 check diagnostics/names/testconstantdiagnostics-10
-check diagnostics/names/testconversionsandqueriesrejectinvalidcontracts-2
 check diagnostics/names/testdecimaloverflowdiagnostics-2
 check diagnostics/names/testdefaulttypeargumentrules-3
 check diagnostics/names/testdiagnosticfixes-3
 check diagnostics/names/testdiagnosticfixes-4
-check diagnostics/names/testdiagnosticsstatecauseandfix-14
-check diagnostics/names/testdiagnosticsstatecauseandfix-15
 check diagnostics/names/testdiagnosticsstatecauseandfix-18
-check diagnostics/names/testdiagnosticsstatecauseandfix-38
 check diagnostics/names/testdiagnosticsstatecauseandfix-43
 check diagnostics/names/testdiscardedresultlint-10
 check diagnostics/names/testdiscardedresultlint-6
@@ -137,9 +118,7 @@ check diagnostics/names/testinterfaceviewhintusesvisibleimplementations-2
 check diagnostics/names/testinvalidcallbackpreservesindependentdiagnost-1
 check diagnostics/names/testinvalidoperandsreportonce-4
 check diagnostics/names/testlistparityrejectinvalidcontracts-1
-check diagnostics/names/testlisttakedropfaultlocations-1
 check diagnostics/names/testlisttakedropfaultlocations-2
-check diagnostics/names/testlisttakedropfaultlocations-3
 check diagnostics/names/testlisttakedroprejectinvalidcontracts-1
 check diagnostics/names/testlocalextensionmembers-2
 check diagnostics/names/testmatcharmpayloadbindingsarelinted-3
@@ -171,7 +150,6 @@ check diagnostics/names/testunknownmemberreportsonce-3
 check diagnostics/names/testvisitorincludesassignmenttargetbeforevalue-1
 check diagnostics/names/unbounded-variable-names-its-interface
 check diagnostics/names/unknown-member-on-function-or-bounded-variable
-check diagnostics/names/unknown-method-callback-not-reported
 check diagnostics/ownership/borrow-of-temporary-copy
 check diagnostics/ownership/borrowed-trim-closure-and-local-rejected
 check diagnostics/ownership/borrowed-trim-result-needs-hold
