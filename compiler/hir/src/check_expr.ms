@@ -900,9 +900,34 @@ fn check_lambda(
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
+// Whether `fid` has a `var` parameter and a parameter default: a function value fills
+// defaults in a thunk that cannot also pass a changed parameter.
+fn changes_and_defaults(cx Checker, fid UInt32) Bool {
+	at := fid.to_int()
+	decl := cx.fn_decl_nodes[at]
+	if decl == AST_NONE or not cx.hir.funcs[at].param_is_var.any(
+		v => v
+	) { return false }
+
+	ast := cx.mod_asts[cx.body_mod_ids[at]]
+	ex := ast.rhs(decl).to_int()
+	pcount := ast.extra[ex + 2].to_int()
+	return (0..pcount).any(i => read_fn_param_default(ast, ex, pcount, i) != AST_NONE)
+}
+
 // A value for the plain function `fid`. The checker checks `fid` too. Lowering gives
 // the value the closure shape every function value has.
 export fn fn_value(var cx Checker, fid UInt32, span Span) UInt32 {
+	if changes_and_defaults(cx, fid) {
+		name := declared_name(cx.hir.funcs[fid.to_int()].name)
+		cx.report(
+			span.clone(),
+			"MS3000",
+			f"{name} has both a var parameter and a parameter default, so it cannot be a function value; call {name} from a closure that supplies the default",
+		)
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span.clone())
+	}
+
 	cx.pending_funcs.append(fid)
 	cx.note_status_call(fid)
 
@@ -7547,6 +7572,25 @@ fn check_call(
 			cx.lenient_calls.contains(f"{cx.current_fn}#{local_fn}"),
 			span,
 		)
+	}
+
+	// A local whose type failed to check was reported where it was bound: calling it
+	// adds nothing, but its arguments are still checked.
+	if local_fn != null and cx.local_types[local_fn.to_int()] == TY_ERROR {
+		for ai in 0..ast.extra[ex].to_int() {
+			raw_a := ast.extra[ex + 1 + ai]
+			void check_expr(
+				cx,
+				ast,
+				if ast.tag(raw_a) == NK_NAMED_ARG {
+					ast.rhs(raw_a)
+				} else {
+					raw_a
+				}
+			)
+		}
+
+		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 	}
 
 	found := if known != null { known } else { cx.fn_id(name) }
