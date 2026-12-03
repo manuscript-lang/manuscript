@@ -99,6 +99,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A list read once fuses into the loop that builds it](a-list-read-once-fuses-into-its-builder-loop.md): `opt/fuse.ms` removes the temporary lists of `map`/`filter`/`sum` chains.
 - [Concat chains become one join](concat-chains-become-one-join.md): `strjoin.ms` fuses f-string chains into `MOP_STR_JOIN`; one allocation.
 - [An Int sort by the plain order uses the integer sort](an-int-sort-by-the-plain-order-uses-the-integer-sort.md): `sort_order.ms` recognizes the comparator; sort_1M to C parity.
+- [A binding in an inner block may not reuse an outer name](a-binding-in-an-inner-block-may-not-reuse-an-outer-name.md): `check_shadow`, depth from open blocks; lambdas and payloads not covered.
 - [A bound must name an interface](a-bound-must-name-an-interface.md): `check_bounds` rejects type-parameter, record and built-in bounds.
 - [A local binding nothing reads is reported](a-local-binding-nothing-reads-is-reported.md): MS3000 from `Checker.local_read` site marks; patterns and payloads not covered yet.
 - [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, same error type, standalone `?`, dropped Result calls.

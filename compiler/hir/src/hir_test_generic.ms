@@ -551,3 +551,46 @@ test "a null with no target, and a callback of the wrong shape, leave a type unk
 	expect_true(msgs[1].starts_with("cannot infer type argument T for apply"))?
 	expect_true(msgs[2].starts_with("cannot infer type argument T for g"))?
 }
+
+test "a binding in an inner block that reuses an outer name is reported" {
+	src := """
+		fn f(x Int, ys List[Int], zs List[Int]) Int {
+			if x > 0 {
+				x := 2
+				return x
+			}
+			for zs in ys {
+				return zs
+			}
+			for y in ys {
+				return y
+			}
+			for y in ys {
+				return y
+			}
+			return 0
+		}
+	"""
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "a.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	msgs := hir.diags.map(d => d.message.clone())
+	expect_equal(msgs.length(), 2)?
+	expect_true(msgs[0].starts_with("binding x shadows an outer binding"))?
+	expect_true(msgs[1].starts_with("binding zs shadows an outer binding"))?
+}
