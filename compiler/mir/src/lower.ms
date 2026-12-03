@@ -103,6 +103,7 @@ import (
 	MOP_STR_REPLACE,
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
+	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
@@ -231,6 +232,7 @@ import (
 	HK_STR_REPLACE,
 	HK_STR_SCALAR_AT,
 	HK_STR_SCALAR_LEN,
+	HK_STR_SCALAR_TEXT,
 	HK_STR_SLICE,
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
@@ -1166,6 +1168,7 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		or tag == HK_STR_CONTAINS
 		or tag == HK_STR_STARTS_WITH
 		or tag == HK_STR_ENDS_WITH
+		or tag == HK_STR_SCALAR_TEXT
 	) {
 		lv := self.lower_expr(hir, hir.lhs(node))
 		rv := self.lower_expr(hir, hir.rhs(node))
@@ -1177,6 +1180,8 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 			MOP_STR_CONTAINS
 		} else if tag == HK_STR_STARTS_WITH {
 			MOP_STR_STARTS_WITH
+		} else if tag == HK_STR_SCALAR_TEXT {
+			MOP_STR_SCALAR_TEXT
 		} else {
 			MOP_STR_ENDS_WITH
 		}
