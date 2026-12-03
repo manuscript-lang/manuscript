@@ -46,7 +46,6 @@ import (
 	MOP_OR,
 	MOP_RET,
 	MOP_STACK_LOW,
-	MOP_STR_SPLIT_FIRST,
 	MOP_STR_SPLIT_FRAME,
 	MOP_SUB,
 	MOP_SUB_CHK,
@@ -63,7 +62,6 @@ import (
 fn op_name(op UInt8) String {
 	if op == MOP_LIST_CONST_VIEW { return "list.const.view" }
 	if op == MOP_STR_SPLIT_FRAME { return "str.split.frame" }
-	if op == MOP_STR_SPLIT_FIRST { return "str.split.first" }
 	if op == MOP_BIT_AND { return "and" }
 	if op == MOP_BIT_OR { return "or" }
 	if op == MOP_BIT_XOR { return "xor" }

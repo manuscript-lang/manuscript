@@ -1,12 +1,10 @@
 // A split whose list the function only reads in place needs no heap list: its pieces go
-// to a buffer in the frame, and `split(..)[0]` is found without a list at all. The
-// runtime does both for the same text (`msrt_string_split_view_into`,
-// `msrt_string_split_first`); this pass picks them where the list never leaves the
+// to a buffer in the frame. The runtime does that for the same text
+// (`msrt_string_split_view_into`); this pass picks it where the list never leaves the
 // function (design/wiki/compiler/a-read-only-split-needs-no-heap-list.md).
 import (
 	MIR_NONE,
 	MOP_FIELD_SET,
-	MOP_ICONST,
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_EXTEND,
@@ -20,7 +18,6 @@ import (
 	MOP_MAP_CLEAR,
 	MOP_MAP_SET,
 	MOP_STR_SPLIT,
-	MOP_STR_SPLIT_FIRST,
 	MOP_STR_SPLIT_FRAME,
 	MirFunc from "@mir/mir.ms",
 	operands_of from "@mir/operands.ms",
@@ -31,7 +28,6 @@ type SplitUses {
 	// Per value: reads of it as a list (its length or an element), the element-0 read
 	// when there is one, and every other use.
 	reads List[Int]
-	first_get List[Int]
 	others List[Int]
 	// Per value: the local it is stored into, and how many stores take it.
 	stored_to List[Int]
@@ -58,15 +54,9 @@ fn names_local_unsafely(op UInt8) Bool {
 	)
 }
 
-fn is_zero(f MirFunc, v UInt32) Bool {
-	i := v.to_int()
-	return f.ops[i] == MOP_ICONST and f.ints[f.a[i].to_int()] == 0
-}
-
 fn count_uses(f MirFunc) SplitUses {
 	var u = SplitUses(
 		reads: f.ops.map(o => 0),
-		first_get: f.ops.map(o => -1),
 		others: f.ops.map(o => 0),
 		stored_to: f.ops.map(o => -1),
 		stored: f.ops.map(o => 0),
@@ -119,7 +109,6 @@ fn count_uses(f MirFunc) SplitUses {
 
 				if is_read and at == 0 {
 					u.reads[xi] += 1
-					if op == MOP_LIST_GET and is_zero(f, f.b[i]) { u.first_get[xi] = i }
 				} else {
 					u.others[xi] += 1
 				}
@@ -159,13 +148,7 @@ export fn view_splits(var f MirFunc) Bool {
 
 			// The list itself is only read: the first piece alone, or the frame buffer.
 			if u.stored[i] == 0 {
-				if u.reads[i] == 1 and u.first_get[i] >= 0 {
-					g := u.first_get[i]
-					f.ops[g] = MOP_STR_SPLIT_FIRST
-					f.a[g] = f.a[i]
-					f.b[g] = f.b[i]
-					changed = true
-				} else if u.reads[i] > 0 {
+				if u.reads[i] > 0 {
 					f.ops[i] = MOP_STR_SPLIT_FRAME
 					changed = true
 				}

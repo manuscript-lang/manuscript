@@ -33,7 +33,6 @@ import (
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
-	MOP_STR_SPLIT_FIRST,
 	MOP_STR_SPLIT_FRAME,
 	MOP_WRAP_MUL,
 	MirModule,
@@ -409,7 +408,7 @@ test "an indexed Int list literal is constant data, not a built list" {
 	expect_true(not ir.contains("msrt_list_append"))?
 }
 
-test "a read-only split keeps its pieces in the frame, and the first piece needs no list" {
+test "a read-only split keeps its pieces in the frame" {
 	var f = mir_func_new(
 		"split_demo",
 		false,
@@ -422,7 +421,6 @@ test "a read-only split keeps its pieces in the frame, and the first piece needs
 	sep := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 1, 0, span_none())
 	lty := MIR_TY_LIST_BASE
 	_l := f.emit(bb, MOP_STR_SPLIT_FRAME, lty, t, sep, span_none())
-	_p := f.emit(bb, MOP_STR_SPLIT_FIRST, MIR_TY_STRING, t, sep, span_none())
 	z := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	f.terminate(bb, MOP_RET, z, 0, span_none())
 
@@ -431,6 +429,5 @@ test "a read-only split keeps its pieces in the frame, and the first piece needs
 	)
 	expect_true(ir.contains("alloca [8 x %MsString]"))?
 	expect_true(ir.contains("call void @msrt_string_split_view_into("))?
-	expect_true(ir.contains("call void @msrt_string_split_first("))?
 	expect_true(not ir.contains("call void @msrt_string_split_view("))?
 }
