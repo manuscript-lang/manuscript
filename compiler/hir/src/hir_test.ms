@@ -1417,3 +1417,22 @@ test "checks List.join on non-String, chunks/windows, truncate/drain bounds, and
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 	expect_true(hir.funcs.any(f => f.name == "msrt_panic"))?
 }
+
+test "checks Bytes negative indexing, Map index fault, BytesBuilder.set, and Result.get fault" {
+	src := """
+		fn demo(r Int!) UInt8 {
+			b := "abc".to_bytes()
+			last := b[-1]
+			m := {1: 10}
+			v := m[1]
+			var out = BytesBuilder()
+			out.append(1)
+			out.set(0, 9)
+			n := r.get()
+			return if n + v > 0 { last } else { 0 }
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+	expect_true(hir.funcs.any(f => f.name == "msrt_panic"))?
+}

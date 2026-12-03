@@ -191,3 +191,19 @@ test "emits a generic native with the value's address and its type descriptor" {
 	expect_true(ir.contains("call void @msrt_promise_put(i64 %v"))?
 	expect_true(ir.contains("ptr @msrt_desc_int, i64 %v"))?
 }
+
+test "formats stdlib paths as @std/... in LLVM fault metadata" {
+	var f = mir_func_new("shift_left", false, 0, [], MIR_TY_VOID)
+	bb := f.new_block()
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [f],
+			uses_runtime: true,
+			source_files: ["/repo/src/stdlib/math/math.ms"],
+			source_line_starts: [[0]],
+		)
+	)
+	expect_true(ir.contains("@std/math/math.ms"))?
+}

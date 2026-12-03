@@ -46,11 +46,13 @@ import (
 	targs_key from "./check_types.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
+	HK_AND,
 	HK_BLOCK,
 	HK_BOOL_LIT,
 	HK_BREAK,
 	HK_CALL,
 	HK_CLOSURE,
+	HK_CMP_GE,
 	HK_CMP_LT,
 	HK_CONTINUE,
 	HK_ENUM_INIT,
@@ -81,6 +83,7 @@ import (
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_LOCAL_SET,
+	HK_MAP_CONTAINS,
 	HK_MAP_ENTRIES,
 	HK_MAP_GET,
 	HK_MAP_NEW,
@@ -2691,21 +2694,10 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return cx.hir.add_node(HK_LIST_GET, cx.list_elem(tty), target, idx, span)
 		}
 		if tty == TY_BYTES {
-			return cx.hir.add_node(HK_LIST_GET, TY_UINT8, target, idx, span)
+			return emit_bytes_index(cx, target, idx, span)
 		}
-
 		if is_map_ty(tty) {
-			kt := cx.map_key(tty)
-			vt := cx.map_val(tty)
-			kh := coerce_expr(cx, idx, kt, span.clone())
-			got := cx.hir.add_node(
-				HK_MAP_GET,
-				make_nullable_ty(vt),
-				target,
-				kh,
-				span.clone(),
-			)
-			return cx.hir.add_node(HK_NULLABLE_UNWRAP, vt, got, 0, span)
+			return emit_map_index(cx, target, tty, idx, span)
 		}
 
 		return HIR_NONE
@@ -5492,4 +5484,73 @@ fn check_call(
 		_p := cx.hir.push_extra(a)
 	}
 	return cx.hir.add_node(HK_CALL, fn_info.ret_type, fn_id, hir_ex, span)
+}
+
+fn emit_bytes_index(var cx Checker, target, idx UInt32, move span Span) UInt32 {
+	tag_n := cx.hir.tags.length()
+	b_id := cx.declare_local(f"__bi_b_{tag_n}", TY_BYTES, false)
+	i_id := cx.declare_local(f"__bi_i_{tag_n}", TY_INT, false)
+	l_id := cx.declare_local(f"__bi_l_{tag_n}", TY_INT, false)
+	d_b := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, b_id, target, span.clone())
+	d_i := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, i_id, idx, span.clone())
+	g_b0 := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, b_id, 0, span.clone())
+	ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_b0, 0, span.clone())
+	d_l := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, l_id, ln, span.clone())
+	g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
+	is_neg := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, z0, span.clone())
+	g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	g_l0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, l_id, 0, span.clone())
+	shifted := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i1, g_l0, span.clone())
+	z1 := cx.emit_int_lit(TY_INT, 0, span.clone())
+	in_range := cx.hir.add_node(HK_CMP_GE, TY_BOOL, shifted, z1, span.clone())
+	use_shifted := cx.hir.add_node(HK_AND, TY_BOOL, is_neg, in_range, span.clone())
+	g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	g_l1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, l_id, 0, span.clone())
+	shifted2 := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i2, g_l1, span.clone())
+	g_i3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
+	iex := cx.hir.push_extra(shifted2)
+	_ie := cx.hir.push_extra(g_i3)
+	adj := cx.hir.add_node(HK_IF, TY_INT, use_shifted, iex, span.clone())
+	g_b1 := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, b_id, 0, span.clone())
+	got := cx.hir.add_node(HK_LIST_GET, TY_UINT8, g_b1, adj, span.clone())
+	return cx.emit_block_expr(TY_UINT8, [d_b, d_i, d_l, got], span)
+}
+
+fn emit_map_index(var cx Checker, target, tty, idx UInt32, move span Span) UInt32 {
+	kt := cx.map_key(tty)
+	vt := cx.map_val(tty)
+	kh := coerce_expr(cx, idx, kt, span.clone())
+	tag_n := cx.hir.tags.length()
+	m_id := cx.declare_local(f"__mi_m_{tag_n}", tty, false)
+	k_id := cx.declare_local(f"__mi_k_{tag_n}", kt, false)
+	d_m := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, m_id, target, span.clone())
+	d_k := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, k_id, kh, span.clone())
+	g_m0 := cx.hir.add_node(HK_LOCAL_GET, tty, m_id, 0, span.clone())
+	g_k0 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
+	has_k := cx.hir.add_node(HK_MAP_CONTAINS, TY_BOOL, g_m0, g_k0, span.clone())
+	miss := cx.hir.add_node(HK_NOT, TY_BOOL, has_k, 0, span.clone())
+	g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
+	k_str := emit_to_string(cx, g_k1, kt, span.clone())
+	pref := cx.emit_str_lit("map key not found: ", span.clone())
+	msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, pref, k_str, span.clone())
+	panic_h := cx.extern_runtime_call(
+		"msrt_panic",
+		[TY_STRING],
+		TY_VOID,
+		[msg],
+		span.clone(),
+	)
+	iex := cx.hir.push_extra(panic_h)
+	_ie := cx.hir.push_extra(HIR_NONE)
+	chk := cx.hir.add_node(HK_IF, TY_VOID, miss, iex, span.clone())
+	g_m1 := cx.hir.add_node(HK_LOCAL_GET, tty, m_id, 0, span.clone())
+	g_k2 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
+	got := cx.hir.add_node(HK_MAP_GET, make_nullable_ty(vt), g_m1, g_k2, span.clone())
+	unw := if is_nullable_ty(vt) {
+		got
+	} else {
+		cx.hir.add_node(HK_NULLABLE_UNWRAP, vt, got, 0, span.clone())
+	}
+	return cx.emit_block_expr(vt, [d_m, d_k, chk, unw], span)
 }
