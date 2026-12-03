@@ -424,6 +424,7 @@ fn resolve_views(flow Flow) Facts {
 			owner := owner_of(alias, flow.places.root(event.place))
 			whole := event.place == owner
 			refilled := not whole and refilled_after(flow, filled, b, i, event.place)
+			after := flow.item_after[into]
 			can_take := (
 				alias[owner.to_int()] == owner
 				and not flow.kept[owner.to_int()]
@@ -431,12 +432,17 @@ fn resolve_views(flow Flow) Facts {
 					if mutable {
 						whole or not flow.parts_kept[owner.to_int()] or refilled
 					} else {
-						refilled
+						refilled or (after >= 0 and whole) or (
+							whole
+							and flow.temps[owner.to_int()]
+						)
 					}
 				)
 			)
 			free := if refilled {
 				not used_before_set(flow, b, i, event.place)
+			} else if after >= 0 {
+				overlap_use(flow, first[after], event.place) == NO_USE
 			} else {
 				next_use(flow, alias, first, b, i, event.place) == NO_USE
 			}

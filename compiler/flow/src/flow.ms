@@ -177,6 +177,8 @@ export type Flow {
 	returned List[UInt32]
 	// By local: the closure environment field it was read from, or -1.
 	env_fields List[Int]
+	// By local: for a loop name over a list, the block after the loop, or -1.
+	item_after List[Int]
 }
 
 // The block control reaches by returning; it has no events.
@@ -337,10 +339,20 @@ fn var Builder.maybe(node, body UInt32, use UInt8) Void {
 }
 
 // A loop whose condition is `head`: the body may run any number of times.
-fn var Builder.loop_over(body, node UInt32, item Int) Void {
+fn var Builder.loop_over(body, node UInt32, item Int, source UInt32) Void {
 	head := self.new_block()
 	run := self.new_block()
 	after := self.new_block()
+
+	// The items of a list are views of it, or its owner's own when the loop is the
+	// list's last use (facts decide, reading what follows `after`).
+	if item >= 0 and source != NO_PLACE and not self.flow.copies[item] {
+		self.flow.item_after[item] = after
+		self.flow.blocks[self.cur].events.append(
+			Event(FE_BIND, source, node, item.to_uint32() or 0)
+		)
+	}
+
 	self.goto_block(head)
 	self.edge(head, run)
 	self.edge(head, after)
@@ -349,8 +361,9 @@ fn var Builder.loop_over(body, node UInt32, item Int) Void {
 	self.open_scope()
 
 	if item >= 0 {
-		self.declare(item.to_uint32() or 0)
-		self.emit(FE_DEF, item.to_uint32() or 0, node)
+		local := item.to_uint32() or 0
+		self.declare(local)
+		self.emit(FE_DEF, local, node)
 	}
 
 	self.stmt(body)
@@ -823,7 +836,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	) == HK_LOCAL_GET {
 		probe := self.place_of(self.hir.lhs(value))
 
-		if probe != NO_PLACE and self.flow.temps[self.flow.places.root(probe).to_int()] {
+		if probe != NO_PLACE and self.entry_views.contains(
+			self.flow.places.root(probe)
+		) {
 			self.flow.blocks[self.cur].events.append(Event(FE_LOOK, probe, node, into))
 			self.entry_views.append(into)
 			return true
@@ -1142,7 +1157,12 @@ fn var Builder.stmt(id UInt32) Void {
 	if tag == HK_FOR_LIST {
 		ex := rhs.to_int()
 		self.operand(self.hir.extra[ex], USE_READ)
-		self.loop_over(self.hir.extra[ex + 1], id, lhs.to_int())
+		self.loop_over(
+			self.hir.extra[ex + 1],
+			id,
+			lhs.to_int(),
+			self.place_of(self.hir.extra[ex]),
+		)
 		return
 	}
 
@@ -1150,7 +1170,7 @@ fn var Builder.stmt(id UInt32) Void {
 		ex := rhs.to_int()
 		self.operand(self.hir.extra[ex], USE_READ)
 		self.operand(self.hir.extra[ex + 1], USE_READ)
-		self.loop_over(self.hir.extra[ex + 2], id, lhs.to_int())
+		self.loop_over(self.hir.extra[ex + 2], id, lhs.to_int(), NO_PLACE)
 		return
 	}
 
@@ -1212,6 +1232,7 @@ export fn build(
 				)
 			),
 			List[UInt32](),
+			func.local_types.map(t => -1),
 			func.local_types.map(t => -1),
 		),
 		cur: 0,
