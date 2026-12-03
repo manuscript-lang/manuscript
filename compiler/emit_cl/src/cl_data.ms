@@ -23,7 +23,6 @@ import (
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
-	MIR_TY_FN_BASE,
 	MIR_TY_INT,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
@@ -256,11 +255,7 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 	did := ms_cl_declare_data(c, f".desc_ty.{ty}", CL_LOCAL, false, false)
 	dt.desc_extra[ty] = did
 
-	if (
-		ty >= MIR_TY_NULLABLE_BASE
-		and ty < MIR_TY_FN_BASE
-		and type_needs_drop(module, ty)
-	) {
+	if ty >= MIR_TY_NULLABLE_BASE and type_needs_drop(module, ty) {
 		register_glue_fns(c, dt, ty)
 
 		dfid := dt.drop_fns.get(ty) or 0

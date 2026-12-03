@@ -33,7 +33,6 @@ import (
 	ms_cl_store from "./cl_ffi.ms",
 	CL_NO_RET, ClRt, rt_declare, rt_free, rt_malloc from "./cl_rt.ms",
 	MIR_TY_ENUM_BASE,
-	MIR_TY_FN_BASE,
 	MIR_TY_LIST_BASE,
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_RESULT_BASE,
@@ -192,7 +191,7 @@ fn emit_drop_body(
 		return
 	}
 
-	if ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_FN_BASE {
+	if ty >= MIR_TY_RESULT_BASE {
 		ok_ty := mir_result_ok(module, ty)
 		err_ty := mir_result_err(module, ty)
 		ok_d := type_needs_drop(module, ok_ty)
@@ -384,7 +383,7 @@ fn emit_copy_body(
 		return
 	}
 
-	if ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_FN_BASE {
+	if ty >= MIR_TY_RESULT_BASE {
 		ok_ty := mir_result_ok(module, ty)
 		err_ty := mir_result_err(module, ty)
 		ok_d := type_needs_drop(module, ok_ty)
