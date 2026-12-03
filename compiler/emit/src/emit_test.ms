@@ -33,6 +33,7 @@ import (
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
+	MOP_STR_SCALAR_AT,
 	MOP_STR_SPLIT_FRAME,
 	MOP_WRAP_MUL,
 	MirModule,
@@ -430,4 +431,26 @@ test "a read-only split keeps its pieces in the frame" {
 	expect_true(ir.contains("alloca [8 x %MsString]"))?
 	expect_true(ir.contains("call void @msrt_string_split_view_into("))?
 	expect_true(not ir.contains("call void @msrt_string_split_view("))?
+}
+
+test "scalar_at reads an ASCII byte in line" {
+	var f = mir_func_new(
+		"scalar_demo",
+		false,
+		2,
+		[MIR_TY_STRING, MIR_TY_INT],
+		MIR_TY_INT,
+	)
+	bb := f.new_block()
+	t := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, span_none())
+	off := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, span_none())
+	def := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
+	ex := f.push_extra(off)
+	_d := f.push_extra(def)
+	r := f.emit(bb, MOP_STR_SCALAR_AT, MIR_TY_INT, t, ex, span_none())
+	f.terminate(bb, MOP_RET, r, 0, span_none())
+
+	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: true))
+	expect_true(ir.contains("sa_probe"))?
+	expect_true(ir.contains("call i64 @msrt_string_scalar_at("))?
 }

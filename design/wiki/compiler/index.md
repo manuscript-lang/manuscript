@@ -115,6 +115,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
 - [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.
 - [A dying string grows in place](a-dying-string-grows-in-place.md): `strgrow` turns `s += x` into an append or a growing join when the old `s` is dropped right after.
+- [`scalar_at` reads an ASCII byte in line](scalar-at-reads-an-ascii-byte-in-line.md): the LLVM emitter answers an in-range ASCII byte itself and calls the runtime otherwise.
 - [Boxed values use the runtime allocator](boxed-values-use-the-runtime-allocator.md): enum, optional, closure and interface boxes come from `msrt_alloc` (mimalloc), not libc.
 - [A built-in type's members come from the standard library](a-built-in-types-members-come-from-the-standard-library.md): `intrinsic_members` replaces the hand-written String, Int and Float lists.
 - [A constant without a written type has its value checked](a-constant-without-a-type-has-its-value-checked.md): untyped module constants report unknown names; inlined references stay silent.
