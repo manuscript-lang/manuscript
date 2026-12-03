@@ -100,6 +100,7 @@ import (
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
+	MOP_STR_LINE_AT,
 	MOP_STR_LOWER,
 	MOP_STR_PARSE_INT,
 	MOP_STR_REPEAT,
@@ -493,10 +494,18 @@ fn var LowerFn.lower_for_split(
 	vid,
 	split_h,
 	body_h UInt32,
+	lines Bool,
 	span Span,
 ) Void {
 	text_v := self.lower_expr(hir, hir.lhs(split_h))
-	sep_v := self.lower_expr(hir, hir.rhs(split_h))
+
+	// `lines()` walks the same way with no separator: a line ends at a line feed, its
+	// terminator is one or two bytes, so the runtime says where the next starts.
+	sep_v := if lines {
+		text_v
+	} else {
+		self.lower_expr(hir, hir.rhs(split_h))
+	}
 	text_loc := self.func.add_local(TY_STRING)
 	sep_loc := self.func.add_local(TY_STRING)
 	len_loc := self.func.add_local(TY_INT)
@@ -540,7 +549,11 @@ fn var LowerFn.lower_for_split(
 	)
 	z_idx := self.func.add_int(0)
 	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, z_idx, 0, span.clone())
-	more_v := self.func.emit(self.cur, MOP_CMP_GT, TY_BOOL, sep_len, zero, span.clone())
+	more_v := if lines {
+		self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 0, 0, span.clone())
+	} else {
+		self.func.emit(self.cur, MOP_CMP_GT, TY_BOOL, sep_len, zero, span.clone())
+	}
 	_sm := self.func.emit(
 		self.cur,
 		MOP_LOCAL_STORE,
@@ -583,7 +596,38 @@ fn var LowerFn.lower_for_split(
 	at_b := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
 	ex := self.func.push_extra(sv)
 	_e := self.func.push_extra(at_b)
-	piece := self.func.emit(self.cur, MOP_STR_SPLIT_AT, TY_STRING, tv, ex, span.clone())
+	var piece UInt32 = 0
+
+	if lines {
+		next_addr := self.func.emit(
+			self.cur,
+			MOP_LOCAL_ADDR,
+			TY_INT,
+			step_loc,
+			0,
+			span.clone(),
+		)
+		lex := self.func.push_extra(at_b)
+		_n := self.func.push_extra(next_addr)
+		piece = self.func.emit(
+			self.cur,
+			MOP_STR_LINE_AT,
+			TY_STRING,
+			tv,
+			lex,
+			span.clone(),
+		)
+	} else {
+		piece = self.func.emit(
+			self.cur,
+			MOP_STR_SPLIT_AT,
+			TY_STRING,
+			tv,
+			ex,
+			span.clone(),
+		)
+	}
+
 	_sv := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, vid, piece, span.clone())
 	plen := self.func.emit(self.cur, MOP_STR_LEN, TY_INT, piece, 0, span.clone())
 	_sq := self.func.emit(
@@ -616,7 +660,11 @@ fn var LowerFn.lower_for_split(
 	at_s := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
 	sl := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, step_loc, 0, span.clone())
 	t1 := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, at_s, plen_s, span.clone())
-	t2 := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, t1, sl, span.clone())
+	var t2 = self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, t1, sl, span.clone())
+	if lines {
+		t2 = self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, step_loc, 0, span.clone())
+	}
+
 	_su := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, at_loc, t2, span.clone())
 	self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
 	self.cur = exit
@@ -846,8 +894,13 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		list_h := hir.extra[ex]
 		body_h := hir.extra[ex + 1]
 
+		if hir.tag(list_h) == HK_STR_LINES {
+			self.lower_for_split(hir, vid, list_h, body_h, true, span.clone())
+			return
+		}
+
 		if hir.tag(list_h) == HK_STR_SPLIT {
-			self.lower_for_split(hir, vid, list_h, body_h, span.clone())
+			self.lower_for_split(hir, vid, list_h, body_h, false, span.clone())
 			return
 		}
 

@@ -170,6 +170,7 @@ export MOP_STR_SPLIT_AT UInt8 := 136  // a=str_val, b=extra_idx -> [sep_val, at_
 export MOP_STR_APPEND UInt8 := 138  // a=str_val (taken: grown in place when it owns its block), b=str_val (ty=String): a + b where a dies
 export MOP_STR_JOIN_GROW UInt8 := 139  // a=0, b=extra_idx -> [n, part0, ...] (ty=String): a join whose first part is a string it takes and grows
 export MOP_LIST_NEW_CAP UInt8 := 140  // a=cap_val, b=0 (ty=List[T]): an empty list with room for `cap` items
+export MOP_STR_LINE_AT UInt8 := 141  // a=str_val, b=extra_idx -> [at_val, next_addr_val] (ty=String): the line of a text that starts at byte `at`, a view; the byte where the next line starts is stored at `next_addr`
 export MOP_STR_VIEW UInt8 := 137  // a=str_val, b=extra_idx -> [start_val, end_val] (ty=String): a borrowed part of the text, nothing copied
 export MOP_STR_SPLIT_FRAME UInt8 := 135  // a=str_val, b=sep_val (ty=List[String]): a split whose pieces go to a frame buffer when few
 
