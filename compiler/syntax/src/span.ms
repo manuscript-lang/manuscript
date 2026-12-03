@@ -27,6 +27,9 @@ export type Diagnostic {
 	// suffix binds to it without parentheses.
 	fix_kind UInt8 = 0
 	fix_literal, fix_atomic Bool = false
+	// Reported by a pass C runs only on a program that has no other error (ownership),
+	// so it is dropped when anything else is wrong.
+	late Bool = false
 }
 
 // The rewrites a diagnostic can ask for.

@@ -72,6 +72,8 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Call-argument errors share one wording module](call-argument-errors-share-one-wording-module.md): C's argument wording, return position, unknown-type reporting, std module hints.
 - [Map.update probes once in the self-hosted compiler](map-update-probes-once-in-the-self-hosted-compiler.md): `HK_MAP_UPDATE`, `MOP_MAP_UPDATE`, why a hit hashes once.
 - [Sorting with a closure calls the runtime sort](sorting-with-a-closure-calls-the-runtime-sort.md): `HK_LIST_SORT_CMP`, the compare thunk, why the HIR insertion sort was 65x slower.
+- [A stdlib stub is its native, or a build error](a-stub-with-a-native-is-that-native-and-one-without-is-an-error.md): `panic` did nothing in ms1; `reachable_stubs`; `List.fill` still unlowered.
+- [A sort by a closure built in place calls its code directly](a-sort-by-a-closure-built-in-place-calls-its-code-directly.md): `emit_sort.ms`; comparator not inlined until LLVM may inline.
 - [Methods with their own type parameters are instantiated at the call](methods-with-their-own-type-parameters-are-instantiated-at-the-call.md): `fn T.m[U]` was never checked; the call now infers `U` and instantiates.
 - [Parse errors recover per statement and per chunk](parse-errors-recover-per-statement-and-per-chunk.md): panic state, statement and declaration resync, lexer recovery, and which errors a chunk reports.
 - [`for` over a value with `next` calls it until null](for-over-iterators-calls-next-until-null.md): iterator loops were silently empty; the desugar, sets and `BytesBuilder.drain`.
@@ -98,6 +100,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Concat chains become one join](concat-chains-become-one-join.md): `strjoin.ms` fuses f-string chains into `MOP_STR_JOIN`; one allocation.
 - [An Int sort by the plain order uses the integer sort](an-int-sort-by-the-plain-order-uses-the-integer-sort.md): `sort_order.ms` recognizes the comparator; sort_1M to C parity.
 - [A bound must name an interface](a-bound-must-name-an-interface.md): `check_bounds` rejects type-parameter, record and built-in bounds.
+- [A local binding nothing reads is reported](a-local-binding-nothing-reads-is-reported.md): MS3000 from `Checker.local_read` site marks; patterns and payloads not covered yet.
 - [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, same error type, standalone `?`, dropped Result calls.
 - [A negative list index counts from the end in both backends](a-negative-list-index-counts-from-the-end.md): the check resolves `i + len`; emit it as a weighted branch, not a select.
 - [Every type has a type descriptor made from its layout](every-type-has-a-descriptor-from-its-layout.md): function, nullable, result and promise values no longer use the `Int` descriptor; Release map lookups missed.
@@ -115,6 +118,32 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
 - [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.
 - [A dying string grows in place](a-dying-string-grows-in-place.md): `strgrow` turns `s += x` into an append or a growing join when the old `s` is dropped right after.
+- [`chars()`, `split` and `lines()` loops walk the text by offset](a-lines-loop-walks-the-text-by-offset.md): one shared walk; `lines` asks the runtime once per line for the line and the next offset.
+- [`scalar_at` without a default faults](scalar-at-without-a-default-faults.md): the default is no longer invented; the runtime fault leaves the function. Runtime-posted faults elsewhere still do not.
+- [`scalar_at` reads an ASCII byte in line](scalar-at-reads-an-ascii-byte-in-line.md): the LLVM emitter answers an in-range ASCII byte itself and calls the runtime otherwise.
+- [Boxed values use the runtime allocator](boxed-values-use-the-runtime-allocator.md): enum, optional, closure and interface boxes come from `msrt_alloc` (mimalloc), not libc.
+- [`List[T](reserve: n)` sets the starting capacity](list-reserve-sets-the-starting-capacity.md): lowering turns the hint into `MOP_LIST_NEW_CAP`, clamped like C.
 - [A built-in type's members come from the standard library](a-built-in-types-members-come-from-the-standard-library.md): `intrinsic_members` replaces the hand-written String, Int and Float lists.
 - [A constant without a written type has its value checked](a-constant-without-a-type-has-its-value-checked.md): untyped module constants report unknown names; inlined references stay silent.
 - [`String.view` borrows the text](string-view-borrows-the-text.md): `HK_STR_VIEW` calls `msrt_string_view`; a long view is no longer copied.
+- [A call reports the type arguments it leaves unbound](a-call-reports-the-type-arguments-it-leaves-unbound.md): MS3080 with C's `make[T, Int]` wording; silent after another error.
+- [An unknown-member hint follows C's order](an-unknown-member-hint-follows-cs-order.md): `member_hint.ms` ports habits, synonyms and the member lists.
+- [A call names its callee as written](a-call-names-its-callee-as-written.md): `values.map`, `m.add` in argument errors; ownership diagnostics are `late`.
+- [An unknown case and a missing arm are worded as in C](an-unknown-case-and-a-missing-arm-are-worded-as-in-c.md): payload names in the arms, sorted case lists, Result members.
+- [An unresolved import names the path that failed](an-unresolved-import-names-the-path-that-failed.md): `looked for` is the first missing part; one report per project.
+- [An index is an Int, and a failed call's written types are still looked up](an-index-is-an-int-and-a-failed-calls-types-are-still-looked-up.md): `checked_index`, lambda types under an unknown callee.
+- [A function type shows its var parameters](a-function-type-shows-its-var-parameters.md): `fn(var T) U` display; a var parameter with a default cannot be a function value.
+- [A generic type needs its type arguments](a-generic-type-needs-its-type-arguments.md): MS3000 arity error for a bare or mis-sized generic type, defaults counted.
+- [An import-removal edit follows the statement's tokens](an-import-removal-edit-follows-the-statements-tokens.md): `import_fix.ms` ports C's comma, comment and line rules for the MS2003 fix.
+- [An expression body is ordered as a body](an-expression-body-is-ordered-as-a-body.md): `=> value` bodies run to the end of their declaration for diagnostic order.
+- [A match on an unknown name reads no names in its arms](a-match-on-an-unknown-name-reads-no-names-in-its-arms.md): arms of a match on an unknown name add no unknown-binding errors; `self` is never unknown.
+- [A set element or map key must be Hashable](a-set-element-or-map-key-must-be-hashable.md): `check_bounds.ms`, MS3021 for a Float, collection, function or resource key.
+- [A list method missing its bound asks for the next form's argument](a-list-method-missing-its-bound-asks-for-the-next-form.md): `missing_member_parameter`, MS3003 for `sort()`/`sorted()` on a type with no `compare`.
+- [A call checks the bounds of its inferred type arguments](a-call-checks-the-bounds-of-its-inferred-type-arguments.md): `report_unmet_type_bounds`, MS3000 for `twice(handle)`, `max(Point, Point)`, interface bounds.
+- [A Data bound walks a type for what cannot be sent](a-data-bound-walks-a-type-for-what-cannot-be-sent.md): `check_data.ms`, MS3000 "does not satisfy Data" for functions, resources, non-String keys.
+- [A failing line is left out of the delimiter count](a-failing-line-is-left-out-of-the-delimiter-count.md): `Lexer.resync` ignores the delimiters a failing line opens, so a later stray `}` is reported.
+- [A statement ends at its line](a-statement-ends-at-its-line.md): `Parser.end_statement` and `end_hint`, "expected end of statement" with C's advice.
+- [A type name is followed only by an enum case](a-type-name-is-followed-only-by-an-enum-case.md): `report_type_member`, `Box.value`, `Int.parse(...)`, `Optional[Int].null`.
+- [A declaration may not reuse a name](a-declaration-may-not-reuse-a-name.md): `report_declared_name`, prelude constructors, duplicates, ambiguous cases in calls.
+- [An arm names a case its type has](an-arm-names-a-case-its-type-has.md): unknown Optional cases, literal arms, lone lowercase names over an enum.
+- [An error leaves the rest of a statement to be read](an-error-leaves-the-rest-of-a-statement-to-be-read.md): for over an unknown name, assignment order, arithmetic beside an error.

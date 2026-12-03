@@ -76,6 +76,8 @@ import (
 	CL_SGT,
 	CL_SLE,
 	CL_SLT,
+	CL_SMAX,
+	CL_SMIN,
 	CL_SMUL_OVF,
 	CL_SQRT,
 	CL_SREM,
@@ -149,9 +151,12 @@ import (
 	MS_STACK_CELL_HDR,
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
+	collection_desc_type,
 	described_count,
 	described_kinds,
 	described_type,
+	is_collection_desc,
+	is_collection_ty,
 	native_symbol from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -236,6 +241,7 @@ import (
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
+	MOP_LIST_NEW_CAP,
 	MOP_LIST_POP,
 	MOP_LIST_REMOVE,
 	MOP_LIST_REPEAT,
@@ -289,6 +295,7 @@ import (
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
+	MOP_STR_LINE_AT,
 	MOP_STR_LOWER,
 	MOP_STR_PARSE_INT,
 	MOP_STR_REPEAT,
@@ -832,6 +839,30 @@ fn emit_str_bytes_op(
 		return true
 	}
 
+	if op == MOP_STR_LINE_AT {
+		ex := bv.to_int()
+		fn_id := rt_declare(
+			rt,
+			"msrt_string_line_at",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[
+				cx.vals[a.to_int()],
+				cx.vals[f.extra[ex].to_int()],
+				out,
+				cx.vals[f.extra[ex + 1].to_int()],
+			],
+			0,
+		)
+		cx.vals[i] = out
+		return true
+	}
+
 	if op == MOP_STR_SPLIT_AT {
 		ex := bv.to_int()
 		fn_id := rt_declare(
@@ -928,11 +959,24 @@ fn emit_str_bytes_op(
 			[
 				cx.vals[a.to_int()],
 				cx.vals[f.extra[ex].to_int()],
-				ms_cl_iconst(b, CL_I8, 1),
+				ms_cl_icmp(
+					b,
+					CL_NE,
+					cx.vals[f.extra[ex + 2].to_int()],
+					ms_cl_iconst(b, CL_I64, 0),
+				),
 				cx.vals[f.extra[ex + 1].to_int()],
 			],
 			1,
 		)
+
+		// Without a default the runtime posts a fault: leave at once.
+		flag := ms_cl_load_mem(b, CL_I8, CL_NOTRAP, cx.unwind_ptr, 0)
+		set := ms_cl_icmp(b, CL_NE, flag, ms_cl_iconst(b, CL_I8, 0))
+		empty List[UInt32] := []
+		go_on := ms_cl_block_new(b)
+		ms_cl_brif(b, set, rt.leave_blk, empty, go_on, empty)
+		ms_cl_enter(b, go_on)
 		cx.vals[i] = rets[0]
 		return true
 	}
@@ -1097,6 +1141,35 @@ fn emit_list_op(
 
 	if op == MOP_LIST_NEW {
 		cx.vals[i] = zero_val(b, module, ty)
+		return true
+	}
+
+	if op == MOP_LIST_NEW_CAP {
+		// A reserve is a hint: below 0 it reserves nothing, past 2^27 items it is
+		// capped.
+		elem_sz := type_layout(module, list_elem_ty(module, ty)).size
+		lst := zero_val(b, module, ty)
+		var cap = ms_cl_binary(
+			b,
+			CL_SMAX,
+			cx.vals[a.to_int()],
+			ms_cl_iconst(b, CL_I64, 0),
+		)
+		cap = ms_cl_binary(b, CL_SMIN, cap, ms_cl_iconst(b, CL_I64, 134217728))
+
+		reserve_fn := rt_declare(
+			rt,
+			"ms_list_reserve",
+			[CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		_r := ms_cl_call(
+			b,
+			reserve_fn,
+			[lst, ms_cl_iconst(b, CL_I64, elem_sz.to_int()), cap],
+			0,
+		)
+		cx.vals[i] = lst
 		return true
 	}
 
@@ -1697,6 +1770,9 @@ fn emit_extern_call(
 	var has_addressed = false
 	var addressed = MIR_TY_VOID
 
+	// The first collection operand: what an element, key or value descriptor describes.
+	var coll_ty = MIR_TY_VOID
+
 	for ai in 0..argc {
 		arg_id := f.extra[ex + 1 + ai]
 		is_var := ai < callee.param_is_var.length() and callee.param_is_var[ai]
@@ -1708,11 +1784,23 @@ fn emit_extern_call(
 		av := cx.vals[arg_id.to_int()]
 
 		// A generic native's type descriptors come before the operand they describe.
-		while ki < limit and kinds[ki] == NS_VALUE_DESC {
-			dty := described_type(module, has_addressed, addressed, ty)
+		while (
+			ki < limit
+			and (
+				kinds[ki] == NS_VALUE_DESC
+				or is_collection_desc(kinds[ki])
+			)
+		) {
+			dty := if is_collection_desc(kinds[ki]) {
+				collection_desc_type(module, kinds[ki], coll_ty)
+			} else {
+				described_type(module, has_addressed, addressed, ty)
+			}
 			cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
 			ki += 1
 		}
+
+		if coll_ty == MIR_TY_VOID and is_collection_ty(pty) { coll_ty = pty }
 
 		by_address := (
 			ki < limit
@@ -1758,8 +1846,12 @@ fn emit_extern_call(
 		}
 	}
 
-	while ki < limit and kinds[ki] == NS_VALUE_DESC {
-		dty := described_type(module, has_addressed, addressed, ty)
+	while ki < limit and (kinds[ki] == NS_VALUE_DESC or is_collection_desc(kinds[ki])) {
+		dty := if is_collection_desc(kinds[ki]) {
+			collection_desc_type(module, kinds[ki], coll_ty)
+		} else {
+			described_type(module, has_addressed, addressed, ty)
+		}
 		cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
 		ki += 1
 	}

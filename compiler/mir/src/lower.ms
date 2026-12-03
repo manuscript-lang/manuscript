@@ -56,6 +56,7 @@ import (
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
+	MOP_LIST_NEW_CAP,
 	MOP_LIST_POP,
 	MOP_LIST_REMOVE,
 	MOP_LIST_REPEAT,
@@ -106,6 +107,7 @@ import (
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
+	MOP_STR_LINE_AT,
 	MOP_STR_LOWER,
 	MOP_STR_PARSE_INT,
 	MOP_STR_REPEAT,
@@ -496,6 +498,19 @@ fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Vo
 	}
 }
 
+FOR_SPLIT Int := 0
+FOR_LINES Int := 1
+FOR_CHARS Int := 2
+
+// The text a `for` over `text.chars()` reads in place, or HIR_NONE when the source is
+// anything else.
+fn var LowerFn.chars_receiver(hir HirModule, iter_h UInt32) UInt32 {
+	if hir.tag(iter_h) != HK_CALL { return HIR_NONE }
+	if hir.funcs[hir.lhs(iter_h).to_int()].name != "msrt_string_chars" { return HIR_NONE }
+
+	return hir.extra[hir.rhs(iter_h).to_int() + 1]
+}
+
 // `for piece in text.split(sep) { body }` visits the pieces by byte offset, so no list is
 // built: each step asks the runtime for the piece that starts at `at`, a view of `text`,
 // and moves `at` past it and its separator. An empty separator cuts after each scalar
@@ -505,12 +520,24 @@ fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Vo
 fn var LowerFn.lower_for_split(
 	hir HirModule,
 	vid,
-	split_h,
+	text_h,
+	sep_h,
 	body_h UInt32,
+	kind Int,
 	span Span,
 ) Void {
-	text_v := self.lower_expr(hir, hir.lhs(split_h))
-	sep_v := self.lower_expr(hir, hir.rhs(split_h))
+	lines := kind == FOR_LINES
+	chars := kind == FOR_CHARS
+	text_v := self.lower_expr(hir, text_h)
+
+	// `lines()` ends a line at a line feed, with a terminator of one or two bytes, so
+	// the runtime says where the next line starts; `chars()` steps by the scalar's
+	// width. A walk with no separator (`chars`, `lines`) reads the text in its place.
+	sep_v := if lines or chars {
+		text_v
+	} else {
+		self.lower_expr(hir, sep_h)
+	}
 	text_loc := self.func.add_local(TY_STRING)
 	sep_loc := self.func.add_local(TY_STRING)
 	len_loc := self.func.add_local(TY_INT)
@@ -554,7 +581,11 @@ fn var LowerFn.lower_for_split(
 	)
 	z_idx := self.func.add_int(0)
 	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, z_idx, 0, span.clone())
-	more_v := self.func.emit(self.cur, MOP_CMP_GT, TY_BOOL, sep_len, zero, span.clone())
+	more_v := if lines or chars {
+		self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 0, 0, span.clone())
+	} else {
+		self.func.emit(self.cur, MOP_CMP_GT, TY_BOOL, sep_len, zero, span.clone())
+	}
 	_sm := self.func.emit(
 		self.cur,
 		MOP_LOCAL_STORE,
@@ -597,7 +628,47 @@ fn var LowerFn.lower_for_split(
 	at_b := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
 	ex := self.func.push_extra(sv)
 	_e := self.func.push_extra(at_b)
-	piece := self.func.emit(self.cur, MOP_STR_SPLIT_AT, TY_STRING, tv, ex, span.clone())
+	var piece UInt32 = 0
+
+	if chars {
+		piece = self.func.emit(
+			self.cur,
+			MOP_STR_SCALAR_TEXT,
+			TY_STRING,
+			tv,
+			at_b,
+			span.clone(),
+		)
+	} else if lines {
+		next_addr := self.func.emit(
+			self.cur,
+			MOP_LOCAL_ADDR,
+			TY_INT,
+			step_loc,
+			0,
+			span.clone(),
+		)
+		lex := self.func.push_extra(at_b)
+		_n := self.func.push_extra(next_addr)
+		piece = self.func.emit(
+			self.cur,
+			MOP_STR_LINE_AT,
+			TY_STRING,
+			tv,
+			lex,
+			span.clone(),
+		)
+	} else {
+		piece = self.func.emit(
+			self.cur,
+			MOP_STR_SPLIT_AT,
+			TY_STRING,
+			tv,
+			ex,
+			span.clone(),
+		)
+	}
+
 	_sv := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, vid, piece, span.clone())
 	plen := self.func.emit(self.cur, MOP_STR_LEN, TY_INT, piece, 0, span.clone())
 	_sq := self.func.emit(
@@ -628,9 +699,21 @@ fn var LowerFn.lower_for_split(
 		span.clone(),
 	)
 	at_s := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
-	sl := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, step_loc, 0, span.clone())
+	zero_s := self.func.add_int(0)
+	sl := self.func.emit(
+		self.cur,
+		if chars { MOP_ICONST } else { MOP_LOCAL_LOAD },
+		TY_INT,
+		if chars { zero_s } else { step_loc },
+		0,
+		span.clone(),
+	)
 	t1 := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, at_s, plen_s, span.clone())
-	t2 := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, t1, sl, span.clone())
+	var t2 = self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, t1, sl, span.clone())
+	if lines {
+		t2 = self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, step_loc, 0, span.clone())
+	}
+
 	_su := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, at_loc, t2, span.clone())
 	self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
 	self.cur = exit
@@ -909,8 +992,44 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		list_h := hir.extra[ex]
 		body_h := hir.extra[ex + 1]
 
+		if hir.tag(list_h) == HK_STR_LINES {
+			self.lower_for_split(
+				hir,
+				vid,
+				hir.lhs(list_h),
+				HIR_NONE,
+				body_h,
+				FOR_LINES,
+				span.clone(),
+			)
+			return
+		}
+
+		chars_h := self.chars_receiver(hir, list_h)
+
+		if chars_h != HIR_NONE {
+			self.lower_for_split(
+				hir,
+				vid,
+				chars_h,
+				HIR_NONE,
+				body_h,
+				FOR_CHARS,
+				span.clone(),
+			)
+			return
+		}
+
 		if hir.tag(list_h) == HK_STR_SPLIT {
-			self.lower_for_split(hir, vid, list_h, body_h, span.clone())
+			self.lower_for_split(
+				hir,
+				vid,
+				hir.lhs(list_h),
+				hir.rhs(list_h),
+				body_h,
+				FOR_SPLIT,
+				span.clone(),
+			)
 			return
 		}
 
@@ -1536,7 +1655,22 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_LIST_NEW {
-		return self.func.emit(self.cur, MOP_LIST_NEW, ty, 0, 0, span)
+		// `List[T](reserve: n)` starts with room for `n` items; no hint reserves nothing.
+		hint := hir.lhs(node)
+		if hint == HIR_NONE {
+			return self.func.emit(self.cur, MOP_LIST_NEW, ty, 0, 0, span)
+		}
+
+		hv := self.lower_expr(hir, hint)
+		cap := self.func.emit(
+			self.cur,
+			MOP_NULLABLE_UNWRAP,
+			TY_INT,
+			hv,
+			0,
+			span.clone(),
+		)
+		return self.func.emit(self.cur, MOP_LIST_NEW_CAP, ty, cap, 0, span)
 	}
 
 	if tag == HK_LIST_LIT {
@@ -2129,9 +2263,23 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		av := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
 		p0 := self.lower_expr(hir, hir.extra[ex])
-		p1 := self.lower_expr(hir, hir.extra[ex + 1])
+		def_h := hir.extra[ex + 1]
+		var p1 = p0
+		if def_h != HIR_NONE {
+			p1 = self.lower_expr(hir, def_h)
+		}
+
 		mex := self.func.push_extra(p0)
 		_e := self.func.push_extra(p1)
+
+		// A text's scalar offset carries whether a default was written, as a third
+		// value.
+		if tag == HK_STR_SCALAR_AT {
+			has_idx := self.func.add_int(if def_h == HIR_NONE { 0 } else { 1 })
+			hv := self.func.emit(self.cur, MOP_ICONST, TY_INT, has_idx, 0, span.clone())
+			_h := self.func.push_extra(hv)
+		}
+
 		op := if tag == HK_BYTES_INDEX_OF_BYTE {
 			MOP_BYTES_INDEX_OF_BYTE
 		} else if tag == HK_BYTES_VIEW {
@@ -2972,6 +3120,8 @@ fn lower_one_func(
 	mf.local_is_ptr = f.local_is_ptr.clone()
 	mf.span = f.span.clone()
 	if f.is_extern or f.body == HIR_NONE { return mf }
+
+	mf.is_stub = hir.tags[f.body.to_int()] == HK_BLOCK and hir.b[f.body.to_int()] == 0
 
 	entry := mf.new_block()
 	var lf = LowerFn(

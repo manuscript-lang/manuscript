@@ -141,7 +141,6 @@ import (
 	map_idx,
 	nullable_inner,
 	struct_idx from "./types.ms",
-	native_sigs from "@natives/native_sigs.ms",
 	BOP_ADD,
 	BOP_AND,
 	BOP_DIV,
@@ -1946,12 +1945,8 @@ export fn emit_str_method(
 		off_h := args[0]
 		var def_h = HIR_NONE
 
-		if argc >= 2 {
-			def_h = args[1]
-		} else {
-			z_idx := cx.hir.add_int(-1)
-			def_h = cx.hir.add_node(HK_INT_LIT, TY_INT, z_idx, 0, span.clone())
-		}
+		// Without a default an offset that starts no scalar faults (`HIR_NONE`).
+		if argc >= 2 { def_h = args[1] }
 
 		hex := cx.hir.push_extra(off_h)
 		_d := cx.hir.push_extra(def_h)
@@ -5102,14 +5097,7 @@ export fn emit_word_negate(var cx Checker, operand, ty UInt32, move span Span) U
 }
 
 // Whether the runtime has a native called `name`.
-fn has_native(var cx Checker, name String) Bool {
-	if cx.native_names.is_empty() {
-		for sig in native_sigs() {
-			cx.native_names[sig.name.clone()] = true
-		}
-	}
-	return cx.native_names.contains(name)
-}
+fn has_native(var cx Checker, name String) Bool => cx.has_native(name)
 
 // `left op right` on a word type, as C lowers it: the runtime's `msstd_<type>_<word>`,
 // or the word a type without it has instead. A comparison reads `compare` against
@@ -5366,11 +5354,19 @@ export fn emit_binary_op(
 			or (is_float_type(lty) and is_float_type(rty))
 			or (lty == TY_STRING and rty == TY_STRING)
 		)
+
 		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and not ok_ord {
+			shown := type_show(cx.hir, lty)
+			own := is_struct_ty(lty) or is_enum_ty(lty)
+			why := if own {
+				f"{shown} has no order; compare a field that has one, or give it 'fn {shown}.compare(other {shown}) Int'"
+			} else {
+				f"{shown} has no order; compare values that have one, such as numbers or text"
+			}
 			cx.report(
 				span.clone(),
 				"MS3000",
-				f"ordering comparison requires Int, found {type_show(cx.hir, lty)}",
+				f"ordering requires Comparable operands; {why}",
 			)
 		}
 
@@ -5387,15 +5383,17 @@ export fn emit_binary_op(
 		return cx.hir.add_node(ord_hk, TY_BOOL, lhs, rhs, span)
 	}
 
-	// Arithmetic ops: explicit checked operations in HIR.
-	if not cx.has_error_ty(lty) and not is_int_type(lty) and not is_float_type(lty) {
+	// Arithmetic ops: explicit checked operations in HIR. An operand already in error
+	// leaves the other unjudged, as C gives the whole operation no type.
+	operands_known := not cx.has_error_ty(lty) and not cx.has_error_ty(rty)
+	if operands_known and not is_int_type(lty) and not is_float_type(lty) {
 		cx.report(
 			span.clone(),
 			"MS3000",
 			f"arithmetic requires Int, found {type_show(cx.hir, lty)}",
 		)
 	}
-	if not cx.has_error_ty(rty) and not is_int_type(rty) and not is_float_type(rty) {
+	if operands_known and not is_int_type(rty) and not is_float_type(rty) {
 		cx.report(
 			span.clone(),
 			"MS3000",

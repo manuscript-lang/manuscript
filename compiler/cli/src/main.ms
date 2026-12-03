@@ -78,6 +78,7 @@ import (
 	insert_stack_checks from "@mir/depth.ms",
 	lower_hir_with_own from "@mir/lower.ms",
 	print_mir from "@mir/print.ms",
+	reachable_stubs from "@mir/stubs.ms",
 	verify_mir from "@mir/verify.ms",
 	grow_module_strings, optimize_mir from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
@@ -316,6 +317,20 @@ fn build_unit(
 	}
 
 	var mir = lower_hir_with_own(hir, own, drops_enabled())
+
+	// Before the optimizer, which would inline an empty body away.
+	stubs := reachable_stubs(mir)
+	if not stubs.is_empty() {
+		return error(
+			Error(
+				stubs
+				.map(
+					s => f"{path}: `{s}` has no lowering in this compiler yet, and the program can call it"
+				)
+				.join("\n")
+			)
+		)
+	}
 
 	if not debug {
 		opt_res := optimize_mir(mir)

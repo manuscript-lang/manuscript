@@ -34,6 +34,7 @@ import (
 	MOP_ICONST,
 	MOP_JMP,
 	MOP_LIST_CONST_VIEW,
+	MOP_LIST_NEW_CAP,
 	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -48,6 +49,7 @@ import (
 	MOP_STACK_LOW,
 	MOP_STR_APPEND,
 	MOP_STR_JOIN_GROW,
+	MOP_STR_LINE_AT,
 	MOP_STR_SPLIT_AT,
 	MOP_STR_SPLIT_FRAME,
 	MOP_STR_VIEW,
@@ -65,9 +67,11 @@ import (
 
 fn op_name(op UInt8) String {
 	if op == MOP_LIST_CONST_VIEW { return "list.const.view" }
+	if op == MOP_LIST_NEW_CAP { return "list.new.cap" }
 	if op == MOP_STR_APPEND { return "str.append" }
 	if op == MOP_STR_JOIN_GROW { return "str.join.grow" }
 	if op == MOP_STR_VIEW { return "str.view" }
+	if op == MOP_STR_LINE_AT { return "str.line.at" }
 	if op == MOP_STR_SPLIT_AT { return "str.split.at" }
 	if op == MOP_STR_SPLIT_FRAME { return "str.split.frame" }
 	if op == MOP_BIT_AND { return "and" }

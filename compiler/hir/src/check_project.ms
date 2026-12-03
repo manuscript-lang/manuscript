@@ -59,7 +59,9 @@ import (
 	check_module_imports,
 	check_type_node_unknowns,
 	is_intrinsic_name,
+	is_prelude_constructor_name,
 	is_prelude_type_name,
+	report_constructor_reuse,
 	report_intrinsic_reuse,
 	report_prelude_reuse,
 	report_unknown_type from "./resolve_diag.ms",
@@ -84,6 +86,7 @@ import (
 	native_reprs from "@natives/native_sigs.ms",
 	AST_NONE,
 	Ast,
+	NK_BLOCK,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_EXTERN_TYPE,
@@ -622,10 +625,9 @@ fn register_project_funcs(
 			ex := mod.ast.rhs(decl).to_int()
 			ret_name := mod.ast.strings.get(mod.ast.extra[ex]).clone()
 			flags := mod.ast.extra[ex + 1]
-			is_ext := is_extern_flag(flags)
-			recv_var := is_recv_var_flag(flags)
 			pcount := mod.ast.extra[ex + 2].to_int()
 			body_node := mod.ast.extra[ex + 3 + pcount * 2]
+			recv_var := is_recv_var_flag(flags)
 			recv_idx := ex + 3 + pcount * 2 + 1
 			recv_id := if recv_idx < mod.ast.extra.length() {
 				mod.ast.extra[recv_idx]
@@ -637,6 +639,27 @@ fn register_project_funcs(
 			} else {
 				""
 			}
+
+			// A stdlib stub (`fn panic(...) Never { ... }`,
+			// `fn List[T].fill(...) { ... }`) of something the runtime has under
+			// `msrt_` or `msstd_` followed by
+			// `<name>` or `<receiver>_<method>` is that native.
+			recv_base := recv_name.slice(
+				0,
+				recv_name.index_of("[") or recv_name.length(),
+			)
+			stem := if recv_id == 0 { raw_name.clone() } else { f"{recv_base.lower()}_{raw_name}" }
+			native_sym := if cx.has_native(
+				f"msrt_{stem}"
+			) { f"msrt_{stem}" } else { f"msstd_{stem}" }
+			is_native_stub := (
+				mod.is_stdlib
+				and not is_extern_flag(flags)
+				and mod.ast.tag(body_node) == NK_BLOCK
+				and mod.ast.rhs(body_node) == 0
+				and cx.has_native(native_sym)
+			)
+			is_ext := is_extern_flag(flags) or is_native_stub
 			var pnames = List[String]()
 			var ptypes = List[UInt32]()
 			var pvars = List[Bool]()
@@ -691,6 +714,7 @@ fn register_project_funcs(
 			}
 
 			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
+			fn_name := if is_native_stub { native_sym.clone() } else { mangled.clone() }
 			ret_node := read_fn_ret_node(mod.ast, ex, pcount)
 			ret_ty := if ret_node != AST_NONE {
 				resolve_type_node(cx, mod.ast, ret_node)
@@ -726,7 +750,7 @@ fn register_project_funcs(
 			cx.hir.funcs.append(
 				HirFunc(
 					id: id,
-					name: mangled,
+					name: fn_name,
 					exported: (flags % 2) == 1,
 					is_extern: is_ext,
 					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
@@ -1422,6 +1446,29 @@ fn register_tests(
 	}
 }
 
+// What a module's own declaration of `name` may not do: reuse a name the language
+// declares, or one of the module's own.
+fn report_declared_name(
+	var cx Checker,
+	move span Span,
+	name String,
+	var declared Map[String, Bool],
+) Void {
+	if is_prelude_constructor_name(name) {
+		report_constructor_reuse(cx, span.clone(), name)
+	}
+
+	if is_intrinsic_name(name) {
+		report_intrinsic_reuse(cx, span, name)
+	} else if is_prelude_type_name(name) {
+		report_prelude_reuse(cx, span, name)
+	} else if declared.contains(name) {
+		report_intrinsic_reuse(cx, span, name)
+	}
+
+	declared[name.clone()] = true
+}
+
 fn check_project_hir_opts(
 	graph ProjectGraph,
 	include_tests,
@@ -1441,6 +1488,8 @@ fn check_project_hir_opts(
 
 		check_module_imports(cx, graph, mi)
 
+		var declared = Map[String, Bool]()
+
 		for decl in mod.ast.decls {
 			tag := mod.ast.tag(decl)
 
@@ -1451,12 +1500,7 @@ fn check_project_hir_opts(
 				or tag == NK_CONST_DECL
 			) {
 				dname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
-
-				if is_intrinsic_name(dname) {
-					report_intrinsic_reuse(cx, mod.ast.span(decl).clone(), dname)
-				} else if is_prelude_type_name(dname) {
-					report_prelude_reuse(cx, mod.ast.span(decl).clone(), dname)
-				}
+				report_declared_name(cx, mod.ast.span(decl).clone(), dname, declared)
 			} else if tag == NK_FN_DECL {
 				ex := mod.ast.rhs(decl).to_int()
 				pcount := mod.ast.extra[ex + 2].to_int()
@@ -1468,12 +1512,12 @@ fn check_project_hir_opts(
 
 				if not has_recv {
 					dname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
-
-					if is_intrinsic_name(dname) {
-						report_intrinsic_reuse(cx, mod.ast.span(decl).clone(), dname)
-					} else if is_prelude_type_name(dname) {
-						report_prelude_reuse(cx, mod.ast.span(decl).clone(), dname)
-					}
+					report_declared_name(
+						cx,
+						mod.ast.span(decl).clone(),
+						dname,
+						declared,
+					)
 				}
 			}
 		}
@@ -1742,12 +1786,26 @@ fn check_project_hir_opts(
 			if body == AST_NONE { continue }
 
 			at := mod.ast.span(body)
+
+			// A body written `=> value` is spanned by its arrow, and runs to the end of
+			// its declaration.
+			stop := if mod.source.view_bytes().get(at.start.to_int()) == 123 {
+				at.end
+			} else {
+				mod.ast.span(decl).end
+			}
 			bodies.append(at.file)
 			bodies.append(at.start)
-			bodies.append(at.end)
+			bodies.append(stop)
 		}
 	}
 
+	cx.report_unread_bindings(graph.modules.map(m => m.is_stdlib))
+
+	// The ownership pass runs only on a program that has no other error.
+	if cx.hir.diags.any(
+		d => not d.late
+	) { cx.hir.diags = cx.hir.diags.filter(d => not d.late) }
 	order_diagnostics(cx.hir.diags, bodies)
 	attach_message_fixes(cx.hir.diags, graph)
 	return cx.hir

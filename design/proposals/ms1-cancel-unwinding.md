@@ -35,11 +35,7 @@ Edge cases:
 - Locals not yet defined at the call: the checker's state is `OWN_UNINIT`, so nothing is recorded.
 - A drop that itself parks (a `close`): `pause` sets the pending state aside, so a close's own calls do not leave; `resume` restores it, as in C.
 - The call's own result: the callee returns undefined when it unwinds, and the exit leaves before the result is bound to a local, so nothing drops it (C's `forget` slots exist because C binds earlier).
-<<<<<<< HEAD
 - Temporaries: a call result that owns a resource and is only borrowed as a receiver (`run(...).wait()`) goes through a local (`__recv_N`, `check_expr.ms`) that the enclosing scope closes, so the exit closes it too. A call result used as an argument or in a field access still has no owner; the lead thread's drops graph is the place for it.
-=======
-- Temporaries (a call result used as a receiver, as in `run(...).wait()`) are not closed: C closes them through its scope machinery, and the HIR here does not own them yet. A cancelled command must name such a result in a local to have it closed (`ms1 run` does, for #7841). Stated limit; the general fix is a temporary owner in the HIR.
->>>>>>> origin/main
 - Posted faults (C also tests after checked instructions) are out of scope here: this closes #7836, the cancel case. A follow-up covers checks.
 
 ## Components touched

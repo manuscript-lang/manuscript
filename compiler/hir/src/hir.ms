@@ -112,7 +112,7 @@ export HK_STR_PARSE_INT UInt8 := 109  // a=str_expr, b=0 (ty=Int?)
 export HK_PROMISE_WAIT UInt8 := 110  // a=promise_expr, b=0 (ty=T!)
 export HK_BYTES_INDEX_OF_BYTE UInt8 := 111  // a=bytes_expr, b=extra_idx -> [byte_expr, start_expr] (ty=Int?)
 export HK_BYTES_VIEW UInt8 := 112  // a=bytes_expr, b=extra_idx -> [start_expr, end_expr] (ty=TY_BYTES)
-export HK_STR_SCALAR_AT UInt8 := 113  // a=str_expr, b=extra_idx -> [off_expr, def_expr] (ty=TY_INT)
+export HK_STR_SCALAR_AT UInt8 := 113  // a=str_expr, b=extra_idx -> [off_expr, def_expr or HIR_NONE] (ty=TY_INT)
 export HK_STR_LINES UInt8 := 114  // a=str_expr, b=0 (ty=List[String])
 export HK_OK_OR UInt8 := 115  // a=opt_expr, b=err_expr (ty=T!)
 export HK_STR_LAST_INDEX_OF UInt8 := 116  // a=str_expr, b=needle_expr (ty=Int?)
@@ -154,6 +154,8 @@ export type HirStruct {
 	// Fields stored as a pointer to a caller slot (closure env var captures).
 	field_is_ptr List[Bool] = []
 	is_iface Bool = false
+	// Stands for a type parameter that has no bound, so it has no operations.
+	unbounded Bool = false
 	// Listed as data in `src/abi/native_types.json`: a plain value that copies instead
 	// of moving.
 	is_data Bool = false

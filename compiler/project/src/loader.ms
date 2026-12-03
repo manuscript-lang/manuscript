@@ -6,6 +6,7 @@
 // workers, and computes a deterministic post-order topological ordering.
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
+	working_directory from "@std/os/env.ms",
 	canonicalize, exists, list, read_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
 
@@ -546,7 +547,40 @@ fn spec_basename(spec String) String {
 	return spec.clone()
 }
 
-fn unresolved_import_message(spec String) String {
+// The first part of `spec`, written from the importing file's directory, that does
+// not exist, as C words it: relative to the working directory when it lies inside,
+// otherwise absolute.
+fn looked_for(importer, spec String) String {
+	full := normalize(join([dirname(importer), spec.clone()]))
+	var reached = if full.starts_with(
+		"/"
+	) { "/" } else { "" }
+	var missing = full.clone()
+
+	for part in full.split("/") {
+		if part.is_empty() { continue }
+
+		reached = if reached.is_empty() or reached == "/" {
+			f"{reached}{part}"
+		} else {
+			f"{reached}/{part}"
+		}
+
+		if not exists(reached).get_or(false) {
+			missing = reached.clone()
+			break
+		}
+	}
+
+	cwd := working_directory().get_or("")
+	if not cwd.is_empty() and missing.starts_with(f"{cwd}/") {
+		return missing.slice(cwd.length() + 1, missing.length())
+	}
+
+	return missing
+}
+
+fn unresolved_import_message(importer, spec String) String {
 	if spec.starts_with("@") {
 		slash := spec.find_char(c => c == "/")
 		if slash == null {
@@ -557,7 +591,11 @@ fn unresolved_import_message(spec String) String {
 		return f"unknown import alias {alias}; this project declares none, so add one under [aliases] in ms.toml, e.g. \"@lib\" = \"./src/lib\" (use @std/... for the standard library)"
 	}
 
-	base := spec_basename(spec)
+	if not spec.starts_with("./") and not spec.starts_with("../") {
+		return "imports require a relative path or alias; write \"./data.ms\" for a file next to this one, \"@std/name.ms\" for the standard library, or declare an alias under [aliases] in ms.toml"
+	}
+
+	base := looked_for(importer, spec)
 	return f"cannot find module {spec} (looked for {base}); check the spelling, make sure the file exists, and that the path is relative to the importing file"
 }
 
@@ -651,6 +689,10 @@ fn dfs_cycles(
 export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 	var out = List[Diagnostic]()
 
+	// C stops loading at the first module it cannot find, so only that import is
+	// reported.
+	var unresolved = false
+
 	for problem in graph.problems {
 		for m in graph.modules {
 			if m.path != problem.file { continue }
@@ -716,16 +758,19 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 				if m.spec_to_dep.get(
 					spec
 				) != null { continue }
-				if reported_specs.contains(spec) { continue }
+				if unresolved or reported_specs.contains(
+					spec
+				) { continue }
 
 				reported_specs[spec.clone()] = true
+				unresolved = true
 
 				sp := m.ast.span(decl)
 				out.append(
 					Diagnostic(
 						"resolution",
 						Span(m.id, sp.start, sp.start),
-						unresolved_import_message(spec),
+						unresolved_import_message(m.path, spec),
 					)
 				)
 			}
