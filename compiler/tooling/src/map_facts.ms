@@ -93,6 +93,9 @@ export type MapFact {
 	// The last line the declaration owns: the line before the next declaration, or the
 	// file's last line.
 	last Int = 0
+	// The keys of project callables it names as values (`serve(handler: echo)`): not
+	// calls, but their effects are reached.
+	refers List[String] = []
 }
 
 export type MapModel {

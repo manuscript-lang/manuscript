@@ -1,7 +1,6 @@
 // The call edges of a checked project: which project callables each callable calls, and
 // which standard functions it uses, read from the checker's HIR (src/tooling/facts.c).
 import (
-	declared_effects from "./doc_comment.ms",
 	guide_file from "./guide_text.ms",
 	MapFact,
 	MapModel,
@@ -11,6 +10,7 @@ import (
 	written_name from "./map_facts.ms",
 	attach_flow from "./map_flow.ms",
 	attach_ownership from "./map_ownership.ms",
+	std_effects from "./std_effects.ms",
 	HK_CALL,
 	HK_ENUM_INIT,
 	HK_IFACE_CALL,
@@ -99,6 +99,7 @@ fn attach_calls(
 		by_id.add(hir.funcs[i].id, i)
 	}
 
+	reached := std_effects(graph, hir)
 	var synthetic = Set[UInt32]()
 	for call in hir.synthetic_calls {
 		synthetic.add(call)
@@ -119,10 +120,9 @@ fn attach_calls(
 			continue
 		}
 
-		if hir.tags[n] != HK_CALL or synthetic.contains(
-			n.to_uint32() or 0
-		) { continue }
+		if hir.tags[n] != HK_CALL { continue }
 
+		is_ref := synthetic.contains(n.to_uint32() or 0)
 		site := hir.spans[n]
 		file := site.file.to_int()
 		if file >= paths.length() or paths[file].is_empty() { continue }
@@ -138,11 +138,19 @@ fn attach_calls(
 
 		if cfile < paths.length() and not paths[cfile].is_empty() {
 			target := declared_at(model, paths[cfile], callee.span.start.to_int())
+
 			if target >= 0 {
-				add_unique(model.facts[owner].calls, model.facts[target].key)
+				if is_ref {
+					add_unique(model.facts[owner].refers, model.facts[target].key)
+				} else {
+					add_unique(model.facts[owner].calls, model.facts[target].key)
+				}
 			}
+
 			continue
 		}
+
+		if is_ref { continue }
 
 		stem := if cfile < graph.modules.length() {
 			module_stem(graph.modules[cfile].path)
@@ -161,12 +169,16 @@ fn attach_calls(
 		}
 
 		if cfile < graph.modules.length() {
-			effects := declared_effects(
-				graph.modules[cfile].source,
-				callee.span.start.to_int(),
-			)
-			if not effects.is_empty() {
-				model.library_effects.add(label, effects)
+			effects := reached[at]
+
+			// A method's effects reach its caller but are not listed on a line of
+			// their own; a function's are (the C facts do the same).
+			if method_label(hir, callee) != null {
+				for e in effects {
+					add_unique(model.facts[owner].effects, e)
+				}
+			} else if not effects.is_empty() {
+				model.library_effects.add(label, effects.clone())
 			}
 		}
 	}
@@ -228,7 +240,7 @@ fn is_check_fact(f MapFact) Bool => f.kind == "test" or f.kind == "bench"
 // same rule).
 fn spread_effects(var model MapModel) Void {
 	for i in 0..model.facts.length() {
-		var own = List[String]()
+		var own = model.facts[i].effects.clone()
 		if is_check_fact(model.facts[i]) { continue }
 
 		for e in model.facts[i].external {
@@ -245,7 +257,10 @@ fn spread_effects(var model MapModel) Void {
 		for i in 0..model.facts.length() {
 			if is_check_fact(model.facts[i]) { continue }
 
-			for key in model.facts[i].calls {
+			var keys = model.facts[i].calls.clone()
+			keys.extend(model.facts[i].refers.clone())
+
+			for key in keys {
 				at := fact_at(model, key)
 				if at == null { continue }
 
