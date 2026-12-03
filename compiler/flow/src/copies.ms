@@ -42,7 +42,13 @@ fn scalar_copies(ty UInt32) Bool {
 export fn type_copies(hir HirModule, ty UInt32) Bool {
 	if is_nullable_ty(ty) { return type_copies(hir, nullable_inner(ty)) }
 	if ty == TY_BYTES { return true }
-	if is_struct_ty(ty) and hir.structs[struct_idx(ty)].is_data { return true }
+
+	if is_struct_ty(ty) {
+		st := hir.structs[struct_idx(ty)]
+		if st.is_word { return false }
+
+		return st.is_data
+	}
 
 	if is_enum_ty(ty) {
 		en := hir.enums[enum_idx(ty)]
