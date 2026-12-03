@@ -2,6 +2,7 @@
 // sweep + bottom-up direct call inlining + safe dead-function body pruning).
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
+	environment from "@std/os/env.ms",
 
 	dead_code_sweep from "./dce.ms",
 	forward_fold from "./forward.ms",
@@ -128,9 +129,14 @@ export fn optimize_mir(mir MirModule) MirModule! {
 		boxed_opts: mir.boxed_opts.clone(),
 	)
 	add_iface_thunks(mod)
-	inline_module(mod)
+
+	// LLVM inlines instead (it keeps each inlined function's frame in a trace).
+	llvm_inlines := (
+		environment().get_or(Map[String, String]()).get("MS_LLVM_INLINE") == "1"
+	)
+	if not llvm_inlines { inline_module(mod) }
 	specialize_int_sorts(mod)
-	drop_uninlined_thunks(mod)
+	if not llvm_inlines { drop_uninlined_thunks(mod) }
 	prune_dead_funcs(mod)
 	return ok(mod)
 }

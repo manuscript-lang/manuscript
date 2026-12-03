@@ -2,6 +2,8 @@
 // Emits checked overflow/division traps (exit 134), nominal struct types,
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
+	environment from "@std/os/env.ms",
+
 	is_plain_scalar, probe_definitions, probe_sym from "./emit_probe.ms",
 	emit_sort_functions from "./emit_sort.ms",
 	Layout,
@@ -3064,6 +3066,8 @@ type DebugMeta {
 	// The inlined callees of every function (`MsScopeEntry`), numbered from 1.
 	scope_entries List[String]
 	site_seq Int
+	// Tables come from the LLVM shim after inlining, not from this emitter.
+	shim Bool
 }
 
 fn span_line(module MirModule, file_id, offset UInt32) Int {
@@ -3170,7 +3174,7 @@ fn var DebugMeta.alloc_sp(
 
 	// The adapter of a function used as a value is no frame of its own in a trace: the
 	// function it forwards to is the one that ran.
-	if not name.starts_with("__fnref_") {
+	if not name.starts_with("__fnref_") and not self.shim {
 		(
 			self
 			.func_entries
@@ -3237,6 +3241,35 @@ fn var DebugMeta.add_line(move entry String, scope Int) Void {
 	self.line_scopes.append(scope)
 }
 
+// The attributes of a function whose frames the LLVM shim names after inlining: it may
+// inline them, so nothing else records where they are. An adapter of a function used as
+// a value is no frame of its own.
+fn shim_attrs(module MirModule, f MirFunc) String {
+	base := " nounwind uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
+	if f.name.starts_with(
+		"__fnref_"
+	) { return f"{base} noinline" }
+
+	fi := f.span.file.to_int()
+	fname := if fi >= 0 and fi < module.source_files.length() {
+		base_filename(module.source_files[fi])
+	} else {
+		""
+	}
+	shown := display_fn_name(
+		if f.display.is_empty() { f.name.clone() } else { f.display.clone() }
+	)
+	line := span_line(module, f.span.file, f.span.start)
+	return f"{base} \"ms-name\"=\"{dbg_quote(shown)}\" \"ms-file\"=\"{dbg_quote(fname)}\" \"ms-line\"=\"{line}\""
+}
+
+// The entry points of the program are no source frame: a table entry of size 0 ends a
+// trace walk at them.
+fn native_attrs(dbg DebugMeta) String {
+	if not dbg.shim { return "" }
+	return " \"ms-name\"=\"\" \"ms-file\"=\"\" \"ms-line\"=\"0\" \"ms-size\"=\"0\""
+}
+
 fn emit_func_with_dbg(
 	module MirModule,
 	f MirFunc,
@@ -3259,12 +3292,14 @@ fn emit_func_with_dbg(
 		f.span.start,
 	)
 	scope_base := dbg.scope_entries.length()
-	if sp_id != 0 {
+	if sp_id != 0 and not dbg.shim {
 		dbg.add_scopes(module, f, scope_base)
 	}
 
 	sp_sfx := if sp_id != 0 { f" !dbg !{sp_id}" } else { "" }
-	fp_attr := if dbg.enabled {
+	fp_attr := if dbg.shim {
+		shim_attrs(module, f)
+	} else if dbg.enabled {
 		" nounwind noinline uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
 	} else {
 		""
@@ -3344,7 +3379,7 @@ fn emit_func_with_dbg(
 					}
 				}
 
-				if has_call {
+				if has_call and not dbg.shim {
 					if not trap_lbl.is_empty() {
 						dbg.add_line(
 							f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %{trap_lbl}), i32 {line}, i32 {file_off} \}",
@@ -3425,6 +3460,9 @@ export fn emit_llvm_ir(module MirModule) String {
 		line_scopes: [],
 		scope_entries: [],
 		site_seq: 0,
+		shim: dbg_on and environment().get_or(Map[String, String]()).get(
+			"MS_LLVM_INLINE"
+		) == "1",
 	)
 	var lines = List[String]()
 	lines.append("declare void @exit(i32) noreturn")
@@ -3907,7 +3945,7 @@ export fn emit_llvm_ir(module MirModule) String {
 
 	if has_main {
 		if module.uses_runtime {
-			lines.append("define internal i64 @ms_entry_thunk() {")
+			lines.append(f"define internal i64 @ms_entry_thunk(){native_attrs(dbg)} \{")
 
 			if main_ret == MIR_TY_VOID {
 				lines.append("  call void @ms_fn_main()")
@@ -3978,7 +4016,9 @@ export fn emit_llvm_ir(module MirModule) String {
 			lines.append("")
 
 			tbl_ptr := if dbg.enabled { "@ms_tables" } else { "null" }
-			lines.append("define i32 @main(i32 %argc, ptr %argv) {")
+			lines.append(
+				f"define i32 @main(i32 %argc, ptr %argv){native_attrs(dbg)} \{"
+			)
 			lines.append(
 				f"  %code = call i32 @msrt_start(ptr @ms_entry_thunk, ptr {tbl_ptr}, i32 %argc, ptr %argv)"
 			)
@@ -4018,7 +4058,7 @@ export fn emit_llvm_ir(module MirModule) String {
 	}
 
 	if dbg.enabled {
-		if has_main {
+		if has_main and not dbg.shim {
 			(
 				dbg
 				.func_entries
@@ -4033,65 +4073,70 @@ export fn emit_llvm_ir(module MirModule) String {
 			)
 		}
 
-		if dbg.str_len == 0 {
-			_z := dbg.intern_str("")
-		}
-		lines.append("")
-		lines.append("%MsFuncEntry = type { ptr, i32, i32, i32, i32 }")
-		lines.append("%MsLineEntry = type { ptr, i32, i32 }")
-		lines.append(
-			"%MsTables = type { i32, i32, ptr, i64, ptr, i64, ptr, i64, ptr, ptr, i64 }"
-		)
-		lines.append(
-			f"@.ms_tbl_strs = private constant [{dbg.str_len} x i8] c\"{dbg.str_bytes.join("")}\""
-		)
-
-		nf := dbg.func_entries.length()
-		nl := dbg.line_entries.length()
-		var f_ptr = "null"
-
-		if nf > 0 {
+		if dbg.shim {
+			lines.append("@ms_tables = external global i8")
+		} else {
+			if dbg.str_len == 0 {
+				_z := dbg.intern_str("")
+			}
+			lines.append("")
+			lines.append("%MsFuncEntry = type { ptr, i32, i32, i32, i32 }")
+			lines.append("%MsLineEntry = type { ptr, i32, i32 }")
 			lines.append(
-				f"@.ms_tbl_funcs = private constant [{nf} x %MsFuncEntry] [\n{dbg.func_entries.join(",\n")}\n]"
-			)
-			f_ptr = "@.ms_tbl_funcs"
-		}
-
-		var l_ptr = "null"
-
-		if nl > 0 {
-			lines.append(
-				f"@.ms_tbl_lines = private constant [{nl} x %MsLineEntry] [\n{dbg.line_entries.join(",\n")}\n]"
-			)
-			l_ptr = "@.ms_tbl_lines"
-		}
-
-		// ABI 3 adds the inlined callees; a program with none keeps ABI 2.
-		ns := dbg.scope_entries.length()
-		var abi = 2
-		var ls_ptr = "null"
-		var sc_ptr = "null"
-
-		if ns > 0 {
-			abi = 3
-			lines.append("%MsScopeEntry = type { i32, i32, i32, i32 }")
-			lines.append(
-				f"@.ms_tbl_lscopes = private constant [{nl} x i32] [{dbg.line_scopes.map(k => f"i32 {k}").join(", ")}]"
+				"%MsTables = type { i32, i32, ptr, i64, ptr, i64, ptr, i64, ptr, ptr, i64 }"
 			)
 			lines.append(
-				f"@.ms_tbl_scopes = private constant [{ns} x %MsScopeEntry] [\n{dbg.scope_entries.join(",\n")}\n]"
+				f"@.ms_tbl_strs = private constant [{dbg.str_len} x i8] c\"{dbg.str_bytes.join("")}\""
 			)
-			ls_ptr = "@.ms_tbl_lscopes"
-			sc_ptr = "@.ms_tbl_scopes"
+
+			nf := dbg.func_entries.length()
+			nl := dbg.line_entries.length()
+			var f_ptr = "null"
+
+			if nf > 0 {
+				lines.append(
+					f"@.ms_tbl_funcs = private constant [{nf} x %MsFuncEntry] [\n{dbg.func_entries.join(",\n")}\n]"
+				)
+				f_ptr = "@.ms_tbl_funcs"
+			}
+
+			var l_ptr = "null"
+
+			if nl > 0 {
+				lines.append(
+					f"@.ms_tbl_lines = private constant [{nl} x %MsLineEntry] [\n{dbg.line_entries.join(",\n")}\n]"
+				)
+				l_ptr = "@.ms_tbl_lines"
+			}
+
+			// ABI 3 adds the inlined callees; a program with none keeps ABI 2.
+			ns := dbg.scope_entries.length()
+			var abi = 2
+			var ls_ptr = "null"
+			var sc_ptr = "null"
+
+			if ns > 0 {
+				abi = 3
+				lines.append("%MsScopeEntry = type { i32, i32, i32, i32 }")
+				lines.append(
+					f"@.ms_tbl_lscopes = private constant [{nl} x i32] [{dbg.line_scopes.map(k => f"i32 {k}").join(", ")}]"
+				)
+				lines.append(
+					f"@.ms_tbl_scopes = private constant [{ns} x %MsScopeEntry] [\n{dbg.scope_entries.join(",\n")}\n]"
+				)
+				ls_ptr = "@.ms_tbl_lscopes"
+				sc_ptr = "@.ms_tbl_scopes"
+			}
+
+			lines.append(
+				f"@.ms_tables_unit = private constant %MsTables \{ i32 {abi}, i32 0, ptr {f_ptr}, i64 {nf}, ptr {l_ptr}, i64 {nl}, ptr @.ms_tbl_strs, i64 {dbg.str_len}, ptr {ls_ptr}, ptr {sc_ptr}, i64 {ns} \}"
+			)
+			lines.append(
+				"@ms_tables = private constant { i32, i32, [1 x ptr] } { i32 4, i32 1, [1 x ptr] [ ptr @.ms_tables_unit ] }"
+			)
+			lines.append("")
 		}
 
-		lines.append(
-			f"@.ms_tables_unit = private constant %MsTables \{ i32 {abi}, i32 0, ptr {f_ptr}, i64 {nf}, ptr {l_ptr}, i64 {nl}, ptr @.ms_tbl_strs, i64 {dbg.str_len}, ptr {ls_ptr}, ptr {sc_ptr}, i64 {ns} \}"
-		)
-		lines.append(
-			"@ms_tables = private constant { i32, i32, [1 x ptr] } { i32 4, i32 1, [1 x ptr] [ ptr @.ms_tables_unit ] }"
-		)
-		lines.append("")
 		lines.append("!llvm.dbg.cu = !{!0}")
 		lines.append("!llvm.module.flags = !{!2}")
 		lines.append(
