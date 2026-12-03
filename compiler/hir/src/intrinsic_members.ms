@@ -121,3 +121,53 @@ export fn intrinsic_members(stdlib_root, receiver String) List[String] {
 
 	return names
 }
+
+// The bound each method of `collections/collections.ms` puts on the first type
+// parameter of its receiver, by `Head.method`: `fn List[T Comparable].max` gives
+// `List.max/0` -> `Comparable` (the count is of parameters after the receiver, as `sort` has a form with and one without a bound). A method with no bound is absent.
+export fn receiver_bounds(stdlib_root String) Map[String, String] {
+	var out = Map[String, String]()
+	if stdlib_root.is_empty() { return out }
+
+	text := bundled_source(stdlib_root, "collections/collections.ms")
+	if text.is_empty() { return out }
+
+	ast := parse(0, text)
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_FN_DECL { continue }
+
+		receiver := fn_receiver(ast, decl)
+		open := receiver.index_of("[") or receiver.length()
+		head := receiver.slice(0, open)
+		if head.is_empty() { continue }
+
+		info := ast.type_param_info(decl)
+		if info.is_empty() or info[0].bounds.is_empty() { continue }
+
+		bound := ast.strings.get(ast.lhs(info[0].bounds[0])).clone()
+		arity := ast.extra[ast.rhs(decl).to_int() + 2]
+		out[f"{head}.{ast.strings.get(ast.lhs(decl))}/{arity}"] = bound
+	}
+
+	return out
+}
+
+// The types a type set declared in `collections/collections.ms` admits (`Numeric`), in
+// order.
+export fn type_set_members(stdlib_root, name String) List[String] {
+	var members = List[String]()
+	if stdlib_root.is_empty() { return members }
+
+	for line in bundled_source(stdlib_root, "collections/collections.ms").split("\n") {
+		marker := f"type {name} = "
+		at := line.index_of(marker)
+		if at == null { continue }
+
+		for part in line.slice(at + marker.length(), line.length()).split("|") {
+			members.append(part.trim().clone())
+		}
+	}
+
+	return members
+}

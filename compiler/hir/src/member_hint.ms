@@ -63,14 +63,9 @@ fn member_names(cx Checker, ty UInt32) List[String] {
 		names.extend(intrinsic_members(cx.stdlib_root, head))
 		names.extend(declared_on(cx, head))
 
-		// A primitive is copied, so it has no `clone`; a String is its own text, so
-		// `to_string` is not listed.
-		names = names.filter(
-			n => (
-				n != "clone"
-				and not (ty == TY_STRING and n == "to_string")
-			)
-		)
+		// A primitive is copied, so it has no `clone`; every number and a String have
+		// `to_string` as a conversion C does not list.
+		names = names.filter(n => n != "clone" and n != "to_string")
 	} else if ty == TY_BOOL {
 		names.extend(["compare", "to_string"])
 	} else if ty == TY_BYTES {
@@ -300,6 +295,7 @@ export fn report_unknown_member(
 	ty UInt32,
 	member String,
 	on_field Bool = false,
+	unmet String = "",
 ) Void {
 	names := member_names(cx, ty)
 	var hint = ""
@@ -311,7 +307,9 @@ export fn report_unknown_member(
 		null
 	}
 
-	if before != null {
+	if not unmet.is_empty() {
+		hint = unmet.clone()
+	} else if before != null {
 		hint = before
 	} else if payload != null {
 		hint = payload

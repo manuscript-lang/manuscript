@@ -200,6 +200,10 @@ export type Checker {
 	body_block UInt32 = 0
 	value_tail Bool = false
 	stdlib_root String = ""
+	// The bound a standard-library method puts on its receiver's element, by
+	// `Head.method` (`List.max` is `Comparable`); read once from the declarations.
+	member_bounds Map[String, String] = Map[String, String]()
+	member_bounds_read Bool = false
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
 	// `name :=` of each immutable local, for the fix on an assignment to it.
