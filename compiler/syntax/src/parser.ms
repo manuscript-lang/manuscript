@@ -3331,6 +3331,7 @@ fn var Parser.parse_primary() UInt32 {
 
 	// Single-parameter shorthand lambda `x => expr`
 	if (k == TK_IDENT or k == TK_UNDERSCORE) and self.peek_at(1) == TK_ARROW {
+		pstart := self.cur_span().start
 		pname := self.intern_advance()
 		self.pos += 1  // `=>`
 		if self.peek() == TK_RETURN { self.pos += 1 }
@@ -3374,6 +3375,7 @@ fn var Parser.parse_primary() UInt32 {
 		_p := self.ast.push_extra(pname)
 		_ht := self.ast.push_extra(0)
 		_pf := self.ast.push_extra(0)
+		_ps := self.ast.push_extra(pstart)
 		return self.ast.add_node(
 			NK_LAMBDA,
 			ex,
@@ -3470,6 +3472,7 @@ fn var Parser.parse_short_lambda() UInt32 {
 
 	var params = List[UInt32]()
 	var pvars = List[UInt32]()
+	var pstarts = List[UInt32]()
 	self.skip_newlines()
 
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
@@ -3495,7 +3498,9 @@ fn var Parser.parse_short_lambda() UInt32 {
 
 			params.append(0)
 			pvars.append(is_var)
+			pstarts.append(start)
 		} else if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
+			pstarts.append(self.cur_span().start)
 			params.append(self.intern_advance())
 			pvars.append(is_var)
 
@@ -3563,6 +3568,9 @@ fn var Parser.parse_short_lambda() UInt32 {
 	for flag in pvars {
 		_pf := self.ast.push_extra(flag)
 	}
+	for ps in pstarts {
+		_pp := self.ast.push_extra(ps)
+	}
 	return self.ast.add_node(
 		NK_LAMBDA,
 		ex,
@@ -3619,9 +3627,12 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	var pd = List[UInt32]()
 	var pm = List[UInt32]()
 	var ps = List[UInt32]()
+	var pstarts = List[UInt32]()
 	self.skip_newlines()
 
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
+		bare_start := self.cur_span().start
+
 		if (
 			(
 				is_contextual_name(self.peek())
@@ -3640,6 +3651,9 @@ fn var Parser.parse_fn_lambda() UInt32 {
 			self.parse_param_group(pnames, ptypes, ptn, pv, pd, pm, ps)
 		}
 
+		for _n in pstarts.length()..pnames.length() {
+			pstarts.append(bare_start)
+		}
 		self.skip_newlines()
 
 		if self.peek() == TK_COMMA {
@@ -3718,6 +3732,9 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	_rn := self.ast.push_extra(ret_node)
 	for flag in pv {
 		_pf := self.ast.push_extra(flag)
+	}
+	for at in pstarts {
+		_pp := self.ast.push_extra(at)
 	}
 	return self.ast.add_node(
 		NK_LAMBDA,
