@@ -36,6 +36,7 @@ import (
 	MOP_LIST_INSERT,
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
+	MOP_LIST_NEW_CAP,
 	MOP_LIST_POP,
 	MOP_LIST_REMOVE,
 	MOP_LIST_REPEAT,
@@ -135,6 +136,7 @@ export fn is_unary_val_op(op UInt8) Bool {
 		or op == MOP_INT_TO_STR
 		or op == MOP_INT_TO_U32
 		or op == MOP_LIST_LEN
+		or op == MOP_LIST_NEW_CAP
 		or op == MOP_LIST_CLEAR
 		or op == MOP_LIST_POP
 		or op == MOP_STR_VIEW_BYTES

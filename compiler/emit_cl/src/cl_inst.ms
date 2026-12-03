@@ -76,6 +76,8 @@ import (
 	CL_SGT,
 	CL_SLE,
 	CL_SLT,
+	CL_SMAX,
+	CL_SMIN,
 	CL_SMUL_OVF,
 	CL_SQRT,
 	CL_SREM,
@@ -235,6 +237,7 @@ import (
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
+	MOP_LIST_NEW_CAP,
 	MOP_LIST_POP,
 	MOP_LIST_REMOVE,
 	MOP_LIST_REPEAT,
@@ -1109,6 +1112,35 @@ fn emit_list_op(
 
 	if op == MOP_LIST_NEW {
 		cx.vals[i] = zero_val(b, module, ty)
+		return true
+	}
+
+	if op == MOP_LIST_NEW_CAP {
+		// A reserve is a hint: below 0 it reserves nothing, past 2^27 items it is
+		// capped.
+		elem_sz := type_layout(module, list_elem_ty(module, ty)).size
+		lst := zero_val(b, module, ty)
+		var cap = ms_cl_binary(
+			b,
+			CL_SMAX,
+			cx.vals[a.to_int()],
+			ms_cl_iconst(b, CL_I64, 0),
+		)
+		cap = ms_cl_binary(b, CL_SMIN, cap, ms_cl_iconst(b, CL_I64, 134217728))
+
+		reserve_fn := rt_declare(
+			rt,
+			"ms_list_reserve",
+			[CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		_r := ms_cl_call(
+			b,
+			reserve_fn,
+			[lst, ms_cl_iconst(b, CL_I64, elem_sz.to_int()), cap],
+			0,
+		)
+		cx.vals[i] = lst
 		return true
 	}
 

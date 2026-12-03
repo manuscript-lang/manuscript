@@ -1735,9 +1735,17 @@ fn check_project_hir_opts(
 			if body == AST_NONE { continue }
 
 			at := mod.ast.span(body)
+
+			// A body written `=> value` is spanned by its arrow, and runs to the end of
+			// its declaration.
+			stop := if mod.source.view_bytes().get(at.start.to_int()) == 123 {
+				at.end
+			} else {
+				mod.ast.span(decl).end
+			}
 			bodies.append(at.file)
 			bodies.append(at.start)
-			bodies.append(at.end)
+			bodies.append(stop)
 		}
 	}
 

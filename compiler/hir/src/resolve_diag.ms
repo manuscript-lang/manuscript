@@ -6,6 +6,7 @@
 // src/compiler/check/{names_hint,names_habit,resolve,import_errors,import_fix}.c.
 import (
 	Checker from "./check_state.ms",
+	ImportItem, import_fix from "./import_fix.ms",
 	ensure_std_exports from "./std_exports.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
 	AST_NONE,
@@ -317,6 +318,10 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 	self_lid := cx.locals.get("self")
 	has_self := self_lid != null
 
+	// `self` is a known name everywhere; outside a method it has no type, and what
+	// uses it is reported where it is used.
+	if name == "self" { return }
+
 	if name == "this" {
 		if has_self {
 			emit_point_resolution(
@@ -417,8 +422,7 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 	cands.extend(cx.scopes[cx.scope_mod].consts.keys())
 	cands.extend(cx.scopes[cx.scope_mod].const_exprs.keys())
 	cands.extend(cx.fn_names().filter(k => not k.contains("__")))
-	cands.extend(cx.scopes[cx.scope_mod].structs.keys())
-	cands.extend(cx.scopes[cx.scope_mod].enums.keys())
+	cands.extend(["print", "ok_or"])
 
 	near := suggest_closest(name, cands)
 
@@ -755,86 +759,6 @@ fn is_word_ch(b UInt8) Bool {
 	)
 }
 
-fn find_quoted_spec_end(source String, start, limit Int, spec String) Int {
-	quoted := f"\"{spec}\""
-	qlen := quoted.length()
-	bytes := source.view_bytes()
-	var i = start
-
-	while i + qlen <= limit and i + qlen <= bytes.length() {
-		if source.view(i, i + qlen) == quoted { return i + qlen }
-
-		i += 1
-	}
-
-	return -1
-}
-
-fn build_remove_import_fix(
-	source String,
-	file UInt32,
-	decl_start,
-	decl_end,
-	name_off,
-	name_len,
-	total_names,
-	group_names Int,
-	spec String,
-) Span {
-	bytes := source.view_bytes()
-	n := bytes.length()
-	q_end := find_quoted_spec_end(source, name_off, n, spec)
-
-	if total_names == 1 {
-		var s = decl_start
-		while s > 0 and (bytes.get(s - 1) == 32 or bytes.get(s - 1) == 9) { s -= 1 }
-
-		stmt_end := if q_end >= 0 { q_end } else { decl_end }
-		var e = stmt_end
-		while e < n and (bytes.get(e) == 32 or bytes.get(e) == 9) { e += 1 }
-
-		if e >= n or bytes.get(e) == 10 or bytes.get(e) == 13 {
-			if e < n and bytes.get(
-				e
-			) == 13 { e += 1 }
-			if e < n and bytes.get(e) == 10 { e += 1 }
-			return Span(file, s.to_uint32() or 0, e.to_uint32() or 0)
-		}
-
-		return Span(file, s.to_uint32() or 0, stmt_end.to_uint32() or 0)
-	}
-
-	if group_names == 1 and q_end >= 0 {
-		var s = name_off
-		while s > 0 and (bytes.get(s - 1) == 32 or bytes.get(s - 1) == 9) { s -= 1 }
-
-		var e = q_end
-		while e < n and (bytes.get(e) == 32 or bytes.get(e) == 9) { e += 1 }
-		if e < n and bytes.get(e) == 44 { e += 1 }
-		while e < n and (bytes.get(e) == 32 or bytes.get(e) == 9) { e += 1 }
-		if e < n and bytes.get(
-			e
-		) == 13 { e += 1 }
-		if e < n and bytes.get(e) == 10 { e += 1 }
-		return Span(file, s.to_uint32() or 0, e.to_uint32() or 0)
-	}
-
-	var e = name_off + name_len
-	while e < n and (bytes.get(e) == 32 or bytes.get(e) == 9) { e += 1 }
-
-	if e < n and bytes.get(e) == 44 {
-		e += 1
-		while e < n and (bytes.get(e) == 32 or bytes.get(e) == 9) { e += 1 }
-		if e < n and bytes.get(e) == 10 { e += 1 }
-		return Span(file, name_off.to_uint32() or 0, e.to_uint32() or 0)
-	}
-
-	var s = name_off
-	while s > 0 and (bytes.get(s - 1) == 32 or bytes.get(s - 1) == 9) { s -= 1 }
-	if s > 0 and bytes.get(s - 1) == 44 { s -= 1 }
-	return Span(file, s.to_uint32() or 0, (name_off + name_len).to_uint32() or 0)
-}
-
 fn collect_module_exports(ast Ast) List[String] {
 	var out = List[String]()
 
@@ -932,18 +856,8 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 
 		groups := mod.ast.extra[ex].to_int()
 		var cursor = ex + 1
-		var total_names = 0
-		var scan_c = ex + 1
-
-		for _g0 in 0..groups {
-			if scan_c + 1 >= mod.ast.extra.length() { break }
-
-			nc0 := mod.ast.extra[scan_c + 1].to_int()
-			total_names += nc0
-			scan_c += 2 + nc0 * 2
-		}
-
 		var search_from = decl_s
+		var clause_off = decl_s
 
 		for _g in 0..groups {
 			if cursor + 1 >= mod.ast.extra.length() { break }
@@ -959,7 +873,7 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 			}
 			dep := mod.spec_to_dep.get(spec)
 
-			for _k in 0..nc {
+			for k in 0..nc {
 				orig := mod.ast.strings.get(mod.ast.extra[cursor]).clone()
 				alias := mod.ast.strings.get(mod.ast.extra[cursor + 1]).clone()
 				cursor += 2
@@ -967,6 +881,7 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 				found_at := find_word_in_range(mod.source, search_from, decl_e, orig)
 				name_off := if found_at >= 0 { found_at } else { decl_s }
 				if found_at >= 0 { search_from = found_at + orig.length() }
+				if k == 0 { clause_off = name_off }
 
 				name_sp := Span(
 					mod.id,
@@ -998,16 +913,15 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 					}
 
 					if exported_here {
-						fix_sp := build_remove_import_fix(
+						fix := import_fix(
 							mod.source,
-							mod.id,
-							decl_s,
-							decl_e,
-							name_off,
-							orig.length(),
-							total_names,
-							nc,
-							spec,
+							ImportItem(
+								mod.id,
+								clause_off,
+								name_off,
+								alias != orig,
+								nc,
+							),
 						)
 						cx.hir.diags.append(
 							Diagnostic(
@@ -1016,9 +930,9 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 								f"redundant prelude import {orig}; remove {orig} from this import and use its prelude declaration directly",
 								code: "MS2003",
 								has_end: true,
-								has_fix: true,
-								fix_span: fix_sp,
-								fix_replacement: "",
+								has_fix: fix.found,
+								fix_span: fix.span.clone(),
+								fix_replacement: fix.text.clone(),
 							)
 						)
 						continue

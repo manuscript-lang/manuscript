@@ -200,6 +200,10 @@ export type Checker {
 	body_block UInt32 = 0
 	value_tail Bool = false
 	stdlib_root String = ""
+	// The bound a standard-library method puts on its receiver's element, by
+	// `Head.method` (`List.max` is `Comparable`); read once from the declarations.
+	member_bounds Map[String, String] = Map[String, String]()
+	member_bounds_read Bool = false
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
 	// `name :=` of each immutable local, for the fix on an assignment to it.
@@ -251,6 +255,19 @@ fn var Checker.intern_map_ty(key, val UInt32) UInt32 {
 fn Checker.map_key(mty UInt32) UInt32 => self.hir.map_keys[map_idx(mty)]
 
 fn Checker.map_val(mty UInt32) UInt32 => self.hir.map_vals[map_idx(mty)]
+
+// Whether `ty` stands for a type parameter nothing bounds (`T` in `fn f[T]`): an
+// interface of its own with no declaration and no members.
+fn Checker.is_free_type_variable(ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	sid := struct_idx(ty)
+	return (
+		sid >= 0
+		and sid < self.hir.structs.length()
+		and self.hir.structs[sid].unbounded
+	)
+}
 
 fn var Checker.intern_promise_ty(inner UInt32) UInt32 {
 	for i in 0..self.hir.promise_inners.length() {
