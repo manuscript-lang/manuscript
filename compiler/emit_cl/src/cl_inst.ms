@@ -296,6 +296,7 @@ import (
 	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
+	MOP_STR_SPLIT_AT,
 	MOP_STR_SPLIT_FRAME,
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
@@ -809,6 +810,30 @@ fn emit_str_bytes_op(
 		)
 		out := alloc_slot_addr(b, module, ty)
 		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		cx.vals[i] = out
+		return true
+	}
+
+	if op == MOP_STR_SPLIT_AT {
+		ex := bv.to_int()
+		fn_id := rt_declare(
+			rt,
+			"msrt_string_split_at",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[
+				cx.vals[a.to_int()],
+				cx.vals[f.extra[ex].to_int()],
+				cx.vals[f.extra[ex + 1].to_int()],
+				out,
+			],
+			0,
+		)
 		cx.vals[i] = out
 		return true
 	}

@@ -40,9 +40,9 @@
   - `S` is stored once, to a local that is stored once, not pointer-backed, not pinned, and whose every load is only read: `S` becomes `MOP_STR_SPLIT_FRAME`. A load of that local stored into another local is an alias and counts as an escape.
 - `MOP_STR_SPLIT_FRAME` calls `msrt_string_split_view_into` with an eight-piece buffer: an alloca (LLVM hoists it to the entry block) or a static stack slot (Cranelift). The runtime fills it for a short text with at most eight pieces at a one-byte separator (list capacity 0), and builds the heap list otherwise, so the drop stays and is right for both.
 
-### Stage 3 (not built): `for x in text.split(sep)`
+### Stage 3 (separate PR): `for x in text.split(sep)`
 
-- Lower by byte offset with `msrt_string_split_at`, as C's `source_split` does, so a loop over a large text builds no list. `logstats` is still 1.5x C after stage 2, mostly the outer list over every line; decide after the re-rank.
+- Lower by byte offset with `msrt_string_split_at`, as C's `source_split` does, so a loop over a large text builds no list. `logstats` was 1.6x C after stage 2, mostly the outer list over every line (`grep` 2x, with 60 MB peak against C's 24 MB). Built in its own PR: `MOP_STR_SPLIT_AT` and `LowerFn.lower_for_split`.
 
 ## Soundness
 

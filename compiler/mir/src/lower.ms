@@ -107,6 +107,7 @@ import (
 	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
+	MOP_STR_SPLIT_AT,
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
@@ -477,6 +478,146 @@ fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Vo
 	}
 }
 
+// `for piece in text.split(sep) { body }` visits the pieces by byte offset, so no list is
+// built: each step asks the runtime for the piece that starts at `at`, a view of `text`,
+// and moves `at` past it and its separator. An empty separator cuts after each scalar
+// and ends at the end of the text; any other separator also yields the piece after the
+// last separator, which may be empty
+// (design/wiki/compiler/a-read-only-split-needs-no-heap-list.md).
+fn var LowerFn.lower_for_split(
+	hir HirModule,
+	vid,
+	split_h,
+	body_h UInt32,
+	span Span,
+) Void {
+	text_v := self.lower_expr(hir, hir.lhs(split_h))
+	sep_v := self.lower_expr(hir, hir.rhs(split_h))
+	text_loc := self.func.add_local(TY_STRING)
+	sep_loc := self.func.add_local(TY_STRING)
+	len_loc := self.func.add_local(TY_INT)
+	step_loc := self.func.add_local(TY_INT)
+	more_loc := self.func.add_local(TY_BOOL)
+	at_loc := self.func.add_local(TY_INT)
+	piece_len_loc := self.func.add_local(TY_INT)
+	_st := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		text_loc,
+		text_v,
+		span.clone(),
+	)
+	_ss := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		sep_loc,
+		sep_v,
+		span.clone(),
+	)
+	len_v := self.func.emit(self.cur, MOP_STR_LEN, TY_INT, text_v, 0, span.clone())
+	_sl := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		len_loc,
+		len_v,
+		span.clone(),
+	)
+	sep_len := self.func.emit(self.cur, MOP_STR_LEN, TY_INT, sep_v, 0, span.clone())
+	_sp := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		step_loc,
+		sep_len,
+		span.clone(),
+	)
+	z_idx := self.func.add_int(0)
+	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, z_idx, 0, span.clone())
+	more_v := self.func.emit(self.cur, MOP_CMP_GT, TY_BOOL, sep_len, zero, span.clone())
+	_sm := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		more_loc,
+		more_v,
+		span.clone(),
+	)
+	_sa := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		at_loc,
+		zero,
+		span.clone(),
+	)
+	head := self.func.new_block()
+	body := self.func.new_block()
+	step := self.func.new_block()
+	exit := self.func.new_block()
+	self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
+	self.cur = head
+
+	// More pieces while `at` is inside the text, or at its end after a nonempty
+	// separator.
+	at := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
+	len_h := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, len_loc, 0, span.clone())
+	inside := self.func.emit(self.cur, MOP_CMP_LT, TY_BOOL, at, len_h, span.clone())
+	at_end := self.func.emit(self.cur, MOP_CMP_EQ, TY_BOOL, at, len_h, span.clone())
+	more := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_BOOL, more_loc, 0, span.clone())
+	last := self.func.emit(self.cur, MOP_AND, TY_BOOL, at_end, more, span.clone())
+	cond := self.func.emit(self.cur, MOP_OR, TY_BOOL, inside, last, span.clone())
+	bex := self.func.push_extra(body)
+	_b2 := self.func.push_extra(exit)
+	self.func.terminate(self.cur, MOP_BRIF, cond, bex, span.clone())
+	self.cur = body
+
+	tv := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_STRING, text_loc, 0, span.clone())
+	sv := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_STRING, sep_loc, 0, span.clone())
+	at_b := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
+	ex := self.func.push_extra(sv)
+	_e := self.func.push_extra(at_b)
+	piece := self.func.emit(self.cur, MOP_STR_SPLIT_AT, TY_STRING, tv, ex, span.clone())
+	_sv := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, vid, piece, span.clone())
+	plen := self.func.emit(self.cur, MOP_STR_LEN, TY_INT, piece, 0, span.clone())
+	_sq := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		piece_len_loc,
+		plen,
+		span.clone(),
+	)
+	self.loop_continues.append(step)
+	self.loop_exits.append(exit)
+	self.lower_stmt(hir, body_h)
+	void self.loop_continues.pop()
+	void self.loop_exits.pop()
+	if not self.func.is_terminated(self.cur) {
+		self.func.terminate(self.cur, MOP_JMP, step, 0, span.clone())
+	}
+	self.cur = step
+
+	// `at` moves past the piece and its separator.
+	plen_s := self.func.emit(
+		self.cur,
+		MOP_LOCAL_LOAD,
+		TY_INT,
+		piece_len_loc,
+		0,
+		span.clone(),
+	)
+	at_s := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
+	sl := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, step_loc, 0, span.clone())
+	t1 := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, at_s, plen_s, span.clone())
+	t2 := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, t1, sl, span.clone())
+	_su := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, at_loc, t2, span.clone())
+	self.func.terminate(self.cur, MOP_JMP, head, 0, span.clone())
+	self.cur = exit
+}
+
 fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	if node == HIR_NONE or self.func.is_terminated(
 		self.cur
@@ -700,6 +841,12 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		ex := hir.rhs(node).to_int()
 		list_h := hir.extra[ex]
 		body_h := hir.extra[ex + 1]
+
+		if hir.tag(list_h) == HK_STR_SPLIT {
+			self.lower_for_split(hir, vid, list_h, body_h, span.clone())
+			return
+		}
+
 		list_v := self.lower_expr(hir, list_h)
 		list_loc := self.func.add_local(hir.ty(list_h))
 		_sl := self.func.emit(
