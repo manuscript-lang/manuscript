@@ -1889,6 +1889,51 @@ fn reserve_hint(var cx Checker, ast Ast, call UInt32) UInt32 {
 	return hint
 }
 
+// Whether instantiating `decl` over `subst` repeats, deeper in a cycle of instances, an
+// instance of the same generic that is being checked with other type arguments: its
+// instances would never end (`grow[T]` calling `grow[List[T]]`).
+fn expands_active_instance(
+	cx Checker,
+	decl UInt32,
+	mi Int,
+	tparams List[String],
+	subst Map[String, UInt32],
+) Bool {
+	var at = cx.active_fn
+	var hops = 0
+
+	while at >= 0 and at < cx.fn_decl_nodes.length() and hops < 64 {
+		if cx.fn_decl_nodes[at] == decl and cx.body_mod_ids[at] == mi {
+			active := cx.fn_substs[at]
+			for name in tparams {
+				if (active.get(name) or TY_ERROR) != (subst.get(name) or TY_ERROR) { return true }
+			}
+			return false
+		}
+
+		parent := cx.mono_parent.get(at.to_uint32() or 0)
+		if parent == null { return false }
+
+		at = parent.to_int()
+		hops += 1
+	}
+
+	return false
+}
+
+fn report_expanding_application(var cx Checker, move at Span) Void {
+	if at.start == 0 and at.end == 0 { return }
+
+	for d in cx.hir.diags {
+		if d.span.file == at.file and d.span.start == at.start and d.code == "MS3040" { return }
+	}
+	cx.report(
+		at,
+		"MS3040",
+		"recursive generic applications must preserve their parameters; a type may refer to itself only with the same type arguments (e.g. List[Node[T]] inside Node[T])",
+	)
+}
+
 export fn instantiate_func(
 	var cx Checker,
 	base_fid UInt32,
@@ -1925,6 +1970,11 @@ export fn instantiate_method(
 	while k < tparams.length() and k < targs.length() {
 		new_subst[tparams[k].clone()] = targs[k]
 		k += 1
+	}
+
+	if expands_active_instance(cx, decl, mi, tparams, new_subst) {
+		report_expanding_application(cx, cx.call_span.clone())
+		return base_fid
 	}
 
 	saved_subst := cx.type_subst
@@ -1980,6 +2030,7 @@ export fn instantiate_method(
 	base_name := cx.hir.funcs[fi].name.clone()
 	mono_fid := cx.hir.funcs.length().to_uint32() or 0
 	cx.mono_funcs[cache_key] = mono_fid
+	if cx.active_fn >= 0 { cx.mono_parent[mono_fid] = cx.active_fn.to_uint32() or 0 }
 	cx.body_nodes.append(body)
 	cx.body_mod_ids.append(mi)
 	cx.fn_decl_nodes.append(decl)
@@ -2422,6 +2473,7 @@ fn infer_generic_fn_call(
 			call_span.clone(),
 		)
 	}
+	if call_span != null { cx.call_span = call_span.clone() }
 	return instantiate_method(cx, base_fid, targs, recv_ty)
 }
 
@@ -4049,6 +4101,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			f_id := cx.fn_id(tname)
 
 			if f_id != null {
+				cx.call_span = span.clone()
+
 				mono_fid := if all_ok {
 					instantiate_func(cx, f_id, targs)
 				} else {

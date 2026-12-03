@@ -96,3 +96,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Every type has a type descriptor made from its layout](every-type-has-a-descriptor-from-its-layout.md): function, nullable, result and promise values no longer use the `Int` descriptor; Release map lookups missed.
 - [A match needs a matchable scrutinee](a-match-needs-a-matchable-scrutinee.md): `unmatchable` scrutinee types; no fallthrough report in a body with errors.
 - [Calls through function values leave out no argument](calls-through-function-values-miss-no-arguments.md): positional missing-argument message; literals with defaults are lenient.
+- [An expanding generic call is rejected, not followed](an-expanding-generic-call-is-rejected-not-followed.md): MS3040 for generic functions; no endless instances.

@@ -306,7 +306,6 @@ check diagnostics/types/core-language-modules-declarations-5
 check diagnostics/types/core-language-types-collections-3
 check diagnostics/types/core-language-types-compatibility-3
 check diagnostics/types/core-language-types-generics-8
-check diagnostics/types/core-language-types-generics-9
 check diagnostics/types/core-language-types-named-types-7
 check diagnostics/types/data-function
 check diagnostics/types/data-map
@@ -609,7 +608,6 @@ check diagnostics/types/testexpressionconveniencerejections-5
 check diagnostics/types/testexpressionconveniencerejections-6
 check diagnostics/types/testexpressionconveniencerejections-8
 check diagnostics/types/testfielddefaultboundaries-5
-check diagnostics/types/testgenericrecursionandnamespacerules-1
 check diagnostics/types/testgenericrecursionandnamespacerules-2
 check diagnostics/types/testgenericrecursionandnamespacerules-7
 check diagnostics/types/testinherentimplrejections-4
