@@ -379,7 +379,7 @@ fn build_unit(
 	}
 
 	ir := emit_llvm_ir(mir)
-	obj_res := compile_llvm_ir(llvm_lib, host_triple(), "default<O2>", 2, ir)
+	obj_res := compile_llvm_ir(llvm_lib, host_triple(), "default<O3>", 3, ir)
 	if obj_res.is_error() { return error(obj_res.err().clone()) }
 
 	return link_objects(obj_res.get(), output, lld_path, extra_libs)
