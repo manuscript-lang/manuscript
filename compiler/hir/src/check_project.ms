@@ -38,6 +38,7 @@ import (
 	HK_RETURN,
 	HK_STRUCT_INIT,
 	HK_STR_LIT,
+	HirConstType,
 	HirEnum,
 	HirFunc,
 	HirModule,
@@ -82,7 +83,7 @@ import (
 	NK_TEST_DECL,
 	NK_TYPE_DECL,
 	NK_TYPE_REF from "@syntax/ast.ms",
-	ProjectGraph from "@syntax/graph.ms",
+	Module, ProjectGraph from "@syntax/graph.ms",
 	Span, span_none from "@syntax/span.ms",
 )
 
@@ -743,6 +744,43 @@ fn load_module_scope(
 	}
 }
 
+// Records the checked type of each constant `mod` declares: the one written, else the
+// type of its value. Checking the value again adds nothing the program uses, so the
+// diagnostics it repeats are dropped.
+fn record_const_types(var cx Checker, mod Module, known Map[String, UInt32]) Void {
+	ast := mod.ast
+	diags := cx.hir.diags.length()
+	cx.locals.clear()
+	cx.local_names.clear()
+	cx.local_types.clear()
+	cx.local_mut.clear()
+	cx.narrowed.clear()
+	cx.scope_locals.clear()
+	cx.moved_locals.clear()
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_CONST_DECL { continue }
+
+		name := ast.strings.get(ast.lhs(decl)).clone()
+		ex := ast.rhs(decl).to_int()
+		var ty = known.get(name) or TY_ERROR
+		if ty == TY_ERROR and ast.extra[ex + 1] != AST_NONE {
+			ty = resolve_type_node(cx, ast, ast.extra[ex + 1])
+		}
+
+		if ty == TY_ERROR {
+			value := check_expr(cx, ast, ast.extra[ex + 2])
+			ty = cx.hir.ty(value)
+		}
+
+		cx.hir.const_types.append(HirConstType(mod.id, name, ty))
+	}
+
+	while cx.hir.diags.length() > diags {
+		void cx.hir.diags.pop()
+	}
+}
+
 fn check_all_defaults(
 	var cx Checker,
 	graph ProjectGraph,
@@ -768,6 +806,7 @@ fn check_all_defaults(
 			mod_const_exprs,
 		)
 		cx.type_subst = Map[String, UInt32]()
+		if not mod.is_stdlib { record_const_types(cx, mod, mod_const_types[mi]) }
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(

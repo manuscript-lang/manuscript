@@ -15,6 +15,7 @@ import (
 	Occurrence, find_name, import_names, occurrences from "./occurrences.ms",
 	one_spaced, symbol_name_rank from "./search_text.ms",
 	HK_CALL, HirModule from "@hir/hir.ms",
+	type_show from "@hir/type_show.ms",
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_FN_DECL,
@@ -201,6 +202,16 @@ fn declaration_header(source String, offset Int) String {
 	return text.slice(0, cut).trim().clone()
 }
 
+// `NAME Type` for a constant, with the type the checker gave it.
+fn constant_header(hir HirModule, d Declared) String {
+	for c in hir.const_types {
+		if c.file.to_int() == d.module and c.name == d.name {
+			return f"{d.name} {type_show(hir, c.ty)}"
+		}
+	}
+	return ""
+}
+
 fn first_sentence(doc String) String {
 	cut := doc.index_of(". ")
 	if cut == null { return doc.clone() }
@@ -359,7 +370,13 @@ export fn project_matches(
 			if rank < 0 { continue }
 
 			at := place_of(source, d.at)
-			header := if d.kind == "fn" { declaration_header(source, d.at) } else { "" }
+			header := if d.kind == "fn" {
+				declaration_header(source, d.at)
+			} else if d.kind == "const" {
+				constant_header(hir, d)
+			} else {
+				""
+			}
 			effects := if d.kind == "fn" {
 				effects_text(
 					model,
