@@ -86,5 +86,6 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Standard-library constants resolve like any other constant](stdlib-constants-are-not-special-cased-by-name.md): the `infinity`/`nan` name special case gave wrong values.
 - [Lookups in `Map[Int, V]` and `Map[String, V]` run as an inline probe](int-keyed-map-lookups-probe-in-line.md): one `alwaysinline` probe per slot shape in the LLVM emitter; sets still call the runtime.
 - [`for c in text.chars()` reads the text in place](for-over-chars-reads-the-text-in-place.md): no list of scalars; `String.length` and `is_empty` inline.
+- [List append grows a copy of the header](list-append-grows-a-copy-of-the-header.md): keeps the list header in registers; 53 M to 44 M instructions on push/pop.
 - [Interface vtable slots are MIR thunks the inliner folds](interface-vtable-slots-are-mir-thunks-the-inliner-folds.md): `thunks.ms`; var receivers and large methods keep the text thunk.
 - [Calls through a known closure become direct calls](known-closure-calls-become-direct-calls.md): a closure built and called in one function inlines; leftover `unwinding` tests go; the stack-check wrapper is not a trace frame.
