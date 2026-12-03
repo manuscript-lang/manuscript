@@ -91,6 +91,7 @@ import (
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
+	MOP_TASK_GROW,
 	MirFunc
 ) from "./mir.ms"
 
@@ -102,6 +103,7 @@ export fn is_unary_val_op(op UInt8) Bool {
 		or op == MOP_BRIF
 		or op == MOP_PRINT_STR
 		or op == MOP_PRINT_INT
+		or op == MOP_TASK_GROW
 		or op == MOP_FIELD_GET
 		or op == MOP_FIELD_ADDR
 		or op == MOP_CAST

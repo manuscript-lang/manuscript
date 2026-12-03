@@ -26,8 +26,10 @@ import (
 	MOP_NOT,
 	MOP_OR,
 	MOP_RET,
+	MOP_STACK_LOW,
 	MOP_SUB,
 	MOP_SUB_CHK,
+	MOP_TASK_GROW,
 	MirFunc,
 	MirModule from "./mir.ms",
 	type_display from "@hir/types.ms",
@@ -38,6 +40,8 @@ fn op_name(op UInt8) String {
 	if op == MOP_SUB { return "sub" }
 	if op == MOP_MUL { return "mul" }
 	if op == MOP_DROP { return "drop" }
+	if op == MOP_STACK_LOW { return "stack.low" }
+	if op == MOP_TASK_GROW { return "task.grow" }
 	if op == MOP_ADD_CHK { return "add.chk" }
 	if op == MOP_SUB_CHK { return "sub.chk" }
 	if op == MOP_MUL_CHK { return "mul.chk" }
