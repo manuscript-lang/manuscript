@@ -2,8 +2,23 @@
 // ends: the native's parameter kinds say which operands pass by address and where the
 // type descriptors go, which the written operands do not carry.
 import (
-	MIR_TY_NULLABLE_BASE, MIR_TY_RESULT_BASE, MirModule, mir_result_ok from "./mir.ms",
-	NS_ADDR_MUT, NS_ERR_SLOT from "@natives/native_sigs.ms",
+	MIR_TY_BYTES,
+	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
+	MIR_TY_NULLABLE_BASE,
+	MIR_TY_PROMISE_BASE,
+	MIR_TY_RESULT_BASE,
+	MIR_TY_SET_BASE,
+	MIR_TY_UINT8,
+	MIR_TY_VOID,
+	MirModule,
+	mir_result_ok from "./mir.ms",
+	NS_ADDR_MUT,
+	NS_ELEM_DESC,
+	NS_ERR_SLOT,
+	NS_KEY_DESC,
+	NS_VALUE_DESC,
+	NS_VAL_DESC from "@natives/native_sigs.ms",
 )
 
 // The runtime function a generic extern instance (`msrt_promise_put__M3`) stands for.
@@ -44,4 +59,39 @@ export fn described_type(
 	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
 
 	return ret
+}
+
+// Whether `kind` is a type descriptor the compiler passes ahead of an operand.
+export fn is_desc_kind(kind Int) Bool {
+	return kind == NS_VALUE_DESC or is_collection_desc(kind)
+}
+
+// Whether `kind` asks for the descriptor of a collection's element, key or value.
+export fn is_collection_desc(kind Int) Bool {
+	return kind == NS_ELEM_DESC or kind == NS_KEY_DESC or kind == NS_VAL_DESC
+}
+
+// Whether `ty` is a list, a set or a map.
+export fn is_collection_ty(ty UInt32) Bool {
+	return (ty == MIR_TY_BYTES or (ty >= MIR_TY_LIST_BASE and ty < MIR_TY_PROMISE_BASE))
+}
+
+// The type the descriptor `kind` stands for in collection type `coll`: a list's
+// element, a set's element or a map's key, a map's value.
+export fn collection_desc_type(module MirModule, kind Int, coll UInt32) UInt32 {
+	if coll == MIR_TY_BYTES { return MIR_TY_UINT8 }
+
+	if coll >= MIR_TY_MAP_BASE and coll < MIR_TY_SET_BASE {
+		mi := (coll - MIR_TY_MAP_BASE).to_int()
+		return if kind == NS_VAL_DESC { module.map_vals[mi] } else { module.map_keys[mi] }
+	}
+
+	if coll >= MIR_TY_SET_BASE and coll < MIR_TY_PROMISE_BASE {
+		return module.map_keys[(coll - MIR_TY_SET_BASE).to_int()]
+	}
+	if coll >= MIR_TY_LIST_BASE and coll < MIR_TY_MAP_BASE {
+		return module.list_elems[(coll - MIR_TY_LIST_BASE).to_int()]
+	}
+
+	return MIR_TY_VOID
 }

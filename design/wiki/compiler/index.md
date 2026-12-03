@@ -72,6 +72,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Call-argument errors share one wording module](call-argument-errors-share-one-wording-module.md): C's argument wording, return position, unknown-type reporting, std module hints.
 - [Map.update probes once in the self-hosted compiler](map-update-probes-once-in-the-self-hosted-compiler.md): `HK_MAP_UPDATE`, `MOP_MAP_UPDATE`, why a hit hashes once.
 - [Sorting with a closure calls the runtime sort](sorting-with-a-closure-calls-the-runtime-sort.md): `HK_LIST_SORT_CMP`, the compare thunk, why the HIR insertion sort was 65x slower.
+- [A stdlib stub is its native, or a build error](a-stub-with-a-native-is-that-native-and-one-without-is-an-error.md): `panic` did nothing in ms1; `reachable_stubs`; `List.fill` still unlowered.
 - [A sort by a closure built in place calls its code directly](a-sort-by-a-closure-built-in-place-calls-its-code-directly.md): `emit_sort.ms`; comparator not inlined until LLVM may inline.
 - [Methods with their own type parameters are instantiated at the call](methods-with-their-own-type-parameters-are-instantiated-at-the-call.md): `fn T.m[U]` was never checked; the call now infers `U` and instantiates.
 - [Parse errors recover per statement and per chunk](parse-errors-recover-per-statement-and-per-chunk.md): panic state, statement and declaration resync, lexer recovery, and which errors a chunk reports.
@@ -135,3 +136,9 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [An expression body is ordered as a body](an-expression-body-is-ordered-as-a-body.md): `=> value` bodies run to the end of their declaration for diagnostic order.
 - [A match on an unknown name reads no names in its arms](a-match-on-an-unknown-name-reads-no-names-in-its-arms.md): arms of a match on an unknown name add no unknown-binding errors; `self` is never unknown.
 - [A set element or map key must be Hashable](a-set-element-or-map-key-must-be-hashable.md): `check_bounds.ms`, MS3021 for a Float, collection, function or resource key.
+- [A list method missing its bound asks for the next form's argument](a-list-method-missing-its-bound-asks-for-the-next-form.md): `missing_member_parameter`, MS3003 for `sort()`/`sorted()` on a type with no `compare`.
+- [A call checks the bounds of its inferred type arguments](a-call-checks-the-bounds-of-its-inferred-type-arguments.md): `report_unmet_type_bounds`, MS3000 for `twice(handle)`, `max(Point, Point)`, interface bounds.
+- [A Data bound walks a type for what cannot be sent](a-data-bound-walks-a-type-for-what-cannot-be-sent.md): `check_data.ms`, MS3000 "does not satisfy Data" for functions, resources, non-String keys.
+- [A failing line is left out of the delimiter count](a-failing-line-is-left-out-of-the-delimiter-count.md): `Lexer.resync` ignores the delimiters a failing line opens, so a later stray `}` is reported.
+- [A statement ends at its line](a-statement-ends-at-its-line.md): `Parser.end_statement` and `end_hint`, "expected end of statement" with C's advice.
+- [A type name is followed only by an enum case](a-type-name-is-followed-only-by-an-enum-case.md): `report_type_member`, `Box.value`, `Int.parse(...)`, `Optional[Int].null`.
