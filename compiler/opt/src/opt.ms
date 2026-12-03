@@ -7,6 +7,7 @@ import (
 	forward_fold from "./forward.ms",
 	inline_module, prune_dead_funcs from "./inline.ms",
 	range_elide_func from "./range.ms",
+	specialize_int_sorts from "./sort_order.ms",
 	MirEnum, MirFunc, MirModule, mir_func_new from "@mir/mir.ms",
 )
 
@@ -108,6 +109,7 @@ export fn optimize_mir(mir MirModule) MirModule! {
 		parks: mir.parks.clone(),
 	)
 	inline_module(mod)
+	specialize_int_sorts(mod)
 	prune_dead_funcs(mod)
 	return ok(mod)
 }

@@ -1027,7 +1027,7 @@ fn emit_list_op(
 				f"  call void @msrt_list_sort_in_place(ptr %v{a}, ptr {ed}, ptr {cmp}, ptr null)"
 			)
 		} else {
-			lines.append(f"  call void @msrt_list_sort_ints(ptr %v{a}, i64 0)")
+			lines.append(f"  call void @msrt_list_sort_ints(ptr %v{a}, i64 {b})")
 		}
 
 		return true
