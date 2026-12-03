@@ -10,6 +10,16 @@ import (
 	check_project_hir_std,
 	check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
+	type_show from "@hir/type_show.ms",
+	TY_ERROR,
+	TY_INT,
+	TY_VOID,
+	is_nullable_ty,
+	is_result_ty,
+	is_struct_ty,
+	nullable_inner,
+	result_idx,
+	struct_idx from "@hir/types.ms",
 	check_ownership from "@own/check.ms",
 	Package from "@project/attach.ms",
 	attached_packages,
@@ -18,6 +28,12 @@ import (
 	load_project_overlay,
 	load_project_with_tests from "@project/loader.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
+	NK_CONST_DECL,
+	NK_ENUM_DECL,
+	NK_FN_DECL,
+	NK_INTERFACE_DECL,
+	NK_TYPE_ALIAS,
+	NK_TYPE_DECL from "@syntax/ast.ms",
 	LineCol,
 	LineTable,
 	build_line_table,
@@ -26,7 +42,7 @@ import (
 	normalize_diag_phase,
 	render_snippet from "@syntax/diag.ms",
 	ProjectGraph from "@syntax/graph.ms",
-	Diagnostic from "@syntax/span.ms",
+	Diagnostic, Span from "@syntax/span.ms",
 	JsonFix, JsonPos, JsonText, render from "@tooling/json_document.ms",
 )
 
@@ -309,6 +325,124 @@ fn load_failure(file String, missing Bool, message String) LoadFailure {
 	return LoadFailure(shown, file.clone(), message.clone(), "")
 }
 
+// Whether `ret` is an allowed return type for `fn main()`: `Void`, `Int`, `Void!`,
+// or `Int?!`.
+fn main_result_ok(hir HirModule, ret UInt32) Bool {
+	if ret == TY_ERROR or ret == TY_VOID or ret == TY_INT { return true }
+	if not is_result_ty(ret) { return false }
+
+	ri := result_idx(ret)
+	if ri >= hir.result_oks.length() or ri >= hir.result_errs.length() { return false }
+
+	ok_ty := hir.result_oks[ri]
+	err_ty := hir.result_errs[ri]
+	err_ok := (
+		is_struct_ty(err_ty)
+		and struct_idx(err_ty) < hir.structs.length()
+		and hir.structs[struct_idx(err_ty)].name == "Error"
+	)
+	if not err_ok { return false }
+	if ok_ty == TY_VOID { return true }
+
+	return is_nullable_ty(ok_ty) and nullable_inner(ok_ty) == TY_INT
+}
+
+// Validates the entry module's `main` declaration. With `declared_only`, a module
+// that declares no `main` is left alone (`ms check` of a library or test file).
+fn require_entry_main(
+	graph ProjectGraph,
+	hir HirModule,
+	declared_only Bool,
+) Diagnostic? {
+	if graph.modules.is_empty() { return null }
+
+	entry := graph.modules[0]
+	var problem = ""
+	var span = Span(entry.id, 0, 0)
+	var found = false
+
+	for decl in entry.ast.decls {
+		tag := entry.ast.tag(decl)
+
+		if tag == NK_CONST_DECL {
+			if entry.ast.strings.get(
+				entry.ast.lhs(decl)
+			) != "main" { continue }
+
+			found = true
+			span = entry.ast.span(decl).clone()
+			problem = "main is a constant, so rename it and declare 'fn main() Void { ... }'"
+			break
+		}
+
+		if (
+			tag == NK_TYPE_DECL
+			or tag == NK_ENUM_DECL
+			or tag == NK_INTERFACE_DECL
+			or tag == NK_TYPE_ALIAS
+		) {
+			if entry.ast.strings.get(
+				entry.ast.lhs(decl)
+			) != "main" { continue }
+
+			found = true
+			span = entry.ast.span(decl).clone()
+			problem = "main is declared as a type, so rename it and declare 'fn main() Void { ... }'"
+			break
+		}
+
+		if tag != NK_FN_DECL { continue }
+
+		ex := entry.ast.rhs(decl).to_int()
+		pcount := entry.ast.extra[ex + 2].to_int()
+		recv_idx := ex + 3 + pcount * 2 + 1
+		has_recv := (
+			recv_idx < entry.ast.extra.length()
+			and entry.ast.extra[recv_idx] != 0
+		)
+		if has_recv { continue }
+		if entry.ast.strings.get(
+			entry.ast.lhs(decl)
+		) != "main" { continue }
+
+		found = true
+		span = entry.ast.span(decl).clone()
+
+		if not entry.ast.type_params(decl).is_empty() {
+			problem = "main cannot be generic, so remove its type parameters"
+			break
+		}
+
+		if pcount > 0 {
+			problem = "main takes no parameters, so remove them (read program arguments through the standard cli module)"
+			break
+		}
+
+		for f in hir.funcs {
+			if f.name != "main" or f.span.file != entry.id { continue }
+
+			if not main_result_ok(hir, f.ret_type) {
+				shown := type_show(hir, f.ret_type)
+				problem = f"main returns {shown}, so return Void, Void! (an error prints and exits 1), Int?!, or an Int exit status"
+			}
+
+			break
+		}
+
+		break
+	}
+
+	if not found {
+		if declared_only { return null }
+
+		problem = "no main function is declared, so add 'fn main() Void { ... }'"
+	}
+
+	if problem.is_empty() { return null }
+
+	return Diagnostic("type", span, f"entry must declare fn main; {problem}")
+}
+
 // Loads `file` and runs the checks once: the graph's own diagnostics, else the checker
 // and the ownership pass. `all_std` also checks every bundled standard-library body.
 // ms: allow_effect std.env.read
@@ -319,11 +453,28 @@ export fn check_input(file String, all_std Bool) CheckedInput => check_input_tes
 	file.ends_with("ms.toml"),
 )
 
+// As `check_input_tests(file, false, false)`, and requires the entry module to declare
+// a usable `fn main()` (for `ms build`, `ms run`, and `ms profile`).
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
+	file,
+	false,
+	false,
+	true,
+)
+
 // As `check_input`; `tests` also loads and checks the discovered tests of a manifest.
 // `ms build` and `ms run` of a manifest pass false: their program is the entry alone.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-export fn check_input_tests(file String, all_std, tests Bool) CheckedInput {
+export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
+	check_input_with_entry(file, all_std, tests, false)
+)
+
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedInput {
 	manifest := file.ends_with("ms.toml")
 	found := exists(file.clone())
 
@@ -442,6 +593,11 @@ export fn check_input_tests(file String, all_std, tests Bool) CheckedInput {
 	if input.diags.is_empty() {
 		own := check_ownership(hir, tables)
 		input.diags.append_all(own.diags.clone())
+	}
+
+	if input.diags.is_empty() {
+		entry_err := require_entry_main(graph, hir, not need_main)
+		if entry_err != null { input.diags.append(entry_err) }
 	}
 
 	input.hir = hir
