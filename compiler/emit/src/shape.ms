@@ -246,7 +246,47 @@ fn slot_ty(ty UInt32) UInt32 => if ty == MIR_TY_VOID { MIR_TY_UINT8 } else { ty 
 // The tag and every case's fields, as `%enum.T` lays them out: the value of an inline
 // enum, and the heap block a boxed enum points to.
 export fn enum_block_layout(module MirModule, en MirEnum) Layout {
-	return place(module, en.flat_field_types.map(t => slot_ty(t)), 8, 8)
+	if not en.boxed {
+		return place(module, en.flat_field_types.map(t => slot_ty(t)), 8, 8)
+	}
+
+	var size = 8
+
+	for ci in 0..en.case_names.length() {
+		cs := boxed_case_size(module, en, ci)
+		if cs > size { size = cs }
+	}
+
+	return Layout(size, 8)
+}
+
+fn case_stop(en MirEnum, ci Int) Int {
+	if ci + 1 < en.case_flat_offsets.length() {
+		return en.case_flat_offsets[ci + 1].to_int()
+	}
+	return en.flat_field_types.length()
+}
+
+fn case_field_types(en MirEnum, ci Int) List[UInt32] {
+	return (en.case_flat_offsets[ci].to_int()..case_stop(en, ci)).map(
+		fi => slot_ty(en.flat_field_types[fi])
+	)
+}
+
+// A boxed enum's block holds the tag, then only the fields of the case it is, so the
+// cases share the space after the tag and a block is as big as its case needs. These
+// are the byte offsets of every flat field, in the case that owns it.
+export fn boxed_field_offsets(module MirModule, en MirEnum) List[Int] {
+	var out = List[Int]()
+	for ci in 0..en.case_names.length() {
+		out.extend(offsets_of(module, case_field_types(en, ci), 8))
+	}
+	return out
+}
+
+// The bytes of a block of case `ci` of a boxed enum.
+export fn boxed_case_size(module MirModule, en MirEnum, ci Int) Int {
+	return place(module, case_field_types(en, ci), 8, 8).size
 }
 
 // Whether `ty` is an enum stored as one pointer to a heap block.
@@ -499,7 +539,11 @@ fn alternative_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) 
 
 	s.name = add_name(b, en.name)
 
-	offs := offsets_of(module, en.flat_field_types.map(t => slot_ty(t)), 8)
+	offs := if en.boxed {
+		boxed_field_offsets(module, en)
+	} else {
+		offsets_of(module, en.flat_field_types.map(t => slot_ty(t)), 8)
+	}
 	ncases := en.case_names.length()
 	var kids = List[Int]()
 	var fnames = List[Int]()

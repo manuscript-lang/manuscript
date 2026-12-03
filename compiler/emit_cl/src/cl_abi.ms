@@ -197,6 +197,8 @@ export fn map_or_set_idx(ty UInt32) Int {
 // The tag and every case's fields of an enum, as one block: the value of an inline
 // enum, and what a boxed enum's heap block holds.
 export fn enum_block_layout(module MirModule, en MirEnum) TypeLayout {
+	if en.boxed { return boxed_block_layout(module, en) }
+
 	var off UInt32 = 4
 	var max_al UInt32 = 4
 	var offs = List[UInt32]()
@@ -211,6 +213,36 @@ export fn enum_block_layout(module MirModule, en MirEnum) TypeLayout {
 	}
 
 	return TypeLayout(align_up(off, max_al), max_al, offs)
+}
+
+// A boxed enum's block holds the tag, then only the fields of the case it is, so the
+// cases share the space after the tag. The offsets are those of every flat field in its
+// own case; the size is the largest case.
+fn boxed_block_layout(module MirModule, en MirEnum) TypeLayout {
+	var offs = List[UInt32]()
+	offs.append(0)
+
+	var size UInt32 = 8
+
+	for ci in 0..en.case_names.length() {
+		stop := if ci + 1 < en.case_flat_offsets.length() {
+			en.case_flat_offsets[ci + 1].to_int()
+		} else {
+			en.flat_field_types.length()
+		}
+		var off UInt32 = 8
+
+		for fi in en.case_flat_offsets[ci].to_int()..stop {
+			fl := type_layout(module, en.flat_field_types[fi])
+			off = align_up(off, fl.align)
+			offs.append(off)
+			off += fl.size
+		}
+
+		if off > size { size = off }
+	}
+
+	return TypeLayout(align_up(size, 8), 8, offs)
 }
 
 // A boxed enum is held as the address of its heap block: its value is the address of
