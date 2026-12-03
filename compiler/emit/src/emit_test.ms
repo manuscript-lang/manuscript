@@ -2,13 +2,18 @@ import (
 	expect_true from "@std/test/test.ms",
 
 	emit_llvm_ir from "./emit_llvm.ms",
+	MIR_TY_FLOAT64,
 	MIR_TY_INT,
+	MIR_TY_LIST_BASE,
 	MIR_TY_STRING,
+	MIR_TY_UINT64,
 	MIR_TY_VOID,
 	MOP_ADD_CHK,
 	MOP_CALL,
 	MOP_FIELD_GET,
 	MOP_ICONST,
+	MOP_LIST_SORT,
+	MOP_LOCAL_ADDR,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
 	MOP_RET,
@@ -206,4 +211,29 @@ test "formats stdlib paths as @std/... in LLVM fault metadata" {
 		)
 	)
 	expect_true(ir.contains("@std/math/math.ms"))?
+}
+
+test "sorts sized-int and float lists via msrt_list_sort_in_place with typed comparators" {
+	u_lty := MIR_TY_LIST_BASE
+	f_lty := MIR_TY_LIST_BASE + 1
+	var f = mir_func_new("sort_demo", false, 0, [u_lty, f_lty], MIR_TY_VOID)
+	bb := f.new_block()
+	up := f.emit(bb, MOP_LOCAL_ADDR, u_lty, 0, 0, span_none())
+	_s0 := f.emit(bb, MOP_LIST_SORT, MIR_TY_VOID, up, 0, span_none())
+	fp := f.emit(bb, MOP_LOCAL_ADDR, f_lty, 1, 0, span_none())
+	_s1 := f.emit(bb, MOP_LIST_SORT, MIR_TY_VOID, fp, 0, span_none())
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [f],
+			list_elems: [MIR_TY_UINT64, MIR_TY_FLOAT64],
+			uses_runtime: true,
+		)
+	)
+	expect_true(ir.contains("call void @msrt_list_sort_in_place(ptr %v"))?
+	expect_true(ir.contains("ptr @.ms_cmp_u64, ptr null)"))?
+	expect_true(ir.contains("ptr @.ms_cmp_f64, ptr null)"))?
+	expect_true(ir.contains("define internal i64 @.ms_cmp_u64"))?
+	expect_true(ir.contains("define internal i64 @.ms_cmp_f64"))?
 }

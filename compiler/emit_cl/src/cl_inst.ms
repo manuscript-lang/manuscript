@@ -1081,22 +1081,27 @@ fn emit_list_op(
 
 	if op == MOP_LIST_SORT {
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		cmp_id := if elem_ty == MIR_TY_STRING {
+			rt.cmp_str_id
+		} else {
+			rt.scalar_cmps.get(elem_ty) or 0
+		}
 
-		if elem_ty == MIR_TY_STRING {
+		if elem_ty == MIR_TY_STRING or rt.scalar_cmps.contains(elem_ty) {
 			fn_id := rt_declare(
 				rt,
 				"msrt_list_sort_in_place",
 				[CL_I64, CL_I64, CL_I64, CL_I64],
 				CL_NO_RET,
 			)
-			sd := ms_cl_data_addr(b, dt.desc_string)
-			cmp := ms_cl_func_addr(b, rt.cmp_str_id)
+			ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+			cmp := ms_cl_func_addr(b, cmp_id)
 			_r := ms_cl_call(
 				b,
 				fn_id,
 				[
 					cx.vals[a.to_int()],
-					sd,
+					ed,
 					cmp,
 					ms_cl_iconst(b, CL_I64, 0),
 				],

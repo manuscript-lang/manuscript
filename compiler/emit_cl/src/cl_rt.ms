@@ -5,18 +5,29 @@
 import (
 	STATIC_STR_TAG, align_shift, result_ok_type, type_layout from "./cl_abi.ms",
 	ClDataTable from "./cl_data.ms",
+	CL_BOR,
 	CL_EXPORT,
 	CL_EXT_NONE,
 	CL_F32,
 	CL_F64,
+	CL_FGT,
+	CL_FLT,
+	CL_FUNO,
+	CL_I16,
 	CL_I32,
 	CL_I64,
 	CL_I8,
 	CL_IADD,
 	CL_IMPORT,
 	CL_IREDUCE,
+	CL_ISUB,
 	CL_LOCAL,
 	CL_NOTRAP_ALIGNED,
+	CL_SGT,
+	CL_SLT,
+	CL_UEXTEND,
+	CL_UGT,
+	CL_ULT,
 	ms_cl_binary,
 	ms_cl_block_new,
 	ms_cl_block_param,
@@ -29,10 +40,12 @@ import (
 	ms_cl_declare_func,
 	ms_cl_enter,
 	ms_cl_entry,
+	ms_cl_fcmp,
 	ms_cl_fn_begin,
 	ms_cl_fn_end,
 	ms_cl_fn_error,
 	ms_cl_func_addr,
+	ms_cl_icmp,
 	ms_cl_iconst,
 	ms_cl_load_mem,
 	ms_cl_ret,
@@ -47,7 +60,19 @@ import (
 	ms_cl_store,
 	ms_cl_trap from "./cl_ffi.ms",
 	MS_EXIT_ABORT from "@abi/abi.ms",
-	MIR_TY_NULLABLE_BASE, MIR_TY_RESULT_BASE, MIR_TY_VOID, MirModule from "@mir/mir.ms",
+	MIR_TY_FLOAT32,
+	MIR_TY_FLOAT64,
+	MIR_TY_INT16,
+	MIR_TY_INT32,
+	MIR_TY_INT8,
+	MIR_TY_NULLABLE_BASE,
+	MIR_TY_RESULT_BASE,
+	MIR_TY_UINT16,
+	MIR_TY_UINT32,
+	MIR_TY_UINT64,
+	MIR_TY_UINT8,
+	MIR_TY_VOID,
+	MirModule from "@mir/mir.ms",
 )
 
 export CL_NO_RET UInt32 := 255
@@ -58,6 +83,7 @@ export type ClRt {
 	exit_id, cmp_str_id UInt32
 	has_cmp_str, runtime Bool
 	closure_drop_id, closure_run_id UInt32
+	scalar_cmps Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 }
 
 export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) UInt32 {
@@ -98,6 +124,55 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool) ClRt {
 		ms_cl_sig_ret(c, sig, CL_I64, CL_EXT_NONE)
 		rt.cmp_str_id = ms_cl_declare_func(c, ".ms_cmp_str", sig, CL_LOCAL)
 		rt.has_cmp_str = true
+		rt.scalar_cmps[MIR_TY_INT8] = ms_cl_declare_func(c, ".ms_cmp_i8", sig, CL_LOCAL)
+		rt.scalar_cmps[MIR_TY_INT16] = ms_cl_declare_func(
+			c,
+			".ms_cmp_i16",
+			sig,
+			CL_LOCAL,
+		)
+		rt.scalar_cmps[MIR_TY_INT32] = ms_cl_declare_func(
+			c,
+			".ms_cmp_i32",
+			sig,
+			CL_LOCAL,
+		)
+		rt.scalar_cmps[MIR_TY_UINT8] = ms_cl_declare_func(
+			c,
+			".ms_cmp_u8",
+			sig,
+			CL_LOCAL,
+		)
+		rt.scalar_cmps[MIR_TY_UINT16] = ms_cl_declare_func(
+			c,
+			".ms_cmp_u16",
+			sig,
+			CL_LOCAL,
+		)
+		rt.scalar_cmps[MIR_TY_UINT32] = ms_cl_declare_func(
+			c,
+			".ms_cmp_u32",
+			sig,
+			CL_LOCAL,
+		)
+		rt.scalar_cmps[MIR_TY_UINT64] = ms_cl_declare_func(
+			c,
+			".ms_cmp_u64",
+			sig,
+			CL_LOCAL,
+		)
+		rt.scalar_cmps[MIR_TY_FLOAT32] = ms_cl_declare_func(
+			c,
+			".ms_cmp_f32",
+			sig,
+			CL_LOCAL,
+		)
+		rt.scalar_cmps[MIR_TY_FLOAT64] = ms_cl_declare_func(
+			c,
+			".ms_cmp_f64",
+			sig,
+			CL_LOCAL,
+		)
 
 		// A closure the runtime runs (a promise's work): the code it frees the object
 		// with and the code it runs it with.
@@ -250,6 +325,78 @@ export fn emit_cmp_str_body(b UInt64, var rt ClRt) String? {
 	ms_cl_seal_all(b)
 	if ms_cl_fn_end(b) != 0 {
 		return f"cranelift helper `.ms_cmp_str` failed: {ms_cl_fn_error(b)}"
+	}
+
+	e0 := emit_cl_int_cmp(b, rt.scalar_cmps[MIR_TY_INT8], CL_I8, CL_SLT, CL_SGT)
+	if e0 != null { return e0 }
+
+	e1 := emit_cl_int_cmp(b, rt.scalar_cmps[MIR_TY_INT16], CL_I16, CL_SLT, CL_SGT)
+	if e1 != null { return e1 }
+
+	e2 := emit_cl_int_cmp(b, rt.scalar_cmps[MIR_TY_INT32], CL_I32, CL_SLT, CL_SGT)
+	if e2 != null { return e2 }
+
+	e3 := emit_cl_int_cmp(b, rt.scalar_cmps[MIR_TY_UINT8], CL_I8, CL_ULT, CL_UGT)
+	if e3 != null { return e3 }
+
+	e4 := emit_cl_int_cmp(b, rt.scalar_cmps[MIR_TY_UINT16], CL_I16, CL_ULT, CL_UGT)
+	if e4 != null { return e4 }
+
+	e5 := emit_cl_int_cmp(b, rt.scalar_cmps[MIR_TY_UINT32], CL_I32, CL_ULT, CL_UGT)
+	if e5 != null { return e5 }
+
+	e6 := emit_cl_int_cmp(b, rt.scalar_cmps[MIR_TY_UINT64], CL_I64, CL_ULT, CL_UGT)
+	if e6 != null { return e6 }
+
+	e7 := emit_cl_float_cmp(b, rt.scalar_cmps[MIR_TY_FLOAT32], CL_F32)
+	if e7 != null { return e7 }
+
+	e8 := emit_cl_float_cmp(b, rt.scalar_cmps[MIR_TY_FLOAT64], CL_F64)
+	if e8 != null { return e8 }
+
+	return null
+}
+
+fn emit_cl_int_cmp(b UInt64, fn_id, cl_ty, lt_cc, gt_cc UInt32) String? {
+	ms_cl_fn_begin(b, fn_id)
+
+	ent := ms_cl_entry(b)
+	pa := ms_cl_block_param(b, ent, 1)
+	pb := ms_cl_block_param(b, ent, 2)
+	va := ms_cl_load_mem(b, cl_ty, 0, pa, 0)
+	vb := ms_cl_load_mem(b, cl_ty, 0, pb, 0)
+	lt := ms_cl_cast(b, CL_UEXTEND, CL_I64, ms_cl_icmp(b, lt_cc, va, vb))
+	gt := ms_cl_cast(b, CL_UEXTEND, CL_I64, ms_cl_icmp(b, gt_cc, va, vb))
+	ms_cl_ret(b, [ms_cl_binary(b, CL_ISUB, gt, lt)])
+	ms_cl_seal_all(b)
+	if ms_cl_fn_end(b) != 0 {
+		return f"cranelift int comparator failed: {ms_cl_fn_error(b)}"
+	}
+
+	return null
+}
+
+fn emit_cl_float_cmp(b UInt64, fn_id, cl_ty UInt32) String? {
+	ms_cl_fn_begin(b, fn_id)
+
+	ent := ms_cl_entry(b)
+	pa := ms_cl_block_param(b, ent, 1)
+	pb := ms_cl_block_param(b, ent, 2)
+	va := ms_cl_load_mem(b, cl_ty, 0, pa, 0)
+	vb := ms_cl_load_mem(b, cl_ty, 0, pb, 0)
+	lt := ms_cl_fcmp(b, CL_FLT, va, vb)
+	gt := ms_cl_fcmp(b, CL_FGT, va, vb)
+	an := ms_cl_fcmp(b, CL_FUNO, va, va)
+	bn := ms_cl_fcmp(b, CL_FUNO, vb, vb)
+	z8 := ms_cl_iconst(b, CL_I8, 0)
+	lb := ms_cl_binary(b, CL_BOR, lt, bn)
+	ga := ms_cl_binary(b, CL_BOR, gt, an)
+	l := ms_cl_cast(b, CL_UEXTEND, CL_I64, ms_cl_select(b, an, z8, lb))
+	g := ms_cl_cast(b, CL_UEXTEND, CL_I64, ms_cl_select(b, bn, z8, ga))
+	ms_cl_ret(b, [ms_cl_binary(b, CL_ISUB, g, l)])
+	ms_cl_seal_all(b)
+	if ms_cl_fn_end(b) != 0 {
+		return f"cranelift float comparator failed: {ms_cl_fn_error(b)}"
 	}
 
 	return null
