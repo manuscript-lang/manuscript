@@ -319,13 +319,13 @@ export fn foreign_decl_advice(kind UInt8, word String) ForeignDeclAdvice? {
 			"export",
 		)
 	}
-	if (
-		word == "use"
-		or word == "require"
-		or word == "include"
-		or word == "using"
-		or word == "from"
-	) {
+	if word == "from" {
+		return ForeignDeclAdvice(
+			"imports read: import name, other from \"path.ms\"",
+			null,
+		)
+	}
+	if (word == "use" or word == "require" or word == "include" or word == "using") {
 		return ForeignDeclAdvice(
 			f"'{word}' is not a Manuscript declaration keyword; imports read: import name from \"path.ms\"",
 			"import",

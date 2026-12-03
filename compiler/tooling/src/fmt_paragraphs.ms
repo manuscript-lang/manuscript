@@ -151,9 +151,25 @@ fn is_destructure_block(ast Ast, id UInt32) Bool {
 	)
 }
 
+// Whether `id` is the block the parser makes for a `var (...)` binding group.
+fn is_var_group_block(ast Ast, id UInt32) Bool {
+	if ast.tag(id) != NK_BLOCK or ast.rhs(id) == 0 {
+		return false
+	}
+
+	ex := ast.lhs(id).to_int()
+
+	for i in 0..ast.rhs(id).to_int() {
+		t := ast.tag(ast.extra[ex + i])
+		if t != NK_VAR and t != NK_TYPED_BIND { return false }
+	}
+
+	return true
+}
+
 fn para_is_binding(ast Ast, id UInt32) Bool {
 	tag := ast.tag(id)
-	if is_destructure_block(ast, id) {
+	if is_destructure_block(ast, id) or is_var_group_block(ast, id) {
 		return true
 	}
 
@@ -577,7 +593,7 @@ export fn fmt_paragraph_breaks(
 	while nid < n {
 		id := nid.to_uint32() or 0
 
-		if ast.tag(id) == NK_BLOCK {
+		if ast.tag(id) == NK_BLOCK and not is_var_group_block(ast, id) {
 			ex := ast.lhs(id).to_int()
 			cnt := ast.rhs(id).to_int()
 			var s = 1
