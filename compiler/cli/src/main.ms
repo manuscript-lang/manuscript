@@ -363,19 +363,32 @@ fn build_unit(
 	if level == "minsizerel" { extra_libs.append("-s") }
 
 	if mir.uses_runtime {
-		rt_dir := runtime_directory(files.runtime, link_libs.contains("--static"))
-		if rt_dir == "" {
-			return error(
-				Error(
-					"the runtime archives were not found; set MS_RUNTIME_DIR or install ms1 under a prefix with lib/ms"
+		rt_env := environment().get_or(Map[String, String]()).get("MS_RUNTIME") or ""
+
+		if not rt_env.is_empty() {
+			sep := if os() == Os.Windows { ";" } else { ":" }
+
+			for item in rt_env.split(sep) {
+				trimmed := item.trim()
+				if not trimmed.is_empty() {
+					extra_libs.append(trimmed.clone())
+				}
+			}
+		} else {
+			rt_dir := runtime_directory(files.runtime, link_libs.contains("--static"))
+			if rt_dir == "" {
+				return error(
+					Error(
+						"the runtime archives were not found; set MS_RUNTIME_DIR or install ms1 under a prefix with lib/ms"
+					)
 				)
-			)
+			}
+
+			rt_res := runtime_link_args(rt_dir)
+			if rt_res.is_error() { return error(rt_res.err().clone()) }
+
+			extra_libs.extend(rt_res.get())
 		}
-
-		rt_res := runtime_link_args(rt_dir)
-		if rt_res.is_error() { return error(rt_res.err().clone()) }
-
-		extra_libs.extend(rt_res.get())
 	}
 
 	if debug {
