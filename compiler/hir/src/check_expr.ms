@@ -5590,6 +5590,11 @@ fn check_member_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt3
 					expected_instance_of(cx, eid, cx.expected_enum),
 				)
 				cx.expected_enum = TY_ERROR
+				void cx.opaque_denied(
+					span.clone(),
+					ety,
+					f"case {fname} cannot be built here",
+				)
 				return enum_case_node(cx, ety, ex, span)
 			}
 
@@ -5635,6 +5640,8 @@ fn check_member_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt3
 		)
 		return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
 	}
+
+	void cx.opaque_denied(span.clone(), tty, f"field {fname} is hidden")
 
 	fty := cx.hir.structs[struct_idx(tty)].field_types[fidx]
 	return cx.hir.add_node(HK_FIELD_GET, fty, target, fidx.to_uint32() or 0, span)
@@ -6077,6 +6084,13 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	before := cx.hir.diags.length()
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
+	if is_enum_ty(scrut_ty) {
+		void cx.opaque_denied(
+			span.clone(),
+			scrut_ty,
+			"its cases cannot be matched here",
+		)
+	}
 
 	// A match on a name nothing declares has arms that cannot be understood: C walks
 	// them for their types but reads no names in them.
@@ -6882,6 +6896,8 @@ fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UI
 			report_unknown_member(cx, ast.span(expr).clone(), sty, fname)
 			return HIR_NONE
 		}
+
+		void cx.opaque_denied(ast.span(expr).clone(), sty, f"field {fname} is hidden")
 
 		fty := cx.hir.structs[struct_idx(sty)].field_types[fidx]
 		return cx.hir.add_node(
@@ -7956,6 +7972,11 @@ fn check_call(
 			_p := cx.hir.push_extra(a)
 		}
 
+		void cx.opaque_denied(
+			span.clone(),
+			TY_STRUCT_BASE + target_sid,
+			"it cannot be constructed here",
+		)
 		return cx.hir.add_node(
 			HK_STRUCT_INIT,
 			TY_STRUCT_BASE + target_sid,

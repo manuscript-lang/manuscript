@@ -99,6 +99,15 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 		if sid < 0 or sid >= cx.hir.structs.length() { return null }
 
 		st := cx.hir.structs[sid].clone()
+		if st.is_opaque {
+			return blocker(
+				ty,
+				"opaque",
+				"return a plain value from the module that declares it",
+				path,
+			)
+		}
+
 		return blocked_field(cx, st.field_types, st.field_names, path, below)
 	}
 
@@ -107,6 +116,15 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 		if eid < 0 or eid >= cx.hir.enums.length() { return null }
 
 		en := cx.hir.enums[eid].clone()
+		if en.is_opaque {
+			return blocker(
+				ty,
+				"opaque",
+				"return a plain value from the module that declares it",
+				path,
+			)
+		}
+
 		return blocked_field(cx, en.flat_field_types, en.flat_field_names, path, below)
 	}
 
