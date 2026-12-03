@@ -68,7 +68,10 @@ fn read_stdin() String! {
 		all.append_bytes(chunk)
 	}
 
-	return ok(all.drain_string() or "")
+	text := all.drain_string()
+	if text == null { return error(Error("standard input is not valid UTF-8")) }
+
+	return ok(text)
 }
 
 // What a diff changed, or the status of a problem already said.
