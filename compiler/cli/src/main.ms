@@ -1043,10 +1043,7 @@ fn cmd_run(options RunFlags) Int {
 		return 1
 	}
 
-	// Held in a local so a cancelled `ms1 run` (SIGTERM) closes the job and stops the
-	// program with it.
-	job := run(bin, options.args.clone())
-	run_res := job.wait()
+	run_res := run(bin, options.args.clone()).wait()
 
 	if run_res.is_error() {
 		note(run_res.err().message)

@@ -4013,11 +4013,61 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					not fn_info.param_is_var.is_empty()
 					and fn_info.param_is_var[0]
 				)
-				recv_arg := if recv_is_var {
-					check_var_expr(cx, ast, recv_ast, rty, "self", span.clone())
-				} else {
-					recv_val
+
+				// A call result that owns a resource and is only borrowed by the method
+				// (`run(...).wait()`) gets a local: its owner closes it at the scope's
+				// end, and a cancelled task closes it where it leaves.
+				recv_tag := cx.hir.tag(recv_val)
+				owned_temp := (
+					not recv_is_var
+					and (
+						fn_info.param_modes.is_empty()
+						or fn_info.param_modes[0] != 1
+					)
+					and (
+						recv_tag == HK_CALL
+						or recv_tag == HK_IFACE_CALL
+						or recv_tag == HK_INDIRECT_CALL
+					)
+					and cx.needs_close(rty)
+				)
+				var recv_def = HIR_NONE
+				var recv_arg = recv_val
+
+				if owned_temp {
+					temp_id := cx.declare_local(
+						f"__recv_{cx.hir.tags.length()}",
+						rty,
+						false,
+					)
+					if not cx.scope_locals.is_empty() {
+						cx.scope_locals[cx.scope_locals.length() - 1].append(temp_id)
+					}
+					recv_def = cx.hir.add_node(
+						HK_LOCAL_DEF,
+						TY_VOID,
+						temp_id,
+						recv_val,
+						span.clone(),
+					)
+					recv_arg = cx.hir.add_node(
+						HK_LOCAL_GET,
+						rty,
+						temp_id,
+						0,
+						span.clone(),
+					)
+				} else if recv_is_var {
+					recv_arg = check_var_expr(
+						cx,
+						ast,
+						recv_ast,
+						rty,
+						"self",
+						span.clone(),
+					)
 				}
+
 				rest := resolve_call_args(
 					cx,
 					ast,
@@ -4039,7 +4089,17 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					_p := cx.hir.push_extra(a)
 				}
 				cx.note_status_call(fid)
-				return cx.hir.add_node(HK_CALL, fn_info.ret_type, fid, hir_ex, span)
+
+				call_h := cx.hir.add_node(
+					HK_CALL,
+					fn_info.ret_type,
+					fid,
+					hir_ex,
+					span.clone(),
+				)
+				if recv_def == HIR_NONE { return call_h }
+
+				return cx.emit_block_expr(fn_info.ret_type, [recv_def, call_h], span)
 			}
 
 			if mname == "clone" {
