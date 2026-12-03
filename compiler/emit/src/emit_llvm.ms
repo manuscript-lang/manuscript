@@ -2,6 +2,7 @@
 // Emits checked overflow/division traps (exit 134), nominal struct types,
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
+	is_plain_scalar, probe_definitions, probe_sym from "./emit_probe.ms",
 	Layout,
 	boxed_case_size,
 	boxed_field_offsets,
@@ -1017,9 +1018,17 @@ fn emit_map_op(
 		// add.
 		lines.append(f"  %mk{id} = alloca {kty}")
 		lines.append(f"  store {kty} %v{kv}, ptr %mk{id}")
-		lines.append(
-			f"  %mp{id} = call ptr @msrt_map_get_ptr(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id})"
-		)
+
+		probe := probe_sym(module, f.tys[a.to_int()])
+
+		if probe.is_empty() {
+			lines.append(
+				f"  %mp{id} = call ptr @msrt_map_get_ptr(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id})"
+			)
+		} else {
+			lines.append(f"  %mp{id} = call ptr {probe}(ptr %v{a}, i64 %v{kv})")
+		}
+
 		lines.append(f"  %mfp{id} = extractvalue \{ ptr, ptr \} %v{cl}, 0")
 		lines.append(f"  %mep{id} = extractvalue \{ ptr, ptr \} %v{cl}, 1")
 		lines.append(f"  %mh{id} = icmp ne ptr %mp{id}, null")
@@ -1073,17 +1082,28 @@ fn emit_map_op(
 		vd := type_desc_sym(vt)
 		lines.append(f"  %ma{id} = alloca %MsMap")
 		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
-		lines.append(f"  %mk{id} = alloca {kty}")
-		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
-		lines.append(f"  %mo{id} = alloca {vty}")
-		lines.append(
-			f"  %mf{id} = call i8 @msrt_map_get(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mo{id})"
-		)
-		lines.append(f"  %mb{id} = icmp ne i8 %mf{id}, 0")
+
+		probe := if is_plain_scalar(vt) { probe_sym(module, f.tys[a.to_int()]) } else { "" }
+		var found_from = f"%mo{id}"
+
+		if probe.is_empty() {
+			lines.append(f"  %mk{id} = alloca {kty}")
+			lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
+			lines.append(f"  %mo{id} = alloca {vty}")
+			lines.append(
+				f"  %mf{id} = call i8 @msrt_map_get(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mo{id})"
+			)
+			lines.append(f"  %mb{id} = icmp ne i8 %mf{id}, 0")
+		} else {
+			lines.append(f"  %mq{id} = call ptr {probe}(ptr %ma{id}, i64 %v{b})")
+			lines.append(f"  %mb{id} = icmp ne ptr %mq{id}, null")
+			found_from = f"%mq{id}"
+		}
+
 		lines.append(f"  %mr{id} = alloca {oty}")
 		lines.append(f"  br i1 %mb{id}, label %mg_hit{id}, label %mg_miss{id}")
 		lines.append(f"mg_hit{id}:")
-		lines.append(f"  %mv{id} = load {vty}, ptr %mo{id}")
+		lines.append(f"  %mv{id} = load {vty}, ptr {found_from}")
 
 		if vty == oty {
 			lines.append(f"  store {oty} %mv{id}, ptr %mr{id}")
@@ -1111,6 +1131,15 @@ fn emit_map_op(
 		vd := type_desc_sym(vt)
 		lines.append(f"  %ma{id} = alloca %MsMap")
 		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
+
+		probe := probe_sym(module, f.tys[a.to_int()])
+
+		if not probe.is_empty() {
+			lines.append(f"  %mc{id} = call ptr {probe}(ptr %ma{id}, i64 %v{b})")
+			lines.append(f"  %v{id} = icmp ne ptr %mc{id}, null")
+			return true
+		}
+
 		lines.append(f"  %mk{id} = alloca {kty}")
 		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
 		lines.append(
@@ -3091,6 +3120,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("}")
 		emit_scalar_cmps(lines)
 		emit_sort_thunks(module, lines)
+		lines.extend(probe_definitions(module))
 		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
