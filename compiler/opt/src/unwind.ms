@@ -12,15 +12,15 @@ import (
 	MOP_DROP,
 	MOP_IFACE_CALL,
 	MOP_INDIRECT_CALL,
+	MOP_JMP,
 	MOP_LIST_SORT,
 	MOP_LIST_SORT_CMP,
 	MOP_MAP_UPDATE,
 	MOP_PROMISE_WAIT,
 	MOP_TASK_GROW,
-	MOP_JMP,
 	MOP_UNWINDING,
-	MirFunc from "@mir/mir.ms",
-)
+	MirFunc
+) from "@mir/mir.ms"
 
 // Whether running instruction `id` can leave the byte set for the instructions after
 // it: only a park delivers a cancel. A call does when its callee may park; an indirect
