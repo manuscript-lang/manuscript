@@ -159,6 +159,8 @@ export type MirEnum {
 	case_flat_offsets List[UInt32]
 	case_names List[String] = []
 	flat_field_names List[String] = []
+	// Stored as one pointer to a heap block: the enum contains itself by value.
+	boxed Bool = false
 }
 
 export type MirBlock {

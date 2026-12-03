@@ -1,5 +1,6 @@
 // HIR -> packed SoA MIR lowering with explicit CFG blocks and checked arithmetic ops.
 import (
+	boxed_enums from "./boxing.ms",
 	MIR_NONE,
 	MIR_TY_RESULT_BASE,
 	MOP_ADD_CHK,
@@ -2655,7 +2656,8 @@ export fn lower_hir_with_own(
 			uses_rt = true
 		}
 	}
-	return MirModule(
+
+	var module = MirModule(
 		funcs: funcs,
 		structs: structs,
 		uses_runtime: uses_rt,
@@ -2672,4 +2674,9 @@ export fn lower_hir_with_own(
 		source_files: hir.source_files.clone(),
 		source_line_starts: hir.source_line_starts.clone(),
 	)
+	boxed := boxed_enums(module)
+	for i in 0..boxed.length() {
+		module.enums[i].boxed = boxed[i]
+	}
+	return module
 }

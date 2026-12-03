@@ -4582,8 +4582,8 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 				and not cx.scopes[cx.scope_mod].const_exprs.contains(
 					vname
 				)
-				and not cx.enum_id(vname) != null
-				and not cx.fn_id(vname) != null
+				and cx.enum_id(vname) == null
+				and cx.fn_id(vname) == null
 			) {
 				report_unknown_binding(cx, ast.span(expr).clone(), vname)
 			}
@@ -4757,8 +4757,8 @@ fn check_var_expr(
 				and not cx.scopes[cx.scope_mod].const_exprs.contains(
 					vname
 				)
-				and not cx.enum_id(vname) != null
-				and not cx.fn_id(vname) != null
+				and cx.enum_id(vname) == null
+				and cx.fn_id(vname) == null
 			) {
 				return HIR_NONE
 			}
