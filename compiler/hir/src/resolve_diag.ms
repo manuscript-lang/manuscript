@@ -418,11 +418,11 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 	}
 
 	var cands = cx.locals.keys().filter(k => not k.starts_with("__"))
-	cands.extend(cx.consts.keys())
-	cands.extend(cx.const_exprs.keys())
-	cands.extend(cx.fn_index.keys().filter(k => not k.contains("__")))
-	cands.extend(cx.struct_index.keys())
-	cands.extend(cx.enum_index.keys())
+	cands.extend(cx.scopes[cx.scope_mod].consts.keys())
+	cands.extend(cx.scopes[cx.scope_mod].const_exprs.keys())
+	cands.extend(cx.fn_names().filter(k => not k.contains("__")))
+	cands.extend(cx.scopes[cx.scope_mod].structs.keys())
+	cands.extend(cx.scopes[cx.scope_mod].enums.keys())
 
 	near := suggest_closest(name, cands)
 
@@ -523,8 +523,8 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 		"Comparable", "Hashable", "Clonable", "Result", "Error", "List", "Map", "Set",
 		"ListEntry", "MapEntry"
 	]
-	cands.extend(cx.struct_index.keys())
-	cands.extend(cx.enum_index.keys())
+	cands.extend(cx.scopes[cx.scope_mod].structs.keys())
+	cands.extend(cx.scopes[cx.scope_mod].enums.keys())
 	cands.extend(cx.type_subst.keys())
 
 	near := suggest_closest(name, cands)
@@ -585,10 +585,10 @@ fn is_known_type_name(cx Checker, name String) Bool {
 	if cx.type_subst.contains(
 		name
 	) { return true }
-	if cx.struct_index.contains(
+	if cx.struct_id(
 		name
-	) { return true }
-	if cx.enum_index.contains(name) { return true }
+	) != null { return true }
+	if cx.enum_id(name) != null { return true }
 
 	return false
 }
@@ -696,7 +696,7 @@ export fn report_unknown_member(
 			members.extend(st.field_names.clone())
 
 			prefix := f"{st.name}__"
-			for fk in cx.fn_index.keys() {
+			for fk in cx.fn_names() {
 				if fk.starts_with(prefix) {
 					members.append(fk.slice(prefix.length(), fk.length()))
 				}
@@ -708,7 +708,7 @@ export fn report_unknown_member(
 		if idx >= 0 and idx < cx.hir.enums.length() {
 			en := cx.hir.enums[idx]
 			prefix := f"{en.name}__"
-			for fk in cx.fn_index.keys() {
+			for fk in cx.fn_names() {
 				if fk.starts_with(prefix) {
 					members.append(fk.slice(prefix.length(), fk.length()))
 				}

@@ -21,7 +21,11 @@ import (
 	read_fn_param_var,
 	read_fn_ret_node,
 	ret_is_borrow from "./check_helpers.ms",
-	Checker, ConstDeclRef, MethodDeclRef, checker_new from "./check_state.ms",
+	Checker,
+	ConstDeclRef,
+	MethodDeclRef,
+	ModuleScope,
+	checker_new from "./check_state.ms",
 	coerce_expr from "./check_types.ms",
 	HIR_NONE,
 	HK_BLOCK,
@@ -233,22 +237,26 @@ fn register_project_structs(
 		}
 	}
 
-	cx.mod_struct_scopes = []
-	cx.mod_enum_scopes = []
-
+	cx.scopes = []
 	for mi in 0..graph.modules.length() {
-		var scope = load_import_structs(graph, mi, mod_structs)
-		if cx.hir.error_struct_ty != TY_ERROR and scope.get("Error") == null {
-			scope["Error"] = cx.hir.error_struct_ty - TY_STRUCT_BASE
-		}
-		cx.mod_struct_scopes.append(scope)
-		cx.mod_enum_scopes.append(load_import_structs(graph, mi, mod_enums))
+		cx.scopes.append(
+			module_scope(
+				cx.hir.error_struct_ty,
+				graph,
+				mi,
+				mod_structs,
+				mod_enums,
+				mod_consts,
+				mod_const_types,
+				mod_const_exprs,
+			)
+		)
 	}
 
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
-		si := cx.mod_struct_scopes[mi]
+		si := cx.scopes[mi].structs
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(
@@ -273,8 +281,7 @@ fn register_project_structs(
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
-		cx.struct_index = cx.mod_struct_scopes[mi].clone()
-		cx.enum_index = cx.mod_enum_scopes[mi].clone()
+		cx.scope_mod = mi
 
 		for decl in mod.ast.decls {
 			tag := mod.ast.tag(decl)
@@ -455,8 +462,7 @@ fn register_project_funcs(
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
-		cx.struct_index = cx.mod_struct_scopes[mi].clone()
-		cx.enum_index = cx.mod_enum_scopes[mi].clone()
+		cx.scope_mod = mi
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(decl) == NK_INTERFACE_DECL {
@@ -694,54 +700,50 @@ fn module_fn_scope(
 	return out
 }
 
-fn load_module_scope(
-	var cx Checker,
+// The scope of module `mi`, but for its functions, which are not registered yet: its
+// own structs, enums and constants, and the ones it imports under the names it gives
+// them. Every module has a scope, built once; checking a module only picks its scope.
+fn module_scope(
+	error_ty UInt32,
 	graph ProjectGraph,
 	mi Int,
-	mod_fns,
 	mod_structs,
 	mod_enums List[Map[String, UInt32]],
 	mod_consts List[Map[String, Int]],
 	mod_const_types List[Map[String, UInt32]],
 	mod_const_exprs List[Map[String, ConstDeclRef]],
-) Void {
+) ModuleScope {
 	mod := graph.modules[mi]
-	cx.fn_index = cx.method_fns.clone()
-	for e in module_fn_scope(graph, mi, mod_fns).entries() {
-		cx.fn_index[e.key.clone()] = e.value
+	var scope = ModuleScope(
+		structs: load_import_structs(graph, mi, mod_structs),
+		enums: load_import_structs(graph, mi, mod_enums),
+		consts: mod_consts[mi].clone(),
+		const_types: mod_const_types[mi].clone(),
+		const_exprs: mod_const_exprs[mi].clone(),
+	)
+	if error_ty != TY_ERROR and scope.structs.get("Error") == null {
+		scope.structs["Error"] = error_ty - TY_STRUCT_BASE
 	}
-	cx.struct_index = mod_structs[mi].clone()
-	if cx.hir.error_struct_ty != TY_ERROR and cx.struct_index.get("Error") == null {
-		cx.struct_index["Error"] = cx.hir.error_struct_ty - TY_STRUCT_BASE
-	}
-	cx.enum_index = mod_enums[mi].clone()
-	cx.consts = mod_consts[mi].clone()
-	cx.const_types = mod_const_types[mi].clone()
-	cx.const_exprs = mod_const_exprs[mi].clone()
 
 	for imp in mod.ast.imports() {
 		dep := mod.spec_to_dep.get(imp.path)
 		if dep == null { continue }
 
 		di := dep.to_int()
-		sid := mod_structs[di].get(imp.orig)
-		if sid != null { cx.struct_index[imp.alias.clone()] = sid }
-
-		eid := mod_enums[di].get(imp.orig)
-		if eid != null { cx.enum_index[imp.alias.clone()] = eid }
-
 		cv := mod_consts[di].get(imp.orig)
 
 		if cv != null {
-			cx.consts[imp.alias.clone()] = cv
+			scope.consts[imp.alias.clone()] = cv
 
 			ct := mod_const_types[di].get(imp.orig)
-			if ct != null { cx.const_types[imp.alias.clone()] = ct }
+			if ct != null { scope.const_types[imp.alias.clone()] = ct }
 		}
 
 		ce := mod_const_exprs[di].get(imp.orig)
-		if ce != null { cx.const_exprs[imp.alias.clone()] = ce.clone() }
+		if ce != null { scope.const_exprs[imp.alias.clone()] = ce.clone() }
 	}
+
+	return scope
 }
 
 // Records the checked type of each constant `mod` declares: the one written, else the
@@ -784,27 +786,13 @@ fn record_const_types(var cx Checker, mod Module, known Map[String, UInt32]) Voi
 fn check_all_defaults(
 	var cx Checker,
 	graph ProjectGraph,
-	mod_fns,
 	mod_structs,
-	mod_enums List[Map[String, UInt32]],
-	mod_consts List[Map[String, Int]],
 	mod_const_types List[Map[String, UInt32]],
-	mod_const_exprs List[Map[String, ConstDeclRef]],
 ) Void {
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
-		load_module_scope(
-			cx,
-			graph,
-			mi,
-			mod_fns,
-			mod_structs,
-			mod_enums,
-			mod_consts,
-			mod_const_types,
-			mod_const_exprs,
-		)
+		cx.scope_mod = mi
 		cx.type_subst = Map[String, UInt32]()
 		if not mod.is_stdlib { record_const_types(cx, mod, mod_const_types[mi]) }
 
@@ -883,17 +871,7 @@ fn check_all_defaults(
 		// A module's scope is built once for the run of its functions, not once per
 		// function.
 		if mi != loaded {
-			load_module_scope(
-				cx,
-				graph,
-				mi,
-				mod_fns,
-				mod_structs,
-				mod_enums,
-				mod_consts,
-				mod_const_types,
-				mod_const_exprs,
-			)
+			cx.scope_mod = mi
 			loaded = mi
 		}
 
@@ -1251,9 +1229,8 @@ fn check_project_hir_opts(
 		mod_const_exprs,
 	)
 	register_project_funcs(cx, graph, mod_structs, mod_enums, mod_fns)
-	cx.mod_fn_scopes = []
 	for mi in 0..graph.modules.length() {
-		cx.mod_fn_scopes.append(module_fn_scope(graph, mi, mod_fns))
+		cx.scopes[mi].fns = module_fn_scope(graph, mi, mod_fns)
 	}
 
 	var test_fids = List[UInt32]()
@@ -1328,16 +1305,7 @@ fn check_project_hir_opts(
 		}
 	}
 
-	check_all_defaults(
-		cx,
-		graph,
-		mod_fns,
-		mod_structs,
-		mod_enums,
-		mod_consts,
-		mod_const_types,
-		mod_const_exprs,
-	)
+	check_all_defaults(cx, graph, mod_structs, mod_const_types)
 
 	if include_tests and not test_fids.is_empty() {
 		cx.pending_funcs.append(run_files)
@@ -1395,17 +1363,7 @@ fn check_project_hir_opts(
 			}
 
 			if mi != loaded {
-				load_module_scope(
-					cx,
-					graph,
-					mi,
-					mod_fns,
-					mod_structs,
-					mod_enums,
-					mod_consts,
-					mod_const_types,
-					mod_const_exprs,
-				)
+				cx.scope_mod = mi
 				loaded = mi
 			}
 
