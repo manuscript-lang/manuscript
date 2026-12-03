@@ -18,7 +18,7 @@ import (
 	NS_ERR_SLOT,
 	NS_KEY_DESC,
 	NS_VALUE_DESC,
-	NS_VAL_DESC from "@natives/native_sigs.ms",
+	NS_VAL_DESC from "@natives/native_sig_types.ms",
 )
 
 // The runtime function a generic extern instance (`msrt_promise_put__M3`) stands for.
