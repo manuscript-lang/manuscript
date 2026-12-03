@@ -6,6 +6,7 @@
 // it loads the parameters, calls the function and stores the result. Backends see only
 // the two ops. Runs last, after inlining and pruning.
 import (
+	frame_bound from "./frame.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_FN_BASE,
@@ -34,10 +35,14 @@ import (
 	span_none from "@syntax/span.ms",
 )
 
-// The words a frame may use below the stack pointer before the check asks for a new
-// segment. Matches C's bound for a small frame: one word for every value the function
-// makes.
-STACK_WORD Int := 8
+// A function whose frame is above this many bytes is checked even when it cannot
+// recurse: the check of the function above it leaves only a small headroom, and a
+// callee with a larger frame would step over the guard page.
+LARGE_FRAME Int := 8192
+// A frame above this many bytes, once allocated, may already sit below the guard page,
+// and the grow path could not run in it. The function keeps its place and becomes the
+// check; its body moves to `<name>.body`.
+STUB_FRAME Int := 16384
 
 // Where the walk over a function's direct calls stopped.
 type Cursor {
@@ -259,13 +264,12 @@ fn shift_blocks(var f MirFunc) Void {
 
 // Puts the check first in `f`: the new block 0 asks `stack.low` and either runs the old
 // entry, now block 1, or the cold grow path, which runs `shim` on a new segment.
-fn add_check(var f MirFunc, shim_id, frame UInt32) Void {
+fn add_check(var f MirFunc, shim_id, frame, headroom UInt32) Void {
 	argc := f.param_count.to_int()
 	shift_blocks(f)
 
 	grow := f.new_block()
 	cont := id32(1)
-	headroom := id32(f.ops.length() * STACK_WORD)
 	low := f.emit(0, MOP_STACK_LOW, MIR_TY_BOOL, headroom, 0, span_none())
 	branch_ex := f.push_extra(grow)
 	_c := f.push_extra(cont)
@@ -312,8 +316,50 @@ fn add_check(var f MirFunc, shim_id, frame UInt32) Void {
 	f.blocks[grow.to_int()].cold = true
 }
 
-// Adds the stack check to every function that can recurse. Returns whether any function
-// changed.
+// `f` becomes the check and the grow path; its code is the new function `<name>.body`, which
+// the check calls when the stack has room. Returns the stub.
+fn split_body(var mod MirModule, f MirFunc) MirFunc {
+	var body = f.clone()
+	body.name = f"{f.name}.body"
+	body.exported = false
+
+	body_id := id32(mod.funcs.length())
+	mod.funcs.append(body)
+
+	var stub = mir_func_new(
+		f.name.clone(),
+		f.exported,
+		f.param_count,
+		(0..f.param_count.to_int()).map(p => f.local_types[p]),
+		f.ret_type,
+	)
+	stub.param_is_var = f.param_is_var.clone()
+	stub.span = f.span.clone()
+
+	b := stub.new_block()
+	argc := f.param_count.to_int()
+	call_ex := stub.push_extra(id32(argc))
+
+	for p in 0..argc {
+		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+		op := if is_var { MOP_LOCAL_ADDR } else { MOP_LOCAL_LOAD }
+		arg := stub.emit(b, op, f.local_types[p], id32(p), 0, span_none())
+		_e := stub.push_extra(arg)
+	}
+
+	result := stub.emit(b, MOP_CALL, f.ret_type, body_id, call_ex, span_none())
+	stub.terminate(
+		b,
+		MOP_RET,
+		if f.ret_type == MIR_TY_VOID { MIR_NONE } else { result },
+		0,
+		span_none(),
+	)
+	return stub
+}
+
+// Adds the stack check to every function that can recurse, and to every function with a
+// large frame. Returns whether any function changed.
 export fn insert_stack_checks(var mod MirModule) Bool {
 	recursive := recursive_funcs(mod.funcs)
 	var made = Map[String, UInt32]()
@@ -322,12 +368,21 @@ export fn insert_stack_checks(var mod MirModule) Bool {
 
 	for fi in 0..count {
 		f := mod.funcs[fi].clone()
-		if not has_body(f) or not (recursive[fi] or calls_indirectly(f)) { continue }
+		if not has_body(f) { continue }
+
+		bound := frame_bound(mod, f)
+		if not (recursive[fi] or calls_indirectly(f) or bound > LARGE_FRAME) { continue }
 
 		frame := frame_struct(mod, f, made)
 		shim_id := id32(mod.funcs.length())
 		mod.funcs.append(make_shim(f, fi, frame))
-		add_check(mod.funcs[fi], shim_id, frame)
+
+		if bound > STUB_FRAME {
+			stub := split_body(mod, f)
+			mod.funcs[fi] = stub
+		}
+
+		add_check(mod.funcs[fi], shim_id, frame, id32(bound))
 		changed = true
 	}
 
