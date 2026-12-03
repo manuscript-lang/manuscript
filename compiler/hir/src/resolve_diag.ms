@@ -417,8 +417,7 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 	cands.extend(cx.scopes[cx.scope_mod].consts.keys())
 	cands.extend(cx.scopes[cx.scope_mod].const_exprs.keys())
 	cands.extend(cx.fn_names().filter(k => not k.contains("__")))
-	cands.extend(cx.scopes[cx.scope_mod].structs.keys())
-	cands.extend(cx.scopes[cx.scope_mod].enums.keys())
+	cands.extend(["print", "ok_or"])
 
 	near := suggest_closest(name, cands)
 

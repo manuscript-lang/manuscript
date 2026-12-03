@@ -477,6 +477,36 @@ fn report_uninferred_callback(
 	)
 }
 
+// The index of a list or bytes read, which must be an Int.
+fn checked_index(var cx Checker, ast Ast, node, idx UInt32) UInt32 {
+	at := coerce_expr(cx, idx, TY_INT, ast.span(node).clone())
+	found := cx.hir.ty(at)
+	if found != TY_INT and not cx.has_error_ty(found) {
+		cx.report(
+			ast.span(node).clone(),
+			"MS3001",
+			f"expected Int, found {type_show(cx.hir, found)}",
+		)
+	}
+	return at
+}
+
+// Reports the types a function literal writes that do not exist.
+fn check_lambda_type_unknowns(var cx Checker, ast Ast, node UInt32) Void {
+	ex := ast.lhs(node).to_int()
+	pcount := ast.extra[ex].to_int()
+	if ex + 1 + pcount >= ast.extra.length() or ast.extra[ex + 1 + pcount] != 1 { return }
+
+	for k in 0..pcount + 1 {
+		at := ex + 2 + pcount + k
+		if at >= ast.extra.length() or ast.extra[at] == AST_NONE { continue }
+
+		if resolve_type_node(cx, ast, ast.extra[at]) == TY_ERROR {
+			check_type_node_unknowns(cx, ast, ast.extra[at])
+		}
+	}
+}
+
 fn check_lambda(
 	var cx Checker,
 	ast Ast,
@@ -530,21 +560,27 @@ fn check_lambda(
 		pvars.append(var_at + k < ast.extra.length() and ast.extra[var_at + k] == 1)
 
 		var pt = TY_ERROR
+		var written_bad = false
 
 		if has_types and ex + 2 + pcount + k < ast.extra.length() {
 			tn := ast.extra[ex + 2 + pcount + k]
 
 			if tn != AST_NONE {
 				pt = resolve_type_node(cx, ast, tn)
-				if pt == TY_ERROR { check_type_node_unknowns(cx, ast, tn) }
+
+				if pt == TY_ERROR {
+					check_type_node_unknowns(cx, ast, tn)
+					written_bad = true
+				}
 			}
 		}
 
 		if pt == TY_ERROR and k < exp_params.length() { pt = exp_params[k] }
 		if pt == TY_ERROR {
 			// A context whose parameter type is already an error was reported
-			// where that type failed; only a missing context is new here.
-			if k >= exp_params.length() {
+			// where that type failed, and so was a written type that does not
+			// exist; only a missing context is new here.
+			if k >= exp_params.length() and not written_bad {
 				report_uninferred_callback(cx, ast, node, k, pnames[k])
 			}
 		}
@@ -3866,7 +3902,7 @@ fn check_for_iterator(
 		cx.report(
 			span.clone(),
 			"MS3000",
-			f"`for` needs a list, a range, or a value with a `next` method, found {type_show(cx.hir, ity)}",
+			f"for requires List, Set, Map, a ReadStream, or an Iterator, found {type_show(cx.hir, ity)}; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with 'var fn next() T?!' and 'var fn close() Void!', or Iterator with 'var fn next() T?'",
 		)
 		return HIR_NONE
 	}
@@ -4079,12 +4115,17 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		target := check_expr(cx, ast, ast.lhs(node))
 		idx := check_expr(cx, ast, ast.rhs(node))
 		tty := cx.hir.ty(target)
+
 		if is_list_ty(tty) {
-			return cx.hir.add_node(HK_LIST_GET, cx.list_elem(tty), target, idx, span)
+			at := checked_index(cx, ast, ast.rhs(node), idx)
+			return cx.hir.add_node(HK_LIST_GET, cx.list_elem(tty), target, at, span)
 		}
+
 		if tty == TY_BYTES {
-			return emit_bytes_index(cx, target, idx, span)
+			at := checked_index(cx, ast, ast.rhs(node), idx)
+			return emit_bytes_index(cx, target, at, span)
 		}
+
 		if is_map_ty(tty) {
 			return emit_map_index(cx, target, tty, idx, span)
 		}
@@ -4237,7 +4278,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				cx.report(
 					span.clone(),
 					"MS3000",
-					f"unary `-` requires Int or Float, found {type_show(cx.hir, oty)}",
+					f"unary - requires a numeric operand, found {type_show(cx.hir, oty)}",
 				)
 			}
 			cx.bump_purity(PURITY_PARTIAL)
@@ -7550,6 +7591,18 @@ fn check_call(
 		// An unknown name is no call: control returns from it as far as the checker can
 		// tell, where a call it could not type may never return.
 		report_unknown_binding(cx, span.clone(), name)
+
+		// A function literal among the arguments still has its written types looked up.
+		for k in 0..ast.extra[ex].to_int() {
+			arg := ast.extra[ex + 1 + k]
+			value := if ast.tag(arg) == NK_NAMED_ARG {
+				ast.rhs(arg)
+			} else {
+				arg
+			}
+			if ast.tag(value) == NK_LAMBDA { check_lambda_type_unknowns(cx, ast, value) }
+		}
+
 		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 	}
 
