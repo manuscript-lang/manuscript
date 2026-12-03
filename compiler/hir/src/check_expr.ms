@@ -5065,9 +5065,31 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	return HIR_NONE
 }
 
+// Whether a known type cannot be matched: only an enum, an interface value, an
+// Optional, a Result, Int, String or Bool can.
+fn unmatchable(cx Checker, ty UInt32) Bool {
+	if ty == TY_ERROR or cx.has_error_ty(
+		ty
+	) { return false }
+	if is_enum_ty(ty) or is_nullable_ty(ty) or is_result_ty(ty) { return false }
+	if ty == TY_INT or ty == TY_STRING or ty == TY_BOOL or ty == TY_VOID { return false }
+
+	return not cx.iface_types.contains(ty)
+}
+
 fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
+
+	if unmatchable(cx, scrut_ty) {
+		cx.report(
+			span,
+			"MS3000",
+			f"match requires an alternative, contract view, Int, String or Bool, found {type_show(cx.hir, scrut_ty)}; match on a type with cases, or use if/else",
+		)
+		return HIR_NONE
+	}
+
 	scrut_lid := cx.declare_local("__match_scrut", scrut_ty, false)
 	scrut_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, scrut_lid, scrut, span.clone())
 	scrut_ref := cx.hir.add_node(HK_LOCAL_GET, scrut_ty, scrut_lid, 0, span.clone())
