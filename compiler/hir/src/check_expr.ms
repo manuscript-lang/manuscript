@@ -6173,10 +6173,77 @@ fn report_not_a_field(var cx Checker, ast Ast, member UInt32) Void {
 }
 
 fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32 {
+	return lvalue_ptr_in(cx, ast, expr, expr, span)
+}
+
+// The written place, as the source has it, for a message about changing it.
+fn place_text(cx Checker, ast Ast, place, root UInt32) String {
+	at := ast.span(place)
+	file := at.file.to_int()
+	if file < cx.sources.length() and at.end.to_int() <= cx.sources[file].length() {
+		return cx.sources[file].slice(at.start.to_int(), at.end.to_int())
+	}
+
+	return ast.strings.get(ast.lhs(root)).clone()
+}
+
+// A change through a binding that is not `var`: a parameter, a receiver, or an
+// immutable local (`place` is the whole place written, `root` its binding).
+fn report_immutable_change(var cx Checker, ast Ast, place, root, lid UInt32) Void {
+	vname := ast.strings.get(ast.lhs(root)).clone()
+	shown := place_text(cx, ast, place, root)
+	at := ast.span(root).clone()
+	is_param := (
+		cx.active_fn >= 0
+		and not cx.in_lambda
+		and lid.to_int() < cx.hir.funcs[cx.active_fn].param_names.length()
+	)
+
+	if is_param {
+		decl := cx.fn_decl_nodes[cx.active_fn]
+		decl_at := cx.mod_asts[cx.body_mod_ids[cx.active_fn]].span(decl).clone()
+		is_recv := vname == "self" and lid == 0
+		var message = f"cannot change `{shown}`: parameter `{vname}` is not declared var; write `var {vname} <Type>` in the signature"
+
+		// `var ` goes before the parameter's name, or after `fn ` for a receiver.
+		var offset = decl_at.start + 3
+
+		if is_recv {
+			message = f"cannot change `{shown}`: this method does not change its receiver; write `fn var` in its declaration to allow that"
+		} else {
+			recv := if cx.hir.funcs[cx.active_fn].param_names[0] == "self" { 1 } else { 0 }
+			offset = cx.mod_asts[cx.body_mod_ids[cx.active_fn]].fn_param_start(
+				decl,
+				lid.to_int() - recv,
+			)
+		}
+
+		cx.report_with_fix(
+			at,
+			"MS3000",
+			message,
+			Span(decl_at.file, offset, offset),
+			"var ",
+		)
+		return
+	}
+
+	message := f"cannot change `{shown}`: `{vname}` is an immutable binding, immutable including its contents; declare it `var {vname}` to change it"
+	head := cx.let_fix_spans.get(lid)
+
+	if head != null {
+		cx.report_with_fix(at, "MS3060", message, head.clone(), f"var {vname} =")
+		return
+	}
+
+	cx.report(at, "MS3060", message)
+}
+
+fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UInt32 {
 	t := ast.tag(expr)
 
 	if t == NK_TRY {
-		inner_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		inner_ptr := lvalue_ptr_in(cx, ast, ast.lhs(expr), place, span.clone())
 		if inner_ptr == HIR_NONE { return HIR_NONE }
 
 		oty := cx.hir.ty(inner_ptr)
@@ -6212,12 +6279,11 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 			return HIR_NONE
 		}
 
-		if not cx.local_mut[lid.to_int()] {
-			cx.report(
-				span.clone(),
-				"MS3060",
-				f"cannot mutate immutable binding `{vname}`; declare it with `var`",
-			)
+		if (
+			not cx.local_mut[lid.to_int()]
+			and not cx.has_error_ty(cx.local_types[lid.to_int()])
+		) {
+			report_immutable_change(cx, ast, place, expr, lid)
 		}
 		return cx.hir.add_node(
 			HK_LOCAL_ADDR,
@@ -6229,7 +6295,7 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 	}
 
 	if t == NK_MEMBER {
-		base_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		base_ptr := lvalue_ptr_in(cx, ast, ast.lhs(expr), place, span.clone())
 		if base_ptr == HIR_NONE { return HIR_NONE }
 
 		sty := cx.hir.ty(base_ptr)
@@ -6254,7 +6320,7 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 	}
 
 	if t == NK_INDEX {
-		base_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		base_ptr := lvalue_ptr_in(cx, ast, ast.lhs(expr), place, span.clone())
 		if base_ptr == HIR_NONE { return HIR_NONE }
 
 		lty := cx.hir.ty(base_ptr)

@@ -106,3 +106,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Runtime scalar operations are MIR instructions, not calls](runtime-scalar-ops-are-mir-instructions.md): `scalar_ops.ms` replaces annotated bit, wrapping and Float rounding natives; hashing 30x gap.
 - [An indexed Int list literal is static data](an-indexed-int-list-literal-is-static-data.md): `MOP_LIST_CONST_VIEW`; module list constants are no longer rebuilt and leaked per read.
 - [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
+- [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
