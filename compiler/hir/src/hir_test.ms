@@ -1035,7 +1035,11 @@ test "an if with ok or error beside a result takes that result type" {
 
 test "a call of a Never function has type Never and fits any expected type" {
 	src := """
-		fn stop(message String) Never { ... }
+		fn stop(message String) Never {
+			while true {
+				continue
+			}
+		}
 		fn pick(c Bool) Int {
 			return if c { 1 } else { stop("no") }
 		}
@@ -1052,7 +1056,11 @@ test "a call of a Never function has type Never and fits any expected type" {
 
 test "a Never arm does not decide the type of a match" {
 	src := """
-		fn stop(message String) Never { ... }
+		fn stop(message String) Never {
+			while true {
+				continue
+			}
+		}
 		fn pick(x Int) Int {
 			return match x {
 				0 => stop("zero")
@@ -1234,6 +1242,14 @@ test "a generic type instance is shown with its arguments" {
 		if f.name == "keep" { shown = f.param_types.map(t => type_show(hir, t)) }
 	}
 	expect_equal(shown, ["Box[Int]"])?
+}
+
+test "Bytes([]) takes an empty list literal" {
+	src := """
+		fn empty() Bytes => Bytes([])
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
 
 test "Bytes([...]) and List[UInt8] coerce list literal elements to UInt8" {

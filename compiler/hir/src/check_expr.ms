@@ -2602,6 +2602,35 @@ fn report_uninferred_type_arguments(
 	}
 }
 
+// A function argument for a callback parameter written as a function type, with another
+// parameter count: reported at the argument, and it binds nothing.
+fn report_callback_arity(
+	var cx Checker,
+	callee_ast Ast,
+	pt_node,
+	actual UInt32,
+	move at Span,
+) Bool {
+	if callee_ast.tag(
+		pt_node
+	) != NK_TYPE_FN or not is_fn_ty(actual) { return false }
+
+	want := callee_ast.extra[callee_ast.lhs(pt_node).to_int()].to_int()
+	have := cx.hir.fn_sig_params[fn_ty_idx(actual)].length()
+	if want == have { return false }
+
+	cx.report(
+		at,
+		"MS3000",
+		f"callback mismatch: the function takes {count_text(have)} but this position expects {want}; pass a function with {count_text(want)}, or wrap it in a closure that supplies the rest",
+	)
+	return true
+}
+
+fn count_text(
+	count Int
+) String => if count == 1 { "1 parameter" } else { f"{count} parameters" }
+
 fn infer_generic_fn_call(
 	var cx Checker,
 	base_fid UInt32,
@@ -2716,6 +2745,16 @@ fn infer_generic_fn_call(
 		while cx.hir.diags.length() > saved_diags {
 			void cx.hir.diags.pop()
 		}
+		if report_callback_arity(
+			cx,
+			callee_ast,
+			pt_node,
+			aty,
+			call_ast.span(val_a).clone(),
+		) {
+			continue
+		}
+
 		infer_type_bindings(cx, callee_ast, mi, pt_node, aty, tparam_set, inferred)
 	}
 
@@ -3339,6 +3378,18 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_ASSIGN {
 		name := ast.strings.get(ast.lhs(node)).clone()
+
+		// The target is read before the value, so its findings come first.
+		target_id := cx.locals.get(name)
+		immutable_first := (
+			name != "_"
+			and target_id != null
+			and not cx.local_mut[target_id.to_int()]
+		)
+		if immutable_first {
+			report_immutable_assign(cx, name, target_id or 0, span.clone())
+		}
+
 		raw_rhs := check_expr(cx, ast, ast.rhs(node))
 		if name == "_" {
 			return cx.emit_discard_close(raw_rhs, span)
@@ -3352,22 +3403,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		id := found
-
-		if not cx.local_mut[id.to_int()] {
-			message := f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'"
-			head := cx.let_fix_spans.get(id)
-
-			if head != null {
-				cx.report_with_fix(
-					span.clone(),
-					"MS3060",
-					message,
-					head.clone(),
-					f"var {name} =",
-				)
-			} else {
-				cx.report(span.clone(), "MS3060", message)
-			}
+		if not cx.local_mut[id.to_int()] and not immutable_first {
+			report_immutable_assign(cx, name, id, span.clone())
 		}
 
 		lty := cx.local_types[id.to_int()]
@@ -3455,7 +3492,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		// A member that is not a field of a type value cannot be assigned: its base
 		// is unknown, or its name is not a field.
-		if ast.tag(target) == NK_MEMBER and cx.hir.diags.length() > diags_before {
+		if ast.tag(target) == NK_MEMBER {
 			report_not_a_field(cx, ast, target)
 		}
 		if cx.hir.diags.length() == diags_before {
@@ -5624,19 +5661,76 @@ fn unmatchable(cx Checker, ty UInt32) Bool {
 	return not cx.iface_types.contains(ty)
 }
 
+// Whether two arms of a match give values of kinds that cannot be one type: text,
+// a number, a Bool. Anything that converts (Optional, Result, widths, interfaces)
+// is left to the conversion.
+fn arms_disagree(first, other UInt32) Bool {
+	if first == other { return false }
+	return (
+		value_kind(first) != 0
+		and value_kind(other) != 0
+		and value_kind(first) != value_kind(other)
+	)
+}
+
+fn value_kind(ty UInt32) Int {
+	if ty == TY_STRING { return 1 }
+	if ty == TY_BOOL { return 2 }
+	if is_int_type(ty) { return 3 }
+	if ty == TY_FLOAT64 or ty == TY_FLOAT32 { return 4 }
+
+	return 0
+}
+
+// `x = value` where `x` is not `var`.
+fn report_immutable_assign(
+	var cx Checker,
+	name String,
+	id UInt32,
+	move span Span,
+) Void {
+	message := f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'"
+	head := cx.let_fix_spans.get(id)
+
+	if head != null {
+		cx.report_with_fix(span, "MS3060", message, head.clone(), f"var {name} =")
+		return
+	}
+
+	cx.report(span, "MS3060", message)
+}
+
 fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
 
 	if unmatchable(cx, scrut_ty) {
+		// The arms are checked for their flow only: C leaves their own errors
+		// unreported.
+		mark := cx.hir.diags.length()
+		arms := check_match_arms(cx, ast, node, scrut, span.clone())
+		while cx.hir.diags.length() > mark {
+			void cx.hir.diags.pop()
+		}
 		cx.report(
 			span,
 			"MS3000",
 			f"match requires an alternative, contract view, Int, String or Bool, found {type_show(cx.hir, scrut_ty)}; match on a type with cases, or use if/else",
 		)
-		return HIR_NONE
+		return arms
 	}
 
+	return check_match_arms(cx, ast, node, scrut, span)
+}
+
+fn check_match_arms(
+	var cx Checker,
+	ast Ast,
+	node,
+	scrut UInt32,
+	move span Span,
+) UInt32 {
+	scrut_ty := cx.hir.ty(scrut)
 	scrut_lid := cx.declare_local("__match_scrut", scrut_ty, false)
 	scrut_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, scrut_lid, scrut, span.clone())
 	scrut_ref := cx.hir.add_node(HK_LOCAL_GET, scrut_ty, scrut_lid, 0, span.clone())
@@ -5834,10 +5928,19 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		cx.locals = saved_locals
 
 		bty := branch_value_ty(cx.hir, body_hir)
-		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID { res_ty = bty }
-		if is_unfixed_enum(cx, res_ty) and is_instance_of_enum(cx, bty, res_ty) {
+
+		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID {
 			res_ty = bty
+		} else if is_unfixed_enum(cx, res_ty) and is_instance_of_enum(cx, bty, res_ty) {
+			res_ty = bty
+		} else if arms_disagree(res_ty, bty) {
+			cx.report(
+				ast.span(body_ast).clone(),
+				"MS3001",
+				f"expected {type_show(cx.hir, res_ty)}, found {type_show(cx.hir, bty)}",
+			)
 		}
+
 		arm_bodies.append(body_hir)
 
 		if bare_bind_def != HIR_NONE {
@@ -6163,10 +6266,77 @@ fn report_not_a_field(var cx Checker, ast Ast, member UInt32) Void {
 }
 
 fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32 {
+	return lvalue_ptr_in(cx, ast, expr, expr, span)
+}
+
+// The written place, as the source has it, for a message about changing it.
+fn place_text(cx Checker, ast Ast, place, root UInt32) String {
+	at := ast.span(place)
+	file := at.file.to_int()
+	if file < cx.sources.length() and at.end.to_int() <= cx.sources[file].length() {
+		return cx.sources[file].slice(at.start.to_int(), at.end.to_int())
+	}
+
+	return ast.strings.get(ast.lhs(root)).clone()
+}
+
+// A change through a binding that is not `var`: a parameter, a receiver, or an
+// immutable local (`place` is the whole place written, `root` its binding).
+fn report_immutable_change(var cx Checker, ast Ast, place, root, lid UInt32) Void {
+	vname := ast.strings.get(ast.lhs(root)).clone()
+	shown := place_text(cx, ast, place, root)
+	at := ast.span(root).clone()
+	is_param := (
+		cx.active_fn >= 0
+		and not cx.in_lambda
+		and lid.to_int() < cx.hir.funcs[cx.active_fn].param_names.length()
+	)
+
+	if is_param {
+		decl := cx.fn_decl_nodes[cx.active_fn]
+		decl_at := cx.mod_asts[cx.body_mod_ids[cx.active_fn]].span(decl).clone()
+		is_recv := vname == "self" and lid == 0
+		var message = f"cannot change `{shown}`: parameter `{vname}` is not declared var; write `var {vname} <Type>` in the signature"
+
+		// `var ` goes before the parameter's name, or after `fn ` for a receiver.
+		var offset = decl_at.start + 3
+
+		if is_recv {
+			message = f"cannot change `{shown}`: this method does not change its receiver; write `fn var` in its declaration to allow that"
+		} else {
+			recv := if cx.hir.funcs[cx.active_fn].param_names[0] == "self" { 1 } else { 0 }
+			offset = cx.mod_asts[cx.body_mod_ids[cx.active_fn]].fn_param_start(
+				decl,
+				lid.to_int() - recv,
+			)
+		}
+
+		cx.report_with_fix(
+			at,
+			"MS3000",
+			message,
+			Span(decl_at.file, offset, offset),
+			"var ",
+		)
+		return
+	}
+
+	message := f"cannot change `{shown}`: `{vname}` is an immutable binding, immutable including its contents; declare it `var {vname}` to change it"
+	head := cx.let_fix_spans.get(lid)
+
+	if head != null {
+		cx.report_with_fix(at, "MS3060", message, head.clone(), f"var {vname} =")
+		return
+	}
+
+	cx.report(at, "MS3060", message)
+}
+
+fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UInt32 {
 	t := ast.tag(expr)
 
 	if t == NK_TRY {
-		inner_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		inner_ptr := lvalue_ptr_in(cx, ast, ast.lhs(expr), place, span.clone())
 		if inner_ptr == HIR_NONE { return HIR_NONE }
 
 		oty := cx.hir.ty(inner_ptr)
@@ -6202,12 +6372,11 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 			return HIR_NONE
 		}
 
-		if not cx.local_mut[lid.to_int()] {
-			cx.report(
-				span.clone(),
-				"MS3060",
-				f"cannot mutate immutable binding `{vname}`; declare it with `var`",
-			)
+		if (
+			not cx.local_mut[lid.to_int()]
+			and not cx.has_error_ty(cx.local_types[lid.to_int()])
+		) {
+			report_immutable_change(cx, ast, place, expr, lid)
 		}
 		return cx.hir.add_node(
 			HK_LOCAL_ADDR,
@@ -6219,7 +6388,7 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 	}
 
 	if t == NK_MEMBER {
-		base_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		base_ptr := lvalue_ptr_in(cx, ast, ast.lhs(expr), place, span.clone())
 		if base_ptr == HIR_NONE { return HIR_NONE }
 
 		sty := cx.hir.ty(base_ptr)
@@ -6244,7 +6413,7 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 	}
 
 	if t == NK_INDEX {
-		base_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		base_ptr := lvalue_ptr_in(cx, ast, ast.lhs(expr), place, span.clone())
 		if base_ptr == HIR_NONE { return HIR_NONE }
 
 		lty := cx.hir.ty(base_ptr)
@@ -7071,7 +7240,12 @@ fn check_call(
 		}
 
 		if argc >= 1 {
-			arg0 := check_expr(cx, ast, ast.extra[ex + 1])
+			arg0 := check_expr_expected(
+				cx,
+				ast,
+				ast.extra[ex + 1],
+				cx.intern_list_ty(TY_UINT8),
+			)
 			aty := cx.hir.ty(arg0)
 
 			for k in 1..argc {

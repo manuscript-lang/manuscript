@@ -105,4 +105,9 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A literal takes the type it is written for](a-literal-takes-the-type-it-is-written-for.md): map literals follow the annotation, so `Int?` values keep their type.
 - [Runtime scalar operations are MIR instructions, not calls](runtime-scalar-ops-are-mir-instructions.md): `scalar_ops.ms` replaces annotated bit, wrapping and Float rounding natives; hashing 30x gap.
 - [An indexed Int list literal is static data](an-indexed-int-list-literal-is-static-data.md): `MOP_LIST_CONST_VIEW`; module list constants are no longer rebuilt and leaked per read.
+- [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
+- [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
+- [Diagnostics are listed declaration by declaration](diagnostics-are-listed-declaration-by-declaration.md): body findings in walk order, fallthrough last, signatures first.
+- [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
+- [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
 - [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.
