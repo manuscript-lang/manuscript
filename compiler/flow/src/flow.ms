@@ -961,6 +961,8 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_MATCH {
 		self.operand(lhs, USE_READ)
 
+		scrut := self.place_of(lhs)
+		valued := self.hir.ty(id) != TY_VOID
 		ex := rhs.to_int()
 		var at = ex + 1
 		join := self.new_block()
@@ -974,14 +976,23 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			self.cur = arm
 			self.open_scope()
 
-			// A pattern binding views the scrutinee: a definition, not a move.
+			// A pattern binding views the scrutinee: it never owns the payload on its
+			// own.
 			for b in 0..bc {
 				bound := self.hir.extra[at + 3 + b * 2]
 				self.declare(bound)
-				self.emit(FE_DEF, bound, id)
+
+				if scrut != NO_PLACE and not self.flow.copies[bound.to_int()] {
+					self.flow.blocks[self.cur].events.append(
+						Event(FE_LOOK, scrut, id, bound)
+					)
+				} else {
+					self.flow.copies[bound.to_int()] = true
+					self.emit(FE_DEF, bound, id)
+				}
 			}
 
-			self.stmt(body)
+			self.branch(body, valued, use)
 			self.close_scope(id)
 			self.edge(self.cur, join)
 			at += 4 + bc * 2
@@ -994,9 +1005,11 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 	if tag == HK_LIST_MAP or tag == HK_LIST_FILTER or tag == HK_STR_FIND_CHAR {
 		ex := rhs.to_int()
-		self.operand(self.hir.extra[ex], USE_READ)
+		list_expr := self.hir.extra[ex]
+		self.operand(list_expr, USE_READ)
 
 		item := lhs
+		src := self.place_of(list_expr)
 		head := self.new_block()
 		run := self.new_block()
 		after := self.new_block()
@@ -1004,8 +1017,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		self.edge(head, run)
 		self.edge(head, after)
 		self.cur = run
-		self.emit(FE_DEF, item, id)
-		self.operand(self.hir.extra[ex + 1], USE_READ)
+
+		if src != NO_PLACE and not self.flow.copies[item.to_int()] {
+			self.flow.blocks[self.cur].events.append(Event(FE_LOOK, src, id, item))
+		} else {
+			self.flow.copies[item.to_int()] = true
+			self.emit(FE_DEF, item, id)
+		}
+
+		body_use := if tag == HK_LIST_MAP { USE_TAKE } else { USE_READ }
+		self.operand(self.hir.extra[ex + 1], body_use)
 		self.edge(self.cur, head)
 		self.cur = after
 		return
@@ -1024,7 +1045,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		self.edge(head, after)
 		self.cur = run
 		self.emit(FE_DEF, lhs, id)
-		self.operand(self.hir.extra[ex + 2], USE_READ)
+		self.operand(self.hir.extra[ex + 2], USE_TAKE)
 		self.edge(self.cur, head)
 		self.cur = after
 		return
