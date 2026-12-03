@@ -1440,6 +1440,33 @@ fn emit_indirect_call(
 	return cx.hir.add_node(HK_INDIRECT_CALL, ret_ty, callee_h, hir_ex, span)
 }
 
+// Whether `node` is `Optional.<case>`, the written form of a nullable's alternatives.
+fn is_optional_case(ast Ast, node UInt32, case_name String) Bool {
+	if ast.tag(node) != NK_MEMBER { return false }
+	if ast.strings.get(
+		ast.rhs(node)
+	) != case_name { return false }
+
+	recv := ast.lhs(node)
+	return ast.tag(recv) == NK_IDENT and ast.strings.get(ast.lhs(recv)) == "Optional"
+}
+
+// The arm binding `name` to the value a nullable scrutinee holds, for a bare name or
+// `Optional.some(name)`.
+fn nullable_arm_binding(
+	var cx Checker,
+	name String,
+	scrut_ty,
+	scrut_lid UInt32,
+	span Span,
+) UInt32 {
+	bty := nullable_inner(scrut_ty)
+	lid := cx.declare_local(name, bty, false)
+	sget := cx.hir.add_node(HK_LOCAL_GET, scrut_ty, scrut_lid, 0, span.clone())
+	bval := cx.hir.add_node(HK_NULLABLE_UNWRAP, bty, sget, 0, span.clone())
+	return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, lid, bval, span.clone())
+}
+
 // A method written over a receiver pattern (`fn Box[fn(Int) T].apply`) serves an
 // instance whose type arguments fit the pattern; the names the pattern leaves open are
 // what the instance's arguments bind. Answers the substitution, or null when the
@@ -5233,6 +5260,12 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 			pval = ast.lhs(pat_ast)
 		} else if ptag == NK_NULL_LIT {
 			pkind = PAT_NULL
+		} else if (
+			ptag == NK_MEMBER
+			and is_optional_case(ast, pat_ast, "null")
+			and is_nullable_ty(scrut_ty)
+		) {
+			pkind = PAT_NULL
 		} else if ptag == NK_MEMBER and is_enum_ty(scrut_ty) {
 			cname := ast.strings.get(ast.rhs(pat_ast)).clone()
 			cidx := find_enum_case(cx.hir.enums[enum_idx(scrut_ty)], cname)
@@ -5256,34 +5289,31 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 			}
 
 			if not matched_enum and cname != "_" {
-				var bty = scrut_ty
-				if is_nullable_ty(scrut_ty) { bty = nullable_inner(scrut_ty) }
-
-				lid := cx.declare_local(cname, bty, false)
-				sget := cx.hir.add_node(
-					HK_LOCAL_GET,
-					scrut_ty,
-					scrut_lid,
-					0,
-					span.clone(),
-				)
-				var bval = sget
 				if is_nullable_ty(scrut_ty) {
-					bval = cx.hir.add_node(
-						HK_NULLABLE_UNWRAP,
-						bty,
-						sget,
+					bare_bind_def = nullable_arm_binding(
+						cx,
+						cname,
+						scrut_ty,
+						scrut_lid,
+						span.clone(),
+					)
+				} else {
+					lid := cx.declare_local(cname, scrut_ty, false)
+					sget := cx.hir.add_node(
+						HK_LOCAL_GET,
+						scrut_ty,
+						scrut_lid,
 						0,
 						span.clone(),
 					)
+					bare_bind_def = cx.hir.add_node(
+						HK_LOCAL_DEF,
+						TY_VOID,
+						lid,
+						sget,
+						span.clone(),
+					)
 				}
-				bare_bind_def = cx.hir.add_node(
-					HK_LOCAL_DEF,
-					TY_VOID,
-					lid,
-					bval,
-					span.clone(),
-				)
 			}
 		} else if ptag == NK_CALL_EXPR {
 			pcallee := ast.lhs(pat_ast)
@@ -5297,7 +5327,21 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 				cname = ast.strings.get(ast.lhs(pcallee)).clone()
 			}
 
-			if is_result_ty(scrut_ty) and (cname == "ok" or cname == "error") {
+			if (
+				is_nullable_ty(scrut_ty)
+				and is_optional_case(ast, pcallee, "some")
+				and pargc == 1
+				and ast.tag(ast.extra[pex + 1]) == NK_IDENT
+			) {
+				bname := ast.strings.get(ast.lhs(ast.extra[pex + 1])).clone()
+				bare_bind_def = nullable_arm_binding(
+					cx,
+					bname,
+					scrut_ty,
+					scrut_lid,
+					span.clone(),
+				)
+			} else if is_result_ty(scrut_ty) and (cname == "ok" or cname == "error") {
 				pkind = if cname == "ok" { PAT_OK } else { PAT_ERR }
 
 				bty := if cname == "ok" {

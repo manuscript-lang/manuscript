@@ -1,4 +1,3 @@
-check diagnostics/accepted/accept-enum-choice-t
 check diagnostics/accepted/accept-fn-apply-item-int-int
 check diagnostics/accepted/accept-fn-apply-value-int-int
 check diagnostics/accepted/accept-type-box-t-3
@@ -7,7 +6,6 @@ check diagnostics/accepted/core-language-basics-expressions-2
 check diagnostics/accepted/core-language-errors-results-1
 check diagnostics/accepted/ordering-on-comparable-values
 check diagnostics/accepted/promise-borrowed-loop-binding
-check diagnostics/accepted/testdiagnosticsstatecauseandfix-32
 check diagnostics/accepted/testeffectsincluderecorddefaults-1
 check diagnostics/accepted/testpatternbindingadvisory-7
 check diagnostics/accepted/testrecursivetypespreserveinitializationandhash-15
