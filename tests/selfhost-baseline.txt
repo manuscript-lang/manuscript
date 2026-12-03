@@ -7,7 +7,6 @@ check diagnostics/accepted/core-language-basics-expressions-2
 check diagnostics/accepted/core-language-errors-results-1
 check diagnostics/accepted/ordering-on-comparable-values
 check diagnostics/accepted/promise-borrowed-loop-binding
-check diagnostics/accepted/testcollectionpreludeandshadowing-3
 check diagnostics/accepted/testdiagnosticsstatecauseandfix-32
 check diagnostics/accepted/testeffectsincluderecorddefaults-1
 check diagnostics/accepted/testpatternbindingadvisory-7
@@ -641,7 +640,6 @@ check diagnostics/types/string-view-stored
 check diagnostics/types/testcollectionpreludeandshadowing-11
 check diagnostics/types/testcollectionpreludeandshadowing-14
 check diagnostics/types/testcollectionpreludeandshadowing-15
-check diagnostics/types/testcollectionpreludeandshadowing-17
 check diagnostics/types/testcollectionpreludeandshadowing-8
 check diagnostics/types/testcollectionpreludeandshadowing-9
 check diagnostics/types/testcollectionsupportshadowingandcaselookup-6
@@ -731,8 +729,6 @@ check diagnostics/types/testparameterlessentrysignature-4
 check diagnostics/types/testpatternbindingadvisory-12
 check diagnostics/types/testpatternbindingadvisory-3
 check diagnostics/types/testpreluderetainscaseinferenceandlookuprules-1
-check diagnostics/types/testpreluderetainscaseinferenceandlookuprules-2
-check diagnostics/types/testpreluderetainscaseinferenceandlookuprules-3
 check diagnostics/types/testpreluderetainscaseinferenceandlookuprules-4
 check diagnostics/types/testrecursivedataandfinitetypeapplications-19
 check diagnostics/types/testrecursivetypespreserveinitializationandhash-10
@@ -752,7 +748,6 @@ check diagnostics/types/too-many-method-type-parameters
 check diagnostics/types/too-many-parameters
 check diagnostics/types/too-many-type-parameters
 check diagnostics/types/unary-sign-requires-number
-check diagnostics/types/uninferred-error-success
 check diagnostics/types/unsigned-append-range
 check diagnostics/types/unsigned-ints-reject
 check diagnostics/types/unsigned-uint64-reject
