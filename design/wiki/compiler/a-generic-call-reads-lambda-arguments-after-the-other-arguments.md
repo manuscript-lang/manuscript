@@ -20,4 +20,6 @@
 
 - A case still of the base enum's type at the end of its function reports MS3080 `cannot infer the type arguments of Opt for this case` (`report_unfixed_cases`); the speculative argument read in `infer_generic_fn_call` drops the cases it recorded. An unbound type parameter of a call is left unresolved (`TY_ERROR`) rather than defaulting to `Int`, and `infer_type_bindings` reads enum instances like struct instances.
 
-Open: `Choice[String].Found(v)` patterns, and `if`/`else` joins of an unfixed case.
+- A pattern written `Choice[String].Found(v)` parses its type arguments (`parse_single_pattern`) and, when they name an instance other than the matched one, reports MS3000 `pattern belongs to a different alternative` (`pattern_names_other_instance`).
+
+Open: `if`/`else` joins of an unfixed case, and `Choice[Int].None` written in an expression.
