@@ -309,12 +309,7 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 		}
 	}
 
-	var outside = List[Int]()
-	for p in facts.preds[hb] {
-		if not contains_block(builder, p) {
-			outside.append(p)
-		}
-	}
+	outside := facts.preds[hb].filter(p => not contains_block(builder, p))
 	if outside.length() != 1 { return false }
 
 	pre := outside[0]
@@ -575,29 +570,20 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	}
 
 	f.blocks[x].insts = List[UInt32]()
-	for id in setup {
-		f.blocks[pre].insts.append(id)
-	}
+	f.blocks[pre].insts.extend(setup)
 
 	// The builder block splits at the append: the element is stored, the reader's body
 	// runs, and its latch goes on with what followed the append.
 	sblk := f.blocks[s].clone()
 	at := pos_in(f, s, app)
-	var rest = List[UInt32]()
-	for k in (at + 1)..sblk.insts.length() {
-		rest.append(sblk.insts[k])
-	}
-
+	rest := sblk.insts.slice(at + 1, sblk.insts.length()).get()
 	after := f.new_block()
 	f.blocks[after.to_int()].insts = rest
 	f.blocks[after.to_int()].term = f.blocks[s].term
 	f.blocks[after.to_int()].cold = f.blocks[s].cold
 	f.blocks[after.to_int()].leaves = f.blocks[s].leaves
 
-	var kept = List[UInt32]()
-	for k in 0..at {
-		kept.append(sblk.insts[k])
-	}
+	var kept = sblk.insts.take(at)
 	kept.append(app)
 	f.blocks[s].insts = kept
 	f.blocks[s].term = MIR_NONE
