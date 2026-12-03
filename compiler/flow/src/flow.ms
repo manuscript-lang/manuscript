@@ -611,13 +611,19 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
+	if tag == HK_RES_ERR {
+		// An error value is always owned by the Result, even inside a `&T!` lender.
+		kept := not self.cloned[id.to_int()]
+		self.operand(lhs, if kept { USE_TAKE } else { USE_READ })
+		return
+	}
+
 	// A wrapper (or the unwrapping of one) keeps its operand as the value is kept: a
 	// new owner takes it, a call that only borrows the wrapper only reads it.
 	if (
 		tag == HK_NULLABLE_WRAP
 		or tag == HK_IFACE_BOX
 		or tag == HK_RES_OK
-		or tag == HK_RES_ERR
 		or tag == HK_RES_UNWRAP_OK
 		or tag == HK_RES_UNWRAP_ERR
 	) {
