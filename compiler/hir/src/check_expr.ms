@@ -3641,6 +3641,33 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		return cx.hir.add_node(HK_LOCAL_SET, TY_VOID, id, rhs, span)
 	}
 
+	if tag == NK_ASSIGN_TARGET and ast.tag(ast.lhs(node)) != NK_INDEX {
+		// C reads the written place before the value it receives.
+		target := ast.lhs(node)
+		diags_before := cx.hir.diags.length()
+		tptr := check_lvalue_ptr(cx, ast, target, span.clone())
+		if tptr == HIR_NONE and ast.tag(target) == NK_MEMBER {
+			report_not_a_field(cx, ast, target)
+		}
+
+		raw_rhs := check_expr(cx, ast, ast.rhs(node))
+
+		if tptr != HIR_NONE {
+			tty := cx.hir.ty(tptr)
+			rhs := coerce_expr(cx, raw_rhs, tty, span.clone())
+			return cx.hir.add_node(HK_PTR_STORE, TY_VOID, tptr, rhs, span)
+		}
+
+		if cx.hir.diags.length() == diags_before {
+			cx.report(
+				span.clone(),
+				"MS3060",
+				"cannot assign to immutable or non-assignable target",
+			)
+		}
+		return HIR_NONE
+	}
+
 	if tag == NK_ASSIGN_TARGET {
 		target := ast.lhs(node)
 		raw_rhs := check_expr(cx, ast, ast.rhs(node))
@@ -3851,6 +3878,12 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return check_for_iterator(cx, ast, iter_ast, iter_h, vname, body_ast, span)
 		}
 
+		// What it iterates is unknown, so the element is: the body is still read for
+		// its own names.
+		void cx.declare_local(vname, TY_ERROR, false)
+		cx.loop_depth += 1
+		void check_block(cx, ast, body_ast)
+		cx.loop_depth -= 1
 		return HIR_NONE
 	}
 
@@ -6866,6 +6899,8 @@ fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UI
 		return cx.hir.add_node(HK_LIST_ELEM_ADDR, ety, base_ptr, idx_h, span)
 	}
 
+	// Not a place: it is read as a value, so its own names are still checked.
+	void check_expr(cx, ast, expr)
 	return HIR_NONE
 }
 
