@@ -1,7 +1,7 @@
 // Bottom-up direct call inlining (Tarjan SCC order) and safe dead-function
 // body pruning (preserving module.funcs indices and all indirect/iface roots).
 import (
-	call_known_closures from "./closure.ms",
+	call_known_closures, specialise_closure_args from "./closure.ms",
 	dead_code_sweep from "./dce.ms",
 	forward_fold from "./forward.ms",
 	clone_inst_into, rewrite_inst_operands from "./ops.ms",
@@ -638,6 +638,8 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 }
 
 export fn inline_module(var module MirModule) Void {
+	specialise_closure_args(module)
+
 	cg := build_call_graph(module)
 	scc := compute_tarjan_sccs(cg.edges)
 	var unrolled = [false].repeated(module.funcs.length())

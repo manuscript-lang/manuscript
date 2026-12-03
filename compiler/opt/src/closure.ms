@@ -7,6 +7,7 @@ import (
 	MIR_TY_VOID,
 	MOP_CALL,
 	MOP_CLOSURE,
+	MOP_DROP,
 	MOP_INDIRECT_CALL,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -14,6 +15,7 @@ import (
 	MirFunc,
 	MirModule,
 	mir_scope_of from "@mir/mir.ms",
+	operands_of from "@mir/operands.ms",
 )
 
 // For each local, the closure its only store binds, or MIR_NONE. A local that is a
@@ -188,4 +190,328 @@ export fn call_known_closures(var module MirModule, fi Int) Bool {
 	}
 
 	return changed
+}
+
+// ---- a closure passed to a function that only calls it ----
+
+SPECIALISE_MAX_SIZE Int := 1500
+
+// The calls inside `body` of the closure parameter `k`, as instruction ids, or null
+// when the parameter is used any other way: stored over, addressed, dropped, or read
+// for anything but the callee of a call.
+fn closure_param_calls(body MirFunc, k Int) List[UInt32]? {
+	if body.is_extern or body.blocks.is_empty() { return null }
+	if k < body.param_is_var.length() and body.param_is_var[k] { return null }
+
+	var uses = [0].repeated(body.ops.length())
+	var loads = List[UInt32]()
+
+	for blk in body.blocks {
+		for id in blk.insts {
+			i := id.to_int()
+			op := body.ops[i]
+			if op == MOP_LOCAL_LOAD and body.a[i].to_int() == k {
+				loads.append(id)
+			}
+			if (
+				(
+					op == MOP_LOCAL_STORE
+					or op == MOP_LOCAL_ADDR
+					or op == MOP_DROP
+				)
+				and body.a[i].to_int() == k
+			) {
+				return null
+			}
+
+			for operand in operands_of(body, id) {
+				uses[operand.to_int()] = uses[operand.to_int()] + 1
+			}
+		}
+
+		if blk.term != MIR_NONE {
+			for operand in operands_of(body, blk.term) {
+				uses[operand.to_int()] = uses[operand.to_int()] + 1
+			}
+		}
+	}
+
+	var calls = List[UInt32]()
+
+	for blk in body.blocks {
+		for id in blk.insts {
+			i := id.to_int()
+			if body.ops[i] != MOP_INDIRECT_CALL or body.a[i] == MIR_NONE { continue }
+
+			if loads.contains(body.a[i]) and uses[body.a[i].to_int()] == 1 {
+				calls.append(id)
+			}
+		}
+	}
+
+	// Every read of the parameter is the callee of one of those calls.
+	if calls.length() != loads.length() or calls.is_empty() { return null }
+
+	return calls
+}
+
+// Whether a call from `body` with `args` (values of `body`) and result `call_id` may go
+// to function `lam` directly. `env_ty` is the closure's environment type, or MIR_NONE
+// when it has none.
+fn lam_takes(
+	body MirFunc,
+	call_id UInt32,
+	args List[UInt32],
+	lam MirFunc,
+	env_ty UInt32,
+) Bool {
+	if lam.is_extern or lam.blocks.is_empty() { return false }
+	if body.tys[call_id.to_int()] != lam.ret_type { return false }
+
+	lead := if env_ty == MIR_NONE { 0 } else { 1 }
+	if lam.param_count.to_int() != args.length() + lead { return false }
+	if lead == 1 and lam.local_types[0] != env_ty { return false }
+
+	for j in 0..args.length() {
+		if body.tys[args[j].to_int()] != lam.local_types[lead + j] { return false }
+		if lead + j < lam.param_is_var.length() and lam.param_is_var[lead + j] { return false }
+	}
+
+	return true
+}
+
+// The arguments of the call instruction `c` of `f`.
+fn call_args(f MirFunc, c Int) List[UInt32] {
+	ex := f.b[c].to_int()
+	return (0..f.extra[ex].to_int()).map(j => f.extra[ex + 1 + j])
+}
+
+// Makes the instruction at `pos` of block `blk` the call of `target` with `args`.
+fn set_call(var f MirFunc, blk, pos, target Int, args List[UInt32]) Void {
+	i := f.blocks[blk].insts[pos].to_int()
+	ex := f.push_extra(args.length().to_uint32() or 0)
+	for arg in args { _p := f.push_extra(arg) }
+	f.ops[i] = MOP_CALL
+	f.a[i] = target.to_uint32() or 0
+	f.b[i] = ex
+}
+
+// Where the instruction `id` of `f` stands, as block and position.
+fn find_inst(f MirFunc, id UInt32) Cursor {
+	for b in 0..f.blocks.length() {
+		for p in 0..f.blocks[b].insts.length() {
+			if f.blocks[b].insts[p] == id { return Cursor(b, p) }
+		}
+	}
+	return Cursor(0, 0)
+}
+
+type Cursor {
+	block, inst Int
+}
+
+// A copy of `base` whose parameter `k`, a closure, is the environment of closure body
+// `lam` (or nothing when it has none), and whose calls of it go to `lam` directly. Null
+// when `base` does anything else with the parameter or `lam` does not fit its calls.
+fn specialise(
+	base MirFunc,
+	k Int,
+	lam MirFunc,
+	target Int,
+	env_ty UInt32,
+	name String,
+) MirFunc? {
+	if count_insts(base) > SPECIALISE_MAX_SIZE { return null }
+
+	found := closure_param_calls(base, k)
+	if found == null { return null }
+
+	calls := found
+	for c in calls {
+		if not lam_takes(base, c, call_args(base, c.to_int()), lam, env_ty) { return null }
+	}
+
+	var copy = base.clone()
+	copy.name = name.clone()
+	copy.exported = false
+	copy.tail_callee = -1
+
+	if env_ty != MIR_NONE {
+		while copy.param_is_var.length() < copy.param_count.to_int() {
+			copy.param_is_var.append(false)
+		}
+		copy.local_types[k] = env_ty
+		copy.param_is_var[k] = takes_env_by_address(lam)
+	}
+
+	for c in calls {
+		args := call_args(copy, c.to_int())
+		var passed = List[UInt32]()
+
+		if env_ty != MIR_NONE {
+			at := find_inst(copy, c)
+			env := if takes_env_by_address(lam) {
+				emit_before(
+					copy,
+					at.block,
+					at.inst,
+					MOP_LOCAL_ADDR,
+					env_ty,
+					k.to_uint32() or 0,
+					0,
+					c,
+				)
+			} else {
+				emit_before(
+					copy,
+					at.block,
+					at.inst,
+					MOP_LOCAL_LOAD,
+					env_ty,
+					k.to_uint32() or 0,
+					0,
+					c,
+				)
+			}
+			passed.append(env)
+		}
+
+		passed.extend(args)
+
+		at := find_inst(copy, c)
+		set_call(copy, at.block, at.inst, target, passed)
+	}
+
+	return copy
+}
+
+fn count_insts(f MirFunc) Int => f.blocks.map(b => b.insts.length()).sum()
+
+// Gives each call that passes a known closure to a function that only calls it a
+// private copy of that function, which calls the closure's body directly and so inlines
+// it.
+export fn specialise_closure_args(var module MirModule) Void {
+	var made = Map[String, Int]()
+	var fi = 0
+
+	while fi < module.funcs.length() {
+		if module.funcs[fi].is_extern or module.funcs[fi].blocks.is_empty() {
+			fi += 1
+			continue
+		}
+
+		bound := bound_closures(module.funcs[fi])
+
+		for b in 0..module.funcs[fi].blocks.length() {
+			var pos = 0
+
+			while pos < module.funcs[fi].blocks[b].insts.length() {
+				id := module.funcs[fi].blocks[b].insts[pos]
+				i := id.to_int()
+
+				if module.funcs[fi].ops[i] != MOP_CALL {
+					pos += 1
+					continue
+				}
+
+				step := specialise_call(module, fi, b, pos, bound, made)
+				pos += step
+			}
+		}
+
+		fi += 1
+	}
+}
+
+// Specialises the call at `pos` of block `b` of function `fi` for its first known
+// closure argument; how many positions to move on.
+fn specialise_call(
+	var module MirModule,
+	fi,
+	b,
+	pos Int,
+	bound List[UInt32],
+	var made Map[String, Int],
+) Int {
+	id := module.funcs[fi].blocks[b].insts[pos]
+	i := id.to_int()
+	callee := module.funcs[fi].a[i].to_int()
+	if callee >= module.funcs.length() or callee == fi { return 1 }
+
+	args := call_args(module.funcs[fi], i)
+
+	for k in 0..args.length() {
+		closure := known_closure(module.funcs[fi], bound, args[k])
+		if closure == MIR_NONE { continue }
+
+		target := module.funcs[fi].a[closure.to_int()].to_int()
+		if target >= module.funcs.length() { continue }
+
+		env := module.funcs[fi].b[closure.to_int()]
+		env_ty := if env == MIR_NONE {
+			MIR_NONE
+		} else {
+			module.funcs[fi].tys[env.to_int()]
+		}
+		key := f"{callee}:{k}:{target}:{env_ty}"
+
+		if not made.contains(key) {
+			name := f"{module.funcs[callee].name}.spec{made.length()}"
+			copy := specialise(
+				module.funcs[callee],
+				k,
+				module.funcs[target],
+				target,
+				env_ty,
+				name,
+			)
+
+			if copy == null {
+				made.add(key.clone(), -1)
+			} else {
+				made.add(key.clone(), module.funcs.length())
+				module.funcs.append(copy)
+			}
+		}
+
+		spec := made.get(key) or -1
+		if spec < 0 { continue }
+
+		var passed = args.clone()
+
+		if env != MIR_NONE {
+			if takes_env_by_address(module.funcs[target]) {
+				spill := module.funcs[fi].add_local(env_ty)
+				_s := emit_before(
+					module.funcs[fi],
+					b,
+					pos,
+					MOP_LOCAL_STORE,
+					MIR_TY_VOID,
+					spill,
+					env,
+					id,
+				)
+				passed[k] = emit_before(
+					module.funcs[fi],
+					b,
+					pos + 1,
+					MOP_LOCAL_ADDR,
+					env_ty,
+					spill,
+					0,
+					id,
+				)
+				set_call(module.funcs[fi], b, pos + 2, spec, passed)
+				return 3
+			}
+
+			passed[k] = env
+		}
+
+		set_call(module.funcs[fi], b, pos, spec, passed)
+		return 1
+	}
+
+	return 1
 }
