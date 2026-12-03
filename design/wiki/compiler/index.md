@@ -93,3 +93,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A bound must name an interface](a-bound-must-name-an-interface.md): `check_bounds` rejects type-parameter, record and built-in bounds.
 - [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, same error type, standalone `?`, dropped Result calls.
 - [A match needs a matchable scrutinee](a-match-needs-a-matchable-scrutinee.md): `unmatchable` scrutinee types; no fallthrough report in a body with errors.
+- [Calls through function values leave out no argument](calls-through-function-values-miss-no-arguments.md): positional missing-argument message; literals with defaults are lenient.
