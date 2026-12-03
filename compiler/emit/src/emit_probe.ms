@@ -9,7 +9,7 @@
 // optimised together with the key computation and the use of the value. It answers the
 // address of the value, or null when the key is absent, and reads nothing but the map.
 import (
-	layout_of from "./shape.ms",
+	layout_of, map_or_set_idx from "./shape.ms",
 	MIR_TY_BOOL,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -18,7 +18,7 @@ import (
 	MIR_TY_INT32,
 	MIR_TY_INT8,
 	MIR_TY_MAP_BASE,
-	MIR_TY_SET_BASE,
+	MIR_TY_PROMISE_BASE,
 	MIR_TY_STRING,
 	MIR_TY_UINT16,
 	MIR_TY_UINT32,
@@ -61,12 +61,12 @@ export fn is_plain_scalar(ty UInt32) Bool {
 	)
 }
 
-// The probe for map type `ty` (a map, not a set, keyed by `Int` or `String`), or ""
-// when there is none.
+// The probe for map or set type `ty` (keyed by `Int` or `String`), or "" when there is
+// none. A set holds a `Bool` per member, as a map does.
 export fn probe_sym(module MirModule, ty UInt32) String {
-	if ty < MIR_TY_MAP_BASE or ty >= MIR_TY_SET_BASE { return "" }
+	if ty < MIR_TY_MAP_BASE or ty >= MIR_TY_PROMISE_BASE { return "" }
 
-	mi := (ty - MIR_TY_MAP_BASE).to_int()
+	mi := map_or_set_idx(ty)
 	kt := module.map_keys[mi]
 	if kt != MIR_TY_INT and kt != MIR_TY_STRING { return "" }
 
@@ -92,7 +92,7 @@ export fn probe_define(sym String) List[String] {
 		f"define internal ptr {sym}(ptr %m, ptr %key) alwaysinline nounwind memory(read) \{",
 		"entry:", "  %lenp = getelementptr i8, ptr %m, i64 16",
 		"  %len = load i64, ptr %lenp", "  %empty = icmp eq i64 %len, 0",
-		"  br i1 %empty, label %miss, label %go", "go:",
+		"  br i1 %empty, label %miss, label %go", "go:", "  %k = load i64, ptr %key",
 		"  %x = xor i64 %k, -7046029254386353131",
 		"  %lo = mul i64 %x, -49064778989728563", "  %xw = zext i64 %x to i128",
 		"  %wide = mul i128 %xw, 18397679294719823053", "  %hiw = lshr i128 %wide, 64",

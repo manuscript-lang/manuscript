@@ -6,5 +6,7 @@ ms1 called the runtime's descriptor-driven `msrt_map_get`, `msrt_map_contains` a
 
 - The helper depends on the runtime hash and layout; change them together. A change to `ms_map_layout_of` or `ms_hash_int` is a change to generated code.
 - The `String` probe hashes and compares as `opt_probe.c` does: strings of up to fifteen bytes from their two words, longer ones folded eight bytes at a time, the rare short text kept outside its words through `msrt_string_hash`; equal words, four overlapping words for 16 to 32 bytes, else `msrt_string_eq`. A 5000-key `update` plus `get_or` loop went 54 ms to 27 ms (C `ms` 38 ms).
-- Not covered: sets, `Map.set`, `remove`, and the Cranelift backend (Debug builds keep the runtime calls).
+- A set is a map with a `Bool` value here, so `contains` on `Set[Int]` and `Set[String]` takes the same probe (`Set[Int]` 2M `add` plus `contains`: 688 M to 460 M instructions; C `ms` 431 M). `add` still calls `ms_map_insert`, which has a fast path only for eight-byte values, so a `Bool` value takes the generic path (143 instructions).
+- The probe needs a test that runs under ms1, not only the emitter string test: a missing `%k = load` once reached `main` because CI compiles with C `ms`.
+- Not covered: `Map.set`, `remove`, and the Cranelift backend (Debug builds keep the runtime calls).
 - Fixtures: `tests/lang/maps/int-key-lookups-across-growth-and-removal.ms`, `string-key-lookups-across-lengths.ms`; emitter test in `emit_test.ms`.
