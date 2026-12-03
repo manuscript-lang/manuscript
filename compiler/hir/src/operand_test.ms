@@ -61,3 +61,16 @@ test "conditions and bare returns use C's wording" {
 	expect_equal(bare.diags.length(), 1)?
 	expect_true(bare.diags[0].message.starts_with("bare return requires Void or Void!"))?
 }
+
+test "constant division by zero and overflow always fault" {
+	zero := check_ast(parse(0, "fn f() Int {\n\treturn 4 / 0\n}\n"))
+	expect_equal(zero.diags.length(), 1)?
+	expect_true(zero.diags[0].message.starts_with("division by zero always faults"))?
+
+	over := check_ast(parse(0, "fn f() Int {\n\treturn 9223372036854775807 + 1\n}\n"))
+	expect_equal(over.diags.length(), 1)?
+	expect_true(over.diags[0].message.contains("overflows Int and always faults"))?
+
+	fine := check_ast(parse(0, "fn f(a Int) Int {\n\treturn a / 2 + 1\n}\n"))
+	expect_equal(fine.diags.length(), 0)?
+}

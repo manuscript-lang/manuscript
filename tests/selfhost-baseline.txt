@@ -141,7 +141,6 @@ check diagnostics/names/ms2002-module-does-not-export-read-line-std
 check diagnostics/names/ms2002-module-does-not-export-read-line-std-2
 check diagnostics/names/ms2002-module-does-not-export-setbuilder-std-collections
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-10
-check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-12
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-2
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-3
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-4
@@ -395,7 +394,6 @@ check diagnostics/types/closing-a-plain-parameter-needs-move
 check diagnostics/types/closure-binding-borrows-its-captures
 check diagnostics/types/closure-call-changes-what-another-closure-reads
 check diagnostics/types/closure-calls-a-closure-that-changes
-check diagnostics/types/constant-fault
 check diagnostics/types/contract-lowercase-bare-pattern
 check diagnostics/types/core-language-basics-bindings-5
 check diagnostics/types/core-language-functions-function-values-and-closures-1
@@ -416,13 +414,8 @@ check diagnostics/types/diag-alias-exports-private-type
 check diagnostics/types/diag-borrow-mixed-with-new-value
 check diagnostics/types/diag-borrowed-entry-held-across-remove
 check diagnostics/types/diag-callback-arity
-check diagnostics/types/diag-constant-fault-add-overflow
-check diagnostics/types/diag-constant-fault-div-zero
 check diagnostics/types/diag-constant-fault-index-before-start
 check diagnostics/types/diag-constant-fault-index-past-end
-check diagnostics/types/diag-constant-fault-mod-zero
-check diagnostics/types/diag-constant-fault-mul-overflow
-check diagnostics/types/diag-constant-fault-sub-overflow
 check diagnostics/types/diag-erased-default-missing-argument-lambda-result
 check diagnostics/types/diag-erased-default-missing-argument-list
 check diagnostics/types/diag-erased-default-missing-argument-map
@@ -547,9 +540,6 @@ check diagnostics/types/ms3000-cannot-change-value-val-parameter-value-is
 check diagnostics/types/ms3000-cannot-change-xs-parameter-xs-is-not
 check diagnostics/types/ms3000-division-by-zero-always-faults-guard-the
 check diagnostics/types/ms3000-division-by-zero-always-faults-guard-the-2
-check diagnostics/types/ms3000-division-by-zero-always-faults-guard-the-3
-check diagnostics/types/ms3000-division-by-zero-always-faults-guard-the-4
-check diagnostics/types/ms3000-division-by-zero-always-faults-guard-the-5
 check diagnostics/types/ms3000-division-by-zero-always-faults-guard-the-6
 check diagnostics/types/ms3000-entry-must-declare-fn-main-main-is
 check diagnostics/types/ms3000-indexing-requires-list-t-map-k-v

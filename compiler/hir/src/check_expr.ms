@@ -10,6 +10,7 @@ import (
 	report_extra_argument,
 	report_missing_argument,
 	report_unknown_argument from "./check_call_diag.ms",
+	report_constant_arithmetic from "./check_constant.ms",
 	check_match_exhaustiveness from "./check_exhaust.ms",
 	block_always_exits,
 	branch_value_node,
@@ -4936,7 +4937,11 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		rhs_raw = check_expr(cx, ast, rhs_ast)
 	}
 
-	return emit_binary_op(cx, op, lhs_raw, rhs_raw, span)
+	result := emit_binary_op(cx, op, lhs_raw, rhs_raw, span.clone())
+	if cx.hir.tag(result) != HK_BLOCK and is_int_type(cx.hir.ty(result)) {
+		report_constant_arithmetic(cx, ast, node, cx.hir.ty(result), span)
+	}
+	return result
 }
 
 fn check_var_expr(
