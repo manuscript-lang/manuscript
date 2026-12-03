@@ -3823,7 +3823,10 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				recv_tag := cx.hir.tag(recv_val)
 				owned_temp := (
 					not recv_is_var
-					and not fn_info.recv_move
+					and (
+						fn_info.param_modes.is_empty()
+						or fn_info.param_modes[0] != 1
+					)
 					and (
 						recv_tag == HK_CALL
 						or recv_tag == HK_IFACE_CALL

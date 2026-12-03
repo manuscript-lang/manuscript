@@ -383,6 +383,12 @@ fn var Checker.resource_close_fn(ty UInt32) UInt32? {
 	cfid := self.fn_id(f"{st.name}__close")
 	if cfid == null { return null }
 
+	// Only a close that takes its value (`fn move T.close()`) ends a resource: another
+	// `close` is an ordinary method, like `Network.close`, which closes what the network
+	// opened.
+	modes := self.hir.funcs[cfid.to_int()].param_modes
+	if modes.is_empty() or modes[0] != 1 { return null }
+
 	self.pending_funcs.append(cfid)
 	return cfid
 }
