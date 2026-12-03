@@ -4,6 +4,7 @@
 // src/compiler/check/{bounds,properties}.c; see
 // design/proposals/self-hosted-bound-checking.md.
 import (
+	data_blocker, data_message from "./check_data.ms",
 	Checker from "./check_state.ms",
 	receiver_bounds,
 	receiver_first_params,
@@ -102,6 +103,7 @@ export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 	if bound == "Clonable" {
 		return not cx.needs_close(ty)
 	}
+	if bound == "Data" { return data_blocker(cx, ty) == null }
 	if bound == "Equal" { return not is_fn_ty(ty) and not holds_function(cx, ty) }
 	if bound == "Numeric" { return in_type_set(cx, ty, "Numeric") }
 	if bound == "Comparable" {
@@ -167,6 +169,11 @@ export fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) Stri
 	}
 
 	if bound == "Hashable" { return not_hashable(cx, ty, alternative) }
+
+	if bound == "Data" {
+		why := data_blocker(cx, ty)
+		if why != null { return data_message(cx, ty, why) }
+	}
 
 	lead := f"{shown} does not satisfy {bound}; "
 

@@ -135,3 +135,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A set element or map key must be Hashable](a-set-element-or-map-key-must-be-hashable.md): `check_bounds.ms`, MS3021 for a Float, collection, function or resource key.
 - [A list method missing its bound asks for the next form's argument](a-list-method-missing-its-bound-asks-for-the-next-form.md): `missing_member_parameter`, MS3003 for `sort()`/`sorted()` on a type with no `compare`.
 - [A call checks the bounds of its inferred type arguments](a-call-checks-the-bounds-of-its-inferred-type-arguments.md): `report_unmet_type_bounds`, MS3000 for `twice(handle)`, `max(Point, Point)`, interface bounds.
+- [A Data bound walks a type for what cannot be sent](a-data-bound-walks-a-type-for-what-cannot-be-sent.md): `check_data.ms`, MS3000 "does not satisfy Data" for functions, resources, non-String keys.
