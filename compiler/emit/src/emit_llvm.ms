@@ -202,6 +202,16 @@ import (
 
 STATIC_STR_TAG Int := -9223372036854775807 - 1
 
+// The allocator of boxed values: the runtime's, so a block is freed by the allocator
+// that made it (mimalloc), not by libc; a program with no runtime has only libc.
+fn alloc_fn(module MirModule) String {
+	return if module.uses_runtime { "msrt_alloc" } else { "malloc" }
+}
+
+fn free_fn(module MirModule) String {
+	return if module.uses_runtime { "msrt_free" } else { "free" }
+}
+
 // The element type of a list type; Bytes is a list of UInt8.
 fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 	if lty == MIR_TY_BYTES { return MIR_TY_UINT8 }
@@ -225,7 +235,7 @@ fn emit_some(
 	if is_boxed_opt(module, opt_ty) {
 		size := layout_of(module, opt_ty - MIR_TY_NULLABLE_BASE).size
 		lines.append(
-			f"  {name} = call ptr @malloc(i64 {if size > 0 { size } else { 1 }})"
+			f"  {name} = call ptr @{alloc_fn(module)}(i64 {if size > 0 { size } else { 1 }})"
 		)
 		lines.append(f"  store {pty} {payload}, ptr {name}")
 		return
@@ -1587,7 +1597,7 @@ fn emit_inst(
 		lines.append(
 			f"  %isz{id} = ptrtoint ptr getelementptr ({cty_s}, ptr null, i32 1) to i64"
 		)
-		lines.append(f"  %ibx{id} = call ptr @malloc(i64 %isz{id})")
+		lines.append(f"  %ibx{id} = call ptr @{alloc_fn(module)}(i64 %isz{id})")
 		lines.append(f"  store {cty_s} %v{a}, ptr %ibx{id}")
 		lines.append(
 			f"  %if0_{id} = insertvalue \{ ptr, ptr \} zeroinitializer, ptr %ibx{id}, 0"
@@ -1783,7 +1793,7 @@ fn emit_inst(
 		if en.boxed {
 			offs := boxed_field_offsets(module, en)
 			size := boxed_case_size(module, en, tag_idx.to_int())
-			lines.append(f"  %v{id} = call ptr @malloc(i64 {size})")
+			lines.append(f"  %v{id} = call ptr @{alloc_fn(module)}(i64 {size})")
 			lines.append(f"  store i64 {tag_idx}, ptr %v{id}")
 
 			for fi in 0..argc {
@@ -2255,7 +2265,7 @@ fn emit_inst(
 			env_ty := llvm_ty(module, f.tys[b.to_int()])
 			lines.append(f"  %cs_{id} = getelementptr {env_ty}, ptr null, i32 1")
 			lines.append(f"  %csz_{id} = ptrtoint ptr %cs_{id} to i64")
-			lines.append(f"  %cp_{id} = call ptr @malloc(i64 %csz_{id})")
+			lines.append(f"  %cp_{id} = call ptr @{alloc_fn(module)}(i64 %csz_{id})")
 			lines.append(f"  store {env_ty} %v{b}, ptr %cp_{id}")
 			lines.append(
 				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr @ms_fn_{fn_name}, 0"
@@ -2527,7 +2537,9 @@ fn emit_inst(
 					and not is_var
 				) {
 					cty := llvm_ty(module, pty)
-					lines.append(f"  %nc_{id}_{ai} = call ptr @malloc(i64 40)")
+					lines.append(
+						f"  %nc_{id}_{ai} = call ptr @{alloc_fn(module)}(i64 40)"
+					)
 					lines.append(f"  store ptr null, ptr %nc_{id}_{ai}")
 					lines.append(
 						f"  %ncd_{id}_{ai} = getelementptr i8, ptr %nc_{id}_{ai}, i64 8"
@@ -3489,7 +3501,8 @@ export fn emit_llvm_ir(module MirModule) String {
 	}
 
 	if module.uses_runtime {
-		lines.append("declare ptr @malloc(i64)")
+		lines.append("declare ptr @msrt_alloc(i64)")
+		lines.append("declare void @msrt_free(ptr)")
 		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
 		lines.append("declare void @msrt_post_int_overflow()")
 		lines.append("declare void @msrt_post_int_range()")
@@ -3556,9 +3569,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		// A closure the runtime runs (a promise's work): a 16-byte object header, the
 		// code the runtime calls with the closure and the promise id, then the closure
 		// pair.
-		lines.append("declare void @free(ptr)")
 		lines.append("define internal void @.ms_native_closure_drop(ptr %obj) {")
-		lines.append("  call void @free(ptr %obj)")
+		lines.append("  call void @msrt_free(ptr %obj)")
 		lines.append("  ret void")
 		lines.append("}")
 		lines.append(
@@ -3734,27 +3746,28 @@ export fn emit_llvm_ir(module MirModule) String {
 	var main_ret UInt32 = MIR_TY_VOID
 	var declared = Map[String, Bool]()
 	for rt_sym in [
-		"exit", "malloc", "msrt_start", "msrt_post_int_overflow", "msrt_post_int_range",
-		"msrt_post_index", "msrt_post_div_zero", "msrt_post_rem_zero",
-		"msrt_io_write_stdout_end", "msrt_io_write_stderr", "msrt_int_to_string",
-		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
-		"msrt_string_append", "msrt_string_extend", "msrt_string_close",
-		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
-		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
-		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view",
-		"msrt_string_view_bytes", "msrt_string_split_view",
-		"msrt_string_split_view_into", "msrt_string_split_at", "msrt_string_replace",
-		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
-		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
-		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
-		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
-		"msrt_bytes_view", "ms_list_extend_grow", "ms_list_reserve",
-		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
-		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
-		"msrt_map_clear", "msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy",
-		"msrt_map_keys", "msrt_map_values", "msrt_string_free", "msrt_bytes_drop",
-		"msrt_list_drop", "msrt_map_drop", "msrt_obj_drop"
+		"exit", "malloc", "msrt_alloc", "msrt_free", "msrt_start",
+		"msrt_post_int_overflow", "msrt_post_int_range", "msrt_post_index",
+		"msrt_post_div_zero", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
+		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_float_to_string",
+		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_append",
+		"msrt_string_extend", "msrt_string_close", "msrt_string_eq",
+		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
+		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
+		"msrt_string_slice", "msrt_string_view", "msrt_string_view_bytes",
+		"msrt_string_split_view", "msrt_string_split_view_into", "msrt_string_split_at",
+		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
+		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
+		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
+		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
+		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
+		"ms_list_reserve", "msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend",
+		"msrt_list_remove", "msrt_list_insert", "msrt_list_repeat",
+		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
+		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
+		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
+		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_map_drop",
+		"msrt_obj_drop"
 	] {
 		declared[rt_sym] = true
 	}
@@ -4390,7 +4403,7 @@ fn emit_drop_slot(
 			lines.append(f"  br i1 %nz_{uid}, label %nr_{uid}, label %nd_{uid}")
 			lines.append(f"nr_{uid}:")
 			emit_drop_slot(module, inner, f"%nb_{uid}", f"{uid}_n", lines)
-			lines.append(f"  call void @free(ptr %nb_{uid})")
+			lines.append(f"  call void @{free_fn(module)}(ptr %nb_{uid})")
 			lines.append(f"  br label %nd_{uid}")
 			lines.append(f"nd_{uid}:")
 			return
@@ -4538,10 +4551,10 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 				)
 				lines.append(f"  %nx{ci} = load ptr, ptr %tl{ci}")
 				lines.append(f"  store ptr %nx{ci}, ptr %cur")
-				lines.append(f"  call void @free(ptr {base})")
+				lines.append(f"  call void @{free_fn(module)}(ptr {base})")
 				lines.append("  br label %loop")
 			} else if en.boxed and end > start {
-				lines.append(f"  call void @free(ptr {base})")
+				lines.append(f"  call void @{free_fn(module)}(ptr {base})")
 				lines.append("  br label %done")
 			} else {
 				lines.append("  br label %done")
