@@ -4,9 +4,11 @@
 // primitive. Everything else stays with the later operator checks.
 import (
 	Checker from "./check_state.ms",
+	HK_LIST_GET, HK_MAP_GET from "./hir.ms",
 	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_INT,
+	TY_NEVER,
 	TY_STRING,
 	fn_ty_idx,
 	is_float_type,
@@ -24,6 +26,7 @@ import (
 	BOP_LT,
 	BOP_MUL,
 	BOP_NE,
+	BOP_OR,
 	BOP_SUB from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
@@ -134,4 +137,50 @@ export fn report_operand_mismatch(
 		f"operator operands require the same independently known type, found {type_show(cx.hir, left)} {operator_text(op)} {type_show(cx.hir, right)}; {hint}",
 	)
 	return true
+}
+
+fn not_bool(cx Checker, ty UInt32) Bool {
+	return not cx.has_error_ty(ty) and ty != TY_BOOL and ty != TY_NEVER
+}
+
+// `and`/`or` over a non-Bool operand: one message naming both types, and for `or` the
+// fallback the author probably meant.
+export fn report_logical_operands(
+	var cx Checker,
+	op,
+	lhs,
+	rty UInt32,
+	move at Span,
+) Void {
+	lty := cx.hir.ty(lhs)
+	if cx.has_error_ty(lty) or cx.has_error_ty(rty) { return }
+	if not not_bool(cx, lty) and not not_bool(cx, rty) { return }
+
+	tag := cx.hir.tag(lhs)
+	var hint = "compare explicitly, e.g. x != 0"
+
+	if op == BOP_OR and tag == HK_MAP_GET {
+		hint = "`m[key]` faults on a missing key: write `m.get_or(key, default)` for a fallback"
+	} else if op == BOP_OR and tag == HK_LIST_GET {
+		hint = "`xs[i]` faults out of range: write `xs.get_or(i, default)` for a fallback"
+	} else if op == BOP_OR and is_result_ty(lty) {
+		hint = "`or` gives a default only to an Optional: write `.get_or(default)` on a Result, or `?` to pass its error on"
+	}
+
+	cx.report(
+		at,
+		"MS3000",
+		f"logical operands require Bool, found {type_show(cx.hir, lty)} and {type_show(cx.hir, rty)}; {hint}",
+	)
+}
+
+// A bare `return` in a function that returns a value.
+export fn bare_return_message(cx Checker, ret UInt32) String {
+	shown := type_show(cx.hir, ret)
+	fix := if is_result_ty(ret) {
+		"so write 'return ok(value)' for success or 'return error(e)' for failure"
+	} else {
+		"so write 'return <value>'"
+	}
+	return f"bare return requires Void or Void!; this function returns {shown}, {fix}"
 }

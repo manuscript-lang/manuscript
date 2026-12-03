@@ -46,6 +46,7 @@ import (
 	is_builtin_method,
 	is_word_ty,
 	needs_lvalue_ptr from "./check_methods.ms",
+	bare_return_message from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
 	coerce_expr,
 	infer_type_bindings,
@@ -2230,8 +2231,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			) {
 				cx.report(
 					span.clone(),
-					"MS3001",
-					f"expected return value of type {type_show(cx.hir, cx.current_ret)}",
+					"MS3000",
+					bare_return_message(cx, cx.current_ret),
 				)
 			}
 
@@ -2475,9 +2476,9 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		cty := cx.hir.ty(cond)
 		if cty != TY_ERROR and cty != TY_BOOL {
 			cx.report(
-				span.clone(),
-				"MS3000",
-				f"while condition must be Bool, found {type_show(cx.hir, cty)}",
+				ast.span(ast.lhs(node)).clone(),
+				"MS3001",
+				f"expected Bool, found {type_show(cx.hir, cty)} (in a while condition)",
 			)
 		}
 		cx.loop_depth += 1
@@ -3035,7 +3036,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.report(
 				span.clone(),
 				"MS3000",
-				f"`not` requires Bool, found {type_show(cx.hir, oty)}",
+				f"not requires Bool, found {type_show(cx.hir, oty)}; compare explicitly, e.g. not (x == 0)",
 			)
 		}
 		return cx.hir.add_node(HK_NOT, TY_BOOL, operand, 0, span)
@@ -4243,9 +4244,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		cty := cx.hir.ty(cond)
 		if cty != TY_ERROR and cty != TY_BOOL {
 			cx.report(
-				span.clone(),
-				"MS3000",
-				f"if condition must be Bool, found {type_show(cx.hir, cty)}",
+				ast.span(cond_ast).clone(),
+				"MS3001",
+				f"expected Bool, found {type_show(cx.hir, cty)} (in an if condition)",
 			)
 		}
 

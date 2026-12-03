@@ -1,3 +1,5 @@
 # Operands of different types have their own diagnostic
 
 `check_operand_diag.ms` ports C's `check/exprs_mismatch.c`. A binary operator whose operands differ reports MS3001 `operator operands require the same independently known type, found A op B; <hint>` before the operator's own checks run, and those checks then skip. Only pairs that cannot be told apart from a mistake are reported: two different primitives, or an Optional, a Result or a function beside a primitive. `a == b` where `a` is the Optional of `b`'s type is allowed. The hint is the first that fits: an uncalled method, an Optional or Result to unwrap, Int beside Float, text times Int, else a general conversion hint. The repairing edit C attaches is not ported yet.
+
+`not`, `and` and `or` over a non-Bool, an `if` or `while` condition that is not Bool (`expected Bool, found T (in an if condition)`, blamed on the condition), and a bare `return` in a function that returns a value use C's wording and spans (`check/operands.c`, `bodies.c`, `returns.c`). The `or` hint tells an index (`m[key]`, `xs[i]`) from a Result by the left operand's HIR tag.

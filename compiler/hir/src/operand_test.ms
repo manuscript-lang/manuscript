@@ -33,3 +33,31 @@ test "operands of one type are not reported" {
 	diags := hir.diags
 	expect_equal(diags.length(), 0)?
 }
+
+test "not and logical operators over non-Bool name the fix" {
+	not_int := check_ast(parse(0, "fn f(a Int) Bool {\n\treturn not a\n}\n"))
+	expect_equal(not_int.diags.length(), 1)?
+	expect_true(
+		not_int.diags[0].message.contains(
+			"not requires Bool, found Int; compare explicitly"
+		)
+	)?
+
+	both := check_ast(parse(0, "fn f(a, b Int) Bool {\n\treturn a and b\n}\n"))
+	expect_equal(both.diags.length(), 1)?
+	expect_true(
+		both.diags[0].message.starts_with(
+			"logical operands require Bool, found Int and Int"
+		)
+	)?
+}
+
+test "conditions and bare returns use C's wording" {
+	cond := check_ast(parse(0, "fn f(a Int) Void {\n\tif a {\n\t\treturn\n\t}\n}\n"))
+	expect_equal(cond.diags.length(), 1)?
+	expect_true(cond.diags[0].message.ends_with("(in an if condition)"))?
+
+	bare := check_ast(parse(0, "fn f() Int {\n\treturn\n}\n"))
+	expect_equal(bare.diags.length(), 1)?
+	expect_true(bare.diags[0].message.starts_with("bare return requires Void or Void!"))?
+}
