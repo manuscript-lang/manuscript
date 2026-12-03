@@ -644,6 +644,8 @@ fn check_lambda(
 	saved_purity := cx.current_purity
 	saved_loop := cx.loop_depth
 	saved_infer := cx.inferring_ret
+	saved_in_lambda := cx.in_lambda
+	cx.in_lambda = true
 	cx.locals = Map[String, UInt32]()
 	cx.local_names = []
 	cx.local_types = []
@@ -852,6 +854,7 @@ fn check_lambda(
 	cx.moved_locals = saved_moved
 	cx.current_ret = saved_ret
 	cx.inferring_ret = saved_infer
+	cx.in_lambda = saved_in_lambda
 	cx.current_purity = saved_purity
 	cx.loop_depth = saved_loop
 
@@ -2627,6 +2630,9 @@ export fn check_block(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	for i in 0..count {
 		st_ast := ast.extra[ex + i]
+		cx.after_void = i > 0 and ast.tag(ast.extra[ex + i - 1]) == NK_VOID_STMT
+		cx.value_tail = i == count - 1 and node != cx.body_block
+
 		s := check_stmt(cx, ast, st_ast)
 		if s != HIR_NONE {
 			stmts.append(s)
@@ -3096,11 +3102,78 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_EXPR_STMT or tag == NK_VOID_STMT {
+		dropped := cx.after_void or cx.value_tail
+		cx.after_void = false
+		cx.value_tail = false
+
 		expr := check_expr(cx, ast, ast.lhs(node))
+		shape := ast.tag(ast.lhs(node))
+		if (
+			tag == NK_EXPR_STMT
+			and not dropped
+			and expr != HIR_NONE
+			and (
+				shape == NK_TRY
+				or shape == NK_CALL
+				or shape == NK_CALL_EXPR
+			)
+		) {
+			check_discarded(cx, shape == NK_TRY, cx.hir.ty(expr), span.clone())
+		}
 		return cx.emit_discard_close(expr, span)
 	}
 
 	return HIR_NONE
+}
+
+// An expression statement drops its value: a `?` must leave Void, and a Result may
+// not be dropped silently.
+fn check_discarded(var cx Checker, is_try Bool, value UInt32, move span Span) Void {
+	if value == TY_ERROR or cx.has_error_ty(value) { return }
+
+	if is_try {
+		if value == TY_VOID { return }
+
+		cx.report(
+			span,
+			"MS3000",
+			f"a standalone '?' requires a Void success value, found {type_show(cx.hir, value)}; use 'name := call()?' to keep the value or 'return call()?' to return it",
+		)
+		return
+	}
+
+	if not is_result_ty(value) { return }
+
+	cx.report(
+		span,
+		"MS3000",
+		f"this statement discards {type_show(cx.hir, value)}, so a failure would be lost; write a trailing '?' to propagate it, 'if value := x' or 'match' to handle it, or 'void ...' to drop it on purpose",
+	)
+}
+
+// The function holding a `?` returns a Result whose error is the operand's.
+fn check_try_enclosing(var cx Checker, operand UInt32, move span Span) Void {
+	ret := cx.current_ret
+	if cx.in_lambda or ret == TY_ERROR or not is_result_ty(operand) { return }
+
+	if not is_result_ty(ret) {
+		cx.report(
+			span,
+			"MS3000",
+			"'?' requires an enclosing Result; declare this function to return Result[T, E], or use 'if value := x', '.get_or(default)', or '.get()'",
+		)
+		return
+	}
+
+	returned := cx.result_err(ret)
+	failed := cx.result_err(operand)
+	if returned == failed or returned == TY_ERROR { return }
+
+	cx.report(
+		span,
+		"MS3000",
+		f"'?' requires the same error type; this function returns {type_show(cx.hir, ret)} but the operand fails with {type_show(cx.hir, failed)}, so change the return error type or translate the error with map_error",
+	)
 }
 
 // The text a `for` over `text.chars()` reads in place, or HIR_NONE when the source is
@@ -4778,6 +4851,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			)
 			return guarded_value(cx, guard, payload, span)
 		}
+
+		check_try_enclosing(cx, rty, span.clone())
 
 		ok_ty := if is_result_ty(rty) {
 			cx.result_ok(rty)

@@ -1603,6 +1603,7 @@ fn check_project_hir_opts(
 			}
 
 			if not cx.hir.funcs[i].is_extern {
+				cx.body_block = cx.body_nodes[i]
 				cx.hir.funcs[i].body = check_block(cx, mod.ast, cx.body_nodes[i])
 				if not mod.is_stdlib {
 					check_hir_fallthrough(cx, i, mod.ast, cx.body_nodes[i])

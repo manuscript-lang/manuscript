@@ -555,6 +555,8 @@ export fn check_ast_impl(ast Ast) HirModule {
 				}
 			}
 
+			cx.body_block = cx.body_nodes[i]
+
 			body_hir := check_block(cx, ast, cx.body_nodes[i])
 			cx.hir.funcs[i].body = prepend_const_defs(cx, const_defs, body_hir)
 			check_hir_fallthrough(cx, i, ast, cx.body_nodes[i])

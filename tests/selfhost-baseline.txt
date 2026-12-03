@@ -93,7 +93,6 @@ check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-3
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-4
-check diagnostics/names/ms2002-module-does-not-export-clock-std-time
 check diagnostics/names/ms2002-module-does-not-export-file-std-io-2
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
 check diagnostics/names/ms2002-module-does-not-export-jsonerror-std-data
@@ -366,7 +365,6 @@ check diagnostics/types/diag-try-in-lambda-needs-result
 check diagnostics/types/diag-type-set-as-value
 check diagnostics/types/diag-type-set-non-member
 check diagnostics/types/diag-unread-self-fed
-check diagnostics/types/discarded-result
 check diagnostics/types/duplicate-receiver-method
 check diagnostics/types/e2e-map-index-assign-immutable
 check diagnostics/types/empty-interface
@@ -425,8 +423,6 @@ check diagnostics/types/ms3000-a-method-value-cannot-hand-out-a-resource-twice
 check diagnostics/types/ms3000-a-method-value-that-changes-its-receiver
 check diagnostics/types/ms3000-a-nullable-has-no-method-and-then
 check diagnostics/types/ms3000-a-nullable-has-no-method-ok-or
-check diagnostics/types/ms3000-a-standalone-requires-a-void-success-value
-check diagnostics/types/ms3000-a-standalone-requires-a-void-success-value-2
 check diagnostics/types/ms3000-a-var-cannot-take-a-resource-field-of-a-local-var
 check diagnostics/types/ms3000-a-view-of-a-part-of-a-closing-temporary-cannot-be-bound
 check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields
@@ -497,7 +493,6 @@ check diagnostics/types/ms3000-requires-a-result-or-an-optional-found
 check diagnostics/types/ms3000-requires-an-enclosing-result-declare-this-function
 check diagnostics/types/ms3000-requires-the-same-error-type-this-function
 check diagnostics/types/ms3000-the-body-keeps-value-so-the-signature
-check diagnostics/types/ms3000-this-statement-discards-result-void-error-so
 check diagnostics/types/ms3000-too-many-positional-arguments-every-parameter-is
 check diagnostics/types/ms3000-too-many-positional-arguments-every-parameter-is-2
 check diagnostics/types/ms3000-trio-takes-2-to-3-type-arguments
@@ -639,7 +634,6 @@ check diagnostics/types/testduplicateparameterreportsonce-2
 check diagnostics/types/testequalityinterfacesandhashconsistency-1
 check diagnostics/types/testexpressionconveniencerejections-1
 check diagnostics/types/testexpressionconveniencerejections-10
-check diagnostics/types/testexpressionconveniencerejections-13
 check diagnostics/types/testexpressionconveniencerejections-2
 check diagnostics/types/testexpressionconveniencerejections-3
 check diagnostics/types/testexpressionconveniencerejections-4
@@ -687,7 +681,6 @@ check diagnostics/types/testrecursivetypespreserveinitializationandhash-13
 check diagnostics/types/testresulttypefollowsparameterswithoutarrow-3
 check diagnostics/types/testresulttypefollowsparameterswithoutarrow-6
 check diagnostics/types/testreturnonlytypeparametercontext-2
-check diagnostics/types/teststandalonetry-2
 check diagnostics/types/teststandalonetry-3
 check diagnostics/types/teststandalonetry-4
 check diagnostics/types/teststandalonetry-5
