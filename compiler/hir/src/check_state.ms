@@ -217,6 +217,7 @@ export type Checker {
 	member_bounds_read Bool = false
 	member_params Map[String, String] = Map[String, String]()
 	member_params_read Bool = false
+	type_sets Map[String, List[String]] = Map[String, List[String]]()
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
 	// `name :=` of each immutable local, for the fix on an assignment to it.

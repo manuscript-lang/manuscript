@@ -607,10 +607,10 @@ fn cmd_build(options BuildOptions) Int {
 		"program"
 	}
 	absolute := absolute_path(out_path)
-	var checked = CheckedInput(options.file.clone(), false, null)
+	var built Result[Void, Error] = ok(void)
 
 	if options.json {
-		checked = check_input(options.file, false)
+		checked := check_input(options.file, false)
 		if checked.failed() {
 			return say_build_json(
 				options,
@@ -620,10 +620,8 @@ fn cmd_build(options BuildOptions) Int {
 				render_input(checked, true, false).diagnostics.clone(),
 			)
 		}
-	}
 
-	built := if options.json {
-		build_unit(
+		built = build_unit(
 			unit_of(checked),
 			options.file,
 			out_path,
@@ -631,13 +629,14 @@ fn cmd_build(options BuildOptions) Int {
 			link_inputs(options.link, options.static),
 		)
 	} else {
-		build_file(
+		built = build_file(
 			options.file,
 			out_path,
 			level,
 			link_inputs(options.link, options.static),
 		)
 	}
+
 	var failure = ""
 
 	if built.is_error() {
@@ -853,10 +852,10 @@ fn cmd_profile(options RunFlags, level String) Int {
 	}
 
 	bundle := made.get()
-	var checked = CheckedInput(options.file.clone(), false, null)
+	var built Result[Void, Error] = ok(void)
 
 	if options.json {
-		checked = check_input(options.file, false)
+		checked := check_input(options.file, false)
 
 		if checked.failed() {
 			discard_bundle(bundle)
@@ -869,12 +868,10 @@ fn cmd_profile(options RunFlags, level String) Int {
 				render_input(checked, true, false).diagnostics.clone(),
 			)
 		}
-	}
 
-	built := if options.json {
-		build_unit(unit_of(checked), options.file, bundle.program, level, [])
+		built = build_unit(unit_of(checked), options.file, bundle.program, level, [])
 	} else {
-		build_file(options.file, bundle.program, level, [])
+		built = build_file(options.file, bundle.program, level, [])
 	}
 
 	if built.is_error() {
@@ -1015,10 +1012,11 @@ fn cmd_run(options RunFlags) Int {
 	}
 
 	folder := tmp_res.get()
-	var checked = CheckedInput(options.file.clone(), false, null)
+	bin := f"{folder.path}/prog"
+	var built Result[Void, Error] = ok(void)
 
 	if options.json {
-		checked = check_input(options.file, false)
+		checked := check_input(options.file, false)
 		if checked.failed() {
 			return say_run_json(
 				options.file,
@@ -1029,11 +1027,8 @@ fn cmd_run(options RunFlags) Int {
 				render_input(checked, true, false).diagnostics.clone(),
 			)
 		}
-	}
 
-	bin := f"{folder.path}/prog"
-	built := if options.json {
-		build_unit(
+		built = build_unit(
 			unit_of(checked),
 			options.file,
 			bin,
@@ -1041,7 +1036,12 @@ fn cmd_run(options RunFlags) Int {
 			link_inputs(options.link, options.static),
 		)
 	} else {
-		build_file(options.file, bin, level, link_inputs(options.link, options.static))
+		built = build_file(
+			options.file,
+			bin,
+			level,
+			link_inputs(options.link, options.static),
+		)
 	}
 
 	if built.is_error() {
