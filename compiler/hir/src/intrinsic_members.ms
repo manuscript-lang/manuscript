@@ -154,7 +154,6 @@ export fn receiver_bounds(stdlib_root String) Map[String, String] {
 	return out
 }
 
-<<<<<<< HEAD
 // `text` without the closing parenthesis a type's span takes from the parameter list
 // around it.
 fn without_stray_close(text String) String {
@@ -209,8 +208,6 @@ export fn receiver_first_params(stdlib_root String) Map[String, String] {
 	return out
 }
 
-=======
->>>>>>> origin/main
 // The types a type set declared in `collections/collections.ms` admits (`Numeric`), in
 // order.
 export fn type_set_members(stdlib_root, name String) List[String] {

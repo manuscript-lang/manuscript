@@ -162,7 +162,6 @@ check diagnostics/types/callee-reassigned-during-call
 check diagnostics/types/checkinvalidbounds-1
 check diagnostics/types/cl-03-2
 check diagnostics/types/clonable-handle
-check diagnostics/types/clone-non-clonable-rejected
 check diagnostics/types/close-twice
 check diagnostics/types/close-use-after-close
 check diagnostics/types/close-var-parameter
@@ -253,7 +252,6 @@ check diagnostics/types/index-store-value-moves-key
 check diagnostics/types/lambda-try-multiple-and-error-mismatch
 check diagnostics/types/lent-collection-keep-rejected
 check diagnostics/types/lent-split-keep-rejected
-check diagnostics/types/list-sort-not-comparable
 check diagnostics/types/literal-reject-hex-range
 check diagnostics/types/loop-changes-iterated-list
 check diagnostics/types/loop-map-values-changed-in-place

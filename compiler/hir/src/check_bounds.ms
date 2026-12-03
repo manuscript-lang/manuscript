@@ -5,13 +5,9 @@
 // design/proposals/self-hosted-bound-checking.md.
 import (
 	Checker from "./check_state.ms",
-<<<<<<< HEAD
 	receiver_bounds,
 	receiver_first_params,
 	type_set_members from "./intrinsic_members.ms",
-=======
-	receiver_bounds, type_set_members from "./intrinsic_members.ms",
->>>>>>> origin/main
 	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_FLOAT32,
@@ -187,7 +183,6 @@ export fn unmet_member_bound(
 	}
 	return f"; {member} requires {shown} to be {wanted}; {unsatisfied(cx, elem, bound, "use a type that implements it")}"
 }
-<<<<<<< HEAD
 
 // Whether `c` can be part of a written name.
 fn is_word_char(c String) Bool {
@@ -256,5 +251,21 @@ export fn missing_member_parameter(
 	shown := substitute_word(parts[1], parts[2], type_show(cx.hir, cx.list_elem(recv)))
 	return f"{parts[0]}\t{shown}"
 }
-=======
->>>>>>> origin/main
+
+// Why `clone` does not apply to a value of type `ty`, as the text that follows the
+// unknown-member message: "" for a type that is itself or holds a resource (it simply
+// has no `clone`), the bound sentence for an optional, which borrows `clone` from its
+// payload. Null when `ty` can be cloned.
+export fn unmet_clone(var cx Checker, ty UInt32) String? {
+	if is_nullable_ty(ty) {
+		inner := nullable_inner(ty)
+		if satisfies(cx, inner, "Clonable") { return null }
+
+		shown := type_show(cx.hir, inner)
+		return f"; clone requires {shown} to be Clonable; {unsatisfied(cx, inner, "Clonable", "use a type that implements it")}"
+	}
+
+	if satisfies(cx, ty, "Clonable") { return null }
+
+	return ""
+}
