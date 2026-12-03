@@ -59,6 +59,7 @@ import (
 	HK_MAP_NEW,
 	HK_MAP_REMOVE,
 	HK_MAP_SET,
+	HK_MAP_UPDATE,
 	HK_MAP_VALUES,
 	HK_MOD_CHECKED,
 	HK_MUL_CHECKED,
@@ -3872,27 +3873,10 @@ export fn emit_map_method(
 	if mname == "update" and argc == 3 {
 		kh := coerce_expr(cx, args[0], kt, span.clone())
 		init_h := coerce_expr(cx, args[1], vt, span.clone())
-		fn_h := args[2]
-		tag_n := cx.hir.tags.length()
-		k_id := cx.declare_local(f"__mup_k_{tag_n}", kt, false)
-		d_k := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, k_id, kh, span.clone())
-		g_k0 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
-		opt_v := cx.hir.add_node(
-			HK_MAP_GET,
-			make_nullable_ty(vt),
-			recv_val,
-			g_k0,
-			span.clone(),
-		)
-		cur_v := cx.hir.add_node(HK_NULLABLE_OR, vt, opt_v, init_h, span.clone())
-		cex := cx.hir.push_extra(1)
-		_a := cx.hir.push_extra(cur_v)
-		nxt_v := cx.hir.add_node(HK_INDIRECT_CALL, vt, fn_h, cex, span.clone())
-		g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
-		hex := cx.hir.push_extra(g_k1)
-		_v := cx.hir.push_extra(nxt_v)
-		set_h := cx.hir.add_node(HK_MAP_SET, TY_VOID, ptr_h, hex, span.clone())
-		return cx.emit_block_expr(TY_VOID, [d_k, set_h], span)
+		uex := cx.hir.push_extra(kh)
+		_i := cx.hir.push_extra(init_h)
+		_f := cx.hir.push_extra(args[2])
+		return cx.hir.add_node(HK_MAP_UPDATE, TY_VOID, ptr_h, uex, span)
 	}
 
 	return HIR_NONE

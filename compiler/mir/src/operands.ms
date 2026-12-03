@@ -50,6 +50,7 @@ import (
 	MOP_MAP_LEN,
 	MOP_MAP_REMOVE,
 	MOP_MAP_SET,
+	MOP_MAP_UPDATE,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
 	MOP_MUL,
@@ -177,6 +178,9 @@ export fn is_binary_val_op(op UInt8) Bool {
 	)
 }
 
+// The map pointer in `a` and three operands in the extra table.
+export fn is_extra_triple_val_op(op UInt8) Bool => op == MOP_MAP_UPDATE
+
 export fn is_extra_pair_val_op(op UInt8) Bool {
 	return (
 		op == MOP_LIST_SET
@@ -215,6 +219,15 @@ export fn operands_of(f MirFunc, id UInt32) List[UInt32] {
 		out.append(la)
 		out.append(f.extra[ex])
 		out.append(f.extra[ex + 1])
+		return out
+	}
+
+	if is_extra_triple_val_op(op) {
+		ex := rb.to_int()
+		out.append(la)
+		out.append(f.extra[ex])
+		out.append(f.extra[ex + 1])
+		out.append(f.extra[ex + 2])
 		return out
 	}
 

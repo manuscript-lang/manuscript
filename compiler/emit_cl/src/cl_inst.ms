@@ -211,6 +211,7 @@ import (
 	MOP_MAP_NEW,
 	MOP_MAP_REMOVE,
 	MOP_MAP_SET,
+	MOP_MAP_UPDATE,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
 	MOP_MUL,
@@ -1231,6 +1232,7 @@ fn emit_map_op(
 
 	if (
 		op != MOP_MAP_SET
+		and op != MOP_MAP_UPDATE
 		and op != MOP_MAP_GET
 		and op != MOP_MAP_CONTAINS
 		and op != MOP_MAP_CLEAR
@@ -1248,6 +1250,56 @@ fn emit_map_op(
 	kd := ms_cl_data_addr(b, type_desc_data_id(dt, key_ty))
 	vd := ms_cl_data_addr(b, type_desc_data_id(dt, val_ty))
 	mp := cx.vals[a.to_int()]
+
+	if op == MOP_MAP_UPDATE {
+		ex := bv.to_int()
+		kp := spill_to_ptr(b, module, key_ty, cx.vals[f.extra[ex].to_int()])
+		probe := rt_declare(
+			rt,
+			"msrt_map_get_ptr",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I64,
+		)
+		entry := ms_cl_call(b, probe, [mp, kd, vd, kp], 1)[0]
+		closure := cx.vals[f.extra[ex + 2].to_int()]
+		empty List[UInt32] := []
+		hit_blk := ms_cl_block_new(b)
+		miss_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		absent := ms_cl_icmp(b, CL_EQ, entry, ms_cl_iconst(b, CL_I64, 0))
+		ms_cl_brif(b, absent, miss_blk, empty, hit_blk, empty)
+
+		// A present key: the change runs on the value in its entry.
+		ms_cl_enter(b, hit_blk)
+
+		old := load_val(b, module, val_ty, entry, 0)
+		changed := call_change(module, rt.c, b, closure, val_ty, old)
+		store_val(b, module, val_ty, changed, entry, 0)
+		ms_cl_jump(b, done_blk, empty)
+
+		// An absent key: the runtime adds the changed initial value.
+		ms_cl_enter(b, miss_blk)
+
+		first := call_change(
+			module,
+			rt.c,
+			b,
+			closure,
+			val_ty,
+			cx.vals[f.extra[ex + 1].to_int()],
+		)
+		vp := spill_to_ptr(b, module, val_ty, first)
+		add := rt_declare(
+			rt,
+			"msrt_map_add",
+			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		_r := ms_cl_call(b, add, [mp, kd, vd, kp, vp], 0)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+		return true
+	}
 
 	if op == MOP_MAP_SET {
 		ex := bv.to_int()
@@ -1597,6 +1649,42 @@ fn emit_internal_call(
 
 // Calls the function a closure holds: its environment pointer comes first, then the
 // arguments, as in the lifted function's own signature.
+// Calls the closure `closure` ({ fn, env }) with the one value `arg` of type `ty` and
+// returns what it returns, of the same type.
+fn call_change(module MirModule, c, b UInt64, closure, ty, arg UInt32) UInt32 {
+	fn_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 0)
+	env_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+	sig := ms_cl_sig_new(c)
+	var cargs = List[UInt32]()
+	var sret UInt32 = 0
+
+	if has_sret(ty) {
+		sret = alloc_slot_addr(b, module, ty)
+		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		cargs.append(sret)
+	}
+
+	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+	cargs.append(env_ptr)
+
+	if is_scalar_ty(ty) {
+		ms_cl_sig_param(c, sig, cl_scalar_ty(ty), CL_EXT_NONE)
+		ms_cl_sig_ret(c, sig, cl_scalar_ty(ty), CL_EXT_NONE)
+	} else {
+		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+	}
+
+	cargs.append(arg)
+
+	if has_sret(ty) {
+		_r := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 0)
+		return sret
+	}
+
+	rets := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 1)
+	return rets[0]
+}
+
 fn emit_indirect_call(
 	module MirModule,
 	f MirFunc,

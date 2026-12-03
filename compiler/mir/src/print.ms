@@ -19,6 +19,7 @@ import (
 	MOP_JMP,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_MAP_UPDATE,
 	MOP_MOD_CHK,
 	MOP_MUL,
 	MOP_MUL_CHK,
@@ -40,6 +41,7 @@ fn op_name(op UInt8) String {
 	if op == MOP_SUB { return "sub" }
 	if op == MOP_MUL { return "mul" }
 	if op == MOP_DROP { return "drop" }
+	if op == MOP_MAP_UPDATE { return "map.update" }
 	if op == MOP_STACK_LOW { return "stack.low" }
 	if op == MOP_TASK_GROW { return "task.grow" }
 	if op == MOP_ADD_CHK { return "add.chk" }
