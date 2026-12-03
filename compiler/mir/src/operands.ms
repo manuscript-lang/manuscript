@@ -71,6 +71,7 @@ import (
 	MOP_RES_UNWRAP_OK,
 	MOP_RET,
 	MOP_STRUCT_INIT,
+	MOP_STR_APPEND,
 	MOP_STR_CLONE,
 	MOP_STR_CONCAT,
 	MOP_STR_CONTAINS,
@@ -79,6 +80,7 @@ import (
 	MOP_STR_INDEX_OF,
 	MOP_STR_IS_EMPTY,
 	MOP_STR_JOIN,
+	MOP_STR_JOIN_GROW,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
@@ -166,6 +168,7 @@ export fn is_binary_val_op(op UInt8) Bool {
 		or op == MOP_AND
 		or op == MOP_OR
 		or op == MOP_STR_CONCAT
+		or op == MOP_STR_APPEND
 		or op == MOP_STR_EQ
 		or op == MOP_STR_CONTAINS
 		or op == MOP_STR_STARTS_WITH
@@ -246,7 +249,12 @@ export fn operands_of(f MirFunc, id UInt32) List[UInt32] {
 		return out
 	}
 
-	if op == MOP_CALL or op == MOP_STRUCT_INIT or op == MOP_STR_JOIN {
+	if (
+		op == MOP_CALL
+		or op == MOP_STRUCT_INIT
+		or op == MOP_STR_JOIN
+		or op == MOP_STR_JOIN_GROW
+	) {
 		ex := rb.to_int()
 		argc := f.extra[ex].to_int()
 		for k in 0..argc {
