@@ -1113,6 +1113,20 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		return self.bind_looking(into, value, node)
 	}
 
+	if vtag == HK_TRY and self.hir.tag(self.hir.lhs(value)) == HK_CALL {
+		if self.bind_looking(into, self.hir.lhs(value), node) {
+			fail := self.new_block()
+			rest := self.new_block()
+			self.edge(self.cur, fail)
+			self.edge(self.cur, rest)
+			self.cur = fail
+			self.end_scopes(0, value)
+			self.edge(self.cur, EXIT_BLOCK)
+			self.cur = rest
+			return true
+		}
+	}
+
 	// `v := xs.first()` / `v := m.get(k)` views an entry of the collection.
 	if (
 		not self.flow.mutable[into.to_int()]
