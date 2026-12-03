@@ -29,7 +29,7 @@ fn view_guide(view String) String {
 	if view == "modules" { return "what each module imports" }
 	if view == "world" { return "what the program does outside itself, and which functions do it" }
 	if view == "overview" { return "modules, their effects, and how many calls cross between them" }
-	if view == "types" or view == "class" { return "types, with the project types their fields and cases hold" }
+	if view == "types" { return "types, with the project types their fields and cases hold" }
 	if view == "flow" { return "the steps of one function, in order" }
 	if view == "scope" { return "where one function closes its resources, and its exits" }
 	if view == "tasks" { return "the tasks one function starts, and the work each does" }
@@ -38,10 +38,18 @@ fn view_guide(view String) String {
 	return ""
 }
 
+// The view an alias names: `class` is `types` and `mutability` is `ownership`.
+export fn canonical_view(view String) String {
+	if view == "class" { return "types" }
+	if view == "mutability" { return "ownership" }
+
+	return view.clone()
+}
+
 // The views the self-hosted `ms map` builds so far.
 export fn is_built_view(view String) Bool {
 	return [
-		"calls", "effects", "errors", "modules", "overview", "types", "world", "class",
+		"calls", "effects", "errors", "modules", "overview", "types", "world",
 		"ownership", "flow", "scope", "tasks"
 	].contains(view)
 }
@@ -58,7 +66,7 @@ fn build_view(model MapModel, view, entity String, depth Int) ViewResult {
 	if view == "ownership" {
 		return ownership_view(model, entity, if depth <= 0 { 1 } else { depth })
 	}
-	if view == "types" or view == "class" {
+	if view == "types" {
 		return types_view(model, entity, if depth <= 0 { 3 } else { depth })
 	}
 
@@ -110,7 +118,7 @@ export fn map_render(
 		return MapOutput(true, f"{render(document)}\n\n")
 	}
 
-	types := (view == "types" or view == "class") and not generic
+	types := (view == "types") and not generic
 
 	if format == "mermaid" {
 		if view == "overview" and not generic {
