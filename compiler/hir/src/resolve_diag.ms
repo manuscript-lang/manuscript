@@ -588,7 +588,10 @@ fn is_known_type_name(cx Checker, name String) Bool {
 	if cx.struct_id(
 		name
 	) != null { return true }
-	if cx.enum_id(name) != null { return true }
+	if cx.enum_id(
+		name
+	) != null { return true }
+	if cx.alias_id(name) != null { return true }
 
 	return false
 }

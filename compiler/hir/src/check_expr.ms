@@ -2,6 +2,10 @@
 
 // Core expression, statement, block, call, and generic instantiation checker.
 import (
+	alias_is_resolving,
+	begin_alias,
+	finish_alias,
+	resolved_alias from "./check_alias.ms",
 	check_match_exhaustiveness from "./check_exhaust.ms",
 	block_always_exits,
 	branch_value_node,
@@ -780,11 +784,12 @@ fn check_lambda(
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
-// A closure value for the function `fid`: a lifted wrapper that takes the closure
-// environment first and forwards the remaining parameters to it. The wrapper checks
-// `fid` too.
-export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
-	cx.pending_funcs.append(fid)
+// The adapter of the function `fid`: a lifted function that takes the closure
+// environment first, which a plain function has no use for, and forwards the remaining
+// parameters to `fid`. There is one per function, however often it is used as a value.
+fn fn_adapter(var cx Checker, fid UInt32, span Span) UInt32 {
+	known := cx.fn_adapters.get(fid)
+	if known != null { return known }
 
 	target := cx.hir.funcs[fid.to_int()].clone()
 	var wpnames = ["__env"]
@@ -858,9 +863,20 @@ export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
 			span: span.clone(),
 			param_is_var: wpvars,
 			param_defaults: wpdefs,
+			adapter_of: fid.to_int(),
 		)
 	)
+	cx.fn_adapters[fid] = wfid
+	return wfid
+}
 
+// A closure value for the function `fid`, through its adapter. The checker checks `fid`
+// too.
+export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
+	cx.pending_funcs.append(fid)
+
+	target := cx.hir.funcs[fid.to_int()].clone()
+	wfid := fn_adapter(cx, fid, span.clone())
 	sig_vars := (0..target.param_types.length()).map(
 		k => k < target.param_is_var.length() and target.param_is_var[k]
 	)
@@ -1986,6 +2002,83 @@ fn infer_generic_struct(
 	return struct_idx(instantiate_struct(cx, base_sid, targs)).to_uint32() or base_sid
 }
 
+// The target of alias `id` over `args`, one for each of its parameters: resolved in the
+// alias's own module, where only those parameters are type variables.
+fn resolve_alias_target(var cx Checker, id UInt32, args List[UInt32]) UInt32 {
+	cached := resolved_alias(cx, id)
+	if cached != null { return cached }
+
+	info := cx.aliases[id.to_int()].clone()
+	decl_ast := cx.mod_asts[info.mod_id].clone()
+
+	if alias_is_resolving(cx, id) {
+		cx.report(
+			decl_ast.span(info.decl).clone(),
+			"MS2002",
+			f"type alias {info.name} refers to itself; an alias names another type, so break the cycle with a type or enum",
+		)
+		return TY_ERROR
+	}
+
+	var subst = Map[String, UInt32]()
+	for k in 0..args.length() {
+		subst[info.params[k].clone()] = args[k]
+	}
+
+	saved_subst := cx.type_subst.clone()
+	saved_mod := cx.scope_mod
+	if info.mod_id < cx.scopes.length() { cx.scope_mod = info.mod_id }
+	cx.type_subst = subst
+	begin_alias(cx, id)
+
+	ty := resolve_type_node(cx, decl_ast, decl_ast.rhs(info.decl))
+	finish_alias(cx, id, ty)
+	cx.scope_mod = saved_mod
+	cx.type_subst = saved_subst
+	return ty
+}
+
+// `Name` or `Name[Args]` written for an alias.
+fn resolve_alias_use(var cx Checker, ast Ast, use_node, id UInt32) UInt32 {
+	info := cx.aliases[id.to_int()].clone()
+	ex := ast.rhs(use_node).to_int()
+	written := if ex + 1 < ast.extra.length() { ast.extra[ex + 1].to_int() } else { 0 }
+
+	if written != info.params.length() {
+		sketch := if info.params.is_empty() {
+			f"{info.name} with no type arguments"
+		} else {
+			f"{info.name}[{(1..info.params.length() + 1).map(k => f"T{k}").join(", ")}]"
+		}
+		cx.report(
+			ast.span(use_node).clone(),
+			"MS2001",
+			f"alias {info.name} takes {info.params.length()} type arguments, found {written}; write {sketch}",
+		)
+		return TY_ERROR
+	}
+
+	var args = List[UInt32]()
+
+	for k in 0..written {
+		arg := resolve_type_node(cx, ast, ast.extra[ex + 2 + k])
+		if arg == TY_ERROR { return TY_ERROR }
+
+		args.append(arg)
+	}
+
+	return resolve_alias_target(cx, id, args)
+}
+
+// Resolves every alias of the module being registered once, so a cycle or a bad target
+// is reported where the alias is declared, used or not. An alias with parameters is
+// checked where it is used.
+export fn check_alias_decl(var cx Checker, id UInt32) Void {
+	if not cx.aliases[id.to_int()].params.is_empty() { return }
+
+	void resolve_alias_target(cx, id, [])
+}
+
 export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 	if ty_node == AST_NONE { return TY_ERROR }
 
@@ -2076,6 +2169,11 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		if name == "Set" and ex + 2 < ast.extra.length() and ast.extra[ex + 1] == 1 {
 			elem := resolve_type_node(cx, ast, ast.extra[ex + 2])
 			return if elem != TY_ERROR { intern_set_ty(cx, elem) } else { TY_ERROR }
+		}
+
+		alias_id := cx.alias_id(name)
+		if alias_id != null and cx.type_subst.get(name) == null {
+			return resolve_alias_use(cx, ast, ty_node, alias_id)
 		}
 
 		if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {

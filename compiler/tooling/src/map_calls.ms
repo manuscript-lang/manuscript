@@ -12,6 +12,7 @@ import (
 	attach_ownership from "./map_ownership.ms",
 	std_effects from "./std_effects.ms",
 	HK_CALL,
+	HK_CLOSURE,
 	HK_ENUM_INIT,
 	HK_IFACE_CALL,
 	HK_PRINT,
@@ -120,9 +121,10 @@ fn attach_calls(
 			continue
 		}
 
-		if hir.tags[n] != HK_CALL { continue }
+		is_ref := hir.tags[n] == HK_CLOSURE
+		if hir.tags[n] != HK_CALL and not is_ref { continue }
+		if synthetic.contains(n.to_uint32() or 0) { continue }
 
-		is_ref := synthetic.contains(n.to_uint32() or 0)
 		site := hir.spans[n]
 		file := site.file.to_int()
 		if file >= paths.length() or paths[file].is_empty() { continue }
@@ -130,10 +132,13 @@ fn attach_calls(
 		owner := owner_of(model, paths[file], site.start.to_int())
 		if owner < 0 { continue }
 
-		at := by_id.get(hir.a[n])
-		if at == null { continue }
+		// A function used as a value is a closure over its adapter: a reference to the
+		// function it forwards to, not a call.
+		var target_fn = by_id.get(hir.a[n]) or -1
+		if is_ref { target_fn = hir.funcs[hir.a[n].to_int()].adapter_of }
+		if target_fn < 0 { continue }
 
-		callee := hir.funcs[at]
+		callee := hir.funcs[target_fn]
 		cfile := callee.span.file.to_int()
 
 		if cfile < paths.length() and not paths[cfile].is_empty() {
@@ -169,7 +174,7 @@ fn attach_calls(
 		}
 
 		if cfile < graph.modules.length() {
-			effects := reached[at]
+			effects := reached[target_fn]
 
 			// A method's effects reach its caller but are not listed on a line of
 			// their own; a function's are (the C facts do the same).

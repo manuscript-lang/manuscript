@@ -98,6 +98,20 @@ export type ModuleScope {
 	consts Map[String, Int] = Map[String, Int]()
 	const_types Map[String, UInt32] = Map[String, UInt32]()
 	const_exprs Map[String, ConstDeclRef] = Map[String, ConstDeclRef]()
+	// Alias ids (into `Checker.aliases`) by name.
+	aliases Map[String, UInt32] = Map[String, UInt32]()
+}
+
+// A type alias, `type Name[Params] = Target`. Its target resolves on first use, in its
+// own module's scope (`check_alias.ms`), so declaration order does not matter.
+export type AliasInfo {
+	name String
+	mod_id Int
+	decl UInt32
+	params List[String]
+	resolving, resolved Bool
+	// The target of an alias with no parameters, once resolved.
+	ty UInt32 = TY_ERROR
 }
 
 export type Checker {
@@ -114,6 +128,8 @@ export type Checker {
 	loop_depth Int
 	narrowed Map[String, UInt32] = Map[String, UInt32]()
 	pending_funcs List[UInt32] = []
+	// The adapter of each plain function used as a value, by function id.
+	fn_adapters Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	// The function of `@std/core` that builds the `Error` of a failed native status
 	// (`-2` before it is looked up, `-1` when core is not loaded).
 	status_error_fid Int = -2
@@ -123,6 +139,7 @@ export type Checker {
 	iface_types Map[UInt32, Bool] = Map[UInt32, Bool]()
 	type_subst Map[String, UInt32] = Map[String, UInt32]()
 	mod_asts List[Ast] = []
+	aliases List[AliasInfo] = []
 	// The function whose body is being checked, for `caller_frame()` defaults.
 	current_fn String = ""
 	struct_decl_nodes List[UInt32] = []
@@ -763,6 +780,10 @@ fn Checker.struct_id(name String) UInt32? {
 
 	return null
 }
+
+fn Checker.alias_id(
+	name String
+) UInt32? => (self.scopes[self.scope_mod].aliases.get(name))
 
 fn Checker.enum_id(name String) UInt32? => self.scopes[self.scope_mod].enums.get(name)
 

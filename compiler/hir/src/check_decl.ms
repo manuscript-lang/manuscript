@@ -2,9 +2,10 @@
 
 // Single-file AST declaration registration and top-level type checking.
 import (
+	register_module_aliases from "./check_alias.ms",
 	eval_const_int from "./check_const.ms",
 	check_constants from "./check_constants.ms",
-	check_block, check_expr, resolve_type_node from "./check_expr.ms",
+	check_alias_decl, check_block, check_expr, resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
 	is_extern_flag,
 	is_recv_hold_flag,
@@ -35,6 +36,7 @@ import (
 	NK_EXTERN_TYPE,
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
+	NK_TYPE_ALIAS,
 	NK_TYPE_DECL,
 	NK_TYPE_REF from "@syntax/ast.ms",
 	Diagnostic from "@syntax/span.ms",
@@ -191,6 +193,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		}
 	}
 
+	cx.scopes[0].aliases = register_module_aliases(cx, 0, ast)
 	cx.mod_asts = [ast.clone()]
 
 	for decl in ast.decls {
@@ -265,6 +268,13 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.hir.structs[sid.to_int()].field_types = ftypes
 		cx.hir.structs[sid.to_int()].field_defaults = fdefs
 		cx.hir.structs[sid.to_int()].field_borrows = fborrows
+	}
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_TYPE_ALIAS { continue }
+
+		aid := cx.alias_id(ast.strings.get(ast.lhs(decl)))
+		if aid != null { check_alias_decl(cx, aid) }
 	}
 
 	// Pass 1: declare all function and method signatures.
@@ -391,12 +401,13 @@ export fn check_ast_impl(ast Ast) HirModule {
 			pn := ast.strings.get(ast.extra[ex + 3 + i * 2]).clone()
 			pt_name := ast.strings.get(ast.extra[ex + 4 + i * 2]).clone()
 			pt_node := read_fn_param_type_node(ast, ex, pcount, i)
+			reported := cx.hir.diags.length()
 			pt := if pt_node != AST_NONE {
 				resolve_type_node(cx, ast, pt_node)
 			} else {
 				cx.resolve_type(pt_name)
 			}
-			if pt == TY_ERROR and not is_generic {
+			if pt == TY_ERROR and not is_generic and cx.hir.diags.length() == reported {
 				cx.hir.diags.append(
 					Diagnostic(
 						"resolution",
@@ -422,12 +433,17 @@ export fn check_ast_impl(ast Ast) HirModule {
 		}
 
 		ret_node := read_fn_ret_node(ast, ex, pcount)
+		reported_ret := cx.hir.diags.length()
 		ret_ty := if ret_node != AST_NONE {
 			resolve_type_node(cx, ast, ret_node)
 		} else {
 			cx.resolve_type(ret_name)
 		}
-		if ret_ty == TY_ERROR and not is_generic {
+		if (
+			ret_ty == TY_ERROR
+			and not is_generic
+			and cx.hir.diags.length() == reported_ret
+		) {
 			cx.hir.diags.append(
 				Diagnostic(
 					"resolution",

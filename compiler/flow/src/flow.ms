@@ -1,0 +1,828 @@
+// The control-flow graph of one function over canonical HIR, with explicit place
+// operations. Ownership diagnostics and drops both read it (`facts.ms`); neither walks
+// HIR again and neither matches names. `build` reports every HIR tag it has no rule
+// for in `Flow.unhandled`, so a new construct is never silently ignored.
+import (
+	NO_PLACE, Places, places_new from "./places.ms",
+	HIR_NONE,
+	HK_ADD_CHECKED,
+	HK_AND,
+	HK_BLOCK,
+	HK_BOOL_LIT,
+	HK_BREAK,
+	HK_BYTES_DECODE_UTF8,
+	HK_BYTES_INDEX_OF_BYTE,
+	HK_BYTES_VIEW,
+	HK_CALL,
+	HK_CAST,
+	HK_CLOSURE,
+	HK_CMP_EQ,
+	HK_CMP_GE,
+	HK_CMP_GT,
+	HK_CMP_LE,
+	HK_CMP_LT,
+	HK_CMP_NE,
+	HK_CONTINUE,
+	HK_DIV_CHECKED,
+	HK_ENUM_FIELD,
+	HK_ENUM_INIT,
+	HK_ENUM_TAG,
+	HK_EXPR_STMT,
+	HK_FIELD_ADDR,
+	HK_FIELD_GET,
+	HK_FIELD_SET,
+	HK_FLOAT_LIT,
+	HK_FLOAT_TO_STR,
+	HK_FOR_LIST,
+	HK_FOR_RANGE,
+	HK_IF,
+	HK_IFACE_BOX,
+	HK_IFACE_CALL,
+	HK_INDIRECT_CALL,
+	HK_INT_LIT,
+	HK_INT_TO_STR,
+	HK_INT_TO_U32,
+	HK_IS_NOT_NULL,
+	HK_LIST_APPEND,
+	HK_LIST_CLEAR,
+	HK_LIST_CLONE,
+	HK_LIST_ELEM_ADDR,
+	HK_LIST_EXTEND,
+	HK_LIST_FILTER,
+	HK_LIST_GET,
+	HK_LIST_GET_OPT,
+	HK_LIST_INSERT,
+	HK_LIST_JOIN,
+	HK_LIST_LEN,
+	HK_LIST_LIT,
+	HK_LIST_MAP,
+	HK_LIST_NEW,
+	HK_LIST_POP,
+	HK_LIST_REMOVE,
+	HK_LIST_REPEAT,
+	HK_LIST_SET,
+	HK_LIST_SORT,
+	HK_LOCAL_ADDR,
+	HK_LOCAL_DEF,
+	HK_LOCAL_GET,
+	HK_LOCAL_SET,
+	HK_MAP_CLEAR,
+	HK_MAP_CLONE,
+	HK_MAP_CONTAINS,
+	HK_MAP_ENTRIES,
+	HK_MAP_GET,
+	HK_MAP_KEYS,
+	HK_MAP_LEN,
+	HK_MAP_NEW,
+	HK_MAP_REMOVE,
+	HK_MAP_SET,
+	HK_MAP_VALUES,
+	HK_MATCH,
+	HK_MOD_CHECKED,
+	HK_MUL_CHECKED,
+	HK_NEG_CHECKED,
+	HK_NOT,
+	HK_NULL,
+	HK_NULLABLE_OR,
+	HK_NULLABLE_UNWRAP,
+	HK_NULLABLE_WRAP,
+	HK_OK_OR,
+	HK_OR,
+	HK_PRINT,
+	HK_PROMISE_WAIT,
+	HK_PTR_STORE,
+	HK_RANGE_MAP,
+	HK_RES_ERR,
+	HK_RES_IS_OK,
+	HK_RES_OK,
+	HK_RES_UNWRAP_ERR,
+	HK_RES_UNWRAP_OK,
+	HK_RETURN,
+	HK_STRUCT_INIT,
+	HK_STR_CLONE,
+	HK_STR_CONCAT,
+	HK_STR_CONTAINS,
+	HK_STR_ENDS_WITH,
+	HK_STR_EQ,
+	HK_STR_FIND_CHAR,
+	HK_STR_INDEX_OF,
+	HK_STR_IS_EMPTY,
+	HK_STR_LAST_INDEX_OF,
+	HK_STR_LEN,
+	HK_STR_LINES,
+	HK_STR_LIT,
+	HK_STR_LOWER,
+	HK_STR_PARSE_INT,
+	HK_STR_REPEAT,
+	HK_STR_REPLACE,
+	HK_STR_SCALAR_AT,
+	HK_STR_SCALAR_LEN,
+	HK_STR_SLICE,
+	HK_STR_SPLIT,
+	HK_STR_STARTS_WITH,
+	HK_STR_TRIM,
+	HK_STR_VIEW_BYTES,
+	HK_SUB_CHECKED,
+	HK_TRY,
+	HK_WHILE,
+	HirFunc,
+	HirModule from "@hir/hir.ms",
+)
+
+// What an event does to its place.
+export FE_DEF UInt8 := 1  // a fresh value is stored (a binding, an assignment, a parameter)
+export FE_READ UInt8 := 2  // the value is read or borrowed; it stays where it is
+export FE_MOVE UInt8 := 3  // the value is handed to a new owner
+export FE_MUTATE UInt8 := 4  // the value is changed in place
+export FE_END UInt8 := 5  // the scope of the local ends (a drop point for an owner)
+// How an operand is used.
+export USE_READ UInt8 := 0
+export USE_TAKE UInt8 := 1
+export USE_MUTATE UInt8 := 2
+
+export type Event {
+	kind UInt8
+	place, node UInt32
+}
+
+export type FlowBlock {
+	events List[Event]
+	succs List[Int]
+}
+
+export type Flow {
+	places Places
+	blocks List[FlowBlock]
+	// HIR tags `build` has no rule for, by node.
+	unhandled List[UInt32]
+}
+
+// The block control reaches by returning; it has no events.
+export EXIT_BLOCK Int := 1
+
+type Loop {
+	brk, cont, scopes Int
+}
+
+type Builder {
+	hir &HirModule
+	func &HirFunc
+	flow Flow
+	cur Int
+	// The locals each open scope declares, innermost last.
+	scopes List[List[UInt32]]
+	loops List[Loop]
+	cloned List[Bool]
+}
+
+fn var Builder.new_block() Int {
+	self.flow.blocks.append(FlowBlock(List[Event](), List[Int]()))
+	return self.flow.blocks.length() - 1
+}
+
+fn var Builder.emit(kind UInt8, place, node UInt32) Void {
+	self.flow.blocks[self.cur].events.append(Event(kind, place, node))
+}
+
+fn var Builder.edge(from, to Int) Void {
+	self.flow.blocks[from].succs.append(to)
+}
+
+// Continues in `block`, reached from the current one.
+fn var Builder.goto_block(block Int) Void {
+	self.edge(self.cur, block)
+	self.cur = block
+}
+
+// After a jump nothing runs until a block someone else reaches.
+fn var Builder.dead() Void {
+	self.cur = self.new_block()
+}
+
+fn var Builder.open_scope() Void {
+	self.scopes.append(List[UInt32]())
+}
+
+fn var Builder.declare(local UInt32) Void {
+	self.scopes[self.scopes.length() - 1].append(local)
+}
+
+// Ends the locals of the scopes above `keep`, innermost and latest first, without
+// closing them (a jump leaves them open for the code it skips).
+fn var Builder.end_scopes(keep Int, node UInt32) Void {
+	var s = self.scopes.length()
+
+	while s > keep {
+		s -= 1
+
+		var i = self.scopes[s].length()
+
+		while i > 0 {
+			i -= 1
+			self.emit(FE_END, self.scopes[s][i], node)
+		}
+	}
+}
+
+fn var Builder.close_scope(node UInt32) Void {
+	self.end_scopes(self.scopes.length() - 1, node)
+	void self.scopes.pop()
+}
+
+// The place an expression names: a local, or a field path of one.
+fn var Builder.place_of(id UInt32) UInt32 {
+	if id == HIR_NONE { return NO_PLACE }
+
+	tag := self.hir.tag(id)
+	if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR {
+		return self.hir.lhs(id)
+	}
+
+	if tag == HK_FIELD_GET {
+		base := self.place_of(self.hir.lhs(id))
+		if base == NO_PLACE { return NO_PLACE }
+
+		return self.flow.places.field_of(base, self.hir.rhs(id))
+	}
+
+	return NO_PLACE
+}
+
+// Visits an operand: a named place is read, taken or changed, anything else is
+// evaluated and its operands used the same way.
+fn var Builder.operand(id UInt32, use UInt8) Void {
+	if id == HIR_NONE { return }
+
+	place := self.place_of(id)
+
+	if place != NO_PLACE {
+		// A field path reads the record through it; only the path itself is taken.
+		kind := if use == USE_TAKE and not self.cloned[id.to_int()] {
+			FE_MOVE
+		} else if use == USE_MUTATE {
+			FE_MUTATE
+		} else {
+			FE_READ
+		}
+		self.emit(kind, place, id)
+		return
+	}
+
+	self.expr(id)
+}
+
+fn var Builder.operands(ex, count Int, use UInt8) Void {
+	for i in 0..count {
+		self.operand(self.hir.extra[ex + i], use)
+	}
+}
+
+fn var Builder.unknown(id UInt32) Void {
+	self.flow.unhandled.append(id)
+}
+
+// Runs `visit` in a block that may be skipped, then continues after it.
+fn var Builder.maybe(node, body UInt32, use UInt8) Void {
+	skip := self.new_block()
+	run := self.new_block()
+	self.edge(self.cur, run)
+	self.edge(self.cur, skip)
+	self.cur = run
+	self.operand(body, use)
+	self.goto_block(skip)
+}
+
+// A loop whose condition is `head`: the body may run any number of times.
+fn var Builder.loop_over(body, node UInt32, item Int) Void {
+	head := self.new_block()
+	run := self.new_block()
+	after := self.new_block()
+	self.goto_block(head)
+	self.edge(head, run)
+	self.edge(head, after)
+	self.cur = run
+	self.loops.append(Loop(after, head, self.scopes.length()))
+	self.open_scope()
+
+	if item >= 0 {
+		self.declare(item.to_uint32() or 0)
+		self.emit(FE_DEF, item.to_uint32() or 0, node)
+	}
+
+	self.stmt(body)
+	self.close_scope(node)
+	void self.loops.pop()
+	self.edge(self.cur, head)
+	self.cur = after
+}
+
+fn var Builder.expr(id UInt32) Void {
+	if id == HIR_NONE { return }
+
+	tag := self.hir.tag(id)
+	lhs := self.hir.lhs(id)
+	rhs := self.hir.rhs(id)
+	if (
+		tag == HK_INT_LIT
+		or tag == HK_BOOL_LIT
+		or tag == HK_STR_LIT
+		or tag == HK_FLOAT_LIT
+		or tag == HK_NULL
+		or tag == HK_LIST_NEW
+		or tag == HK_MAP_NEW
+	) {
+		return
+	}
+
+	if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR {
+		self.operand(id, USE_READ)
+		return
+	}
+
+	// A field of something that is no place (a call result): the record is read.
+	if tag == HK_FIELD_GET {
+		self.operand(lhs, USE_READ)
+		return
+	}
+
+	// One operand, read.
+	if (
+		tag == HK_NEG_CHECKED
+		or tag == HK_NOT
+		or tag == HK_PRINT
+		or tag == HK_CAST
+		or tag == HK_IS_NOT_NULL
+		or tag == HK_NULLABLE_UNWRAP
+		or tag == HK_ENUM_TAG
+		or tag == HK_ENUM_FIELD
+		or tag == HK_RES_IS_OK
+		or tag == HK_RES_UNWRAP_OK
+		or tag == HK_RES_UNWRAP_ERR
+		or tag == HK_STR_LEN
+		or tag == HK_STR_IS_EMPTY
+		or tag == HK_STR_CLONE
+		or tag == HK_INT_TO_STR
+		or tag == HK_LIST_LEN
+		or tag == HK_STR_VIEW_BYTES
+		or tag == HK_LIST_CLONE
+		or tag == HK_MAP_LEN
+		or tag == HK_MAP_CLONE
+		or tag == HK_MAP_KEYS
+		or tag == HK_MAP_VALUES
+		or tag == HK_STR_TRIM
+		or tag == HK_INT_TO_U32
+		or tag == HK_MAP_ENTRIES
+		or tag == HK_BYTES_DECODE_UTF8
+		or tag == HK_STR_PARSE_INT
+		or tag == HK_STR_LINES
+		or tag == HK_STR_SCALAR_LEN
+		or tag == HK_STR_LOWER
+		or tag == HK_FLOAT_TO_STR
+		or tag == HK_PROMISE_WAIT
+		or tag == HK_FIELD_ADDR
+	) {
+		self.operand(lhs, USE_READ)
+		return
+	}
+
+	// An operand a new owner keeps.
+	if (
+		tag == HK_NULLABLE_WRAP
+		or tag == HK_IFACE_BOX
+		or tag == HK_RES_OK
+		or tag == HK_RES_ERR
+	) {
+		self.operand(lhs, USE_TAKE)
+		return
+	}
+
+	// Two operands, read.
+	if (
+		tag == HK_ADD_CHECKED
+		or tag == HK_SUB_CHECKED
+		or tag == HK_MUL_CHECKED
+		or tag == HK_DIV_CHECKED
+		or tag == HK_MOD_CHECKED
+		or tag == HK_CMP_EQ
+		or tag == HK_CMP_NE
+		or tag == HK_CMP_LT
+		or tag == HK_CMP_LE
+		or tag == HK_CMP_GT
+		or tag == HK_CMP_GE
+		or tag == HK_STR_CONCAT
+		or tag == HK_STR_EQ
+		or tag == HK_STR_CONTAINS
+		or tag == HK_STR_STARTS_WITH
+		or tag == HK_STR_ENDS_WITH
+		or tag == HK_LIST_GET
+		or tag == HK_MAP_GET
+		or tag == HK_MAP_CONTAINS
+		or tag == HK_LIST_JOIN
+		or tag == HK_STR_SPLIT
+		or tag == HK_LIST_GET_OPT
+		or tag == HK_STR_LAST_INDEX_OF
+		or tag == HK_STR_REPEAT
+		or tag == HK_STR_INDEX_OF
+		or tag == HK_LIST_REPEAT
+		or tag == HK_LIST_ELEM_ADDR
+	) {
+		self.operand(lhs, USE_READ)
+		self.operand(rhs, USE_READ)
+		return
+	}
+
+	// An operand and a pair in the extra list, all read.
+	if (
+		tag == HK_STR_SLICE
+		or tag == HK_STR_REPLACE
+		or tag == HK_STR_SCALAR_AT
+		or tag == HK_BYTES_INDEX_OF_BYTE
+		or tag == HK_BYTES_VIEW
+	) {
+		self.operand(lhs, USE_READ)
+		self.operands(rhs.to_int(), 2, USE_READ)
+		return
+	}
+
+	if tag == HK_AND or tag == HK_OR {
+		self.operand(lhs, USE_READ)
+		self.maybe(id, rhs, USE_READ)
+		return
+	}
+
+	// `x or d`: the payload of `x` is taken when the whole is, and `d` runs only when
+	// `x` is empty.
+	if tag == HK_NULLABLE_OR {
+		self.operand(lhs, USE_READ)
+		self.maybe(id, rhs, USE_TAKE)
+		return
+	}
+
+	if tag == HK_OK_OR {
+		self.operand(lhs, USE_READ)
+		self.maybe(id, rhs, USE_TAKE)
+		return
+	}
+
+	if tag == HK_PTR_STORE {
+		self.operand(lhs, USE_MUTATE)
+		self.operand(rhs, USE_TAKE)
+		return
+	}
+
+	// In-place changes of the place `lhs`.
+	if (
+		tag == HK_LIST_CLEAR
+		or tag == HK_LIST_POP
+		or tag == HK_MAP_CLEAR
+		or tag == HK_LIST_SORT
+	) {
+		self.operand(lhs, USE_MUTATE)
+		return
+	}
+
+	if tag == HK_LIST_REMOVE or tag == HK_MAP_REMOVE {
+		self.operand(lhs, USE_MUTATE)
+		self.operand(rhs, USE_READ)
+		return
+	}
+
+	if tag == HK_LIST_APPEND {
+		self.operand(rhs, USE_TAKE)
+		self.operand(lhs, USE_MUTATE)
+		return
+	}
+
+	if tag == HK_LIST_EXTEND {
+		self.operand(rhs, USE_READ)
+		self.operand(lhs, USE_MUTATE)
+		return
+	}
+
+	if tag == HK_LIST_SET or tag == HK_MAP_SET or tag == HK_LIST_INSERT {
+		ex := rhs.to_int()
+		self.operand(self.hir.extra[ex], USE_READ)
+		self.operand(self.hir.extra[ex + 1], USE_TAKE)
+		self.operand(lhs, USE_MUTATE)
+		return
+	}
+
+	if tag == HK_FIELD_SET {
+		ex := rhs.to_int()
+		self.operand(self.hir.extra[ex + 1], USE_TAKE)
+		self.emit(FE_MUTATE, self.flow.places.field_of(lhs, self.hir.extra[ex]), id)
+		return
+	}
+
+	if tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT {
+		ex := rhs.to_int()
+		var first = ex
+		var looks = List[Bool]()
+		if tag == HK_ENUM_INIT { first = ex + 1 }
+		if tag == HK_STRUCT_INIT {
+			looks = self.hir.structs[lhs.to_int()].field_borrows.clone()
+		}
+
+		count := self.hir.extra[first].to_int()
+
+		for i in 0..count {
+			// A field written `&` looks at its argument; any other takes it.
+			looked := tag == HK_STRUCT_INIT and i < looks.length() and looks[i]
+			use := if looked { USE_READ } else { USE_TAKE }
+			self.operand(self.hir.extra[first + 1 + i], use)
+		}
+
+		return
+	}
+
+	if tag == HK_LIST_LIT {
+		ex := lhs.to_int()
+		self.operands(ex + 1, self.hir.extra[ex].to_int(), USE_TAKE)
+		return
+	}
+
+	if tag == HK_CALL {
+		ex := rhs.to_int()
+		count := self.hir.extra[ex].to_int()
+		callee := lhs.to_int()
+		modes := if callee < self.hir.funcs.length() {
+			self.hir.funcs[callee].param_modes.clone()
+		} else {
+			List[UInt32]()
+		}
+
+		for i in 0..count {
+			// An argument is borrowed unless its parameter is declared `move`.
+			takes := i < modes.length() and modes[i] == 1
+			use := if takes { USE_TAKE } else { USE_READ }
+			self.operand(self.hir.extra[ex + 1 + i], use)
+		}
+
+		return
+	}
+
+	if tag == HK_INDIRECT_CALL {
+		ex := rhs.to_int()
+		self.operand(lhs, USE_READ)
+		self.operands(ex + 1, self.hir.extra[ex].to_int(), USE_READ)
+		return
+	}
+
+	if tag == HK_IFACE_CALL {
+		ex := rhs.to_int()
+		self.operand(lhs, USE_READ)
+		self.operands(ex + 3, self.hir.extra[ex + 2].to_int(), USE_READ)
+		return
+	}
+
+	if tag == HK_CLOSURE {
+		self.operand(rhs, USE_READ)
+		return
+	}
+
+	if tag == HK_TRY {
+		// An error leaves the function.
+		self.operand(lhs, USE_TAKE)
+
+		fail := self.new_block()
+		rest := self.new_block()
+		self.edge(self.cur, fail)
+		self.edge(self.cur, rest)
+		self.cur = fail
+		self.end_scopes(0, id)
+		self.edge(self.cur, EXIT_BLOCK)
+		self.cur = rest
+		return
+	}
+
+	if tag == HK_IF {
+		self.operand(lhs, USE_READ)
+
+		ex := rhs.to_int()
+		then_block := self.new_block()
+		else_block := self.new_block()
+		join := self.new_block()
+		self.edge(self.cur, then_block)
+		self.edge(self.cur, else_block)
+		self.cur = then_block
+		self.stmt(self.hir.extra[ex])
+		self.edge(self.cur, join)
+		self.cur = else_block
+		self.stmt(self.hir.extra[ex + 1])
+		self.edge(self.cur, join)
+		self.cur = join
+		return
+	}
+
+	if tag == HK_MATCH {
+		self.operand(lhs, USE_READ)
+
+		ex := rhs.to_int()
+		var at = ex + 1
+		join := self.new_block()
+		start := self.cur
+
+		for _arm in 0..self.hir.extra[ex].to_int() {
+			bc := self.hir.extra[at + 2].to_int()
+			body := self.hir.extra[at + 3 + bc * 2]
+			arm := self.new_block()
+			self.edge(start, arm)
+			self.cur = arm
+			self.open_scope()
+
+			// A pattern binding views the scrutinee: a definition, not a move.
+			for b in 0..bc {
+				bound := self.hir.extra[at + 3 + b * 2]
+				self.declare(bound)
+				self.emit(FE_DEF, bound, id)
+			}
+
+			self.stmt(body)
+			self.close_scope(id)
+			self.edge(self.cur, join)
+			at += 4 + bc * 2
+		}
+
+		self.edge(start, join)
+		self.cur = join
+		return
+	}
+
+	if tag == HK_LIST_MAP or tag == HK_LIST_FILTER or tag == HK_STR_FIND_CHAR {
+		ex := rhs.to_int()
+		self.operand(self.hir.extra[ex], USE_READ)
+
+		item := lhs
+		head := self.new_block()
+		run := self.new_block()
+		after := self.new_block()
+		self.goto_block(head)
+		self.edge(head, run)
+		self.edge(head, after)
+		self.cur = run
+		self.emit(FE_DEF, item, id)
+		self.operand(self.hir.extra[ex + 1], USE_READ)
+		self.edge(self.cur, head)
+		self.cur = after
+		return
+	}
+
+	if tag == HK_RANGE_MAP {
+		ex := rhs.to_int()
+		self.operand(self.hir.extra[ex], USE_READ)
+		self.operand(self.hir.extra[ex + 1], USE_READ)
+
+		head := self.new_block()
+		run := self.new_block()
+		after := self.new_block()
+		self.goto_block(head)
+		self.edge(head, run)
+		self.edge(head, after)
+		self.cur = run
+		self.emit(FE_DEF, lhs, id)
+		self.operand(self.hir.extra[ex + 2], USE_READ)
+		self.edge(self.cur, head)
+		self.cur = after
+		return
+	}
+
+	if tag == HK_BLOCK {
+		self.stmt(id)
+		return
+	}
+
+	self.unknown(id)
+}
+
+fn var Builder.stmt(id UInt32) Void {
+	if id == HIR_NONE { return }
+
+	tag := self.hir.tag(id)
+	lhs := self.hir.lhs(id)
+	rhs := self.hir.rhs(id)
+
+	if tag == HK_BLOCK {
+		self.open_scope()
+
+		ex := lhs.to_int()
+		for i in 0..rhs.to_int() {
+			self.stmt(self.hir.extra[ex + i])
+		}
+		self.close_scope(id)
+		return
+	}
+
+	if tag == HK_LOCAL_DEF {
+		self.operand(rhs, USE_TAKE)
+		self.declare(lhs)
+		self.emit(FE_DEF, lhs, id)
+		return
+	}
+
+	if tag == HK_LOCAL_SET {
+		self.operand(rhs, USE_TAKE)
+		self.emit(FE_DEF, lhs, id)
+		return
+	}
+
+	if tag == HK_EXPR_STMT {
+		self.operand(lhs, USE_READ)
+		return
+	}
+
+	if tag == HK_RETURN {
+		self.operand(lhs, USE_TAKE)
+		self.end_scopes(0, id)
+		self.edge(self.cur, EXIT_BLOCK)
+		self.dead()
+		return
+	}
+
+	if tag == HK_BREAK or tag == HK_CONTINUE {
+		last := self.loops.length() - 1
+		target := if tag == HK_BREAK { self.loops[last].brk } else { self.loops[last].cont }
+		self.end_scopes(self.loops[last].scopes, id)
+		self.edge(self.cur, target)
+		self.dead()
+		return
+	}
+
+	if tag == HK_WHILE {
+		head := self.new_block()
+		run := self.new_block()
+		after := self.new_block()
+		self.goto_block(head)
+		self.operand(lhs, USE_READ)
+		self.edge(self.cur, run)
+		self.edge(self.cur, after)
+		self.cur = run
+		self.loops.append(Loop(after, head, self.scopes.length()))
+		self.stmt(rhs)
+		void self.loops.pop()
+		self.edge(self.cur, head)
+		self.cur = after
+		return
+	}
+
+	if tag == HK_FOR_LIST {
+		ex := rhs.to_int()
+		self.operand(self.hir.extra[ex], USE_READ)
+		self.loop_over(self.hir.extra[ex + 1], id, lhs.to_int())
+		return
+	}
+
+	if tag == HK_FOR_RANGE {
+		ex := rhs.to_int()
+		self.operand(self.hir.extra[ex], USE_READ)
+		self.operand(self.hir.extra[ex + 1], USE_READ)
+		self.loop_over(self.hir.extra[ex + 2], id, lhs.to_int())
+		return
+	}
+
+	self.expr(id)
+}
+
+fn move Builder.finish() Flow {
+	return self.flow
+}
+
+// The graph of `func`: block 0 is the entry, `EXIT_BLOCK` the return.
+export fn build(hold hir HirModule, hold func HirFunc, move cloned List[Bool]) Flow {
+	var b = Builder(
+		hir: hir,
+		func: func,
+		flow: Flow(
+			places_new(func.local_types.length()),
+			List[FlowBlock](),
+			List[UInt32](),
+		),
+		cur: 0,
+		scopes: List[List[UInt32]](),
+		loops: List[Loop](),
+		cloned: cloned,
+	)
+	void b.new_block()
+	void b.new_block()
+	b.cur = 0
+	b.open_scope()
+
+	// Parameters are defined on entry.
+	for i in 0..func.param_names.length() {
+		b.declare(i.to_uint32() or 0)
+		b.emit(FE_DEF, i.to_uint32() or 0, HIR_NONE)
+	}
+
+	b.stmt(func.body)
+	b.close_scope(func.body)
+	b.edge(b.cur, EXIT_BLOCK)
+	return b.finish()
+}
+
+// The nodes an explicit `.clone()` copies, by node: reading one copies the value.
+export fn cloned_of(hir HirModule) List[Bool] {
+	var cloned = hir.tags.map(t => false)
+	for node in hir.cloned_nodes {
+		cloned[node.to_int()] = true
+	}
+	return cloned
+}

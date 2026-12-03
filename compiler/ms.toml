@@ -5,6 +5,7 @@ members = [
 	"syntax",
 	"project",
 	"hir",
+	"flow",
 	"own",
 	"mir",
 	"opt",
