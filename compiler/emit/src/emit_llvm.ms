@@ -25,7 +25,7 @@ import (
 	is_collection_desc,
 	is_collection_ty,
 	native_symbol from "@mir/described.ms",
-	display_fn_name from "@mir/display.ms",
+	display_fn_name, display_source_file from "@mir/display.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -3237,27 +3237,6 @@ fn span_line(module MirModule, file_id, offset UInt32) Int {
 	return lo + 1
 }
 
-fn base_filename(path String) String {
-	if path.starts_with("@std/") { return path.clone() }
-
-	norm := path.replace("\\", "/")
-	std_idx := norm.index_of("/stdlib/")
-	if std_idx != null {
-		return f"@std/{norm.slice(std_idx + 8, norm.length())}"
-	}
-
-	var last = -1
-	bytes := norm.view_bytes()
-	for i in 0..bytes.length() {
-		if bytes.get(i) == 47 { last = i }
-	}
-	if last >= 0 and last + 1 < norm.length() {
-		return norm.slice(last + 1, norm.length())
-	}
-
-	return norm
-}
-
 fn dbg_quote(text String) String => text.replace("\\", "\\\\").replace("\"", "\\\"")
 
 fn var DebugMeta.intern_str(text String) UInt32 {
@@ -3309,7 +3288,7 @@ fn var DebugMeta.alloc_sp(
 	line := span_line(module, file_id, offset)
 	dname := display_fn_name(shown)
 	fname := if fi >= 0 and fi < module.source_files.length() {
-		base_filename(module.source_files[fi])
+		display_source_file(module.source_files[fi])
 	} else {
 		""
 	}
@@ -3363,7 +3342,7 @@ fn var DebugMeta.add_scopes(module MirModule, f MirFunc, base Int) Void {
 		name_off := self.intern_str(display_fn_name(sc.name))
 		fi := sc.file.to_int()
 		file_off := if fi >= 0 and fi < module.source_files.length() {
-			self.intern_str(base_filename(module.source_files[fi]))
+			self.intern_str(display_source_file(module.source_files[fi]))
 		} else {
 			4294967295
 		}
@@ -3474,7 +3453,7 @@ fn emit_func_with_dbg(
 				line := span_line(module, sp.file, sp.start)
 				fi := sp.file.to_int()
 				file_off := if fi >= 0 and fi < module.source_files.length() {
-					dbg.intern_str(base_filename(module.source_files[fi]))
+					dbg.intern_str(display_source_file(module.source_files[fi]))
 				} else {
 					4294967295
 				}
