@@ -166,6 +166,8 @@ export MOP_FSQRT UInt8 := 130
 export MOP_FFLOOR UInt8 := 131
 export MOP_FCEIL UInt8 := 132
 export MOP_FTRUNC UInt8 := 133
+export MOP_STR_SPLIT_FRAME UInt8 := 135  // a=str_val, b=sep_val (ty=List[String]): a split whose pieces go to a frame buffer when few
+export MOP_STR_SPLIT_FIRST UInt8 := 136  // a=str_val, b=sep_val (ty=String): the first piece of a split, a view
 
 // Whether `op` is a scalar operation on two operands (`MOP_BIT_AND` through
 // `MOP_WRAP_MUL`).

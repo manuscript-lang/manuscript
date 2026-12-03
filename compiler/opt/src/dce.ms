@@ -57,6 +57,7 @@ import (
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
 	MOP_STR_SPLIT,
+	MOP_STR_SPLIT_FRAME,
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
@@ -96,6 +97,7 @@ export fn is_pure_op(op UInt8) Bool {
 		or op == MOP_MAP_KEYS
 		or op == MOP_MAP_VALUES
 		or op == MOP_STR_SPLIT
+		or op == MOP_STR_SPLIT_FRAME
 		or op == MOP_STR_REPLACE
 		or op == MOP_STR_TRIM
 		or op == MOP_INT_TO_U32
