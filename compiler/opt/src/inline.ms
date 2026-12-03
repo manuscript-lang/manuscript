@@ -6,6 +6,10 @@ import (
 	forward_fold from "./forward.ms",
 	fuse_lists from "./fuse.ms",
 	clone_inst_into, rewrite_inst_operands from "./ops.ms",
+	range_elide_func from "./range.ms",
+	view_splits from "./splitview.ms",
+	grow_strings from "./strgrow.ms",
+	fuse_string_joins from "./strjoin.ms",
 	prune_unwind_tests from "./unwind.ms",
 	MIR_NONE,
 	MIR_TY_ENUM_BASE,
@@ -763,6 +767,13 @@ export fn inline_module(var module MirModule) Void {
 			forward_fold(module.funcs[fi], module.enums)
 			dead_code_sweep(module.funcs[fi])
 			void fuse_lists(module.funcs[fi], module.enums)
+
+			// What the callee's code exposes in this function: a join chain, a string
+			// that can grow in place, a split that can be a view, a proven range.
+			if fuse_string_joins(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
+			grow_strings(module.funcs[fi])
+			if view_splits(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
+			range_elide_func(module.funcs[fi])
 		}
 	}
 }
