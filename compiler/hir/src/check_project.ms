@@ -1741,6 +1741,10 @@ fn check_project_hir_opts(
 		}
 	}
 
+	// The ownership pass runs only on a program that has no other error.
+	if cx.hir.diags.any(
+		d => not d.late
+	) { cx.hir.diags = cx.hir.diags.filter(d => not d.late) }
 	order_diagnostics(cx.hir.diags, bodies)
 	attach_message_fixes(cx.hir.diags, graph)
 	return cx.hir

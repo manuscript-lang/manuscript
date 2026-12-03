@@ -5283,7 +5283,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 						fn_info.param_is_var,
 						fn_info.param_defaults,
 						1,
-						mname,
+						written_callee(ast, ast.lhs(node)),
 						span.clone(),
 						f_mod,
 						f_decl,
@@ -5385,7 +5385,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					fn_info.param_is_var,
 					fn_info.param_defaults,
 					1,
-					mname,
+					written_callee(ast, ast.lhs(node)),
 					span.clone(),
 					f_mod,
 					f_decl,
@@ -6351,6 +6351,14 @@ fn place_text(cx Checker, ast Ast, place, root UInt32) String {
 // A change through a binding that is not `var`: a parameter, a receiver, or an
 // immutable local (`place` is the whole place written, `root` its binding).
 fn report_immutable_change(var cx Checker, ast Ast, place, root, lid UInt32) Void {
+	first := cx.hir.diags.length()
+	report_immutable_change_text(cx, ast, place, root, lid)
+	for k in first..cx.hir.diags.length() {
+		cx.hir.diags[k].late = true
+	}
+}
+
+fn report_immutable_change_text(var cx Checker, ast Ast, place, root, lid UInt32) Void {
 	vname := ast.strings.get(ast.lhs(root)).clone()
 	shown := place_text(cx, ast, place, root)
 	at := ast.span(root).clone()
@@ -6924,6 +6932,20 @@ fn eval_lazy_default(
 
 	cx.scope_mod = saved_mod
 	return val_h
+}
+
+// The callee as written, `f` or `values.map`; empty for any other expression.
+fn written_callee(ast Ast, callee UInt32) String {
+	tag := ast.tag(callee)
+	if tag == NK_IDENT {
+		return ast.strings.get(ast.lhs(callee)).clone()
+	}
+	if tag == NK_TYPE_APPLY { return written_callee(ast, ast.lhs(callee)) }
+	if tag != NK_MEMBER { return "" }
+
+	left := written_callee(ast, ast.lhs(callee))
+	name := ast.strings.get(ast.rhs(callee)).clone()
+	return if left.is_empty() { name } else { f"{left}.{name}" }
 }
 
 fn resolve_call_args(

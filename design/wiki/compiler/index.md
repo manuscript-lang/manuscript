@@ -120,3 +120,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [`String.view` borrows the text](string-view-borrows-the-text.md): `HK_STR_VIEW` calls `msrt_string_view`; a long view is no longer copied.
 - [A call reports the type arguments it leaves unbound](a-call-reports-the-type-arguments-it-leaves-unbound.md): MS3080 with C's `make[T, Int]` wording; silent after another error.
 - [An unknown-member hint follows C's order](an-unknown-member-hint-follows-cs-order.md): `member_hint.ms` ports habits, synonyms and the member lists.
+- [A call names its callee as written](a-call-names-its-callee-as-written.md): `values.map`, `m.add` in argument errors; ownership diagnostics are `late`.
