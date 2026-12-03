@@ -302,6 +302,7 @@ fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UI
 	_e := self.func.push_extra(go_on)
 	self.func.terminate(self.cur, MOP_BRIF, set, bex, span.clone())
 	self.cur = exit_blk
+	self.func.blocks[exit_blk.to_int()].leaves = true
 
 	_p := self.func.emit(self.cur, MOP_CALL, TY_VOID, pause_fn, none_ex, span.clone())
 	for site in sites {
