@@ -187,6 +187,7 @@ export type Checker {
 	// through it resolve to the function. Keyed by the function being checked and the
 	// local's id.
 	known_callees Map[String, UInt32] = Map[String, UInt32]()
+	closure_funcs Map[String, UInt32] = Map[String, UInt32]()
 	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
 	// Inside a lambda body: its result is not the enclosing function's.
