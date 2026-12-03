@@ -77,7 +77,6 @@ check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-nfc
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-sha257
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-tar
 check diagnostics/names/ms2001-unknown-type-choice-declare-it-with-type-2
-check diagnostics/names/ms2001-unknown-type-duration-add-import-duration-from
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
 check diagnostics/names/ms2001-unknown-type-missing-declare-it-with-type-2
@@ -140,7 +139,6 @@ check diagnostics/names/testdiagnosticsstatecauseandfix-43
 check diagnostics/names/testdiscardedresultlint-10
 check diagnostics/names/testdiscardedresultlint-6
 check diagnostics/names/testdiscardedresultlint-9
-check diagnostics/names/testdocumentationusesmanuscriptdeclarations-1
 check diagnostics/names/testemptyfunctiondeclarations-2
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testgenericrecursionandnamespacerules-6
@@ -149,7 +147,6 @@ check diagnostics/names/testhtmlunescaperejectsinvalidcontracts-1
 check diagnostics/names/testimplementationdeclarationparameters-5
 check diagnostics/names/testimplementationdeclarationparameters-8
 check diagnostics/names/testimportusesstaywithintheirmodule-3
-check diagnostics/names/testinheritednativedefaultsrejectdependenciesand-4
 check diagnostics/names/testinlinesuites-7
 check diagnostics/names/testinterfaceandreceiverhints-10
 check diagnostics/names/testinterfaceandreceiverhints-9
