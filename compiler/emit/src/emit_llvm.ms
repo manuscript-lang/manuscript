@@ -181,6 +181,7 @@ import (
 	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
+	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop,
 	mir_result_err,
@@ -205,6 +206,31 @@ fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 
 // A struct field's LLVM type; a `Void` field (`Slot[Void]`) keeps a byte so the struct
 // stays valid.
+// The optional `name` of type `opt_ty` that holds `payload` (an LLVM value of type
+// `pty`). A boxed optional is the address of a heap block holding the payload.
+fn emit_some(
+	module MirModule,
+	opt_ty UInt32,
+	pty,
+	payload,
+	name String,
+	var lines List[String],
+) Void {
+	oty := llvm_ty(module, opt_ty)
+
+	if is_boxed_opt(module, opt_ty) {
+		size := layout_of(module, opt_ty - MIR_TY_NULLABLE_BASE).size
+		lines.append(
+			f"  {name} = call ptr @malloc(i64 {if size > 0 { size } else { 1 }})"
+		)
+		lines.append(f"  store {pty} {payload}, ptr {name}")
+		return
+	}
+
+	lines.append(f"  {name}_h = insertvalue {oty} zeroinitializer, i1 true, 0")
+	lines.append(f"  {name} = insertvalue {oty} {name}_h, {pty} {payload}, 1")
+}
+
 fn field_ty(module MirModule, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "i8" }
 	return llvm_ty(module, ty)
@@ -1119,8 +1145,7 @@ fn emit_list_op(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %nl{id}"
 		)
 		lines.append(f"  %ev{id} = load {ety}, ptr %ep{id}")
-		lines.append(f"  %p0_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
-		lines.append(f"  %p1_{id} = insertvalue {oty} %p0_{id}, {ety} %ev{id}, 1")
+		emit_some(module, ty, ety, f"%ev{id}", f"%p1_{id}", lines)
 		lines.append(f"  store {oty} %p1_{id}, ptr %pr{id}")
 		lines.append(f"  br label %pop_done{id}")
 		lines.append(f"pop_done{id}:")
@@ -1358,11 +1383,10 @@ fn emit_map_op(
 		lines.append(f"mg_hit{id}:")
 		lines.append(f"  %mv{id} = load {vty}, ptr {found_from}")
 
-		if vty == oty {
+		if vty == oty and not is_boxed_opt(module, ty) {
 			lines.append(f"  store {oty} %mv{id}, ptr %mr{id}")
 		} else {
-			lines.append(f"  %m0_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
-			lines.append(f"  %m1_{id} = insertvalue {oty} %m0_{id}, {vty} %mv{id}, 1")
+			emit_some(module, ty, vty, f"%mv{id}", f"%m1_{id}", lines)
 			lines.append(f"  store {oty} %m1_{id}, ptr %mr{id}")
 		}
 
@@ -1471,6 +1495,13 @@ fn emit_inst(
 	if emit_str_op(f, op, id, a, b, lines) { return }
 	if emit_list_op(module, f, op, ty, id, a, b, lines) { return }
 	if emit_map_op(module, f, op, ty, id, a, b, lines) { return }
+
+	if op == MOP_FIELD_ADDR and is_boxed_opt(module, f.tys[a.to_int()]) {
+		// The payload of a boxed optional lies in its block: the slot holds the
+		// address.
+		lines.append(f"  %v{id} = load ptr, ptr %v{a}")
+		return
+	}
 
 	if op == MOP_FIELD_ADDR {
 		sty := llvm_ty(module, f.tys[a.to_int()])
@@ -1634,26 +1665,42 @@ fn emit_inst(
 
 	if op == MOP_NULL {
 		oty := llvm_ty(module, ty)
+
+		if is_boxed_opt(module, ty) {
+			lines.append(f"  %v{id} = select i1 true, ptr null, ptr null")
+			return
+		}
+
 		lines.append(f"  %v{id} = insertvalue {oty} zeroinitializer, i1 false, 0")
 		return
 	}
 
 	if op == MOP_NULLABLE_WRAP {
-		oty := llvm_ty(module, ty)
 		ity := llvm_ty(module, f.tys[a.to_int()])
-		lines.append(f"  %os_{id} = insertvalue {oty} zeroinitializer, i1 true, 0")
-		lines.append(f"  %v{id} = insertvalue {oty} %os_{id}, {ity} %v{a}, 1")
+		emit_some(module, ty, ity, f"%v{a}", f"%v{id}", lines)
 		return
 	}
 
 	if op == MOP_IS_NOT_NULL {
 		oty := llvm_ty(module, f.tys[a.to_int()])
+
+		if is_boxed_opt(module, f.tys[a.to_int()]) {
+			lines.append(f"  %v{id} = icmp ne ptr %v{a}, null")
+			return
+		}
+
 		lines.append(f"  %v{id} = extractvalue {oty} %v{a}, 0")
 		return
 	}
 
 	if op == MOP_NULLABLE_UNWRAP {
 		oty := llvm_ty(module, f.tys[a.to_int()])
+
+		if is_boxed_opt(module, f.tys[a.to_int()]) {
+			lines.append(f"  %v{id} = load {llvm_ty(module, ty)}, ptr %v{a}")
+			return
+		}
+
 		lines.append(f"  %v{id} = extractvalue {oty} %v{a}, 1")
 		return
 	}
@@ -3373,6 +3420,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 
+	if not module.boxed_opts.is_empty() { any_boxed = true }
+
 	if any_boxed and not module.uses_runtime {
 		lines.append("declare ptr @malloc(i64)")
 		lines.append("declare void @free(ptr)")
@@ -4227,6 +4276,20 @@ fn emit_drop_slot(
 	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
 		if not type_needs_drop(module, inner, 0) { return }
+
+		// A boxed optional is the address of a block: drop the payload there, then free
+		// it.
+		if is_boxed_opt(module, ty) {
+			lines.append(f"  %nb_{uid} = load ptr, ptr {ptr_expr}")
+			lines.append(f"  %nz_{uid} = icmp ne ptr %nb_{uid}, null")
+			lines.append(f"  br i1 %nz_{uid}, label %nr_{uid}, label %nd_{uid}")
+			lines.append(f"nr_{uid}:")
+			emit_drop_slot(module, inner, f"%nb_{uid}", f"{uid}_n", lines)
+			lines.append(f"  call void @free(ptr %nb_{uid})")
+			lines.append(f"  br label %nd_{uid}")
+			lines.append(f"nd_{uid}:")
+			return
+		}
 
 		nt := llvm_ty(module, ty)
 		lines.append(f"  %nt_{uid} = getelementptr {nt}, ptr {ptr_expr}, i32 0, i32 0")

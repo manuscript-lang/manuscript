@@ -89,6 +89,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [List append grows a copy of the header](list-append-grows-a-copy-of-the-header.md): keeps the list header in registers; 53 M to 44 M instructions on push/pop.
 - [Interface vtable slots are MIR thunks the inliner folds](interface-vtable-slots-are-mir-thunks-the-inliner-folds.md): `thunks.ms`; var receivers and large methods keep the text thunk.
 - [Calls through a known closure become direct calls](known-closure-calls-become-direct-calls.md): a closure built and called in one function inlines; leftover `unwinding` tests go; the stack-check wrapper is not a trace frame.
+- [A self-referencing optional is one pointer to a block](a-self-referencing-optional-is-one-pointer-to-a-block.md): `boxed_opts`; objgraph builds on both back ends.
 - [List take and slice results alias their source](list-take-and-slice-results-must-be-cloned-before-the-source-drops.md): clone before the source drops; this broke fusion for four fuzz seeds.
 - [Dropping the stack-check add does not speed fib](dropping-the-stack-check-add-does-not-speed-fib.md): -5.5% instructions, no wall-time gain; do not build the guard gap.
 - [A trace names a closure by its enclosing function](a-trace-names-a-closure-by-its-enclosing-function.md): `MirFunc.display`; `__fnref_` adapters are not frames.
