@@ -2763,8 +2763,13 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		self.func.terminate(self.cur, MOP_BRIF, cond, bex, span.clone())
 		self.cur = then_blk
 
+		var then_temp = false
+		var else_temp = false
+
 		if has_val {
-			var tv = self.lower_branch_val(hir, then_node)
+			tr := self.lower_branch_val_info(hir, then_node)
+			var tv = tr.val
+			then_temp = tr.is_temp
 
 			if not self.func.is_terminated(self.cur) and tv != MIR_NONE {
 				tv_ty := self.func.tys[tv.to_int()]
@@ -2806,7 +2811,9 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 		if else_node != HIR_NONE {
 			if has_val {
-				var ev = self.lower_branch_val(hir, else_node)
+				er := self.lower_branch_val_info(hir, else_node)
+				var ev = er.val
+				else_temp = er.is_temp
 
 				if not self.func.is_terminated(self.cur) and ev != MIR_NONE {
 					ev_ty := self.func.tys[ev.to_int()]
@@ -2862,7 +2869,36 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span.clone())
 		}
 		self.cur = join_blk
+
 		if has_val {
+			if self.drops_enabled and (then_temp or else_temp) {
+				then_tail := branch_tail_node(hir, then_node)
+				else_tail := if else_node != HIR_NONE {
+					branch_tail_node(hir, else_node)
+				} else {
+					HIR_NONE
+				}
+				then_ok := (
+					then_temp
+					or (
+						then_tail != HIR_NONE
+						and hir.tag(then_tail) == HK_NULL
+					)
+				)
+				else_ok := (
+					else_temp
+					or (
+						else_tail != HIR_NONE
+						and hir.tag(else_tail) == HK_NULL
+					)
+				)
+
+				if then_ok and else_ok {
+					self.pend_local.append(tmp)
+					self.pend_ty.append(ty)
+				}
+			}
+
 			return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, tmp, 0, span)
 		}
 
@@ -2875,11 +2911,45 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	return self.func.emit(self.cur, map_bin_op(tag), ty, lhs, rhs, span)
 }
 
-fn var LowerFn.lower_branch_val(hir HirModule, node UInt32) UInt32 {
+type BranchVal {
+	val UInt32
+	is_temp Bool
+}
+
+fn branch_tail_node(hir HirModule, node UInt32) UInt32 {
+	if node == HIR_NONE or hir.tag(
+		node
+	) != HK_BLOCK { return node }
+
+	cnt := hir.rhs(node).to_int()
+	if cnt == 0 { return HIR_NONE }
+
+	last := hir.extra[hir.lhs(node).to_int() + cnt - 1]
+	if hir.tag(last) == HK_EXPR_STMT { return hir.lhs(last) }
+
+	return last
+}
+
+fn var LowerFn.lower_branch_val(
+	hir HirModule,
+	node UInt32,
+) UInt32 => self.lower_branch_val_info(hir, node).val
+
+fn var LowerFn.lower_branch_val_info(hir HirModule, node UInt32) BranchVal {
 	mark := self.pend_local.length()
 	v := self.lower_branch_body(hir, node)
-	self.drop_temps(mark, hir.span(node).clone())
-	return v
+	tail := branch_tail_node(hir, node)
+	kept := (
+		self.drops_enabled
+		and self.pend_local.length() > mark
+		and tail != HIR_NONE
+		and (self.temp_nodes.contains(tail) or hir.tag(tail) == HK_IF)
+	)
+	if not self.func.is_terminated(self.cur) {
+		self.release_temps(mark, if kept { 1 } else { 0 }, hir.span(node).clone())
+	}
+	self.forget_temps(mark)
+	return BranchVal(val: v, is_temp: kept)
 }
 
 fn var LowerFn.lower_branch_body(hir HirModule, node UInt32) UInt32 {

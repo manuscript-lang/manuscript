@@ -1184,8 +1184,11 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	if src == NO_PLACE { return false }
 
 	// An entry is viewed in place, whether or not the name is a `var`.
+	// A closure body's capture local (`clid := __env.k`) always views `__env` and
+	// never takes ownership from it (the closure can run again).
 	entry := self.hir.tag(entry_node) == HK_LIST_GET
-	kind := if entry or boxed or unwrapped { FE_LOOK } else { FE_BIND }
+	capture := self.closure_at != HIR_NONE and self.flow.places.root(src) == 0
+	kind := if entry or boxed or unwrapped or capture { FE_LOOK } else { FE_BIND }
 	if entry { self.entry_views.append(into) }
 	self.flow.blocks[self.cur].events.append(Event(kind, src, node, into, shown))
 	return true
