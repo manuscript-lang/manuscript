@@ -387,3 +387,41 @@ export CLOSURE_FN_ARROW_MSG String := "a closure without parameter types is writ
 export CLOSURE_ONE_LINE_MSG String := "a one-line closure is written without 'fn': x => x + 1, (a, b) => a + b or () => 1"
 export CLOSURE_FN_BLOCK_MSG String := "a closure without parameter types is written without 'fn': x => { ... }, (a, b) => { ... } or () => { ... }"
 export CLOSURE_TYPED_MSG String := "a closure with parameter types is written with 'fn' and its result type: fn(x Int) Int => x + 1; without 'fn', (x) => ... takes the types its context gives"
+
+// The advice after "expected end of statement" for the token `found_kind` that followed
+// it; `after_question` and `prev` describe the token before it.
+export fn end_hint(
+	after_question Bool,
+	prev String,
+	found_kind UInt8,
+	found_text String,
+) String {
+	if prev == "def" and found_kind == TK_IDENT {
+		return "; there is no 'def': declare a function with 'fn name(a Int) Int { ... }'"
+	}
+	if prev == "lambda" {
+		return "; there is no 'lambda': write an anonymous function as 'x => x + 1'"
+	}
+	if prev == "elif" {
+		return "; there is no 'elif': write 'else if <condition> { ... }' for a further branch"
+	}
+	if found_kind == TK_IDENT and found_text == "is" { return IS_HINT.clone() }
+	if found_kind == TK_IDENT and prev == "new" {
+		return "; there is no 'new': construct a value by calling the type, Name(field: value)"
+	}
+	if found_kind == TK_IF {
+		return "; there is no inline conditional expression 'a if c else b': write 'if c { a } else { b }', or use an if statement"
+	}
+	if after_question { return TERNARY_HINT.clone() }
+	if found_kind == TK_QUESTION {
+		return "; '?' after a Result call propagates its error, and is not '??' or 'c ? a : b': test an Optional with 'if v != null { ... }' or give it a default with 'v or default', chain with 'a?.b', and write a conditional as 'if c { a } else { b }'"
+	}
+	if found_kind == TK_COMMA {
+		return "; commas separate items only inside (), [] or {}: put each field, case, or statement on its own line"
+	}
+	if found_kind == TK_LBRACE {
+		return "; a '{' here would be a map literal; a block opens after a header, as in if c { ... }"
+	}
+
+	return "; put one statement per line, and join operands with an operator or a comma inside brackets"
+}

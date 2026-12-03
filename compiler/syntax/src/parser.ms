@@ -100,6 +100,7 @@ import (
 	WHILE_BINDING_MSG,
 	describe_expected_kind,
 	describe_token,
+	end_hint,
 	foreign_decl_advice,
 	need_token_hint,
 	pipe_step_error from "./parse_diag.ms",
@@ -1913,6 +1914,7 @@ fn var Parser.parse_block_body() UInt32 {
 			self.tainted = false
 
 			stmt := self.parse_stmt()
+			self.end_statement()
 
 			if self.panicking and self.peek() != TK_EOF {
 				self.recover_statement(before)
@@ -2098,6 +2100,34 @@ fn var Parser.desugar_destruct_block(
 	ex := self.ast.extra.length().to_uint32() or 0
 	for s in stmts { _p := self.ast.push_extra(s) }
 	return self.ast.add_node(NK_BLOCK, ex, stmts.length().to_uint32() or 0, span)
+}
+
+// Reports what follows a statement on its line: a statement ends at the end of its
+// line, at a `}`, or after a block's closing brace.
+fn var Parser.end_statement() Void {
+	if self.has_error() or self.panicking { return }
+
+	k := self.peek()
+	if k == TK_NEWLINE or k == TK_RBRACE or k == TK_EOF { return }
+	if self.pos > 0 and self.tokens.kinds[self.pos - 1] == TK_RBRACE { return }
+
+	// `void` is a statement of its own; the expression it drops follows as the next.
+	if self.pos > 0 and self.tokens.kinds[self.pos - 1] == TK_VOID { return }
+
+	if k == TK_THIN_ARROW {
+		self.error("there is no '->'; a closure is written x => x + 1")
+		return
+	}
+
+	before := if self.pos > 0 {
+		self.tok_text(self.pos - 1)
+	} else {
+		""
+	}
+	found := describe_token(k, self.peek_word())
+	self.error(
+		f"expected end of statement, found {found}{end_hint(self.pos > 0 and self.tokens.kinds[self.pos - 1] == TK_QUESTION, before, k, self.peek_word())}"
+	)
 }
 
 fn var Parser.parse_stmt() UInt32 {
