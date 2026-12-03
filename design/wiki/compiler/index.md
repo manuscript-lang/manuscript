@@ -110,3 +110,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Diagnostics are listed declaration by declaration](diagnostics-are-listed-declaration-by-declaration.md): body findings in walk order, fallthrough last, signatures first.
 - [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
 - [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
+- [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.

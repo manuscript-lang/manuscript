@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "1000 |\n1001 a|\n2002 a|\n8008 a|\n9009 a|\n3084 a-fairly-long-piece-of-text|\n3002 x|\n4009 |\n3003 a 5006 h\n3 another-long-piece-of-text-here\n302990 word0\n",
+    "stderr": ""
+  }
+}
