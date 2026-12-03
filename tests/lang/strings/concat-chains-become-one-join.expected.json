@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "a1b-22c0\n-128|255|-2147483648|18446744073709551615|-9223372036854775808\n[x][xxxxxxxxxxxxxx][xxxxxxxxxxxxxxx][xxxxxxxxxxxxxxxx][xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]\nxxxxxxxxxxxxxxx\nxxxxxxxxxxxxxxxxxxx\nleft xxxxxxxxxxxxxxxxxxxx right xx\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx12345xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-1\n47518\n",
+    "stderr": ""
+  }
+}

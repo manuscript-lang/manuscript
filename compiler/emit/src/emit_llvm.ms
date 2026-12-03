@@ -8,6 +8,7 @@ import (
 	boxed_field_offsets,
 	is_boxed_enum,
 	is_json_tree,
+	layout_of,
 	llvm_ty,
 	map_or_set_idx,
 	shape_table_ir,
@@ -134,6 +135,7 @@ import (
 	MOP_STR_EQ,
 	MOP_STR_INDEX_OF,
 	MOP_STR_IS_EMPTY,
+	MOP_STR_JOIN,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LEN,
 	MOP_STR_LINES,
@@ -398,7 +400,79 @@ fn emit_checked_binop(
 	lines.append(f"ok{id}:")
 }
 
+// The parts of a `MOP_STR_JOIN` in one allocation: each string's length and each
+// integer's digits are found first, the result is opened at the total, and every part
+// is written after the one before.
+fn emit_str_join(f MirFunc, id, b UInt32, var lines List[String]) Void {
+	ex := b.to_int()
+	n := f.extra[ex].to_int()
+	var total = "0"
+
+	for k in 0..n {
+		v := f.extra[ex + 1 + k]
+		vty := f.tys[v.to_int()]
+		len_k := f"%jl{id}_{k}"
+
+		if vty == MIR_TY_STRING {
+			lines.append(f"  %jt{id}_{k} = extractvalue %MsString %v{v}, 1")
+			lines.append(f"  %jk{id}_{k} = lshr i64 %jt{id}_{k}, 62")
+			lines.append(f"  %ji{id}_{k} = icmp eq i64 %jk{id}_{k}, 1")
+			lines.append(f"  %js{id}_{k} = lshr i64 %jt{id}_{k}, 56")
+			lines.append(f"  %jn{id}_{k} = and i64 %js{id}_{k}, 15")
+			lines.append(f"  %jo{id}_{k} = and i64 %jt{id}_{k}, 2147483647")
+			lines.append(
+				f"  {len_k} = select i1 %ji{id}_{k}, i64 %jn{id}_{k}, i64 %jo{id}_{k}"
+			)
+			lines.append(f"  %jp{id}_{k} = alloca %MsString")
+			lines.append(f"  store %MsString %v{v}, ptr %jp{id}_{k}")
+		} else {
+			bits := int_bits(vty)
+			val_ref := if bits < 64 { f"%jx{id}_{k}" } else { f"%v{v}" }
+
+			if bits < 64 {
+				ext := if is_unsigned(vty) { "zext" } else { "sext" }
+				lines.append(f"  %jx{id}_{k} = {ext} i{bits} %v{v} to i64")
+			}
+
+			lines.append(f"  %jp{id}_{k} = alloca [24 x i8]")
+			lines.append(
+				f"  {len_k} = call i64 @msrt_int_format(i64 {val_ref}, ptr %jp{id}_{k})"
+			)
+		}
+
+		lines.append(f"  %jc{id}_{k} = add i64 {total}, {len_k}")
+		total = f"%jc{id}_{k}"
+	}
+
+	lines.append(f"  %jr{id} = alloca %MsString")
+	lines.append(f"  %jd{id}_0 = call ptr @msrt_string_open(i64 {total}, ptr %jr{id})")
+
+	for k in 0..n {
+		v := f.extra[ex + 1 + k]
+
+		if f.tys[v.to_int()] == MIR_TY_STRING {
+			lines.append(
+				f"  %jd{id}_{k + 1} = call ptr @msrt_string_write(ptr %jp{id}_{k}, ptr %jd{id}_{k})"
+			)
+		} else {
+			lines.append(
+				f"  call void @llvm.memcpy.p0.p0.i64(ptr %jd{id}_{k}, ptr %jp{id}_{k}, i64 %jl{id}_{k}, i1 false)"
+			)
+			lines.append(
+				f"  %jd{id}_{k + 1} = getelementptr i8, ptr %jd{id}_{k}, i64 %jl{id}_{k}"
+			)
+		}
+	}
+
+	lines.append(f"  %v{id} = load %MsString, ptr %jr{id}")
+}
+
 fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Bool {
+	if op == MOP_STR_JOIN {
+		emit_str_join(f, id, b, lines)
+		return true
+	}
+
 	if op == MOP_STR_CONCAT {
 		lines.append(f"  %sa{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
@@ -3278,6 +3352,10 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
 		lines.append("declare i64 @msrt_string_hash(ptr)")
+		lines.append("declare i64 @msrt_int_format(i64, ptr)")
+		lines.append("declare ptr @msrt_string_open(i64, ptr)")
+		lines.append("declare ptr @msrt_string_write(ptr, ptr)")
+		lines.append("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
 		lines.append("declare i64 @msrt_string_length(ptr)")
 		lines.append("declare void @msrt_string_scalar_text(ptr, i64, ptr)")
 		lines.append("declare i8 @msrt_string_is_empty(ptr)")
@@ -3334,8 +3412,6 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
 		lines.append("  ret i64 %r")
 		lines.append("}")
-		emit_scalar_cmps(lines)
-		emit_sort_thunks(module, lines)
 		lines.extend(probe_definitions(module))
 		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
@@ -3747,6 +3823,14 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 
+	if module.uses_runtime {
+		emit_type_descs(module, lines)
+
+		body := lines.join("\n")
+		emit_scalar_cmps(body, lines)
+		emit_sort_thunks(module, body, lines)
+	}
+
 	if dbg.enabled {
 		if has_main {
 			(
@@ -3886,7 +3970,16 @@ fn scalar_cmp_sym(et UInt32) String {
 	return ""
 }
 
-fn emit_int_cmp(var lines List[String], sym, ty, lt_op, gt_op String) Void {
+fn emit_int_cmp(
+	body String,
+	var lines List[String],
+	sym,
+	ty,
+	lt_op,
+	gt_op String,
+) Void {
+	if not refers_to(body, sym) { return }
+
 	lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
 	lines.append(f"  %va = load {ty}, ptr %a")
 	lines.append(f"  %vb = load {ty}, ptr %b")
@@ -3899,7 +3992,9 @@ fn emit_int_cmp(var lines List[String], sym, ty, lt_op, gt_op String) Void {
 	lines.append("}")
 }
 
-fn emit_float_cmp(var lines List[String], sym, ty String) Void {
+fn emit_float_cmp(body String, var lines List[String], sym, ty String) Void {
+	if not refers_to(body, sym) { return }
+
 	lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
 	lines.append(f"  %va = load {ty}, ptr %a")
 	lines.append(f"  %vb = load {ty}, ptr %b")
@@ -3920,11 +4015,12 @@ fn emit_float_cmp(var lines List[String], sym, ty String) Void {
 
 // For each list element type, the function the runtime sort calls with the compare
 // closure: it loads the two elements and calls `compare(a, b)`.
-fn emit_sort_thunks(module MirModule, var lines List[String]) Void {
+fn emit_sort_thunks(module MirModule, body String, var lines List[String]) Void {
 	var done = Set[UInt32]()
 
 	for et in module.list_elems {
 		if et == MIR_TY_VOID or done.contains(et) { continue }
+		if not refers_to(body, f"@.sortcmp.{et}") { continue }
 
 		done.add(et)
 
@@ -3941,16 +4037,22 @@ fn emit_sort_thunks(module MirModule, var lines List[String]) Void {
 	}
 }
 
-fn emit_scalar_cmps(var lines List[String]) Void {
-	emit_int_cmp(lines, "@.ms_cmp_i8", "i8", "slt", "sgt")
-	emit_int_cmp(lines, "@.ms_cmp_i16", "i16", "slt", "sgt")
-	emit_int_cmp(lines, "@.ms_cmp_i32", "i32", "slt", "sgt")
-	emit_int_cmp(lines, "@.ms_cmp_u8", "i8", "ult", "ugt")
-	emit_int_cmp(lines, "@.ms_cmp_u16", "i16", "ult", "ugt")
-	emit_int_cmp(lines, "@.ms_cmp_u32", "i32", "ult", "ugt")
-	emit_int_cmp(lines, "@.ms_cmp_u64", "i64", "ult", "ugt")
-	emit_float_cmp(lines, "@.ms_cmp_f32", "float")
-	emit_float_cmp(lines, "@.ms_cmp_f64", "double")
+// A helper is defined only when the code above refers to it.
+fn emit_scalar_cmps(body String, var lines List[String]) Void {
+	emit_int_cmp(body, lines, "@.ms_cmp_i8", "i8", "slt", "sgt")
+	emit_int_cmp(body, lines, "@.ms_cmp_i16", "i16", "slt", "sgt")
+	emit_int_cmp(body, lines, "@.ms_cmp_i32", "i32", "slt", "sgt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u8", "i8", "ult", "ugt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u16", "i16", "ult", "ugt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u32", "i32", "ult", "ugt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u64", "i64", "ult", "ugt")
+	emit_float_cmp(body, lines, "@.ms_cmp_f32", "float")
+	emit_float_cmp(body, lines, "@.ms_cmp_f64", "double")
+}
+
+// True when `body` passes `sym` as an argument.
+fn refers_to(body, sym String) Bool {
+	return body.contains(f"{sym},")
 }
 
 fn type_needs_drop(module MirModule, ty UInt32, depth Int) Bool {
@@ -4225,4 +4327,58 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		lines.append("  ret void")
 		lines.append("}")
 	}
+}
+
+// Defines the `@.desc_t.N` descriptors the code names: the types `type_desc_sym` has no
+// fixed descriptor for. The runtime lays maps, lists and sets out from these, so each
+// holds the type's true size, alignment and drop.
+fn emit_type_descs(module MirModule, var lines List[String]) Void {
+	var done = Set[UInt32]()
+	var start = 0
+
+	while start < lines.length() {
+		fresh := (start..lines.length()).map(at => lines[at].clone())
+		start = lines.length()
+
+		parts := fresh.join("\n").split("@.desc_t.")
+
+		for pi in 1..parts.length() {
+			ty := leading_number(parts[pi])
+			if done.contains(ty) { continue }
+
+			done.add(ty)
+			emit_type_desc(module, ty, lines)
+		}
+	}
+}
+
+fn leading_number(text String) UInt32 {
+	var digits = ""
+
+	for c in text.chars() {
+		if not "0123456789".contains(c) { break }
+
+		digits += c
+	}
+
+	return (digits.parse_int() or 0).to_uint32() or 0
+}
+
+fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Void {
+	lay := layout_of(module, ty)
+	var drop = "ptr null"
+	var kind = 6
+
+	if type_needs_drop(module, ty, 0) {
+		lines.append(f"define internal void @.drop_t.{ty}(ptr %slot) \{")
+		emit_drop_slot(module, ty, "%slot", f"t{ty}", lines)
+		lines.append("  ret void")
+		lines.append("}")
+		drop = f"ptr @.drop_t.{ty}"
+		kind = 10
+	}
+
+	lines.append(
+		f"@.desc_t.{ty} = private unnamed_addr constant %MsTypeDesc \{ i32 {lay.size}, i32 {lay.align}, i32 {kind}, i32 0, ptr null, ptr null, {drop}, ptr null, ptr null, ptr null \}"
+	)
 }

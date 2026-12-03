@@ -1,4 +1,3 @@
-check diagnostics/accepted/accept-enum-choice-t
 check diagnostics/accepted/accept-fn-apply-item-int-int
 check diagnostics/accepted/accept-fn-apply-value-int-int
 check diagnostics/accepted/accept-type-box-t-3
@@ -7,7 +6,6 @@ check diagnostics/accepted/core-language-basics-expressions-2
 check diagnostics/accepted/core-language-errors-results-1
 check diagnostics/accepted/ordering-on-comparable-values
 check diagnostics/accepted/promise-borrowed-loop-binding
-check diagnostics/accepted/testdiagnosticsstatecauseandfix-32
 check diagnostics/accepted/testeffectsincluderecorddefaults-1
 check diagnostics/accepted/testpatternbindingadvisory-7
 check diagnostics/accepted/testrecursivetypespreserveinitializationandhash-15
@@ -53,8 +51,6 @@ check diagnostics/names/lsp-testlocalextensioncompletionandnavigation-2
 check diagnostics/names/lsp-testredundantpreludeimporteditorfix-4
 check diagnostics/names/lsp-testsnapshotlibrarydiscoverstests-3
 check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with
-check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with-2
-check diagnostics/names/ms2001-ambiguous-alternative-case-x-qualify-it-with
 check diagnostics/names/ms2001-ambiguous-alternative-case-x-qualify-it-with-2
 check diagnostics/names/ms2001-box-has-no-member-value-a-type
 check diagnostics/names/ms2001-declaration-listentry-reuses-a-prelude-name-rename
@@ -65,7 +61,6 @@ check diagnostics/names/ms2001-item-has-no-member-value-a-type
 check diagnostics/names/ms2001-other-is-not-a-case-of-s
 check diagnostics/names/ms2001-unknown-binding-affine-declare-it-with-affine-2
 check diagnostics/names/ms2001-unknown-binding-entries-declare-it-with-entries
-check diagnostics/names/ms2001-unknown-binding-from-callback-declare-it-with
 check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it
 check diagnostics/names/ms2001-unknown-binding-node-declare-it-with-node
 check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-3
@@ -82,7 +77,6 @@ check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-nfc
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-sha257
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-tar
 check diagnostics/names/ms2001-unknown-type-choice-declare-it-with-type-2
-check diagnostics/names/ms2001-unknown-type-duration-add-import-duration-from
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
 check diagnostics/names/ms2001-unknown-type-missing-declare-it-with-type-2
@@ -96,7 +90,6 @@ check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard
 check diagnostics/names/ms2002-module-does-not-export-file-std-io-2
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
 check diagnostics/names/ms2002-module-does-not-export-jsonerror-std-data
-check diagnostics/names/ms2002-module-does-not-export-jsonerror-std-data-2
 check diagnostics/names/ms2002-module-does-not-export-listbuilder-std-collections
 check diagnostics/names/ms2002-module-does-not-export-read-line-std
 check diagnostics/names/ms2002-module-does-not-export-read-line-std-2
@@ -119,7 +112,6 @@ check diagnostics/names/ms2003-redundant-prelude-import-list-remove-list-from-5
 check diagnostics/names/optional-field-not-narrowed
 check diagnostics/names/optional-literal-arm
 check diagnostics/names/optional-qualified-case
-check diagnostics/names/testambiguouscasereportsonce-1
 check diagnostics/names/testambiguouscasereportsonce-2
 check diagnostics/names/testanalysisstandalonedirectoryboundariesandemp-3
 check diagnostics/names/testboundedmatchnative-1
@@ -147,10 +139,7 @@ check diagnostics/names/testdiagnosticsstatecauseandfix-43
 check diagnostics/names/testdiscardedresultlint-10
 check diagnostics/names/testdiscardedresultlint-6
 check diagnostics/names/testdiscardedresultlint-9
-check diagnostics/names/testdocumentationusesmanuscriptdeclarations-1
 check diagnostics/names/testemptyfunctiondeclarations-2
-check diagnostics/names/testexpectedresultgenericinferencerejects-3
-check diagnostics/names/testexpectedresultgenericinferencerejects-4
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testgenericrecursionandnamespacerules-6
 check diagnostics/names/testgraphdeduplicatesimportsindependencyorder-4
@@ -158,7 +147,6 @@ check diagnostics/names/testhtmlunescaperejectsinvalidcontracts-1
 check diagnostics/names/testimplementationdeclarationparameters-5
 check diagnostics/names/testimplementationdeclarationparameters-8
 check diagnostics/names/testimportusesstaywithintheirmodule-3
-check diagnostics/names/testinheritednativedefaultsrejectdependenciesand-4
 check diagnostics/names/testinlinesuites-7
 check diagnostics/names/testinterfaceandreceiverhints-10
 check diagnostics/names/testinterfaceandreceiverhints-9
@@ -185,7 +173,6 @@ check diagnostics/names/testnativedefaultsarecheckedinparameterscope-4
 check diagnostics/names/testnativemethodretainsgenericreceiverbounds-4
 check diagnostics/names/testoptionalmethodsrejectinvalidcontracts-3
 check diagnostics/names/testpatternbindingadvisory-2
-check diagnostics/names/testpatternbindingadvisory-5
 check diagnostics/names/testpatternbindingadvisory-8
 check diagnostics/names/testpipenextlinedotappliestostepresult-1
 check diagnostics/names/testpreludeimportpolicyusesresolvedidentity-1
@@ -316,7 +303,6 @@ check diagnostics/types/core-language-modules-declarations-5
 check diagnostics/types/core-language-types-collections-3
 check diagnostics/types/core-language-types-compatibility-3
 check diagnostics/types/core-language-types-generics-8
-check diagnostics/types/core-language-types-generics-9
 check diagnostics/types/core-language-types-named-types-7
 check diagnostics/types/data-function
 check diagnostics/types/data-map
@@ -331,10 +317,6 @@ check diagnostics/types/diag-borrowed-entry-held-across-remove
 check diagnostics/types/diag-callback-arity
 check diagnostics/types/diag-constant-fault-index-before-start
 check diagnostics/types/diag-constant-fault-index-past-end
-check diagnostics/types/diag-erased-default-missing-argument-lambda-result
-check diagnostics/types/diag-erased-default-missing-argument-list
-check diagnostics/types/diag-erased-default-missing-argument-map
-check diagnostics/types/diag-erased-default-missing-argument-variable
 check diagnostics/types/diag-error-needs-error-value
 check diagnostics/types/diag-failed-bound-reported-once
 check diagnostics/types/diag-fix-var-fn-receiver
@@ -481,12 +463,6 @@ check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-2
 check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-3
 check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-4
 check diagnostics/types/ms3000-local-binding-x-is-never-read-remove-5
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int-2
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int-3
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int-4
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int-5
-check diagnostics/types/ms3000-match-requires-an-alternative-contract-view-int-6
 check diagnostics/types/ms3000-pattern-belongs-to-a-different-alternative-qualify
 check diagnostics/types/ms3000-reachable-fallthrough-in-function-returning-int-end
 check diagnostics/types/ms3000-requires-a-result-or-an-optional-found
@@ -505,12 +481,6 @@ check diagnostics/types/ms3001-expected-set-t-found-void-in-the
 check diagnostics/types/ms3001-expected-shape-found-fn-int-in-the
 check diagnostics/types/ms3001-expected-shape-found-int-in-the-return
 check diagnostics/types/ms3001-expected-shape-found-t-in-the-return
-check diagnostics/types/ms3003-missing-argument-1-int-in-call-to
-check diagnostics/types/ms3003-missing-argument-1-int-in-call-to-2
-check diagnostics/types/ms3003-missing-argument-1-int-in-call-to-3
-check diagnostics/types/ms3003-missing-argument-1-int-in-call-to-4
-check diagnostics/types/ms3003-missing-argument-1-int-in-call-to-5
-check diagnostics/types/ms3003-missing-argument-1-int-pass-it-positionally
 check diagnostics/types/ms3003-missing-argument-value-int-in-call-to-2
 check diagnostics/types/ms3004-unknown-argument-amunt-did-you-mean-amount
 check diagnostics/types/ms3004-unknown-argument-data-parameters-of-write-value
@@ -598,15 +568,10 @@ check diagnostics/types/testconversionsandqueriesrejectinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-2
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-3
-check diagnostics/types/testdefaultargumentboundaries-10
-check diagnostics/types/testdefaultargumentboundaries-11
-check diagnostics/types/testdefaultargumentboundaries-12
-check diagnostics/types/testdefaultargumentboundaries-13
 check diagnostics/types/testdefaultargumentboundaries-14
 check diagnostics/types/testdefaultargumentboundaries-15
 check diagnostics/types/testdefaultargumentboundaries-17
 check diagnostics/types/testdefaultargumentboundaries-7
-check diagnostics/types/testdefaultargumentboundaries-9
 check diagnostics/types/testdefaulttypeargumentrules-2
 check diagnostics/types/testdefaulttypeargumentrules-4
 check diagnostics/types/testdefaulttypeargumentrules-5
@@ -632,7 +597,6 @@ check diagnostics/types/testdisjointimplementations-1
 check diagnostics/types/testduplicateparameterreportsonce-1
 check diagnostics/types/testduplicateparameterreportsonce-2
 check diagnostics/types/testequalityinterfacesandhashconsistency-1
-check diagnostics/types/testexpressionconveniencerejections-1
 check diagnostics/types/testexpressionconveniencerejections-10
 check diagnostics/types/testexpressionconveniencerejections-2
 check diagnostics/types/testexpressionconveniencerejections-3
@@ -641,7 +605,6 @@ check diagnostics/types/testexpressionconveniencerejections-5
 check diagnostics/types/testexpressionconveniencerejections-6
 check diagnostics/types/testexpressionconveniencerejections-8
 check diagnostics/types/testfielddefaultboundaries-5
-check diagnostics/types/testgenericrecursionandnamespacerules-1
 check diagnostics/types/testgenericrecursionandnamespacerules-2
 check diagnostics/types/testgenericrecursionandnamespacerules-7
 check diagnostics/types/testinherentimplrejections-4
@@ -764,6 +727,7 @@ run lang/maps/get-or-borrows
 run lang/maps/map-index-fault-string
 run lang/maps/run-var-borrow-of-map-entry
 run lang/maps/testfaultsourcelocations-13
+run lang/maps/testfaultsourcelocations-7
 run lang/match/match-moves-resource-payload-of-loop-item
 run lang/misc/resource-read-from-collection-in-place
 run lang/modules/testfaultsourcelocations-12

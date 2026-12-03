@@ -8,6 +8,7 @@ import (
 	inline_module, prune_dead_funcs from "./inline.ms",
 	range_elide_func from "./range.ms",
 	specialize_int_sorts from "./sort_order.ms",
+	fuse_string_joins from "./strjoin.ms",
 	add_iface_thunks, drop_uninlined_thunks from "./thunks.ms",
 	MirEnum, MirFunc, MirModule, mir_func_new from "@mir/mir.ms",
 )
@@ -27,6 +28,7 @@ fn optimize_func_in_place(var f MirFunc, enums List[MirEnum]) Void {
 		dead_code_sweep(f)
 	}
 
+	if fuse_string_joins(f) { dead_code_sweep(f) }
 	range_elide_func(f)
 }
 

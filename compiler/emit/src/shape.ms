@@ -9,6 +9,7 @@ import (
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
 	MIR_TY_FN_BASE,
+	MIR_TY_INT,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
 	MIR_TY_INT8,
@@ -77,8 +78,11 @@ export fn type_desc_sym(ty UInt32) String {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		return f"@.desc_struct.{ty - MIR_TY_STRUCT_BASE}"
 	}
+	if ty == MIR_TY_INT or ty == MIR_TY_UINT64 { return "@msrt_desc_int" }
 
-	return "@msrt_desc_int"
+	// Every other type (function, nullable, result, promise, void) is described by a
+	// constant `emit_type_descs` defines from its layout.
+	return f"@.desc_t.{ty}"
 }
 
 // The untyped JSON value: an alternative named `JsonValue` of six cases, `Null` and
