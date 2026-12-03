@@ -160,6 +160,10 @@ export type Checker {
 	writebacks List[UInt32] = []
 	writeback_loops List[Int] = []
 	moved_locals Map[UInt32, Bool] = Map[UInt32, Bool]()
+	// `alias := total`: an immutable local copy of a named function keeps the function's defaults, so calls
+	// through it resolve to the function. Keyed by the function being checked and the
+	// local's id.
+	known_callees Map[String, UInt32] = Map[String, UInt32]()
 	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
 	stdlib_root String = ""
