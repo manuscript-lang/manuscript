@@ -19,6 +19,7 @@ import (
 	MOP_CMP_LT,
 	MOP_CMP_NE,
 	MOP_DIV_CHK,
+	MOP_DROP,
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
@@ -242,6 +243,7 @@ import (
 	PAT_WILD from "@hir/hir.ms",
 	TY_BOOL, TY_INT, TY_INT32, TY_STRING, TY_VOID from "@hir/types.ms",
 	described_natives from "@natives/described.ms",
+	DropSite, FnOwnFacts, OwnResult from "@own/facts.ms",
 	Span, span_none from "@syntax/span.ms",
 )
 
@@ -250,6 +252,52 @@ type LowerFn {
 	cur UInt32
 	loop_continues List[UInt32]
 	loop_exits List[UInt32]
+	drops_enabled Bool = false
+	drop_flags Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	move_nodes Map[UInt32, Bool] = Map[UInt32, Bool]()
+	skip_closes Map[UInt32, Bool] = Map[UInt32, Bool]()
+	cond_closes Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	exit_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
+	overwrite_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
+}
+
+fn var LowerFn.set_drop_flag(local_id UInt32, live Bool, move span Span) Void {
+	fid := self.drop_flags.get(local_id)
+	if fid == null { return }
+
+	b := self.func.emit(
+		self.cur,
+		MOP_BCONST,
+		TY_BOOL,
+		if live { 1 } else { 0 },
+		0,
+		span.clone(),
+	)
+	_s := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, fid, b, span)
+}
+
+fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Void {
+	if not self.drops_enabled { return }
+
+	sites := if is_overwrite {
+		self.overwrite_drops.get(node)
+	} else {
+		self.exit_drops.get(node)
+	}
+	if sites == null { return }
+
+	for site in sites {
+		lid := site.local_id
+		if lid.to_int() >= self.func.local_types.length() { continue }
+
+		lty := self.func.local_types[lid.to_int()]
+		fid := if site.conditional {
+			self.drop_flags.get(lid) or MIR_NONE
+		} else {
+			MIR_NONE
+		}
+		_d := self.func.emit(self.cur, MOP_DROP, lty, lid, fid, span.clone())
+	}
 }
 
 fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
@@ -270,6 +318,9 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 			self.lower_stmt(hir, hir.extra[ex + i])
 		}
 
+		if not self.func.is_terminated(self.cur) {
+			self.emit_drops_for(node, false, span)
+		}
 		return
 	}
 
@@ -280,6 +331,7 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		} else {
 			MIR_NONE
 		}
+		self.emit_drops_for(node, false, span.clone())
 		self.func.terminate(self.cur, MOP_RET, val, 0, span)
 		return
 	}
@@ -287,7 +339,19 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
 		local_id := hir.lhs(node)
 		val := self.lower_expr(hir, hir.rhs(node))
-		_s := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, local_id, val, span)
+		if tag == HK_LOCAL_SET {
+			self.emit_drops_for(node, true, span.clone())
+		}
+
+		_s := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			local_id,
+			val,
+			span.clone(),
+		)
+		self.set_drop_flag(local_id, true, span)
 		return
 	}
 
@@ -303,6 +367,8 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_BREAK {
+		self.emit_drops_for(node, false, span.clone())
+
 		if not self.loop_exits.is_empty() {
 			target := self.loop_exits[self.loop_exits.length() - 1]
 			self.func.terminate(self.cur, MOP_JMP, target, 0, span)
@@ -312,6 +378,8 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_CONTINUE {
+		self.emit_drops_for(node, false, span.clone())
+
 		if not self.loop_continues.is_empty() {
 			target := self.loop_continues[self.loop_continues.length() - 1]
 			self.func.terminate(self.cur, MOP_JMP, target, 0, span)
@@ -548,6 +616,40 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_EXPR_STMT {
+		if self.skip_closes.contains(
+			node
+		) { return }
+
+		cond_root := self.cond_closes.get(node)
+
+		if cond_root != null {
+			fid := self.drop_flags.get(cond_root)
+
+			if fid != null {
+				fv := self.func.emit(
+					self.cur,
+					MOP_LOCAL_LOAD,
+					TY_BOOL,
+					fid,
+					0,
+					span.clone(),
+				)
+				run_blk := self.func.new_block()
+				done_blk := self.func.new_block()
+				bex := self.func.push_extra(run_blk)
+				_e := self.func.push_extra(done_blk)
+				self.func.terminate(self.cur, MOP_BRIF, fv, bex, span.clone())
+				self.cur = run_blk
+
+				_v := self.lower_expr(hir, hir.lhs(node))
+				if not self.func.is_terminated(self.cur) {
+					self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span)
+				}
+				self.cur = done_blk
+				return
+			}
+		}
+
 		_v := self.lower_expr(hir, hir.lhs(node))
 		return
 	}
@@ -598,6 +700,9 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 			}
 		}
 
+		if not self.func.is_terminated(self.cur) {
+			self.emit_drops_for(node, false, span)
+		}
 		return last
 	}
 
@@ -610,9 +715,16 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_BOOL_LIT {
 		return self.func.emit(self.cur, MOP_BCONST, ty, hir.lhs(node), 0, span)
 	}
+
 	if tag == HK_LOCAL_GET {
-		return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, hir.lhs(node), 0, span)
+		lid := hir.lhs(node)
+		v := self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, lid, 0, span.clone())
+		if self.move_nodes.contains(node) {
+			self.set_drop_flag(lid, false, span)
+		}
+		return v
 	}
+
 	if tag == HK_LOCAL_ADDR {
 		return self.func.emit(self.cur, MOP_LOCAL_ADDR, ty, hir.lhs(node), 0, span)
 	}
@@ -2221,7 +2333,12 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 	return MIR_NONE
 }
 
-fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
+fn lower_one_func(
+	hir HirModule,
+	f HirFunc,
+	facts FnOwnFacts,
+	enable_drops Bool,
+) MirFunc {
 	ltypes := if f.is_extern { f.param_types.clone() } else { f.local_types.clone() }
 	var mf = mir_func_new(
 		f.name.clone(),
@@ -2237,7 +2354,62 @@ fn lower_one_func(hir HirModule, f HirFunc) MirFunc {
 	if f.is_extern or f.body == HIR_NONE { return mf }
 
 	entry := mf.new_block()
-	var lf = LowerFn(mf, entry, List[UInt32](), List[UInt32]())
+	var lf = LowerFn(
+		mf,
+		entry,
+		List[UInt32](),
+		List[UInt32](),
+		drops_enabled: enable_drops,
+	)
+	for mn in facts.move_nodes {
+		lf.move_nodes[mn] = true
+	}
+	for sc in facts.skip_closes {
+		lf.skip_closes[sc] = true
+	}
+	lf.cond_closes = facts.cond_closes.clone()
+
+	for site in facts.exit_drops {
+		key := site.hir_node
+		existing := lf.exit_drops.get(key)
+		var list = List[DropSite]()
+		if existing != null { list = existing.clone() }
+		list.append(site.clone())
+		lf.exit_drops[key] = list
+	}
+
+	for site in facts.overwrite_drops {
+		key := site.hir_node
+		existing := lf.overwrite_drops.get(key)
+		var list = List[DropSite]()
+		if existing != null { list = existing.clone() }
+		list.append(site.clone())
+		lf.overwrite_drops[key] = list
+	}
+
+	for lid in 0..facts.needs_drop_flag.length() {
+		if not facts.needs_drop_flag[lid] { continue }
+
+		fid := lf.func.local_types.length().to_uint32() or 0
+		lf.func.local_types.append(TY_BOOL)
+		if not lf.func.local_is_ptr.is_empty() {
+			lf.func.local_is_ptr.append(false)
+		}
+
+		lu := lid.to_uint32() or 0
+		lf.drop_flags[lu] = fid
+
+		init_v := lf.func.emit(
+			lf.cur,
+			MOP_BCONST,
+			TY_BOOL,
+			if lid < f.param_names.length() { 1 } else { 0 },
+			0,
+			span_none(),
+		)
+		_s := lf.func.emit(lf.cur, MOP_LOCAL_STORE, TY_VOID, fid, init_v, span_none())
+	}
+
 	lf.lower_stmt(hir, f.body)
 
 	if not lf.func.is_terminated(lf.cur) {
@@ -2303,7 +2475,29 @@ fn lower_default_func(hir HirModule, name String, expr, ret UInt32) MirFunc {
 }
 
 export fn lower_hir(hir HirModule) MirModule {
-	var funcs = hir.funcs.map(f => lower_one_func(hir, f))
+	return lower_hir_with_own(hir, OwnResult([], []), false)
+}
+
+export fn lower_hir_with_own(
+	hir HirModule,
+	own OwnResult,
+	enable_drops Bool,
+) MirModule {
+	var facts_by_fn = Map[UInt32, Int]()
+	for i in 0..own.funcs.length() {
+		facts_by_fn[own.funcs[i].fn_id] = i
+	}
+
+	var funcs = hir.funcs.map(
+		f => {
+			var facts = FnOwnFacts(f.id, [], [], [])
+			fi := facts_by_fn.get(f.id)
+			if fi != null {
+				facts = own.funcs[fi].clone()
+			} return lower_one_func(hir, f, facts, enable_drops)
+		}
+	)
+
 	var default_funcs = List[List[UInt32]]()
 
 	for si in 0..hir.structs.length() {

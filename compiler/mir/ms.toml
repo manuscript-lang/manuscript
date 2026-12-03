@@ -6,4 +6,5 @@ source = "src"
 "@abi" = { path = "../abi" }
 "@syntax" = { path = "../syntax" }
 "@hir" = { path = "../hir" }
+"@own" = { path = "../own" }
 "@natives" = { path = "../natives" }

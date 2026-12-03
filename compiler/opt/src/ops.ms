@@ -4,6 +4,7 @@ import (
 	MIR_NONE,
 	MOP_CALL,
 	MOP_CLOSURE,
+	MOP_DROP,
 	MOP_ENUM_INIT,
 	MOP_FCONST,
 	MOP_FIELD_SET,
@@ -171,6 +172,12 @@ export fn clone_inst_into(
 	if op == MOP_LOCAL_LOAD or op == MOP_LOCAL_ADDR {
 		dst.a[di] = la + local_base
 		dst.b[di] = 0
+		return
+	}
+
+	if op == MOP_DROP {
+		dst.a[di] = la + local_base
+		dst.b[di] = if rb == MIR_NONE { MIR_NONE } else { rb + local_base }
 		return
 	}
 

@@ -323,7 +323,8 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			lay := type_layout(module, MIR_TY_STRUCT_BASE + (si.to_uint32() or 0))
 			sz UInt32 := if st.is_iface { 16 } else { lay.size }
 			al UInt32 := if st.is_iface { 8 } else { lay.align }
-			define_type_desc(c, did, sz, al, 6, false, 0, false, 0)
+			kind UInt32 := if st.is_word { 5 } else { 6 }
+			define_type_desc(c, did, sz, al, kind, false, 0, false, 0)
 		}
 
 		for ei in 0..module.enums.length() {

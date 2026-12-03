@@ -18,7 +18,7 @@ import (
 	Arg, Command, Flag, FlagKind, UsageStyle, command from "@std/cli/command.ms",
 	panic from "@std/core.ms",
 	stderr, stdout from "@std/io/io.ms",
-	arguments, working_directory from "@std/os/env.ms",
+	arguments, environment, working_directory from "@std/os/env.ms",
 	exists, read_file, remove, temporary_directory, write_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
@@ -74,7 +74,7 @@ import (
 	check_workspace from "@hir/workspace.ms",
 	link_objects, runtime_link_args from "@link/link.ms",
 	lsp_command from "@lsp/command.ms",
-	lower_hir from "@mir/lower.ms",
+	lower_hir_with_own from "@mir/lower.ms",
 	print_mir from "@mir/print.ms",
 	verify_mir from "@mir/verify.ms",
 	optimize_mir from "@opt/opt.ms",
@@ -83,6 +83,10 @@ import (
 	find_enclosing_manifest from "@project/manifest.ms",
 	parse from "@syntax/parser.ms",
 	JsonPos, render from "@tooling/json_document.ms",
+)
+
+fn drops_enabled() Bool => (
+	environment().get_or(Map[String, String]()).get("MS_DROPS") == "1"
 )
 
 fn note(msg String) Void {
@@ -139,7 +143,7 @@ fn compile_to_object(
 		return 1
 	}
 
-	var mir = lower_hir(hir)
+	var mir = lower_hir_with_own(hir, own, drops_enabled())
 
 	if opt {
 		opt_res := optimize_mir(mir)
@@ -293,7 +297,7 @@ fn build_unit(
 		)
 	}
 
-	var mir = lower_hir(hir)
+	var mir = lower_hir_with_own(hir, own, drops_enabled())
 
 	if not debug {
 		opt_res := optimize_mir(mir)

@@ -14,6 +14,7 @@ import (
 	MOP_CMP_LT,
 	MOP_CMP_NE,
 	MOP_DIV_CHK,
+	MOP_DROP,
 	MOP_ICONST,
 	MOP_JMP,
 	MOP_LOCAL_LOAD,
@@ -36,6 +37,7 @@ fn op_name(op UInt8) String {
 	if op == MOP_ADD { return "add" }
 	if op == MOP_SUB { return "sub" }
 	if op == MOP_MUL { return "mul" }
+	if op == MOP_DROP { return "drop" }
 	if op == MOP_ADD_CHK { return "add.chk" }
 	if op == MOP_SUB_CHK { return "sub.chk" }
 	if op == MOP_MUL_CHK { return "mul.chk" }
