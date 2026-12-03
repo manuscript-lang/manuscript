@@ -3567,7 +3567,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.moved_locals[cx.hir.lhs(raw_init)] = true
 		}
 
-		final_ty := if ann_ty != TY_ERROR { ann_ty } else { ity }
+		final_ty := ann_ty
 		id := cx.declare_local(name, final_ty, is_mut)
 		cx.track_binding(id, span.clone())
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)

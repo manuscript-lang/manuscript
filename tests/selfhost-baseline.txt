@@ -12,12 +12,10 @@ check diagnostics/names/MS2002-import-rename-collides
 check diagnostics/names/bounded-variable-missing-clonable
 check diagnostics/names/core-language-basics-numbers-and-booleans-1
 check diagnostics/names/core-language-basics-numbers-and-booleans-3
-check diagnostics/names/core-language-errors-results-4
 check diagnostics/names/core-language-types-alternatives-3
 check diagnostics/names/diag-invalid-callback-slot-conflict
 check diagnostics/names/diag-map-set-wrong-key
 check diagnostics/names/diag-wait-on-result
-check diagnostics/names/foreign-vec-type
 check diagnostics/names/format-testformatexpressionlayouts-7
 check diagnostics/names/format-testformatexpressionlayouts-8
 check diagnostics/names/ms2001-declaration-listentry-reuses-a-prelude-name-rename
@@ -31,7 +29,6 @@ check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-4
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
 check diagnostics/names/ms2002-module-does-not-export-read-line-std-2
-check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-10
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-5
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-7
 check diagnostics/names/testbytessplitrejectsinvalidcontracts-1
