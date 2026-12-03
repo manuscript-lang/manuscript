@@ -634,3 +634,43 @@ test "a stray line inside a chunk does not unbalance the brackets after it" {
 	ast := parse(0, src)
 	expect_equal(ast.diags.length(), 2)?
 }
+
+test "a bare value is not a statement, but an if statement, a match and a void operand are" {
+	bad := parse(0, "fn f() Void {\n\t1\n}\n")
+	expect_equal(bad.diags.length(), 1)?
+	expect_true(bad.diags[0].message.starts_with("only a call"))?
+
+	ok := parse(
+		0,
+		"fn f(a Bool) Void {\n\tif a { void g() }\n\tvoid a\n}\nfn g() Int => 1\n",
+	)
+	expect_equal(ok.diags.length(), 0)?
+
+	value_if := parse(
+		0,
+		"fn f(a, b Bool) String {\n\tc := if a {\n\t\tif b { \"x\" } else { \"y\" }\n\t} else {\n\t\t\"z\"\n\t}\n\treturn c\n}\n",
+	)
+	expect_equal(value_if.diags.length(), 0)?
+}
+
+test "habits from other languages get their own message" {
+	cases := [
+		"fn f() Void {\n\tg(a = 1)\n}\n", "fn f() Void {\n\tg(var a)\n}\n",
+		"fn f() Void {\n\ti := 0\n\ti++\n}\n",
+		"fn f(a, b, c Int) Bool {\n\treturn a < b < c\n}\n",
+		"fn f() Int {\n\treturn (1, 2)\n}\n",
+		"fn f(xs List[Int]) Int {\n\treturn xs[0:1]\n}\n",
+		"import { a } from \"b.ms\"\n"
+	]
+	prefixes := [
+		"argument labels use a colon", "a call does not write `var`",
+		"Manuscript has no '++' operator", "comparison operators cannot chain",
+		"Manuscript has no tuples", "there is no slice syntax", "imports take no braces"
+	]
+
+	for i in 0..cases.length() {
+		ast := parse(0, cases[i])
+		expect_equal(ast.diags.length(), 1)?
+		expect_true(ast.diags[0].message.starts_with(prefixes[i]))?
+	}
+}
