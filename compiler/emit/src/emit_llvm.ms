@@ -2809,6 +2809,15 @@ fn span_line(module MirModule, file_id, offset UInt32) Int {
 	return lo + 1
 }
 
+fn is_number(text String) Bool {
+	if text.is_empty() { return false }
+
+	for c in text.chars() {
+		if not "0123456789".contains(c) { return false }
+	}
+	return true
+}
+
 fn display_fn_name(name String) String {
 	var clean = name.clone()
 
@@ -2823,6 +2832,12 @@ fn display_fn_name(name String) String {
 	// `<name>`.
 	if clean.ends_with(".body") {
 		clean = clean.slice(0, clean.length() - 5)
+	}
+
+	// A copy made for one closure argument is the function it copies.
+	spec := clean.last_index_of(".spec") or -1
+	if spec >= 0 and is_number(clean.slice(spec + 5, clean.length())) {
+		clean = clean.slice(0, spec)
 	}
 	return clean.replace("__", ".")
 }
