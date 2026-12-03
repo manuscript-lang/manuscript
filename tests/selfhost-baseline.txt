@@ -161,7 +161,6 @@ check diagnostics/types/bytes-index-assign
 check diagnostics/types/callee-reassigned-during-call
 check diagnostics/types/checkinvalidbounds-1
 check diagnostics/types/cl-03-2
-check diagnostics/types/clonable-handle
 check diagnostics/types/close-twice
 check diagnostics/types/close-use-after-close
 check diagnostics/types/close-var-parameter
@@ -190,7 +189,6 @@ check diagnostics/types/diag-callback-arity
 check diagnostics/types/diag-constant-fault-index-before-start
 check diagnostics/types/diag-constant-fault-index-past-end
 check diagnostics/types/diag-error-needs-error-value
-check diagnostics/types/diag-failed-bound-reported-once
 check diagnostics/types/diag-fix-var-fn-receiver
 check diagnostics/types/diag-fixed-callback-mismatch-1-named
 check diagnostics/types/diag-fixed-callback-mismatch-1-positional
@@ -344,7 +342,6 @@ check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-f-2
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-g
 check diagnostics/types/ms3080-conflicting-generic-inference-arguments-imply-different-types
 check diagnostics/types/none-compare-on-int-has-no-fix
-check diagnostics/types/not-comparable
 check diagnostics/types/nullable-or-types
 check diagnostics/types/optional-some-constructor
 check diagnostics/types/ordering-requires-comparable

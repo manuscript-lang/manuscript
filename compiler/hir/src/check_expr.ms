@@ -9,6 +9,7 @@ import (
 	hashable,
 	missing_member_parameter,
 	not_hashable,
+	report_unmet_type_bounds,
 	unmet_clone,
 	unmet_member_bound from "./check_bounds.ms",
 	report_duplicate_argument,
@@ -2925,7 +2926,14 @@ fn infer_generic_fn_call(
 			call_span.clone(),
 		)
 	}
-	if call_span != null { cx.call_span = call_span.clone() }
+
+	if call_span != null {
+		cx.call_span = call_span.clone()
+		if report_unmet_type_bounds(cx, callee_ast, infos, targs, call_span.clone()) {
+			return base_fid
+		}
+	}
+
 	return instantiate_method(cx, base_fid, targs, recv_ty)
 }
 
