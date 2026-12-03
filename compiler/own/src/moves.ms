@@ -125,6 +125,8 @@ export fn check_moves(
 				} else if (
 					taking
 					and event.place == whole
+					// A temporary the compiler made reads its value in place.
+					and not (flow.temps[local] and owner != whole)
 					and (owner != whole or flow.kept[local])
 					// A record that holds a `&` field is its own value: it can move,
 					// but not outlive what it looks at.

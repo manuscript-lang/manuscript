@@ -233,6 +233,8 @@ export type HirFunc {
 	// declares it, and its span is the first call site. Tooling that lists declarations
 	// skips it.
 	synthetic Bool = false
+	// A call never returns (the runtime's panic): control does not continue after it.
+	diverges Bool = false
 }
 
 // The checked type of a module-level constant or of a type alias's target, by the
@@ -279,6 +281,8 @@ export type HirModule {
 	// The statements that close a resource local when its scope ends; the ownership
 	// pass skips one whose local was already moved.
 	scope_closes List[UInt32] = []
+	// The local each of those statements closes, in the same order.
+	scope_close_locals List[UInt32] = []
 	// The statement that closes a resource local of a function, as at the end of its
 	// scope but outside the function's body: a cancelled task runs it where it leaves
 	// the function, if the local is live there.

@@ -131,7 +131,7 @@ import (
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
-	is_fn_ty from "@hir/types.ms",
+	TY_VOID, is_fn_ty from "@hir/types.ms",
 )
 
 // What an event does to its place.
@@ -208,6 +208,8 @@ type Builder {
 	loops List[Loop]
 	cloned List[Bool]
 	closes List[Bool]
+	// The local each scope-close statement closes, by node.
+	close_of Map[UInt32, UInt32]
 	// What each closure function changes of its captures, by function.
 	mutates Map[UInt32, List[UInt32]]
 	// The closure this function is the body of.
@@ -450,8 +452,6 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_ENUM_TAG
 		or tag == HK_ENUM_FIELD
 		or tag == HK_RES_IS_OK
-		or tag == HK_RES_UNWRAP_OK
-		or tag == HK_RES_UNWRAP_ERR
 		or tag == HK_STR_LEN
 		or tag == HK_STR_IS_EMPTY
 		or tag == HK_STR_CLONE
@@ -479,13 +479,15 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
-	// A wrapper keeps its operand as the wrapper is kept: a new owner takes it, a call
-	// that only borrows the wrapper only reads it.
+	// A wrapper (or the unwrapping of one) keeps its operand as the value is kept: a
+	// new owner takes it, a call that only borrows the wrapper only reads it.
 	if (
 		tag == HK_NULLABLE_WRAP
 		or tag == HK_IFACE_BOX
 		or tag == HK_RES_OK
 		or tag == HK_RES_ERR
+		or tag == HK_RES_UNWRAP_OK
+		or tag == HK_RES_UNWRAP_ERR
 	) {
 		self.operand(lhs, if use == USE_TAKE { USE_TAKE } else { USE_READ })
 		return
@@ -688,6 +690,13 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		}
 
 		self.emit(FE_UNWIND, NO_PLACE, id)
+
+		// A call that never returns leaves the function.
+		if callee < self.hir.funcs.length() and self.hir.funcs[callee].diverges {
+			self.edge(self.cur, EXIT_BLOCK)
+			self.dead()
+		}
+
 		return
 	}
 
@@ -823,8 +832,36 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
+	// A block with a value hands its last expression on as the block is used.
 	if tag == HK_BLOCK {
-		self.stmt(id)
+		count := rhs.to_int()
+		last := if count > 0 { self.hir.extra[lhs.to_int() + count - 1] } else { HIR_NONE }
+		var value = last
+		if (
+			last != HIR_NONE
+			and self.hir.tag(last) == HK_EXPR_STMT
+			and not self.closes[last.to_int()]
+		) {
+			value = self.hir.lhs(last)
+		}
+
+		valued := (
+			last != HIR_NONE
+			and self.hir.ty(id) != TY_VOID
+			and self.hir.ty(value) != TY_VOID
+		)
+
+		if not valued {
+			self.stmt(id)
+			return
+		}
+
+		self.open_scope()
+		for i in 0..count - 1 {
+			self.stmt(self.hir.extra[lhs.to_int() + i])
+		}
+		self.operand(value, use)
+		self.close_scope(id)
 		return
 	}
 
@@ -1074,6 +1111,15 @@ fn Builder.is_part(id UInt32) Bool {
 fn var Builder.stmt(id UInt32) Void {
 	if id == HIR_NONE { return }
 
+	// The scope's close of a resource: not a use of the value, and skipped when the
+	// value was handed on.
+	closing := self.close_of.get(id)
+
+	if closing != null {
+		self.emit(FE_CLOSE, closing, id)
+		return
+	}
+
 	tag := self.hir.tag(id)
 	lhs := self.hir.lhs(id)
 	rhs := self.hir.rhs(id)
@@ -1135,14 +1181,6 @@ fn var Builder.stmt(id UInt32) Void {
 	}
 
 	if tag == HK_EXPR_STMT {
-		if self.closes[id.to_int()] {
-			// The scope's close of a resource: not a use of the value, and skipped when
-			// the value was handed on.
-			recv := self.place_of(self.hir.extra[self.hir.rhs(lhs).to_int() + 1])
-			if recv != NO_PLACE { self.emit(FE_CLOSE, recv, id) }
-			return
-		}
-
 		self.operand(lhs, USE_READ)
 		return
 	}
@@ -1233,6 +1271,14 @@ fn move Builder.finish() Flow {
 	return self.flow
 }
 
+fn close_map(hir HirModule) Map[UInt32, UInt32] {
+	var found = Map[UInt32, UInt32]()
+	for i in 0..hir.scope_closes.length() {
+		found[hir.scope_closes[i]] = hir.scope_close_locals[i]
+	}
+	return found
+}
+
 // The statements that close a resource at the end of its scope, by node.
 fn closes_of(hir HirModule) List[Bool] {
 	var closes = hir.tags.map(t => false)
@@ -1292,6 +1338,7 @@ export fn build(
 		loops: List[Loop](),
 		cloned: cloned,
 		closes: closes_of(hir),
+		close_of: close_map(hir),
 		mutates: mutates.clone(),
 		closure_at: closure_at,
 	)

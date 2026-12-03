@@ -425,7 +425,43 @@ fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Vo
 	}
 }
 
+// A statement; a scope's close of a resource that was handed on is not lowered, and one
+// that runs only while its owner still holds the value is guarded by the owner's flag.
 fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
+	if node == HIR_NONE or self.func.is_terminated(
+		self.cur
+	) { return }
+	if self.skip_closes.contains(
+		node
+	) { return }
+
+	cond_root := self.cond_closes.get(node)
+	var flag UInt32? = null
+	if cond_root != null { flag = self.drop_flags.get(cond_root) }
+
+	fid := flag or 0
+
+	if flag == null {
+		self.lower_stmt_node(hir, node)
+		return
+	}
+
+	span := hir.span(node).clone()
+	fv := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_BOOL, fid, 0, span.clone())
+	run_blk := self.func.new_block()
+	done_blk := self.func.new_block()
+	bex := self.func.push_extra(run_blk)
+	_e := self.func.push_extra(done_blk)
+	self.func.terminate(self.cur, MOP_BRIF, fv, bex, span.clone())
+	self.cur = run_blk
+	self.lower_stmt_node(hir, node)
+	if not self.func.is_terminated(self.cur) {
+		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span)
+	}
+	self.cur = done_blk
+}
+
+fn var LowerFn.lower_stmt_node(hir HirModule, node UInt32) Void {
 	if node == HIR_NONE or self.func.is_terminated(
 		self.cur
 	) { return }
@@ -741,40 +777,6 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_EXPR_STMT {
-		if self.skip_closes.contains(
-			node
-		) { return }
-
-		cond_root := self.cond_closes.get(node)
-
-		if cond_root != null {
-			fid := self.drop_flags.get(cond_root)
-
-			if fid != null {
-				fv := self.func.emit(
-					self.cur,
-					MOP_LOCAL_LOAD,
-					TY_BOOL,
-					fid,
-					0,
-					span.clone(),
-				)
-				run_blk := self.func.new_block()
-				done_blk := self.func.new_block()
-				bex := self.func.push_extra(run_blk)
-				_e := self.func.push_extra(done_blk)
-				self.func.terminate(self.cur, MOP_BRIF, fv, bex, span.clone())
-				self.cur = run_blk
-
-				_v := self.lower_expr(hir, hir.lhs(node))
-				if not self.func.is_terminated(self.cur) {
-					self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span)
-				}
-				self.cur = done_blk
-				return
-			}
-		}
-
 		_v := self.lower_expr(hir, hir.lhs(node))
 		return
 	}
@@ -1151,6 +1153,7 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 			0,
 			span.clone(),
 		)
+		self.emit_drops_for(node, false, span.clone())
 		self.func.terminate(self.cur, MOP_RET, er, 0, span.clone())
 		self.cur = ok_blk
 		if ty == TY_VOID { return MIR_NONE }

@@ -2850,8 +2850,8 @@ fn check_for_chars(
 	move span Span,
 ) UInt32 {
 	n := cx.hir.tags.length()
-	t_id := cx.declare_local(f"__chars_t_{n}", TY_STRING, false)
-	p_id := cx.declare_local(f"__chars_p_{n}", TY_INT, true)
+	t_id := cx.declare_compiler(f"__chars_t_{n}", TY_STRING, false)
+	p_id := cx.declare_compiler(f"__chars_p_{n}", TY_INT, true)
 	vid := cx.declare_local(vname, TY_STRING, false)
 	t_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, t_id, text_h, span.clone())
 	zero := cx.emit_int_lit(TY_INT, 0, span.clone())
@@ -2994,7 +2994,7 @@ fn check_for_iterator(
 	var it_id UInt32 = 0
 
 	if recv_ptr == HIR_NONE {
-		it_id = cx.declare_local(f"__for_it_{cx.hir.tags.length()}", ity, true)
+		it_id = cx.declare_compiler(f"__for_it_{cx.hir.tags.length()}", ity, true)
 		stmts.append(
 			cx.hir.add_node(
 				HK_LOCAL_DEF,
@@ -3008,7 +3008,7 @@ fn check_for_iterator(
 
 	vty := nullable_inner(opt_ty)
 	vid := cx.declare_local(vname, vty, false)
-	r_id := cx.declare_local(f"__for_r_{cx.hir.tags.length()}", opt_ty, false)
+	r_id := cx.declare_compiler(f"__for_r_{cx.hir.tags.length()}", opt_ty, false)
 	recv_arg := if recv_ptr != HIR_NONE {
 		recv_ptr
 	} else if is_var_recv {
@@ -6150,13 +6150,7 @@ fn emit_map_index(var cx Checker, target, tty, idx UInt32, move span Span) UInt3
 	k_str := emit_to_string(cx, g_k1, kt, span.clone())
 	pref := cx.emit_str_lit("map key not found: ", span.clone())
 	msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, pref, k_str, span.clone())
-	panic_h := cx.extern_runtime_call(
-		"msrt_panic",
-		[TY_STRING],
-		TY_VOID,
-		[msg],
-		span.clone(),
-	)
+	panic_h := cx.panic_call(msg, span.clone())
 	iex := cx.hir.push_extra(panic_h)
 	_ie := cx.hir.push_extra(HIR_NONE)
 	chk := cx.hir.add_node(HK_IF, TY_VOID, miss, iex, span.clone())

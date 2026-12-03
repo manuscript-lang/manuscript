@@ -145,7 +145,20 @@ export fn plan_drops(
 			if event.kind == FE_CLOSE and event.place.to_int() == local {
 				st := state[local]
 
-				if st == ST_MOVED or st == ST_UNINIT {
+				// A field handed on leaves the whole's close unable to run: it would
+				// close that field a second time.
+				if (
+					st == ST_MOVED
+					or st == ST_UNINIT
+					or (
+						st == ST_LIVE
+						and partly_moved(
+							flow,
+							state,
+							local.to_uint32() or 0,
+						)
+					)
+				) {
 					skips.append(event.node)
 				} else if st == ST_MAYBE {
 					flagged[local] = true

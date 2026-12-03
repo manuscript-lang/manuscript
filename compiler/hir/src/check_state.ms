@@ -384,6 +384,19 @@ fn var Checker.extern_runtime_call(
 	return self.hir.add_node(HK_CALL, rty, fid, ex, span)
 }
 
+// A call that panics with `message`: the runtime's panic never returns.
+fn var Checker.panic_call(message UInt32, move span Span) UInt32 {
+	call := self.extern_runtime_call(
+		"msrt_panic",
+		[TY_STRING],
+		TY_VOID,
+		[message],
+		span,
+	)
+	self.hir.funcs[self.hir.lhs(call).to_int()].diverges = true
+	return call
+}
+
 fn var Checker.resource_close_fn(ty UInt32) UInt32? {
 	if not is_struct_ty(ty) { return null }
 
@@ -735,7 +748,12 @@ fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 	if not self.needs_close(lty) { return HIR_NONE }
 
 	stmt := self.emit_close_for_val(HIR_NONE, lty, lid, true, span, 0)
-	if stmt != HIR_NONE { self.hir.scope_closes.append(stmt) }
+
+	if stmt != HIR_NONE {
+		self.hir.scope_closes.append(stmt)
+		self.hir.scope_close_locals.append(lid)
+	}
+
 	return stmt
 }
 
@@ -1023,23 +1041,29 @@ fn var Checker.bump_purity(p UInt8) Void {
 }
 
 fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
-	return self.declare(name, ty, mutable, false)
+	return self.declare(name, ty, mutable, false, true)
+}
+
+// A local the compiler makes for itself that a scope still closes: no name in the
+// program refers to it, and its value is read in place.
+fn var Checker.declare_compiler(name String, ty UInt32, mutable Bool) UInt32 {
+	return self.declare(name, ty, mutable, true, true)
 }
 
 // A local the compiler makes for itself: no name in the program refers to it, and no
 // scope closes it.
 fn var Checker.declare_temp(name String, ty UInt32, mutable Bool) UInt32 {
-	return self.declare(name, ty, mutable, true)
+	return self.declare(name, ty, mutable, true, false)
 }
 
-fn var Checker.declare(name String, ty UInt32, mutable, temp Bool) UInt32 {
+fn var Checker.declare(name String, ty UInt32, mutable, temp, scoped Bool) UInt32 {
 	id := self.local_names.length().to_uint32() or 0
 	self.local_names.append(name.clone())
 	self.local_types.append(ty)
 	self.local_mut.append(mutable)
 	self.local_temp.append(temp)
 	self.locals[name.clone()] = id
-	if not self.scope_locals.is_empty() and not temp {
+	if not self.scope_locals.is_empty() and scoped {
 		self.scope_locals[self.scope_locals.length() - 1].append(id)
 	}
 	return id
