@@ -44,8 +44,6 @@ check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with
 check diagnostics/names/ms2001-ambiguous-alternative-case-x-qualify-it-with-2
 check diagnostics/names/ms2001-box-has-no-member-value-a-type
 check diagnostics/names/ms2001-declaration-listentry-reuses-a-prelude-name-rename
-check diagnostics/names/ms2001-declaration-map-reuses-a-prelude-name-rename-3
-check diagnostics/names/ms2001-declaration-set-reuses-a-prelude-name-rename
 check diagnostics/names/ms2001-fixture-is-available-only-in-tests-with
 check diagnostics/names/ms2001-item-has-no-member-value-a-type
 check diagnostics/names/ms2001-other-is-not-a-case-of-s
@@ -57,7 +55,6 @@ check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operati
 check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-4
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-append-on-void
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-foo-on-int
-check diagnostics/names/ms2001-unknown-or-ambiguous-member-hash-on-node
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-is-some-on
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-nfc
 check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-sha257
@@ -68,7 +65,6 @@ check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
 check diagnostics/names/ms2001-unknown-type-state-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-4
-check diagnostics/names/ms2002-module-does-not-export-file-std-io-2
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
 check diagnostics/names/ms2002-module-does-not-export-jsonerror-std-data
 check diagnostics/names/ms2002-module-does-not-export-listbuilder-std-collections
@@ -80,17 +76,13 @@ check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-3
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-4
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-5
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-7
-check diagnostics/names/ms2002-unknown-standard-module-std-faults-ms-panic
 check diagnostics/names/ms2002-unknown-standard-module-std-queues-ms-did-3
 check diagnostics/names/ms2003-redundant-prelude-import-list-remove-list-from-5
 check diagnostics/names/optional-literal-arm
 check diagnostics/names/optional-qualified-case
 check diagnostics/names/testambiguouscasereportsonce-2
 check diagnostics/names/testanalysisstandalonedirectoryboundariesandemp-3
-check diagnostics/names/testboundedmatchnative-1
 check diagnostics/names/testbytessplitrejectsinvalidcontracts-1
-check diagnostics/names/testcollectionpreludeandshadowing-10
-check diagnostics/names/testcollectionpreludeandshadowing-16
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-2
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-4
 check diagnostics/names/testconstantdiagnostics-10
@@ -135,7 +127,6 @@ check diagnostics/names/testpreludenamescannotberedeclared-8
 check diagnostics/names/testpreludenamescannotberedeclared-9
 check diagnostics/names/testprojectcheckdiscoveryandreporting-1
 check diagnostics/names/testrecursivetypesrejectunsafeconstructionandhashi-1
-check diagnostics/names/testrecursivetypesrejectunsafeconstructionandhashi-2
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-11
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-6
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-7
@@ -227,7 +218,6 @@ check diagnostics/syntax/reserved-word-as-variable-name
 check diagnostics/syntax/ternary-conditional
 check diagnostics/syntax/var-self-parameter
 check diagnostics/types/assigned-element-needs-clone
-check diagnostics/types/benchmarkclosedcellproofscaling-1
 check diagnostics/types/borrowed-place-into-var-needs-clone
 check diagnostics/types/bound-method-mutated-in-closure
 check diagnostics/types/bound-or-view-needs-clone
@@ -276,8 +266,6 @@ check diagnostics/types/diag-for-read-stream-requires-result
 check diagnostics/types/diag-generic-argument-shape
 check diagnostics/types/diag-idiom-int-constructor
 check diagnostics/types/diag-idiom-string-constructor
-check diagnostics/types/diag-map-callback-mismatch-named
-check diagnostics/types/diag-map-callback-mismatch-positional
 check diagnostics/types/diag-match-missing-arm
 check diagnostics/types/diag-missing-generic-argument
 check diagnostics/types/diag-none-into-interface
@@ -360,7 +348,6 @@ check diagnostics/types/ms3000-cannot-assign-to-function-helper-assignment-targe
 check diagnostics/types/ms3000-cannot-assign-to-type-point-assignment-targets
 check diagnostics/types/ms3000-cannot-change-state-count-parameter-state-is
 check diagnostics/types/ms3000-cannot-change-value-val-parameter-value-is
-check diagnostics/types/ms3000-division-by-zero-always-faults-guard-the
 check diagnostics/types/ms3000-division-by-zero-always-faults-guard-the-2
 check diagnostics/types/ms3000-entry-must-declare-fn-main-main-is
 check diagnostics/types/ms3000-indexing-requires-list-t-map-k-v
@@ -410,14 +397,11 @@ check diagnostics/types/ms3000-too-many-positional-arguments-every-parameter-is
 check diagnostics/types/ms3000-too-many-positional-arguments-every-parameter-is-2
 check diagnostics/types/ms3000-trio-takes-2-to-3-type-arguments
 check diagnostics/types/ms3001-expected-b-found-a-in-the-return
-check diagnostics/types/ms3001-expected-fn-string-int-int-found-fn
 check diagnostics/types/ms3001-expected-int-found-int-in-the-return
-check diagnostics/types/ms3001-expected-set-int-found-void-in-the
 check diagnostics/types/ms3001-expected-set-t-found-void-in-the
 check diagnostics/types/ms3001-expected-shape-found-fn-int-in-the
 check diagnostics/types/ms3001-expected-shape-found-int-in-the-return
 check diagnostics/types/ms3001-expected-shape-found-t-in-the-return
-check diagnostics/types/ms3003-missing-argument-value-int-in-call-to-2
 check diagnostics/types/ms3004-unknown-argument-value-parameters-of-error-details-2
 check diagnostics/types/ms3040-recursive-generic-applications-must-preserve-their-parameters-2
 check diagnostics/types/ms3040-recursive-generic-applications-must-preserve-their-parameters-4
@@ -477,7 +461,6 @@ check diagnostics/types/string-index-rejected
 check diagnostics/types/string-view-assigned
 check diagnostics/types/string-view-source-changed
 check diagnostics/types/string-view-stored
-check diagnostics/types/testcollectionpreludeandshadowing-11
 check diagnostics/types/testcollectionpreludeandshadowing-14
 check diagnostics/types/testcollectionpreludeandshadowing-15
 check diagnostics/types/testcollectionpreludeandshadowing-8
@@ -492,14 +475,12 @@ check diagnostics/types/testconversionsandqueriesrejectinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-2
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-3
-check diagnostics/types/testdefaultargumentboundaries-14
 check diagnostics/types/testdefaultargumentboundaries-17
 check diagnostics/types/testdefaultargumentboundaries-7
 check diagnostics/types/testdefaulttypeargumentrules-2
 check diagnostics/types/testdefaulttypeargumentrules-4
 check diagnostics/types/testdefaulttypeargumentrules-5
 check diagnostics/types/testdiagnosticfixes-10
-check diagnostics/types/testdiagnosticfixes-11
 check diagnostics/types/testdiagnosticfixes-5
 check diagnostics/types/testdiagnosticfixes-6
 check diagnostics/types/testdiagnosticfixes-7
@@ -536,7 +517,6 @@ check diagnostics/types/testinvalidboundsproducediagnosticswithoutexecutab-1
 check diagnostics/types/testlibraryerrordomainsaredistinct-4
 check diagnostics/types/testmaptransformcontracts-1
 check diagnostics/types/testmaptransformcontracts-2
-check diagnostics/types/testmaptransformcontracts-3
 check diagnostics/types/testmaptransformcontracts-4
 check diagnostics/types/testmutationrejections-10
 check diagnostics/types/testnativedefaultsarecheckedinparameterscope-5
