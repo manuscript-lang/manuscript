@@ -846,9 +846,17 @@ fn emit_list_op(
 		lines.append(f"  store i64 %nl{id}, ptr %lnp{id}")
 		lines.append(f"  br label %la_join{id}")
 		lines.append(f"la_grow{id}:")
+
+		// The runtime grows a copy of the header, so the list's own slot never has its
+		// address taken and stays in registers across the loop.
+		lines.append(f"  %gh{id} = alloca %MsList")
+		lines.append(f"  %go{id} = load %MsList, ptr %v{a}")
+		lines.append(f"  store %MsList %go{id}, ptr %gh{id}")
 		lines.append(
-			f"  %gs{id} = call ptr @ms_list_extend_grow(ptr %v{a}, i64 %sz{id}, i64 1)"
+			f"  %gs{id} = call ptr @ms_list_extend_grow(ptr %gh{id}, i64 %sz{id}, i64 1)"
 		)
+		lines.append(f"  %gn{id} = load %MsList, ptr %gh{id}")
+		lines.append(f"  store %MsList %gn{id}, ptr %v{a}")
 		lines.append(f"  br label %la_join{id}")
 		lines.append(f"la_join{id}:")
 		lines.append(
