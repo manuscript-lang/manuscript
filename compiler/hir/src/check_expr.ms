@@ -223,7 +223,7 @@ import (
 	NK_WHILE,
 	UOP_NEG from "@syntax/ast.ms",
 	parse_expr_source from "@syntax/parser.ms",
-	Diagnostic, Span from "@syntax/span.ms",
+	Span from "@syntax/span.ms",
 )
 
 fn collect_fstr_idents(raw_tok String, var out Map[String, Bool]) Void {
@@ -5911,12 +5911,11 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	if unknown_scrutinee {
 		mark := cx.hir.diags.length()
 		arms := check_match_arms(cx, ast, node, scrut, span.clone())
-		var kept = List[Diagnostic]()
-		for k in 0..cx.hir.diags.length() {
-			if k < mark or not cx.hir.diags[k].message.starts_with("unknown binding ") {
-				kept.append(cx.hir.diags[k].clone())
-			}
-		}
+		kept := (0..cx.hir.diags.length()).filter(
+			k => k < mark or not cx.hir.diags[k].message.starts_with(
+				"unknown binding "
+			)
+		).map(k => cx.hir.diags[k].clone())
 		cx.hir.diags = kept
 		return arms
 	}
