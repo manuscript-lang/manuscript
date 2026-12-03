@@ -7902,7 +7902,17 @@ fn emit_map_index(var cx Checker, target, tty, idx UInt32, move span Span) UInt3
 	has_k := cx.hir.add_node(HK_MAP_CONTAINS, TY_BOOL, g_m0, g_k0, span.clone())
 	miss := cx.hir.add_node(HK_NOT, TY_BOOL, has_k, 0, span.clone())
 	g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
-	k_str := emit_to_string(cx, g_k1, kt, span.clone())
+	k_str := if kt == TY_STRING {
+		cx.extern_runtime_call(
+			"msrt_string_quote",
+			[TY_STRING],
+			TY_STRING,
+			[g_k1],
+			span.clone(),
+		)
+	} else {
+		emit_to_string(cx, g_k1, kt, span.clone())
+	}
 	pref := cx.emit_str_lit("map key not found: ", span.clone())
 	msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, pref, k_str, span.clone())
 	panic_h := cx.panic_call(msg, span.clone())
