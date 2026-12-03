@@ -927,11 +927,24 @@ fn emit_str_bytes_op(
 			[
 				cx.vals[a.to_int()],
 				cx.vals[f.extra[ex].to_int()],
-				ms_cl_iconst(b, CL_I8, 1),
+				ms_cl_icmp(
+					b,
+					CL_NE,
+					cx.vals[f.extra[ex + 2].to_int()],
+					ms_cl_iconst(b, CL_I64, 0),
+				),
 				cx.vals[f.extra[ex + 1].to_int()],
 			],
 			1,
 		)
+
+		// Without a default the runtime posts a fault: leave at once.
+		flag := ms_cl_load_mem(b, CL_I8, CL_NOTRAP, cx.unwind_ptr, 0)
+		set := ms_cl_icmp(b, CL_NE, flag, ms_cl_iconst(b, CL_I8, 0))
+		empty List[UInt32] := []
+		go_on := ms_cl_block_new(b)
+		ms_cl_brif(b, set, rt.leave_blk, empty, go_on, empty)
+		ms_cl_enter(b, go_on)
 		cx.vals[i] = rets[0]
 		return true
 	}

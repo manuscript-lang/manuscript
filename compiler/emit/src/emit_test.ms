@@ -447,6 +447,7 @@ test "scalar_at reads an ASCII byte in line" {
 	def := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	ex := f.push_extra(off)
 	_d := f.push_extra(def)
+	_h := f.push_extra(def)
 	r := f.emit(bb, MOP_STR_SCALAR_AT, MIR_TY_INT, t, ex, span_none())
 	f.terminate(bb, MOP_RET, r, 0, span_none())
 

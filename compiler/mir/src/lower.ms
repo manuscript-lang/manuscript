@@ -2008,9 +2008,23 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		av := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
 		p0 := self.lower_expr(hir, hir.extra[ex])
-		p1 := self.lower_expr(hir, hir.extra[ex + 1])
+		def_h := hir.extra[ex + 1]
+		var p1 = p0
+		if def_h != HIR_NONE {
+			p1 = self.lower_expr(hir, def_h)
+		}
+
 		mex := self.func.push_extra(p0)
 		_e := self.func.push_extra(p1)
+
+		// A text's scalar offset carries whether a default was written, as a third
+		// value.
+		if tag == HK_STR_SCALAR_AT {
+			has_idx := self.func.add_int(if def_h == HIR_NONE { 0 } else { 1 })
+			hv := self.func.emit(self.cur, MOP_ICONST, TY_INT, has_idx, 0, span.clone())
+			_h := self.func.push_extra(hv)
+		}
+
 		op := if tag == HK_BYTES_INDEX_OF_BYTE {
 			MOP_BYTES_INDEX_OF_BYTE
 		} else if tag == HK_BYTES_VIEW {
