@@ -49,6 +49,7 @@ import (
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
+	MOP_LIST_NEW_CAP,
 	MOP_LIST_POP,
 	MOP_LIST_REMOVE,
 	MOP_LIST_REPEAT,
@@ -1424,7 +1425,22 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_LIST_NEW {
-		return self.func.emit(self.cur, MOP_LIST_NEW, ty, 0, 0, span)
+		// `List[T](reserve: n)` starts with room for `n` items; no hint reserves nothing.
+		hint := hir.lhs(node)
+		if hint == HIR_NONE {
+			return self.func.emit(self.cur, MOP_LIST_NEW, ty, 0, 0, span)
+		}
+
+		hv := self.lower_expr(hir, hint)
+		cap := self.func.emit(
+			self.cur,
+			MOP_NULLABLE_UNWRAP,
+			TY_INT,
+			hv,
+			0,
+			span.clone(),
+		)
+		return self.func.emit(self.cur, MOP_LIST_NEW_CAP, ty, cap, 0, span)
 	}
 
 	if tag == HK_LIST_LIT {
