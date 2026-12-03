@@ -5,7 +5,7 @@
 // holds it.
 import (
 	declared_effects from "./doc_comment.ms",
-	HK_CALL, HK_PRINT, HirModule from "@hir/hir.ms",
+	HK_CALL, HK_FN_VALUE, HK_PRINT, HirModule from "@hir/hir.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
 
@@ -95,7 +95,7 @@ export fn std_effects(graph ProjectGraph, hir HirModule) List[List[String]] {
 
 	for n in 1..hir.tags.length() {
 		tag := hir.tags[n]
-		if tag != HK_CALL and tag != HK_PRINT { continue }
+		if tag != HK_CALL and tag != HK_FN_VALUE and tag != HK_PRINT { continue }
 
 		site := hir.spans[n]
 		file := site.file.to_int()

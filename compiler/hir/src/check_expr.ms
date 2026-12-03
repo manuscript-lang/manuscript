@@ -65,6 +65,7 @@ import (
 	HK_FIELD_GET,
 	HK_FIELD_SET,
 	HK_FLOAT_LIT,
+	HK_FN_VALUE,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
 	HK_IF,
@@ -784,104 +785,18 @@ fn check_lambda(
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
-// The adapter of the function `fid`: a lifted function that takes the closure
-// environment first, which a plain function has no use for, and forwards the remaining
-// parameters to `fid`. There is one per function, however often it is used as a value.
-fn fn_adapter(var cx Checker, fid UInt32, span Span) UInt32 {
-	known := cx.fn_adapters.get(fid)
-	if known != null { return known }
-
-	target := cx.hir.funcs[fid.to_int()].clone()
-	var wpnames = ["__env"]
-	var wptypes = [TY_INT]
-	var wpvars = [true]
-	var wpdefs = [HIR_NONE]
-	var wlnames = ["__env"]
-	var wltypes = [TY_INT]
-	var wlmut = [true]
-	var call_args = List[UInt32]()
-
-	for k in 0..target.param_names.length() {
-		pn := target.param_names[k].clone()
-		pt := target.param_types[k]
-		p_is_var := (k < target.param_is_var.length() and target.param_is_var[k])
-		wpnames.append(pn.clone())
-		wptypes.append(pt)
-		wpvars.append(p_is_var)
-		wpdefs.append(HIR_NONE)
-		wlnames.append(pn)
-		wltypes.append(pt)
-		wlmut.append(p_is_var)
-
-		hk_arg := if p_is_var { HK_LOCAL_ADDR } else { HK_LOCAL_GET }
-		call_args.append(
-			cx.hir.add_node(
-				hk_arg,
-				pt,
-				(k + 1).to_uint32() or 0,
-				0,
-				span.clone(),
-			)
-		)
-	}
-
-	cex := cx.hir.push_extra(call_args.length().to_uint32() or 0)
-	for ca in call_args {
-		_p := cx.hir.push_extra(ca)
-	}
+// A value for the plain function `fid`. The checker checks `fid` too. Lowering gives
+// the value the closure shape every function value has.
+export fn fn_value(var cx Checker, fid UInt32, span Span) UInt32 {
+	cx.pending_funcs.append(fid)
 	cx.note_status_call(fid)
 
-	call_h := cx.hir.add_node(HK_CALL, target.ret_type, fid, cex, span.clone())
-	cx.hir.synthetic_calls.append(call_h)
-
-	stmt_h := if target.ret_type == TY_VOID {
-		cx.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span.clone())
-	} else {
-		cx.hir.add_node(HK_RETURN, TY_VOID, call_h, 0, span.clone())
-	}
-	bex := cx.hir.push_extra(stmt_h)
-	blk_h := cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 1, span.clone())
-	wfid := cx.hir.funcs.length().to_uint32() or 0
-	cx.body_nodes.append(AST_NONE)
-	cx.body_mod_ids.append(0)
-	cx.fn_decl_nodes.append(AST_NONE)
-	cx.fn_substs.append(Map[String, UInt32]())
-	cx.hir.funcs.append(
-		HirFunc(
-			id: wfid,
-			name: f"__fnref_{wfid}",
-			exported: false,
-			is_extern: false,
-			purity: target.purity,
-			param_names: wpnames,
-			param_types: wptypes,
-			ret_type: target.ret_type,
-			local_names: wlnames,
-			local_types: wltypes,
-			local_mut: wlmut,
-			body: blk_h,
-			span: span.clone(),
-			param_is_var: wpvars,
-			param_defaults: wpdefs,
-			adapter_of: fid.to_int(),
-		)
-	)
-	cx.fn_adapters[fid] = wfid
-	return wfid
-}
-
-// A closure value for the function `fid`, through its adapter. The checker checks `fid`
-// too.
-export fn fn_ref_closure(var cx Checker, fid UInt32, span Span) UInt32 {
-	cx.pending_funcs.append(fid)
-
 	target := cx.hir.funcs[fid.to_int()].clone()
-	wfid := fn_adapter(cx, fid, span.clone())
 	sig_vars := (0..target.param_types.length()).map(
 		k => k < target.param_is_var.length() and target.param_is_var[k]
 	)
 	fn_ty := cx.intern_fn_ty_vars(target.param_types, sig_vars, target.ret_type)
-	return cx.hir.add_node(HK_CLOSURE, fn_ty, wfid, HIR_NONE, span.clone())
+	return cx.hir.add_node(HK_FN_VALUE, fn_ty, fid, 0, span.clone())
 }
 
 fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
@@ -2858,7 +2773,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			fid := cx.fn_index.get(name)
 			if fid != null {
-				return fn_ref_closure(cx, fid, span.clone())
+				return fn_value(cx, fid, span.clone())
 			}
 
 			for e in cx.enum_index.entries() {
