@@ -85,7 +85,7 @@ GROUP_ALIAS UInt8 := 2
 GROUP_IMPORT UInt8 := 3
 
 fn build_line_starts(src String) List[Int] {
-	bs := src.to_bytes()
+	bs := src.view_bytes()
 	var starts = List[Int]()
 	starts.append(0)
 
@@ -670,7 +670,7 @@ fn fmt_code_line(src, line String, parts List[FmtTok]) String {
 	var line_start = 0
 
 	if has_inline_block {
-		bs := src.to_bytes()
+		bs := src.view_bytes()
 		var p = parts[0].lo.to_int()
 		while p > 0 and bs[p - 1] != 10 {
 			p -= 1
@@ -737,7 +737,7 @@ fn fmt_code_line(src, line String, parts List[FmtTok]) String {
 	} else {
 		last.col.to_int() - 1 + (last.hi.to_int() - last.lo.to_int())
 	}
-	llen := line.to_bytes().length()
+	llen := line.length()
 
 	if tail < llen {
 		rest := fmt_slice(line, tail, llen)

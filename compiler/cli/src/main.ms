@@ -30,6 +30,7 @@ import (
 	CheckedInput,
 	check_file_report,
 	check_input,
+	check_input_tests,
 	json_file_name,
 	render_input from "./check_file.ms",
 	explain_command, looks_like_code from "./explain_command.ms",
@@ -185,6 +186,20 @@ fn compile_to_object(
 	return 0
 }
 
+// A directory under the temporary one, removed whole when its owner is closed, also
+// when the command is cancelled, so no run leaves anything behind.
+type ScratchDir {
+	path String
+}
+
+fn move ScratchDir.close() Void! {
+	return remove(self.path.clone(), recursive: true)
+}
+
+fn scratch_dir(prefix String) ScratchDir! {
+	return ok(ScratchDir(temporary_directory(prefix)?))
+}
+
 type LoadedUnit {
 	hir HirModule
 	dwarf_dir String
@@ -206,7 +221,7 @@ fn unit_of(move input CheckedInput) LoadedUnit {
 // words it.
 fn load_unit_for(path String) LoadedUnit! {
 	if path != "/dev/stdin" {
-		input := check_input(path, false)
+		input := check_input_tests(path, false, false)
 
 		if input.failed() {
 			report := render_input(input, false, false)
@@ -378,7 +393,7 @@ fn build_unit(
 	}
 
 	ir := emit_llvm_ir(mir)
-	obj_res := compile_llvm_ir(llvm_lib, host_triple(), "default<O2>", 2, ir)
+	obj_res := compile_llvm_ir(llvm_lib, host_triple(), "default<O3>", 3, ir)
 	if obj_res.is_error() { return error(obj_res.err().clone()) }
 
 	return link_objects(obj_res.get(), output, lld_path, extra_libs)
@@ -874,7 +889,15 @@ fn watch_run(options RunFlags, level String) Int {
 		paths := watched_paths(options.file)
 		before := watch_signature(paths)
 		started := monotonic()
-		bin := f"{temporary_directory("ms1-run-").get_or("/tmp")}/prog"
+		made := scratch_dir("ms1-run-")
+
+		if made.is_error() {
+			note(made.err().message)
+			return 1
+		}
+
+		folder := made.get()
+		bin := f"{folder.path}/prog"
 		built := build_file(
 			options.file,
 			bin,
@@ -888,7 +911,6 @@ fn watch_run(options RunFlags, level String) Int {
 			millis := monotonic().difference(started).nanos / 1000000
 			void stderr().write(f"ms: {reason} run in {millis} ms\n").get()
 			changed = run_until_change(bin, options.args.clone(), paths, before)
-			void remove(bin)
 		} else {
 			void stderr().write("ms: waiting for changes\n").get()
 		}
@@ -968,13 +990,14 @@ fn cmd_run(options RunFlags) Int {
 		return watch_run(options, level)
 	}
 
-	tmp_res := temporary_directory("ms1-run-")
+	tmp_res := scratch_dir("ms1-run-")
 
 	if tmp_res.is_error() {
 		note(tmp_res.err().message)
 		return 1
 	}
 
+	folder := tmp_res.get()
 	var checked = CheckedInput(options.file.clone(), false, null)
 
 	if options.json {
@@ -991,7 +1014,7 @@ fn cmd_run(options RunFlags) Int {
 		}
 	}
 
-	bin := f"{tmp_res.get()}/prog"
+	bin := f"{folder.path}/prog"
 	built := if options.json {
 		build_unit(
 			unit_of(checked),
@@ -1021,7 +1044,6 @@ fn cmd_run(options RunFlags) Int {
 	}
 
 	run_res := run(bin, options.args.clone()).wait()
-	void remove(bin)
 
 	if run_res.is_error() {
 		note(run_res.err().message)
@@ -1500,15 +1522,16 @@ fn cmd_test(options TestOptions) Int {
 		return 0
 	}
 
-	tmp_res := temporary_directory("ms1-test-")
+	tmp_res := scratch_dir("ms1-test-")
 
 	if tmp_res.is_error() {
 		note(tmp_res.err().message)
 		return 1
 	}
 
-	bin := f"{tmp_res.get()}/tests"
-	records := f"{tmp_res.get()}/results"
+	folder := tmp_res.get()
+	bin := f"{folder.path}/tests"
+	records := f"{folder.path}/results"
 	built := build_hir(
 		hir,
 		options.file,

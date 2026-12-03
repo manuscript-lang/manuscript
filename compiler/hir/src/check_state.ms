@@ -39,6 +39,7 @@ import (
 	HirStruct,
 	PURITY_EFFECTFUL,
 	PURITY_TOTAL,
+	UnwindClose,
 	hir_module_new from "./hir.ms",
 	StdExportIndex, std_export_index_new from "./std_exports.ms",
 	TY_BOOL,
@@ -57,12 +58,15 @@ import (
 	TY_UINT8,
 	TY_VOID,
 	enum_idx,
+	fn_ty_idx,
 	is_enum_ty,
+	is_fn_ty,
 	is_list_ty,
 	is_map_ty,
 	is_nullable_ty,
 	is_promise_ty,
 	is_result_ty,
+	is_set_ty,
 	is_struct_ty,
 	list_idx,
 	make_nullable_ty,
@@ -88,6 +92,20 @@ export type ConstDeclRef {
 	expr_node, ty_node UInt32
 }
 
+// The names one module sees: its own declarations and what it imports, under the names
+// it uses. Built once per module and never copied; the checker reads the scope of the
+// module it is in (`Checker.scope_mod`).
+export type ModuleScope {
+	fns Map[String, UInt32] = Map[String, UInt32]()
+	structs Map[String, UInt32] = Map[String, UInt32]()
+	enums Map[String, UInt32] = Map[String, UInt32]()
+	consts Map[String, Int] = Map[String, Int]()
+	const_types Map[String, UInt32] = Map[String, UInt32]()
+	const_exprs Map[String, ConstDeclRef] = Map[String, ConstDeclRef]()
+	// Alias ids (into `Checker.aliases`) by name.
+	aliases Map[String, UInt32] = Map[String, UInt32]()
+}
+
 // A type alias, `type Name[Params] = Target`. Its target resolves on first use, in its
 // own module's scope (`check_alias.ms`), so declaration order does not matter.
 export type AliasInfo {
@@ -100,16 +118,11 @@ export type AliasInfo {
 	ty UInt32 = TY_ERROR
 }
 
-// The type names a module sees: its own and its imports'.
-export type NameScope {
-	structs, enums, aliases Map[String, UInt32]
-}
-
 export type Checker {
 	hir HirModule
-	fn_index Map[String, UInt32]
-	struct_index Map[String, UInt32]
-	consts Map[String, Int]
+	// One scope per module (a single file is module 0), and the module being checked.
+	scopes List[ModuleScope]
+	scope_mod Int
 	locals Map[String, UInt32]
 	local_names List[String]
 	local_types List[UInt32]
@@ -119,7 +132,6 @@ export type Checker {
 	loop_depth Int
 	local_temp List[Bool] = []
 	narrowed Map[String, UInt32] = Map[String, UInt32]()
-	enum_index Map[String, UInt32] = Map[String, UInt32]()
 	pending_funcs List[UInt32] = []
 	// The function of `@std/core` that builds the `Error` of a failed native status
 	// (`-2` before it is looked up, `-1` when core is not loaded).
@@ -127,23 +139,13 @@ export type Checker {
 	// The `@domain` of each native that has one, read from the native table on first
 	// use.
 	native_domains Map[String, String] = Map[String, String]()
-	const_types Map[String, UInt32] = Map[String, UInt32]()
-	const_exprs Map[String, ConstDeclRef] = Map[String, ConstDeclRef]()
 	iface_types Map[UInt32, Bool] = Map[UInt32, Bool]()
 	type_subst Map[String, UInt32] = Map[String, UInt32]()
 	mod_asts List[Ast] = []
-	mod_struct_scopes List[Map[String, UInt32]] = []
-	mod_enum_scopes List[Map[String, UInt32]] = []
-	// Alias ids (into `aliases`) by name, for the module being checked.
-	alias_index Map[String, UInt32] = Map[String, UInt32]()
-	mod_alias_scopes List[Map[String, UInt32]] = []
 	aliases List[AliasInfo] = []
 	// Records and interfaces whose generic applications never end (`check_finite.ms`):
 	// they are not instantiated.
 	unbounded_structs Set[UInt32] = Set[UInt32]()
-	// The functions each module names (its own and its imports), for defaults evaluated
-	// at a call elsewhere.
-	mod_fn_scopes List[Map[String, UInt32]] = []
 	// The function whose body is being checked, for `caller_frame()` defaults.
 	current_fn String = ""
 	struct_decl_nodes List[UInt32] = []
@@ -162,18 +164,23 @@ export type Checker {
 	writebacks List[UInt32] = []
 	writeback_loops List[Int] = []
 	moved_locals Map[UInt32, Bool] = Map[UInt32, Bool]()
+	// `alias := total`: an immutable local copy of a named function keeps the function's defaults, so calls
+	// through it resolve to the function. Keyed by the function being checked and the
+	// local's id.
+	known_callees Map[String, UInt32] = Map[String, UInt32]()
 	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
 	stdlib_root String = ""
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
+	// `name :=` of each immutable local, for the fix on an assignment to it.
+	let_fix_spans Map[UInt32, Span] = Map[UInt32, Span]()
 }
 
 export fn checker_new() Checker => Checker(
 	hir_module_new(),
-	Map[String, UInt32](),
-	Map[String, UInt32](),
-	Map[String, Int](),
+	[ModuleScope()],
+	0,
 	Map[String, UInt32](),
 	[],
 	[],
@@ -182,32 +189,6 @@ export fn checker_new() Checker => Checker(
 	PURITY_TOTAL,
 	0,
 )
-
-// Makes module `mi`'s type names current and returns the ones it replaced, for
-// `leave_module`.
-fn var Checker.enter_module(mi Int) NameScope {
-	saved := NameScope(
-		self.struct_index.clone(),
-		self.enum_index.clone(),
-		self.alias_index.clone(),
-	)
-	if mi < self.mod_struct_scopes.length() {
-		self.struct_index = self.mod_struct_scopes[mi].clone()
-	}
-	if mi < self.mod_enum_scopes.length() {
-		self.enum_index = self.mod_enum_scopes[mi].clone()
-	}
-	if mi < self.mod_alias_scopes.length() {
-		self.alias_index = self.mod_alias_scopes[mi].clone()
-	}
-	return saved
-}
-
-fn var Checker.leave_module(move saved NameScope) Void {
-	self.struct_index = saved.structs
-	self.enum_index = saved.enums
-	self.alias_index = saved.aliases
-}
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
 	for i in 0..self.hir.list_elems.length() {
@@ -344,6 +325,49 @@ fn var Checker.note_status_call(fid UInt32) Void {
 	)
 }
 
+// The function of the runtime symbol `sym`, made on first use: no source declares it,
+// and its span is the first use.
+fn var Checker.runtime_fn(
+	sym String,
+	ptypes List[UInt32],
+	rty UInt32,
+	move span Span,
+) UInt32 {
+	existing := self.fn_id(sym)
+	if existing != null { return existing }
+
+	fid := self.hir.funcs.length().to_uint32() or 0
+	pnames := (0..ptypes.length()).map(k => f"p{k}")
+	pvars := ptypes.map(_t => false)
+	pdefs := ptypes.map(_t => HIR_NONE)
+	self.method_fns[sym.clone()] = fid
+	self.body_nodes.append(AST_NONE)
+	self.body_mod_ids.append(0)
+	self.fn_decl_nodes.append(AST_NONE)
+	self.fn_substs.append(Map[String, UInt32]())
+	self.hir.funcs.append(
+		HirFunc(
+			id: fid,
+			name: sym.clone(),
+			exported: false,
+			is_extern: true,
+			purity: PURITY_EFFECTFUL,
+			param_names: pnames,
+			param_types: ptypes.clone(),
+			ret_type: rty,
+			local_names: [],
+			local_types: [],
+			local_mut: [],
+			body: HIR_NONE,
+			span: span,
+			param_is_var: pvars,
+			param_defaults: pdefs,
+			synthetic: true,
+		)
+	)
+	return fid
+}
+
 fn var Checker.extern_runtime_call(
 	sym String,
 	ptypes List[UInt32],
@@ -351,44 +375,7 @@ fn var Checker.extern_runtime_call(
 	args List[UInt32],
 	move span Span,
 ) UInt32 {
-	var fid UInt32 = 0
-	existing := self.fn_index.get(sym)
-
-	if existing != null {
-		fid = existing
-	} else {
-		fid = self.hir.funcs.length().to_uint32() or 0
-
-		pnames := (0..ptypes.length()).map(k => f"p{k}")
-		pvars := ptypes.map(_t => false)
-		pdefs := ptypes.map(_t => HIR_NONE)
-		self.fn_index[sym.clone()] = fid
-		self.body_nodes.append(AST_NONE)
-		self.body_mod_ids.append(0)
-		self.fn_decl_nodes.append(AST_NONE)
-		self.fn_substs.append(Map[String, UInt32]())
-		self.hir.funcs.append(
-			HirFunc(
-				id: fid,
-				name: sym.clone(),
-				exported: false,
-				is_extern: true,
-				purity: PURITY_EFFECTFUL,
-				param_names: pnames,
-				param_types: ptypes.clone(),
-				ret_type: rty,
-				local_names: [],
-				local_types: [],
-				local_mut: [],
-				body: HIR_NONE,
-				span: span.clone(),
-				param_is_var: pvars,
-				param_defaults: pdefs,
-				synthetic: true,
-			)
-		)
-	}
-
+	fid := self.runtime_fn(sym, ptypes, rty, span.clone())
 	self.bump_purity(PURITY_EFFECTFUL)
 
 	ex := self.hir.push_extra(args.length().to_uint32() or 0)
@@ -403,8 +390,14 @@ fn var Checker.resource_close_fn(ty UInt32) UInt32? {
 	st := self.hir.structs[struct_idx(ty)]
 	if st.is_iface { return null }
 
-	cfid := self.fn_index.get(f"{st.name}__close")
+	cfid := self.fn_id(f"{st.name}__close")
 	if cfid == null { return null }
+
+	// Only a close that takes its value (`fn move T.close()`) ends a resource: another
+	// `close` is an ordinary method, like `Network.close`, which closes what the network
+	// opened.
+	modes := self.hir.funcs[cfid.to_int()].param_modes
+	if modes.is_empty() or modes[0] != 1 { return null }
 
 	self.pending_funcs.append(cfid)
 	return cfid
@@ -746,6 +739,30 @@ fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 	return stmt
 }
 
+// Makes, for each resource local of function `fid` that is so far declared, the
+// statement that closes it, for the exit a cancelled task takes (see `UnwindClose`).
+fn var Checker.record_unwind_closes(fid UInt32, span Span) Void {
+	for lid in 0..self.local_types.length() {
+		lu := lid.to_uint32() or 0
+		if self.moved_locals.contains(lu) { continue }
+		if not self.needs_close(
+			self.local_types[lid]
+		) { continue }
+
+		stmt := self.emit_close_for_val(
+			HIR_NONE,
+			self.local_types[lid],
+			lu,
+			true,
+			span.clone(),
+			0,
+		)
+		if stmt == HIR_NONE { continue }
+
+		self.hir.unwind_closes.append(UnwindClose(fid, lu, stmt))
+	}
+}
+
 // The statement that ends a discarded expression `expr`: closing a result that owns a
 // resource, else dropping it. The close runs after the expression, so it is placed at
 // the expression's end, not over its source. Tooling reads an expression's type from
@@ -800,6 +817,40 @@ fn var Checker.emit_block_expr(ty UInt32, stmts List[UInt32], move span Span) UI
 	return self.hir.add_node(HK_BLOCK, ty, bex, stmts.length().to_uint32() or 0, span)
 }
 
+// The function `name` names in the module being checked: the module's own and imported
+// ones first, then methods and runtime functions, which every module shares.
+fn Checker.fn_id(name String) UInt32? {
+	found := self.scopes[self.scope_mod].fns.get(name)
+	if found != null { return found }
+
+	return self.method_fns.get(name)
+}
+
+fn Checker.struct_id(name String) UInt32? {
+	found := self.scopes[self.scope_mod].structs.get(name)
+	if found != null { return found }
+	if name == "Error" and self.hir.error_struct_ty != TY_ERROR {
+		return self.hir.error_struct_ty - TY_STRUCT_BASE
+	}
+
+	return null
+}
+
+fn Checker.alias_id(
+	name String
+) UInt32? => (self.scopes[self.scope_mod].aliases.get(name))
+
+fn Checker.enum_id(name String) UInt32? => self.scopes[self.scope_mod].enums.get(name)
+
+// Every function name the module being checked can use.
+fn Checker.fn_names() List[String] {
+	var out = self.method_fns.keys()
+	for k in self.scopes[self.scope_mod].fns.keys() {
+		if not self.method_fns.contains(k) { out.append(k) }
+	}
+	return out
+}
+
 fn Checker.resolve_type(name String) UInt32 {
 	sub := self.type_subst.get(name)
 	if sub != null { return sub }
@@ -807,13 +858,10 @@ fn Checker.resolve_type(name String) UInt32 {
 	p := resolve_primitive_type(name)
 	if p != TY_ERROR { return p }
 
-	s := self.struct_index.get(name)
+	s := self.struct_id(name)
 	if s != null { return TY_STRUCT_BASE + s }
-	if name == "Error" and self.hir.error_struct_ty != TY_ERROR {
-		return self.hir.error_struct_ty
-	}
 
-	e := self.enum_index.get(name)
+	e := self.enum_id(name)
 	if e != null { return TY_ENUM_BASE + e }
 
 	return TY_ERROR
@@ -822,7 +870,7 @@ fn Checker.resolve_type(name String) UInt32 {
 fn var Checker.error_ty() UInt32 {
 	if self.hir.error_struct_ty != TY_ERROR { return self.hir.error_struct_ty }
 
-	s := self.struct_index.get("Error")
+	s := self.struct_id("Error")
 
 	if s != null {
 		self.hir.error_struct_ty = TY_STRUCT_BASE + s
@@ -846,7 +894,6 @@ fn var Checker.error_ty() UInt32 {
 	self.struct_decl_nodes.append(AST_NONE)
 	self.struct_mod_ids.append(0)
 	self.struct_method_decls.append([])
-	self.struct_index["Error"] = sid
 	self.hir.error_struct_ty = TY_STRUCT_BASE + sid
 	return self.hir.error_struct_ty
 }
@@ -910,6 +957,26 @@ fn var Checker.report(move span Span, code, message String) Void {
 	self.hir.diags.append(Diagnostic("type", span, message.clone(), code: code.clone()))
 }
 
+fn var Checker.report_with_fix(
+	move span Span,
+	code,
+	message String,
+	move fix_span Span,
+	replacement String,
+) Void {
+	self.hir.diags.append(
+		Diagnostic(
+			"type",
+			span,
+			message.clone(),
+			code: code.clone(),
+			has_fix: true,
+			fix_span: fix_span,
+			fix_replacement: replacement.clone(),
+		)
+	)
+}
+
 fn var Checker.report_resolution(move span Span, code, message String) Void {
 	self.hir.diags.append(
 		Diagnostic("resolution", span, message.clone(), code: code.clone())
@@ -938,6 +1005,14 @@ fn Checker.has_error_ty(ty UInt32) Bool {
 	}
 	if is_promise_ty(ty) {
 		return self.has_error_ty(self.promise_inner(ty))
+	}
+
+	if is_fn_ty(ty) {
+		fi := fn_ty_idx(ty)
+		for p in self.hir.fn_sig_params[fi] {
+			if self.has_error_ty(p) { return true }
+		}
+		return self.has_error_ty(self.hir.fn_sig_rets[fi])
 	}
 
 	return false
@@ -1075,13 +1150,19 @@ fn Checker.lookup_method_fn(rty UInt32, mname String) UInt32? {
 		self.hir.structs[struct_idx(rty)].name.clone()
 	} else if is_enum_ty(rty) {
 		self.hir.enums[enum_idx(rty)].name.clone()
+	} else if is_list_ty(rty) {
+		"List"
+	} else if is_map_ty(rty) {
+		"Map"
+	} else if is_set_ty(rty) {
+		"Set"
 	} else {
 		type_display(rty)
 	}
-	found := self.fn_index.get(f"{sname}__{mname}")
+	found := self.fn_id(f"{sname}__{mname}")
 	if found != null { return found }
 	if rty == TY_BYTES {
-		return self.fn_index.get(f"BytesBuilder__{mname}")
+		return self.fn_id(f"BytesBuilder__{mname}")
 	}
 
 	return null

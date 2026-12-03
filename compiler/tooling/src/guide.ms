@@ -1,7 +1,7 @@
 // The documentation of the bundled standard library: one snapshot of every importable
 // module, read from its sources (src/tooling/guide.c).
 import (
-	declared_effects, leading_comment from "./doc_comment.ms",
+	declared_effects_in, leading_comment_in from "./doc_comment.ms",
 	GuideFile,
 	Receiver,
 	default_text,
@@ -195,6 +195,7 @@ fn classify(file GuideFile) GuideFile {
 		file.ast.clone(),
 		file.starts.clone(),
 		file.kinds.clone(),
+		file.lines.clone(),
 		native and body,
 		inherent,
 	)
@@ -404,7 +405,7 @@ fn field_signature(
 }
 
 fn comment_at(file GuideFile, offset UInt32) String {
-	return leading_comment(file.source, offset.to_int())
+	return leading_comment_in(file.lines, offset.to_int())
 }
 
 fn decl_offset(file GuideFile, decl UInt32) UInt32 {
@@ -814,7 +815,7 @@ fn var Guide.document_symbol(index Int) Void {
 		file := self.files[s.file]
 		offset := decl_offset(file, s.decl)
 		d.doc = comment_at(file, offset)
-		d.effects = declared_effects(file.source, offset.to_int())
+		d.effects = declared_effects_in(file.lines, offset.to_int())
 	}
 
 	d.declaration = declaration_text(self, s, d.opaque)

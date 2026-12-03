@@ -41,6 +41,7 @@ import (
 	MOP_LIST_REPEAT,
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
+	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_STORE,
 	MOP_MAP_CLEAR,
 	MOP_MAP_CLONE,
@@ -50,6 +51,7 @@ import (
 	MOP_MAP_LEN,
 	MOP_MAP_REMOVE,
 	MOP_MAP_SET,
+	MOP_MAP_UPDATE,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
 	MOP_MUL,
@@ -85,6 +87,7 @@ import (
 	MOP_STR_REPLACE,
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
+	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
@@ -159,6 +162,7 @@ export fn is_binary_val_op(op UInt8) Bool {
 		or op == MOP_STR_CONTAINS
 		or op == MOP_STR_STARTS_WITH
 		or op == MOP_STR_ENDS_WITH
+		or op == MOP_STR_SCALAR_TEXT
 		or op == MOP_STR_SPLIT
 		or op == MOP_STR_LAST_INDEX_OF
 		or op == MOP_STR_REPEAT
@@ -169,6 +173,7 @@ export fn is_binary_val_op(op UInt8) Bool {
 		or op == MOP_LIST_ELEM_ADDR
 		or op == MOP_LIST_JOIN
 		or op == MOP_LIST_REMOVE
+		or op == MOP_LIST_SORT_CMP
 		or op == MOP_LIST_REPEAT
 		or op == MOP_MAP_GET
 		or op == MOP_MAP_CONTAINS
@@ -176,6 +181,9 @@ export fn is_binary_val_op(op UInt8) Bool {
 		or op == MOP_PTR_STORE
 	)
 }
+
+// The map pointer in `a` and three operands in the extra table.
+export fn is_extra_triple_val_op(op UInt8) Bool => op == MOP_MAP_UPDATE
 
 export fn is_extra_pair_val_op(op UInt8) Bool {
 	return (
@@ -215,6 +223,15 @@ export fn operands_of(f MirFunc, id UInt32) List[UInt32] {
 		out.append(la)
 		out.append(f.extra[ex])
 		out.append(f.extra[ex + 1])
+		return out
+	}
+
+	if is_extra_triple_val_op(op) {
+		ex := rb.to_int()
+		out.append(la)
+		out.append(f.extra[ex])
+		out.append(f.extra[ex + 1])
+		out.append(f.extra[ex + 2])
 		return out
 	}
 

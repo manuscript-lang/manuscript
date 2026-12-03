@@ -599,3 +599,101 @@ test "lexer enforces MS1002 layout rules for mid-line tabs and lone carriage ret
 		)
 	)?
 }
+
+test "recovers after a parse error: one report per broken statement, in source order" {
+	src := "fn f() Int {\n\tx := * 1\n\ty := / 2\n\treturn 3\n}\nfn g() Int {\n\treturn * 1\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 3)?
+	expect_equal(ast.diags[0].span.start < ast.diags[1].span.start, true)?
+	expect_equal(ast.diags[1].span.start < ast.diags[2].span.start, true)?
+}
+
+test "a broken declaration is skipped and the next one is still parsed" {
+	src := "fn broken(\nvalue Int\n) Int {\n\treturn value +\n}\nfn good() Int {\n\treturn 1\n}\nfn alsogood() Int {\n\treturn 2 +\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 2)?
+	expect_equal(ast.decls.length() >= 2, true)?
+}
+
+test "an error inside a nested block does not repeat in the statement around it" {
+	src := "fn f() Int {\n\treturn apply(\n\t\tfn(v Int) Int {\n\t\t\treturn v +,\n\t\t}\n\t\t3\n\t)\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 1)?
+}
+
+test "a lexical error and a parse error in one function are both reported, in source order" {
+	src := "fn f() Int {\n\tx := 1 $\n\ty := 2 +\n\treturn 3\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 2)?
+	expect_true(ast.diags[0].message.starts_with("unexpected source character"))?
+	expect_equal(ast.diags[0].span.start < ast.diags[1].span.start, true)?
+}
+
+test "a stray line inside a chunk does not unbalance the brackets after it" {
+	src := "fn f() Int {\n\tprint(0o17)\n\treturn 1\n}\nfn g() Int {\n\tx := (1 $)\n\treturn 2\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 2)?
+}
+
+test "a bare value is not a statement, but an if statement, a match and a void operand are" {
+	bad := parse(0, "fn f() Void {\n\t1\n}\n")
+	expect_equal(bad.diags.length(), 1)?
+	expect_true(bad.diags[0].message.starts_with("only a call"))?
+
+	ok := parse(
+		0,
+		"fn f(a Bool) Void {\n\tif a { void g() }\n\tvoid a\n}\nfn g() Int => 1\n",
+	)
+	expect_equal(ok.diags.length(), 0)?
+
+	value_if := parse(
+		0,
+		"fn f(a, b Bool) String {\n\tc := if a {\n\t\tif b { \"x\" } else { \"y\" }\n\t} else {\n\t\t\"z\"\n\t}\n\treturn c\n}\n",
+	)
+	expect_equal(value_if.diags.length(), 0)?
+}
+
+test "habits from other languages get their own message" {
+	cases := [
+		"fn f() Void {\n\tg(a = 1)\n}\n", "fn f() Void {\n\tg(var a)\n}\n",
+		"fn f() Void {\n\ti := 0\n\ti++\n}\n",
+		"fn f(a, b, c Int) Bool {\n\treturn a < b < c\n}\n",
+		"fn f() Int {\n\treturn (1, 2)\n}\n",
+		"fn f(xs List[Int]) Int {\n\treturn xs[0:1]\n}\n",
+		"import { a } from \"b.ms\"\n"
+	]
+	prefixes := [
+		"argument labels use a colon", "a call does not write `var`",
+		"Manuscript has no '++' operator", "comparison operators cannot chain",
+		"Manuscript has no tuples", "there is no slice syntax", "imports take no braces"
+	]
+
+	for i in 0..cases.length() {
+		ast := parse(0, cases[i])
+		expect_equal(ast.diags.length(), 1)?
+		expect_true(ast.diags[0].message.starts_with(prefixes[i]))?
+	}
+}
+
+test "closure, interface and type body mistakes get their own message" {
+	cases := [
+		"fn f() Void {\n\tn := [1].map(fn(x) => x + 1)\n}\n",
+		"fn f() Void {\n\tn := [1].map((x Int) => x + 1)\n}\n",
+		"interface Shape {\n\tfn area() Int {\n\t}\n}\n",
+		"interface Shape {\n\tx Int\n}\n", "interface Shape {\n}\n",
+		"type List[T] {\n\tfn get() T {\n\t}\n}\n"
+	]
+	prefixes := [
+		"a closure without parameter types", "a closure with parameter types",
+		"an interface operation has no body",
+		"an interface contains only operation signatures",
+		"declaration body cannot be empty",
+		"a type declares only fields; write its methods after it as 'fn List[T].name"
+	]
+
+	for i in 0..cases.length() {
+		ast := parse(0, cases[i])
+		expect_equal(ast.diags.length(), 1)?
+		expect_true(ast.diags[0].message.starts_with(prefixes[i]))?
+	}
+}

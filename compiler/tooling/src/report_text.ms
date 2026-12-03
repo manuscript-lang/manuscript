@@ -49,7 +49,7 @@ fn text_column(s Section, c Int) Int {
 	return if c < wide { c } else { c + 1 }
 }
 
-fn byte_length(text String) Int => text.to_bytes().length()
+fn byte_length(text String) Int => text.length()
 
 fn escape_cell(cell String) String => cell.replace("|", "\\|")
 

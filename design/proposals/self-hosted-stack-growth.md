@@ -48,7 +48,7 @@ No language change. Every function that can recurse starts with a stack check; b
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/mir/src/depth.ms` | the pass | `compiler/mir/src/depth_test.ms` |
+| `compiler/mir/src/depth.ms`, `frame.ms` | the pass, the frame bound | `compiler/mir/src/depth_test.ms` |
 | `compiler/mir/src/mir.ms` | `stack.low`, `task.grow`, `MirBlock.cold` | `depth_test.ms` |
 | `compiler/emit/src/emit_llvm.ms`, `compiler/emit_cl/src/cl_inst.ms` | lower the two ops | `tests/lang/misc/stack-growth-signatures.ms` |
 | `compiler/cli/src/main.ms` | run the stage in every build | conformance run phase |
@@ -65,5 +65,5 @@ Programs gain a check in recursive functions only. Fixtures that overflowed now 
 
 ## Future directions
 
-- Known gap against C, not a choice: the headroom is 8 bytes per op, with no local slot sizes and no by-address call copies, and there is no check for a non-recursive function with a frame over 8 KiB (C's `DP_LARGE_FRAME`) or stub split over 16 KiB. A big local in a checked function can reach the guard page. Next PR: a frame-size estimate in MIR.
+- Large frames (done in the follow-up PR): `frame.ms` bounds each frame (a word per value, every local's slot, by-address call copies); a function above 8 KiB is checked even when it cannot recurse, and above 16 KiB it becomes a small check that calls `<name>.body`, as in C.
 - Runtime callbacks (descriptor equality and hash glue) that recurse without a direct call.

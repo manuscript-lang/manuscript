@@ -2,13 +2,21 @@
 // Emits checked overflow/division traps (exit 134), nominal struct types,
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
+	is_plain_scalar, probe_definitions, probe_sym from "./emit_probe.ms",
 	Layout,
+	boxed_case_size,
+	boxed_field_offsets,
+	is_boxed_enum,
 	is_json_tree,
 	llvm_ty,
 	map_or_set_idx,
 	shape_table_ir,
 	type_desc_sym from "./shape.ms",
-	MS_EXIT_ABORT, MS_STACK_CELL_LIMIT, MS_STACK_REGION from "@abi/abi.ms",
+	MS_EXIT_ABORT,
+	MS_HDR_UNWINDING,
+	MS_STACK_CELL_HDR,
+	MS_STACK_CELL_LIMIT,
+	MS_STACK_REGION from "@abi/abi.ms",
 	described_count, described_kinds, native_symbol from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -17,6 +25,7 @@ import (
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
 	MIR_TY_FN_BASE,
+	MIR_TY_INT,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
 	MIR_TY_INT8,
@@ -81,6 +90,7 @@ import (
 	MOP_LIST_REPEAT,
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
+	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -93,6 +103,7 @@ import (
 	MOP_MAP_NEW,
 	MOP_MAP_REMOVE,
 	MOP_MAP_SET,
+	MOP_MAP_UPDATE,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
 	MOP_MUL,
@@ -132,6 +143,7 @@ import (
 	MOP_STR_REPLACE,
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
+	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
@@ -140,10 +152,12 @@ import (
 	MOP_SUB,
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
+	MOP_UNWINDING,
 	MirFunc,
 	MirModule,
 	mir_result_err,
-	mir_result_ok from "@mir/mir.ms",
+	mir_result_ok,
+	mir_scope_of from "@mir/mir.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,
 	NS_HAS_RAW,
@@ -201,6 +215,7 @@ fn raw_pair_types(module MirModule, pty UInt32) List[String] {
 	if is_extern_direct(inner) {
 		return ["i8", if inner == MIR_TY_BOOL { "i8" } else { llvm_ty(module, inner) }]
 	}
+	if is_int_record(module, inner) { return ["i8", "i64"] }
 
 	return ["i8", "ptr"]
 }
@@ -242,6 +257,15 @@ fn is_word(module MirModule, ty UInt32) Bool {
 		and ty < MIR_TY_ENUM_BASE
 		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
 	)
+}
+
+// A record of one `Int` (`Duration`), which a native takes as that `Int` where it is
+// optional.
+fn is_int_record(module MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
+
+	fields := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].field_types
+	return fields.length() == 1 and fields[0] == MIR_TY_INT
 }
 
 fn is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
@@ -296,8 +320,34 @@ fn llvm_escape_bytes(text String) String {
 	return parts.join("")
 }
 
+// The address of the running task's `unwinding` byte, into `%ubp`: the stack region's
+// cell holds the header pointer, and the byte sits at a fixed offset. The frame, hence
+// its region and cell, stay the same while the function runs, so the entry block makes
+// the address once and every site is one load. The empty asm hides the frame address's
+// low bits from the compiler (on Windows x64 a leaf function's frame pointer is only
+// 8-aligned, and the folded mask would read the wrong word).
+fn emit_unwinding_address(var lines List[String]) Void {
+	lines.append("  %ubf = call ptr @llvm.frameaddress.p0(i32 0)")
+	lines.append("  %ubs = ptrtoint ptr %ubf to i64")
+	lines.append("  %ubo = call i64 asm \"\", \"=r,0\"(i64 %ubs)")
+	lines.append(f"  %ubm = and i64 %ubo, {-MS_STACK_REGION}")
+	lines.append(f"  %ubc = add i64 %ubm, {MS_STACK_REGION - MS_STACK_CELL_HDR}")
+	lines.append("  %ubh = inttoptr i64 %ubc to ptr")
+	lines.append("  %ubq = load ptr, ptr %ubh")
+	lines.append(f"  %ubp = getelementptr i8, ptr %ubq, i64 {MS_HDR_UNWINDING}")
+}
+
+// The instruction that leaves the function from a trap path: the fault is posted, so
+// the function returns an undefined value and its caller, which tests `unwinding` after
+// the call, leaves too.
+fn leave_text(module MirModule, f MirFunc) String {
+	if f.ret_type == MIR_TY_VOID { return "  ret void" }
+	return f"  ret {llvm_ty(module, f.ret_type)} zeroinitializer"
+}
+
 fn emit_checked_binop(
 	uses_runtime Bool,
+	leave,
 	op_name String,
 	ty,
 	id,
@@ -317,16 +367,17 @@ fn emit_checked_binop(
 
 	if uses_runtime {
 		ffn := if int_bits(ty) == 64 and not is_unsigned(ty) {
-			"msrt_fault_int_overflow"
+			"msrt_post_int_overflow"
 		} else {
-			"msrt_fault_int_range"
+			"msrt_post_int_range"
 		}
-		lines.append(f"  call void @{ffn}() nomerge")
+		lines.append(f"  notail call void @{ffn}() nomerge")
+		lines.append(leave.clone())
 	} else {
 		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+		lines.append("  unreachable")
 	}
 
-	lines.append("  unreachable")
 	lines.append(f"ok{id}:")
 }
 
@@ -419,18 +470,21 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		return true
 	}
 
-	if op == MOP_STR_LEN {
-		lines.append(f"  %sa{id} = alloca %MsString")
-		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
-		lines.append(f"  %v{id} = call i64 @msrt_string_length(ptr %sa{id})")
-		return true
-	}
+	if op == MOP_STR_LEN or op == MOP_STR_IS_EMPTY {
+		// An inline string (kind bits 01) keeps its length in bits 56..59, any other in
+		// the low 31 bits of the second word.
+		lines.append(f"  %lt{id} = extractvalue %MsString %v{a}, 1")
+		lines.append(f"  %lk{id} = lshr i64 %lt{id}, 62")
+		lines.append(f"  %li{id} = icmp eq i64 %lk{id}, 1")
+		lines.append(f"  %ls{id} = lshr i64 %lt{id}, 56")
+		lines.append(f"  %ln{id} = and i64 %ls{id}, 15")
+		lines.append(f"  %lo{id} = and i64 %lt{id}, 2147483647")
 
-	if op == MOP_STR_IS_EMPTY {
-		lines.append(f"  %sa{id} = alloca %MsString")
-		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
-		lines.append(f"  %sr{id} = call i8 @msrt_string_is_empty(ptr %sa{id})")
-		lines.append(f"  %v{id} = icmp ne i8 %sr{id}, 0")
+		length := if op == MOP_STR_LEN { f"%v{id}" } else { f"%lz{id}" }
+		lines.append(f"  {length} = select i1 %li{id}, i64 %ln{id}, i64 %lo{id}")
+		if op == MOP_STR_IS_EMPTY {
+			lines.append(f"  %v{id} = icmp eq i64 %lz{id}, 0")
+		}
 		return true
 	}
 
@@ -622,6 +676,65 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		return true
 	}
 
+	if op == MOP_STR_SCALAR_TEXT {
+		// The scalar that starts at byte `b`. A byte below 0x80 is the whole scalar,
+		// and an inline string of one byte is that byte with the kind and length bits
+		// set; a longer scalar is built by the runtime. A string's bytes are in its
+		// words when it is inline, else behind its pointer.
+		lines.append(f"  %ct{id} = extractvalue %MsString %v{a}, 1")
+		lines.append(f"  %ck{id} = lshr i64 %ct{id}, 62")
+		lines.append(f"  %ci{id} = icmp eq i64 %ck{id}, 1")
+		lines.append(f"  %cp{id} = extractvalue %MsString %v{a}, 0")
+		lines.append(f"  %cw{id} = ptrtoint ptr %cp{id} to i64")
+		lines.append(f"  %cs{id} = mul i64 %v{b}, 8")
+		lines.append(f"  %cx{id} = icmp ult i64 %v{b}, 8")
+		lines.append(f"  %cl{id} = lshr i64 %cw{id}, %cs{id}")
+		lines.append(f"  %ch{id} = and i64 %ct{id}, 72057594037927935")
+		lines.append(f"  br i1 %ci{id}, label %sc_in{id}, label %sc_heap{id}")
+		lines.append(f"sc_in{id}:")
+		lines.append(f"  %cs2{id} = sub i64 %v{b}, 8")
+		lines.append(f"  %cs3{id} = mul i64 %cs2{id}, 8")
+		lines.append(f"  %cs4{id} = select i1 %cx{id}, i64 0, i64 %cs3{id}")
+		lines.append(f"  %cl2{id} = lshr i64 %ch{id}, %cs4{id}")
+		lines.append(f"  %cb0{id} = select i1 %cx{id}, i64 %cl{id}, i64 %cl2{id}")
+		lines.append(f"  br label %sc_join{id}")
+		lines.append(f"sc_heap{id}:")
+		lines.append(f"  %cq{id} = getelementptr i8, ptr %cp{id}, i64 %v{b}")
+		lines.append(f"  %cb1x{id} = load i8, ptr %cq{id}")
+		lines.append(f"  %cb1{id} = zext i8 %cb1x{id} to i64")
+		lines.append(f"  br label %sc_join{id}")
+		lines.append(f"sc_join{id}:")
+		lines.append(
+			f"  %cb2{id} = phi i64 [ %cb0{id}, %sc_in{id} ], [ %cb1{id}, %sc_heap{id} ]"
+		)
+		lines.append(f"  %cb{id} = and i64 %cb2{id}, 255")
+		lines.append(f"  %cascii{id} = icmp ult i64 %cb{id}, 128")
+		lines.append(f"  br i1 %cascii{id}, label %sc_fast{id}, label %sc_slow{id}")
+		lines.append(f"sc_fast{id}:")
+		lines.append(f"  %cfp{id} = inttoptr i64 %cb{id} to ptr")
+		lines.append(
+			f"  %cf0{id} = insertvalue %MsString zeroinitializer, ptr %cfp{id}, 0"
+		)
+		lines.append(
+			f"  %cf{id} = insertvalue %MsString %cf0{id}, i64 4683743612465315840, 1"
+		)
+		lines.append(f"  br label %sc_done{id}")
+		lines.append(f"sc_slow{id}:")
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(
+			f"  call void @msrt_string_scalar_text(ptr %sa{id}, i64 %v{b}, ptr %so{id})"
+		)
+		lines.append(f"  %cr{id} = load %MsString, ptr %so{id}")
+		lines.append(f"  br label %sc_done{id}")
+		lines.append(f"sc_done{id}:")
+		lines.append(
+			f"  %v{id} = phi %MsString [ %cf{id}, %sc_fast{id} ], [ %cr{id}, %sc_slow{id} ]"
+		)
+		return true
+	}
+
 	if op == MOP_STR_LINES {
 		lines.append(f"  %sa{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
@@ -753,13 +866,15 @@ fn emit_list_op(
 		lines.append(f"trap{id}:")
 
 		if module.uses_runtime {
-			lines.append(f"  call void @msrt_post_index(i64 %v{b}, i64 %ln{id})")
-			lines.append("  call void @msrt_fault_posted() nomerge")
+			lines.append(
+				f"  notail call void @msrt_post_index(i64 %v{b}, i64 %ln{id}) nomerge"
+			)
+			lines.append(leave_text(module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
 		}
 
-		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		lines.append(f"  %dp{id} = extractvalue %MsList %v{a}, 0")
 		lines.append(
@@ -778,13 +893,15 @@ fn emit_list_op(
 		lines.append(f"trap{id}:")
 
 		if module.uses_runtime {
-			lines.append(f"  call void @msrt_post_index(i64 %v{b}, i64 %ln{id})")
-			lines.append("  call void @msrt_fault_posted() nomerge")
+			lines.append(
+				f"  notail call void @msrt_post_index(i64 %v{b}, i64 %ln{id}) nomerge"
+			)
+			lines.append(leave_text(module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
 		}
 
-		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(f"  %v{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %v{b}")
@@ -804,13 +921,15 @@ fn emit_list_op(
 		lines.append(f"trap{id}:")
 
 		if module.uses_runtime {
-			lines.append(f"  call void @msrt_post_index(i64 %v{idx_v}, i64 %ln{id})")
-			lines.append("  call void @msrt_fault_posted() nomerge")
+			lines.append(
+				f"  notail call void @msrt_post_index(i64 %v{idx_v}, i64 %ln{id}) nomerge"
+			)
+			lines.append(leave_text(module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
 		}
 
-		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(
@@ -910,6 +1029,20 @@ fn emit_list_op(
 		return true
 	}
 
+	if op == MOP_LIST_SORT_CMP {
+		et := list_elem_ty(module, f.tys[a.to_int()])
+		ed := type_desc_sym(et)
+
+		// The runtime sort calls `@.sortcmp.T(closure, a, b)`, which loads the two
+		// elements and calls the compare closure.
+		lines.append(f"  %sc{id} = alloca \{ ptr, ptr \}")
+		lines.append(f"  store \{ ptr, ptr \} %v{b}, ptr %sc{id}")
+		lines.append(
+			f"  call void @msrt_list_sort_in_place(ptr %v{a}, ptr {ed}, ptr @.sortcmp.{et}, ptr %sc{id})"
+		)
+		return true
+	}
+
 	if op == MOP_LIST_REMOVE {
 		lty := f.tys[a.to_int()]
 		ed := type_desc_sym(list_elem_ty(module, lty))
@@ -968,6 +1101,56 @@ fn emit_map_op(
 		return true
 	}
 
+	if op == MOP_MAP_UPDATE {
+		mi := map_or_set_idx(f.tys[a.to_int()])
+		kt := module.map_keys[mi]
+		vt := module.map_vals[mi]
+		kty := llvm_ty(module, kt)
+		vty := llvm_ty(module, vt)
+		kd := type_desc_sym(kt)
+		vd := type_desc_sym(vt)
+		ex := b.to_int()
+		kv := f.extra[ex]
+		iv := f.extra[ex + 1]
+		cl := f.extra[ex + 2]
+
+		// One probe finds the entry of a present key, and the change runs on the value
+		// in place; an absent key takes the changed `initial` through the runtime's
+		// add.
+		lines.append(f"  %mk{id} = alloca {kty}")
+		lines.append(f"  store {kty} %v{kv}, ptr %mk{id}")
+
+		probe := probe_sym(module, f.tys[a.to_int()])
+
+		if probe.is_empty() {
+			lines.append(
+				f"  %mp{id} = call ptr @msrt_map_get_ptr(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id})"
+			)
+		} else {
+			lines.append(f"  %mp{id} = call ptr {probe}(ptr %v{a}, ptr %mk{id})")
+		}
+
+		lines.append(f"  %mfp{id} = extractvalue \{ ptr, ptr \} %v{cl}, 0")
+		lines.append(f"  %mep{id} = extractvalue \{ ptr, ptr \} %v{cl}, 1")
+		lines.append(f"  %mh{id} = icmp ne ptr %mp{id}, null")
+		lines.append(f"  br i1 %mh{id}, label %mu_hit{id}, label %mu_miss{id}")
+		lines.append(f"mu_hit{id}:")
+		lines.append(f"  %mo{id} = load {vty}, ptr %mp{id}")
+		lines.append(f"  %mn{id} = call {vty} %mfp{id}(ptr %mep{id}, {vty} %mo{id})")
+		lines.append(f"  store {vty} %mn{id}, ptr %mp{id}")
+		lines.append(f"  br label %mu_done{id}")
+		lines.append(f"mu_miss{id}:")
+		lines.append(f"  %mm{id} = call {vty} %mfp{id}(ptr %mep{id}, {vty} %v{iv})")
+		lines.append(f"  %mv{id} = alloca {vty}")
+		lines.append(f"  store {vty} %mm{id}, ptr %mv{id}")
+		lines.append(
+			f"  call void @msrt_map_add(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mv{id})"
+		)
+		lines.append(f"  br label %mu_done{id}")
+		lines.append(f"mu_done{id}:")
+		return true
+	}
+
 	if op == MOP_MAP_SET {
 		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
@@ -1000,17 +1183,30 @@ fn emit_map_op(
 		vd := type_desc_sym(vt)
 		lines.append(f"  %ma{id} = alloca %MsMap")
 		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
-		lines.append(f"  %mk{id} = alloca {kty}")
-		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
-		lines.append(f"  %mo{id} = alloca {vty}")
-		lines.append(
-			f"  %mf{id} = call i8 @msrt_map_get(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mo{id})"
-		)
-		lines.append(f"  %mb{id} = icmp ne i8 %mf{id}, 0")
+
+		probe := if is_plain_scalar(vt) { probe_sym(module, f.tys[a.to_int()]) } else { "" }
+		var found_from = f"%mo{id}"
+
+		if probe.is_empty() {
+			lines.append(f"  %mk{id} = alloca {kty}")
+			lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
+			lines.append(f"  %mo{id} = alloca {vty}")
+			lines.append(
+				f"  %mf{id} = call i8 @msrt_map_get(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mo{id})"
+			)
+			lines.append(f"  %mb{id} = icmp ne i8 %mf{id}, 0")
+		} else {
+			lines.append(f"  %mk{id} = alloca {kty}")
+			lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
+			lines.append(f"  %mq{id} = call ptr {probe}(ptr %ma{id}, ptr %mk{id})")
+			lines.append(f"  %mb{id} = icmp ne ptr %mq{id}, null")
+			found_from = f"%mq{id}"
+		}
+
 		lines.append(f"  %mr{id} = alloca {oty}")
 		lines.append(f"  br i1 %mb{id}, label %mg_hit{id}, label %mg_miss{id}")
 		lines.append(f"mg_hit{id}:")
-		lines.append(f"  %mv{id} = load {vty}, ptr %mo{id}")
+		lines.append(f"  %mv{id} = load {vty}, ptr {found_from}")
 
 		if vty == oty {
 			lines.append(f"  store {oty} %mv{id}, ptr %mr{id}")
@@ -1038,8 +1234,17 @@ fn emit_map_op(
 		vd := type_desc_sym(vt)
 		lines.append(f"  %ma{id} = alloca %MsMap")
 		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
+
+		probe := probe_sym(module, f.tys[a.to_int()])
 		lines.append(f"  %mk{id} = alloca {kty}")
 		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
+
+		if not probe.is_empty() {
+			lines.append(f"  %mc{id} = call ptr {probe}(ptr %ma{id}, ptr %mk{id})")
+			lines.append(f"  %v{id} = icmp ne ptr %mc{id}, null")
+			return true
+		}
+
 		lines.append(
 			f"  %mc{id} = call i8 @msrt_map_contains(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mk{id})"
 		)
@@ -1311,6 +1516,35 @@ fn emit_inst(
 		argc := f.extra[ex + 1].to_int()
 		base_off := en.case_flat_offsets[tag_idx.to_int()].to_int()
 
+		// A boxed enum is built in a heap block and its value is the pointer; a case
+		// without fields is one static block, so building it allocates nothing.
+		if en.boxed and argc == 0 {
+			lines.append(
+				f"  %v{id} = getelementptr i8, ptr @.enum_unit.{a}.{tag_idx}, i64 0"
+			)
+			return
+		}
+
+		if en.boxed {
+			offs := boxed_field_offsets(module, en)
+			size := boxed_case_size(module, en, tag_idx.to_int())
+			lines.append(f"  %v{id} = call ptr @malloc(i64 {size})")
+			lines.append(f"  store i64 {tag_idx}, ptr %v{id}")
+
+			for fi in 0..argc {
+				flat_i := base_off + fi
+				fty := llvm_ty(module, en.flat_field_types[flat_i])
+				lines.append(
+					f"  %ei_{id}_p{fi} = getelementptr i8, ptr %v{id}, i64 {offs[flat_i]}"
+				)
+				lines.append(
+					f"  store {fty} %v{f.extra[ex + 2 + fi]}, ptr %ei_{id}_p{fi}"
+				)
+			}
+
+			return
+		}
+
 		if argc == 0 {
 			lines.append(
 				f"  %v{id} = insertvalue {ety} zeroinitializer, i64 {tag_idx}, 0"
@@ -1329,7 +1563,7 @@ fn emit_inst(
 			val_id := f.extra[ex + 2 + fi]
 			flat_i := base_off + fi
 			fty := llvm_ty(module, en.flat_field_types[flat_i])
-			dst := if fi + 1 == argc { f"%v{id}" } else { f"%ei_{id}_{fi}" }
+			dst := if fi + 1 == argc { f"%ei_{id}_agg" } else { f"%ei_{id}_{fi}" }
 			lines.append(
 				f"  {dst} = insertvalue {ety} {cur}, {fty} %v{val_id}, {flat_i + 1}"
 			)
@@ -1337,19 +1571,43 @@ fn emit_inst(
 			fi += 1
 		}
 
+		lines.append(
+			f"  %v{id} = select i1 true, {ety} %ei_{id}_agg, {ety} %ei_{id}_agg"
+		)
 		return
 	}
 
 	if op == MOP_ENUM_TAG {
-		ety := llvm_ty(module, f.tys[a.to_int()])
-		lines.append(f"  %et_{id} = extractvalue {ety} %v{a}, 0")
+		if is_boxed_enum(module, f.tys[a.to_int()]) {
+			en_name := (
+				module
+				.enums[(f.tys[a.to_int()] - MIR_TY_ENUM_BASE).to_int()]
+				.name
+			)
+			lines.append(
+				f"  %etp_{id} = getelementptr %enum.{en_name}, ptr %v{a}, i32 0, i32 0"
+			)
+			lines.append(f"  %et_{id} = load i64, ptr %etp_{id}")
+		} else {
+			ety := llvm_ty(module, f.tys[a.to_int()])
+			lines.append(f"  %et_{id} = extractvalue {ety} %v{a}, 0")
+		}
+
 		lines.append(f"  %v{id} = trunc i64 %et_{id} to i32")
 		return
 	}
 
 	if op == MOP_ENUM_FIELD {
-		ety := llvm_ty(module, f.tys[a.to_int()])
-		lines.append(f"  %v{id} = extractvalue {ety} %v{a}, {b.to_int() + 1}")
+		if is_boxed_enum(module, f.tys[a.to_int()]) {
+			en := module.enums[(f.tys[a.to_int()] - MIR_TY_ENUM_BASE).to_int()]
+			off := boxed_field_offsets(module, en)[b.to_int()]
+			lines.append(f"  %efp_{id} = getelementptr i8, ptr %v{a}, i64 {off}")
+			lines.append(f"  %v{id} = load {llvm_ty(module, ty)}, ptr %efp_{id}")
+		} else {
+			ety := llvm_ty(module, f.tys[a.to_int()])
+			lines.append(f"  %v{id} = extractvalue {ety} %v{a}, {b.to_int() + 1}")
+		}
+
 		return
 	}
 
@@ -1630,16 +1888,17 @@ fn emit_inst(
 
 		if module.uses_runtime {
 			ffn := if int_bits(ty) == 64 and not is_unsigned(ty) {
-				"msrt_fault_int_overflow"
+				"msrt_post_int_overflow"
 			} else {
-				"msrt_fault_int_range"
+				"msrt_post_int_range"
 			}
-			lines.append(f"  call void @{ffn}() nomerge")
+			lines.append(f"  notail call void @{ffn}() nomerge")
+			lines.append(leave_text(module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
 		}
 
-		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 		return
 	}
@@ -1696,6 +1955,13 @@ fn emit_inst(
 		lines.append(f"  %lv{id} = load i64, ptr %lp{id}")
 		lines.append(f"  %lm{id} = add i64 %lv{id}, {a}")
 		lines.append(f"  %v{id} = icmp ult i64 %sp{id}, %lm{id}")
+		return
+	}
+
+	if op == MOP_UNWINDING {
+		// `%ubp` is the byte's address, made once in the entry block.
+		lines.append(f"  %ubb{id} = load i8, ptr %ubp")
+		lines.append(f"  %v{id} = icmp ne i8 %ubb{id}, 0")
 		return
 	}
 
@@ -1797,7 +2063,16 @@ fn emit_inst(
 			return
 		}
 
-		emit_checked_binop(module.uses_runtime, "add", ty, id, a, b, lines)
+		emit_checked_binop(
+			module.uses_runtime,
+			leave_text(module, f),
+			"add",
+			ty,
+			id,
+			a,
+			b,
+			lines,
+		)
 		return
 	}
 
@@ -1807,7 +2082,16 @@ fn emit_inst(
 			return
 		}
 
-		emit_checked_binop(module.uses_runtime, "sub", ty, id, a, b, lines)
+		emit_checked_binop(
+			module.uses_runtime,
+			leave_text(module, f),
+			"sub",
+			ty,
+			id,
+			a,
+			b,
+			lines,
+		)
 		return
 	}
 
@@ -1817,7 +2101,16 @@ fn emit_inst(
 			return
 		}
 
-		emit_checked_binop(module.uses_runtime, "mul", ty, id, a, b, lines)
+		emit_checked_binop(
+			module.uses_runtime,
+			leave_text(module, f),
+			"mul",
+			ty,
+			id,
+			a,
+			b,
+			lines,
+		)
 		return
 	}
 
@@ -1840,13 +2133,13 @@ fn emit_inst(
 			} else {
 				"msrt_post_rem_zero"
 			}
-			lines.append(f"  call void @{fn_dz}()")
-			lines.append("  call void @msrt_fault_posted() nomerge")
+			lines.append(f"  notail call void @{fn_dz}() nomerge")
+			lines.append(leave_text(module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
 		}
 
-		lines.append("  unreachable")
 		lines.append(f"ok{id}:")
 
 		uns := is_unsigned(ty)
@@ -2035,6 +2328,12 @@ fn emit_inst(
 								f"{llvm_ty(module, inner_id)} %ev_{id}_{ai}"
 							)
 						}
+					} else if is_int_record(module, inner_id) {
+						// A record of one `Int` (`Duration?`) passes that `Int`.
+						lines.append(
+							f"  %evw_{id}_{ai} = extractvalue {llvm_ty(module, inner_id)} %ev_{id}_{ai}, 0"
+						)
+						arg_strs.append(f"i64 %evw_{id}_{ai}")
 					} else {
 						ity := llvm_ty(module, inner_id)
 						lines.append(f"  %eva_{id}_{ai} = alloca {ity}")
@@ -2463,6 +2762,10 @@ type DebugMeta {
 	str_len Int
 	func_entries List[String]
 	line_entries List[String]
+	// One per line entry: 0 for the function itself, else the module-wide scope number.
+	line_scopes List[Int]
+	// The inlined callees of every function (`MsScopeEntry`), numbered from 1.
+	scope_entries List[String]
 	site_seq Int
 }
 
@@ -2537,11 +2840,18 @@ fn var DebugMeta.intern_str(text String) UInt32 {
 	return off
 }
 
+// An instruction line that calls: a plain, value-returning or `notail` call.
+fn is_call_line(ln String) Bool {
+	return (
+		ln.starts_with("  call ")
+		or ln.starts_with("  notail call ")
+		or ln.contains(" = call ")
+	)
+}
+
 fn is_non_intrinsic_call(ln String) Bool {
-	if ln.contains(
-		"@llvm."
-	) { return false }
-	return ln.starts_with("  call ") or ln.contains(" = call ")
+	if ln.contains("@llvm.") { return false }
+	return is_call_line(ln)
 }
 
 fn var DebugMeta.alloc_sp(
@@ -2606,6 +2916,35 @@ fn var DebugMeta.loc_suffix(module MirModule, sp_id, file_id, offset UInt32) Str
 	return f", !dbg !{loc_id}"
 }
 
+// Registers the inlined bodies of `f`; `base` is the number of scopes before them, so
+// the scope s of `f` is `base + s` in the module.
+fn var DebugMeta.add_scopes(module MirModule, f MirFunc, base Int) Void {
+	for sc in f.scopes {
+		name_off := self.intern_str(display_fn_name(sc.name))
+		fi := sc.file.to_int()
+		file_off := if fi >= 0 and fi < module.source_files.length() {
+			self.intern_str(base_filename(module.source_files[fi]))
+		} else {
+			4294967295
+		}
+		parent := if sc.parent == 0 { 0 } else { base + sc.parent.to_int() }
+		call_line := span_line(module, sc.call.file, sc.call.start)
+		(
+			self
+			.scope_entries
+			.append(
+				f"  %MsScopeEntry \{ i32 {name_off}, i32 {file_off}, i32 {parent}, i32 {call_line} \}"
+			)
+		)
+	}
+}
+
+// One line entry, with the scope of the instruction it names.
+fn var DebugMeta.add_line(move entry String, scope Int) Void {
+	self.line_entries.append(entry)
+	self.line_scopes.append(scope)
+}
+
 fn emit_func_with_dbg(
 	module MirModule,
 	f MirFunc,
@@ -2621,6 +2960,11 @@ fn emit_func_with_dbg(
 		}
 	)
 	sp_id := dbg.alloc_sp(module, f.name, f.span.file, f.span.start)
+	scope_base := dbg.scope_entries.length()
+	if sp_id != 0 {
+		dbg.add_scopes(module, f, scope_base)
+	}
+
 	sp_sfx := if sp_id != 0 { f" !dbg !{sp_id}" } else { "" }
 	fp_attr := if dbg.enabled {
 		" nounwind noinline uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
@@ -2656,6 +3000,9 @@ fn emit_func_with_dbg(
 		lines.append(f"  store {llvm_ty(module, f.local_types[p])} %p{p}, ptr %l{p}")
 	}
 
+	if f.ops.contains(
+		MOP_UNWINDING
+	) { emit_unwinding_address(lines) }
 	lines.append("  br label %bb0")
 
 	entry_allocas_at := entry_end
@@ -2681,12 +3028,14 @@ fn emit_func_with_dbg(
 				sfx := dbg.loc_suffix(module, sp_id, sp.file, sp.start)
 				var has_call = false
 				var trap_lbl = ""
+				inner_scope := mir_scope_of(f, id).to_int()
+				line_scope := if inner_scope == 0 { 0 } else { scope_base + inner_scope }
 
 				for k in before..lines.length() {
 					ln := lines[k].clone()
 					if ln == f"trap{id}:" { trap_lbl = f"trap{id}" }
 
-					if ln.starts_with("  call ") or ln.contains(" = call ") {
+					if is_call_line(ln) {
 						lines[k] = f"{ln}{sfx}"
 						if is_non_intrinsic_call(ln) { has_call = true }
 					}
@@ -2694,12 +3043,9 @@ fn emit_func_with_dbg(
 
 				if has_call {
 					if not trap_lbl.is_empty() {
-						(
-							dbg
-							.line_entries
-							.append(
-								f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %{trap_lbl}), i32 {line}, i32 {file_off} \}"
-							)
+						dbg.add_line(
+							f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %{trap_lbl}), i32 {line}, i32 {file_off} \}",
+							line_scope,
 						)
 					} else {
 						site := dbg.site_seq
@@ -2712,12 +3058,9 @@ fn emit_func_with_dbg(
 						lines.append(f"  br label %ms_loc_{site}")
 						lines.append(f"ms_loc_{site}:")
 						lines.append_all(tail)
-						(
-							dbg
-							.line_entries
-							.append(
-								f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %ms_loc_{site}), i32 {line}, i32 {file_off} \}"
-							)
+						dbg.add_line(
+							f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %ms_loc_{site}), i32 {line}, i32 {file_off} \}",
+							line_scope,
 						)
 					}
 				}
@@ -2776,6 +3119,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		str_len: 0,
 		func_entries: [],
 		line_entries: [],
+		line_scopes: [],
+		scope_entries: [],
 		site_seq: 0,
 	)
 	var lines = List[String]()
@@ -2817,12 +3162,40 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append(f"%enum.{en.name} = type \{ {parts.join(", ")} \}")
 	}
 
+	var any_boxed = false
+
+	for ei in 0..module.enums.length() {
+		en := module.enums[ei]
+		if not en.boxed { continue }
+
+		any_boxed = true
+
+		// One static block for each case without fields, so building it allocates
+		// nothing.
+		for ci in 0..en.case_names.length() {
+			stop := if ci + 1 < en.case_flat_offsets.length() {
+				en.case_flat_offsets[ci + 1].to_int()
+			} else {
+				en.flat_field_types.length()
+			}
+			if stop != en.case_flat_offsets[ci].to_int() { continue }
+
+			lines.append(
+				f"@.enum_unit.{ei}.{ci} = private unnamed_addr constant \{ i64 \} \{ i64 {ci} \}"
+			)
+		}
+	}
+
+	if any_boxed and not module.uses_runtime {
+		lines.append("declare ptr @malloc(i64)")
+		lines.append("declare void @free(ptr)")
+	}
+
 	if module.uses_runtime {
 		lines.append("declare ptr @malloc(i64)")
 		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
-		lines.append("declare void @msrt_fault_int_overflow() noreturn")
-		lines.append("declare void @msrt_fault_int_range() noreturn")
-		lines.append("declare void @msrt_fault_posted() noreturn")
+		lines.append("declare void @msrt_post_int_overflow()")
+		lines.append("declare void @msrt_post_int_range()")
 		lines.append("declare void @msrt_post_index(i64, i64)")
 		lines.append("declare void @msrt_post_div_zero()")
 		lines.append("declare void @msrt_post_rem_zero()")
@@ -2837,7 +3210,9 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_float32_to_string(double, ptr)")
 		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
+		lines.append("declare i64 @msrt_string_hash(ptr)")
 		lines.append("declare i64 @msrt_string_length(ptr)")
+		lines.append("declare void @msrt_string_scalar_text(ptr, i64, ptr)")
 		lines.append("declare i8 @msrt_string_is_empty(ptr)")
 		lines.append("declare void @msrt_string_clone(ptr, ptr)")
 		lines.append("declare i8 @msrt_string_contains(ptr, ptr)")
@@ -2893,11 +3268,14 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("  ret i64 %r")
 		lines.append("}")
 		emit_scalar_cmps(lines)
+		emit_sort_thunks(module, lines)
+		lines.extend(probe_definitions(module))
 		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_clear(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_remove(ptr, ptr, ptr, ptr)")
+		lines.append("declare ptr @msrt_map_get_ptr(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_copy(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_keys(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_values(ptr, ptr, ptr, ptr)")
@@ -2946,14 +3324,19 @@ export fn emit_llvm_ir(module MirModule) String {
 
 		for ei in 0..module.enums.length() {
 			ename := module.enums[ei].name
+			esize := if module.enums[ei].boxed {
+				"8"
+			} else {
+				f"ptrtoint (ptr getelementptr (%enum.{ename}, ptr null, i32 1) to i32)"
+			}
 
 			if enum_needs_drop(module, ei, 0) {
 				lines.append(
-					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%enum.{ename}, ptr null, i32 1) to i32), i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_enum.{ei}, ptr null, ptr null, ptr null \}"
+					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_enum.{ei}, ptr null, ptr null, ptr null \}"
 				)
 			} else {
 				lines.append(
-					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%enum.{ename}, ptr null, i32 1) to i32), i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
 				)
 			}
 		}
@@ -3038,25 +3421,25 @@ export fn emit_llvm_ir(module MirModule) String {
 	var main_ret UInt32 = MIR_TY_VOID
 	var declared = Map[String, Bool]()
 	for rt_sym in [
-		"exit", "malloc", "msrt_start", "msrt_fault_int_overflow",
-		"msrt_fault_int_range", "msrt_fault_posted", "msrt_post_index",
-		"msrt_post_div_zero", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
-		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_float_to_string",
-		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_eq",
-		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
-		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
-		"msrt_string_slice", "msrt_string_view_bytes", "msrt_string_split",
-		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
-		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
-		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
-		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
-		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
-		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
-		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
-		"msrt_map_clear", "msrt_map_remove", "msrt_map_copy", "msrt_map_keys",
-		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
-		"msrt_map_drop", "msrt_obj_drop"
+		"exit", "malloc", "msrt_start", "msrt_post_int_overflow", "msrt_post_int_range",
+		"msrt_post_index", "msrt_post_div_zero", "msrt_post_rem_zero",
+		"msrt_io_write_stdout_end", "msrt_io_write_stderr", "msrt_int_to_string",
+		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
+		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
+		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
+		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view_bytes",
+		"msrt_string_split", "msrt_string_replace", "msrt_string_trim",
+		"msrt_string_parse_int", "msrt_string_lines", "msrt_string_scalar_at",
+		"msrt_string_last_index_of", "msrt_string_repeat", "msrt_string_compare",
+		"msrt_string_scalar_length", "msrt_string_index_of", "msrt_string_lower",
+		"msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte", "msrt_bytes_view",
+		"ms_list_extend_grow", "msrt_list_join_fast", "msrt_list_copy",
+		"msrt_list_extend", "msrt_list_remove", "msrt_list_insert", "msrt_list_repeat",
+		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
+		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
+		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
+		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_map_drop",
+		"msrt_obj_drop"
 	] {
 		declared[rt_sym] = true
 	}
@@ -3136,6 +3519,8 @@ export fn emit_llvm_ir(module MirModule) String {
 								llvm_ty(module, inner_id)
 							}
 						)
+					} else if is_int_record(module, inner_id) {
+						ptys.append("i64")
 					} else {
 						ptys.append("ptr")
 					}
@@ -3344,8 +3729,27 @@ export fn emit_llvm_ir(module MirModule) String {
 			l_ptr = "@.ms_tbl_lines"
 		}
 
+		// ABI 3 adds the inlined callees; a program with none keeps ABI 2.
+		ns := dbg.scope_entries.length()
+		var abi = 2
+		var ls_ptr = "null"
+		var sc_ptr = "null"
+
+		if ns > 0 {
+			abi = 3
+			lines.append("%MsScopeEntry = type { i32, i32, i32, i32 }")
+			lines.append(
+				f"@.ms_tbl_lscopes = private constant [{nl} x i32] [{dbg.line_scopes.map(k => f"i32 {k}").join(", ")}]"
+			)
+			lines.append(
+				f"@.ms_tbl_scopes = private constant [{ns} x %MsScopeEntry] [\n{dbg.scope_entries.join(",\n")}\n]"
+			)
+			ls_ptr = "@.ms_tbl_lscopes"
+			sc_ptr = "@.ms_tbl_scopes"
+		}
+
 		lines.append(
-			f"@.ms_tables_unit = private constant %MsTables \{ i32 2, i32 0, ptr {f_ptr}, i64 {nf}, ptr {l_ptr}, i64 {nl}, ptr @.ms_tbl_strs, i64 {dbg.str_len}, ptr null, ptr null, i64 0 \}"
+			f"@.ms_tables_unit = private constant %MsTables \{ i32 {abi}, i32 0, ptr {f_ptr}, i64 {nf}, ptr {l_ptr}, i64 {nl}, ptr @.ms_tbl_strs, i64 {dbg.str_len}, ptr {ls_ptr}, ptr {sc_ptr}, i64 {ns} \}"
 		)
 		lines.append(
 			"@ms_tables = private constant { i32, i32, [1 x ptr] } { i32 4, i32 1, [1 x ptr] [ ptr @.ms_tables_unit ] }"
@@ -3444,6 +3848,29 @@ fn emit_float_cmp(var lines List[String], sym, ty String) Void {
 	lines.append("}")
 }
 
+// For each list element type, the function the runtime sort calls with the compare
+// closure: it loads the two elements and calls `compare(a, b)`.
+fn emit_sort_thunks(module MirModule, var lines List[String]) Void {
+	var done = Set[UInt32]()
+
+	for et in module.list_elems {
+		if et == MIR_TY_VOID or done.contains(et) { continue }
+
+		done.add(et)
+
+		ety := llvm_ty(module, et)
+		lines.append(f"define internal i64 @.sortcmp.{et}(ptr %env, ptr %a, ptr %b) \{")
+		lines.append("  %fp = load ptr, ptr %env")
+		lines.append("  %epp = getelementptr i8, ptr %env, i64 8")
+		lines.append("  %ep = load ptr, ptr %epp")
+		lines.append(f"  %va = load {ety}, ptr %a")
+		lines.append(f"  %vb = load {ety}, ptr %b")
+		lines.append(f"  %r = call i64 %fp(ptr %ep, {ety} %va, {ety} %vb)")
+		lines.append("  ret i64 %r")
+		lines.append("}")
+	}
+}
+
 fn emit_scalar_cmps(var lines List[String]) Void {
 	emit_int_cmp(lines, "@.ms_cmp_i8", "i8", "slt", "sgt")
 	emit_int_cmp(lines, "@.ms_cmp_i16", "i16", "slt", "sgt")
@@ -3502,6 +3929,8 @@ fn enum_needs_drop(module MirModule, ei, depth Int) Bool {
 	if depth > 16 or ei < 0 or ei >= module.enums.length() { return false }
 
 	en := module.enums[ei]
+	if en.boxed { return true }
+
 	for ft in en.flat_field_types {
 		if type_needs_drop(module, ft, depth + 1) { return true }
 	}
@@ -3645,7 +4074,27 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 
 		en := module.enums[ei]
 		lines.append(f"define internal void @.drop_enum.{ei}(ptr %slot) \{")
-		lines.append(f"  %tp = getelementptr %enum.{en.name}, ptr %slot, i32 0, i32 0")
+
+		// A boxed enum's slot holds the block's address, and dropping frees the block.
+		// A value that ends in another block of its own kind (a list-shaped tree) is
+		// dropped in a loop along that last field, so its depth does not use the stack.
+		var base = "%slot"
+		foffs := if en.boxed { boxed_field_offsets(module, en) } else { [] }
+
+		if en.boxed {
+			lines.append("  %cur = alloca ptr")
+			lines.append("  %first = load ptr, ptr %slot")
+			lines.append("  store ptr %first, ptr %cur")
+			lines.append("  br label %loop")
+			lines.append("loop:")
+			lines.append("  %blk = load ptr, ptr %cur")
+			lines.append("  %isnull = icmp eq ptr %blk, null")
+			lines.append("  br i1 %isnull, label %done, label %live")
+			lines.append("live:")
+			base = "%blk"
+		}
+
+		lines.append(f"  %tp = getelementptr %enum.{en.name}, ptr {base}, i32 0, i32 0")
 		lines.append("  %tag = load i32, ptr %tp")
 		lines.append("  switch i32 %tag, label %done [")
 		for ci in 0..en.case_names.length() {
@@ -3662,18 +4111,44 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 			} else {
 				en.flat_field_types.length()
 			}
+			ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
+			tail := if en.boxed and end > start and en.flat_field_types[end - 1] == ety {
+				end - 1
+			} else {
+				-1
+			}
 
 			for fi in start..end {
 				ft := en.flat_field_types[fi]
-				if not type_needs_drop(module, ft, 0) { continue }
+				if fi == tail or not type_needs_drop(module, ft, 0) { continue }
 
-				lines.append(
-					f"  %ef{fi} = getelementptr %enum.{en.name}, ptr %slot, i32 0, i32 {fi + 1}"
-				)
+				if en.boxed {
+					lines.append(
+						f"  %ef{fi} = getelementptr i8, ptr {base}, i64 {foffs[fi]}"
+					)
+				} else {
+					lines.append(
+						f"  %ef{fi} = getelementptr %enum.{en.name}, ptr {base}, i32 0, i32 {fi + 1}"
+					)
+				}
+
 				emit_drop_slot(module, ft, f"%ef{fi}", f"e{ei}_{fi}", lines)
 			}
 
-			lines.append("  br label %done")
+			if tail >= 0 {
+				lines.append(
+					f"  %tl{ci} = getelementptr i8, ptr {base}, i64 {foffs[tail]}"
+				)
+				lines.append(f"  %nx{ci} = load ptr, ptr %tl{ci}")
+				lines.append(f"  store ptr %nx{ci}, ptr %cur")
+				lines.append(f"  call void @free(ptr {base})")
+				lines.append("  br label %loop")
+			} else if en.boxed and end > start {
+				lines.append(f"  call void @free(ptr {base})")
+				lines.append("  br label %done")
+			} else {
+				lines.append("  br label %done")
+			}
 		}
 
 		lines.append("done:")

@@ -9,10 +9,13 @@ import (
 	cl_scalar_ty,
 	declare_extern_sig,
 	declare_thunk_sig,
+	enum_block_layout,
 	has_sret,
 	int_bits,
+	is_boxed_enum,
 	is_extern_direct,
 	is_float_ty,
+	is_int_record,
 	is_scalar_ty,
 	is_unsigned_ty,
 	is_word_ty,
@@ -79,6 +82,7 @@ import (
 	CL_USUB_OVF,
 	ms_cl_binary,
 	ms_cl_block_new,
+	ms_cl_block_param,
 	ms_cl_block_param_add,
 	ms_cl_brif,
 	ms_cl_call,
@@ -89,10 +93,14 @@ import (
 	ms_cl_data_addr,
 	ms_cl_declare_func,
 	ms_cl_enter,
+	ms_cl_entry,
 	ms_cl_f32const,
 	ms_cl_f64const,
 	ms_cl_fcmp,
 	ms_cl_fill,
+	ms_cl_fn_begin,
+	ms_cl_fn_end,
+	ms_cl_fn_error,
 	ms_cl_func_addr,
 	ms_cl_icmp,
 	ms_cl_iconst,
@@ -100,6 +108,7 @@ import (
 	ms_cl_load_mem,
 	ms_cl_ovf,
 	ms_cl_ret,
+	ms_cl_seal_all,
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret,
@@ -120,8 +129,12 @@ import (
 	rt_declare,
 	rt_fmod,
 	rt_fmodf,
-	rt_malloc from "./cl_rt.ms",
-	MS_STACK_CELL_LIMIT, MS_STACK_REGION from "@abi/abi.ms",
+	rt_malloc,
+	sort_thunk from "./cl_rt.ms",
+	MS_HDR_UNWINDING,
+	MS_STACK_CELL_HDR,
+	MS_STACK_CELL_LIMIT,
+	MS_STACK_REGION from "@abi/abi.ms",
 	described_count,
 	described_kinds,
 	described_type,
@@ -197,6 +210,7 @@ import (
 	MOP_LIST_REPEAT,
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
+	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -209,6 +223,7 @@ import (
 	MOP_MAP_NEW,
 	MOP_MAP_REMOVE,
 	MOP_MAP_SET,
+	MOP_MAP_UPDATE,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
 	MOP_MUL,
@@ -248,6 +263,7 @@ import (
 	MOP_STR_REPLACE,
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
+	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
@@ -256,6 +272,7 @@ import (
 	MOP_SUB,
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
+	MOP_UNWINDING,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
@@ -269,6 +286,28 @@ export type ClFnCx {
 	vals List[UInt32]
 	blks List[UInt32]
 	fn_ids List[UInt32]
+	// The address of the running task's `unwinding` byte, made once in the entry block
+	// of a function that asks for it.
+	unwind_ptr UInt32 = 0
+}
+
+// The address of the running task's `unwinding` byte: the stack region's cell holds the
+// header pointer, and the byte sits at a fixed offset.
+export fn unwinding_address(b UInt64) UInt32 {
+	region := ms_cl_binary(
+		b,
+		CL_BAND,
+		ms_cl_sp(b),
+		ms_cl_iconst(b, CL_I64, -MS_STACK_REGION),
+	)
+	cell := ms_cl_binary(
+		b,
+		CL_IADD,
+		region,
+		ms_cl_iconst(b, CL_I64, MS_STACK_REGION - MS_STACK_CELL_HDR),
+	)
+	header := ms_cl_load_mem(b, CL_I64, CL_NOTRAP, cell, 0)
+	return ms_cl_binary(b, CL_IADD, header, ms_cl_iconst(b, CL_I64, MS_HDR_UNWINDING))
 }
 
 export fn alloc_slot_addr(b UInt64, module MirModule, ty UInt32) UInt32 {
@@ -308,6 +347,13 @@ fn cl_is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 	fi := f.b[vi].to_int()
 	st := module.structs[si]
 	return fi < st.field_is_ptr.length() and st.field_is_ptr[fi]
+}
+
+// Where the tag and fields of an enum value are: the value itself, or for a boxed enum
+// the block its word points to.
+fn enum_block_addr(b UInt64, module MirModule, ty, val UInt32) UInt32 {
+	if not is_boxed_enum(module, ty) { return val }
+	return ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, val, 0)
 }
 
 export fn load_val(b UInt64, module MirModule, ty, ptr, off UInt32) UInt32 {
@@ -567,6 +613,19 @@ fn emit_str_bytes_op(
 	bv UInt32,
 ) Bool {
 	b := cx.b
+
+	if op == MOP_STR_SCALAR_TEXT {
+		fn_id := rt_declare(
+			rt,
+			"msrt_string_scalar_text",
+			[CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		cx.vals[i] = out
+		return true
+	}
 
 	if op == MOP_STR_CONCAT {
 		fn_id := rt_declare(
@@ -1126,6 +1185,25 @@ fn emit_list_op(
 		return true
 	}
 
+	if op == MOP_LIST_SORT_CMP {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		fn_id := rt_declare(
+			rt,
+			"msrt_list_sort_in_place",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+		cmp := ms_cl_func_addr(b, sort_thunk(rt, elem_ty))
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[cx.vals[a.to_int()], ed, cmp, cx.vals[bv.to_int()]],
+			0,
+		)
+		return true
+	}
+
 	if op == MOP_LIST_REMOVE {
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
 		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
@@ -1222,6 +1300,7 @@ fn emit_map_op(
 
 	if (
 		op != MOP_MAP_SET
+		and op != MOP_MAP_UPDATE
 		and op != MOP_MAP_GET
 		and op != MOP_MAP_CONTAINS
 		and op != MOP_MAP_CLEAR
@@ -1239,6 +1318,56 @@ fn emit_map_op(
 	kd := ms_cl_data_addr(b, type_desc_data_id(dt, key_ty))
 	vd := ms_cl_data_addr(b, type_desc_data_id(dt, val_ty))
 	mp := cx.vals[a.to_int()]
+
+	if op == MOP_MAP_UPDATE {
+		ex := bv.to_int()
+		kp := spill_to_ptr(b, module, key_ty, cx.vals[f.extra[ex].to_int()])
+		probe := rt_declare(
+			rt,
+			"msrt_map_get_ptr",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I64,
+		)
+		entry := ms_cl_call(b, probe, [mp, kd, vd, kp], 1)[0]
+		closure := cx.vals[f.extra[ex + 2].to_int()]
+		empty List[UInt32] := []
+		hit_blk := ms_cl_block_new(b)
+		miss_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		absent := ms_cl_icmp(b, CL_EQ, entry, ms_cl_iconst(b, CL_I64, 0))
+		ms_cl_brif(b, absent, miss_blk, empty, hit_blk, empty)
+
+		// A present key: the change runs on the value in its entry.
+		ms_cl_enter(b, hit_blk)
+
+		old := load_val(b, module, val_ty, entry, 0)
+		changed := call_change(module, rt.c, b, closure, val_ty, old)
+		store_val(b, module, val_ty, changed, entry, 0)
+		ms_cl_jump(b, done_blk, empty)
+
+		// An absent key: the runtime adds the changed initial value.
+		ms_cl_enter(b, miss_blk)
+
+		first := call_change(
+			module,
+			rt.c,
+			b,
+			closure,
+			val_ty,
+			cx.vals[f.extra[ex + 1].to_int()],
+		)
+		vp := spill_to_ptr(b, module, val_ty, first)
+		add := rt_declare(
+			rt,
+			"msrt_map_add",
+			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		_r := ms_cl_call(b, add, [mp, kd, vd, kp, vp], 0)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+		return true
+	}
 
 	if op == MOP_MAP_SET {
 		ex := bv.to_int()
@@ -1446,6 +1575,10 @@ fn emit_extern_call(
 			if is_extern_direct(inner_id) {
 				iv := load_val(b, module, inner_id, av, lay.offsets[1])
 				cargs.append(iv)
+			} else if is_int_record(module, inner_id) {
+				// A record of one `Int` (`Duration?`) passes that `Int`.
+				word := ptr_add_const(b, av, lay.offsets[1])
+				cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, word, 0))
 			} else {
 				cargs.append(ptr_add_const(b, av, lay.offsets[1]))
 			}
@@ -1588,6 +1721,80 @@ fn emit_internal_call(
 
 // Calls the function a closure holds: its environment pointer comes first, then the
 // arguments, as in the lifted function's own signature.
+// Calls the closure `closure` ({ fn, env }) with the one value `arg` of type `ty` and
+// returns what it returns, of the same type.
+fn call_change(module MirModule, c, b UInt64, closure, ty, arg UInt32) UInt32 {
+	fn_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 0)
+	env_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+	sig := ms_cl_sig_new(c)
+	var cargs = List[UInt32]()
+	var sret UInt32 = 0
+
+	if has_sret(ty) {
+		sret = alloc_slot_addr(b, module, ty)
+		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		cargs.append(sret)
+	}
+
+	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+	cargs.append(env_ptr)
+
+	if is_scalar_ty(ty) {
+		ms_cl_sig_param(c, sig, cl_scalar_ty(ty), CL_EXT_NONE)
+		ms_cl_sig_ret(c, sig, cl_scalar_ty(ty), CL_EXT_NONE)
+	} else {
+		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+	}
+
+	cargs.append(arg)
+
+	if has_sret(ty) {
+		_r := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 0)
+		return sret
+	}
+
+	rets := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 1)
+	return rets[0]
+}
+
+// Defines the compare thunk of each element type sorted through a closure: it loads the
+// two elements and calls the closure `{ fn, env }` it is given as its environment.
+export fn emit_sort_thunk_bodies(b UInt64, module MirModule, rt ClRt) String? {
+	for e in rt.sort_thunks.entries() {
+		ms_cl_fn_begin(b, e.value)
+
+		ent := ms_cl_entry(b)
+		closure := ms_cl_block_param(b, ent, 0)
+		pa := ms_cl_block_param(b, ent, 1)
+		pb := ms_cl_block_param(b, ent, 2)
+		va := load_val(b, module, e.key, pa, 0)
+		vb := load_val(b, module, e.key, pb, 0)
+		fn_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 0)
+		env_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+		sig := ms_cl_sig_new(rt.c)
+		ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+		for _k in 0..2 {
+			if is_scalar_ty(e.key) {
+				ms_cl_sig_param(rt.c, sig, cl_scalar_ty(e.key), CL_EXT_NONE)
+			} else {
+				ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+			}
+		}
+
+		ms_cl_sig_ret(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+		rets := ms_cl_call_indirect(b, sig, fn_ptr, [env_ptr, va, vb], 1)
+		ms_cl_ret(b, [rets[0]])
+		ms_cl_seal_all(b)
+		if ms_cl_fn_end(b) != 0 {
+			return f"cranelift sort thunk failed: {ms_cl_fn_error(b)}"
+		}
+	}
+
+	return null
+}
+
 fn emit_indirect_call(
 	module MirModule,
 	f MirFunc,
@@ -1860,8 +2067,18 @@ export fn emit_inst(
 			rt,
 			op,
 			f.tys[a.to_int()],
-			cx.vals[a.to_int()],
-			cx.vals[bv.to_int()],
+			enum_block_addr(
+				b,
+				module,
+				f.tys[a.to_int()],
+				cx.vals[a.to_int()],
+			),
+			enum_block_addr(
+				b,
+				module,
+				f.tys[a.to_int()],
+				cx.vals[bv.to_int()],
+			),
 		)
 		return
 	}
@@ -2073,12 +2290,27 @@ export fn emit_inst(
 
 	if op == MOP_ENUM_INIT {
 		en := module.enums[a.to_int()]
-		lay := type_layout(module, ty)
+		lay := enum_block_layout(module, en)
 		out := zero_val(b, module, ty)
 		ex := bv.to_int()
 		tag_idx := f.extra[ex].to_int()
 		argc := f.extra[ex + 1].to_int()
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I32, tag_idx), out, 0)
+
+		// A boxed enum's value is a word holding the address of a new block.
+		var blk = out
+
+		if en.boxed {
+			blk = ms_cl_call(
+				b,
+				rt_malloc(rt),
+				[ms_cl_iconst(b, CL_I64, lay.size.to_int())],
+				1,
+			)[0]
+			ms_cl_fill(b, blk, 0, lay.size)
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, blk, out, 0)
+		}
+
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I32, tag_idx), blk, 0)
 
 		base_off := en.case_flat_offsets[tag_idx].to_int()
 
@@ -2090,7 +2322,7 @@ export fn emit_inst(
 				module,
 				en.flat_field_types[flat_i],
 				cx.vals[vid.to_int()],
-				out,
+				blk,
 				lay.offsets[flat_i + 1],
 			)
 		}
@@ -2104,19 +2336,28 @@ export fn emit_inst(
 			b,
 			CL_I32,
 			CL_NOTRAP_ALIGNED,
-			cx.vals[a.to_int()],
+			enum_block_addr(
+				b,
+				module,
+				f.tys[a.to_int()],
+				cx.vals[a.to_int()],
+			),
 			0,
 		)
 		return
 	}
 
 	if op == MOP_ENUM_FIELD {
-		lay := type_layout(module, f.tys[a.to_int()])
+		ety := f.tys[a.to_int()]
+		lay := enum_block_layout(
+			module,
+			module.enums[(ety - MIR_TY_ENUM_BASE).to_int()],
+		)
 		cx.vals[i] = load_val(
 			b,
 			module,
 			ty,
-			cx.vals[a.to_int()],
+			enum_block_addr(b, module, ety, cx.vals[a.to_int()]),
 			lay.offsets[bv.to_int() + 1],
 		)
 		return
@@ -2217,6 +2458,12 @@ export fn emit_inst(
 		limit := ms_cl_load_mem(b, CL_I64, CL_NOTRAP, cell, 0)
 		near := ms_cl_binary(b, CL_IADD, limit, ms_cl_iconst(b, CL_I64, a.to_int()))
 		cx.vals[i] = ms_cl_icmp(b, CL_ULT, sp, near)
+		return
+	}
+
+	if op == MOP_UNWINDING {
+		flag := ms_cl_load_mem(b, CL_I8, CL_NOTRAP, cx.unwind_ptr, 0)
+		cx.vals[i] = ms_cl_icmp(b, CL_NE, flag, ms_cl_iconst(b, CL_I8, 0))
 		return
 	}
 

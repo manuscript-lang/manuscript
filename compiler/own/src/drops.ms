@@ -8,8 +8,8 @@
 import (
 	DropSite from "./facts.ms",
 	Facts, ST_LIVE, ST_MAYBE, ST_MOVED, ST_UNINIT, step from "@flow/facts.ms",
-	FE_BIND, FE_CLOSE, FE_END, FE_MOVE, FE_SET, Flow from "@flow/flow.ms",
-	HIR_NONE, HirFunc, HirModule from "@hir/hir.ms",
+	FE_BIND, FE_CLOSE, FE_END, FE_MOVE, FE_SET, FE_UNWIND, Flow from "@flow/flow.ms",
+	HIR_NONE, HK_CALL, HirFunc, HirModule from "@hir/hir.ms",
 	is_fn_ty from "@hir/types.ms",
 )
 
@@ -17,6 +17,9 @@ import (
 export type DropPlan {
 	exit_drops List[DropSite]
 	overwrite_drops List[DropSite]
+	// What a call that may park closes when its task is cancelled there, and the calls.
+	unwind_drops List[DropSite]
+	unwind_nodes List[UInt32]
 	needs_drop_flag List[Bool]
 	// The nodes that read a flagged owner and hand it on: each clears the flag.
 	move_nodes List[UInt32]
@@ -53,11 +56,28 @@ fn partly_moved(flow Flow, state List[UInt8], place UInt32) Bool {
 	return false
 }
 
-export fn plan_drops(func HirFunc, flow Flow, facts Facts) DropPlan {
+// Whether the call at `node` may park its task: a call to a function that does
+// (park.ms), or one whose target is not known.
+fn may_park(hir HirModule, parks List[Bool], node UInt32) Bool {
+	if hir.tag(node) != HK_CALL { return true }
+
+	callee := hir.lhs(node).to_int()
+	return callee >= 0 and callee < parks.length() and parks[callee]
+}
+
+export fn plan_drops(
+	hir HirModule,
+	func HirFunc,
+	flow Flow,
+	facts Facts,
+	parks List[Bool],
+) DropPlan {
 	locals := flow.places.locals
 	owners := (0..locals).map(l => owns(func, flow, facts, l))
 	var ends = List[DropSite]()
 	var sets = List[DropSite]()
+	var unwinds = List[DropSite]()
+	var unwind_nodes = List[UInt32]()
 	var flagged = (0..locals).map(l => false)
 	var skips = List[UInt32]()
 	var conds = Map[UInt32, UInt32]()
@@ -85,6 +105,29 @@ export fn plan_drops(func HirFunc, flow Flow, facts Facts) DropPlan {
 						ends.append(site)
 					} else {
 						sets.append(site)
+					}
+				}
+			}
+
+			if event.kind == FE_UNWIND and may_park(hir, parks, event.node) {
+				unwind_nodes.append(event.node)
+
+				for l in 0..locals {
+					if not owners[l] { continue }
+
+					st := state[l]
+					fresh := (
+						st == ST_LIVE
+						and not partly_moved(
+							flow,
+							state,
+							l.to_uint32() or 0,
+						)
+					)
+
+					if fresh or st == ST_MAYBE {
+						if st == ST_MAYBE { flagged[l] = true }
+						unwinds.append(DropSite(event.node, l.to_uint32() or 0, false))
 					}
 				}
 			}
@@ -126,6 +169,8 @@ export fn plan_drops(func HirFunc, flow Flow, facts Facts) DropPlan {
 	return DropPlan(
 		exit_drops: flag_sites(ends, flagged),
 		overwrite_drops: flag_sites(sets, flagged),
+		unwind_drops: flag_sites(unwinds, flagged),
+		unwind_nodes: unwind_nodes,
 		needs_drop_flag: flagged,
 		move_nodes: move_nodes,
 		owner_locals: owners,

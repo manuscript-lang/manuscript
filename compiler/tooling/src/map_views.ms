@@ -553,7 +553,7 @@ fn class_id(name String) String {
 	var out = ""
 
 	for ch in name.chars() {
-		b := ch.to_bytes()
+		b := ch.view_bytes()
 		keep := (
 			b.length() > 1
 			or (b[0] >= 97 and b[0] <= 122)

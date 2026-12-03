@@ -634,7 +634,7 @@ fn read_line(var scanner Scanner, end Int) Void! {
 // Reads `text`, the contents of an `ms.toml`. A syntax error names its line and column.
 export fn parse_manifest(text String) TomlDocument! {
 	bom := if text.starts_with("\u{FEFF}") { 3 } else { 0 }
-	raw := text.to_bytes()
+	raw := text.view_bytes()
 	data := raw.slice(bom, raw.length())?
 	var scanner = Scanner(
 		data: data.clone(),

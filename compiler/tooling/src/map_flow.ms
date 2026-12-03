@@ -68,7 +68,7 @@ fn name_of(flow Flow, id UInt32) String => flow.ast.strings.get(id).clone()
 
 fn line_number(flow Flow, offset UInt32) Int {
 	var line = 1
-	bytes := flow.source.to_bytes()
+	bytes := flow.source.view_bytes()
 	for i in 0..offset.to_int() {
 		if bytes[i] == 10 { line += 1 }
 	}
@@ -77,7 +77,7 @@ fn line_number(flow Flow, offset UInt32) Int {
 
 // The trimmed source line holding `offset`, without a trailing `:`.
 fn source_line(flow Flow, offset UInt32) String {
-	bytes := flow.source.to_bytes()
+	bytes := flow.source.view_bytes()
 	var from = offset.to_int()
 	var to = from
 	while from > 0 and bytes[from - 1] != 10 {

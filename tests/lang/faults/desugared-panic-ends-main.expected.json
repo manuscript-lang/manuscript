@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 134,
+    "stdout": "before\n",
+    "stderr": "List.truncate: length must be 0 or more, found -1\n  at desugared-panic-ends-main.ms:8 in main\n"
+  }
+}

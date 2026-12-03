@@ -49,6 +49,15 @@ static bool funcs_sorted(const MsTables *tables) {
   return true;
 }
 
+static bool lines_sorted(const MsTables *tables) {
+  for (size_t i = 1; i < tables->line_count; i++) {
+    if (tables->lines[i].pc < tables->lines[i - 1].pc) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /* Fills `order` with the indices of `count` keys in address order. `keys` and `spare` are scratch of `count`. */
 static void order_by_address(SortKey *keys, SortKey *spare, size_t count, uint32_t *order) {
   /* Parts joined in link order are usually in address order already: skip the merge passes. */
@@ -175,10 +184,20 @@ static SortedTables *joined_copy(const MsTableSet *set) {
                            .line_scopes = all_line_scopes,
                            .scopes = all_scopes,
                            .scope_count = next_scope};
-  SortedTables *const copy = sorted_copy(&joined);
-  ms_free(all_funcs);
-  ms_free(all_lines);
-  ms_free(all_line_scopes);
+  /* Parts joined in link order are address-ordered already: the joined block is the answer, with no second copy. */
+  SortedTables *copy = NULL;
+  if (funcs_sorted(&joined) && lines_sorted(&joined)) {
+    copy = ms_alloc(sizeof *copy);
+    copy->funcs = all_funcs;
+    copy->lines = all_lines;
+    copy->scopes = all_line_scopes;
+    copy->tables = joined;
+  } else {
+    copy = sorted_copy(&joined);
+    ms_free(all_funcs);
+    ms_free(all_lines);
+    ms_free(all_line_scopes);
+  }
   copy->strings = all_strings;
   copy->scope_entries = all_scopes;
   return copy;

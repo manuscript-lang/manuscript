@@ -145,7 +145,7 @@ fn repeat_char(ch String, count Int) String {
 // The position of a lint finding: every column counts one byte-wide character, a
 // leading tab included (src/tooling/lint.c).
 export fn plain_pos(src String, offset UInt32) SourcePos {
-	bs := src.to_bytes()
+	bs := src.view_bytes()
 	var target = offset.to_int()
 	if target > bs.length() { target = bs.length() }
 
@@ -175,7 +175,7 @@ fn pos_for(d PrintableDiag, src String, offset UInt32) SourcePos {
 }
 
 export fn offset_to_pos(src String, offset UInt32) SourcePos {
-	bs := src.to_bytes()
+	bs := src.view_bytes()
 	n := bs.length()
 	var target = offset.to_int()
 	if target > n {
@@ -219,7 +219,7 @@ fn before_sep(text, sep String) String {
 		return text.clone()
 	}
 
-	return text.to_bytes().view(0, at).decode_utf8() or text.clone()
+	return text.view_bytes().view(0, at).decode_utf8() or text.clone()
 }
 
 fn parse_code(cause String) String {
@@ -423,7 +423,7 @@ export fn classify_subcode(family, message String) String? {
 }
 
 fn ascii_upper(s String) String {
-	bs := s.to_bytes()
+	bs := s.view_bytes()
 	var out = List[Int]()
 	var i = 0
 
@@ -853,7 +853,7 @@ fn expand_line(line Bytes) String {
 }
 
 fn slice_cells(text String, first, limit Int) WindowSlice {
-	bs := text.to_bytes()
+	bs := text.view_bytes()
 	var cells = 0
 	var at = 0
 

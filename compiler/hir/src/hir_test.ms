@@ -214,7 +214,7 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	hir := check_project_hir(graph)
 	expect_equal(hir.diags.length(), 0)?
 	expect_equal(hir.structs.length(), 1)?
-	expect_equal(hir.funcs.length(), 2)?
+	expect_equal(hir.funcs.filter(f => not f.synthetic).length(), 2)?
 }
 
 test "marks stdlib schema data types and repr word counts without comment scraping" {
@@ -531,7 +531,7 @@ test "checks list collection methods, string helpers, f-string lists, and move r
 		fn main() Int {
 			g := Guard(true)
 			xs := [3, 1, 2].take(3).drop(0).reversed().concat([4])
-			ys := xs.sorted((a, b) => a.compare(b))
+			ys := xs.sorted((a, b) => a.compare(b)).distinct()
 			has := ys.contains(2)
 			s := "AbC".lower().reverse()
 			cmp := s.compare("cba")
@@ -1546,4 +1546,77 @@ test "a function used as a value is one node and no extra function" {
 	nodes := (1..hir.tags.length()).filter(n => hir.tags[n] == HK_FN_VALUE)
 	expect_equal(nodes.length(), 2)?
 	expect_equal(hir.funcs[hir.a[nodes[0]].to_int()].name, "double")?
+}
+
+test "a plain argument binds the type parameter of an optional parameter" {
+	src := """
+		fn show[F = Void](label String, extra F? = null) String => label
+
+		fn main() String => show("a", 5)
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a call result that owns a resource and is borrowed gets a closing local" {
+	src := """
+		type Res {
+			n Int
+		}
+
+		fn move Res.close() Void {
+			void self.n
+		}
+
+		fn Res.size() Int => self.n
+
+		fn make() Res => Res(n: 1)
+
+		fn run() Int => make().size()
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	run := hir.funcs.filter(f => f.name == "run")[0]
+	expect_true(run.local_names.any(n => n.starts_with("__recv_")))?
+	expect_true(hir.scope_closes.length() >= 1)?
+}
+
+test "a lambda parameter with no context is reported at its name" {
+	src := """
+		fn main() Void {
+			f := x => x
+			g := fn(a) Int => 1
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 2)?
+	expect_equal(hir.diags[0].code, "MS3080")?
+	expect_equal(hir.diags[0].span.start.to_int(), src.index_of("x =>") or -1)?
+	expect_equal(hir.diags[1].span.start.to_int(), src.index_of("a) Int") or -1)?
+}
+
+test "a generic call types its lambdas from the other arguments and the expected result" {
+	src := """
+		fn apply[T, U](value T, transform fn(T) U) U => transform(value)
+		fn maybe[T](value T, transform (fn(T) T)?) T => value
+		fn main() Void {
+			a := apply(value: 1, transform: x => x + 1)
+			b fn(Int) Int := apply(value: 1, transform: x => y => x + y)
+			c := maybe(value: 2, transform: x => x * 2)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a Never initializer fits any declared type" {
+	src := """
+		fn stop() Never => stop()
+		fn main() Void {
+			_x Int := stop()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
 }

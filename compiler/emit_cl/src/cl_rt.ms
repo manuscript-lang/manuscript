@@ -47,6 +47,7 @@ import (
 	ms_cl_func_addr,
 	ms_cl_icmp,
 	ms_cl_iconst,
+	ms_cl_jump,
 	ms_cl_load_mem,
 	ms_cl_ret,
 	ms_cl_seal_all,
@@ -84,6 +85,11 @@ export type ClRt {
 	has_cmp_str, runtime Bool
 	closure_drop_id, closure_run_id UInt32
 	scalar_cmps Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	// The compare thunk of each list element type sorted by a closure, by type.
+	sort_thunks Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	// The block of the function being emitted that returns an undefined value: a failed
+	// check posts its fault and jumps here, and the caller leaves too.
+	leave_blk UInt32 = 0
 }
 
 export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) UInt32 {
@@ -100,6 +106,23 @@ export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) 
 
 	fid := ms_cl_declare_func(rt.c, name, sig, CL_IMPORT)
 	rt.funcs[name.clone()] = fid
+	return fid
+}
+
+// The function the runtime sort calls to compare two elements of type `ty` through a
+// compare closure; its body is `emit_sort_thunk_bodies`.
+export fn sort_thunk(var rt ClRt, ty UInt32) UInt32 {
+	found := rt.sort_thunks.get(ty)
+	if found != null { return found }
+
+	sig := ms_cl_sig_new(rt.c)
+	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_ret(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+	fid := ms_cl_declare_func(rt.c, f".sortcmp.{ty}", sig, CL_LOCAL)
+	rt.sort_thunks[ty] = fid
 	return fid
 }
 
@@ -233,9 +256,9 @@ export fn emit_fault_here(b UInt64, var rt ClRt, kind Int, x, y UInt32) Void {
 	empty List[UInt32] := []
 
 	if kind == FAULT_OVERFLOW or kind == FAULT_RANGE {
-		name := if kind == FAULT_OVERFLOW { "msrt_fault_int_overflow" } else { "msrt_fault_int_range" }
+		name := if kind == FAULT_OVERFLOW { "msrt_post_int_overflow" } else { "msrt_post_int_range" }
 		_r := ms_cl_call(b, rt_declare(rt, name, [], CL_NO_RET), empty, 0)
-		ms_cl_trap(b, 1)
+		ms_cl_jump(b, rt.leave_blk, empty)
 		return
 	}
 
@@ -251,8 +274,7 @@ export fn emit_fault_here(b UInt64, var rt ClRt, kind Int, x, y UInt32) Void {
 		_r := ms_cl_call(b, rt_declare(rt, name, [], CL_NO_RET), empty, 0)
 	}
 
-	_p := ms_cl_call(b, rt_declare(rt, "msrt_fault_posted", [], CL_NO_RET), empty, 0)
-	ms_cl_trap(b, 1)
+	ms_cl_jump(b, rt.leave_blk, empty)
 }
 
 export fn emit_cold_trap_block(b UInt64, rt ClRt) UInt32 {

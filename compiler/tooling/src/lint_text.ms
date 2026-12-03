@@ -106,7 +106,7 @@ fn find_slashes(bs Bytes, from, end Int) Int {
 
 export fn lint_text(source String) List[LintFinding] {
 	var findings = List[LintFinding]()
-	bs := source.to_bytes()
+	bs := source.view_bytes()
 	n := bs.length()
 	tokens := lex(0, source).tokens
 	var offset = 0

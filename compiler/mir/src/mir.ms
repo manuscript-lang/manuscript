@@ -140,6 +140,11 @@ export MOP_DROP UInt8 := 107  // a=local_id, b=flag_local_id or MIR_NONE, ty=dro
 // The stack-depth protocol (the opt depth pass inserts both; see
 // design/proposals/self-hosted-stack-growth.md).
 export MOP_STACK_LOW UInt8 := 108  // a=headroom bytes, b=0 (ty=MIR_TY_BOOL): the stack pointer is within a of the segment limit
+export MOP_MAP_UPDATE UInt8 := 110  // a=map_ptr_val, b=extra_idx -> [key_val, initial_val, change_fn_val] (ty=MIR_TY_VOID): one probe; the change runs on the value in place
+export MOP_STR_SCALAR_TEXT UInt8 := 113  // a=str, b=byte_offset (ty=MIR_TY_STRING): the scalar that starts at the offset
+export MOP_LIST_SORT_CMP UInt8 := 111  // a=list_ptr_val, b=compare_closure_val (ty=MIR_TY_VOID): stable sort by the closure
+// The unwind stage inserts it (design/proposals/self-hosted-unwinding.md).
+export MOP_UNWINDING UInt8 := 112  // a=0, b=0 (ty=MIR_TY_BOOL): the running task is leaving for a posted fault or a cancel
 export MOP_TASK_GROW UInt8 := 109  // a=closure_val {fn, env} (ty=MIR_TY_VOID): run fn(env) on a new stack segment
 
 export type MirStruct {
@@ -163,6 +168,8 @@ export type MirEnum {
 	case_flat_offsets List[UInt32]
 	case_names List[String] = []
 	flat_field_names List[String] = []
+	// Stored as one pointer to a heap block: the enum contains itself by value.
+	boxed Bool = false
 }
 
 export type MirBlock {
@@ -170,6 +177,15 @@ export type MirBlock {
 	term UInt32
 	// Rarely run: the backends lay it out of the way.
 	cold Bool = false
+}
+
+// A callee body inlined into a function: fault traces show it as a frame of its own,
+// called at `call` inside scope `parent`. A scope number is 0 for the function itself,
+// else one plus an index into `MirFunc.scopes`.
+export type MirScope {
+	name String
+	file, parent UInt32
+	call Span
 }
 
 export type MirFunc {
@@ -189,6 +205,10 @@ export type MirFunc {
 	blocks List[MirBlock]
 	param_is_var List[Bool] = []
 	local_is_ptr List[Bool] = []
+	scopes List[MirScope] = []
+	// The scope of each instruction, as long as the last instruction that has one; a
+	// shorter list means scope 0, so a pass that adds instructions needs no change.
+	inst_scopes List[UInt32] = []
 	span Span = Span(0, 0, 0)
 }
 
@@ -316,6 +336,21 @@ fn var MirFunc.terminate(blk UInt32, op UInt8, a, b UInt32, move span Span) Void
 	self.b.append(b)
 	self.spans.append(span)
 	self.blocks[blk.to_int()].term = id
+}
+
+export fn mir_scope_of(f MirFunc, id UInt32) UInt32 {
+	i := id.to_int()
+	if i < f.inst_scopes.length() { return f.inst_scopes[i] }
+
+	return 0
+}
+
+fn var MirFunc.set_scope(id, scope UInt32) Void {
+	i := id.to_int()
+	while self.inst_scopes.length() <= i {
+		self.inst_scopes.append(0)
+	}
+	self.inst_scopes[i] = scope
 }
 
 fn MirFunc.is_terminated(blk UInt32) Bool => self.blocks[blk.to_int()].term != MIR_NONE

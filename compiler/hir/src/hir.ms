@@ -128,6 +128,9 @@ export HK_FLOAT_TO_STR UInt8 := 127  // a=float_expr, b=0 (ty=TY_STRING)
 export HK_CLOSURE UInt8 := 128  // a=lifted_fn_id, b=env_expr_or_none (ty=TY_FN_BASE+idx)
 export HK_INDIRECT_CALL UInt8 := 129  // a=callee_expr, b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
 export HK_FN_VALUE UInt8 := 131  // a=target_fn_id, b=0: a plain function used as a value (ty=TY_FN_BASE+idx)
+export HK_MAP_UPDATE UInt8 := 132  // a=map_ptr_expr, b=extra_idx -> [key_expr, initial_expr, change_fn_expr] (ty=TY_VOID)
+export HK_STR_SCALAR_TEXT UInt8 := 134  // a=str, b=byte_offset (ty=TY_STRING): the scalar that starts at the offset, as a string
+export HK_LIST_SORT_CMP UInt8 := 133  // a=list_ptr_expr, b=compare_fn_expr (ty=TY_VOID): sorts in place, stable, by `compare(a, b)`
 export HK_LIST_INSERT UInt8 := 130  // a=list_ptr_expr, b=extra_idx -> [idx_expr, val_expr] (ty=TY_VOID)
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
@@ -184,6 +187,11 @@ export type FnSummary {
 
 export type ModuleSummary {
 	exports List[FnSummary]
+}
+
+// The statement that closes `local` of function `func`.
+export type UnwindClose {
+	func, local, stmt UInt32
 }
 
 export type HirFunc {
@@ -271,6 +279,10 @@ export type HirModule {
 	// The statements that close a resource local when its scope ends; the ownership
 	// pass skips one whose local was already moved.
 	scope_closes List[UInt32] = []
+	// The statement that closes a resource local of a function, as at the end of its
+	// scope but outside the function's body: a cancelled task runs it where it leaves
+	// the function, if the local is live there.
+	unwind_closes List[UnwindClose] = []
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
 	// The `file::name` of each test of a test build, by test index.

@@ -17,8 +17,10 @@ import (
 	MOP_DROP,
 	MOP_ICONST,
 	MOP_JMP,
+	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_MAP_UPDATE,
 	MOP_MOD_CHK,
 	MOP_MUL,
 	MOP_MUL_CHK,
@@ -30,6 +32,7 @@ import (
 	MOP_SUB,
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
+	MOP_UNWINDING,
 	MirFunc,
 	MirModule from "./mir.ms",
 	type_display from "@hir/types.ms",
@@ -40,8 +43,11 @@ fn op_name(op UInt8) String {
 	if op == MOP_SUB { return "sub" }
 	if op == MOP_MUL { return "mul" }
 	if op == MOP_DROP { return "drop" }
+	if op == MOP_MAP_UPDATE { return "map.update" }
+	if op == MOP_LIST_SORT_CMP { return "list.sort_cmp" }
 	if op == MOP_STACK_LOW { return "stack.low" }
 	if op == MOP_TASK_GROW { return "task.grow" }
+	if op == MOP_UNWINDING { return "unwinding" }
 	if op == MOP_ADD_CHK { return "add.chk" }
 	if op == MOP_SUB_CHK { return "sub.chk" }
 	if op == MOP_MUL_CHK { return "mul.chk" }

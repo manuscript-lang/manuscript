@@ -827,7 +827,7 @@ fn lay_layout_tokens(lines List[String], tokens List[FmtTok]) List[FmtTok] {
 
 	while row < nlines {
 		line := lines[row]
-		llen := line.to_bytes().length()
+		llen := line.length()
 		tail := last[row + 1]
 
 		if tail <= llen {
@@ -838,7 +838,7 @@ fn lay_layout_tokens(lines List[String], tokens List[FmtTok]) List[FmtTok] {
 				col := tail + at
 				ctext := fmt_trim_end_ws(fmt_slice(line, col, llen))
 				lo := (offset + col).to_uint32() or 0
-				hi := (offset + col + ctext.to_bytes().length()).to_uint32() or 0
+				hi := (offset + col + ctext.length()).to_uint32() or 0
 				ln := (row + 1).to_uint32() or 1
 				cc := (col + 1).to_uint32() or 1
 				comments.append(FmtTok(FTK_COMMENT, lo, hi, ln, cc, ln, cc))
@@ -1329,7 +1329,7 @@ fn lay_simple_items(parts List[List[LayNode]]) Bool {
 }
 
 fn lay_signature_tail(tail String) String {
-	bs := tail.to_bytes()
+	bs := tail.view_bytes()
 	var depth = 0
 	var i = 0
 
@@ -1497,7 +1497,7 @@ fn lay_suffix_width(l Layout, g LayGroup, following Int) Int {
 
 	line := l.lines[idx]
 	from := g.close.col.to_int() - 1 + (g.close.hi.to_int() - g.close.lo.to_int())
-	llen := line.to_bytes().length()
+	llen := line.length()
 	if from > llen {
 		return 0
 	}
@@ -1738,7 +1738,7 @@ fn lay_group(l Layout, gid, indent, column, following Int) String {
 fn measure_tail_col(text String, cur_col Int) Int {
 	nl := text.last_index_of("\n")
 	if nl != null {
-		return fmt_chars(fmt_slice(text, nl + 1, text.to_bytes().length()))
+		return fmt_chars(fmt_slice(text, nl + 1, text.length()))
 	}
 
 	return cur_col + fmt_chars(text)
@@ -1747,7 +1747,7 @@ fn measure_tail_col(text String, cur_col Int) Int {
 fn measure_tail_indent(text String, cur_indent Int) Int {
 	nl := text.last_index_of("\n")
 	if nl != null {
-		return fmt_indent_of(fmt_slice(text, nl + 1, text.to_bytes().length()))
+		return fmt_indent_of(fmt_slice(text, nl + 1, text.length()))
 	}
 
 	return cur_indent
@@ -1917,7 +1917,7 @@ fn lay_group_following(
 	}
 
 	if index >= 1 and nodes[index - 1].tok.kind == TK_IMPORT {
-		rest := fmt_slice(text, g.close.hi.to_int(), text.to_bytes().length())
+		rest := fmt_slice(text, g.close.hi.to_int(), text.length())
 		nl := rest.index_of("\n")
 		if nl == null {
 			return fmt_chars(rest)
@@ -1995,7 +1995,7 @@ export fn fmt_expression_layout(source String) String? {
 		nl := acc.last_index_of("\n")
 		var line = acc.clone()
 		if nl != null {
-			line = fmt_slice(acc, nl + 1, acc.to_bytes().length())
+			line = fmt_slice(acc, nl + 1, acc.length())
 		}
 
 		fol := lay_group_following(l, grouped, nodes, idx, g)
@@ -2004,6 +2004,6 @@ export fn fmt_expression_layout(source String) String? {
 		idx += 1
 	}
 
-	acc += fmt_slice(grouped, offset, grouped.to_bytes().length())
+	acc += fmt_slice(grouped, offset, grouped.length())
 	return acc
 }

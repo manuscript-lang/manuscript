@@ -24,7 +24,11 @@ import (
 	read_fn_param_var,
 	read_fn_ret_node,
 	ret_is_borrow from "./check_helpers.ms",
-	Checker, ConstDeclRef, MethodDeclRef, checker_new from "./check_state.ms",
+	Checker,
+	ConstDeclRef,
+	MethodDeclRef,
+	ModuleScope,
+	checker_new from "./check_state.ms",
 	coerce_expr from "./check_types.ms",
 	HIR_NONE,
 	HK_BLOCK,
@@ -239,31 +243,31 @@ fn register_project_structs(
 		}
 	}
 
-	cx.mod_struct_scopes = []
-	cx.mod_enum_scopes = []
-	cx.mod_alias_scopes = []
-
 	mod_aliases := (0..graph.modules.length()).map(
 		mi => register_module_aliases(cx, mi, graph.modules[mi].ast)
 	)
-
+	cx.scopes = []
 	for mi in 0..graph.modules.length() {
-		cx.mod_alias_scopes.append(load_import_structs(graph, mi, mod_aliases))
-
-		var scope = load_import_structs(graph, mi, mod_structs)
-		if cx.hir.error_struct_ty != TY_ERROR and scope.get("Error") == null {
-			scope["Error"] = cx.hir.error_struct_ty - TY_STRUCT_BASE
-		}
-		cx.mod_struct_scopes.append(scope)
-		cx.mod_enum_scopes.append(load_import_structs(graph, mi, mod_enums))
+		cx.scopes.append(
+			module_scope(
+				cx.hir.error_struct_ty,
+				graph,
+				mi,
+				mod_structs,
+				mod_enums,
+				mod_consts,
+				mod_const_types,
+				mod_const_exprs,
+				mod_aliases,
+			)
+		)
 	}
-
 	report_finite_types(cx, graph.modules.map(m => not m.is_stdlib))
 
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
-		si := cx.mod_struct_scopes[mi]
+		si := cx.scopes[mi].structs
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(
@@ -288,9 +292,7 @@ fn register_project_structs(
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
-		cx.struct_index = cx.mod_struct_scopes[mi].clone()
-		cx.enum_index = cx.mod_enum_scopes[mi].clone()
-		cx.alias_index = cx.mod_alias_scopes[mi].clone()
+		cx.scope_mod = mi
 
 		for decl in mod.ast.decls {
 			tag := mod.ast.tag(decl)
@@ -418,7 +420,13 @@ fn mangle_project_fn(
 ) String {
 	if not recv_name.is_empty() {
 		rty := cx.resolve_type(recv_name)
-		sname := if is_struct_ty(rty) {
+
+		// The prelude declares `List`, `Map` and `Set` as extern types, but a value of
+		// one is the built-in collection: its methods are found by the plain name.
+		builtin := recv_name == "List" or recv_name == "Map" or recv_name == "Set"
+		sname := if builtin {
+			recv_name.clone()
+		} else if is_struct_ty(rty) {
 			cx.hir.structs[struct_idx(rty)].name.clone()
 		} else if is_enum_ty(rty) {
 			cx.hir.enums[enum_idx(rty)].name.clone()
@@ -484,9 +492,7 @@ fn register_project_funcs(
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
-		cx.struct_index = cx.mod_struct_scopes[mi].clone()
-		cx.enum_index = cx.mod_enum_scopes[mi].clone()
-		cx.alias_index = cx.mod_alias_scopes[mi].clone()
+		cx.scope_mod = mi
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(decl) == NK_INTERFACE_DECL {
@@ -724,55 +730,52 @@ fn module_fn_scope(
 	return out
 }
 
-fn load_module_scope(
-	var cx Checker,
+// The scope of module `mi`, but for its functions, which are not registered yet: its
+// own structs, enums and constants, and the ones it imports under the names it gives
+// them. Every module has a scope, built once; checking a module only picks its scope.
+fn module_scope(
+	error_ty UInt32,
 	graph ProjectGraph,
 	mi Int,
-	mod_fns,
 	mod_structs,
 	mod_enums List[Map[String, UInt32]],
 	mod_consts List[Map[String, Int]],
 	mod_const_types List[Map[String, UInt32]],
 	mod_const_exprs List[Map[String, ConstDeclRef]],
-) Void {
+	mod_aliases List[Map[String, UInt32]],
+) ModuleScope {
 	mod := graph.modules[mi]
-	cx.fn_index = cx.method_fns.clone()
-	for e in module_fn_scope(graph, mi, mod_fns).entries() {
-		cx.fn_index[e.key.clone()] = e.value
+	var scope = ModuleScope(
+		structs: load_import_structs(graph, mi, mod_structs),
+		enums: load_import_structs(graph, mi, mod_enums),
+		consts: mod_consts[mi].clone(),
+		const_types: mod_const_types[mi].clone(),
+		const_exprs: mod_const_exprs[mi].clone(),
+		aliases: load_import_structs(graph, mi, mod_aliases),
+	)
+	if error_ty != TY_ERROR and scope.structs.get("Error") == null {
+		scope.structs["Error"] = error_ty - TY_STRUCT_BASE
 	}
-	cx.struct_index = mod_structs[mi].clone()
-	if cx.hir.error_struct_ty != TY_ERROR and cx.struct_index.get("Error") == null {
-		cx.struct_index["Error"] = cx.hir.error_struct_ty - TY_STRUCT_BASE
-	}
-	cx.enum_index = mod_enums[mi].clone()
-	cx.alias_index = cx.mod_alias_scopes[mi].clone()
-	cx.consts = mod_consts[mi].clone()
-	cx.const_types = mod_const_types[mi].clone()
-	cx.const_exprs = mod_const_exprs[mi].clone()
 
 	for imp in mod.ast.imports() {
 		dep := mod.spec_to_dep.get(imp.path)
 		if dep == null { continue }
 
 		di := dep.to_int()
-		sid := mod_structs[di].get(imp.orig)
-		if sid != null { cx.struct_index[imp.alias.clone()] = sid }
-
-		eid := mod_enums[di].get(imp.orig)
-		if eid != null { cx.enum_index[imp.alias.clone()] = eid }
-
 		cv := mod_consts[di].get(imp.orig)
 
 		if cv != null {
-			cx.consts[imp.alias.clone()] = cv
+			scope.consts[imp.alias.clone()] = cv
 
 			ct := mod_const_types[di].get(imp.orig)
-			if ct != null { cx.const_types[imp.alias.clone()] = ct }
+			if ct != null { scope.const_types[imp.alias.clone()] = ct }
 		}
 
 		ce := mod_const_exprs[di].get(imp.orig)
-		if ce != null { cx.const_exprs[imp.alias.clone()] = ce.clone() }
+		if ce != null { scope.const_exprs[imp.alias.clone()] = ce.clone() }
 	}
+
+	return scope
 }
 
 // Records the checked type of each constant `mod` declares: the one written, else the
@@ -793,7 +796,7 @@ fn record_decl_types(var cx Checker, mod Module, known Map[String, UInt32]) Void
 	for decl in ast.decls {
 		if ast.tag(decl) == NK_TYPE_ALIAS {
 			name := ast.strings.get(ast.lhs(decl)).clone()
-			aid := cx.mod_alias_scopes[mod.id.to_int()].get(name)
+			aid := cx.scopes[mod.id.to_int()].aliases.get(name)
 			if aid == null { continue }
 
 			target := resolved_alias(cx, aid)
@@ -828,27 +831,13 @@ fn record_decl_types(var cx Checker, mod Module, known Map[String, UInt32]) Void
 fn check_all_defaults(
 	var cx Checker,
 	graph ProjectGraph,
-	mod_fns,
 	mod_structs,
-	mod_enums List[Map[String, UInt32]],
-	mod_consts List[Map[String, Int]],
 	mod_const_types List[Map[String, UInt32]],
-	mod_const_exprs List[Map[String, ConstDeclRef]],
 ) Void {
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()
 		mod := graph.modules[mi]
-		load_module_scope(
-			cx,
-			graph,
-			mi,
-			mod_fns,
-			mod_structs,
-			mod_enums,
-			mod_consts,
-			mod_const_types,
-			mod_const_exprs,
-		)
+		cx.scope_mod = mi
 		cx.type_subst = Map[String, UInt32]()
 		if not mod.is_stdlib { record_decl_types(cx, mod, mod_const_types[mi]) }
 
@@ -928,17 +917,7 @@ fn check_all_defaults(
 		// A module's scope is built once for the run of its functions, not once per
 		// function.
 		if mi != loaded {
-			load_module_scope(
-				cx,
-				graph,
-				mi,
-				mod_fns,
-				mod_structs,
-				mod_enums,
-				mod_consts,
-				mod_const_types,
-				mod_const_exprs,
-			)
+			cx.scope_mod = mi
 			loaded = mi
 		}
 
@@ -1225,6 +1204,69 @@ export fn check_project_hir_tests(
 	graph ProjectGraph
 ) HirModule => check_project_hir_opts(graph, true, false, -1)
 
+// Registers each test block of the program's own modules as a function, so its body is
+// checked with the rest of the program, as C does; a test build also runs them.
+fn register_tests(
+	var cx Checker,
+	graph ProjectGraph,
+	var test_fids List[UInt32],
+	var test_names List[String],
+	var test_mods List[Int],
+) Void {
+	var res_void = TY_ERROR
+
+	for mid_u in graph.topo_order {
+		mi := mid_u.to_int()
+		mod := graph.modules[mi]
+		if mod.is_stdlib { continue }
+
+		flabel := test_file_label(mod.path)
+
+		for decl in mod.ast.decls {
+			if mod.ast.tag(
+				decl
+			) != NK_TEST_DECL { continue }
+
+			raw_name := mod.ast.strings.get(mod.ast.lhs(decl))
+			tname := if raw_name.starts_with("\"") and raw_name.length() >= 2 {
+				raw_name.slice(1, raw_name.length() - 1)
+			} else {
+				raw_name.clone()
+			}
+			if res_void == TY_ERROR {
+				res_void = cx.make_result_ty(TY_VOID)
+			}
+
+			tid := cx.hir.funcs.length().to_uint32() or 0
+			t_sym := f"__ms_test_{test_fids.length()}"
+			cx.body_nodes.append(mod.ast.rhs(decl))
+			cx.body_mod_ids.append(mi)
+			cx.fn_decl_nodes.append(AST_NONE)
+			cx.fn_substs.append(Map[String, UInt32]())
+			cx.hir.funcs.append(
+				HirFunc(
+					id: tid,
+					name: t_sym,
+					exported: false,
+					is_extern: false,
+					purity: PURITY_EFFECTFUL,
+					param_names: [],
+					param_types: [],
+					ret_type: res_void,
+					local_names: [],
+					local_types: [],
+					local_mut: [],
+					body: HIR_NONE,
+					span: mod.ast.span(decl).clone(),
+				)
+			)
+			test_fids.append(tid)
+			test_names.append(f"{flabel}::{tname}")
+			test_mods.append(mi)
+		}
+	}
+}
+
 fn check_project_hir_opts(
 	graph ProjectGraph,
 	include_tests,
@@ -1297,9 +1339,8 @@ fn check_project_hir_opts(
 		mod_const_exprs,
 	)
 	register_project_funcs(cx, graph, mod_structs, mod_enums, mod_fns)
-	cx.mod_fn_scopes = []
 	for mi in 0..graph.modules.length() {
-		cx.mod_fn_scopes.append(module_fn_scope(graph, mi, mod_fns))
+		cx.scopes[mi].fns = module_fn_scope(graph, mi, mod_fns)
 	}
 
 	var test_fids = List[UInt32]()
@@ -1323,67 +1364,10 @@ fn check_project_hir_opts(
 				cx.hir.funcs[i].name = "__ms_user_main"
 			}
 		}
-
-		res_void := cx.make_result_ty(TY_VOID)
-
-		for mid_u in graph.topo_order {
-			mi := mid_u.to_int()
-			mod := graph.modules[mi]
-			if mod.is_stdlib { continue }
-
-			flabel := test_file_label(mod.path)
-
-			for decl in mod.ast.decls {
-				if mod.ast.tag(
-					decl
-				) != NK_TEST_DECL { continue }
-
-				raw_name := mod.ast.strings.get(mod.ast.lhs(decl))
-				tname := if raw_name.starts_with("\"") and raw_name.length() >= 2 {
-					raw_name.slice(1, raw_name.length() - 1)
-				} else {
-					raw_name.clone()
-				}
-				tid := cx.hir.funcs.length().to_uint32() or 0
-				t_sym := f"__ms_test_{test_fids.length()}"
-				cx.body_nodes.append(mod.ast.rhs(decl))
-				cx.body_mod_ids.append(mi)
-				cx.fn_decl_nodes.append(AST_NONE)
-				cx.fn_substs.append(Map[String, UInt32]())
-				cx.hir.funcs.append(
-					HirFunc(
-						id: tid,
-						name: t_sym,
-						exported: false,
-						is_extern: false,
-						purity: PURITY_EFFECTFUL,
-						param_names: [],
-						param_types: [],
-						ret_type: res_void,
-						local_names: [],
-						local_types: [],
-						local_mut: [],
-						body: HIR_NONE,
-						span: mod.ast.span(decl).clone(),
-					)
-				)
-				test_fids.append(tid)
-				test_names.append(f"{flabel}::{tname}")
-				test_mods.append(mi)
-			}
-		}
 	}
 
-	check_all_defaults(
-		cx,
-		graph,
-		mod_fns,
-		mod_structs,
-		mod_enums,
-		mod_consts,
-		mod_const_types,
-		mod_const_exprs,
-	)
+	register_tests(cx, graph, test_fids, test_names, test_mods)
+	check_all_defaults(cx, graph, mod_structs, mod_const_types)
 
 	if include_tests and not test_fids.is_empty() {
 		cx.pending_funcs.append(run_files)
@@ -1411,7 +1395,7 @@ fn check_project_hir_opts(
 
 	var head = 0
 	var loaded = -1
-	var specialised = focus < 0
+	var specialised = false
 	var kept = 0
 
 	while true {
@@ -1441,17 +1425,7 @@ fn check_project_hir_opts(
 			}
 
 			if mi != loaded {
-				load_module_scope(
-					cx,
-					graph,
-					mi,
-					mod_fns,
-					mod_structs,
-					mod_enums,
-					mod_consts,
-					mod_const_types,
-					mod_const_exprs,
-				)
+				cx.scope_mod = mi
 				loaded = mi
 			}
 
@@ -1509,6 +1483,12 @@ fn check_project_hir_opts(
 			}
 
 			cx.type_subst = Map[String, UInt32]()
+			if not cx.hir.funcs[i].is_extern {
+				cx.record_unwind_closes(
+					i.to_uint32() or 0,
+					cx.hir.funcs[i].span.clone(),
+				)
+			}
 			cx.hir.funcs[i].purity = cx.current_purity
 			cx.hir.funcs[i].local_names = cx.local_names.clone()
 			cx.hir.funcs[i].local_types = cx.local_types.clone()
@@ -1524,8 +1504,16 @@ fn check_project_hir_opts(
 		kept = cx.hir.diags.length()
 		loaded = -1
 
-		generics := specialise_unused_generics(cx, focus)
-		cx.pending_funcs.extend(generics)
+		// A program's generics are checked in every module of its own: a mistake in one
+		// is reported though nothing calls it. Tooling asks for one module only, and
+		// hears nothing of it.
+		for mi in 0..graph.modules.length() {
+			if focus >= 0 and mi != focus { continue }
+			if focus < 0 and graph.modules[mi].is_stdlib { continue }
+
+			generics := specialise_unused_generics(cx, mi)
+			cx.pending_funcs.extend(generics)
+		}
 	}
 
 	if focus >= 0 { cx.hir.diags.truncate(kept) }
@@ -1535,6 +1523,13 @@ fn check_project_hir_opts(
 		synthesize_test_main(cx, test_fids, test_mods, run_files, run_plain)
 	}
 
+	// The runtime's cancel state, which lowering tests after a call that may park.
+	here := cx.hir.spans[0].clone()
+	_u := cx.runtime_fn("msrt_unwinding", [], TY_BOOL, here.clone())
+	_p := cx.runtime_fn("msrt_unwinding_pause", [], TY_VOID, here.clone())
+	_r := cx.runtime_fn("msrt_unwinding_resume", [], TY_VOID, here.clone())
+	_s := cx.runtime_fn("msrt_shield_enter", [], TY_VOID, here.clone())
+	_x := cx.runtime_fn("msrt_shield_exit", [], TY_VOID, here)
 	order_diagnostics(cx.hir.diags)
 	attach_message_fixes(cx.hir.diags, graph)
 	return cx.hir

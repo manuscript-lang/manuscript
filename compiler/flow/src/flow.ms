@@ -63,6 +63,7 @@ import (
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
 	HK_LIST_SORT,
+	HK_LIST_SORT_CMP,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -77,6 +78,7 @@ import (
 	HK_MAP_NEW,
 	HK_MAP_REMOVE,
 	HK_MAP_SET,
+	HK_MAP_UPDATE,
 	HK_MAP_VALUES,
 	HK_MATCH,
 	HK_MOD_CHECKED,
@@ -118,6 +120,7 @@ import (
 	HK_STR_REPLACE,
 	HK_STR_SCALAR_AT,
 	HK_STR_SCALAR_LEN,
+	HK_STR_SCALAR_TEXT,
 	HK_STR_SLICE,
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
@@ -140,6 +143,7 @@ export FE_END UInt8 := 5  // the scope of the local ends (a drop point for an ow
 export FE_CLOSE UInt8 := 7  // the resource in `place` is closed at its scope's end, unless it was handed on
 export FE_SET UInt8 := 8  // a new value replaces the old one in the place (an assignment)
 export FE_LOOK UInt8 := 9  // like FE_BIND, always a view: a call result or record that looks at `place`
+export FE_UNWIND UInt8 := 10  // a call that may park: a cancelled task leaves here, closing what it owns
 export FE_BIND UInt8 := 6  // `into` is bound to `place`: a view of it, or (a `var` at its last use) its new owner
 // How an operand is used.
 export USE_READ UInt8 := 0
@@ -505,6 +509,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_STR_CONTAINS
 		or tag == HK_STR_STARTS_WITH
 		or tag == HK_STR_ENDS_WITH
+		or tag == HK_STR_SCALAR_TEXT
 		or tag == HK_LIST_GET
 		or tag == HK_MAP_GET
 		or tag == HK_MAP_CONTAINS
@@ -582,7 +587,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
-	if tag == HK_LIST_REMOVE or tag == HK_MAP_REMOVE {
+	if tag == HK_LIST_REMOVE or tag == HK_MAP_REMOVE or tag == HK_LIST_SORT_CMP {
 		self.operand(lhs, USE_MUTATE)
 		self.operand(rhs, USE_READ)
 		return
@@ -617,6 +622,15 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		}
 
 		self.operand(put, USE_TAKE)
+		self.operand(lhs, USE_MUTATE)
+		return
+	}
+
+	if tag == HK_MAP_UPDATE {
+		ex := rhs.to_int()
+		self.operand(self.hir.extra[ex], USE_READ)
+		self.operand(self.hir.extra[ex + 1], USE_TAKE)
+		self.operand(self.hir.extra[ex + 2], USE_READ)
 		self.operand(lhs, USE_MUTATE)
 		return
 	}
@@ -673,6 +687,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			self.run(self.hir.extra[ex + 1 + i])
 		}
 
+		self.emit(FE_UNWIND, NO_PLACE, id)
 		return
 	}
 
@@ -684,6 +699,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			self.run(self.hir.extra[ex + 1 + i])
 		}
 		self.run(lhs)
+		self.emit(FE_UNWIND, NO_PLACE, id)
 		return
 	}
 
@@ -691,6 +707,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		ex := rhs.to_int()
 		self.operand(lhs, USE_READ)
 		self.operands(ex + 3, self.hir.extra[ex + 2].to_int(), USE_READ)
+		self.emit(FE_UNWIND, NO_PLACE, id)
 		return
 	}
 

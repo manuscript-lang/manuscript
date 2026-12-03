@@ -286,6 +286,10 @@ export type CheckedInput {
 	// The checker's facts; null when the project graph's own diagnostics stopped the
 	// check.
 	hir HirModule?
+	// The graph `hir` was made from and the packages attached to it, for the passes
+	// that read both (lint); null with `hir`.
+	graph ProjectGraph?
+	packages List[Package] = []
 	diags List[Diagnostic] = []
 }
 
@@ -309,8 +313,17 @@ fn load_failure(file String, missing Bool, message String) LoadFailure {
 // and the ownership pass. `all_std` also checks every bundled standard-library body.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-export fn check_input(file String, all_std Bool) CheckedInput {
-	// A manifest names the whole project: its sources and its discovered tests.
+export fn check_input(file String, all_std Bool) CheckedInput => check_input_tests(
+	file,
+	all_std,
+	file.ends_with("ms.toml"),
+)
+
+// As `check_input`; `tests` also loads and checks the discovered tests of a manifest.
+// `ms build` and `ms run` of a manifest pass false: their program is the entry alone.
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn check_input_tests(file String, all_std, tests Bool) CheckedInput {
 	manifest := file.ends_with("ms.toml")
 	found := exists(file.clone())
 
@@ -324,7 +337,7 @@ export fn check_input(file String, all_std Bool) CheckedInput {
 	}
 
 	missing := not found.get()
-	graph_res := load_input(file, manifest, missing)
+	graph_res := load_input(file, manifest and tests, missing)
 
 	if graph_res.is_error() {
 		msg := if missing {
@@ -417,7 +430,7 @@ export fn check_input(file String, all_std Bool) CheckedInput {
 		return input
 	}
 
-	hir := if manifest {
+	hir := if manifest and tests {
 		check_project_hir_tests(graph)
 	} else if all_std {
 		check_project_hir_std(graph)
@@ -432,6 +445,8 @@ export fn check_input(file String, all_std Bool) CheckedInput {
 	}
 
 	input.hir = hir
+	input.graph = graph.clone()
+	input.packages = attached_packages(file)
 	return input
 }
 

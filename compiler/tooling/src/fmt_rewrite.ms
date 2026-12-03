@@ -81,7 +81,7 @@ fn is_plain_index_expr(ast Ast, id UInt32) Bool {
 }
 
 fn squeeze_spaces(s String) String {
-	bs := s.to_bytes()
+	bs := s.view_bytes()
 	var parts = List[String]()
 	var seg = 0
 	var i = 0
@@ -107,7 +107,7 @@ fn squeeze_spaces(s String) String {
 }
 
 fn valid_utf8_boundary(src String, offset Int) Bool {
-	bs := src.to_bytes()
+	bs := src.view_bytes()
 	n := bs.length()
 	if offset < 0 or offset > n {
 		return false
@@ -345,7 +345,7 @@ fn split_blocks(text String, tokens List[FmtTok], edges List[BlockEdge]) String?
 		e += 1
 	}
 
-	bs := text.to_bytes()
+	bs := text.view_bytes()
 	var parts = List[String]()
 	var copied = 0
 	var changed = false
@@ -652,7 +652,7 @@ fn read_name_item(text String, tokens List[FmtTok], a, b Int) NameItem? {
 }
 
 fn name_gap_clean(text String, from, to Int, is_list Bool) Bool {
-	bs := text.to_bytes()
+	bs := text.view_bytes()
 	var commas = 0
 	var newlines = 0
 	var i = from
@@ -1239,7 +1239,7 @@ fn render_import_run(stmts List[ImportStmt], from, to Int) String {
 }
 
 fn import_gap_blank(src String, lo, hi Int) Bool {
-	bs := src.to_bytes()
+	bs := src.view_bytes()
 	var i = lo
 
 	while i < hi and i < bs.length() {
@@ -1327,7 +1327,7 @@ export fn fmt_group_imports(src String, tokens List[FmtTok]) String? {
 		return null
 	}
 
-	parts.append(fmt_slice(src, copied, src.to_bytes().length()))
+	parts.append(fmt_slice(src, copied, src.length()))
 	return parts.join("")
 }
 

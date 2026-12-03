@@ -378,7 +378,7 @@ fn is_literal_import(
 // The unused imports (MSL102) of a file, each with the edit that removes it.
 export fn lint_imports(source String) List[LintFinding] {
 	var findings = List[LintFinding]()
-	bs := source.to_bytes()
+	bs := source.view_bytes()
 	tokens := lex(0, source).tokens
 	imports := statements(bs, tokens)
 	if imports.is_empty() { return findings }

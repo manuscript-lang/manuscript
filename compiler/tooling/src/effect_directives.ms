@@ -22,6 +22,8 @@ export type Directives {
 export type SourceLines {
 	texts List[String]
 	starts List[Int]
+	// The bytes of the whole source.
+	length Int
 }
 
 export fn source_lines(source String) SourceLines {
@@ -41,7 +43,25 @@ export fn source_lines(source String) SourceLines {
 		)
 	}
 
-	return SourceLines(texts, starts)
+	return SourceLines(texts, starts, source.length())
+}
+
+// The 1-based line of `offset`.
+export fn line_of_offset(lines SourceLines, offset Int) Int {
+	var low = 0
+	var high = lines.starts.length()
+
+	while low < high {
+		middle := low + (high - low) / 2
+
+		if lines.starts[middle] <= offset {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+
+	return low
 }
 
 fn known_internal(rest String) Bool {

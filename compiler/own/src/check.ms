@@ -13,6 +13,7 @@ import (
 	is_copy_type,
 	join_state from "./facts.ms",
 	check_moves from "./moves.ms",
+	parking_funcs from "./park.ms",
 	analyze from "@flow/facts.ms",
 	build from "@flow/flow.ms",
 	HIR_NONE,
@@ -41,6 +42,7 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_IFACE_BOX,
+	HK_IFACE_CALL,
 	HK_INDIRECT_CALL,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
@@ -59,6 +61,7 @@ import (
 	HK_LIST_REMOVE,
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
+	HK_LIST_SORT_CMP,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -71,6 +74,7 @@ import (
 	HK_MAP_LEN,
 	HK_MAP_REMOVE,
 	HK_MAP_SET,
+	HK_MAP_UPDATE,
 	HK_MAP_VALUES,
 	HK_MATCH,
 	HK_MOD_CHECKED,
@@ -100,6 +104,7 @@ import (
 	HK_STR_LOWER,
 	HK_STR_REPEAT,
 	HK_STR_SCALAR_LEN,
+	HK_STR_SCALAR_TEXT,
 	HK_STR_SLICE,
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
@@ -219,6 +224,12 @@ fn OwnChecker.is_owned_local(i Int) Bool {
 }
 
 fn var OwnChecker.emit_drops_from(node UInt32, min_depth Int) Void {
+	self.exit_drops.extend(self.live_drops(node, min_depth))
+}
+
+// The owned locals live, or maybe moved, at `node` and at least `min_depth` deep.
+fn OwnChecker.live_drops(node UInt32, min_depth Int) List[DropSite] {
+	var sites = List[DropSite]()
 	var i = self.state.length()
 
 	while i > 0 {
@@ -229,7 +240,7 @@ fn var OwnChecker.emit_drops_from(node UInt32, min_depth Int) Void {
 
 		st := self.state[i]
 		if st == OWN_LIVE or st == OWN_MAYBE_MOVED {
-			self.exit_drops.append(
+			sites.append(
 				DropSite(
 					hir_node: node,
 					local_id: i.to_uint32() or 0,
@@ -240,6 +251,8 @@ fn var OwnChecker.emit_drops_from(node UInt32, min_depth Int) Void {
 			)
 		}
 	}
+
+	return sites
 }
 
 fn var OwnChecker.err(node UInt32, move msg String) Void {
@@ -1414,6 +1427,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		or tag == HK_STR_CONTAINS
 		or tag == HK_STR_STARTS_WITH
 		or tag == HK_STR_ENDS_WITH
+		or tag == HK_STR_SCALAR_TEXT
 		or tag == HK_LIST_GET
 		or tag == HK_LIST_JOIN
 		or tag == HK_MAP_GET
@@ -1546,6 +1560,16 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
+	if tag == HK_MAP_UPDATE {
+		ex := self.hir.rhs(id).to_int()
+		self.change(self.hir.lhs(id), id)
+		self.check_expr(self.hir.extra[ex], false)
+		self.check_expr(self.hir.extra[ex + 1], true)
+		self.check_expr(self.hir.extra[ex + 2], false)
+		self.run_closure(self.hir.extra[ex + 2], self.hir.extra[ex + 2])
+		return
+	}
+
 	if tag == HK_LIST_CLEAR {
 		self.change(self.hir.lhs(id), id)
 		return
@@ -1559,6 +1583,13 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if tag == HK_LIST_REMOVE or tag == HK_MAP_REMOVE {
 		self.change(self.hir.lhs(id), id)
 		self.check_expr(self.hir.rhs(id), false)
+		return
+	}
+
+	if tag == HK_LIST_SORT_CMP {
+		self.change(self.hir.lhs(id), id)
+		self.check_expr(self.hir.rhs(id), false)
+		self.run_closure(self.hir.rhs(id), self.hir.rhs(id))
 		return
 	}
 
@@ -1912,7 +1943,10 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		if close_root >= 0 {
 			st := self.state[close_root]
 
-			if st == OWN_MOVED {
+			// A local that no path gave a value, or whose value left on every path
+			// (`connection` of an `if connection := result` that was not taken), has
+			// nothing to close.
+			if st == OWN_MOVED or st == OWN_UNINIT {
 				self.skip_closes.append(id)
 				return
 			}
@@ -2014,6 +2048,7 @@ fn check_func_ownership(
 	closures Map[UInt32, UInt32],
 	resources List[Bool],
 	var mutates Map[UInt32, List[UInt32]],
+	parks List[Bool],
 ) FnOwnFacts {
 	if func.is_extern or func.body == HIR_NONE {
 		return FnOwnFacts(func.id, [], [], [])
@@ -2061,12 +2096,14 @@ fn check_func_ownership(
 	moved := check_moves(hir, func, flow, graph, tables, closure_at)
 	diags.extend(moved.diags)
 
-	plan := plan_drops(func, flow, graph)
+	plan := plan_drops(hir, func, flow, graph, parks)
 	if closure_at != HIR_NONE { mutates[func.id] = moved.changed.clone() }
 	return FnOwnFacts(
 		fn_id: func.id,
 		exit_drops: plan.exit_drops.clone(),
 		overwrite_drops: plan.overwrite_drops.clone(),
+		unwind_drops: plan.unwind_drops.clone(),
+		unwind_nodes: plan.unwind_nodes.clone(),
 		needs_drop_flag: plan.needs_drop_flag.clone(),
 		move_nodes: plan.move_nodes.clone(),
 		skip_closes: plan.skip_closes.clone(),
@@ -2101,6 +2138,7 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 	}
 
 	var mutates = Map[UInt32, List[UInt32]]()
+	parks := parking_funcs(hir)
 
 	for f in hir.funcs {
 		if not closures.contains(f.id) { continue }
@@ -2115,6 +2153,7 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 			closures,
 			resources,
 			mutates,
+			parks,
 		)
 	}
 
@@ -2129,6 +2168,7 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 				closures,
 				resources,
 				mutates,
+				parks,
 			)
 		)
 	}

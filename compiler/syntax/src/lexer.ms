@@ -109,6 +109,11 @@ type Lexer {
 	delims List[UInt8]
 	delim_lines List[Int]
 	delim_cols List[Int]
+	// The first opener a declaration at the margin cut off, which is reported at the
+	// end of the file like any unterminated delimiter.
+	has_lost Bool
+	lost_open UInt8
+	lost_line, lost_col Int
 	failed Bool
 }
 
@@ -1097,6 +1102,104 @@ fn var Lexer.scan_number() Void {
 	self.tokens.push(kind, start.to_uint32() or 0, self.pos.to_uint32() or 0)
 }
 
+// The depth of the innermost open delimiter that closer `b` closes, or -1.
+fn Lexer.opener_index_of(b UInt8) Int {
+	var j = self.delims.length() - 1
+
+	while j >= 0 {
+		if lex_closer_of(self.delims[j]) == b { return j }
+
+		j -= 1
+	}
+
+	return -1
+}
+
+fn starts_declaration(kind UInt8) Bool {
+	return (
+		kind == TK_FN
+		or kind == TK_TYPE
+		or kind == TK_ENUM
+		or kind == TK_INTERFACE
+		or kind == TK_IMPORT
+		or kind == TK_EXPORT
+		or kind == TK_EXTERN
+		or kind == TK_TEST
+	)
+}
+
+// A declaration begins at the margin while brackets are still open: they are never
+// closed, so they are reported at the end of the file, and the declaration starts
+// afresh. The invalid token tells the parser the broken declaration ended here.
+fn var Lexer.cut_off_delimiters(at Int) Void {
+	top := self.delims.length() - 1
+
+	if not self.has_lost {
+		self.has_lost = true
+		self.lost_open = self.delims[top]
+		self.lost_line = self.delim_lines[top]
+		self.lost_col = self.delim_cols[top]
+	}
+
+	self.delims.clear()
+	self.delim_lines.clear()
+	self.delim_cols.clear()
+	self.tokens.push(TK_INVALID, at.to_uint32() or 0, at.to_uint32() or 0)
+}
+
+// Ends a failed token. It becomes one invalid token; the diagnostic is already
+// recorded. A single character the lexer refused (a stray symbol, a bad closing
+// bracket) is just stepped over. A token that failed partway (a text, a number) skips
+// the rest of its line, and the brackets in the skipped part still open and close, so
+// one bad line does not unbalance the lines after it.
+fn var Lexer.resync(token_start Int) Void {
+	n := self.bytes.length()
+	lo := token_start.to_uint32() or 0
+	self.failed = false
+
+	// A closing bracket that matches an outer opener closes it, as a token; the loop
+	// below consumes it.
+	repairs := (
+		self.pos <= token_start
+		and self.opener_index_of(self.bytes.get(token_start)) >= 0
+	)
+
+	if not repairs {
+		end := if self.pos > token_start { self.pos } else { token_start + 1 }
+		self.tokens.push(TK_INVALID, lo, end.to_uint32() or 0)
+		if self.pos <= token_start { void self.advance() }
+	}
+
+	var in_comment = false
+
+	while self.pos < n and self.bytes.get(self.pos) != 10 {
+		b := self.bytes.get(self.pos)
+		if b == 47 and self.peek_at(
+			self.pos + 1
+		) == 47 { in_comment = true }
+
+		if not in_comment {
+			at := self.pos.to_uint32() or 0
+			closes := self.opener_index_of(b)
+
+			if b == 40 or b == 91 or b == 123 {
+				self.open_delim(b)
+				self.tokens.push(single_byte_kind(b), at, at + 1)
+			} else if closes >= 0 {
+				while self.delims.length() > closes {
+					void self.delims.pop()
+					void self.delim_lines.pop()
+					void self.delim_cols.pop()
+				}
+
+				self.tokens.push(single_byte_kind(b), at, at + 1)
+			}
+		}
+
+		void self.advance()
+	}
+}
+
 export fn lex(file UInt32, source String) LexResult {
 	bytes := source.view_bytes()
 	n := bytes.length()
@@ -1113,6 +1216,10 @@ export fn lex(file UInt32, source String) LexResult {
 		delims: [],
 		delim_lines: [],
 		delim_cols: [],
+		has_lost: false,
+		lost_open: 0,
+		lost_line: 0,
+		lost_col: 0,
 		failed: false,
 	)
 
@@ -1139,7 +1246,16 @@ export fn lex(file UInt32, source String) LexResult {
 		return LexResult(lx.tokens.clone(), lx.diags.clone())
 	}
 
-	while lx.pos < n and not lx.failed {
+	var token_start = 0
+
+	while lx.pos < n {
+		if lx.failed {
+			lx.resync(token_start)
+			continue
+		}
+
+		token_start = lx.pos
+
 		b := lx.bytes.get(lx.pos)
 
 		if b == 32 {
@@ -1158,7 +1274,7 @@ export fn lex(file UInt32, source String) LexResult {
 			lx.fail(
 				"tabs are allowed only in indentation, and lone carriage returns not at all; use spaces between tokens, and line endings of LF or CRLF"
 			)
-			break
+			continue
 		}
 
 		if b == 13 {
@@ -1170,7 +1286,7 @@ export fn lex(file UInt32, source String) LexResult {
 			lx.fail(
 				"tabs are allowed only in indentation, and lone carriage returns not at all; use spaces between tokens, and line endings of LF or CRLF"
 			)
-			break
+			continue
 		}
 
 		if b == 10 {
@@ -1251,15 +1367,17 @@ export fn lex(file UInt32, source String) LexResult {
 			start := lx.pos
 			var end = start + 1
 			while end < n and is_ident_cont(lx.bytes.get(end)) { end += 1 }
+
+			at_margin := lx.col == 1
 			lx.at_line_start = false
 			lx.skip_plain(end)
 
 			word := source.view(start, lx.pos)
-			lx.tokens.push(
-				keyword_kind(word),
-				start.to_uint32() or 0,
-				lx.pos.to_uint32() or 0,
-			)
+			kind := keyword_kind(word)
+			if at_margin and starts_declaration(kind) and not lx.delims.is_empty() {
+				lx.cut_off_delimiters(start)
+			}
+			lx.tokens.push(kind, start.to_uint32() or 0, lx.pos.to_uint32() or 0)
 			continue
 		}
 
@@ -1297,29 +1415,34 @@ export fn lex(file UInt32, source String) LexResult {
 
 		if kind == TK_INVALID {
 			lx.fail_unexpected_char(b)
-			break
+			continue
 		}
 
 		if b == 40 or b == 91 or b == 123 {
 			lx.open_delim(b)
 		} else if b == 41 or b == 93 or b == 125 {
-			if not lx.close_delim(b) { break }
+			if not lx.close_delim(b) { continue }
 		}
 
 		void lx.advance()
 		lx.tokens.push(kind, start_u, lx.pos.to_uint32() or 0)
 	}
 
-	if not lx.failed and not lx.delims.is_empty() {
+	if lx.failed { lx.resync(token_start) }
+
+	if lx.has_lost or not lx.delims.is_empty() {
 		top := lx.delims.length() - 1
-		open := lx.delims[top]
+		open := if lx.has_lost { lx.lost_open } else { lx.delims[top] }
+		ol := if lx.has_lost { lx.lost_line } else { lx.delim_lines[top] }
+		oc := if lx.has_lost { lx.lost_col } else { lx.delim_cols[top] }
 		och := ascii_char(open)
 		ech := ascii_char(lex_closer_of(open))
-		ol := lx.delim_lines[top]
-		oc := lx.delim_cols[top]
 		lx.fail(
 			f"unterminated delimiter '{och}' opened at line {ol}:{oc}; add the matching '{ech}' before the end of the file"
 		)
+
+		// The parser reaching the end of the file has the same mistake to report.
+		lx.tokens.push(TK_INVALID, n.to_uint32() or 0, n.to_uint32() or 0)
 	}
 
 	eof := n.to_uint32() or 0

@@ -20,6 +20,8 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Compiler passes use the right algorithm and data structure for their input size](compiler-passes-use-the-right-algorithm-and-data-structure-f.md): keep passes linear (or n log n) in source size (`tools/scaling-check.ms`).
 - [A failed native becomes an `Error` in MIR, through core's one builder](native-failures-become-errors-in-mir-through-core.md): status, domain and words are built once in `core.ms`; back ends only return the raw failure.
 - [Stack growth is one MIR stage with two ops, run in every build](stack-growth-is-one-mir-stage-with-two-ops.md): `depth.ms` adds `stack.low` and `task.grow`; the backends only lower the ops.
+- [Inlined bodies are MIR scopes, so a fault trace keeps every frame](inlined-bodies-are-scopes-so-faults-keep-every-frame.md): `inline.ms` records scopes, LLVM writes ABI 3 tables, and a small recursive function unrolls once.
+- [A fault leaves by the same exit as a cancel, tested by an inline op](faults-leave-by-the-same-exit-as-cancels.md): promise faults give an error; trap paths post and return; `park.ms` seeds faults.
 - [Error is an indirect record, one pointer wide](error-is-an-indirect-record-one-pointer-wide.md): Rust-port design; the C port keeps `Error` inline, and why a re-enable was rejected.
 - [Evaluation order: receivers and operands are captured before later calls](evaluation-order-receivers-and-operands-are-captured-before.md): order local reads before mutating later calls.
 - [Fault locations name the failing operation's statement, without columns](fault-locations-name-the-failing-operation-s-statement-witho.md): fault capture and scope-end cleanup on unwind.
@@ -60,5 +62,25 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [The finite generic pass reports growing recursion](the-finite-generic-pass-mirrors-recursion-c-and-keeps-unbounded-types-uninstantiated.md): `check_finite.ms`, MS3040, `unbounded_structs`.
 - [The self-hosted checker resolves type aliases on first use](the-self-hosted-checker-resolves-aliases-on-first-use-in-their-own-module.md): `check_alias.ms`, `enter_module`, MS2002.
 - [The self-hosted ownership checker follows aliases, scopes and last uses](the-self-hosted-ownership-checker-follows-aliases-not-types.md): `compiler/own/src/check.ms` two-pass walk and the HIR facts it needs.
+- [The self-hosted compiler unwinds a cancelled task at the calls that may park](the-self-hosted-compiler-unwinds-a-cancelled-task-at-parking-calls.md): park analysis, the exit block, and what is not closed.
+- [A generic call reads lambda arguments after the other arguments](a-generic-call-reads-lambda-arguments-after-the-other-arguments.md): MS3080, optional function contexts, and what is still open.
+- [Self-hosted checks read shared data instead of copying it](self-hosted-checks-read-shared-data-instead-of-copying-it.md): module scopes, one check per input, per-file line index, `view_bytes`.
 - [Ownership and drops read one flow graph per function](ownership-and-drops-read-one-flow-graph-per-function.md): `compiler/flow` events, move states and liveness; the single source for diagnostics and drops.
 - [An extern type with no repr line is a one-word runtime handle](an-extern-type-without-a-repr-line-is-a-one-word-runtime-handle.md): why a handle read back empty or freed is a representation bug, not a drop bug.
+- [Self-hosted enums that contain themselves are boxed](self-hosted-enums-that-contain-themselves-are-boxed.md): `boxing.ms`, one pointer per boxed enum, drop glue loop, Cranelift word.
+- [List methods are hardcoded in check_methods](list-methods-are-hardcoded-in-check-methods.md): a stdlib method ms1 rejects must be added in three places.
+- [Call-argument errors share one wording module](call-argument-errors-share-one-wording-module.md): C's argument wording, return position, unknown-type reporting, std module hints.
+- [Map.update probes once in the self-hosted compiler](map-update-probes-once-in-the-self-hosted-compiler.md): `HK_MAP_UPDATE`, `MOP_MAP_UPDATE`, why a hit hashes once.
+- [Sorting with a closure calls the runtime sort](sorting-with-a-closure-calls-the-runtime-sort.md): `HK_LIST_SORT_CMP`, the compare thunk, why the HIR insertion sort was 65x slower.
+- [Methods with their own type parameters are instantiated at the call](methods-with-their-own-type-parameters-are-instantiated-at-the-call.md): `fn T.m[U]` was never checked; the call now infers `U` and instantiates.
+- [Parse errors recover per statement and per chunk](parse-errors-recover-per-statement-and-per-chunk.md): panic state, statement and declaration resync, lexer recovery, and which errors a chunk reports.
+- [`for` over a value with `next` calls it until null](for-over-iterators-calls-next-until-null.md): iterator loops were silently empty; the desugar, sets and `BytesBuilder.drain`.
+- [Bytes print as `Bytes(1, 255)`](bytes-print-as-bytes-with-their-elements.md): the missing case in `emit_to_string`; `Bytes.split` still missing.
+- [Operands of different types have their own diagnostic](operand-mismatch-has-its-own-diagnostic.md): MS3001 pair message and hints, ported from C.
+- [Generic bodies are checked where nothing calls them](generic-bodies-are-checked-where-nothing-calls-them.md): unused generics report like C; type-variable rules.
+- [Prelude methods on built-in collections](prelude-methods-on-built-in-collections.md): List/Map/Set methods the prelude writes resolve like C.
+- [Test bodies are checked with the program](test-bodies-are-checked-with-the-program.md): plain check reports errors inside test blocks.
+- [An inferred copy of a function keeps its defaults](an-inferred-copy-of-a-function-keeps-its-defaults.md): `alias := f` calls `f` directly; bound-method copies still lack defaults.
+- [Standard-library constants resolve like any other constant](stdlib-constants-are-not-special-cased-by-name.md): the `infinity`/`nan` name special case gave wrong values.
+- [Lookups in `Map[Int, V]` and `Map[String, V]` run as an inline probe](int-keyed-map-lookups-probe-in-line.md): one `alwaysinline` probe per slot shape in the LLVM emitter; sets still call the runtime.
+- [`for c in text.chars()` reads the text in place](for-over-chars-reads-the-text-in-place.md): no list of scalars; `String.length` and `is_empty` inline.

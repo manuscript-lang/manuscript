@@ -418,11 +418,11 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 	}
 
 	var cands = cx.locals.keys().filter(k => not k.starts_with("__"))
-	cands.extend(cx.consts.keys())
-	cands.extend(cx.const_exprs.keys())
-	cands.extend(cx.fn_index.keys().filter(k => not k.contains("__")))
-	cands.extend(cx.struct_index.keys())
-	cands.extend(cx.enum_index.keys())
+	cands.extend(cx.scopes[cx.scope_mod].consts.keys())
+	cands.extend(cx.scopes[cx.scope_mod].const_exprs.keys())
+	cands.extend(cx.fn_names().filter(k => not k.contains("__")))
+	cands.extend(cx.scopes[cx.scope_mod].structs.keys())
+	cands.extend(cx.scopes[cx.scope_mod].enums.keys())
 
 	near := suggest_closest(name, cands)
 
@@ -450,6 +450,77 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 		Span(0, 0, 0),
 		"",
 	)
+}
+
+// The module name below `@std/` without its package folder and extension: `net/http.ms`
+// is `http`.
+fn module_stem(name String) String {
+	path := if name.ends_with(".ms") {
+		name.slice(0, name.length() - 3)
+	} else {
+		name.clone()
+	}
+	if path == "test/test" or path == "test/bench" { return after_last_slash(path) }
+
+	for package in [
+		"collections/", "concurrency/", "data/", "io/", "math/", "net/", "os/"
+	] {
+		if path.starts_with(package) {
+			return path.slice(package.length(), path.length())
+		}
+	}
+	return path
+}
+
+fn after_last_slash(text String) String {
+	at := text.last_index_of("/")
+	if at == null { return text.clone() }
+
+	return text.slice(at + 1, text.length())
+}
+
+// The bundled module a missing module path most likely meant: the same file under
+// another folder, else the one whose stem is closest. `written` is the path below
+// `@std/`.
+fn suggest_module(cx Checker, written String) String? {
+	names := cx.std_exports.modules.map(sm => sm.slice(5, sm.length()).clone())
+	stems := names.map(n => module_stem(n))
+	closest := suggest_closest(module_stem(written), stems)
+	base := after_last_slash(written)
+	for n in names {
+		if after_last_slash(n) == base { return n.clone() }
+	}
+	if closest == null { return null }
+
+	for n in names {
+		if module_stem(n) == closest { return n.clone() }
+	}
+	return null
+}
+
+// What follows "unknown standard module" for a path no bundled module has, when `name`
+// was imported from it: the module that fits it, else the one that exports `name`.
+fn unknown_module_hint(cx Checker, spec, name String) String {
+	written := if spec.starts_with("@std/") {
+		spec.slice(5, spec.length())
+	} else {
+		spec.clone()
+	}
+	chosen := suggest_module(cx, written)
+	var fits = false
+	if chosen != null {
+		fits = (cx.std_exports.exported.get(f"@std/{chosen}") or Set[String]()).contains(
+			name
+		)
+	}
+
+	elsewhere := cx.std_exports.any_map.get(name)
+	if not fits and elsewhere != null and not is_prelude_type_name(name) {
+		return f"; {name} is exported by another standard module, so write: import {name} from \"{elsewhere}\""
+	}
+	if chosen != null { return f"; did you mean '@std/{chosen}'?" }
+
+	return ""
 }
 
 export fn report_unknown_type(var cx Checker, move span Span, name String) Void {
@@ -523,8 +594,8 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 		"Comparable", "Hashable", "Clonable", "Result", "Error", "List", "Map", "Set",
 		"ListEntry", "MapEntry"
 	]
-	cands.extend(cx.struct_index.keys())
-	cands.extend(cx.enum_index.keys())
+	cands.extend(cx.scopes[cx.scope_mod].structs.keys())
+	cands.extend(cx.scopes[cx.scope_mod].enums.keys())
 	cands.extend(cx.type_subst.keys())
 
 	near := suggest_closest(name, cands)
@@ -585,13 +656,13 @@ fn is_known_type_name(cx Checker, name String) Bool {
 	if cx.type_subst.contains(
 		name
 	) { return true }
-	if cx.struct_index.contains(
+	if cx.struct_id(
 		name
-	) { return true }
-	if cx.enum_index.contains(
+	) != null { return true }
+	if cx.enum_id(
 		name
-	) { return true }
-	if cx.alias_index.contains(name) { return true }
+	) != null { return true }
+	if cx.alias_id(name) != null { return true }
 
 	return false
 }
@@ -699,7 +770,7 @@ export fn report_unknown_member(
 			members.extend(st.field_names.clone())
 
 			prefix := f"{st.name}__"
-			for fk in cx.fn_index.keys() {
+			for fk in cx.fn_names() {
 				if fk.starts_with(prefix) {
 					members.append(fk.slice(prefix.length(), fk.length()))
 				}
@@ -711,7 +782,7 @@ export fn report_unknown_member(
 		if idx >= 0 and idx < cx.hir.enums.length() {
 			en := cx.hir.enums[idx]
 			prefix := f"{en.name}__"
-			for fk in cx.fn_index.keys() {
+			for fk in cx.fn_names() {
 				if fk.starts_with(prefix) {
 					members.append(fk.slice(prefix.length(), fk.length()))
 				}
@@ -754,9 +825,9 @@ export fn report_unknown_member(
 		members.extend(
 			[
 				"all", "any", "append", "append_all", "clone", "concat", "contains",
-				"drop", "extend", "filter", "find", "first", "get", "is_empty", "join",
-				"last", "length", "map", "pop", "remove", "reverse", "reversed",
-				"slice", "sort", "sorted", "take"
+				"distinct", "drop", "extend", "filter", "find", "first", "get",
+				"is_empty", "join", "last", "length", "map", "pop", "remove", "reverse",
+				"reversed", "slice", "sort", "sorted", "take"
 			]
 		)
 	} else if is_map_ty(recv_ty) {
@@ -1154,16 +1225,7 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 					if has_with_ms {
 						msg = f"unknown standard module {spec}; did you mean '{spec}.ms'? Import paths end in .ms"
 					} else {
-						alt := cx.std_exports.any_map.get(orig)
-
-						if alt != null {
-							msg = f"unknown standard module {spec}; {orig} is exported by another standard module, so write: import {orig} from \"{alt}\""
-						} else {
-							near_mod := suggest_closest(spec, cx.std_exports.modules)
-							if near_mod != null {
-								msg = f"unknown standard module {spec}; did you mean '{near_mod}'?"
-							}
-						}
+						msg = f"{msg}{unknown_module_hint(cx, spec, orig)}"
 					}
 
 					cx.hir.diags.append(

@@ -37,6 +37,7 @@ import (
 	is_result_ty,
 	is_set_ty,
 	is_struct_ty,
+	list_idx,
 	map_idx,
 	nullable_inner,
 	set_idx,
@@ -55,6 +56,17 @@ export fn intern_set_ty(var cx Checker, elem UInt32) UInt32 {
 }
 
 export fn set_elem(cx Checker, sty UInt32) UInt32 => cx.hir.map_keys[set_idx(sty)]
+
+// The type arguments of a built-in generic: `List[T]` has one, `Map[K, V]` two.
+export fn builtin_type_args(cx Checker, ty UInt32) List[UInt32] {
+	if is_list_ty(ty) { return [cx.hir.list_elems[list_idx(ty)]] }
+	if is_set_ty(ty) { return [set_elem(cx, ty)] }
+	if is_map_ty(ty) {
+		return [cx.hir.map_keys[map_idx(ty)], cx.hir.map_vals[map_idx(ty)]]
+	}
+
+	return []
+}
 
 export fn infer_type_bindings(
 	var cx Checker,
@@ -102,13 +114,18 @@ export fn infer_type_bindings(
 	ex := pt_ast.rhs(pt_node).to_int()
 
 	if name_id == 0 and ex + 1 < pt_ast.extra.length() {
-		if pt_ast.extra[ex] == 2 and is_nullable_ty(actual_ty) {
+		// `T?` takes an optional or a plain `T`, which converts to it.
+		if pt_ast.extra[ex] == 2 {
 			infer_type_bindings(
 				cx,
 				pt_ast,
 				pt_mod,
 				pt_ast.extra[ex + 1],
-				nullable_inner(actual_ty),
+				if is_nullable_ty(actual_ty) {
+					nullable_inner(actual_ty)
+				} else {
+					actual_ty
+				},
 				tparam_set,
 				inferred,
 			)
@@ -250,10 +267,10 @@ export fn infer_type_bindings(
 		and pt_ast.extra[ex + 1] > 0
 	) {
 		st := cx.hir.structs[struct_idx(actual_ty)].clone()
-		expected_base := if pt_mod >= 0 and pt_mod < cx.mod_struct_scopes.length() {
-			cx.mod_struct_scopes[pt_mod].get(tname)
+		expected_base := if pt_mod >= 0 and pt_mod < cx.scopes.length() {
+			cx.scopes[pt_mod].structs.get(tname)
 		} else {
-			cx.struct_index.get(tname)
+			cx.struct_id(tname)
 		}
 
 		if expected_base != null and st.generic_base == expected_base {
@@ -305,7 +322,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 
 				if sep != null {
 					mname := full.slice(sep + 2, full.length())
-					cfid := cx.fn_index.get(f"{cs_name}__{mname}")
+					cfid := cx.fn_id(f"{cs_name}__{mname}")
 					if cfid != null {
 						cx.pending_funcs.append(cfid)
 					}

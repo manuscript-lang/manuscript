@@ -17,7 +17,7 @@
 // them would not end, so the checker leaves them uninstantiated.
 import (
 	read_fn_param_type_node, read_fn_ret_node from "./check_helpers.ms",
-	Checker, NameScope from "./check_state.ms",
+	Checker, ModuleScope from "./check_state.ms",
 	AST_NONE,
 	Ast,
 	NK_ENUM_DECL,
@@ -86,7 +86,7 @@ type Walk {
 	report FiniteReport = FiniteReport()
 }
 
-fn shape_of(ast Ast, node UInt32, scope NameScope, owner Owner) Shape {
+fn shape_of(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
 	if node == AST_NONE { return Shape("", []) }
 
 	if ast.tag(node) == NK_TYPE_FN {
@@ -105,7 +105,7 @@ fn shape_of(ast Ast, node UInt32, scope NameScope, owner Owner) Shape {
 }
 
 // A written `Name`, `Name[Args]`, `T?`, `T!` or `A | B`.
-fn reference_shape(ast Ast, node UInt32, scope NameScope, owner Owner) Shape {
+fn reference_shape(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
 	name_id := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
 	has_extra := ex + 1 < ast.extra.length()
@@ -138,7 +138,7 @@ fn reference_shape(ast Ast, node UInt32, scope NameScope, owner Owner) Shape {
 	return Shape(head_of(name, scope, owner), args)
 }
 
-fn head_of(name String, scope NameScope, owner Owner) String {
+fn head_of(name String, scope ModuleScope, owner Owner) String {
 	if owner.params.contains(
 		name
 	) { return f"param:{owner.key}.{name}" }
@@ -203,7 +203,7 @@ fn collect_fields(
 	owner Int,
 	ast Ast,
 	decl UInt32,
-	scope NameScope,
+	scope ModuleScope,
 	file UInt32,
 	by_key Map[String, Int],
 ) Void {
@@ -225,7 +225,7 @@ fn collect_cases(
 	owner Int,
 	ast Ast,
 	decl UInt32,
-	scope NameScope,
+	scope ModuleScope,
 	file UInt32,
 	by_key Map[String, Int],
 ) Void {
@@ -264,7 +264,7 @@ fn collect_operations(
 	owner Int,
 	ast Ast,
 	decl UInt32,
-	scope NameScope,
+	scope ModuleScope,
 	by_key Map[String, Int],
 ) Void {
 	ex := ast.rhs(decl).to_int()
@@ -382,7 +382,7 @@ fn visit(var walk Walk, id Int, args List[Shape]) Void {
 	walk.nodes[id].active = []
 }
 
-fn key_of(ast Ast, decl UInt32, scope NameScope) String {
+fn key_of(ast Ast, decl UInt32, scope ModuleScope) String {
 	name := ast.strings.get(ast.lhs(decl)).clone()
 	if ast.tag(
 		decl
@@ -395,7 +395,7 @@ fn key_of(ast Ast, decl UInt32, scope NameScope) String {
 // `scopes[m]` give, and reports each mention that makes a recursive application grow.
 export fn check_finite_types(
 	asts List[Ast],
-	scopes List[NameScope],
+	scopes List[ModuleScope],
 	user List[Bool],
 ) FiniteReport {
 	var walk = Walk(nodes: [])
@@ -470,14 +470,7 @@ export fn check_finite_types(
 // keeps the declarations on its cycle from being instantiated. The names of each module
 // are the scopes the checker holds.
 export fn report_finite_types(var cx Checker, user List[Bool]) Void {
-	scopes := (0..cx.mod_asts.length()).map(
-		m => NameScope(
-			cx.mod_struct_scopes[m].clone(),
-			cx.mod_enum_scopes[m].clone(),
-			Map[String, UInt32](),
-		)
-	)
-	found := check_finite_types(cx.mod_asts, scopes, user)
+	found := check_finite_types(cx.mod_asts, cx.scopes, user)
 	for f in found.findings {
 		cx.report(f.span.clone(), "MS3040", f.message.clone())
 	}

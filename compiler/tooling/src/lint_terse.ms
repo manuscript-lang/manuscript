@@ -137,7 +137,10 @@ fn index_loop(scan Scan, stmt UInt32, var findings List[LintFinding]) Void {
 	reads := reads_of(scan, body_of(scan, stmt), name)
 	region_start := start_of(scan, stmt).to_int()
 	region_end := ast.span(stmt).end.to_int()
-	region := scan.source.to_bytes().view(region_start, region_end).decode_utf8() or ""
+	region := (
+		scan.source.view_bytes().view(region_start, region_end).decode_utf8()
+		or ""
+	)
 	indexed := count_in(region, f"{array}[{name}]")
 
 	if reads > 0 and reads == indexed and scan.enclosing != "for_each" {
@@ -196,7 +199,7 @@ fn empty_list(scan Scan, value UInt32) Bool {
 fn adds_in_place(scan Scan, stmt UInt32, name String) Bool {
 	start := start_of(scan, stmt).to_int()
 	rest := (
-		scan.source.to_bytes().view(
+		scan.source.view_bytes().view(
 			start,
 			scan.ast.span(stmt).end.to_int(),
 		).decode_utf8()
@@ -371,7 +374,7 @@ fn default_then_reassign(
 	if later > 0 or reads > 0 { return }
 
 	from := start_of(scan, first)
-	bytes := scan.source.to_bytes()
+	bytes := scan.source.view_bytes()
 	var to = last_end(scan, replacement).to_int()
 	while (
 		to < bytes.length()
@@ -442,7 +445,7 @@ fn trailing_return(scan Scan, decl UInt32, var findings List[LintFinding]) Void 
 	redundant := if bare { not result } else { result and ok_unit(scan, value) }
 	if not redundant { return }
 
-	bytes := scan.source.to_bytes()
+	bytes := scan.source.view_bytes()
 	var from = start_of(scan, last).to_int()
 	var to = if value == 0 { from + 6 } else { last_end(scan, value).to_int() }
 	while from > 0 and (bytes[from - 1] == 32 or bytes[from - 1] == 9) {

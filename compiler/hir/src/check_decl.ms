@@ -153,10 +153,12 @@ export fn check_ast_impl(ast Ast) HirModule {
 			val := eval_const_int(ast, ast.extra[ex + 2])
 
 			if val != null {
-				cx.consts[cname.clone()] = val
+				cx.scopes[0].consts[cname.clone()] = val
 
 				cty := resolve_type_node(cx, ast, ast.extra[ex + 1])
-				cx.const_types[cname] = if cty != TY_ERROR { cty } else { TY_INT }
+				cx.scopes[0].const_types[cname] = (
+					if cty != TY_ERROR { cty } else { TY_INT }
+				)
 			} else {
 				non_int_const_decls.append(decl)
 			}
@@ -167,7 +169,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		if tag == NK_TYPE_DECL or tag == NK_INTERFACE_DECL or tag == NK_EXTERN_TYPE {
 			sname := ast.strings.get(ast.lhs(decl)).clone()
 			sid := cx.hir.structs.length().to_uint32() or 0
-			cx.struct_index[sname.clone()] = sid
+			cx.scopes[0].structs[sname.clone()] = sid
 			cx.hir.structs.append(
 				HirStruct(
 					sid,
@@ -187,16 +189,13 @@ export fn check_ast_impl(ast Ast) HirModule {
 		if tag == NK_ENUM_DECL {
 			ename := ast.strings.get(ast.lhs(decl)).clone()
 			eid := cx.hir.enums.length().to_uint32() or 0
-			cx.enum_index[ename.clone()] = eid
+			cx.scopes[0].enums[ename.clone()] = eid
 			cx.hir.enums.append(HirEnum(eid, ename, [], [], [], []))
 		}
 	}
 
+	cx.scopes[0].aliases = register_module_aliases(cx, 0, ast)
 	cx.mod_asts = [ast.clone()]
-	cx.mod_struct_scopes = [cx.struct_index.clone()]
-	cx.mod_enum_scopes = [cx.enum_index.clone()]
-	cx.alias_index = register_module_aliases(cx, 0, ast)
-	cx.mod_alias_scopes = [cx.alias_index.clone()]
 	report_finite_types(cx, [true])
 
 	for decl in ast.decls {
@@ -208,7 +207,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		if recv_idx >= ast.extra.length() or ast.extra[recv_idx] == 0 { continue }
 
 		rname := ast.strings.get(ast.extra[recv_idx]).clone()
-		rsid := cx.struct_index.get(rname)
+		rsid := cx.struct_id(rname)
 		if rsid != null {
 			cx.struct_method_decls[rsid.to_int()].append(MethodDeclRef(0, decl))
 		}
@@ -219,7 +218,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 
 		if tag == NK_ENUM_DECL {
 			ename := ast.strings.get(ast.lhs(decl)).clone()
-			eid := cx.enum_index.get(ename) or 0
+			eid := cx.enum_id(ename) or 0
 			populate_enum_cases(cx, ast, decl, eid)
 			continue
 		}
@@ -227,7 +226,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		if tag != NK_TYPE_DECL { continue }
 
 		sname := ast.strings.get(ast.lhs(decl)).clone()
-		sid := cx.struct_index.get(sname) or 0
+		sid := cx.struct_id(sname) or 0
 		ex := ast.rhs(decl).to_int()
 		fc := ast.extra[ex + 1].to_int()
 		var fnames = List[String]()
@@ -276,7 +275,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 	for decl in ast.decls {
 		if ast.tag(decl) != NK_TYPE_ALIAS { continue }
 
-		aid := cx.alias_index.get(ast.strings.get(ast.lhs(decl)))
+		aid := cx.alias_id(ast.strings.get(ast.lhs(decl)))
 		if aid != null { check_alias_decl(cx, aid) }
 	}
 
@@ -324,7 +323,6 @@ export fn check_ast_impl(ast Ast) HirModule {
 				}
 				mmangled := f"{iname}__{mname}"
 				mid_fn := cx.hir.funcs.length().to_uint32() or 0
-				cx.fn_index[mmangled.clone()] = mid_fn
 				cx.method_fns[mmangled.clone()] = mid_fn
 				cx.hir.structs[struct_idx(rty)].iface_methods.append(mid_fn)
 				cx.body_nodes.append(AST_NONE)
@@ -464,7 +462,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.type_subst = Map[String, UInt32]()
 
 		id := cx.hir.funcs.length().to_uint32() or 0
-		cx.fn_index[name.clone()] = id
+		cx.scopes[0].fns[name.clone()] = id
 		cx.hir.funcs.append(
 			HirFunc(
 				id: id,
@@ -564,6 +562,9 @@ export fn check_ast_impl(ast Ast) HirModule {
 		}
 
 		cx.type_subst = Map[String, UInt32]()
+		if not cx.hir.funcs[i].is_extern {
+			cx.record_unwind_closes(i.to_uint32() or 0, cx.hir.funcs[i].span.clone())
+		}
 		cx.hir.funcs[i].purity = cx.current_purity
 		cx.hir.funcs[i].local_names = cx.local_names.clone()
 		cx.hir.funcs[i].local_types = cx.local_types.clone()

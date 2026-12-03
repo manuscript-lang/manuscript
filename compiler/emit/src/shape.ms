@@ -25,6 +25,7 @@ import (
 	MIR_TY_UINT64,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
+	MirEnum,
 	MirModule,
 	mir_result_err,
 	mir_result_ok
@@ -179,9 +180,12 @@ export fn llvm_ty(module MirModule, ty UInt32) String {
 
 	if ty >= MIR_TY_MAP_BASE { return "%MsMap" }
 	if ty >= MIR_TY_LIST_BASE { return "%MsList" }
+
 	if ty >= MIR_TY_ENUM_BASE {
-		return f"%enum.{module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].name}"
+		en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
+		return if en.boxed { "ptr" } else { f"%enum.{en.name}" }
 	}
+
 	if ty == MIR_TY_VOID { return "void" }
 	if ty == MIR_TY_BOOL { return "i1" }
 	if ty == MIR_TY_STRING or ty == 15 { return "%MsString" }
@@ -239,6 +243,60 @@ fn offsets_of(module MirModule, tys List[UInt32], start Int) List[Int] {
 
 fn slot_ty(ty UInt32) UInt32 => if ty == MIR_TY_VOID { MIR_TY_UINT8 } else { ty }
 
+// The tag and every case's fields, as `%enum.T` lays them out: the value of an inline
+// enum, and the heap block a boxed enum points to.
+export fn enum_block_layout(module MirModule, en MirEnum) Layout {
+	if not en.boxed {
+		return place(module, en.flat_field_types.map(t => slot_ty(t)), 8, 8)
+	}
+
+	var size = 8
+
+	for ci in 0..en.case_names.length() {
+		cs := boxed_case_size(module, en, ci)
+		if cs > size { size = cs }
+	}
+
+	return Layout(size, 8)
+}
+
+fn case_stop(en MirEnum, ci Int) Int {
+	if ci + 1 < en.case_flat_offsets.length() {
+		return en.case_flat_offsets[ci + 1].to_int()
+	}
+	return en.flat_field_types.length()
+}
+
+fn case_field_types(en MirEnum, ci Int) List[UInt32] {
+	return (en.case_flat_offsets[ci].to_int()..case_stop(en, ci)).map(
+		fi => slot_ty(en.flat_field_types[fi])
+	)
+}
+
+// A boxed enum's block holds the tag, then only the fields of the case it is, so the
+// cases share the space after the tag and a block is as big as its case needs. These
+// are the byte offsets of every flat field, in the case that owns it.
+export fn boxed_field_offsets(module MirModule, en MirEnum) List[Int] {
+	var out = List[Int]()
+	for ci in 0..en.case_names.length() {
+		out.extend(offsets_of(module, case_field_types(en, ci), 8))
+	}
+	return out
+}
+
+// The bytes of a block of case `ci` of a boxed enum.
+export fn boxed_case_size(module MirModule, en MirEnum, ci Int) Int {
+	return place(module, case_field_types(en, ci), 8, 8).size
+}
+
+// Whether `ty` is an enum stored as one pointer to a heap block.
+export fn is_boxed_enum(module MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
+
+	idx := (ty - MIR_TY_ENUM_BASE).to_int()
+	return idx < module.enums.length() and module.enums[idx].boxed
+}
+
 // Size and alignment of `llvm_ty(ty)` under LLVM's default data layout.
 export fn layout_of(module MirModule, ty UInt32) Layout {
 	if ty >= MIR_TY_RESULT_BASE {
@@ -268,7 +326,9 @@ export fn layout_of(module MirModule, ty UInt32) Layout {
 
 	if ty >= MIR_TY_ENUM_BASE {
 		en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
-		return place(module, en.flat_field_types.map(t => slot_ty(t)), 8, 8)
+		if en.boxed { return Layout(8, 8) }
+
+		return enum_block_layout(module, en)
 	}
 
 	if ty == MIR_TY_BOOL or ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 or ty == MIR_TY_VOID {
@@ -470,9 +530,20 @@ fn alternative_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) 
 	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].clone()
 	s.kind = SK_ALTERNATIVE
 	if is_json_tree(module, ty) { s.flags = 16 }
+
+	if en.boxed {
+		// The slot holds a pointer to a block laid out as the inline value would be.
+		s.flags = 1
+		s.value = enum_block_layout(module, en).size
+	}
+
 	s.name = add_name(b, en.name)
 
-	offs := offsets_of(module, en.flat_field_types.map(t => slot_ty(t)), 8)
+	offs := if en.boxed {
+		boxed_field_offsets(module, en)
+	} else {
+		offsets_of(module, en.flat_field_types.map(t => slot_ty(t)), 8)
+	}
 	ncases := en.case_names.length()
 	var kids = List[Int]()
 	var fnames = List[Int]()

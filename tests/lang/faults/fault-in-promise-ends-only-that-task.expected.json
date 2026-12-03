@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "overflow ok=false\nindex ok=false\ndivision ok=false\ndeep ok=false\nclosure ok=false\npanic ok=false\nfine ok=true\n",
+    "stderr": ""
+  }
+}
