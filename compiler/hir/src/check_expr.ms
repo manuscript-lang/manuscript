@@ -1226,7 +1226,13 @@ fn try_bound_method(
 				wpnames.append(pn.clone())
 				wptypes.append(pt)
 				wpvars.append(pv)
-				wpdefs.append(HIR_NONE)
+				wpdefs.append(
+					if k < mf.param_defaults.length() {
+						mf.param_defaults[k]
+					} else {
+						HIR_NONE
+					}
+				)
 				wlnames.append(pn)
 				wltypes.append(pt)
 				wlmut.append(pv)
@@ -1246,13 +1252,41 @@ fn try_bound_method(
 				)
 			}
 
-			cex := cx.hir.push_extra(call_args.length().to_uint32() or 0)
-			for ca in call_args {
-				_p := cx.hir.push_extra(ca)
-			}
-			cx.note_status_call(fid)
+			var call_h UInt32 = 0
 
-			call_h := cx.hir.add_node(HK_CALL, mf.ret_type, fid, cex, span.clone())
+			if cx.iface_types.contains(tty) {
+				var midx UInt32 = 0
+				imethods := cx.hir.structs[struct_idx(tty)].iface_methods
+
+				for mi_i in 0..imethods.length() {
+					if imethods[mi_i] == fid {
+						midx = mi_i.to_uint32() or 0
+						break
+					}
+				}
+
+				hir_ex := cx.hir.push_extra(midx)
+				_f := cx.hir.push_extra(fid)
+				_ac := cx.hir.push_extra((call_args.length() - 1).to_uint32() or 0)
+				for ci in 1..call_args.length() {
+					_p := cx.hir.push_extra(call_args[ci])
+				}
+				call_h = cx.hir.add_node(
+					HK_IFACE_CALL,
+					mf.ret_type,
+					self_v,
+					hir_ex,
+					span.clone(),
+				)
+			} else {
+				cex := cx.hir.push_extra(call_args.length().to_uint32() or 0)
+				for ca in call_args {
+					_p := cx.hir.push_extra(ca)
+				}
+				cx.note_status_call(fid)
+				call_h = cx.hir.add_node(HK_CALL, mf.ret_type, fid, cex, span.clone())
+			}
+
 			var stmt_h UInt32 = 0
 
 			if mf.ret_type == TY_VOID {
@@ -1264,9 +1298,19 @@ fn try_bound_method(
 			bex := cx.hir.push_extra(stmt_h)
 			blk_h := cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 1, span.clone())
 			wfid := cx.hir.funcs.length().to_uint32() or 0
+			src_mod := if fid.to_int() < cx.body_mod_ids.length() {
+				cx.body_mod_ids[fid.to_int()]
+			} else {
+				0
+			}
+			src_decl := if fid.to_int() < cx.fn_decl_nodes.length() {
+				cx.fn_decl_nodes[fid.to_int()]
+			} else {
+				AST_NONE
+			}
 			cx.body_nodes.append(AST_NONE)
-			cx.body_mod_ids.append(0)
-			cx.fn_decl_nodes.append(AST_NONE)
+			cx.body_mod_ids.append(src_mod)
+			cx.fn_decl_nodes.append(src_decl)
 			cx.fn_substs.append(Map[String, UInt32]())
 			cx.hir.funcs.append(
 				HirFunc(
@@ -3554,6 +3598,9 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 		if tag == NK_LET and cx.hir.tag(init) == HK_FN_VALUE {
 			cx.known_callees[f"{cx.current_fn}#{id}"] = cx.hir.lhs(init)
+		}
+		if tag == NK_LET and cx.hir.tag(init) == HK_CLOSURE {
+			cx.closure_funcs[f"{cx.current_fn}#{id}"] = cx.hir.lhs(init)
 		}
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
 	}
@@ -7723,6 +7770,57 @@ fn check_call(
 			0,
 			span.clone(),
 		)
+		cfid := cx.closure_funcs.get(f"{cx.current_fn}#{local_fn}")
+
+		if cfid != null and cfid.to_int() < cx.hir.funcs.length() {
+			fn_info := cx.hir.funcs[cfid.to_int()].clone()
+			f_mod := if cfid.to_int() < cx.body_mod_ids.length() {
+				cx.body_mod_ids[cfid.to_int()]
+			} else {
+				-1
+			}
+			f_decl := if cfid.to_int() < cx.fn_decl_nodes.length() {
+				cx.fn_decl_nodes[cfid.to_int()]
+			} else {
+				AST_NONE
+			}
+			has_defs := (
+				f_decl != AST_NONE
+				or fn_info.param_defaults.any(d => d != HIR_NONE)
+			)
+
+			if (
+				has_defs
+				and fn_info.param_names.length() >= 1
+				and fn_info.param_names[0] == "__env"
+			) {
+				resolved := resolve_call_args(
+					cx,
+					ast,
+					ex,
+					fn_info.param_names,
+					fn_info.param_types,
+					fn_info.param_is_var,
+					fn_info.param_defaults,
+					1,
+					name,
+					span.clone(),
+					f_mod,
+					f_decl,
+					false,
+				)
+				hir_ex := cx.hir.push_extra(resolved.length().to_uint32() or 0)
+				for a in resolved { _p := cx.hir.push_extra(a) }
+				return cx.hir.add_node(
+					HK_INDIRECT_CALL,
+					fn_info.ret_type,
+					callee_h,
+					hir_ex,
+					span,
+				)
+			}
+		}
+
 		return emit_indirect_call(
 			cx,
 			ast,

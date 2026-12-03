@@ -845,3 +845,39 @@ test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, pr
 	expect_true(hir.diags[6].has_fix)?
 	expect_equal(hir.diags[6].fix_replacement, "null")?
 }
+
+test "interface operation defaults work through generic bounds, views, and bound method values" {
+	src := """
+		type Opts {
+			n Int = 0
+		}
+
+		interface Svc {
+			fn run(program String, options Opts = Opts()) Int
+		}
+
+		type Cap {
+			tag Int
+		}
+
+		fn Cap.run(program String, options Opts = Opts()) Int {
+			return options.n + 1
+		}
+
+		fn generic_run[T Svc](service T) Int {
+			return service.run("fake")
+		}
+
+		fn demo() Int {
+			a := generic_run(Cap(1))
+			view Svc := Cap(1)
+			b := view.run("x")
+			value := view.run
+			c := value("x")
+			d := value("x", Opts(n: 5))
+			return a + b + c + d
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
