@@ -77,6 +77,7 @@ export fn type_desc_sym(ty UInt32) String {
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		return f"@.desc_struct.{ty - MIR_TY_STRUCT_BASE}"
 	}
+	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE { return "@.desc_fn" }
 
 	return "@msrt_desc_int"
 }

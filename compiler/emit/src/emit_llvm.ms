@@ -3370,6 +3370,11 @@ export fn emit_llvm_ir(module MirModule) String {
 			"@.desc_i32 = private unnamed_addr constant %MsTypeDesc { i32 4, i32 4, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
 		)
 
+		// A function value is a code pointer and an environment pointer.
+		lines.append(
+			"@.desc_fn = private unnamed_addr constant %MsTypeDesc { i32 16, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
+		)
+
 		for si in 0..module.structs.length() {
 			st := module.structs[si]
 
