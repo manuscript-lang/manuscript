@@ -145,7 +145,10 @@ import (
 	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
 	PURITY_TOTAL from "./hir.ms",
-	report_unknown_case, report_unknown_member from "./member_hint.ms",
+	report_type_member,
+	report_unknown_case,
+	report_unknown_member,
+	type_named_before_member from "./member_hint.ms",
 	check_type_node_unknowns,
 	is_prelude_type_name,
 	report_ambiguous_case,
@@ -4411,6 +4414,23 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		var lhs_ast = ast.lhs(node)
 		fname := ast.strings.get(ast.rhs(node)).clone()
 
+		// `Optional[Int].null`: an Optional has no qualified cases.
+		if (
+			ast.tag(lhs_ast) == NK_TYPE_APPLY
+			and ast.tag(ast.lhs(lhs_ast)) == NK_IDENT
+			and ast.strings.get(ast.lhs(ast.lhs(lhs_ast))) == "Optional"
+		) {
+			report_type_member(
+				cx,
+				span.clone(),
+				make_nullable_ty(TY_INT),
+				"Optional",
+				fname,
+				false,
+			)
+			return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, 0, 0, span)
+		}
+
 		// `Opt[Int].None` names the instance the case belongs to.
 		if ast.tag(lhs_ast) == NK_TYPE_APPLY {
 			written := written_enum_ty(cx, ast, lhs_ast)
@@ -4455,6 +4475,13 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					false,
 				)
 				return cx.hir.add_node(HK_ENUM_INIT, TY_ERROR, 0, 0, span)
+			}
+
+			named := type_named_before_member(cx, ename)
+
+			if named != null {
+				report_type_member(cx, span.clone(), named, ename, fname, false)
+				return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, 0, 0, span)
 			}
 		}
 
@@ -4734,6 +4761,12 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			if ast.tag(recv_ast) == NK_IDENT {
 				ename := ast.strings.get(ast.lhs(recv_ast)).clone()
 				eid := cx.enum_id(ename)
+				named := if eid == null { type_named_before_member(cx, ename) } else { null }
+
+				if named != null {
+					report_type_member(cx, span.clone(), named, ename, mname, true)
+					return cx.hir.add_node(HK_ENUM_INIT, TY_ERROR, 0, 0, span)
+				}
 
 				if eid != null {
 					en := cx.hir.enums[eid.to_int()].clone()
@@ -5992,10 +6025,20 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	// A match on a name nothing declares has arms that cannot be understood: C walks
 	// them for their types but reads no names in them.
 	scrut_tag := ast.tag(ast.lhs(node))
+
+	// A name whose type is unknown (a parameter declared with an unknown type) has arms
+	// no better understood.
 	unknown_scrutinee := (
 		(scrut_tag == NK_CALL or scrut_tag == NK_IDENT)
-		and cx.hir.diags.length() > before
-		and cx.hir.diags[before].message.starts_with("unknown binding ")
+		and (
+			scrut_ty == TY_ERROR
+			or (
+				cx.hir.diags.length() > before
+				and cx.hir.diags[before].message.starts_with(
+					"unknown binding "
+				)
+			)
+		)
 	)
 
 	if unknown_scrutinee {
