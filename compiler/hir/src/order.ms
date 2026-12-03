@@ -70,10 +70,7 @@ export fn order_diagnostics(var diags List[Diagnostic], bodies List[UInt32] = []
 	n := diags.length()
 	if n <= 1 { return }
 
-	var placed = List[Placed]()
-	for k in 0..n {
-		placed.append(place(diags[k], k, bodies))
-	}
+	var placed = (0..n).map(k => place(diags[k], k, bodies))
 	placed.sort(placed_compare)
 
 	var kept = List[Diagnostic]()
