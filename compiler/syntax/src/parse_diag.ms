@@ -361,3 +361,23 @@ export fn pipe_step_error(found_kind UInt8, found_text String) String {
 
 	return f"a pipe step is a function name, a call without its first argument, or a '.method' step; write x | f, x | f(a: 1), or x | .method(a: 1), found {dn}{hint}"
 }
+
+export WHILE_BINDING_MSG String := "while takes a condition, not a binding; to loop while a value is present write 'while true { ... }', test it inside with 'if value != null { ... }' (or 'if name := result { ... }'), and leave with 'else { break }'"
+export FOR_VAR_MSG String := "a loop element is read-only, so 'for' takes no 'var'; to change the elements, loop over their positions: 'for i in 0..items.length() { items[i].update() }'"
+export IF_LET_MSG String := "'if let' was removed; test an Optional with 'if value != null { ... }', or unwrap a Result with 'if value := result { ... }'"
+export ENUM_BODY_MSG String := "enum variants have no field or method bodies; write 'Name' or 'Name(field: Type)', use 'type' for type fields, and write methods after the enum as 'fn Name.method(...)'"
+export ENUM_DEFAULT_MSG String := "enum variants cannot have defaults; write 'Name' or 'Name(field Type)' and supply payload values when constructing a variant"
+export ENUM_ELLIPSIS_MSG String := "an enum must declare at least one variant; replace '...' with 'Name' or 'Name(field Type)'"
+export ENUM_EMPTY_MSG String := "an enum must declare at least one variant; write 'Name' or 'Name(field Type)' inside the braces"
+export EXTERN_BODY_MSG String := "an extern fn has no body; remove the braces"
+export EXPORT_MISUSE_MSG String := "only types, enums, interfaces, and named functions can be exported; remove 'export' before this method, test, or bench (a method is exported with its type)"
+export STANDALONE_MSG String := "only a call, a call followed by '?', or match can be a standalone expression statement; use 'name := ...' to keep the value, 'return' to return it, or call a function"
+export COMMA_STATEMENT_MSG String := "a statement cannot start with a comma-separated list of names: write one binding per line ('a := f()'), or destructure one value with '[a, b] := value'"
+export VAR_ARGUMENT_MSG String := "a call does not write `var`: the callee's parameter declares that it changes the argument; write the argument plainly"
+export COMPARE_CHAIN_MSG String := "comparison operators cannot chain; combine two comparisons with 'and', e.g. a < b and b < c"
+export RANGE_CHAIN_MSG String := "a range cannot chain; write one 'start..end', or use range_by for a step from \"@std/collections/collections.ms\""
+export TUPLE_MSG String := "Manuscript has no tuples; declare a type with 'type Pair { ... }' and named fields, or use a List when the items share one type"
+export SLICE_MSG String := "there is no slice syntax; call slice(start: 0, end: 2) on a List or String"
+export PATTERN_PIPE_MSG String := "patterns cannot be combined with '|'; write one arm per case, and call a helper from each when they share a body"
+export MATCH_GUARD_MSG String := "match arms have no guards; bind the case, then test the condition with if/else in the arm body, or use if/else instead of match"
+export IMPORT_BRACES_MSG String := "imports take no braces; write 'import a, b from \"path.ms\"', or 'import (a, b) from \"path.ms\"' to wrap across lines"
