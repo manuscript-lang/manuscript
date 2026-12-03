@@ -1,9 +1,15 @@
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
 
 import (
-	canonicalize from "@std/os/fs.ms",
-	dirname from "@std/os/path.ms",
+	canonicalize,
+	create_directory,
+	remove,
+	temporary_directory,
+	write_file from "@std/os/fs.ms",
+	dirname, join from "@std/os/path.ms",
 	expect_equal from "@std/test/test.ms",
 
 	map_project from "./map_calls.ms",
@@ -47,4 +53,33 @@ test "lists a type with its uses in its own module and in another" {
 
 test "lists nothing for a name no declaration fits" {
 	expect_equal(fixture_matches("zzzzqq")?.length(), 0)?
+}
+
+test "lists a constant with the type the checker gave it" {
+	root := temporary_directory("ms-search-test-")?
+	write_file(
+		join([root.clone(), "ms.toml"]),
+		"[project]\nname = \"sample\"\nsource = \"./src\"\nentry = \"./src/main.ms\"\n",
+	).wait()?
+	create_directory(join([root.clone(), "src"]))?
+	write_file(
+		join([root.clone(), "src", "main.ms"]),
+		"LIMIT := 7\n\nRATIO := 2.5\n\nfn main() Int {\n\treturn LIMIT\n}\n",
+	).wait()?
+
+	graph := load_project_with_tests(join([root.clone(), "ms.toml"]))?
+	hir := check_project_hir_tests(graph.clone())
+	model := map_project(graph.clone(), hir.clone(), root.clone())
+	limit := project_matches(
+		graph.clone(),
+		hir.clone(),
+		model.clone(),
+		root.clone(),
+		"LIMIT",
+	)
+	ratio := project_matches(graph, hir, model, root.clone(), "RATIO")
+	void remove(root, true)
+	expect_equal(limit.length(), 1)?
+	expect_equal(limit[0].signature, "LIMIT Int")?
+	expect_equal(ratio[0].signature, "RATIO Float")?
 }

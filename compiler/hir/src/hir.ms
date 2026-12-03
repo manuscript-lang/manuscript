@@ -219,6 +219,13 @@ export type HirFunc {
 	status_domain String = "runtime"
 }
 
+// The checked type of a module-level constant, by the module's file index and the name.
+export type HirConstType {
+	file UInt32
+	name String
+	ty UInt32
+}
+
 export type HirModule {
 	tags List[UInt8]
 	tys List[UInt32]
@@ -262,6 +269,9 @@ export type HirModule {
 	// The standard operation a node performs when the checker resolved a call to a
 	// built-in method: the receiver's type and the method, as `String.clone`, by node.
 	operations Map[UInt32, String] = Map[UInt32, String]()
+	// The type of each constant a project module declares, written or taken from its
+	// value.
+	const_types List[HirConstType] = []
 	// Calls the checker built that no source wrote: the call a function reference
 	// wraps (`handler: echo`), which is a use of the function, not a call.
 	synthetic_calls List[UInt32] = []
