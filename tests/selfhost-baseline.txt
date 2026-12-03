@@ -254,7 +254,6 @@ check diagnostics/types/lambda-try-multiple-and-error-mismatch
 check diagnostics/types/lent-collection-keep-rejected
 check diagnostics/types/lent-split-keep-rejected
 check diagnostics/types/list-sort-not-comparable
-check diagnostics/types/list-sorted-not-comparable
 check diagnostics/types/literal-reject-hex-range
 check diagnostics/types/loop-changes-iterated-list
 check diagnostics/types/loop-map-values-changed-in-place

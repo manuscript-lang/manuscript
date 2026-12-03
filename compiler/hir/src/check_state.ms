@@ -204,6 +204,8 @@ export type Checker {
 	// `Head.method` (`List.max` is `Comparable`); read once from the declarations.
 	member_bounds Map[String, String] = Map[String, String]()
 	member_bounds_read Bool = false
+	member_params Map[String, String] = Map[String, String]()
+	member_params_read Bool = false
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
 	// `name :=` of each immutable local, for the fix on an assignment to it.

@@ -5,7 +5,9 @@
 // design/proposals/self-hosted-bound-checking.md.
 import (
 	Checker from "./check_state.ms",
-	receiver_bounds, type_set_members from "./intrinsic_members.ms",
+	receiver_bounds,
+	receiver_first_params,
+	type_set_members from "./intrinsic_members.ms",
 	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_FLOAT32,
@@ -180,4 +182,72 @@ export fn unmet_member_bound(
 		bound.clone()
 	}
 	return f"; {member} requires {shown} to be {wanted}; {unsatisfied(cx, elem, bound, "use a type that implements it")}"
+}
+
+// Whether `c` can be part of a written name.
+fn is_word_char(c String) Bool {
+	return (
+		(c >= "a" and c <= "z")
+		or (c >= "A" and c <= "Z")
+		or (c >= "0" and c <= "9")
+		or c == "_"
+	)
+}
+
+// `text` with the name `word` replaced by `with` wherever it stands alone.
+fn substitute_word(text, word, with String) String {
+	var out = ""
+	var i = 0
+	n := text.length()
+	w := word.length()
+
+	while i < n {
+		before := if i == 0 {
+			""
+		} else {
+			text.slice(i - 1, i)
+		}
+		after := if i + w >= n { "" } else { text.slice(i + w, i + w + 1) }
+		hit := (
+			i + w <= n
+			and text.slice(i, i + w) == word
+			and not is_word_char(before)
+			and not is_word_char(after)
+		)
+
+		if hit {
+			out += with
+			i += w
+		} else {
+			out += text.slice(i, i + 1)
+			i += 1
+		}
+	}
+
+	return out
+}
+
+// When `member` called with `argc` arguments fails the bound of its list element but
+// the library also has a form that takes one more, the parameter that form needs:
+// `sort()` on a list of a type with no `compare` is missing `compare`. The name and the
+// type shown for this list, tab separated; null otherwise.
+export fn missing_member_parameter(
+	var cx Checker,
+	recv UInt32,
+	member String,
+	argc Int,
+) String? {
+	if unmet_member_bound(cx, recv, member, argc) == null { return null }
+
+	if not cx.member_params_read {
+		cx.member_params = receiver_first_params(cx.stdlib_root)
+		cx.member_params_read = true
+	}
+
+	found := cx.member_params.get(f"List.{member}/{argc + 1}")
+	if found == null { return null }
+
+	parts := found.split("\t")
+	shown := substitute_word(parts[1], parts[2], type_show(cx.hir, cx.list_elem(recv)))
+	return f"{parts[0]}\t{shown}"
 }
