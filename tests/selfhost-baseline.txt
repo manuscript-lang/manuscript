@@ -51,12 +51,8 @@ check diagnostics/names/ms2001-unknown-type-state-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-4
 check diagnostics/names/ms2002-module-does-not-export-filesystem-std-os-4
-check diagnostics/names/ms2002-module-does-not-export-listbuilder-std-collections
 check diagnostics/names/ms2002-module-does-not-export-read-line-std-2
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-10
-check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-2
-check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-3
-check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-4
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-5
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-7
 check diagnostics/names/optional-literal-arm
