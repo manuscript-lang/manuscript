@@ -573,21 +573,7 @@ fn fmt_paragraph_breaks(
 		di += 1
 	}
 
-	// Sort top_lines ascending
-	var k = 1
-
-	while k < top_lines.length() {
-		key := top_lines[k]
-		var j = k
-
-		while j > 0 and top_lines[j - 1] > key {
-			top_lines[j] = top_lines[j - 1]
-			j -= 1
-		}
-
-		top_lines[j] = key
-		k += 1
-	}
+	top_lines.sort()
 
 	var ti = 1
 

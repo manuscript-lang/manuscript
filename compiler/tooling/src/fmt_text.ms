@@ -312,43 +312,13 @@ export fn fmt_apply_edits(src String, edits List[FmtEdit]) String {
 		return src.clone()
 	}
 
-	// Copy and insertion-sort edits by (start, end)
-	var sorted = List[FmtEdit]()
-	var i = 0
-
-	while i < edits.length() {
-		e := edits[i]
-		sorted.append(FmtEdit(e.start, e.end, e.text.clone()))
-		i += 1
-	}
-
-	var k = 1
-
-	while k < sorted.length() {
-		cur := FmtEdit(sorted[k].start, sorted[k].end, sorted[k].text.clone())
-		var j = k
-
-		while (
-			j > 0
-			and (
-				sorted[j - 1].start > cur.start
-				or (
-					sorted[j - 1].start == cur.start
-					and sorted[j - 1].end > cur.end
-				)
-			)
-		) {
-			sorted[j] = FmtEdit(
-				sorted[j - 1].start,
-				sorted[j - 1].end,
-				sorted[j - 1].text.clone(),
-			)
-			j -= 1
+	// Stable sort by (start, end).
+	sorted := edits.sorted(
+		(a, b) => {
+			by_start := a.start.compare(b.start)
+			if by_start != 0 { return by_start } return a.end.compare(b.end)
 		}
-
-		sorted[j] = cur
-		k += 1
-	}
+	)
 
 	var out = List[String]()
 	var copied = 0
