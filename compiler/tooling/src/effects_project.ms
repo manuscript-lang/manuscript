@@ -130,7 +130,7 @@ export fn lint_project_effects(
 
 	for f in hir.funcs {
 		file := f.span.file.to_int()
-		if file >= graph.modules.length() { continue }
+		if file >= graph.modules.length() or f.synthetic { continue }
 		if f.name.starts_with(
 			"."
 		) or f.name.starts_with("__ms_") { continue }

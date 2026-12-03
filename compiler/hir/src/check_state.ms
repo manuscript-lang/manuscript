@@ -382,6 +382,7 @@ fn var Checker.extern_runtime_call(
 				span: span.clone(),
 				param_is_var: pvars,
 				param_defaults: pdefs,
+				synthetic: true,
 			)
 		)
 	}
@@ -743,13 +744,19 @@ fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 	return stmt
 }
 
+// The statement that ends a discarded expression `expr`: closing a result that owns a
+// resource, else dropping it. The close runs after the expression, so it is placed at
+// the expression's end, not over its source. Tooling reads an expression's type from
+// the nodes that cover its source, and this must not become the type of
+// `promise(work)`.
 fn var Checker.emit_discard_close(expr UInt32, move span Span) UInt32 {
 	if expr == HIR_NONE { return HIR_NONE }
 
 	ety := self.hir.ty(expr)
 
 	if self.hir.tag(expr) != HK_LOCAL_GET and self.needs_close(ety) {
-		cl := self.emit_close_for_val(expr, ety, 0, false, span.clone(), 0)
+		after := Span(span.file, span.end, span.end)
+		cl := self.emit_close_for_val(expr, ety, 0, false, after, 0)
 		if cl != HIR_NONE { return cl }
 	}
 

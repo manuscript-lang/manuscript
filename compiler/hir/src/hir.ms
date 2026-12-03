@@ -221,6 +221,10 @@ export type HirFunc {
 	// value takes its environment first, so a plain function used as a value is reached
 	// through one adapter of this kind, shared by every reference to it.
 	adapter_of Int = -1
+	// The checker made this function for a runtime call (`msrt_panic`): no source
+	// declares it, and its span is the first call site. Tooling that lists declarations
+	// skips it.
+	synthetic Bool = false
 }
 
 // The checked type of a module-level constant or of a type alias's target, by the
