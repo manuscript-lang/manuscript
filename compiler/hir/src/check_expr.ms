@@ -2,6 +2,10 @@
 
 // Core expression, statement, block, call, and generic instantiation checker.
 import (
+	alias_is_resolving,
+	begin_alias,
+	finish_alias,
+	resolved_alias from "./check_alias.ms",
 	check_match_exhaustiveness from "./check_exhaust.ms",
 	block_always_exits,
 	branch_value_node,
@@ -1435,15 +1439,8 @@ export fn instantiate_struct(
 	}
 
 	saved_subst := cx.type_subst
-	saved_si := cx.struct_index
-	saved_ei := cx.enum_index
+	saved_scope := cx.enter_module(mi)
 	cx.type_subst = new_subst.clone()
-	if mi < cx.mod_struct_scopes.length() {
-		cx.struct_index = cx.mod_struct_scopes[mi].clone()
-	}
-	if mi < cx.mod_enum_scopes.length() {
-		cx.enum_index = cx.mod_enum_scopes[mi].clone()
-	}
 
 	if base_st.is_iface and ast.tag(decl) == NK_INTERFACE_DECL {
 		iex := ast.rhs(decl).to_int()
@@ -1635,8 +1632,7 @@ export fn instantiate_struct(
 	}
 
 	cx.type_subst = saved_subst
-	cx.struct_index = saved_si
-	cx.enum_index = saved_ei
+	cx.leave_module(saved_scope)
 	return TY_STRUCT_BASE + mono_sid
 }
 
@@ -1703,15 +1699,8 @@ export fn instantiate_method(
 	}
 
 	saved_subst := cx.type_subst
-	saved_si := cx.struct_index
-	saved_ei := cx.enum_index
+	saved_scope := cx.enter_module(mi)
 	cx.type_subst = new_subst.clone()
-	if mi < cx.mod_struct_scopes.length() {
-		cx.struct_index = cx.mod_struct_scopes[mi].clone()
-	}
-	if mi < cx.mod_enum_scopes.length() {
-		cx.enum_index = cx.mod_enum_scopes[mi].clone()
-	}
 
 	ex := ast.rhs(decl).to_int()
 	ret_name := ast.strings.get(ast.extra[ex]).clone()
@@ -1787,26 +1776,16 @@ export fn instantiate_method(
 		)
 	)
 	cx.type_subst = saved_subst
-	cx.struct_index = saved_si
-	cx.enum_index = saved_ei
+	cx.leave_module(saved_scope)
 	return mono_fid
 }
 
 // Resolves a type node written in module `mi` (a type parameter's default) with that
 // module's names in scope.
 fn resolve_in_module(var cx Checker, mi Int, ast Ast, node UInt32) UInt32 {
-	saved_si := cx.struct_index
-	saved_ei := cx.enum_index
-	if mi < cx.mod_struct_scopes.length() {
-		cx.struct_index = cx.mod_struct_scopes[mi].clone()
-	}
-	if mi < cx.mod_enum_scopes.length() {
-		cx.enum_index = cx.mod_enum_scopes[mi].clone()
-	}
-
+	saved_scope := cx.enter_module(mi)
 	ty := resolve_type_node(cx, ast, node)
-	cx.struct_index = saved_si
-	cx.enum_index = saved_ei
+	cx.leave_module(saved_scope)
 	return ty
 }
 
@@ -2009,6 +1988,82 @@ fn infer_generic_struct(
 	return struct_idx(instantiate_struct(cx, base_sid, targs)).to_uint32() or base_sid
 }
 
+// The target of alias `id` over `args`, one for each of its parameters: resolved in the
+// alias's own module, where only those parameters are type variables.
+fn resolve_alias_target(var cx Checker, id UInt32, args List[UInt32]) UInt32 {
+	cached := resolved_alias(cx, id)
+	if cached != null { return cached }
+
+	info := cx.aliases[id.to_int()].clone()
+	decl_ast := cx.mod_asts[info.mod_id].clone()
+
+	if alias_is_resolving(cx, id) {
+		cx.report(
+			decl_ast.span(info.decl).clone(),
+			"MS2002",
+			f"type alias {info.name} refers to itself; an alias names another type, so break the cycle with a type or enum",
+		)
+		return TY_ERROR
+	}
+
+	var subst = Map[String, UInt32]()
+	for k in 0..args.length() {
+		subst[info.params[k].clone()] = args[k]
+	}
+
+	saved_subst := cx.type_subst.clone()
+	saved_scope := cx.enter_module(info.mod_id)
+	cx.type_subst = subst
+	begin_alias(cx, id)
+
+	ty := resolve_type_node(cx, decl_ast, decl_ast.rhs(info.decl))
+	finish_alias(cx, id, ty)
+	cx.leave_module(saved_scope)
+	cx.type_subst = saved_subst
+	return ty
+}
+
+// `Name` or `Name[Args]` written for an alias.
+fn resolve_alias_use(var cx Checker, ast Ast, use_node, id UInt32) UInt32 {
+	info := cx.aliases[id.to_int()].clone()
+	ex := ast.rhs(use_node).to_int()
+	written := if ex + 1 < ast.extra.length() { ast.extra[ex + 1].to_int() } else { 0 }
+
+	if written != info.params.length() {
+		sketch := if info.params.is_empty() {
+			f"{info.name} with no type arguments"
+		} else {
+			f"{info.name}[{(1..info.params.length() + 1).map(k => f"T{k}").join(", ")}]"
+		}
+		cx.report(
+			ast.span(use_node).clone(),
+			"MS2001",
+			f"alias {info.name} takes {info.params.length()} type arguments, found {written}; write {sketch}",
+		)
+		return TY_ERROR
+	}
+
+	var args = List[UInt32]()
+
+	for k in 0..written {
+		arg := resolve_type_node(cx, ast, ast.extra[ex + 2 + k])
+		if arg == TY_ERROR { return TY_ERROR }
+
+		args.append(arg)
+	}
+
+	return resolve_alias_target(cx, id, args)
+}
+
+// Resolves every alias of the module being registered once, so a cycle or a bad target
+// is reported where the alias is declared, used or not. An alias with parameters is
+// checked where it is used.
+export fn check_alias_decl(var cx Checker, id UInt32) Void {
+	if not cx.aliases[id.to_int()].params.is_empty() { return }
+
+	void resolve_alias_target(cx, id, [])
+}
+
 export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 	if ty_node == AST_NONE { return TY_ERROR }
 
@@ -2099,6 +2154,11 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		if name == "Set" and ex + 2 < ast.extra.length() and ast.extra[ex + 1] == 1 {
 			elem := resolve_type_node(cx, ast, ast.extra[ex + 2])
 			return if elem != TY_ERROR { intern_set_ty(cx, elem) } else { TY_ERROR }
+		}
+
+		alias_id := cx.alias_index.get(name)
+		if alias_id != null and cx.type_subst.get(name) == null {
+			return resolve_alias_use(cx, ast, ty_node, alias_id)
 		}
 
 		if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
@@ -4936,14 +4996,7 @@ fn eval_lazy_default(
 
 	if fd_node == AST_NONE { return HIR_NONE }
 
-	saved_si := cx.struct_index
-	saved_ei := cx.enum_index
-	if decl_mod_id < cx.mod_struct_scopes.length() {
-		cx.struct_index = cx.mod_struct_scopes[decl_mod_id].clone()
-	}
-	if decl_mod_id < cx.mod_enum_scopes.length() {
-		cx.enum_index = cx.mod_enum_scopes[decl_mod_id].clone()
-	}
+	saved_scope := cx.enter_module(decl_mod_id)
 
 	// The default names functions as its own module does, not as the caller's.
 	var shadowed = List[String]()
@@ -4980,8 +5033,7 @@ fn eval_lazy_default(
 		cx.fn_index.remove(name)
 	}
 	for i in 0..shadowed.length() { cx.fn_index[shadowed[i].clone()] = shadowed_ids[i] }
-	cx.struct_index = saved_si
-	cx.enum_index = saved_ei
+	cx.leave_module(saved_scope)
 	return val_h
 }
 
