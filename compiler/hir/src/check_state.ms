@@ -140,6 +140,9 @@ export type Checker {
 	type_subst Map[String, UInt32] = Map[String, UInt32]()
 	mod_asts List[Ast] = []
 	aliases List[AliasInfo] = []
+	// Records and interfaces whose generic applications never end (`check_finite.ms`):
+	// they are not instantiated.
+	unbounded_structs Set[UInt32] = Set[UInt32]()
 	// The function whose body is being checked, for `caller_frame()` defaults.
 	current_fn String = ""
 	struct_decl_nodes List[UInt32] = []
@@ -353,6 +356,7 @@ fn var Checker.extern_runtime_call(
 				span: span.clone(),
 				param_is_var: pvars,
 				param_defaults: pdefs,
+				synthetic: true,
 			)
 		)
 	}
@@ -714,13 +718,19 @@ fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 	return stmt
 }
 
+// The statement that ends a discarded expression `expr`: closing a result that owns a
+// resource, else dropping it. The close runs after the expression, so it is placed at
+// the expression's end, not over its source. Tooling reads an expression's type from
+// the nodes that cover its source, and this must not become the type of
+// `promise(work)`.
 fn var Checker.emit_discard_close(expr UInt32, move span Span) UInt32 {
 	if expr == HIR_NONE { return HIR_NONE }
 
 	ety := self.hir.ty(expr)
 
 	if self.hir.tag(expr) != HK_LOCAL_GET and self.needs_close(ety) {
-		cl := self.emit_close_for_val(expr, ety, 0, false, span.clone(), 0)
+		after := Span(span.file, span.end, span.end)
+		cl := self.emit_close_for_val(expr, ety, 0, false, after, 0)
 		if cl != HIR_NONE { return cl }
 	}
 

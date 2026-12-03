@@ -9,7 +9,7 @@ import (
 	map_or_set_idx,
 	shape_table_ir,
 	type_desc_sym from "./shape.ms",
-	MS_EXIT_ABORT from "@abi/abi.ms",
+	MS_EXIT_ABORT, MS_STACK_CELL_LIMIT, MS_STACK_REGION from "@abi/abi.ms",
 	described_count, described_kinds, native_symbol from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -115,6 +115,7 @@ import (
 	MOP_RES_UNWRAP_OK,
 	MOP_RET,
 	MOP_SCONST,
+	MOP_STACK_LOW,
 	MOP_STRUCT_INIT,
 	MOP_STR_CLONE,
 	MOP_STR_CONCAT,
@@ -139,6 +140,7 @@ import (
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
 	MOP_SUB_CHK,
+	MOP_TASK_GROW,
 	MirFunc,
 	MirModule,
 	mir_result_err,
@@ -1726,6 +1728,31 @@ fn emit_inst(
 		return
 	}
 
+	if op == MOP_STACK_LOW {
+		// The limit is the word at the end of the stack's region, which is aligned to
+		// its size, so one mask of the frame address finds it. The empty asm hides the
+		// frame address's low bits from the compiler.
+		lines.append(f"  %fa{id} = call ptr @llvm.frameaddress.p0(i32 0)")
+		lines.append(f"  %sp{id} = ptrtoint ptr %fa{id} to i64")
+		lines.append(f"  %so{id} = call i64 asm \"\", \"=r,0\"(i64 %sp{id})")
+		lines.append(f"  %sm{id} = and i64 %so{id}, {-MS_STACK_REGION}")
+		lines.append(
+			f"  %lc{id} = add i64 %sm{id}, {MS_STACK_REGION - MS_STACK_CELL_LIMIT}"
+		)
+		lines.append(f"  %lp{id} = inttoptr i64 %lc{id} to ptr")
+		lines.append(f"  %lv{id} = load i64, ptr %lp{id}")
+		lines.append(f"  %lm{id} = add i64 %lv{id}, {a}")
+		lines.append(f"  %v{id} = icmp ult i64 %sp{id}, %lm{id}")
+		return
+	}
+
+	if op == MOP_TASK_GROW {
+		lines.append(f"  %gf{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
+		lines.append(f"  %ge{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  call void @msrt_task_grow(ptr %gf{id}, ptr %ge{id})")
+		return
+	}
+
 	if op == MOP_CLOSURE {
 		fn_name := module.funcs[a.to_int()].name
 
@@ -2800,6 +2827,8 @@ export fn emit_llvm_ir(module MirModule) String {
 	)
 	var lines = List[String]()
 	lines.append("declare void @exit(i32) noreturn")
+	lines.append("declare ptr @llvm.frameaddress.p0(i32)")
+	lines.append("declare void @msrt_task_grow(ptr, ptr) cold")
 	for w in ["i8", "i16", "i32", "i64"] {
 		for s in ["s", "u"] {
 			for op in ["add", "sub", "mul"] {

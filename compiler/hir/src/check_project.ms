@@ -13,6 +13,7 @@ import (
 	fn_ref_closure,
 	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
+	report_finite_types from "./check_finite.ms",
 	specialise_unused_generics from "./check_generic.ms",
 	is_extern_flag,
 	is_recv_hold_flag,
@@ -261,6 +262,7 @@ fn register_project_structs(
 			)
 		)
 	}
+	report_finite_types(cx, graph.modules.map(m => not m.is_stdlib))
 
 	for mid_u in graph.topo_order {
 		mi := mid_u.to_int()

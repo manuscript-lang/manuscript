@@ -1416,6 +1416,9 @@ export fn instantiate_struct(
 	ast := cx.mod_asts[mi].clone()
 	tparams := ast.type_params(decl)
 	if tparams.is_empty() or targs.is_empty() { return TY_STRUCT_BASE + base_sid }
+	if cx.unbounded_structs.contains(
+		base_sid
+	) { return TY_STRUCT_BASE + base_sid }
 
 	tkey := targs_key(targs)
 	cache_key := f"{bi}__{tkey}"
@@ -2662,6 +2665,17 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	return HIR_NONE
 }
 
+// An interface is a set of operations, not a value to build: the error, and a
+// placeholder of the error type for the call.
+fn interface_construction(var cx Checker, shown String, move span Span) UInt32 {
+	cx.report(
+		span.clone(),
+		"MS3000",
+		f"{shown} is an interface and cannot be constructed; a type whose methods match {shown} passes wherever {shown} is expected, so pass the value directly",
+	)
+	return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+}
+
 export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if node == AST_NONE { return HIR_NONE }
 
@@ -3049,6 +3063,16 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				}
 				mono_sid := struct_idx(mono_ty).to_uint32() or 0
 				st := cx.hir.structs[mono_sid.to_int()].clone()
+
+				if st.is_iface {
+					written := if targs.is_empty() {
+						tname.clone()
+					} else {
+						f"{tname}[{targs.map(t => type_show(cx.hir, t)).join(", ")}]"
+					}
+					return interface_construction(cx, written, span)
+				}
+
 				s_mod := if s_id.to_int() < cx.struct_mod_ids.length() {
 					cx.struct_mod_ids[s_id.to_int()]
 				} else {
@@ -5424,6 +5448,14 @@ fn check_call(
 		}
 
 		st := cx.hir.structs[target_sid.to_int()].clone()
+		if st.is_iface {
+			return interface_construction(
+				cx,
+				type_show(cx.hir, TY_STRUCT_BASE + target_sid),
+				span,
+			)
+		}
+
 		var s_mod = -1
 		if s_id.to_int() < cx.struct_mod_ids.length() {
 			s_mod = cx.struct_mod_ids[s_id.to_int()]

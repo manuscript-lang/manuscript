@@ -137,6 +137,10 @@ export MOP_ADD UInt8 := 104  // a=lhs, b=rhs (proven no signed overflow)
 export MOP_SUB UInt8 := 105  // a=lhs, b=rhs (proven no signed overflow)
 export MOP_MUL UInt8 := 106  // a=lhs, b=rhs (proven no signed overflow)
 export MOP_DROP UInt8 := 107  // a=local_id, b=flag_local_id or MIR_NONE, ty=dropped_ty
+// The stack-depth protocol (the opt depth pass inserts both; see
+// design/proposals/self-hosted-stack-growth.md).
+export MOP_STACK_LOW UInt8 := 108  // a=headroom bytes, b=0 (ty=MIR_TY_BOOL): the stack pointer is within a of the segment limit
+export MOP_TASK_GROW UInt8 := 109  // a=closure_val {fn, env} (ty=MIR_TY_VOID): run fn(env) on a new stack segment
 
 export type MirStruct {
 	name String
@@ -166,6 +170,8 @@ export type MirEnum {
 export type MirBlock {
 	insts List[UInt32]
 	term UInt32
+	// Rarely run: the backends lay it out of the way.
+	cold Bool = false
 }
 
 export type MirFunc {

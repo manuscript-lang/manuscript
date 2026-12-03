@@ -57,6 +57,7 @@ import (
 	CL_IREDUCE,
 	CL_ISUB,
 	CL_NE,
+	CL_NOTRAP,
 	CL_NOTRAP_ALIGNED,
 	CL_SADD_OVF,
 	CL_SDIV,
@@ -104,6 +105,7 @@ import (
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret,
+	ms_cl_sp,
 	ms_cl_stack_addr,
 	ms_cl_stack_slot,
 	ms_cl_store,
@@ -121,6 +123,7 @@ import (
 	rt_fmod,
 	rt_fmodf,
 	rt_malloc from "./cl_rt.ms",
+	MS_STACK_CELL_LIMIT, MS_STACK_REGION from "@abi/abi.ms",
 	described_count,
 	described_kinds,
 	described_type,
@@ -229,6 +232,7 @@ import (
 	MOP_RES_UNWRAP_OK,
 	MOP_RET,
 	MOP_SCONST,
+	MOP_STACK_LOW,
 	MOP_STRUCT_INIT,
 	MOP_STR_CLONE,
 	MOP_STR_CONCAT,
@@ -253,6 +257,7 @@ import (
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
 	MOP_SUB_CHK,
+	MOP_TASK_GROW,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
@@ -2233,6 +2238,37 @@ export fn emit_inst(
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, p, fp, 0)
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, vt, fp, 8)
 		cx.vals[i] = fp
+		return
+	}
+
+	if op == MOP_STACK_LOW {
+		// The limit is the word at the end of the stack's region, which is aligned to
+		// its size, so one mask of the stack pointer finds it.
+		sp := ms_cl_sp(b)
+		region := ms_cl_binary(
+			b,
+			CL_BAND,
+			sp,
+			ms_cl_iconst(b, CL_I64, -MS_STACK_REGION),
+		)
+		cell := ms_cl_binary(
+			b,
+			CL_IADD,
+			region,
+			ms_cl_iconst(b, CL_I64, MS_STACK_REGION - MS_STACK_CELL_LIMIT),
+		)
+		limit := ms_cl_load_mem(b, CL_I64, CL_NOTRAP, cell, 0)
+		near := ms_cl_binary(b, CL_IADD, limit, ms_cl_iconst(b, CL_I64, a.to_int()))
+		cx.vals[i] = ms_cl_icmp(b, CL_ULT, sp, near)
+		return
+	}
+
+	if op == MOP_TASK_GROW {
+		fn_id := rt_declare(rt, "msrt_task_grow", [CL_I64, CL_I64], CL_NO_RET)
+		clo := cx.vals[a.to_int()]
+		fp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, clo, 0)
+		ep := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, clo, 8)
+		_r := ms_cl_call(b, fn_id, [fp, ep], 0)
 		return
 	}
 
