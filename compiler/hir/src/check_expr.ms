@@ -980,6 +980,29 @@ fn lookup_bound_method_fid(cx Checker, rname, fname String) UInt32? {
 	return cx.fn_id(f"{rname}.{fname}")
 }
 
+// The method `fname` that the standard library declares on a built-in generic
+// (`fn List[T].take`), specialised to the receiver's type arguments. A method with
+// type parameters of its own is not a value without them.
+fn builtin_method_instance(var cx Checker, tty UInt32, fname String) UInt32? {
+	base := cx.lookup_method_fn(tty, fname)
+	if base == null { return null }
+
+	fi := base.to_int()
+	if fi >= cx.fn_decl_nodes.length() { return null }
+
+	decl := cx.fn_decl_nodes[fi]
+	mi := cx.body_mod_ids[fi]
+	if decl == AST_NONE or mi >= cx.mod_asts.length() { return null }
+
+	tparams := cx.mod_asts[mi].type_params(decl)
+	if tparams.is_empty() { return base }
+
+	rargs := builtin_type_args(cx, tty)
+	if rargs.length() != tparams.length() { return null }
+
+	return instantiate_method(cx, base, rargs, tty)
+}
+
 fn try_bound_method(
 	var cx Checker,
 	ast Ast,
@@ -1044,8 +1067,15 @@ fn try_bound_method(
 				cx.struct_method_decls.append([])
 				env_ty = TY_STRUCT_BASE + env_sid
 
+				// A list the method value keeps is its own copy: the variable may
+				// change.
+				kept := if is_list_ty(tty) {
+					cx.hir.add_node(HK_LIST_CLONE, tty, target, 0, span.clone())
+				} else {
+					target
+				}
 				eex := cx.hir.push_extra(1)
-				_ea := cx.hir.push_extra(target)
+				_ea := cx.hir.push_extra(kept)
 				env_init = cx.hir.add_node(
 					HK_STRUCT_INIT,
 					env_ty,
@@ -1173,7 +1203,19 @@ fn try_bound_method(
 		and (fname == "pop" or fname == "clear" or fname == "append")
 	)
 	known := bound_builtin_params(tty, fname)
-	if not mutating and known == null { return HIR_NONE }
+
+	// A method the standard library declares and the table above does not list.
+	if not mutating and known == null and fid_override == null {
+		declared := builtin_method_instance(cx, tty, fname)
+		if declared == null { return HIR_NONE }
+
+		// A method that changes its receiver needs the variable's address, which only
+		// the built-in list table above supports.
+		dpv := cx.hir.funcs[declared.to_int()].param_is_var
+		if not dpv.is_empty() and dpv[0] { return HIR_NONE }
+
+		return try_bound_method(cx, ast, target_ast, target, tty, fname, span, declared)
+	}
 
 	b_ptypes := if not mutating {
 		known or List[UInt32]()
@@ -1976,6 +2018,64 @@ fn method_value_with_targs(
 	recv_sp := ast.span(recv_ast).clone()
 	whole := Span(recv_sp.file, recv_sp.start, span.end)
 	return try_bound_method(cx, ast, recv_ast, target, tty, fname, whole, inst)
+}
+
+// `Set(items)` and `Set[T](items)`: the set of a list's elements, which the standard
+// library declares as `List.to_set`. `elem` is the element type the context fixes, or
+// an error type when the list alone decides.
+fn set_from_list(var cx Checker, ast Ast, arg, elem UInt32, move span Span) UInt32 {
+	list_ty := if elem != TY_ERROR {
+		cx.intern_list_ty(elem)
+	} else {
+		TY_ERROR
+	}
+	list_h := if list_ty != TY_ERROR {
+		coerce_expr(
+			cx,
+			check_expr_expected(cx, ast, arg, list_ty),
+			list_ty,
+			span.clone(),
+		)
+	} else {
+		check_expr(cx, ast, arg)
+	}
+	aty := cx.hir.ty(list_h)
+
+	if not is_list_ty(aty) {
+		if not cx.has_error_ty(aty) {
+			cx.report(
+				ast.span(arg).clone(),
+				"MS3001",
+				f"expected a List, found {type_show(cx.hir, aty)} (in the argument of Set); a set is built from a list of its elements",
+			)
+		}
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+	}
+
+	base := cx.lookup_method_fn(aty, "to_set")
+
+	if base == null {
+		cx.report(
+			span.clone(),
+			"MS2001",
+			"Set(items) needs List.to_set from the standard library; it was not loaded",
+		)
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+	}
+
+	inst := instantiate_method(cx, base, [cx.list_elem(aty)], aty)
+	cx.pending_funcs.append(inst)
+	cx.note_status_call(inst)
+
+	cex := cx.hir.push_extra(1)
+	_a := cx.hir.push_extra(list_h)
+	return cx.hir.add_node(
+		HK_CALL,
+		cx.hir.funcs[inst.to_int()].ret_type,
+		inst,
+		cex,
+		span,
+	)
 }
 
 // A call whose arguments and expected result leave a type parameter unbound: the
@@ -3639,6 +3739,16 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 			if tname == "Set" and ast.extra[tex] == 1 {
 				elem_ty := resolve_type_node(cx, ast, ast.extra[tex + 1])
+				call_ex := ast.rhs(node).to_int()
+				if (
+					elem_ty != TY_ERROR
+					and ast.extra[call_ex] == 1
+					and ast.tag(
+						ast.extra[call_ex + 1]
+					) != NK_NAMED_ARG
+				) {
+					return set_from_list(cx, ast, ast.extra[call_ex + 1], elem_ty, span)
+				}
 
 				if elem_ty != TY_ERROR {
 					sty := intern_set_ty(cx, elem_ty)
@@ -6067,6 +6177,22 @@ fn check_call(
 			)
 		}
 		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+	}
+
+	if (
+		argc == 1
+		and name == "Set"
+		and cx.locals.get(name) == null
+		and cx.fn_id(name) == null
+		and cx.struct_id(name) == null
+		and ast.tag(ast.extra[ex + 1]) != NK_NAMED_ARG
+	) {
+		elem := if is_set_ty(expected_ret) {
+			set_elem(cx, expected_ret)
+		} else {
+			TY_ERROR
+		}
+		return set_from_list(cx, ast, ast.extra[ex + 1], elem, span)
 	}
 
 	if name == "ok" and cx.locals.get("ok") == null and cx.fn_id("ok") == null {

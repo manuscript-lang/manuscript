@@ -12,4 +12,6 @@
 
 - A built-in collection's method as a value with type arguments (`xs.map[String]`) takes the receiver's type arguments first, then the written ones (`method_value_with_targs`); the parser reads `[T]` after a member as type arguments when the line or argument ends there.
 
-Open: `Set(xs)` with an argument, receivers like `fn Box[fn(Int) T].apply` (the parser keeps no pattern for a non-name receiver argument), and binding type parameters through generic enum arguments.
+- `Set(items)` and `Set[T](items)` call the stdlib's `List.to_set` (`set_from_list`); a bound method value the builtin table does not list, and which does not change its receiver, is the stdlib declaration specialised to the receiver (`builtin_method_instance`), with a list receiver copied.
+
+Open: receivers like `fn Box[fn(Int) T].apply` (the parser keeps no pattern for a non-name receiver argument), and binding type parameters through generic enum arguments.

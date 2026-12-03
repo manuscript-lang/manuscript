@@ -1651,3 +1651,18 @@ test "a method value takes explicit type arguments" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
 }
+
+test "a method value of a user generic receiver keeps the receiver's copy" {
+	src := """
+		type Box[T] {
+			value T
+		}
+		fn Box[T].get() T => self.value
+		fn main() Int {
+			g := Box(3).get
+			return g()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
