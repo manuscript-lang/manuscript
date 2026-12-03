@@ -1438,6 +1438,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 				or mname == "ends_with"
 				or mname == "index_of"
 				or mname == "last_index_of"
+				or mname == "split"
 			)
 			and argc == 1
 		) {
@@ -2273,6 +2274,15 @@ export fn emit_bytes_method(
 		return cx.hir.add_node(HK_LIST_CLONE, lty, recv_val, 0, span)
 	}
 
+	if mname == "split" and argc == 1 {
+		return cx.extern_runtime_call(
+			"msrt_bytes_split",
+			[TY_BYTES, TY_BYTES],
+			cx.intern_list_ty(TY_BYTES),
+			[recv_val, args[0]],
+			span,
+		)
+	}
 	if mname == "reversed" and argc == 0 {
 		return cx.extern_runtime_call(
 			"msrt_bytes_reversed",
