@@ -374,6 +374,52 @@ export ENUM_EMPTY_MSG String := "an enum must declare at least one variant; writ
 export EXTERN_BODY_MSG String := "an extern fn has no body; remove the braces"
 export EXPORT_MISUSE_MSG String := "only types, enums, interfaces, and named functions can be exported; remove 'export' before this method, test, or bench (a method is exported with its type)"
 export STANDALONE_MSG String := "only a call, a call followed by '?', or match can be a standalone expression statement; use 'name := ...' to keep the value, 'return' to return it, or call a function"
+FAILURES_ADVICE := "is not a keyword; failures are values; return error(...) from a fn returning T!, propagate a Result with 'call()?', or handle it with 'if value := result { ... }' and an else branch"
+
+// How to say in Manuscript a keyword of another language written as a statement, or
+// null when the name is no such keyword.
+export fn foreign_keyword_advice(word String) String? {
+	if (
+		word == "throw"
+		or word == "raise"
+		or word == "catch"
+		or word == "except"
+		or word == "finally"
+	) {
+		return f"'{word}' {FAILURES_ADVICE}"
+	}
+	if word == "const" or word == "val" or word == "final" {
+		return f"'{word}' is not a keyword; write 'name := ...' for a binding that is not reassigned, or 'var name = ...' when it changes"
+	}
+	if word == "global" or word == "nonlocal" {
+		return f"'{word}' is not a keyword; a fn sees module constants directly, and mutable state lives in a 'var' or a field passed explicitly"
+	}
+	if word == "async" or word == "await" {
+		return f"'{word}' is not a keyword; call the function directly, or start concurrent work with promise(() => ...) from \"@std/concurrency/promise.ms\""
+	}
+	if word == "assert" {
+		return "there is no 'assert': in a test block write 'expect_equal(actual, expected)?' or 'expect_true(condition)?', imported from \"@std/test/test.ms\""
+	}
+	if word == "elseif" { return "'elseif' is not a keyword; write 'else if <condition> { ... }' for a further branch" }
+	if word == "elif" { return "there is no 'elif': write 'else if <condition> { ... }' for a further branch" }
+	if word == "def" { return "there is no 'def': declare a function with 'fn name(a Int) Int { ... }'" }
+	if word == "switch" {
+		return "'switch' is not a keyword; write 'match value { ... }' with one arm per case of your own type, or 'if x == a { ... }' with 'else if' for plain values"
+	}
+	if word == "loop" { return "'loop' is not a keyword; write 'while true { ... }' and leave it with 'break'" }
+	if word == "foreach" { return "'foreach' is not a keyword; write 'for item in items { ... }'" }
+	if word == "class" { return "'class' is not a keyword inside a fn; declare a type with 'type Name { ... }' at module level" }
+	if word == "del" {
+		return "'del' is not a keyword; remove from a collection with its methods, such as xs.remove(i) or m.remove(key)"
+	}
+	if word == "yield" { return "'yield' is not a keyword; there are no generators, so build a list and return it" }
+	if word == "go" {
+		return "'go' is not a keyword; start concurrent work with promise(() => ...) from \"@std/concurrency/promise.ms\": result := promise(() => work()), then result.wait()"
+	}
+
+	return null
+}
+
 export COMMA_STATEMENT_MSG String := "a statement cannot start with a comma-separated list of names: write one binding per line ('a := f()'), or destructure one value with '[a, b] := value'"
 export VAR_ARGUMENT_MSG String := "a call does not write `var`: the callee's parameter declares that it changes the argument; write the argument plainly"
 export COMPARE_CHAIN_MSG String := "comparison operators cannot chain; combine two comparisons with 'and', e.g. a < b and b < c"

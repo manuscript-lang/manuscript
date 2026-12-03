@@ -294,12 +294,7 @@ fn free_variable_hint(cx Checker, shown, member String) String {
 
 // The rewrite for a method a nullable once had, or null when it never had one.
 fn removed_nullable_write(member String) String? {
-	if (
-		member == "unwrap"
-		or member == "map"
-		or member == "and_then"
-		or member == "ok_or_else"
-	) {
+	if member == "map" or member == "and_then" or member == "ok_or_else" {
 		return "if x != null { ... }` and use `x"
 	}
 	if member == "get" {
