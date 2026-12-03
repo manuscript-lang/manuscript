@@ -125,26 +125,28 @@ void ms_map_reserve(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, 
   }
 }
 
-/* An `Int` key with an eight-byte plain value, the commonest map: the layout is constant, so the probe,
- * the copies and the publish compile to a few instructions with no descriptor reads. */
-static void insert_int_word(MsMap *map, const uint8_t *key_slot, const uint8_t *value_slot) {
-  static const MsMapLayout layout = {.key_offset = 8, .value_offset = 16, .stride = 24, .key_size = 8, .value_size = 8};
+/* An `Int` key with a plain value of `size` bytes (a constant at each call, eight or one): the layout is constant, so the
+ * probe, the copies and the publish compile to a few instructions with no descriptor reads. */
+static inline MS_ALWAYS_INLINE void insert_int_plain(MsMap *map, const uint8_t *key_slot, const uint8_t *value_slot,
+                                                     size_t size) {
+  const MsMapLayout layout = {.key_offset = 8, .value_offset = 16, .stride = 24, .key_size = 8, .value_size = size};
   const uint64_t hash = ms_table_hash(&int_keys, NULL, key_slot);
   const size_t found = ms_table_find(&int_keys, NULL, map, &layout, key_slot, hash);
   if (found != MS_MAP_NO_ENTRY) {
-    ms_store64(ms_table_entry(map, &layout, found) + layout.value_offset, ms_load64(value_slot));
+    __builtin_memcpy(ms_table_entry(map, &layout, found) + layout.value_offset, value_slot, size);
     return;
   }
   uint8_t *entry = ms_table_next_entry(map, &layout);
   ms_store64(entry, hash);
   ms_store64(entry + layout.key_offset, ms_load64(key_slot));
-  ms_store64(entry + layout.value_offset, ms_load64(value_slot));
+  __builtin_memcpy(entry + layout.value_offset, value_slot, size);
   ms_table_publish(map, hash);
 }
 
-/* A `String` key with an eight-byte plain value: constant 32-byte stride, no descriptor reads, and no value drop. */
-static void insert_str_word(MsMap *map, uint8_t *key_slot, const uint8_t *value_slot) {
-  static const MsMapLayout layout = {.key_offset = 8, .value_offset = 24, .stride = 32, .key_size = 16, .value_size = 8};
+/* A `String` key with a plain value of `size` bytes: constant 32-byte stride, no descriptor reads, and no value drop. */
+static inline MS_ALWAYS_INLINE void insert_str_plain(MsMap *map, uint8_t *key_slot, const uint8_t *value_slot,
+                                                     size_t size) {
+  const MsMapLayout layout = {.key_offset = 8, .value_offset = 24, .stride = 32, .key_size = 16, .value_size = size};
   const uint64_t hash = ms_table_hash(&string_keys, NULL, key_slot);
   const size_t found = ms_table_find(&string_keys, NULL, map, &layout, key_slot, hash);
   if (found != MS_MAP_NO_ENTRY) {
@@ -152,26 +154,35 @@ static void insert_str_word(MsMap *map, uint8_t *key_slot, const uint8_t *value_
     if ((incoming->tagged >> MS_STRING_TAG_SHIFT) == 0) {
       ms_string_release(incoming);
     }
-    ms_store64(ms_table_entry(map, &layout, found) + layout.value_offset, ms_load64(value_slot));
+    __builtin_memcpy(ms_table_entry(map, &layout, found) + layout.value_offset, value_slot, size);
     return;
   }
   uint8_t *entry = ms_table_next_entry(map, &layout);
   ms_store64(entry, hash);
   __builtin_memcpy(entry + layout.key_offset, key_slot, 16);
-  ms_store64(entry + layout.value_offset, ms_load64(value_slot));
+  __builtin_memcpy(entry + layout.value_offset, value_slot, size);
   ms_table_publish(map, hash);
 }
 
 void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot,
                    uint8_t *value_slot) {
-  if (value != NULL && value->size == 8 && value->align <= 8 &&
-      (value->kind == MS_KIND_INT || value->kind == MS_KIND_FLOAT)) {
-    if (key->kind == MS_KIND_INT) {
-      insert_int_word(map, key_slot, value_slot);
+  if (value != NULL && value->align <= 8 && (key->kind == MS_KIND_INT || key->kind == MS_KIND_STRING)) {
+    const bool word = value->size == 8 && (value->kind == MS_KIND_INT || value->kind == MS_KIND_FLOAT);
+    const bool flag = value->size == 1 && value->kind == MS_KIND_BOOL;
+    if (key->kind == MS_KIND_INT && word) {
+      insert_int_plain(map, key_slot, value_slot, 8);
       return;
     }
-    if (key->kind == MS_KIND_STRING) {
-      insert_str_word(map, key_slot, value_slot);
+    if (key->kind == MS_KIND_INT && flag) {
+      insert_int_plain(map, key_slot, value_slot, 1);
+      return;
+    }
+    if (key->kind == MS_KIND_STRING && word) {
+      insert_str_plain(map, key_slot, value_slot, 8);
+      return;
+    }
+    if (key->kind == MS_KIND_STRING && flag) {
+      insert_str_plain(map, key_slot, value_slot, 1);
       return;
     }
   }
