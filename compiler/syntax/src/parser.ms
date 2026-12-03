@@ -2935,7 +2935,27 @@ fn binop_code(kind UInt8) UInt32 {
 }
 
 fn var Parser.parse_expr(min_prec Int) UInt32 {
-	var left = self.parse_unary()
+	var left UInt32 = AST_NONE
+
+	if self.peek() == TK_NOT {
+		span := self.cur_span()
+
+		if min_prec > COMPARE_PREC {
+			self.error_at(
+				span,
+				"not requires grouping at this operator position; wrap it in parentheses, e.g. a == (not b)",
+			)
+			return AST_NONE
+		}
+
+		self.pos += 1
+
+		operand := self.parse_expr(COMPARE_PREC)
+		left = self.ast.add_node(NK_UNARY, UOP_NOT, operand, span)
+	} else {
+		left = self.parse_unary()
+	}
+
 	var compared = false
 
 	while true {
@@ -3266,13 +3286,20 @@ fn var Parser.parse_unary() UInt32 {
 		self.pos -= 1
 	}
 
-	if k == TK_MINUS or k == TK_NOT {
+	if k == TK_NOT {
+		self.error_at(
+			self.cur_span(),
+			"not requires grouping at this operator position; wrap it in parentheses, e.g. a == (not b)",
+		)
+		return AST_NONE
+	}
+
+	if k == TK_MINUS {
 		span := self.cur_span()
 		self.pos += 1
 
 		operand := self.parse_unary()
-		op := if k == TK_MINUS { UOP_NEG } else { UOP_NOT }
-		return self.ast.add_node(NK_UNARY, op, operand, span)
+		return self.ast.add_node(NK_UNARY, UOP_NEG, operand, span)
 	}
 
 	primary := self.parse_primary()
