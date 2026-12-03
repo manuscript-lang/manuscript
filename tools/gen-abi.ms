@@ -429,7 +429,7 @@ fn finish_sig_part(
 	out.append("")
 	out.append(f"export fn native_sigs_{name}() List[NativeSig] \{")
 	out.append("\treturn [")
-	for row in rows { out.append(row.clone()) }
+	out.extend(rows)
 	out.append("\t]")
 	out.append("}")
 	out.append("")
