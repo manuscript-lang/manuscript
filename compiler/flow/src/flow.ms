@@ -1507,17 +1507,23 @@ fn var Builder.stmt(id UInt32) Void {
 		// on when the name is.
 		//
 		// A temporary the compiler made holds a value only to use it in place.
+		rtag := self.hir.tag(rhs)
 		temp_view := (
 			self.flow.temps[lhs.to_int()]
 			and (
 				self.place_of(rhs) != NO_PLACE
-				or self.hir.tag(rhs) == HK_FIELD_GET
+				or rtag == HK_FIELD_GET
+				or rtag == HK_LIST_GET
+				or rtag == HK_LIST_GET_OPT
+				or rtag == HK_MAP_GET
+				or rtag == HK_ENUM_FIELD
 			)
 		)
-		looks := self.hir.tag(rhs) == HK_CLOSURE or temp_view
+		looks := rtag == HK_CLOSURE or temp_view
 		self.operand(rhs, if looks { USE_READ } else { USE_TAKE })
 
-		// A temporary that reads a place or field in place does not own what it holds.
+		// A temporary that reads a place or element in place does not own what it
+		// holds.
 		if temp_view {
 			self.flow.copies[lhs.to_int()] = true
 		}
