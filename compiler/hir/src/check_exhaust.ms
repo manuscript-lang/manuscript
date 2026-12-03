@@ -1,9 +1,24 @@
-// Match exhaustiveness: a match over an enum names every case or ends in a catch-all.
+// Match exhaustiveness: checks enums, optionals, results, literal types, and
+// interfaces.
 import (
 	find_enum_case from "./check_helpers.ms",
 	Checker from "./check_state.ms",
-	enum_idx, is_enum_ty from "./types.ms",
-	Ast, NK_CALL_EXPR, NK_IDENT, NK_MEMBER from "@syntax/ast.ms",
+	type_show from "./type_show.ms",
+	TY_BOOL,
+	TY_INT,
+	TY_STRING,
+	enum_idx,
+	is_enum_ty,
+	is_nullable_ty,
+	is_result_ty,
+	is_struct_ty,
+	struct_idx from "./types.ms",
+	Ast,
+	NK_BOOL_LIT,
+	NK_CALL_EXPR,
+	NK_IDENT,
+	NK_MEMBER,
+	NK_NULL_LIT from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -30,6 +45,10 @@ fn pattern_name(ast Ast, pattern UInt32) String {
 	return ""
 }
 
+fn is_wildcard_pattern(ast Ast, pattern UInt32) Bool {
+	return ast.tag(pattern) == NK_IDENT and pattern_name(ast, pattern) == "_"
+}
+
 export fn check_match_exhaustiveness(
 	var cx Checker,
 	ast Ast,
@@ -37,34 +56,162 @@ export fn check_match_exhaustiveness(
 	match_node UInt32,
 	move span Span,
 ) Void {
-	if not is_enum_ty(scrut_ty) { return }
-
-	en := cx.hir.enums[enum_idx(scrut_ty)].clone()
 	ex := ast.rhs(match_node).to_int()
-	var seen = en.case_names.map(_name => false)
+	arm_count := ast.extra[ex].to_int()
 
-	for ai in 0..ast.extra[ex].to_int() {
-		pattern := ast.extra[ex + 1 + ai * 2]
-		name := pattern_name(ast, pattern)
-		at := find_enum_case(en, name)
+	if is_enum_ty(scrut_ty) {
+		en := cx.hir.enums[enum_idx(scrut_ty)].clone()
+		var seen = en.case_names.map(_name => false)
 
-		// A name that is no case binds the whole value: nothing is missing.
-		if at < 0 and ast.tag(
-			pattern
-		) == NK_IDENT { return }
+		for ai in 0..arm_count {
+			pattern := ast.extra[ex + 1 + ai * 2]
+			name := pattern_name(ast, pattern)
+			at := find_enum_case(en, name)
 
-		if at >= 0 { seen[at] = true }
+			// A name that is no case binds the whole value: nothing is missing.
+			if at < 0 and ast.tag(
+				pattern
+			) == NK_IDENT { return }
+
+			if at >= 0 { seen[at] = true }
+		}
+
+		missing := (0..seen.length()).filter(
+			i => not seen[i]
+		).map(i => (en.case_names[i].clone()))
+		if missing.is_empty() { return }
+
+		arms := missing.map(name => f"'{name} => ...'").join(", ")
+		cx.report(
+			span,
+			"MS3050",
+			f"non-exhaustive match; missing cases: {missing.join(", ")}, or add a final '_ => ...' arm; add the arms {arms}",
+		)
+		return
 	}
 
-	missing := (0..seen.length()).filter(
-		i => not seen[i]
-	).map(i => (en.case_names[i].clone()))
-	if missing.is_empty() { return }
+	if is_nullable_ty(scrut_ty) {
+		var has_null = false
+		var has_some = false
 
-	arms := missing.map(name => f"'{name} => ...'").join(", ")
-	cx.report(
-		span,
-		"MS3050",
-		f"non-exhaustive match; missing cases: {missing.join(", ")}, or add a final '_ => ...' arm; add the arms {arms}",
-	)
+		for ai in 0..arm_count {
+			pattern := ast.extra[ex + 1 + ai * 2]
+			if is_wildcard_pattern(ast, pattern) { return }
+
+			tag := ast.tag(pattern)
+			name := pattern_name(ast, pattern)
+
+			if tag == NK_NULL_LIT or name == "null" {
+				has_null = true
+			} else if tag == NK_IDENT or name == "some" {
+				has_some = true
+			}
+		}
+
+		var missing = List[String]()
+		if not has_some {
+			missing.append("some")
+		}
+		if not has_null {
+			missing.append("null")
+		}
+		if missing.is_empty() { return }
+
+		arms := missing.map(name => f"'{name} => ...'").join(", ")
+		cx.report(
+			span,
+			"MS3050",
+			f"non-exhaustive match; missing cases: {missing.join(", ")}, or add a final '_ => ...' arm; add the arms {arms}",
+		)
+		return
+	}
+
+	if is_result_ty(scrut_ty) {
+		var has_ok = false
+		var has_err = false
+
+		for ai in 0..arm_count {
+			pattern := ast.extra[ex + 1 + ai * 2]
+			if is_wildcard_pattern(ast, pattern) { return }
+
+			name := pattern_name(ast, pattern)
+
+			if name == "ok" {
+				has_ok = true
+			} else if name == "error" {
+				has_err = true
+			} else if ast.tag(pattern) == NK_IDENT {
+				return
+			}
+		}
+
+		var missing = List[String]()
+		if not has_ok {
+			missing.append("ok")
+		}
+		if not has_err {
+			missing.append("error")
+		}
+		if missing.is_empty() { return }
+
+		arms := missing.map(name => f"'{name} => ...'").join(", ")
+		cx.report(
+			span,
+			"MS3050",
+			f"non-exhaustive match; missing cases: {missing.join(", ")}, or add a final '_ => ...' arm; add the arms {arms}",
+		)
+		return
+	}
+
+	if is_struct_ty(scrut_ty) and cx.hir.structs[struct_idx(scrut_ty)].is_iface {
+		for ai in 0..arm_count {
+			if is_wildcard_pattern(ast, ast.extra[ex + 1 + ai * 2]) { return }
+		}
+		cx.report(
+			span,
+			"MS3050",
+			"contract match requires a final wildcard for other implementations; add a last '_' arm",
+		)
+		return
+	}
+
+	if scrut_ty == TY_INT or scrut_ty == TY_STRING or scrut_ty == TY_BOOL {
+		var has_true = false
+		var has_false = false
+
+		for ai in 0..arm_count {
+			pattern := ast.extra[ex + 1 + ai * 2]
+			tag := ast.tag(pattern)
+
+			if tag == NK_BOOL_LIT {
+				if ast.lhs(pattern) != 0 {
+					has_true = true
+				} else {
+					has_false = true
+				}
+
+				continue
+			}
+
+			if tag == NK_IDENT {
+				name := pattern_name(ast, pattern)
+
+				if name == "true" {
+					has_true = true
+				} else if name == "false" {
+					has_false = true
+				} else {
+					return
+				}
+			}
+		}
+
+		if scrut_ty == TY_BOOL and has_true and has_false { return }
+
+		cx.report(
+			span,
+			"MS3050",
+			f"non-exhaustive match on {type_show(cx.hir, scrut_ty)}; add a final '_ => ...' arm",
+		)
+	}
 }

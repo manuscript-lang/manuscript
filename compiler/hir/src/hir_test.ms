@@ -1476,3 +1476,53 @@ test "a Never call ends fallthrough in a value-returning function" {
 	expect_equal(msgs.length(), 1)?
 	expect_true(msgs[0].contains("reachable fallthrough in function returning Int"))?
 }
+
+test "checks match exhaustiveness on Optional, Result, Bool, Int, and interfaces" {
+	src := """
+		interface Drawable {
+			fn draw() Int
+		}
+
+		fn opt_miss(x Int?) Int {
+			match x {
+				null => return 0
+			}
+			return 1
+		}
+
+		fn res_miss(r Int!) Int {
+			match r {
+				ok(n) => return n
+			}
+			return 0
+		}
+
+		fn bool_miss(b Bool) Int {
+			match b {
+				true => return 1
+			}
+			return 0
+		}
+
+		fn int_miss(n Int) Int {
+			match n {
+				1 => return 1
+			}
+			return 0
+		}
+
+		fn bool_ok(b Bool) Int {
+			match b {
+				true => return 1
+				false => return 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	msgs := hir.diags.map(d => d.message.clone())
+	expect_equal(msgs.length(), 4)?
+	expect_true(msgs[0].contains("missing cases: some"))?
+	expect_true(msgs[1].contains("missing cases: error"))?
+	expect_true(msgs[2].contains("non-exhaustive match on Bool"))?
+	expect_true(msgs[3].contains("non-exhaustive match on Int"))?
+}
