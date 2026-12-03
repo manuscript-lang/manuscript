@@ -1749,6 +1749,8 @@ fn check_project_hir_opts(
 		}
 	}
 
+	cx.report_unread_bindings(graph.modules.map(m => m.is_stdlib))
+
 	// The ownership pass runs only on a program that has no other error.
 	if cx.hir.diags.any(
 		d => not d.late
