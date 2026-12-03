@@ -6,6 +6,10 @@ import (
 	begin_alias,
 	finish_alias,
 	resolved_alias from "./check_alias.ms",
+	report_duplicate_argument,
+	report_extra_argument,
+	report_missing_argument,
+	report_unknown_argument from "./check_call_diag.ms",
 	check_match_exhaustiveness from "./check_exhaust.ms",
 	block_always_exits,
 	branch_value_node,
@@ -127,9 +131,9 @@ import (
 	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
 	PURITY_TOTAL from "./hir.ms",
+	check_type_node_unknowns,
 	report_unknown_binding,
-	report_unknown_member,
-	report_unknown_type from "./resolve_diag.ms",
+	report_unknown_member from "./resolve_diag.ms",
 	type_show from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
@@ -2260,9 +2264,9 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			and ety != TY_NEVER
 		) {
 			cx.report(
-				span.clone(),
+				ast.span(expr_node).clone(),
 				"MS3001",
-				f"expected {type_show(cx.hir, cx.current_ret)}, found {type_show(cx.hir, ety)} in return",
+				f"expected {type_show(cx.hir, cx.current_ret)}, found {type_show(cx.hir, ety)} (in the return value)",
 			)
 		}
 
@@ -2296,18 +2300,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		is_mut := ast.extra[ex] != 0
 		ty_ast := ast.extra[ex + 1]
 		ann_ty := resolve_type_node(cx, ast, ty_ast)
-
-		if (
-			ann_ty == TY_ERROR
-			and ty_ast != AST_NONE
-			and ast.tag(ty_ast) == NK_TYPE_REF
-			and ast.lhs(ty_ast) != 0
-		) {
-			tname := ast.strings.get(ast.lhs(ty_ast)).clone()
-			if not cx.type_subst.contains(tname) {
-				report_unknown_type(cx, ast.span(ty_ast).clone(), tname)
-			}
-		}
+		if ann_ty == TY_ERROR { check_type_node_unknowns(cx, ast, ty_ast) }
 
 		init_ast := ast.extra[ex + 2]
 		raw_init := if ast.tag(init_ast) == NK_LAMBDA and is_fn_ty(ann_ty) {
@@ -2354,7 +2347,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.report(
 				span.clone(),
 				"MS3060",
-				f"cannot assign to immutable binding `{name}`; declare it with `var`",
+				f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'",
 			)
 		}
 
@@ -5014,11 +5007,20 @@ fn resolve_call_args(
 			slot = find_param_index(param_names, skip, lbl)
 
 			if slot < 0 {
-				cx.report(
-					span.clone(),
-					"MS3004",
-					f"unknown argument `{lbl}` in call to `{callee_name}`",
+				report_unknown_argument(
+					cx,
+					ast.span(raw_arg).clone(),
+					lbl,
+					callee_name,
+					(skip..param_names.length()).map(
+						k => param_names[k].clone()
+					),
 				)
+				continue
+			}
+
+			if filled[slot] {
+				report_duplicate_argument(cx, ast.span(raw_arg).clone(), lbl)
 				continue
 			}
 		} else {
@@ -5035,11 +5037,7 @@ fn resolve_call_args(
 			}
 
 			if slot >= total {
-				cx.report(
-					span.clone(),
-					"MS3000",
-					f"`{callee_name}` expects at most {total} arguments, got {argc}",
-				)
+				report_extra_argument(cx, ast.span(raw_arg).clone())
 				continue
 			}
 		}
@@ -5160,10 +5158,12 @@ fn resolve_call_args(
 		} else if is_nullable_ty(param_types[p_idx]) {
 			out[s] = cx.hir.add_node(HK_NULL, param_types[p_idx], 0, 0, span.clone())
 		} else {
-			cx.report(
+			report_missing_argument(
+				cx,
 				span.clone(),
-				"MS3000",
-				f"missing required argument `{param_names[p_idx]}` in call to `{callee_name}`",
+				param_names[p_idx],
+				type_show(cx.hir, param_types[p_idx]),
+				callee_name,
 			)
 		}
 	}

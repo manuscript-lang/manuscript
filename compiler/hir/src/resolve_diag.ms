@@ -452,6 +452,77 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 	)
 }
 
+// The module name below `@std/` without its package folder and extension: `net/http.ms`
+// is `http`.
+fn module_stem(name String) String {
+	path := if name.ends_with(".ms") {
+		name.slice(0, name.length() - 3)
+	} else {
+		name.clone()
+	}
+	if path == "test/test" or path == "test/bench" { return after_last_slash(path) }
+
+	for package in [
+		"collections/", "concurrency/", "data/", "io/", "math/", "net/", "os/"
+	] {
+		if path.starts_with(package) {
+			return path.slice(package.length(), path.length())
+		}
+	}
+	return path
+}
+
+fn after_last_slash(text String) String {
+	at := text.last_index_of("/")
+	if at == null { return text.clone() }
+
+	return text.slice(at + 1, text.length())
+}
+
+// The bundled module a missing module path most likely meant: the same file under
+// another folder, else the one whose stem is closest. `written` is the path below
+// `@std/`.
+fn suggest_module(cx Checker, written String) String? {
+	names := cx.std_exports.modules.map(sm => sm.slice(5, sm.length()).clone())
+	stems := names.map(n => module_stem(n))
+	closest := suggest_closest(module_stem(written), stems)
+	base := after_last_slash(written)
+	for n in names {
+		if after_last_slash(n) == base { return n.clone() }
+	}
+	if closest == null { return null }
+
+	for n in names {
+		if module_stem(n) == closest { return n.clone() }
+	}
+	return null
+}
+
+// What follows "unknown standard module" for a path no bundled module has, when `name`
+// was imported from it: the module that fits it, else the one that exports `name`.
+fn unknown_module_hint(cx Checker, spec, name String) String {
+	written := if spec.starts_with("@std/") {
+		spec.slice(5, spec.length())
+	} else {
+		spec.clone()
+	}
+	chosen := suggest_module(cx, written)
+	var fits = false
+	if chosen != null {
+		fits = (cx.std_exports.exported.get(f"@std/{chosen}") or Set[String]()).contains(
+			name
+		)
+	}
+
+	elsewhere := cx.std_exports.any_map.get(name)
+	if not fits and elsewhere != null and not is_prelude_type_name(name) {
+		return f"; {name} is exported by another standard module, so write: import {name} from \"{elsewhere}\""
+	}
+	if chosen != null { return f"; did you mean '@std/{chosen}'?" }
+
+	return ""
+}
+
 export fn report_unknown_type(var cx Checker, move span Span, name String) Void {
 	file := span.file
 	off := span.start
@@ -1154,16 +1225,7 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 					if has_with_ms {
 						msg = f"unknown standard module {spec}; did you mean '{spec}.ms'? Import paths end in .ms"
 					} else {
-						alt := cx.std_exports.any_map.get(orig)
-
-						if alt != null {
-							msg = f"unknown standard module {spec}; {orig} is exported by another standard module, so write: import {orig} from \"{alt}\""
-						} else {
-							near_mod := suggest_closest(spec, cx.std_exports.modules)
-							if near_mod != null {
-								msg = f"unknown standard module {spec}; did you mean '{near_mod}'?"
-							}
-						}
+						msg = f"{msg}{unknown_module_hint(cx, spec, orig)}"
 					}
 
 					cx.hir.diags.append(
