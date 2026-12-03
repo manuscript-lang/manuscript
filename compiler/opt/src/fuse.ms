@@ -440,7 +440,7 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 
 	// The reader reads its list only by the counter: each load is an element read.
 	for ld in rloads {
-		if facts.users[ld.to_int()].length() == 0 { continue }
+		if facts.users[ld.to_int()].is_empty() { continue }
 
 		for u in facts.users[ld.to_int()] {
 			ui := u.to_int()
