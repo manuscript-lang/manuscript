@@ -2,9 +2,10 @@
 // encodes with the standard-library encoder.
 import (
 	Data from "@std/core.ms",
-	JsonValue, parse, stringify from "@std/data/json.ms",
+	JsonValue, parse from "@std/data/json.ms",
 
 	JsonFix, JsonPos, JsonText from "@tooling/json_document.ms",
+	json_compact from "@tooling/json_out.ms",
 )
 
 // One diagnostic of a `check` or `lint` document.
@@ -151,7 +152,7 @@ export fn nested(text String) JsonValue? {
 
 // `value` as one line, for an object a line of text carries.
 export fn render_compact[T Data](value T) String {
-	return stringify(value).get()
+	return json_compact(value).get()
 }
 
 export fn diagnostics_document(
