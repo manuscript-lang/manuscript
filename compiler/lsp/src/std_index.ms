@@ -8,24 +8,16 @@
 import (
 	working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file from "@std/os/fs.ms",
-
 	function_snippet from "./completion_item.ms",
 	declaration_text, operation_text from "./declaration_text.ms",
 	line_starts, position_at from "./text.ms",
 	fn_receiver from "@hir/intrinsic_members.ms",
-	is_prelude_type_name from "@hir/resolve_diag.ms",
 	find_stdlib_root from "@project/stdlib.ms",
-	Ast,
-	NK_CONST_DECL,
-	NK_ENUM_DECL,
-	NK_EXTERN_TYPE,
-	NK_FN_DECL,
-	NK_INTERFACE_DECL,
-	NK_TYPE_ALIAS,
-	NK_TYPE_DECL from "@syntax/ast.ms",
+	Ast, NK_CONST_DECL, NK_ENUM_DECL, NK_EXTERN_TYPE, NK_FN_DECL, NK_INTERFACE_DECL, NK_TYPE_ALIAS, NK_TYPE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 	declaration_comment from "@tooling/doc_comment.ms",
 	find_name from "@tooling/occurrences.ms",
+	is_prelude_type_name from "@hir/resolve_prelude.ms",
 )
 
 // Where a method's name is written.

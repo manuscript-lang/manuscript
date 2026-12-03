@@ -1,0 +1,283 @@
+// ms: allow_effect std.fs.read
+
+// Registers a project's struct and enum types.
+import (
+	register_module_aliases from "./check_alias.ms",
+	eval_const_int from "./check_const.ms",
+	check_constants from "./check_constants.ms",
+	check_alias_decl, populate_enum_cases, resolve_type_node from "./check_expr.ms",
+	report_finite_types from "./check_finite.ms",
+	module_scope from "./check_project_scope.ms",
+	Checker, ConstDeclRef, MethodDeclRef from "./check_state.ms",
+	HIR_NONE, HirEnum, HirStruct from "./hir.ms",
+	check_type_node_unknowns from "./resolve_diag.ms",
+	TY_ERROR, TY_INT, TY_STRUCT_BASE from "./types.ms",
+	native_data_types,
+	native_intrinsic_types,
+	native_repr_words,
+	native_reprs from "@natives/native_sigs.ms",
+	AST_NONE,
+	NK_CONST_DECL,
+	NK_ENUM_DECL,
+	NK_EXTERN_TYPE,
+	NK_FN_DECL,
+	NK_INTERFACE_DECL,
+	NK_TYPE_ALIAS,
+	NK_TYPE_DECL,
+	NK_TYPE_REF from "@syntax/ast.ms",
+	ProjectGraph from "@syntax/graph.ms",
+)
+
+export fn register_project_structs(
+	var cx Checker,
+	graph ProjectGraph,
+	var mod_structs,
+	mod_enums List[Map[String, UInt32]],
+	var mod_consts List[Map[String, Int]],
+	var mod_const_types List[Map[String, UInt32]],
+	var mod_const_exprs List[Map[String, ConstDeclRef]],
+) Void {
+	reprs := native_reprs()
+	repr_words := native_repr_words()
+	data_types := native_data_types()
+	intrinsic_types := native_intrinsic_types()
+	var intrinsic_type_set = Map[String, Bool]()
+	for e in intrinsic_types.entries() {
+		intrinsic_type_set[e.value.clone()] = true
+	}
+
+	for mid_u in graph.topo_order {
+		mi := mid_u.to_int()
+		ast := graph.modules[mi].ast
+		is_std := graph.modules[mi].is_stdlib
+		cx.hir.diags.append_all(ast.diags.clone())
+		check_constants(cx, ast)
+
+		for decl in ast.decls {
+			tag := ast.tag(decl)
+
+			if tag == NK_CONST_DECL {
+				cname := ast.strings.get(ast.lhs(decl)).clone()
+				ex := ast.rhs(decl).to_int()
+				val := eval_const_int(ast, ast.extra[ex + 2])
+
+				if val != null {
+					mod_consts[mi][cname.clone()] = val
+
+					cty := resolve_type_node(cx, ast, ast.extra[ex + 1])
+					mod_const_types[mi][cname] = (
+						if cty != TY_ERROR { cty } else { TY_INT }
+					)
+				} else {
+					mod_const_exprs[mi][cname] = ConstDeclRef(
+						mod_id: mi,
+						expr_node: ast.extra[ex + 2],
+						ty_node: ast.extra[ex + 1],
+					)
+				}
+			} else if (
+				tag == NK_TYPE_DECL
+				or tag == NK_INTERFACE_DECL
+				or tag == NK_EXTERN_TYPE
+			) {
+				sname := ast.strings.get(ast.lhs(decl)).clone()
+				mangled := f"m{mi}__{sname}"
+				sid := cx.hir.structs.length().to_uint32() or 0
+				mod_structs[mi][sname.clone()] = sid
+				cx.hir.structs.append(
+					HirStruct(
+						sid,
+						mangled,
+						[],
+						[],
+						is_iface: tag == NK_INTERFACE_DECL,
+						is_data: is_std and data_types.contains(
+							sname
+						),
+					)
+				)
+
+				if tag == NK_EXTERN_TYPE {
+					words := repr_words.get(sname)
+
+					// An extern type with no `ms-repr` line is a runtime object handle:
+					// one word the runtime owns, passed to it by value.
+					if words == null or (words == 1 and reprs.get(sname) == "value") {
+						// One word the runtime owns, passed to it by value.
+						cx.hir.structs[sid.to_int()].field_names = ["word"]
+						cx.hir.structs[sid.to_int()].field_types = [TY_INT]
+						cx.hir.structs[sid.to_int()].is_word = true
+					} else if words != null and words > 0 {
+						var fnames = List[String]()
+						var ftypes = List[UInt32]()
+
+						for wi in 0..words {
+							fnames.append(f"w{wi}")
+							ftypes.append(TY_INT)
+						}
+
+						cx.hir.structs[sid.to_int()].field_names = fnames
+						cx.hir.structs[sid.to_int()].field_types = ftypes
+					}
+				}
+
+				if is_std and intrinsic_type_set.contains(sname) {
+					cx.intrinsic_type_ids[sname.clone()] = TY_STRUCT_BASE + sid
+				}
+				cx.struct_decl_nodes.append(decl)
+				cx.struct_mod_ids.append(mi)
+				cx.struct_method_decls.append([])
+				if (
+					graph.modules[mi].is_stdlib
+					and sname == "Error"
+					and cx.hir.error_struct_ty == TY_ERROR
+				) {
+					cx.hir.error_struct_ty = TY_STRUCT_BASE + sid
+				}
+				if tag == NK_INTERFACE_DECL { cx.iface_types[TY_STRUCT_BASE + sid] = true }
+			} else if tag == NK_ENUM_DECL {
+				ename := ast.strings.get(ast.lhs(decl)).clone()
+				mangled := f"m{mi}__{ename}"
+				eid := cx.hir.enums.length().to_uint32() or 0
+				mod_enums[mi][ename.clone()] = eid
+				cx.enum_decl_nodes[eid] = decl
+				cx.enum_mod_ids[eid] = mi
+				cx.hir.enums.append(
+					HirEnum(
+						eid,
+						mangled,
+						[],
+						[],
+						[],
+						[],
+						is_data: is_std and data_types.contains(
+							ename
+						),
+					)
+				)
+			}
+		}
+	}
+
+	mod_aliases := (0..graph.modules.length()).map(
+		mi => register_module_aliases(cx, mi, graph.modules[mi].ast)
+	)
+	cx.scopes = []
+	for mi in 0..graph.modules.length() {
+		cx.scopes.append(
+			module_scope(
+				cx.hir.error_struct_ty,
+				graph,
+				mi,
+				mod_structs,
+				mod_enums,
+				mod_consts,
+				mod_const_types,
+				mod_const_exprs,
+				mod_aliases,
+			)
+		)
+	}
+	report_finite_types(cx, graph.modules.map(m => not m.is_stdlib))
+
+	for mid_u in graph.topo_order {
+		mi := mid_u.to_int()
+		mod := graph.modules[mi]
+		si := cx.scopes[mi].structs
+
+		for decl in mod.ast.decls {
+			if mod.ast.tag(
+				decl
+			) != NK_FN_DECL { continue }
+
+			ex := mod.ast.rhs(decl).to_int()
+			pcount := mod.ast.extra[ex + 2].to_int()
+			recv_idx := ex + 3 + pcount * 2 + 1
+			if recv_idx >= mod.ast.extra.length() or mod.ast.extra[recv_idx] == 0 {
+				continue
+			}
+
+			rname := mod.ast.strings.get(mod.ast.extra[recv_idx]).clone()
+			rsid := si.get(rname)
+			if rsid != null {
+				cx.struct_method_decls[rsid.to_int()].append(MethodDeclRef(mi, decl))
+			}
+		}
+	}
+
+	for mid_u in graph.topo_order {
+		mi := mid_u.to_int()
+		mod := graph.modules[mi]
+		cx.scope_mod = mi
+
+		for decl in mod.ast.decls {
+			tag := mod.ast.tag(decl)
+
+			if tag == NK_ENUM_DECL {
+				ename := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+				eid := mod_enums[mi].get(ename) or 0
+				populate_enum_cases(cx, mod.ast, decl, eid)
+				continue
+			}
+
+			if tag == NK_TYPE_ALIAS {
+				aid := mod_aliases[mi].get(mod.ast.strings.get(mod.ast.lhs(decl)))
+
+				if aid != null {
+					if not mod.is_stdlib and mod.ast.type_params(decl).is_empty() {
+						check_type_node_unknowns(cx, mod.ast, mod.ast.rhs(decl))
+					}
+					check_alias_decl(cx, aid)
+				}
+
+				continue
+			}
+
+			if tag != NK_TYPE_DECL { continue }
+
+			sname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
+			is_gen := not mod.ast.type_params(decl).is_empty()
+			sid := mod_structs[mi].get(sname) or 0
+			ex := mod.ast.rhs(decl).to_int()
+			fc := mod.ast.extra[ex + 1].to_int()
+			var fnames = List[String]()
+			var ftypes = List[UInt32]()
+			var fdefs = List[UInt32]()
+			var fborrows = List[Bool]()
+			var fi = 0
+
+			while fi < fc {
+				fnames.append(
+					mod.ast.strings.get(
+						mod.ast.extra[ex + 2 + fi * 3]
+					).clone()
+				)
+
+				ft_node := mod.ast.extra[ex + 2 + fi * 3 + 1]
+				ft := if ft_node != AST_NONE {
+					resolve_type_node(cx, mod.ast, ft_node)
+				} else {
+					TY_INT
+				}
+				if not mod.is_stdlib and not is_gen and ft_node != AST_NONE {
+					check_type_node_unknowns(cx, mod.ast, ft_node)
+				}
+				ftypes.append(ft)
+				fborrows.append(
+					ft_node != AST_NONE and mod.ast.tag(
+						ft_node
+					) == NK_TYPE_REF and mod.ast.extra[
+						mod.ast.rhs(ft_node).to_int()
+					] % 2 == 1
+				)
+				fdefs.append(HIR_NONE)
+				fi += 1
+			}
+
+			cx.hir.structs[sid.to_int()].field_names = fnames
+			cx.hir.structs[sid.to_int()].field_types = ftypes
+			cx.hir.structs[sid.to_int()].field_defaults = fdefs
+			cx.hir.structs[sid.to_int()].field_borrows = fborrows
+		}
+	}
+}
