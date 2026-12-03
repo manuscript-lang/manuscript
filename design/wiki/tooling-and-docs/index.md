@@ -4,6 +4,7 @@
 
 Formatter, LSP, CLI, diagnostics, documentation, site.
 
+- [A JSON document writes its members in the order C writes them](a-json-document-writes-its-members-in-the-order-c-writes-them.md): `json_pretty_ordered` fixes top-level order for test, run and build documents; nested `subcode` still differs.
 - [One command per job, with options for variants](one-command-per-job-with-options-for-variants.md): 23 subcommands became 15; `--only`, `--emit`, `--profile`, `--view` and `help <code>` replace the old names, with no aliases.
 - [Effects are implicit-deny comment directives](effects-are-implicit-deny-comment-directives.md): `allow_effect` permits, `effect` declares, `std.` tags on exported stdlib functions, MSL116 warns first.
 - [Packages are git dependencies pinned by lock and hash](packages-are-git-dependencies-pinned-by-lock-and-hash.md): `ms install` resolves versions (one copy per compatible range) and pins commit and content hash; builds then work offline; packages declare effects the importer allows.

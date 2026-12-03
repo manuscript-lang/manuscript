@@ -5,7 +5,7 @@ import (
 	JsonValue, parse from "@std/data/json.ms",
 
 	JsonFix, JsonPos, JsonText from "@tooling/json_document.ms",
-	json_compact from "@tooling/json_out.ms",
+	json_compact, json_pretty_ordered from "@tooling/json_out.ms",
 )
 
 // One diagnostic of a `check` or `lint` document.
@@ -162,4 +162,25 @@ export fn diagnostics_document(
 	text JsonText? = null,
 ) DiagnosticsDocument {
 	return DiagnosticsDocument(1, diagnostics.clone(), text.clone())
+}
+
+// The members of a document in the order C writes them. A typed record writes its
+// fields in declaration order and a required field cannot follow an optional one, so
+// `reason`, which C writes before the members after it, cannot sit where C puts it.
+// `ms build --json` ends with `stdout` and `diagnostics`; `ms run --json` with `stderr`,
+// `reason` and `diagnostics`.
+export fn render_build(document BuildDocument) String {
+	order := [
+		"format", "command", "build_type", "source_root", "output", "completed",
+		"exit_code", "reason", "artifacts", "stdout", "diagnostics"
+	]
+	return json_pretty_ordered(document, order).get()
+}
+
+export fn render_run(document RunDocument) String {
+	order := [
+		"format", "source_root", "exit_code", "stdout", "stderr", "reason",
+		"diagnostics"
+	]
+	return json_pretty_ordered(document, order).get()
 }
