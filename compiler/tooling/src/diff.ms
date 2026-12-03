@@ -165,13 +165,20 @@ fn quoted_path(path String) PathParse {
 		// the first digit is 0 to 3, so `value` is at most \377 and fits a byte
 
 		if value == 0 { nul = true }
-		out.append(value.to_uint8() or 0)
+
+		byte := value.to_uint8()
+		if byte == null { return malformed }
+
+		out.append(byte)
 		i += 1
 	}
 
 	if nul { return PathParse("", "Git path contains a NUL byte") }
 
-	return PathParse(out.build().decode_utf8() or "", "")
+	path := out.build().decode_utf8()
+	if path == null { return PathParse("", "Git path is not valid UTF-8") }
+
+	return PathParse(path, "")
 }
 
 // The path of a `---` or `+++` header field.

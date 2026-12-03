@@ -248,16 +248,22 @@ fn resolution_failure(
 // The line of a manifest at `offset` under a caret, as a diagnostic shows it, and the
 // line and column of the offset.
 // ms: allow_effect std.fs.read
-fn manifest_place(path String, offset Int) ManifestPlace {
+fn manifest_place(path String, offset UInt32) ManifestPlace! {
 	raw := read_file(path).wait()
-	if raw.is_error() { return ManifestPlace(LineCol(1, 1), "") }
+	if raw.is_error() {
+		return error(
+			Error(
+				f"cannot read {path} to show the error: {raw.err().message}"
+			)
+		)
+	}
 
-	text := raw.get().into_string() or ""
+	text := raw.get().into_string()
+	if text == null { return error(Error(f"{path} is not valid UTF-8")) }
+
 	table := build_line_table(text)
-
-	// an offset is a byte position in the file, never negative
-	at := table.line_col(offset.to_uint32() or 0)
-	return ManifestPlace(at.clone(), render_snippet(table, at.clone(), at, false))
+	at := table.line_col(offset)
+	return ok(ManifestPlace(at.clone(), render_snippet(table, at.clone(), at, false)))
 }
 
 type ManifestPlace {
@@ -271,7 +277,7 @@ type ManifestPlace {
 export type LoadFailure {
 	shown, file, message, snippet String
 	at LineCol = LineCol(1, 1)
-	offset Int = 0
+	offset UInt32 = 0
 }
 
 // What one check of an input found, before any rendering. The module lists are indexed
@@ -346,7 +352,35 @@ export fn check_input(file String, all_std Bool) CheckedInput {
 
 	if not manifest_problems.is_empty() {
 		problem := manifest_problems[0].clone()
-		place := manifest_place(problem.file, problem.offset)
+
+		// an offset is a byte position in the file, so it is never negative
+		offset := problem.offset.to_uint32()
+		if offset == null {
+			return CheckedInput(
+				file.clone(),
+				manifest,
+				load_failure(
+					file,
+					false,
+					f"{problem.file}: {problem.message} (offset {problem.offset} is negative)",
+				),
+			)
+		}
+
+		placed := manifest_place(problem.file, offset)
+		if placed.is_error() {
+			return CheckedInput(
+				file.clone(),
+				manifest,
+				load_failure(
+					file,
+					false,
+					f"{problem.file}: {problem.message} ({placed.err().message})",
+				),
+			)
+		}
+
+		place := placed.get()
 		return CheckedInput(
 			file.clone(),
 			manifest,
@@ -356,7 +390,7 @@ export fn check_input(file String, all_std Bool) CheckedInput {
 				problem.message.clone(),
 				place.snippet.clone(),
 				place.at.clone(),
-				problem.offset,
+				offset,
 			),
 		)
 	}
@@ -443,8 +477,7 @@ export fn render_input(input CheckedInput, json_mode, with_text Bool) CheckRepor
 			failure.message,
 			failure.snippet,
 			failure.at,
-			// an offset is a byte position in the file, never negative
-			failure.offset.to_uint32() or 0,
+			failure.offset,
 			json_mode,
 			with_text,
 		)
