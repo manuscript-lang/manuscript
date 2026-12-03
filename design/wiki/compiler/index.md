@@ -77,4 +77,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Operands of different types have their own diagnostic](operand-mismatch-has-its-own-diagnostic.md): MS3001 pair message and hints, ported from C.
 - [An inferred copy of a function keeps its defaults](an-inferred-copy-of-a-function-keeps-its-defaults.md): `alias := f` calls `f` directly; bound-method copies still lack defaults.
 - [Standard-library constants resolve like any other constant](stdlib-constants-are-not-special-cased-by-name.md): the `infinity`/`nan` name special case gave wrong values.
-- [Lookups in `Map[Int, V]` run as an inline probe](int-keyed-map-lookups-probe-in-line.md): one `alwaysinline` probe per slot shape in the LLVM emitter; `String` keys and sets still call the runtime.
+- [Lookups in `Map[Int, V]` and `Map[String, V]` run as an inline probe](int-keyed-map-lookups-probe-in-line.md): one `alwaysinline` probe per slot shape in the LLVM emitter; sets still call the runtime.

@@ -1026,7 +1026,7 @@ fn emit_map_op(
 				f"  %mp{id} = call ptr @msrt_map_get_ptr(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id})"
 			)
 		} else {
-			lines.append(f"  %mp{id} = call ptr {probe}(ptr %v{a}, i64 %v{kv})")
+			lines.append(f"  %mp{id} = call ptr {probe}(ptr %v{a}, ptr %mk{id})")
 		}
 
 		lines.append(f"  %mfp{id} = extractvalue \{ ptr, ptr \} %v{cl}, 0")
@@ -1095,7 +1095,9 @@ fn emit_map_op(
 			)
 			lines.append(f"  %mb{id} = icmp ne i8 %mf{id}, 0")
 		} else {
-			lines.append(f"  %mq{id} = call ptr {probe}(ptr %ma{id}, i64 %v{b})")
+			lines.append(f"  %mk{id} = alloca {kty}")
+			lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
+			lines.append(f"  %mq{id} = call ptr {probe}(ptr %ma{id}, ptr %mk{id})")
 			lines.append(f"  %mb{id} = icmp ne ptr %mq{id}, null")
 			found_from = f"%mq{id}"
 		}
@@ -1133,15 +1135,15 @@ fn emit_map_op(
 		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
 
 		probe := probe_sym(module, f.tys[a.to_int()])
+		lines.append(f"  %mk{id} = alloca {kty}")
+		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
 
 		if not probe.is_empty() {
-			lines.append(f"  %mc{id} = call ptr {probe}(ptr %ma{id}, i64 %v{b})")
+			lines.append(f"  %mc{id} = call ptr {probe}(ptr %ma{id}, ptr %mk{id})")
 			lines.append(f"  %v{id} = icmp ne ptr %mc{id}, null")
 			return true
 		}
 
-		lines.append(f"  %mk{id} = alloca {kty}")
-		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
 		lines.append(
 			f"  %mc{id} = call i8 @msrt_map_contains(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mk{id})"
 		)
@@ -3063,6 +3065,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_float32_to_string(double, ptr)")
 		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
+		lines.append("declare i64 @msrt_string_hash(ptr)")
 		lines.append("declare i64 @msrt_string_length(ptr)")
 		lines.append("declare i8 @msrt_string_is_empty(ptr)")
 		lines.append("declare void @msrt_string_clone(ptr, ptr)")

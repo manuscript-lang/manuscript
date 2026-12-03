@@ -170,7 +170,7 @@ test "emits %MsMap, %MsTypeDesc, and msrt_map_add for Map[String, UInt32]" {
 	expect_true(ir.contains("@msrt_map_add"))?
 }
 
-test "looks up an Int-keyed map with an inline probe, and a String-keyed one through the runtime" {
+test "looks up Int and String keyed maps with an inline probe, other keys through the runtime" {
 	var f = mir_func_new("look", false, 0, [], MIR_TY_BOOL)
 	bb := f.new_block()
 	m := f.emit(bb, MOP_MAP_NEW, MIR_TY_MAP_BASE, 0, 0, span_none())
@@ -188,7 +188,7 @@ test "looks up an Int-keyed map with an inline probe, and a String-keyed one thr
 	)
 	expect_true(
 		ints.contains(
-			"define internal ptr @.probe_int.24.16(ptr %m, i64 %k) alwaysinline"
+			"define internal ptr @.probe_int.24.16(ptr %m, ptr %key) alwaysinline"
 		)
 	)?
 	expect_true(ints.contains("call ptr @.probe_int.24.16"))?
@@ -196,14 +196,29 @@ test "looks up an Int-keyed map with an inline probe, and a String-keyed one thr
 
 	strs := emit_llvm_ir(
 		MirModule(
-			funcs: [f],
+			funcs: [f.clone()],
 			uses_runtime: true,
 			map_keys: [MIR_TY_STRING],
 			map_vals: [MIR_TY_INT],
 		)
 	)
-	expect_true(not strs.contains(".probe_int"))?
-	expect_true(strs.contains("call i8 @msrt_map_contains"))?
+	expect_true(
+		strs.contains(
+			"define internal ptr @.probe_str.32.24(ptr %m, ptr %key) alwaysinline"
+		)
+	)?
+	expect_true(not strs.contains("call i8 @msrt_map_contains"))?
+
+	floats := emit_llvm_ir(
+		MirModule(
+			funcs: [f],
+			uses_runtime: true,
+			map_keys: [MIR_TY_FLOAT64],
+			map_vals: [MIR_TY_INT],
+		)
+	)
+	expect_true(not floats.contains(".probe_"))?
+	expect_true(floats.contains("call i8 @msrt_map_contains"))?
 }
 
 test "emits a generic native with the value's address and its type descriptor" {
