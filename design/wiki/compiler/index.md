@@ -21,6 +21,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A failed native becomes an `Error` in MIR, through core's one builder](native-failures-become-errors-in-mir-through-core.md): status, domain and words are built once in `core.ms`; back ends only return the raw failure.
 - [Stack growth is one MIR stage with two ops, run in every build](stack-growth-is-one-mir-stage-with-two-ops.md): `depth.ms` adds `stack.low` and `task.grow`; the backends only lower the ops.
 - [Inlined bodies are MIR scopes, so a fault trace keeps every frame](inlined-bodies-are-scopes-so-faults-keep-every-frame.md): `inline.ms` records scopes, LLVM writes ABI 3 tables, and a small recursive function unrolls once.
+- [A fault leaves by the same exit as a cancel, tested by an inline op](faults-leave-by-the-same-exit-as-cancels.md): promise faults give an error; trap paths post and return; `park.ms` seeds faults.
 - [Error is an indirect record, one pointer wide](error-is-an-indirect-record-one-pointer-wide.md): Rust-port design; the C port keeps `Error` inline, and why a re-enable was rejected.
 - [Evaluation order: receivers and operands are captured before later calls](evaluation-order-receivers-and-operands-are-captured-before.md): order local reads before mutating later calls.
 - [Fault locations name the failing operation's statement, without columns](fault-locations-name-the-failing-operation-s-statement-witho.md): fault capture and scope-end cleanup on unwind.

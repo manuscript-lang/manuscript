@@ -109,6 +109,7 @@ import (
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB_CHK,
+	MOP_UNWINDING,
 	MirEnum,
 	MirFunc,
 	MirModule,
@@ -289,11 +290,10 @@ fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UI
 	) or self.unwinding_fns.length() < 5 { return result }
 
 	sites := (self.unwind_drops.get(node) or List[DropSite]()).clone()
-	test_fn := self.unwinding_fns[0]
 	pause_fn := self.unwinding_fns[1]
 	resume_fn := self.unwinding_fns[2]
 	none_ex := self.func.push_extra(0)
-	set := self.func.emit(self.cur, MOP_CALL, TY_BOOL, test_fn, none_ex, span.clone())
+	set := self.func.emit(self.cur, MOP_UNWINDING, TY_BOOL, 0, 0, span.clone())
 	exit_blk := self.func.new_block()
 	go_on := self.func.new_block()
 	bex := self.func.push_extra(exit_blk)
