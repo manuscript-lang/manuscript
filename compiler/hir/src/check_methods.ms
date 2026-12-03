@@ -5398,15 +5398,17 @@ export fn emit_binary_op(
 		return cx.hir.add_node(ord_hk, TY_BOOL, lhs, rhs, span)
 	}
 
-	// Arithmetic ops: explicit checked operations in HIR.
-	if not cx.has_error_ty(lty) and not is_int_type(lty) and not is_float_type(lty) {
+	// Arithmetic ops: explicit checked operations in HIR. An operand already in error
+	// leaves the other unjudged, as C gives the whole operation no type.
+	operands_known := not cx.has_error_ty(lty) and not cx.has_error_ty(rty)
+	if operands_known and not is_int_type(lty) and not is_float_type(lty) {
 		cx.report(
 			span.clone(),
 			"MS3000",
 			f"arithmetic requires Int, found {type_show(cx.hir, lty)}",
 		)
 	}
-	if not cx.has_error_ty(rty) and not is_int_type(rty) and not is_float_type(rty) {
+	if operands_known and not is_int_type(rty) and not is_float_type(rty) {
 		cx.report(
 			span.clone(),
 			"MS3000",

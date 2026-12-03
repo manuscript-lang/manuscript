@@ -14,7 +14,6 @@ check diagnostics/names/core-language-basics-numbers-and-booleans-1
 check diagnostics/names/core-language-basics-numbers-and-booleans-3
 check diagnostics/names/core-language-errors-results-4
 check diagnostics/names/core-language-types-alternatives-3
-check diagnostics/names/diag-field-needs-self
 check diagnostics/names/diag-invalid-callback-slot-conflict
 check diagnostics/names/diag-map-set-wrong-key
 check diagnostics/names/diag-wait-on-result
@@ -45,12 +44,8 @@ check diagnostics/names/testemptyfunctiondeclarations-2
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testimplementationdeclarationparameters-5
 check diagnostics/names/testimplementationdeclarationparameters-8
-check diagnostics/names/testinlinesuites-7
 check diagnostics/names/testinvalidcallbackpreservesindependentdiagnost-1
-check diagnostics/names/testinvalidoperandsreportonce-4
-check diagnostics/names/testmutationrejections-12
 check diagnostics/names/testnativemethodretainsgenericreceiverbounds-4
-check diagnostics/names/testvisitorincludesassignmenttargetbeforevalue-1
 check diagnostics/names/unknown-member-on-function-or-bounded-variable
 check diagnostics/ownership/borrow-of-temporary-copy
 check diagnostics/ownership/borrowed-trim-closure-and-local-rejected
