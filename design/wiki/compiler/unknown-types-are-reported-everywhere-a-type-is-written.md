@@ -12,3 +12,10 @@ C reports an unknown type in every written type. ms1 reports it for:
 import or declare hint) before the type arguments are checked, the same as a
 plain `name(..)` call. Prelude type names such as `List` and `Map` are bound, so
 they are never reported here.
+
+## A bare case that two enums share
+
+A bare name (`X`) that is a case of more than one enum in scope reports
+`ambiguous alternative case X; qualify it with its type`, even with a type
+annotation (`report_ambiguous_case`). Top-level constants without a written type
+are not yet checked this way.
