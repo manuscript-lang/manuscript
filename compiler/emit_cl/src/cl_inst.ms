@@ -263,6 +263,7 @@ import (
 	MOP_STR_REPLACE,
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
+	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
@@ -612,6 +613,19 @@ fn emit_str_bytes_op(
 	bv UInt32,
 ) Bool {
 	b := cx.b
+
+	if op == MOP_STR_SCALAR_TEXT {
+		fn_id := rt_declare(
+			rt,
+			"msrt_string_scalar_text",
+			[CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		out := alloc_slot_addr(b, module, MIR_TY_STRING)
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], cx.vals[bv.to_int()], out], 0)
+		cx.vals[i] = out
+		return true
+	}
 
 	if op == MOP_STR_CONCAT {
 		fn_id := rt_declare(

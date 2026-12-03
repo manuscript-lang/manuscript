@@ -143,6 +143,7 @@ import (
 	MOP_STR_REPLACE,
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
+	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
 	MOP_STR_STARTS_WITH,
@@ -469,18 +470,21 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		return true
 	}
 
-	if op == MOP_STR_LEN {
-		lines.append(f"  %sa{id} = alloca %MsString")
-		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
-		lines.append(f"  %v{id} = call i64 @msrt_string_length(ptr %sa{id})")
-		return true
-	}
+	if op == MOP_STR_LEN or op == MOP_STR_IS_EMPTY {
+		// An inline string (kind bits 01) keeps its length in bits 56..59, any other in
+		// the low 31 bits of the second word.
+		lines.append(f"  %lt{id} = extractvalue %MsString %v{a}, 1")
+		lines.append(f"  %lk{id} = lshr i64 %lt{id}, 62")
+		lines.append(f"  %li{id} = icmp eq i64 %lk{id}, 1")
+		lines.append(f"  %ls{id} = lshr i64 %lt{id}, 56")
+		lines.append(f"  %ln{id} = and i64 %ls{id}, 15")
+		lines.append(f"  %lo{id} = and i64 %lt{id}, 2147483647")
 
-	if op == MOP_STR_IS_EMPTY {
-		lines.append(f"  %sa{id} = alloca %MsString")
-		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
-		lines.append(f"  %sr{id} = call i8 @msrt_string_is_empty(ptr %sa{id})")
-		lines.append(f"  %v{id} = icmp ne i8 %sr{id}, 0")
+		length := if op == MOP_STR_LEN { f"%v{id}" } else { f"%lz{id}" }
+		lines.append(f"  {length} = select i1 %li{id}, i64 %ln{id}, i64 %lo{id}")
+		if op == MOP_STR_IS_EMPTY {
+			lines.append(f"  %v{id} = icmp eq i64 %lz{id}, 0")
+		}
 		return true
 	}
 
@@ -669,6 +673,65 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 			f"  %r0_{id} = insertvalue \{ i1, i64 \} zeroinitializer, i1 %ob{id}, 0"
 		)
 		lines.append(f"  %v{id} = insertvalue \{ i1, i64 \} %r0_{id}, i64 %iv{id}, 1")
+		return true
+	}
+
+	if op == MOP_STR_SCALAR_TEXT {
+		// The scalar that starts at byte `b`. A byte below 0x80 is the whole scalar,
+		// and an inline string of one byte is that byte with the kind and length bits
+		// set; a longer scalar is built by the runtime. A string's bytes are in its
+		// words when it is inline, else behind its pointer.
+		lines.append(f"  %ct{id} = extractvalue %MsString %v{a}, 1")
+		lines.append(f"  %ck{id} = lshr i64 %ct{id}, 62")
+		lines.append(f"  %ci{id} = icmp eq i64 %ck{id}, 1")
+		lines.append(f"  %cp{id} = extractvalue %MsString %v{a}, 0")
+		lines.append(f"  %cw{id} = ptrtoint ptr %cp{id} to i64")
+		lines.append(f"  %cs{id} = mul i64 %v{b}, 8")
+		lines.append(f"  %cx{id} = icmp ult i64 %v{b}, 8")
+		lines.append(f"  %cl{id} = lshr i64 %cw{id}, %cs{id}")
+		lines.append(f"  %ch{id} = and i64 %ct{id}, 72057594037927935")
+		lines.append(f"  br i1 %ci{id}, label %sc_in{id}, label %sc_heap{id}")
+		lines.append(f"sc_in{id}:")
+		lines.append(f"  %cs2{id} = sub i64 %v{b}, 8")
+		lines.append(f"  %cs3{id} = mul i64 %cs2{id}, 8")
+		lines.append(f"  %cs4{id} = select i1 %cx{id}, i64 0, i64 %cs3{id}")
+		lines.append(f"  %cl2{id} = lshr i64 %ch{id}, %cs4{id}")
+		lines.append(f"  %cb0{id} = select i1 %cx{id}, i64 %cl{id}, i64 %cl2{id}")
+		lines.append(f"  br label %sc_join{id}")
+		lines.append(f"sc_heap{id}:")
+		lines.append(f"  %cq{id} = getelementptr i8, ptr %cp{id}, i64 %v{b}")
+		lines.append(f"  %cb1x{id} = load i8, ptr %cq{id}")
+		lines.append(f"  %cb1{id} = zext i8 %cb1x{id} to i64")
+		lines.append(f"  br label %sc_join{id}")
+		lines.append(f"sc_join{id}:")
+		lines.append(
+			f"  %cb2{id} = phi i64 [ %cb0{id}, %sc_in{id} ], [ %cb1{id}, %sc_heap{id} ]"
+		)
+		lines.append(f"  %cb{id} = and i64 %cb2{id}, 255")
+		lines.append(f"  %cascii{id} = icmp ult i64 %cb{id}, 128")
+		lines.append(f"  br i1 %cascii{id}, label %sc_fast{id}, label %sc_slow{id}")
+		lines.append(f"sc_fast{id}:")
+		lines.append(f"  %cfp{id} = inttoptr i64 %cb{id} to ptr")
+		lines.append(
+			f"  %cf0{id} = insertvalue %MsString zeroinitializer, ptr %cfp{id}, 0"
+		)
+		lines.append(
+			f"  %cf{id} = insertvalue %MsString %cf0{id}, i64 4683743612465315840, 1"
+		)
+		lines.append(f"  br label %sc_done{id}")
+		lines.append(f"sc_slow{id}:")
+		lines.append(f"  %sa{id} = alloca %MsString")
+		lines.append(f"  store %MsString %v{a}, ptr %sa{id}")
+		lines.append(f"  %so{id} = alloca %MsString")
+		lines.append(
+			f"  call void @msrt_string_scalar_text(ptr %sa{id}, i64 %v{b}, ptr %so{id})"
+		)
+		lines.append(f"  %cr{id} = load %MsString, ptr %so{id}")
+		lines.append(f"  br label %sc_done{id}")
+		lines.append(f"sc_done{id}:")
+		lines.append(
+			f"  %v{id} = phi %MsString [ %cf{id}, %sc_fast{id} ], [ %cr{id}, %sc_slow{id} ]"
+		)
 		return true
 	}
 
@@ -3149,6 +3212,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
 		lines.append("declare i64 @msrt_string_hash(ptr)")
 		lines.append("declare i64 @msrt_string_length(ptr)")
+		lines.append("declare void @msrt_string_scalar_text(ptr, i64, ptr)")
 		lines.append("declare i8 @msrt_string_is_empty(ptr)")
 		lines.append("declare void @msrt_string_clone(ptr, ptr)")
 		lines.append("declare i8 @msrt_string_contains(ptr, ptr)")
