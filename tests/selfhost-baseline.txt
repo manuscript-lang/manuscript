@@ -105,11 +105,9 @@ check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-11
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-6
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-7
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-9
-check diagnostics/names/testunknownmemberreportsonce-1
 check diagnostics/names/testunknownmemberreportsonce-2
 check diagnostics/names/testunknownmemberreportsonce-3
 check diagnostics/names/testvisitorincludesassignmenttargetbeforevalue-1
-check diagnostics/names/unbounded-variable-names-its-interface
 check diagnostics/names/unknown-member-on-function-or-bounded-variable
 check diagnostics/ownership/borrow-of-temporary-copy
 check diagnostics/ownership/borrowed-trim-closure-and-local-rejected
