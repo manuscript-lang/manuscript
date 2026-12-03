@@ -47,18 +47,14 @@ check diagnostics/names/diag-type-static-member
 check diagnostics/names/diag-unknown-enum-case-call
 check diagnostics/names/diag-wait-on-result
 check diagnostics/names/foreign-vec-type
-check diagnostics/names/format-testformatexpressionlayouts-10
 check diagnostics/names/format-testformatexpressionlayouts-13
 check diagnostics/names/format-testformatexpressionlayouts-14
 check diagnostics/names/format-testformatexpressionlayouts-35
 check diagnostics/names/format-testformatexpressionlayouts-36
 check diagnostics/names/format-testformatexpressionlayouts-51
 check diagnostics/names/format-testformatexpressionlayouts-52
-check diagnostics/names/format-testformatexpressionlayouts-63
-check diagnostics/names/format-testformatexpressionlayouts-64
 check diagnostics/names/format-testformatexpressionlayouts-7
 check diagnostics/names/format-testformatexpressionlayouts-8
-check diagnostics/names/format-testformatexpressionlayouts-9
 check diagnostics/names/format-testformatparagraphs-10
 check diagnostics/names/format-testformatparagraphs-3
 check diagnostics/names/format-testformatparagraphs-4
@@ -87,8 +83,6 @@ check diagnostics/names/ms2001-unknown-binding-box-declare-it-with-box
 check diagnostics/names/ms2001-unknown-binding-entries-declare-it-with-entries
 check diagnostics/names/ms2001-unknown-binding-from-callback-declare-it-with
 check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it
-check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it-2
-check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it-4
 check diagnostics/names/ms2001-unknown-binding-node-declare-it-with-node
 check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-3
 check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-4
