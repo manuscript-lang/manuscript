@@ -78,7 +78,6 @@ check diagnostics/names/ms2001-unknown-or-non-nullary-alternative-case-tar
 check diagnostics/names/ms2001-unknown-type-choice-declare-it-with-type-2
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
-check diagnostics/names/ms2001-unknown-type-missing-declare-it-with-type-2
 check diagnostics/names/ms2001-unknown-type-state-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-3
@@ -169,7 +168,6 @@ check diagnostics/names/testtypedcodecselectorsrejectinvalidcasesandtyp-5
 check diagnostics/names/testunknownmemberreportsonce-1
 check diagnostics/names/testunknownmemberreportsonce-2
 check diagnostics/names/testunknownmemberreportsonce-3
-check diagnostics/names/testunknowntypekeepsindependentinferenceerror-1
 check diagnostics/names/testvisitorincludesassignmenttargetbeforevalue-1
 check diagnostics/names/unbounded-variable-names-its-interface
 check diagnostics/names/unknown-member-on-function-or-bounded-variable
@@ -459,11 +457,8 @@ check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-a
 check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-and-40
 check diagnostics/types/ms3070-a-match-on-int-takes-literal-arms
 check diagnostics/types/ms3080-callback-result-leaves-type-argument-open
-check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-f
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-f-2
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-g
-check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-make
-check diagnostics/types/ms3080-cannot-infer-type-argument-u-for-convert
 check diagnostics/types/ms3080-conflicting-generic-inference-arguments-imply-different-types
 check diagnostics/types/none-compare-on-int-has-no-fix
 check diagnostics/types/not-comparable
@@ -525,7 +520,6 @@ check diagnostics/types/testdefaultargumentboundaries-7
 check diagnostics/types/testdefaulttypeargumentrules-2
 check diagnostics/types/testdefaulttypeargumentrules-4
 check diagnostics/types/testdefaulttypeargumentrules-5
-check diagnostics/types/testdefaulttypeargumentrules-6
 check diagnostics/types/testdiagnosticfixes-10
 check diagnostics/types/testdiagnosticfixes-11
 check diagnostics/types/testdiagnosticfixes-5
@@ -566,7 +560,6 @@ check diagnostics/types/testmaptransformcontracts-1
 check diagnostics/types/testmaptransformcontracts-2
 check diagnostics/types/testmaptransformcontracts-3
 check diagnostics/types/testmaptransformcontracts-4
-check diagnostics/types/testmissingtypeargumenthintretainsknownarguments-1
 check diagnostics/types/testmutationrejections-10
 check diagnostics/types/testnativedefaultsarecheckedinparameterscope-5
 check diagnostics/types/testnestedmatchlint-5
