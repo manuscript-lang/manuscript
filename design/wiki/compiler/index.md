@@ -56,6 +56,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [The inliner does not peel a recursive callee from outside its cycle](the-inliner-does-not-peel-a-recursive-callee-from-outside-its-cycle.md): repeated inlining of a check-free recursive callee exploded `load_manifest`.
 - [`m.get(k) or d` answers a view of the entry or of `d`](a-map-get-or-answers-a-view-of-the-entry-or-the-fallback.md): `Map.get_or` returns a borrowed view without copying.
 - [Checker-made nodes must not look like source](checker-cleanup-nodes-sit-after-their-expression-and-runtime-externs-are-synthetic.md): `emit_discard_close`, `HirFunc.synthetic`.
+- [The finite generic pass reports growing recursion](the-finite-generic-pass-mirrors-recursion-c-and-keeps-unbounded-types-uninstantiated.md): `check_finite.ms`, MS3040, `unbounded_structs`.
 - [The self-hosted checker resolves type aliases on first use](the-self-hosted-checker-resolves-aliases-on-first-use-in-their-own-module.md): `check_alias.ms`, `enter_module`, MS2002.
 - [The self-hosted ownership checker follows aliases, scopes and last uses](the-self-hosted-ownership-checker-follows-aliases-not-types.md): `compiler/own/src/check.ms` two-pass walk and the HIR facts it needs.
 - [Ownership and drops read one flow graph per function](ownership-and-drops-read-one-flow-graph-per-function.md): `compiler/flow` events, move states and liveness; the single source for diagnostics and drops.

@@ -7,6 +7,7 @@ import (
 	check_constants from "./check_constants.ms",
 	check_alias_decl, check_block, check_expr, resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
+	report_finite_types from "./check_finite.ms",
 	is_extern_flag,
 	is_recv_hold_flag,
 	is_recv_move_flag,
@@ -196,6 +197,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 	cx.mod_enum_scopes = [cx.enum_index.clone()]
 	cx.alias_index = register_module_aliases(cx, 0, ast)
 	cx.mod_alias_scopes = [cx.alias_index.clone()]
+	report_finite_types(cx, [true])
 
 	for decl in ast.decls {
 		if ast.tag(decl) != NK_FN_DECL { continue }

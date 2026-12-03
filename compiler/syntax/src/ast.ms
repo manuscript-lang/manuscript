@@ -353,7 +353,8 @@ fn Ast.rhs(id UInt32) UInt32 => self.b[id.to_int()]
 
 fn hold Ast.span(id UInt32) &Span => self.spans[id.to_int()]
 
-// The span of a binding's name (`v` in `var v = e`), else the binding's own span.
+// The span of a binding's or function's name (`v` in `var v = e`), else the node's own
+// span.
 fn Ast.name_span(id UInt32) Span {
 	found := self.name_spans.get(id)
 	if found != null { return found.clone() }
