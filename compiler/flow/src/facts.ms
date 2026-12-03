@@ -49,6 +49,9 @@ export type Facts {
 	// The place each view was bound from, so a change elsewhere in the owner is not a
 	// change of the view.
 	source List[UInt32]
+	// Views bound only by naming a whole value, so the last name of a value may take
+	// it: not a look at an entry, a field or a call's `&` result.
+	soft List[Bool]
 	// The state of each place when control enters each block; empty for a block no
 	// path reaches.
 	entry List[List[UInt8]]
@@ -281,9 +284,11 @@ fn refill_out(flow Flow, filled List[List[Bool]], block Int) List[Bool] {
 }
 
 fn refill_step(flow Flow, var row List[Bool], event Event) Void {
-	if event.kind != FE_SET and event.kind != FE_DEF { return }
-
-	row[event.place.to_int()] = true
+	if event.kind == FE_BIND or event.kind == FE_LOOK {
+		row[event.into.to_int()] = true
+	} else if event.kind == FE_SET or event.kind == FE_DEF {
+		row[event.place.to_int()] = true
+	}
 }
 
 // Whether `place` (or a path it is part of) is assigned again on every path after event
@@ -345,6 +350,12 @@ fn used_before_set(flow Flow, block, index Int, place UInt32) Bool {
 			if event.kind == FE_SET or event.kind == FE_DEF {
 				if flow.places.within(event.place, place) { closed = true }
 			} else if (
+				(event.kind == FE_BIND or event.kind == FE_LOOK)
+				and flow.places.within(event.into, place)
+				and not flow.places.within(place, event.place)
+			) {
+				closed = true
+			} else if (
 				(
 					event.kind == FE_READ
 					or event.kind == FE_MOVE
@@ -382,6 +393,7 @@ fn resolve_views(flow Flow) Facts {
 	var conflict = (0..locals).map(l => false)
 	var bound = (0..locals).map(l => NO_USE)
 	var source = (0..locals).map(l => NO_PLACE)
+	var soft = (0..locals).map(l => true)
 
 	// Pass 1: every binding that is not a `var` is a view.
 	for block in flow.blocks {
@@ -396,6 +408,15 @@ fn resolve_views(flow Flow) Facts {
 
 			owner := owner_of(alias, flow.places.root(event.place))
 			into := event.into.to_int()
+			from := flow.places.root(event.place).to_int()
+			if (
+				event.kind != FE_BIND
+				or flow.item_after[into] >= 0
+				or event.place != from.to_uint32()
+				or (alias[from] != from.to_uint32() and not soft[from])
+			) {
+				soft[into] = false
+			}
 
 			if conflict[into] or (alias[into] != event.into and alias[into] != owner) {
 				alias[into] = event.into
@@ -423,7 +444,7 @@ fn resolve_views(flow Flow) Facts {
 			mutable := flow.mutable[into]
 			owner := owner_of(alias, flow.places.root(event.place))
 			whole := event.place == owner
-			refilled := not whole and refilled_after(flow, filled, b, i, event.place)
+			refilled := refilled_after(flow, filled, b, i, event.place)
 			after := flow.item_after[into]
 			can_take := (
 				alias[owner.to_int()] == owner
@@ -441,8 +462,6 @@ fn resolve_views(flow Flow) Facts {
 			)
 			free := if refilled {
 				not used_before_set(flow, b, i, event.place)
-			} else if after >= 0 {
-				overlap_use(flow, first[after], event.place) == NO_USE
 			} else {
 				next_use(flow, alias, first, b, i, event.place) == NO_USE
 			}
@@ -470,7 +489,15 @@ fn resolve_views(flow Flow) Facts {
 	for l in 0..locals {
 		alias[l] = owner_of(alias, l.to_uint32() or 0)
 	}
-	return Facts(alias, taken, bound, source, List[List[UInt8]](), List[List[UInt32]]())
+	return Facts(
+		alias,
+		taken,
+		bound,
+		source,
+		soft,
+		List[List[UInt8]](),
+		List[List[UInt32]](),
+	)
 }
 
 export fn analyze(flow Flow) Facts {

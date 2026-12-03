@@ -5130,7 +5130,7 @@ fn resolve_call_args(
 				} else {
 					// A temporary for the argument: it borrows what the caller passed
 					// and is not a scope local that closes.
-					pl := cx.declare_local(
+					pl := cx.declare_temp(
 						f"__{param_names[pk]}",
 						param_types[pk],
 						false,

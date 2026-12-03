@@ -4,17 +4,17 @@
 // carried the same state by hand.
 import (
 	type_looks from "@flow/copies.ms",
-	NO_USE, analyze, back_step, live_out, overlap_use from "@flow/facts.ms",
+	Facts, NO_USE, analyze, back_step, live_out, overlap_use from "@flow/facts.ms",
 	FE_BIND,
 	FE_MOVE,
 	FE_MUTATE,
 	FE_SET,
 	Flow,
 	build,
-	captures_changed,
-	cloned_of from "@flow/flow.ms",
+	captures_changed from "@flow/flow.ms",
 	NO_PLACE from "@flow/places.ms",
 	HIR_NONE, HK_CLOSURE, HirFunc, HirModule from "@hir/hir.ms",
+	is_struct_ty, struct_idx from "@hir/types.ms",
 	LineTable from "@syntax/diag.ms",
 	Diagnostic from "@syntax/span.ms",
 )
@@ -27,6 +27,25 @@ fn where(hir HirModule, tables List[LineTable], node UInt32) String {
 
 	at := tables[file].line_col(span.start)
 	return f"{at.line}:{at.column}"
+}
+
+// Whether nothing reads the value after this point except through `local`: the owner
+// and every other view of it are finished, so the last name may take the value.
+fn last_name(flow Flow, facts Facts, row List[UInt32], owner, local UInt32) Bool {
+	if overlap_use(flow, row, owner) != NO_USE { return false }
+
+	places := flow.places.count()
+
+	for view in 0..flow.places.locals {
+		if view == local.to_int() or facts.alias[view] != owner { continue }
+		if row[places + view] != NO_USE { return false }
+	}
+
+	return true
+}
+
+fn is_iface_ty(hir HirModule, ty UInt32) Bool {
+	return is_struct_ty(ty) and hir.structs[struct_idx(ty)].is_iface
 }
 
 export type Moves {
@@ -120,6 +139,25 @@ export fn check_moves(
 						flow.kept[local]
 						and func.param_modes[local] == 2
 						and flow.returned.contains(event.node)
+					)
+					and not (
+						facts.soft[local]
+						and not flow.kept[local]
+						and last_name(
+							flow,
+							facts,
+							row,
+							owner,
+							whole,
+						)
+					)
+					and not (
+						flow.returned.contains(event.node)
+						and owner.to_int() < func.param_modes.length()
+						and func.param_modes[
+							owner.to_int()
+						] == 2
+						and is_iface_ty(hir, hir.ty(event.node))
 					)
 				) {
 					message := if hir.tag(event.node) == HK_CLOSURE {

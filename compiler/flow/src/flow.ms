@@ -857,7 +857,10 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	var shown = value
 
 	// An interface value is a view of what it wraps.
+	var boxed = false
+
 	if self.hir.tag(shown) == HK_IFACE_BOX {
+		boxed = true
 		shown = self.hir.lhs(shown)
 		if self.cloned[shown.to_int()] { return false }
 	}
@@ -874,10 +877,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	if src == NO_PLACE { return false }
 
 	// An entry is viewed in place, whether or not the name is a `var`.
-	kind := if self.hir.tag(
-		shown
-	) == HK_LIST_GET { FE_LOOK } else { FE_BIND }
-	if kind == FE_LOOK { self.entry_views.append(into) }
+	entry := self.hir.tag(shown) == HK_LIST_GET
+	kind := if entry or boxed { FE_LOOK } else { FE_BIND }
+	if entry { self.entry_views.append(into) }
 	self.flow.blocks[self.cur].events.append(Event(kind, src, node, into))
 	return true
 }
@@ -1034,6 +1036,18 @@ export fn captures_changed(flow Flow) List[UInt32] {
 	return changed
 }
 
+// Whether a value is a part of something that exists apart from it: a name or field
+// path, an entry of a collection, or the `&` result of a call.
+fn Builder.is_part(id UInt32) Bool {
+	tag := self.hir.tag(id)
+	if tag == HK_LOCAL_GET or tag == HK_FIELD_GET { return true }
+	if tag == HK_MAP_GET or tag == HK_LIST_GET or tag == HK_LIST_GET_OPT { return true }
+	if tag != HK_CALL { return false }
+
+	callee := self.hir.lhs(id).to_int()
+	return callee < self.hir.funcs.length() and self.hir.funcs[callee].ret_borrow
+}
+
 fn var Builder.stmt(id UInt32) Void {
 	if id == HIR_NONE { return }
 
@@ -1112,15 +1126,30 @@ fn var Builder.stmt(id UInt32) Void {
 
 	if tag == HK_RETURN {
 		// A `&` result looks at what it returns; any other result is a new owner.
-		self.flow.returned.append(
-			if self.hir.tag(lhs) == HK_NULLABLE_WRAP {
-				self.hir.lhs(lhs)
-			} else {
-				lhs
-			}
-		)
+		var value = lhs
+		if self.hir.tag(value) == HK_NULLABLE_WRAP {
+			value = self.hir.lhs(value)
+		}
+		self.flow.returned.append(value)
 
-		looks := self.func.ret_borrow and self.hir.tag(lhs) != HK_NULLABLE_OR
+		// `a or b` hands back either operand: a `&` result is a part of what it looks
+		// at only when both are parts of something; a new value among them makes the
+		// whole a new value.
+		var looks = self.func.ret_borrow
+
+		if self.hir.tag(value) == HK_NULLABLE_OR {
+			parts := (
+				self.is_part(self.hir.lhs(value))
+				and self.is_part(self.hir.rhs(value))
+			)
+			looks = looks and parts
+
+			if parts {
+				self.flow.returned.append(self.hir.lhs(value))
+				self.flow.returned.append(self.hir.rhs(value))
+			}
+		}
+
 		self.operand(lhs, if looks { USE_READ } else { USE_TAKE })
 		self.end_scopes(0, id)
 		self.edge(self.cur, EXIT_BLOCK)
