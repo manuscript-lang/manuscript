@@ -10,6 +10,7 @@ import (
 	report_extra_argument,
 	report_missing_argument,
 	report_unknown_argument from "./check_call_diag.ms",
+	report_constant_arithmetic from "./check_constant.ms",
 	check_match_exhaustiveness from "./check_exhaust.ms",
 	block_always_exits,
 	branch_value_node,
@@ -46,6 +47,7 @@ import (
 	is_builtin_method,
 	is_word_ty,
 	needs_lvalue_ptr from "./check_methods.ms",
+	attach_operand_fix, bare_return_message from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
 	coerce_expr,
 	infer_type_bindings,
@@ -2230,8 +2232,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			) {
 				cx.report(
 					span.clone(),
-					"MS3001",
-					f"expected return value of type {type_show(cx.hir, cx.current_ret)}",
+					"MS3000",
+					bare_return_message(cx, cx.current_ret),
 				)
 			}
 
@@ -2299,6 +2301,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		id := cx.declare_local(name, ity, tag == NK_VAR)
+		head := ast.let_head_spans.get(node)
+		if head != null { cx.let_fix_spans[id] = head.clone() }
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
 	}
 
@@ -2351,12 +2355,22 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		id := found
+
 		if not cx.local_mut[id.to_int()] {
-			cx.report(
-				span.clone(),
-				"MS3060",
-				f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'",
-			)
+			message := f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'"
+			head := cx.let_fix_spans.get(id)
+
+			if head != null {
+				cx.report_with_fix(
+					span.clone(),
+					"MS3060",
+					message,
+					head.clone(),
+					f"var {name} =",
+				)
+			} else {
+				cx.report(span.clone(), "MS3060", message)
+			}
 		}
 
 		lty := cx.local_types[id.to_int()]
@@ -2475,9 +2489,9 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		cty := cx.hir.ty(cond)
 		if cty != TY_ERROR and cty != TY_BOOL {
 			cx.report(
-				span.clone(),
-				"MS3000",
-				f"while condition must be Bool, found {type_show(cx.hir, cty)}",
+				ast.span(ast.lhs(node)).clone(),
+				"MS3001",
+				f"expected Bool, found {type_show(cx.hir, cty)} (in a while condition)",
 			)
 		}
 		cx.loop_depth += 1
@@ -3035,7 +3049,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.report(
 				span.clone(),
 				"MS3000",
-				f"`not` requires Bool, found {type_show(cx.hir, oty)}",
+				f"not requires Bool, found {type_show(cx.hir, oty)}; compare explicitly, e.g. not (x == 0)",
 			)
 		}
 		return cx.hir.add_node(HK_NOT, TY_BOOL, operand, 0, span)
@@ -4243,9 +4257,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		cty := cx.hir.ty(cond)
 		if cty != TY_ERROR and cty != TY_BOOL {
 			cx.report(
-				span.clone(),
-				"MS3000",
-				f"if condition must be Bool, found {type_show(cx.hir, cty)}",
+				ast.span(cond_ast).clone(),
+				"MS3001",
+				f"expected Bool, found {type_show(cx.hir, cty)} (in an if condition)",
 			)
 		}
 
@@ -4935,7 +4949,27 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		rhs_raw = check_expr(cx, ast, rhs_ast)
 	}
 
-	return emit_binary_op(cx, op, lhs_raw, rhs_raw, span)
+	reported := cx.hir.diags.length()
+	result := emit_binary_op(cx, op, lhs_raw, rhs_raw, span.clone())
+	if (
+		cx.hir.diags.length() > reported
+		and cx.hir.diags[reported].message.starts_with(
+			"operator operands require"
+		)
+	) {
+		attach_operand_fix(
+			cx,
+			ast,
+			node,
+			reported,
+			cx.hir.ty(lhs_raw),
+			cx.hir.ty(rhs_raw),
+		)
+	}
+	if cx.hir.tag(result) != HK_BLOCK and is_int_type(cx.hir.ty(result)) {
+		report_constant_arithmetic(cx, ast, node, cx.hir.ty(result), span)
+	}
+	return result
 }
 
 fn check_var_expr(

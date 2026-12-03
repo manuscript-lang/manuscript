@@ -1,6 +1,6 @@
 // Built-in method emitters, structural equality, to_string, and binary operators.
 import (
-	report_operand_mismatch from "./check_operand_diag.ms",
+	report_logical_operands, report_operand_mismatch from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
 	coerce_expr, intern_set_ty, set_elem from "./check_types.ms",
 	HIR_NONE,
@@ -5218,20 +5218,7 @@ export fn emit_binary_op(
 	}
 
 	if op == BOP_AND or op == BOP_OR {
-		if not cx.has_error_ty(lty_raw) and lty_raw != TY_BOOL {
-			cx.report(
-				span.clone(),
-				"MS3000",
-				f"logical operator requires Bool, found {type_show(cx.hir, lty_raw)}",
-			)
-		}
-		if not cx.has_error_ty(rty_raw) and rty_raw != TY_BOOL {
-			cx.report(
-				span.clone(),
-				"MS3000",
-				f"logical operator requires Bool, found {type_show(cx.hir, rty_raw)}",
-			)
-		}
+		report_logical_operands(cx, op, lhs_raw, rty_raw, span.clone())
 
 		hk := if op == BOP_AND { HK_AND } else { HK_OR }
 		return cx.hir.add_node(hk, TY_BOOL, lhs_raw, rhs_raw, span)
