@@ -1,5 +1,6 @@
 // Built-in method emitters, structural equality, to_string, and binary operators.
 import (
+	report_operand_mismatch from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
 	coerce_expr, intern_set_ty, set_elem from "./check_types.ms",
 	HIR_NONE,
@@ -5324,6 +5325,24 @@ export fn emit_binary_op(
 	if is_word_ty(cx, lty) and lty == rty {
 		word := emit_word_op(cx, op, lhs, rhs, lty, span.clone())
 		if word != HIR_NONE { return word }
+	}
+
+	if report_operand_mismatch(cx, op, lty, rty, span.clone()) {
+		is_cmp := (
+			op == BOP_EQ
+			or op == BOP_NE
+			or op == BOP_LT
+			or op == BOP_LE
+			or op == BOP_GT
+			or op == BOP_GE
+		)
+		return cx.hir.add_node(
+			HK_CMP_EQ,
+			if is_cmp { TY_BOOL } else { TY_ERROR },
+			lhs,
+			rhs,
+			span,
+		)
 	}
 
 	if op == BOP_EQ or op == BOP_NE {

@@ -73,3 +73,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Parse errors recover per statement and per chunk](parse-errors-recover-per-statement-and-per-chunk.md): panic state, statement and declaration resync, lexer recovery, and which errors a chunk reports.
 - [`for` over a value with `next` calls it until null](for-over-iterators-calls-next-until-null.md): iterator loops were silently empty; the desugar, sets and `BytesBuilder.drain`.
 - [Bytes print as `Bytes(1, 255)`](bytes-print-as-bytes-with-their-elements.md): the missing case in `emit_to_string`; `Bytes.split` still missing.
+- [Operands of different types have their own diagnostic](operand-mismatch-has-its-own-diagnostic.md): MS3001 pair message and hints, ported from C.

@@ -1,4 +1,4 @@
-// conform: tags=strings,bytes,tier-core
+// conform: tags=strings,tier-core
 // conform: phase=run
 import (
 	Bytes from "@std/bytes.ms",
