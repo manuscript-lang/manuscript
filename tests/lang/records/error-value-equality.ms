@@ -1,4 +1,4 @@
-// conform: tags=errors
+// conform: tags=records,try-result,tier-core
 // conform: phase=test
 import (
 	parse_int from "@std/math/math.ms",
