@@ -140,3 +140,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A failing line is left out of the delimiter count](a-failing-line-is-left-out-of-the-delimiter-count.md): `Lexer.resync` ignores the delimiters a failing line opens, so a later stray `}` is reported.
 - [A statement ends at its line](a-statement-ends-at-its-line.md): `Parser.end_statement` and `end_hint`, "expected end of statement" with C's advice.
 - [A type name is followed only by an enum case](a-type-name-is-followed-only-by-an-enum-case.md): `report_type_member`, `Box.value`, `Int.parse(...)`, `Optional[Int].null`.
+- [A declaration may not reuse a name](a-declaration-may-not-reuse-a-name.md): `report_declared_name`, prelude constructors, duplicates, ambiguous cases in calls.

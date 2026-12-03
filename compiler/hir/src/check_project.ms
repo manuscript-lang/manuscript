@@ -58,7 +58,9 @@ import (
 	check_module_imports,
 	check_type_node_unknowns,
 	is_intrinsic_name,
+	is_prelude_constructor_name,
 	is_prelude_type_name,
+	report_constructor_reuse,
 	report_intrinsic_reuse,
 	report_prelude_reuse,
 	report_unknown_type from "./resolve_diag.ms",
@@ -1439,6 +1441,29 @@ fn register_tests(
 	}
 }
 
+// What a module's own declaration of `name` may not do: reuse a name the language
+// declares, or one of the module's own.
+fn report_declared_name(
+	var cx Checker,
+	move span Span,
+	name String,
+	var declared Map[String, Bool],
+) Void {
+	if is_prelude_constructor_name(name) {
+		report_constructor_reuse(cx, span.clone(), name)
+	}
+
+	if is_intrinsic_name(name) {
+		report_intrinsic_reuse(cx, span, name)
+	} else if is_prelude_type_name(name) {
+		report_prelude_reuse(cx, span, name)
+	} else if declared.contains(name) {
+		report_intrinsic_reuse(cx, span, name)
+	}
+
+	declared[name.clone()] = true
+}
+
 fn check_project_hir_opts(
 	graph ProjectGraph,
 	include_tests,
@@ -1458,6 +1483,8 @@ fn check_project_hir_opts(
 
 		check_module_imports(cx, graph, mi)
 
+		var declared = Map[String, Bool]()
+
 		for decl in mod.ast.decls {
 			tag := mod.ast.tag(decl)
 
@@ -1468,12 +1495,7 @@ fn check_project_hir_opts(
 				or tag == NK_CONST_DECL
 			) {
 				dname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
-
-				if is_intrinsic_name(dname) {
-					report_intrinsic_reuse(cx, mod.ast.span(decl).clone(), dname)
-				} else if is_prelude_type_name(dname) {
-					report_prelude_reuse(cx, mod.ast.span(decl).clone(), dname)
-				}
+				report_declared_name(cx, mod.ast.span(decl).clone(), dname, declared)
 			} else if tag == NK_FN_DECL {
 				ex := mod.ast.rhs(decl).to_int()
 				pcount := mod.ast.extra[ex + 2].to_int()
@@ -1485,12 +1507,12 @@ fn check_project_hir_opts(
 
 				if not has_recv {
 					dname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
-
-					if is_intrinsic_name(dname) {
-						report_intrinsic_reuse(cx, mod.ast.span(decl).clone(), dname)
-					} else if is_prelude_type_name(dname) {
-						report_prelude_reuse(cx, mod.ast.span(decl).clone(), dname)
-					}
+					report_declared_name(
+						cx,
+						mod.ast.span(decl).clone(),
+						dname,
+						declared,
+					)
 				}
 			}
 		}

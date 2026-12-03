@@ -21,8 +21,6 @@ check diagnostics/names/diag-wait-on-result
 check diagnostics/names/foreign-vec-type
 check diagnostics/names/format-testformatexpressionlayouts-7
 check diagnostics/names/format-testformatexpressionlayouts-8
-check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with
-check diagnostics/names/ms2001-ambiguous-alternative-case-x-qualify-it-with-2
 check diagnostics/names/ms2001-declaration-listentry-reuses-a-prelude-name-rename
 check diagnostics/names/ms2001-fixture-is-available-only-in-tests-with
 check diagnostics/names/ms2001-other-is-not-a-case-of-s
@@ -39,10 +37,8 @@ check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-10
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-5
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-7
 check diagnostics/names/optional-literal-arm
-check diagnostics/names/testambiguouscasereportsonce-2
 check diagnostics/names/testbytessplitrejectsinvalidcontracts-1
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-4
-check diagnostics/names/testconstantdiagnostics-10
 check diagnostics/names/testdecimaloverflowdiagnostics-2
 check diagnostics/names/testdefaulttypeargumentrules-3
 check diagnostics/names/testdiagnosticfixes-3
@@ -51,7 +47,6 @@ check diagnostics/names/testdiagnosticsstatecauseandfix-18
 check diagnostics/names/testdiagnosticsstatecauseandfix-43
 check diagnostics/names/testemptyfunctiondeclarations-2
 check diagnostics/names/testgenericrecursionandnamespacerules-3
-check diagnostics/names/testgenericrecursionandnamespacerules-6
 check diagnostics/names/testimplementationdeclarationparameters-5
 check diagnostics/names/testimplementationdeclarationparameters-8
 check diagnostics/names/testinlinesuites-7
@@ -59,9 +54,6 @@ check diagnostics/names/testinvalidcallbackpreservesindependentdiagnost-1
 check diagnostics/names/testinvalidoperandsreportonce-4
 check diagnostics/names/testmutationrejections-12
 check diagnostics/names/testnativemethodretainsgenericreceiverbounds-4
-check diagnostics/names/testpreludenamescannotberedeclared-10
-check diagnostics/names/testpreludenamescannotberedeclared-8
-check diagnostics/names/testpreludenamescannotberedeclared-9
 check diagnostics/names/testvisitorincludesassignmenttargetbeforevalue-1
 check diagnostics/names/unknown-member-on-function-or-bounded-variable
 check diagnostics/ownership/borrow-of-temporary-copy

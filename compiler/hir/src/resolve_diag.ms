@@ -77,6 +77,23 @@ export fn report_intrinsic_reuse(var cx Checker, move span Span, name String) Vo
 	)
 }
 
+// The prelude's constructor names: a declaration cannot reuse one.
+export fn is_prelude_constructor_name(name String) Bool {
+	return name == "some" or name == "null" or name == "ok" or name == "error"
+}
+
+export fn report_constructor_reuse(var cx Checker, move span Span, name String) Void {
+	pt := Span(span.file, span.start, span.start)
+	cx.hir.diags.append(
+		Diagnostic(
+			"resolution",
+			pt,
+			f"declaration {name} reuses a prelude constructor name; rename it, because {name} always refers to the prelude case",
+			code: "MS2001",
+		)
+	)
+}
+
 export fn report_prelude_reuse(var cx Checker, move span Span, name String) Void {
 	pt := Span(span.file, span.start, span.start)
 	cx.hir.diags.append(

@@ -7807,6 +7807,16 @@ fn check_call(
 	found := if known != null { known } else { cx.fn_id(name) }
 
 	if found == null {
+		var owners = 0
+		for e in cx.scopes[cx.scope_mod].enums.entries() {
+			if find_enum_case(cx.hir.enums[e.value.to_int()], name) >= 0 { owners += 1 }
+		}
+
+		if owners > 1 {
+			report_ambiguous_case(cx, span.clone(), name)
+			return cx.hir.add_node(HK_ENUM_INIT, TY_ERROR, 0, 0, span)
+		}
+
 		for e in cx.scopes[cx.scope_mod].enums.entries() {
 			eid := e.value
 			en := cx.hir.enums[eid.to_int()].clone()
