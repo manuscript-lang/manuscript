@@ -483,6 +483,19 @@ fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Vo
 	}
 }
 
+FOR_SPLIT Int := 0
+FOR_LINES Int := 1
+FOR_CHARS Int := 2
+
+// The text a `for` over `text.chars()` reads in place, or HIR_NONE when the source is
+// anything else.
+fn var LowerFn.chars_receiver(hir HirModule, iter_h UInt32) UInt32 {
+	if hir.tag(iter_h) != HK_CALL { return HIR_NONE }
+	if hir.funcs[hir.lhs(iter_h).to_int()].name != "msrt_string_chars" { return HIR_NONE }
+
+	return hir.extra[hir.rhs(iter_h).to_int() + 1]
+}
+
 // `for piece in text.split(sep) { body }` visits the pieces by byte offset, so no list is
 // built: each step asks the runtime for the piece that starts at `at`, a view of `text`,
 // and moves `at` past it and its separator. An empty separator cuts after each scalar
@@ -492,19 +505,23 @@ fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Vo
 fn var LowerFn.lower_for_split(
 	hir HirModule,
 	vid,
-	split_h,
+	text_h,
+	sep_h,
 	body_h UInt32,
-	lines Bool,
+	kind Int,
 	span Span,
 ) Void {
-	text_v := self.lower_expr(hir, hir.lhs(split_h))
+	lines := kind == FOR_LINES
+	chars := kind == FOR_CHARS
+	text_v := self.lower_expr(hir, text_h)
 
-	// `lines()` walks the same way with no separator: a line ends at a line feed, its
-	// terminator is one or two bytes, so the runtime says where the next starts.
-	sep_v := if lines {
+	// `lines()` ends a line at a line feed, with a terminator of one or two bytes, so
+	// the runtime says where the next line starts; `chars()` steps by the scalar's
+	// width. A walk with no separator (`chars`, `lines`) reads the text in its place.
+	sep_v := if lines or chars {
 		text_v
 	} else {
-		self.lower_expr(hir, hir.rhs(split_h))
+		self.lower_expr(hir, sep_h)
 	}
 	text_loc := self.func.add_local(TY_STRING)
 	sep_loc := self.func.add_local(TY_STRING)
@@ -549,7 +566,7 @@ fn var LowerFn.lower_for_split(
 	)
 	z_idx := self.func.add_int(0)
 	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, z_idx, 0, span.clone())
-	more_v := if lines {
+	more_v := if lines or chars {
 		self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 0, 0, span.clone())
 	} else {
 		self.func.emit(self.cur, MOP_CMP_GT, TY_BOOL, sep_len, zero, span.clone())
@@ -598,7 +615,16 @@ fn var LowerFn.lower_for_split(
 	_e := self.func.push_extra(at_b)
 	var piece UInt32 = 0
 
-	if lines {
+	if chars {
+		piece = self.func.emit(
+			self.cur,
+			MOP_STR_SCALAR_TEXT,
+			TY_STRING,
+			tv,
+			at_b,
+			span.clone(),
+		)
+	} else if lines {
 		next_addr := self.func.emit(
 			self.cur,
 			MOP_LOCAL_ADDR,
@@ -658,7 +684,15 @@ fn var LowerFn.lower_for_split(
 		span.clone(),
 	)
 	at_s := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, at_loc, 0, span.clone())
-	sl := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, step_loc, 0, span.clone())
+	zero_s := self.func.add_int(0)
+	sl := self.func.emit(
+		self.cur,
+		if chars { MOP_ICONST } else { MOP_LOCAL_LOAD },
+		TY_INT,
+		if chars { zero_s } else { step_loc },
+		0,
+		span.clone(),
+	)
 	t1 := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, at_s, plen_s, span.clone())
 	var t2 = self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, t1, sl, span.clone())
 	if lines {
@@ -895,12 +929,43 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		body_h := hir.extra[ex + 1]
 
 		if hir.tag(list_h) == HK_STR_LINES {
-			self.lower_for_split(hir, vid, list_h, body_h, true, span.clone())
+			self.lower_for_split(
+				hir,
+				vid,
+				hir.lhs(list_h),
+				HIR_NONE,
+				body_h,
+				FOR_LINES,
+				span.clone(),
+			)
+			return
+		}
+
+		chars_h := self.chars_receiver(hir, list_h)
+
+		if chars_h != HIR_NONE {
+			self.lower_for_split(
+				hir,
+				vid,
+				chars_h,
+				HIR_NONE,
+				body_h,
+				FOR_CHARS,
+				span.clone(),
+			)
 			return
 		}
 
 		if hir.tag(list_h) == HK_STR_SPLIT {
-			self.lower_for_split(hir, vid, list_h, body_h, false, span.clone())
+			self.lower_for_split(
+				hir,
+				vid,
+				hir.lhs(list_h),
+				hir.rhs(list_h),
+				body_h,
+				FOR_SPLIT,
+				span.clone(),
+			)
 			return
 		}
 
