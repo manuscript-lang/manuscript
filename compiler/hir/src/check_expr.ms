@@ -2619,10 +2619,9 @@ fn emit_next_call(
 	move span Span,
 ) UInt32 {
 	ptypes := cx.hir.funcs[fid.to_int()].param_types.clone()
-	var rest = List[UInt32]()
-	for pi in 1..ptypes.length() {
-		rest.append(cx.hir.add_node(HK_NULL, ptypes[pi], 0, 0, span.clone()))
-	}
+	rest := (1..ptypes.length()).map(
+		pi => cx.hir.add_node(HK_NULL, ptypes[pi], 0, 0, span.clone())
+	)
 
 	if cx.iface_types.contains(ity) {
 		iex := cx.hir.push_extra(iface_method_index(cx, ity, fid))
