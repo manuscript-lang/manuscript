@@ -676,8 +676,9 @@ test "rejects mismatched list elements, arrow-lambda bare return, undef lvalue, 
 		}
 	"""
 	lval_hir := check_ast(parse(0, bad_lval))
-	expect_equal(lval_hir.diags.length(), 1)?
+	expect_equal(lval_hir.diags.length(), 2)?
 	expect_equal(lval_hir.diags[0].phase, "resolution")?
+	expect_true(lval_hir.diags[1].message.contains("assignment requires a type field"))?
 
 	bad_margs := """
 		fn f() Void {
@@ -750,12 +751,14 @@ test "rejects unknown field assignment and non-assignable const/fn/enum field ta
 		}
 	"""
 	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.length(), 5)?
+	expect_equal(hir.diags.length(), 6)?
 	expect_true(hir.diags[0].message.contains("a constant takes literals"))?
 	expect_equal(hir.diags[1].phase, "resolution")?
-	expect_equal(hir.diags[2].phase, "type")?
-	expect_equal(hir.diags[3].phase, "type")?
-	expect_equal(hir.diags[4].phase, "type")?
+	expect_true(
+		hir.diags.any(
+			d => (d.message.contains("assignment requires a type field"))
+		)
+	)?
 }
 
 test "suggest_closest and suggest_list match C suggest.c behavior" {

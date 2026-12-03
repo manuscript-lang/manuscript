@@ -2790,6 +2790,11 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return cx.hir.add_node(HK_PTR_STORE, TY_VOID, tptr, rhs, span)
 		}
 
+		// A member that is not a field of a type value cannot be assigned: its base
+		// is unknown, or its name is not a field.
+		if ast.tag(target) == NK_MEMBER and cx.hir.diags.length() > diags_before {
+			report_not_a_field(cx, ast, target)
+		}
 		if cx.hir.diags.length() == diags_before {
 			cx.report(
 				span.clone(),
@@ -5254,6 +5259,14 @@ fn guarded_value(var cx Checker, guard, value UInt32, move span Span) UInt32 {
 	ex := cx.hir.push_extra(guard)
 	_v := cx.hir.push_extra(stmt)
 	return cx.hir.add_node(HK_BLOCK, vty, ex, 2, span)
+}
+
+fn report_not_a_field(var cx Checker, ast Ast, member UInt32) Void {
+	cx.report(
+		ast.span(member).clone(),
+		"MS3000",
+		"assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'",
+	)
 }
 
 fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32 {
