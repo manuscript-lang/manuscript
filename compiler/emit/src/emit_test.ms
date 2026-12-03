@@ -455,6 +455,8 @@ test "scalar_at reads an ASCII byte in line" {
 	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: true))
 	expect_true(ir.contains("sa_probe"))?
 	expect_true(ir.contains("call i64 @msrt_string_scalar_at("))?
+}
+
 test "a list that reserves room is built with its capacity" {
 	var f = mir_func_new("reserve_demo", false, 1, [MIR_TY_INT], MIR_TY_INT)
 	bb := f.new_block()
