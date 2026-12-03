@@ -7,8 +7,8 @@ import (
 	forward_fold from "./forward.ms",
 	inline_module, prune_dead_funcs from "./inline.ms",
 	range_elide_func from "./range.ms",
-	fuse_string_joins from "./strjoin.ms",
 	specialize_int_sorts from "./sort_order.ms",
+	fuse_string_joins from "./strjoin.ms",
 	add_iface_thunks, drop_uninlined_thunks from "./thunks.ms",
 	MirEnum, MirFunc, MirModule, mir_func_new from "@mir/mir.ms",
 )
