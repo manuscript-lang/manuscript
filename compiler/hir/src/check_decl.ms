@@ -5,7 +5,12 @@ import (
 	register_module_aliases from "./check_alias.ms",
 	eval_const_int from "./check_const.ms",
 	check_constants from "./check_constants.ms",
-	check_alias_decl, check_block, check_expr, resolve_type_node from "./check_expr.ms",
+	check_alias_decl,
+	check_block,
+	check_expr,
+	populate_enum_cases,
+	report_unfixed_cases,
+	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
 	report_finite_types from "./check_finite.ms",
 	is_extern_flag,
@@ -93,49 +98,6 @@ export fn prepend_const_defs(
 	return cx.emit_block_expr(cx.hir.ty(body_hir), stmts, cx.hir.span(body_hir).clone())
 }
 
-export fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
-	ex := ast.rhs(decl).to_int()
-	cc := ast.extra[ex + 1].to_int()
-	var cnames = List[String]()
-	var cftypes = List[List[UInt32]]()
-	var flat_tys = List[UInt32]()
-	var flat_offs = List[UInt32]()
-	var flat_names = List[String]()
-	var cursor = ex + 2
-
-	for _ci in 0..cc {
-		cname := ast.strings.get(ast.extra[cursor]).clone()
-		cnt := ast.extra[cursor + 1].to_int()
-		cursor += 2
-		flat_offs.append(flat_tys.length().to_uint32() or 0)
-
-		var ftys = List[UInt32]()
-
-		for _fi in 0..cnt {
-			ft_node := ast.extra[cursor + 1]
-			flat_names.append(ast.strings.get(ast.extra[cursor]).clone())
-			cursor += 2
-
-			ft := if ft_node != AST_NONE {
-				resolve_type_node(cx, ast, ft_node)
-			} else {
-				TY_INT
-			}
-			ftys.append(ft)
-			flat_tys.append(ft)
-		}
-
-		cnames.append(cname)
-		cftypes.append(ftys)
-	}
-
-	cx.hir.enums[eid.to_int()].case_names = cnames
-	cx.hir.enums[eid.to_int()].case_field_types = cftypes
-	cx.hir.enums[eid.to_int()].flat_field_types = flat_tys
-	cx.hir.enums[eid.to_int()].case_flat_offsets = flat_offs
-	cx.hir.enums[eid.to_int()].flat_field_names = flat_names
-}
-
 export fn check_ast_impl(ast Ast) HirModule {
 	var cx = checker_new()
 	cx.hir.diags.append_all(ast.diags.clone())
@@ -191,6 +153,8 @@ export fn check_ast_impl(ast Ast) HirModule {
 			eid := cx.hir.enums.length().to_uint32() or 0
 			cx.scopes[0].enums[ename.clone()] = eid
 			cx.hir.enums.append(HirEnum(eid, ename, [], [], [], []))
+			cx.enum_decl_nodes[eid] = decl
+			cx.enum_mod_ids[eid] = 0
 		}
 	}
 
@@ -561,6 +525,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 			body_hir := check_block(cx, ast, cx.body_nodes[i])
 			cx.hir.funcs[i].body = prepend_const_defs(cx, const_defs, body_hir)
 			check_hir_fallthrough(cx, i, ast, cx.body_nodes[i])
+			report_unfixed_cases(cx)
 		}
 
 		cx.type_subst = Map[String, UInt32]()

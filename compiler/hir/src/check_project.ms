@@ -5,12 +5,13 @@ import (
 	register_module_aliases, resolved_alias from "./check_alias.ms",
 	eval_const_int from "./check_const.ms",
 	check_constants from "./check_constants.ms",
-	populate_enum_cases from "./check_decl.ms",
 	check_alias_decl,
 	check_block,
 	check_expr,
 	check_expr_expected,
 	fn_value,
+	populate_enum_cases,
+	report_unfixed_cases,
 	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
 	report_finite_types from "./check_finite.ms",
@@ -226,6 +227,8 @@ fn register_project_structs(
 				mangled := f"m{mi}__{ename}"
 				eid := cx.hir.enums.length().to_uint32() or 0
 				mod_enums[mi][ename.clone()] = eid
+				cx.enum_decl_nodes[eid] = decl
+				cx.enum_mod_ids[eid] = mi
 				cx.hir.enums.append(
 					HirEnum(
 						eid,
@@ -1400,6 +1403,7 @@ fn check_project_hir_opts(
 	cx.mod_asts = graph.modules.map(m => m.ast.clone())
 	cx.hir.source_files = graph.modules.map(m => m.path.clone())
 	cx.hir.source_line_starts = graph.modules.map(m => compute_line_starts(m.source))
+	cx.sources = graph.modules.map(m => if m.is_stdlib { "" } else { m.source.clone() })
 
 	for mi in 0..graph.modules.length() {
 		mod := graph.modules[mi]
@@ -1609,6 +1613,7 @@ fn check_project_hir_opts(
 				if not mod.is_stdlib {
 					check_hir_fallthrough(cx, i, mod.ast, cx.body_nodes[i])
 				}
+				report_unfixed_cases(cx)
 			}
 
 			cx.type_subst = Map[String, UInt32]()
@@ -1684,7 +1689,34 @@ fn check_project_hir_opts(
 	_r := cx.runtime_fn("msrt_unwinding_resume", [], TY_VOID, here.clone())
 	_s := cx.runtime_fn("msrt_shield_enter", [], TY_VOID, here.clone())
 	_x := cx.runtime_fn("msrt_shield_exit", [], TY_VOID, here)
-	order_diagnostics(cx.hir.diags)
+	var bodies = List[UInt32]()
+
+	for mod in graph.modules {
+		if mod.is_stdlib { continue }
+
+		for decl in mod.ast.decls {
+			tag := mod.ast.tag(decl)
+			body := if tag == NK_FN_DECL {
+				mod.ast.extra[
+					mod.ast.rhs(decl).to_int() + 3 + mod.ast.extra[
+						mod.ast.rhs(decl).to_int() + 2
+					].to_int() * 2
+				]
+			} else if tag == NK_TEST_DECL {
+				mod.ast.rhs(decl)
+			} else {
+				AST_NONE
+			}
+			if body == AST_NONE { continue }
+
+			at := mod.ast.span(body)
+			bodies.append(at.file)
+			bodies.append(at.start)
+			bodies.append(at.end)
+		}
+	}
+
+	order_diagnostics(cx.hir.diags, bodies)
 	attach_message_fixes(cx.hir.diags, graph)
 	return cx.hir
 }

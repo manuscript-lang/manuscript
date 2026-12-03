@@ -16,4 +16,10 @@
 
 - A method whose receiver names a pattern (`fn Box[fn(Int) T].apply`) keeps the written type nodes (`Ast.receiver_args`); `instantiate_struct` matches them against the instance's arguments (`match_receiver_patterns`) and the names left open become the method's type parameters. A name that is already a known type binds nothing, but only for such methods: a plain `T` may resolve in the caller's scope.
 
-Open: binding type parameters through generic enum arguments.
+- A generic enum applied to arguments is one `HirEnum` per argument list (`instantiate_enum`, `generic_base`/`type_args`, `mono_enums`), so `Opt[Int]` and `Opt[String]` differ. A case takes its instance from the expected type (`cx.expected_enum`), else from its payloads (`enum_case_instance`); a case that fixes nothing keeps the base enum's type until a list literal or `match` settles on a sibling's instance (`settle_enum_ty`, `retype_unfixed_case`) or `coerce_expr` retypes it. Proposal: `design/proposals/ms1-generic-enum-instances.md`.
+
+- A case still of the base enum's type at the end of its function reports MS3080 `cannot infer the type arguments of Opt for this case` (`report_unfixed_cases`); the speculative argument read in `infer_generic_fn_call` drops the cases it recorded. An unbound type parameter of a call is left unresolved (`TY_ERROR`) rather than defaulting to `Int`, and `infer_type_bindings` reads enum instances like struct instances.
+
+- A pattern written `Choice[String].Found(v)` parses its type arguments (`parse_single_pattern`) and, when they name an instance other than the matched one, reports MS3000 `pattern belongs to a different alternative` (`pattern_names_other_instance`).
+
+- `Opt[Int].None` and `Opt[Int].Has(1)` name the instance through `cx.expected_enum` (`written_enum_ty`), and an `if` whose branches are an unfixed case and an instance takes the instance (`retype_unfixed_case`).

@@ -126,6 +126,7 @@ import (
 	HK_STR_SCALAR_TEXT,
 	HK_TRY,
 	HK_WHILE,
+	HirEnum,
 	HirFunc,
 	HirStruct,
 	PAT_BOOL,
@@ -143,7 +144,7 @@ import (
 	report_ambiguous_case,
 	report_unknown_binding,
 	report_unknown_member from "./resolve_diag.ms",
-	type_show from "./type_show.ms",
+	declared_name, type_show from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
 	TY_BYTES,
@@ -1535,6 +1536,305 @@ fn match_receiver_patterns(
 	return subst
 }
 
+export fn populate_enum_cases(var cx Checker, ast Ast, decl, eid UInt32) Void {
+	ex := ast.rhs(decl).to_int()
+	cc := ast.extra[ex + 1].to_int()
+	var cnames = List[String]()
+	var cftypes = List[List[UInt32]]()
+	var flat_tys = List[UInt32]()
+	var flat_offs = List[UInt32]()
+	var flat_names = List[String]()
+	var cursor = ex + 2
+
+	for _ci in 0..cc {
+		cname := ast.strings.get(ast.extra[cursor]).clone()
+		cnt := ast.extra[cursor + 1].to_int()
+		cursor += 2
+		flat_offs.append(flat_tys.length().to_uint32() or 0)
+
+		var ftys = List[UInt32]()
+
+		for _fi in 0..cnt {
+			ft_node := ast.extra[cursor + 1]
+			flat_names.append(ast.strings.get(ast.extra[cursor]).clone())
+			cursor += 2
+
+			ft := if ft_node != AST_NONE {
+				resolve_type_node(cx, ast, ft_node)
+			} else {
+				TY_INT
+			}
+			ftys.append(ft)
+			flat_tys.append(ft)
+		}
+
+		cnames.append(cname)
+		cftypes.append(ftys)
+	}
+
+	cx.hir.enums[eid.to_int()].case_names = cnames
+	cx.hir.enums[eid.to_int()].case_field_types = cftypes
+	cx.hir.enums[eid.to_int()].flat_field_types = flat_tys
+	cx.hir.enums[eid.to_int()].case_flat_offsets = flat_offs
+	cx.hir.enums[eid.to_int()].flat_field_names = flat_names
+}
+
+// Whether `ty` is a case of a generic enum that fixed none of its arguments: the base
+// enum's own type, which an instance of the same enum can replace.
+fn is_unfixed_enum(cx Checker, ty UInt32) Bool {
+	if not is_enum_ty(ty) { return false }
+
+	eid := enum_idx(ty).to_uint32() or 0
+	if cx.hir.enums[eid.to_int()].generic_base != null { return false }
+
+	decl := cx.enum_decl_nodes.get(eid) or AST_NONE
+	mi := cx.enum_mod_ids.get(eid) or 0
+	if decl == AST_NONE or mi >= cx.mod_asts.length() { return false }
+
+	return not cx.mod_asts[mi].type_params(decl).is_empty()
+}
+
+fn is_instance_of_enum(cx Checker, inst, base UInt32) Bool {
+	if not is_enum_ty(inst) or not is_enum_ty(base) { return false }
+
+	g := cx.hir.enums[enum_idx(inst)].generic_base
+	return g != null and g == enum_idx(base).to_uint32()
+}
+
+// Among the types of values that share one type, an instance of the enum an unfixed
+// case belongs to wins over that case.
+fn settle_enum_ty(cx Checker, tys List[UInt32]) UInt32 {
+	if tys.is_empty() { return TY_VOID }
+
+	first := tys[0]
+	if not is_unfixed_enum(cx, first) { return first }
+
+	for t in tys {
+		if is_instance_of_enum(cx, t, first) { return t }
+	}
+	return first
+}
+
+// Gives the unfixed case that supplies a branch's value the enum instance its siblings
+// settled on.
+fn retype_unfixed_case(var cx Checker, node, ty UInt32) Void {
+	v := branch_value_node(cx.hir, node)
+	if v == HIR_NONE or cx.hir.tag(
+		v
+	) != HK_ENUM_INIT { return }
+	if not is_instance_of_enum(cx, ty, cx.hir.ty(v)) { return }
+
+	cx.hir.tys[v.to_int()] = ty
+	cx.hir.a[v.to_int()] = enum_idx(ty).to_uint32() or 0
+
+	if cx.hir.tag(node) == HK_BLOCK and node != v {
+		cnt := cx.hir.b[node.to_int()].to_int()
+		last := cx.hir.extra[cx.hir.a[node.to_int()].to_int() + cnt - 1]
+		if cx.hir.tag(last) == HK_EXPR_STMT { cx.hir.tys[last.to_int()] = ty }
+	}
+}
+
+// The node building a case of enum type `ety`; one that is still the base of a generic
+// enum waits for a sibling or the context to name its instance.
+fn enum_case_node(var cx Checker, ety, ex UInt32, move span Span) UInt32 {
+	node := cx.hir.add_node(HK_ENUM_INIT, ety, enum_idx(ety).to_uint32() or 0, ex, span)
+	if is_unfixed_enum(cx, ety) { cx.unfixed_cases.append(node) }
+	return node
+}
+
+// Reports each case written with no type arguments that nothing fixed by the end of
+// its function.
+export fn report_unfixed_cases(var cx Checker) Void {
+	for node in cx.unfixed_cases.clone() {
+		ty := cx.hir.ty(node)
+		if not is_unfixed_enum(cx, ty) { continue }
+
+		name := declared_name(cx.hir.enums[enum_idx(ty)].name)
+		cases := cx.hir.enums[enum_idx(ty)].case_names
+		cidx := cx.hir.extra[cx.hir.b[node.to_int()].to_int()].to_int()
+		cx.report(
+			cx.hir.spans[node.to_int()].clone(),
+			"MS3080",
+			f"cannot infer the type arguments of {name} for this case; annotate the binding or write them, e.g. {name}[Int].{cases[cidx]}",
+		)
+	}
+
+	cx.unfixed_cases = []
+}
+
+// The enum instance a written `Choice[String]` names, or an error type when it names no
+// generic enum.
+fn written_enum_ty(var cx Checker, ast Ast, apply UInt32) UInt32 {
+	target := ast.lhs(apply)
+	if ast.tag(target) != NK_IDENT { return TY_ERROR }
+
+	eid := cx.enum_id(ast.strings.get(ast.lhs(target)).clone())
+	if eid == null { return TY_ERROR }
+
+	ex := ast.rhs(apply).to_int()
+	targs := (0..ast.extra[ex].to_int()).map(
+		k => resolve_type_node(cx, ast, ast.extra[ex + 1 + k])
+	)
+	if targs.any(t => t == TY_ERROR) { return TY_ERROR }
+
+	return instantiate_enum(cx, eid, targs)
+}
+
+// The declared name of the enum `ty` is, or an instance of.
+fn enum_decl_name(cx Checker, ty UInt32) String {
+	en := cx.hir.enums[enum_idx(ty)]
+	base := en.generic_base or enum_idx(ty).to_uint32() or 0
+	return declared_name(cx.hir.enums[base.to_int()].name)
+}
+
+// Whether a pattern written `Choice[String].Found(v)` names an instance other than the
+// one matched.
+fn pattern_names_other_instance(var cx Checker, ast Ast, pat, scrut_ty UInt32) Bool {
+	var recv = AST_NONE
+
+	if ast.tag(pat) == NK_MEMBER {
+		recv = ast.lhs(pat)
+	} else if ast.tag(pat) == NK_CALL_EXPR and ast.tag(ast.lhs(pat)) == NK_MEMBER {
+		recv = ast.lhs(ast.lhs(pat))
+	}
+
+	if recv == AST_NONE or ast.tag(
+		recv
+	) != NK_TYPE_APPLY { return false }
+
+	written := written_enum_ty(cx, ast, recv)
+	return written != TY_ERROR and written != scrut_ty
+}
+
+// The written payload type of each field of case `cidx`, as nodes of the enum's AST.
+fn enum_case_payload_nodes(ast Ast, decl UInt32, cidx Int) List[UInt32] {
+	ex := ast.rhs(decl).to_int()
+	var cursor = ex + 2
+	var found = List[UInt32]()
+
+	for ci in 0..ast.extra[ex + 1].to_int() {
+		cnt := ast.extra[cursor + 1].to_int()
+		cursor += 2
+
+		for _fi in 0..cnt {
+			if ci == cidx { found.append(ast.extra[cursor + 1]) }
+			cursor += 2
+		}
+	}
+
+	return found
+}
+
+// The instance of generic enum `eid` that case `cidx` builds from its checked
+// arguments: the one the context expects, else the one its payload types bind. The
+// base enum's own type answers a case that fixes nothing.
+fn enum_case_instance(
+	var cx Checker,
+	eid UInt32,
+	cidx Int,
+	args List[UInt32],
+	expected UInt32,
+) UInt32 {
+	base_ty := TY_ENUM_BASE + eid
+	decl := cx.enum_decl_nodes.get(eid) or AST_NONE
+	mi := cx.enum_mod_ids.get(eid) or 0
+	if decl == AST_NONE or mi >= cx.mod_asts.length() { return base_ty }
+
+	mast := cx.mod_asts[mi].clone()
+	tparams := mast.type_params(decl)
+	if tparams.is_empty() { return base_ty }
+
+	if is_enum_ty(expected) {
+		g := cx.hir.enums[enum_idx(expected)].generic_base
+		if g != null and g == eid { return expected }
+	}
+
+	var open_names = Map[String, Bool]()
+	for tp in tparams {
+		open_names[tp.clone()] = true
+	}
+
+	var inferred = Map[String, UInt32]()
+	payloads := enum_case_payload_nodes(mast, decl, cidx)
+
+	for k in 0..args.length() {
+		if k >= payloads.length() { break }
+
+		infer_type_bindings(
+			cx,
+			mast,
+			mi,
+			payloads[k],
+			cx.hir.ty(args[k]),
+			open_names,
+			inferred,
+		)
+	}
+
+	if tparams.any(tp => not inferred.contains(tp)) { return base_ty }
+
+	return instantiate_enum(cx, eid, tparams.map(tp => inferred[tp.clone()]))
+}
+
+// The generic enum `expected` names for a case written on `ename`, else no expectation.
+fn expected_instance_of(cx Checker, eid, expected UInt32) UInt32 {
+	if not is_enum_ty(expected) { return TY_ERROR }
+
+	g := cx.hir.enums[enum_idx(expected)].generic_base
+	if g != null and g == eid { return expected }
+
+	return TY_ERROR
+}
+
+// The enum `base_eid` applied to `targs`: its cases read with the parameters bound, one
+// entry per distinct argument list, so `Opt[Int]` and `Opt[String]` are different
+// types.
+export fn instantiate_enum(var cx Checker, base_eid UInt32, targs List[UInt32]) UInt32 {
+	base_ty := TY_ENUM_BASE + base_eid
+	decl := cx.enum_decl_nodes.get(base_eid) or AST_NONE
+	mi := cx.enum_mod_ids.get(base_eid) or 0
+	if decl == AST_NONE or mi >= cx.mod_asts.length() { return base_ty }
+
+	ast := cx.mod_asts[mi].clone()
+	tparams := ast.type_params(decl)
+	if tparams.is_empty() or targs.is_empty() { return base_ty }
+
+	cache_key := f"{base_eid}__{targs_key(targs)}"
+	cached := cx.mono_enums.get(cache_key)
+	if cached != null { return TY_ENUM_BASE + cached }
+
+	base_en := cx.hir.enums[base_eid.to_int()].clone()
+	eid := cx.hir.enums.length().to_uint32() or 0
+	cx.mono_enums[cache_key] = eid
+	cx.hir.enums.append(
+		HirEnum(
+			eid,
+			f"{base_en.name}__M{targs_key(targs)}",
+			[],
+			[],
+			[],
+			[],
+			is_data: base_en.is_data,
+			generic_base: base_eid,
+			type_args: targs.clone(),
+		)
+	)
+
+	var new_subst = Map[String, UInt32]()
+	for k in 0..tparams.length() {
+		if k < targs.length() { new_subst[tparams[k].clone()] = targs[k] }
+	}
+
+	saved_subst := cx.type_subst
+	saved_mod := cx.scope_mod
+	cx.type_subst = new_subst
+	if mi < cx.scopes.length() { cx.scope_mod = mi }
+	populate_enum_cases(cx, ast, decl, eid)
+	cx.type_subst = saved_subst
+	cx.scope_mod = saved_mod
+	return TY_ENUM_BASE + eid
+}
+
 export fn instantiate_struct(
 	var cx Checker,
 	base_sid UInt32,
@@ -2302,6 +2602,35 @@ fn report_uninferred_type_arguments(
 	}
 }
 
+// A function argument for a callback parameter written as a function type, with another
+// parameter count: reported at the argument, and it binds nothing.
+fn report_callback_arity(
+	var cx Checker,
+	callee_ast Ast,
+	pt_node,
+	actual UInt32,
+	move at Span,
+) Bool {
+	if callee_ast.tag(
+		pt_node
+	) != NK_TYPE_FN or not is_fn_ty(actual) { return false }
+
+	want := callee_ast.extra[callee_ast.lhs(pt_node).to_int()].to_int()
+	have := cx.hir.fn_sig_params[fn_ty_idx(actual)].length()
+	if want == have { return false }
+
+	cx.report(
+		at,
+		"MS3000",
+		f"callback mismatch: the function takes {count_text(have)} but this position expects {want}; pass a function with {count_text(want)}, or wrap it in a closure that supplies the rest",
+	)
+	return true
+}
+
+fn count_text(
+	count Int
+) String => if count == 1 { "1 parameter" } else { f"{count} parameters" }
+
 fn infer_generic_fn_call(
 	var cx Checker,
 	base_fid UInt32,
@@ -2402,14 +2731,30 @@ fn infer_generic_fn_call(
 		}
 
 		saved_diags := cx.hir.diags.length()
+		saved_cases := cx.unfixed_cases.length()
 		arg_h := check_expr(cx, call_ast, val_a)
 		aty := cx.hir.ty(arg_h)
 		if cx.hir.diags.length() > saved_diags or cx.has_error_ty(aty) {
 			arg_failed = true
 		}
+
+		// The argument is read again against the instance; this reading only binds.
+		while cx.unfixed_cases.length() > saved_cases {
+			void cx.unfixed_cases.pop()
+		}
 		while cx.hir.diags.length() > saved_diags {
 			void cx.hir.diags.pop()
 		}
+		if report_callback_arity(
+			cx,
+			callee_ast,
+			pt_node,
+			aty,
+			call_ast.span(val_a).clone(),
+		) {
+			continue
+		}
+
 		infer_type_bindings(cx, callee_ast, mi, pt_node, aty, tparam_set, inferred)
 	}
 
@@ -2460,13 +2805,14 @@ fn infer_generic_fn_call(
 			targs.append(bound)
 		} else if k < infos.length() and infos[k].default != AST_NONE {
 			targs.append(resolve_in_module(cx, mi, callee_ast, infos[k].default))
-		// Only a call with a lambda parameter waiting on the type argument reports it:
-		// generic enum arguments bind nothing yet, so reporting those would be false.
+		// Only a call with a lambda parameter waiting on the type argument reports it;
+		// any other unbound argument stays unresolved, and the case or value that
+		// should have fixed it is reported where it is written.
 		} else if call_span != null and not holes.is_empty() {
 			unbound.append(tparams[k].clone())
 			targs.append(TY_ERROR)
 		} else {
-			targs.append(TY_INT)
+			targs.append(TY_ERROR)
 		}
 	}
 
@@ -2766,6 +3112,11 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 				targs.append(at)
 			}
 
+			e_id := cx.enum_id(name)
+			if all_ok and e_id != null and cx.type_subst.get(name) == null {
+				return instantiate_enum(cx, e_id, targs)
+			}
+
 			s_id := cx.struct_id(name)
 			if all_ok and s_id != null {
 				return instantiate_struct(cx, s_id, targs)
@@ -3027,6 +3378,18 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_ASSIGN {
 		name := ast.strings.get(ast.lhs(node)).clone()
+
+		// The target is read before the value, so its findings come first.
+		target_id := cx.locals.get(name)
+		immutable_first := (
+			name != "_"
+			and target_id != null
+			and not cx.local_mut[target_id.to_int()]
+		)
+		if immutable_first {
+			report_immutable_assign(cx, name, target_id or 0, span.clone())
+		}
+
 		raw_rhs := check_expr(cx, ast, ast.rhs(node))
 		if name == "_" {
 			return cx.emit_discard_close(raw_rhs, span)
@@ -3040,22 +3403,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		id := found
-
-		if not cx.local_mut[id.to_int()] {
-			message := f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'"
-			head := cx.let_fix_spans.get(id)
-
-			if head != null {
-				cx.report_with_fix(
-					span.clone(),
-					"MS3060",
-					message,
-					head.clone(),
-					f"var {name} =",
-				)
-			} else {
-				cx.report(span.clone(), "MS3060", message)
-			}
+		if not cx.local_mut[id.to_int()] and not immutable_first {
+			report_immutable_assign(cx, name, id, span.clone())
 		}
 
 		lty := cx.local_types[id.to_int()]
@@ -3143,7 +3492,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		// A member that is not a field of a type value cannot be assigned: its base
 		// is unknown, or its name is not a field.
-		if ast.tag(target) == NK_MEMBER and cx.hir.diags.length() > diags_before {
+		if ast.tag(target) == NK_MEMBER {
 			report_not_a_field(cx, ast, target)
 		}
 		if cx.hir.diags.length() == diags_before {
@@ -3645,13 +3994,13 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return cx.hir.add_node(HK_LIST_NEW, TY_ANY, 0, 0, span)
 		}
 
-		first := check_expr(cx, ast, ast.extra[ex])
-		ety := cx.hir.ty(first)
-		var elems = [first]
+		checked := (0..cnt).map(i => check_expr(cx, ast, ast.extra[ex + i]))
+		ety := settle_enum_ty(cx, checked.map(h => cx.hir.ty(h)))
+		var elems = [coerce_expr(cx, checked[0], ety, span.clone())]
 
 		for i in 1..cnt {
 			entry_ast := ast.extra[ex + i]
-			eh := coerce_expr(cx, check_expr(cx, ast, entry_ast), ety, span.clone())
+			eh := coerce_expr(cx, checked[i], ety, span.clone())
 			elems.append(eh)
 
 			entry_ty := cx.hir.ty(eh)
@@ -3884,8 +4233,18 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_MEMBER {
-		lhs_ast := ast.lhs(node)
+		var lhs_ast = ast.lhs(node)
 		fname := ast.strings.get(ast.rhs(node)).clone()
+
+		// `Opt[Int].None` names the instance the case belongs to.
+		if ast.tag(lhs_ast) == NK_TYPE_APPLY {
+			written := written_enum_ty(cx, ast, lhs_ast)
+
+			if written != TY_ERROR {
+				cx.expected_enum = written
+				lhs_ast = ast.lhs(lhs_ast)
+			}
+		}
 
 		if ast.tag(lhs_ast) == NK_IDENT {
 			ename := ast.strings.get(ast.lhs(lhs_ast)).clone()
@@ -3897,13 +4256,19 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				if cidx >= 0 {
 					ex := cx.hir.push_extra(cidx.to_uint32() or 0)
 					_ac := cx.hir.push_extra(0)
-					return cx.hir.add_node(
-						HK_ENUM_INIT,
-						TY_ENUM_BASE + eid,
+					ety := enum_case_instance(
+						cx,
 						eid,
-						ex,
-						span,
+						cidx,
+						[],
+						expected_instance_of(
+							cx,
+							eid,
+							cx.expected_enum,
+						),
 					)
+					cx.expected_enum = TY_ERROR
+					return enum_case_node(cx, ety, ex, span)
 				}
 
 				cx.report_resolution(
@@ -4120,7 +4485,17 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		if ast.tag(callee) == NK_MEMBER {
-			recv_ast := ast.lhs(callee)
+			var recv_ast = ast.lhs(callee)
+
+			if ast.tag(recv_ast) == NK_TYPE_APPLY {
+				written := written_enum_ty(cx, ast, recv_ast)
+
+				if written != TY_ERROR {
+					cx.expected_enum = written
+					recv_ast = ast.lhs(recv_ast)
+				}
+			}
+
 			mname := ast.strings.get(ast.rhs(callee)).clone()
 
 			if (
@@ -4186,9 +4561,28 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 						return cx.hir.add_node(HK_ENUM_INIT, TY_ERROR, 0, 0, span)
 					}
 
-					ftys := en.case_field_types[cidx]
 					ex := ast.rhs(node).to_int()
 					argc := ast.extra[ex].to_int()
+					known := enum_case_instance(
+						cx,
+						eid,
+						cidx,
+						[],
+						expected_instance_of(
+							cx,
+							eid,
+							cx.expected_enum,
+						),
+					)
+					cx.expected_enum = TY_ERROR
+
+					var ftys = (
+						cx
+						.hir
+						.enums[enum_idx(known)]
+						.case_field_types[cidx]
+						.clone()
+					)
 					var args = List[UInt32]()
 
 					for ai in 0..argc {
@@ -4198,11 +4592,51 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 						} else {
 							raw_a
 						}
-						var ah = check_expr(cx, ast, val_a)
-						if ai < ftys.length() {
-							ah = coerce_expr(cx, ah, ftys[ai], span.clone())
+						args.append(
+							if ai < ftys.length() and known != TY_ENUM_BASE + eid {
+								check_expr_expected(cx, ast, val_a, ftys[ai])
+							} else {
+								check_expr(cx, ast, val_a)
+							}
+						)
+					}
+
+					ety := if known != TY_ENUM_BASE + eid {
+						known
+					} else {
+						enum_case_instance(cx, eid, cidx, args, TY_ERROR)
+					}
+					ftys = cx.hir.enums[enum_idx(ety)].case_field_types[cidx].clone()
+
+					for ai in 0..args.length() {
+						if ai >= ftys.length() { continue }
+
+						args[ai] = coerce_expr(cx, args[ai], ftys[ai], span.clone())
+
+						got := cx.hir.ty(args[ai])
+
+						if (
+							got != ftys[ai]
+							and not cx.has_error_ty(got)
+							and not cx.has_error_ty(
+								ftys[ai]
+							)
+							and not cx.iface_types.contains(
+								ftys[ai]
+							)
+						) {
+							raw_a := ast.extra[ex + 1 + ai]
+							report_mismatch(
+								cx,
+								ast,
+								if ast.tag(
+									raw_a
+								) == NK_NAMED_ARG { ast.rhs(raw_a) } else { raw_a },
+								ftys[ai],
+								got,
+								f"the payload of {ename}.{mname}",
+							)
 						}
-						args.append(ah)
 					}
 
 					hir_ex := cx.hir.push_extra(cidx.to_uint32() or 0)
@@ -4210,13 +4644,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					for a in args {
 						_p := cx.hir.push_extra(a)
 					}
-					return cx.hir.add_node(
-						HK_ENUM_INIT,
-						TY_ENUM_BASE + eid,
-						eid,
-						hir_ex,
-						span,
-					)
+					return enum_case_node(cx, ety, hir_ex, span)
 				}
 			}
 
@@ -5233,6 +5661,18 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			} else if takes_type_of(cx.hir, then_v, then_ty, else_ty) {
 				cx.hir.tys[then_v.to_int()] = else_ty
 				res_ty = else_ty
+			} else if (
+				is_unfixed_enum(cx, then_ty)
+				and is_instance_of_enum(cx, else_ty, then_ty)
+			) {
+				retype_unfixed_case(cx, then_hir, else_ty)
+				res_ty = else_ty
+			} else if (
+				is_unfixed_enum(cx, else_ty)
+				and is_instance_of_enum(cx, then_ty, else_ty)
+			) {
+				retype_unfixed_case(cx, else_hir, then_ty)
+				res_ty = then_ty
 			}
 		}
 
@@ -5254,19 +5694,76 @@ fn unmatchable(cx Checker, ty UInt32) Bool {
 	return not cx.iface_types.contains(ty)
 }
 
+// Whether two arms of a match give values of kinds that cannot be one type: text,
+// a number, a Bool. Anything that converts (Optional, Result, widths, interfaces)
+// is left to the conversion.
+fn arms_disagree(first, other UInt32) Bool {
+	if first == other { return false }
+	return (
+		value_kind(first) != 0
+		and value_kind(other) != 0
+		and value_kind(first) != value_kind(other)
+	)
+}
+
+fn value_kind(ty UInt32) Int {
+	if ty == TY_STRING { return 1 }
+	if ty == TY_BOOL { return 2 }
+	if is_int_type(ty) { return 3 }
+	if ty == TY_FLOAT64 or ty == TY_FLOAT32 { return 4 }
+
+	return 0
+}
+
+// `x = value` where `x` is not `var`.
+fn report_immutable_assign(
+	var cx Checker,
+	name String,
+	id UInt32,
+	move span Span,
+) Void {
+	message := f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'"
+	head := cx.let_fix_spans.get(id)
+
+	if head != null {
+		cx.report_with_fix(span, "MS3060", message, head.clone(), f"var {name} =")
+		return
+	}
+
+	cx.report(span, "MS3060", message)
+}
+
 fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
 
 	if unmatchable(cx, scrut_ty) {
+		// The arms are checked for their flow only: C leaves their own errors
+		// unreported.
+		mark := cx.hir.diags.length()
+		arms := check_match_arms(cx, ast, node, scrut, span.clone())
+		while cx.hir.diags.length() > mark {
+			void cx.hir.diags.pop()
+		}
 		cx.report(
 			span,
 			"MS3000",
 			f"match requires an alternative, contract view, Int, String or Bool, found {type_show(cx.hir, scrut_ty)}; match on a type with cases, or use if/else",
 		)
-		return HIR_NONE
+		return arms
 	}
 
+	return check_match_arms(cx, ast, node, scrut, span)
+}
+
+fn check_match_arms(
+	var cx Checker,
+	ast Ast,
+	node,
+	scrut UInt32,
+	move span Span,
+) UInt32 {
+	scrut_ty := cx.hir.ty(scrut)
 	scrut_lid := cx.declare_local("__match_scrut", scrut_ty, false)
 	scrut_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, scrut_lid, scrut, span.clone())
 	scrut_ref := cx.hir.add_node(HK_LOCAL_GET, scrut_ty, scrut_lid, 0, span.clone())
@@ -5275,12 +5772,26 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	var null_packed = List[UInt32]()
 	var other_packed = List[UInt32]()
 	var res_ty = TY_VOID
+	var arm_bodies = List[UInt32]()
 
 	for ai in 0..arm_count {
 		pat_ast := ast.extra[ex + 1 + ai * 2]
 		body_ast := ast.extra[ex + 1 + ai * 2 + 1]
 		saved_locals := cx.locals.clone()
-		ptag := ast.tag(pat_ast)
+		var ptag = ast.tag(pat_ast)
+
+		if (
+			is_enum_ty(scrut_ty)
+			and pattern_names_other_instance(cx, ast, pat_ast, scrut_ty)
+		) {
+			cx.report(
+				ast.span(pat_ast).clone(),
+				"MS3000",
+				f"pattern belongs to a different alternative; qualify arms with the matched type, {enum_decl_name(cx, scrut_ty)}.<case>",
+			)
+			ptag = 0
+		}
+
 		var pkind = PAT_WILD
 		var pval UInt32 = 0
 		var bind_lids = List[UInt32]()
@@ -5450,7 +5961,20 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		cx.locals = saved_locals
 
 		bty := branch_value_ty(cx.hir, body_hir)
-		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID { res_ty = bty }
+
+		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID {
+			res_ty = bty
+		} else if is_unfixed_enum(cx, res_ty) and is_instance_of_enum(cx, bty, res_ty) {
+			res_ty = bty
+		} else if arms_disagree(res_ty, bty) {
+			cx.report(
+				ast.span(body_ast).clone(),
+				"MS3001",
+				f"expected {type_show(cx.hir, res_ty)}, found {type_show(cx.hir, bty)}",
+			)
+		}
+
+		arm_bodies.append(body_hir)
 
 		if bare_bind_def != HIR_NONE {
 			wex := cx.hir.push_extra(bare_bind_def)
@@ -5486,6 +6010,12 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 			}
 
 			other_packed.append(body_hir)
+		}
+	}
+
+	if is_enum_ty(res_ty) {
+		for body in arm_bodies {
+			retype_unfixed_case(cx, body, res_ty)
 		}
 	}
 
@@ -5769,10 +6299,77 @@ fn report_not_a_field(var cx Checker, ast Ast, member UInt32) Void {
 }
 
 fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32 {
+	return lvalue_ptr_in(cx, ast, expr, expr, span)
+}
+
+// The written place, as the source has it, for a message about changing it.
+fn place_text(cx Checker, ast Ast, place, root UInt32) String {
+	at := ast.span(place)
+	file := at.file.to_int()
+	if file < cx.sources.length() and at.end.to_int() <= cx.sources[file].length() {
+		return cx.sources[file].slice(at.start.to_int(), at.end.to_int())
+	}
+
+	return ast.strings.get(ast.lhs(root)).clone()
+}
+
+// A change through a binding that is not `var`: a parameter, a receiver, or an
+// immutable local (`place` is the whole place written, `root` its binding).
+fn report_immutable_change(var cx Checker, ast Ast, place, root, lid UInt32) Void {
+	vname := ast.strings.get(ast.lhs(root)).clone()
+	shown := place_text(cx, ast, place, root)
+	at := ast.span(root).clone()
+	is_param := (
+		cx.active_fn >= 0
+		and not cx.in_lambda
+		and lid.to_int() < cx.hir.funcs[cx.active_fn].param_names.length()
+	)
+
+	if is_param {
+		decl := cx.fn_decl_nodes[cx.active_fn]
+		decl_at := cx.mod_asts[cx.body_mod_ids[cx.active_fn]].span(decl).clone()
+		is_recv := vname == "self" and lid == 0
+		var message = f"cannot change `{shown}`: parameter `{vname}` is not declared var; write `var {vname} <Type>` in the signature"
+
+		// `var ` goes before the parameter's name, or after `fn ` for a receiver.
+		var offset = decl_at.start + 3
+
+		if is_recv {
+			message = f"cannot change `{shown}`: this method does not change its receiver; write `fn var` in its declaration to allow that"
+		} else {
+			recv := if cx.hir.funcs[cx.active_fn].param_names[0] == "self" { 1 } else { 0 }
+			offset = cx.mod_asts[cx.body_mod_ids[cx.active_fn]].fn_param_start(
+				decl,
+				lid.to_int() - recv,
+			)
+		}
+
+		cx.report_with_fix(
+			at,
+			"MS3000",
+			message,
+			Span(decl_at.file, offset, offset),
+			"var ",
+		)
+		return
+	}
+
+	message := f"cannot change `{shown}`: `{vname}` is an immutable binding, immutable including its contents; declare it `var {vname}` to change it"
+	head := cx.let_fix_spans.get(lid)
+
+	if head != null {
+		cx.report_with_fix(at, "MS3060", message, head.clone(), f"var {vname} =")
+		return
+	}
+
+	cx.report(at, "MS3060", message)
+}
+
+fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UInt32 {
 	t := ast.tag(expr)
 
 	if t == NK_TRY {
-		inner_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		inner_ptr := lvalue_ptr_in(cx, ast, ast.lhs(expr), place, span.clone())
 		if inner_ptr == HIR_NONE { return HIR_NONE }
 
 		oty := cx.hir.ty(inner_ptr)
@@ -5808,12 +6405,11 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 			return HIR_NONE
 		}
 
-		if not cx.local_mut[lid.to_int()] {
-			cx.report(
-				span.clone(),
-				"MS3060",
-				f"cannot mutate immutable binding `{vname}`; declare it with `var`",
-			)
+		if (
+			not cx.local_mut[lid.to_int()]
+			and not cx.has_error_ty(cx.local_types[lid.to_int()])
+		) {
+			report_immutable_change(cx, ast, place, expr, lid)
 		}
 		return cx.hir.add_node(
 			HK_LOCAL_ADDR,
@@ -5825,7 +6421,7 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 	}
 
 	if t == NK_MEMBER {
-		base_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		base_ptr := lvalue_ptr_in(cx, ast, ast.lhs(expr), place, span.clone())
 		if base_ptr == HIR_NONE { return HIR_NONE }
 
 		sty := cx.hir.ty(base_ptr)
@@ -5850,7 +6446,7 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 	}
 
 	if t == NK_INDEX {
-		base_ptr := check_lvalue_ptr(cx, ast, ast.lhs(expr), span.clone())
+		base_ptr := lvalue_ptr_in(cx, ast, ast.lhs(expr), place, span.clone())
 		if base_ptr == HIR_NONE { return HIR_NONE }
 
 		lty := cx.hir.ty(base_ptr)
@@ -6143,6 +6739,14 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 	}
 	if ast.tag(node) == NK_MAP_LIT and is_map_ty(expected) {
 		return check_map_lit(cx, ast, node, expected, ast.span(node).clone())
+	}
+
+	if is_enum_ty(expected) and cx.hir.enums[enum_idx(expected)].generic_base != null {
+		cx.expected_enum = expected
+
+		result := check_expr(cx, ast, node)
+		cx.expected_enum = TY_ERROR
+		return result
 	}
 
 	if ast.tag(node) == NK_LIST_LIT and is_list_ty(expected) {
@@ -6669,7 +7273,12 @@ fn check_call(
 		}
 
 		if argc >= 1 {
-			arg0 := check_expr(cx, ast, ast.extra[ex + 1])
+			arg0 := check_expr_expected(
+				cx,
+				ast,
+				ast.extra[ex + 1],
+				cx.intern_list_ty(TY_UINT8),
+			)
 			aty := cx.hir.ty(arg0)
 
 			for k in 1..argc {
