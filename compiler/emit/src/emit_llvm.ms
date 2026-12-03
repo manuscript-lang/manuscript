@@ -3,6 +3,8 @@
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
 	Layout,
+	boxed_case_size,
+	boxed_field_offsets,
 	is_boxed_enum,
 	is_json_tree,
 	llvm_ty,
@@ -1321,6 +1323,26 @@ fn emit_inst(
 			return
 		}
 
+		if en.boxed {
+			offs := boxed_field_offsets(module, en)
+			size := boxed_case_size(module, en, tag_idx.to_int())
+			lines.append(f"  %v{id} = call ptr @malloc(i64 {size})")
+			lines.append(f"  store i64 {tag_idx}, ptr %v{id}")
+
+			for fi in 0..argc {
+				flat_i := base_off + fi
+				fty := llvm_ty(module, en.flat_field_types[flat_i])
+				lines.append(
+					f"  %ei_{id}_p{fi} = getelementptr i8, ptr %v{id}, i64 {offs[flat_i]}"
+				)
+				lines.append(
+					f"  store {fty} %v{f.extra[ex + 2 + fi]}, ptr %ei_{id}_p{fi}"
+				)
+			}
+
+			return
+		}
+
 		if argc == 0 {
 			lines.append(
 				f"  %v{id} = insertvalue {ety} zeroinitializer, i64 {tag_idx}, 0"
@@ -1347,17 +1369,9 @@ fn emit_inst(
 			fi += 1
 		}
 
-		if en.boxed {
-			lines.append(
-				f"  %v{id} = call ptr @malloc(i64 ptrtoint (ptr getelementptr ({ety}, ptr null, i32 1) to i64))"
-			)
-			lines.append(f"  store {ety} %ei_{id}_agg, ptr %v{id}")
-		} else {
-			lines.append(
-				f"  %v{id} = select i1 true, {ety} %ei_{id}_agg, {ety} %ei_{id}_agg"
-			)
-		}
-
+		lines.append(
+			f"  %v{id} = select i1 true, {ety} %ei_{id}_agg, {ety} %ei_{id}_agg"
+		)
 		return
 	}
 
@@ -1383,14 +1397,9 @@ fn emit_inst(
 
 	if op == MOP_ENUM_FIELD {
 		if is_boxed_enum(module, f.tys[a.to_int()]) {
-			en_name := (
-				module
-				.enums[(f.tys[a.to_int()] - MIR_TY_ENUM_BASE).to_int()]
-				.name
-			)
-			lines.append(
-				f"  %efp_{id} = getelementptr %enum.{en_name}, ptr %v{a}, i32 0, i32 {b.to_int() + 1}"
-			)
+			en := module.enums[(f.tys[a.to_int()] - MIR_TY_ENUM_BASE).to_int()]
+			off := boxed_field_offsets(module, en)[b.to_int()]
+			lines.append(f"  %efp_{id} = getelementptr i8, ptr %v{a}, i64 {off}")
 			lines.append(f"  %v{id} = load {llvm_ty(module, ty)}, ptr %efp_{id}")
 		} else {
 			ety := llvm_ty(module, f.tys[a.to_int()])
@@ -2883,7 +2892,7 @@ export fn emit_llvm_ir(module MirModule) String {
 			if stop != en.case_flat_offsets[ci].to_int() { continue }
 
 			lines.append(
-				f"@.enum_unit.{ei}.{ci} = private unnamed_addr constant %enum.{en.name} \{ i64 {ci}, {en.flat_field_types.map(t => f"{llvm_ty(module, t)} zeroinitializer").join(", ")} \}"
+				f"@.enum_unit.{ei}.{ci} = private unnamed_addr constant \{ i64 \} \{ i64 {ci} \}"
 			)
 		}
 	}
@@ -3733,6 +3742,7 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		// A value that ends in another block of its own kind (a list-shaped tree) is
 		// dropped in a loop along that last field, so its depth does not use the stack.
 		var base = "%slot"
+		foffs := if en.boxed { boxed_field_offsets(module, en) } else { [] }
 
 		if en.boxed {
 			lines.append("  %cur = alloca ptr")
@@ -3775,15 +3785,22 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 				ft := en.flat_field_types[fi]
 				if fi == tail or not type_needs_drop(module, ft, 0) { continue }
 
-				lines.append(
-					f"  %ef{fi} = getelementptr %enum.{en.name}, ptr {base}, i32 0, i32 {fi + 1}"
-				)
+				if en.boxed {
+					lines.append(
+						f"  %ef{fi} = getelementptr i8, ptr {base}, i64 {foffs[fi]}"
+					)
+				} else {
+					lines.append(
+						f"  %ef{fi} = getelementptr %enum.{en.name}, ptr {base}, i32 0, i32 {fi + 1}"
+					)
+				}
+
 				emit_drop_slot(module, ft, f"%ef{fi}", f"e{ei}_{fi}", lines)
 			}
 
 			if tail >= 0 {
 				lines.append(
-					f"  %tl{ci} = getelementptr %enum.{en.name}, ptr {base}, i32 0, i32 {tail + 1}"
+					f"  %tl{ci} = getelementptr i8, ptr {base}, i64 {foffs[tail]}"
 				)
 				lines.append(f"  %nx{ci} = load ptr, ptr %tl{ci}")
 				lines.append(f"  store ptr %nx{ci}, ptr %cur")
