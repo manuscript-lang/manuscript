@@ -79,8 +79,6 @@ check diagnostics/names/ms2001-unknown-type-choice-declare-it-with-type-2
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
 check diagnostics/names/ms2001-unknown-type-missing-declare-it-with-type-2
-check diagnostics/names/ms2001-unknown-type-readstream-add-import-readstream-from
-check diagnostics/names/ms2001-unknown-type-node-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-state-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-3
@@ -387,7 +385,6 @@ check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields
 check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields-2
 check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields-3
 check diagnostics/types/ms3000-bare-return-requires-void-or-void-this
-check diagnostics/types/ms3000-callback-mismatch-the-function-takes-1-parameter-2
 check diagnostics/types/ms3000-cannot-assign-to-constant-a-assignment-targets
 check diagnostics/types/ms3000-cannot-assign-to-function-helper-assignment-targets
 check diagnostics/types/ms3000-cannot-assign-to-type-point-assignment-targets
@@ -545,7 +542,6 @@ check diagnostics/types/testdiagnosticfixes-7
 check diagnostics/types/testdiagnosticfixes-8
 check diagnostics/types/testdiagnosticfixes-9
 check diagnostics/types/testdiagnosticsstatecauseandfix-10
-check diagnostics/types/testdiagnosticsstatecauseandfix-12
 check diagnostics/types/testdiagnosticsstatecauseandfix-25
 check diagnostics/types/testdiagnosticsstatecauseandfix-27
 check diagnostics/types/testdiagnosticsstatecauseandfix-28
