@@ -293,8 +293,15 @@ fn var Builder.place_of(id UInt32) UInt32 {
 	if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR {
 		return self.hir.lhs(id)
 	}
+	if (
+		tag == HK_NULLABLE_UNWRAP
+		or tag == HK_RES_UNWRAP_OK
+		or tag == HK_RES_UNWRAP_ERR
+	) {
+		return self.place_of(self.hir.lhs(id))
+	}
 
-	if tag == HK_FIELD_GET or tag == HK_FIELD_ADDR {
+	if tag == HK_FIELD_GET or tag == HK_FIELD_ADDR or tag == HK_ENUM_FIELD {
 		base := self.place_of(self.hir.lhs(id))
 		if base == NO_PLACE { return NO_PLACE }
 
@@ -1085,11 +1092,15 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		if self.cloned[shown.to_int()] { return false }
 	}
 
-	// The payload of a result is viewed through the result.
+	// The payload of a result or narrowed optional is viewed through its owner.
+	var unwrapped = false
+
 	if (
 		self.hir.tag(shown) == HK_RES_UNWRAP_OK
 		or self.hir.tag(shown) == HK_RES_UNWRAP_ERR
+		or self.hir.tag(shown) == HK_NULLABLE_UNWRAP
 	) {
+		unwrapped = self.hir.tag(shown) == HK_NULLABLE_UNWRAP
 		shown = self.hir.lhs(shown)
 		if self.cloned[shown.to_int()] { return false }
 	}
@@ -1117,7 +1128,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 	// An entry is viewed in place, whether or not the name is a `var`.
 	entry := self.hir.tag(entry_node) == HK_LIST_GET
-	kind := if entry or boxed { FE_LOOK } else { FE_BIND }
+	kind := if entry or boxed or unwrapped { FE_LOOK } else { FE_BIND }
 	if entry { self.entry_views.append(into) }
 	self.flow.blocks[self.cur].events.append(Event(kind, src, node, into, shown))
 	return true

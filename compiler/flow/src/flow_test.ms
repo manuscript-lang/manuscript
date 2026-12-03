@@ -162,3 +162,37 @@ test "a field bound and assigned again is a partial move" {
 	saved := local(hir, 0, "saved")
 	expect_equal(facts.alias[saved.to_int()], saved)?
 }
+
+test "a field read through a narrowed optional aliases the optional's owner" {
+	hir := checked("""
+	type Node {
+		v Int
+		next Node?
+	}
+
+	fn walk() Int {
+		var n Node? = Node(1, Node(5, null))
+		nn := n
+		if nn != null {
+			m := nn.next
+			if m != null { return m.v }
+		}
+		return 0
+	}
+""")
+	flow := build(
+		hir,
+		hir.funcs[0],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	n := local(hir, 0, "n")
+	nn := local(hir, 0, "nn")
+	m := local(hir, 0, "m")
+	expect_equal(facts.alias[nn.to_int()], n)?
+	expect_equal(facts.alias[m.to_int()], n)?
+}
