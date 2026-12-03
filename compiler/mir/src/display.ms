@@ -90,3 +90,27 @@ export fn name_closures(var funcs List[MirFunc]) Void {
 		}
 	}
 }
+
+// Formats a source file path for fault traces: preserves `@std/...` prefixes
+// (mapping embedded `/stdlib/...` paths to `@std/...`) and strips directory
+// prefixes for user files.
+export fn display_source_file(path String) String {
+	if path.starts_with("@std/") { return path.clone() }
+
+	norm := path.replace("\\", "/")
+	std_idx := norm.index_of("/stdlib/")
+	if std_idx != null {
+		return f"@std/{norm.slice(std_idx + 8, norm.length())}"
+	}
+
+	var last = -1
+	bytes := norm.view_bytes()
+	for i in 0..bytes.length() {
+		if bytes.get(i) == 47 { last = i }
+	}
+	if last >= 0 and last + 1 < norm.length() {
+		return norm.slice(last + 1, norm.length())
+	}
+
+	return norm
+}

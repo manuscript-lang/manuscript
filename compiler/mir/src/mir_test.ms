@@ -1,6 +1,7 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
+	display_source_file from "./display.ms",
 	lower_hir from "./lower.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
@@ -51,4 +52,14 @@ test "lowers for-range, break, continue, value if, and extern fn" {
 	mir := lower_hir(hir)
 	expect_equal(verify_mir(mir).length(), 0)?
 	expect_true(mir.funcs[0].is_extern)?
+}
+
+test "display_source_file preserves @std paths and strips user directories" {
+	expect_equal(display_source_file("@std/math/math.ms"), "@std/math/math.ms")?
+	expect_equal(
+		display_source_file("/repo/src/stdlib/math/math.ms"),
+		"@std/math/math.ms",
+	)?
+	expect_equal(display_source_file("C:\\repo\\src\\stdlib\\core.ms"), "@std/core.ms")?
+	expect_equal(display_source_file("/tmp/user/main.ms"), "main.ms")?
 }

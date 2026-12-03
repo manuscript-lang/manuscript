@@ -13,7 +13,7 @@ import (
 	ms_cl_func_info,
 	ms_cl_func_ranges,
 	ms_cl_wait from "./cl_ffi.ms",
-	display_fn_name from "@mir/display.ms",
+	display_fn_name, display_source_file from "@mir/display.ms",
 	MirModule from "@mir/mir.ms",
 )
 
@@ -35,22 +35,6 @@ fn put_u32(var blob List[UInt8], at, v Int) Void {
 fn put_u64(var blob List[UInt8], at, v Int) Void {
 	put_u32(blob, at, v % 4294967296)
 	put_u32(blob, at + 4, v / 4294967296)
-}
-
-fn base_name(path String) String {
-	var last = -1
-	bytes := path.view_bytes()
-
-	for i in 0..bytes.length() {
-		b := bytes.get(i)
-		if b == 47 or b == 92 { last = i }
-	}
-
-	if last >= 0 and last + 1 < path.length() {
-		return path.slice(last + 1, path.length())
-	}
-
-	return path.clone()
 }
 
 fn line_of(module MirModule, file, offset UInt32) Int {
@@ -90,7 +74,7 @@ export fn define_tables(
 ) Void {
 	_w := ms_cl_wait(c)
 	var strings = List[UInt8]()
-	files := module.source_files.map(p => intern(strings, base_name(p)))
+	files := module.source_files.map(p => intern(strings, display_source_file(p)))
 	var defined = List[Int]()
 
 	for i in 0..module.funcs.length() {
