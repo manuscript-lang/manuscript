@@ -83,3 +83,18 @@ test "a test carries no effects while a function that prints does" {
 
 	expect_equal(model.facts.length(), 2)?
 }
+
+// A function reaches what the standard functions it calls reach through their bodies
+// (`ReadStream.next` reads the clock to bound a read), and so does a function that
+// takes it as a value (`serve(handler: echo)`).
+test "effects follow standard bodies, methods and function references" {
+	path := canonicalize("../../examples/websocket-echo/ms.toml")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	model := map_project(graph, hir, dirname(path))
+	view := call_view(model, "effects", "", 3)
+	expect_equal(
+		view_ascii(view.root),
+		"EFFECTS VIEW\n|- echo  effects: std.clock.read\n`- main  effects: std.clock.read, std.console.write, std.net.listen\n   |- core.print  effects: std.console.write\n   `- net.serve  effects: std.net.listen\n",
+	)?
+}

@@ -335,7 +335,7 @@ fn effects_joined(effects List[String]) String {
 	return if effects.is_empty() {
 		"none"
 	} else {
-		effects.join("+")
+		effects.join(", ")
 	}
 }
 
@@ -429,7 +429,7 @@ fn expand(
 		label := if effects.is_empty() {
 			e.clone()
 		} else {
-			f"{e}  effects: {effects.join("+")}"
+			f"{e}  effects: {effects.join(", ")}"
 		}
 		node.kids.append(
 			ViewNode(

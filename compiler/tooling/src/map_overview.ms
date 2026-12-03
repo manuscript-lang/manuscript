@@ -94,7 +94,7 @@ fn effects_text(m ModuleSummary) String {
 	return if m.effects.is_empty() {
 		"none"
 	} else {
-		m.effects.join("+")
+		m.effects.join(", ")
 	}
 }
 
