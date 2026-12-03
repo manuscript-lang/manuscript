@@ -3057,8 +3057,14 @@ fn emit_func_with_dbg(
 		lines.append(f"  store {llvm_ty(module, f.local_types[p])} %p{p}, ptr %l{p}")
 	}
 
-	if f.ops.contains(MOP_UNWINDING) or f.ops.contains(MOP_STACK_LOW) { emit_stack_region(lines) }
-	if f.ops.contains(MOP_UNWINDING) { emit_unwinding_address(lines) }
+	if f.ops.contains(
+		MOP_UNWINDING
+	) or f.ops.contains(
+		MOP_STACK_LOW
+	) { emit_stack_region(lines) }
+	if f.ops.contains(
+		MOP_UNWINDING
+	) { emit_unwinding_address(lines) }
 	lines.append("  br label %bb0")
 
 	entry_allocas_at := entry_end
