@@ -19,3 +19,10 @@ A bare name (`X`) that is a case of more than one enum in scope reports
 `ambiguous alternative case X; qualify it with its type`, even with a type
 annotation (`report_ambiguous_case`). Top-level constants without a written type
 are not yet checked this way.
+
+## Bytes needs its import
+
+`Bytes` is declared in `@std/bytes.ms` like any other standard type, so a module
+that writes it without importing it gets `unknown type Bytes; add: import Bytes
+from "@std/bytes.ms"`. It is no longer in the always-known list of
+`is_known_type_name`.
