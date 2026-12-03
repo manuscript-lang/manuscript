@@ -21,12 +21,19 @@ export type Diagnostic {
 	has_end, has_fix Bool = false
 	fix_span Span = Span(0, 0, 0)
 	fix_replacement String = ""
-	// An edit that keeps the source text of `fix_span` and appends `fix_suffix`, in
-	// parentheses when `fix_parens`; `attach_message_fixes` writes `fix_replacement`
-	// once it can read the module source.
-	fix_suffix String = ""
-	fix_parens Bool = false
+	// An edit that rewrites the source text of `fix_span` by a rule (`FIX_*`);
+	// `attach_message_fixes` writes `fix_replacement` once it can read the module
+	// source. `fix_literal` says the text is a number literal, `fix_atomic` that a
+	// suffix binds to it without parentheses.
+	fix_kind UInt8 = 0
+	fix_literal, fix_atomic Bool = false
 }
+
+// The rewrites a diagnostic can ask for.
+export FIX_CALL UInt8 := 1  // `value` -> `value()`
+export FIX_FLOAT_OPERAND UInt8 := 2  // `3` -> `3.0`, `n` -> `n.to_float()`; a literal that is not plain digits stays
+export FIX_FLOAT_VALUE UInt8 := 3  // as above, but any literal gets `.to_float()`
+export FIX_TEXT UInt8 := 4  // `3` -> `"3"`, `n` -> `f"{n}"`
 
 export type StringTable {
 	items List[String]

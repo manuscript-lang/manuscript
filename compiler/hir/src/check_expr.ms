@@ -47,6 +47,7 @@ import (
 	is_builtin_method,
 	is_word_ty,
 	needs_lvalue_ptr from "./check_methods.ms",
+	report_mismatch from "./check_mismatch.ms",
 	attach_operand_fix, bare_return_message from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
 	coerce_expr,
@@ -2273,11 +2274,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			and ety != cx.current_ret
 			and ety != TY_NEVER
 		) {
-			cx.report(
-				ast.span(expr_node).clone(),
-				"MS3001",
-				f"expected {type_show(cx.hir, cx.current_ret)}, found {type_show(cx.hir, ety)} (in the return value)",
-			)
+			report_mismatch(cx, ast, expr_node, cx.current_ret, ety, "the return value")
 		}
 
 		has_skip := cx.hir.tag(expr) == HK_LOCAL_GET
@@ -2326,10 +2323,13 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		init := coerce_expr(cx, raw_init, ann_ty, span.clone())
 		ity := cx.hir.ty(init)
 		if not cx.has_error_ty(ann_ty) and not cx.has_error_ty(ity) and ann_ty != ity {
-			cx.report(
-				ast.span(init_ast).clone(),
-				"MS3001",
-				f"expected {type_show(cx.hir, ann_ty)}, found {type_show(cx.hir, ity)} (in the initializer of '{name}')",
+			report_mismatch(
+				cx,
+				ast,
+				init_ast,
+				ann_ty,
+				ity,
+				f"the initializer of '{name}'",
 			)
 		}
 		if cx.hir.tag(raw_init) == HK_LOCAL_GET and cx.needs_close(
@@ -2836,13 +2836,25 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		var elems = [first]
 
 		for i in 1..cnt {
-			eh := coerce_expr(
-				cx,
-				check_expr(cx, ast, ast.extra[ex + i]),
-				ety,
-				span.clone(),
-			)
+			entry_ast := ast.extra[ex + i]
+			eh := coerce_expr(cx, check_expr(cx, ast, entry_ast), ety, span.clone())
 			elems.append(eh)
+
+			entry_ty := cx.hir.ty(eh)
+			if (
+				not cx.has_error_ty(ety)
+				and not cx.has_error_ty(entry_ty)
+				and entry_ty != ety
+			) {
+				report_mismatch(
+					cx,
+					ast,
+					entry_ast,
+					ety,
+					entry_ty,
+					f"entry {i + 1} of the literal, whose entries share one type",
+				)
+			}
 		}
 
 		lty := cx.intern_list_ty(ety)
@@ -5146,10 +5158,13 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 				and ety != exp_elem
 				and not cx.iface_types.contains(exp_elem)
 			) {
-				cx.report(
-					elem_span,
-					"MS3001",
-					f"expected {type_show(cx.hir, exp_elem)}, found {type_show(cx.hir, ety)}",
+				report_mismatch(
+					cx,
+					ast,
+					elem_ast,
+					exp_elem,
+					ety,
+					f"entry {i + 1} of the literal, whose entries share one type",
 				)
 			}
 			elems.append(coerced)
@@ -5366,10 +5381,13 @@ fn resolve_call_args(
 				and aty != pty
 				and not cx.iface_types.contains(pty)
 			) {
-				cx.report(
-					ast.span(val_ast).clone(),
-					"MS3001",
-					f"expected {type_show(cx.hir, pty)}, found {type_show(cx.hir, aty)} (in argument '{param_names[p_idx]}' of {callee_name})",
+				report_mismatch(
+					cx,
+					ast,
+					val_ast,
+					pty,
+					aty,
+					f"argument '{param_names[p_idx]}' of {callee_name}",
 				)
 			}
 		}

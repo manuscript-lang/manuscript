@@ -40,7 +40,7 @@ import (
 	NK_INT_LIT,
 	NK_MEMBER,
 	NK_STR_LIT from "@syntax/ast.ms",
-	Span from "@syntax/span.ms",
+	FIX_CALL, FIX_FLOAT_OPERAND, Span from "@syntax/span.ms",
 )
 
 fn is_simple(ty UInt32) Bool {
@@ -238,29 +238,29 @@ export fn attach_operand_fix(
 		and ast.span(node).end - ast.span(node).start == 2
 	)
 	var target = AST_NONE
-	var suffix = ""
+	var kind = FIX_CALL
 
 	if uncalled_function(cx, left, right) {
 		if is_atomic(ast, left_ast) { target = left_ast }
-		suffix = "()"
 	} else if uncalled_function(cx, right, left) {
 		if is_atomic(ast, right_ast) { target = right_ast }
-		suffix = "()"
 	} else if is_int_type(left) and is_float_type(right) {
+		kind = FIX_FLOAT_OPERAND
 		if not compound { target = left_ast }
-		suffix = if ast.tag(
-			left_ast
-		) == NK_INT_LIT { ".0" } else { ".to_float()" }
 	} else if is_float_type(left) and is_int_type(right) {
+		kind = FIX_FLOAT_OPERAND
 		target = right_ast
-		suffix = if ast.tag(
-			right_ast
-		) == NK_INT_LIT { ".0" } else { ".to_float()" }
 	}
 
 	if target == AST_NONE { return }
 
+	mark_fix(cx, ast, target, at, kind)
+}
+
+// Asks for the rewrite `kind` of the text of `target` on the diagnostic at `at`.
+export fn mark_fix(var cx Checker, ast Ast, target UInt32, at Int, kind UInt8) Void {
 	cx.hir.diags[at].fix_span = ast.span(target).clone()
-	cx.hir.diags[at].fix_parens = suffix == ".to_float()" and not is_atomic(ast, target)
-	cx.hir.diags[at].fix_suffix = suffix
+	cx.hir.diags[at].fix_literal = ast.tag(target) == NK_INT_LIT
+	cx.hir.diags[at].fix_atomic = is_atomic(ast, target)
+	cx.hir.diags[at].fix_kind = kind
 }
