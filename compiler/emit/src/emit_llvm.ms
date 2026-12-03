@@ -3636,18 +3636,6 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_map_clear", "msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy",
 		"msrt_map_keys", "msrt_map_values", "msrt_string_free", "msrt_bytes_drop",
 		"msrt_list_drop", "msrt_map_drop", "msrt_obj_drop"
-		"msrt_string_split_view", "msrt_string_split_view_into", "msrt_string_replace",
-		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
-		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
-		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
-		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
-		"msrt_bytes_view", "ms_list_extend_grow", "msrt_list_join_fast",
-		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_insert",
-		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
-		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
-		"msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
-		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
-		"msrt_map_drop", "msrt_obj_drop"
 	] {
 		declared[rt_sym] = true
 	}

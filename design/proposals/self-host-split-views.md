@@ -2,7 +2,7 @@
 
 ## Status
 
-- Implemented (2026-12-03) with this proposal in one PR, for #7826 (self-hosted compiler to C parity). Stage 3 is not built.
+- Implemented (2026-12-03) with this proposal in one PR, for #7826 (self-hosted compiler to C parity). Stage 3 (offset loops) is a separate PR.
 - Reviewed by an independent skeptical subagent before merging: it found one real hole (a list stored on into another local was not an escape), fixed here, and several places where the first draft of this text said more than the code does.
 - Measured on `bench/perf/suite`, release builds, best of three, same input (ms1 before / after this change, C `ms` in brackets): `logstats` 183 / 84 ms (54), `grep` 82 / 62 ms (31), `sortrecords` 425 / 388 ms (208). Outputs are byte-identical to C's.
 
@@ -43,9 +43,6 @@
 ### Stage 3 (separate PR): `for x in text.split(sep)`
 
 - Lower by byte offset with `msrt_string_split_at`, as C's `source_split` does, so a loop over a large text builds no list. `logstats` was 1.6x C after stage 2, mostly the outer list over every line (`grep` 2x, with 60 MB peak against C's 24 MB). Built in its own PR: `MOP_STR_SPLIT_AT` and `LowerFn.lower_for_split`.
-### Stage 3 (not built): `for x in text.split(sep)`
-
-- Lower by byte offset with `msrt_string_split_at`, as C's `source_split` does, so a loop over a large text builds no list. `logstats` is still 1.5x C after stage 2, mostly the outer list over every line; decide after the re-rank.
 
 ## Soundness
 
