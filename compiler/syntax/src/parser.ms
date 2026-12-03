@@ -71,6 +71,7 @@ import (
 	NO_BITWISE_HINT from "./lex_helpers.ms",
 	lex from "./lexer.ms",
 	COMMA_STATEMENT_MSG,
+	COMPARE_CHAIN_MSG,
 	EMPTY_BLOCK_MSG,
 	ENUM_BODY_MSG,
 	ENUM_DEFAULT_MSG,
@@ -81,8 +82,15 @@ import (
 	FOR_VAR_MSG,
 	IF_LET_MSG,
 	IMPL_REMOVED,
+	IMPORT_BRACES_MSG,
+	MATCH_GUARD_MSG,
+	PATTERN_PIPE_MSG,
+	RANGE_CHAIN_MSG,
+	SLICE_MSG,
 	STANDALONE_MSG,
 	TRY_REMOVED,
+	TUPLE_MSG,
+	VAR_ARGUMENT_MSG,
 	WHILE_BINDING_MSG,
 	describe_expected_kind,
 	describe_token,
@@ -800,6 +808,11 @@ fn var Parser.parse_type_params() TypeParamList {
 fn var Parser.parse_import() UInt32 {
 	start := self.cur_span().start
 	self.pos += 1  // `import`
+
+	if self.peek() == TK_LBRACE {
+		self.error(IMPORT_BRACES_MSG)
+		return AST_NONE
+	}
 
 	var group_paths = List[UInt32]()
 	var group_name_counts = List[UInt32]()
@@ -2598,12 +2611,21 @@ fn Parser.looks_like_lambda_parens() Bool {
 
 // ---- Expressions ----
 
+// Equality and ordering share one level and do not chain, as in C.
+COMPARE_PREC := 4
+
 fn binop_prec(kind UInt8) Int {
 	if kind == TK_PIPE { return 1 }
 	if kind == TK_OR { return 2 }
 	if kind == TK_AND { return 3 }
-	if kind == TK_EQ_EQ or kind == TK_BANG_EQ { return 4 }
-	if kind == TK_LT or kind == TK_LT_EQ or kind == TK_GT or kind == TK_GT_EQ { return 5 }
+	if (
+		kind == TK_EQ_EQ
+		or kind == TK_BANG_EQ
+		or kind == TK_LT
+		or kind == TK_LT_EQ
+		or kind == TK_GT
+		or kind == TK_GT_EQ
+	) { return COMPARE_PREC }
 	if kind == TK_DOT_DOT { return 6 }
 	if kind == TK_PLUS or kind == TK_MINUS { return 7 }
 	if kind == TK_STAR or kind == TK_SLASH or kind == TK_PERCENT { return 8 }
@@ -2632,6 +2654,7 @@ fn binop_code(kind UInt8) UInt32 {
 
 fn var Parser.parse_expr(min_prec Int) UInt32 {
 	var left = self.parse_unary()
+	var compared = false
 
 	while true {
 		// Allow continuation across newlines inside `(...)` or when next non-nl is `|`
@@ -2689,6 +2712,18 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 			break
 		}
 
+		if self.is_increment(k, left) {
+			o := if k == TK_PLUS { "+" } else { "-" }
+			n := self.ast.strings.get(self.ast.lhs(left)).clone()
+			self.error(f"Manuscript has no '{o}{o}' operator; write '{n} {o}= 1'")
+			return left
+		}
+
+		if prec == COMPARE_PREC and compared {
+			self.error(COMPARE_CHAIN_MSG)
+			return left
+		}
+
 		op_idx := self.pos
 		span := self.cur_span()
 		self.pos += 1
@@ -2714,9 +2749,54 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 		ex := self.ast.push_extra(left)
 		_r := self.ast.push_extra(right)
 		left = self.ast.add_node(NK_BINARY, binop_code(k), ex, span)
+		if prec == COMPARE_PREC { compared = true }
+
+		if k == TK_DOT_DOT and self.peek() == TK_DOT_DOT {
+			self.error(RANGE_CHAIN_MSG)
+			return left
+		}
 	}
 
 	return left
+}
+
+// `x++` and `x--` as a statement parse as two operators.
+fn Parser.is_increment(k UInt8, left UInt32) Bool {
+	if k != TK_PLUS and k != TK_MINUS { return false }
+	return (
+		self.ast.tag(left) == NK_IDENT
+		and self.peek_at(1) == k
+		and self.peek_at(2) == TK_NEWLINE
+	)
+}
+
+// An argument with no label. A `name = value` label, a `var` marker and a `name -> ...`
+// closure are the habits of other languages, so each gets its own message.
+fn var Parser.parse_plain_argument() UInt32 {
+	if is_contextual_name(self.peek()) and self.peek_at(1) == TK_EQ {
+		self.error_at(
+			self.tok_span(self.pos + 1),
+			f"argument labels use a colon; write {self.peek_word()}: value",
+		)
+		return AST_NONE
+	}
+
+	if self.peek() == TK_VAR {
+		sp := Span(self.file, self.cur_span().start, self.tok_span(self.pos + 1).start)
+		self.error_fix(sp, VAR_ARGUMENT_MSG, "")
+		return AST_NONE
+	}
+
+	value := self.parse_expr(1)
+
+	if self.ast.tag(value) == NK_IDENT and self.peek() == TK_THIN_ARROW {
+		n := self.ast.strings.get(self.ast.lhs(value)).clone()
+		self.error(
+			f"there is no '->' closure; write '{n} => {n} + 1', or 'fn({n} Int) Int => {n} + 1' with explicit types"
+		)
+	}
+
+	return value
 }
 
 fn var Parser.parse_pipe(left UInt32) UInt32 {
@@ -2791,7 +2871,7 @@ fn var Parser.parse_pipe(left UInt32) UInt32 {
 					)
 				)
 			} else {
-				args.append(self.parse_expr(1))
+				args.append(self.parse_plain_argument())
 			}
 
 			self.skip_newlines()
@@ -2994,7 +3074,7 @@ fn var Parser.parse_call_postfix(callee UInt32) UInt32 {
 				)
 			)
 		} else {
-			args.append(self.parse_expr(1))
+			args.append(self.parse_plain_argument())
 		}
 
 		self.skip_newlines()
@@ -3067,6 +3147,11 @@ fn var Parser.parse_bracket_postfix(target UInt32) UInt32 {
 
 	idx := self.parse_expr(1)
 	self.skip_newlines()
+
+	if self.peek() == TK_COLON {
+		self.error(SLICE_MSG)
+		return target
+	}
 
 	_rb := self.expect(TK_RBRACKET, "`]`")
 	return self.ast.add_node(
@@ -3202,6 +3287,11 @@ fn var Parser.parse_primary() UInt32 {
 		inner := self.parse_expr(1)
 		self.skip_newlines()
 		self.paren_depth -= 1
+
+		if self.peek() == TK_COMMA {
+			self.error(TUPLE_MSG)
+			return inner
+		}
 
 		_rp := self.expect(TK_RPAREN, "`)`")
 		return inner
@@ -3678,9 +3768,7 @@ fn var Parser.parse_match() UInt32 {
 
 		// Optional guard `if cond`
 		if self.peek() == TK_IF {
-			self.pos += 1
-
-			_g := self.parse_expr(1)
+			self.error(MATCH_GUARD_MSG)
 		}
 
 		_ar := self.expect(TK_ARROW, "`=>`")
@@ -3739,13 +3827,9 @@ fn var Parser.parse_match() UInt32 {
 
 fn var Parser.parse_pattern() UInt32 {
 	pat := self.parse_single_pattern()
-
-	while self.peek() == TK_PIPE {
-		self.pos += 1
-
-		_alt := self.parse_single_pattern()
+	if self.peek() == TK_PIPE {
+		self.error(PATTERN_PIPE_MSG)
 	}
-
 	return pat
 }
 
