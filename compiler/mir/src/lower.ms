@@ -3328,6 +3328,7 @@ export fn lower_hir_with_own(
 			iface_methods: s.iface_methods.clone(),
 			is_word: s.is_word,
 			field_is_ptr: s.field_is_ptr.clone(),
+			field_looks: s.field_borrows.clone(),
 		)
 	)
 	enums := hir.enums.map(

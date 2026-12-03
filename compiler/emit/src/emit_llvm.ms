@@ -184,6 +184,7 @@ import (
 	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
+	MirStruct,
 	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop,
@@ -4274,6 +4275,13 @@ fn type_needs_drop(module MirModule, ty UInt32, depth Int) Bool {
 	return false
 }
 
+// Whether field `fi` is stored by address or only looks at a value another owner drops.
+fn struct_field_unowned(st MirStruct, fi Int) Bool {
+	if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { return true }
+
+	return fi < st.field_looks.length() and st.field_looks[fi]
+}
+
 fn struct_needs_drop(module MirModule, si, depth Int) Bool {
 	if depth > 16 or si < 0 or si >= module.structs.length() { return false }
 
@@ -4282,7 +4290,7 @@ fn struct_needs_drop(module MirModule, si, depth Int) Bool {
 	if st.is_word { return true }
 
 	for fi in 0..st.field_types.length() {
-		if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { continue }
+		if struct_field_unowned(st, fi) { continue }
 		if type_needs_drop(module, st.field_types[fi], depth + 1) { return true }
 	}
 
@@ -4432,7 +4440,7 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		lines.append(f"define internal void @.drop_struct.{si}(ptr %slot) \{")
 
 		for fi in 0..st.field_types.length() {
-			if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { continue }
+			if struct_field_unowned(st, fi) { continue }
 
 			ft := st.field_types[fi]
 			if not type_needs_drop(module, ft, 0) { continue }
@@ -4452,7 +4460,7 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		lines.append(f"  store %struct.{st.name} %whole, ptr %dst")
 
 		for fi in 0..st.field_types.length() {
-			if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { continue }
+			if struct_field_unowned(st, fi) { continue }
 
 			ft := st.field_types[fi]
 			if not type_needs_drop(module, ft, 0) { continue }

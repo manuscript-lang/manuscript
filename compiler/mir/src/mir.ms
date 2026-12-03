@@ -203,6 +203,9 @@ export type MirStruct {
 	is_word Bool = false
 	// Fields stored as a pointer to a caller slot (non-escaping closure var captures).
 	field_is_ptr List[Bool] = []
+	// Fields that look at a value another owner holds (`&T`): never dropped or
+	// deep-copied with the struct.
+	field_looks List[Bool] = []
 }
 
 export type MirEnum {

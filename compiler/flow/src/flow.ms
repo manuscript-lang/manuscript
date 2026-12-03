@@ -328,9 +328,19 @@ fn var Builder.fresh(id UInt32) Bool {
 
 	if tag == HK_STRUCT_INIT { return not type_looks(self.hir, self.hir.ty(id)) }
 
+	// A method of an interface that answers a `&` borrow hands back no new value.
+	if tag == HK_IFACE_CALL {
+		fid := self.hir.extra[self.hir.rhs(id).to_int() + 1].to_int()
+		if fid >= self.hir.funcs.length() { return true }
+
+		return (
+			not self.hir.funcs[fid].ret_borrow
+			and not type_looks(self.hir, self.hir.funcs[fid].ret_type)
+		)
+	}
+
 	return (
 		tag == HK_INDIRECT_CALL
-		or tag == HK_IFACE_CALL
 		or tag == HK_LIST_LIT
 		or tag == HK_LIST_NEW
 		or tag == HK_MAP_NEW
@@ -1051,12 +1061,14 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 	if self.flow.copies[into.to_int()] { return false }
 
-	// A compiler temporary copies elements for sorting and the like: only a bare name
-	// is a view for it.
-	if self.flow.temps[into.to_int()] and vtag != HK_LOCAL_GET { return false }
+	// A record or call result that looks at an argument is a view whatever the name is.
 	if vtag == HK_STRUCT_INIT or vtag == HK_CALL {
 		return self.bind_looking(into, value, node)
 	}
+
+	// A compiler temporary copies elements for sorting and the like: only a bare name
+	// is a view for it.
+	if self.flow.temps[into.to_int()] and vtag != HK_LOCAL_GET { return false }
 
 	var shown = value
 
@@ -1078,11 +1090,19 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		if self.cloned[shown.to_int()] { return false }
 	}
 
-	// An entry of a list is viewed in place: the view is of the list.
+	// An entry of a list, or a field of one, is viewed in place: the view is of the
+	// list.
 	var src = NO_PLACE
+	var entry_node = shown
 
-	if self.hir.tag(shown) == HK_LIST_GET {
-		src = self.place_of(self.hir.lhs(shown))
+	for _step in 0..8 {
+		if self.hir.tag(entry_node) != HK_FIELD_GET { break }
+
+		entry_node = self.hir.lhs(entry_node)
+	}
+
+	if self.hir.tag(entry_node) == HK_LIST_GET {
+		src = self.place_of(self.hir.lhs(entry_node))
 	} else if self.hir.tag(shown) != HK_LOCAL_ADDR {
 		src = self.place_of(shown)
 	}
@@ -1090,7 +1110,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	if src == NO_PLACE { return false }
 
 	// An entry is viewed in place, whether or not the name is a `var`.
-	entry := self.hir.tag(shown) == HK_LIST_GET
+	entry := self.hir.tag(entry_node) == HK_LIST_GET
 	kind := if entry or boxed { FE_LOOK } else { FE_BIND }
 	if entry { self.entry_views.append(into) }
 	self.flow.blocks[self.cur].events.append(Event(kind, src, node, into, shown))
