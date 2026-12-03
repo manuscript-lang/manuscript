@@ -136,6 +136,7 @@ export MOP_LIST_INSERT UInt8 := 103  // a=list_ptr_val, b=extra_idx -> [idx_val,
 export MOP_ADD UInt8 := 104  // a=lhs, b=rhs (proven no signed overflow)
 export MOP_SUB UInt8 := 105  // a=lhs, b=rhs (proven no signed overflow)
 export MOP_MUL UInt8 := 106  // a=lhs, b=rhs (proven no signed overflow)
+export MOP_DROP UInt8 := 107  // a=local_id, b=flag_local_id or MIR_NONE, ty=dropped_ty
 
 export type MirStruct {
 	name String

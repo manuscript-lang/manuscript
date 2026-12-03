@@ -138,6 +138,7 @@ import (
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
 	MIR_TY_NULLABLE_BASE,
+	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
@@ -162,6 +163,7 @@ import (
 	MOP_CMP_LT,
 	MOP_CMP_NE,
 	MOP_DIV_CHK,
+	MOP_DROP,
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
@@ -1719,6 +1721,11 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_DROP {
+		emit_cl_drop(b, module, dt, rt, cx, ty, a, bv)
+		return
+	}
+
 	if op == MOP_LOCAL_ADDR {
 		lid := a.to_int()
 
@@ -2414,4 +2421,84 @@ fn emit_cl_set_error_kind(b UInt64, module MirModule, status_v, err_ptr UInt32) 
 	ms_cl_store(b, CL_NOTRAP_ALIGNED, tag_v, kind_ptr, 16)
 	ms_cl_jump(b, done_blk, empty)
 	ms_cl_enter(b, done_blk)
+}
+
+fn emit_cl_drop(
+	b UInt64,
+	module MirModule,
+	dt ClDataTable,
+	var rt ClRt,
+	cx ClFnCx,
+	ty,
+	lid,
+	flag_id UInt32,
+) Void {
+	slot := cx.local_ptrs[lid.to_int()]
+
+	if flag_id != MIR_NONE {
+		fv := load_val(b, module, MIR_TY_BOOL, cx.local_ptrs[flag_id.to_int()], 0)
+		run_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		empty := List[UInt32]()
+		ms_cl_brif(b, fv, run_blk, empty, done_blk, empty)
+		ms_cl_enter(b, run_blk)
+		emit_cl_drop_slot(b, module, dt, rt, ty, slot)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+		return
+	}
+
+	emit_cl_drop_slot(b, module, dt, rt, ty, slot)
+}
+
+fn emit_cl_drop_slot(
+	b UInt64,
+	module MirModule,
+	dt ClDataTable,
+	var rt ClRt,
+	ty,
+	slot UInt32,
+) Void {
+	if ty == MIR_TY_STRING {
+		fn_id := rt_declare(rt, "msrt_string_free", [CL_I64], CL_NO_RET)
+		_r := ms_cl_call(b, fn_id, [slot], 0)
+		return
+	}
+
+	if ty == MIR_TY_BYTES {
+		fn_id := rt_declare(rt, "msrt_bytes_drop", [CL_I64], CL_NO_RET)
+		_r := ms_cl_call(b, fn_id, [slot], 0)
+		return
+	}
+
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		ed := ms_cl_data_addr(b, type_desc_data_id(dt, list_elem_ty(module, ty)))
+		fn_id := rt_declare(rt, "msrt_list_drop", [CL_I64, CL_I64], CL_NO_RET)
+		_r := ms_cl_call(b, fn_id, [slot, ed], 0)
+		return
+	}
+
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
+		mi := map_or_set_idx(ty)
+		kd := ms_cl_data_addr(b, type_desc_data_id(dt, module.map_keys[mi]))
+		vd := ms_cl_data_addr(b, type_desc_data_id(dt, module.map_vals[mi]))
+		fn_id := rt_declare(rt, "msrt_map_drop", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+		_r := ms_cl_call(b, fn_id, [slot, kd, vd], 0)
+		return
+	}
+
+	if is_word_ty(module, ty) {
+		obj := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, slot, 0)
+		nn := ms_cl_icmp(b, CL_NE, obj, ms_cl_iconst(b, CL_I64, 0))
+		run_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		empty := List[UInt32]()
+		ms_cl_brif(b, nn, run_blk, empty, done_blk, empty)
+		ms_cl_enter(b, run_blk)
+
+		fn_id := rt_declare(rt, "msrt_obj_drop", [CL_I64], CL_NO_RET)
+		_r := ms_cl_call(b, fn_id, [obj], 0)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+	}
 }

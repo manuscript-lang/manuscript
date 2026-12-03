@@ -1,15 +1,15 @@
 # Drops in the self-hosted compiler
 
-* Status: **Proposed, revision 3** (2026-12-02). Revision 1 chose runtime flags and scope stacks; revision 2 ran the dataflow over MIR. The plan (`self-hosting.md`, item 2) puts ownership and drops on one HIR control-flow graph (CFG) with explicit place operations, shared with `compiler/own`; this revision does that. Nothing in it is built yet.
-* Authors: Claude
-* Implementation: none yet; the flag-based first cut was removed.
+* Status: **Accepted, revision 4** (2026-12-02). Revision 1 chose runtime flags and scope stacks; revision 2 ran dataflow over MIR; revision 3 proposed a separate `compiler/flow` package. Independent skeptical review showed `compiler/own/src/check.ms` (2,242 lines) already runs the HIR forward dataflow tracking `state`, `root`, `views`, `scope`, `last_use`, `needs_drop_flag`, `overwrite_drops`, `exit_drops`, and `moved_before_scope_close`, and `compiler/cli/src/main.ms` discards `own.funcs` before `lower_hir`. Revision 4 extends `FnOwnFacts` in `compiler/own` directly and feeds it to `compiler/mir` without adding a duplicate package.
+* Authors: Claude, Antigravity
+* Implementation: in progress (replacing dead `compiler/mir/src/drops.ms`).
 * Supersedes / Extracted from: stage 2 of `self-hosting.md` (`leak_check` gate)
 
 ## Summary
 
 - Problem: ms1 never frees anything, so a program it builds uses about 4x the memory of C `ms` (74 vs 18 MB to check one file).
-- Change: `compiler/flow` (one HIR CFG with place events and move/liveness facts) serves both diagnostics and drops; drops read its facts to place each drop where its owner dies. A runtime flag exists only where the state is "maybe moved". Lowering only emits what the facts say.
-- Decision requested: approve this design before any code; the coordinator checks it against the plan.
+- Change: extend `compiler/own`'s `FnOwnFacts` (`move_nodes`, `skip_closes`, `cond_closes`, `owner_locals`, block/return/break/continue `exit_drops`) and pass `OwnResult` into `lower_hir_with_own`, emitting `MOP_DROP` plus real `%MsTypeDesc` drop/copy glue in `emit` and `emit_cl`.
+- Decision: accepted after skeptical review; no new `compiler/flow` package needed.
 
 ## Motivation
 

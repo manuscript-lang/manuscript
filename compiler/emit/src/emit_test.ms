@@ -2,14 +2,19 @@ import (
 	expect_true from "@std/test/test.ms",
 
 	emit_llvm_ir from "./emit_llvm.ms",
+	MIR_NONE,
+	MIR_TY_BOOL,
 	MIR_TY_FLOAT64,
 	MIR_TY_INT,
 	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
 	MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT64,
 	MIR_TY_VOID,
 	MOP_ADD_CHK,
 	MOP_CALL,
+	MOP_DROP,
 	MOP_FIELD_GET,
 	MOP_ICONST,
 	MOP_LIST_SORT,
@@ -236,4 +241,62 @@ test "sorts sized-int and float lists via msrt_list_sort_in_place with typed com
 	expect_true(ir.contains("ptr @.ms_cmp_f64, ptr null)"))?
 	expect_true(ir.contains("define internal i64 @.ms_cmp_u64"))?
 	expect_true(ir.contains("define internal i64 @.ms_cmp_f64"))?
+}
+
+test "emits MOP_DROP calls and MsTypeDesc drop glue for strings, collections, is_word objects, and structs" {
+	word_ty := MIR_TY_STRUCT_BASE
+	rec_ty := MIR_TY_STRUCT_BASE + 1
+	list_ty := MIR_TY_LIST_BASE
+	map_ty := MIR_TY_MAP_BASE
+	var f = mir_func_new(
+		"drop_demo",
+		false,
+		0,
+		[MIR_TY_STRING, list_ty, map_ty, word_ty, rec_ty, MIR_TY_BOOL],
+		MIR_TY_VOID,
+	)
+	bb := f.new_block()
+	_d0 := f.emit(bb, MOP_DROP, MIR_TY_STRING, 0, MIR_NONE, span_none())
+	_d1 := f.emit(bb, MOP_DROP, list_ty, 1, 5, span_none())
+	_d2 := f.emit(bb, MOP_DROP, map_ty, 2, MIR_NONE, span_none())
+	_d3 := f.emit(bb, MOP_DROP, word_ty, 3, MIR_NONE, span_none())
+	_d4 := f.emit(bb, MOP_DROP, rec_ty, 4, MIR_NONE, span_none())
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [f],
+			structs: [
+				MirStruct(
+					name: "BigInt",
+					field_types: [MIR_TY_INT],
+					is_word: true,
+				),
+				MirStruct(
+					name: "Holder",
+					field_types: [MIR_TY_STRING, MIR_TY_INT],
+				),
+			],
+			list_elems: [rec_ty],
+			map_keys: [MIR_TY_STRING],
+			map_vals: [word_ty],
+			uses_runtime: true,
+		)
+	)
+	expect_true(ir.contains("call void @msrt_string_free(ptr %l0)"))?
+	expect_true(ir.contains("call void @msrt_list_drop(ptr %l1, ptr @.desc_struct.1)"))?
+	expect_true(
+		ir.contains(
+			"call void @msrt_map_drop(ptr %l2, ptr @msrt_desc_string, ptr @.desc_struct.0)"
+		)
+	)?
+	expect_true(ir.contains("call void @msrt_obj_drop(ptr %dw_d"))?
+	expect_true(ir.contains("call void @.drop_struct.1(ptr %l4)"))?
+	expect_true(ir.contains("define internal void @.drop_struct.1(ptr %slot)"))?
+	expect_true(
+		ir.contains(
+			"@.desc_struct.0 = private unnamed_addr constant %MsTypeDesc { i32 8, i32 8, i32 5,"
+		)
+	)?
+	expect_true(ir.contains("ptr @.drop_struct.1, ptr null"))?
 }

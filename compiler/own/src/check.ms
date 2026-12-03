@@ -78,6 +78,8 @@ import (
 	HK_NULLABLE_WRAP,
 	HK_OR,
 	HK_PRINT,
+	HK_RES_ERR,
+	HK_RES_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
 	HK_STR_CLONE,
@@ -210,6 +212,48 @@ type OwnChecker {
 	clock Int = 0
 	// The statement being checked: a change is reported at its start.
 	stmt UInt32 = HIR_NONE
+	move_nodes List[UInt32] = []
+	skip_closes List[UInt32] = []
+	cond_closes Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	loop_depths List[Int] = []
+}
+
+fn OwnChecker.is_owned_local(i Int) Bool {
+	if i < 0 or i >= self.func.local_types.length() { return false }
+	if self.copies(
+		self.func.local_types[i]
+	) { return false }
+	if self.root[i] != i or self.views[i] or self.item_of_local[i] { return false }
+	if i < self.func.param_is_var.length() and self.func.param_is_var[i] { return false }
+	if i < self.func.param_names.length() {
+		return i < self.func.param_modes.length() and self.func.param_modes[i] == 1
+	}
+
+	return true
+}
+
+fn var OwnChecker.emit_drops_from(node UInt32, min_depth Int) Void {
+	var i = self.state.length()
+
+	while i > 0 {
+		i -= 1
+		if self.scope[i] < min_depth or not self.is_owned_local(
+			i
+		) { continue }
+
+		st := self.state[i]
+		if st == OWN_LIVE or st == OWN_MAYBE_MOVED {
+			self.exit_drops.append(
+				DropSite(
+					hir_node: node,
+					local_id: i.to_uint32() or 0,
+					conditional: st == OWN_MAYBE_MOVED or self.needs_drop_flag[
+						i
+					],
+				)
+			)
+		}
+	}
 }
 
 fn var OwnChecker.err(node UInt32, move msg String) Void {
@@ -430,6 +474,7 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 		self.break_views(idx, lo, node, true)
 		self.state[idx] = OWN_MOVED
 		self.moved_at[idx] = node
+		self.move_nodes.append(node)
 	}
 }
 
@@ -1064,9 +1109,9 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 
 // `?` moves the error out of its operand: a borrowed Result, or a call whose result
 // borrows a place, has to be copied first.
-fn var OwnChecker.check_try(id UInt32) Void {
+fn var OwnChecker.check_try(id UInt32, move_target Bool) Void {
 	operand := self.hir.lhs(id)
-	self.check_expr(operand, false)
+	self.check_expr(operand, move_target)
 	if self.copies(self.hir.ty(operand)) or self.cloned[operand.to_int()] { return }
 
 	tag := self.hir.tag(operand)
@@ -1577,8 +1622,15 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
+	if tag == HK_RES_OK or tag == HK_RES_ERR {
+		if self.hir.lhs(id) != HIR_NONE {
+			self.check_expr(self.hir.lhs(id), true)
+		}
+		return
+	}
+
 	if tag == HK_TRY {
-		self.check_try(id)
+		self.check_try(id, move_target)
 		return
 	}
 
@@ -1770,7 +1822,9 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 fn var OwnChecker.check_loop(body UInt32, item Int) Void {
 	before := self.state.clone()
 	root_before := self.root.clone()
+	self.loop_depths.append(self.depth)
 	self.check_block(body)
+	void self.loop_depths.pop()
 
 	// The loop variable is a fresh value on every iteration.
 	if item >= 0 { self.state[item] = OWN_LIVE }
@@ -1810,14 +1864,19 @@ fn var OwnChecker.check_block(block_id UInt32) Void {
 	for i in 0..count {
 		self.check_stmt(self.hir.extra[ex + i])
 	}
+
+	if not self.unreachable {
+		min_d := if block_id == self.func.body { 0 } else { self.depth }
+		self.emit_drops_from(block_id, min_d)
+	}
+
 	self.depth -= 1
 }
 
-// A resource's close at the end of its scope does not run again for a value that moved.
-fn OwnChecker.moved_before_scope_close(stmt UInt32) Bool {
-	if not self.hir.scope_closes.contains(
-		stmt
-	) { return false }
+// The root owner local of a scope-close statement, or -1 if `stmt` is not a scope
+// close.
+fn OwnChecker.scope_close_root(stmt UInt32) Int {
+	if not self.hir.scope_closes.contains(stmt) { return -1 }
 
 	call := self.hir.lhs(stmt)
 	ex := self.hir.rhs(call).to_int()
@@ -1826,13 +1885,12 @@ fn OwnChecker.moved_before_scope_close(stmt UInt32) Bool {
 		recv
 	) != HK_LOCAL_GET and self.hir.tag(
 		recv
-	) != HK_LOCAL_ADDR { return false }
+	) != HK_LOCAL_ADDR { return -1 }
 
 	lo := self.hir.lhs(recv).to_int()
-	if lo >= self.state.length() { return false }
+	if lo >= self.state.length() { return -1 }
 
-	st := self.state[self.root[lo]]
-	return st == OWN_MOVED or st == OWN_MAYBE_MOVED
+	return self.root[lo]
 }
 
 fn var OwnChecker.check_stmt(id UInt32) Void {
@@ -1953,7 +2011,13 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 	}
 
 	if tag == HK_BREAK or tag == HK_CONTINUE {
-		// The rest of the iteration does not run.
+		// Drop owned locals declared inside the innermost loop before leaving it.
+		ld := if self.loop_depths.is_empty() {
+			0
+		} else {
+			self.loop_depths[self.loop_depths.length() - 1]
+		}
+		self.emit_drops_from(id, ld + 1)
 		self.unreachable = true
 		return
 	}
@@ -1978,6 +2042,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		self.returning = true
 		self.check_expr(value, not views)
 		self.returning = false
+		self.emit_drops_from(id, 0)
 		self.unreachable = true
 		return
 	}
@@ -2024,9 +2089,22 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 	}
 
 	if tag == HK_EXPR_STMT {
-		if self.moved_before_scope_close(
-			id
-		) { return }
+		close_root := self.scope_close_root(id)
+
+		if close_root >= 0 {
+			st := self.state[close_root]
+
+			if st == OWN_MOVED {
+				self.skip_closes.append(id)
+				return
+			}
+
+			if st == OWN_MAYBE_MOVED {
+				self.needs_drop_flag[close_root] = true
+				self.cond_closes[id] = close_root.to_uint32() or 0
+				return
+			}
+		}
 
 		self.closing = self.hir.scope_closes.contains(id)
 		self.stmt = id
@@ -2039,6 +2117,77 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 	if self.hir.scope_closes.contains(id) { return }
 
 	self.check_expr(id, false)
+}
+
+fn own_checker_new(
+	hold hir HirModule,
+	hold cloned,
+	resources List[Bool],
+	hold tables List[LineTable],
+	hold func HirFunc,
+	move last_use,
+	last_by List[Int],
+	move field_last Map[String, Int],
+	move whole_last List[Int],
+	move loop_end Map[UInt32, Int],
+	move mutates Map[UInt32, List[UInt32]],
+	closure_at UInt32,
+) OwnChecker {
+	var state = func.local_types.map(t => OWN_UNINIT)
+	var views = func.local_types.map(t => false)
+	var root = (0..func.local_types.length()).map(i => i)
+
+	for i in 0..func.param_names.length() {
+		is_var := i < func.param_is_var.length() and func.param_is_var[i]
+		mode := if i < func.param_modes.length() { func.param_modes[i] } else { 0 }
+		views[i] = (
+			not func.param_modes.is_empty()
+			and not is_var
+			and mode != 1
+			and not is_fn_ty(func.param_types[i])
+		)
+		state[i] = OWN_LIVE
+	}
+
+	return OwnChecker(
+		hir: hir,
+		cloned: cloned,
+		resources: resources,
+		tables: tables,
+		func: func,
+		state: state,
+		exit_drops: List[DropSite](),
+		overwrite_drops: List[DropSite](),
+		needs_drop_flag: func.local_types.map(t => false),
+		diags: List[Diagnostic](),
+		moved_at: func.local_types.map(t => HIR_NONE),
+		again: List[Again](),
+		views: views,
+		root: root,
+		bound_at: func.local_types.map(t => HIR_NONE),
+		broken: func.local_types.map(t => HIR_NONE),
+		broke_by_move: func.local_types.map(t => false),
+		seen: func.local_types.map(t => 0),
+		last_use: last_use,
+		seen_by: func.local_types.map(t => 0),
+		last_by: last_by,
+		field_last: field_last,
+		whole_seen: func.local_types.map(t => 0),
+		whole_last: whole_last,
+		loop_end: loop_end,
+		ends: Map[UInt32, Int](),
+		captured: func.local_types.map(t => false),
+		scope: func.local_types.map(t => 0),
+		def_at: func.local_types.map(t => HIR_NONE),
+		item_of_local: func.local_types.map(t => false),
+		mutable: func.local_types.map(t => false),
+		item_src: func.local_types.map(t => -1),
+		env_field: func.local_types.map(t => -1),
+		closure_of: func.local_types.map(t => HIR_NONE),
+		mutates: mutates,
+		probe_of: func.local_types.map(t => -1),
+		closure_at: closure_at,
+	)
 }
 
 fn check_func_ownership(
@@ -2065,73 +2214,19 @@ fn check_func_ownership(
 	var facts = FnOwnFacts(func.id, [], [], [])
 
 	for pass in 0..2 {
-		var state = func.local_types.map(t => OWN_UNINIT)
-		var flags = func.local_types.map(t => false)
-		var moved_at = func.local_types.map(t => HIR_NONE)
-		var views = func.local_types.map(t => false)
-		var root = func.local_types.map(t => 0)
-		var bound_at = func.local_types.map(t => HIR_NONE)
-		var broken = func.local_types.map(t => HIR_NONE)
-		var broke_by_move = func.local_types.map(t => false)
-		var seen = func.local_types.map(t => 0)
-		for i in 0..root.length() {
-			root[i] = i
-		}
-
-		for i in 0..func.param_names.length() {
-			is_var := i < func.param_is_var.length() and func.param_is_var[i]
-			mode := if i < func.param_modes.length() { func.param_modes[i] } else { 0 }
-			views[i] = (
-				not func.param_modes.is_empty()
-				and not is_var
-				and mode != 1
-				and not is_fn_ty(func.param_types[i])
-			)
-		}
-
-		// Parameters start live at function entry.
-		for i in 0..func.param_names.length() {
-			state[i] = OWN_LIVE
-		}
-
-		var checker = OwnChecker(
-			hir: hir,
-			cloned: cloned,
-			resources: resources,
-			tables: tables,
-			func: func,
-			state: state,
-			exit_drops: List[DropSite](),
-			overwrite_drops: List[DropSite](),
-			needs_drop_flag: flags,
-			diags: List[Diagnostic](),
-			moved_at: moved_at,
-			again: List[Again](),
-			views: views,
-			root: root,
-			bound_at: bound_at,
-			broken: broken,
-			broke_by_move: broke_by_move,
-			seen: seen,
-			last_use: last_use.clone(),
-			seen_by: func.local_types.map(t => 0),
-			last_by: last_by.clone(),
-			field_last: field_last.clone(),
-			whole_seen: func.local_types.map(t => 0),
-			whole_last: whole_last.clone(),
-			loop_end: loop_end.clone(),
-			ends: Map[UInt32, Int](),
-			captured: func.local_types.map(t => false),
-			scope: func.local_types.map(t => 0),
-			def_at: func.local_types.map(t => HIR_NONE),
-			item_of_local: func.local_types.map(t => false),
-			mutable: func.local_types.map(t => false),
-			item_src: func.local_types.map(t => -1),
-			env_field: func.local_types.map(t => -1),
-			closure_of: func.local_types.map(t => HIR_NONE),
-			mutates: mutates.clone(),
-			probe_of: func.local_types.map(t => -1),
-			closure_at: closures.get(func.id) or HIR_NONE,
+		var checker = own_checker_new(
+			hir,
+			cloned,
+			resources,
+			tables,
+			func,
+			last_use.clone(),
+			last_by.clone(),
+			field_last.clone(),
+			whole_last.clone(),
+			loop_end.clone(),
+			mutates.clone(),
+			closures.get(func.id) or HIR_NONE,
 		)
 		checker.check_block(checker.func.body)
 
@@ -2146,26 +2241,7 @@ fn check_func_ownership(
 
 		checker.report_again(tables)
 
-		// Elaborate scope-exit drops for every still-live or maybe-moved owned local.
-		for i in 0..checker.state.length() {
-			if checker.copies(
-				checker.func.local_types[i]
-			) or checker.root[i] != i { continue }
-
-			st := checker.state[i]
-			if st == OWN_LIVE or st == OWN_MAYBE_MOVED {
-				checker.exit_drops.append(
-					DropSite(
-						hir_node: checker.func.body,
-						local_id: i.to_uint32() or 0,
-						conditional: st == OWN_MAYBE_MOVED or checker.needs_drop_flag[
-							i
-						],
-					)
-				)
-			}
-		}
-
+		owners := (0..checker.state.length()).map(i => checker.is_owned_local(i))
 		diags.extend(checker.diags)
 		if checker.closure_at != HIR_NONE {
 			mutates[func.id] = checker.env_changed.clone()
@@ -2175,6 +2251,10 @@ fn check_func_ownership(
 			exit_drops: checker.exit_drops.clone(),
 			overwrite_drops: checker.overwrite_drops.clone(),
 			needs_drop_flag: checker.needs_drop_flag.clone(),
+			move_nodes: checker.move_nodes.clone(),
+			skip_closes: checker.skip_closes.clone(),
+			cond_closes: checker.cond_closes.clone(),
+			owner_locals: owners,
 		)
 	}
 

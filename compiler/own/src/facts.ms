@@ -60,6 +60,10 @@ export type FnOwnFacts {
 	exit_drops List[DropSite]
 	overwrite_drops List[DropSite]
 	needs_drop_flag List[Bool]
+	move_nodes List[UInt32] = []
+	skip_closes List[UInt32] = []
+	cond_closes Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	owner_locals List[Bool] = []
 }
 
 export type OwnResult {
