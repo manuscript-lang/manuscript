@@ -130,6 +130,7 @@ import (
 	MirStruct,
 	is_scalar_binop,
 	mir_func_new from "./mir.ms",
+	mark_owners from "./needs_drop.ms",
 	is_float_scalar_op, scalar_op_table from "./scalar_ops.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
@@ -3525,5 +3526,6 @@ export fn lower_hir_with_own(
 		module.enums[i].boxed = boxed[i]
 	}
 	module.boxed_opts = boxed_opts(module)
+	mark_owners(module)
 	return module
 }

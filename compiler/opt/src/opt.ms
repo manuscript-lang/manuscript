@@ -126,6 +126,8 @@ export fn optimize_mir(mir MirModule) MirModule! {
 		source_line_starts: mir.source_line_starts.clone(),
 		parks: mir.parks.clone(),
 		boxed_opts: mir.boxed_opts.clone(),
+		owns_structs: mir.owns_structs.clone(),
+		owns_enums: mir.owns_enums.clone(),
 	)
 	add_iface_thunks(mod)
 	inline_module(mod)

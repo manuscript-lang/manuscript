@@ -305,6 +305,12 @@ export type MirModule {
 	// `type Node { next Node? }`): that optional is one pointer, null when absent, to a
 	// heap block holding the payload.
 	boxed_opts List[UInt32] = []
+	// By record and by enum: whether a value owns heap data and so needs a drop
+	// (`mark_owners` in `needs_drop.ms` fills them, after the last pass that adds
+	// types). Empty or short means not computed; `type_needs_drop` then computes them
+	// itself.
+	owns_structs List[Bool] = []
+	owns_enums List[Bool] = []
 }
 
 export fn is_boxed_opt(m MirModule, ty UInt32) Bool {
