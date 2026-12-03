@@ -1910,3 +1910,25 @@ test "a local binding nothing reads is reported" {
 		)
 	)?
 }
+
+test "a null with no target, and a callback of the wrong shape, leave a type unknown" {
+	src := """
+		fn source(value Int) String => "text"
+
+		fn apply[T](callback fn(T) Int) Void => return
+
+		fn g[T](x T) Int => 0
+
+		fn f() Void {
+			x := null
+			apply(source)
+			void g()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	msgs := hir.diags.map(d => d.message.clone())
+	expect_equal(msgs.length(), 3)?
+	expect_true(msgs[0].starts_with("cannot infer the type of null"))?
+	expect_true(msgs[1].starts_with("cannot infer type argument T for apply"))?
+	expect_true(msgs[2].starts_with("cannot infer type argument T for g"))?
+}

@@ -127,9 +127,7 @@ import (
 	HK_STR_CLONE,
 	HK_STR_CONCAT,
 	HK_STR_FIND_CHAR,
-	HK_STR_LEN,
 	HK_STR_LIT,
-	HK_STR_SCALAR_TEXT,
 	HK_TRY,
 	HK_WHILE,
 	HirEnum,
@@ -145,9 +143,12 @@ import (
 	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
 	PURITY_TOTAL from "./hir.ms",
+	report_binding_not_a_case,
+	report_optional_literal_arm,
 	report_type_member,
 	report_unknown_case,
 	report_unknown_member,
+	report_unknown_optional_case,
 	type_named_before_member from "./member_hint.ms",
 	check_type_node_unknowns,
 	is_prelude_type_name,
@@ -3504,6 +3505,13 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		name := ast.strings.get(ast.lhs(node)).clone()
 		init := check_expr(cx, ast, ast.rhs(node))
 		report_uninferred_result(cx, ast, ast.rhs(node))
+		if ast.tag(ast.rhs(node)) == NK_NULL_LIT {
+			cx.report(
+				ast.span(ast.rhs(node)).clone(),
+				"MS3080",
+				"cannot infer the type of null; give it a target, e.g. `x Int? := null`, or pass a value",
+			)
+		}
 
 		ity := cx.hir.ty(init)
 		if cx.hir.tag(init) == HK_LOCAL_GET and cx.needs_close(ity) {
@@ -3566,7 +3574,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.moved_locals[cx.hir.lhs(raw_init)] = true
 		}
 
-		final_ty := if ann_ty != TY_ERROR { ann_ty } else { ity }
+		final_ty := ann_ty
 		id := cx.declare_local(name, final_ty, is_mut)
 		cx.track_binding(id, span.clone())
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
@@ -3636,6 +3644,33 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		return cx.hir.add_node(HK_LOCAL_SET, TY_VOID, id, rhs, span)
+	}
+
+	if tag == NK_ASSIGN_TARGET and ast.tag(ast.lhs(node)) != NK_INDEX {
+		// C reads the written place before the value it receives.
+		target := ast.lhs(node)
+		diags_before := cx.hir.diags.length()
+		tptr := check_lvalue_ptr(cx, ast, target, span.clone())
+		if tptr == HIR_NONE and ast.tag(target) == NK_MEMBER {
+			report_not_a_field(cx, ast, target)
+		}
+
+		raw_rhs := check_expr(cx, ast, ast.rhs(node))
+
+		if tptr != HIR_NONE {
+			tty := cx.hir.ty(tptr)
+			rhs := coerce_expr(cx, raw_rhs, tty, span.clone())
+			return cx.hir.add_node(HK_PTR_STORE, TY_VOID, tptr, rhs, span)
+		}
+
+		if cx.hir.diags.length() == diags_before {
+			cx.report(
+				span.clone(),
+				"MS3060",
+				"cannot assign to immutable or non-assignable target",
+			)
+		}
+		return HIR_NONE
 	}
 
 	if tag == NK_ASSIGN_TARGET {
@@ -3770,10 +3805,6 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		iter_h := check_expr(cx, ast, iter_ast)
 		ity := cx.hir.ty(iter_h)
-		recv_text := chars_receiver(cx, iter_h)
-		if recv_text != HIR_NONE {
-			return check_for_chars(cx, ast, recv_text, vname, body_ast, span)
-		}
 
 		if is_list_ty(ity) {
 			ety := cx.list_elem(ity)
@@ -3848,6 +3879,12 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return check_for_iterator(cx, ast, iter_ast, iter_h, vname, body_ast, span)
 		}
 
+		// What it iterates is unknown, so the element is: the body is still read for
+		// its own names.
+		void cx.declare_local(vname, TY_ERROR, false)
+		cx.loop_depth += 1
+		void check_block(cx, ast, body_ast)
+		cx.loop_depth -= 1
 		return HIR_NONE
 	}
 
@@ -3924,62 +3961,6 @@ fn check_try_enclosing(var cx Checker, operand UInt32, move span Span) Void {
 		"MS3000",
 		f"'?' requires the same error type; this function returns {type_show(cx.hir, ret)} but the operand fails with {type_show(cx.hir, failed)}, so change the return error type or translate the error with map_error",
 	)
-}
-
-// The text a `for` over `text.chars()` reads in place, or HIR_NONE when the source is
-// anything else.
-fn chars_receiver(cx Checker, iter_h UInt32) UInt32 {
-	if cx.hir.tag(iter_h) != HK_CALL { return HIR_NONE }
-	if cx.hir.funcs[cx.hir.lhs(iter_h).to_int()].name != "msrt_string_chars" { return HIR_NONE }
-
-	return cx.hir.extra[cx.hir.rhs(iter_h).to_int() + 1]
-}
-
-// `for c in text.chars()`: the loop reads each scalar from the text by byte offset, so no list
-// of them is built. The offset moves past the scalar before the body runs, so
-// `continue` needs no step of its own.
-fn check_for_chars(
-	var cx Checker,
-	ast Ast,
-	text_h UInt32,
-	vname String,
-	body_ast UInt32,
-	move span Span,
-) UInt32 {
-	n := cx.hir.tags.length()
-	t_id := cx.declare_local(f"__chars_t_{n}", TY_STRING, false)
-	p_id := cx.declare_local(f"__chars_p_{n}", TY_INT, true)
-	vid := cx.declare_local(vname, TY_STRING, false)
-	t_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, t_id, text_h, span.clone())
-	zero := cx.emit_int_lit(TY_INT, 0, span.clone())
-	p_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, p_id, zero, span.clone())
-	t_get := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, t_id, 0, span.clone())
-	size := cx.hir.add_node(HK_STR_LEN, TY_INT, t_get, 0, span.clone())
-	p_get := cx.hir.add_node(HK_LOCAL_GET, TY_INT, p_id, 0, span.clone())
-	more := cx.hir.add_node(HK_CMP_LT, TY_BOOL, p_get, size, span.clone())
-	t_get2 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, t_id, 0, span.clone())
-	p_get2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, p_id, 0, span.clone())
-	scalar := cx.hir.add_node(
-		HK_STR_SCALAR_TEXT,
-		TY_STRING,
-		t_get2,
-		p_get2,
-		span.clone(),
-	)
-	v_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, vid, scalar, span.clone())
-	v_get := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, vid, 0, span.clone())
-	width := cx.hir.add_node(HK_STR_LEN, TY_INT, v_get, 0, span.clone())
-	p_get3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, p_id, 0, span.clone())
-	next := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, p_get3, width, span.clone())
-	p_set := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, p_id, next, span.clone())
-	cx.loop_depth += 1
-
-	body_h := check_block(cx, ast, body_ast)
-	cx.loop_depth -= 1
-
-	loop_body := cx.emit_block_expr(TY_VOID, [v_def, p_set, body_h], span.clone())
-	loop_h := cx.hir.add_node(HK_WHILE, TY_VOID, more, loop_body, span.clone())
-	return cx.emit_block_expr(TY_VOID, [t_def, p_def, loop_h], span)
 }
 
 // The position of method `fid` among the methods of interface type `ity`.
@@ -5736,6 +5717,15 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			}
 
 			report_unknown_member(cx, span.clone(), rty, mname)
+			if is_nullable_ty(rty) and mname == "ok_or" {
+				attach_ok_or_fix(
+					cx,
+					span.file,
+					written_start(ast, recv_ast),
+					span.start,
+					ast.span(node).end,
+				)
+			}
 			return HIR_NONE
 		}
 
@@ -6123,12 +6113,37 @@ fn check_match_arms(
 	var other_packed = List[UInt32]()
 	var res_ty = TY_VOID
 	var arm_bodies = List[UInt32]()
+	var bad_arm = false
 
 	for ai in 0..arm_count {
 		pat_ast := ast.extra[ex + 1 + ai * 2]
 		body_ast := ast.extra[ex + 1 + ai * 2 + 1]
 		saved_locals := cx.locals.clone()
 		var ptag = ast.tag(pat_ast)
+		var arm_mark = -1
+
+		// An arm over an Optional that names no case of it is reported once; its
+		// body reads no names, as C walks it for its types only.
+		if is_nullable_ty(scrut_ty) {
+			written := optional_arm_name(ast, pat_ast)
+
+			if ptag == NK_INT_LIT or ptag == NK_STR_LIT or ptag == NK_BOOL_LIT {
+				report_optional_literal_arm(cx, ast.span(pat_ast).clone())
+				bad_arm = true
+				arm_mark = cx.hir.diags.length()
+				ptag = 0
+			} else if (
+				not written.is_empty()
+				and written != "null"
+				and written != "some"
+				and starts_uppercase(written)
+			) {
+				report_unknown_optional_case(cx, ast.span(pat_ast).clone(), written)
+				bad_arm = true
+				arm_mark = cx.hir.diags.length()
+				ptag = 0
+			}
+		}
 
 		if (
 			is_enum_ty(scrut_ty)
@@ -6201,6 +6216,17 @@ fn check_match_arms(
 						span.clone(),
 					)
 				} else {
+					if is_enum_ty(scrut_ty) and starts_lowercase(cname) {
+						en := cx.hir.enums[enum_idx(scrut_ty)].clone()
+						report_binding_not_a_case(
+							cx,
+							ast.span(pat_ast).clone(),
+							cname,
+							type_show(cx.hir, scrut_ty),
+							en.case_names.clone(),
+						)
+					}
+
 					lid := cx.declare_local(cname, scrut_ty, false)
 					sget := cx.hir.add_node(
 						HK_LOCAL_GET,
@@ -6309,6 +6335,16 @@ fn check_match_arms(
 		}
 
 		cx.locals = saved_locals
+		if arm_mark >= 0 {
+			cx.hir.diags = (0..cx.hir.diags.length()).filter(
+				k => (
+					k < arm_mark
+					or not cx.hir.diags[k].message.starts_with(
+						"unknown binding "
+					)
+				)
+			).map(k => cx.hir.diags[k].clone())
+		}
 
 		bty := branch_value_ty(cx.hir, body_hir)
 
@@ -6373,8 +6409,10 @@ fn check_match_arms(
 	for v in null_packed {
 		_p := cx.hir.push_extra(v)
 	}
-	for v in other_packed { _p := cx.hir.push_extra(v) }
-	check_match_exhaustiveness(cx, ast, scrut_ty, node, span.clone())
+	for v in other_packed {
+		_p := cx.hir.push_extra(v)
+	}
+	if not bad_arm { check_match_exhaustiveness(cx, ast, scrut_ty, node, span.clone()) }
 
 	match_h := cx.hir.add_node(HK_MATCH, res_ty, scrut_ref, hir_ex, span.clone())
 	bex := cx.hir.push_extra(scrut_def)
@@ -6449,7 +6487,27 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 				sub_ast.spans[si] = Span(span.file, base + at.start, base + at.end)
 			}
 
-			if not sub_ast.decls.is_empty() {
+			if not sub_ast.diags.is_empty() {
+				var found = sub_ast.diags[0].clone()
+				found.span = Span(
+					span.file,
+					base + found.span.start,
+					base + found.span.end,
+				)
+
+				open_col := column_at(cx, span.file, base - 1)
+				found.message = (
+					found.message.replace(
+						"found end of file",
+						"found end of line",
+					)
+					+ " ('{' at column "
+					+ open_col.to_string()
+					+ " "
+					+ INTERPOLATION_ADVICE
+				)
+				cx.hir.diags.append(found)
+			} else if not sub_ast.decls.is_empty() {
 				eh := check_expr(cx, sub_ast, sub_ast.decls[0])
 				ety := cx.hir.ty(eh)
 				sh := emit_to_string(cx, eh, ety, span.clone())
@@ -6815,6 +6873,8 @@ fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UI
 		return cx.hir.add_node(HK_LIST_ELEM_ADDR, ety, base_ptr, idx_h, span)
 	}
 
+	// Not a place: it is read as a value, so its own names are still checked.
+	void check_expr(cx, ast, expr)
 	return HIR_NONE
 }
 
@@ -7463,7 +7523,7 @@ fn resolve_call_args(
 			out[s] = def_h
 		} else if is_nullable_ty(param_types[p_idx]) {
 			out[s] = cx.hir.add_node(HK_NULL, param_types[p_idx], 0, 0, span.clone())
-		} else {
+		} else if not cx.has_error_ty(param_types[p_idx]) {
 			report_missing_argument(
 				cx,
 				span.clone(),
@@ -7839,6 +7899,16 @@ fn check_call(
 	found := if known != null { known } else { cx.fn_id(name) }
 
 	if found == null {
+		var owners = 0
+		for e in cx.scopes[cx.scope_mod].enums.entries() {
+			if find_enum_case(cx.hir.enums[e.value.to_int()], name) >= 0 { owners += 1 }
+		}
+
+		if owners > 1 {
+			report_ambiguous_case(cx, span.clone(), name)
+			return cx.hir.add_node(HK_ENUM_INIT, TY_ERROR, 0, 0, span)
+		}
+
 		for e in cx.scopes[cx.scope_mod].enums.entries() {
 			eid := e.value
 			en := cx.hir.enums[eid.to_int()].clone()
@@ -7997,4 +8067,117 @@ fn emit_map_index(var cx Checker, target, tty, idx UInt32, move span Span) UInt3
 		cx.hir.add_node(HK_NULLABLE_UNWRAP, vt, got, 0, span.clone())
 	}
 	return cx.emit_block_expr(vt, [d_m, d_k, chk, unw], span)
+}
+
+// Whether `name` starts with a lowercase letter.
+fn starts_lowercase(name String) Bool {
+	if name.is_empty() { return false }
+
+	b := name.view_bytes().get(0)
+	return b >= 97 and b <= 122
+}
+
+// The name an arm pattern writes: a bare name, a call of one, or a qualified one.
+fn optional_arm_name(ast Ast, pat UInt32) String {
+	tag := ast.tag(pat)
+	if tag == NK_IDENT {
+		return ast.strings.get(ast.lhs(pat)).clone()
+	}
+	if tag == NK_MEMBER {
+		return ast.strings.get(ast.rhs(pat)).clone()
+	}
+	if tag == NK_CALL_EXPR and ast.tag(ast.lhs(pat)) == NK_IDENT {
+		return ast.strings.get(ast.lhs(ast.lhs(pat))).clone()
+	}
+
+	return ""
+}
+
+// Whether `name` starts with an uppercase letter.
+fn starts_uppercase(name String) Bool {
+	if name.is_empty() { return false }
+
+	b := name.view_bytes().get(0)
+	return b >= 65 and b <= 90
+}
+
+// What follows the column in an interpolation's error: where the braces came from.
+INTERPOLATION_ADVICE String := "starts an interpolation in f\"...\" text; write \\{ and \\} for literal braces, or drop the f)"
+
+// The column of the byte at `offset` in file `file`, counted as the lexer does: a tab
+// in the indentation is four columns. Where an expression is written: a postfix chain
+// starts at its leftmost operand, as its own span is that of its last token.
+fn written_start(ast Ast, expr UInt32) UInt32 {
+	var at = expr
+
+	while true {
+		tag := ast.tag(at)
+		if (
+			tag != NK_CALL_EXPR
+			and tag != NK_MEMBER
+			and tag != NK_INDEX
+			and tag != NK_TRY
+		) { break }
+
+		at = ast.lhs(at)
+	}
+
+	return ast.span(at).start
+}
+
+// The fix for `x.ok_or(cause)` on a nullable, which is `ok_or(x, cause)`: the written
+// receiver and argument texts are moved, so a receiver of any shape stays as written.
+fn attach_ok_or_fix(
+	var cx Checker,
+	file,
+	recv_start,
+	name_start,
+	call_end UInt32,
+) Void {
+	if file.to_int() >= cx.sources.length() { return }
+
+	source := cx.sources[file.to_int()].clone()
+	open := name_start.to_int() + "ok_or".length()
+	end := call_end.to_int()
+	if recv_start >= name_start or end > source.length() or end <= open + 1 { return }
+	if source.slice(open, open + 1) != "(" { return }
+	if source.slice(end - 1, end) != ")" { return }
+
+	receiver := source.slice(recv_start.to_int(), name_start.to_int() - 1)
+	cause := source.slice(open + 1, end - 1)
+	last := cx.hir.diags.length() - 1
+	if last < 0 { return }
+
+	cx.hir.diags[last].has_fix = true
+	cx.hir.diags[last].fix_span = Span(file, recv_start, call_end)
+	cx.hir.diags[last].fix_replacement = f"ok_or({receiver}, {cause})"
+}
+
+fn column_at(cx Checker, file, offset UInt32) Int {
+	if file.to_int() >= cx.sources.length() { return 1 }
+
+	bytes := cx.sources[file.to_int()].view_bytes()
+	var at = offset.to_int()
+	if at > bytes.length() { at = bytes.length() }
+
+	var line_start = at
+	while line_start > 0 and bytes.get(
+		line_start - 1
+	) != 10 { line_start -= 1 }
+
+	var col = 1
+	var indent = true
+
+	for k in line_start..at {
+		b := bytes.get(k)
+
+		if b == 9 and indent {
+			col += 4
+		} else {
+			col += 1
+			if b != 32 and b != 9 { indent = false }
+		}
+	}
+
+	return col
 }

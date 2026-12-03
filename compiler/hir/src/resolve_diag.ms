@@ -77,6 +77,23 @@ export fn report_intrinsic_reuse(var cx Checker, move span Span, name String) Vo
 	)
 }
 
+// The prelude's constructor names: a declaration cannot reuse one.
+export fn is_prelude_constructor_name(name String) Bool {
+	return name == "some" or name == "null" or name == "ok" or name == "error"
+}
+
+export fn report_constructor_reuse(var cx Checker, move span Span, name String) Void {
+	pt := Span(span.file, span.start, span.start)
+	cx.hir.diags.append(
+		Diagnostic(
+			"resolution",
+			pt,
+			f"declaration {name} reuses a prelude constructor name; rename it, because {name} always refers to the prelude case",
+			code: "MS2001",
+		)
+	)
+}
+
 export fn report_prelude_reuse(var cx Checker, move span Span, name String) Void {
 	pt := Span(span.file, span.start, span.start)
 	cx.hir.diags.append(
@@ -523,6 +540,30 @@ fn unknown_module_hint(cx Checker, spec, name String) String {
 	return ""
 }
 
+// Where a new import goes: the top of the module, or below a leading comment block (a
+// header) set apart by a blank line.
+fn import_point(source String) Int {
+	bytes := source.view_bytes()
+	n := bytes.length()
+	var offset = 0
+	var lines = 0
+
+	while offset + 1 < n and bytes.get(offset) == 47 and bytes.get(offset + 1) == 47 {
+		while offset < n and bytes.get(
+			offset
+		) != 10 { offset += 1 }
+		if offset < n { offset += 1 }
+		lines += 1
+	}
+
+	if lines == 0 or offset >= n or bytes.get(
+		offset
+	) != 10 { return 0 }
+
+	while offset < n and bytes.get(offset) == 10 { offset += 1 }
+	return offset
+}
+
 export fn report_unknown_type(var cx Checker, move span Span, name String) Void {
 	file := span.file
 	off := span.start
@@ -531,6 +572,12 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 	std_mod := cx.std_exports.type_map.get(name)
 
 	if std_mod != null {
+		source := if file.to_int() < cx.sources.length() {
+			cx.sources[file.to_int()].clone()
+		} else {
+			""
+		}
+		at_import := import_point(source).to_uint32() or 0
 		emit_point_resolution(
 			cx,
 			file,
@@ -538,7 +585,7 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 			"MS2001",
 			f"unknown type {name}; add: import {name} from \"{std_mod}\"",
 			true,
-			Span(file, 0, 0),
+			Span(file, at_import, at_import),
 			f"import {name} from \"{std_mod}\"\n",
 		)
 		return

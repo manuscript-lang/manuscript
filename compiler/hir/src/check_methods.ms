@@ -1949,12 +1949,8 @@ export fn emit_str_method(
 		off_h := args[0]
 		var def_h = HIR_NONE
 
-		if argc >= 2 {
-			def_h = args[1]
-		} else {
-			z_idx := cx.hir.add_int(-1)
-			def_h = cx.hir.add_node(HK_INT_LIT, TY_INT, z_idx, 0, span.clone())
-		}
+		// Without a default an offset that starts no scalar faults (`HIR_NONE`).
+		if argc >= 2 { def_h = args[1] }
 
 		hex := cx.hir.push_extra(off_h)
 		_d := cx.hir.push_extra(def_h)
@@ -5200,6 +5196,9 @@ export fn emit_binary_op(
 	lty_raw := cx.hir.ty(lhs_raw)
 	rty_raw := cx.hir.ty(rhs_raw)
 
+	// A fallback for a value already in error is of unknown type, not Bool.
+	if op == BOP_OR and lty_raw == TY_ERROR { return lhs_raw }
+
 	if op == BOP_OR and is_nullable_ty(lty_raw) {
 		if rty_raw == lty_raw or rty_raw == TY_NULL {
 			tag_n := cx.hir.tags.length()
@@ -5398,15 +5397,17 @@ export fn emit_binary_op(
 		return cx.hir.add_node(ord_hk, TY_BOOL, lhs, rhs, span)
 	}
 
-	// Arithmetic ops: explicit checked operations in HIR.
-	if not cx.has_error_ty(lty) and not is_int_type(lty) and not is_float_type(lty) {
+	// Arithmetic ops: explicit checked operations in HIR. An operand already in error
+	// leaves the other unjudged, as C gives the whole operation no type.
+	operands_known := not cx.has_error_ty(lty) and not cx.has_error_ty(rty)
+	if operands_known and not is_int_type(lty) and not is_float_type(lty) {
 		cx.report(
 			span.clone(),
 			"MS3000",
 			f"arithmetic requires Int, found {type_show(cx.hir, lty)}",
 		)
 	}
-	if not cx.has_error_ty(rty) and not is_int_type(rty) and not is_float_type(rty) {
+	if operands_known and not is_int_type(rty) and not is_float_type(rty) {
 		cx.report(
 			span.clone(),
 			"MS3000",

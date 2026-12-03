@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": " true\n[] true\n[a] true\n[a] true\n[a][] true\n[a\r] true\n[a][b] true\n[][] true\n[one][two][three] true\n[héllo][wörld] true\n[a long line that is longer than fifteen bytes][short][another quite long line here] true\n2 second line is long enough too\n1\n",
+    "stderr": ""
+  }
+}

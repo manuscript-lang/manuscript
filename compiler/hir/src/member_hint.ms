@@ -292,6 +292,28 @@ fn free_variable_hint(cx Checker, shown, member String) String {
 	return f"; {shown} has no bound, so it has no operations: bound it where it is declared, as in `fn f[{shown} {named}]` for a function or `fn var Repository[{shown} {named}].add` for a method of a generic type"
 }
 
+// The rewrite for a method a nullable once had, or null when it never had one.
+fn removed_nullable_write(member String) String? {
+	if (
+		member == "unwrap"
+		or member == "map"
+		or member == "and_then"
+		or member == "ok_or_else"
+	) {
+		return "if x != null { ... }` and use `x"
+	}
+	if member == "get" {
+		return "if x != null { ... }` and use `x`, `x or d` for a fallback, or `x or panic(\"...\")"
+	}
+	if member == "ok_or" { return "ok_or(x, cause)" }
+	if member == "is_none" { return "x == null" }
+	if member == "is_some" { return "x != null" }
+	if member == "get_or" { return "x or d" }
+	if member == "get_or_else" or member == "or_else" { return "x or compute()" }
+
+	return null
+}
+
 export fn report_unknown_member(
 	var cx Checker,
 	move span Span,
@@ -300,6 +322,17 @@ export fn report_unknown_member(
 	on_field Bool = false,
 	unmet String = "",
 ) Void {
+	removed := if is_nullable_ty(ty) { removed_nullable_write(member) } else { null }
+
+	if removed != null {
+		cx.report(
+			span,
+			"MS3000",
+			f"a nullable has no method `{member}`; write `{removed}`",
+		)
+		return
+	}
+
 	names := member_names(cx, ty)
 	var hint = ""
 	before := habit_before_payload(cx, ty, member)
@@ -446,6 +479,62 @@ export fn report_type_member(
 		span.start,
 		"MS2001",
 		text,
+		false,
+		Span(0, 0, 0),
+		"",
+	)
+}
+
+// MS2001 for an arm that names a lowercase binding where the matched enum has no such
+// case: only an Optional's arm binds its payload with a lone name.
+export fn report_binding_not_a_case(
+	var cx Checker,
+	move span Span,
+	name,
+	enum_name String,
+	cases List[String],
+) Void {
+	emit_point_resolution(
+		cx,
+		span.file,
+		span.start,
+		"MS2001",
+		f"'{name}' is not a case of {enum_name}; a lone lowercase name binds an Optional's payload, but this is not an Optional; use '_' for a catch-all arm, or one of the cases: {suggest_list(cases, 12)}",
+		false,
+		Span(0, 0, 0),
+		"",
+	)
+}
+
+// MS2001 for an arm over an Optional that names a case it does not have (`Some(v)`,
+// `None`); a close name is suggested.
+export fn report_unknown_optional_case(
+	var cx Checker,
+	move span Span,
+	name String,
+) Void {
+	close := suggest_closest(name, ["null", "some"])
+	hint := if close == null { "" } else { f"; did you mean '{close or ""}'?" }
+	emit_point_resolution(
+		cx,
+		span.file,
+		span.start,
+		"MS2001",
+		f"unknown case {name} of Optional; cases: null, some{hint}",
+		false,
+		Span(0, 0, 0),
+		"",
+	)
+}
+
+// MS2001 for a literal arm over an Optional.
+export fn report_optional_literal_arm(var cx Checker, move span Span) Void {
+	emit_point_resolution(
+		cx,
+		span.file,
+		span.start,
+		"MS2001",
+		"a literal pattern cannot match Optional; literals match only Int, String or Bool, so match one of the cases: null, some",
 		false,
 		Span(0, 0, 0),
 		"",

@@ -118,6 +118,8 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
 - [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.
 - [A dying string grows in place](a-dying-string-grows-in-place.md): `strgrow` turns `s += x` into an append or a growing join when the old `s` is dropped right after.
+- [`chars()`, `split` and `lines()` loops walk the text by offset](a-lines-loop-walks-the-text-by-offset.md): one shared walk; `lines` asks the runtime once per line for the line and the next offset.
+- [`scalar_at` without a default faults](scalar-at-without-a-default-faults.md): the default is no longer invented; the runtime fault leaves the function. Runtime-posted faults elsewhere still do not.
 - [`scalar_at` reads an ASCII byte in line](scalar-at-reads-an-ascii-byte-in-line.md): the LLVM emitter answers an in-range ASCII byte itself and calls the runtime otherwise.
 - [Boxed values use the runtime allocator](boxed-values-use-the-runtime-allocator.md): enum, optional, closure and interface boxes come from `msrt_alloc` (mimalloc), not libc.
 - [`List[T](reserve: n)` sets the starting capacity](list-reserve-sets-the-starting-capacity.md): lowering turns the hint into `MOP_LIST_NEW_CAP`, clamped like C.
@@ -143,3 +145,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A statement ends at its line](a-statement-ends-at-its-line.md): `Parser.end_statement` and `end_hint`, "expected end of statement" with C's advice.
 - [A type name is followed only by an enum case](a-type-name-is-followed-only-by-an-enum-case.md): `report_type_member`, `Box.value`, `Int.parse(...)`, `Optional[Int].null`.
 - [Inlined code gets the string and range passes](inlined-code-gets-the-string-and-range-passes.md): the join, grow, split-view and range passes also run on a function after a callee is inlined into it.
+- [A declaration may not reuse a name](a-declaration-may-not-reuse-a-name.md): `report_declared_name`, prelude constructors, duplicates, ambiguous cases in calls.
+- [An arm names a case its type has](an-arm-names-a-case-its-type-has.md): unknown Optional cases, literal arms, lone lowercase names over an enum.
+- [An error leaves the rest of a statement to be read](an-error-leaves-the-rest-of-a-statement-to-be-read.md): for over an unknown name, assignment order, arithmetic beside an error.
+- [A nullable has no methods and says what to write](a-nullable-has-no-methods-and-says-what-to-write.md)
