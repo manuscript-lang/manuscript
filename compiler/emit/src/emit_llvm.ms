@@ -4375,6 +4375,8 @@ fn emit_generated_sorts(module MirModule, var lines List[String]) Void {
 					llvm_ty(module, et),
 					f"@ms_fn_{module.funcs[g.to_int()].name}",
 					prelude,
+					alloc_fn(module),
+					free_fn(module),
 					lines,
 				)
 			}
@@ -4435,6 +4437,9 @@ fn type_needs_drop(module MirModule, ty UInt32, depth Int) Bool {
 		return enum_needs_drop(module, (ty - MIR_TY_ENUM_BASE).to_int(), depth + 1)
 	}
 	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+		// A boxed optional is a heap block whatever it holds: dropping it frees the block.
+		if is_boxed_opt(module, ty) { return true }
+
 		return type_needs_drop(module, ty - MIR_TY_NULLABLE_BASE, depth + 1)
 	}
 	if ty >= MIR_TY_RESULT_BASE {
@@ -4545,11 +4550,12 @@ fn emit_drop_slot(
 
 	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
-		if not type_needs_drop(module, inner, 0) { return }
+		boxed := is_boxed_opt(module, ty)
+		if not boxed and not type_needs_drop(module, inner, 0) { return }
 
 		// A boxed optional is the address of a block: drop the payload there, then free
 		// it.
-		if is_boxed_opt(module, ty) {
+		if boxed {
 			lines.append(f"  %nb_{uid} = load ptr, ptr {ptr_expr}")
 			lines.append(f"  %nz_{uid} = icmp ne ptr %nb_{uid}, null")
 			lines.append(f"  br i1 %nz_{uid}, label %nr_{uid}, label %nd_{uid}")
