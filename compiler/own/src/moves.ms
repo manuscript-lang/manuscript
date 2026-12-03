@@ -3,19 +3,17 @@
 // not an owner. This is the whole use-after-move rule; the walk over HIR it replaces
 // carried the same state by hand.
 import (
+	type_looks from "@flow/copies.ms",
 	NO_USE, analyze, back_step, live_out from "@flow/facts.ms",
-	FE_BIND, FE_MOVE, FE_MUTATE, FE_SET, Flow, build, cloned_of from "@flow/flow.ms",
-	HIR_NONE,
-	HK_CLOSURE,
-	HK_FIELD_GET,
-	HK_IFACE_BOX,
-	HK_LIST_GET,
-	HK_LOCAL_ADDR,
-	HK_LOCAL_DEF,
-	HK_LOCAL_GET,
-	HK_LOCAL_SET,
-	HirFunc,
-	HirModule from "@hir/hir.ms",
+	FE_BIND,
+	FE_MOVE,
+	FE_MUTATE,
+	FE_SET,
+	Flow,
+	build,
+	captures_changed,
+	cloned_of from "@flow/flow.ms",
+	HIR_NONE, HK_CLOSURE, HirFunc, HirModule from "@hir/hir.ms",
 	LineTable from "@syntax/diag.ms",
 	Diagnostic from "@syntax/span.ms",
 )
@@ -30,28 +28,10 @@ fn where(hir HirModule, tables List[LineTable], node UInt32) String {
 	return f"{at.line}:{at.column}"
 }
 
-// The local a use node names: a name, a field path of one, or the source a binding
-// statement reads. NO_USE when it names none.
-fn used_local(hir HirModule, node UInt32) UInt32 {
-	tag := hir.tag(node)
-	if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR or tag == HK_FIELD_GET {
-		return if tag == HK_FIELD_GET {
-			used_local(hir, hir.lhs(node))
-		} else {
-			hir.lhs(node)
-		}
-	}
-
-	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
-		var value = hir.rhs(node)
-		if hir.tag(value) == HK_IFACE_BOX {
-			value = hir.lhs(value)
-		}
-		if hir.tag(value) == HK_LIST_GET { value = hir.lhs(value) }
-		return used_local(hir, value)
-	}
-
-	return NO_USE
+export type Moves {
+	diags List[Diagnostic]
+	// For a closure body: the environment fields running it changes.
+	changed List[UInt32]
 }
 
 export fn check_moves(
@@ -59,9 +39,11 @@ export fn check_moves(
 	func HirFunc,
 	cloned List[Bool],
 	tables List[LineTable],
-) List[Diagnostic] {
+	closure_at UInt32,
+	hold mutates Map[UInt32, List[UInt32]],
+) Moves {
 	var diags = List[Diagnostic]()
-	flow := build(hir, func, cloned.clone())
+	flow := build(hir, func, cloned.clone(), mutates, closure_at)
 	facts := analyze(flow)
 	locals := flow.places.locals
 
@@ -92,8 +74,42 @@ export fn check_moves(
 
 				if (
 					taking
+					and closure_at != HIR_NONE
+					and event.place == whole
+					and owner.to_int() == 0
+					and local != 0
+				) {
+					// A capture of a closure body belongs to the closure, which can run
+					// again.
+					diags.append(
+						Diagnostic(
+							"ownership",
+							hir.span(event.node).clone(),
+							f"`{name}` is moved here but used again when the closure at {where(hir, tables, closure_at)} that captures it runs again; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed",
+						)
+					)
+				} else if (
+					taking
+					and event.place == whole
+					and hir.tag(event.node) == HK_CLOSURE
+					and type_looks(hir, func.local_types[local])
+				) {
+					diags.append(
+						Diagnostic(
+							"ownership",
+							hir.span(event.node).clone(),
+							f"this closure outlives the statement but captures `{name}`, which looks at a value another binding owns; capture a `.clone()` of the part it needs, or keep the closure local",
+						)
+					)
+				} else if (
+					taking
 					and event.place == whole
 					and (owner != whole or flow.kept[local])
+					and not (
+						flow.kept[local]
+						and func.param_modes[local] == 2
+						and flow.returned.contains(event.node)
+					)
 				) {
 					message := if hir.tag(event.node) == HK_CLOSURE {
 						f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead"
@@ -109,26 +125,29 @@ export fn check_moves(
 					)
 				} else if owner == whole {
 					// A view of this value read later: the value cannot move or change.
-					seen := row[locals + local]
+					for view in 0..locals {
+						if (
+							view == local
+							or facts.alias[
+								view
+							].to_int() != local
+							or flow.temps[view]
+						) { continue }
+						if row[locals + view] == NO_USE { continue }
 
-					if seen != NO_USE {
-						view := used_local(hir, seen)
-
-						if view != NO_USE and view != whole {
-							verb := if taking { "move" } else { "change" }
-							alias := func.local_names[view.to_int()]
-							at := where(hir, tables, facts.bound[view.to_int()])
-							how := if flow.mutable[view.to_int()] { "mutable borrow" } else { "binding of a part of it" }
-							diags.append(
-								Diagnostic(
-									"ownership",
-									hir.span(
-										event.node
-									).clone(),
-									f"cannot {verb} `{name}` while `{alias}` borrows it ({how}, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
-								)
+						verb := if taking { "move" } else { "change" }
+						alias := func.local_names[view]
+						at := where(hir, tables, facts.bound[view])
+						how := if flow.mutable[view] { "mutable borrow" } else { "binding of a part of it" }
+						diags.append(
+							Diagnostic(
+								"ownership",
+								hir.span(
+									event.node
+								).clone(),
+								f"cannot {verb} `{name}` while `{alias}` borrows it ({how}, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
 							)
-						}
+						)
 					}
 
 					used := row[local]
@@ -164,5 +183,5 @@ export fn check_moves(
 		}
 	}
 
-	return diags
+	return Moves(diags, captures_changed(flow))
 }

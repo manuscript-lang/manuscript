@@ -6,7 +6,7 @@ import (
 	ST_LIVE, ST_MAYBE, ST_MOVED, analyze, step from "./facts.ms",
 	FE_DEF, FE_END, FE_MOVE, Flow, build, cloned_of from "./flow.ms",
 	check_ast from "@hir/check.ms",
-	HirModule from "@hir/hir.ms",
+	HIR_NONE, HirModule from "@hir/hir.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -58,7 +58,13 @@ test "a returned owner is defined, moved, then its scope ends" {
 		return s
 	}
 """)
-	flow := build(hir, hir.funcs[0], cloned_of(hir))
+	flow := build(
+		hir,
+		hir.funcs[0],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
 	expect_equal(flow.unhandled.length(), 0)?
 
 	s := local(hir, 0, "s")
@@ -80,7 +86,13 @@ test "an owner moved on one branch is maybe moved after the join" {
 		return 0
 	}
 """)
-	flow := build(hir, hir.funcs[1], cloned_of(hir))
+	flow := build(
+		hir,
+		hir.funcs[1],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(state_at_exit(flow, local(hir, 1, "s")), ST_MAYBE)?
 }
@@ -96,7 +108,13 @@ test "an owner moved on every path is moved at exit" {
 		return eat(s)
 	}
 """)
-	flow := build(hir, hir.funcs[1], cloned_of(hir))
+	flow := build(
+		hir,
+		hir.funcs[1],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
 	expect_equal(state_at_exit(flow, local(hir, 1, "s")), ST_MOVED)?
 }
 
@@ -107,6 +125,12 @@ test "an owner never moved stays live" {
 		return s.length()
 	}
 """)
-	flow := build(hir, hir.funcs[0], cloned_of(hir))
+	flow := build(
+		hir,
+		hir.funcs[0],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
 	expect_equal(state_at_exit(flow, local(hir, 0, "s")), ST_LIVE)?
 }

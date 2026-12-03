@@ -81,14 +81,13 @@ export fn step(
 	}
 }
 
-// A liveness row holds, for each owner, the earliest later use by the owner's own name
-// (index `owner`) and by a view of it (index `locals + owner`).
+// A liveness row holds, for each local, the earliest later use of it by its own name
+// when it owns its value (index `local`) or as a view (index `locals + local`).
 fn use_slot(flow Flow, alias List[UInt32], place UInt32) Int {
 	local := flow.places.root(place)
-	owner := alias[local.to_int()]
-	if local == owner { return owner.to_int() }
+	if alias[local.to_int()] == local { return local.to_int() }
 
-	return flow.places.locals + owner.to_int()
+	return flow.places.locals + local.to_int()
 }
 
 // Applies one event, walking backward, to the earliest later use of each owner.
@@ -101,22 +100,14 @@ export fn back_step(
 	locals := flow.places.locals
 
 	if event.kind == FE_DEF or event.kind == FE_SET {
-		local := event.place.to_int()
-
-		if event.place == flow.places.root(
-			event.place
-		) and alias[local] == event.place {
-			row[local] = NO_USE
-			row[locals + local] = NO_USE
+		if event.place == flow.places.root(event.place) {
+			row[event.place.to_int()] = NO_USE
+			row[locals + event.place.to_int()] = NO_USE
 		}
 	} else if event.kind == FE_BIND or event.kind == FE_LOOK {
 		into := event.into.to_int()
-
-		if alias[into] == event.into {
-			row[into] = NO_USE
-			row[locals + into] = NO_USE
-		}
-
+		row[into] = NO_USE
+		row[locals + into] = NO_USE
 		row[use_slot(flow, alias, event.place)] = event.node
 	} else if event.kind == FE_READ or event.kind == FE_MOVE or event.kind == FE_MUTATE {
 		row[use_slot(flow, alias, event.place)] = event.node
@@ -253,7 +244,14 @@ fn resolve_views(flow Flow) Facts {
 
 			if can_take and next_use(flow, alias, first, b, i, owner) == NO_USE {
 				taken[event.node] = true
-			} else if owner != event.into {
+			} else if (
+				owner != event.into
+				and not flow.kept[owner.to_int()]
+				and not (
+					event.place != owner
+					and flow.parts_kept[owner.to_int()]
+				)
+			) {
 				alias[event.into.to_int()] = owner
 				bound[event.into.to_int()] = event.node
 			}

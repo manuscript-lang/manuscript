@@ -168,12 +168,21 @@ export type Flow {
 	copies List[Bool]
 	mutable List[Bool]
 	kept List[Bool]
+	// Parameters whose parts the caller keeps: every one not taken with `move`. A `var`
+	// cannot start as a part of one.
+	parts_kept List[Bool]
 	// Locals the compiler made for itself.
 	temps List[Bool]
+	// Values handed back as the function's result.
+	returned List[UInt32]
+	// By local: the closure environment field it was read from, or -1.
+	env_fields List[Int]
 }
 
 // The block control reaches by returning; it has no events.
 export EXIT_BLOCK Int := 1
+// The whole closure environment, as a field number.
+export ENV_SELF UInt32 := 4294967295
 
 type Loop {
 	brk, cont, scopes Int
@@ -189,8 +198,16 @@ type Builder {
 	loops List[Loop]
 	cloned List[Bool]
 	closes List[Bool]
+	// What each closure function changes of its captures, by function.
+	mutates Map[UInt32, List[UInt32]]
+	// The closure this function is the body of.
+	closure_at UInt32
 	// The statement being built: a change is reported at its start.
 	at UInt32 = HIR_NONE
+	// Locals that view an entry of a list or map in place.
+	entry_views List[UInt32] = []
+	// The closure each local holds.
+	closure_of Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 }
 
 fn var Builder.new_block() Int {
@@ -521,7 +538,20 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_LIST_SET or tag == HK_MAP_SET or tag == HK_LIST_INSERT {
 		ex := rhs.to_int()
 		self.operand(self.hir.extra[ex], USE_READ)
-		self.operand(self.hir.extra[ex + 1], USE_TAKE)
+
+		// Writing an entry view back to its own place ends the borrow, not breaks it.
+		put := self.hir.extra[ex + 1]
+
+		if (
+			tag != HK_LIST_INSERT
+			and self.hir.tag(put) == HK_LOCAL_GET
+			and self.entry_views.contains(self.hir.lhs(put))
+		) {
+			self.operand(put, USE_READ)
+			return
+		}
+
+		self.operand(put, USE_TAKE)
 		self.operand(lhs, USE_MUTATE)
 		return
 	}
@@ -575,6 +605,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			takes := i < modes.length() and modes[i] == 1
 			how := if takes { USE_TAKE } else { USE_READ }
 			self.operand(self.hir.extra[ex + 1 + i], how)
+			self.run(self.hir.extra[ex + 1 + i])
 		}
 
 		return
@@ -584,6 +615,10 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		ex := rhs.to_int()
 		self.operand(lhs, USE_READ)
 		self.operands(ex + 1, self.hir.extra[ex].to_int(), USE_READ)
+		for i in 0..self.hir.extra[ex].to_int() {
+			self.run(self.hir.extra[ex + 1 + i])
+		}
+		self.run(lhs)
 		return
 	}
 
@@ -740,9 +775,38 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 // views the place (or, for a `var` at the place's last use, takes it); which one is
 // decided from liveness in `facts.ms`.
 fn var Builder.bind(into, value, node UInt32) Bool {
-	if self.flow.copies[into.to_int()] or self.cloned[value.to_int()] { return false }
+	if self.cloned[value.to_int()] { return false }
 
 	vtag := self.hir.tag(value)
+
+	// `if var v = place[key]? { .. }` lowers to `probe := place[key]` and `v := probe!`:
+	// the probe looks at the entry of the place and `v` at the probe.
+	if (
+		self.flow.temps[into.to_int()]
+		and (vtag == HK_MAP_GET or vtag == HK_LIST_GET_OPT)
+	) {
+		at := self.place_of(self.hir.lhs(value))
+		if at == NO_PLACE { return false }
+
+		self.operand(self.hir.rhs(value), USE_READ)
+		self.flow.blocks[self.cur].events.append(Event(FE_LOOK, at, node, into))
+		self.entry_views.append(into)
+		return true
+	}
+
+	if vtag == HK_NULLABLE_UNWRAP and self.hir.tag(
+		self.hir.lhs(value)
+	) == HK_LOCAL_GET {
+		probe := self.place_of(self.hir.lhs(value))
+
+		if probe != NO_PLACE and self.flow.temps[self.flow.places.root(probe).to_int()] {
+			self.flow.blocks[self.cur].events.append(Event(FE_LOOK, probe, node, into))
+			self.entry_views.append(into)
+			return true
+		}
+	}
+
+	if self.flow.copies[into.to_int()] { return false }
 
 	// A compiler temporary copies elements for sorting and the like: only a bare name
 	// is a view for it.
@@ -770,7 +834,12 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 	if src == NO_PLACE { return false }
 
-	self.flow.blocks[self.cur].events.append(Event(FE_BIND, src, node, into))
+	// An entry is viewed in place, whether or not the name is a `var`.
+	kind := if self.hir.tag(
+		shown
+	) == HK_LIST_GET { FE_LOOK } else { FE_BIND }
+	if kind == FE_LOOK { self.entry_views.append(into) }
+	self.flow.blocks[self.cur].events.append(Event(kind, src, node, into))
 	return true
 }
 
@@ -848,6 +917,84 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 	return true
 }
 
+// Notes what a new name holds: a closure it can run later, or a field of this closure's
+// environment (a capture).
+fn var Builder.note_closure(local, value UInt32) Void {
+	if self.hir.tag(
+		value
+	) == HK_CLOSURE { self.closure_of[local] = value }
+	if self.closure_at == HIR_NONE or self.hir.tag(
+		value
+	) != HK_FIELD_GET { return }
+
+	env := self.hir.lhs(value)
+	if self.hir.tag(
+		env
+	) != HK_LOCAL_GET or self.hir.lhs(env) != 0 { return }
+
+	self.flow.env_fields[local.to_int()] = self.hir.rhs(value).to_int()
+}
+
+// Running a closure value (calling it, or handing it to a callee) changes whatever its
+// body changes of the captures.
+fn var Builder.run(value UInt32) Void {
+	var closure = value
+	if self.hir.tag(value) == HK_LOCAL_GET {
+		closure = self.closure_of.get(self.hir.lhs(value)) or HIR_NONE
+	}
+	if (
+		closure == HIR_NONE
+		or self.hir.tag(closure) != HK_CLOSURE
+		or self.hir.rhs(closure) == HIR_NONE
+	) { return }
+
+	env := self.hir.rhs(closure)
+	changed := (self.mutates.get(self.hir.lhs(closure)) or List[UInt32]()).clone()
+
+	for field in changed {
+		var cap = HIR_NONE
+
+		if self.hir.tag(env) == HK_LOCAL_ADDR {
+			// The environment is the address of the receiver itself.
+			cap = env
+		} else if self.hir.tag(env) == HK_STRUCT_INIT and field != ENV_SELF {
+			cap = self.hir.extra[self.hir.rhs(env).to_int() + 1 + field.to_int()]
+		}
+
+		if cap == HIR_NONE { continue }
+
+		tag := self.hir.tag(cap)
+		if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR {
+			self.emit(FE_MUTATE, self.place_of(cap), value)
+		}
+	}
+}
+
+// The closure environment fields (`ENV_SELF` for the environment itself) this closure
+// body changes: what running it changes of what it captured.
+export fn captures_changed(flow Flow) List[UInt32] {
+	var changed = List[UInt32]()
+
+	for block in flow.blocks {
+		for event in block.events {
+			if event.kind != FE_MUTATE { continue }
+
+			local := flow.places.root(event.place).to_int()
+			var field = ENV_SELF
+
+			if flow.env_fields[local] >= 0 {
+				field = flow.env_fields[local].to_uint32() or 0
+			} else if local != 0 {
+				continue
+			}
+
+			if not changed.contains(field) { changed.append(field) }
+		}
+	}
+
+	return changed
+}
+
 fn var Builder.stmt(id UInt32) Void {
 	if id == HIR_NONE { return }
 
@@ -878,10 +1025,21 @@ fn var Builder.stmt(id UInt32) Void {
 
 	if tag == HK_LOCAL_DEF {
 		self.declare(lhs)
+		self.note_closure(lhs, rhs)
 		if self.bind(lhs, rhs, id) { return }
 
-		self.operand(rhs, USE_TAKE)
+		// A closure kept in a name looks at what it captures, as the name does; one
+		// the compiler holds on its way out (a result) is handed on.
+		looks := self.hir.tag(rhs) == HK_CLOSURE and not self.flow.temps[lhs.to_int()]
+		self.operand(rhs, if looks { USE_READ } else { USE_TAKE })
 		self.emit(FE_DEF, lhs, id)
+		return
+	}
+
+	if tag == HK_LOCAL_SET and self.entry_views.contains(lhs) {
+		// Assigning to an entry view writes through to the place it looks at.
+		self.operand(rhs, USE_TAKE)
+		self.emit(FE_READ, lhs, id)
 		return
 	}
 
@@ -913,7 +1071,16 @@ fn var Builder.stmt(id UInt32) Void {
 
 	if tag == HK_RETURN {
 		// A `&` result looks at what it returns; any other result is a new owner.
-		self.operand(lhs, if self.func.ret_borrow { USE_READ } else { USE_TAKE })
+		self.flow.returned.append(
+			if self.hir.tag(lhs) == HK_NULLABLE_WRAP {
+				self.hir.lhs(lhs)
+			} else {
+				lhs
+			}
+		)
+
+		looks := self.func.ret_borrow and self.hir.tag(lhs) != HK_NULLABLE_OR
+		self.operand(lhs, if looks { USE_READ } else { USE_TAKE })
 		self.end_scopes(0, id)
 		self.edge(self.cur, EXIT_BLOCK)
 		self.dead()
@@ -986,8 +1153,21 @@ fn is_kept_param(func HirFunc, i Int) Bool {
 	return not is_var and mode != 1 and not is_fn_ty(func.param_types[i])
 }
 
+fn keeps_parts(func HirFunc, i Int) Bool {
+	if i >= func.param_names.length() or func.param_modes.is_empty() { return false }
+
+	mode := if i < func.param_modes.length() { func.param_modes[i] } else { 0 }
+	return mode != 1 and not is_fn_ty(func.param_types[i])
+}
+
 // The graph of `func`: block 0 is the entry, `EXIT_BLOCK` the return.
-export fn build(hold hir HirModule, hold func HirFunc, move cloned List[Bool]) Flow {
+export fn build(
+	hold hir HirModule,
+	hold func HirFunc,
+	move cloned List[Bool],
+	hold mutates Map[UInt32, List[UInt32]],
+	closure_at UInt32,
+) Flow {
 	var b = Builder(
 		hir: hir,
 		func: func,
@@ -998,18 +1178,23 @@ export fn build(hold hir HirModule, hold func HirFunc, move cloned List[Bool]) F
 			func.local_types.map(t => type_copies(hir, t)),
 			func.local_mut.clone(),
 			(0..func.local_types.length()).map(i => is_kept_param(func, i)),
+			(0..func.local_types.length()).map(i => keeps_parts(func, i)),
 			(0..func.local_types.length()).map(
 				i => (
 					i < func.local_temp.length()
 					and func.local_temp[i]
 				)
 			),
+			List[UInt32](),
+			func.local_types.map(t => -1),
 		),
 		cur: 0,
 		scopes: List[List[UInt32]](),
 		loops: List[Loop](),
 		cloned: cloned,
 		closes: closes_of(hir),
+		mutates: mutates.clone(),
+		closure_at: closure_at,
 	)
 	void b.new_block()
 	void b.new_block()
