@@ -4,6 +4,7 @@ import (
 	call_known_closures, specialise_closure_args from "./closure.ms",
 	dead_code_sweep from "./dce.ms",
 	forward_fold from "./forward.ms",
+	fuse_lists from "./fuse.ms",
 	clone_inst_into, rewrite_inst_operands from "./ops.ms",
 	prune_unwind_tests from "./unwind.ms",
 	MIR_NONE,
@@ -761,6 +762,7 @@ export fn inline_module(var module MirModule) Void {
 			dead_code_sweep(module.funcs[fi])
 			forward_fold(module.funcs[fi], module.enums)
 			dead_code_sweep(module.funcs[fi])
+			void fuse_lists(module.funcs[fi], module.enums)
 		}
 	}
 }

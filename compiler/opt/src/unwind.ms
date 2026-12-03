@@ -48,7 +48,7 @@ fn may_set_unwinding(f MirFunc, id Int, parks List[Bool]) Bool {
 }
 
 // The blocks a block can go to.
-fn successors(f MirFunc, b Int) List[Int] {
+export fn successors(f MirFunc, b Int) List[Int] {
 	term := f.blocks[b].term
 	if term == MIR_NONE { return [] }
 
