@@ -3733,6 +3733,7 @@ fn var Parser.parse_list_lit() UInt32 {
 
 	prev_nb := self.no_brace
 	self.no_brace = false
+	self.paren_depth += 1
 
 	var elems = List[UInt32]()
 	self.skip_newlines()
@@ -3748,6 +3749,8 @@ fn var Parser.parse_list_lit() UInt32 {
 			break
 		}
 	}
+
+	self.paren_depth -= 1
 
 	_rb := self.expect(TK_RBRACKET, "`]`")
 	self.no_brace = prev_nb
@@ -3767,6 +3770,7 @@ fn var Parser.parse_list_lit() UInt32 {
 fn var Parser.parse_map_lit() UInt32 {
 	start := self.cur_span().start
 	self.pos += 1  // `{`
+	self.paren_depth += 1
 
 	var pairs = List[UInt32]()
 	self.skip_newlines()
@@ -3786,6 +3790,8 @@ fn var Parser.parse_map_lit() UInt32 {
 			break
 		}
 	}
+
+	self.paren_depth -= 1
 
 	_rb := self.expect(TK_RBRACE, "`}`")
 	ex := self.ast.extra.length().to_uint32() or 0
