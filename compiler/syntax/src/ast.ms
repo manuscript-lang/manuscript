@@ -103,6 +103,10 @@ export type Ast {
 	iface_method_starts List[UInt32] = []
 	receiver_decls List[UInt32] = []
 	receiver_param_counts List[UInt32] = []
+	// The type nodes written between a method's receiver brackets, kept for a method
+	// whose receiver names a pattern (`fn Box[fn(Int) T].apply`) rather than names.
+	receiver_arg_decls List[UInt32] = []
+	receiver_arg_nodes List[List[UInt32]] = []
 }
 
 // Declared type parameters of one declaration: the name ids, then per name the
@@ -260,6 +264,16 @@ fn Ast.receiver_type_param_count(decl UInt32) Int {
 		}
 	}
 	return 0
+}
+
+// The receiver's type nodes of a method written with a pattern; empty otherwise.
+fn Ast.receiver_args(decl UInt32) List[UInt32] {
+	for i in 0..self.receiver_arg_decls.length() {
+		if self.receiver_arg_decls[i] == decl {
+			return self.receiver_arg_nodes[i].clone()
+		}
+	}
+	return []
 }
 
 // Type parameters of `decl` with their bound and default type nodes.
