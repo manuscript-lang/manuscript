@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "27\n0\n0\n499500\n21\nmap 1\nmap 2\nmap 3\nfilter 2\nfilter 3\nfilter 4\n6\n",
+    "stderr": ""
+  }
+}
