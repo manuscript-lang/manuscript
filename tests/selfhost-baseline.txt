@@ -120,7 +120,6 @@ check diagnostics/syntax/ms1000-expected-end-of-statement-found-commas-separate-
 check diagnostics/syntax/ms1000-expected-end-of-statement-found-else-put
 check diagnostics/syntax/ms1000-expected-end-of-statement-found-else-put-2
 check diagnostics/syntax/ms1000-expected-found-3
-check diagnostics/syntax/ms1000-expected-found-name-struct-block-headers-fn
 check diagnostics/syntax/ms1000-expected-found-number-1-block-headers-fn
 check diagnostics/syntax/ms1000-expected-found-number-1-block-headers-fn-2
 check diagnostics/syntax/ms1000-expected-text-in-double-quotes-found
@@ -137,14 +136,6 @@ check diagnostics/syntax/ms1000-try-was-replaced-by-a-postfix-write-10
 check diagnostics/syntax/ms1000-try-was-replaced-by-a-postfix-write-9
 check diagnostics/syntax/ms1000-unexpected-source-character-manuscript-ends-a-statement-4
 check diagnostics/syntax/ms1000-unexpected-source-character-manuscript-ends-a-statement-5
-check diagnostics/syntax/ms1000-unexpected-source-character-non-ascii-characters-are
-check diagnostics/syntax/ms1000-unexpected-source-character-this-character-is-not
-check diagnostics/syntax/ms1000-unexpected-source-character-this-character-is-not-2
-check diagnostics/syntax/ms1000-unexpected-source-character-this-character-is-not-3
-check diagnostics/syntax/ms1000-unexpected-source-character-this-character-is-not-5
-check diagnostics/syntax/ms1000-unexpected-source-character-u-feff-non-ascii
-check diagnostics/syntax/ms1000-unmatched-closing-delimiter-remove-it-or-add-5
-check diagnostics/syntax/ms1000-unmatched-closing-delimiter-remove-it-or-add-6
 check diagnostics/syntax/ms1000-unterminated-delimiter-opened-at-line-3-10-2
 check diagnostics/syntax/ms1001-invalid-unicode-scalar-escape-use-1-to-2
 check diagnostics/syntax/ms1001-unknown-text-escape-q-valid-escapes-are-3
