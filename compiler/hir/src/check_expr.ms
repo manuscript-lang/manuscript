@@ -5931,21 +5931,39 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		return check_map_lit(cx, ast, node, TY_ERROR, span)
 	}
 
-	if tag == NK_TYPE_APPLY and ast.tag(ast.lhs(node)) == NK_MEMBER {
+	if tag == NK_TYPE_APPLY {
 		tex := ast.rhs(node).to_int()
-		written := (0..ast.extra[tex].to_int()).map(
-			k => resolve_type_node(cx, ast, ast.extra[tex + 1 + k])
-		)
+		tcount := ast.extra[tex].to_int()
 
-		if not written.any(t => t == TY_ERROR) {
-			value := method_value_with_targs(
-				cx,
-				ast,
-				ast.lhs(node),
-				written,
-				span.clone(),
+		if ast.tag(ast.lhs(node)) == NK_MEMBER {
+			written := (0..tcount).map(
+				k => resolve_type_node(cx, ast, ast.extra[tex + 1 + k])
 			)
-			if value != HIR_NONE { return value }
+
+			if not written.any(t => t == TY_ERROR) {
+				value := method_value_with_targs(
+					cx,
+					ast,
+					ast.lhs(node),
+					written,
+					span.clone(),
+				)
+				if value != HIR_NONE { return value }
+			}
+		}
+
+		if tcount == 1 {
+			ta := ast.extra[tex + 1]
+
+			if (
+				ast.tag(ta) == NK_TYPE_REF
+				and ast.extra[ast.rhs(ta).to_int()] == 0
+				and ast.extra[ast.rhs(ta).to_int() + 1] == 0
+			) {
+				target := check_expr(cx, ast, ast.lhs(node))
+				idx := check_ident_expr(cx, ast, ta, ast.span(ta).clone())
+				return check_index_value(cx, ast, ast.lhs(node), ta, target, idx, span)
+			}
 		}
 	}
 
@@ -5955,39 +5973,15 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		target := check_expr(cx, ast, ast.lhs(node))
 		idx := check_expr(cx, ast, ast.rhs(node))
-		tty := cx.hir.ty(target)
-
-		if is_list_ty(tty) {
-			at := checked_index(cx, ast, ast.rhs(node), idx)
-
-			if ast.tag(ast.lhs(node)) == NK_LIST_LIT {
-				cval := eval_const_int(ast, ast.rhs(node))
-
-				if cval != null {
-					len := ast.rhs(ast.lhs(node)).to_int()
-					if cval >= len or cval < -len {
-						cx.report(
-							span.clone(),
-							"MS3070",
-							f"index {cval} is outside this list literal of {len} element(s) and always faults",
-						)
-					}
-				}
-			}
-
-			return cx.hir.add_node(HK_LIST_GET, cx.list_elem(tty), target, at, span)
-		}
-
-		if tty == TY_BYTES {
-			at := checked_index(cx, ast, ast.rhs(node), idx)
-			return emit_bytes_index(cx, target, at, span)
-		}
-
-		if is_map_ty(tty) {
-			return emit_map_index(cx, target, tty, idx, span)
-		}
-
-		return HIR_NONE
+		return check_index_value(
+			cx,
+			ast,
+			ast.lhs(node),
+			ast.rhs(node),
+			target,
+			idx,
+			span,
+		)
 	}
 
 	if tag == NK_NULL_LIT {
@@ -8284,6 +8278,50 @@ fn emit_bytes_index(var cx Checker, target, idx UInt32, move span Span) UInt32 {
 	g_b1 := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, b_id, 0, span.clone())
 	got := cx.hir.add_node(HK_LIST_GET, TY_UINT8, g_b1, adj, span.clone())
 	return cx.emit_block_expr(TY_UINT8, [d_b, d_i, d_l, got], span)
+}
+
+fn check_index_value(
+	var cx Checker,
+	ast Ast,
+	lhs_ast,
+	rhs_ast,
+	target,
+	idx UInt32,
+	move span Span,
+) UInt32 {
+	tty := cx.hir.ty(target)
+
+	if is_list_ty(tty) {
+		at := checked_index(cx, ast, rhs_ast, idx)
+
+		if ast.tag(lhs_ast) == NK_LIST_LIT {
+			cval := eval_const_int(ast, rhs_ast)
+
+			if cval != null {
+				len := ast.rhs(lhs_ast).to_int()
+				if cval >= len or cval < -len {
+					cx.report(
+						span.clone(),
+						"MS3070",
+						f"index {cval} is outside this list literal of {len} element(s) and always faults",
+					)
+				}
+			}
+		}
+
+		return cx.hir.add_node(HK_LIST_GET, cx.list_elem(tty), target, at, span)
+	}
+
+	if tty == TY_BYTES {
+		at := checked_index(cx, ast, rhs_ast, idx)
+		return emit_bytes_index(cx, target, at, span)
+	}
+
+	if is_map_ty(tty) {
+		return emit_map_index(cx, target, tty, idx, span)
+	}
+
+	return HIR_NONE
 }
 
 fn emit_map_index(var cx Checker, target, tty, idx UInt32, move span Span) UInt32 {
