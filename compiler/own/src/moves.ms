@@ -6,10 +6,10 @@ import (
 	type_looks from "@flow/copies.ms",
 	Facts, NO_USE, back_step, live_out, overlap_use from "@flow/facts.ms",
 	FE_BIND,
+	FE_COPY,
 	FE_MOVE,
 	FE_MUTATE,
 	FE_SET,
-	FE_COPY,
 	FE_TEMP,
 	FE_UNWIND,
 	Flow,
@@ -266,6 +266,5 @@ export fn check_moves(
 			)
 		)
 	}
-
 	return Moves(diags, captures_changed(flow))
 }

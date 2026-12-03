@@ -1096,7 +1096,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	var entry_node = shown
 
 	for _step in 0..8 {
-		if self.hir.tag(entry_node) != HK_FIELD_GET { break }
+		if self.hir.tag(
+			entry_node
+		) != HK_FIELD_GET { break }
 
 		entry_node = self.hir.lhs(entry_node)
 	}
