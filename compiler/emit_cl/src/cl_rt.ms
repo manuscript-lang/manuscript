@@ -84,6 +84,8 @@ export type ClRt {
 	has_cmp_str, runtime Bool
 	closure_drop_id, closure_run_id UInt32
 	scalar_cmps Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	// The compare thunk of each list element type sorted by a closure, by type.
+	sort_thunks Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 }
 
 export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) UInt32 {
@@ -100,6 +102,23 @@ export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) 
 
 	fid := ms_cl_declare_func(rt.c, name, sig, CL_IMPORT)
 	rt.funcs[name.clone()] = fid
+	return fid
+}
+
+// The function the runtime sort calls to compare two elements of type `ty` through a
+// compare closure; its body is `emit_sort_thunk_bodies`.
+export fn sort_thunk(var rt ClRt, ty UInt32) UInt32 {
+	found := rt.sort_thunks.get(ty)
+	if found != null { return found }
+
+	sig := ms_cl_sig_new(rt.c)
+	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_ret(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+	fid := ms_cl_declare_func(rt.c, f".sortcmp.{ty}", sig, CL_LOCAL)
+	rt.sort_thunks[ty] = fid
 	return fid
 }
 

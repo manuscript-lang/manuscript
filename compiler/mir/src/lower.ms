@@ -52,6 +52,7 @@ import (
 	MOP_LIST_REPEAT,
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
+	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -172,6 +173,7 @@ import (
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
 	HK_LIST_SORT,
+	HK_LIST_SORT_CMP,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -1570,6 +1572,12 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		sv := self.lower_expr(hir, hir.lhs(node))
 		nv := self.lower_expr(hir, hir.rhs(node))
 		return self.func.emit(self.cur, MOP_STR_INDEX_OF, ty, sv, nv, span)
+	}
+
+	if tag == HK_LIST_SORT_CMP {
+		pv := self.lower_expr(hir, hir.lhs(node))
+		cv := self.lower_expr(hir, hir.rhs(node))
+		return self.func.emit(self.cur, MOP_LIST_SORT_CMP, TY_VOID, pv, cv, span)
 	}
 
 	if tag == HK_LIST_REMOVE {

@@ -27,6 +27,7 @@ import (
 	MOP_LIST_REMOVE,
 	MOP_LIST_REPEAT,
 	MOP_LIST_SET,
+	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_MAP_GET,
@@ -81,6 +82,7 @@ fn callee_can_fault(f MirFunc) Bool {
 				or op == MOP_LIST_GET
 				or op == MOP_LIST_SET
 				or op == MOP_LIST_REMOVE
+				or op == MOP_LIST_SORT_CMP
 				or op == MOP_LIST_INSERT
 				or op == MOP_LIST_POP
 				or op == MOP_LIST_REPEAT

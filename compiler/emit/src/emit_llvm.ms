@@ -84,6 +84,7 @@ import (
 	MOP_LIST_REPEAT,
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
+	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -911,6 +912,20 @@ fn emit_list_op(
 			lines.append(f"  call void @msrt_list_sort_ints(ptr %v{a}, i64 0)")
 		}
 
+		return true
+	}
+
+	if op == MOP_LIST_SORT_CMP {
+		et := list_elem_ty(module, f.tys[a.to_int()])
+		ed := type_desc_sym(et)
+
+		// The runtime sort calls `@.sortcmp.T(closure, a, b)`, which loads the two
+		// elements and calls the compare closure.
+		lines.append(f"  %sc{id} = alloca \{ ptr, ptr \}")
+		lines.append(f"  store \{ ptr, ptr \} %v{b}, ptr %sc{id}")
+		lines.append(
+			f"  call void @msrt_list_sort_in_place(ptr %v{a}, ptr {ed}, ptr @.sortcmp.{et}, ptr %sc{id})"
+		)
 		return true
 	}
 
@@ -3021,6 +3036,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("  ret i64 %r")
 		lines.append("}")
 		emit_scalar_cmps(lines)
+		emit_sort_thunks(module, lines)
 		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
@@ -3576,6 +3592,29 @@ fn emit_float_cmp(var lines List[String], sym, ty String) Void {
 	lines.append("  %r = sub i64 %g64, %l64")
 	lines.append("  ret i64 %r")
 	lines.append("}")
+}
+
+// For each list element type, the function the runtime sort calls with the compare
+// closure: it loads the two elements and calls `compare(a, b)`.
+fn emit_sort_thunks(module MirModule, var lines List[String]) Void {
+	var done = Set[UInt32]()
+
+	for et in module.list_elems {
+		if et == MIR_TY_VOID or done.contains(et) { continue }
+
+		done.add(et)
+
+		ety := llvm_ty(module, et)
+		lines.append(f"define internal i64 @.sortcmp.{et}(ptr %env, ptr %a, ptr %b) \{")
+		lines.append("  %fp = load ptr, ptr %env")
+		lines.append("  %epp = getelementptr i8, ptr %env, i64 8")
+		lines.append("  %ep = load ptr, ptr %epp")
+		lines.append(f"  %va = load {ety}, ptr %a")
+		lines.append(f"  %vb = load {ety}, ptr %b")
+		lines.append(f"  %r = call i64 %fp(ptr %ep, {ety} %va, {ety} %vb)")
+		lines.append("  ret i64 %r")
+		lines.append("}")
+	}
 }
 
 fn emit_scalar_cmps(var lines List[String]) Void {

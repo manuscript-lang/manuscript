@@ -62,6 +62,7 @@ import (
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
 	HK_LIST_SORT,
+	HK_LIST_SORT_CMP,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -482,7 +483,7 @@ fn var Builder.expr(id UInt32) Void {
 		return
 	}
 
-	if tag == HK_LIST_REMOVE or tag == HK_MAP_REMOVE {
+	if tag == HK_LIST_REMOVE or tag == HK_MAP_REMOVE or tag == HK_LIST_SORT_CMP {
 		self.operand(lhs, USE_MUTATE)
 		self.operand(rhs, USE_READ)
 		return

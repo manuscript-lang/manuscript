@@ -45,6 +45,7 @@ import (
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
 	HK_LIST_SORT,
+	HK_LIST_SORT_CMP,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -2676,22 +2677,11 @@ export fn emit_list_method(
 				cloned,
 				span.clone(),
 			)
-			var stmts = [d_out]
-			stmts.append_all(
-				emit_list_sort_body(
-					cx,
-					out_id,
-					HIR_NONE,
-					HIR_NONE,
-					rty,
-					cmp_h,
-					span.clone(),
-				)
-			)
-
+			optr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
+			srt := cx.hir.add_node(HK_LIST_SORT_CMP, TY_VOID, optr, cmp_h, span.clone())
 			g_out := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
-			stmts.append(cx.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone()))
-			return cx.emit_block_expr(rty, stmts, span)
+			fin := cx.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone())
+			return cx.emit_block_expr(rty, [d_out, srt, fin], span)
 		}
 	}
 
@@ -3292,18 +3282,8 @@ fn emit_list_mutator(
 		if argc == 0 {
 			return cx.hir.add_node(HK_LIST_SORT, TY_VOID, ptr_h, 0, span)
 		}
-
 		if argc == 1 and has_place {
-			stmts := emit_list_sort_body(
-				cx,
-				recv_local,
-				recv_val,
-				ptr_h,
-				rty,
-				args[0],
-				span.clone(),
-			)
-			return cx.emit_block_expr(TY_VOID, stmts, span)
+			return cx.hir.add_node(HK_LIST_SORT_CMP, TY_VOID, ptr_h, args[0], span)
 		}
 	}
 
