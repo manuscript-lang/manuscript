@@ -220,7 +220,7 @@ import (
 	NK_WHILE,
 	UOP_NEG from "@syntax/ast.ms",
 	parse_expr_source from "@syntax/parser.ms",
-	Span, span_none from "@syntax/span.ms",
+	Span from "@syntax/span.ms",
 )
 
 fn collect_fstr_idents(raw_tok String, var out Map[String, Bool]) Void {
