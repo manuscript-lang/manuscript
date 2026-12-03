@@ -771,6 +771,7 @@ run lang/maps/get-or-borrows
 run lang/maps/map-index-fault-string
 run lang/maps/run-var-borrow-of-map-entry
 run lang/maps/testfaultsourcelocations-13
+run lang/maps/testfaultsourcelocations-7
 run lang/match/match-moves-resource-payload-of-loop-item
 run lang/misc/resource-read-from-collection-in-place
 run lang/modules/testfaultsourcelocations-12

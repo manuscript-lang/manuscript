@@ -2225,9 +2225,13 @@ fn infer_generic_fn_call(
 	if (
 		recv_ty != null
 		and tparams.all(
-			tp => cx.fn_substs[fi].contains(tp) or cx.resolve_type(
-				tp
-			) != TY_ERROR
+			tp => (
+				cx.fn_substs[fi].contains(tp)
+				or (
+					not callee_ast.receiver_args(decl).is_empty()
+					and cx.resolve_type(tp) != TY_ERROR
+				)
+			)
 		)
 	) {
 		return base_fid
