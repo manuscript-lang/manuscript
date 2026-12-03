@@ -6,7 +6,7 @@ import (
 	begin_alias,
 	finish_alias,
 	resolved_alias from "./check_alias.ms",
-	hashable, not_hashable from "./check_bounds.ms",
+	hashable, not_hashable, unmet_member_bound from "./check_bounds.ms",
 	report_duplicate_argument,
 	report_extra_argument,
 	report_missing_argument,
@@ -5315,6 +5315,28 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 						margs,
 						span.clone(),
 					)
+				} else if (
+					is_list_ty(rty)
+					and unmet_member_bound(
+						cx,
+						rty,
+						mname,
+						margs.length(),
+					) != null
+				) {
+					report_unknown_member(
+						cx,
+						span.clone(),
+						rty,
+						mname,
+						unmet: unmet_member_bound(
+							cx,
+							rty,
+							mname,
+							margs.length(),
+						) or "",
+					)
+					return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 				} else if is_list_ty(rty) {
 					builtin_res = emit_list_method(
 						cx,

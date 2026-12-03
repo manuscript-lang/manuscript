@@ -26,8 +26,6 @@ check diagnostics/names/format-testformatexpressionlayouts-7
 check diagnostics/names/format-testformatexpressionlayouts-8
 check diagnostics/names/format-testformatparagraphs-10
 check diagnostics/names/format-testformatparagraphs-9
-check diagnostics/names/list-max-not-comparable
-check diagnostics/names/list-sum-strings
 check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with
 check diagnostics/names/ms2001-ambiguous-alternative-case-x-qualify-it-with-2
 check diagnostics/names/ms2001-box-has-no-member-value-a-type
@@ -70,7 +68,6 @@ check diagnostics/names/testinterfaceandreceiverhints-10
 check diagnostics/names/testinterfaceandreceiverhints-9
 check diagnostics/names/testinvalidcallbackpreservesindependentdiagnost-1
 check diagnostics/names/testinvalidoperandsreportonce-4
-check diagnostics/names/testlistparityrejectinvalidcontracts-1
 check diagnostics/names/testmutationrejections-12
 check diagnostics/names/testnativemethodretainsgenericreceiverbounds-4
 check diagnostics/names/testpatternbindingadvisory-2

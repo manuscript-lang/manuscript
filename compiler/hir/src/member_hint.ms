@@ -295,6 +295,7 @@ export fn report_unknown_member(
 	ty UInt32,
 	member String,
 	on_field Bool = false,
+	unmet String = "",
 ) Void {
 	names := member_names(cx, ty)
 	var hint = ""
@@ -306,7 +307,9 @@ export fn report_unknown_member(
 		null
 	}
 
-	if before != null {
+	if not unmet.is_empty() {
+		hint = unmet.clone()
+	} else if before != null {
 		hint = before
 	} else if payload != null {
 		hint = payload
