@@ -12,7 +12,7 @@ import (
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret from "./cl_ffi.ms",
-	described_count, described_kinds from "@mir/described.ms",
+	described_count, described_kinds, is_desc_kind from "@mir/described.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
@@ -42,7 +42,7 @@ import (
 	is_boxed_opt,
 	mir_result_err,
 	mir_result_ok from "@mir/mir.ms",
-	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
+	NS_ADDR_IN, NS_ADDR_MUT from "@natives/native_sigs.ms",
 )
 
 export TY_ERROR_VAL UInt32 := 15
@@ -468,7 +468,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		is_var := p < f.param_is_var.length() and f.param_is_var[p]
 
 		// A generic native's type descriptors come before the operand they describe.
-		while ki < limit and kinds[ki] == NS_VALUE_DESC {
+		while ki < limit and is_desc_kind(kinds[ki]) {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 			ki += 1
 		}
@@ -506,7 +506,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		}
 	}
 
-	while ki < limit and kinds[ki] == NS_VALUE_DESC {
+	while ki < limit and is_desc_kind(kinds[ki]) {
 		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		ki += 1
 	}
