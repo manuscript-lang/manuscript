@@ -62,6 +62,22 @@ fn hints(cx Checker, actual, expected UInt32) String {
 		return f"{out}; this is a method, not a property; call it with parentheses to get its {type_show(cx.hir, expected)} result, as in `xs.length()`"
 	}
 
+	if actual != expected {
+		exp_name := type_show(cx.hir, expected)
+
+		if exp_name == type_show(cx.hir, actual) {
+			exp_file := cx.type_home_file(expected)
+			act_file := cx.type_home_file(actual)
+			if (
+				not exp_file.is_empty()
+				and not act_file.is_empty()
+				and exp_file != act_file
+			) {
+				return f"{out}; these are two different types both named {exp_name}: the expected one is declared in {exp_file}, the found one is declared in {act_file}"
+			}
+		}
+	}
+
 	return out.clone()
 }
 

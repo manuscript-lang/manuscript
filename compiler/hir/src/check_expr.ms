@@ -5463,6 +5463,27 @@ fn check_type_apply_call(
 	if f_id != null {
 		cx.call_span = span.clone()
 
+		if (
+			all_ok
+			and f_id.to_int() < cx.fn_decl_nodes.length()
+			and f_id.to_int() < cx.body_mod_ids.length()
+		) {
+			decl := cx.fn_decl_nodes[f_id.to_int()]
+			mi := cx.body_mod_ids[f_id.to_int()]
+
+			if decl != AST_NONE and mi < cx.mod_asts.length() {
+				callee_ast := cx.mod_asts[mi].clone()
+				infos := callee_ast.type_param_info(decl)
+				void report_unmet_type_bounds(
+					cx,
+					callee_ast,
+					infos,
+					targs,
+					span.clone(),
+				)
+			}
+		}
+
 		mono_fid := if all_ok {
 			instantiate_func(cx, f_id, targs)
 		} else {
