@@ -1230,9 +1230,9 @@ fn register_tests(
 			} else {
 				raw_name.clone()
 			}
-			if res_void == TY_ERROR { res_void = cx.make_result_ty(
-				TY_VOID
-			) }
+			if res_void == TY_ERROR {
+				res_void = cx.make_result_ty(TY_VOID)
+			}
 
 			tid := cx.hir.funcs.length().to_uint32() or 0
 			t_sym := f"__ms_test_{test_fids.length()}"
