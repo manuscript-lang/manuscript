@@ -4,7 +4,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 
 	map_project from "./map_calls.ms",
-	map_render from "./map_render.ms",
+	canonical_view, map_render from "./map_render.ms",
 	check_project_hir_tests from "@hir/check_project.ms",
 	load_project_with_tests from "@project/loader.ms",
 )
@@ -55,4 +55,10 @@ test "renders the flow, scope and tasks views as the recorded fixtures" {
 	check_fixture("diagram-tasks", "tasks", entity: "main")?
 	check_fixture("diagram-flow-rich", "flow", 2, entity: "main")?
 	check_fixture("diagram-scope-rich", "scope", 2, entity: "main")?
+}
+
+test "a view alias names the view it stands for" {
+	expect_equal(canonical_view("class"), "types")?
+	expect_equal(canonical_view("mutability"), "ownership")?
+	expect_equal(canonical_view("calls"), "calls")?
 }

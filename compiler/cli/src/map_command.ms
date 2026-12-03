@@ -21,12 +21,13 @@ import (
 	load_checked,
 	load_checked_overlay from "./check_file.ms",
 	diff_parse from "@tooling/diff.ms",
+	inspect_document from "@tooling/inspect.ms",
 	map_project, module_paths from "@tooling/map_calls.ms",
 	MapModel from "@tooling/map_facts.ms",
 	map_hints from "@tooling/map_hints.ms",
 	PageChanges, PageSource, page_data, page_html from "@tooling/map_html.ms",
 	PAGE_BODY from "@tooling/map_page.ms",
-	MapOutput, map_render from "@tooling/map_render.ms",
+	MapOutput, canonical_view, map_render from "@tooling/map_render.ms",
 	diff_report,
 	project_report,
 	report_render,
@@ -40,7 +41,7 @@ import (
 
 VIEWS := [
 	"overview", "calls", "effects", "errors", "modules", "flow", "scope", "tasks",
-	"types", "world", "ownership", "class", "mutability", "review"
+	"types", "world", "ownership", "class", "mutability", "review", "inspect"
 ]
 
 type MapOptions {
@@ -212,11 +213,32 @@ fn html_page(
 	return ok(MapOutput(true, page_html(PAGE_BODY, data)))
 }
 
+// What is wrong with options that `ms map --view inspect` does not take, or null.
+fn inspect_problem(options MapOptions) String? {
+	shown := "map --view inspect"
+	if options.all or not options.explain.is_empty() or not options.effect.is_empty() {
+		return f"--all, --explain, and --effect are valid only for ms map --view review, not ms {shown}; run 'ms help map' for its options"
+	}
+	if not options.format.is_empty() {
+		return f"--format is valid only for ms map, not ms {shown}; run 'ms help map' for its options"
+	}
+	if (
+		options.depth != 0
+		or not options.entity.is_empty()
+		or not options.diff.is_empty()
+	) {
+		return f"--view, --entity, --depth, and --diff are valid only for ms map, not ms {shown}; run 'ms help map' for its options"
+	}
+
+	return null
+}
+
 // What is wrong with the combination of options, as the C `ms map` words it, or null.
 fn option_problem(options MapOptions) String? {
 	if not options.view.is_empty() and not VIEWS.contains(options.view) {
 		return f"unknown --view \"{options.view}\" for ms map; use overview, calls, effects, errors, modules, flow, scope, tasks, types, ownership"
 	}
+	if options.view == "inspect" { return inspect_problem(options) }
 
 	review_formats := if options.view == "review" { ["markdown", "json"] } else { [] }
 	if (
@@ -257,7 +279,11 @@ fn run_map(given MapOptions) Int! {
 	}
 
 	var options = given.clone()
-	if options.view.is_empty() { options.view = "calls" }
+	options.view = if options.view.is_empty() {
+		"calls"
+	} else {
+		canonical_view(options.view)
+	}
 
 	report := check_file_report(options.file, options.json, false)
 
@@ -294,6 +320,16 @@ fn run_map(given MapOptions) Int! {
 
 	rendered := if options.view == "review" {
 		review_text(options, model, outcome)?
+	} else if options.view == "inspect" {
+		MapOutput(
+			true,
+			inspect_document(
+				project.graph.clone(),
+				project.hir.clone(),
+				model,
+				root,
+			)?,
+		)
 	} else if options.format == "html" {
 		html_page(project, model, root, changes)?
 	} else {
