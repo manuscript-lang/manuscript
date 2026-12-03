@@ -1,7 +1,7 @@
 // Format-1 JSON report and CLI outcome helpers for `ms fmt`.
 // Exact parity with src/cli/fmt_command.c.
 import (
-	offset_to_pos, phase_entry, plain_entry from "./diag_fmt.ms",
+	TextFix, offset_to_pos, phase_entry, plain_entry from "./diag_fmt.ms",
 	format_source from "./fmt.ms",
 	JsonEntry from "./json_document.ms",
 )
@@ -39,6 +39,15 @@ export fn format_file_outcome(
 			pos := offset_to_pos(input, diag.span.start)
 			has_end := diag.span.end > diag.span.start
 			end_pos := if has_end { offset_to_pos(input, diag.span.end) } else { pos.clone() }
+			fix TextFix? := if diag.has_fix {
+				TextFix(
+					diag.fix_span.start,
+					diag.fix_span.end,
+					diag.fix_replacement.clone(),
+				)
+			} else {
+				null
+			}
 			entry := phase_entry(
 				display,
 				"parse",
@@ -46,7 +55,7 @@ export fn format_file_outcome(
 				pos,
 				has_end,
 				end_pos,
-				null,
+				fix,
 				input,
 			)
 			msg := f"{display}:{pos.line}:{pos.column}: parse: {diag.message}\nfmt only formats source that parses; fix the syntax error above, then re-run ms fmt {display}"
