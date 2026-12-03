@@ -70,6 +70,7 @@ import (
 	ast_new from "./ast.ms",
 	NO_BITWISE_HINT from "./lex_helpers.ms",
 	lex from "./lexer.ms",
+	ASSIGN_TARGET_MSG,
 	CLOSURE_FN_ARROW_MSG,
 	CLOSURE_FN_BLOCK_MSG,
 	CLOSURE_ONE_LINE_MSG,
@@ -91,6 +92,7 @@ import (
 	INTERFACE_EMPTY_MSG,
 	INTERFACE_MEMBER_MSG,
 	MATCH_GUARD_MSG,
+	NO_DEFAULT_MSG,
 	PATTERN_PIPE_MSG,
 	RANGE_CHAIN_MSG,
 	SLICE_MSG,
@@ -102,7 +104,10 @@ import (
 	describe_expected_kind,
 	describe_token,
 	end_hint,
+	expression_hint,
 	foreign_decl_advice,
+	foreign_keyword_advice,
+	need_name_hint,
 	need_token_hint,
 	pipe_step_error from "./parse_diag.ms",
 	Diagnostic, Span from "./span.ms",
@@ -368,8 +373,46 @@ fn var Parser.expect(kind UInt8, _what String) Bool {
 	exp_str := describe_expected_kind(kind)
 	found_str := describe_token(found_kind, found_text)
 	hint := need_token_hint(kind, prev_kind, found_kind, found_text)
+
+	// An operator-and-`=` token is the operator then the `=`, which is how it is named.
+	op_kind := self.compound_operator(found_kind)
+
+	if op_kind != TK_INVALID {
+		at := self.cur_span()
+		self.error_at(
+			Span(self.file, at.start, at.start + 1),
+			f"expected {exp_str}, found {describe_token(op_kind, "")}{hint}",
+		)
+		return false
+	}
+
 	self.error(f"expected {exp_str}, found {found_str}{hint}")
 	return false
+}
+
+// The name a declaration is called; a word the language keeps, or anything else, is
+// reported and the declaration goes on unnamed.
+fn var Parser.expect_name() UInt32 {
+	found_kind := self.peek()
+	if found_kind == TK_IDENT or found_kind == TK_FIXTURE {
+		return self.intern_advance()
+	}
+
+	found_text := self.peek_word()
+	self.error(
+		f"expected a name, found {describe_token(found_kind, found_text)}{need_name_hint(found_kind, found_text)}"
+	)
+	return 0
+}
+
+fn Parser.compound_operator(kind UInt8) UInt8 {
+	if kind == TK_PLUS_EQ { return TK_PLUS }
+	if kind == TK_MINUS_EQ { return TK_MINUS }
+	if kind == TK_STAR_EQ { return TK_STAR }
+	if kind == TK_SLASH_EQ { return TK_SLASH }
+	if kind == TK_PERCENT_EQ { return TK_PERCENT }
+
+	return TK_INVALID
 }
 
 // Whether token `i` is the first thing on its line and sits in column 0.
@@ -963,6 +1006,9 @@ fn var Parser.parse_import_clause(
 		if is_contextual_name(self.peek()) {
 			orig = self.intern_advance()
 			alias = orig
+		} else {
+			_name := self.expect_name()
+			return
 		}
 
 		if self.peek() == TK_IDENT and self.peek_word() == "as" {
@@ -1011,6 +1057,7 @@ fn var Parser.parse_param_group(
 	pdefaults,
 	pmodes,
 	pstarts List[UInt32],
+	defaults Bool = true,
 ) Void {
 	var is_var = false
 	var mode UInt32 = 0
@@ -1025,6 +1072,11 @@ fn var Parser.parse_param_group(
 	var names = List[UInt32]()
 	var starts = List[UInt32]()
 	var last_name_idx = self.pos
+
+	if self.peek() == TK_SELF {
+		_reserved := self.expect_name()
+		return
+	}
 
 	if is_contextual_name(self.peek()) {
 		last_name_idx = self.pos
@@ -1127,6 +1179,7 @@ fn var Parser.parse_param_group(
 	var def_node = AST_NONE
 
 	if self.peek() == TK_EQ {
+		if not defaults { self.error(NO_DEFAULT_MSG) }
 		self.pos += 1
 		def_node = self.parse_expr(1)
 	}
@@ -1429,7 +1482,7 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 	start := self.cur_span().start
 	self.pos += 1  // `type`
 
-	name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
+	name_id := self.expect_name()
 	tparams := self.parse_type_params()
 
 	if is_extern and self.peek() != TK_LBRACE {
@@ -1576,7 +1629,7 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 	start := self.cur_span().start
 	self.pos += 1  // `enum`
 
-	name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
+	name_id := self.expect_name()
 	tparams := self.parse_type_params()
 	var cnames = List[UInt32]()
 	var ccounts = List[UInt32]()
@@ -1626,7 +1679,7 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 
 				while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
 					pbefore := self.pos
-					self.parse_param_group(pn, pt, ptn, pv, pd, pm, ps)
+					self.parse_param_group(pn, pt, ptn, pv, pd, pm, ps, false)
 					self.skip_newlines()
 
 					if self.peek() == TK_COMMA {
@@ -1712,7 +1765,7 @@ fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 	var marker = false
 	self.pos += 1  // `interface`
 
-	name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
+	name_id := self.expect_name()
 	tparams := self.parse_type_params()
 	var methods = List[UInt32]()
 
@@ -1789,8 +1842,11 @@ fn var Parser.parse_test_decl() UInt32 {
 	self.pos += 1  // `test` or `bench` or `fixture`
 
 	var name_id UInt32 = 0
+
 	if self.peek() == TK_STRING or is_contextual_name(self.peek()) {
 		name_id = self.intern_advance()
+	} else if self.peek() != TK_LBRACE and self.peek() != TK_LPAREN {
+		_name := self.expect(TK_STRING, "text in double quotes")
 	}
 
 	// Optional `fixture` params `fixture name(x Int) Type { ... }`
@@ -2596,6 +2652,17 @@ fn var Parser.parse_stmt() UInt32 {
 
 		rhs := self.parse_expr(1)
 		var value = rhs
+		target_tag := self.ast.tag(lhs)
+
+		if (
+			lhs != AST_NONE
+			and target_tag != NK_IDENT
+			and target_tag != NK_MEMBER
+			and target_tag != NK_INDEX
+		) {
+			self.error_at(self.tok_span(start_tok), ASSIGN_TARGET_MSG)
+			return AST_NONE
+		}
 
 		if op_tok != TK_EQ {
 			ex := self.ast.push_extra(lhs)
@@ -2630,7 +2697,13 @@ fn var Parser.parse_stmt() UInt32 {
 		and lhs != AST_NONE
 		and not self.is_statement_expr(lhs)
 	) {
-		msg := if self.peek() == TK_COMMA { COMMA_STATEMENT_MSG } else { STANDALONE_MSG }
+		var msg = if self.peek() == TK_COMMA { COMMA_STATEMENT_MSG.clone() } else { STANDALONE_MSG.clone() }
+
+		if self.ast.tag(lhs) == NK_IDENT {
+			foreign := foreign_keyword_advice(self.tok_text(start_tok))
+			if foreign != null { msg = foreign }
+		}
+
 		self.error_at(self.tok_span(start_tok), msg)
 		return AST_NONE
 	}
@@ -2800,19 +2873,14 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 	var compared = false
 
 	while true {
-		// Allow continuation across newlines inside `(...)` or when next non-nl is `|`
-		// or `or`/`and`
+		// Allow continuation across newlines inside `(...)` or when the next line
+		// starts with `|` or `.`; a line that starts with `and` or `or` begins a new
+		// statement.
 		saved := self.pos
 
 		if self.peek() == TK_NEWLINE {
 			nxt := self.peek_non_nl()
-			if (
-				self.paren_depth > 0
-				or nxt == TK_PIPE
-				or nxt == TK_DOT
-				or nxt == TK_AND
-				or nxt == TK_OR
-			) {
+			if (self.paren_depth > 0 or nxt == TK_PIPE or nxt == TK_DOT) {
 				self.skip_newlines()
 			}
 		}
@@ -3524,8 +3592,9 @@ fn var Parser.parse_primary() UInt32 {
 	}
 
 	found_str := describe_token(self.peek(), self.peek_word())
+	before := if self.pos > 0 { self.tokens.kinds[self.pos - 1] } else { TK_EOF }
 	self.error(
-		f"expected an expression, found {found_str}; write a value, name, call, or literal here"
+		f"expected an expression, found {found_str}; {expression_hint(self.peek(), before, self.peek_word())}"
 	)
 	self.pos += 1
 	return AST_NONE

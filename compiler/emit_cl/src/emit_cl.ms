@@ -62,6 +62,7 @@ import (
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
 	MOP_LIST_SORT_CMP,
+	MOP_STR_SCALAR_AT,
 	MOP_UNWINDING,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
@@ -275,6 +276,8 @@ fn emit_cl_func(
 
 	unwind_ptr UInt32 := if f.ops.contains(
 		MOP_UNWINDING
+	) or f.ops.contains(
+		MOP_STR_SCALAR_AT
 	) { unwinding_address(b) } else { 0 }
 	ms_cl_jump(b, blks[0], empty)
 

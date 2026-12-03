@@ -565,3 +565,23 @@ test "range analysis elides checked addition in bounded loops while keeping unbo
 	// Unbounded parameter addition retains overflow check.
 	expect_true(has_op(opt.funcs[find_func(opt, "add_param")], MOP_ADD_CHK))?
 }
+
+test "range analysis sees the code a call brings in when the call is inlined" {
+	src := """
+		fn bump(x Int) Int => x + 1
+
+		export fn bump_all() Int {
+			var t = 0
+			for i in 0..1000 {
+				t = bump(i)
+			}
+			return t
+		}
+	"""
+	mir := lower_hir(check_ast(parse(0, src)))
+	opt := optimize_mir(mir)?
+	expect_equal(verify_mir(opt).length(), 0)?
+
+	// `x + 1` is checked on its own, and proven once `i` is the bounded loop counter.
+	expect_false(has_op(opt.funcs[find_func(opt, "bump_all")], MOP_ADD_CHK))?
+}

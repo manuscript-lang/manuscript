@@ -3,9 +3,9 @@ import (
 	NS_KEY_DESC,
 	NS_SHAPE,
 	NS_VALUE_DESC,
-	NS_VAL_DESC,
-	native_sigs
-) from "./native_sigs.ms"
+	NS_VAL_DESC from "./native_sig_types.ms",
+	native_sigs from "./native_sigs.ms",
+)
 
 // The parameter kinds of each native that takes a type descriptor of a generic value
 // (`msrt_promise_put`) or a shape table (`msstd_json_decode`), by name: a call to one

@@ -172,6 +172,9 @@ export type Checker {
 	// Written bindings that may go unread: the local's declaring site, and what reads
 	// there saw.
 	local_sites List[String] = []
+	// The block nesting each local was declared at (parameters and the body's own
+	// statements share one).
+	local_depths List[Int] = []
 	binding_sites List[Span] = []
 	binding_names List[String] = []
 	site_reads Map[String, UInt8] = Map[String, UInt8]()
@@ -1092,13 +1095,14 @@ fn var Checker.bump_purity(p UInt8) Void {
 fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
 	id := self.local_names.length().to_uint32() or 0
 	self.local_names.append(name.clone())
-
-	if id.to_int() < self.local_sites.length() {
-		self.local_sites[id.to_int()] = ""
-	} else {
+	while self.local_sites.length() <= id.to_int() {
 		self.local_sites.append("")
 	}
-
+	while self.local_depths.length() <= id.to_int() {
+		self.local_depths.append(0)
+	}
+	self.local_sites[id.to_int()] = ""
+	self.local_depths[id.to_int()] = self.scope_locals.length()
 	self.local_types.append(ty)
 	self.local_mut.append(mutable)
 	self.locals[name.clone()] = id
@@ -1108,26 +1112,75 @@ fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
 	return id
 }
 
+fn Checker.block_depth() Int {
+	if self.scope_locals.is_empty() { return 1 }
+	return self.scope_locals.length()
+}
+
+// The written name of a binding whose statement starts at `stmt_span`, after its `var`
+// or `for` keyword if it has one.
+fn Checker.name_span(stmt_span Span, name String, keyword Bool) Span {
+	var at = stmt_span.start
+
+	if keyword and stmt_span.file.to_int() < self.sources.length() {
+		bytes := self.sources[stmt_span.file.to_int()].view_bytes()
+		while (
+			bytes.get_or(at.to_int(), 32) != 32
+			and bytes.get_or(at.to_int(), 32) != 9
+		) { at += 1 }
+		while bytes.get_or(at.to_int(), 0) == 32 or bytes.get_or(
+			at.to_int(),
+			0,
+		) == 9 { at += 1 }
+	}
+
+	return Span(stmt_span.file, at, at + (name.length().to_uint32() or 0))
+}
+
+// A binding written inside a block that reuses the name of one from an enclosing block.
+fn var Checker.check_shadow(
+	name String,
+	depth Int,
+	move stmt_span Span,
+	keyword Bool,
+) Void {
+	if name.starts_with("_") or name == "self" or name.starts_with("__") { return }
+
+	// The library's own sources are not kept, and are not held to this.
+	file := stmt_span.file.to_int()
+	if file >= self.sources.length() or self.sources[file].is_empty() { return }
+
+	prev := self.locals.get(name)
+	if prev == null or self.local_depths.length() <= prev.to_int() { return }
+
+	// A block's names stay in `locals` after it closes: only a parameter or a name in
+	// an open block counts.
+	raw := self.local_depths[prev.to_int()]
+	if (if raw < 1 { 1 } else { raw }) >= depth { return }
+	if raw > 0 and not self.scope_locals.any(frame => frame.contains(prev)) { return }
+
+	self.report(
+		self.name_span(stmt_span, name, keyword),
+		"MS3000",
+		f"binding {name} shadows an outer binding of the same name; rename one of them, or assign to the outer 'var'",
+	)
+}
+
+// A loop variable, which belongs to the loop's block.
+fn var Checker.declare_loop_var(name String, ty UInt32, move stmt_span Span) UInt32 {
+	depth := self.block_depth() + 1
+	self.check_shadow(name, depth, stmt_span, true)
+
+	id := self.declare_local(name, ty, false)
+	self.local_depths[id.to_int()] = depth
+	return id
+}
+
 fn var Checker.track_binding(lid UInt32, move stmt_span Span) Void {
 	name := self.local_names[lid.to_int()].clone()
 	if name.starts_with("_") { return }
 
-	// The name follows a `var` keyword and the blanks after it.
-	var at = stmt_span.start
-
-	if self.local_mut[lid.to_int()] and stmt_span.file.to_int() < self.sources.length() {
-		bytes := self.sources[stmt_span.file.to_int()].view_bytes()
-
-		if bytes.get_or(at.to_int(), 0) == 118 {
-			at += 3
-			while (
-				bytes.get_or(at.to_int(), 0) == 32
-				or bytes.get_or(at.to_int(), 0) == 9
-			) { at += 1 }
-		}
-	}
-
-	span := Span(stmt_span.file, at, at + (name.length().to_uint32() or 0))
+	span := self.name_span(stmt_span, name, self.local_mut[lid.to_int()])
 	key := f"{span.file}:{span.start}"
 	self.local_sites[lid.to_int()] = key.clone()
 	if self.site_reads.contains(key) { return }

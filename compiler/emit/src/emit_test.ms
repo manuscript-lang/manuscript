@@ -34,6 +34,7 @@ import (
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
+	MOP_STR_LINE_AT,
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SPLIT_FRAME,
 	MOP_WRAP_MUL,
@@ -448,6 +449,7 @@ test "scalar_at reads an ASCII byte in line" {
 	def := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
 	ex := f.push_extra(off)
 	_d := f.push_extra(def)
+	_h := f.push_extra(def)
 	r := f.emit(bb, MOP_STR_SCALAR_AT, MIR_TY_INT, t, ex, span_none())
 	f.terminate(bb, MOP_RET, r, 0, span_none())
 
@@ -468,4 +470,26 @@ test "a list that reserves room is built with its capacity" {
 		MirModule(funcs: [f], list_elems: [MIR_TY_INT], uses_runtime: true)
 	)
 	expect_true(ir.contains("call void @ms_list_reserve("))?
+}
+
+test "a lines walk asks the runtime once for a line and the next offset" {
+	var f = mir_func_new(
+		"lines_demo",
+		false,
+		2,
+		[MIR_TY_STRING, MIR_TY_INT],
+		MIR_TY_INT,
+	)
+	bb := f.new_block()
+	t := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, span_none())
+	at := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, span_none())
+	nx := f.emit(bb, MOP_LOCAL_ADDR, MIR_TY_INT, 1, 0, span_none())
+	ex := f.push_extra(at)
+	_n := f.push_extra(nx)
+	_l := f.emit(bb, MOP_STR_LINE_AT, MIR_TY_STRING, t, ex, span_none())
+	z := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
+	f.terminate(bb, MOP_RET, z, 0, span_none())
+
+	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: true))
+	expect_true(ir.contains("call void @msrt_string_line_at("))?
 }

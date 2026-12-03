@@ -17,7 +17,7 @@ import (
 	encode from "./protocol.ms",
 	Position, line_starts, offset_at, range_between from "./text.ms",
 	project_root from "./workspace.ms",
-	is_prelude_type_name from "@hir/resolve_diag.ms",
+	is_prelude_type_name from "@hir/resolve_prelude.ms",
 	find_enclosing_manifest, load_manifest from "@project/manifest.ms",
 	find_stdlib_root from "@project/stdlib.ms",
 	NK_CONST_DECL,
