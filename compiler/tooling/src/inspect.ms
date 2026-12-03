@@ -11,15 +11,19 @@ import (
 	directives_above, directives_header, source_lines from "./effect_directives.ms",
 	decl_name, is_exported from "./guide.ms",
 	json_compact, json_pretty from "./json_out.ms",
-	type_at, type_indexes from "./lint_types.ms",
 	children from "./lint_walk.ms",
-	declared_at, owner_of, relative from "./map_calls.ms",
+	declared_at,
+	interface_label,
+	method_label,
+	owner_of,
+	relative from "./map_calls.ms",
 	MapFact, MapModel, fact_key, written_name from "./map_facts.ms",
 	is_recv_move_flag from "@hir/check_helpers.ms",
 	HK_CALL,
 	HK_ENUM_INIT,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
+	HK_IFACE_CALL,
 	HK_LIST_NEW,
 	HK_LOCAL_DEF,
 	HK_MAP_NEW,
@@ -301,11 +305,17 @@ fn collect_calls(
 	var seen = Set[String]()
 	var reached = Set[String]()
 	names := member_names(graph, paths)
+	var synthetic = Set[UInt32]()
+	for call in hir.synthetic_calls {
+		synthetic.add(call)
+	}
 
 	for n in 1..hir.tags.length() {
 		tag := hir.tags[n]
+		if synthetic.contains(n.to_uint32() or 0) { continue }
 		if (
 			tag != HK_CALL
+			and tag != HK_IFACE_CALL
 			and tag != HK_PRINT
 			and tag != HK_STRUCT_INIT
 			and tag != HK_ENUM_INIT
@@ -335,6 +345,9 @@ fn collect_calls(
 
 		if tag == HK_PRINT {
 			target = "@std/core.ms#fn#print"
+		} else if tag == HK_IFACE_CALL {
+			target = interface_label(hir, n)
+			kind = "operation"
 		} else if tag == HK_CALL {
 			callee := hir.funcs[hir.a[n].to_int()]
 			cfile := callee.span.file.to_int()
@@ -345,6 +358,9 @@ fn collect_calls(
 
 				target = model.facts[at].key.clone()
 				if at >= 0 and model.facts[at].kind == "method" { kind = "operation" }
+			} else if method_label(hir, callee) != null {
+				target = method_label(hir, callee) or ""
+				kind = "operation"
 			} else {
 				target = f"{library_path(graph, graph.modules[cfile].path)}#fn#{written_name(callee.name)}"
 			}
@@ -399,7 +415,7 @@ fn member_names(graph ProjectGraph, paths List[String]) Map[String, Int] {
 }
 
 // The method calls the checker resolved to no function: operations of built-in types,
-// reported as `Receiver.name`.
+// reported as `Receiver.name` from the operation it recorded on the call's node.
 fn collect_operations(
 	graph ProjectGraph,
 	hir HirModule,
@@ -409,43 +425,29 @@ fn collect_operations(
 	reached Set[String],
 	var out List[Site],
 ) Void {
-	indexes := type_indexes(hir)
+	for node in hir.operations.keys().sorted() {
+		span := hir.spans[node.to_int()]
+		m := span.file.to_int()
+		if m >= paths.length() or paths[m].is_empty() { continue }
+		if reached.contains(
+			f"{m}:{span.start}"
+		) { continue }
 
-	for m in 0..graph.modules.length() {
-		if paths[m].is_empty() or m >= indexes.length() { continue }
+		offset := span.start.to_int()
+		owner := owner_of(model, paths[m], offset)
+		if owner < 0 { continue }
 
-		ast := graph.modules[m].ast
-
-		for i in 1..ast.tags.length() {
-			node := i.to_uint32() or 0
-			if ast.tag(node) != NK_CALL_EXPR or ast.tag(
-				ast.lhs(node)
-			) != NK_MEMBER { continue }
-
-			span := ast.span(node)
-			if reached.contains(f"{m}:{span.start}") { continue }
-
-			receiver := ast.span(ast.lhs(ast.lhs(node)))
-			ty := type_at(indexes[m], receiver.start, receiver.end)
-			if ty.is_empty() { continue }
-
-			offset := ast.span(ast.lhs(node)).start.to_int()
-			owner := owner_of(model, paths[m], offset)
-			if owner < 0 { continue }
-
-			name := ast.strings.get(ast.rhs(ast.lhs(node))).clone()
-			out.append(
-				Site(
-					f"{paths[m]}#call#{offset}",
-					model.facts[owner].key.clone(),
-					f"{ty}.{name}",
-					"operation",
-					paths[m].clone(),
-					graph.modules[m].source.clone(),
-					offset,
-				)
+		out.append(
+			Site(
+				f"{paths[m]}#call#{offset}",
+				model.facts[owner].key.clone(),
+				(hir.operations.get(node) or "").clone(),
+				"operation",
+				paths[m].clone(),
+				graph.modules[m].source.clone(),
+				offset,
 			)
-		}
+		)
 	}
 }
 
