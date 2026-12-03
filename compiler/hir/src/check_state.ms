@@ -117,6 +117,7 @@ export type Checker {
 	current_ret UInt32
 	current_purity UInt8
 	loop_depth Int
+	local_temp List[Bool] = []
 	narrowed Map[String, UInt32] = Map[String, UInt32]()
 	enum_index Map[String, UInt32] = Map[String, UInt32]()
 	pending_funcs List[UInt32] = []
@@ -468,7 +469,7 @@ fn var Checker.emit_close_for_val(
 
 	if not has_local {
 		tag_n := self.hir.tags.length()
-		lid = self.declare_local(f"__cl_{tag_n}", ty, true)
+		lid = self.declare_temp(f"__cl_{tag_n}", ty, true)
 		self.moved_locals[lid] = true
 		pre.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, lid, val_h, span.clone()))
 	}
@@ -565,7 +566,7 @@ fn var Checker.emit_close_for_val(
 	if is_list_ty(ty) {
 		ety := self.list_elem(ty)
 		tag_n := self.hir.tags.length()
-		idx_id := self.declare_local(f"__cli_{tag_n}", TY_INT, true)
+		idx_id := self.declare_temp(f"__cli_{tag_n}", TY_INT, true)
 		self.moved_locals[idx_id] = true
 
 		g_l0 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
@@ -603,9 +604,9 @@ fn var Checker.emit_close_for_val(
 		vt := self.map_val(ty)
 		klty := self.intern_list_ty(kt)
 		tag_n := self.hir.tags.length()
-		ks_id := self.declare_local(f"__cmk_{tag_n}", klty, false)
-		idx_id := self.declare_local(f"__cmi_{tag_n}", TY_INT, true)
-		len_id := self.declare_local(f"__cml_{tag_n}", TY_INT, false)
+		ks_id := self.declare_temp(f"__cmk_{tag_n}", klty, false)
+		idx_id := self.declare_temp(f"__cmi_{tag_n}", TY_INT, true)
+		len_id := self.declare_temp(f"__cml_{tag_n}", TY_INT, false)
 		self.moved_locals[ks_id] = true
 		self.moved_locals[idx_id] = true
 		self.moved_locals[len_id] = true
@@ -939,12 +940,23 @@ fn var Checker.bump_purity(p UInt8) Void {
 }
 
 fn var Checker.declare_local(name String, ty UInt32, mutable Bool) UInt32 {
+	return self.declare(name, ty, mutable, false)
+}
+
+// A local the compiler makes for itself: no name in the program refers to it, and no
+// scope closes it.
+fn var Checker.declare_temp(name String, ty UInt32, mutable Bool) UInt32 {
+	return self.declare(name, ty, mutable, true)
+}
+
+fn var Checker.declare(name String, ty UInt32, mutable, temp Bool) UInt32 {
 	id := self.local_names.length().to_uint32() or 0
 	self.local_names.append(name.clone())
 	self.local_types.append(ty)
 	self.local_mut.append(mutable)
+	self.local_temp.append(temp)
 	self.locals[name.clone()] = id
-	if not self.scope_locals.is_empty() and not name.starts_with("__") {
+	if not self.scope_locals.is_empty() and not temp {
 		self.scope_locals[self.scope_locals.length() - 1].append(id)
 	}
 	return id
@@ -1002,7 +1014,7 @@ fn var Checker.emit_return_with_closes(
 		and etag != HK_INT_LIT
 		and etag != HK_STR_LIT
 	) {
-		tmp := self.declare_local("__ret", ety, false)
+		tmp := self.declare_temp("__ret", ety, false)
 		stmts.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, tmp, expr, span.clone()))
 		value = self.hir.add_node(HK_LOCAL_GET, ety, tmp, 0, span.clone())
 	}

@@ -168,6 +168,8 @@ export type Flow {
 	copies List[Bool]
 	mutable List[Bool]
 	kept List[Bool]
+	// Locals the compiler made for itself.
+	temps List[Bool]
 }
 
 // The block control reaches by returning; it has no events.
@@ -741,6 +743,10 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	if self.flow.copies[into.to_int()] or self.cloned[value.to_int()] { return false }
 
 	vtag := self.hir.tag(value)
+
+	// A compiler temporary copies elements for sorting and the like: only a bare name
+	// is a view for it.
+	if self.flow.temps[into.to_int()] and vtag != HK_LOCAL_GET { return false }
 	if vtag == HK_STRUCT_INIT or vtag == HK_CALL {
 		return self.bind_looking(into, value, node)
 	}
@@ -992,6 +998,12 @@ export fn build(hold hir HirModule, hold func HirFunc, move cloned List[Bool]) F
 			func.local_types.map(t => type_copies(hir, t)),
 			func.local_mut.clone(),
 			(0..func.local_types.length()).map(i => is_kept_param(func, i)),
+			(0..func.local_types.length()).map(
+				i => (
+					i < func.local_temp.length()
+					and func.local_temp[i]
+				)
+			),
 		),
 		cur: 0,
 		scopes: List[List[UInt32]](),

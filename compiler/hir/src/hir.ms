@@ -209,6 +209,9 @@ export type HirFunc {
 	recv_move Bool = false
 	// Locals backed by a borrowed pointer slot (non-escaping closure var captures).
 	local_is_ptr List[Bool] = []
+	// Locals the compiler made for itself (a scrutinee, a loop counter, a return slot):
+	// no name in the program refers to them. Empty means none.
+	local_temp List[Bool] = []
 	// An extern: the `// ms: words NUMBER TEXT` header lines of the file that declares
 	// it, one per line, which word a failed status differently from the usual.
 	status_words String = ""

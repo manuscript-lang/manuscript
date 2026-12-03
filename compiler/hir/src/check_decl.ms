@@ -512,6 +512,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.local_names.clear()
 		cx.local_types.clear()
 		cx.local_mut.clear()
+		cx.local_temp.clear()
 		cx.scope_locals.clear()
 		cx.moved_locals.clear()
 		cx.type_subst = cx.fn_substs[i].clone()
@@ -565,6 +566,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.hir.funcs[i].local_names = cx.local_names.clone()
 		cx.hir.funcs[i].local_types = cx.local_types.clone()
 		cx.hir.funcs[i].local_mut = cx.local_mut.clone()
+		cx.hir.funcs[i].local_temp = cx.local_temp.clone()
 		if cx.hir.funcs[i].exported {
 			cx.hir.summary.exports.append(
 				FnSummary(

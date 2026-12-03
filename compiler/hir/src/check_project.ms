@@ -782,6 +782,7 @@ fn record_decl_types(var cx Checker, mod Module, known Map[String, UInt32]) Void
 	cx.local_names.clear()
 	cx.local_types.clear()
 	cx.local_mut.clear()
+	cx.local_temp.clear()
 	cx.narrowed.clear()
 	cx.scope_locals.clear()
 	cx.moved_locals.clear()
@@ -866,6 +867,7 @@ fn check_all_defaults(
 			cx.local_names.clear()
 			cx.local_types.clear()
 			cx.local_mut.clear()
+			cx.local_temp.clear()
 			cx.narrowed.clear()
 			cx.scope_locals.clear()
 			cx.moved_locals.clear()
@@ -942,6 +944,7 @@ fn check_all_defaults(
 		cx.local_names.clear()
 		cx.local_types.clear()
 		cx.local_mut.clear()
+		cx.local_temp.clear()
 		cx.narrowed.clear()
 		cx.scope_locals.clear()
 		cx.moved_locals.clear()
@@ -1455,6 +1458,7 @@ fn check_project_hir_opts(
 			cx.local_names.clear()
 			cx.local_types.clear()
 			cx.local_mut.clear()
+			cx.local_temp.clear()
 			cx.scope_locals.clear()
 			cx.moved_locals.clear()
 			cx.current_ret = cx.hir.funcs[i].ret_type
@@ -1506,6 +1510,7 @@ fn check_project_hir_opts(
 			cx.hir.funcs[i].local_names = cx.local_names.clone()
 			cx.hir.funcs[i].local_types = cx.local_types.clone()
 			cx.hir.funcs[i].local_mut = cx.local_mut.clone()
+			cx.hir.funcs[i].local_temp = cx.local_temp.clone()
 		}
 
 		if specialised { break }
