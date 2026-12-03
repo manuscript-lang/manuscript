@@ -42,7 +42,7 @@ fn declared_on(cx Checker, head String) List[String] {
 }
 
 // The names a value of type `ty` has: fields, then the operations declared for it.
-fn member_names(cx Checker, ty UInt32) List[String] {
+export fn member_names(cx Checker, ty UInt32) List[String] {
 	var names = List[String]()
 
 	if is_struct_ty(ty) {
