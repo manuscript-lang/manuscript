@@ -206,13 +206,7 @@ export fn emit_list_truncate(
 		span.clone(),
 	)
 	f_msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, p_msg, n_str, span.clone())
-	panic_h := cx.extern_runtime_call(
-		"msrt_panic",
-		[TY_STRING],
-		TY_VOID,
-		[f_msg],
-		span.clone(),
-	)
+	panic_h := cx.panic_call(f_msg, span.clone())
 	fex := cx.hir.push_extra(panic_h)
 	_fe := cx.hir.push_extra(HIR_NONE)
 	chk_n := cx.hir.add_node(HK_IF, TY_VOID, bad_n, fex, span.clone())
@@ -264,7 +258,7 @@ export fn emit_drain_bounds_check(
 	m5 := cx.emit_str_lit(" and end ", span.clone())
 	m6 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m4, m5, span.clone())
 	m7 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m6, e_s, span.clone())
-	dp := cx.extern_runtime_call("msrt_panic", [TY_STRING], TY_VOID, [m7], span.clone())
+	dp := cx.panic_call(m7, span.clone())
 	dex := cx.hir.push_extra(dp)
 	_de := cx.hir.push_extra(HIR_NONE)
 	return cx.hir.add_node(HK_IF, TY_VOID, bad_r, dex, span)

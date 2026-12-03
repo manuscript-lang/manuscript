@@ -24,9 +24,9 @@ import (
 	HK_NULLABLE_WRAP,
 	HK_OR,
 	HK_STR_LIT,
-	HK_SUB_CHECKED from "./hir.ms",
+	HK_SUB_CHECKED,
+	HirStruct from "./hir.ms",
 	TY_BOOL,
-	TY_ERROR,
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
@@ -34,6 +34,7 @@ import (
 	TY_INT32,
 	TY_INT8,
 	TY_STRING,
+	TY_STRUCT_BASE,
 	TY_UINT16,
 	TY_UINT32,
 	TY_UINT64,
@@ -166,10 +167,31 @@ fn emit_checked_int_narrow(
 	return cx.emit_block_expr(res_ty, [d_v, if_h], span)
 }
 
+fn ensure_decimal_ty(var cx Checker) UInt32 {
+	found := cx.intrinsic_type_ids.get("Decimal")
+	if found != null { return found }
+
+	sid := cx.hir.structs.length().to_uint32() or 0
+	cx.hir.structs.append(
+		HirStruct(
+			id: sid,
+			name: "Decimal",
+			field_names: [],
+			field_types: [],
+			is_data: true,
+			is_word: true,
+		)
+	)
+
+	dty := TY_STRUCT_BASE + sid
+	cx.intrinsic_type_ids["Decimal"] = dty
+	return dty
+}
+
 // The exactly equal Decimal: an unsigned 64-bit value keeps its range, every other
 // integer widens to Int first.
 fn emit_int_to_decimal(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 {
-	dty := cx.intrinsic_type_ids.get("Decimal") or TY_ERROR
+	dty := ensure_decimal_ty(cx)
 	if rty == TY_UINT64 {
 		return cx.extern_runtime_call(
 			"msstd_decimal_from_uint",

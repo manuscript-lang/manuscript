@@ -44,13 +44,7 @@ fn emit_result_get(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 
 	m1 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m0, err_s, span.clone())
 	m2 := cx.emit_str_lit("; check is_ok first, or use get_or(default)", span.clone())
 	msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m1, m2, span.clone())
-	panic_h := cx.extern_runtime_call(
-		"msrt_panic",
-		[TY_STRING],
-		TY_VOID,
-		[msg],
-		span.clone(),
-	)
+	panic_h := cx.panic_call(msg, span.clone())
 	pex := cx.hir.push_extra(panic_h)
 	_pe := cx.hir.push_extra(HIR_NONE)
 	chk := cx.hir.add_node(HK_IF, TY_VOID, is_err, pex, span.clone())

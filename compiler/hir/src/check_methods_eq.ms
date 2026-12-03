@@ -375,15 +375,26 @@ export fn emit_to_string(
 		return cx.emit_str_lit("...", span)
 	}
 	if ety == TY_STRING { return eh }
+
 	if is_word_ty(cx, ety) {
-		return cx.extern_runtime_call(
-			"msrt_bigint_to_string",
-			[ety],
-			TY_STRING,
-			[eh],
-			span,
-		)
+		own := cx.lookup_method_fn(ety, "to_string")
+
+		if own != null {
+			cx.pending_funcs.append(own)
+
+			cex := cx.hir.push_extra(1)
+			_a := cx.hir.push_extra(eh)
+			return cx.hir.add_node(HK_CALL, TY_STRING, own, cex, span)
+		}
+
+		sym := if cx.hir.structs[struct_idx(ety)].name == "Decimal" {
+			"msstd_decimal_to_string"
+		} else {
+			"msrt_bigint_to_string"
+		}
+		return cx.extern_runtime_call(sym, [ety], TY_STRING, [eh], span)
 	}
+
 	if ety == TY_UINT64 {
 		return emit_int_method(cx, eh, ety, "to_string", [], span)
 	}

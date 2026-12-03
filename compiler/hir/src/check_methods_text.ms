@@ -731,13 +731,7 @@ fn emit_bytes_set(
 	)
 	m6 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m4, m5, span.clone())
 	m7 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m6, i_s, span.clone())
-	panic_h := cx.extern_runtime_call(
-		"msrt_panic",
-		[TY_STRING],
-		TY_VOID,
-		[m7],
-		span.clone(),
-	)
+	panic_h := cx.panic_call(m7, span.clone())
 	pex := cx.hir.push_extra(panic_h)
 	_pe := cx.hir.push_extra(HIR_NONE)
 	chk := cx.hir.add_node(HK_IF, TY_VOID, bad, pex, span.clone())
