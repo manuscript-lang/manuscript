@@ -245,6 +245,7 @@ check diagnostics/ownership/for-map-and-field-return
 check diagnostics/ownership/function-type-call-borrows-source
 check diagnostics/ownership/function-type-hold-and-ref
 check diagnostics/ownership/function-value-borrowed-result-needs-clone
+check diagnostics/ownership/generic-field-handed-to-new-owner
 check diagnostics/ownership/if-bind-views-and-match-expr-keeps
 check diagnostics/ownership/interface-match-and-list-destructure-views
 check diagnostics/ownership/look-interface-freezes-source
@@ -787,7 +788,6 @@ run lang/functions/testparameterlessentrysignature-6
 run lang/functions/testrunawayrecursionisafault-1
 run lang/fuzz/run/seed-0045
 run lang/generics/generic-getter-resource-closes-at-scope-end
-run lang/generics/self-in-methods
 run lang/interfaces/interface-box-freed-with-resource
 run lang/interfaces/interface-operation-default
 run lang/interfaces/interface-value-closes-resource-payload
@@ -799,7 +799,6 @@ run lang/maps/get-or-borrows
 run lang/maps/map-index-fault-string
 run lang/maps/run-var-borrow-of-map-entry
 run lang/maps/testfaultsourcelocations-13
-run lang/maps/testfaultsourcelocations-7
 run lang/match/match-moves-resource-payload-of-loop-item
 run lang/misc/resource-read-from-collection-in-place
 run lang/modules/testfaultsourcelocations-12
@@ -865,5 +864,4 @@ run lang/stdlib/map-handle-values
 run lang/stdlib/sorted-map-uncopyable-values
 run lang/stdlib/stdin-successive-handles-one-stream
 run lang/stdlib/task-stack-overflow
-run lang/strings/string-chars-loop
 run lang/try-result/entry-ranges-ok

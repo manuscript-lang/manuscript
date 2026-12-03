@@ -3138,7 +3138,7 @@ fn var Parser.parse_bracket_postfix(target UInt32) UInt32 {
 
 	// Disambiguate generic type args `List[Int](...)` / `Map[String, Int]()` vs index
 	// `xs[i]`
-	if self.looks_like_type_args() {
+	if self.looks_like_type_args(self.ast.tag(target) == NK_MEMBER) {
 		self.pos += 1
 
 		var targs = List[UInt32]()
@@ -3189,7 +3189,7 @@ fn var Parser.parse_bracket_postfix(target UInt32) UInt32 {
 	)
 }
 
-fn Parser.looks_like_type_args() Bool {
+fn Parser.looks_like_type_args(after_member Bool) Bool {
 	// Heuristic matching Manuscript's grammar: `[` followed by `&` or `fn(` or
 	// Uppercase, and closing `]` followed by `(` or `.` or `[`.
 	var i = self.pos + 1
@@ -3215,12 +3215,24 @@ fn Parser.looks_like_type_args() Bool {
 	if i >= self.tokens.length() { return false }
 
 	first := self.peek_at(1)
-	if first == TK_IDENT and self.peek_at(
-		2
-	) == TK_LPAREN { return false }
+	if first == TK_IDENT and self.peek_at(2) == TK_LPAREN { return false }
 
+	// `recv.method[T]` ends a value, so a member target also ends type arguments at a
+	// line, argument or block end.
 	after := self.tokens.kinds[i]
-	if not has_comma and after != TK_LPAREN and after != TK_DOT { return false }
+	ends_value := (
+		after == TK_NEWLINE
+		or after == TK_EOF
+		or after == TK_RPAREN
+		or after == TK_COMMA
+		or after == TK_RBRACE
+	)
+	if (
+		not has_comma
+		and after != TK_LPAREN
+		and after != TK_DOT
+		and not (after_member and ends_value)
+	) { return false }
 	if first == TK_AMP or first == TK_FN { return true }
 
 	if first == TK_IDENT {

@@ -1918,8 +1918,8 @@ fn bind_from_lambda(
 }
 
 // `recv.method[T]` written where a value is wanted: the parser reads `[T]` as an index
-// when no `(` or `.` follows, so a member target whose index names a type is the
-// method instantiated with that type argument.
+// when no `(` or `.` follows and the type is a bare name, so a member target whose
+// index names a type is the method instantiated with that type argument.
 fn generic_method_value(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	member := ast.lhs(node)
 	idx := ast.rhs(node)
@@ -1937,6 +1937,18 @@ fn generic_method_value(var cx Checker, ast Ast, node UInt32, move span Span) UI
 	targ := cx.resolve_type(iname)
 	if targ == TY_ERROR { return HIR_NONE }
 
+	return method_value_with_targs(cx, ast, member, [targ], span)
+}
+
+// `recv.method[A, B]` as a value: the method of the receiver's type, specialised to
+// the receiver's own type arguments (a built-in collection's) and the written ones.
+fn method_value_with_targs(
+	var cx Checker,
+	ast Ast,
+	member UInt32,
+	targs List[UInt32],
+	move span Span,
+) UInt32 {
 	recv_ast := ast.lhs(member)
 	fname := ast.strings.get(ast.rhs(member)).clone()
 	target := check_expr(cx, ast, recv_ast)
@@ -1953,10 +1965,13 @@ fn generic_method_value(var cx Checker, ast Ast, node UInt32, move span Span) UI
 		rname = type_show(cx.hir, tty)
 	}
 
-	base := lookup_bound_method_fid(cx, rname, fname)
+	base := lookup_bound_method_fid(cx, rname, fname) or cx.lookup_method_fn(tty, fname)
 	if base == null { return HIR_NONE }
 
-	inst := instantiate_method(cx, base, [targ], tty)
+	var all_targs = builtin_type_args(cx, tty)
+	all_targs.extend(targs)
+
+	inst := instantiate_method(cx, base, all_targs, tty)
 	recv_sp := ast.span(recv_ast).clone()
 	whole := Span(recv_sp.file, recv_sp.start, span.end)
 	return try_bound_method(cx, ast, recv_ast, target, tty, fname, whole, inst)
@@ -3345,6 +3360,24 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			stmts.length().to_uint32() or 0,
 			span,
 		)
+	}
+
+	if tag == NK_TYPE_APPLY and ast.tag(ast.lhs(node)) == NK_MEMBER {
+		tex := ast.rhs(node).to_int()
+		written := (0..ast.extra[tex].to_int()).map(
+			k => resolve_type_node(cx, ast, ast.extra[tex + 1 + k])
+		)
+
+		if not written.any(t => t == TY_ERROR) {
+			value := method_value_with_targs(
+				cx,
+				ast,
+				ast.lhs(node),
+				written,
+				span.clone(),
+			)
+			if value != HIR_NONE { return value }
+		}
 	}
 
 	if tag == NK_INDEX {
