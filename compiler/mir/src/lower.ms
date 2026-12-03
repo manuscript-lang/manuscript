@@ -1683,7 +1683,8 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		mex := self.func.push_extra(st_v)
 		_e := self.func.push_extra(en_v)
 		op := if tag == HK_STR_VIEW { MOP_STR_VIEW } else { MOP_STR_SLICE }
-		return self.func.emit(self.cur, op, ty, sv, mex, span)
+		res := self.func.emit(self.cur, op, ty, sv, mex, span.clone())
+		return self.keep_copy(node, res, span)
 	}
 
 	if tag == HK_LIST_NEW {
@@ -1768,7 +1769,8 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_STR_VIEW_BYTES {
 		sv := self.lower_expr(hir, hir.lhs(node))
-		return self.func.emit(self.cur, MOP_STR_VIEW_BYTES, ty, sv, 0, span)
+		res := self.func.emit(self.cur, MOP_STR_VIEW_BYTES, ty, sv, 0, span.clone())
+		return self.keep_copy(node, res, span)
 	}
 
 	if tag == HK_STR_SPLIT {
@@ -1789,7 +1791,8 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_STR_TRIM {
 		sv := self.lower_expr(hir, hir.lhs(node))
-		return self.func.emit(self.cur, MOP_STR_TRIM, ty, sv, 0, span)
+		res := self.func.emit(self.cur, MOP_STR_TRIM, ty, sv, 0, span.clone())
+		return self.keep_copy(node, res, span)
 	}
 
 	if tag == HK_INT_TO_U32 {
@@ -2325,7 +2328,8 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		} else {
 			MOP_STR_SCALAR_AT
 		}
-		return self.func.emit(self.cur, op, ty, av, mex, span)
+		res := self.func.emit(self.cur, op, ty, av, mex, span.clone())
+		return self.keep_copy(node, res, span)
 	}
 
 	if tag == HK_LIST_GET_OPT {

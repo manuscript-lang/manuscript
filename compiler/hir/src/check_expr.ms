@@ -7601,6 +7601,21 @@ fn resolve_call_args(
 
 				if out[k] != HIR_NONE and cx.hir.tag(out[k]) == HK_LOCAL_GET {
 					cx.locals[param_names[pk].clone()] = cx.hir.lhs(out[k])
+				} else if (
+					out[k] != HIR_NONE
+					and cx.hir.tag(out[k]) == HK_BLOCK
+					and cx.hir.rhs(out[k]) == 2
+					and cx.hir.tag(
+						cx.hir.extra[
+							cx.hir.lhs(out[k]).to_int() + 1
+						]
+					) == HK_LOCAL_GET
+				) {
+					cx.locals[param_names[pk].clone()] = cx.hir.lhs(
+						cx.hir.extra[
+							cx.hir.lhs(out[k]).to_int() + 1
+						]
+					)
 				} else {
 					// A temporary for the argument: it borrows what the caller passed
 					// and is not a scope local that closes.
