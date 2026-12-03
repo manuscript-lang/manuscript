@@ -4,10 +4,9 @@
 // thunk and a pointer, and tests `unwinding` through another call, once per comparison.
 //
 // A comparator that faults or is cancelled sets `unwinding` and returns; the sort then
-// puts every slot back exactly once (the slot being placed, the merge buffer) and leaves,
-// as the runtime sort does, so unwinding drops each element once.
+// puts every slot back exactly once (the slot being placed, the merge buffer) and
+// leaves, as the runtime sort does, so unwinding drops each element once.
 INSERTION_LIMIT Int := 12
-
 // The frame pointer a fault trace walks through, as every function of the program has.
 FP String := "nounwind uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
 
@@ -17,7 +16,9 @@ fn slot_size(ety String) String {
 
 // `less`, `stop` and the insertion sort of one run.
 fn emit_run_helpers(k, ety, gsym String, var lines List[String]) Void {
-	lines.append(f"define internal i1 @.sless.{k}(ptr %env, ptr %pa, ptr %pb) alwaysinline \{")
+	lines.append(
+		f"define internal i1 @.sless.{k}(ptr %env, ptr %pa, ptr %pb) alwaysinline \{"
+	)
 	lines.append(f"  %va = load {ety}, ptr %pa")
 	lines.append(f"  %vb = load {ety}, ptr %pb")
 	lines.append(f"  %r = call i64 {gsym}(ptr %env, {ety} %va, {ety} %vb)")
@@ -77,18 +78,15 @@ fn emit_run_helpers(k, ety, gsym String, var lines List[String]) Void {
 }
 
 // The copy of one slot: `dst[di] = src[si]`.
-fn copy_slot(
-	ety, tag, dst, di, src, si String,
-	var lines List[String],
-) Void {
+fn copy_slot(ety, tag, dst, di, src, si String, var lines List[String]) Void {
 	lines.append(f"  %{tag}s = getelementptr inbounds {ety}, ptr {src}, i64 {si}")
 	lines.append(f"  %{tag}d = getelementptr inbounds {ety}, ptr {dst}, i64 {di}")
 	lines.append(f"  %{tag}v = load {ety}, ptr %{tag}s")
 	lines.append(f"  store {ety} %{tag}v, ptr %{tag}d")
 }
 
-// Merges the sorted halves `items[0..mid)` and `items[mid..count)` from both ends at once
-// through `buf`.
+// Merges the sorted halves `items[0..mid)` and `items[mid..count)` from both ends at
+// once through `buf`.
 fn emit_merge_halves(k, ety String, var lines List[String]) Void {
 	size := slot_size(ety)
 	lines.append(
@@ -96,7 +94,9 @@ fn emit_merge_halves(k, ety String, var lines List[String]) Void {
 	)
 	lines.append("entry:")
 	lines.append(f"  %bytes = mul i64 %count, {size}")
-	lines.append("  call void @llvm.memcpy.p0.p0.i64(ptr %buf, ptr %items, i64 %bytes, i1 false)")
+	lines.append(
+		"  call void @llvm.memcpy.p0.p0.i64(ptr %buf, ptr %items, i64 %bytes, i1 false)"
+	)
 	lines.append("  %half = lshr i64 %count, 1")
 	lines.append("  br label %loop")
 	lines.append("loop:")
@@ -180,7 +180,9 @@ fn emit_merge_halves(k, ety String, var lines List[String]) Void {
 	lines.append("end:")
 	lines.append("  ret void")
 	lines.append("bail:")
-	lines.append("  call void @llvm.memcpy.p0.p0.i64(ptr %items, ptr %buf, i64 %bytes, i1 false)")
+	lines.append(
+		"  call void @llvm.memcpy.p0.p0.i64(ptr %items, ptr %buf, i64 %bytes, i1 false)"
+	)
 	lines.append("  ret void")
 	lines.append("}")
 }
@@ -194,18 +196,24 @@ fn emit_merge_sort(k, ety String, var lines List[String]) Void {
 	lines.append(f"  %small = icmp ule i64 %count, {INSERTION_LIMIT}")
 	lines.append("  br i1 %small, label %leaf, label %split")
 	lines.append("leaf:")
-	lines.append(f"  call void @.sins.{k}(ptr %items, ptr %buf, i64 %count, ptr %env, ptr %ubp)")
+	lines.append(
+		f"  call void @.sins.{k}(ptr %items, ptr %buf, i64 %count, ptr %env, ptr %ubp)"
+	)
 	lines.append("  ret void")
 	lines.append("split:")
 	lines.append("  %mid = lshr i64 %count, 1")
-	lines.append(f"  call void @.sms.{k}(ptr %items, ptr %buf, i64 %mid, ptr %env, ptr %ubp)")
+	lines.append(
+		f"  call void @.sms.{k}(ptr %items, ptr %buf, i64 %mid, ptr %env, ptr %ubp)"
+	)
 	lines.append(f"  %s1 = call i1 @.sstop.{k}(ptr %ubp)")
 	lines.append("  br i1 %s1, label %out, label %right")
 	lines.append("right:")
 	lines.append(f"  %ri = getelementptr inbounds {ety}, ptr %items, i64 %mid")
 	lines.append(f"  %rb = getelementptr inbounds {ety}, ptr %buf, i64 %mid")
 	lines.append("  %rc = sub i64 %count, %mid")
-	lines.append(f"  call void @.sms.{k}(ptr %ri, ptr %rb, i64 %rc, ptr %env, ptr %ubp)")
+	lines.append(
+		f"  call void @.sms.{k}(ptr %ri, ptr %rb, i64 %rc, ptr %env, ptr %ubp)"
+	)
 	lines.append(f"  %s2 = call i1 @.sstop.{k}(ptr %ubp)")
 	lines.append("  br i1 %s2, label %out, label %chk")
 	lines.append("chk:")
@@ -226,10 +234,13 @@ fn emit_merge_sort(k, ety String, var lines List[String]) Void {
 	lines.append("}")
 }
 
-// The helpers of the sort of element type `ety` by the closure code `gsym`, named by `k`.
+// The helpers of the sort of element type `ety` by the closure code `gsym`, named by
+// `k`.
 // `entry_prelude` defines `%ubp` for `@.sort.<k>`.
 export fn emit_sort_functions(
-	k, ety, gsym String,
+	k,
+	ety,
+	gsym String,
 	entry_prelude List[String],
 	var lines List[String],
 ) Void {
@@ -251,12 +262,16 @@ export fn emit_sort_functions(
 	lines.append("  br i1 %small, label %sm, label %big")
 	lines.append("sm:")
 	lines.append(f"  %sp = alloca {ety}")
-	lines.append(f"  call void @.sins.{k}(ptr %items, ptr %sp, i64 %n, ptr %env, ptr %ubp)")
+	lines.append(
+		f"  call void @.sins.{k}(ptr %items, ptr %sp, i64 %n, ptr %env, ptr %ubp)"
+	)
 	lines.append("  ret void")
 	lines.append("big:")
 	lines.append(f"  %bytes = mul i64 %n, {size}")
 	lines.append("  %buf = call ptr @malloc(i64 %bytes)")
-	lines.append(f"  call void @.sms.{k}(ptr %items, ptr %buf, i64 %n, ptr %env, ptr %ubp)")
+	lines.append(
+		f"  call void @.sms.{k}(ptr %items, ptr %buf, i64 %n, ptr %env, ptr %ubp)"
+	)
 	lines.append("  call void @free(ptr %buf)")
 	lines.append("  ret void")
 	lines.append("done:")

@@ -1,6 +1,6 @@
 # Let LLVM inline, and rebuild inlined frames from its debug info
 
-* Status: **Proposed** (2026-12-03). Direction chosen by Chinmay on the card "How should LLVM inline while fault traces still show every function?": option "Read LLVM debug info". This file refines where the reading happens.
+* Status: **Accepted** (2026-12-03). Chinmay chose to read the inline info at build time (the compiler reads the object's DWARF and writes the ABI 3 tables), not at fault time. Not yet implemented.
 * Authors: [Claude](https://claude.ai/code)
 * Implementation: the PR that adds this file (stage 1); later stages as listed
 * Supersedes / Extracted from: `self-hosted-inline-frames.md` ("Why not let LLVM inline"); table ABI 3 in `src/runtime/core/frames.h`

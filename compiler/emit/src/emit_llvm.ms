@@ -1252,8 +1252,8 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_SORT_CMP and f.ops[b.to_int()] == MOP_CLOSURE {
-		// The closure is built here, so its code is known: the sort made for it calls the
-		// code directly (`emit_generated_sorts`).
+		// The closure is built here, so its code is known: the sort made for it calls
+		// the code directly (`emit_generated_sorts`).
 		et := list_elem_ty(module, f.tys[a.to_int()])
 		lines.append(f"  %sce{id} = extractvalue \{ ptr, ptr \} %v{b}, 1")
 		lines.append(
@@ -4186,8 +4186,8 @@ fn emit_float_cmp(body String, var lines List[String], sym, ty String) Void {
 	lines.append("}")
 }
 
-// The sort of each (element type, comparator code) a `list.sort_cmp` of a closure built in
-// the same function asks for.
+// The sort of each (element type, comparator code) a `list.sort_cmp` of a closure built
+// in the same function asks for.
 fn emit_generated_sorts(module MirModule, var lines List[String]) Void {
 	var done = Set[String]()
 
