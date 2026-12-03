@@ -8,7 +8,7 @@
 import (
 	DropSite from "./facts.ms",
 	Facts, ST_LIVE, ST_MAYBE, ST_MOVED, ST_UNINIT, step from "@flow/facts.ms",
-	FE_BIND, FE_END, FE_MOVE, FE_SET, Flow from "@flow/flow.ms",
+	FE_BIND, FE_CLOSE, FE_END, FE_MOVE, FE_SET, Flow from "@flow/flow.ms",
 	HIR_NONE, HirFunc, HirModule from "@hir/hir.ms",
 	is_fn_ty from "@hir/types.ms",
 )
@@ -86,6 +86,17 @@ export fn plan_drops(func HirFunc, flow Flow, facts Facts) DropPlan {
 					} else {
 						sets.append(site)
 					}
+				}
+			}
+
+			if event.kind == FE_CLOSE and event.place.to_int() == local {
+				st := state[local]
+
+				if st == ST_MOVED or st == ST_UNINIT {
+					skips.append(event.node)
+				} else if st == ST_MAYBE {
+					flagged[local] = true
+					conds[event.node] = local.to_uint32() or 0
 				}
 			}
 
