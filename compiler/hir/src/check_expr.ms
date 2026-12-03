@@ -4233,8 +4233,18 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_MEMBER {
-		lhs_ast := ast.lhs(node)
+		var lhs_ast = ast.lhs(node)
 		fname := ast.strings.get(ast.rhs(node)).clone()
+
+		// `Opt[Int].None` names the instance the case belongs to.
+		if ast.tag(lhs_ast) == NK_TYPE_APPLY {
+			written := written_enum_ty(cx, ast, lhs_ast)
+
+			if written != TY_ERROR {
+				cx.expected_enum = written
+				lhs_ast = ast.lhs(lhs_ast)
+			}
+		}
 
 		if ast.tag(lhs_ast) == NK_IDENT {
 			ename := ast.strings.get(ast.lhs(lhs_ast)).clone()
@@ -4257,6 +4267,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 							cx.expected_enum,
 						),
 					)
+					cx.expected_enum = TY_ERROR
 					return enum_case_node(cx, ety, ex, span)
 				}
 
@@ -4474,7 +4485,17 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		if ast.tag(callee) == NK_MEMBER {
-			recv_ast := ast.lhs(callee)
+			var recv_ast = ast.lhs(callee)
+
+			if ast.tag(recv_ast) == NK_TYPE_APPLY {
+				written := written_enum_ty(cx, ast, recv_ast)
+
+				if written != TY_ERROR {
+					cx.expected_enum = written
+					recv_ast = ast.lhs(recv_ast)
+				}
+			}
+
 			mname := ast.strings.get(ast.rhs(callee)).clone()
 
 			if (
@@ -5640,6 +5661,18 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			} else if takes_type_of(cx.hir, then_v, then_ty, else_ty) {
 				cx.hir.tys[then_v.to_int()] = else_ty
 				res_ty = else_ty
+			} else if (
+				is_unfixed_enum(cx, then_ty)
+				and is_instance_of_enum(cx, else_ty, then_ty)
+			) {
+				retype_unfixed_case(cx, then_hir, else_ty)
+				res_ty = else_ty
+			} else if (
+				is_unfixed_enum(cx, else_ty)
+				and is_instance_of_enum(cx, then_ty, else_ty)
+			) {
+				retype_unfixed_case(cx, else_hir, then_ty)
+				res_ty = then_ty
 			}
 		}
 

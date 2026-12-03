@@ -1792,3 +1792,36 @@ test "a pattern that names another instance of the matched enum is reported" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 2)?
 }
+
+test "an if whose branches are an unfixed case and an instance takes the instance" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn main() Int {
+			x := if true { Opt.None } else { Opt.Has(1) }
+			return match x {
+				Opt.Has(v) => v
+				Opt.None => 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "a case written with its type arguments names the instance" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn show(o Opt[String]) Int => 0
+		fn main() Int {
+			return show(Opt[Int].None)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_true(hir.diags.length() >= 1)?
+}
