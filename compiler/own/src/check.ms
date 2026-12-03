@@ -105,6 +105,7 @@ import (
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
 	HK_STR_TRIM,
+	HK_STR_VIEW,
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
@@ -1190,6 +1191,7 @@ fn OwnChecker.chain_text(id UInt32) String {
 	}
 	if tag == HK_STR_TRIM { return f"{self.chain_text(self.hir.lhs(id))}.trim(..)" }
 	if tag == HK_STR_SLICE { return f"{self.chain_text(self.hir.lhs(id))}.slice(..)" }
+	if tag == HK_STR_VIEW { return f"{self.chain_text(self.hir.lhs(id))}.view(..)" }
 
 	return ""
 }
@@ -1198,7 +1200,11 @@ fn OwnChecker.chain_text(id UInt32) String {
 // the statement, a new owner would keep a view of freed text.
 fn var OwnChecker.trim_of_temporary(id UInt32) Void {
 	receiver := self.hir.lhs(id)
-	if self.hir.tag(receiver) != HK_STR_SLICE { return }
+	if self.hir.tag(
+		receiver
+	) != HK_STR_SLICE and self.hir.tag(
+		receiver
+	) != HK_STR_VIEW { return }
 
 	text := self.chain_text(id)
 	if text.is_empty() { return }
@@ -1616,6 +1622,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		or tag == HK_STR_SCALAR_LEN
 		or tag == HK_FLOAT_TO_STR
 		or tag == HK_STR_SLICE
+		or tag == HK_STR_VIEW
 	) {
 		// Reads its operand.
 		self.check_expr(self.hir.lhs(id), false)
