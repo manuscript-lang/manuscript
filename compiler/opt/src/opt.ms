@@ -107,6 +107,7 @@ export fn optimize_mir(mir MirModule) MirModule! {
 		vtable_thunks: mir.vtable_thunks.clone(),
 		source_files: mir.source_files.clone(),
 		source_line_starts: mir.source_line_starts.clone(),
+		parks: mir.parks.clone(),
 	)
 	add_iface_thunks(mod)
 	inline_module(mod)

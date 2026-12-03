@@ -1447,6 +1447,8 @@ fn check_project_hir_opts(
 	var loaded = -1
 	var specialised = false
 	var kept = 0
+	var funcs_kept = 0
+	var structs_kept = 0
 
 	while true {
 		while head < cx.pending_funcs.length() {
@@ -1550,6 +1552,8 @@ fn check_project_hir_opts(
 		// without reporting on them.
 		specialised = true
 		kept = cx.hir.diags.length()
+		funcs_kept = cx.hir.funcs.length()
+		structs_kept = cx.hir.structs.length()
 		loaded = -1
 
 		// A program's generics are checked in every module of its own: a mistake in one
@@ -1565,6 +1569,13 @@ fn check_project_hir_opts(
 	}
 
 	if focus >= 0 { cx.hir.diags.truncate(kept) }
+
+	// The instances made to check the generics nothing instantiates are not part of the
+	// program: lowering and the emitter see only what the program reaches.
+	if focus < 0 {
+		cx.hir.funcs.truncate(funcs_kept)
+		cx.hir.structs.truncate(structs_kept)
+	}
 
 	if include_tests {
 		cx.hir.test_names = test_names

@@ -980,6 +980,7 @@ fn try_bound_method(
 	tty UInt32,
 	fname String,
 	move span Span,
+	fid_override UInt32? = null,
 ) UInt32 {
 	var rname = ""
 
@@ -991,7 +992,7 @@ fn try_bound_method(
 		rname = type_show(cx.hir, tty)
 	}
 
-	fid := lookup_bound_method_fid(cx, rname, fname)
+	fid := fid_override or lookup_bound_method_fid(cx, rname, fname)
 
 	if fid != null {
 		mf := cx.hir.funcs[fid.to_int()].clone()
@@ -1860,6 +1861,7 @@ fn bind_from_lambda(
 	call_ast Ast,
 	tparam_set Map[String, Bool],
 	var inferred Map[String, UInt32],
+	var holes List[UInt32],
 ) Void {
 	var subst = inferred.clone()
 	for name in tparam_set.keys() {
@@ -1876,10 +1878,27 @@ fn bind_from_lambda(
 	cx.type_subst = saved_subst
 	cx.scope_mod = saved_mod
 
+	// A parameter whose type is a type argument nothing has bound yet; the lambda's
+	// result then rests on a guess, so it binds nothing.
+	hole_mark := holes.length()
+
+	if is_fn_ty(expected) {
+		fparams := cx.hir.fn_sig_params[fn_ty_idx(expected)].clone()
+
+		for k in 0..fparams.length() {
+			if fparams[k] == TY_ERROR {
+				holes.append(lam)
+				holes.append(k.to_uint32() or 0)
+			}
+		}
+	}
+
 	lam_h := check_lambda(cx, call_ast, lam, expected, call_ast.span(lam).clone())
 	while cx.hir.diags.length() > saved_diags {
 		void cx.hir.diags.pop()
 	}
+	if holes.length() > hole_mark { return }
+
 	infer_type_bindings(
 		cx,
 		callee_ast,
@@ -1891,6 +1910,92 @@ fn bind_from_lambda(
 	)
 }
 
+// `recv.method[T]` written where a value is wanted: the parser reads `[T]` as an index
+// when no `(` or `.` follows, so a member target whose index names a type is the
+// method instantiated with that type argument.
+fn generic_method_value(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
+	member := ast.lhs(node)
+	idx := ast.rhs(node)
+	if ast.tag(
+		member
+	) != NK_MEMBER or ast.tag(
+		idx
+	) != NK_IDENT { return HIR_NONE }
+
+	iname := ast.strings.get(ast.lhs(idx)).clone()
+	if cx.locals.contains(iname) or cx.scopes[cx.scope_mod].consts.contains(iname) {
+		return HIR_NONE
+	}
+
+	targ := cx.resolve_type(iname)
+	if targ == TY_ERROR { return HIR_NONE }
+
+	recv_ast := ast.lhs(member)
+	fname := ast.strings.get(ast.rhs(member)).clone()
+	target := check_expr(cx, ast, recv_ast)
+	tty := cx.hir.ty(target)
+	if tty == TY_ERROR { return HIR_NONE }
+
+	var rname = ""
+
+	if is_struct_ty(tty) {
+		rname = cx.hir.structs[struct_idx(tty)].name.clone()
+	} else if is_enum_ty(tty) {
+		rname = cx.hir.enums[enum_idx(tty)].name.clone()
+	} else {
+		rname = type_show(cx.hir, tty)
+	}
+
+	base := lookup_bound_method_fid(cx, rname, fname)
+	if base == null { return HIR_NONE }
+
+	inst := instantiate_method(cx, base, [targ], tty)
+	recv_sp := ast.span(recv_ast).clone()
+	whole := Span(recv_sp.file, recv_sp.start, span.end)
+	return try_bound_method(cx, ast, recv_ast, target, tty, fname, whole, inst)
+}
+
+// A call whose arguments and expected result leave a type parameter unbound: the
+// call, then each lambda parameter that waited on one.
+fn report_uninferred_type_arguments(
+	var cx Checker,
+	call_ast,
+	callee_ast Ast,
+	decl UInt32,
+	tparams,
+	unbound List[String],
+	holes List[UInt32],
+	move span Span,
+) Void {
+	fname := callee_ast.strings.get(callee_ast.lhs(decl)).clone()
+	names := unbound.join(", ")
+	written := tparams.join(", ")
+	cx.report(
+		span,
+		"MS3080",
+		f"cannot infer type arguments {names} for {fname}; write {fname}[{written}](...) with explicit types for {names}; call arguments and the expected result must determine every type parameter",
+	)
+
+	var at = 0
+
+	while at + 1 < holes.length() {
+		lam := holes[at]
+		k := holes[at + 1].to_int()
+		ex := call_ast.lhs(lam).to_int()
+		pid := call_ast.extra[ex + 1 + k]
+		if pid != 0 {
+			report_uninferred_callback(
+				cx,
+				call_ast,
+				lam,
+				k,
+				call_ast.strings.get(pid).clone(),
+			)
+		}
+		at += 2
+	}
+}
+
 fn infer_generic_fn_call(
 	var cx Checker,
 	base_fid UInt32,
@@ -1898,6 +2003,7 @@ fn infer_generic_fn_call(
 	call_ex Int,
 	expected_ret UInt32 = TY_ERROR,
 	recv_ty UInt32? = null,
+	call_span Span? = null,
 ) UInt32 {
 	fi := base_fid.to_int()
 	if fi >= cx.fn_decl_nodes.length() { return base_fid }
@@ -1928,6 +2034,8 @@ fn infer_generic_fn_call(
 	var inferred = Map[String, UInt32]()
 	var lambda_args = List[UInt32]()
 	var lambda_nodes = List[UInt32]()
+	var holes = List[UInt32]()
+	var arg_failed = false
 	var pos_idx = 0
 
 	// A method of a built-in generic reads the receiver's own parameters from the
@@ -1977,6 +2085,9 @@ fn infer_generic_fn_call(
 		saved_diags := cx.hir.diags.length()
 		arg_h := check_expr(cx, call_ast, val_a)
 		aty := cx.hir.ty(arg_h)
+		if cx.hir.diags.length() > saved_diags or cx.has_error_ty(aty) {
+			arg_failed = true
+		}
 		while cx.hir.diags.length() > saved_diags {
 			void cx.hir.diags.pop()
 		}
@@ -2015,11 +2126,13 @@ fn infer_generic_fn_call(
 			call_ast,
 			tparam_set,
 			inferred,
+			holes,
 		)
 	}
 
 	infos := callee_ast.type_param_info(decl)
 	var targs = List[UInt32]()
+	var unbound = List[String]()
 
 	for k in 0..tparams.length() {
 		bound := inferred.get(tparams[k])
@@ -2028,11 +2141,29 @@ fn infer_generic_fn_call(
 			targs.append(bound)
 		} else if k < infos.length() and infos[k].default != AST_NONE {
 			targs.append(resolve_in_module(cx, mi, callee_ast, infos[k].default))
+		// Only a call with a lambda parameter waiting on the type argument reports it:
+		// generic enum arguments bind nothing yet, so reporting those would be false.
+		} else if call_span != null and not holes.is_empty() {
+			unbound.append(tparams[k].clone())
+			targs.append(TY_ERROR)
 		} else {
 			targs.append(TY_INT)
 		}
 	}
 
+	// An argument that already failed explains an unbound type argument.
+	if call_span != null and not unbound.is_empty() and not arg_failed {
+		report_uninferred_type_arguments(
+			cx,
+			call_ast,
+			callee_ast,
+			decl,
+			tparams,
+			unbound,
+			holes,
+			call_span.clone(),
+		)
+	}
 	return instantiate_method(cx, base_fid, targs, recv_ty)
 }
 
@@ -2327,6 +2458,27 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 	return TY_ERROR
 }
 
+// `x := ok(1)` or `x := error(...)` with no annotation: the other half of the `Result`
+// is fixed by nothing, and C asks for it to be written.
+fn report_uninferred_result(var cx Checker, ast Ast, init UInt32) Void {
+	if ast.tag(init) != NK_CALL { return }
+
+	callee := ast.strings.get(ast.lhs(init)).clone()
+	if callee != "ok" and callee != "error" { return }
+	if cx.locals.get(
+		callee
+	) != null or cx.fn_id(
+		callee
+	) != null { return }
+
+	var_name := if callee == "ok" { "E" } else { "T" }
+	cx.report(
+		ast.span(init).clone(),
+		"MS3080",
+		f"cannot infer constructor type argument {var_name}; write the type arguments, e.g. Box[Int](...), or annotate the binding",
+	)
+}
+
 export fn check_block(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if node == AST_NONE { return HIR_NONE }
 
@@ -2484,6 +2636,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if tag == NK_LET or tag == NK_VAR {
 		name := ast.strings.get(ast.lhs(node)).clone()
 		init := check_expr(cx, ast, ast.rhs(node))
+		report_uninferred_result(cx, ast, ast.rhs(node))
+
 		ity := cx.hir.ty(init)
 		if cx.hir.tag(init) == HK_LOCAL_GET and cx.needs_close(ity) {
 			cx.moved_locals[cx.hir.lhs(init)] = true
@@ -3187,6 +3341,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_INDEX {
+		method_value := generic_method_value(cx, ast, node, span.clone())
+		if method_value != HIR_NONE { return method_value }
+
 		target := check_expr(cx, ast, ast.lhs(node))
 		idx := check_expr(cx, ast, ast.rhs(node))
 		tty := cx.hir.ty(target)
@@ -5831,6 +5988,34 @@ fn check_call(
 		return cx.hir.add_node(HK_PRINT, TY_VOID, str_arg, 0, span)
 	}
 
+	if (
+		argc == 0
+		and (name == "List" or name == "Set" or name == "Map")
+		and cx.locals.get(name) == null
+		and cx.fn_id(name) == null
+		and cx.struct_id(name) == null
+	) {
+		// A collection written without type arguments takes them from the context.
+		if name == "List" and is_list_ty(expected_ret) {
+			return cx.hir.add_node(HK_LIST_NEW, expected_ret, HIR_NONE, 0, span)
+		}
+		if (
+			(name == "Set" and is_set_ty(expected_ret))
+			or (name == "Map" and is_map_ty(expected_ret))
+		) {
+			return cx.hir.add_node(HK_MAP_NEW, expected_ret, HIR_NONE, 0, span)
+		}
+
+		for var_name in (if name == "Map" { ["T", "U"] } else { ["T"] }) {
+			cx.report(
+				span.clone(),
+				"MS3080",
+				f"cannot infer constructor type argument {var_name}; write the type arguments, e.g. Box[Int](...), or annotate the binding",
+			)
+		}
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+	}
+
 	if name == "ok" and cx.locals.get("ok") == null and cx.fn_id("ok") == null {
 		if argc == 0 {
 			rty := if is_result_ty(expected_ret) {
@@ -6094,7 +6279,7 @@ fn check_call(
 		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 	}
 
-	fn_id := infer_generic_fn_call(cx, found, ast, ex, expected_ret)
+	fn_id := infer_generic_fn_call(cx, found, ast, ex, expected_ret, null, span.clone())
 	cx.pending_funcs.append(fn_id)
 
 	fn_info := cx.hir.funcs[fn_id.to_int()].clone()

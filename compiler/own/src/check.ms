@@ -2394,5 +2394,5 @@ export fn check_ownership(hir HirModule, tables List[LineTable] = []) OwnResult 
 			)
 		)
 	}
-	return OwnResult(funcs: funcs, diags: diags)
+	return OwnResult(funcs: funcs, diags: diags, parks: parks)
 }

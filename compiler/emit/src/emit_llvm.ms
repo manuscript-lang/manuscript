@@ -269,8 +269,12 @@ fn is_int_record(module MirModule, ty UInt32) Bool {
 	return fields.length() == 1 and fields[0] == MIR_TY_INT
 }
 
+// Whether `val_id` is a pointer that a pointer-backed local takes as its target: a
+// borrowed field of a record, or the address of a local, which is what the field holds
+// once the optimizer has folded the read away.
 fn is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 	vi := val_id.to_int()
+	if vi > 0 and vi < f.ops.length() and f.ops[vi] == MOP_LOCAL_ADDR { return true }
 	if vi <= 0 or vi >= f.ops.length() or f.ops[vi] != MOP_FIELD_GET { return false }
 
 	sty := f.tys[f.a[vi].to_int()]
@@ -693,31 +697,31 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		lines.append(f"  %ch{id} = and i64 %ct{id}, 72057594037927935")
 		lines.append(f"  br i1 %ci{id}, label %sc_in{id}, label %sc_heap{id}")
 		lines.append(f"sc_in{id}:")
-		lines.append(f"  %cs2{id} = sub i64 %v{b}, 8")
-		lines.append(f"  %cs3{id} = mul i64 %cs2{id}, 8")
-		lines.append(f"  %cs4{id} = select i1 %cx{id}, i64 0, i64 %cs3{id}")
-		lines.append(f"  %cl2{id} = lshr i64 %ch{id}, %cs4{id}")
-		lines.append(f"  %cb0{id} = select i1 %cx{id}, i64 %cl{id}, i64 %cl2{id}")
+		lines.append(f"  %cs2_{id} = sub i64 %v{b}, 8")
+		lines.append(f"  %cs3_{id} = mul i64 %cs2_{id}, 8")
+		lines.append(f"  %cs4_{id} = select i1 %cx{id}, i64 0, i64 %cs3_{id}")
+		lines.append(f"  %cl2_{id} = lshr i64 %ch{id}, %cs4_{id}")
+		lines.append(f"  %cb0_{id} = select i1 %cx{id}, i64 %cl{id}, i64 %cl2_{id}")
 		lines.append(f"  br label %sc_join{id}")
 		lines.append(f"sc_heap{id}:")
 		lines.append(f"  %cq{id} = getelementptr i8, ptr %cp{id}, i64 %v{b}")
 		lines.append(f"  %cb1x{id} = load i8, ptr %cq{id}")
-		lines.append(f"  %cb1{id} = zext i8 %cb1x{id} to i64")
+		lines.append(f"  %cb1_{id} = zext i8 %cb1x{id} to i64")
 		lines.append(f"  br label %sc_join{id}")
 		lines.append(f"sc_join{id}:")
 		lines.append(
-			f"  %cb2{id} = phi i64 [ %cb0{id}, %sc_in{id} ], [ %cb1{id}, %sc_heap{id} ]"
+			f"  %cb2_{id} = phi i64 [ %cb0_{id}, %sc_in{id} ], [ %cb1_{id}, %sc_heap{id} ]"
 		)
-		lines.append(f"  %cb{id} = and i64 %cb2{id}, 255")
+		lines.append(f"  %cb{id} = and i64 %cb2_{id}, 255")
 		lines.append(f"  %cascii{id} = icmp ult i64 %cb{id}, 128")
 		lines.append(f"  br i1 %cascii{id}, label %sc_fast{id}, label %sc_slow{id}")
 		lines.append(f"sc_fast{id}:")
 		lines.append(f"  %cfp{id} = inttoptr i64 %cb{id} to ptr")
 		lines.append(
-			f"  %cf0{id} = insertvalue %MsString zeroinitializer, ptr %cfp{id}, 0"
+			f"  %cf0_{id} = insertvalue %MsString zeroinitializer, ptr %cfp{id}, 0"
 		)
 		lines.append(
-			f"  %cf{id} = insertvalue %MsString %cf0{id}, i64 4683743612465315840, 1"
+			f"  %cf{id} = insertvalue %MsString %cf0_{id}, i64 4683743612465315840, 1"
 		)
 		lines.append(f"  br label %sc_done{id}")
 		lines.append(f"sc_slow{id}:")
@@ -2515,11 +2519,24 @@ fn emit_inst(
 
 		joined := arg_strs.join(", ")
 
+		// The call of a stack check to the body it guards reuses the check's frame.
+		// Only a value the registers carry can be handed back: a larger one returns
+		// through memory the check's own caller owns.
+		reuse := (
+			f.tail_callee == a.to_int()
+			and (
+				is_extern_direct(ty)
+				or ty == MIR_TY_FLOAT32
+				or ty == MIR_TY_FLOAT64
+			)
+		)
+		kind := if reuse { "musttail call" } else { "call" }
+
 		if ty == MIR_TY_VOID {
-			lines.append(f"  call void @ms_fn_{callee.name}({joined})")
+			lines.append(f"  {kind} void @ms_fn_{callee.name}({joined})")
 		} else {
 			lines.append(
-				f"  %v{id} = call {llvm_ty(module, ty)} @ms_fn_{callee.name}({joined})"
+				f"  %v{id} = {kind} {llvm_ty(module, ty)} @ms_fn_{callee.name}({joined})"
 			)
 		}
 
@@ -2800,6 +2817,15 @@ fn span_line(module MirModule, file_id, offset UInt32) Int {
 	return lo + 1
 }
 
+fn is_number(text String) Bool {
+	if text.is_empty() { return false }
+
+	for c in text.chars() {
+		if not "0123456789".contains(c) { return false }
+	}
+	return true
+}
+
 fn display_fn_name(name String) String {
 	var clean = name.clone()
 
@@ -2815,6 +2841,17 @@ fn display_fn_name(name String) String {
 		}
 	}
 
+	// The code of a function that moved to `<name>.body` for its stack check is still
+	// `<name>`.
+	if clean.ends_with(".body") {
+		clean = clean.slice(0, clean.length() - 5)
+	}
+
+	// A copy made for one closure argument is the function it copies.
+	spec := clean.last_index_of(".spec") or -1
+	if spec >= 0 and is_number(clean.slice(spec + 5, clean.length())) {
+		clean = clean.slice(0, spec)
+	}
 	return clean.replace("__", ".")
 }
 
@@ -2858,7 +2895,9 @@ fn is_call_line(ln String) Bool {
 	return (
 		ln.starts_with("  call ")
 		or ln.starts_with("  notail call ")
+		or ln.starts_with("  musttail call ")
 		or ln.contains(" = call ")
+		or ln.contains(" = musttail call ")
 	)
 }
 
