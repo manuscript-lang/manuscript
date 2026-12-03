@@ -14,7 +14,7 @@ import (
 	MapModel from "./map_facts.ms",
 	Occurrence, find_name, import_names, occurrences from "./occurrences.ms",
 	one_spaced, symbol_name_rank from "./search_text.ms",
-	HK_CALL, HirModule from "@hir/hir.ms",
+	HK_CALL, HirDeclType, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
@@ -202,9 +202,10 @@ fn declaration_header(source String, offset Int) String {
 	return text.slice(0, cut).trim().clone()
 }
 
-// `NAME Type` for a constant, with the type the checker gave it.
-fn constant_header(hir HirModule, d Declared) String {
-	for c in hir.const_types {
+// `NAME Type` for the declaration `d` among `known`: a constant with the type the checker
+// gave it, an alias with its target. Empty when the checker recorded none.
+fn typed_header(hir HirModule, known List[HirDeclType], d Declared) String {
+	for c in known {
 		if c.file.to_int() == d.module and c.name == d.name {
 			return f"{d.name} {type_show(hir, c.ty)}"
 		}
@@ -373,7 +374,9 @@ export fn project_matches(
 			header := if d.kind == "fn" {
 				declaration_header(source, d.at)
 			} else if d.kind == "const" {
-				constant_header(hir, d)
+				typed_header(hir, hir.const_types, d)
+			} else if d.kind == "type" {
+				typed_header(hir, hir.alias_types, d)
 			} else {
 				""
 			}

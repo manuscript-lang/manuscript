@@ -588,7 +588,10 @@ fn is_known_type_name(cx Checker, name String) Bool {
 	if cx.struct_index.contains(
 		name
 	) { return true }
-	if cx.enum_index.contains(name) { return true }
+	if cx.enum_index.contains(
+		name
+	) { return true }
+	if cx.alias_index.contains(name) { return true }
 
 	return false
 }

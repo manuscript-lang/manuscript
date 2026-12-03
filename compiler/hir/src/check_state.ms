@@ -88,6 +88,23 @@ export type ConstDeclRef {
 	expr_node, ty_node UInt32
 }
 
+// A type alias, `type Name[Params] = Target`. Its target resolves on first use, in its
+// own module's scope (`check_alias.ms`), so declaration order does not matter.
+export type AliasInfo {
+	name String
+	mod_id Int
+	decl UInt32
+	params List[String]
+	resolving, resolved Bool
+	// The target of an alias with no parameters, once resolved.
+	ty UInt32 = TY_ERROR
+}
+
+// The type names a module sees: its own and its imports'.
+export type NameScope {
+	structs, enums, aliases Map[String, UInt32]
+}
+
 export type Checker {
 	hir HirModule
 	fn_index Map[String, UInt32]
@@ -116,6 +133,10 @@ export type Checker {
 	mod_asts List[Ast] = []
 	mod_struct_scopes List[Map[String, UInt32]] = []
 	mod_enum_scopes List[Map[String, UInt32]] = []
+	// Alias ids (into `aliases`) by name, for the module being checked.
+	alias_index Map[String, UInt32] = Map[String, UInt32]()
+	mod_alias_scopes List[Map[String, UInt32]] = []
+	aliases List[AliasInfo] = []
 	// The functions each module names (its own and its imports), for defaults evaluated
 	// at a call elsewhere.
 	mod_fn_scopes List[Map[String, UInt32]] = []
@@ -157,6 +178,32 @@ export fn checker_new() Checker => Checker(
 	PURITY_TOTAL,
 	0,
 )
+
+// Makes module `mi`'s type names current and returns the ones it replaced, for
+// `leave_module`.
+fn var Checker.enter_module(mi Int) NameScope {
+	saved := NameScope(
+		self.struct_index.clone(),
+		self.enum_index.clone(),
+		self.alias_index.clone(),
+	)
+	if mi < self.mod_struct_scopes.length() {
+		self.struct_index = self.mod_struct_scopes[mi].clone()
+	}
+	if mi < self.mod_enum_scopes.length() {
+		self.enum_index = self.mod_enum_scopes[mi].clone()
+	}
+	if mi < self.mod_alias_scopes.length() {
+		self.alias_index = self.mod_alias_scopes[mi].clone()
+	}
+	return saved
+}
+
+fn var Checker.leave_module(move saved NameScope) Void {
+	self.struct_index = saved.structs
+	self.enum_index = saved.enums
+	self.alias_index = saved.aliases
+}
 
 fn var Checker.intern_list_ty(elem UInt32) UInt32 {
 	for i in 0..self.hir.list_elems.length() {
