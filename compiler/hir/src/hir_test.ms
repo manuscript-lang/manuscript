@@ -1035,7 +1035,11 @@ test "an if with ok or error beside a result takes that result type" {
 
 test "a call of a Never function has type Never and fits any expected type" {
 	src := """
-		fn stop(message String) Never { ... }
+		fn stop(message String) Never {
+			while true {
+				continue
+			}
+		}
 		fn pick(c Bool) Int {
 			return if c { 1 } else { stop("no") }
 		}
@@ -1052,7 +1056,11 @@ test "a call of a Never function has type Never and fits any expected type" {
 
 test "a Never arm does not decide the type of a match" {
 	src := """
-		fn stop(message String) Never { ... }
+		fn stop(message String) Never {
+			while true {
+				continue
+			}
+		}
 		fn pick(x Int) Int {
 			return match x {
 				0 => stop("zero")

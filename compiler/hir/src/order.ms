@@ -18,17 +18,68 @@ fn diag_same(a, b Diagnostic) Bool {
 	)
 }
 
-// Sorts diagnostics stably by (module/file, byte offset) and removes exact duplicates.
-export fn order_diagnostics(var diags List[Diagnostic]) Void {
+// A diagnostic's place in the list (C: `check/order.c`). What lies outside every body
+// (imports, signatures, constants) comes first, by position. Then each body's,
+// declaration by declaration, in the order the walk found them; what is found at the
+// end of a body (a fallthrough) comes last in its declaration.
+type Placed {
+	diag Diagnostic
+	rank, decl Int
+	ends Bool
+	order Int
+}
+
+fn placed_compare(a, b Placed) Int {
+	by_file := a.diag.span.file.compare(b.diag.span.file)
+	if by_file != 0 { return by_file }
+	if a.rank != b.rank { return a.rank - b.rank }
+	if a.rank == 0 {
+		return a.diag.span.start.compare(b.diag.span.start)
+	}
+	if a.decl != b.decl { return a.decl - b.decl }
+	if a.ends != b.ends { return if a.ends { 1 } else { -1 } }
+
+	return a.order - b.order
+}
+
+// `bodies` holds (file, start, end) of each declaration's body, in declaration order. A
+// fallthrough is reported at its function's name, before the body: it belongs to the
+// first body that ends after it.
+fn place(diag Diagnostic, order Int, bodies List[UInt32]) Placed {
+	ends := diag.message.starts_with("reachable fallthrough")
+	var at = 0
+	var decl = 0
+
+	while at + 2 < bodies.length() {
+		if bodies[at] == diag.span.file and diag.span.start <= bodies[at + 2] {
+			if diag.span.start >= bodies[at + 1] or ends {
+				return Placed(diag.clone(), 1, decl, ends, order)
+			}
+			return Placed(diag.clone(), 0, 0, false, order)
+		}
+
+		at += 3
+		decl += 1
+	}
+
+	return Placed(diag.clone(), 0, 0, false, order)
+}
+
+// Sorts diagnostics stably (see `Placed`) and removes exact duplicates.
+export fn order_diagnostics(var diags List[Diagnostic], bodies List[UInt32] = []) Void {
 	n := diags.length()
 	if n <= 1 { return }
 
-	// The sort is stable, so identical positions keep their emission order.
-	diags.sort(diag_compare)
+	var placed = List[Placed]()
+	for k in 0..n {
+		placed.append(place(diags[k], k, bodies))
+	}
+	placed.sort(placed_compare)
 
 	var kept = List[Diagnostic]()
 
-	for cur in diags {
+	for entry in placed {
+		cur := entry.diag
 		var dup = false
 
 		for prev in kept {

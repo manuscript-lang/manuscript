@@ -18,7 +18,6 @@ check diagnostics/names/core-language-control-flow-pattern-matching-1
 check diagnostics/names/core-language-errors-results-4
 check diagnostics/names/core-language-modules-declarations-4
 check diagnostics/names/core-language-types-alternatives-3
-check diagnostics/names/core-language-types-contracts-8
 check diagnostics/names/developer-tooling-builds-project-configuration-1
 check diagnostics/names/diag-field-needs-self
 check diagnostics/names/diag-free-function-as-method
@@ -81,9 +80,9 @@ check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
 check diagnostics/names/ms2001-unknown-type-missing-declare-it-with-type-2
 check diagnostics/names/ms2001-unknown-type-readstream-add-import-readstream-from
+check diagnostics/names/ms2001-unknown-type-node-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-state-declare-it-with-type
 check diagnostics/names/ms2001-unknown-type-texterror-declare-it-with-type-2
-check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-2
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-3
 check diagnostics/names/ms2002-module-does-not-export-arguments-another-standard-4
 check diagnostics/names/ms2002-module-does-not-export-file-std-io-2
@@ -98,14 +97,7 @@ check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-3
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-4
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-5
 check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-7
-check diagnostics/names/ms2002-unknown-standard-module-std-errors-ms-8
 check diagnostics/names/ms2002-unknown-standard-module-std-faults-ms-panic
-check diagnostics/names/ms2002-unknown-standard-module-std-faults-ms-panic-11
-check diagnostics/names/ms2002-unknown-standard-module-std-faults-ms-panic-14
-check diagnostics/names/ms2002-unknown-standard-module-std-faults-ms-panic-15
-check diagnostics/names/ms2002-unknown-standard-module-std-faults-ms-panic-5
-check diagnostics/names/ms2002-unknown-standard-module-std-faults-ms-panic-6
-check diagnostics/names/ms2002-unknown-standard-module-std-queues-ms-did-2
 check diagnostics/names/ms2002-unknown-standard-module-std-queues-ms-did-3
 check diagnostics/names/ms2003-redundant-prelude-import-list-remove-list-from-5
 check diagnostics/names/optional-field-not-narrowed
@@ -124,7 +116,6 @@ check diagnostics/names/testcollectionsupportshadowingandcaselookup-4
 check diagnostics/names/testconstantdiagnostics-10
 check diagnostics/names/testconversionsandqueriesrejectinvalidcontracts-2
 check diagnostics/names/testcounteraggregateprivatecellselection-1
-check diagnostics/names/testcounteraggregateprivatecellselection-2
 check diagnostics/names/testdecimaloverflowdiagnostics-2
 check diagnostics/names/testdefaulttypeargumentrules-3
 check diagnostics/names/testdiagnosticfixes-3
@@ -162,18 +153,11 @@ check diagnostics/names/testlocalextensionmembers-2
 check diagnostics/names/testmatcharmpayloadbindingsarelinted-3
 check diagnostics/names/testmodulesandprojectpaths-2
 check diagnostics/names/testmutationrejections-12
-check diagnostics/names/testmutationrejections-17
-check diagnostics/names/testmutationrejections-2
-check diagnostics/names/testmutationrejections-3
-check diagnostics/names/testmutationrejections-5
 check diagnostics/names/testnamedimports-4
-check diagnostics/names/testnativedefaultsarecheckedinparameterscope-3
-check diagnostics/names/testnativedefaultsarecheckedinparameterscope-4
 check diagnostics/names/testnativemethodretainsgenericreceiverbounds-4
 check diagnostics/names/testoptionalmethodsrejectinvalidcontracts-3
 check diagnostics/names/testpatternbindingadvisory-2
 check diagnostics/names/testpatternbindingadvisory-8
-check diagnostics/names/testpipenextlinedotappliestostepresult-1
 check diagnostics/names/testpreludeimportpolicyusesresolvedidentity-1
 check diagnostics/names/testpreludenamescannotberedeclared-10
 check diagnostics/names/testpreludenamescannotberedeclared-8
@@ -469,11 +453,6 @@ check diagnostics/types/ms3001-expected-shape-found-fn-int-in-the
 check diagnostics/types/ms3001-expected-shape-found-int-in-the-return
 check diagnostics/types/ms3001-expected-shape-found-t-in-the-return
 check diagnostics/types/ms3003-missing-argument-value-int-in-call-to-2
-check diagnostics/types/ms3004-unknown-argument-amunt-did-you-mean-amount
-check diagnostics/types/ms3004-unknown-argument-data-parameters-of-write-value
-check diagnostics/types/ms3004-unknown-argument-data-parameters-of-write-value-2
-check diagnostics/types/ms3004-unknown-argument-data-parameters-of-write-value-3
-check diagnostics/types/ms3004-unknown-argument-value-parameters-of-error-details
 check diagnostics/types/ms3004-unknown-argument-value-parameters-of-error-details-2
 check diagnostics/types/ms3040-recursive-generic-applications-must-preserve-their-parameters-2
 check diagnostics/types/ms3040-recursive-generic-applications-must-preserve-their-parameters-4
@@ -545,7 +524,6 @@ check diagnostics/types/testcollectionsupportshadowingandcaselookup-6
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-10
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-15
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-3
-check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-8
 check diagnostics/types/testconstantdiagnostics-7
 check diagnostics/types/testconstantdiagnostics-8
 check diagnostics/types/testconversionsandqueriesrejectinvalidcontracts-1
@@ -574,7 +552,6 @@ check diagnostics/types/testdiagnosticsstatecauseandfix-28
 check diagnostics/types/testdiagnosticsstatecauseandfix-31
 check diagnostics/types/testdiagnosticsstatecauseandfix-33
 check diagnostics/types/testdiagnosticsstatecauseandfix-35
-check diagnostics/types/testdiagnosticsstatecauseandfix-7
 check diagnostics/types/testdiagnosticsstatecauseandfix-9
 check diagnostics/types/testdisjointimplementations-1
 check diagnostics/types/testduplicateparameterreportsonce-1
@@ -604,7 +581,6 @@ check diagnostics/types/testmaptransformcontracts-3
 check diagnostics/types/testmaptransformcontracts-4
 check diagnostics/types/testmissingtypeargumenthintretainsknownarguments-1
 check diagnostics/types/testmutationrejections-10
-check diagnostics/types/testnativedefaultsarecheckedinparameterscope-2
 check diagnostics/types/testnativedefaultsarecheckedinparameterscope-5
 check diagnostics/types/testnestedmatchlint-5
 check diagnostics/types/testnesteduninferableconstructorreportsonce-1

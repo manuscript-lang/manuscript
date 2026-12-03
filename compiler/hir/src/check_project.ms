@@ -1689,7 +1689,34 @@ fn check_project_hir_opts(
 	_r := cx.runtime_fn("msrt_unwinding_resume", [], TY_VOID, here.clone())
 	_s := cx.runtime_fn("msrt_shield_enter", [], TY_VOID, here.clone())
 	_x := cx.runtime_fn("msrt_shield_exit", [], TY_VOID, here)
-	order_diagnostics(cx.hir.diags)
+	var bodies = List[UInt32]()
+
+	for mod in graph.modules {
+		if mod.is_stdlib { continue }
+
+		for decl in mod.ast.decls {
+			tag := mod.ast.tag(decl)
+			body := if tag == NK_FN_DECL {
+				mod.ast.extra[
+					mod.ast.rhs(decl).to_int() + 3 + mod.ast.extra[
+						mod.ast.rhs(decl).to_int() + 2
+					].to_int() * 2
+				]
+			} else if tag == NK_TEST_DECL {
+				mod.ast.rhs(decl)
+			} else {
+				AST_NONE
+			}
+			if body == AST_NONE { continue }
+
+			at := mod.ast.span(body)
+			bodies.append(at.file)
+			bodies.append(at.start)
+			bodies.append(at.end)
+		}
+	}
+
+	order_diagnostics(cx.hir.diags, bodies)
 	attach_message_fixes(cx.hir.diags, graph)
 	return cx.hir
 }

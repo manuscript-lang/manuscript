@@ -3334,6 +3334,18 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_ASSIGN {
 		name := ast.strings.get(ast.lhs(node)).clone()
+
+		// The target is read before the value, so its findings come first.
+		target_id := cx.locals.get(name)
+		immutable_first := (
+			name != "_"
+			and target_id != null
+			and not cx.local_mut[target_id.to_int()]
+		)
+		if immutable_first {
+			report_immutable_assign(cx, name, target_id or 0, span.clone())
+		}
+
 		raw_rhs := check_expr(cx, ast, ast.rhs(node))
 		if name == "_" {
 			return cx.emit_discard_close(raw_rhs, span)
@@ -3347,22 +3359,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		id := found
-
-		if not cx.local_mut[id.to_int()] {
-			message := f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'"
-			head := cx.let_fix_spans.get(id)
-
-			if head != null {
-				cx.report_with_fix(
-					span.clone(),
-					"MS3060",
-					message,
-					head.clone(),
-					f"var {name} =",
-				)
-			} else {
-				cx.report(span.clone(), "MS3060", message)
-			}
+		if not cx.local_mut[id.to_int()] and not immutable_first {
+			report_immutable_assign(cx, name, id, span.clone())
 		}
 
 		lty := cx.local_types[id.to_int()]
@@ -3450,7 +3448,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		// A member that is not a field of a type value cannot be assigned: its base
 		// is unknown, or its name is not a field.
-		if ast.tag(target) == NK_MEMBER and cx.hir.diags.length() > diags_before {
+		if ast.tag(target) == NK_MEMBER {
 			report_not_a_field(cx, ast, target)
 		}
 		if cx.hir.diags.length() == diags_before {
@@ -5640,19 +5638,55 @@ fn value_kind(ty UInt32) Int {
 	return 0
 }
 
+// `x = value` where `x` is not `var`.
+fn report_immutable_assign(
+	var cx Checker,
+	name String,
+	id UInt32,
+	move span Span,
+) Void {
+	message := f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'"
+	head := cx.let_fix_spans.get(id)
+
+	if head != null {
+		cx.report_with_fix(span, "MS3060", message, head.clone(), f"var {name} =")
+		return
+	}
+
+	cx.report(span, "MS3060", message)
+}
+
 fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
 
 	if unmatchable(cx, scrut_ty) {
+		// The arms are checked for their flow only: C leaves their own errors
+		// unreported.
+		mark := cx.hir.diags.length()
+		arms := check_match_arms(cx, ast, node, scrut, span.clone())
+		while cx.hir.diags.length() > mark {
+			void cx.hir.diags.pop()
+		}
 		cx.report(
 			span,
 			"MS3000",
 			f"match requires an alternative, contract view, Int, String or Bool, found {type_show(cx.hir, scrut_ty)}; match on a type with cases, or use if/else",
 		)
-		return HIR_NONE
+		return arms
 	}
 
+	return check_match_arms(cx, ast, node, scrut, span)
+}
+
+fn check_match_arms(
+	var cx Checker,
+	ast Ast,
+	node,
+	scrut UInt32,
+	move span Span,
+) UInt32 {
+	scrut_ty := cx.hir.ty(scrut)
 	scrut_lid := cx.declare_local("__match_scrut", scrut_ty, false)
 	scrut_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, scrut_lid, scrut, span.clone())
 	scrut_ref := cx.hir.add_node(HK_LOCAL_GET, scrut_ty, scrut_lid, 0, span.clone())
