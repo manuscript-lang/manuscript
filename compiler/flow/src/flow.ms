@@ -681,7 +681,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_NULLABLE_OR {
 		takes := use == USE_TAKE and not type_copies(self.hir, self.hir.ty(id))
 		self.operand(lhs, if takes { USE_TAKE } else { USE_READ })
-		self.maybe(id, rhs, USE_TAKE)
+		self.maybe(id, rhs, if takes { USE_TAKE } else { USE_READ })
 		return
 	}
 
@@ -834,6 +834,24 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		}
 
 		self.emit(FE_UNWIND, NO_PLACE, id)
+
+		// A lender returning a sub-part of a fresh temporary (e.g.
+		// `first_tag(Person(...))`): the temporary drops at statement end, so the
+		// caller keeps a copy of the lent part.
+		if (
+			callee < self.hir.funcs.length()
+			and self.hir.funcs[callee].ret_borrow
+			and not type_copies(self.hir, self.hir.ty(id))
+			and self.lent_arg(id) < 0
+		) {
+			for i in 0..self.hir.extra[ex].to_int() {
+				arg := self.hir.extra[ex + 1 + i]
+				if type_copies(self.hir, self.hir.ty(arg)) { continue }
+
+				if self.fresh(arg) { self.emit(FE_COPY, NO_PLACE, id) }
+				break
+			}
+		}
 
 		// A call that never returns leaves the function.
 		if callee < self.hir.funcs.length() and self.hir.funcs[callee].diverges {

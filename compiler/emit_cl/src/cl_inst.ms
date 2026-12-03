@@ -1593,6 +1593,13 @@ fn emit_map_op(
 		old := load_val(b, module, val_ty, entry, 0)
 		changed := call_change(module, rt.c, b, closure, val_ty, old)
 		store_val(b, module, val_ty, changed, entry, 0)
+
+		if type_needs_drop(module, val_ty) {
+			ip := spill_to_ptr(b, module, val_ty, cx.vals[f.extra[ex + 1].to_int()])
+			drop_fn := rt_declare(rt, "msrt_slot_drop", [CL_I64, CL_I64], CL_NO_RET)
+			_d := ms_cl_call(b, drop_fn, [vd, ip], 0)
+		}
+
 		ms_cl_jump(b, done_blk, empty)
 
 		// An absent key: the runtime adds the changed initial value.
@@ -1607,13 +1614,27 @@ fn emit_map_op(
 			cx.vals[f.extra[ex + 1].to_int()],
 		)
 		vp := spill_to_ptr(b, module, val_ty, first)
+		var stored_kp = kp
+
+		if type_needs_drop(module, key_ty) {
+			copy_ptr := alloc_slot_addr(b, module, key_ty)
+			copy_fn := rt_declare(
+				rt,
+				"msrt_slot_copy",
+				[CL_I64, CL_I64, CL_I64],
+				CL_NO_RET,
+			)
+			_c := ms_cl_call(b, copy_fn, [kd, kp, copy_ptr], 0)
+			stored_kp = copy_ptr
+		}
+
 		add := rt_declare(
 			rt,
 			"msrt_map_add",
 			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
 			CL_NO_RET,
 		)
-		_r := ms_cl_call(b, add, [mp, kd, vd, kp, vp], 0)
+		_r := ms_cl_call(b, add, [mp, kd, vd, stored_kp, vp], 0)
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
 		return true

@@ -1259,6 +1259,9 @@ fn var LowerFn.keep_copy(node, v UInt32, span Span) UInt32 {
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_SET_BASE {
 		return self.func.emit(self.cur, MOP_MAP_CLONE, ty, v, 0, span.clone())
 	}
+	if ty >= MIR_TY_STRUCT_BASE or ty == MIR_TY_BYTES {
+		return self.func.emit(self.cur, MOP_VALUE_COPY, ty, v, 0, span.clone())
+	}
 
 	return v
 }
@@ -1328,6 +1331,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_BLOCK {
 		ex := hir.lhs(node).to_int()
 		count := hir.rhs(node).to_int()
+		mark := self.pend_local.length()
 		var last = MIR_NONE
 
 		for i in 0..count {
@@ -1340,13 +1344,15 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			} else if i + 1 == count and ty != TY_VOID {
 				last = self.lower_expr(hir, st)
 			} else {
-				self.lower_stmt(hir, st)
+				self.lower_stmt_body(hir, st)
 			}
 		}
 
 		if not self.func.is_terminated(self.cur) {
-			self.emit_drops_for(node, false, span)
+			self.emit_drops_for(node, false, span.clone())
+			self.drop_temps(mark, span)
 		}
+
 		return last
 	}
 
@@ -2705,11 +2711,13 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 		if raw_ty == 0 {
 			made := self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span.clone())
-			return self.after_call(hir, node, made, span)
+			res := self.after_call(hir, node, made, span.clone())
+			return self.keep_copy(node, res, span)
 		}
 
 		made := self.lower_status_call(hir, callee, mex, raw_ty, ty, span.clone())
-		return self.after_call(hir, node, made, span)
+		res := self.after_call(hir, node, made, span.clone())
+		return self.keep_copy(node, res, span)
 	}
 
 	if tag == HK_IF {

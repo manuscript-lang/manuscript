@@ -12,6 +12,7 @@ import (
 	HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	TY_ERROR,
+	TY_ERROR_VAL,
 	TY_INT,
 	TY_VOID,
 	is_nullable_ty,
@@ -337,9 +338,12 @@ fn main_result_ok(hir HirModule, ret UInt32) Bool {
 	ok_ty := hir.result_oks[ri]
 	err_ty := hir.result_errs[ri]
 	err_ok := (
-		is_struct_ty(err_ty)
-		and struct_idx(err_ty) < hir.structs.length()
-		and hir.structs[struct_idx(err_ty)].name == "Error"
+		err_ty == TY_ERROR_VAL
+		or (
+			is_struct_ty(err_ty)
+			and struct_idx(err_ty) < hir.structs.length()
+			and hir.structs[struct_idx(err_ty)].name == "Error"
+		)
 	)
 	if not err_ok { return false }
 	if ok_ty == TY_VOID { return true }
