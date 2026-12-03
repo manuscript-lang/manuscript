@@ -67,6 +67,7 @@ import (
 
 export fn is_pure_op(op UInt8) Bool {
 	if is_scalar_binop(op) or is_scalar_unop(op) or op == MOP_LIST_CONST_VIEW { return true }
+	if is_scalar_binop(op) or is_scalar_unop(op) { return true }
 	if (
 		op == MOP_ICONST
 		or op == MOP_ADD

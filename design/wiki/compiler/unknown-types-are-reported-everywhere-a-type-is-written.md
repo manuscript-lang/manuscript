@@ -26,3 +26,8 @@ are not yet checked this way.
 that writes it without importing it gets `unknown type Bytes; add: import Bytes
 from "@std/bytes.ms"`. It is no longer in the always-known list of
 `is_known_type_name`.
+
+`Bytes(x)` takes a list of bytes or Ints (MS3001 otherwise, with a `.to_bytes()`
+hint for a String); further arguments, and any positional argument to the native
+`List`, `Map` and `Set` constructors (only `reserve:` is named), report `too many
+positional arguments`.
