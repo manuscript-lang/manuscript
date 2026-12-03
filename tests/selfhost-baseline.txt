@@ -650,11 +650,8 @@ check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-10
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-15
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-3
 check diagnostics/types/testcommonerrorrejectsinvalidcontractpatterns-8
-check diagnostics/types/testconstantdiagnostics-3
-check diagnostics/types/testconstantdiagnostics-4
 check diagnostics/types/testconstantdiagnostics-7
 check diagnostics/types/testconstantdiagnostics-8
-check diagnostics/types/testconstantdiagnostics-9
 check diagnostics/types/testconversionsandqueriesrejectinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-2
