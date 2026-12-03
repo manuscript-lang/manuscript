@@ -3236,12 +3236,34 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					TY_ERROR
 				}
 
-				if cty != TY_ERROR {
-					val_h := check_expr_expected(cx, cast_ast, c_expr, cty)
-					return coerce_expr(cx, val_h, cty, span)
+				// A constant that depends on itself is reported where it is declared.
+				key := f"{c_mod}:{c_expr}"
+				if cx.const_active.contains(key) {
+					return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 				}
 
-				return check_expr(cx, cast_ast, c_expr)
+				cx.const_active[key.clone()] = true
+
+				var val_h = HIR_NONE
+
+				if cty != TY_ERROR {
+					val_h = coerce_expr(
+						cx,
+						check_expr_expected(
+							cx,
+							cast_ast,
+							c_expr,
+							cty,
+						),
+						cty,
+						span,
+					)
+				} else {
+					val_h = check_expr(cx, cast_ast, c_expr)
+				}
+
+				cx.const_active.remove(key)
+				return val_h
 			}
 
 			fid := cx.fn_id(name)
@@ -6066,8 +6088,10 @@ fn check_call(
 			}
 		}
 
+		// An unknown name is no call: control returns from it as far as the checker can
+		// tell, where a call it could not type may never return.
 		report_unknown_binding(cx, span.clone(), name)
-		return cx.hir.add_node(HK_CALL, TY_ERROR, 0, 0, span)
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 	}
 
 	fn_id := infer_generic_fn_call(cx, found, ast, ex, expected_ret)
