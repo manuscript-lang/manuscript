@@ -482,6 +482,17 @@ fn synth_default_for_ty(var cx Checker, ty UInt32, move span Span) UInt32 {
 	return cx.hir.add_node(HK_INT_LIT, ty, idx, 0, span)
 }
 
+// Reports the unknown types of a signature node of `decl`; the type parameters of a
+// generic are known names there.
+fn check_signature_unknowns(var cx Checker, mod Module, decl, node UInt32) Void {
+	saved := cx.type_subst.clone()
+	for tp in mod.ast.type_params(decl) {
+		cx.type_subst[tp.clone()] = TY_ERROR
+	}
+	check_type_node_unknowns(cx, mod.ast, node)
+	cx.type_subst = saved
+}
+
 fn register_project_funcs(
 	var cx Checker,
 	graph ProjectGraph,
@@ -655,10 +666,14 @@ fn register_project_funcs(
 					cx.resolve_type(pt_name)
 				}
 
-				if not mod.is_stdlib and not is_gen_fn {
+				if not mod.is_stdlib {
 					if pt_node != AST_NONE {
-						check_type_node_unknowns(cx, mod.ast, pt_node)
-					} else if pt == TY_ERROR and not pt_name.is_empty() {
+						check_signature_unknowns(cx, mod, decl, pt_node)
+					} else if (
+						pt == TY_ERROR
+						and not pt_name.is_empty()
+						and not is_gen_fn
+					) {
 						report_unknown_type(cx, mod.ast.span(decl).clone(), pt_name)
 					}
 				}
@@ -678,10 +693,14 @@ fn register_project_funcs(
 				cx.resolve_type(ret_name)
 			}
 
-			if not mod.is_stdlib and not is_gen_fn {
+			if not mod.is_stdlib {
 				if ret_node != AST_NONE {
-					check_type_node_unknowns(cx, mod.ast, ret_node)
-				} else if ret_ty == TY_ERROR and not ret_name.is_empty() {
+					check_signature_unknowns(cx, mod, decl, ret_node)
+				} else if (
+					ret_ty == TY_ERROR
+					and not ret_name.is_empty()
+					and not is_gen_fn
+				) {
 					report_unknown_type(cx, mod.ast.span(decl).clone(), ret_name)
 				}
 			}

@@ -81,6 +81,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Prelude methods on built-in collections](prelude-methods-on-built-in-collections.md): List/Map/Set methods the prelude writes resolve like C.
 - [Test bodies are checked with the program](test-bodies-are-checked-with-the-program.md): plain check reports errors inside test blocks.
 - [Assigning to a non-field has its own message](assigning-a-non-field-has-its-own-message.md): MS3000 after the cause; interface signature unknowns.
+- [Unknown types are reported wherever a type is written](unknown-types-are-reported-everywhere-a-type-is-written.md): `T!E`, generic signatures, lambda annotations.
 - [An inferred copy of a function keeps its defaults](an-inferred-copy-of-a-function-keeps-its-defaults.md): `alias := f` calls `f` directly; bound-method copies still lack defaults.
 - [Standard-library constants resolve like any other constant](stdlib-constants-are-not-special-cased-by-name.md): the `infinity`/`nan` name special case gave wrong values.
 - [Lookups in `Map[Int, V]` and `Map[String, V]` run as an inline probe](int-keyed-map-lookups-probe-in-line.md): one `alwaysinline` probe per slot shape in the LLVM emitter; sets still call the runtime.
