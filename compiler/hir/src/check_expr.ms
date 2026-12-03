@@ -5827,8 +5827,20 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_NULL_LIT {
+		lid := cx.local_read("null")
+		if lid != null {
+			return cx.hir.add_node(
+				HK_LOCAL_GET,
+				cx.local_types[lid.to_int()],
+				lid,
+				0,
+				span,
+			)
+		}
+
 		return cx.hir.add_node(HK_NULL, TY_NULL, 0, 0, span)
 	}
+
 	if tag == NK_LAMBDA {
 		return check_lambda(cx, ast, node, TY_ERROR, span)
 	}
