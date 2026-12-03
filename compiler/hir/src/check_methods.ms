@@ -71,6 +71,7 @@ import (
 	HK_NULLABLE_UNWRAP,
 	HK_NULLABLE_WRAP,
 	HK_OR,
+	HK_PTR_STORE,
 	HK_RES_ERR,
 	HK_RES_IS_OK,
 	HK_RES_OK,
@@ -1712,6 +1713,8 @@ export fn needs_lvalue_ptr(rty UInt32, mname String) Bool {
 			or mname == "append_string"
 			or mname == "clear"
 			or mname == "set"
+			or mname == "drain"
+			or mname == "drain_string"
 		)
 	}
 	if is_list_ty(rty) {
@@ -2214,17 +2217,37 @@ export fn emit_bytes_method(
 		return cx.hir.add_node(HK_BYTES_VIEW, TY_BYTES, recv_val, hex, span)
 	}
 
-	if (mname == "build" or mname == "drain") and argc == 0 {
+	if mname == "build" and argc == 0 {
 		return recv_val
 	}
-	if mname == "drain_string" and argc == 0 {
-		return cx.hir.add_node(
-			HK_BYTES_DECODE_UTF8,
-			make_nullable_ty(TY_STRING),
+
+	// The builder gives its bytes away and is left empty.
+	if (mname == "drain" or mname == "drain_string") and argc == 0 {
+		if ptr_h == HIR_NONE { return HIR_NONE }
+
+		taken_id := cx.declare_local(f"__drain_{cx.hir.tags.length()}", TY_BYTES, false)
+		d_taken := cx.hir.add_node(
+			HK_LOCAL_DEF,
+			TY_VOID,
+			taken_id,
 			recv_val,
-			0,
-			span,
+			span.clone(),
 		)
+		fresh := cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span.clone())
+		reset := cx.hir.add_node(HK_PTR_STORE, TY_VOID, ptr_h, fresh, span.clone())
+		g_taken := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, taken_id, 0, span.clone())
+		out := if mname == "drain" {
+			g_taken
+		} else {
+			cx.hir.add_node(
+				HK_BYTES_DECODE_UTF8,
+				make_nullable_ty(TY_STRING),
+				g_taken,
+				0,
+				span.clone(),
+			)
+		}
+		return cx.emit_block_expr(cx.hir.ty(out), [d_taken, reset, out], span)
 	}
 
 	if mname == "concat" and argc == 1 {
