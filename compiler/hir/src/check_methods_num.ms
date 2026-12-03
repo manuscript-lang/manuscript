@@ -167,7 +167,7 @@ fn emit_checked_int_narrow(
 	return cx.emit_block_expr(res_ty, [d_v, if_h], span)
 }
 
-fn ensure_decimal_ty(var cx Checker) UInt32 {
+export fn ensure_decimal_ty(var cx Checker) UInt32 {
 	found := cx.intrinsic_type_ids.get("Decimal")
 	if found != null { return found }
 

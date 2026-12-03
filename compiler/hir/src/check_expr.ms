@@ -17,6 +17,7 @@ import (
 	report_missing_argument,
 	report_missing_positional,
 	report_unknown_argument from "./check_call_diag.ms",
+	eval_const_int from "./check_const.ms",
 	report_constant_arithmetic from "./check_constant.ms",
 	check_match_exhaustiveness from "./check_exhaust.ms",
 	block_always_exits,
@@ -47,7 +48,10 @@ import (
 	emit_hash, emit_to_string, is_word_ty from "./check_methods_eq.ms",
 	emit_list_method from "./check_methods_list.ms",
 	emit_map_method, emit_set_method from "./check_methods_map.ms",
-	emit_bool_method, emit_float_method, emit_int_method from "./check_methods_num.ms",
+	emit_bool_method,
+	emit_float_method,
+	emit_int_method,
+	ensure_decimal_ty from "./check_methods_num.ms",
 	emit_result_method from "./check_methods_result.ms",
 	emit_bytes_method, emit_str_method from "./check_methods_text.ms",
 	report_mismatch from "./check_mismatch.ms",
@@ -5836,6 +5840,23 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_FLOAT_LIT {
 		ftxt := ast.strings.get(ast.lhs(node)).clone()
+
+		if ftxt.ends_with("d") or ftxt.ends_with("D") {
+			clean := ftxt.slice(0, ftxt.length() - 1).replace("_", "")
+			dty := ensure_decimal_ty(cx)
+			rty := cx.make_result_ty(dty)
+			sid := cx.hir.strings.intern(clean)
+			str_node := cx.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span.clone())
+			call := cx.extern_runtime_call(
+				"msstd_decimal_parse",
+				[TY_STRING],
+				rty,
+				[str_node],
+				span.clone(),
+			)
+			return cx.hir.add_node(HK_RES_UNWRAP_OK, dty, call, 0, span)
+		}
+
 		sid := cx.hir.strings.intern(ftxt)
 		return cx.hir.add_node(HK_FLOAT_LIT, TY_FLOAT64, sid, 0, span)
 	}
@@ -5890,6 +5911,22 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		if is_list_ty(tty) {
 			at := checked_index(cx, ast, ast.rhs(node), idx)
+
+			if ast.tag(ast.lhs(node)) == NK_LIST_LIT {
+				cval := eval_const_int(ast, ast.rhs(node))
+
+				if cval != null {
+					len := ast.rhs(ast.lhs(node)).to_int()
+					if cval >= len or cval < -len {
+						cx.report(
+							span.clone(),
+							"MS3070",
+							f"index {cval} is outside this list literal of {len} element(s) and always faults",
+						)
+					}
+				}
+			}
+
 			return cx.hir.add_node(HK_LIST_GET, cx.list_elem(tty), target, at, span)
 		}
 

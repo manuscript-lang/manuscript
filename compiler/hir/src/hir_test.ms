@@ -946,3 +946,39 @@ test "generic function call skips uninstantiated generic struct argument" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
+
+test "decimal literals type as Decimal and satisfy Hashable" {
+	src := """
+		fn code[T Hashable](value T) Int {
+			return value.hash()
+		}
+
+		fn demo() Int {
+			return code(12.50d) + code(12.5d)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+}
+
+test "constant out-of-bounds index on list literal reports MS3070" {
+	src := """
+		fn demo() Int {
+			a := [1, 2][-3]
+			b := [1, 2][2]
+			return a + b
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 2)?
+	expect_equal(hir.diags[0].code, "MS3070")?
+	expect_equal(
+		hir.diags[0].message,
+		"index -3 is outside this list literal of 2 element(s) and always faults",
+	)?
+	expect_equal(hir.diags[1].code, "MS3070")?
+	expect_equal(
+		hir.diags[1].message,
+		"index 2 is outside this list literal of 2 element(s) and always faults",
+	)?
+}
