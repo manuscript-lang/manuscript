@@ -162,6 +162,8 @@ fn quoted_path(path String) PathParse {
 			return malformed
 		}
 
+		// the first digit is 0 to 3, so `value` is at most \377 and fits a byte
+
 		if value == 0 { nul = true }
 		out.append(value.to_uint8() or 0)
 		i += 1
@@ -238,21 +240,22 @@ fn parse_range(range String) Range {
 		first = range.slice(0, comma).clone()
 	}
 
+	malformed := Range(0, 0, f"malformed hunk range \"{range}\"")
 	start := parse_number(first)
+	if start == null { return malformed }
+
 	var length = 1
-	var ok = start != null
 
 	if comma != null {
 		second := parse_number(rest(range, comma + 1))
-		ok = ok and second != null
-		length = second or 0
+		if second == null { return malformed }
+
+		length = second
 	}
 
-	if not ok or ((start or 0) == 0 and length != 0) {
-		return Range(0, 0, f"malformed hunk range \"{range}\"")
-	}
+	if start == 0 and length != 0 { return malformed }
 
-	return Range(start or 0, length, "")
+	return Range(start, length, "")
 }
 
 fn record_no_newline(var hunk DiffHunk, old_left, new_left Int) Bool {
