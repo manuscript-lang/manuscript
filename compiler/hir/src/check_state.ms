@@ -131,6 +131,7 @@ export type Checker {
 	current_purity UInt8
 	loop_depth Int
 	local_temp List[Bool] = []
+	local_is_ptr List[Bool] = []
 	narrowed Map[String, UInt32] = Map[String, UInt32]()
 	pending_funcs List[UInt32] = []
 	// The function of `@std/core` that builds the `Error` of a failed native status
@@ -1143,11 +1144,20 @@ fn var Checker.declare(name String, ty UInt32, mutable, temp, scoped Bool) UInt3
 	self.local_types.append(ty)
 	self.local_mut.append(mutable)
 	self.local_temp.append(temp)
+	if not self.local_is_ptr.is_empty() { self.local_is_ptr.append(false) }
 	self.locals[name.clone()] = id
 	if not self.scope_locals.is_empty() and scoped {
 		self.scope_locals[self.scope_locals.length() - 1].append(id)
 	}
 	return id
+}
+
+fn var Checker.mark_local_ptr(id UInt32) Void {
+	idx := id.to_int()
+	while self.local_is_ptr.length() <= idx {
+		self.local_is_ptr.append(false)
+	}
+	self.local_is_ptr[idx] = true
 }
 
 fn Checker.block_depth() Int {

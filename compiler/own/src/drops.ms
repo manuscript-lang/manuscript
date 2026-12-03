@@ -46,6 +46,7 @@ export type DropPlan {
 // A local whose value this function frees: it owns its value (it is not a view of
 // another owner, and not a loop name), and a parameter only when taken with `move`.
 fn owns(func HirFunc, flow Flow, facts Facts, local Int) Bool {
+	if local < func.local_is_ptr.length() and func.local_is_ptr[local] { return false }
 	if flow.copies[local] or facts.alias[local].to_int() != local { return false }
 	if flow.item_after[local] >= 0 or is_fn_ty(func.local_types[local]) { return false }
 

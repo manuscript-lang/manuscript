@@ -194,6 +194,7 @@ export MOP_LIST_SORT_CMP UInt8 := 111  // a=list_ptr_val, b=compare_closure_val 
 // The unwind stage inserts it (design/proposals/self-hosted-unwinding.md).
 export MOP_UNWINDING UInt8 := 112  // a=0, b=0 (ty=MIR_TY_BOOL): the running task is leaving for a posted fault or a cancel
 export MOP_TASK_GROW UInt8 := 109  // a=closure_val {fn, env} (ty=MIR_TY_VOID): run fn(env) on a new stack segment
+export MOP_MAP_ELEM_ADDR UInt8 := 144  // a=map_ptr_val, b=key_val (ty=val_ty)
 
 export type MirStruct {
 	name String

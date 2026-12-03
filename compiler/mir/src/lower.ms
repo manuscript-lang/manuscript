@@ -68,6 +68,7 @@ import (
 	MOP_MAP_CLEAR,
 	MOP_MAP_CLONE,
 	MOP_MAP_CONTAINS,
+	MOP_MAP_ELEM_ADDR,
 	MOP_MAP_GET,
 	MOP_MAP_KEYS,
 	MOP_MAP_LEN,
@@ -199,6 +200,7 @@ import (
 	HK_MAP_CLEAR,
 	HK_MAP_CLONE,
 	HK_MAP_CONTAINS,
+	HK_MAP_ELEM_ADDR,
 	HK_MAP_ENTRIES,
 	HK_MAP_GET,
 	HK_MAP_KEYS,
@@ -1777,6 +1779,12 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		lp := self.lower_expr(hir, hir.lhs(node))
 		iv := self.lower_expr(hir, hir.rhs(node))
 		return self.func.emit(self.cur, MOP_LIST_ELEM_ADDR, ty, lp, iv, span)
+	}
+
+	if tag == HK_MAP_ELEM_ADDR {
+		mp := self.lower_expr(hir, hir.lhs(node))
+		kv := self.lower_expr(hir, hir.rhs(node))
+		return self.func.emit(self.cur, MOP_MAP_ELEM_ADDR, ty, mp, kv, span)
 	}
 
 	if tag == HK_LIST_JOIN {

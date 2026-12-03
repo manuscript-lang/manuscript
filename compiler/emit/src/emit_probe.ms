@@ -25,6 +25,7 @@ import (
 	MIR_TY_UINT64,
 	MIR_TY_UINT8,
 	MOP_MAP_CONTAINS,
+	MOP_MAP_ELEM_ADDR,
 	MOP_MAP_GET,
 	MOP_MAP_UPDATE,
 	MirModule from "@mir/mir.ms",
@@ -281,7 +282,12 @@ export fn probe_definitions(module MirModule) List[String] {
 	for f in module.funcs {
 		for i in 0..f.ops.length() {
 			op := f.ops[i]
-			if op != MOP_MAP_GET and op != MOP_MAP_CONTAINS and op != MOP_MAP_UPDATE { continue }
+			if (
+				op != MOP_MAP_GET
+				and op != MOP_MAP_CONTAINS
+				and op != MOP_MAP_UPDATE
+				and op != MOP_MAP_ELEM_ADDR
+			) { continue }
 
 			sym := probe_sym(module, f.tys[f.a[i].to_int()])
 			if sym.is_empty() or seen.contains(sym) { continue }

@@ -254,6 +254,7 @@ import (
 	MOP_MAP_CLEAR,
 	MOP_MAP_CLONE,
 	MOP_MAP_CONTAINS,
+	MOP_MAP_ELEM_ADDR,
 	MOP_MAP_GET,
 	MOP_MAP_KEYS,
 	MOP_MAP_LEN,
@@ -391,7 +392,19 @@ fn ptr_add_const(b UInt64, ptr, off UInt32) UInt32 {
 // once the optimizer has folded the read away.
 fn cl_is_borrowed_field_get(module MirModule, f MirFunc, val_id UInt32) Bool {
 	vi := val_id.to_int()
-	if vi > 0 and vi < f.ops.length() and f.ops[vi] == MOP_LOCAL_ADDR { return true }
+
+	if vi > 0 and vi < f.ops.length() {
+		op := f.ops[vi]
+		if (
+			op == MOP_LOCAL_ADDR
+			or op == MOP_FIELD_ADDR
+			or op == MOP_LIST_ELEM_ADDR
+			or op == MOP_MAP_ELEM_ADDR
+		) {
+			return true
+		}
+	}
+
 	if vi <= 0 or vi >= f.ops.length() or f.ops[vi] != MOP_FIELD_GET { return false }
 
 	sty := f.tys[f.a[vi].to_int()]
@@ -1525,6 +1538,7 @@ fn emit_map_op(
 	if (
 		op != MOP_MAP_SET
 		and op != MOP_MAP_UPDATE
+		and op != MOP_MAP_ELEM_ADDR
 		and op != MOP_MAP_GET
 		and op != MOP_MAP_CONTAINS
 		and op != MOP_MAP_CLEAR
@@ -1542,6 +1556,18 @@ fn emit_map_op(
 	kd := ms_cl_data_addr(b, type_desc_data_id(dt, key_ty))
 	vd := ms_cl_data_addr(b, type_desc_data_id(dt, val_ty))
 	mp := cx.vals[a.to_int()]
+
+	if op == MOP_MAP_ELEM_ADDR {
+		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
+		probe := rt_declare(
+			rt,
+			"msrt_map_get_ptr",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I64,
+		)
+		cx.vals[i] = ms_cl_call(b, probe, [mp, kd, vd, kp], 1)[0]
+		return true
+	}
 
 	if op == MOP_MAP_UPDATE {
 		ex := bv.to_int()
@@ -2117,6 +2143,7 @@ fn emit_indirect_call(
 			av_op == MOP_LOCAL_ADDR
 			or av_op == MOP_FIELD_ADDR
 			or av_op == MOP_LIST_ELEM_ADDR
+			or av_op == MOP_MAP_ELEM_ADDR
 		) {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		} else if is_scalar_ty(aty) {
@@ -2828,6 +2855,7 @@ export fn emit_inst(
 			f.ops[bv.to_int()] == MOP_LOCAL_ADDR
 			or f.ops[bv.to_int()] == MOP_FIELD_ADDR
 			or f.ops[bv.to_int()] == MOP_LIST_ELEM_ADDR
+			or f.ops[bv.to_int()] == MOP_MAP_ELEM_ADDR
 		) {
 			ms_cl_store(b, CL_NOTRAP_ALIGNED, cx.vals[bv.to_int()], slot, 8)
 		} else {

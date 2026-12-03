@@ -72,6 +72,7 @@ import (
 	HK_MAP_CLEAR,
 	HK_MAP_CLONE,
 	HK_MAP_CONTAINS,
+	HK_MAP_ELEM_ADDR,
 	HK_MAP_ENTRIES,
 	HK_MAP_GET,
 	HK_MAP_KEYS,
@@ -641,6 +642,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_STR_INDEX_OF
 		or tag == HK_LIST_REPEAT
 		or tag == HK_LIST_ELEM_ADDR
+		or tag == HK_MAP_ELEM_ADDR
 	) {
 		self.operand(lhs, USE_READ)
 		self.operand(rhs, USE_READ)
