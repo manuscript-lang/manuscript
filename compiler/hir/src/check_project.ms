@@ -178,8 +178,8 @@ fn register_project_structs(
 				if tag == NK_EXTERN_TYPE {
 					words := repr_words.get(sname)
 
-					// An extern type with no `ms-repr` line is a runtime object handle: one
-					// word the runtime owns, passed to it by value.
+					// An extern type with no `ms-repr` line is a runtime object handle:
+					// one word the runtime owns, passed to it by value.
 					if words == null or (words == 1 and reprs.get(sname) == "value") {
 						// One word the runtime owns, passed to it by value.
 						cx.hir.structs[sid.to_int()].field_names = ["word"]
