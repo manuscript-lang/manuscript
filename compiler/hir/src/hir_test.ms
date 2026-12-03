@@ -531,7 +531,7 @@ test "checks list collection methods, string helpers, f-string lists, and move r
 		fn main() Int {
 			g := Guard(true)
 			xs := [3, 1, 2].take(3).drop(0).reversed().concat([4])
-			ys := xs.sorted((a, b) => a.compare(b))
+			ys := xs.sorted((a, b) => a.compare(b)).distinct()
 			has := ys.contains(2)
 			s := "AbC".lower().reverse()
 			cmp := s.compare("cba")
