@@ -8,43 +8,20 @@ import (
 	MIR_TY_ENUM_BASE,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
-	MOP_ADD_CHK,
 	MOP_BRIF,
-	MOP_BYTES_VIEW,
 	MOP_CALL,
-	MOP_CAST,
 	MOP_CLOSURE,
-	MOP_DIV_CHK,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
-	MOP_INDIRECT_CALL,
-	MOP_INT_TO_U32,
 	MOP_JMP,
-	MOP_LIST_ELEM_ADDR,
-	MOP_LIST_GET,
-	MOP_LIST_INSERT,
-	MOP_LIST_POP,
-	MOP_LIST_REMOVE,
-	MOP_LIST_REPEAT,
-	MOP_LIST_SET,
-	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
-	MOP_MAP_GET,
-	MOP_MAP_UPDATE,
-	MOP_MOD_CHK,
-	MOP_MUL_CHK,
-	MOP_NEG_CHK,
-	MOP_NULLABLE_UNWRAP,
-	MOP_RES_UNWRAP_ERR,
-	MOP_RES_UNWRAP_OK,
 	MOP_RET,
-	MOP_STR_REPEAT,
-	MOP_STR_SLICE,
-	MOP_SUB_CHK,
 	MirBlock,
 	MirFunc,
-	MirModule from "@mir/mir.ms",
+	MirModule,
+	MirScope,
+	mir_scope_of from "@mir/mir.ms",
 	span_none from "@syntax/span.ms",
 )
 
@@ -59,50 +36,6 @@ fn has_var_param(f MirFunc) Bool {
 	for pv in f.param_is_var {
 		if pv { return true }
 	}
-	return false
-}
-
-// Whether a callee can raise a runtime fault (directly or through a call).
-// Until emit_llvm emits MsTables/MsScopeEntry inline frames, inlining a
-// potentially-faulting callee drops its frame from fault stack traces.
-fn callee_can_fault(f MirFunc) Bool {
-	for b in f.blocks {
-		for id in b.insts {
-			op := f.ops[id.to_int()]
-			if (
-				op == MOP_ADD_CHK
-				or op == MOP_SUB_CHK
-				or op == MOP_MUL_CHK
-				or op == MOP_DIV_CHK
-				or op == MOP_MOD_CHK
-				or op == MOP_NEG_CHK
-				or op == MOP_CAST
-				or op == MOP_INT_TO_U32
-				or op == MOP_LIST_ELEM_ADDR
-				or op == MOP_LIST_GET
-				or op == MOP_LIST_SET
-				or op == MOP_LIST_REMOVE
-				or op == MOP_LIST_SORT_CMP
-				or op == MOP_LIST_INSERT
-				or op == MOP_LIST_POP
-				or op == MOP_LIST_REPEAT
-				or op == MOP_MAP_GET
-				or op == MOP_MAP_UPDATE
-				or op == MOP_STR_SLICE
-				or op == MOP_STR_REPEAT
-				or op == MOP_BYTES_VIEW
-				or op == MOP_NULLABLE_UNWRAP
-				or op == MOP_RES_UNWRAP_OK
-				or op == MOP_RES_UNWRAP_ERR
-				or op == MOP_CALL
-				or op == MOP_INDIRECT_CALL
-				or op == MOP_IFACE_CALL
-			) {
-				return true
-			}
-		}
-	}
-
 	return false
 }
 
@@ -333,25 +266,9 @@ fn compute_tarjan_sccs(edges List[List[Int]]) SccOrder {
 	return SccOrder(order, is_cyclic)
 }
 
-fn is_call_eligible(
-	caller MirFunc,
-	caller_id Int,
-	call_id UInt32,
-	callee MirFunc,
-	callee_id Int,
-	is_cyclic List[Bool],
-	call_sites List[Int],
-	addr_taken List[Bool],
-	cur_caller_insts,
-	orig_caller_insts Int,
-	preserve_frames Bool,
-) Bool {
-	if callee_id == caller_id { return false }
-	if callee.is_extern or callee.blocks.is_empty() { return false }
-	if is_cyclic[callee_id] { return false }
-	if has_var_param(callee) { return false }
-	if preserve_frames and callee_can_fault(callee) { return false }
-
+// Whether the call `call_id` passes what `callee` takes, by type, and gets back what it
+// returns.
+fn call_matches(caller MirFunc, call_id UInt32, callee MirFunc) Bool {
 	ci := call_id.to_int()
 	if caller.tys[ci] != callee.ret_type { return false }
 
@@ -367,6 +284,89 @@ fn is_call_eligible(
 			return false
 		}
 	}
+
+	return true
+}
+
+// A small function that calls only itself, and does so at most twice, is copied into
+// those calls once: each copy runs without a call, a frame or a recursion check of its
+// own, and a recursion like `fib` makes a third of the calls. The copy is a snapshot
+// taken before, so the unrolling happens once however often the pass runs.
+UNROLL_MAX_SIZE Int := 40
+UNROLL_MAX_CALLS Int := 2
+
+fn self_call_sites(f MirFunc, fi Int) List[Cursor] {
+	var sites = List[Cursor]()
+
+	for b in 0..f.blocks.length() {
+		insts := f.blocks[b].insts
+
+		for p in 0..insts.length() {
+			id := insts[p].to_int()
+			if f.ops[id] == MOP_CALL and f.a[id].to_int() == fi {
+				sites.append(Cursor(b, p))
+			}
+		}
+	}
+
+	return sites
+}
+
+fn is_unrollable(f MirFunc, fi Int, unrolled List[Bool]) Bool {
+	if unrolled[fi] or f.is_extern or f.blocks.is_empty() or has_var_param(f) {
+		return false
+	}
+
+	calls := self_call_sites(f, fi).length()
+	return (
+		calls > 0
+		and calls <= UNROLL_MAX_CALLS
+		and count_live_insts(f) <= UNROLL_MAX_SIZE
+	)
+}
+
+// Copies `f` into each of its own calls, last first, so a split moves only what is
+// after the sites still to do.
+fn unroll_self_calls(var f MirFunc, fi Int, snapshot MirFunc) Bool {
+	sites := self_call_sites(f, fi)
+	var done = false
+	var k = sites.length()
+
+	while k > 0 {
+		k -= 1
+
+		site := sites[k]
+		id := f.blocks[site.block].insts[site.inst]
+		if not call_matches(f, id, snapshot) { continue }
+
+		inline_call_at(f, site.block, site.inst, snapshot.clone())
+		done = true
+	}
+
+	return done
+}
+
+type Cursor {
+	block, inst Int
+}
+
+fn is_call_eligible(
+	caller MirFunc,
+	caller_id Int,
+	call_id UInt32,
+	callee MirFunc,
+	callee_id Int,
+	is_cyclic List[Bool],
+	call_sites List[Int],
+	addr_taken List[Bool],
+	cur_caller_insts,
+	orig_caller_insts Int,
+) Bool {
+	if callee_id == caller_id { return false }
+	if callee.is_extern or callee.blocks.is_empty() { return false }
+	if is_cyclic[callee_id] { return false }
+	if has_var_param(callee) { return false }
+	if not call_matches(caller, call_id, callee) { return false }
 
 	callee_insts := count_live_insts(callee)
 	single := call_sites[callee_id] == 1 and not addr_taken[callee_id]
@@ -406,6 +406,27 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	has_ret := callee.ret_type != MIR_TY_VOID
 	var ret_loc = MIR_NONE
 	if has_ret { ret_loc = caller.add_local(callee.ret_type) }
+
+	// The callee's body is a scope of the caller; its own scopes nest under it.
+	body_scope := (caller.scopes.length().to_uint32() or 0) + 1
+	caller.scopes.append(
+		MirScope(
+			callee.name.clone(),
+			callee.span.file,
+			mir_scope_of(caller, call_id),
+			call_span.clone(),
+		)
+	)
+	for sc in callee.scopes {
+		caller.scopes.append(
+			MirScope(
+				sc.name.clone(),
+				sc.file,
+				if sc.parent == 0 { body_scope } else { body_scope + sc.parent },
+				sc.call.clone(),
+			)
+		)
+	}
 
 	// Split caller.blocks[blk_idx] at inst_pos.
 	head_insts := (0..inst_pos).map(k => caller.blocks[blk_idx].insts[k])
@@ -448,14 +469,23 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 
 	for cb in 0..callee.blocks.length() {
 		dst_blk := blk_base + (cb.to_uint32() or 0)
+
 		for cid in callee.blocks[cb].insts {
-			inst_map[cid.to_int()] = reserve_inst(caller, dst_blk)
+			new_id := reserve_inst(caller, dst_blk)
+			inst_map[cid.to_int()] = new_id
+
+			inner := mir_scope_of(callee, cid)
+			caller.set_scope(
+				new_id,
+				if inner == 0 { body_scope } else { body_scope + inner },
+			)
 		}
 	}
 
 	// Pass 2: clone callee instructions and terminators into caller.
 	for cb in 0..callee.blocks.length() {
 		dst_blk := blk_base + (cb.to_uint32() or 0)
+
 		for cid in callee.blocks[cb].insts {
 			clone_inst_into(
 				caller,
@@ -465,6 +495,10 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 				inst_map,
 				local_base,
 			)
+
+			// An instruction with no source position stands at the call.
+			made := inst_map[cid.to_int()].to_int()
+			if caller.spans[made].end == 0 { caller.spans[made] = call_span.clone() }
 		}
 
 		cterm := callee.blocks[cb].term
@@ -537,10 +571,16 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 export fn inline_module(var module MirModule) Void {
 	cg := build_call_graph(module)
 	scc := compute_tarjan_sccs(cg.edges)
+	var unrolled = [false].repeated(module.funcs.length())
 
 	for fi in scc.order {
 		if module.funcs[fi].is_extern or module.funcs[fi].blocks.is_empty() { continue }
 
+		// The snapshot an unroll copies is taken before the function inlines anything,
+		// as C
+		// does: its calls stay calls, and each copy is the function as written.
+		start_copy := module.funcs[fi].clone()
+		start_unrollable := is_unrollable(start_copy, fi, unrolled)
 		orig_insts := count_live_insts(module.funcs[fi])
 		var cur_insts = orig_insts
 		var did_inline = false
@@ -576,7 +616,6 @@ export fn inline_module(var module MirModule) Void {
 					cg.addr_taken,
 					cur_insts,
 					orig_insts,
-					not module.source_files.is_empty(),
 				) {
 					inst_pos += 1
 					continue
@@ -592,6 +631,13 @@ export fn inline_module(var module MirModule) Void {
 			}
 
 			if not spliced { blk_idx += 1 }
+		}
+
+		// A sibling on a cycle inlined into it can leave it small and self-recursive.
+		if start_unrollable or is_unrollable(module.funcs[fi], fi, unrolled) {
+			snapshot := if start_unrollable { start_copy } else { module.funcs[fi].clone() }
+			unrolled[fi] = true
+			if unroll_self_calls(module.funcs[fi], fi, snapshot) { did_inline = true }
 		}
 
 		if did_inline {
