@@ -754,9 +754,9 @@ export fn report_unknown_member(
 		members.extend(
 			[
 				"all", "any", "append", "append_all", "clone", "concat", "contains",
-				"drop", "extend", "filter", "find", "first", "get", "is_empty", "join",
-				"last", "length", "map", "pop", "remove", "reverse", "reversed",
-				"slice", "sort", "sorted", "take"
+				"distinct", "drop", "extend", "filter", "find", "first", "get",
+				"is_empty", "join", "last", "length", "map", "pop", "remove", "reverse",
+				"reversed", "slice", "sort", "sorted", "take"
 			]
 		)
 	} else if is_map_ty(recv_ty) {

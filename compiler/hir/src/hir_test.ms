@@ -5,7 +5,12 @@ import (
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	HIR_NONE, HK_CALL, HK_LIST_LIT, PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
+	HIR_NONE,
+	HK_CALL,
+	HK_FN_VALUE,
+	HK_LIST_LIT,
+	PURITY_PARTIAL,
+	PURITY_TOTAL from "./hir.ms",
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
@@ -526,7 +531,7 @@ test "checks list collection methods, string helpers, f-string lists, and move r
 		fn main() Int {
 			g := Guard(true)
 			xs := [3, 1, 2].take(3).drop(0).reversed().concat([4])
-			ys := xs.sorted((a, b) => a.compare(b))
+			ys := xs.sorted((a, b) => a.compare(b)).distinct()
 			has := ys.contains(2)
 			s := "AbC".lower().reverse()
 			cmp := s.compare("cba")
@@ -1527,8 +1532,8 @@ test "checks match exhaustiveness on Optional, Result, Bool, Int, and interfaces
 	expect_true(msgs[3].contains("non-exhaustive match on Int"))?
 }
 
-// A function used as a value is reached through one adapter, however often it is used.
-test "shares one adapter among the references to a function" {
+// A function used as a value is a node of its own; the checker makes no wrapper.
+test "a function used as a value is one node and no extra function" {
 	src := """
 		fn double(x Int) Int => x * 2
 		fn apply(f fn(Int) Int, x Int) Int => f(x)
@@ -1536,8 +1541,9 @@ test "shares one adapter among the references to a function" {
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
+	expect_equal(hir.funcs.length(), 3)?
 
-	adapters := hir.funcs.filter(f => f.adapter_of >= 0)
-	expect_equal(adapters.length(), 1)?
-	expect_equal(hir.funcs[adapters[0].adapter_of].name, "double")?
+	nodes := (1..hir.tags.length()).filter(n => hir.tags[n] == HK_FN_VALUE)
+	expect_equal(nodes.length(), 2)?
+	expect_equal(hir.funcs[hir.a[nodes[0]].to_int()].name, "double")?
 }

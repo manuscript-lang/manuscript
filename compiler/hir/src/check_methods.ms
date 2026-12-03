@@ -1462,6 +1462,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 			or mname == "last"
 			or mname == "reversed"
 			or mname == "reverse"
+			or mname == "distinct"
 			or mname == "clear"
 			or mname == "pop"
 			or mname == "sum"
@@ -2518,6 +2519,15 @@ export fn emit_list_method(
 	}
 	if mname == "clone" {
 		return cx.hir.add_node(HK_LIST_CLONE, rty, recv_val, 0, span)
+	}
+	if mname == "distinct" {
+		return cx.extern_runtime_call(
+			"msrt_list_distinct",
+			[rty],
+			rty,
+			[recv_val],
+			span,
+		)
 	}
 
 	if mname == "first" {

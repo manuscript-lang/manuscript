@@ -64,3 +64,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Ownership and drops read one flow graph per function](ownership-and-drops-read-one-flow-graph-per-function.md): `compiler/flow` events, move states and liveness; the single source for diagnostics and drops.
 - [An extern type with no repr line is a one-word runtime handle](an-extern-type-without-a-repr-line-is-a-one-word-runtime-handle.md): why a handle read back empty or freed is a representation bug, not a drop bug.
 - [Self-hosted enums that contain themselves are boxed](self-hosted-enums-that-contain-themselves-are-boxed.md): `boxing.ms`, one pointer per boxed enum, drop glue loop, Cranelift word.
+- [List methods are hardcoded in check_methods](list-methods-are-hardcoded-in-check-methods.md): a stdlib method ms1 rejects must be added in three places.

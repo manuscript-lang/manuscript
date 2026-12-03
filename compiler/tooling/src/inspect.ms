@@ -233,8 +233,7 @@ fn func_at(hir HirModule, file, at Int) Int {
 	for i in 0..hir.funcs.length() {
 		f := hir.funcs[i]
 		if (
-			f.adapter_of < 0
-			and f.span.file.to_int() == file
+			f.span.file.to_int() == file
 			and f.span.start.to_int() <= at
 			and at < f.span.end.to_int()
 		) {
@@ -274,9 +273,6 @@ fn collect_locals(
 		file := f.span.file.to_int()
 		if file >= paths.length() or paths[file].is_empty() { continue }
 
-		// An adapter's locals are not written anywhere in the source.
-		if f.adapter_of >= 0 { continue }
-
 		source := graph.modules[file].source
 		owner := written_name(f.name)
 		starts := param_offsets(source, f.span.start.to_int(), f.param_names)
@@ -309,14 +305,9 @@ fn collect_calls(
 	var seen = Set[String]()
 	var reached = Set[String]()
 	names := member_names(graph, paths)
-	var synthetic = Set[UInt32]()
-	for call in hir.synthetic_calls {
-		synthetic.add(call)
-	}
 
 	for n in 1..hir.tags.length() {
 		tag := hir.tags[n]
-		if synthetic.contains(n.to_uint32() or 0) { continue }
 		if (
 			tag != HK_CALL
 			and tag != HK_IFACE_CALL

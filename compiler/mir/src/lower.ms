@@ -141,6 +141,7 @@ import (
 	HK_FIELD_SET,
 	HK_FLOAT_LIT,
 	HK_FLOAT_TO_STR,
+	HK_FN_VALUE,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
 	HK_IF,
@@ -260,6 +261,8 @@ type LowerFn {
 	cond_closes Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	exit_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
 	overwrite_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
+	// The adapter of each plain function used as a value, by function id.
+	adapters Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 }
 
 fn var LowerFn.set_drop_flag(local_id UInt32, live Bool, move span Span) Void {
@@ -1981,6 +1984,11 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		return self.func.emit(self.cur, MOP_CLOSURE, ty, hir.lhs(node), env_v, span)
 	}
 
+	if tag == HK_FN_VALUE {
+		adapter := self.adapters.get(hir.lhs(node)) or 0
+		return self.func.emit(self.cur, MOP_CLOSURE, ty, adapter, MIR_NONE, span)
+	}
+
 	if tag == HK_INDIRECT_CALL {
 		callee_v := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
@@ -2438,6 +2446,7 @@ fn lower_one_func(
 	f HirFunc,
 	facts FnOwnFacts,
 	enable_drops Bool,
+	adapters Map[UInt32, UInt32],
 ) MirFunc {
 	ltypes := if f.is_extern { f.param_types.clone() } else { f.local_types.clone() }
 	var mf = mir_func_new(
@@ -2460,6 +2469,7 @@ fn lower_one_func(
 		List[UInt32](),
 		List[UInt32](),
 		drops_enabled: enable_drops,
+		adapters: adapters.clone(),
 	)
 	for mn in facts.move_nodes {
 		lf.move_nodes[mn] = true
@@ -2559,10 +2569,22 @@ fn func_uses_runtime(f MirFunc) Bool {
 }
 
 // A function with no parameters that returns the default value `expr` of a field.
-fn lower_default_func(hir HirModule, name String, expr, ret UInt32) MirFunc {
+fn lower_default_func(
+	hir HirModule,
+	name String,
+	expr,
+	ret UInt32,
+	adapters Map[UInt32, UInt32],
+) MirFunc {
 	var mf = mir_func_new(name.clone(), false, 0, [], ret)
 	entry := mf.new_block()
-	var lf = LowerFn(mf, entry, List[UInt32](), List[UInt32]())
+	var lf = LowerFn(
+		mf,
+		entry,
+		List[UInt32](),
+		List[UInt32](),
+		adapters: adapters.clone(),
+	)
 	val := lf.lower_expr(hir, expr)
 	lf.func.terminate(
 		lf.cur,
@@ -2570,6 +2592,85 @@ fn lower_default_func(hir HirModule, name String, expr, ret UInt32) MirFunc {
 		if ret == TY_VOID { MIR_NONE } else { val },
 		0,
 		span_none(),
+	)
+	return lf.func
+}
+
+// The adapter of the plain function `target`: every function value takes its
+// environment first, which a plain function has no use for, so the adapter takes it and
+// forwards the remaining parameters. There is one per function, however often it is
+// used as a value.
+fn lower_adapter(hir HirModule, target HirFunc) MirFunc {
+	var ltypes = [TY_INT]
+	ltypes.extend(target.param_types.clone())
+
+	var mf = mir_func_new(
+		f"__fnref_{target.name}",
+		false,
+		(target.param_names.length() + 1).to_uint32() or 0,
+		ltypes,
+		target.ret_type,
+	)
+	var vars = [true]
+	for k in 0..target.param_names.length() {
+		vars.append(k < target.param_is_var.length() and target.param_is_var[k])
+	}
+	mf.param_is_var = vars.clone()
+	mf.span = target.span.clone()
+
+	entry := mf.new_block()
+	var lf = LowerFn(mf, entry, List[UInt32](), List[UInt32]())
+	span := target.span.clone()
+	var args = List[UInt32]()
+
+	for k in 0..target.param_names.length() {
+		local := (k + 1).to_uint32() or 0
+		args.append(
+			if vars[k + 1] {
+				lf.func.emit(
+					lf.cur,
+					MOP_LOCAL_ADDR,
+					target.param_types[k],
+					local,
+					0,
+					span.clone(),
+				)
+			} else {
+				lf.func.emit(
+					lf.cur,
+					MOP_LOCAL_LOAD,
+					target.param_types[k],
+					local,
+					0,
+					span.clone(),
+				)
+			}
+		)
+	}
+
+	mex := lf.func.push_extra(args.length().to_uint32() or 0)
+	for a in args {
+		_p := lf.func.push_extra(a)
+	}
+
+	result := if target.raw_ret_type == 0 {
+		lf.func.emit(lf.cur, MOP_CALL, target.ret_type, target.id, mex, span.clone())
+	} else {
+		lf.lower_status_call(
+			hir,
+			target.id,
+			mex,
+			target.raw_ret_type,
+			target.ret_type,
+			span.clone(),
+		)
+	}
+	lf.func.terminate(
+		lf.cur,
+		MOP_RET,
+		if target.ret_type == TY_VOID { MIR_NONE } else { result },
+		0,
+		span,
 	)
 	return lf.func
 }
@@ -2588,15 +2689,32 @@ export fn lower_hir_with_own(
 		facts_by_fn[own.funcs[i].fn_id] = i
 	}
 
+	// An adapter follows the checked functions, one per function used as a value.
+	var adapters = Map[UInt32, UInt32]()
+	var adapted = List[HirFunc]()
+
+	for n in 1..hir.tags.length() {
+		if hir.tags[n] != HK_FN_VALUE or adapters.contains(
+			hir.a[n]
+		) { continue }
+
+		adapters[hir.a[n]] = (hir.funcs.length() + adapted.length()).to_uint32() or 0
+		adapted.append(hir.funcs[hir.a[n].to_int()].clone())
+	}
+
 	var funcs = hir.funcs.map(
 		f => {
 			var facts = FnOwnFacts(f.id, [], [], [])
 			fi := facts_by_fn.get(f.id)
 			if fi != null {
 				facts = own.funcs[fi].clone()
-			} return lower_one_func(hir, f, facts, enable_drops)
+			} return lower_one_func(hir, f, facts, enable_drops, adapters)
 		}
 	)
+
+	for target in adapted {
+		funcs.append(lower_adapter(hir, target))
+	}
 
 	var default_funcs = List[List[UInt32]]()
 
@@ -2618,6 +2736,7 @@ export fn lower_hir_with_own(
 					f"__default_{si}_{fi}",
 					expr,
 					s.field_types[fi],
+					adapters,
 				)
 			)
 			ids.append(funcs.length().to_uint32() or 0)
