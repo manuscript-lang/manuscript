@@ -20,6 +20,7 @@ import (
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_RET,
+	MOP_UNWINDING,
 	MirBlock,
 	MirFunc,
 	MirModule,
@@ -488,10 +489,26 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	caller.blocks[blk_idx].term = MIR_NONE
 	caller.ops[ci] = 0
 
+	// The call is followed by its unwinding test: a callee exit that leaves with the
+	// byte set goes to that test's leave block, as the test would send it.
+	var leave_to = MIR_NONE
+	if (
+		tail_insts.length() == 1
+		and orig_term != MIR_NONE
+		and caller.ops[tail_insts[0].to_int()] == MOP_UNWINDING
+		and caller.ops[orig_term.to_int()] == MOP_BRIF
+		and caller.a[orig_term.to_int()] == tail_insts[0]
+	) {
+		leave_to = caller.extra[caller.b[orig_term.to_int()].to_int()]
+	}
+
 	// Allocate callee blocks + continuation block.
 	blk_base := caller.blocks.length().to_uint32() or 0
+
 	for idx in 0..callee.blocks.length() {
-		caller.new_block()
+		made_blk := caller.new_block()
+		caller.blocks[made_blk.to_int()].cold = callee.blocks[idx].cold
+		caller.blocks[made_blk.to_int()].leaves = callee.blocks[idx].leaves
 	}
 
 	cont_blk := caller.new_block()
@@ -602,7 +619,9 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 					tspan.clone(),
 				)
 			}
-			caller.terminate(dst_blk, MOP_JMP, cont_blk, 0, tspan)
+
+			target := if callee.blocks[cb].leaves and leave_to != MIR_NONE { leave_to } else { cont_blk }
+			caller.terminate(dst_blk, MOP_JMP, target, 0, tspan)
 		}
 	}
 
