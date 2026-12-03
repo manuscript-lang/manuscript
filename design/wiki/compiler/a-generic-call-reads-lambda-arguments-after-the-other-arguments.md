@@ -22,4 +22,4 @@
 
 - A pattern written `Choice[String].Found(v)` parses its type arguments (`parse_single_pattern`) and, when they name an instance other than the matched one, reports MS3000 `pattern belongs to a different alternative` (`pattern_names_other_instance`).
 
-Open: `if`/`else` joins of an unfixed case, and `Choice[Int].None` written in an expression.
+- `Opt[Int].None` and `Opt[Int].Has(1)` name the instance through `cx.expected_enum` (`written_enum_ty`), and an `if` whose branches are an unfixed case and an instance takes the instance (`retype_unfixed_case`).
