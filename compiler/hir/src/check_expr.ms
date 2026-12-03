@@ -435,6 +435,42 @@ fn capture_get(var cx Checker, lid, ty UInt32, narrowed Bool, move span Span) UI
 	return cx.hir.add_node(HK_NULLABLE_UNWRAP, ty, get_n, 0, span)
 }
 
+// True when `ty` is a function type or an optional one: the context a lambda takes
+// its parameter types from.
+fn is_fn_context(ty UInt32) Bool {
+	if is_nullable_ty(ty) { return is_fn_ty(nullable_inner(ty)) }
+	return is_fn_ty(ty)
+}
+
+// The parser appends each parameter's start offset after the `var` flags.
+fn report_uninferred_callback(
+	var cx Checker,
+	ast Ast,
+	node UInt32,
+	k Int,
+	name String,
+) Void {
+	ex := ast.lhs(node).to_int()
+	pcount := ast.extra[ex].to_int()
+	has_types := (
+		ex + 1 + pcount < ast.extra.length()
+		and ast.extra[ex + 1 + pcount] == 1
+	)
+	at := if has_types { ex + 3 + 3 * pcount + k } else { ex + 2 + 2 * pcount + k }
+	if at >= ast.extra.length() { return }
+
+	start := ast.extra[at]
+	cx.report(
+		Span(
+			ast.span(node).file,
+			start,
+			start + (name.length().to_uint32() or 0),
+		),
+		"MS3080",
+		f"cannot infer callback parameter {name}; provide a type or a known function context: a closure bound to a variable has none, so write the parameter types and result, as in `fn(n Int) Int => n * 2`",
+	)
+}
+
 fn check_lambda(
 	var cx Checker,
 	ast Ast,
@@ -445,6 +481,14 @@ fn check_lambda(
 	ex := ast.lhs(node).to_int()
 	pcount := ast.extra[ex].to_int()
 	body_ast := ast.rhs(node)
+
+	// A function literal where an optional function is wanted takes its context from
+	// the function type inside.
+	ctx_fn_ty := if is_nullable_ty(expected_fn_ty) {
+		nullable_inner(expected_fn_ty)
+	} else {
+		expected_fn_ty
+	}
 	var pnames = List[String]()
 	var pname_set = Map[String, Bool]()
 
@@ -466,8 +510,8 @@ fn check_lambda(
 	var exp_params = List[UInt32]()
 	var exp_ret = TY_ERROR
 
-	if is_fn_ty(expected_fn_ty) {
-		fi := fn_ty_idx(expected_fn_ty)
+	if is_fn_ty(ctx_fn_ty) {
+		fi := fn_ty_idx(ctx_fn_ty)
 		exp_params = cx.hir.fn_sig_params[fi].clone()
 		exp_ret = cx.hir.fn_sig_rets[fi]
 	}
@@ -489,7 +533,13 @@ fn check_lambda(
 		}
 
 		if pt == TY_ERROR and k < exp_params.length() { pt = exp_params[k] }
-		if pt == TY_ERROR { pt = TY_INT }
+		if pt == TY_ERROR {
+			// A context whose parameter type is already an error was reported
+			// where that type failed; only a missing context is new here.
+			if k >= exp_params.length() {
+				report_uninferred_callback(cx, ast, node, k, pnames[k])
+			}
+		}
 		ptypes.append(pt)
 	}
 
@@ -669,7 +719,11 @@ fn check_lambda(
 			)
 		}
 	} else {
-		raw_eb := check_expr(cx, ast, body_ast)
+		raw_eb := if actual_ret != TY_ERROR {
+			check_expr_expected(cx, ast, body_ast, actual_ret)
+		} else {
+			check_expr(cx, ast, body_ast)
+		}
 		eb := if actual_ret != TY_ERROR {
 			coerce_expr(cx, raw_eb, actual_ret, span.clone())
 		} else {
@@ -1309,8 +1363,13 @@ fn emit_indirect_call(
 
 		if is_v {
 			ah = check_var_expr(cx, ast, val_a, pty, f"arg{k}", span.clone())
-		} else if ast.tag(val_a) == NK_LAMBDA and is_fn_ty(pty) {
-			ah = check_lambda(cx, ast, val_a, pty, span.clone())
+		} else if ast.tag(val_a) == NK_LAMBDA and is_fn_context(pty) {
+			ah = coerce_expr(
+				cx,
+				check_lambda(cx, ast, val_a, pty, span.clone()),
+				pty,
+				span.clone(),
+			)
 		} else {
 			ah = coerce_expr(cx, check_expr(cx, ast, val_a), pty, span.clone())
 		}
@@ -1786,6 +1845,49 @@ fn resolve_in_module(var cx Checker, mi Int, ast Ast, node UInt32) UInt32 {
 	return ty
 }
 
+// Binds the type parameters a lambda argument's result fixes: its parameters take the
+// types already bound, and a parameter still unbound stays an error type, reported
+// where the lambda is checked for real.
+fn bind_from_lambda(
+	var cx Checker,
+	callee_ast Ast,
+	mi Int,
+	lam,
+	pt_node UInt32,
+	call_ast Ast,
+	tparam_set Map[String, Bool],
+	var inferred Map[String, UInt32],
+) Void {
+	var subst = inferred.clone()
+	for name in tparam_set.keys() {
+		if not subst.contains(name) { subst[name.clone()] = TY_ERROR }
+	}
+
+	saved_subst := cx.type_subst
+	saved_mod := cx.scope_mod
+	cx.type_subst = subst
+	if mi < cx.scopes.length() { cx.scope_mod = mi }
+
+	saved_diags := cx.hir.diags.length()
+	expected := resolve_type_node(cx, callee_ast, pt_node)
+	cx.type_subst = saved_subst
+	cx.scope_mod = saved_mod
+
+	lam_h := check_lambda(cx, call_ast, lam, expected, call_ast.span(lam).clone())
+	while cx.hir.diags.length() > saved_diags {
+		void cx.hir.diags.pop()
+	}
+	infer_type_bindings(
+		cx,
+		callee_ast,
+		mi,
+		pt_node,
+		cx.hir.ty(lam_h),
+		tparam_set,
+		inferred,
+	)
+}
+
 fn infer_generic_fn_call(
 	var cx Checker,
 	base_fid UInt32,
@@ -1821,6 +1923,8 @@ fn infer_generic_fn_call(
 	pcount := callee_ast.extra[cex + 2].to_int()
 	argc := call_ast.extra[call_ex].to_int()
 	var inferred = Map[String, UInt32]()
+	var lambda_args = List[UInt32]()
+	var lambda_nodes = List[UInt32]()
 	var pos_idx = 0
 
 	for ai in 0..argc {
@@ -1847,6 +1951,14 @@ fn infer_generic_fn_call(
 
 		pt_node := read_fn_param_type_node(callee_ast, cex, pcount, slot)
 		if pt_node == AST_NONE { continue }
+
+		// A lambda takes its parameter types from the bindings the other arguments
+		// and the expected result give, so it is read after them.
+		if call_ast.tag(val_a) == NK_LAMBDA {
+			lambda_args.append(val_a)
+			lambda_nodes.append(pt_node)
+			continue
+		}
 
 		saved_diags := cx.hir.diags.length()
 		arg_h := check_expr(cx, call_ast, val_a)
@@ -1877,6 +1989,19 @@ fn infer_generic_fn_call(
 				)
 			}
 		}
+	}
+
+	for li in 0..lambda_args.length() {
+		bind_from_lambda(
+			cx,
+			callee_ast,
+			mi,
+			lambda_args[li],
+			lambda_nodes[li],
+			call_ast,
+			tparam_set,
+			inferred,
+		)
 	}
 
 	infos := callee_ast.type_param_info(decl)
@@ -2371,14 +2496,19 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if ann_ty == TY_ERROR { check_type_node_unknowns(cx, ast, ty_ast) }
 
 		init_ast := ast.extra[ex + 2]
-		raw_init := if ast.tag(init_ast) == NK_LAMBDA and is_fn_ty(ann_ty) {
+		raw_init := if ast.tag(init_ast) == NK_LAMBDA and is_fn_context(ann_ty) {
 			check_lambda(cx, ast, init_ast, ann_ty, span.clone())
 		} else {
 			check_expr_expected(cx, ast, init_ast, ann_ty)
 		}
 		init := coerce_expr(cx, raw_init, ann_ty, span.clone())
 		ity := cx.hir.ty(init)
-		if not cx.has_error_ty(ann_ty) and not cx.has_error_ty(ity) and ann_ty != ity {
+		if (
+			not cx.has_error_ty(ann_ty)
+			and not cx.has_error_ty(ity)
+			and ann_ty != ity
+			and ity != TY_NEVER
+		) {
 			report_mismatch(
 				cx,
 				ast,
@@ -5183,6 +5313,9 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 	if ast.tag(node) == NK_CALL {
 		return check_call(cx, ast, node, ast.span(node).clone(), expected)
 	}
+	if ast.tag(node) == NK_LAMBDA and is_fn_context(expected) {
+		return check_lambda(cx, ast, node, expected, ast.span(node).clone())
+	}
 
 	if ast.tag(node) == NK_LIST_LIT and is_list_ty(expected) {
 		ex := ast.lhs(node).to_int()
@@ -5411,8 +5544,13 @@ fn resolve_call_args(
 			check_var_expr(cx, ast, val_ast, pty, param_names[p_idx], span.clone())
 		} else if cached != null {
 			coerce_expr(cx, cached or HIR_NONE, pty, span.clone())
-		} else if ast.tag(val_ast) == NK_LAMBDA and is_fn_ty(pty) {
-			check_lambda(cx, ast, val_ast, pty, span.clone())
+		} else if ast.tag(val_ast) == NK_LAMBDA and is_fn_context(pty) {
+			coerce_expr(
+				cx,
+				check_lambda(cx, ast, val_ast, pty, span.clone()),
+				pty,
+				span.clone(),
+			)
 		} else {
 			coerce_expr(
 				cx,

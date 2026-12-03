@@ -1581,3 +1581,42 @@ test "a call result that owns a resource and is borrowed gets a closing local" {
 	expect_true(run.local_names.any(n => n.starts_with("__recv_")))?
 	expect_true(hir.scope_closes.length() >= 1)?
 }
+
+test "a lambda parameter with no context is reported at its name" {
+	src := """
+		fn main() Void {
+			f := x => x
+			g := fn(a) Int => 1
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 2)?
+	expect_equal(hir.diags[0].code, "MS3080")?
+	expect_equal(hir.diags[0].span.start.to_int(), src.index_of("x =>") or -1)?
+	expect_equal(hir.diags[1].span.start.to_int(), src.index_of("a) Int") or -1)?
+}
+
+test "a generic call types its lambdas from the other arguments and the expected result" {
+	src := """
+		fn apply[T, U](value T, transform fn(T) U) U => transform(value)
+		fn maybe[T](value T, transform (fn(T) T)?) T => value
+		fn main() Void {
+			a := apply(value: 1, transform: x => x + 1)
+			b fn(Int) Int := apply(value: 1, transform: x => y => x + y)
+			c := maybe(value: 2, transform: x => x * 2)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
+
+test "a Never initializer fits any declared type" {
+	src := """
+		fn stop() Never => stop()
+		fn main() Void {
+			_x Int := stop()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}

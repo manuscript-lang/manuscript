@@ -58,7 +58,9 @@ import (
 	TY_UINT8,
 	TY_VOID,
 	enum_idx,
+	fn_ty_idx,
 	is_enum_ty,
+	is_fn_ty,
 	is_list_ty,
 	is_map_ty,
 	is_nullable_ty,
@@ -1001,6 +1003,14 @@ fn Checker.has_error_ty(ty UInt32) Bool {
 	}
 	if is_promise_ty(ty) {
 		return self.has_error_ty(self.promise_inner(ty))
+	}
+
+	if is_fn_ty(ty) {
+		fi := fn_ty_idx(ty)
+		for p in self.hir.fn_sig_params[fi] {
+			if self.has_error_ty(p) { return true }
+		}
+		return self.has_error_ty(self.hir.fn_sig_rets[fi])
 	}
 
 	return false

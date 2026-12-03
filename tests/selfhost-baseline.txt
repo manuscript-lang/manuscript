@@ -40,8 +40,6 @@ check diagnostics/names/diag-idiom-result-unwrap
 check diagnostics/names/diag-idiom-starts-with
 check diagnostics/names/diag-idiom-to-upper-case
 check diagnostics/names/diag-invalid-callback-slot-conflict
-check diagnostics/names/diag-invalid-callback-type-1
-check diagnostics/names/diag-invalid-callback-type-2
 check diagnostics/names/diag-map-set-wrong-key
 check diagnostics/names/diag-primitive-static-member
 check diagnostics/names/diag-type-static-member
@@ -113,7 +111,6 @@ check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-10
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-12
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-13
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-4
-check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-7
 check diagnostics/names/ms2001-unknown-type-jsonerror-declare-it-with-type-8
 check diagnostics/names/ms2001-unknown-type-missing-declare-it-with-type-2
 check diagnostics/names/ms2001-unknown-type-missingerror-declare-it-with-type
@@ -622,7 +619,6 @@ check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-a
 check diagnostics/types/ms3070-a-constant-takes-literals-operators-collections-and-40
 check diagnostics/types/ms3070-a-match-on-int-takes-literal-arms
 check diagnostics/types/ms3080-callback-result-leaves-type-argument-open
-check diagnostics/types/ms3080-cannot-infer-callback-parameter-x-provide-a
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-f
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-f-2
 check diagnostics/types/ms3080-cannot-infer-type-argument-t-for-g
@@ -774,7 +770,6 @@ check diagnostics/types/testrecursivetypespreserveinitializationandhash-13
 check diagnostics/types/testresulttypefollowsparameterswithoutarrow-3
 check diagnostics/types/testresulttypefollowsparameterswithoutarrow-6
 check diagnostics/types/testreturnonlytypeparametercontext-2
-check diagnostics/types/testsafetyadvisoriesdonotbecomecheckerrors-4
 check diagnostics/types/teststandalonetry-2
 check diagnostics/types/teststandalonetry-3
 check diagnostics/types/teststandalonetry-4
@@ -891,7 +886,6 @@ run lang/ownership/closer-only-view-results-close-once
 run lang/ownership/enum-payload-field-handed-on
 run lang/ownership/escaping-method-value-takes-local
 run lang/ownership/get-or-temporary-default-closes-once
-run lang/ownership/look-cursor-iterates
 run lang/ownership/look-result-interface-whole
 run lang/ownership/look-result-ok-try-in-view
 run lang/ownership/look-result-optional-payload
