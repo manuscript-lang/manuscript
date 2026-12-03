@@ -1457,8 +1457,26 @@ export fn instantiate_struct(
 		var ftypes = List[UInt32]()
 		var fdefs = List[UInt32]()
 
+		// A default may name the fields before it, as a declared record's does; it
+		// is checked in a scope of its own and left to the call when it reads one.
+		saved_locals := cx.locals
+		saved_lnames := cx.local_names
+		saved_ltypes := cx.local_types
+		saved_lmut := cx.local_mut
+		saved_narrowed := cx.narrowed
+		saved_scope_locals := cx.scope_locals
+		saved_moved := cx.moved_locals
+		cx.locals = Map[String, UInt32]()
+		cx.local_names = []
+		cx.local_types = []
+		cx.local_mut = []
+		cx.narrowed = Map[String, UInt32]()
+		cx.scope_locals = []
+		cx.moved_locals = Map[UInt32, Bool]()
+
 		for fi in 0..fc {
-			fnames.append(ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone())
+			fname := ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone()
+			fnames.append(fname.clone())
 
 			ft_node := ast.extra[ex + 2 + fi * 3 + 1]
 			fd_node := ast.extra[ex + 2 + fi * 3 + 2]
@@ -1468,20 +1486,32 @@ export fn instantiate_struct(
 				TY_INT
 			}
 			ftypes.append(ft)
-			fdefs.append(
-				if fd_node != AST_NONE {
-					coerce_expr(
-						cx,
-						check_expr(cx, ast, fd_node),
-						ft,
-						ast.span(decl).clone(),
-					)
-				} else {
-					HIR_NONE
-				}
-			)
+
+			start_n := cx.hir.tags.length()
+			var val = HIR_NONE
+			if fd_node != AST_NONE {
+				val = coerce_expr(
+					cx,
+					check_expr(cx, ast, fd_node),
+					ft,
+					ast.span(decl).clone(),
+				)
+			}
+			for ni in start_n..cx.hir.tags.length() {
+				if cx.hir.tags[ni] == HK_LOCAL_GET { val = HIR_NONE }
+			}
+			fdefs.append(val)
+
+			_lid := cx.declare_local(fname, ft, false)
 		}
 
+		cx.locals = saved_locals
+		cx.local_names = saved_lnames
+		cx.local_types = saved_ltypes
+		cx.local_mut = saved_lmut
+		cx.narrowed = saved_narrowed
+		cx.scope_locals = saved_scope_locals
+		cx.moved_locals = saved_moved
 		cx.hir.structs[mono_sid.to_int()].field_names = fnames
 		cx.hir.structs[mono_sid.to_int()].field_types = ftypes
 		cx.hir.structs[mono_sid.to_int()].field_defaults = fdefs
@@ -1494,6 +1524,32 @@ export fn instantiate_struct(
 		for mref in mrefs {
 			mast := cx.mod_asts[mref.mod_id].clone()
 			mdecl := mref.decl
+
+			// A method names the receiver's arguments its own way: `fn Box[U].get`
+			// reads the first as `U`, and `fn Box[Int].get` serves only a `Box[Int]`.
+			var msubst = new_subst.clone()
+			var serves = true
+			cx.type_subst = new_subst.clone()
+
+			mrecv := mast.type_params(mdecl)
+
+			for ri in 0..mast.receiver_type_param_count(mdecl) {
+				if ri >= mrecv.length() or ri >= targs.length() { break }
+
+				rname := mrecv[ri].clone()
+				known := cx.resolve_type(rname)
+
+				if new_subst.contains(rname) or known == TY_ERROR {
+					msubst[rname] = targs[ri]
+				} else if known != targs[ri] {
+					serves = false
+				}
+			}
+
+			if not serves { continue }
+
+			cx.type_subst = msubst.clone()
+
 			raw_mname := mast.strings.get(mast.lhs(mdecl)).clone()
 			mex := mast.rhs(mdecl).to_int()
 			mret_name := mast.strings.get(mast.extra[mex]).clone()
@@ -1544,7 +1600,7 @@ export fn instantiate_struct(
 			cx.body_nodes.append(mbody)
 			cx.body_mod_ids.append(mref.mod_id)
 			cx.fn_decl_nodes.append(mdecl)
-			cx.fn_substs.append(new_subst.clone())
+			cx.fn_substs.append(msubst.clone())
 			cx.hir.funcs.append(
 				HirFunc(
 					id: mid_fn,
