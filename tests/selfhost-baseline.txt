@@ -279,7 +279,6 @@ check diagnostics/types/for-destructuring
 check diagnostics/types/for-each-callback-touches-receiver
 check diagnostics/types/for-each-changes-let-list
 check diagnostics/types/for-each-method-value-changes
-check diagnostics/types/for-over-int
 check diagnostics/types/format-testformatmapandshorthand-1
 check diagnostics/types/function-value-positional-labels-rejected
 check diagnostics/types/generic-getter-resource-kept

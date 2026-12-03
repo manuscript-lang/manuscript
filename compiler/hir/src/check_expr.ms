@@ -3902,7 +3902,7 @@ fn check_for_iterator(
 		cx.report(
 			span.clone(),
 			"MS3000",
-			f"`for` needs a list, a range, or a value with a `next` method, found {type_show(cx.hir, ity)}",
+			f"for requires List, Set, Map, a ReadStream, or an Iterator, found {type_show(cx.hir, ity)}; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with 'var fn next() T?!' and 'var fn close() Void!', or Iterator with 'var fn next() T?'",
 		)
 		return HIR_NONE
 	}
@@ -4278,7 +4278,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				cx.report(
 					span.clone(),
 					"MS3000",
-					f"unary `-` requires Int or Float, found {type_show(cx.hir, oty)}",
+					f"unary - requires a numeric operand, found {type_show(cx.hir, oty)}",
 				)
 			}
 			cx.bump_purity(PURITY_PARTIAL)
