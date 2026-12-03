@@ -1,4 +1,4 @@
-// conform: tags=match,enums,tier-core
+// conform: tags=match,tier-core
 // conform: phase=run
 // conform: origin=self-host-recursive-enums
 enum Tree {
