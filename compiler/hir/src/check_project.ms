@@ -10,7 +10,7 @@ import (
 	check_block,
 	check_expr,
 	check_expr_expected,
-	fn_ref_closure,
+	fn_value,
 	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
 	specialise_unused_generics from "./check_generic.ms",
@@ -1044,7 +1044,7 @@ fn synthesize_file_runner(
 	int_list := cx.intern_list_ty(TY_INT)
 	test_list := cx.intern_list_ty(cx.intern_fn_ty([], cx.make_result_ty(TY_VOID)))
 	runner_ty := cx.intern_fn_ty([int_list, TY_STRING], TY_VOID)
-	closures := tests.map(t => fn_ref_closure(cx, t, sp.clone()))
+	closures := tests.map(t => fn_value(cx, t, sp.clone()))
 	tests_ex := cx.hir.push_extra(closures.length().to_uint32() or 0)
 	for c in closures { _p := cx.hir.push_extra(c) }
 

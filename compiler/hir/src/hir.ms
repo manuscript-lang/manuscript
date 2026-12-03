@@ -127,6 +127,7 @@ export HK_FLOAT_LIT UInt8 := 126  // a=str_id, b=0 (ty=TY_FLOAT64|TY_FLOAT32)
 export HK_FLOAT_TO_STR UInt8 := 127  // a=float_expr, b=0 (ty=TY_STRING)
 export HK_CLOSURE UInt8 := 128  // a=lifted_fn_id, b=env_expr_or_none (ty=TY_FN_BASE+idx)
 export HK_INDIRECT_CALL UInt8 := 129  // a=callee_expr, b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
+export HK_FN_VALUE UInt8 := 131  // a=target_fn_id, b=0: a plain function used as a value (ty=TY_FN_BASE+idx)
 export HK_LIST_INSERT UInt8 := 130  // a=list_ptr_expr, b=extra_idx -> [idx_expr, val_expr] (ty=TY_VOID)
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
@@ -217,10 +218,6 @@ export type HirFunc {
 	raw_ret_type UInt32 = 0
 	// What the extern's failures name as their subject (`filesystem`).
 	status_domain String = "runtime"
-	// A function value's adapter: the function it forwards to, or -1. Every function
-	// value takes its environment first, so a plain function used as a value is reached
-	// through one adapter of this kind, shared by every reference to it.
-	adapter_of Int = -1
 }
 
 // The checked type of a module-level constant or of a type alias's target, by the
@@ -279,9 +276,6 @@ export type HirModule {
 	const_types List[HirDeclType] = []
 	// The target of each alias without parameters a project module declares.
 	alias_types List[HirDeclType] = []
-	// Calls the checker built that no source wrote: the call a function reference
-	// wraps (`handler: echo`), which is a use of the function, not a call.
-	synthetic_calls List[UInt32] = []
 }
 
 export fn hir_module_new() HirModule {

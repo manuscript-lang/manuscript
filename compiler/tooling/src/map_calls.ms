@@ -12,8 +12,8 @@ import (
 	attach_ownership from "./map_ownership.ms",
 	std_effects from "./std_effects.ms",
 	HK_CALL,
-	HK_CLOSURE,
 	HK_ENUM_INIT,
+	HK_FN_VALUE,
 	HK_IFACE_CALL,
 	HK_PRINT,
 	HK_RES_ERR,
@@ -101,10 +101,6 @@ fn attach_calls(
 	}
 
 	reached := std_effects(graph, hir)
-	var synthetic = Set[UInt32]()
-	for call in hir.synthetic_calls {
-		synthetic.add(call)
-	}
 
 	for n in 1..hir.tags.length() {
 		if hir.tags[n] == HK_PRINT {
@@ -121,9 +117,8 @@ fn attach_calls(
 			continue
 		}
 
-		is_ref := hir.tags[n] == HK_CLOSURE
+		is_ref := hir.tags[n] == HK_FN_VALUE
 		if hir.tags[n] != HK_CALL and not is_ref { continue }
-		if synthetic.contains(n.to_uint32() or 0) { continue }
 
 		site := hir.spans[n]
 		file := site.file.to_int()
@@ -132,10 +127,8 @@ fn attach_calls(
 		owner := owner_of(model, paths[file], site.start.to_int())
 		if owner < 0 { continue }
 
-		// A function used as a value is a closure over its adapter: a reference to the
-		// function it forwards to, not a call.
-		var target_fn = by_id.get(hir.a[n]) or -1
-		if is_ref { target_fn = hir.funcs[hir.a[n].to_int()].adapter_of }
+		// A function used as a value is a reference to it, not a call.
+		target_fn := by_id.get(hir.a[n]) or -1
 		if target_fn < 0 { continue }
 
 		callee := hir.funcs[target_fn]
