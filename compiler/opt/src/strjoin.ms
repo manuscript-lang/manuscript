@@ -16,9 +16,10 @@ import (
 	operands_of from "@mir/operands.ms",
 )
 
-// The integer types a part may have: the ones a conversion to text takes.
+// The integer types a part may have: those that fit in signed Int64 for
+// msrt_int_format.
 fn is_integer_ty(ty UInt32) Bool {
-	return ty == MIR_TY_INT or (ty >= MIR_TY_INT8 and ty <= MIR_TY_UINT64)
+	return ty == MIR_TY_INT or (ty >= MIR_TY_INT8 and ty < MIR_TY_UINT64)
 }
 
 // The parts of the value `v` in order: a concatenation or conversion nothing else uses
