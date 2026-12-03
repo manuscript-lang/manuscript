@@ -163,6 +163,8 @@ export type Checker {
 	// The enum instance a case written as `Opt.Has(..)` is checked against, set by the
 	// caller.
 	expected_enum UInt32 = TY_ERROR
+	// Cases written with no type arguments that nothing had fixed when they were built.
+	unfixed_cases List[UInt32] = []
 	// The runtime natives by name, read from the signature table on first use.
 	native_names Map[String, Bool] = Map[String, Bool]()
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()

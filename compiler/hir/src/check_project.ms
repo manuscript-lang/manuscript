@@ -11,6 +11,7 @@ import (
 	check_expr_expected,
 	fn_value,
 	populate_enum_cases,
+	report_unfixed_cases,
 	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
 	report_finite_types from "./check_finite.ms",
@@ -1610,6 +1611,7 @@ fn check_project_hir_opts(
 				if not mod.is_stdlib {
 					check_hir_fallthrough(cx, i, mod.ast, cx.body_nodes[i])
 				}
+				report_unfixed_cases(cx)
 			}
 
 			cx.type_subst = Map[String, UInt32]()

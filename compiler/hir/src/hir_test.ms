@@ -1732,3 +1732,18 @@ test "two instances of a generic enum are different types" {
 	hir := check_ast(parse(0, src))
 	expect_true(hir.diags.length() >= 1)?
 }
+
+test "a generic enum case that nothing fixes reports its missing type arguments" {
+	src := """
+		enum Opt[T] {
+			Has(v T)
+			None
+		}
+		fn main() Int {
+			x := Opt.None
+			return 0
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 1)?
+}

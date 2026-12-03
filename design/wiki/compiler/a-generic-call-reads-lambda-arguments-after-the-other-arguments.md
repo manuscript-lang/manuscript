@@ -18,4 +18,6 @@
 
 - A generic enum applied to arguments is one `HirEnum` per argument list (`instantiate_enum`, `generic_base`/`type_args`, `mono_enums`), so `Opt[Int]` and `Opt[String]` differ. A case takes its instance from the expected type (`cx.expected_enum`), else from its payloads (`enum_case_instance`); a case that fixes nothing keeps the base enum's type until a list literal or `match` settles on a sibling's instance (`settle_enum_ty`, `retype_unfixed_case`) or `coerce_expr` retypes it. Proposal: `design/proposals/ms1-generic-enum-instances.md`.
 
-Open: MS3080 for a case nothing fixes, `Choice[String].Found(v)` patterns, and `if`/`else` joins of an unfixed case.
+- A case still of the base enum's type at the end of its function reports MS3080 `cannot infer the type arguments of Opt for this case` (`report_unfixed_cases`); the speculative argument read in `infer_generic_fn_call` drops the cases it recorded. An unbound type parameter of a call is left unresolved (`TY_ERROR`) rather than defaulting to `Int`, and `infer_type_bindings` reads enum instances like struct instances.
+
+Open: `Choice[String].Found(v)` patterns, and `if`/`else` joins of an unfixed case.

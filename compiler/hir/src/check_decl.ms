@@ -9,6 +9,7 @@ import (
 	check_block,
 	check_expr,
 	populate_enum_cases,
+	report_unfixed_cases,
 	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
 	report_finite_types from "./check_finite.ms",
@@ -523,6 +524,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 			body_hir := check_block(cx, ast, cx.body_nodes[i])
 			cx.hir.funcs[i].body = prepend_const_defs(cx, const_defs, body_hir)
 			check_hir_fallthrough(cx, i, ast, cx.body_nodes[i])
+			report_unfixed_cases(cx)
 		}
 
 		cx.type_subst = Map[String, UInt32]()

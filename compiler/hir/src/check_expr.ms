@@ -145,7 +145,7 @@ import (
 	report_ambiguous_case,
 	report_unknown_binding,
 	report_unknown_member from "./resolve_diag.ms",
-	type_show from "./type_show.ms",
+	declared_name, type_show from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
 	TY_BYTES,
@@ -1635,6 +1635,34 @@ fn retype_unfixed_case(var cx Checker, node, ty UInt32) Void {
 	}
 }
 
+// The node building a case of enum type `ety`; one that is still the base of a generic
+// enum waits for a sibling or the context to name its instance.
+fn enum_case_node(var cx Checker, ety, ex UInt32, move span Span) UInt32 {
+	node := cx.hir.add_node(HK_ENUM_INIT, ety, enum_idx(ety).to_uint32() or 0, ex, span)
+	if is_unfixed_enum(cx, ety) { cx.unfixed_cases.append(node) }
+	return node
+}
+
+// Reports each case written with no type arguments that nothing fixed by the end of
+// its function.
+export fn report_unfixed_cases(var cx Checker) Void {
+	for node in cx.unfixed_cases.clone() {
+		ty := cx.hir.ty(node)
+		if not is_unfixed_enum(cx, ty) { continue }
+
+		name := declared_name(cx.hir.enums[enum_idx(ty)].name)
+		cases := cx.hir.enums[enum_idx(ty)].case_names
+		cidx := cx.hir.extra[cx.hir.b[node.to_int()].to_int()].to_int()
+		cx.report(
+			cx.hir.spans[node.to_int()].clone(),
+			"MS3080",
+			f"cannot infer the type arguments of {name} for this case; annotate the binding or write them, e.g. {name}[Int].{cases[cidx]}",
+		)
+	}
+
+	cx.unfixed_cases = []
+}
+
 // The written payload type of each field of case `cidx`, as nodes of the enum's AST.
 fn enum_case_payload_nodes(ast Ast, decl UInt32, cidx Int) List[UInt32] {
 	ex := ast.rhs(decl).to_int()
@@ -2569,10 +2597,16 @@ fn infer_generic_fn_call(
 		}
 
 		saved_diags := cx.hir.diags.length()
+		saved_cases := cx.unfixed_cases.length()
 		arg_h := check_expr(cx, call_ast, val_a)
 		aty := cx.hir.ty(arg_h)
 		if cx.hir.diags.length() > saved_diags or cx.has_error_ty(aty) {
 			arg_failed = true
+		}
+
+		// The argument is read again against the instance; this reading only binds.
+		while cx.unfixed_cases.length() > saved_cases {
+			void cx.unfixed_cases.pop()
 		}
 		while cx.hir.diags.length() > saved_diags {
 			void cx.hir.diags.pop()
@@ -2627,13 +2661,14 @@ fn infer_generic_fn_call(
 			targs.append(bound)
 		} else if k < infos.length() and infos[k].default != AST_NONE {
 			targs.append(resolve_in_module(cx, mi, callee_ast, infos[k].default))
-		// Only a call with a lambda parameter waiting on the type argument reports it:
-		// generic enum arguments bind nothing yet, so reporting those would be false.
+		// Only a call with a lambda parameter waiting on the type argument reports it;
+		// any other unbound argument stays unresolved, and the case or value that
+		// should have fixed it is reported where it is written.
 		} else if call_span != null and not holes.is_empty() {
 			unbound.append(tparams[k].clone())
 			targs.append(TY_ERROR)
 		} else {
-			targs.append(TY_INT)
+			targs.append(TY_ERROR)
 		}
 	}
 
@@ -4133,13 +4168,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 							cx.expected_enum,
 						),
 					)
-					return cx.hir.add_node(
-						HK_ENUM_INIT,
-						ety,
-						enum_idx(ety).to_uint32() or 0,
-						ex,
-						span,
-					)
+					return enum_case_node(cx, ety, ex, span)
 				}
 
 				cx.report_resolution(
@@ -4503,13 +4532,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					for a in args {
 						_p := cx.hir.push_extra(a)
 					}
-					return cx.hir.add_node(
-						HK_ENUM_INIT,
-						ety,
-						enum_idx(ety).to_uint32() or 0,
-						hir_ex,
-						span,
-					)
+					return enum_case_node(cx, ety, hir_ex, span)
 				}
 			}
 
