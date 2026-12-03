@@ -580,14 +580,12 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_STR_CLONE
 		or tag == HK_INT_TO_STR
 		or tag == HK_LIST_LEN
-		or tag == HK_STR_VIEW_BYTES
 		or tag == HK_LIST_CLONE
 		or tag == HK_VALUE_CLONE
 		or tag == HK_MAP_LEN
 		or tag == HK_MAP_CLONE
 		or tag == HK_MAP_KEYS
 		or tag == HK_MAP_VALUES
-		or tag == HK_STR_TRIM
 		or tag == HK_INT_TO_U32
 		or tag == HK_MAP_ENTRIES
 		or tag == HK_BYTES_DECODE_UTF8
@@ -600,6 +598,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_FIELD_ADDR
 	) {
 		self.operand(lhs, USE_READ)
+		return
+	}
+
+	// A view into a fresh temporary (`(a + b).trim()`, `(a + b).view_bytes()`) must be
+	// copied before the temporary drops at statement end when the view is taken.
+	if tag == HK_STR_TRIM or tag == HK_STR_VIEW_BYTES {
+		self.operand(lhs, USE_READ)
+		if use == USE_TAKE and self.fresh(lhs) {
+			self.emit(FE_COPY, NO_PLACE, id)
+		}
 		return
 	}
 
@@ -659,14 +667,21 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	// An operand and a pair in the extra list, all read.
 	if (
 		tag == HK_STR_SLICE
-		or tag == HK_STR_VIEW
 		or tag == HK_STR_REPLACE
 		or tag == HK_STR_SCALAR_AT
 		or tag == HK_BYTES_INDEX_OF_BYTE
-		or tag == HK_BYTES_VIEW
 	) {
 		self.operand(lhs, USE_READ)
 		self.operands(rhs.to_int(), 2, USE_READ)
+		return
+	}
+
+	if tag == HK_STR_VIEW or tag == HK_BYTES_VIEW {
+		self.operand(lhs, USE_READ)
+		self.operands(rhs.to_int(), 2, USE_READ)
+		if use == USE_TAKE and self.fresh(lhs) {
+			self.emit(FE_COPY, NO_PLACE, id)
+		}
 		return
 	}
 
@@ -1030,7 +1045,10 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 		valued := (
 			last != HIR_NONE
-			and self.hir.ty(id) != TY_VOID
+			and (
+				self.hir.ty(id) != TY_VOID
+				or self.hir.tag(last) == HK_EXPR_STMT
+			)
 			and self.hir.ty(value) != TY_VOID
 		)
 
@@ -1480,17 +1498,18 @@ fn var Builder.stmt(id UInt32) Void {
 		// on when the name is.
 		//
 		// A temporary the compiler made holds a value only to use it in place.
-		looks := (
-			self.hir.tag(rhs) == HK_CLOSURE
-			or (
-				self.flow.temps[lhs.to_int()]
-				and self.place_of(rhs) != NO_PLACE
+		temp_view := (
+			self.flow.temps[lhs.to_int()]
+			and (
+				self.place_of(rhs) != NO_PLACE
+				or self.hir.tag(rhs) == HK_FIELD_GET
 			)
 		)
+		looks := self.hir.tag(rhs) == HK_CLOSURE or temp_view
 		self.operand(rhs, if looks { USE_READ } else { USE_TAKE })
 
-		// A temporary that reads a place in place does not own what it holds.
-		if self.flow.temps[lhs.to_int()] and self.place_of(rhs) != NO_PLACE {
+		// A temporary that reads a place or field in place does not own what it holds.
+		if temp_view {
 			self.flow.copies[lhs.to_int()] = true
 		}
 		self.emit(FE_DEF, lhs, id)
