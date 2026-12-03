@@ -1,5 +1,3 @@
-check diagnostics/accepted/accept-fn-apply-item-int-int
-check diagnostics/accepted/accept-fn-apply-value-int-int
 check diagnostics/accepted/accept-type-box-t-3
 check diagnostics/accepted/accept-type-pair
 check diagnostics/accepted/core-language-basics-expressions-2
@@ -42,8 +40,6 @@ check diagnostics/names/ms2001-other-is-not-a-case-of-s
 check diagnostics/names/ms2001-unknown-binding-affine-declare-it-with-affine-2
 check diagnostics/names/ms2001-unknown-binding-entries-declare-it-with-entries
 check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it
-check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-3
-check diagnostics/names/ms2001-unknown-binding-operation-declare-it-with-operation-4
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-append-on-void
 check diagnostics/names/ms2001-unknown-or-ambiguous-member-foo-on-int
 check diagnostics/names/ms2001-unknown-type-choice-declare-it-with-type-2
@@ -67,9 +63,6 @@ check diagnostics/names/testdiagnosticfixes-3
 check diagnostics/names/testdiagnosticfixes-4
 check diagnostics/names/testdiagnosticsstatecauseandfix-18
 check diagnostics/names/testdiagnosticsstatecauseandfix-43
-check diagnostics/names/testdiscardedresultlint-10
-check diagnostics/names/testdiscardedresultlint-6
-check diagnostics/names/testdiscardedresultlint-9
 check diagnostics/names/testemptyfunctiondeclarations-2
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testgenericrecursionandnamespacerules-6
@@ -81,7 +74,6 @@ check diagnostics/names/testinterfaceandreceiverhints-9
 check diagnostics/names/testinvalidcallbackpreservesindependentdiagnost-1
 check diagnostics/names/testinvalidoperandsreportonce-4
 check diagnostics/names/testlistparityrejectinvalidcontracts-1
-check diagnostics/names/testmatcharmpayloadbindingsarelinted-3
 check diagnostics/names/testmutationrejections-12
 check diagnostics/names/testnativemethodretainsgenericreceiverbounds-4
 check diagnostics/names/testpatternbindingadvisory-2
@@ -286,9 +278,6 @@ check diagnostics/types/ms3000-a-nullable-has-no-method-and-then
 check diagnostics/types/ms3000-a-nullable-has-no-method-ok-or
 check diagnostics/types/ms3000-a-var-cannot-take-a-resource-field-of-a-local-var
 check diagnostics/types/ms3000-a-view-of-a-part-of-a-closing-temporary-cannot-be-bound
-check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields
-check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields-2
-check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields-3
 check diagnostics/types/ms3000-bare-return-requires-void-or-void-this
 check diagnostics/types/ms3000-cannot-assign-to-constant-a-assignment-targets
 check diagnostics/types/ms3000-cannot-assign-to-function-helper-assignment-targets

@@ -223,7 +223,7 @@ import (
 	NK_WHILE,
 	UOP_NEG from "@syntax/ast.ms",
 	parse_expr_source from "@syntax/parser.ms",
-	Span from "@syntax/span.ms",
+	Diagnostic, Span from "@syntax/span.ms",
 )
 
 fn collect_fstr_idents(raw_tok String, var out Map[String, Bool]) Void {
@@ -5895,8 +5895,31 @@ fn report_immutable_assign(
 }
 
 fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
+	before := cx.hir.diags.length()
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
+
+	// A match on a name nothing declares has arms that cannot be understood: C walks
+	// them for their types but reads no names in them.
+	scrut_tag := ast.tag(ast.lhs(node))
+	unknown_scrutinee := (
+		(scrut_tag == NK_CALL or scrut_tag == NK_IDENT)
+		and cx.hir.diags.length() > before
+		and cx.hir.diags[before].message.starts_with("unknown binding ")
+	)
+
+	if unknown_scrutinee {
+		mark := cx.hir.diags.length()
+		arms := check_match_arms(cx, ast, node, scrut, span.clone())
+		var kept = List[Diagnostic]()
+		for k in 0..cx.hir.diags.length() {
+			if k < mark or not cx.hir.diags[k].message.starts_with("unknown binding ") {
+				kept.append(cx.hir.diags[k].clone())
+			}
+		}
+		cx.hir.diags = kept
+		return arms
+	}
 
 	if unmatchable(cx, scrut_ty) {
 		// The arms are checked for their flow only: C leaves their own errors

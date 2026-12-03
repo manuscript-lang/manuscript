@@ -318,6 +318,10 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 	self_lid := cx.locals.get("self")
 	has_self := self_lid != null
 
+	// `self` is a known name everywhere; outside a method it has no type, and what
+	// uses it is reported where it is used.
+	if name == "self" { return }
+
 	if name == "this" {
 		if has_self {
 			emit_point_resolution(
