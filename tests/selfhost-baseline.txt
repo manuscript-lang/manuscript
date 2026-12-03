@@ -593,7 +593,6 @@ check diagnostics/types/testdisjointimplementations-1
 check diagnostics/types/testduplicateparameterreportsonce-1
 check diagnostics/types/testduplicateparameterreportsonce-2
 check diagnostics/types/testequalityinterfacesandhashconsistency-1
-check diagnostics/types/testexpressionconveniencerejections-10
 check diagnostics/types/testexpressionconveniencerejections-2
 check diagnostics/types/testexpressionconveniencerejections-3
 check diagnostics/types/testexpressionconveniencerejections-4
