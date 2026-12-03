@@ -105,15 +105,12 @@ check diagnostics/names/testambiguouscasereportsonce-2
 check diagnostics/names/testanalysisstandalonedirectoryboundariesandemp-3
 check diagnostics/names/testboundedmatchnative-1
 check diagnostics/names/testbytessplitrejectsinvalidcontracts-1
-check diagnostics/names/testclosedbuildergrouping-1
-check diagnostics/names/testclosedrangegrouping-1
 check diagnostics/names/testcollectionpreludeandshadowing-10
 check diagnostics/names/testcollectionpreludeandshadowing-16
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-2
 check diagnostics/names/testcollectionsupportshadowingandcaselookup-4
 check diagnostics/names/testconstantdiagnostics-10
 check diagnostics/names/testconversionsandqueriesrejectinvalidcontracts-2
-check diagnostics/names/testcounteraggregateprivatecellselection-1
 check diagnostics/names/testdecimaloverflowdiagnostics-2
 check diagnostics/names/testdefaulttypeargumentrules-3
 check diagnostics/names/testdiagnosticfixes-3
@@ -139,7 +136,6 @@ check diagnostics/names/testinterfaceandreceiverhints-10
 check diagnostics/names/testinterfaceandreceiverhints-9
 check diagnostics/names/testinterfaceviewhintusesvisibleimplementations-2
 check diagnostics/names/testinvalidcallbackpreservesindependentdiagnost-1
-check diagnostics/names/testinvalidoperandsreportonce-2
 check diagnostics/names/testinvalidoperandsreportonce-4
 check diagnostics/names/testlistparityrejectinvalidcontracts-1
 check diagnostics/names/testlisttakedropfaultlocations-1
@@ -166,7 +162,6 @@ check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-11
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-6
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-7
 check diagnostics/names/testredundantpreludeimportdiagnosticsandfixes-9
-check diagnostics/names/testsuccessfulresultintbounds-1
 check diagnostics/names/testtypedcodecselectorsrejectinvalidcasesandtyp-1
 check diagnostics/names/testtypedcodecselectorsrejectinvalidcasesandtyp-3
 check diagnostics/names/testtypedcodecselectorsrejectinvalidcasesandtyp-4
@@ -441,7 +436,6 @@ check diagnostics/types/ms3000-trio-takes-2-to-3-type-arguments
 check diagnostics/types/ms3001-expected-b-found-a-in-the-return
 check diagnostics/types/ms3001-expected-fn-string-int-int-found-fn
 check diagnostics/types/ms3001-expected-int-found-int-in-the-return
-check diagnostics/types/ms3001-expected-int-found-string-in-entry-2
 check diagnostics/types/ms3001-expected-set-int-found-void-in-the
 check diagnostics/types/ms3001-expected-set-t-found-void-in-the
 check diagnostics/types/ms3001-expected-shape-found-fn-int-in-the

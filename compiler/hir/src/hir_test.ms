@@ -1261,6 +1261,30 @@ test "a generic type instance is shown with its arguments" {
 	expect_equal(shown, ["Box[Int]"])?
 }
 
+test "a constant without a written type has its value checked" {
+	src := "X := nope\n"
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "main.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	hir := check_project_hir(graph)
+	expect_equal(hir.diags.length(), 1)?
+	expect_true(hir.diags[0].message.starts_with("unknown binding nope;"))?
+}
+
 test "Bytes([]) takes an empty list literal" {
 	src := """
 		fn empty() Bytes => Bytes([])
