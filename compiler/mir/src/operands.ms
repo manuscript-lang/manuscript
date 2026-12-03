@@ -91,6 +91,7 @@ import (
 	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SLICE,
 	MOP_STR_SPLIT,
+	MOP_STR_SPLIT_AT,
 	MOP_STR_SPLIT_FRAME,
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
@@ -198,6 +199,7 @@ export fn is_extra_pair_val_op(op UInt8) Bool {
 		or op == MOP_LIST_INSERT
 		or op == MOP_MAP_SET
 		or op == MOP_STR_SLICE
+		or op == MOP_STR_SPLIT_AT
 		or op == MOP_STR_REPLACE
 		or op == MOP_BYTES_INDEX_OF_BYTE
 		or op == MOP_BYTES_VIEW
