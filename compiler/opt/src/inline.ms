@@ -21,6 +21,7 @@ import (
 	MirFunc,
 	MirModule,
 	MirScope,
+	is_iface_thunk,
 	mir_scope_of from "@mir/mir.ms",
 	span_none from "@syntax/span.ms",
 )
@@ -82,9 +83,17 @@ fn collect_iface_box_targets(
 	cs_name := module.structs[cs_idx].name
 	iface := module.structs[isid]
 
-	for mf_id in iface.iface_methods {
-		mfi := mf_id.to_int()
+	for mi in 0..iface.iface_methods.length() {
+		mfi := iface.iface_methods[mi].to_int()
 		if mfi >= module.funcs.length() { continue }
+
+		// A slot with a thunk is reached through it; the thunk calls the method.
+		thunk := module.vtable_thunks.get(f"{cty}.{isid}.{mi}")
+
+		if thunk != null {
+			out.append(thunk.to_int())
+			continue
+		}
 
 		mname := method_short_name(module.funcs[mfi].name)
 		target := by_name.get(f"{cs_name}__{mname}")
@@ -408,21 +417,28 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	if has_ret { ret_loc = caller.add_local(callee.ret_type) }
 
 	// The callee's body is a scope of the caller; its own scopes nest under it.
-	body_scope := (caller.scopes.length().to_uint32() or 0) + 1
-	caller.scopes.append(
-		MirScope(
-			callee.name.clone(),
-			callee.span.file,
-			mir_scope_of(caller, call_id),
-			call_span.clone(),
+	// A vtable thunk is the frame of its method already, so the method's body is no
+	// scope of its own there.
+	scopes_before := caller.scopes.length().to_uint32() or 0
+	into_thunk := is_iface_thunk(caller.name)
+	body_scope := if into_thunk { mir_scope_of(caller, call_id) } else { scopes_before + 1 }
+	scope_off := if into_thunk { scopes_before } else { scopes_before + 1 }
+	if not into_thunk {
+		caller.scopes.append(
+			MirScope(
+				callee.name.clone(),
+				callee.span.file,
+				mir_scope_of(caller, call_id),
+				call_span.clone(),
+			)
 		)
-	)
+	}
 	for sc in callee.scopes {
 		caller.scopes.append(
 			MirScope(
 				sc.name.clone(),
 				sc.file,
-				if sc.parent == 0 { body_scope } else { body_scope + sc.parent },
+				if sc.parent == 0 { body_scope } else { scope_off + sc.parent },
 				sc.call.clone(),
 			)
 		)
@@ -477,7 +493,7 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 			inner := mir_scope_of(callee, cid)
 			caller.set_scope(
 				new_id,
-				if inner == 0 { body_scope } else { body_scope + inner },
+				if inner == 0 { body_scope } else { scope_off + inner },
 			)
 		}
 	}
