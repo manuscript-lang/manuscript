@@ -10,6 +10,7 @@
 //   - every .ms source passes `ms check --only lint --deny-warnings`, except the benchmarks and the
 //     deliberate probes and demos named in `unlinted`,
 //   - .msversion is a calendar version and the VS Code extension carries it,
+//   - src/abi/native_types.json agrees with the `ms-repr:` and `// ms: data` comments C `ms` reads,
 //   - ci.yml runs on every pull request without path filters,
 //   - design/wiki/ domain indexes, index.yml paths, and wiki/skill relative links stay valid.
 // `licenses` writes documentation/contributing/dependency-licenses.json from
@@ -21,6 +22,7 @@ import (
 	read_file, write_file from "@std/os/fs.ms",
 
 	capture, env, file_sha256, note, run_program, tool_ms from "./lib.ms",
+	native_type_issues from "./native-type-rules.ms",
 	stdlib_issues from "./stdlib-rules.ms",
 )
 
@@ -679,6 +681,7 @@ fn main() Int {
 
 	var issues = release_pins()
 	issues = issues.concat(stdlib_issues(files.clone()))
+	issues = issues.concat(native_type_issues(files.clone()))
 	issues = issues.concat(workflow_triggers())
 	issues = issues.concat(wiki_issues(files.clone()))
 	for issue in issues {
