@@ -893,10 +893,12 @@ fn emit_list_op(
 	if op == MOP_LIST_SORT {
 		lty := f.tys[a.to_int()]
 		et := list_elem_ty(module, lty)
+		cmp := scalar_cmp_sym(et)
 
-		if et == MIR_TY_STRING {
+		if not cmp.is_empty() {
+			ed := type_desc_sym(et)
 			lines.append(
-				f"  call void @msrt_list_sort_in_place(ptr %v{a}, ptr @msrt_desc_string, ptr @.ms_cmp_str, ptr null)"
+				f"  call void @msrt_list_sort_in_place(ptr %v{a}, ptr {ed}, ptr {cmp}, ptr null)"
 			)
 		} else {
 			lines.append(f"  call void @msrt_list_sort_ints(ptr %v{a}, i64 0)")
@@ -2834,6 +2836,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
 		lines.append("  ret i64 %r")
 		lines.append("}")
+		emit_scalar_cmps(lines)
 		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
@@ -3367,4 +3370,63 @@ fn emit_status_to_error_helper(module MirModule, var lines List[String]) Void {
 	lines.append(f"  ret {err_ty} %e1")
 	lines.append("}")
 	lines.append("")
+}
+
+fn scalar_cmp_sym(et UInt32) String {
+	if et == MIR_TY_STRING { return "@.ms_cmp_str" }
+	if et == MIR_TY_INT8 { return "@.ms_cmp_i8" }
+	if et == MIR_TY_INT16 { return "@.ms_cmp_i16" }
+	if et == MIR_TY_INT32 { return "@.ms_cmp_i32" }
+	if et == MIR_TY_UINT8 { return "@.ms_cmp_u8" }
+	if et == MIR_TY_UINT16 { return "@.ms_cmp_u16" }
+	if et == MIR_TY_UINT32 { return "@.ms_cmp_u32" }
+	if et == MIR_TY_UINT64 { return "@.ms_cmp_u64" }
+	if et == MIR_TY_FLOAT32 { return "@.ms_cmp_f32" }
+	if et == MIR_TY_FLOAT64 { return "@.ms_cmp_f64" }
+
+	return ""
+}
+
+fn emit_int_cmp(var lines List[String], sym, ty, lt_op, gt_op String) Void {
+	lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
+	lines.append(f"  %va = load {ty}, ptr %a")
+	lines.append(f"  %vb = load {ty}, ptr %b")
+	lines.append(f"  %lt = icmp {lt_op} {ty} %va, %vb")
+	lines.append(f"  %gt = icmp {gt_op} {ty} %va, %vb")
+	lines.append("  %lt64 = zext i1 %lt to i64")
+	lines.append("  %gt64 = zext i1 %gt to i64")
+	lines.append("  %r = sub i64 %gt64, %lt64")
+	lines.append("  ret i64 %r")
+	lines.append("}")
+}
+
+fn emit_float_cmp(var lines List[String], sym, ty String) Void {
+	lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
+	lines.append(f"  %va = load {ty}, ptr %a")
+	lines.append(f"  %vb = load {ty}, ptr %b")
+	lines.append(f"  %lt = fcmp olt {ty} %va, %vb")
+	lines.append(f"  %gt = fcmp ogt {ty} %va, %vb")
+	lines.append(f"  %an = fcmp uno {ty} %va, %va")
+	lines.append(f"  %bn = fcmp uno {ty} %vb, %vb")
+	lines.append("  %lb = or i1 %lt, %bn")
+	lines.append("  %ga = or i1 %gt, %an")
+	lines.append("  %l = select i1 %an, i1 false, i1 %lb")
+	lines.append("  %g = select i1 %bn, i1 false, i1 %ga")
+	lines.append("  %l64 = zext i1 %l to i64")
+	lines.append("  %g64 = zext i1 %g to i64")
+	lines.append("  %r = sub i64 %g64, %l64")
+	lines.append("  ret i64 %r")
+	lines.append("}")
+}
+
+fn emit_scalar_cmps(var lines List[String]) Void {
+	emit_int_cmp(lines, "@.ms_cmp_i8", "i8", "slt", "sgt")
+	emit_int_cmp(lines, "@.ms_cmp_i16", "i16", "slt", "sgt")
+	emit_int_cmp(lines, "@.ms_cmp_i32", "i32", "slt", "sgt")
+	emit_int_cmp(lines, "@.ms_cmp_u8", "i8", "ult", "ugt")
+	emit_int_cmp(lines, "@.ms_cmp_u16", "i16", "ult", "ugt")
+	emit_int_cmp(lines, "@.ms_cmp_u32", "i32", "ult", "ugt")
+	emit_int_cmp(lines, "@.ms_cmp_u64", "i64", "ult", "ugt")
+	emit_float_cmp(lines, "@.ms_cmp_f32", "float")
+	emit_float_cmp(lines, "@.ms_cmp_f64", "double")
 }

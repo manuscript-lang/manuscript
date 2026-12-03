@@ -1024,12 +1024,6 @@ fn emit_clamp_index(var cx Checker, n_h, len_h UInt32, move span Span) UInt32 {
 	return cx.hir.add_node(HK_IF, TY_INT, lt0, ie1, span)
 }
 
-// The runtime's in-place sort reads 8-byte signed Ints; every other number orders by
-// `>`.
-fn sorts_by_operator(ety UInt32) Bool {
-	return ety != TY_INT and (is_int_type(ety) or is_float_type(ety))
-}
-
 fn emit_list_sort_body(
 	var cx Checker,
 	out_id,
@@ -2555,24 +2549,6 @@ export fn emit_list_method(
 			)
 			g_out := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
 			fin := cx.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone())
-
-			if sorts_by_operator(cx.list_elem(rty)) {
-				var stmts = [d_out]
-				stmts.append_all(
-					emit_list_sort_body(
-						cx,
-						out_id,
-						HIR_NONE,
-						HIR_NONE,
-						rty,
-						HIR_NONE,
-						span.clone(),
-					)
-				)
-				stmts.append(fin)
-				return cx.emit_block_expr(rty, stmts, span)
-			}
-
 			optr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
 			srt := cx.hir.add_node(HK_LIST_SORT, TY_VOID, optr, 0, span.clone())
 			return cx.emit_block_expr(rty, [d_out, srt, fin], span)
@@ -3203,19 +3179,6 @@ fn emit_list_mutator(
 	}
 
 	if mname == "sort" {
-		if argc == 0 and sorts_by_operator(cx.list_elem(rty)) and has_place {
-			stmts := emit_list_sort_body(
-				cx,
-				recv_local,
-				recv_val,
-				ptr_h,
-				rty,
-				HIR_NONE,
-				span.clone(),
-			)
-			return cx.emit_block_expr(TY_VOID, stmts, span)
-		}
-
 		if argc == 0 {
 			return cx.hir.add_node(HK_LIST_SORT, TY_VOID, ptr_h, 0, span)
 		}
