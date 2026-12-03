@@ -541,15 +541,21 @@ export fn emit_to_string(
 		return cx.hir.add_node(HK_IF, TY_STRING, eh, iex, span)
 	}
 
-	if is_list_ty(ety) {
-		elem_ty := cx.list_elem(ety)
+	if is_list_ty(ety) or ety == TY_BYTES {
+		// Bytes read as `Bytes(1, 255)`, a list as `[1, 2]`.
+		is_bytes := ety == TY_BYTES
+		elem_ty := if is_bytes {
+			TY_UINT8
+		} else {
+			cx.list_elem(ety)
+		}
 		tag_n := cx.hir.tags.length()
 		lst_id := cx.declare_local(f"__ls_{tag_n}", ety, false)
 		acc_id := cx.declare_local(f"__la_{tag_n}", TY_STRING, true)
 		idx_id := cx.declare_local(f"__li_{tag_n}", TY_INT, true)
 		len_id := cx.declare_local(f"__ln_{tag_n}", TY_INT, false)
 		d_lst := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, lst_id, eh, span.clone())
-		open_b := cx.emit_str_lit("[", span.clone())
+		open_b := cx.emit_str_lit(if is_bytes { "Bytes(" } else { "[" }, span.clone())
 		d_acc := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, acc_id, open_b, span.clone())
 		z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
 		d_idx := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, z0, span.clone())
@@ -599,7 +605,7 @@ export fn emit_to_string(
 		wbody := cx.emit_block_expr(TY_VOID, [if_c, set_e, set_i], span.clone())
 		wloop := cx.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone())
 		g_acc2 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, acc_id, 0, span.clone())
-		close_b := cx.emit_str_lit("]", span.clone())
+		close_b := cx.emit_str_lit(if is_bytes { ")" } else { "]" }, span.clone())
 		fin := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, g_acc2, close_b, span.clone())
 		fin_st := cx.hir.add_node(HK_EXPR_STMT, TY_STRING, fin, 0, span.clone())
 		return cx.emit_block_expr(
@@ -1433,6 +1439,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 				or mname == "ends_with"
 				or mname == "index_of"
 				or mname == "last_index_of"
+				or mname == "split"
 			)
 			and argc == 1
 		) {
@@ -2268,6 +2275,15 @@ export fn emit_bytes_method(
 		return cx.hir.add_node(HK_LIST_CLONE, lty, recv_val, 0, span)
 	}
 
+	if mname == "split" and argc == 1 {
+		return cx.extern_runtime_call(
+			"msrt_bytes_split",
+			[TY_BYTES, TY_BYTES],
+			cx.intern_list_ty(TY_BYTES),
+			[recv_val, args[0]],
+			span,
+		)
+	}
 	if mname == "reversed" and argc == 0 {
 		return cx.extern_runtime_call(
 			"msrt_bytes_reversed",

@@ -4,6 +4,7 @@ import (
 
 	check_ast from "./check.ms",
 	parse from "@syntax/parser.ms",
+	FIX_FLOAT_OPERAND, FIX_TEXT from "@syntax/span.ms",
 )
 
 test "float times int names both types and the conversion" {
@@ -85,9 +86,28 @@ test "assigning to an immutable binding offers var as the fix" {
 
 test "an Int beside a Float is offered to_float, an uncalled method its parentheses" {
 	mixed := check_ast(parse(0, "fn f(a Float, b Int) Float {\n\treturn a * b\n}\n"))
-	expect_equal(mixed.diags[0].fix_suffix, ".to_float()")?
+	expect_equal(mixed.diags[0].fix_kind, FIX_FLOAT_OPERAND)?
 	expect_equal(mixed.diags[0].fix_span.end - mixed.diags[0].fix_span.start, 1)?
 
 	literal := check_ast(parse(0, "fn f(a Float) Float {\n\treturn a * 2\n}\n"))
-	expect_equal(literal.diags[0].fix_suffix, ".0")?
+	expect_true(literal.diags[0].fix_literal)?
+}
+
+test "a value of the wrong type names the hint and the edit" {
+	text := check_ast(parse(0, "fn main() Void {\n\tx String := 1\n}\n"))
+	expect_equal(text.diags.length(), 1)?
+	expect_true(
+		text.diags[0].message.contains(
+			"(in the initializer of 'x'); Int does not convert to String"
+		)
+	)?
+	expect_equal(text.diags[0].fix_kind, FIX_TEXT)?
+
+	entry := check_ast(parse(0, "fn f() Void {\n\txs := [1, \"a\"]\n}\n"))
+	expect_equal(entry.diags.length(), 1)?
+	expect_true(
+		entry.diags[0].message.contains(
+			"(in entry 2 of the literal, whose entries share one type)"
+		)
+	)?
 }

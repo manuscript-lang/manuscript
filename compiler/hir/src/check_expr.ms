@@ -47,6 +47,7 @@ import (
 	is_builtin_method,
 	is_word_ty,
 	needs_lvalue_ptr from "./check_methods.ms",
+	report_mismatch from "./check_mismatch.ms",
 	attach_operand_fix, bare_return_message from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
 	coerce_expr,
@@ -2398,11 +2399,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			and ety != cx.current_ret
 			and ety != TY_NEVER
 		) {
-			cx.report(
-				ast.span(expr_node).clone(),
-				"MS3001",
-				f"expected {type_show(cx.hir, cx.current_ret)}, found {type_show(cx.hir, ety)} (in the return value)",
-			)
+			report_mismatch(cx, ast, expr_node, cx.current_ret, ety, "the return value")
 		}
 
 		has_skip := cx.hir.tag(expr) == HK_LOCAL_GET
@@ -2428,6 +2425,9 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		id := cx.declare_local(name, ity, tag == NK_VAR)
 		head := ast.let_head_spans.get(node)
 		if head != null { cx.let_fix_spans[id] = head.clone() }
+		if tag == NK_LET and cx.hir.tag(init) == HK_FN_VALUE {
+			cx.known_callees[f"{cx.current_fn}#{id}"] = cx.hir.lhs(init)
+		}
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
 	}
 
@@ -2453,10 +2453,13 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			and ann_ty != ity
 			and ity != TY_NEVER
 		) {
-			cx.report(
-				ast.span(init_ast).clone(),
-				"MS3001",
-				f"expected {type_show(cx.hir, ann_ty)}, found {type_show(cx.hir, ity)} (in the initializer of '{name}')",
+			report_mismatch(
+				cx,
+				ast,
+				init_ast,
+				ann_ty,
+				ity,
+				f"the initializer of '{name}'",
 			)
 		}
 		if cx.hir.tag(raw_init) == HK_LOCAL_GET and cx.needs_close(
@@ -2963,13 +2966,25 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		var elems = [first]
 
 		for i in 1..cnt {
-			eh := coerce_expr(
-				cx,
-				check_expr(cx, ast, ast.extra[ex + i]),
-				ety,
-				span.clone(),
-			)
+			entry_ast := ast.extra[ex + i]
+			eh := coerce_expr(cx, check_expr(cx, ast, entry_ast), ety, span.clone())
 			elems.append(eh)
+
+			entry_ty := cx.hir.ty(eh)
+			if (
+				not cx.has_error_ty(ety)
+				and not cx.has_error_ty(entry_ty)
+				and entry_ty != ety
+			) {
+				report_mismatch(
+					cx,
+					ast,
+					entry_ast,
+					ety,
+					entry_ty,
+					f"entry {i + 1} of the literal, whose entries share one type",
+				)
+			}
 		}
 
 		lty := cx.intern_list_ty(ety)
@@ -3065,13 +3080,6 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		found := cx.locals.get(name)
 
 		if found == null {
-			if name == "infinity" {
-				return cx.emit_float_lit(TY_FLOAT64, "0x7FF0000000000000", span)
-			}
-			if name == "nan" {
-				return cx.emit_float_lit(TY_FLOAT64, "0x7FF8000000000000", span)
-			}
-
 			cval := cx.scopes[cx.scope_mod].consts.get(name)
 
 			if cval != null {
@@ -5276,10 +5284,13 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 				and ety != exp_elem
 				and not cx.iface_types.contains(exp_elem)
 			) {
-				cx.report(
-					elem_span,
-					"MS3001",
-					f"expected {type_show(cx.hir, exp_elem)}, found {type_show(cx.hir, ety)}",
+				report_mismatch(
+					cx,
+					ast,
+					elem_ast,
+					exp_elem,
+					ety,
+					f"entry {i + 1} of the literal, whose entries share one type",
 				)
 			}
 			elems.append(coerced)
@@ -5501,10 +5512,13 @@ fn resolve_call_args(
 				and aty != pty
 				and not cx.iface_types.contains(pty)
 			) {
-				cx.report(
-					ast.span(val_ast).clone(),
-					"MS3001",
-					f"expected {type_show(cx.hir, pty)}, found {type_show(cx.hir, aty)} (in argument '{param_names[p_idx]}' of {callee_name})",
+				report_mismatch(
+					cx,
+					ast,
+					val_ast,
+					pty,
+					aty,
+					f"argument '{param_names[p_idx]}' of {callee_name}",
 				)
 			}
 		}
@@ -5849,8 +5863,17 @@ fn check_call(
 	}
 
 	local_fn := cx.locals.get(name)
+	known := if local_fn != null {
+		cx.known_callees.get(f"{cx.current_fn}#{local_fn or 0}")
+	} else {
+		null
+	}
 
-	if local_fn != null and is_fn_ty(cx.local_types[local_fn.to_int()]) {
+	if (
+		local_fn != null
+		and known == null
+		and is_fn_ty(cx.local_types[local_fn.to_int()])
+	) {
 		callee_h := cx.hir.add_node(
 			HK_LOCAL_GET,
 			cx.local_types[local_fn.to_int()],
@@ -5861,7 +5884,7 @@ fn check_call(
 		return emit_indirect_call(cx, ast, callee_h, ex, span)
 	}
 
-	found := cx.fn_id(name)
+	found := if known != null { known } else { cx.fn_id(name) }
 
 	if found == null {
 		for e in cx.scopes[cx.scope_mod].enums.entries() {
