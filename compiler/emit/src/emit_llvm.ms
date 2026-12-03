@@ -3338,8 +3338,6 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
 		lines.append("  ret i64 %r")
 		lines.append("}")
-		emit_scalar_cmps(lines)
-		emit_sort_thunks(module, lines)
 		lines.extend(probe_definitions(module))
 		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
@@ -3751,7 +3749,13 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 
-	if module.uses_runtime { emit_type_descs(module, lines) }
+	if module.uses_runtime {
+		emit_type_descs(module, lines)
+
+		body := lines.join("\n")
+		emit_scalar_cmps(body, lines)
+		emit_sort_thunks(module, body, lines)
+	}
 
 	if dbg.enabled {
 		if has_main {
@@ -3891,7 +3895,16 @@ fn scalar_cmp_sym(et UInt32) String {
 	return ""
 }
 
-fn emit_int_cmp(var lines List[String], sym, ty, lt_op, gt_op String) Void {
+fn emit_int_cmp(
+	body String,
+	var lines List[String],
+	sym,
+	ty,
+	lt_op,
+	gt_op String,
+) Void {
+	if not refers_to(body, sym) { return }
+
 	lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
 	lines.append(f"  %va = load {ty}, ptr %a")
 	lines.append(f"  %vb = load {ty}, ptr %b")
@@ -3904,7 +3917,9 @@ fn emit_int_cmp(var lines List[String], sym, ty, lt_op, gt_op String) Void {
 	lines.append("}")
 }
 
-fn emit_float_cmp(var lines List[String], sym, ty String) Void {
+fn emit_float_cmp(body String, var lines List[String], sym, ty String) Void {
+	if not refers_to(body, sym) { return }
+
 	lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
 	lines.append(f"  %va = load {ty}, ptr %a")
 	lines.append(f"  %vb = load {ty}, ptr %b")
@@ -3925,11 +3940,12 @@ fn emit_float_cmp(var lines List[String], sym, ty String) Void {
 
 // For each list element type, the function the runtime sort calls with the compare
 // closure: it loads the two elements and calls `compare(a, b)`.
-fn emit_sort_thunks(module MirModule, var lines List[String]) Void {
+fn emit_sort_thunks(module MirModule, body String, var lines List[String]) Void {
 	var done = Set[UInt32]()
 
 	for et in module.list_elems {
 		if et == MIR_TY_VOID or done.contains(et) { continue }
+		if not refers_to(body, f"@.sortcmp.{et}") { continue }
 
 		done.add(et)
 
@@ -3946,16 +3962,22 @@ fn emit_sort_thunks(module MirModule, var lines List[String]) Void {
 	}
 }
 
-fn emit_scalar_cmps(var lines List[String]) Void {
-	emit_int_cmp(lines, "@.ms_cmp_i8", "i8", "slt", "sgt")
-	emit_int_cmp(lines, "@.ms_cmp_i16", "i16", "slt", "sgt")
-	emit_int_cmp(lines, "@.ms_cmp_i32", "i32", "slt", "sgt")
-	emit_int_cmp(lines, "@.ms_cmp_u8", "i8", "ult", "ugt")
-	emit_int_cmp(lines, "@.ms_cmp_u16", "i16", "ult", "ugt")
-	emit_int_cmp(lines, "@.ms_cmp_u32", "i32", "ult", "ugt")
-	emit_int_cmp(lines, "@.ms_cmp_u64", "i64", "ult", "ugt")
-	emit_float_cmp(lines, "@.ms_cmp_f32", "float")
-	emit_float_cmp(lines, "@.ms_cmp_f64", "double")
+// A helper is defined only when the code above refers to it.
+fn emit_scalar_cmps(body String, var lines List[String]) Void {
+	emit_int_cmp(body, lines, "@.ms_cmp_i8", "i8", "slt", "sgt")
+	emit_int_cmp(body, lines, "@.ms_cmp_i16", "i16", "slt", "sgt")
+	emit_int_cmp(body, lines, "@.ms_cmp_i32", "i32", "slt", "sgt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u8", "i8", "ult", "ugt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u16", "i16", "ult", "ugt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u32", "i32", "ult", "ugt")
+	emit_int_cmp(body, lines, "@.ms_cmp_u64", "i64", "ult", "ugt")
+	emit_float_cmp(body, lines, "@.ms_cmp_f32", "float")
+	emit_float_cmp(body, lines, "@.ms_cmp_f64", "double")
+}
+
+// True when `body` passes `sym` as an argument.
+fn refers_to(body, sym String) Bool {
+	return body.contains(f"{sym},")
 }
 
 fn type_needs_drop(module MirModule, ty UInt32, depth Int) Bool {
