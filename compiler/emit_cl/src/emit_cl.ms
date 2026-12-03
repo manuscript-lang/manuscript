@@ -38,6 +38,7 @@ import (
 	ClFnCx,
 	alloc_slot_addr,
 	emit_inst,
+	emit_sort_thunk_bodies,
 	emit_term,
 	store_val,
 	zero_val from "./cl_inst.ms",
@@ -50,7 +51,8 @@ import (
 	emit_entry_wrapper,
 	emit_native_closure_bodies,
 	emit_srcloc_span,
-	rt_declare from "./cl_rt.ms",
+	rt_declare,
+	sort_thunk from "./cl_rt.ms",
 	define_tables from "./cl_tables.ms",
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
@@ -58,6 +60,7 @@ import (
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
+	MOP_LIST_SORT_CMP,
 	MirFunc,
 	MirModule from "@mir/mir.ms",
 )
@@ -347,6 +350,14 @@ export fn emit_cranelift_object_with_debug(
 	dt := emit_static_data(c, module)
 	var rt = cl_rt_new(c, module.uses_runtime)
 
+	// The compare thunks of lists sorted through a closure are local functions,
+	// declared with the other helpers before any code refers to them.
+	if module.funcs.any(f => f.ops.contains(MOP_LIST_SORT_CMP)) {
+		for et in module.list_elems {
+			if et != MIR_TY_VOID { _id := sort_thunk(rt, et) }
+		}
+	}
+
 	// Declare every function in the module
 	var fn_ids = List[UInt32]()
 	var main_idx = -1
@@ -381,6 +392,14 @@ export fn emit_cranelift_object_with_debug(
 		ms_cl_fn_free(b)
 		ms_cl_free(c)
 		return error(Error(cmp_err))
+	}
+
+	sort_err := emit_sort_thunk_bodies(b, module, rt)
+
+	if sort_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(sort_err))
 	}
 
 	closure_err := emit_native_closure_bodies(b, rt)

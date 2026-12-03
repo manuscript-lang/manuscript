@@ -67,3 +67,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [List methods are hardcoded in check_methods](list-methods-are-hardcoded-in-check-methods.md): a stdlib method ms1 rejects must be added in three places.
 - [Call-argument errors share one wording module](call-argument-errors-share-one-wording-module.md): C's argument wording, return position, unknown-type reporting, std module hints.
 - [Map.update probes once in the self-hosted compiler](map-update-probes-once-in-the-self-hosted-compiler.md): `HK_MAP_UPDATE`, `MOP_MAP_UPDATE`, why a hit hashes once.
+- [Sorting with a closure calls the runtime sort](sorting-with-a-closure-calls-the-runtime-sort.md): `HK_LIST_SORT_CMP`, the compare thunk, why the HIR insertion sort was 65x slower.

@@ -41,6 +41,7 @@ import (
 	MOP_LIST_REPEAT,
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
+	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_STORE,
 	MOP_MAP_CLEAR,
 	MOP_MAP_CLONE,
@@ -170,6 +171,7 @@ export fn is_binary_val_op(op UInt8) Bool {
 		or op == MOP_LIST_ELEM_ADDR
 		or op == MOP_LIST_JOIN
 		or op == MOP_LIST_REMOVE
+		or op == MOP_LIST_SORT_CMP
 		or op == MOP_LIST_REPEAT
 		or op == MOP_MAP_GET
 		or op == MOP_MAP_CONTAINS

@@ -55,6 +55,7 @@ import (
 	HK_LIST_REMOVE,
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
+	HK_LIST_SORT_CMP,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -1751,6 +1752,13 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if tag == HK_LIST_REMOVE or tag == HK_MAP_REMOVE {
 		self.change(self.hir.lhs(id), id)
 		self.check_expr(self.hir.rhs(id), false)
+		return
+	}
+
+	if tag == HK_LIST_SORT_CMP {
+		self.change(self.hir.lhs(id), id)
+		self.check_expr(self.hir.rhs(id), false)
+		self.run_closure(self.hir.rhs(id), self.hir.rhs(id))
 		return
 	}
 

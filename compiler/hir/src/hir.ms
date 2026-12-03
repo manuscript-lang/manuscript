@@ -129,6 +129,7 @@ export HK_CLOSURE UInt8 := 128  // a=lifted_fn_id, b=env_expr_or_none (ty=TY_FN_
 export HK_INDIRECT_CALL UInt8 := 129  // a=callee_expr, b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
 export HK_FN_VALUE UInt8 := 131  // a=target_fn_id, b=0: a plain function used as a value (ty=TY_FN_BASE+idx)
 export HK_MAP_UPDATE UInt8 := 132  // a=map_ptr_expr, b=extra_idx -> [key_expr, initial_expr, change_fn_expr] (ty=TY_VOID)
+export HK_LIST_SORT_CMP UInt8 := 133  // a=list_ptr_expr, b=compare_fn_expr (ty=TY_VOID): sorts in place, stable, by `compare(a, b)`
 export HK_LIST_INSERT UInt8 := 130  // a=list_ptr_expr, b=extra_idx -> [idx_expr, val_expr] (ty=TY_VOID)
 // Match pattern kinds
 export PAT_WILD UInt32 := 0

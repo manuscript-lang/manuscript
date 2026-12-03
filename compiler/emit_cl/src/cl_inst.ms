@@ -81,6 +81,7 @@ import (
 	CL_USUB_OVF,
 	ms_cl_binary,
 	ms_cl_block_new,
+	ms_cl_block_param,
 	ms_cl_block_param_add,
 	ms_cl_brif,
 	ms_cl_call,
@@ -91,10 +92,14 @@ import (
 	ms_cl_data_addr,
 	ms_cl_declare_func,
 	ms_cl_enter,
+	ms_cl_entry,
 	ms_cl_f32const,
 	ms_cl_f64const,
 	ms_cl_fcmp,
 	ms_cl_fill,
+	ms_cl_fn_begin,
+	ms_cl_fn_end,
+	ms_cl_fn_error,
 	ms_cl_func_addr,
 	ms_cl_icmp,
 	ms_cl_iconst,
@@ -102,6 +107,7 @@ import (
 	ms_cl_load_mem,
 	ms_cl_ovf,
 	ms_cl_ret,
+	ms_cl_seal_all,
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret,
@@ -122,7 +128,8 @@ import (
 	rt_declare,
 	rt_fmod,
 	rt_fmodf,
-	rt_malloc from "./cl_rt.ms",
+	rt_malloc,
+	sort_thunk from "./cl_rt.ms",
 	MS_STACK_CELL_LIMIT, MS_STACK_REGION from "@abi/abi.ms",
 	described_count,
 	described_kinds,
@@ -199,6 +206,7 @@ import (
 	MOP_LIST_REPEAT,
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
+	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -1136,6 +1144,25 @@ fn emit_list_op(
 		return true
 	}
 
+	if op == MOP_LIST_SORT_CMP {
+		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+		fn_id := rt_declare(
+			rt,
+			"msrt_list_sort_in_place",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+		cmp := ms_cl_func_addr(b, sort_thunk(rt, elem_ty))
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[cx.vals[a.to_int()], ed, cmp, cx.vals[bv.to_int()]],
+			0,
+		)
+		return true
+	}
+
 	if op == MOP_LIST_REMOVE {
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
 		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
@@ -1683,6 +1710,44 @@ fn call_change(module MirModule, c, b UInt64, closure, ty, arg UInt32) UInt32 {
 
 	rets := ms_cl_call_indirect(b, sig, fn_ptr, cargs, 1)
 	return rets[0]
+}
+
+// Defines the compare thunk of each element type sorted through a closure: it loads the
+// two elements and calls the closure `{ fn, env }` it is given as its environment.
+export fn emit_sort_thunk_bodies(b UInt64, module MirModule, rt ClRt) String? {
+	for e in rt.sort_thunks.entries() {
+		ms_cl_fn_begin(b, e.value)
+
+		ent := ms_cl_entry(b)
+		closure := ms_cl_block_param(b, ent, 0)
+		pa := ms_cl_block_param(b, ent, 1)
+		pb := ms_cl_block_param(b, ent, 2)
+		va := load_val(b, module, e.key, pa, 0)
+		vb := load_val(b, module, e.key, pb, 0)
+		fn_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 0)
+		env_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+		sig := ms_cl_sig_new(rt.c)
+		ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+		for _k in 0..2 {
+			if is_scalar_ty(e.key) {
+				ms_cl_sig_param(rt.c, sig, cl_scalar_ty(e.key), CL_EXT_NONE)
+			} else {
+				ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+			}
+		}
+
+		ms_cl_sig_ret(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+		rets := ms_cl_call_indirect(b, sig, fn_ptr, [env_ptr, va, vb], 1)
+		ms_cl_ret(b, [rets[0]])
+		ms_cl_seal_all(b)
+		if ms_cl_fn_end(b) != 0 {
+			return f"cranelift sort thunk failed: {ms_cl_fn_error(b)}"
+		}
+	}
+
+	return null
 }
 
 fn emit_indirect_call(
