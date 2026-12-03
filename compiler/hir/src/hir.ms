@@ -176,6 +176,9 @@ export type HirEnum {
 	flat_field_names List[String] = []
 	// Listed as data in `src/abi/native_types.json`: copies instead of moving.
 	is_data Bool = false
+	// An instance of a generic enum names the declaration and the arguments it applies.
+	generic_base UInt32? = null
+	type_args List[UInt32] = []
 }
 
 export type FnSummary {

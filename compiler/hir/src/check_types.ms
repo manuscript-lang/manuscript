@@ -3,6 +3,7 @@ import (
 	Checker from "./check_state.ms",
 	HIR_NONE,
 	HK_CAST,
+	HK_ENUM_INIT,
 	HK_FLOAT_LIT,
 	HK_IF,
 	HK_IFACE_BOX,
@@ -26,7 +27,9 @@ import (
 	TY_NULL,
 	TY_SET_BASE,
 	TY_UINT8,
+	enum_idx,
 	fn_ty_idx,
+	is_enum_ty,
 	is_float_type,
 	is_fn_ty,
 	is_int_type,
@@ -262,6 +265,38 @@ export fn infer_type_bindings(
 	}
 
 	if (
+		is_enum_ty(actual_ty)
+		and ex + 1 < pt_ast.extra.length()
+		and pt_ast.extra[ex + 1] > 0
+	) {
+		en := cx.hir.enums[enum_idx(actual_ty)].clone()
+		expected_base := if pt_mod >= 0 and pt_mod < cx.scopes.length() {
+			cx.scopes[pt_mod].enums.get(tname)
+		} else {
+			cx.enum_id(tname)
+		}
+
+		if expected_base != null and en.generic_base == expected_base {
+			for k in 0..pt_ast.extra[ex + 1].to_int() {
+				if k >= en.type_args.length() { break }
+				if en.type_args[k] == TY_ERROR { continue }
+
+				infer_type_bindings(
+					cx,
+					pt_ast,
+					pt_mod,
+					pt_ast.extra[ex + 2 + k],
+					en.type_args[k],
+					tparam_set,
+					inferred,
+				)
+			}
+		}
+
+		return
+	}
+
+	if (
 		is_struct_ty(actual_ty)
 		and ex + 1 < pt_ast.extra.length()
 		and pt_ast.extra[ex + 1] > 0
@@ -301,6 +336,21 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 
 	ety := cx.hir.ty(node)
 	if ety == expected or ety == TY_ERROR or ety == TY_NEVER { return node }
+
+	if (
+		is_enum_ty(ety)
+		and is_enum_ty(expected)
+		and cx.hir.tag(node) == HK_ENUM_INIT
+		and cx.hir.enums[enum_idx(expected)].generic_base == enum_idx(
+			ety
+		).to_uint32()
+	) {
+		// A case that fixed none of its enum's arguments takes the expected instance.
+		cx.hir.tys[node.to_int()] = expected
+		cx.hir.a[node.to_int()] = enum_idx(expected).to_uint32() or 0
+		return node
+	}
+
 	if (
 		ety == TY_FLOAT64
 		and expected == TY_FLOAT32

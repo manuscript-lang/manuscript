@@ -1,6 +1,7 @@
 // HIR -> packed SoA MIR lowering with explicit CFG blocks and checked arithmetic ops.
 import (
 	boxed_enums from "./boxing.ms",
+	name_closures from "./display.ms",
 	MIR_NONE,
 	MIR_TY_RESULT_BASE,
 	MOP_ADD_CHK,
@@ -3146,6 +3147,7 @@ export fn lower_hir_with_own(
 	for target in adapted {
 		funcs.append(lower_adapter(hir, target))
 	}
+	name_closures(funcs)
 
 	var default_funcs = List[List[UInt32]]()
 

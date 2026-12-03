@@ -43,6 +43,9 @@
 ### Stage 3 (separate PR): `for x in text.split(sep)`
 
 - Lower by byte offset with `msrt_string_split_at`, as C's `source_split` does, so a loop over a large text builds no list. `logstats` was 1.6x C after stage 2, mostly the outer list over every line (`grep` 2x, with 60 MB peak against C's 24 MB). Built in its own PR: `MOP_STR_SPLIT_AT` and `LowerFn.lower_for_split`.
+### Stage 3 (not built): `for x in text.split(sep)`
+
+- Lower by byte offset with `msrt_string_split_at`, as C's `source_split` does, so a loop over a large text builds no list. `logstats` is still 1.5x C after stage 2, mostly the outer list over every line; decide after the re-rank.
 
 ## Soundness
 

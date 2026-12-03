@@ -478,7 +478,11 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	if not into_thunk {
 		caller.scopes.append(
 			MirScope(
-				callee.name.clone(),
+				if callee.display.is_empty() {
+					callee.name.clone()
+				} else {
+					callee.display.clone()
+				},
 				callee.span.file,
 				mir_scope_of(caller, call_id),
 				call_span.clone(),

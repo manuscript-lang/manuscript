@@ -19,6 +19,7 @@ import (
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
 	described_count, described_kinds, native_symbol from "@mir/described.ms",
+	display_fn_name from "@mir/display.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -179,7 +180,6 @@ import (
 	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
-	is_iface_thunk,
 	is_scalar_binop,
 	is_scalar_unop,
 	mir_result_err,
@@ -2970,44 +2970,6 @@ fn span_line(module MirModule, file_id, offset UInt32) Int {
 	return lo + 1
 }
 
-fn is_number(text String) Bool {
-	if text.is_empty() { return false }
-
-	for c in text.chars() {
-		if not "0123456789".contains(c) { return false }
-	}
-	return true
-}
-
-fn display_fn_name(name String) String {
-	var clean = name.clone()
-
-	// A vtable thunk shows as its method.
-	if is_iface_thunk(name) {
-		clean = name.slice(0, name.last_index_of("__iface") or name.length())
-	}
-
-	if clean.starts_with("m") {
-		sep := clean.index_of("__")
-		if sep != null {
-			clean = clean.slice(sep + 2, clean.length())
-		}
-	}
-
-	// The code of a function that moved to `<name>.body` for its stack check is still
-	// `<name>`.
-	if clean.ends_with(".body") {
-		clean = clean.slice(0, clean.length() - 5)
-	}
-
-	// A copy made for one closure argument is the function it copies.
-	spec := clean.last_index_of(".spec") or -1
-	if spec >= 0 and is_number(clean.slice(spec + 5, clean.length())) {
-		clean = clean.slice(0, spec)
-	}
-	return clean.replace("__", ".")
-}
-
 fn base_filename(path String) String {
 	if path.starts_with("@std/") { return path.clone() }
 
@@ -3061,7 +3023,8 @@ fn is_non_intrinsic_call(ln String) Bool {
 
 fn var DebugMeta.alloc_sp(
 	module MirModule,
-	name String,
+	name,
+	shown String,
 	file_id,
 	offset UInt32,
 ) UInt32 {
@@ -3077,7 +3040,7 @@ fn var DebugMeta.alloc_sp(
 		1
 	}
 	line := span_line(module, file_id, offset)
-	dname := display_fn_name(name)
+	dname := display_fn_name(shown)
 	fname := if fi >= 0 and fi < module.source_files.length() {
 		base_filename(module.source_files[fi])
 	} else {
@@ -3085,13 +3048,18 @@ fn var DebugMeta.alloc_sp(
 	}
 	name_off := self.intern_str(dname)
 	file_off := self.intern_str(fname)
-	(
-		self
-		.func_entries
-		.append(
-			f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 1048576, i32 {name_off}, i32 {file_off}, i32 {line} \}"
+
+	// The adapter of a function used as a value is no frame of its own in a trace: the
+	// function it forwards to is the one that ran.
+	if not name.starts_with("__fnref_") {
+		(
+			self
+			.func_entries
+			.append(
+				f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 1048576, i32 {name_off}, i32 {file_off}, i32 {line} \}"
+			)
 		)
-	)
+	}
 	(
 		self
 		.nodes
@@ -3164,7 +3132,13 @@ fn emit_func_with_dbg(
 			f"{llvm_ty(module, f.local_types[p])} %p{p}"
 		}
 	)
-	sp_id := dbg.alloc_sp(module, f.name, f.span.file, f.span.start)
+	sp_id := dbg.alloc_sp(
+		module,
+		f.name,
+		if f.display.is_empty() { f.name.clone() } else { f.display.clone() },
+		f.span.file,
+		f.span.start,
+	)
 	scope_base := dbg.scope_entries.length()
 	if sp_id != 0 {
 		dbg.add_scopes(module, f, scope_base)
@@ -3662,6 +3636,18 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_map_clear", "msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy",
 		"msrt_map_keys", "msrt_map_values", "msrt_string_free", "msrt_bytes_drop",
 		"msrt_list_drop", "msrt_map_drop", "msrt_obj_drop"
+		"msrt_string_split_view", "msrt_string_split_view_into", "msrt_string_replace",
+		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
+		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
+		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
+		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
+		"msrt_bytes_view", "ms_list_extend_grow", "msrt_list_join_fast",
+		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_insert",
+		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
+		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
+		"msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
+		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
+		"msrt_map_drop", "msrt_obj_drop"
 	] {
 		declared[rt_sym] = true
 	}

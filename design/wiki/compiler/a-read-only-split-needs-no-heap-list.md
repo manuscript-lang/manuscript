@@ -7,6 +7,7 @@
 - The buffer is one alloca per op (LLVM hoists it to the entry block; Cranelift uses a static stack slot), reused each iteration: the list is dead before the next one is built.
 - `for x in text.split(sep)` builds no list: `LowerFn.lower_for_split` calls `MOP_STR_SPLIT_AT` (`msrt_string_split_at`) with a byte offset that advances by the piece and the separator; `at <= len` continues for a nonempty separator, `at < len` for an empty one. Fixture: `tests/lang/strings/for-over-split-visits-pieces-without-a-list.ms`. `grep` 67 to 49 ms (C 34), `logstats` 106 to 70 (C 59).
 - Not done: splits seen after inlining, and a temporary `split(..)[0]` with a non-constant index.
+- Not done: `for x in text.split(sep)` by byte offset (`msrt_string_split_at`), splits seen after inlining, and a temporary `split(..)[0]` with a non-constant index.
 - `split(..)[0]` as `msrt_string_split_first` is not done; a temporary split list is leaked by the general temporary-drop bug (lead thread's area).
 
 Fixture: `tests/lang/strings/split-read-in-place-needs-no-heap-list.ms`. Design: `design/proposals/self-host-split-views.md`.
