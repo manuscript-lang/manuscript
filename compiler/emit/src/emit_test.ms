@@ -192,6 +192,7 @@ test "looks up Int and String keyed maps with an inline probe, other keys throug
 		)
 	)?
 	expect_true(ints.contains("call ptr @.probe_int.24.16"))?
+	expect_true(ints.contains("%k = load i64, ptr %key"))?
 	expect_true(not ints.contains("call i8 @msrt_map_contains"))?
 
 	strs := emit_llvm_ir(
