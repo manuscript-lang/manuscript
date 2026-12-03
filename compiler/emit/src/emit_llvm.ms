@@ -158,7 +158,6 @@ import (
 	MOP_UNWINDING,
 	MirFunc,
 	MirModule,
-	is_iface_thunk,
 	mir_result_err,
 	mir_result_ok,
 	mir_scope_of from "@mir/mir.ms",
