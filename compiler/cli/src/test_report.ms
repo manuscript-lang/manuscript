@@ -13,7 +13,8 @@ import (
 	parse_duration from "@std/time.ms",
 
 	JsonDiag, TestDocument, TestEntry, TestSummary from "./report_json.ms",
-	JsonPos, render from "@tooling/json_document.ms",
+	JsonPos from "@tooling/json_document.ms",
+	json_pretty_ordered from "@tooling/json_out.ms",
 )
 
 export type TestOptions {
@@ -43,9 +44,17 @@ export type TestReport {
 	problems List[JsonDiag] = []
 }
 
+// The members of the document, in the order `ms test --json` of C writes them.
+fn document_order() List[String] {
+	return [
+		"listed", "repeat", "shuffle_seed", "format", "source_root", "tests", "summary",
+		"completed", "exit_code", "reason", "stdout", "diagnostics"
+	]
+}
+
 // The JSON result of a run (format 1).
 fn TestReport.json(file String, repeat, exit_code Int) String {
-	return render(
+	return json_pretty_ordered(
 		TestDocument(
 			1,
 			file.clone(),
@@ -66,8 +75,9 @@ fn TestReport.json(file String, repeat, exit_code Int) String {
 			if self.reason.is_empty() { null } else { self.reason.clone() },
 			if self.listed { true } else { null },
 			if repeat > 0 { repeat } else { null },
-		)
-	)
+		),
+		document_order(),
+	).get()
 }
 
 // The indices of the tests the options select, in order.

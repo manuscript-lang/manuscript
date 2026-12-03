@@ -52,7 +52,9 @@ import (
 	BuildDocument,
 	BuildMetadata,
 	JsonDiag,
-	RunDocument from "./report_json.ms",
+	RunDocument,
+	render_build,
+	render_run from "./report_json.ms",
 	TestOptions,
 	empty_report,
 	listing_report,
@@ -755,7 +757,7 @@ fn say_build_json(
 	root := project_root(options.file)
 	done := reason.is_empty()
 	print(
-		render(
+		render_build(
 			BuildDocument(
 				1,
 				"build",
@@ -799,7 +801,7 @@ fn say_run_json(
 ) Int {
 	root := project_root(file)
 	print(
-		render(
+		render_run(
 			RunDocument(
 				1,
 				root,
