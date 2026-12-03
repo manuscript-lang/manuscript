@@ -10,6 +10,7 @@ import (
 	report_extra_argument,
 	report_missing_argument,
 	report_unknown_argument from "./check_call_diag.ms",
+	report_constant_arithmetic from "./check_constant.ms",
 	check_match_exhaustiveness from "./check_exhaust.ms",
 	block_always_exits,
 	branch_value_node,
@@ -46,6 +47,7 @@ import (
 	is_builtin_method,
 	is_word_ty,
 	needs_lvalue_ptr from "./check_methods.ms",
+	attach_operand_fix, bare_return_message from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
 	coerce_expr,
 	infer_type_bindings,
@@ -95,6 +97,7 @@ import (
 	HK_MAP_CONTAINS,
 	HK_MAP_ENTRIES,
 	HK_MAP_GET,
+	HK_MAP_KEYS,
 	HK_MAP_NEW,
 	HK_MAP_SET,
 	HK_MATCH,
@@ -2229,8 +2232,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			) {
 				cx.report(
 					span.clone(),
-					"MS3001",
-					f"expected return value of type {type_show(cx.hir, cx.current_ret)}",
+					"MS3000",
+					bare_return_message(cx, cx.current_ret),
 				)
 			}
 
@@ -2298,6 +2301,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		id := cx.declare_local(name, ity, tag == NK_VAR)
+		head := ast.let_head_spans.get(node)
+		if head != null { cx.let_fix_spans[id] = head.clone() }
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
 	}
 
@@ -2350,12 +2355,22 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		id := found
+
 		if not cx.local_mut[id.to_int()] {
-			cx.report(
-				span.clone(),
-				"MS3060",
-				f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'",
-			)
+			message := f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'"
+			head := cx.let_fix_spans.get(id)
+
+			if head != null {
+				cx.report_with_fix(
+					span.clone(),
+					"MS3060",
+					message,
+					head.clone(),
+					f"var {name} =",
+				)
+			} else {
+				cx.report(span.clone(), "MS3060", message)
+			}
 		}
 
 		lty := cx.local_types[id.to_int()]
@@ -2474,9 +2489,9 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		cty := cx.hir.ty(cond)
 		if cty != TY_ERROR and cty != TY_BOOL {
 			cx.report(
-				span.clone(),
-				"MS3000",
-				f"while condition must be Bool, found {type_show(cx.hir, cty)}",
+				ast.span(ast.lhs(node)).clone(),
+				"MS3001",
+				f"expected Bool, found {type_show(cx.hir, cty)} (in a while condition)",
 			)
 		}
 		cx.loop_depth += 1
@@ -2569,6 +2584,25 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			return cx.hir.add_node(HK_FOR_LIST, TY_VOID, vid, fex, span)
 		}
 
+		if is_set_ty(ity) {
+			ety := set_elem(cx, ity)
+			lt := cx.intern_list_ty(ety)
+			members := cx.hir.add_node(HK_MAP_KEYS, lt, iter_h, 0, span.clone())
+			vid := cx.declare_local(vname, ety, false)
+			cx.loop_depth += 1
+
+			body_h := check_block(cx, ast, body_ast)
+			cx.loop_depth -= 1
+
+			fex := cx.hir.push_extra(members)
+			_b := cx.hir.push_extra(body_h)
+			return cx.hir.add_node(HK_FOR_LIST, TY_VOID, vid, fex, span)
+		}
+
+		if ity != TY_ERROR {
+			return check_for_iterator(cx, ast, iter_ast, iter_h, vname, body_ast, span)
+		}
+
 		return HIR_NONE
 	}
 
@@ -2578,6 +2612,169 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	return HIR_NONE
+}
+
+// The position of method `fid` among the methods of interface type `ity`.
+fn iface_method_index(cx Checker, ity, fid UInt32) UInt32 {
+	imethods := cx.hir.structs[struct_idx(ity)].iface_methods
+	for mi_i in 0..imethods.length() {
+		if imethods[mi_i] == fid { return mi_i.to_uint32() or 0 }
+	}
+	return 0
+}
+
+// The call of `next` on the iterator `recv_arg`: through the interface when the
+// iterator is one, else direct.
+fn emit_next_call(
+	var cx Checker,
+	ity,
+	fid,
+	next_ty,
+	recv_arg UInt32,
+	move span Span,
+) UInt32 {
+	ptypes := cx.hir.funcs[fid.to_int()].param_types.clone()
+	rest := (1..ptypes.length()).map(
+		pi => cx.hir.add_node(HK_NULL, ptypes[pi], 0, 0, span.clone())
+	)
+
+	if cx.iface_types.contains(ity) {
+		iex := cx.hir.push_extra(iface_method_index(cx, ity, fid))
+		_f := cx.hir.push_extra(fid)
+		_ac := cx.hir.push_extra(rest.length().to_uint32() or 0)
+		for a in rest {
+			_p := cx.hir.push_extra(a)
+		}
+		return cx.hir.add_node(HK_IFACE_CALL, next_ty, recv_arg, iex, span)
+	}
+
+	cex := cx.hir.push_extra((1 + rest.length()).to_uint32() or 0)
+	_r0 := cx.hir.push_extra(recv_arg)
+	for a in rest {
+		_p := cx.hir.push_extra(a)
+	}
+	return cx.hir.add_node(HK_CALL, next_ty, fid, cex, span)
+}
+
+// `for x in source`: a type with a `next` method is advanced until `next` answers null,
+// as `while true { r := source.next(); if r == null { break }; x := r; ... }`. A `T?!`
+// answer propagates its error as `?` does. A variable or field path is advanced in
+// place; any other value is held by the loop alone.
+fn check_for_iterator(
+	var cx Checker,
+	ast Ast,
+	iter_ast,
+	iter_h UInt32,
+	vname String,
+	body_ast UInt32,
+	move span Span,
+) UInt32 {
+	ity := cx.hir.ty(iter_h)
+	next_fid := cx.lookup_method_fn(ity, "next")
+
+	if next_fid == null {
+		cx.report(
+			span.clone(),
+			"MS3000",
+			f"`for` needs a list, a range, or a value with a `next` method, found {type_show(cx.hir, ity)}",
+		)
+		return HIR_NONE
+	}
+
+	fn_info := cx.hir.funcs[next_fid.to_int()].clone()
+
+	for pi in 1..fn_info.param_types.length() {
+		if not is_nullable_ty(fn_info.param_types[pi]) {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				"`next` of a `for` source takes only optional parameters besides its receiver",
+			)
+			return HIR_NONE
+		}
+	}
+
+	cx.pending_funcs.append(next_fid)
+
+	next_ty := fn_info.ret_type
+	opt_ty := if is_result_ty(next_ty) {
+		cx.result_ok(next_ty)
+	} else {
+		next_ty
+	}
+
+	if not is_nullable_ty(opt_ty) {
+		cx.report(
+			span.clone(),
+			"MS3000",
+			f"`next` must answer an Optional to end the loop, found {type_show(cx.hir, next_ty)}",
+		)
+		return HIR_NONE
+	}
+
+	// The iterator: the place itself, or a local the loop owns.
+	var stmts = List[UInt32]()
+	var recv_ptr = HIR_NONE
+	is_var_recv := not fn_info.param_is_var.is_empty() and fn_info.param_is_var[0]
+	if is_var_recv {
+		recv_ptr = check_lvalue_ptr(cx, ast, iter_ast, span.clone())
+	}
+
+	var it_id UInt32 = 0
+
+	if recv_ptr == HIR_NONE {
+		it_id = cx.declare_local(f"__for_it_{cx.hir.tags.length()}", ity, true)
+		stmts.append(
+			cx.hir.add_node(
+				HK_LOCAL_DEF,
+				TY_VOID,
+				it_id,
+				iter_h,
+				span.clone(),
+			)
+		)
+	}
+
+	vty := nullable_inner(opt_ty)
+	vid := cx.declare_local(vname, vty, false)
+	r_id := cx.declare_local(f"__for_r_{cx.hir.tags.length()}", opt_ty, false)
+	recv_arg := if recv_ptr != HIR_NONE {
+		recv_ptr
+	} else if is_var_recv {
+		cx.hir.add_node(HK_LOCAL_ADDR, ity, it_id, 0, span.clone())
+	} else {
+		cx.hir.add_node(HK_LOCAL_GET, ity, it_id, 0, span.clone())
+	}
+	call_h := emit_next_call(cx, ity, next_fid, next_ty, recv_arg, span.clone())
+	got := if is_result_ty(next_ty) {
+		cx.hir.add_node(HK_TRY, opt_ty, call_h, 0, span.clone())
+	} else {
+		call_h
+	}
+	r_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, got, span.clone())
+	r_get := cx.hir.add_node(HK_LOCAL_GET, opt_ty, r_id, 0, span.clone())
+	present := cx.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, r_get, 0, span.clone())
+	ended := cx.hir.add_node(HK_NOT, TY_BOOL, present, 0, span.clone())
+	brk := cx.hir.add_node(HK_BREAK, TY_VOID, 0, 0, span.clone())
+	bex := cx.hir.push_extra(brk)
+	_be := cx.hir.push_extra(HIR_NONE)
+	leave := cx.hir.add_node(HK_IF, TY_VOID, ended, bex, span.clone())
+	r_get2 := cx.hir.add_node(HK_LOCAL_GET, opt_ty, r_id, 0, span.clone())
+	item := cx.hir.add_node(HK_NULLABLE_UNWRAP, vty, r_get2, 0, span.clone())
+	v_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, vid, item, span.clone())
+	cx.loop_depth += 1
+
+	body_h := check_block(cx, ast, body_ast)
+	cx.loop_depth -= 1
+
+	loop_body := cx.emit_block_expr(
+		TY_VOID,
+		[r_def, leave, v_def, body_h],
+		span.clone(),
+	)
+	yes := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
+	stmts.append(cx.hir.add_node(HK_WHILE, TY_VOID, yes, loop_body, span.clone()))
+	return cx.emit_block_expr(TY_VOID, stmts, span)
 }
 
 // An interface is a set of operations, not a value to build: the error, and a
@@ -2852,7 +3049,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.report(
 				span.clone(),
 				"MS3000",
-				f"`not` requires Bool, found {type_show(cx.hir, oty)}",
+				f"not requires Bool, found {type_show(cx.hir, oty)}; compare explicitly, e.g. not (x == 0)",
 			)
 		}
 		return cx.hir.add_node(HK_NOT, TY_BOOL, operand, 0, span)
@@ -4120,9 +4317,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 		cty := cx.hir.ty(cond)
 		if cty != TY_ERROR and cty != TY_BOOL {
 			cx.report(
-				span.clone(),
-				"MS3000",
-				f"if condition must be Bool, found {type_show(cx.hir, cty)}",
+				ast.span(cond_ast).clone(),
+				"MS3001",
+				f"expected Bool, found {type_show(cx.hir, cty)} (in an if condition)",
 			)
 		}
 
@@ -4812,7 +5009,27 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		rhs_raw = check_expr(cx, ast, rhs_ast)
 	}
 
-	return emit_binary_op(cx, op, lhs_raw, rhs_raw, span)
+	reported := cx.hir.diags.length()
+	result := emit_binary_op(cx, op, lhs_raw, rhs_raw, span.clone())
+	if (
+		cx.hir.diags.length() > reported
+		and cx.hir.diags[reported].message.starts_with(
+			"operator operands require"
+		)
+	) {
+		attach_operand_fix(
+			cx,
+			ast,
+			node,
+			reported,
+			cx.hir.ty(lhs_raw),
+			cx.hir.ty(rhs_raw),
+		)
+	}
+	if cx.hir.tag(result) != HK_BLOCK and is_int_type(cx.hir.ty(result)) {
+		report_constant_arithmetic(cx, ast, node, cx.hir.ty(result), span)
+	}
+	return result
 }
 
 fn check_var_expr(

@@ -70,6 +70,10 @@ import (
 	ast_new from "./ast.ms",
 	NO_BITWISE_HINT from "./lex_helpers.ms",
 	lex from "./lexer.ms",
+	CLOSURE_FN_ARROW_MSG,
+	CLOSURE_FN_BLOCK_MSG,
+	CLOSURE_ONE_LINE_MSG,
+	CLOSURE_TYPED_MSG,
 	COMMA_STATEMENT_MSG,
 	COMPARE_CHAIN_MSG,
 	EMPTY_BLOCK_MSG,
@@ -83,6 +87,8 @@ import (
 	IF_LET_MSG,
 	IMPL_REMOVED,
 	IMPORT_BRACES_MSG,
+	INTERFACE_EMPTY_MSG,
+	INTERFACE_MEMBER_MSG,
 	MATCH_GUARD_MSG,
 	PATTERN_PIPE_MSG,
 	RANGE_CHAIN_MSG,
@@ -1243,9 +1249,6 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	}
 	ret_id := self.ast.strings.intern(ret_name)
 	var body = AST_NONE
-	if is_extern and self.peek() == TK_LBRACE {
-		self.error(EXTERN_BODY_MSG)
-	}
 
 	if not is_extern {
 		if self.peek() == TK_ARROW {
@@ -1326,6 +1329,14 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	return decl_id
 }
 
+// `[T, U]` for a declaration's type parameters, or nothing.
+fn Parser.type_param_suffix(tparams TypeParamList) String {
+	if tparams.names.is_empty() { return "" }
+
+	names := tparams.names.map(id => self.ast.strings.get(id).clone())
+	return "[" + names.join(", ") + "]"
+}
+
 fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 	start := self.cur_span().start
 	self.pos += 1  // `type`
@@ -1387,8 +1398,9 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 
 			if self.peek() == TK_FN {
 				tname := self.ast.strings.get(name_id).clone()
+				shown := tname + self.type_param_suffix(tparams)
 				self.error(
-					f"a type declares only fields; write its methods after it as 'fn {tname}.name(...)'"
+					f"a type declares only fields; write its methods after it as 'fn {shown}.name(...)'"
 				)
 				return AST_NONE
 			}
@@ -1608,6 +1620,8 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 
 fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 	start := self.cur_span().start
+	interface_tok := self.pos
+	var marker = false
 	self.pos += 1  // `interface`
 
 	name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
@@ -1632,8 +1646,10 @@ fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 				m := self.parse_fn(false, true)
 
 				if self.peek() == TK_LBRACE or self.peek() == TK_ARROW {
+					mname := self.ast.strings.get(self.ast.lhs(m)).clone()
+					iname := self.ast.strings.get(name_id).clone()
 					self.error(
-						"an interface contains only operation signatures; write '...' and write each method body beside the type that provides it, as 'fn Type.name(...)'"
+						f"an interface operation has no body; write it in each type's method, or as a function that takes the interface, e.g. fn {mname}(value {iname}) ... \{ ... \}"
 					)
 					return AST_NONE
 				}
@@ -1646,14 +1662,21 @@ fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 				}
 			} else if self.peek() == TK_ELLIPSIS {
 				self.pos += 1
+				marker = true
 			} else {
-				self.pos += 1
+				self.error(INTERFACE_MEMBER_MSG)
+				return AST_NONE
 			}
 
 			self.skip_newlines()
 		}
 
 		_rb := self.expect(TK_RBRACE, "`}`")
+	}
+
+	if methods.is_empty() and not marker and not self.has_error() {
+		self.error_at(self.tok_span(interface_tok), INTERFACE_EMPTY_MSG)
+		return AST_NONE
 	}
 
 	flags UInt32 := if exported { 1 } else { 0 }
@@ -2358,15 +2381,19 @@ fn var Parser.parse_stmt() UInt32 {
 		and self.peek_at(1) == TK_COLON_EQ
 	) {
 		name_id := self.intern_advance()
+		head := Span(self.file, start, self.cur_span().end)
+		head_end := self.tok_span(self.pos).end
 		self.pos += 1
 
 		init := self.parse_expr(1)
-		return self.ast.add_node(
+		let_node := self.ast.add_node(
 			NK_LET,
 			name_id,
 			init,
 			Span(self.file, start, self.cur_span().end),
 		)
+		self.ast.let_head_spans[let_node] = Span(self.file, head.start, head_end)
+		return let_node
 	}
 
 	// Check typed binding `name Type := expr` via lookahead
@@ -3288,6 +3315,11 @@ fn var Parser.parse_primary() UInt32 {
 		self.skip_newlines()
 		self.paren_depth -= 1
 
+		if self.ast.tag(inner) == NK_IDENT and is_contextual_name(self.peek()) {
+			self.error(CLOSURE_TYPED_MSG)
+			return inner
+		}
+
 		if self.peek() == TK_COMMA {
 			self.error(TUPLE_MSG)
 			return inner
@@ -3466,6 +3498,11 @@ fn var Parser.parse_short_lambda() UInt32 {
 		} else if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
 			params.append(self.intern_advance())
 			pvars.append(is_var)
+
+			if is_contextual_name(self.peek()) {
+				self.error(CLOSURE_TYPED_MSG)
+				return AST_NONE
+			}
 		}
 
 		self.skip_newlines()
@@ -3556,6 +3593,20 @@ fn var Parser.bare_names_start_group() Bool {
 	)
 }
 
+// `fn(x) => ...` and `fn(x) { ... }` name no types, so they are written without `fn`.
+fn var Parser.untyped_closure_error(param_count Int) Bool {
+	if self.peek() == TK_ARROW {
+		self.error(CLOSURE_FN_ARROW_MSG)
+		return true
+	}
+
+	if param_count == 0 { return false }
+
+	one_line := self.peek() == TK_COLON and self.peek_at(1) != TK_NEWLINE
+	self.error(if one_line { CLOSURE_ONE_LINE_MSG } else { CLOSURE_FN_BLOCK_MSG })
+	return true
+}
+
 fn var Parser.parse_fn_lambda() UInt32 {
 	start := self.cur_span().start
 	self.pos += 1  // `fn`
@@ -3603,6 +3654,13 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	var ret_node = AST_NONE
 	if self.peek() != TK_LBRACE and self.peek() != TK_ARROW {
 		ret_node = self.parse_type_atom()
+	}
+	if (
+		ret_node == AST_NONE
+		and ptypes.is_empty()
+		and self.untyped_closure_error(pnames.length())
+	) {
+		return AST_NONE
 	}
 
 	var body = AST_NONE
@@ -4141,6 +4199,9 @@ export fn parse(file UInt32, source String) Ast {
 			if d != AST_NONE { parser.ast.decls.append(d) }
 		} else if k == TK_FN {
 			d := parser.parse_fn(exported, is_extern)
+			if is_extern and parser.peek() == TK_LBRACE {
+				parser.error(EXTERN_BODY_MSG)
+			}
 			if d != AST_NONE { parser.ast.decls.append(d) }
 		} else if k == TK_TYPE {
 			d := parser.parse_type_decl(exported, is_extern)

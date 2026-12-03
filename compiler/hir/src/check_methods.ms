@@ -1,5 +1,6 @@
 // Built-in method emitters, structural equality, to_string, and binary operators.
 import (
+	report_logical_operands, report_operand_mismatch from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
 	coerce_expr, intern_set_ty, set_elem from "./check_types.ms",
 	HIR_NONE,
@@ -71,6 +72,7 @@ import (
 	HK_NULLABLE_UNWRAP,
 	HK_NULLABLE_WRAP,
 	HK_OR,
+	HK_PTR_STORE,
 	HK_RES_ERR,
 	HK_RES_IS_OK,
 	HK_RES_OK,
@@ -1712,6 +1714,8 @@ export fn needs_lvalue_ptr(rty UInt32, mname String) Bool {
 			or mname == "append_string"
 			or mname == "clear"
 			or mname == "set"
+			or mname == "drain"
+			or mname == "drain_string"
 		)
 	}
 	if is_list_ty(rty) {
@@ -2214,17 +2218,37 @@ export fn emit_bytes_method(
 		return cx.hir.add_node(HK_BYTES_VIEW, TY_BYTES, recv_val, hex, span)
 	}
 
-	if (mname == "build" or mname == "drain") and argc == 0 {
+	if mname == "build" and argc == 0 {
 		return recv_val
 	}
-	if mname == "drain_string" and argc == 0 {
-		return cx.hir.add_node(
-			HK_BYTES_DECODE_UTF8,
-			make_nullable_ty(TY_STRING),
+
+	// The builder gives its bytes away and is left empty.
+	if (mname == "drain" or mname == "drain_string") and argc == 0 {
+		if ptr_h == HIR_NONE { return HIR_NONE }
+
+		taken_id := cx.declare_local(f"__drain_{cx.hir.tags.length()}", TY_BYTES, false)
+		d_taken := cx.hir.add_node(
+			HK_LOCAL_DEF,
+			TY_VOID,
+			taken_id,
 			recv_val,
-			0,
-			span,
+			span.clone(),
 		)
+		fresh := cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span.clone())
+		reset := cx.hir.add_node(HK_PTR_STORE, TY_VOID, ptr_h, fresh, span.clone())
+		g_taken := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, taken_id, 0, span.clone())
+		out := if mname == "drain" {
+			g_taken
+		} else {
+			cx.hir.add_node(
+				HK_BYTES_DECODE_UTF8,
+				make_nullable_ty(TY_STRING),
+				g_taken,
+				0,
+				span.clone(),
+			)
+		}
+		return cx.emit_block_expr(cx.hir.ty(out), [d_taken, reset, out], span)
 	}
 
 	if mname == "concat" and argc == 1 {
@@ -5194,20 +5218,7 @@ export fn emit_binary_op(
 	}
 
 	if op == BOP_AND or op == BOP_OR {
-		if not cx.has_error_ty(lty_raw) and lty_raw != TY_BOOL {
-			cx.report(
-				span.clone(),
-				"MS3000",
-				f"logical operator requires Bool, found {type_show(cx.hir, lty_raw)}",
-			)
-		}
-		if not cx.has_error_ty(rty_raw) and rty_raw != TY_BOOL {
-			cx.report(
-				span.clone(),
-				"MS3000",
-				f"logical operator requires Bool, found {type_show(cx.hir, rty_raw)}",
-			)
-		}
+		report_logical_operands(cx, op, lhs_raw, rty_raw, span.clone())
 
 		hk := if op == BOP_AND { HK_AND } else { HK_OR }
 		return cx.hir.add_node(hk, TY_BOOL, lhs_raw, rhs_raw, span)
@@ -5285,6 +5296,24 @@ export fn emit_binary_op(
 	if is_word_ty(cx, lty) and lty == rty {
 		word := emit_word_op(cx, op, lhs, rhs, lty, span.clone())
 		if word != HIR_NONE { return word }
+	}
+
+	if report_operand_mismatch(cx, op, lty, rty, span.clone()) {
+		is_cmp := (
+			op == BOP_EQ
+			or op == BOP_NE
+			or op == BOP_LT
+			or op == BOP_LE
+			or op == BOP_GT
+			or op == BOP_GE
+		)
+		return cx.hir.add_node(
+			HK_CMP_EQ,
+			if is_cmp { TY_BOOL } else { TY_ERROR },
+			lhs,
+			rhs,
+			span,
+		)
 	}
 
 	if op == BOP_EQ or op == BOP_NE {

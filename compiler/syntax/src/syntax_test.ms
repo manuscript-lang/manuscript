@@ -674,3 +674,26 @@ test "habits from other languages get their own message" {
 		expect_true(ast.diags[0].message.starts_with(prefixes[i]))?
 	}
 }
+
+test "closure, interface and type body mistakes get their own message" {
+	cases := [
+		"fn f() Void {\n\tn := [1].map(fn(x) => x + 1)\n}\n",
+		"fn f() Void {\n\tn := [1].map((x Int) => x + 1)\n}\n",
+		"interface Shape {\n\tfn area() Int {\n\t}\n}\n",
+		"interface Shape {\n\tx Int\n}\n", "interface Shape {\n}\n",
+		"type List[T] {\n\tfn get() T {\n\t}\n}\n"
+	]
+	prefixes := [
+		"a closure without parameter types", "a closure with parameter types",
+		"an interface operation has no body",
+		"an interface contains only operation signatures",
+		"declaration body cannot be empty",
+		"a type declares only fields; write its methods after it as 'fn List[T].name"
+	]
+
+	for i in 0..cases.length() {
+		ast := parse(0, cases[i])
+		expect_equal(ast.diags.length(), 1)?
+		expect_true(ast.diags[0].message.starts_with(prefixes[i]))?
+	}
+}
