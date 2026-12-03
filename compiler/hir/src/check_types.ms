@@ -109,9 +109,11 @@ export fn infer_type_bindings(
 				pt_ast,
 				pt_mod,
 				pt_ast.extra[ex + 1],
-				if is_nullable_ty(actual_ty) { nullable_inner(
+				if is_nullable_ty(actual_ty) {
+					nullable_inner(actual_ty)
+				} else {
 					actual_ty
-				) } else { actual_ty },
+				},
 				tparam_set,
 				inferred,
 			)
