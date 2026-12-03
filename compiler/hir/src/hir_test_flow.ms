@@ -269,6 +269,7 @@ test "== on a type with its own equals calls it" {
 		for n in 1..hir.tags.length() {
 			if (
 				hir.tags[n] == HK_CALL
+				and not hir.funcs[hir.a[n].to_int()].synthetic
 				and hir.spans[n].start >= f.span.start
 				and hir.spans[n].end <= f.span.end
 			) {

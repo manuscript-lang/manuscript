@@ -23,6 +23,7 @@ Use these four sections, in this order, then Documentation and Compatibility lin
 - Claims need evidence: link source, tests, or output. Say when something is inferred.
 - Flag public API, diagnostic, manifest, or artifact changes and any migration.
 - Keep skills, `design/wiki/` pages, and discovery links in sync when the change touches them (see [manuscript-change](../manuscript-change/SKILL.md#record-durable-lessons)).
+- Self-review before opening: read the whole diff (an independent reviewer subagent that has not seen your reasoning is best) for guessed limits, special cases, duplicated backend logic, raw `malloc`/`free`, frozen or skipped tests, leaks, and files over 1000 lines. Put what it found, and what you changed because of it, in the Testing section ([rule](../../design/wiki/repository/standing-project-rules-from-the-owner.md)).
 - Do not merge with failing checks. Fix the cause; never skip or disable a test.
 
 ## Merging
