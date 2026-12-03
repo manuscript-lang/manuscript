@@ -113,6 +113,7 @@ import (
 	TK_IN,
 	TK_INT,
 	TK_INTERFACE,
+	TK_INVALID,
 	TK_LBRACE,
 	TK_LBRACKET,
 	TK_LPAREN,
@@ -162,6 +163,13 @@ type Parser {
 	ast Ast
 	no_brace Bool
 	paren_depth Int
+	// Set by the first error after the last resync; later errors are cascades and are
+	// dropped.
+	panicking Bool
+	panic_pos Int
+	// Set once a block has recovered a statement; the statements around it are cut
+	// short by that error, so their own errors are dropped.
+	tainted Bool
 }
 
 fn Parser.peek() UInt8 {
@@ -224,7 +232,7 @@ fn var Parser.skip_newlines() Void {
 	}
 }
 
-fn Parser.has_error() Bool => not self.ast.diags.is_empty()
+fn Parser.has_error() Bool => self.panicking
 
 fn Parser.tok_span(idx Int) Span {
 	if idx < 0 or idx >= self.tokens.length() {
@@ -235,8 +243,19 @@ fn Parser.tok_span(idx Int) Span {
 	return Span(self.file, self.tokens.starts[idx], self.tokens.ends[idx])
 }
 
+// Starts dropping errors until the next resync. Whether this error is worth reporting.
+fn var Parser.enter_panic() Bool {
+	self.panicking = true
+	self.panic_pos = self.pos
+	if self.tainted or self.peek() == TK_INVALID { return false }
+
+	// The lexer already named the mistake just before this point.
+	return self.pos == 0 or self.tokens.kinds[self.pos - 1] != TK_INVALID
+}
+
 fn var Parser.error(message String) Void {
 	if self.has_error() { return }
+	if not self.enter_panic() { return }
 
 	self.ast.diags.append(
 		Diagnostic("parse", self.cur_span(), message.clone(), has_end: true)
@@ -245,12 +264,14 @@ fn var Parser.error(message String) Void {
 
 fn var Parser.error_at(move sp Span, message String) Void {
 	if self.has_error() { return }
+	if not self.enter_panic() { return }
 
 	self.ast.diags.append(Diagnostic("parse", sp, message.clone(), has_end: true))
 }
 
 fn var Parser.error_fix(move sp Span, message, rep String) Void {
 	if self.has_error() { return }
+	if not self.enter_panic() { return }
 
 	self.ast.diags.append(
 		Diagnostic(
@@ -315,6 +336,134 @@ fn var Parser.expect(kind UInt8, _what String) Bool {
 	hint := need_token_hint(kind, prev_kind, found_kind, found_text)
 	self.error(f"expected {exp_str}, found {found_str}{hint}")
 	return false
+}
+
+// Whether token `i` is the first thing on its line and sits in column 0.
+fn Parser.starts_line_at_margin(i Int) Bool {
+	if i >= self.tokens.length() { return false }
+
+	at := self.tokens.starts[i].to_int()
+	return at == 0 or self.source.view_bytes().get(at - 1) == 10
+}
+
+// Where a broken statement ends: the first newline outside brackets at or after the
+// error, or the `}` that closes the block, which is left for the block to consume.
+// Brackets are counted from the statement's own first token, so a statement that spans
+// lines is skipped whole.
+fn var Parser.recover_statement(start Int) Void {
+	var depth = 0
+	var i = start
+	limit := if self.panic_pos > start { self.panic_pos } else { start }
+
+	while i < self.tokens.length() {
+		k := self.tokens.kinds[i]
+		if k == TK_EOF { break }
+
+		if k == TK_LPAREN or k == TK_LBRACKET or k == TK_LBRACE {
+			depth += 1
+		} else if k == TK_RPAREN or k == TK_RBRACKET or k == TK_RBRACE {
+			if depth == 0 and k == TK_RBRACE { break }
+
+			if depth > 0 { depth -= 1 }
+		} else if k == TK_NEWLINE and depth == 0 and i >= limit {
+			break
+		}
+
+		i += 1
+	}
+
+	self.pos = if i > self.pos { i } else { self.pos }
+	if self.pos == start and self.peek() != TK_RBRACE and self.peek() != TK_EOF {
+		self.pos += 1
+	}
+	self.panicking = false
+}
+
+// Whether token `i` begins a top-level declaration: a declaration keyword, a function
+// header (`fn name(`, `fn name[`, `fn Type.name`), a module constant (`NAME :=`,
+// `NAME: Type`), or `opaque type`/`bench "name"`, in column 0.
+fn Parser.starts_root_at(i Int) Bool {
+	if not self.starts_line_at_margin(i) { return false }
+
+	k := self.tokens.kinds[i]
+	if (
+		k == TK_IMPORT
+		or k == TK_EXPORT
+		or k == TK_EXTERN
+		or k == TK_TYPE
+		or k == TK_ENUM
+		or k == TK_INTERFACE
+		or k == TK_TEST
+		or k == TK_FIXTURE
+	) { return true }
+
+	if k == TK_FN {
+		next := self.kind_at(i + 1)
+		after := self.kind_at(i + 2)
+		return (
+			next == TK_IDENT
+			and (
+				after == TK_LPAREN
+				or after == TK_LBRACKET
+				or after == TK_DOT
+			)
+		)
+	}
+
+	if k != TK_IDENT { return false }
+
+	word := self.tok_text(i)
+	next := self.kind_at(i + 1)
+	if word == "opaque" { return next == TK_TYPE or next == TK_ENUM }
+	if word == "bench" { return next == TK_STRING }
+
+	return next == TK_COLON_EQ
+}
+
+fn Parser.kind_at(i Int) UInt8 {
+	if i >= self.tokens.length() { return TK_EOF }
+	return self.tokens.kinds[i]
+}
+
+// Skips a broken top-level declaration to where the next one starts: a column-0 line
+// that begins a declaration, or any column-0 line once the brackets opened since the
+// broken declaration began are closed. Indented lines before the first column-0 line
+// belong to that line's declaration.
+fn var Parser.recover_declaration(start Int) Void {
+	var i = start + 1
+	var depth = 0
+	var first_seen = self.starts_line_at_margin(start)
+	if (
+		self.tokens.kinds[start] == TK_LPAREN
+		or self.tokens.kinds[start] == TK_LBRACKET
+		or self.tokens.kinds[start] == TK_LBRACE
+	) {
+		depth = 1
+	}
+
+	while i < self.tokens.length() {
+		k := self.tokens.kinds[i]
+		if k == TK_EOF { break }
+
+		if self.starts_line_at_margin(i) {
+			if not first_seen {
+				first_seen = true
+			} else if self.starts_root_at(i) or depth <= 0 {
+				break
+			}
+		}
+
+		if k == TK_LPAREN or k == TK_LBRACKET or k == TK_LBRACE {
+			depth += 1
+		} else if k == TK_RPAREN or k == TK_RBRACKET or k == TK_RBRACE {
+			depth -= 1
+		}
+
+		i += 1
+	}
+
+	self.pos = i
+	self.panicking = false
 }
 
 fn is_mode_word(w String) Bool => w == "var" or w == "move" or w == "hold"
@@ -1540,6 +1689,7 @@ fn var Parser.parse_block() UInt32 {
 
 	var stmts = List[UInt32]()
 	var is_stub = false
+	diag_count := self.ast.diags.length()
 	self.skip_newlines()
 
 	// Bodiless stdlib stub `{ ... }`
@@ -1548,17 +1698,31 @@ fn var Parser.parse_block() UInt32 {
 		self.pos += 1
 		self.skip_newlines()
 	} else {
+		var failed = false
+
 		while (
 			self.peek() != TK_RBRACE
 			and self.peek() != TK_EOF
 			and not self.has_error()
 		) {
 			before := self.pos
+			self.tainted = false
+
 			stmt := self.parse_stmt()
-			if self.pos == before { self.pos += 1 }
+
+			if self.panicking and self.peek() != TK_EOF {
+				self.recover_statement(before)
+				failed = true
+			} else if self.pos == before {
+				self.pos += 1
+			}
+
+			if self.tainted { failed = true }
 			if stmt != AST_NONE { stmts.append(stmt) }
 			self.skip_newlines()
 		}
+
+		self.tainted = failed or self.tainted
 	}
 
 	rbrace_span := self.cur_span()
@@ -1566,7 +1730,12 @@ fn var Parser.parse_block() UInt32 {
 	_rb := self.expect(TK_RBRACE, "`}`")
 	self.no_brace = prev_nb
 
-	if not is_stub and stmts.is_empty() and not self.has_error() {
+	if (
+		not is_stub
+		and stmts.is_empty()
+		and not self.has_error()
+		and self.ast.diags.length() == diag_count
+	) {
 		self.error_at(rbrace_span, EMPTY_BLOCK_MSG)
 		return AST_NONE
 	}
@@ -3349,10 +3518,15 @@ fn var Parser.parse_match() UInt32 {
 
 	_lb := self.expect(TK_LBRACE, "`{`")
 	var arms = List[UInt32]()
+	diag_count := self.ast.diags.length()
 	self.skip_newlines()
+
+	var failed = false
 
 	while self.peek() != TK_RBRACE and self.peek() != TK_EOF {
 		before := self.pos
+		self.tainted = false
+
 		pat := self.parse_pattern()
 
 		// Optional guard `if cond`
@@ -3371,6 +3545,9 @@ fn var Parser.parse_match() UInt32 {
 		}
 		arms.append(pat)
 		arms.append(body)
+		if self.panicking and self.peek() != TK_EOF {
+			self.recover_statement(before)
+		}
 		self.skip_newlines()
 
 		if self.peek() == TK_COMMA {
@@ -3381,9 +3558,15 @@ fn var Parser.parse_match() UInt32 {
 		if self.pos == before { self.pos += 1 }
 	}
 
+	self.tainted = failed or self.tainted
+
 	_rb := self.expect(TK_RBRACE, "`}`")
 
-	if arms.is_empty() and not self.has_error() {
+	if (
+		arms.is_empty()
+		and not self.has_error()
+		and self.ast.diags.length() == diag_count
+	) {
 		self.error_at(
 			match_span,
 			"match requires at least one arm; add a case pattern or '_' arm under the header",
@@ -3652,13 +3835,23 @@ fn var Parser.report_bad_top_level() Void {
 export fn parse(file UInt32, source String) Ast {
 	lexed := lex(file, source)
 	var ast = ast_new()
-	ast.diags.append_all(lexed.diags.clone())
-	if not ast.diags.is_empty() { return ast }
-
-	var parser = Parser(file, source.clone(), lexed.tokens, 0, ast, false, 0)
+	lex_diags := lexed.diags.clone()
+	var parser = Parser(
+		file,
+		source.clone(),
+		lexed.tokens,
+		0,
+		ast,
+		false,
+		0,
+		false,
+		0,
+		false,
+	)
 	parser.skip_newlines()
 
-	while parser.peek() != TK_EOF and not parser.has_error() {
+	while parser.peek() != TK_EOF {
+		decl_start := parser.pos
 		var exported = false
 
 		if parser.peek() == TK_EXPORT {
@@ -3721,19 +3914,291 @@ export fn parse(file UInt32, source String) Ast {
 			if d != AST_NONE { parser.ast.decls.append(d) }
 		} else {
 			parser.report_bad_top_level()
-			break
+
+			// Not the start of any declaration: skip only this line, so that each stray
+			// line is reported.
+			if parser.panicking {
+				parser.recover_statement(decl_start)
+			}
 		}
 
+		if parser.panicking {
+			parser.recover_declaration(decl_start)
+		}
 		if opaque and parser.ast.decls.length() > decl_count {
 			parser.ast.opaque_decls.append(parser.ast.decls[decl_count])
 		}
 		if is_extern and parser.ast.decls.length() > decl_count {
 			parser.ast.extern_decls.append(parser.ast.decls[decl_count])
 		}
+
+		// A declaration that took nothing must not be retried forever.
+		if parser.pos <= decl_start { parser.pos = decl_start + 1 }
 		parser.skip_newlines()
 	}
 
+	parser.ast.diags = parser.reported_diags(lex_diags, parser.ast.diags.clone())
 	return parser.ast
+}
+
+// The byte offset where each chunk begins (the first chunk is taken to begin at 0). A
+// chunk is a declaration and what belongs to it: a new one starts at a column-0 line
+// that begins a declaration, or at any column-0 line once the brackets opened since the
+// chunk began are closed.
+fn Parser.chunk_offsets() List[Int] {
+	var starts = List[Int]()
+	var depth = 0
+	var first_seen = false
+	var i = 0
+
+	while i < self.tokens.length() and self.tokens.kinds[i] != TK_EOF {
+		k := self.tokens.kinds[i]
+
+		if self.starts_line_at_margin(i) {
+			if not first_seen {
+				first_seen = true
+				starts.append(self.tokens.starts[i].to_int())
+			} else if self.starts_root_at(i) or depth <= 0 {
+				starts.append(self.tokens.starts[i].to_int())
+				depth = 0
+			}
+		}
+
+		if k == TK_LPAREN or k == TK_LBRACKET or k == TK_LBRACE {
+			depth += 1
+		} else if (k == TK_RPAREN or k == TK_RBRACKET or k == TK_RBRACE) and depth > 0 {
+			depth -= 1
+		}
+
+		i += 1
+	}
+
+	return starts
+}
+
+// What a chunk reports, as C's editor recovery does: a broken chunk is retried with its
+// offending statement dropped, and its errors are all reported when every one sits in
+// an indented line below the chunk's first; otherwise (or past eight errors) the chunk
+// reports only its first error, which is its first lexical error when it has one. A
+// lexical error drops its whole statement before the parse, so parse errors inside that
+// statement were never found and are not reported.
+fn Parser.reported_diags(lexical, parsed List[Diagnostic]) List[Diagnostic] {
+	if lexical.is_empty() and parsed.length() < 2 { return parsed.clone() }
+
+	margins := self.chunk_offsets()
+	lines := self.line_starts()
+
+	// A file with no line at the margin is not split: it reports its first error alone.
+	if margins.is_empty() {
+		if not lexical.is_empty() { return [lexical[0].clone()] }
+		return [parsed[0].clone()]
+	}
+
+	starts := margins.drop(1)
+	count := starts.length() + 1
+	var lexed = (0..count).map(_i => List[Diagnostic]())
+	var found = (0..count).map(_i => List[Diagnostic]())
+
+	// A later lexical error inside a statement an earlier one already drops was caused
+	// by it.
+	var seen = List[Diagnostic]()
+
+	for d in lexical {
+		blamed := lines[self.blamed_line(d, lines) - 1]
+		if self.inside_dropped_statement(seen, lines, blamed) { continue }
+
+		seen.append(d.clone())
+		lexed[chunk_index(starts, d.span.start.to_int())].append(d.clone())
+	}
+
+	for d in parsed {
+		at := d.span.start.to_int()
+		if not self.inside_dropped_statement(lexical, lines, at) {
+			found[chunk_index(starts, at)].append(d.clone())
+		}
+	}
+
+	var out = List[Diagnostic]()
+
+	for c in 0..count {
+		total := lexed[c].length() + found[c].length()
+		if total == 0 { continue }
+
+		first_line := if c == 0 { 1 } else { line_number(lines, starts[c - 1]) }
+		var recoverable = total <= 8
+		for d in lexed[c] {
+			if not self.recoverable_at(
+				d,
+				lines,
+				first_line,
+			) { recoverable = false }
+		}
+		for d in found[c] {
+			if not self.recoverable_at(
+				d,
+				lines,
+				first_line,
+			) { recoverable = false }
+		}
+
+		if recoverable {
+			out.append_all(merge_diags(lexed[c], found[c]))
+		} else if not lexed[c].is_empty() {
+			out.append(lexed[c][0].clone())
+		} else {
+			out.append(found[c][0].clone())
+		}
+	}
+
+	return out
+}
+
+// The byte offset at which each line starts.
+fn Parser.line_starts() List[Int] {
+	bytes := self.source.view_bytes()
+	var starts = [0]
+	var i = 0
+
+	while i < bytes.length() {
+		if bytes.get(i) == 10 { starts.append(i + 1) }
+		i += 1
+	}
+
+	return starts
+}
+
+// The 1-based line holding `offset`.
+fn line_number(lines List[Int], offset Int) Int {
+	var n = 0
+	while n < lines.length() and lines[n] <= offset {
+		n += 1
+	}
+	return if n == 0 { 1 } else { n }
+}
+
+fn Parser.indent_of(lines List[Int], line Int) Int {
+	if line < 1 or line > lines.length() { return 0 }
+
+	bytes := self.source.view_bytes()
+	var i = lines[line - 1]
+	var width = 0
+
+	while i < bytes.length() and (bytes.get(i) == 32 or bytes.get(i) == 9) {
+		width += 1
+		i += 1
+	}
+
+	return width
+}
+
+fn Parser.is_blank_line(lines List[Int], line Int) Bool {
+	bytes := self.source.view_bytes()
+	var i = lines[line - 1]
+
+	while i < bytes.length() and bytes.get(i) != 10 {
+		if bytes.get(
+			i
+		) != 32 and bytes.get(i) != 9 and bytes.get(i) != 13 { return false }
+
+		i += 1
+	}
+
+	return true
+}
+
+// The line a diagnostic blames: for a delimiter error, the line that opened it.
+fn Parser.blamed_line(d Diagnostic, lines List[Int]) Int {
+	line := line_number(lines, d.span.start.to_int())
+	opened := d.message.index_of("opened at line ")
+	if opened == null { return line }
+
+	digits := d.message.slice(opened + 15, d.message.length())
+	stop := digits.index_of(":") or digits.length()
+	return digits.slice(0, stop).parse_int() or line
+}
+
+// Whether `offset` lies in a statement that a lexical error drops: the blamed line and
+// the lines after it that are indented deeper.
+fn Parser.inside_dropped_statement(
+	lexical List[Diagnostic],
+	lines List[Int],
+	offset Int,
+) Bool {
+	at := line_number(lines, offset)
+
+	for d in lexical {
+		first := self.blamed_line(d, lines)
+		indent := self.indent_of(lines, first)
+		if indent == 0 or at < first { continue }
+
+		// An unclosed bracket spoils every line up to where it was found out.
+		if (
+			at <= line_number(lines, d.span.start.to_int())
+			and first != line_number(lines, d.span.start.to_int())
+		) {
+			return true
+		}
+
+		var last = first
+
+		while last < lines.length() {
+			next := last + 1
+			if (
+				not self.is_blank_line(lines, next)
+				and self.indent_of(lines, next) <= indent
+			) {
+				break
+			}
+
+			last = next
+		}
+
+		if at <= last { return true }
+	}
+
+	return false
+}
+
+// Whether C could drop the statement behind `d` and carry on: it is indented and is not
+// on the chunk's first line.
+fn Parser.recoverable_at(d Diagnostic, lines List[Int], first_line Int) Bool {
+	line := self.blamed_line(d, lines)
+	return line > first_line and self.indent_of(lines, line) > 0
+}
+
+fn chunk_index(starts List[Int], offset Int) Int {
+	var n = 0
+	while n < starts.length() and starts[n] <= offset {
+		n += 1
+	}
+	return n
+}
+
+// Both lists are in source order; a lexical error and a parse error read as one list.
+fn merge_diags(lexical, parsed List[Diagnostic]) List[Diagnostic] {
+	var merged = List[Diagnostic]()
+	var i = 0
+	var j = 0
+
+	while i < lexical.length() or j < parsed.length() {
+		take_lexical := (
+			j >= parsed.length()
+			or (
+				i < lexical.length()
+				and lexical[i].span.start <= parsed[j].span.start
+			)
+		)
+
+		if take_lexical {
+			merged.append(lexical[i].clone())
+			i += 1
+		} else {
+			merged.append(parsed[j].clone())
+			j += 1
+		}
+	}
+
+	return merged
 }
 
 export fn parse_expr_source(source String) Ast {
@@ -3741,7 +4206,18 @@ export fn parse_expr_source(source String) Ast {
 	var ast = ast_new()
 	ast.diags.append_all(lexed.diags.clone())
 
-	var parser = Parser(0, source.clone(), lexed.tokens, 0, ast, false, 0)
+	var parser = Parser(
+		0,
+		source.clone(),
+		lexed.tokens,
+		0,
+		ast,
+		false,
+		0,
+		false,
+		0,
+		false,
+	)
 	parser.skip_newlines()
 
 	expr := parser.parse_expr(1)
