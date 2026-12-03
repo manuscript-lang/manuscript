@@ -3,6 +3,7 @@
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
 	is_plain_scalar, probe_definitions, probe_sym from "./emit_probe.ms",
+	emit_sort_functions from "./emit_sort.ms",
 	Layout,
 	boxed_case_size,
 	boxed_field_offsets,
@@ -104,6 +105,7 @@ import (
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
+	MOP_LIST_NEW_CAP,
 	MOP_LIST_POP,
 	MOP_LIST_REMOVE,
 	MOP_LIST_REPEAT,
@@ -1053,6 +1055,24 @@ fn emit_list_op(
 		return true
 	}
 
+	if op == MOP_LIST_NEW_CAP {
+		// A reserve is a hint: below 0 it reserves nothing, past 2^27 items it is
+		// capped.
+		ety := llvm_ty(module, list_elem_ty(module, ty))
+		lines.append(
+			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
+		)
+		lines.append(f"  %c0{id} = call i64 @llvm.smax.i64(i64 %v{a}, i64 0)")
+		lines.append(f"  %c1{id} = call i64 @llvm.smin.i64(i64 %c0{id}, i64 134217728)")
+		lines.append(f"  %gh{id} = alloca %MsList")
+		lines.append(f"  store %MsList zeroinitializer, ptr %gh{id}")
+		lines.append(
+			f"  call void @ms_list_reserve(ptr %gh{id}, i64 %sz{id}, i64 %c1{id})"
+		)
+		lines.append(f"  %v{id} = load %MsList, ptr %gh{id}")
+		return true
+	}
+
 	if op == MOP_LIST_LEN {
 		lines.append(f"  %v{id} = extractvalue %MsList %v{a}, 1")
 		return true
@@ -1238,6 +1258,17 @@ fn emit_list_op(
 			lines.append(f"  call void @msrt_list_sort_ints(ptr %v{a}, i64 {b})")
 		}
 
+		return true
+	}
+
+	if op == MOP_LIST_SORT_CMP and f.ops[b.to_int()] == MOP_CLOSURE {
+		// The closure is built here, so its code is known: the sort made for it calls
+		// the code directly (`emit_generated_sorts`).
+		et := list_elem_ty(module, f.tys[a.to_int()])
+		lines.append(f"  %sce{id} = extractvalue \{ ptr, ptr \} %v{b}, 1")
+		lines.append(
+			f"  call void @.sort.{et}.{f.a[b.to_int()]}(ptr %v{a}, ptr %sce{id})"
+		)
 		return true
 	}
 
@@ -3398,6 +3429,8 @@ export fn emit_llvm_ir(module MirModule) String {
 	var lines = List[String]()
 	lines.append("declare void @exit(i32) noreturn")
 	lines.append("declare ptr @llvm.frameaddress.p0(i32)")
+	lines.append("declare i64 @llvm.smax.i64(i64, i64)")
+	lines.append("declare i64 @llvm.smin.i64(i64, i64)")
 	lines.extend(SCALAR_INTRINSICS.clone())
 	lines.append("declare void @msrt_task_grow(ptr, ptr) cold")
 	for w in ["i8", "i16", "i32", "i64"] {
@@ -3523,6 +3556,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare i8 @msrt_bytes_index_of_byte(ptr, i64, i64, ptr)")
 		lines.append("declare void @msrt_bytes_view(ptr, i64, i64, ptr)")
 		lines.append("declare ptr @ms_list_extend_grow(ptr, i64, i64)")
+		lines.append("declare void @ms_list_reserve(ptr, i64, i64)")
 		lines.append("declare i8 @msrt_list_join_fast(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_copy(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_extend(ptr, ptr, ptr)")
@@ -3727,6 +3761,21 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
 		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
 		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
+		"exit", "malloc", "msrt_start", "msrt_post_int_overflow", "msrt_post_int_range",
+		"msrt_post_index", "msrt_post_div_zero", "msrt_post_rem_zero",
+		"msrt_io_write_stdout_end", "msrt_io_write_stderr", "msrt_int_to_string",
+		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
+		"msrt_string_append", "msrt_string_extend", "msrt_string_close",
+		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
+		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
+		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view",
+		"msrt_string_view_bytes", "msrt_string_split_view",
+		"msrt_string_split_view_into", "msrt_string_split_at", "msrt_string_replace",
+		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
+		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
+		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
+		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
+		"msrt_bytes_view", "ms_list_extend_grow", "ms_list_reserve",
 		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
 		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
 		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
@@ -3979,6 +4028,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		body := lines.join("\n")
 		emit_scalar_cmps(body, lines)
 		emit_sort_thunks(module, body, lines)
+		emit_generated_sorts(module, lines)
 	}
 
 	if dbg.enabled {
@@ -4161,6 +4211,44 @@ fn emit_float_cmp(body String, var lines List[String], sym, ty String) Void {
 	lines.append("  %r = sub i64 %g64, %l64")
 	lines.append("  ret i64 %r")
 	lines.append("}")
+}
+
+// The sort of each (element type, comparator code) a `list.sort_cmp` of a closure built
+// in the same function asks for.
+fn emit_generated_sorts(module MirModule, var lines List[String]) Void {
+	var done = Set[String]()
+
+	for f in module.funcs {
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		for blk in f.blocks {
+			for id in blk.insts {
+				i := id.to_int()
+				if f.ops[i] != MOP_LIST_SORT_CMP { continue }
+
+				cv := f.b[i].to_int()
+				if f.ops[cv] != MOP_CLOSURE { continue }
+
+				et := list_elem_ty(module, f.tys[f.a[i].to_int()])
+				g := f.a[cv]
+				k := f"{et}.{g}"
+				if done.contains(k) { continue }
+
+				done.add(k.clone())
+
+				var prelude = List[String]()
+				emit_stack_region(prelude)
+				emit_unwinding_address(prelude)
+				emit_sort_functions(
+					k,
+					llvm_ty(module, et),
+					f"@ms_fn_{module.funcs[g.to_int()].name}",
+					prelude,
+					lines,
+				)
+			}
+		}
+	}
 }
 
 // For each list element type, the function the runtime sort calls with the compare

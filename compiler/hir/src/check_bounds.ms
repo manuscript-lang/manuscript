@@ -1,0 +1,183 @@
+// ms: allow_effect std.fs.read
+
+// Whether a type satisfies a bound, and C's words when it does not. Port of
+// src/compiler/check/{bounds,properties}.c; see
+// design/proposals/self-hosted-bound-checking.md.
+import (
+	Checker from "./check_state.ms",
+	receiver_bounds, type_set_members from "./intrinsic_members.ms",
+	declared_name, type_show from "./type_show.ms",
+	TY_BOOL,
+	TY_FLOAT32,
+	TY_FLOAT64,
+	TY_STRING,
+	enum_idx,
+	is_enum_ty,
+	is_float_type,
+	is_fn_ty,
+	is_int_type,
+	is_list_ty,
+	is_map_ty,
+	is_nullable_ty,
+	is_set_ty,
+	is_struct_ty,
+	nullable_inner,
+	struct_idx from "./types.ms",
+)
+
+// Whether every part of `ty` is Hashable. A type under test is not: a recursive value
+// has no finite hash.
+fn hashable_in(var cx Checker, ty UInt32, seen List[UInt32]) Bool {
+	if ty == TY_FLOAT32 or ty == TY_FLOAT64 or is_fn_ty(ty) { return false }
+	if is_list_ty(ty) or is_map_ty(ty) or is_set_ty(ty) { return false }
+	if is_nullable_ty(ty) { return hashable_in(cx, nullable_inner(ty), seen) }
+	if seen.contains(
+		ty
+	) { return false }
+	if cx.needs_close(ty) { return false }
+
+	var parts = List[UInt32]()
+
+	if is_struct_ty(ty) {
+		sid := struct_idx(ty)
+		if sid < 0 or sid >= cx.hir.structs.length() { return true }
+
+		parts = cx.hir.structs[sid].field_types.clone()
+	} else if is_enum_ty(ty) {
+		eid := enum_idx(ty)
+		if eid < 0 or eid >= cx.hir.enums.length() { return true }
+
+		parts = cx.hir.enums[eid].flat_field_types.clone()
+	}
+
+	var below = seen.clone()
+	below.append(ty)
+	return parts.all(p => hashable_in(cx, p, below))
+}
+
+export fn hashable(var cx Checker, ty UInt32) Bool => hashable_in(cx, ty, [])
+
+// C's words for a type that is not Hashable.
+export fn not_hashable(var cx Checker, ty UInt32, alternative String) String {
+	shown := type_show(cx.hir, ty)
+	lead := f"{shown} does not satisfy Hashable; "
+	if ty == TY_FLOAT32 or ty == TY_FLOAT64 {
+		return f"{lead}{shown} has no Hashable implementation, so wrap it in a type with an Int or String key, or use Decimal"
+	}
+	if is_list_ty(ty) or is_map_ty(ty) or is_set_ty(ty) {
+		return f"{lead}collections have no Hashable implementation, so use a type as the key or join the elements into a String"
+	}
+	if cx.needs_close(ty) {
+		return f"{lead}it is or holds a Closeable resource, which is closed once by its owner and cannot be a set element or map key; key on a plain value such as an Int id instead"
+	}
+	if is_struct_ty(ty) or is_enum_ty(ty) {
+		return f"{lead}give {shown} the methods Hashable declares, or {alternative}"
+	}
+
+	return f"{lead}{alternative}"
+}
+
+// Whether `ty` is a member of the type set `name` (`Numeric`).
+fn in_type_set(var cx Checker, ty UInt32, name String) Bool {
+	return type_set_members(cx.stdlib_root, name).contains(type_show(cx.hir, ty))
+}
+
+// Whether a type has an operation of its own: `compare` for Comparable.
+fn declares(var cx Checker, ty UInt32, method String) Bool {
+	shown := declared_name(type_show(cx.hir, ty))
+	return cx.fn_names().any(k => k.ends_with(f"{shown}__{method}"))
+}
+
+// Whether `ty` satisfies the bound written `bound`. A bound this does not know (an
+// interface) is not decided here and counts as met.
+export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
+	if cx.has_error_ty(ty) { return true }
+	if bound == "Hashable" { return hashable(cx, ty) }
+	if bound == "Clonable" {
+		return not cx.needs_close(ty)
+	}
+	if bound == "Equal" { return not is_fn_ty(ty) and not holds_function(cx, ty) }
+	if bound == "Numeric" { return in_type_set(cx, ty, "Numeric") }
+	if bound == "Comparable" {
+		return (
+			is_int_type(ty)
+			or is_float_type(ty)
+			or ty == TY_STRING
+			or ty == TY_BOOL
+			or declares(cx, ty, "compare")
+		)
+	}
+
+	return true
+}
+
+fn holds_function(var cx Checker, ty UInt32) Bool {
+	if is_fn_ty(ty) { return true }
+	if is_list_ty(ty) { return holds_function(cx, cx.list_elem(ty)) }
+	if is_nullable_ty(ty) { return holds_function(cx, nullable_inner(ty)) }
+
+	return false
+}
+
+// C's words for a type that does not meet `bound`.
+fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) String {
+	shown := type_show(cx.hir, ty)
+
+	if bound == "Numeric" {
+		members := type_set_members(cx.stdlib_root, "Numeric").join(", ")
+		return f"{shown} is not a member of the type set Numeric; its members are {members}"
+	}
+
+	if bound == "Hashable" { return not_hashable(cx, ty, alternative) }
+
+	lead := f"{shown} does not satisfy {bound}; "
+
+	if bound == "Clonable" {
+		what := if cx.needs_close(ty) {
+			"a Closeable resource, which has one owner and closes once"
+		} else if holds_function(cx, ty) {
+			"a function value, which owns its captures and has one owner"
+		} else {
+			"a native value without a `clone` of its own, which has one owner"
+		}
+		return f"{lead}it is or holds {what}, so it cannot be cloned; move it, or use it in place"
+	}
+
+	if is_struct_ty(ty) or is_enum_ty(ty) {
+		return f"{lead}give {shown} the methods {bound} declares, or {alternative}"
+	}
+
+	return f"{lead}{alternative}"
+}
+
+// The reason a method of the standard library does not apply to `recv`, when the
+// element it holds fails the bound the method declares: "sum requires String to be
+// Numeric[...]; ...". Null when the method applies or declares no bound.
+export fn unmet_member_bound(
+	var cx Checker,
+	recv UInt32,
+	member String,
+	argc Int,
+) String? {
+	if not is_list_ty(recv) { return null }
+
+	if not cx.member_bounds_read {
+		cx.member_bounds = receiver_bounds(cx.stdlib_root)
+		cx.member_bounds_read = true
+	}
+
+	found := cx.member_bounds.get(f"List.{member}/{argc}")
+	if found == null { return null }
+
+	bound := found.clone()
+	elem := cx.list_elem(recv)
+	if satisfies(cx, elem, bound) { return null }
+
+	shown := type_show(cx.hir, elem)
+	wanted := if bound == "Numeric" {
+		f"Numeric[{type_set_members(cx.stdlib_root, "Numeric").join(", ")}]"
+	} else {
+		bound.clone()
+	}
+	return f"; {member} requires {shown} to be {wanted}; {unsatisfied(cx, elem, bound, "use a type that implements it")}"
+}

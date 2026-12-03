@@ -34,6 +34,7 @@ import (
 	MOP_ICONST,
 	MOP_JMP,
 	MOP_LIST_CONST_VIEW,
+	MOP_LIST_NEW_CAP,
 	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -65,6 +66,7 @@ import (
 
 fn op_name(op UInt8) String {
 	if op == MOP_LIST_CONST_VIEW { return "list.const.view" }
+	if op == MOP_LIST_NEW_CAP { return "list.new.cap" }
 	if op == MOP_STR_APPEND { return "str.append" }
 	if op == MOP_STR_JOIN_GROW { return "str.join.grow" }
 	if op == MOP_STR_VIEW { return "str.view" }
