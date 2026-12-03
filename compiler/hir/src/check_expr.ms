@@ -2568,18 +2568,30 @@ fn report_uninferred_type_arguments(
 	call_ast,
 	callee_ast Ast,
 	decl UInt32,
-	tparams,
+	tparams List[String],
+	targs List[UInt32],
 	unbound List[String],
 	holes List[UInt32],
 	move span Span,
 ) Void {
 	fname := callee_ast.strings.get(callee_ast.lhs(decl)).clone()
 	names := unbound.join(", ")
-	written := tparams.join(", ")
+
+	// What the call fixed is shown as its type, what it did not as the parameter's
+	// name.
+	written := (0..tparams.length()).map(
+		k => if unbound.contains(tparams[k]) {
+			tparams[k].clone()
+		} else {
+			type_show(cx.hir, targs[k])
+		}
+	).join(", ")
+	noun := if unbound.length() == 1 { "argument" } else { "arguments" }
+	each := if unbound.length() == 1 { "an explicit type for" } else { "explicit types for" }
 	cx.report(
 		span,
 		"MS3080",
-		f"cannot infer type arguments {names} for {fname}; write {fname}[{written}](...) with explicit types for {names}; call arguments and the expected result must determine every type parameter",
+		f"cannot infer type {noun} {names} for {fname}; write {fname}[{written}](...) with {each} {names}; call arguments and the expected result must determine every type parameter",
 	)
 
 	var at = 0
@@ -2734,7 +2746,11 @@ fn infer_generic_fn_call(
 		saved_cases := cx.unfixed_cases.length()
 		arg_h := check_expr(cx, call_ast, val_a)
 		aty := cx.hir.ty(arg_h)
-		if cx.hir.diags.length() > saved_diags or cx.has_error_ty(aty) {
+		if (
+			cx.hir.diags.length() > saved_diags
+			or cx.unfixed_cases.length() > saved_cases
+			or cx.has_error_ty(aty)
+		) {
 			arg_failed = true
 		}
 
@@ -2745,6 +2761,7 @@ fn infer_generic_fn_call(
 		while cx.hir.diags.length() > saved_diags {
 			void cx.hir.diags.pop()
 		}
+
 		if report_callback_arity(
 			cx,
 			callee_ast,
@@ -2752,6 +2769,7 @@ fn infer_generic_fn_call(
 			aty,
 			call_ast.span(val_a).clone(),
 		) {
+			arg_failed = true
 			continue
 		}
 
@@ -2805,10 +2823,7 @@ fn infer_generic_fn_call(
 			targs.append(bound)
 		} else if k < infos.length() and infos[k].default != AST_NONE {
 			targs.append(resolve_in_module(cx, mi, callee_ast, infos[k].default))
-		// Only a call with a lambda parameter waiting on the type argument reports it;
-		// any other unbound argument stays unresolved, and the case or value that
-		// should have fixed it is reported where it is written.
-		} else if call_span != null and not holes.is_empty() {
+		} else if call_span != null {
 			unbound.append(tparams[k].clone())
 			targs.append(TY_ERROR)
 		} else {
@@ -2817,13 +2832,22 @@ fn infer_generic_fn_call(
 	}
 
 	// An argument that already failed explains an unbound type argument.
-	if call_span != null and not unbound.is_empty() and not arg_failed {
+	// An expected type that is itself in error, or a function whose own result type is
+	// unknown, says nothing about the type arguments.
+	if (
+		call_span != null
+		and not unbound.is_empty()
+		and not arg_failed
+		and cx.current_ret != TY_ERROR
+		and (expected_ret == TY_ERROR or not cx.has_error_ty(expected_ret))
+	) {
 		report_uninferred_type_arguments(
 			cx,
 			call_ast,
 			callee_ast,
 			decl,
 			tparams,
+			targs,
 			unbound,
 			holes,
 			call_span.clone(),
