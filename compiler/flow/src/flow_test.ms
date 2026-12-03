@@ -196,3 +196,26 @@ test "a field read through a narrowed optional aliases the optional's owner" {
 	expect_equal(facts.alias[nn.to_int()], n)?
 	expect_equal(facts.alias[m.to_int()], n)?
 }
+
+test "binding to xs.first() or default aliases xs as a view" {
+	hir := checked("""
+		fn f(xs List[String]) Int {
+			v := xs.first() or "none"
+			return v.length()
+		}
+	""")
+	flow := build(
+		hir,
+		hir.funcs[0],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	xs := local(hir, 0, "xs")
+	v := local(hir, 0, "v")
+	expect_equal(facts.alias[v.to_int()], xs)?
+	expect_equal(facts.soft[v.to_int()], false)?
+}

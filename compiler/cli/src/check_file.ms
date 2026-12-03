@@ -591,7 +591,7 @@ fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedIn
 	input.diags = hir.diags.clone()
 
 	if not input.diags.any(d => not d.late) {
-		own := check_ownership(hir, tables)
+		own := check_ownership(hir, tables, input.sources)
 		if not own.diags.is_empty() {
 			input.diags = own.diags.clone()
 		}
