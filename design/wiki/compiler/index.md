@@ -127,3 +127,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [An index is an Int, and a failed call's written types are still looked up](an-index-is-an-int-and-a-failed-calls-types-are-still-looked-up.md): `checked_index`, lambda types under an unknown callee.
 - [A function type shows its var parameters](a-function-type-shows-its-var-parameters.md): `fn(var T) U` display; a var parameter with a default cannot be a function value.
 - [A generic type needs its type arguments](a-generic-type-needs-its-type-arguments.md): MS3000 arity error for a bare or mis-sized generic type, defaults counted.
+- [An import-removal edit follows the statement's tokens](an-import-removal-edit-follows-the-statements-tokens.md): `import_fix.ms` ports C's comma, comment and line rules for the MS2003 fix.
