@@ -977,6 +977,14 @@ fn run_until_change(bin String, args, paths List[String], before String) Bool {
 }
 
 fn cmd_run(options RunFlags) Int {
+	code := cmd_run_inner(options)
+	if code < 0 or code > 125 {
+		exit(code.to_uint32() or 1)
+	}
+	return code
+}
+
+fn cmd_run_inner(options RunFlags) Int {
 	if static_unsupported(options.static) { return 2 }
 
 	chosen := if options.build_type.is_empty() {
@@ -1084,9 +1092,6 @@ fn cmd_run(options RunFlags) Int {
 	}
 	if not res.stderr.is_empty() {
 		void stderr().write(res.stderr.decode_utf8() or "").get()
-	}
-	if res.exit_code < 0 or res.exit_code > 125 {
-		exit(res.exit_code.to_uint32() or 1)
 	}
 	return res.exit_code
 }
