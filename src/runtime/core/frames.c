@@ -12,7 +12,21 @@ static _Atomic(const MsTables *) installed_tables; /* set once at start; read by
 typedef struct SortedTables SortedTables;
 static SortedTables *owned_copy;                   /* the sorted copy installed_tables points at, or NULL */
 
-const MsTables *ms_frames_tables(void) { return atomic_load_explicit(&installed_tables, memory_order_acquire); }
+static const MsTables *_Atomic pending_tables; /* what `ms_frames_install` was given, not yet made into `installed_tables` */
+static atomic_flag resolving = ATOMIC_FLAG_INIT;
+
+static void resolve_pending(void);
+
+/* The tables in address order. They are made at the first use (a fault report, a profile), not at start-up: a program
+ * with many functions and call sites would copy and check them all before running its first line. */
+const MsTables *ms_frames_tables(void) {
+  const MsTables *const ready = atomic_load_explicit(&installed_tables, memory_order_acquire);
+  if (ready != NULL || atomic_load_explicit(&pending_tables, memory_order_acquire) == NULL) {
+    return ready;
+  }
+  resolve_pending();
+  return atomic_load_explicit(&installed_tables, memory_order_acquire);
+}
 
 /* ---- tables in address order ---- */
 
@@ -204,6 +218,7 @@ static SortedTables *joined_copy(const MsTableSet *set) {
 }
 
 void ms_frames_release(void) {
+  atomic_store_explicit(&pending_tables, NULL, memory_order_release);
   atomic_store_explicit(&installed_tables, NULL, memory_order_release);
   if (owned_copy != NULL) {
     ms_free(owned_copy->strings);
@@ -216,16 +231,26 @@ void ms_frames_release(void) {
   }
 }
 
-void ms_frames_install(const MsTables *tables) {
-  SortedTables *copy = NULL;
-  if (tables != NULL && tables->abi_version == MS_TABLES_SET) {
-    copy = joined_copy((const MsTableSet *)tables);
-  } else if (tables != NULL && tables->funcs != NULL && !funcs_sorted(tables)) {
-    copy = sorted_copy(tables);
+static void resolve_pending(void) {
+  while (atomic_flag_test_and_set_explicit(&resolving, memory_order_acquire)) {
   }
+  const MsTables *const tables = atomic_load_explicit(&pending_tables, memory_order_acquire);
+  if (tables != NULL && atomic_load_explicit(&installed_tables, memory_order_acquire) == NULL) {
+    SortedTables *copy = NULL;
+    if (tables->abi_version == MS_TABLES_SET) {
+      copy = joined_copy((const MsTableSet *)tables);
+    } else if (tables->funcs != NULL && !funcs_sorted(tables)) {
+      copy = sorted_copy(tables);
+    }
+    owned_copy = copy;
+    atomic_store_explicit(&installed_tables, copy != NULL ? &copy->tables : tables, memory_order_release);
+  }
+  atomic_flag_clear_explicit(&resolving, memory_order_release);
+}
+
+void ms_frames_install(const MsTables *tables) {
   ms_frames_release();
-  owned_copy = copy;
-  atomic_store_explicit(&installed_tables, copy != NULL ? &copy->tables : tables, memory_order_release);
+  atomic_store_explicit(&pending_tables, tables, memory_order_release);
 }
 /* ---- lookups ---- */
 
