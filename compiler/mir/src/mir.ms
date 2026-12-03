@@ -177,6 +177,9 @@ export type MirBlock {
 	term UInt32
 	// Rarely run: the backends lay it out of the way.
 	cold Bool = false
+	// The exit a call's unwinding test takes: it closes what the function owns and
+	// returns with the byte still set, so the caller's own test leaves too.
+	leaves Bool = false
 }
 
 // A callee body inlined into a function: fault traces show it as a frame of its own,
