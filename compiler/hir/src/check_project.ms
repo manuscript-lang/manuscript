@@ -1094,6 +1094,23 @@ fn synthesize_test_main(
 	)
 }
 
+// The `// ms: words NUMBER TEXT` lines at the top of a file, one `NUMBER TEXT` per
+// line.
+fn header_status_words(source String) String {
+	var words = ""
+
+	for line in source.lines() {
+		text := line.trim()
+		if text.is_empty() { continue }
+		if not text.starts_with("//") { break }
+
+		rest := text.cut_prefix("// ms: words ")
+		if rest != null { words = f"{words}{rest}\n" }
+	}
+
+	return words
+}
+
 export fn check_project_hir(graph ProjectGraph) HirModule => check_project_hir_opts(
 	graph,
 	false,
@@ -1286,6 +1303,18 @@ fn check_project_hir_opts(
 	if include_tests and not test_fids.is_empty() {
 		cx.pending_funcs.append(run_files)
 		cx.pending_funcs.append(run_plain)
+	}
+
+	var words_of = Map[Int, String]()
+
+	for i in 0..cx.hir.funcs.length() {
+		if not cx.hir.funcs[i].is_extern { continue }
+
+		mi := cx.body_mod_ids[i].to_int()
+		if words_of.get(mi) == null {
+			words_of[mi] = header_status_words(graph.modules[mi].source)
+		}
+		cx.hir.funcs[i].status_words = (words_of.get(mi) or "").clone()
 	}
 
 	var checked = cx.hir.funcs.map(_f => false)

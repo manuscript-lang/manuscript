@@ -54,6 +54,7 @@ import (
 	TY_RESULT_BASE,
 	TY_STRING,
 	TY_STRUCT_BASE,
+	TY_UINT8,
 	TY_VOID,
 	enum_idx,
 	is_enum_ty,
@@ -72,6 +73,7 @@ import (
 	result_idx,
 	struct_idx,
 	type_display from "./types.ms",
+	native_sigs from "@natives/native_sigs.ms",
 	AST_NONE, Ast from "@syntax/ast.ms",
 	Diagnostic, Span, span_none from "@syntax/span.ms",
 )
@@ -101,6 +103,12 @@ export type Checker {
 	narrowed Map[String, UInt32] = Map[String, UInt32]()
 	enum_index Map[String, UInt32] = Map[String, UInt32]()
 	pending_funcs List[UInt32] = []
+	// The function of `@std/core` that builds the `Error` of a failed native status
+	// (`-2` before it is looked up, `-1` when core is not loaded).
+	status_error_fid Int = -2
+	// The `@domain` of each native that has one, read from the native table on first
+	// use.
+	native_domains Map[String, String] = Map[String, String]()
 	const_types Map[String, UInt32] = Map[String, UInt32]()
 	const_exprs Map[String, ConstDeclRef] = Map[String, ConstDeclRef]()
 	iface_types Map[UInt32, Bool] = Map[UInt32, Bool]()
@@ -229,6 +237,62 @@ fn var Checker.intern_fn_ty(params List[UInt32], ret UInt32) UInt32 {
 	return self.intern_fn_ty_vars(params, [], ret)
 }
 
+// The record a failed native answers (`status`, and the text it `said`); the runtime
+// call of an extern that returns `T!` is typed `Result[T, NativeFailure]`.
+fn var Checker.native_failure_ty() UInt32 {
+	if self.hir.native_failure_ty != 0 { return self.hir.native_failure_ty }
+
+	sid := self.hir.structs.length().to_uint32() or 0
+	self.hir.structs.append(
+		HirStruct(
+			sid,
+			"NativeFailure",
+			["status", "said"],
+			[TY_UINT8, TY_STRING],
+		)
+	)
+	self.hir.native_failure_ty = TY_STRUCT_BASE + sid
+	return self.hir.native_failure_ty
+}
+
+// A call of the extern `fid` that returns `T!` reaches the function that builds its
+// `Error` from the failure, and gives the runtime call its own result type.
+fn var Checker.note_status_call(fid UInt32) Void {
+	callee := self.hir.funcs[fid.to_int()].clone()
+	if not callee.is_extern or not is_result_ty(callee.ret_type) { return }
+	if self.result_err(
+		callee.ret_type
+	) != self.hir.error_struct_ty { return }
+
+	if self.status_error_fid == -2 {
+		self.status_error_fid = -1
+		for i in 0..self.hir.funcs.length() {
+			if self.hir.funcs[i].name.ends_with("__msstd_status_error") {
+				self.status_error_fid = i
+			}
+		}
+	}
+
+	if self.status_error_fid < 0 { return }
+
+	self.pending_funcs.append(self.status_error_fid.to_uint32() or 0)
+	self.hir.status_error_fn = self.status_error_fid
+	if self.native_domains.is_empty() {
+		for sig in native_sigs() {
+			if not sig.domain.is_empty() {
+				self.native_domains[sig.name.clone()] = sig.domain.clone()
+			}
+		}
+	}
+
+	domain := self.native_domains.get(callee.name.split("__M")[0].clone())
+	if domain != null { self.hir.funcs[fid.to_int()].status_domain = domain.clone() }
+	self.hir.funcs[fid.to_int()].raw_ret_type = self.intern_result_ty(
+		self.result_ok(callee.ret_type),
+		self.native_failure_ty(),
+	)
+}
+
 fn var Checker.extern_runtime_call(
 	sym String,
 	ptypes List[UInt32],
@@ -277,6 +341,7 @@ fn var Checker.extern_runtime_call(
 
 	ex := self.hir.push_extra(args.length().to_uint32() or 0)
 	for a in args { _p := self.hir.push_extra(a) }
+	self.note_status_call(fid)
 	return self.hir.add_node(HK_CALL, rty, fid, ex, span)
 }
 

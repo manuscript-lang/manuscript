@@ -382,9 +382,7 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 			for side in ["a", "b"] {
 				lines.append(f"  %{side}n_0_{id} = lshr i64 %{side}t{id}, 56")
 				lines.append(f"  %{side}n_1_{id} = and i64 %{side}n_0_{id}, 15")
-				lines.append(
-					f"  %{side}n_2_{id} = and i64 %{side}t{id}, 4611686018427387903"
-				)
+				lines.append(f"  %{side}n_2_{id} = and i64 %{side}t{id}, 2147483647")
 				lines.append(
 					f"  %{side}n_{id} = select i1 %{side}i{id}, i64 %{side}n_1_{id}, i64 %{side}n_2_{id}"
 				)
@@ -2069,9 +2067,12 @@ fn emit_inst(
 			} else if ty >= MIR_TY_RESULT_BASE {
 				ok_id := mir_result_ok(module, ty)
 				err_id := mir_result_err(module, ty)
+
+				// A native's failure is its status and its text; lowering builds the
+				// `Error` from them.
 				use_err_struct := (
-					module.error_struct_ty != 0
-					and err_id == module.error_struct_ty
+					module.native_failure_ty != 0
+					and err_id == module.native_failure_ty
 				)
 				err_llty := if use_err_struct {
 					llvm_ty(module, err_id)
@@ -2095,7 +2096,10 @@ fn emit_inst(
 
 					if use_err_struct {
 						lines.append(
-							f"  %ec_{id} = call {err_llty} @.ms_status_to_error(i8 %eok_{id}, %MsString %ev_{id})"
+							f"  %ec0_{id} = insertvalue {err_llty} zeroinitializer, i8 %eok_{id}, 0"
+						)
+						lines.append(
+							f"  %ec_{id} = insertvalue {err_llty} %ec0_{id}, %MsString %ev_{id}, 1"
 						)
 						lines.append(
 							f"  %v{id} = insertvalue {rty} %e0_{id}, {err_llty} %ec_{id}, 2"
@@ -2128,7 +2132,10 @@ fn emit_inst(
 
 					if use_err_struct {
 						lines.append(
-							f"  %ec_{id} = call {err_llty} @.ms_status_to_error(i8 %eok_{id}, %MsString %ev_{id})"
+							f"  %ec0_{id} = insertvalue {err_llty} zeroinitializer, i8 %eok_{id}, 0"
+						)
+						lines.append(
+							f"  %ec_{id} = insertvalue {err_llty} %ec0_{id}, %MsString %ev_{id}, 1"
 						)
 						lines.append(
 							f"  %v{id} = insertvalue {rty} %e1_{id}, {err_llty} %ec_{id}, 2"
@@ -3156,10 +3163,6 @@ export fn emit_llvm_ir(module MirModule) String {
 		emit_func_with_dbg(module, f, f_idx, dbg, lines)
 	}
 
-	if module.error_struct_ty != 0 {
-		emit_status_to_error_helper(module, lines)
-	}
-
 	if has_main {
 		if module.uses_runtime {
 			lines.append("define internal i64 @ms_entry_thunk() {")
@@ -3363,56 +3366,6 @@ fn inline_str_const(s String) String {
 
 	tag := 4611686018427387904 + raw.length() * 72057594037927936 + high
 	return f"\{ ptr inttoptr (i64 {low} to ptr), i64 {tag} \}"
-}
-
-fn emit_status_to_error_helper(module MirModule, var lines List[String]) Void {
-	err_ty := llvm_ty(module, module.error_struct_ty)
-	codes := [
-		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23,
-		24
-	]
-	kinds := [
-		"EINVAL", "ERANGE", "EOVERFLOW", "EBADMSG", "ENOENT", "EEXIST", "ENOTEMPTY",
-		"EACCES", "ENOTSUP", "EBADF", "EIO", "EAGAIN", "ETIMEDOUT", "EOVERFLOW",
-		"ENOTTY", "EBUSY", "EAUTH", "ENAMETOOLONG", "ELOOP", "ENOSPC", "EROFS", "EXDEV",
-		"EMFILE"
-	]
-	lines.append(
-		f"define internal {err_ty} @.ms_status_to_error(i8 %st, %MsString %msg) nounwind \{"
-	)
-	lines.append("entry:")
-	lines.append("  %is_ok = icmp eq i8 %st, 0")
-	lines.append("  br i1 %is_ok, label %ok_ret, label %err_sw")
-	lines.append("ok_ret:")
-	lines.append(f"  ret {err_ty} zeroinitializer")
-	lines.append("err_sw:")
-	lines.append("  switch i8 %st, label %k_def [")
-	for c in codes {
-		lines.append(f"    i8 {c}, label %k_{c}")
-	}
-	lines.append("  ]")
-
-	for c in codes {
-		lines.append(f"k_{c}:")
-		lines.append("  br label %done")
-	}
-
-	lines.append("k_def:")
-	lines.append("  br label %done")
-	lines.append("done:")
-
-	var phis = [f"[ {inline_str_const("EIO")}, %k_def ]"]
-	for i in 0..codes.length() {
-		phis.append(f"[ {inline_str_const(kinds[i])}, %k_{codes[i]} ]")
-	}
-	lines.append(f"  %kind_s = phi %MsString {phis.join(", ")}")
-	lines.append("  %kopt0 = insertvalue { i1, %MsString } zeroinitializer, i1 true, 0")
-	lines.append("  %kopt = insertvalue { i1, %MsString } %kopt0, %MsString %kind_s, 1")
-	lines.append(f"  %e0 = insertvalue {err_ty} zeroinitializer, %MsString %msg, 0")
-	lines.append(f"  %e1 = insertvalue {err_ty} %e0, \{ i1, %MsString \} %kopt, 1")
-	lines.append(f"  ret {err_ty} %e1")
-	lines.append("}")
-	lines.append("")
 }
 
 fn scalar_cmp_sym(et UInt32) String {

@@ -18,6 +18,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Checker state must scale with the function, not the program](checker-state-must-scale-with-the-function-not-the-program.md): uid-indexed arrays avoid program-wide scans in `ms check`.
 - [Checked Int arithmetic is language behavior](checked-int-arithmetic-is-language-behavior.md): `Int` arithmetic faults on overflow.
 - [Compiler passes use the right algorithm and data structure for their input size](compiler-passes-use-the-right-algorithm-and-data-structure-f.md): keep passes linear (or n log n) in source size (`tools/scaling-check.ms`).
+- [A failed native becomes an `Error` in MIR, through core's one builder](native-failures-become-errors-in-mir-through-core.md): status, domain and words are built once in `core.ms`; back ends only return the raw failure.
 - [Error is an indirect record, one pointer wide](error-is-an-indirect-record-one-pointer-wide.md): Rust-port design; the C port keeps `Error` inline, and why a re-enable was rejected.
 - [Evaluation order: receivers and operands are captured before later calls](evaluation-order-receivers-and-operands-are-captured-before.md): order local reads before mutating later calls.
 - [Fault locations name the failing operation's statement, without columns](fault-locations-name-the-failing-operation-s-statement-witho.md): fault capture and scope-end cleanup on unwind.

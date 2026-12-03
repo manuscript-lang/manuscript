@@ -209,6 +209,14 @@ export type HirFunc {
 	recv_move Bool = false
 	// Locals backed by a borrowed pointer slot (non-escaping closure var captures).
 	local_is_ptr List[Bool] = []
+	// An extern: the `// ms: words NUMBER TEXT` header lines of the file that declares
+	// it, one per line, which word a failed status differently from the usual.
+	status_words String = ""
+	// An extern that returns `T!`: the type the runtime call itself answers,
+	// `Result[T, NativeFailure]`. Lowering turns the failure into the `Error` of `ret_type`.
+	raw_ret_type UInt32 = 0
+	// What the extern's failures name as their subject (`filesystem`).
+	status_domain String = "runtime"
 }
 
 export type HirModule {
@@ -232,6 +240,12 @@ export type HirModule {
 	result_oks List[UInt32] = []
 	result_errs List[UInt32] = []
 	error_struct_ty UInt32 = 0
+	// The record a failed native answers: its status number and the text it said. Zero
+	// until a call needs it.
+	native_failure_ty UInt32 = 0
+	// The function that builds an `Error` from a failed native's status; `-1` when
+	// none.
+	status_error_fn Int = -1
 	fn_sig_params List[List[UInt32]] = []
 	fn_sig_param_vars List[List[Bool]] = []
 	fn_sig_rets List[UInt32] = []
