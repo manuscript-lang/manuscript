@@ -90,6 +90,39 @@ export fn plan_drops(
 		var state = facts.entry[b].clone()
 
 		for event in flow.blocks[b].events {
+			if event.kind == FE_UNWIND {
+				if may_park(hir, parks, event.node) {
+					unwind_nodes.append(event.node)
+
+					for l in 0..locals {
+						if not owners[l] { continue }
+
+						st := state[l]
+						fresh := (
+							st == ST_LIVE
+							and not partly_moved(
+								flow,
+								state,
+								l.to_uint32() or 0,
+							)
+						)
+
+						if fresh or st == ST_MAYBE {
+							if st == ST_MAYBE { flagged[l] = true }
+							unwinds.append(
+								DropSite(
+									event.node,
+									l.to_uint32() or 0,
+									false,
+								)
+							)
+						}
+					}
+				}
+
+				continue
+			}
+
 			local := flow.places.root(event.place).to_int()
 			held := event.place.to_int() == local and owners[local]
 
@@ -105,29 +138,6 @@ export fn plan_drops(
 						ends.append(site)
 					} else {
 						sets.append(site)
-					}
-				}
-			}
-
-			if event.kind == FE_UNWIND and may_park(hir, parks, event.node) {
-				unwind_nodes.append(event.node)
-
-				for l in 0..locals {
-					if not owners[l] { continue }
-
-					st := state[l]
-					fresh := (
-						st == ST_LIVE
-						and not partly_moved(
-							flow,
-							state,
-							l.to_uint32() or 0,
-						)
-					)
-
-					if fresh or st == ST_MAYBE {
-						if st == ST_MAYBE { flagged[l] = true }
-						unwinds.append(DropSite(event.node, l.to_uint32() or 0, false))
 					}
 				}
 			}

@@ -1566,7 +1566,6 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		self.check_expr(self.hir.extra[ex], false)
 		self.check_expr(self.hir.extra[ex + 1], true)
 		self.check_expr(self.hir.extra[ex + 2], false)
-		self.run_closure(self.hir.extra[ex + 2], self.hir.extra[ex + 2])
 		return
 	}
 
@@ -1589,7 +1588,6 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if tag == HK_LIST_SORT_CMP {
 		self.change(self.hir.lhs(id), id)
 		self.check_expr(self.hir.rhs(id), false)
-		self.run_closure(self.hir.rhs(id), self.hir.rhs(id))
 		return
 	}
 

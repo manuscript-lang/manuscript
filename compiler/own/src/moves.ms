@@ -5,7 +5,13 @@
 import (
 	type_looks from "@flow/copies.ms",
 	Facts, NO_USE, back_step, live_out, overlap_use from "@flow/facts.ms",
-	FE_BIND, FE_MOVE, FE_MUTATE, FE_SET, Flow, captures_changed from "@flow/flow.ms",
+	FE_BIND,
+	FE_MOVE,
+	FE_MUTATE,
+	FE_SET,
+	FE_UNWIND,
+	Flow,
+	captures_changed from "@flow/flow.ms",
 	NO_PLACE from "@flow/places.ms",
 	HIR_NONE, HK_CLOSURE, HirFunc, HirModule from "@hir/hir.ms",
 	is_struct_ty, struct_idx from "@hir/types.ms",
@@ -70,6 +76,8 @@ export fn check_moves(
 			e -= 1
 
 			event := flow.blocks[b].events[e]
+			if event.kind == FE_UNWIND { continue }
+
 			whole := flow.places.root(event.place)
 			local := whole.to_int()
 			owner := facts.alias[local]
