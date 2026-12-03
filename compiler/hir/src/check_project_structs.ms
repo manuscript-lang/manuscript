@@ -94,6 +94,7 @@ export fn register_project_structs(
 						is_data: is_std and data_types.contains(
 							sname
 						),
+						is_opaque: ast.is_opaque(decl),
 					)
 				)
 
@@ -153,6 +154,7 @@ export fn register_project_structs(
 						is_data: is_std and data_types.contains(
 							ename
 						),
+						is_opaque: ast.is_opaque(decl),
 					)
 				)
 			}

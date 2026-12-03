@@ -162,7 +162,7 @@ export type HirStruct {
 	is_data Bool = false
 	// A runtime object the program holds as one word it passes to the runtime as is
 	// (BigInt).
-	is_word Bool = false
+	is_word, is_opaque Bool = false
 	iface_methods List[UInt32] = []
 	// For a monomorphized generic struct instance: the base template struct id
 	// (null when not an instance) and its concrete type arguments.
@@ -180,7 +180,7 @@ export type HirEnum {
 	// The name of each payload field in `flat_field_types` order, for shape tables.
 	flat_field_names List[String] = []
 	// Listed as data in `src/abi/native_types.json`: copies instead of moving.
-	is_data Bool = false
+	is_data, is_opaque Bool = false
 	// An instance of a generic enum names the declaration and the arguments it applies.
 	generic_base UInt32? = null
 	type_args List[UInt32] = []

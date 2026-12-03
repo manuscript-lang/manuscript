@@ -42,6 +42,7 @@ import (
 	UnwindClose,
 	hir_module_new from "./hir.ms",
 	StdExportIndex, std_export_index_new from "./std_exports.ms",
+	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_BYTES,
 	TY_ENUM_BASE,
@@ -1401,4 +1402,65 @@ fn Checker.lookup_method_fn(rty UInt32, mname String) UInt32? {
 	}
 
 	return null
+}
+
+fn short_mod_file(path String) String {
+	slash := path.last_index_of("/")
+	if slash != null {
+		return path.slice(slash + 1, path.length()).clone()
+	}
+
+	return path.clone()
+}
+
+fn var Checker.opaque_denied(span Span, ty UInt32, what String) Bool {
+	if self.scope_mod < 0 { return false }
+
+	var home = -1
+	var opaque = false
+
+	if is_struct_ty(ty) {
+		sid := struct_idx(ty)
+
+		if sid >= 0 and sid < self.hir.structs.length() {
+			base := self.hir.structs[sid].generic_base
+			bi := if base != null { (base or 0).to_int() } else { sid }
+
+			if (
+				bi >= 0
+				and bi < self.hir.structs.length()
+				and bi < self.struct_mod_ids.length()
+			) {
+				opaque = self.hir.structs[bi].is_opaque
+				home = self.struct_mod_ids[bi]
+			}
+		}
+	} else if is_enum_ty(ty) {
+		eid := enum_idx(ty)
+
+		if eid >= 0 and eid < self.hir.enums.length() {
+			base := self.hir.enums[eid].generic_base
+			bi := base or (eid.to_uint32() or 0)
+
+			if bi.to_int() >= 0 and bi.to_int() < self.hir.enums.length() {
+				opaque = self.hir.enums[bi.to_int()].is_opaque
+				home = self.enum_mod_ids.get(bi) or -1
+			}
+		}
+	}
+
+	if not opaque or home < 0 or home == self.scope_mod { return false }
+
+	file := if home < self.hir.source_files.length() {
+		short_mod_file(self.hir.source_files[home])
+	} else {
+		"its module"
+	}
+	shown := type_show(self.hir, ty)
+	self.report(
+		span.clone(),
+		"MS3000",
+		f"{shown} is opaque outside {file}: {what}; use the functions {file} exports",
+	)
+	return true
 }

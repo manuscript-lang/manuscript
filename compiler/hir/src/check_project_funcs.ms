@@ -16,7 +16,7 @@ import (
 	Checker from "./check_state.ms",
 	HIR_NONE, HirFunc, PURITY_EFFECTFUL, PURITY_TOTAL from "./hir.ms",
 	check_type_node_unknowns, report_unknown_type from "./resolve_diag.ms",
-	TY_ERROR, struct_idx from "./types.ms",
+	TY_ERROR, enum_idx, is_enum_ty, is_struct_ty, struct_idx from "./types.ms",
 	AST_NONE, NK_BLOCK, NK_FN_DECL, NK_INTERFACE_DECL from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
@@ -193,8 +193,32 @@ export fn register_project_funcs(
 			is_gen_fn := not mod.ast.type_params(decl).is_empty()
 
 			if recv_id != 0 {
+				rty := cx.resolve_type(recv_name)
+
+				if not mod.is_stdlib and rty != TY_ERROR {
+					var home = -1
+
+					if is_struct_ty(rty) {
+						sid := struct_idx(rty)
+						if sid >= 0 and sid < cx.struct_mod_ids.length() {
+							home = cx.struct_mod_ids[sid]
+						}
+					} else if is_enum_ty(rty) {
+						eid := enum_idx(rty).to_uint32() or 0
+						home = cx.enum_mod_ids.get(eid) or -1
+					}
+
+					if home >= 0 and home != mi {
+						cx.report(
+							mod.ast.span(decl).clone(),
+							"MS3000",
+							f"inherent methods belong in the module that declares {recv_name}; to add operations to another module's type, write a free function or a wrapper type",
+						)
+					}
+				}
+
 				pnames.append("self")
-				ptypes.append(cx.resolve_type(recv_name))
+				ptypes.append(rty)
 				cx.type_subst["Self"] = ptypes[0]
 				pvars.append(recv_var)
 				pmodes.append(
