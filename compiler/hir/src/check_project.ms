@@ -21,7 +21,7 @@ import (
 	read_fn_param_var,
 	read_fn_ret_node,
 	ret_is_borrow from "./check_helpers.ms",
-	Checker, ConstDeclRef, MethodDeclRef from "./check_state.ms",
+	Checker, ConstDeclRef, MethodDeclRef, checker_new from "./check_state.ms",
 	coerce_expr from "./check_types.ms",
 	HIR_NONE,
 	HK_BLOCK,
@@ -43,8 +43,7 @@ import (
 	HirModule,
 	HirStruct,
 	PURITY_EFFECTFUL,
-	PURITY_TOTAL,
-	hir_module_new from "./hir.ms",
+	PURITY_TOTAL from "./hir.ms",
 	attach_message_fixes from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
 	check_module_imports,
@@ -1131,19 +1130,7 @@ fn check_project_hir_opts(
 	all_std Bool,
 	focus Int,
 ) HirModule {
-	var cx = Checker(
-		hir_module_new(),
-		Map[String, UInt32](),
-		Map[String, UInt32](),
-		Map[String, Int](),
-		Map[String, UInt32](),
-		[],
-		[],
-		[],
-		TY_VOID,
-		PURITY_TOTAL,
-		0,
-	)
+	var cx = checker_new()
 	cx.stdlib_root = graph.stdlib_root.clone()
 	cx.mod_asts = graph.modules.map(m => m.ast.clone())
 	cx.hir.source_files = graph.modules.map(m => m.path.clone())
