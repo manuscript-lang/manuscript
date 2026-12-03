@@ -88,6 +88,10 @@ jobs:
       # Live blocks and cleanup order of tests/checks/ownership-counts, on every platform the build job runs.
       - if: ${{ !cancelled() }}
         run: cmake --build --preset ci --target count-check
+      # The self-hosted compiler against the corpus, on main only (about 9 minutes, over the pull request budget): it
+      # fails when a fixture fails that tests/selfhost-baseline.txt does not list.
+      - if: ${{ !cancelled() && env.PR != 'true' && matrix.os == 'linux' && matrix.arch == 'amd64' }}
+        run: cmake --build --preset ci --target selfhost-check
       - if: always()
         uses: ./.github/actions/save-caches
 
