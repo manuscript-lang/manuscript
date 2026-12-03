@@ -110,18 +110,10 @@ fn main() Int {
 	ms1 := build_ms1(root, ms)
 	if ms1.is_empty() { return 1 }
 
-	// A fixture that hangs under ms1 is killed with ms1, but the program ms1 started
-	// runs in a group of its own and would stay, holding this tool's output open. Their
-	// programs are built under one directory so the tool can end them.
-	scratch := f"{root}/.artifacts/selfhost/tmp"
-	void create_directory(scratch.clone(), recursive: true)
-	void set_environment("TMPDIR", scratch.clone())
-
 	var failing = List[String]()
 	for phase in PHASES {
 		failing.extend(failures(ms, ms1, phase))
 	}
-	void run("pkill", ["-f", scratch.clone()]).wait()
 	failing = failing.sorted()
 
 	if arguments().contains("--update") {

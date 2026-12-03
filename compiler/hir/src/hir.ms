@@ -188,6 +188,11 @@ export type ModuleSummary {
 	exports List[FnSummary]
 }
 
+// The statement that closes `local` of function `func`.
+export type UnwindClose {
+	func, local, stmt UInt32
+}
+
 export type HirFunc {
 	id UInt32
 	name String
@@ -270,6 +275,10 @@ export type HirModule {
 	// The statements that close a resource local when its scope ends; the ownership
 	// pass skips one whose local was already moved.
 	scope_closes List[UInt32] = []
+	// The statement that closes a resource local of a function, as at the end of its
+	// scope but outside the function's body: a cancelled task runs it where it leaves
+	// the function, if the local is live there.
+	unwind_closes List[UnwindClose] = []
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
 	// The `file::name` of each test of a test build, by test index.

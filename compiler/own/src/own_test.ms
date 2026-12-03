@@ -2,7 +2,9 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	check_ownership from "./check.ms",
+	parking_funcs from "./park.ms",
 	check_ast from "@hir/check.ms",
+	HirModule from "@hir/hir.ms",
 	build_line_table from "@syntax/diag.ms",
 	parse from "@syntax/parser.ms",
 )
@@ -438,4 +440,86 @@ test "a return ends the path: its field and the views of its value are fine" {
 
 	own := check_ownership(hir)
 	expect_equal(own.diags.length(), 0)?
+}
+
+// The index of the function called `name`.
+fn with_name(hir HirModule, name String) Int {
+	for f in hir.funcs {
+		if f.name == name { return f.id.to_int() }
+	}
+	return -1
+}
+
+// A call that may park is followed by a test of the cancel state; the locals live at it
+// are what a cancelled task closes there.
+test "a call that may park records the owners live at it" {
+	src := """
+		fn waits(g fn(Int) Int) Int {
+			text := "held"
+			got := g(1)
+			return got + text.length()
+		}
+
+		fn relays(g fn(Int) Int) Int => waits(g)
+
+		fn pure(x Int) Int => x + 1
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	parks := parking_funcs(hir)
+	expect_equal(parks[with_name(hir, "waits")], true)?
+	expect_equal(parks[with_name(hir, "relays")], true)?
+	expect_equal(parks[with_name(hir, "pure")], false)?
+
+	own := check_ownership(hir)
+	waits := own.funcs[with_name(hir, "waits")]
+	expect_equal(waits.unwind_nodes.length(), 1)?
+	expect_equal(waits.unwind_drops.length(), 1)?
+	expect_equal(own.funcs[with_name(hir, "pure")].unwind_nodes.length(), 0)?
+}
+
+// An owner moved before the call is not closed at it.
+test "a call that may park does not close what was moved" {
+	src := """
+		fn keep(s String) Int => s.length()
+
+		fn waits(g fn(Int) Int) Int {
+			text := "held"
+			n := keep(text.clone())
+			got := g(n)
+			return got
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	waits := own.funcs[with_name(hir, "waits")]
+	expect_equal(waits.unwind_nodes.length(), 1)?
+	expect_equal(waits.unwind_drops.length(), 1)?
+}
+
+// A binding that a branch not taken never gave a value has nothing to close.
+test "the close of a binding not taken is skipped" {
+	src := """
+		type Res {
+			n Int
+		}
+
+		fn move Res.close() Void {
+			void self.n
+		}
+
+		fn run(maybe Res?) Void {
+			if r := maybe {
+				r.close()
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_true(own.funcs[with_name(hir, "run")].skip_closes.length() >= 1)?
 }

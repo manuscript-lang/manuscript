@@ -214,7 +214,7 @@ test "check_project_hir merges multi-module structs, methods, consts, and fns" {
 	hir := check_project_hir(graph)
 	expect_equal(hir.diags.length(), 0)?
 	expect_equal(hir.structs.length(), 1)?
-	expect_equal(hir.funcs.length(), 2)?
+	expect_equal(hir.funcs.filter(f => not f.synthetic).length(), 2)?
 }
 
 test "marks stdlib schema data types and repr word counts without comment scraping" {
@@ -1546,4 +1546,14 @@ test "a function used as a value is one node and no extra function" {
 	nodes := (1..hir.tags.length()).filter(n => hir.tags[n] == HK_FN_VALUE)
 	expect_equal(nodes.length(), 2)?
 	expect_equal(hir.funcs[hir.a[nodes[0]].to_int()].name, "double")?
+}
+
+test "a plain argument binds the type parameter of an optional parameter" {
+	src := """
+		fn show[F = Void](label String, extra F? = null) String => label
+
+		fn main() String => show("a", 5)
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
 }

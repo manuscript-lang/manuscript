@@ -5,3 +5,4 @@ source = "src"
 [dependencies]
 "@syntax" = { path = "../syntax" }
 "@hir" = { path = "../hir" }
+"@natives" = { path = "../natives" }

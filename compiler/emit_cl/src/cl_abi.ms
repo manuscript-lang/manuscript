@@ -95,6 +95,15 @@ export fn is_word_ty(module MirModule, ty UInt32) Bool {
 	)
 }
 
+// A record of one `Int` (`Duration`), which a native takes as that `Int` where it is
+// optional.
+export fn is_int_record(module MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
+
+	fields := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].field_types
+	return fields.length() == 1 and fields[0] == MIR_TY_INT
+}
+
 export fn is_extern_direct(ty UInt32) Bool => (ty == MIR_TY_VOID or is_scalar_ty(ty))
 
 export fn has_sret(ret_type UInt32) Bool => (

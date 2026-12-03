@@ -15,6 +15,7 @@ import (
 	is_boxed_enum,
 	is_extern_direct,
 	is_float_ty,
+	is_int_record,
 	is_scalar_ty,
 	is_unsigned_ty,
 	is_word_ty,
@@ -1534,6 +1535,10 @@ fn emit_extern_call(
 			if is_extern_direct(inner_id) {
 				iv := load_val(b, module, inner_id, av, lay.offsets[1])
 				cargs.append(iv)
+			} else if is_int_record(module, inner_id) {
+				// A record of one `Int` (`Duration?`) passes that `Int`.
+				word := ptr_add_const(b, av, lay.offsets[1])
+				cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, word, 0))
 			} else {
 				cargs.append(ptr_add_const(b, av, lay.offsets[1]))
 			}
