@@ -64,6 +64,7 @@ import (
 	MOP_MAP_NEW,
 	MOP_MAP_REMOVE,
 	MOP_MAP_SET,
+	MOP_MAP_UPDATE,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
 	MOP_MUL_CHK,
@@ -185,6 +186,7 @@ import (
 	HK_MAP_NEW,
 	HK_MAP_REMOVE,
 	HK_MAP_SET,
+	HK_MAP_UPDATE,
 	HK_MAP_VALUES,
 	HK_MATCH,
 	HK_MOD_CHECKED,
@@ -1471,6 +1473,18 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		mex := self.func.push_extra(kv)
 		_v := self.func.push_extra(vv)
 		return self.func.emit(self.cur, MOP_MAP_SET, TY_VOID, ptr_v, mex, span)
+	}
+
+	if tag == HK_MAP_UPDATE {
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
+		ex := hir.rhs(node).to_int()
+		kv := self.lower_expr(hir, hir.extra[ex])
+		iv := self.lower_expr(hir, hir.extra[ex + 1])
+		fv := self.lower_expr(hir, hir.extra[ex + 2])
+		mex := self.func.push_extra(kv)
+		_i := self.func.push_extra(iv)
+		_f := self.func.push_extra(fv)
+		return self.func.emit(self.cur, MOP_MAP_UPDATE, TY_VOID, ptr_v, mex, span)
 	}
 
 	if tag == HK_MAP_GET or tag == HK_MAP_CONTAINS {

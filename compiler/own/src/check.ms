@@ -67,6 +67,7 @@ import (
 	HK_MAP_LEN,
 	HK_MAP_REMOVE,
 	HK_MAP_SET,
+	HK_MAP_UPDATE,
 	HK_MAP_VALUES,
 	HK_MATCH,
 	HK_MOD_CHECKED,
@@ -1724,6 +1725,16 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 		self.check_expr(self.hir.extra[ex], false)
 		self.check_expr(put, not writes_back)
+		return
+	}
+
+	if tag == HK_MAP_UPDATE {
+		ex := self.hir.rhs(id).to_int()
+		self.change(self.hir.lhs(id), id)
+		self.check_expr(self.hir.extra[ex], false)
+		self.check_expr(self.hir.extra[ex + 1], true)
+		self.check_expr(self.hir.extra[ex + 2], false)
+		self.run_closure(self.hir.extra[ex + 2], self.hir.extra[ex + 2])
 		return
 	}
 

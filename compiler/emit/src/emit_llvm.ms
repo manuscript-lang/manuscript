@@ -96,6 +96,7 @@ import (
 	MOP_MAP_NEW,
 	MOP_MAP_REMOVE,
 	MOP_MAP_SET,
+	MOP_MAP_UPDATE,
 	MOP_MAP_VALUES,
 	MOP_MOD_CHK,
 	MOP_MUL,
@@ -968,6 +969,48 @@ fn emit_map_op(
 
 	if op == MOP_MAP_LEN {
 		lines.append(f"  %v{id} = extractvalue %MsMap %v{a}, 2")
+		return true
+	}
+
+	if op == MOP_MAP_UPDATE {
+		mi := map_or_set_idx(f.tys[a.to_int()])
+		kt := module.map_keys[mi]
+		vt := module.map_vals[mi]
+		kty := llvm_ty(module, kt)
+		vty := llvm_ty(module, vt)
+		kd := type_desc_sym(kt)
+		vd := type_desc_sym(vt)
+		ex := b.to_int()
+		kv := f.extra[ex]
+		iv := f.extra[ex + 1]
+		cl := f.extra[ex + 2]
+
+		// One probe finds the entry of a present key, and the change runs on the value
+		// in place; an absent key takes the changed `initial` through the runtime's
+		// add.
+		lines.append(f"  %mk{id} = alloca {kty}")
+		lines.append(f"  store {kty} %v{kv}, ptr %mk{id}")
+		lines.append(
+			f"  %mp{id} = call ptr @msrt_map_get_ptr(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id})"
+		)
+		lines.append(f"  %mfp{id} = extractvalue \{ ptr, ptr \} %v{cl}, 0")
+		lines.append(f"  %mep{id} = extractvalue \{ ptr, ptr \} %v{cl}, 1")
+		lines.append(f"  %mh{id} = icmp ne ptr %mp{id}, null")
+		lines.append(f"  br i1 %mh{id}, label %mu_hit{id}, label %mu_miss{id}")
+		lines.append(f"mu_hit{id}:")
+		lines.append(f"  %mo{id} = load {vty}, ptr %mp{id}")
+		lines.append(f"  %mn{id} = call {vty} %mfp{id}(ptr %mep{id}, {vty} %mo{id})")
+		lines.append(f"  store {vty} %mn{id}, ptr %mp{id}")
+		lines.append(f"  br label %mu_done{id}")
+		lines.append(f"mu_miss{id}:")
+		lines.append(f"  %mm{id} = call {vty} %mfp{id}(ptr %mep{id}, {vty} %v{iv})")
+		lines.append(f"  %mv{id} = alloca {vty}")
+		lines.append(f"  store {vty} %mm{id}, ptr %mv{id}")
+		lines.append(
+			f"  call void @msrt_map_add(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mv{id})"
+		)
+		lines.append(f"  br label %mu_done{id}")
+		lines.append(f"mu_done{id}:")
 		return true
 	}
 
@@ -2983,6 +3026,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_clear(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_remove(ptr, ptr, ptr, ptr)")
+		lines.append("declare ptr @msrt_map_get_ptr(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_copy(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_keys(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_values(ptr, ptr, ptr, ptr)")
@@ -3144,9 +3188,9 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
 		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
 		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
-		"msrt_map_clear", "msrt_map_remove", "msrt_map_copy", "msrt_map_keys",
-		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
-		"msrt_map_drop", "msrt_obj_drop"
+		"msrt_map_clear", "msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy",
+		"msrt_map_keys", "msrt_map_values", "msrt_string_free", "msrt_bytes_drop",
+		"msrt_list_drop", "msrt_map_drop", "msrt_obj_drop"
 	] {
 		declared[rt_sym] = true
 	}

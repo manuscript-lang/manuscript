@@ -19,6 +19,7 @@ import (
 	MirFunc from "@mir/mir.ms",
 	is_binary_val_op,
 	is_extra_pair_val_op,
+	is_extra_triple_val_op,
 	is_unary_val_op,
 	operands_of from "@mir/operands.ms",
 )
@@ -70,6 +71,14 @@ export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Vo
 	if op == MOP_FIELD_SET {
 		ex := f.b[i].to_int()
 		f.extra[ex + 1] = resolve_subst(subst, f.extra[ex + 1])
+		return
+	}
+
+	if is_extra_triple_val_op(op) {
+		f.a[i] = resolve_subst(subst, f.a[i])
+
+		ex := f.b[i].to_int()
+		for k in 0..3 { f.extra[ex + k] = resolve_subst(subst, f.extra[ex + k]) }
 		return
 	}
 
@@ -199,6 +208,16 @@ export fn clone_inst_into(
 	if op == MOP_CLOSURE {
 		dst.a[di] = la
 		dst.b[di] = remap_val(inst_map, rb)
+		return
+	}
+
+	if is_extra_triple_val_op(op) {
+		ex := rb.to_int()
+		nex := dst.push_extra(remap_val(inst_map, src.extra[ex]))
+		dst.push_extra(remap_val(inst_map, src.extra[ex + 1]))
+		dst.push_extra(remap_val(inst_map, src.extra[ex + 2]))
+		dst.a[di] = remap_val(inst_map, la)
+		dst.b[di] = nex
 		return
 	}
 

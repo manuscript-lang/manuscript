@@ -140,6 +140,7 @@ export MOP_DROP UInt8 := 107  // a=local_id, b=flag_local_id or MIR_NONE, ty=dro
 // The stack-depth protocol (the opt depth pass inserts both; see
 // design/proposals/self-hosted-stack-growth.md).
 export MOP_STACK_LOW UInt8 := 108  // a=headroom bytes, b=0 (ty=MIR_TY_BOOL): the stack pointer is within a of the segment limit
+export MOP_MAP_UPDATE UInt8 := 110  // a=map_ptr_val, b=extra_idx -> [key_val, initial_val, change_fn_val] (ty=MIR_TY_VOID): one probe; the change runs on the value in place
 export MOP_TASK_GROW UInt8 := 109  // a=closure_val {fn, env} (ty=MIR_TY_VOID): run fn(env) on a new stack segment
 
 export type MirStruct {

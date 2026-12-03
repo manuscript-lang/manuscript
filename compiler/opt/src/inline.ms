@@ -30,6 +30,7 @@ import (
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_MAP_GET,
+	MOP_MAP_UPDATE,
 	MOP_MOD_CHK,
 	MOP_MUL_CHK,
 	MOP_NEG_CHK,
@@ -84,6 +85,7 @@ fn callee_can_fault(f MirFunc) Bool {
 				or op == MOP_LIST_POP
 				or op == MOP_LIST_REPEAT
 				or op == MOP_MAP_GET
+				or op == MOP_MAP_UPDATE
 				or op == MOP_STR_SLICE
 				or op == MOP_STR_REPEAT
 				or op == MOP_BYTES_VIEW

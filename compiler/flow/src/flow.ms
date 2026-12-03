@@ -76,6 +76,7 @@ import (
 	HK_MAP_NEW,
 	HK_MAP_REMOVE,
 	HK_MAP_SET,
+	HK_MAP_UPDATE,
 	HK_MAP_VALUES,
 	HK_MATCH,
 	HK_MOD_CHECKED,
@@ -503,6 +504,15 @@ fn var Builder.expr(id UInt32) Void {
 		ex := rhs.to_int()
 		self.operand(self.hir.extra[ex], USE_READ)
 		self.operand(self.hir.extra[ex + 1], USE_TAKE)
+		self.operand(lhs, USE_MUTATE)
+		return
+	}
+
+	if tag == HK_MAP_UPDATE {
+		ex := rhs.to_int()
+		self.operand(self.hir.extra[ex], USE_READ)
+		self.operand(self.hir.extra[ex + 1], USE_TAKE)
+		self.operand(self.hir.extra[ex + 2], USE_READ)
 		self.operand(lhs, USE_MUTATE)
 		return
 	}
