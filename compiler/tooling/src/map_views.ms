@@ -408,7 +408,12 @@ fn expand(
 		node.kids.append(expand(model, callee, level + 1, path, x))
 	}
 
-	for e in f.external {
+	// The standard calls that carry effects come first, then the plain ones, which
+	// print together as one `uses:` line.
+	var listed = f.external.filter(e => model.library_effects.contains(e))
+	listed.extend(f.external.filter(e => not model.library_effects.contains(e)))
+
+	for e in listed {
 		if x.view == "errors" { break }
 
 		effects := model.library_effects.get(e) or []

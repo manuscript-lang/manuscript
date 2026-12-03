@@ -3709,6 +3709,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				}
 
 				if builtin_res != HIR_NONE {
+					cx.hir.operations[builtin_res] = f"{type_show(cx.hir, rty)}.{mname}"
 					if tmp_def != HIR_NONE {
 						return cx.emit_block_expr(
 							cx.hir.ty(builtin_res),
@@ -3716,6 +3717,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 							span,
 						)
 					}
+
 					return builtin_res
 				}
 			}

@@ -244,6 +244,9 @@ export type HirModule {
 	source_line_starts List[List[UInt32]] = []
 	// The `file::name` of each test of a test build, by test index.
 	test_names List[String] = []
+	// The standard operation a node performs when the checker resolved a call to a
+	// built-in method: the receiver's type and the method, as `String.clone`, by node.
+	operations Map[UInt32, String] = Map[UInt32, String]()
 }
 
 export fn hir_module_new() HirModule {

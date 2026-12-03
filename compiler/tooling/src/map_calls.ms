@@ -2,8 +2,7 @@
 // which standard functions it uses, read from the checker's HIR (src/tooling/facts.c).
 import (
 	declared_effects from "./doc_comment.ms",
-	guide_file, name_of from "./guide_text.ms",
-	callee_at, tag_at, type_at, type_indexes from "./lint_types.ms",
+	guide_file from "./guide_text.ms",
 	MapFact,
 	MapModel,
 	Parsed,
@@ -14,12 +13,14 @@ import (
 	attach_ownership from "./map_ownership.ms",
 	HK_CALL,
 	HK_ENUM_INIT,
+	HK_IFACE_CALL,
 	HK_PRINT,
 	HK_RES_ERR,
 	HK_RES_OK,
 	HK_STRUCT_INIT,
+	HirFunc,
 	HirModule from "@hir/hir.ms",
-	NK_CALL, NK_CALL_EXPR, NK_MEMBER from "@syntax/ast.ms",
+	type_show from "@hir/type_show.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )
 
@@ -32,6 +33,24 @@ fn module_stem(path String) String {
 	}
 	if stem.ends_with(".ms") { stem = stem.slice(0, stem.length() - 3) }
 	return stem
+}
+
+// How a standard function is shown: `module.name` for a function, `Receiver.name` for a
+// method (the receiver's checked type as shown, as for a built-in operation).
+fn callee_label(hir HirModule, callee HirFunc, stem String) String {
+	// The checker names a method `m3__Type__name`, and an instance of a generic one
+	// `m3__Type__M5__name`.
+	pieces := callee.name.split("__").filter(
+		p => not (
+			p.starts_with("M")
+			and p.slice(1, p.length()).parse_int() != null
+		)
+	)
+	if pieces.length() < 3 or callee.param_types.is_empty() {
+		return f"{stem}.{written_name(callee.name)}"
+	}
+
+	return f"{type_show(hir, callee.param_types[0])}.{pieces[pieces.length() - 1]}"
 }
 
 // The fact of `file` whose declaration holds `offset`, or -1.
@@ -119,7 +138,7 @@ fn attach_calls(
 		} else {
 			""
 		}
-		label := f"{stem}.{written_name(callee.name)}"
+		label := callee_label(hir, callee, stem)
 		add_unique(model.facts[owner].external, label)
 
 		if cfile < graph.modules.length() {
@@ -141,7 +160,7 @@ fn attach_calls(
 		}
 	}
 
-	attach_operations(model, graph, hir, paths)
+	attach_operations(model, hir, paths)
 	spread_effects(model)
 
 	for i in 0..model.facts.length() {
@@ -150,61 +169,42 @@ fn attach_calls(
 	}
 }
 
-// The standard operations a project callable uses by their written calls, as C labels
-// them: `Receiver.name` for a method or built-in operation (the receiver's checked type
-// as shown), and the type for a value built by a constructor (`Shape(1, 1)`,
-// `Failure.Bad(..)`, `ok(..)`). A method the project declares is a call edge instead.
-fn attach_operations(
-	var model MapModel,
-	graph ProjectGraph,
-	hir HirModule,
-	paths List[String],
-) Void {
-	indexes := type_indexes(hir)
+// A call through an interface value: the interface as shown and the method the checker
+// resolved (`HttpExchange.upgrade`).
+fn interface_label(hir HirModule, node Int) String {
+	callee := hir.funcs[hir.extra[hir.b[node].to_int() + 1].to_int()]
+	pieces := callee.name.split("__")
+	return f"{type_show(hir, hir.tys[hir.a[node].to_int()])}.{pieces[pieces.length() - 1]}"
+}
 
-	for m in graph.modules {
-		at := m.id.to_int()
-		if m.is_stdlib or paths[at].is_empty() or at >= indexes.length() { continue }
-
-		ast := m.ast
-		index := indexes[at]
-
-		for n in 1..ast.tags.length() {
-			node := n.to_uint32() or 0
-			tag := ast.tag(node)
-			if tag != NK_CALL_EXPR and tag != NK_CALL { continue }
-
-			site := ast.span(node)
-			owner := owner_of(model, paths[at], site.start.to_int())
-			if owner < 0 { continue }
-
-			hir_tag := tag_at(index, site.start, site.end)
-			shown := type_at(index, site.start, site.end)
-
-			if (
-				hir_tag == HK_STRUCT_INIT
-				or hir_tag == HK_ENUM_INIT
-				or hir_tag == HK_RES_OK
-				or hir_tag == HK_RES_ERR
-			) {
-				if not shown.is_empty() { add_unique(model.facts[owner].external, shown) }
-				continue
-			}
-
-			if tag != NK_CALL_EXPR or callee_at(index, site.start, site.end) != null { continue }
-
-			callee := ast.lhs(node)
-			if ast.tag(callee) != NK_MEMBER { continue }
-
-			receiver := ast.span(ast.lhs(callee))
-			receiver_type := type_at(index, receiver.start, receiver.end)
-			if receiver_type.is_empty() { continue }
-
-			add_unique(
-				model.facts[owner].external,
-				f"{receiver_type}.{name_of(ast, ast.rhs(callee))}",
-			)
+// The standard operations a project callable uses, as C labels them: `Receiver.name`
+// for a built-in method (the checker records the resolved operation on its node), and
+// the node's type for a value built by a constructor (`Shape(1, 1)`, `Failure.Bad(..)`,
+// `ok(..)`). A method the project declares is a call edge instead.
+fn attach_operations(var model MapModel, hir HirModule, paths List[String]) Void {
+	for n in 1..hir.tags.length() {
+		tag := hir.tags[n]
+		built := (
+			tag == HK_STRUCT_INIT
+			or tag == HK_ENUM_INIT
+			or tag == HK_RES_OK
+			or tag == HK_RES_ERR
+		)
+		label := if built {
+			type_show(hir, hir.tys[n])
+		} else if tag == HK_IFACE_CALL {
+			interface_label(hir, n)
+		} else {
+			(hir.operations.get(n.to_uint32() or 0) or "").clone()
 		}
+		if label.is_empty() { continue }
+
+		site := hir.spans[n]
+		file := site.file.to_int()
+		if file >= paths.length() or paths[file].is_empty() { continue }
+
+		owner := owner_of(model, paths[file], site.start.to_int())
+		if owner >= 0 { add_unique(model.facts[owner].external, label) }
 	}
 }
 
