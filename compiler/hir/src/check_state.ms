@@ -169,6 +169,15 @@ export type Checker {
 	known_callees Map[String, UInt32] = Map[String, UInt32]()
 	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
+	// Inside a lambda body: its result is not the enclosing function's.
+	in_lambda Bool = false
+	// The statement being checked follows a bare `void`, which drops its value on
+	// purpose.
+	after_void Bool = false
+	// The block of the function body being checked: its last call is a statement, while
+	// the last call of any other block may be the value of an `if` or `match`.
+	body_block UInt32 = 0
+	value_tail Bool = false
 	stdlib_root String = ""
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
