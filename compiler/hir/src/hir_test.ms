@@ -1436,3 +1436,20 @@ test "checks Bytes negative indexing, Map index fault, BytesBuilder.set, and Res
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 	expect_true(hir.funcs.any(f => f.name == "msrt_panic"))?
 }
+
+test "generic record constructor infers through nested type shapes and checks arguments once" {
+	src := """
+		type Bag[T] {
+			items List[T]
+			mapper fn(Int) Int
+		}
+
+		fn demo() Int {
+			b := Bag([1, 2, 3], x => x + 1)
+			return b.items.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+	expect_equal(hir.funcs.length(), 2)?
+}

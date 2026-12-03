@@ -1919,6 +1919,7 @@ fn infer_generic_struct(
 	base_sid UInt32,
 	call_ast Ast,
 	call_ex Int,
+	var prechecked Map[Int, UInt32],
 ) UInt32 {
 	bi := base_sid.to_int()
 	if bi >= cx.struct_decl_nodes.length() { return base_sid }
@@ -1969,11 +1970,25 @@ fn infer_generic_struct(
 		ft_node := decl_ast.extra[sex + 2 + slot * 3 + 1]
 		if ft_node == AST_NONE { continue }
 
+		val_tag := call_ast.tag(val_a)
+		if (
+			val_tag == NK_NULL_LIT
+			or val_tag == NK_LAMBDA
+			or (val_tag == NK_LIST_LIT and call_ast.rhs(val_a) == 0)
+			or (val_tag == NK_MAP_LIT and call_ast.rhs(val_a) == 0)
+		) {
+			continue
+		}
+
 		saved_diags := cx.hir.diags.length()
 		arg_h := check_expr(cx, call_ast, val_a)
 		aty := cx.hir.ty(arg_h)
+		had_err := cx.hir.diags.length() > saved_diags
 		while cx.hir.diags.length() > saved_diags {
 			void cx.hir.diags.pop()
+		}
+		if not had_err and arg_h != HIR_NONE and aty != TY_ERROR {
+			prechecked[ai] = arg_h
 		}
 		infer_type_bindings(cx, decl_ast, mi, ft_node, aty, tparam_set, inferred)
 	}
@@ -4978,6 +4993,7 @@ fn resolve_call_args(
 	decl_mod_id Int = -1,
 	decl_node UInt32 = AST_NONE,
 	is_struct Bool = false,
+	prechecked Map[Int, UInt32] = Map[Int, UInt32](),
 ) List[UInt32] {
 	argc := ast.extra[ex].to_int()
 	total := param_names.length() - skip
@@ -5038,8 +5054,11 @@ fn resolve_call_args(
 		p_idx := skip + slot
 		pty := param_types[p_idx]
 		is_var := p_idx < param_is_var.length() and param_is_var[p_idx]
+		cached := prechecked.get(ai)
 		arg_h := if is_var {
 			check_var_expr(cx, ast, val_ast, pty, param_names[p_idx], span.clone())
+		} else if cached != null {
+			coerce_expr(cx, cached or HIR_NONE, pty, span.clone())
 		} else if ast.tag(val_ast) == NK_LAMBDA and is_fn_ty(pty) {
 			check_lambda(cx, ast, val_ast, pty, span.clone())
 		} else {
@@ -5345,8 +5364,9 @@ fn check_call(
 			}
 		}
 
+		var prechecked = Map[Int, UInt32]()
 		if target_sid == s_id {
-			target_sid = infer_generic_struct(cx, s_id, ast, ex)
+			target_sid = infer_generic_struct(cx, s_id, ast, ex, prechecked)
 		}
 
 		st := cx.hir.structs[target_sid.to_int()].clone()
@@ -5374,6 +5394,7 @@ fn check_call(
 			s_mod,
 			s_decl,
 			true,
+			prechecked,
 		)
 		hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 
