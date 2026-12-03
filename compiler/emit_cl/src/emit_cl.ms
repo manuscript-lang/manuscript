@@ -379,6 +379,10 @@ export fn emit_cranelift_object_with_debug(
 	var fn_ids = List[UInt32]()
 	var main_idx = -1
 
+	// Two functions may share a source name (the same method of two instances); each
+	// still needs a symbol of its own.
+	var symbols = Set[String]()
+
 	for i in 0..module.funcs.length() {
 		f := module.funcs[i]
 
@@ -397,7 +401,11 @@ export fn emit_cranelift_object_with_debug(
 		if f.name == "main" { main_idx = i }
 
 		sig := declare_internal_sig(c, module, f)
-		fid := ms_cl_declare_func(c, f"ms_fn_{f.name}", sig, CL_LOCAL)
+		base := f"ms_fn_{f.name}"
+		symbol := if symbols.contains(base) { f"{base}.{i}" } else { base }
+		symbols.add(symbol.clone())
+
+		fid := ms_cl_declare_func(c, symbol, sig, CL_LOCAL)
 		ms_cl_func_name(c, fid, f.name)
 		fn_ids.append(fid)
 	}

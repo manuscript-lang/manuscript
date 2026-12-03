@@ -1,7 +1,10 @@
 // Packed Structure-of-Arrays MIR (~13 bytes/instruction + side extra pool + cold
 // spans). Instruction 0 is MIR_NONE. Every block holds a contiguous slice of
 // instructions plus one terminator.
-import Span, span_none from "@syntax/span.ms"
+import (
+	TY_NEVER from "@hir/types.ms",
+	Span, span_none from "@syntax/span.ms",
+)
 
 export MIR_NONE UInt32 := 0
 export MIR_TY_VOID UInt32 := 1
@@ -339,6 +342,15 @@ export fn mir_result_err(m MirModule, ty UInt32) UInt32 {
 	return m.error_struct_ty
 }
 
+// The type code generation sees for a checker type: a call that never returns (`Never`)
+// has no value, so it is `Void`. Without this one rule a native such as `msrt_panic` is
+// declared with two signatures, one per spelling of its result, and a back end that
+// declares each native once keeps whichever came first.
+export fn mir_ty_of(ty UInt32) UInt32 {
+	if ty == TY_NEVER { return MIR_TY_VOID }
+	return ty
+}
+
 export fn mir_func_new(
 	move name String,
 	exported Bool,
@@ -352,7 +364,7 @@ export fn mir_func_new(
 		is_extern: false,
 		param_count: param_count,
 		local_types: local_types,
-		ret_type: ret_type,
+		ret_type: mir_ty_of(ret_type),
 		ops: [],
 		tys: [],
 		a: [],
@@ -412,7 +424,7 @@ fn var MirFunc.push_extra(val UInt32) UInt32 {
 fn var MirFunc.emit(blk UInt32, op UInt8, ty, a, b UInt32, move span Span) UInt32 {
 	id := self.ops.length().to_uint32() or 0
 	self.ops.append(op)
-	self.tys.append(ty)
+	self.tys.append(mir_ty_of(ty))
 	self.a.append(a)
 	self.b.append(b)
 	self.spans.append(span)
