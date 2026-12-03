@@ -6,7 +6,11 @@ import (
 	begin_alias,
 	finish_alias,
 	resolved_alias from "./check_alias.ms",
-	hashable, not_hashable, unmet_member_bound from "./check_bounds.ms",
+	hashable,
+	missing_member_parameter,
+	not_hashable,
+	unmet_clone,
+	unmet_member_bound from "./check_bounds.ms",
 	report_duplicate_argument,
 	report_extra_argument,
 	report_missing_argument,
@@ -5317,6 +5321,32 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					)
 				} else if (
 					is_list_ty(rty)
+					and missing_member_parameter(
+						cx,
+						rty,
+						mname,
+						margs.length(),
+					) != null
+				) {
+					missing := (
+						missing_member_parameter(
+							cx,
+							rty,
+							mname,
+							margs.length(),
+						)
+						or ""
+					).split("\t")
+					report_missing_argument(
+						cx,
+						span.clone(),
+						missing[0],
+						missing[1],
+						written_callee(ast, ast.lhs(node)),
+					)
+					return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+				} else if (
+					is_list_ty(rty)
 					and unmet_member_bound(
 						cx,
 						rty,
@@ -5576,8 +5606,21 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			}
 
 			if mname == "clone" and not cx.is_free_type_variable(rty) {
-				cx.hir.cloned_nodes.append(recv_val)
-				return recv_val
+				unmet := unmet_clone(cx, rty)
+
+				if unmet == null {
+					cx.hir.cloned_nodes.append(recv_val)
+					return recv_val
+				}
+
+				report_unknown_member(
+					cx,
+					span.clone(),
+					rty,
+					mname,
+					unmet: unmet.clone(),
+				)
+				return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 			}
 
 			if is_struct_ty(rty) {
