@@ -211,6 +211,9 @@ export type MirFunc {
 	// returns: the stack check of a function whose code moved to `<name>.body`. The call
 	// reuses the frame, so the check is not a frame of its own in a fault trace.
 	tail_callee Int = -1
+	// What a fault trace calls the function when its name does not say (a lambda):
+	// empty otherwise.
+	display String = ""
 	local_is_ptr List[Bool] = []
 	scopes List[MirScope] = []
 	// The scope of each instruction, as long as the last instruction that has one; a
