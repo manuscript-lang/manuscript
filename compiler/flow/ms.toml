@@ -1,0 +1,7 @@
+[project]
+name = "compiler-flow"
+source = "src"
+
+[dependencies]
+"@syntax" = { path = "../syntax" }
+"@hir" = { path = "../hir" }
