@@ -201,7 +201,7 @@ export fn load_checked_overlay(
 // ms: allow_effect std.fs.read
 export fn load_checked(file String, tests Bool) CheckedProject! {
 	manifest := file.ends_with("ms.toml") and tests
-	graph := load_input(file, manifest, not exists(file.clone()).get_or(true))?
+	graph := load_input(file, manifest, not exists(file.clone())?)?
 	hir := if manifest {
 		check_project_hir_tests(graph.clone())
 	} else {
@@ -254,6 +254,8 @@ fn manifest_place(path String, offset Int) ManifestPlace {
 
 	text := raw.get().into_string() or ""
 	table := build_line_table(text)
+
+	// an offset is a byte position in the file, never negative
 	at := table.line_col(offset.to_uint32() or 0)
 	return ManifestPlace(at.clone(), render_snippet(table, at.clone(), at, false))
 }
@@ -297,8 +299,11 @@ fn CheckedInput.failed() Bool => self.failure != null or not self.diags.is_empty
 
 // ms: allow_effect std.env.read
 fn load_failure(file String, missing Bool, message String) LoadFailure {
-	shown := if missing and not is_absolute(file) {
-		join([working_directory().get_or(""), file.clone()])
+	// The path is only shown: when the working directory cannot be read, the path stays
+	// as given.
+	cwd := working_directory()
+	shown := if missing and not is_absolute(file) and not cwd.is_error() {
+		join([cwd.get(), file.clone()])
 	} else {
 		file.clone()
 	}
@@ -312,7 +317,18 @@ fn load_failure(file String, missing Bool, message String) LoadFailure {
 export fn check_input(file String, all_std Bool) CheckedInput {
 	// A manifest names the whole project: its sources and its discovered tests.
 	manifest := file.ends_with("ms.toml")
-	missing := not exists(file.clone()).get_or(true)
+	found := exists(file.clone())
+
+	if found.is_error() {
+		message := f"cannot check whether {file} exists: {found.err().message}"
+		return CheckedInput(
+			file.clone(),
+			manifest,
+			LoadFailure(file.clone(), file.clone(), message, ""),
+		)
+	}
+
+	missing := not found.get()
 	graph_res := load_input(file, manifest, missing)
 
 	if graph_res.is_error() {
@@ -427,6 +443,7 @@ export fn render_input(input CheckedInput, json_mode, with_text Bool) CheckRepor
 			failure.message,
 			failure.snippet,
 			failure.at,
+			// an offset is a byte position in the file, never negative
 			failure.offset.to_uint32() or 0,
 			json_mode,
 			with_text,

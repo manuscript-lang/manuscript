@@ -83,7 +83,7 @@ fn diff_failed(message String) DiffOutcome {
 	return DiffOutcome(status: 2)
 }
 
-fn present(path String) Bool => exists(path.clone()).get_or(false)
+fn present(path String) Bool! => exists(path.clone())
 
 fn read_text(path String) String? {
 	raw := read_file(path.clone()).wait()
@@ -277,9 +277,9 @@ fn run_map(given MapOptions) Int! {
 
 	project := loaded.get().clone()
 	root := if manifest {
-		dirname(canonicalize(options.file.clone()).get_or(options.file.clone()))
+		dirname(canonicalize(options.file.clone())?)
 	} else {
-		working_directory().get_or("")
+		working_directory()?
 	}
 	model := map_project(project.graph.clone(), project.hir.clone(), root)
 	var changes PageChanges? = null

@@ -8,7 +8,9 @@ import (
 HEAD := "fn a() Int => 1\nfn b() Int => 3\n"
 PATCH := "--- a/src/main.ms\n+++ b/src/main.ms\n@@ -1,2 +1,2 @@\n fn a() Int => 1\n-fn b() Int => 2\n+fn b() Int => 3\n"
 
-fn here(path String) Bool => path == "/p/src/main.ms"
+fn here(path String) Bool! => ok(path == "/p/src/main.ms")
+
+fn unreadable(path String) Bool! => error(Error("permission denied"))
 
 fn text_of(
 	path String
@@ -46,4 +48,10 @@ test "skips a file that is not a source" {
 	setup := diff_setup(parsed.files, "/p", here, text_of)
 	expect_equal(setup.input.sources, 0)?
 	expect_equal(setup.input.insertions, 1)?
+}
+
+test "a path that cannot be checked fails the setup with its message" {
+	parsed := diff_parse(PATCH)
+	setup := diff_setup(parsed.files, "/p", unreadable, text_of)
+	expect_equal(setup.error, "src/main.ms: permission denied")?
 }
