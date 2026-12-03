@@ -17,6 +17,7 @@ import (
 	NS_ELEM_DESC,
 	NS_ERR_SLOT,
 	NS_KEY_DESC,
+	NS_VALUE_DESC,
 	NS_VAL_DESC from "@natives/native_sigs.ms",
 )
 
@@ -58,6 +59,11 @@ export fn described_type(
 	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
 
 	return ret
+}
+
+// Whether `kind` is a type descriptor the compiler passes ahead of an operand.
+export fn is_desc_kind(kind Int) Bool {
+	return kind == NS_VALUE_DESC or is_collection_desc(kind)
 }
 
 // Whether `kind` asks for the descriptor of a collection's element, key or value.
