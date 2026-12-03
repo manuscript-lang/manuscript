@@ -83,3 +83,25 @@ test "lists a constant with the type the checker gave it" {
 	expect_equal(limit[0].signature, "LIMIT Int")?
 	expect_equal(ratio[0].signature, "RATIO Float")?
 }
+
+test "lists an alias with the type it names" {
+	root := temporary_directory("ms-search-alias-test-")?
+	write_file(
+		join([root.clone(), "ms.toml"]),
+		"[project]\nname = \"sample\"\nsource = \"./src\"\nentry = \"./src/main.ms\"\n",
+	).wait()?
+	create_directory(join([root.clone(), "src"]))?
+	write_file(
+		join([root.clone(), "src", "main.ms"]),
+		"type Id = Int\n\ntype Rows = List[Id]\n\nfn main() Id {\n\treturn 1\n}\n",
+	).wait()?
+
+	graph := load_project_with_tests(join([root.clone(), "ms.toml"]))?
+	hir := check_project_hir_tests(graph.clone())
+	model := map_project(graph.clone(), hir.clone(), root.clone())
+	id := project_matches(graph.clone(), hir.clone(), model.clone(), root.clone(), "Id")
+	rows := project_matches(graph, hir, model, root.clone(), "Rows")
+	void remove(root, true)
+	expect_equal(id[0].signature, "Id Int")?
+	expect_equal(rows[0].signature, "Rows List[Int]")?
+}

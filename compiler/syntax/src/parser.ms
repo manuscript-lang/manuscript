@@ -1121,6 +1121,7 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 			rhs,
 			Span(self.file, start, self.cur_span().end),
 		)
+		self.ast.add_type_params(alias_id, tparams)
 		if exported { self.ast.exported_aliases.append(alias_id) }
 		return alias_id
 	}

@@ -2,9 +2,11 @@
 
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
+	register_module_aliases, resolved_alias from "./check_alias.ms",
 	eval_const_int from "./check_const.ms",
 	check_constants from "./check_constants.ms",
 	populate_enum_cases from "./check_decl.ms",
+	check_alias_decl,
 	check_block,
 	check_expr,
 	check_expr_expected,
@@ -38,7 +40,7 @@ import (
 	HK_RETURN,
 	HK_STRUCT_INIT,
 	HK_STR_LIT,
-	HirConstType,
+	HirDeclType,
 	HirEnum,
 	HirFunc,
 	HirModule,
@@ -81,6 +83,7 @@ import (
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
 	NK_TEST_DECL,
+	NK_TYPE_ALIAS,
 	NK_TYPE_DECL,
 	NK_TYPE_REF from "@syntax/ast.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
@@ -237,8 +240,15 @@ fn register_project_structs(
 
 	cx.mod_struct_scopes = []
 	cx.mod_enum_scopes = []
+	cx.mod_alias_scopes = []
+
+	mod_aliases := (0..graph.modules.length()).map(
+		mi => register_module_aliases(cx, mi, graph.modules[mi].ast)
+	)
 
 	for mi in 0..graph.modules.length() {
+		cx.mod_alias_scopes.append(load_import_structs(graph, mi, mod_aliases))
+
 		var scope = load_import_structs(graph, mi, mod_structs)
 		if cx.hir.error_struct_ty != TY_ERROR and scope.get("Error") == null {
 			scope["Error"] = cx.hir.error_struct_ty - TY_STRUCT_BASE
@@ -277,6 +287,7 @@ fn register_project_structs(
 		mod := graph.modules[mi]
 		cx.struct_index = cx.mod_struct_scopes[mi].clone()
 		cx.enum_index = cx.mod_enum_scopes[mi].clone()
+		cx.alias_index = cx.mod_alias_scopes[mi].clone()
 
 		for decl in mod.ast.decls {
 			tag := mod.ast.tag(decl)
@@ -285,6 +296,19 @@ fn register_project_structs(
 				ename := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
 				eid := mod_enums[mi].get(ename) or 0
 				populate_enum_cases(cx, mod.ast, decl, eid)
+				continue
+			}
+
+			if tag == NK_TYPE_ALIAS {
+				aid := mod_aliases[mi].get(mod.ast.strings.get(mod.ast.lhs(decl)))
+
+				if aid != null {
+					if not mod.is_stdlib and mod.ast.type_params(decl).is_empty() {
+						check_type_node_unknowns(cx, mod.ast, mod.ast.rhs(decl))
+					}
+					check_alias_decl(cx, aid)
+				}
+
 				continue
 			}
 
@@ -459,6 +483,7 @@ fn register_project_funcs(
 		mod := graph.modules[mi]
 		cx.struct_index = cx.mod_struct_scopes[mi].clone()
 		cx.enum_index = cx.mod_enum_scopes[mi].clone()
+		cx.alias_index = cx.mod_alias_scopes[mi].clone()
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(decl) == NK_INTERFACE_DECL {
@@ -717,6 +742,7 @@ fn load_module_scope(
 		cx.struct_index["Error"] = cx.hir.error_struct_ty - TY_STRUCT_BASE
 	}
 	cx.enum_index = mod_enums[mi].clone()
+	cx.alias_index = cx.mod_alias_scopes[mi].clone()
 	cx.consts = mod_consts[mi].clone()
 	cx.const_types = mod_const_types[mi].clone()
 	cx.const_exprs = mod_const_exprs[mi].clone()
@@ -747,9 +773,9 @@ fn load_module_scope(
 }
 
 // Records the checked type of each constant `mod` declares: the one written, else the
-// type of its value. Checking the value again adds nothing the program uses, so the
-// diagnostics it repeats are dropped.
-fn record_const_types(var cx Checker, mod Module, known Map[String, UInt32]) Void {
+// type of its value, and the target of each alias without parameters. Checking a value
+// again adds nothing the program uses, so the diagnostics it repeats are dropped.
+fn record_decl_types(var cx Checker, mod Module, known Map[String, UInt32]) Void {
 	ast := mod.ast
 	diags := cx.hir.diags.length()
 	cx.locals.clear()
@@ -761,6 +787,18 @@ fn record_const_types(var cx Checker, mod Module, known Map[String, UInt32]) Voi
 	cx.moved_locals.clear()
 
 	for decl in ast.decls {
+		if ast.tag(decl) == NK_TYPE_ALIAS {
+			name := ast.strings.get(ast.lhs(decl)).clone()
+			aid := cx.mod_alias_scopes[mod.id.to_int()].get(name)
+			if aid == null { continue }
+
+			target := resolved_alias(cx, aid)
+			if target != null {
+				cx.hir.alias_types.append(HirDeclType(mod.id, name, target))
+			}
+			continue
+		}
+
 		if ast.tag(decl) != NK_CONST_DECL { continue }
 
 		name := ast.strings.get(ast.lhs(decl)).clone()
@@ -775,7 +813,7 @@ fn record_const_types(var cx Checker, mod Module, known Map[String, UInt32]) Voi
 			ty = cx.hir.ty(value)
 		}
 
-		cx.hir.const_types.append(HirConstType(mod.id, name, ty))
+		cx.hir.const_types.append(HirDeclType(mod.id, name, ty))
 	}
 
 	while cx.hir.diags.length() > diags {
@@ -808,7 +846,7 @@ fn check_all_defaults(
 			mod_const_exprs,
 		)
 		cx.type_subst = Map[String, UInt32]()
-		if not mod.is_stdlib { record_const_types(cx, mod, mod_const_types[mi]) }
+		if not mod.is_stdlib { record_decl_types(cx, mod, mod_const_types[mi]) }
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(

@@ -217,10 +217,15 @@ export type HirFunc {
 	raw_ret_type UInt32 = 0
 	// What the extern's failures name as their subject (`filesystem`).
 	status_domain String = "runtime"
+	// A function value's adapter: the function it forwards to, or -1. Every function
+	// value takes its environment first, so a plain function used as a value is reached
+	// through one adapter of this kind, shared by every reference to it.
+	adapter_of Int = -1
 }
 
-// The checked type of a module-level constant, by the module's file index and the name.
-export type HirConstType {
+// The checked type of a module-level constant or of a type alias's target, by the
+// module's file index and the name.
+export type HirDeclType {
 	file UInt32
 	name String
 	ty UInt32
@@ -271,7 +276,9 @@ export type HirModule {
 	operations Map[UInt32, String] = Map[UInt32, String]()
 	// The type of each constant a project module declares, written or taken from its
 	// value.
-	const_types List[HirConstType] = []
+	const_types List[HirDeclType] = []
+	// The target of each alias without parameters a project module declares.
+	alias_types List[HirDeclType] = []
 	// Calls the checker built that no source wrote: the call a function reference
 	// wraps (`handler: echo`), which is a use of the function, not a call.
 	synthetic_calls List[UInt32] = []
