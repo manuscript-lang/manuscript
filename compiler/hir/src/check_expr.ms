@@ -2035,6 +2035,7 @@ fn infer_generic_fn_call(
 	var lambda_args = List[UInt32]()
 	var lambda_nodes = List[UInt32]()
 	var holes = List[UInt32]()
+	var arg_failed = false
 	var pos_idx = 0
 
 	// A method of a built-in generic reads the receiver's own parameters from the
@@ -2084,6 +2085,9 @@ fn infer_generic_fn_call(
 		saved_diags := cx.hir.diags.length()
 		arg_h := check_expr(cx, call_ast, val_a)
 		aty := cx.hir.ty(arg_h)
+		if cx.hir.diags.length() > saved_diags or cx.has_error_ty(aty) {
+			arg_failed = true
+		}
 		while cx.hir.diags.length() > saved_diags {
 			void cx.hir.diags.pop()
 		}
@@ -2137,7 +2141,9 @@ fn infer_generic_fn_call(
 			targs.append(bound)
 		} else if k < infos.length() and infos[k].default != AST_NONE {
 			targs.append(resolve_in_module(cx, mi, callee_ast, infos[k].default))
-		} else if call_span != null {
+		// Only a call with a lambda parameter waiting on the type argument reports it:
+		// generic enum arguments bind nothing yet, so reporting those would be false.
+		} else if call_span != null and not holes.is_empty() {
 			unbound.append(tparams[k].clone())
 			targs.append(TY_ERROR)
 		} else {
@@ -2145,7 +2151,8 @@ fn infer_generic_fn_call(
 		}
 	}
 
-	if call_span != null and not unbound.is_empty() {
+	// An argument that already failed explains an unbound type argument.
+	if call_span != null and not unbound.is_empty() and not arg_failed {
 		report_uninferred_type_arguments(
 			cx,
 			call_ast,
