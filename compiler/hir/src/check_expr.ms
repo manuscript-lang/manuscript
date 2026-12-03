@@ -2301,6 +2301,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		id := cx.declare_local(name, ity, tag == NK_VAR)
+		head := ast.let_head_spans.get(node)
+		if head != null { cx.let_fix_spans[id] = head.clone() }
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
 	}
 
@@ -2353,12 +2355,22 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		id := found
+
 		if not cx.local_mut[id.to_int()] {
-			cx.report(
-				span.clone(),
-				"MS3060",
-				f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'",
-			)
+			message := f"cannot assign immutable binding {name}; declare it with 'var {name} = ...' instead of '{name} := ...'"
+			head := cx.let_fix_spans.get(id)
+
+			if head != null {
+				cx.report_with_fix(
+					span.clone(),
+					"MS3060",
+					message,
+					head.clone(),
+					f"var {name} =",
+				)
+			} else {
+				cx.report(span.clone(), "MS3060", message)
+			}
 		}
 
 		lty := cx.local_types[id.to_int()]

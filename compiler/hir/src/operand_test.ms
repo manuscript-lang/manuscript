@@ -74,3 +74,11 @@ test "constant division by zero and overflow always fault" {
 	fine := check_ast(parse(0, "fn f(a Int) Int {\n\treturn a / 2 + 1\n}\n"))
 	expect_equal(fine.diags.length(), 0)?
 }
+
+test "assigning to an immutable binding offers var as the fix" {
+	hir := check_ast(parse(0, "fn f() Void {\n\tvalue := 1\n\tvalue = 2\n}\n"))
+	expect_equal(hir.diags.length(), 1)?
+	expect_true(hir.diags[0].has_fix)?
+	expect_equal(hir.diags[0].fix_replacement, "var value =")?
+	expect_equal(hir.diags[0].fix_span.end - hir.diags[0].fix_span.start, 8)?
+}

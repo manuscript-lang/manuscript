@@ -2381,15 +2381,19 @@ fn var Parser.parse_stmt() UInt32 {
 		and self.peek_at(1) == TK_COLON_EQ
 	) {
 		name_id := self.intern_advance()
+		head := Span(self.file, start, self.cur_span().end)
+		head_end := self.tok_span(self.pos).end
 		self.pos += 1
 
 		init := self.parse_expr(1)
-		return self.ast.add_node(
+		let_node := self.ast.add_node(
 			NK_LET,
 			name_id,
 			init,
 			Span(self.file, start, self.cur_span().end),
 		)
+		self.ast.let_head_spans[let_node] = Span(self.file, head.start, head_end)
+		return let_node
 	}
 
 	// Check typed binding `name Type := expr` via lookahead

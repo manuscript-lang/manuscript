@@ -241,7 +241,6 @@ check diagnostics/names/testmutationrejections-2
 check diagnostics/names/testmutationrejections-3
 check diagnostics/names/testmutationrejections-4
 check diagnostics/names/testmutationrejections-5
-check diagnostics/names/testmutationrejections-6
 check diagnostics/names/testnamedimports-4
 check diagnostics/names/testnativedefaultsarecheckedinparameterscope-3
 check diagnostics/names/testnativedefaultsarecheckedinparameterscope-4
@@ -738,7 +737,6 @@ check diagnostics/types/testdiagnosticsstatecauseandfix-30
 check diagnostics/types/testdiagnosticsstatecauseandfix-31
 check diagnostics/types/testdiagnosticsstatecauseandfix-33
 check diagnostics/types/testdiagnosticsstatecauseandfix-35
-check diagnostics/types/testdiagnosticsstatecauseandfix-5
 check diagnostics/types/testdiagnosticsstatecauseandfix-7
 check diagnostics/types/testdiagnosticsstatecauseandfix-9
 check diagnostics/types/testdisjointimplementations-1
@@ -775,7 +773,6 @@ check diagnostics/types/testmaptransformcontracts-3
 check diagnostics/types/testmaptransformcontracts-4
 check diagnostics/types/testmissingtypeargumenthintretainsknownarguments-1
 check diagnostics/types/testmutationrejections-10
-check diagnostics/types/testmutationrejections-8
 check diagnostics/types/testnativedefaultsarecheckedinparameterscope-2
 check diagnostics/types/testnativedefaultsarecheckedinparameterscope-5
 check diagnostics/types/testnativedefaultsarecheckedinparameterscope-6
@@ -825,16 +822,11 @@ check diagnostics/types/unsigned-uint64-reject
 check diagnostics/types/var-entry-borrow-overlap
 check diagnostics/types/var-function-for-reader-function
 check diagnostics/types/var-parameter-moved-out
-check lang/fuzz/types/seed-0001
-check lang/fuzz/types/seed-0009
 check lang/fuzz/types/seed-0011
 check lang/fuzz/types/seed-0020
 check lang/fuzz/types/seed-0023
 check lang/fuzz/types/seed-0024
-check lang/fuzz/types/seed-0025
-check lang/fuzz/types/seed-0027
 check lang/fuzz/types/seed-0031
-check lang/fuzz/types/seed-0036
 check lang/fuzz/types/seed-0038
 check lang/fuzz/types/seed-0042
 check lang/fuzz/types/seed-0049
@@ -855,7 +847,6 @@ check lang/fuzz/types/seed-0088
 check lang/fuzz/types/seed-0089
 check lang/fuzz/types/seed-0091
 check lang/fuzz/types/seed-0092
-check lang/fuzz/types/seed-0093
 check lang/fuzz/types/seed-0095
 check lang/fuzz/types/seed-0098
 check lang/fuzz/types/seed-0101
@@ -863,8 +854,6 @@ check lang/fuzz/types/seed-0104
 check lang/fuzz/types/seed-0105
 check lang/fuzz/types/seed-0106
 check lang/fuzz/types/seed-0107
-check lang/fuzz/types/seed-0110
-check lang/fuzz/types/seed-0111
 check lang/fuzz/types/seed-0115
 check lang/fuzz/types/seed-0122
 check lang/fuzz/types/seed-0125
@@ -883,8 +872,6 @@ check lang/fuzz/types/seed-0164
 check lang/fuzz/types/seed-0165
 check lang/fuzz/types/seed-0167
 check lang/fuzz/types/seed-0169
-check lang/fuzz/types/seed-0172
-check lang/fuzz/types/seed-0174
 check lang/fuzz/types/seed-0175
 check lang/fuzz/types/seed-0176
 check lang/fuzz/types/seed-0180
@@ -900,7 +887,6 @@ check lang/fuzz/types/seed-0209
 check lang/fuzz/types/seed-0213
 check lang/fuzz/types/seed-0216
 check lang/fuzz/types/seed-0218
-check lang/fuzz/types/seed-0220
 check lang/fuzz/types/seed-0221
 check lang/fuzz/types/seed-0222
 check lang/fuzz/types/seed-0223
@@ -908,11 +894,9 @@ check lang/fuzz/types/seed-0224
 check lang/fuzz/types/seed-0225
 check lang/fuzz/types/seed-0227
 check lang/fuzz/types/seed-0232
-check lang/fuzz/types/seed-0237
 check lang/fuzz/types/seed-0243
 check lang/fuzz/types/seed-0244
 check lang/fuzz/types/seed-0245
-check lang/fuzz/types/seed-0246
 check lang/fuzz/types/seed-0247
 check lang/projects/error-boundaries-conformance-test
 check lang/projects/library

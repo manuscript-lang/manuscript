@@ -165,6 +165,8 @@ export type Checker {
 	stdlib_root String = ""
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
+	// `name :=` of each immutable local, for the fix on an assignment to it.
+	let_fix_spans Map[UInt32, Span] = Map[UInt32, Span]()
 }
 
 export fn checker_new() Checker => Checker(
@@ -939,6 +941,26 @@ fn Checker.find_field(sty UInt32, field_name String) Int {
 
 fn var Checker.report(move span Span, code, message String) Void {
 	self.hir.diags.append(Diagnostic("type", span, message.clone(), code: code.clone()))
+}
+
+fn var Checker.report_with_fix(
+	move span Span,
+	code,
+	message String,
+	move fix_span Span,
+	replacement String,
+) Void {
+	self.hir.diags.append(
+		Diagnostic(
+			"type",
+			span,
+			message.clone(),
+			code: code.clone(),
+			has_fix: true,
+			fix_span: fix_span,
+			fix_replacement: replacement.clone(),
+		)
+	)
 }
 
 fn var Checker.report_resolution(move span Span, code, message String) Void {
