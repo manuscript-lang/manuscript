@@ -74,4 +74,6 @@ export type FnOwnFacts {
 export type OwnResult {
 	funcs List[FnOwnFacts]
 	diags List[Diagnostic]
+	// By function id: whether a call may park the task or post a fault.
+	parks List[Bool] = []
 }

@@ -6,6 +6,7 @@ import (
 
 	mark_inst_operands, mark_live from "./ops.ms",
 	MIR_NONE,
+	MOP_ADD,
 	MOP_AND,
 	MOP_BCONST,
 	MOP_BRIF,
@@ -36,6 +37,7 @@ import (
 	MOP_MAP_LEN,
 	MOP_MAP_NEW,
 	MOP_MAP_VALUES,
+	MOP_MUL,
 	MOP_NOT,
 	MOP_NULL,
 	MOP_OR,
@@ -55,12 +57,16 @@ import (
 	MOP_STR_SPLIT,
 	MOP_STR_TRIM,
 	MOP_STR_VIEW_BYTES,
+	MOP_SUB,
 	MirFunc from "@mir/mir.ms",
 )
 
-fn is_pure_op(op UInt8) Bool {
+export fn is_pure_op(op UInt8) Bool {
 	if (
 		op == MOP_ICONST
+		or op == MOP_ADD
+		or op == MOP_SUB
+		or op == MOP_MUL
 		or op == MOP_BCONST
 		or op == MOP_SCONST
 		or op == MOP_LOCAL_LOAD
