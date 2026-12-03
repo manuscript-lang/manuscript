@@ -121,3 +121,5 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A call reports the type arguments it leaves unbound](a-call-reports-the-type-arguments-it-leaves-unbound.md): MS3080 with C's `make[T, Int]` wording; silent after another error.
 - [An unknown-member hint follows C's order](an-unknown-member-hint-follows-cs-order.md): `member_hint.ms` ports habits, synonyms and the member lists.
 - [A call names its callee as written](a-call-names-its-callee-as-written.md): `values.map`, `m.add` in argument errors; ownership diagnostics are `late`.
+- [An unknown case and a missing arm are worded as in C](an-unknown-case-and-a-missing-arm-are-worded-as-in-c.md): payload names in the arms, sorted case lists, Result members.
+- [An unresolved import names the path that failed](an-unresolved-import-names-the-path-that-failed.md): `looked for` is the first missing part; one report per project.

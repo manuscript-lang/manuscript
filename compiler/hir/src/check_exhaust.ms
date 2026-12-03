@@ -3,6 +3,8 @@
 import (
 	find_enum_case from "./check_helpers.ms",
 	Checker from "./check_state.ms",
+	HirEnum from "./hir.ms",
+	suggest_list from "./suggest.ms",
 	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_INT,
@@ -45,6 +47,31 @@ fn pattern_name(ast Ast, pattern UInt32) String {
 	return ""
 }
 
+// `'Add(left, right) => ...'`: the arm that matches case `i` of `en`.
+fn arm_text(en HirEnum, i Int) String {
+	count := en.case_field_types[i].length()
+	if count == 0 { return f"'{en.case_names[i]} => ...'" }
+
+	first := en.case_flat_offsets[i].to_int()
+	fields := (first..first + count).map(k => en.flat_field_names[k].clone()).join(", ")
+	return f"'{en.case_names[i]}({fields}) => ...'"
+}
+
+// MS3050: the missing cases sorted, and up to 12 arms that would cover them.
+fn report_missing_arms(
+	var cx Checker,
+	move span Span,
+	missing,
+	arms List[String],
+) Void {
+	more := if arms.length() > 12 { ", ..." } else { "" }
+	cx.report(
+		span,
+		"MS3050",
+		f"non-exhaustive match; missing cases: {suggest_list(missing, 12)}, or add a final '_ => ...' arm; add the arms {arms.take(12).join(", ")}{more}",
+	)
+}
+
 fn is_wildcard_pattern(ast Ast, pattern UInt32) Bool {
 	return ast.tag(pattern) == NK_IDENT and pattern_name(ast, pattern) == "_"
 }
@@ -81,12 +108,8 @@ export fn check_match_exhaustiveness(
 		).map(i => (en.case_names[i].clone()))
 		if missing.is_empty() { return }
 
-		arms := missing.map(name => f"'{name} => ...'").join(", ")
-		cx.report(
-			span,
-			"MS3050",
-			f"non-exhaustive match; missing cases: {missing.join(", ")}, or add a final '_ => ...' arm; add the arms {arms}",
-		)
+		arms := (0..seen.length()).filter(i => not seen[i]).map(i => arm_text(en, i))
+		report_missing_arms(cx, span, missing, arms)
 		return
 	}
 
@@ -117,12 +140,7 @@ export fn check_match_exhaustiveness(
 		}
 		if missing.is_empty() { return }
 
-		arms := missing.map(name => f"'{name} => ...'").join(", ")
-		cx.report(
-			span,
-			"MS3050",
-			f"non-exhaustive match; missing cases: {missing.join(", ")}, or add a final '_ => ...' arm; add the arms {arms}",
-		)
+		report_missing_arms(cx, span, missing, missing.map(name => f"'{name} => ...'"))
 		return
 	}
 
@@ -154,12 +172,10 @@ export fn check_match_exhaustiveness(
 		}
 		if missing.is_empty() { return }
 
-		arms := missing.map(name => f"'{name} => ...'").join(", ")
-		cx.report(
-			span,
-			"MS3050",
-			f"non-exhaustive match; missing cases: {missing.join(", ")}, or add a final '_ => ...' arm; add the arms {arms}",
+		arms := missing.map(
+			name => if name == "ok" { "'ok(value) => ...'" } else { "'error(cause) => ...'" }
 		)
+		report_missing_arms(cx, span, missing, arms)
 		return
 	}
 
