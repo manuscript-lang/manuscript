@@ -48,6 +48,7 @@ import (
 	MOP_STACK_LOW,
 	MOP_STR_SPLIT_AT,
 	MOP_STR_SPLIT_FRAME,
+	MOP_STR_VIEW,
 	MOP_SUB,
 	MOP_SUB_CHK,
 	MOP_TASK_GROW,
@@ -62,6 +63,7 @@ import (
 
 fn op_name(op UInt8) String {
 	if op == MOP_LIST_CONST_VIEW { return "list.const.view" }
+	if op == MOP_STR_VIEW { return "str.view" }
 	if op == MOP_STR_SPLIT_AT { return "str.split.at" }
 	if op == MOP_STR_SPLIT_FRAME { return "str.split.frame" }
 	if op == MOP_BIT_AND { return "and" }

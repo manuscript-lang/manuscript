@@ -167,6 +167,7 @@ export MOP_FFLOOR UInt8 := 131
 export MOP_FCEIL UInt8 := 132
 export MOP_FTRUNC UInt8 := 133
 export MOP_STR_SPLIT_AT UInt8 := 136  // a=str_val, b=extra_idx -> [sep_val, at_val] (ty=String): the piece of a split that starts at byte `at`, a view
+export MOP_STR_VIEW UInt8 := 137  // a=str_val, b=extra_idx -> [start_val, end_val] (ty=String): a borrowed part of the text, nothing copied
 export MOP_STR_SPLIT_FRAME UInt8 := 135  // a=str_val, b=sep_val (ty=List[String]): a split whose pieces go to a frame buffer when few
 
 // Whether `op` is a scalar operation on two operands (`MOP_BIT_AND` through

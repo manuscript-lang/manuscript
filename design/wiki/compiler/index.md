@@ -91,6 +91,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Calls through a known closure become direct calls](known-closure-calls-become-direct-calls.md): a closure built and called in one function inlines; leftover `unwinding` tests go; the stack-check wrapper is not a trace frame.
 - [A list or map of optionals answers the optional itself](a-list-or-map-of-optionals-answers-the-optional-itself.md): `pop` and `get` do not wrap a flattened optional.
 - [A self-referencing optional is one pointer to a block](a-self-referencing-optional-is-one-pointer-to-a-block.md): `boxed_opts`; objgraph builds on both back ends.
+- [List take and slice results alias their source](list-take-and-slice-results-must-be-cloned-before-the-source-drops.md): clone before the source drops; this broke fusion for four fuzz seeds.
 - [Dropping the stack-check add does not speed fib](dropping-the-stack-check-add-does-not-speed-fib.md): -5.5% instructions, no wall-time gain; do not build the guard gap.
 - [A trace names a closure by its enclosing function](a-trace-names-a-closure-by-its-enclosing-function.md): `MirFunc.display`; `__fnref_` adapters are not frames.
 - [A list read once fuses into the loop that builds it](a-list-read-once-fuses-into-its-builder-loop.md): `opt/fuse.ms` removes the temporary lists of `map`/`filter`/`sum` chains.
@@ -113,3 +114,4 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Match arms share one value type](match-arms-share-one-value-type.md): `arms_disagree` reports an arm of another kind.
 - [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
 - [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.
+- [`String.view` borrows the text](string-view-borrows-the-text.md): `HK_STR_VIEW` calls `msrt_string_view`; a long view is no longer copied.

@@ -67,6 +67,7 @@ export HK_STR_CLONE UInt8 := 66  // a=str_expr, b=0 (ty=TY_STRING)
 export HK_STR_CONTAINS UInt8 := 67  // a=haystack, b=needle (ty=TY_BOOL)
 export HK_STR_STARTS_WITH UInt8 := 68  // a=str, b=prefix (ty=TY_BOOL)
 export HK_STR_ENDS_WITH UInt8 := 69  // a=str, b=suffix (ty=TY_BOOL)
+export HK_STR_VIEW UInt8 := 135  // a=str, b=extra_idx -> [start, end] (ty=TY_STRING): a borrowed part of the text, nothing copied
 export HK_STR_SLICE UInt8 := 70  // a=str, b=extra_idx -> [start, end] (ty=TY_STRING)
 export HK_INT_TO_STR UInt8 := 71  // a=int_expr, b=0 (ty=TY_STRING)
 export HK_LIST_NEW UInt8 := 72  // a=0, b=0 (ty=List[T])
