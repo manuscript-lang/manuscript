@@ -139,11 +139,11 @@ import (
 	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
 	PURITY_TOTAL from "./hir.ms",
+	report_unknown_member from "./member_hint.ms",
 	check_type_node_unknowns,
 	is_prelude_type_name,
 	report_ambiguous_case,
-	report_unknown_binding,
-	report_unknown_member from "./resolve_diag.ms",
+	report_unknown_binding from "./resolve_diag.ms",
 	declared_name, type_show from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
@@ -4323,7 +4323,13 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			bm := try_bound_method(cx, ast, lhs_ast, target, tty, fname, whole)
 			if bm != HIR_NONE { return bm }
 
-			report_unknown_member(cx, span.clone(), tty, fname)
+			report_unknown_member(
+				cx,
+				span.clone(),
+				tty,
+				fname,
+				ast.tag(lhs_ast) == NK_MEMBER,
+			)
 			return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
 		}
 
