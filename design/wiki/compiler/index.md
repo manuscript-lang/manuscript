@@ -95,4 +95,5 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, same error type, standalone `?`, dropped Result calls.
 - [Every type has a type descriptor made from its layout](every-type-has-a-descriptor-from-its-layout.md): function, nullable, result and promise values no longer use the `Int` descriptor; Release map lookups missed.
 - [A match needs a matchable scrutinee](a-match-needs-a-matchable-scrutinee.md): `unmatchable` scrutinee types; no fallthrough report in a body with errors.
+- [LLVM compare and sort helpers are defined only where used](llvm-helpers-are-defined-only-where-used.md): `emit_scalar_cmps`/`emit_sort_thunks` run after the bodies and skip unused ones.
 - [Calls through function values leave out no argument](calls-through-function-values-miss-no-arguments.md): positional missing-argument message; literals with defaults are lenient.
