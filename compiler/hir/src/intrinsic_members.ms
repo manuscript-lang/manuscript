@@ -56,6 +56,31 @@ fn is_ordered(receiver String) Bool {
 	)
 }
 
+// The names of the functions the prelude's core module declares on the generic type
+// `head` (`Result`, `Optional`): `fn Result[T, E].get_or`.
+export fn declared_methods(stdlib_root, head String) List[String] {
+	var names = List[String]()
+	if stdlib_root.is_empty() { return names }
+
+	text := bundled_source(stdlib_root, "core/core.ms")
+	if text.is_empty() { return names }
+
+	ast := parse(0, text)
+
+	for decl in ast.decls {
+		if ast.tag(decl) != NK_FN_DECL { continue }
+
+		receiver := fn_receiver(ast, decl)
+		open := receiver.index_of("[") or receiver.length()
+		written := receiver.slice(0, open)
+		if written != head { continue }
+
+		names.append(ast.strings.get(ast.lhs(decl)).clone())
+	}
+
+	return names
+}
+
 // The names of the operations the standard library declares for `receiver` (`String`,
 // `Int32`), which are all primitives: the interfaces of `core/intrinsics.ms` and the
 // functions
@@ -90,10 +115,6 @@ export fn intrinsic_members(stdlib_root, receiver String) List[String] {
 		for k in 0..ast.extra[ex + 1].to_int() {
 			member := ast.extra[ex + 2 + k]
 			name := ast.strings.get(ast.lhs(member)).clone()
-
-			// A primitive is copied, so it has no `clone`.
-			if name == "clone" { continue }
-
 			names.append(name)
 		}
 	}

@@ -5,7 +5,7 @@
 // synonym or a near name). Port of src/compiler/check/members.c.
 import (
 	Checker from "./check_state.ms",
-	intrinsic_members from "./intrinsic_members.ms",
+	declared_methods, intrinsic_members from "./intrinsic_members.ms",
 	emit_point_resolution from "./resolve_diag.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
 	type_show from "./type_show.ms",
@@ -62,8 +62,14 @@ fn member_names(cx Checker, ty UInt32) List[String] {
 		names.extend(intrinsic_members(cx.stdlib_root, head))
 		names.extend(declared_on(cx, head))
 
-		// A String is its own text, so `to_string` is not listed.
-		if ty == TY_STRING { names = names.filter(n => n != "to_string") }
+		// A primitive is copied, so it has no `clone`; a String is its own text, so
+		// `to_string` is not listed.
+		names = names.filter(
+			n => (
+				n != "clone"
+				and not (ty == TY_STRING and n == "to_string")
+			)
+		)
 	} else if ty == TY_BOOL {
 		names.extend(["compare", "to_string"])
 	} else if ty == TY_BYTES {
@@ -75,9 +81,9 @@ fn member_names(cx Checker, ty UInt32) List[String] {
 	} else if is_set_ty(ty) {
 		names.extend(declared_on(cx, "Set"))
 	} else if is_result_ty(ty) {
-		names.extend(declared_on(cx, "Result"))
+		names.extend(declared_methods(cx.stdlib_root, "Result"))
 	} else if is_nullable_ty(ty) {
-		names.extend(declared_on(cx, "Optional"))
+		names.extend(declared_methods(cx.stdlib_root, "Optional"))
 	}
 
 	return names
@@ -328,6 +334,30 @@ export fn report_unknown_member(
 		} else {
 			Span(0, 0, 0)
 		},
+		"",
+	)
+}
+
+// MS2001 for `Type.case` (`call` false) or `Type.case(...)` where the enum has no such
+// case: its cases are listed, and a bare name adds that a payload case needs the call.
+export fn report_unknown_case(
+	var cx Checker,
+	move span Span,
+	enum_name,
+	case_name String,
+	cases List[String],
+	call Bool,
+) Void {
+	kind := if call { "unknown alternative case" } else { "unknown or non-nullary alternative case" }
+	tail := if call { "" } else { " (cases with payloads need call syntax)" }
+	emit_point_resolution(
+		cx,
+		span.file,
+		span.start,
+		"MS2001",
+		f"{kind} {case_name} of {enum_name}; cases: {suggest_list(cases, 12)}{tail}",
+		false,
+		Span(0, 0, 0),
 		"",
 	)
 }

@@ -139,7 +139,7 @@ import (
 	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
 	PURITY_TOTAL from "./hir.ms",
-	report_unknown_member from "./member_hint.ms",
+	report_unknown_case, report_unknown_member from "./member_hint.ms",
 	check_type_node_unknowns,
 	is_prelude_type_name,
 	report_ambiguous_case,
@@ -4300,10 +4300,13 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					return enum_case_node(cx, ety, ex, span)
 				}
 
-				cx.report_resolution(
+				report_unknown_case(
+					cx,
 					span.clone(),
-					"MS2001",
-					f"unknown enum case `{ename}.{fname}`",
+					ename,
+					fname,
+					cx.hir.enums[eid.to_int()].case_names.clone(),
+					false,
 				)
 				return cx.hir.add_node(HK_ENUM_INIT, TY_ERROR, 0, 0, span)
 			}
@@ -4588,10 +4591,13 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					cidx := find_enum_case(en, mname)
 
 					if cidx < 0 {
-						cx.report_resolution(
+						report_unknown_case(
+							cx,
 							span.clone(),
-							"MS2001",
-							f"unknown enum case `{ename}.{mname}`",
+							ename,
+							mname,
+							en.case_names.clone(),
+							true,
 						)
 						return cx.hir.add_node(HK_ENUM_INIT, TY_ERROR, 0, 0, span)
 					}
