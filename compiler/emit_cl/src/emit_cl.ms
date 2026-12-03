@@ -11,6 +11,7 @@ import (
 	ms_cl_block_new,
 	ms_cl_block_param,
 	ms_cl_call,
+	ms_cl_cold,
 	ms_cl_copy,
 	ms_cl_declare_data,
 	ms_cl_declare_func,
@@ -263,6 +264,9 @@ fn emit_cl_func(
 	}
 
 	blks := (0..f.blocks.length()).map(_i => ms_cl_block_new(b))
+	for bi in 0..f.blocks.length() {
+		if f.blocks[bi].cold { ms_cl_cold(b, blks[bi]) }
+	}
 	ms_cl_jump(b, blks[0], empty)
 
 	vals := [0.to_uint32() or 0].repeated(f.ops.length())
