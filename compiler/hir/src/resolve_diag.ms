@@ -3,28 +3,11 @@
 // Resolution diagnostic formatters & import validation: MS2001 (unknown
 // binding/type/member, prelude reuse), MS2002 (imports), MS2003 (redundant prelude).
 // Ports
-// src/compiler/check/{names_hint,names_habit,resolve,members,import_errors,import_fix}.c.
+// src/compiler/check/{names_hint,names_habit,resolve,import_errors,import_fix}.c.
 import (
 	Checker from "./check_state.ms",
-	intrinsic_members from "./intrinsic_members.ms",
 	ensure_std_exports from "./std_exports.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
-	TY_BOOL,
-	TY_BYTES,
-	TY_STRING,
-	TY_VOID,
-	enum_idx,
-	is_enum_ty,
-	is_float_type,
-	is_int_type,
-	is_list_ty,
-	is_map_ty,
-	is_nullable_ty,
-	is_result_ty,
-	is_struct_ty,
-	nullable_inner,
-	struct_idx,
-	type_display from "./types.ms",
 	AST_NONE,
 	Ast,
 	NK_CONST_DECL,
@@ -289,7 +272,7 @@ fn lookup_type_habit(name String) String? {
 	return null
 }
 
-fn emit_point_resolution(
+export fn emit_point_resolution(
 	var cx Checker,
 	file,
 	off UInt32,
@@ -742,136 +725,6 @@ fn unmangle_name(mangled String) String {
 	return rest
 }
 
-fn show_receiver_ty(cx Checker, ty UInt32) String {
-	if is_result_ty(ty) {
-		ok_s := show_receiver_ty(cx, cx.result_ok(ty))
-		err_ty := cx.result_err(ty)
-		if err_ty == cx.hir.error_struct_ty { return f"{ok_s}!" }
-
-		return f"Result[{ok_s}, {show_receiver_ty(cx, err_ty)}]"
-	}
-
-	if is_nullable_ty(ty) { return f"{show_receiver_ty(cx, nullable_inner(ty))}?" }
-
-	if is_struct_ty(ty) {
-		idx := struct_idx(ty)
-		if idx >= 0 and idx < cx.hir.structs.length() {
-			return unmangle_name(cx.hir.structs[idx].name)
-		}
-	}
-
-	if is_enum_ty(ty) {
-		idx := enum_idx(ty)
-		if idx >= 0 and idx < cx.hir.enums.length() {
-			return unmangle_name(cx.hir.enums[idx].name)
-		}
-	}
-
-	return type_display(ty)
-}
-
-export fn report_unknown_member(
-	var cx Checker,
-	move span Span,
-	recv_ty UInt32,
-	member String,
-) Void {
-	tname := show_receiver_ty(cx, recv_ty)
-	var members = List[String]()
-
-	if is_struct_ty(recv_ty) {
-		idx := struct_idx(recv_ty)
-
-		if idx >= 0 and idx < cx.hir.structs.length() {
-			st := cx.hir.structs[idx]
-			members.extend(st.field_names.clone())
-
-			prefix := f"{st.name}__"
-			for fk in cx.fn_names() {
-				if fk.starts_with(prefix) {
-					members.append(fk.slice(prefix.length(), fk.length()))
-				}
-			}
-		}
-	} else if is_enum_ty(recv_ty) {
-		idx := enum_idx(recv_ty)
-
-		if idx >= 0 and idx < cx.hir.enums.length() {
-			en := cx.hir.enums[idx]
-			prefix := f"{en.name}__"
-			for fk in cx.fn_names() {
-				if fk.starts_with(prefix) {
-					members.append(fk.slice(prefix.length(), fk.length()))
-				}
-			}
-		}
-	} else if is_int_type(recv_ty) or is_float_type(recv_ty) or recv_ty == TY_STRING {
-		members.extend(intrinsic_members(cx.stdlib_root, tname))
-
-		prefix := f"{tname}__"
-		for fk in cx.fn_names() {
-			if fk.starts_with(prefix) {
-				members.append(fk.slice(prefix.length(), fk.length()))
-			}
-		}
-
-		// A String is its own text, so `to_string` is not listed.
-		if recv_ty == TY_STRING {
-			members = members.filter(n => n != "to_string")
-		}
-	} else if recv_ty == TY_BOOL {
-		members.extend(["compare", "to_string"])
-	} else if recv_ty == TY_BYTES {
-		members.extend(
-			[
-				"decode_utf8", "get", "is_empty", "length", "slice", "to_string"
-			]
-		)
-	} else if is_list_ty(recv_ty) {
-		members.extend(
-			[
-				"all", "any", "append", "append_all", "clone", "concat", "contains",
-				"distinct", "drop", "extend", "filter", "find", "first", "get",
-				"is_empty", "join", "last", "length", "map", "pop", "remove", "reverse",
-				"reversed", "slice", "sort", "sorted", "take"
-			]
-		)
-	} else if is_map_ty(recv_ty) {
-		members.extend(
-			[
-				"add", "clear", "clone", "contains", "entries", "get", "is_empty",
-				"keys", "length", "remove", "values"
-			]
-		)
-	}
-
-	var hint = ""
-
-	if recv_ty == TY_VOID or members.is_empty() {
-		hint = "; this type has no fields or operations"
-	} else {
-		near := suggest_closest(member, members)
-		avail := available_members(members, member)
-
-		if near != null {
-			hint = f"; did you mean '{near}'?{avail}"
-		} else {
-			hint = avail
-		}
-	}
-
-	emit_point_resolution(
-		cx,
-		span.file,
-		span.start,
-		"MS2001",
-		f"unknown or ambiguous member {member} on {tname}{hint}",
-		false,
-		Span(0, 0, 0),
-		"",
-	)
-}
-
 fn find_word_in_range(source String, start, end Int, word String) Int {
 	bytes := source.view_bytes()
 	wlen := word.length()
@@ -1303,20 +1156,4 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 			}
 		}
 	}
-}
-
-// C's wording for the member list: everything up to 40 names, otherwise the
-// names sharing the written name's first letter and the total count.
-fn available_members(members List[String], member String) String {
-	total := members.distinct().length()
-	all := f"; available: {suggest_list(members, 40)}"
-	if total <= 40 {
-		return all
-	}
-
-	first := member.slice(0, 1)
-	same := members.filter(n => n.starts_with(first))
-	if same.is_empty() { return all }
-
-	return f"; available starting with '{first}': {suggest_list(same, same.length() + 1)}; {total} members in total"
 }
