@@ -104,6 +104,7 @@ import (
 	MOP_LIST_JOIN,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
+	MOP_LIST_NEW_CAP,
 	MOP_LIST_POP,
 	MOP_LIST_REMOVE,
 	MOP_LIST_REPEAT,
@@ -1040,6 +1041,24 @@ fn emit_list_op(
 ) Bool {
 	if op == MOP_LIST_NEW {
 		lines.append(f"  %v{id} = insertvalue %MsList zeroinitializer, i64 0, 1")
+		return true
+	}
+
+	if op == MOP_LIST_NEW_CAP {
+		// A reserve is a hint: below 0 it reserves nothing, past 2^27 items it is
+		// capped.
+		ety := llvm_ty(module, list_elem_ty(module, ty))
+		lines.append(
+			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
+		)
+		lines.append(f"  %c0{id} = call i64 @llvm.smax.i64(i64 %v{a}, i64 0)")
+		lines.append(f"  %c1{id} = call i64 @llvm.smin.i64(i64 %c0{id}, i64 134217728)")
+		lines.append(f"  %gh{id} = alloca %MsList")
+		lines.append(f"  store %MsList zeroinitializer, ptr %gh{id}")
+		lines.append(
+			f"  call void @ms_list_reserve(ptr %gh{id}, i64 %sz{id}, i64 %c1{id})"
+		)
+		lines.append(f"  %v{id} = load %MsList, ptr %gh{id}")
 		return true
 	}
 
@@ -3386,6 +3405,8 @@ export fn emit_llvm_ir(module MirModule) String {
 	var lines = List[String]()
 	lines.append("declare void @exit(i32) noreturn")
 	lines.append("declare ptr @llvm.frameaddress.p0(i32)")
+	lines.append("declare i64 @llvm.smax.i64(i64, i64)")
+	lines.append("declare i64 @llvm.smin.i64(i64, i64)")
 	lines.extend(SCALAR_INTRINSICS.clone())
 	lines.append("declare void @msrt_task_grow(ptr, ptr) cold")
 	for w in ["i8", "i16", "i32", "i64"] {
@@ -3510,6 +3531,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare i8 @msrt_bytes_index_of_byte(ptr, i64, i64, ptr)")
 		lines.append("declare void @msrt_bytes_view(ptr, i64, i64, ptr)")
 		lines.append("declare ptr @ms_list_extend_grow(ptr, i64, i64)")
+		lines.append("declare void @ms_list_reserve(ptr, i64, i64)")
 		lines.append("declare i8 @msrt_list_join_fast(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_copy(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_extend(ptr, ptr, ptr)")
@@ -3714,13 +3736,13 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
 		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
 		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
-		"msrt_bytes_view", "ms_list_extend_grow", "msrt_list_join_fast",
-		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove", "msrt_list_insert",
-		"msrt_list_repeat", "msrt_list_sort_ints", "msrt_list_sort_in_place",
-		"msrt_map_add", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
-		"msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
-		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
-		"msrt_map_drop", "msrt_obj_drop"
+		"msrt_bytes_view", "ms_list_extend_grow", "ms_list_reserve",
+		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
+		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
+		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
+		"msrt_map_clear", "msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy",
+		"msrt_map_keys", "msrt_map_values", "msrt_string_free", "msrt_bytes_drop",
+		"msrt_list_drop", "msrt_map_drop", "msrt_obj_drop"
 	] {
 		declared[rt_sym] = true
 	}

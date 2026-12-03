@@ -23,6 +23,7 @@ import (
 	MOP_ICONST,
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_GET,
+	MOP_LIST_NEW_CAP,
 	MOP_LIST_SORT,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -430,4 +431,18 @@ test "a read-only split keeps its pieces in the frame" {
 	expect_true(ir.contains("alloca [8 x %MsString]"))?
 	expect_true(ir.contains("call void @msrt_string_split_view_into("))?
 	expect_true(not ir.contains("call void @msrt_string_split_view("))?
+}
+
+test "a list that reserves room is built with its capacity" {
+	var f = mir_func_new("reserve_demo", false, 1, [MIR_TY_INT], MIR_TY_INT)
+	bb := f.new_block()
+	n := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 0, 0, span_none())
+	_l := f.emit(bb, MOP_LIST_NEW_CAP, MIR_TY_LIST_BASE, n, 0, span_none())
+	z := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
+	f.terminate(bb, MOP_RET, z, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(funcs: [f], list_elems: [MIR_TY_INT], uses_runtime: true)
+	)
+	expect_true(ir.contains("call void @ms_list_reserve("))?
 }
