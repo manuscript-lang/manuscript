@@ -99,6 +99,7 @@ import (
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
 	HK_STR_TRIM,
+	HK_STR_VIEW,
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_WHILE,
@@ -1989,7 +1990,7 @@ export fn emit_str_method(
 			a1 := args[1]
 			hex := cx.hir.push_extra(a0)
 			_e := cx.hir.push_extra(a1)
-			return cx.hir.add_node(HK_STR_SLICE, TY_STRING, recv_val, hex, span)
+			return cx.hir.add_node(HK_STR_VIEW, TY_STRING, recv_val, hex, span)
 		}
 
 		return recv_val

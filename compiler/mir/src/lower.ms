@@ -1,6 +1,6 @@
 // HIR -> packed SoA MIR lowering with explicit CFG blocks and checked arithmetic ops.
 import (
-	boxed_enums from "./boxing.ms",
+	boxed_enums, boxed_opts from "./boxing.ms",
 	name_closures from "./display.ms",
 	MIR_NONE,
 	MIR_TY_RESULT_BASE,
@@ -111,6 +111,7 @@ import (
 	MOP_STR_SPLIT_AT,
 	MOP_STR_STARTS_WITH,
 	MOP_STR_TRIM,
+	MOP_STR_VIEW,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB_CHK,
 	MOP_UNWINDING,
@@ -242,6 +243,7 @@ import (
 	HK_STR_SPLIT,
 	HK_STR_STARTS_WITH,
 	HK_STR_TRIM,
+	HK_STR_VIEW,
 	HK_STR_VIEW_BYTES,
 	HK_SUB_CHECKED,
 	HK_TRY,
@@ -1410,14 +1412,15 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		return self.func.emit(self.cur, op, ty, v, 0, span)
 	}
 
-	if tag == HK_STR_SLICE {
+	if tag == HK_STR_SLICE or tag == HK_STR_VIEW {
 		sv := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
 		st_v := self.lower_expr(hir, hir.extra[ex])
 		en_v := self.lower_expr(hir, hir.extra[ex + 1])
 		mex := self.func.push_extra(st_v)
 		_e := self.func.push_extra(en_v)
-		return self.func.emit(self.cur, MOP_STR_SLICE, ty, sv, mex, span)
+		op := if tag == HK_STR_VIEW { MOP_STR_VIEW } else { MOP_STR_SLICE }
+		return self.func.emit(self.cur, op, ty, sv, mex, span)
 	}
 
 	if tag == HK_LIST_NEW {
@@ -3231,5 +3234,6 @@ export fn lower_hir_with_own(
 	for i in 0..boxed.length() {
 		module.enums[i].boxed = boxed[i]
 	}
+	module.boxed_opts = boxed_opts(module)
 	return module
 }

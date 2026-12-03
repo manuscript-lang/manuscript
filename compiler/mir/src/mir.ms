@@ -169,6 +169,7 @@ export MOP_FTRUNC UInt8 := 133
 export MOP_STR_SPLIT_AT UInt8 := 136  // a=str_val, b=extra_idx -> [sep_val, at_val] (ty=String): the piece of a split that starts at byte `at`, a view
 export MOP_STR_APPEND UInt8 := 138  // a=str_val (taken: grown in place when it owns its block), b=str_val (ty=String): a + b where a dies
 export MOP_STR_JOIN_GROW UInt8 := 139  // a=0, b=extra_idx -> [n, part0, ...] (ty=String): a join whose first part is a string it takes and grows
+export MOP_STR_VIEW UInt8 := 137  // a=str_val, b=extra_idx -> [start_val, end_val] (ty=String): a borrowed part of the text, nothing copied
 export MOP_STR_SPLIT_FRAME UInt8 := 135  // a=str_val, b=sep_val (ty=List[String]): a split whose pieces go to a frame buffer when few
 
 // Whether `op` is a scalar operation on two operands (`MOP_BIT_AND` through
@@ -291,6 +292,18 @@ export type MirModule {
 	// By function: whether a call to it may park the task or post a fault. A function
 	// past the end of the list, or a module without the list, is taken to.
 	parks List[Bool] = []
+	// The inner types whose optional contains itself by value (`Node` for
+	// `type Node { next Node? }`): that optional is one pointer, null when absent, to a
+	// heap block holding the payload.
+	boxed_opts List[UInt32] = []
+}
+
+export fn is_boxed_opt(m MirModule, ty UInt32) Bool {
+	return (
+		ty >= MIR_TY_NULLABLE_BASE
+		and ty < MIR_TY_RESULT_BASE
+		and m.boxed_opts.contains(ty - MIR_TY_NULLABLE_BASE)
+	)
 }
 
 export fn mir_result_ok(m MirModule, ty UInt32) UInt32 {

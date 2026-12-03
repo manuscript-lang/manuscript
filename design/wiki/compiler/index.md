@@ -89,6 +89,9 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [List append grows a copy of the header](list-append-grows-a-copy-of-the-header.md): keeps the list header in registers; 53 M to 44 M instructions on push/pop.
 - [Interface vtable slots are MIR thunks the inliner folds](interface-vtable-slots-are-mir-thunks-the-inliner-folds.md): `thunks.ms`; var receivers and large methods keep the text thunk.
 - [Calls through a known closure become direct calls](known-closure-calls-become-direct-calls.md): a closure built and called in one function inlines; leftover `unwinding` tests go; the stack-check wrapper is not a trace frame.
+- [A list or map of optionals answers the optional itself](a-list-or-map-of-optionals-answers-the-optional-itself.md): `pop` and `get` do not wrap a flattened optional.
+- [A self-referencing optional is one pointer to a block](a-self-referencing-optional-is-one-pointer-to-a-block.md): `boxed_opts`; objgraph builds on both back ends.
+- [List take and slice results alias their source](list-take-and-slice-results-must-be-cloned-before-the-source-drops.md): clone before the source drops; this broke fusion for four fuzz seeds.
 - [Dropping the stack-check add does not speed fib](dropping-the-stack-check-add-does-not-speed-fib.md): -5.5% instructions, no wall-time gain; do not build the guard gap.
 - [A trace names a closure by its enclosing function](a-trace-names-a-closure-by-its-enclosing-function.md): `MirFunc.display`; `__fnref_` adapters are not frames.
 - [A list read once fuses into the loop that builds it](a-list-read-once-fuses-into-its-builder-loop.md): `opt/fuse.ms` removes the temporary lists of `map`/`filter`/`sum` chains.
@@ -112,3 +115,6 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Changing a non-var binding uses C's wording](changing-a-non-var-binding-uses-cs-wording.md): parameter, receiver and local messages with fixes, in hir.
 - [A read-only split needs no heap list](a-read-only-split-needs-no-heap-list.md): split pieces view the text; `splitview` puts a read-only list in the frame and `split(..)[0]` finds one piece.
 - [A dying string grows in place](a-dying-string-grows-in-place.md): `strgrow` turns `s += x` into an append or a growing join when the old `s` is dropped right after.
+- [A built-in type's members come from the standard library](a-built-in-types-members-come-from-the-standard-library.md): `intrinsic_members` replaces the hand-written String, Int and Float lists.
+- [A constant without a written type has its value checked](a-constant-without-a-type-has-its-value-checked.md): untyped module constants report unknown names; inlined references stay silent.
+- [`String.view` borrows the text](string-view-borrows-the-text.md): `HK_STR_VIEW` calls `msrt_string_view`; a long view is no longer copied.

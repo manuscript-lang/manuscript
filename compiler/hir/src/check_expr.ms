@@ -4109,6 +4109,8 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 				cx.const_active[key.clone()] = true
 
+				// The constant's own errors are reported where it is declared.
+				kept := cx.hir.diags.length()
 				var val_h = HIR_NONE
 
 				if cty != TY_ERROR {
@@ -4127,6 +4129,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 					val_h = check_expr(cx, cast_ast, c_expr)
 				}
 
+				while cx.hir.diags.length() > kept {
+					void cx.hir.diags.pop()
+				}
 				cx.const_active.remove(key)
 				return val_h
 			}
