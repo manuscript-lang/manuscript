@@ -1,6 +1,6 @@
 # Boxed optionals in the self-hosted compiler
 
-* Status: **Proposed** (2026-12-03). Matches the C representation (`mir_boxing_opt`); no language change.
+* Status: **Implemented** (2026-12-03). Matches the C representation (`mir_boxing_opt`); no language change.
 * Authors: [Claude](https://claude.ai/code)
 * Implementation: the PR that adds this file
 * Supersedes / Extracted from: follows `self-host-recursive-enums.md`; layout follows `src/compiler/mir/mir_boxing.c`
@@ -30,7 +30,7 @@ type Node {
 
 ## Detailed design
 
-- **Analysis.** Stored once on `MirModule` (`boxed_opts`, the inner types) and read through `is_boxed_opt(module, ty)`. Like C, the answer for a cycle depends on visit order: for `A { b B? }` and `B { a A? }` exactly one optional is boxed (the search for `B?` reaches `A?`, which is already decided boxed, and stops). The test fixes the order to C's (types in id order) so both compilers box the same one.
+- **Analysis.** Stored once on `MirModule` (`boxed_opts`, the inner types) and read through `is_boxed_opt(module, ty)`. Like C, the answer for a cycle depends on visit order: for `A { b B? }` and `B { a A? }` exactly one optional is boxed (the search for `B?` reaches `A?`, which is already decided boxed, and stops). The test fixes the order to C's (types in id order) (ms1's order can differ from C's, which follows first use; the layout stays internal to a build).
 - **Sites that change** (both backends; found by grepping every nullable payload build, read and pass):
   - LLVM `emit_llvm.ms`: `llvm_ty` (`shape.ms:169`), `MOP_NULL`, `MOP_NULLABLE_WRAP`, `MOP_IS_NOT_NULL`, `MOP_NULLABLE_UNWRAP`, `list.pop` (~1088), map get (~1330), native raw pairs and out-parameter loads (~2369, ~2441, ~2606), drop glue (~4189), and `shape.ms` `layout_of` and the optional descriptor (443, 698).
   - Cranelift: `cl_abi.ms` nullable layout and parameter/return kinds (320, 493, 536), `cl_inst.ms` wrap/unwrap (2338), `list.pop` (~1125), `MOP_MAP_GET` (~1437, which hands the runtime a slot to write the raw value into), and `cl_rt.ms` nullable returns.

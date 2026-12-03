@@ -287,6 +287,18 @@ export type MirModule {
 	// By function: whether a call to it may park the task or post a fault. A function
 	// past the end of the list, or a module without the list, is taken to.
 	parks List[Bool] = []
+	// The inner types whose optional contains itself by value (`Node` for
+	// `type Node { next Node? }`): that optional is one pointer, null when absent, to a
+	// heap block holding the payload.
+	boxed_opts List[UInt32] = []
+}
+
+export fn is_boxed_opt(m MirModule, ty UInt32) Bool {
+	return (
+		ty >= MIR_TY_NULLABLE_BASE
+		and ty < MIR_TY_RESULT_BASE
+		and m.boxed_opts.contains(ty - MIR_TY_NULLABLE_BASE)
+	)
 }
 
 export fn mir_result_ok(m MirModule, ty UInt32) UInt32 {

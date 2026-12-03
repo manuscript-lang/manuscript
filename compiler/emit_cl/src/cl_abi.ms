@@ -39,6 +39,7 @@ import (
 	MirEnum,
 	MirFunc,
 	MirModule,
+	is_boxed_opt,
 	mir_result_err,
 	mir_result_ok from "@mir/mir.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
@@ -316,6 +317,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 			result_err_type(module, ty),
 		)
 	}
+	if is_boxed_opt(module, ty) { return TypeLayout(8, 8, [0]) }
 
 	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
 		inner_id := ty - MIR_TY_NULLABLE_BASE

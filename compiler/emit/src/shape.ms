@@ -28,6 +28,7 @@ import (
 	MIR_TY_VOID,
 	MirEnum,
 	MirModule,
+	is_boxed_opt,
 	mir_result_err,
 	mir_result_ok
 ) from "@mir/mir.ms"
@@ -166,6 +167,7 @@ export fn llvm_ty(module MirModule, ty UInt32) String {
 		return f"\{ i1, {ok_t}, {err_t} \}"
 	}
 
+	if is_boxed_opt(module, ty) { return "ptr" }
 	if ty >= MIR_TY_NULLABLE_BASE {
 		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
 	}
@@ -310,6 +312,7 @@ export fn layout_of(module MirModule, ty UInt32) Layout {
 		return place(module, [MIR_TY_BOOL, ok, err], 0, 1)
 	}
 
+	if is_boxed_opt(module, ty) { return Layout(8, 8) }
 	if ty >= MIR_TY_NULLABLE_BASE {
 		return place(module, [MIR_TY_BOOL, slot_ty(ty - MIR_TY_NULLABLE_BASE)], 0, 1)
 	}
@@ -445,6 +448,10 @@ fn build_shape(module MirModule, var b ShapeBuild, ty UInt32) Shape {
 		s.kind = SK_OPTIONAL
 		s.elem = shape_of(module, b, inner)
 		s.extra = align_up(1, layout_of(module, slot_ty(inner)).align)
+
+		// A boxed optional is one pointer, null when absent, to a block holding the
+		// payload.
+		if is_boxed_opt(module, ty) { s.flags = 34 }
 		return s
 	}
 

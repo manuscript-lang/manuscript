@@ -308,6 +308,7 @@ import (
 	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
+	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop from "@mir/mir.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sigs.ms",
@@ -421,6 +422,28 @@ export fn store_val(b UInt64, module MirModule, ty, val, ptr, off UInt32) Void {
 
 	lay := type_layout(module, ty)
 	if lay.size > 0 { ms_cl_copy(b, dst, val, lay.size) }
+}
+
+// Stores `payload` of the inner type of the boxed optional `opt_ty` in a new heap block
+// and the block's address in the one-word slot `out`.
+fn store_boxed_some(
+	b UInt64,
+	module MirModule,
+	var rt ClRt,
+	opt_ty,
+	payload,
+	out UInt32,
+) Void {
+	inner := opt_ty - MIR_TY_NULLABLE_BASE
+	size := type_layout(module, inner).size.to_int()
+	blk := ms_cl_call(
+		b,
+		rt_malloc(rt),
+		[ms_cl_iconst(b, CL_I64, if size > 0 { size } else { 1 })],
+		1,
+	)[0]
+	store_val(b, module, inner, payload, blk, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, blk, out, 0)
 }
 
 fn spill_to_ptr(b UInt64, module MirModule, ty, val UInt32) UInt32 {
@@ -1147,10 +1170,15 @@ fn emit_list_op(
 			ms_cl_iconst(b, CL_I64, elem_sz.to_int()),
 		)
 		ep := ms_cl_binary(b, CL_IADD, data_ptr, off)
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
-
 		ev := load_val(b, module, elem_ty, ep, 0)
-		store_val(b, module, elem_ty, ev, out, lay.offsets[1])
+
+		if is_boxed_opt(module, ty) {
+			store_boxed_some(b, module, rt, ty, ev, out)
+		} else {
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
+			store_val(b, module, elem_ty, ev, out, lay.offsets[1])
+		}
+
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
 		cx.vals[i] = out
@@ -1431,6 +1459,31 @@ fn emit_map_op(
 			CL_NO_RET,
 		)
 		_r := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp], 0)
+		return true
+	}
+
+	if op == MOP_MAP_GET and is_boxed_opt(module, ty) {
+		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
+		inner := ty - MIR_TY_NULLABLE_BASE
+		out := zero_val(b, module, ty)
+		vp := alloc_slot_addr(b, module, inner)
+		fn_id := rt_declare(
+			rt,
+			"msrt_map_get",
+			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I8,
+		)
+		rets := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp], 1)
+		ok_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		empty List[UInt32] := []
+		some_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		ms_cl_brif(b, ok_b, some_blk, empty, done_blk, empty)
+		ms_cl_enter(b, some_blk)
+		store_boxed_some(b, module, rt, ty, load_val(b, module, inner, vp, 0), out)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+		cx.vals[i] = out
 		return true
 	}
 
@@ -2033,6 +2086,19 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_FIELD_ADDR and is_boxed_opt(module, f.tys[a.to_int()]) {
+		// The payload of a boxed optional lies in its block: the slot holds the
+		// address.
+		cx.vals[i] = ms_cl_load_mem(
+			b,
+			CL_I64,
+			CL_NOTRAP_ALIGNED,
+			cx.vals[a.to_int()],
+			0,
+		)
+		return
+	}
+
 	if op == MOP_FIELD_ADDR {
 		lay := type_layout(module, f.tys[a.to_int()])
 		off := lay.offsets[bv.to_int()]
@@ -2335,6 +2401,13 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_NULLABLE_WRAP and is_boxed_opt(module, ty) {
+		out := zero_val(b, module, ty)
+		store_boxed_some(b, module, rt, ty, cx.vals[a.to_int()], out)
+		cx.vals[i] = out
+		return
+	}
+
 	if op == MOP_NULLABLE_WRAP {
 		lay := type_layout(module, ty)
 		out := zero_val(b, module, ty)
@@ -2346,8 +2419,20 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_IS_NOT_NULL and is_boxed_opt(module, f.tys[a.to_int()]) {
+		blk := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 0)
+		cx.vals[i] = ms_cl_icmp(b, CL_NE, blk, ms_cl_iconst(b, CL_I64, 0))
+		return
+	}
+
 	if op == MOP_IS_NOT_NULL {
 		cx.vals[i] = ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 0)
+		return
+	}
+
+	if op == MOP_NULLABLE_UNWRAP and is_boxed_opt(module, f.tys[a.to_int()]) {
+		blk := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 0)
+		cx.vals[i] = load_val(b, module, ty, blk, 0)
 		return
 	}
 
