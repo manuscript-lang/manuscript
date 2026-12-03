@@ -77,3 +77,25 @@ export fn unknown_module_hint(cx Checker, spec, name String) String {
 
 	return ""
 }
+
+export fn import_point(source String) Int {
+	bytes := source.view_bytes()
+	n := bytes.length()
+	var offset = 0
+	var lines = 0
+
+	while offset + 1 < n and bytes.get(offset) == 47 and bytes.get(offset + 1) == 47 {
+		while offset < n and bytes.get(
+			offset
+		) != 10 { offset += 1 }
+		if offset < n { offset += 1 }
+		lines += 1
+	}
+
+	if lines == 0 or offset >= n or bytes.get(
+		offset
+	) != 10 { return 0 }
+
+	while offset < n and bytes.get(offset) == 10 { offset += 1 }
+	return offset
+}

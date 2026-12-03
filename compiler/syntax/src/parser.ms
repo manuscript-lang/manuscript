@@ -102,6 +102,7 @@ import (
 	describe_expected_kind,
 	describe_token,
 	end_hint,
+	expression_hint,
 	foreign_decl_advice,
 	need_token_hint,
 	pipe_step_error from "./parse_diag.ms",
@@ -2800,19 +2801,14 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 	var compared = false
 
 	while true {
-		// Allow continuation across newlines inside `(...)` or when next non-nl is `|`
-		// or `or`/`and`
+		// Allow continuation across newlines inside `(...)` or when the next line
+		// starts with `|` or `.`; a line that starts with `and` or `or` begins a new
+		// statement.
 		saved := self.pos
 
 		if self.peek() == TK_NEWLINE {
 			nxt := self.peek_non_nl()
-			if (
-				self.paren_depth > 0
-				or nxt == TK_PIPE
-				or nxt == TK_DOT
-				or nxt == TK_AND
-				or nxt == TK_OR
-			) {
+			if (self.paren_depth > 0 or nxt == TK_PIPE or nxt == TK_DOT) {
 				self.skip_newlines()
 			}
 		}
@@ -3524,8 +3520,9 @@ fn var Parser.parse_primary() UInt32 {
 	}
 
 	found_str := describe_token(self.peek(), self.peek_word())
+	before := if self.pos > 0 { self.tokens.kinds[self.pos - 1] } else { TK_EOF }
 	self.error(
-		f"expected an expression, found {found_str}; write a value, name, call, or literal here"
+		f"expected an expression, found {found_str}; {expression_hint(self.peek(), before)}"
 	)
 	self.pos += 1
 	return AST_NONE

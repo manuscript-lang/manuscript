@@ -7,7 +7,7 @@
 import (
 	Checker from "./check_state.ms",
 	ImportItem, import_fix from "./import_fix.ms",
-	unknown_module_hint from "./resolve_modules.ms",
+	import_point, unknown_module_hint from "./resolve_modules.ms",
 	is_prelude_type_name from "./resolve_prelude.ms",
 	ensure_std_exports from "./std_exports.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
@@ -398,6 +398,12 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 	std_mod := cx.std_exports.type_map.get(name)
 
 	if std_mod != null {
+		source := if file.to_int() < cx.sources.length() {
+			cx.sources[file.to_int()].clone()
+		} else {
+			""
+		}
+		at_import := import_point(source).to_uint32() or 0
 		emit_point_resolution(
 			cx,
 			file,
@@ -405,7 +411,7 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 			"MS2001",
 			f"unknown type {name}; add: import {name} from \"{std_mod}\"",
 			true,
-			Span(file, 0, 0),
+			Span(file, at_import, at_import),
 			f"import {name} from \"{std_mod}\"\n",
 		)
 		return
