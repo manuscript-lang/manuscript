@@ -1731,6 +1731,7 @@ fn infer_generic_fn_call(
 	call_ast Ast,
 	call_ex Int,
 	expected_ret UInt32 = TY_ERROR,
+	recv_ty UInt32? = null,
 ) UInt32 {
 	fi := base_fid.to_int()
 	if fi >= cx.fn_decl_nodes.length() { return base_fid }
@@ -1744,6 +1745,11 @@ fn infer_generic_fn_call(
 	callee_ast := cx.mod_asts[mi].clone()
 	tparams := callee_ast.type_params(decl)
 	if tparams.is_empty() { return base_fid }
+
+	// A method of a generic type is already an instance: its parameters are bound.
+	if recv_ty != null and tparams.all(tp => cx.fn_substs[fi].contains(tp)) {
+		return base_fid
+	}
 
 	var tparam_set = Map[String, Bool]()
 	for tp in tparams {
@@ -1827,7 +1833,7 @@ fn infer_generic_fn_call(
 		}
 	}
 
-	return instantiate_func(cx, base_fid, targs)
+	return instantiate_method(cx, base_fid, targs, recv_ty)
 }
 
 // The instance of the generic record `base_sid` that `Name(args)` builds when the
@@ -3736,9 +3742,19 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 				}
 			}
 
-			fid := cx.lookup_method_fn(rty, mname)
+			found := cx.lookup_method_fn(rty, mname)
 
-			if fid != null {
+			if found != null {
+				// A method with type parameters of its own (`fn T.m[U]`) is checked
+				// once per instance, with `U` inferred from the arguments.
+				fid := infer_generic_fn_call(
+					cx,
+					found,
+					ast,
+					ast.rhs(node).to_int(),
+					TY_ERROR,
+					rty,
+				)
 				f_mod := if fid.to_int() < cx.body_mod_ids.length() {
 					cx.body_mod_ids[fid.to_int()]
 				} else {
