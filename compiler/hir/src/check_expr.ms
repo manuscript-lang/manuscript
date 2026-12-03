@@ -2558,6 +2558,35 @@ fn report_uninferred_type_arguments(
 	}
 }
 
+// A function argument for a callback parameter written as a function type, with another
+// parameter count: reported at the argument, and it binds nothing.
+fn report_callback_arity(
+	var cx Checker,
+	callee_ast Ast,
+	pt_node,
+	actual UInt32,
+	move at Span,
+) Bool {
+	if callee_ast.tag(
+		pt_node
+	) != NK_TYPE_FN or not is_fn_ty(actual) { return false }
+
+	want := callee_ast.extra[callee_ast.lhs(pt_node).to_int()].to_int()
+	have := cx.hir.fn_sig_params[fn_ty_idx(actual)].length()
+	if want == have { return false }
+
+	cx.report(
+		at,
+		"MS3000",
+		f"callback mismatch: the function takes {count_text(have)} but this position expects {want}; pass a function with {count_text(want)}, or wrap it in a closure that supplies the rest",
+	)
+	return true
+}
+
+fn count_text(
+	count Int
+) String => if count == 1 { "1 parameter" } else { f"{count} parameters" }
+
 fn infer_generic_fn_call(
 	var cx Checker,
 	base_fid UInt32,
@@ -2672,6 +2701,16 @@ fn infer_generic_fn_call(
 		while cx.hir.diags.length() > saved_diags {
 			void cx.hir.diags.pop()
 		}
+		if report_callback_arity(
+			cx,
+			callee_ast,
+			pt_node,
+			aty,
+			call_ast.span(val_a).clone(),
+		) {
+			continue
+		}
+
 		infer_type_bindings(cx, callee_ast, mi, pt_node, aty, tparam_set, inferred)
 	}
 

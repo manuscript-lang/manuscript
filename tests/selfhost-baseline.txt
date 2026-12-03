@@ -323,7 +323,6 @@ check diagnostics/types/diag-fixed-callback-mismatch-2-named
 check diagnostics/types/diag-fixed-callback-mismatch-2-positional
 check diagnostics/types/diag-for-read-stream-requires-result
 check diagnostics/types/diag-generic-argument-shape
-check diagnostics/types/diag-generic-callback-arity
 check diagnostics/types/diag-idiom-int-constructor
 check diagnostics/types/diag-idiom-string-constructor
 check diagnostics/types/diag-map-callback-mismatch-named
@@ -407,7 +406,6 @@ check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields
 check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields-2
 check diagnostics/types/ms3000-assignment-requires-a-type-field-only-fields-3
 check diagnostics/types/ms3000-bare-return-requires-void-or-void-this
-check diagnostics/types/ms3000-callback-mismatch-the-function-takes-1-parameter
 check diagnostics/types/ms3000-callback-mismatch-the-function-takes-1-parameter-2
 check diagnostics/types/ms3000-cannot-assign-to-constant-a-assignment-targets
 check diagnostics/types/ms3000-cannot-assign-to-function-helper-assignment-targets
@@ -565,7 +563,6 @@ check diagnostics/types/testcoreparityrejectsinvalidcontracts-1
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-2
 check diagnostics/types/testcoreparityrejectsinvalidcontracts-3
 check diagnostics/types/testdefaultargumentboundaries-14
-check diagnostics/types/testdefaultargumentboundaries-15
 check diagnostics/types/testdefaultargumentboundaries-17
 check diagnostics/types/testdefaultargumentboundaries-7
 check diagnostics/types/testdefaulttypeargumentrules-2
