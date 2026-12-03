@@ -84,7 +84,6 @@ check diagnostics/names/testdiscardedresultlint-9
 check diagnostics/names/testemptyfunctiondeclarations-2
 check diagnostics/names/testgenericrecursionandnamespacerules-3
 check diagnostics/names/testgenericrecursionandnamespacerules-6
-check diagnostics/names/testhtmlunescaperejectsinvalidcontracts-1
 check diagnostics/names/testimplementationdeclarationparameters-5
 check diagnostics/names/testimplementationdeclarationparameters-8
 check diagnostics/names/testinlinesuites-7
@@ -93,8 +92,6 @@ check diagnostics/names/testinterfaceandreceiverhints-9
 check diagnostics/names/testinvalidcallbackpreservesindependentdiagnost-1
 check diagnostics/names/testinvalidoperandsreportonce-4
 check diagnostics/names/testlistparityrejectinvalidcontracts-1
-check diagnostics/names/testlisttakedropfaultlocations-2
-check diagnostics/names/testlisttakedroprejectinvalidcontracts-1
 check diagnostics/names/testmatcharmpayloadbindingsarelinted-3
 check diagnostics/names/testmutationrejections-12
 check diagnostics/names/testnamedimports-4
@@ -273,8 +270,6 @@ check diagnostics/types/extern-type-with-fields
 check diagnostics/types/field-take-needs-refill
 check diagnostics/types/file-handle-moved-into-list
 check diagnostics/types/fix-method-without-parens
-check diagnostics/types/fn-var-type-mismatch
-check diagnostics/types/fn-var-with-default-value
 check diagnostics/types/for-destructuring
 check diagnostics/types/for-each-callback-touches-receiver
 check diagnostics/types/for-each-changes-let-list
@@ -521,7 +516,6 @@ check diagnostics/types/unsigned-append-range
 check diagnostics/types/unsigned-ints-reject
 check diagnostics/types/unsigned-uint64-reject
 check diagnostics/types/var-entry-borrow-overlap
-check diagnostics/types/var-function-for-reader-function
 check diagnostics/types/var-parameter-moved-out
 check lang/projects/library
 check lang/projects/library-main
