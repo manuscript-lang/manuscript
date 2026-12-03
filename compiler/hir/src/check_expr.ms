@@ -140,6 +140,7 @@ import (
 	PURITY_TOTAL from "./hir.ms",
 	check_type_node_unknowns,
 	is_prelude_type_name,
+	report_ambiguous_case,
 	report_unknown_binding,
 	report_unknown_member from "./resolve_diag.ms",
 	type_show from "./type_show.ms",
@@ -3640,6 +3641,16 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			fid := cx.fn_id(name)
 			if fid != null {
 				return fn_value(cx, fid, span.clone())
+			}
+
+			var owners = 0
+			for e in cx.scopes[cx.scope_mod].enums.entries() {
+				if find_enum_case(cx.hir.enums[e.value.to_int()], name) >= 0 { owners += 1 }
+			}
+
+			if owners > 1 {
+				report_ambiguous_case(cx, span.clone(), name)
+				return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 			}
 
 			for e in cx.scopes[cx.scope_mod].enums.entries() {

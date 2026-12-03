@@ -53,8 +53,6 @@ check diagnostics/names/lsp-testlocalextensioncompletionandnavigation-2
 check diagnostics/names/lsp-testredundantpreludeimporteditorfix-4
 check diagnostics/names/lsp-testsnapshotlibrarydiscoverstests-3
 check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with
-check diagnostics/names/ms2001-ambiguous-alternative-case-ready-qualify-it-with-2
-check diagnostics/names/ms2001-ambiguous-alternative-case-x-qualify-it-with
 check diagnostics/names/ms2001-ambiguous-alternative-case-x-qualify-it-with-2
 check diagnostics/names/ms2001-box-has-no-member-value-a-type
 check diagnostics/names/ms2001-declaration-listentry-reuses-a-prelude-name-rename
@@ -118,7 +116,6 @@ check diagnostics/names/ms2003-redundant-prelude-import-list-remove-list-from-5
 check diagnostics/names/optional-field-not-narrowed
 check diagnostics/names/optional-literal-arm
 check diagnostics/names/optional-qualified-case
-check diagnostics/names/testambiguouscasereportsonce-1
 check diagnostics/names/testambiguouscasereportsonce-2
 check diagnostics/names/testanalysisstandalonedirectoryboundariesandemp-3
 check diagnostics/names/testboundedmatchnative-1
@@ -184,7 +181,6 @@ check diagnostics/names/testnativedefaultsarecheckedinparameterscope-4
 check diagnostics/names/testnativemethodretainsgenericreceiverbounds-4
 check diagnostics/names/testoptionalmethodsrejectinvalidcontracts-3
 check diagnostics/names/testpatternbindingadvisory-2
-check diagnostics/names/testpatternbindingadvisory-5
 check diagnostics/names/testpatternbindingadvisory-8
 check diagnostics/names/testpipenextlinedotappliestostepresult-1
 check diagnostics/names/testpreludeimportpolicyusesresolvedidentity-1
