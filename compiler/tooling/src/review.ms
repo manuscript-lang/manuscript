@@ -66,6 +66,7 @@ export type Finding {
 
 TIERS := ["CONTRACT", "CHECK", "EFFECT+", "ERROR", "RESOURCE", "INTERNAL"]
 
+// Every tier comes from TIERS (the scorer's own names), so the lookup cannot miss.
 fn tier_rank(tier String) Int {
 	return TIERS.find_index(t => t == tier) or 0
 }
@@ -288,9 +289,10 @@ fn effect_path(start ReviewFact, gained List[String], head ReviewModel) EffectPa
 			}
 		}
 
-		if next == null { break }
+		reached := next
+		if reached == null { break }
 
-		current = head.facts[next or 0].clone()
+		current = head.facts[reached].clone()
 		seen.append(current.key.clone())
 		path.append(current.name.clone())
 	}
@@ -523,8 +525,9 @@ export fn review_cause(findings List[Finding], i Int) Int? {
 		cause_at = at
 	}
 
-	if cause == null { return null }
-	if review_cause(findings, cause or 0) == null { return cause }
+	nearest := cause
+	if nearest == null { return null }
+	if review_cause(findings, nearest) == null { return nearest }
 
 	return null
 }

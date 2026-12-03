@@ -79,6 +79,8 @@ export fn diff_setup(
 
 		deleted := file.new.is_empty()
 		absolute := locate(root, name, deleted, present)
+
+		// a path with no form relative to the project is outside it, like `..` below
 		shown := relative(root, absolute).get_or("")
 		if shown.is_empty() or shown == ".." or shown.starts_with(
 			"../"
