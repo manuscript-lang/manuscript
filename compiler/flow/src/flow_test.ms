@@ -326,3 +326,67 @@ test "allocating map get and list filter emit FE_TEMP when read" {
 	}
 	expect_true(temps >= 3)?
 }
+
+test "nullable wrap of a field is a view while fresh and mutable bindings own" {
+	hir := checked("""
+		type Row {
+			name String
+		}
+
+		fn make() String => "fresh"
+
+		fn f(r Row) Int {
+			o String? := r.name
+			fresh String? := make()
+			var mut_o String? = r.name.clone()
+			return (o or "").length() + (fresh or "").length() + (mut_o or "").length()
+		}
+	""")
+	flow := build(
+		hir,
+		hir.funcs[1],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	r := local(hir, 1, "r")
+	o := local(hir, 1, "o")
+	fresh := local(hir, 1, "fresh")
+	mut_o := local(hir, 1, "mut_o")
+	expect_equal(facts.alias[o.to_int()], r)?
+	expect_equal(facts.alias[fresh.to_int()], fresh)?
+	expect_equal(facts.alias[mut_o.to_int()], mut_o)?
+}
+
+test "var-receiver bound method closure builds flow cleanly" {
+	hir := checked("""
+		type Counter {
+			n Int
+		}
+
+		fn var Counter.bump() Int {
+			self.n += 1
+			return self.n
+		}
+
+		fn run() Int {
+			var c = Counter(0)
+			bump := c.bump
+			return bump()
+		}
+	""")
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[run_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+}

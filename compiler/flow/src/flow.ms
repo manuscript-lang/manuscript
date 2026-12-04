@@ -500,7 +500,9 @@ fn var Builder.loop_over(body, node UInt32, item Int, source UInt32) Void {
 // Whether every capture of the closure `id` is a value that copies.
 fn var Builder.captures_copy(id UInt32) Bool {
 	rhs := self.hir.rhs(id)
-	if rhs == HIR_NONE { return true }
+	if rhs == HIR_NONE or self.hir.tag(
+		rhs
+	) != HK_STRUCT_INIT { return true }
 
 	ex := self.hir.rhs(rhs).to_int()
 
@@ -518,6 +520,11 @@ fn var Builder.captures_copy(id UInt32) Bool {
 fn var Builder.capture(id UInt32, use UInt8) Void {
 	rhs := self.hir.rhs(id)
 	if rhs == HIR_NONE { return }
+
+	if self.hir.tag(rhs) != HK_STRUCT_INIT {
+		self.operand(rhs, USE_READ)
+		return
+	}
 
 	ex := self.hir.rhs(rhs).to_int()
 
@@ -1220,6 +1227,19 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 	var shown = value
 
+	// A nullable binding of a place (`o String? := r.name`) views what it wraps;
+	// a mutable binding (`var o String? = ...`) owns its value so reassignment drops
+	// properly and does not leak.
+	var wrapped = false
+
+	if self.hir.tag(shown) == HK_NULLABLE_WRAP {
+		if self.flow.mutable[into.to_int()] { return false }
+
+		wrapped = true
+		shown = self.hir.lhs(shown)
+		if self.cloned[shown.to_int()] { return false }
+	}
+
 	// An interface value is a view of what it wraps.
 	var boxed = false
 
@@ -1266,6 +1286,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	kind := if (
 		entry
 		or boxed
+		or wrapped
 		or (unwrapped and not self.flow.mutable[into.to_int()])
 		or capture
 	) {
