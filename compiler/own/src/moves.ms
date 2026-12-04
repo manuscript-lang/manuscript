@@ -69,7 +69,7 @@ export fn check_moves(
 	places := flow.places.count()
 
 	for b in 0..flow.blocks.length() {
-		if facts.entry[b].is_empty() { continue }
+		if not facts.reachable[b] { continue }
 
 		var row = live_out(flow, facts.live_in, b)
 		var e = flow.blocks[b].events.length()

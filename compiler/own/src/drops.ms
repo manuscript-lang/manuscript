@@ -100,7 +100,7 @@ export fn plan_drops(
 	var moved_at = List[UInt32]()
 
 	for b in 0..flow.blocks.length() {
-		if facts.entry[b].is_empty() { continue }
+		if not facts.reachable[b] { continue }
 
 		var state = facts.entry[b].clone()
 

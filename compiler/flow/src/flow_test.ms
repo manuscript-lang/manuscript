@@ -1,8 +1,8 @@
 import (
-	expect_equal from "@std/test/test.ms",
+	expect_equal, expect_true from "@std/test/test.ms",
 
 	ST_LIVE, ST_MAYBE, ST_MOVED, analyze, step from "./facts.ms",
-	FE_DEF, FE_END, FE_MOVE, Flow, build, cloned_of from "./flow.ms",
+	FE_DEF, FE_END, FE_MOVE, FE_TEMP, Flow, build, cloned_of from "./flow.ms",
 	check_ast from "@hir/check.ms",
 	HIR_NONE, HirModule from "@hir/hir.ms",
 	parse from "@syntax/parser.ms",
@@ -26,7 +26,7 @@ fn state_at_exit(flow Flow, place UInt32) UInt8 {
 	var first = true
 
 	for b in 0..flow.blocks.length() {
-		if facts.entry[b].is_empty() { continue }
+		if not facts.reachable[b] { continue }
 
 		var state = facts.entry[b].clone()
 
@@ -269,4 +269,60 @@ test "a field ten records deep in a list entry is viewed in place" {
 	xs := local(hir, 0, "xs")
 	v := local(hir, 0, "v")
 	expect_equal(facts.alias[v.to_int()], xs)?
+}
+
+test "zero-local function has reachable entry block and records FE_TEMP" {
+	hir := checked("""
+		fn use_list(xs List[Int]) Int => xs.length()
+
+		fn run() Void {
+			void use_list([1, 2, 3])
+		}
+	""")
+	flow := build(
+		hir,
+		hir.funcs[1],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+	expect_equal(flow.places.count(), 0)?
+
+	facts := analyze(flow)
+	expect_true(facts.reachable[0])?
+
+	var temps = 0
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP { temps += 1 }
+		}
+	}
+	expect_true(temps >= 1)?
+}
+
+test "allocating map get and list filter emit FE_TEMP when read" {
+	hir := checked("""
+		fn run(m Map[String, List[Int]], xs List[String]) Int {
+			a := (m.get("k") or []).length()
+			b := xs.filter(s => not s.is_empty()).length()
+			return a + b
+		}
+	""")
+	flow := build(
+		hir,
+		hir.funcs[0],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	var temps = 0
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP { temps += 1 }
+		}
+	}
+	expect_true(temps >= 3)?
 }

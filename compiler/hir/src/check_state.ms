@@ -578,6 +578,9 @@ fn var Checker.emit_close_for_val(
 					ex,
 					span.clone(),
 				)
+				if cf.ret_type != TY_VOID {
+					self.hir.close_temps.add(call_h)
+				}
 				pre.append(
 					self.hir.add_node(
 						HK_EXPR_STMT,
@@ -719,19 +722,62 @@ fn var Checker.emit_close_for_val(
 			kv,
 			span.clone(),
 		)
-		vv := if is_nullable_ty(vt) {
-			gv
+		direct_move_close := is_struct_ty(vt) and self.resource_close_fn(vt) != null
+		var wb_stmts = List[UInt32]()
+		var gv_drop_id UInt32? = null
+		var vv = HIR_NONE
+
+		if direct_move_close {
+			vv = if is_nullable_ty(vt) {
+				gv
+			} else {
+				self.hir.add_node(HK_NULLABLE_UNWRAP, vt, gv, 0, span.clone())
+			}
 		} else {
-			self.hir.add_node(HK_NULLABLE_UNWRAP, vt, gv, 0, span.clone())
+			gv_id := self.declare_temp(f"__cmv_{tag_n}", make_nullable_ty(vt), false)
+			self.moved_locals[gv_id] = true
+			wb_stmts.append(
+				self.hir.add_node(
+					HK_LOCAL_DEF,
+					TY_VOID,
+					gv_id,
+					gv,
+					span.clone(),
+				)
+			)
+
+			gv_get := self.hir.add_node(
+				HK_LOCAL_GET,
+				make_nullable_ty(vt),
+				gv_id,
+				0,
+				span.clone(),
+			)
+			vv = if is_nullable_ty(vt) {
+				gv_get
+			} else {
+				self.hir.add_node(HK_NULLABLE_UNWRAP, vt, gv_get, 0, span.clone())
+			}
+			gv_drop_id = gv_id
 		}
+
 		cl_v := self.emit_close_for_val(vv, vt, 0, false, span.clone(), depth + 1)
 		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one := self.emit_int_lit(TY_INT, 1, span.clone())
 		inc := self.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i2, one, span.clone())
 		s_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
-		wb := self.emit_block_expr(TY_VOID, [cl_v, s_i], span.clone())
+		wb_stmts.append(cl_v)
+		wb_stmts.append(s_i)
+
+		wb := self.emit_block_expr(TY_VOID, wb_stmts, span.clone())
+		if gv_drop_id != null {
+			self.hir.close_drops[wb] = [gv_drop_id or 0]
+		}
 		pre.append(self.hir.add_node(HK_WHILE, TY_VOID, cond, wb, span.clone()))
-		return self.emit_block_expr(TY_VOID, pre, span)
+
+		blk := self.emit_block_expr(TY_VOID, pre, span)
+		self.hir.close_drops[blk] = [ks_id]
+		return blk
 	}
 
 	if is_result_ty(ty) {

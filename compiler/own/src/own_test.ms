@@ -600,3 +600,35 @@ test "a borrow-returning function named like a module-prefixed one is shown as w
 		)
 	)?
 }
+
+test "zero-local function still plans temp drops" {
+	src := """
+		fn use_list(xs List[Int]) Int => xs.length()
+
+		fn run() Void {
+			void use_list([1, 2, 3])
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+	expect_true(own.funcs[with_name(hir, "run")].temp_nodes.length() >= 1)?
+}
+
+test "map get and list filter temporaries appear in temp_nodes" {
+	src := """
+		fn run(m Map[String, List[Int]], xs List[String]) Int {
+			a := (m.get("k") or []).length()
+			b := xs.filter(s => not s.is_empty()).length()
+			return a + b
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+	expect_true(own.funcs[with_name(hir, "run")].temp_nodes.length() >= 3)?
+}
