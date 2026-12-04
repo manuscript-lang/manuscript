@@ -5383,9 +5383,6 @@ fn check_declared_method_call(
 
 	if owned_temp {
 		temp_id := cx.declare_local(f"__recv_{cx.hir.tags.length()}", rty, false)
-		if not cx.scope_locals.is_empty() {
-			cx.scope_locals[cx.scope_locals.length() - 1].append(temp_id)
-		}
 		recv_def = cx.hir.add_node(
 			HK_LOCAL_DEF,
 			TY_VOID,

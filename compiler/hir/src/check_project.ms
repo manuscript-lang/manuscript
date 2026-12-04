@@ -30,6 +30,7 @@ import (
 	synthesize_test_main from "./check_project_tests.ms",
 	Checker, ConstDeclRef, checker_new from "./check_state.ms",
 	HIR_NONE,
+	HK_LOCAL_ADDR,
 	HK_LOCAL_GET,
 	HK_TRY,
 	HirDeclType,
@@ -477,7 +478,11 @@ fn check_all_defaults(
 		var slot_offset = 0
 
 		if has_recv {
-			_sid := cx.declare_local("self", cx.hir.funcs[fid].param_types[0], false)
+			self_mut := (
+				not cx.hir.funcs[fid].param_is_var.is_empty()
+				and cx.hir.funcs[fid].param_is_var[0]
+			)
+			_sid := cx.declare_local("self", cx.hir.funcs[fid].param_types[0], self_mut)
 			slot_offset = 1
 		}
 
@@ -509,7 +514,7 @@ fn check_all_defaults(
 				for ni in start_n..cx.hir.tags.length() {
 					nt := cx.hir.tags[ni]
 
-					if nt == HK_LOCAL_GET or nt == HK_TRY {
+					if nt == HK_LOCAL_GET or nt == HK_LOCAL_ADDR or nt == HK_TRY {
 						lazy = true
 						break
 					}
@@ -520,7 +525,11 @@ fn check_all_defaults(
 				}
 			}
 
-			_pid := cx.declare_local(pn, pt, false)
+			p_mut := (
+				slot < cx.hir.funcs[fid].param_is_var.length()
+				and cx.hir.funcs[fid].param_is_var[slot]
+			)
+			_pid := cx.declare_local(pn, pt, p_mut)
 		}
 	}
 }

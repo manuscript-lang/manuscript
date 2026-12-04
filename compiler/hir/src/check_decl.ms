@@ -26,6 +26,7 @@ import (
 	FnSummary,
 	HIR_NONE,
 	HK_BLOCK,
+	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_TRY,
@@ -440,7 +441,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 			for ni in start_n..cx.hir.tags.length() {
 				nt := cx.hir.tags[ni]
 
-				if nt == HK_LOCAL_GET or nt == HK_TRY {
+				if nt == HK_LOCAL_GET or nt == HK_LOCAL_ADDR or nt == HK_TRY {
 					lazy = true
 					break
 				}

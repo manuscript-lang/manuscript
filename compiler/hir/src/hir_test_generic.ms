@@ -261,6 +261,30 @@ test "a call result that owns a resource and is borrowed gets a closing local" {
 	expect_true(hir.scope_closes.length() >= 1)?
 }
 
+test "a temporary resource receiver in a block is closed exactly once" {
+	src := """
+		type Res {
+			n Int
+		}
+
+		fn move Res.close() Void {
+			void self.n
+		}
+
+		fn Res.size() Int => self.n
+
+		fn make() Res => Res(n: 1)
+
+		fn run() Void {
+			x := make().size()
+			void x
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+	expect_equal(hir.scope_closes.length(), 1)?
+}
+
 test "a lambda parameter with no context is reported at its name" {
 	src := """
 		fn main() Void {
