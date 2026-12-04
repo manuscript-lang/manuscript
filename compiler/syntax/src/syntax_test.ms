@@ -776,3 +776,52 @@ test "partial recovery splits declarations and blanks broken statements" {
 		)
 	)?
 }
+
+test "unterminated delimiter reports at EOF after later declaration diagnostics" {
+	src := "fn broken(\nfn later(first: Int) Int {\n    return first\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 2)?
+	expect_true(
+		ast.diags[0].message.starts_with(
+			"remove the ':' between 'first' and its type"
+		)
+	)?
+	expect_true(
+		ast.diags[1].message.starts_with(
+			"unterminated delimiter '(' opened at line 1:10"
+		)
+	)?
+	expect_equal(ast.diags[1].span.start.to_int(), src.length())?
+
+	solo_src := "fn unfinished(\nfn valid() Int {\n    return 1\n}\n"
+	solo := parse(0, solo_src)
+	expect_equal(solo.diags.length(), 1)?
+	expect_true(
+		solo.diags[0].message.starts_with(
+			"unterminated delimiter '(' opened at line 1:14"
+		)
+	)?
+	expect_equal(solo.diags[0].span.start.to_int(), solo_src.length())?
+}
+
+test "statement let call recovers after mismatched brace in var group" {
+	src := "fn main() Void {\n    var (\n        a = 10\n        b = fn(x: Int) Int {\n            return x + 1\n        }\n    )\n    let (\n        c = 11\n        d = \"Hi\"\n    )\n    a += 1\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 4)?
+	expect_true(
+		ast.diags[0].message.starts_with(
+			"remove the ':' between 'x' and its type"
+		)
+	)?
+	expect_true(ast.diags[1].message.starts_with("mismatched closing delimiter '}'"))?
+	expect_true(
+		ast.diags[2].message.starts_with(
+			"argument labels use a colon; write c:"
+		)
+	)?
+	expect_true(
+		ast.diags[3].message.starts_with(
+			"argument labels use a colon; write d:"
+		)
+	)?
+}
