@@ -17,14 +17,17 @@ import (
 	HK_BLOCK,
 	HK_CALL,
 	HK_EXPR_STMT,
+	HK_INT_LIT,
+	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_RETURN,
 	HirFunc,
 	HirModule,
 	HirStruct,
 	PURITY_EFFECTFUL,
+	PURITY_TOTAL,
 	hir_module_new from "@hir/hir.ms",
-	TY_INT, TY_VOID from "@hir/types.ms",
+	TY_INT, TY_STRING, TY_VOID from "@hir/types.ms",
 	DropSite, FnOwnFacts, OwnResult from "@own/facts.ms",
 	span_none from "@syntax/span.ms",
 )
@@ -336,4 +339,71 @@ test "list and map resource closes emit valid iconst indices and pointer list_fr
 
 	expect_true(saw_map_iconst)?
 	expect_equal(count_op(mf, MOP_CALL), 1)?
+}
+
+test "statement-end exit_drops emit MOP_DROP after HK_LOCAL_DEF" {
+	var hir = handle_hir()
+	hir.ints = [0]
+
+	lit := hir.add_node(HK_INT_LIT, TY_INT, 0, 0, span_none())
+	def_stmt := hir.add_node(HK_LOCAL_DEF, TY_VOID, 1, lit, span_none())
+	ret_stmt := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
+	ex := hir.push_extra(def_stmt)
+	_e := hir.push_extra(ret_stmt)
+	body := hir.add_node(HK_BLOCK, TY_VOID, ex, 2, span_none())
+	hir.funcs.append(
+		HirFunc(
+			id: 3,
+			name: "drop_after_def",
+			exported: false,
+			is_extern: false,
+			purity: PURITY_TOTAL,
+			param_names: ["s"],
+			param_types: [TY_STRING],
+			ret_type: TY_VOID,
+			local_names: ["s", "n"],
+			local_types: [TY_STRING, TY_INT],
+			local_mut: [false, false],
+			body: body,
+			span: span_none(),
+			param_modes: [1],
+		)
+	)
+
+	own := OwnResult(
+		diags: [],
+		funcs: [
+			FnOwnFacts(
+				fn_id: 0,
+				exit_drops: [],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [true],
+			),
+			FnOwnFacts(
+				fn_id: 1,
+				exit_drops: [],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [true],
+			),
+			FnOwnFacts(
+				fn_id: 2,
+				exit_drops: [],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [false],
+			),
+			FnOwnFacts(
+				fn_id: 3,
+				exit_drops: [DropSite(def_stmt, 0, false)],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [true, false],
+			),
+		],
+	)
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+	expect_equal(count_op(mir.funcs[3], MOP_DROP), 1)?
 }
