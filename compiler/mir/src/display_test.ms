@@ -83,3 +83,23 @@ test "display_source_file flattens stdlib core prelude paths and keeps subdirect
 	)?
 	expect_equal(display_source_file("/tmp/user/main.ms"), "main.ms")?
 }
+
+test "display_source_file does not treat user or test stdlib directories as @std" {
+	expect_equal(
+		display_source_file("tests/lang/stdlib/task-stack-overflow.ms"),
+		"task-stack-overflow.ms",
+	)?
+	expect_equal(display_source_file("/repo/tests/lang/stdlib/foo.ms"), "foo.ms")?
+	expect_equal(display_source_file("C:\\repo\\tests\\lang\\stdlib\\foo.ms"), "foo.ms")?
+	expect_equal(display_source_file("src/stdlib/core/core.ms"), "@std/core.ms")?
+	expect_equal(
+		display_source_file("/usr/local/lib/ms/stdlib/core/core.ms"),
+		"@std/core.ms",
+	)?
+	expect_equal(
+		display_source_file(
+			"/usr/local/lib/ms/stdlib/collections/collections.ms"
+		),
+		"@std/collections/collections.ms",
+	)?
+}
