@@ -4,7 +4,7 @@
 // primitive. Everything else stays with the later operator checks.
 import (
 	Checker from "./check_state.ms",
-	HK_LIST_GET, HK_MAP_GET from "./hir.ms",
+	HK_BLOCK, HK_LIST_GET, HK_MAP_GET, HK_NULLABLE_UNWRAP from "./hir.ms",
 	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_INT,
@@ -155,6 +155,22 @@ fn not_bool(cx Checker, ty UInt32) Bool {
 	return not cx.has_error_ty(ty) and ty != TY_BOOL and ty != TY_NEVER
 }
 
+fn unwrap_index_hir(cx Checker, node UInt32) UInt32 {
+	var cur = node
+
+	if cx.hir.tag(cur) == HK_BLOCK {
+		cnt := cx.hir.rhs(cur).to_int()
+		if cnt > 0 {
+			cur = cx.hir.extra[cx.hir.lhs(cur).to_int() + cnt - 1]
+		}
+	}
+
+	if cx.hir.tag(cur) == HK_NULLABLE_UNWRAP {
+		cur = cx.hir.lhs(cur)
+	}
+	return cur
+}
+
 // `and`/`or` over a non-Bool operand: one message naming both types, and for `or` the
 // fallback the author probably meant.
 export fn report_logical_operands(
@@ -168,7 +184,7 @@ export fn report_logical_operands(
 	if cx.has_error_ty(lty) or cx.has_error_ty(rty) { return }
 	if not not_bool(cx, lty) and not not_bool(cx, rty) { return }
 
-	tag := cx.hir.tag(lhs)
+	tag := cx.hir.tag(unwrap_index_hir(cx, lhs))
 	var hint = "compare explicitly, e.g. x != 0"
 
 	if op == BOP_OR and tag == HK_MAP_GET {
