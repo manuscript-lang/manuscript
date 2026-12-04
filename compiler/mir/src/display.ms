@@ -59,9 +59,14 @@ export fn display_fn_name(name String) String {
 
 // Sets `display` of each lambda to `<the function that builds it>.closure`, so a trace
 // calls it what the source does. A lambda inside a lambda builds from the outer one,
-// which the next pass has named.
+// which the next pass has named; passes repeat until none renames, so nesting has no
+// depth limit.
 export fn name_closures(var funcs List[MirFunc]) Void {
-	for pass in 0..4 {
+	var renamed = true
+
+	while renamed {
+		renamed = false
+
 		for c in 0..funcs.length() {
 			var made = List[Int]()
 
@@ -82,9 +87,11 @@ export fn name_closures(var funcs List[MirFunc]) Void {
 			} else {
 				funcs[c].display.clone()
 			}
+
 			for lam in made {
-				if lam != c and (pass == 0 or funcs[lam].display != f"{base}.closure") {
+				if lam != c and funcs[lam].display != f"{base}.closure" {
 					funcs[lam].display = f"{base}.closure"
+					renamed = true
 				}
 			}
 		}

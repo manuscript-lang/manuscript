@@ -31,7 +31,8 @@ export fn resolve_subst(subst List[UInt32], id UInt32) UInt32 {
 	var cur = id
 	var steps = 0
 
-	while cur != MIR_NONE and cur.to_int() < subst.length() and steps < 64 {
+	// A chain that does not repeat a value is shorter than the table.
+	while cur != MIR_NONE and cur.to_int() < subst.length() and steps < subst.length() {
 		next := subst[cur.to_int()]
 		if next == MIR_NONE or next == cur { break }
 
