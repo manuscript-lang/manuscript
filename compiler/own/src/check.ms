@@ -12,10 +12,16 @@ import (
 	OwnResult,
 	is_copy_type,
 	join_state from "./facts.ms",
-	check_moves from "./moves.ms",
+	ClosureChange,
+	check_moves,
+	closure_captures,
+	closure_mutated_locals,
+	is_bound_method,
+	is_promise_call,
+	unwrap_local from "./moves.ms",
 	parking_funcs from "./park.ms",
 	analyze from "@flow/facts.ms",
-	build from "@flow/flow.ms",
+	ENV_SELF, build from "@flow/flow.ms",
 	taken_fn_params from "@hir/check_state.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
@@ -134,6 +140,12 @@ import (
 	Diagnostic from "@syntax/span.ms",
 )
 
+type ClosureFacts {
+	mutates Map[UInt32, List[UInt32]] = Map[UInt32, List[UInt32]]()
+	calls_env Map[UInt32, List[UInt32]] = Map[UInt32, List[UInt32]]()
+	changes Map[UInt32, List[ClosureChange]] = Map[UInt32, List[ClosureChange]]()
+}
+
 type OwnChecker {
 	hir &HirModule
 	// The nodes of `hir` that an explicit `.clone()` copies.
@@ -143,6 +155,7 @@ type OwnChecker {
 	tables &List[LineTable]
 	sources &List[String]
 	func &HirFunc
+	cf &ClosureFacts
 	state List[UInt8]
 	exit_drops List[DropSite]
 	overwrite_drops List[DropSite]
@@ -1152,6 +1165,238 @@ fn var OwnChecker.trim_of_temporary(id UInt32) Void {
 	)
 }
 
+// Whether `ty` is (or wraps in a nullable) a resource type with a `close` method.
+fn OwnChecker.holds_resource(ty UInt32) Bool {
+	if is_nullable_ty(ty) {
+		return self.holds_resource(nullable_inner(ty))
+	}
+	return is_struct_ty(ty) and self.resources[struct_idx(ty)]
+}
+
+// Source text of an expression node, falling back to `path_text`.
+fn OwnChecker.expr_text(id UInt32) String {
+	p := self.path_text(id)
+	if not p.is_empty() { return p }
+
+	sp := self.hir.span(id)
+	file := sp.file.to_int()
+
+	if file < self.sources.length() {
+		src := self.sources[file]
+		s := sp.start.to_int()
+		e := sp.end.to_int()
+		if s >= 0 and e > s and e <= src.length() {
+			return src.slice(s, e).clone()
+		}
+	}
+
+	return ""
+}
+
+// Builds a `local -> closure_node` map from `self.closure_of`.
+fn OwnChecker.closure_map() Map[Int, UInt32] {
+	var m = Map[Int, UInt32]()
+	for i in 0..self.closure_of.length() {
+		if self.closure_of[i] != HIR_NONE { m[i] = self.closure_of[i] }
+	}
+	return m
+}
+
+// A promise closure is kept by the runtime and only reads what it captures.
+fn var OwnChecker.check_promise_mutations(id UInt32) Void {
+	if not is_promise_call(self.hir, id) { return }
+
+	ex := self.hir.rhs(id).to_int()
+	if self.hir.extra[ex].to_int() == 0 { return }
+
+	arg0 := self.hir.extra[ex + 1]
+	if self.hir.tag(arg0) != HK_CLOSURE { return }
+
+	fid := self.hir.lhs(arg0)
+	if not self.cf.changes.contains(fid) { return }
+
+	caps := closure_captures(self.hir, arg0)
+	var reported = Set[Int]()
+
+	for ch in self.cf.changes[fid].clone() {
+		var cap = HIR_NONE
+
+		if ch.env_field == ENV_SELF {
+			if not caps.is_empty() { cap = caps[0] }
+		} else if ch.env_field.to_int() < caps.length() {
+			cap = caps[ch.env_field.to_int()]
+		}
+
+		lo := unwrap_local(self.hir, cap)
+		if lo < 0 or lo >= self.func.local_names.length() or reported.contains(
+			lo
+		) { continue }
+		if self.holds_resource(self.func.local_types[lo]) { continue }
+
+		reported.add(lo)
+
+		name := self.func.local_names[lo]
+		self.err(
+			ch.node,
+			f"this closure is kept by the runtime (a promise), so it only reads what it captures, but it changes `{name}`; clone the value inside the closure, or send changes through a pipe to one owner",
+		)
+	}
+}
+
+// A bound method borrows its receiver for the call: a callback closure passed to it
+// cannot mutate that receiver.
+fn var OwnChecker.check_bound_method_callback(id UInt32) Void {
+	callee := self.hir.lhs(id)
+	callee_lo := unwrap_local(self.hir, callee)
+	if callee_lo < 0 or callee_lo >= self.closure_of.length() { return }
+
+	bm := self.closure_of[callee_lo]
+	if not is_bound_method(self.hir, bm) { return }
+
+	bm_caps := closure_captures(self.hir, bm)
+	if bm_caps.is_empty() { return }
+
+	recv_lo := unwrap_local(self.hir, bm_caps[0])
+	if recv_lo < 0 or recv_lo >= self.root.length() { return }
+
+	recv_root := self.root[recv_lo]
+	recv_name := self.func.local_names[recv_lo].clone()
+	callee_name := self.func.local_names[callee_lo].clone()
+	at := where(self.hir, self.tables, bm)
+	ex := self.hir.rhs(id).to_int()
+	ac := self.hir.extra[ex].to_int()
+
+	for i in 0..ac {
+		arg := self.hir.extra[ex + 1 + i]
+		if self.hir.tag(arg) != HK_CLOSURE { continue }
+
+		fid := self.hir.lhs(arg)
+		if not self.cf.changes.contains(fid) { continue }
+
+		caps := closure_captures(self.hir, arg)
+
+		for ch in self.cf.changes[fid].clone() {
+			var cap = HIR_NONE
+
+			if ch.env_field == ENV_SELF {
+				if not caps.is_empty() { cap = caps[0] }
+			} else if ch.env_field.to_int() < caps.length() {
+				cap = caps[ch.env_field.to_int()]
+			}
+
+			lo := unwrap_local(self.hir, cap)
+			if lo < 0 or lo >= self.root.length() { continue }
+			if self.root[lo] != recv_root { continue }
+
+			msg := f"cannot change `{recv_name}` while `{callee_name}` borrows it (method value, at {at}); finish using `{callee_name}` before this, or build `{callee_name}` from a clone: bind `.clone()` of the captured value first and capture that binding"
+			self.err(ch.node, msg.clone())
+			self.err(arg, msg)
+			break
+		}
+	}
+}
+
+// A mutating closure or bound method value holds the places it mutates for the duration
+// of a call: passing it alongside (or calling it with) an overlapping operand is an
+// error.
+fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
+	ex := self.hir.rhs(id).to_int()
+	ac := self.hir.extra[ex].to_int()
+	cmap := self.closure_map()
+	var ops = List[UInt32]()
+	if is_indirect { ops.append(self.hir.lhs(id)) }
+	for i in 0..ac {
+		ops.append(self.hir.extra[ex + 1 + i])
+	}
+	if ops.length() < 2 { return }
+
+	var writes = List[List[Int]]()
+	var reads = List[Int]()
+
+	for op in ops {
+		var w = List[Int]()
+		var cl = HIR_NONE
+
+		if self.hir.tag(op) == HK_CLOSURE {
+			cl = op
+		} else {
+			lo := unwrap_local(self.hir, op)
+			if lo >= 0 and cmap.contains(lo) { cl = cmap[lo] }
+		}
+
+		if cl != HIR_NONE {
+			var visited = Set[UInt32]()
+			w = closure_mutated_locals(
+				self.hir,
+				cmap,
+				self.cf.mutates,
+				self.cf.calls_env,
+				cl,
+				visited,
+			)
+		}
+
+		writes.append(w)
+
+		r := self.path_root(op)
+		reads.append(if r >= 0 and r < self.root.length() { self.root[r] } else { -1 })
+	}
+
+	var callee_name = ""
+
+	if is_indirect {
+		callee_name = self.expr_text(self.hir.lhs(id))
+	} else {
+		callee := self.hir.lhs(id).to_int()
+		if callee < self.hir.funcs.length() {
+			callee_name = declared_name(self.hir.funcs[callee].name)
+		}
+	}
+
+	for i in 0..ops.length() {
+		if writes[i].is_empty() { continue }
+
+		for j in 0..ops.length() {
+			if i == j { continue }
+
+			var overlap = false
+
+			for w in writes[i] {
+				wr := if w >= 0 and w < self.root.length() { self.root[w] } else { w }
+
+				if reads[j] == wr and wr >= 0 {
+					overlap = true
+					break
+				}
+
+				for wj in writes[j] {
+					wjr := if wj >= 0 and wj < self.root.length() { self.root[wj] } else { wj }
+
+					if wr == wjr and wr >= 0 {
+						overlap = true
+						break
+					}
+				}
+
+				if overlap { break }
+			}
+
+			if not overlap { continue }
+
+			i_text := self.expr_text(ops[i])
+			j_text := self.expr_text(ops[j])
+			if i_text.is_empty() or j_text.is_empty() { continue }
+
+			role := if is_indirect and i == 0 { "the called value" } else { "argument" }
+			self.err(
+				id,
+				f"{role} `{i_text}` of `{callee_name}` is moved or changed in place but overlaps argument `{j_text}`; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first",
+			)
+			return
+		}
+	}
+}
+
 // A closure reads what it captures; one that outlives the statement (passed to a
 // `move` parameter, returned or stored) takes owned captures with it and cannot hold
 // borrowed ones.
@@ -1794,6 +2039,9 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	}
 
 	if tag == HK_INDIRECT_CALL {
+		self.check_bound_method_callback(id)
+		self.check_call_overlaps(id, true)
+
 		ex := self.hir.rhs(id).to_int()
 		self.check_expr(self.hir.lhs(id), false)
 
@@ -1806,6 +2054,9 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	}
 
 	if tag == HK_CALL {
+		self.check_promise_mutations(id)
+		self.check_call_overlaps(id, false)
+
 		ex := self.hir.rhs(id).to_int()
 		ac := self.hir.extra[ex].to_int()
 		callee := self.hir.lhs(id).to_int()
@@ -2323,6 +2574,7 @@ fn own_checker_new(
 	hold tables List[LineTable],
 	hold sources List[String],
 	hold func HirFunc,
+	hold cf ClosureFacts,
 	move last_use,
 	last_by List[Int],
 	move field_last Map[String, Int],
@@ -2353,6 +2605,7 @@ fn own_checker_new(
 		tables: tables,
 		sources: sources,
 		func: func,
+		cf: cf,
 		state: state,
 		exit_drops: List[DropSite](),
 		overwrite_drops: List[DropSite](),
@@ -2397,7 +2650,8 @@ fn check_func_ownership(
 	cloned List[Bool],
 	closures Map[UInt32, UInt32],
 	resources List[Bool],
-	var mutates Map[UInt32, List[UInt32]],
+	var cf ClosureFacts,
+	captured_vars Set[UInt32],
 	parks List[Bool],
 	fn_takes List[List[Bool]],
 ) FnOwnFacts {
@@ -2423,6 +2677,7 @@ fn check_func_ownership(
 			tables,
 			sources,
 			func,
+			cf,
 			last_use.clone(),
 			last_by.clone(),
 			field_last.clone(),
@@ -2464,7 +2719,7 @@ fn check_func_ownership(
 	}
 
 	closure_at := closures.get(func.id) or HIR_NONE
-	flow := build(hir, func, cloned.clone(), mutates, closure_at, fn_takes)
+	flow := build(hir, func, cloned.clone(), cf.mutates, closure_at, fn_takes)
 	graph := analyze(flow)
 	moved := check_moves(
 		hir,
@@ -2475,11 +2730,20 @@ fn check_func_ownership(
 		closure_at,
 		reported_try,
 		reported_held,
+		cf.mutates,
+		cf.calls_env,
+		captured_vars,
 	)
 	diags.extend(moved.diags)
 
 	plan := plan_drops(hir, func, flow, graph, parks)
-	if closure_at != HIR_NONE { mutates[func.id] = moved.changed.clone() }
+
+	if closure_at != HIR_NONE {
+		cf.mutates[func.id] = moved.changed.clone()
+		cf.calls_env[func.id] = moved.calls_env.clone()
+		cf.changes[func.id] = moved.changes.clone()
+	}
+
 	return FnOwnFacts(
 		fn_id: func.id,
 		exit_drops: plan.exit_drops.clone(),
@@ -2496,6 +2760,175 @@ fn check_func_ownership(
 		cond_closes: plan.cond_closes.clone(),
 		owner_locals: plan.owner_locals.clone(),
 	)
+}
+
+// Records which environment fields of each closure capture a `var` binding (including
+// transitively through enclosing closures).
+fn collect_captured_vars(hir HirModule) Map[UInt32, Set[UInt32]] {
+	var by_fn = Map[UInt32, Set[UInt32]]()
+	var owner_fn = Map[UInt32, UInt32]()
+
+	for f in hir.funcs {
+		if f.is_extern or f.body == HIR_NONE { continue }
+
+		mark_closure_owners(hir, f.body, f.id, owner_fn)
+	}
+
+	for _pass in 0..3 {
+		for cl_id in owner_fn.keys() {
+			parent_fid := owner_fn[cl_id]
+			pf := hir.funcs[parent_fid.to_int()]
+			child_fid := hir.lhs(cl_id)
+			parent_vars := if by_fn.contains(parent_fid) {
+				by_fn[parent_fid].clone()
+			} else {
+				Set[UInt32]()
+			}
+			caps := closure_captures(hir, cl_id)
+
+			for idx in 0..caps.length() {
+				lo := unwrap_local(hir, caps[idx])
+				if lo < 0 or lo >= pf.local_mut.length() { continue }
+
+				var is_var = pf.local_mut[lo]
+
+				if not is_var and not parent_vars.is_empty() {
+					ef := find_env_field(hir, pf.body, lo.to_uint32() or 0)
+					if ef >= 0 and parent_vars.contains(ef.to_uint32() or 0) {
+						is_var = true
+					}
+				}
+
+				if is_var {
+					var s = if by_fn.contains(child_fid) {
+						by_fn[child_fid].clone()
+					} else {
+						Set[UInt32]()
+					}
+					s.add(idx.to_uint32() or 0)
+					by_fn[child_fid] = s
+				}
+			}
+		}
+	}
+
+	return by_fn
+}
+
+fn find_env_field(hir HirModule, block, local UInt32) Int {
+	if block == HIR_NONE or hir.tag(
+		block
+	) != HK_BLOCK { return -1 }
+
+	ex := hir.lhs(block).to_int()
+	count := hir.rhs(block).to_int()
+
+	for i in 0..count {
+		st := hir.extra[ex + i]
+		if hir.tag(
+			st
+		) != HK_LOCAL_DEF or hir.lhs(st) != local { continue }
+
+		rhs := hir.rhs(st)
+		if rhs == HIR_NONE or hir.tag(
+			rhs
+		) != HK_FIELD_GET { continue }
+
+		env := hir.lhs(rhs)
+		if hir.tag(env) == HK_LOCAL_GET and hir.lhs(env) == 0 {
+			return hir.rhs(rhs).to_int()
+		}
+	}
+
+	return -1
+}
+
+fn mark_closure_owners(
+	hir HirModule,
+	id,
+	fid UInt32,
+	var owner_fn Map[UInt32, UInt32],
+) Void {
+	if id == HIR_NONE { return }
+
+	tag := hir.tag(id)
+
+	if tag == HK_CLOSURE {
+		owner_fn[id] = fid
+		return
+	}
+
+	if tag == HK_BLOCK {
+		ex := hir.lhs(id).to_int()
+		for i in 0..hir.rhs(id).to_int() {
+			mark_closure_owners(hir, hir.extra[ex + i], fid, owner_fn)
+		}
+		return
+	}
+
+	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
+		mark_closure_owners(hir, hir.rhs(id), fid, owner_fn)
+		return
+	}
+
+	if (
+		tag == HK_RETURN
+		or tag == HK_EXPR_STMT
+		or tag == HK_TRY
+		or tag == HK_NULLABLE_WRAP
+		or tag == HK_RES_OK
+		or tag == HK_RES_ERR
+	) {
+		mark_closure_owners(hir, hir.lhs(id), fid, owner_fn)
+		return
+	}
+
+	if tag == HK_CALL or tag == HK_INDIRECT_CALL or tag == HK_STRUCT_INIT {
+		if tag == HK_INDIRECT_CALL {
+			mark_closure_owners(hir, hir.lhs(id), fid, owner_fn)
+		}
+
+		ex := hir.rhs(id).to_int()
+		for i in 0..hir.extra[ex].to_int() {
+			mark_closure_owners(hir, hir.extra[ex + 1 + i], fid, owner_fn)
+		}
+		return
+	}
+
+	if tag == HK_LIST_LIT {
+		ex := hir.lhs(id).to_int()
+		for i in 0..hir.extra[ex].to_int() {
+			mark_closure_owners(hir, hir.extra[ex + 1 + i], fid, owner_fn)
+		}
+		return
+	}
+
+	if tag == HK_IF {
+		mark_closure_owners(hir, hir.lhs(id), fid, owner_fn)
+
+		ex := hir.rhs(id).to_int()
+		mark_closure_owners(hir, hir.extra[ex], fid, owner_fn)
+		mark_closure_owners(hir, hir.extra[ex + 1], fid, owner_fn)
+		return
+	}
+
+	if tag == HK_WHILE {
+		mark_closure_owners(hir, hir.lhs(id), fid, owner_fn)
+		mark_closure_owners(hir, hir.rhs(id), fid, owner_fn)
+		return
+	}
+
+	if tag == HK_FOR_LIST {
+		ex := hir.rhs(id).to_int()
+		mark_closure_owners(hir, hir.extra[ex], fid, owner_fn)
+		mark_closure_owners(hir, hir.extra[ex + 1], fid, owner_fn)
+		return
+	}
+
+	if tag == HK_FOR_RANGE {
+		ex := hir.rhs(id).to_int()
+		mark_closure_owners(hir, hir.extra[ex + 2], fid, owner_fn)
+	}
 }
 
 // `tables` are the line tables of the modules, by file; messages that name a position need them.
@@ -2527,27 +2960,31 @@ export fn check_ownership(
 		}
 	}
 
-	var mutates = Map[UInt32, List[UInt32]]()
+	var cf = ClosureFacts()
+	captured_vars_by_fn := collect_captured_vars(hir)
 	parks := parking_funcs(hir)
 	fn_takes := taken_fn_params(hir)
 
-	for f in hir.funcs {
-		if not closures.contains(f.id) { continue }
+	for _pass in 0..2 {
+		for f in hir.funcs {
+			if not closures.contains(f.id) { continue }
 
-		var scratch = List[Diagnostic]()
-		_f := check_func_ownership(
-			hir,
-			f,
-			scratch,
-			tables,
-			sources,
-			cloned,
-			closures,
-			resources,
-			mutates,
-			parks,
-			fn_takes,
-		)
+			var scratch = List[Diagnostic]()
+			_f := check_func_ownership(
+				hir,
+				f,
+				scratch,
+				tables,
+				sources,
+				cloned,
+				closures,
+				resources,
+				cf,
+				captured_vars_by_fn.get(f.id) or Set[UInt32](),
+				parks,
+				fn_takes,
+			)
+		}
 	}
 
 	for f in hir.funcs {
@@ -2561,7 +2998,8 @@ export fn check_ownership(
 				cloned,
 				closures,
 				resources,
-				mutates,
+				cf,
+				captured_vars_by_fn.get(f.id) or Set[UInt32](),
 				parks,
 				fn_takes,
 			)
