@@ -8,6 +8,7 @@ import (
 	type_param_span from "./check_bounds.ms",
 	check_block,
 	check_expr,
+	instantiate_func,
 	report_unfixed_cases,
 	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
@@ -21,6 +22,7 @@ import (
 	register_project_funcs from "./check_project_funcs.ms",
 	module_fn_scope from "./check_project_scope.ms",
 	register_project_structs from "./check_project_structs.ms",
+	ModuleFixture,
 	compute_line_starts,
 	header_status_words,
 	register_tests,
@@ -652,8 +654,10 @@ fn check_project_hir_opts(
 	var test_fids = List[UInt32]()
 	var test_names = List[String]()
 	var test_mods = List[Int]()
+	var mod_fixtures = Map[Int, ModuleFixture]()
 	var run_files = HIR_NONE
 	var run_plain = HIR_NONE
+	var run_fixture UInt32? = null
 
 	if include_tests {
 		for mi in 0..graph.modules.length() {
@@ -663,6 +667,7 @@ fn check_project_hir_opts(
 
 			run_files = mod_fns[mi].get("run_test_files") or HIR_NONE
 			run_plain = mod_fns[mi].get("run_plain_file") or HIR_NONE
+			run_fixture = mod_fns[mi].get("run_fixture_file")
 		}
 
 		for i in 0..cx.hir.funcs.length() {
@@ -672,12 +677,28 @@ fn check_project_hir_opts(
 		}
 	}
 
-	register_tests(cx, graph, test_fids, test_names, test_mods)
+	register_tests(cx, graph, mod_fns, test_fids, test_names, test_mods, mod_fixtures)
 	check_all_defaults(cx, graph, mod_structs, mod_const_types)
 
 	if include_tests and not test_fids.is_empty() {
-		cx.pending_funcs.append(run_files)
-		cx.pending_funcs.append(run_plain)
+		if run_files != HIR_NONE {
+			cx.pending_funcs.append(run_files)
+		}
+		if run_plain != HIR_NONE {
+			cx.pending_funcs.append(run_plain)
+		}
+
+		rf_base := run_fixture
+
+		if rf_base != null {
+			for mi in mod_fixtures.keys().clone() {
+				var fx = mod_fixtures[mi].clone()
+				inst := instantiate_func(cx, rf_base, [fx.fixture_ty])
+				fx.runner_fid = inst
+				mod_fixtures[mi] = fx
+				cx.pending_funcs.append(inst)
+			}
+		}
 	}
 
 	var words_of = Map[Int, String]()
@@ -863,7 +884,14 @@ fn check_project_hir_opts(
 
 	if include_tests {
 		cx.hir.test_names = test_names
-		synthesize_test_main(cx, test_fids, test_mods, run_files, run_plain)
+		synthesize_test_main(
+			cx,
+			test_fids,
+			test_mods,
+			run_files,
+			run_plain,
+			mod_fixtures,
+		)
 	}
 
 	// The runtime's cancel state, which lowering tests after a call that may park.
