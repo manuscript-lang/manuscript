@@ -2359,7 +2359,6 @@ fn var Parser.parse_stmt() UInt32 {
 			or nk == TK_UNDERSCORE
 			or nk == TK_LBRACKET
 			or nk == TK_LBRACE
-			or nk == TK_LPAREN
 		) {
 			msg := "'let' was removed; bind with 'x := value' (or 'x Type := value'), destructure with '[a, b] := value', and use 'var x = value' for a mutable binding"
 
@@ -4792,11 +4791,56 @@ fn Parser.indent_of(lines List[Int], line Int) Int {
 	return width
 }
 
+fn opener_line_in_diag(msg String) Int {
+	opened := msg.index_of("opened at line ")
+	if opened == null { return 0 }
+
+	digits := msg.slice(opened + 15, msg.length())
+	stop := digits.index_of(":") or digits.length()
+	return digits.slice(0, stop).parse_int() or 0
+}
+
+// Reconciles recovery diagnostics with the strict full-file parse: one unclosed
+// delimiter is reported once at EOF (where the strict parse found it) instead of
+// at the next declaration where recovery noticed it.
+fn reconcile_partial_diags(first Diagnostic, diags List[Diagnostic]) List[Diagnostic] {
+	first_opener := opener_line_in_diag(first.message)
+	var out = List[Diagnostic]()
+	var covered = false
+	var replaced_opener = false
+
+	for d in diags {
+		same_opener := (
+			first_opener > 0
+			and opener_line_in_diag(d.message) == first_opener
+		)
+
+		if same_opener {
+			covered = true
+
+			if not replaced_opener {
+				out.append(first.clone())
+				replaced_opener = true
+			}
+
+			continue
+		}
+
+		if d.span.start == first.span.start { covered = true }
+		out.append(d.clone())
+	}
+
+	if not covered { out.append(first.clone()) }
+	return out.sorted((a, b) => a.span.start.compare(b.span.start))
+}
+
 export fn parse(file UInt32, source String) Ast {
 	fast := parse_chunk(file, source, 0, 1)
 	if fast.diags.is_empty() { return fast }
 
-	return parse_partial(file, source, fast.diags[0], parse_chunk)
+	var ast = parse_partial(file, source, fast.diags[0], parse_chunk)
+	ast.diags = reconcile_partial_diags(fast.diags[0], ast.diags)
+	return ast
 }
 
 export fn parse_expr_source(source String) Ast {
