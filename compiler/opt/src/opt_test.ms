@@ -45,7 +45,10 @@ import (
 	MOP_RET,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
+	MOP_STR_LINE_AT,
 	MOP_STR_REPEAT,
+	MOP_STR_SCALAR_AT,
+	MOP_STR_VIEW,
 	MOP_SUB_CHK,
 	MirFunc,
 	MirModule,
@@ -178,6 +181,35 @@ test "preserves trapping bytes_view, str_repeat, and list_repeat in DCE" {
 	expect_true(has_op(opt.funcs[0], MOP_BYTES_VIEW))?
 	expect_true(has_op(opt.funcs[0], MOP_STR_REPEAT))?
 	expect_true(has_op(opt.funcs[0], MOP_LIST_REPEAT))?
+}
+
+test "preserves trapping str_view, str_scalar_at, and side-effecting str_line_at in DCE" {
+	var f = mir_func_new("trapping_str_ops", true, 0, [MIR_TY_INT], MIR_TY_VOID)
+	b0 := f.new_block()
+	s := f.emit(b0, MOP_SCONST, MIR_TY_STRING, f.add_string("a"), 0, span_none())
+	neg := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(-1), 0, span_none())
+	zero := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
+	ex_view := f.push_extra(neg)
+	f.push_extra(zero)
+	f.emit(b0, MOP_STR_VIEW, MIR_TY_STRING, s, ex_view, span_none())
+
+	ex_scalar := f.push_extra(neg)
+	f.push_extra(zero)
+	f.push_extra(zero)
+	f.emit(b0, MOP_STR_SCALAR_AT, MIR_TY_INT, s, ex_scalar, span_none())
+
+	next_addr := f.emit(b0, MOP_LOCAL_ADDR, MIR_TY_INT, 0, 0, span_none())
+	ex_line := f.push_extra(zero)
+	f.push_extra(next_addr)
+	f.emit(b0, MOP_STR_LINE_AT, MIR_TY_STRING, s, ex_line, span_none())
+	f.terminate(b0, MOP_RET, MIR_NONE, 0, span_none())
+
+	mod := MirModule(funcs: [f])
+	opt := optimize_mir(mod)?
+	expect_equal(verify_mir(opt).length(), 0)?
+	expect_true(has_op(opt.funcs[0], MOP_STR_VIEW))?
+	expect_true(has_op(opt.funcs[0], MOP_STR_SCALAR_AT))?
+	expect_true(has_op(opt.funcs[0], MOP_STR_LINE_AT))?
 }
 
 test "simplifies algebraic identities for Int and Bool" {
