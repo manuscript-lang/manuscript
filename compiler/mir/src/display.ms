@@ -13,12 +13,13 @@ export fn is_number(text String) Bool {
 	return true
 }
 
-// Whether `text` is `M<digits>_<digits>`, the mark of a generic instance.
+// Whether `text` is `M<digits>` or `M<digits>_<digits>...`, the mark of a generic
+// instance.
 fn is_instance_mark(text String) Bool {
 	if not text.starts_with("M") { return false }
 
 	parts := text.slice(1, text.length()).split("_")
-	return parts.length() == 2 and is_number(parts[0]) and is_number(parts[1])
+	return not parts.is_empty() and parts.all(p => is_number(p))
 }
 
 export fn display_fn_name(name String) String {
@@ -31,7 +32,7 @@ export fn display_fn_name(name String) String {
 
 	if clean.starts_with("m") {
 		sep := clean.index_of("__")
-		if sep != null {
+		if sep != null and is_number(clean.slice(1, sep)) {
 			clean = clean.slice(sep + 2, clean.length())
 		}
 	}
@@ -49,11 +50,20 @@ export fn display_fn_name(name String) String {
 	}
 	clean = clean.replace("__", ".")
 
-	// A generic instance is the generic function.
-	mark := clean.last_index_of(".M") or -1
-	if mark >= 0 and is_instance_mark(clean.slice(mark + 1, clean.length())) {
-		clean = clean.slice(0, mark)
+	// A generic instance is the generic function, whether the mark sits on the
+	// function itself (`extract.M0`) or on its receiver (`Result.M0_1.map`).
+	parts := clean.split(".")
+
+	if parts.length() > 1 {
+		var kept = [parts[0].clone()]
+		for i in 1..parts.length() {
+			if not is_instance_mark(parts[i]) {
+				kept.append(parts[i].clone())
+			}
+		}
+		clean = kept.join(".")
 	}
+
 	return clean
 }
 
@@ -99,15 +109,25 @@ export fn name_closures(var funcs List[MirFunc]) Void {
 }
 
 // Formats a source file path for fault traces: preserves `@std/...` prefixes
-// (mapping embedded `/stdlib/...` paths to `@std/...`) and strips directory
-// prefixes for user files.
+// (mapping embedded `/stdlib/...` paths to `@std/...`, flattening the implicit
+// prelude `core/` directory as `cmake/EmbedStdlib.cmake` bundles it) and strips
+// directory prefixes for user files.
 export fn display_source_file(path String) String {
+	if path.starts_with("@std/core/") {
+		return f"@std/{path.slice(10, path.length())}"
+	}
 	if path.starts_with("@std/") { return path.clone() }
 
 	norm := path.replace("\\", "/")
 	std_idx := norm.index_of("/stdlib/")
+
 	if std_idx != null {
-		return f"@std/{norm.slice(std_idx + 8, norm.length())}"
+		rel := norm.slice(std_idx + 8, norm.length())
+		if rel.starts_with("core/") {
+			return f"@std/{rel.slice(5, rel.length())}"
+		}
+
+		return f"@std/{rel}"
 	}
 
 	var last = -1

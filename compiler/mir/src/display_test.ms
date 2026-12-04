@@ -1,7 +1,7 @@
 import (
 	expect_equal from "@std/test/test.ms",
 
-	display_fn_name, name_closures from "./display.ms",
+	display_fn_name, display_source_file, name_closures from "./display.ms",
 	MIR_TY_INT, MOP_CLOSURE, MOP_RET, MirFunc, mir_func_new from "./mir.ms",
 	span_none from "@syntax/span.ms",
 )
@@ -40,4 +40,46 @@ test "a closure nested deeper than any pass count is named by its whole chain" {
 		want = f"{want}.closure"
 		expect_equal(funcs[8 - i].display, want)?
 	}
+}
+
+test "display_fn_name strips generic instance marks of any arity and on receivers" {
+	expect_equal(display_fn_name("extract__M0"), "extract")?
+	expect_equal(display_fn_name("m3__extract__M0"), "extract")?
+	expect_equal(display_fn_name("pair__M0_1"), "pair")?
+	expect_equal(display_fn_name("triple__M0_1_2"), "triple")?
+	expect_equal(display_fn_name("map__M0"), "map")?
+	expect_equal(display_fn_name("Result__M0_1__get"), "Result.get")?
+	expect_equal(display_fn_name("m1__Result__M0_1__map__M2"), "Result.map")?
+	expect_equal(display_fn_name("m2__Map__M0_0__filter"), "Map.filter")?
+	expect_equal(display_fn_name("m2__Set__M0__map__M1"), "Set.map")?
+	expect_equal(display_fn_name("m2__Set__M0__map__M1.body"), "Set.map")?
+	expect_equal(display_fn_name("m2__Set__M0__map__M1.spec0"), "Set.map")?
+
+	// Non-instance segments and a top-level name starting with M are preserved.
+	expect_equal(display_fn_name("M0"), "M0")?
+	expect_equal(display_fn_name("Foo__M"), "Foo.M")?
+	expect_equal(display_fn_name("Foo__M1a"), "Foo.M1a")?
+}
+
+test "display_source_file flattens stdlib core prelude paths and keeps subdirectories" {
+	expect_equal(display_source_file("/repo/src/stdlib/core/core.ms"), "@std/core.ms")?
+	expect_equal(
+		display_source_file("/repo/src/stdlib/core/string.ms"),
+		"@std/string.ms",
+	)?
+	expect_equal(
+		display_source_file("C:\\repo\\src\\stdlib\\core\\core.ms"),
+		"@std/core.ms",
+	)?
+	expect_equal(display_source_file("@std/core/core.ms"), "@std/core.ms")?
+	expect_equal(display_source_file("@std/core.ms"), "@std/core.ms")?
+	expect_equal(
+		display_source_file("/repo/src/stdlib/collections/collections.ms"),
+		"@std/collections/collections.ms",
+	)?
+	expect_equal(
+		display_source_file("/repo/src/stdlib/math/math.ms"),
+		"@std/math/math.ms",
+	)?
+	expect_equal(display_source_file("/tmp/user/main.ms"), "main.ms")?
 }
