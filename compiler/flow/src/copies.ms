@@ -4,7 +4,6 @@
 import (
 	HirModule from "@hir/hir.ms",
 	TY_BOOL,
-	TY_BYTES,
 	TY_ERROR,
 	TY_FLOAT32,
 	TY_FLOAT64,
@@ -45,7 +44,6 @@ fn scalar_copies(ty UInt32) Bool {
 
 export fn type_copies(hir HirModule, ty UInt32) Bool {
 	if is_nullable_ty(ty) { return type_copies(hir, nullable_inner(ty)) }
-	if ty == TY_BYTES { return true }
 
 	if is_struct_ty(ty) {
 		st := hir.structs[struct_idx(ty)]

@@ -362,7 +362,6 @@ fn OwnChecker.copies(ty UInt32) Bool {
 	if is_nullable_ty(ty) {
 		return self.copies(nullable_inner(ty))
 	}
-	if ty == TY_BYTES { return true }
 	if is_struct_ty(ty) and self.hir.structs[struct_idx(ty)].is_data { return true }
 
 	if is_enum_ty(ty) {
