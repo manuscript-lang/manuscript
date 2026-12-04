@@ -17,6 +17,7 @@ import (
 	build_macos_args,
 	build_windows_args,
 	format_link_advice,
+	link_tuning,
 	runtime_link_args from "./link.ms",
 	collect_macho_symbols, new_macho_symbols from "./macho.ms",
 	write_sdk_stubs from "./sdk_stubs.ms",
@@ -454,4 +455,13 @@ test "runtime_link_args reads archives manifest including glibc compat" {
 	missing := runtime_link_args(join([dir.clone(), "nonexistent"]))
 	expect_true(missing.is_error())?
 	void remove(dir, recursive: true)
+}
+
+test "build types choose the linker tuning" {
+	expect_true(link_tuning("debug").quick)?
+	expect_false(link_tuning("debug").strip)?
+	expect_false(link_tuning("release").quick)?
+	expect_false(link_tuning("release").strip)?
+	expect_true(link_tuning("minsizerel").strip)?
+	expect_false(link_tuning("minsizerel").quick)?
 }

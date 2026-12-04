@@ -75,7 +75,7 @@ import (
 	check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
 	check_workspace from "@hir/workspace.ms",
-	link_objects, runtime_link_args from "@link/link.ms",
+	link_objects, link_tuning, runtime_link_args from "@link/link.ms",
 	lsp_command from "@lsp/command.ms",
 	insert_stack_checks from "@mir/depth.ms",
 	lower_hir_with_own from "@mir/lower.ms",
@@ -368,9 +368,6 @@ fn build_unit(
 	var extra_libs = List[String]()
 	extra_libs.extend(link_libs)
 
-	// MinSizeRel is Release with the symbols stripped from the executable.
-	if level == "minsizerel" { extra_libs.append("-s") }
-
 	if mir.uses_runtime {
 		rt_env := environment().get_or(Map[String, String]()).get("MS_RUNTIME") or ""
 
@@ -419,7 +416,13 @@ fn build_unit(
 		)
 		if obj_res.is_error() { return error(obj_res.err().clone()) }
 
-		return link_objects(obj_res.get(), output, lld_path, extra_libs)
+		return link_objects(
+			obj_res.get(),
+			output,
+			lld_path,
+			extra_libs,
+			link_tuning(level),
+		)
 	}
 
 	llvm_lib := files.llvm.clone()
@@ -435,7 +438,7 @@ fn build_unit(
 	obj_res := compile_llvm_ir(llvm_lib, host_triple(), "default<O3>", 3, ir)
 	if obj_res.is_error() { return error(obj_res.err().clone()) }
 
-	return link_objects(obj_res.get(), output, lld_path, extra_libs)
+	return link_objects(obj_res.get(), output, lld_path, extra_libs, link_tuning(level))
 }
 
 fn parse_dir(root String) Int {
