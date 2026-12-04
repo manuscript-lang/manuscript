@@ -6,18 +6,308 @@ import (
 	is_recv_hold_flag,
 	is_recv_move_flag,
 	is_recv_var_flag,
+	read_fn_param_default,
 	read_fn_param_type_node,
 	read_fn_param_var,
 	read_fn_ret_node,
 	ret_is_borrow from "./check_helpers.ms",
 	check_signature_unknowns, mangle_project_fn from "./check_project_defaults.ms",
+	extern_decl_span from "./check_project_structs.ms",
 	Checker from "./check_state.ms",
-	HIR_NONE, HirFunc, PURITY_EFFECTFUL, PURITY_TOTAL from "./hir.ms",
+	HIR_NONE, HirFunc, HirModule, PURITY_EFFECTFUL, PURITY_TOTAL from "./hir.ms",
 	check_type_node_unknowns, report_unknown_type from "./resolve_diag.ms",
-	TY_ERROR, enum_idx, is_enum_ty, is_struct_ty, struct_idx from "./types.ms",
-	AST_NONE, NK_BLOCK, NK_FN_DECL, NK_INTERFACE_DECL from "@syntax/ast.ms",
+	declared_name, type_show from "./type_show.ms",
+	TY_BOOL,
+	TY_BYTES,
+	TY_ERROR,
+	TY_INT,
+	TY_STRING,
+	TY_VOID,
+	enum_idx,
+	fn_ty_idx,
+	is_enum_ty,
+	is_fn_ty,
+	is_list_ty,
+	is_map_ty,
+	is_nullable_ty,
+	is_numeric_type,
+	is_promise_ty,
+	is_result_ty,
+	is_set_ty,
+	is_struct_ty,
+	struct_idx,
+	type_display from "./types.ms",
+	AST_NONE,
+	Ast,
+	NK_BLOCK,
+	NK_EXTERN_TYPE,
+	NK_FN_DECL,
+	NK_INTERFACE_DECL,
+	NK_TYPE_REF from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
+	Span from "@syntax/span.ms",
 )
+
+EXTERN_CROSSES String := "sized numbers, Bool, String, Bytes, extern types this program declares, and Lists of them"
+MAX_CALLBACK_PARAMS Int := 6
+
+fn is_user_extern(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	sid := struct_idx(ty)
+	if (
+		sid < 0
+		or sid >= cx.struct_decl_nodes.length()
+		or sid >= cx.struct_mod_ids.length()
+	) {
+		return false
+	}
+
+	home := cx.struct_mod_ids[sid]
+	if home < 0 or home >= graph.modules.length() or graph.modules[home].is_stdlib {
+		return false
+	}
+
+	decl := cx.struct_decl_nodes[sid]
+	if graph.modules[home].ast.tag(decl) != NK_EXTERN_TYPE { return false }
+
+	return (
+		cx.hir.structs[sid].type_args.is_empty()
+		and graph.modules[home].ast.type_params(decl).is_empty()
+	)
+}
+
+fn crosses_element(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+	return (
+		is_numeric_type(ty)
+		or ty == TY_BOOL
+		or ty == TY_STRING
+		or ty == TY_BYTES
+		or is_user_extern(cx, graph, ty)
+	)
+}
+
+fn crosses_native(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+	if is_list_ty(ty) { return crosses_element(cx, graph, cx.list_elem(ty)) }
+	return crosses_element(cx, graph, ty)
+}
+
+fn crosses_callback(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+	fi := fn_ty_idx(ty)
+	params := cx.hir.fn_sig_params[fi]
+	ret := cx.hir.fn_sig_rets[fi]
+	result_ok := (
+		ret == TY_VOID
+		or (
+			crosses_element(cx, graph, ret)
+			and not is_user_extern(cx, graph, ret)
+		)
+	)
+	if params.length() > MAX_CALLBACK_PARAMS or not result_ok { return false }
+
+	for pty in params {
+		if not crosses_element(cx, graph, pty) { return false }
+	}
+	return true
+}
+
+fn reportable_extern_error(cx Checker, err_ty UInt32) Bool {
+	if not is_enum_ty(err_ty) { return false }
+
+	eid := enum_idx(err_ty)
+	if eid < 0 or eid >= cx.hir.enums.length() { return false }
+
+	en := cx.hir.enums[eid]
+	if en.case_names.is_empty() { return false }
+
+	for i in 0..en.flat_field_types.length() {
+		fname := if i < en.flat_field_names.length() {
+			en.flat_field_names[i].clone()
+		} else {
+			""
+		}
+		fty := en.flat_field_types[i]
+		is_code := fname == "code" and fty == TY_INT
+		is_msg := fname == "message" and fty == TY_STRING
+		if not is_code and not is_msg { return false }
+	}
+
+	return true
+}
+
+fn extern_type_name(hir HirModule, ty UInt32) String {
+	if is_nullable_ty(ty) { return "Optional" }
+	if is_result_ty(ty) { return "Result" }
+	if is_list_ty(ty) { return "List" }
+	if is_map_ty(ty) { return "Map" }
+	if is_set_ty(ty) { return "Set" }
+	if is_promise_ty(ty) { return "Promise" }
+	if is_struct_ty(ty) { return declared_name(hir.structs[struct_idx(ty)].name) }
+	if is_enum_ty(ty) { return declared_name(hir.enums[enum_idx(ty)].name) }
+	if is_fn_ty(ty) { return type_show(hir, ty) }
+
+	return type_display(ty)
+}
+
+fn type_param_ref_name(ast Ast, node UInt32, tparam_set Set[String]) String {
+	if tparam_set.is_empty() or node == AST_NONE { return "" }
+	if ast.tag(node) != NK_TYPE_REF { return "" }
+
+	name_id := ast.lhs(node)
+	if name_id == 0 { return "" }
+
+	nm := ast.strings.get(name_id)
+	if tparam_set.contains(nm) { return nm.clone() }
+
+	return ""
+}
+
+fn check_extern_result(
+	var cx Checker,
+	graph ProjectGraph,
+	move span Span,
+	ret_ty UInt32,
+) Void {
+	if is_result_ty(ret_ty) {
+		ok_ty := cx.result_ok(ret_ty)
+		err_ty := cx.result_err(ret_ty)
+
+		if ok_ty != TY_VOID and not crosses_native(cx, graph, ok_ty) {
+			tname := extern_type_name(cx.hir, ok_ty)
+			cx.report(
+				span,
+				"MS3000",
+				f"extern Result value has type {tname}, which cannot cross the native boundary; an extern Result holds {EXTERN_CROSSES}, or Void",
+			)
+		} else if not reportable_extern_error(cx, err_ty) {
+			ename := extern_type_name(cx.hir, err_ty)
+			cx.report(
+				span,
+				"MS3000",
+				f"extern error type {ename} must be an alternative whose cases carry nothing, `code Int`, `message String`, or both; the native returns the status 1 + the case index and fills code_out and message_out",
+			)
+		}
+
+		return
+	}
+
+	if ret_ty != TY_VOID and not crosses_native(cx, graph, ret_ty) {
+		tname := extern_type_name(cx.hir, ret_ty)
+		cx.report(
+			span,
+			"MS3000",
+			f"extern result has type {tname}, which cannot cross the native boundary; an extern returns {EXTERN_CROSSES}, Void, or a Result of one",
+		)
+	}
+}
+
+fn validate_extern_fn(
+	var cx Checker,
+	graph ProjectGraph,
+	mi Int,
+	decl UInt32,
+	raw_name String,
+	ex,
+	pcount Int,
+	has_recv Bool,
+	pnames List[String],
+	ptypes List[UInt32],
+	pvars List[Bool],
+	ret_node,
+	ret_ty UInt32,
+) Void {
+	mod := graph.modules[mi]
+	decl_span := extern_decl_span(mod.source, mod.ast.span(decl))
+	if raw_name.starts_with("msrt_") or raw_name.starts_with("msstd_") {
+		cx.report(
+			decl_span.clone(),
+			"MS3000",
+			f"extern fn {raw_name} names a runtime-internal symbol; msrt_ and msstd_ natives are reserved for bundled standard modules, so call the standard library instead",
+		)
+	}
+
+	tparams := mod.ast.type_params(decl)
+	var tparam_set = Set[String]()
+	for tp in tparams {
+		tparam_set.add(tp.clone())
+	}
+	if not tparams.is_empty() {
+		cx.report(
+			decl_span.clone(),
+			"MS3000",
+			"an extern fn cannot be generic; declare the concrete types the native symbol takes",
+		)
+	}
+
+	poff := if has_recv { 1 } else { 0 }
+
+	for i in 0..pcount {
+		pn := pnames[poff + i]
+		ty := ptypes[poff + i]
+		is_var := pvars[poff + i]
+		has_def := read_fn_param_default(mod.ast, ex, pcount, i) != AST_NONE
+		pstart := mod.ast.fn_param_start(decl, i)
+		pspan := Span(decl_span.file, pstart, pstart)
+		pt_node := read_fn_param_type_node(mod.ast, ex, pcount, i)
+		tp_name := type_param_ref_name(mod.ast, pt_node, tparam_set)
+
+		if is_var {
+			cx.report(
+				pspan,
+				"MS3000",
+				f"extern parameter {pn} cannot be var; a native borrows its arguments",
+			)
+		} else if has_def and not is_nullable_ty(ty) {
+			cx.report(
+				pspan,
+				"MS3000",
+				f"extern parameter {pn} cannot have a default; the native symbol takes every argument",
+			)
+		} else if ty != TY_ERROR and is_fn_ty(ty) {
+			if not crosses_callback(cx, graph, ty) {
+				shown := type_show(cx.hir, ty)
+				cx.report(
+					pspan,
+					"MS3000",
+					f"extern parameter {pn} has type {shown}, which cannot cross the native boundary; a function an extern takes has at most {MAX_CALLBACK_PARAMS} parameters of sized numbers, Bool, String, Bytes or extern types this program declares, and returns a number, Bool, String, Bytes or Void",
+				)
+			}
+		} else if not tp_name.is_empty() {
+			cx.report(
+				pspan,
+				"MS3000",
+				f"extern parameter {pn} has type {tp_name}, which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, extern types this program declares, Lists of them, and functions of them",
+			)
+		} else if (
+			ty != TY_ERROR
+			and not cx.has_error_ty(ty)
+			and not crosses_native(cx, graph, ty)
+		) {
+			tname := extern_type_name(cx.hir, ty)
+			cx.report(
+				pspan,
+				"MS3000",
+				f"extern parameter {pn} has type {tname}, which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, extern types this program declares, Lists of them, and functions of them",
+			)
+		}
+	}
+
+	if ret_node != AST_NONE {
+		rstart := mod.ast.span(ret_node).start
+		rspan := Span(decl_span.file, rstart, rstart)
+		ret_tp := type_param_ref_name(mod.ast, ret_node, tparam_set)
+
+		if not ret_tp.is_empty() {
+			cx.report(
+				rspan,
+				"MS3000",
+				f"extern result has type {ret_tp}, which cannot cross the native boundary; an extern returns {EXTERN_CROSSES}, Void, or a Result of one",
+			)
+		} else if ret_ty != TY_ERROR and not cx.has_error_ty(ret_ty) {
+			check_extern_result(cx, graph, rspan, ret_ty)
+		}
+	}
+}
 
 export fn register_project_funcs(
 	var cx Checker,
@@ -278,6 +568,24 @@ export fn register_project_funcs(
 					and not is_gen_fn
 				) {
 					report_unknown_type(cx, mod.ast.span(decl).clone(), ret_name)
+				}
+
+				if is_extern_flag(flags) {
+					validate_extern_fn(
+						cx,
+						graph,
+						mi,
+						decl,
+						raw_name,
+						ex,
+						pcount,
+						recv_id != 0,
+						pnames,
+						ptypes,
+						pvars,
+						ret_node,
+						ret_ty,
+					)
 				}
 			}
 

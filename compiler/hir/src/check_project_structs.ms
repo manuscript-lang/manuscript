@@ -24,7 +24,58 @@ import (
 	NK_TYPE_DECL,
 	NK_TYPE_REF from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
+	Span from "@syntax/span.ms",
 )
+
+fn is_ident_byte(b UInt8) Bool {
+	v := b.to_int()
+	return (
+		(v >= 65 and v <= 90)
+		or (v >= 97 and v <= 122)
+		or (v >= 48 and v <= 57)
+		or v == 95
+	)
+}
+
+fn step_back_keyword(source String, pos Int, kw String) Int {
+	if pos > source.length() { return -1 }
+
+	bytes := source.view_bytes()
+	var i = pos
+
+	while i > 0 {
+		b := bytes.get(i - 1).to_int()
+		if b != 32 and b != 9 and b != 10 and b != 13 { break }
+
+		i -= 1
+	}
+
+	klen := kw.length()
+	if i < klen { return -1 }
+
+	start := i - klen
+	if source.slice(start, i) != kw { return -1 }
+	if start > 0 and is_ident_byte(bytes.get(start - 1)) { return -1 }
+
+	return start
+}
+
+// Rewinds a declaration span from `fn`/`type` back to its leading `extern`
+// (and `export`, if present) keyword so diagnostics point at the declaration start.
+export fn extern_decl_span(source String, span Span) Span {
+	var start = span.start.to_int()
+	ext := step_back_keyword(source, start, "extern")
+
+	if ext >= 0 {
+		start = ext
+
+		exp := step_back_keyword(source, start, "export")
+		if exp >= 0 { start = exp }
+	}
+
+	u := start.to_uint32() or span.start
+	return Span(span.file, u, u)
+}
 
 export fn register_project_structs(
 	var cx Checker,
@@ -79,6 +130,34 @@ export fn register_project_structs(
 				or tag == NK_EXTERN_TYPE
 			) {
 				sname := ast.strings.get(ast.lhs(decl)).clone()
+
+				if (
+					not is_std
+					and (
+						tag == NK_EXTERN_TYPE
+						or (
+							tag == NK_TYPE_DECL
+							and ast.is_extern_decl(decl)
+						)
+					)
+				) {
+					sp := extern_decl_span(graph.modules[mi].source, ast.span(decl))
+					if not ast.type_params(decl).is_empty() {
+						cx.report(
+							sp.clone(),
+							"MS3000",
+							f"extern type {sname} cannot be generic; declare one extern type per native handle",
+						)
+					}
+					if tag == NK_TYPE_DECL and ast.extra[ast.rhs(decl).to_int() + 1] > 0 {
+						cx.report(
+							sp,
+							"MS3000",
+							f"extern type {sname} has no fields; the native owns its payload, so remove the body and pair it with private externs and methods",
+						)
+					}
+				}
+
 				mangled := f"m{mi}__{sname}"
 				sid := cx.hir.structs.length().to_uint32() or 0
 				mod_structs[mi][sname.clone()] = sid
