@@ -5762,17 +5762,21 @@ fn check_member_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt3
 	return cx.hir.add_node(HK_FIELD_GET, fty, target, fidx.to_uint32() or 0, span)
 }
 
+// The value of `-` written before an integer literal. The lexer wraps `9223372036854775808`
+// to the smallest Int, so that literal is its own negation: negating it would fault.
+fn negated_int_literal(v Int) Int {
+	if v == -9223372036854775807 - 1 { return v }
+
+	return -v
+}
+
 // A unary operator on an operand.
 fn check_unary_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	op := ast.lhs(node)
 
 	if op == UOP_NEG and ast.tag(ast.rhs(node)) == NK_INT_LIT {
 		v := ast.ints[ast.lhs(ast.rhs(node)).to_int()]
-		if v == -9223372036854775807 - 1 {
-			return cx.emit_int_lit(TY_INT, v, span)
-		}
-
-		return cx.emit_int_lit(TY_INT, -v, span)
+		return cx.emit_int_lit(TY_INT, negated_int_literal(v), span)
 	}
 
 	operand := check_expr(cx, ast, ast.rhs(node))
@@ -6326,7 +6330,7 @@ fn check_match_arms(
 
 			if ast.tag(inner) == NK_INT_LIT {
 				pkind = PAT_INT
-				pval = cx.hir.add_int(-ast.ints[ast.lhs(inner).to_int()])
+				pval = cx.hir.add_int(negated_int_literal(ast.ints[ast.lhs(inner).to_int()]))
 			}
 		} else if ptag == NK_BOOL_LIT {
 			pkind = PAT_BOOL

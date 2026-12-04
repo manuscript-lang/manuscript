@@ -982,3 +982,18 @@ test "constant out-of-bounds index on list literal reports MS3070" {
 		"index 2 is outside this list literal of 2 element(s) and always faults",
 	)?
 }
+
+test "a match arm and a unary minus accept the smallest Int" {
+	src := """
+		fn name(x Int) String {
+			return match x {
+				-9223372036854775808 => "min"
+				-1 => "negative"
+				_ => "other"
+			}
+		}
+		fn smallest() Int => -9223372036854775808
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+}
