@@ -117,6 +117,79 @@ fn concrete_part_differs(
 	return resolved != TY_ERROR and resolved != actual
 }
 
+fn type_node_has_tparam(ast Ast, node UInt32, tparam_set Map[String, Bool]) Bool {
+	if node == AST_NONE { return false }
+
+	tag := ast.tag(node)
+
+	if tag == NK_TYPE_FN {
+		fex := ast.lhs(node).to_int()
+		pc := ast.extra[fex].to_int()
+		for k in 0..pc {
+			if type_node_has_tparam(ast, ast.extra[fex + 1 + k], tparam_set) { return true }
+		}
+		return type_node_has_tparam(ast, ast.rhs(node), tparam_set)
+	}
+
+	if tag != NK_TYPE_REF { return false }
+
+	name_id := ast.lhs(node)
+	ex := ast.rhs(node).to_int()
+
+	if name_id == 0 and ex + 1 < ast.extra.length() {
+		if type_node_has_tparam(ast, ast.extra[ex + 1], tparam_set) { return true }
+		if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
+			return type_node_has_tparam(ast, ast.extra[ex + 2], tparam_set)
+		}
+
+		return false
+	}
+
+	if name_id == 0 { return false }
+	if tparam_set.contains(
+		ast.strings.get(name_id)
+	) { return true }
+
+	if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
+		tc := ast.extra[ex + 1].to_int()
+		for k in 0..tc {
+			if type_node_has_tparam(ast, ast.extra[ex + 2 + k], tparam_set) { return true }
+		}
+	}
+
+	return false
+}
+
+export fn generic_arg_shape_mismatch(
+	pt_ast Ast,
+	pt_node,
+	actual_ty UInt32,
+	tparam_set Map[String, Bool],
+) Bool {
+	if pt_node == AST_NONE or actual_ty == TY_ERROR or actual_ty == TY_NEVER {
+		return false
+	}
+	if pt_ast.tag(
+		pt_node
+	) != NK_TYPE_REF { return false }
+
+	name_id := pt_ast.lhs(pt_node)
+	ex := pt_ast.rhs(pt_node).to_int()
+	if name_id == 0 or ex + 1 >= pt_ast.extra.length() or pt_ast.extra[ex + 1] == 0 {
+		return false
+	}
+	if not type_node_has_tparam(pt_ast, pt_node, tparam_set) { return false }
+
+	tname := pt_ast.strings.get(name_id)
+	if tname == "List" { return not is_list_ty(actual_ty) }
+	if tname == "Set" { return not is_set_ty(actual_ty) }
+	if tname == "Map" { return not is_map_ty(actual_ty) }
+	if tname == "Promise" { return not is_promise_ty(actual_ty) }
+	if tname == "Result" { return not is_result_ty(actual_ty) }
+
+	return false
+}
+
 export fn infer_type_bindings(
 	var cx Checker,
 	pt_ast Ast,
@@ -125,11 +198,11 @@ export fn infer_type_bindings(
 	actual_ty UInt32,
 	tparam_set Map[String, Bool],
 	var inferred Map[String, UInt32],
-) Void {
-	if pt_node == AST_NONE or actual_ty == TY_ERROR { return }
+) Bool {
+	if pt_node == AST_NONE or actual_ty == TY_ERROR { return false }
 
 	if pt_ast.tag(pt_node) == NK_TYPE_FN {
-		if not is_fn_ty(actual_ty) { return }
+		if not is_fn_ty(actual_ty) { return false }
 
 		fi := fn_ty_idx(actual_ty)
 		fparams := cx.hir.fn_sig_params[fi].clone()
@@ -157,10 +230,14 @@ export fn infer_type_bindings(
 		}
 
 		for k in 0..parts.length() {
-			if concrete_part_differs(cx, pt_ast, parts[k], actuals[k], tparam_set) { return }
+			if concrete_part_differs(cx, pt_ast, parts[k], actuals[k], tparam_set) {
+				return true
+			}
 		}
+
+		var conflict = false
 		for k in 0..parts.length() {
-			infer_type_bindings(
+			if infer_type_bindings(
 				cx,
 				pt_ast,
 				pt_mod,
@@ -168,12 +245,16 @@ export fn infer_type_bindings(
 				actuals[k],
 				tparam_set,
 				inferred,
-			)
+			) {
+				conflict = true
+			}
 		}
-		return
+		return conflict
 	}
 
-	if pt_ast.tag(pt_node) != NK_TYPE_REF { return }
+	if pt_ast.tag(
+		pt_node
+	) != NK_TYPE_REF { return false }
 
 	name_id := pt_ast.lhs(pt_node)
 	ex := pt_ast.rhs(pt_node).to_int()
@@ -181,9 +262,8 @@ export fn infer_type_bindings(
 	if name_id == 0 and ex + 1 < pt_ast.extra.length() {
 		// `T?` takes a nullable or a plain `T`, which converts to it.
 		if pt_ast.extra[ex] == 2 {
-			if actual_ty == TY_NULL { return }
-
-			infer_type_bindings(
+			if actual_ty == TY_NULL { return false }
+			return infer_type_bindings(
 				cx,
 				pt_ast,
 				pt_mod,
@@ -196,11 +276,10 @@ export fn infer_type_bindings(
 				tparam_set,
 				inferred,
 			)
-			return
 		}
 
 		if pt_ast.extra[ex] == 3 and is_result_ty(actual_ty) {
-			infer_type_bindings(
+			var conflict = infer_type_bindings(
 				cx,
 				pt_ast,
 				pt_mod,
@@ -210,7 +289,7 @@ export fn infer_type_bindings(
 				inferred,
 			)
 			if ex + 2 < pt_ast.extra.length() and pt_ast.extra[ex + 2] != AST_NONE {
-				infer_type_bindings(
+				if infer_type_bindings(
 					cx,
 					pt_ast,
 					pt_mod,
@@ -218,48 +297,58 @@ export fn infer_type_bindings(
 					cx.result_err(actual_ty),
 					tparam_set,
 					inferred,
-				)
+				) {
+					conflict = true
+				}
 			}
-			return
+			return conflict
 		}
 
-		return
+		return false
 	}
 
-	if name_id == 0 { return }
+	if name_id == 0 { return false }
 
 	tname := pt_ast.strings.get(name_id).clone()
 
 	if tparam_set.contains(tname) {
-		if actual_ty == TY_ANY { return }
+		if actual_ty == TY_ANY or actual_ty == TY_NEVER { return false }
 
 		existing := inferred.get(tname)
 
 		if existing == null {
 			inferred[tname] = actual_ty
-			return
+			return false
 		}
 
 		if existing == TY_NULL {
 			if actual_ty != TY_NULL {
 				inferred[tname] = make_nullable_ty(actual_ty)
 			}
-			return
+			return false
 		}
 
 		if actual_ty == TY_NULL {
 			inferred[tname] = make_nullable_ty(existing)
-			return
+			return false
 		}
+
+		if existing == actual_ty { return false }
 
 		if is_nullable_ty(actual_ty) and nullable_inner(actual_ty) == existing {
 			inferred[tname] = actual_ty
+			return false
 		}
-		return
+
+		if is_nullable_ty(existing) and nullable_inner(existing) == actual_ty {
+			return false
+		}
+
+		return true
 	}
 
 	if tname == "List" and ex + 2 < pt_ast.extra.length() and is_list_ty(actual_ty) {
-		infer_type_bindings(
+		return infer_type_bindings(
 			cx,
 			pt_ast,
 			pt_mod,
@@ -268,11 +357,9 @@ export fn infer_type_bindings(
 			tparam_set,
 			inferred,
 		)
-		return
 	}
-
 	if tname == "Set" and ex + 2 < pt_ast.extra.length() and is_set_ty(actual_ty) {
-		infer_type_bindings(
+		return infer_type_bindings(
 			cx,
 			pt_ast,
 			pt_mod,
@@ -281,15 +368,13 @@ export fn infer_type_bindings(
 			tparam_set,
 			inferred,
 		)
-		return
 	}
-
 	if (
 		tname == "Promise"
 		and ex + 2 < pt_ast.extra.length()
 		and is_promise_ty(actual_ty)
 	) {
-		infer_type_bindings(
+		return infer_type_bindings(
 			cx,
 			pt_ast,
 			pt_mod,
@@ -298,11 +383,10 @@ export fn infer_type_bindings(
 			tparam_set,
 			inferred,
 		)
-		return
 	}
 
 	if tname == "Map" and ex + 3 < pt_ast.extra.length() and is_map_ty(actual_ty) {
-		infer_type_bindings(
+		var conflict = infer_type_bindings(
 			cx,
 			pt_ast,
 			pt_mod,
@@ -311,7 +395,7 @@ export fn infer_type_bindings(
 			tparam_set,
 			inferred,
 		)
-		infer_type_bindings(
+		if infer_type_bindings(
 			cx,
 			pt_ast,
 			pt_mod,
@@ -319,12 +403,14 @@ export fn infer_type_bindings(
 			cx.map_val(actual_ty),
 			tparam_set,
 			inferred,
-		)
-		return
+		) {
+			conflict = true
+		}
+		return conflict
 	}
 
 	if tname == "Result" and ex + 2 < pt_ast.extra.length() and is_result_ty(actual_ty) {
-		infer_type_bindings(
+		var conflict = infer_type_bindings(
 			cx,
 			pt_ast,
 			pt_mod,
@@ -334,7 +420,7 @@ export fn infer_type_bindings(
 			inferred,
 		)
 		if pt_ast.extra[ex + 1] >= 2 and ex + 3 < pt_ast.extra.length() {
-			infer_type_bindings(
+			if infer_type_bindings(
 				cx,
 				pt_ast,
 				pt_mod,
@@ -342,9 +428,11 @@ export fn infer_type_bindings(
 				cx.result_err(actual_ty),
 				tparam_set,
 				inferred,
-			)
+			) {
+				conflict = true
+			}
 		}
-		return
+		return conflict
 	}
 
 	if (
@@ -358,13 +446,14 @@ export fn infer_type_bindings(
 		} else {
 			cx.enum_id(tname)
 		}
+		var conflict = false
 
 		if expected_base != null and en.generic_base == expected_base {
 			for k in 0..pt_ast.extra[ex + 1].to_int() {
 				if k >= en.type_args.length() { break }
 				if en.type_args[k] == TY_ERROR { continue }
 
-				infer_type_bindings(
+				if infer_type_bindings(
 					cx,
 					pt_ast,
 					pt_mod,
@@ -372,11 +461,13 @@ export fn infer_type_bindings(
 					en.type_args[k],
 					tparam_set,
 					inferred,
-				)
+				) {
+					conflict = true
+				}
 			}
 		}
 
-		return
+		return conflict
 	}
 
 	if (
@@ -390,6 +481,7 @@ export fn infer_type_bindings(
 		} else {
 			cx.struct_id(tname)
 		}
+		var conflict = false
 
 		if expected_base != null and st.generic_base == expected_base {
 			tc := pt_ast.extra[ex + 1].to_int()
@@ -399,7 +491,7 @@ export fn infer_type_bindings(
 
 				at := st.type_args[k]
 				if at != TY_ERROR {
-					infer_type_bindings(
+					if infer_type_bindings(
 						cx,
 						pt_ast,
 						pt_mod,
@@ -407,11 +499,17 @@ export fn infer_type_bindings(
 						at,
 						tparam_set,
 						inferred,
-					)
+					) {
+						conflict = true
+					}
 				}
 			}
 		}
+
+		return conflict
 	}
+
+	return false
 }
 
 fn bind_iface_self(ty, contract, receiver UInt32) UInt32 {

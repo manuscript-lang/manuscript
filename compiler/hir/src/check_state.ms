@@ -1304,7 +1304,7 @@ fn var Checker.check_shadow(
 // A loop variable, which belongs to the loop's block.
 fn var Checker.declare_loop_var(name String, ty UInt32, move stmt_span Span) UInt32 {
 	depth := self.block_depth() + 1
-	self.check_shadow(name, depth, stmt_span, true)
+	self.check_shadow(name, depth, stmt_span, false)
 
 	id := self.declare_local(name, ty, false)
 	self.local_depths[id.to_int()] = depth

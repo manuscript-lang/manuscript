@@ -224,12 +224,15 @@ fn check_bounds(var cx Checker, mod Module) Void {
 					}
 				} else {
 					if seen.contains(info.name) or is_intrinsic_type_param(info.name) {
+						after := if mod.ast.name_spans.contains(decl) {
+							mod.ast.name_span(decl).end
+						} else {
+							mod.ast.span(decl).start
+						}
 						cx.report(
 							type_param_span(
 								mod.source,
-								mod.ast.name_span(
-									decl
-								).end,
+								after,
 								mod.ast.span(decl).file,
 								idx,
 								info.name,
@@ -238,6 +241,7 @@ fn check_bounds(var cx Checker, mod Module) Void {
 							f"duplicate or intrinsic type parameter {info.name}; choose a different type parameter name",
 						)
 					}
+
 					seen.add(info.name.clone())
 				}
 
@@ -897,7 +901,26 @@ fn check_project_hir_opts(
 		}
 	}
 
-	if focus >= 0 { cx.hir.diags.truncate(kept) }
+	if focus >= 0 {
+		cx.hir.diags.truncate(kept)
+	} else if cx.hir.diags.length() > kept {
+		var abstract_keys = Set[String]()
+
+		for di in kept..cx.hir.diags.length() {
+			dg := cx.hir.diags[di]
+			abstract_keys.add(f"{dg.span.file}:{dg.span.start}:{dg.code}")
+		}
+
+		var di = kept - 1
+
+		while di >= 0 {
+			dg := cx.hir.diags[di]
+			if abstract_keys.contains(f"{dg.span.file}:{dg.span.start}:{dg.code}") {
+				void cx.hir.diags.remove(di)
+			}
+			di -= 1
+		}
+	}
 
 	// The instances made to check the generics nothing instantiates are not part of the
 	// program: lowering and the emitter see only what the program reaches.

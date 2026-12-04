@@ -282,6 +282,19 @@ fn habit_after_payload(
 // The interface in scope that declares a method called `member`, which a bound could
 // name. An interface hidden by the type variable's own name (`Box[Named Named]`) is
 // skipped so the hint falls back to `Contract`.
+fn prelude_interface_for(member String) String? {
+	if member == "clone" { return "Clonable" }
+	if member == "equals" { return "Equal" }
+	if member == "compare" { return "Comparable" }
+	if member == "hash" { return "Hashable" }
+	if member == "to_string" { return "Stringable" }
+	if member == "close" { return "Closeable" }
+	if member == "write" { return "Writable" }
+	if member == "next" { return "Iterator" }
+
+	return null
+}
+
 fn declaring_interface(cx Checker, shown, member String) String? {
 	for sid in 0..cx.hir.structs.length() {
 		st := cx.hir.structs[sid]
@@ -301,7 +314,27 @@ fn declaring_interface(cx Checker, shown, member String) String? {
 		}
 	}
 
+	prelude := prelude_interface_for(member)
+	if prelude != null and prelude != shown { return prelude }
+
 	return null
+}
+
+fn is_bounded_type_variable(cx Checker, ty UInt32) Bool {
+	if not is_struct_ty(ty) or cx.is_free_type_variable(
+		ty
+	) { return false }
+
+	sid := struct_idx(ty)
+	if sid < 0 or sid >= cx.hir.structs.length() { return false }
+
+	st := cx.hir.structs[sid]
+	return (
+		st.is_iface
+		and not st.unbounded
+		and sid < cx.struct_decl_nodes.length()
+		and cx.struct_decl_nodes[sid] == AST_NONE
+	)
 }
 
 // What to say of a member on a type parameter with no bound.
@@ -378,6 +411,9 @@ export fn report_unknown_member(
 			hint = available_members(names, member)
 		} else if cx.is_free_type_variable(ty) {
 			hint = free_variable_hint(cx, type_show(cx.hir, ty), member)
+		} else if is_bounded_type_variable(cx, ty) {
+			shown := type_show(cx.hir, ty)
+			hint = f"; no bound of {shown} declares it: add an interface that does to its bounds, or call it on a concrete type"
 		} else {
 			hint = "; this type has no fields or operations"
 		}
