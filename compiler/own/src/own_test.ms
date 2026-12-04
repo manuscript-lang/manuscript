@@ -793,3 +793,175 @@ test "parking_funcs marks functions with faulting view, scalar_at, and callback 
 	expect_equal(parks[with_name(hir, "checked_add_fn")], true)?
 	expect_equal(parks[with_name(hir, "leaf_fn")], false)?
 }
+
+test "try on ref-returning call accepts fresh temporary and rejects borrowed place without duplicate" {
+	src := """
+		fn pass(hold r String!String) &String!String => r
+
+		fn make() String!String => ok("ok")
+
+		fn fresh_ok() String!String {
+			s := pass(make())?
+			return ok(s.clone())
+		}
+
+		fn relay(value String!String) String!String {
+			text := value?
+			return ok(text + "x")
+		}
+
+		fn again(value String!String) String!String {
+			text := pass(value)?
+			return ok(text.clone())
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 2)?
+	expect_true(own.diags[0].message.starts_with("`value` is a borrow, so `?`"))?
+	expect_true(
+		own.diags[1].message.starts_with(
+			"the result of `pass(..)` is a borrow of its arguments"
+		)
+	)?
+}
+
+test "match binding from owned temporary can be moved" {
+	src := """
+		fn next() String?! => ok("msg")
+
+		fn take(move s String) Void {
+			void s
+		}
+
+		fn run() Void! {
+			match next()? {
+				msg => take(msg)
+				null => return ok()
+			}
+			return ok()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+}
+
+test "ref-field record and list returns enforce hold and reject clone or mixed owners" {
+	src := """
+		type Cursor {
+			items &List[String]
+			at Int
+		}
+
+		fn make(names List[String]) Cursor {
+			return Cursor(names, 0)
+		}
+
+		fn copy(hold names List[String]) Cursor {
+			c := Cursor(names, 0)
+			return c.clone()
+		}
+
+		fn mix(hold names List[String]) List[Cursor] {
+			local := ["x"]
+			var out = List[Cursor]()
+			out.append(Cursor(names, 0))
+			out.append(Cursor(local, 1))
+			return out
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 4)?
+	expect_true(
+		own.diags[0].message.starts_with("a `&` result points into an argument")
+	)?
+	expect_true(
+		own
+		.diags[1]
+		.message
+		.starts_with(
+			"a `&` result must be a part of a `hold` argument, but this body returns a new value"
+		)
+	)?
+	expect_true(
+		own.diags[2].message.starts_with(
+			"a value with a `&` field looks at another value"
+		)
+	)?
+	expect_true(
+		own
+		.diags[3]
+		.message
+		.starts_with(
+			"a `&` result must be a part of a `hold` argument, but this body also puts a value it owns"
+		)
+	)?
+}
+
+test "trim views of map lookup, local, and closure param are rejected cleanly" {
+	src := """
+		fn of_map(values Map[String, String]) String {
+			return values["k"].trim()
+		}
+
+		fn of_local() String {
+			text := "  hi  "
+			return text.trim()
+		}
+
+		fn of_closure(lines List[String]) List[String] {
+			return lines.map(line => line.trim())
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 3)?
+	expect_true(
+		own.diags[0].message.starts_with(
+			"the result is a part of `values`, so the signature must say `hold`"
+		)
+	)?
+	expect_true(own.diags[1].message.starts_with("cannot return a view of `text`"))?
+	expect_true(own.diags[2].message.starts_with("cannot return a view of `line`"))?
+}
+
+test "var taking ref-call or or-fallback reports once without duplicate held-borrow diag" {
+	src := """
+		fn r(hold s String) &String => s
+
+		fn r_opt(hold s String) &String? => s
+
+		fn reassign() Void {
+			base := "base"
+			var x = "own"
+			x = r(base)
+			void x
+		}
+
+		fn var_or(base String) String {
+			var x = r_opt(base) or "d"
+			return x
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 2)?
+	expect_true(own.diags[0].message.starts_with("`r` returns a reference into `base`"))?
+	expect_true(
+		own.diags[1].message.starts_with(
+			"`r_opt` returns a reference into `base`"
+		)
+	)?
+}

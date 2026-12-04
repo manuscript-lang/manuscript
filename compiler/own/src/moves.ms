@@ -63,6 +63,8 @@ export fn check_moves(
 	facts Facts,
 	tables List[LineTable],
 	closure_at UInt32,
+	reported_try,
+	reported_held Set[UInt32] = Set[UInt32](),
 ) Moves {
 	var diags = List[Diagnostic]()
 	locals := flow.places.locals
@@ -149,7 +151,10 @@ export fn check_moves(
 						and flow.returned.contains(event.node)
 					)
 					and not (
-						facts.soft[local]
+						(
+							facts.soft[local]
+							or flow.temps[owner.to_int()]
+						)
 						and not flow.kept[local]
 						and last_name(
 							flow,
@@ -159,6 +164,7 @@ export fn check_moves(
 							whole,
 						)
 					)
+					and not reported_try.contains(event.node)
 					and not (
 						flow.returned.contains(event.node)
 						and owner.to_int() < func.param_modes.length()
@@ -258,6 +264,10 @@ export fn check_moves(
 	}
 
 	for at in flow.held_borrows {
+		if reported_held.contains(
+			at
+		) { continue }
+
 		diags.append(
 			Diagnostic(
 				"ownership",
@@ -266,5 +276,6 @@ export fn check_moves(
 			)
 		)
 	}
+
 	return Moves(diags, captures_changed(flow))
 }
