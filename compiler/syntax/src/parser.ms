@@ -4077,9 +4077,12 @@ fn var Parser.parse_fn_lambda() UInt32 {
 	}
 
 	_rn := self.ast.push_extra(ret_node)
-	for flag in pv {
-		_pf := self.ast.push_extra(flag)
+
+	for k in 0..pv.length() {
+		mode := if k < pm.length() { pm[k] } else { 0 }
+		_pf := self.ast.push_extra(pv[k] + mode * 2)
 	}
+
 	for at in pstarts {
 		_pp := self.ast.push_extra(at)
 	}

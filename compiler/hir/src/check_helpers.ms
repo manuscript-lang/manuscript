@@ -324,10 +324,9 @@ export fn read_fn_ret_node(ast Ast, ex, pcount Int) UInt32 {
 	return if idx < ast.extra.length() { ast.extra[idx] } else { AST_NONE }
 }
 
-// Whether the declared result type is written with `&`: the result looks at an
-// argument.
-export fn ret_is_borrow(ast Ast, ex, pcount Int) Bool {
-	var node = read_fn_ret_node(ast, ex, pcount)
+// Whether a type AST node is written with `&` (possibly wrapped in `T?` or `T!`).
+export fn type_node_is_borrow(ast Ast, start UInt32) Bool {
+	var node = start
 
 	// `T?` and `T!` wrap the type they follow: flags 2 and 3 with the inner type next.
 	while node != AST_NONE and ast.tag(node) == NK_TYPE_REF {
@@ -339,6 +338,13 @@ export fn ret_is_borrow(ast Ast, ex, pcount Int) Bool {
 
 	return false
 }
+
+// Whether the declared result type is written with `&`: the result looks at an
+// argument.
+export fn ret_is_borrow(ast Ast, ex, pcount Int) Bool => type_node_is_borrow(
+	ast,
+	read_fn_ret_node(ast, ex, pcount),
+)
 
 export fn read_fn_param_type_node(ast Ast, ex, pcount, i Int) UInt32 {
 	idx := ex + 6 + pcount * 2 + i

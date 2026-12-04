@@ -39,6 +39,7 @@ import (
 	read_fn_ret_node,
 	ret_is_borrow,
 	takes_type_of,
+	type_node_is_borrow,
 	unescape_str from "./check_helpers.ms",
 	builtin_param_names,
 	emit_binary_op,
@@ -715,10 +716,13 @@ fn check_lambda(
 
 	var ptypes = List[UInt32]()
 	var pvars = List[Bool]()
+	var pmodes = List[UInt32]()
 	var_at := if has_types { ex + 3 + 2 * pcount } else { ex + 2 + pcount }
 
 	for k in 0..pcount {
-		pvars.append(var_at + k < ast.extra.length() and ast.extra[var_at + k] == 1)
+		pflag := if var_at + k < ast.extra.length() { ast.extra[var_at + k] } else { 0 }
+		pvars.append(pflag % 2 == 1)
+		pmodes.append(pflag / 2)
 
 		var pt = TY_ERROR
 		var written_bad = false
@@ -758,11 +762,14 @@ fn check_lambda(
 	}
 
 	var ann_ret = exp_ret
+	var lam_ret_borrow = false
 
 	if has_types and ex + 2 + pcount * 2 < ast.extra.length() {
 		rn := ast.extra[ex + 2 + pcount * 2]
 
 		if rn != AST_NONE {
+			lam_ret_borrow = type_node_is_borrow(ast, rn)
+
 			rt := resolve_type_node(cx, ast, rn)
 
 			if rt != TY_ERROR {
@@ -879,6 +886,7 @@ fn check_lambda(
 	var lam_pnames = ["__env"]
 	var lam_ptypes = [env_ty]
 	var lam_pvars = [true]
+	var lam_pmodes List[UInt32] = [0]
 	var lam_pdefs = [HIR_NONE]
 	_eid := cx.declare_temp("__env", env_ty, true)
 
@@ -886,6 +894,7 @@ fn check_lambda(
 		lam_pnames.append(pnames[k].clone())
 		lam_ptypes.append(ptypes[k])
 		lam_pvars.append(pvars[k])
+		lam_pmodes.append(pmodes[k])
 		lam_pdefs.append(HIR_NONE)
 
 		_pid := cx.declare_local(pnames[k].clone(), ptypes[k], pvars[k])
@@ -1072,6 +1081,7 @@ fn check_lambda(
 			param_names: lam_pnames,
 			param_types: lam_ptypes,
 			ret_type: sig_ret,
+			ret_borrow: lam_ret_borrow,
 			local_names: cx.local_names.clone(),
 			local_types: cx.local_types.clone(),
 			local_mut: cx.local_mut.clone(),
@@ -1079,6 +1089,7 @@ fn check_lambda(
 			body: body_hir,
 			span: span.clone(),
 			param_is_var: lam_pvars,
+			param_modes: lam_pmodes,
 			param_defaults: lam_pdefs,
 			local_is_ptr: lam_local_is_ptr,
 		)

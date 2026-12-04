@@ -97,6 +97,7 @@ import (
 	HK_PTR_STORE,
 	HK_RES_ERR,
 	HK_RES_OK,
+	HK_RES_UNWRAP_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
 	HK_STR_CLONE,
@@ -237,6 +238,7 @@ type OwnChecker {
 	// emit a duplicate diagnostic on the same site.
 	reported_try Set[UInt32] = Set[UInt32]()
 	reported_held Set[UInt32] = Set[UInt32]()
+	reported_loop_mut Set[UInt32] = Set[UInt32]()
 	// Enclosing `for x in xs` loops: owner local, loop node, and nesting depth.
 	active_loops List[Int] = []
 	active_loop_nodes List[UInt32] = []
@@ -723,6 +725,10 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 			source := self.path_root(self.native_view_src(vnode))
 
 			if source >= 0 {
+				roe_recv := self.block_first_temp_init(rhs, "__roe_")
+				if roe_recv != HIR_NONE {
+					void self.check_view_kept(roe_recv)
+				}
 				self.use_local(rhs, source.to_uint32() or 0, false)
 				self.root[lid.to_int()] = self.root[source]
 				self.bound_at[lid.to_int()] = stmt
@@ -827,6 +833,7 @@ fn var OwnChecker.check_loop_mutate(idx Int, at_node UInt32, is_assign Bool) Boo
 			at_node,
 			f"cannot {verb} `{name}` while the loop at {at} iterates it; apply the change after the loop, or loop over a `.clone()` of it",
 		)
+		self.reported_loop_mut.add(self.hir.span(at_node).start)
 		return true
 	}
 
@@ -1682,6 +1689,30 @@ fn OwnChecker.block_local_init(block, local UInt32) UInt32 {
 	return HIR_NONE
 }
 
+// If `node` is a synthetic block whose first statement binds a compiler temporary
+// with `prefix`, returns its initializer; else HIR_NONE.
+fn OwnChecker.block_first_temp_init(node UInt32, prefix String) UInt32 {
+	if node == HIR_NONE or self.hir.tag(
+		node
+	) != HK_BLOCK { return HIR_NONE }
+	if self.hir.rhs(node) == 0 { return HIR_NONE }
+
+	first := self.hir.extra[self.hir.lhs(node).to_int()]
+	if self.hir.tag(
+		first
+	) != HK_LOCAL_DEF { return HIR_NONE }
+
+	lid := self.hir.lhs(first).to_int()
+	if (
+		lid >= self.func.local_names.length()
+		or not self.func.local_names[lid].starts_with(prefix)
+	) {
+		return HIR_NONE
+	}
+
+	return self.hir.rhs(first)
+}
+
 // Returns the native view operation name if `node` is a borrowing view operation,
 // else empty.
 fn OwnChecker.native_view_op(node UInt32) String {
@@ -1694,6 +1725,9 @@ fn OwnChecker.native_view_op(node UInt32) String {
 	if tag == HK_STR_LINES { return "lines" }
 	if tag == HK_MAP_KEYS { return "keys" }
 	if tag == HK_MAP_VALUES { return "values" }
+	if (tag == HK_BLOCK and self.block_first_temp_init(node, "__lsl_s_") != HIR_NONE) {
+		return "slice"
+	}
 
 	if tag == HK_CALL {
 		callee := self.hir.lhs(node).to_int()
@@ -1702,6 +1736,8 @@ fn OwnChecker.native_view_op(node UInt32) String {
 			name := declared_name(self.hir.funcs[callee].name)
 			ex := self.hir.rhs(node).to_int()
 			argc := self.hir.extra[ex].to_int()
+			if name == "msrt_string_chars" and argc > 0 { return "chars" }
+			if name == "msrt_string_lines" and argc > 0 { return "lines" }
 
 			if name == "slice" and argc > 0 {
 				recv := self.hir.extra[ex + 1]
@@ -1734,6 +1770,9 @@ fn is_lent_collection_op(op String) Bool => (
 // The receiver expression borrowed by a native view operation.
 fn OwnChecker.native_view_src(node UInt32) UInt32 {
 	tag := self.hir.tag(node)
+	if tag == HK_BLOCK {
+		return self.block_first_temp_init(node, "__lsl_s_")
+	}
 
 	if tag == HK_CALL {
 		ex := self.hir.rhs(node).to_int()
@@ -1763,9 +1802,28 @@ fn OwnChecker.unwrap_view_expr(node UInt32) UInt32 {
 			or tag == HK_TRY
 			or tag == HK_NULLABLE_UNWRAP
 			or tag == HK_NULLABLE_WRAP
+			or tag == HK_RES_UNWRAP_OK
 		) {
 			cur = self.hir.lhs(cur)
 			continue
+		}
+
+		if tag == HK_BLOCK {
+			var inner = self.block_first_temp_init(cur, "__rg_r_")
+			if inner == HIR_NONE {
+				inner = self.block_first_temp_init(cur, "__roe_")
+			}
+			if inner == HIR_NONE {
+				inner = self.block_first_temp_init(cur, "__rge_")
+			}
+			if inner == HIR_NONE {
+				inner = self.block_first_temp_init(cur, "__ro_")
+			}
+
+			if inner != HIR_NONE {
+				cur = inner
+				continue
+			}
 		}
 
 		if tag == HK_CALL {
@@ -3092,6 +3150,7 @@ fn check_func_ownership(
 	var last_by = List[Int]()
 	var reported_try = Set[UInt32]()
 	var reported_held = Set[UInt32]()
+	var reported_loop_mut = Set[UInt32]()
 
 	for pass in 0..2 {
 		var checker = own_checker_new(
@@ -3166,6 +3225,7 @@ fn check_func_ownership(
 
 		reported_try = checker.reported_try.clone()
 		reported_held = checker.reported_held.clone()
+		reported_loop_mut = checker.reported_loop_mut.clone()
 		diags.extend(checker.diags)
 	}
 
@@ -3187,6 +3247,7 @@ fn check_func_ownership(
 		cloned,
 		resources,
 		sources,
+		reported_loop_mut,
 	)
 	diags.extend(moved.diags)
 
