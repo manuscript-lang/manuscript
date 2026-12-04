@@ -176,15 +176,26 @@ export fn ensure_decimal_ty(var cx Checker) UInt32 {
 		HirStruct(
 			id: sid,
 			name: "Decimal",
-			field_names: [],
-			field_types: [],
+			field_names: ["w0", "w1", "w2"],
+			field_types: [TY_INT, TY_INT, TY_INT],
 			is_data: true,
-			is_word: true,
+			is_word: false,
 		)
 	)
 
 	dty := TY_STRUCT_BASE + sid
 	cx.intrinsic_type_ids["Decimal"] = dty
+
+	to_str_fid := cx.runtime_fn(
+		"msstd_decimal_to_string",
+		[dty],
+		TY_STRING,
+		Span(0, 0, 0),
+	)
+	cx.method_fns["Decimal__to_string"] = to_str_fid
+
+	cmp_fid := cx.runtime_fn("msstd_decimal_compare", [dty, dty], TY_INT, Span(0, 0, 0))
+	cx.method_fns["Decimal__compare"] = cmp_fid
 	return dty
 }
 
