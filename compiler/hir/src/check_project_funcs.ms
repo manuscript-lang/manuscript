@@ -364,15 +364,25 @@ fn check_same_module_method(
 	mkey := f"{recv_base}.{raw_name}"
 	prevs := seen_methods.get(mkey) or []
 
-	for prev in prevs {
-		if forms_overlap(cx, mod.ast, decl, prev) {
-			ns := mod.ast.name_span(decl)
-			cx.report(
-				Span(ns.file, ns.start, ns.start),
-				"MS3010",
-				f"duplicate or overlapping implementation of {raw_name} on {recv_base}: another receiver form of the same type could match the same application",
-			)
-			break
+	if expected_tp.is_empty() and not prevs.is_empty() {
+		ns := method_name_start(mod.source, mod.ast.name_span(decl).start)
+		cx.report(
+			Span(mod.ast.span(decl).file, ns, ns),
+			"MS3000",
+			f"duplicate operation {raw_name}; rename or remove one of them",
+		)
+		cx.ambiguous_methods.add(mkey.clone())
+	} else {
+		for prev in prevs {
+			if forms_overlap(cx, mod.ast, decl, prev) {
+				ns := mod.ast.name_span(decl)
+				cx.report(
+					Span(ns.file, ns.start, ns.start),
+					"MS3010",
+					f"duplicate or overlapping implementation of {raw_name} on {recv_base}: another receiver form of the same type could match the same application",
+				)
+				break
+			}
 		}
 	}
 
@@ -916,8 +926,28 @@ export fn register_project_funcs(
 				pdefs.append(HIR_NONE)
 			}
 
+			var seen_params = Set[String]()
+
 			for i in 0..pcount {
 				pn := mod.ast.strings.get(mod.ast.extra[ex + 3 + i * 2]).clone()
+
+				if not mod.is_stdlib and pn != "_" {
+					if seen_params.contains(pn) {
+						pstart := mod.ast.fn_param_start(decl, i)
+						cx.report(
+							Span(
+								mod.ast.span(decl).file,
+								pstart,
+								pstart,
+							),
+							"MS3000",
+							f"duplicate parameter or field {pn}; each name may appear once, so rename one",
+						)
+					} else {
+						seen_params.add(pn.clone())
+					}
+				}
+
 				pt_name := mod.ast.strings.get(mod.ast.extra[ex + 4 + i * 2]).clone()
 				pt_node := read_fn_param_type_node(mod.ast, ex, pcount, i)
 				pt := if pt_node != AST_NONE {

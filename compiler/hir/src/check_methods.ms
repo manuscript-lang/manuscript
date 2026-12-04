@@ -110,7 +110,7 @@ export fn builtin_param_names(rty UInt32, mname String) List[String] {
 
 	if is_map_ty(rty) {
 		if mname == "get_or" { return ["key", "default"] }
-		if mname == "add" or mname == "set" or mname == "add_default" {
+		if mname == "add" or mname == "add_default" {
 			return ["key", "value"]
 		}
 		if mname == "update" { return ["key", "initial", "step"] }
@@ -368,12 +368,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 			return true
 		}
 		if (
-			(
-				mname == "get_or"
-				or mname == "add"
-				or mname == "set"
-				or mname == "add_default"
-			)
+			(mname == "get_or" or mname == "add" or mname == "add_default")
 			and argc == 2
 		) {
 			return true
@@ -553,7 +548,6 @@ export fn needs_lvalue_ptr(rty UInt32, mname String) Bool {
 	if is_map_ty(rty) {
 		return (
 			mname == "add"
-			or mname == "set"
 			or mname == "add_default"
 			or mname == "clear"
 			or mname == "remove"

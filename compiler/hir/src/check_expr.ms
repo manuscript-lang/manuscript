@@ -1323,6 +1323,18 @@ fn bound_builtin_param_names(tty UInt32, fname String) List[String] {
 }
 
 fn is_generic_method_value(cx Checker, tty UInt32, fname String) Bool {
+	if (
+		is_result_ty(tty)
+		and (
+			fname == "map"
+			or fname == "and_then"
+			or fname == "map_error"
+			or fname == "or_else"
+		)
+	) {
+		return true
+	}
+
 	base := cx.lookup_method_fn(tty, fname)
 	if base == null { return false }
 
@@ -1907,7 +1919,7 @@ fn nullable_arm_binding(
 	span Span,
 ) UInt32 {
 	if name != "_" {
-		cx.check_shadow(name, cx.block_depth(), span.clone(), false)
+		cx.check_shadow(name, cx.block_depth() + 1, span.clone(), false)
 	}
 
 	bty := nullable_inner(scrut_ty)
@@ -4617,7 +4629,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			vid := cx.declare_loop_var(vname, TY_INT, span.clone())
 			cx.loop_depth += 1
 
-			body_h := check_block(cx, ast, body_ast)
+			body_h := check_for_body(cx, ast, vname, TY_INT, body_ast)
 			cx.loop_depth -= 1
 			cx.locals = saved_locals
 
@@ -4635,7 +4647,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			vid := cx.declare_loop_var(vname, ety, span.clone())
 			cx.loop_depth += 1
 
-			body_h := check_block(cx, ast, body_ast)
+			body_h := check_for_body(cx, ast, vname, ety, body_ast)
 			cx.loop_depth -= 1
 			cx.locals = saved_locals
 
@@ -4677,7 +4689,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			vid := cx.declare_loop_var(vname, ety, span.clone())
 			cx.loop_depth += 1
 
-			body_h := check_block(cx, ast, body_ast)
+			body_h := check_for_body(cx, ast, vname, ety, body_ast)
 			cx.loop_depth -= 1
 			cx.locals = saved_locals
 
@@ -4693,7 +4705,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			vid := cx.declare_loop_var(vname, ety, span.clone())
 			cx.loop_depth += 1
 
-			body_h := check_block(cx, ast, body_ast)
+			body_h := check_for_body(cx, ast, vname, ety, body_ast)
 			cx.loop_depth -= 1
 			cx.locals = saved_locals
 
@@ -4712,9 +4724,20 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		// its own names.
 		void cx.declare_local(vname, TY_ERROR, false)
 		cx.loop_depth += 1
-		void check_block(cx, ast, body_ast)
+		void check_for_body(cx, ast, vname, TY_ERROR, body_ast)
 		cx.loop_depth -= 1
 		cx.locals = saved_locals
+		return HIR_NONE
+	}
+
+	if tag == NK_FN_DECL {
+		fname := ast.strings.get(ast.lhs(node)).clone()
+
+		if not fname.is_empty() and fname != "_" {
+			id := cx.declare_local(fname, TY_VOID, false)
+			cx.track_binding(id, ast.name_span(node))
+		}
+
 		return HIR_NONE
 	}
 
@@ -4747,6 +4770,85 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	return HIR_NONE
+}
+
+fn check_for_body(var cx Checker, ast Ast, vname String, ety, body_ast UInt32) UInt32 {
+	if not vname.starts_with("__ds_") or ast.tag(body_ast) != NK_BLOCK {
+		return check_block(cx, ast, body_ast)
+	}
+
+	ex := ast.lhs(body_ast).to_int()
+	count := ast.rhs(body_ast).to_int()
+	var skip = 0
+	var is_list_pat = false
+	var is_rec_pat = false
+	var pat_span = ast.span(body_ast).clone()
+
+	while skip < count {
+		st := ast.extra[ex + skip]
+		if ast.tag(st) != NK_LET { break }
+
+		rhs := ast.rhs(st)
+		rtag := ast.tag(rhs)
+
+		if (
+			(rtag == NK_INDEX or rtag == NK_MEMBER)
+			and ast.tag(ast.lhs(rhs)) == NK_IDENT
+			and ast.strings.get(ast.lhs(ast.lhs(rhs))) == vname
+		) {
+			if skip == 0 {
+				pat_span = ast.span(st).clone()
+				is_list_pat = rtag == NK_INDEX
+				is_rec_pat = rtag == NK_MEMBER
+			}
+
+			skip += 1
+			continue
+		}
+
+		break
+	}
+
+	var bad = false
+
+	if is_list_pat and not is_list_ty(ety) {
+		cx.report(
+			pat_span,
+			"MS3000",
+			"positional binding requires a list; use [a, b] patterns only with List values",
+		)
+		bad = true
+	} else if is_rec_pat and (not is_struct_ty(ety) or cx.iface_types.contains(ety)) {
+		cx.report(
+			pat_span,
+			"MS3000",
+			"type binding requires a type; destructure only type values, or bind the whole value to one name",
+		)
+		bad = true
+	}
+
+	if not bad { return check_block(cx, ast, body_ast) }
+
+	cx.scope_locals.append([])
+
+	var stmts = List[UInt32]()
+
+	for i in skip..count {
+		s := check_stmt(cx, ast, ast.extra[ex + i])
+		if s != HIR_NONE { stmts.append(s) }
+	}
+
+	void cx.scope_locals.pop()
+
+	hir_ex := cx.hir.extra.length().to_uint32() or 0
+	for s in stmts { _p := cx.hir.push_extra(s) }
+	return cx.hir.add_node(
+		HK_BLOCK,
+		TY_VOID,
+		hir_ex,
+		stmts.length().to_uint32() or 0,
+		ast.span(body_ast).clone(),
+	)
 }
 
 // An expression statement drops its value: a `?` must leave Void, and a Result may
@@ -6234,6 +6336,23 @@ fn check_member_call(
 		if handled_check_builtin_method_call != null { return handled_check_builtin_method_call }
 	}
 
+	if is_struct_ty(rty) or is_enum_ty(rty) {
+		rname := if is_struct_ty(rty) {
+			cx.hir.structs[struct_idx(rty)].name.clone()
+		} else {
+			cx.hir.enums[enum_idx(rty)].name.clone()
+		}
+
+		if cx.ambiguous_methods.contains(f"{rname}.{mname}") {
+			cx.report(
+				ast.span(callee).clone(),
+				"MS2001",
+				f"ambiguous member {mname} on {rname}; more than one method provides it",
+			)
+			return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+		}
+	}
+
 	found := cx.lookup_method_fn(rty, mname)
 	if found != null {
 		return check_declared_method_call(
@@ -6943,7 +7062,12 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_INT_LIT {
 		raw := raw_literal_text(cx, span)
-		if not raw.is_empty() and int_lit_exceeds_i64(raw) {
+		if (
+			not raw.is_empty()
+			and raw.view_bytes().get(0) >= 48
+			and raw.view_bytes().get(0) <= 57
+			and int_lit_exceeds_i64(raw)
+		) {
 			cx.report(
 				span.clone(),
 				"MS3070",
@@ -7268,6 +7392,44 @@ fn check_match_arms(
 			}
 		}
 
+		if scrut_ty == TY_INT or scrut_ty == TY_STRING or scrut_ty == TY_BOOL {
+			is_wild := (
+				ptag == NK_IDENT
+				and ast.lhs(pat_ast) != 0
+				and ast.strings.get(ast.lhs(pat_ast)) == "_"
+			)
+			is_neg_int := (
+				ptag == NK_UNARY
+				and ast.lhs(pat_ast) == UOP_NEG
+				and ast.tag(ast.rhs(pat_ast)) == NK_INT_LIT
+			)
+			is_ok_lit := (
+				is_wild
+				or (
+					scrut_ty == TY_INT
+					and (ptag == NK_INT_LIT or is_neg_int)
+				)
+				or (scrut_ty == TY_STRING and ptag == NK_STR_LIT)
+				or (scrut_ty == TY_BOOL and ptag == NK_BOOL_LIT)
+			)
+
+			if not is_ok_lit {
+				cx.report(
+					ast.span(pat_ast).clone(),
+					"MS3070",
+					f"a match on {type_show(cx.hir, scrut_ty)} takes literal arms such as 1, \"text\" or true, and a final '_ => ...' arm; to bind or compare computed values use if/else",
+				)
+				if ptag == NK_IDENT {
+					cx.report(
+						ast.span(pat_ast).clone(),
+						"MS3070",
+						"a literal arm has no payload to bind",
+					)
+				}
+				ptag = 0
+			}
+		}
+
 		if (
 			is_enum_ty(scrut_ty)
 			and pattern_names_other_instance(cx, ast, pat_ast, scrut_ty)
@@ -7425,6 +7587,7 @@ fn check_match_arms(
 					if ast.tag(bp) == NK_IDENT and ast.lhs(bp) != 0 {
 						bname := ast.strings.get(ast.lhs(bp)).clone()
 						lid := cx.declare_local(bname, bty, false)
+						cx.track_binding(lid, ast.span(bp).clone())
 						bind_lids.append(lid)
 						bind_fidxs.append(0)
 					}
@@ -7449,7 +7612,23 @@ fn check_match_arms(
 							and k < ftys.length()
 						) {
 							bname := ast.strings.get(ast.lhs(bp)).clone()
+							is_nested_case := (
+								is_enum_ty(ftys[k])
+								and find_enum_case(
+									cx.hir.enums[
+										enum_idx(
+											ftys[
+												k
+											]
+										)
+									],
+									bname,
+								) >= 0
+							)
 							lid := cx.declare_local(bname, ftys[k], false)
+							if not is_nested_case {
+								cx.track_binding(lid, ast.span(bp).clone())
+							}
 							bind_lids.append(lid)
 							bind_fidxs.append(base_off + (k.to_uint32() or 0))
 						}
@@ -7492,6 +7671,12 @@ fn check_match_arms(
 						}
 					}
 				}
+			} else if cx.iface_types.contains(scrut_ty) {
+				cx.report(
+					ast.span(pat_ast).clone(),
+					"MS3000",
+					"contract pattern requires a concrete type or enum; name an implementing type like Circle, or use '_'",
+				)
 			}
 		}
 
@@ -7878,9 +8063,15 @@ fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32
 // The written place, as the source has it, for a message about changing it.
 fn place_text(cx Checker, ast Ast, place, root UInt32) String {
 	at := ast.span(place)
+	root_at := ast.span(root)
+	start := if root_at.file == at.file and root_at.start < at.start {
+		root_at.start
+	} else {
+		at.start
+	}
 	file := at.file.to_int()
 	if file < cx.sources.length() and at.end.to_int() <= cx.sources[file].length() {
-		return cx.sources[file].slice(at.start.to_int(), at.end.to_int())
+		return cx.sources[file].slice(start.to_int(), at.end.to_int())
 	}
 
 	return ast.strings.get(ast.lhs(root)).clone()
@@ -7899,7 +8090,11 @@ fn report_immutable_change(var cx Checker, ast Ast, place, root, lid UInt32) Voi
 fn report_immutable_change_text(var cx Checker, ast Ast, place, root, lid UInt32) Void {
 	vname := ast.strings.get(ast.lhs(root)).clone()
 	shown := place_text(cx, ast, place, root)
-	at := ast.span(root).clone()
+	at := if ast.tag(place) == NK_MEMBER {
+		ast.span(place).clone()
+	} else {
+		ast.span(root).clone()
+	}
 	is_param := (
 		cx.active_fn >= 0
 		and not cx.in_lambda

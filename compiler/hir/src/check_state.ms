@@ -164,6 +164,7 @@ export type Checker {
 	struct_mod_ids List[Int] = []
 	struct_method_decls List[List[MethodDeclRef]] = []
 	method_fns Map[String, UInt32] = Map[String, UInt32]()
+	ambiguous_methods Set[String] = Set[String]()
 	body_nodes List[UInt32] = []
 	body_mod_ids List[Int] = []
 	fn_decl_nodes List[UInt32] = []
