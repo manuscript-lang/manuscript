@@ -799,14 +799,7 @@ fn check_lambda(
 	cx.scope_locals = []
 	cx.moved_locals = Map[UInt32, Bool]()
 
-	var init_ret = TY_VOID
-
-	if ann_ret != TY_ERROR {
-		init_ret = ann_ret
-	} else if ast.tag(body_ast) == NK_BLOCK {
-		init_ret = TY_ERROR
-	}
-
+	init_ret := if ann_ret != TY_ERROR { ann_ret } else { TY_ERROR }
 	cx.current_ret = init_ret
 	cx.inferring_ret = ann_ret == TY_ERROR and ast.tag(body_ast) == NK_BLOCK
 	cx.current_purity = PURITY_TOTAL
@@ -911,6 +904,8 @@ fn check_lambda(
 			span.clone(),
 		)
 	}
+
+	check_lambda_pending_tries(cx, body_node_start, actual_ret)
 
 	// Mark any captured `var` local that the lambda body actually mutates as a
 	// borrowed pointer field in the env struct + pointer-backed local in the lambda.
@@ -2656,7 +2651,7 @@ fn bind_from_lambda(
 	tparam_set Map[String, Bool],
 	var inferred Map[String, UInt32],
 	var holes List[UInt32],
-) Void {
+) Bool {
 	var subst = inferred.clone()
 	for name in tparam_set.keys() {
 		if not subst.contains(name) { subst[name.clone()] = TY_ERROR }
@@ -2691,17 +2686,23 @@ fn bind_from_lambda(
 	while cx.hir.diags.length() > saved_diags {
 		void cx.hir.diags.pop()
 	}
-	if holes.length() > hole_mark { return }
+	if holes.length() > hole_mark { return false }
 
-	infer_type_bindings(
+	lam_ty := cx.hir.ty(lam_h)
+	if report_callback_result_mismatch(
 		cx,
+		call_ast,
 		callee_ast,
-		mi,
 		pt_node,
-		cx.hir.ty(lam_h),
-		tparam_set,
-		inferred,
-	)
+		lam,
+		lam_ty,
+		call_ast.span(lam).clone(),
+	) {
+		return true
+	}
+
+	infer_type_bindings(cx, callee_ast, mi, pt_node, lam_ty, tparam_set, inferred)
+	return false
 }
 
 // `recv.method[T]` written where a value is wanted: the parser reads `[T]` as an index
@@ -2904,6 +2905,170 @@ fn count_text(
 	count Int
 ) String => if count == 1 { "1 parameter" } else { f"{count} parameters" }
 
+// Readable text for a written type node (used in callback shape diagnostics).
+fn format_ast_type(ast Ast, node UInt32) String {
+	if node == AST_NONE { return "Void" }
+
+	tag := ast.tag(node)
+	if tag != NK_TYPE_REF { return "_" }
+
+	name_id := ast.lhs(node)
+	ex := ast.rhs(node).to_int()
+
+	if name_id == 0 and ex + 1 < ast.extra.length() {
+		kind := ast.extra[ex]
+		if kind == 2 {
+			return f"{format_ast_type(ast, ast.extra[ex + 1])}?"
+		}
+
+		if kind == 3 {
+			ok_t := format_ast_type(ast, ast.extra[ex + 1])
+
+			if ex + 2 < ast.extra.length() and ast.extra[ex + 2] != AST_NONE {
+				err_t := format_ast_type(ast, ast.extra[ex + 2])
+				if err_t != "Error" { return f"Result[{ok_t}, {err_t}]" }
+			}
+
+			return f"{ok_t}!"
+		}
+
+		return "_"
+	}
+
+	if name_id == 0 { return "_" }
+
+	name := ast.strings.get(name_id).clone()
+
+	if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
+		tc := ast.extra[ex + 1].to_int()
+		parts := (0..tc).map(k => format_ast_type(ast, ast.extra[ex + 2 + k]))
+		if name == "Result" and parts.length() == 2 and parts[1] == "Error" {
+			return f"{parts[0]}!"
+		}
+
+		joined := parts.join(", ")
+		return f"{name}[{joined}]"
+	}
+
+	return name
+}
+
+fn ast_type_is_result(ast Ast, node UInt32) Bool {
+	if node == AST_NONE or ast.tag(
+		node
+	) != NK_TYPE_REF { return false }
+
+	name_id := ast.lhs(node)
+	ex := ast.rhs(node).to_int()
+	if name_id == 0 and ex + 1 < ast.extra.length() {
+		return ast.extra[ex] == 3
+	}
+	if name_id != 0 {
+		return ast.strings.get(name_id) == "Result"
+	}
+
+	return false
+}
+
+fn attach_callback_ok_fix(var cx Checker, call_ast Ast, val_a UInt32) Void {
+	if call_ast.tag(val_a) != NK_LAMBDA { return }
+
+	body_ast := call_ast.rhs(val_a)
+	var expr_ast = AST_NONE
+
+	if call_ast.tag(body_ast) == NK_BLOCK {
+		bex := call_ast.lhs(body_ast).to_int()
+		bcount := call_ast.rhs(body_ast).to_int()
+
+		if bcount == 1 {
+			st := call_ast.extra[bex]
+			stag := call_ast.tag(st)
+			if stag == NK_EXPR_STMT or stag == NK_RETURN {
+				expr_ast = call_ast.lhs(st)
+			}
+		}
+	} else {
+		expr_ast = body_ast
+	}
+
+	if expr_ast == AST_NONE { return }
+
+	sp := call_ast.span(expr_ast)
+	if sp.file.to_int() >= cx.sources.length() { return }
+
+	source := cx.sources[sp.file.to_int()].clone()
+	lo := sp.start.to_int()
+	var hi = sp.end.to_int()
+	if hi <= lo or hi > source.length() { return }
+
+	bytes := source.view_bytes()
+	var depth = 0
+	var cut = lo
+
+	for i in lo..hi {
+		b := bytes.get(i)
+
+		if b == 40 or b == 91 or b == 123 {
+			depth += 1
+		} else if b == 41 or b == 93 or b == 125 {
+			if depth == 0 { break }
+
+			depth -= 1
+		}
+
+		cut = i + 1
+	}
+
+	hi = cut
+	if hi <= lo { return }
+
+	last := cx.hir.diags.length() - 1
+	if last < 0 { return }
+
+	cx.hir.diags[last].has_fix = true
+	cx.hir.diags[last].fix_span = Span(sp.file, sp.start, hi.to_uint32() or sp.end)
+	cx.hir.diags[last].fix_replacement = f"ok({source.slice(lo, hi)})"
+}
+
+// A callback argument returning a plain T when the generic parameter expects a
+// Result-returning function: reported at the argument, suppressing MS3080.
+fn report_callback_result_mismatch(
+	var cx Checker,
+	call_ast,
+	callee_ast Ast,
+	pt_node,
+	val_a,
+	actual UInt32,
+	move at Span,
+) Bool {
+	if callee_ast.tag(
+		pt_node
+	) != NK_TYPE_FN or not is_fn_ty(actual) { return false }
+
+	want := callee_ast.extra[callee_ast.lhs(pt_node).to_int()].to_int()
+	have := cx.hir.fn_sig_params[fn_ty_idx(actual)].length()
+	if want != have { return false }
+
+	ret_node := callee_ast.rhs(pt_node)
+	if not ast_type_is_result(callee_ast, ret_node) { return false }
+
+	actual_ret := cx.hir.fn_sig_rets[fn_ty_idx(actual)]
+	if actual_ret == TY_ERROR or cx.has_error_ty(
+		actual_ret
+	) or is_result_ty(actual_ret) {
+		return false
+	}
+
+	wanted := format_ast_type(callee_ast, ret_node)
+	cx.report(
+		at,
+		"MS3000",
+		f"the callback returns {type_show(cx.hir, actual_ret)}, but this parameter needs a function returning {wanted}; a Result-returning callback reports failure as a value, so wrap the value in ok(...), e.g. () => ok(value)",
+	)
+	attach_callback_ok_fix(cx, call_ast, val_a)
+	return true
+}
+
 fn is_uninstantiated_generic_struct(cx Checker, ty UInt32) Bool {
 	if not is_struct_ty(ty) { return false }
 
@@ -3049,6 +3214,19 @@ fn infer_generic_fn_call(
 			continue
 		}
 
+		if report_callback_result_mismatch(
+			cx,
+			call_ast,
+			callee_ast,
+			pt_node,
+			val_a,
+			aty,
+			call_ast.span(val_a).clone(),
+		) {
+			arg_failed = true
+			continue
+		}
+
 		if (cx.has_error_ty(aty) or is_uninstantiated_generic_struct(cx, aty)) {
 			continue
 		}
@@ -3079,7 +3257,7 @@ fn infer_generic_fn_call(
 	}
 
 	for li in 0..lambda_args.length() {
-		bind_from_lambda(
+		if bind_from_lambda(
 			cx,
 			callee_ast,
 			mi,
@@ -3089,7 +3267,9 @@ fn infer_generic_fn_call(
 			tparam_set,
 			inferred,
 			holes,
-		)
+		) {
+			arg_failed = true
+		}
 	}
 
 	infos := callee_ast.type_param_info(decl)
@@ -4180,29 +4360,239 @@ fn check_discarded(var cx Checker, is_try Bool, value UInt32, move span Span) Vo
 	)
 }
 
-// The function holding a `?` returns a Result whose error is the operand's.
-fn check_try_enclosing(var cx Checker, operand UInt32, move span Span) Void {
-	ret := cx.current_ret
-	if cx.in_lambda or ret == TY_ERROR or not is_result_ty(operand) { return }
+// The function or lambda holding a `?` or `for` over a ReadStream must return a
+// Result whose error type matches the operand's.
+fn check_result_enclosing(
+	var cx Checker,
+	operand,
+	enclosing UInt32,
+	is_for_stream,
+	in_lambda Bool,
+	move span Span,
+) Void {
+	if enclosing == TY_ERROR or operand == TY_ERROR or not is_result_ty(operand) { return }
 
-	if not is_result_ty(ret) {
-		cx.report(
-			span,
-			"MS3000",
-			"'?' requires an enclosing Result; declare this function to return Result[T, E], or use 'if value := x', '.get_or(default)', or '.get()'",
-		)
+	if not is_result_ty(enclosing) {
+		msg := if is_for_stream and in_lambda {
+			f"iterating a ReadStream inside a lambda propagates errors from the lambda, whose result is {type_show(cx.hir, enclosing)}; write the lambda's result as a Result, or call '.next()' in a loop to handle errors"
+		} else if is_for_stream {
+			"iterating a ReadStream propagates read errors, so the enclosing function must return Result[T, E]; declare this function to return Result[T, E], or call '.next()' in a loop to handle errors"
+		} else if in_lambda {
+			f"'?' inside a lambda returns from the lambda, whose result is {type_show(cx.hir, enclosing)}; write the lambda's result as a Result, as in `fn(x T) Result[U, E] => ...`, or handle the failure with 'if value := x', 'match' or a loop"
+		} else {
+			"'?' requires an enclosing Result; declare this function to return Result[T, E], or use 'if value := x', '.get_or(default)', or '.get()'"
+		}
+		cx.report(span, "MS3000", msg)
 		return
 	}
 
-	returned := cx.result_err(ret)
+	returned := cx.result_err(enclosing)
 	failed := cx.result_err(operand)
-	if returned == failed or returned == TY_ERROR { return }
+	if returned == failed or returned == TY_ERROR or (in_lambda and failed == TY_ERROR) {
+		return
+	}
 
-	cx.report(
-		span,
-		"MS3000",
-		f"'?' requires the same error type; this function returns {type_show(cx.hir, ret)} but the operand fails with {type_show(cx.hir, failed)}, so change the return error type or translate the error with map_error",
-	)
+	msg := if is_for_stream {
+		f"iterating a ReadStream requires the same error type; this function returns {type_show(cx.hir, enclosing)} but the stream fails with {type_show(cx.hir, failed)}, so change the return error type or call '.next()' in a loop and translate the error with map_error"
+	} else {
+		f"'?' requires the same error type; this function returns {type_show(cx.hir, enclosing)} but the operand fails with {type_show(cx.hir, failed)}, so change the return error type or translate the error with map_error"
+	}
+	cx.report(span, "MS3000", msg)
+}
+
+// `?` on an Optional in a function that returns neither an Optional nor Void.
+fn report_optional_try(var cx Checker, enclosing UInt32, move span Span) Void {
+	msg := if is_result_ty(enclosing) {
+		"'?' on an Optional leaves the function when the value is absent, but this function returns a Result; turn the absence into an error with 'ok_or(x, Error(\"...\"))?', or use 'if x != null'"
+	} else {
+		"'?' on an Optional leaves the function when the value is absent, so the function must return an Optional or Void; declare it to return T?, or use 'if x != null', or 'x or default'"
+	}
+	cx.report(span, "MS3000", msg)
+}
+
+fn check_lambda_pending_tries(var cx Checker, start Int, actual_ret UInt32) Void {
+	for ni in start..cx.hir.tags.length() {
+		nt := cx.hir.tags[ni]
+
+		if nt == HK_TRY and cx.hir.b[ni] != 0 {
+			is_stream := cx.hir.b[ni] == 2
+			cx.hir.b[ni] = 0
+
+			op_ty := cx.hir.ty(cx.hir.a[ni])
+			check_result_enclosing(
+				cx,
+				op_ty,
+				actual_ret,
+				is_stream,
+				true,
+				cx.hir.spans[ni].clone(),
+			)
+		} else if nt == HK_NULLABLE_UNWRAP and cx.hir.b[ni] != 0 {
+			cx.hir.b[ni] = 0
+			if (
+				not is_nullable_ty(actual_ret)
+				and actual_ret != TY_VOID
+				and not cx.has_error_ty(actual_ret)
+			) {
+				report_optional_try(cx, actual_ret, cx.hir.spans[ni].clone())
+			}
+		}
+	}
+}
+
+fn check_try_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
+	rv := check_expr(cx, ast, ast.lhs(node))
+	rty := cx.hir.ty(rv)
+	try_span := ast.span(ast.lhs(node)).clone()
+
+	if is_nullable_ty(rty) {
+		guard := absent_guard(cx, rv, try_span.clone())
+		pending_opt UInt32 := if cx.current_ret == TY_ERROR { 1 } else { 0 }
+		payload := cx.hir.add_node(
+			HK_NULLABLE_UNWRAP,
+			nullable_inner(rty),
+			rv,
+			pending_opt,
+			try_span.clone(),
+		)
+		return guarded_value(cx, guard, payload, try_span)
+	}
+
+	if rty != TY_ERROR and not is_result_ty(rty) {
+		cx.report(
+			try_span.clone(),
+			"MS3000",
+			f"'?' requires a Result or an Optional, found {type_show(cx.hir, rty)}; apply '?' to a value of type Result[T, E] or T?",
+		)
+		return cx.hir.add_node(HK_TRY, TY_ERROR, rv, 0, try_span)
+	}
+
+	var pending_res UInt32 = 0
+
+	if is_result_ty(rty) {
+		if cx.current_ret == TY_ERROR {
+			pending_res = 1
+		} else {
+			check_result_enclosing(
+				cx,
+				rty,
+				cx.current_ret,
+				false,
+				cx.in_lambda,
+				try_span.clone(),
+			)
+		}
+	}
+
+	ok_ty := if is_result_ty(rty) {
+		cx.result_ok(rty)
+	} else {
+		TY_ERROR
+	}
+	return cx.hir.add_node(HK_TRY, ok_ty, rv, pending_res, try_span)
+}
+
+fn unwrap_expected_result(expected_ret UInt32) UInt32 {
+	if is_result_ty(expected_ret) { return expected_ret }
+	if is_nullable_ty(expected_ret) and is_result_ty(nullable_inner(expected_ret)) {
+		return nullable_inner(expected_ret)
+	}
+
+	return TY_ERROR
+}
+
+fn check_ok_builtin(
+	var cx Checker,
+	ast Ast,
+	ex,
+	argc Int,
+	expected_ret UInt32,
+	move span Span,
+) UInt32 {
+	expected_res := unwrap_expected_result(expected_ret)
+
+	if argc == 0 {
+		rty := if is_result_ty(expected_res) {
+			expected_res
+		} else if is_result_ty(cx.current_ret) {
+			cx.current_ret
+		} else {
+			cx.make_result_ty(TY_VOID)
+		}
+		return cx.hir.add_node(HK_RES_OK, rty, HIR_NONE, 0, span)
+	}
+
+	arg0 := check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1]))
+	arg_ty := cx.hir.ty(arg0)
+
+	// With no expected type, the function's own result type stands only when the
+	// argument is its value; `ok(path)` beside a `String!` in an `if` is a `String!`.
+	rty := if is_result_ty(expected_res) {
+		expected_res
+	} else if is_result_ty(cx.current_ret) and cx.result_ok(cx.current_ret) == arg_ty {
+		cx.current_ret
+	} else {
+		cx.make_result_ty(arg_ty)
+	}
+	coerced := if is_result_ty(rty) {
+		coerce_expr(cx, arg0, cx.result_ok(rty), span.clone())
+	} else {
+		arg0
+	}
+	return cx.hir.add_node(HK_RES_OK, rty, coerced, 0, span)
+}
+
+fn check_error_builtin(
+	var cx Checker,
+	ast Ast,
+	ex,
+	argc Int,
+	expected_ret UInt32,
+	move span Span,
+) UInt32 {
+	expected_res := unwrap_expected_result(expected_ret)
+	arg_ast := if argc > 0 {
+		argument_value(ast, ast.extra[ex + 1])
+	} else {
+		AST_NONE
+	}
+	arg0 := if arg_ast != AST_NONE {
+		check_expr(cx, ast, arg_ast)
+	} else {
+		HIR_NONE
+	}
+	arg_ty := if arg0 != HIR_NONE {
+		cx.hir.ty(arg0)
+	} else {
+		cx.error_ty()
+	}
+	rty := if is_result_ty(expected_res) {
+		expected_res
+	} else if is_result_ty(cx.current_ret) {
+		cx.current_ret
+	} else {
+		cx.intern_result_ty(TY_VOID, arg_ty)
+	}
+	coerced := if arg0 != HIR_NONE and is_result_ty(rty) {
+		coerce_expr(cx, arg0, cx.result_err(rty), span.clone())
+	} else {
+		arg0
+	}
+
+	if arg0 != HIR_NONE and is_result_ty(rty) {
+		err_ty := cx.result_err(rty)
+		aty := cx.hir.ty(coerced)
+		if (
+			not cx.has_error_ty(aty)
+			and not cx.has_error_ty(err_ty)
+			and aty != err_ty
+			and aty != TY_NEVER
+		) {
+			report_mismatch(cx, ast, arg_ast, err_ty, aty, "argument 'cause' of error")
+		}
+	}
+
+	return cx.hir.add_node(HK_RES_ERR, rty, coerced, 0, span)
 }
 
 // The position of method `fid` among the methods of interface type `ity`.
@@ -4337,11 +4727,27 @@ fn check_for_iterator(
 		cx.hir.add_node(HK_LOCAL_GET, ity, it_id, 0, span.clone())
 	}
 	call_h := emit_next_call(cx, ity, next_fid, next_ty, recv_arg, span.clone())
-	got := if is_result_ty(next_ty) {
-		cx.hir.add_node(HK_TRY, opt_ty, call_h, 0, span.clone())
-	} else {
-		call_h
+	var got = call_h
+
+	if is_result_ty(next_ty) {
+		var pending_tag UInt32 = 0
+
+		if cx.current_ret == TY_ERROR {
+			pending_tag = 2
+		} else {
+			check_result_enclosing(
+				cx,
+				next_ty,
+				cx.current_ret,
+				true,
+				cx.in_lambda,
+				span.clone(),
+			)
+		}
+
+		got = cx.hir.add_node(HK_TRY, opt_ty, call_h, pending_tag, span.clone())
 	}
+
 	r_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, got, span.clone())
 	r_get := cx.hir.add_node(HK_LOCAL_GET, opt_ty, r_id, 0, span.clone())
 	present := cx.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, r_get, 0, span.clone())
@@ -4429,6 +4835,13 @@ fn check_if_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 				span.clone(),
 			)
 		} else {
+			if not cx.has_error_ty(vty) {
+				cx.report(
+					ast.span(rhs_ast).clone(),
+					"MS3000",
+					f"an if binding requires an Optional or Result, found {type_show(cx.hir, vty)}; use 'if' for a Bool condition or 'match' for other alternatives",
+				)
+			}
 			cond_h = get_tmp
 			unwrap_h = cx.hir.add_node(HK_LOCAL_GET, vty, tmp_loc, 0, span.clone())
 		}
@@ -4972,8 +5385,17 @@ fn check_list_map_filter_call(
 		pname := ast.strings.get(ast.extra[ast.lhs(lam).to_int() + 1]).clone()
 		ety := cx.list_elem(rty)
 		saved := cx.locals.clone()
+		saved_ret := cx.current_ret
+		saved_in_lam := cx.in_lambda
+		cx.current_ret = TY_ERROR
+		cx.in_lambda = true
+
+		body_start := cx.hir.tags.length()
 		item_loc := cx.declare_local(pname, ety, false)
 		body_h := check_expr(cx, ast, ast.rhs(lam))
+		check_lambda_pending_tries(cx, body_start, cx.hir.ty(body_h))
+		cx.current_ret = saved_ret
+		cx.in_lambda = saved_in_lam
 		cx.locals = saved
 
 		hex := cx.hir.push_extra(recv_val)
@@ -5145,8 +5567,17 @@ fn check_member_call(
 				en_h := check_expr(cx, ast, ast.extra[rex + 1])
 				pname := ast.strings.get(ast.extra[ast.lhs(lam).to_int() + 1]).clone()
 				saved := cx.locals.clone()
+				saved_ret := cx.current_ret
+				saved_in_lam := cx.in_lambda
+				cx.current_ret = TY_ERROR
+				cx.in_lambda = true
+
+				body_start := cx.hir.tags.length()
 				item_loc := cx.declare_local(pname, TY_INT, false)
 				body_h := check_expr(cx, ast, ast.rhs(lam))
+				check_lambda_pending_tries(cx, body_start, cx.hir.ty(body_h))
+				cx.current_ret = saved_ret
+				cx.in_lambda = saved_in_lam
 				cx.locals = saved
 
 				out_lty := cx.intern_list_ty(cx.hir.ty(body_h))
@@ -6099,40 +6530,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if tag == NK_CALL_EXPR {
 		return check_call_expr(cx, ast, node, span)
 	}
-
 	if tag == NK_TRY {
-		rv := check_expr(cx, ast, ast.lhs(node))
-		rty := cx.hir.ty(rv)
-
-		if is_nullable_ty(rty) {
-			guard := absent_guard(cx, rv, span.clone())
-			payload := cx.hir.add_node(
-				HK_NULLABLE_UNWRAP,
-				nullable_inner(rty),
-				rv,
-				0,
-				span.clone(),
-			)
-			return guarded_value(cx, guard, payload, span)
-		}
-
-		check_try_enclosing(cx, rty, span.clone())
-
-		ok_ty := if is_result_ty(rty) {
-			cx.result_ok(rty)
-		} else {
-			TY_ERROR
-		}
-		if rty != TY_ERROR and not is_result_ty(rty) {
-			cx.report(
-				span.clone(),
-				"MS3000",
-				f"`?` requires a Result type, found {type_show(cx.hir, rty)}",
-			)
-		}
-		return cx.hir.add_node(HK_TRY, ok_ty, rv, 0, span)
+		return check_try_expr(cx, ast, node)
 	}
-
 	if tag == NK_MATCH {
 		return check_match(cx, ast, node, span)
 	}
@@ -6824,11 +7224,7 @@ fn absent_guard(var cx Checker, opt_h UInt32, move span Span) UInt32 {
 	if is_nullable_ty(cx.current_ret) {
 		ret_val = cx.hir.add_node(HK_NULL, cx.current_ret, 0, 0, span.clone())
 	} else if cx.current_ret != TY_VOID and not cx.has_error_ty(cx.current_ret) {
-		cx.report(
-			span.clone(),
-			"MS3000",
-			f"`?` on an optional needs the function to return an Optional or Void, found {type_show(cx.hir, cx.current_ret)}",
-		)
+		report_optional_try(cx, cx.current_ret, span.clone())
 	}
 
 	leave := cx.emit_return_with_closes(ret_val, 0, false, span.clone())
@@ -7912,70 +8308,15 @@ fn check_call(
 	}
 
 	if name == "ok" and cx.local_read("ok") == null and cx.fn_id("ok") == null {
-		if argc == 0 {
-			rty := if is_result_ty(expected_ret) {
-				expected_ret
-			} else if is_result_ty(cx.current_ret) {
-				cx.current_ret
-			} else {
-				cx.make_result_ty(TY_VOID)
-			}
-			return cx.hir.add_node(HK_RES_OK, rty, HIR_NONE, 0, span)
-		}
-
-		arg0 := check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1]))
-		arg_ty := cx.hir.ty(arg0)
-
-		// With no expected type, the function's own result type stands only when the
-		// argument is its value; `ok(path)` beside a `String!` in an `if` is a
-		// `String!`.
-		rty := if is_result_ty(expected_ret) {
-			expected_ret
-		} else if is_result_ty(cx.current_ret) and cx.result_ok(
-			cx.current_ret
-		) == arg_ty {
-			cx.current_ret
-		} else {
-			cx.make_result_ty(arg_ty)
-		}
-		coerced := if is_result_ty(rty) {
-			coerce_expr(cx, arg0, cx.result_ok(rty), span.clone())
-		} else {
-			arg0
-		}
-		return cx.hir.add_node(HK_RES_OK, rty, coerced, 0, span)
+		return check_ok_builtin(cx, ast, ex, argc, expected_ret, span)
 	}
-
 	if (
 		name == "error"
 		and cx.local_read("error") == null
 		and cx.fn_id("error") == null
 	) {
-		arg0 := if argc > 0 {
-			check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1]))
-		} else {
-			HIR_NONE
-		}
-		arg_ty := if arg0 != HIR_NONE {
-			cx.hir.ty(arg0)
-		} else {
-			cx.error_ty()
-		}
-		rty := if is_result_ty(expected_ret) {
-			expected_ret
-		} else if is_result_ty(cx.current_ret) {
-			cx.current_ret
-		} else {
-			cx.intern_result_ty(TY_VOID, arg_ty)
-		}
-		coerced := if arg0 != HIR_NONE and is_result_ty(rty) {
-			coerce_expr(cx, arg0, cx.result_err(rty), span.clone())
-		} else {
-			arg0
-		}
-		return cx.hir.add_node(HK_RES_ERR, rty, coerced, 0, span)
+		return check_error_builtin(cx, ast, ex, argc, expected_ret, span)
 	}
-
 	if name == "BytesBuilder" {
 		return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
 	}
