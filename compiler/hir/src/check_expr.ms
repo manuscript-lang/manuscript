@@ -2,6 +2,8 @@
 
 // Core expression, statement, block, call, and generic instantiation checker.
 import (
+	Bytes from "@std/bytes.ms",
+
 	alias_is_resolving,
 	begin_alias,
 	finish_alias,
@@ -238,6 +240,85 @@ import (
 	Span from "@syntax/span.ms",
 )
 
+// The index of the `}` that closes the interpolation whose `{` is at `open`, or the
+// length of `bytes` when none does. A text literal inside the expression
+// (`f"{m["}"]}"`) hides its braces, as the lexer reads it.
+fn interpolation_close(bytes Bytes, open Int) Int {
+	n := bytes.length()
+	var depth = 1
+	var j = open + 1
+
+	while j < n {
+		c := bytes.get(j).to_int()
+
+		if c == 34 {
+			j = skip_text_literal(bytes, j)
+			continue
+		}
+
+		if c == 123 { depth += 1 }
+
+		if c == 125 {
+			depth -= 1
+			if depth == 0 { return j }
+		}
+
+		j += 1
+	}
+
+	return n
+}
+
+// The index just past the text literal whose opening `"` is at `at`. A raw literal has
+// no escapes; an `f` literal's own interpolations may hold literals too.
+fn skip_text_literal(bytes Bytes, at Int) Int {
+	n := bytes.length()
+	prefix := if at > 0 and (at < 2 or not is_ident_byte(bytes.get(at - 2).to_int())) {
+		bytes.get(at - 1).to_int()
+	} else {
+		0
+	}
+	is_raw := prefix == 114
+	is_fstr := prefix == 102
+	var j = at + 1
+
+	while j < n {
+		c := bytes.get(j).to_int()
+		if c == 34 { return j + 1 }
+
+		if c == 92 and not is_raw {
+			is_scalar := (
+				j + 2 < n
+				and bytes.get(j + 1).to_int() == 117
+				and bytes.get(j + 2).to_int() == 123
+			)
+			j += 2
+			while is_scalar and j < n and bytes.get(
+				j - 1
+			).to_int() != 125 { j += 1 }
+			continue
+		}
+
+		if c == 123 and is_fstr {
+			j = interpolation_close(bytes, j) + 1
+			continue
+		}
+
+		j += 1
+	}
+
+	return n
+}
+
+fn is_ident_byte(c Int) Bool {
+	return (
+		(c >= 48 and c <= 57)
+		or (c >= 65 and c <= 90)
+		or c == 95
+		or (c >= 97 and c <= 122)
+	)
+}
+
 fn collect_fstr_idents(raw_tok String, var out Map[String, Bool]) Void {
 	var raw = raw_tok.clone()
 	if (
@@ -269,18 +350,11 @@ fn collect_fstr_idents(raw_tok String, var out Map[String, Bool]) Void {
 		}
 
 		if b == 123 {
-			var j = i + 1
-			var depth = 1
+			close := interpolation_close(bytes, i)
+			j := close + 1
 
-			while j < n and depth > 0 {
-				cj := bytes.get(j).to_int()
-				if cj == 123 { depth += 1 }
-				if cj == 125 { depth -= 1 }
-				j += 1
-			}
-
-			if depth == 0 and j >= i + 2 {
-				sub_src := raw.slice(i + 1, j - 1)
+			if close < n {
+				sub_src := raw.slice(i + 1, close)
 				sub_ast := parse_expr_source(sub_src)
 				if not sub_ast.decls.is_empty() {
 					collect_ident_names(sub_ast, sub_ast.decls[0], out)
@@ -6546,17 +6620,9 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 				)
 			}
 
-			var j = i + 1
-			var depth = 1
-
-			while j < n and depth > 0 {
-				cj := bytes.get(j).to_int()
-				if cj == 123 { depth += 1 }
-				if cj == 125 { depth -= 1 }
-				j += 1
-			}
-
-			sub_src := raw.slice(i + 1, j - 1)
+			close := interpolation_close(bytes, i)
+			j := close + 1
+			sub_src := raw.slice(i + 1, close)
 			var sub_ast = parse_expr_source(sub_src)
 
 			// Each node of the interpolation sits where it is written: past the `f"`
