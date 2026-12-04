@@ -436,6 +436,14 @@ fn resolve_views(flow Flow) Facts {
 	// is assigned again before it is used (`d := r.door`, then `r.door = ..`).
 	first := liveness(flow, alias)
 	filled := refills(flow)
+	var moved_local = (0..flow.places.locals).map(_l => false)
+	for b in 0..flow.blocks.length() {
+		for ev in flow.blocks[b].events {
+			if ev.kind == FE_MOVE and ev.place.to_int() < flow.places.locals {
+				moved_local[ev.place.to_int()] = true
+			}
+		}
+	}
 
 	for b in 0..flow.blocks.length() {
 		for i in 0..flow.blocks[b].events.length() {
@@ -455,17 +463,35 @@ fn resolve_views(flow Flow) Facts {
 					if mutable {
 						whole or not flow.parts_kept[owner.to_int()] or refilled
 					} else {
-						refilled or (after >= 0 and whole) or (
-							whole
-							and (
+						(
+							refilled
+							or (after >= 0 and whole)
+							or (
 								flow.temps[
 									owner.to_int()
 								]
-								or (
-									flow.match_binds[
-										into
+								and (
+									whole
+									or not flow.parts_kept[
+										owner.to_int()
 									]
-									and not flow.parts_kept[
+								)
+							)
+							or (
+								whole
+								and flow.match_binds[
+									into
+								]
+								and not flow.parts_kept[
+									owner.to_int()
+								]
+							)
+							or (
+								flow.temps[into]
+								and moved_local[into]
+								and (
+									whole
+									or not flow.parts_kept[
 										owner.to_int()
 									]
 								)

@@ -284,7 +284,11 @@ import (
 	TY_INT32,
 	TY_STRING,
 	TY_UINT8,
-	TY_VOID from "@hir/types.ms",
+	TY_VOID,
+	is_nullable_ty,
+	is_struct_ty,
+	nullable_inner,
+	struct_idx from "@hir/types.ms",
 	described_natives from "@natives/described.ms",
 	DropSite, FnOwnFacts, OwnResult from "@own/facts.ms",
 	Span, span_none from "@syntax/span.ms",
@@ -338,7 +342,19 @@ type LowerFn {
 	// `HK_CLOSURE` nodes that own their captured fields (drop/close + free).
 	owned_closures Set[UInt32] = Set[UInt32]()
 	func_ret_borrow Bool = false
+	// Place tree from `compiler/flow` (indices `0..locals` have parent `PLACE_NONE`).
+	place_parent List[UInt32] = []
+	place_field List[UInt32] = []
+	place_children List[List[UInt32]] = []
+	place_child_map Map[Int, UInt32] = Map[Int, UInt32]()
 }
+
+PLACE_NONE UInt32 := 4294967295
+
+fn place_child_key(
+	parent,
+	field UInt32,
+) Int => (parent.to_int() * 65536 + field.to_int())
 
 fn is_iface_mir_ty(hir HirModule, ty UInt32) Bool {
 	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
@@ -555,6 +571,54 @@ fn var LowerFn.close_at_unwind(hir HirModule, site DropSite, move span Span) Voi
 	self.cur = done_blk
 }
 
+fn LowerFn.place_root(place UInt32) UInt32 {
+	var at = place
+
+	while at.to_int() < self.place_parent.length() {
+		p := self.place_parent[at.to_int()]
+		if p == PLACE_NONE { break }
+
+		at = p
+	}
+
+	return at
+}
+
+fn LowerFn.drop_flag_for(place UInt32) UInt32? {
+	var at = place
+
+	while at != PLACE_NONE {
+		fid := self.drop_flags.get(at)
+		if fid != null { return fid }
+		if at.to_int() >= self.place_parent.length() { break }
+
+		at = self.place_parent[at.to_int()]
+	}
+
+	return null
+}
+
+fn LowerFn.place_of_expr(hir HirModule, node UInt32) UInt32? {
+	if node == HIR_NONE { return null }
+
+	tag := hir.tag(node)
+	if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR {
+		return hir.lhs(node)
+	}
+	if tag == HK_NULLABLE_UNWRAP or tag == HK_RES_UNWRAP_OK or tag == HK_RES_UNWRAP_ERR {
+		return self.place_of_expr(hir, hir.lhs(node))
+	}
+
+	if tag == HK_FIELD_GET or tag == HK_FIELD_ADDR or tag == HK_ENUM_FIELD {
+		base := self.place_of_expr(hir, hir.lhs(node))
+		if base == null { return null }
+
+		return self.place_child_map.get(place_child_key(base, hir.rhs(node)))
+	}
+
+	return null
+}
+
 fn var LowerFn.set_drop_flag(local_id UInt32, live Bool, move span Span) Void {
 	fid := self.drop_flags.get(local_id)
 	if fid == null { return }
@@ -570,7 +634,144 @@ fn var LowerFn.set_drop_flag(local_id UInt32, live Bool, move span Span) Void {
 	_s := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, fid, b, span)
 }
 
-fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Void {
+fn var LowerFn.set_place_flags(place UInt32, live Bool, move span Span) Void {
+	self.set_drop_flag(place, live, span.clone())
+
+	idx := place.to_int()
+	if idx >= self.place_children.length() { return }
+
+	children := self.place_children[idx].clone()
+	for child in children {
+		self.set_place_flags(child, live, span.clone())
+	}
+}
+
+fn var LowerFn.emit_field_drop(hir HirModule, site DropSite, move span Span) Void {
+	var chain = List[UInt32]()
+	var at = site.local_id
+
+	while at.to_int() < self.place_parent.length() {
+		p := self.place_parent[at.to_int()]
+		if p == PLACE_NONE { break }
+
+		chain.append(self.place_field[at.to_int()])
+		at = p
+	}
+
+	root := at
+	if root.to_int() >= self.func.local_types.length() { return }
+
+	fid := if site.conditional {
+		self.drop_flag_for(site.local_id) or MIR_NONE
+	} else {
+		MIR_NONE
+	}
+	var done_blk = MIR_NONE
+
+	if fid != MIR_NONE {
+		fv := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_BOOL, fid, 0, span.clone())
+		run_blk := self.func.new_block()
+		done_blk = self.func.new_block()
+
+		bex := self.func.push_extra(run_blk)
+		_e := self.func.push_extra(done_blk)
+		self.func.terminate(self.cur, MOP_BRIF, fv, bex, span.clone())
+		self.cur = run_blk
+	}
+
+	var cur_ty = self.func.local_types[root.to_int()]
+	var cur_v = self.func.emit(self.cur, MOP_LOCAL_LOAD, cur_ty, root, 0, span.clone())
+	var null_dones = List[UInt32]()
+	var ci = chain.length() - 1
+	var ok = true
+
+	while ci >= 0 {
+		if is_nullable_ty(cur_ty) {
+			has := self.func.emit(
+				self.cur,
+				MOP_IS_NOT_NULL,
+				TY_BOOL,
+				cur_v,
+				0,
+				span.clone(),
+			)
+			some_blk := self.func.new_block()
+			nd := self.func.new_block()
+			nex := self.func.push_extra(some_blk)
+			_ne := self.func.push_extra(nd)
+			self.func.terminate(self.cur, MOP_BRIF, has, nex, span.clone())
+			self.cur = some_blk
+
+			inner := nullable_inner(cur_ty)
+			cur_v = self.func.emit(
+				self.cur,
+				MOP_NULLABLE_UNWRAP,
+				inner,
+				cur_v,
+				0,
+				span.clone(),
+			)
+			cur_ty = inner
+			null_dones.append(nd)
+		}
+
+		if not is_struct_ty(cur_ty) {
+			ok = false
+			break
+		}
+
+		fi := chain[ci]
+		sid := struct_idx(cur_ty)
+
+		if fi.to_int() >= hir.structs[sid].field_types.length() {
+			ok = false
+			break
+		}
+
+		fty := hir.structs[sid].field_types[fi.to_int()]
+		cur_v = self.func.emit(self.cur, MOP_FIELD_GET, fty, cur_v, fi, span.clone())
+		cur_ty = fty
+		ci -= 1
+	}
+
+	if ok {
+		tmp := self.func.add_local(cur_ty)
+		_st := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			tmp,
+			cur_v,
+			span.clone(),
+		)
+		_dr := self.func.emit(self.cur, MOP_DROP, cur_ty, tmp, MIR_NONE, span.clone())
+	}
+
+	var ni = null_dones.length() - 1
+
+	while ni >= 0 {
+		nd := null_dones[ni]
+		if not self.func.is_terminated(self.cur) {
+			self.func.terminate(self.cur, MOP_JMP, nd, 0, span.clone())
+		}
+		self.cur = nd
+		ni -= 1
+	}
+
+	if done_blk != MIR_NONE {
+		if not self.func.is_terminated(self.cur) {
+			self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span)
+		}
+		self.cur = done_blk
+	}
+}
+
+fn var LowerFn.emit_drops_for(
+	hir HirModule,
+	node UInt32,
+	is_overwrite Bool,
+	move span Span,
+) Void {
 	if not self.drops_enabled { return }
 
 	sites := if is_overwrite {
@@ -582,11 +783,21 @@ fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Vo
 
 	for site in sites {
 		lid := site.local_id
+		is_field := (
+			lid.to_int() < self.place_parent.length()
+			and self.place_parent[lid.to_int()] != PLACE_NONE
+		)
+
+		if is_field {
+			self.emit_field_drop(hir, site, span.clone())
+			continue
+		}
+
 		if lid.to_int() >= self.func.local_types.length() { continue }
 
 		lty := self.func.local_types[lid.to_int()]
 		fid := if site.conditional {
-			self.drop_flags.get(lid) or MIR_NONE
+			self.drop_flag_for(lid) or MIR_NONE
 		} else {
 			MIR_NONE
 		}
@@ -870,7 +1081,7 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 
 	cond_root := self.cond_closes.get(node)
 	var flag UInt32? = null
-	if cond_root != null { flag = self.drop_flags.get(cond_root) }
+	if cond_root != null { flag = self.drop_flag_for(cond_root) }
 
 	fid := flag or 0
 
@@ -921,7 +1132,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		}
 
 		if not self.func.is_terminated(self.cur) {
-			self.emit_drops_for(node, false, span.clone())
+			self.emit_drops_for(hir, node, false, span.clone())
 			self.emit_close_drops(hir, node, span)
 		}
 
@@ -944,7 +1155,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		}
 
 		self.release_temps(0, 0, span.clone())
-		self.emit_drops_for(node, false, span.clone())
+		self.emit_drops_for(hir, node, false, span.clone())
 		self.func.terminate(self.cur, MOP_RET, val, 0, span)
 		return
 	}
@@ -956,7 +1167,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		lty := self.func.local_types[local_id.to_int()]
 		val = self.own_iface_val(hir, rhs, val, lty, span.clone())
 		if tag == HK_LOCAL_SET {
-			self.emit_drops_for(node, true, span.clone())
+			self.emit_drops_for(hir, node, true, span.clone())
 		}
 
 		_s := self.func.emit(
@@ -967,7 +1178,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 			val,
 			span.clone(),
 		)
-		self.set_drop_flag(local_id, true, span)
+		self.set_place_flags(local_id, true, span)
 		return
 	}
 
@@ -978,12 +1189,14 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		val := self.lower_expr(hir, hir.extra[ex + 1])
 		mex := self.func.push_extra(fidx)
 		_v := self.func.push_extra(val)
-		_s := self.func.emit(self.cur, MOP_FIELD_SET, TY_VOID, lid, mex, span)
+		_s := self.func.emit(self.cur, MOP_FIELD_SET, TY_VOID, lid, mex, span.clone())
+		child := self.place_child_map.get(place_child_key(lid, fidx))
+		if child != null { self.set_place_flags(child, true, span) }
 		return
 	}
 
 	if tag == HK_BREAK {
-		self.emit_drops_for(node, false, span.clone())
+		self.emit_drops_for(hir, node, false, span.clone())
 
 		if not self.loop_exits.is_empty() {
 			target := self.loop_exits[self.loop_exits.length() - 1]
@@ -994,7 +1207,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_CONTINUE {
-		self.emit_drops_for(node, false, span.clone())
+		self.emit_drops_for(hir, node, false, span.clone())
 
 		if not self.loop_continues.is_empty() {
 			target := self.loop_continues[self.loop_continues.length() - 1]
@@ -1560,7 +1773,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		}
 
 		if not self.func.is_terminated(self.cur) {
-			self.emit_drops_for(node, false, span.clone())
+			self.emit_drops_for(hir, node, false, span.clone())
 			self.emit_close_drops(hir, node, span.clone())
 
 			keep := self.pend_local.length() - last_mark
@@ -1602,7 +1815,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		lid := hir.lhs(node)
 		v := self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, lid, 0, span.clone())
 		if self.move_nodes.contains(node) {
-			self.set_drop_flag(lid, false, span)
+			self.set_place_flags(lid, false, span)
 		}
 		return v
 	}
@@ -1920,7 +2133,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			span.clone(),
 		)
 		self.release_temps(0, owned, span.clone())
-		self.emit_drops_for(node, false, span.clone())
+		self.emit_drops_for(hir, node, false, span.clone())
 		self.func.terminate(self.cur, MOP_RET, er, 0, span.clone())
 		self.cur = ok_blk
 		if ty == TY_VOID { return MIR_NONE }
@@ -3070,7 +3283,21 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_FIELD_GET {
 		target := self.lower_expr(hir, hir.lhs(node))
-		return self.func.emit(self.cur, MOP_FIELD_GET, ty, target, hir.rhs(node), span)
+		v := self.func.emit(
+			self.cur,
+			MOP_FIELD_GET,
+			ty,
+			target,
+			hir.rhs(node),
+			span.clone(),
+		)
+
+		if self.move_nodes.contains(node) {
+			place := self.place_of_expr(hir, node)
+			if place != null { self.set_place_flags(place, false, span) }
+		}
+
+		return v
 	}
 
 	if tag == HK_CALL {
@@ -3704,6 +3931,21 @@ fn lower_one_func(
 		lf.overwrite_drops[key] = list
 	}
 
+	lf.place_parent = facts.place_parent.clone()
+	lf.place_field = facts.place_field.clone()
+	for _p in 0..lf.place_parent.length() {
+		lf.place_children.append(List[UInt32]())
+	}
+
+	for p in 0..lf.place_parent.length() {
+		parent := lf.place_parent[p]
+		if parent == PLACE_NONE or parent.to_int() >= lf.place_children.length() { continue }
+
+		pu := p.to_uint32() or 0
+		lf.place_children[parent.to_int()].append(pu)
+		lf.place_child_map[place_child_key(parent, lf.place_field[p])] = pu
+	}
+
 	for lid in 0..facts.needs_drop_flag.length() {
 		if not facts.needs_drop_flag[lid] { continue }
 
@@ -3716,11 +3958,12 @@ fn lower_one_func(
 		lu := lid.to_uint32() or 0
 		lf.drop_flags[lu] = fid
 
+		root := lf.place_root(lu).to_int()
 		init_v := lf.func.emit(
 			lf.cur,
 			MOP_BCONST,
 			TY_BOOL,
-			if lid < f.param_names.length() { 1 } else { 0 },
+			if root < f.param_names.length() { 1 } else { 0 },
 			0,
 			span_none(),
 		)

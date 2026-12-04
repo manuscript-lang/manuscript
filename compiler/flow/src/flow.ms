@@ -243,6 +243,8 @@ type Builder {
 	closure_of Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	// Per callee and parameter: whether a `fn`-typed parameter transfers ownership.
 	fn_takes List[List[Bool]] = []
+	// Compiler temps bound right before scope closes solely to be returned.
+	ret_temps Set[UInt32] = Set[UInt32]()
 }
 
 fn var Builder.new_block() Int {
@@ -1649,7 +1651,20 @@ fn var Builder.stmt(id UInt32) Void {
 		self.open_scope()
 
 		ex := lhs.to_int()
-		for i in 0..rhs.to_int() {
+		cnt := rhs.to_int()
+
+		if cnt >= 2 and not self.func.ret_borrow {
+			last := self.hir.extra[ex + cnt - 1]
+
+			if self.hir.tag(last) == HK_RETURN {
+				rv := self.hir.lhs(last)
+				if self.hir.tag(rv) == HK_LOCAL_GET {
+					self.ret_temps.add(self.hir.lhs(rv))
+				}
+			}
+		}
+
+		for i in 0..cnt {
 			self.stmt(self.hir.extra[ex + i])
 		}
 		self.close_scope(id)
@@ -1671,6 +1686,7 @@ fn var Builder.stmt(id UInt32) Void {
 		rtag := self.hir.tag(rhs)
 		temp_view := (
 			self.flow.temps[lhs.to_int()]
+			and not self.ret_temps.contains(lhs)
 			and (
 				self.place_of(rhs) != NO_PLACE
 				or rtag == HK_FIELD_GET
