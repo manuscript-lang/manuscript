@@ -24,7 +24,7 @@ import (
 	result_ok_type,
 	same_abi_ty,
 	type_layout from "./cl_abi.ms",
-	ClDataTable, type_desc_data_id from "./cl_data.ms",
+	ClDataTable, shape_table_data_id, type_desc_data_id from "./cl_data.ms",
 	CL_BAND,
 	CL_BOR,
 	CL_BXOR,
@@ -328,7 +328,10 @@ import (
 	is_scalar_binop,
 	is_scalar_unop from "@mir/mir.ms",
 	type_needs_drop from "@mir/needs_drop.ms",
-	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sig_types.ms",
+	NS_ADDR_IN,
+	NS_ADDR_MUT,
+	NS_SHAPE,
+	NS_VALUE_DESC from "@natives/native_sig_types.ms",
 )
 
 export type ClFnCx {
@@ -1856,15 +1859,26 @@ fn emit_extern_call(
 			ki < limit
 			and (
 				kinds[ki] == NS_VALUE_DESC
+				or kinds[ki] == NS_SHAPE
 				or is_collection_desc(kinds[ki])
 			)
 		) {
-			dty := if is_collection_desc(kinds[ki]) {
-				collection_desc_type(module, kinds[ki], coll_ty)
+			if kinds[ki] == NS_SHAPE {
+				st := if callee.param_count > 0 and kinds.contains(NS_ADDR_IN) {
+					callee.local_types[0]
+				} else {
+					described_type(module, has_addressed, addressed, ty)
+				}
+				cargs.append(ms_cl_data_addr(b, shape_table_data_id(dt, st)))
 			} else {
-				described_type(module, has_addressed, addressed, ty)
+				dty := if is_collection_desc(kinds[ki]) {
+					collection_desc_type(module, kinds[ki], coll_ty)
+				} else {
+					described_type(module, has_addressed, addressed, ty)
+				}
+				cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
 			}
-			cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
+
 			ki += 1
 		}
 
@@ -1914,13 +1928,30 @@ fn emit_extern_call(
 		}
 	}
 
-	while ki < limit and (kinds[ki] == NS_VALUE_DESC or is_collection_desc(kinds[ki])) {
-		dty := if is_collection_desc(kinds[ki]) {
-			collection_desc_type(module, kinds[ki], coll_ty)
+	while (
+		ki < limit
+		and (
+			kinds[ki] == NS_VALUE_DESC
+			or kinds[ki] == NS_SHAPE
+			or is_collection_desc(kinds[ki])
+		)
+	) {
+		if kinds[ki] == NS_SHAPE {
+			st := if callee.param_count > 0 and kinds.contains(NS_ADDR_IN) {
+				callee.local_types[0]
+			} else {
+				described_type(module, has_addressed, addressed, ty)
+			}
+			cargs.append(ms_cl_data_addr(b, shape_table_data_id(dt, st)))
 		} else {
-			described_type(module, has_addressed, addressed, ty)
+			dty := if is_collection_desc(kinds[ki]) {
+				collection_desc_type(module, kinds[ki], coll_ty)
+			} else {
+				described_type(module, has_addressed, addressed, ty)
+			}
+			cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
 		}
-		cargs.append(ms_cl_data_addr(b, type_desc_data_id(dt, dty)))
+
 		ki += 1
 	}
 

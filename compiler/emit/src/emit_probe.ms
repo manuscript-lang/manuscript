@@ -9,7 +9,7 @@
 // optimised together with the key computation and the use of the value. It answers the
 // address of the value, or null when the key is absent, and reads nothing but the map.
 import (
-	layout_of, map_or_set_idx from "./shape.ms",
+	map_or_set_idx from "./shape.ms",
 	MIR_TY_BOOL,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -29,6 +29,7 @@ import (
 	MOP_MAP_GET,
 	MOP_MAP_UPDATE,
 	MirModule from "@mir/mir.ms",
+	layout_of from "@mir/shape_image.ms",
 )
 
 // Where an entry's value sits and how wide an entry is, for an `Int` key and a value of

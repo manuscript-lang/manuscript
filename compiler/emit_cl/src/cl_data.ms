@@ -18,6 +18,7 @@ import (
 	ms_cl_define_data,
 	ms_cl_sig_new,
 	ms_cl_sig_param from "./cl_ffi.ms",
+	described_kinds, described_type from "@mir/described.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
@@ -31,17 +32,31 @@ import (
 	MIR_TY_MAP_BASE,
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
+	MIR_TY_RESULT_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
 	MIR_TY_UINT32,
 	MIR_TY_UINT64,
 	MIR_TY_UINT8,
+	MIR_TY_VOID,
+	MOP_CALL,
 	MOP_DROP,
 	MOP_IFACE_BOX,
 	MOP_VALUE_COPY,
 	MirModule from "@mir/mir.ms",
 	enum_needs_drop, struct_needs_drop, type_needs_drop from "@mir/needs_drop.ms",
+	SK_ALTERNATIVE,
+	SK_LIST,
+	SK_MAP,
+	SK_RECORD,
+	SK_SET,
+	ShapeBuild,
+	image_bytes,
+	is_scalar_kind,
+	shape_of,
+	wants_descriptor from "@mir/shape_image.ms",
+	NS_ADDR_IN, NS_SHAPE from "@natives/native_sig_types.ms",
 )
 
 export type ClIfaceVtable {
@@ -64,6 +79,7 @@ export type ClDataTable {
 	glue_tys List[UInt32]
 	vtables List[ClIfaceVtable]
 	vtable_map Map[String, UInt32]
+	shape_data Map[UInt32, UInt32]
 }
 
 fn int_to_u8(v Int) UInt8 {
@@ -247,6 +263,10 @@ export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
 	return dt.desc_int
 }
 
+export fn shape_table_data_id(dt ClDataTable, ty UInt32) UInt32 {
+	return dt.shape_data.get(ty) or dt.desc_int
+}
+
 fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) Void {
 	if ty < MIR_TY_PROMISE_BASE { return }
 	if dt.desc_extra.contains(ty) { return }
@@ -310,6 +330,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		glue_tys: [],
 		vtables: [],
 		vtable_map: Map[String, UInt32](),
+		shape_data: Map[UInt32, UInt32](),
 	)
 
 	if module.uses_runtime {
@@ -696,6 +717,132 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			)
 			dt.vtable_map[key] = vid
 			dt.vtables.append(ClIfaceVtable(cty, isid, vid, thunk_ids))
+		}
+	}
+
+	// Shape tables for `NS_SHAPE` extern calls (`msstd_json_stringify`,
+	// `msstd_json_decode`).
+	for f in module.funcs {
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		for i in 0..f.ops.length() {
+			if f.ops[i] != MOP_CALL { continue }
+
+			callee := module.funcs[f.a[i].to_int()]
+			if not callee.is_extern { continue }
+
+			kinds := described_kinds(module, callee.name)
+			if not kinds.contains(
+				NS_SHAPE
+			) { continue }
+
+			st := if callee.param_count > 0 and kinds.contains(NS_ADDR_IN) {
+				callee.local_types[0]
+			} else {
+				described_type(module, false, MIR_TY_VOID, f.tys[i])
+			}
+			if dt.shape_data.contains(st) { continue }
+
+			var sb = ShapeBuild()
+			root := shape_of(module, sb, st)
+			img_ints := image_bytes(sb, root)
+			img_raw := img_ints.map(v => int_to_u8(v))
+			img_id := ms_cl_declare_data(
+				c,
+				f".shape.image.{st}",
+				CL_LOCAL,
+				false,
+				false,
+			)
+			img_len := img_raw.length().to_uint32() or 0
+			ms_cl_define_data(
+				c,
+				img_id,
+				Bytes(img_raw),
+				img_len,
+				8,
+				empty_u32,
+				empty_u32,
+				empty_u32,
+				empty_i64,
+			)
+
+			var h_roffs = List[UInt32]()
+			var h_rkinds = List[UInt32]()
+			var h_rtargets = List[UInt32]()
+			var h_raddends = List[Int]()
+
+			for at in 0..sb.shapes.length() {
+				if wants_descriptor(sb, at) and not is_scalar_kind(sb.shapes[at].kind) {
+					t := sb.types[at]
+
+					if t >= MIR_TY_NULLABLE_BASE and t < MIR_TY_RESULT_BASE {
+						ensure_extra_desc(c, module, dt, t)
+						h_roffs.append((at * 40).to_uint32() or 0)
+						h_rkinds.append(CL_RELOC_DATA)
+						h_rtargets.append(type_desc_data_id(dt, t))
+						h_raddends.append(0)
+					} else if (
+						sb.shapes[at].kind == SK_LIST
+						or sb.shapes[at].kind == SK_MAP
+						or sb.shapes[at].kind == SK_SET
+						or sb.shapes[at].kind == SK_RECORD
+						or sb.shapes[at].kind == SK_ALTERNATIVE
+					) {
+						h_roffs.append((at * 40).to_uint32() or 0)
+						h_rkinds.append(CL_RELOC_DATA)
+						h_rtargets.append(type_desc_data_id(dt, t))
+						h_raddends.append(0)
+					}
+				}
+			}
+
+			hooks_len UInt32 := (sb.shapes.length() * 40).to_uint32() or 40
+			hooks_id := ms_cl_declare_data(
+				c,
+				f".shape.hooks.{st}",
+				CL_LOCAL,
+				false,
+				false,
+			)
+			ms_cl_define_data(
+				c,
+				hooks_id,
+				empty_bytes,
+				hooks_len,
+				8,
+				h_roffs,
+				h_rkinds,
+				h_rtargets,
+				h_raddends,
+			)
+
+			var t_roffs = List[UInt32]()
+			var t_rkinds = List[UInt32]()
+			var t_rtargets = List[UInt32]()
+			var t_raddends = List[Int]()
+			t_roffs.append(0)
+			t_rkinds.append(CL_RELOC_DATA)
+			t_rtargets.append(img_id)
+			t_raddends.append(0)
+			t_roffs.append(8)
+			t_rkinds.append(CL_RELOC_DATA)
+			t_rtargets.append(hooks_id)
+			t_raddends.append(0)
+
+			tbl_id := ms_cl_declare_data(c, f".shape.{st}", CL_LOCAL, false, false)
+			ms_cl_define_data(
+				c,
+				tbl_id,
+				empty_bytes,
+				24,
+				8,
+				t_roffs,
+				t_rkinds,
+				t_rtargets,
+				t_raddends,
+			)
+			dt.shape_data[st] = tbl_id
 		}
 	}
 
