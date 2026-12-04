@@ -1165,3 +1165,127 @@ test "match with mixed taking and fallthrough arms flags scrutinee and drops arm
 	}
 	expect_true(s_dropped_at_match)?
 }
+
+test "partial field move skips only moved field close and drops remaining live fields" {
+	src := """
+		type Door {
+			id Int
+		}
+
+		fn move Door.close() Void! {
+			void self.id
+			return ok(void)
+		}
+
+		type Room {
+			first Door
+			second Door
+			label String
+		}
+
+		fn take_second(move r Room) Door {
+			return r.second
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	facts := own.funcs[with_name(hir, "take_second")]
+
+	// Only `r.second`'s field-close sub-statement is skipped, not the whole `Room`
+	// close.
+	expect_equal(facts.skip_closes.length(), 1)?
+	expect_true(not hir.scope_closes.contains(facts.skip_closes[0]))?
+
+	// Remaining live non-copy fields (`r.label`, `r.first`) get field-place exit drops.
+	expect_true(facts.exit_drops.length() >= 1)?
+	expect_true(facts.place_parent.length() > 1)?
+}
+
+test "nested field move skips only the moved leaf close and drops remaining live fields" {
+	src := """
+		type Door {
+			id Int
+		}
+
+		fn move Door.close() Void! {
+			void self.id
+			return ok(void)
+		}
+
+		type Yard {
+			a Door
+			b Door
+		}
+
+		type Manor {
+			y Yard
+			c Door
+			name String
+		}
+
+		fn take_nested() Door {
+			e := Manor(Yard(Door(1), Door(2)), Door(3), "manor")
+			return e.y.b
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	facts := own.funcs[with_name(hir, "take_nested")]
+
+	// Only `e.y.b`'s close is skipped; `e.c` and `e.y.a` remain active.
+	expect_equal(facts.skip_closes.length(), 1)?
+	expect_true(not hir.scope_closes.contains(facts.skip_closes[0]))?
+
+	// Remaining live fields (`e.name`, `e.c`, `e.y.a`) get field-place exit drops.
+	expect_true(facts.exit_drops.length() >= 1)?
+}
+
+test "conditional field move guards field close with a field drop flag" {
+	src := """
+		type Gate {
+			id Int
+		}
+
+		fn move Gate.close() Void! {
+			void self.id
+			return ok(void)
+		}
+
+		type Yard {
+			front Gate
+			back Gate
+		}
+
+		fn keep_gate(move g Gate) Void {
+			void g.id
+		}
+
+		fn maybe_back(flag Bool) Void {
+			y := Yard(Gate(7), Gate(8))
+			if flag {
+				keep_gate(y.back)
+			}
+			keep_gate(y.front)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	facts := own.funcs[with_name(hir, "maybe_back")]
+
+	// `y.front` is definitely moved (1 skipped close), `y.back` is ST_MAYBE (1 cond close).
+	expect_equal(facts.skip_closes.length(), 1)?
+	expect_equal(facts.cond_closes.length(), 1)?
+	expect_equal(facts.move_nodes.length(), 1)?
+}

@@ -2,10 +2,11 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	display_source_file from "./display.ms",
-	lower_hir from "./lower.ms",
+	lower_hir, lower_hir_with_own from "./lower.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
 	check_ast from "@hir/check.ms",
+	check_ownership from "@own/check.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -62,4 +63,52 @@ test "display_source_file preserves @std paths and strips user directories" {
 	)?
 	expect_equal(display_source_file("C:\\repo\\src\\stdlib\\core.ms"), "@std/core.ms")?
 	expect_equal(display_source_file("/tmp/user/main.ms"), "main.ms")?
+}
+
+test "lowers partial field move closes, field drop flags, and field drops cleanly" {
+	src := """
+		type Door {
+			id Int
+		}
+
+		fn move Door.close() Void! {
+			void self.id
+			return ok(void)
+		}
+
+		type Yard {
+			a Door
+			b Door
+		}
+
+		type Manor {
+			y Yard
+			c Door
+			name String
+		}
+
+		fn keep_door(move d Door) Void {
+			void d.id
+		}
+
+		fn nested_and_maybe(flag Bool) Void {
+			e := Manor(Yard(Door(1), Door(2)), Door(3), "manor")
+			if flag {
+				keep_door(e.c)
+			}
+			keep_door(e.y.b)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	text := print_mir(mir)
+	expect_true(text.contains("field.get"))?
+	expect_true(text.contains("drop"))?
 }
