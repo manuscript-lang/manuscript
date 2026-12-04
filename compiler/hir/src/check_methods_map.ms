@@ -1,5 +1,6 @@
 // Map and Set built-in methods.
 import (
+	hashable, not_hashable from "./check_bounds.ms",
 	emit_list_method from "./check_methods_list.ms",
 	Checker from "./check_state.ms",
 	coerce_expr, intern_set_ty, set_elem from "./check_types.ms",
@@ -725,6 +726,18 @@ export fn emit_set_method(
 		} else {
 			ety
 		}
+		if (mname == "map" and not cx.has_error_ty(out_et) and not hashable(cx, out_et)) {
+			cx.report(
+				span.clone(),
+				"MS3021",
+				not_hashable(
+					cx,
+					out_et,
+					"pass a type that already implements it",
+				),
+			)
+		}
+
 		out_sty := if mname == "map" { intern_set_ty(cx, out_et) } else { rty }
 		tag_n := cx.hir.tags.length()
 		ks_id := cx.declare_compiler(f"__set_k_{tag_n}", klty, false)

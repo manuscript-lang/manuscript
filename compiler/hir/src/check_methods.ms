@@ -1,5 +1,6 @@
 // Built-in method emitters, structural equality, to_string, and binary operators.
 import (
+	satisfies from "./check_bounds.ms",
 	emit_equal, is_word_ty from "./check_methods_eq.ms",
 	report_logical_operands, report_operand_mismatch from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
@@ -41,6 +42,7 @@ import (
 	TY_BYTES,
 	TY_ERROR,
 	TY_INT,
+	TY_NEVER,
 	TY_NULL,
 	TY_STRING,
 	TY_VOID,
@@ -682,12 +684,19 @@ export fn emit_binary_op(
 
 		inner := nullable_inner(lty_raw)
 		rhs := coerce_expr(cx, rhs_raw, inner, span.clone())
-		return cx.hir.add_node(HK_NULLABLE_OR, inner, lhs_raw, rhs, span)
-	}
-
-	if op == BOP_OR and is_result_ty(lty_raw) {
-		inner := cx.result_ok(lty_raw)
-		rhs := coerce_expr(cx, rhs_raw, inner, span.clone())
+		rhs_ty := cx.hir.ty(rhs)
+		if (
+			rhs_ty != inner
+			and rhs_ty != TY_NEVER
+			and not cx.has_error_ty(rhs_ty)
+			and not cx.has_error_ty(lty_raw)
+		) {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				f"`or` on {type_show(cx.hir, lty_raw)} needs {type_show(cx.hir, inner)} or {type_show(cx.hir, lty_raw)} on the right, found {type_show(cx.hir, rhs_ty)}",
+			)
+		}
 		return cx.hir.add_node(HK_NULLABLE_OR, inner, lhs_raw, rhs, span)
 	}
 
@@ -700,6 +709,15 @@ export fn emit_binary_op(
 
 	if (op == BOP_EQ or op == BOP_NE) and (lty_raw == TY_NULL or rty_raw == TY_NULL) {
 		opt_n := if lty_raw == TY_NULL { rhs_raw } else { lhs_raw }
+		other_ty := cx.hir.ty(opt_n)
+		if not is_nullable_ty(other_ty) and not cx.has_error_ty(other_ty) {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				"null has no type of its own here; compare a nullable with `x == null`, or compare plain values with each other, e.g. x == 3",
+			)
+		}
+
 		is_s := cx.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, opt_n, 0, span.clone())
 		if op == BOP_NE { return is_s }
 
@@ -714,6 +732,21 @@ export fn emit_binary_op(
 	}
 
 	if op == BOP_RANGE {
+		if not cx.has_error_ty(lty_raw) and lty_raw != TY_INT {
+			cx.report(
+				cx.hir.span(lhs_raw).clone(),
+				"MS3001",
+				f"expected Int, found {type_show(cx.hir, lty_raw)} (in argument 'start' of ..)",
+			)
+		}
+		if not cx.has_error_ty(rty_raw) and rty_raw != TY_INT {
+			cx.report(
+				cx.hir.span(rhs_raw).clone(),
+				"MS3001",
+				f"expected Int, found {type_show(cx.hir, rty_raw)} (in argument 'end' of ..)",
+			)
+		}
+
 		lty := cx.intern_list_ty(TY_INT)
 		tag_n := cx.hir.tags.length()
 		out_id := cx.declare_compiler(f"__rg_o_{tag_n}", lty, true)
@@ -799,12 +832,21 @@ export fn emit_binary_op(
 			lty = rty
 		}
 
-		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and lty != rty {
-			cx.report(
-				span.clone(),
-				"MS3000",
-				f"cannot compare {type_show(cx.hir, lty)} and {type_show(cx.hir, rty)}",
-			)
+		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) {
+			if lty != rty {
+				cx.report(
+					span.clone(),
+					"MS3000",
+					f"cannot compare {type_show(cx.hir, lty)} and {type_show(cx.hir, rty)}",
+				)
+			} else if not satisfies(cx, lty, "Equal") {
+				shown := type_show(cx.hir, lty)
+				cx.report(
+					span.clone(),
+					"MS3000",
+					f"equality requires Equal operands; {shown} has no equality, so give it 'fn {shown}.equals(other: {shown}) Bool' or compare fields",
+				)
+			}
 		}
 
 		if (
@@ -873,16 +915,35 @@ export fn emit_binary_op(
 			}
 		}
 
+		is_num_iface := (
+			is_struct_ty(lty)
+			and declared_name(
+				cx.hir.structs[struct_idx(lty)].name
+			) == "Numeric"
+		)
 		ok_ord := (
 			(is_int_type(lty) and is_int_type(rty))
 			or (is_float_type(lty) and is_float_type(rty))
 			or (lty == TY_STRING and rty == TY_STRING)
+			or (
+				lty == rty
+				and (
+					(
+						cx.iface_types.contains(lty)
+						and satisfies(cx, lty, "Comparable")
+					)
+					or is_num_iface
+				)
+			)
 		)
 
 		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and not ok_ord {
 			shown := type_show(cx.hir, lty)
-			own := is_struct_ty(lty) or is_enum_ty(lty)
-			why := if own {
+			is_var := cx.is_free_type_variable(lty)
+			own := not is_var and (is_struct_ty(lty) or is_enum_ty(lty))
+			why := if is_var {
+				f"{shown} has no order; bound it where it is declared, as in `[{shown} Comparable]`"
+			} else if own {
 				f"{shown} has no order; compare a field that has one, or give it 'fn {shown}.compare(other {shown}) Int'"
 			} else {
 				f"{shown} has no order; compare values that have one, such as numbers or text"
@@ -900,14 +961,14 @@ export fn emit_binary_op(
 	// Arithmetic ops: explicit checked operations in HIR. An operand already in error
 	// leaves the other unjudged, as C gives the whole operation no type.
 	operands_known := not cx.has_error_ty(lty) and not cx.has_error_ty(rty)
-
-	if (
+	is_dec := (
 		operands_known
 		and lty == rty
 		and is_struct_ty(lty)
 		and declared_name(cx.hir.structs[struct_idx(lty)].name) == "Decimal"
-		and (op == BOP_ADD or op == BOP_SUB or op == BOP_MUL or op == BOP_DIV)
-	) {
+	)
+
+	if is_dec and (op == BOP_ADD or op == BOP_SUB or op == BOP_MUL or op == BOP_DIV) {
 		cx.bump_purity(PURITY_PARTIAL)
 
 		dname := if op == BOP_ADD {
@@ -922,20 +983,40 @@ export fn emit_binary_op(
 		return cx.extern_runtime_call(dname, [lty, rty], lty, [lhs, rhs], span)
 	}
 
-	if operands_known and not is_int_type(lty) and not is_float_type(lty) {
+	if is_dec and op == BOP_MOD {
 		cx.report(
 			span.clone(),
 			"MS3000",
-			f"arithmetic requires Int, found {type_show(cx.hir, lty)}",
+			f"remainder requires integer operands, found {type_show(cx.hir, lty)}; convert to Int or use math functions",
 		)
+		return cx.hir.add_node(HK_MOD_CHECKED, TY_ERROR, lhs, rhs, span)
 	}
-	if operands_known and not is_int_type(rty) and not is_float_type(rty) {
+
+	is_num_var := (
+		is_struct_ty(lty)
+		and declared_name(cx.hir.structs[struct_idx(lty)].name) == "Numeric"
+	)
+
+	if (
+		operands_known
+		and (
+			lty != rty
+			or (
+				not is_int_type(lty)
+				and not is_float_type(lty)
+				and not is_num_var
+			)
+		)
+	) {
+		cx.report(span.clone(), "MS3000", "arithmetic requires numeric operands")
+	} else if operands_known and op == BOP_MOD and is_float_type(lty) {
 		cx.report(
 			span.clone(),
 			"MS3000",
-			f"arithmetic requires Int, found {type_show(cx.hir, rty)}",
+			f"remainder requires integer operands, found {type_show(cx.hir, lty)}; convert to Int or use math functions",
 		)
 	}
+
 	cx.bump_purity(PURITY_PARTIAL)
 
 	var arith_hk = HK_MOD_CHECKED
