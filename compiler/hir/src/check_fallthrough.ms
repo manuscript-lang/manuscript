@@ -71,12 +71,18 @@ fn hir_block_flow(cx Checker, node UInt32) Flow {
 }
 
 fn hir_if_flow(cx Checker, node UInt32) Flow {
+	cond_f := hir_flow_of(cx, cx.hir.lhs(node))
+	if cond_f.reach == REACH_NO { return cond_f }
+
 	ex := cx.hir.rhs(node).to_int()
 	then_f := hir_block_flow(cx, cx.hir.extra[ex])
 	else_n := cx.hir.extra[ex + 1]
-	if else_n == HIR_NONE { return join(then_f, falls()) }
-
-	return join(then_f, hir_block_flow(cx, else_n))
+	branch_f := if else_n == HIR_NONE {
+		join(then_f, falls())
+	} else {
+		join(then_f, hir_block_flow(cx, else_n))
+	}
+	return Flow(reach: branch_f.reach, breaks: cond_f.breaks or branch_f.breaks)
 }
 
 fn hir_match_flow(cx Checker, node UInt32) Flow {
@@ -97,11 +103,11 @@ fn hir_match_flow(cx Checker, node UInt32) Flow {
 
 fn hir_while_flow(cx Checker, node UInt32) Flow {
 	cond := cx.hir.lhs(node)
+	cond_f := hir_flow_of(cx, cond)
 	forever := cx.hir.tag(cond) == HK_BOOL_LIT and cx.hir.lhs(cond) == 1
 	body := hir_block_flow(cx, cx.hir.rhs(node))
-	if not forever or body.breaks { return falls() }
-
-	return stops()
+	reach := if not forever or body.breaks { REACH_YES } else { REACH_NO }
+	return Flow(reach: reach, breaks: cond_f.breaks)
 }
 
 fn hir_flow_of(cx Checker, node UInt32) Flow {
@@ -114,14 +120,9 @@ fn hir_flow_of(cx Checker, node UInt32) Flow {
 	if tag == HK_RETURN or tag == HK_CONTINUE { return stops() }
 	if tag == HK_BREAK { return Flow(reach: REACH_NO, breaks: true) }
 	if tag == HK_EXPR_STMT { return hir_flow_of(cx, cx.hir.lhs(node)) }
-
 	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
-		rhs_f := hir_flow_of(cx, cx.hir.rhs(node))
-		if rhs_f.reach != REACH_YES { return rhs_f }
-
-		return falls()
+		return hir_flow_of(cx, cx.hir.rhs(node))
 	}
-
 	if tag == HK_IF { return hir_if_flow(cx, node) }
 	if tag == HK_MATCH { return hir_match_flow(cx, node) }
 	if tag == HK_WHILE { return hir_while_flow(cx, node) }
