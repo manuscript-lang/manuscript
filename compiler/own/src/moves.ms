@@ -20,12 +20,15 @@ import (
 	captures_changed from "@flow/flow.ms",
 	NO_PLACE from "@flow/places.ms",
 	HIR_NONE,
+	HK_BLOCK,
 	HK_BYTES_VIEW,
 	HK_CALL,
 	HK_CAST,
 	HK_CLOSURE,
+	HK_FIELD_GET,
 	HK_INDIRECT_CALL,
 	HK_LIST_CLONE,
+	HK_LIST_GET,
 	HK_LIST_GET_OPT,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
@@ -52,11 +55,12 @@ import (
 	is_fn_ty,
 	is_list_ty,
 	is_nullable_ty,
+	is_promise_ty,
 	is_struct_ty,
 	nullable_inner,
 	struct_idx from "@hir/types.ms",
 	LineTable from "@syntax/diag.ms",
-	Diagnostic from "@syntax/span.ms",
+	Diagnostic, Span from "@syntax/span.ms",
 )
 
 // `line:column` of `node`, or empty when the module's line table is not at hand.
@@ -67,6 +71,84 @@ fn where(hir HirModule, tables List[LineTable], node UInt32) String {
 
 	at := tables[file].line_col(span.start)
 	return f"{at.line}:{at.column}"
+}
+
+fn where_span(tables List[LineTable], span Span) String {
+	file := span.file.to_int()
+	if file >= tables.length() { return "" }
+
+	at := tables[file].line_col(span.start)
+	return f"{at.line}:{at.column}"
+}
+
+// For a bound-method member expression (`xs.pop`), returns the span of the method
+// name after `.` so diagnostics point at `pop` rather than `xs`.
+fn member_name_span(sources List[String], span Span) Span {
+	file := span.file.to_int()
+	if file >= sources.length() { return span.clone() }
+
+	src := sources[file]
+	s := span.start.to_int()
+	e := span.end.to_int()
+	if s < 0 or e > src.length() or s >= e { return span.clone() }
+
+	dot := src.view(s, e).last_index_of(".")
+	if dot != null and s + dot + 1 < e {
+		return Span(span.file, (s + dot + 1).to_uint32() or span.start, span.end)
+	}
+
+	return span.clone()
+}
+
+// `line:column` of a binding, advancing past `var ` on `HK_LOCAL_DEF` so mutable
+// borrow positions point at the binding name.
+fn where_binding(
+	hir HirModule,
+	tables List[LineTable],
+	sources List[String],
+	node UInt32,
+	is_mut Bool,
+) String {
+	span := hir.span(node)
+	file := span.file.to_int()
+	if file >= tables.length() { return "" }
+
+	var start = span.start
+
+	if is_mut and hir.tag(node) == HK_LOCAL_DEF and file < sources.length() {
+		src := sources[file]
+		s := start.to_int()
+		if s >= 0 and s + 4 <= src.length() and src.view(s, s + 4) == "var " {
+			start += 4
+		}
+	}
+
+	at := tables[file].line_col(start)
+	return f"{at.line}:{at.column}"
+}
+
+// Walks field/index/unwrap accesses down to the base local expression for clearer
+// use-after-move positions (`gate` in `gate.name`).
+fn base_use_node(hir HirModule, node UInt32) UInt32 {
+	var cur = node
+
+	while cur != HIR_NONE {
+		tag := hir.tag(cur)
+
+		if (
+			tag == HK_FIELD_GET
+			or tag == HK_LIST_GET
+			or tag == HK_MAP_GET
+			or tag == HK_NULLABLE_UNWRAP
+		) {
+			cur = hir.lhs(cur)
+			continue
+		}
+
+		break
+	}
+
+	return cur
 }
 
 // Whether nothing reads the value after this point except through `local`: the owner
@@ -144,7 +226,38 @@ fn is_cloned_node(cloned List[Bool], node UInt32) Bool {
 
 // Source local borrowed by a native view initializer (`text.view(...)`,
 // `xs.slice(...).get_or(...)`, `var entry = m.get(k) or ...`), or -1.
-fn view_source_local(hir HirModule, cloned List[Bool], node UInt32, is_mut Bool) Int {
+fn block_first_temp_init(
+	hir HirModule,
+	func HirFunc,
+	node UInt32,
+	prefix String,
+) UInt32 {
+	if node == HIR_NONE or hir.tag(
+		node
+	) != HK_BLOCK { return HIR_NONE }
+	if hir.rhs(node) == 0 { return HIR_NONE }
+
+	first := hir.extra[hir.lhs(node).to_int()]
+	if hir.tag(first) != HK_LOCAL_DEF { return HIR_NONE }
+
+	lid := hir.lhs(first).to_int()
+	if (
+		lid >= func.local_names.length()
+		or not func.local_names[lid].starts_with(prefix)
+	) {
+		return HIR_NONE
+	}
+
+	return hir.rhs(first)
+}
+
+fn view_source_local(
+	hir HirModule,
+	func HirFunc,
+	cloned List[Bool],
+	node UInt32,
+	is_mut Bool,
+) Int {
 	if node == HIR_NONE or is_cloned_node(cloned, node) { return -1 }
 
 	var cur = node
@@ -164,6 +277,24 @@ fn view_source_local(hir HirModule, cloned List[Bool], node UInt32, is_mut Bool)
 			if tag == HK_NULLABLE_OR { via_or = true }
 			cur = hir.lhs(cur)
 			continue
+		}
+
+		if tag == HK_BLOCK {
+			var inner = block_first_temp_init(hir, func, cur, "__rg_r_")
+			if inner == HIR_NONE {
+				inner = block_first_temp_init(hir, func, cur, "__roe_")
+			}
+			if inner == HIR_NONE {
+				inner = block_first_temp_init(hir, func, cur, "__rge_")
+			}
+			if inner == HIR_NONE {
+				inner = block_first_temp_init(hir, func, cur, "__ro_")
+			}
+
+			if inner != HIR_NONE {
+				cur = inner
+				continue
+			}
 		}
 
 		if is_unwrap_method_call(hir, cur) {
@@ -200,6 +331,29 @@ fn view_source_local(hir HirModule, cloned List[Bool], node UInt32, is_mut Bool)
 		return unwrap_local(hir, hir.lhs(cur))
 	}
 
+	if tag == HK_BLOCK {
+		sl_src := block_first_temp_init(hir, func, cur, "__lsl_s_")
+		if sl_src != HIR_NONE { return unwrap_local(hir, sl_src) }
+	}
+
+	if tag == HK_CALL {
+		callee := hir.lhs(cur).to_int()
+
+		if callee < hir.funcs.length() {
+			cname := declared_name(hir.funcs[callee].name)
+			ex := hir.rhs(cur).to_int()
+			if (
+				(
+					cname == "msrt_string_chars"
+					or cname == "msrt_string_lines"
+				)
+				and hir.extra[ex].to_int() > 0
+			) {
+				return unwrap_local(hir, hir.extra[ex + 1])
+			}
+		}
+	}
+
 	if is_slice_call(hir, cur) {
 		ex := hir.rhs(cur).to_int()
 		if hir.extra[ex].to_int() > 0 {
@@ -229,16 +383,19 @@ export fn is_bound_method(hir HirModule, closure_node UInt32) Bool {
 	return fid < hir.funcs.length() and hir.funcs[fid].name.starts_with("__bm_")
 }
 
-fn is_promise_ty(hir HirModule, ty UInt32) Bool => (
-	is_struct_ty(ty)
-	and declared_name(hir.structs[struct_idx(ty)].name) == "Promise"
+fn is_promise_type(hir HirModule, ty UInt32) Bool => (
+	is_promise_ty(ty)
+	or (
+		is_struct_ty(ty)
+		and declared_name(hir.structs[struct_idx(ty)].name) == "Promise"
+	)
 )
 
 export fn is_promise_call(hir HirModule, node UInt32) Bool {
 	if node == HIR_NONE or hir.tag(
 		node
 	) != HK_CALL { return false }
-	return is_promise_ty(hir, hir.ty(node))
+	return is_promise_type(hir, hir.ty(node))
 }
 
 export fn unwrap_local(hir HirModule, node UInt32) Int {
@@ -414,6 +571,7 @@ fn report_capture_conflict(
 	hir HirModule,
 	func HirFunc,
 	tables List[LineTable],
+	sources List[String],
 	bound_node Map[Int, UInt32],
 	is_method_val Set[Int],
 	facts Facts,
@@ -432,7 +590,11 @@ fn report_capture_conflict(
 	name := func.local_names[local]
 	alias := func.local_names[borrower]
 	bnode := bound_node.get(borrower) or facts.bound[borrower]
-	at := where(hir, tables, bnode)
+	at := if is_method_val.contains(borrower) {
+		where_span(tables, member_name_span(sources, hir.span(bnode)))
+	} else {
+		where(hir, tables, bnode)
+	}
 	msg := if is_method_val.contains(borrower) {
 		f"cannot {verb} `{name}` while `{alias}` borrows it (method value, at {at}); finish using `{alias}` before this, or build `{alias}` from a clone: bind `.clone()` of the captured value first and capture that binding"
 	} else {
@@ -466,6 +628,7 @@ export fn check_moves(
 	cloned,
 	resources List[Bool] = [],
 	sources List[String] = [],
+	reported_loop_mut Set[UInt32] = Set[UInt32](),
 ) Moves {
 	var diags = List[Diagnostic]()
 	locals := flow.places.locals
@@ -475,6 +638,7 @@ export fn check_moves(
 	var closure_of = Map[Int, UInt32]()
 	var bound_node = Map[Int, UInt32]()
 	var is_method_val = Set[Int]()
+	var is_promise_local = Set[Int]()
 	var escaped_locals = Set[Int]()
 	var escaping_closures = Set[UInt32]()
 	var viewed_by = Map[Int, List[Int]]()
@@ -536,6 +700,7 @@ export fn check_moves(
 					if hir.tag(arg0) == HK_CLOSURE {
 						closure_of[lo] = arg0
 						bound_node[lo] = event.node
+						is_promise_local.add(lo)
 					}
 				}
 			} else if hir.tag(rhs) == HK_LOCAL_GET {
@@ -547,9 +712,12 @@ export fn check_moves(
 					if is_method_val.contains(src) {
 						is_method_val.add(lo)
 					}
+					if is_promise_local.contains(src) {
+						is_promise_local.add(lo)
+					}
 				}
 			} else if not flow.temps[lo] and facts.alias[lo].to_int() == lo {
-				src := view_source_local(hir, cloned, rhs, flow.mutable[lo])
+				src := view_source_local(hir, func, cloned, rhs, flow.mutable[lo])
 
 				if src >= 0 and src < locals and src != lo {
 					src_root := facts.alias[src].to_int()
@@ -586,7 +754,7 @@ export fn check_moves(
 
 		// A function returning Promise[T] lets its caller's promise-escape analysis
 		// govern the closure's captures rather than requiring `move` on the callback.
-		if not is_promise_ty(hir, func.ret_type) {
+		if not is_promise_type(hir, func.ret_type) {
 			for cl in escaping_closures {
 				for cap in closure_captures(hir, cl) {
 					clo := unwrap_local(hir, cap)
@@ -644,19 +812,26 @@ export fn check_moves(
 		diags.append(
 			Diagnostic(
 				"ownership",
-				hir.span(cl).clone(),
+				member_name_span(sources, hir.span(cl)),
 				f"this method value changes `{recv_name}`, so it cannot be returned, stored or passed to a moving parameter; keep it local, or write a closure that returns a new value instead of changing `{recv_name}`",
 			)
 		)
 	}
 
 	// Map each captured local to the closure/bound-method bindings that capture it.
+	// Escaping closures own their captures rather than borrowing them (promises and
+	// local closures borrow).
 	var captured_by = Map[Int, List[Int]]()
 
 	for lo in 0..locals {
-		if flow.temps[lo] or not closure_of.contains(
-			lo
-		) { continue }
+		if flow.temps[lo] or not closure_of.contains(lo) { continue }
+		if (
+			escaping_closures.contains(closure_of[lo])
+			and not is_promise_local.contains(lo)
+			and not is_method_val.contains(lo)
+		) {
+			continue
+		}
 
 		caps := closure_captures(hir, closure_of[lo])
 
@@ -741,6 +916,7 @@ export fn check_moves(
 									hir,
 									func,
 									tables,
+									sources,
 									bound_node,
 									is_method_val,
 									facts,
@@ -906,6 +1082,7 @@ export fn check_moves(
 						hir,
 						func,
 						tables,
+						sources,
 						bound_node,
 						is_method_val,
 						facts,
@@ -935,6 +1112,9 @@ export fn check_moves(
 				for viewer in viewed_by[local] {
 					if viewer == local or flow.temps[viewer] { continue }
 					if overlap_use(flow, row, viewer.to_uint32() or 0) == NO_USE { continue }
+					if reported_loop_mut.contains(
+						hir.span(event.node).start
+					) { continue }
 
 					vkey := f"{viewer}:{local}"
 					if reported_view_borrow.contains(
@@ -945,7 +1125,13 @@ export fn check_moves(
 
 					alias := func.local_names[viewer]
 					bnode := view_bound.get(viewer) or facts.bound[viewer]
-					at := where(hir, tables, bnode)
+					at := where_binding(
+						hir,
+						tables,
+						sources,
+						bnode,
+						flow.mutable[viewer],
+					)
 					how := if flow.mutable[viewer] { "mutable borrow" } else { "binding of a part of it" }
 					diags.append(
 						Diagnostic(
@@ -1143,6 +1329,9 @@ export fn check_moves(
 								at,
 							)
 						) { continue }
+						if reported_loop_mut.contains(
+							hir.span(event.node).start
+						) { continue }
 
 						verb := if event.kind == FE_SET {
 							"reassign"
@@ -1152,7 +1341,13 @@ export fn check_moves(
 							"change"
 						}
 						alias := func.local_names[view]
-						at := where(hir, tables, facts.bound[view])
+						at := where_binding(
+							hir,
+							tables,
+							sources,
+							facts.bound[view],
+							flow.mutable[view],
+						)
 						how := if flow.mutable[view] { "mutable borrow" } else { "binding of a part of it" }
 						diags.append(
 							Diagnostic(
@@ -1168,7 +1363,7 @@ export fn check_moves(
 					used := overlap_use(flow, row, event.place)
 
 					if taking and event.place == whole and used != NO_USE {
-						pos := where(hir, tables, used)
+						pos := where(hir, tables, base_use_node(hir, used))
 						later := if used == event.node {
 							" on the next loop iteration"
 						} else if pos.is_empty() {
