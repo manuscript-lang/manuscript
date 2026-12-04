@@ -251,6 +251,17 @@ type Builder {
 	// Struct IDs with a `close()` method, used to distinguish borrowed resource map
 	// views from owned cloned map values.
 	close_st Set[UInt32] = Set[UInt32]()
+	// Locals that have a scope-close statement in this function.
+	closed_locals Set[UInt32] = Set[UInt32]()
+	// Nesting depth of value `HK_BLOCK` expressions currently being lowered.
+	value_block_depth Int = 0
+	// Compiler temp locals declared inside value `HK_BLOCK`s during the current
+	// statement.
+	stmt_value_temps List[UInt32] = []
+	// Root locals referenced by a view (`FE_BIND`/`FE_LOOK`) or closure capture.
+	viewed_locals Set[UInt32] = Set[UInt32]()
+	// Locals already ended (at statement end or by an inner `close_scope`).
+	ended_temps Set[UInt32] = Set[UInt32]()
 }
 
 fn var Builder.new_block() Int {
@@ -260,6 +271,17 @@ fn var Builder.new_block() Int {
 
 fn var Builder.emit(kind UInt8, place, node UInt32) Void {
 	self.flow.blocks[self.cur].events.append(Event(kind, place, node))
+}
+
+fn var Builder.emit_view(
+	kind UInt8,
+	place,
+	node,
+	into UInt32,
+	reader UInt32 = HIR_NONE,
+) Void {
+	self.viewed_locals.add(self.flow.places.root(place))
+	self.flow.blocks[self.cur].events.append(Event(kind, place, node, into, reader))
 }
 
 fn var Builder.edge(from, to Int) Void {
@@ -283,6 +305,40 @@ fn var Builder.open_scope() Void {
 
 fn var Builder.declare(local UInt32) Void {
 	self.scopes[self.scopes.length() - 1].append(local)
+	if (
+		self.value_block_depth > 0
+		and self.flow.temps[local.to_int()]
+		and not self.closed_locals.contains(local)
+	) {
+		self.stmt_value_temps.append(local)
+	}
+}
+
+// Ends unviewed value-block temporaries declared during a simple statement.
+fn var Builder.release_stmt_temps(mark Int, node UInt32) Void {
+	if self.value_block_depth > 0 or self.stmt_value_temps.length() <= mark {
+		return
+	}
+
+	var i = self.stmt_value_temps.length()
+
+	while i > mark {
+		i -= 1
+
+		lid := self.stmt_value_temps[i]
+		if (
+			self.ended_temps.contains(lid)
+			or self.viewed_locals.contains(lid)
+			or self.ret_temps.contains(lid)
+		) { continue }
+
+		self.ended_temps.add(lid)
+		self.emit(FE_END, lid, node)
+	}
+
+	while self.stmt_value_temps.length() > mark {
+		void self.stmt_value_temps.pop()
+	}
 }
 
 // Ends the locals of the scopes above `keep`, innermost and latest first, without
@@ -297,13 +353,21 @@ fn var Builder.end_scopes(keep Int, node UInt32) Void {
 
 		while i > 0 {
 			i -= 1
-			self.emit(FE_END, self.scopes[s][i], node)
+
+			lid := self.scopes[s][i]
+			if not self.ended_temps.contains(lid) {
+				self.emit(FE_END, lid, node)
+			}
 		}
 	}
 }
 
 fn var Builder.close_scope(node UInt32) Void {
-	self.end_scopes(self.scopes.length() - 1, node)
+	top := self.scopes.length() - 1
+	self.end_scopes(top, node)
+	for lid in self.scopes[top] {
+		self.ended_temps.add(lid)
+	}
 	void self.scopes.pop()
 }
 
@@ -520,9 +584,7 @@ fn var Builder.loop_over(body, node UInt32, item Int, source UInt32) Void {
 		self.flow.item_after[item] = after
 
 		if source != NO_PLACE {
-			self.flow.blocks[self.cur].events.append(
-				Event(FE_BIND, source, node, item.to_uint32() or 0)
-			)
+			self.emit_view(FE_BIND, source, node, item.to_uint32() or 0)
 		} else {
 			self.temp_items.add(item.to_uint32() or 0)
 		}
@@ -587,6 +649,10 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 	for i in 0..self.hir.extra[ex].to_int() {
 		cap := self.hir.extra[ex + 1 + i]
 		place := self.place_of(cap)
+		if place != NO_PLACE {
+			self.viewed_locals.add(self.flow.places.root(place))
+		}
+
 		is_borrowed_param := (
 			place != NO_PLACE
 			and self.hir.tag(cap) == HK_LOCAL_GET
@@ -1132,9 +1198,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 					if can_bind { self.flow.match_binds[bound.to_int()] = true }
 
 					kind := if can_bind { FE_BIND } else { FE_LOOK }
-					self.flow.blocks[self.cur].events.append(
-						Event(kind, scrut, id, bound)
-					)
+					self.emit_view(kind, scrut, id, bound)
 				} else {
 					self.flow.copies[bound.to_int()] = true
 					self.emit(FE_DEF, bound, id)
@@ -1168,7 +1232,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		self.cur = run
 
 		if src != NO_PLACE and not self.flow.copies[item.to_int()] {
-			self.flow.blocks[self.cur].events.append(Event(FE_LOOK, src, id, item))
+			self.emit_view(FE_LOOK, src, id, item)
 		} else {
 			self.flow.copies[item.to_int()] = true
 			self.emit(FE_DEF, item, id)
@@ -1227,12 +1291,14 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			return
 		}
 
-		// What the block declares lives on in the scope around it: its value may refer
-		// to it, and the statement that uses the value is not done yet.
+		// What the block declares stays live until the enclosing statement ends (or
+		// until the enclosing block ends if a surviving binding views it).
+		self.value_block_depth += 1
 		for i in 0..count - 1 {
 			self.stmt(self.hir.extra[lhs.to_int() + i])
 		}
 		self.operand(value, use)
+		self.value_block_depth -= 1
 		return
 	}
 
@@ -1257,7 +1323,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		if at == NO_PLACE { return false }
 
 		self.operand(self.hir.rhs(value), USE_READ)
-		self.flow.blocks[self.cur].events.append(Event(FE_LOOK, at, node, into))
+		self.emit_view(FE_LOOK, at, node, into)
 		self.entry_views.append(into)
 		return true
 	}
@@ -1270,7 +1336,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		if probe != NO_PLACE and self.entry_views.contains(
 			self.flow.places.root(probe)
 		) {
-			self.flow.blocks[self.cur].events.append(Event(FE_LOOK, probe, node, into))
+			self.emit_view(FE_LOOK, probe, node, into)
 			self.entry_views.append(into)
 			return true
 		}
@@ -1319,7 +1385,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 		if at != NO_PLACE {
 			self.operand(self.hir.rhs(value), USE_READ)
-			self.flow.blocks[self.cur].events.append(Event(FE_LOOK, at, node, into))
+			self.emit_view(FE_LOOK, at, node, into)
 			return true
 		}
 	}
@@ -1356,7 +1422,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 			if at != NO_PLACE {
 				self.operand(self.hir.rhs(lhs), USE_READ)
 				self.maybe(value, self.hir.rhs(value), USE_READ)
-				self.flow.blocks[self.cur].events.append(Event(FE_LOOK, at, node, into))
+				self.emit_view(FE_LOOK, at, node, into)
 				return true
 			}
 		}
@@ -1366,7 +1432,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 			if at != NO_PLACE {
 				self.maybe(value, self.hir.rhs(value), USE_READ)
-				self.flow.blocks[self.cur].events.append(Event(FE_LOOK, at, node, into))
+				self.emit_view(FE_LOOK, at, node, into)
 				return true
 			}
 		}
@@ -1446,7 +1512,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		FE_BIND
 	}
 	if entry { self.entry_views.append(into) }
-	self.flow.blocks[self.cur].events.append(Event(kind, src, node, into, shown))
+	self.emit_view(kind, src, node, into, shown)
 	return true
 }
 
@@ -1520,7 +1586,7 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 	}
 
 	src := self.place_of(self.hir.extra[ex + 1 + at])
-	self.flow.blocks[self.cur].events.append(Event(FE_LOOK, src, node, into))
+	self.emit_view(FE_LOOK, src, node, into)
 	return true
 }
 
@@ -1691,6 +1757,25 @@ fn Builder.is_part(id UInt32) Bool {
 fn var Builder.stmt(id UInt32) Void {
 	if id == HIR_NONE { return }
 
+	tag := self.hir.tag(id)
+	simple := (
+		self.value_block_depth == 0
+		and (
+			tag == HK_LOCAL_DEF
+			or tag == HK_LOCAL_SET
+			or tag == HK_FIELD_SET
+			or tag == HK_PTR_STORE
+			or tag == HK_EXPR_STMT
+		)
+	)
+	temp_mark := self.stmt_value_temps.length()
+	self.stmt_body(id)
+	if simple {
+		self.release_stmt_temps(temp_mark, id)
+	}
+}
+
+fn var Builder.stmt_body(id UInt32) Void {
 	// The scope's close of a resource: not a use of the value, and skipped when the
 	// value was handed on.
 	closing := self.close_of.get(id)
@@ -1990,6 +2075,9 @@ export fn build(
 		fn_takes: fn_takes.clone(),
 		close_st: close_structs(hir),
 	)
+	for lid in b.close_of.values() {
+		b.closed_locals.add(lid)
+	}
 	void b.new_block()
 	void b.new_block()
 	b.cur = 0

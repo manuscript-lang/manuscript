@@ -865,3 +865,88 @@ test "returning a bound method moves the receiver before its scope close" {
 	expect_true(move_pos >= 0)?
 	expect_true(close_pos < 0 or move_pos < close_pos)?
 }
+
+test "unviewed value-block temporary ends at statement end instead of block exit" {
+	hir := checked("""
+		fn make_text() String! {
+			return ok("hello")
+		}
+
+		fn run() Int {
+			n := make_text().get().length()
+			return n
+		}
+	""")
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	func := hir.funcs[run_idx]
+	flow := build(hir, func, cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	// First statement in `run`'s body is `n := make_text().get().length()`.
+	def_stmt := hir.extra[hir.lhs(func.body).to_int()]
+	var temp_id Int = -1
+
+	for i in 0..func.local_temp.length() {
+		if func.local_temp[i] {
+			temp_id = i
+			break
+		}
+	}
+
+	expect_true(temp_id >= 0)?
+
+	var ended_at_stmt = 0
+	var ended_elsewhere = 0
+
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_END and e.place.to_int() == temp_id {
+				if e.node == def_stmt {
+					ended_at_stmt += 1
+				} else {
+					ended_elsewhere += 1
+				}
+			}
+		}
+	}
+
+	expect_equal(ended_at_stmt, 1)?
+	expect_equal(ended_elsewhere, 0)?
+}
+
+test "viewed value-block temporary stays live until enclosing block exit" {
+	hir := checked("""
+		fn make_text() String! {
+			return ok("hello")
+		}
+
+		fn run() Int {
+			s := make_text().get()
+			return s.length()
+		}
+	""")
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	func := hir.funcs[run_idx]
+	flow := build(hir, func, cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	def_stmt := hir.extra[hir.lhs(func.body).to_int()]
+	s := local(hir, run_idx, "s")
+	facts := analyze(flow)
+	temp_id := facts.alias[s.to_int()]
+	expect_true(temp_id != s)?
+
+	var ended_at_stmt = 0
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_END and e.place == temp_id and e.node == def_stmt {
+				ended_at_stmt += 1
+			}
+		}
+	}
+	expect_equal(ended_at_stmt, 0)?
+}

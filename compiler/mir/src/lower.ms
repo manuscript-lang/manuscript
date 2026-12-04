@@ -1174,8 +1174,21 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 fn var LowerFn.lower_stmt_node(hir HirModule, node UInt32) Void {
 	mark := self.pend_local.length()
 	self.lower_stmt_body(hir, node)
+
 	if node != HIR_NONE {
-		self.drop_temps(hir, mark, hir.span(node).clone())
+		span := hir.span(node).clone()
+		self.drop_temps(hir, mark, span.clone())
+
+		tag := hir.tag(node)
+		if (
+			not self.func.is_terminated(self.cur)
+			and tag != HK_BLOCK
+			and tag != HK_RETURN
+			and tag != HK_BREAK
+			and tag != HK_CONTINUE
+		) {
+			self.emit_drops_for(hir, node, false, span)
+		}
 	}
 }
 
