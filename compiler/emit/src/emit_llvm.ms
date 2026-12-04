@@ -1304,7 +1304,10 @@ fn emit_list_op(
 		// The closure is built here, so its code is known: the sort made for it calls
 		// the code directly (`emit_generated_sorts`).
 		et := list_elem_ty(module, f.tys[a.to_int()])
-		lines.append(f"  %sce{id} = extractvalue \{ ptr, ptr \} %v{b}, 1")
+		lines.append(f"  %sce_raw{id} = extractvalue \{ ptr, ptr \} %v{b}, 1")
+		lines.append(f"  %scei{id} = ptrtoint ptr %sce_raw{id} to i64")
+		lines.append(f"  %scem{id} = and i64 %scei{id}, -2")
+		lines.append(f"  %sce{id} = inttoptr i64 %scem{id} to ptr")
 		lines.append(
 			f"  call void @.sort.{et}.{f.a[b.to_int()]}(ptr %v{a}, ptr %sce{id})"
 		)
@@ -1436,7 +1439,10 @@ fn emit_map_op(
 		}
 
 		lines.append(f"  %mfp{id} = extractvalue \{ ptr, ptr \} %v{cl}, 0")
-		lines.append(f"  %mep{id} = extractvalue \{ ptr, ptr \} %v{cl}, 1")
+		lines.append(f"  %mep_raw{id} = extractvalue \{ ptr, ptr \} %v{cl}, 1")
+		lines.append(f"  %mepi{id} = ptrtoint ptr %mep_raw{id} to i64")
+		lines.append(f"  %mepm{id} = and i64 %mepi{id}, -2")
+		lines.append(f"  %mep{id} = inttoptr i64 %mepm{id} to ptr")
 		lines.append(f"  %mh{id} = icmp ne ptr %mp{id}, null")
 		lines.append(f"  br i1 %mh{id}, label %mu_hit{id}, label %mu_miss{id}")
 		lines.append(f"mu_hit{id}:")
@@ -4812,7 +4818,10 @@ fn emit_sort_thunks(module MirModule, body String, var lines List[String]) Void 
 		lines.append(f"define internal i64 @.sortcmp.{et}(ptr %env, ptr %a, ptr %b) \{")
 		lines.append("  %fp = load ptr, ptr %env")
 		lines.append("  %epp = getelementptr i8, ptr %env, i64 8")
-		lines.append("  %ep = load ptr, ptr %epp")
+		lines.append("  %ep_raw = load ptr, ptr %epp")
+		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
+		lines.append("  %epm = and i64 %epi, -2")
+		lines.append("  %ep = inttoptr i64 %epm to ptr")
 		lines.append(f"  %va = load {ety}, ptr %a")
 		lines.append(f"  %vb = load {ety}, ptr %b")
 		lines.append(f"  %r = call i64 %fp(ptr %ep, {ety} %va, {ety} %vb)")

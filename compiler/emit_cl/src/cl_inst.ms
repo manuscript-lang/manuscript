@@ -2126,7 +2126,8 @@ fn emit_internal_call(
 // returns what it returns, of the same type.
 fn call_change(module MirModule, c, b UInt64, closure, ty, arg UInt32) UInt32 {
 	fn_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 0)
-	env_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+	env_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+	env_ptr := ms_cl_binary(b, CL_BAND, env_raw, ms_cl_iconst(b, CL_I64, -2))
 	sig := ms_cl_sig_new(c)
 	var cargs = List[UInt32]()
 	var sret UInt32 = 0
@@ -2171,7 +2172,8 @@ export fn emit_sort_thunk_bodies(b UInt64, module MirModule, rt ClRt) String? {
 		va := load_val(b, module, e.key, pa, 0)
 		vb := load_val(b, module, e.key, pb, 0)
 		fn_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 0)
-		env_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+		env_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+		env_ptr := ms_cl_binary(b, CL_BAND, env_raw, ms_cl_iconst(b, CL_I64, -2))
 		sig := ms_cl_sig_new(rt.c)
 		ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
 

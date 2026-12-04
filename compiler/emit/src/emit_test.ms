@@ -7,6 +7,7 @@ import (
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
+	MIR_TY_FN_BASE,
 	MIR_TY_INT,
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
@@ -20,6 +21,7 @@ import (
 	MOP_BIT_SHL,
 	MOP_BIT_XOR,
 	MOP_CALL,
+	MOP_CLOSURE,
 	MOP_DROP,
 	MOP_FCONST,
 	MOP_FIELD_GET,
@@ -28,12 +30,14 @@ import (
 	MOP_LIST_GET,
 	MOP_LIST_NEW_CAP,
 	MOP_LIST_SORT,
+	MOP_LIST_SORT_CMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_MAP_CONTAINS,
 	MOP_MAP_ELEM_ADDR,
 	MOP_MAP_NEW,
+	MOP_MAP_UPDATE,
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
 	MOP_RET,
@@ -917,4 +921,57 @@ test "excludes __bm_ adapters and stack-check stubs from fault trace tables" {
 	)?
 	expect_true(not ir.contains("blockaddress(@ms_fn___bm_977"))?
 	expect_true(not ir.contains(".bm_977"))?
+}
+
+test "untags closure env pointers in MOP_MAP_UPDATE and MOP_LIST_SORT_CMP" {
+	var step = mir_func_new("step", false, 2, [MIR_TY_INT, MIR_TY_INT], MIR_TY_INT)
+	sbb := step.new_block()
+	sv := step.emit(sbb, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, span_none())
+	step.terminate(sbb, MOP_RET, sv, 0, span_none())
+
+	var cmp = mir_func_new(
+		"cmp",
+		false,
+		3,
+		[MIR_TY_INT, MIR_TY_INT, MIR_TY_INT],
+		MIR_TY_INT,
+	)
+	cbb := cmp.new_block()
+	cz := cmp.add_int(0)
+	cv := cmp.emit(cbb, MOP_ICONST, MIR_TY_INT, cz, 0, span_none())
+	cmp.terminate(cbb, MOP_RET, cv, 0, span_none())
+
+	map_ty := MIR_TY_MAP_BASE
+	list_ty := MIR_TY_LIST_BASE
+	fn_ty := MIR_TY_FN_BASE
+	var f = mir_func_new("main", false, 1, [fn_ty, map_ty, list_ty], MIR_TY_VOID)
+	bb := f.new_block()
+	c0 := f.add_int(0)
+	k := f.emit(bb, MOP_ICONST, MIR_TY_INT, c0, 0, span_none())
+	init_v := f.emit(bb, MOP_ICONST, MIR_TY_INT, c0, 0, span_none())
+	m_ptr := f.emit(bb, MOP_LOCAL_ADDR, map_ty, 1, 0, span_none())
+	clo_step := f.emit(bb, MOP_CLOSURE, fn_ty, 0, MIR_NONE, span_none())
+	uex := f.push_extra(k)
+	_i := f.push_extra(init_v)
+	_c := f.push_extra(clo_step)
+	_u := f.emit(bb, MOP_MAP_UPDATE, MIR_TY_VOID, m_ptr, uex, span_none())
+	l_ptr := f.emit(bb, MOP_LOCAL_ADDR, list_ty, 2, 0, span_none())
+	clo_cmp := f.emit(bb, MOP_CLOSURE, fn_ty, 1, MIR_NONE, span_none())
+	_s1 := f.emit(bb, MOP_LIST_SORT_CMP, MIR_TY_VOID, l_ptr, clo_cmp, span_none())
+	p_cmp := f.emit(bb, MOP_LOCAL_LOAD, fn_ty, 0, 0, span_none())
+	_s2 := f.emit(bb, MOP_LIST_SORT_CMP, MIR_TY_VOID, l_ptr, p_cmp, span_none())
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [step, cmp, f],
+			uses_runtime: true,
+			map_keys: [MIR_TY_INT],
+			map_vals: [MIR_TY_INT],
+			list_elems: [MIR_TY_INT],
+		)
+	)
+	expect_true(ir.contains("= and i64 %mepi"))?
+	expect_true(ir.contains("= and i64 %scei"))?
+	expect_true(ir.contains("= and i64 %epi, -2"))?
 }

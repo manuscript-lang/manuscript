@@ -2,7 +2,16 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	lower_hir_with_own from "./lower.ms",
-	MIR_TY_STRUCT_BASE, MOP_BRIF, MOP_CALL, MOP_DROP, MirFunc from "./mir.ms",
+	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
+	MIR_TY_STRUCT_BASE,
+	MOP_BRIF,
+	MOP_CALL,
+	MOP_DROP,
+	MOP_ICONST,
+	MOP_LIST_FREE_RAW,
+	MOP_LOCAL_ADDR,
+	MirFunc from "./mir.ms",
 	verify_mir from "./verify.ms",
 	HIR_NONE,
 	HK_BLOCK,
@@ -200,4 +209,131 @@ test "conditional move resource parameter guards close with drop flag branch" {
 	expect_equal(verify_mir(mir).length(), 0)?
 	expect_equal(count_op(mir.funcs[1], MOP_CALL), 1)?
 	expect_true(count_op(mir.funcs[1], MOP_BRIF) >= 1)?
+}
+
+test "list and map resource closes emit valid iconst indices and pointer list_free_raw" {
+	var hir = handle_hir()
+	hty := MIR_TY_STRUCT_BASE
+	hir.list_elems = [hty, TY_INT]
+	hir.map_keys = [TY_INT]
+	hir.map_vals = [hty]
+
+	list_ty := MIR_TY_LIST_BASE
+	map_ty := MIR_TY_MAP_BASE
+	ret3 := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
+	ex3 := hir.push_extra(ret3)
+	body3 := hir.add_node(HK_BLOCK, TY_VOID, ex3, 1, span_none())
+	hir.funcs.append(
+		HirFunc(
+			id: 3,
+			name: "ignore_list",
+			exported: false,
+			is_extern: false,
+			purity: PURITY_EFFECTFUL,
+			param_names: ["xs"],
+			param_types: [list_ty],
+			ret_type: TY_VOID,
+			local_names: ["xs"],
+			local_types: [list_ty],
+			local_mut: [false],
+			body: body3,
+			span: span_none(),
+			param_modes: [1],
+		)
+	)
+
+	ret4 := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
+	ex4 := hir.push_extra(ret4)
+	body4 := hir.add_node(HK_BLOCK, TY_VOID, ex4, 1, span_none())
+	hir.funcs.append(
+		HirFunc(
+			id: 4,
+			name: "ignore_map",
+			exported: false,
+			is_extern: false,
+			purity: PURITY_EFFECTFUL,
+			param_names: ["m"],
+			param_types: [map_ty],
+			ret_type: TY_VOID,
+			local_names: ["m"],
+			local_types: [map_ty],
+			local_mut: [false],
+			body: body4,
+			span: span_none(),
+			param_modes: [1],
+		)
+	)
+
+	own := OwnResult(
+		diags: [],
+		funcs: [
+			FnOwnFacts(
+				fn_id: 0,
+				exit_drops: [],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [true],
+			),
+			FnOwnFacts(
+				fn_id: 1,
+				exit_drops: [],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [true],
+			),
+			FnOwnFacts(
+				fn_id: 2,
+				exit_drops: [],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [false],
+			),
+			FnOwnFacts(
+				fn_id: 3,
+				exit_drops: [DropSite(ret3, 0, false)],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [true],
+			),
+			FnOwnFacts(
+				fn_id: 4,
+				exit_drops: [DropSite(ret4, 0, false)],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [true],
+			),
+		],
+	)
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	lf := mir.funcs[3]
+	var saw_list_free = false
+
+	for i in 0..lf.ops.length() {
+		if lf.ops[i] == MOP_ICONST {
+			expect_true(lf.a[i].to_int() < lf.ints.length())?
+		}
+
+		if lf.ops[i] == MOP_LIST_FREE_RAW {
+			saw_list_free = true
+			expect_equal(lf.ops[lf.a[i].to_int()], MOP_LOCAL_ADDR)?
+		}
+	}
+
+	expect_true(saw_list_free)?
+	expect_equal(count_op(lf, MOP_CALL), 1)?
+
+	mf := mir.funcs[4]
+	var saw_map_iconst = false
+
+	for i in 0..mf.ops.length() {
+		if mf.ops[i] == MOP_ICONST {
+			saw_map_iconst = true
+			expect_true(mf.a[i].to_int() < mf.ints.length())?
+		}
+	}
+
+	expect_true(saw_map_iconst)?
+	expect_equal(count_op(mf, MOP_CALL), 1)?
 }
