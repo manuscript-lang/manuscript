@@ -473,7 +473,9 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 
 		// A name that holds a closure hands the captures on with it.
 		held := self.closure_of.get(place) or HIR_NONE
-		if kind == FE_MOVE and held != HIR_NONE { self.capture(held, USE_TAKE) }
+		if kind == FE_MOVE and held != HIR_NONE and not self.ret_temps.contains(place) {
+			self.capture(held, USE_TAKE)
+		}
 		return
 	}
 
@@ -579,7 +581,8 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 	}
 
 	ex := self.hir.rhs(rhs).to_int()
-	var owns_env = use == USE_TAKE
+	var has_borrowed_param = false
+	var has_fresh_cap = false
 
 	for i in 0..self.hir.extra[ex].to_int() {
 		cap := self.hir.extra[ex + 1 + i]
@@ -595,8 +598,15 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 			)
 		)
 		if is_borrowed_param and not type_copies(self.hir, self.hir.ty(cap)) {
-			owns_env = false
+			has_borrowed_param = true
 		}
+
+		is_fresh_cap := (
+			place == NO_PLACE
+			and self.hir.tag(cap) != HK_LOCAL_ADDR
+			and not type_copies(self.hir, self.hir.ty(cap))
+		)
+		if is_fresh_cap { has_fresh_cap = true }
 
 		takes := (
 			use == USE_TAKE
@@ -611,11 +621,11 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 				Event(FE_MOVE, place, id, NO_PLACE, cap)
 			)
 		} else {
-			self.operand(cap, USE_READ)
+			self.operand(cap, if is_fresh_cap { USE_TAKE } else { USE_READ })
 		}
 	}
 
-	if owns_env {
+	if (use == USE_TAKE or has_fresh_cap) and not has_borrowed_param {
 		self.flow.owned_closures.add(id)
 	}
 }
@@ -1758,7 +1768,12 @@ fn var Builder.stmt(id UInt32) Void {
 		)
 
 		if rtag == HK_CLOSURE {
-			self.capture(rhs, USE_READ)
+			self.capture(
+				rhs,
+				if self.ret_temps.contains(
+					lhs
+				) { USE_TAKE } else { USE_READ },
+			)
 		} else {
 			self.operand(rhs, if temp_view { USE_READ } else { USE_TAKE })
 		}

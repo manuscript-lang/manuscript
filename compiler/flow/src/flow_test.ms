@@ -765,3 +765,103 @@ test "closure capturing a borrowed fn param is not marked as owned_closures" {
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.owned_closures.length(), 0)?
 }
+
+test "bound method on a fresh resource temporary owns the closure without FE_TEMP" {
+	hir := check_ast(parse(0, """
+		type Marker {
+			id Int
+			log String
+		}
+
+		fn move Marker.close() Void {
+			void self.log
+		}
+
+		fn Marker.status() Int => self.id
+
+		fn make(id Int, log String) Marker => Marker(id, log.clone())
+
+		fn ordinary(log String) Int {
+			status := make(1, log).status
+			return status()
+		}
+	"""))
+	expect_equal(hir.diags.length(), 0)?
+
+	ord_idx := hir.funcs.find_index(f => f.name == "ordinary") or -1
+	expect_true(ord_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[ord_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+	expect_equal(flow.owned_closures.length(), 1)?
+
+	var temps = 0
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP { temps += 1 }
+		}
+	}
+	expect_equal(temps, 0)?
+}
+
+test "returning a bound method moves the receiver before its scope close" {
+	hir := check_ast(parse(0, """
+		type Marker {
+			id Int
+			log String
+		}
+
+		fn move Marker.close() Void {
+			void self.log
+		}
+
+		fn Marker.status() Int => self.id
+
+		fn make(id Int, log String) Marker => Marker(id, log.clone())
+
+		fn escaped(log String) fn() Int {
+			value := make(4, log)
+			return value.status
+		}
+	"""))
+	expect_equal(hir.diags.length(), 0)?
+
+	esc_idx := hir.funcs.find_index(f => f.name == "escaped") or -1
+	expect_true(esc_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[esc_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+	expect_equal(flow.owned_closures.length(), 1)?
+
+	value := local(hir, esc_idx, "value")
+	var move_pos = -1
+	var close_pos = -1
+	var idx = 0
+
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_MOVE and e.place == value and move_pos < 0 {
+				move_pos = idx
+			}
+			if e.kind == FE_END and e.place == value and close_pos < 0 {
+				close_pos = idx
+			}
+			idx += 1
+		}
+	}
+
+	expect_true(move_pos >= 0)?
+	expect_true(close_pos < 0 or move_pos < close_pos)?
+}
