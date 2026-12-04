@@ -7703,38 +7703,47 @@ fn resolve_call_args(
 			saved_loc := cx.locals.clone()
 			var bound_slots = List[Int]()
 			var bound_lids = List[UInt32]()
+			var bound_is_var = List[Bool]()
 
 			for k in 0..s {
 				pk := skip + k
+				var existing_lid UInt32? = null
 
-				if out[k] != HIR_NONE and cx.hir.tag(out[k]) == HK_LOCAL_GET {
-					cx.locals[param_names[pk].clone()] = cx.hir.lhs(out[k])
-				} else if (
-					out[k] != HIR_NONE
-					and cx.hir.tag(out[k]) == HK_BLOCK
-					and cx.hir.rhs(out[k]) == 2
-					and cx.hir.tag(
-						cx.hir.extra[
-							cx.hir.lhs(out[k]).to_int() + 1
-						]
-					) == HK_LOCAL_GET
-				) {
-					cx.locals[param_names[pk].clone()] = cx.hir.lhs(
-						cx.hir.extra[
-							cx.hir.lhs(out[k]).to_int() + 1
-						]
-					)
+				if out[k] != HIR_NONE {
+					otag := cx.hir.tag(out[k])
+
+					if otag == HK_LOCAL_GET or otag == HK_LOCAL_ADDR {
+						existing_lid = cx.hir.lhs(out[k])
+					} else if otag == HK_BLOCK and cx.hir.rhs(out[k]) == 2 {
+						var tail = cx.hir.extra[cx.hir.lhs(out[k]).to_int() + 1]
+						if cx.hir.tag(tail) == HK_EXPR_STMT {
+							tail = cx.hir.lhs(tail)
+						}
+
+						ttag := cx.hir.tag(tail)
+						if ttag == HK_LOCAL_GET or ttag == HK_LOCAL_ADDR {
+							existing_lid = cx.hir.lhs(tail)
+						}
+					}
+				}
+
+				if existing_lid != null {
+					cx.locals[param_names[pk].clone()] = existing_lid or 0
 				} else {
+					k_is_var := pk < param_is_var.length() and param_is_var[pk]
+
 					// A temporary for the argument: it borrows what the caller passed
 					// and is not a scope local that closes.
 					pl := cx.declare_temp(
 						f"__{param_names[pk]}",
 						param_types[pk],
-						is_struct,
+						if k_is_var { true } else { is_struct },
 					)
+					if k_is_var { cx.mark_local_ptr(pl) }
 					cx.locals[param_names[pk].clone()] = pl
 					bound_slots.append(k)
 					bound_lids.append(pl)
+					bound_is_var.append(k_is_var)
 				}
 			}
 
@@ -7765,7 +7774,12 @@ fn resolve_call_args(
 							out[k],
 							span.clone(),
 						)
-						lget := cx.hir.add_node(HK_LOCAL_GET, kty, pl, 0, span.clone())
+						ref_tag := if bound_is_var[bi] {
+							HK_LOCAL_ADDR
+						} else {
+							HK_LOCAL_GET
+						}
+						lget := cx.hir.add_node(ref_tag, kty, pl, 0, span.clone())
 						bex := cx.hir.push_extra(ldef)
 						_bg := cx.hir.push_extra(lget)
 						out[k] = cx.hir.add_node(HK_BLOCK, kty, bex, 2, span.clone())

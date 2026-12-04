@@ -632,3 +632,51 @@ test "map get and list filter temporaries appear in temp_nodes" {
 	expect_equal(own.diags.length(), 0)?
 	expect_true(own.funcs[with_name(hir, "run")].temp_nodes.length() >= 3)?
 }
+
+test "nullable wrap of a field is a view and is not dropped at exit" {
+	src := """
+		type Row {
+			name String
+		}
+
+		fn use_wrapped() Int {
+			r := Row("hello")
+			o String? := r.name
+			return (o or "").length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+	expect_equal(own.funcs[0].exit_drops.length(), 1)?
+
+	r_idx := hir.funcs[0].local_names.find_index(n => n == "r") or -1
+	expect_true(r_idx >= 0)?
+	expect_equal(own.funcs[0].exit_drops[0].local_id.to_int(), r_idx)?
+}
+
+test "var-receiver bound method closure passes ownership check" {
+	src := """
+		type Counter {
+			n Int
+		}
+
+		fn var Counter.bump() Int {
+			self.n += 1
+			return self.n
+		}
+
+		fn run() Int {
+			var c = Counter(0)
+			bump := c.bump
+			return bump()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+}

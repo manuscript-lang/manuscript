@@ -1061,6 +1061,11 @@ fn var OwnChecker.check_closure(id UInt32, escapes Bool) Void {
 	env := self.hir.rhs(id)
 	if env == HIR_NONE { return }
 
+	if self.hir.tag(env) != HK_STRUCT_INIT {
+		self.check_expr(env, false)
+		return
+	}
+
 	ex := self.hir.rhs(env).to_int()
 	argc := self.hir.extra[ex].to_int()
 

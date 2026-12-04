@@ -1,10 +1,10 @@
 // Checker tests for narrowing, Never, matches, and resource closing.
 import (
-	expect_equal, expect_true from "@std/test/test.ms",
+	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	HIR_NONE, HK_CALL, HK_LIST_LIT from "./hir.ms",
+	HIR_NONE, HK_CALL, HK_LIST_LIT, HK_LOCAL_ADDR from "./hir.ms",
 	type_show from "./type_show.ms",
 	TY_ANY, TY_BYTES, TY_NEVER, TY_UINT8 from "./types.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
@@ -543,5 +543,60 @@ test "closures that mutate captured var locals borrow them via field_borrows and
 	expect_true(grow_fn != null)?
 	if grow_fn != null {
 		expect_true(grow_fn.local_is_ptr.contains(true))?
+	}
+}
+
+test "lazy default preserves var local and var field pointer semantics" {
+	src := """
+		type Box {
+			values List[Int]
+		}
+
+		fn stopped(var values List[Int], extra Int = values.length()) Int {
+			return extra
+		}
+
+		fn call_local() Int {
+			var values = [1, 2]
+			return stopped(values)
+		}
+
+		fn call_field() Int {
+			var box = Box([1, 2, 3])
+			return stopped(box.values)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	// Bare var local must NOT create a value-typed `__values` temp.
+	local_fn := hir.funcs.find(f => f.name == "call_local")
+	expect_true(local_fn != null)?
+	if local_fn != null {
+		expect_false(local_fn.local_names.contains("__values"))?
+	}
+
+	// Non-local var place (`box.values`) creates a pointer temp
+	// (`local_is_ptr == true`,
+	// `local_mut == true`) and passes it via `HK_LOCAL_ADDR`.
+	field_fn := hir.funcs.find(f => f.name == "call_field")
+	expect_true(field_fn != null)?
+
+	if field_fn != null {
+		tmp_idx := field_fn.local_names.find_index(n => n == "__values") or -1
+		expect_true(tmp_idx >= 0)?
+		expect_true(field_fn.local_is_ptr[tmp_idx])?
+		expect_true(field_fn.local_mut[tmp_idx])?
+
+		var saw_addr = false
+		for n in 1..hir.tags.length() {
+			if (
+				hir.tags[n] == HK_LOCAL_ADDR
+				and hir.lhs(n.to_uint32() or 0).to_int() == tmp_idx
+			) {
+				saw_addr = true
+			}
+		}
+		expect_true(saw_addr)?
 	}
 }
