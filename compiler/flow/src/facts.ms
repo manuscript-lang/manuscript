@@ -457,7 +457,19 @@ fn resolve_views(flow Flow) Facts {
 					} else {
 						refilled or (after >= 0 and whole) or (
 							whole
-							and flow.temps[owner.to_int()]
+							and (
+								flow.temps[
+									owner.to_int()
+								]
+								or (
+									flow.match_binds[
+										into
+									]
+									and not flow.parts_kept[
+										owner.to_int()
+									]
+								)
+							)
 						)
 					}
 				)

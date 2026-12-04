@@ -4,7 +4,7 @@ import (
 	check_ownership from "./check.ms",
 	parking_funcs from "./park.ms",
 	check_ast from "@hir/check.ms",
-	HirModule from "@hir/hir.ms",
+	HK_MATCH, HK_RETURN, HirModule from "@hir/hir.ms",
 	build_line_table from "@syntax/diag.ms",
 	parse from "@syntax/parser.ms",
 )
@@ -1033,4 +1033,135 @@ test "lazy default parameter using ? checks against enclosing Result return type
 
 	own := check_ownership(hir, [], [src])
 	expect_equal(own.diags.length(), 0)?
+}
+
+test "match on move param moves scrutinee without exit drop at return" {
+	src := """
+		fn remap(move r String!String) String!String {
+			match r {
+				ok(value) => return ok(value)
+				error(cause) => return error(cause)
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+
+	fi := with_name(hir, "remap")
+	facts := own.funcs[fi]
+	r_id := hir.funcs[fi].local_names.find_index(n => n == "r") or -1
+	val_id := hir.funcs[fi].local_names.find_index(n => n == "value") or -1
+	cause_id := hir.funcs[fi].local_names.find_index(n => n == "cause") or -1
+	expect_true(r_id >= 0 and val_id >= 0 and cause_id >= 0)?
+	expect_equal(facts.owner_locals[val_id], true)?
+	expect_equal(facts.owner_locals[cause_id], true)?
+
+	var r_drops_at_return = 0
+	for site in facts.exit_drops {
+		if (
+			site.local_id.to_int() == r_id
+			and hir.tags[site.hir_node.to_int()] == HK_RETURN
+		) {
+			r_drops_at_return += 1
+		}
+	}
+	expect_equal(r_drops_at_return, 0)?
+}
+
+test "match on named local used after match keeps payload as view" {
+	src := """
+		fn peek(move r String!String) Int {
+			var n = 0
+			match r {
+				ok(s) => n = s.length()
+				error(e) => n = e.length()
+			}
+			match r {
+				ok(s2) => return n + s2.length()
+				error(e2) => return n + e2.length()
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+
+	fi := with_name(hir, "peek")
+	facts := own.funcs[fi]
+	r_id := hir.funcs[fi].local_names.find_index(n => n == "r") or -1
+	s_id := hir.funcs[fi].local_names.find_index(n => n == "s") or -1
+	e_id := hir.funcs[fi].local_names.find_index(n => n == "e") or -1
+	s2_id := hir.funcs[fi].local_names.find_index(n => n == "s2") or -1
+	e2_id := hir.funcs[fi].local_names.find_index(n => n == "e2") or -1
+	expect_true(r_id >= 0 and s_id >= 0 and e_id >= 0 and s2_id >= 0 and e2_id >= 0)?
+	expect_equal(facts.owner_locals[s_id], false)?
+	expect_equal(facts.owner_locals[e_id], false)?
+	expect_equal(facts.owner_locals[s2_id], true)?
+	expect_equal(facts.owner_locals[e2_id], true)?
+
+	var r_drops_at_return = 0
+	for site in facts.exit_drops {
+		if (
+			site.local_id.to_int() == r_id
+			and hir.tags[site.hir_node.to_int()] == HK_RETURN
+		) {
+			r_drops_at_return += 1
+		}
+	}
+	expect_equal(r_drops_at_return, 0)?
+}
+
+test "match with mixed taking and fallthrough arms flags scrutinee and drops arm binding" {
+	src := """
+		fn mixed(move r String!String) Int {
+			var n = 0
+			match r {
+				ok(s) => n = s.length()
+				error(_) => n = 1
+			}
+			return n
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+
+	fi := with_name(hir, "mixed")
+	facts := own.funcs[fi]
+	r_id := hir.funcs[fi].local_names.find_index(n => n == "r") or -1
+	scrut_id := hir.funcs[fi].local_names.find_index(n => n == "__match_scrut") or -1
+	s_id := hir.funcs[fi].local_names.find_index(n => n == "s") or -1
+	expect_true(r_id >= 0 and scrut_id >= 0 and s_id >= 0)?
+	expect_equal(facts.owner_locals[s_id], true)?
+	expect_equal(facts.needs_drop_flag[scrut_id], true)?
+
+	var r_drops = 0
+	for site in facts.exit_drops {
+		if site.local_id.to_int() == r_id { r_drops += 1 }
+	}
+	expect_equal(r_drops, 0)?
+
+	var match_moved = false
+	for mn in facts.move_nodes {
+		if hir.tags[mn.to_int()] == HK_MATCH { match_moved = true }
+	}
+	expect_true(match_moved)?
+
+	var s_dropped_at_match = false
+	for site in facts.exit_drops {
+		if (
+			site.local_id.to_int() == s_id
+			and hir.tags[site.hir_node.to_int()] == HK_MATCH
+		) {
+			s_dropped_at_match = true
+		}
+	}
+	expect_true(s_dropped_at_match)?
 }
