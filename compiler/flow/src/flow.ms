@@ -1234,12 +1234,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	// list.
 	var src = NO_PLACE
 	var entry_node = shown
-
-	for _step in 0..8 {
-		if self.hir.tag(
-			entry_node
-		) != HK_FIELD_GET { break }
-
+	while self.hir.tag(entry_node) == HK_FIELD_GET {
 		entry_node = self.hir.lhs(entry_node)
 	}
 
@@ -1351,7 +1346,8 @@ fn var Builder.note_held_borrow(value, at UInt32) Void {
 	var shown = value
 	var block = HIR_NONE
 
-	for _step in 0..16 {
+	// Each step moves to an operand or to the value an earlier statement gave a name.
+	while true {
 		tag := self.hir.tag(shown)
 
 		if (

@@ -219,3 +219,56 @@ test "binding to xs.first() or default aliases xs as a view" {
 	expect_equal(facts.alias[v.to_int()], xs)?
 	expect_equal(facts.soft[v.to_int()], false)?
 }
+
+test "a field ten records deep in a list entry is viewed in place" {
+	hir := checked("""
+	type N0 {
+		name String
+	}
+	type N1 {
+		c N0
+	}
+	type N2 {
+		c N1
+	}
+	type N3 {
+		c N2
+	}
+	type N4 {
+		c N3
+	}
+	type N5 {
+		c N4
+	}
+	type N6 {
+		c N5
+	}
+	type N7 {
+		c N6
+	}
+	type N8 {
+		c N7
+	}
+	type N9 {
+		c N8
+	}
+
+	fn f(xs List[N9]) Int {
+		v := xs[0].c.c.c.c.c.c.c.c.c.name
+		return v.length()
+	}
+""")
+	flow := build(
+		hir,
+		hir.funcs[0],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	xs := local(hir, 0, "xs")
+	v := local(hir, 0, "v")
+	expect_equal(facts.alias[v.to_int()], xs)?
+}
