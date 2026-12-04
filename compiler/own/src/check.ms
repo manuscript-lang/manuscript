@@ -832,9 +832,14 @@ fn OwnChecker.synthetic_index(id UInt32) Bool {
 }
 
 // Whether `local` is a temporary made by desugaring.
-fn OwnChecker.synthetic(
-	local Int
-) Bool => (self.func.local_names[local].starts_with("__"))
+fn OwnChecker.synthetic(local Int) Bool => (
+	(
+		local >= 0
+		and local < self.func.local_temp.length()
+		and self.func.local_temp[local]
+	)
+	or self.func.local_names[local].starts_with("__")
+)
 
 // The written form of a field path (`pair.first`) and the local it starts at, or an
 // empty text when the path is not a plain name and fields.
@@ -1971,6 +1976,7 @@ fn OwnChecker.has_held_param() Bool {
 fn var OwnChecker.var_takes(lid, rhs UInt32) Bool {
 	if (
 		not self.func.local_mut[lid.to_int()]
+		or self.synthetic(lid.to_int())
 		or self.copies(self.func.local_types[lid.to_int()])
 	) {
 		return false
