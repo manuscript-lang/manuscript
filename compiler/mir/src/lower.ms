@@ -654,11 +654,9 @@ fn var LowerFn.clear_move_flag(hir HirModule, node UInt32, move span Span) Void 
 	if not self.move_nodes.contains(node) { return }
 
 	place := self.place_of_expr(hir, node)
-	if place != null { self.set_place_flags(
-		place,
-		false,
-		span,
-	) }
+	if place != null {
+		self.set_place_flags(place, false, span)
+	}
 }
 
 fn var LowerFn.emit_field_drop(hir HirModule, site DropSite, move span Span) Void {
