@@ -11,7 +11,8 @@ import (
 	OWN_UNINIT,
 	OwnResult,
 	is_copy_type,
-	join_state from "./facts.ms",
+	join_state,
+	param_span from "./facts.ms",
 	ClosureChange,
 	check_moves,
 	closure_captures,
@@ -127,6 +128,7 @@ import (
 	HirModule from "@hir/hir.ms",
 	declared_name from "@hir/type_show.ms",
 	TY_BYTES,
+	TY_STRING,
 	enum_idx,
 	is_enum_ty,
 	is_fn_ty,
@@ -703,20 +705,42 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 
 	tag := self.hir.tag(rhs)
 	if places and (tag == HK_STRUCT_INIT or tag == HK_CALL) {
-		return self.bind_looking(lid, rhs, stmt)
+		if self.bind_looking(
+			lid,
+			rhs,
+			stmt,
+		) { return true }
 	}
 
-	if tag == HK_STR_SPLIT and places and not self.cloned[rhs.to_int()] {
-		// The pieces of a split are parts of the text.
-		source := self.path_root(self.hir.lhs(rhs))
-		if source < 0 { return false }
+	if places and not self.cloned[rhs.to_int()] {
+		vnode := self.unwrap_view_expr(rhs)
+		vop := self.native_view_op(vnode)
 
-		self.use_local(rhs, source.to_uint32() or 0, false)
-		self.root[lid.to_int()] = self.root[source]
-		self.bound_at[lid.to_int()] = stmt
-		self.broken[lid.to_int()] = HIR_NONE
-		self.state[lid.to_int()] = OWN_LIVE
-		return true
+		if not vop.is_empty() {
+			source := self.path_root(self.native_view_src(vnode))
+
+			if source >= 0 {
+				self.use_local(rhs, source.to_uint32() or 0, false)
+				self.root[lid.to_int()] = self.root[source]
+				self.bound_at[lid.to_int()] = stmt
+				self.broken[lid.to_int()] = HIR_NONE
+				self.state[lid.to_int()] = OWN_LIVE
+				return true
+			}
+		}
+
+		if (tag == HK_MAP_GET and not self.func.local_mut[lid.to_int()]) {
+			source := self.path_root(self.hir.lhs(rhs))
+
+			if source >= 0 {
+				self.use_local(rhs, source.to_uint32() or 0, false)
+				self.root[lid.to_int()] = self.root[source]
+				self.bound_at[lid.to_int()] = stmt
+				self.broken[lid.to_int()] = HIR_NONE
+				self.state[lid.to_int()] = OWN_LIVE
+				return true
+			}
+		}
 	}
 
 	if (
@@ -775,8 +799,8 @@ fn var OwnChecker.note_env_field(lid, rhs UInt32) Void {
 
 // Reports a change or reassignment to a collection currently iterated by an enclosing
 // `for`.
-fn var OwnChecker.check_loop_mutate(idx Int, at_node UInt32, is_assign Bool) Void {
-	if idx < 0 or idx >= self.root.length() { return }
+fn var OwnChecker.check_loop_mutate(idx Int, at_node UInt32, is_assign Bool) Bool {
+	if idx < 0 or idx >= self.root.length() { return false }
 
 	owner := self.root[idx]
 	var i = self.active_loops.length()
@@ -792,8 +816,10 @@ fn var OwnChecker.check_loop_mutate(idx Int, at_node UInt32, is_assign Bool) Voi
 			at_node,
 			f"cannot {verb} `{name}` while the loop at {at} iterates it; apply the change after the loop, or loop over a `.clone()` of it",
 		)
-		return
+		return true
 	}
+
+	return false
 }
 
 // `node` changes the value `local` names, which every other view of it cannot survive.
@@ -806,7 +832,8 @@ fn var OwnChecker.change(target, node UInt32) Void {
 	if idx >= self.root.length() { return }
 
 	rep := if self.stmt == HIR_NONE { node } else { self.stmt }
-	self.check_loop_mutate(idx, rep, false)
+	if self.check_loop_mutate(idx, rep, false) { return }
+
 	self.break_views(self.root[idx], idx, rep, false)
 }
 
@@ -1596,14 +1623,21 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 			)
 			bad = made and not held
 		}
+	} else if not bad and tag == HK_MAP_KEYS {
+		bad = not self.copies(self.hir.ty(base))
 	} else if not bad and tag == HK_CALL {
 		callee := self.hir.lhs(base).to_int()
 
-		// A runtime call (`trim_end` and the like) may answer a part of its operand.
+		// A string runtime call (`trim_end` and the like) may answer a part of its
+		// operand; other non-borrowing extern calls (e.g. `Set.values()`) build a
+		// fresh temporary value.
 		bad = (
 			callee < self.hir.funcs.length()
 			and not self.hir.funcs[callee].ret_borrow
-			and not self.hir.funcs[callee].is_extern
+			and not (
+				self.hir.funcs[callee].is_extern
+				and self.hir.ty(base) == TY_STRING
+			)
 			and not self.copies(self.hir.ty(base))
 		)
 	} else if not bad {
@@ -1637,28 +1671,54 @@ fn OwnChecker.block_local_init(block, local UInt32) UInt32 {
 	return HIR_NONE
 }
 
-// Returns the native view operation name (`trim`, `view`, `slice`) if `node` is a
-// borrowing view operation, else empty.
+// Returns the native view operation name if `node` is a borrowing view operation,
+// else empty.
 fn OwnChecker.native_view_op(node UInt32) String {
 	if node == HIR_NONE or self.cloned[node.to_int()] { return "" }
 
 	tag := self.hir.tag(node)
 	if tag == HK_STR_TRIM { return "trim" }
 	if tag == HK_STR_VIEW or tag == HK_BYTES_VIEW { return "view" }
+	if tag == HK_STR_SPLIT { return "split" }
+	if tag == HK_STR_LINES { return "lines" }
+	if tag == HK_MAP_KEYS { return "keys" }
+	if tag == HK_MAP_VALUES { return "values" }
 
 	if tag == HK_CALL {
 		callee := self.hir.lhs(node).to_int()
 
 		if callee < self.hir.funcs.length() {
 			name := declared_name(self.hir.funcs[callee].name)
-			if name == "slice" and self.hir.funcs[callee].ret_borrow {
-				return "slice"
+			ex := self.hir.rhs(node).to_int()
+			argc := self.hir.extra[ex].to_int()
+
+			if name == "slice" and argc > 0 {
+				recv := self.hir.extra[ex + 1]
+				if (self.hir.funcs[callee].ret_borrow or is_list_ty(self.hir.ty(recv))) {
+					return "slice"
+				}
+			}
+
+			if name == "chars" and argc > 0 {
+				recv := self.hir.extra[ex + 1]
+				if (self.hir.funcs[callee].ret_borrow or self.hir.ty(recv) == TY_STRING) {
+					return "chars"
+				}
 			}
 		}
 	}
 
 	return ""
 }
+
+fn is_lent_collection_op(op String) Bool => (
+	op == "slice"
+	or op == "keys"
+	or op == "values"
+	or op == "split"
+	or op == "lines"
+	or op == "chars"
+)
 
 // The receiver expression borrowed by a native view operation.
 fn OwnChecker.native_view_src(node UInt32) UInt32 {
@@ -1674,52 +1734,25 @@ fn OwnChecker.native_view_src(node UInt32) UInt32 {
 	return self.hir.lhs(node)
 }
 
-// Checks whether `rhs` (possibly unwrapped through `get_or`, `or_else`, `?`, or `or`)
-// is a native view (`trim`, `view`, `slice`) being kept in an owning position.
-fn var OwnChecker.check_view_kept(rhs UInt32) Bool {
-	if rhs == HIR_NONE or self.cloned[rhs.to_int()] { return false }
-
-	var cur = rhs
+// Unwraps `or`, `?`, `get_or`, `or_else`, `get`, and nullable unwrap around a view
+// expression, returning HIR_NONE if any layer is explicitly cloned.
+fn OwnChecker.unwrap_view_expr(node UInt32) UInt32 {
+	var cur = node
 
 	while cur != HIR_NONE {
-		if self.cloned[cur.to_int()] { return false }
-
-		op := self.native_view_op(cur)
-
-		if not op.is_empty() {
-			src := self.native_view_src(cur)
-
-			if (
-				self.hir.tag(cur) == HK_STR_TRIM
-				and (
-					self.hir.tag(src) == HK_STR_SLICE
-					or self.hir.tag(src) == HK_STR_VIEW
-				)
-			) {
-				self.trim_of_temporary(cur)
-				return true
-			}
-
-			if self.path_root(src) >= 0 {
-				src_text := self.expr_text(src)
-
-				if not src_text.is_empty() {
-					self.err(
-						cur,
-						f"`{op}` borrows `{src_text}`, which this position would keep; store `.clone()` of it, or use it in place",
-					)
-					self.reported_held.add(rhs)
-					self.reported_held.add(cur)
-					return true
-				}
-			}
-
-			return false
-		}
+		if self.cloned[cur.to_int()] { return HIR_NONE }
+		if not self.native_view_op(
+			cur
+		).is_empty() { return cur }
 
 		tag := self.hir.tag(cur)
 
-		if tag == HK_NULLABLE_OR or tag == HK_TRY or tag == HK_NULLABLE_UNWRAP {
+		if (
+			tag == HK_NULLABLE_OR
+			or tag == HK_TRY
+			or tag == HK_NULLABLE_UNWRAP
+			or tag == HK_NULLABLE_WRAP
+		) {
 			cur = self.hir.lhs(cur)
 			continue
 		}
@@ -1730,7 +1763,7 @@ fn var OwnChecker.check_view_kept(rhs UInt32) Bool {
 			if callee < self.hir.funcs.length() {
 				cname := declared_name(self.hir.funcs[callee].name)
 
-				if cname == "get_or" or cname == "or_else" {
+				if cname == "get_or" or cname == "or_else" or cname == "get" {
 					ex := self.hir.rhs(cur).to_int()
 
 					if self.hir.extra[ex].to_int() > 0 {
@@ -1742,6 +1775,45 @@ fn var OwnChecker.check_view_kept(rhs UInt32) Bool {
 		}
 
 		break
+	}
+
+	return HIR_NONE
+}
+
+// Checks whether `rhs` (possibly unwrapped through `get_or`, `or_else`, `get`, `?`,
+// or `or`) is a native view being kept in an owning position.
+fn var OwnChecker.check_view_kept(rhs UInt32) Bool {
+	if rhs == HIR_NONE or self.cloned[rhs.to_int()] { return false }
+
+	cur := self.unwrap_view_expr(rhs)
+	op := self.native_view_op(cur)
+	if op.is_empty() { return false }
+
+	src := self.native_view_src(cur)
+
+	if (
+		self.hir.tag(cur) == HK_STR_TRIM
+		and (
+			self.hir.tag(src) == HK_STR_SLICE
+			or self.hir.tag(src) == HK_STR_VIEW
+		)
+	) {
+		self.trim_of_temporary(cur)
+		return true
+	}
+
+	if self.path_root(src) >= 0 {
+		src_text := self.expr_text(src)
+
+		if not src_text.is_empty() {
+			self.err(
+				rhs,
+				f"`{op}` borrows `{src_text}`, which this position would keep; store `.clone()` of it, or use it in place",
+			)
+			self.reported_held.add(rhs)
+			self.reported_held.add(cur)
+			return true
+		}
 	}
 
 	return false
@@ -1790,19 +1862,21 @@ fn var OwnChecker.result_part(value UInt32) Void {
 			}
 		}
 
-		rroot := self.path_root(recv)
+		if vtag == HK_STR_VIEW or vtag == HK_BYTES_VIEW {
+			rroot := self.path_root(recv)
 
-		if rroot >= 0 and rroot < self.func.local_names.length() {
-			name := self.func.local_names[rroot]
-			kind := if self.hir.ty(
-				vbase
-			) == TY_BYTES { "Bytes" } else { "String" }
-			self.reported_result = true
-			self.err(
-				vbase,
-				f"cannot return a view of `{name}`: a returned `{kind}` is owned and a view only borrows `{name}`; copy it with `.clone()` after the view",
-			)
-			return
+			if rroot >= 0 and rroot < self.func.local_names.length() {
+				name := self.func.local_names[rroot]
+				kind := if self.hir.ty(
+					vbase
+				) == TY_BYTES { "Bytes" } else { "String" }
+				self.reported_result = true
+				self.err(
+					vbase,
+					f"cannot return a view of `{name}`: a returned `{kind}` is owned and a view only borrows `{name}`; copy it with `.clone()` after the view",
+				)
+				return
+			}
 		}
 	}
 
@@ -2060,7 +2134,7 @@ fn var OwnChecker.var_takes(lid, rhs UInt32) Bool {
 
 		for i in 0..self.hir.extra[ex].to_int() {
 			arg := self.hir.extra[ex + 1 + i]
-			if self.hir.tag(arg) != HK_LOCAL_GET or self.copies(
+			if self.path_root(arg) < 0 or self.copies(
 				self.hir.ty(arg)
 			) { continue }
 
@@ -2083,7 +2157,21 @@ fn var OwnChecker.var_takes(lid, rhs UInt32) Bool {
 
 	root := self.path_root(rhs)
 	path := self.path_text(rhs)
-	if root < 0 or path.is_empty() or root >= self.func.param_names.length() { return false }
+	if root < 0 or path.is_empty() { return false }
+
+	if (
+		root >= self.func.param_names.length()
+		and self.func.local_mut[root]
+		and self.holds_resource(self.hir.ty(rhs))
+	) {
+		self.err(
+			rhs,
+			f"`var {self.func.local_names[lid.to_int()]}` cannot take the resource `{path}`: it would leave `{self.func.local_names[root]}` with a hole; use it in place, or take it with `part := {path}` and refill `{path} = ...` in the next statement",
+		)
+		return true
+	}
+
+	if root >= self.func.param_names.length() { return false }
 	if root < self.func.param_modes.length() and self.func.param_modes[root] == 1 { return false }
 
 	self.err(
@@ -2162,7 +2250,9 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 		for i in 0..self.hir.extra[ex].to_int() {
 			takes := i >= looks.length() or not looks[i]
-			self.check_expr(self.hir.extra[ex + 1 + i], takes)
+			arg := self.hir.extra[ex + 1 + i]
+			if takes { void self.check_view_kept(arg) }
+			self.check_expr(arg, takes)
 		}
 
 		return
@@ -2674,7 +2764,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			and self.hir.tag(self.hir.rhs(id)) == HK_LOCAL_GET
 			and not self.cloned[self.hir.rhs(id).to_int()]
 		)
-		self.check_loop_mutate(idx, id, true)
+		void self.check_loop_mutate(idx, id, true)
 		self.reassigning = idx
 
 		if self.check_view_kept(self.hir.rhs(id)) {
@@ -2738,8 +2828,15 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		// A `&` result looks at what it returns, but `x or d` takes its operand; any
 		// other result is a new owner.
 		value := self.hir.lhs(id)
+		vnode := self.unwrap_view_expr(value)
 
-		if self.closure_at != HIR_NONE {
+		if (
+			self.closure_at == HIR_NONE
+			and is_lent_collection_op(self.native_view_op(vnode))
+			and self.check_view_kept(value)
+		) {
+			self.reported_result = true
+		} else if self.closure_at != HIR_NONE {
 			self.closure_result(value, self.closure_at, HIR_NONE)
 		} else if not self.is_ref_result() {
 			self.result_part(value)
@@ -2767,13 +2864,23 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 	if tag == HK_FOR_LIST {
 		ex := self.hir.rhs(id).to_int()
-		self.check_expr(self.hir.extra[ex], false)
+		iter_expr := self.hir.extra[ex]
+		self.check_expr(iter_expr, false)
 
 		item := self.hir.lhs(id).to_int()
 		self.state[item] = OWN_LIVE
 
-		// The items of a list someone else owns are theirs.
-		listed := self.path_root(self.hir.extra[ex])
+		// The items of a list (or lent view like `m.keys()` / `m.values()`) someone
+		// else owns are theirs.
+		iter_view := self.unwrap_view_expr(iter_expr)
+		iter_target := if iter_view != HIR_NONE {
+			self.native_view_src(iter_view)
+		} else if self.hir.tag(iter_expr) == HK_MAP_GET {
+			self.hir.lhs(iter_expr)
+		} else {
+			iter_expr
+		}
+		listed := self.path_root(iter_target)
 		later := (
 			listed >= 0
 			and self.last_use.length() > 0
@@ -2788,7 +2895,6 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		self.item_of_local[item] = listed >= 0
 		if listed >= 0 { self.item_src[item] = self.root[listed] }
 
-		iter_expr := self.hir.extra[ex]
 		pushed_loop := listed >= 0 and not self.cloned[iter_expr.to_int()]
 
 		if pushed_loop {
@@ -2999,7 +3105,11 @@ fn check_func_ownership(
 					checker.diags.append(
 						Diagnostic(
 							phase: "ownership",
-							span: checker.func.span.clone(),
+							span: param_span(
+								sources,
+								checker.func.span,
+								pname,
+							),
 							message: f"`&fn` does not exist, so `{pname}` takes no `hold`; write `{pname} fn(...) Type` (or `move` if the body keeps it)",
 						)
 					)
@@ -3040,6 +3150,7 @@ fn check_func_ownership(
 		captured_vars,
 		cloned,
 		resources,
+		sources,
 	)
 	diags.extend(moved.diags)
 

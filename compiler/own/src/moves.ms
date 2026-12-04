@@ -3,6 +3,7 @@
 // not an owner. This is the whole use-after-move rule; the walk over HIR it replaces
 // carried the same state by hand.
 import (
+	param_span from "./facts.ms",
 	type_looks from "@flow/copies.ms",
 	Facts, NO_USE, back_step, live_out, overlap_use from "@flow/facts.ms",
 	ENV_SELF,
@@ -31,11 +32,14 @@ import (
 	HK_LOCAL_GET,
 	HK_MAP_CLONE,
 	HK_MAP_GET,
+	HK_MAP_KEYS,
+	HK_MAP_VALUES,
 	HK_NULLABLE_OR,
 	HK_NULLABLE_UNWRAP,
 	HK_RES_UNWRAP_OK,
 	HK_STRUCT_INIT,
 	HK_STR_CLONE,
+	HK_STR_LINES,
 	HK_STR_SPLIT,
 	HK_STR_TRIM,
 	HK_STR_VIEW,
@@ -44,7 +48,9 @@ import (
 	HirFunc,
 	HirModule from "@hir/hir.ms",
 	declared_name from "@hir/type_show.ms",
+	TY_STRING,
 	is_fn_ty,
+	is_list_ty,
 	is_nullable_ty,
 	is_struct_ty,
 	nullable_inner,
@@ -103,7 +109,20 @@ fn is_slice_call(hir HirModule, node UInt32) Bool {
 	if callee >= hir.funcs.length() { return false }
 
 	name := declared_name(hir.funcs[callee].name)
-	return name == "slice" and hir.funcs[callee].ret_borrow
+	ex := hir.rhs(node).to_int()
+	argc := hir.extra[ex].to_int()
+
+	if name == "slice" and argc > 0 {
+		recv := hir.extra[ex + 1]
+		return hir.funcs[callee].ret_borrow or is_list_ty(hir.ty(recv))
+	}
+
+	if name == "chars" and argc > 0 {
+		recv := hir.extra[ex + 1]
+		return hir.funcs[callee].ret_borrow or hir.ty(recv) == TY_STRING
+	}
+
+	return false
 }
 
 fn is_unwrap_method_call(hir HirModule, node UInt32) Bool {
@@ -115,7 +134,7 @@ fn is_unwrap_method_call(hir HirModule, node UInt32) Bool {
 	if callee >= hir.funcs.length() { return false }
 
 	name := declared_name(hir.funcs[callee].name)
-	return name == "get_or" or name == "or_else"
+	return name == "get_or" or name == "or_else" or name == "get"
 }
 
 fn is_cloned_node(cloned List[Bool], node UInt32) Bool {
@@ -168,10 +187,16 @@ fn view_source_local(hir HirModule, cloned List[Bool], node UInt32, is_mut Bool)
 		or tag == HK_STR_TRIM
 		or tag == HK_STR_VIEW_BYTES
 		or tag == HK_STR_SPLIT
+		or tag == HK_STR_LINES
+		or tag == HK_MAP_KEYS
+		or tag == HK_MAP_VALUES
 	) {
 		return unwrap_local(hir, hir.lhs(cur))
 	}
-	if is_mut and via_or and (tag == HK_MAP_GET or tag == HK_LIST_GET_OPT) {
+	if (
+		(is_mut and via_or and (tag == HK_MAP_GET or tag == HK_LIST_GET_OPT))
+		or (not is_mut and tag == HK_MAP_GET)
+	) {
 		return unwrap_local(hir, hir.lhs(cur))
 	}
 
@@ -440,6 +465,7 @@ export fn check_moves(
 	captured_vars Set[UInt32] = Set[UInt32](),
 	cloned,
 	resources List[Bool] = [],
+	sources List[String] = [],
 ) Moves {
 	var diags = List[Diagnostic]()
 	locals := flow.places.locals
@@ -1059,6 +1085,12 @@ export fn check_moves(
 					and not reported_try.contains(event.node)
 					and not reported_held.contains(event.node)
 					and not (
+						hir.tag(event.node) == HK_CLOSURE
+						and reported_esc_cap.contains(
+							f"{event.node}:{local}"
+						)
+					)
+					and not (
 						flow.returned.contains(event.node)
 						and owner.to_int() < func.param_modes.length()
 						and func.param_modes[
@@ -1067,6 +1099,10 @@ export fn check_moves(
 						and is_iface_ty(hir, hir.ty(event.node))
 					)
 				) {
+					if hir.tag(event.node) == HK_CLOSURE {
+						reported_esc_cap.add(f"{event.node}:{local}")
+					}
+
 					message := if hir.tag(event.node) == HK_CLOSURE {
 						f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead"
 					} else {
@@ -1178,7 +1214,13 @@ export fn check_moves(
 			} else {
 				f"the body keeps `{pname}`, so the signature must say so: write `move {pname} Type`, or keep `.clone()` of it"
 			}
-			diags.append(Diagnostic("ownership", func.span.clone(), msg))
+			diags.append(
+				Diagnostic(
+					"ownership",
+					param_span(sources, func.span, pname),
+					msg,
+				)
+			)
 		}
 	}
 
