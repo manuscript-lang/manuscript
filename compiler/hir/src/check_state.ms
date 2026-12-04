@@ -1024,7 +1024,7 @@ fn Checker.enum_id(name String) UInt32? => self.scopes[self.scope_mod].enums.get
 
 // Every function name the module being checked can use.
 fn Checker.fn_names() List[String] {
-	var out = self.method_fns.keys()
+	var out = self.method_fns.keys().clone()
 	for k in self.scopes[self.scope_mod].fns.keys() {
 		if not self.method_fns.contains(k) { out.append(k) }
 	}

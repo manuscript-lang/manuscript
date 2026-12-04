@@ -94,7 +94,7 @@ export fn diff_removed(file DiffFile) List[DiffRemoval] {
 
 // The lines of `text` split at `\n`, a final terminator ending the last line.
 fn split_terminator(text String) List[String] {
-	var lines = text.split("\n")
+	var lines = text.split("\n").clone()
 	if not lines.is_empty() and lines[lines.length() - 1].is_empty() {
 		lines.pop()
 	}

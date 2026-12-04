@@ -115,7 +115,7 @@ export fn parse_requirement(text String) Requirement! {
 
 	if cut != null {
 		numbers = cut.before.clone()
-		pre = cut.after.split(".")
+		pre = cut.after.split(".").clone()
 		for id in pre {
 			if (
 				id.is_empty()

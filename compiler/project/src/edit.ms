@@ -251,7 +251,7 @@ fn read_document(text String) Document! {
 		return error(Error(f"ms.toml is not valid TOML: {parsed.err().message}"))
 	}
 
-	var lines = body.split("\n")
+	var lines = body.split("\n").clone()
 	if not lines.is_empty() and lines[lines.length() - 1].is_empty() {
 		lines = lines.slice(0, lines.length() - 1)?.clone()
 	}
