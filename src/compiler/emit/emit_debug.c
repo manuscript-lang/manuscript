@@ -100,6 +100,11 @@ uint32_t emit_debug_subprogram(EmitCx *cx, uint32_t index) {
 }
 
 static uint32_t location_node(EmitDebug *debug, uint32_t line, uint32_t column, uint32_t scope) {
+  /* LLVM's DILocation column is 16-bit (0..65535). When a large module's scope count exceeds that
+   * range, emit column 0 so IR parsing succeeds and asm_scan records the line under the body scope. */
+  if (column > UINT16_MAX) {
+    column = 0;
+  }
   if (debug->cached != 0 && debug->cached_line == line && debug->cached_column == column &&
       debug->cached_scope == scope) {
     return debug->cached;
