@@ -4,6 +4,7 @@
 // Unit and object-emission tests for the Cranelift Debug backend.
 import (
 	Bytes from "@std/bytes.ms",
+	parse from "@std/data/json.ms",
 	environment from "@std/os/env.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
@@ -707,6 +708,46 @@ test "emits described externs with raw-record flattening and result_in_place" {
 		uses_runtime: true,
 	)
 	obj_res := emit_cranelift_object(cl_lib, mod)
+	expect_true(not obj_res.is_error())?
+	expect_true(obj_res.get().length() > 100)?
+}
+
+test "Float32 literals round once directly to binary32 in Cranelift" {
+	max_f32 := parse[Float32]("340282356779733661637539395458142568447.0")?
+	expect_true(max_f32.is_finite())?
+	expect_equal(max_f32.to_float64(), 340282346638528859811704183484516925440.0)?
+
+	max_sci := parse[Float32]("3.4028234663852886e+38")?
+	expect_true(max_sci.is_finite())?
+	expect_equal(max_sci.to_float64(), 340282346638528859811704183484516925440.0)?
+
+	above_one := parse[Float32]("1.0000000596046448")?
+	expect_equal(above_one.to_float64(), 1.0000001192092896)?
+
+	tiny := parse[Float32]("7.0064923216240854e-46")?
+	expect_equal(tiny.to_float64(), 1.401298464324817e-45)?
+
+	env := environment().get_or(Map[String, String]())
+	cl_lib := (
+		env.get("MS_CRANELIFT")
+		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+	)
+	if cl_lib == "" { return }
+
+	var f = mir_func_new("f32_lits", false, 0, [], MIR_TY_FLOAT32)
+	bb := f.new_block()
+	sp := f.spans[0].clone()
+	s0 := f.add_string("340282356779733661637539395458142568447.0")
+	s1 := f.add_string("3.4028234663852886e+38")
+	s2 := f.add_string("1.0000000596046448")
+	s3 := f.add_string("7.0064923216240854e-46")
+	_v0 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s0, 0, sp.clone())
+	_v1 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s1, 0, sp.clone())
+	_v2 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s2, 0, sp.clone())
+	v3 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s3, 0, sp.clone())
+	f.terminate(bb, MOP_RET, v3, 0, sp)
+
+	obj_res := emit_cranelift_object(cl_lib, MirModule(funcs: [f]))
 	expect_true(not obj_res.is_error())?
 	expect_true(obj_res.get().length() > 100)?
 }

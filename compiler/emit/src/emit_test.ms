@@ -5,6 +5,7 @@ import (
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_ENUM_BASE,
+	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
 	MIR_TY_INT,
 	MIR_TY_LIST_BASE,
@@ -20,6 +21,7 @@ import (
 	MOP_BIT_XOR,
 	MOP_CALL,
 	MOP_DROP,
+	MOP_FCONST,
 	MOP_FIELD_GET,
 	MOP_ICONST,
 	MOP_LIST_CONST_VIEW,
@@ -591,4 +593,99 @@ test "deduplicates ms_loc_ blocks per (file, line, scope) and skips non-faulting
 	expect_true(ir.contains("ms_loc_0:"))?
 	expect_true(ir.contains("ms_loc_1:"))?
 	expect_true(not ir.contains("ms_loc_2:"))?
+}
+
+test "Float32 literals round once directly to IEEE 754 binary32 bits" {
+	var f = mir_func_new("f32_lits", false, 0, [], MIR_TY_FLOAT32)
+	bb := f.new_block()
+	s0 := f.add_string("340282356779733661637539395458142568447.0")
+	s1 := f.add_string("3.4028234663852886e+38")
+	s2 := f.add_string("1.0000000596046448")
+	s3 := f.add_string("1.0000001192092896")
+	s4 := f.add_string("7.0064923216240854e-46")
+	_v0 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s0, 0, span_none())
+	_v1 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s1, 0, span_none())
+	_v2 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s2, 0, span_none())
+	_v3 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s3, 0, span_none())
+	v4 := f.emit(bb, MOP_FCONST, MIR_TY_FLOAT32, s4, 0, span_none())
+	f.terminate(bb, MOP_RET, v4, 0, span_none())
+
+	ir := emit_llvm_ir(MirModule(funcs: [f]))
+	expect_true(ir.contains("bitcast i32 2139095039 to float"))?
+	expect_true(ir.contains("bitcast i32 1065353217 to float"))?
+	expect_true(ir.contains("bitcast i32 1 to float"))?
+	expect_true(not ir.contains("fptrunc double"))?
+}
+
+test "opaque or multi-field Decimal extern calls pass by pointer without extractvalue" {
+	dec_opaque := MIR_TY_STRUCT_BASE
+	dec_inline := MIR_TY_STRUCT_BASE + 1
+	var ext_from = mir_func_new(
+		"msstd_decimal_from_int",
+		false,
+		1,
+		[MIR_TY_INT],
+		dec_opaque,
+	)
+	ext_from.is_extern = true
+
+	var ext_str = mir_func_new(
+		"msstd_decimal_to_string",
+		false,
+		1,
+		[dec_opaque],
+		MIR_TY_STRING,
+	)
+	ext_str.is_extern = true
+
+	var ext_cmp = mir_func_new(
+		"msstd_decimal_compare",
+		false,
+		2,
+		[dec_inline, dec_inline],
+		MIR_TY_INT,
+	)
+	ext_cmp.is_extern = true
+
+	var f = mir_func_new("dec_caller", false, 1, [dec_inline], MIR_TY_STRING)
+	bb := f.new_block()
+	n := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(42), 0, span_none())
+	ex0 := f.push_extra(1)
+	_a0 := f.push_extra(n)
+	d := f.emit(bb, MOP_CALL, dec_opaque, 0, ex0, span_none())
+	ex1 := f.push_extra(1)
+	_a1 := f.push_extra(d)
+	s := f.emit(bb, MOP_CALL, MIR_TY_STRING, 1, ex1, span_none())
+	p0 := f.emit(bb, MOP_LOCAL_LOAD, dec_inline, 0, 0, span_none())
+	ex2 := f.push_extra(2)
+	_a2 := f.push_extra(p0)
+	_a3 := f.push_extra(p0)
+	_c := f.emit(bb, MOP_CALL, MIR_TY_INT, 2, ex2, span_none())
+	f.terminate(bb, MOP_RET, s, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [ext_from, ext_str, ext_cmp, f],
+			structs: [
+				MirStruct(
+					name: "Decimal",
+					field_types: [],
+					is_word: true,
+				),
+				MirStruct(
+					name: "DecimalInline",
+					field_types: [
+						MIR_TY_INT, MIR_TY_INT, MIR_TY_INT
+					],
+					is_word: true,
+				),
+			],
+			uses_runtime: true,
+		)
+	)
+	expect_true(not ir.contains("extractvalue %struct.Decimal"))?
+	expect_true(not ir.contains("insertvalue %struct.Decimal"))?
+	expect_true(ir.contains("declare void @msstd_decimal_from_int(i64, ptr)"))?
+	expect_true(ir.contains("declare void @msstd_decimal_to_string(ptr, ptr)"))?
+	expect_true(ir.contains("declare i64 @msstd_decimal_compare(ptr, ptr)"))?
 }
