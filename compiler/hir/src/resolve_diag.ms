@@ -618,6 +618,146 @@ export fn check_type_node_unknowns(var cx Checker, ast Ast, ty_node UInt32) Void
 	}
 }
 
+// Point span of the `idx`-th comma-separated type parameter in `[...]` after
+// `after_end`.
+export fn type_param_span_at(source String, after_end, file UInt32, idx Int) Span {
+	bytes := source.view_bytes()
+	n := bytes.length()
+	var i = after_end.to_int()
+	if i < 0 { i = 0 }
+	while i < n and bytes.get(i) != 91 {
+		i += 1
+	}
+	if i >= n { return Span(file, after_end, after_end) }
+
+	i += 1
+
+	var depth = 0
+	var cur = 0
+
+	while i < n {
+		if depth == 0 and cur == idx {
+			while i < n {
+				b := bytes.get(i).to_int()
+				if b != 32 and b != 9 and b != 10 and b != 13 { break }
+
+				i += 1
+			}
+
+			pos := i.to_uint32() or after_end
+			return Span(file, pos, pos)
+		}
+
+		b := bytes.get(i).to_int()
+
+		if b == 91 or b == 40 or b == 123 {
+			depth += 1
+		} else if b == 93 or b == 41 or b == 125 {
+			if depth == 0 { break }
+
+			depth -= 1
+		} else if b == 44 and depth == 0 {
+			cur += 1
+		}
+
+		i += 1
+	}
+
+	return Span(file, after_end, after_end)
+}
+
+// Reports any non-defaulted type parameter that follows a defaulted one.
+export fn check_default_type_param_order(
+	var cx Checker,
+	source String,
+	ast Ast,
+	decl UInt32,
+	skip Int,
+) Void {
+	infos := ast.type_param_info_after(decl, skip)
+	if infos.is_empty() { return }
+
+	var seen_default = false
+	after_end := ast.name_span(decl).end
+	file := ast.span(decl).file
+
+	for idx in 0..infos.length() {
+		info := infos[idx]
+
+		if info.default != AST_NONE {
+			seen_default = true
+		} else if seen_default {
+			cx.report(
+				type_param_span_at(source, after_end, file, idx),
+				"MS3000",
+				f"type parameter {info.name} needs a default because an earlier parameter has one; give {info.name} a default or move it before the defaulted parameters",
+			)
+		}
+	}
+}
+
+// Reports any type set (union type alias) used in a value-type position.
+export fn check_type_node_value_types(var cx Checker, ast Ast, ty_node UInt32) Void {
+	if ty_node == AST_NONE { return }
+
+	tag := ast.tag(ty_node)
+
+	if tag == NK_TYPE_FN {
+		ex := ast.lhs(ty_node).to_int()
+		cnt := ast.extra[ex].to_int()
+		for i in 0..cnt {
+			check_type_node_value_types(cx, ast, ast.extra[ex + 1 + i])
+		}
+		check_type_node_value_types(cx, ast, ast.rhs(ty_node))
+		return
+	}
+
+	if tag != NK_TYPE_REF { return }
+
+	name_id := ast.lhs(ty_node)
+	ex := ast.rhs(ty_node).to_int()
+
+	if name_id == 0 {
+		if ex + 1 < ast.extra.length() and (ast.extra[ex] == 2 or ast.extra[ex] == 3) {
+			check_type_node_value_types(cx, ast, ast.extra[ex + 1])
+			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
+				check_type_node_value_types(cx, ast, ast.extra[ex + 2])
+			}
+		}
+
+		return
+	}
+
+	name := ast.strings.get(name_id).clone()
+	aid := cx.alias_id(name)
+
+	if aid != null and not cx.type_subst.contains(name) {
+		alias := cx.aliases[aid.to_int()]
+
+		if alias.mod_id >= 0 and alias.mod_id < cx.mod_asts.length() {
+			alias_ast := cx.mod_asts[alias.mod_id]
+			target := alias_ast.rhs(alias.decl)
+
+			if alias_ast.is_union_type(target) {
+				sp := ast.span(ty_node)
+				cx.report(
+					Span(sp.file, sp.start, sp.start),
+					"MS3000",
+					f"{name} is a type set, which constrains a type parameter and has no values; write fn f[T {name}](...) or use one of its members",
+				)
+				return
+			}
+		}
+	}
+
+	if ex + 1 < ast.extra.length() {
+		argc := ast.extra[ex + 1].to_int()
+		for i in 0..argc {
+			check_type_node_value_types(cx, ast, ast.extra[ex + 2 + i])
+		}
+	}
+}
+
 fn unmangle_name(mangled String) String {
 	at := mangled.index_of("__")
 	if at == null { return mangled.clone() }

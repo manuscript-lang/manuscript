@@ -89,7 +89,7 @@ import (
 	struct_idx,
 	type_display from "./types.ms",
 	native_sigs from "@natives/native_sigs.ms",
-	AST_NONE, Ast from "@syntax/ast.ms",
+	AST_NONE, Ast, NK_STR_LIT from "@syntax/ast.ms",
 	Diagnostic, Span, span_none from "@syntax/span.ms",
 )
 
@@ -1345,6 +1345,51 @@ fn var Checker.local_read(name String) UInt32? {
 	return found
 }
 
+fn Checker.line_of_offset(file Int, offset UInt32) Int {
+	if file < 0 or file >= self.hir.source_line_starts.length() { return 1 }
+
+	starts := self.hir.source_line_starts[file]
+	var line = 1
+
+	for s in starts {
+		if s > offset { break }
+
+		line += 1
+	}
+
+	return if line > 1 { line - 1 } else { 1 }
+}
+
+fn Checker.plain_string_mention_line(file Int, after_start UInt32, name String) Int? {
+	if (file < 0 or file >= self.mod_asts.length() or file >= self.sources.length()) {
+		return null
+	}
+
+	source := self.sources[file]
+	if source.is_empty() { return null }
+
+	bytes := source.view_bytes()
+	ast := self.mod_asts[file]
+	needle := f"\{{name}\}"
+
+	for ni in 1..ast.tags.length() {
+		if ast.tags[ni] != NK_STR_LIT { continue }
+
+		sp := ast.spans[ni]
+		if sp.start <= after_start { continue }
+
+		off := sp.start.to_int()
+		if off < 0 or off >= bytes.length() or bytes.get(
+			off
+		) != 34 { continue }
+		if ast.strings.get(ast.a[ni]).contains(needle) {
+			return self.line_of_offset(file, sp.start)
+		}
+	}
+
+	return null
+}
+
 fn var Checker.report_unread_bindings(is_stdlib List[Bool]) Void {
 	if not self.hir.diags.is_empty() { return }
 
@@ -1358,7 +1403,10 @@ fn var Checker.report_unread_bindings(is_stdlib List[Bool]) Void {
 
 		name := self.binding_names[k].clone()
 		tail := "remove it, use it, or name it with a leading '_' to ignore it"
-		message := if state == 1 {
+		plain_line := self.plain_string_mention_line(file, span.start, name) or 0
+		message := if plain_line > 0 {
+			f"local binding {name} is never read: the string on line {plain_line} writes \{{name}\} as text, but only an f\"...\" string interpolates"
+		} else if state == 1 {
 			f"local binding {name} is never read: it is only read to compute its own next value, so nothing observes it; remove it, use it elsewhere, or name it with a leading '_' to ignore it"
 		} else {
 			f"local binding {name} is never read; {tail}"

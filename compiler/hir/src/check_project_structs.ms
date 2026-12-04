@@ -8,7 +8,10 @@ import (
 	module_scope from "./check_project_scope.ms",
 	Checker, ConstDeclRef, MethodDeclRef from "./check_state.ms",
 	HIR_NONE, HirEnum, HirStruct from "./hir.ms",
-	check_type_node_unknowns from "./resolve_diag.ms",
+	check_default_type_param_order,
+	check_type_node_unknowns,
+	check_type_node_value_types from "./resolve_diag.ms",
+	is_intrinsic_name, is_prelude_type_name from "./resolve_prelude.ms",
 	TY_ERROR, TY_INT, TY_STRUCT_BASE from "./types.ms",
 	native_data_types,
 	native_intrinsic_types,
@@ -131,6 +134,17 @@ export fn register_project_structs(
 			) {
 				sname := ast.strings.get(ast.lhs(decl)).clone()
 
+				if not is_std {
+					check_default_type_param_order(
+						cx,
+						graph.modules[mi].source,
+						ast,
+						decl,
+						0,
+					)
+					if is_prelude_type_name(sname) or is_intrinsic_name(sname) { continue }
+				}
+
 				if (
 					not is_std
 					and (
@@ -215,6 +229,18 @@ export fn register_project_structs(
 				if tag == NK_INTERFACE_DECL { cx.iface_types[TY_STRUCT_BASE + sid] = true }
 			} else if tag == NK_ENUM_DECL {
 				ename := ast.strings.get(ast.lhs(decl)).clone()
+
+				if not is_std {
+					check_default_type_param_order(
+						cx,
+						graph.modules[mi].source,
+						ast,
+						decl,
+						0,
+					)
+					if is_prelude_type_name(ename) or is_intrinsic_name(ename) { continue }
+				}
+
 				mangled := f"m{mi}__{ename}"
 				eid := cx.hir.enums.length().to_uint32() or 0
 				mod_enums[mi][ename.clone()] = eid
@@ -294,18 +320,28 @@ export fn register_project_structs(
 
 			if tag == NK_ENUM_DECL {
 				ename := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
-				eid := mod_enums[mi].get(ename) or 0
+				eid := mod_enums[mi].get(ename)
+				if eid == null { continue }
+
 				populate_enum_cases(cx, mod.ast, decl, eid)
 				continue
 			}
 
 			if tag == NK_TYPE_ALIAS {
+				if not mod.is_stdlib {
+					check_default_type_param_order(cx, mod.source, mod.ast, decl, 0)
+				}
+
 				aid := mod_aliases[mi].get(mod.ast.strings.get(mod.ast.lhs(decl)))
 
 				if aid != null {
 					if not mod.is_stdlib and mod.ast.type_params(decl).is_empty() {
 						check_type_node_unknowns(cx, mod.ast, mod.ast.rhs(decl))
+						if not mod.ast.is_union_type(mod.ast.rhs(decl)) {
+							check_type_node_value_types(cx, mod.ast, mod.ast.rhs(decl))
+						}
 					}
+
 					check_alias_decl(cx, aid)
 				}
 
@@ -316,7 +352,9 @@ export fn register_project_structs(
 
 			sname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
 			is_gen := not mod.ast.type_params(decl).is_empty()
-			sid := mod_structs[mi].get(sname) or 0
+			sid := mod_structs[mi].get(sname)
+			if sid == null { continue }
+
 			ex := mod.ast.rhs(decl).to_int()
 			fc := mod.ast.extra[ex + 1].to_int()
 			var fnames = List[String]()
@@ -338,9 +376,14 @@ export fn register_project_structs(
 				} else {
 					TY_INT
 				}
-				if not mod.is_stdlib and not is_gen and ft_node != AST_NONE {
-					check_type_node_unknowns(cx, mod.ast, ft_node)
+
+				if not mod.is_stdlib and ft_node != AST_NONE {
+					if not is_gen {
+						check_type_node_unknowns(cx, mod.ast, ft_node)
+					}
+					check_type_node_value_types(cx, mod.ast, ft_node)
 				}
+
 				ftypes.append(ft)
 				fborrows.append(
 					ft_node != AST_NONE and mod.ast.tag(
