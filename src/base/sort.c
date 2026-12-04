@@ -4,6 +4,9 @@
 #include "base/alloc.h"
 #include "base/fatal.h"
 
+/* Runs of at most this many slots are insertion sorted. */
+enum { INSERTION_LIMIT = 12 };
+
 typedef struct Comparator {
   MsSortCompare call;
   uint8_t *env;
@@ -81,7 +84,7 @@ static void merge_halves(uint8_t *items, uint8_t *buf, size_t count, size_t mid,
 }
 
 static void merge_sort(uint8_t *items, uint8_t *buf, size_t count, size_t size, Comparator *cmp) {
-  if (count <= MS_SORT_INSERTION_MAX) {
+  if (count <= INSERTION_LIMIT) {
     insertion_sort(items, buf, count, size, cmp);
     return;
   }
@@ -102,7 +105,7 @@ void ms_sort_checked(uint8_t *items, size_t count, size_t size, MsSortCompare co
     return;
   }
   Comparator comparator = {.call = compare, .env = env, .stop = stop, .stopped = false};
-  if (count <= MS_SORT_INSERTION_MAX) {
+  if (count <= INSERTION_LIMIT) {
     _Alignas(16) uint8_t inline_spare[64];
     uint8_t *spare = size <= sizeof inline_spare ? inline_spare : ms_alloc(size);
     insertion_sort(items, spare, count, size, &comparator);

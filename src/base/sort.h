@@ -4,11 +4,6 @@
 
 #include "base/safe.h"
 
-/* Slices at most this long are insertion sorted by the merge sort, here and in the merge sort `sortgen` generates.
- * Measured on random Int and 24-byte records at 8 to 100000 elements: 8 to 24 are within noise of
- * each other; 4 is up to 35% slower on 8 elements and 32 up to 25% slower on 1000. */
-enum { MS_SORT_INSERTION_MAX = 12 };
-
 /* Compares two elements: negative when `a` sorts first. `env` is the caller's context. */
 typedef int64_t (*MsSortCompare)(uint8_t *env, const uint8_t *a, const uint8_t *b);
 /* Checked after each comparison when non-NULL; returning true stops the sort early while keeping every element
