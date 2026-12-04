@@ -587,7 +587,7 @@ test "lexer enforces MS1002 layout rules for mid-line tabs and lone carriage ret
 	)?
 
 	lone_cr := parse(0, "fn f() Void {\r\treturn\n}\n")
-	expect_equal(lone_cr.diags.length(), 1)?
+	expect_equal(lone_cr.diags.length(), 2)?
 	expect_true(not lone_cr.diags[0].has_end)?
 	expect_equal(
 		classify_diag(lone_cr.diags[0].phase, lone_cr.diags[0].message),
@@ -598,6 +598,7 @@ test "lexer enforces MS1002 layout rules for mid-line tabs and lone carriage ret
 			"tabs are allowed only in indentation"
 		)
 	)?
+	expect_true(lone_cr.diags[1].message.starts_with("unmatched closing delimiter '}'"))?
 }
 
 test "recovers after a parse error: one report per broken statement, in source order" {
@@ -696,4 +697,82 @@ test "closure, interface and type body mistakes get their own message" {
 		expect_equal(ast.diags.length(), 1)?
 		expect_true(ast.diags[0].message.starts_with(prefixes[i]))?
 	}
+}
+
+test "arm value must be its final expression" {
+	src := "fn f(x Int?) Int {\n    return match x {\n        n => {\n            n\n            n + 1\n        }\n        null => 0\n    }\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 1)?
+	expect_equal(ast.diags[0].message, "an arm value must be its final expression")?
+	expect_true(not ast.diags[0].has_end)?
+}
+
+test "bare fn block closure reports closure diagnostic" {
+	src := "fn run() Void {\n    start(fn {\n        work()\n    })\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 1)?
+	expect_true(
+		ast.diags[0].message.starts_with(
+			"a closure without parameter types is written without 'fn': x => { ... }"
+		)
+	)?
+}
+
+test "const declaration with type produces full rewrite fix" {
+	src := "const NAME: String = \"a\"\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 1)?
+	expect_true(ast.diags[0].has_fix)?
+	expect_equal(ast.diags[0].fix_replacement, "NAME: String :=")?
+	expect_equal(ast.diags[0].span.start, 0)?
+	expect_equal(ast.diags[0].span.end, 20)?
+}
+
+test "partial recovery splits declarations and blanks broken statements" {
+	unterm := parse(0, "fn broken(\nfn later(\n")
+	expect_equal(unterm.diags.length(), 2)?
+	expect_true(
+		unterm.diags[0].message.starts_with(
+			"unterminated delimiter '(' opened at line 1:10"
+		)
+	)?
+	expect_true(
+		unterm.diags[1].message.starts_with(
+			"unterminated delimiter '(' opened at line 2:9"
+		)
+	)?
+
+	indented := parse(0, "   type a struct {}\n   func b() { x(); y() }\n")
+	expect_equal(indented.diags.length(), 1)?
+	expect_true(
+		indented.diags[0].message.starts_with("unexpected source character ';'")
+	)?
+
+	lex_and_brace := parse(
+		0,
+		"test \"bad\" {\n    if not (\"\\q\" == \"\") {\n        work()\n    }\n}\n",
+	)
+	expect_equal(lex_and_brace.diags.length(), 2)?
+	expect_true(lex_and_brace.diags[0].message.starts_with("unknown text escape \\q"))?
+	expect_true(
+		lex_and_brace.diags[1].message.starts_with(
+			"unmatched closing delimiter '}'"
+		)
+	)?
+
+	mismatched := parse(
+		0,
+		"fn work() Int {\n    return f(\n        match? 0 {\n            _ => 1\n        }\n    )\n}\n",
+	)
+	expect_equal(mismatched.diags.length(), 2)?
+	expect_true(
+		mismatched.diags[0].message.starts_with(
+			"expected an expression, found '?'"
+		)
+	)?
+	expect_true(
+		mismatched.diags[1].message.starts_with(
+			"mismatched closing delimiter '}'"
+		)
+	)?
 }
