@@ -5,6 +5,7 @@
 import (
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
+	MIR_TY_FN_BASE,
 	MIR_TY_LIST_BASE,
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
@@ -28,6 +29,7 @@ export fn struct_field_unowned(st MirStruct, fi Int) Bool {
 fn owns_under(module MirModule, structs, enums List[Bool], ty UInt32) Bool {
 	if ty == MIR_TY_STRING or ty == MIR_TY_BYTES { return true }
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_PROMISE_BASE { return true }
+	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE { return true }
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
@@ -63,7 +65,7 @@ fn owns_under(module MirModule, structs, enums List[Bool], ty UInt32) Bool {
 
 fn struct_owns(module MirModule, structs, enums List[Bool], si Int) Bool {
 	st := module.structs[si]
-	if st.is_iface { return false }
+	if st.is_iface { return true }
 	if st.is_word { return true }
 
 	for fi in 0..st.field_types.length() {

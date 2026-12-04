@@ -5,6 +5,7 @@
 import (
 	STATIC_STR_TAG, align_shift, result_ok_type, type_layout from "./cl_abi.ms",
 	ClDataTable from "./cl_data.ms",
+	CL_BAND,
 	CL_BOR,
 	CL_EXPORT,
 	CL_EXT_NONE,
@@ -22,6 +23,7 @@ import (
 	CL_IREDUCE,
 	CL_ISUB,
 	CL_LOCAL,
+	CL_NE,
 	CL_NOTRAP_ALIGNED,
 	CL_SGT,
 	CL_SLT,
@@ -448,10 +450,24 @@ export fn emit_native_closure_bodies(b UInt64, var rt ClRt) String? {
 	if not rt.runtime { return null }
 
 	free_fn := rt_declare(rt, "msrt_free", [CL_I64], CL_NO_RET)
+	obj_drop_fn := rt_declare(rt, "msrt_obj_drop", [CL_I64], CL_NO_RET)
 	ms_cl_fn_begin(b, rt.closure_drop_id)
 
 	obj := ms_cl_block_param(b, ms_cl_entry(b), 0)
 	empty List[UInt32] := []
+	ep := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, obj, 32)
+	eb := ms_cl_binary(b, CL_BAND, ep, ms_cl_iconst(b, CL_I64, 1))
+	eh := ms_cl_icmp(b, CL_NE, eb, ms_cl_iconst(b, CL_I64, 0))
+	drop_blk := ms_cl_block_new(b)
+	done_blk := ms_cl_block_new(b)
+	ms_cl_brif(b, eh, drop_blk, empty, done_blk, empty)
+	ms_cl_enter(b, drop_blk)
+
+	env_obj := ms_cl_binary(b, CL_ISUB, ep, ms_cl_iconst(b, CL_I64, 17))
+	_od := ms_cl_call(b, obj_drop_fn, [env_obj], 0)
+	ms_cl_jump(b, done_blk, empty)
+	ms_cl_enter(b, done_blk)
+
 	_f := ms_cl_call(b, free_fn, [obj], 0)
 	ms_cl_ret(b, empty)
 	ms_cl_seal_all(b)
@@ -465,7 +481,8 @@ export fn emit_native_closure_bodies(b UInt64, var rt ClRt) String? {
 	robj := ms_cl_block_param(b, ent, 0)
 	id := ms_cl_block_param(b, ent, 1)
 	code := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, robj, 24)
-	env := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, robj, 32)
+	env_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, robj, 32)
+	env := ms_cl_binary(b, CL_BAND, env_raw, ms_cl_iconst(b, CL_I64, -2))
 	sig := ms_cl_sig_new(rt.c)
 	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
 	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)

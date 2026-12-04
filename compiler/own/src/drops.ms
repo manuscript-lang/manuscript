@@ -18,7 +18,7 @@ import (
 	FE_UNWIND,
 	Flow from "@flow/flow.ms",
 	HIR_NONE, HK_CALL, HirFunc, HirModule from "@hir/hir.ms",
-	is_fn_ty from "@hir/types.ms",
+	is_struct_ty, struct_idx from "@hir/types.ms",
 )
 
 // What the lowering needs to place the drops of one function.
@@ -41,14 +41,22 @@ export type DropPlan {
 	// local).
 	skip_closes List[UInt32]
 	cond_closes Map[UInt32, UInt32]
+	owned_boxes Set[UInt32]
+	owned_closures Set[UInt32]
 }
 
 // A local whose value this function frees: it owns its value (it is not a view of
 // another owner, and not a loop name), and a parameter only when taken with `move`.
-fn owns(func HirFunc, flow Flow, facts Facts, local Int) Bool {
+// Interface locals always own their heap box even when they view another owner's data.
+fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
 	if local < func.local_is_ptr.length() and func.local_is_ptr[local] { return false }
-	if flow.copies[local] or facts.alias[local].to_int() != local { return false }
-	if flow.item_after[local] >= 0 or is_fn_ty(func.local_types[local]) { return false }
+
+	lty := func.local_types[local]
+	iface := is_struct_ty(lty) and hir.structs[struct_idx(lty)].is_iface
+	if flow.copies[local] or (not iface and facts.alias[local].to_int() != local) {
+		return false
+	}
+	if flow.item_after[local] >= 0 { return false }
 
 	if local < func.param_names.length() {
 		if local < func.param_is_var.length() and func.param_is_var[local] { return false }
@@ -86,7 +94,7 @@ export fn plan_drops(
 	parks List[Bool],
 ) DropPlan {
 	locals := flow.places.locals
-	owners := (0..locals).map(l => owns(func, flow, facts, l))
+	owners := (0..locals).map(l => owns(hir, func, flow, facts, l))
 	var ends = List[DropSite]()
 	var sets = List[DropSite]()
 	var unwinds = List[DropSite]()
@@ -225,6 +233,8 @@ export fn plan_drops(
 		owner_locals: owners,
 		skip_closes: skips,
 		cond_closes: conds,
+		owned_boxes: flow.owned_boxes.clone(),
+		owned_closures: flow.owned_closures.clone(),
 	)
 }
 

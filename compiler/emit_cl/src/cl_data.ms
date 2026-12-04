@@ -17,13 +17,15 @@ import (
 	ms_cl_declare_func,
 	ms_cl_define_data,
 	ms_cl_sig_new,
-	ms_cl_sig_param from "./cl_ffi.ms",
+	ms_cl_sig_param,
+	ms_cl_sig_ret from "./cl_ffi.ms",
 	described_kinds, described_type from "@mir/described.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
+	MIR_TY_FN_BASE,
 	MIR_TY_INT,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
@@ -267,6 +269,33 @@ export fn shape_table_data_id(dt ClDataTable, ty UInt32) UInt32 {
 	return dt.shape_data.get(ty) or dt.desc_int
 }
 
+fn has_mir_func(module MirModule, name String) Bool {
+	for f in module.funcs {
+		if f.name == name and not f.is_extern and not f.blocks.is_empty() { return true }
+	}
+	return false
+}
+
+fn declare_local_void1(c UInt64, name String) UInt32 {
+	sig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+	return ms_cl_declare_func(c, name, sig, CL_LOCAL)
+}
+
+fn declare_local_void2(c UInt64, name String) UInt32 {
+	sig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+	return ms_cl_declare_func(c, name, sig, CL_LOCAL)
+}
+
+fn declare_local_i64_1(c UInt64, name String) UInt32 {
+	sig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_ret(c, sig, CL_I64, CL_EXT_NONE)
+	return ms_cl_declare_func(c, name, sig, CL_LOCAL)
+}
+
 fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) Void {
 	if ty < MIR_TY_PROMISE_BASE { return }
 	if dt.desc_extra.contains(ty) { return }
@@ -275,7 +304,28 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 	did := ms_cl_declare_data(c, f".desc_ty.{ty}", CL_LOCAL, false, false)
 	dt.desc_extra[ty] = did
 
-	if ty >= MIR_TY_NULLABLE_BASE and type_needs_drop(module, ty) {
+	if (
+		ty >= MIR_TY_FN_BASE
+		and ty < MIR_TY_NULLABLE_BASE
+		and has_mir_func(module, "__fn_slot_drop")
+	) {
+		dfid := declare_local_void1(c, "ms_fn___fn_slot_drop")
+		define_type_desc_glue(
+			c,
+			did,
+			lay.size,
+			lay.align,
+			10,
+			false,
+			0,
+			false,
+			0,
+			true,
+			dfid,
+			false,
+			0,
+		)
+	} else if ty >= MIR_TY_NULLABLE_BASE and type_needs_drop(module, ty) {
 		register_glue_fns(c, dt, ty)
 
 		dfid := dt.drop_fns.get(ty) or 0
@@ -455,9 +505,34 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			sz UInt32 := if st.is_iface { 16 } else { lay.size }
 			al UInt32 := if st.is_iface { 8 } else { lay.align }
 
-			if st.is_word {
+			if st.is_iface {
+				idrop := f"__iface_drop_{si}"
+				icopy := f"__iface_copy_{si}"
+
+				if has_mir_func(module, idrop) and has_mir_func(module, icopy) {
+					dfid := declare_local_void1(c, f"ms_fn_{idrop}")
+					cfid := declare_local_void2(c, f"ms_fn_{icopy}")
+					define_type_desc_glue(
+						c,
+						did,
+						16,
+						8,
+						10,
+						false,
+						0,
+						false,
+						0,
+						true,
+						dfid,
+						true,
+						cfid,
+					)
+				} else {
+					define_type_desc(c, did, 16, 8, 6, false, 0, false, 0)
+				}
+			} else if st.is_word {
 				define_type_desc(c, did, sz, al, 5, false, 0, false, 0)
-			} else if not st.is_iface and struct_needs_drop(module, si) {
+			} else if struct_needs_drop(module, si) {
 				sty := MIR_TY_STRUCT_BASE + (si.to_uint32() or 0)
 				register_glue_fns(c, dt, sty)
 
@@ -692,11 +767,36 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				raddends.append(0)
 			}
 
-			vlen UInt32 := if iface.iface_methods.is_empty() {
-				8
-			} else {
-				(iface.iface_methods.length() * 8).to_uint32() or 8
+			nm := iface.iface_methods.length()
+			drop_name := f"__idrop_{cty}"
+			copy_name := f"__icopy_{cty}"
+			bcopy_name := f"__ibcopy_{cty}"
+
+			if has_mir_func(module, drop_name) {
+				dfid := declare_local_void1(c, f"ms_fn_{drop_name}")
+				roffs.append((nm * 8).to_uint32() or 0)
+				rkinds.append(CL_RELOC_FUNC)
+				rtargets.append(dfid)
+				raddends.append(0)
 			}
+
+			if has_mir_func(module, copy_name) {
+				cfid := declare_local_i64_1(c, f"ms_fn_{copy_name}")
+				roffs.append(((nm + 1) * 8).to_uint32() or 0)
+				rkinds.append(CL_RELOC_FUNC)
+				rtargets.append(cfid)
+				raddends.append(0)
+			}
+
+			if has_mir_func(module, bcopy_name) {
+				bfid := declare_local_i64_1(c, f"ms_fn_{bcopy_name}")
+				roffs.append(((nm + 2) * 8).to_uint32() or 0)
+				rkinds.append(CL_RELOC_FUNC)
+				rtargets.append(bfid)
+				raddends.append(0)
+			}
+
+			vlen UInt32 := ((nm + 3) * 8).to_uint32() or 24
 			vid := ms_cl_declare_data(
 				c,
 				f".vtable.{cty}.{isid}",

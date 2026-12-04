@@ -145,6 +145,7 @@ import (
 	rt_declare,
 	rt_fmod,
 	rt_fmodf,
+	rt_free,
 	rt_malloc,
 	sort_thunk from "./cl_rt.ms",
 	MS_HDR_UNWINDING,
@@ -195,6 +196,9 @@ import (
 	MOP_BIT_SSHR,
 	MOP_BIT_USHR,
 	MOP_BIT_XOR,
+	MOP_BOX_COPY_DEEP,
+	MOP_BOX_COPY_SHALLOW,
+	MOP_BOX_FREE,
 	MOP_BRIF,
 	MOP_BYTES_DECODE_UTF8,
 	MOP_BYTES_INDEX_OF_BYTE,
@@ -202,6 +206,8 @@ import (
 	MOP_CALL,
 	MOP_CAST,
 	MOP_CLOSURE,
+	MOP_CLOSURE_BORROW,
+	MOP_CLOSURE_SLOT_DROP,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
 	MOP_CMP_GT,
@@ -213,6 +219,7 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_ENV_PAYLOAD,
 	MOP_FABS,
 	MOP_FCEIL,
 	MOP_FCONST,
@@ -223,8 +230,12 @@ import (
 	MOP_FLOAT_TO_STR,
 	MOP_FSQRT,
 	MOP_ICONST,
+	MOP_IFACE_BORROW,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_IFACE_OWN,
+	MOP_IFACE_SLOT_COPY,
+	MOP_IFACE_SLOT_DROP,
 	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
@@ -2170,7 +2181,8 @@ fn emit_indirect_call(
 	b := cx.b
 	closure := cx.vals[a.to_int()]
 	fn_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 0)
-	env_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+	env_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, closure, 8)
+	env_ptr := ms_cl_binary(b, CL_BAND, env_raw, ms_cl_iconst(b, CL_I64, -2))
 	ex := bv.to_int()
 	argc := f.extra[ex].to_int()
 	sig := ms_cl_sig_new(c)
@@ -2854,6 +2866,194 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_IFACE_BORROW {
+		src := cx.vals[a.to_int()]
+		dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 0)
+		vt := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 8)
+		vtb := ms_cl_binary(b, CL_BOR, vt, ms_cl_iconst(b, CL_I64, 1))
+		fp := alloc_slot_addr(b, module, ty)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, dp, fp, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, vtb, fp, 8)
+		cx.vals[i] = fp
+		return
+	}
+
+	if op == MOP_IFACE_OWN {
+		isid := (ty - MIR_TY_STRUCT_BASE).to_int()
+		nm := module.structs[isid].iface_methods.length()
+		src := cx.vals[a.to_int()]
+		dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 0)
+		vt_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 8)
+		vt := ms_cl_binary(b, CL_BAND, vt_raw, ms_cl_iconst(b, CL_I64, -2))
+		bfn := ms_cl_load_mem(
+			b,
+			CL_I64,
+			CL_NOTRAP_ALIGNED,
+			vt,
+			((nm + 2) * 8).to_int32() or 0,
+		)
+		sig := ms_cl_sig_new(rt.c)
+		ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_ret(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+		new_dp := ms_cl_call_indirect(b, sig, bfn, [dp], 1)[0]
+		vtb := ms_cl_binary(b, CL_BOR, vt, ms_cl_iconst(b, CL_I64, 1))
+		fp := alloc_slot_addr(b, module, ty)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, new_dp, fp, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, vtb, fp, 8)
+		cx.vals[i] = fp
+		return
+	}
+
+	if op == MOP_IFACE_SLOT_DROP {
+		isid := bv.to_int()
+		nm := module.structs[isid].iface_methods.length()
+		slot := cx.vals[a.to_int()]
+		dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, slot, 0)
+		vt_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, slot, 8)
+		empty := List[UInt32]()
+		nn := ms_cl_icmp(b, CL_NE, dp, ms_cl_iconst(b, CL_I64, 0))
+		go_blk := ms_cl_block_new(b)
+		own_blk := ms_cl_block_new(b)
+		bor_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		ms_cl_brif(b, nn, go_blk, empty, done_blk, empty)
+		ms_cl_enter(b, go_blk)
+
+		tag := ms_cl_binary(b, CL_BAND, vt_raw, ms_cl_iconst(b, CL_I64, 1))
+		is_own := ms_cl_icmp(b, CL_EQ, tag, ms_cl_iconst(b, CL_I64, 0))
+		ms_cl_brif(b, is_own, own_blk, empty, bor_blk, empty)
+		ms_cl_enter(b, own_blk)
+
+		dfn := ms_cl_load_mem(
+			b,
+			CL_I64,
+			CL_NOTRAP_ALIGNED,
+			vt_raw,
+			(nm * 8).to_int32() or 0,
+		)
+		sig := ms_cl_sig_new(rt.c)
+		ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+		_r := ms_cl_call_indirect(b, sig, dfn, [dp], 0)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, bor_blk)
+
+		_fr := ms_cl_call(b, rt_free(rt), [dp], 0)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+		return
+	}
+
+	if op == MOP_IFACE_SLOT_COPY {
+		isid := (ty - MIR_TY_STRUCT_BASE).to_int()
+		nm := module.structs[isid].iface_methods.length()
+		src := cx.vals[a.to_int()]
+		dst := cx.vals[bv.to_int()]
+		dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 0)
+		vt_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 8)
+		empty := List[UInt32]()
+		nn := ms_cl_icmp(b, CL_NE, dp, ms_cl_iconst(b, CL_I64, 0))
+		go_blk := ms_cl_block_new(b)
+		null_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		ms_cl_brif(b, nn, go_blk, empty, null_blk, empty)
+		ms_cl_enter(b, null_blk)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, dp, dst, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, vt_raw, dst, 8)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, go_blk)
+
+		vt := ms_cl_binary(b, CL_BAND, vt_raw, ms_cl_iconst(b, CL_I64, -2))
+		tag := ms_cl_binary(b, CL_BAND, vt_raw, ms_cl_iconst(b, CL_I64, 1))
+		is_own := ms_cl_icmp(b, CL_EQ, tag, ms_cl_iconst(b, CL_I64, 0))
+		off := ms_cl_select(
+			b,
+			is_own,
+			ms_cl_iconst(b, CL_I64, (nm + 1) * 8),
+			ms_cl_iconst(b, CL_I64, (nm + 2) * 8),
+		)
+		slot_addr := ms_cl_binary(b, CL_IADD, vt, off)
+		cfn := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, slot_addr, 0)
+		sig := ms_cl_sig_new(rt.c)
+		ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_ret(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+		new_dp := ms_cl_call_indirect(b, sig, cfn, [dp], 1)[0]
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, new_dp, dst, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, vt_raw, dst, 8)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+		return
+	}
+
+	if op == MOP_CLOSURE_SLOT_DROP {
+		slot := cx.vals[a.to_int()]
+		ep := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, slot, 8)
+		eb := ms_cl_binary(b, CL_BAND, ep, ms_cl_iconst(b, CL_I64, 1))
+		eh := ms_cl_icmp(b, CL_NE, eb, ms_cl_iconst(b, CL_I64, 0))
+		empty := List[UInt32]()
+		drop_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		ms_cl_brif(b, eh, drop_blk, empty, done_blk, empty)
+		ms_cl_enter(b, drop_blk)
+
+		env_obj := ms_cl_binary(b, CL_ISUB, ep, ms_cl_iconst(b, CL_I64, 17))
+
+		if module.uses_runtime {
+			dfn := rt_declare(rt, "msrt_obj_drop", [CL_I64], CL_NO_RET)
+			_r := ms_cl_call(b, dfn, [env_obj], 0)
+		} else {
+			dfp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, env_obj, 8)
+			sig := ms_cl_sig_new(rt.c)
+			ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+			_r := ms_cl_call_indirect(b, sig, dfp, [env_obj], 0)
+		}
+
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+		return
+	}
+
+	if op == MOP_BOX_FREE {
+		_fr := ms_cl_call(b, rt_free(rt), [cx.vals[a.to_int()]], 0)
+		return
+	}
+
+	if op == MOP_BOX_COPY_DEEP or op == MOP_BOX_COPY_SHALLOW {
+		cty := bv
+		lay := type_layout(module, cty)
+		alloc_sz UInt32 := if lay.size == 0 { 1 } else { lay.size }
+		new_p := ms_cl_call(
+			b,
+			rt_malloc(rt),
+			[ms_cl_iconst(b, CL_I64, alloc_sz.to_int())],
+			1,
+		)[0]
+
+		if (
+			op == MOP_BOX_COPY_DEEP
+			and type_needs_drop(module, cty)
+			and module.uses_runtime
+		) {
+			desc := ms_cl_data_addr(b, type_desc_data_id(dt, cty))
+			cfn := rt_declare(rt, "msrt_slot_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+			_r := ms_cl_call(b, cfn, [desc, cx.vals[a.to_int()], new_p], 0)
+		} else if lay.size > 0 {
+			ms_cl_copy(b, new_p, cx.vals[a.to_int()], lay.size)
+		}
+
+		cx.vals[i] = new_p
+		return
+	}
+
+	if op == MOP_ENV_PAYLOAD {
+		ep := ptr_add_const(b, cx.vals[a.to_int()], 16)
+		cx.vals[i] = load_val(b, module, ty, ep, 0)
+		return
+	}
+
 	if op == MOP_STACK_LOW {
 		// The limit is the word at the end of the stack's region, which is aligned to
 		// its size, so one mask of the stack pointer finds it.
@@ -2886,7 +3086,8 @@ export fn emit_inst(
 		fn_id := rt_declare(rt, "msrt_task_grow", [CL_I64, CL_I64], CL_NO_RET)
 		clo := cx.vals[a.to_int()]
 		fp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, clo, 0)
-		ep := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, clo, 8)
+		ep_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, clo, 8)
+		ep := ms_cl_binary(b, CL_BAND, ep_raw, ms_cl_iconst(b, CL_I64, -2))
 		_r := ms_cl_call(b, fn_id, [fp, ep], 0)
 		return
 	}
@@ -2913,18 +3114,66 @@ export fn emit_inst(
 		} else {
 			ety := f.tys[bv.to_int()]
 			lay := type_layout(module, ety)
-			size UInt32 := if lay.size == 0 { 1 } else { lay.size }
-			rets := ms_cl_call(
-				b,
-				rt_malloc(rt),
-				[ms_cl_iconst(b, CL_I64, size.to_int())],
-				1,
-			)
-			store_val(b, module, ety, cx.vals[bv.to_int()], rets[0], 0)
-			ms_cl_store(b, CL_NOTRAP_ALIGNED, rets[0], slot, 8)
+			total := 16 + lay.size.to_int()
+			obj := ms_cl_call(b, rt_malloc(rt), [ms_cl_iconst(b, CL_I64, total)], 1)[0]
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), obj, 0)
+
+			dname := f"__env_drop_{ety}"
+			var daddr = ms_cl_iconst(b, CL_I64, 0)
+
+			for fi in 0..module.funcs.length() {
+				if (
+					module.funcs[fi].name == dname
+					and not module.funcs[fi].is_extern
+					and not module.funcs[fi].blocks.is_empty()
+				) {
+					daddr = ms_cl_func_addr(b, cx.fn_ids[fi])
+					break
+				}
+			}
+
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, daddr, obj, 8)
+
+			ep := ptr_add_const(b, obj, 16)
+			store_val(b, module, ety, cx.vals[bv.to_int()], ep, 0)
+
+			tagged := ms_cl_binary(b, CL_BOR, ep, ms_cl_iconst(b, CL_I64, 1))
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, tagged, slot, 8)
 		}
 
 		cx.vals[i] = slot
+		return
+	}
+
+	if op == MOP_CLOSURE_BORROW {
+		clo := cx.vals[a.to_int()]
+		ep := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, clo, 8)
+		eb := ms_cl_binary(b, CL_BAND, ep, ms_cl_iconst(b, CL_I64, 1))
+		eh := ms_cl_icmp(b, CL_NE, eb, ms_cl_iconst(b, CL_I64, 0))
+		empty := List[UInt32]()
+		set_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		ms_cl_brif(b, eh, set_blk, empty, done_blk, empty)
+		ms_cl_enter(b, set_blk)
+
+		var faddr = ms_cl_iconst(b, CL_I64, 0)
+
+		for fi in 0..module.funcs.length() {
+			if (
+				module.funcs[fi].name == "__env_free"
+				and not module.funcs[fi].is_extern
+				and not module.funcs[fi].blocks.is_empty()
+			) {
+				faddr = ms_cl_func_addr(b, cx.fn_ids[fi])
+				break
+			}
+		}
+
+		drop_slot := ms_cl_binary(b, CL_ISUB, ep, ms_cl_iconst(b, CL_I64, 9))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, faddr, drop_slot, 0)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+		cx.vals[i] = clo
 		return
 	}
 
@@ -2941,7 +3190,8 @@ export fn emit_inst(
 		mf := module.funcs[fid.to_int()]
 		iface_ptr := cx.vals[a.to_int()]
 		data_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, iface_ptr, 0)
-		vt_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, iface_ptr, 8)
+		vt_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, iface_ptr, 8)
+		vt_ptr := ms_cl_binary(b, CL_BAND, vt_raw, ms_cl_iconst(b, CL_I64, -2))
 		fn_ptr := ms_cl_load_mem(
 			b,
 			CL_I64,

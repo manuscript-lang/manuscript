@@ -135,7 +135,12 @@ import (
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
-	TY_VOID, is_fn_ty from "@hir/types.ms",
+	TY_VOID,
+	is_fn_ty,
+	is_nullable_ty,
+	is_struct_ty,
+	nullable_inner,
+	struct_idx from "@hir/types.ms",
 )
 
 // What an event does to its place.
@@ -196,6 +201,10 @@ export type Flow {
 	// The statements that store a call's `&` result in a `var` or a field: the stored
 	// value would outlive the borrow.
 	held_borrows List[UInt32] = []
+	// `HK_IFACE_BOX` nodes that own (and must drop/close) their concrete payload.
+	owned_boxes Set[UInt32] = Set[UInt32]()
+	// `HK_CLOSURE` nodes that own (and must drop/close) their captured fields.
+	owned_closures Set[UInt32] = Set[UInt32]()
 }
 
 // The block control reaches by returning; it has no events.
@@ -229,6 +238,8 @@ type Builder {
 	entry_views List[UInt32] = []
 	// The closure each local holds.
 	closure_of Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	// Per callee and parameter: whether a `fn`-typed parameter transfers ownership.
+	fn_takes List[List[Bool]] = []
 }
 
 fn var Builder.new_block() Int {
@@ -312,6 +323,11 @@ fn var Builder.place_of(id UInt32) UInt32 {
 }
 
 // Visits an operand: a named place is read, taken or changed, anything else is
+fn is_iface_or_opt_iface(hir HirModule, ty UInt32) Bool {
+	t := if is_nullable_ty(ty) { nullable_inner(ty) } else { ty }
+	return is_struct_ty(t) and hir.structs[struct_idx(t)].is_iface
+}
+
 // evaluated and its operands used the same way. Whether `id` makes a value of its own
 // (a call's result, a literal, a copy) rather than naming one that already has an
 // owner.
@@ -322,6 +338,10 @@ fn var Builder.fresh(id UInt32) Bool {
 	if tag == HK_CALL {
 		callee := self.hir.lhs(id).to_int()
 		if callee >= self.hir.funcs.length() { return false }
+
+		// Every call returning an interface (or `&Iface` / `&Iface?`) hands back a
+		// freshly boxed interface value that the caller drops.
+		if is_iface_or_opt_iface(self.hir, self.hir.ty(id)) { return true }
 
 		// A lender hands back the fresh value it was given: that is the result.
 		lent := self.lent_arg(id)
@@ -339,10 +359,16 @@ fn var Builder.fresh(id UInt32) Bool {
 		return not type_looks(self.hir, self.hir.ty(id))
 	}
 	if tag == HK_RES_ERR { return not self.cloned[id.to_int()] }
-	if tag == HK_CLOSURE { return self.hir.rhs(id) != HIR_NONE }
+
+	if tag == HK_CLOSURE {
+		env := self.hir.rhs(id)
+		return env != HIR_NONE and self.hir.tag(env) != HK_LOCAL_ADDR
+	}
 
 	// A method of an interface that answers a `&` borrow hands back no new value.
 	if tag == HK_IFACE_CALL {
+		if is_iface_or_opt_iface(self.hir, self.hir.ty(id)) { return true }
+
 		fid := self.hir.extra[self.hir.rhs(id).to_int() + 1].to_int()
 		if fid >= self.hir.funcs.length() { return true }
 
@@ -354,6 +380,7 @@ fn var Builder.fresh(id UInt32) Bool {
 
 	return (
 		tag == HK_INDIRECT_CALL
+		or tag == HK_IFACE_BOX
 		or tag == HK_LIST_LIT
 		or tag == HK_LIST_NEW
 		or tag == HK_LIST_FILTER
@@ -389,6 +416,8 @@ fn var Builder.fresh(id UInt32) Bool {
 // The argument of the call `id` that comes back whole as its `&` result (the first one
 // that is not a copy), or -1 when the result does not look at an argument.
 fn Builder.lent_arg(id UInt32) Int {
+	if is_iface_or_opt_iface(self.hir, self.hir.ty(id)) { return -1 }
+
 	callee := self.hir.lhs(id).to_int()
 	if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow {
 		return -1
@@ -522,6 +551,10 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 	rhs := self.hir.rhs(id)
 	if rhs == HIR_NONE { return }
 
+	if use == USE_TAKE {
+		self.flow.owned_closures.add(id)
+	}
+
 	if self.hir.tag(rhs) != HK_STRUCT_INIT {
 		self.operand(rhs, USE_READ)
 		return
@@ -649,6 +682,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	) {
 		// A copy of the value takes nothing from its source.
 		kept := use == USE_TAKE and not self.cloned[id.to_int()]
+		if tag == HK_IFACE_BOX and kept { self.flow.owned_boxes.add(id) }
 		self.operand(lhs, if kept { USE_TAKE } else { USE_READ })
 		return
 	}
@@ -861,15 +895,36 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		} else {
 			List[UInt32]()
 		}
+		is_ext := callee < self.hir.funcs.length() and self.hir.funcs[callee].is_extern
 
 		for i in 0..count {
 			// An argument is borrowed unless its parameter is declared `move`.
 			takes := i < modes.length() and modes[i] == 1
 			arg := self.hir.extra[ex + 1 + i]
+			fn_taken := (
+				callee < self.fn_takes.length()
+				and i < self.fn_takes[callee].length()
+				and self.fn_takes[callee][i]
+			)
 
 			// A fresh value given to a lender becomes its result.
 			handed := i == self.lent_arg(id) and self.fresh(arg)
-			how := if takes or handed { USE_TAKE } else { USE_READ }
+
+			if fn_taken and not takes and not is_ext {
+				// Callee (e.g. `promise(() => ...)`) transfers the closure envelope
+				// to its runtime wrapper while borrowing captures in place: do not
+				// emit `FE_TEMP` in the caller.
+				if self.hir.tag(arg) == HK_CLOSURE {
+					self.expr(arg, USE_READ)
+				} else {
+					self.operand(arg, USE_READ)
+				}
+
+				self.run(arg)
+				continue
+			}
+
+			how := if takes or handed or fn_taken { USE_TAKE } else { USE_READ }
 			self.operand(arg, how)
 			self.run(arg)
 		}
@@ -1771,6 +1826,7 @@ export fn build(
 	move cloned List[Bool],
 	hold mutates Map[UInt32, List[UInt32]],
 	closure_at UInt32,
+	fn_takes List[List[Bool]] = [],
 ) Flow {
 	var b = Builder(
 		hir: hir,
@@ -1801,6 +1857,7 @@ export fn build(
 		close_of: close_map(hir),
 		mutates: mutates.clone(),
 		closure_at: closure_at,
+		fn_takes: fn_takes.clone(),
 	)
 	void b.new_block()
 	void b.new_block()

@@ -73,6 +73,10 @@ export type FnOwnFacts {
 	temp_nodes List[UInt32] = []
 	// The consumers that keep a copy of a value that stays with its owner.
 	copy_nodes List[UInt32] = []
+	// `HK_IFACE_BOX` nodes that own their concrete payload (drop/close + free).
+	owned_boxes Set[UInt32] = Set[UInt32]()
+	// `HK_CLOSURE` nodes that own their captured fields (drop/close + free).
+	owned_closures Set[UInt32] = Set[UInt32]()
 }
 
 export type OwnResult {
