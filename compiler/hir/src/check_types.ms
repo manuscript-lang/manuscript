@@ -27,6 +27,7 @@ import (
 	TY_NULL,
 	TY_SET_BASE,
 	TY_UINT8,
+	TY_VOID,
 	enum_idx,
 	fn_ty_idx,
 	is_enum_ty,
@@ -486,19 +487,31 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 		if cx.hir.tag(node) == HK_RES_ERR {
 			err_ty := cx.result_err(expected)
 			inner := coerce_expr(cx, cx.hir.lhs(node), err_ty, span.clone())
-			return cx.hir.add_node(HK_RES_ERR, expected, inner, 0, span)
+			if cx.hir.ty(inner) == err_ty {
+				return cx.hir.add_node(HK_RES_ERR, expected, inner, 0, span)
+			}
+
+			return node
 		}
 
 		ok_ty := cx.result_ok(expected)
 
 		if cx.hir.tag(node) == HK_RES_OK {
-			inner := coerce_expr(cx, cx.hir.lhs(node), ok_ty, span.clone())
-			return cx.hir.add_node(HK_RES_OK, expected, inner, 0, span)
-		}
+			raw_inner := cx.hir.lhs(node)
 
-		coerced := coerce_expr(cx, node, ok_ty, span.clone())
-		if cx.hir.ty(coerced) == ok_ty {
-			return cx.hir.add_node(HK_RES_OK, expected, coerced, 0, span)
+			if raw_inner == HIR_NONE {
+				if ok_ty == TY_VOID {
+					return cx.hir.add_node(HK_RES_OK, expected, HIR_NONE, 0, span)
+				}
+				return node
+			}
+
+			inner := coerce_expr(cx, raw_inner, ok_ty, span.clone())
+			if cx.hir.ty(inner) == ok_ty {
+				return cx.hir.add_node(HK_RES_OK, expected, inner, 0, span)
+			}
+
+			return node
 		}
 
 		return node
