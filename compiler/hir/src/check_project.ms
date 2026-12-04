@@ -208,24 +208,38 @@ fn check_bounds(var cx Checker, mod Module) Void {
 
 		if not names.is_empty() {
 			infos := mod.ast.type_param_info(decl)
+			recv_cnt := if tag == NK_FN_DECL {
+				mod.ast.receiver_type_param_count(decl)
+			} else {
+				0
+			}
 			var seen = Set[String]()
 
 			for idx in 0..infos.length() {
 				info := infos[idx]
-				if seen.contains(info.name) or is_intrinsic_type_param(info.name) {
-					cx.report(
-						type_param_span(
-							mod.source,
-							mod.ast.name_span(decl).end,
-							mod.ast.span(decl).file,
-							idx,
-							info.name,
-						),
-						"MS2001",
-						f"duplicate or intrinsic type parameter {info.name}; choose a different type parameter name",
-					)
+
+				if idx < recv_cnt {
+					if not is_intrinsic_type_param(info.name) {
+						seen.add(info.name.clone())
+					}
+				} else {
+					if seen.contains(info.name) or is_intrinsic_type_param(info.name) {
+						cx.report(
+							type_param_span(
+								mod.source,
+								mod.ast.name_span(
+									decl
+								).end,
+								mod.ast.span(decl).file,
+								idx,
+								info.name,
+							),
+							"MS2001",
+							f"duplicate or intrinsic type parameter {info.name}; choose a different type parameter name",
+						)
+					}
+					seen.add(info.name.clone())
 				}
-				seen.add(info.name.clone())
 
 				for bound in info.bounds {
 					if mod.ast.tag(

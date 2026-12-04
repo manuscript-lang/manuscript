@@ -57,6 +57,7 @@ export NK_TYPE_FN UInt8 := 61  // a=extra_idx -> [param_count, params...], b=ret
 // Unary ops
 export UOP_NEG UInt32 := 1
 export UOP_NOT UInt32 := 2
+export UOP_POS UInt32 := 3
 // Binary ops
 export BOP_ADD UInt32 := 1
 export BOP_SUB UInt32 := 2

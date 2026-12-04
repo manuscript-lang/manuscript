@@ -18,7 +18,7 @@ import (
 	HK_RES_ERR,
 	HK_RES_OK from "./hir.ms",
 	member_names from "./member_hint.ms",
-	declared_name from "./type_show.ms",
+	declared_name, type_show from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
 	TY_BYTES,
@@ -26,9 +26,15 @@ import (
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
+	TY_INT16,
+	TY_INT32,
+	TY_INT8,
 	TY_NEVER,
 	TY_NULL,
 	TY_SET_BASE,
+	TY_UINT16,
+	TY_UINT32,
+	TY_UINT64,
 	TY_UINT8,
 	TY_VOID,
 	enum_idx,
@@ -497,6 +503,151 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 	return true
 }
 
+export fn raw_literal_text(cx Checker, span Span) String {
+	f := span.file.to_int()
+	if f < 0 or f >= cx.sources.length() { return "" }
+
+	src := cx.sources[f]
+	s := span.start.to_int()
+	e := span.end.to_int()
+	if s < 0 or e <= s or e > src.length() { return "" }
+
+	return src.slice(s, e).replace("_", "").trim().clone()
+}
+
+fn strip_leading_zeros(s String) String {
+	var i = 0
+	while i + 1 < s.length() and s.slice(i, i + 1) == "0" {
+		i += 1
+	}
+	return s.slice(i, s.length())
+}
+
+fn unsigned_str_gt(a, b String) Bool {
+	na := strip_leading_zeros(a)
+	nb := strip_leading_zeros(b)
+	if na.length() != nb.length() { return na.length() > nb.length() }
+
+	return na > nb
+}
+
+export fn int_lit_exceeds_i64(raw String) Bool {
+	if raw.is_empty() or raw.starts_with(
+		"-"
+	) { return false }
+
+	if raw.starts_with("0x") or raw.starts_with("0X") {
+		d := strip_leading_zeros(raw.slice(2, raw.length()))
+		if d.length() > 16 { return true }
+		if d.length() < 16 { return false }
+
+		first := d.slice(0, 1)
+		return first >= "8"
+	}
+
+	if raw.starts_with("0b") or raw.starts_with("0B") {
+		return strip_leading_zeros(raw.slice(2, raw.length())).length() > 63
+	}
+	if raw.starts_with("0o") or raw.starts_with("0O") {
+		return strip_leading_zeros(raw.slice(2, raw.length())).length() > 21
+	}
+
+	return unsigned_str_gt(raw, "9223372036854775807")
+}
+
+fn int_lit_exceeds_u64(raw String) Bool {
+	if raw.is_empty() or raw.starts_with(
+		"-"
+	) { return false }
+	if raw.starts_with("0x") or raw.starts_with("0X") {
+		return strip_leading_zeros(raw.slice(2, raw.length())).length() > 16
+	}
+	if raw.starts_with("0b") or raw.starts_with("0B") {
+		return strip_leading_zeros(raw.slice(2, raw.length())).length() > 64
+	}
+
+	if raw.starts_with("0o") or raw.starts_with("0O") {
+		d := strip_leading_zeros(raw.slice(2, raw.length()))
+		if d.length() != 22 { return d.length() > 22 }
+
+		return d > "1777777777777777777777"
+	}
+
+	return unsigned_str_gt(raw, "18446744073709551615")
+}
+
+fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span) Void {
+	if expected == TY_INT { return }
+
+	if expected == TY_UINT64 {
+		raw := raw_literal_text(cx, span)
+
+		if raw.starts_with("-") or (raw.is_empty() and v < 0) {
+			cx.report(
+				span.clone(),
+				"MS3070",
+				f"literal {v} is out of range for UInt64; use a value between 0 and 18446744073709551615",
+			)
+		} else if not raw.is_empty() and int_lit_exceeds_u64(raw) {
+			cx.report(
+				span.clone(),
+				"MS3070",
+				f"literal {raw} is out of range for UInt64; use a value between 0 and 18446744073709551615",
+			)
+		}
+
+		return
+	}
+
+	var lo = 0
+	var hi = 0
+
+	if expected == TY_INT8 {
+		lo = -128
+		hi = 127
+	} else if expected == TY_INT16 {
+		lo = -32768
+		hi = 32767
+	} else if expected == TY_INT32 {
+		lo = -2147483648
+		hi = 2147483647
+	} else if expected == TY_UINT8 {
+		lo = 0
+		hi = 255
+	} else if expected == TY_UINT16 {
+		lo = 0
+		hi = 65535
+	} else if expected == TY_UINT32 {
+		lo = 0
+		hi = 4294967295
+	} else {
+		return
+	}
+
+	if v < lo or v > hi {
+		cx.report(
+			span.clone(),
+			"MS3070",
+			f"literal {v} is out of range for {type_show(cx.hir, expected)}; use a value between {lo} and {hi}",
+		)
+	}
+}
+
+fn check_float32_lit_range(var cx Checker, text String, span Span) Void {
+	parsed := text.replace("_", "").parse_float()
+	if (
+		parsed == null
+		or parsed > 3.4028234663852886e38
+		or parsed < -3.4028234663852886e38
+	) {
+		cx.report(
+			span.clone(),
+			"MS3070",
+			"Float literal is outside finite binary32 range; use a smaller magnitude (about 3.4e38 at most)",
+		)
+	}
+}
+
 export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UInt32 {
 	if node == HIR_NONE or expected == TY_ERROR { return node }
 
@@ -522,6 +673,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 		and expected == TY_FLOAT32
 		and cx.hir.tag(node) == HK_FLOAT_LIT
 	) {
+		check_float32_lit_range(cx, cx.hir.strings.get(cx.hir.lhs(node)), span)
 		return cx.hir.add_node(HK_CAST, TY_FLOAT32, node, 0, span)
 	}
 
@@ -648,11 +800,18 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 	}
 
 	if cx.hir.tag(node) == HK_INT_LIT and is_int_type(expected) {
+		v := cx.hir.ints[cx.hir.lhs(node).to_int()]
+		check_int_lit_range(cx, v, expected, span)
 		return cx.hir.add_node(HK_INT_LIT, expected, cx.hir.lhs(node), 0, span)
 	}
+
 	if cx.hir.tag(node) == HK_FLOAT_LIT and is_float_type(expected) {
+		if expected == TY_FLOAT32 {
+			check_float32_lit_range(cx, cx.hir.strings.get(cx.hir.lhs(node)), span)
+		}
 		return cx.hir.add_node(HK_FLOAT_LIT, expected, cx.hir.lhs(node), 0, span)
 	}
+
 	if (
 		(cx.hir.tag(node) == HK_IF or cx.hir.tag(node) == HK_NEG_CHECKED)
 		and (

@@ -21,7 +21,8 @@ import (
 	NK_BINARY,
 	NK_INT_LIT,
 	NK_UNARY,
-	UOP_NEG from "@syntax/ast.ms",
+	UOP_NEG,
+	UOP_POS from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -54,6 +55,7 @@ fn fold(ast Ast, node UInt32, range Bounds) Int? {
 	}
 
 	if tag == NK_UNARY {
+		if ast.lhs(node) == UOP_POS { return fold(ast, ast.rhs(node), range) }
 		if ast.lhs(node) != UOP_NEG { return null }
 
 		inner := fold(ast, ast.rhs(node), range)
