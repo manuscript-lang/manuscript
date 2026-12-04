@@ -1289,3 +1289,65 @@ test "conditional field move guards field close with a field drop flag" {
 	expect_equal(facts.cond_closes.length(), 1)?
 	expect_equal(facts.move_nodes.length(), 1)?
 }
+
+test "partial field move before returning sibling field of closing record passes" {
+	src := """
+		type Gate {
+			id Int
+		}
+
+		fn move Gate.close() Void {
+			void self.id
+		}
+
+		type Yard {
+			front Gate
+			back Gate
+		}
+
+		fn keep_gate(move g Gate) Void {
+			void g.id
+		}
+
+		fn maybe_back(flag Bool) Gate {
+			y := Yard(Gate(7), Gate(8))
+			if flag {
+				keep_gate(y.back)
+			}
+			return y.front
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+}
+
+test "returning field of borrowed parameter through desugared return temp still errors" {
+	src := """
+		type Gate {
+			id Int
+		}
+
+		fn move Gate.close() Void {
+			void self.id
+		}
+
+		type Yard {
+			front Gate
+			back Gate
+		}
+
+		fn bad(y Yard) Gate {
+			_other := Yard(Gate(1), Gate(2))
+			return y.front
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 1)?
+	expect_true(own.diags[0].message.starts_with("`y.front` belongs to `y`"))?
+}
