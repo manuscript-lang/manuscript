@@ -15,7 +15,12 @@ import (
 	extern_decl_span from "./check_project_structs.ms",
 	Checker from "./check_state.ms",
 	HIR_NONE, HirFunc, HirModule, PURITY_EFFECTFUL, PURITY_TOTAL from "./hir.ms",
-	check_type_node_unknowns, report_unknown_type from "./resolve_diag.ms",
+	check_default_type_param_order,
+	check_type_node_unknowns,
+	check_type_node_value_types,
+	report_unknown_type,
+	type_param_span_at from "./resolve_diag.ms",
+	is_intrinsic_name, is_prelude_type_name from "./resolve_prelude.ms",
 	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_BYTES,
@@ -40,16 +45,268 @@ import (
 	AST_NONE,
 	Ast,
 	NK_BLOCK,
+	NK_ENUM_DECL,
 	NK_EXTERN_TYPE,
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
+	NK_TYPE_DECL,
 	NK_TYPE_REF from "@syntax/ast.ms",
-	ProjectGraph from "@syntax/graph.ms",
+	Module, ProjectGraph from "@syntax/graph.ms",
 	Span from "@syntax/span.ms",
 )
 
 EXTERN_CROSSES String := "sized numbers, Bool, String, Bytes, extern types this program declares, and Lists of them"
 MAX_CALLBACK_PARAMS Int := 6
+MAX_FUNCTION_PARAMS Int := 32
+MAX_FUNCTION_TYPE_PARAMS Int := 16
+
+fn declares_nominal_name(ast Ast, name String) Bool {
+	for d in ast.decls {
+		t := ast.tag(d)
+		if (
+			t == NK_TYPE_DECL
+			or t == NK_ENUM_DECL
+			or t == NK_INTERFACE_DECL
+			or t == NK_EXTERN_TYPE
+		) {
+			if ast.strings.get(ast.lhs(d)) == name { return true }
+		}
+	}
+
+	return false
+}
+
+fn receiver_decl_tparams(cx Checker, graph ProjectGraph, rty UInt32) List[String] {
+	if is_struct_ty(rty) {
+		sid := struct_idx(rty)
+
+		if sid >= 0 and sid < cx.struct_mod_ids.length() {
+			home := cx.struct_mod_ids[sid]
+			d := cx.struct_decl_nodes[sid]
+			if home >= 0 and home < graph.modules.length() and d != AST_NONE {
+				return graph.modules[home].ast.type_params(d)
+			}
+		}
+
+		return []
+	}
+
+	if is_enum_ty(rty) {
+		eid := enum_idx(rty).to_uint32() or 0
+		home := cx.enum_mod_ids.get(eid) or -1
+		d := cx.enum_decl_nodes.get(eid) or AST_NONE
+		if home >= 0 and home < graph.modules.length() and d != AST_NONE {
+			return graph.modules[home].ast.type_params(d)
+		}
+	}
+
+	return []
+}
+
+fn receiver_arg_count(ast Ast, decl UInt32) Int {
+	args := ast.receiver_args(decl)
+	if not args.is_empty() { return args.length() }
+
+	return ast.receiver_type_param_count(decl)
+}
+
+fn is_concrete_type_name(cx Checker, name String) Bool {
+	return (
+		is_intrinsic_name(name)
+		or is_prelude_type_name(name)
+		or cx.struct_id(name) != null
+		or cx.enum_id(name) != null
+		or cx.alias_id(name) != null
+	)
+}
+
+fn receiver_node_shape(cx Checker, ast Ast, node UInt32) String {
+	if node == AST_NONE or ast.tag(
+		node
+	) != NK_TYPE_REF { return "VAR" }
+
+	name_id := ast.lhs(node)
+	ex := ast.rhs(node).to_int()
+
+	if name_id == 0 {
+		if ex + 1 < ast.extra.length() and ast.extra[ex] == 2 {
+			return f"{receiver_node_shape(cx, ast, ast.extra[ex + 1])}?"
+		}
+		if ex + 2 < ast.extra.length() and ast.extra[ex] == 3 {
+			return f"{receiver_node_shape(cx, ast, ast.extra[ex + 1])}!{receiver_node_shape(cx, ast, ast.extra[ex + 2])}"
+		}
+
+		return "VAR"
+	}
+
+	name := ast.strings.get(name_id)
+	if not is_concrete_type_name(cx, name) { return "VAR" }
+
+	var out = name.clone()
+
+	if ex + 1 < ast.extra.length() {
+		argc := ast.extra[ex + 1].to_int()
+
+		if argc > 0 {
+			parts := (0..argc).map(
+				k => receiver_node_shape(cx, ast, ast.extra[ex + 2 + k])
+			)
+			out = f"{out}[{parts.join(", ")}]"
+		}
+	}
+
+	return out
+}
+
+fn receiver_slot_shapes(cx Checker, ast Ast, decl UInt32) List[String] {
+	args := ast.receiver_args(decl)
+	if not args.is_empty() {
+		return args.map(n => receiver_node_shape(cx, ast, n))
+	}
+
+	rc := ast.receiver_type_param_count(decl)
+	tparams := ast.type_params(decl)
+	var out = List[String]()
+
+	for i in 0..rc {
+		if i < tparams.length() and is_concrete_type_name(cx, tparams[i]) {
+			out.append(tparams[i].clone())
+		} else {
+			out.append("VAR")
+		}
+	}
+
+	return out
+}
+
+fn receiver_slot_bounds(ast Ast, decl UInt32, slot Int) String {
+	infos := ast.type_param_info(decl)
+	if slot < 0 or slot >= infos.length() { return "" }
+
+	var names = infos[slot].bounds.filter(
+		b => ast.tag(b) == NK_TYPE_REF and ast.lhs(b) != 0
+	).map(b => ast.strings.get(ast.lhs(b)).clone())
+	names.sort()
+	return names.join("+")
+}
+
+fn forms_overlap(cx Checker, ast Ast, decl, prev UInt32) Bool {
+	a := receiver_slot_shapes(cx, ast, decl)
+	b := receiver_slot_shapes(cx, ast, prev)
+	if a.length() != b.length() or a.is_empty() { return false }
+
+	var same = true
+
+	for i in 0..a.length() {
+		sa := a[i]
+		sb := b[i]
+
+		if sa == "VAR" and sb == "VAR" {
+			if receiver_slot_bounds(ast, decl, i) != receiver_slot_bounds(ast, prev, i) {
+				return false
+			}
+		} else if sa != sb {
+			same = false
+			if not sa.contains("VAR") and not sb.contains("VAR") {
+				return false
+			}
+		}
+	}
+
+	return not same
+}
+
+fn check_fn_decl_limits(
+	var cx Checker,
+	mod Module,
+	decl UInt32,
+	pcount Int,
+	is_method Bool,
+) Void {
+	if pcount > MAX_FUNCTION_PARAMS {
+		pstart := mod.ast.fn_param_start(decl, MAX_FUNCTION_PARAMS)
+		f := mod.ast.span(decl).file
+		cx.report(
+			Span(f, pstart, pstart),
+			"MS3000",
+			"a function takes at most 32 parameters; pass a record instead",
+		)
+	}
+
+	all_tparams := mod.ast.type_params(decl)
+
+	if all_tparams.length() > MAX_FUNCTION_TYPE_PARAMS {
+		f := mod.ast.span(decl).file
+
+		if is_method {
+			ns := mod.ast.name_span(decl).start
+			cx.report(
+				Span(f, ns, ns),
+				"MS3000",
+				"a method takes at most 16 type parameters, its receiver's included; group related ones into a record type",
+			)
+		} else {
+			cx.report(
+				type_param_span_at(
+					mod.source,
+					mod.ast.name_span(decl).end,
+					f,
+					MAX_FUNCTION_TYPE_PARAMS,
+				),
+				"MS3000",
+				"a function takes at most 16 type parameters; group related ones into a record type",
+			)
+		}
+	}
+
+	check_default_type_param_order(
+		cx,
+		mod.source,
+		mod.ast,
+		decl,
+		mod.ast.receiver_type_param_count(decl),
+	)
+}
+
+fn check_same_module_method(
+	var cx Checker,
+	graph ProjectGraph,
+	mod Module,
+	decl,
+	rty UInt32,
+	recv_base,
+	raw_name String,
+	var seen_methods Map[String, List[UInt32]],
+) Void {
+	expected_tp := receiver_decl_tparams(cx, graph, rty)
+	got_args := receiver_arg_count(mod.ast, decl)
+	if not expected_tp.is_empty() and got_args != expected_tp.length() {
+		cx.report(
+			mod.ast.span(decl).clone(),
+			"MS3000",
+			f"a method of {recv_base} names one receiver argument per type parameter, as in 'fn {recv_base}[{expected_tp.join(", ")}].name()'",
+		)
+	}
+
+	mkey := f"{recv_base}.{raw_name}"
+	prevs := seen_methods.get(mkey) or []
+
+	for prev in prevs {
+		if forms_overlap(cx, mod.ast, decl, prev) {
+			ns := mod.ast.name_span(decl)
+			cx.report(
+				Span(ns.file, ns.start, ns.start),
+				"MS3010",
+				f"duplicate or overlapping implementation of {raw_name} on {recv_base}: another receiver form of the same type could match the same application",
+			)
+			break
+		}
+	}
+
+	var next_prevs = prevs.clone()
+	next_prevs.append(decl)
+	seen_methods[mkey] = next_prevs
+}
 
 fn is_user_extern(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 	if not is_struct_ty(ty) { return false }
@@ -321,6 +578,9 @@ export fn register_project_funcs(
 		mod := graph.modules[mi]
 		cx.scope_mod = mi
 
+		var reported_bad_receivers = Set[String]()
+		var seen_methods = Map[String, List[UInt32]]()
+
 		for decl in mod.ast.decls {
 			if mod.ast.tag(decl) == NK_INTERFACE_DECL {
 				iname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
@@ -367,9 +627,14 @@ export fn register_project_funcs(
 						} else {
 							cx.resolve_type(pt_name)
 						}
-						if pt_node != AST_NONE and names_unknowns {
-							check_type_node_unknowns(cx, mod.ast, pt_node)
+
+						if pt_node != AST_NONE and not mod.is_stdlib {
+							if names_unknowns {
+								check_type_node_unknowns(cx, mod.ast, pt_node)
+							}
+							check_type_node_value_types(cx, mod.ast, pt_node)
 						}
+
 						mpnames.append(pn)
 						mptypes.append(pt)
 						mpvars.append(read_fn_param_var(mod.ast, mex, mpcount, pi))
@@ -377,8 +642,12 @@ export fn register_project_funcs(
 					}
 
 					mret_node := read_fn_ret_node(mod.ast, mex, mpcount)
-					if mret_node != AST_NONE and names_unknowns {
-						check_type_node_unknowns(cx, mod.ast, mret_node)
+
+					if mret_node != AST_NONE and not mod.is_stdlib {
+						if names_unknowns {
+							check_type_node_unknowns(cx, mod.ast, mret_node)
+						}
+						check_type_node_value_types(cx, mod.ast, mret_node)
 					}
 
 					mret_ty := if mret_node != AST_NONE {
@@ -479,8 +748,29 @@ export fn register_project_funcs(
 			var pmodes = List[UInt32]()
 			var pdefs = List[UInt32]()
 			is_gen_fn := not mod.ast.type_params(decl).is_empty()
+			if not mod.is_stdlib {
+				check_fn_decl_limits(cx, mod, decl, pcount, recv_id != 0)
+			}
 
 			if recv_id != 0 {
+				if (
+					not mod.is_stdlib
+					and mod_structs[mi].get(recv_base) == null
+					and mod_enums[mi].get(recv_base) == null
+					and declares_nominal_name(mod.ast, recv_base)
+				) {
+					if not reported_bad_receivers.contains(recv_base) {
+						reported_bad_receivers.add(recv_base.clone())
+						cx.report(
+							mod.ast.span(decl).clone(),
+							"MS3012",
+							"implementation receiver must be nominal source data; declare methods on a type or enum you declare, such as 'fn Point.show() String { ... }', not on built-in or function types",
+						)
+					}
+
+					continue
+				}
+
 				rty := cx.resolve_type(recv_name)
 
 				if not mod.is_stdlib and rty != TY_ERROR {
@@ -501,6 +791,17 @@ export fn register_project_funcs(
 							mod.ast.span(decl).clone(),
 							"MS3000",
 							f"inherent methods belong in the module that declares {recv_name}; to add operations to another module's type, write a free function or a wrapper type",
+						)
+					} else if home == mi {
+						check_same_module_method(
+							cx,
+							graph,
+							mod,
+							decl,
+							rty,
+							recv_base,
+							raw_name,
+							seen_methods,
 						)
 					}
 				}
@@ -534,6 +835,7 @@ export fn register_project_funcs(
 				if not mod.is_stdlib {
 					if pt_node != AST_NONE {
 						check_signature_unknowns(cx, mod, decl, pt_node)
+						check_type_node_value_types(cx, mod.ast, pt_node)
 					} else if (
 						pt == TY_ERROR
 						and not pt_name.is_empty()
@@ -562,6 +864,7 @@ export fn register_project_funcs(
 			if not mod.is_stdlib {
 				if ret_node != AST_NONE {
 					check_signature_unknowns(cx, mod, decl, ret_node)
+					check_type_node_value_types(cx, mod.ast, ret_node)
 				} else if (
 					ret_ty == TY_ERROR
 					and not ret_name.is_empty()
