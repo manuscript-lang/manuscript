@@ -501,3 +501,80 @@ test "binding a capturing closure to a local does not emit FE_TEMP" {
 	}
 	expect_equal(temps, 0)?
 }
+
+test "Map.get binding and nullable-or own their cloned value instead of aliasing the map" {
+	hir := checked("""
+		fn run() Int {
+			var m = Map[String, String]()
+			m.add("k", "val")
+			got := m.get("k")
+			a := m.get("k") or "fb"
+			return (got or "").length() + a.length()
+		}
+	""")
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[run_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	got_idx := hir.funcs[run_idx].local_names.find_index(n => n == "got") or -1
+	a_idx := hir.funcs[run_idx].local_names.find_index(n => n == "a") or -1
+	expect_true(got_idx >= 0 and a_idx >= 0)?
+
+	facts := analyze(flow)
+	expect_equal(facts.alias[got_idx].to_int(), got_idx)?
+	expect_equal(facts.alias[a_idx].to_int(), a_idx)?
+}
+
+test "owned interface box and capturing closure populate owned_boxes and owned_closures" {
+	hir := checked("""
+		interface Named {
+			fn label() String
+		}
+
+		type Tag {
+			text String
+		}
+
+		fn Tag.label() String => self.text
+
+		fn make_named() Named {
+			return Tag("ok")
+		}
+
+		fn make_adder() fn() Int {
+			prefix := "hi"
+			return () => prefix.length()
+		}
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	named_idx := hir.funcs.find_index(f => f.name == "make_named") or -1
+	adder_idx := hir.funcs.find_index(f => f.name == "make_adder") or -1
+	expect_true(named_idx >= 0 and adder_idx >= 0)?
+
+	named_flow := build(
+		hir,
+		hir.funcs[named_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_true(not named_flow.owned_boxes.is_empty())?
+
+	adder_flow := build(
+		hir,
+		hir.funcs[adder_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_true(not adder_flow.owned_closures.is_empty())?
+}

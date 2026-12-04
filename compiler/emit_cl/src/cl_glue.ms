@@ -5,6 +5,7 @@
 import (
 	enum_block_layout, is_boxed_enum, type_layout from "./cl_abi.ms",
 	ClDataTable, type_desc_data_id from "./cl_data.ms",
+	CL_BAND,
 	CL_EQ,
 	CL_I32,
 	CL_I64,
@@ -33,6 +34,7 @@ import (
 	ms_cl_store from "./cl_ffi.ms",
 	CL_NO_RET, ClRt, rt_declare, rt_free, rt_malloc from "./cl_rt.ms",
 	MIR_TY_ENUM_BASE,
+	MIR_TY_FN_BASE,
 	MIR_TY_LIST_BASE,
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_RESULT_BASE,
@@ -231,6 +233,13 @@ fn emit_copy_body(
 	empty List[UInt32] := []
 	lay := type_layout(module, ty)
 	if lay.size > 0 { ms_cl_copy(b, dst, src, lay.size) }
+
+	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE {
+		ep := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 8)
+		ec := ms_cl_binary(b, CL_BAND, ep, ms_cl_iconst(b, CL_I64, -2))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ec, dst, 8)
+		return
+	}
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()

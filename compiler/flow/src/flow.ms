@@ -135,6 +135,7 @@ import (
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
+	TY_NEVER,
 	TY_VOID,
 	is_fn_ty,
 	is_nullable_ty,
@@ -1238,11 +1239,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		}
 	}
 
-	// `v := xs.first()` / `v := m.get(k)` views an entry of the collection.
-	if (
-		not self.flow.mutable[into.to_int()]
-		and (vtag == HK_MAP_GET or vtag == HK_LIST_GET_OPT)
-	) {
+	// `v := xs.first()` views an entry of the collection.
+	// `HK_MAP_GET` lowers to `MOP_MAP_GET`, which clones into an owned heap value.
+	if not self.flow.mutable[into.to_int()] and vtag == HK_LIST_GET_OPT {
 		at := self.place_of(self.hir.lhs(value))
 
 		if at != NO_PLACE {
@@ -1265,11 +1264,21 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 			return true
 		}
 
-		if ltag == HK_MAP_GET or ltag == HK_LIST_GET_OPT {
+		if ltag == HK_LIST_GET_OPT {
 			at := self.place_of(self.hir.lhs(lhs))
 
 			if at != NO_PLACE {
 				self.operand(self.hir.rhs(lhs), USE_READ)
+				self.maybe(value, self.hir.rhs(value), USE_READ)
+				self.flow.blocks[self.cur].events.append(Event(FE_LOOK, at, node, into))
+				return true
+			}
+		}
+
+		if self.hir.ty(self.hir.rhs(value)) == TY_NEVER {
+			at := self.place_of(lhs)
+
+			if at != NO_PLACE {
 				self.maybe(value, self.hir.rhs(value), USE_READ)
 				self.flow.blocks[self.cur].events.append(Event(FE_LOOK, at, node, into))
 				return true

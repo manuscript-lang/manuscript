@@ -28,6 +28,7 @@ import (
 	Checker, ConstDeclRef, checker_new from "./check_state.ms",
 	HIR_NONE,
 	HK_LOCAL_GET,
+	HK_TRY,
 	HirDeclType,
 	HirModule,
 	PURITY_EFFECTFUL,
@@ -481,6 +482,9 @@ fn check_all_defaults(
 			raw_pd := read_fn_param_default(mod.ast, ex, pcount, i)
 
 			if raw_pd != AST_NONE {
+				saved_ret := cx.current_ret
+				cx.current_ret = cx.hir.funcs[fid].ret_type
+
 				start_n := cx.hir.tags.length()
 				val := check_default_val(
 					cx,
@@ -490,16 +494,20 @@ fn check_all_defaults(
 					pt,
 					mod.ast.span(decl).clone(),
 				)
-				var uses_local = false
+				cx.current_ret = saved_ret
+
+				var lazy = false
 
 				for ni in start_n..cx.hir.tags.length() {
-					if cx.hir.tags[ni] == HK_LOCAL_GET {
-						uses_local = true
+					nt := cx.hir.tags[ni]
+
+					if nt == HK_LOCAL_GET or nt == HK_TRY {
+						lazy = true
 						break
 					}
 				}
 
-				if not uses_local {
+				if not lazy {
 					cx.hir.funcs[fid].param_defaults[slot] = val
 				}
 			}

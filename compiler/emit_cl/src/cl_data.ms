@@ -226,6 +226,20 @@ fn register_glue_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
 	dt.glue_tys.append(ty)
 }
 
+fn register_copy_fn(c UInt64, var dt ClDataTable, ty UInt32) UInt32 {
+	existing := dt.copy_fns.get(ty)
+	if existing != null { return existing }
+
+	csig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+
+	cfid := ms_cl_declare_func(c, f".copy_ty.{ty}", csig, CL_LOCAL)
+	dt.copy_fns[ty] = cfid
+	dt.glue_tys.append(ty)
+	return cfid
+}
+
 export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
 	if ty == MIR_TY_STRING or ty == TY_ERROR_VAL { return dt.desc_string }
 	if ty == MIR_TY_BOOL { return dt.desc_bool }
@@ -310,6 +324,7 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 		and has_mir_func(module, "__fn_slot_drop")
 	) {
 		dfid := declare_local_void1(c, "ms_fn___fn_slot_drop")
+		cfid := register_copy_fn(c, dt, ty)
 		define_type_desc_glue(
 			c,
 			did,
@@ -322,8 +337,8 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 			0,
 			true,
 			dfid,
-			false,
-			0,
+			true,
+			cfid,
 		)
 	} else if ty >= MIR_TY_NULLABLE_BASE and type_needs_drop(module, ty) {
 		register_glue_fns(c, dt, ty)

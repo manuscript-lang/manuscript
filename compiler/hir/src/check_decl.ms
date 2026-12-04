@@ -27,6 +27,8 @@ import (
 	HIR_NONE,
 	HK_BLOCK,
 	HK_LOCAL_DEF,
+	HK_LOCAL_GET,
+	HK_TRY,
 	HirEnum,
 	HirFunc,
 	HirModule,
@@ -391,15 +393,6 @@ export fn check_ast_impl(ast Ast) HirModule {
 			ptypes.append(pt)
 			pvars.append(read_fn_param_var(ast, ex, pcount, i))
 			pmodes.append(ast.fn_param_mode(decl, i))
-
-			pd := read_fn_param_default(ast, ex, pcount, i)
-			pdefs.append(
-				if pd != AST_NONE {
-					coerce_expr(cx, check_expr(cx, ast, pd), pt, ast.span(decl).clone())
-				} else {
-					HIR_NONE
-				}
-			)
 		}
 
 		ret_node := read_fn_ret_node(ast, ex, pcount)
@@ -423,6 +416,40 @@ export fn check_ast_impl(ast Ast) HirModule {
 				)
 			)
 		}
+
+		saved_ret := cx.current_ret
+		cx.current_ret = ret_ty
+
+		for i in 0..pcount {
+			pd := read_fn_param_default(ast, ex, pcount, i)
+
+			if pd == AST_NONE {
+				pdefs.append(HIR_NONE)
+				continue
+			}
+
+			start_n := cx.hir.tags.length()
+			val := coerce_expr(
+				cx,
+				check_expr(cx, ast, pd),
+				ptypes[i],
+				ast.span(decl).clone(),
+			)
+			var lazy = false
+
+			for ni in start_n..cx.hir.tags.length() {
+				nt := cx.hir.tags[ni]
+
+				if nt == HK_LOCAL_GET or nt == HK_TRY {
+					lazy = true
+					break
+				}
+			}
+
+			pdefs.append(if lazy { HIR_NONE } else { val })
+		}
+
+		cx.current_ret = saved_ret
 		cx.body_nodes.append(body_node)
 		cx.body_mod_ids.append(0)
 		cx.fn_decl_nodes.append(decl)

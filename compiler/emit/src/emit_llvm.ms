@@ -5229,6 +5229,18 @@ fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Void {
 		if ty >= MIR_TY_NULLABLE_BASE {
 			emit_option_copy(module, ty, lines)
 			copy = f"ptr @.copy_t.{ty}"
+		} else if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE {
+			lines.append(f"define internal void @.copy_t.{ty}(ptr %src, ptr %dst) \{")
+			lines.append("  %fp = load i64, ptr %src")
+			lines.append("  store i64 %fp, ptr %dst")
+			lines.append("  %es = getelementptr i8, ptr %src, i64 8")
+			lines.append("  %ep = load i64, ptr %es")
+			lines.append("  %ec = and i64 %ep, -2")
+			lines.append("  %ed = getelementptr i8, ptr %dst, i64 8")
+			lines.append("  store i64 %ec, ptr %ed")
+			lines.append("  ret void")
+			lines.append("}")
+			copy = f"ptr @.copy_t.{ty}"
 		}
 	}
 

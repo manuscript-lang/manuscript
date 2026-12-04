@@ -8,6 +8,8 @@ import (
 	MIR_TY_ENUM_BASE,
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
+	MIR_TY_NULLABLE_BASE,
+	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_SET_BASE,
 	MIR_TY_STRING,
@@ -348,6 +350,15 @@ fn is_fresh_iface_expr(hir HirModule, node UInt32) Bool {
 	if node == HIR_NONE { return true }
 
 	tag := hir.tag(node)
+
+	if tag == HK_BLOCK {
+		ex := hir.lhs(node).to_int()
+		cnt := hir.extra[ex].to_int()
+		if cnt == 0 { return true }
+
+		return is_fresh_iface_expr(hir, hir.extra[ex + cnt])
+	}
+
 	return (
 		tag == HK_IFACE_BOX
 		or tag == HK_CALL
@@ -359,6 +370,25 @@ fn is_fresh_iface_expr(hir HirModule, node UInt32) Bool {
 		or tag == HK_OK_OR
 		or tag == HK_TRY
 	)
+}
+
+fn var LowerFn.own_iface_val(
+	hir HirModule,
+	expr,
+	val,
+	ty UInt32,
+	move span Span,
+) UInt32 {
+	tail := branch_tail_node(hir, expr)
+	if (
+		is_iface_mir_ty(hir, ty)
+		and not is_fresh_iface_expr(hir, expr)
+		and not self.move_nodes.contains(tail)
+	) {
+		return self.func.emit(self.cur, MOP_IFACE_OWN, ty, val, 0, span)
+	}
+
+	return val
 }
 
 // Ends the function as a cancelled task leaves it: after the call `result` of `node`,
@@ -900,13 +930,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		rhs := hir.rhs(node)
 		var val = self.lower_expr(hir, rhs)
 		lty := self.func.local_types[local_id.to_int()]
-		if (
-			is_iface_mir_ty(hir, lty)
-			and not is_fresh_iface_expr(hir, rhs)
-			and not self.move_nodes.contains(rhs)
-		) {
-			val = self.func.emit(self.cur, MOP_IFACE_OWN, lty, val, 0, span.clone())
-		}
+		val = self.own_iface_val(hir, rhs, val, lty, span.clone())
 		if tag == HK_LOCAL_SET {
 			self.emit_drops_for(node, true, span.clone())
 		}
@@ -1660,7 +1684,9 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		self.func.terminate(self.cur, MOP_BRIF, is_s, bex, span.clone())
 		self.cur = some_blk
 
-		unw := self.func.emit(self.cur, unw_op, ty, opt_v, 0, span.clone())
+		var unw = self.func.emit(self.cur, unw_op, ty, opt_v, 0, span.clone())
+		unw = self.own_iface_val(hir, lhs_h, unw, ty, span.clone())
+
 		_s0 := self.func.emit(
 			self.cur,
 			MOP_LOCAL_STORE,
@@ -1717,12 +1743,13 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		)
 
 		if not self.func.is_terminated(self.cur) {
+			fb_owned := self.own_iface_val(hir, rhs_h, fb, ty, span.clone())
 			_s1 := self.func.emit(
 				self.cur,
 				MOP_LOCAL_STORE,
 				TY_VOID,
 				res_loc,
-				fb,
+				fb_owned,
 				span.clone(),
 			)
 			self.release_temps(none_mark, if rhs_kept { 1 } else { 0 }, span.clone())
@@ -3116,6 +3143,8 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 					}
 				}
 
+				tv = self.own_iface_val(hir, then_node, tv, ty, span.clone())
+
 				_st := self.func.emit(
 					self.cur,
 					MOP_LOCAL_STORE,
@@ -3173,6 +3202,8 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 							)
 						}
 					}
+
+					ev = self.own_iface_val(hir, else_node, ev, ty, span.clone())
 
 					_se := self.func.emit(
 						self.cur,
@@ -3498,17 +3529,19 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 
 		if has_val {
 			av := self.lower_branch_val(hir, body_h)
+
 			if (
 				not self.func.is_terminated(self.cur)
 				and av != MIR_NONE
 				and self.func.tys[av.to_int()] != TY_VOID
 			) {
+				av_owned := self.own_iface_val(hir, body_h, av, ty, span.clone())
 				_s := self.func.emit(
 					self.cur,
 					MOP_LOCAL_STORE,
 					TY_VOID,
 					res_loc,
-					av,
+					av_owned,
 					span.clone(),
 				)
 			}
@@ -3966,8 +3999,14 @@ export fn lower_hir_with_own(
 			field_is_ptr: s.field_is_ptr.clone(),
 			field_looks: s.field_borrows.clone(),
 			close_fn: struct_close_fn_name(hir, s.id.to_int(), close_fns),
-			close_moves_self: close_fns.contains(MIR_TY_STRUCT_BASE + s.id),
-			field_closed: s.field_types.map(ft => close_fns.contains(ft)),
+			close_moves_self: struct_close_moves_self(
+				hir,
+				s.id.to_int(),
+				close_fns,
+			),
+			field_closed: s.field_types.map(
+				ft => type_has_close(hir, close_fns, ft, 0)
+			),
 		)
 	)
 	enums := hir.enums.map(
@@ -4027,4 +4066,95 @@ fn struct_close_fn_name(hir HirModule, sid Int, close_fns Map[UInt32, UInt32]) S
 		if f.name == cname { return cname }
 	}
 	return ""
+}
+
+fn struct_close_moves_self(hir HirModule, sid Int, close_fns Map[UInt32, UInt32]) Bool {
+	ty := MIR_TY_STRUCT_BASE + (sid.to_uint32() or 0)
+	cfid := close_fns.get(ty)
+	if cfid == null { return false }
+
+	cf := hir.funcs[cfid.to_int()]
+	if not cf.param_is_var.is_empty() and cf.param_is_var[0] { return false }
+
+	return not cf.param_modes.is_empty() and cf.param_modes[0] == 1
+}
+
+fn type_has_close(
+	hir HirModule,
+	close_fns Map[UInt32, UInt32],
+	ty UInt32,
+	depth Int,
+) Bool {
+	if depth >= 8 { return false }
+	if close_fns.contains(
+		ty
+	) { return true }
+
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
+		if si >= hir.structs.length() { return false }
+
+		s := hir.structs[si]
+		if s.is_iface { return false }
+
+		for fi in 0..s.field_types.length() {
+			if fi < s.field_is_ptr.length() and s.field_is_ptr[fi] { continue }
+			if fi < s.field_borrows.length() and s.field_borrows[fi] { continue }
+			if type_has_close(hir, close_fns, s.field_types[fi], depth + 1) { return true }
+		}
+
+		return false
+	}
+
+	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
+		ei := (ty - MIR_TY_ENUM_BASE).to_int()
+		if ei >= hir.enums.length() { return false }
+
+		for ft in hir.enums[ei].flat_field_types {
+			if type_has_close(hir, close_fns, ft, depth + 1) { return true }
+		}
+		return false
+	}
+
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		li := (ty - MIR_TY_LIST_BASE).to_int()
+		return (
+			li < hir.list_elems.length()
+			and type_has_close(
+				hir,
+				close_fns,
+				hir.list_elems[li],
+				depth + 1,
+			)
+		)
+	}
+
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
+		mi := (ty - MIR_TY_MAP_BASE).to_int()
+		return (
+			mi < hir.map_vals.length()
+			and type_has_close(hir, close_fns, hir.map_vals[mi], depth + 1)
+		)
+	}
+
+	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+		return type_has_close(hir, close_fns, ty - MIR_TY_NULLABLE_BASE, depth + 1)
+	}
+
+	if ty >= MIR_TY_RESULT_BASE {
+		ri := (ty - MIR_TY_RESULT_BASE).to_int()
+		if ri >= hir.result_oks.length() { return false }
+
+		return (
+			type_has_close(hir, close_fns, hir.result_oks[ri], depth + 1)
+			or type_has_close(
+				hir,
+				close_fns,
+				hir.result_errs[ri],
+				depth + 1,
+			)
+		)
+	}
+
+	return false
 }
