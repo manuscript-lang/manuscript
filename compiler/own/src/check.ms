@@ -2369,9 +2369,13 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		) { return }
 
 		rhs := self.hir.rhs(id)
+		is_ret := self.func.local_names[lid.to_int()] == "__ret"
 
 		// A name bound to `place or d` looks at the place, as `place` alone would.
-		looks := (
+		// A desugared `__ret` temporary moves its value just like `return` does.
+		looks := if is_ret {
+			self.is_ref_result() and self.hir.tag(rhs) != HK_NULLABLE_OR
+		} else {
 			(
 				(
 					self.hir.tag(rhs) == HK_NULLABLE_OR
@@ -2382,12 +2386,10 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 				or self.hir.tag(rhs) == HK_CLOSURE
 				or self.synthetic(lid.to_int())
 			)
-			and not (
-				self.hir.tag(rhs) == HK_CLOSURE
-				and self.func.local_names[lid.to_int()] == "__ret"
-			)
-		)
+		}
+		if is_ret { self.returning = true }
 		self.check_expr(rhs, not looks)
+		if is_ret { self.returning = false }
 		self.root[lid.to_int()] = lid.to_int()
 		self.broken[lid.to_int()] = HIR_NONE
 		self.state[lid.to_int()] = OWN_LIVE
