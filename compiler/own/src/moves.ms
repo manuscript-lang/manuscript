@@ -782,7 +782,7 @@ export fn check_moves(
 					if cap_lo >= 0 and not flow.copies[cap_lo] {
 						used := overlap_use(flow, row, cap_lo.to_uint32() or 0)
 
-						if used != NO_USE and used != cap {
+						if used != NO_USE and used != cap and used != cl {
 							pos := where(hir, tables, used)
 							later := if pos.is_empty() { "" } else { f" at {pos}" }
 							cap_name := func.local_names[cap_lo]

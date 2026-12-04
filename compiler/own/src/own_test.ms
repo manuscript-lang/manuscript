@@ -1447,6 +1447,10 @@ test "returning an escaping bound method value does not self-overlap its capture
 			log String
 		}
 
+		fn move Marker.close() Void {
+			void self.log
+		}
+
 		fn Marker.status() Int => self.id
 
 		fn escaped(log String) fn() Int {

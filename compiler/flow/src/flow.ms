@@ -570,25 +570,40 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 	rhs := self.hir.rhs(id)
 	if rhs == HIR_NONE { return }
 
-	if use == USE_TAKE {
-		self.flow.owned_closures.add(id)
-	}
-
 	if self.hir.tag(rhs) != HK_STRUCT_INIT {
+		if use == USE_TAKE {
+			self.flow.owned_closures.add(id)
+		}
 		self.operand(rhs, USE_READ)
 		return
 	}
 
 	ex := self.hir.rhs(rhs).to_int()
+	var owns_env = use == USE_TAKE
 
 	for i in 0..self.hir.extra[ex].to_int() {
 		cap := self.hir.extra[ex + 1 + i]
 		place := self.place_of(cap)
+		is_borrowed_param := (
+			place != NO_PLACE
+			and self.hir.tag(cap) == HK_LOCAL_GET
+			and place.to_int() < self.func.param_names.length()
+			and (
+				self.func.param_modes.is_empty()
+				or place.to_int() >= self.func.param_modes.length()
+				or self.func.param_modes[place.to_int()] != 1
+			)
+		)
+		if is_borrowed_param and not type_copies(self.hir, self.hir.ty(cap)) {
+			owns_env = false
+		}
+
 		takes := (
 			use == USE_TAKE
 			and place != NO_PLACE
 			and self.hir.tag(cap) == HK_LOCAL_GET
 			and not type_copies(self.hir, self.hir.ty(cap))
+			and not is_borrowed_param
 		)
 
 		if takes {
@@ -598,6 +613,10 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 		} else {
 			self.operand(cap, USE_READ)
 		}
+	}
+
+	if owns_env {
+		self.flow.owned_closures.add(id)
 	}
 }
 
