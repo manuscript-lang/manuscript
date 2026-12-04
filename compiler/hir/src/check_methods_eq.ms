@@ -7,6 +7,7 @@ import (
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_AND,
+	HK_BLOCK,
 	HK_BOOL_LIT,
 	HK_CALL,
 	HK_CAST,
@@ -409,6 +410,17 @@ fn record_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 
 export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 {
 	if ety == TY_STRING { return eh }
+
+	if ety == TY_VOID {
+		if eh == HIR_NONE or (cx.hir.tag(eh) == HK_BLOCK and cx.hir.rhs(eh) == 0) {
+			return cx.emit_str_lit("void", span)
+		}
+
+		stmt := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, eh, 0, span.clone())
+		lit := cx.emit_str_lit("void", span.clone())
+		fin := cx.hir.add_node(HK_EXPR_STMT, TY_STRING, lit, 0, span.clone())
+		return cx.emit_block_expr(TY_STRING, [stmt, fin], span)
+	}
 
 	if is_word_ty(cx, ety) {
 		own := cx.lookup_method_fn(ety, "to_string")

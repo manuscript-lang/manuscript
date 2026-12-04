@@ -231,6 +231,7 @@ import (
 	NK_TYPE_REF,
 	NK_UNARY,
 	NK_VAR,
+	NK_VOID_LIT,
 	NK_VOID_STMT,
 	NK_WHILE,
 	UOP_NEG from "@syntax/ast.ms",
@@ -5986,6 +5987,9 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 	if tag == NK_BOOL_LIT {
 		return cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, ast.lhs(node), 0, span)
+	}
+	if tag == NK_VOID_LIT {
+		return cx.emit_block_expr(TY_VOID, [], span)
 	}
 
 	if tag == NK_STR_LIT {
