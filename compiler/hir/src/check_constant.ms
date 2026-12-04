@@ -2,6 +2,7 @@
 // `check/operands.c`: a division by zero, or a result outside the integer type. Only
 // literals and `+ - * / %` over them are folded; a named constant is not, as in C.
 import (
+	INT_MAX, INT_MIN, apply from "./check_const.ms",
 	Checker from "./check_state.ms",
 	type_show from "./type_show.ms",
 	TY_INT,
@@ -24,9 +25,6 @@ import (
 	Span from "@syntax/span.ms",
 )
 
-INT_MAX := 9223372036854775807
-INT_MIN := -9223372036854775807 - 1
-
 type Bounds {
 	low, high Int
 }
@@ -42,39 +40,6 @@ fn int_bounds(ty UInt32) Bounds? {
 	if ty == TY_UINT32 { return Bounds(0, 4294967295) }
 
 	return null
-}
-
-fn add_fits(a, b Int) Bool {
-	if b > 0 { return a <= INT_MAX - b }
-	return a >= INT_MIN - b
-}
-
-fn sub_fits(a, b Int) Bool {
-	if b > 0 { return a >= INT_MIN + b }
-	return a <= INT_MAX + b
-}
-
-fn mul_fits(a, b Int) Bool {
-	if a == 0 or b == 0 { return true }
-	if a == -1 { return b != INT_MIN }
-	if b == -1 { return a != INT_MIN }
-	if a > 0 and b > 0 { return a <= INT_MAX / b }
-	if a > 0 { return b >= INT_MIN / a }
-	if b > 0 { return a >= INT_MIN / b }
-
-	return a >= INT_MAX / b
-}
-
-// `a op b` when it does not overflow 64 bits; null when it does. A zero divisor is the
-// caller's to rule out.
-fn apply(op UInt32, a, b Int) Int? {
-	if op == BOP_ADD { return if add_fits(a, b) { a + b } else { null } }
-	if op == BOP_SUB { return if sub_fits(a, b) { a - b } else { null } }
-	if op == BOP_MUL { return if mul_fits(a, b) { a * b } else { null } }
-	if a == INT_MIN and b == -1 { return null }
-	if op == BOP_DIV { return a / b }
-
-	return a % b
 }
 
 // The value of an integer expression built from literals and `+ - * / %`, or null when
