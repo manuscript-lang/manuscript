@@ -1464,3 +1464,26 @@ test "returning an escaping bound method value does not self-overlap its capture
 	own := check_ownership(hir)
 	expect_equal(own.diags.length(), 0)?
 }
+
+test "copy-capturing closure local still gets an exit drop to free its heap env" {
+	src := """
+		fn count_below(xs List[Int], limit Int) Int {
+			pred := (c Int) => c < limit
+			var n = 0
+			for x in xs {
+				if pred(x) { n += 1 }
+			}
+			return n
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+
+	fi := with_name(hir, "count_below")
+	pred_id := hir.funcs[fi].local_names.find_index(n => n == "pred") or -1
+	expect_true(pred_id >= 0)?
+	expect_true(own.funcs[fi].exit_drops.any(d => d.local_id.to_int() == pred_id))?
+}

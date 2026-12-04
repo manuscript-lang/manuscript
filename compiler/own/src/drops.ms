@@ -26,7 +26,11 @@ import (
 	HK_LOCAL_DEF,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
-	is_nullable_ty, is_struct_ty, nullable_inner, struct_idx from "@hir/types.ms",
+	is_fn_ty,
+	is_nullable_ty,
+	is_struct_ty,
+	nullable_inner,
+	struct_idx from "@hir/types.ms",
 )
 
 // What the lowering needs to place the drops of one function.
@@ -63,7 +67,11 @@ fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
 
 	lty := func.local_types[local]
 	iface := is_struct_ty(lty) and hir.structs[struct_idx(lty)].is_iface
-	if flow.copies[local] or (not iface and facts.alias[local].to_int() != local) {
+	fn_local := is_fn_ty(lty) and local >= func.param_names.length()
+	if (
+		(flow.copies[local] and not fn_local)
+		or (not iface and not fn_local and facts.alias[local].to_int() != local)
+	) {
 		return false
 	}
 	if flow.item_after[local] >= 0 { return false }
