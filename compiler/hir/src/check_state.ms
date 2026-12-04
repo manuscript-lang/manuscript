@@ -1651,7 +1651,7 @@ fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
 			local_temp: self.local_temp.clone(),
 			body: blk,
 			span: span.clone(),
-			param_modes: [1],
+			param_modes: [0],
 			local_is_ptr: self.local_is_ptr.clone(),
 		)
 	)

@@ -9,11 +9,14 @@ import (
 	MOP_CALL,
 	MOP_CLOSURE,
 	MOP_DROP,
+	MOP_FIELD_ADDR,
 	MOP_ICONST,
 	MOP_INDIRECT_CALL,
+	MOP_LIST_ELEM_ADDR,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_MAP_ELEM_ADDR,
 	MirFunc,
 	MirModule,
 	mir_scope_of from "@mir/mir.ms",
@@ -135,28 +138,38 @@ fn call_directly(
 
 	if env_by_address {
 		env := args[0]
-		spill := f.add_local(f.tys[env.to_int()])
-		_s := emit_before(
-			f,
-			blk,
-			pos,
-			MOP_LOCAL_STORE,
-			MIR_TY_VOID,
-			spill,
-			env,
-			i.to_uint32() or 0,
+		eop := f.ops[env.to_int()]
+		is_addr := (
+			eop == MOP_LOCAL_ADDR
+			or eop == MOP_FIELD_ADDR
+			or eop == MOP_LIST_ELEM_ADDR
+			or eop == MOP_MAP_ELEM_ADDR
 		)
-		passed[0] = emit_before(
-			f,
-			blk,
-			pos + 1,
-			MOP_LOCAL_ADDR,
-			f.tys[env.to_int()],
-			spill,
-			0,
-			i.to_uint32() or 0,
-		)
-		added = 2
+
+		if not is_addr {
+			spill := f.add_local(f.tys[env.to_int()])
+			_s := emit_before(
+				f,
+				blk,
+				pos,
+				MOP_LOCAL_STORE,
+				MIR_TY_VOID,
+				spill,
+				env,
+				i.to_uint32() or 0,
+			)
+			passed[0] = emit_before(
+				f,
+				blk,
+				pos + 1,
+				MOP_LOCAL_ADDR,
+				f.tys[env.to_int()],
+				spill,
+				0,
+				i.to_uint32() or 0,
+			)
+			added = 2
+		}
 	}
 
 	ex := f.push_extra(passed.length().to_uint32() or 0)

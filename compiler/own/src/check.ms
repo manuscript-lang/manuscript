@@ -657,9 +657,23 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	// only a bare name is a view for them.
 	if self.synthetic(
 		lid.to_int()
-	) and self.hir.tag(
-		rhs
-	) != HK_LOCAL_GET { return false }
+	) and self.hir.tag(rhs) != HK_LOCAL_GET { return false }
+
+	if (
+		places
+		and not self.func.local_mut[lid.to_int()]
+		and self.hir.tag(rhs) == HK_NULLABLE_WRAP
+	) {
+		inner := self.hir.lhs(rhs)
+		if self.cloned[inner.to_int()] { return false }
+
+		if self.bind_view(lid, inner, stmt, true) {
+			self.views[lid.to_int()] = true
+			return true
+		}
+
+		return false
+	}
 
 	if places and self.hir.tag(rhs) == HK_IFACE_BOX {
 		// `g Greeter := p` is an interface view of `p`: never an owner.

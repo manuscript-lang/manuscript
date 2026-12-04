@@ -965,3 +965,72 @@ test "var taking ref-call or or-fallback reports once without duplicate held-bor
 		)
 	)?
 }
+
+test "nullable wrap of a field allows reading the field afterward without copy error" {
+	src := """
+		type Row {
+			name String
+		}
+
+		fn use_wrapped() Int {
+			r := Row("hello")
+			o String? := r.name
+			return (o or "").length() + r.name.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+	expect_equal(own.funcs[0].exit_drops.length(), 1)?
+
+	r_idx := hir.funcs[0].local_names.find_index(n => n == "r") or -1
+	expect_true(r_idx >= 0)?
+	expect_equal(own.funcs[0].exit_drops[0].local_id.to_int(), r_idx)?
+}
+
+test "Map.get binding and Map.get or fallback are owned and dropped at exit" {
+	src := """
+		fn run() Int {
+			var m = Map[String, String]()
+			m.add("k", "val")
+			got := m.get("k")
+			a := m.get("k") or "fb"
+			return (got or "").length() + a.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	got_idx := hir.funcs[0].local_names.find_index(n => n == "got") or -1
+	a_idx := hir.funcs[0].local_names.find_index(n => n == "a") or -1
+	expect_true(got_idx >= 0 and a_idx >= 0)?
+	expect_true(own.funcs[0].exit_drops.any(d => d.local_id.to_int() == got_idx))?
+	expect_true(own.funcs[0].exit_drops.any(d => d.local_id.to_int() == a_idx))?
+}
+
+test "lazy default parameter using ? checks against enclosing Result return type" {
+	src := """
+		fn failed_value() Int! {
+			return error(Error("expected-default-error"))
+		}
+
+		fn stopped(var values List[Int], extra Int = failed_value()?) Int! {
+			return ok(values.length() + extra)
+		}
+
+		fn call_default() Int! {
+			var values = [1]
+			return stopped(values)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+}
