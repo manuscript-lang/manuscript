@@ -573,3 +573,30 @@ test "assigning list element to var or field requires clone" {
 	)?
 	expect_true(own.diags[1].message.starts_with("`xs[0]` belongs to `xs`"))?
 }
+
+test "a borrow-returning function named like a module-prefixed one is shown as written" {
+	src := """
+		type Holder {
+			items List[String]
+		}
+
+		fn mid__first(hold h Holder) &String {
+			return h.items[0]
+		}
+
+		fn keep(h Holder) String {
+			var s = mid__first(h)
+			return s
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_true(own.diags.length() > 0)?
+	expect_true(
+		own.diags[0].message.starts_with(
+			"`mid__first` returns a reference into"
+		)
+	)?
+}
