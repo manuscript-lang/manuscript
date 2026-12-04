@@ -3,7 +3,7 @@ import (
 
 	display_source_file from "./display.ms",
 	lower_hir, lower_hir_with_own from "./lower.ms",
-	MOP_CALL, MOP_DROP, MOP_LIST_FREE_RAW from "./mir.ms",
+	MOP_CALL, MOP_DROP, MOP_ICONST, MOP_LIST_FREE_RAW, MOP_LOCAL_ADDR from "./mir.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
 	check_ast from "@hir/check.ms",
@@ -273,11 +273,52 @@ test "composite resource temporaries close struct fields and list elements at st
 		if rf.ops[i] == MOP_CALL and rf.a[i].to_int() == close_id {
 			close_calls += 1
 		}
-		if rf.ops[i] == MOP_LIST_FREE_RAW { list_free_raws += 1 }
+		if rf.ops[i] == MOP_ICONST {
+			expect_true(rf.a[i].to_int() < rf.ints.length())?
+		}
+
+		if rf.ops[i] == MOP_LIST_FREE_RAW {
+			list_free_raws += 1
+			expect_equal(rf.ops[rf.a[i].to_int()], MOP_LOCAL_ADDR)?
+		}
 	}
 
 	// Pair temp closes fields b and a (2 calls) + List[Door] temp loop closes elements
 	// (1 call).
 	expect_true(close_calls >= 3)?
 	expect_true(list_free_raws >= 1)?
+}
+
+test "map resource temporaries use valid iconst indices" {
+	src := """
+		type Door {
+			name String
+		}
+
+		fn move Door.close() Void {
+			void self.name
+		}
+
+		fn make_map() Map[String, Door] => {"a": Door("one")}
+
+		fn run() Int => make_map().length()
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	run_id := mir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_id >= 0)?
+
+	rf := mir.funcs[run_id]
+	for i in 0..rf.ops.length() {
+		if rf.ops[i] == MOP_ICONST {
+			expect_true(rf.a[i].to_int() < rf.ints.length())?
+		}
+	}
 }

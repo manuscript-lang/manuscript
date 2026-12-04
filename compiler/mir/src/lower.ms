@@ -1835,7 +1835,8 @@ fn var LowerFn.emit_close_list_temp(
 	et := hir.list_elems[li]
 	lv := self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, loc, 0, span.clone())
 	ln := self.func.emit(self.cur, MOP_LIST_LEN, TY_INT, lv, 0, span.clone())
-	one := self.func.emit(self.cur, MOP_ICONST, TY_INT, 1, 0, span.clone())
+	one_idx := self.func.add_int(1)
+	one := self.func.emit(self.cur, MOP_ICONST, TY_INT, one_idx, 0, span.clone())
 	init_i := self.func.emit(self.cur, MOP_SUB_CHK, TY_INT, ln, one, span.clone())
 	idx_loc := self.func.add_local(TY_INT)
 	_si := self.func.emit(
@@ -1853,7 +1854,8 @@ fn var LowerFn.emit_close_list_temp(
 	self.cur = head_blk
 
 	iv := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, span.clone())
-	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, 0, 0, span.clone())
+	zero_idx := self.func.add_int(0)
+	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, zero_idx, 0, span.clone())
 	cond := self.func.emit(self.cur, MOP_CMP_GE, TY_BOOL, iv, zero, span.clone())
 	bex := self.func.push_extra(body_blk)
 	_e := self.func.push_extra(done_blk)
@@ -1868,7 +1870,7 @@ fn var LowerFn.emit_close_list_temp(
 	self.emit_close_temp(hir, et, eloc, span.clone(), depth + 1)
 
 	iv_n := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, span.clone())
-	one_b := self.func.emit(self.cur, MOP_ICONST, TY_INT, 1, 0, span.clone())
+	one_b := self.func.emit(self.cur, MOP_ICONST, TY_INT, one_idx, 0, span.clone())
 	dec := self.func.emit(self.cur, MOP_SUB_CHK, TY_INT, iv_n, one_b, span.clone())
 	_sd := self.func.emit(
 		self.cur,
@@ -1881,7 +1883,7 @@ fn var LowerFn.emit_close_list_temp(
 	self.func.terminate(self.cur, MOP_JMP, head_blk, 0, span.clone())
 	self.cur = done_blk
 
-	lv_d := self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, loc, 0, span.clone())
+	lv_d := self.func.emit(self.cur, MOP_LOCAL_ADDR, TY_INT, loc, 0, span.clone())
 	_fr := self.func.emit(self.cur, MOP_LIST_FREE_RAW, TY_VOID, lv_d, 0, span)
 }
 
@@ -2000,7 +2002,8 @@ fn var LowerFn.emit_close_map_temp(
 	ln := self.func.emit(self.cur, MOP_LIST_LEN, TY_INT, ks, 0, span.clone())
 	len_loc := self.func.add_local(TY_INT)
 	_sl := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, len_loc, ln, span.clone())
-	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, 0, 0, span.clone())
+	zero_idx := self.func.add_int(0)
+	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, zero_idx, 0, span.clone())
 	idx_loc := self.func.add_local(TY_INT)
 	_si := self.func.emit(
 		self.cur,
@@ -2041,7 +2044,8 @@ fn var LowerFn.emit_close_map_temp(
 	self.emit_close_temp(hir, vt, vloc, span.clone(), depth + 1)
 
 	iv_n := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, span.clone())
-	one := self.func.emit(self.cur, MOP_ICONST, TY_INT, 1, 0, span.clone())
+	one_idx := self.func.add_int(1)
+	one := self.func.emit(self.cur, MOP_ICONST, TY_INT, one_idx, 0, span.clone())
 	inc := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, iv_n, one, span.clone())
 	_sn := self.func.emit(
 		self.cur,
