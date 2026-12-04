@@ -2096,15 +2096,22 @@ fn OwnChecker.is_ref_result() Bool => (
 
 // Whether the current function has any parameter that can back a `&` result.
 fn OwnChecker.has_held_param() Bool {
-	for i in 0..self.func.param_modes.length() {
-		if self.func.param_modes[i] == 2 { return true }
+	for i in 0..self.func.param_types.length() {
+		if i < self.func.param_modes.length() and self.func.param_modes[i] == 2 {
+			return true
+		}
 		if i < self.func.param_is_var.length() and self.func.param_is_var[i] {
+			return true
+		}
+		if self.holds_look(self.func.param_types[i]) {
 			return true
 		}
 		if (
 			i == 0
-			and i < self.func.param_types.length()
-			and self.holds_look(self.func.param_types[0])
+			and i < self.func.param_modes.length()
+			and self.func.param_modes[0] == 1
+			and not self.func.ret_borrow
+			and self.holds_look(self.func.ret_type)
 		) {
 			return true
 		}
@@ -2924,6 +2931,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 		if (
 			self.closure_at == HIR_NONE
+			and not self.is_ref_result()
 			and is_lent_collection_op(self.native_view_op(vnode))
 			and self.check_view_kept(value)
 		) {
@@ -3171,6 +3179,7 @@ fn check_func_ownership(
 
 		if (
 			checker.closure_at == HIR_NONE
+			and not checker.func.is_extern
 			and checker.is_ref_result()
 			and not checker.has_held_param()
 			and not checker.func.name.starts_with("__")

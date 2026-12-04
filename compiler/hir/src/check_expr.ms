@@ -7008,6 +7008,10 @@ fn check_unary_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 
 	operand := check_expr(cx, ast, ast.rhs(node))
 	oty := cx.hir.ty(operand)
+	is_dec := (
+		is_struct_ty(oty)
+		and declared_name(cx.hir.structs[struct_idx(oty)].name) == "Decimal"
+	)
 
 	if op == UOP_POS {
 		if (
@@ -7015,6 +7019,8 @@ fn check_unary_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 			and not is_int_type(oty)
 			and oty != TY_FLOAT32
 			and oty != TY_FLOAT64
+			and not is_dec
+			and not is_word_ty(cx, oty)
 		) {
 			cx.report(
 				span.clone(),
@@ -7028,6 +7034,16 @@ fn check_unary_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 	if op == UOP_NEG and is_word_ty(cx, oty) {
 		negated := emit_word_negate(cx, operand, oty, span.clone())
 		if negated != HIR_NONE { return negated }
+	}
+
+	if op == UOP_NEG and is_dec {
+		return cx.extern_runtime_call(
+			"msstd_decimal_negate",
+			[oty],
+			oty,
+			[operand],
+			span,
+		)
 	}
 
 	if op == UOP_NEG {

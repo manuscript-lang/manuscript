@@ -62,16 +62,20 @@ test "lent collection and string views cannot be kept in record or returned or m
 			return Row(line.split(" "))
 		}
 
-		fn kept_keys(hold m Map[String, Int]) &List[String] {
+		fn kept_keys(m Map[String, Int]) List[String] {
 			return m.keys()
 		}
 
-		fn kept_values(hold m Map[String, Int]) &List[Int] {
+		fn kept_values(m Map[String, Int]) List[Int] {
 			return m.values()
 		}
 
-		fn kept_lines(hold text String) &List[String] {
+		fn kept_lines(text String) List[String] {
 			return text.lines()
+		}
+
+		fn borrowed_keys(hold m Map[String, Int]) &List[String] {
+			return m.keys()
 		}
 
 		fn mutate_keys(m Map[String, Int]) Int {

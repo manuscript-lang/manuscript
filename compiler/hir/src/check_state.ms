@@ -238,6 +238,8 @@ export type Checker {
 	let_fix_spans Map[UInt32, Span] = Map[UInt32, Span]()
 	// The constants whose values are being checked, so a cycle is not followed.
 	const_active Map[String, Bool] = Map[String, Bool]()
+	// Declared bound names for each synthetic bounded type variable (`[T Hashable]`).
+	bounded_var_declared_bounds Map[UInt32, List[String]] = Map[UInt32, List[String]]()
 }
 
 export fn checker_new() Checker => Checker(

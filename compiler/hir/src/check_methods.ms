@@ -90,6 +90,7 @@ export fn builtin_param_names(rty UInt32, mname String) List[String] {
 
 	if rty == TY_STRING {
 		if mname == "normalize" { return ["form", "max_bytes"] }
+		if mname == "count" { return ["part"] }
 		if mname == "replace" or mname == "replace_first" { return ["old", "new"] }
 		if mname == "slice" { return ["start", "end"] }
 		if mname == "pad_start" or mname == "pad_end" { return ["width", "fill"] }
@@ -128,6 +129,8 @@ export fn builtin_param_names(rty UInt32, mname String) List[String] {
 
 	if is_int_type(rty) {
 		if mname == "compare" { return ["other"] }
+		if mname == "to_string_radix" { return ["radix"] }
+
 		return []
 	}
 
@@ -169,6 +172,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		if (
 			(
 				mname == "compare"
+				or mname == "count"
 				or mname == "repeat"
 				or mname == "contains"
 				or mname == "starts_with"
@@ -195,7 +199,8 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		}
 		if (
 			(
-				mname == "scalar_at"
+				mname == "normalize"
+				or mname == "scalar_at"
 				or mname == "pad_start"
 				or mname == "pad_end"
 				or mname == "cut_prefix"
@@ -436,7 +441,15 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		) {
 			return true
 		}
-		if (mname == "compare" or mname == "min" or mname == "max") and argc == 1 {
+		if (
+			(
+				mname == "compare"
+				or mname == "min"
+				or mname == "max"
+				or mname == "to_string_radix"
+			)
+			and argc == 1
+		) {
 			return true
 		}
 

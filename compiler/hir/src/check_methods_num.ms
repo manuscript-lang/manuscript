@@ -330,6 +330,27 @@ export fn emit_int_method(
 		return cx.extern_runtime_call(sym, [TY_INT], TY_STRING, [iv], span)
 	}
 
+	if mname == "to_string_radix" and args.length() == 1 {
+		iv := if rty == TY_INT {
+			recv_val
+		} else {
+			cx.hir.add_node(HK_CAST, TY_INT, recv_val, 0, span.clone())
+		}
+		radix := coerce_expr(cx, args[0], TY_INT, span.clone())
+		sym := if is_unsigned_int(rty) {
+			"msrt_uint_to_string_radix"
+		} else {
+			"msrt_int_to_string_radix"
+		}
+		return cx.extern_runtime_call(
+			sym,
+			[TY_INT, TY_INT],
+			make_nullable_ty(TY_STRING),
+			[iv, radix],
+			span,
+		)
+	}
+
 	if mname == "abs" {
 		z := cx.emit_int_lit(rty, 0, span.clone())
 		cond := cx.hir.add_node(HK_CMP_LT, TY_BOOL, recv_val, z, span.clone())
