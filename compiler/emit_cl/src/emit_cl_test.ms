@@ -52,6 +52,8 @@ import (
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MOP_ADD_CHK,
+	MOP_BCONST,
+	MOP_CALL,
 	MOP_CAST,
 	MOP_DROP,
 	MOP_FCONST,
@@ -80,6 +82,14 @@ import (
 	MirModule,
 	MirStruct,
 	mir_func_new from "@mir/mir.ms",
+	NS_ADDR_IN,
+	NS_ADDR_MUT,
+	NS_ERR_SLOT,
+	NS_HAS_RAW,
+	NS_SHAPE,
+	NS_STR_IN,
+	NS_STR_MUT,
+	NS_VALUE from "@natives/native_sig_types.ms",
 )
 
 test "cl_ffi constants match cranelift.h" {
@@ -581,6 +591,119 @@ test "emits drop and copy glue for structs, enums, and nullables in Cranelift" {
 				flat_field_names: ["s"],
 			)
 		],
+		uses_runtime: true,
+	)
+	obj_res := emit_cranelift_object(cl_lib, mod)
+	expect_true(not obj_res.is_error())?
+	expect_true(obj_res.get().length() > 100)?
+}
+
+test "emits described externs with raw-record flattening and result_in_place" {
+	env := environment().get_or(Map[String, String]())
+	cl_lib := (
+		env.get("MS_CRANELIFT")
+		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+	)
+	if cl_lib == "" { return }
+
+	opt_int := MIR_TY_NULLABLE_BASE + MIR_TY_INT
+	limits_ty := MIR_TY_STRUCT_BASE
+	payload_ty := MIR_TY_STRUCT_BASE + 1
+	res_payload := MIR_TY_RESULT_BASE
+	res_str := MIR_TY_RESULT_BASE + 1
+
+	// Func 0: extern decode(text String, limits Limits, ignore Bool) Payload!
+	var ext_dec = mir_func_new(
+		"msstd_test_decode__M0",
+		false,
+		3,
+		[MIR_TY_STRING, limits_ty, MIR_TY_BOOL],
+		res_payload,
+	)
+	ext_dec.is_extern = true
+
+	// Func 1: extern encode(value Payload, pretty Bool) String! (result_in_place)
+	var ext_enc = mir_func_new(
+		"msstd_test_encode__M0",
+		false,
+		2,
+		[payload_ty, MIR_TY_BOOL],
+		res_str,
+	)
+	ext_enc.is_extern = true
+
+	// Func 2: main() Int calling both described externs
+	var main_f = mir_func_new("main", true, 0, [], MIR_TY_INT)
+	bb := main_f.new_block()
+	sp := main_f.spans[0].clone()
+	txt := main_f.emit(
+		bb,
+		MOP_SCONST,
+		MIR_TY_STRING,
+		main_f.add_string("{}"),
+		0,
+		sp.clone(),
+	)
+	lim_v := main_f.emit(
+		bb,
+		MOP_ICONST,
+		MIR_TY_INT,
+		main_f.add_int(1024),
+		0,
+		sp.clone(),
+	)
+	n0 := main_f.emit(bb, MOP_NULLABLE_WRAP, opt_int, lim_v, 0, sp.clone())
+	n1 := main_f.emit(bb, MOP_NULLABLE_WRAP, opt_int, lim_v, 0, sp.clone())
+	n2 := main_f.emit(bb, MOP_NULLABLE_WRAP, opt_int, lim_v, 0, sp.clone())
+	ex_lim := main_f.push_extra(3)
+	_l0 := main_f.push_extra(n0)
+	_l1 := main_f.push_extra(n1)
+	_l2 := main_f.push_extra(n2)
+	lim := main_f.emit(bb, MOP_STRUCT_INIT, limits_ty, 0, ex_lim, sp.clone())
+	ign := main_f.emit(bb, MOP_BCONST, MIR_TY_BOOL, 1, 0, sp.clone())
+	ex_dec := main_f.push_extra(3)
+	_d0 := main_f.push_extra(txt)
+	_d1 := main_f.push_extra(lim)
+	_d2 := main_f.push_extra(ign)
+	_dec_res := main_f.emit(bb, MOP_CALL, res_payload, 0, ex_dec, sp.clone())
+	v1 := main_f.emit(bb, MOP_ICONST, MIR_TY_INT, main_f.add_int(42), 0, sp.clone())
+	ex_pay := main_f.push_extra(1)
+	_p0 := main_f.push_extra(v1)
+	pay := main_f.emit(bb, MOP_STRUCT_INIT, payload_ty, 1, ex_pay, sp.clone())
+	ex_enc := main_f.push_extra(2)
+	_e0 := main_f.push_extra(pay)
+	_e1 := main_f.push_extra(ign)
+	_enc_res := main_f.emit(bb, MOP_CALL, res_str, 1, ex_enc, sp.clone())
+	zero := main_f.emit(bb, MOP_ICONST, MIR_TY_INT, main_f.add_int(0), 0, sp.clone())
+	main_f.terminate(bb, MOP_RET, zero, 0, sp)
+
+	var described = Map[String, List[Int]]()
+	described.add(
+		"msstd_test_decode",
+		[
+			NS_SHAPE, NS_STR_IN, NS_HAS_RAW, NS_VALUE, NS_HAS_RAW, NS_VALUE, NS_HAS_RAW,
+			NS_VALUE, NS_VALUE, NS_ADDR_MUT, NS_ERR_SLOT
+		],
+	)
+	described.add("msstd_test_encode", [NS_SHAPE, NS_ADDR_IN, NS_VALUE, NS_STR_MUT])
+
+	mod := MirModule(
+		funcs: [ext_dec, ext_enc, main_f],
+		structs: [
+			MirStruct(
+				name: "Limits",
+				field_names: ["max_bytes", "max_depth", "max_values"],
+				field_types: [opt_int, opt_int, opt_int],
+			),
+			MirStruct(
+				name: "Payload",
+				field_names: ["id"],
+				field_types: [MIR_TY_INT],
+			),
+		],
+		result_oks: [payload_ty, MIR_TY_STRING],
+		result_errs: [MIR_TY_STRING, MIR_TY_STRING],
+		described_natives: described,
 		uses_runtime: true,
 	)
 	obj_res := emit_cranelift_object(cl_lib, mod)

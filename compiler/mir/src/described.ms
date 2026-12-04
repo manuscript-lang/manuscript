@@ -3,12 +3,14 @@
 // type descriptors go, which the written operands do not carry.
 import (
 	MIR_TY_BYTES,
+	MIR_TY_ENUM_BASE,
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_SET_BASE,
+	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MirModule,
@@ -16,8 +18,10 @@ import (
 	NS_ADDR_MUT,
 	NS_ELEM_DESC,
 	NS_ERR_SLOT,
+	NS_HAS_RAW,
 	NS_KEY_DESC,
 	NS_SHAPE,
+	NS_STR_MUT,
 	NS_VALUE_DESC,
 	NS_VAL_DESC from "@natives/native_sig_types.ms",
 )
@@ -96,4 +100,38 @@ export fn collection_desc_type(module MirModule, kind Int, coll UInt32) UInt32 {
 	}
 
 	return MIR_TY_VOID
+}
+
+// Whether `pty` at parameter kind index `ki` is a record of optionals flattened into
+// `(has, value)` pairs for a native.
+export fn is_raw_record(kinds List[Int], ki, limit Int, pty UInt32) Bool {
+	return (
+		ki < limit
+		and kinds[ki] == NS_HAS_RAW
+		and pty >= MIR_TY_STRUCT_BASE
+		and pty < MIR_TY_ENUM_BASE
+	)
+}
+
+// How many parameter kinds the written parameter `pty` takes from `ki`: a
+// `(has, value)` pair for an optional, one pair per field for a record of optionals.
+export fn kind_span(module MirModule, kinds List[Int], ki, limit Int, pty UInt32) Int {
+	if ki >= limit { return 0 }
+	if kinds[ki] != NS_HAS_RAW { return 1 }
+	if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE { return 2 }
+	if is_raw_record(kinds, ki, limit, pty) {
+		return (
+			2
+			* module.structs[
+				(pty - MIR_TY_STRUCT_BASE).to_int()
+			].field_types.length()
+		)
+	}
+
+	return 1
+}
+
+// Whether a `T!` native's last parameter is the String it fills, with no error slot.
+export fn result_in_place(kinds List[Int]) Bool {
+	return not kinds.is_empty() and kinds[kinds.length() - 1] == NS_STR_MUT
 }

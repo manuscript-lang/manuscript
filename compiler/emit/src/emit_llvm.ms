@@ -15,7 +15,10 @@ import (
 	described_kinds,
 	is_collection_desc,
 	is_collection_ty,
-	native_symbol from "@mir/described.ms",
+	is_raw_record,
+	kind_span,
+	native_symbol,
+	result_in_place from "@mir/described.ms",
 	display_fn_name, display_source_file from "@mir/display.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -212,9 +215,7 @@ import (
 	layout_of from "@mir/shape_image.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,
-	NS_HAS_RAW,
 	NS_SHAPE,
-	NS_STR_MUT,
 	NS_TREE_CTOR,
 	NS_VALUE_DESC from "@natives/native_sig_types.ms",
 )
@@ -269,33 +270,6 @@ fn field_ty(module MirModule, ty UInt32) String {
 	return llvm_ty(module, ty)
 }
 
-// How many parameter kinds the written parameter `pty` takes from `ki`: a
-// `(has, value)` pair for an optional, one pair per field for a record of optionals.
-fn kind_span(module MirModule, kinds List[Int], ki, limit Int, pty UInt32) Int {
-	if ki >= limit { return 0 }
-	if kinds[ki] != NS_HAS_RAW { return 1 }
-	if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE { return 2 }
-	if is_raw_record(kinds, ki, limit, pty) {
-		return (
-			2
-			* module.structs[
-				(pty - MIR_TY_STRUCT_BASE).to_int()
-			].field_types.length()
-		)
-	}
-
-	return 1
-}
-
-fn is_raw_record(kinds List[Int], ki, limit Int, pty UInt32) Bool {
-	return (
-		ki < limit
-		and kinds[ki] == NS_HAS_RAW
-		and pty >= MIR_TY_STRUCT_BASE
-		and pty < MIR_TY_ENUM_BASE
-	)
-}
-
 // The `(has, value)` LLVM parameter types of one optional.
 fn raw_pair_types(module MirModule, pty UInt32) List[String] {
 	inner := pty - MIR_TY_NULLABLE_BASE
@@ -320,11 +294,6 @@ fn shape_type_of(module MirModule, callee MirFunc, ret UInt32) UInt32 {
 }
 
 fn takes_shape(kinds List[Int]) Bool => kinds.contains(NS_SHAPE)
-
-// Whether a `T!` native's last parameter is the String it fills, with no error slot.
-fn result_in_place(kinds List[Int]) Bool {
-	return not kinds.is_empty() and kinds[kinds.length() - 1] == NS_STR_MUT
-}
 
 // The type a generic native's descriptor stands for: the last value passed by address,
 // else the payload of its optional or result.
