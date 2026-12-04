@@ -1,4 +1,5 @@
 /* opt_sortgen_merge.c: see opt_sortgen_drift.h. */
+#include "base/sort.h"
 #include "compiler/opt/opt_sortgen_drift.h"
 
 /* ---- merge sort ---- */
@@ -263,7 +264,7 @@ uint32_t sd_build_merge(MirModule *m, uint32_t g, MirTy elem) {
   const MirValue buf = args[0], items = args[1], lo = args[2], hi = args[3], env = args[4];
   const MirValue one = mir_b_iconst(&b, 1);
   const MirValue n = sd_sub(e, hi, lo);
-  const MirValue limit = mir_b_iconst(&b, SD_INSERTION_MAX);
+  const MirValue limit = mir_b_iconst(&b, MS_SORT_INSERTION_MAX);
   const MirValue small = sd_cmp(e, MCC_LE, n, limit);
   const MirBlock insertion = mir_b_new_block(&b), big = mir_b_new_block(&b);
   mir_b_br_if(&b, small, insertion, NULL, 0, big, NULL, 0);
