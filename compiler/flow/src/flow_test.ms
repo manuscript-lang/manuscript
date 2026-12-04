@@ -390,3 +390,114 @@ test "var-receiver bound method closure builds flow cleanly" {
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 }
+
+test "ok_or moves an owned nullable local so it is moved at exit" {
+	hir := checked("""
+		fn take_opt(move x String?) String! {
+			var opt = x
+			chosen := ok_or(opt, Error("missing"))?
+			return ok(chosen)
+		}
+	""")
+	flow := build(
+		hir,
+		hir.funcs[0],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	opt := local(hir, 0, "opt")
+	var has_move = false
+	for b in flow.blocks {
+		for e in b.events {
+			if e.place == opt and e.kind == FE_MOVE {
+				has_move = true
+			}
+		}
+	}
+	expect_true(has_move)?
+	expect_equal(state_at_exit(flow, opt), ST_MOVED)?
+}
+
+test "ok_or takes a fresh nullable without FE_TEMP and discarded ok_or emits FE_TEMP" {
+	hir := checked("""
+		fn make() String? => "hi"
+
+		fn take_fresh() String! {
+			return ok_or(make(), Error("missing"))
+		}
+
+		fn discard_ok_or(move opt String?) Void {
+			void ok_or(opt, Error("missing"))
+		}
+	""")
+	take_idx := hir.funcs.find_index(f => f.name == "take_fresh") or -1
+	discard_idx := hir.funcs.find_index(f => f.name == "discard_ok_or") or -1
+	expect_true(take_idx >= 0)?
+	expect_true(discard_idx >= 0)?
+
+	take_flow := build(
+		hir,
+		hir.funcs[take_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(take_flow.unhandled.length(), 0)?
+
+	var take_temps = 0
+	for b in take_flow.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP { take_temps += 1 }
+		}
+	}
+	expect_equal(take_temps, 0)?
+
+	discard_flow := build(
+		hir,
+		hir.funcs[discard_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(discard_flow.unhandled.length(), 0)?
+
+	var discard_temps = 0
+	for b in discard_flow.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP { discard_temps += 1 }
+		}
+	}
+	expect_equal(discard_temps, 1)?
+}
+
+test "binding a capturing closure to a local does not emit FE_TEMP" {
+	hir := checked("""
+		fn run() Int {
+			s := "hello"
+			f := () => s.length()
+			return f()
+		}
+	""")
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[run_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	var temps = 0
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP { temps += 1 }
+		}
+	}
+	expect_equal(temps, 0)?
+}
