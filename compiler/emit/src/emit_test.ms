@@ -46,7 +46,7 @@ import (
 	MirStruct,
 	mir_func_new from "@mir/mir.ms",
 	described_natives from "@natives/described.ms",
-	span_none from "@syntax/span.ms",
+	Span, span_none from "@syntax/span.ms",
 )
 
 test "emits valid LLVM IR with checked arithmetic and C main wrapper" {
@@ -554,4 +554,41 @@ test "a copy of a boxed enum's case with no fields shares the static block, as t
 
 	payload := body.slice(body.index_of("c1:") or 0, body.index_of("done:") or 0)
 	expect_true(payload.contains("call ptr @msrt_alloc"))?
+}
+
+test "deduplicates ms_loc_ blocks per (file, line, scope) and skips non-faulting runtime calls" {
+	var helper = mir_func_new("helper", false, 0, [], MIR_TY_VOID)
+	hbb := helper.new_block()
+	helper.terminate(hbb, MOP_RET, 0, 0, span_none())
+
+	var f = mir_func_new("main", false, 0, [MIR_TY_STRING], MIR_TY_VOID)
+	bb := f.new_block()
+	sp1 := Span(file: 0, start: 2, end: 3)
+	sp2 := Span(file: 0, start: 12, end: 13)
+	sp3 := Span(file: 0, start: 22, end: 23)
+	ex0 := f.push_extra(0)
+
+	// Two calls on line 1: should emit only one ms_loc_ split.
+	_c1 := f.emit(bb, MOP_CALL, MIR_TY_VOID, 0, ex0, sp1.clone())
+	_c2 := f.emit(bb, MOP_CALL, MIR_TY_VOID, 0, ex0, sp1)
+
+	// Non-faulting runtime call on line 2: should not emit an ms_loc_ split.
+	_dr := f.emit(bb, MOP_DROP, MIR_TY_STRING, 0, MIR_NONE, sp2)
+
+	// Call on line 3: should emit a second ms_loc_ split.
+	_c3 := f.emit(bb, MOP_CALL, MIR_TY_VOID, 0, ex0, sp3)
+	f.terminate(bb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [helper, f],
+			uses_runtime: true,
+			source_files: ["demo.ms"],
+			source_line_starts: [[0, 10, 20]],
+		)
+	)
+	expect_true(ir.contains("call void @msrt_string_free("))?
+	expect_true(ir.contains("ms_loc_0:"))?
+	expect_true(ir.contains("ms_loc_1:"))?
+	expect_true(not ir.contains("ms_loc_2:"))?
 }
