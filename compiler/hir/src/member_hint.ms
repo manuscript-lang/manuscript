@@ -53,6 +53,18 @@ export fn member_names(cx Checker, ty UInt32) List[String] {
 			st := cx.hir.structs[idx]
 			names.extend(st.field_names.clone())
 			names.extend(declared_on(cx, st.name))
+
+			for fid in st.iface_methods {
+				full := cx.hir.funcs[fid.to_int()].name
+				at := full.last_index_of("__")
+				var mname = full.clone()
+				if at != null {
+					mname = full.slice(at + 2, full.length())
+				}
+				if not names.contains(
+					mname
+				) { names.append(mname) }
+			}
 		}
 	} else if is_enum_ty(ty) {
 		idx := enum_idx(ty)
@@ -267,16 +279,24 @@ fn habit_after_payload(
 
 // MS2001 for `member`, which a value of type `ty` does not have. `on_field` is true
 // when the receiver is itself a field access (an Optional field is not narrowed).
-// The interface that declares a method called `member`, which a bound could name.
-fn declaring_interface(cx Checker, member String) String? {
+// The interface in scope that declares a method called `member`, which a bound could
+// name. An interface hidden by the type variable's own name (`Box[Named Named]`) is
+// skipped so the hint falls back to `Contract`.
+fn declaring_interface(cx Checker, shown, member String) String? {
 	for sid in 0..cx.hir.structs.length() {
 		st := cx.hir.structs[sid]
 		if not st.is_iface or cx.struct_decl_nodes[sid] == AST_NONE { continue }
 
+		dname := declared_name(st.name)
+		if dname == shown { continue }
+
+		in_scope := cx.struct_id(dname)
+		if in_scope == null or in_scope.to_int() != sid { continue }
+
 		for fid in st.iface_methods {
 			full := cx.hir.funcs[fid.to_int()].name
 			if full == member or full.ends_with(f"__{member}") {
-				return declared_name(st.name)
+				return dname
 			}
 		}
 	}
@@ -286,7 +306,7 @@ fn declaring_interface(cx Checker, member String) String? {
 
 // What to say of a member on a type parameter with no bound.
 fn free_variable_hint(cx Checker, shown, member String) String {
-	named := declaring_interface(cx, member) or "Contract"
+	named := declaring_interface(cx, shown, member) or "Contract"
 	return f"; {shown} has no bound, so it has no operations: bound it where it is declared, as in `fn f[{shown} {named}]` for a function or `fn var Repository[{shown} {named}].add` for a method of a generic type"
 }
 
@@ -315,6 +335,10 @@ export fn report_unknown_member(
 	on_field Bool = false,
 	unmet String = "",
 ) Void {
+	if cx.has_error_ty(
+		ty
+	) { return }
+
 	removed := if is_nullable_ty(ty) { removed_nullable_write(member) } else { null }
 
 	if removed != null {
