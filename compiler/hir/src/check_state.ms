@@ -212,7 +212,7 @@ export type Checker {
 	// The block of the function body being checked: its last call is a statement, while
 	// the last call of any other block may be the value of an `if` or `match`.
 	body_block UInt32 = 0
-	value_tail Bool = false
+	value_tail, keep_tail Bool = false
 	stdlib_root String = ""
 	// The bound a standard-library method puts on its receiver's element, by
 	// `Head.method` (`List.max` is `Comparable`); read once from the declarations.
@@ -1411,6 +1411,26 @@ fn short_mod_file(path String) String {
 	}
 
 	return path.clone()
+}
+
+fn Checker.type_home_file(ty UInt32) String {
+	var home = -1
+
+	if is_struct_ty(ty) {
+		sid := struct_idx(ty)
+		if sid >= 0 and sid < self.struct_mod_ids.length() {
+			home = self.struct_mod_ids[sid]
+		}
+	} else if is_enum_ty(ty) {
+		eid := enum_idx(ty)
+		if eid >= 0 {
+			home = self.enum_mod_ids.get(eid.to_uint32() or 0) or -1
+		}
+	}
+
+	if home < 0 or home >= self.hir.source_files.length() { return "" }
+
+	return short_mod_file(self.hir.source_files[home])
 }
 
 fn var Checker.opaque_denied(span Span, ty UInt32, what String) Bool {

@@ -158,12 +158,9 @@ fn is_var_group_block(ast Ast, id UInt32) Bool {
 	}
 
 	ex := ast.lhs(id).to_int()
-
 	for i in 0..ast.rhs(id).to_int() {
-		t := ast.tag(ast.extra[ex + i])
-		if t != NK_VAR and t != NK_TYPED_BIND { return false }
+		if ast.tag(ast.extra[ex + i]) != NK_VAR { return false }
 	}
-
 	return true
 }
 

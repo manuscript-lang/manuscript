@@ -196,9 +196,6 @@ export type Flow {
 	// The statements that store a call's `&` result in a `var` or a field: the stored
 	// value would outlive the borrow.
 	held_borrows List[UInt32] = []
-	// The locals bound by a match pattern to a part of a place. Each views the place
-	// only when the place's owner is a value the caller keeps (`resolve_views`).
-	pattern_views List[UInt32] = []
 }
 
 // The block control reaches by returning; it has no events.
@@ -614,13 +611,19 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
+	if tag == HK_RES_ERR {
+		// An error value is always owned by the Result, even inside a `&T!` lender.
+		kept := not self.cloned[id.to_int()]
+		self.operand(lhs, if kept { USE_TAKE } else { USE_READ })
+		return
+	}
+
 	// A wrapper (or the unwrapping of one) keeps its operand as the value is kept: a
 	// new owner takes it, a call that only borrows the wrapper only reads it.
 	if (
 		tag == HK_NULLABLE_WRAP
 		or tag == HK_IFACE_BOX
 		or tag == HK_RES_OK
-		or tag == HK_RES_ERR
 		or tag == HK_RES_UNWRAP_OK
 		or tag == HK_RES_UNWRAP_ERR
 	) {
@@ -964,7 +967,8 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_MATCH {
 		self.operand(lhs, USE_READ)
 
-		scrutinee := self.place_of(lhs)
+		scrut := self.place_of(lhs)
+		valued := self.hir.ty(id) != TY_VOID
 		ex := rhs.to_int()
 		var at = ex + 1
 		join := self.new_block()
@@ -978,25 +982,32 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			self.cur = arm
 			self.open_scope()
 
-			// A pattern binding of a place looks at it. Whether it frees its part is
-			// settled with the other views: only a value the caller keeps stays owned
-			// by its owner, while a consumed or fresh scrutinee gives its arms the
-			// parts it holds.
+			// A pattern binding views a named scrutinee, or takes from a fresh temp
+			// scrutinee (`match x.clone() { Help(t) => ... }`) via FE_BIND.
+			scrut_temp := (
+				scrut != NO_PLACE
+				and bc == 1
+				and self.flow.temps[
+					self.flow.places.root(scrut).to_int()
+				]
+			)
+
 			for b in 0..bc {
 				bound := self.hir.extra[at + 3 + b * 2]
 				self.declare(bound)
 
-				if scrutinee != NO_PLACE and not self.flow.copies[bound.to_int()] {
+				if scrut != NO_PLACE and not self.flow.copies[bound.to_int()] {
+					kind := if scrut_temp { FE_BIND } else { FE_LOOK }
 					self.flow.blocks[self.cur].events.append(
-						Event(FE_LOOK, scrutinee, id, bound)
+						Event(kind, scrut, id, bound)
 					)
-					self.flow.pattern_views.append(bound)
 				} else {
+					self.flow.copies[bound.to_int()] = true
 					self.emit(FE_DEF, bound, id)
 				}
 			}
 
-			self.stmt(body)
+			self.branch(body, valued, use)
 			self.close_scope(id)
 			self.edge(self.cur, join)
 			at += 4 + bc * 2
@@ -1009,9 +1020,11 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 	if tag == HK_LIST_MAP or tag == HK_LIST_FILTER or tag == HK_STR_FIND_CHAR {
 		ex := rhs.to_int()
-		self.operand(self.hir.extra[ex], USE_READ)
+		list_expr := self.hir.extra[ex]
+		self.operand(list_expr, USE_READ)
 
 		item := lhs
+		src := self.place_of(list_expr)
 		head := self.new_block()
 		run := self.new_block()
 		after := self.new_block()
@@ -1019,8 +1032,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		self.edge(head, run)
 		self.edge(head, after)
 		self.cur = run
-		self.emit(FE_DEF, item, id)
-		self.operand(self.hir.extra[ex + 1], USE_READ)
+
+		if src != NO_PLACE and not self.flow.copies[item.to_int()] {
+			self.flow.blocks[self.cur].events.append(Event(FE_LOOK, src, id, item))
+		} else {
+			self.flow.copies[item.to_int()] = true
+			self.emit(FE_DEF, item, id)
+		}
+
+		body_use := if tag == HK_LIST_MAP { USE_TAKE } else { USE_READ }
+		self.operand(self.hir.extra[ex + 1], body_use)
 		self.edge(self.cur, head)
 		self.cur = after
 		return
@@ -1039,7 +1060,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		self.edge(head, after)
 		self.cur = run
 		self.emit(FE_DEF, lhs, id)
-		self.operand(self.hir.extra[ex + 2], USE_READ)
+		self.operand(self.hir.extra[ex + 2], USE_TAKE)
 		self.edge(self.cur, head)
 		self.cur = after
 		return
@@ -1126,6 +1147,20 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	// A record or call result that looks at an argument is a view whatever the name is.
 	if vtag == HK_STRUCT_INIT or vtag == HK_CALL {
 		return self.bind_looking(into, value, node)
+	}
+
+	if vtag == HK_TRY and self.hir.tag(self.hir.lhs(value)) == HK_CALL {
+		if self.bind_looking(into, self.hir.lhs(value), node) {
+			fail := self.new_block()
+			rest := self.new_block()
+			self.edge(self.cur, fail)
+			self.edge(self.cur, rest)
+			self.cur = fail
+			self.end_scopes(0, value)
+			self.edge(self.cur, EXIT_BLOCK)
+			self.cur = rest
+			return true
+		}
 	}
 
 	// `v := xs.first()` / `v := m.get(k)` views an entry of the collection.
@@ -1353,7 +1388,7 @@ fn var Builder.note_held_borrow(value, at UInt32) Void {
 	if callee >= self.hir.funcs.length() { return }
 
 	func := self.hir.funcs[callee]
-	if not func.ret_borrow and not type_looks(self.hir, func.ret_type) { return }
+	if not func.ret_borrow { return }
 	if type_copies(self.hir, self.hir.ty(shown)) { return }
 
 	// A lender that hands a fresh value back whole gives its binder that value.
@@ -1522,17 +1557,27 @@ fn var Builder.stmt(id UInt32) Void {
 		// on when the name is.
 		//
 		// A temporary the compiler made holds a value only to use it in place.
+		rtag := self.hir.tag(rhs)
 		temp_view := (
 			self.flow.temps[lhs.to_int()]
 			and (
 				self.place_of(rhs) != NO_PLACE
-				or self.hir.tag(rhs) == HK_FIELD_GET
+				or rtag == HK_FIELD_GET
+				or rtag == HK_LIST_GET
+				or rtag == HK_LIST_GET_OPT
+				or rtag == HK_MAP_GET
+				or rtag == HK_ENUM_FIELD
+				or rtag == HK_RES_UNWRAP_OK
+				or rtag == HK_RES_UNWRAP_ERR
+				or rtag == HK_NULLABLE_UNWRAP
+				or rtag == HK_NULLABLE_WRAP
 			)
 		)
-		looks := self.hir.tag(rhs) == HK_CLOSURE or temp_view
+		looks := rtag == HK_CLOSURE or temp_view
 		self.operand(rhs, if looks { USE_READ } else { USE_TAKE })
 
-		// A temporary that reads a place or field in place does not own what it holds.
+		// A temporary that reads a place or element in place does not own what it
+		// holds.
 		if temp_view {
 			self.flow.copies[lhs.to_int()] = true
 		}

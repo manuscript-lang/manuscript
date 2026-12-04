@@ -3492,10 +3492,22 @@ fn Parser.looks_like_type_args(after_member Bool) Bool {
 	if i >= self.tokens.length() { return false }
 
 	first := self.peek_at(1)
-	if first == TK_IDENT and self.peek_at(2) == TK_LPAREN { return false }
+
+	if first == TK_IDENT {
+		second := self.peek_at(2)
+		if (
+			second != TK_RBRACKET
+			and second != TK_COMMA
+			and second != TK_LBRACKET
+			and second != TK_QUESTION
+			and second != TK_BANG
+			and second != TK_DOT
+		) { return false }
+	}
 
 	// `recv.method[T]` ends a value, so a member target also ends type arguments at a
-	// line, argument or block end.
+	// line, argument or block end. A single bare name `[K]` without `(` or `.` is left
+	// as `NK_INDEX` so HIR can disambiguate `recv.method[T]` vs `recv.field[CONST]`.
 	after := self.tokens.kinds[i]
 	ends_value := (
 		after == TK_NEWLINE
@@ -3508,7 +3520,10 @@ fn Parser.looks_like_type_args(after_member Bool) Bool {
 		not has_comma
 		and after != TK_LPAREN
 		and after != TK_DOT
-		and not (after_member and ends_value)
+		and (
+			not (after_member and ends_value)
+			or (i == self.pos + 3 and first == TK_IDENT)
+		)
 	) { return false }
 	if first == TK_AMP or first == TK_FN { return true }
 

@@ -123,6 +123,7 @@ import (
 	is_fn_ty,
 	is_list_ty,
 	is_nullable_ty,
+	is_result_ty,
 	is_struct_ty,
 	list_idx,
 	nullable_inner,
@@ -1001,6 +1002,17 @@ fn var OwnChecker.check_try(id UInt32, move_target Bool) Void {
 	callee := self.hir.lhs(operand).to_int()
 	if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow { return }
 
+	var takes_result = false
+
+	for pt in self.hir.funcs[callee].param_types {
+		if is_result_ty(pt) {
+			takes_result = true
+			break
+		}
+	}
+
+	if not takes_result { return }
+
 	var shown = self.hir.funcs[callee].name.clone()
 	sep := shown.index_of("__")
 	if shown.starts_with("m") and sep != null {
@@ -1482,7 +1494,10 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 	if tag == HK_RES_OK or tag == HK_RES_ERR {
 		if self.hir.lhs(id) != HIR_NONE {
-			self.check_expr(self.hir.lhs(id), true)
+			self.check_expr(
+				self.hir.lhs(id),
+				if tag == HK_RES_OK { move_target } else { true },
+			)
 		}
 		return
 	}
