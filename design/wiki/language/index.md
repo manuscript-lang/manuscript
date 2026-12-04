@@ -24,7 +24,6 @@ Syntax, types, imports, removals, and language decisions.
 - [Every block is braced and arrows hold one expression](every-block-is-braced-and-arrows-hold-one-expression.md): `{ }` for every block, `=>` for one expression; indentation carries no meaning.
 - [One-line bodies and arms use a fat arrow](one-line-bodies-and-arms-use-a-fat-arrow.md): `=>` for one-expression functions, match arms, and closures.
 - [Names that share a type are written together](names-that-share-a-type-are-written-together.md): `width, height Int` in fields, params, and payloads.
-- [Invalid bounds must not survive recovery](invalid-bounds-must-not-survive-recovery.md): drop invalid bounds during recovery so substitution stays acyclic.
 - [Local implementations must remain selected across module boundaries](local-implementations-must-remain-selected-across-module-bou.md): imported types retain interface matching rules.
 - [Match is uniformly a value expression; indexing returns the element](match-is-uniformly-a-value-expression-indexing-returns-the-e.md): single `match` expression form.
 - [Call sites do not write `var`](call-sites-do-not-write-var.md): the callee signature declares `var`; `f(var x)` is a parse error with a fix.

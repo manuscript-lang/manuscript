@@ -17,9 +17,7 @@ Perf methodology, profiling, and benchmark suite rules. Historical perf investig
 - [Count page faults before tuning a native that builds big buffers](count-page-faults-before-tuning-a-native-that-builds-big-buf.md): distinguish fault costs from compute.
 - [Count a request in instructions, with a heap that maps under valgrind](count-a-request-in-instructions-with-a-heap-that-maps-under-valgrind.md): run `MS_THREADS=1` under callgrind and divide by request count.
 - [Fewer allocations need wall time, not just counts](fewer-allocations-need-wall-time-not-just-counts.md): verify wall time on paired runs, not just allocation counts.
-- [Consume library checksums and separate allocation phase from local cost](consume-library-checksums-and-separate-allocation-phase-from.md): keep checksums observable so the optimizer does not drop benchmark work.
 - [Source-size gap versus TypeScript is lines and I/O ceremony, not syntax noise](source-size-gap-versus-typescript-is-lines-and-i-o-ceremony.md): measure token counts with `bench/agent/tokens.ms`.
 - [Eager arena commit made a program's first large allocations slow](eager-arena-commit-made-the-first-large-allocations-slow.md): mimalloc arena behavior on first large allocations.
 - [Large lists reserve capacity until growth stops refaulting](large-lists-reserve-capacity-until-growth-stops-refaulting.md): `List[T](reserve: n)` workaround for large growing lists (#7169).
 - [Process start is two thread hand-offs, not library loading](process-start-is-two-thread-hand-offs-not-library-loading.md): measured start-up costs and the rejected experiments.
-- [A read-modify-write is one API, not a syntactic pattern](a-read-modify-write-is-one-api-not-a-syntactic-pattern.md): `Map.update` lowers through `opt_probe` rather than pattern matching.

@@ -18,7 +18,7 @@ Scope is one area (type checker, formatter, a stdlib module, a backend). Read [m
 
 ## Working practices
 
-- **Cancel sweep.** For a change that adds a park, cleanup or close, run `ms run tools/cancel-sweep.ms -- <fixture>` (also with `--build-type Release`). Read the [wiki page](../../design/wiki/runtime/cancel-sweep-cancels-every-park.md) for how to read its results.
+- **Cancel sweep.** For a change that adds a park, cleanup or close, run `ms run tools/cancel-sweep.ms -- <fixture>` (also with `--build-type Release`).
 - **Run the docs.** Run and type-check every documentation sample, README sample, cookbook recipe and stdlib doc example against current `main`. Wrong claims and real behavior bugs surfaced this way; fix the prose and the behavior, and keep every fence marked so CI checks it.
 - **Ship the fix.** Do not stop at findings: fix, test and merge, then probe again until a round finds nothing new.
 - **Consolidate.** When many sites need the same patch, the layering is wrong: merge the duplicated logic (for example place handling) into one place so the change stays small.

@@ -6,7 +6,7 @@ Decision (Chinmay, 2026-11-11): the conformance corpus is the one golden test su
 
 - `tools/conform-run.ms` is the one runner (`make conform`); e2e data belongs in conformance. Unify first, then optimize.
 - A faulting test runs inside a promise, not a fork, so every platform behaves the same; only a few tests spawn a process to check exit-on-fault.
-- Every bug fix lands with a regression test at the layer that fails for the right reason ([choose the layer](choose-the-layer-that-can-fail-for-the-right-reason.md)).
+- Every bug fix lands with a regression test at the layer that fails for the right reason (choose the layer).
 
 - Order events with real synchronization, never random sleeps. Run tests on Debug builds; a platform-sensitive test is verified on macOS and Windows before the fix is called done.
 
