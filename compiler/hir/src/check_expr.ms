@@ -5444,16 +5444,21 @@ fn check_builtin_method_call(
 	}
 	var tmp_def = HIR_NONE
 	var recv_local = HIR_NONE
+	var has_recv_local = false
 
 	if ast.tag(recv_ast) == NK_IDENT {
 		rname := ast.strings.get(ast.lhs(recv_ast)).clone()
 		rlid := cx.local_read(rname)
-		if rlid != null { recv_local = rlid }
+
+		if rlid != null {
+			recv_local = rlid
+			has_recv_local = true
+		}
 	}
 
 	// A sort with a comparator works on a local; a field's list is read
 	// into one.
-	sort_by := mname == "sort" and argc_m == 1 and recv_local == HIR_NONE
+	sort_by := mname == "sort" and argc_m == 1 and not has_recv_local
 
 	if need_ptr and (ptr_h == HIR_NONE or sort_by) {
 		tag_n := cx.hir.tags.length()
