@@ -6,7 +6,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	bit_and, shift_right_unsigned from "@std/math/math.ms",
 
-	TY_ERROR_VAL, declare_thunk_sig, map_or_set_idx, type_layout from "./cl_abi.ms",
+	TY_ERROR_VAL, declare_thunk_sig, type_layout from "./cl_abi.ms",
 	CL_EXT_NONE,
 	CL_I64,
 	CL_IMPORT,
@@ -40,7 +40,8 @@ import (
 	MOP_DROP,
 	MOP_IFACE_BOX,
 	MOP_VALUE_COPY,
-	MirModule from "@mir/mir.ms",
+	MirModule,
+	map_or_set_idx from "@mir/mir.ms",
 	enum_needs_drop, struct_needs_drop, type_needs_drop from "@mir/needs_drop.ms",
 )
 

@@ -66,19 +66,9 @@ import (
 	MOP_STR_SCALAR_AT,
 	MOP_UNWINDING,
 	MirFunc,
-	MirModule from "@mir/mir.ms",
+	MirModule,
+	find_concrete_method from "@mir/mir.ms",
 )
-
-fn find_concrete_method(module MirModule, name String) Int {
-	for i in 0..module.funcs.length() {
-		f := module.funcs[i]
-		if f.name == name and not f.is_extern and not f.blocks.is_empty() {
-			return i
-		}
-	}
-
-	return -1
-}
 
 fn emit_thunk_return_zero(b UInt64, module MirModule, ret_type, sret_p UInt32) Void {
 	empty List[UInt32] := []

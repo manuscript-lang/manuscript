@@ -29,6 +29,7 @@ import (
 	MirEnum,
 	MirModule,
 	is_boxed_opt,
+	map_or_set_idx,
 	mir_result_err,
 	mir_result_ok
 ) from "@mir/mir.ms"
@@ -50,13 +51,6 @@ SK_OPAQUE Int := 15
 SK_FUNCTION Int := 16
 SHAPE_NONE Int := 4294967295
 SHAPE_MAGIC Int := 1213486925
-
-export fn map_or_set_idx(ty UInt32) Int {
-	if ty >= MIR_TY_SET_BASE and ty < MIR_TY_PROMISE_BASE {
-		return (ty - MIR_TY_SET_BASE).to_int()
-	}
-	return (ty - MIR_TY_MAP_BASE).to_int()
-}
 
 export fn type_desc_sym(ty UInt32) String {
 	if ty == MIR_TY_STRING { return "@msrt_desc_string" }
@@ -293,14 +287,6 @@ export fn boxed_field_offsets(module MirModule, en MirEnum) List[Int] {
 // The bytes of a block of case `ci` of a boxed enum.
 export fn boxed_case_size(module MirModule, en MirEnum, ci Int) Int {
 	return place(module, case_field_types(en, ci), 8, 8).size
-}
-
-// Whether `ty` is an enum stored as one pointer to a heap block.
-export fn is_boxed_enum(module MirModule, ty UInt32) Bool {
-	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
-
-	idx := (ty - MIR_TY_ENUM_BASE).to_int()
-	return idx < module.enums.length() and module.enums[idx].boxed
 }
 
 // Size and alignment of `llvm_ty(ty)` under LLVM's default data layout.

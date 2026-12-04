@@ -12,14 +12,11 @@ import (
 	enum_block_layout,
 	has_sret,
 	int_bits,
-	is_boxed_enum,
 	is_extern_direct,
 	is_float_ty,
-	is_int_record,
 	is_scalar_ty,
 	is_unsigned_ty,
 	is_word_ty,
-	map_or_set_idx,
 	result_err_type,
 	result_ok_type,
 	same_abi_ty,
@@ -324,9 +321,13 @@ import (
 	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
+	is_boxed_enum,
 	is_boxed_opt,
+	is_int_record,
 	is_scalar_binop,
-	is_scalar_unop from "@mir/mir.ms",
+	is_scalar_unop,
+	list_elem_ty,
+	map_or_set_idx from "@mir/mir.ms",
 	type_needs_drop from "@mir/needs_drop.ms",
 	NS_ADDR_IN, NS_ADDR_MUT, NS_VALUE_DESC from "@natives/native_sig_types.ms",
 )
@@ -1104,17 +1105,6 @@ fn emit_str_bytes_op(
 	}
 
 	return false
-}
-
-fn list_elem_ty(module MirModule, list_ty UInt32) UInt32 {
-	if list_ty == MIR_TY_BYTES { return MIR_TY_UINT8 }
-
-	if list_ty >= MIR_TY_LIST_BASE and list_ty < MIR_TY_MAP_BASE {
-		idx := (list_ty - MIR_TY_LIST_BASE).to_int()
-		if idx < module.list_elems.length() { return module.list_elems[idx] }
-	}
-
-	return MIR_TY_INT
 }
 
 fn emit_list_elem_ptr(

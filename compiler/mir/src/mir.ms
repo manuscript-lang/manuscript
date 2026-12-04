@@ -325,6 +325,61 @@ export fn is_boxed_opt(m MirModule, ty UInt32) Bool {
 	)
 }
 
+// A Map and a Set share the table of key and value types: each is numbered from its own
+// base, a Set above every Map.
+export fn map_or_set_idx(ty UInt32) Int {
+	if ty >= MIR_TY_SET_BASE and ty < MIR_TY_PROMISE_BASE {
+		return (ty - MIR_TY_SET_BASE).to_int()
+	}
+	return (ty - MIR_TY_MAP_BASE).to_int()
+}
+
+// The element type of a list type; Bytes is a list of UInt8. A type that is no list
+// answers `Int`.
+export fn list_elem_ty(m MirModule, ty UInt32) UInt32 {
+	if ty == MIR_TY_BYTES { return MIR_TY_UINT8 }
+
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		idx := (ty - MIR_TY_LIST_BASE).to_int()
+		if idx < m.list_elems.length() { return m.list_elems[idx] }
+	}
+
+	return MIR_TY_INT
+}
+
+// Whether `ty` is an enum stored as one pointer to a heap block.
+export fn is_boxed_enum(m MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
+
+	idx := (ty - MIR_TY_ENUM_BASE).to_int()
+	return idx < m.enums.length() and m.enums[idx].boxed
+}
+
+// A record of one `Int` (`Duration`), which a native takes as that `Int` where it is
+// optional.
+export fn is_int_record(m MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
+
+	idx := (ty - MIR_TY_STRUCT_BASE).to_int()
+	if idx >= m.structs.length() { return false }
+
+	fields := m.structs[idx].field_types
+	return fields.length() == 1 and fields[0] == MIR_TY_INT
+}
+
+// The index of the function `name` that has a body, or -1: an extern declaration of
+// the same name is not it.
+export fn find_concrete_method(m MirModule, name String) Int {
+	for fi in 0..m.funcs.length() {
+		f := m.funcs[fi]
+		if not f.is_extern and not f.blocks.is_empty() and f.name == name {
+			return fi
+		}
+	}
+
+	return -1
+}
+
 export fn mir_result_ok(m MirModule, ty UInt32) UInt32 {
 	if ty >= MIR_TY_RESULT_BASE {
 		idx := (ty - MIR_TY_RESULT_BASE).to_int()

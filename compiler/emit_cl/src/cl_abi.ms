@@ -28,7 +28,6 @@ import (
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
-	MIR_TY_SET_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
@@ -94,15 +93,6 @@ export fn is_word_ty(module MirModule, ty UInt32) Bool {
 		and ty < MIR_TY_ENUM_BASE
 		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
 	)
-}
-
-// A record of one `Int` (`Duration`), which a native takes as that `Int` where it is
-// optional.
-export fn is_int_record(module MirModule, ty UInt32) Bool {
-	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
-
-	fields := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].field_types
-	return fields.length() == 1 and fields[0] == MIR_TY_INT
 }
 
 export fn is_extern_direct(ty UInt32) Bool => (ty == MIR_TY_VOID or is_scalar_ty(ty))
@@ -197,13 +187,6 @@ fn result_layout(module MirModule, ok_id, err_id UInt32) TypeLayout {
 	return TypeLayout(sz, al, u32_list3(0, off1, off2))
 }
 
-// A Set shares the table of its key and value types with Map: its types are numbered
-// from their own base.
-export fn map_or_set_idx(ty UInt32) Int {
-	if ty >= MIR_TY_SET_BASE { return (ty - MIR_TY_SET_BASE).to_int() }
-	return (ty - MIR_TY_MAP_BASE).to_int()
-}
-
 // The tag and every case's fields of an enum, as one block: the value of an inline
 // enum, and what a boxed enum's heap block holds.
 export fn enum_block_layout(module MirModule, en MirEnum) TypeLayout {
@@ -253,15 +236,6 @@ fn boxed_block_layout(module MirModule, en MirEnum) TypeLayout {
 	}
 
 	return TypeLayout(align_up(size, 8), 8, offs)
-}
-
-// A boxed enum is held as the address of its heap block: its value is the address of
-// a word that holds it, as for any other one-word aggregate.
-export fn is_boxed_enum(module MirModule, ty UInt32) Bool {
-	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
-
-	idx := (ty - MIR_TY_ENUM_BASE).to_int()
-	return idx < module.enums.length() and module.enums[idx].boxed
 }
 
 export fn type_layout(module MirModule, ty UInt32) TypeLayout {

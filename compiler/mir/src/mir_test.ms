@@ -3,6 +3,24 @@ import (
 
 	display_source_file from "./display.ms",
 	lower_hir from "./lower.ms",
+	MIR_TY_BYTES,
+	MIR_TY_ENUM_BASE,
+	MIR_TY_INT,
+	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
+	MIR_TY_PROMISE_BASE,
+	MIR_TY_SET_BASE,
+	MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE,
+	MIR_TY_UINT8,
+	MirEnum,
+	MirModule,
+	MirStruct,
+	find_concrete_method,
+	is_boxed_enum,
+	is_int_record,
+	list_elem_ty,
+	map_or_set_idx from "./mir.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
 	check_ast from "@hir/check.ms",
@@ -62,4 +80,27 @@ test "display_source_file preserves @std paths and strips user directories" {
 	)?
 	expect_equal(display_source_file("C:\\repo\\src\\stdlib\\core.ms"), "@std/core.ms")?
 	expect_equal(display_source_file("/tmp/user/main.ms"), "main.ms")?
+}
+
+test "shared type-table helpers read the module's tables and stay in range" {
+	var m = MirModule([])
+	m.structs.append(MirStruct("Duration", [MIR_TY_INT]))
+	m.structs.append(MirStruct("Pair", [MIR_TY_INT, MIR_TY_INT]))
+	m.list_elems.append(MIR_TY_STRING)
+	expect_equal(map_or_set_idx(MIR_TY_MAP_BASE + 3), 3)?
+	expect_equal(map_or_set_idx(MIR_TY_SET_BASE + 2), 2)?
+	expect_equal(
+		map_or_set_idx(MIR_TY_PROMISE_BASE - 1),
+		(MIR_TY_PROMISE_BASE - 1 - MIR_TY_SET_BASE).to_int(),
+	)?
+	expect_equal(list_elem_ty(m, MIR_TY_BYTES), MIR_TY_UINT8)?
+	expect_equal(list_elem_ty(m, MIR_TY_LIST_BASE), MIR_TY_STRING)?
+	expect_equal(list_elem_ty(m, MIR_TY_LIST_BASE + 9), MIR_TY_INT)?
+	expect_true(is_int_record(m, MIR_TY_STRUCT_BASE))?
+	expect_true(not is_int_record(m, MIR_TY_STRUCT_BASE + 1))?
+	expect_true(not is_int_record(m, MIR_TY_STRUCT_BASE + 7))?
+	expect_true(not is_int_record(m, MIR_TY_INT))?
+	expect_true(not is_boxed_enum(m, MIR_TY_ENUM_BASE))?
+	expect_true(not is_boxed_enum(m, MIR_TY_STRUCT_BASE))?
+	expect_equal(find_concrete_method(m, "none"), -1)?
 }

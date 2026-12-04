@@ -7,11 +7,9 @@ import (
 	Layout,
 	boxed_case_size,
 	boxed_field_offsets,
-	is_boxed_enum,
 	is_json_tree,
 	layout_of,
 	llvm_ty,
-	map_or_set_idx,
 	shape_table_ir,
 	type_desc_sym from "./shape.ms",
 	MS_EXIT_ABORT,
@@ -33,7 +31,6 @@ import (
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
 	MIR_TY_FN_BASE,
-	MIR_TY_INT,
 	MIR_TY_INT16,
 	MIR_TY_INT32,
 	MIR_TY_INT8,
@@ -193,9 +190,14 @@ import (
 	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
+	find_concrete_method,
+	is_boxed_enum,
 	is_boxed_opt,
+	is_int_record,
 	is_scalar_binop,
 	is_scalar_unop,
+	list_elem_ty,
+	map_or_set_idx,
 	mir_result_err,
 	mir_result_ok,
 	mir_scope_of from "@mir/mir.ms",
@@ -222,12 +224,6 @@ fn alloc_fn(module MirModule) String {
 
 fn free_fn(module MirModule) String {
 	return if module.uses_runtime { "msrt_free" } else { "free" }
-}
-
-// The element type of a list type; Bytes is a list of UInt8.
-fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
-	if lty == MIR_TY_BYTES { return MIR_TY_UINT8 }
-	return module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
 }
 
 // A struct field's LLVM type; a `Void` field (`Slot[Void]`) keeps a byte so the struct
@@ -337,15 +333,6 @@ fn is_word(module MirModule, ty UInt32) Bool {
 		and ty < MIR_TY_ENUM_BASE
 		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
 	)
-}
-
-// A record of one `Int` (`Duration`), which a native takes as that `Int` where it is
-// optional.
-fn is_int_record(module MirModule, ty UInt32) Bool {
-	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
-
-	fields := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].field_types
-	return fields.length() == 1 and fields[0] == MIR_TY_INT
 }
 
 // Whether `val_id` is a pointer that a pointer-backed local takes as its target: a
@@ -3056,17 +3043,6 @@ fn emit_inst(
 	}
 
 	lines.append(f"  %v{id} = icmp {pred} {op_ty} %v{a}, %v{b}")
-}
-
-fn find_concrete_method(module MirModule, name String) Int {
-	for fi in 0..module.funcs.length() {
-		f := module.funcs[fi]
-		if not f.is_extern and not f.blocks.is_empty() and f.name == name {
-			return fi
-		}
-	}
-
-	return -1
 }
 
 // Every `alloca` of a function body moves to its entry block, where LLVM can promote

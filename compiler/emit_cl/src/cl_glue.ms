@@ -3,7 +3,7 @@
 // Cranelift drop and copy glue functions for MS_KIND_CUSTOM descriptors
 // (structs, enums, boxed enums, nullables, boxed optionals, and results).
 import (
-	enum_block_layout, is_boxed_enum, type_layout from "./cl_abi.ms",
+	enum_block_layout, type_layout from "./cl_abi.ms",
 	ClDataTable, type_desc_data_id from "./cl_data.ms",
 	CL_EQ,
 	CL_I32,
@@ -38,6 +38,7 @@ import (
 	MIR_TY_RESULT_BASE,
 	MIR_TY_STRUCT_BASE,
 	MirModule,
+	is_boxed_enum,
 	is_boxed_opt,
 	mir_result_err,
 	mir_result_ok from "@mir/mir.ms",
