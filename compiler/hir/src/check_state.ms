@@ -904,8 +904,6 @@ fn var Checker.emit_close_for_val(
 }
 
 fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
-	if self.moved_locals.contains(lid) { return HIR_NONE }
-
 	lty := self.local_types[lid.to_int()]
 	if not self.needs_close(lty) { return HIR_NONE }
 
@@ -923,8 +921,9 @@ fn var Checker.emit_close_for_local(lid UInt32, move span Span) UInt32 {
 // statement that closes it, for the exit a cancelled task takes (see `UnwindClose`).
 fn var Checker.record_unwind_closes(fid UInt32, span Span) Void {
 	for lid in 0..self.local_types.length() {
+		if lid < self.local_temp.length() and self.local_temp[lid] { continue }
+
 		lu := lid.to_uint32() or 0
-		if self.moved_locals.contains(lu) { continue }
 		if not self.needs_close(
 			self.local_types[lid]
 		) { continue }

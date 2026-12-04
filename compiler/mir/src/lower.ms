@@ -770,6 +770,32 @@ fn var LowerFn.emit_field_drop(hir HirModule, site DropSite, move span Span) Voi
 	}
 }
 
+fn var LowerFn.emit_guarded_close_temp(
+	hir HirModule,
+	ty,
+	loc,
+	fid UInt32,
+	move span Span,
+) Void {
+	if fid == MIR_NONE {
+		self.emit_close_temp(hir, ty, loc, span, 0)
+		return
+	}
+
+	run_blk := self.func.new_block()
+	done_blk := self.func.new_block()
+	live := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_BOOL, fid, 0, span.clone())
+	bex := self.func.push_extra(run_blk)
+	_e := self.func.push_extra(done_blk)
+	self.func.terminate(self.cur, MOP_BRIF, live, bex, span.clone())
+	self.cur = run_blk
+	self.emit_close_temp(hir, ty, loc, span.clone(), 0)
+	if not self.func.is_terminated(self.cur) {
+		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span)
+	}
+	self.cur = done_blk
+}
+
 fn var LowerFn.emit_drops_for(
 	hir HirModule,
 	node UInt32,
@@ -805,6 +831,20 @@ fn var LowerFn.emit_drops_for(
 		} else {
 			MIR_NONE
 		}
+
+		if (
+			not is_overwrite
+			and lid < self.func.param_count
+			and type_has_close(hir, self.close_fns, lty, 0)
+		) {
+			cfid := self.close_fns.get(lty)
+
+			if cfid == null or hir.funcs[cfid.to_int()].name != self.func.name {
+				self.emit_guarded_close_temp(hir, lty, lid, fid, span.clone())
+				continue
+			}
+		}
+
 		_d := self.func.emit(self.cur, MOP_DROP, lty, lid, fid, span.clone())
 	}
 }
@@ -1088,6 +1128,10 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		sc_lid != null
 		and sc_lid.to_int() < self.owner_locals.length()
 		and not self.owner_locals[sc_lid.to_int()]
+		and not (
+			sc_lid.to_int() < self.func.local_is_ptr.length()
+			and self.func.local_is_ptr[sc_lid.to_int()]
+		)
 	) {
 		return
 	}
