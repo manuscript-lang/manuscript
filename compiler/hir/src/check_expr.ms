@@ -2453,6 +2453,21 @@ fn reserve_hint(var cx Checker, ast Ast, call UInt32) UInt32 {
 	return hint
 }
 
+// Whether the checker is currently inside a function body (`cx.active_fn` retains the
+// last checked function index after body checking finishes, when
+// `specialise_unused_generics` runs; `body` is assigned only once `check_block`
+// returns).
+fn is_checking_active_fn(cx Checker) Bool {
+	at := cx.active_fn
+	if at < 0 or at >= cx.hir.funcs.length() or at >= cx.body_nodes.length() { return false }
+
+	return (
+		not cx.hir.funcs[at].is_extern
+		and cx.body_nodes[at] != AST_NONE
+		and cx.hir.funcs[at].body == HIR_NONE
+	)
+}
+
 // Whether instantiating `decl` over `subst` repeats, deeper in a cycle of instances, an
 // instance of the same generic that is being checked with other type arguments: its
 // instances would never end (`grow[T]` calling `grow[List[T]]`).
@@ -2463,15 +2478,26 @@ fn expands_active_instance(
 	tparams List[String],
 	subst Map[String, UInt32],
 ) Bool {
+	if not is_checking_active_fn(cx) { return false }
+
 	var at = cx.active_fn
 	var hops = 0
 
 	while at >= 0 and at < cx.fn_decl_nodes.length() and hops < 64 {
 		if cx.fn_decl_nodes[at] == decl and cx.body_mod_ids[at] == mi {
 			active := cx.fn_substs[at]
+
 			for name in tparams {
-				if (active.get(name) or TY_ERROR) != (subst.get(name) or TY_ERROR) { return true }
+				a_ty := active.get(name) or TY_ERROR
+				s_ty := subst.get(name) or TY_ERROR
+				if cx.has_error_ty(
+					a_ty
+				) or cx.has_error_ty(
+					s_ty
+				) { continue }
+				if a_ty != s_ty { return true }
 			}
+
 			return false
 		}
 
@@ -2596,7 +2622,9 @@ export fn instantiate_method(
 	base_name := cx.hir.funcs[fi].name.clone()
 	mono_fid := cx.hir.funcs.length().to_uint32() or 0
 	cx.mono_funcs[cache_key] = mono_fid
-	if cx.active_fn >= 0 { cx.mono_parent[mono_fid] = cx.active_fn.to_uint32() or 0 }
+	if is_checking_active_fn(cx) {
+		cx.mono_parent[mono_fid] = cx.active_fn.to_uint32() or 0
+	}
 	cx.body_nodes.append(body)
 	cx.body_mod_ids.append(mi)
 	cx.fn_decl_nodes.append(decl)
