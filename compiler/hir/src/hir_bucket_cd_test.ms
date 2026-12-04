@@ -51,8 +51,9 @@ test "generic inference reports shape mismatch, conflict, open error callback, a
 	)
 	expect_true(
 		conflict.diags.any(
-			d => d.code == "MS3080" and d.message.contains(
-				"conflicting generic inference"
+			d => (
+				d.code == "MS3080"
+				and d.message.contains("conflicting generic inference")
 			)
 		)
 	)?
@@ -82,8 +83,9 @@ test "invalid self-bound, prelude interface hint, bounded var hint, and nested S
 	)
 	expect_true(
 		self_bound.diags.any(
-			d => d.code == "MS3000" and d.message.contains(
-				"resolves to a type parameter"
+			d => (
+				d.code == "MS3000"
+				and d.message.contains("resolves to a type parameter")
 			)
 		)
 	)?
