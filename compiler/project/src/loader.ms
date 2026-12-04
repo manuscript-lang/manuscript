@@ -116,6 +116,15 @@ fn with_scope(manifest Manifest, scope Map[String, String]) Manifest {
 	return scoped
 }
 
+fn relativize_to_cwd(path String) String {
+	cwd := working_directory().get_or("")
+	if not cwd.is_empty() and path.starts_with(f"{cwd}/") {
+		return path.slice(cwd.length() + 1, path.length())
+	}
+
+	return path.clone()
+}
+
 // The problem a manifest error is, placed where the error says: an error with a byte
 // offset in its details names the entry, and any other starts at the file.
 fn manifest_problem(file String, why Error) ManifestProblem {
@@ -123,6 +132,29 @@ fn manifest_problem(file String, why Error) ManifestProblem {
 	reason := why.details.get("reason")
 	if offset == null or reason == null {
 		return ManifestProblem(file.clone(), why.message.clone(), 0)
+	}
+
+	entry_prefix := "project entry must be an existing regular file; create "
+	entry_suffix := " or fix entry in [project]"
+
+	if (
+		reason.starts_with(entry_prefix)
+		and reason.ends_with(entry_suffix)
+		and reason.length() > entry_prefix.length() + entry_suffix.length()
+	) {
+		entry_path := reason.slice(
+			entry_prefix.length(),
+			reason.length() - entry_suffix.length(),
+		)
+
+		if not exists(entry_path).get_or(false) {
+			shown := relativize_to_cwd(entry_path)
+			return ManifestProblem(
+				file.clone(),
+				f"path does not exist: {shown}; this path comes from ms.toml, so create it or correct the value there",
+				offset.parse_int() or 0,
+			)
+		}
 	}
 
 	return ManifestProblem(file.clone(), reason.clone(), offset.parse_int() or 0)
@@ -585,12 +617,7 @@ fn looked_for(importer, spec String) String {
 		}
 	}
 
-	cwd := working_directory().get_or("")
-	if not cwd.is_empty() and missing.starts_with(f"{cwd}/") {
-		return missing.slice(cwd.length() + 1, missing.length())
-	}
-
-	return missing
+	return relativize_to_cwd(missing)
 }
 
 fn unresolved_import_message(importer, spec String) String {
