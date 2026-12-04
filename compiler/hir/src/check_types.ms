@@ -431,6 +431,9 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 			}
 		}
 
+		if is_struct_ty(ety) {
+			cx.ensure_struct_close_fn(struct_idx(ety), span.clone())
+		}
 		return cx.hir.add_node(
 			HK_IFACE_BOX,
 			expected,

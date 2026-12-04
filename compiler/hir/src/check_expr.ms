@@ -1014,6 +1014,9 @@ fn check_lambda(
 	cx.in_lambda = saved_in_lambda
 	cx.current_purity = saved_purity
 	cx.loop_depth = saved_loop
+	if not cap_names.is_empty() {
+		cx.ensure_struct_close_fn(env_sid.to_int(), span.clone())
+	}
 
 	fn_ty := cx.intern_fn_ty_vars(ptypes, pvars, actual_ret)
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())

@@ -2,8 +2,10 @@
 import (
 	boxed_enums, boxed_opts from "./boxing.ms",
 	name_closures from "./display.ms",
+	synthesize_drop_glue from "./drop_glue.ms",
 	MIR_NONE,
 	MIR_TY_BYTES,
+	MIR_TY_ENUM_BASE,
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
 	MIR_TY_RESULT_BASE,
@@ -20,6 +22,7 @@ import (
 	MOP_CALL,
 	MOP_CAST,
 	MOP_CLOSURE,
+	MOP_CLOSURE_BORROW,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
 	MOP_CMP_GT,
@@ -37,8 +40,10 @@ import (
 	MOP_FIELD_SET,
 	MOP_FLOAT_TO_STR,
 	MOP_ICONST,
+	MOP_IFACE_BORROW,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_IFACE_OWN,
 	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
@@ -325,6 +330,35 @@ type LowerFn {
 	// When inside `close_at_unwind`, the block running `shield_out` so a faulting
 	// close still unshields and lets remaining closes and drops run.
 	unwind_close_cont UInt32 = MIR_NONE
+	// `HK_IFACE_BOX` nodes that own their concrete payload (drop/close + free).
+	owned_boxes Set[UInt32] = Set[UInt32]()
+	// `HK_CLOSURE` nodes that own their captured fields (drop/close + free).
+	owned_closures Set[UInt32] = Set[UInt32]()
+	func_ret_borrow Bool = false
+}
+
+fn is_iface_mir_ty(hir HirModule, ty UInt32) Bool {
+	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
+
+	si := (ty - MIR_TY_STRUCT_BASE).to_int()
+	return si < hir.structs.length() and hir.structs[si].is_iface
+}
+
+fn is_fresh_iface_expr(hir HirModule, node UInt32) Bool {
+	if node == HIR_NONE { return true }
+
+	tag := hir.tag(node)
+	return (
+		tag == HK_IFACE_BOX
+		or tag == HK_CALL
+		or tag == HK_IFACE_CALL
+		or tag == HK_INDIRECT_CALL
+		or tag == HK_IF
+		or tag == HK_MATCH
+		or tag == HK_NULLABLE_OR
+		or tag == HK_OK_OR
+		or tag == HK_TRY
+	)
 }
 
 // Ends the function as a cancelled task leaves it: after the call `result` of `node`,
@@ -842,11 +876,19 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 
 	if tag == HK_RETURN {
 		expr := hir.lhs(node)
-		val := if expr != HIR_NONE {
+		var val = if expr != HIR_NONE {
 			self.lower_expr(hir, expr)
 		} else {
 			MIR_NONE
 		}
+
+		if self.func_ret_borrow and expr != HIR_NONE and val != MIR_NONE {
+			vty := self.func.tys[val.to_int()]
+			if is_iface_mir_ty(hir, vty) and not is_fresh_iface_expr(hir, expr) {
+				val = self.func.emit(self.cur, MOP_IFACE_OWN, vty, val, 0, span.clone())
+			}
+		}
+
 		self.release_temps(0, 0, span.clone())
 		self.emit_drops_for(node, false, span.clone())
 		self.func.terminate(self.cur, MOP_RET, val, 0, span)
@@ -855,7 +897,16 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 
 	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
 		local_id := hir.lhs(node)
-		val := self.lower_expr(hir, hir.rhs(node))
+		rhs := hir.rhs(node)
+		var val = self.lower_expr(hir, rhs)
+		lty := self.func.local_types[local_id.to_int()]
+		if (
+			is_iface_mir_ty(hir, lty)
+			and not is_fresh_iface_expr(hir, rhs)
+			and not self.move_nodes.contains(rhs)
+		) {
+			val = self.func.emit(self.cur, MOP_IFACE_OWN, lty, val, 0, span.clone())
+		}
 		if tag == HK_LOCAL_SET {
 			self.emit_drops_for(node, true, span.clone())
 		}
@@ -2431,7 +2482,19 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_IFACE_BOX {
 		vv := self.lower_expr(hir, hir.lhs(node))
-		return self.func.emit(self.cur, MOP_IFACE_BOX, ty, vv, hir.rhs(node), span)
+		box := self.func.emit(
+			self.cur,
+			MOP_IFACE_BOX,
+			ty,
+			vv,
+			hir.rhs(node),
+			span.clone(),
+		)
+		if not self.owned_boxes.contains(node) {
+			return self.func.emit(self.cur, MOP_IFACE_BORROW, ty, box, 0, span)
+		}
+
+		return box
 	}
 
 	if tag == HK_IFACE_CALL {
@@ -2873,7 +2936,23 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		} else {
 			MIR_NONE
 		}
-		return self.func.emit(self.cur, MOP_CLOSURE, ty, hir.lhs(node), env_v, span)
+		clo := self.func.emit(
+			self.cur,
+			MOP_CLOSURE,
+			ty,
+			hir.lhs(node),
+			env_v,
+			span.clone(),
+		)
+		if (
+			env_h != HIR_NONE
+			and hir.tag(env_h) != HK_LOCAL_ADDR
+			and not self.owned_closures.contains(node)
+		) {
+			return self.func.emit(self.cur, MOP_CLOSURE_BORROW, ty, clo, 0, span)
+		}
+
+		return clo
 	}
 
 	if tag == HK_FN_VALUE {
@@ -3484,6 +3563,9 @@ fn lower_one_func(
 		int_list_ty: int_list_ty,
 		close_fns: close_fns.clone(),
 		close_ret_tys: close_ret_tys.clone(),
+		owned_boxes: facts.owned_boxes.clone(),
+		owned_closures: facts.owned_closures.clone(),
+		func_ret_borrow: f.ret_borrow,
 	)
 	for n in facts.temp_nodes {
 		lf.temp_nodes.add(n)
@@ -3871,6 +3953,9 @@ export fn lower_hir_with_own(
 			is_word: s.is_word,
 			field_is_ptr: s.field_is_ptr.clone(),
 			field_looks: s.field_borrows.clone(),
+			close_fn: struct_close_fn_name(hir, s.id.to_int(), close_fns),
+			close_moves_self: close_fns.contains(MIR_TY_STRUCT_BASE + s.id),
+			field_closed: s.field_types.map(ft => close_fns.contains(ft)),
 		)
 	)
 	enums := hir.enums.map(
@@ -3916,5 +4001,18 @@ export fn lower_hir_with_own(
 	}
 	module.boxed_opts = boxed_opts(module)
 	mark_owners(module)
+	synthesize_drop_glue(module)
 	return module
+}
+
+fn struct_close_fn_name(hir HirModule, sid Int, close_fns Map[UInt32, UInt32]) String {
+	ty := MIR_TY_STRUCT_BASE + (sid.to_uint32() or 0)
+	cfid := close_fns.get(ty)
+	if cfid != null { return hir.funcs[cfid.to_int()].name.clone() }
+
+	cname := f"__struct_close_{sid}"
+	for f in hir.funcs {
+		if f.name == cname { return cname }
+	}
+	return ""
 }

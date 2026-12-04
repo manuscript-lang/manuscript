@@ -4,20 +4,24 @@ import (
 	HK_ADD_CHECKED,
 	HK_BLOCK,
 	HK_CALL,
+	HK_CLOSURE,
 	HK_CMP_EQ,
 	HK_CMP_GE,
 	HK_CMP_GT,
 	HK_CMP_LT,
 	HK_ENUM_FIELD,
+	HK_ENUM_INIT,
 	HK_ENUM_TAG,
 	HK_EXPR_STMT,
 	HK_FIELD_GET,
 	HK_FLOAT_LIT,
 	HK_IF,
+	HK_IFACE_BOX,
 	HK_INT_LIT,
 	HK_IS_NOT_NULL,
 	HK_LIST_GET,
 	HK_LIST_LEN,
+	HK_LIST_LIT,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -25,14 +29,20 @@ import (
 	HK_MAP_GET,
 	HK_MAP_KEYS,
 	HK_MAP_NEW,
+	HK_MATCH,
 	HK_NULL,
+	HK_NULLABLE_OR,
 	HK_NULLABLE_UNWRAP,
+	HK_NULLABLE_WRAP,
+	HK_RES_ERR,
 	HK_RES_IS_OK,
+	HK_RES_OK,
 	HK_RES_UNWRAP_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
 	HK_STR_LIT,
 	HK_SUB_CHECKED,
+	HK_TRY,
 	HK_WHILE,
 	HirFunc,
 	HirModule,
@@ -495,16 +505,31 @@ fn var Checker.needs_close(ty UInt32, depth Int = 0) Bool {
 	if depth >= 8 { return false }
 
 	if is_struct_ty(ty) {
-		if self.resource_close_fn(
-			ty
-		) != null { return true }
+		if self.resource_close_fn(ty) != null { return true }
 
-		st := self.hir.structs[struct_idx(ty)].clone()
-		if st.is_iface { return false }
+		sid := struct_idx(ty)
+		if self.hir.structs[sid].is_iface { return false }
 
-		for ft in st.field_types {
+		fc := self.hir.structs[sid].field_types.length()
+
+		for fi in 0..fc {
+			if (
+				fi < self.hir.structs[sid].field_is_ptr.length()
+				and self.hir.structs[sid].field_is_ptr[fi]
+			) {
+				continue
+			}
+			if (
+				fi < self.hir.structs[sid].field_borrows.length()
+				and self.hir.structs[sid].field_borrows[fi]
+			) {
+				continue
+			}
+
+			ft := self.hir.structs[sid].field_types[fi]
 			if self.needs_close(ft, depth + 1) { return true }
 		}
+
 		return false
 	}
 
@@ -596,11 +621,27 @@ fn var Checker.emit_close_for_val(
 			}
 		}
 
-		st := self.hir.structs[struct_idx(ty)].clone()
-		var fi = st.field_types.length() - 1
+		sid := struct_idx(ty)
+		var fi = self.hir.structs[sid].field_types.length() - 1
 
 		while fi >= 0 {
-			fty := st.field_types[fi]
+			if (
+				fi < self.hir.structs[sid].field_is_ptr.length()
+				and self.hir.structs[sid].field_is_ptr[fi]
+			) {
+				fi -= 1
+				continue
+			}
+
+			if (
+				fi < self.hir.structs[sid].field_borrows.length()
+				and self.hir.structs[sid].field_borrows[fi]
+			) {
+				fi -= 1
+				continue
+			}
+
+			fty := self.hir.structs[sid].field_types[fi]
 
 			if self.needs_close(fty, depth + 1) {
 				g_s := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
@@ -1529,4 +1570,300 @@ fn var Checker.opaque_denied(span Span, ty UInt32, what String) Bool {
 		f"{shown} is opaque outside {file}: {what}; use the functions {file} exports",
 	)
 	return true
+}
+
+// Records the resource close function for struct `sid` (for owned interface boxes and
+// capturing closure environments). Direct resources use `T__close`
+// (`close_moves_self`); structs containing nested resources get a synthesized
+// `__struct_close_{sid}` helper.
+fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
+	if sid < 0 or sid >= self.hir.structs.length() { return }
+	if self.hir.structs[sid].is_iface { return }
+
+	cname := f"__struct_close_{sid}"
+	if self.fn_id(cname) != null { return }
+
+	ty := TY_STRUCT_BASE + (sid.to_uint32() or 0)
+	if self.resource_close_fn(
+		ty
+	) != null { return }
+	if not self.needs_close(ty) { return }
+
+	saved_locals := self.locals
+	saved_lnames := self.local_names
+	saved_lsites := self.local_sites
+	saved_ldepths := self.local_depths
+	saved_ltypes := self.local_types
+	saved_lmut := self.local_mut
+	saved_ltemp := self.local_temp
+	saved_lptr := self.local_is_ptr
+	saved_narrowed := self.narrowed
+	saved_scope_locals := self.scope_locals
+	saved_moved := self.moved_locals
+	saved_ret := self.current_ret
+	saved_purity := self.current_purity
+	saved_loop := self.loop_depth
+	saved_infer := self.inferring_ret
+	saved_in_lambda := self.in_lambda
+	self.locals = Map[String, UInt32]()
+	self.local_names = []
+	self.local_sites = []
+	self.local_depths = []
+	self.local_types = []
+	self.local_mut = []
+	self.local_temp = []
+	self.local_is_ptr = []
+	self.narrowed = Map[String, UInt32]()
+	self.scope_locals = []
+	self.moved_locals = Map[UInt32, Bool]()
+	self.current_ret = TY_VOID
+	self.current_purity = PURITY_EFFECTFUL
+	self.loop_depth = 0
+	self.inferring_ret = false
+	self.in_lambda = false
+
+	_self_id := self.declare_temp("__self", ty, false)
+	body := self.emit_close_for_val(HIR_NONE, ty, 0, true, span.clone(), 0)
+	var stmts = List[UInt32]()
+	if body != HIR_NONE { stmts.append(body) }
+	stmts.append(self.hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span.clone()))
+
+	blk := self.emit_block_expr(TY_VOID, stmts, span.clone())
+	fid := self.hir.funcs.length().to_uint32() or 0
+	self.body_nodes.append(AST_NONE)
+	self.body_mod_ids.append(0)
+	self.fn_decl_nodes.append(AST_NONE)
+	self.fn_substs.append(Map[String, UInt32]())
+	self.method_fns[cname.clone()] = fid
+	self.hir.funcs.append(
+		HirFunc(
+			id: fid,
+			name: cname,
+			exported: true,
+			is_extern: false,
+			purity: PURITY_EFFECTFUL,
+			param_names: ["__self"],
+			param_types: [ty],
+			ret_type: TY_VOID,
+			local_names: self.local_names.clone(),
+			local_types: self.local_types.clone(),
+			local_mut: self.local_mut.clone(),
+			local_temp: self.local_temp.clone(),
+			body: blk,
+			span: span.clone(),
+			param_modes: [1],
+			local_is_ptr: self.local_is_ptr.clone(),
+		)
+	)
+	self.locals = saved_locals
+	self.local_names = saved_lnames
+	self.local_sites = saved_lsites
+	self.local_depths = saved_ldepths
+	self.local_types = saved_ltypes
+	self.local_mut = saved_lmut
+	self.local_temp = saved_ltemp
+	self.local_is_ptr = saved_lptr
+	self.narrowed = saved_narrowed
+	self.scope_locals = saved_scope_locals
+	self.moved_locals = saved_moved
+	self.current_ret = saved_ret
+	self.current_purity = saved_purity
+	self.loop_depth = saved_loop
+	self.inferring_ret = saved_infer
+	self.in_lambda = saved_in_lambda
+}
+
+fn mark_fn_param_if_local(
+	hir HirModule,
+	node UInt32,
+	param_types List[UInt32],
+	var taken List[Bool],
+) Bool {
+	if node == HIR_NONE or hir.tag(
+		node
+	) != HK_LOCAL_GET { return false }
+
+	lid := hir.lhs(node).to_int()
+	if lid < 0 or lid >= param_types.length() or not is_fn_ty(param_types[lid]) {
+		return false
+	}
+	if taken[lid] { return false }
+
+	taken[lid] = true
+	return true
+}
+
+fn scan_taken_fn_params(
+	hir HirModule,
+	root UInt32,
+	param_types List[UInt32],
+	all_taken List[List[Bool]],
+	var taken List[Bool],
+) Bool {
+	if root == HIR_NONE { return false }
+
+	var changed = false
+	var stack = [root]
+
+	while not stack.is_empty() {
+		n := stack.pop() or HIR_NONE
+		if n == HIR_NONE { continue }
+
+		tag := hir.tag(n)
+		a := hir.lhs(n)
+		b := hir.rhs(n)
+
+		if tag == HK_BLOCK {
+			ex := a.to_int()
+			for k in 0..b.to_int() {
+				stack.append(hir.extra[ex + k])
+			}
+		} else if tag == HK_EXPR_STMT {
+			stack.append(a)
+		} else if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
+			stack.append(b)
+		} else if tag == HK_RETURN {
+			if mark_fn_param_if_local(hir, a, param_types, taken) { changed = true }
+			stack.append(a)
+		} else if tag == HK_IF {
+			ex := b.to_int()
+			stack.append(a)
+			stack.append(hir.extra[ex])
+			stack.append(hir.extra[ex + 1])
+		} else if tag == HK_WHILE {
+			stack.append(a)
+			stack.append(b)
+		} else if tag == HK_MATCH {
+			ex := b.to_int()
+			ac := hir.extra[ex].to_int()
+			stack.append(a)
+
+			var at = ex + 1
+
+			for _arm in 0..ac {
+				bc := hir.extra[at + 2].to_int()
+				stack.append(hir.extra[at + 3 + bc * 2])
+				at += 4 + bc * 2
+			}
+		} else if tag == HK_TRY or tag == HK_NULLABLE_UNWRAP or tag == HK_RES_UNWRAP_OK {
+			stack.append(a)
+		} else if tag == HK_NULLABLE_OR {
+			stack.append(a)
+			stack.append(b)
+		} else if (
+			tag == HK_RES_OK
+			or tag == HK_RES_ERR
+			or tag == HK_NULLABLE_WRAP
+			or tag == HK_IFACE_BOX
+		) {
+			if mark_fn_param_if_local(hir, a, param_types, taken) { changed = true }
+			stack.append(a)
+		} else if tag == HK_CLOSURE {
+			if b != HIR_NONE { stack.append(b) }
+		} else if tag == HK_STRUCT_INIT {
+			ex := b.to_int()
+			fc := hir.extra[ex].to_int()
+
+			for k in 0..fc {
+				arg := hir.extra[ex + 1 + k]
+				if mark_fn_param_if_local(hir, arg, param_types, taken) {
+					changed = true
+				}
+				stack.append(arg)
+			}
+		} else if tag == HK_LIST_LIT {
+			ex := a.to_int()
+			ec := hir.extra[ex].to_int()
+
+			for k in 0..ec {
+				arg := hir.extra[ex + 1 + k]
+				if mark_fn_param_if_local(hir, arg, param_types, taken) {
+					changed = true
+				}
+				stack.append(arg)
+			}
+		} else if tag == HK_ENUM_INIT {
+			ex := b.to_int()
+			fc := hir.extra[ex + 1].to_int()
+
+			for k in 0..fc {
+				arg := hir.extra[ex + 2 + k]
+				if mark_fn_param_if_local(hir, arg, param_types, taken) {
+					changed = true
+				}
+				stack.append(arg)
+			}
+		} else if tag == HK_CALL {
+			cid := a.to_int()
+			ex := b.to_int()
+			argc := hir.extra[ex].to_int()
+
+			for k in 0..argc {
+				arg := hir.extra[ex + 1 + k]
+				if (
+					cid < all_taken.length()
+					and k < all_taken[cid].length()
+					and all_taken[cid][k]
+				) {
+					if mark_fn_param_if_local(hir, arg, param_types, taken) {
+						changed = true
+					}
+				}
+				stack.append(arg)
+			}
+		}
+	}
+
+	return changed
+}
+
+// Per function and parameter: whether a `fn`-typed parameter is transferred to an
+// extern runtime closure (such as `msrt_promise_start`), captured into a closure
+// environment, stored in a value, or returned.
+export fn taken_fn_params(hir HirModule) List[List[Bool]] {
+	var all = List[List[Bool]]()
+
+	for i in 0..hir.funcs.length() {
+		f := hir.funcs[i]
+		pcount := f.param_types.length()
+		var row = (0..pcount).map(
+			p => (
+				is_fn_ty(f.param_types[p])
+				and (
+					f.is_extern
+					or (
+						p < f.param_modes.length()
+						and f.param_modes[p] == 1
+					)
+				)
+			)
+		)
+		all.append(row)
+	}
+
+	var changed = true
+
+	while changed {
+		changed = false
+
+		for i in 0..hir.funcs.length() {
+			if hir.funcs[i].is_extern or hir.funcs[i].body == HIR_NONE { continue }
+			if not hir.funcs[i].param_types.any(pt => is_fn_ty(pt)) { continue }
+
+			var row = all[i].clone()
+
+			if scan_taken_fn_params(
+				hir,
+				hir.funcs[i].body,
+				hir.funcs[i].param_types,
+				all,
+				row,
+			) {
+				all[i] = row
+				changed = true
+			}
+		}
+	}
+
+	return all
 }

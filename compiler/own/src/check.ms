@@ -16,6 +16,7 @@ import (
 	parking_funcs from "./park.ms",
 	analyze from "@flow/facts.ms",
 	build from "@flow/flow.ms",
+	taken_fn_params from "@hir/check_state.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_AND,
@@ -2091,6 +2092,7 @@ fn check_func_ownership(
 	resources List[Bool],
 	var mutates Map[UInt32, List[UInt32]],
 	parks List[Bool],
+	fn_takes List[List[Bool]],
 ) FnOwnFacts {
 	if func.is_extern or func.body == HIR_NONE {
 		return FnOwnFacts(func.id, [], [], [])
@@ -2134,7 +2136,7 @@ fn check_func_ownership(
 	}
 
 	closure_at := closures.get(func.id) or HIR_NONE
-	flow := build(hir, func, cloned.clone(), mutates, closure_at)
+	flow := build(hir, func, cloned.clone(), mutates, closure_at, fn_takes)
 	graph := analyze(flow)
 	moved := check_moves(hir, func, flow, graph, tables, closure_at)
 	diags.extend(moved.diags)
@@ -2149,6 +2151,8 @@ fn check_func_ownership(
 		unwind_nodes: plan.unwind_nodes.clone(),
 		temp_nodes: plan.temp_nodes.clone(),
 		copy_nodes: plan.copy_nodes.clone(),
+		owned_boxes: plan.owned_boxes.clone(),
+		owned_closures: plan.owned_closures.clone(),
 		needs_drop_flag: plan.needs_drop_flag.clone(),
 		move_nodes: plan.move_nodes.clone(),
 		skip_closes: plan.skip_closes.clone(),
@@ -2188,6 +2192,7 @@ export fn check_ownership(
 
 	var mutates = Map[UInt32, List[UInt32]]()
 	parks := parking_funcs(hir)
+	fn_takes := taken_fn_params(hir)
 
 	for f in hir.funcs {
 		if not closures.contains(f.id) { continue }
@@ -2204,6 +2209,7 @@ export fn check_ownership(
 			resources,
 			mutates,
 			parks,
+			fn_takes,
 		)
 	}
 
@@ -2220,6 +2226,7 @@ export fn check_ownership(
 				resources,
 				mutates,
 				parks,
+				fn_takes,
 			)
 		)
 	}

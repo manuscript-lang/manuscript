@@ -195,6 +195,16 @@ export MOP_LIST_SORT_CMP UInt8 := 111  // a=list_ptr_val, b=compare_closure_val 
 export MOP_UNWINDING UInt8 := 112  // a=0, b=0 (ty=MIR_TY_BOOL): the running task is leaving for a posted fault or a cancel
 export MOP_TASK_GROW UInt8 := 109  // a=closure_val {fn, env} (ty=MIR_TY_VOID): run fn(env) on a new stack segment
 export MOP_MAP_ELEM_ADDR UInt8 := 144  // a=map_ptr_val, b=key_val (ty=val_ty)
+export MOP_IFACE_BORROW UInt8 := 145  // a=iface_val, b=0 (ty=iface_ty): tag vtable bit 0 for borrowed box
+export MOP_IFACE_OWN UInt8 := 146  // a=iface_val, b=0 (ty=iface_ty): shallow-copy payload into fresh borrowed box
+export MOP_IFACE_SLOT_DROP UInt8 := 147  // a=slot_ptr, b=iface_struct_id (ty=MIR_TY_VOID): drop interface slot
+export MOP_IFACE_SLOT_COPY UInt8 := 148  // a=src_ptr, b=dst_ptr (ty=iface_ty): copy interface slot
+export MOP_CLOSURE_SLOT_DROP UInt8 := 149  // a=slot_ptr, b=0 (ty=MIR_TY_VOID): drop heap closure env in slot
+export MOP_BOX_FREE UInt8 := 150  // a=ptr_val, b=0 (ty=MIR_TY_VOID): free heap block via allocator free_fn
+export MOP_BOX_COPY_DEEP UInt8 := 151  // a=src_ptr, b=concrete_ty (ty=MIR_TY_INT): allocate and deep-copy box
+export MOP_BOX_COPY_SHALLOW UInt8 := 152  // a=src_ptr, b=concrete_ty (ty=MIR_TY_INT): allocate and shallow-copy box
+export MOP_ENV_PAYLOAD UInt8 := 153  // a=obj_ptr, b=0 (ty=env_ty): load closure env struct at obj_ptr + 16
+export MOP_CLOSURE_BORROW UInt8 := 154  // a=closure_val, b=0 (ty=fn_ty): set env MsObj.drop to __env_free (borrowed captures)
 
 export type MirStruct {
 	name String
@@ -212,6 +222,10 @@ export type MirStruct {
 	// Fields that look at a value another owner holds (`&T`): never dropped or
 	// deep-copied with the struct.
 	field_looks List[Bool] = []
+	// Resource closer for owned interface boxes and capturing closure environments.
+	close_fn String = ""
+	close_moves_self Bool = false
+	field_closed List[Bool] = []
 }
 
 export type MirEnum {

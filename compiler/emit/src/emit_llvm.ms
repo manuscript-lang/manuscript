@@ -55,6 +55,9 @@ import (
 	MOP_BIT_SSHR,
 	MOP_BIT_USHR,
 	MOP_BIT_XOR,
+	MOP_BOX_COPY_DEEP,
+	MOP_BOX_COPY_SHALLOW,
+	MOP_BOX_FREE,
 	MOP_BRIF,
 	MOP_BYTES_DECODE_UTF8,
 	MOP_BYTES_INDEX_OF_BYTE,
@@ -62,6 +65,8 @@ import (
 	MOP_CALL,
 	MOP_CAST,
 	MOP_CLOSURE,
+	MOP_CLOSURE_BORROW,
+	MOP_CLOSURE_SLOT_DROP,
 	MOP_CMP_EQ,
 	MOP_CMP_GT,
 	MOP_CMP_LE,
@@ -72,6 +77,7 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_ENV_PAYLOAD,
 	MOP_FABS,
 	MOP_FCEIL,
 	MOP_FCONST,
@@ -83,8 +89,12 @@ import (
 	MOP_FSQRT,
 	MOP_FTRUNC,
 	MOP_ICONST,
+	MOP_IFACE_BORROW,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_IFACE_OWN,
+	MOP_IFACE_SLOT_COPY,
+	MOP_IFACE_SLOT_DROP,
 	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
@@ -1776,6 +1786,171 @@ fn emit_inst(
 		return
 	}
 
+	if op == MOP_IFACE_BORROW {
+		lines.append(f"  %ibd_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
+		lines.append(f"  %ibv_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  %ibi_{id} = ptrtoint ptr %ibv_{id} to i64")
+		lines.append(f"  %ibt_{id} = or i64 %ibi_{id}, 1")
+		lines.append(f"  %ibp_{id} = inttoptr i64 %ibt_{id} to ptr")
+		lines.append(
+			f"  %ib0_{id} = insertvalue \{ ptr, ptr \} zeroinitializer, ptr %ibd_{id}, 0"
+		)
+		lines.append(
+			f"  %v{id} = insertvalue \{ ptr, ptr \} %ib0_{id}, ptr %ibp_{id}, 1"
+		)
+		return
+	}
+
+	if op == MOP_IFACE_OWN {
+		isid := (ty - MIR_TY_STRUCT_BASE).to_int()
+		nm := module.structs[isid].iface_methods.length()
+		lines.append(f"  %iod_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
+		lines.append(f"  %iov_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  %ioi_{id} = ptrtoint ptr %iov_{id} to i64")
+		lines.append(f"  %iom_{id} = and i64 %ioi_{id}, -2")
+		lines.append(f"  %iop_{id} = inttoptr i64 %iom_{id} to ptr")
+		lines.append(
+			f"  %ios_{id} = getelementptr inbounds ptr, ptr %iop_{id}, i64 {nm + 2}"
+		)
+		lines.append(f"  %iof_{id} = load ptr, ptr %ios_{id}")
+		lines.append(f"  %ior_{id} = call i64 %iof_{id}(ptr %iod_{id})")
+		lines.append(f"  %ion_{id} = inttoptr i64 %ior_{id} to ptr")
+		lines.append(f"  %iot_{id} = or i64 %iom_{id}, 1")
+		lines.append(f"  %iovb_{id} = inttoptr i64 %iot_{id} to ptr")
+		lines.append(
+			f"  %io0_{id} = insertvalue \{ ptr, ptr \} zeroinitializer, ptr %ion_{id}, 0"
+		)
+		lines.append(
+			f"  %v{id} = insertvalue \{ ptr, ptr \} %io0_{id}, ptr %iovb_{id}, 1"
+		)
+		return
+	}
+
+	if op == MOP_IFACE_SLOT_DROP {
+		isid := b.to_int()
+		nm := module.structs[isid].iface_methods.length()
+		lines.append(f"  %isd_{id} = load \{ ptr, ptr \}, ptr %v{a}")
+		lines.append(f"  %idp_{id} = extractvalue \{ ptr, ptr \} %isd_{id}, 0")
+		lines.append(f"  %idv_{id} = extractvalue \{ ptr, ptr \} %isd_{id}, 1")
+		lines.append(f"  %idn_{id} = icmp ne ptr %idp_{id}, null")
+		lines.append(f"  br i1 %idn_{id}, label %id_go_{id}, label %id_done_{id}")
+		lines.append(f"id_go_{id}:")
+		lines.append(f"  %idi_{id} = ptrtoint ptr %idv_{id} to i64")
+		lines.append(f"  %idb_{id} = and i64 %idi_{id}, 1")
+		lines.append(f"  %ido_{id} = icmp eq i64 %idb_{id}, 0")
+		lines.append(f"  br i1 %ido_{id}, label %id_own_{id}, label %id_bor_{id}")
+		lines.append(f"id_own_{id}:")
+		lines.append(
+			f"  %ids_{id} = getelementptr inbounds ptr, ptr %idv_{id}, i64 {nm}"
+		)
+		lines.append(f"  %idf_{id} = load ptr, ptr %ids_{id}")
+		lines.append(f"  call void %idf_{id}(ptr %idp_{id})")
+		lines.append(f"  br label %id_done_{id}")
+		lines.append(f"id_bor_{id}:")
+		lines.append(f"  call void @{free_fn(module)}(ptr %idp_{id})")
+		lines.append(f"  br label %id_done_{id}")
+		lines.append(f"id_done_{id}:")
+		return
+	}
+
+	if op == MOP_IFACE_SLOT_COPY {
+		isid := (ty - MIR_TY_STRUCT_BASE).to_int()
+		nm := module.structs[isid].iface_methods.length()
+		lines.append(f"  %icv_{id} = load \{ ptr, ptr \}, ptr %v{a}")
+		lines.append(f"  %icd_{id} = extractvalue \{ ptr, ptr \} %icv_{id}, 0")
+		lines.append(f"  %icvt_{id} = extractvalue \{ ptr, ptr \} %icv_{id}, 1")
+		lines.append(f"  %icn_{id} = icmp ne ptr %icd_{id}, null")
+		lines.append(f"  br i1 %icn_{id}, label %ic_go_{id}, label %ic_null_{id}")
+		lines.append(f"ic_null_{id}:")
+		lines.append(f"  store \{ ptr, ptr \} %icv_{id}, ptr %v{b}")
+		lines.append(f"  br label %ic_done_{id}")
+		lines.append(f"ic_go_{id}:")
+		lines.append(f"  %ici_{id} = ptrtoint ptr %icvt_{id} to i64")
+		lines.append(f"  %icm_{id} = and i64 %ici_{id}, -2")
+		lines.append(f"  %icp_{id} = inttoptr i64 %icm_{id} to ptr")
+		lines.append(f"  %icb_{id} = and i64 %ici_{id}, 1")
+		lines.append(f"  %ico_{id} = icmp eq i64 %icb_{id}, 0")
+		lines.append(f"  %icsi_{id} = select i1 %ico_{id}, i64 {nm + 1}, i64 {nm + 2}")
+		lines.append(
+			f"  %ics_{id} = getelementptr inbounds ptr, ptr %icp_{id}, i64 %icsi_{id}"
+		)
+		lines.append(f"  %icf_{id} = load ptr, ptr %ics_{id}")
+		lines.append(f"  %icr_{id} = call i64 %icf_{id}(ptr %icd_{id})")
+		lines.append(f"  %icnd_{id} = inttoptr i64 %icr_{id} to ptr")
+		lines.append(
+			f"  %ic0_{id} = insertvalue \{ ptr, ptr \} zeroinitializer, ptr %icnd_{id}, 0"
+		)
+		lines.append(
+			f"  %ic1_{id} = insertvalue \{ ptr, ptr \} %ic0_{id}, ptr %icvt_{id}, 1"
+		)
+		lines.append(f"  store \{ ptr, ptr \} %ic1_{id}, ptr %v{b}")
+		lines.append(f"  br label %ic_done_{id}")
+		lines.append(f"ic_done_{id}:")
+		return
+	}
+
+	if op == MOP_CLOSURE_SLOT_DROP {
+		lines.append(f"  %cse_{id} = getelementptr i8, ptr %v{a}, i64 8")
+		lines.append(f"  %csp_{id} = load ptr, ptr %cse_{id}")
+		lines.append(f"  %csi_{id} = ptrtoint ptr %csp_{id} to i64")
+		lines.append(f"  %csb_{id} = and i64 %csi_{id}, 1")
+		lines.append(f"  %csh_{id} = icmp ne i64 %csb_{id}, 0")
+		lines.append(f"  br i1 %csh_{id}, label %cs_drop_{id}, label %cs_done_{id}")
+		lines.append(f"cs_drop_{id}:")
+		lines.append(f"  %cso_{id} = sub i64 %csi_{id}, 17")
+		lines.append(f"  %csop_{id} = inttoptr i64 %cso_{id} to ptr")
+
+		if module.uses_runtime {
+			lines.append(f"  call void @msrt_obj_drop(ptr %csop_{id})")
+		} else {
+			lines.append(f"  %csdfp_{id} = getelementptr i8, ptr %csop_{id}, i64 8")
+			lines.append(f"  %csdf_{id} = load ptr, ptr %csdfp_{id}")
+			lines.append(f"  call void %csdf_{id}(ptr %csop_{id})")
+		}
+
+		lines.append(f"  br label %cs_done_{id}")
+		lines.append(f"cs_done_{id}:")
+		return
+	}
+
+	if op == MOP_BOX_FREE {
+		lines.append(f"  call void @{free_fn(module)}(ptr %v{a})")
+		return
+	}
+
+	if op == MOP_BOX_COPY_DEEP or op == MOP_BOX_COPY_SHALLOW {
+		cty_s := llvm_ty(module, b)
+		lines.append(
+			f"  %bcs_{id} = ptrtoint ptr getelementptr ({cty_s}, ptr null, i32 1) to i64"
+		)
+		lines.append(f"  %bcz_{id} = icmp eq i64 %bcs_{id}, 0")
+		lines.append(f"  %bcm_{id} = select i1 %bcz_{id}, i64 1, i64 %bcs_{id}")
+		lines.append(f"  %bcp_{id} = call ptr @{alloc_fn(module)}(i64 %bcm_{id})")
+
+		if (
+			op == MOP_BOX_COPY_DEEP
+			and type_needs_drop(module, b)
+			and module.uses_runtime
+		) {
+			lines.append(
+				f"  call void @msrt_slot_copy(ptr {type_desc_sym(b)}, ptr %v{a}, ptr %bcp_{id})"
+			)
+		} else {
+			lines.append(f"  %bcv_{id} = load {cty_s}, ptr %v{a}")
+			lines.append(f"  store {cty_s} %bcv_{id}, ptr %bcp_{id}")
+		}
+
+		lines.append(f"  %v{id} = ptrtoint ptr %bcp_{id} to i64")
+		return
+	}
+
+	if op == MOP_ENV_PAYLOAD {
+		ety_s := llvm_ty(module, ty)
+		lines.append(f"  %epp_{id} = getelementptr i8, ptr %v{a}, i64 16")
+		lines.append(f"  %v{id} = load {ety_s}, ptr %epp_{id}")
+		return
+	}
+
 	if op == MOP_IFACE_CALL {
 		ex := b.to_int()
 		midx := f.extra[ex]
@@ -1784,7 +1959,10 @@ fn emit_inst(
 		mf := module.funcs[fid.to_int()]
 		rty_s := llvm_ty(module, mf.ret_type)
 		lines.append(f"  %id_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
-		lines.append(f"  %iv_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  %iv_raw_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  %ivi_{id} = ptrtoint ptr %iv_raw_{id} to i64")
+		lines.append(f"  %ivm_{id} = and i64 %ivi_{id}, -2")
+		lines.append(f"  %iv_{id} = inttoptr i64 %ivm_{id} to ptr")
 		lines.append(
 			f"  %is_{id} = getelementptr inbounds ptr, ptr %iv_{id}, i64 {midx}"
 		)
@@ -2406,7 +2584,10 @@ fn emit_inst(
 
 	if op == MOP_TASK_GROW {
 		lines.append(f"  %gf{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
-		lines.append(f"  %ge{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  %ge_raw{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  %gei{id} = ptrtoint ptr %ge_raw{id} to i64")
+		lines.append(f"  %gem{id} = and i64 %gei{id}, -2")
+		lines.append(f"  %ge{id} = inttoptr i64 %gem{id} to ptr")
 		lines.append(f"  call void @msrt_task_grow(ptr %gf{id}, ptr %ge{id})")
 		return
 	}
@@ -2432,25 +2613,64 @@ fn emit_inst(
 				f"  %v{id} = insertvalue \{ ptr, ptr \} %c0_{id}, ptr %v{b}, 1"
 			)
 		} else {
-			env_ty := llvm_ty(module, f.tys[b.to_int()])
+			env_tid := f.tys[b.to_int()]
+			env_ty := llvm_ty(module, env_tid)
+			drop_name := f"__env_drop_{env_tid}"
+			drop_sym := if has_mir_func(module, drop_name) {
+				f"@ms_fn_{drop_name}"
+			} else {
+				"null"
+			}
 			lines.append(f"  %cs_{id} = getelementptr {env_ty}, ptr null, i32 1")
-			lines.append(f"  %csz_{id} = ptrtoint ptr %cs_{id} to i64")
-			lines.append(f"  %cp_{id} = call ptr @{alloc_fn(module)}(i64 %csz_{id})")
+			lines.append(f"  %csz0_{id} = ptrtoint ptr %cs_{id} to i64")
+			lines.append(f"  %csz_{id} = add i64 %csz0_{id}, 16")
+			lines.append(f"  %cobj_{id} = call ptr @{alloc_fn(module)}(i64 %csz_{id})")
+			lines.append(f"  store ptr null, ptr %cobj_{id}")
+			lines.append(f"  %cd_{id} = getelementptr i8, ptr %cobj_{id}, i64 8")
+			lines.append(f"  store ptr {drop_sym}, ptr %cd_{id}")
+			lines.append(f"  %cp_{id} = getelementptr i8, ptr %cobj_{id}, i64 16")
 			lines.append(f"  store {env_ty} %v{b}, ptr %cp_{id}")
+			lines.append(f"  %cpi_{id} = ptrtoint ptr %cp_{id} to i64")
+			lines.append(f"  %cpt_{id} = or i64 %cpi_{id}, 1")
+			lines.append(f"  %cpp_{id} = inttoptr i64 %cpt_{id} to ptr")
 			lines.append(
 				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr @ms_fn_{fn_name}, 0"
 			)
 			lines.append(
-				f"  %v{id} = insertvalue \{ ptr, ptr \} %c0_{id}, ptr %cp_{id}, 1"
+				f"  %v{id} = insertvalue \{ ptr, ptr \} %c0_{id}, ptr %cpp_{id}, 1"
 			)
 		}
 
 		return
 	}
 
+	if op == MOP_CLOSURE_BORROW {
+		free_sym := if has_mir_func(module, "__env_free") {
+			"@ms_fn___env_free"
+		} else {
+			"null"
+		}
+		lines.append(f"  %cbp_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  %cbi_{id} = ptrtoint ptr %cbp_{id} to i64")
+		lines.append(f"  %cbb_{id} = and i64 %cbi_{id}, 1")
+		lines.append(f"  %cbh_{id} = icmp ne i64 %cbb_{id}, 0")
+		lines.append(f"  br i1 %cbh_{id}, label %cb_set_{id}, label %cb_done_{id}")
+		lines.append(f"cb_set_{id}:")
+		lines.append(f"  %cbd_{id} = sub i64 %cbi_{id}, 9")
+		lines.append(f"  %cbdp_{id} = inttoptr i64 %cbd_{id} to ptr")
+		lines.append(f"  store ptr {free_sym}, ptr %cbdp_{id}")
+		lines.append(f"  br label %cb_done_{id}")
+		lines.append(f"cb_done_{id}:")
+		lines.append(f"  %v{id} = insertvalue \{ ptr, ptr \} %v{a}, ptr %cbp_{id}, 1")
+		return
+	}
+
 	if op == MOP_INDIRECT_CALL {
 		lines.append(f"  %fp_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
-		lines.append(f"  %ep_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  %ep_raw_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  %epi_{id} = ptrtoint ptr %ep_raw_{id} to i64")
+		lines.append(f"  %epm_{id} = and i64 %epi_{id}, -2")
+		lines.append(f"  %ep_{id} = inttoptr i64 %epm_{id} to ptr")
 
 		ex := b.to_int()
 		argc := f.extra[ex].to_int()
@@ -3093,6 +3313,13 @@ fn hoist_allocas(var lines List[String], at, from Int) Void {
 	lines.extend(kept)
 }
 
+fn has_mir_func(module MirModule, name String) Bool {
+	for f in module.funcs {
+		if f.name == name and not f.is_extern and not f.blocks.is_empty() { return true }
+	}
+	return false
+}
+
 fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 	var seen = Map[String, Bool]()
 
@@ -3225,6 +3452,30 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 				lines.append("}")
 			}
 
+			drop_fn := f"__idrop_{cty}"
+			copy_fn := f"__icopy_{cty}"
+			bcopy_fn := f"__ibcopy_{cty}"
+			vt_entries.append(
+				if has_mir_func(module, drop_fn) {
+					f"ptr @ms_fn_{drop_fn}"
+				} else {
+					"ptr null"
+				}
+			)
+			vt_entries.append(
+				if has_mir_func(module, copy_fn) {
+					f"ptr @ms_fn_{copy_fn}"
+				} else {
+					"ptr null"
+				}
+			)
+			vt_entries.append(
+				if has_mir_func(module, bcopy_fn) {
+					f"ptr @ms_fn_{bcopy_fn}"
+				} else {
+					"ptr null"
+				}
+			)
 			lines.append(
 				f"@.vtable.{cty}.{isid} = private unnamed_addr constant [{vt_entries.length()} x ptr] [{vt_entries.join(", ")}]"
 			)
@@ -3762,6 +4013,18 @@ export fn emit_llvm_ir(module MirModule) String {
 		// code the runtime calls with the closure and the promise id, then the closure
 		// pair.
 		lines.append("define internal void @.ms_native_closure_drop(ptr %obj) {")
+		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
+		lines.append("  %ep = load ptr, ptr %epp")
+		lines.append("  %epi = ptrtoint ptr %ep to i64")
+		lines.append("  %eb = and i64 %epi, 1")
+		lines.append("  %eh = icmp ne i64 %eb, 0")
+		lines.append("  br i1 %eh, label %drop_env, label %done")
+		lines.append("drop_env:")
+		lines.append("  %eo = sub i64 %epi, 17")
+		lines.append("  %eop = inttoptr i64 %eo to ptr")
+		lines.append("  call void @msrt_obj_drop(ptr %eop)")
+		lines.append("  br label %done")
+		lines.append("done:")
 		lines.append("  call void @msrt_free(ptr %obj)")
 		lines.append("  ret void")
 		lines.append("}")
@@ -3771,7 +4034,10 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
 		lines.append("  %fp = load ptr, ptr %fpp")
 		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
-		lines.append("  %ep = load ptr, ptr %epp")
+		lines.append("  %ep_raw = load ptr, ptr %epp")
+		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
+		lines.append("  %epm = and i64 %epi, -2")
+		lines.append("  %ep = inttoptr i64 %epm to ptr")
 		lines.append("  call void %fp(ptr %ep, i64 %id)")
 		lines.append("  ret void")
 		lines.append("}")
@@ -3816,9 +4082,18 @@ export fn emit_llvm_ir(module MirModule) String {
 			st := module.structs[si]
 
 			if st.is_iface {
-				lines.append(
-					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 16, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
-				)
+				idrop := f"__iface_drop_{si}"
+				icopy := f"__iface_copy_{si}"
+
+				if has_mir_func(module, idrop) and has_mir_func(module, icopy) {
+					lines.append(
+						f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 16, i32 8, i32 10, i32 0, ptr null, ptr null, ptr @ms_fn_{idrop}, ptr @ms_fn_{icopy}, ptr null, ptr null \}"
+					)
+				} else {
+					lines.append(
+						f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 16, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+					)
+				}
 			} else if st.is_word {
 				lines.append(
 					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 8, i32 8, i32 5, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
@@ -4511,7 +4786,12 @@ fn emit_drop_slot(
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
 		st := module.structs[si]
 
-		if st.is_word {
+		if st.is_iface {
+			idrop := f"__iface_drop_{si}"
+			if has_mir_func(module, idrop) {
+				lines.append(f"  call void @ms_fn_{idrop}(ptr {ptr_expr})")
+			}
+		} else if st.is_word {
 			lines.append(f"  %dw_{uid} = load ptr, ptr {ptr_expr}")
 			lines.append(f"  %dn_{uid} = icmp ne ptr %dw_{uid}, null")
 			lines.append(f"  br i1 %dn_{uid}, label %dwr_{uid}, label %dwd_{uid}")
@@ -4523,6 +4803,13 @@ fn emit_drop_slot(
 			lines.append(f"  call void @.drop_struct.{si}(ptr {ptr_expr})")
 		}
 
+		return
+	}
+
+	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE {
+		if has_mir_func(module, "__fn_slot_drop") {
+			lines.append(f"  call void @ms_fn___fn_slot_drop(ptr {ptr_expr})")
+		}
 		return
 	}
 
