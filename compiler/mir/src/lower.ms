@@ -2256,7 +2256,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_LIST_APPEND {
 		ptr_v := self.lower_expr(hir, hir.lhs(node))
-		vv := self.lower_expr(hir, hir.rhs(node))
+		vv := self.keep_copy(node, self.lower_expr(hir, hir.rhs(node)), span.clone())
 		return self.func.emit(self.cur, MOP_LIST_APPEND, TY_VOID, ptr_v, vv, span)
 	}
 
