@@ -943,10 +943,11 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		} else {
 			List[UInt32]()
 		}
-		is_ext := callee < self.hir.funcs.length() and self.hir.funcs[callee].is_extern
 
 		for i in 0..count {
-			// An argument is borrowed unless its parameter is declared `move`.
+			// An argument is borrowed unless its parameter is declared `move`,
+			// or is a `fn`-typed parameter whose callee transfers closure ownership
+			// (e.g. `promise` / `promise_when_idle`).
 			takes := i < modes.length() and modes[i] == 1
 			arg := self.hir.extra[ex + 1 + i]
 			fn_taken := (
@@ -957,21 +958,6 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 			// A fresh value given to a lender becomes its result.
 			handed := i == self.lent_arg(id) and self.fresh(arg)
-
-			if fn_taken and not takes and not is_ext {
-				// Callee (e.g. `promise(() => ...)`) transfers the closure envelope
-				// to its runtime wrapper while borrowing captures in place: do not
-				// emit `FE_TEMP` in the caller.
-				if self.hir.tag(arg) == HK_CLOSURE {
-					self.expr(arg, USE_READ)
-				} else {
-					self.operand(arg, USE_READ)
-				}
-
-				self.run(arg)
-				continue
-			}
-
 			how := if takes or handed or fn_taken { USE_TAKE } else { USE_READ }
 			self.operand(arg, how)
 			self.run(arg)
