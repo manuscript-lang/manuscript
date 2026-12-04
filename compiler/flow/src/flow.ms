@@ -3,7 +3,7 @@
 // HIR again and neither matches names. `build` reports every HIR tag it has no rule
 // for in `Flow.unhandled`, so a new construct is never silently ignored.
 import (
-	type_copies, type_looks from "./copies.ms",
+	close_structs, type_copies, type_has_close, type_looks from "./copies.ms",
 	NO_PLACE, Places, places_new from "./places.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
@@ -248,6 +248,9 @@ type Builder {
 	// Loop item locals iterating over a temporary list whose elements are dropped with
 	// the loop.
 	temp_items Set[UInt32] = Set[UInt32]()
+	// Struct IDs with a `close()` method, used to distinguish borrowed resource map
+	// views from owned cloned map values.
+	close_st Set[UInt32] = Set[UInt32]()
 }
 
 fn var Builder.new_block() Int {
@@ -386,6 +389,10 @@ fn var Builder.fresh(id UInt32) Bool {
 		)
 	}
 
+	if tag == HK_MAP_GET {
+		return not type_has_close(self.hir, self.close_st, self.hir.ty(id), 0)
+	}
+
 	return (
 		tag == HK_INDIRECT_CALL
 		or tag == HK_IFACE_BOX
@@ -396,7 +403,6 @@ fn var Builder.fresh(id UInt32) Bool {
 		or tag == HK_RANGE_MAP
 		or tag == HK_LIST_POP
 		or tag == HK_MAP_NEW
-		or tag == HK_MAP_GET
 		or tag == HK_STR_CONCAT
 		or tag == HK_STR_SPLIT
 		or tag == HK_STR_LINES
@@ -1277,8 +1283,23 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	}
 
 	// `v := xs.first()` views an entry of the collection.
-	// `HK_MAP_GET` lowers to `MOP_MAP_GET`, which clones into an owned heap value.
-	if not self.flow.mutable[into.to_int()] and vtag == HK_LIST_GET_OPT {
+	// `HK_MAP_GET` lowers to `MOP_MAP_GET`, which clones cloneable values into an owned
+	// heap copy, but shallow-copies uncloneable resources that the map still owns and
+	// closes.
+	is_view_get := (
+		vtag == HK_LIST_GET_OPT
+		or (
+			vtag == HK_MAP_GET
+			and type_has_close(
+				self.hir,
+				self.close_st,
+				self.hir.ty(value),
+				0,
+			)
+		)
+	)
+
+	if not self.flow.mutable[into.to_int()] and is_view_get {
 		at := self.place_of(self.hir.lhs(value))
 
 		if at != NO_PLACE {
@@ -1301,7 +1322,20 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 			return true
 		}
 
-		if ltag == HK_LIST_GET_OPT {
+		is_view_or := (
+			ltag == HK_LIST_GET_OPT
+			or (
+				ltag == HK_MAP_GET
+				and type_has_close(
+					self.hir,
+					self.close_st,
+					self.hir.ty(lhs),
+					0,
+				)
+			)
+		)
+
+		if is_view_or {
 			at := self.place_of(self.hir.lhs(lhs))
 
 			if at != NO_PLACE {
@@ -1934,6 +1968,7 @@ export fn build(
 		mutates: mutates.clone(),
 		closure_at: closure_at,
 		fn_takes: fn_takes.clone(),
+		close_st: close_structs(hir),
 	)
 	void b.new_block()
 	void b.new_block()

@@ -3,7 +3,7 @@ import (
 
 	display_source_file from "./display.ms",
 	lower_hir, lower_hir_with_own from "./lower.ms",
-	MOP_DROP, MOP_LIST_FREE_RAW from "./mir.ms",
+	MOP_CALL, MOP_DROP, MOP_LIST_FREE_RAW from "./mir.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
 	check_ast from "@hir/check.ms",
@@ -177,4 +177,107 @@ test "drop glue frees List[Res] raw buffer and skips moved Res? without double-f
 
 	expect_true(saw_struct_close >= 2)?
 	expect_true(saw_list_free_raw)?
+}
+
+test "borrowed list and map resource views do not emit close calls" {
+	src := """
+		type Handle {
+			id Int
+		}
+
+		fn move Handle.close() Void {
+			void self.id
+		}
+
+		fn from_list(xs List[Handle]) Int {
+			h := xs[0]
+			return h.id
+		}
+
+		fn from_map(m Map[String, Handle], key String) Int {
+			found := m.get(key)
+			if found != null { return found.id }
+			return 0
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	close_id := mir.funcs.find_index(f => f.name == "Handle__close") or -1
+	expect_true(close_id >= 0)?
+
+	for fname in ["from_list", "from_map"] {
+		fi := mir.funcs.find_index(f => f.name == fname) or -1
+		expect_true(fi >= 0)?
+
+		f := mir.funcs[fi]
+		for i in 0..f.ops.length() {
+			if f.ops[i] == MOP_CALL {
+				expect_true(f.a[i].to_int() != close_id)?
+			}
+		}
+	}
+}
+
+test "composite resource temporaries close struct fields and list elements at statement end" {
+	src := """
+		type Door {
+			name String
+		}
+
+		fn move Door.close() Void {
+			void self.name
+		}
+
+		fn Door.label() String => self.name.clone()
+
+		type Pair {
+			a Door
+			b Door
+		}
+
+		fn make_pair() Pair => Pair(Door("pa"), Door("pb"))
+
+		fn make_doors() List[Door] => [Door("l1"), Door("l2")]
+
+		fn run() String {
+			first := make_pair().a.label()
+			second := make_doors()[1].label()
+			return first + second
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	close_id := mir.funcs.find_index(f => f.name == "Door__close") or -1
+	run_id := mir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(close_id >= 0 and run_id >= 0)?
+
+	rf := mir.funcs[run_id]
+	var close_calls = 0
+	var list_free_raws = 0
+
+	for i in 0..rf.ops.length() {
+		if rf.ops[i] == MOP_CALL and rf.a[i].to_int() == close_id {
+			close_calls += 1
+		}
+		if rf.ops[i] == MOP_LIST_FREE_RAW { list_free_raws += 1 }
+	}
+
+	// Pair temp closes fields b and a (2 calls) + List[Door] temp loop closes elements
+	// (1 call).
+	expect_true(close_calls >= 3)?
+	expect_true(list_free_raws >= 1)?
 }

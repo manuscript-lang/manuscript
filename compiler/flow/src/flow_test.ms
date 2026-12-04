@@ -697,3 +697,47 @@ test "appending a loop item from a temporary list sets item_after and emits FE_C
 	}
 	expect_equal(own_copies, 0)?
 }
+
+test "Map.get on resource values aliases the map as a view without FE_TEMP" {
+	hir := checked("""
+		type Handle {
+			id Int
+		}
+
+		fn move Handle.close() Void {
+			void self.id
+		}
+
+		fn read_map(m Map[String, Handle], key String) Int {
+			found := m.get(key)
+			if found != null { return found.id }
+			return 0
+		}
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	read_idx := hir.funcs.find_index(f => f.name == "read_map") or -1
+	expect_true(read_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[read_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	m := local(hir, read_idx, "m")
+	found := local(hir, read_idx, "found")
+	facts := analyze(flow)
+	expect_equal(facts.alias[found.to_int()], m)?
+
+	var temps = 0
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP { temps += 1 }
+		}
+	}
+	expect_equal(temps, 0)?
+}
