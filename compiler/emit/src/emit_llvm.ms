@@ -22,7 +22,9 @@ import (
 	kind_span,
 	native_symbol,
 	result_in_place from "@mir/described.ms",
-	display_fn_name, display_source_file from "@mir/display.ms",
+	display_fn_name,
+	display_source_file,
+	is_trace_hidden_adapter from "@mir/display.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -3568,17 +3570,19 @@ fn var DebugMeta.alloc_sp(
 	shown String,
 	file_id,
 	offset UInt32,
-	has_scopes Bool,
+	has_scopes,
+	is_stub Bool,
 ) UInt32 {
 	if not self.enabled { return 0 }
 
-	is_fnref := name.starts_with("__fnref_")
+	is_hidden := is_trace_hidden_adapter(name) or is_stub
 
-	// The adapter of a function used as a value is no frame of its own in a trace: the
-	// function it forwards to is the one that ran. Without inlined callees, a size-0
-	// sentinel prevents the preceding function's range from absorbing the adapter while
+	// Compiler-generated adapters (`__fnref_*`, `__bm_*`) and stack-check stubs
+	// (`tail_callee >= 0`) are no frame of their own in a trace: the function they
+	// forward to is the one that ran. Without inlined callees, a size-0 sentinel
+	// prevents the preceding function's range from absorbing the wrapper while
 	// leaving it out of fault traces.
-	if is_fnref and not has_scopes {
+	if is_hidden and not has_scopes {
 		(
 			self
 			.func_entries
@@ -3598,8 +3602,8 @@ fn var DebugMeta.alloc_sp(
 	} else {
 		1
 	}
-	line := if is_fnref { 0 } else { span_line(module, file_id, offset) }
-	dname := if is_fnref { "" } else { display_fn_name(shown) }
+	line := if is_hidden { 0 } else { span_line(module, file_id, offset) }
+	dname := if is_hidden { "" } else { display_fn_name(shown) }
 	fname := if fi >= 0 and fi < module.source_files.length() {
 		display_source_file(module.source_files[fi])
 	} else {
@@ -3642,25 +3646,25 @@ fn var DebugMeta.loc_suffix(sp_id UInt32, line Int) String {
 	return f", !dbg !{loc_id}"
 }
 
-// Registers the inlined bodies of `f`, skipping compiler-generated `__fnref_` adapter
-// scopes so they never appear in fault traces. Returns a map from 1-based local scope
-// id (0 = `f` itself) to module-wide 1-based scope id.
+// Registers the inlined bodies of `f`, skipping compiler-generated adapter scopes
+// (`__fnref_*`, `__bm_*`) so they never appear in fault traces. Returns a map from
+// 1-based local scope id (0 = `f` itself) to module-wide 1-based scope id.
 fn var DebugMeta.add_scopes(module MirModule, f MirFunc) List[Int] {
 	var scope_map = [0]
-	in_fnref := f.name.starts_with("__fnref_")
+	in_adapter := is_trace_hidden_adapter(f.name)
 
 	for s in 0..f.scopes.length() {
 		sc := f.scopes[s]
 
-		if sc.name.starts_with("__fnref_") {
+		if is_trace_hidden_adapter(sc.name) {
 			p := sc.parent.to_int()
 			mapped := if p >= 0 and p < scope_map.length() { scope_map[p] } else { 0 }
 			scope_map.append(mapped)
 			continue
 		}
 
-		// Walk past any enclosing `__fnref_` adapter scopes so the inlined callee
-		// points directly to the real caller and its call site.
+		// Walk past any enclosing adapter scopes so the inlined callee points
+		// directly to the real caller and its call site.
 		var parent = sc.parent.to_int()
 		var call_sp = sc.call.clone()
 		var steps = 0
@@ -3669,7 +3673,7 @@ fn var DebugMeta.add_scopes(module MirModule, f MirFunc) List[Int] {
 			parent > 0
 			and parent <= f.scopes.length()
 			and steps < f.scopes.length()
-			and f.scopes[parent - 1].name.starts_with("__fnref_")
+			and is_trace_hidden_adapter(f.scopes[parent - 1].name)
 		) {
 			call_sp = f.scopes[parent - 1].call.clone()
 			parent = f.scopes[parent - 1].parent.to_int()
@@ -3689,7 +3693,7 @@ fn var DebugMeta.add_scopes(module MirModule, f MirFunc) List[Int] {
 			0
 		}
 		call_line := if (
-			(mapped_parent == 0 and in_fnref)
+			(mapped_parent == 0 and in_adapter)
 			or is_synthetic_span(call_sp.file, call_sp.start, call_sp.end)
 		) {
 			0
@@ -3736,6 +3740,7 @@ fn emit_func_with_dbg(
 		f.span.file,
 		f.span.start,
 		not f.scopes.is_empty(),
+		f.tail_callee >= 0,
 	)
 	scope_map := if sp_id != 0 {
 		dbg.add_scopes(module, f)
@@ -3791,7 +3796,7 @@ fn emit_func_with_dbg(
 
 	entry_allocas_at := entry_end
 	body_from := lines.length()
-	in_fnref := f.name.starts_with("__fnref_")
+	in_adapter := is_trace_hidden_adapter(f.name)
 
 	for b_idx in 0..f.blocks.length() {
 		blk := f.blocks[b_idx]
@@ -3814,8 +3819,8 @@ fn emit_func_with_dbg(
 					inner_scope > 0
 					and inner_scope <= f.scopes.length()
 					and steps < f.scopes.length()
-					and f.scopes[inner_scope - 1].name.starts_with(
-						"__fnref_"
+					and is_trace_hidden_adapter(
+						f.scopes[inner_scope - 1].name
 					)
 				) {
 					sp = f.scopes[inner_scope - 1].call.clone()
@@ -3830,7 +3835,7 @@ fn emit_func_with_dbg(
 				}
 				synthetic := (
 					is_synthetic_span(sp.file, sp.start, sp.end)
-					or (line_scope == 0 and in_fnref)
+					or (line_scope == 0 and in_adapter)
 				)
 				line := if synthetic { 0 } else { span_line(module, sp.file, sp.start) }
 				fi := sp.file.to_int()

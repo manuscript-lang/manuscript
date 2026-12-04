@@ -1,7 +1,10 @@
 import (
 	expect_equal from "@std/test/test.ms",
 
-	display_fn_name, display_source_file, name_closures from "./display.ms",
+	display_fn_name,
+	display_source_file,
+	is_trace_hidden_adapter,
+	name_closures from "./display.ms",
 	MIR_TY_INT, MOP_CLOSURE, MOP_RET, MirFunc, mir_func_new from "./mir.ms",
 	span_none from "@syntax/span.ms",
 )
@@ -102,4 +105,12 @@ test "display_source_file does not treat user or test stdlib directories as @std
 		),
 		"@std/collections/collections.ms",
 	)?
+}
+
+test "is_trace_hidden_adapter matches __fnref_ and __bm_ adapters only" {
+	expect_equal(is_trace_hidden_adapter("__fnref_m0__crash"), true)?
+	expect_equal(is_trace_hidden_adapter("__bm_977"), true)?
+	expect_equal(is_trace_hidden_adapter("__lam_1"), false)?
+	expect_equal(is_trace_hidden_adapter("m0__Item__run"), false)?
+	expect_equal(is_trace_hidden_adapter("main"), false)?
 }

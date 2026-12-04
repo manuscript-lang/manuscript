@@ -13,8 +13,10 @@ import (
 	ms_cl_func_info,
 	ms_cl_func_ranges,
 	ms_cl_wait from "./cl_ffi.ms",
-	display_fn_name, display_source_file from "@mir/display.ms",
-	MirModule from "@mir/mir.ms",
+	display_fn_name,
+	display_source_file,
+	is_trace_hidden_adapter from "@mir/display.ms",
+	MirFunc, MirModule from "@mir/mir.ms",
 )
 
 TABLE_HEADER Int := 80
@@ -176,6 +178,18 @@ export fn build_tables_blob(
 	return ClTablesBlob(blob, offs, kinds, targets, addends)
 }
 
+// Whether `f` belongs in the Cranelift fault symbol table: excludes externs, empty
+// declarations, compiler-generated `__fnref_*`/`__bm_*` adapters, and stack-check
+// stubs (`tail_callee >= 0`). Because Cranelift records exact function sizes, omitting
+// these functions prevents them from appearing as frames without risking adjacent
+// functions absorbing their PCs.
+export fn include_in_fault_tables(f MirFunc) Bool => (
+	not f.is_extern
+	and not f.blocks.is_empty()
+	and not is_trace_hidden_adapter(f.name)
+	and f.tail_callee < 0
+)
+
 // Declared before the entry wrapper that points at it, defined once every function is
 // compiled.
 export fn define_tables(
@@ -185,15 +199,9 @@ export fn define_tables(
 	data_id UInt32,
 ) Void {
 	_w := ms_cl_wait(c)
-	var defined = List[Int]()
-
-	for i in 0..module.funcs.length() {
-		f := module.funcs[i]
-		if not f.is_extern and not f.blocks.is_empty() {
-			defined.append(i)
-		}
-	}
-
+	defined := (0..module.funcs.length()).filter(
+		i => include_in_fault_tables(module.funcs[i])
+	)
 	var sizes = List[Int]()
 	var ranges = List[List[UInt32]]()
 

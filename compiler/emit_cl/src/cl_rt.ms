@@ -328,10 +328,17 @@ export fn emit_srcloc_span(
 	start,
 	end UInt32,
 ) Void {
-	if file == 0 and start == 0 and end == 0 { return }
+	if file == 0 and start == 0 and end == 0 {
+		ms_cl_srcloc(b, 4294967295, 0, 0)
+		return
+	}
 
 	fi := file.to_int()
-	if fi >= tables.length() or tables[fi].starts.is_empty() { return }
+
+	if fi >= tables.length() or tables[fi].starts.is_empty() {
+		ms_cl_srcloc(b, 4294967295, 0, 0)
+		return
+	}
 
 	starts := tables[fi].starts
 	var lo = 0

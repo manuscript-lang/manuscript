@@ -1,8 +1,8 @@
 // Unit tests for Cranelift fault-table (`MsTables`) encoding.
 import (
-	expect_equal from "@std/test/test.ms",
+	expect_equal, expect_true from "@std/test/test.ms",
 
-	build_tables_blob from "./cl_tables.ms",
+	build_tables_blob, include_in_fault_tables from "./cl_tables.ms",
 	MIR_TY_VOID, MirModule, mir_func_new from "@mir/mir.ms",
 )
 
@@ -76,4 +76,36 @@ test "cl_tables emits line 0 for synthetic ranges and exact lines for known span
 	// path).
 	expect_equal(read_u32(built.blob, lines_at + 2 * TABLE_LINE + 8), 6)?
 	expect_equal(read_u32(built.blob, lines_at + 2 * TABLE_LINE + 12), 0)?
+}
+
+test "include_in_fault_tables excludes adapters, stack-check stubs, externs, and empty funcs" {
+	var normal = mir_func_new("m0__Item__run", false, 0, [], MIR_TY_VOID)
+	_nb := normal.new_block()
+	expect_true(include_in_fault_tables(normal))?
+
+	var body = mir_func_new("m0__fat.body", false, 0, [], MIR_TY_VOID)
+	_bb := body.new_block()
+	expect_true(include_in_fault_tables(body))?
+
+	var fnref = mir_func_new("__fnref_m0__crash", false, 0, [], MIR_TY_VOID)
+	_fb := fnref.new_block()
+	expect_true(not include_in_fault_tables(fnref))?
+
+	var bm = mir_func_new("__bm_977", false, 0, [], MIR_TY_VOID)
+	_bmb := bm.new_block()
+	expect_true(not include_in_fault_tables(bm))?
+
+	var stub = mir_func_new("m0__fat", false, 0, [], MIR_TY_VOID)
+	_sb := stub.new_block()
+	stub.tail_callee = 1
+	expect_true(not include_in_fault_tables(stub))?
+
+	var ext = mir_func_new("msrt_abort", false, 0, [], MIR_TY_VOID)
+	ext.is_extern = true
+
+	_eb := ext.new_block()
+	expect_true(not include_in_fault_tables(ext))?
+
+	empty := mir_func_new("m0__decl_only", false, 0, [], MIR_TY_VOID)
+	expect_true(not include_in_fault_tables(empty))?
 }
