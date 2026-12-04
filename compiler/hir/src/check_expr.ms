@@ -1319,6 +1319,10 @@ fn bound_builtin_param_names(tty UInt32, fname String) List[String] {
 	) {
 		return ["other"]
 	}
+	if is_map_ty(tty) and fname == "add" {
+		return ["key", "value"]
+	}
+
 	return List[String]()
 }
 
@@ -1607,11 +1611,14 @@ fn try_bound_method(
 		return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
 	}
 
-	// A method value that changes a list works on the variable itself, so its
+	// A method value that changes a collection works on the variable itself, so its
 	// environment is the variable's address.
 	mutating := (
-		is_list_ty(tty)
-		and (fname == "pop" or fname == "clear" or fname == "append")
+		(
+			is_list_ty(tty)
+			and (fname == "pop" or fname == "clear" or fname == "append")
+		)
+		or (is_map_ty(tty) and fname == "add")
 	)
 	known := bound_builtin_params(tty, fname)
 
@@ -1621,7 +1628,7 @@ fn try_bound_method(
 		if declared == null { return HIR_NONE }
 
 		// A method that changes its receiver needs the variable's address, which only
-		// the built-in list table above supports.
+		// the built-in table above supports.
 		dpv := cx.hir.funcs[declared.to_int()].param_is_var
 
 		if not dpv.is_empty() and dpv[0] {
@@ -1631,6 +1638,7 @@ fn try_bound_method(
 					"MS3000",
 					"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
 				)
+				cx.hir.diags[cx.hir.diags.length() - 1].late = true
 				return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
 			}
 
@@ -1644,6 +1652,8 @@ fn try_bound_method(
 		known or List[UInt32]()
 	} else if fname == "append" {
 		[cx.list_elem(tty)]
+	} else if is_map_ty(tty) and fname == "add" {
+		[cx.map_key(tty), cx.map_val(tty)]
 	} else {
 		List[UInt32]()
 	}
@@ -1659,6 +1669,7 @@ fn try_bound_method(
 				"MS3000",
 				"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
 			)
+			cx.hir.diags[cx.hir.diags.length() - 1].late = true
 			return HIR_NONE
 		}
 	} else {
@@ -1740,16 +1751,29 @@ fn try_bound_method(
 
 	if mutating {
 		env_addr := cx.hir.add_node(HK_LOCAL_ADDR, tty, 0, 0, span.clone())
-		res_h = emit_list_method(
-			cx,
-			self_v,
-			env_addr,
-			HIR_NONE,
-			tty,
-			fname,
-			b_args,
-			span.clone(),
-		)
+
+		if is_map_ty(tty) {
+			res_h = emit_map_method(
+				cx,
+				self_v,
+				env_addr,
+				tty,
+				fname,
+				b_args,
+				span.clone(),
+			)
+		} else {
+			res_h = emit_list_method(
+				cx,
+				self_v,
+				env_addr,
+				HIR_NONE,
+				tty,
+				fname,
+				b_args,
+				span.clone(),
+			)
+		}
 	} else if tty == TY_STRING and fname != "to_string" {
 		res_h = emit_str_method(cx, self_v, fname, b_args, span.clone())
 	} else if is_int_type(tty) {
@@ -1860,9 +1884,14 @@ fn emit_indirect_call(
 			continue
 		}
 
-		var pty = TY_ERROR
-		if pos_count < ptypes.length() { pty = ptypes[pos_count] }
+		if pos_count >= ptypes.length() {
+			report_extra_argument(cx, ast.span(raw_a).clone())
+			void check_expr(cx, ast, raw_a)
+			pos_count += 1
+			continue
+		}
 
+		pty := ptypes[pos_count]
 		is_v := pos_count < pvars.length() and pvars[pos_count]
 		var ah UInt32 = 0
 
@@ -3689,6 +3718,7 @@ fn infer_generic_struct(
 	call_ast Ast,
 	call_ex Int,
 	var prechecked Map[Int, UInt32],
+	call_span Span,
 ) UInt32 {
 	bi := base_sid.to_int()
 	if bi >= cx.struct_decl_nodes.length() { return base_sid }
@@ -3763,13 +3793,24 @@ fn infer_generic_struct(
 	}
 
 	var targs = List[UInt32]()
+	var missing = false
 
 	for tp in tparams {
 		bound := inferred.get(tp)
-		if bound == null { return base_sid }
 
-		targs.append(bound)
+		if bound == null {
+			cx.report(
+				call_span.clone(),
+				"MS3080",
+				f"cannot infer constructor type argument {tp}; write the type arguments, e.g. Box[Int](...), or annotate the binding",
+			)
+			missing = true
+		} else {
+			targs.append(bound)
+		}
 	}
+
+	if missing { return base_sid }
 
 	return struct_idx(instantiate_struct(cx, base_sid, targs)).to_uint32() or base_sid
 }
@@ -4026,7 +4067,32 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 			}
 
 			s_id := cx.struct_id(name)
+
 			if all_ok and s_id != null {
+				si := s_id.to_int()
+
+				if (
+					si < cx.struct_decl_nodes.length()
+					and cx.struct_decl_nodes[si] != AST_NONE
+					and si < cx.struct_mod_ids.length()
+					and cx.struct_mod_ids[si] < cx.mod_asts.length()
+				) {
+					s_decl := cx.struct_decl_nodes[si]
+					s_mi := cx.struct_mod_ids[si]
+					s_infos := cx.mod_asts[s_mi].type_param_info(s_decl)
+
+					if s_infos.any(info => not info.bounds.is_empty()) {
+						s_ast := cx.mod_asts[s_mi].clone()
+						void report_unmet_type_bounds(
+							cx,
+							s_ast,
+							s_infos,
+							targs,
+							ast.span(ty_node).clone(),
+						)
+					}
+				}
+
 				return instantiate_struct(cx, s_id, targs)
 			}
 		}
@@ -4748,8 +4814,12 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		cx.value_tail = false
 		cx.keep_tail = false
 
-		expr := check_expr(cx, ast, ast.lhs(node))
 		shape := ast.tag(ast.lhs(node))
+		expr := if not keep_tail and shape == NK_MATCH {
+			check_match(cx, ast, ast.lhs(node), ast.span(ast.lhs(node)).clone(), true)
+		} else {
+			check_expr(cx, ast, ast.lhs(node))
+		}
 		if (
 			tag == NK_EXPR_STMT
 			and not dropped
@@ -5687,6 +5757,32 @@ fn check_builtin_method_call(
 	}
 
 	pnames_b := builtin_param_names(rty, mname)
+
+	if not pnames_b.is_empty() and argc_m > pnames_b.length() {
+		var extra_pos = 0
+		var reported_extra = false
+
+		for ai in 0..argc_m {
+			raw_a := ast.extra[ex_m + 1 + ai]
+
+			if ast.tag(raw_a) == NK_NAMED_ARG {
+				void check_expr(cx, ast, ast.rhs(raw_a))
+			} else {
+				if extra_pos >= pnames_b.length() {
+					report_extra_argument(cx, ast.span(raw_a).clone())
+					reported_extra = true
+				}
+
+				void check_expr(cx, ast, raw_a)
+				extra_pos += 1
+			}
+		}
+
+		if reported_extra {
+			return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+		}
+	}
+
 	var ordered_asts = List[UInt32]()
 	var slot_filled = List[Bool]()
 
@@ -5844,6 +5940,46 @@ fn check_builtin_method_call(
 			span.clone(),
 		)
 	} else if is_map_ty(rty) {
+		if (mname == "add" or mname == "add_default") and margs.length() == 2 {
+			kt := cx.map_key(rty)
+			vt := cx.map_val(rty)
+			kh := coerce_expr(cx, margs[0], kt, span.clone())
+			vh := coerce_expr(cx, margs[1], vt, span.clone())
+			kty := cx.hir.ty(kh)
+			vty := cx.hir.ty(vh)
+			callee_s := written_callee(ast, ast.lhs(node))
+			if (
+				not cx.has_error_ty(kt)
+				and not cx.has_error_ty(kty)
+				and kty != kt
+				and kty != TY_NEVER
+			) {
+				report_mismatch(
+					cx,
+					ast,
+					ordered_asts[0],
+					kt,
+					kty,
+					f"argument 'key' of {callee_s}",
+				)
+			}
+			if (
+				not cx.has_error_ty(vt)
+				and not cx.has_error_ty(vty)
+				and vty != vt
+				and vty != TY_NEVER
+			) {
+				report_mismatch(
+					cx,
+					ast,
+					ordered_asts[1],
+					vt,
+					vty,
+					f"argument 'value' of {callee_s}",
+				)
+			}
+		}
+
 		builtin_res = emit_map_method(
 			cx,
 			recv_val,
@@ -5854,6 +5990,27 @@ fn check_builtin_method_call(
 			span.clone(),
 		)
 	} else if is_set_ty(rty) {
+		if mname == "add" and margs.length() == 1 {
+			ety := set_elem(cx, rty)
+			vh := coerce_expr(cx, margs[0], ety, span.clone())
+			vty := cx.hir.ty(vh)
+			if (
+				not cx.has_error_ty(ety)
+				and not cx.has_error_ty(vty)
+				and vty != ety
+				and vty != TY_NEVER
+			) {
+				report_mismatch(
+					cx,
+					ast,
+					ordered_asts[0],
+					ety,
+					vty,
+					f"argument 'value' of {written_callee(ast, ast.lhs(node))}",
+				)
+			}
+		}
+
 		builtin_res = emit_set_method(
 			cx,
 			recv_val,
@@ -7281,7 +7438,13 @@ fn report_immutable_assign(
 	cx.report(span, "MS3060", message)
 }
 
-fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
+fn check_match(
+	var cx Checker,
+	ast Ast,
+	node UInt32,
+	move span Span,
+	discard_value Bool = false,
+) UInt32 {
 	before := cx.hir.diags.length()
 	scrut := check_expr(cx, ast, ast.lhs(node))
 	scrut_ty := cx.hir.ty(scrut)
@@ -7314,7 +7477,7 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 
 	if unknown_scrutinee {
 		mark := cx.hir.diags.length()
-		arms := check_match_arms(cx, ast, node, scrut, span.clone())
+		arms := check_match_arms(cx, ast, node, scrut, span.clone(), discard_value)
 		kept := (0..cx.hir.diags.length()).filter(
 			k => k < mark or not cx.hir.diags[k].message.starts_with(
 				"unknown binding "
@@ -7328,7 +7491,7 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		// The arms are checked for their flow only: C leaves their own errors
 		// unreported.
 		mark := cx.hir.diags.length()
-		arms := check_match_arms(cx, ast, node, scrut, span.clone())
+		arms := check_match_arms(cx, ast, node, scrut, span.clone(), discard_value)
 		while cx.hir.diags.length() > mark {
 			void cx.hir.diags.pop()
 		}
@@ -7340,7 +7503,7 @@ fn check_match(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		return arms
 	}
 
-	return check_match_arms(cx, ast, node, scrut, span)
+	return check_match_arms(cx, ast, node, scrut, span, discard_value)
 }
 
 fn check_match_arms(
@@ -7349,6 +7512,7 @@ fn check_match_arms(
 	node,
 	scrut UInt32,
 	move span Span,
+	discard_value Bool = false,
 ) UInt32 {
 	scrut_ty := cx.hir.ty(scrut)
 	scrut_lid := cx.declare_temp("__match_scrut", scrut_ty, false)
@@ -7359,6 +7523,7 @@ fn check_match_arms(
 	var null_packed = List[UInt32]()
 	var other_packed = List[UInt32]()
 	var res_ty = TY_VOID
+	var has_res = false
 	var arm_bodies = List[UInt32]()
 	var bad_arm = false
 
@@ -7710,16 +7875,50 @@ fn check_match_arms(
 
 		bty := branch_value_ty(cx.hir, body_hir)
 
-		if (res_ty == TY_VOID or res_ty == TY_NEVER) and bty != TY_VOID {
-			res_ty = bty
-		} else if is_unfixed_enum(cx, res_ty) and is_instance_of_enum(cx, bty, res_ty) {
-			res_ty = bty
-		} else if arms_disagree(res_ty, bty) {
-			cx.report(
-				ast.span(body_ast).clone(),
-				"MS3001",
-				f"expected {type_show(cx.hir, res_ty)}, found {type_show(cx.hir, bty)}",
-			)
+		if not discard_value {
+			if not has_res or res_ty == TY_NEVER {
+				if bty != TY_NEVER {
+					res_ty = bty
+					has_res = true
+				}
+			} else if (
+				is_unfixed_enum(cx, res_ty)
+				and is_instance_of_enum(cx, bty, res_ty)
+			) {
+				res_ty = bty
+			} else if (
+				(
+					res_ty == TY_VOID
+					and bty != TY_VOID
+					and bty != TY_NEVER
+					and not cx.has_error_ty(bty)
+				)
+				or (
+					res_ty != TY_VOID
+					and bty == TY_VOID
+					and not cx.has_error_ty(res_ty)
+				)
+				or arms_disagree(res_ty, bty)
+			) {
+				var arm_span = ast.span(body_ast).clone()
+
+				if ast.tag(body_ast) == NK_BLOCK and ast.rhs(body_ast) > 0 {
+					bex := ast.lhs(body_ast).to_int()
+					bc := ast.rhs(body_ast).to_int()
+					last_st := ast.extra[bex + bc - 1]
+					arm_span = if ast.tag(last_st) == NK_EXPR_STMT {
+						ast.span(ast.lhs(last_st)).clone()
+					} else {
+						ast.span(last_st).clone()
+					}
+				}
+
+				cx.report(
+					arm_span,
+					"MS3001",
+					f"expected {type_show(cx.hir, res_ty)}, found {type_show(cx.hir, bty)}",
+				)
+			}
 		}
 
 		arm_bodies.append(body_hir)
@@ -8563,31 +8762,52 @@ fn check_map_lit(
 	var stmts = [mdef]
 
 	for i in 0..cnt {
+		k_ast := ast.extra[ex + i * 2]
+		v_ast := ast.extra[ex + i * 2 + 1]
 		kh := if i == 0 {
 			k0
 		} else {
-			coerce_expr(
-				cx,
-				check_expr_expected(cx, ast, ast.extra[ex + i * 2], kt),
-				kt,
-				span.clone(),
-			)
+			coerce_expr(cx, check_expr_expected(cx, ast, k_ast, kt), kt, span.clone())
 		}
 		vh := if i == 0 {
 			v0
 		} else {
-			coerce_expr(
+			coerce_expr(cx, check_expr_expected(cx, ast, v_ast, vt), vt, span.clone())
+		}
+		kty := cx.hir.ty(kh)
+		if (
+			not cx.has_error_ty(kt)
+			and not cx.has_error_ty(kty)
+			and kty != kt
+			and kty != TY_NEVER
+		) {
+			report_mismatch(
 				cx,
-				check_expr_expected(
-					cx,
-					ast,
-					ast.extra[ex + i * 2 + 1],
-					vt,
-				),
-				vt,
-				span.clone(),
+				ast,
+				k_ast,
+				kt,
+				kty,
+				f"entry {i * 2 + 1} of the literal, whose entries share one type",
 			)
 		}
+
+		vty := cx.hir.ty(vh)
+		if (
+			not cx.has_error_ty(vt)
+			and not cx.has_error_ty(vty)
+			and vty != vt
+			and vty != TY_NEVER
+		) {
+			report_mismatch(
+				cx,
+				ast,
+				v_ast,
+				vt,
+				vty,
+				f"entry {i * 2 + 2} of the literal, whose entries share one type",
+			)
+		}
+
 		mptr := cx.hir.add_node(HK_LOCAL_ADDR, mty, mlid, 0, span.clone())
 		mex := cx.hir.push_extra(kh)
 		_mv := cx.hir.push_extra(vh)
@@ -9265,7 +9485,14 @@ fn check_call(
 
 		var prechecked = Map[Int, UInt32]()
 		if target_sid == s_id {
-			target_sid = infer_generic_struct(cx, s_id, ast, ex, prechecked)
+			target_sid = infer_generic_struct(
+				cx,
+				s_id,
+				ast,
+				ex,
+				prechecked,
+				span.clone(),
+			)
 		}
 
 		st := cx.hir.structs[target_sid.to_int()].clone()
@@ -9437,6 +9664,30 @@ fn check_call(
 		}
 
 		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+	}
+
+	if local_fn != null and known == null and cx.fn_id(name) == null {
+		lty := cx.local_types[local_fn.to_int()]
+
+		if lty != TY_ANY and not cx.has_error_ty(lty) {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				f"{name} is not a function (it has type {type_show(cx.hir, lty)}); only functions and methods can be called, so remove the (...) or call a function instead",
+			)
+
+			for ai in 0..ast.extra[ex].to_int() {
+				raw_a := ast.extra[ex + 1 + ai]
+				val_a := if ast.tag(raw_a) == NK_NAMED_ARG {
+					ast.rhs(raw_a)
+				} else {
+					raw_a
+				}
+				void check_expr(cx, ast, val_a)
+			}
+
+			return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+		}
 	}
 
 	found := if known != null { known } else { cx.fn_id(name) }

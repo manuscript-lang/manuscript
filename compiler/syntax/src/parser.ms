@@ -716,47 +716,8 @@ fn var Parser.parse_type_atom() UInt32 {
 			Span(self.file, start, self.cur_span().end),
 		)
 	} else if is_contextual_name(self.peek()) {
-		name_id := self.intern_advance()
-		var targs = List[UInt32]()
-
-		if self.peek() == TK_LBRACKET {
-			if self.ast.strings.get(name_id) == "Callable" {
-				self.error_at(
-					self.cur_span(),
-					"there is no Callable[...] type; a function type is written fn(Int) Int: parameter types in parentheses, then the result type",
-				)
-				return AST_NONE
-			}
-
-			self.pos += 1
-			self.skip_newlines()
-
-			while self.peek() != TK_RBRACKET and self.peek() != TK_EOF {
-				targs.append(self.parse_type_atom())
-				self.skip_newlines()
-
-				if self.peek() == TK_COMMA {
-					self.pos += 1
-					self.skip_newlines()
-				} else {
-					break
-				}
-			}
-
-			_rb := self.expect(TK_RBRACKET, "`]`")
-		}
-
-		ex := self.ast.push_extra(flags)
-		_c := self.ast.push_extra(targs.length().to_uint32() or 0)
-		for ta in targs {
-			_t := self.ast.push_extra(ta)
-		}
-		node = self.ast.add_node(
-			NK_TYPE_REF,
-			name_id,
-			ex,
-			Span(self.file, start, self.cur_span().end),
-		)
+		node = self.parse_named_type(start, flags)
+		if node == AST_NONE { return AST_NONE }
 	} else {
 		self.error("expected type")
 		return AST_NONE
@@ -780,15 +741,16 @@ fn var Parser.parse_type_atom() UInt32 {
 
 			var err_ty = AST_NONE
 
-			// `!ErrorType` if immediately followed by a type name (not `{`, `=>`, `,`, `)`, `]`, newline)
+			// `!ErrorType` if immediately followed by a type name (not `{`, `=>`, `,`, `)`, `]`, newline).
+			// Parse only the named type (no trailing `?`/`!`), so `Int!String?` is
+			// `(Int!String)?`.
 			if self.peek() == TK_IDENT and not is_mode_word(self.peek_word()) {
-				// Only consume error type if it starts with uppercase
 				w := self.peek_word()
 
 				if not w.is_empty() {
 					first := w.view_bytes().get(0)
 					if first >= 65 and first <= 90 {
-						err_ty = self.parse_type_atom()
+						err_ty = self.parse_named_type(self.cur_span().start, 0)
 					}
 				}
 			}
@@ -806,6 +768,50 @@ fn var Parser.parse_type_atom() UInt32 {
 	}
 
 	return node
+}
+
+fn var Parser.parse_named_type(start, flags UInt32) UInt32 {
+	name_id := self.intern_advance()
+	var targs = List[UInt32]()
+
+	if self.peek() == TK_LBRACKET {
+		if self.ast.strings.get(name_id) == "Callable" {
+			self.error_at(
+				self.cur_span(),
+				"there is no Callable[...] type; a function type is written fn(Int) Int: parameter types in parentheses, then the result type",
+			)
+			return AST_NONE
+		}
+
+		self.pos += 1
+		self.skip_newlines()
+
+		while self.peek() != TK_RBRACKET and self.peek() != TK_EOF {
+			targs.append(self.parse_type_atom())
+			self.skip_newlines()
+
+			if self.peek() == TK_COMMA {
+				self.pos += 1
+				self.skip_newlines()
+			} else {
+				break
+			}
+		}
+
+		_rb := self.expect(TK_RBRACKET, "`]`")
+	}
+
+	ex := self.ast.push_extra(flags)
+	_c := self.ast.push_extra(targs.length().to_uint32() or 0)
+	for ta in targs {
+		_t := self.ast.push_extra(ta)
+	}
+	return self.ast.add_node(
+		NK_TYPE_REF,
+		name_id,
+		ex,
+		Span(self.file, start, self.cur_span().end),
+	)
 }
 
 // Whether a type node is one bare name (`T`, `Int`), not a written type such as
