@@ -7826,12 +7826,9 @@ fn check_call(
 		return emit_to_string(cx, arg0, aty, span)
 	}
 
-	if name == "print" {
-		if argc != 1 {
-			cx.report(span.clone(), "MS3000", "print expects 1 argument")
-			return cx.hir.add_node(HK_PRINT, TY_VOID, HIR_NONE, 0, span)
-		}
-
+	// `print(value)` writes the value and a newline. Any other form (`end:`, a wrong
+	// count) is the call of the declared `print[T](value T, end String = "\n")`.
+	if name == "print" and argc == 1 and ast.tag(ast.extra[ex + 1]) != NK_NAMED_ARG {
 		arg0 := check_expr(cx, ast, ast.extra[ex + 1])
 		aty := cx.hir.ty(arg0)
 		var str_arg = arg0
