@@ -650,6 +650,17 @@ fn var LowerFn.set_place_flags(place UInt32, live Bool, move span Span) Void {
 	}
 }
 
+fn var LowerFn.clear_move_flag(hir HirModule, node UInt32, move span Span) Void {
+	if not self.move_nodes.contains(node) { return }
+
+	place := self.place_of_expr(hir, node)
+	if place != null { self.set_place_flags(
+		place,
+		false,
+		span,
+	) }
+}
+
 fn var LowerFn.emit_field_drop(hir HirModule, site DropSite, move span Span) Void {
 	var chain = List[UInt32]()
 	var at = site.local_id
@@ -2265,7 +2276,9 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_NULLABLE_UNWRAP {
 		v := self.lower_expr(hir, hir.lhs(node))
-		return self.func.emit(self.cur, MOP_NULLABLE_UNWRAP, ty, v, 0, span)
+		res := self.func.emit(self.cur, MOP_NULLABLE_UNWRAP, ty, v, 0, span.clone())
+		self.clear_move_flag(hir, node, span)
+		return res
 	}
 
 	if tag == HK_NULLABLE_OR {
@@ -2437,7 +2450,16 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_ENUM_FIELD {
 		v := self.lower_expr(hir, hir.lhs(node))
-		return self.func.emit(self.cur, MOP_ENUM_FIELD, ty, v, hir.rhs(node), span)
+		res := self.func.emit(
+			self.cur,
+			MOP_ENUM_FIELD,
+			ty,
+			v,
+			hir.rhs(node),
+			span.clone(),
+		)
+		self.clear_move_flag(hir, node, span)
+		return res
 	}
 
 	if tag == HK_RES_OK {
@@ -2461,12 +2483,16 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_RES_UNWRAP_OK {
 		v := self.lower_expr(hir, hir.lhs(node))
-		return self.func.emit(self.cur, MOP_RES_UNWRAP_OK, ty, v, 0, span)
+		res := self.func.emit(self.cur, MOP_RES_UNWRAP_OK, ty, v, 0, span.clone())
+		self.clear_move_flag(hir, node, span)
+		return res
 	}
 
 	if tag == HK_RES_UNWRAP_ERR {
 		v := self.lower_expr(hir, hir.lhs(node))
-		return self.func.emit(self.cur, MOP_RES_UNWRAP_ERR, ty, v, 0, span)
+		res := self.func.emit(self.cur, MOP_RES_UNWRAP_ERR, ty, v, 0, span.clone())
+		self.clear_move_flag(hir, node, span)
+		return res
 	}
 
 	if tag == HK_TRY {
@@ -3660,12 +3686,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			hir.rhs(node),
 			span.clone(),
 		)
-
-		if self.move_nodes.contains(node) {
-			place := self.place_of_expr(hir, node)
-			if place != null { self.set_place_flags(place, false, span) }
-		}
-
+		self.clear_move_flag(hir, node, span)
 		return v
 	}
 
