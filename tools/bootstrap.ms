@@ -378,7 +378,7 @@ export fn main() Int {
 				"build-type",
 				FlagKind.String,
 				default: "Release",
-				choices: ["Release", "Debug"],
+				choices: ["Release", "MinSizeRel", "Debug"],
 				help: "Build profile",
 			),
 			Flag(
