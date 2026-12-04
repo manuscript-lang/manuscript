@@ -3,6 +3,8 @@
 // Complete MIR instruction & terminator lowering (all 100 MOP_* opcodes) to
 // Cranelift IR with direct scalars and stack-slot-backed aggregates.
 import (
+	parse from "@std/data/json.ms",
+
 	STATIC_STR_TAG,
 	TY_ERROR_VAL,
 	align_shift,
@@ -2290,13 +2292,21 @@ export fn emit_inst(
 	}
 
 	if op == MOP_FCONST {
-		fv := f.strings[a.to_int()].replace("_", "").parse_float() or 0.0
-		v64 := ms_cl_f64const(b, fv)
-		cx.vals[i] = if ty == MIR_TY_FLOAT32 {
-			ms_cl_cast(b, CL_FDEMOTE, CL_F32, v64)
+		var raw = f.strings[a.to_int()].replace("_", "")
+
+		if ty == MIR_TY_FLOAT32 {
+			if raw.starts_with("+") {
+				raw = raw.slice(1, raw.length())
+			}
+
+			f32 := parse[Float32](raw).get_or(
+				(raw.parse_float() or 0.0).to_float32() or 0.0
+			)
+			cx.vals[i] = ms_cl_f32const(b, f32)
 		} else {
-			v64
+			cx.vals[i] = ms_cl_f64const(b, raw.parse_float() or 0.0)
 		}
+
 		return
 	}
 

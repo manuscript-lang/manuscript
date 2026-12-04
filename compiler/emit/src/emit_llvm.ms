@@ -2,6 +2,9 @@
 // Emits checked overflow/division traps (exit 134), nominal struct types,
 // static MsString literals, `extern fn` declarations, and `msrt_start` bootstrap.
 import (
+	BytesBuilder from "@std/bytes.ms",
+	parse from "@std/data/json.ms",
+
 	is_plain_scalar, probe_definitions, probe_sym from "./emit_probe.ms",
 	emit_sort_functions from "./emit_sort.ms",
 	llvm_ty, map_or_set_idx, shape_table_ir, type_desc_sym from "./shape.ms",
@@ -306,13 +309,25 @@ fn described_type(module MirModule, has_addressed Bool, addressed, ret UInt32) U
 }
 
 // Whether `ty` is a runtime object held as one word (BigInt): natives take and return
-// it by value, not through a pointer.
+// it by value, not through a pointer. Opaque or multi-field structs (such as Decimal)
+// are passed and returned through a pointer instead of extracting field 0.
 fn is_word(module MirModule, ty UInt32) Bool {
-	return (
-		ty >= MIR_TY_STRUCT_BASE
-		and ty < MIR_TY_ENUM_BASE
-		and module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].is_word
-	)
+	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
+
+	st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
+	return st.is_word and st.field_types.length() == 1
+}
+
+// Parses a decimal float literal directly to IEEE 754 binary32 once (avoiding
+// binary64 -> binary32 double-rounding) and returns its 32-bit bit pattern.
+fn float32_literal_bits(text String) UInt32 {
+	var s = text.replace("_", "")
+	if s.starts_with("+") { s = s.slice(1, s.length()) }
+
+	v := parse[Float32](s).get_or((s.parse_float() or 0.0).to_float32() or 0.0)
+	var bb = BytesBuilder()
+	bb.append_float32_le(v)
+	return bb.build().uint32_le(0).get_or(0)
 }
 
 // A record of one `Int` (`Duration`), which a native takes as that `Int` where it is
@@ -2500,12 +2515,11 @@ fn emit_inst(
 	}
 
 	if op == MOP_FCONST {
-		s := llvm_float_text(f.strings[a.to_int()])
-
 		if ty == MIR_TY_FLOAT32 {
-			lines.append(f"  %fd{id} = fadd double 0.0, {s}")
-			lines.append(f"  %v{id} = fptrunc double %fd{id} to float")
+			bits := float32_literal_bits(f.strings[a.to_int()])
+			lines.append(f"  %v{id} = bitcast i32 {bits} to float")
 		} else {
+			s := llvm_float_text(f.strings[a.to_int()])
 			lines.append(f"  %v{id} = fadd double 0.0, {s}")
 		}
 
