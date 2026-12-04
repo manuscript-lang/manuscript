@@ -13,7 +13,6 @@
 
 ## Maintain the catalog
 
-- Each skill needs `SKILL.md` with `name` and `description` frontmatter, a concrete trigger, repository entry points, and applicable checks. Match the folder and frontmatter names.
 - Keep common tracing in `manuscript-change`, design taste in `language-design`, and durable lessons in `design/wiki/` through its "Record durable lessons" section. Link to specifications instead of copying them.
-- Keep `agents/openai.yaml`, both discovery links, and the AGENTS.md routing table aligned.
+- `make repo-check` enforces frontmatter, `agents/openai.yaml`, both discovery links, and the links here and in AGENTS.md (`tools/skill-rules.ms`).
 - Check Markdown targets, frontmatter, metadata, and symlinks after catalog edits. Search for removed names. Regenerate changed third-party notices with `make licenses`; verify with `make licenses-check`.
