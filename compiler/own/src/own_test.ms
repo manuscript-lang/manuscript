@@ -462,7 +462,7 @@ test "a call that may park records the owners live at it" {
 
 		fn relays(g fn(Int) Int) Int => waits(g)
 
-		fn pure(x Int) Int => x + 1
+		fn pure(x Int) Int => x
 	"""
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 0)?
@@ -730,4 +730,66 @@ test "ok_or of a fresh nullable has no premature temp drop while discarded ok_or
 	expect_equal(own.diags.length(), 0)?
 	expect_equal(own.funcs[with_name(hir, "take_fresh")].temp_nodes.length(), 0)?
 	expect_equal(own.funcs[with_name(hir, "discard_ok_or")].temp_nodes.length(), 1)?
+}
+
+test "unwind_drops are emitted in reverse declaration order (LIFO)" {
+	src := """
+		fn waits(g fn() Int) Int {
+			first := "a".clone()
+			second := "b".clone()
+			third := "c".clone()
+			got := g()
+			return got + first.length() + second.length() + third.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+
+	fi := with_name(hir, "waits")
+	waits := own.funcs[fi]
+	expect_equal(waits.unwind_drops.length(), 3)?
+
+	first_id := hir.funcs[fi].local_names.find_index(n => n == "first") or -1
+	second_id := hir.funcs[fi].local_names.find_index(n => n == "second") or -1
+	third_id := hir.funcs[fi].local_names.find_index(n => n == "third") or -1
+	expect_true(first_id >= 0 and second_id > first_id and third_id > second_id)?
+	expect_equal(waits.unwind_drops[0].local_id.to_int(), third_id)?
+	expect_equal(waits.unwind_drops[1].local_id.to_int(), second_id)?
+	expect_equal(waits.unwind_drops[2].local_id.to_int(), first_id)?
+}
+
+test "parking_funcs marks functions with faulting view, scalar_at, and callback ops" {
+	src := """
+		fn str_view_fn(s String) String => s.view(0, 1)
+
+		fn bytes_view_fn(b Bytes) Bytes => b.view(0, 1)
+
+		fn scalar_at_fn(s String) Int => s.scalar_at(0)
+
+		fn sort_cmp_fn(var xs List[Int]) Void {
+			xs.sort((a, b) => 0)
+		}
+
+		fn map_update_fn(var m Map[String, Int]) Void {
+			m.update("k", 0, v => v)
+		}
+
+		fn checked_add_fn(x Int) Int => x + 1
+
+		fn leaf_fn(x Int) Int => x
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	parks := parking_funcs(hir)
+	expect_equal(parks[with_name(hir, "str_view_fn")], true)?
+	expect_equal(parks[with_name(hir, "bytes_view_fn")], true)?
+	expect_equal(parks[with_name(hir, "scalar_at_fn")], true)?
+	expect_equal(parks[with_name(hir, "sort_cmp_fn")], true)?
+	expect_equal(parks[with_name(hir, "map_update_fn")], true)?
+	expect_equal(parks[with_name(hir, "checked_add_fn")], true)?
+	expect_equal(parks[with_name(hir, "leaf_fn")], false)?
 }

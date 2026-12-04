@@ -127,7 +127,8 @@ export fn plan_drops(
 				if may_park(hir, parks, event.node) {
 					unwind_nodes.append(event.node)
 
-					for l in 0..locals {
+					for i in 0..locals {
+						l := locals - 1 - i
 						if not owners[l] { continue }
 
 						st := state[l]
