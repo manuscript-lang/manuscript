@@ -8,6 +8,7 @@
 import (
 	root_at, roots_by_file from "@hir/func_roots.ms",
 	HK_ADD_CHECKED,
+	HK_BYTES_VIEW,
 	HK_CALL,
 	HK_DIV_CHECKED,
 	HK_IFACE_CALL,
@@ -19,7 +20,9 @@ import (
 	HK_LIST_REMOVE,
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
+	HK_LIST_SORT_CMP,
 	HK_MAP_ELEM_ADDR,
+	HK_MAP_UPDATE,
 	HK_MOD_CHECKED,
 	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
@@ -27,7 +30,9 @@ import (
 	HK_STR_LOWER,
 	HK_STR_REPEAT,
 	HK_STR_REPLACE,
+	HK_STR_SCALAR_AT,
 	HK_STR_SPLIT,
+	HK_STR_VIEW,
 	HK_SUB_CHECKED,
 	HirModule from "@hir/hir.ms",
 	native_sigs from "@natives/native_sigs.ms",
@@ -64,9 +69,11 @@ fn holders(hir HirModule) Holders {
 	)
 }
 
-// The HIR nodes that fault on their own: a checked operation, an index, or a string or
-// list builder past its size limit posts the fault and leaves its function at once, so
-// the function counts as one that may fault and its callers test after the call.
+// The HIR nodes that fault or invoke an unknown callback on their own: a checked
+// operation, an index, a bounds-checked view or scalar access, a string or list builder
+// past its size limit, or a higher-order sort/update callback posts a fault or parks
+// and leaves its function at once, so the function counts as one that may park/fault
+// and its callers test after the call.
 fn faults_alone(tag UInt8) Bool {
 	return (
 		tag == HK_NEG_CHECKED
@@ -81,11 +88,16 @@ fn faults_alone(tag UInt8) Bool {
 		or tag == HK_MAP_ELEM_ADDR
 		or tag == HK_LIST_INSERT
 		or tag == HK_LIST_REMOVE
+		or tag == HK_LIST_SORT_CMP
+		or tag == HK_MAP_UPDATE
 		or tag == HK_STR_CONCAT
 		or tag == HK_STR_REPEAT
 		or tag == HK_STR_REPLACE
 		or tag == HK_STR_SPLIT
 		or tag == HK_STR_LOWER
+		or tag == HK_STR_VIEW
+		or tag == HK_STR_SCALAR_AT
+		or tag == HK_BYTES_VIEW
 		or tag == HK_LIST_JOIN
 		or tag == HK_LIST_REPEAT
 	)
