@@ -1439,8 +1439,19 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	}
 
 	// A compiler temporary copies elements for sorting and the like: only a bare name
-	// is a view for it.
-	if self.flow.temps[into.to_int()] and vtag != HK_LOCAL_GET { return false }
+	// (or an unwrapped bare name, e.g. a narrowed nullable scrutinee) is a view for it.
+	if (
+		self.flow.temps[into.to_int()]
+		and vtag != HK_LOCAL_GET
+		and not (
+			(
+				vtag == HK_NULLABLE_UNWRAP
+				or vtag == HK_RES_UNWRAP_OK
+				or vtag == HK_RES_UNWRAP_ERR
+			)
+			and self.hir.tag(self.hir.lhs(value)) == HK_LOCAL_GET
+		)
+	) { return false }
 
 	var shown = value
 
