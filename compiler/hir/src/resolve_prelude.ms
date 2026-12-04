@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Names the prelude and the intrinsics own, and the reuse diagnostics for them.
 import (
 	Checker from "./check_state.ms",

@@ -1,12 +1,6 @@
-// ms: allow_effect std.fs.read
-
-// The operations of a built-in type, read from the interfaces `core/intrinsics.ms`
-// declares for it, so a diagnostic lists the members the standard library defines.
+// The operations of a built-in type, read from the stdlib sources supplied by
+// `ProjectGraph`, so a diagnostic lists the members the standard library defines.
 import (
-	Bytes from "@std/bytes.ms",
-	read_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
-
 	read_fn_param_type_node from "./check_helpers.ms",
 	Ast, NK_FN_DECL, NK_INTERFACE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
@@ -40,10 +34,9 @@ export fn fn_receiver(ast Ast, decl UInt32) String {
 	return ast.strings.get(ast.extra[idx]).clone()
 }
 
-// The source of the bundled module `rel` under the standard-library root.
-fn bundled_source(stdlib_root, rel String) String {
-	raw := read_file(join([stdlib_root.clone(), rel.clone()]))
-	return raw.wait().get_or(Bytes()).decode_utf8() or ""
+// The source of the bundled module `rel`, if supplied by the project loader.
+fn bundled_source(stdlib_sources Map[String, String], rel String) String {
+	return (stdlib_sources.get(rel) or "").clone()
 }
 
 // Whether `receiver` is a member of `Ordered` in `collections/ordering.ms`: the
@@ -59,11 +52,12 @@ fn is_ordered(receiver String) Bool {
 
 // The names of the functions the prelude's core module declares on the generic type
 // `head` (`Result`, `Optional`): `fn Result[T, E].get_or`.
-export fn declared_methods(stdlib_root, head String) List[String] {
+export fn declared_methods(
+	stdlib_sources Map[String, String],
+	head String,
+) List[String] {
 	var names = List[String]()
-	if stdlib_root.is_empty() { return names }
-
-	text := bundled_source(stdlib_root, "core/core.ms")
+	text := bundled_source(stdlib_sources, "core/core.ms")
 	if text.is_empty() { return names }
 
 	ast := parse(0, text)
@@ -84,18 +78,18 @@ export fn declared_methods(stdlib_root, head String) List[String] {
 
 // The names of the operations the standard library declares for `receiver` (`String`,
 // `Int32`), which are all primitives: the interfaces of `core/intrinsics.ms` and the
-// functions
-// `collections/ordering.ms` writes once for every ordered type. Empty when the
-// standard library is not found.
-export fn intrinsic_members(stdlib_root, receiver String) List[String] {
+// functions `collections/ordering.ms` writes once for every ordered type. Empty when
+// the standard library sources are not supplied.
+export fn intrinsic_members(
+	stdlib_sources Map[String, String],
+	receiver String,
+) List[String] {
 	var names = List[String]()
-	if stdlib_root.is_empty() { return names }
-
-	text := bundled_source(stdlib_root, "core/intrinsics.ms")
+	text := bundled_source(stdlib_sources, "core/intrinsics.ms")
 	if text.is_empty() { return names }
 
 	if is_ordered(receiver) {
-		ordering := parse(0, bundled_source(stdlib_root, "collections/ordering.ms"))
+		ordering := parse(0, bundled_source(stdlib_sources, "collections/ordering.ms"))
 
 		for decl in ordering.decls {
 			if ordering.tag(decl) != NK_FN_DECL { continue }
@@ -125,12 +119,11 @@ export fn intrinsic_members(stdlib_root, receiver String) List[String] {
 
 // The bound each method of `collections/collections.ms` puts on the first type
 // parameter of its receiver, by `Head.method`: `fn List[T Comparable].max` gives
-// `List.max/0` -> `Comparable` (the count is of parameters after the receiver, as `sort` has a form with and one without a bound). A method with no bound is absent.
-export fn receiver_bounds(stdlib_root String) Map[String, String] {
+// `List.max/0` -> `Comparable` (the count is of parameters after the receiver, as
+// `sort` has a form with and one without a bound). A method with no bound is absent.
+export fn receiver_bounds(stdlib_sources Map[String, String]) Map[String, String] {
 	var out = Map[String, String]()
-	if stdlib_root.is_empty() { return out }
-
-	text := bundled_source(stdlib_root, "collections/collections.ms")
+	text := bundled_source(stdlib_sources, "collections/collections.ms")
 	if text.is_empty() { return out }
 
 	ast := parse(0, text)
@@ -176,11 +169,11 @@ fn without_stray_close(text String) String {
 // `Head.method/arity`, as `name`, the type as written and the receiver's first type
 // parameter, tab separated: `fn var List[T].sort(compare fn(T, T) Int)` gives
 // `List.sort/1` -> `compare\tfn(T, T) Int\tT`.
-export fn receiver_first_params(stdlib_root String) Map[String, String] {
+export fn receiver_first_params(
+	stdlib_sources Map[String, String]
+) Map[String, String] {
 	var out = Map[String, String]()
-	if stdlib_root.is_empty() { return out }
-
-	text := bundled_source(stdlib_root, "collections/collections.ms")
+	text := bundled_source(stdlib_sources, "collections/collections.ms")
 	if text.is_empty() { return out }
 
 	ast := parse(0, text)
@@ -210,11 +203,15 @@ export fn receiver_first_params(stdlib_root String) Map[String, String] {
 
 // The types a type set declared in `collections/collections.ms` admits (`Numeric`), in
 // order.
-export fn type_set_members(stdlib_root, name String) List[String] {
+export fn type_set_members(
+	stdlib_sources Map[String, String],
+	name String,
+) List[String] {
 	var members = List[String]()
-	if stdlib_root.is_empty() { return members }
 
-	for line in bundled_source(stdlib_root, "collections/collections.ms").split("\n") {
+	for line in bundled_source(stdlib_sources, "collections/collections.ms").split(
+		"\n"
+	) {
 		marker := f"type {name} = "
 		at := line.index_of(marker)
 		if at == null { continue }

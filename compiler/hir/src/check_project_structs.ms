@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Registers a project's struct and enum types.
 import (
 	register_module_aliases from "./check_alias.ms",

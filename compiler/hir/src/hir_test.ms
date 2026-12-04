@@ -1,14 +1,13 @@
-// ms: allow_effect std.fs.read
-
 import (
-	exists from "@std/os/fs.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
 	PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
+	declared_methods, intrinsic_members from "./intrinsic_members.ms",
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
 	order_diagnostics from "./order.ms",
+	ensure_std_exports, std_export_index_new from "./std_exports.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
 	TY_INT, TY_STRING, type_pool_new from "./types.ms",
 	check_workspace from "./workspace.ms",
@@ -757,22 +756,6 @@ test "suggest_closest and suggest_list match C suggest.c behavior" {
 	expect_equal(suggest_list(["b", "a", "b", "c"], 2), "a, b, ...")?
 }
 
-// The checkout's `src/stdlib`, found from the test's working directory upward.
-fn test_stdlib_root() String {
-	var prefix = ""
-
-	for _step in 0..8 {
-		root := f"{prefix}src/stdlib"
-		if exists(f"{root}/core/intrinsics.ms").get_or(
-			false
-		) { return root }
-
-		prefix = f"{prefix}../"
-	}
-
-	return ""
-}
-
 test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, primitive members, and MS2003 redundant prelude import with fix" {
 	src := """
 		import List from "@std/collections/collections.ms"  // keep
@@ -791,6 +774,9 @@ test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, pr
 	coll_src := "export type List {\n\tx Int\n}\n"
 	var spec_map = Map[String, UInt32]()
 	spec_map["@std/collections/collections.ms"] = 1
+
+	var std_sources = Map[String, String]()
+	std_sources["core/intrinsics.ms"] = "interface IntOperations {\n\tfn abs() Int\n}\n"
 
 	graph := ProjectGraph(
 		modules: [
@@ -816,7 +802,8 @@ test "reports MS2001 intrinsic/prelude reuse, unknown type, this/None habits, pr
 		topo_order: [1, 0],
 		path_to_id: Map[String, UInt32](),
 		diags: [],
-		stdlib_root: test_stdlib_root(),
+		stdlib_root: "",
+		stdlib_sources: std_sources,
 	)
 	hir := check_project_hir(graph)
 	expect_equal(hir.diags.length(), 7)?
@@ -981,4 +968,20 @@ test "constant out-of-bounds index on list literal reports MS3070" {
 		hir.diags[1].message,
 		"index 2 is outside this list literal of 2 element(s) and always faults",
 	)?
+}
+
+test "std_exports and intrinsic_members resolve purely without filesystem access" {
+	var idx = std_export_index_new()
+	ensure_std_exports(idx)
+	expect_equal(idx.any_map.get("read_file") or "", "@std/os/fs.ms")?
+	expect_equal(idx.type_map.get("Bytes") or "", "@std/bytes.ms")?
+	expect_true(idx.type_map.get("read_file") == null)?
+	expect_true(idx.modules.contains("@std/core.ms"))?
+
+	var sources = Map[String, String]()
+	sources["core/core.ms"] = "export fn Result[T, E].get_or(d T) T => d\n"
+	sources["core/intrinsics.ms"] = "interface IntOperations {\n\tfn abs() Int\n}\n"
+	sources["collections/ordering.ms"] = "export fn Ordered.max(other Ordered) Ordered => self\n"
+	expect_equal(declared_methods(sources, "Result"), ["get_or"])?
+	expect_equal(intrinsic_members(sources, "Int"), ["max", "abs"])?
 }

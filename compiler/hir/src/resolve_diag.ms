@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Resolution diagnostic formatters & import validation: MS2001 (unknown
 // binding/type/member, prelude reuse), MS2002 (imports), MS2003 (redundant prelude).
 // Ports
@@ -338,7 +336,7 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 		}
 	}
 
-	ensure_std_exports(cx.std_exports, cx.stdlib_root)
+	ensure_std_exports(cx.std_exports)
 
 	std_mod := cx.std_exports.any_map.get(name)
 
@@ -393,7 +391,7 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 export fn report_unknown_type(var cx Checker, move span Span, name String) Void {
 	file := span.file
 	off := span.start
-	ensure_std_exports(cx.std_exports, cx.stdlib_root)
+	ensure_std_exports(cx.std_exports)
 
 	std_mod := cx.std_exports.type_map.get(name)
 
@@ -814,7 +812,7 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 
 				// MS2002: unknown @std/ module
 				if spec.starts_with("@std/") and dep == null {
-					ensure_std_exports(cx.std_exports, cx.stdlib_root)
+					ensure_std_exports(cx.std_exports)
 
 					if spec == "@std/concurrency/flow.ms" {
 						new_spec := "@std/concurrency/resilience.ms"
@@ -915,7 +913,7 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 						if near_exp != null {
 							msg = f"module does not export {orig}; did you mean '{near_exp}'?"
 						} else {
-							ensure_std_exports(cx.std_exports, cx.stdlib_root)
+							ensure_std_exports(cx.std_exports)
 
 							elsewhere := cx.std_exports.any_map.get(orig)
 

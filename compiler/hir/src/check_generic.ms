@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Checks the generics of one module that nothing instantiates.
 //
 // The checker specialises a generic where it is used, so an unused generic body is

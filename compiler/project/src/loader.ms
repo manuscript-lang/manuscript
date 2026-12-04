@@ -520,6 +520,18 @@ fn load_project_opts(
 	for i in 0..modules.length() {
 		if not seen[i] { topo_visit(i, modules, seen, topo_order) }
 	}
+
+	var stdlib_sources = Map[String, String]()
+
+	if not stdlib_root.is_empty() {
+		for rel in ["core/intrinsics.ms", "collections/ordering.ms"] {
+			if raw := read_file(join([stdlib_root.clone(), rel.clone()])).wait() {
+				text := raw.decode_utf8() or ""
+				if not text.is_empty() { stdlib_sources[rel.clone()] = text }
+			}
+		}
+	}
+
 	return ok(
 		ProjectGraph(
 			modules: modules,
@@ -528,6 +540,7 @@ fn load_project_opts(
 			diags: diags,
 			stdlib_root: stdlib_root,
 			problems: state.errors.clone(),
+			stdlib_sources: stdlib_sources,
 		)
 	)
 }

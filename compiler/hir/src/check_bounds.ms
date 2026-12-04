@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Whether a type satisfies a bound, and C's words when it does not. Port of
 // src/compiler/check/{bounds,properties}.c; see
 // design/proposals/self-hosted-bound-checking.md.
@@ -88,7 +86,7 @@ fn cached_type_set(var cx Checker, name String) List[String] {
 	found := cx.type_sets.get(name)
 	if found != null { return found.clone() }
 
-	members := type_set_members(cx.stdlib_root, name)
+	members := type_set_members(cx.stdlib_sources, name)
 	cx.type_sets[name.clone()] = members.clone()
 	return members
 }
@@ -216,7 +214,7 @@ export fn unmet_member_bound(
 	if not is_list_ty(recv) { return null }
 
 	if not cx.member_bounds_read {
-		cx.member_bounds = receiver_bounds(cx.stdlib_root)
+		cx.member_bounds = receiver_bounds(cx.stdlib_sources)
 		cx.member_bounds_read = true
 	}
 
@@ -292,7 +290,7 @@ export fn missing_member_parameter(
 	if unmet_member_bound(cx, recv, member, argc) == null { return null }
 
 	if not cx.member_params_read {
-		cx.member_params = receiver_first_params(cx.stdlib_root)
+		cx.member_params = receiver_first_params(cx.stdlib_sources)
 		cx.member_params_read = true
 	}
 
