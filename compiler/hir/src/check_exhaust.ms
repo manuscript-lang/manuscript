@@ -219,7 +219,7 @@ export fn check_match_exhaustiveness(
 					has_true = true
 				} else if name == "false" {
 					has_false = true
-				} else {
+				} else if name == "_" {
 					return
 				}
 			}

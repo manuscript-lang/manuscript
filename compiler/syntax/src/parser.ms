@@ -2559,13 +2559,21 @@ fn var Parser.parse_stmt() UInt32 {
 
 		var name_id UInt32 = 0
 		var for_items = List[DestructItem]()
+		var pat_start = start
+		var pat_end = start
 
 		if (
 			self.peek() == TK_LPAREN
 			or self.peek() == TK_LBRACKET
 			or self.peek() == TK_LBRACE
 		) {
+			pat_start = self.cur_span().start
 			for_items = self.parse_destruct_pattern(self.peek())
+			pat_end = if self.pos > 0 {
+				self.tok_span(self.pos - 1).end
+			} else {
+				pat_start
+			}
 			name_id = self.ast.strings.intern(f"__ds_{self.ast.tags.length()}")
 		} else if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
 			name_id = self.intern_advance()
@@ -2591,11 +2599,12 @@ fn var Parser.parse_stmt() UInt32 {
 			and self.ast.tag(body) == NK_BLOCK
 		) {
 			sp := Span(self.file, start, self.cur_span().end)
+			pat_span := Span(self.file, pat_start, pat_end)
 			var combined = self.emit_destruct_stmts(
 				name_id,
 				for_items,
 				NK_LET,
-				sp.clone(),
+				pat_span,
 			)
 			bex := self.ast.lhs(body).to_int()
 			bcnt := self.ast.rhs(body).to_int()

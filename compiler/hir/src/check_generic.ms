@@ -82,7 +82,7 @@ fn argument(
 	return type_variable(cx, info.name, mi, not has_valid_bound, is_data: has_data)
 }
 
-fn arguments(var cx Checker, ast Ast, decl UInt32, mi Int) List[UInt32] {
+export fn arguments(var cx Checker, ast Ast, decl UInt32, mi Int) List[UInt32] {
 	infos := ast.type_param_info(decl)
 	var tparam_names = Set[String]()
 	for info in infos {

@@ -13,7 +13,7 @@ import (
 	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
 	report_finite_functions from "./check_finite.ms",
-	specialise_unused_generics from "./check_generic.ms",
+	arguments, specialise_unused_generics from "./check_generic.ms",
 	is_recv_move_flag,
 	read_fn_param_default,
 	read_fn_param_type_node,
@@ -53,6 +53,9 @@ import (
 	NK_ENUM_DECL,
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
+	NK_LIST_LIT,
+	NK_MAP_LIT,
+	NK_NULL_LIT,
 	NK_TEST_DECL,
 	NK_TYPE_ALIAS,
 	NK_TYPE_DECL,
@@ -360,12 +363,37 @@ fn check_const_values(var cx Checker, mod Module) Void {
 		if type_node == AST_NONE {
 			if not rejected {
 				void check_expr(cx, mod.ast, value)
+
+				if mod.ast.tag(value) == NK_LIST_LIT and mod.ast.rhs(value) == 0 {
+					cx.report(
+						mod.ast.span(value).clone(),
+						"MS3080",
+						"cannot infer list element type; add an annotation, e.g. xs List[Int] := []",
+					)
+				} else if mod.ast.tag(value) == NK_MAP_LIT and mod.ast.rhs(value) == 0 {
+					cx.report(
+						mod.ast.span(value).clone(),
+						"MS3080",
+						"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
+					)
+				} else if mod.ast.tag(value) == NK_NULL_LIT {
+					cx.report(
+						mod.ast.span(value).clone(),
+						"MS3080",
+						"cannot infer the type of null; give it a target, e.g. `x Int? := null`, or pass a value",
+					)
+				}
 			}
+
 			continue
 		}
 
 		ty := resolve_type_node(cx, mod.ast, type_node)
-		if ty == TY_ERROR { continue }
+
+		if ty == TY_ERROR {
+			check_type_node_unknowns(cx, mod.ast, type_node)
+			continue
+		}
 
 		void check_default_val(
 			cx,
@@ -400,9 +428,10 @@ fn check_all_defaults(
 			if mod.ast.tag(
 				decl
 			) != NK_TYPE_DECL { continue }
-			if not mod.ast.type_params(
-				decl
-			).is_empty() { continue }
+
+			tparams := mod.ast.type_params(decl)
+			is_gen := not tparams.is_empty()
+			if is_gen and mod.is_stdlib { continue }
 
 			sname := mod.ast.strings.get(mod.ast.lhs(decl)).clone()
 			sid := mod_structs[mi].get(sname)
@@ -410,6 +439,24 @@ fn check_all_defaults(
 
 			ex := mod.ast.rhs(decl).to_int()
 			fc := mod.ast.extra[ex + 1].to_int()
+
+			if is_gen {
+				has_any_default := (0..fc).any(
+					k => mod.ast.extra[
+						ex + 2 + k * 3 + 2
+					] != AST_NONE
+				)
+				if not has_any_default { continue }
+
+				args := arguments(cx, mod.ast, decl, mi)
+				cx.type_subst = Map[String, UInt32]()
+				for ti in 0..tparams.length() {
+					if ti < args.length() {
+						cx.type_subst[tparams[ti].clone()] = args[ti]
+					}
+				}
+			}
+
 			cx.locals.clear()
 			cx.local_names.clear()
 			cx.local_types.clear()
@@ -425,7 +472,16 @@ fn check_all_defaults(
 			while fi < fc {
 				fname := mod.ast.strings.get(mod.ast.extra[ex + 2 + fi * 3]).clone()
 				fd_node := mod.ast.extra[ex + 2 + fi * 3 + 2]
-				ft := cx.hir.structs[sid.to_int()].field_types[fi]
+				ft_node := mod.ast.extra[ex + 2 + fi * 3 + 1]
+				ft := if is_gen {
+					if ft_node != AST_NONE {
+						resolve_type_node(cx, mod.ast, ft_node)
+					} else {
+						TY_ERROR
+					}
+				} else {
+					cx.hir.structs[sid.to_int()].field_types[fi]
+				}
 
 				if fd_node != AST_NONE {
 					start_n := cx.hir.tags.length()
@@ -446,7 +502,7 @@ fn check_all_defaults(
 						}
 					}
 
-					if not uses_local {
+					if not is_gen and not uses_local {
 						cx.hir.structs[sid.to_int()].field_defaults[fi] = val
 					}
 				}
@@ -454,6 +510,8 @@ fn check_all_defaults(
 				_lid := cx.declare_local(fname, ft, true)
 				fi += 1
 			}
+
+			if is_gen { cx.type_subst = Map[String, UInt32]() }
 		}
 	}
 
@@ -468,7 +526,25 @@ fn check_all_defaults(
 		if mod.ast.tag(
 			decl
 		) != NK_FN_DECL { continue }
-		if not mod.ast.type_params(decl).is_empty() { continue }
+
+		tparams := mod.ast.type_params(decl)
+		is_gen := not tparams.is_empty()
+		if is_gen and mod.is_stdlib { continue }
+
+		ex := mod.ast.rhs(decl).to_int()
+		pcount := mod.ast.extra[ex + 2].to_int()
+
+		if is_gen {
+			has_any_default := (0..pcount).any(
+				k => read_fn_param_default(
+					mod.ast,
+					ex,
+					pcount,
+					k,
+				) != AST_NONE
+			)
+			if not has_any_default { continue }
+		}
 
 		// A module's scope is built once for the run of its functions, not once per
 		// function.
@@ -477,7 +553,18 @@ fn check_all_defaults(
 			loaded = mi
 		}
 
-		cx.type_subst = cx.fn_substs[fid].clone()
+		if is_gen {
+			args := arguments(cx, mod.ast, decl, mi)
+			cx.type_subst = cx.fn_substs[fid].clone()
+			for ti in 0..tparams.length() {
+				if ti < args.length() {
+					cx.type_subst[tparams[ti].clone()] = args[ti]
+				}
+			}
+		} else {
+			cx.type_subst = cx.fn_substs[fid].clone()
+		}
+
 		cx.locals.clear()
 		cx.local_names.clear()
 		cx.local_types.clear()
@@ -487,9 +574,6 @@ fn check_all_defaults(
 		cx.narrowed.clear()
 		cx.scope_locals.clear()
 		cx.moved_locals.clear()
-
-		ex := mod.ast.rhs(decl).to_int()
-		pcount := mod.ast.extra[ex + 2].to_int()
 
 		// A method has `self` before its parameters, a method of an interface too.
 		has_recv := cx.hir.funcs[fid].param_types.length() > pcount
@@ -509,7 +593,16 @@ fn check_all_defaults(
 			if slot >= cx.hir.funcs[fid].param_types.length() { break }
 
 			pn := cx.hir.funcs[fid].param_names[slot].clone()
-			pt := cx.hir.funcs[fid].param_types[slot]
+			pt_node := if is_gen {
+				read_fn_param_type_node(mod.ast, ex, pcount, i)
+			} else {
+				AST_NONE
+			}
+			pt := if is_gen and pt_node != AST_NONE {
+				resolve_type_node(cx, mod.ast, pt_node)
+			} else {
+				cx.hir.funcs[fid].param_types[slot]
+			}
 			raw_pd := read_fn_param_default(mod.ast, ex, pcount, i)
 
 			if raw_pd != AST_NONE {
@@ -538,7 +631,7 @@ fn check_all_defaults(
 					}
 				}
 
-				if not lazy {
+				if not is_gen and not lazy {
 					cx.hir.funcs[fid].param_defaults[slot] = val
 				}
 			}
