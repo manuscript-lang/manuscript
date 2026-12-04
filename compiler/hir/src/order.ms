@@ -36,6 +36,9 @@ fn placed_compare(a, b Placed) Int {
 	if a.rank == 0 {
 		return a.diag.span.start.compare(b.diag.span.start)
 	}
+	if a.rank == 2 {
+		return a.order - b.order
+	}
 	if a.decl != b.decl { return a.decl - b.decl }
 	if a.ends != b.ends { return if a.ends { 1 } else { -1 } }
 
@@ -44,8 +47,13 @@ fn placed_compare(a, b Placed) Int {
 
 // `bodies` holds (file, start, end) of each declaration's body, in declaration order. A
 // fallthrough is reported at its function's name, before the body: it belongs to the
-// first body that ends after it.
+// first body that ends after it. Final-stage recursion diagnostics (`MS3040`) are
+// listed after bodies in their emission order (C: `MS_STAGE_FINAL` in `check/order.c`).
 fn place(diag Diagnostic, order Int, bodies List[UInt32]) Placed {
+	if diag.code == "MS3040" {
+		return Placed(diag.clone(), 2, 0, false, order)
+	}
+
 	ends := diag.message.starts_with("reachable fallthrough")
 	var at = 0
 	var decl = 0

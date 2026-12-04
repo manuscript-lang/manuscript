@@ -13,11 +13,17 @@ import (
 	Checker from "./check_state.ms",
 	intern_set_ty from "./check_types.ms",
 	HirStruct from "./hir.ms",
-	TY_ERROR, TY_STRUCT_BASE from "./types.ms",
+	TY_ERROR, TY_INT, TY_STRUCT_BASE from "./types.ms",
 	AST_NONE, Ast, NK_FN_DECL, TypeParamInfo from "@syntax/ast.ms",
 )
 
-fn type_variable(var cx Checker, name String, mi Int, unbounded Bool) UInt32 {
+fn type_variable(
+	var cx Checker,
+	name String,
+	mi Int,
+	unbounded Bool,
+	is_data Bool = false,
+) UInt32 {
 	sid := cx.hir.structs.length().to_uint32() or 0
 	cx.hir.structs.append(
 		HirStruct(
@@ -27,6 +33,7 @@ fn type_variable(var cx Checker, name String, mi Int, unbounded Bool) UInt32 {
 			[],
 			is_iface: true,
 			unbounded: unbounded,
+			is_data: is_data,
 		)
 	)
 	cx.iface_types[TY_STRUCT_BASE + sid] = true
@@ -36,11 +43,18 @@ fn type_variable(var cx Checker, name String, mi Int, unbounded Bool) UInt32 {
 	return TY_STRUCT_BASE + sid
 }
 
-// What a type parameter stands for: the first primitive of its bound, else the first
-// interface it must implement (its members are what the body may use), else a type
-// variable.
+// What a type parameter stands for: the first primitive of its bound (or `Int` for
+// `Numeric`), else the first interface it must implement (its members are what the body
+// may use), else a type variable carrying whether it has `Data` or no bounds.
 fn argument(var cx Checker, ast Ast, info TypeParamInfo, mi Int) UInt32 {
+	var has_data = false
+
 	for bound in info.bounds {
+		bname := ast.strings.get(ast.lhs(bound))
+		if bname == "Numeric" { return TY_INT }
+
+		if bname == "Data" { has_data = true }
+
 		found := resolve_type_node(cx, ast, bound)
 		if found != TY_ERROR and found < TY_STRUCT_BASE { return found }
 	}
@@ -52,7 +66,7 @@ fn argument(var cx Checker, ast Ast, info TypeParamInfo, mi Int) UInt32 {
 		) { return found }
 	}
 
-	return type_variable(cx, info.name, mi, info.bounds.is_empty())
+	return type_variable(cx, info.name, mi, info.bounds.is_empty(), is_data: has_data)
 }
 
 fn arguments(var cx Checker, ast Ast, decl UInt32, mi Int) List[UInt32] {
@@ -88,13 +102,13 @@ fn builtin_receiver(var cx Checker, ast Ast, decl UInt32, args List[UInt32]) UIn
 	return null
 }
 
-// Specialises each generic struct and function of module `mi` that has no instance yet;
-// returns the functions that gives, for the caller to check.
+// Specialises each generic struct of module `mi` that has no instance yet and each
+// generic function of module `mi` against its abstract type parameters; returns the
+// functions that gives, for the caller to check.
 export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 	ast := cx.mod_asts[mi].clone()
 	first := cx.hir.funcs.length()
 	structs := cx.mono_structs.keys().clone()
-	funcs := cx.mono_funcs.keys().clone()
 
 	for sid in 0..cx.struct_decl_nodes.length() {
 		decl := cx.struct_decl_nodes[sid]
@@ -108,7 +122,7 @@ export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 	for fid in 0..cx.fn_decl_nodes.length() {
 		decl := cx.fn_decl_nodes[fid]
 		if decl == AST_NONE or cx.body_mod_ids[fid] != mi { continue }
-		if is_instance(cx.fn_substs[fid]) or has_instance(funcs, fid) { continue }
+		if is_instance(cx.fn_substs[fid]) { continue }
 		if ast.tag(
 			decl
 		) != NK_FN_DECL or ast.type_params(
