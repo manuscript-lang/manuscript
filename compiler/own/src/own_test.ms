@@ -1439,3 +1439,24 @@ test "closure capturing list or string for List.contains passes while real move 
 	expect_equal(bad_own.diags.length(), 1)?
 	expect_true(bad_own.diags[0].message.contains("that captures it runs again"))?
 }
+
+test "returning an escaping bound method value does not self-overlap its capture" {
+	src := """
+		type Marker {
+			id Int
+			log String
+		}
+
+		fn Marker.status() Int => self.id
+
+		fn escaped(log String) fn() Int {
+			value := Marker(id: 4, log: log.clone())
+			return value.status
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+}
