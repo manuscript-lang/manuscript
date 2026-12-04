@@ -1,13 +1,22 @@
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
 	resolved_alias from "./check_alias.ms",
+	check_default_type_arg_bounds,
+	check_empty_interface,
+	is_intrinsic_type_param,
+	report_unmet_type_arg_bounds,
+	type_param_span from "./check_bounds.ms",
 	check_block,
 	check_expr,
 	report_unfixed_cases,
 	resolve_type_node from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
+	report_finite_functions from "./check_finite.ms",
 	specialise_unused_generics from "./check_generic.ms",
-	is_recv_move_flag, read_fn_param_default from "./check_helpers.ms",
+	is_recv_move_flag,
+	read_fn_param_default,
+	read_fn_param_type_node,
+	read_fn_ret_node from "./check_helpers.ms",
 	check_default_val from "./check_project_defaults.ms",
 	register_project_funcs from "./check_project_funcs.ms",
 	module_fn_scope from "./check_project_scope.ms",
@@ -34,6 +43,7 @@ import (
 	report_prelude_reuse from "./resolve_prelude.ms",
 	TY_BOOL, TY_ERROR, TY_VOID from "./types.ms",
 	AST_NONE,
+	Ast,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_FN_DECL,
@@ -41,6 +51,7 @@ import (
 	NK_TEST_DECL,
 	NK_TYPE_ALIAS,
 	NK_TYPE_DECL,
+	NK_TYPE_FN,
 	NK_TYPE_REF from "@syntax/ast.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	Span from "@syntax/span.ms",
@@ -97,50 +108,181 @@ fn record_decl_types(var cx Checker, mod Module, known Map[String, UInt32]) Void
 	}
 }
 
+// Checks applied generic type arguments (`MapEntry[List[Int], Int]`) inside a written
+// type node against the bounds declared on its target type parameters.
+fn check_type_ref_arg_bounds(var cx Checker, ast Ast, node UInt32) Void {
+	if node == AST_NONE { return }
+
+	tag := ast.tag(node)
+
+	if tag == NK_TYPE_FN {
+		ex := ast.lhs(node).to_int()
+		pc := ast.extra[ex].to_int()
+		for k in 0..pc { check_type_ref_arg_bounds(cx, ast, ast.extra[ex + 1 + k]) }
+		check_type_ref_arg_bounds(cx, ast, ast.rhs(node))
+		return
+	}
+
+	if tag != NK_TYPE_REF { return }
+
+	name_id := ast.lhs(node)
+	ex := ast.rhs(node).to_int()
+	if ex + 1 >= ast.extra.length() { return }
+
+	if name_id == 0 {
+		if ast.is_union_type(node) {
+			check_type_ref_arg_bounds(cx, ast, ast.extra[ex])
+			check_type_ref_arg_bounds(cx, ast, ast.extra[ex + 1])
+		} else if ast.extra[ex] == 2 {
+			check_type_ref_arg_bounds(cx, ast, ast.extra[ex + 1])
+		} else if ast.extra[ex] == 3 {
+			check_type_ref_arg_bounds(cx, ast, ast.extra[ex + 1])
+			if ex + 2 < ast.extra.length() and ast.extra[ex + 2] != AST_NONE {
+				check_type_ref_arg_bounds(cx, ast, ast.extra[ex + 2])
+			}
+		}
+
+		return
+	}
+
+	argc := ast.extra[ex + 1].to_int()
+	if argc <= 0 { return }
+
+	for k in 0..argc {
+		check_type_ref_arg_bounds(cx, ast, ast.extra[ex + 2 + k])
+	}
+
+	name := ast.strings.get(name_id).clone()
+	sid := cx.struct_id(name)
+	if sid == null { return }
+
+	decl := cx.struct_decl_nodes[sid.to_int()]
+	if decl == AST_NONE { return }
+
+	target_ast := cx.mod_asts[cx.struct_mod_ids[sid.to_int()]].clone()
+	infos := target_ast.type_param_info(decl)
+	if infos.is_empty() { return }
+
+	var targs = List[UInt32]()
+	var spans = List[Span]()
+
+	for k in 0..argc {
+		arg_node := ast.extra[ex + 2 + k]
+		targs.append(resolve_type_node(cx, ast, arg_node))
+		spans.append(ast.span(arg_node).clone())
+	}
+
+	report_unmet_type_arg_bounds(cx, target_ast, infos, targs, spans)
+}
+
 // A type parameter's bound names an interface: not a type parameter of the same
 // declaration, a record, or a built-in. Unknown names are reported where types are.
+// Also validates duplicate/intrinsic type parameter names, default type argument
+// bounds, empty user interfaces, and applied generic type argument bounds in decls.
 fn check_bounds(var cx Checker, mod Module) Void {
 	for decl in mod.ast.decls {
 		tag := mod.ast.tag(decl)
-		if tag != NK_FN_DECL and tag != NK_TYPE_DECL { continue }
+		if tag == NK_INTERFACE_DECL {
+			check_empty_interface(cx, mod.ast, decl)
+		}
+		if (
+			tag != NK_FN_DECL
+			and tag != NK_TYPE_DECL
+			and tag != NK_ENUM_DECL
+			and tag != NK_INTERFACE_DECL
+			and tag != NK_TYPE_ALIAS
+		) {
+			continue
+		}
 
 		names := mod.ast.type_params(decl)
-		if names.is_empty() { continue }
-
 		saved := cx.type_subst.clone()
 		for name in names {
 			cx.type_subst[name.clone()] = TY_ERROR
 		}
 
-		for info in mod.ast.type_param_info(decl) {
-			for bound in info.bounds {
-				if mod.ast.tag(
-					bound
-				) != NK_TYPE_REF { continue }
+		if not names.is_empty() {
+			infos := mod.ast.type_param_info(decl)
+			var seen = Set[String]()
 
-				name := mod.ast.strings.get(mod.ast.lhs(bound)).clone()
-				at := mod.ast.span(bound).clone()
+			for idx in 0..infos.length() {
+				info := infos[idx]
+				if seen.contains(info.name) or is_intrinsic_type_param(info.name) {
+					cx.report(
+						type_param_span(
+							mod.source,
+							mod.ast.name_span(decl).end,
+							mod.ast.span(decl).file,
+							idx,
+							info.name,
+						),
+						"MS2001",
+						f"duplicate or intrinsic type parameter {info.name}; choose a different type parameter name",
+					)
+				}
+				seen.add(info.name.clone())
 
-				if names.contains(name) {
+				for bound in info.bounds {
+					if mod.ast.tag(
+						bound
+					) != NK_TYPE_REF { continue }
+
+					name := mod.ast.strings.get(mod.ast.lhs(bound)).clone()
+					at := mod.ast.span(bound).clone()
+
+					if names.contains(name) {
+						cx.report(
+							at,
+							"MS3000",
+							f"a bound must be an interface, but {name} resolves to a type parameter; rename the type parameter or name an interface",
+						)
+						continue
+					}
+
+					check_type_node_unknowns(cx, mod.ast, bound)
+
+					found := resolve_type_node(cx, mod.ast, bound)
+					if found == TY_ERROR or cx.iface_types.contains(
+						found
+					) { continue }
+
 					cx.report(
 						at,
 						"MS3000",
-						f"a bound must be an interface, but {name} resolves to a type parameter; rename the type parameter or name an interface",
+						"a bound must be an interface; write [T SomeInterface], where SomeInterface is declared with 'interface'",
 					)
-					continue
 				}
 
-				check_type_node_unknowns(cx, mod.ast, bound)
+				if info.default != AST_NONE {
+					def_ty := resolve_type_node(cx, mod.ast, info.default)
+					check_default_type_arg_bounds(cx, mod.ast, info, def_ty)
+				}
+			}
+		}
 
-				found := resolve_type_node(cx, mod.ast, bound)
-				if found == TY_ERROR or cx.iface_types.contains(
-					found
-				) { continue }
-
-				cx.report(
-					at,
-					"MS3000",
-					"a bound must be an interface; write [T SomeInterface], where SomeInterface is declared with 'interface'",
+		if tag == NK_FN_DECL {
+			ex := mod.ast.rhs(decl).to_int()
+			pcount := mod.ast.extra[ex + 2].to_int()
+			for p in 0..pcount {
+				check_type_ref_arg_bounds(
+					cx,
+					mod.ast,
+					read_fn_param_type_node(mod.ast, ex, pcount, p),
+				)
+			}
+			check_type_ref_arg_bounds(
+				cx,
+				mod.ast,
+				read_fn_ret_node(mod.ast, ex, pcount),
+			)
+		} else if tag == NK_TYPE_DECL {
+			ex := mod.ast.rhs(decl).to_int()
+			fc := mod.ast.extra[ex + 1].to_int()
+			for fi in 0..fc {
+				check_type_ref_arg_bounds(
+					cx,
+					mod.ast,
+					mod.ast.extra[ex + 2 + fi * 3 + 1],
 				)
 			}
 		}
@@ -766,6 +908,7 @@ fn check_project_hir_opts(
 		}
 	}
 
+	report_finite_functions(cx, graph.modules.map(m => not m.is_stdlib))
 	cx.report_unread_bindings(graph.modules.map(m => m.is_stdlib))
 
 	// The ownership pass runs only on a program that has no other error.

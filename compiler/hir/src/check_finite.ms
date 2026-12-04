@@ -16,16 +16,46 @@
 // The declarations on the cycle of a reported mention are returned too: instantiating
 // them would not end, so the checker leaves them uninstantiated.
 import (
-	read_fn_param_type_node, read_fn_ret_node from "./check_helpers.ms",
+	read_fn_param_default,
+	read_fn_param_type_node,
+	read_fn_ret_node from "./check_helpers.ms",
 	Checker, ModuleScope from "./check_state.ms",
 	AST_NONE,
 	Ast,
+	NK_ASSIGN,
+	NK_ASSIGN_TARGET,
+	NK_BINARY,
+	NK_BLOCK,
+	NK_BOOL_LIT,
+	NK_CALL,
+	NK_CALL_EXPR,
 	NK_ENUM_DECL,
+	NK_EXPR_STMT,
+	NK_FLOAT_LIT,
 	NK_FN_DECL,
+	NK_FOR,
+	NK_IDENT,
+	NK_IF,
+	NK_INDEX,
 	NK_INTERFACE_DECL,
+	NK_INT_LIT,
+	NK_LET,
+	NK_LIST_LIT,
+	NK_MATCH,
+	NK_MEMBER,
+	NK_NAMED_ARG,
+	NK_RETURN,
+	NK_STR_LIT,
+	NK_TRY,
+	NK_TYPED_BIND,
+	NK_TYPE_APPLY,
 	NK_TYPE_DECL,
 	NK_TYPE_FN,
-	NK_TYPE_REF from "@syntax/ast.ms",
+	NK_TYPE_REF,
+	NK_UNARY,
+	NK_VAR,
+	NK_VOID_STMT,
+	NK_WHILE from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -51,6 +81,7 @@ type Mention {
 	args List[Shape]
 	pos Span
 	member String
+	plain Bool = false
 }
 
 type Node {
@@ -325,13 +356,12 @@ fn report_mention(var walk Walk, owner Int, mention Mention, target Int) Void {
 
 	walk.reported.add(site)
 
-	name := walk.nodes[owner].name.clone()
-	walk.report.findings.append(
-		FiniteFinding(
-			mention.pos.clone(),
-			f"recursive generic applications must preserve their parameters in {name}{mention.member}; keep the same type arguments in the same positions along a recursive cycle",
-		)
-	)
+	msg := if mention.plain {
+		"recursive generic applications must preserve their parameters; a type may refer to itself only with the same type arguments (e.g. List[Node[T]] inside Node[T])"
+	} else {
+		f"recursive generic applications must preserve their parameters in {walk.nodes[owner].name}{mention.member}; keep the same type arguments in the same positions along a recursive cycle"
+	}
+	walk.report.findings.append(FiniteFinding(mention.pos.clone(), msg))
 
 	// The cycle is the part of the walk from the declaration mentioned back to here.
 	var from = 0
@@ -475,4 +505,755 @@ export fn report_finite_types(var cx Checker, user List[Bool]) Void {
 		cx.report(f.span.clone(), "MS3040", f.message.clone())
 	}
 	for id in found.unbounded { cx.unbounded_structs.add(id) }
+}
+
+// ---- generic functions and types, followed through calls in bodies and defaults ----
+
+type GenericSig {
+	node_id Int
+	owner Owner
+	param_names List[String]
+	param_shapes List[Shape]
+}
+
+fn unify_shape(pattern, actual Shape, owner Owner, var bound Map[String, Shape]) Void {
+	if actual.head.is_empty() { return }
+
+	prefix := f"param:{owner.key}."
+
+	if pattern.head.starts_with(prefix) {
+		pname := pattern.head.slice(prefix.length(), pattern.head.length())
+		if not bound.contains(pname) {
+			bound[pname] = actual.clone()
+		}
+		return
+	}
+
+	if pattern.head != actual.head { return }
+
+	n := if pattern.args.length() < actual.args.length() {
+		pattern.args.length()
+	} else {
+		actual.args.length()
+	}
+	for k in 0..n {
+		unify_shape(pattern.args[k], actual.args[k], owner, bound)
+	}
+}
+
+fn expr_shape(
+	ast Ast,
+	expr UInt32,
+	env Map[String, Shape],
+	sigs List[GenericSig],
+	by_name Map[String, Int],
+) Shape {
+	if expr == AST_NONE { return Shape("", []) }
+
+	tag := ast.tag(expr)
+
+	if tag == NK_IDENT {
+		name := ast.strings.get(ast.lhs(expr))
+		found := env.get(name)
+		if found != null { return found.clone() }
+
+		return Shape("", [])
+	}
+
+	if tag == NK_NAMED_ARG {
+		return expr_shape(ast, ast.rhs(expr), env, sigs, by_name)
+	}
+	if tag == NK_INT_LIT { return Shape("Int", []) }
+	if tag == NK_FLOAT_LIT { return Shape("Float", []) }
+	if tag == NK_STR_LIT { return Shape("String", []) }
+	if tag == NK_BOOL_LIT { return Shape("Bool", []) }
+
+	if tag == NK_LIST_LIT {
+		cnt := ast.rhs(expr).to_int()
+		if cnt <= 0 { return Shape("", []) }
+
+		ex := ast.lhs(expr).to_int()
+		elem := expr_shape(ast, ast.extra[ex], env, sigs, by_name)
+		if elem.head.is_empty() { return Shape("", []) }
+
+		return Shape("List", [elem])
+	}
+
+	if tag == NK_CALL {
+		cname := ast.strings.get(ast.lhs(expr))
+		idx := by_name.get(cname)
+
+		if idx != null {
+			sig := sigs[idx]
+			inferred := infer_call_shapes(
+				ast,
+				ast.rhs(expr).to_int(),
+				sig,
+				env,
+				sigs,
+				by_name,
+			)
+			if inferred != null { return Shape(sig.owner.key.clone(), inferred) }
+		}
+	}
+
+	return Shape("", [])
+}
+
+fn infer_call_shapes(
+	ast Ast,
+	ex Int,
+	sig GenericSig,
+	env Map[String, Shape],
+	sigs List[GenericSig],
+	by_name Map[String, Int],
+) List[Shape]? {
+	argc := ast.extra[ex].to_int()
+	var bound = Map[String, Shape]()
+
+	for k in 0..argc {
+		raw := ast.extra[ex + 1 + k]
+		var slot = k
+		var val = raw
+
+		if ast.tag(raw) == NK_NAMED_ARG {
+			label := ast.strings.get(ast.lhs(raw))
+			found := sig.param_names.index_of(label)
+			if found == null { continue }
+
+			slot = found
+			val = ast.rhs(raw)
+		}
+
+		if slot < 0 or slot >= sig.param_shapes.length() { continue }
+
+		ashape := expr_shape(ast, val, env, sigs, by_name)
+		unify_shape(sig.param_shapes[slot], ashape, sig.owner, bound)
+	}
+
+	var out = List[Shape]()
+
+	for p in sig.owner.params {
+		s := bound.get(p)
+		if s == null { return null }
+
+		out.append(s.clone())
+	}
+
+	return out
+}
+
+fn scan_expr_mentions(
+	var walk Walk,
+	owner_id Int,
+	owner Owner,
+	ast Ast,
+	expr UInt32,
+	scope ModuleScope,
+	var env Map[String, Shape],
+	sigs List[GenericSig],
+	by_name Map[String, Int],
+) Void {
+	if expr == AST_NONE { return }
+
+	tag := ast.tag(expr)
+
+	if tag == NK_BLOCK {
+		ex := ast.lhs(expr).to_int()
+		cnt := ast.rhs(expr).to_int()
+		for k in 0..cnt {
+			scan_expr_mentions(
+				walk,
+				owner_id,
+				owner,
+				ast,
+				ast.extra[ex + k],
+				scope,
+				env,
+				sigs,
+				by_name,
+			)
+		}
+		return
+	}
+
+	if tag == NK_LET or tag == NK_VAR {
+		init := ast.rhs(expr)
+		scan_expr_mentions(walk, owner_id, owner, ast, init, scope, env, sigs, by_name)
+
+		s := expr_shape(ast, init, env, sigs, by_name)
+		if not s.head.is_empty() {
+			env[ast.strings.get(ast.lhs(expr)).clone()] = s
+		}
+		return
+	}
+
+	if tag == NK_TYPED_BIND {
+		ex := ast.rhs(expr).to_int()
+		ty_shape := shape_of(ast, ast.extra[ex + 1], scope, owner)
+		init := ast.extra[ex + 2]
+		scan_expr_mentions(walk, owner_id, owner, ast, init, scope, env, sigs, by_name)
+		if not ty_shape.head.is_empty() {
+			env[ast.strings.get(ast.lhs(expr)).clone()] = ty_shape
+		}
+		return
+	}
+
+	if (tag == NK_RETURN or tag == NK_EXPR_STMT or tag == NK_VOID_STMT or tag == NK_TRY) {
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.lhs(expr),
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		return
+	}
+
+	if tag == NK_UNARY or tag == NK_NAMED_ARG {
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.rhs(expr),
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		return
+	}
+
+	if tag == NK_BINARY {
+		ex := ast.rhs(expr).to_int()
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.extra[ex],
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.extra[ex + 1],
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		return
+	}
+
+	if tag == NK_ASSIGN or tag == NK_ASSIGN_TARGET or tag == NK_INDEX {
+		if tag != NK_ASSIGN {
+			scan_expr_mentions(
+				walk,
+				owner_id,
+				owner,
+				ast,
+				ast.lhs(expr),
+				scope,
+				env,
+				sigs,
+				by_name,
+			)
+		}
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.rhs(expr),
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		return
+	}
+
+	if tag == NK_MEMBER {
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.lhs(expr),
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		return
+	}
+
+	if tag == NK_IF {
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.lhs(expr),
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+
+		ex := ast.rhs(expr).to_int()
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.extra[ex],
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.extra[ex + 1],
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		return
+	}
+
+	if tag == NK_WHILE {
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.lhs(expr),
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.rhs(expr),
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		return
+	}
+
+	if tag == NK_FOR {
+		ex := ast.rhs(expr).to_int()
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.extra[ex],
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.extra[ex + 1],
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+		return
+	}
+
+	if tag == NK_MATCH {
+		scan_expr_mentions(
+			walk,
+			owner_id,
+			owner,
+			ast,
+			ast.lhs(expr),
+			scope,
+			env,
+			sigs,
+			by_name,
+		)
+
+		ex := ast.rhs(expr).to_int()
+		arms := ast.extra[ex].to_int()
+		for k in 0..arms {
+			scan_expr_mentions(
+				walk,
+				owner_id,
+				owner,
+				ast,
+				ast.extra[ex + 1 + k * 2 + 1],
+				scope,
+				env,
+				sigs,
+				by_name,
+			)
+		}
+		return
+	}
+
+	if tag == NK_LIST_LIT {
+		ex := ast.lhs(expr).to_int()
+		cnt := ast.rhs(expr).to_int()
+		for k in 0..cnt {
+			scan_expr_mentions(
+				walk,
+				owner_id,
+				owner,
+				ast,
+				ast.extra[ex + k],
+				scope,
+				env,
+				sigs,
+				by_name,
+			)
+		}
+		return
+	}
+
+	if tag == NK_TYPE_APPLY {
+		target := ast.lhs(expr)
+
+		if ast.tag(target) == NK_IDENT {
+			cname := ast.strings.get(ast.lhs(target))
+			idx := by_name.get(cname)
+
+			if idx != null {
+				ex := ast.rhs(expr).to_int()
+				cnt := ast.extra[ex].to_int()
+				args := (0..cnt).map(
+					k => shape_of(
+						ast,
+						ast.extra[ex + 1 + k],
+						scope,
+						owner,
+					)
+				)
+				walk.nodes[owner_id].mentions.append(
+					Mention(
+						sigs[idx].node_id,
+						args,
+						ast.span(expr).clone(),
+						"",
+						true,
+					)
+				)
+			}
+		}
+
+		return
+	}
+
+	if tag == NK_CALL_EXPR {
+		callee := ast.lhs(expr)
+		ex := ast.rhs(expr).to_int()
+		argc := ast.extra[ex].to_int()
+		for k in 0..argc {
+			scan_expr_mentions(
+				walk,
+				owner_id,
+				owner,
+				ast,
+				ast.extra[ex + 1 + k],
+				scope,
+				env,
+				sigs,
+				by_name,
+			)
+		}
+
+		if ast.tag(callee) == NK_TYPE_APPLY and ast.tag(ast.lhs(callee)) == NK_IDENT {
+			cname := ast.strings.get(ast.lhs(ast.lhs(callee)))
+			idx := by_name.get(cname)
+
+			if idx != null {
+				tex := ast.rhs(callee).to_int()
+				tcnt := ast.extra[tex].to_int()
+				args := (0..tcnt).map(
+					k => shape_of(
+						ast,
+						ast.extra[tex + 1 + k],
+						scope,
+						owner,
+					)
+				)
+				walk.nodes[owner_id].mentions.append(
+					Mention(
+						sigs[idx].node_id,
+						args,
+						ast.span(expr).clone(),
+						"",
+						true,
+					)
+				)
+			}
+		}
+
+		return
+	}
+
+	if tag == NK_CALL {
+		ex := ast.rhs(expr).to_int()
+		argc := ast.extra[ex].to_int()
+		for k in 0..argc {
+			scan_expr_mentions(
+				walk,
+				owner_id,
+				owner,
+				ast,
+				ast.extra[ex + 1 + k],
+				scope,
+				env,
+				sigs,
+				by_name,
+			)
+		}
+
+		cname := ast.strings.get(ast.lhs(expr))
+		idx := by_name.get(cname)
+
+		if idx != null {
+			sig := sigs[idx]
+			inferred := infer_call_shapes(ast, ex, sig, env, sigs, by_name)
+			if inferred != null {
+				walk.nodes[owner_id].mentions.append(
+					Mention(
+						sig.node_id,
+						inferred,
+						ast.span(expr).clone(),
+						"",
+						true,
+					)
+				)
+			}
+		}
+	}
+}
+
+// Checks generic functions and generic types in user modules for growing recursive
+// applications through calls in function bodies, parameter defaults, and field
+// defaults.
+export fn check_finite_functions(
+	asts List[Ast],
+	scopes List[ModuleScope],
+	user List[Bool],
+) FiniteReport {
+	var walk = Walk(nodes: [])
+	var sigs = List[GenericSig]()
+	var mod_by_name = List[Map[String, Int]]()
+	var decl_to_sig = Map[String, Int]()
+
+	for m in 0..asts.length() {
+		var by_name = Map[String, Int]()
+
+		if not user[m] {
+			mod_by_name.append(by_name)
+			continue
+		}
+
+		ast := asts[m].clone()
+
+		for decl in ast.decls {
+			tag := ast.tag(decl)
+			if tag != NK_FN_DECL and tag != NK_TYPE_DECL { continue }
+
+			params := ast.type_params(decl)
+			if params.is_empty() { continue }
+
+			name := ast.strings.get(ast.lhs(decl)).clone()
+			key := f"{m}:{decl}"
+			node_id := walk.nodes.length()
+			walk.nodes.append(Node(key.clone(), name.clone(), params.clone()))
+
+			owner := Owner(key.clone(), params)
+			var pnames = List[String]()
+			var pshapes = List[Shape]()
+
+			if tag == NK_FN_DECL {
+				ex := ast.rhs(decl).to_int()
+				pc := ast.extra[ex + 2].to_int()
+
+				for p in 0..pc {
+					pnames.append(ast.strings.get(ast.extra[ex + 3 + p * 2]).clone())
+					pshapes.append(
+						shape_of(
+							ast,
+							read_fn_param_type_node(
+								ast,
+								ex,
+								pc,
+								p,
+							),
+							scopes[m],
+							owner,
+						)
+					)
+				}
+			} else {
+				ex := ast.rhs(decl).to_int()
+				fc := ast.extra[ex + 1].to_int()
+
+				for fi in 0..fc {
+					pnames.append(ast.strings.get(ast.extra[ex + 2 + fi * 3]).clone())
+					pshapes.append(
+						shape_of(
+							ast,
+							ast.extra[ex + 3 + fi * 3],
+							scopes[m],
+							owner,
+						)
+					)
+				}
+			}
+
+			sig_idx := sigs.length()
+			sigs.append(GenericSig(node_id, owner, pnames, pshapes))
+			by_name[name] = sig_idx
+			decl_to_sig[key] = sig_idx
+		}
+
+		mod_by_name.append(by_name)
+	}
+
+	for m in 0..asts.length() {
+		if not user[m] { continue }
+
+		ast := asts[m].clone()
+		by_name := mod_by_name[m]
+
+		for decl in ast.decls {
+			tag := ast.tag(decl)
+			if tag != NK_FN_DECL and tag != NK_TYPE_DECL { continue }
+
+			sig_idx := decl_to_sig.get(f"{m}:{decl}")
+			if sig_idx == null { continue }
+
+			sig := sigs[sig_idx]
+			var env = Map[String, Shape]()
+			for k in 0..sig.param_names.length() {
+				env[sig.param_names[k].clone()] = sig.param_shapes[k].clone()
+			}
+
+			if tag == NK_FN_DECL {
+				ex := ast.rhs(decl).to_int()
+				pc := ast.extra[ex + 2].to_int()
+
+				for p in 0..pc {
+					def_expr := read_fn_param_default(ast, ex, pc, p)
+					if def_expr != AST_NONE {
+						scan_expr_mentions(
+							walk,
+							sig.node_id,
+							sig.owner,
+							ast,
+							def_expr,
+							scopes[m],
+							env,
+							sigs,
+							by_name,
+						)
+					}
+				}
+
+				body := ast.extra[ex + 3 + pc * 2]
+				scan_expr_mentions(
+					walk,
+					sig.node_id,
+					sig.owner,
+					ast,
+					body,
+					scopes[m],
+					env,
+					sigs,
+					by_name,
+				)
+			} else {
+				ex := ast.rhs(decl).to_int()
+				fc := ast.extra[ex + 1].to_int()
+
+				for fi in 0..fc {
+					def_expr := ast.extra[ex + 2 + fi * 3 + 2]
+					if def_expr != AST_NONE {
+						scan_expr_mentions(
+							walk,
+							sig.node_id,
+							sig.owner,
+							ast,
+							def_expr,
+							scopes[m],
+							env,
+							sigs,
+							by_name,
+						)
+					}
+				}
+			}
+		}
+	}
+
+	mark_recursive(walk)
+
+	for id in 0..walk.nodes.length() {
+		if not walk.nodes[id].recursive { continue }
+
+		key := walk.nodes[id].key.clone()
+		own := walk.nodes[id].params.map(p => Shape(f"param:{key}.{p}", []))
+		visit(walk, id, own)
+	}
+
+	return walk.report
+}
+
+// Reports growing recursive generic function/type applications in user modules.
+export fn report_finite_functions(var cx Checker, user List[Bool]) Void {
+	found := check_finite_functions(cx.mod_asts, cx.scopes, user)
+
+	for f in found.findings {
+		var exists = false
+
+		for d in cx.hir.diags {
+			if (
+				d.span.file == f.span.file
+				and d.span.start == f.span.start
+				and d.code == "MS3040"
+			) {
+				exists = true
+				break
+			}
+		}
+
+		if not exists {
+			cx.report(f.span.clone(), "MS3040", f.message.clone())
+		}
+	}
 }
