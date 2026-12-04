@@ -1,6 +1,7 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
+	is_desc_kind from "./described.ms",
 	MIR_TY_INT,
 	MIR_TY_LIST_BASE,
 	MIR_TY_STRING,
@@ -14,6 +15,7 @@ import (
 	image_bytes,
 	shape_of,
 	wants_descriptor from "./shape_image.ms",
+	NS_ADDR_IN, NS_SHAPE, NS_VALUE_DESC from "@natives/native_sig_types.ms",
 )
 
 test "shape_image builds target-independent record and list shape images" {
@@ -53,4 +55,10 @@ test "shape_image builds target-independent record and list shape images" {
 
 	magic := bytes[0] + bytes[1] * 256 + bytes[2] * 65536 + bytes[3] * 16777216
 	expect_equal(magic, SHAPE_MAGIC)?
+}
+
+test "is_desc_kind recognizes NS_SHAPE alongside NS_VALUE_DESC" {
+	expect_true(is_desc_kind(NS_VALUE_DESC))?
+	expect_true(is_desc_kind(NS_SHAPE))?
+	expect_true(not is_desc_kind(NS_ADDR_IN))?
 }
