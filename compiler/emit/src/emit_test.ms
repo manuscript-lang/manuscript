@@ -860,3 +860,61 @@ test "excludes __fnref_ adapters from fault trace tables and inlined scopes" {
 		)
 	)?
 }
+
+test "excludes __bm_ adapters and stack-check stubs from fault trace tables" {
+	var body = mir_func_new("m0__fat.body", false, 0, [], MIR_TY_VOID)
+	body.span = Span(file: 0, start: 12, end: 17)
+
+	bbb := body.new_block()
+	body.terminate(bbb, MOP_RET, 0, 0, span_none())
+
+	// Stack-check stub (`tail_callee >= 0`): emits a size-0 sentinel and no line
+	// entries.
+	var stub = mir_func_new("m0__fat", false, 0, [], MIR_TY_VOID)
+	stub.span = Span(file: 0, start: 12, end: 17)
+	stub.tail_callee = 0
+
+	sbb := stub.new_block()
+	sex := stub.push_extra(0)
+	_sc := stub.emit(sbb, MOP_CALL, MIR_TY_VOID, 0, sex, span_none())
+	stub.terminate(sbb, MOP_RET, 0, 0, span_none())
+
+	// Standalone bound-method adapter (`__bm_*`): emits a size-0 sentinel and no `.bm_`
+	// name.
+	var bm = mir_func_new("__bm_977", false, 0, [], MIR_TY_VOID)
+	bm.span = Span(file: 0, start: 22, end: 27)
+
+	bmbb := bm.new_block()
+	bmex := bm.push_extra(0)
+	_bmc := bm.emit(
+		bmbb,
+		MOP_CALL,
+		MIR_TY_VOID,
+		0,
+		bmex,
+		Span(file: 0, start: 22, end: 27),
+	)
+	bm.terminate(bmbb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [body, stub, bm],
+			uses_runtime: true,
+			source_files: ["demo.ms"],
+			source_line_starts: [[0, 10, 20, 30]],
+		)
+	)
+	expect_true(
+		ir.contains(
+			"%MsFuncEntry { ptr @ms_fn_m0__fat, i32 0, i32 0, i32 0, i32 0 }"
+		)
+	)?
+	expect_true(not ir.contains("blockaddress(@ms_fn_m0__fat,"))?
+	expect_true(
+		ir.contains(
+			"%MsFuncEntry { ptr @ms_fn___bm_977, i32 0, i32 0, i32 0, i32 0 }"
+		)
+	)?
+	expect_true(not ir.contains("blockaddress(@ms_fn___bm_977"))?
+	expect_true(not ir.contains(".bm_977"))?
+}

@@ -22,6 +22,14 @@ fn is_instance_mark(text String) Bool {
 	return not parts.is_empty() and parts.all(p => is_number(p))
 }
 
+// Whether `name` is a compiler-generated adapter wrapper (`__fnref_*` for function
+// values, `__bm_*` for bound method values) that must not appear as its own frame in
+// fault traces.
+export fn is_trace_hidden_adapter(name String) Bool => (
+	name.starts_with("__fnref_")
+	or name.starts_with("__bm_")
+)
+
 export fn display_fn_name(name String) String {
 	var clean = name.clone()
 
