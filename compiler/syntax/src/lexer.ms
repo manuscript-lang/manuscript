@@ -114,7 +114,7 @@ type Lexer {
 	has_lost Bool
 	lost_open UInt8
 	lost_line, lost_col Int
-	failed Bool
+	failed, open_at_end Bool
 }
 
 fn is_ident_start(b UInt8) Bool {
@@ -918,6 +918,7 @@ fn var Lexer.scan_multiline(raw, interpolating Bool) Bool {
 		}
 	}
 
+	self.open_at_end = true
 	self.fail_at(
 		opened,
 		"unterminated multi-line text; close it with '\"\"\"' alone on its own line",
@@ -1206,7 +1207,34 @@ fn var Lexer.resync(token_start Int) Void {
 	}
 }
 
+type LexRunResult {
+	tokens TokenList
+	diags List[Diagnostic]
+	open_at_end Bool
+}
+
 export fn lex(file UInt32, source String) LexResult {
+	r := lex_run(file, source, 1, false, false)
+	return LexResult(r.tokens.clone(), r.diags.clone())
+}
+
+export fn lex_strict(file UInt32, source String, base_line Int) LexResult {
+	r := lex_run(file, source, base_line, true, false)
+	return LexResult(r.tokens.clone(), r.diags.clone())
+}
+
+export fn lex_ends_open(source String) Bool {
+	r := lex_run(0, source, 1, false, true)
+	return r.open_at_end
+}
+
+fn lex_run(
+	file UInt32,
+	source String,
+	base_line Int,
+	strict,
+	tolerant Bool,
+) LexRunResult {
 	bytes := source.view_bytes()
 	n := bytes.length()
 	var lx = Lexer(
@@ -1214,7 +1242,7 @@ export fn lex(file UInt32, source String) LexResult {
 		source: source.clone(),
 		bytes: bytes,
 		pos: 0,
-		line: 1,
+		line: base_line,
 		col: 1,
 		at_line_start: true,
 		tokens: token_list_new(),
@@ -1227,6 +1255,7 @@ export fn lex(file UInt32, source String) LexResult {
 		lost_line: 0,
 		lost_col: 0,
 		failed: false,
+		open_at_end: false,
 	)
 
 	if (
@@ -1239,7 +1268,7 @@ export fn lex(file UInt32, source String) LexResult {
 			0,
 			"a byte-order mark is not allowed; save the file as UTF-8 without BOM",
 		)
-		return LexResult(lx.tokens.clone(), lx.diags.clone())
+		return LexRunResult(lx.tokens.clone(), lx.diags.clone(), false)
 	}
 
 	bad_utf8 := utf8_invalid_at(lx.bytes)
@@ -1249,17 +1278,40 @@ export fn lex(file UInt32, source String) LexResult {
 			bad_utf8,
 			"source must be valid UTF-8; re-save the file with UTF-8 encoding",
 		)
-		return LexResult(lx.tokens.clone(), lx.diags.clone())
+		return LexRunResult(lx.tokens.clone(), lx.diags.clone(), false)
 	}
 
 	var token_start = 0
+	var line_delim_depth = 0
 
 	while lx.pos < n {
 		if lx.failed {
+			if strict { break }
+
+			if tolerant {
+				if lx.open_at_end { break }
+
+				while lx.delims.length() > line_delim_depth {
+					void lx.delims.pop()
+					void lx.delim_lines.pop()
+					void lx.delim_cols.pop()
+				}
+
+				while lx.pos < n and lx.bytes.get(lx.pos) != 10 {
+					void lx.advance()
+				}
+				if lx.pos < n { void lx.advance() }
+				lx.failed = false
+				continue
+			}
+
 			lx.resync(token_start)
 			continue
 		}
 
+		if tolerant and lx.at_line_start {
+			line_delim_depth = lx.delims.length()
+		}
 		token_start = lx.pos
 
 		b := lx.bytes.get(lx.pos)
@@ -1324,9 +1376,17 @@ export fn lex(file UInt32, source String) LexResult {
 
 			if raw {
 				if triple {
-					if not lx.scan_multiline(true, false) { break }
+					if not lx.scan_multiline(true, false) {
+						if strict or lx.open_at_end { break }
+
+						continue
+					}
 				} else {
-					if not lx.scan_raw_line() { break }
+					if not lx.scan_raw_line() {
+						if strict { break }
+
+						continue
+					}
 				}
 
 				lx.tokens.push(
@@ -1338,9 +1398,17 @@ export fn lex(file UInt32, source String) LexResult {
 				void lx.advance()
 
 				if triple {
-					if not lx.scan_multiline(false, true) { break }
+					if not lx.scan_multiline(false, true) {
+						if strict or lx.open_at_end { break }
+
+						continue
+					}
 				} else {
-					if not lx.scan_single_string(true, -1) { break }
+					if not lx.scan_single_string(true, -1) {
+						if strict { break }
+
+						continue
+					}
 				}
 
 				lx.tokens.push(
@@ -1359,9 +1427,17 @@ export fn lex(file UInt32, source String) LexResult {
 			triple := lx.peek_at(lx.pos + 1) == 34 and lx.peek_at(lx.pos + 2) == 34
 
 			if triple {
-				if not lx.scan_multiline(false, false) { break }
+				if not lx.scan_multiline(false, false) {
+					if strict or lx.open_at_end { break }
+
+					continue
+				}
 			} else {
-				if not lx.scan_single_string(false, -1) { break }
+				if not lx.scan_single_string(false, -1) {
+					if strict { break }
+
+					continue
+				}
 			}
 
 			lx.tokens.push(TK_STRING, start.to_uint32() or 0, lx.pos.to_uint32() or 0)
@@ -1380,7 +1456,13 @@ export fn lex(file UInt32, source String) LexResult {
 
 			word := source.view(start, lx.pos)
 			kind := keyword_kind(word)
-			if at_margin and starts_declaration(kind) and not lx.delims.is_empty() {
+			if (
+				not strict
+				and not tolerant
+				and at_margin
+				and starts_declaration(kind)
+				and not lx.delims.is_empty()
+			) {
 				lx.cut_off_delimiters(start)
 			}
 			lx.tokens.push(kind, start.to_uint32() or 0, lx.pos.to_uint32() or 0)
@@ -1434,9 +1516,11 @@ export fn lex(file UInt32, source String) LexResult {
 		lx.tokens.push(kind, start_u, lx.pos.to_uint32() or 0)
 	}
 
-	if lx.failed { lx.resync(token_start) }
+	if lx.failed and not strict { lx.resync(token_start) }
 
-	if lx.has_lost or not lx.delims.is_empty() {
+	if not lx.failed and (lx.has_lost or not lx.delims.is_empty()) {
+		lx.open_at_end = true
+
 		top := lx.delims.length() - 1
 		open := if lx.has_lost { lx.lost_open } else { lx.delims[top] }
 		ol := if lx.has_lost { lx.lost_line } else { lx.delim_lines[top] }
@@ -1453,7 +1537,229 @@ export fn lex(file UInt32, source String) LexResult {
 
 	eof := n.to_uint32() or 0
 	lx.tokens.push(TK_EOF, eof, eof)
-	return LexResult(lx.tokens.clone(), lx.diags.clone())
+	return LexRunResult(lx.tokens.clone(), lx.diags.clone(), lx.open_at_end)
+}
+
+fn cont_starts_with(bytes Bytes, at Int, needle String) Bool {
+	nb := needle.view_bytes()
+	if at + nb.length() > bytes.length() { return false }
+
+	for i in 0..nb.length() {
+		if bytes.get(at + i) != nb.get(i) { return false }
+	}
+	return true
+}
+
+fn cont_prefixes_text(bytes Bytes, at Int, prefix String) Bool {
+	if not cont_starts_with(bytes, at, prefix) { return false }
+	return at == 0 or not is_ident_cont(bytes.get(at - 1))
+}
+
+// Which physical lines lie inside a multi-line comment or text literal that began on an
+// earlier line (port of src/compiler/syntax/lex_continue.c ms_lex_continuations).
+export fn lex_continuations(source String, roots List[Bool]) List[Bool] {
+	bytes := source.view_bytes()
+	n := bytes.length()
+	var count = 1
+	for i in 0..n {
+		if bytes.get(i) == 10 { count += 1 }
+	}
+
+	var lines = (0..count).map(_i => false)
+	var pos = 0
+	var line = 1
+	var col = 1
+	var depth = 0
+	var invalid_text_header = false
+	var leading_line = 0
+	var first_token = 0
+
+	while pos < n {
+		first := line - 1
+		if col == 1 and first < roots.length() and roots[first] {
+			depth = 0
+		}
+
+		b := bytes.get(pos)
+
+		if b == 47 and pos + 1 < n and bytes.get(pos + 1) == 47 {
+			while pos < n and bytes.get(pos) != 10 {
+				pos += 1
+				col += 1
+			}
+		} else if b == 47 and pos + 1 < n and bytes.get(pos + 1) == 42 {
+			pos += 2
+			col += 2
+
+			while pos < n {
+				if pos + 1 < n and bytes.get(pos) == 42 and bytes.get(pos + 1) == 47 {
+					pos += 2
+					col += 2
+					break
+				}
+
+				c := bytes.get(pos)
+				pos += 1
+
+				if c == 10 {
+					line += 1
+					col = 1
+				} else {
+					col += 1
+				}
+			}
+		} else if cont_prefixes_text(bytes, pos, "f\"") {
+			pos += 1
+			col += 1
+		} else if (
+			cont_prefixes_text(bytes, pos, "r\"")
+			and not cont_starts_with(bytes, pos + 2, "\"\"")
+		) {
+			pos += 2
+			col += 2
+
+			while pos < n {
+				c := bytes.get(pos)
+				pos += 1
+
+				if c == 10 {
+					line += 1
+					col = 1
+					break
+				}
+
+				col += 1
+				if c == 34 { break }
+			}
+		} else if (
+			cont_starts_with(bytes, pos, "r\"\"\"")
+			or cont_starts_with(bytes, pos, "\"\"\"")
+		) {
+			raw := b == 114
+
+			if leading_line != line {
+				leading_line = line
+
+				line_start := pos - (col - 1)
+				var at = if line_start < 0 { 0 } else { line_start }
+				while at < n and (bytes.get(at) == 32 or bytes.get(at) == 9) {
+					at += 1
+				}
+				first_token = at
+			}
+
+			standalone := pos == first_token
+			step := if raw { 4 } else { 3 }
+			pos += step
+			col += step
+
+			body := (
+				pos < n
+				and (
+					bytes.get(pos) == 10
+					or (
+						bytes.get(pos) == 13
+						and pos + 1 < n
+						and bytes.get(pos + 1) == 10
+					)
+				)
+			)
+			closing_invalid := (
+				invalid_text_header
+				and standalone
+				and not raw
+				and depth == 0
+			)
+			invalid_text_header = not body
+
+			if body and not closing_invalid {
+				while pos < n {
+					if cont_starts_with(bytes, pos, "\"\"\"") {
+						pos += 3
+						col += 3
+						break
+					}
+
+					c := bytes.get(pos)
+					pos += 1
+
+					if c == 10 {
+						line += 1
+						col = 1
+					} else {
+						col += 1
+					}
+
+					if not raw and c == 92 and pos < n {
+						c2 := bytes.get(pos)
+						pos += 1
+
+						if c2 == 10 {
+							line += 1
+							col = 1
+						} else {
+							col += 1
+						}
+					}
+				}
+			}
+		} else if b == 34 {
+			pos += 1
+			col += 1
+
+			while pos < n {
+				c := bytes.get(pos)
+				pos += 1
+
+				if c == 10 {
+					line += 1
+					col = 1
+					break
+				}
+
+				col += 1
+				if c == 34 { break }
+
+				if c == 92 and pos < n {
+					c2 := bytes.get(pos)
+					pos += 1
+
+					if c2 == 10 {
+						line += 1
+						col = 1
+						break
+					}
+
+					col += 1
+				}
+			}
+		} else {
+			pos += 1
+
+			if b == 10 {
+				line += 1
+				col = 1
+			} else {
+				col += 1
+
+				if b == 40 or b == 91 or b == 123 {
+					depth += 1
+				} else if (b == 41 or b == 93 or b == 125) and depth > 0 {
+					depth -= 1
+				}
+			}
+		}
+
+		last := line - 1 - (if col == 1 { 1 } else { 0 })
+		var ln = first + 1
+
+		while ln <= last and ln < count {
+			lines[ln] = true
+			ln += 1
+		}
+	}
+
+	return lines
 }
 
 fn two_byte_kind(b, next UInt8) UInt8 {
