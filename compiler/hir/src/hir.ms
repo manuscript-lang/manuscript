@@ -295,6 +295,12 @@ export type HirModule {
 	// scope but outside the function's body: a cancelled task runs it where it leaves
 	// the function, if the local is live there.
 	unwind_closes List[UnwindClose] = []
+	// Synthetic locals created inside scope/unwind close statements (which `flow`
+	// skips) that must be dropped when their owning block finishes: block -> locals.
+	close_drops Map[UInt32, List[UInt32]] = Map[UInt32, List[UInt32]]()
+	// Synthetic call nodes inside scope/unwind close statements whose discarded
+	// return value (e.g. `Void!Error`) must be dropped.
+	close_temps Set[UInt32] = Set[UInt32]()
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
 	// The `file::name` of each test of a test build, by test index.

@@ -335,7 +335,11 @@ fn var Builder.fresh(id UInt32) Bool {
 		)
 	}
 
-	if tag == HK_STRUCT_INIT { return not type_looks(self.hir, self.hir.ty(id)) }
+	if tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT {
+		return not type_looks(self.hir, self.hir.ty(id))
+	}
+	if tag == HK_RES_ERR { return not self.cloned[id.to_int()] }
+	if tag == HK_CLOSURE { return self.hir.rhs(id) != HIR_NONE }
 
 	// A method of an interface that answers a `&` borrow hands back no new value.
 	if tag == HK_IFACE_CALL {
@@ -352,14 +356,22 @@ fn var Builder.fresh(id UInt32) Bool {
 		tag == HK_INDIRECT_CALL
 		or tag == HK_LIST_LIT
 		or tag == HK_LIST_NEW
+		or tag == HK_LIST_FILTER
+		or tag == HK_LIST_MAP
+		or tag == HK_RANGE_MAP
+		or tag == HK_LIST_POP
 		or tag == HK_MAP_NEW
+		or tag == HK_MAP_GET
 		or tag == HK_STR_CONCAT
 		or tag == HK_STR_SPLIT
 		or tag == HK_STR_LINES
+		or tag == HK_STR_SLICE
+		or tag == HK_STR_SCALAR_TEXT
 		or tag == HK_STR_REPLACE
 		or tag == HK_STR_LOWER
 		or tag == HK_STR_REPEAT
 		or tag == HK_STR_CLONE
+		or tag == HK_BYTES_DECODE_UTF8
 		or tag == HK_LIST_CLONE
 		or tag == HK_VALUE_CLONE
 		or tag == HK_LIST_JOIN

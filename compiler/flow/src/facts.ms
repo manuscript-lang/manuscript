@@ -53,8 +53,10 @@ export type Facts {
 	// it: not a look at an entry, a field or a call's `&` result.
 	soft List[Bool]
 	// The state of each place when control enters each block; empty for a block no
-	// path reaches.
+	// path reaches (or when the function has zero places — check `reachable`).
 	entry List[List[UInt8]]
+	// Whether control can reach each block from entry (block 0).
+	reachable List[Bool]
 	// For each block and owner: the node of the earliest use after the block starts,
 	// or NO_USE.
 	live_in List[List[UInt32]]
@@ -496,6 +498,7 @@ fn resolve_views(flow Flow) Facts {
 		source,
 		soft,
 		List[List[UInt8]](),
+		List[Bool](),
 		List[List[UInt32]](),
 	)
 }
@@ -504,7 +507,9 @@ export fn analyze(flow Flow) Facts {
 	var views = resolve_views(flow)
 	count := flow.places.count()
 	var entry = flow.blocks.map(b => List[UInt8]())
+	var reachable = flow.blocks.map(b => false)
 	entry[0] = (0..count).map(p => ST_UNINIT)
+	reachable[0] = true
 
 	// A block waits in the list once however many of its predecessors changed.
 	var work = [0]
@@ -521,7 +526,8 @@ export fn analyze(flow Flow) Facts {
 		}
 
 		for next in flow.blocks[block].succs {
-			if entry[next].is_empty() {
+			if not reachable[next] {
+				reachable[next] = true
 				entry[next] = state.clone()
 
 				if not queued[next] {
@@ -552,6 +558,7 @@ export fn analyze(flow Flow) Facts {
 
 	var facts = views
 	facts.entry = entry
+	facts.reachable = reachable
 	facts.live_in = liveness(flow, facts.alias)
 	return facts
 }
