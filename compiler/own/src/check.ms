@@ -2591,6 +2591,8 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 	tag := self.hir.tag(id)
 
 	if tag == HK_BLOCK {
+		if self.hir.scope_closes.contains(id) { return }
+
 		self.check_block(id)
 		return
 	}

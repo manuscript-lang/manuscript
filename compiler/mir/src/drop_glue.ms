@@ -4,32 +4,51 @@
 // resource-closing semantics.
 import (
 	MIR_NONE,
+	MIR_TY_BOOL,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_INT,
+	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
+	MIR_TY_NULLABLE_BASE,
+	MIR_TY_PROMISE_BASE,
+	MIR_TY_RESULT_BASE,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
+	MOP_ADD,
 	MOP_BOX_COPY_DEEP,
 	MOP_BOX_COPY_SHALLOW,
 	MOP_BOX_FREE,
+	MOP_BRIF,
 	MOP_CALL,
 	MOP_CLOSURE,
 	MOP_CLOSURE_SLOT_DROP,
+	MOP_CMP_LT,
 	MOP_DROP,
 	MOP_ENV_PAYLOAD,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
+	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_SLOT_COPY,
 	MOP_IFACE_SLOT_DROP,
+	MOP_IS_NOT_NULL,
+	MOP_JMP,
 	MOP_LIST_ELEM_ADDR,
+	MOP_LIST_FREE_RAW,
+	MOP_LIST_GET,
+	MOP_LIST_LEN,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
 	MOP_MAP_ELEM_ADDR,
+	MOP_NULLABLE_UNWRAP,
 	MOP_RET,
 	MirFunc,
 	MirModule,
-	mir_func_new from "./mir.ms",
+	is_boxed_opt,
+	mir_func_new,
+	mir_result_err,
+	mir_result_ok from "./mir.ms",
 	struct_field_unowned, type_needs_drop from "./needs_drop.ms",
 	Span, span_none from "@syntax/span.ms",
 )
@@ -89,7 +108,7 @@ fn make_iface_box_drop(module MirModule, cty UInt32) MirFunc {
 	var f = mir_func_new(f"__idrop_{cty}", true, 1, [cty], MIR_TY_VOID)
 	f.param_is_var = [true]
 
-	bb := f.new_block()
+	var bb = f.new_block()
 	var closed_moves_self = false
 
 	if cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE {
@@ -138,7 +157,7 @@ fn make_iface_box_drop(module MirModule, cty UInt32) MirFunc {
 
 	if not closed_moves_self and type_needs_drop(module, cty) {
 		val := f.emit(bb, MOP_LOCAL_LOAD, cty, 0, 0, sp.clone())
-		emit_drop_unclosed(module, f, bb, cty, val, sp.clone())
+		bb = emit_drop_unclosed(module, f, bb, cty, val, sp.clone())
 	}
 
 	p := f.emit(bb, MOP_LOCAL_ADDR, cty, 0, 0, sp.clone())
@@ -147,20 +166,112 @@ fn make_iface_box_drop(module MirModule, cty UInt32) MirFunc {
 	return f
 }
 
-// Drops owned fields of `val` that were not already closed/moved by a direct or
-// synthesized `__struct_close_{sid}` call.
+// Whether `ty` is completely consumed (moved and dropped) by its close hook, leaving
+// no remaining unclosed fields or container storage to free.
+fn type_fully_moved_by_close(module MirModule, ty UInt32) Bool {
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
+		return si < module.structs.length() and module.structs[si].close_moves_self
+	}
+
+	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+		if is_boxed_opt(module, ty) { return false }
+		return type_fully_moved_by_close(module, ty - MIR_TY_NULLABLE_BASE)
+	}
+
+	return false
+}
+
+// Whether `ty` (or any owned field/element inside it) has a `fn move T.close()` hook,
+// meaning a plain `MOP_DROP` after `__struct_close_*` would double-free moved
+// resources.
+fn type_has_move_close(module MirModule, ty UInt32, depth Int) Bool {
+	if depth >= 8 { return false }
+
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
+		if si >= module.structs.length() { return false }
+
+		st := module.structs[si]
+		if st.close_moves_self { return true }
+		if st.is_iface { return false }
+
+		for fi in 0..st.field_types.length() {
+			if struct_field_unowned(st, fi) { continue }
+			if type_has_move_close(module, st.field_types[fi], depth + 1) { return true }
+		}
+
+		return false
+	}
+
+	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
+		ei := (ty - MIR_TY_ENUM_BASE).to_int()
+		if ei >= module.enums.length() { return false }
+
+		for ft in module.enums[ei].flat_field_types {
+			if type_has_move_close(module, ft, depth + 1) { return true }
+		}
+		return false
+	}
+
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		li := (ty - MIR_TY_LIST_BASE).to_int()
+		return (
+			li < module.list_elems.length()
+			and type_has_move_close(
+				module,
+				module.list_elems[li],
+				depth + 1,
+			)
+		)
+	}
+
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
+		mi := (ty - MIR_TY_MAP_BASE).to_int()
+		return (
+			mi < module.map_vals.length()
+			and type_has_move_close(module, module.map_vals[mi], depth + 1)
+		)
+	}
+
+	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+		return type_has_move_close(module, ty - MIR_TY_NULLABLE_BASE, depth + 1)
+	}
+	if ty >= MIR_TY_RESULT_BASE {
+		return (
+			type_has_move_close(
+				module,
+				mir_result_ok(module, ty),
+				depth + 1,
+			)
+			or type_has_move_close(
+				module,
+				mir_result_err(module, ty),
+				depth + 1,
+			)
+		)
+	}
+
+	return false
+}
+
+// Drops owned fields and container storage of `val` that were not already moved/dropped
+// by a direct or synthesized `__struct_close_{sid}` call. Returns the active basic
+// block.
 fn emit_drop_unclosed(
 	module MirModule,
 	var f MirFunc,
-	bb,
+	bb_in,
 	ty,
 	val UInt32,
 	move sp Span,
-) Void {
+) UInt32 {
+	var bb = bb_in
+
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
 		st := module.structs[si]
-		if st.close_moves_self { return }
+		if st.close_moves_self { return bb }
 
 		has_closed := not st.close_fn.is_empty() or st.field_closed.any(c => c)
 
@@ -171,22 +282,6 @@ fn emit_drop_unclosed(
 				ft := st.field_types[fi]
 				if not type_needs_drop(module, ft) { continue }
 
-				if fi < st.field_closed.length() and st.field_closed[fi] {
-					if ft >= MIR_TY_STRUCT_BASE and ft < MIR_TY_ENUM_BASE {
-						fv := f.emit(
-							bb,
-							MOP_FIELD_GET,
-							ft,
-							val,
-							fi.to_uint32() or 0,
-							sp.clone(),
-						)
-						emit_drop_unclosed(module, f, bb, ft, fv, sp.clone())
-					}
-
-					continue
-				}
-
 				fv := f.emit(
 					bb,
 					MOP_FIELD_GET,
@@ -195,12 +290,137 @@ fn emit_drop_unclosed(
 					fi.to_uint32() or 0,
 					sp.clone(),
 				)
+
+				if fi < st.field_closed.length() and st.field_closed[fi] {
+					bb = emit_drop_unclosed(module, f, bb, ft, fv, sp.clone())
+					continue
+				}
+
 				floc := f.add_local(ft)
 				_s := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, floc, fv, sp.clone())
 				_dr := f.emit(bb, MOP_DROP, ft, floc, MIR_NONE, sp.clone())
 			}
 
-			return
+			return bb
+		}
+	}
+
+	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+		inner := ty - MIR_TY_NULLABLE_BASE
+		if not is_boxed_opt(module, ty) and type_fully_moved_by_close(module, inner) {
+			return bb
+		}
+
+		if type_has_move_close(module, inner, 0) {
+			has_v := f.emit(bb, MOP_IS_NOT_NULL, MIR_TY_BOOL, val, 0, sp.clone())
+			then_bb := f.new_block()
+			done_bb := f.new_block()
+			ex := f.push_extra(then_bb)
+			_e := f.push_extra(done_bb)
+			f.terminate(bb, MOP_BRIF, has_v, ex, sp.clone())
+
+			unw := f.emit(then_bb, MOP_NULLABLE_UNWRAP, inner, val, 0, sp.clone())
+			then_end := emit_drop_unclosed(module, f, then_bb, inner, unw, sp.clone())
+			f.terminate(then_end, MOP_JMP, done_bb, 0, sp)
+			return done_bb
+		}
+	}
+
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		li := (ty - MIR_TY_LIST_BASE).to_int()
+
+		if li < module.list_elems.length() {
+			ety := module.list_elems[li]
+
+			if type_has_move_close(module, ety, 0) {
+				lloc := f.add_local(ty)
+				_sl := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, lloc, val, sp.clone())
+
+				if (
+					not type_fully_moved_by_close(module, ety)
+					and type_needs_drop(module, ety)
+				) {
+					idx_loc := f.add_local(MIR_TY_INT)
+					z_id := f.add_int(0)
+					z_val := f.emit(bb, MOP_ICONST, MIR_TY_INT, z_id, 0, sp.clone())
+					_si := f.emit(
+						bb,
+						MOP_LOCAL_STORE,
+						MIR_TY_VOID,
+						idx_loc,
+						z_val,
+						sp.clone(),
+					)
+					lv0 := f.emit(bb, MOP_LOCAL_LOAD, ty, lloc, 0, sp.clone())
+					len_v := f.emit(bb, MOP_LIST_LEN, MIR_TY_INT, lv0, 0, sp.clone())
+					hdr_bb := f.new_block()
+					body_bb := f.new_block()
+					done_bb := f.new_block()
+					f.terminate(bb, MOP_JMP, hdr_bb, 0, sp.clone())
+
+					iv := f.emit(
+						hdr_bb,
+						MOP_LOCAL_LOAD,
+						MIR_TY_INT,
+						idx_loc,
+						0,
+						sp.clone(),
+					)
+					cond := f.emit(
+						hdr_bb,
+						MOP_CMP_LT,
+						MIR_TY_BOOL,
+						iv,
+						len_v,
+						sp.clone(),
+					)
+					ex := f.push_extra(body_bb)
+					_e := f.push_extra(done_bb)
+					f.terminate(hdr_bb, MOP_BRIF, cond, ex, sp.clone())
+
+					lv1 := f.emit(body_bb, MOP_LOCAL_LOAD, ty, lloc, 0, sp.clone())
+					el := f.emit(body_bb, MOP_LIST_GET, ety, lv1, iv, sp.clone())
+					body_end := emit_drop_unclosed(
+						module,
+						f,
+						body_bb,
+						ety,
+						el,
+						sp.clone(),
+					)
+					one_id := f.add_int(1)
+					one_v := f.emit(
+						body_end,
+						MOP_ICONST,
+						MIR_TY_INT,
+						one_id,
+						0,
+						sp.clone(),
+					)
+					next_i := f.emit(
+						body_end,
+						MOP_ADD,
+						MIR_TY_INT,
+						iv,
+						one_v,
+						sp.clone(),
+					)
+					_sn := f.emit(
+						body_end,
+						MOP_LOCAL_STORE,
+						MIR_TY_VOID,
+						idx_loc,
+						next_i,
+						sp.clone(),
+					)
+					f.terminate(body_end, MOP_JMP, hdr_bb, 0, sp.clone())
+					bb = done_bb
+				}
+
+				lp := f.emit(bb, MOP_LOCAL_ADDR, ty, lloc, 0, sp.clone())
+				_fr := f.emit(bb, MOP_LIST_FREE_RAW, MIR_TY_VOID, lp, 0, sp)
+				return bb
+			}
 		}
 	}
 
@@ -209,6 +429,8 @@ fn emit_drop_unclosed(
 		_s := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, loc, val, sp.clone())
 		_dr := f.emit(bb, MOP_DROP, ty, loc, MIR_NONE, sp)
 	}
+
+	return bb
 }
 
 fn make_iface_box_copy(cty UInt32, deep Bool) MirFunc {
@@ -254,7 +476,7 @@ fn make_closure_env_drop(module MirModule, env_ty UInt32) MirFunc {
 	var f = mir_func_new(f"__env_drop_{env_ty}", true, 1, [MIR_TY_INT], MIR_TY_VOID)
 	f.param_is_var = [true]
 
-	bb := f.new_block()
+	var bb = f.new_block()
 	obj := f.emit(bb, MOP_LOCAL_ADDR, MIR_TY_INT, 0, 0, sp.clone())
 	env_val := f.emit(bb, MOP_ENV_PAYLOAD, env_ty, obj, 0, sp.clone())
 
@@ -294,10 +516,10 @@ fn make_closure_env_drop(module MirModule, env_ty UInt32) MirFunc {
 		}
 
 		if not st.close_moves_self {
-			emit_drop_unclosed(module, f, bb, env_ty, env_val, sp.clone())
+			bb = emit_drop_unclosed(module, f, bb, env_ty, env_val, sp.clone())
 		}
 	} else if type_needs_drop(module, env_ty) {
-		emit_drop_unclosed(module, f, bb, env_ty, env_val, sp.clone())
+		bb = emit_drop_unclosed(module, f, bb, env_ty, env_val, sp.clone())
 	}
 
 	_fr := f.emit(bb, MOP_BOX_FREE, MIR_TY_VOID, obj, 0, sp.clone())

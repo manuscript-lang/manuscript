@@ -252,6 +252,7 @@ import (
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
+	MOP_LIST_FREE_RAW,
 	MOP_LIST_GET,
 	MOP_LIST_INSERT,
 	MOP_LIST_JOIN,
@@ -3053,6 +3054,12 @@ export fn emit_inst(
 
 	if op == MOP_BOX_FREE {
 		_fr := ms_cl_call(b, rt_free(rt), [cx.vals[a.to_int()]], 0)
+		return
+	}
+
+	if op == MOP_LIST_FREE_RAW {
+		fn_id := rt_declare(rt, "msrt_list_free_raw", [CL_I64], CL_NO_RET)
+		_fr := ms_cl_call(b, fn_id, [cx.vals[a.to_int()]], 0)
 		return
 	}
 

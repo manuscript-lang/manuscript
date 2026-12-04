@@ -1351,3 +1351,61 @@ test "returning field of borrowed parameter through desugared return temp still 
 	expect_equal(own.diags.length(), 1)?
 	expect_true(own.diags[0].message.starts_with("`y.front` belongs to `y`"))?
 }
+
+test "synthesized struct close helpers emit no exit_drops on close temps" {
+	src := """
+		interface Work {
+			fn label() String
+		}
+
+		type Res {
+			tag String
+		}
+
+		fn move Res.close() Void {
+			void self.tag
+		}
+
+		type ListHolder {
+			items List[Res]
+			name String
+		}
+
+		fn ListHolder.label() String => return self.name
+
+		type OptHolder {
+			opt Res?
+			name String
+		}
+
+		fn OptHolder.label() String => return self.name
+
+		fn use_holders() String {
+			w1 Work := ListHolder([Res("a")], "list")
+			w2 Work := OptHolder(Res("b"), "opt")
+			return w1.label() + w2.label()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+
+	var checked = 0
+
+	for f in hir.funcs {
+		if not f.name.starts_with("__struct_close_") { continue }
+
+		checked += 1
+
+		for ff in own.funcs {
+			if ff.fn_id == f.id {
+				expect_equal(ff.exit_drops.length(), 0)?
+				expect_equal(ff.overwrite_drops.length(), 0)?
+			}
+		}
+	}
+
+	expect_true(checked >= 2)?
+}
