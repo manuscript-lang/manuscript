@@ -258,6 +258,34 @@ export fn report_unknown_binding(var cx Checker, move span Span, name String) Vo
 	// uses it is reported where it is used.
 	if name == "self" { return }
 
+	if name == "fixture" {
+		emit_point_resolution(
+			cx,
+			file,
+			off,
+			"MS2001",
+			"fixture is available only in tests with a local make_fixture factory; declare fn make_fixture() returning a concrete TestHooks implementer in this file",
+			false,
+			Span(0, 0, 0),
+			"",
+		)
+		return
+	}
+
+	if name == "pass" {
+		emit_point_resolution(
+			cx,
+			file,
+			off,
+			"MS2001",
+			"unknown binding pass; 'pass' is not a keyword, so write 'void' for an empty block or match arm",
+			false,
+			Span(0, 0, 0),
+			"",
+		)
+		return
+	}
+
 	if name == "this" {
 		if has_self {
 			emit_point_resolution(
@@ -467,6 +495,7 @@ export fn report_unknown_type(var cx Checker, move span Span, name String) Void 
 	]
 	cands.extend(cx.scopes[cx.scope_mod].structs.keys())
 	cands.extend(cx.scopes[cx.scope_mod].enums.keys())
+	cands.extend(cx.scopes[cx.scope_mod].aliases.keys())
 	cands.extend(cx.type_subst.keys())
 
 	near := suggest_closest(name, cands)
