@@ -237,9 +237,12 @@ type OwnChecker {
 	// emit a duplicate diagnostic on the same site.
 	reported_try Set[UInt32] = Set[UInt32]()
 	reported_held Set[UInt32] = Set[UInt32]()
-	// Enclosing `for x in xs` loops: owner local and loop node.
+	// Enclosing `for x in xs` loops: owner local, loop node, and nesting depth.
 	active_loops List[Int] = []
 	active_loop_nodes List[UInt32] = []
+	active_loop_depths List[Int] = []
+	// Whether the current statement is followed by `break` or `return` in its block.
+	stmt_exits_break, stmt_exits_return Bool = false
 }
 
 fn OwnChecker.is_owned_local(i Int) Bool {
@@ -801,6 +804,7 @@ fn var OwnChecker.note_env_field(lid, rhs UInt32) Void {
 // `for`.
 fn var OwnChecker.check_loop_mutate(idx Int, at_node UInt32, is_assign Bool) Bool {
 	if idx < 0 or idx >= self.root.length() { return false }
+	if self.stmt_exits_return { return false }
 
 	owner := self.root[idx]
 	var i = self.active_loops.length()
@@ -808,6 +812,13 @@ fn var OwnChecker.check_loop_mutate(idx Int, at_node UInt32, is_assign Bool) Boo
 	while i > 0 {
 		i -= 1
 		if self.active_loops[i] != owner { continue }
+		if (
+			self.stmt_exits_break
+			and i < self.active_loop_depths.length()
+			and self.active_loop_depths[i] == self.loop_depths.length()
+		) {
+			continue
+		}
 
 		verb := if is_assign { "reassign" } else { "change" }
 		at := where(self.hir, self.tables, self.active_loop_nodes[i])
@@ -2611,9 +2622,15 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 fn var OwnChecker.check_loop(body UInt32, item Int) Void {
 	before := self.state.clone()
 	root_before := self.root.clone()
+	prev_brk := self.stmt_exits_break
+	prev_ret := self.stmt_exits_return
+	self.stmt_exits_break = false
+	self.stmt_exits_return = false
 	self.loop_depths.append(self.depth)
 	self.check_block(body)
 	void self.loop_depths.pop()
+	self.stmt_exits_break = prev_brk
+	self.stmt_exits_return = prev_ret
 
 	// The loop variable is a fresh value on every iteration.
 	if item >= 0 { self.state[item] = OWN_LIVE }
@@ -2648,10 +2665,27 @@ fn var OwnChecker.check_block(block_id UInt32) Void {
 
 	ex := self.hir.lhs(block_id).to_int()
 	count := self.hir.rhs(block_id).to_int()
+	prev_brk := self.stmt_exits_break
+	prev_ret := self.stmt_exits_return
 	self.depth += 1
+
 	for i in 0..count {
+		var has_brk = false
+		var has_ret = false
+
+		for j in (i + 1)..count {
+			t := self.hir.tag(self.hir.extra[ex + j])
+			if t == HK_BREAK { has_brk = true }
+			if t == HK_RETURN { has_ret = true }
+		}
+
+		self.stmt_exits_break = prev_brk or has_brk
+		self.stmt_exits_return = prev_ret or has_ret
 		self.check_stmt(self.hir.extra[ex + i])
 	}
+
+	self.stmt_exits_break = prev_brk
+	self.stmt_exits_return = prev_ret
 
 	if not self.unreachable {
 		min_d := if block_id == self.func.body { 0 } else { self.depth }
@@ -2900,6 +2934,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		if pushed_loop {
 			self.active_loops.append(self.root[listed])
 			self.active_loop_nodes.append(id)
+			self.active_loop_depths.append(self.loop_depths.length() + 1)
 		}
 
 		self.check_loop(self.hir.extra[ex + 1], item)
@@ -2907,6 +2942,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		if pushed_loop {
 			void self.active_loops.pop()
 			void self.active_loop_nodes.pop()
+			void self.active_loop_depths.pop()
 		}
 
 		self.ends[id] = self.clock
