@@ -17,6 +17,7 @@ import (
 	read_fn_param_default,
 	read_fn_param_type_node,
 	read_fn_ret_node from "./check_helpers.ms",
+	check_const_type_unknowns, check_decimal_imports from "./check_lit.ms",
 	check_default_val from "./check_project_defaults.ms",
 	register_project_funcs from "./check_project_funcs.ms",
 	module_fn_scope from "./check_project_scope.ms",
@@ -327,11 +328,16 @@ fn check_const_values(var cx Checker, mod Module) Void {
 		cx.scope_locals.clear()
 		cx.moved_locals.clear()
 
+		value := mod.ast.extra[ex + 2]
+		rejected := rejected_as_constant(cx, mod.ast.span(decl).clone())
+		if rejected {
+			check_const_type_unknowns(cx, mod, value)
+		}
+
 		// The type a constant without one has is inferred from its value, which is
 		// checked here so the value's own errors are reported.
 		if type_node == AST_NONE {
-			value := mod.ast.extra[ex + 2]
-			if not rejected_as_constant(cx, mod.ast.span(decl).clone()) {
+			if not rejected {
 				void check_expr(cx, mod.ast, value)
 			}
 			continue
@@ -344,7 +350,7 @@ fn check_const_values(var cx Checker, mod Module) Void {
 			cx,
 			false,
 			mod.ast,
-			mod.ast.extra[ex + 2],
+			value,
 			ty,
 			mod.ast.span(decl).clone(),
 		)
@@ -916,8 +922,10 @@ fn check_project_hir_opts(
 		}
 	}
 
-	report_finite_functions(cx, graph.modules.map(m => not m.is_stdlib))
-	cx.report_unread_bindings(graph.modules.map(m => m.is_stdlib))
+	is_std := graph.modules.map(m => m.is_stdlib)
+	check_decimal_imports(cx, graph)
+	report_finite_functions(cx, is_std.map(s => not s))
+	cx.report_unread_bindings(is_std)
 
 	// The ownership pass runs only on a program that has no other error.
 	if cx.hir.diags.any(
