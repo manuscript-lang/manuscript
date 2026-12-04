@@ -117,6 +117,7 @@ import (
 	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
+	declared_name from "@hir/type_show.ms",
 	TY_BYTES,
 	enum_idx,
 	is_enum_ty,
@@ -1013,11 +1014,7 @@ fn var OwnChecker.check_try(id UInt32, move_target Bool) Void {
 
 	if not takes_result { return }
 
-	var shown = self.hir.funcs[callee].name.clone()
-	sep := shown.index_of("__")
-	if shown.starts_with("m") and sep != null {
-		shown = shown.slice(sep + 2, shown.length())
-	}
+	shown := declared_name(self.hir.funcs[callee].name)
 	self.err(
 		operand,
 		f"the result of `{shown}(..)` is a borrow of its arguments, so `?` cannot move its error out; write `{shown}(..).clone()?` to relay a copy, or take it from an owner",
@@ -1290,11 +1287,7 @@ fn var OwnChecker.var_takes(lid, rhs UInt32) Bool {
 				self.hir.ty(arg)
 			) { continue }
 
-			var shown = self.hir.funcs[callee].name.clone()
-			sep := shown.index_of("__")
-			if shown.starts_with("m") and sep != null {
-				shown = shown.slice(sep + 2, shown.length())
-			}
+			shown := declared_name(self.hir.funcs[callee].name)
 			self.err(
 				rhs,
 				f"`{shown}` returns a reference into `{self.path_text(arg)}`, which this position would keep; store `.clone()` of it, or use it in place",
