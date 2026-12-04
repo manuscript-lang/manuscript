@@ -7471,12 +7471,34 @@ fn caller_default_text(
 ) String? {
 	if d_ast.tag(node) != NK_CALL { return null }
 	if d_ast.extra[d_ast.rhs(node).to_int()] != 0 { return null }
-	if decl_mod_id >= cx.hir.source_files.length() { return null }
+	if decl_mod_id < 0 or decl_mod_id >= cx.scopes.length() { return null }
 
 	name := d_ast.strings.get(d_ast.lhs(node))
-	home := cx.hir.source_files[decl_mod_id]
-	is_frame := name == "caller_frame" and home.ends_with("concurrency/promise.ms")
-	is_site := name == "caller_site" and home.ends_with("test/test.ms")
+	fid := cx.scopes[decl_mod_id].fns.get(name)
+	if fid == null { return null }
+
+	fi := fid.to_int()
+	if fi >= cx.body_mod_ids.length() or fi >= cx.hir.funcs.length() { return null }
+
+	callee_mod := cx.body_mod_ids[fi]
+	if callee_mod < 0 or callee_mod >= cx.hir.source_files.length() { return null }
+
+	callee_file := cx.hir.source_files[callee_mod]
+	callee_name := cx.hir.funcs[fi].name
+	is_frame := (
+		callee_file.ends_with("concurrency/promise.ms")
+		and (
+			callee_name == "caller_frame"
+			or callee_name == f"m{callee_mod}__caller_frame"
+		)
+	)
+	is_site := (
+		callee_file.ends_with("test/test.ms")
+		and (
+			callee_name == "caller_site"
+			or callee_name == f"m{callee_mod}__caller_site"
+		)
+	)
 	if not is_frame and not is_site { return null }
 
 	file := span.file.to_int()
@@ -7825,25 +7847,6 @@ fn check_call(
 	name := ast.strings.get(ast.lhs(node)).clone()
 	ex := ast.rhs(node).to_int()
 	argc := ast.extra[ex].to_int()
-	if name == "caller_site" and argc == 0 {
-		return cx.emit_str_lit("", span)
-	}
-
-	if name == "msstd_test_repr" and argc == 1 {
-		arg0 := check_expr(cx, ast, ast.extra[ex + 1])
-		aty := cx.hir.ty(arg0)
-		if aty == TY_STRING {
-			return cx.extern_runtime_call(
-				"msrt_string_quote",
-				[TY_STRING],
-				TY_STRING,
-				[arg0],
-				span,
-			)
-		}
-
-		return emit_to_string(cx, arg0, aty, span)
-	}
 
 	if name == "print" {
 		if argc != 1 {
