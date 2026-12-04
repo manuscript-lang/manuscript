@@ -213,7 +213,7 @@ export type Checker {
 	// the last call of any other block may be the value of an `if` or `match`.
 	body_block UInt32 = 0
 	value_tail, keep_tail Bool = false
-	stdlib_root String = ""
+	stdlib_sources Map[String, String] = Map[String, String]()
 	// The bound a standard-library method puts on its receiver's element, by
 	// `Head.method` (`List.max` is `Comparable`); read once from the declarations.
 	member_bounds Map[String, String] = Map[String, String]()

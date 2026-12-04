@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // MS2001 for a member a type does not have: the list of names it does have, and the
 // hints C gives first (a habit from another language, an unwrapped payload, a
 // synonym or a near name). Port of src/compiler/check/members.c.
@@ -63,7 +61,7 @@ export fn member_names(cx Checker, ty UInt32) List[String] {
 		}
 	} else if is_int_type(ty) or is_float_type(ty) or ty == TY_STRING {
 		head := type_show(cx.hir, ty)
-		names.extend(intrinsic_members(cx.stdlib_root, head))
+		names.extend(intrinsic_members(cx.stdlib_sources, head))
 		names.extend(declared_on(cx, head))
 
 		// A primitive is copied, so it has no `clone`; every number and a String have
@@ -80,9 +78,9 @@ export fn member_names(cx Checker, ty UInt32) List[String] {
 	} else if is_set_ty(ty) {
 		names.extend(declared_on(cx, "Set"))
 	} else if is_result_ty(ty) {
-		names.extend(declared_methods(cx.stdlib_root, "Result"))
+		names.extend(declared_methods(cx.stdlib_sources, "Result"))
 	} else if is_nullable_ty(ty) {
-		names.extend(declared_methods(cx.stdlib_root, "Optional"))
+		names.extend(declared_methods(cx.stdlib_sources, "Optional"))
 	}
 
 	return names

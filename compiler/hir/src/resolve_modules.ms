@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Module name hints for unknown names and imports.
 import (
 	Checker from "./check_state.ms",

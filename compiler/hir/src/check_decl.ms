@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Single-file AST declaration registration and top-level type checking.
 import (
 	register_module_aliases from "./check_alias.ms",

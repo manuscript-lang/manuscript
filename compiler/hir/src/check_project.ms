@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
 	resolved_alias from "./check_alias.ms",
@@ -426,7 +424,23 @@ fn check_project_hir_opts(
 	focus Int,
 ) HirModule {
 	var cx = checker_new()
-	cx.stdlib_root = graph.stdlib_root.clone()
+	cx.stdlib_sources = graph.stdlib_sources.clone()
+
+	for m in graph.modules {
+		if not m.is_stdlib or m.source.is_empty() { continue }
+
+		norm := m.path.replace("\\", "/")
+
+		if norm.ends_with("/core/core.ms") or norm == "core/core.ms" {
+			cx.stdlib_sources["core/core.ms"] = m.source.clone()
+		} else if (
+			norm.ends_with("/collections/collections.ms")
+			or norm == "collections/collections.ms"
+		) {
+			cx.stdlib_sources["collections/collections.ms"] = m.source.clone()
+		}
+	}
+
 	cx.mod_asts = graph.modules.map(m => m.ast.clone())
 	cx.hir.source_files = graph.modules.map(m => m.path.clone())
 	cx.hir.source_line_starts = graph.modules.map(m => compute_line_starts(m.source))

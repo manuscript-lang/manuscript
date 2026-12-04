@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 import (
 	expect_equal from "@std/test/test.ms",
 

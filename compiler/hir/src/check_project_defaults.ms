@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Checks default values and synthesizes defaults for a type.
 import (
 	check_expr, check_expr_expected from "./check_expr.ms",

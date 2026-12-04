@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Registers a project's functions, methods, and extern signatures.
 import (
 	resolve_type_node from "./check_expr.ms",

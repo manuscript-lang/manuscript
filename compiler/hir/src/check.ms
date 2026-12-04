@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Public entry point for single-file AST -> packed SoA HIR type checking.
 import (
 	check_ast_impl from "./check_decl.ms",

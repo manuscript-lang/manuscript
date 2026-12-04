@@ -1,5 +1,3 @@
-// ms: allow_effect std.fs.read
-
 // Core expression, statement, block, call, and generic instantiation checker.
 import (
 	Bytes from "@std/bytes.ms",
