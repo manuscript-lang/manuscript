@@ -578,3 +578,59 @@ test "owned interface box and capturing closure populate owned_boxes and owned_c
 	)
 	expect_true(not adder_flow.owned_closures.is_empty())?
 }
+
+test "match on a move parameter takes ownership of payload bindings at last use" {
+	hir := checked("""
+		fn remap(move r String!String) String!String {
+			match r {
+				ok(value) => return ok(value)
+				error(cause) => return error(cause)
+			}
+		}
+	""")
+	flow := build(
+		hir,
+		hir.funcs[0],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	value := local(hir, 0, "value")
+	cause := local(hir, 0, "cause")
+	expect_equal(facts.alias[value.to_int()], value)?
+	expect_equal(facts.alias[cause.to_int()], cause)?
+	expect_true(not facts.taken.is_empty())?
+}
+
+test "match on a named local used after the match keeps payload as a view" {
+	hir := checked("""
+		fn peek(move r String!String) String!String {
+			var n = 0
+			match r {
+				ok(s) => n = s.length()
+				error(e) => n = e.length()
+			}
+			void n
+			return r
+		}
+	""")
+	flow := build(
+		hir,
+		hir.funcs[0],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	r := local(hir, 0, "r")
+	s := local(hir, 0, "s")
+	e := local(hir, 0, "e")
+	expect_equal(facts.alias[s.to_int()], r)?
+	expect_equal(facts.alias[e.to_int()], r)?
+	expect_true(facts.taken.is_empty())?
+}

@@ -296,6 +296,7 @@ type LowerFn {
 	loop_continues List[UInt32]
 	loop_exits List[UInt32]
 	drops_enabled Bool = false
+	owner_locals List[Bool] = []
 	drop_flags Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	move_nodes Map[UInt32, Bool] = Map[UInt32, Bool]()
 	skip_closes Map[UInt32, Bool] = Map[UInt32, Bool]()
@@ -581,6 +582,29 @@ fn var LowerFn.emit_drops_for(node UInt32, is_overwrite Bool, move span Span) Vo
 
 	for site in sites {
 		lid := site.local_id
+		if lid.to_int() >= self.func.local_types.length() { continue }
+
+		lty := self.func.local_types[lid.to_int()]
+		fid := if site.conditional {
+			self.drop_flags.get(lid) or MIR_NONE
+		} else {
+			MIR_NONE
+		}
+		_d := self.func.emit(self.cur, MOP_DROP, lty, lid, fid, span.clone())
+	}
+}
+
+fn var LowerFn.emit_arm_drops(node UInt32, lids List[UInt32], move span Span) Void {
+	if not self.drops_enabled or lids.is_empty() { return }
+
+	sites := self.exit_drops.get(node)
+	if sites == null { return }
+
+	for site in sites {
+		lid := site.local_id
+		if not lids.contains(
+			lid
+		) { continue }
 		if lid.to_int() >= self.func.local_types.length() { continue }
 
 		lty := self.func.local_types[lid.to_int()]
@@ -3481,6 +3505,8 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 
 		self.cur = arm_blk
 
+		var arm_took = false
+
 		for k in 0..bc {
 			lid := lids[k]
 			lty := self.func.local_types[lid.to_int()]
@@ -3524,7 +3550,23 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 					ext_v,
 					span.clone(),
 				)
+				self.set_drop_flag(lid, true, span.clone())
 			}
+
+			if (
+				lid.to_int() < self.owner_locals.length()
+				and self.owner_locals[lid.to_int()]
+			) {
+				arm_took = true
+			}
+		}
+
+		if (
+			arm_took
+			and hir.tag(scrut_h) == HK_LOCAL_GET
+			and self.move_nodes.contains(node)
+		) {
+			self.set_drop_flag(hir.lhs(scrut_h), false, span.clone())
 		}
 
 		if has_val {
@@ -3550,8 +3592,10 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 		}
 
 		if not self.func.is_terminated(self.cur) {
+			self.emit_arm_drops(node, lids, span.clone())
 			self.func.terminate(self.cur, MOP_JMP, merge_blk, 0, span.clone())
 		}
+
 		self.cur = next_blk
 	}
 
@@ -3602,6 +3646,7 @@ fn lower_one_func(
 		List[UInt32](),
 		List[UInt32](),
 		drops_enabled: enable_drops,
+		owner_locals: facts.owner_locals.clone(),
 		adapters: adapters.clone(),
 		unwinding_fns: unwinding_fns.clone(),
 		scalar_fns: scalar_fns.clone(),

@@ -193,6 +193,8 @@ export type Flow {
 	parts_kept List[Bool]
 	// Locals the compiler made for itself.
 	temps List[Bool]
+	// Match arm pattern bindings eligible to take a whole owned scrutinee.
+	match_binds List[Bool]
 	// Values handed back as the function's result.
 	returned List[UInt32]
 	// By local: the closure environment field it was read from, or -1.
@@ -1044,6 +1046,19 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		self.operand(lhs, USE_READ)
 
 		scrut := self.place_of(lhs)
+		scrut_root := if scrut != NO_PLACE {
+			self.flow.places.root(scrut)
+		} else {
+			NO_PLACE
+		}
+		if (
+			scrut != NO_PLACE
+			and scrut == scrut_root
+			and self.flow.temps[scrut_root.to_int()]
+		) {
+			self.flow.match_binds[scrut_root.to_int()] = true
+		}
+
 		valued := self.hir.ty(id) != TY_VOID
 		ex := rhs.to_int()
 		var at = ex + 1
@@ -1058,14 +1073,14 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			self.cur = arm
 			self.open_scope()
 
-			// A pattern binding views a named scrutinee, or takes from a fresh temp
-			// scrutinee (`match x.clone() { Help(t) => ... }`) via FE_BIND.
-			scrut_temp := (
+			// A pattern binding views a borrowed or still-used scrutinee, or takes
+			// ownership from a whole owned local scrutinee at its last use via FE_BIND.
+			can_bind := (
 				scrut != NO_PLACE
+				and scrut == scrut_root
 				and bc == 1
-				and self.flow.temps[
-					self.flow.places.root(scrut).to_int()
-				]
+				and not self.flow.kept[scrut_root.to_int()]
+				and not self.flow.parts_kept[scrut_root.to_int()]
 			)
 
 			for b in 0..bc {
@@ -1073,7 +1088,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				self.declare(bound)
 
 				if scrut != NO_PLACE and not self.flow.copies[bound.to_int()] {
-					kind := if scrut_temp { FE_BIND } else { FE_LOOK }
+					if can_bind { self.flow.match_binds[bound.to_int()] = true }
+
+					kind := if can_bind { FE_BIND } else { FE_LOOK }
 					self.flow.blocks[self.cur].events.append(
 						Event(kind, scrut, id, bound)
 					)
@@ -1854,6 +1871,7 @@ export fn build(
 					and func.local_temp[i]
 				)
 			),
+			func.local_types.map(t => false),
 			List[UInt32](),
 			func.local_types.map(t => -1),
 			func.local_types.map(t => -1),
