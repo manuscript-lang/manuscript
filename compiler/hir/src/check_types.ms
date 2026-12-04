@@ -41,6 +41,7 @@ import (
 	is_set_ty,
 	is_struct_ty,
 	list_idx,
+	make_nullable_ty,
 	map_idx,
 	nullable_inner,
 	resolve_primitive_type,
@@ -168,8 +169,10 @@ export fn infer_type_bindings(
 	ex := pt_ast.rhs(pt_node).to_int()
 
 	if name_id == 0 and ex + 1 < pt_ast.extra.length() {
-		// `T?` takes an optional or a plain `T`, which converts to it.
+		// `T?` takes a nullable or a plain `T`, which converts to it.
 		if pt_ast.extra[ex] == 2 {
+			if actual_ty == TY_NULL { return }
+
 			infer_type_bindings(
 				cx,
 				pt_ast,
@@ -218,9 +221,28 @@ export fn infer_type_bindings(
 	tname := pt_ast.strings.get(name_id).clone()
 
 	if tparam_set.contains(tname) {
-		if actual_ty == TY_NULL or actual_ty == TY_ANY { return }
+		if actual_ty == TY_ANY { return }
 
-		if not inferred.contains(tname) {
+		existing := inferred.get(tname)
+
+		if existing == null {
+			inferred[tname] = actual_ty
+			return
+		}
+
+		if existing == TY_NULL {
+			if actual_ty != TY_NULL {
+				inferred[tname] = make_nullable_ty(actual_ty)
+			}
+			return
+		}
+
+		if actual_ty == TY_NULL {
+			inferred[tname] = make_nullable_ty(existing)
+			return
+		}
+
+		if is_nullable_ty(actual_ty) and nullable_inner(actual_ty) == existing {
 			inferred[tname] = actual_ty
 		}
 		return
