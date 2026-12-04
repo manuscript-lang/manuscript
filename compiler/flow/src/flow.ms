@@ -1888,6 +1888,21 @@ export fn build(
 	closure_at UInt32,
 	fn_takes List[List[Bool]] = [],
 ) Flow {
+	var kept = (0..func.local_types.length()).map(i => is_kept_param(func, i))
+	var parts_kept = (0..func.local_types.length()).map(i => keeps_parts(func, i))
+
+	// Inside a closure body, parameter 0 (`__env`) holds the closure's captures and
+	// is kept by the closure across calls.
+	if (
+		closure_at != HIR_NONE
+		and not kept.is_empty()
+		and not func.param_names.is_empty()
+		and func.param_names[0] == "__env"
+	) {
+		kept[0] = true
+		parts_kept[0] = true
+	}
+
 	var b = Builder(
 		hir: hir,
 		func: func,
@@ -1897,8 +1912,8 @@ export fn build(
 			List[UInt32](),
 			func.local_types.map(t => type_copies(hir, t)),
 			func.local_mut.clone(),
-			(0..func.local_types.length()).map(i => is_kept_param(func, i)),
-			(0..func.local_types.length()).map(i => keeps_parts(func, i)),
+			kept,
+			parts_kept,
 			(0..func.local_types.length()).map(
 				i => (
 					i < func.local_temp.length()

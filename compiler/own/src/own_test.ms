@@ -1409,3 +1409,33 @@ test "synthesized struct close helpers emit no exit_drops on close temps" {
 
 	expect_true(checked >= 2)?
 }
+
+test "closure capturing list or string for List.contains passes while real move still errors" {
+	ok_src := """
+		fn has_any(have, want List[String]) Bool => want.any(item => have.contains(item))
+		fn has_str(xs List[String], needle String) Bool => xs.any(item => [item].contains(needle))
+	"""
+	ok_hir := check_ast(parse(0, ok_src))
+	expect_equal(ok_hir.diags.length(), 0)?
+
+	ok_own := check_ownership(ok_hir)
+	expect_equal(ok_own.diags.length(), 0)?
+
+	bad_src := """
+		fn take(move s String) Void {
+			void s
+		}
+
+		fn bad(xs List[String], needle String) Bool => xs.any(item => {
+			void item
+			take(needle)
+			return true
+		})
+	"""
+	bad_hir := check_ast(parse(0, bad_src))
+	expect_equal(bad_hir.diags.length(), 0)?
+
+	bad_own := check_ownership(bad_hir)
+	expect_equal(bad_own.diags.length(), 1)?
+	expect_true(bad_own.diags[0].message.contains("that captures it runs again"))?
+}
