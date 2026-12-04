@@ -3301,8 +3301,22 @@ fn is_call_line(ln String) Bool {
 }
 
 fn is_non_intrinsic_call(ln String) Bool {
+	if not is_call_line(ln) { return false }
 	if ln.contains("@llvm.") { return false }
-	return is_call_line(ln)
+	if (
+		ln.contains("@msrt_string_free(")
+		or ln.contains("@msrt_bytes_free(")
+		or ln.contains("@msrt_unwinding_pause(")
+		or ln.contains("@msrt_unwinding_resume(")
+		or ln.contains("@msrt_string_clone(")
+		or ln.contains("@msrt_string_concat(")
+		or ln.contains("@msrt_string_eq(")
+		or ln.contains("@msrt_int_to_string(")
+		or ln.contains("@ms_list_extend_grow(")
+		or ln.contains("@msrt_bytes_clone(")
+	) { return false }
+
+	return true
 }
 
 fn var DebugMeta.alloc_sp(
@@ -3482,6 +3496,10 @@ fn emit_func_with_dbg(
 		blk := f.blocks[b_idx]
 		lines.append(f"bb{b_idx}:")
 
+		var last_loc_file UInt32 = 4294967295
+		var last_loc_line = -1
+		var last_loc_scope = -1
+
 		for id in blk.insts {
 			before := lines.length()
 			emit_inst(module, f, f_idx, id, lines)
@@ -3517,7 +3535,15 @@ fn emit_func_with_dbg(
 							f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %{trap_lbl}), i32 {line}, i32 {file_off} \}",
 							line_scope,
 						)
-					} else {
+					} else if (
+						sp.file != last_loc_file
+						or line != last_loc_line
+						or line_scope != last_loc_scope
+					) {
+						last_loc_file = sp.file
+						last_loc_line = line
+						last_loc_scope = line_scope
+
 						site := dbg.site_seq
 						dbg.site_seq += 1
 
