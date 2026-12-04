@@ -55,6 +55,7 @@ fn argument(
 ) UInt32 {
 	var has_data = false
 	var has_valid_bound = false
+	var bound_names = List[String]()
 
 	for bound in info.bounds {
 		bname := ast.strings.get(ast.lhs(bound))
@@ -64,6 +65,9 @@ fn argument(
 		if bname == "Numeric" { return TY_INT }
 
 		if bname == "Data" { has_data = true }
+		if not bound_names.contains(bname) {
+			bound_names.append(bname.clone())
+		}
 
 		found := resolve_type_node(cx, ast, bound)
 		if found != TY_ERROR and found < TY_STRUCT_BASE { return found }
@@ -79,7 +83,11 @@ fn argument(
 		) { return found }
 	}
 
-	return type_variable(cx, info.name, mi, not has_valid_bound, is_data: has_data)
+	tv := type_variable(cx, info.name, mi, not has_valid_bound, is_data: has_data)
+	if not bound_names.is_empty() {
+		cx.bounded_var_declared_bounds[tv] = bound_names
+	}
+	return tv
 }
 
 export fn arguments(var cx Checker, ast Ast, decl UInt32, mi Int) List[UInt32] {

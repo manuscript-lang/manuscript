@@ -674,6 +674,29 @@ fn int_lit_exceeds_u64(raw String) Bool {
 	return unsigned_str_gt(raw, "18446744073709551615")
 }
 
+// Removes a provisional signed 64-bit range diagnostic at `lit_span` once the
+// literal is coerced to `UInt64`, so `check_int_lit_range` judges it against
+// `UInt64` bounds.
+fn cancel_i64_range_diag(var cx Checker, lit_span Span) Void {
+	var i = cx.hir.diags.length() - 1
+
+	while i >= 0 {
+		d := cx.hir.diags[i]
+		if (
+			d.code == "MS3070"
+			and d.span.start == lit_span.start
+			and d.span.end == lit_span.end
+			and d.span.file == lit_span.file
+			and d.message.starts_with(
+				"Int literal is outside signed 64-bit range"
+			)
+		) {
+			void cx.hir.diags.remove(i)
+		}
+		i -= 1
+	}
+}
+
 fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span) Void {
 	if expected == TY_INT { return }
 
@@ -899,8 +922,12 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 
 	if cx.hir.tag(node) == HK_INT_LIT and is_int_type(expected) {
 		v := cx.hir.ints[cx.hir.lhs(node).to_int()]
-		check_int_lit_range(cx, v, expected, span)
-		return cx.hir.add_node(HK_INT_LIT, expected, cx.hir.lhs(node), 0, span)
+		lit_span := cx.hir.spans[node.to_int()].clone()
+		if expected == TY_UINT64 {
+			cancel_i64_range_diag(cx, lit_span)
+		}
+		check_int_lit_range(cx, v, expected, lit_span)
+		return cx.hir.add_node(HK_INT_LIT, expected, cx.hir.lhs(node), 0, lit_span)
 	}
 
 	if cx.hir.tag(node) == HK_FLOAT_LIT and is_float_type(expected) {

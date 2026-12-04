@@ -30,12 +30,16 @@ test "lent slice, chars, and lines views are tracked across Result unwraps" {
 			return Page(xs.slice(0, 2).get())
 		}
 
-		fn keep_chars(hold text String) &List[String] {
+		fn keep_chars(text String) List[String] {
 			return text.chars()
 		}
 
-		fn keep_lines(hold text String) &List[String] {
+		fn keep_lines(text String) List[String] {
 			return text.lines()
+		}
+
+		fn borrowed_chars(hold text String) &List[String] {
+			return text.chars()
 		}
 
 		fn mutate_while_sliced() Int {

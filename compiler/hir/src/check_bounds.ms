@@ -150,6 +150,9 @@ export fn bounded_var_bounds(cx Checker, ty UInt32) List[String] {
 	var out = List[String]()
 	if not is_bounded_type_var(cx, ty) { return out }
 
+	direct := cx.bounded_var_declared_bounds.get(ty)
+	if direct != null and not direct.is_empty() { return direct.clone() }
+
 	sid := struct_idx(ty)
 	tname := cx.hir.structs[sid].name.clone()
 

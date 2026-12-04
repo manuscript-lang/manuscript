@@ -195,6 +195,34 @@ export fn emit_str_method(
 		)
 	}
 
+	if mname == "count" and argc == 1 {
+		part := args[0]
+		return cx.extern_runtime_call(
+			"msrt_string_count",
+			[TY_STRING, TY_STRING],
+			TY_INT,
+			[recv_val, part],
+			span,
+		)
+	}
+
+	if mname == "normalize" and argc >= 1 and argc <= 2 {
+		form_arg := args[0]
+		opt_int_ty := make_nullable_ty(TY_INT)
+		max_arg := if argc == 2 {
+			coerce_expr(cx, args[1], opt_int_ty, span.clone())
+		} else {
+			cx.hir.add_node(HK_NULL, opt_int_ty, 0, 0, span.clone())
+		}
+		return cx.extern_runtime_call(
+			"msrt_string_normalize",
+			[TY_STRING, TY_STRING, opt_int_ty],
+			cx.make_result_ty(TY_STRING),
+			[recv_val, form_arg, max_arg],
+			span,
+		)
+	}
+
 	if mname == "repeat" and argc == 1 {
 		cnt := args[0]
 		return cx.extern_runtime_call(
