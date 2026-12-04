@@ -12,7 +12,7 @@ import (
 	TY_VOID,
 	is_nullable_ty,
 	nullable_inner from "@hir/types.ms",
-	Diagnostic from "@syntax/span.ms",
+	Diagnostic, Span from "@syntax/span.ms",
 )
 
 // Per-local ownership state lattice (monotonic under join).
@@ -88,4 +88,81 @@ export type OwnResult {
 	diags List[Diagnostic]
 	// By function id: whether a call may park the task or post a fault.
 	parks List[Bool] = []
+}
+
+fn is_ident_byte(b UInt8) Bool => (
+	(b >= 97 and b <= 122)
+	or (b >= 65 and b <= 90)
+	or (b >= 48 and b <= 57)
+	or b == 95
+)
+
+// Finds the span of parameter `pname` inside `fn_span`'s parameter list, falling
+// back to `fn_span` when source text is unavailable.
+export fn param_span(sources List[String], fn_span Span, pname String) Span {
+	file_idx := fn_span.file.to_int()
+	if file_idx >= sources.length() or pname.is_empty() { return fn_span.clone() }
+
+	src := sources[file_idx]
+	bytes := src.as_bytes()
+	n := bytes.length()
+	var i = fn_span.start.to_int()
+	if i < 0 or i >= n { return fn_span.clone() }
+
+	// Advance to the opening '(' of the parameter list.
+	while i < n and bytes[i] != 40 and bytes[i] != 123 { i += 1 }
+	if i >= n or bytes[i] != 40 { return fn_span.clone() }
+
+	i += 1
+
+	pbytes := pname.as_bytes()
+	plen := pbytes.length()
+	var depth = 1
+
+	while i < n and depth > 0 {
+		ch := bytes[i]
+
+		if ch == 40 {
+			depth += 1
+			i += 1
+			continue
+		}
+
+		if ch == 41 {
+			depth -= 1
+			i += 1
+			continue
+		}
+
+		if depth == 1 and i + plen <= n {
+			prev_ok := i == 0 or not is_ident_byte(bytes[i - 1])
+			next_ok := i + plen == n or not is_ident_byte(bytes[i + plen])
+
+			if prev_ok and next_ok {
+				var matched = true
+
+				for k in 0..plen {
+					if bytes[i + k] != pbytes[k] {
+						matched = false
+						break
+					}
+				}
+
+				if matched {
+					return Span(
+						file: fn_span.file,
+						start: i.to_uint32() or fn_span.start,
+						end: (
+							i
+							+ plen
+						).to_uint32() or fn_span.end,
+					)
+				}
+			}
+		}
+
+		i += 1
+	}
+
+	return fn_span.clone()
 }
