@@ -12,7 +12,12 @@ import (
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret from "./cl_ffi.ms",
-	described_count, described_kinds, is_desc_kind from "@mir/described.ms",
+	described_count,
+	described_kinds,
+	is_desc_kind,
+	is_raw_record,
+	kind_span,
+	result_in_place from "@mir/described.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
@@ -456,7 +461,18 @@ export fn declare_thunk_sig(c UInt64, module MirModule, mf MirFunc) UInt32 {
 	return sig
 }
 
-// Extern "C" / msrt_* / msstd_* signature matching emit_llvm.ms:1950-2013.
+fn declare_raw_nullable_params(c UInt64, sig, nty UInt32) Void {
+	inner_id := nty - MIR_TY_NULLABLE_BASE
+	ms_cl_sig_param(c, sig, CL_I8, CL_EXT_NONE)
+
+	if is_extern_direct(inner_id) {
+		ms_cl_sig_param(c, sig, cl_scalar_ty(inner_id), CL_EXT_NONE)
+	} else {
+		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+	}
+}
+
+// Extern "C" / msrt_* / msstd_* signature matching emit_llvm.ms.
 export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 	sig := ms_cl_sig_new(c)
 	kinds := described_kinds(module, f.name)
@@ -473,13 +489,20 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 			ki += 1
 		}
 
+		raw_record := is_raw_record(kinds, ki, limit, pty)
+		span := kind_span(module, kinds, ki, limit, pty)
 		by_address := (
 			ki < limit
 			and (kinds[ki] == NS_ADDR_MUT or kinds[ki] == NS_ADDR_IN)
 		)
-		if ki < limit { ki += 1 }
+		ki += span
 
-		if (
+		if raw_record {
+			st := module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()]
+			for fty in st.field_types {
+				declare_raw_nullable_params(c, sig, fty)
+			}
+		} else if (
 			by_address
 			or (
 				pty >= MIR_TY_FN_BASE
@@ -493,14 +516,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		} else if is_extern_direct(pty) {
 			ms_cl_sig_param(c, sig, cl_scalar_ty(pty), CL_EXT_NONE)
 		} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
-			inner_id := pty - MIR_TY_NULLABLE_BASE
-			ms_cl_sig_param(c, sig, CL_I8, CL_EXT_NONE)
-
-			if is_extern_direct(inner_id) {
-				ms_cl_sig_param(c, sig, cl_scalar_ty(inner_id), CL_EXT_NONE)
-			} else {
-				ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
-			}
+			declare_raw_nullable_params(c, sig, pty)
 		} else {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		}
@@ -530,7 +546,9 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		if ok_id != MIR_TY_VOID {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		}
-		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		if not result_in_place(kinds) {
+			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+		}
 		ms_cl_sig_ret(c, sig, CL_I8, CL_EXT_NONE)
 		return sig
 	}

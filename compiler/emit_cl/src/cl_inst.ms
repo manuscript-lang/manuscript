@@ -158,7 +158,10 @@ import (
 	described_type,
 	is_collection_desc,
 	is_collection_ty,
-	native_symbol from "@mir/described.ms",
+	is_raw_record,
+	kind_span,
+	native_symbol,
+	result_in_place from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -1828,6 +1831,30 @@ fn call_native(
 	return ms_cl_call_indirect(b, sig, ms_cl_func_addr(b, callee_id), args, nrets)
 }
 
+fn append_raw_nullable_arg(
+	b UInt64,
+	module MirModule,
+	nty,
+	ptr UInt32,
+	var cargs List[UInt32],
+) Void {
+	inner_id := nty - MIR_TY_NULLABLE_BASE
+	lay := type_layout(module, nty)
+	has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, ptr, 0)
+	cargs.append(has)
+
+	if is_extern_direct(inner_id) {
+		iv := load_val(b, module, inner_id, ptr, lay.offsets[1])
+		cargs.append(iv)
+	} else if is_int_record(module, inner_id) {
+		// A record of one `Int` (`Duration?`) passes that `Int`.
+		word := ptr_add_const(b, ptr, lay.offsets[1])
+		cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, word, 0))
+	} else {
+		cargs.append(ptr_add_const(b, ptr, lay.offsets[1]))
+	}
+}
+
 fn emit_extern_call(
 	module MirModule,
 	f MirFunc,
@@ -1895,13 +1922,23 @@ fn emit_extern_call(
 
 		if coll_ty == MIR_TY_VOID and is_collection_ty(pty) { coll_ty = pty }
 
+		raw_record := is_raw_record(kinds, ki, limit, pty)
+		span := kind_span(module, kinds, ki, limit, pty)
 		by_address := (
 			ki < limit
 			and (kinds[ki] == NS_ADDR_MUT or kinds[ki] == NS_ADDR_IN)
 		)
-		if ki < limit { ki += 1 }
+		ki += span
 
-		if pty >= MIR_TY_FN_BASE and pty < MIR_TY_NULLABLE_BASE and not is_var {
+		if raw_record {
+			st := module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()]
+			st_lay := type_layout(module, pty)
+
+			for fi in 0..st.field_types.length() {
+				f_ptr := ptr_add_const(b, av, st_lay.offsets[fi])
+				append_raw_nullable_arg(b, module, st.field_types[fi], f_ptr, cargs)
+			}
+		} else if pty >= MIR_TY_FN_BASE and pty < MIR_TY_NULLABLE_BASE and not is_var {
 			cargs.append(emit_native_closure(b, rt, av))
 		} else if by_address and pty == MIR_TY_VOID {
 			// A `Void` value has no bits; the native copies a word of zeros.
@@ -1919,21 +1956,7 @@ fn emit_extern_call(
 		} else if is_extern_direct(pty) {
 			cargs.append(av)
 		} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
-			inner_id := pty - MIR_TY_NULLABLE_BASE
-			lay := type_layout(module, pty)
-			has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, av, 0)
-			cargs.append(has)
-
-			if is_extern_direct(inner_id) {
-				iv := load_val(b, module, inner_id, av, lay.offsets[1])
-				cargs.append(iv)
-			} else if is_int_record(module, inner_id) {
-				// A record of one `Int` (`Duration?`) passes that `Int`.
-				word := ptr_add_const(b, av, lay.offsets[1])
-				cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, word, 0))
-			} else {
-				cargs.append(ptr_add_const(b, av, lay.offsets[1]))
-			}
+			append_raw_nullable_arg(b, module, pty, av, cargs)
 		} else {
 			cargs.append(av)
 		}
@@ -2012,13 +2035,15 @@ fn emit_extern_call(
 		} else {
 			lay
 		}
-		cargs.append(
-			if is_failure {
-				ptr_add_const(b, err_ptr, failure_lay.offsets[1])
-			} else {
-				err_ptr
-			}
-		)
+		if not result_in_place(kinds) {
+			cargs.append(
+				if is_failure {
+					ptr_add_const(b, err_ptr, failure_lay.offsets[1])
+				} else {
+					err_ptr
+				}
+			)
+		}
 
 		rets := call_native(b, module, rt, callee, callee_id, described, cargs, 1)
 
