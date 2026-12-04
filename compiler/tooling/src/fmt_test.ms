@@ -1,10 +1,12 @@
 // ms: allow_effect std.fs.read
 import (
 	list, read_file from "@std/os/fs.ms",
+	from_scalars from "@std/string.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	format_source from "./fmt.ms",
 	drop_redundant_labels, format_drop_labels_error from "./fmt_labels.ms",
+	fmt_find_marker from "./fmt_mask.ms",
 	fmt_document, format_file_outcome from "./fmt_report.ms",
 	fmt_slice, fmt_split_lines from "./fmt_text.ms",
 	render from "./json_document.ms",
@@ -452,4 +454,16 @@ test "a void statement is one statement when blocks are paragraphed" {
 test "a nested fn with a body and a destructuring binding are paragraphs like C" {
 	src := "fn a(red Int) Int {\n\tlevels := [0, 95]\n\n\tfn nearest(value Int) Int {\n\t\tvar best = 0\n\t\tbest += value\n\t\treturn best\n\t}\n\n\treturn nearest(red)\n}\n\nfn b(x Int) Int {\n\t{value, source} := draw(x)\n\tfraction := value / 2\n\tspan := x - 1\n\treturn span\n}\n"
 	expect_equal(format_source(src).text, src)?
+}
+
+test "a text that holds every private-use scalar still gets a marker it does not hold" {
+	var scalars = List[Int]()
+	for cp in 0xE000..0xF900 {
+		scalars.append(cp)
+	}
+
+	text := from_scalars(scalars).get_or("")
+	marker := fmt_find_marker(text)
+	expect_true(not marker.is_empty())?
+	expect_true(not text.contains(marker))?
 }

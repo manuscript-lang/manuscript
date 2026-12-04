@@ -166,19 +166,12 @@ export fn fmt_find_marker(text String) String {
 		cp += 1
 	}
 
+	// Every private-use scalar is taken: lengthen the marker until the text no longer
+	// holds it, which a finite text always reaches.
 	base := from_scalars([0xE000]).get_or("")
-	var idx = 0
-
-	while idx < 1000000 {
-		cand := f"{base}{idx}{base}"
-		if not text.contains(cand) {
-			return cand
-		}
-
-		idx += 1
-	}
-
-	return base
+	var marker = base.clone()
+	while text.contains(marker) { marker = f"{marker}{base}" }
+	return marker
 }
 
 fn has_code_after_on_line(src String, offset Int) Bool {
