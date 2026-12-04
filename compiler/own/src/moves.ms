@@ -204,14 +204,16 @@ export fn is_bound_method(hir HirModule, closure_node UInt32) Bool {
 	return fid < hir.funcs.length() and hir.funcs[fid].name.starts_with("__bm_")
 }
 
-export fn is_promise_call(hir HirModule, node UInt32) Bool {
-	if node == HIR_NONE or hir.tag(node) != HK_CALL { return false }
+fn is_promise_ty(hir HirModule, ty UInt32) Bool => (
+	is_struct_ty(ty)
+	and declared_name(hir.structs[struct_idx(ty)].name) == "Promise"
+)
 
-	ty := hir.ty(node)
-	return (
-		is_struct_ty(ty)
-		and declared_name(hir.structs[struct_idx(ty)].name) == "Promise"
-	)
+export fn is_promise_call(hir HirModule, node UInt32) Bool {
+	if node == HIR_NONE or hir.tag(
+		node
+	) != HK_CALL { return false }
+	return is_promise_ty(hir, hir.ty(node))
 }
 
 export fn unwrap_local(hir HirModule, node UInt32) Int {
@@ -556,21 +558,29 @@ export fn check_moves(
 			}
 		}
 
-		for cl in escaping_closures {
-			for cap in closure_captures(hir, cl) {
-				clo := unwrap_local(hir, cap)
+		// A function returning Promise[T] lets its caller's promise-escape analysis
+		// govern the closure's captures rather than requiring `move` on the callback.
+		if not is_promise_ty(hir, func.ret_type) {
+			for cl in escaping_closures {
+				for cap in closure_captures(hir, cl) {
+					clo := unwrap_local(hir, cap)
 
-				if (
-					clo >= 0
-					and clo < func.param_names.length()
-					and is_fn_ty(func.param_types[clo])
-				) {
-					is_var := (
-						clo < func.param_is_var.length()
-						and func.param_is_var[clo]
-					)
-					mode := if clo < func.param_modes.length() { func.param_modes[clo] } else { 0 }
-					if not is_var and mode != 1 { kept_params.add(clo) }
+					if (
+						clo >= 0
+						and clo < func.param_names.length()
+						and is_fn_ty(func.param_types[clo])
+					) {
+						is_var := (
+							clo < func.param_is_var.length()
+							and func.param_is_var[clo]
+						)
+						mode := if clo < func.param_modes.length() {
+							func.param_modes[clo]
+						} else {
+							0
+						}
+						if not is_var and mode != 1 { kept_params.add(clo) }
+					}
 				}
 			}
 		}
