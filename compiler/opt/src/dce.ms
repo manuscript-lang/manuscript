@@ -52,18 +52,15 @@ import (
 	MOP_STR_JOIN,
 	MOP_STR_LAST_INDEX_OF,
 	MOP_STR_LINES,
-	MOP_STR_LINE_AT,
 	MOP_STR_LOWER,
 	MOP_STR_PARSE_INT,
 	MOP_STR_REPLACE,
-	MOP_STR_SCALAR_AT,
 	MOP_STR_SCALAR_LEN,
 	MOP_STR_SCALAR_TEXT,
 	MOP_STR_SPLIT,
 	MOP_STR_SPLIT_AT,
 	MOP_STR_SPLIT_FRAME,
 	MOP_STR_TRIM,
-	MOP_STR_VIEW,
 	MOP_STR_VIEW_BYTES,
 	MOP_SUB,
 	MOP_VALUE_COPY,
@@ -92,7 +89,6 @@ export fn is_pure_op(op UInt8) Bool {
 		or (op >= MOP_RES_UNWRAP_ERR and op <= MOP_LIST_NEW)
 		or op == MOP_LIST_LEN
 		or op == MOP_LIST_NEW_CAP
-		or op == MOP_STR_VIEW
 		or op == MOP_STR_VIEW_BYTES
 		or op == MOP_LIST_JOIN
 		or op == MOP_LIST_CLONE
@@ -113,10 +109,8 @@ export fn is_pure_op(op UInt8) Bool {
 		or op == MOP_BYTES_DECODE_UTF8
 		or op == MOP_BYTES_INDEX_OF_BYTE
 		or op == MOP_STR_PARSE_INT
-		or op == MOP_STR_SCALAR_AT
 		or op == MOP_STR_SCALAR_TEXT
 		or op == MOP_STR_LINES
-		or op == MOP_STR_LINE_AT
 		or op == MOP_STR_LAST_INDEX_OF
 		or op == MOP_STR_SCALAR_LEN
 		or op == MOP_STR_INDEX_OF
