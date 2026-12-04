@@ -7,8 +7,7 @@
 
 
 enum {
-  SD_INSERTION_MAX = 12, /* the fallback merge sort inserts slices this short */
-  SD_SMALL = 20          /* slices at most this long are sorted by insertion */
+  SD_SMALL = 20 /* slices at most this long are sorted by insertion */
 };
 
 /* Emits straight-line and structured code for the helpers of one sort. */
