@@ -46,11 +46,21 @@ fn type_variable(
 // What a type parameter stands for: the first primitive of its bound (or `Int` for
 // `Numeric`), else the first interface it must implement (its members are what the body
 // may use), else a type variable carrying whether it has `Data` or no bounds.
-fn argument(var cx Checker, ast Ast, info TypeParamInfo, mi Int) UInt32 {
+fn argument(
+	var cx Checker,
+	ast Ast,
+	info TypeParamInfo,
+	tparam_names Set[String],
+	mi Int,
+) UInt32 {
 	var has_data = false
+	var has_valid_bound = false
 
 	for bound in info.bounds {
 		bname := ast.strings.get(ast.lhs(bound))
+		if tparam_names.contains(bname) { continue }
+
+		has_valid_bound = true
 		if bname == "Numeric" { return TY_INT }
 
 		if bname == "Data" { has_data = true }
@@ -60,17 +70,25 @@ fn argument(var cx Checker, ast Ast, info TypeParamInfo, mi Int) UInt32 {
 	}
 
 	for bound in info.bounds {
+		bname := ast.strings.get(ast.lhs(bound))
+		if tparam_names.contains(bname) { continue }
+
 		found := resolve_type_node(cx, ast, bound)
 		if found != TY_ERROR and cx.iface_types.contains(
 			found
 		) { return found }
 	}
 
-	return type_variable(cx, info.name, mi, info.bounds.is_empty(), is_data: has_data)
+	return type_variable(cx, info.name, mi, not has_valid_bound, is_data: has_data)
 }
 
 fn arguments(var cx Checker, ast Ast, decl UInt32, mi Int) List[UInt32] {
-	return ast.type_param_info(decl).map(info => argument(cx, ast, info, mi))
+	infos := ast.type_param_info(decl)
+	var tparam_names = Set[String]()
+	for info in infos {
+		tparam_names.add(info.name.clone())
+	}
+	return infos.map(info => argument(cx, ast, info, tparam_names, mi))
 }
 
 // Whether a function was made from a generic: its substitution names a type

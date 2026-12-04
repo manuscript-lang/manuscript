@@ -6,7 +6,9 @@ import (
 	begin_alias,
 	finish_alias,
 	resolved_alias from "./check_alias.ms",
+	bounded_var_bounds,
 	hashable,
+	is_bounded_type_var,
 	missing_member_parameter,
 	not_hashable,
 	report_unmet_type_bounds,
@@ -59,6 +61,7 @@ import (
 	Checker from "./check_state.ms",
 	builtin_type_args,
 	coerce_expr,
+	generic_arg_shape_mismatch,
 	infer_type_bindings,
 	int_lit_exceeds_i64,
 	intern_set_ty,
@@ -1326,6 +1329,15 @@ fn is_generic_method_value(cx Checker, tty UInt32, fname String) Bool {
 	return rargs.length() < tparams.length()
 }
 
+fn bound_member_span(span Span, fname String) Span {
+	flen := fname.length().to_uint32() or 0
+	if span.end >= flen and span.end - flen >= span.start {
+		return Span(span.file, span.end - flen, span.end)
+	}
+
+	return span.clone()
+}
+
 fn try_bound_method(
 	var cx Checker,
 	ast Ast,
@@ -1370,7 +1382,7 @@ fn try_bound_method(
 			} else {
 				if self_is_var {
 					cx.report(
-						span.clone(),
+						bound_member_span(span, fname),
 						"MS3000",
 						"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
 					)
@@ -1565,7 +1577,7 @@ fn try_bound_method(
 
 	if (fname == "for_each" and (is_list_ty(tty) or is_map_ty(tty) or is_set_ty(tty))) {
 		cx.report(
-			span.clone(),
+			bound_member_span(span, fname),
 			"MS3000",
 			"this method takes a callback that can change the receiver's elements, so it cannot be used as a value; call it, or write a closure",
 		)
@@ -1592,7 +1604,7 @@ fn try_bound_method(
 		if not dpv.is_empty() and dpv[0] {
 			if check_lvalue_ptr(cx, ast, target_ast, span.clone()) == HIR_NONE {
 				cx.report(
-					span.clone(),
+					bound_member_span(span, fname),
 					"MS3000",
 					"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
 				)
@@ -1620,7 +1632,7 @@ fn try_bound_method(
 
 		if env_init == HIR_NONE {
 			cx.report(
-				span.clone(),
+				bound_member_span(span, fname),
 				"MS3000",
 				"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
 			)
@@ -1921,7 +1933,7 @@ fn match_receiver_patterns(
 	for pi in 0..patterns.length() {
 		if pi >= targs.length() { return null }
 
-		infer_type_bindings(
+		void infer_type_bindings(
 			cx,
 			mast,
 			mod_id,
@@ -2180,7 +2192,7 @@ fn enum_case_instance(
 	for k in 0..args.length() {
 		if k >= payloads.length() { break }
 
-		infer_type_bindings(
+		void infer_type_bindings(
 			cx,
 			mast,
 			mi,
@@ -2906,7 +2918,7 @@ fn bind_from_lambda(
 		return true
 	}
 
-	infer_type_bindings(cx, callee_ast, mi, pt_node, lam_ty, tparam_set, inferred)
+	void infer_type_bindings(cx, callee_ast, mi, pt_node, lam_ty, tparam_set, inferred)
 	return false
 }
 
@@ -3337,6 +3349,7 @@ fn infer_generic_fn_call(
 	cex := callee_ast.rhs(decl).to_int()
 	pcount := callee_ast.extra[cex + 2].to_int()
 	argc := call_ast.extra[call_ex].to_int()
+	var provided = (0..pcount).map(_k => false)
 	var inferred = Map[String, UInt32]()
 	var lambda_args = List[UInt32]()
 	var lambda_nodes = List[UInt32]()
@@ -3378,6 +3391,8 @@ fn infer_generic_fn_call(
 		}
 
 		if slot < 0 or slot >= pcount { continue }
+
+		provided[slot] = true
 
 		pt_node := read_fn_param_type_node(callee_ast, cex, pcount, slot)
 		if pt_node == AST_NONE { continue }
@@ -3444,11 +3459,71 @@ fn infer_generic_fn_call(
 			continue
 		}
 
-		if (cx.has_error_ty(aty) or is_uninstantiated_generic_struct(cx, aty)) {
+		if cx.has_error_ty(aty) {
+			if (
+				call_span != null
+				and is_fn_ty(aty)
+				and callee_ast.tag(pt_node) == NK_TYPE_FN
+				and infer_type_bindings(
+					cx,
+					callee_ast,
+					mi,
+					pt_node,
+					aty,
+					tparam_set,
+					inferred,
+				)
+			) {
+				cx.report(
+					call_ast.span(raw_a).clone(),
+					"MS3080",
+					"conflicting generic inference; arguments imply different types for one type parameter, so make them the same type or give type arguments explicitly, e.g. f[Int](...)",
+				)
+			}
 			continue
 		}
 
-		infer_type_bindings(cx, callee_ast, mi, pt_node, aty, tparam_set, inferred)
+		if is_uninstantiated_generic_struct(cx, aty) {
+			continue
+		}
+
+		if (
+			call_span != null
+			and generic_arg_shape_mismatch(
+				callee_ast,
+				pt_node,
+				aty,
+				tparam_set,
+			)
+		) {
+			wanted := format_ast_type(callee_ast, pt_node)
+			cx.report(
+				call_ast.span(val_a).clone(),
+				"MS3001",
+				f"expected {wanted}, found {type_show(cx.hir, aty)}; the argument must be a {wanted}, and the type variables are inferred from it",
+			)
+			arg_failed = true
+			continue
+		}
+
+		if (
+			infer_type_bindings(
+				cx,
+				callee_ast,
+				mi,
+				pt_node,
+				aty,
+				tparam_set,
+				inferred,
+			)
+			and call_span != null
+		) {
+			cx.report(
+				call_ast.span(raw_a).clone(),
+				"MS3080",
+				"conflicting generic inference; arguments imply different types for one type parameter, so make them the same type or give type arguments explicitly, e.g. f[Int](...)",
+			)
+		}
 	}
 
 	if expected_ret != TY_ERROR {
@@ -3460,7 +3535,7 @@ fn infer_generic_fn_call(
 		if missing {
 			ret_node := read_fn_ret_node(callee_ast, cex, pcount)
 			if ret_node != AST_NONE {
-				infer_type_bindings(
+				void infer_type_bindings(
 					cx,
 					callee_ast,
 					mi,
@@ -3508,6 +3583,29 @@ fn infer_generic_fn_call(
 		}
 	}
 
+	var missing_required = false
+
+	for pi in 0..pcount {
+		if provided[pi] { continue }
+		if read_fn_param_default(callee_ast, cex, pcount, pi) != AST_NONE { continue }
+
+		pt_n := read_fn_param_type_node(callee_ast, cex, pcount, pi)
+		is_opt := (
+			pt_n != AST_NONE
+			and callee_ast.tag(pt_n) == NK_TYPE_REF
+			and callee_ast.lhs(pt_n) == 0
+			and callee_ast.rhs(
+				pt_n
+			).to_int() + 1 < callee_ast.extra.length()
+			and callee_ast.extra[callee_ast.rhs(pt_n).to_int()] == 2
+		)
+
+		if not is_opt {
+			missing_required = true
+			break
+		}
+	}
+
 	// An argument that already failed explains an unbound type argument.
 	// An expected type that is itself in error, or a function whose own result type is
 	// unknown, says nothing about the type arguments.
@@ -3515,6 +3613,7 @@ fn infer_generic_fn_call(
 		call_span != null
 		and not unbound.is_empty()
 		and not arg_failed
+		and not missing_required
 		and cx.current_ret != TY_ERROR
 		and (expected_ret == TY_ERROR or not cx.has_error_ty(expected_ret))
 	) {
@@ -3637,7 +3736,7 @@ fn infer_generic_struct(
 		if not had_err and arg_h != HIR_NONE and aty != TY_ERROR {
 			prechecked[ai] = arg_h
 		}
-		infer_type_bindings(cx, decl_ast, mi, ft_node, aty, tparam_set, inferred)
+		void infer_type_bindings(cx, decl_ast, mi, ft_node, aty, tparam_set, inferred)
 	}
 
 	var targs = List[UInt32]()
@@ -4890,7 +4989,7 @@ fn check_error_builtin(
 	} else if is_result_ty(cx.current_ret) {
 		cx.current_ret
 	} else {
-		cx.intern_result_ty(TY_VOID, arg_ty)
+		cx.intern_result_ty(TY_NEVER, arg_ty)
 	}
 	coerced := if arg0 != HIR_NONE and is_result_ty(rty) {
 		coerce_expr(cx, arg0, cx.result_err(rty), span.clone())
@@ -6151,6 +6250,32 @@ fn check_member_call(
 
 		report_unknown_member(cx, span.clone(), rty, mname, unmet: unmet.clone())
 		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+	}
+
+	if is_bounded_type_var(cx, rty) {
+		bnds := bounded_var_bounds(cx, rty)
+		has_eq := bnds.any(
+			b => b == "Equal" or b == "Comparable" or b == "Hashable" or b == "Data"
+		)
+		has_cmp := bnds.any(b => b == "Comparable")
+		has_hash := bnds.any(b => b == "Hashable")
+		has_str := bnds.any(b => b == "Stringable")
+		has_close := bnds.any(b => b == "Closeable")
+		if mname == "equals" and has_eq {
+			return cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span)
+		}
+		if mname == "compare" and has_cmp {
+			return cx.hir.add_node(HK_INT_LIT, TY_INT, 0, 0, span)
+		}
+		if mname == "hash" and has_hash {
+			return cx.hir.add_node(HK_INT_LIT, TY_INT, 0, 0, span)
+		}
+		if mname == "to_string" and has_str {
+			return cx.hir.add_node(HK_NULL, TY_STRING, 0, 0, span)
+		}
+		if mname == "close" and has_close {
+			return cx.hir.add_node(HK_NULL, TY_VOID, 0, 0, span)
+		}
 	}
 
 	if is_struct_ty(rty) {
@@ -8724,6 +8849,17 @@ fn resolve_call_args(
 				span.clone(),
 				param_names[p_idx],
 				type_show(cx.hir, param_types[p_idx]),
+				callee_name,
+			)
+		} else if param_types[p_idx] != TY_ERROR {
+			report_missing_argument(
+				cx,
+				span.clone(),
+				param_names[p_idx],
+				type_show(cx.hir, param_types[p_idx]).replace(
+					"<error>",
+					"_",
+				),
 				callee_name,
 			)
 		}

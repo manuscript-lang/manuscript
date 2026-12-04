@@ -50,6 +50,7 @@ import (
 	NK_FN_DECL,
 	NK_INTERFACE_DECL,
 	NK_TYPE_DECL,
+	NK_TYPE_FN,
 	NK_TYPE_REF from "@syntax/ast.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	Span from "@syntax/span.ms",
@@ -59,6 +60,78 @@ EXTERN_CROSSES String := "sized numbers, Bool, String, Bytes, extern types this 
 MAX_CALLBACK_PARAMS Int := 6
 MAX_FUNCTION_PARAMS Int := 32
 MAX_FUNCTION_TYPE_PARAMS Int := 16
+
+fn method_name_start(source String, recv_start UInt32) UInt32 {
+	bytes := source.view_bytes()
+	n := bytes.length()
+	var i = recv_start.to_int()
+	var depth = 0
+
+	while i < n {
+		c := bytes.get(i)
+
+		if c == 91 {
+			depth += 1
+		} else if c == 93 and depth > 0 {
+			depth -= 1
+		} else if c == 46 and depth == 0 {
+			return (i + 1).to_uint32() or recv_start
+		} else if (c == 40 or c == 10) and depth == 0 {
+			break
+		}
+
+		i += 1
+	}
+
+	return recv_start
+}
+
+fn type_node_has_nested_self(ast Ast, node UInt32, top_level Bool) Bool {
+	if node == AST_NONE { return false }
+
+	tag := ast.tag(node)
+
+	if tag == NK_TYPE_FN {
+		fex := ast.lhs(node).to_int()
+		pc := ast.extra[fex].to_int()
+		for k in 0..pc {
+			if type_node_has_nested_self(ast, ast.extra[fex + 1 + k], false) {
+				return true
+			}
+		}
+		return type_node_has_nested_self(ast, ast.rhs(node), false)
+	}
+
+	if tag != NK_TYPE_REF { return false }
+
+	name_id := ast.lhs(node)
+	ex := ast.rhs(node).to_int()
+
+	if name_id == 0 and ex + 1 < ast.extra.length() {
+		kind := ast.extra[ex]
+		if type_node_has_nested_self(ast, ast.extra[ex + 1], false) { return true }
+		if kind == 3 and ex + 2 < ast.extra.length() {
+			return type_node_has_nested_self(ast, ast.extra[ex + 2], false)
+		}
+
+		return false
+	}
+
+	if name_id != 0 and ast.strings.get(name_id) == "Self" {
+		return not top_level
+	}
+
+	if name_id != 0 and ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
+		tc := ast.extra[ex + 1].to_int()
+		for k in 0..tc {
+			if type_node_has_nested_self(ast, ast.extra[ex + 2 + k], false) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
 
 fn declares_nominal_name(ast Ast, name String) Bool {
 	for d in ast.decls {
@@ -239,7 +312,7 @@ fn check_fn_decl_limits(
 		f := mod.ast.span(decl).file
 
 		if is_method {
-			ns := mod.ast.name_span(decl).start
+			ns := method_name_start(mod.source, mod.ast.name_span(decl).start)
 			cx.report(
 				Span(f, ns, ns),
 				"MS3000",
@@ -630,10 +703,20 @@ export fn register_project_funcs(
 						}
 
 						if pt_node != AST_NONE and not mod.is_stdlib {
-							if names_unknowns {
-								check_type_node_unknowns(cx, mod.ast, pt_node)
+							if type_node_has_nested_self(mod.ast, pt_node, true) {
+								cx.report(
+									mod.ast.name_span(
+										mdecl
+									),
+									"MS3000",
+									"Self can only be a whole parameter or result type of an interface operation; write 'other: Self', not 'List[Self]'",
+								)
+							} else {
+								if names_unknowns {
+									check_type_node_unknowns(cx, mod.ast, pt_node)
+								}
+								check_type_node_value_types(cx, mod.ast, pt_node)
 							}
-							check_type_node_value_types(cx, mod.ast, pt_node)
 						}
 
 						mpnames.append(pn)
@@ -645,10 +728,20 @@ export fn register_project_funcs(
 					mret_node := read_fn_ret_node(mod.ast, mex, mpcount)
 
 					if mret_node != AST_NONE and not mod.is_stdlib {
-						if names_unknowns {
-							check_type_node_unknowns(cx, mod.ast, mret_node)
+						if type_node_has_nested_self(mod.ast, mret_node, true) {
+							cx.report(
+								mod.ast.name_span(
+									mdecl
+								),
+								"MS3000",
+								"Self can only be a whole parameter or result type of an interface operation; write 'other: Self', not 'List[Self]'",
+							)
+						} else {
+							if names_unknowns {
+								check_type_node_unknowns(cx, mod.ast, mret_node)
+							}
+							check_type_node_value_types(cx, mod.ast, mret_node)
 						}
-						check_type_node_value_types(cx, mod.ast, mret_node)
 					}
 
 					mret_ty := if mret_node != AST_NONE {

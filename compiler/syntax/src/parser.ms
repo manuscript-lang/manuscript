@@ -1440,8 +1440,10 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 				body = self.ast.add_node(NK_BLOCK, ex, 1, arrow_span)
 			} else {
 				var expr = AST_NONE
+				var ret_span = arrow_span.clone()
 
 				if nxt == TK_RETURN {
+					ret_span = self.cur_span()
 					self.pos += 1
 
 					after := self.peek()
@@ -1465,7 +1467,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 					}
 				}
 
-				rnode := self.ast.add_node(NK_RETURN, expr, 0, arrow_span.clone())
+				rnode := self.ast.add_node(NK_RETURN, expr, 0, ret_span)
 				ex := self.ast.push_extra(rnode)
 				body = self.ast.add_node(NK_BLOCK, ex, 1, arrow_span)
 			}

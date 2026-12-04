@@ -273,9 +273,28 @@ export fn attach_operand_fix(
 	mark_fix(cx, ast, target, at, kind)
 }
 
+fn fix_target_span(ast Ast, target UInt32) Span {
+	end_sp := ast.span(target)
+	var cur = target
+
+	while (
+		ast.tag(cur) == NK_MEMBER
+		or ast.tag(cur) == NK_INDEX
+		or ast.tag(cur) == NK_CALL
+		or ast.tag(cur) == NK_CALL_EXPR
+	) {
+		lhs := ast.lhs(cur)
+		if lhs == AST_NONE { break }
+
+		cur = lhs
+	}
+
+	return Span(end_sp.file, ast.span(cur).start, end_sp.end)
+}
+
 // Asks for the rewrite `kind` of the text of `target` on the diagnostic at `at`.
 export fn mark_fix(var cx Checker, ast Ast, target UInt32, at Int, kind UInt8) Void {
-	cx.hir.diags[at].fix_span = ast.span(target).clone()
+	cx.hir.diags[at].fix_span = fix_target_span(ast, target)
 	cx.hir.diags[at].fix_literal = ast.tag(target) == NK_INT_LIT
 	cx.hir.diags[at].fix_atomic = is_atomic(ast, target)
 	cx.hir.diags[at].fix_kind = kind
