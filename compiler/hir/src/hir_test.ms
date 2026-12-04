@@ -2,7 +2,10 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	check_ast from "./check.ms",
+	is_intrinsic_type_param, type_param_span from "./check_bounds.ms",
+	check_finite_functions from "./check_finite.ms",
 	check_project_hir from "./check_project.ms",
+	ModuleScope from "./check_state.ms",
 	PURITY_PARTIAL, PURITY_TOTAL from "./hir.ms",
 	declared_methods, intrinsic_members from "./intrinsic_members.ms",
 	attach_message_fixes, single_suggestion from "./message_fixes.ms",
@@ -984,4 +987,68 @@ test "std_exports and intrinsic_members resolve purely without filesystem access
 	sources["collections/ordering.ms"] = "export fn Ordered.max(other Ordered) Ordered => self\n"
 	expect_equal(declared_methods(sources, "Result"), ["get_or"])?
 	expect_equal(intrinsic_members(sources, "Int"), ["max", "abs"])?
+}
+
+test "bounds: type with own equals without hash is not Hashable (MS3021)" {
+	src := """
+		type Key {
+			id Int
+		}
+
+		fn Key.equals(other Key) Bool => return true
+
+		fn keys() Map[Key, Int] => return Map[Key, Int]()
+	"""
+	hir := check_ast(parse(0, src))
+	expect_true(hir.diags.length() >= 1)?
+	expect_equal(hir.diags[0].code, "MS3021")?
+	expect_equal(
+		hir.diags[0].message,
+		"Key does not satisfy Hashable; give Key the methods Hashable declares, or use a type that implements it",
+	)?
+}
+
+test "bounds: intrinsic type parameter names and spans are detected" {
+	expect_true(is_intrinsic_type_param("Equal"))?
+	expect_true(is_intrinsic_type_param("Hashable"))?
+	expect_true(is_intrinsic_type_param("Int"))?
+	expect_true(not is_intrinsic_type_param("T"))?
+
+	src := "fn f[Equal, T](a Equal) Void => void"
+	ast := parse(0, src)
+	span := type_param_span(src, ast.name_span(ast.decls[0]).end, 0, 0, "Equal")
+	expect_equal(span.start.to_int(), 5)?
+	expect_equal(span.end.to_int(), 10)?
+}
+
+test "bounds: growing recursive generic function reports MS3040" {
+	src := """
+		fn grow[T](value T, optional Int = grow(value: [value])) Int {
+			return optional
+		}
+	"""
+	ast := parse(0, src)
+	report := check_finite_functions([ast], [ModuleScope()], [true])
+	expect_equal(report.findings.length(), 1)?
+	expect_equal(
+		report.findings[0].message,
+		"recursive generic applications must preserve their parameters; a type may refer to itself only with the same type arguments (e.g. List[Node[T]] inside Node[T])",
+	)?
+}
+
+test "bounds: mutually recursive generic type field default and function report MS3040" {
+	src := """
+		type Growing[T] {
+			value T
+			next Int = grow([value])
+		}
+
+		fn grow[T](value T) Int {
+			item := Growing(value: value)
+			return 0
+		}
+	"""
+	ast := parse(0, src)
+	report := check_finite_functions([ast], [ModuleScope()], [true])
+	expect_equal(report.findings.length(), 2)?
 }

@@ -30,9 +30,31 @@ import (
 	Span from "@syntax/span.ms",
 )
 
+// Whether `ty` is the prelude interface stand-in `name` used when specialising a
+// bounded type parameter (`[T Hashable]` -> `Hashable`).
+fn is_bound_iface(cx Checker, ty UInt32, name String) Bool {
+	if not is_struct_ty(ty) or cx.is_free_type_variable(
+		ty
+	) { return false }
+
+	sid := struct_idx(ty)
+	return (
+		sid >= 0
+		and sid < cx.hir.structs.length()
+		and cx.hir.structs[sid].is_iface
+		and cx.hir.structs[sid].name == name
+	)
+}
+
 // Whether every part of `ty` is Hashable. A type under test is not: a recursive value
 // has no finite hash.
 fn hashable_in(var cx Checker, ty UInt32, seen List[UInt32]) Bool {
+	if is_bound_iface(cx, ty, "Hashable") { return true }
+	if cx.is_free_type_variable(
+		ty
+	) or cx.iface_types.contains(
+		ty
+	) { return false }
 	if ty == TY_FLOAT32 or ty == TY_FLOAT64 or is_fn_ty(ty) { return false }
 	if is_list_ty(ty) or is_map_ty(ty) or is_set_ty(ty) { return false }
 	if is_nullable_ty(ty) { return hashable_in(cx, nullable_inner(ty), seen) }
@@ -40,6 +62,10 @@ fn hashable_in(var cx Checker, ty UInt32, seen List[UInt32]) Bool {
 		ty
 	) { return false }
 	if cx.needs_close(ty) { return false }
+	if declares(cx, ty, "hash") {
+		return satisfies(cx, ty, "Equal")
+	}
+	if declares(cx, ty, "equals") { return false }
 
 	var parts = List[UInt32]()
 
@@ -75,7 +101,11 @@ export fn not_hashable(var cx Checker, ty UInt32, alternative String) String {
 	if cx.needs_close(ty) {
 		return f"{lead}it is or holds a Closeable resource, which is closed once by its owner and cannot be a set element or map key; key on a plain value such as an Int id instead"
 	}
-	if is_struct_ty(ty) or is_enum_ty(ty) {
+	if (
+		not cx.is_free_type_variable(ty)
+		and not cx.iface_types.contains(ty)
+		and (is_struct_ty(ty) or is_enum_ty(ty))
+	) {
 		return f"{lead}give {shown} the methods Hashable declares, or {alternative}"
 	}
 
@@ -107,13 +137,43 @@ fn declares(var cx Checker, ty UInt32, method String) Bool {
 export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 	if cx.has_error_ty(ty) { return true }
 	if bound == "Hashable" { return hashable(cx, ty) }
+
 	if bound == "Clonable" {
+		if (
+			is_bound_iface(cx, ty, "Clonable")
+			or is_bound_iface(cx, ty, "Data")
+			or is_bound_iface(cx, ty, "Hashable")
+		) {
+			return true
+		}
+		if cx.is_free_type_variable(ty) { return false }
+
 		return not cx.needs_close(ty)
 	}
+
 	if bound == "Data" { return data_blocker(cx, ty) == null }
-	if bound == "Equal" { return not is_fn_ty(ty) and not holds_function(cx, ty) }
+
+	if bound == "Equal" {
+		if is_bound_iface(cx, ty, "Equal") or is_bound_iface(cx, ty, "Hashable") {
+			return true
+		}
+		if cx.is_free_type_variable(
+			ty
+		) or cx.iface_types.contains(
+			ty
+		) { return false }
+
+		return not is_fn_ty(ty) and not holds_function(cx, ty)
+	}
+
 	if bound == "Numeric" { return in_type_set(cx, ty, "Numeric") }
+
 	if bound == "Comparable" {
+		if is_bound_iface(cx, ty, "Comparable") { return true }
+		if cx.is_free_type_variable(
+			ty
+		) or cx.iface_types.contains(ty) { return false }
+
 		return (
 			is_int_type(ty)
 			or is_float_type(ty)
@@ -128,12 +188,16 @@ export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 
 // Whether `ty` has every operation of the interface `bound` names by its own
 // methods; a bound that names no interface, or a type whose operations are not
-// listed here (a collection, a function), counts as met.
+// listed here (a collection), counts as met.
 fn meets_interface(var cx Checker, ty UInt32, bound String) Bool {
 	iface := cx.resolve_type(bound)
 	if iface == TY_ERROR or not cx.iface_types.contains(
 		iface
 	) { return true }
+	if ty == iface { return true }
+	if cx.is_free_type_variable(ty) or cx.iface_types.contains(ty) or is_fn_ty(ty) {
+		return false
+	}
 
 	known := (
 		is_struct_ty(ty)
@@ -143,7 +207,7 @@ fn meets_interface(var cx Checker, ty UInt32, bound String) Bool {
 		or ty == TY_STRING
 		or ty == TY_BOOL
 	)
-	if not known or cx.iface_types.contains(ty) { return true }
+	if not known { return true }
 
 	have := member_names(cx, ty)
 
@@ -184,7 +248,7 @@ export fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) Stri
 
 	lead := f"{shown} does not satisfy {bound}; "
 
-	if bound == "Clonable" {
+	if bound == "Clonable" and not cx.is_free_type_variable(ty) {
 		what := if cx.needs_close(ty) {
 			"a Closeable resource, which has one owner and closes once"
 		} else if holds_function(cx, ty) {
@@ -195,7 +259,11 @@ export fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) Stri
 		return f"{lead}it is or holds {what}, so it cannot be cloned; move it, or use it in place"
 	}
 
-	if is_struct_ty(ty) or is_enum_ty(ty) {
+	if (
+		not cx.is_free_type_variable(ty)
+		and not cx.iface_types.contains(ty)
+		and (is_struct_ty(ty) or is_enum_ty(ty))
+	) {
 		return f"{lead}give {shown} the methods {bound} declares, or {alternative}"
 	}
 
@@ -231,6 +299,10 @@ export fn unmet_member_bound(
 	} else {
 		bound.clone()
 	}
+	if cx.is_free_type_variable(elem) {
+		return f"; {member} requires {shown} to be {wanted}; declare {shown} {wanted} on the enclosing function"
+	}
+
 	return f"; {member} requires {shown} to be {wanted}; {unsatisfied(cx, elem, bound, "use a type that implements it")}"
 }
 
@@ -337,9 +409,10 @@ export fn report_unmet_type_bounds(
 			bound := callee_ast.strings.get(callee_ast.lhs(node)).clone()
 			if satisfies(cx, targs[k], bound) { continue }
 
+			code := if bound == "Hashable" { "MS3021" } else { "MS3000" }
 			cx.report(
 				span,
-				"MS3000",
+				code,
 				unsatisfied(
 					cx,
 					targs[k],
@@ -352,4 +425,174 @@ export fn report_unmet_type_bounds(
 	}
 
 	return false
+}
+
+// Whether `name` is a primitive or reserved intrinsic interface that cannot be used as
+// a type parameter name (C: `check/typevars.c`).
+export fn is_intrinsic_type_param(name String) Bool {
+	return (
+		name == "Int"
+		or name == "Int8"
+		or name == "Int16"
+		or name == "Int32"
+		or name == "Int64"
+		or name == "UInt8"
+		or name == "UInt16"
+		or name == "UInt32"
+		or name == "UInt64"
+		or name == "Float"
+		or name == "Float32"
+		or name == "Float64"
+		or name == "Bool"
+		or name == "String"
+		or name == "Bytes"
+		or name == "Void"
+		or name == "Never"
+		or name == "Null"
+		or name == "Equal"
+		or name == "Comparable"
+		or name == "Hashable"
+		or name == "Clonable"
+	)
+}
+
+// Finds the byte span of the `target_index`-th type parameter named `name` inside the
+// `[...]` list following `after` in `source`.
+export fn type_param_span(
+	source String,
+	after,
+	file UInt32,
+	target_index Int,
+	name String,
+) Span {
+	bytes := source.view_bytes()
+	n := bytes.length()
+	var i = after.to_int()
+	while i < n and bytes.get(i) != 91 { i += 1 }
+	if i >= n { return Span(file, after, after) }
+
+	i += 1
+
+	var depth = 0
+	var idx = 0
+	var at_param_start = true
+
+	while i < n {
+		c := bytes.get(i)
+		if c == 93 and depth == 0 { break }
+
+		if c == 91 {
+			depth += 1
+			i += 1
+			continue
+		}
+
+		if c == 93 {
+			depth -= 1
+			i += 1
+			continue
+		}
+
+		if c == 44 and depth == 0 {
+			idx += 1
+			at_param_start = true
+			i += 1
+			continue
+		}
+
+		if at_param_start and depth == 0 and c != 32 and c != 9 and c != 10 and c != 13 {
+			if idx == target_index {
+				start := i.to_uint32() or 0
+				end := (i + name.length()).to_uint32() or start
+				return Span(file, start, end)
+			}
+
+			at_param_start = false
+		}
+
+		i += 1
+	}
+
+	return Span(file, after, after)
+}
+
+// Reports a user interface declared with zero operations (`interface Marker { ... }`).
+export fn check_empty_interface(var cx Checker, ast Ast, decl UInt32) Void {
+	ex := ast.rhs(decl).to_int()
+	if ex + 1 >= ast.extra.length() { return }
+	if ast.extra[ex + 1] != 0 { return }
+
+	cx.report(
+		ast.span(decl).clone(),
+		"MS3000",
+		"an interface declares at least one operation; only the standard library declares a property without operations, like `Data`",
+	)
+}
+
+// Reports when a type parameter's default type argument (`[T Named = Int]`) does not
+// satisfy one of its bounds.
+export fn check_default_type_arg_bounds(
+	var cx Checker,
+	ast Ast,
+	info TypeParamInfo,
+	def_ty UInt32,
+) Void {
+	if def_ty == TY_ERROR or cx.has_error_ty(
+		def_ty
+	) { return }
+
+	for bound_node in info.bounds {
+		if ast.lhs(bound_node) == 0 { continue }
+
+		bound := ast.strings.get(ast.lhs(bound_node)).clone()
+		if satisfies(cx, def_ty, bound) { continue }
+
+		code := if bound == "Hashable" { "MS3021" } else { "MS3000" }
+		cx.report(
+			ast.span(info.default).clone(),
+			code,
+			unsatisfied(
+				cx,
+				def_ty,
+				bound,
+				"choose a default that already implements it",
+			),
+		)
+	}
+}
+
+// Reports each type argument of an applied generic type (`MapEntry[List[Int], Int]`)
+// that fails a bound declared on its target type parameter.
+export fn report_unmet_type_arg_bounds(
+	var cx Checker,
+	target_ast Ast,
+	infos List[TypeParamInfo],
+	targs List[UInt32],
+	arg_spans List[Span],
+) Void {
+	for k in 0..infos.length() {
+		if k >= targs.length() or k >= arg_spans.length() { break }
+		if targs[k] == TY_ERROR or cx.has_error_ty(
+			targs[k]
+		) { continue }
+
+		for node in infos[k].bounds {
+			if target_ast.lhs(node) == 0 { continue }
+
+			bound := target_ast.strings.get(target_ast.lhs(node)).clone()
+			if satisfies(cx, targs[k], bound) { continue }
+
+			code := if bound == "Hashable" { "MS3021" } else { "MS3000" }
+			cx.report(
+				arg_spans[k].clone(),
+				code,
+				unsatisfied(
+					cx,
+					targs[k],
+					bound,
+					"use a type that implements it",
+				),
+			)
+		}
+	}
 }
