@@ -906,6 +906,7 @@ fn check_lambda(
 	body_node_start := cx.hir.tags.length()
 	var actual_ret = ann_ret
 	var body_hir = HIR_NONE
+	has_err_param := ptypes.any(pt => cx.has_error_ty(pt))
 
 	if ast.tag(body_ast) == NK_BLOCK {
 		blk := check_block(cx, ast, body_ast)
@@ -913,7 +914,7 @@ fn check_lambda(
 		if actual_ret == TY_ERROR {
 			if cx.current_ret != TY_ERROR {
 				actual_ret = cx.current_ret
-			} else {
+			} else if not has_err_param {
 				actual_ret = TY_VOID
 			}
 		}
@@ -946,12 +947,23 @@ fn check_lambda(
 		} else {
 			raw_eb
 		}
-		if actual_ret == TY_ERROR {
-			actual_ret = cx.hir.ty(eb)
+		eb_ty := cx.hir.ty(eb)
+		if (
+			actual_ret != TY_ERROR
+			and actual_ret != TY_VOID
+			and not cx.has_error_ty(actual_ret)
+			and not cx.has_error_ty(eb_ty)
+			and eb_ty != actual_ret
+			and eb_ty != TY_NEVER
+		) {
+			report_mismatch(cx, ast, body_ast, actual_ret, eb_ty, "the return value")
 		}
-		if actual_ret == TY_ERROR { actual_ret = TY_VOID }
+		if actual_ret == TY_ERROR {
+			actual_ret = eb_ty
+		}
+		if actual_ret == TY_ERROR and not has_err_param { actual_ret = TY_VOID }
 
-		ret_h := if actual_ret == TY_VOID {
+		ret_h := if actual_ret == TY_VOID or actual_ret == TY_ERROR {
 			cx.hir.add_node(HK_EXPR_STMT, TY_VOID, eb, 0, span.clone())
 		} else {
 			cx.hir.add_node(HK_RETURN, TY_VOID, eb, 0, span.clone())
@@ -1108,6 +1120,27 @@ fn changes_and_defaults(cx Checker, fid UInt32) Bool {
 // A value for the plain function `fid`. The checker checks `fid` too. Lowering gives
 // the value the closure shape every function value has.
 export fn fn_value(var cx Checker, fid UInt32, span Span) UInt32 {
+	fi := fid.to_int()
+
+	if (
+		fi < cx.fn_decl_nodes.length()
+		and cx.fn_decl_nodes[fi] != AST_NONE
+		and fi < cx.body_mod_ids.length()
+		and cx.body_mod_ids[fi] < cx.mod_asts.length()
+		and not cx.mod_asts[cx.body_mod_ids[fi]].type_params(
+			cx.fn_decl_nodes[fi]
+		).is_empty()
+		and (fi >= cx.fn_substs.length() or cx.fn_substs[fi].is_empty())
+	) {
+		name := declared_name(cx.hir.funcs[fi].name)
+		cx.report(
+			span.clone(),
+			"MS3000",
+			f"a generic function value requires explicit specialization; write {name}[Type] or call it with arguments",
+		)
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span.clone())
+	}
+
 	if changes_and_defaults(cx, fid) {
 		name := declared_name(cx.hir.funcs[fid.to_int()].name)
 		cx.report(
@@ -1525,6 +1558,15 @@ fn try_bound_method(
 		}
 	}
 
+	if (fname == "for_each" and (is_list_ty(tty) or is_map_ty(tty) or is_set_ty(tty))) {
+		cx.report(
+			span.clone(),
+			"MS3000",
+			"this method takes a callback that can change the receiver's elements, so it cannot be used as a value; call it, or write a closure",
+		)
+		return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
+	}
+
 	// A method value that changes a list works on the variable itself, so its
 	// environment is the variable's address.
 	mutating := (
@@ -1541,7 +1583,19 @@ fn try_bound_method(
 		// A method that changes its receiver needs the variable's address, which only
 		// the built-in list table above supports.
 		dpv := cx.hir.funcs[declared.to_int()].param_is_var
-		if not dpv.is_empty() and dpv[0] { return HIR_NONE }
+
+		if not dpv.is_empty() and dpv[0] {
+			if check_lvalue_ptr(cx, ast, target_ast, span.clone()) == HIR_NONE {
+				cx.report(
+					span.clone(),
+					"MS3000",
+					"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
+				)
+				return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
+			}
+
+			return HIR_NONE
+		}
 
 		return try_bound_method(cx, ast, target_ast, target, tty, fname, span, declared)
 	}
@@ -1749,35 +1803,47 @@ fn emit_indirect_call(
 	ret_ty := cx.hir.fn_sig_rets[fi]
 	argc := ast.extra[ex].to_int()
 	var args = List[UInt32]()
+	var pos_count = 0
+	sig_str := ptypes.map(pt => type_show(cx.hir, pt)).join(", ")
 
 	for k in 0..argc {
 		raw_a := ast.extra[ex + 1 + k]
-		var val_a = raw_a
-		if ast.tag(raw_a) == NK_NAMED_ARG { val_a = ast.rhs(raw_a) }
+
+		if ast.tag(raw_a) == NK_NAMED_ARG {
+			lbl := ast.strings.get(ast.lhs(raw_a)).clone()
+			cx.report(
+				ast.span(raw_a).clone(),
+				"MS3004",
+				f"unknown argument {lbl}; function values take positional arguments ({sig_str}), so pass them without labels",
+			)
+			void check_expr(cx, ast, ast.rhs(raw_a))
+			continue
+		}
 
 		var pty = TY_ERROR
-		if k < ptypes.length() { pty = ptypes[k] }
+		if pos_count < ptypes.length() { pty = ptypes[pos_count] }
 
-		is_v := k < pvars.length() and pvars[k]
+		is_v := pos_count < pvars.length() and pvars[pos_count]
 		var ah UInt32 = 0
 
 		if is_v {
-			ah = check_var_expr(cx, ast, val_a, pty, f"arg{k}", span.clone())
-		} else if ast.tag(val_a) == NK_LAMBDA and is_fn_context(pty) {
+			ah = check_var_expr(cx, ast, raw_a, pty, f"arg{pos_count}", span.clone())
+		} else if ast.tag(raw_a) == NK_LAMBDA and is_fn_context(pty) {
 			ah = coerce_expr(
 				cx,
-				check_lambda(cx, ast, val_a, pty, span.clone()),
+				check_lambda(cx, ast, raw_a, pty, span.clone()),
 				pty,
 				span.clone(),
 			)
 		} else {
-			ah = coerce_expr(cx, check_expr(cx, ast, val_a), pty, span.clone())
+			ah = coerce_expr(cx, check_expr(cx, ast, raw_a), pty, span.clone())
 		}
 
 		args.append(ah)
+		pos_count += 1
 	}
 
-	for k in argc..(if lenient { 0 } else { ptypes.length() }) {
+	for k in pos_count..(if lenient { 0 } else { ptypes.length() }) {
 		report_missing_positional(
 			cx,
 			span.clone(),
@@ -1812,6 +1878,10 @@ fn nullable_arm_binding(
 	scrut_lid UInt32,
 	span Span,
 ) UInt32 {
+	if name != "_" {
+		cx.check_shadow(name, cx.block_depth(), span.clone(), false)
+	}
+
 	bty := nullable_inner(scrut_ty)
 	lid := cx.declare_local(name, bty, false)
 	sget := cx.hir.add_node(HK_LOCAL_GET, scrut_ty, scrut_lid, 0, span.clone())
@@ -3265,6 +3335,8 @@ fn infer_generic_fn_call(
 	var inferred = Map[String, UInt32]()
 	var lambda_args = List[UInt32]()
 	var lambda_nodes = List[UInt32]()
+	var empty_list_args = List[UInt32]()
+	var empty_map_args = List[UInt32]()
 	var holes = List[UInt32]()
 	var arg_failed = false
 	var pos_idx = 0
@@ -3310,6 +3382,16 @@ fn infer_generic_fn_call(
 		if call_ast.tag(val_a) == NK_LAMBDA {
 			lambda_args.append(val_a)
 			lambda_nodes.append(pt_node)
+			continue
+		}
+
+		if call_ast.tag(val_a) == NK_LIST_LIT and call_ast.rhs(val_a) == 0 {
+			empty_list_args.append(val_a)
+			continue
+		}
+
+		if call_ast.tag(val_a) == NK_MAP_LIT and call_ast.rhs(val_a) == 0 {
+			empty_map_args.append(val_a)
 			continue
 		}
 
@@ -3431,17 +3513,34 @@ fn infer_generic_fn_call(
 		and cx.current_ret != TY_ERROR
 		and (expected_ret == TY_ERROR or not cx.has_error_ty(expected_ret))
 	) {
-		report_uninferred_type_arguments(
-			cx,
-			call_ast,
-			callee_ast,
-			decl,
-			tparams,
-			targs,
-			unbound,
-			holes,
-			call_span.clone(),
-		)
+		if not empty_list_args.is_empty() or not empty_map_args.is_empty() {
+			for el in empty_list_args {
+				cx.report(
+					call_ast.span(el).clone(),
+					"MS3080",
+					"cannot infer list element type; add an annotation, e.g. xs List[Int] := []",
+				)
+			}
+			for em in empty_map_args {
+				cx.report(
+					call_ast.span(em).clone(),
+					"MS3080",
+					"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
+				)
+			}
+		} else {
+			report_uninferred_type_arguments(
+				cx,
+				call_ast,
+				callee_ast,
+				decl,
+				tparams,
+				targs,
+				unbound,
+				holes,
+				call_span.clone(),
+			)
+		}
 	}
 
 	if call_span != null {
@@ -4025,17 +4124,34 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			}
 		}
 
-		init := check_expr(cx, ast, ast.rhs(node))
-		report_uninferred_result(cx, ast, ast.rhs(node))
-		if ast.tag(ast.rhs(node)) == NK_NULL_LIT {
+		rhs_ast := ast.rhs(node)
+		init := check_expr(cx, ast, rhs_ast)
+		report_uninferred_result(cx, ast, rhs_ast)
+
+		var ity = cx.hir.ty(init)
+
+		if ast.tag(rhs_ast) == NK_NULL_LIT {
 			cx.report(
-				ast.span(ast.rhs(node)).clone(),
+				ast.span(rhs_ast).clone(),
 				"MS3080",
 				"cannot infer the type of null; give it a target, e.g. `x Int? := null`, or pass a value",
 			)
+		} else if ast.tag(rhs_ast) == NK_LIST_LIT and ast.rhs(rhs_ast) == 0 {
+			cx.report(
+				ast.span(rhs_ast).clone(),
+				"MS3080",
+				"cannot infer list element type; add an annotation, e.g. xs List[Int] := []",
+			)
+			ity = TY_ERROR
+		} else if ast.tag(rhs_ast) == NK_MAP_LIT and ast.rhs(rhs_ast) == 0 {
+			cx.report(
+				ast.span(rhs_ast).clone(),
+				"MS3080",
+				"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
+			)
+			ity = TY_ERROR
 		}
 
-		ity := cx.hir.ty(init)
 		if cx.hir.tag(init) == HK_LOCAL_GET and cx.needs_close(ity) {
 			cx.moved_locals[cx.hir.lhs(init)] = true
 		}
@@ -4073,6 +4189,18 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if ann_ty == TY_ERROR { check_type_node_unknowns(cx, ast, ty_ast) }
 
 		init_ast := ast.extra[ex + 2]
+		null_into_iface := (
+			ast.tag(init_ast) == NK_NULL_LIT
+			and cx.iface_types.contains(ann_ty)
+		)
+		if null_into_iface {
+			cx.report(
+				ast.span(init_ast).clone(),
+				"MS3080",
+				"cannot infer the type of null; give it a target, e.g. `x Int? := null`, or pass a value",
+			)
+		}
+
 		raw_init := if ast.tag(init_ast) == NK_LAMBDA and is_fn_context(ann_ty) {
 			check_lambda(cx, ast, init_ast, ann_ty, span.clone())
 		} else {
@@ -4080,21 +4208,31 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 		init := coerce_expr(cx, raw_init, ann_ty, span.clone())
 		ity := cx.hir.ty(init)
+
 		if (
-			not cx.has_error_ty(ann_ty)
+			not null_into_iface
+			and not cx.has_error_ty(ann_ty)
 			and not cx.has_error_ty(ity)
 			and ann_ty != ity
 			and ity != TY_NEVER
 		) {
+			shown_ity := if ity == TY_ANY and cx.hir.tag(init) == HK_LIST_NEW {
+				cx.intern_list_ty(TY_NEVER)
+			} else if ity == TY_ANY and cx.hir.tag(init) == HK_MAP_NEW {
+				cx.intern_map_ty(TY_NEVER, TY_NEVER)
+			} else {
+				ity
+			}
 			report_mismatch(
 				cx,
 				ast,
 				init_ast,
 				ann_ty,
-				ity,
+				shown_ity,
 				f"the initializer of '{name}'",
 			)
 		}
+
 		if cx.hir.tag(raw_init) == HK_LOCAL_GET and cx.needs_close(
 			cx.hir.ty(raw_init)
 		) {
@@ -4137,8 +4275,17 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		found := cx.locals.get(name)
 
 		if found == null {
-			desc := if cx.fn_id(name) != null {
-				"function"
+			fn_target := cx.fn_id(name)
+			fti := (fn_target or 0).to_int()
+			desc := if fn_target != null {
+				if (
+					fti < cx.body_mod_ids.length()
+					and cx.body_mod_ids[fti] != cx.scope_mod
+				) {
+					"imported function"
+				} else {
+					"function"
+				}
 			} else if (
 				cx.scopes[cx.scope_mod].consts.contains(name)
 				or cx.scopes[cx.scope_mod].const_exprs.contains(name)
@@ -4172,11 +4319,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		rhs := coerce_expr(cx, raw_rhs, lty, span.clone())
 		rty := cx.hir.ty(rhs)
 		if not cx.has_error_ty(lty) and not cx.has_error_ty(rty) and lty != rty {
-			cx.report(
-				span.clone(),
-				"MS3000",
-				f"cannot assign {type_show(cx.hir, rty)} to `{name}` of type {type_show(cx.hir, lty)}",
-			)
+			report_mismatch(cx, ast, ast.rhs(node), lty, rty, "")
 		}
 		if cx.hir.tag(raw_rhs) == HK_LOCAL_GET and cx.needs_close(cx.hir.ty(raw_rhs)) {
 			cx.moved_locals[cx.hir.lhs(raw_rhs)] = true
@@ -4597,9 +4740,23 @@ fn check_lambda_pending_tries(var cx Checker, start Int, actual_ret UInt32) Void
 }
 
 fn check_try_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
-	rv := check_expr(cx, ast, ast.lhs(node))
-	rty := cx.hir.ty(rv)
-	try_span := ast.span(ast.lhs(node)).clone()
+	inner_ast := ast.lhs(node)
+	diags_before := cx.hir.diags.length()
+	report_uninferred_result(cx, ast, inner_ast)
+
+	uninferred_ok := (
+		cx.hir.diags.length() > diags_before
+		and ast.tag(inner_ast) == NK_CALL
+		and ast.strings.get(ast.lhs(inner_ast)) == "ok"
+	)
+	rv := check_expr(cx, ast, inner_ast)
+	raw_rty := cx.hir.ty(rv)
+	rty := if uninferred_ok and is_result_ty(raw_rty) {
+		cx.intern_result_ty(cx.result_ok(raw_rty), TY_ERROR)
+	} else {
+		raw_rty
+	}
+	try_span := ast.span(inner_ast).clone()
 
 	if is_nullable_ty(rty) {
 		guard := absent_guard(cx, rv, try_span.clone())
@@ -5695,8 +5852,45 @@ fn check_member_call(
 	move span Span,
 ) UInt32 {
 	var recv_ast = ast.lhs(callee)
+	mname := ast.strings.get(ast.rhs(callee)).clone()
 
 	if ast.tag(recv_ast) == NK_TYPE_APPLY {
+		if (
+			ast.tag(ast.lhs(recv_ast)) == NK_IDENT
+			and ast.strings.get(ast.lhs(ast.lhs(recv_ast))) == "Result"
+			and (mname == "ok" or mname == "error")
+		) {
+			tex := ast.rhs(recv_ast).to_int()
+			tc := ast.extra[tex].to_int()
+
+			if tc >= 1 {
+				ok_t := resolve_type_node(cx, ast, ast.extra[tex + 1])
+				err_t := if tc >= 2 {
+					resolve_type_node(cx, ast, ast.extra[tex + 2])
+				} else {
+					TY_ERROR
+				}
+				res_ty := if tc >= 2 {
+					if ok_t != TY_ERROR and err_t != TY_ERROR {
+						cx.intern_result_ty(ok_t, err_t)
+					} else {
+						TY_ERROR
+					}
+				} else if ok_t != TY_ERROR {
+					cx.make_result_ty(ok_t)
+				} else {
+					TY_ERROR
+				}
+				ex_r := ast.rhs(node).to_int()
+				argc_r := ast.extra[ex_r].to_int()
+				if mname == "ok" {
+					return check_ok_builtin(cx, ast, ex_r, argc_r, res_ty, span)
+				}
+
+				return check_error_builtin(cx, ast, ex_r, argc_r, res_ty, span)
+			}
+		}
+
 		written := written_enum_ty(cx, ast, recv_ast)
 
 		if written != TY_ERROR {
@@ -5704,8 +5898,6 @@ fn check_member_call(
 			recv_ast = ast.lhs(recv_ast)
 		}
 	}
-
-	mname := ast.strings.get(ast.rhs(callee)).clone()
 
 	if (
 		ast.tag(recv_ast) == NK_BINARY
@@ -6513,6 +6705,15 @@ fn check_ident_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 			}
 		}
 
+		if cx.resolve_type(name) != TY_ERROR {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				f"{name} is a type name, not a value; write a value of the type instead",
+			)
+			return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+		}
+
 		report_unknown_binding(cx, span.clone(), name)
 		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 	}
@@ -6943,12 +7144,20 @@ fn check_match_arms(
 			var matched_enum = false
 
 			if is_enum_ty(scrut_ty) {
-				cidx := find_enum_case(cx.hir.enums[enum_idx(scrut_ty)], cname)
+				en := cx.hir.enums[enum_idx(scrut_ty)].clone()
+				cidx := find_enum_case(en, cname)
 
 				if cidx >= 0 {
 					pkind = PAT_ENUM
 					pval = cidx.to_uint32() or 0
 					matched_enum = true
+					if not en.case_field_types[cidx].is_empty() {
+						cx.report(
+							ast.span(pat_ast).clone(),
+							"MS3000",
+							f"case payload arity mismatch; case has {en.case_field_types[cidx].length()} payload fields, found 0 bindings (use _ to ignore one)",
+						)
+					}
 				}
 			}
 
@@ -6959,7 +7168,16 @@ fn check_match_arms(
 						cname,
 						scrut_ty,
 						scrut_lid,
-						span.clone(),
+						ast.span(pat_ast).clone(),
+					)
+				} else if (
+					cx.iface_types.contains(scrut_ty)
+					and cx.struct_id(cname) != null
+				) {
+					cx.report(
+						ast.span(pat_ast).clone(),
+						"MS3000",
+						"concrete type pattern requires exactly one receiver binding; write 'Type(name) => ...' or 'Type(_) => ...'",
 					)
 				} else {
 					if is_enum_ty(scrut_ty) and starts_lowercase(cname) {
@@ -7014,7 +7232,7 @@ fn check_match_arms(
 					bname,
 					scrut_ty,
 					scrut_lid,
-					span.clone(),
+					ast.span(ast.extra[pex + 1]).clone(),
 				)
 			} else if is_result_ty(scrut_ty) and (cname == "ok" or cname == "error") {
 				pkind = if cname == "ok" { PAT_OK } else { PAT_ERR }
@@ -7058,6 +7276,43 @@ fn check_match_arms(
 							lid := cx.declare_local(bname, ftys[k], false)
 							bind_lids.append(lid)
 							bind_fidxs.append(base_off + (k.to_uint32() or 0))
+						}
+					}
+				}
+			} else if cx.iface_types.contains(
+				scrut_ty
+			) and ast.tag(pcallee) == NK_IDENT {
+				sid := cx.struct_id(cname)
+
+				if sid != null {
+					si := sid.to_int()
+					is_gen := (
+						si < cx.struct_decl_nodes.length()
+						and cx.struct_decl_nodes[si] != AST_NONE
+						and cx.struct_mod_ids[
+							si
+						] < cx.mod_asts.length()
+						and not cx.mod_asts[
+							cx.struct_mod_ids[si]
+						].type_params(cx.struct_decl_nodes[si]).is_empty()
+					)
+
+					if is_gen {
+						cx.report(
+							ast.span(pat_ast).clone(),
+							"MS3000",
+							f"concrete type pattern requires explicit type arguments; write e.g. {cname}[Int]",
+						)
+
+						if pargc == 1 {
+							bp := ast.extra[pex + 1]
+
+							if ast.tag(bp) == NK_IDENT and ast.lhs(bp) != 0 {
+								bname := ast.strings.get(ast.lhs(bp)).clone()
+								if bname != "_" {
+									void cx.declare_local(bname, TY_ERROR, false)
+								}
+							}
 						}
 					}
 				}
@@ -7761,6 +8016,9 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 
 	if op == BOP_RANGE {
 		check_range_operands(cx, ast, lhs_ast, rhs_ast, lhs_raw, rhs_raw)
+	}
+	if (cx.has_error_ty(cx.hir.ty(lhs_raw)) or cx.has_error_ty(cx.hir.ty(rhs_raw))) {
+		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 	}
 
 	reported := cx.hir.diags.length()
@@ -8500,6 +8758,18 @@ fn check_call(
 		return set_from_list(cx, ast, ast.extra[ex + 1], elem, span)
 	}
 
+	if name == "some" and cx.local_read("some") == null and cx.fn_id("some") == null {
+		for ai in 0..argc {
+			void check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1 + ai]))
+		}
+		cx.report(
+			span.clone(),
+			"MS3000",
+			"there is no some(...); a plain value converts where a T? is expected, so pass it directly, or annotate the binding, e.g. x Int? := 5",
+		)
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+	}
+
 	if name == "ok" and cx.local_read("ok") == null and cx.fn_id("ok") == null {
 		return check_ok_builtin(cx, ast, ex, argc, expected_ret, span)
 	}
@@ -8667,8 +8937,11 @@ fn check_call(
 		)
 	}
 
+	has_named_arg := (0..argc).any(
+		ai => ast.tag(ast.extra[ex + 1 + ai]) == NK_NAMED_ARG
+	)
 	local_fn := cx.local_read(name)
-	known := if local_fn != null {
+	known := if local_fn != null and not has_named_arg {
 		cx.known_callees.get(f"{cx.current_fn}#{local_fn or 0}")
 	} else {
 		null
