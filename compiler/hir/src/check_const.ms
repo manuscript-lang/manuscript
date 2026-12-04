@@ -10,7 +10,8 @@ import (
 	NK_BINARY,
 	NK_INT_LIT,
 	NK_UNARY,
-	UOP_NEG
+	UOP_NEG,
+	UOP_POS
 ) from "@syntax/ast.ms"
 
 export INT_MAX := 9223372036854775807
@@ -56,6 +57,10 @@ export fn eval_const_int(ast Ast, node UInt32) Int? {
 	if ast.tag(node) == NK_UNARY and ast.lhs(node) == UOP_NEG {
 		inner := eval_const_int(ast, ast.rhs(node))
 		if inner != null and inner != INT_MIN { return -inner }
+	}
+
+	if ast.tag(node) == NK_UNARY and ast.lhs(node) == UOP_POS {
+		return eval_const_int(ast, ast.rhs(node))
 	}
 
 	if ast.tag(node) == NK_BINARY {

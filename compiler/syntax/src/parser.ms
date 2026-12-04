@@ -67,6 +67,7 @@ import (
 	TypeParamList,
 	UOP_NEG,
 	UOP_NOT,
+	UOP_POS,
 	ast_new from "./ast.ms",
 	NO_BITWISE_HINT from "./lex_helpers.ms",
 	lex, lex_strict from "./lexer.ms",
@@ -3264,8 +3265,11 @@ fn var Parser.parse_unary() UInt32 {
 	}
 
 	if k == TK_PLUS {
+		span := self.cur_span()
 		self.pos += 1
-		return self.parse_unary()
+
+		operand := self.parse_unary()
+		return self.ast.add_node(NK_UNARY, UOP_POS, operand, span)
 	}
 
 	if k == TK_MINUS and self.peek_at(1) == TK_INT and self.peek_at(2) != TK_DOT {

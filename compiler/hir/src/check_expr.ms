@@ -60,7 +60,9 @@ import (
 	builtin_type_args,
 	coerce_expr,
 	infer_type_bindings,
+	int_lit_exceeds_i64,
 	intern_set_ty,
+	raw_literal_text,
 	set_elem,
 	targs_key from "./check_types.ms",
 	HIR_NONE,
@@ -155,7 +157,7 @@ import (
 	check_type_node_unknowns,
 	report_ambiguous_case,
 	report_unknown_binding from "./resolve_diag.ms",
-	is_prelude_type_name from "./resolve_prelude.ms",
+	is_intrinsic_name, is_prelude_type_name from "./resolve_prelude.ms",
 	declared_name, type_show from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
@@ -169,6 +171,7 @@ import (
 	TY_NULL,
 	TY_STRING,
 	TY_STRUCT_BASE,
+	TY_UINT64,
 	TY_UINT8,
 	TY_VOID,
 	enum_idx,
@@ -183,6 +186,7 @@ import (
 	is_result_ty,
 	is_set_ty,
 	is_struct_ty,
+	is_unsigned_int,
 	make_nullable_ty,
 	map_idx,
 	nullable_inner,
@@ -234,7 +238,8 @@ import (
 	NK_VOID_LIT,
 	NK_VOID_STMT,
 	NK_WHILE,
-	UOP_NEG from "@syntax/ast.ms",
+	UOP_NEG,
+	UOP_POS from "@syntax/ast.ms",
 	parse_expr_source from "@syntax/parser.ms",
 	Span from "@syntax/span.ms",
 )
@@ -4206,7 +4211,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		} else {
 			check_expr_expected(cx, ast, init_ast, ann_ty)
 		}
-		init := coerce_expr(cx, raw_init, ann_ty, span.clone())
+		init := coerce_expr(cx, raw_init, ann_ty, ast.span(init_ast).clone())
 		ity := cx.hir.ty(init)
 
 		if (
@@ -4691,10 +4696,11 @@ fn check_result_enclosing(
 		return
 	}
 
+	failed_str := if failed == TY_ERROR { "<invalid>" } else { type_show(cx.hir, failed) }
 	msg := if is_for_stream {
-		f"iterating a ReadStream requires the same error type; this function returns {type_show(cx.hir, enclosing)} but the stream fails with {type_show(cx.hir, failed)}, so change the return error type or call '.next()' in a loop and translate the error with map_error"
+		f"iterating a ReadStream requires the same error type; this function returns {type_show(cx.hir, enclosing)} but the stream fails with {failed_str}, so change the return error type or call '.next()' in a loop and translate the error with map_error"
 	} else {
-		f"'?' requires the same error type; this function returns {type_show(cx.hir, enclosing)} but the operand fails with {type_show(cx.hir, failed)}, so change the return error type or translate the error with map_error"
+		f"'?' requires the same error type; this function returns {type_show(cx.hir, enclosing)} but the operand fails with {failed_str}, so change the return error type or translate the error with map_error"
 	}
 	cx.report(span, "MS3000", msg)
 }
@@ -6591,13 +6597,35 @@ fn check_unary_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 	operand := check_expr(cx, ast, ast.rhs(node))
 	oty := cx.hir.ty(operand)
 
+	if op == UOP_POS {
+		if (
+			oty != TY_ERROR
+			and not is_int_type(oty)
+			and oty != TY_FLOAT32
+			and oty != TY_FLOAT64
+		) {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				f"unary + requires a numeric operand, found {type_show(cx.hir, oty)}",
+			)
+		}
+		return operand
+	}
+
 	if op == UOP_NEG and is_word_ty(cx, oty) {
 		negated := emit_word_negate(cx, operand, oty, span.clone())
 		if negated != HIR_NONE { return negated }
 	}
 
 	if op == UOP_NEG {
-		if (
+		if is_unsigned_int(oty) {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				f"unary - is not defined for {type_show(cx.hir, oty)}; subtract from zero with a wider signed type, e.g. 0 - x.to_int()",
+			)
+		} else if (
 			oty != TY_ERROR
 			and not is_int_type(oty)
 			and oty != TY_FLOAT32
@@ -6609,6 +6637,7 @@ fn check_unary_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 				f"unary - requires a numeric operand, found {type_show(cx.hir, oty)}",
 			)
 		}
+
 		cx.bump_purity(PURITY_PARTIAL)
 		return cx.hir.add_node(HK_NEG_CHECKED, oty, operand, 0, span)
 	}
@@ -6777,6 +6806,15 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	span := ast.span(node).clone()
 
 	if tag == NK_INT_LIT {
+		raw := raw_literal_text(cx, span)
+		if not raw.is_empty() and int_lit_exceeds_i64(raw) {
+			cx.report(
+				span.clone(),
+				"MS3070",
+				"Int literal is outside signed 64-bit range; use a value between -9223372036854775808 and 9223372036854775807, or BigInt",
+			)
+		}
+
 		val := ast.ints[ast.lhs(node).to_int()]
 		id := cx.hir.add_int(val)
 		return cx.hir.add_node(HK_INT_LIT, TY_INT, id, 0, span)
@@ -8245,10 +8283,18 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 		return check_map_lit(cx, ast, node, expected, ast.span(node).clone())
 	}
 
+	if expected == TY_UINT64 and ast.tag(node) == NK_INT_LIT {
+		val := ast.ints[ast.lhs(node).to_int()]
+		id := cx.hir.add_int(val)
+		return cx.hir.add_node(HK_INT_LIT, TY_INT, id, 0, ast.span(node).clone())
+	}
+
 	if (is_int_type(expected) and expected != TY_INT and ast.tag(node) == NK_BINARY) {
 		cval := eval_const_int(ast, node)
 
 		if cval != null {
+			report_constant_arithmetic(cx, ast, node, expected, ast.span(node).clone())
+
 			idx := cx.hir.add_int(cval)
 			return cx.hir.add_node(HK_INT_LIT, expected, idx, 0, ast.span(node).clone())
 		}
@@ -9119,6 +9165,48 @@ fn check_call(
 				"MS3000",
 				f"{name} is a constant, not a function; remove the parentheses and write {name}",
 			)
+			return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+		}
+
+		if is_intrinsic_name(name) {
+			var redeclared = false
+
+			if cx.scope_mod >= 0 and cx.scope_mod < cx.mod_asts.length() {
+				mast := cx.mod_asts[cx.scope_mod]
+
+				for d in mast.decls {
+					dtag := mast.tag(d)
+
+					if (
+						(
+							dtag == NK_TYPE_DECL
+							or dtag == NK_INTERFACE_DECL
+						)
+						and mast.strings.get(
+							mast.lhs(d)
+						) == name
+					) {
+						redeclared = true
+						break
+					}
+				}
+			}
+
+			if not redeclared {
+				extra := if name == "Int" {
+					"; parse text with text.parse_int() (Int?); Float has truncate_to_int()"
+				} else if name == "String" {
+					"; make text with interpolation f\"{value}\" or value.to_string()"
+				} else {
+					""
+				}
+				cx.report(
+					span.clone(),
+					"MS3000",
+					f"this type has no source constructor: {name} is built in; write a literal or call a standard function that returns it{extra}",
+				)
+			}
+
 			return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 		}
 

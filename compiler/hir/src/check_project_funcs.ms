@@ -587,6 +587,7 @@ export fn register_project_funcs(
 				iex := mod.ast.rhs(decl).to_int()
 				mc := mod.ast.extra[iex + 1].to_int()
 				rty := cx.resolve_type(iname)
+				if not is_struct_ty(rty) { continue }
 
 				for m_i in 0..mc {
 					mdecl := mod.ast.extra[iex + 2 + m_i]

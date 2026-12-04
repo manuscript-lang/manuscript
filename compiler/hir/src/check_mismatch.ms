@@ -7,8 +7,10 @@ import (
 	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_ERROR,
+	TY_ERROR_VAL,
 	TY_FLOAT64,
 	TY_INT,
+	TY_NULL,
 	TY_STRING,
 	enum_idx,
 	fn_ty_idx,
@@ -40,6 +42,7 @@ fn uncalled_function(cx Checker, actual, expected UInt32) Bool {
 }
 
 fn is_error_struct(cx Checker, ty UInt32) Bool {
+	if ty == TY_ERROR_VAL { return true }
 	if not is_struct_ty(ty) { return false }
 
 	sid := struct_idx(ty)
@@ -232,6 +235,9 @@ fn hints(cx Checker, actual, expected UInt32) String {
 	if is_nullable_ty(actual) and not is_nullable_ty(expected) {
 		return f"{out}; {type_show(cx.hir, actual)} may be absent; test it first with 'if x != null', or give a default with 'x or default'"
 	}
+	if actual == TY_NULL and not is_nullable_ty(expected) {
+		return f"{out}; null is absent, so it fits only an Optional position: declare the target {type_show(cx.hir, expected)}? or give a value"
+	}
 
 	hint := conversion_hint(cx, actual, expected)
 	if hint != null { return f"{out}; {hint}" }
@@ -298,10 +304,11 @@ export fn report_mismatch(
 	context String,
 ) Void {
 	at := cx.hir.diags.length()
+	ctx_part := if context.is_empty() { "" } else { f" (in {context})" }
 	cx.report(
 		ast.span(expr).clone(),
 		"MS3001",
-		f"expected {type_show(cx.hir, expected)}, found {type_show(cx.hir, actual)} (in {context}){hints(cx, actual, expected)}",
+		f"expected {type_show(cx.hir, expected)}, found {type_show(cx.hir, actual)}{ctx_part}{hints(cx, actual, expected)}",
 	)
 
 	if uncalled_function(cx, actual, expected) {
