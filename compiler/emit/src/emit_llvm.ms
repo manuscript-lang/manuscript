@@ -3550,14 +3550,38 @@ fn is_non_intrinsic_call(ln String) Bool {
 	return true
 }
 
+fn is_synthetic_span(
+	file,
+	start,
+	end UInt32,
+) Bool => (file == 0 and start == 0 and end == 0)
+
 fn var DebugMeta.alloc_sp(
 	module MirModule,
 	name,
 	shown String,
 	file_id,
 	offset UInt32,
+	has_scopes Bool,
 ) UInt32 {
 	if not self.enabled { return 0 }
+
+	is_fnref := name.starts_with("__fnref_")
+
+	// The adapter of a function used as a value is no frame of its own in a trace: the
+	// function it forwards to is the one that ran. Without inlined callees, a size-0
+	// sentinel prevents the preceding function's range from absorbing the adapter while
+	// leaving it out of fault traces.
+	if is_fnref and not has_scopes {
+		(
+			self
+			.func_entries
+			.append(
+				f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 0, i32 0, i32 0, i32 0 \}"
+			)
+		)
+		return 0
+	}
 
 	sp_id := self.next_id
 	self.next_id += 1
@@ -3568,8 +3592,8 @@ fn var DebugMeta.alloc_sp(
 	} else {
 		1
 	}
-	line := span_line(module, file_id, offset)
-	dname := display_fn_name(shown)
+	line := if is_fnref { 0 } else { span_line(module, file_id, offset) }
+	dname := if is_fnref { "" } else { display_fn_name(shown) }
 	fname := if fi >= 0 and fi < module.source_files.length() {
 		display_source_file(module.source_files[fi])
 	} else {
@@ -3577,18 +3601,13 @@ fn var DebugMeta.alloc_sp(
 	}
 	name_off := self.intern_str(dname)
 	file_off := self.intern_str(fname)
-
-	// The adapter of a function used as a value is no frame of its own in a trace: the
-	// function it forwards to is the one that ran.
-	if not name.starts_with("__fnref_") {
-		(
-			self
-			.func_entries
-			.append(
-				f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 1048576, i32 {name_off}, i32 {file_off}, i32 {line} \}"
-			)
+	(
+		self
+		.func_entries
+		.append(
+			f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 1048576, i32 {name_off}, i32 {file_off}, i32 {line} \}"
 		)
-	}
+	)
 	(
 		self
 		.nodes
@@ -3599,10 +3618,9 @@ fn var DebugMeta.alloc_sp(
 	return sp_id
 }
 
-fn var DebugMeta.loc_suffix(module MirModule, sp_id, file_id, offset UInt32) String {
+fn var DebugMeta.loc_suffix(sp_id UInt32, line Int) String {
 	if not self.enabled or sp_id == 0 { return "" }
 
-	line := span_line(module, file_id, offset)
 	key := f"{sp_id}:{line}"
 	found := self.loc_cache.get(key)
 	if found != null { return f", !dbg !{found}" }
@@ -3618,10 +3636,40 @@ fn var DebugMeta.loc_suffix(module MirModule, sp_id, file_id, offset UInt32) Str
 	return f", !dbg !{loc_id}"
 }
 
-// Registers the inlined bodies of `f`; `base` is the number of scopes before them, so
-// the scope s of `f` is `base + s` in the module.
-fn var DebugMeta.add_scopes(module MirModule, f MirFunc, base Int) Void {
-	for sc in f.scopes {
+// Registers the inlined bodies of `f`, skipping compiler-generated `__fnref_` adapter
+// scopes so they never appear in fault traces. Returns a map from 1-based local scope
+// id (0 = `f` itself) to module-wide 1-based scope id.
+fn var DebugMeta.add_scopes(module MirModule, f MirFunc) List[Int] {
+	var scope_map = [0]
+	in_fnref := f.name.starts_with("__fnref_")
+
+	for s in 0..f.scopes.length() {
+		sc := f.scopes[s]
+
+		if sc.name.starts_with("__fnref_") {
+			p := sc.parent.to_int()
+			mapped := if p >= 0 and p < scope_map.length() { scope_map[p] } else { 0 }
+			scope_map.append(mapped)
+			continue
+		}
+
+		// Walk past any enclosing `__fnref_` adapter scopes so the inlined callee
+		// points directly to the real caller and its call site.
+		var parent = sc.parent.to_int()
+		var call_sp = sc.call.clone()
+		var steps = 0
+
+		while (
+			parent > 0
+			and parent <= f.scopes.length()
+			and steps < f.scopes.length()
+			and f.scopes[parent - 1].name.starts_with("__fnref_")
+		) {
+			call_sp = f.scopes[parent - 1].call.clone()
+			parent = f.scopes[parent - 1].parent.to_int()
+			steps += 1
+		}
+
 		name_off := self.intern_str(display_fn_name(sc.name))
 		fi := sc.file.to_int()
 		file_off := if fi >= 0 and fi < module.source_files.length() {
@@ -3629,16 +3677,30 @@ fn var DebugMeta.add_scopes(module MirModule, f MirFunc, base Int) Void {
 		} else {
 			4294967295
 		}
-		parent := if sc.parent == 0 { 0 } else { base + sc.parent.to_int() }
-		call_line := span_line(module, sc.call.file, sc.call.start)
+		mapped_parent := if parent >= 0 and parent < scope_map.length() {
+			scope_map[parent]
+		} else {
+			0
+		}
+		call_line := if (
+			(mapped_parent == 0 and in_fnref)
+			or is_synthetic_span(call_sp.file, call_sp.start, call_sp.end)
+		) {
+			0
+		} else {
+			span_line(module, call_sp.file, call_sp.start)
+		}
 		(
 			self
 			.scope_entries
 			.append(
-				f"  %MsScopeEntry \{ i32 {name_off}, i32 {file_off}, i32 {parent}, i32 {call_line} \}"
+				f"  %MsScopeEntry \{ i32 {name_off}, i32 {file_off}, i32 {mapped_parent}, i32 {call_line} \}"
 			)
 		)
+		scope_map.append(self.scope_entries.length())
 	}
+
+	return scope_map
 }
 
 // One line entry, with the scope of the instruction it names.
@@ -3667,12 +3729,13 @@ fn emit_func_with_dbg(
 		if f.display.is_empty() { f.name.clone() } else { f.display.clone() },
 		f.span.file,
 		f.span.start,
+		not f.scopes.is_empty(),
 	)
-	scope_base := dbg.scope_entries.length()
-	if sp_id != 0 {
-		dbg.add_scopes(module, f, scope_base)
+	scope_map := if sp_id != 0 {
+		dbg.add_scopes(module, f)
+	} else {
+		[0]
 	}
-
 	sp_sfx := if sp_id != 0 { f" !dbg !{sp_id}" } else { "" }
 	fp_attr := if dbg.enabled {
 		" nounwind noinline uwtable \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\""
@@ -3722,6 +3785,7 @@ fn emit_func_with_dbg(
 
 	entry_allocas_at := entry_end
 	body_from := lines.length()
+	in_fnref := f.name.starts_with("__fnref_")
 
 	for b_idx in 0..f.blocks.length() {
 		blk := f.blocks[b_idx]
@@ -3736,23 +3800,52 @@ fn emit_func_with_dbg(
 			emit_inst(module, f, f_idx, id, lines)
 
 			if sp_id != 0 {
-				sp := f.spans[id.to_int()]
-				line := span_line(module, sp.file, sp.start)
+				var inner_scope = mir_scope_of(f, id).to_int()
+				var sp = f.spans[id.to_int()].clone()
+				var steps = 0
+
+				while (
+					inner_scope > 0
+					and inner_scope <= f.scopes.length()
+					and steps < f.scopes.length()
+					and f.scopes[inner_scope - 1].name.starts_with(
+						"__fnref_"
+					)
+				) {
+					sp = f.scopes[inner_scope - 1].call.clone()
+					inner_scope = f.scopes[inner_scope - 1].parent.to_int()
+					steps += 1
+				}
+
+				line_scope := if inner_scope >= 0 and inner_scope < scope_map.length() {
+					scope_map[inner_scope]
+				} else {
+					0
+				}
+				synthetic := (
+					is_synthetic_span(sp.file, sp.start, sp.end)
+					or (line_scope == 0 and in_fnref)
+				)
+				line := if synthetic { 0 } else { span_line(module, sp.file, sp.start) }
 				fi := sp.file.to_int()
-				file_off := if fi >= 0 and fi < module.source_files.length() {
+				file_off := if (
+					not synthetic
+					and fi >= 0
+					and fi < module.source_files.length()
+				) {
 					dbg.intern_str(display_source_file(module.source_files[fi]))
 				} else {
 					4294967295
 				}
-				sfx := dbg.loc_suffix(module, sp_id, sp.file, sp.start)
+				sfx := dbg.loc_suffix(sp_id, line)
 				var has_call = false
 				var trap_lbl = ""
-				inner_scope := mir_scope_of(f, id).to_int()
-				line_scope := if inner_scope == 0 { 0 } else { scope_base + inner_scope }
 
 				for k in before..lines.length() {
 					ln := lines[k].clone()
-					if ln == f"trap{id}:" { trap_lbl = f"trap{id}" }
+					if ln == f"trap{id}:" or ln == f"sa_slow{id}:" {
+						trap_lbl = ln.slice(0, ln.length() - 1)
+					}
 
 					if is_call_line(ln) {
 						lines[k] = f"{ln}{sfx}"
@@ -3767,11 +3860,11 @@ fn emit_func_with_dbg(
 							line_scope,
 						)
 					} else if (
-						sp.file != last_loc_file
+						file_off != last_loc_file
 						or line != last_loc_line
 						or line_scope != last_loc_scope
 					) {
-						last_loc_file = sp.file
+						last_loc_file = file_off
 						last_loc_line = line
 						last_loc_scope = line_scope
 
