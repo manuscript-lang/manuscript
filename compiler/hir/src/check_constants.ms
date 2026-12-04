@@ -2,6 +2,7 @@
 // `check/constants.c`).
 import (
 	Checker from "./check_state.ms",
+	is_intrinsic_name, is_prelude_type_name from "./resolve_prelude.ms",
 	Ast,
 	NK_BINARY,
 	NK_BOOL_LIT,
@@ -13,6 +14,7 @@ import (
 	NK_FN_DECL,
 	NK_FSTR_LIT,
 	NK_IDENT,
+	NK_IMPORT_DECL,
 	NK_INDEX,
 	NK_INTERFACE_DECL,
 	NK_INT_LIT,
@@ -50,6 +52,8 @@ type Walker {
 	values Map[String, UInt32]
 	// The declaration of each constant of the module, by name.
 	decls Map[String, UInt32]
+	// Type names imported into this module via `import`.
+	imported_types Set[String] = Set[String]()
 	// 1 while a constant's references are walked, 2 once they are.
 	state Map[String, Int] = Map[String, Int]()
 	reported Set[String] = Set[String]()
@@ -116,7 +120,15 @@ fn Walker.acceptable(var cx Checker, node UInt32) Bool {
 		if self.ast.tag(owner) == NK_IDENT {
 			name := self.ast.strings.get(self.ast.lhs(owner))
 			kind := self.kinds.get(name)
-			if kind == null or describe(kind) == "a type" { return true }
+			if kind != null and describe(kind) == "a type" { return true }
+			if (
+				kind == null
+				and (
+					self.imported_types.contains(name)
+					or is_prelude_type_name(name)
+					or is_intrinsic_name(name)
+				)
+			) { return true }
 		}
 
 		self.reject(cx, node)
@@ -228,6 +240,40 @@ export fn check_constants(var cx Checker, ast Ast) Void {
 
 	for decl in ast.decls {
 		tag := ast.tag(decl)
+
+		if tag == NK_IMPORT_DECL {
+			ex := ast.lhs(decl).to_int()
+			if ex >= ast.extra.length() { continue }
+
+			groups := ast.extra[ex].to_int()
+			var cursor = ex + 1
+
+			for _g in 0..groups {
+				if cursor + 1 >= ast.extra.length() { break }
+
+				name_count := ast.extra[cursor + 1].to_int()
+				cursor += 2
+
+				for _k in 0..name_count {
+					if cursor + 1 >= ast.extra.length() { break }
+
+					orig := ast.strings.get(ast.extra[cursor])
+					alias := ast.strings.get(ast.extra[cursor + 1])
+
+					if not orig.is_empty() {
+						first := orig.view_bytes().get(0)
+						if first >= 65 and first <= 90 {
+							walker.imported_types.add(alias.clone())
+						}
+					}
+
+					cursor += 2
+				}
+			}
+
+			continue
+		}
+
 		if ast.lhs(
 			decl
 		) == 0 { continue }

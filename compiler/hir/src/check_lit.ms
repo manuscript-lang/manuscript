@@ -2,7 +2,10 @@
 // inside rejected module-level constant initializers (MS2001).
 import (
 	Checker from "./check_state.ms",
-	check_type_node_unknowns from "./resolve_diag.ms",
+	check_type_node_unknowns, report_unknown_binding from "./resolve_diag.ms",
+	is_intrinsic_name,
+	is_prelude_constructor_name,
+	is_prelude_type_name from "./resolve_prelude.ms",
 	AST_NONE,
 	Ast,
 	NK_ASSIGN,
@@ -11,9 +14,11 @@ import (
 	NK_BLOCK,
 	NK_CALL,
 	NK_CALL_EXPR,
+	NK_CONST_DECL,
 	NK_EXPR_STMT,
 	NK_FLOAT_LIT,
 	NK_FOR,
+	NK_IDENT,
 	NK_IF,
 	NK_INDEX,
 	NK_LAMBDA,
@@ -35,6 +40,27 @@ import (
 	Module, ProjectGraph from "@syntax/graph.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
+
+fn is_rejected_const_decl(cx Checker, span Span) Bool {
+	for d in cx.hir.diags {
+		if (
+			d.code == "MS3070"
+			and d.span.file == span.file
+			and d.span.start >= span.start
+			and d.span.start < span.end
+		) {
+			return true
+		}
+	}
+	return false
+}
+
+fn in_any_span(pos UInt32, spans List[Span]) Bool {
+	for sp in spans {
+		if pos >= sp.start and pos < sp.end { return true }
+	}
+	return false
+}
 
 // Reports MS2002 once per user module that uses a Decimal literal (`12.50d`, `100d`)
 // without importing `Decimal` from `@std/math/decimal.ms`.
@@ -72,6 +98,21 @@ export fn check_decimal_imports(var cx Checker, graph ProjectGraph) Void {
 		var best = Span(mod.id, 0, 0)
 		ast := mod.ast
 
+		// Rejected module constants are not typechecked in C, so Decimal literals
+		// inside them do not trigger the canonical import diagnostic.
+		var rejected_consts = List[Span]()
+
+		for decl in ast.decls {
+			if ast.tag(
+				decl
+			) != NK_CONST_DECL or ast.lhs(decl) == 0 { continue }
+
+			dsp := ast.span(decl)
+			if is_rejected_const_decl(cx, dsp.clone()) {
+				rejected_consts.append(dsp.clone())
+			}
+		}
+
 		for ni in 1..ast.tags.length() {
 			node := ni.to_uint32() or 0
 			if ast.tag(node) != NK_FLOAT_LIT { continue }
@@ -82,6 +123,7 @@ export fn check_decimal_imports(var cx Checker, graph ProjectGraph) Void {
 			) and not ftxt.ends_with("D") { continue }
 
 			sp := ast.span(node)
+			if in_any_span(sp.start, rejected_consts) { continue }
 
 			if not found or sp.start < best.start {
 				best = sp.clone()
@@ -105,12 +147,60 @@ export fn check_decimal_imports(var cx Checker, graph ProjectGraph) Void {
 	}
 }
 
+fn is_known_const_binding(cx Checker, name String) Bool {
+	if (
+		is_prelude_type_name(name)
+		or is_intrinsic_name(name)
+		or is_prelude_constructor_name(name)
+		or name == "print"
+		or name == "eprint"
+		or name == "panic"
+		or name == "assert"
+		or name == "format"
+	) {
+		return true
+	}
+
+	sc := cx.scopes[cx.scope_mod]
+	if (
+		sc.fns.contains(name)
+		or sc.structs.contains(name)
+		or sc.enums.contains(name)
+		or sc.consts.contains(name)
+		or sc.const_types.contains(name)
+		or sc.const_exprs.contains(name)
+		or sc.aliases.contains(name)
+	) {
+		return true
+	}
+
+	for eid in sc.enums.values() {
+		en := cx.hir.enums[eid.to_int()]
+		for cname in en.case_names {
+			if cname == name { return true }
+		}
+	}
+
+	return false
+}
+
 // Walks a rejected constant initializer to report unknown types written in annotations
-// (such as lambda signatures), matching C's `scope_walk.c`.
-fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32) Void {
+// (such as lambda signatures) and unknown bindings outside calls/lambdas, matching C's
+// `scope_walk.c`.
+fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32, in_call Bool) Void {
 	if node == AST_NONE { return }
 
 	tag := ast.tag(node)
+
+	if tag == NK_IDENT {
+		if in_call { return }
+
+		name := ast.strings.get(ast.lhs(node)).clone()
+		if not is_known_const_binding(cx, name) {
+			report_unknown_binding(cx, ast.span(node).clone(), name)
+		}
+		return
+	}
 
 	if tag == NK_LAMBDA {
 		ex := ast.lhs(node).to_int()
@@ -125,19 +215,19 @@ fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32) Void {
 			}
 		}
 
-		walk_const_type_unknowns(cx, ast, ast.rhs(node))
+		walk_const_type_unknowns(cx, ast, ast.rhs(node), true)
 		return
 	}
 
 	if tag == NK_TYPED_BIND {
 		ex := ast.rhs(node).to_int()
 		check_type_node_unknowns(cx, ast, ast.extra[ex + 1])
-		walk_const_type_unknowns(cx, ast, ast.extra[ex + 2])
+		walk_const_type_unknowns(cx, ast, ast.extra[ex + 2], in_call)
 		return
 	}
 
 	if tag == NK_TYPE_APPLY {
-		walk_const_type_unknowns(cx, ast, ast.lhs(node))
+		walk_const_type_unknowns(cx, ast, ast.lhs(node), in_call)
 
 		ex := ast.rhs(node).to_int()
 		cnt := ast.extra[ex].to_int()
@@ -148,12 +238,14 @@ fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32) Void {
 	}
 
 	if tag == NK_CALL or tag == NK_CALL_EXPR {
-		if tag == NK_CALL_EXPR { walk_const_type_unknowns(cx, ast, ast.lhs(node)) }
+		if tag == NK_CALL_EXPR {
+			walk_const_type_unknowns(cx, ast, ast.lhs(node), true)
+		}
 
 		ex := ast.rhs(node).to_int()
 		argc := ast.extra[ex].to_int()
 		for k in 0..argc {
-			walk_const_type_unknowns(cx, ast, ast.extra[ex + 1 + k])
+			walk_const_type_unknowns(cx, ast, ast.extra[ex + 1 + k], true)
 		}
 		return
 	}
@@ -162,7 +254,7 @@ fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32) Void {
 		ex := ast.lhs(node).to_int()
 		cnt := ast.rhs(node).to_int()
 		for k in 0..cnt {
-			walk_const_type_unknowns(cx, ast, ast.extra[ex + k])
+			walk_const_type_unknowns(cx, ast, ast.extra[ex + k], in_call)
 		}
 		return
 	}
@@ -171,7 +263,7 @@ fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32) Void {
 		ex := ast.lhs(node).to_int()
 		cnt := ast.rhs(node).to_int()
 		for k in 0..cnt {
-			walk_const_type_unknowns(cx, ast, ast.extra[ex + k])
+			walk_const_type_unknowns(cx, ast, ast.extra[ex + k], in_call)
 		}
 		return
 	}
@@ -180,41 +272,41 @@ fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32) Void {
 		ex := ast.lhs(node).to_int()
 		cnt := ast.rhs(node).to_int() * 2
 		for k in 0..cnt {
-			walk_const_type_unknowns(cx, ast, ast.extra[ex + k])
+			walk_const_type_unknowns(cx, ast, ast.extra[ex + k], in_call)
 		}
 		return
 	}
 
 	if tag == NK_BINARY {
 		ex := ast.rhs(node).to_int()
-		walk_const_type_unknowns(cx, ast, ast.extra[ex])
-		walk_const_type_unknowns(cx, ast, ast.extra[ex + 1])
+		walk_const_type_unknowns(cx, ast, ast.extra[ex], in_call)
+		walk_const_type_unknowns(cx, ast, ast.extra[ex + 1], in_call)
 		return
 	}
 
 	if tag == NK_IF {
-		walk_const_type_unknowns(cx, ast, ast.lhs(node))
+		walk_const_type_unknowns(cx, ast, ast.lhs(node), in_call)
 
 		ex := ast.rhs(node).to_int()
-		walk_const_type_unknowns(cx, ast, ast.extra[ex])
-		walk_const_type_unknowns(cx, ast, ast.extra[ex + 1])
+		walk_const_type_unknowns(cx, ast, ast.extra[ex], in_call)
+		walk_const_type_unknowns(cx, ast, ast.extra[ex + 1], in_call)
 		return
 	}
 
 	if tag == NK_FOR {
 		ex := ast.rhs(node).to_int()
-		walk_const_type_unknowns(cx, ast, ast.extra[ex])
-		walk_const_type_unknowns(cx, ast, ast.extra[ex + 1])
+		walk_const_type_unknowns(cx, ast, ast.extra[ex], in_call)
+		walk_const_type_unknowns(cx, ast, ast.extra[ex + 1], in_call)
 		return
 	}
 
 	if tag == NK_MATCH {
-		walk_const_type_unknowns(cx, ast, ast.lhs(node))
+		walk_const_type_unknowns(cx, ast, ast.lhs(node), in_call)
 
 		ex := ast.rhs(node).to_int()
 		arms := ast.extra[ex].to_int()
 		for k in 0..arms {
-			walk_const_type_unknowns(cx, ast, ast.extra[ex + 1 + k * 2 + 1])
+			walk_const_type_unknowns(cx, ast, ast.extra[ex + 1 + k * 2 + 1], in_call)
 		}
 		return
 	}
@@ -226,7 +318,7 @@ fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32) Void {
 		or tag == NK_ASSIGN
 		or tag == NK_NAMED_ARG
 	) {
-		walk_const_type_unknowns(cx, ast, ast.rhs(node))
+		walk_const_type_unknowns(cx, ast, ast.rhs(node), in_call)
 		return
 	}
 
@@ -237,7 +329,7 @@ fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32) Void {
 		or tag == NK_VOID_STMT
 		or tag == NK_TRY
 	) {
-		walk_const_type_unknowns(cx, ast, ast.lhs(node))
+		walk_const_type_unknowns(cx, ast, ast.lhs(node), in_call)
 		return
 	}
 
@@ -247,11 +339,11 @@ fn walk_const_type_unknowns(var cx Checker, ast Ast, node UInt32) Void {
 		or tag == NK_INDEX
 		or tag == NK_RANGE
 	) {
-		walk_const_type_unknowns(cx, ast, ast.lhs(node))
-		walk_const_type_unknowns(cx, ast, ast.rhs(node))
+		walk_const_type_unknowns(cx, ast, ast.lhs(node), in_call)
+		walk_const_type_unknowns(cx, ast, ast.rhs(node), in_call)
 	}
 }
 
 export fn check_const_type_unknowns(var cx Checker, mod Module, value UInt32) Void {
-	walk_const_type_unknowns(cx, mod.ast, value)
+	walk_const_type_unknowns(cx, mod.ast, value, false)
 }
