@@ -45,6 +45,7 @@ import (
 	MOP_WRAP_MUL,
 	MirEnum,
 	MirModule,
+	MirScope,
 	MirStruct,
 	mir_func_new from "@mir/mir.ms",
 	described_natives from "@natives/described.ms",
@@ -688,4 +689,174 @@ test "opaque or multi-field Decimal extern calls pass by pointer without extract
 	expect_true(ir.contains("declare void @msstd_decimal_from_int(i64, ptr)"))?
 	expect_true(ir.contains("declare void @msstd_decimal_to_string(ptr, ptr)"))?
 	expect_true(ir.contains("declare i64 @msstd_decimal_compare(ptr, ptr)"))?
+}
+
+test "emits line 0 and NO_FILE in MsLineEntry for synthetic span_none() calls" {
+	var target = mir_func_new("forever", false, 0, [], MIR_TY_VOID)
+	target.span = Span(file: 0, start: 12, end: 18)
+
+	tbb := target.new_block()
+	target.terminate(tbb, MOP_RET, 0, 0, span_none())
+
+	var shim = mir_func_new("forever.grow", false, 0, [], MIR_TY_VOID)
+	shim.span = Span(file: 0, start: 12, end: 18)
+
+	sbb := shim.new_block()
+	ex0 := shim.push_extra(0)
+	_c := shim.emit(sbb, MOP_CALL, MIR_TY_VOID, 0, ex0, span_none())
+	shim.terminate(sbb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [target, shim],
+			uses_runtime: true,
+			source_files: ["demo.ms"],
+			source_line_starts: [[0, 10, 20]],
+		)
+	)
+	expect_true(
+		ir.contains(
+			"%MsLineEntry { ptr blockaddress(@ms_fn_forever.grow, %ms_loc_0), i32 0, i32 4294967295 }"
+		)
+	)?
+	expect_true(ir.contains("!DILocation(line: 0, column: 1, scope:"))?
+}
+
+test "attaches MOP_STR_SCALAR_AT line entry to sa_slow trap block" {
+	var f = mir_func_new(
+		"scalar_at_demo",
+		false,
+		2,
+		[MIR_TY_STRING, MIR_TY_INT],
+		MIR_TY_INT,
+	)
+	f.span = Span(file: 0, start: 2, end: 8)
+
+	bb := f.new_block()
+	t := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, span_none())
+	off := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, span_none())
+	def := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
+	ex := f.push_extra(off)
+	_d := f.push_extra(def)
+	_h := f.push_extra(def)
+	r := f.emit(
+		bb,
+		MOP_STR_SCALAR_AT,
+		MIR_TY_INT,
+		t,
+		ex,
+		Span(file: 0, start: 22, end: 28),
+	)
+	f.terminate(bb, MOP_RET, r, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [f],
+			uses_runtime: true,
+			source_files: ["demo.ms"],
+			source_line_starts: [[0, 10, 20]],
+		)
+	)
+	expect_true(
+		ir.contains(
+			f"%MsLineEntry \{ ptr blockaddress(@ms_fn_scalar_at_demo, %sa_slow{r}), i32 3, i32 "
+		)
+	)?
+	expect_true(not ir.contains("ms_loc_0:"))?
+}
+
+test "excludes __fnref_ adapters from fault trace tables and inlined scopes" {
+	var scale = mir_func_new("m0__scale", false, 0, [], MIR_TY_VOID)
+	scale.span = Span(file: 0, start: 12, end: 17)
+
+	sbb := scale.new_block()
+	scale.terminate(sbb, MOP_RET, 0, 0, span_none())
+
+	// Standalone __fnref_ adapter with no inlined scopes: emits a size-0 sentinel and
+	// no line entries or string-table name.
+	var adapter = mir_func_new("__fnref_m0__scale", false, 0, [], MIR_TY_VOID)
+	adapter.span = Span(file: 0, start: 12, end: 17)
+
+	abb := adapter.new_block()
+	aex := adapter.push_extra(0)
+	_ac := adapter.emit(
+		abb,
+		MOP_CALL,
+		MIR_TY_VOID,
+		0,
+		aex,
+		Span(file: 0, start: 12, end: 17),
+	)
+	adapter.terminate(abb, MOP_RET, 0, 0, span_none())
+
+	// Caller with an inlined __fnref_ scope (scope 1) and an inlined callee under it
+	// (scope 2): __fnref_ must be bypassed so both the call inside __fnref_ and the
+	// nested callee attribute directly to apply's call site on line 3.
+	var apply = mir_func_new("apply.spec0", false, 0, [], MIR_TY_VOID)
+	apply.span = Span(file: 0, start: 22, end: 27)
+	apply.scopes = [
+		MirScope("__fnref_m0__scale", 0, 0, Span(file: 0, start: 22, end: 27)),
+		MirScope("m0__scale", 0, 1, Span(file: 0, start: 12, end: 17)),
+	]
+
+	pbb := apply.new_block()
+	pex := apply.push_extra(0)
+	c1 := apply.emit(
+		pbb,
+		MOP_CALL,
+		MIR_TY_VOID,
+		0,
+		pex,
+		Span(file: 0, start: 12, end: 17),
+	)
+	apply.set_scope(c1, 1)
+
+	c2 := apply.emit(
+		pbb,
+		MOP_CALL,
+		MIR_TY_VOID,
+		0,
+		pex,
+		Span(file: 0, start: 32, end: 37),
+	)
+	apply.set_scope(c2, 2)
+	apply.terminate(pbb, MOP_RET, 0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [scale, adapter, apply],
+			uses_runtime: true,
+			source_files: ["demo.ms"],
+			source_line_starts: [[0, 10, 20, 30]],
+		)
+	)
+	expect_true(
+		ir.contains(
+			"%MsFuncEntry { ptr @ms_fn___fnref_m0__scale, i32 0, i32 0, i32 0, i32 0 }"
+		)
+	)?
+	expect_true(not ir.contains("blockaddress(@ms_fn___fnref_m0__scale"))?
+	expect_true(not ir.contains(".fnref_"))?
+
+	// Only 1 scope entry (for m0__scale) with parent 0 and call_line 3 (from apply).
+	expect_true(ir.contains("@.ms_tbl_scopes = private constant [1 x %MsScopeEntry]"))?
+	expect_true(ir.contains(", i32 0, i32 3 }"))?
+
+	// c1 (inside __fnref_ scope) resolved to apply's line 3 with scope 0; c2 (inside
+	// m0__scale scope) kept line 4 with scope 1.
+	expect_true(
+		ir.contains(
+			"@.ms_tbl_lscopes = private constant [2 x i32] [i32 0, i32 1]"
+		)
+	)?
+	expect_true(
+		ir.contains(
+			"%MsLineEntry { ptr blockaddress(@ms_fn_apply.spec0, %ms_loc_0), i32 3, i32 "
+		)
+	)?
+	expect_true(
+		ir.contains(
+			"%MsLineEntry { ptr blockaddress(@ms_fn_apply.spec0, %ms_loc_1), i32 4, i32 "
+		)
+	)?
 }
