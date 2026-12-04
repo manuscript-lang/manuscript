@@ -1,5 +1,6 @@
 // Generic type-argument inference and HIR expression coercion.
 import (
+	bounded_var_bounds, is_bounded_type_var from "./check_bounds.ms",
 	Checker from "./check_state.ms",
 	HIR_NONE,
 	HK_CAST,
@@ -16,6 +17,8 @@ import (
 	HK_NULLABLE_WRAP,
 	HK_RES_ERR,
 	HK_RES_OK from "./hir.ms",
+	member_names from "./member_hint.ms",
+	declared_name from "./type_show.ms",
 	TY_ANY,
 	TY_BOOL,
 	TY_BYTES,
@@ -405,6 +408,95 @@ export fn infer_type_bindings(
 	}
 }
 
+fn bind_iface_self(ty, contract, receiver UInt32) UInt32 {
+	if ty == contract { return receiver }
+	return ty
+}
+
+// Whether `actual` satisfies every required operation of interface `expected` with
+// matching parameter and return types.
+fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
+	if actual == TY_ANY or actual == TY_ERROR or actual == TY_NEVER { return true }
+	if actual == TY_NULL { return false }
+
+	isid := struct_idx(expected)
+	if isid < 0 or isid >= cx.hir.structs.length() { return true }
+
+	exp_st := cx.hir.structs[isid].clone()
+	if cx.is_free_type_variable(expected) or is_bounded_type_var(cx, expected) {
+		return false
+	}
+
+	ops := exp_st.iface_methods
+	if is_fn_ty(actual) or cx.is_free_type_variable(actual) {
+		return ops.is_empty()
+	}
+	if is_bounded_type_var(cx, actual) {
+		return (
+			ops.is_empty()
+			or bounded_var_bounds(cx, actual).contains(
+				declared_name(exp_st.name)
+			)
+		)
+	}
+	if cx.iface_types.contains(actual) {
+		return ops.is_empty()
+	}
+	if ops.is_empty() { return true }
+
+	for fid in ops {
+		if fid.to_int() >= cx.hir.funcs.length() { continue }
+
+		op := cx.hir.funcs[fid.to_int()]
+		at := op.name.last_index_of("__") or 0
+		mname := op.name.slice(at + 2, op.name.length())
+		found := cx.lookup_method_fn(actual, mname)
+
+		if found == null or found.to_int() >= cx.hir.funcs.length() {
+			if (
+				fid.to_int() < cx.body_nodes.length()
+				and cx.body_nodes[fid.to_int()] != AST_NONE
+			) {
+				continue
+			}
+			if (
+				not is_struct_ty(actual)
+				and not is_enum_ty(actual)
+				and member_names(cx, actual).contains(mname)
+			) {
+				continue
+			}
+
+			return false
+		}
+
+		have := cx.hir.funcs[found.to_int()]
+		if have.param_types.length() != op.param_types.length() { return false }
+
+		want_ret := bind_iface_self(op.ret_type, expected, actual)
+		if (
+			want_ret != TY_ERROR
+			and have.ret_type != TY_ERROR
+			and have.ret_type != want_ret
+		) {
+			return false
+		}
+
+		for pi in 1..op.param_types.length() {
+			want_p := bind_iface_self(op.param_types[pi], expected, actual)
+			if (
+				want_p != TY_ERROR
+				and have.param_types[pi] != TY_ERROR
+				and have.param_types[pi] != want_p
+			) {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
 export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UInt32 {
 	if node == HIR_NONE or expected == TY_ERROR { return node }
 
@@ -434,6 +526,8 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 	}
 
 	if cx.iface_types.contains(expected) {
+		if not implements_iface(cx, ety, expected) { return node }
+
 		isid := struct_idx(expected)
 
 		if is_struct_ty(ety) {

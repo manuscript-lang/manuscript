@@ -4,7 +4,7 @@
 // is opaque or a runtime handle counts as Data.
 import (
 	Checker from "./check_state.ms",
-	type_show from "./type_show.ms",
+	declared_name, type_show from "./type_show.ms",
 	TY_NEVER,
 	TY_STRING,
 	enum_idx,
@@ -90,7 +90,7 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 		st := cx.hir.structs[sid].clone()
 
 		if st.is_iface {
-			if st.is_data or st.name == "Data" { return null }
+			if st.is_data or declared_name(st.name) == "Data" { return null }
 			if (
 				sid < cx.struct_decl_nodes.length()
 				and cx.struct_decl_nodes[sid] == AST_NONE

@@ -26,7 +26,7 @@ import (
 	is_struct_ty,
 	nullable_inner,
 	struct_idx from "./types.ms",
-	Ast, TypeParamInfo from "@syntax/ast.ms",
+	AST_NONE, Ast, NK_FN_DECL, TypeParamInfo from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -42,14 +42,217 @@ fn is_bound_iface(cx Checker, ty UInt32, name String) Bool {
 		sid >= 0
 		and sid < cx.hir.structs.length()
 		and cx.hir.structs[sid].is_iface
-		and cx.hir.structs[sid].name == name
+		and declared_name(cx.hir.structs[sid].name) == name
 	)
+}
+
+// Whether `ty` is a synthetic type variable created for a bounded type parameter
+// (`[T Equal]`, `[T Hashable & Clonable]`, `[T Comparable]`) when its bound was not
+// resolved to a concrete interface struct.
+export fn is_bounded_type_var(cx Checker, ty UInt32) Bool {
+	if not is_struct_ty(ty) or cx.is_free_type_variable(
+		ty
+	) { return false }
+
+	sid := struct_idx(ty)
+	if sid < 0 or sid >= cx.hir.structs.length() { return false }
+
+	st := cx.hir.structs[sid]
+	return (
+		st.is_iface
+		and not st.unbounded
+		and sid < cx.struct_decl_nodes.length()
+		and cx.struct_decl_nodes[sid] == AST_NONE
+		and st.generic_base == null
+	)
+}
+
+fn append_param_bounds(ast Ast, decl UInt32, target String, var out List[String]) Void {
+	for info in ast.type_param_info(decl) {
+		if info.name != target { continue }
+
+		for bnode in info.bounds {
+			if ast.lhs(bnode) == 0 { continue }
+
+			bname := ast.strings.get(ast.lhs(bnode)).clone()
+			if not out.contains(
+				bname
+			) { out.append(bname) }
+		}
+	}
+}
+
+fn append_struct_bounds(
+	cx Checker,
+	rsid Int,
+	ty UInt32,
+	tname String,
+	var out List[String],
+) Void {
+	if rsid < 0 or rsid >= cx.hir.structs.length() { return }
+
+	base := cx.hir.structs[rsid].generic_base
+	if base == null { return }
+
+	bi := base.to_int()
+	if bi >= cx.struct_decl_nodes.length() or bi >= cx.struct_mod_ids.length() { return }
+
+	sdecl := cx.struct_decl_nodes[bi]
+	smi := cx.struct_mod_ids[bi]
+	if sdecl == AST_NONE or smi >= cx.mod_asts.length() { return }
+
+	st_tparams := cx.mod_asts[smi].type_params(sdecl)
+	targs := cx.hir.structs[rsid].type_args
+	var matched = false
+
+	for k in 0..st_tparams.length() {
+		if k < targs.length() and targs[k] == ty {
+			append_param_bounds(cx.mod_asts[smi], sdecl, st_tparams[k], out)
+			matched = true
+		}
+	}
+
+	if not matched {
+		append_param_bounds(cx.mod_asts[smi], sdecl, tname, out)
+	}
+}
+
+fn append_fn_bounds(
+	cx Checker,
+	fi Int,
+	ty UInt32,
+	tname String,
+	var out List[String],
+) Void {
+	if fi < 0 or fi >= cx.fn_decl_nodes.length() { return }
+
+	fdecl := cx.fn_decl_nodes[fi]
+	fmi := cx.body_mod_ids[fi]
+	if fdecl == AST_NONE or fmi >= cx.mod_asts.length() { return }
+
+	ast := cx.mod_asts[fmi]
+	append_param_bounds(ast, fdecl, tname, out)
+
+	if fi < cx.fn_substs.length() {
+		subst := cx.fn_substs[fi]
+		for k in subst.keys() {
+			if subst[k] == ty and k != tname {
+				append_param_bounds(ast, fdecl, k, out)
+			}
+		}
+	}
+}
+
+// Collects the declared bound names (`Equal`, `Hashable`, `Clonable`, `Comparable`,
+// ...) of a bounded type variable `ty` from its enclosing function, receiver type, or
+// active generic instantiation.
+export fn bounded_var_bounds(cx Checker, ty UInt32) List[String] {
+	var out = List[String]()
+	if not is_bounded_type_var(cx, ty) { return out }
+
+	sid := struct_idx(ty)
+	tname := cx.hir.structs[sid].name.clone()
+
+	if cx.active_fn >= 0 and cx.active_fn < cx.fn_decl_nodes.length() {
+		append_fn_bounds(cx, cx.active_fn, ty, tname, out)
+
+		if cx.active_fn < cx.hir.funcs.length() {
+			f := cx.hir.funcs[cx.active_fn]
+			if (
+				not f.param_names.is_empty()
+				and f.param_names[0] == "self"
+				and not f.param_types.is_empty()
+				and is_struct_ty(f.param_types[0])
+			) {
+				append_struct_bounds(cx, struct_idx(f.param_types[0]), ty, tname, out)
+			}
+		}
+
+		if not out.is_empty() { return out }
+	}
+
+	// Check monomorphized functions whose substitution binds `ty` (covers calls from a
+	// bounded function into a helper or stdlib method instantiated with `ty`).
+	for fi in 0..cx.fn_substs.length() {
+		subst := cx.fn_substs[fi]
+		for k in subst.keys() {
+			if subst[k] == ty {
+				append_fn_bounds(cx, fi, ty, k, out)
+			}
+		}
+	}
+
+	if not out.is_empty() { return out }
+
+	// While instantiating a generic struct (resolving field types before any active
+	// function is entered), find the monomorphized struct whose `type_args` hold `ty`.
+	var si = cx.hir.structs.length() - 1
+
+	while si >= 0 {
+		mst := cx.hir.structs[si]
+
+		if mst.generic_base != null and mst.type_args.contains(ty) {
+			append_struct_bounds(cx, si, ty, tname, out)
+			if not out.is_empty() { return out }
+		}
+
+		si -= 1
+	}
+
+	// While instantiating a generic function signature (before `mono_fid` is recorded
+	// in `cx.mono_funcs`), find the first un-instantiated template in `mi` matching
+	// `cx.type_subst`.
+	mi := if sid < cx.struct_mod_ids.length() {
+		cx.struct_mod_ids[sid]
+	} else {
+		cx.scope_mod
+	}
+
+	if mi >= 0 and mi < cx.mod_asts.length() {
+		ast := cx.mod_asts[mi]
+		mono_keys := cx.mono_funcs.keys()
+
+		for fi in 0..cx.fn_decl_nodes.length() {
+			if cx.body_mod_ids[fi] != mi { continue }
+
+			fdecl := cx.fn_decl_nodes[fi]
+			if fdecl == AST_NONE or ast.tag(
+				fdecl
+			) != NK_FN_DECL { continue }
+			if cx.fn_substs[fi].keys().any(k => k != "Self") { continue }
+
+			tparams := ast.type_params(fdecl)
+			if tparams.length() != cx.type_subst.keys().length() { continue }
+			if not tparams.all(tp => cx.type_subst.contains(tp)) { continue }
+
+			prefix := f"{fi}__"
+			if mono_keys.any(k => k.starts_with(prefix)) { continue }
+
+			append_param_bounds(ast, fdecl, tname, out)
+			if not out.is_empty() { return out }
+		}
+	}
+
+	return out
+}
+
+fn bound_implies(declared, wanted String) Bool {
+	if declared == wanted { return true }
+	if wanted == "Equal" and declared == "Hashable" { return true }
+	if wanted == "Clonable" and (declared == "Data" or declared == "Hashable") {
+		return true
+	}
+
+	return false
 }
 
 // Whether every part of `ty` is Hashable. A type under test is not: a recursive value
 // has no finite hash.
 fn hashable_in(var cx Checker, ty UInt32, seen List[UInt32]) Bool {
 	if is_bound_iface(cx, ty, "Hashable") { return true }
+	if is_bounded_type_var(cx, ty) {
+		return bounded_var_bounds(cx, ty).any(b => bound_implies(b, "Hashable"))
+	}
 	if cx.is_free_type_variable(
 		ty
 	) or cx.iface_types.contains(
@@ -146,6 +349,9 @@ export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 		) {
 			return true
 		}
+		if is_bounded_type_var(cx, ty) {
+			return bounded_var_bounds(cx, ty).any(b => bound_implies(b, "Clonable"))
+		}
 		if cx.is_free_type_variable(ty) { return false }
 
 		return not cx.needs_close(ty)
@@ -156,6 +362,9 @@ export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 	if bound == "Equal" {
 		if is_bound_iface(cx, ty, "Equal") or is_bound_iface(cx, ty, "Hashable") {
 			return true
+		}
+		if is_bounded_type_var(cx, ty) {
+			return bounded_var_bounds(cx, ty).any(b => bound_implies(b, "Equal"))
 		}
 		if cx.is_free_type_variable(
 			ty
@@ -170,6 +379,9 @@ export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 
 	if bound == "Comparable" {
 		if is_bound_iface(cx, ty, "Comparable") { return true }
+		if is_bounded_type_var(cx, ty) {
+			return bounded_var_bounds(cx, ty).any(b => bound_implies(b, "Comparable"))
+		}
 		if cx.is_free_type_variable(
 			ty
 		) or cx.iface_types.contains(ty) { return false }
@@ -195,6 +407,9 @@ fn meets_interface(var cx Checker, ty UInt32, bound String) Bool {
 		iface
 	) { return true }
 	if ty == iface { return true }
+	if is_bounded_type_var(cx, ty) {
+		return bounded_var_bounds(cx, ty).any(b => bound_implies(b, bound))
+	}
 	if cx.is_free_type_variable(ty) or cx.iface_types.contains(ty) or is_fn_ty(ty) {
 		return false
 	}
@@ -388,6 +603,14 @@ export fn unmet_clone(var cx Checker, ty UInt32) String? {
 	}
 
 	if satisfies(cx, ty, "Clonable") { return null }
+
+	if is_bounded_type_var(cx, ty) {
+		shown := type_show(cx.hir, ty)
+		bounds := bounded_var_bounds(cx, ty)
+		if not bounds.is_empty() {
+			return f"; no bound of {shown} declares it: add `Clonable` to its bounds, as in `[{shown} {bounds.join(" & ")} & Clonable]`, or call it on a concrete type"
+		}
+	}
 
 	return ""
 }
