@@ -245,6 +245,9 @@ type Builder {
 	fn_takes List[List[Bool]] = []
 	// Compiler temps bound right before scope closes solely to be returned.
 	ret_temps Set[UInt32] = Set[UInt32]()
+	// Loop item locals iterating over a temporary list whose elements are dropped with
+	// the loop.
+	temp_items Set[UInt32] = Set[UInt32]()
 }
 
 fn var Builder.new_block() Int {
@@ -505,11 +508,16 @@ fn var Builder.loop_over(body, node UInt32, item Int, source UInt32) Void {
 
 	// The items of a list are views of it, or its owner's own when the loop is the
 	// list's last use (facts decide, reading what follows `after`).
-	if item >= 0 and source != NO_PLACE and not self.flow.copies[item] {
+	if item >= 0 and not self.flow.copies[item] {
 		self.flow.item_after[item] = after
-		self.flow.blocks[self.cur].events.append(
-			Event(FE_BIND, source, node, item.to_uint32() or 0)
-		)
+
+		if source != NO_PLACE {
+			self.flow.blocks[self.cur].events.append(
+				Event(FE_BIND, source, node, item.to_uint32() or 0)
+			)
+		} else {
+			self.temp_items.add(item.to_uint32() or 0)
+		}
 	}
 
 	self.goto_block(head)
@@ -805,6 +813,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 	if tag == HK_LIST_APPEND {
 		self.operand(rhs, USE_TAKE)
+
+		place := self.place_of(rhs)
+		if (
+			place != NO_PLACE
+			and self.temp_items.contains(self.flow.places.root(place))
+			and not self.cloned[rhs.to_int()]
+			and not type_copies(self.hir, self.hir.ty(rhs))
+		) {
+			self.emit(FE_COPY, NO_PLACE, id)
+		}
 		self.operand(lhs, USE_MUTATE)
 		return
 	}

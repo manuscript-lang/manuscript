@@ -2,9 +2,9 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	ST_LIVE, ST_MAYBE, ST_MOVED, analyze, step from "./facts.ms",
-	FE_DEF, FE_END, FE_MOVE, FE_TEMP, Flow, build, cloned_of from "./flow.ms",
+	FE_COPY, FE_DEF, FE_END, FE_MOVE, FE_TEMP, Flow, build, cloned_of from "./flow.ms",
 	check_ast from "@hir/check.ms",
-	HIR_NONE, HirModule from "@hir/hir.ms",
+	HIR_NONE, HK_LIST_APPEND, HirModule from "@hir/hir.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -633,4 +633,67 @@ test "match on a named local used after the match keeps payload as a view" {
 	expect_equal(facts.alias[s.to_int()], r)?
 	expect_equal(facts.alias[e.to_int()], r)?
 	expect_true(facts.taken.is_empty())?
+}
+
+test "appending a loop item from a temporary list sets item_after and emits FE_COPY" {
+	hir := checked("""
+		fn escapes() List[List[Int]] {
+			var out List[List[Int]] = []
+			for d in [[1, 2], [3, 4]] {
+				out.append(d)
+			}
+			return out
+		}
+
+		fn owned_append() List[List[Int]] {
+			var out List[List[Int]] = []
+			x := [1, 2]
+			out.append(x)
+			return out
+		}
+	""")
+	esc_idx := hir.funcs.find_index(f => f.name == "escapes") or -1
+	expect_true(esc_idx >= 0)?
+
+	esc_flow := build(
+		hir,
+		hir.funcs[esc_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(esc_flow.unhandled.length(), 0)?
+
+	d := local(hir, esc_idx, "d")
+	expect_true(esc_flow.item_after[d.to_int()] >= 0)?
+
+	var copy_append = 0
+	for b in esc_flow.blocks {
+		for e in b.events {
+			if e.kind == FE_COPY and hir.tag(e.node) == HK_LIST_APPEND {
+				copy_append += 1
+			}
+		}
+	}
+	expect_equal(copy_append, 1)?
+
+	own_idx := hir.funcs.find_index(f => f.name == "owned_append") or -1
+	expect_true(own_idx >= 0)?
+
+	own_flow := build(
+		hir,
+		hir.funcs[own_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(own_flow.unhandled.length(), 0)?
+
+	var own_copies = 0
+	for b in own_flow.blocks {
+		for e in b.events {
+			if e.kind == FE_COPY { own_copies += 1 }
+		}
+	}
+	expect_equal(own_copies, 0)?
 }
