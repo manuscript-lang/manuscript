@@ -345,3 +345,33 @@ test "escaping closure capturing borrowed local view is rejected" {
 		)
 	)?
 }
+
+test "scoped promise with default args may capture borrowed params while returned promise rejects" {
+	src := """
+		type Promise[T] {
+			id Int
+		}
+
+		fn promise_opts[U](entry fn() U!, tag Int = 0) Promise[U] {
+			void entry
+			void tag
+			return Promise[U](id: 0)
+		}
+
+		fn scoped(results String) Int {
+			p := promise_opts(() => ok(results.length()), tag: 1)
+			return p.id
+		}
+
+		fn escaping(results String) Promise[Int] {
+			return promise_opts(() => ok(results.length()), tag: 1)
+		}
+	"""
+	msgs := check_src(src)
+	expect_equal(msgs.length(), 1)?
+	expect_true(
+		msgs[0].contains(
+			"this closure outlives the statement but captures `results`, which is borrowed, not owned"
+		)
+	)?
+}

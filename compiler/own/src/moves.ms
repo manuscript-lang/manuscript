@@ -648,28 +648,34 @@ export fn check_moves(
 		escaping_closures.add(cl)
 	}
 
+	var promise_arg_nodes = Set[UInt32]()
+	var returned_promise_args = List[UInt32]()
+
 	for block in flow.blocks {
 		for event in block.events {
-			if event.kind == FE_MOVE {
-				escaped_locals.add(flow.places.root(event.place).to_int())
-			}
-
 			if (
 				event.kind == FE_UNWIND
 				and event.node != HIR_NONE
 				and is_promise_call(hir, event.node)
-				and flow.returned.contains(event.node)
 			) {
 				ex := hir.rhs(event.node).to_int()
 
 				if hir.extra[ex].to_int() > 0 {
 					arg0 := hir.extra[ex + 1]
-					if hir.tag(arg0) == HK_CLOSURE {
-						escaping_closures.add(arg0)
+					promise_arg_nodes.add(arg0)
+					if flow.returned.contains(event.node) {
+						returned_promise_args.append(arg0)
 					}
 				}
 			}
+		}
+	}
 
+	for block in flow.blocks {
+		for event in block.events {
+			if event.kind == FE_MOVE and not promise_arg_nodes.contains(event.node) {
+				escaped_locals.add(flow.places.root(event.place).to_int())
+			}
 			if (
 				event.kind != FE_DEF
 				or event.node == HIR_NONE
@@ -701,6 +707,14 @@ export fn check_moves(
 						closure_of[lo] = arg0
 						bound_node[lo] = event.node
 						is_promise_local.add(lo)
+					} else if hir.tag(arg0) == HK_LOCAL_GET {
+						src := hir.lhs(arg0).to_int()
+
+						if closure_of.contains(src) {
+							closure_of[lo] = closure_of[src]
+							bound_node[lo] = event.node
+							is_promise_local.add(lo)
+						}
 					}
 				}
 			} else if hir.tag(rhs) == HK_LOCAL_GET {
@@ -724,6 +738,17 @@ export fn check_moves(
 					add_view_borrow(viewed_by, src_root, lo)
 					view_bound[lo] = event.node
 				}
+			}
+		}
+	}
+
+	for arg0 in returned_promise_args {
+		if hir.tag(arg0) == HK_CLOSURE {
+			escaping_closures.add(arg0)
+		} else if hir.tag(arg0) == HK_LOCAL_GET {
+			src := hir.lhs(arg0).to_int()
+			if closure_of.contains(src) {
+				escaping_closures.add(closure_of[src])
 			}
 		}
 	}
