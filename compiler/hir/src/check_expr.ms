@@ -7954,6 +7954,13 @@ fn check_call(
 		return cx.hir.add_node(HK_RES_ERR, rty, coerced, 0, span)
 	}
 
+	// `Bytes` and `BytesBuilder` are the standard library's types: written without the
+	// import they name nothing.
+	if (name == "Bytes" or name == "BytesBuilder") and cx.struct_id(name) == null {
+		report_unknown_binding(cx, span.clone(), name)
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+	}
+
 	if name == "BytesBuilder" {
 		return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
 	}
