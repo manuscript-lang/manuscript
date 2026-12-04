@@ -21,7 +21,7 @@ import (
 	NK_TYPE_DECL,
 	NK_TYPE_FN,
 	NK_TYPE_REF from "@syntax/ast.ms",
-	ProjectGraph from "@syntax/graph.ms",
+	Module, ProjectGraph from "@syntax/graph.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
 
@@ -716,6 +716,8 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 	mod := graph.modules[mi]
 	if mod.is_stdlib { return }
 
+	var seen_imports = Map[String, Bool]()
+
 	for decl in mod.ast.decls {
 		if mod.ast.tag(decl) != NK_IMPORT_DECL { continue }
 
@@ -754,11 +756,58 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 				if found_at >= 0 { search_from = found_at + orig.length() }
 				if k == 0 { clause_off = name_off }
 
+				var local_off = name_off
+
+				if alias != orig {
+					alias_at := find_word_in_range(
+						mod.source,
+						search_from,
+						decl_e,
+						alias,
+					)
+
+					if alias_at >= 0 {
+						local_off = alias_at
+						search_from = alias_at + alias.length()
+					}
+				}
+
 				name_sp := Span(
 					mod.id,
 					name_off.to_uint32() or 0,
 					(name_off + orig.length()).to_uint32() or 0,
 				)
+
+				// MS2002/MS2001: second import binding the same local name in this
+				// module
+				if seen_imports.contains(alias) {
+					earlier_non_prelude := seen_imports.get(alias) or false
+					local_sp := Span(
+						mod.id,
+						local_off.to_uint32() or 0,
+						local_off.to_uint32() or 0,
+					)
+
+					if earlier_non_prelude {
+						cx.hir.diags.append(
+							Diagnostic(
+								"resolution",
+								local_sp,
+								f"import {alias} collides with another {alias} in this module; rename one with 'import {orig} as other_name from ...'",
+								code: "MS2002",
+							)
+						)
+					} else {
+						cx.hir.diags.append(
+							Diagnostic(
+								"resolution",
+								local_sp,
+								f"duplicate or intrinsic name {alias}; this name is already declared, imported, or built in, so rename one of them",
+								code: "MS2001",
+							)
+						)
+					}
+				}
 
 				// MS2003: redundant prelude import (only when target module actually
 				// exports orig)
@@ -806,6 +855,7 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 								fix_replacement: fix.text.clone(),
 							)
 						)
+						seen_imports[alias.clone()] = false
 						continue
 					}
 				}
@@ -849,6 +899,7 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 								fix_replacement: f"\"{new_spec}\"",
 							)
 						)
+						seen_imports[alias.clone()] = false
 						continue
 					}
 
@@ -881,6 +932,7 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 							has_end: true,
 						)
 					)
+					seen_imports[alias.clone()] = false
 					continue
 				}
 
@@ -897,7 +949,17 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 						}
 					}
 
-					if found_exp { continue }
+					if found_exp {
+						is_prelude_sym := (
+							(
+								spec == "@std/core.ms"
+								or spec == "@std/collections/collections.ms"
+							)
+							and is_prelude_type_name(orig)
+						)
+						seen_imports[alias.clone()] = not is_prelude_sym
+						continue
+					}
 
 					privs := collect_module_private_decls(target_mod.ast)
 					var msg = f"module does not export {orig}"
@@ -937,6 +999,437 @@ export fn check_module_imports(var cx Checker, graph ProjectGraph, mi Int) Void 
 							has_end: true,
 						)
 					)
+				}
+
+				seen_imports[alias.clone()] = false
+			}
+		}
+	}
+
+	check_module_public_exports(cx, mod)
+}
+
+fn check_private_type_name(
+	var cx Checker,
+	ast Ast,
+	name String,
+	decl_pos Span,
+	private_types Set[String],
+	private_aliases Map[String, UInt32],
+	tparams Set[String],
+	var reported,
+	visited_aliases Set[String],
+) Void {
+	if tparams.contains(name) { return }
+
+	if private_types.contains(name) {
+		if not reported.contains(name) {
+			reported.add(name.clone())
+			cx.hir.diags.append(
+				Diagnostic(
+					"type",
+					decl_pos.clone(),
+					f"public signature exposes private type {name}; add 'export' to its declaration or keep the function private",
+					code: "MS3000",
+				)
+			)
+		}
+
+		return
+	}
+
+	alias_rhs := private_aliases.get(name)
+
+	if alias_rhs != null and not visited_aliases.contains(name) {
+		visited_aliases.add(name.clone())
+		walk_public_type(
+			cx,
+			ast,
+			alias_rhs,
+			decl_pos,
+			private_types,
+			private_aliases,
+			Set[String](),
+			reported,
+			visited_aliases,
+		)
+	}
+}
+
+fn walk_public_type(
+	var cx Checker,
+	ast Ast,
+	ty_node UInt32,
+	decl_pos Span,
+	private_types Set[String],
+	private_aliases Map[String, UInt32],
+	tparams Set[String],
+	var reported,
+	visited_aliases Set[String],
+) Void {
+	if ty_node == AST_NONE { return }
+
+	tag := ast.tag(ty_node)
+
+	if tag == NK_TYPE_FN {
+		ex := ast.lhs(ty_node).to_int()
+		cnt := ast.extra[ex].to_int()
+		for i in 0..cnt {
+			walk_public_type(
+				cx,
+				ast,
+				ast.extra[ex + 1 + i],
+				decl_pos,
+				private_types,
+				private_aliases,
+				tparams,
+				reported,
+				visited_aliases,
+			)
+		}
+		walk_public_type(
+			cx,
+			ast,
+			ast.rhs(ty_node),
+			decl_pos,
+			private_types,
+			private_aliases,
+			tparams,
+			reported,
+			visited_aliases,
+		)
+		return
+	}
+
+	if tag != NK_TYPE_REF { return }
+
+	name_id := ast.lhs(ty_node)
+	ex := ast.rhs(ty_node).to_int()
+
+	if name_id == 0 {
+		if ex + 1 < ast.extra.length() and (ast.extra[ex] == 2 or ast.extra[ex] == 3) {
+			walk_public_type(
+				cx,
+				ast,
+				ast.extra[ex + 1],
+				decl_pos,
+				private_types,
+				private_aliases,
+				tparams,
+				reported,
+				visited_aliases,
+			)
+			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
+				walk_public_type(
+					cx,
+					ast,
+					ast.extra[ex + 2],
+					decl_pos,
+					private_types,
+					private_aliases,
+					tparams,
+					reported,
+					visited_aliases,
+				)
+			}
+			return
+		}
+
+		if ast.is_union_type(ty_node) and ex + 1 < ast.extra.length() {
+			walk_public_type(
+				cx,
+				ast,
+				ast.extra[ex],
+				decl_pos,
+				private_types,
+				private_aliases,
+				tparams,
+				reported,
+				visited_aliases,
+			)
+			walk_public_type(
+				cx,
+				ast,
+				ast.extra[ex + 1],
+				decl_pos,
+				private_types,
+				private_aliases,
+				tparams,
+				reported,
+				visited_aliases,
+			)
+		}
+
+		return
+	}
+
+	name := ast.strings.get(name_id).clone()
+	check_private_type_name(
+		cx,
+		ast,
+		name,
+		decl_pos,
+		private_types,
+		private_aliases,
+		tparams,
+		reported,
+		visited_aliases,
+	)
+
+	if ex + 1 < ast.extra.length() {
+		argc := ast.extra[ex + 1].to_int()
+		for i in 0..argc {
+			walk_public_type(
+				cx,
+				ast,
+				ast.extra[ex + 2 + i],
+				decl_pos,
+				private_types,
+				private_aliases,
+				tparams,
+				reported,
+				visited_aliases,
+			)
+		}
+	}
+}
+
+fn check_public_fn_sig(
+	var cx Checker,
+	ast Ast,
+	fn_decl UInt32,
+	decl_pos Span,
+	private_types Set[String],
+	private_aliases Map[String, UInt32],
+	parent_tparams Set[String],
+) Void {
+	ex := ast.rhs(fn_decl).to_int()
+	pcount := ast.extra[ex + 2].to_int()
+	recv_idx := ex + 3 + pcount * 2 + 1
+	ret_node_idx := recv_idx + 1
+	ptype_base := ret_node_idx + 1
+	var tparams = parent_tparams.clone()
+	for tp in ast.type_params(fn_decl) {
+		tparams.add(tp)
+	}
+
+	var reported = Set[String]()
+	var visited_aliases = Set[String]()
+
+	if recv_idx < ast.extra.length() and ast.extra[recv_idx] != 0 {
+		recv_name := ast.strings.get(ast.extra[recv_idx]).clone()
+		check_private_type_name(
+			cx,
+			ast,
+			recv_name,
+			decl_pos,
+			private_types,
+			private_aliases,
+			tparams,
+			reported,
+			visited_aliases,
+		)
+	}
+
+	for i in 0..pcount {
+		if ptype_base + i < ast.extra.length() {
+			walk_public_type(
+				cx,
+				ast,
+				ast.extra[ptype_base + i],
+				decl_pos,
+				private_types,
+				private_aliases,
+				tparams,
+				reported,
+				visited_aliases,
+			)
+		}
+	}
+	if ret_node_idx < ast.extra.length() {
+		walk_public_type(
+			cx,
+			ast,
+			ast.extra[ret_node_idx],
+			decl_pos,
+			private_types,
+			private_aliases,
+			tparams,
+			reported,
+			visited_aliases,
+		)
+	}
+}
+
+fn check_public_site(
+	var cx Checker,
+	ast Ast,
+	ty_node UInt32,
+	decl_pos Span,
+	private_types Set[String],
+	private_aliases Map[String, UInt32],
+	tparams Set[String],
+) Void {
+	var reported = Set[String]()
+	var visited_aliases = Set[String]()
+	walk_public_type(
+		cx,
+		ast,
+		ty_node,
+		decl_pos,
+		private_types,
+		private_aliases,
+		tparams,
+		reported,
+		visited_aliases,
+	)
+}
+
+// A public declaration's signature must not name a private type of its own module.
+// Ports src/compiler/check/exports.c.
+fn check_module_public_exports(var cx Checker, mod Module) Void {
+	ast := mod.ast
+	var exported_aliases = Set[UInt32]()
+	for ea in ast.exported_aliases {
+		exported_aliases.add(ea)
+	}
+
+	var private_types = Set[String]()
+	var private_aliases = Map[String, UInt32]()
+
+	for decl in ast.decls {
+		tag := ast.tag(decl)
+
+		if tag == NK_TYPE_DECL or tag == NK_ENUM_DECL or tag == NK_INTERFACE_DECL {
+			ex := ast.rhs(decl).to_int()
+			if (ast.extra[ex] % 2) == 0 {
+				private_types.add(ast.strings.get(ast.lhs(decl)).clone())
+			}
+		} else if tag == NK_EXTERN_TYPE {
+			if (ast.rhs(decl) % 2) == 0 {
+				private_types.add(ast.strings.get(ast.lhs(decl)).clone())
+			}
+		} else if tag == NK_TYPE_ALIAS and not exported_aliases.contains(decl) {
+			private_aliases[ast.strings.get(ast.lhs(decl)).clone()] = ast.rhs(decl)
+		}
+	}
+
+	if private_types.is_empty() and private_aliases.is_empty() { return }
+
+	for decl in ast.decls {
+		tag := ast.tag(decl)
+		dsp := ast.span(decl)
+		decl_pos := Span(mod.id, dsp.start, dsp.start)
+		var tparams = Set[String]()
+		for tp in ast.type_params(decl) {
+			tparams.add(tp)
+		}
+
+		if tag == NK_FN_DECL {
+			ex := ast.rhs(decl).to_int()
+			if (ast.extra[ex + 1] % 2) == 1 {
+				check_public_fn_sig(
+					cx,
+					ast,
+					decl,
+					decl_pos,
+					private_types,
+					private_aliases,
+					Set[String](),
+				)
+			}
+		} else if tag == NK_TYPE_ALIAS {
+			if exported_aliases.contains(decl) {
+				check_public_site(
+					cx,
+					ast,
+					ast.rhs(decl),
+					decl_pos,
+					private_types,
+					private_aliases,
+					tparams,
+				)
+			}
+		} else if tag == NK_CONST_DECL {
+			ex := ast.rhs(decl).to_int()
+			if (ast.extra[ex] % 2) == 1 and ex + 1 < ast.extra.length() {
+				check_public_site(
+					cx,
+					ast,
+					ast.extra[ex + 1],
+					decl_pos,
+					private_types,
+					private_aliases,
+					tparams,
+				)
+			}
+		} else if tag == NK_TYPE_DECL {
+			ex := ast.rhs(decl).to_int()
+
+			if (ast.extra[ex] % 2) == 1 {
+				fcount := ast.extra[ex + 1].to_int()
+
+				for i in 0..fcount {
+					ft_idx := ex + 2 + i * 3 + 1
+					if ft_idx < ast.extra.length() {
+						check_public_site(
+							cx,
+							ast,
+							ast.extra[ft_idx],
+							decl_pos,
+							private_types,
+							private_aliases,
+							tparams,
+						)
+					}
+				}
+			}
+		} else if tag == NK_ENUM_DECL {
+			ex := ast.rhs(decl).to_int()
+
+			if (ast.extra[ex] % 2) == 1 {
+				ccount := ast.extra[ex + 1].to_int()
+				var cursor = ex + 2
+
+				for _c in 0..ccount {
+					if cursor + 1 >= ast.extra.length() { break }
+
+					fc := ast.extra[cursor + 1].to_int()
+					cursor += 2
+
+					for _f in 0..fc {
+						if cursor + 1 >= ast.extra.length() { break }
+
+						check_public_site(
+							cx,
+							ast,
+							ast.extra[cursor + 1],
+							decl_pos,
+							private_types,
+							private_aliases,
+							tparams,
+						)
+						cursor += 2
+					}
+				}
+			}
+		} else if tag == NK_INTERFACE_DECL {
+			ex := ast.rhs(decl).to_int()
+
+			if (ast.extra[ex] % 2) == 1 {
+				mcount := ast.extra[ex + 1].to_int()
+				for i in 0..mcount {
+					if ex + 2 + i < ast.extra.length() {
+						check_public_fn_sig(
+							cx,
+							ast,
+							ast.extra[ex + 2 + i],
+							decl_pos,
+							private_types,
+							private_aliases,
+							tparams,
+						)
+					}
 				}
 			}
 		}
