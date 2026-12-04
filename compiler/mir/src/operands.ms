@@ -42,6 +42,7 @@ import (
 	MOP_LIST_CLONE,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
+	MOP_LIST_FREE_RAW,
 	MOP_LIST_GET,
 	MOP_LIST_INSERT,
 	MOP_LIST_JOIN,
@@ -175,6 +176,7 @@ export fn is_unary_val_op(op UInt8) Bool {
 		or op == MOP_CLOSURE_BORROW
 		or op == MOP_CLOSURE_SLOT_DROP
 		or op == MOP_BOX_FREE
+		or op == MOP_LIST_FREE_RAW
 		or op == MOP_BOX_COPY_DEEP
 		or op == MOP_BOX_COPY_SHALLOW
 		or op == MOP_ENV_PAYLOAD

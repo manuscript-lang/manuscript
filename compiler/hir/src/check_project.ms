@@ -888,6 +888,7 @@ fn check_project_hir_opts(
 		cx.hir.spans.truncate(nodes_kept)
 		cx.hir.cloned_nodes.truncate(cloned_kept)
 		cx.hir.scope_closes.truncate(closes_kept)
+		cx.hir.scope_close_locals.truncate(closes_kept)
 		cx.hir.unwind_closes.truncate(unwind_kept)
 		for key in cx.hir.operations.keys().clone() {
 			if key.to_int() >= nodes_kept {

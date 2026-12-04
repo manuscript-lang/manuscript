@@ -1625,7 +1625,13 @@ fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
 	_self_id := self.declare_temp("__self", ty, false)
 	body := self.emit_close_for_val(HIR_NONE, ty, 0, true, span.clone(), 0)
 	var stmts = List[UInt32]()
-	if body != HIR_NONE { stmts.append(body) }
+
+	if body != HIR_NONE {
+		self.hir.scope_closes.append(body)
+		self.hir.scope_close_locals.append(0)
+		stmts.append(body)
+	}
+
 	stmts.append(self.hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span.clone()))
 
 	blk := self.emit_block_expr(TY_VOID, stmts, span.clone())

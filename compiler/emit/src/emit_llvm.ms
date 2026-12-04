@@ -112,6 +112,7 @@ import (
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_ELEM_ADDR,
 	MOP_LIST_EXTEND,
+	MOP_LIST_FREE_RAW,
 	MOP_LIST_GET,
 	MOP_LIST_INSERT,
 	MOP_LIST_JOIN,
@@ -1899,6 +1900,11 @@ fn emit_inst(
 
 	if op == MOP_BOX_FREE {
 		lines.append(f"  call void @{free_fn(module)}(ptr %v{a})")
+		return
+	}
+
+	if op == MOP_LIST_FREE_RAW {
+		lines.append(f"  call void @msrt_list_free_raw(ptr %v{a})")
 		return
 	}
 
@@ -4134,6 +4140,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_string_free(ptr)")
 		lines.append("declare void @msrt_bytes_drop(ptr)")
 		lines.append("declare void @msrt_list_drop(ptr, ptr)")
+		lines.append("declare void @msrt_list_free_raw(ptr)")
 		lines.append("declare void @msrt_map_drop(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_obj_drop(ptr)")
 		lines.append("declare void @msrt_slot_copy(ptr, ptr, ptr)")
@@ -4312,8 +4319,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
 		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
 		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
-		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_map_drop",
-		"msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
+		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_list_free_raw",
+		"msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
 	] {
 		declared[rt_sym] = true
 	}

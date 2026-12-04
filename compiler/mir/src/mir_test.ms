@@ -3,6 +3,7 @@ import (
 
 	display_source_file from "./display.ms",
 	lower_hir, lower_hir_with_own from "./lower.ms",
+	MOP_DROP, MOP_LIST_FREE_RAW from "./mir.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
 	check_ast from "@hir/check.ms",
@@ -111,4 +112,69 @@ test "lowers partial field move closes, field drop flags, and field drops cleanl
 	text := print_mir(mir)
 	expect_true(text.contains("field.get"))?
 	expect_true(text.contains("drop"))?
+}
+
+test "drop glue frees List[Res] raw buffer and skips moved Res? without double-free" {
+	src := """
+		interface Work {
+			fn label() String
+		}
+
+		type Res {
+			tag String
+		}
+
+		fn move Res.close() Void {
+			void self.tag
+		}
+
+		type ListHolder {
+			items List[Res]
+			name String
+		}
+
+		fn ListHolder.label() String => return self.name
+
+		type OptHolder {
+			opt Res?
+			name String
+		}
+
+		fn OptHolder.label() String => return self.name
+
+		fn make_boxes() String {
+			w1 Work := ListHolder([Res("a")], "list")
+			w2 Work := OptHolder(Res("b"), "opt")
+			return w1.label() + w2.label()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	var saw_struct_close = 0
+	var saw_list_free_raw = false
+
+	for f in mir.funcs {
+		if f.name.starts_with("__struct_close_") {
+			saw_struct_close += 1
+			for op in f.ops {
+				expect_true(op != MOP_DROP)?
+			}
+		}
+
+		if f.name.starts_with("__idrop_") {
+			for op in f.ops {
+				if op == MOP_LIST_FREE_RAW { saw_list_free_raw = true }
+			}
+		}
+	}
+
+	expect_true(saw_struct_close >= 2)?
+	expect_true(saw_list_free_raw)?
 }
