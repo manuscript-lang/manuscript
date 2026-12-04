@@ -264,6 +264,19 @@ export fn emit_drain_bounds_check(
 	return cx.hir.add_node(HK_IF, TY_VOID, bad_r, dex, span)
 }
 
+fn emit_norm_slice_bound(var cx Checker, idx_id, len_id UInt32, move span Span) UInt32 {
+	g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+	z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
+	is_neg := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, z0, span.clone())
+	g_l := cx.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+	g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+	sum := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_l, g_i1, span.clone())
+	set_i := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, sum, span.clone())
+	iex := cx.hir.push_extra(set_i)
+	_ie := cx.hir.push_extra(HIR_NONE)
+	return cx.hir.add_node(HK_IF, TY_VOID, is_neg, iex, span)
+}
+
 export fn emit_slice_result(
 	var cx Checker,
 	recv_val,
@@ -275,8 +288,8 @@ export fn emit_slice_result(
 	res_ty := cx.make_result_ty(rty)
 	tag_n := cx.hir.tags.length()
 	src_id := cx.declare_compiler(f"__lsl_s_{tag_n}", rty, false)
-	st_id := cx.declare_compiler(f"__lsl_a_{tag_n}", TY_INT, false)
-	en_id := cx.declare_compiler(f"__lsl_b_{tag_n}", TY_INT, false)
+	st_id := cx.declare_compiler(f"__lsl_a_{tag_n}", TY_INT, true)
+	en_id := cx.declare_compiler(f"__lsl_b_{tag_n}", TY_INT, true)
 	len_id := cx.declare_compiler(f"__lsl_l_{tag_n}", TY_INT, false)
 	d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
 	d_st := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, st_id, start_h, span.clone())
@@ -284,6 +297,8 @@ export fn emit_slice_result(
 	g_s0 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
 	ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_s0, 0, span.clone())
 	d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone())
+	norm_st := emit_norm_slice_bound(cx, st_id, len_id, span.clone())
+	norm_en := emit_norm_slice_bound(cx, en_id, len_id, span.clone())
 	g_a0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, st_id, 0, span.clone())
 	z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
 	c1 := cx.hir.add_node(HK_CMP_GE, TY_BOOL, g_a0, z0, span.clone())
@@ -305,7 +320,11 @@ export fn emit_slice_result(
 	ie := cx.hir.push_extra(ok_h)
 	_eb := cx.hir.push_extra(err_h)
 	if_h := cx.hir.add_node(HK_IF, res_ty, ok_c, ie, span.clone())
-	return cx.emit_block_expr(res_ty, [d_src, d_st, d_en, d_len, if_h], span)
+	return cx.emit_block_expr(
+		res_ty,
+		[d_src, d_st, d_en, d_len, norm_st, norm_en, if_h],
+		span,
+	)
 }
 
 export fn emit_list_slice_copy(
