@@ -2484,17 +2484,24 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span.clone())
 		self.cur = miss_blk
 
+		miss_mark := self.pend_local.length()
 		ev := self.lower_expr(hir, hir.rhs(node))
-		er := self.func.emit(self.cur, MOP_RES_ERR, ty, ev, 0, span.clone())
-		_s1 := self.func.emit(
-			self.cur,
-			MOP_LOCAL_STORE,
-			TY_VOID,
-			res_loc,
-			er,
-			span.clone(),
-		)
-		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span.clone())
+
+		if not self.func.is_terminated(self.cur) {
+			er := self.func.emit(self.cur, MOP_RES_ERR, ty, ev, 0, span.clone())
+			_s1 := self.func.emit(
+				self.cur,
+				MOP_LOCAL_STORE,
+				TY_VOID,
+				res_loc,
+				er,
+				span.clone(),
+			)
+			self.release_temps(miss_mark, 0, span.clone())
+			self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span.clone())
+		}
+
+		self.forget_temps(miss_mark)
 		self.cur = done_blk
 		return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, res_loc, 0, span)
 	}

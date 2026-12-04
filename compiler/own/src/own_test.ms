@@ -680,3 +680,54 @@ test "var-receiver bound method closure passes ownership check" {
 	own := check_ownership(hir, [], [src])
 	expect_equal(own.diags.length(), 0)?
 }
+
+test "ok_or moves its owned nullable argument without double-dropping and rejects use after move" {
+	good := """
+		fn take_opt(move x String?) String! {
+			var opt = x
+			chosen := ok_or(opt, Error("missing"))?
+			return ok(chosen)
+		}
+	"""
+	good_hir := check_ast(parse(0, good))
+	expect_equal(good_hir.diags.length(), 0)?
+
+	good_own := check_ownership(good_hir, [], [good])
+	expect_equal(good_own.diags.length(), 0)?
+	expect_equal(good_own.funcs[0].exit_drops.length(), 0)?
+
+	bad := """
+		fn bad_opt(move x String?) String! {
+			var opt = x
+			chosen := ok_or(opt, Error("missing"))?
+			if opt != null { return ok(chosen) }
+			return ok(chosen)
+		}
+	"""
+	bad_hir := check_ast(parse(0, bad))
+	expect_equal(bad_hir.diags.length(), 0)?
+
+	bad_own := check_ownership(bad_hir, [], [bad])
+	expect_equal(bad_own.diags.length(), 1)?
+}
+
+test "ok_or of a fresh nullable has no premature temp drop while discarded ok_or drops" {
+	src := """
+		fn make() String? => "hi"
+
+		fn take_fresh() String! {
+			return ok_or(make(), Error("missing"))
+		}
+
+		fn discard_ok_or(move opt String?) Void {
+			void ok_or(opt, Error("missing"))
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+	expect_equal(own.funcs[with_name(hir, "take_fresh")].temp_nodes.length(), 0)?
+	expect_equal(own.funcs[with_name(hir, "discard_ok_or")].temp_nodes.length(), 1)?
+}

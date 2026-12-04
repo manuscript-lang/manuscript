@@ -382,6 +382,7 @@ fn var Builder.fresh(id UInt32) Bool {
 		or tag == HK_MAP_ENTRIES
 		or tag == HK_INT_TO_STR
 		or tag == HK_FLOAT_TO_STR
+		or tag == HK_OK_OR
 	)
 }
 
@@ -726,7 +727,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	}
 
 	if tag == HK_OK_OR {
-		self.operand(lhs, USE_READ)
+		self.operand(lhs, USE_TAKE)
 		self.maybe(id, rhs, USE_TAKE)
 		return
 	}
@@ -1594,7 +1595,6 @@ fn var Builder.stmt(id UInt32) Void {
 				or rtag == HK_FIELD_GET
 				or rtag == HK_LIST_GET
 				or rtag == HK_LIST_GET_OPT
-				or rtag == HK_MAP_GET
 				or rtag == HK_ENUM_FIELD
 				or rtag == HK_RES_UNWRAP_OK
 				or rtag == HK_RES_UNWRAP_ERR
@@ -1602,8 +1602,12 @@ fn var Builder.stmt(id UInt32) Void {
 				or rtag == HK_NULLABLE_WRAP
 			)
 		)
-		looks := rtag == HK_CLOSURE or temp_view
-		self.operand(rhs, if looks { USE_READ } else { USE_TAKE })
+
+		if rtag == HK_CLOSURE {
+			self.capture(rhs, USE_READ)
+		} else {
+			self.operand(rhs, if temp_view { USE_READ } else { USE_TAKE })
+		}
 
 		// A temporary that reads a place or element in place does not own what it
 		// holds.
