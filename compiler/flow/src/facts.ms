@@ -396,20 +396,37 @@ fn resolve_views(flow Flow) Facts {
 	var bound = (0..locals).map(l => NO_USE)
 	var source = (0..locals).map(l => NO_PLACE)
 	var soft = (0..locals).map(l => true)
+	var moved_local = (0..flow.places.locals).map(_l => false)
+	for b in 0..flow.blocks.length() {
+		for ev in flow.blocks[b].events {
+			if ev.kind == FE_MOVE and ev.place.to_int() < flow.places.locals {
+				moved_local[ev.place.to_int()] = true
+			}
+		}
+	}
 
-	// Pass 1: every binding that is not a `var` is a view.
+	// Pass 1: every binding that is not a `var` (or a compiler temporary that is
+	// subsequently moved) is a view. Skipping moved compiler temporaries here
+	// prevents their own uses from poisoning liveness of their source in Pass 2.
 	for block in flow.blocks {
 		for event in block.events {
+			into_i := event.into.to_int()
 			if (
 				(event.kind != FE_BIND and event.kind != FE_LOOK)
 				or (
 					event.kind == FE_BIND
-					and flow.mutable[event.into.to_int()]
+					and (
+						flow.mutable[into_i]
+						or (
+							flow.temps[into_i]
+							and moved_local[into_i]
+						)
+					)
 				)
 			) { continue }
 
 			owner := owner_of(alias, flow.places.root(event.place))
-			into := event.into.to_int()
+			into := into_i
 			from := flow.places.root(event.place).to_int()
 			if (
 				event.kind != FE_BIND
@@ -436,14 +453,6 @@ fn resolve_views(flow Flow) Facts {
 	// is assigned again before it is used (`d := r.door`, then `r.door = ..`).
 	first := liveness(flow, alias)
 	filled := refills(flow)
-	var moved_local = (0..flow.places.locals).map(_l => false)
-	for b in 0..flow.blocks.length() {
-		for ev in flow.blocks[b].events {
-			if ev.kind == FE_MOVE and ev.place.to_int() < flow.places.locals {
-				moved_local[ev.place.to_int()] = true
-			}
-		}
-	}
 
 	for b in 0..flow.blocks.length() {
 		for i in 0..flow.blocks[b].events.length() {
@@ -510,13 +519,20 @@ fn resolve_views(flow Flow) Facts {
 				taken[event.node] = true
 				alias[into] = event.into
 			} else if (
-				mutable
-				and owner != event.into
-				and not flow.kept[owner.to_int()]
-				and not (
-					event.place != owner
-					and flow.parts_kept[owner.to_int()]
+				(
+					(
+						mutable
+						and not flow.kept[owner.to_int()]
+						and not (
+							event.place != owner
+							and flow.parts_kept[
+								owner.to_int()
+							]
+						)
+					)
+					or (flow.temps[into] and moved_local[into])
 				)
+				and owner != event.into
 			) {
 				alias[into] = owner
 				bound[into] = event.node
