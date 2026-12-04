@@ -17,6 +17,7 @@ import (
 	is_struct_ty,
 	nullable_inner,
 	struct_idx from "./types.ms",
+	AST_NONE from "@syntax/ast.ms",
 )
 
 // Why a type is not Data: the part that blocks it, what it is, and the field path to
@@ -81,24 +82,30 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 			path,
 		)
 	}
-	if cx.needs_close(ty) {
-		return blocker(
-			ty,
-			"a resource (Closeable)",
-			"send a path or an id and reopen it on the other side",
-			path,
-		)
-	}
-	if seen.contains(ty) or has_own_method(cx, ty, "to_json") { return null }
-
-	var below = seen.clone()
-	below.append(ty)
 
 	if is_struct_ty(ty) {
 		sid := struct_idx(ty)
 		if sid < 0 or sid >= cx.hir.structs.length() { return null }
 
 		st := cx.hir.structs[sid].clone()
+
+		if st.is_iface {
+			if st.is_data or st.name == "Data" { return null }
+			if (
+				sid < cx.struct_decl_nodes.length()
+				and cx.struct_decl_nodes[sid] == AST_NONE
+			) {
+				return blocker(ty, "a type parameter with no Data bound", "", path)
+			}
+
+			return blocker(
+				ty,
+				"an interface value",
+				"send the plain data behind it",
+				path,
+			)
+		}
+
 		if st.is_opaque {
 			return blocker(
 				ty,
@@ -107,7 +114,20 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 				path,
 			)
 		}
+		if cx.resource_close_fn(ty) != null {
+			return blocker(
+				ty,
+				"a resource (Closeable)",
+				"send a path or an id and reopen it on the other side",
+				path,
+			)
+		}
+		if st.is_data or seen.contains(ty) or has_own_method(cx, ty, "to_json") {
+			return null
+		}
 
+		var below = seen.clone()
+		below.append(ty)
 		return blocked_field(cx, st.field_types, st.field_names, path, below)
 	}
 
@@ -124,7 +144,20 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 				path,
 			)
 		}
+		if cx.resource_close_fn(ty) != null {
+			return blocker(
+				ty,
+				"a resource (Closeable)",
+				"send a path or an id and reopen it on the other side",
+				path,
+			)
+		}
+		if en.is_data or seen.contains(ty) or has_own_method(cx, ty, "to_json") {
+			return null
+		}
 
+		var below = seen.clone()
+		below.append(ty)
 		return blocked_field(cx, en.flat_field_types, en.flat_field_names, path, below)
 	}
 
