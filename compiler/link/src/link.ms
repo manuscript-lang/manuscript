@@ -33,6 +33,17 @@ export type LinkOptions {
 	target_arch String? = null
 }
 
+// What a build type asks of the linker: MinSizeRel strips the symbols, and Debug links
+// with `-O0` (lld's default `-O1` merges strings across the archives, slowing a link
+// the program's author runs after every edit).
+export type LinkTuning {
+	strip, quick Bool = false
+}
+
+export fn link_tuning(level String) LinkTuning {
+	return LinkTuning(strip: level == "minsizerel", quick: level == "debug")
+}
+
 export type LinkRequest {
 	object String
 	inputs List[String]
@@ -488,28 +499,24 @@ fn has_glibc_compat(inputs List[String]) Bool {
 	return false
 }
 
-// Backwards-compatible wrapper called by `compiler/cli/src/main.ms`.
+// Backwards-compatible wrapper called by `compiler/cli/src/main.ms`. `extra_libs` holds
+// the files to link, plus the `--static` marker that chooses musl.
 export fn link_objects(
 	obj Bytes,
 	output,
 	lld_path String,
 	extra_libs List[String],
+	tuning LinkTuning,
 ) Void! {
 	obj_path := f"{output}.o"
 	write_file(obj_path, obj, replace: true).wait()?
 
-	var strip = false
 	var musl = false
-	var quick = false
 	var inputs = List[String]()
 
 	for item in extra_libs {
-		if item == "-s" or item == "--strip-all" {
-			strip = true
-		} else if item == "-static" or item == "--static" {
+		if item == "--static" {
 			musl = true
-		} else if item == "-O0" {
-			quick = true
 		} else {
 			inputs.append(item.clone())
 		}
@@ -537,8 +544,8 @@ export fn link_objects(
 		LinkOptions(
 			lld: lld,
 			files: files_dir,
-			strip: strip,
-			quick: quick,
+			strip: tuning.strip,
+			quick: tuning.quick,
 			musl: musl,
 		),
 		LinkRequest(
@@ -556,4 +563,5 @@ export fn link_object(obj Bytes, output, lld_path String) Void! => link_objects(
 	output,
 	lld_path,
 	List[String](),
+	LinkTuning(),
 )
