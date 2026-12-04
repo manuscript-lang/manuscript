@@ -2214,6 +2214,18 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 				0,
 				span.clone(),
 			)
+
+			// `item_loc` borrows from the source list; copy non-scalar elements so
+			// `out_loc` owns its own copy when both lists are dropped.
+			append_v := if (
+				ety == MIR_TY_STRING
+				or ety == MIR_TY_BYTES
+				or ety >= MIR_TY_STRUCT_BASE
+			) {
+				self.func.emit(self.cur, MOP_VALUE_COPY, ety, ev2, 0, span.clone())
+			} else {
+				ev2
+			}
 			optr := self.func.emit(
 				self.cur,
 				MOP_LOCAL_ADDR,
@@ -2227,7 +2239,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 				MOP_LIST_APPEND,
 				TY_VOID,
 				optr,
-				ev2,
+				append_v,
 				span.clone(),
 			)
 			self.func.terminate(self.cur, MOP_JMP, step, 0, span.clone())
