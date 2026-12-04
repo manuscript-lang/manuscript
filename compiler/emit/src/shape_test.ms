@@ -1,7 +1,6 @@
 import (
 	expect_equal from "@std/test/test.ms",
 
-	layout_of from "./shape.ms",
 	MIR_TY_BOOL,
 	MIR_TY_INT,
 	MIR_TY_NULLABLE_BASE,
@@ -9,6 +8,7 @@ import (
 	MIR_TY_STRUCT_BASE,
 	MirModule,
 	MirStruct from "@mir/mir.ms",
+	layout_of from "@mir/shape_image.ms",
 )
 
 test "layout follows LLVM natural alignment" {

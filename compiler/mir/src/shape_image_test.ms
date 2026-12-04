@@ -1,0 +1,56 @@
+import (
+	expect_equal, expect_true from "@std/test/test.ms",
+
+	MIR_TY_INT,
+	MIR_TY_LIST_BASE,
+	MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE,
+	MirModule,
+	MirStruct from "./mir.ms",
+	SHAPE_MAGIC,
+	SK_LIST,
+	SK_RECORD,
+	ShapeBuild,
+	image_bytes,
+	shape_of,
+	wants_descriptor from "./shape_image.ms",
+)
+
+test "shape_image builds target-independent record and list shape images" {
+	list_int := MIR_TY_LIST_BASE
+	module := MirModule(
+		funcs: [],
+		list_elems: [MIR_TY_INT],
+		structs: [
+			MirStruct(
+				name: "Row",
+				field_names: ["id", "name", "scores"],
+				field_types: [MIR_TY_INT, MIR_TY_STRING, list_int],
+			)
+		],
+	)
+	var b = ShapeBuild(
+		shapes: [],
+		members: [],
+		strings: [],
+		names: Map[String, Int](),
+		index: Map[Int, Int](),
+	)
+	root := shape_of(module, b, MIR_TY_STRUCT_BASE)
+	expect_equal(b.shapes[root].kind, SK_RECORD)?
+	expect_equal(b.shapes[root].count, 3)?
+	expect_equal(b.members.length(), 3)?
+
+	list_idx := b.index.get(list_int.to_int()) or -1
+	expect_true(list_idx >= 0)?
+	expect_equal(b.shapes[list_idx].kind, SK_LIST)?
+	expect_true(wants_descriptor(b, list_idx))?
+
+	bytes := image_bytes(b, root)
+
+	// Header is 32 bytes starting with little-endian SHAPE_MAGIC.
+	expect_true(bytes.length() > 32)?
+
+	magic := bytes[0] + bytes[1] * 256 + bytes[2] * 65536 + bytes[3] * 16777216
+	expect_equal(magic, SHAPE_MAGIC)?
+}
