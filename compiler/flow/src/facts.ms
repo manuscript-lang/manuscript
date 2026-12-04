@@ -485,6 +485,12 @@ fn resolve_views(flow Flow) Facts {
 		}
 	}
 
+	// A match binding views a value the caller keeps; of any other it owns the part, as
+	// the match consumes the value or made it.
+	for l in flow.pattern_views {
+		if not flow.parts_kept[owner_of(alias, l).to_int()] { alias[l.to_int()] = l }
+	}
+
 	// Alias chains settle on the final owner.
 	for l in 0..locals {
 		alias[l] = owner_of(alias, l.to_uint32() or 0)

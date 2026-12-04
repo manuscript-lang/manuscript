@@ -573,3 +573,48 @@ test "assigning list element to var or field requires clone" {
 	)?
 	expect_true(own.diags[1].message.starts_with("`xs[0]` belongs to `xs`"))?
 }
+
+test "a match binding of a part of a borrowed value is a view and frees nothing" {
+	src := """
+		enum Chain {
+			End
+			Link(n Int, next Chain)
+		}
+
+		fn depth(c Chain) Int {
+			match c {
+				Link(_, next) => return 1 + depth(next)
+				End => return 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+
+	// `c` is borrowed and `next` looks at a part of it, so nothing here owns a value.
+	expect_equal(own.funcs[0].exit_drops.length(), 0)?
+}
+
+test "a match binding of an owned value that the arm moves is accepted" {
+	src := """
+		enum Box {
+			Empty
+			Full(text String)
+		}
+
+		fn open(move b Box) String {
+			match b {
+				Full(t) => return t
+				Empty => return ""
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+}

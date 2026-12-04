@@ -196,6 +196,9 @@ export type Flow {
 	// The statements that store a call's `&` result in a `var` or a field: the stored
 	// value would outlive the borrow.
 	held_borrows List[UInt32] = []
+	// The locals bound by a match pattern to a part of a place. Each views the place
+	// only when the place's owner is a value the caller keeps (`resolve_views`).
+	pattern_views List[UInt32] = []
 }
 
 // The block control reaches by returning; it has no events.
@@ -961,6 +964,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_MATCH {
 		self.operand(lhs, USE_READ)
 
+		scrutinee := self.place_of(lhs)
 		ex := rhs.to_int()
 		var at = ex + 1
 		join := self.new_block()
@@ -974,11 +978,22 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			self.cur = arm
 			self.open_scope()
 
-			// A pattern binding views the scrutinee: a definition, not a move.
+			// A pattern binding of a place looks at it. Whether it frees its part is
+			// settled with the other views: only a value the caller keeps stays owned
+			// by its owner, while a consumed or fresh scrutinee gives its arms the
+			// parts it holds.
 			for b in 0..bc {
 				bound := self.hir.extra[at + 3 + b * 2]
 				self.declare(bound)
-				self.emit(FE_DEF, bound, id)
+
+				if scrutinee != NO_PLACE and not self.flow.copies[bound.to_int()] {
+					self.flow.blocks[self.cur].events.append(
+						Event(FE_LOOK, scrutinee, id, bound)
+					)
+					self.flow.pattern_views.append(bound)
+				} else {
+					self.emit(FE_DEF, bound, id)
+				}
 			}
 
 			self.stmt(body)
