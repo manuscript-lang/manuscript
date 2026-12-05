@@ -13,6 +13,7 @@ export type Manifest {
 	deps Map[String, String]
 	workspace_members List[String]
 	is_workspace Bool
+	embeds Map[String, String] = Map[String, String]()
 }
 
 export fn as_str(v TomlValue?) String? {
@@ -95,6 +96,15 @@ export fn load_manifest(manifest_path String) Manifest! {
 		}
 	}
 
+	var embeds = Map[String, String]()
+
+	for emb in (as_table(top.get("embed")) or Map[String, TomlValue]()).entries() {
+		rel := as_str(emb.value)
+		if rel != null {
+			embeds.add(emb.key.clone(), canon_path(join([root.clone(), rel])))
+		}
+	}
+
 	ws := as_table(top.get("workspace"))
 	var members = List[String]()
 	if ws != null {
@@ -111,6 +121,7 @@ export fn load_manifest(manifest_path String) Manifest! {
 			entry: as_str(proj.get("entry")) or "src/main.ms",
 			effects: as_str_list(proj.get("effects")),
 			deps: deps,
+			embeds: embeds,
 			workspace_members: members,
 			is_workspace: ws != null,
 		)
