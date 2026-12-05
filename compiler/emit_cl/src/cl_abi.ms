@@ -101,6 +101,20 @@ export fn is_word_ty(module MirModule, ty UInt32) Bool {
 	)
 }
 
+// A payload-less enum (`Stdio`, `DnsKind`, ...): natives take its discriminant as
+// `i64`.
+export fn is_unit_enum(module MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
+
+	idx := (ty - MIR_TY_ENUM_BASE).to_int()
+	if idx >= module.enums.length() { return false }
+
+	return (
+		not module.enums[idx].boxed
+		and module.enums[idx].flat_field_types.is_empty()
+	)
+}
+
 // A record of one `Int` (`Duration`), which a native takes as that `Int` where it is
 // optional.
 export fn is_int_record(module MirModule, ty UInt32) Bool {
