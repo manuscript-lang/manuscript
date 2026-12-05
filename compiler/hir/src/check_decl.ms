@@ -536,14 +536,6 @@ export fn check_ast_impl(ast Ast) HirModule {
 		for p in 0..pcount {
 			pname := cx.hir.funcs[i].param_names[p].clone()
 			ptype := cx.hir.funcs[i].param_types[p]
-			pmut := (
-				(p == 0 and recv_is_move)
-				or (
-					p < cx.hir.funcs[i].param_is_var.length()
-					and cx.hir.funcs[i].param_is_var[p]
-				)
-			)
-			pid := cx.declare_local(pname, ptype, pmut)
 			p_move := (
 				(p == 0 and recv_is_move)
 				or (
@@ -551,6 +543,14 @@ export fn check_ast_impl(ast Ast) HirModule {
 					and cx.hir.funcs[i].param_modes[p] == 1
 				)
 			)
+			pmut := (
+				p_move
+				or (
+					p < cx.hir.funcs[i].param_is_var.length()
+					and cx.hir.funcs[i].param_is_var[p]
+				)
+			)
+			pid := cx.declare_local(pname, ptype, pmut)
 			if p_move and not (p == 0 and is_close_fn) {
 				cx.move_params.append(pid)
 			}

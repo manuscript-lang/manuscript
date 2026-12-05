@@ -951,8 +951,15 @@ fn check_project_hir_opts(
 			is_close_fn := cx.hir.funcs[i].name.ends_with("__close")
 
 			for p in 0..cx.hir.funcs[i].param_names.length() {
-				pmut := (
+				p_move := (
 					(p == 0 and recv_is_move)
+					or (
+						p < cx.hir.funcs[i].param_modes.length()
+						and cx.hir.funcs[i].param_modes[p] == 1
+					)
+				)
+				pmut := (
+					p_move
 					or (
 						p < cx.hir.funcs[
 							i
@@ -964,13 +971,6 @@ fn check_project_hir_opts(
 					cx.hir.funcs[i].param_names[p].clone(),
 					cx.hir.funcs[i].param_types[p],
 					pmut,
-				)
-				p_move := (
-					(p == 0 and recv_is_move)
-					or (
-						p < cx.hir.funcs[i].param_modes.length()
-						and cx.hir.funcs[i].param_modes[p] == 1
-					)
 				)
 				if p_move and not (p == 0 and is_close_fn) {
 					cx.move_params.append(pid)
