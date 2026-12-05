@@ -872,8 +872,17 @@ fn check_project_hir_opts(
 	}
 
 	var checked = cx.hir.funcs.map(_f => false)
+
 	for i in 0..cx.hir.funcs.length() {
-		if all_std or not graph.modules[cx.body_mod_ids[i]].is_stdlib {
+		fn_i := cx.hir.funcs[i]
+		is_shape_hook := (
+			fn_i.param_types.length() == 1
+			and (
+				fn_i.name.ends_with("__to_string")
+				or fn_i.name.ends_with("__to_json")
+			)
+		)
+		if all_std or not graph.modules[cx.body_mod_ids[i]].is_stdlib or is_shape_hook {
 			cx.pending_funcs.append(i.to_uint32() or 0)
 		}
 	}

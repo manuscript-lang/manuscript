@@ -15,6 +15,7 @@ import (
 	MIR_TY_VOID,
 	MirModule,
 	mir_result_ok from "./mir.ms",
+	NS_ADDR_IN,
 	NS_ADDR_MUT,
 	NS_ELEM_DESC,
 	NS_ERR_SLOT,
@@ -22,6 +23,7 @@ import (
 	NS_KEY_DESC,
 	NS_SHAPE,
 	NS_STR_MUT,
+	NS_TREE_CTOR,
 	NS_VALUE_DESC,
 	NS_VAL_DESC from "@natives/native_sig_types.ms",
 )
@@ -70,6 +72,21 @@ export fn described_type(
 // operand.
 export fn is_desc_kind(kind Int) Bool {
 	return kind == NS_VALUE_DESC or kind == NS_SHAPE or is_collection_desc(kind)
+}
+
+// The 0-based MIR parameter index corresponding to `NS_ADDR_IN` in a described native's
+// `kinds` list (skipping synthetic descriptor/shape/tree-ctor args), or -1 if absent.
+export fn shape_addr_in_param(kinds List[Int]) Int {
+	var param_idx = 0
+
+	for k in kinds {
+		if k == NS_ADDR_IN { return param_idx }
+		if is_desc_kind(k) or k == NS_TREE_CTOR { continue }
+
+		param_idx += 1
+	}
+
+	return -1
 }
 
 // Whether `kind` asks for the descriptor of a collection's element, key or value.

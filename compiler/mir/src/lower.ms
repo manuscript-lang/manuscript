@@ -5295,6 +5295,94 @@ fn lower_default_func(
 	return lf.func
 }
 
+fn is_hir_json_tree(hir HirModule, ty UInt32) Bool {
+	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
+
+	ei := (ty - MIR_TY_ENUM_BASE).to_int()
+	if ei >= hir.enums.length() { return false }
+
+	en := hir.enums[ei]
+	if (
+		not en.name.ends_with("JsonValue")
+		or en.case_names.length() != 6
+		or en.flat_field_types.length() != 5
+	) {
+		return false
+	}
+
+	for c in 0..6 {
+		if en.case_flat_offsets[c].to_int() != (if c == 0 { 0 } else { c - 1 }) {
+			return false
+		}
+	}
+	return true
+}
+
+fn ensure_json_w_value_extern(
+	var funcs List[MirFunc],
+	var by_ty Map[UInt32, UInt32],
+	tree_ty UInt32,
+) UInt32 {
+	existing := by_ty.get(tree_ty)
+	if existing != null { return existing }
+
+	fid := funcs.length().to_uint32() or 0
+	var ef = mir_func_new(
+		f"msstd_json_w_value__M{tree_ty}",
+		false,
+		2,
+		[TY_INT, tree_ty],
+		TY_UINT8,
+	)
+	ef.is_extern = true
+	ef.param_is_var = [true, false]
+	funcs.append(ef)
+	by_ty[tree_ty] = fid
+	return fid
+}
+
+// `void (*to_text)(const void *value, MsString *out)`: calls `T.to_string` and moves
+// the result into `*out`.
+fn lower_shape_text_hook(ty, to_string_fid UInt32) MirFunc {
+	var mf = mir_func_new(f"__shape_text_{ty}", false, 2, [ty, TY_STRING], TY_VOID)
+	mf.param_is_var = [true, true]
+
+	bb := mf.new_block()
+	sp := span_none()
+	self_v := mf.emit(bb, MOP_LOCAL_LOAD, ty, 0, 0, sp.clone())
+	cex := mf.push_extra(1)
+	_ca := mf.push_extra(self_v)
+	txt := mf.emit(bb, MOP_CALL, TY_STRING, to_string_fid, cex, sp.clone())
+	_st := mf.emit(bb, MOP_LOCAL_STORE, TY_VOID, 1, txt, sp.clone())
+	mf.terminate(bb, MOP_RET, MIR_NONE, 0, sp)
+	return mf
+}
+
+// `uint8_t (*json_encode)(const void *value, void *writer)`: calls `T.to_json`, writes
+// the returned `JsonValue` through `msstd_json_w_value`, and drops it.
+fn lower_shape_json_hook(ty, tree_ty, to_json_fid, w_value_fid UInt32) MirFunc {
+	var mf = mir_func_new(f"__shape_json_{ty}", false, 2, [ty, TY_INT], TY_UINT8)
+	mf.param_is_var = [true, true]
+
+	bb := mf.new_block()
+	sp := span_none()
+	self_v := mf.emit(bb, MOP_LOCAL_LOAD, ty, 0, 0, sp.clone())
+	cex := mf.push_extra(1)
+	_ca := mf.push_extra(self_v)
+	tree_v := mf.emit(bb, MOP_CALL, tree_ty, to_json_fid, cex, sp.clone())
+	hloc := mf.add_local(tree_ty)
+	_hs := mf.emit(bb, MOP_LOCAL_STORE, TY_VOID, hloc, tree_v, sp.clone())
+	wptr := mf.emit(bb, MOP_LOCAL_ADDR, TY_INT, 1, 0, sp.clone())
+	hval := mf.emit(bb, MOP_LOCAL_LOAD, tree_ty, hloc, 0, sp.clone())
+	wex := mf.push_extra(2)
+	_wa0 := mf.push_extra(wptr)
+	_wa1 := mf.push_extra(hval)
+	status := mf.emit(bb, MOP_CALL, TY_UINT8, w_value_fid, wex, sp.clone())
+	_hd := mf.emit(bb, MOP_DROP, tree_ty, hloc, MIR_NONE, sp.clone())
+	mf.terminate(bb, MOP_RET, status, 0, sp)
+	return mf
+}
+
 // The adapter of the plain function `target`: every function value takes its
 // environment first, which a plain function has no use for, so the adapter takes it and
 // forwards the remaining parameters. There is one per function, however often it is
@@ -5537,6 +5625,89 @@ export fn lower_hir_with_own(
 		default_funcs.append(ids)
 	}
 
+	var hook_by_name = Map[String, UInt32]()
+	for f in hir.funcs {
+		if (
+			not f.is_extern
+			and f.param_types.length() == 1
+			and (
+				f.name.ends_with("__to_string")
+				or f.name.ends_with("__to_json")
+			)
+			and (f.param_modes.is_empty() or f.param_modes[0] != 1)
+			and (f.param_is_var.is_empty() or not f.param_is_var[0])
+			and not funcs[f.id.to_int()].blocks.is_empty()
+		) {
+			hook_by_name[f.name.clone()] = f.id
+		}
+	}
+
+	var json_w_val_by_ty = Map[UInt32, UInt32]()
+	var struct_text_hooks = List[UInt32]()
+	var struct_json_hooks = List[UInt32]()
+
+	for si in 0..hir.structs.length() {
+		s := hir.structs[si]
+		sty := MIR_TY_STRUCT_BASE + s.id
+		var th UInt32 = 0
+		var jh UInt32 = 0
+
+		if not s.is_iface {
+			tfid := hook_by_name.get(f"{s.name}__to_string")
+
+			if tfid != null and hir.funcs[tfid.to_int()].ret_type == TY_STRING {
+				funcs.append(lower_shape_text_hook(sty, tfid))
+				th = funcs.length().to_uint32() or 0
+			}
+
+			jfid := hook_by_name.get(f"{s.name}__to_json")
+
+			if jfid != null {
+				tree_ty := hir.funcs[jfid.to_int()].ret_type
+
+				if is_hir_json_tree(hir, tree_ty) {
+					wfid := ensure_json_w_value_extern(funcs, json_w_val_by_ty, tree_ty)
+					funcs.append(lower_shape_json_hook(sty, tree_ty, jfid, wfid))
+					jh = funcs.length().to_uint32() or 0
+				}
+			}
+		}
+
+		struct_text_hooks.append(th)
+		struct_json_hooks.append(jh)
+	}
+
+	var enum_text_hooks = List[UInt32]()
+	var enum_json_hooks = List[UInt32]()
+
+	for ei in 0..hir.enums.length() {
+		en := hir.enums[ei]
+		ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
+		var th UInt32 = 0
+		var jh UInt32 = 0
+		tfid := hook_by_name.get(f"{en.name}__to_string")
+
+		if tfid != null and hir.funcs[tfid.to_int()].ret_type == TY_STRING {
+			funcs.append(lower_shape_text_hook(ety, tfid))
+			th = funcs.length().to_uint32() or 0
+		}
+
+		jfid := hook_by_name.get(f"{en.name}__to_json")
+
+		if jfid != null {
+			tree_ty := hir.funcs[jfid.to_int()].ret_type
+
+			if is_hir_json_tree(hir, tree_ty) {
+				wfid := ensure_json_w_value_extern(funcs, json_w_val_by_ty, tree_ty)
+				funcs.append(lower_shape_json_hook(ety, tree_ty, jfid, wfid))
+				jh = funcs.length().to_uint32() or 0
+			}
+		}
+
+		enum_text_hooks.append(th)
+		enum_json_hooks.append(jh)
+	}
+
 	structs := hir.structs.map(
 		s => MirStruct(
 			name: s.name.clone(),
@@ -5557,17 +5728,27 @@ export fn lower_hir_with_own(
 			field_closed: s.field_types.map(
 				ft => type_has_close(hir, close_fns, ft, 0)
 			),
+			text_hook_fn: struct_text_hooks[s.id.to_int()],
+			json_hook_fn: struct_json_hooks[s.id.to_int()],
 		)
 	)
-	enums := hir.enums.map(
-		e => MirEnum(
-			name: e.name.clone(),
-			flat_field_types: e.flat_field_types.clone(),
-			case_flat_offsets: e.case_flat_offsets.clone(),
-			case_names: e.case_names.clone(),
-			flat_field_names: e.flat_field_names.clone(),
+	var enums = List[MirEnum]()
+
+	for ei in 0..hir.enums.length() {
+		e := hir.enums[ei]
+		enums.append(
+			MirEnum(
+				name: e.name.clone(),
+				flat_field_types: e.flat_field_types.clone(),
+				case_flat_offsets: e.case_flat_offsets.clone(),
+				case_names: e.case_names.clone(),
+				flat_field_names: e.flat_field_names.clone(),
+				text_hook_fn: enum_text_hooks[ei],
+				json_hook_fn: enum_json_hooks[ei],
+			)
 		)
-	)
+	}
+
 	var uses_rt = not hir.source_files.is_empty()
 	for f in funcs {
 		if (

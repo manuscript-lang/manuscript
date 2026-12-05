@@ -36,6 +36,26 @@ export fn reachable_stubs(module MirModule) List[String] {
 				queue.append(dfi)
 			}
 		}
+
+		for hf in [st.text_hook_fn, st.json_hook_fn] {
+			hfi := hf.to_int() - 1
+
+			if hfi >= 0 and hfi < n and not seen[hfi] {
+				seen[hfi] = true
+				queue.append(hfi)
+			}
+		}
+	}
+
+	for en in module.enums {
+		for hf in [en.text_hook_fn, en.json_hook_fn] {
+			hfi := hf.to_int() - 1
+
+			if hfi >= 0 and hfi < n and not seen[hfi] {
+				seen[hfi] = true
+				queue.append(hfi)
+			}
+		}
 	}
 
 	var found = List[String]()

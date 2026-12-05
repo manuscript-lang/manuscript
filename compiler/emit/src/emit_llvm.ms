@@ -21,7 +21,8 @@ import (
 	is_raw_record,
 	kind_span,
 	native_symbol,
-	result_in_place from "@mir/described.ms",
+	result_in_place,
+	shape_addr_in_param from "@mir/described.ms",
 	display_fn_name,
 	display_source_file,
 	is_trace_hidden_adapter from "@mir/display.ms",
@@ -296,12 +297,11 @@ fn raw_pair_types(module MirModule, pty UInt32) List[String] {
 // The type a shape-reading native's table describes: its first parameter's, else the
 // payload of its result.
 fn shape_type_of(module MirModule, callee MirFunc, ret UInt32) UInt32 {
-	if (
-		callee.param_count > 0
-		and described_kinds(module, callee.name).contains(NS_ADDR_IN)
-	) {
-		return callee.local_types[0]
+	addr_idx := shape_addr_in_param(described_kinds(module, callee.name))
+	if addr_idx >= 0 and addr_idx < callee.param_count.to_int() {
+		return callee.local_types[addr_idx]
 	}
+
 	return described_type(module, false, MIR_TY_VOID, ret)
 }
 

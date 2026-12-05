@@ -6,7 +6,11 @@ import (
 	Bytes from "@std/bytes.ms",
 	bit_and, shift_right_unsigned from "@std/math/math.ms",
 
-	TY_ERROR_VAL, declare_thunk_sig, map_or_set_idx, type_layout from "./cl_abi.ms",
+	TY_ERROR_VAL,
+	declare_internal_sig,
+	declare_thunk_sig,
+	map_or_set_idx,
+	type_layout from "./cl_abi.ms",
 	CL_EXT_NONE,
 	CL_I64,
 	CL_I8,
@@ -20,7 +24,7 @@ import (
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret from "./cl_ffi.ms",
-	described_kinds, described_type from "@mir/described.ms",
+	described_kinds, described_type, shape_addr_in_param from "@mir/described.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
@@ -57,9 +61,11 @@ import (
 	ShapeBuild,
 	image_bytes,
 	is_scalar_kind,
+	shape_json_hook,
 	shape_of,
+	shape_text_hook,
 	wants_descriptor from "@mir/shape_image.ms",
-	NS_ADDR_IN, NS_SHAPE from "@natives/native_sig_types.ms",
+	NS_SHAPE from "@natives/native_sig_types.ms",
 )
 
 export type ClIfaceVtable {
@@ -854,8 +860,9 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				NS_SHAPE
 			) { continue }
 
-			st := if callee.param_count > 0 and kinds.contains(NS_ADDR_IN) {
-				callee.local_types[0]
+			addr_idx := shape_addr_in_param(kinds)
+			st := if addr_idx >= 0 and addr_idx < callee.param_count.to_int() {
+				callee.local_types[addr_idx]
 			} else {
 				described_type(module, false, MIR_TY_VOID, f.tys[i])
 			}
@@ -891,9 +898,9 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			var h_raddends = List[Int]()
 
 			for at in 0..sb.shapes.length() {
-				if wants_descriptor(sb, at) and not is_scalar_kind(sb.shapes[at].kind) {
-					t := sb.types[at]
+				t := sb.types[at]
 
+				if wants_descriptor(sb, at) and not is_scalar_kind(sb.shapes[at].kind) {
 					if t >= MIR_TY_NULLABLE_BASE and t < MIR_TY_RESULT_BASE {
 						ensure_extra_desc(c, module, dt, t)
 						h_roffs.append((at * 40).to_uint32() or 0)
@@ -914,11 +921,34 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 					}
 				}
 
-				if sb.shapes[at].flags == 16 {
-					ct := sb.types[at]
-					var cfid = dt.tree_ctor_fns.get(ct) or 0
+				th := shape_text_hook(module, t)
 
-					if not dt.tree_ctor_fns.contains(ct) {
+				if th != 0 {
+					tf := module.funcs[th.to_int() - 1]
+					tsig := declare_internal_sig(c, module, tf)
+					tfid := ms_cl_declare_func(c, f"ms_fn_{tf.name}", tsig, CL_LOCAL)
+					h_roffs.append((at * 40 + 8).to_uint32() or 0)
+					h_rkinds.append(CL_RELOC_FUNC)
+					h_rtargets.append(tfid)
+					h_raddends.append(0)
+				}
+
+				jh := shape_json_hook(module, t)
+
+				if jh != 0 {
+					jf := module.funcs[jh.to_int() - 1]
+					jsig := declare_internal_sig(c, module, jf)
+					jfid := ms_cl_declare_func(c, f"ms_fn_{jf.name}", jsig, CL_LOCAL)
+					h_roffs.append((at * 40 + 16).to_uint32() or 0)
+					h_rkinds.append(CL_RELOC_FUNC)
+					h_rtargets.append(jfid)
+					h_raddends.append(0)
+				}
+
+				if (sb.shapes[at].flags / 16) % 2 == 1 {
+					var cfid = dt.tree_ctor_fns.get(t) or 0
+
+					if not dt.tree_ctor_fns.contains(t) {
 						csig := ms_cl_sig_new(c)
 						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
 						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
@@ -926,11 +956,11 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 						ms_cl_sig_ret(c, csig, CL_I64, CL_EXT_NONE)
 						cfid = ms_cl_declare_func(
 							c,
-							f".json_tree_ctor.{ct}",
+							f".json_tree_ctor.{t}",
 							csig,
 							CL_LOCAL,
 						)
-						dt.tree_ctor_fns[ct] = cfid
+						dt.tree_ctor_fns[t] = cfid
 					}
 
 					h_roffs.append((at * 40 + 32).to_uint32() or 0)
