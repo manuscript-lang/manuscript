@@ -1979,13 +1979,33 @@ fn scan_taken_fn_params(
 				and (
 					hir.funcs[cid].name.ends_with("__wait")
 					or hir.funcs[cid].name.ends_with(".wait")
+					or hir.funcs[cid].name.contains("__wait__M")
 				)
 			)
 
 			for k in 0..argc {
 				arg := hir.extra[ex + 1 + k]
-				if is_wait and k == 0 and arg != HIR_NONE and hir.tag(arg) == HK_CALL {
-					continue
+
+				if is_wait and k == 0 and arg != HIR_NONE {
+					var inner = arg
+
+					while inner != HIR_NONE {
+						itag := hir.tag(inner)
+
+						if itag == HK_INLINE_SCOPE {
+							inner = hir.rhs(inner)
+						} else if itag == HK_BLOCK and hir.rhs(inner) > 0 {
+							bex := hir.lhs(inner).to_int()
+							bcnt := hir.rhs(inner).to_int()
+							inner = hir.extra[bex + bcnt - 1]
+						} else {
+							break
+						}
+					}
+
+					if inner != HIR_NONE and hir.tag(inner) == HK_CALL {
+						continue
+					}
 				}
 
 				if (
