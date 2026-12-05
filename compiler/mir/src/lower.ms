@@ -1581,8 +1581,8 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_PTR_STORE {
-		ptr_v := self.lower_expr(hir, hir.lhs(node))
 		vv := self.lower_expr(hir, hir.rhs(node))
+		ptr_v := self.lower_expr(hir, hir.lhs(node))
 		_s := self.func.emit(self.cur, MOP_PTR_STORE, TY_VOID, ptr_v, vv, span)
 		return
 	}
