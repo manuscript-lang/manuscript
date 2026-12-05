@@ -35,6 +35,7 @@ import (
 	HK_NULLABLE_OR,
 	HK_NULLABLE_UNWRAP,
 	HK_NULLABLE_WRAP,
+	HK_PROMISE_WAIT,
 	HK_RES_ERR,
 	HK_RES_IS_OK,
 	HK_RES_OK,
@@ -1811,18 +1812,39 @@ fn mark_fn_param_if_local(
 	param_types List[UInt32],
 	var taken List[Bool],
 ) Bool {
-	if node == HIR_NONE or hir.tag(
-		node
-	) != HK_LOCAL_GET { return false }
+	if node == HIR_NONE { return false }
 
-	lid := hir.lhs(node).to_int()
-	if lid < 0 or lid >= param_types.length() or not is_fn_ty(param_types[lid]) {
-		return false
+	tag := hir.tag(node)
+
+	if tag == HK_LOCAL_GET {
+		lid := hir.lhs(node).to_int()
+		if lid < 0 or lid >= param_types.length() or not is_fn_ty(param_types[lid]) {
+			return false
+		}
+		if taken[lid] { return false }
+
+		taken[lid] = true
+		return true
 	}
-	if taken[lid] { return false }
 
-	taken[lid] = true
-	return true
+	if tag == HK_CLOSURE {
+		env := hir.rhs(node)
+		if env == HIR_NONE or hir.tag(
+			env
+		) != HK_STRUCT_INIT { return false }
+
+		ex := hir.rhs(env).to_int()
+		fc := hir.extra[ex].to_int()
+		var changed = false
+		for k in 0..fc {
+			if mark_fn_param_if_local(hir, hir.extra[ex + 1 + k], param_types, taken) {
+				changed = true
+			}
+		}
+		return changed
+	}
+
+	return false
 }
 
 fn scan_taken_fn_params(
@@ -1853,6 +1875,9 @@ fn scan_taken_fn_params(
 		} else if tag == HK_EXPR_STMT {
 			stack.append(a)
 		} else if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
+			if b != HIR_NONE and hir.tag(b) == HK_CLOSURE {
+				if mark_fn_param_if_local(hir, b, param_types, taken) { changed = true }
+			}
 			stack.append(b)
 		} else if tag == HK_RETURN {
 			if mark_fn_param_if_local(hir, a, param_types, taken) { changed = true }
@@ -1879,6 +1904,12 @@ fn scan_taken_fn_params(
 			}
 		} else if tag == HK_TRY or tag == HK_NULLABLE_UNWRAP or tag == HK_RES_UNWRAP_OK {
 			stack.append(a)
+		} else if tag == HK_PROMISE_WAIT {
+			// An immediately awaited `promise(...)` does not outlive this statement,
+			// so its closure argument does not take captured `fn` parameters.
+			if a != HIR_NONE and hir.tag(
+				a
+			) != HK_CALL { stack.append(a) }
 		} else if tag == HK_NULLABLE_OR {
 			stack.append(a)
 			stack.append(b)
@@ -1891,7 +1922,9 @@ fn scan_taken_fn_params(
 			if mark_fn_param_if_local(hir, a, param_types, taken) { changed = true }
 			stack.append(a)
 		} else if tag == HK_CLOSURE {
-			if b != HIR_NONE { stack.append(b) }
+			// Captures of a closure only escape when the closure itself is in an
+			// escaping position (handled by `mark_fn_param_if_local`).
+			continue
 		} else if tag == HK_STRUCT_INIT {
 			ex := b.to_int()
 			fc := hir.extra[ex].to_int()
@@ -1929,9 +1962,20 @@ fn scan_taken_fn_params(
 			cid := a.to_int()
 			ex := b.to_int()
 			argc := hir.extra[ex].to_int()
+			is_wait := (
+				cid < hir.funcs.length()
+				and (
+					hir.funcs[cid].name.ends_with("__wait")
+					or hir.funcs[cid].name.ends_with(".wait")
+				)
+			)
 
 			for k in 0..argc {
 				arg := hir.extra[ex + 1 + k]
+				if is_wait and k == 0 and arg != HIR_NONE and hir.tag(arg) == HK_CALL {
+					continue
+				}
+
 				if (
 					cid < all_taken.length()
 					and k < all_taken[cid].length()
