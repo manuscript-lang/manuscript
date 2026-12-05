@@ -1549,6 +1549,7 @@ fn try_bound_method(
 					_p := cx.hir.push_extra(ca)
 				}
 				cx.note_status_call(fid)
+				cx.pending_funcs.append(fid)
 				call_h = cx.hir.add_node(HK_CALL, mf.ret_type, fid, cex, span.clone())
 			}
 
@@ -5235,6 +5236,7 @@ fn emit_next_call(
 	for a in rest {
 		_p := cx.hir.push_extra(a)
 	}
+	cx.pending_funcs.append(fid)
 	return cx.hir.add_node(HK_CALL, next_ty, fid, cex, span)
 }
 
@@ -8923,7 +8925,7 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 // `caller_frame()` (`@std/concurrency/promise.ms`, `file:line in function`) and
 // `caller_site()` (`@std/test/test.ms`, `file:line:col`) as a parameter default stand
 // for the position of the call that omitted the argument.
-fn caller_default_text(
+export fn caller_default_text(
 	cx Checker,
 	d_ast Ast,
 	node UInt32,

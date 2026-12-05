@@ -599,6 +599,8 @@ fn var Checker.emit_close_for_val(
 				}
 				ex := self.hir.push_extra(1)
 				_r := self.hir.push_extra(recv)
+				self.pending_funcs.append(cfid)
+
 				call_h := self.hir.add_node(
 					HK_CALL,
 					cf.ret_type,

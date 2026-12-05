@@ -6,6 +6,7 @@ import (
 	is_intrinsic_type_param,
 	report_unmet_type_arg_bounds,
 	type_param_span from "./check_bounds.ms",
+	caller_default_text,
 	check_block,
 	check_expr,
 	instantiate_func,
@@ -605,7 +606,16 @@ fn check_all_defaults(
 			}
 			raw_pd := read_fn_param_default(mod.ast, ex, pcount, i)
 
-			if raw_pd != AST_NONE {
+			if (
+				raw_pd != AST_NONE
+				and caller_default_text(
+					cx,
+					mod.ast,
+					raw_pd,
+					mi,
+					mod.ast.span(decl).clone(),
+				) == null
+			) {
 				saved_ret := cx.current_ret
 				cx.current_ret = cx.hir.funcs[fid].ret_type
 
