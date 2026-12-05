@@ -12,6 +12,7 @@ import (
 	missing_member_parameter,
 	not_hashable,
 	report_unmet_type_bounds,
+	satisfies,
 	unmet_clone,
 	unmet_member_bound from "./check_bounds.ms",
 	report_duplicate_argument,
@@ -2665,6 +2666,25 @@ export fn instantiate_struct(
 				}
 			}
 
+			if serves {
+				minfos := mast.type_param_info(mdecl)
+
+				for ri in 0..minfos.length() {
+					if ri >= mrecv.length() or ri >= targs.length() { break }
+
+					for bnode in minfos[ri].bounds {
+						bname := mast.strings.get(mast.lhs(bnode)).clone()
+
+						if not satisfies(cx, targs[ri], bname) {
+							serves = false
+							break
+						}
+					}
+
+					if not serves { break }
+				}
+			}
+
 			if not serves { continue }
 
 			cx.type_subst = msubst.clone()
@@ -5026,6 +5046,9 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 						[kt, vt],
 					)
 				)
+				cx.struct_decl_nodes.append(AST_NONE)
+				cx.struct_mod_ids.append(-1)
+				cx.struct_method_decls.append([])
 			}
 
 			ety := TY_STRUCT_BASE + esid
@@ -6862,6 +6885,28 @@ fn check_member_call(
 		}
 		if mname == "close" and has_close {
 			return cx.hir.add_node(HK_NULL, TY_VOID, 0, 0, span)
+		}
+
+		for b in bnds {
+			iface := cx.resolve_type(b)
+
+			if iface != TY_ERROR and cx.iface_types.contains(iface) {
+				for fid in cx.hir.structs[struct_idx(iface)].iface_methods {
+					full := cx.hir.funcs[fid.to_int()].name
+					at := full.last_index_of("__") or 0
+					if full.slice(at + 2, full.length()) == mname {
+						return cx.hir.add_node(
+							HK_NULL,
+							cx.hir.funcs[
+								fid.to_int()
+							].ret_type,
+							0,
+							0,
+							span,
+						)
+					}
+				}
+			}
 		}
 	}
 

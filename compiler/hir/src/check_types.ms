@@ -1004,6 +1004,9 @@ fn coerce_fn_modes(var cx Checker, node, ety, expected UInt32, move span Span) U
 			field_defaults: [HIR_NONE],
 		)
 	)
+	cx.struct_decl_nodes.append(AST_NONE)
+	cx.struct_mod_ids.append(-1)
+	cx.struct_method_decls.append([])
 
 	env_ex := cx.hir.push_extra(1)
 	_fn := cx.hir.push_extra(node)

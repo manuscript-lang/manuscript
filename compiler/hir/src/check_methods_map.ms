@@ -47,6 +47,7 @@ import (
 	is_nullable_ty,
 	make_nullable_ty,
 	map_idx from "./types.ms",
+	AST_NONE from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -102,6 +103,9 @@ export fn emit_map_method(
 		if not found_es {
 			esid = cx.hir.structs.length().to_uint32() or 0
 			cx.hir.structs.append(HirStruct(esid, ename, ["key", "value"], [kt, vt]))
+			cx.struct_decl_nodes.append(AST_NONE)
+			cx.struct_mod_ids.append(-1)
+			cx.struct_method_decls.append([])
 		}
 
 		lt := cx.intern_list_ty(TY_STRUCT_BASE + esid)

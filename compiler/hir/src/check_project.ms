@@ -286,6 +286,17 @@ fn check_bounds(var cx Checker, mod Module) Void {
 			}
 		}
 
+		decl_infos := mod.ast.type_param_info(decl)
+
+		if not decl_infos.is_empty() {
+			targs := arguments(cx, mod.ast, decl, cx.scope_mod)
+			for ti in 0..decl_infos.length() {
+				if ti < targs.length() {
+					cx.type_subst[decl_infos[ti].name.clone()] = targs[ti]
+				}
+			}
+		}
+
 		if tag == NK_FN_DECL {
 			ex := mod.ast.rhs(decl).to_int()
 			pcount := mod.ast.extra[ex + 2].to_int()
@@ -863,6 +874,12 @@ fn check_project_hir_opts(
 	var kept = 0
 	var funcs_kept = 0
 	var structs_kept = 0
+	var enums_kept = 0
+	var list_elems_kept = 0
+	var maps_kept = 0
+	var promises_kept = 0
+	var results_kept = 0
+	var fn_sigs_kept = 0
 	var nodes_kept = 0
 	var cloned_kept = 0
 	var closes_kept = 0
@@ -992,6 +1009,12 @@ fn check_project_hir_opts(
 		kept = cx.hir.diags.length()
 		funcs_kept = cx.hir.funcs.length()
 		structs_kept = cx.hir.structs.length()
+		enums_kept = cx.hir.enums.length()
+		list_elems_kept = cx.hir.list_elems.length()
+		maps_kept = cx.hir.map_keys.length()
+		promises_kept = cx.hir.promise_inners.length()
+		results_kept = cx.hir.result_oks.length()
+		fn_sigs_kept = cx.hir.fn_sig_params.length()
 		nodes_kept = cx.hir.tags.length()
 		cloned_kept = cx.hir.cloned_nodes.length()
 		closes_kept = cx.hir.scope_closes.length()
@@ -1004,6 +1027,8 @@ fn check_project_hir_opts(
 		for mi in 0..graph.modules.length() {
 			if focus >= 0 and mi != focus { continue }
 			if focus < 0 and graph.modules[mi].is_stdlib { continue }
+
+			cx.scope_mod = mi
 
 			generics := specialise_unused_generics(cx, mi)
 			cx.pending_funcs.extend(generics)
@@ -1036,6 +1061,20 @@ fn check_project_hir_opts(
 	if focus < 0 {
 		cx.hir.funcs.truncate(funcs_kept)
 		cx.hir.structs.truncate(structs_kept)
+		cx.hir.enums.truncate(enums_kept)
+		cx.hir.list_elems.truncate(list_elems_kept)
+		cx.hir.map_keys.truncate(maps_kept)
+		cx.hir.map_vals.truncate(maps_kept)
+		cx.hir.promise_inners.truncate(promises_kept)
+		cx.hir.result_oks.truncate(results_kept)
+		cx.hir.result_errs.truncate(results_kept)
+		cx.hir.fn_sig_params.truncate(fn_sigs_kept)
+		cx.hir.fn_sig_param_vars.truncate(fn_sigs_kept)
+		cx.hir.fn_sig_param_modes.truncate(fn_sigs_kept)
+		cx.hir.fn_sig_rets.truncate(fn_sigs_kept)
+		cx.struct_decl_nodes.truncate(structs_kept)
+		cx.struct_mod_ids.truncate(structs_kept)
+		cx.struct_method_decls.truncate(structs_kept)
 		cx.hir.tags.truncate(nodes_kept)
 		cx.hir.tys.truncate(nodes_kept)
 		cx.hir.a.truncate(nodes_kept)
