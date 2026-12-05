@@ -6885,6 +6885,7 @@ fn check_builtin_method_call(
 
 	var ordered_asts = List[UInt32]()
 	var slot_filled = List[Bool]()
+	var written_slots = List[Int]()
 
 	for _i in 0..argc_m {
 		ordered_asts.append(AST_NONE)
@@ -6919,6 +6920,7 @@ fn check_builtin_method_call(
 		if b_slot >= 0 and b_slot < argc_m {
 			ordered_asts[b_slot] = val_a
 			slot_filled[b_slot] = true
+			written_slots.append(b_slot)
 		}
 	}
 
@@ -7026,6 +7028,46 @@ fn check_builtin_method_call(
 			check_expr(cx, ast, a_ast)
 		}
 		margs.append(ah)
+	}
+
+	var arg_pre = List[UInt32]()
+	var reordered = false
+
+	if written_slots.length() == argc_m {
+		for wi in 0..argc_m {
+			if written_slots[wi] != wi {
+				reordered = true
+				break
+			}
+		}
+	}
+
+	if reordered {
+		tag_n := cx.hir.tags.length()
+
+		for slot in written_slots {
+			ah := margs[slot]
+			aty := cx.hir.ty(ah)
+			if (
+				ah == HIR_NONE
+				or cx.hir.tag(ah) == HK_CLOSURE
+				or aty == TY_ERROR
+				or aty == TY_VOID
+				or aty == TY_NEVER
+			) { continue }
+
+			lid := cx.declare_temp(f"__barg_{slot}_{tag_n}", aty, false)
+			arg_pre.append(
+				cx.hir.add_node(
+					HK_LOCAL_DEF,
+					TY_VOID,
+					lid,
+					ah,
+					span.clone(),
+				)
+			)
+			margs[slot] = cx.hir.add_node(HK_LOCAL_GET, aty, lid, 0, span.clone())
+		}
 	}
 
 	var builtin_res = HIR_NONE
@@ -7179,12 +7221,15 @@ fn check_builtin_method_call(
 
 	if builtin_res != HIR_NONE {
 		cx.hir.operations[builtin_res] = f"{type_show(cx.hir, rty)}.{mname}"
-		if tmp_def != HIR_NONE {
-			return cx.emit_block_expr(
-				cx.hir.ty(builtin_res),
-				[tmp_def, builtin_res],
-				span,
-			)
+
+		if tmp_def != HIR_NONE or not arg_pre.is_empty() {
+			var stmts = List[UInt32]()
+			if tmp_def != HIR_NONE {
+				stmts.append(tmp_def)
+			}
+			stmts.extend(arg_pre)
+			stmts.append(builtin_res)
+			return cx.emit_block_expr(cx.hir.ty(builtin_res), stmts, span)
 		}
 
 		return builtin_res
