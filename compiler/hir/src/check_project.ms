@@ -56,7 +56,6 @@ import (
 	NK_INTERFACE_DECL,
 	NK_LIST_LIT,
 	NK_MAP_LIT,
-	NK_NULL_LIT,
 	NK_TEST_DECL,
 	NK_TYPE_ALIAS,
 	NK_TYPE_DECL,
@@ -376,12 +375,6 @@ fn check_const_values(var cx Checker, mod Module) Void {
 						mod.ast.span(value).clone(),
 						"MS3080",
 						"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
-					)
-				} else if mod.ast.tag(value) == NK_NULL_LIT {
-					cx.report(
-						mod.ast.span(value).clone(),
-						"MS3080",
-						"cannot infer the type of null; give it a target, e.g. `x Int? := null`, or pass a value",
 					)
 				}
 			}
