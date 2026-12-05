@@ -49,7 +49,7 @@ import (
 	emit_word_negate,
 	is_builtin_method,
 	needs_lvalue_ptr from "./check_methods.ms",
-	emit_hash, emit_to_string, is_word_ty from "./check_methods_eq.ms",
+	emit_equal, emit_hash, emit_to_string, is_word_ty from "./check_methods_eq.ms",
 	emit_list_method from "./check_methods_list.ms",
 	emit_map_method, emit_set_method from "./check_methods_map.ms",
 	emit_bool_method,
@@ -1361,7 +1361,8 @@ fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
 			return List[UInt32]()
 		}
 	}
-	if fname == "to_string" { return List[UInt32]() }
+	if fname == "to_string" or fname == "hash" { return List[UInt32]() }
+	if fname == "equals" { return [tty] }
 
 	return null
 }
@@ -1397,6 +1398,7 @@ fn builtin_method_instance(var cx Checker, tty UInt32, fname String) UInt32? {
 }
 
 fn bound_builtin_param_names(tty UInt32, fname String) List[String] {
+	if fname == "equals" { return ["other"] }
 	if (
 		(tty == TY_STRING or is_int_type(tty) or is_float_type(tty))
 		and fname == "compare"
@@ -1941,6 +1943,10 @@ fn try_bound_method(
 				span.clone(),
 			)
 		}
+	} else if fname == "equals" and not b_args.is_empty() {
+		res_h = emit_equal(cx, self_v, b_args[0], tty, span.clone())
+	} else if fname == "hash" {
+		res_h = emit_hash(cx, self_v, tty, span.clone())
 	} else if tty == TY_STRING and fname != "to_string" {
 		res_h = emit_str_method(cx, self_v, fname, b_args, span.clone())
 	} else if is_int_type(tty) {
@@ -7268,6 +7274,26 @@ fn check_member_call(
 		and hashable(cx, rty)
 	) {
 		return emit_hash(cx, recv_val, rty, span)
+	}
+
+	if (
+		mname == "equals"
+		and ast.extra[ast.rhs(node).to_int()].to_int() == 1
+		and satisfies(cx, rty, "Equal")
+	) {
+		ex_eq := ast.rhs(node).to_int()
+		other_h := coerce_expr(
+			cx,
+			check_expr_expected(
+				cx,
+				ast,
+				argument_value(ast, ast.extra[ex_eq + 1]),
+				rty,
+			),
+			rty,
+			span.clone(),
+		)
+		return emit_equal(cx, recv_val, other_h, rty, span)
 	}
 
 	report_unknown_member(cx, span.clone(), rty, mname)
