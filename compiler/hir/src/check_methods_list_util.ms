@@ -291,9 +291,15 @@ export fn emit_slice_result(
 	st_id := cx.declare_compiler(f"__lsl_a_{tag_n}", TY_INT, true)
 	en_id := cx.declare_compiler(f"__lsl_b_{tag_n}", TY_INT, true)
 	len_id := cx.declare_compiler(f"__lsl_l_{tag_n}", TY_INT, false)
+	raw_st_id := cx.declare_compiler(f"__lsl_ra_{tag_n}", TY_INT, false)
+	raw_en_id := cx.declare_compiler(f"__lsl_rb_{tag_n}", TY_INT, false)
+	d_raw_st := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, raw_st_id, start_h, span.clone())
+	d_raw_en := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, raw_en_id, end_h, span.clone())
+	g_ra := cx.hir.add_node(HK_LOCAL_GET, TY_INT, raw_st_id, 0, span.clone())
+	g_rb := cx.hir.add_node(HK_LOCAL_GET, TY_INT, raw_en_id, 0, span.clone())
 	d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
-	d_st := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, st_id, start_h, span.clone())
-	d_en := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, en_id, end_h, span.clone())
+	d_st := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, st_id, g_ra, span.clone())
+	d_en := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, en_id, g_rb, span.clone())
 	g_s0 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
 	ln := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_s0, 0, span.clone())
 	d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone())
@@ -315,14 +321,37 @@ export fn emit_slice_result(
 	g_b2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, en_id, 0, span.clone())
 	sl := emit_list_slice_copy(cx, g_s1, rty, g_a2, g_b2, span.clone())
 	ok_h := cx.hir.add_node(HK_RES_OK, res_ty, sl, 0, span.clone())
-	err_s := cx.emit_error_msg("slice out of range", span.clone())
+	var err_msg_h = HIR_NONE
+
+	if rty == TY_BYTES {
+		err_msg_h = cx.emit_str_lit("binary: value out of range", span.clone())
+	} else {
+		p0 := cx.emit_str_lit("collection: value out of range: slice(", span.clone())
+		g_ra_err := cx.hir.add_node(HK_LOCAL_GET, TY_INT, raw_st_id, 0, span.clone())
+		s_a := cx.hir.add_node(HK_INT_TO_STR, TY_STRING, g_ra_err, 0, span.clone())
+		p1 := cx.emit_str_lit(", ", span.clone())
+		g_rb_err := cx.hir.add_node(HK_LOCAL_GET, TY_INT, raw_en_id, 0, span.clone())
+		s_b := cx.hir.add_node(HK_INT_TO_STR, TY_STRING, g_rb_err, 0, span.clone())
+		p2 := cx.emit_str_lit(") of a list with ", span.clone())
+		g_l_err := cx.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+		s_l := cx.hir.add_node(HK_INT_TO_STR, TY_STRING, g_l_err, 0, span.clone())
+		p3 := cx.emit_str_lit(" items", span.clone())
+		c_a := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, p0, s_a, span.clone())
+		c_b := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, c_a, p1, span.clone())
+		c_c := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, c_b, s_b, span.clone())
+		c_d := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, c_c, p2, span.clone())
+		c_e := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, c_d, s_l, span.clone())
+		err_msg_h = cx.hir.add_node(HK_STR_CONCAT, TY_STRING, c_e, p3, span.clone())
+	}
+
+	err_s := cx.emit_error_with_kind(err_msg_h, "ERANGE", span.clone())
 	err_h := cx.hir.add_node(HK_RES_ERR, res_ty, err_s, 0, span.clone())
 	ie := cx.hir.push_extra(ok_h)
 	_eb := cx.hir.push_extra(err_h)
 	if_h := cx.hir.add_node(HK_IF, res_ty, ok_c, ie, span.clone())
 	return cx.emit_block_expr(
 		res_ty,
-		[d_src, d_st, d_en, d_len, norm_st, norm_en, if_h],
+		[d_src, d_raw_st, d_raw_en, d_st, d_en, d_len, norm_st, norm_en, if_h],
 		span,
 	)
 }
