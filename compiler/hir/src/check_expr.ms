@@ -5748,6 +5748,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 		if (
 			tag == NK_EXPR_STMT
+			and not keep_tail
 			and not dropped
 			and expr != HIR_NONE
 			and (
@@ -9174,7 +9175,11 @@ fn check_match_arms(
 		if ast.tag(body_ast) == NK_BLOCK {
 			body_hir = check_block(cx, ast, body_ast, not discard_value)
 		} else {
+			cx.keep_tail = not discard_value
+
 			st_h := check_stmt(cx, ast, body_ast)
+			cx.keep_tail = false
+
 			bex := cx.hir.push_extra(st_h)
 			body_hir = cx.hir.add_node(
 				HK_BLOCK,
