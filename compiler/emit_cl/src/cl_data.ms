@@ -359,7 +359,7 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 
 	if (
 		ty >= MIR_TY_FN_BASE
-		and ty < MIR_TY_NULLABLE_BASE
+		and ty < MIR_TY_RESULT_BASE
 		and has_mir_func(module, "__fn_slot_drop")
 	) {
 		dfid := declare_local_void1(c, "ms_fn___fn_slot_drop")
@@ -379,7 +379,7 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 			true,
 			cfid,
 		)
-	} else if ty >= MIR_TY_NULLABLE_BASE and type_needs_drop(module, ty) {
+	} else if ty >= MIR_TY_RESULT_BASE and type_needs_drop(module, ty) {
 		register_glue_fns(c, dt, ty)
 
 		dfid := dt.drop_fns.get(ty) or 0
@@ -1009,7 +1009,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				t := sb.types[at]
 
 				if wants_descriptor(sb, at) and not is_scalar_kind(sb.shapes[at].kind) {
-					if t >= MIR_TY_NULLABLE_BASE and t < MIR_TY_RESULT_BASE {
+					if t >= MIR_TY_NULLABLE_BASE {
 						ensure_extra_desc(c, module, dt, t)
 						h_roffs.append((at * 40).to_uint32() or 0)
 						h_rkinds.append(CL_RELOC_DATA)

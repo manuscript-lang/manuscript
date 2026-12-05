@@ -45,6 +45,7 @@ import (
 	MirFunc,
 	MirModule,
 	is_boxed_opt,
+	mir_is_result,
 	mir_result_err,
 	mir_result_ok from "@mir/mir.ms",
 	NS_ADDR_IN, NS_ADDR_MUT from "@natives/native_sig_types.ms",
@@ -150,9 +151,9 @@ export fn int_bits(ty UInt32) UInt32 {
 }
 
 export fn result_ok_type(module MirModule, ty UInt32) UInt32 {
-	if ty >= MIR_TY_RESULT_BASE { return mir_result_ok(module, ty) }
+	if mir_is_result(ty) { return mir_result_ok(module, ty) }
 
-	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_NULLABLE_BASE {
+	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_FN_BASE {
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
 		if idx < module.promise_inners.length() { return module.promise_inners[idx] }
 	}
@@ -161,7 +162,7 @@ export fn result_ok_type(module MirModule, ty UInt32) UInt32 {
 }
 
 export fn result_err_type(module MirModule, ty UInt32) UInt32 {
-	if ty >= MIR_TY_RESULT_BASE {
+	if mir_is_result(ty) {
 		e := mir_result_err(module, ty)
 		return if e == 0 { MIR_TY_STRING } else { e }
 	}
@@ -326,7 +327,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 	}
 
 	// A closure is its function address and its environment pointer.
-	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE {
+	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE {
 		return TypeLayout(16, 8, u32_list2(0, 8))
 	}
 	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_FN_BASE {
@@ -338,7 +339,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 	}
 	if is_boxed_opt(module, ty) { return TypeLayout(8, 8, [0]) }
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		inner_id := ty - MIR_TY_NULLABLE_BASE
 		if inner_id == MIR_TY_VOID {
 			return TypeLayout(1, 1, u32_list2(0, 1))
@@ -520,7 +521,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 			by_address
 			or (
 				pty >= MIR_TY_FN_BASE
-				and pty < MIR_TY_NULLABLE_BASE
+				and pty < MIR_TY_RESULT_BASE
 				and not is_var
 			)
 		) {
@@ -529,7 +530,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		} else if is_extern_direct(pty) {
 			ms_cl_sig_param(c, sig, cl_scalar_ty(pty), CL_EXT_NONE)
-		} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
+		} else if pty >= MIR_TY_NULLABLE_BASE {
 			declare_raw_nullable_params(c, sig, pty)
 		} else {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
@@ -555,7 +556,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		return sig
 	}
 
-	if f.ret_type >= MIR_TY_RESULT_BASE {
+	if mir_is_result(f.ret_type) {
 		ok_id := result_ok_type(module, f.ret_type)
 		if ok_id != MIR_TY_VOID {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
@@ -567,7 +568,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		return sig
 	}
 
-	if f.ret_type >= MIR_TY_NULLABLE_BASE and f.ret_type < MIR_TY_RESULT_BASE {
+	if f.ret_type >= MIR_TY_NULLABLE_BASE {
 		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		ms_cl_sig_ret(c, sig, CL_I8, CL_EXT_NONE)
 		return sig

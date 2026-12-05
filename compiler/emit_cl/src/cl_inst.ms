@@ -346,7 +346,8 @@ import (
 	MirModule,
 	is_boxed_opt,
 	is_scalar_binop,
-	is_scalar_unop from "@mir/mir.ms",
+	is_scalar_unop,
+	mir_is_result from "@mir/mir.ms",
 	type_needs_drop from "@mir/needs_drop.ms",
 	is_json_tree from "@mir/shape_image.ms",
 	NS_ADDR_IN,
@@ -1919,7 +1920,7 @@ fn emit_extern_call(
 	var argc = f.extra[ex].to_int()
 	var cargs = List[UInt32]()
 	tree := (
-		ty >= MIR_TY_RESULT_BASE
+		mir_is_result(ty)
 		and native_symbol(callee.name) == "msstd_json_decode"
 		and is_json_tree(module, result_ok_type(module, ty))
 	)
@@ -2010,7 +2011,7 @@ fn emit_extern_call(
 				f_ptr := ptr_add_const(b, av, st_lay.offsets[fi])
 				append_raw_nullable_arg(b, module, st.field_types[fi], f_ptr, cargs)
 			}
-		} else if pty >= MIR_TY_FN_BASE and pty < MIR_TY_NULLABLE_BASE and not is_var {
+		} else if pty >= MIR_TY_FN_BASE and pty < MIR_TY_RESULT_BASE and not is_var {
 			cargs.append(emit_native_closure(b, module, rt, av, pty))
 		} else if by_address and pty == MIR_TY_VOID {
 			// A `Void` value has no bits; the native copies a word of zeros.
@@ -2029,7 +2030,7 @@ fn emit_extern_call(
 			cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, av, 0))
 		} else if is_extern_direct(pty) {
 			cargs.append(av)
-		} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
+		} else if pty >= MIR_TY_NULLABLE_BASE {
 			append_raw_nullable_arg(b, module, pty, av, cargs)
 		} else {
 			cargs.append(av)
@@ -2097,12 +2098,12 @@ fn emit_extern_call(
 		return
 	}
 
-	if ty >= MIR_TY_RESULT_BASE {
+	if mir_is_result(ty) {
 		ok_id := result_ok_type(module, ty)
 		err_id := result_err_type(module, ty)
 		lay := type_layout(module, ty)
 		out := zero_val(b, module, ty)
-		ok_is_opt := (ok_id >= MIR_TY_NULLABLE_BASE and ok_id < MIR_TY_RESULT_BASE)
+		ok_is_opt := ok_id >= MIR_TY_NULLABLE_BASE
 		ok_ptr := ptr_add_const(b, out, lay.offsets[1])
 
 		if ok_is_opt {
@@ -2157,7 +2158,7 @@ fn emit_extern_call(
 		return
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		lay := type_layout(module, ty)
 		out := zero_val(b, module, ty)
 		cargs.append(ptr_add_const(b, out, lay.offsets[1]))
@@ -2941,7 +2942,7 @@ export fn emit_inst(
 	}
 
 	if op == MOP_RES_ERR {
-		if ty < MIR_TY_RESULT_BASE {
+		if not mir_is_result(ty) {
 			if a != MIR_NONE and same_abi_ty(module, f.tys[a.to_int()], ty) {
 				cx.vals[i] = cx.vals[a.to_int()]
 			} else {

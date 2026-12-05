@@ -128,6 +128,13 @@ fn tree_ctor_ir(module MirModule, ty UInt32, var lines List[String]) Void {
 }
 
 export fn llvm_ty(module MirModule, ty UInt32) String {
+	if is_boxed_opt(module, ty) { return "ptr" }
+
+	if ty >= MIR_TY_NULLABLE_BASE {
+		inner := ty - MIR_TY_NULLABLE_BASE
+		return f"\{ i1, {if inner == MIR_TY_VOID { "i8" } else { llvm_ty(module, inner) }} \}"
+	}
+
 	if ty >= MIR_TY_RESULT_BASE {
 		ok_id := mir_result_ok(module, ty)
 		err_id := mir_result_err(module, ty)
@@ -140,13 +147,6 @@ export fn llvm_ty(module MirModule, ty UInt32) String {
 			llvm_ty(module, err_id)
 		}
 		return f"\{ i1, {ok_t}, {err_t} \}"
-	}
-
-	if is_boxed_opt(module, ty) { return "ptr" }
-
-	if ty >= MIR_TY_NULLABLE_BASE {
-		inner := ty - MIR_TY_NULLABLE_BASE
-		return f"\{ i1, {if inner == MIR_TY_VOID { "i8" } else { llvm_ty(module, inner) }} \}"
 	}
 
 	if ty >= MIR_TY_FN_BASE { return "{ ptr, ptr }" }
@@ -223,7 +223,7 @@ export fn shape_table_ir(
 		if wants_descriptor(b, at) and not is_scalar_kind(b.shapes[at].kind) {
 			t := b.types[at]
 
-			if t >= MIR_TY_NULLABLE_BASE and t < MIR_TY_RESULT_BASE {
+			if t >= MIR_TY_NULLABLE_BASE {
 				opts[t] = layout_of(module, t)
 				sym = f"@.desc_opt.{t}"
 			} else if (

@@ -29,8 +29,8 @@ export TY_MAP_BASE UInt32 := 17500
 export TY_SET_BASE UInt32 := 18500
 export TY_PROMISE_BASE UInt32 := 19000
 export TY_FN_BASE UInt32 := 19500
-export TY_NULLABLE_BASE UInt32 := 20000
-export TY_RESULT_BASE UInt32 := 40000
+export TY_RESULT_BASE UInt32 := 20000
+export TY_NULLABLE_BASE UInt32 := 40000
 
 export fn is_struct_ty(ty UInt32) Bool => ty >= TY_STRUCT_BASE and ty < TY_ENUM_BASE
 
@@ -56,13 +56,11 @@ export fn is_promise_ty(ty UInt32) Bool => (ty >= TY_PROMISE_BASE and ty < TY_FN
 
 export fn promise_idx(ty UInt32) Int => (ty - TY_PROMISE_BASE).to_int()
 
-export fn is_fn_ty(ty UInt32) Bool => ty >= TY_FN_BASE and ty < TY_NULLABLE_BASE
+export fn is_fn_ty(ty UInt32) Bool => ty >= TY_FN_BASE and ty < TY_RESULT_BASE
 
 export fn fn_ty_idx(ty UInt32) Int => (ty - TY_FN_BASE).to_int()
 
-export fn is_nullable_ty(
-	ty UInt32
-) Bool => (ty >= TY_NULLABLE_BASE and ty < TY_RESULT_BASE)
+export fn is_nullable_ty(ty UInt32) Bool => ty >= TY_NULLABLE_BASE
 
 export fn nullable_inner(ty UInt32) UInt32 => ty - TY_NULLABLE_BASE
 
@@ -70,7 +68,9 @@ export fn make_nullable_ty(
 	inner UInt32
 ) UInt32 => if is_nullable_ty(inner) { inner } else { TY_NULLABLE_BASE + inner }
 
-export fn is_result_ty(ty UInt32) Bool => ty >= TY_RESULT_BASE
+export fn is_result_ty(
+	ty UInt32
+) Bool => (ty >= TY_RESULT_BASE and ty < TY_NULLABLE_BASE)
 
 export fn result_idx(ty UInt32) Int => (ty - TY_RESULT_BASE).to_int()
 

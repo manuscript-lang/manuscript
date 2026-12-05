@@ -582,6 +582,21 @@ export fn emit_entry_wrapper(
 		if main_ret == MIR_TY_VOID {
 			_r := ms_cl_call(b, main_id, empty, 0)
 			ms_cl_ret(b, [ms_cl_iconst(b, CL_I64, 0)])
+		} else if main_ret >= MIR_TY_NULLABLE_BASE {
+			lay := type_layout(module, main_ret)
+			slot := ms_cl_stack_slot(b, lay.size, align_shift(lay.align))
+			sret := ms_cl_stack_addr(b, slot, 0)
+			_r := ms_cl_call(b, main_id, [sret], 0)
+			has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, sret, 0)
+			val := ms_cl_load_mem(
+				b,
+				CL_I64,
+				CL_NOTRAP_ALIGNED,
+				rt_ptr_add(b, sret, lay.offsets[1]),
+				0,
+			)
+			sel := ms_cl_select(b, has, val, ms_cl_iconst(b, CL_I64, 0))
+			ms_cl_ret(b, [sel])
 		} else if main_ret >= MIR_TY_RESULT_BASE {
 			lay := type_layout(module, main_ret)
 			sz UInt32 := if lay.size == 0 { 1 } else { lay.size }
@@ -598,7 +613,7 @@ export fn emit_entry_wrapper(
 
 			if ok_id == MIR_TY_VOID {
 				ms_cl_ret(b, [ms_cl_iconst(b, CL_I64, 0)])
-			} else if ok_id >= MIR_TY_NULLABLE_BASE and ok_id < MIR_TY_RESULT_BASE {
+			} else if ok_id >= MIR_TY_NULLABLE_BASE {
 				nl := type_layout(module, ok_id)
 				nv_ptr := rt_ptr_add(b, sret, lay.offsets[1])
 				has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, nv_ptr, 0)
@@ -631,21 +646,6 @@ export fn emit_entry_wrapper(
 			_e1 := ms_cl_call(b, write_err, [err_ptr], 0)
 			emit_write_static_stderr(b, write_err, dt.err_nl_id, 1)
 			ms_cl_ret(b, [ms_cl_iconst(b, CL_I64, 1)])
-		} else if main_ret >= MIR_TY_NULLABLE_BASE {
-			lay := type_layout(module, main_ret)
-			slot := ms_cl_stack_slot(b, lay.size, align_shift(lay.align))
-			sret := ms_cl_stack_addr(b, slot, 0)
-			_r := ms_cl_call(b, main_id, [sret], 0)
-			has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, sret, 0)
-			val := ms_cl_load_mem(
-				b,
-				CL_I64,
-				CL_NOTRAP_ALIGNED,
-				rt_ptr_add(b, sret, lay.offsets[1]),
-				0,
-			)
-			sel := ms_cl_select(b, has, val, ms_cl_iconst(b, CL_I64, 0))
-			ms_cl_ret(b, [sel])
 		} else {
 			rets := ms_cl_call(b, main_id, empty, 1)
 			ms_cl_ret(b, [rets[0]])
@@ -699,7 +699,7 @@ export fn emit_entry_wrapper(
 	if main_ret == MIR_TY_VOID {
 		_r := ms_cl_call(b, main_id, empty, 0)
 		ms_cl_ret(b, [ms_cl_iconst(b, CL_I32, 0)])
-	} else if main_ret >= MIR_TY_NULLABLE_BASE and main_ret < MIR_TY_RESULT_BASE {
+	} else if main_ret >= MIR_TY_NULLABLE_BASE {
 		lay := type_layout(module, main_ret)
 		slot := ms_cl_stack_slot(b, lay.size, align_shift(lay.align))
 		sret := ms_cl_stack_addr(b, slot, 0)

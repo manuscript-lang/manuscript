@@ -38,15 +38,16 @@ fn var Walk.reaches_all(module MirModule, types List[UInt32]) Bool {
 // Whether the value of `ty` holds the target inline. Lists, maps, strings, functions
 // and promises keep their own storage, so the search stops at them.
 fn var Walk.reaches(module MirModule, ty UInt32) Bool {
+	if ty >= MIR_TY_NULLABLE_BASE {
+		return self.reaches(module, ty - MIR_TY_NULLABLE_BASE)
+	}
+
 	if ty >= MIR_TY_RESULT_BASE {
 		ok := mir_result_ok(module, ty)
 		err := mir_result_err(module, ty)
 		return self.reaches(module, ok) or self.reaches(module, err)
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE {
-		return self.reaches(module, ty - MIR_TY_NULLABLE_BASE)
-	}
 	if ty >= MIR_TY_LIST_BASE { return false }
 
 	if ty >= MIR_TY_ENUM_BASE {
@@ -105,9 +106,6 @@ type OptWalk {
 
 fn var OptWalk.reaches(module MirModule, ty UInt32) Bool {
 	if ty == self.target { return true }
-	if ty >= MIR_TY_RESULT_BASE or ty >= MIR_TY_LIST_BASE and ty < MIR_TY_NULLABLE_BASE {
-		return false
-	}
 
 	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
@@ -115,6 +113,8 @@ fn var OptWalk.reaches(module MirModule, ty UInt32) Bool {
 
 		return self.reaches(module, inner)
 	}
+
+	if ty >= MIR_TY_LIST_BASE { return false }
 
 	if ty >= MIR_TY_ENUM_BASE {
 		idx := (ty - MIR_TY_ENUM_BASE).to_int()
