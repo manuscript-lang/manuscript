@@ -66,7 +66,8 @@ import (
 	MOP_STR_SCALAR_AT,
 	MOP_UNWINDING,
 	MirFunc,
-	MirModule from "@mir/mir.ms",
+	MirModule,
+	mir_scope_of from "@mir/mir.ms",
 )
 
 fn find_concrete_method(module MirModule, name String) Int {
@@ -309,7 +310,14 @@ fn emit_cl_func(
 
 			if idx < f.spans.length() {
 				sp := f.spans[idx]
-				emit_srcloc_span(b, tables, sp.file, sp.start, sp.end)
+				emit_srcloc_span(
+					b,
+					tables,
+					sp.file,
+					sp.start,
+					sp.end,
+					mir_scope_of(f, id),
+				)
 			}
 
 			emit_inst(module, f, cx, dt, rt, id)
@@ -319,7 +327,14 @@ fn emit_cl_func(
 
 		if t_idx < f.spans.length() {
 			sp := f.spans[t_idx]
-			emit_srcloc_span(b, tables, sp.file, sp.start, sp.end)
+			emit_srcloc_span(
+				b,
+				tables,
+				sp.file,
+				sp.start,
+				sp.end,
+				mir_scope_of(f, blk.term),
+			)
 		}
 
 		emit_term(module, f, cx, blk.term)
@@ -364,7 +379,23 @@ export fn emit_cranelift_object_with_debug(
 		}
 	}
 
-	tables := file_sources.map(src => build_line_table(src))
+	var tables = file_sources.map(src => build_line_table(src))
+
+	for fi in tables.length()..module.source_files.length() {
+		if not module.source_files[fi].is_empty() {
+			ms_cl_dwarf_file(c, fi.to_uint32() or 0, module.source_files[fi])
+		}
+
+		if (
+			fi < module.source_line_starts.length()
+			and not module.source_line_starts[fi].is_empty()
+		) {
+			tables.append(LineTable(starts: module.source_line_starts[fi].clone()))
+		} else {
+			tables.append(LineTable(starts: [0]))
+		}
+	}
+
 	dt := emit_static_data(c, module)
 	var rt = cl_rt_new(c, module.uses_runtime)
 

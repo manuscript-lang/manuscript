@@ -17,6 +17,7 @@ import (
 	HK_FLOAT_LIT,
 	HK_IF,
 	HK_IFACE_BOX,
+	HK_INLINE_SCOPE,
 	HK_INT_LIT,
 	HK_IS_NOT_NULL,
 	HK_LIST_GET,
@@ -45,6 +46,7 @@ import (
 	HK_TRY,
 	HK_WHILE,
 	HirFunc,
+	HirInlineScope,
 	HirModule,
 	HirStruct,
 	PURITY_EFFECTFUL,
@@ -504,6 +506,36 @@ fn var Checker.panic_call(message UInt32, move span Span) UInt32 {
 	)
 	self.hir.funcs[self.hir.lhs(call).to_int()].diverges = true
 	return call
+}
+
+// Returns the file index for a stdlib display path (e.g. `@std/core.ms`),
+// interning it into `hir.source_files` if not already loaded.
+fn var Checker.stdlib_file_id(display_path String) UInt32 {
+	for i in 0..self.hir.source_files.length() {
+		if self.hir.source_files[i] == display_path {
+			return i.to_uint32() or 0
+		}
+	}
+
+	idx := self.hir.source_files.length().to_uint32() or 0
+	self.hir.source_files.append(display_path.clone())
+	self.hir.source_line_starts.append([0])
+	return idx
+}
+
+// Wraps `inner` in an inline fault-trace scope so faults inside it report
+// `name` in `file`, called from `call`.
+fn var Checker.wrap_inline_scope(
+	name String,
+	file UInt32,
+	move call Span,
+	inner UInt32,
+) UInt32 {
+	if inner == HIR_NONE { return inner }
+
+	idx := self.hir.inline_scopes.length().to_uint32() or 0
+	self.hir.inline_scopes.append(HirInlineScope(name.clone(), file, call.clone()))
+	return self.hir.add_node(HK_INLINE_SCOPE, self.hir.ty(inner), idx, inner, call)
 }
 
 fn var Checker.resource_close_fn(ty UInt32) UInt32? {
