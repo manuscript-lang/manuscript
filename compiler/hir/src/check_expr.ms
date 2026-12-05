@@ -9158,6 +9158,12 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		) { cx.narrowed.remove(rname) }
 		rhs_raw = check_expr(cx, ast, rhs_ast)
 		cx.narrowed = saved_n
+	} else if (
+		(op == BOP_EQ or op == BOP_NE)
+		and is_list_ty(cx.hir.ty(lhs_raw))
+		and ast.tag(rhs_ast) == NK_LIST_LIT
+	) {
+		rhs_raw = check_expr_expected(cx, ast, rhs_ast, cx.hir.ty(lhs_raw))
 	} else {
 		rhs_raw = check_expr(cx, ast, rhs_ast)
 	}

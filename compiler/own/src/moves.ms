@@ -336,7 +336,9 @@ fn view_source_local(
 
 	if tag == HK_BLOCK {
 		sl_src := block_first_temp_init(hir, func, cur, "__lsl_s_")
-		if sl_src != HIR_NONE { return unwrap_local(hir, sl_src) }
+		if sl_src != HIR_NONE and is_list_ty(hir.ty(sl_src)) {
+			return unwrap_local(hir, sl_src)
+		}
 	}
 
 	if tag == HK_CALL {
