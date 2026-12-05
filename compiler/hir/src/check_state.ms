@@ -183,6 +183,7 @@ export type Checker {
 	native_names Map[String, Bool] = Map[String, Bool]()
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
 	scope_locals List[List[UInt32]] = []
+	move_params List[UInt32] = []
 	// Written bindings that may go unread: the local's declaring site, and what reads
 	// there saw.
 	local_sites List[String] = []
@@ -1454,6 +1455,19 @@ fn var Checker.emit_return_with_closes(
 		si -= 1
 	}
 
+	var mi = self.move_params.length() - 1
+
+	while mi >= 0 {
+		lid := self.move_params[mi]
+
+		if not (has_skip and lid == skip_lid) {
+			cs := self.emit_close_for_local(lid, span.clone())
+			if cs != HIR_NONE { closes.append(cs) }
+		}
+
+		mi -= 1
+	}
+
 	if closes.is_empty() {
 		return self.hir.add_node(HK_RETURN, TY_VOID, expr, 0, span.clone())
 	}
@@ -1651,6 +1665,7 @@ fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
 	saved_lptr := self.local_is_ptr
 	saved_narrowed := self.narrowed
 	saved_scope_locals := self.scope_locals
+	saved_move_params := self.move_params
 	saved_moved := self.moved_locals
 	saved_ret := self.current_ret
 	saved_purity := self.current_purity
@@ -1667,6 +1682,7 @@ fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
 	self.local_is_ptr = []
 	self.narrowed = Map[String, UInt32]()
 	self.scope_locals = []
+	self.move_params = []
 	self.moved_locals = Map[UInt32, Bool]()
 	self.current_ret = TY_VOID
 	self.current_purity = PURITY_EFFECTFUL
@@ -1719,6 +1735,7 @@ fn var Checker.ensure_struct_close_fn(sid Int, move span Span) Void {
 	self.local_is_ptr = saved_lptr
 	self.narrowed = saved_narrowed
 	self.scope_locals = saved_scope_locals
+	self.move_params = saved_move_params
 	self.moved_locals = saved_moved
 	self.current_ret = saved_ret
 	self.current_purity = saved_purity

@@ -861,6 +861,8 @@ fn check_lambda(
 	saved_lptr := cx.local_is_ptr
 	saved_narrowed := cx.narrowed
 	saved_scope_locals := cx.scope_locals
+	saved_move_params := cx.move_params
+	saved_body_block := cx.body_block
 	saved_moved := cx.moved_locals
 	saved_ret := cx.current_ret
 	saved_purity := cx.current_purity
@@ -878,6 +880,8 @@ fn check_lambda(
 	cx.local_is_ptr = []
 	cx.narrowed = Map[String, UInt32]()
 	cx.scope_locals = []
+	cx.move_params = []
+	cx.body_block = body_ast
 	cx.moved_locals = Map[UInt32, Bool]()
 
 	init_ret := if ann_ret != TY_ERROR { ann_ret } else { TY_ERROR }
@@ -900,7 +904,10 @@ fn check_lambda(
 		lam_pmodes.append(pmodes[k])
 		lam_pdefs.append(HIR_NONE)
 
-		_pid := cx.declare_local(pnames[k].clone(), ptypes[k], pvars[k])
+		pid := cx.declare_local(pnames[k].clone(), ptypes[k], pvars[k])
+		if pmodes[k] == 1 {
+			cx.move_params.append(pid)
+		}
 	}
 
 	var prelude = List[UInt32]()
@@ -980,12 +987,32 @@ fn check_lambda(
 		}
 		if actual_ret == TY_ERROR and not has_err_param { actual_ret = TY_VOID }
 
-		ret_h := if actual_ret == TY_VOID or actual_ret == TY_ERROR {
-			cx.hir.add_node(HK_EXPR_STMT, TY_VOID, eb, 0, span.clone())
+		if actual_ret == TY_VOID or actual_ret == TY_ERROR {
+			prelude.append(cx.hir.add_node(HK_EXPR_STMT, TY_VOID, eb, 0, span.clone()))
+
+			var mi = cx.move_params.length() - 1
+
+			while mi >= 0 {
+				cs := cx.emit_close_for_local(cx.move_params[mi], span.clone())
+				if cs != HIR_NONE { prelude.append(cs) }
+				mi -= 1
+			}
 		} else {
-			cx.hir.add_node(HK_RETURN, TY_VOID, eb, 0, span.clone())
+			skip_lid := if cx.hir.tag(eb) == HK_LOCAL_GET {
+				cx.hir.lhs(eb)
+			} else {
+				0
+			}
+			has_skip := cx.hir.tag(eb) == HK_LOCAL_GET
+			prelude.append(
+				cx.emit_return_with_closes(
+					eb,
+					skip_lid,
+					has_skip,
+					span.clone(),
+				)
+			)
 		}
-		prelude.append(ret_h)
 
 		bex := cx.hir.extra.length().to_uint32() or 0
 		for st in prelude {
@@ -1107,6 +1134,8 @@ fn check_lambda(
 	cx.local_is_ptr = saved_lptr
 	cx.narrowed = saved_narrowed
 	cx.scope_locals = saved_scope_locals
+	cx.move_params = saved_move_params
+	cx.body_block = saved_body_block
 	cx.moved_locals = saved_moved
 	cx.current_ret = saved_ret
 	cx.inferring_ret = saved_infer
@@ -4141,7 +4170,13 @@ export fn check_block(
 			cx.current_ret,
 			sp.clone(),
 		)
-		ret_h := cx.hir.add_node(HK_RETURN, TY_VOID, val, 0, sp.clone())
+		skip_lid := if cx.hir.tag(val) == HK_LOCAL_GET {
+			cx.hir.lhs(val)
+		} else {
+			0
+		}
+		has_skip := cx.hir.tag(val) == HK_LOCAL_GET
+		ret_h := cx.emit_return_with_closes(val, skip_lid, has_skip, sp.clone())
 		ex := cx.hir.push_extra(ret_h)
 		return cx.hir.add_node(HK_BLOCK, TY_VOID, ex, 1, sp)
 	}
@@ -4191,6 +4226,16 @@ export fn check_block(
 			cs := cx.emit_close_for_local(frame[fi], ast.span(node).clone())
 			if cs != HIR_NONE { stmts.append(cs) }
 			fi -= 1
+		}
+	}
+
+	if not ends_early and node == cx.body_block and not cx.move_params.is_empty() {
+		var mi = cx.move_params.length() - 1
+
+		while mi >= 0 {
+			cs := cx.emit_close_for_local(cx.move_params[mi], ast.span(node).clone())
+			if cs != HIR_NONE { stmts.append(cs) }
+			mi -= 1
 		}
 	}
 

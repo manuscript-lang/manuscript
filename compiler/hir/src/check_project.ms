@@ -929,6 +929,9 @@ fn check_project_hir_opts(
 				)
 			)
 			cx.hir.funcs[i].recv_move = recv_is_move
+			cx.move_params = []
+
+			is_close_fn := cx.hir.funcs[i].name.ends_with("__close")
 
 			for p in 0..cx.hir.funcs[i].param_names.length() {
 				pmut := (
@@ -940,11 +943,21 @@ fn check_project_hir_opts(
 						and cx.hir.funcs[i].param_is_var[p]
 					)
 				)
-				_id := cx.declare_local(
+				pid := cx.declare_local(
 					cx.hir.funcs[i].param_names[p].clone(),
 					cx.hir.funcs[i].param_types[p],
 					pmut,
 				)
+				p_move := (
+					(p == 0 and recv_is_move)
+					or (
+						p < cx.hir.funcs[i].param_modes.length()
+						and cx.hir.funcs[i].param_modes[p] == 1
+					)
+				)
+				if p_move and not (p == 0 and is_close_fn) {
+					cx.move_params.append(pid)
+				}
 			}
 
 			if not cx.hir.funcs[i].is_extern {
