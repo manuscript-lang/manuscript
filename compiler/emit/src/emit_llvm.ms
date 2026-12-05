@@ -734,7 +734,7 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 		lines.append(f"  store %MsString %v{b}, ptr %sb{id}")
 		lines.append(f"  %lo{id} = alloca %MsList")
 		lines.append(
-			f"  call void @msrt_string_split_view(ptr %sa{id}, ptr %sb{id}, ptr %lo{id})"
+			f"  call void @msrt_string_split(ptr %sa{id}, ptr %sb{id}, ptr %lo{id})"
 		)
 		lines.append(f"  %v{id} = load %MsList, ptr %lo{id}")
 		return true
@@ -4073,7 +4073,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_string_slice(ptr, i64, i64, ptr)")
 		lines.append("declare void @msrt_string_view(ptr, i64, i64, ptr)")
 		lines.append("declare void @msrt_string_view_bytes(ptr, ptr)")
-		lines.append("declare void @msrt_string_split_view(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_string_split(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_string_split_view_into(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_string_split_at(ptr, ptr, i64, ptr)")
 		lines.append("declare void @msrt_string_line_at(ptr, i64, ptr, ptr)")
@@ -4316,20 +4316,20 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
 		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
 		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view",
-		"msrt_string_view_bytes", "msrt_string_split_view",
-		"msrt_string_split_view_into", "msrt_string_split_at", "msrt_string_line_at",
-		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
-		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
-		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
-		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_decode_utf8",
-		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
-		"ms_list_reserve", "msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend",
-		"msrt_list_remove", "msrt_list_insert", "msrt_list_repeat",
-		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
-		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
-		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
-		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_list_free_raw",
-		"msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
+		"msrt_string_view_bytes", "msrt_string_split", "msrt_string_split_view_into",
+		"msrt_string_split_at", "msrt_string_line_at", "msrt_string_replace",
+		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
+		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
+		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
+		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
+		"msrt_bytes_view", "ms_list_extend_grow", "ms_list_reserve",
+		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
+		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
+		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
+		"msrt_map_clear", "msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy",
+		"msrt_map_keys", "msrt_map_values", "msrt_string_free", "msrt_bytes_drop",
+		"msrt_list_drop", "msrt_list_free_raw", "msrt_map_drop", "msrt_obj_drop",
+		"msrt_slot_copy", "msrt_slot_drop"
 	] {
 		declared[rt_sym] = true
 	}
