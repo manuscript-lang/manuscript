@@ -2957,17 +2957,16 @@ fn var LowerFn.emit_close_map_temp(
 	ks_loc := self.func.add_local(klty)
 	_sk := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, ks_loc, ks, span.clone())
 	ln := self.func.emit(self.cur, MOP_LIST_LEN, TY_INT, ks, 0, span.clone())
-	len_loc := self.func.add_local(TY_INT)
-	_sl := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, len_loc, ln, span.clone())
-	zero_idx := self.func.add_int(0)
-	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, zero_idx, 0, span.clone())
+	one_idx := self.func.add_int(1)
+	one0 := self.func.emit(self.cur, MOP_ICONST, TY_INT, one_idx, 0, span.clone())
+	start_i := self.func.emit(self.cur, MOP_SUB_CHK, TY_INT, ln, one0, span.clone())
 	idx_loc := self.func.add_local(TY_INT)
 	_si := self.func.emit(
 		self.cur,
 		MOP_LOCAL_STORE,
 		TY_VOID,
 		idx_loc,
-		zero,
+		start_i,
 		span.clone(),
 	)
 	head_blk := self.func.new_block()
@@ -2977,8 +2976,9 @@ fn var LowerFn.emit_close_map_temp(
 	self.cur = head_blk
 
 	iv := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, span.clone())
-	lv := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, len_loc, 0, span.clone())
-	cond := self.func.emit(self.cur, MOP_CMP_LT, TY_BOOL, iv, lv, span.clone())
+	zero_idx := self.func.add_int(0)
+	zero := self.func.emit(self.cur, MOP_ICONST, TY_INT, zero_idx, 0, span.clone())
+	cond := self.func.emit(self.cur, MOP_CMP_GE, TY_BOOL, iv, zero, span.clone())
 	bex := self.func.push_extra(body_blk)
 	_e := self.func.push_extra(done_blk)
 	self.func.terminate(self.cur, MOP_BRIF, cond, bex, span.clone())
@@ -3001,15 +3001,14 @@ fn var LowerFn.emit_close_map_temp(
 	self.emit_close_temp(hir, vt, vloc, span.clone(), depth + 1)
 
 	iv_n := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, span.clone())
-	one_idx := self.func.add_int(1)
 	one := self.func.emit(self.cur, MOP_ICONST, TY_INT, one_idx, 0, span.clone())
-	inc := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, iv_n, one, span.clone())
+	dec := self.func.emit(self.cur, MOP_SUB_CHK, TY_INT, iv_n, one, span.clone())
 	_sn := self.func.emit(
 		self.cur,
 		MOP_LOCAL_STORE,
 		TY_VOID,
 		idx_loc,
-		inc,
+		dec,
 		span.clone(),
 	)
 	self.func.terminate(self.cur, MOP_JMP, head_blk, 0, span.clone())

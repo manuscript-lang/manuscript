@@ -1,7 +1,6 @@
 // Shared type-checker state, type interning, and leaf HIR emitters.
 import (
 	HIR_NONE,
-	HK_ADD_CHECKED,
 	HK_BLOCK,
 	HK_CALL,
 	HK_CLOSURE,
@@ -792,25 +791,30 @@ fn var Checker.emit_close_for_val(
 		tag_n := self.hir.tags.length()
 		ks_id := self.declare_temp(f"__cmk_{tag_n}", klty, false)
 		idx_id := self.declare_temp(f"__cmi_{tag_n}", TY_INT, true)
-		len_id := self.declare_temp(f"__cml_{tag_n}", TY_INT, false)
 		self.moved_locals[ks_id] = true
 		self.moved_locals[idx_id] = true
-		self.moved_locals[len_id] = true
 
 		g_m0 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 		kh := self.hir.add_node(HK_MAP_KEYS, klty, g_m0, 0, span.clone())
 		pre.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, ks_id, kh, span.clone()))
 
-		z0 := self.emit_int_lit(TY_INT, 0, span.clone())
-		pre.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, z0, span.clone()))
-
 		g_k0 := self.hir.add_node(HK_LOCAL_GET, klty, ks_id, 0, span.clone())
 		ln := self.hir.add_node(HK_LIST_LEN, TY_INT, g_k0, 0, span.clone())
-		pre.append(self.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone()))
+		one0 := self.emit_int_lit(TY_INT, 1, span.clone())
+		start_i := self.hir.add_node(HK_SUB_CHECKED, TY_INT, ln, one0, span.clone())
+		pre.append(
+			self.hir.add_node(
+				HK_LOCAL_DEF,
+				TY_VOID,
+				idx_id,
+				start_i,
+				span.clone(),
+			)
+		)
 
 		g_i0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
-		g_l0 := self.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
-		cond := self.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_l0, span.clone())
+		z0 := self.emit_int_lit(TY_INT, 0, span.clone())
+		cond := self.hir.add_node(HK_CMP_GE, TY_BOOL, g_i0, z0, span.clone())
 		g_k1 := self.hir.add_node(HK_LOCAL_GET, klty, ks_id, 0, span.clone())
 		g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		kv := self.hir.add_node(HK_LIST_GET, kt, g_k1, g_i1, span.clone())
@@ -864,8 +868,8 @@ fn var Checker.emit_close_for_val(
 		cl_v := self.emit_close_for_val(vv, vt, 0, false, span.clone(), depth + 1)
 		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one := self.emit_int_lit(TY_INT, 1, span.clone())
-		inc := self.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i2, one, span.clone())
-		s_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
+		dec := self.hir.add_node(HK_SUB_CHECKED, TY_INT, g_i2, one, span.clone())
+		s_i := self.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, dec, span.clone())
 		wb_stmts.append(cl_v)
 		wb_stmts.append(s_i)
 
