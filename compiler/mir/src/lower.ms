@@ -4302,6 +4302,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_OK_OR {
 		ov := self.lower_expr(hir, hir.lhs(node))
+		ev := self.lower_expr(hir, hir.rhs(node))
 		is_s := self.func.emit(self.cur, MOP_IS_NOT_NULL, TY_BOOL, ov, 0, span.clone())
 		res_loc := self.func.add_local(ty)
 		hit_blk := self.func.new_block()
@@ -4313,10 +4314,47 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		self.cur = hit_blk
 
 		var ok_ty = TY_VOID
+		var err_ty = hir.ty(hir.rhs(node))
 
 		if mir_is_result(ty) {
 			idx := (ty - MIR_TY_RESULT_BASE).to_int()
 			if idx < hir.result_oks.length() { ok_ty = hir.result_oks[idx] }
+			if idx < hir.result_errs.length() { err_ty = hir.result_errs[idx] }
+		}
+
+		has_close := type_has_close(hir, self.close_fns, err_ty, 0)
+		needs_drop := (
+			self.drops_enabled
+			and (
+				err_ty == MIR_TY_STRING
+				or err_ty == MIR_TY_BYTES
+				or err_ty >= MIR_TY_STRUCT_BASE
+			)
+		)
+
+		if has_close or needs_drop {
+			eloc := self.func.add_local(err_ty)
+			_se := self.func.emit(
+				self.cur,
+				MOP_LOCAL_STORE,
+				TY_VOID,
+				eloc,
+				ev,
+				span.clone(),
+			)
+
+			if has_close {
+				self.emit_close_temp(hir, err_ty, eloc, span.clone(), 0)
+			} else {
+				_de := self.func.emit(
+					self.cur,
+					MOP_DROP,
+					err_ty,
+					eloc,
+					MIR_NONE,
+					span.clone(),
+				)
+			}
 		}
 
 		uv := self.func.emit(self.cur, MOP_NULLABLE_UNWRAP, ok_ty, ov, 0, span.clone())
@@ -4332,24 +4370,16 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span.clone())
 		self.cur = miss_blk
 
-		miss_mark := self.pend_local.length()
-		ev := self.lower_expr(hir, hir.rhs(node))
-
-		if not self.func.is_terminated(self.cur) {
-			er := self.func.emit(self.cur, MOP_RES_ERR, ty, ev, 0, span.clone())
-			_s1 := self.func.emit(
-				self.cur,
-				MOP_LOCAL_STORE,
-				TY_VOID,
-				res_loc,
-				er,
-				span.clone(),
-			)
-			self.release_temps(hir, miss_mark, 0, span.clone())
-			self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span.clone())
-		}
-
-		self.forget_temps(miss_mark)
+		er := self.func.emit(self.cur, MOP_RES_ERR, ty, ev, 0, span.clone())
+		_s1 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			res_loc,
+			er,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span.clone())
 		self.cur = done_blk
 		return self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, res_loc, 0, span)
 	}
