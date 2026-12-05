@@ -95,6 +95,7 @@ import (
 	HK_IF,
 	HK_IFACE_CALL,
 	HK_INDIRECT_CALL,
+	HK_INLINE_SCOPE,
 	HK_INT_LIT,
 	HK_IS_NOT_NULL,
 	HK_LIST_APPEND,
@@ -133,6 +134,7 @@ import (
 	HK_RES_ERR,
 	HK_RES_IS_OK,
 	HK_RES_OK,
+	HK_RES_UNWRAP_ERR,
 	HK_RES_UNWRAP_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
@@ -6714,7 +6716,7 @@ fn check_declared_method_call(
 			hir_ex,
 			span.clone(),
 		)
-		return wrap_arg_pre(cx, icall, res.pre, span)
+		return wrap_arg_pre(cx, icall, res.pre, span, res.try_defs)
 	}
 
 	cx.pending_funcs.append(fid)
@@ -6805,6 +6807,7 @@ fn check_declared_method_call(
 		cx.hir.add_node(HK_CALL, fn_info.ret_type, fid, hir_ex, span.clone()),
 		res.pre,
 		span.clone(),
+		res.try_defs,
 	)
 	if recv_def == HIR_NONE { return call_h }
 
@@ -8200,7 +8203,7 @@ fn check_type_apply_call(
 			hir_ex,
 			span.clone(),
 		)
-		return wrap_arg_pre(cx, call_h, res.pre, span)
+		return wrap_arg_pre(cx, call_h, res.pre, span, res.try_defs)
 	}
 
 	// `name[Type](..)` where nothing is called `name`.
@@ -10820,14 +10823,47 @@ fn written_callee(ast Ast, callee UInt32) String {
 type ResolvedCallArgs {
 	args List[UInt32]
 	pre List[UInt32]
+	try_defs List[UInt32] = []
 }
 
-fn wrap_arg_pre(var cx Checker, expr UInt32, pre List[UInt32], move span Span) UInt32 {
-	if pre.is_empty() { return expr }
+fn wrap_arg_pre(
+	var cx Checker,
+	expr UInt32,
+	pre List[UInt32],
+	move span Span,
+	try_defs List[UInt32] = [],
+) UInt32 {
+	if pre.is_empty() and try_defs.is_empty() { return expr }
 
 	ety := cx.hir.ty(expr)
+	var body = expr
+
+	if not try_defs.is_empty() and is_result_ty(ety) {
+		var ti = try_defs.length() - 1
+
+		while ti >= 0 {
+			r_id := try_defs[ti]
+			rty := cx.local_types[r_id.to_int()]
+			g0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
+			ok_c := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g0, 0, span.clone())
+			g1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
+			ev := cx.hir.add_node(
+				HK_RES_UNWRAP_ERR,
+				cx.result_err(rty),
+				g1,
+				0,
+				span.clone(),
+			)
+			eh := cx.hir.add_node(HK_RES_ERR, ety, ev, 0, span.clone())
+			iex := cx.hir.push_extra(body)
+			_eb := cx.hir.push_extra(eh)
+			body = cx.hir.add_node(HK_IF, ety, ok_c, iex, span.clone())
+			ti -= 1
+		}
+	}
+
 	var stmts = pre.clone()
-	stmts.append(cx.hir.add_node(HK_EXPR_STMT, ety, expr, 0, span.clone()))
+	stmts.append(cx.hir.add_node(HK_EXPR_STMT, ety, body, 0, span.clone()))
 	return cx.emit_block_expr(ety, stmts, span)
 }
 
@@ -11157,7 +11193,125 @@ fn resolve_call_args(
 		}
 	}
 
-	return ResolvedCallArgs(out, pre)
+	var try_defs = List[UInt32]()
+
+	if not is_struct and not out.is_empty() {
+		var max_try_slot = -1
+
+		for s in 0..total {
+			if filled[s] or out[s] == HIR_NONE { continue }
+
+			var cur = out[s]
+			if cx.hir.tag(cur) == HK_INLINE_SCOPE { cur = cx.hir.rhs(cur) }
+			if (
+				cur != HIR_NONE
+				and cx.hir.tag(cur) == HK_TRY
+				and is_result_ty(cx.hir.ty(cx.hir.lhs(cur)))
+			) {
+				max_try_slot = s
+			}
+		}
+
+		if max_try_slot >= 0 {
+			for k in 0..max_try_slot {
+				pk := skip + k
+				is_v := pk < param_is_var.length() and param_is_var[pk]
+				if is_v or out[k] == HIR_NONE { continue }
+
+				ktag := cx.hir.tag(out[k])
+				if ktag == HK_LOCAL_GET or ktag == HK_LOCAL_ADDR { continue }
+
+				if ktag == HK_BLOCK and cx.hir.rhs(out[k]) == 2 {
+					bex := cx.hir.lhs(out[k]).to_int()
+					s0 := cx.hir.extra[bex]
+					s1 := cx.hir.extra[bex + 1]
+
+					if (
+						cx.hir.tag(s0) == HK_LOCAL_DEF
+						and (
+							cx.hir.tag(s1) == HK_LOCAL_GET
+							or cx.hir.tag(
+								s1
+							) == HK_LOCAL_ADDR
+						)
+					) {
+						pre.append(s0)
+						out[k] = s1
+						continue
+					}
+				}
+
+				aty := cx.hir.ty(out[k])
+				if aty == TY_ERROR or aty == TY_VOID { continue }
+
+				pl := cx.declare_temp(f"__td_{cx.hir.tags.length()}", aty, false)
+				pre.append(
+					cx.hir.add_node(
+						HK_LOCAL_DEF,
+						TY_VOID,
+						pl,
+						out[k],
+						span.clone(),
+					)
+				)
+				out[k] = cx.hir.add_node(HK_LOCAL_GET, aty, pl, 0, span.clone())
+			}
+
+			for s in 0..total {
+				if filled[s] or out[s] == HIR_NONE { continue }
+
+				var cur = out[s]
+				is_inlined := cx.hir.tag(cur) == HK_INLINE_SCOPE
+				if is_inlined {
+					cur = cx.hir.rhs(cur)
+				}
+				if cur == HIR_NONE or cx.hir.tag(
+					cur
+				) != HK_TRY { continue }
+
+				inner := cx.hir.lhs(cur)
+				rty := cx.hir.ty(inner)
+				if not is_result_ty(rty) { continue }
+
+				r_id := cx.declare_compiler(
+					f"__def_r_{cx.hir.tags.length()}",
+					rty,
+					false,
+				)
+				init_h := if is_inlined {
+					cx.wrap_inline_scope(
+						callee_name.clone(),
+						cx.hir.span(inner).file,
+						span.clone(),
+						inner,
+					)
+				} else {
+					inner
+				}
+				pre.append(
+					cx.hir.add_node(
+						HK_LOCAL_DEF,
+						TY_VOID,
+						r_id,
+						init_h,
+						span.clone(),
+					)
+				)
+				try_defs.append(r_id)
+
+				gr := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
+				out[s] = cx.hir.add_node(
+					HK_RES_UNWRAP_OK,
+					cx.hir.ty(cur),
+					gr,
+					0,
+					span.clone(),
+				)
+			}
+		}
+	}
+
+	return ResolvedCallArgs(out, pre, try_defs)
 }
 
 fn check_call(
@@ -11510,7 +11664,7 @@ fn check_call(
 					hir_ex,
 					span.clone(),
 				)
-				return wrap_arg_pre(cx, icall, res.pre, span)
+				return wrap_arg_pre(cx, icall, res.pre, span, res.try_defs)
 			}
 		}
 
@@ -11746,7 +11900,7 @@ fn check_call(
 	cx.note_status_call(fn_id)
 
 	call_h := cx.hir.add_node(HK_CALL, fn_info.ret_type, fn_id, hir_ex, span.clone())
-	return wrap_arg_pre(cx, call_h, res.pre, span)
+	return wrap_arg_pre(cx, call_h, res.pre, span, res.try_defs)
 }
 
 fn emit_bytes_index(var cx Checker, target, idx UInt32, move span Span) UInt32 {
