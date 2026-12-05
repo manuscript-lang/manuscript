@@ -5712,6 +5712,40 @@ fn lower_shape_json_hook(ty, tree_ty, to_json_fid, w_value_fid UInt32) MirFunc {
 	return mf
 }
 
+// `uint8_t (*eq)(const uint8_t *a, const uint8_t *b)`: calls `T.equals` on the two
+// slot values and returns 0 or 1.
+fn lower_desc_eq_hook(ty, eq_fid UInt32) MirFunc {
+	var mf = mir_func_new(f"__desc_eq_{ty}", false, 2, [ty, ty], TY_UINT8)
+	mf.param_is_var = [true, true]
+
+	bb := mf.new_block()
+	sp := span_none()
+	va := mf.emit(bb, MOP_LOCAL_LOAD, ty, 0, 0, sp.clone())
+	vb := mf.emit(bb, MOP_LOCAL_LOAD, ty, 1, 0, sp.clone())
+	cex := mf.push_extra(2)
+	_ca0 := mf.push_extra(va)
+	_ca1 := mf.push_extra(vb)
+	eq_b := mf.emit(bb, MOP_CALL, TY_BOOL, eq_fid, cex, sp.clone())
+	eq_u8 := mf.emit(bb, MOP_CAST, TY_UINT8, eq_b, TY_UINT8, sp.clone())
+	mf.terminate(bb, MOP_RET, eq_u8, 0, sp)
+	return mf
+}
+
+// `int64_t (*hash)(const uint8_t *slot)`: calls `T.hash` on the slot value.
+fn lower_desc_hash_hook(ty, hash_fid UInt32) MirFunc {
+	var mf = mir_func_new(f"__desc_hash_{ty}", false, 1, [ty], TY_INT)
+	mf.param_is_var = [true]
+
+	bb := mf.new_block()
+	sp := span_none()
+	va := mf.emit(bb, MOP_LOCAL_LOAD, ty, 0, 0, sp.clone())
+	cex := mf.push_extra(1)
+	_ca := mf.push_extra(va)
+	hv := mf.emit(bb, MOP_CALL, TY_INT, hash_fid, cex, sp.clone())
+	mf.terminate(bb, MOP_RET, hv, 0, sp)
+	return mf
+}
+
 // The adapter of the plain function `target`: every function value takes its
 // environment first, which a plain function has no use for, so the adapter takes it and
 // forwards the remaining parameters. There is one per function, however often it is
@@ -5955,14 +5989,25 @@ export fn lower_hir_with_own(
 	}
 
 	var hook_by_name = Map[String, UInt32]()
+
 	for f in hir.funcs {
-		if (
-			not f.is_extern
-			and f.param_types.length() == 1
+		is_1 := (
+			f.param_types.length() == 1
 			and (
 				f.name.ends_with("__to_string")
 				or f.name.ends_with("__to_json")
+				or f.name.ends_with("__hash")
 			)
+		)
+		is_2 := (
+			f.param_types.length() == 2
+			and f.name.ends_with("__equals")
+			and (f.param_modes.length() < 2 or f.param_modes[1] != 1)
+			and (f.param_is_var.length() < 2 or not f.param_is_var[1])
+		)
+		if (
+			not f.is_extern
+			and (is_1 or is_2)
 			and (f.param_modes.is_empty() or f.param_modes[0] != 1)
 			and (f.param_is_var.is_empty() or not f.param_is_var[0])
 			and not funcs[f.id.to_int()].blocks.is_empty()
@@ -5974,12 +6019,16 @@ export fn lower_hir_with_own(
 	var json_w_val_by_ty = Map[UInt32, UInt32]()
 	var struct_text_hooks = List[UInt32]()
 	var struct_json_hooks = List[UInt32]()
+	var struct_eq_hooks = List[UInt32]()
+	var struct_hash_hooks = List[UInt32]()
 
 	for si in 0..hir.structs.length() {
 		s := hir.structs[si]
 		sty := MIR_TY_STRUCT_BASE + s.id
 		var th UInt32 = 0
 		var jh UInt32 = 0
+		var eh UInt32 = 0
+		var hh UInt32 = 0
 
 		if not s.is_iface {
 			tfid := hook_by_name.get(f"{s.name}__to_string")
@@ -6000,20 +6049,49 @@ export fn lower_hir_with_own(
 					jh = funcs.length().to_uint32() or 0
 				}
 			}
+
+			efid := hook_by_name.get(f"{s.name}__equals")
+
+			if (
+				efid != null
+				and hir.funcs[efid.to_int()].ret_type == TY_BOOL
+				and hir.funcs[efid.to_int()].param_types[0] == sty
+				and hir.funcs[efid.to_int()].param_types[1] == sty
+			) {
+				funcs.append(lower_desc_eq_hook(sty, efid))
+				eh = funcs.length().to_uint32() or 0
+			}
+
+			hfid := hook_by_name.get(f"{s.name}__hash")
+
+			if (
+				hfid != null
+				and hir.funcs[hfid.to_int()].ret_type == TY_INT
+				and hir.funcs[hfid.to_int()].param_types[0] == sty
+			) {
+				funcs.append(lower_desc_hash_hook(sty, hfid))
+				hh = funcs.length().to_uint32() or 0
+			}
 		}
 
 		struct_text_hooks.append(th)
 		struct_json_hooks.append(jh)
+		struct_eq_hooks.append(eh)
+		struct_hash_hooks.append(hh)
 	}
 
 	var enum_text_hooks = List[UInt32]()
 	var enum_json_hooks = List[UInt32]()
+	var enum_eq_hooks = List[UInt32]()
+	var enum_hash_hooks = List[UInt32]()
 
 	for ei in 0..hir.enums.length() {
 		en := hir.enums[ei]
 		ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
 		var th UInt32 = 0
 		var jh UInt32 = 0
+		var eh UInt32 = 0
+		var hh UInt32 = 0
 		tfid := hook_by_name.get(f"{en.name}__to_string")
 
 		if tfid != null and hir.funcs[tfid.to_int()].ret_type == TY_STRING {
@@ -6033,8 +6111,33 @@ export fn lower_hir_with_own(
 			}
 		}
 
+		efid := hook_by_name.get(f"{en.name}__equals")
+
+		if (
+			efid != null
+			and hir.funcs[efid.to_int()].ret_type == TY_BOOL
+			and hir.funcs[efid.to_int()].param_types[0] == ety
+			and hir.funcs[efid.to_int()].param_types[1] == ety
+		) {
+			funcs.append(lower_desc_eq_hook(ety, efid))
+			eh = funcs.length().to_uint32() or 0
+		}
+
+		hfid := hook_by_name.get(f"{en.name}__hash")
+
+		if (
+			hfid != null
+			and hir.funcs[hfid.to_int()].ret_type == TY_INT
+			and hir.funcs[hfid.to_int()].param_types[0] == ety
+		) {
+			funcs.append(lower_desc_hash_hook(ety, hfid))
+			hh = funcs.length().to_uint32() or 0
+		}
+
 		enum_text_hooks.append(th)
 		enum_json_hooks.append(jh)
+		enum_eq_hooks.append(eh)
+		enum_hash_hooks.append(hh)
 	}
 
 	structs := hir.structs.map(
@@ -6059,6 +6162,8 @@ export fn lower_hir_with_own(
 			),
 			text_hook_fn: struct_text_hooks[s.id.to_int()],
 			json_hook_fn: struct_json_hooks[s.id.to_int()],
+			eq_hook_fn: struct_eq_hooks[s.id.to_int()],
+			hash_hook_fn: struct_hash_hooks[s.id.to_int()],
 		)
 	)
 	var enums = List[MirEnum]()
@@ -6074,6 +6179,8 @@ export fn lower_hir_with_own(
 				flat_field_names: e.flat_field_names.clone(),
 				text_hook_fn: enum_text_hooks[ei],
 				json_hook_fn: enum_json_hooks[ei],
+				eq_hook_fn: enum_eq_hooks[ei],
+				hash_hook_fn: enum_hash_hooks[ei],
 			)
 		)
 	}

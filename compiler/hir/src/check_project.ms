@@ -876,10 +876,17 @@ fn check_project_hir_opts(
 	for i in 0..cx.hir.funcs.length() {
 		fn_i := cx.hir.funcs[i]
 		is_shape_hook := (
-			fn_i.param_types.length() == 1
-			and (
-				fn_i.name.ends_with("__to_string")
-				or fn_i.name.ends_with("__to_json")
+			(
+				fn_i.param_types.length() == 1
+				and (
+					fn_i.name.ends_with("__to_string")
+					or fn_i.name.ends_with("__to_json")
+					or fn_i.name.ends_with("__hash")
+				)
+			)
+			or (
+				fn_i.param_types.length() == 2
+				and fn_i.name.ends_with("__equals")
 			)
 		)
 		if all_std or not graph.modules[cx.body_mod_ids[i]].is_stdlib or is_shape_hook {
