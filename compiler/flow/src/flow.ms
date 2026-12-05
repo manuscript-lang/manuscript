@@ -1250,7 +1250,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		cond_mark := self.stmt_value_temps.length()
 		self.operand(lhs, USE_READ)
 		if self.hir.ty(id) == TY_VOID {
-			self.release_stmt_temps(cond_mark, lhs)
+			self.release_close_temps(cond_mark, lhs)
 		}
 
 		ex := rhs.to_int()
@@ -2005,32 +2005,36 @@ fn var Builder.stmt(id UInt32) Void {
 		if tag == HK_EXPR_STMT {
 			self.release_stmt_temps(temp_mark, id)
 		} else {
-			var i = self.stmt_value_temps.length()
-
-			while i > temp_mark {
-				i -= 1
-
-				lid := self.stmt_value_temps[i]
-
-				if (
-					self.flow.has_close[lid.to_int()]
-					and not self.ended_temps.contains(lid)
-					and not self.viewed_locals.contains(lid)
-					and not self.ret_temps.contains(lid)
-				) {
-					self.ended_temps.add(lid)
-					self.emit(FE_END, lid, id)
-				}
-			}
-
-			while self.stmt_value_temps.length() > temp_mark {
-				void self.stmt_value_temps.pop()
-			}
+			self.release_close_temps(temp_mark, id)
 		}
 	} else if self.value_block_depth == 0 {
 		while self.stmt_value_temps.length() > temp_mark {
 			void self.stmt_value_temps.pop()
 		}
+	}
+}
+
+fn var Builder.release_close_temps(mark Int, at UInt32) Void {
+	var i = self.stmt_value_temps.length()
+
+	while i > mark {
+		i -= 1
+
+		lid := self.stmt_value_temps[i]
+
+		if (
+			self.flow.has_close[lid.to_int()]
+			and not self.ended_temps.contains(lid)
+			and not self.viewed_locals.contains(lid)
+			and not self.ret_temps.contains(lid)
+		) {
+			self.ended_temps.add(lid)
+			self.emit(FE_END, lid, at)
+		}
+	}
+
+	while self.stmt_value_temps.length() > mark {
+		void self.stmt_value_temps.pop()
 	}
 }
 
