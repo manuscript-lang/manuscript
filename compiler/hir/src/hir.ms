@@ -304,6 +304,9 @@ export type HirModule {
 	// Synthetic call nodes inside scope/unwind close statements whose discarded
 	// return value (e.g. `Void!Error`) must be dropped.
 	close_temps Set[UInt32] = Set[UInt32]()
+	// Synthetic close statements for discarded resource expressions; MIR shields
+	// them from task cancellation just like scope-end closes.
+	discard_closes Set[UInt32] = Set[UInt32]()
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
 	// The `file::name` of each test of a test build, by test index.
