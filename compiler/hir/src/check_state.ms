@@ -1172,6 +1172,21 @@ fn var Checker.emit_error_msg(msg String, move span Span) UInt32 {
 	return self.hir.add_node(HK_STRUCT_INIT, err_ty, sid.to_uint32() or 0, ex, span)
 }
 
+fn var Checker.emit_error_with_kind(msg_h UInt32, kind String, move span Span) UInt32 {
+	err_ty := self.error_ty()
+	sid := struct_idx(err_ty)
+	kind_ty := make_nullable_ty(TY_STRING)
+	details_ty := self.intern_map_ty(TY_STRING, TY_STRING)
+	kind_s := self.emit_str_lit(kind, span.clone())
+	kind_h := self.hir.add_node(HK_NULLABLE_WRAP, kind_ty, kind_s, 0, span.clone())
+	det_h := self.hir.add_node(HK_MAP_NEW, details_ty, 0, 0, span.clone())
+	ex := self.hir.push_extra(3)
+	_m := self.hir.push_extra(msg_h)
+	_k := self.hir.push_extra(kind_h)
+	_d := self.hir.push_extra(det_h)
+	return self.hir.add_node(HK_STRUCT_INIT, err_ty, sid.to_uint32() or 0, ex, span)
+}
+
 fn var Checker.intern_result_ty(ok_ty, err_ty UInt32) UInt32 {
 	key := f"{ok_ty}_{err_ty}"
 	existing := self.result_index.get(key)
