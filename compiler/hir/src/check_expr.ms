@@ -817,7 +817,10 @@ fn check_lambda(
 		is_narrowed := (
 			nt != null
 			and is_nullable_ty(lty)
-			and not cx.local_mut[lid.to_int()]
+			and (
+				not cx.local_mut[lid.to_int()]
+				or cx.move_params.contains(lid)
+			)
 		)
 		cap_names.append(e.key.clone())
 		cap_lids.append(lid)
@@ -10116,19 +10119,25 @@ fn check_call(
 	} else {
 		null
 	}
+	local_fn_ty := if local_fn != null {
+		cx.narrowed.get(name) or cx.local_types[(local_fn or 0).to_int()]
+	} else {
+		TY_ERROR
+	}
 
-	if (
-		local_fn != null
-		and known == null
-		and is_fn_ty(cx.local_types[local_fn.to_int()])
-	) {
-		callee_h := cx.hir.add_node(
-			HK_LOCAL_GET,
-			cx.local_types[local_fn.to_int()],
-			local_fn,
-			0,
-			span.clone(),
-		)
+	if (local_fn != null and known == null and is_fn_ty(local_fn_ty)) {
+		raw_lty := cx.local_types[local_fn.to_int()]
+		var callee_h = cx.hir.add_node(HK_LOCAL_GET, raw_lty, local_fn, 0, span.clone())
+		if is_nullable_ty(raw_lty) and local_fn_ty != raw_lty {
+			callee_h = cx.hir.add_node(
+				HK_NULLABLE_UNWRAP,
+				local_fn_ty,
+				callee_h,
+				0,
+				span.clone(),
+			)
+		}
+
 		cfid := cx.closure_funcs.get(f"{cx.current_fn}#{local_fn}")
 
 		if cfid != null and cfid.to_int() < cx.hir.funcs.length() {
