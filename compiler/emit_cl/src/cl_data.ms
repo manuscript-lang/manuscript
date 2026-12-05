@@ -146,6 +146,10 @@ fn define_type_desc_glue(
 	drop_fn UInt32,
 	has_copy Bool,
 	copy_fn UInt32,
+	has_eq Bool = false,
+	eq_fn UInt32 = 0,
+	has_hash Bool = false,
+	hash_fn UInt32 = 0,
 ) Void {
 	var raw = List[UInt8]()
 	push_u32_le(raw, size)
@@ -187,7 +191,33 @@ fn define_type_desc_glue(
 		raddends.append(0)
 	}
 
+	if has_eq {
+		roffs.append(48)
+		rkinds.append(CL_RELOC_FUNC)
+		rtargets.append(eq_fn)
+		raddends.append(0)
+	}
+
+	if has_hash {
+		roffs.append(56)
+		rkinds.append(CL_RELOC_FUNC)
+		rtargets.append(hash_fn)
+		raddends.append(0)
+	}
+
 	ms_cl_define_data(c, data_id, Bytes(raw), 64, 8, roffs, rkinds, rtargets, raddends)
+}
+
+fn declare_hook_fn(c UInt64, module MirModule, fn_idx1 UInt32) UInt32 {
+	if fn_idx1 == 0 { return 0 }
+
+	hf := module.funcs[fn_idx1.to_int() - 1]
+	return ms_cl_declare_func(
+		c,
+		f"ms_fn_{hf.name}",
+		declare_internal_sig(c, module, hf),
+		CL_LOCAL,
+	)
 }
 
 fn define_type_desc(
@@ -555,30 +585,81 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 					define_type_desc(c, did, 16, 8, 6, false, 0, false, 0)
 				}
 			} else if st.is_word {
-				define_type_desc(c, did, sz, al, 5, false, 0, false, 0)
-			} else if struct_needs_drop(module, si) {
-				sty := MIR_TY_STRUCT_BASE + (si.to_uint32() or 0)
-				register_glue_fns(c, dt, sty)
-
-				dfid := dt.drop_fns.get(sty) or 0
-				cfid := dt.copy_fns.get(sty) or 0
+				has_eq := st.eq_hook_fn != 0
+				eq_fid := declare_hook_fn(c, module, st.eq_hook_fn)
+				has_hash := st.hash_hook_fn != 0
+				hash_fid := declare_hook_fn(c, module, st.hash_hook_fn)
 				define_type_desc_glue(
 					c,
 					did,
 					sz,
 					al,
-					10,
+					5,
 					false,
 					0,
 					false,
 					0,
-					true,
-					dfid,
-					true,
-					cfid,
+					false,
+					0,
+					false,
+					0,
+					has_eq,
+					eq_fid,
+					has_hash,
+					hash_fid,
 				)
 			} else {
-				define_type_desc(c, did, sz, al, 6, false, 0, false, 0)
+				has_eq := st.eq_hook_fn != 0
+				eq_fid := declare_hook_fn(c, module, st.eq_hook_fn)
+				has_hash := st.hash_hook_fn != 0
+				hash_fid := declare_hook_fn(c, module, st.hash_hook_fn)
+
+				if struct_needs_drop(module, si) {
+					sty := MIR_TY_STRUCT_BASE + (si.to_uint32() or 0)
+					register_glue_fns(c, dt, sty)
+
+					dfid := dt.drop_fns.get(sty) or 0
+					cfid := dt.copy_fns.get(sty) or 0
+					define_type_desc_glue(
+						c,
+						did,
+						sz,
+						al,
+						10,
+						false,
+						0,
+						false,
+						0,
+						true,
+						dfid,
+						true,
+						cfid,
+						has_eq,
+						eq_fid,
+						has_hash,
+						hash_fid,
+					)
+				} else {
+					define_type_desc_glue(
+						c,
+						did,
+						sz,
+						al,
+						6,
+						false,
+						0,
+						false,
+						0,
+						false,
+						0,
+						false,
+						0,
+						has_eq,
+						eq_fid,
+						has_hash,
+						hash_fid,
+					)
+				}
 			}
 		}
 
@@ -586,8 +667,13 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			did := ms_cl_declare_data(c, f".desc_enum.{ei}", CL_LOCAL, false, false)
 			dt.desc_enums.append(did)
 
+			en := module.enums[ei]
 			ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
 			lay := type_layout(module, ety)
+			has_eq := en.eq_hook_fn != 0
+			eq_fid := declare_hook_fn(c, module, en.eq_hook_fn)
+			has_hash := en.hash_hook_fn != 0
+			hash_fid := declare_hook_fn(c, module, en.hash_hook_fn)
 
 			if enum_needs_drop(module, ei) {
 				register_glue_fns(c, dt, ety)
@@ -608,9 +694,31 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 					dfid,
 					true,
 					cfid,
+					has_eq,
+					eq_fid,
+					has_hash,
+					hash_fid,
 				)
 			} else {
-				define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
+				define_type_desc_glue(
+					c,
+					did,
+					lay.size,
+					lay.align,
+					6,
+					false,
+					0,
+					false,
+					0,
+					false,
+					0,
+					false,
+					0,
+					has_eq,
+					eq_fid,
+					has_hash,
+					hash_fid,
+				)
 			}
 		}
 

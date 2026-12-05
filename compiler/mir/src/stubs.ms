@@ -37,7 +37,7 @@ export fn reachable_stubs(module MirModule) List[String] {
 			}
 		}
 
-		for hf in [st.text_hook_fn, st.json_hook_fn] {
+		for hf in [st.text_hook_fn, st.json_hook_fn, st.eq_hook_fn, st.hash_hook_fn] {
 			hfi := hf.to_int() - 1
 
 			if hfi >= 0 and hfi < n and not seen[hfi] {
@@ -48,7 +48,7 @@ export fn reachable_stubs(module MirModule) List[String] {
 	}
 
 	for en in module.enums {
-		for hf in [en.text_hook_fn, en.json_hook_fn] {
+		for hf in [en.text_hook_fn, en.json_hook_fn, en.eq_hook_fn, en.hash_hook_fn] {
 			hfi := hf.to_int() - 1
 
 			if hfi >= 0 and hfi < n and not seen[hfi] {

@@ -2073,6 +2073,11 @@ fn emit_inst(
 		src_f := src_ty == MIR_TY_FLOAT32 or src_ty == MIR_TY_FLOAT64
 		dst_f := ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64
 
+		if src_ty == MIR_TY_BOOL and not dst_f {
+			lines.append(f"  %v{id} = zext i1 %v{a} to {d_llvm}")
+			return
+		}
+
 		if src_f and dst_f {
 			if src_ty == ty {
 				lines.append(f"  %v{id} = fadd {d_llvm} 0.0, %v{a}")
@@ -4269,6 +4274,16 @@ export fn emit_llvm_ir(module MirModule) String {
 
 		for si in 0..module.structs.length() {
 			st := module.structs[si]
+			eq_sym := if st.eq_hook_fn != 0 {
+				f"@ms_fn_{module.funcs[st.eq_hook_fn.to_int() - 1].name}"
+			} else {
+				"null"
+			}
+			hash_sym := if st.hash_hook_fn != 0 {
+				f"@ms_fn_{module.funcs[st.hash_hook_fn.to_int() - 1].name}"
+			} else {
+				"null"
+			}
 
 			if st.is_iface {
 				idrop := f"__iface_drop_{si}"
@@ -4285,34 +4300,45 @@ export fn emit_llvm_ir(module MirModule) String {
 				}
 			} else if st.is_word {
 				lines.append(
-					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 8, i32 8, i32 5, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 8, i32 8, i32 5, i32 0, ptr null, ptr null, ptr null, ptr null, ptr {eq_sym}, ptr {hash_sym} \}"
 				)
 			} else if struct_needs_drop(module, si) {
 				lines.append(
-					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{st.name}, ptr null, i32 1) to i32), i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_struct.{si}, ptr @.copy_struct.{si}, ptr null, ptr null \}"
+					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{st.name}, ptr null, i32 1) to i32), i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_struct.{si}, ptr @.copy_struct.{si}, ptr {eq_sym}, ptr {hash_sym} \}"
 				)
 			} else {
 				lines.append(
-					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{st.name}, ptr null, i32 1) to i32), i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{st.name}, ptr null, i32 1) to i32), i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr {eq_sym}, ptr {hash_sym} \}"
 				)
 			}
 		}
 
 		for ei in 0..module.enums.length() {
-			ename := module.enums[ei].name
-			esize := if module.enums[ei].boxed {
+			en := module.enums[ei]
+			ename := en.name
+			esize := if en.boxed {
 				"8"
 			} else {
 				f"ptrtoint (ptr getelementptr (%enum.{ename}, ptr null, i32 1) to i32)"
 			}
+			eq_sym := if en.eq_hook_fn != 0 {
+				f"@ms_fn_{module.funcs[en.eq_hook_fn.to_int() - 1].name}"
+			} else {
+				"null"
+			}
+			hash_sym := if en.hash_hook_fn != 0 {
+				f"@ms_fn_{module.funcs[en.hash_hook_fn.to_int() - 1].name}"
+			} else {
+				"null"
+			}
 
 			if enum_needs_drop(module, ei) {
 				lines.append(
-					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_enum.{ei}, ptr @.copy_enum.{ei}, ptr null, ptr null \}"
+					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_enum.{ei}, ptr @.copy_enum.{ei}, ptr {eq_sym}, ptr {hash_sym} \}"
 				)
 			} else {
 				lines.append(
-					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr {eq_sym}, ptr {hash_sym} \}"
 				)
 			}
 		}
