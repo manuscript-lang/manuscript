@@ -93,7 +93,6 @@ export fn builtin_param_names(rty UInt32, mname String) List[String] {
 		if mname == "count" { return ["part"] }
 		if mname == "replace" or mname == "replace_first" { return ["old", "new"] }
 		if mname == "slice" { return ["start", "end"] }
-		if mname == "pad_start" or mname == "pad_end" { return ["width", "fill"] }
 		if mname == "compare" { return ["other"] }
 
 		return []
@@ -204,8 +203,6 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 			(
 				mname == "normalize"
 				or mname == "scalar_at"
-				or mname == "pad_start"
-				or mname == "pad_end"
 				or mname == "cut_prefix"
 				or mname == "cut_suffix"
 			)
