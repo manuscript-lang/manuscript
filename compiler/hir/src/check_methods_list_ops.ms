@@ -455,6 +455,8 @@ fn emit_list_mutator(
 		hex := cx.hir.push_extra(g_i1)
 		_v := cx.hir.push_extra(val_h)
 		set_h := cx.hir.add_node(HK_LIST_SET, TY_VOID, ptr_h, hex, span.clone())
+		cx.hir.raw_list_sets.add(set_h)
+
 		g_old := cx.hir.add_node(HK_LOCAL_GET, ety, old_id, 0, span.clone())
 		fin := cx.hir.add_node(HK_EXPR_STMT, ety, g_old, 0, span.clone())
 		return cx.emit_block_expr(ety, [d_idx, d_old, set_h, fin], span)
@@ -483,12 +485,15 @@ fn emit_list_mutator(
 		h1 := cx.hir.push_extra(g_i1)
 		_v1 := cx.hir.push_extra(g_b)
 		s1 := cx.hir.add_node(HK_LIST_SET, TY_VOID, p1, h1, span.clone())
+		cx.hir.raw_list_sets.add(s1)
+
 		p2 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_j1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 		g_a := cx.hir.add_node(HK_LOCAL_GET, ety, a_id, 0, span.clone())
 		h2 := cx.hir.push_extra(g_j1)
 		_v2 := cx.hir.push_extra(g_a)
 		s2 := cx.hir.add_node(HK_LIST_SET, TY_VOID, p2, h2, span.clone())
+		cx.hir.raw_list_sets.add(s2)
 		return cx.emit_block_expr(TY_VOID, [d_i, d_j, d_a, d_b, s1, s2], span)
 	}
 
@@ -520,12 +525,16 @@ fn emit_list_mutator(
 		h1 := cx.hir.push_extra(g_lo2)
 		_v1 := cx.hir.push_extra(hv)
 		s1 := cx.hir.add_node(HK_LIST_SET, TY_VOID, p1, h1, span.clone())
+		cx.hir.raw_list_sets.add(s1)
+
 		p2 := list_place(cx, recv_local, ptr_h, rty, span.clone())
 		g_hi2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, hi_id, 0, span.clone())
 		g_t := cx.hir.add_node(HK_LOCAL_GET, ety, tmp_id, 0, span.clone())
 		h2 := cx.hir.push_extra(g_hi2)
 		_v2 := cx.hir.push_extra(g_t)
 		s2 := cx.hir.add_node(HK_LIST_SET, TY_VOID, p2, h2, span.clone())
+		cx.hir.raw_list_sets.add(s2)
+
 		g_lo3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, lo_id, 0, span.clone())
 		one1 := cx.emit_int_lit(TY_INT, 1, span.clone())
 		inc_l := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_lo3, one1, span.clone())
@@ -589,6 +598,8 @@ fn emit_list_mutator(
 		h1 := cx.hir.push_extra(g_k2)
 		_v1 := cx.hir.push_extra(prev_el)
 		set_k := cx.hir.add_node(HK_LIST_SET, TY_VOID, p1, h1, span.clone())
+		cx.hir.raw_list_sets.add(set_k)
+
 		g_k3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, k_id, 0, span.clone())
 		one1 := cx.emit_int_lit(TY_INT, 1, span.clone())
 		dec_k := cx.hir.add_node(HK_SUB_CHECKED, TY_INT, g_k3, one1, span.clone())
@@ -601,6 +612,7 @@ fn emit_list_mutator(
 		h2 := cx.hir.push_extra(g_p1)
 		_v2 := cx.hir.push_extra(g_v1)
 		set_p := cx.hir.add_node(HK_LIST_SET, TY_VOID, p2, h2, span.clone())
+		cx.hir.raw_list_sets.add(set_p)
 		return cx.emit_block_expr(
 			TY_VOID,
 			[d_pos, d_val, d_k, app_h, wloop, set_p],
