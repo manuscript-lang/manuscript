@@ -25,6 +25,7 @@ import (
 	HK_CALL,
 	HK_CAST,
 	HK_CLOSURE,
+	HK_EXPR_STMT,
 	HK_FIELD_GET,
 	HK_INDIRECT_CALL,
 	HK_LIST_CLONE,
@@ -39,6 +40,7 @@ import (
 	HK_MAP_VALUES,
 	HK_NULLABLE_OR,
 	HK_NULLABLE_UNWRAP,
+	HK_PROMISE_WAIT,
 	HK_RES_UNWRAP_OK,
 	HK_STRUCT_INIT,
 	HK_STR_CLONE,
@@ -398,6 +400,51 @@ export fn is_promise_call(hir HirModule, node UInt32) Bool {
 	return is_promise_type(hir, hir.ty(node))
 }
 
+// Peels desugaring wrappers (`HK_BLOCK` from named/default args, `HK_PROMISE_WAIT`,
+// `HK_TRY`, `HK_EXPR_STMT`) around a `promise(...)` call, returning the `HK_CALL` node
+// or `HIR_NONE`.
+fn unwrap_promise_call(hir HirModule, node UInt32) UInt32 {
+	var cur = node
+	var steps = 0
+
+	while cur != HIR_NONE and steps < 16 {
+		steps += 1
+		if is_promise_call(hir, cur) { return cur }
+
+		tag := hir.tag(cur)
+
+		if tag == HK_EXPR_STMT or tag == HK_PROMISE_WAIT or tag == HK_TRY {
+			cur = hir.lhs(cur)
+			continue
+		}
+
+		if tag == HK_BLOCK {
+			cnt := hir.rhs(cur).to_int()
+			if cnt <= 0 { return HIR_NONE }
+
+			cur = hir.extra[hir.lhs(cur).to_int() + cnt - 1]
+			continue
+		}
+
+		if tag == HK_CALL {
+			ex := hir.rhs(cur).to_int()
+
+			if hir.extra[ex].to_int() > 0 {
+				a0 := hir.extra[ex + 1]
+
+				if is_promise_type(hir, hir.ty(a0)) {
+					cur = a0
+					continue
+				}
+			}
+		}
+
+		break
+	}
+
+	return HIR_NONE
+}
+
 export fn unwrap_local(hir HirModule, node UInt32) Int {
 	var cur = node
 
@@ -653,20 +700,45 @@ export fn check_moves(
 
 	for block in flow.blocks {
 		for event in block.events {
-			if (
-				event.kind == FE_UNWIND
+			var cand = HIR_NONE
+
+			if event.kind == FE_UNWIND or event.kind == FE_TEMP {
+				cand = unwrap_promise_call(hir, event.node)
+			} else if (
+				event.kind == FE_DEF
 				and event.node != HIR_NONE
-				and is_promise_call(hir, event.node)
+				and hir.tag(event.node) == HK_LOCAL_DEF
 			) {
-				ex := hir.rhs(event.node).to_int()
+				cand = unwrap_promise_call(hir, hir.rhs(event.node))
+			}
+
+			if cand != HIR_NONE {
+				ex := hir.rhs(cand).to_int()
 
 				if hir.extra[ex].to_int() > 0 {
 					arg0 := hir.extra[ex + 1]
 					promise_arg_nodes.add(arg0)
-					if flow.returned.contains(event.node) {
+					if (
+						flow.returned.contains(event.node)
+						or flow.returned.contains(cand)
+					) {
 						returned_promise_args.append(arg0)
 					}
 				}
+			}
+		}
+	}
+
+	for ret_node in flow.returned {
+		cand := unwrap_promise_call(hir, ret_node)
+
+		if cand != HIR_NONE {
+			ex := hir.rhs(cand).to_int()
+
+			if hir.extra[ex].to_int() > 0 {
+				arg0 := hir.extra[ex + 1]
+				promise_arg_nodes.add(arg0)
+				returned_promise_args.append(arg0)
 			}
 		}
 	}
@@ -688,6 +760,12 @@ export fn check_moves(
 			rhs := hir.rhs(event.node)
 			if rhs == HIR_NONE { continue }
 
+			pcall := if is_promise_type(hir, hir.ty(rhs)) {
+				unwrap_promise_call(hir, rhs)
+			} else {
+				HIR_NONE
+			}
+
 			if hir.tag(rhs) == HK_CLOSURE {
 				closure_of[lo] = rhs
 
@@ -697,8 +775,8 @@ export fn check_moves(
 				} else {
 					bound_node[lo] = event.node
 				}
-			} else if is_promise_call(hir, rhs) {
-				ex := hir.rhs(rhs).to_int()
+			} else if pcall != HIR_NONE {
+				ex := hir.rhs(pcall).to_int()
 
 				if hir.extra[ex].to_int() > 0 {
 					arg0 := hir.extra[ex + 1]
