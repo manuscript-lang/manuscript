@@ -6834,8 +6834,12 @@ fn check_builtin_method_call(
 	var recv_local = HIR_NONE
 	var has_recv_local = false
 
-	if ast.tag(recv_ast) == NK_IDENT {
-		rname := ast.strings.get(ast.lhs(recv_ast)).clone()
+	if ast.tag(recv_ast) == NK_IDENT or ast.tag(recv_ast) == NK_NULL_LIT {
+		rname := if ast.tag(recv_ast) == NK_NULL_LIT {
+			"null"
+		} else {
+			ast.strings.get(ast.lhs(recv_ast)).clone()
+		}
 		rlid := cx.local_read(rname)
 
 		if rlid != null {
@@ -9955,8 +9959,12 @@ fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UI
 		return guarded_value(cx, guard, payload_ptr, span)
 	}
 
-	if t == NK_IDENT {
-		vname := ast.strings.get(ast.lhs(expr)).clone()
+	if t == NK_IDENT or t == NK_NULL_LIT {
+		vname := if t == NK_NULL_LIT {
+			"null"
+		} else {
+			ast.strings.get(ast.lhs(expr)).clone()
+		}
 		lid := cx.local_read(vname)
 
 		if lid == null {
