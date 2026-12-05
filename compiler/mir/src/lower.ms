@@ -303,6 +303,7 @@ type LowerFn {
 	cur UInt32
 	loop_continues List[UInt32]
 	loop_exits List[UInt32]
+	stmt_span Span = span_none()
 	drops_enabled Bool = false
 	owner_locals List[Bool] = []
 	drop_flags Map[UInt32, UInt32] = Map[UInt32, UInt32]()
@@ -1515,7 +1516,17 @@ fn var LowerFn.lower_shielded_stmt(hir HirModule, node UInt32, move span Span) V
 
 fn var LowerFn.lower_stmt_node(hir HirModule, node UInt32) Void {
 	mark := self.pend_local.length()
+	saved_span := self.stmt_span.clone()
+
+	if node != HIR_NONE and hir.tag(node) != HK_BLOCK {
+		sp := hir.span(node)
+		if sp.start != 0 or sp.end != 0 {
+			self.stmt_span = sp.clone()
+		}
+	}
+
 	self.lower_stmt_body(hir, node)
+	self.stmt_span = saved_span
 
 	if node != HIR_NONE {
 		span := hir.span(node).clone()
@@ -4714,14 +4725,22 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	while si >= 0 {
 		n := spine[si]
 		rv := self.lower_expr(hir, hir.rhs(n))
-		acc = self.func.emit(
-			self.cur,
-			map_bin_op(hir.tag(n)),
-			hir.ty(n),
-			acc,
-			rv,
-			hir.span(n).clone(),
-		)
+		nt := hir.tag(n)
+		op_span := if (
+			(
+				nt == HK_ADD_CHECKED
+				or nt == HK_SUB_CHECKED
+				or nt == HK_MUL_CHECKED
+				or nt == HK_DIV_CHECKED
+				or nt == HK_MOD_CHECKED
+			)
+			and (self.stmt_span.start != 0 or self.stmt_span.end != 0)
+		) {
+			self.stmt_span.clone()
+		} else {
+			hir.span(n).clone()
+		}
+		acc = self.func.emit(self.cur, map_bin_op(nt), hir.ty(n), acc, rv, op_span)
 		si -= 1
 	}
 
