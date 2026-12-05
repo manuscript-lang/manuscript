@@ -53,6 +53,7 @@ import (
 	HirFunc,
 	HirModule from "@hir/hir.ms",
 	declared_name from "@hir/type_show.ms",
+	TY_BYTES,
 	TY_STRING,
 	is_fn_ty,
 	is_list_ty,
@@ -1472,6 +1473,10 @@ export fn check_moves(
 							owner.to_int()
 						] == 2
 						and is_iface_ty(hir, hir.ty(event.node))
+					)
+					and not (
+						hir.tag(event.node) != HK_CLOSURE
+						and hir.ty(event.node) == TY_BYTES
 					)
 				) {
 					if hir.tag(event.node) == HK_CLOSURE {
