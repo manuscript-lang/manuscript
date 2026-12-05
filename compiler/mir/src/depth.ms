@@ -32,7 +32,7 @@ import (
 	MirModule,
 	MirStruct,
 	mir_func_new from "./mir.ms",
-	span_none from "@syntax/span.ms",
+	Span, span_none from "@syntax/span.ms",
 )
 
 // A function whose frame is above this many bytes is checked even when it cannot
@@ -262,9 +262,26 @@ fn shift_blocks(var f MirFunc) Void {
 	f.blocks = shifted
 }
 
+fn first_body_span(f MirFunc) Span {
+	for blk in f.blocks {
+		for id in blk.insts {
+			idx := id.to_int()
+
+			if idx < f.spans.length() {
+				sp := f.spans[idx]
+				if sp.start != 0 or sp.end != 0 {
+					return sp.clone()
+				}
+			}
+		}
+	}
+
+	return f.span.clone()
+}
+
 // Puts the check first in `f`: the new block 0 asks `stack.low` and either runs the old
 // entry, now block 1, or the cold grow path, which runs `shim` on a new segment.
-fn add_check(var f MirFunc, shim_id, frame, headroom UInt32) Void {
+fn add_check(var f MirFunc, shim_id, frame, headroom UInt32, move body_span Span) Void {
 	argc := f.param_count.to_int()
 	shift_blocks(f)
 
@@ -303,7 +320,7 @@ fn add_check(var f MirFunc, shim_id, frame, headroom UInt32) Void {
 
 	addr := f.emit(grow, MOP_LOCAL_ADDR, frame, slot, 0, span_none())
 	closure := f.emit(grow, MOP_CLOSURE, MIR_TY_FN_BASE, shim_id, addr, span_none())
-	_g := f.emit(grow, MOP_TASK_GROW, MIR_TY_VOID, closure, 0, span_none())
+	_g := f.emit(grow, MOP_TASK_GROW, MIR_TY_VOID, closure, 0, body_span)
 
 	if f.ret_type == MIR_TY_VOID {
 		f.terminate(grow, MOP_RET, MIR_NONE, 0, span_none())
@@ -378,12 +395,14 @@ export fn insert_stack_checks(var mod MirModule) Bool {
 		shim_id := id32(mod.funcs.length())
 		mod.funcs.append(make_shim(f, fi, frame))
 
+		body_sp := first_body_span(f)
+
 		if bound > STUB_FRAME {
 			stub := split_body(mod, f)
 			mod.funcs[fi] = stub
 		}
 
-		add_check(mod.funcs[fi], shim_id, frame, id32(bound))
+		add_check(mod.funcs[fi], shim_id, frame, id32(bound), body_sp)
 		changed = true
 	}
 
