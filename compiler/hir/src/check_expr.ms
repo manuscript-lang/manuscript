@@ -2937,12 +2937,28 @@ export fn instantiate_method(
 	var pvars = List[Bool]()
 	var pmodes = List[UInt32]()
 	var pdefs = List[UInt32]()
+	var eff_recv = recv_ty
+	if (
+		eff_recv == null
+		and not cx.hir.funcs[fi].param_names.is_empty()
+		and cx.hir.funcs[fi].param_names[0] == "self"
+	) {
+		eff_recv = cx.hir.funcs[fi].param_types[0]
+	}
 
-	if recv_ty != null {
+	if eff_recv != null {
 		pnames.append("self")
-		ptypes.append(recv_ty)
+		ptypes.append(eff_recv or 0)
 		pvars.append(is_recv_var_flag(flags))
-		pmodes.append(0)
+		pmodes.append(
+			if is_recv_move_flag(flags) {
+				1
+			} else if is_recv_hold_flag(flags) {
+				2
+			} else {
+				0
+			}
+		)
 		pdefs.append(HIR_NONE)
 	}
 
