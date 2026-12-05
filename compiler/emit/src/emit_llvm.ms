@@ -3112,6 +3112,52 @@ fn emit_inst(
 							f"  %v{id} = insertvalue {rty} %e0_{id}, %MsString %ev_{id}, 2"
 						)
 					}
+				} else if (ok_id >= MIR_TY_NULLABLE_BASE and ok_id < MIR_TY_RESULT_BASE) {
+					inner_id := ok_id - MIR_TY_NULLABLE_BASE
+					inner_ty := llvm_ty(module, inner_id)
+					ok_ty := llvm_ty(module, ok_id)
+					lines.append(f"  %eo_{id} = alloca {inner_ty}")
+					lines.append(f"  store {inner_ty} zeroinitializer, ptr %eo_{id}")
+					arg_strs.append(f"ptr %eo_{id}")
+					if not result_in_place(kinds) {
+						arg_strs.append(f"ptr %ee_{id}")
+					}
+					lines.append(
+						f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
+					)
+					lines.append(f"  %ez_{id} = icmp eq i8 %eok_{id}, 0")
+					lines.append(f"  %en_{id} = icmp eq i8 %eok_{id}, 16")
+					lines.append(f"  %eb_{id} = or i1 %ez_{id}, %en_{id}")
+					lines.append(f"  %iv_{id} = load {inner_ty}, ptr %eo_{id}")
+					lines.append(
+						f"  %o0_{id} = insertvalue {ok_ty} zeroinitializer, i1 %ez_{id}, 0"
+					)
+					lines.append(
+						f"  %ov_{id} = insertvalue {ok_ty} %o0_{id}, {inner_ty} %iv_{id}, 1"
+					)
+					lines.append(f"  %ev_{id} = load %MsString, ptr %ee_{id}")
+					lines.append(
+						f"  %e0_{id} = insertvalue {rty} zeroinitializer, i1 %eb_{id}, 0"
+					)
+					lines.append(
+						f"  %e1_{id} = insertvalue {rty} %e0_{id}, {ok_ty} %ov_{id}, 1"
+					)
+
+					if use_err_struct {
+						lines.append(
+							f"  %ec0_{id} = insertvalue {err_llty} zeroinitializer, i8 %eok_{id}, 0"
+						)
+						lines.append(
+							f"  %ec_{id} = insertvalue {err_llty} %ec0_{id}, %MsString %ev_{id}, 1"
+						)
+						lines.append(
+							f"  %v{id} = insertvalue {rty} %e1_{id}, {err_llty} %ec_{id}, 2"
+						)
+					} else {
+						lines.append(
+							f"  %v{id} = insertvalue {rty} %e1_{id}, %MsString %ev_{id}, 2"
+						)
+					}
 				} else {
 					ok_ty := llvm_ty(module, ok_id)
 					lines.append(f"  %eo_{id} = alloca {ok_ty}")
