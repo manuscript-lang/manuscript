@@ -3471,6 +3471,66 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 					)
 					lines.append("  %v = load %MsList, ptr %out")
 					lines.append("  ret %MsList %v")
+				} else if (
+					mname == "compare"
+					and mf.param_count == 2
+					and mf.ret_type == MIR_TY_INT
+					and mf.local_types[
+						1
+					] == MIR_TY_STRUCT_BASE + isid
+					and (
+						cty == MIR_TY_INT
+						or cty == MIR_TY_INT8
+						or cty == MIR_TY_INT16
+						or cty == MIR_TY_INT32
+						or cty == MIR_TY_UINT8
+						or cty == MIR_TY_UINT16
+						or cty == MIR_TY_UINT32
+						or cty == MIR_TY_UINT64
+						or cty == MIR_TY_BOOL
+						or cty == MIR_TY_FLOAT32
+						or cty == MIR_TY_FLOAT64
+						or cty == MIR_TY_STRING
+					)
+				) {
+					lines.append("  %op = extractvalue { ptr, ptr } %p1, 0")
+
+					if cty == MIR_TY_STRING {
+						lines.append(
+							"  %r = call i64 @msrt_string_compare(ptr %self, ptr %op)"
+						)
+						lines.append("  ret i64 %r")
+					} else if cty == MIR_TY_FLOAT32 or cty == MIR_TY_FLOAT64 {
+						ft := if cty == MIR_TY_FLOAT32 { "float" } else { "double" }
+						lines.append(f"  %a = load {ft}, ptr %self")
+						lines.append(f"  %b = load {ft}, ptr %op")
+						lines.append(f"  %lt = fcmp olt {ft} %a, %b")
+						lines.append(f"  %gt = fcmp ogt {ft} %a, %b")
+						lines.append("  %g1 = select i1 %gt, i64 1, i64 0")
+						lines.append("  %r = select i1 %lt, i64 -1, i64 %g1")
+						lines.append("  ret i64 %r")
+					} else {
+						lt_op := if (
+							cty == MIR_TY_INT
+							or cty == MIR_TY_INT8
+							or cty == MIR_TY_INT16
+							or cty == MIR_TY_INT32
+						) { "slt" } else { "ult" }
+						gt_op := if (
+							cty == MIR_TY_INT
+							or cty == MIR_TY_INT8
+							or cty == MIR_TY_INT16
+							or cty == MIR_TY_INT32
+						) { "sgt" } else { "ugt" }
+						it := llvm_ty(module, cty)
+						lines.append(f"  %a = load {it}, ptr %self")
+						lines.append(f"  %b = load {it}, ptr %op")
+						lines.append(f"  %lt = icmp {lt_op} {it} %a, %b")
+						lines.append(f"  %gt = icmp {gt_op} {it} %a, %b")
+						lines.append("  %g1 = select i1 %gt, i64 1, i64 0")
+						lines.append("  %r = select i1 %lt, i64 -1, i64 %g1")
+						lines.append("  ret i64 %r")
+					}
 				} else if cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE {
 					cs_name := module.structs[(cty - MIR_TY_STRUCT_BASE).to_int()].name
 					cfi := find_concrete_method(module, f"{cs_name}__{mname}")
@@ -3493,6 +3553,10 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 
 						for pi in 1..cf.param_count.to_int() {
 							cpt := llvm_ty(module, cf.local_types[pi])
+							p_is_var := (
+								pi < cf.param_is_var.length()
+								and cf.param_is_var[pi]
+							)
 
 							if (
 								pi < mf.param_count.to_int()
@@ -3504,6 +3568,25 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 								) == cpt
 							) {
 								cargs.append(f"{cpt} %p{pi}")
+							} else if (
+								pi < mf.param_count.to_int()
+								and mf.local_types[
+									pi
+								] == MIR_TY_STRUCT_BASE + isid
+								and cf.local_types[
+									pi
+								] == cty
+							) {
+								lines.append(
+									f"  %od{pi} = extractvalue \{ ptr, ptr \} %p{pi}, 0"
+								)
+
+								if p_is_var {
+									cargs.append(f"ptr %od{pi}")
+								} else {
+									lines.append(f"  %ov{pi} = load {cpt}, ptr %od{pi}")
+									cargs.append(f"{cpt} %ov{pi}")
+								}
 							} else {
 								cargs.append(f"{cpt} zeroinitializer")
 							}
