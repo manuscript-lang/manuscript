@@ -564,7 +564,11 @@ export fn plan_drops(
 				)
 			}
 
-			if event.kind == FE_CLOSE and event.place.to_int() == local {
+			if (
+				event.kind == FE_CLOSE
+				and event.place.to_int() == local
+				and not func.name.starts_with("__struct_close_")
+			) {
 				plan_close_place(
 					hir,
 					flow,

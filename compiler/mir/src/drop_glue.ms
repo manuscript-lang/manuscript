@@ -471,17 +471,42 @@ fn make_closure_env_free() MirFunc {
 	return f
 }
 
-fn make_closure_env_drop(module MirModule, env_ty UInt32) MirFunc {
-	sp := span_none()
-	var f = mir_func_new(f"__env_drop_{env_ty}", true, 1, [MIR_TY_INT], MIR_TY_VOID)
-	f.param_is_var = [true]
+// Whether `ty` (or any owned struct field inside it) has a `close()` hook.
+fn type_has_close_hook(module MirModule, ty UInt32, depth Int) Bool {
+	if depth >= 8 { return false }
 
-	var bb = f.new_block()
-	obj := f.emit(bb, MOP_LOCAL_ADDR, MIR_TY_INT, 0, 0, sp.clone())
-	env_val := f.emit(bb, MOP_ENV_PAYLOAD, env_ty, obj, 0, sp.clone())
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
+		if si >= module.structs.length() { return false }
 
-	if env_ty >= MIR_TY_STRUCT_BASE and env_ty < MIR_TY_ENUM_BASE {
-		si := (env_ty - MIR_TY_STRUCT_BASE).to_int()
+		st := module.structs[si]
+		if not st.close_fn.is_empty() { return true }
+		if st.is_iface { return false }
+
+		for fi in 0..st.field_types.length() {
+			if struct_field_unowned(st, fi) { continue }
+			if type_has_close_hook(module, st.field_types[fi], depth + 1) { return true }
+		}
+	}
+
+	return false
+}
+
+// Closes any `close()` hooks inside `val` (of type `ty`) and drops remaining owned
+// storage. Used by closure environment drop helpers, whose synthetic env records do not
+// carry HIR-synthesized `__struct_close_*` wrappers.
+fn emit_close_and_drop_val(
+	module MirModule,
+	var f MirFunc,
+	bb_in,
+	ty,
+	val UInt32,
+	move sp Span,
+) UInt32 {
+	var bb = bb_in
+
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
 		st := module.structs[si]
 
 		if not st.close_fn.is_empty() {
@@ -489,8 +514,16 @@ fn make_closure_env_drop(module MirModule, env_ty UInt32) MirFunc {
 
 			if cfid >= 0 {
 				cf := module.funcs[cfid]
+				c_is_var := not cf.param_is_var.is_empty() and cf.param_is_var[0]
+				cloc := f.add_local(ty)
+				_cs := f.emit(bb, MOP_LOCAL_STORE, MIR_TY_VOID, cloc, val, sp.clone())
+				arg := if c_is_var {
+					f.emit(bb, MOP_LOCAL_ADDR, ty, cloc, 0, sp.clone())
+				} else {
+					f.emit(bb, MOP_LOCAL_LOAD, ty, cloc, 0, sp.clone())
+				}
 				ex := f.push_extra(1)
-				_a := f.push_extra(env_val)
+				_a := f.push_extra(arg)
 				res := f.emit(
 					bb,
 					MOP_CALL,
@@ -512,15 +545,58 @@ fn make_closure_env_drop(module MirModule, env_ty UInt32) MirFunc {
 					)
 					_dr := f.emit(bb, MOP_DROP, cf.ret_type, rloc, MIR_NONE, sp.clone())
 				}
+
+				if not st.close_moves_self {
+					after := f.emit(bb, MOP_LOCAL_LOAD, ty, cloc, 0, sp.clone())
+					bb = emit_drop_unclosed(module, f, bb, ty, after, sp.clone())
+				}
 			}
+
+			return bb
 		}
 
-		if not st.close_moves_self {
-			bb = emit_drop_unclosed(module, f, bb, env_ty, env_val, sp.clone())
+		if not st.is_iface and type_has_close_hook(module, ty, 0) {
+			for fi in 0..st.field_types.length() {
+				if struct_field_unowned(st, fi) { continue }
+
+				ft := st.field_types[fi]
+				if (
+					not type_has_close_hook(module, ft, 0)
+					and not type_needs_drop(module, ft)
+				) {
+					continue
+				}
+
+				fv := f.emit(
+					bb,
+					MOP_FIELD_GET,
+					ft,
+					val,
+					fi.to_uint32() or 0,
+					sp.clone(),
+				)
+				bb = emit_close_and_drop_val(module, f, bb, ft, fv, sp.clone())
+			}
+
+			return bb
 		}
-	} else if type_needs_drop(module, env_ty) {
-		bb = emit_drop_unclosed(module, f, bb, env_ty, env_val, sp.clone())
 	}
+
+	if type_needs_drop(module, ty) {
+		bb = emit_drop_unclosed(module, f, bb, ty, val, sp.clone())
+	}
+	return bb
+}
+
+fn make_closure_env_drop(module MirModule, env_ty UInt32) MirFunc {
+	sp := span_none()
+	var f = mir_func_new(f"__env_drop_{env_ty}", true, 1, [MIR_TY_INT], MIR_TY_VOID)
+	f.param_is_var = [true]
+
+	var bb = f.new_block()
+	obj := f.emit(bb, MOP_LOCAL_ADDR, MIR_TY_INT, 0, 0, sp.clone())
+	env_val := f.emit(bb, MOP_ENV_PAYLOAD, env_ty, obj, 0, sp.clone())
+	bb = emit_close_and_drop_val(module, f, bb, env_ty, env_val, sp.clone())
 
 	_fr := f.emit(bb, MOP_BOX_FREE, MIR_TY_VOID, obj, 0, sp.clone())
 	f.terminate(bb, MOP_RET, MIR_NONE, 0, sp)
