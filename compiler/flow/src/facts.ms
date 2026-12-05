@@ -497,10 +497,7 @@ fn resolve_views(flow Flow) Facts {
 								)
 							)
 							or (
-								whole
-								and flow.match_binds[
-									into
-								]
+								flow.match_binds[into]
 								and not flow.parts_kept[
 									owner.to_int()
 								]
