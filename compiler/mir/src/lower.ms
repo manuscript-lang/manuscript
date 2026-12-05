@@ -335,6 +335,7 @@ type LowerFn {
 	pend_ty List[UInt32] = []
 	pend_flag List[UInt32] = []
 	unwinding_fns List[UInt32] = []
+	panic_fn UInt32 = MIR_NONE
 	// The instruction that replaces a call of each runtime function, by function id
 	// (scalar_ops.ms).
 	scalar_fns Map[UInt32, UInt8] = Map[UInt32, UInt8]()
@@ -2653,6 +2654,65 @@ fn var LowerFn.emit_close_direct_temp(
 			cres,
 			span.clone(),
 		)
+
+		if (
+			mir_is_result(cret_ty)
+			and not mir_is_result(self.func.ret_type)
+			and self.panic_fn != MIR_NONE
+			and self.unwind_close_cont == MIR_NONE
+		) {
+			rval := self.func.emit(
+				self.cur,
+				MOP_LOCAL_LOAD,
+				cret_ty,
+				rloc,
+				0,
+				span.clone(),
+			)
+			is_ok := self.func.emit(
+				self.cur,
+				MOP_RES_IS_OK,
+				TY_BOOL,
+				rval,
+				0,
+				span.clone(),
+			)
+			ok_bb := self.func.new_block()
+			err_bb := self.func.new_block()
+			bex := self.func.push_extra(ok_bb)
+			_be := self.func.push_extra(err_bb)
+			self.func.terminate(self.cur, MOP_BRIF, is_ok, bex, span.clone())
+			self.cur = err_bb
+
+			msg_idx := (
+				self
+				.func
+				.add_string(
+					"a resource could not be closed: its close returned an error"
+				)
+			)
+			msg := self.func.emit(
+				self.cur,
+				MOP_SCONST,
+				TY_STRING,
+				msg_idx,
+				0,
+				span.clone(),
+			)
+			pex := self.func.push_extra(1)
+			_pa := self.func.push_extra(msg)
+			_pc := self.func.emit(
+				self.cur,
+				MOP_CALL,
+				TY_VOID,
+				self.panic_fn,
+				pex,
+				span.clone(),
+			)
+			self.func.terminate(self.cur, MOP_JMP, ok_bb, 0, span.clone())
+			self.cur = ok_bb
+		}
+
 		_dr := self.func.emit(self.cur, MOP_DROP, cret_ty, rloc, MIR_NONE, span.clone())
 	}
 
@@ -5755,6 +5815,7 @@ fn lower_one_func(
 	enable_drops Bool,
 	adapters Map[UInt32, UInt32],
 	unwinding_fns List[UInt32],
+	panic_fn UInt32,
 	scalar_fns Map[UInt32, UInt8],
 	closes List[UnwindClose],
 	int_list_ty UInt32,
@@ -5790,6 +5851,7 @@ fn lower_one_func(
 		scope_close_local: scope_close_local.clone(),
 		adapters: adapters.clone(),
 		unwinding_fns: unwinding_fns.clone(),
+		panic_fn: panic_fn,
 		scalar_fns: scalar_fns.clone(),
 		int_list_ty: int_list_ty,
 		close_fns: close_fns.clone(),
@@ -6220,6 +6282,13 @@ export fn lower_hir_with_own(
 		}
 	}
 
+	var panic_fn = MIR_NONE
+	for f in hir.funcs {
+		if f.is_extern and f.name == "msrt_panic" {
+			panic_fn = f.id
+		}
+	}
+
 	// The runtime functions with a MIR instruction of their own (scalar_ops.ms).
 	var scalar_fns = Map[UInt32, UInt8]()
 	table := scalar_op_table()
@@ -6298,6 +6367,7 @@ export fn lower_hir_with_own(
 				enable_drops,
 				adapters,
 				unwinding_fns,
+				panic_fn,
 				scalar_fns,
 				(closes_of.get(f.id) or List[UnwindClose]()).clone(),
 				int_list_ty,

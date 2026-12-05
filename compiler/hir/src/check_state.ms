@@ -30,6 +30,7 @@ import (
 	HK_MAP_KEYS,
 	HK_MAP_NEW,
 	HK_MATCH,
+	HK_NOT,
 	HK_NULL,
 	HK_NULLABLE_OR,
 	HK_NULLABLE_UNWRAP,
@@ -644,6 +645,7 @@ fn var Checker.emit_close_for_val(
 	has_local Bool,
 	move span Span,
 	depth Int = 0,
+	fault_on_err Bool = true,
 ) UInt32 {
 	if depth >= 8 or not self.needs_close(
 		ty,
@@ -683,18 +685,70 @@ fn var Checker.emit_close_for_val(
 					ex,
 					span.clone(),
 				)
-				if cf.ret_type != TY_VOID {
-					self.hir.close_temps.add(call_h)
-				}
-				pre.append(
-					self.hir.add_node(
-						HK_EXPR_STMT,
-						TY_VOID,
-						call_h,
+
+				if (
+					fault_on_err
+					and is_result_ty(cf.ret_type)
+					and not is_result_ty(self.current_ret)
+				) {
+					tag_r := self.hir.tags.length()
+					r_id := self.declare_compiler(f"__clr_{tag_r}", cf.ret_type, false)
+					pre.append(
+						self.hir.add_node(
+							HK_LOCAL_DEF,
+							TY_VOID,
+							r_id,
+							call_h,
+							span.clone(),
+						)
+					)
+
+					g_r := self.hir.add_node(
+						HK_LOCAL_GET,
+						cf.ret_type,
+						r_id,
 						0,
 						span.clone(),
 					)
-				)
+					is_ok := self.hir.add_node(
+						HK_RES_IS_OK,
+						TY_BOOL,
+						g_r,
+						0,
+						span.clone(),
+					)
+					is_err := self.hir.add_node(HK_NOT, TY_BOOL, is_ok, 0, span.clone())
+					msg := self.emit_str_lit(
+						"a resource could not be closed: its close returned an error",
+						span.clone(),
+					)
+					panic_h := self.panic_call(msg, span.clone())
+					pex := self.hir.push_extra(panic_h)
+					_pe := self.hir.push_extra(HIR_NONE)
+					pre.append(
+						self.hir.add_node(
+							HK_IF,
+							TY_VOID,
+							is_err,
+							pex,
+							span.clone(),
+						)
+					)
+				} else {
+					if cf.ret_type != TY_VOID {
+						self.hir.close_temps.add(call_h)
+					}
+					pre.append(
+						self.hir.add_node(
+							HK_EXPR_STMT,
+							TY_VOID,
+							call_h,
+							0,
+							span.clone(),
+						)
+					)
+				}
+
 				if pre.length() == 1 { return pre[0] }
 
 				return self.emit_block_expr(TY_VOID, pre, span)
@@ -739,6 +793,7 @@ fn var Checker.emit_close_for_val(
 					false,
 					span.clone(),
 					depth + 1,
+					fault_on_err,
 				)
 				if fc != HIR_NONE { pre.append(fc) }
 			}
@@ -758,7 +813,15 @@ fn var Checker.emit_close_for_val(
 		has_v := self.hir.add_node(HK_IS_NOT_NULL, TY_BOOL, g0, 0, span.clone())
 		g1 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 		unw := self.hir.add_node(HK_NULLABLE_UNWRAP, inner, g1, 0, span.clone())
-		cl_in := self.emit_close_for_val(unw, inner, 0, false, span.clone(), depth + 1)
+		cl_in := self.emit_close_for_val(
+			unw,
+			inner,
+			0,
+			false,
+			span.clone(),
+			depth + 1,
+			fault_on_err,
+		)
 		if cl_in == HIR_NONE { return HIR_NONE }
 
 		t_blk := self.emit_block_expr(TY_VOID, [cl_in], span.clone())
@@ -796,7 +859,15 @@ fn var Checker.emit_close_for_val(
 		g_l1 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 		g_i1 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		el := self.hir.add_node(HK_LIST_GET, ety, g_l1, g_i1, span.clone())
-		cl_el := self.emit_close_for_val(el, ety, 0, false, span.clone(), depth + 1)
+		cl_el := self.emit_close_for_val(
+			el,
+			ety,
+			0,
+			false,
+			span.clone(),
+			depth + 1,
+			fault_on_err,
+		)
 		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one1 := self.emit_int_lit(TY_INT, 1, span.clone())
 		dec := self.hir.add_node(HK_SUB_CHECKED, TY_INT, g_i2, one1, span.clone())
@@ -887,7 +958,15 @@ fn var Checker.emit_close_for_val(
 			gv_drop_id = gv_id
 		}
 
-		cl_v := self.emit_close_for_val(vv, vt, 0, false, span.clone(), depth + 1)
+		cl_v := self.emit_close_for_val(
+			vv,
+			vt,
+			0,
+			false,
+			span.clone(),
+			depth + 1,
+			fault_on_err,
+		)
 		g_i2 := self.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		one := self.emit_int_lit(TY_INT, 1, span.clone())
 		dec := self.hir.add_node(HK_SUB_CHECKED, TY_INT, g_i2, one, span.clone())
@@ -915,7 +994,15 @@ fn var Checker.emit_close_for_val(
 		if self.needs_close(ok_ty, depth + 1) {
 			g1 := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
 			uok := self.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g1, 0, span.clone())
-			c := self.emit_close_for_val(uok, ok_ty, 0, false, span.clone(), depth + 1)
+			c := self.emit_close_for_val(
+				uok,
+				ok_ty,
+				0,
+				false,
+				span.clone(),
+				depth + 1,
+				fault_on_err,
+			)
 			if c != HIR_NONE {
 				ok_cl = self.emit_block_expr(TY_VOID, [c], span.clone())
 			}
@@ -960,6 +1047,7 @@ fn var Checker.emit_close_for_val(
 						false,
 						span.clone(),
 						depth + 1,
+						fault_on_err,
 					)
 					if fc != HIR_NONE { c_stmts.append(fc) }
 				}
@@ -969,9 +1057,9 @@ fn var Checker.emit_close_for_val(
 
 			if not c_stmts.is_empty() {
 				g_t := self.hir.add_node(HK_LOCAL_GET, ty, lid, 0, span.clone())
-				tv := self.hir.add_node(HK_ENUM_TAG, TY_INT, g_t, 0, span.clone())
-				cv := self.emit_int_lit(TY_INT, cidx, span.clone())
-				eq := self.hir.add_node(HK_CMP_EQ, TY_BOOL, tv, cv, span.clone())
+				et := self.hir.add_node(HK_ENUM_TAG, TY_INT, g_t, 0, span.clone())
+				ci := self.emit_int_lit(TY_INT, cidx, span.clone())
+				eq := self.hir.add_node(HK_CMP_EQ, TY_BOOL, et, ci, span.clone())
 				tb := self.emit_block_expr(TY_VOID, c_stmts, span.clone())
 				ie := self.hir.push_extra(tb)
 				_e := self.hir.push_extra(HIR_NONE)
@@ -1020,6 +1108,7 @@ fn var Checker.record_unwind_closes(fid UInt32, span Span) Void {
 			true,
 			span.clone(),
 			0,
+			false,
 		)
 		if stmt == HIR_NONE { continue }
 
