@@ -4880,6 +4880,14 @@ export fn lower_hir_with_own(
 		}
 	}
 
+	fn_arg_is_word := hir.fn_sig_params.map(
+		ps => {
+			if ps.is_empty() { return false } p0 := ps[0]
+			if not is_struct_ty(p0) { return false } si := struct_idx(p0)
+			return si < structs.length() and structs[si].is_word
+		}
+	)
+
 	var module = MirModule(
 		funcs: funcs,
 		structs: structs,
@@ -4897,6 +4905,7 @@ export fn lower_hir_with_own(
 		source_files: hir.source_files.clone(),
 		source_line_starts: hir.source_line_starts.clone(),
 		parks: own.parks.clone(),
+		fn_arg_is_word: fn_arg_is_word,
 	)
 	boxed := boxed_enums(module)
 	for i in 0..boxed.length() {

@@ -85,7 +85,7 @@ export type ClRt {
 	funcs Map[String, UInt32]
 	exit_id, cmp_str_id UInt32
 	has_cmp_str, runtime Bool
-	closure_drop_id, closure_run_id UInt32
+	closure_drop_id, closure_run_id, closure_run_word_id UInt32
 	scalar_cmps Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	// The compare thunk of each list element type sorted by a closure, by type.
 	sort_thunks Map[UInt32, UInt32] = Map[UInt32, UInt32]()
@@ -136,6 +136,7 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool) ClRt {
 		cmp_str_id: 0,
 		closure_drop_id: 0,
 		closure_run_id: 0,
+		closure_run_word_id: 0,
 		has_cmp_str: false,
 		runtime: uses_runtime,
 	)
@@ -213,10 +214,22 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool) ClRt {
 		run_sig := ms_cl_sig_new(c)
 		ms_cl_sig_param(c, run_sig, CL_I64, CL_EXT_NONE)
 		ms_cl_sig_param(c, run_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_ret(c, run_sig, CL_I64, CL_EXT_NONE)
 		rt.closure_run_id = ms_cl_declare_func(
 			c,
 			".ms_native_closure_run",
 			run_sig,
+			CL_LOCAL,
+		)
+
+		run_word_sig := ms_cl_sig_new(c)
+		ms_cl_sig_param(c, run_word_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_word_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_ret(c, run_word_sig, CL_I64, CL_EXT_NONE)
+		rt.closure_run_word_id = ms_cl_declare_func(
+			c,
+			".ms_native_closure_run_word",
+			run_word_sig,
 			CL_LOCAL,
 		)
 	}
@@ -493,12 +506,37 @@ export fn emit_native_closure_bodies(b UInt64, var rt ClRt) String? {
 	sig := ms_cl_sig_new(rt.c)
 	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
 	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_ret(rt.c, sig, CL_I64, CL_EXT_NONE)
 
-	_r := ms_cl_call_indirect(b, sig, code, [env, id], 0)
-	ms_cl_ret(b, empty)
+	rets := ms_cl_call_indirect(b, sig, code, [env, id], 1)
+	ms_cl_ret(b, [rets[0]])
 	ms_cl_seal_all(b)
 	if ms_cl_fn_end(b) != 0 {
 		return f"cranelift helper `.ms_native_closure_run` failed: {ms_cl_fn_error(b)}"
+	}
+
+	ms_cl_fn_begin(b, rt.closure_run_word_id)
+
+	went := ms_cl_entry(b)
+	wobj := ms_cl_block_param(b, went, 0)
+	wid := ms_cl_block_param(b, went, 1)
+	wcode := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, wobj, 24)
+	wenv_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, wobj, 32)
+	wenv := ms_cl_binary(b, CL_BAND, wenv_raw, ms_cl_iconst(b, CL_I64, -2))
+	wslot := ms_cl_stack_slot(b, 8, 3)
+	waddr := ms_cl_stack_addr(b, wslot, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, wid, waddr, 0)
+
+	wsig := ms_cl_sig_new(rt.c)
+	ms_cl_sig_param(rt.c, wsig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, wsig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_ret(rt.c, wsig, CL_I64, CL_EXT_NONE)
+
+	wrets := ms_cl_call_indirect(b, wsig, wcode, [wenv, waddr], 1)
+	ms_cl_ret(b, [wrets[0]])
+	ms_cl_seal_all(b)
+	if ms_cl_fn_end(b) != 0 {
+		return f"cranelift helper `.ms_native_closure_run_word` failed: {ms_cl_fn_error(b)}"
 	}
 
 	return null

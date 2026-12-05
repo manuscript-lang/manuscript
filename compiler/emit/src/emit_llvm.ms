@@ -4121,9 +4121,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("  call void @msrt_free(ptr %obj)")
 		lines.append("  ret void")
 		lines.append("}")
-		lines.append(
-			"define internal void @.ms_native_closure_run(ptr %obj, i64 %id) {"
-		)
+		lines.append("define internal i64 @.ms_native_closure_run(ptr %obj, i64 %id) {")
 		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
 		lines.append("  %fp = load ptr, ptr %fpp")
 		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
@@ -4131,8 +4129,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
 		lines.append("  %epm = and i64 %epi, -2")
 		lines.append("  %ep = inttoptr i64 %epm to ptr")
-		lines.append("  call void %fp(ptr %ep, i64 %id)")
-		lines.append("  ret void")
+		lines.append("  %r = call i64 %fp(ptr %ep, i64 %id)")
+		lines.append("  ret i64 %r")
 		lines.append("}")
 		lines.append("define internal i64 @.ms_cmp_str(ptr %env, ptr %a, ptr %b) {")
 		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
