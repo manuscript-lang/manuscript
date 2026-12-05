@@ -1,6 +1,6 @@
 // List search and the List method dispatcher.
 import (
-	emit_to_string from "./check_methods_eq.ms",
+	emit_equal, emit_to_string from "./check_methods_eq.ms",
 	emit_list_higher_order from "./check_methods_list_ops.ms",
 	emit_clamp_index,
 	emit_list_chunks_windows,
@@ -41,7 +41,6 @@ import (
 	HK_NULL,
 	HK_NULLABLE_OR,
 	HK_NULLABLE_WRAP,
-	HK_STR_EQ,
 	HK_SUB_CHECKED,
 	HK_VALUE_CLONE,
 	HK_WHILE from "./hir.ms",
@@ -91,8 +90,7 @@ fn emit_list_search(
 	g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 	el := cx.hir.add_node(HK_LIST_GET, ety, g_s1, g_i1, span.clone())
 	g_n := cx.hir.add_node(HK_LOCAL_GET, ety, ndl_id, 0, span.clone())
-	eq_op := if ety == TY_STRING { HK_STR_EQ } else { HK_CMP_EQ }
-	eq := cx.hir.add_node(eq_op, TY_BOOL, el, g_n, span.clone())
+	eq := emit_equal(cx, el, g_n, ety, span.clone())
 	bt := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
 	set_r := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, res_id, bt, span.clone())
 	then_b := cx.emit_block_expr(TY_VOID, [set_r], span.clone())
