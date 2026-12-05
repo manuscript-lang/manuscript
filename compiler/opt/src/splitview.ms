@@ -4,6 +4,7 @@
 // function (design/wiki/compiler/a-read-only-split-needs-no-heap-list.md).
 import (
 	MIR_NONE,
+	MOP_DROP,
 	MOP_FIELD_SET,
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
@@ -17,6 +18,7 @@ import (
 	MOP_LOCAL_STORE,
 	MOP_MAP_CLEAR,
 	MOP_MAP_SET,
+	MOP_SCONST,
 	MOP_STR_SPLIT,
 	MOP_STR_SPLIT_FRAME,
 	MirFunc from "@mir/mir.ms",
@@ -32,11 +34,12 @@ type SplitUses {
 	// Per value: the local it is stored into, and how many stores take it.
 	stored_to List[Int]
 	stored List[Int]
-	// Per local: the stores into it, the loads from it, and whether an op that can
-	// change it or let it escape names it.
+	// Per local: the stores into it, the loads from it, whether an op that can change
+	// it or let it escape names it, and whether it is dropped in this function.
 	stores List[Int]
 	loads List[List[UInt32]]
 	pinned List[Bool]
+	dropped List[Bool]
 }
 
 // Whether `op` names its local in `a` and may change it or let it escape.
@@ -63,12 +66,19 @@ fn count_uses(f MirFunc) SplitUses {
 		stores: f.local_types.map(t => 0),
 		loads: f.local_types.map(t => List[UInt32]()),
 		pinned: f.local_types.map(t => false),
+		dropped: f.local_types.map(t => false),
 	)
 
 	for blk in f.blocks {
 		for id in blk.insts {
 			i := id.to_int()
 			op := f.ops[i]
+
+			if op == MOP_DROP {
+				l := f.a[i].to_int()
+				if l < u.dropped.length() { u.dropped[l] = true }
+				continue
+			}
 
 			if op == MOP_LOCAL_LOAD {
 				u.loads[f.a[i].to_int()].append(id)
@@ -134,6 +144,24 @@ fn local_only_read(f MirFunc, u SplitUses, l Int, v UInt32) Bool {
 	return u.loads[l].all(ld => u.others[ld.to_int()] == 0)
 }
 
+// Whether the source string `src` stays alive and unmodified for the entire function,
+// so zero-copy view pieces returned by `msrt_string_split_view_into` cannot dangle.
+fn source_outlives_split(f MirFunc, u SplitUses, src UInt32) Bool {
+	if src == MIR_NONE { return false }
+
+	si := src.to_int()
+	if si >= f.ops.length() { return false }
+
+	op := f.ops[si]
+	if op == MOP_SCONST { return true }
+	if op != MOP_LOCAL_LOAD { return false }
+
+	l := f.a[si].to_int()
+	if l >= u.pinned.length() { return false }
+
+	return not u.pinned[l] and u.stores[l] == 0 and not u.dropped[l]
+}
+
 // Gives each split of `f` the form its uses allow: the pieces in the frame when the
 // list is only read, the first piece alone when that is all that is read. Answers
 // whether it changed anything; the list values left unused are for the dead-code sweep.
@@ -145,6 +173,7 @@ export fn view_splits(var f MirFunc) Bool {
 		for id in blk.insts {
 			i := id.to_int()
 			if f.ops[i] != MOP_STR_SPLIT or u.others[i] != 0 { continue }
+			if not source_outlives_split(f, u, f.a[i]) { continue }
 
 			// The list itself is only read: the first piece alone, or the frame buffer.
 			if u.stored[i] == 0 {
