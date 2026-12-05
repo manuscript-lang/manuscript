@@ -23,6 +23,7 @@ import (
 	HK_MAP_CLEAR,
 	HK_MAP_CLONE,
 	HK_MAP_CONTAINS,
+	HK_MAP_ELEM_ADDR,
 	HK_MAP_ENTRIES,
 	HK_MAP_GET,
 	HK_MAP_KEYS,
@@ -164,16 +165,6 @@ export fn emit_map_method(
 		return cx.hir.add_node(HK_MAP_CONTAINS, TY_BOOL, recv_val, kh, span)
 	}
 
-	if ptr_h == HIR_NONE { return HIR_NONE }
-
-	if (mname == "add" or mname == "set" or mname == "add_default") and argc == 2 {
-		kh := coerce_expr(cx, args[0], kt, span.clone())
-		vh := coerce_expr(cx, args[1], vt, span.clone())
-		hex := cx.hir.push_extra(kh)
-		_v := cx.hir.push_extra(vh)
-		return cx.hir.add_node(HK_MAP_SET, TY_VOID, ptr_h, hex, span)
-	}
-
 	if (mname == "for_each" or mname == "all" or mname == "any") and argc == 1 {
 		fn_h := args[0]
 		fty := cx.hir.ty(fn_h)
@@ -196,6 +187,31 @@ export fn emit_map_method(
 		d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone())
 
 		if mname == "for_each" {
+			val_is_var := (
+				is_fn_ty(fty)
+				and fn_ty_idx(fty) < cx.hir.fn_sig_param_vars.length()
+				and cx.hir.fn_sig_param_vars[
+					fn_ty_idx(fty)
+				].length() >= 2
+				and cx.hir.fn_sig_param_vars[fn_ty_idx(fty)][1]
+			)
+			var pre_stmts = [d_m, d_ks, d_fn, d_idx, d_len]
+			var mp_id = HIR_NONE
+
+			if val_is_var and ptr_h != HIR_NONE {
+				mp_id = cx.declare_compiler(f"__mho_mp_{tag_n}", rty, true)
+				cx.mark_local_ptr(mp_id)
+				pre_stmts.append(
+					cx.hir.add_node(
+						HK_LOCAL_DEF,
+						TY_VOID,
+						mp_id,
+						ptr_h,
+						span.clone(),
+					)
+				)
+			}
+
 			g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 			g_l0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
 			cond := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_l0, span.clone())
@@ -204,21 +220,41 @@ export fn emit_map_method(
 			kv := cx.hir.add_node(HK_LIST_GET, kt, g_ks1, g_i1, span.clone())
 			k_id := cx.declare_compiler(f"__mho_kv_{tag_n}", kt, false)
 			d_k := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, k_id, kv, span.clone())
-			g_m1 := cx.hir.add_node(HK_LOCAL_GET, rty, m_id, 0, span.clone())
 			g_k0 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
-			v_opt := cx.hir.add_node(
-				HK_MAP_GET,
-				make_nullable_ty(vt),
-				g_m1,
-				g_k0,
-				span.clone(),
-			)
-			vv := cx.hir.add_node(HK_NULLABLE_UNWRAP, vt, v_opt, 0, span.clone())
+			var val_arg = HIR_NONE
+
+			if mp_id != HIR_NONE {
+				g_mp := cx.hir.add_node(HK_LOCAL_ADDR, rty, mp_id, 0, span.clone())
+				val_arg = cx.hir.add_node(
+					HK_MAP_ELEM_ADDR,
+					vt,
+					g_mp,
+					g_k0,
+					span.clone(),
+				)
+			} else {
+				g_m1 := cx.hir.add_node(HK_LOCAL_GET, rty, m_id, 0, span.clone())
+				v_opt := cx.hir.add_node(
+					HK_MAP_GET,
+					make_nullable_ty(vt),
+					g_m1,
+					g_k0,
+					span.clone(),
+				)
+				val_arg = cx.hir.add_node(
+					HK_NULLABLE_UNWRAP,
+					vt,
+					v_opt,
+					0,
+					span.clone(),
+				)
+			}
+
 			g_f := cx.hir.add_node(HK_LOCAL_GET, fty, fn_id, 0, span.clone())
 			g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 			cex := cx.hir.push_extra(2)
 			_a0 := cx.hir.push_extra(g_k1)
-			_a1 := cx.hir.push_extra(vv)
+			_a1 := cx.hir.push_extra(val_arg)
 			call_h := cx.hir.add_node(HK_INDIRECT_CALL, TY_VOID, g_f, cex, span.clone())
 			call_st := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span.clone())
 			g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
@@ -227,11 +263,8 @@ export fn emit_map_method(
 			set_i := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
 			wbody := cx.emit_block_expr(TY_VOID, [d_k, call_st, set_i], span.clone())
 			wloop := cx.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone())
-			return cx.emit_block_expr(
-				TY_VOID,
-				[d_m, d_ks, d_fn, d_idx, d_len, wloop],
-				span,
-			)
+			pre_stmts.append(wloop)
+			return cx.emit_block_expr(TY_VOID, pre_stmts, span)
 		}
 
 		res_id := cx.declare_compiler(f"__mho_r_{tag_n}", TY_BOOL, true)
@@ -304,6 +337,16 @@ export fn emit_map_method(
 			[d_m, d_ks, d_fn, d_idx, d_len, d_res, wloop, fin],
 			span,
 		)
+	}
+
+	if ptr_h == HIR_NONE { return HIR_NONE }
+
+	if (mname == "add" or mname == "set" or mname == "add_default") and argc == 2 {
+		kh := coerce_expr(cx, args[0], kt, span.clone())
+		vh := coerce_expr(cx, args[1], vt, span.clone())
+		hex := cx.hir.push_extra(kh)
+		_v := cx.hir.push_extra(vh)
+		return cx.hir.add_node(HK_MAP_SET, TY_VOID, ptr_h, hex, span)
 	}
 
 	if mname == "clear" {
