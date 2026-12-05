@@ -220,7 +220,7 @@ export fn native_sigs_time() List[NativeSig] {
 			[NS_VALUE, NS_STR_IN],
 			true,
 			"",
-			"regular",
+			"regular expression",
 			"",
 			false,
 			false,

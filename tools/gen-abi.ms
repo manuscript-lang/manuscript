@@ -257,8 +257,11 @@ fn extract_tag_value(tail, tag String) String {
 
 	rest := tail.slice(at + tag.length(), tail.length())
 	var end = rest.length()
-	sp := rest.index_of(" ")
-	if sp != null and sp < end { end = sp }
+
+	if tag != "@domain=" {
+		sp := rest.index_of(" ")
+		if sp != null and sp < end { end = sp }
+	}
 
 	sl := rest.index_of("*/")
 	if sl != null and sl < end { end = sl }
