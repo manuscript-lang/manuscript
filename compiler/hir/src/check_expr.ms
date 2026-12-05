@@ -4221,9 +4221,13 @@ export fn check_block(
 		cx.value_tail = i == count - 1 and node != cx.body_block
 		cx.keep_tail = value_branch and i == count - 1
 
-		s := check_stmt(cx, ast, st_ast)
-		if s != HIR_NONE {
-			stmts.append(s)
+		if is_destruct_block(ast, st_ast) {
+			check_destruct_into(cx, ast, st_ast, stmts)
+		} else {
+			s := check_stmt(cx, ast, st_ast)
+			if s != HIR_NONE {
+				stmts.append(s)
+			}
 		}
 
 		if ast.tag(st_ast) == NK_EXPR_STMT and ast.tag(ast.lhs(st_ast)) == NK_IF {
@@ -4290,6 +4294,68 @@ fn hir_ends_early(cx Checker, node UInt32) Bool {
 	}
 
 	return false
+}
+
+fn is_destruct_block(ast Ast, node UInt32) Bool {
+	if ast.tag(node) != NK_BLOCK { return false }
+
+	cnt := ast.rhs(node).to_int()
+	if cnt == 0 { return false }
+
+	first := ast.extra[ast.lhs(node).to_int()]
+	if ast.tag(first) != NK_LET { return false }
+
+	return ast.strings.get(ast.lhs(first)).starts_with("__ds_")
+}
+
+fn check_destruct_into(
+	var cx Checker,
+	ast Ast,
+	node UInt32,
+	var stmts List[UInt32],
+) Void {
+	ex := ast.lhs(node).to_int()
+	cnt := ast.rhs(node).to_int()
+	var ds_lid UInt32 = 0
+	var has_ds = false
+
+	for i in 0..cnt {
+		sub := ast.extra[ex + i]
+
+		if i == 0 {
+			before := if not cx.scope_locals.is_empty() {
+				cx.scope_locals[cx.scope_locals.length() - 1].length()
+			} else {
+				0
+			}
+			s := check_stmt(cx, ast, sub)
+			if s != HIR_NONE { stmts.append(s) }
+
+			if (
+				not cx.scope_locals.is_empty()
+				and cx.scope_locals[
+					cx.scope_locals.length() - 1
+				].length() > before
+			) {
+				popped := cx.scope_locals[cx.scope_locals.length() - 1].pop()
+
+				if popped != null {
+					ds_lid = popped
+					has_ds = true
+				}
+			}
+		} else if is_destruct_block(ast, sub) {
+			check_destruct_into(cx, ast, sub, stmts)
+		} else {
+			s := check_stmt(cx, ast, sub)
+			if s != HIR_NONE { stmts.append(s) }
+		}
+	}
+
+	if has_ds {
+		cs := cx.emit_close_for_local(ds_lid, ast.span(node).clone())
+		if cs != HIR_NONE { stmts.append(cs) }
+	}
 }
 
 export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
