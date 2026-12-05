@@ -183,6 +183,7 @@ import (
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
+	MIR_TY_UINT32,
 	MIR_TY_UINT64,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
@@ -2825,9 +2826,14 @@ export fn emit_inst(
 	}
 
 	if op == MOP_ENUM_TAG {
+		tag_cl := if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 {
+			CL_I32
+		} else {
+			CL_I64
+		}
 		cx.vals[i] = ms_cl_load_mem(
 			b,
-			CL_I32,
+			tag_cl,
 			CL_NOTRAP_ALIGNED,
 			enum_block_addr(
 				b,
