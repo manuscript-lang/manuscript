@@ -970,8 +970,14 @@ fn var Checker.emit_discard_close(expr UInt32, move span Span) UInt32 {
 	if expr == HIR_NONE { return HIR_NONE }
 
 	ety := self.hir.ty(expr)
+	etag := self.hir.tag(expr)
+	is_borrow_call := (
+		etag == HK_CALL
+		and self.hir.lhs(expr).to_int() < self.hir.funcs.length()
+		and self.hir.funcs[self.hir.lhs(expr).to_int()].ret_borrow
+	)
 
-	if self.hir.tag(expr) != HK_LOCAL_GET and self.needs_close(ety) {
+	if etag != HK_LOCAL_GET and not is_borrow_call and self.needs_close(ety) {
 		after := Span(span.file, span.end, span.end)
 		cl := self.emit_close_for_val(expr, ety, 0, false, after, 0)
 		if cl != HIR_NONE { return cl }

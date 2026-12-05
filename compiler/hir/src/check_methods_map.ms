@@ -35,6 +35,7 @@ import (
 	HK_NOT,
 	HK_NULLABLE_OR,
 	HK_NULLABLE_UNWRAP,
+	HK_VALUE_CLONE,
 	HK_WHILE,
 	HirStruct from "./hir.ms",
 	TY_BOOL,
@@ -116,7 +117,12 @@ export fn emit_map_method(
 
 	if mname == "get_or" and argc == 2 {
 		kh := coerce_expr(cx, args[0], kt, span.clone())
-		fh := coerce_expr(cx, args[1], vt, span.clone())
+		raw_fh := coerce_expr(cx, args[1], vt, span.clone())
+		fh := if not cx.needs_close(vt) {
+			cx.hir.add_node(HK_VALUE_CLONE, vt, raw_fh, 0, span.clone())
+		} else {
+			raw_fh
+		}
 
 		if is_nullable_ty(vt) {
 			tag_n := cx.hir.tags.length()
