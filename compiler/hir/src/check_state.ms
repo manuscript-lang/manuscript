@@ -456,13 +456,24 @@ fn var Checker.runtime_fn(
 	move span Span,
 ) UInt32 {
 	existing := self.fn_id(sym)
-	if existing != null { return existing }
+	var key = sym.clone()
+
+	if existing != null {
+		ef := self.hir.funcs[existing.to_int()]
+		if ef.param_types == ptypes and ef.ret_type == rty { return existing }
+
+		parts := ptypes.map(t => t.to_string()).join("_")
+		key = f"{sym}__M{parts}_{rty}"
+
+		again := self.method_fns.get(key)
+		if again != null { return again }
+	}
 
 	fid := self.hir.funcs.length().to_uint32() or 0
 	pnames := (0..ptypes.length()).map(k => f"p{k}")
 	pvars := ptypes.map(_t => false)
 	pdefs := ptypes.map(_t => HIR_NONE)
-	self.method_fns[sym.clone()] = fid
+	self.method_fns[key.clone()] = fid
 	self.body_nodes.append(AST_NONE)
 	self.body_mod_ids.append(0)
 	self.fn_decl_nodes.append(AST_NONE)
@@ -470,7 +481,7 @@ fn var Checker.runtime_fn(
 	self.hir.funcs.append(
 		HirFunc(
 			id: fid,
-			name: sym.clone(),
+			name: key,
 			exported: false,
 			is_extern: true,
 			purity: PURITY_EFFECTFUL,
