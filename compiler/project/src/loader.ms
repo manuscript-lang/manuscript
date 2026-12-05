@@ -239,10 +239,15 @@ fn resolve_import_spec(
 	if not spec.starts_with("@") { return null }
 
 	slash := spec.find_char(c => c == "/")
-	if slash == null { return null }
-
 	m := manifest_for_file(from_path, state)
 	if m == null { return null }
+
+	if slash == null {
+		dep_target := m.deps.get(spec)
+		if dep_target == null { return null }
+
+		return existing_canon(dep_target)
+	}
 
 	dep_root := m.deps.get(spec.slice(0, slash))
 	if dep_root == null { return null }

@@ -88,6 +88,13 @@ export fn load_manifest(manifest_path String) Manifest! {
 		}
 	}
 
+	for alias in (as_table(top.get("aliases")) or Map[String, TomlValue]()).entries() {
+		rel := as_str(alias.value)
+		if rel != null {
+			deps.add(alias.key.clone(), canon_path(join([root.clone(), rel])))
+		}
+	}
+
 	ws := as_table(top.get("workspace"))
 	var members = List[String]()
 	if ws != null {
