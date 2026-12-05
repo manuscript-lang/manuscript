@@ -3531,9 +3531,25 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 						lines.append("  %r = select i1 %lt, i64 -1, i64 %g1")
 						lines.append("  ret i64 %r")
 					}
-				} else if cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE {
-					cs_name := module.structs[(cty - MIR_TY_STRUCT_BASE).to_int()].name
-					cfi := find_concrete_method(module, f"{cs_name}__{mname}")
+				} else {
+					var cfi = find_concrete_method(
+						module,
+						f"__iface_bi_{cty}_{isid}_{mi}",
+					)
+
+					if cfi < 0 and cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE {
+						cs_name := (
+							module
+							.structs[
+								(
+									cty
+									- MIR_TY_STRUCT_BASE
+								).to_int()
+							]
+							.name
+						)
+						cfi = find_concrete_method(module, f"{cs_name}__{mname}")
+					}
 
 					if cfi >= 0 {
 						cf := module.funcs[cfi]
@@ -3622,10 +3638,6 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 					} else {
 						lines.append(f"  ret {rty_s} zeroinitializer")
 					}
-				} else if mf.ret_type == MIR_TY_VOID {
-					lines.append("  ret void")
-				} else {
-					lines.append(f"  ret {rty_s} zeroinitializer")
 				}
 
 				lines.append("}")

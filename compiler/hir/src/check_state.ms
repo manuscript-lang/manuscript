@@ -147,6 +147,9 @@ export type Checker {
 	local_is_ptr List[Bool] = []
 	narrowed Map[String, UInt32] = Map[String, UInt32]()
 	pending_funcs List[UInt32] = []
+	// Pairs of (concrete_ty, iface_sid) boxed by HK_IFACE_BOX for built-in vtable
+	// method synthesis.
+	pending_iface_boxes List[UInt32] = []
 	// The function of `@std/core` that builds the `Error` of a failed native status
 	// (`-2` before it is looked up, `-1` when core is not loaded).
 	status_error_fid Int = -2

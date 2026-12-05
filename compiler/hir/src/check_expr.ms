@@ -12142,3 +12142,228 @@ fn column_at(cx Checker, file, offset UInt32) Int {
 
 	return col
 }
+
+// Synthesizes concrete wrapper functions (`__iface_bi_<cty>_<isid>_<mi>`) for built-in
+// methods called through interface vtables (e.g. `List[Int]` boxed into an interface
+// requiring `sorted`, `take`, `reversed`, `clone`, etc.).
+export fn synthesize_pending_iface_boxes(var cx Checker) Void {
+	var pos = 0
+
+	while pos + 1 < cx.pending_iface_boxes.length() {
+		ety := cx.pending_iface_boxes[pos]
+		isid := cx.pending_iface_boxes[pos + 1]
+		pos += 2
+		if isid.to_int() >= cx.hir.structs.length() { continue }
+
+		imethods := cx.hir.structs[isid.to_int()].iface_methods.clone()
+
+		for mi in 0..imethods.length() {
+			mfid := imethods[mi]
+			if mfid.to_int() >= cx.hir.funcs.length() { continue }
+
+			mf := cx.hir.funcs[mfid.to_int()].clone()
+			sep := mf.name.last_index_of("__") or -1
+			mname := if sep >= 0 {
+				mf.name.slice(sep + 2, mf.name.length())
+			} else {
+				mf.name.clone()
+			}
+
+			if is_struct_ty(ety) {
+				cs_name := cx.hir.structs[struct_idx(ety)].name
+				if cx.fn_id(
+					f"{cs_name}__{mname}"
+				) != null { continue }
+			}
+
+			wname := f"__iface_bi_{ety}_{isid}_{mi}"
+			if cx.fn_id(wname) != null { continue }
+
+			span := mf.span.clone()
+			saved_locals := cx.locals
+			saved_lnames := cx.local_names
+			saved_lsites := cx.local_sites
+			saved_ldepths := cx.local_depths
+			saved_ltypes := cx.local_types
+			saved_lmut := cx.local_mut
+			saved_ltemp := cx.local_temp
+			saved_lptr := cx.local_is_ptr
+			saved_narrowed := cx.narrowed
+			saved_scope_locals := cx.scope_locals
+			saved_moved := cx.moved_locals
+			saved_ret := cx.current_ret
+			saved_purity := cx.current_purity
+			saved_loop := cx.loop_depth
+			cx.locals = Map[String, UInt32]()
+			cx.local_names = []
+			cx.local_sites = []
+			cx.local_depths = []
+			cx.local_types = []
+			cx.local_mut = []
+			cx.local_temp = []
+			cx.local_is_ptr = []
+			cx.narrowed = Map[String, UInt32]()
+			cx.scope_locals = []
+			cx.moved_locals = Map[UInt32, Bool]()
+			cx.current_ret = mf.ret_type
+			cx.current_purity = PURITY_TOTAL
+			cx.loop_depth = 0
+
+			self_is_var := not mf.param_is_var.is_empty() and mf.param_is_var[0]
+			var wpnames = ["self"]
+			var wptypes = [ety]
+			var wpvars = [self_is_var]
+			var wpmodes List[UInt32] = [0]
+			var wpdefs = [HIR_NONE]
+			_sid := cx.declare_local("self", ety, self_is_var)
+			var b_args = List[UInt32]()
+
+			for pi in 1..mf.param_types.length() {
+				pt := if mf.param_types[pi] == TY_STRUCT_BASE + isid {
+					ety
+				} else {
+					mf.param_types[pi]
+				}
+				pn := if pi < mf.param_names.length() {
+					mf.param_names[pi].clone()
+				} else {
+					f"__p{pi}"
+				}
+				pv := pi < mf.param_is_var.length() and mf.param_is_var[pi]
+				pm := if pi < mf.param_modes.length() { mf.param_modes[pi] } else { 0 }
+				wpnames.append(pn.clone())
+				wptypes.append(pt)
+				wpvars.append(pv)
+				wpmodes.append(pm)
+				wpdefs.append(HIR_NONE)
+
+				pid := cx.declare_local(pn, pt, pv)
+				b_args.append(cx.hir.add_node(HK_LOCAL_GET, pt, pid, 0, span.clone()))
+			}
+
+			self_v := cx.hir.add_node(HK_LOCAL_GET, ety, 0, 0, span.clone())
+			self_ptr := if self_is_var {
+				cx.hir.add_node(HK_LOCAL_ADDR, ety, 0, 0, span.clone())
+			} else {
+				HIR_NONE
+			}
+			var res_h = HIR_NONE
+
+			if mname == "equals" and b_args.length() == 1 {
+				res_h = emit_equal(cx, self_v, b_args[0], ety, span.clone())
+			} else if mname == "hash" and b_args.is_empty() {
+				res_h = emit_hash(cx, self_v, ety, span.clone())
+			} else if mname == "to_string" and b_args.is_empty() {
+				res_h = emit_to_string(cx, self_v, ety, span.clone())
+			} else if ety == TY_STRING {
+				res_h = emit_str_method(cx, self_v, mname, b_args, span.clone())
+			} else if ety == TY_BYTES {
+				res_h = emit_bytes_method(
+					cx,
+					self_v,
+					self_ptr,
+					mname,
+					b_args,
+					span.clone(),
+				)
+			} else if is_int_type(ety) {
+				res_h = emit_int_method(cx, self_v, ety, mname, b_args, span.clone())
+			} else if is_float_type(ety) {
+				res_h = emit_float_method(cx, self_v, ety, mname, b_args, span.clone())
+			} else if is_list_ty(ety) {
+				res_h = emit_list_method(
+					cx,
+					self_v,
+					self_ptr,
+					0,
+					ety,
+					mname,
+					b_args,
+					span.clone(),
+				)
+			} else if is_map_ty(ety) {
+				res_h = emit_map_method(
+					cx,
+					self_v,
+					self_ptr,
+					ety,
+					mname,
+					b_args,
+					span.clone(),
+				)
+			} else if is_set_ty(ety) {
+				res_h = emit_set_method(
+					cx,
+					self_v,
+					self_ptr,
+					ety,
+					mname,
+					b_args,
+					span.clone(),
+				)
+			} else if is_result_ty(ety) {
+				res_h = emit_result_method(cx, self_v, ety, mname, b_args, span.clone())
+			}
+
+			if res_h != HIR_NONE {
+				final_h := if mf.ret_type != TY_VOID {
+					coerce_expr(cx, res_h, mf.ret_type, span.clone())
+				} else {
+					res_h
+				}
+				stmt_h := if mf.ret_type == TY_VOID {
+					cx.hir.add_node(HK_EXPR_STMT, TY_VOID, final_h, 0, span.clone())
+				} else {
+					cx.hir.add_node(HK_RETURN, TY_VOID, final_h, 0, span.clone())
+				}
+				bex := cx.hir.push_extra(stmt_h)
+				blk_h := cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 1, span.clone())
+				wfid := cx.hir.funcs.length().to_uint32() or 0
+				cx.body_nodes.append(AST_NONE)
+				cx.body_mod_ids.append(0)
+				cx.fn_decl_nodes.append(AST_NONE)
+				cx.fn_substs.append(Map[String, UInt32]())
+				cx.method_fns[wname.clone()] = wfid
+				cx.hir.funcs.append(
+					HirFunc(
+						id: wfid,
+						name: wname,
+						exported: false,
+						is_extern: false,
+						purity: PURITY_TOTAL,
+						param_names: wpnames,
+						param_types: wptypes,
+						ret_type: mf.ret_type,
+						local_names: cx.local_names.clone(),
+						local_types: cx.local_types.clone(),
+						local_mut: cx.local_mut.clone(),
+						local_temp: cx.local_temp.clone(),
+						body: blk_h,
+						span: span,
+						param_is_var: wpvars,
+						param_modes: wpmodes,
+						param_defaults: wpdefs,
+						local_is_ptr: cx.local_is_ptr.clone(),
+					)
+				)
+			}
+
+			cx.locals = saved_locals
+			cx.local_names = saved_lnames
+			cx.local_sites = saved_lsites
+			cx.local_depths = saved_ldepths
+			cx.local_types = saved_ltypes
+			cx.local_mut = saved_lmut
+			cx.local_temp = saved_ltemp
+			cx.local_is_ptr = saved_lptr
+			cx.narrowed = saved_narrowed
+			cx.scope_locals = saved_scope_locals
+			cx.moved_locals = saved_moved
+			cx.current_ret = saved_ret
+			cx.current_purity = saved_purity
+			cx.loop_depth = saved_loop
+		}
+	}
+
+	cx.pending_iface_boxes = []
+}
