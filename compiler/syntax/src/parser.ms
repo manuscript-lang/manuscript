@@ -3817,6 +3817,7 @@ fn var Parser.parse_short_lambda() UInt32 {
 	var params = List[UInt32]()
 	var pvars = List[UInt32]()
 	var pstarts = List[UInt32]()
+	var destruct_prelude = List[UInt32]()
 	self.skip_newlines()
 
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
@@ -3831,20 +3832,20 @@ fn var Parser.parse_short_lambda() UInt32 {
 
 		if self.peek() == TK_LBRACKET or self.peek() == TK_LBRACE {
 			open_k := self.peek()
-			close_k := if open_k == TK_LBRACKET { TK_RBRACKET } else { TK_RBRACE }
-			self.pos += 1
-
-			var depth = 1
-
-			while depth > 0 and self.peek() != TK_EOF {
-				if self.peek() == open_k { depth += 1 }
-				if self.peek() == close_k { depth -= 1 }
-				self.pos += 1
-			}
-
-			params.append(0)
+			pstart := self.cur_span().start
+			items := self.parse_destruct_pattern(open_k)
+			tmp_id := self.ast.strings.intern(f"__lp_{self.ast.tags.length()}")
+			params.append(tmp_id)
 			pvars.append(is_var)
-			pstarts.append(start)
+			pstarts.append(pstart)
+			destruct_prelude.extend(
+				self.emit_destruct_stmts(
+					tmp_id,
+					items,
+					NK_LET,
+					Span(self.file, pstart, self.cur_span().end),
+				)
+			)
 		} else if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
 			pstarts.append(self.cur_span().start)
 			params.append(self.intern_advance())
@@ -3886,6 +3887,27 @@ fn var Parser.parse_short_lambda() UInt32 {
 		self.parse_expr(1)
 	}
 	body = self.finish_lambda_body(body, start)
+
+	if not destruct_prelude.is_empty() {
+		bsp := self.ast.span(body).clone()
+		var stmts = destruct_prelude.clone()
+
+		if self.ast.tag(body) == NK_BLOCK {
+			bex := self.ast.lhs(body).to_int()
+			bcnt := self.ast.rhs(body).to_int()
+			for k in 0..bcnt {
+				stmts.append(self.ast.extra[bex + k])
+			}
+		} else {
+			stmts.append(self.ast.add_node(NK_RETURN, body, 0, bsp.clone()))
+		}
+
+		nbex := self.ast.extra.length().to_uint32() or 0
+		for st in stmts {
+			_p := self.ast.push_extra(st)
+		}
+		body = self.ast.add_node(NK_BLOCK, nbex, stmts.length().to_uint32() or 0, bsp)
+	}
 
 	ex := self.ast.push_extra(params.length().to_uint32() or 0)
 	for p in params {
