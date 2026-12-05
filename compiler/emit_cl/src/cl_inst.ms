@@ -1789,14 +1789,28 @@ fn zero_slot(b UInt64) UInt32 {
 // A closure the runtime runs: a heap object holding a 16-byte header (a drop hook and
 // the code that runs it) and the closure pair, which the runtime frees through the
 // hook.
-fn emit_native_closure(b UInt64, var rt ClRt, closure UInt32) UInt32 {
+fn emit_native_closure(
+	b UInt64,
+	module MirModule,
+	var rt ClRt,
+	closure,
+	fn_ty UInt32,
+) UInt32 {
 	obj := ms_cl_call(b, rt_malloc(rt), [ms_cl_iconst(b, CL_I64, 40)], 1)[0]
 	ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), obj, 0)
 
 	drop := ms_cl_func_addr(b, rt.closure_drop_id)
 	ms_cl_store(b, CL_NOTRAP_ALIGNED, drop, obj, 8)
 
-	run := ms_cl_func_addr(b, rt.closure_run_id)
+	fn_idx := (fn_ty - MIR_TY_FN_BASE).to_int()
+	run_id := if fn_idx < module.fn_arg_is_word.length() and module.fn_arg_is_word[
+		fn_idx
+	] {
+		rt.closure_run_word_id
+	} else {
+		rt.closure_run_id
+	}
+	run := ms_cl_func_addr(b, run_id)
 	ms_cl_store(b, CL_NOTRAP_ALIGNED, run, obj, 16)
 	ms_cl_copy(b, ptr_add_const(b, obj, 24), closure, 16)
 	return obj
@@ -1942,7 +1956,7 @@ fn emit_extern_call(
 				append_raw_nullable_arg(b, module, st.field_types[fi], f_ptr, cargs)
 			}
 		} else if pty >= MIR_TY_FN_BASE and pty < MIR_TY_NULLABLE_BASE and not is_var {
-			cargs.append(emit_native_closure(b, rt, av))
+			cargs.append(emit_native_closure(b, module, rt, av, pty))
 		} else if by_address and pty == MIR_TY_VOID {
 			// A `Void` value has no bits; the native copies a word of zeros.
 			cargs.append(zero_slot(b))

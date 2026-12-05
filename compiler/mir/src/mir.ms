@@ -330,6 +330,9 @@ export type MirModule {
 	// itself.
 	owns_structs List[Bool] = []
 	owns_enums List[Bool] = []
+	// By function type index (`ty - MIR_TY_FN_BASE`): whether parameter 0 is a word
+	// struct (passed by pointer in Cranelift, as an i64 word from the C runtime).
+	fn_arg_is_word List[Bool] = []
 }
 
 export fn is_boxed_opt(m MirModule, ty UInt32) Bool {
