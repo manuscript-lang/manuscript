@@ -1500,16 +1500,38 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	// A return temporary transfers ownership across scope closes and is never a view.
 	if self.ret_temps.contains(into) { return false }
 
-	// `v := xs.first() or d` views the part of `xs` or a default its scope keeps.
-	if vtag == HK_NULLABLE_OR and not self.flow.mutable[into.to_int()] {
-		lhs := self.hir.lhs(value)
+	// `v := xs.first() or d` (or `xs.get_or(i, d)` wrapped in a value block that eagerly
+	// binds `d`) views the part of `xs` or a default its scope keeps.
+	var or_node = HIR_NONE
+	var or_block_ex = 0
+	var or_block_cnt = 0
+
+	if not self.flow.mutable[into.to_int()] {
+		if vtag == HK_NULLABLE_OR {
+			or_node = value
+		} else if vtag == HK_BLOCK and self.hir.rhs(value) >= 2 {
+			bex := self.hir.lhs(value).to_int()
+			bcnt := self.hir.rhs(value).to_int()
+			last := self.hir.extra[bex + bcnt - 1]
+
+			if self.hir.tag(last) == HK_NULLABLE_OR {
+				or_node = last
+				or_block_ex = bex
+				or_block_cnt = bcnt
+			}
+		}
+	}
+
+	if or_node != HIR_NONE {
+		lhs := self.hir.lhs(or_node)
 		ltag := self.hir.tag(lhs)
 
 		if (
-			(ltag == HK_STRUCT_INIT or ltag == HK_CALL)
+			or_block_cnt == 0
+			and (ltag == HK_STRUCT_INIT or ltag == HK_CALL)
 			and self.bind_looking(into, lhs, node)
 		) {
-			self.maybe(value, self.hir.rhs(value), USE_READ)
+			self.maybe(or_node, self.hir.rhs(or_node), USE_READ)
 			return true
 		}
 
@@ -1530,18 +1552,30 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 			at := self.place_of(self.hir.lhs(lhs))
 
 			if at != NO_PLACE {
+				if or_block_cnt > 0 {
+					self.value_block_depth += 1
+					for bi in 0..or_block_cnt - 1 {
+						self.stmt(self.hir.extra[or_block_ex + bi])
+					}
+					self.value_block_depth -= 1
+				}
+
+				rhs_h := self.hir.rhs(or_node)
+				if self.hir.tag(rhs_h) == HK_LOCAL_GET {
+					self.viewed_locals.add(self.hir.lhs(rhs_h))
+				}
 				self.operand(self.hir.rhs(lhs), USE_READ)
-				self.maybe(value, self.hir.rhs(value), USE_READ)
+				self.maybe(or_node, rhs_h, USE_READ)
 				self.emit_view(FE_LOOK, at, node, into)
 				return true
 			}
 		}
 
-		if self.hir.ty(self.hir.rhs(value)) == TY_NEVER {
+		if or_block_cnt == 0 and self.hir.ty(self.hir.rhs(or_node)) == TY_NEVER {
 			at := self.place_of(lhs)
 
 			if at != NO_PLACE {
-				self.maybe(value, self.hir.rhs(value), USE_READ)
+				self.maybe(or_node, self.hir.rhs(or_node), USE_READ)
 				self.emit_view(FE_LOOK, at, node, into)
 				return true
 			}
