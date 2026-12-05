@@ -206,6 +206,10 @@ export type Checker {
 	inferring_ret Bool = false
 	// Inside a lambda body: its result is not the enclosing function's.
 	in_lambda Bool = false
+	// Whether the lambda currently being checked escapes its call/statement (e.g.
+	// passed to a `move` param, a `Promise`-returning call, a struct init, or
+	// `return`).
+	escaping_lambda Bool = false
 	// The statement being checked follows a bare `void`, which drops its value on
 	// purpose.
 	after_void Bool = false

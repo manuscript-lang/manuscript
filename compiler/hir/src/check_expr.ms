@@ -647,6 +647,9 @@ fn check_lambda(
 	expected_fn_ty UInt32,
 	move span Span,
 ) UInt32 {
+	is_escaping_lam := cx.escaping_lambda
+	cx.escaping_lambda = false
+
 	ex := ast.lhs(node).to_int()
 	pcount := ast.extra[ex].to_int()
 	body_ast := ast.rhs(node)
@@ -1062,6 +1065,10 @@ fn check_lambda(
 			bor := (
 				cap_muts[k]
 				and not cap_narrowed[k]
+				and not (
+					is_escaping_lam
+					and cx.needs_close(cap_types[k])
+				)
 				and mutated_clids.contains(cap_clids[k])
 			)
 			cap_borrows.append(bor)
@@ -5994,6 +6001,7 @@ fn check_declared_method_call(
 	recv_tag := cx.hir.tag(recv_val)
 	owned_temp := (
 		not recv_is_var
+		and fn_info.ret_borrow
 		and (fn_info.param_modes.is_empty() or fn_info.param_modes[0] != 1)
 		and (
 			recv_tag == HK_CALL
@@ -9569,6 +9577,22 @@ fn wrap_arg_pre(var cx Checker, expr UInt32, pre List[UInt32], move span Span) U
 	return cx.emit_block_expr(ety, stmts, span)
 }
 
+fn check_call_lambda_arg(
+	var cx Checker,
+	ast Ast,
+	val_ast,
+	pty UInt32,
+	escaping Bool,
+	move span Span,
+) UInt32 {
+	prev_esc := cx.escaping_lambda
+	if escaping { cx.escaping_lambda = true }
+
+	lh := check_lambda(cx, ast, val_ast, pty, span.clone())
+	cx.escaping_lambda = prev_esc
+	return coerce_expr(cx, lh, pty, span)
+}
+
 fn resolve_call_args(
 	var cx Checker,
 	ast Ast,
@@ -9584,6 +9608,8 @@ fn resolve_call_args(
 	decl_node UInt32 = AST_NONE,
 	is_struct Bool = false,
 	prechecked Map[Int, UInt32] = Map[Int, UInt32](),
+	param_modes List[UInt32] = [],
+	ret_escapes Bool = false,
 ) ResolvedCallArgs {
 	argc := ast.extra[ex].to_int()
 	total := param_names.length() - skip
@@ -9659,10 +9685,15 @@ fn resolve_call_args(
 		} else if cached != null {
 			coerce_expr(cx, cached or HIR_NONE, pty, span.clone())
 		} else if ast.tag(val_ast) == NK_LAMBDA and is_fn_context(pty) {
-			coerce_expr(
+			check_call_lambda_arg(
 				cx,
-				check_lambda(cx, ast, val_ast, pty, span.clone()),
+				ast,
+				val_ast,
 				pty,
+				is_struct or ret_escapes or (
+					p_idx < param_modes.length()
+					and param_modes[p_idx] == 1
+				),
 				span.clone(),
 			)
 		} else {
@@ -10411,6 +10442,12 @@ fn check_call(
 	} else {
 		AST_NONE
 	}
+	ret_escapes := (
+		is_struct_ty(fn_info.ret_type)
+		and cx.hir.structs[struct_idx(fn_info.ret_type)].name.starts_with(
+			"Promise"
+		)
+	)
 	res := resolve_call_args(
 		cx,
 		ast,
@@ -10425,6 +10462,8 @@ fn check_call(
 		f_mod,
 		f_decl,
 		false,
+		param_modes: fn_info.param_modes,
+		ret_escapes: ret_escapes,
 	)
 	args := res.args
 	hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
