@@ -939,6 +939,9 @@ fn check_lambda(
 		}
 	}
 
+	saved_closure_funcs := cx.closure_funcs.clone()
+	cx.closure_funcs = Map[String, UInt32]()
+
 	var prelude = List[UInt32]()
 	var cap_clids = List[UInt32]()
 
@@ -953,6 +956,11 @@ fn check_lambda(
 		)
 		clid := cx.declare_local(cap_names[k].clone(), cap_types[k], cap_muts[k])
 		cap_clids.append(clid)
+
+		orig_cfid := saved_closure_funcs.get(f"{cx.current_fn}#{cap_lids[k]}")
+		if orig_cfid != null {
+			cx.closure_funcs[f"{cx.current_fn}#{clid}"] = orig_cfid
+		}
 		prelude.append(cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, clid, fget, span.clone()))
 	}
 
@@ -1175,6 +1183,7 @@ fn check_lambda(
 	cx.in_lambda = saved_in_lambda
 	cx.current_purity = saved_purity
 	cx.loop_depth = saved_loop
+	cx.closure_funcs = saved_closure_funcs
 	if not cap_names.is_empty() {
 		cx.ensure_struct_close_fn(env_sid.to_int(), span.clone())
 	}
@@ -1988,6 +1997,7 @@ fn try_bound_method(
 				or fname == "insert"
 				or fname == "remove"
 				or fname == "set"
+				or fname == "splice"
 			)
 		)
 		or (
@@ -2050,6 +2060,8 @@ fn try_bound_method(
 		[TY_INT, cx.list_elem(tty)]
 	} else if fname == "remove" {
 		[TY_INT]
+	} else if fname == "splice" {
+		[TY_INT, TY_INT, tty]
 	} else if is_map_ty(tty) and (fname == "add" or fname == "add_default") {
 		[cx.map_key(tty), cx.map_val(tty)]
 	} else if is_map_ty(tty) and fname == "add_default_from" {
@@ -2066,6 +2078,8 @@ fn try_bound_method(
 			b_pmodes = [1]
 		} else if fname == "insert" or fname == "set" {
 			b_pmodes = [0, 1]
+		} else if fname == "splice" {
+			b_pmodes = [0, 0, 1]
 		} else if is_map_ty(tty) and (fname == "add" or fname == "add_default") {
 			b_pmodes = [1, 1]
 		} else if is_map_ty(tty) and fname == "add_default_from" {
@@ -7165,6 +7179,20 @@ fn check_member_call(
 	var recv_ast = ast.lhs(callee)
 	mname := ast.strings.get(ast.rhs(callee)).clone()
 
+	if (
+		ast.tag(recv_ast) == NK_IDENT
+		and ast.strings.get(ast.lhs(recv_ast)) == "Result"
+		and (mname == "ok" or mname == "error")
+	) {
+		ex_r := ast.rhs(node).to_int()
+		argc_r := ast.extra[ex_r].to_int()
+		if mname == "ok" {
+			return check_ok_builtin(cx, ast, ex_r, argc_r, TY_ERROR, span)
+		}
+
+		return check_error_builtin(cx, ast, ex_r, argc_r, TY_ERROR, span)
+	}
+
 	if ast.tag(recv_ast) == NK_TYPE_APPLY {
 		if (
 			ast.tag(ast.lhs(recv_ast)) == NK_IDENT
@@ -7875,6 +7903,58 @@ fn check_call_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 
 	if ast.tag(callee) == NK_TYPE_APPLY and ast.tag(ast.lhs(callee)) == NK_IDENT {
 		handled := check_type_apply_call(cx, ast, node, callee, span.clone())
 		if handled != null { return handled }
+	}
+
+	if ast.tag(callee) == NK_TYPE_APPLY and ast.tag(ast.lhs(callee)) == NK_MEMBER {
+		tex := ast.rhs(callee).to_int()
+		tcount := ast.extra[tex].to_int()
+		written := (0..tcount).map(
+			k => resolve_type_node(cx, ast, ast.extra[tex + 1 + k])
+		)
+
+		if not written.any(t => t == TY_ERROR) {
+			member := ast.lhs(callee)
+			recv_ast := ast.lhs(member)
+			mname := ast.strings.get(ast.rhs(member)).clone()
+			recv_val := check_expr(cx, ast, recv_ast)
+			rty := cx.hir.ty(recv_val)
+
+			if rty != TY_ERROR {
+				rname := if is_struct_ty(rty) {
+					cx.hir.structs[struct_idx(rty)].name.clone()
+				} else if is_enum_ty(rty) {
+					cx.hir.enums[enum_idx(rty)].name.clone()
+				} else {
+					type_show(cx.hir, rty)
+				}
+				base := (
+					lookup_bound_method_fid(cx, rname, mname)
+					or cx.lookup_method_fn(rty, mname)
+				)
+
+				if base != null {
+					var all_targs = builtin_type_args(cx, rty)
+					all_targs.extend(written)
+
+					inst := instantiate_method(cx, base, all_targs, rty)
+					ex_m := ast.rhs(node).to_int()
+					argc_m := ast.extra[ex_m].to_int()
+					return check_declared_method_call(
+						cx,
+						ast,
+						node,
+						recv_ast,
+						recv_val,
+						rty,
+						mname,
+						ex_m,
+						argc_m,
+						inst,
+						span,
+					)
+				}
+			}
+		}
 	}
 
 	if ast.tag(callee) == NK_MEMBER {
