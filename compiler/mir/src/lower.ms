@@ -495,19 +495,28 @@ fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UI
 		lid := site.local_id
 		if not self.drops_enabled or lid.to_int() >= self.func.local_types.length() { continue }
 
+		lty := self.func.local_types[lid.to_int()]
+		cfid := self.close_fns.get(lty)
+
+		if cfid != null {
+			cf := hir.funcs[cfid.to_int()]
+			if (
+				not cf.name.starts_with("__struct_close_")
+				and (
+					cf.param_is_var.is_empty()
+					or not cf.param_is_var[0]
+				)
+			) {
+				continue
+			}
+		}
+
 		fid := if site.conditional {
 			self.drop_flags.get(lid) or MIR_NONE
 		} else {
 			MIR_NONE
 		}
-		_d := self.func.emit(
-			self.cur,
-			MOP_DROP,
-			self.func.local_types[lid.to_int()],
-			lid,
-			fid,
-			span.clone(),
-		)
+		_d := self.func.emit(self.cur, MOP_DROP, lty, lid, fid, span.clone())
 	}
 
 	_r := self.func.emit(self.cur, MOP_CALL, TY_VOID, resume_fn, none_ex, span.clone())
