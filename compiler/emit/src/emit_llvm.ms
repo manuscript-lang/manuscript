@@ -1193,6 +1193,9 @@ fn emit_list_op(
 		lines.append(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
 		)
+		if ty != MIR_TY_VOID {
+			lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
+		}
 		lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
 		return true
 	}
@@ -1344,7 +1347,21 @@ fn emit_list_op(
 
 	if op == MOP_LIST_REMOVE {
 		lty := f.tys[a.to_int()]
-		ed := type_desc_sym(list_elem_ty(module, lty))
+		elem_ty := list_elem_ty(module, lty)
+		ed := type_desc_sym(elem_ty)
+
+		if ty != MIR_TY_VOID {
+			ety := llvm_ty(module, ty)
+			lines.append(f"  %tk{id} = alloca %MsList")
+			lines.append(
+				f"  call void @msrt_list_remove_take(ptr %v{a}, ptr {ed}, i64 %v{b}, ptr %tk{id})"
+			)
+			lines.append(f"  %tp{id} = load ptr, ptr %tk{id}")
+			lines.append(f"  %v{id} = load {ety}, ptr %tp{id}")
+			lines.append(f"  call void @{free_fn(module)}(ptr %tp{id})")
+			return true
+		}
+
 		lines.append(f"  call void @msrt_list_remove(ptr %v{a}, ptr {ed}, i64 %v{b})")
 		return true
 	}
@@ -4169,6 +4186,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_list_copy(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_extend(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_remove(ptr, ptr, i64)")
+		lines.append("declare void @msrt_list_remove_take(ptr, ptr, i64, ptr)")
 		lines.append("declare void @msrt_list_insert(ptr, ptr, i64, ptr)")
 		lines.append("declare void @msrt_list_repeat(ptr, ptr, i64, ptr)")
 		lines.append("declare void @msrt_list_sort_ints(ptr, i64)")
@@ -4396,12 +4414,12 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_string_lower", "msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte",
 		"msrt_bytes_view", "ms_list_extend_grow", "ms_list_reserve",
 		"msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
-		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_get", "msrt_map_contains",
-		"msrt_map_clear", "msrt_map_remove", "msrt_map_get_ptr", "msrt_map_copy",
-		"msrt_map_keys", "msrt_map_values", "msrt_string_free", "msrt_bytes_drop",
-		"msrt_list_drop", "msrt_list_free_raw", "msrt_map_drop", "msrt_obj_drop",
-		"msrt_slot_copy", "msrt_slot_drop"
+		"msrt_list_remove_take", "msrt_list_insert", "msrt_list_repeat",
+		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
+		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
+		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
+		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_list_free_raw",
+		"msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
 	] {
 		declared[rt_sym] = true
 	}

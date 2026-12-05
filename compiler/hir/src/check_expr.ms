@@ -6017,7 +6017,7 @@ fn check_declared_method_call(
 	var recv_arg = recv_val
 
 	if owned_temp {
-		temp_id := cx.declare_local(f"__recv_{cx.hir.tags.length()}", rty, false)
+		temp_id := cx.declare_temp(f"__recv_{cx.hir.tags.length()}", rty, false)
 		recv_def = cx.hir.add_node(
 			HK_LOCAL_DEF,
 			TY_VOID,
