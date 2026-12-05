@@ -77,6 +77,7 @@ import (
 	HK_BREAK,
 	HK_CALL,
 	HK_CLOSURE,
+	HK_CMP_EQ,
 	HK_CMP_GE,
 	HK_CMP_LT,
 	HK_CONTINUE,
@@ -1363,6 +1364,13 @@ fn bound_builtin_param_names(tty UInt32, fname String) List[String] {
 	) {
 		return ["other"]
 	}
+
+	if is_list_ty(tty) {
+		if fname == "insert" or fname == "set" { return ["index", "value"] }
+		if fname == "remove" { return ["index"] }
+		if fname == "append" { return ["value"] }
+	}
+
 	if is_map_ty(tty) and fname == "add" {
 		return ["key", "value"]
 	}
@@ -1672,7 +1680,14 @@ fn try_bound_method(
 	mutating := (
 		(
 			is_list_ty(tty)
-			and (fname == "pop" or fname == "clear" or fname == "append")
+			and (
+				fname == "pop"
+				or fname == "clear"
+				or fname == "append"
+				or fname == "insert"
+				or fname == "remove"
+				or fname == "set"
+			)
 		)
 		or (is_map_ty(tty) and fname == "add")
 	)
@@ -1708,11 +1723,27 @@ fn try_bound_method(
 		known or List[UInt32]()
 	} else if fname == "append" {
 		[cx.list_elem(tty)]
+	} else if fname == "insert" or fname == "set" {
+		[TY_INT, cx.list_elem(tty)]
+	} else if fname == "remove" {
+		[TY_INT]
 	} else if is_map_ty(tty) and fname == "add" {
 		[cx.map_key(tty), cx.map_val(tty)]
 	} else {
 		List[UInt32]()
 	}
+	var b_pmodes List[UInt32] = []
+
+	if mutating {
+		if fname == "append" {
+			b_pmodes = [1]
+		} else if fname == "insert" or fname == "set" {
+			b_pmodes = [0, 1]
+		} else if is_map_ty(tty) and fname == "add" {
+			b_pmodes = [1, 1]
+		}
+	}
+
 	var env_ty UInt32 = tty
 	var env_init UInt32 = HIR_NONE
 
@@ -1780,6 +1811,7 @@ fn try_bound_method(
 	var wpnames = ["__env"]
 	var wptypes = [env_ty]
 	var wpvars = [true]
+	var wpmodes List[UInt32] = [0]
 	var wpdefs = [HIR_NONE]
 	_eid := cx.declare_temp("__env", env_ty, true)
 	var b_args = List[UInt32]()
@@ -1791,6 +1823,7 @@ fn try_bound_method(
 		wpnames.append(pn.clone())
 		wptypes.append(pt)
 		wpvars.append(false)
+		wpmodes.append(if k < b_pmodes.length() { b_pmodes[k] } else { 0 })
 		wpdefs.append(HIR_NONE)
 
 		pid := cx.declare_local(pn, pt, false)
@@ -1884,6 +1917,7 @@ fn try_bound_method(
 			body: blk_h,
 			span: span.clone(),
 			param_is_var: wpvars,
+			param_modes: wpmodes,
 			param_defaults: wpdefs,
 			local_is_ptr: cx.local_is_ptr.clone(),
 		)
@@ -1903,7 +1937,7 @@ fn try_bound_method(
 	cx.current_purity = saved_purity
 	cx.loop_depth = saved_loop
 
-	fn_ty := cx.intern_fn_ty(b_ptypes, ret_ty)
+	fn_ty := cx.intern_fn_ty_full(b_ptypes, [], b_pmodes, ret_ty)
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, wfid, env_init, span)
 }
 
@@ -4342,6 +4376,60 @@ fn check_destruct_into(
 				if popped != null {
 					ds_lid = popped
 					has_ds = true
+				}
+			}
+
+			if (has_ds and is_list_ty(cx.local_types[ds_lid.to_int()]) and cnt > 1) {
+				var all_idx = true
+
+				for j in 1..cnt {
+					item := ast.extra[ex + j]
+					it := ast.tag(item)
+
+					if (
+						(it != NK_LET and it != NK_VAR)
+						or ast.tag(ast.rhs(item)) != NK_INDEX
+					) {
+						all_idx = false
+						break
+					}
+				}
+
+				if all_idx {
+					elem_cnt := cnt - 1
+					sp := ast.span(node).clone()
+					ds_ty := cx.local_types[ds_lid.to_int()]
+					g_ds := cx.hir.add_node(HK_LOCAL_GET, ds_ty, ds_lid, 0, sp.clone())
+					len_h := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_ds, 0, sp.clone())
+					exp_h := cx.emit_int_lit(TY_INT, elem_cnt, sp.clone())
+					eq_len := cx.hir.add_node(
+						HK_CMP_EQ,
+						TY_BOOL,
+						len_h,
+						exp_h,
+						sp.clone(),
+					)
+					bad_len := cx.hir.add_node(HK_NOT, TY_BOOL, eq_len, 0, sp.clone())
+					g_ds2 := cx.hir.add_node(HK_LOCAL_GET, ds_ty, ds_lid, 0, sp.clone())
+					len_h2 := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_ds2, 0, sp.clone())
+					len_s := emit_to_string(cx, len_h2, TY_INT, sp.clone())
+					p1 := cx.emit_str_lit(
+						f"destructuring length mismatch; the pattern binds {elem_cnt} names but the list has ",
+						sp.clone(),
+					)
+					p2 := cx.emit_str_lit(" elements", sp.clone())
+					m1 := cx.hir.add_node(
+						HK_STR_CONCAT,
+						TY_STRING,
+						p1,
+						len_s,
+						sp.clone(),
+					)
+					msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m1, p2, sp.clone())
+					panic_h := cx.panic_call(msg, sp.clone())
+					iex := cx.hir.push_extra(panic_h)
+					_ie := cx.hir.push_extra(HIR_NONE)
+					stmts.append(cx.hir.add_node(HK_IF, TY_VOID, bad_len, iex, sp))
 				}
 			}
 		} else if is_destruct_block(ast, sub) {
