@@ -866,6 +866,7 @@ fn var LowerFn.emit_drops_for(
 		if (
 			not is_overwrite
 			and lid < self.func.param_count
+			and not self.closed_locals.contains(lid)
 			and type_has_close(hir, self.close_fns, lty, 0)
 		) {
 			cfid := self.close_fns.get(lty)

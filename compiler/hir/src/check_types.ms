@@ -3,20 +3,31 @@ import (
 	bounded_var_bounds, is_bounded_type_var from "./check_bounds.ms",
 	Checker from "./check_state.ms",
 	HIR_NONE,
+	HK_BLOCK,
 	HK_CAST,
+	HK_CLOSURE,
 	HK_ENUM_INIT,
+	HK_EXPR_STMT,
+	HK_FIELD_GET,
 	HK_FLOAT_LIT,
 	HK_IF,
 	HK_IFACE_BOX,
+	HK_INDIRECT_CALL,
 	HK_INT_LIT,
 	HK_LIST_LIT,
 	HK_LIST_NEW,
+	HK_LOCAL_ADDR,
+	HK_LOCAL_GET,
 	HK_MAP_NEW,
 	HK_NEG_CHECKED,
 	HK_NULL,
 	HK_NULLABLE_WRAP,
 	HK_RES_ERR,
-	HK_RES_OK from "./hir.ms",
+	HK_RES_OK,
+	HK_RETURN,
+	HK_STRUCT_INIT,
+	HirFunc,
+	HirStruct from "./hir.ms",
 	member_names from "./member_hint.ms",
 	declared_name, type_show from "./type_show.ms",
 	TY_ANY,
@@ -32,6 +43,7 @@ import (
 	TY_NEVER,
 	TY_NULL,
 	TY_SET_BASE,
+	TY_STRUCT_BASE,
 	TY_UINT16,
 	TY_UINT32,
 	TY_UINT64,
@@ -948,6 +960,120 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 	) {
 		return cx.hir.add_node(HK_CAST, expected, node, 0, span)
 	}
+	if is_fn_ty(ety) and is_fn_ty(expected) {
+		return coerce_fn_modes(cx, node, ety, expected, span)
+	}
 
 	return node
+}
+
+// Wraps a function value whose plain parameters stand where `var`, `move` or `hold`
+// parameters are expected; a `move` parameter is closed when the wrapper returns.
+fn coerce_fn_modes(var cx Checker, node, ety, expected UInt32, move span Span) UInt32 {
+	ai := fn_ty_idx(ety)
+	ei := fn_ty_idx(expected)
+	ap := cx.hir.fn_sig_params[ai].clone()
+	ep := cx.hir.fn_sig_params[ei].clone()
+	ret_ty := cx.hir.fn_sig_rets[ei]
+	if ap.length() != ep.length() or cx.hir.fn_sig_rets[ai] != ret_ty { return node }
+
+	apvars := cx.hir.fn_sig_param_vars[ai].clone()
+	epvars := cx.hir.fn_sig_param_vars[ei].clone()
+	apmodes := cx.hir.fn_sig_param_modes[ai].clone()
+	epmodes := cx.hir.fn_sig_param_modes[ei].clone()
+
+	for k in 0..ap.length() {
+		if ap[k] != ep[k] { return node }
+
+		av := k < apvars.length() and apvars[k]
+		ev := k < epvars.length() and epvars[k]
+		am := if k < apmodes.length() { apmodes[k] } else { 0 }
+		em := if k < epmodes.length() { epmodes[k] } else { 0 }
+		plain := not av and am == 0
+		if not plain and (av != ev or am != em) { return node }
+	}
+
+	env_sid := cx.hir.structs.length().to_uint32() or 0
+	env_ty := TY_STRUCT_BASE + env_sid
+	cx.hir.structs.append(
+		HirStruct(
+			id: env_sid,
+			name: f"__fc_env_{env_sid}",
+			field_names: ["__fn"],
+			field_types: [ety],
+			field_defaults: [HIR_NONE],
+		)
+	)
+
+	env_ex := cx.hir.push_extra(1)
+	_fn := cx.hir.push_extra(node)
+	env_init := cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, env_ex, span.clone())
+	env_get := cx.hir.add_node(HK_LOCAL_GET, env_ty, 0, 0, span.clone())
+	inner_get := cx.hir.add_node(HK_FIELD_GET, ety, env_get, 0, span.clone())
+	var wpnames = ["__env"]
+	var wptypes = [env_ty]
+	var wpvars = [true]
+	var wpmodes List[UInt32] = [0]
+	var wpdefs = [HIR_NONE]
+	var call_args = List[UInt32]()
+
+	for k in 0..ep.length() {
+		ev := k < epvars.length() and epvars[k]
+		em := if k < epmodes.length() { epmodes[k] } else { 0 }
+		av := k < apvars.length() and apvars[k]
+		wpnames.append(f"__p{k}")
+		wptypes.append(ep[k])
+		wpvars.append(ev)
+		wpmodes.append(em)
+		wpdefs.append(HIR_NONE)
+
+		hk_arg := if av { HK_LOCAL_ADDR } else { HK_LOCAL_GET }
+		call_args.append(
+			cx.hir.add_node(
+				hk_arg,
+				ep[k],
+				(k + 1).to_uint32() or 0,
+				0,
+				span.clone(),
+			)
+		)
+	}
+
+	cex := cx.hir.push_extra(call_args.length().to_uint32() or 0)
+	for ca in call_args { _p := cx.hir.push_extra(ca) }
+
+	call_h := cx.hir.add_node(HK_INDIRECT_CALL, ret_ty, inner_get, cex, span.clone())
+	stmt_h := if ret_ty == TY_VOID {
+		cx.hir.add_node(HK_EXPR_STMT, TY_VOID, call_h, 0, span.clone())
+	} else {
+		cx.hir.add_node(HK_RETURN, TY_VOID, call_h, 0, span.clone())
+	}
+	bex := cx.hir.push_extra(stmt_h)
+	blk_h := cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 1, span.clone())
+	wfid := cx.hir.funcs.length().to_uint32() or 0
+	cx.body_nodes.append(AST_NONE)
+	cx.body_mod_ids.append(0)
+	cx.fn_decl_nodes.append(AST_NONE)
+	cx.fn_substs.append(Map[String, UInt32]())
+	cx.hir.funcs.append(
+		HirFunc(
+			id: wfid,
+			name: f"__fc_{wfid}",
+			exported: false,
+			is_extern: false,
+			purity: 0,
+			param_names: wpnames.clone(),
+			param_types: wptypes.clone(),
+			ret_type: ret_ty,
+			local_names: wpnames,
+			local_types: wptypes,
+			local_mut: wpvars.clone(),
+			body: blk_h,
+			span: span.clone(),
+			param_is_var: wpvars,
+			param_modes: wpmodes,
+			param_defaults: wpdefs,
+		)
+	)
+	return cx.hir.add_node(HK_CLOSURE, expected, wfid, env_init, span)
 }

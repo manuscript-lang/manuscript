@@ -3814,8 +3814,10 @@ fn var Parser.parse_short_lambda() UInt32 {
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
 		var is_var UInt32 = 0
 
-		if self.peek() == TK_VAR or is_mode_word(self.peek_word()) {
-			if self.peek() == TK_VAR { is_var = 1 }
+		while self.peek() == TK_VAR or is_mode_word(self.peek_word()) {
+			if self.peek() == TK_VAR { is_var += 1 }
+			if self.peek_word() == "move" { is_var += 2 }
+			if self.peek_word() == "hold" { is_var += 4 }
 			self.pos += 1
 		}
 
