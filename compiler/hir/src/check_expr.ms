@@ -6566,6 +6566,27 @@ fn check_declared_method_call(
 		recv_arg = check_var_expr(cx, ast, recv_ast, rty, "self", span.clone())
 	}
 
+	saved_self_locals := cx.locals.clone()
+
+	if recv_arg != HIR_NONE and argc_m < fn_info.param_names.length() - 1 {
+		rtag := cx.hir.tag(recv_arg)
+
+		if rtag == HK_LOCAL_GET or rtag == HK_LOCAL_ADDR {
+			cx.locals["self"] = cx.hir.lhs(recv_arg)
+		} else if recv_def == HIR_NONE {
+			temp_id := cx.declare_temp(f"__recv_{cx.hir.tags.length()}", rty, false)
+			recv_def = cx.hir.add_node(
+				HK_LOCAL_DEF,
+				TY_VOID,
+				temp_id,
+				recv_arg,
+				span.clone(),
+			)
+			recv_arg = cx.hir.add_node(HK_LOCAL_GET, rty, temp_id, 0, span.clone())
+			cx.locals["self"] = temp_id
+		}
+	}
+
 	res := resolve_call_args(
 		cx,
 		ast,
@@ -6581,6 +6602,8 @@ fn check_declared_method_call(
 		f_decl,
 		false,
 	)
+	cx.locals = saved_self_locals
+
 	rest := res.args
 	hir_ex := cx.hir.push_extra((1 + rest.length()).to_uint32() or 0)
 	_r0 := cx.hir.push_extra(recv_arg)
@@ -7312,12 +7335,81 @@ fn check_member_call(
 			)
 			cx.expected_enum = TY_ERROR
 
-			var ftys = cx.hir.enums[enum_idx(known)].case_field_types[cidx].clone()
+			en_k := cx.hir.enums[enum_idx(known)]
+			var ftys = en_k.case_field_types[cidx].clone()
+			flat_off := if cidx < en_k.case_flat_offsets.length() {
+				en_k.case_flat_offsets[cidx].to_int()
+			} else {
+				0
+			}
+			fnames := (0..ftys.length()).map(
+				fi => if flat_off + fi < en_k.flat_field_names.length() {
+					en_k.flat_field_names[flat_off + fi].clone()
+				} else {
+					""
+				}
+			)
+			var ordered_ast = List[UInt32]()
+			var has_named = false
+
+			for ai in 0..argc {
+				if ast.tag(ast.extra[ex + 1 + ai]) == NK_NAMED_ARG {
+					has_named = true
+					break
+				}
+			}
+
+			if has_named and not fnames.is_empty() and argc <= fnames.length() {
+				var used = List[Bool]()
+
+				for _fi in 0..fnames.length() {
+					ordered_ast.append(AST_NONE)
+					used.append(false)
+				}
+
+				var pos_args = List[UInt32]()
+
+				for ai in 0..argc {
+					raw_a := ast.extra[ex + 1 + ai]
+
+					if ast.tag(raw_a) == NK_NAMED_ARG {
+						aname := ast.strings.get(ast.lhs(raw_a))
+						var matched = -1
+
+						for fi in 0..fnames.length() {
+							if fnames[fi] == aname {
+								matched = fi
+								break
+							}
+						}
+
+						if matched >= 0 and not used[matched] {
+							ordered_ast[matched] = ast.rhs(raw_a)
+							used[matched] = true
+						}
+					} else {
+						pos_args.append(raw_a)
+					}
+				}
+
+				var pi = 0
+
+				for fi in 0..fnames.length() {
+					if not used[fi] and pi < pos_args.length() {
+						ordered_ast[fi] = pos_args[pi]
+						used[fi] = true
+						pi += 1
+					}
+				}
+			}
+
 			var args = List[UInt32]()
 
 			for ai in 0..argc {
 				raw_a := ast.extra[ex + 1 + ai]
-				val_a := if ast.tag(raw_a) == NK_NAMED_ARG {
+				val_a := if ai < ordered_ast.length() and ordered_ast[ai] != AST_NONE {
+					ordered_ast[ai]
+				} else if ast.tag(raw_a) == NK_NAMED_ARG {
 					ast.rhs(raw_a)
 				} else {
 					raw_a

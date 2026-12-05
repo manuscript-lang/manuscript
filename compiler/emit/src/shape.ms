@@ -141,9 +141,12 @@ export fn llvm_ty(module MirModule, ty UInt32) String {
 	}
 
 	if is_boxed_opt(module, ty) { return "ptr" }
+
 	if ty >= MIR_TY_NULLABLE_BASE {
-		return f"\{ i1, {llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)} \}"
+		inner := ty - MIR_TY_NULLABLE_BASE
+		return f"\{ i1, {if inner == MIR_TY_VOID { "i8" } else { llvm_ty(module, inner) }} \}"
 	}
+
 	if ty >= MIR_TY_FN_BASE { return "{ ptr, ptr }" }
 
 	if ty >= MIR_TY_PROMISE_BASE {
