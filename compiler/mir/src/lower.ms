@@ -4039,7 +4039,9 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_IF {
 		cond_mark := self.pend_local.length()
 		cond := self.lower_expr(hir, hir.lhs(node))
-		self.drop_temps(hir, cond_mark, span.clone())
+		if ty == TY_VOID {
+			self.drop_temps(hir, cond_mark, span.clone())
+		}
 
 		ex := hir.rhs(node).to_int()
 		then_node := hir.extra[ex]

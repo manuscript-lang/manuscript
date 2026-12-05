@@ -5583,6 +5583,8 @@ fn check_if_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		}
 
 		saved_l := cx.locals.clone()
+		cx.scope_locals.append([])
+
 		b_loc := cx.declare_local(bname, inner_ty, bmut)
 		b_def := cx.hir.add_node(
 			HK_LOCAL_DEF,
@@ -5600,6 +5602,7 @@ fn check_if_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		}
 
 		then_body := check_block(cx, ast, then_ast)
+		b_frame := cx.scope_locals.pop() or []
 		cx.locals = saved_l
 
 		var then_stmts = [b_def, then_body]
@@ -5608,6 +5611,14 @@ fn check_if_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 			_pw := cx.writebacks.pop()
 			_pl := cx.writeback_loops.pop()
 			then_stmts.append(wb)
+		} else if not hir_ends_early(cx, then_body) {
+			var fi = b_frame.length() - 1
+
+			while fi >= 0 {
+				cs := cx.emit_close_for_local(b_frame[fi], span.clone())
+				if cs != HIR_NONE { then_stmts.append(cs) }
+				fi -= 1
+			}
 		}
 
 		tex := cx.hir.push_extra(then_stmts[0])
@@ -7694,6 +7705,8 @@ fn check_match_arms(
 		pat_ast := ast.extra[ex + 1 + ai * 2]
 		body_ast := ast.extra[ex + 1 + ai * 2 + 1]
 		saved_locals := cx.locals.clone()
+		cx.scope_locals.append([])
+
 		var ptag = ast.tag(pat_ast)
 		var arm_mark = -1
 
@@ -8026,6 +8039,7 @@ fn check_match_arms(
 			)
 		}
 
+		arm_frame := cx.scope_locals.pop() or []
 		cx.locals = saved_locals
 		if arm_mark >= 0 {
 			cx.hir.diags = (0..cx.hir.diags.length()).filter(
@@ -8083,6 +8097,79 @@ fn check_match_arms(
 					"MS3001",
 					f"expected {type_show(cx.hir, res_ty)}, found {type_show(cx.hir, bty)}",
 				)
+			}
+		}
+
+		if not arm_frame.is_empty() and not hir_ends_early(cx, body_hir) {
+			var arm_closes = List[UInt32]()
+			var fi = arm_frame.length() - 1
+
+			while fi >= 0 {
+				cs := cx.emit_close_for_local(arm_frame[fi], ast.span(body_ast).clone())
+				if cs != HIR_NONE { arm_closes.append(cs) }
+				fi -= 1
+			}
+
+			if not arm_closes.is_empty() {
+				if discard_value or bty == TY_VOID or bty == TY_NEVER {
+					cex := cx.hir.push_extra(body_hir)
+					for cs in arm_closes {
+						_p := cx.hir.push_extra(cs)
+					}
+					body_hir = cx.hir.add_node(
+						HK_BLOCK,
+						TY_VOID,
+						cex,
+						(
+							1
+							+ arm_closes.length()
+						).to_uint32() or 0,
+						ast.span(body_ast).clone(),
+					)
+				} else {
+					vloc := cx.declare_temp(
+						f"__mv_{cx.local_names.length()}",
+						bty,
+						false,
+					)
+					vdef := cx.hir.add_node(
+						HK_LOCAL_DEF,
+						bty,
+						vloc,
+						body_hir,
+						ast.span(body_ast).clone(),
+					)
+					vget := cx.hir.add_node(
+						HK_LOCAL_GET,
+						bty,
+						vloc,
+						0,
+						ast.span(body_ast).clone(),
+					)
+					vst := cx.hir.add_node(
+						HK_EXPR_STMT,
+						TY_VOID,
+						vget,
+						0,
+						ast.span(body_ast).clone(),
+					)
+					cex := cx.hir.push_extra(vdef)
+					for cs in arm_closes {
+						_p := cx.hir.push_extra(cs)
+					}
+
+					_pv := cx.hir.push_extra(vst)
+					body_hir = cx.hir.add_node(
+						HK_BLOCK,
+						bty,
+						cex,
+						(
+							2
+							+ arm_closes.length()
+						).to_uint32() or 0,
+						ast.span(body_ast).clone(),
+					)
+				}
 			}
 		}
 

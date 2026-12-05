@@ -212,6 +212,8 @@ export type Flow {
 	// `HK_FIELD_GET` nodes that move a non-copy field out of a fresh struct temporary
 	// (the remaining fields of the temporary are closed/dropped in place).
 	temp_field_moves Set[UInt32] = Set[UInt32]()
+	// By local: its type has a `close()` method (directly or transitively).
+	has_close List[Bool] = []
 }
 
 // The block control reaches by returning; it has no events.
@@ -2203,6 +2205,9 @@ export fn build(
 			List[UInt32](),
 			func.local_types.map(t => -1),
 			func.local_types.map(t => -1),
+			has_close: func.local_types.map(
+				t => type_has_close(hir, close_st, t, 0)
+			),
 		),
 		cur: 0,
 		scopes: List[List[UInt32]](),
