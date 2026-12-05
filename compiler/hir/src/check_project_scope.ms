@@ -50,6 +50,20 @@ export fn module_scope(
 		scope.structs["Error"] = error_ty - TY_STRUCT_BASE
 	}
 
+	for j in 0..graph.modules.length() {
+		if not graph.modules[j].is_stdlib { continue }
+		if not graph.modules[j].path.ends_with(
+			"collections/collections.ms"
+		) { continue }
+
+		for pname in ["MapEntry", "ListEntry"] {
+			if scope.structs.get(pname) == null {
+				sid := mod_structs[j].get(pname)
+				if sid != null { scope.structs[pname.clone()] = sid }
+			}
+		}
+	}
+
 	for imp in mod.ast.imports() {
 		dep := mod.spec_to_dep.get(imp.path)
 		if dep == null { continue }

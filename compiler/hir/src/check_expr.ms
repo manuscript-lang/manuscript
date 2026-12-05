@@ -82,6 +82,7 @@ import (
 	HK_CMP_GE,
 	HK_CMP_LT,
 	HK_CONTINUE,
+	HK_DIV_CHECKED,
 	HK_ENUM_INIT,
 	HK_EXPR_STMT,
 	HK_FIELD_ADDR,
@@ -119,6 +120,7 @@ import (
 	HK_MAP_NEW,
 	HK_MAP_SET,
 	HK_MATCH,
+	HK_MUL_CHECKED,
 	HK_NEG_CHECKED,
 	HK_NOT,
 	HK_NULL,
@@ -137,6 +139,7 @@ import (
 	HK_STR_CONCAT,
 	HK_STR_FIND_CHAR,
 	HK_STR_LIT,
+	HK_SUB_CHECKED,
 	HK_TRY,
 	HK_VALUE_CLONE,
 	HK_WHILE,
@@ -199,11 +202,15 @@ import (
 	struct_idx from "./types.ms",
 	AST_NONE,
 	Ast,
+	BOP_ADD,
 	BOP_AND,
+	BOP_DIV,
 	BOP_EQ,
+	BOP_MUL,
 	BOP_NE,
 	BOP_OR,
 	BOP_RANGE,
+	BOP_SUB,
 	NK_ASSIGN,
 	NK_ASSIGN_TARGET,
 	NK_BINARY,
@@ -3936,9 +3943,21 @@ fn infer_generic_struct(
 		if ft_node == AST_NONE { continue }
 
 		val_tag := call_ast.tag(val_a)
+		var skip_lambda = false
+
+		if val_tag == NK_LAMBDA {
+			lex := call_ast.lhs(val_a).to_int()
+			lpcount := call_ast.extra[lex].to_int()
+			lhas_types := (
+				lex + 1 + lpcount < call_ast.extra.length()
+				and call_ast.extra[lex + 1 + lpcount] == 1
+			)
+			skip_lambda = not lhas_types and lpcount > 0
+		}
+
 		if (
 			val_tag == NK_NULL_LIT
-			or val_tag == NK_LAMBDA
+			or skip_lambda
 			or (val_tag == NK_LIST_LIT and call_ast.rhs(val_a) == 0)
 			or (val_tag == NK_MAP_LIT and call_ast.rhs(val_a) == 0)
 		) {
@@ -5001,7 +5020,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if tag == NK_WHILE {
 		cond := check_expr(cx, ast, ast.lhs(node))
 		cty := cx.hir.ty(cond)
-		if cty != TY_ERROR and cty != TY_BOOL {
+		if cty != TY_ERROR and cty != TY_BOOL and cty != TY_NEVER {
 			cx.report(
 				ast.span(ast.lhs(node)).clone(),
 				"MS3001",
@@ -5885,7 +5904,7 @@ fn check_if_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 
 	cond := check_expr(cx, ast, cond_ast)
 	cty := cx.hir.ty(cond)
-	if cty != TY_ERROR and cty != TY_BOOL {
+	if cty != TY_ERROR and cty != TY_BOOL and cty != TY_NEVER {
 		cx.report(
 			ast.span(cond_ast).clone(),
 			"MS3001",
@@ -6236,6 +6255,26 @@ fn check_builtin_method_call(
 				} else if (mname == "fold" and ai == 1 and not margs.is_empty()) {
 					acc_t := cx.hir.ty(margs[0])
 					exp_fn = cx.intern_fn_ty([acc_t, ety], acc_t)
+				} else if (
+					(
+						(
+							(
+								mname == "append"
+								or mname == "prepend"
+							)
+							and ai == 0
+						)
+						or (
+							(
+								mname == "insert"
+								or mname == "set"
+							)
+							and ai == 1
+						)
+					)
+					and is_fn_context(ety)
+				) {
+					exp_fn = ety
 				}
 			} else if is_result_ty(rty) {
 				ok_ty := cx.result_ok(rty)
@@ -6258,6 +6297,12 @@ fn check_builtin_method_call(
 					exp_fn = cx.intern_fn_ty([kt, vt], TY_VOID)
 				} else if mname == "all" or mname == "any" {
 					exp_fn = cx.intern_fn_ty([kt, vt], TY_BOOL)
+				} else if (
+					(mname == "add" or mname == "set")
+					and ai == 1
+					and is_fn_context(vt)
+				) {
+					exp_fn = vt
 				} else if mname == "update" and ai == 2 {
 					exp_fn = cx.intern_fn_ty([vt], vt)
 				}
@@ -9443,6 +9488,85 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 		return check_map_lit(cx, ast, node, expected, ast.span(node).clone())
 	}
 
+	if is_nullable_ty(expected) and ast.tag(node) != NK_NULL_LIT {
+		inner := nullable_inner(expected)
+
+		if is_int_type(inner) or is_float_type(inner) {
+			ntag := ast.tag(node)
+			if (
+				ntag == NK_INT_LIT
+				or ntag == NK_FLOAT_LIT
+				or ntag == NK_UNARY
+				or ntag == NK_BINARY
+			) {
+				return check_expr_expected(cx, ast, node, inner)
+			}
+		}
+	}
+
+	if (is_int_type(expected) or is_float_type(expected)) and ast.tag(
+		node
+	) == NK_UNARY {
+		uop := ast.lhs(node)
+
+		if uop == UOP_POS {
+			inner_h := check_expr_expected(cx, ast, ast.rhs(node), expected)
+			return coerce_expr(cx, inner_h, expected, ast.span(node).clone())
+		}
+
+		if uop == UOP_NEG and ast.tag(ast.rhs(node)) != NK_INT_LIT {
+			inner_h := check_expr_expected(cx, ast, ast.rhs(node), expected)
+			coerced := coerce_expr(cx, inner_h, expected, ast.span(node).clone())
+			return cx.hir.add_node(
+				HK_NEG_CHECKED,
+				expected,
+				coerced,
+				0,
+				ast.span(node).clone(),
+			)
+		}
+	}
+
+	if expected == TY_FLOAT32 and ast.tag(node) == NK_BINARY {
+		bop := ast.lhs(node)
+
+		if bop >= BOP_ADD and bop <= BOP_DIV {
+			bex := ast.rhs(node).to_int()
+			lh := coerce_expr(
+				cx,
+				check_expr_expected(
+					cx,
+					ast,
+					ast.extra[bex],
+					TY_FLOAT32,
+				),
+				TY_FLOAT32,
+				ast.span(ast.extra[bex]).clone(),
+			)
+			rh := coerce_expr(
+				cx,
+				check_expr_expected(
+					cx,
+					ast,
+					ast.extra[bex + 1],
+					TY_FLOAT32,
+				),
+				TY_FLOAT32,
+				ast.span(ast.extra[bex + 1]).clone(),
+			)
+			hk := if bop == BOP_ADD {
+				HK_ADD_CHECKED
+			} else if bop == BOP_SUB {
+				HK_SUB_CHECKED
+			} else if bop == BOP_MUL {
+				HK_MUL_CHECKED
+			} else {
+				HK_DIV_CHECKED
+			}
+			return cx.hir.add_node(hk, TY_FLOAT32, lh, rh, ast.span(node).clone())
+		}
+	}
+
 	if expected == TY_UINT64 and ast.tag(node) == NK_INT_LIT {
 		val := ast.ints[ast.lhs(node).to_int()]
 		id := cx.hir.add_int(val)
@@ -9828,6 +9952,7 @@ fn resolve_call_args(
 				not cx.has_error_ty(aty)
 				and not cx.has_error_ty(pty)
 				and aty != pty
+				and aty != TY_NEVER
 				and (
 					not cx.iface_types.contains(pty)
 					or shape_gap(cx, aty, pty) != null
