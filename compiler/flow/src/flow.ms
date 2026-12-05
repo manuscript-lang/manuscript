@@ -1282,16 +1282,36 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		} else {
 			NO_PLACE
 		}
+		valued := self.hir.ty(id) != TY_VOID
+		ex := rhs.to_int()
+		var has_real_bind = false
+		var scan = ex + 1
+
+		for _arm in 0..self.hir.extra[ex].to_int() {
+			bc := self.hir.extra[scan + 2].to_int()
+
+			for b in 0..bc {
+				bound := self.hir.extra[scan + 3 + b * 2]
+				if (
+					bound.to_int() < self.func.local_names.length()
+					and self.func.local_names[bound.to_int()] != "_"
+				) {
+					has_real_bind = true
+				}
+			}
+
+			scan += 4 + bc * 2
+		}
+
 		if (
-			scrut != NO_PLACE
+			has_real_bind
+			and scrut != NO_PLACE
 			and scrut == scrut_root
 			and self.flow.temps[scrut_root.to_int()]
 		) {
 			self.flow.match_binds[scrut_root.to_int()] = true
 		}
 
-		valued := self.hir.ty(id) != TY_VOID
-		ex := rhs.to_int()
 		var at = ex + 1
 		join := self.new_block()
 		start := self.cur
@@ -1319,7 +1339,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				fidx := self.hir.extra[at + 3 + b * 2 + 1]
 				self.declare(bound)
 
-				if scrut != NO_PLACE and not self.flow.copies[bound.to_int()] {
+				is_wild := (
+					bound.to_int() < self.func.local_names.length()
+					and self.func.local_names[bound.to_int()] == "_"
+				)
+
+				if (
+					not is_wild
+					and scrut != NO_PLACE
+					and not self.flow.copies[bound.to_int()]
+				) {
 					if can_bind { self.flow.match_binds[bound.to_int()] = true }
 
 					src := if can_bind and bc > 1 {
@@ -2383,6 +2412,7 @@ fn local_promise_calls(hir HirModule, func HirFunc) Set[UInt32] {
 	if func.body == HIR_NONE { return out }
 
 	var promise_defs = Map[UInt32, UInt32]()
+	var promise_lists = Map[UInt32, List[UInt32]]()
 	var escaped = Set[UInt32]()
 	var stack = [func.body]
 
@@ -2491,7 +2521,30 @@ fn local_promise_calls(hir HirModule, func HirFunc) Set[UInt32] {
 			continue
 		}
 
-		if tag == HK_LIST_APPEND or tag == HK_PTR_STORE {
+		if tag == HK_LIST_APPEND {
+			pcall := unwrap_promise_hk_call(hir, rhs)
+
+			if (
+				pcall != HIR_NONE
+				and lhs != HIR_NONE
+				and (
+					hir.tag(lhs) == HK_LOCAL_ADDR
+					or hir.tag(lhs) == HK_LOCAL_GET
+				)
+			) {
+				lid := hir.lhs(lhs)
+				var calls = (promise_lists.get(lid) or List[UInt32]()).clone()
+				calls.append(pcall)
+				promise_lists[lid] = calls
+			}
+
+			mark_local_if_get(hir, rhs, escaped)
+			stack.append(lhs)
+			stack.append(rhs)
+			continue
+		}
+
+		if tag == HK_PTR_STORE {
 			mark_local_if_get(hir, rhs, escaped)
 			stack.append(lhs)
 			stack.append(rhs)
@@ -2537,6 +2590,11 @@ fn local_promise_calls(hir HirModule, func HirFunc) Set[UInt32] {
 					hir.funcs[callee].name.ends_with("__wait")
 					or hir.funcs[callee].name.ends_with("__close")
 					or hir.funcs[callee].name.ends_with(".wait")
+					or hir.funcs[callee].name.contains("__wait_all")
+					or hir.funcs[callee].name.contains("__wait_any")
+					or hir.funcs[callee].name.contains(
+						"__wait_first"
+					)
 				)
 			)
 
@@ -2578,7 +2636,20 @@ fn local_promise_calls(hir HirModule, func HirFunc) Set[UInt32] {
 	for lid in promise_defs.keys() {
 		if not escaped.contains(lid) {
 			pcall := promise_defs.get(lid) or HIR_NONE
-			if pcall != HIR_NONE { out.add(pcall) }
+			if pcall != HIR_NONE {
+				out.add(pcall)
+			}
+		}
+	}
+
+	for lid in promise_lists.keys() {
+		if not escaped.contains(lid) {
+			calls := promise_lists.get(lid)
+			if calls != null {
+				for pcall in calls {
+					out.add(pcall)
+				}
+			}
 		}
 	}
 

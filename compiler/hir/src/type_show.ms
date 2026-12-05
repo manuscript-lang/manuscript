@@ -102,20 +102,21 @@ export fn type_show(hir HirModule, ty UInt32) String {
 	if is_fn_ty(ty) {
 		i := fn_ty_idx(ty)
 		vars := hir.fn_sig_param_vars[i]
-		modes := if i < hir.fn_sig_param_modes.length() {
-			hir.fn_sig_param_modes[i]
-		} else {
-			List[UInt32]()
-		}
+		has_modes := i < hir.fn_sig_param_modes.length()
 		shown := hir.fn_sig_params[i]
 		var params List[String] = []
 
 		for k in 0..shown.length() {
+			mode := if has_modes and k < hir.fn_sig_param_modes[i].length() {
+				hir.fn_sig_param_modes[i][k]
+			} else {
+				0
+			}
 			mark := if k < vars.length() and vars[k] {
 				"var "
-			} else if k < modes.length() and modes[k] == 1 {
+			} else if mode == 1 {
 				"move "
-			} else if k < modes.length() and modes[k] == 2 {
+			} else if mode == 2 {
 				"hold "
 			} else {
 				""
