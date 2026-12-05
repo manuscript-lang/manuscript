@@ -1786,8 +1786,10 @@ fn OwnChecker.native_view_op(node UInt32) String {
 	if tag == HK_STR_LINES { return "lines" }
 	if tag == HK_MAP_KEYS { return "keys" }
 	if tag == HK_MAP_VALUES { return "values" }
-	if (tag == HK_BLOCK and self.block_first_temp_init(node, "__lsl_s_") != HIR_NONE) {
-		return "slice"
+
+	if tag == HK_BLOCK {
+		sl := self.block_first_temp_init(node, "__lsl_s_")
+		if sl != HIR_NONE and is_list_ty(self.hir.ty(sl)) { return "slice" }
 	}
 
 	if tag == HK_CALL {
@@ -1831,8 +1833,12 @@ fn is_lent_collection_op(op String) Bool => (
 // The receiver expression borrowed by a native view operation.
 fn OwnChecker.native_view_src(node UInt32) UInt32 {
 	tag := self.hir.tag(node)
+
 	if tag == HK_BLOCK {
-		return self.block_first_temp_init(node, "__lsl_s_")
+		sl := self.block_first_temp_init(node, "__lsl_s_")
+		if sl != HIR_NONE and is_list_ty(self.hir.ty(sl)) { return sl }
+
+		return HIR_NONE
 	}
 
 	if tag == HK_CALL {
