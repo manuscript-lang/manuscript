@@ -6,8 +6,20 @@ import (
 
 	declare_internal_sig, has_sret, same_abi_ty, type_layout from "./cl_abi.ms",
 	ClDataTable, emit_static_data from "./cl_data.ms",
+	CL_F32,
+	CL_F64,
+	CL_FGT,
+	CL_FLT,
+	CL_I16,
+	CL_I32,
 	CL_I64,
+	CL_I8,
 	CL_LOCAL,
+	CL_NOTRAP_ALIGNED,
+	CL_SGT,
+	CL_SLT,
+	CL_UGT,
+	CL_ULT,
 	ms_cl_block_new,
 	ms_cl_block_param,
 	ms_cl_call,
@@ -20,6 +32,7 @@ import (
 	ms_cl_enter,
 	ms_cl_entry,
 	ms_cl_error,
+	ms_cl_fcmp,
 	ms_cl_fill,
 	ms_cl_finish,
 	ms_cl_fn_begin,
@@ -29,12 +42,16 @@ import (
 	ms_cl_fn_new,
 	ms_cl_free,
 	ms_cl_func_name,
+	ms_cl_icmp,
+	ms_cl_iconst,
 	ms_cl_jump,
 	ms_cl_last_error,
 	ms_cl_load,
+	ms_cl_load_mem,
 	ms_cl_new,
 	ms_cl_ret,
-	ms_cl_seal_all from "./cl_ffi.ms",
+	ms_cl_seal_all,
+	ms_cl_select from "./cl_ffi.ms",
 	emit_cl_glue_funcs from "./cl_glue.ms",
 	ClFnCx,
 	alloc_slot_addr,
@@ -56,11 +73,21 @@ import (
 	rt_declare,
 	sort_thunk from "./cl_rt.ms",
 	define_tables from "./cl_tables.ms",
+	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
+	MIR_TY_FLOAT32,
+	MIR_TY_FLOAT64,
 	MIR_TY_INT,
+	MIR_TY_INT16,
+	MIR_TY_INT32,
+	MIR_TY_INT8,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
+	MIR_TY_UINT16,
+	MIR_TY_UINT32,
+	MIR_TY_UINT64,
+	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MOP_LIST_SORT_CMP,
 	MOP_STR_SCALAR_AT,
@@ -139,6 +166,91 @@ fn emit_iface_thunks(
 				)
 				_r := ms_cl_call(b, vfn, [self_ptr, sret_p], 0)
 				ms_cl_ret(b, empty)
+			} else if (
+				mname == "compare"
+				and mf.param_count == 2
+				and mf.ret_type == MIR_TY_INT
+				and mf.local_types[1] == MIR_TY_STRUCT_BASE + vt.isid
+				and (
+					vt.cty == MIR_TY_INT
+					or vt.cty == MIR_TY_INT8
+					or vt.cty == MIR_TY_INT16
+					or vt.cty == MIR_TY_INT32
+					or vt.cty == MIR_TY_UINT8
+					or vt.cty == MIR_TY_UINT16
+					or vt.cty == MIR_TY_UINT32
+					or vt.cty == MIR_TY_UINT64
+					or vt.cty == MIR_TY_BOOL
+					or vt.cty == MIR_TY_FLOAT32
+					or vt.cty == MIR_TY_FLOAT64
+					or vt.cty == MIR_TY_STRING
+				)
+			) {
+				other_iface_p := ms_cl_block_param(b, ent, p_off + 1)
+				other_ptr := ms_cl_load_mem(
+					b,
+					CL_I64,
+					CL_NOTRAP_ALIGNED,
+					other_iface_p,
+					0,
+				)
+
+				if vt.cty == MIR_TY_STRING {
+					cfn := rt_declare(
+						rt,
+						"msrt_string_compare",
+						[CL_I64, CL_I64],
+						CL_I64,
+					)
+					rets := ms_cl_call(b, cfn, [self_ptr, other_ptr], 1)
+					ms_cl_ret(b, rets)
+				} else if vt.cty == MIR_TY_FLOAT32 or vt.cty == MIR_TY_FLOAT64 {
+					fty := if vt.cty == MIR_TY_FLOAT32 { CL_F32 } else { CL_F64 }
+					va := ms_cl_load_mem(b, fty, CL_NOTRAP_ALIGNED, self_ptr, 0)
+					vb := ms_cl_load_mem(b, fty, CL_NOTRAP_ALIGNED, other_ptr, 0)
+					lt := ms_cl_fcmp(b, CL_FLT, va, vb)
+					gt := ms_cl_fcmp(b, CL_FGT, va, vb)
+					g1 := ms_cl_select(
+						b,
+						gt,
+						ms_cl_iconst(b, CL_I64, 1),
+						ms_cl_iconst(b, CL_I64, 0),
+					)
+					res := ms_cl_select(b, lt, ms_cl_iconst(b, CL_I64, -1), g1)
+					ms_cl_ret(b, [res])
+				} else {
+					ity := if (
+						vt.cty == MIR_TY_INT8
+						or vt.cty == MIR_TY_UINT8
+						or vt.cty == MIR_TY_BOOL
+					) {
+						CL_I8
+					} else if vt.cty == MIR_TY_INT16 or vt.cty == MIR_TY_UINT16 {
+						CL_I16
+					} else if vt.cty == MIR_TY_INT32 or vt.cty == MIR_TY_UINT32 {
+						CL_I32
+					} else {
+						CL_I64
+					}
+					is_signed := (
+						vt.cty == MIR_TY_INT
+						or vt.cty == MIR_TY_INT8
+						or vt.cty == MIR_TY_INT16
+						or vt.cty == MIR_TY_INT32
+					)
+					va := ms_cl_load_mem(b, ity, CL_NOTRAP_ALIGNED, self_ptr, 0)
+					vb := ms_cl_load_mem(b, ity, CL_NOTRAP_ALIGNED, other_ptr, 0)
+					lt := ms_cl_icmp(b, if is_signed { CL_SLT } else { CL_ULT }, va, vb)
+					gt := ms_cl_icmp(b, if is_signed { CL_SGT } else { CL_UGT }, va, vb)
+					g1 := ms_cl_select(
+						b,
+						gt,
+						ms_cl_iconst(b, CL_I64, 1),
+						ms_cl_iconst(b, CL_I64, 0),
+					)
+					res := ms_cl_select(b, lt, ms_cl_iconst(b, CL_I64, -1), g1)
+					ms_cl_ret(b, [res])
+				}
 			} else if vt.cty >= MIR_TY_STRUCT_BASE and vt.cty < MIR_TY_ENUM_BASE {
 				cs_name := module.structs[(vt.cty - MIR_TY_STRUCT_BASE).to_int()].name
 				cfi := find_concrete_method(module, f"{cs_name}__{mname}")
@@ -174,6 +286,30 @@ fn emit_iface_thunks(
 										pi.to_uint32()
 										or 0
 									),
+								)
+							)
+						} else if (
+							pi < mf.param_count.to_int()
+							and mf.local_types[
+								pi
+							] == MIR_TY_STRUCT_BASE + vt.isid
+							and cpty == vt.cty
+						) {
+							iface_p := ms_cl_block_param(
+								b,
+								ent,
+								p_off + (
+									pi.to_uint32()
+									or 0
+								),
+							)
+							cargs.append(
+								ms_cl_load_mem(
+									b,
+									CL_I64,
+									CL_NOTRAP_ALIGNED,
+									iface_p,
+									0,
 								)
 							)
 						} else {
