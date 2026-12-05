@@ -58,7 +58,7 @@ export fn native_sigs_alloc() List[NativeSig] {
 			[NS_VALUE, NS_STR_MUT],
 			false,
 			"",
-			"big",
+			"big integer",
 			"",
 			false,
 			false,
