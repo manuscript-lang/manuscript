@@ -598,6 +598,15 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 		at := op.name.last_index_of("__") or 0
 		mname := op.name.slice(at + 2, op.name.length())
 		found := cx.lookup_method_fn(actual, mname)
+		if (
+			(is_list_ty(actual) or is_map_ty(actual) or is_set_ty(actual))
+			and (
+				member_names(cx, actual).contains(mname)
+				or builtin_has_method(cx, actual, mname)
+			)
+		) {
+			continue
+		}
 
 		if found == null or found.to_int() >= cx.hir.funcs.length() {
 			if (

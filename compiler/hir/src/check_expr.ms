@@ -1617,11 +1617,15 @@ fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
 			or fname == "to_float"
 			or fname == "to_float32"
 			or fname == "to_string"
+			or fname == "to_decimal"
+			or fname == "to_hex"
+			or fname == "to_binary"
 			or fname == "abs"
 			or fname == "sign"
 		) {
 			return List[UInt32]()
 		}
+		if fname == "to_string_radix" { return [TY_INT] }
 		if fname == "min" or fname == "max" or fname == "compare" {
 			return [tty]
 		}
