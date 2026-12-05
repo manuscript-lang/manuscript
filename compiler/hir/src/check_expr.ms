@@ -9567,11 +9567,45 @@ export fn caller_default_text(
 		line_start = starts[i].to_int()
 	}
 
-	path := cx.hir.source_files[file]
-	if is_frame { return f"{path}:{line} in {cx.current_fn}" }
+	path := caller_display_file(cx.hir.source_files[file])
+	if is_frame { return f"{path}:{line} in {caller_display_fn(cx.current_fn)}" }
 
 	col := span.start.to_int() - line_start + 1
 	return f"{path}:{line}:{col}"
+}
+
+fn caller_display_file(path String) String {
+	if path.starts_with("@std/") { return path.clone() }
+
+	bs := path.as_bytes()
+	var last = -1
+
+	for i in 0..bs.length() {
+		b := bs[i]
+		if b == 47 or b == 92 { last = i }
+	}
+
+	if last >= 0 and last + 1 < bs.length() {
+		return path.slice(last + 1, bs.length()).clone()
+	}
+
+	return path.clone()
+}
+
+fn caller_display_fn(name String) String {
+	bs := name.as_bytes()
+
+	if bs.length() > 3 and bs[0] == 109 {
+		var i = 1
+		while i < bs.length() and bs[i] >= 48 and bs[i] <= 57 {
+			i += 1
+		}
+		if (i > 1 and i + 2 <= bs.length() and bs[i] == 95 and bs[i + 1] == 95) {
+			return name.slice(i + 2, bs.length()).clone()
+		}
+	}
+
+	return name.clone()
 }
 
 fn eval_lazy_default(
@@ -9971,7 +10005,7 @@ fn resolve_call_args(
 			if aty == TY_ERROR or aty == TY_VOID { continue }
 			if cx.hir.tag(out[s]) == HK_LOCAL_GET { continue }
 
-			pl := cx.declare(f"__ao_{cx.hir.tags.length()}", aty, false, false, false)
+			pl := cx.declare_temp(f"__ao_{cx.hir.tags.length()}", aty, false)
 			pre.append(
 				cx.hir.add_node(
 					HK_LOCAL_DEF,
