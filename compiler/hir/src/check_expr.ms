@@ -7868,7 +7868,7 @@ fn check_match_arms(
 		var body_hir = HIR_NONE
 
 		if ast.tag(body_ast) == NK_BLOCK {
-			body_hir = check_block(cx, ast, body_ast)
+			body_hir = check_block(cx, ast, body_ast, not discard_value)
 		} else {
 			st_h := check_stmt(cx, ast, body_ast)
 			bex := cx.hir.push_extra(st_h)

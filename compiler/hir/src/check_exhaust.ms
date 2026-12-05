@@ -212,6 +212,8 @@ export fn check_match_exhaustiveness(
 				continue
 			}
 
+			if is_wildcard_pattern(ast, pattern) { return }
+
 			if tag == NK_IDENT {
 				name := pattern_name(ast, pattern)
 
@@ -219,8 +221,6 @@ export fn check_match_exhaustiveness(
 					has_true = true
 				} else if name == "false" {
 					has_false = true
-				} else if name == "_" {
-					return
 				}
 			}
 		}
