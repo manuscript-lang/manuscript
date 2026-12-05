@@ -11,6 +11,7 @@ import (
 	dirname, join, normalize from "@std/os/path.ms",
 
 	Package, attach_packages, verify_file from "./attach.ms",
+	embed_module_path, generate_embed_module from "./embed.ms",
 	Manifest, find_enclosing_manifest, load_manifest from "./manifest.ms",
 	read_manifest from "./package_manifest.ms",
 	find_stdlib_root, resolve_stdlib_import from "./stdlib.ms",
@@ -105,6 +106,7 @@ type LoadState {
 	manifests Map[String, Manifest]
 	packages List[Package]
 	errors List[ManifestProblem]
+	embed_sources Map[String, String] = Map[String, String]()
 }
 
 // The manifest of `file` with the dependencies its packages add.
@@ -243,6 +245,31 @@ fn resolve_import_spec(
 	if m == null { return null }
 
 	if slash == null {
+		embed_dir := m.embeds.get(spec)
+
+		if embed_dir != null {
+			vpath := embed_module_path(m.root_dir, spec)
+
+			if state.embed_sources.get(vpath) == null {
+				gen := generate_embed_module(spec, embed_dir)
+
+				if gen.is_error() {
+					state.errors.append(
+						ManifestProblem(
+							m.manifest_path.clone(),
+							gen.err().message.clone(),
+							0,
+						)
+					)
+					state.embed_sources.add(vpath.clone(), "")
+				} else {
+					state.embed_sources.add(vpath.clone(), gen.get())
+				}
+			}
+
+			return vpath
+		}
+
 		dep_target := m.deps.get(spec)
 		if dep_target == null { return null }
 
@@ -419,7 +446,11 @@ fn load_project_opts(
 		for p in wave {
 			id := path_to_id.get(p) or 0
 			p_copy := p.clone()
-			overlay_copy := overlay.clone()
+			var overlay_copy = overlay.clone()
+			embed_src := state.embed_sources.get(p)
+			if embed_src != null {
+				overlay_copy.add(p.clone(), embed_src.clone())
+			}
 			tasks.append(
 				promise(
 					() => parse_file_worker(
