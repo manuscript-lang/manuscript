@@ -515,6 +515,16 @@ fn resolve_views(flow Flow) Facts {
 									]
 								)
 							)
+							or (
+								into < flow.has_close.length()
+								and flow.has_close[into]
+								and (
+									whole
+									or not flow.parts_kept[
+										owner.to_int()
+									]
+								)
+							)
 						)
 					}
 				)
