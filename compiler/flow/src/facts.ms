@@ -73,6 +73,8 @@ fn set_below(flow Flow, var state List[UInt8], place UInt32, to UInt8) Void {
 export fn step(
 	flow Flow,
 	taken Map[UInt32, Bool],
+	alias List[UInt32],
+	soft List[Bool],
 	var state List[UInt8],
 	event Event,
 ) Void {
@@ -80,6 +82,14 @@ export fn step(
 		set_below(flow, state, event.place, ST_LIVE)
 	} else if event.kind == FE_MOVE {
 		set_below(flow, state, event.place, ST_MOVED)
+
+		if event.place.to_int() < flow.places.locals {
+			local := event.place.to_int()
+			owner := alias[local]
+			if (owner != event.place and soft[local] and not flow.kept[owner.to_int()]) {
+				set_below(flow, state, owner, ST_MOVED)
+			}
+		}
 	} else if event.kind == FE_END {
 		set_below(flow, state, event.place, ST_UNINIT)
 	} else if event.kind == FE_BIND or event.kind == FE_LOOK {
@@ -576,7 +586,7 @@ export fn analyze(flow Flow) Facts {
 
 		var state = entry[block].clone()
 		for event in flow.blocks[block].events {
-			step(flow, views.taken, state, event)
+			step(flow, views.taken, views.alias, views.soft, state, event)
 		}
 
 		for next in flow.blocks[block].succs {

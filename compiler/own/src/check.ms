@@ -3285,6 +3285,7 @@ fn check_func_ownership(
 		owner_locals: plan.owner_locals.clone(),
 		place_parent: plan.place_parent.clone(),
 		place_field: plan.place_field.clone(),
+		move_targets: plan.move_targets.clone(),
 	)
 }
 

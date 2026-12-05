@@ -304,6 +304,7 @@ type LowerFn {
 	owner_locals List[Bool] = []
 	drop_flags Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	move_nodes Map[UInt32, Bool] = Map[UInt32, Bool]()
+	move_targets Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	skip_closes Map[UInt32, Bool] = Map[UInt32, Bool]()
 	cond_closes Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	// Scope-close statement -> local it closes, so views (`not owner_locals[lid]`) are
@@ -663,7 +664,16 @@ fn var LowerFn.set_place_flags(place UInt32, live Bool, move span Span) Void {
 }
 
 fn var LowerFn.clear_move_flag(hir HirModule, node UInt32, move span Span) Void {
-	if not self.move_nodes.contains(node) { return }
+	if not self.move_nodes.contains(
+		node
+	) { return }
+
+	target := self.move_targets.get(node)
+
+	if target != null {
+		self.set_place_flags(target, false, span)
+		return
+	}
 
 	place := self.place_of_expr(hir, node)
 	if place != null {
@@ -2446,9 +2456,12 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_LOCAL_GET {
 		lid := hir.lhs(node)
 		v := self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, lid, 0, span.clone())
+
 		if self.move_nodes.contains(node) {
-			self.set_place_flags(lid, false, span)
+			target := self.move_targets.get(node) or lid
+			self.set_place_flags(target, false, span)
 		}
+
 		return v
 	}
 
@@ -4585,6 +4598,7 @@ fn lower_one_func(
 	for mn in facts.move_nodes {
 		lf.move_nodes[mn] = true
 	}
+	lf.move_targets = facts.move_targets.clone()
 	for sc in facts.skip_closes {
 		lf.skip_closes[sc] = true
 	}
