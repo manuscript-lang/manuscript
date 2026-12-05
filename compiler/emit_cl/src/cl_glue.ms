@@ -7,11 +7,9 @@ import (
 	ClDataTable, type_desc_data_id from "./cl_data.ms",
 	CL_BAND,
 	CL_EQ,
-	CL_I32,
 	CL_I64,
 	CL_I8,
 	CL_IADD,
-	CL_IREDUCE,
 	CL_NE,
 	CL_NOTRAP_ALIGNED,
 	ms_cl_binary,
@@ -19,7 +17,6 @@ import (
 	ms_cl_block_param,
 	ms_cl_brif,
 	ms_cl_call,
-	ms_cl_cast,
 	ms_cl_copy,
 	ms_cl_data_addr,
 	ms_cl_enter,
@@ -111,7 +108,7 @@ fn emit_drop_body(
 			ms_cl_enter(b, run_blk)
 		}
 
-		tag := ms_cl_load_mem(b, CL_I32, CL_NOTRAP_ALIGNED, base, 0)
+		tag := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, base, 0)
 		done_blk := ms_cl_block_new(b)
 
 		for ci in 0..en.case_names.length() {
@@ -132,7 +129,7 @@ fn emit_drop_body(
 
 			if not any_drop { continue }
 
-			eq := ms_cl_icmp(b, CL_EQ, tag, ms_cl_iconst(b, CL_I32, ci))
+			eq := ms_cl_icmp(b, CL_EQ, tag, ms_cl_iconst(b, CL_I64, ci))
 			hit_blk := ms_cl_block_new(b)
 			next_blk := ms_cl_block_new(b)
 			ms_cl_brif(b, eq, hit_blk, empty, next_blk, empty)
@@ -290,7 +287,7 @@ fn emit_copy_body(
 			ms_cl_store(b, CL_NOTRAP_ALIGNED, dbase, dst, 0)
 		}
 
-		tag := ms_cl_load_mem(b, CL_I32, CL_NOTRAP_ALIGNED, sbase, 0)
+		tag := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, sbase, 0)
 		done_blk := ms_cl_block_new(b)
 
 		for ci in 0..en.case_names.length() {
@@ -311,7 +308,7 @@ fn emit_copy_body(
 
 			if not any_copy { continue }
 
-			eq := ms_cl_icmp(b, CL_EQ, tag, ms_cl_iconst(b, CL_I32, ci))
+			eq := ms_cl_icmp(b, CL_EQ, tag, ms_cl_iconst(b, CL_I64, ci))
 			hit_blk := ms_cl_block_new(b)
 			next_blk := ms_cl_block_new(b)
 			ms_cl_brif(b, eq, hit_blk, empty, next_blk, empty)
@@ -489,8 +486,7 @@ export fn emit_cl_glue_funcs(
 			zi += 1
 		}
 
-		tag32 := ms_cl_cast(b, CL_IREDUCE, CL_I32, kind)
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, tag32, out, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, kind, out, 0)
 
 		done_blk := ms_cl_block_new(b)
 

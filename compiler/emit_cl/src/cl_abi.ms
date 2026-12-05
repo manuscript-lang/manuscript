@@ -228,8 +228,8 @@ export fn map_or_set_idx(ty UInt32) Int {
 export fn enum_block_layout(module MirModule, en MirEnum) TypeLayout {
 	if en.boxed { return boxed_block_layout(module, en) }
 
-	var off UInt32 = 4
-	var max_al UInt32 = 4
+	var off UInt32 = 8
+	var max_al UInt32 = 8
 	var offs = List[UInt32]()
 	offs.append(0)
 
@@ -394,7 +394,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 		if idx >= module.enums.length() {
 			var offs = List[UInt32]()
 			offs.append(0)
-			return TypeLayout(4, 4, offs)
+			return TypeLayout(8, 8, offs)
 		}
 
 		en := module.enums[idx]
