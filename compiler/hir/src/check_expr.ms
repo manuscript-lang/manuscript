@@ -6335,6 +6335,20 @@ fn check_builtin_method_call(
 			}
 		}
 
+		if mname == "for_each" and margs.length() == 1 {
+			fty := cx.hir.ty(margs[0])
+			if (
+				is_fn_ty(fty)
+				and fn_ty_idx(fty) < cx.hir.fn_sig_param_vars.length()
+				and cx.hir.fn_sig_param_vars[
+					fn_ty_idx(fty)
+				].length() >= 2
+				and cx.hir.fn_sig_param_vars[fn_ty_idx(fty)][1]
+			) {
+				ptr_h = check_lvalue_ptr(cx, ast, recv_ast, span.clone())
+			}
+		}
+
 		builtin_res = emit_map_method(
 			cx,
 			recv_val,
