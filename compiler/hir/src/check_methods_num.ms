@@ -649,7 +649,41 @@ export fn emit_float_method(
 
 	if mname == "compare" and args.length() == 1 {
 		other := coerce_expr(cx, args[0], rty, span.clone())
-		return cx.emit_sign_cmp(recv_val, other, span)
+		tag_n := cx.hir.tags.length()
+		a_id := cx.declare_compiler(f"__fcmp_a_{tag_n}", rty, false)
+		b_id := cx.declare_compiler(f"__fcmp_b_{tag_n}", rty, false)
+		da := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, a_id, recv_val, span.clone())
+		db := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, b_id, other, span.clone())
+		ga0 := cx.hir.add_node(HK_LOCAL_GET, rty, a_id, 0, span.clone())
+		ga1 := cx.hir.add_node(HK_LOCAL_GET, rty, a_id, 0, span.clone())
+		a_nan := cx.hir.add_node(HK_CMP_NE, TY_BOOL, ga0, ga1, span.clone())
+		gb0 := cx.hir.add_node(HK_LOCAL_GET, rty, b_id, 0, span.clone())
+		gb1 := cx.hir.add_node(HK_LOCAL_GET, rty, b_id, 0, span.clone())
+		b_nan := cx.hir.add_node(HK_CMP_NE, TY_BOOL, gb0, gb1, span.clone())
+		gb2 := cx.hir.add_node(HK_LOCAL_GET, rty, b_id, 0, span.clone())
+		gb3 := cx.hir.add_node(HK_LOCAL_GET, rty, b_id, 0, span.clone())
+		b_nan2 := cx.hir.add_node(HK_CMP_NE, TY_BOOL, gb2, gb3, span.clone())
+		zero_h := cx.emit_int_lit(TY_INT, 0, span.clone())
+		one_h := cx.emit_int_lit(TY_INT, 1, span.clone())
+		neg_h := cx.emit_int_lit(TY_INT, -1, span.clone())
+
+		// If a is NaN: 0 if b is also NaN, else 1 (NaN > every finite/inf value).
+		an_ex := cx.hir.push_extra(zero_h)
+		_an_e := cx.hir.push_extra(one_h)
+		if_a_nan := cx.hir.add_node(HK_IF, TY_INT, b_nan, an_ex, span.clone())
+
+		// If a is not NaN: -1 if b is NaN, else normal sign compare.
+		ga2 := cx.hir.add_node(HK_LOCAL_GET, rty, a_id, 0, span.clone())
+		gb4 := cx.hir.add_node(HK_LOCAL_GET, rty, b_id, 0, span.clone())
+		ord_h := cx.emit_sign_cmp(ga2, gb4, span.clone())
+		bn_ex := cx.hir.push_extra(neg_h)
+		_bn_e := cx.hir.push_extra(ord_h)
+		if_b_nan := cx.hir.add_node(HK_IF, TY_INT, b_nan2, bn_ex, span.clone())
+		top_ex := cx.hir.push_extra(if_a_nan)
+		_top_e := cx.hir.push_extra(if_b_nan)
+		res := cx.hir.add_node(HK_IF, TY_INT, a_nan, top_ex, span.clone())
+		fin := cx.hir.add_node(HK_EXPR_STMT, TY_INT, res, 0, span.clone())
+		return cx.emit_block_expr(TY_INT, [da, db, fin], span)
 	}
 
 	return HIR_NONE
