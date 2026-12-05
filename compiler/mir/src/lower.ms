@@ -309,6 +309,7 @@ type LowerFn {
 	// Scope-close statement -> local it closes, so views (`not owner_locals[lid]`) are
 	// skipped.
 	scope_close_local Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	closed_locals Set[UInt32] = Set[UInt32]()
 	exit_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
 	overwrite_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
 	// The adapter of each plain function used as a value, by function id.
@@ -865,17 +866,138 @@ fn var LowerFn.emit_drops_for(
 			}
 		}
 
-		_d := self.func.emit(self.cur, MOP_DROP, lty, lid, fid, span.clone())
+		self.emit_local_drop(hir, lty, lid, fid, span.clone())
 	}
 }
 
-fn var LowerFn.emit_arm_drops(node UInt32, lids List[UInt32], move span Span) Void {
+// Emits the drop for local `lid` of type `lty` (guarded by `fid` when not `MIR_NONE`).
+// When an HIR scope close already ran for `lid` and `T` has `fn move T.close()`, the
+// `Ok` payload of `Result[T, E]` (or the `T` payload of `T?`) was already consumed and
+// must not be dropped a second time.
+fn var LowerFn.emit_local_drop(
+	hir HirModule,
+	lty,
+	lid,
+	fid UInt32,
+	move span Span,
+) Void {
+	if self.closed_locals.contains(lid) {
+		if lty >= MIR_TY_RESULT_BASE {
+			ri := (lty - MIR_TY_RESULT_BASE).to_int()
+			ok_ty := hir.result_oks[ri]
+			err_ty := hir.result_errs[ri]
+
+			if (
+				is_struct_ty(ok_ty)
+				and struct_close_moves_self(
+					hir,
+					struct_idx(ok_ty),
+					self.close_fns,
+				)
+			) {
+				done_blk := self.func.new_block()
+				var check_blk = self.cur
+
+				if fid != MIR_NONE {
+					fv := self.func.emit(
+						self.cur,
+						MOP_LOCAL_LOAD,
+						TY_BOOL,
+						fid,
+						0,
+						span.clone(),
+					)
+					check_blk = self.func.new_block()
+
+					fex := self.func.push_extra(check_blk)
+					_fe := self.func.push_extra(done_blk)
+					self.func.terminate(self.cur, MOP_BRIF, fv, fex, span.clone())
+					self.cur = check_blk
+				}
+
+				rv := self.func.emit(
+					self.cur,
+					MOP_LOCAL_LOAD,
+					lty,
+					lid,
+					0,
+					span.clone(),
+				)
+				is_ok := self.func.emit(
+					self.cur,
+					MOP_RES_IS_OK,
+					TY_BOOL,
+					rv,
+					0,
+					span.clone(),
+				)
+				err_blk := self.func.new_block()
+				bex := self.func.push_extra(done_blk)
+				_ee := self.func.push_extra(err_blk)
+				self.func.terminate(self.cur, MOP_BRIF, is_ok, bex, span.clone())
+				self.cur = err_blk
+
+				ev := self.func.emit(
+					self.cur,
+					MOP_RES_UNWRAP_ERR,
+					err_ty,
+					rv,
+					0,
+					span.clone(),
+				)
+				eloc := self.func.add_local(err_ty)
+				_es := self.func.emit(
+					self.cur,
+					MOP_LOCAL_STORE,
+					TY_VOID,
+					eloc,
+					ev,
+					span.clone(),
+				)
+				_ed := self.func.emit(
+					self.cur,
+					MOP_DROP,
+					err_ty,
+					eloc,
+					MIR_NONE,
+					span.clone(),
+				)
+				self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span)
+				self.cur = done_blk
+				return
+			}
+		}
+
+		if is_nullable_ty(lty) {
+			inner := nullable_inner(lty)
+			if (
+				is_struct_ty(inner)
+				and struct_close_moves_self(
+					hir,
+					struct_idx(inner),
+					self.close_fns,
+				)
+			) {
+				return
+			}
+		}
+	}
+
+	_d := self.func.emit(self.cur, MOP_DROP, lty, lid, fid, span)
+}
+
+fn var LowerFn.emit_arm_drops(
+	hir HirModule,
+	node UInt32,
+	lids List[UInt32],
+	move span Span,
+) Void {
 	if not self.drops_enabled or lids.is_empty() { return }
 
 	sites := self.exit_drops.get(node)
 	if sites == null { return }
 
-	for site in sites {
+	for site in sites.clone() {
 		lid := site.local_id
 		if not lids.contains(
 			lid
@@ -888,7 +1010,7 @@ fn var LowerFn.emit_arm_drops(node UInt32, lids List[UInt32], move span Span) Vo
 		} else {
 			MIR_NONE
 		}
-		_d := self.func.emit(self.cur, MOP_DROP, lty, lid, fid, span.clone())
+		self.emit_local_drop(hir, lty, lid, fid, span.clone())
 	}
 }
 
@@ -1154,6 +1276,10 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		)
 	) {
 		return
+	}
+
+	if sc_lid != null {
+		self.closed_locals.add(sc_lid)
 	}
 
 	cond_root := self.cond_closes.get(node)
@@ -4367,7 +4493,7 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 		}
 
 		if not self.func.is_terminated(self.cur) {
-			self.emit_arm_drops(node, lids, span.clone())
+			self.emit_arm_drops(hir, node, lids, span.clone())
 			self.func.terminate(self.cur, MOP_JMP, merge_blk, 0, span.clone())
 		}
 

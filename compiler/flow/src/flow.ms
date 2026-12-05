@@ -1114,14 +1114,21 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 	if tag == HK_IFACE_CALL {
 		ex := rhs.to_int()
-		self.operand(lhs, USE_READ)
-
 		fid := self.hir.extra[ex + 1].to_int()
 		modes := if fid < self.hir.funcs.length() {
 			self.hir.funcs[fid].param_modes.clone()
 		} else {
 			List[UInt32]()
 		}
+		recv_takes := (
+			fid < self.hir.funcs.length()
+			and (
+				self.hir.funcs[fid].recv_move
+				or (not modes.is_empty() and modes[0] == 1)
+			)
+		)
+		self.operand(lhs, if recv_takes { USE_TAKE } else { USE_READ })
+
 		argc := self.hir.extra[ex + 2].to_int()
 
 		for i in 0..argc {
