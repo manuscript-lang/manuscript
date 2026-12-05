@@ -7740,7 +7740,12 @@ fn check_member_call(
 	ex_m := ast.rhs(node).to_int()
 	argc_m := ast.extra[ex_m].to_int()
 
-	if rty == TY_STRING and mname == "find_char" and argc_m == 1 {
+	if (
+		rty == TY_STRING
+		and mname == "find_char"
+		and argc_m == 1
+		and cx.lookup_method_fn(rty, mname) == null
+	) {
 		lam := ast.extra[ex_m + 1]
 
 		if ast.tag(lam) == NK_LAMBDA and ast.extra[ast.lhs(lam).to_int()] == 1 {
