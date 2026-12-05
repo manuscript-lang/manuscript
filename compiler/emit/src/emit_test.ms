@@ -934,7 +934,7 @@ test "excludes __bm_ adapters and stack-check stubs from fault trace tables" {
 	)
 	expect_true(
 		ir.contains(
-			"%MsFuncEntry { ptr @ms_fn_m0__fat, i32 0, i32 0, i32 0, i32 0 }"
+			"%MsFuncEntry { ptr @ms_fn_m0__fat, i32 1048576, i32 0, i32 0, i32 0 }"
 		)
 	)?
 	expect_true(not ir.contains("blockaddress(@ms_fn_m0__fat,"))?

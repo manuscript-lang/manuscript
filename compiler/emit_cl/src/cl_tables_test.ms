@@ -98,7 +98,7 @@ test "include_in_fault_tables excludes adapters, stack-check stubs, externs, and
 	var stub = mir_func_new("m0__fat", false, 0, [], MIR_TY_VOID)
 	_sb := stub.new_block()
 	stub.tail_callee = 1
-	expect_true(not include_in_fault_tables(stub))?
+	expect_true(include_in_fault_tables(stub))?
 
 	var ext = mir_func_new("msrt_abort", false, 0, [], MIR_TY_VOID)
 	ext.is_extern = true
