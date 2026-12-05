@@ -1768,6 +1768,22 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	_v := self.lower_expr(hir, node)
 }
 
+fn is_plain_bin_tag(tag UInt8) Bool {
+	return (
+		tag == HK_ADD_CHECKED
+		or tag == HK_SUB_CHECKED
+		or tag == HK_MUL_CHECKED
+		or tag == HK_DIV_CHECKED
+		or tag == HK_MOD_CHECKED
+		or tag == HK_CMP_EQ
+		or tag == HK_CMP_NE
+		or tag == HK_CMP_LT
+		or tag == HK_CMP_LE
+		or tag == HK_CMP_GT
+		or tag == HK_CMP_GE
+	)
+}
+
 fn map_bin_op(tag UInt8) UInt8 {
 	if tag == HK_ADD_CHECKED { return MOP_ADD_CHK }
 	if tag == HK_SUB_CHECKED { return MOP_SUB_CHK }
@@ -4247,10 +4263,39 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		return MIR_NONE
 	}
 
-	// Binary ops
-	lhs := self.lower_expr(hir, hir.lhs(node))
-	rhs := self.lower_expr(hir, hir.rhs(node))
-	return self.func.emit(self.cur, map_bin_op(tag), ty, lhs, rhs, span)
+	// Binary ops (unroll left spine iteratively to avoid stack overflow on long chains)
+	var spine = List[UInt32]()
+	var cur = node
+
+	while (cur != HIR_NONE and is_plain_bin_tag(hir.tag(cur))) {
+		spine.append(cur)
+		cur = hir.lhs(cur)
+	}
+
+	if spine.is_empty() {
+		lhs := self.lower_expr(hir, hir.lhs(node))
+		rhs := self.lower_expr(hir, hir.rhs(node))
+		return self.func.emit(self.cur, map_bin_op(tag), ty, lhs, rhs, span)
+	}
+
+	var acc = self.lower_expr(hir, cur)
+	var si = spine.length() - 1
+
+	while si >= 0 {
+		n := spine[si]
+		rv := self.lower_expr(hir, hir.rhs(n))
+		acc = self.func.emit(
+			self.cur,
+			map_bin_op(hir.tag(n)),
+			hir.ty(n),
+			acc,
+			rv,
+			hir.span(n).clone(),
+		)
+		si -= 1
+	}
+
+	return acc
 }
 
 type BranchVal {
