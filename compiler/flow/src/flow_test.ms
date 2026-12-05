@@ -1201,3 +1201,51 @@ test "inline list method on struct field views the field instead of owning it" {
 
 	expect_true(found_slice_temp)?
 }
+
+test "promise in loop capturing non-copy loop local owns its closure" {
+	hir := checked("""
+		type Promise[T] {
+			id Int
+		}
+
+		fn Promise[T].wait() T! => error(Error("e"))
+
+		fn promise[T](entry fn() T!) Promise[T] => Promise(id: 0)
+
+		fn worker(move s String) String! => ok(s)
+
+		fn run(names List[String]) Void! {
+			var tasks = List[Promise[String]]()
+			for n in names {
+				p := n.clone()
+				tasks.append(promise(() => worker(p.clone())))
+			}
+			for t in tasks {
+				void t.wait()?
+			}
+			return ok()
+		}
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(idx >= 0)?
+
+	var fn_takes = hir.funcs.map(f => f.param_names.map(_p => false))
+	for i in 0..hir.funcs.length() {
+		if hir.funcs[i].name.starts_with("promise") and not fn_takes[i].is_empty() {
+			fn_takes[i][0] = true
+		}
+	}
+
+	flow := build(
+		hir,
+		hir.funcs[idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+		fn_takes: fn_takes,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+	expect_equal(flow.owned_closures.length(), 1)?
+}

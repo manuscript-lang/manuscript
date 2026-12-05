@@ -2407,9 +2407,332 @@ fn mark_local_if_get(hir HirModule, node UInt32, var escaped Set[UInt32]) Void {
 	}
 }
 
-fn local_promise_calls(hir HirModule, func HirFunc) Set[UInt32] {
+fn collect_loop_declared_locals(hir HirModule, root UInt32, var out Set[UInt32]) Void {
+	if root == HIR_NONE { return }
+
+	var stack = [root]
+
+	while not stack.is_empty() {
+		id := stack.pop() or HIR_NONE
+		if id == HIR_NONE { continue }
+
+		tag := hir.tag(id)
+		lhs := hir.lhs(id)
+		rhs := hir.rhs(id)
+
+		if tag == HK_LOCAL_DEF {
+			out.add(lhs)
+			stack.append(rhs)
+			continue
+		}
+
+		if tag == HK_BLOCK {
+			ex := lhs.to_int()
+			cnt := rhs.to_int()
+			for i in 0..cnt {
+				stack.append(hir.extra[ex + i])
+			}
+			continue
+		}
+
+		if tag == HK_IF {
+			stack.append(lhs)
+
+			ex := rhs.to_int()
+			stack.append(hir.extra[ex])
+			stack.append(hir.extra[ex + 1])
+			continue
+		}
+
+		if tag == HK_WHILE {
+			stack.append(lhs)
+			stack.append(rhs)
+			continue
+		}
+
+		if tag == HK_FOR_LIST {
+			out.add(lhs)
+
+			ex := rhs.to_int()
+			stack.append(hir.extra[ex])
+			stack.append(hir.extra[ex + 1])
+			continue
+		}
+
+		if tag == HK_FOR_RANGE {
+			out.add(lhs)
+
+			ex := rhs.to_int()
+			stack.append(hir.extra[ex])
+			stack.append(hir.extra[ex + 1])
+			stack.append(hir.extra[ex + 2])
+			continue
+		}
+
+		if tag == HK_MATCH {
+			stack.append(lhs)
+
+			ex := rhs.to_int()
+			ac := hir.extra[ex].to_int()
+			var at = ex + 1
+
+			for _arm in 0..ac {
+				bc := hir.extra[at + 2].to_int()
+				for b in 0..bc {
+					out.add(hir.extra[at + 3 + b * 2])
+				}
+				stack.append(hir.extra[at + 3 + bc * 2])
+				at += 4 + bc * 2
+			}
+
+			continue
+		}
+
+		if tag == HK_EXPR_STMT or tag == HK_TRY or tag == HK_RETURN {
+			stack.append(lhs)
+			continue
+		}
+
+		if tag == HK_INLINE_SCOPE {
+			stack.append(rhs)
+			continue
+		}
+	}
+}
+
+fn promise_captures_any(
+	hir HirModule,
+	pcall UInt32,
+	loop_locals Set[UInt32],
+	copies List[Bool],
+) Bool {
+	ex := hir.rhs(pcall).to_int()
+	if hir.extra[ex].to_int() == 0 { return false }
+
+	var arg = hir.extra[ex + 1]
+	while arg != HIR_NONE and hir.tag(arg) == HK_INLINE_SCOPE {
+		arg = hir.rhs(arg)
+	}
+	if arg == HIR_NONE or hir.tag(
+		arg
+	) != HK_CLOSURE { return false }
+
+	env := hir.rhs(arg)
+	if env == HIR_NONE or hir.tag(
+		env
+	) != HK_STRUCT_INIT { return false }
+
+	eex := hir.rhs(env).to_int()
+	cnt := hir.extra[eex].to_int()
+
+	for i in 0..cnt {
+		cap := hir.extra[eex + 1 + i]
+		ctag := hir.tag(cap)
+		if ctag != HK_LOCAL_GET and ctag != HK_LOCAL_ADDR { continue }
+
+		lid := hir.lhs(cap)
+		if (
+			loop_locals.contains(lid)
+			and lid.to_int() < copies.length()
+			and not copies[lid.to_int()]
+		) {
+			return true
+		}
+	}
+
+	return false
+}
+
+fn mark_loop_captured_promises(
+	hir HirModule,
+	id UInt32,
+	loop_locals Set[UInt32],
+	copies List[Bool],
+	var bad Set[UInt32],
+) Void {
+	if id == HIR_NONE { return }
+
+	tag := hir.tag(id)
+	lhs := hir.lhs(id)
+	rhs := hir.rhs(id)
+
+	if tag == HK_WHILE {
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
+
+		var inner = loop_locals.clone()
+		collect_loop_declared_locals(hir, rhs, inner)
+		mark_loop_captured_promises(hir, rhs, inner, copies, bad)
+		return
+	}
+
+	if tag == HK_FOR_LIST {
+		ex := rhs.to_int()
+		mark_loop_captured_promises(hir, hir.extra[ex], loop_locals, copies, bad)
+
+		var inner = loop_locals.clone()
+		inner.add(lhs)
+		collect_loop_declared_locals(hir, hir.extra[ex + 1], inner)
+		mark_loop_captured_promises(hir, hir.extra[ex + 1], inner, copies, bad)
+		return
+	}
+
+	if tag == HK_FOR_RANGE {
+		ex := rhs.to_int()
+		mark_loop_captured_promises(hir, hir.extra[ex], loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, hir.extra[ex + 1], loop_locals, copies, bad)
+
+		var inner = loop_locals.clone()
+		inner.add(lhs)
+		collect_loop_declared_locals(hir, hir.extra[ex + 2], inner)
+		mark_loop_captured_promises(hir, hir.extra[ex + 2], inner, copies, bad)
+		return
+	}
+
+	if tag == HK_BLOCK {
+		ex := lhs.to_int()
+		cnt := rhs.to_int()
+		for i in 0..cnt {
+			mark_loop_captured_promises(
+				hir,
+				hir.extra[ex + i],
+				loop_locals,
+				copies,
+				bad,
+			)
+		}
+		return
+	}
+
+	if tag == HK_IF {
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
+
+		ex := rhs.to_int()
+		mark_loop_captured_promises(hir, hir.extra[ex], loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, hir.extra[ex + 1], loop_locals, copies, bad)
+		return
+	}
+
+	if tag == HK_MATCH {
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
+
+		ex := rhs.to_int()
+		ac := hir.extra[ex].to_int()
+		var at = ex + 1
+
+		for _arm in 0..ac {
+			bc := hir.extra[at + 2].to_int()
+			mark_loop_captured_promises(
+				hir,
+				hir.extra[at + 3 + bc * 2],
+				loop_locals,
+				copies,
+				bad,
+			)
+			at += 4 + bc * 2
+		}
+
+		return
+	}
+
+	if tag == HK_CALL {
+		if (
+			not loop_locals.is_empty()
+			and unwrap_promise_hk_call(hir, id) == id
+			and promise_captures_any(hir, id, loop_locals, copies)
+		) {
+			bad.add(id)
+		}
+
+		ex := rhs.to_int()
+		cnt := hir.extra[ex].to_int()
+		for i in 0..cnt {
+			mark_loop_captured_promises(
+				hir,
+				hir.extra[ex + 1 + i],
+				loop_locals,
+				copies,
+				bad,
+			)
+		}
+		return
+	}
+
+	if tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT {
+		ex := rhs.to_int()
+		first := if tag == HK_ENUM_INIT { ex + 1 } else { ex }
+		cnt := hir.extra[first].to_int()
+		for i in 0..cnt {
+			mark_loop_captured_promises(
+				hir,
+				hir.extra[first + 1 + i],
+				loop_locals,
+				copies,
+				bad,
+			)
+		}
+		return
+	}
+
+	if tag == HK_LIST_LIT {
+		ex := lhs.to_int()
+		cnt := hir.extra[ex].to_int()
+		for i in 0..cnt {
+			mark_loop_captured_promises(
+				hir,
+				hir.extra[ex + 1 + i],
+				loop_locals,
+				copies,
+				bad,
+			)
+		}
+		return
+	}
+
+	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET or tag == HK_INLINE_SCOPE {
+		mark_loop_captured_promises(hir, rhs, loop_locals, copies, bad)
+		return
+	}
+
+	if tag == HK_LIST_APPEND or tag == HK_PTR_STORE {
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, rhs, loop_locals, copies, bad)
+		return
+	}
+
+	if tag == HK_FIELD_SET {
+		ex := rhs.to_int()
+		mark_loop_captured_promises(hir, hir.extra[ex + 1], loop_locals, copies, bad)
+		return
+	}
+
+	if tag == HK_MAP_SET {
+		ex := rhs.to_int()
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, hir.extra[ex], loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, hir.extra[ex + 1], loop_locals, copies, bad)
+		return
+	}
+
+	if (
+		tag == HK_EXPR_STMT
+		or tag == HK_TRY
+		or tag == HK_RETURN
+		or tag == HK_NULLABLE_WRAP
+		or tag == HK_RES_OK
+		or tag == HK_RES_ERR
+		or tag == HK_IFACE_BOX
+	) {
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
+		return
+	}
+}
+
+fn local_promise_calls(hir HirModule, func HirFunc, copies List[Bool]) Set[UInt32] {
 	var out = Set[UInt32]()
 	if func.body == HIR_NONE { return out }
+
+	var loop_captured = Set[UInt32]()
+	mark_loop_captured_promises(hir, func.body, Set[UInt32](), copies, loop_captured)
 
 	var promise_defs = Map[UInt32, UInt32]()
 	var promise_lists = Map[UInt32, List[UInt32]]()
@@ -2636,7 +2959,7 @@ fn local_promise_calls(hir HirModule, func HirFunc) Set[UInt32] {
 	for lid in promise_defs.keys() {
 		if not escaped.contains(lid) {
 			pcall := promise_defs.get(lid) or HIR_NONE
-			if pcall != HIR_NONE {
+			if pcall != HIR_NONE and not loop_captured.contains(pcall) {
 				out.add(pcall)
 			}
 		}
@@ -2647,7 +2970,9 @@ fn local_promise_calls(hir HirModule, func HirFunc) Set[UInt32] {
 			calls := promise_lists.get(lid)
 			if calls != null {
 				for pcall in calls {
-					out.add(pcall)
+					if not loop_captured.contains(pcall) {
+						out.add(pcall)
+					}
 				}
 			}
 		}
@@ -2779,8 +3104,8 @@ export fn build(
 		closure_at: closure_at,
 		fn_takes: fn_takes.clone(),
 		close_st: close_st,
-		local_promises: local_promise_calls(hir, func),
 	)
+	b.local_promises = local_promise_calls(hir, func, b.flow.copies)
 	b.closed_locals = func_closed_locals(hir, func, b.close_of)
 	void b.new_block()
 	void b.new_block()
