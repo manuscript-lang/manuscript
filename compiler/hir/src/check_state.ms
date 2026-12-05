@@ -2021,6 +2021,8 @@ fn scan_taken_fn_params(
 
 						if itag == HK_INLINE_SCOPE {
 							inner = hir.rhs(inner)
+						} else if itag == HK_EXPR_STMT {
+							inner = hir.lhs(inner)
 						} else if itag == HK_BLOCK and hir.rhs(inner) > 0 {
 							bex := hir.lhs(inner).to_int()
 							bcnt := hir.rhs(inner).to_int()
