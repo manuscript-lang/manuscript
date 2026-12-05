@@ -2912,15 +2912,22 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 		// A name bound to `place or d` looks at the place, as `place` alone would.
 		// A desugared `__ret` temporary moves its value just like `return` does.
+		lhs_tag := if self.hir.tag(rhs) == HK_NULLABLE_OR {
+			self.hir.tag(self.hir.lhs(rhs))
+		} else {
+			0
+		}
 		looks := if is_ret {
 			self.is_ref_result() and self.hir.tag(rhs) != HK_NULLABLE_OR
 		} else {
 			(
 				(
 					self.hir.tag(rhs) == HK_NULLABLE_OR
-					and self.hir.tag(
-						self.hir.lhs(rhs)
-					) == HK_FIELD_GET
+					and (
+						lhs_tag == HK_FIELD_GET
+						or lhs_tag == HK_LIST_GET
+						or lhs_tag == HK_MAP_GET
+					)
 				)
 				or self.hir.tag(rhs) == HK_CLOSURE
 				or self.synthetic(lid.to_int())
