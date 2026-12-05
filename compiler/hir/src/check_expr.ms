@@ -4896,6 +4896,15 @@ fn check_for_body(var cx Checker, ast Ast, vname String, ety, body_ast UInt32) U
 			"type binding requires a type; destructure only type values, or bind the whole value to one name",
 		)
 		bad = true
+	} else if (
+		is_rec_pat
+		and cx.opaque_denied(
+			pat_span,
+			ety,
+			"its fields cannot be destructured here",
+		)
+	) {
+		bad = true
 	}
 
 	if not bad { return check_block(cx, ast, body_ast) }
@@ -6989,7 +6998,19 @@ fn check_member_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt3
 		return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
 	}
 
-	void cx.opaque_denied(span.clone(), tty, f"field {fname} is hidden")
+	is_ds := (
+		ast.tag(lhs_ast) == NK_IDENT
+		and ast.strings.get(ast.lhs(lhs_ast)).starts_with("__ds_")
+	)
+	void cx.opaque_denied(
+		span.clone(),
+		tty,
+		if is_ds {
+			"its fields cannot be destructured here"
+		} else {
+			f"field {fname} is hidden"
+		}
+	)
 
 	fty := cx.hir.structs[struct_idx(tty)].field_types[fidx]
 	return cx.hir.add_node(HK_FIELD_GET, fty, target, fidx.to_uint32() or 0, span)
