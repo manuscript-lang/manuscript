@@ -2399,7 +2399,7 @@ fn emit_inst(
 		}
 
 		if fc == 0 {
-			lines.append(f"  %v{id} = alloca {sty}")
+			lines.append(f"  %v{id} = freeze {sty} zeroinitializer")
 		}
 		return
 	}

@@ -790,6 +790,25 @@ fn check_lambda(
 		ptypes.append(pt)
 	}
 
+	var pdefs = List[UInt32]()
+
+	if has_types {
+		def_base := ex + 3 + 4 * pcount
+
+		for k in 0..pcount {
+			if def_base + k < ast.extra.length() {
+				d_ast := ast.extra[def_base + k]
+
+				if d_ast != AST_NONE and d_ast.to_int() < ast.tags.length() {
+					pdefs.append(check_expr_expected(cx, ast, d_ast, ptypes[k]))
+					continue
+				}
+			}
+
+			pdefs.append(HIR_NONE)
+		}
+	}
+
 	var ann_ret = exp_ret
 	var lam_ret_borrow = false
 
@@ -931,7 +950,7 @@ fn check_lambda(
 		lam_ptypes.append(ptypes[k])
 		lam_pvars.append(pvars[k])
 		lam_pmodes.append(pmodes[k])
-		lam_pdefs.append(HIR_NONE)
+		lam_pdefs.append(if k < pdefs.length() { pdefs[k] } else { HIR_NONE })
 
 		pid := cx.declare_local(pnames[k].clone(), ptypes[k], pvars[k])
 		if pmodes[k] == 1 {
