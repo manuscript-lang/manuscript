@@ -2202,7 +2202,12 @@ fn emit_inst(
 			lines.append(f"  %et_{id} = extractvalue {ety} %v{a}, 0")
 		}
 
-		lines.append(f"  %v{id} = trunc i64 %et_{id} to i32")
+		if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 {
+			lines.append(f"  %v{id} = trunc i64 %et_{id} to i32")
+		} else {
+			lines.append(f"  %v{id} = add i64 %et_{id}, 0")
+		}
+
 		return
 	}
 
