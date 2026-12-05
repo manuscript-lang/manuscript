@@ -5131,6 +5131,9 @@ fn check_destruct_into(
 				if popped != null {
 					ds_lid = popped
 					has_ds = true
+					if ds_lid.to_int() < cx.local_temp.length() {
+						cx.local_temp[ds_lid.to_int()] = true
+					}
 				}
 			}
 
