@@ -3277,6 +3277,7 @@ fn check_func_ownership(
 		copy_nodes: plan.copy_nodes.clone(),
 		owned_boxes: plan.owned_boxes.clone(),
 		owned_closures: plan.owned_closures.clone(),
+		temp_field_moves: plan.temp_field_moves.clone(),
 		needs_drop_flag: plan.needs_drop_flag.clone(),
 		move_nodes: plan.move_nodes.clone(),
 		skip_closes: plan.skip_closes.clone(),

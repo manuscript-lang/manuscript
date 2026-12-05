@@ -950,3 +950,214 @@ test "viewed value-block temporary stays live until enclosing block exit" {
 	}
 	expect_equal(ended_at_stmt, 0)?
 }
+
+test "taking a non-copy field from a fresh struct temporary marks temp_field_moves without FE_TEMP" {
+	hir := checked("""
+		type Pair {
+			xs List[Int]
+			ys List[Int]
+		}
+
+		type Outer {
+			inner Pair
+			tag String
+		}
+
+		fn make_pair() Pair => Pair([1, 2], [3, 4])
+
+		fn make_outer() Outer => Outer(make_pair(), "hi")
+
+		fn take_direct() Int {
+			xs := make_pair().xs
+			return xs.length()
+		}
+
+		fn take_chained() Int {
+			xs := make_outer().inner.xs
+			return xs.length()
+		}
+
+		fn read_only() Int => make_pair().xs.length()
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	direct_idx := hir.funcs.find_index(f => f.name == "take_direct") or -1
+	chained_idx := hir.funcs.find_index(f => f.name == "take_chained") or -1
+	read_idx := hir.funcs.find_index(f => f.name == "read_only") or -1
+	expect_true(direct_idx >= 0 and chained_idx >= 0 and read_idx >= 0)?
+
+	direct := build(
+		hir,
+		hir.funcs[direct_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(direct.temp_field_moves.length(), 1)?
+
+	var direct_temps = 0
+	for b in direct.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP { direct_temps += 1 }
+		}
+	}
+	expect_equal(direct_temps, 0)?
+
+	chained := build(
+		hir,
+		hir.funcs[chained_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(chained.temp_field_moves.length(), 2)?
+
+	var chained_temps = 0
+	for b in chained.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP { chained_temps += 1 }
+		}
+	}
+	expect_equal(chained_temps, 0)?
+
+	ro := build(
+		hir,
+		hir.funcs[read_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(ro.temp_field_moves.length(), 0)?
+
+	var ro_temps = 0
+	for b in ro.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP { ro_temps += 1 }
+		}
+	}
+	expect_equal(ro_temps, 1)?
+}
+
+test "returning a narrowed optional across a scope close moves its owner instead of viewing" {
+	hir := checked("""
+		type Guard {
+			id Int
+		}
+
+		fn Guard.close() Void {
+			return
+		}
+
+		fn make_opt(b Bool) String? {
+			if b { return "hello world" }
+			return null
+		}
+
+		fn load(b Bool) String {
+			_g := Guard(1)
+			text := make_opt(b)
+			if text == null { return "" }
+			return text
+		}
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	load_idx := hir.funcs.find_index(f => f.name == "load") or -1
+	expect_true(load_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[load_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	text := local(hir, load_idx, "text")
+	var moved_text = 0
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_MOVE and e.place == text {
+				moved_text += 1
+			}
+		}
+	}
+	expect_equal(moved_text, 1)?
+}
+
+test "nested list indexing binds as a view of the enclosing list" {
+	hir := checked("""
+		type Clause {
+			names List[String]
+		}
+
+		type Stmt {
+			clauses List[Clause]
+		}
+
+		fn inspect(stmts List[Stmt], grid List[List[String]]) Int {
+			cl := stmts[0].clauses[0]
+			cell := grid[0][0]
+			return cl.names.length() + cell.length()
+		}
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	idx := hir.funcs.find_index(f => f.name == "inspect") or -1
+	expect_true(idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	stmts := local(hir, idx, "stmts")
+	grid := local(hir, idx, "grid")
+	cl := local(hir, idx, "cl")
+	cell := local(hir, idx, "cell")
+	expect_equal(facts.alias[cl.to_int()], stmts)?
+	expect_equal(facts.alias[cell.to_int()], grid)?
+}
+
+test "calling a &-returning method on a field path binds as a view" {
+	hir := checked("""
+		type Pool {
+			items List[String]
+		}
+
+		fn hold Pool.get(i Int) &String => self.items[i]
+
+		type Doc {
+			pool Pool
+		}
+
+		fn read_item(doc Doc) Int {
+			s := doc.pool.get(0)
+			return s.length()
+		}
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	idx := hir.funcs.find_index(f => f.name == "read_item") or -1
+	expect_true(idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	doc := local(hir, idx, "doc")
+	s := local(hir, idx, "s")
+	expect_equal(flow.places.root(facts.alias[s.to_int()]), doc)?
+}
