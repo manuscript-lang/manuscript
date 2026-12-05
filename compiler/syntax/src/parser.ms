@@ -68,7 +68,8 @@ import (
 	UOP_NEG,
 	UOP_NOT,
 	UOP_POS,
-	ast_new from "./ast.ms",
+	ast_new,
+	dedent_multiline from "./ast.ms",
 	NO_BITWISE_HINT from "./lex_helpers.ms",
 	lex, lex_strict from "./lexer.ms",
 	ASSIGN_TARGET_MSG,
@@ -3596,13 +3597,38 @@ fn var Parser.parse_primary() UInt32 {
 	if k == TK_STRING or k == TK_RSTRING {
 		idx := self.advance()
 		raw := self.tok_text(idx)
-		inner := if raw.length() >= 2 and k == TK_STRING {
-			raw.slice(1, raw.length() - 1)
+		is_raw := k == TK_RSTRING
+		inner := if is_raw {
+			if (
+				raw.length() >= 7
+				and raw.starts_with("r\"\"\"")
+				and raw.ends_with("\"\"\"")
+			) {
+				dedent_multiline(raw.slice(4, raw.length() - 3))
+			} else if (
+				raw.length() >= 3
+				and raw.starts_with("r\"")
+				and raw.ends_with("\"")
+			) {
+				raw.slice(2, raw.length() - 1)
+			} else {
+				raw
+			}
 		} else {
-			raw
+			if (
+				raw.length() >= 6
+				and raw.starts_with("\"\"\"")
+				and raw.ends_with("\"\"\"")
+			) {
+				dedent_multiline(raw.slice(3, raw.length() - 3))
+			} else if raw.length() >= 2 {
+				raw.slice(1, raw.length() - 1)
+			} else {
+				raw
+			}
 		}
 		str_id := self.ast.strings.intern(inner)
-		return self.ast.add_node(NK_STR_LIT, str_id, 0, span)
+		return self.ast.add_node(NK_STR_LIT, str_id, if is_raw { 1 } else { 0 }, span)
 	}
 
 	if k == TK_FSTRING {
