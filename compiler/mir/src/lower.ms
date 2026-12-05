@@ -881,6 +881,40 @@ fn var LowerFn.emit_drops_for(
 				self.emit_guarded_close_temp(hir, lty, lid, fid, span.clone())
 				continue
 			}
+
+			if lty >= MIR_TY_STRUCT_BASE and lty < MIR_TY_ENUM_BASE {
+				if fid == MIR_NONE {
+					self.emit_close_struct_temp(hir, lty, lid, span.clone(), 0)
+				} else {
+					run_blk := self.func.new_block()
+					done_blk := self.func.new_block()
+					live := self.func.emit(
+						self.cur,
+						MOP_LOCAL_LOAD,
+						TY_BOOL,
+						fid,
+						0,
+						span.clone(),
+					)
+					bex := self.func.push_extra(run_blk)
+					_e := self.func.push_extra(done_blk)
+					self.func.terminate(self.cur, MOP_BRIF, live, bex, span.clone())
+					self.cur = run_blk
+					self.emit_close_struct_temp(hir, lty, lid, span.clone(), 0)
+					if not self.func.is_terminated(self.cur) {
+						self.func.terminate(
+							self.cur,
+							MOP_JMP,
+							done_blk,
+							0,
+							span.clone(),
+						)
+					}
+					self.cur = done_blk
+				}
+
+				continue
+			}
 		}
 
 		self.emit_local_drop(hir, lty, lid, fid, span.clone())
