@@ -27,6 +27,7 @@ import (
 	HK_LOCAL_DEF,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
+	TY_VOID,
 	is_fn_ty,
 	is_nullable_ty,
 	is_struct_ty,
@@ -461,6 +462,39 @@ fn plan_drop_place(
 	}
 }
 
+fn field_place_type(hir HirModule, flow Flow, func HirFunc, place UInt32) UInt32 {
+	var chain = List[UInt32]()
+	var at = place
+
+	while at.to_int() < flow.places.parent.length() {
+		p := flow.places.parent[at.to_int()]
+		if p == NO_PLACE { break }
+
+		chain.append(flow.places.field[at.to_int()])
+		at = p
+	}
+
+	root := at.to_int()
+	if root >= func.local_types.length() { return TY_VOID }
+
+	var cur_ty = func.local_types[root]
+	var ci = chain.length() - 1
+
+	while ci >= 0 {
+		if is_nullable_ty(cur_ty) { cur_ty = nullable_inner(cur_ty) }
+		if not is_struct_ty(cur_ty) { return TY_VOID }
+
+		sid := struct_idx(cur_ty)
+		fi := chain[ci].to_int()
+		if fi >= hir.structs[sid].field_types.length() { return TY_VOID }
+
+		cur_ty = hir.structs[sid].field_types[fi]
+		ci -= 1
+	}
+
+	return cur_ty
+}
+
 // Whether the call at `node` may park its task: a call to a function that does
 // (park.ms), or one whose target is not known.
 fn may_park(hir HirModule, parks List[Bool], node UInt32) Bool {
@@ -546,7 +580,24 @@ export fn plan_drops(
 			}
 
 			local := flow.places.root(event.place).to_int()
-			held := event.place.to_int() == local and owners[local]
+			is_var_param := (
+				local < func.param_is_var.length()
+				and func.param_is_var[local]
+			)
+			held := (
+				event.place.to_int() == local
+				and (
+					owners[local]
+					or (
+						event.kind == FE_SET
+						and is_var_param
+						and not is_copy_type(
+							func.local_types[local]
+						)
+					)
+				)
+			)
+
 			if held and (event.kind == FE_END or event.kind == FE_SET) {
 				plan_drop_place(
 					hir,
@@ -563,6 +614,29 @@ export fn plan_drops(
 					ends,
 					sets,
 				)
+			} else if (
+				event.kind == FE_SET
+				and event.place.to_int() != local
+				and (owners[local] or is_var_param)
+			) {
+				fty := field_place_type(hir, flow, func, event.place)
+				if not is_copy_type(fty) {
+					plan_drop_place(
+						hir,
+						flow,
+						state,
+						event.node,
+						event.place,
+						fty,
+						false,
+						place_parent,
+						place_field,
+						place_index,
+						flagged,
+						ends,
+						sets,
+					)
+				}
 			}
 
 			if (

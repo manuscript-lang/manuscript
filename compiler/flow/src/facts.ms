@@ -477,7 +477,10 @@ fn resolve_views(flow Flow) Facts {
 			after := flow.item_after[into]
 			can_take := (
 				alias[owner.to_int()] == owner
-				and not flow.kept[owner.to_int()]
+				and (
+					not flow.kept[owner.to_int()]
+					or (refilled and not whole)
+				)
 				and (
 					if mutable {
 						whole or not flow.parts_kept[owner.to_int()] or refilled

@@ -681,7 +681,12 @@ fn var LowerFn.clear_move_flag(hir HirModule, node UInt32, move span Span) Void 
 	}
 }
 
-fn var LowerFn.emit_field_drop(hir HirModule, site DropSite, move span Span) Void {
+fn var LowerFn.emit_field_drop(
+	hir HirModule,
+	site DropSite,
+	move span Span,
+	run_closes Bool = false,
+) Void {
 	var chain = List[UInt32]()
 	var at = site.local_id
 
@@ -779,7 +784,19 @@ fn var LowerFn.emit_field_drop(hir HirModule, site DropSite, move span Span) Voi
 			cur_v,
 			span.clone(),
 		)
-		_dr := self.func.emit(self.cur, MOP_DROP, cur_ty, tmp, MIR_NONE, span.clone())
+
+		if run_closes and type_has_close(hir, self.close_fns, cur_ty, 0) {
+			self.emit_close_temp(hir, cur_ty, tmp, span.clone(), 0)
+		} else {
+			_dr := self.func.emit(
+				self.cur,
+				MOP_DROP,
+				cur_ty,
+				tmp,
+				MIR_NONE,
+				span.clone(),
+			)
+		}
 	}
 
 	var ni = null_dones.length() - 1
@@ -851,7 +868,7 @@ fn var LowerFn.emit_drops_for(
 		)
 
 		if is_field {
-			self.emit_field_drop(hir, site, span.clone())
+			self.emit_field_drop(hir, site, span.clone(), run_closes: run_closes)
 			continue
 		}
 
@@ -865,11 +882,11 @@ fn var LowerFn.emit_drops_for(
 		}
 
 		if (
-			not is_overwrite
-			and (
+			(
 				run_closes
 				or (
-					lid < self.func.param_count
+					not is_overwrite
+					and lid < self.func.param_count
 					and not self.closed_locals.contains(lid)
 				)
 			)
@@ -1438,7 +1455,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		lty := self.func.local_types[local_id.to_int()]
 		val = self.own_iface_val(hir, rhs, val, lty, span.clone())
 		if tag == HK_LOCAL_SET {
-			self.emit_drops_for(hir, node, true, span.clone())
+			self.emit_drops_for(hir, node, true, span.clone(), run_closes: true)
 		}
 
 		_s := self.func.emit(
@@ -1616,6 +1633,8 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 
 	if tag == HK_PTR_STORE {
 		vv := self.lower_expr(hir, hir.rhs(node))
+		self.emit_drops_for(hir, node, true, span.clone(), run_closes: true)
+
 		ptr_v := self.lower_expr(hir, hir.lhs(node))
 		_s := self.func.emit(self.cur, MOP_PTR_STORE, TY_VOID, ptr_v, vv, span)
 		return
