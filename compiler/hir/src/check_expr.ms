@@ -3570,9 +3570,11 @@ fn bind_from_lambda(
 	// A parameter whose type is a type argument nothing has bound yet; the lambda's
 	// result then rests on a guess, so it binds nothing.
 	hole_mark := holes.length()
+	var lam_expected = expected
 
 	if is_fn_ty(expected) {
-		fparams := cx.hir.fn_sig_params[fn_ty_idx(expected)].clone()
+		fi := fn_ty_idx(expected)
+		fparams := cx.hir.fn_sig_params[fi].clone()
 
 		for k in 0..fparams.length() {
 			if fparams[k] == TY_ERROR {
@@ -3580,9 +3582,27 @@ fn bind_from_lambda(
 				holes.append(k.to_uint32() or 0)
 			}
 		}
+
+		fret := cx.hir.fn_sig_rets[fi]
+
+		if (
+			fret != TY_ERROR
+			and (
+				cx.has_error_ty(fret)
+				or is_uninstantiated_generic_struct(cx, fret)
+			)
+		) {
+			fvars := cx.hir.fn_sig_param_vars[fi].clone()
+			fmodes := cx.hir.fn_sig_param_modes[fi].clone()
+			fbor := (
+				fi < cx.hir.fn_sig_ret_borrows.length()
+				and cx.hir.fn_sig_ret_borrows[fi]
+			)
+			lam_expected = cx.intern_fn_ty_full(fparams, fvars, fmodes, TY_ERROR, fbor)
+		}
 	}
 
-	lam_h := check_lambda(cx, call_ast, lam, expected, call_ast.span(lam).clone())
+	lam_h := check_lambda(cx, call_ast, lam, lam_expected, call_ast.span(lam).clone())
 	while cx.hir.diags.length() > saved_diags {
 		void cx.hir.diags.pop()
 	}
@@ -4041,6 +4061,11 @@ fn infer_generic_fn_call(
 	var holes = List[UInt32]()
 	var arg_failed = false
 	var pos_idx = 0
+	if fi < cx.fn_substs.length() {
+		for e in cx.fn_substs[fi].entries() {
+			inferred[e.key.clone()] = e.value
+		}
+	}
 
 	// A method of a built-in generic reads the receiver's own parameters from the
 	// receiver (`fn List[T].to_set` takes `T` from the list).
