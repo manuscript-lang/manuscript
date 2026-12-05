@@ -28,8 +28,8 @@ export MIR_TY_MAP_BASE UInt32 := 17500
 export MIR_TY_SET_BASE UInt32 := 18500
 export MIR_TY_PROMISE_BASE UInt32 := 19000
 export MIR_TY_FN_BASE UInt32 := 19500
-export MIR_TY_NULLABLE_BASE UInt32 := 20000
-export MIR_TY_RESULT_BASE UInt32 := 40000
+export MIR_TY_RESULT_BASE UInt32 := 20000
+export MIR_TY_NULLABLE_BASE UInt32 := 40000
 // Value instructions
 export MOP_ICONST UInt8 := 1  // a=ints_idx, b=0
 export MOP_BCONST UInt8 := 2  // a=0|1, b=0
@@ -341,16 +341,21 @@ export type MirModule {
 	fn_arg_is_word List[Bool] = []
 }
 
+export fn mir_is_opt(ty UInt32) Bool => ty >= MIR_TY_NULLABLE_BASE
+
+export fn mir_is_result(
+	ty UInt32
+) Bool => ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_NULLABLE_BASE
+
 export fn is_boxed_opt(m MirModule, ty UInt32) Bool {
 	return (
 		ty >= MIR_TY_NULLABLE_BASE
-		and ty < MIR_TY_RESULT_BASE
 		and m.boxed_opts.contains(ty - MIR_TY_NULLABLE_BASE)
 	)
 }
 
 export fn mir_result_ok(m MirModule, ty UInt32) UInt32 {
-	if ty >= MIR_TY_RESULT_BASE {
+	if mir_is_result(ty) {
 		idx := (ty - MIR_TY_RESULT_BASE).to_int()
 		if idx < m.result_oks.length() { return m.result_oks[idx] }
 	}
@@ -359,7 +364,7 @@ export fn mir_result_ok(m MirModule, ty UInt32) UInt32 {
 }
 
 export fn mir_result_err(m MirModule, ty UInt32) UInt32 {
-	if ty >= MIR_TY_RESULT_BASE {
+	if mir_is_result(ty) {
 		idx := (ty - MIR_TY_RESULT_BASE).to_int()
 		if idx < m.result_errs.length() { return m.result_errs[idx] }
 	}

@@ -7,7 +7,6 @@ import (
 	MIR_TY_BOOL,
 	MIR_TY_INT,
 	MIR_TY_INT32,
-	MIR_TY_RESULT_BASE,
 	MIR_TY_VOID,
 	MOP_ADD_CHK,
 	MOP_AND,
@@ -47,7 +46,8 @@ import (
 	MOP_STRUCT_INIT,
 	MOP_SUB_CHK,
 	MirEnum,
-	MirFunc from "@mir/mir.ms",
+	MirFunc,
+	mir_is_result from "@mir/mir.ms",
 )
 
 I64_MAX Int := 9223372036854775807
@@ -334,7 +334,7 @@ fn fold_wrapper_and_agg(
 		return
 	}
 
-	if op == MOP_RES_IS_OK and f.tys[la.to_int()] >= MIR_TY_RESULT_BASE {
+	if op == MOP_RES_IS_OK and mir_is_result(f.tys[la.to_int()]) {
 		if a_op == MOP_RES_OK { rewrite_bool(f, id, true, bools) }
 		if a_op == MOP_RES_ERR { rewrite_bool(f, id, false, bools) }
 		return
@@ -343,7 +343,7 @@ fn fold_wrapper_and_agg(
 	if (
 		op == MOP_RES_UNWRAP_OK
 		and a_op == MOP_RES_OK
-		and f.tys[la.to_int()] >= MIR_TY_RESULT_BASE
+		and mir_is_result(f.tys[la.to_int()])
 	) {
 		inner := f.a[la.to_int()]
 		if inner != MIR_NONE and f.tys[inner.to_int()] == id_ty {
@@ -355,7 +355,7 @@ fn fold_wrapper_and_agg(
 	if (
 		op == MOP_RES_UNWRAP_ERR
 		and a_op == MOP_RES_ERR
-		and f.tys[la.to_int()] >= MIR_TY_RESULT_BASE
+		and mir_is_result(f.tys[la.to_int()])
 	) {
 		inner := f.a[la.to_int()]
 		if inner != MIR_NONE and f.tys[inner.to_int()] == id_ty {

@@ -46,7 +46,7 @@ export fn described_kinds(module MirModule, name String) List[Int] {
 // of a `T?` or `T!` result come after them.
 export fn described_count(kinds List[Int], ret UInt32) Int {
 	var n = kinds.length()
-	if ret < MIR_TY_NULLABLE_BASE or n == 0 { return n }
+	if ret < MIR_TY_RESULT_BASE or n == 0 { return n }
 
 	if kinds[n - 1] == NS_ERR_SLOT { n -= 1 }
 	if n > 0 and kinds[n - 1] == NS_ADDR_MUT { n -= 1 }
@@ -62,8 +62,8 @@ export fn described_type(
 	ret UInt32,
 ) UInt32 {
 	if has_addressed { return addressed }
-	if ret >= MIR_TY_RESULT_BASE { return mir_result_ok(module, ret) }
 	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
+	if ret >= MIR_TY_RESULT_BASE { return mir_result_ok(module, ret) }
 
 	return ret
 }
@@ -135,7 +135,7 @@ export fn is_raw_record(kinds List[Int], ki, limit Int, pty UInt32) Bool {
 export fn kind_span(module MirModule, kinds List[Int], ki, limit Int, pty UInt32) Int {
 	if ki >= limit { return 0 }
 	if kinds[ki] != NS_HAS_RAW { return 1 }
-	if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE { return 2 }
+	if pty >= MIR_TY_NULLABLE_BASE { return 2 }
 	if is_raw_record(kinds, ki, limit, pty) {
 		return (
 			2

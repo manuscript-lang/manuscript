@@ -158,7 +158,7 @@ fn emit_drop_body(
 		return
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
 
 		if is_boxed_opt(module, ty) {
@@ -234,7 +234,7 @@ fn emit_copy_body(
 	lay := type_layout(module, ty)
 	if lay.size > 0 { ms_cl_copy(b, dst, src, lay.size) }
 
-	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE {
+	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE {
 		ep := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 8)
 		ec := ms_cl_binary(b, CL_BAND, ep, ms_cl_iconst(b, CL_I64, -2))
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, ec, dst, 8)
@@ -344,7 +344,7 @@ fn emit_copy_body(
 		return
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
 
 		if is_boxed_opt(module, ty) {

@@ -163,6 +163,11 @@ export fn is_boxed_enum(module MirModule, ty UInt32) Bool {
 
 // Size and alignment of `llvm_ty(ty)` under LLVM's default data layout.
 export fn layout_of(module MirModule, ty UInt32) Layout {
+	if is_boxed_opt(module, ty) { return Layout(8, 8) }
+	if ty >= MIR_TY_NULLABLE_BASE {
+		return place(module, [MIR_TY_BOOL, slot_ty(ty - MIR_TY_NULLABLE_BASE)], 0, 1)
+	}
+
 	if ty >= MIR_TY_RESULT_BASE {
 		ok := slot_ty(mir_result_ok(module, ty))
 		err_id := mir_result_err(module, ty)
@@ -170,10 +175,6 @@ export fn layout_of(module MirModule, ty UInt32) Layout {
 		return place(module, [MIR_TY_BOOL, ok, err], 0, 1)
 	}
 
-	if is_boxed_opt(module, ty) { return Layout(8, 8) }
-	if ty >= MIR_TY_NULLABLE_BASE {
-		return place(module, [MIR_TY_BOOL, slot_ty(ty - MIR_TY_NULLABLE_BASE)], 0, 1)
-	}
 	if ty >= MIR_TY_FN_BASE { return Layout(16, 8) }
 
 	if ty >= MIR_TY_PROMISE_BASE {
@@ -296,11 +297,6 @@ fn build_shape(module MirModule, var b ShapeBuild, ty UInt32) Shape {
 	l := layout_of(module, ty)
 	var s = plain(SK_OPAQUE, l.size, l.align)
 
-	if ty >= MIR_TY_RESULT_BASE {
-		s.name = add_name(b, "Result")
-		return s
-	}
-
 	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
 		s.kind = SK_OPTIONAL
@@ -310,6 +306,11 @@ fn build_shape(module MirModule, var b ShapeBuild, ty UInt32) Shape {
 		// A boxed optional is one pointer, null when absent, to a block holding the
 		// payload.
 		if is_boxed_opt(module, ty) { s.flags = 34 }
+		return s
+	}
+
+	if ty >= MIR_TY_RESULT_BASE {
+		s.name = add_name(b, "Result")
 		return s
 	}
 

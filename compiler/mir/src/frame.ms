@@ -60,15 +60,15 @@ fn var Sizes.of(module MirModule, ty UInt32) Int {
 }
 
 fn var Sizes.measure(module MirModule, ty UInt32) Int {
+	if ty >= MIR_TY_NULLABLE_BASE {
+		if is_boxed_opt(module, ty) { return WORD }
+		return WORD + self.of(module, ty - MIR_TY_NULLABLE_BASE)
+	}
+
 	if ty >= MIR_TY_RESULT_BASE {
 		ok := self.of(module, mir_result_ok(module, ty))
 		failure := self.of(module, mir_result_err(module, ty))
 		return WORD + ok + failure
-	}
-
-	if ty >= MIR_TY_NULLABLE_BASE {
-		if is_boxed_opt(module, ty) { return WORD }
-		return WORD + self.of(module, ty - MIR_TY_NULLABLE_BASE)
 	}
 
 	if ty >= MIR_TY_FN_BASE { return 2 * WORD }

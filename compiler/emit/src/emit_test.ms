@@ -11,6 +11,8 @@ import (
 	MIR_TY_INT,
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
+	MIR_TY_NULLABLE_BASE,
+	MIR_TY_RESULT_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT64,
@@ -130,11 +132,12 @@ test "emits ptr %l0 for var params and passes ptr on call" {
 }
 
 test "emits i32/zext casts and { i1, T } nullable aggregate IR" {
-	var f = mir_func_new("opt_u32", false, 1, [10], 20003)
+	opt_int := MIR_TY_NULLABLE_BASE + MIR_TY_INT
+	var f = mir_func_new("opt_u32", false, 1, [10], opt_int)
 	bb := f.new_block()
 	v0 := f.emit(bb, 3, 10, 0, 0, span_none())
 	v1 := f.emit(bb, 28, MIR_TY_INT, v0, 0, span_none())
-	v2 := f.emit(bb, 30, 20003, v1, 0, span_none())
+	v2 := f.emit(bb, 30, opt_int, v1, 0, span_none())
 	f.terminate(bb, MOP_RET, v2, 0, span_none())
 
 	ir := emit_llvm_ir(MirModule(funcs: [f], uses_runtime: false))
@@ -144,10 +147,10 @@ test "emits i32/zext casts and { i1, T } nullable aggregate IR" {
 }
 
 test "emits %enum.<name> and { i1, T, E } Result IR" {
-	var f = mir_func_new("make_ok", false, 1, [MIR_TY_INT], 40000)
+	var f = mir_func_new("make_ok", false, 1, [MIR_TY_INT], MIR_TY_RESULT_BASE)
 	bb := f.new_block()
 	v0 := f.emit(bb, 3, MIR_TY_INT, 0, 0, span_none())
-	v1 := f.emit(bb, 36, 40000, v0, 0, span_none())
+	v1 := f.emit(bb, 36, MIR_TY_RESULT_BASE, v0, 0, span_none())
 	f.terminate(bb, MOP_RET, v1, 0, span_none())
 
 	ir := emit_llvm_ir(

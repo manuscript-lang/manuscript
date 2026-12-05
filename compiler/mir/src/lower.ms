@@ -140,6 +140,7 @@ import (
 	MirStruct,
 	is_scalar_binop,
 	mir_func_new,
+	mir_is_result,
 	mir_scope_of from "./mir.ms",
 	mark_owners from "./needs_drop.ms",
 	is_float_scalar_op, scalar_op_table from "./scalar_ops.ms",
@@ -1188,7 +1189,7 @@ fn var LowerFn.emit_unclosed_drop_local(
 		return
 	}
 
-	if ty >= MIR_TY_RESULT_BASE {
+	if mir_is_result(ty) {
 		ri := (ty - MIR_TY_RESULT_BASE).to_int()
 		if ri >= hir.result_oks.length() { return }
 
@@ -2988,7 +2989,7 @@ fn var LowerFn.emit_close_map_temp(
 	iv_b := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, span.clone())
 	kv := self.func.emit(self.cur, MOP_LIST_GET, kt, ks_b, iv_b, span.clone())
 	mv_b := self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, loc, 0, span.clone())
-	vt_is_opt := vt >= MIR_TY_NULLABLE_BASE and vt < MIR_TY_RESULT_BASE
+	vt_is_opt := vt >= MIR_TY_NULLABLE_BASE
 	gty := if vt_is_opt { vt } else { MIR_TY_NULLABLE_BASE + vt }
 	gv := self.func.emit(self.cur, MOP_MAP_GET, gty, mv_b, kv, span.clone())
 	vv := if vt_is_opt {
@@ -3078,7 +3079,7 @@ fn var LowerFn.emit_close_temp(
 		return
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		self.emit_close_nullable_temp(hir, ty, loc, span, depth)
 		return
 	}
@@ -3321,7 +3322,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_NULLABLE_OR {
 		lhs_h := hir.lhs(node)
 		rhs_h := hir.rhs(node)
-		is_res := hir.ty(lhs_h) >= 40000
+		is_res := mir_is_result(hir.ty(lhs_h))
 		opt_v := self.lower_expr(hir, lhs_h)
 		chk_op := if is_res { MOP_RES_IS_OK } else { MOP_IS_NOT_NULL }
 		unw_op := if is_res { MOP_RES_UNWRAP_OK } else { MOP_NULLABLE_UNWRAP }
@@ -3550,7 +3551,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		rty := hir.ty(hir.lhs(node))
 		var err_ty = TY_STRING
 
-		if rty >= MIR_TY_RESULT_BASE {
+		if mir_is_result(rty) {
 			idx := (rty - MIR_TY_RESULT_BASE).to_int()
 			if idx < hir.result_errs.length() { err_ty = hir.result_errs[idx] }
 		}
@@ -4293,7 +4294,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 		var ok_ty = TY_VOID
 
-		if ty >= MIR_TY_RESULT_BASE {
+		if mir_is_result(ty) {
 			idx := (ty - MIR_TY_RESULT_BASE).to_int()
 			if idx < hir.result_oks.length() { ok_ty = hir.result_oks[idx] }
 		}
@@ -4387,7 +4388,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		self.func.terminate(self.cur, MOP_BRIF, ok, bex, span.clone())
 		self.cur = hit_blk
 
-		ety := ty - 20000
+		ety := ty - MIR_TY_NULLABLE_BASE
 		ev := self.func.emit(self.cur, MOP_LIST_GET, ety, lv, iv, span.clone())
 		wv := self.func.emit(self.cur, MOP_NULLABLE_WRAP, ty, ev, 0, span.clone())
 		_sh := self.func.emit(
@@ -4898,7 +4899,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 				tv_ty := self.func.tys[tv.to_int()]
 
 				if tv_ty != ty {
-					if ty >= 20000 and ty < 40000 and tv_ty == ty - 20000 {
+					if ty >= MIR_TY_NULLABLE_BASE and tv_ty == ty - MIR_TY_NULLABLE_BASE {
 						tv = self.func.emit(
 							self.cur,
 							MOP_NULLABLE_WRAP,
@@ -4907,7 +4908,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 							0,
 							span.clone(),
 						)
-					} else if ty >= 20000 and ty < 40000 and tv_ty == 16 {
+					} else if ty >= MIR_TY_NULLABLE_BASE and tv_ty == 16 {
 						tv = self.func.emit(self.cur, MOP_NULL, ty, 0, 0, span.clone())
 					} else {
 						tv = self.func.emit(self.cur, MOP_CAST, ty, tv, 0, span.clone())
@@ -4944,7 +4945,10 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 					ev_ty := self.func.tys[ev.to_int()]
 
 					if ev_ty != ty {
-						if ty >= 20000 and ty < 40000 and ev_ty == ty - 20000 {
+						if (
+							ty >= MIR_TY_NULLABLE_BASE
+							and ev_ty == ty - MIR_TY_NULLABLE_BASE
+						) {
 							ev = self.func.emit(
 								self.cur,
 								MOP_NULLABLE_WRAP,
@@ -4953,7 +4957,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 								0,
 								span.clone(),
 							)
-						} else if ty >= 20000 and ty < 40000 and ev_ty == 16 {
+						} else if ty >= MIR_TY_NULLABLE_BASE and ev_ty == 16 {
 							ev = self.func.emit(
 								self.cur,
 								MOP_NULL,
@@ -5552,7 +5556,7 @@ fn lower_one_func(
 
 	if not lf.func.is_terminated(lf.cur) {
 		is_void_res := (
-			f.ret_type >= MIR_TY_RESULT_BASE
+			mir_is_result(f.ret_type)
 			and (
 				f.ret_type
 				- MIR_TY_RESULT_BASE
@@ -6187,10 +6191,7 @@ export fn lower_hir_with_own(
 
 	var uses_rt = not hir.source_files.is_empty()
 	for f in funcs {
-		if (
-			func_uses_runtime(f)
-			or (f.name == "main" and f.ret_type >= MIR_TY_RESULT_BASE)
-		) {
+		if (func_uses_runtime(f) or (f.name == "main" and mir_is_result(f.ret_type))) {
 			uses_rt = true
 		}
 	}
@@ -6337,7 +6338,7 @@ fn hir_type_has_move_close(
 		return hir_type_has_move_close(hir, close_fns, nullable_inner(ty), depth + 1)
 	}
 
-	if ty >= MIR_TY_RESULT_BASE {
+	if mir_is_result(ty) {
 		ri := (ty - MIR_TY_RESULT_BASE).to_int()
 		return (
 			ri < hir.result_oks.length()
@@ -6411,7 +6412,7 @@ fn type_has_close(
 		)
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		return type_has_close(hir, close_fns, ty - MIR_TY_NULLABLE_BASE, depth + 1)
 	}
 

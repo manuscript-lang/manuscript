@@ -29,7 +29,7 @@ export fn struct_field_unowned(st MirStruct, fi Int) Bool {
 fn owns_under(module MirModule, structs, enums List[Bool], ty UInt32) Bool {
 	if ty == MIR_TY_STRING or ty == MIR_TY_BYTES { return true }
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_PROMISE_BASE { return true }
-	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE { return true }
+	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE { return true }
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
@@ -41,7 +41,7 @@ fn owns_under(module MirModule, structs, enums List[Bool], ty UInt32) Bool {
 		return ei < enums.length() and enums[ei]
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		// A boxed optional is a heap block whatever it holds: dropping it frees the
 		// block.
 		if is_boxed_opt(module, ty) { return true }

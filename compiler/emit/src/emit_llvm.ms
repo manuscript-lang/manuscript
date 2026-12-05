@@ -207,6 +207,7 @@ import (
 	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop,
+	mir_is_result,
 	mir_result_err,
 	mir_result_ok,
 	mir_scope_of from "@mir/mir.ms",
@@ -311,8 +312,8 @@ fn takes_shape(kinds List[Int]) Bool => kinds.contains(NS_SHAPE)
 // else the payload of its optional or result.
 fn described_type(module MirModule, has_addressed Bool, addressed, ret UInt32) UInt32 {
 	if has_addressed { return addressed }
-	if ret >= MIR_TY_RESULT_BASE { return mir_result_ok(module, ret) }
 	if ret >= MIR_TY_NULLABLE_BASE { return ret - MIR_TY_NULLABLE_BASE }
+	if ret >= MIR_TY_RESULT_BASE { return mir_result_ok(module, ret) }
 
 	return ret
 }
@@ -2284,7 +2285,7 @@ fn emit_inst(
 	if op == MOP_RES_ERR {
 		rty := llvm_ty(module, ty)
 
-		if ty < MIR_TY_RESULT_BASE {
+		if not mir_is_result(ty) {
 			aty := llvm_ty(module, f.tys[a.to_int()])
 
 			if aty == rty {
@@ -2884,7 +2885,7 @@ fn emit_inst(
 			// `json.parse` of the untyped value goes through the tree parser, which has
 			// no `ignore_unknown_fields` operand.
 			tree := (
-				ty >= MIR_TY_RESULT_BASE
+				mir_is_result(ty)
 				and native_symbol(callee.name) == "msstd_json_decode"
 				and is_json_tree(module, mir_result_ok(module, ty))
 			)
@@ -2977,7 +2978,7 @@ fn emit_inst(
 					}
 				} else if (
 					pty >= MIR_TY_FN_BASE
-					and pty < MIR_TY_NULLABLE_BASE
+					and pty < MIR_TY_RESULT_BASE
 					and not is_var
 				) {
 					cty := llvm_ty(module, pty)
@@ -3035,7 +3036,7 @@ fn emit_inst(
 					} else {
 						arg_strs.append(f"{llvm_ty(module, pty)} %v{arg_id}")
 					}
-				} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
+				} else if pty >= MIR_TY_NULLABLE_BASE {
 					inner_id := pty - MIR_TY_NULLABLE_BASE
 					oty := llvm_ty(module, pty)
 					lines.append(f"  %ehb_{id}_{ai} = extractvalue {oty} %v{arg_id}, 0")
@@ -3119,7 +3120,7 @@ fn emit_inst(
 				lines.append(
 					f"  %v{id} = insertvalue {llvm_ty(module, ty)} undef, i64 %ew_{id}, 0"
 				)
-			} else if ty >= MIR_TY_RESULT_BASE {
+			} else if mir_is_result(ty) {
 				ok_id := mir_result_ok(module, ty)
 				err_id := mir_result_err(module, ty)
 
@@ -3164,7 +3165,7 @@ fn emit_inst(
 							f"  %v{id} = insertvalue {rty} %e0_{id}, %MsString %ev_{id}, 2"
 						)
 					}
-				} else if (ok_id >= MIR_TY_NULLABLE_BASE and ok_id < MIR_TY_RESULT_BASE) {
+				} else if ok_id >= MIR_TY_NULLABLE_BASE {
 					inner_id := ok_id - MIR_TY_NULLABLE_BASE
 					inner_ty := llvm_ty(module, inner_id)
 					ok_ty := llvm_ty(module, ok_id)
@@ -3247,7 +3248,7 @@ fn emit_inst(
 						)
 					}
 				}
-			} else if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+			} else if ty >= MIR_TY_NULLABLE_BASE {
 				inner_ty := llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)
 				oty := llvm_ty(module, ty)
 				lines.append(f"  %eo_{id} = alloca {inner_ty}")
@@ -4520,7 +4521,7 @@ export fn emit_llvm_ir(module MirModule) String {
 							llvm_ty(module, pty)
 						}
 					)
-				} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
+				} else if pty >= MIR_TY_NULLABLE_BASE {
 					inner_id := pty - MIR_TY_NULLABLE_BASE
 					ptys.append("i8")
 
@@ -4559,16 +4560,13 @@ export fn emit_llvm_ir(module MirModule) String {
 				}
 			} else if is_word(module, f.ret_type) {
 				rty_s = "i64"
-			} else if f.ret_type >= MIR_TY_RESULT_BASE {
+			} else if mir_is_result(f.ret_type) {
 				rty_s = "i8"
 				if mir_result_ok(module, f.ret_type) != MIR_TY_VOID {
 					ptys.append("ptr")
 				}
 				if not result_in_place(kinds) { ptys.append("ptr") }
-			} else if (
-				f.ret_type >= MIR_TY_NULLABLE_BASE
-				and f.ret_type < MIR_TY_RESULT_BASE
-			) {
+			} else if (f.ret_type >= MIR_TY_NULLABLE_BASE) {
 				rty_s = "i8"
 				ptys.append("ptr")
 			} else {
@@ -4597,7 +4595,7 @@ export fn emit_llvm_ir(module MirModule) String {
 			if main_ret == MIR_TY_VOID {
 				lines.append("  call void @ms_fn_main()")
 				lines.append("  ret i64 0")
-			} else if main_ret >= MIR_TY_RESULT_BASE {
+			} else if mir_is_result(main_ret) {
 				rty := llvm_ty(module, main_ret)
 				ok_id := mir_result_ok(module, main_ret)
 				err_id := mir_result_err(module, main_ret)
@@ -5024,7 +5022,7 @@ fn emit_drop_slot(
 		return
 	}
 
-	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE {
+	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE {
 		if has_mir_func(module, "__fn_slot_drop") {
 			lines.append(f"  call void @ms_fn___fn_slot_drop(ptr {ptr_expr})")
 		}
@@ -5039,7 +5037,7 @@ fn emit_drop_slot(
 		return
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
 		boxed := is_boxed_opt(module, ty)
 		if not boxed and not type_needs_drop(module, inner) { return }
@@ -5344,7 +5342,7 @@ fn emit_enum_copy(module MirModule, ei Int, var lines List[String]) Void {
 fn emit_option_copy(module MirModule, ty UInt32, var lines List[String]) Void {
 	lines.append(f"define internal void @.copy_t.{ty}(ptr %src, ptr %dst) \{")
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
 
 		if is_boxed_opt(module, ty) {
@@ -5461,10 +5459,10 @@ fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Void {
 		drop = f"ptr @.drop_t.{ty}"
 		kind = 10
 
-		if ty >= MIR_TY_NULLABLE_BASE {
+		if ty >= MIR_TY_RESULT_BASE {
 			emit_option_copy(module, ty, lines)
 			copy = f"ptr @.copy_t.{ty}"
-		} else if ty >= MIR_TY_FN_BASE and ty < MIR_TY_NULLABLE_BASE {
+		} else if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE {
 			lines.append(f"define internal void @.copy_t.{ty}(ptr %src, ptr %dst) \{")
 			lines.append("  %fp = load i64, ptr %src")
 			lines.append("  store i64 %fp, ptr %dst")

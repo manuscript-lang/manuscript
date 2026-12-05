@@ -174,7 +174,7 @@ fn type_fully_moved_by_close(module MirModule, ty UInt32) Bool {
 		return si < module.structs.length() and module.structs[si].close_moves_self
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		if is_boxed_opt(module, ty) { return false }
 		return type_fully_moved_by_close(module, ty - MIR_TY_NULLABLE_BASE)
 	}
@@ -234,7 +234,7 @@ fn type_has_move_close(module MirModule, ty UInt32, depth Int) Bool {
 		)
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		return type_has_move_close(module, ty - MIR_TY_NULLABLE_BASE, depth + 1)
 	}
 	if ty >= MIR_TY_RESULT_BASE {
@@ -305,7 +305,7 @@ fn emit_drop_unclosed(
 		}
 	}
 
-	if ty >= MIR_TY_NULLABLE_BASE and ty < MIR_TY_RESULT_BASE {
+	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
 		if not is_boxed_opt(module, ty) and type_fully_moved_by_close(module, inner) {
 			return bb
