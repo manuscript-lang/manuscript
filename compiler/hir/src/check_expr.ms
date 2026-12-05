@@ -1168,7 +1168,11 @@ fn check_lambda(
 		cx.ensure_struct_close_fn(env_sid.to_int(), span.clone())
 	}
 
-	fn_ty := cx.intern_fn_ty_full(ptypes, pvars, pmodes, sig_ret)
+	fn_ty := if miscounted {
+		TY_ERROR
+	} else {
+		cx.intern_fn_ty_full(ptypes, pvars, pmodes, sig_ret)
+	}
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
@@ -4664,7 +4668,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		is_mut := ast.extra[ex] != 0
 		ty_ast := ast.extra[ex + 1]
 		ann_ty := resolve_type_node(cx, ast, ty_ast)
-		if ann_ty == TY_ERROR { check_type_node_unknowns(cx, ast, ty_ast) }
+		if cx.has_error_ty(ann_ty) { check_type_node_unknowns(cx, ast, ty_ast) }
 
 		init_ast := ast.extra[ex + 2]
 		null_into_iface := (
@@ -5776,7 +5780,12 @@ fn check_if_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		saved_l := cx.locals.clone()
 		cx.scope_locals.append([])
 
+		bdepth := cx.block_depth() + 1
+		cx.check_shadow(bname, bdepth, ast.span(cond_ast).clone(), bmut)
+
 		b_loc := cx.declare_local(bname, inner_ty, bmut)
+		cx.local_depths[b_loc.to_int()] = bdepth
+
 		b_def := cx.hir.add_node(
 			HK_LOCAL_DEF,
 			inner_ty,
@@ -6609,24 +6618,47 @@ fn check_member_call(
 
 			if tc >= 1 {
 				ok_t := resolve_type_node(cx, ast, ast.extra[tex + 1])
-				err_t := if tc >= 2 {
-					resolve_type_node(cx, ast, ast.extra[tex + 2])
-				} else {
-					TY_ERROR
+				if cx.has_error_ty(ok_t) {
+					check_type_node_unknowns(cx, ast, ast.extra[tex + 1])
 				}
+
+				var err_t = TY_ERROR
+
+				if tc >= 2 {
+					err_t = resolve_type_node(cx, ast, ast.extra[tex + 2])
+					if cx.has_error_ty(err_t) {
+						check_type_node_unknowns(cx, ast, ast.extra[tex + 2])
+					}
+				}
+
 				res_ty := if tc >= 2 {
-					if ok_t != TY_ERROR and err_t != TY_ERROR {
+					if not cx.has_error_ty(ok_t) and not cx.has_error_ty(err_t) {
 						cx.intern_result_ty(ok_t, err_t)
 					} else {
 						TY_ERROR
 					}
-				} else if ok_t != TY_ERROR {
+				} else if not cx.has_error_ty(ok_t) {
 					cx.make_result_ty(ok_t)
 				} else {
 					TY_ERROR
 				}
 				ex_r := ast.rhs(node).to_int()
 				argc_r := ast.extra[ex_r].to_int()
+
+				if res_ty == TY_ERROR {
+					for ai in 0..argc_r {
+						void check_expr(
+							cx,
+							ast,
+							argument_value(
+								ast,
+								ast.extra[ex_r + 1 + ai],
+							),
+						)
+					}
+					return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+				}
+
 				if mname == "ok" {
 					return check_ok_builtin(cx, ast, ex_r, argc_r, res_ty, span)
 				}
@@ -6995,10 +7027,15 @@ fn check_member_call(
 				void check_expr(cx, ast, val_a)
 			}
 
+			disp := if ast.tag(recv_ast) == NK_IDENT {
+				f"{ast.strings.get(ast.lhs(recv_ast))}.{mname}"
+			} else {
+				mname.clone()
+			}
 			cx.report(
 				span.clone(),
 				"MS3000",
-				f"{mname} is not a function (it has type {type_show(cx.hir, fty)}); only functions and methods can be called, so remove the (...) or call a function instead",
+				f"{disp} is not a function (it has type {type_show(cx.hir, fty)}); only functions and methods can be called, so remove the (...) or call a function instead",
 			)
 			return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 		}
@@ -8190,6 +8227,18 @@ fn check_match_arms(
 					if ast.tag(bp) == NK_IDENT and ast.lhs(bp) != 0 {
 						bname := ast.strings.get(ast.lhs(bp)).clone()
 						lid := cx.declare_local(bname, bty, false)
+						cx.track_binding(lid, ast.span(bp).clone())
+						bind_lids.append(lid)
+						bind_fidxs.append(0)
+					}
+				}
+			} else if cx.has_error_ty(scrut_ty) {
+				for k in 0..pargc {
+					bp := ast.extra[pex + 1 + k]
+
+					if ast.tag(bp) == NK_IDENT and ast.lhs(bp) != 0 {
+						bname := ast.strings.get(ast.lhs(bp)).clone()
+						lid := cx.declare_local(bname, TY_ERROR, false)
 						cx.track_binding(lid, ast.span(bp).clone())
 						bind_lids.append(lid)
 						bind_fidxs.append(0)
