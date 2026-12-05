@@ -1268,10 +1268,13 @@ fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
 		}
 		if (
 			fname == "length"
+			or fname == "scalar_length"
 			or fname == "is_empty"
 			or fname == "trim"
 			or fname == "to_upper"
 			or fname == "to_lower"
+			or fname == "upper"
+			or fname == "lower"
 			or fname == "clone"
 			or fname == "to_string"
 			or fname == "to_bytes"
@@ -1305,6 +1308,7 @@ fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
 		if fname == "min" or fname == "max" or fname == "compare" {
 			return [tty]
 		}
+		if fname == "clamp" { return [tty, tty] }
 	}
 
 	if is_float_type(tty) {
@@ -1331,6 +1335,7 @@ fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
 		if fname == "min" or fname == "max" or fname == "compare" {
 			return [tty]
 		}
+		if fname == "clamp" { return [tty, tty] }
 	}
 
 	if is_list_ty(tty) {
@@ -1339,6 +1344,17 @@ fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
 			or fname == "is_empty"
 			or fname == "first"
 			or fname == "last"
+			or fname == "clone"
+		) {
+			return List[UInt32]()
+		}
+	}
+	if is_result_ty(tty) {
+		if (
+			fname == "get"
+			or fname == "err"
+			or fname == "is_ok"
+			or fname == "is_error"
 			or fname == "clone"
 		) {
 			return List[UInt32]()
@@ -1386,6 +1402,12 @@ fn bound_builtin_param_names(tty UInt32, fname String) List[String] {
 	) {
 		return ["other"]
 	}
+	if tty == TY_STRING and (fname == "replace" or fname == "replace_first") {
+		return ["old", "new"]
+	}
+	if (is_int_type(tty) or is_float_type(tty)) and fname == "clamp" {
+		return ["low", "high"]
+	}
 
 	if is_list_ty(tty) {
 		if fname == "insert" or fname == "set" { return ["index", "value"] }
@@ -1393,8 +1415,9 @@ fn bound_builtin_param_names(tty UInt32, fname String) List[String] {
 		if fname == "append" { return ["value"] }
 	}
 
-	if is_map_ty(tty) and fname == "add" {
-		return ["key", "value"]
+	if is_map_ty(tty) {
+		if fname == "add" or fname == "add_default" { return ["key", "value"] }
+		if fname == "add_default_from" { return ["key", "create"] }
 	}
 
 	return List[String]()
@@ -1705,13 +1728,31 @@ fn try_bound_method(
 			and (
 				fname == "pop"
 				or fname == "clear"
+				or fname == "reverse"
+				or fname == "sort"
 				or fname == "append"
 				or fname == "insert"
 				or fname == "remove"
 				or fname == "set"
 			)
 		)
-		or (is_map_ty(tty) and fname == "add")
+		or (
+			is_map_ty(tty)
+			and (
+				fname == "add"
+				or fname == "add_default"
+				or fname == "add_default_from"
+			)
+		)
+		or (
+			tty == TY_BYTES
+			and (
+				fname == "append"
+				or fname == "append_bytes"
+				or fname == "append_string"
+				or fname == "clear"
+			)
+		)
 	)
 	known := bound_builtin_params(tty, fname)
 
@@ -1743,26 +1784,38 @@ fn try_bound_method(
 
 	b_ptypes := if not mutating {
 		known or List[UInt32]()
+	} else if tty == TY_BYTES and fname == "append" {
+		[TY_UINT8]
+	} else if tty == TY_BYTES and fname == "append_bytes" {
+		[TY_BYTES]
+	} else if tty == TY_BYTES and fname == "append_string" {
+		[TY_STRING]
 	} else if fname == "append" {
 		[cx.list_elem(tty)]
 	} else if fname == "insert" or fname == "set" {
 		[TY_INT, cx.list_elem(tty)]
 	} else if fname == "remove" {
 		[TY_INT]
-	} else if is_map_ty(tty) and fname == "add" {
+	} else if is_map_ty(tty) and (fname == "add" or fname == "add_default") {
 		[cx.map_key(tty), cx.map_val(tty)]
+	} else if is_map_ty(tty) and fname == "add_default_from" {
+		[cx.map_key(tty), cx.intern_fn_ty([cx.map_key(tty)], cx.map_val(tty))]
 	} else {
 		List[UInt32]()
 	}
 	var b_pmodes List[UInt32] = []
 
 	if mutating {
-		if fname == "append" {
+		if tty == TY_BYTES {
+			b_pmodes = []
+		} else if fname == "append" {
 			b_pmodes = [1]
 		} else if fname == "insert" or fname == "set" {
 			b_pmodes = [0, 1]
-		} else if is_map_ty(tty) and fname == "add" {
+		} else if is_map_ty(tty) and (fname == "add" or fname == "add_default") {
 			b_pmodes = [1, 1]
+		} else if is_map_ty(tty) and fname == "add_default_from" {
+			b_pmodes = [1, 0]
 		}
 	}
 
@@ -1873,6 +1926,8 @@ fn try_bound_method(
 				b_args,
 				span.clone(),
 			)
+		} else if tty == TY_BYTES {
+			res_h = emit_bytes_method(cx, self_v, env_addr, fname, b_args, span.clone())
 		} else {
 			res_h = emit_list_method(
 				cx,
@@ -1902,6 +1957,8 @@ fn try_bound_method(
 			b_args,
 			span.clone(),
 		)
+	} else if is_result_ty(tty) {
+		res_h = emit_result_method(cx, self_v, tty, fname, b_args, span.clone())
 	} else {
 		res_h = emit_to_string(cx, self_v, tty, span.clone())
 	}

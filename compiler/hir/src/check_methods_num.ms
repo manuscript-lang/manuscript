@@ -4,6 +4,7 @@ import (
 	coerce_expr from "./check_types.ms",
 	HIR_NONE,
 	HK_AND,
+	HK_BLOCK,
 	HK_CAST,
 	HK_CMP_EQ,
 	HK_CMP_GE,
@@ -286,6 +287,53 @@ export fn emit_int_method(
 		return cx.emit_block_expr(rty, [da, db, fin], span)
 	}
 
+	if mname == "clamp" and args.length() == 2 {
+		lo := coerce_expr(cx, args[0], rty, span.clone())
+		hi := coerce_expr(cx, args[1], rty, span.clone())
+		tag_n := cx.hir.tags.length()
+		v_id := cx.declare_compiler(f"__icl_v_{tag_n}", rty, false)
+		lo_id := cx.declare_compiler(f"__icl_l_{tag_n}", rty, false)
+		hi_id := cx.declare_compiler(f"__icl_h_{tag_n}", rty, false)
+		dv := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, v_id, recv_val, span.clone())
+		dlo := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, lo_id, lo, span.clone())
+		dhi := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, hi_id, hi, span.clone())
+		gl0 := cx.hir.add_node(HK_LOCAL_GET, rty, lo_id, 0, span.clone())
+		gh0 := cx.hir.add_node(HK_LOCAL_GET, rty, hi_id, 0, span.clone())
+		bad := cx.hir.add_node(HK_CMP_GT, TY_BOOL, gl0, gh0, span.clone())
+		msg_id := cx.hir.strings.intern("clamp: low must not be greater than high")
+		msg_h := cx.hir.add_node(HK_STR_LIT, TY_STRING, msg_id, 0, span.clone())
+		panic_h := cx.extern_runtime_call(
+			"msrt_panic",
+			[TY_STRING],
+			TY_VOID,
+			[msg_h],
+			span.clone(),
+		)
+		panic_st := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, panic_h, 0, span.clone())
+		pe := cx.hir.push_extra(panic_st)
+		pblk := cx.hir.add_node(HK_BLOCK, TY_VOID, pe, 1, span.clone())
+		chk_ex := cx.hir.push_extra(pblk)
+		_ce := cx.hir.push_extra(HIR_NONE)
+		chk := cx.hir.add_node(HK_IF, TY_VOID, bad, chk_ex, span.clone())
+		gv0 := cx.hir.add_node(HK_LOCAL_GET, rty, v_id, 0, span.clone())
+		gl1 := cx.hir.add_node(HK_LOCAL_GET, rty, lo_id, 0, span.clone())
+		lt_lo := cx.hir.add_node(HK_CMP_LT, TY_BOOL, gv0, gl1, span.clone())
+		gv1 := cx.hir.add_node(HK_LOCAL_GET, rty, v_id, 0, span.clone())
+		gh1 := cx.hir.add_node(HK_LOCAL_GET, rty, hi_id, 0, span.clone())
+		gt_hi := cx.hir.add_node(HK_CMP_GT, TY_BOOL, gv1, gh1, span.clone())
+		gh2 := cx.hir.add_node(HK_LOCAL_GET, rty, hi_id, 0, span.clone())
+		gv2 := cx.hir.add_node(HK_LOCAL_GET, rty, v_id, 0, span.clone())
+		ie2 := cx.hir.push_extra(gh2)
+		_e2 := cx.hir.push_extra(gv2)
+		hi_if := cx.hir.add_node(HK_IF, rty, gt_hi, ie2, span.clone())
+		gl2 := cx.hir.add_node(HK_LOCAL_GET, rty, lo_id, 0, span.clone())
+		ie1 := cx.hir.push_extra(gl2)
+		_e1 := cx.hir.push_extra(hi_if)
+		res := cx.hir.add_node(HK_IF, rty, lt_lo, ie1, span.clone())
+		fin := cx.hir.add_node(HK_EXPR_STMT, rty, res, 0, span.clone())
+		return cx.emit_block_expr(rty, [dv, dlo, dhi, chk, fin], span)
+	}
+
 	if mname == "to_float32" {
 		return cx.hir.add_node(HK_CAST, TY_FLOAT32, recv_val, 0, span)
 	}
@@ -437,6 +485,53 @@ export fn emit_float_method(
 		res := cx.hir.add_node(HK_IF, rty, cond, ie, span.clone())
 		fin := cx.hir.add_node(HK_EXPR_STMT, rty, res, 0, span.clone())
 		return cx.emit_block_expr(rty, [da, db, fin], span)
+	}
+
+	if mname == "clamp" and args.length() == 2 {
+		lo := coerce_expr(cx, args[0], rty, span.clone())
+		hi := coerce_expr(cx, args[1], rty, span.clone())
+		tag_n := cx.hir.tags.length()
+		v_id := cx.declare_compiler(f"__fcl_v_{tag_n}", rty, false)
+		lo_id := cx.declare_compiler(f"__fcl_l_{tag_n}", rty, false)
+		hi_id := cx.declare_compiler(f"__fcl_h_{tag_n}", rty, false)
+		dv := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, v_id, recv_val, span.clone())
+		dlo := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, lo_id, lo, span.clone())
+		dhi := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, hi_id, hi, span.clone())
+		gl0 := cx.hir.add_node(HK_LOCAL_GET, rty, lo_id, 0, span.clone())
+		gh0 := cx.hir.add_node(HK_LOCAL_GET, rty, hi_id, 0, span.clone())
+		bad := cx.hir.add_node(HK_CMP_GT, TY_BOOL, gl0, gh0, span.clone())
+		msg_id := cx.hir.strings.intern("clamp: low must not be greater than high")
+		msg_h := cx.hir.add_node(HK_STR_LIT, TY_STRING, msg_id, 0, span.clone())
+		panic_h := cx.extern_runtime_call(
+			"msrt_panic",
+			[TY_STRING],
+			TY_VOID,
+			[msg_h],
+			span.clone(),
+		)
+		panic_st := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, panic_h, 0, span.clone())
+		pe := cx.hir.push_extra(panic_st)
+		pblk := cx.hir.add_node(HK_BLOCK, TY_VOID, pe, 1, span.clone())
+		chk_ex := cx.hir.push_extra(pblk)
+		_ce := cx.hir.push_extra(HIR_NONE)
+		chk := cx.hir.add_node(HK_IF, TY_VOID, bad, chk_ex, span.clone())
+		gv0 := cx.hir.add_node(HK_LOCAL_GET, rty, v_id, 0, span.clone())
+		gl1 := cx.hir.add_node(HK_LOCAL_GET, rty, lo_id, 0, span.clone())
+		lt_lo := cx.hir.add_node(HK_CMP_LT, TY_BOOL, gv0, gl1, span.clone())
+		gv1 := cx.hir.add_node(HK_LOCAL_GET, rty, v_id, 0, span.clone())
+		gh1 := cx.hir.add_node(HK_LOCAL_GET, rty, hi_id, 0, span.clone())
+		gt_hi := cx.hir.add_node(HK_CMP_GT, TY_BOOL, gv1, gh1, span.clone())
+		gh2 := cx.hir.add_node(HK_LOCAL_GET, rty, hi_id, 0, span.clone())
+		gv2 := cx.hir.add_node(HK_LOCAL_GET, rty, v_id, 0, span.clone())
+		ie2 := cx.hir.push_extra(gh2)
+		_e2 := cx.hir.push_extra(gv2)
+		hi_if := cx.hir.add_node(HK_IF, rty, gt_hi, ie2, span.clone())
+		gl2 := cx.hir.add_node(HK_LOCAL_GET, rty, lo_id, 0, span.clone())
+		ie1 := cx.hir.push_extra(gl2)
+		_e1 := cx.hir.push_extra(hi_if)
+		res := cx.hir.add_node(HK_IF, rty, lt_lo, ie1, span.clone())
+		fin := cx.hir.add_node(HK_EXPR_STMT, rty, res, 0, span.clone())
+		return cx.emit_block_expr(rty, [dv, dlo, dhi, chk, fin], span)
 	}
 
 	if mname == "to_float" or mname == "to_float64" {
