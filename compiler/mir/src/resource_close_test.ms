@@ -407,3 +407,98 @@ test "statement-end exit_drops emit MOP_DROP after HK_LOCAL_DEF" {
 	expect_equal(verify_mir(mir).length(), 0)?
 	expect_equal(count_op(mir.funcs[3], MOP_DROP), 1)?
 }
+
+test "closed struct local skips move-close field and drops only unclosed fields" {
+	var hir = handle_hir()
+	hty := MIR_TY_STRUCT_BASE
+	slot_ty := MIR_TY_STRUCT_BASE + 1
+	hir.structs.append(
+		HirStruct(
+			id: 1,
+			name: "Slot",
+			field_names: ["handle", "label"],
+			field_types: [hty, TY_STRING],
+		)
+	)
+	hir.ints.append(0)
+
+	noop := hir.add_node(HK_INT_LIT, TY_INT, 0, 0, span_none())
+	close_stmt := hir.add_node(HK_EXPR_STMT, TY_VOID, noop, 0, span_none())
+	ret3 := hir.add_node(HK_RETURN, TY_VOID, HIR_NONE, 0, span_none())
+	ex3 := hir.push_extra(close_stmt)
+	_e := hir.push_extra(ret3)
+	body3 := hir.add_node(HK_BLOCK, TY_VOID, ex3, 2, span_none())
+	hir.scope_closes.append(close_stmt)
+	hir.scope_close_locals.append(0)
+	hir.funcs.append(
+		HirFunc(
+			id: 3,
+			name: "drop_slot",
+			exported: false,
+			is_extern: false,
+			purity: PURITY_EFFECTFUL,
+			param_names: ["slot"],
+			param_types: [slot_ty],
+			ret_type: TY_VOID,
+			local_names: ["slot"],
+			local_types: [slot_ty],
+			local_mut: [false],
+			body: body3,
+			span: span_none(),
+			param_modes: [1],
+		)
+	)
+
+	own := OwnResult(
+		diags: [],
+		funcs: [
+			FnOwnFacts(
+				fn_id: 0,
+				exit_drops: [],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [true],
+			),
+			FnOwnFacts(
+				fn_id: 1,
+				exit_drops: [],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [true],
+			),
+			FnOwnFacts(
+				fn_id: 2,
+				exit_drops: [],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [false],
+			),
+			FnOwnFacts(
+				fn_id: 3,
+				exit_drops: [DropSite(ret3, 0, false)],
+				overwrite_drops: [],
+				needs_drop_flag: [],
+				owner_locals: [true],
+			),
+		],
+	)
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	var str_drops = 0
+	var slot_or_handle_drops = 0
+	f3 := mir.funcs[3]
+
+	for i in 0..f3.ops.length() {
+		if f3.ops[i] == MOP_DROP {
+			if f3.tys[i] == TY_STRING {
+				str_drops += 1
+			} else if f3.tys[i] == slot_ty or f3.tys[i] == hty {
+				slot_or_handle_drops += 1
+			}
+		}
+	}
+
+	expect_equal(str_drops, 1)?
+	expect_equal(slot_or_handle_drops, 0)?
+}
